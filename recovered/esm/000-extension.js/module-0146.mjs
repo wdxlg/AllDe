@@ -23,6 +23,12 @@ ${text2}`);
   const opening = `=== ${tag} BEGIN ===
 `;
   const closing = `=== ${tag} END ===`;
+  // hark-envelope-lenient: job_notices etc. may follow the closing line; keep them as a trailer instead of failing.
+  let trailer = "";
+  if (text2.startsWith(opening) && !text2.endsWith(closing)) {
+    const at = text2.lastIndexOf("\n" + closing);
+    if (at > 0) { trailer = text2.slice(at + 1 + closing.length).trim(); text2 = text2.slice(0, at + 1 + closing.length); }
+  }
   if (!text2.startsWith(opening) || !text2.endsWith(closing)) return fail2();
   const hasOutput = name === "run_command" || name === "get_command_output";
   const begin = "\n--- OUTPUT BEGIN ---\n";
@@ -32,10 +38,11 @@ ${closing}`;
   const boundary = hasOutput ? text2.indexOf(begin, opening.length) : text2.length - closing.length - 1;
   if (boundary < opening.length || hasOutput && !text2.endsWith(end)) return fail2();
   const result = {};
-  const allowed = /* @__PURE__ */ new Set(["command_id", "terminal_id", "terminal_name", "execution", "shell", "terminal_reused", "command", "status", "exit_code", "pipeline_exit_codes", "cwd", "background", "script_bridge", "echo_gate", "echo_gate_released_bytes", "shell_prompt_seq", "recovered_by_abort", "suspected_parser_error", "hint", "duration_ms", "next_offset", "total_output_bytes", "output_lost", "output_start_offset", "has_more", "status_before", "cancel_requested", "already_requested", "already_finished", "interrupt_sent", "force_requested", "force_required", "forced", "risk", "risk_level", "risk_reason", "grace_ms", "terminal_reusable", "bytes_sent", "append_newline"]);
+  const allowed = /* @__PURE__ */ new Set(["command_id", "terminal_id", "terminal_name", "execution", "shell", "terminal_reused", "command", "status", "exit_code", "pipeline_exit_codes", "cwd", "background", "script_bridge", "echo_gate", "echo_gate_released_bytes", "shell_prompt_seq", "recovered_by_abort", "suspected_parser_error", "hint", "duration_ms", "next_offset", "total_output_bytes", "output_lost", "output_start_offset", "has_more", "status_before", "cancel_requested", "already_requested", "already_finished", "interrupt_sent", "force_requested", "force_required", "forced", "risk", "risk_level", "risk_reason", "grace_ms", "terminal_reusable", "bytes_sent", "append_newline", "kill_on_timeout", "concurrency_warning", "job", "waiting_for_input", "output_compacted", "output_omitted_chars"]);
   for (const line of text2.slice(opening.length, boundary).split("\n")) {
     const match = /^([a-z_]+): (.*)$/.exec(line);
-    if (!match || !allowed.has(match[1]) || Object.hasOwn(result, match[1])) return fail2();
+    if (!match || Object.hasOwn(result, match[1])) return fail2();
+    if (!allowed.has(match[1])) continue;
     const [, key, value] = match;
     try {
       result[key] = JSON.parse(value);
@@ -49,6 +56,7 @@ ${closing}`;
   if (result.exit_code !== void 0 && result.exit_code !== null && !Number.isSafeInteger(result.exit_code)) return fail2();
   if (result.pipeline_exit_codes !== void 0 && result.pipeline_exit_codes !== null && (!Array.isArray(result.pipeline_exit_codes) || !result.pipeline_exit_codes.every(Number.isSafeInteger))) return fail2();
   if (hasOutput) result.output = text2.slice(boundary + begin.length, text2.length - end.length);
+  if (trailer) result.notices = trailer;
   return result;
 }
 
