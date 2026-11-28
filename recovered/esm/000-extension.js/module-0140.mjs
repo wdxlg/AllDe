@@ -83,6 +83,7 @@ Files: list_directory, find_files, search_files, read_files (batch reads), read_
 Commands: run_command is the bundled PortableGit Bash (not PowerShell or CMD); its tool description covers quoting and paths. Set cwd; background=true only for servers or watchers. Use the exact cmd_... command_id; COMMAND_NOT_ACCESSIBLE means do not blindly rerun. Confirm destructive actions that are not already authorized.
 Throughput: batch independent calls; bridge_batch combines up to 20 Bridge calls into one.
 Questions: ask the user only for a real ambiguity or an action outside authorization; use the host's interactive ask tool when it has one.
+External connections without an assigned role are read-only by default; write access must be granted by the local user.
 Skills: list_skills lists instruction folders (not MCP tools); read the skillFile before use.
 Deliverables: call present_files once at the end with only the final files the user will open. Save reports only when asked.
 Shared workspace: other dialogues may edit the same files. Never stash, checkout, reset, clean or revert files this dialogue did not change, and never ask about their changes. Build from files on disk. If another dialogue holds a build lock, poll every 30 s for up to 10 min. Use the version the user stated, else the project's existing one. Commit only paths this dialogue changed (no git add -A / . / commit -a). On STALE_BY_OTHER_DIALOGUE re-read, keep their changes and retry.
