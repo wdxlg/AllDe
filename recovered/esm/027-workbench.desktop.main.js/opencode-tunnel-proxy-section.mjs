@@ -3,6 +3,9 @@
 // Cloudflare 边缘、Tailscale 控制面、Tailscale DERP 的延迟。数据与操作都在扩展端（opencode.bridge.tunnelProxy.*）。
 // proxy-ui-20261128: 版式按 Arena 模型助手 v1425 代理页重排（统计胶囊 + 右侧操作、紧凑「代理方式」卡、节点源卡 + 居中添加弹窗、
 // 单行筛选、地区标签、勾选后才出现的批量栏、固定列宽表格 + 延迟胶囊、分页）。命令与参数不变，只改界面。
+// proxy-ui-fix-20261128: 按真实主题（Dark 2026 / Light 2026，125% 缩放）修整：表格不再自带滚动条（随页面滚动，表头吸顶）；
+// 按钮改用 VS Code 原生按钮变量（主按钮 / 次按钮 + 描边），不再被页面的「透明次按钮」规则盖掉；卡片间距、筛选下拉宽度统一；
+// 「节点」卡未选时只显示一行灰字；节点源提示最多两行。
 import { Disposable } from "./module-0012.mjs";
 import { $, addDisposableListener, append, clearNode } from "./module-0075.mjs";
 import { Button } from "./module-0546.mjs";
@@ -103,9 +106,11 @@ function nodeRegion(name) {
 // tunnel-proxy-latency-fix-step01: 节点表滚动条用编辑器主题色（细条、无白底、无箭头），表格不再横向溢出。
 // proxy-ui-20261128: 整块样式重写；颜色全部取编辑器主题变量，日间 / 夜间主题都可用。
 var TABLE_STYLE_ID = "opencode-bridge-tunnel-proxy-style";
-var STYLE_VERSION = "proxy-ui-20261128";
+var STYLE_VERSION = "proxy-ui-fix-20261128";
 var P = ".opencode-bridge-tunnel-proxy";
 var T = ".opencode-bridge-tunnel-proxy-table";
+// proxy-ui-fix-20261128: 按钮规则要压过 Bridge 页的 .opencode-bridge.opencode-bridge … .monaco-button（!important），所以前缀加重。
+var B = `.opencode-bridge ${P}${P}`;
 var BORDER = "var(--vscode-widget-border, var(--vscode-panel-border, rgba(128,128,128,.28)))";
 var SOFT_BORDER = "color-mix(in srgb, var(--vscode-widget-border, var(--vscode-panel-border, #80808040)) 55%, transparent)";
 var MUTED = "var(--vscode-descriptionForeground)";
@@ -123,7 +128,7 @@ function ensureTableStyle(doc) {
   style.dataset.v = STYLE_VERSION;
   style.textContent = [
     // 头部：标题 + 统计胶囊，右侧操作
-    `${P} { display: flex; flex-direction: column; gap: 10px; min-width: 0; }`,
+    `${P} { display: flex; flex-direction: column; gap: 12px; min-width: 0; }`,
     `${P} .oc-tp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; }`,
     `${P} .oc-tp-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }`,
     `${P} .oc-tp-title > .opencode-bridge-label { margin: 0 4px 0 0; font-size: 13px !important; }`,
@@ -132,25 +137,31 @@ function ensureTableStyle(doc) {
     `${P} .oc-tp-stat.oc-tp-good b { color: ${GOOD}; }`,
     `${P} .oc-tp-stat.oc-tp-mode-chip { color: var(--vscode-textLink-foreground); border-color: color-mix(in srgb, var(--vscode-focusBorder) 55%, transparent); background: color-mix(in srgb, var(--vscode-focusBorder) 9%, transparent); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }`,
     `${P} .oc-tp-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 0 auto !important; padding: 0 !important; }`,
-    `${P} .oc-tp-toolbar .monaco-button, ${P} .oc-tp-card-head .monaco-button { width: auto !important; min-width: 0 !important; height: 26px !important; min-height: 26px !important; line-height: 24px !important; padding: 0 10px !important; margin: 0 !important; font-size: 12px !important; border-radius: 4px !important; }`,
-    `${P} .oc-tp-toolbar .monaco-button.secondary, ${P} .oc-tp-card-head .monaco-button.secondary { background: transparent !important; color: var(--vscode-foreground) !important; border: 1px solid ${BORDER} !important; }`,
-    `${P} .oc-tp-toolbar .monaco-button.secondary:hover, ${P} .oc-tp-card-head .monaco-button.secondary:hover { background: ${HOVER} !important; }`,
-    `${P} .oc-tp-toolbar .monaco-button.oc-tp-icon-btn { padding: 0 6px !important; }`,
-    `${P} .oc-tp-toolbar .monaco-button.oc-tp-primary { background: var(--vscode-button-background) !important; color: var(--vscode-button-foreground) !important; border: 1px solid transparent !important; }`,
-    `${P} .oc-tp-toolbar .monaco-button.oc-tp-primary:hover { background: var(--vscode-button-hoverBackground) !important; }`,
-    `${P} .oc-tp-toolbar .monaco-button.disabled, ${P} .oc-tp-card-head .monaco-button.disabled { opacity: .45 !important; }`,
+    // proxy-ui-fix-20261128: 统一按钮：26px 高、4px 圆角（与 Bridge 页其它按钮一致）；主按钮 = button-background，次按钮 = secondaryBackground + secondaryBorder 描边。
+    `${B} .monaco-button { box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 4px !important; flex: none !important; width: auto !important; min-width: 0 !important; height: 26px !important; min-height: 26px !important; line-height: normal !important; padding: 0 10px !important; margin: 0 !important; font-size: 12px !important; border-radius: 4px !important; white-space: nowrap !important; box-shadow: none !important; outline-offset: 1px; background: var(--vscode-button-background) !important; color: var(--vscode-button-foreground) !important; border: 1px solid var(--vscode-button-border, transparent) !important; }`,
+    `${B} .monaco-button:hover:not(.disabled) { background: var(--vscode-button-hoverBackground, var(--vscode-button-background)) !important; }`,
+    `${B} .monaco-button.secondary { background: var(--vscode-button-secondaryBackground, transparent) !important; color: var(--vscode-button-secondaryForeground, var(--vscode-foreground)) !important; border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, ${BORDER})) !important; }`,
+    `${B} .monaco-button.secondary:hover:not(.disabled) { background: var(--vscode-button-secondaryHoverBackground, ${HOVER}) !important; }`,
+    `${B} .monaco-button .codicon { margin: 0 !important; font-size: 14px !important; color: inherit !important; }`,
+    `${B} .monaco-button.oc-tp-icon-btn { width: 26px !important; padding: 0 !important; }`,
+    `${B} .monaco-button.disabled { opacity: .5 !important; cursor: default !important; }`,
+    `${B} button.opencode-bridge-copy-url { box-sizing: border-box !important; height: 26px !important; min-height: 26px !important; padding: 0 10px !important; margin: 0 !important; border-radius: 4px !important; font-size: 12px !important; background: var(--vscode-button-secondaryBackground, transparent) !important; color: var(--vscode-button-secondaryForeground, var(--vscode-foreground)) !important; border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, ${BORDER})) !important; box-shadow: none !important; }`,
+    `${B} button.opencode-bridge-copy-url:hover { background: var(--vscode-button-secondaryHoverBackground, ${HOVER}) !important; }`,
+    `${B} button.opencode-bridge-copy-url[aria-checked=true] { border-color: var(--vscode-focusBorder) !important; background: color-mix(in srgb, var(--vscode-focusBorder) 14%, transparent) !important; color: var(--vscode-foreground) !important; }`,
+    `.vs-dark ${P} input[type=checkbox], .vs-dark ${P} select, .hc-black ${P} input[type=checkbox], .hc-black ${P} select { color-scheme: dark; }`,
     `${P} .oc-tp-sep { width: 1px; height: 16px; background: ${BORDER}; margin: 0 2px; }`,
+    `${P} .oc-tp-title .oc-tp-info { margin: 0 4px 0 -4px; }`,
     `${P} .oc-tp-info { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; color: ${MUTED}; cursor: help; border-radius: 3px; }`,
     `${P} .oc-tp-info:hover { color: var(--vscode-foreground); background: ${HOVER}; }`,
     `${P} .oc-tp-info .codicon { font-size: 14px; }`,
     // 代理方式卡 + 节点源卡
-    `${P} .oc-tp-card { border: 1px solid ${BORDER}; border-radius: 6px; padding: 8px 10px 10px; background: color-mix(in srgb, var(--vscode-editor-background, transparent) 40%, transparent); min-width: 0; }`,
-    `${P} .oc-tp-card-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; min-height: 22px; }`,
+    `${P} .oc-tp-card { border: 1px solid ${BORDER}; border-radius: 6px; padding: 10px 12px 12px; background: color-mix(in srgb, var(--vscode-editor-background, transparent) 40%, transparent); min-width: 0; }`,
+    `${P} .oc-tp-card-head { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; min-height: 26px; }`,
     `${P} .oc-tp-card-head h4 { margin: 0 !important; font-size: 12px !important; font-weight: 600 !important; color: var(--vscode-foreground) !important; }`,
     `${P} .oc-tp-card-head .oc-tp-grow { flex: 1 1 auto; }`,
     `${P} .oc-tp-card-head .oc-tp-count-badge { font-size: 11px; color: ${MUTED}; font-variant-numeric: tabular-nums; }`,
-    `${P} .oc-tp-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }`,
-    `${P} button.oc-tp-mode { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; padding: 6px 9px; text-align: left; font: inherit; font-size: 12px; color: var(--vscode-foreground); background: transparent; border: 1px solid ${BORDER}; border-radius: 4px; cursor: pointer; }`,
+    `${P} .oc-tp-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; align-items: stretch; gap: 8px; }`,
+    `${P} button.oc-tp-mode { box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 6px; min-width: 0; min-height: 56px; margin: 0; padding: 8px 10px; text-align: left; font: inherit; font-size: 12px; color: var(--vscode-foreground); background: transparent; border: 1px solid ${BORDER}; border-radius: 4px; cursor: pointer; }`,
     `${P} button.oc-tp-mode:hover:not(:disabled) { background: var(--vscode-list-hoverBackground); }`,
     `${P} button.oc-tp-mode.oc-tp-on { border-color: var(--vscode-focusBorder); box-shadow: inset 2px 0 0 var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 8%, transparent); cursor: default; }`,
     `${P} button.oc-tp-mode:disabled:not(.oc-tp-on) { opacity: .55; cursor: default; }`,
@@ -159,9 +170,10 @@ function ensureTableStyle(doc) {
     `${P} button.oc-tp-mode.oc-tp-on .oc-tp-mode-top .codicon { color: var(--vscode-focusBorder); }`,
     `${P} .oc-tp-mode-name { font-weight: 600; flex: none; }`,
     `${P} .oc-tp-mode-detail { color: ${MUTED}; font-size: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`,
-    `${P} .oc-tp-mini { display: flex; gap: 3px; flex-wrap: nowrap; overflow: hidden; }`,
-    `${P} .oc-tp-sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }`,
-    `${P} .oc-tp-source { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 8px; border: 1px solid ${BORDER}; border-radius: 4px; cursor: pointer; font-size: 12px; }`,
+    `${P} .oc-tp-mini { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; min-height: 18px; align-items: center; }`,
+    `${P} .oc-tp-mode-empty { display: flex; align-items: center; min-height: 18px; color: ${MUTED}; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`,
+    `${P} .oc-tp-sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }`,
+    `${P} .oc-tp-source { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px 10px; border: 1px solid ${BORDER}; border-radius: 4px; cursor: pointer; font-size: 12px; }`,
     `${P} .oc-tp-source:hover { background: var(--vscode-list-hoverBackground); }`,
     `${P} .oc-tp-source.oc-tp-on { border-color: var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 8%, transparent); }`,
     `${P} .oc-tp-src-top { display: flex; align-items: center; gap: 6px; min-width: 0; }`,
@@ -170,20 +182,25 @@ function ensureTableStyle(doc) {
     `${P} .oc-tp-src-sub { display: flex; align-items: center; gap: 4px; min-width: 0; color: ${MUTED}; font-size: 11px; }`,
     `${P} .oc-tp-src-sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`,
     `${P} .oc-tp-src-sub .oc-tp-grow { flex: 1 1 auto; }`,
-    `${P} .oc-tp-src-warn { color: ${WARN}; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`,
+    `${P} .oc-tp-src-warn { color: ${WARN}; font-size: 11px; line-height: 16px; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }`,
     `${P} .oc-tp-count { color: ${MUTED}; font-variant-numeric: tabular-nums; }`,
     `${P} .oc-tp-tag { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 3px; font-size: 10px; letter-spacing: .2px; color: ${MUTED}; border: 1px solid ${BORDER}; white-space: nowrap; flex: none; text-transform: uppercase; }`,
     `${P} .oc-tp-empty { color: ${MUTED}; font-size: 12px; padding: 6px 2px; }`,
     // 筛选行 + 地区标签 + 批量栏
     `${P} .oc-tp-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }`,
-    `${P} .oc-tp-search { position: relative; flex: 1 1 180px; min-width: 140px; }`,
+    `${P} .oc-tp-search { position: relative; flex: 1 1 220px; min-width: 160px; }`,
     `${P} .oc-tp-search .codicon { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 13px; color: ${MUTED}; pointer-events: none; }`,
-    `${P} .oc-tp-search input.opencode-bridge-input { width: 100%; height: 26px; box-sizing: border-box; padding: 0 8px 0 26px !important; font-size: 12px; color: var(--vscode-input-foreground); border-radius: 4px !important; }`,
+    `${P} .oc-tp-search input.opencode-bridge-input { display: block; width: 100%; height: 26px !important; min-height: 26px !important; margin: 0 !important; box-sizing: border-box; padding: 0 8px 0 26px !important; font-size: 12px; line-height: 24px; color: var(--vscode-input-foreground); border-radius: 4px !important; }`,
     `${P} label.oc-tp-select { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 2px 0 8px; box-sizing: border-box; border: 1px solid var(--vscode-dropdown-border, ${BORDER}); border-radius: 4px; background: var(--vscode-dropdown-background, var(--vscode-input-background)); font-size: 11px; color: ${MUTED}; flex: none; }`,
-    `${P} label.oc-tp-select select { height: 24px; max-width: 128px; border: 0; outline: 0; background: transparent; color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); font: inherit; font-size: 12px; cursor: pointer; }`,
+    `${P} .oc-tp-selects { flex: 1 1 520px; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }`,
+    `${P} .oc-tp-selects label.oc-tp-select { width: auto; min-width: 0; }`,
+    `${P} .oc-tp-selects label.oc-tp-select > span { flex: none; }`,
+    `${P} .oc-tp-selects label.oc-tp-select select { flex: 1 1 auto; width: 0; min-width: 0; max-width: none; text-overflow: ellipsis; }`,
+    `@container (max-width: 480px) { ${P} .oc-tp-selects { grid-template-columns: repeat(2, minmax(0, 1fr)); } }`,
+    `${P} label.oc-tp-select select { height: 24px; max-width: 128px; margin: 0; padding: 0 2px; border: 0; outline: 0; background: transparent; color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); font: inherit; font-size: 12px; cursor: pointer; }`,
     `${P} label.oc-tp-select select option { background: var(--vscode-dropdown-listBackground, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); }`,
     `${P} label.oc-tp-select:focus-within { border-color: var(--vscode-focusBorder); }`,
-    `${P} .oc-tp-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }`,
+    `${P} .oc-tp-chips { display: flex; flex-wrap: wrap; gap: 6px 4px; align-items: center; margin-top: -4px; }`,
     `${P} .oc-tp-chips:empty { display: none; }`,
     `${P} button.oc-tp-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; font: inherit; font-size: 12px; color: var(--vscode-foreground); background: transparent; border: 1px solid ${BORDER}; border-radius: 11px; cursor: pointer; white-space: nowrap; }`,
     `${P} button.oc-tp-chip:hover { background: var(--vscode-list-hoverBackground); }`,
@@ -196,13 +213,16 @@ function ensureTableStyle(doc) {
     `${P} .oc-tp-selbar[hidden] { display: none; }`,
     `${P} .oc-tp-selbar .oc-tp-grow { flex: 1 1 auto; }`,
     `${P} .oc-tp-selbar b { font-variant-numeric: tabular-nums; }`,
-    `${P} button.oc-tp-btn { height: 24px; padding: 0 10px; font: inherit; font-size: 12px; color: var(--vscode-foreground); background: transparent; border: 1px solid ${BORDER}; border-radius: 4px; cursor: pointer; white-space: nowrap; }`,
-    `${P} button.oc-tp-btn:hover:not(:disabled) { background: ${HOVER}; }`,
-    `${P} button.oc-tp-btn.oc-tp-danger { color: ${BAD}; border-color: color-mix(in srgb, ${BAD} 45%, transparent); }`,
-    `${P} button.oc-tp-btn.oc-tp-danger.oc-tp-armed { color: var(--vscode-button-foreground); background: ${BAD}; border-color: transparent; }`,
-    `${P} button.oc-tp-btn:disabled { opacity: .45; cursor: default; }`,
-    // 表格：唯一的滚动区，表头吸顶
-    `${T} { border: 1px solid ${BORDER}; border-radius: 4px; scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }`,
+    `${B} button.oc-tp-btn { box-sizing: border-box; height: 24px; margin: 0; padding: 0 10px; font: inherit; font-size: 12px; color: var(--vscode-button-secondaryForeground, var(--vscode-foreground)); background: var(--vscode-button-secondaryBackground, transparent); border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, ${BORDER})); border-radius: 4px; cursor: pointer; white-space: nowrap; }`,
+    `${B} button.oc-tp-btn:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground, ${HOVER}); }`,
+    `${B} button.oc-tp-btn.oc-tp-danger { color: ${BAD}; border-color: color-mix(in srgb, ${BAD} 45%, transparent); }`,
+    `${B} button.oc-tp-btn.oc-tp-danger.oc-tp-armed { color: var(--vscode-button-foreground); background: ${BAD}; border-color: transparent; }`,
+    `${B} button.oc-tp-btn:disabled { opacity: .45; cursor: default; }`,
+    // 表格：proxy-ui-fix-20261128: 不再自带滚动区（页面本身会滚动），表格按每页行数长高；overflow: clip 只裁圆角、不成为滚动容器，表头仍能相对页面吸顶。
+    `${T} { border: 1px solid ${BORDER}; border-radius: 6px; overflow: clip; max-height: none; }`,
+    `${T} > table { overflow: visible !important; max-width: none !important; margin: 0; }`,
+    // 外层「连接设置」卡片是 overflow: hidden，会让表头只相对卡片吸顶（等于不吸顶）；换成同样裁边、但不成为滚动容器的 clip。
+    `.opencode-bridge details.opencode-bridge-card:has(${P}) { overflow: clip; }`,
     `${T}::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }`,
     `${T}::-webkit-scrollbar-button { display: none; width: 0; height: 0; }`,
     `${T}::-webkit-scrollbar-track, ${T}::-webkit-scrollbar-corner { background: transparent; }`,
@@ -210,7 +230,9 @@ function ensureTableStyle(doc) {
     `${T}::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }`,
     `${T}::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground); }`,
     `${T} table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }`,
-    `${T} th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 8px; text-align: left; font-weight: 500; font-size: 11px; color: ${MUTED}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border-bottom: 1px solid ${BORDER}; }`,
+    `${T} th::before { content: ""; position: absolute; left: -1px; right: -1px; bottom: 100%; height: 12px; background: inherit; pointer-events: none; }`, // 吸顶时盖住表头上方露出的几像素行内容（不吸顶时被外框裁掉）
+    `${T} th::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: ${BORDER}; pointer-events: none; }`, // 合并边框不会跟着吸顶，底线用伪元素画
+    `${T} th { position: sticky; top: 0; z-index: 2; height: 30px; padding: 0 8px; text-align: left; font-weight: 500; font-size: 11px; color: ${MUTED}; white-space: nowrap; overflow: visible; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border-bottom: 1px solid ${BORDER}; }`,
     `${T} td { height: 38px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid ${SOFT_BORDER}; }`,
     `${T} tbody tr:last-child td { border-bottom: none; }`,
     `${T} th.oc-tp-c, ${T} td.oc-tp-c { text-align: center; padding: 0; }`,
@@ -263,8 +285,7 @@ function ensureTableStyle(doc) {
     `${P} .opencode-bridge-tunnel-proxy-types button.opencode-bridge-copy-url[aria-checked=true] { border-color: var(--vscode-focusBorder) !important; background: color-mix(in srgb, var(--vscode-focusBorder) 12%, transparent) !important; }`,
     `${P} .oc-tp-dialog-help { color: ${MUTED}; font-size: 11px; margin-top: 6px; }`,
     `${P} .oc-tp-dialog-actions { display: flex; justify-content: flex-end; gap: 8px !important; margin-top: 14px; }`,
-    `${P} .oc-tp-dialog-actions .monaco-button { height: 28px !important; }`,
-    `${P} .oc-tp-dialog-actions .monaco-button.secondary { background: transparent !important; color: var(--vscode-foreground) !important; border: 1px solid ${BORDER} !important; }`,
+    `${B} .oc-tp-dialog-actions .monaco-button { height: 28px !important; min-height: 28px !important; padding: 0 14px !important; }`,
     // 窄宽度：代理方式改成单列，节点源列隐藏
     `@container (max-width: 620px) { ${P} .oc-tp-modes { grid-template-columns: minmax(0, 1fr); } ${T} .oc-tp-src { display: none; } }`
   ].join("\n");
@@ -344,12 +365,12 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     const head = append(field, $(".oc-tp-head"));
     const title = append(head, $(".oc-tp-title"));
     append(title, $("label.opencode-bridge-label", void 0, "隧道代理"));
+    this.infoIcon = append(title, $("span.oc-tp-info", { tabindex: "0", role: "img", "aria-label": "说明" })); // proxy-ui-fix-20261128: ⓘ 跟在标题后面，不混在操作按钮里
+    append(this.infoIcon, codicon("info"));
     this.stats = append(title, $(".oc-tp-stats"));
     this.stats.style.display = "contents";
     this.summary = $("span"); // 说明文字不挂到页面上，放进 ⓘ 提示
-    const controls = append(head, $(".opencode-bridge-controls.oc-tp-toolbar"));
-    this.infoIcon = append(controls, $("span.oc-tp-info", { tabindex: "0", role: "img", "aria-label": "说明" }));
-    append(this.infoIcon, codicon("info"));
+    const controls = append(head, $(".oc-tp-toolbar")); // proxy-ui-fix-20261128: 不用 .opencode-bridge-controls（页面会把里面的按钮刷成透明次按钮）
     this.refreshButton = this._register(new Button(controls, { ...defaultButtonStyles, supportIcons: true, secondary: true, title: "刷新" }));
     this.refreshButton.label = `$(${Codicon.refresh.id})`;
     this.refreshButton.element.classList.add("oc-tp-icon-btn");
@@ -358,6 +379,7 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     this.cleanButton = this._register(new Button(controls, { ...defaultButtonStyles, supportIcons: true, secondary: true, title: "删除上次测速中到每个地址都超时的节点（没测过的不动；只从列表删除，不改订阅本身）" }));
     this.cleanButton.label = `$(${Codicon.trash.id})`;
     this.cleanButton.element.classList.add("oc-tp-icon-btn");
+    append(controls, $("span.oc-tp-sep")); // proxy-ui-fix-20261128: 图标按钮 │ 文字按钮
     this.updateAllButton = this._register(new Button(controls, { ...defaultButtonStyles, supportIcons: true, secondary: true, title: "依次重新读取每个订阅 / v2rayN / Clash 节点源" }));
     this.updateAllButton.label = `$(sync) 更新节点源`;
     this._register(this.updateAllButton.onDidClick(() => void this.updateAllSources()));
@@ -469,7 +491,7 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     pick.style.marginTop = "6px";
     pick.onclick = () => void this.pickDirectory();
     this.dirHelp = append(this.dirFields, $(".oc-tp-dialog-help")); // proxy-ui-20261128: 弹窗里有空间，说明重新显示
-    const importActions = append(this.importPanel, $(".opencode-bridge-controls.oc-tp-dialog-actions"));
+    const importActions = append(this.importPanel, $(".oc-tp-dialog-actions")); // proxy-ui-fix-20261128: 同上，「导入」保持主按钮
     const cancelImport = this._register(new Button(importActions, { ...defaultButtonStyles, secondary: true }));
     cancelImport.label = "取消";
     this._register(cancelImport.onDidClick(() => this.toggleImport(false)));
@@ -487,8 +509,9 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     this.searchInput.placeholder = "搜索节点名称或协议";
     this.searchInput.spellcheck = false;
     this._register(addDisposableListener(this.searchInput, "input", () => { this.view.q = this.searchInput.value.trim().toLowerCase(); this.view.page = 0; this.renderRows(); }));
+    const selects = append(filter, $(".oc-tp-selects")); // proxy-ui-fix-20261128: 四个下拉等宽一组，窄时整组换到下一行
     const makeSelect = (label, key, options) => {
-      const wrap = append(filter, $("label.oc-tp-select"));
+      const wrap = append(selects, $("label.oc-tp-select"));
       append(wrap, $("span", void 0, label));
       const select = append(wrap, $("select"));
       this.fillSelect(select, options, this.view[key]);
@@ -519,15 +542,13 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     this.selDelete.title = "只从列表删除，不改订阅本身";
     this.selDelete.onclick = () => this.deleteSelected();
 
-    // ── 节点表（本区块唯一的滚动区，表头吸顶）
+    // ── 节点表（proxy-ui-fix-20261128: 不设高度、不自带滚动条，跟页面一起滚动；表头相对页面吸顶）
     const tableWrap = append(field, $(".opencode-bridge-tunnel-proxy-table"));
-    tableWrap.style.maxHeight = "min(520px, 62vh)";
-    tableWrap.style.overflowY = "auto";
-    tableWrap.style.overflowX = "hidden";
     this.tableWrap = tableWrap;
     this.table = append(tableWrap, $("table"));
     // hark-node-delete: 全局样式 .opencode-bridge table{display:block} 让表格按内容变宽，最后的「使用」列被挤出可视区，节点就选不了了。
     this.table.style.display = "table";
+    this.table.style.overflow = "visible"; // proxy-ui-fix-20261128: 全局 .opencode-bridge table{overflow-x:auto} 会让表格自己成为滚动容器，表头就吸不了顶
     this.table.style.tableLayout = "fixed";
     this.table.style.width = "100%";
     this.table.style.borderCollapse = "collapse";
@@ -796,7 +817,7 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     const items = [
       { kind: "system", icon: "globe", name: "系统代理", detail: fixed.get("system")?.detail || state.systemProxy || "未检测到，等同直连", row: fixed.get("system") },
       { kind: "direct", icon: "arrow-right", name: "直连", detail: fixed.get("direct")?.detail || "不经过代理", row: fixed.get("direct") },
-      { kind: "node", icon: "server", name: "节点", detail: state.node ? `${state.node}${state.mode === "node" ? ` · ${state.proxyUrl || "端口未就绪"}` : ""}` : "在下方节点表点一行选择", row: nodeRow }
+      { kind: "node", icon: "server", name: "节点", detail: state.node ? `${state.node}${state.mode === "node" ? ` · ${state.proxyUrl || "端口未就绪"}` : ""}` : "未选择节点", row: nodeRow }
     ];
     for (const item of items) {
       const on = state.mode === item.kind;
@@ -811,6 +832,14 @@ var OpenCodeTunnelProxySection = class extends Disposable {
       append(top, $("span.oc-tp-mode-name", void 0, item.name));
       const detail = append(top, $("span.oc-tp-mode-detail", void 0, item.detail));
       detail.title = item.detail;
+      // proxy-ui-fix-20261128: 没选节点 / 从没测过时只显示一行灰字，不画一排「—」
+      const hasDelay = Boolean(item.row && state.targets.some((t) => item.row.delays?.[t.key] !== void 0 && item.row.delays?.[t.key] !== null));
+      if (blocked || (!hasDelay && !(state.testing && item.row))) {
+        append(button, $(".oc-tp-mode-empty", void 0, blocked ? "在下方节点表点一行选择" : "还没测速"));
+        button.disabled = this.busy || on || blocked;
+        button.onclick = () => { if (!on && !blocked) void this.run(TUNNEL_PROXY_SET_MODE, item.kind, item.kind === "node" ? state.node : void 0); };
+        continue;
+      }
       const mini = append(button, $(".oc-tp-mini"));
       for (const target of state.targets) {
         const value = item.row?.delays?.[target.key];
