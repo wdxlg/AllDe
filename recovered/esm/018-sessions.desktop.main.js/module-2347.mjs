@@ -249,6 +249,7 @@ function getVisibleCompletedResponseItemCount(nodes) {
 }
 
 function formatResponseTokenStats(modelTotals, completedAt) {
+  modelTotals = Array.isArray(modelTotals) ? modelTotals.filter((t) => (t?.inputTokens ?? 0) > 0 || (t?.outputTokens ?? 0) > 0 || (t?.cachedTokens ?? 0) > 0) : void 0;
   if (!modelTotals?.length) {
     return void 0;
   }
@@ -391,48 +392,67 @@ function openCodeUsageRows(dl, rows) {
     if (extra) append(dd, $54("span.opencode-usage-panel-sub", void 0, extra));
   }
 }
+function openCodeHasReportedTokens(usage) {
+  return !!usage && typeof usage === "object" && !usage.duty && openCodeUsageNumber(usage.reportedSteps) > 0 && openCodeUsageNumber(usage.total) > 0;
+}
+function ocWatchIsDutyResponse(element) {
+  try {
+    if (element?.requestId && globalThis.__ocWatchDutyRequests?.has(element.requestId)) return true;
+    if (element?.result?.metadata?.opencodeTurnUsage?.duty) return true;
+    const req = element?.model?.request;
+    const sel = !element?.isComplete ? element?.model?.session?.inputModel?.state?.get?.()?.selectedModel : void 0;
+    return [req?.modelId, req?.modelMetadata?.id, req?.modelMetadata?.identifier, sel?.identifier, sel?.metadata?.id].some((id) => String(id || "").includes("oc-duty:"));
+  } catch {
+    return false;
+  }
+}
+function ocWatchFooterUsage(element, usage) {
+  if (!ocWatchIsDutyResponse(element)) return usage;
+  const ms = openCodeUsageNumber(usage?.durationMs);
+  return { duty: true, ...(ms > 0 ? { durationMs: ms } : {}) };
+}
 function buildOpenCodeUsagePanel(usage) {
   const panel = $54(".opencode-usage-panel");
-  const reported = openCodeUsageNumber(usage.reportedSteps) > 0;
-  const title = append(panel, $54(".opencode-usage-panel-title"));
-  const titleLabel = append(title, $54("span.opencode-usage-panel-title-label"));
-  append(titleLabel, $54("span.codicon.codicon-database"));
-  append(titleLabel, $54("span", void 0, "\u672C\u8F6E\u7528\u91CF"));
-  append(title, $54("span.opencode-usage-panel-title-value", void 0, reported ? formatOpenCodeExactTokens(usage.total) : "\u672A\u8FD4\u56DE"));
-  append(panel, $54(".opencode-usage-panel-rule"));
-  const details = append(panel, $54("dl.opencode-usage-panel-details"));
+  const reported = openCodeHasReportedTokens(usage);
   const models = Array.isArray(usage.models) ? usage.models.filter((model) => typeof model === "string" && model).join(", ") : "";
   const route = models ? usage.provider ? `${usage.provider} / ${models}` : models : usage.provider;
-  const missing = openCodeUsageNumber(usage.steps) - openCodeUsageNumber(usage.reportedSteps);
-  openCodeUsageRows(details, reported ? [
-    ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
-    ["\u7F13\u5B58\u547D\u4E2D", openCodeCacheHit(usage)],
-    ["\u672A\u7F13\u5B58\u8F93\u5165", formatOpenCodeExactTokens(usage.input)],
-    ["\u7F13\u5B58\u8BFB\u53D6", openCodeUsageNumber(usage.cacheRead) > 0 ? formatOpenCodeExactTokens(usage.cacheRead) : void 0],
-    ["\u7F13\u5B58\u5199\u5165", openCodeUsageNumber(usage.cacheWrite) > 0 ? formatOpenCodeExactTokens(usage.cacheWrite) : void 0],
-    ["\u8F93\u51FA", formatOpenCodeExactTokens(usage.output), openCodeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatOpenCodeExactTokens(usage.reasoning)}\uFF09` : void 0],
-    ["\u672A\u8FD4\u56DE\u7528\u91CF", missing > 0 ? `${missing} \u6B65` : void 0]
-  ] : [
-    ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
-    ["\u8BF4\u660E", "\u63D0\u4F9B\u65B9\u672A\u8FD4\u56DE token \u7528\u91CF"]
-  ]);
-  append(panel, $54(".opencode-usage-panel-section", void 0, "\u6027\u80FD"));
-  openCodeUsageRows(append(panel, $54("dl.opencode-usage-panel-details")), [
-    ["\u8F93\u51FA\u901F\u5EA6", openCodeUsageNumber(usage.tps) > 0 ? `${usage.tps >= 10 ? Math.round(usage.tps) : usage.tps} tok/s` : void 0],
-    ["\u9996 token", usage.ttftMs !== void 0 && usage.ttftMs !== null ? `${formatOpenCodeShortDuration(usage.ttftMs)}${openCodeUsageNumber(usage.ttftCount) > 1 ? "\uFF08\u5E73\u5747\uFF09" : ""}` : void 0],
+  if (reported) {
+    const title = append(panel, $54(".opencode-usage-panel-title"));
+    const titleLabel = append(title, $54("span.opencode-usage-panel-title-label"));
+    append(titleLabel, $54("span.codicon.codicon-database"));
+    append(titleLabel, $54("span", void 0, "\u672C\u8F6E\u7528\u91CF"));
+    append(title, $54("span.opencode-usage-panel-title-value", void 0, formatOpenCodeExactTokens(usage.total)));
+    append(panel, $54(".opencode-usage-panel-rule"));
+    openCodeUsageRows(append(panel, $54("dl.opencode-usage-panel-details")), [
+      ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
+      ["\u7F13\u5B58\u547D\u4E2D", openCodeCacheHit(usage)],
+      ["\u672A\u7F13\u5B58\u8F93\u5165", openCodeUsageNumber(usage.input) > 0 ? formatOpenCodeExactTokens(usage.input) : void 0],
+      ["\u7F13\u5B58\u8BFB\u53D6", openCodeUsageNumber(usage.cacheRead) > 0 ? formatOpenCodeExactTokens(usage.cacheRead) : void 0],
+      ["\u7F13\u5B58\u5199\u5165", openCodeUsageNumber(usage.cacheWrite) > 0 ? formatOpenCodeExactTokens(usage.cacheWrite) : void 0],
+      ["\u8F93\u51FA", openCodeUsageNumber(usage.output) > 0 ? formatOpenCodeExactTokens(usage.output) : void 0, openCodeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatOpenCodeExactTokens(usage.reasoning)}\uFF09` : void 0]
+    ]);
+  }
+  const perfRows = [
+    ["\u8F93\u51FA\u901F\u5EA6", reported && openCodeUsageNumber(usage.tps) > 0 ? `${usage.tps >= 10 ? Math.round(usage.tps) : usage.tps} tok/s` : void 0],
+    ["\u9996 token", usage.ttftMs !== void 0 && usage.ttftMs !== null && openCodeUsageNumber(usage.ttftMs) > 0 ? `${formatOpenCodeShortDuration(usage.ttftMs)}${openCodeUsageNumber(usage.ttftCount) > 1 ? "\uFF08\u5E73\u5747\uFF09" : ""}` : void 0],
     ["\u6A21\u578B\u7528\u65F6", openCodeUsageNumber(usage.llmMs) > 0 ? formatOpenCodeShortDuration(usage.llmMs) : void 0],
     ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", openCodeUsageNumber(usage.toolMs) > 0 ? formatOpenCodeShortDuration(usage.toolMs) : void 0],
-    ["\u672C\u8F6E\u7528\u65F6", openCodeUsageNumber(usage.durationMs) > 0 ? formatOpenCodeDuration((usage.durationMs)) : void 0],
+    ["\u672C\u8F6E\u7528\u65F6", openCodeUsageNumber(usage.durationMs) > 0 ? formatOpenCodeDuration(usage.durationMs) : void 0],
     ["\u6B65\u6570", openCodeUsageNumber(usage.steps) > 0 ? String(usage.steps) : void 0]
-  ]);
-  const session = usage.session && typeof usage.session === "object" ? usage.session : void 0;
+  ];
+  if (perfRows.some(([, v]) => v !== void 0 && v !== "")) {
+    append(panel, $54(".opencode-usage-panel-section", void 0, "\u6027\u80FD"));
+    openCodeUsageRows(append(panel, $54("dl.opencode-usage-panel-details")), perfRows);
+  }
+  const session = !usage.duty && usage.session && typeof usage.session === "object" ? usage.session : void 0;
   if (session && openCodeUsageNumber(session.turns) > 0) {
+    const sessionReported = openCodeUsageNumber(session.reportedSteps) > 0 && openCodeUsageNumber(session.total) > 0;
     append(panel, $54(".opencode-usage-panel-section", void 0, "\u4F1A\u8BDD\u7EDF\u8BA1"));
     openCodeUsageRows(append(panel, $54("dl.opencode-usage-panel-details")), [
-      ["\u8F6E\u6B21", `${session.turns} \u8F6E \xB7 ${openCodeUsageNumber(session.steps)} \u6B65`],
-      ["Token \u7528\u91CF", openCodeUsageNumber(session.reportedSteps) > 0 ? formatOpenCodeExactTokens(session.total) : void 0],
-      ["\u7F13\u5B58\u547D\u4E2D", openCodeUsageNumber(session.reportedSteps) > 0 ? openCodeCacheHit(session) : void 0],
-      ["\u8F93\u51FA", openCodeUsageNumber(session.reportedSteps) > 0 ? formatOpenCodeExactTokens(session.output) : void 0]
+      ["\u8F6E\u6B21", openCodeUsageNumber(session.steps) > 0 ? `${session.turns} \u8F6E \xB7 ${openCodeUsageNumber(session.steps)} \u6B65` : `${session.turns} \u8F6E`],
+      ["Token \u7528\u91CF", sessionReported ? formatOpenCodeExactTokens(session.total) : void 0],
+      ["\u7F13\u5B58\u547D\u4E2D", sessionReported ? openCodeCacheHit(session) : void 0],
+      ["\u8F93\u51FA", sessionReported && openCodeUsageNumber(session.output) > 0 ? formatOpenCodeExactTokens(session.output) : void 0]
     ]);
   }
   return panel;
@@ -442,27 +462,29 @@ function renderOpenCodeTurnUsage(container3, usage, hoverRef, hoverService) {
     hoverRef.clear();
     return;
   }
-  if (usage.duty) { // hark-duty-plain-20261127: 值守模型拿不到 token 用量，只显示能拿到的（用时）
+  const hasElapsed = !!container3.querySelector?.(".chat-response-elapsed");
+  const reported = openCodeHasReportedTokens(usage);
+  if (!reported) {
     hoverRef.clear();
-    if (openCodeUsageNumber(usage.durationMs) > 0) {
-      if (container3.childElementCount > 0) append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
-      append(container3, $55("span.opencode-usage-meta", void 0, formatOpenCodeDuration(usage.durationMs)));
+    const ms = openCodeUsageNumber(usage.durationMs);
+    if (ms > 0 && !hasElapsed) {
+      if (container3.childElementCount > 0) append(container3, $54("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
+      append(container3, $54("span.opencode-usage-meta", void 0, formatOpenCodeDuration(ms)));
       container3.classList.remove("hidden");
     }
     return;
   }
-  const reported = openCodeUsageNumber(usage.reportedSteps) > 0;
   if (container3.childElementCount > 0) {
     append(container3, $54("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
   }
   const pill = append(container3, $54("span.opencode-usage-pill", { tabindex: "0", role: "button" }));
   append(pill, $54("span.codicon.codicon-database"));
-  append(pill, $54("span.opencode-usage-pill-label", void 0, reported ? `\u7528\u91CF ${formatOpenCodeCompactTokens(usage.total)} tok` : "\u7528\u91CF\u672A\u8FD4\u56DE"));
+  append(pill, $54("span.opencode-usage-pill-label", void 0, `\u7528\u91CF ${formatOpenCodeCompactTokens(usage.total)} tok`));
   const meta = [];
   if (openCodeUsageNumber(usage.tps) > 0) meta.push(`${usage.tps >= 10 ? Math.round(usage.tps) : usage.tps} tok/s`);
-  if (openCodeUsageNumber(usage.durationMs) > 0) meta.push(formatOpenCodeDuration((usage.durationMs)));
+  if (openCodeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatOpenCodeDuration(usage.durationMs));
   if (meta.length) append(container3, $54("span.opencode-usage-meta", void 0, meta.join(" \xB7 ")));
-  pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${reported ? formatOpenCodeExactTokens(usage.total) : "\u672A\u8FD4\u56DE"}`;
+  pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatOpenCodeExactTokens(usage.total)}`;
   hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildOpenCodeUsagePanel(usage) });
   container3.classList.remove("hidden");
 }
@@ -1119,7 +1141,7 @@ var ChatListItemRenderer = class extends Disposable {
       }
       if (ocLastPaint < 0 || now - ocLastPaint >= 50) {
         ocLastPaint = now;
-        const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)} \xB7\xB7\xB7`;
+        const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)}`;
         if (label3.textContent !== text) label3.textContent = text;
       }
       handle = targetWindow.requestAnimationFrame(tick);
@@ -1238,7 +1260,7 @@ var ChatListItemRenderer = class extends Disposable {
     const responseTimingListeners = templateData.elementDisposables.add(new MutableDisposable());
     const updateResponseDetails = () => {
       const details = isResponseVM(element) ? element.result?.details : void 0;
-      const tokenStats = isResponseVM(element) ? formatResponseTokenStats(element.model.usage?.modelTotals, element.model.completionTimestamp) : void 0;
+      const tokenStats = isResponseVM(element) && !ocWatchIsDutyResponse(element) ? formatResponseTokenStats(element.model.usage?.modelTotals, element.model.completionTimestamp) : void 0;
       const completedAtElement = renderChatResponseDetails(
         templateData.footerDetailsContainer,
         details,
@@ -1256,7 +1278,7 @@ var ChatListItemRenderer = class extends Disposable {
         tokenStatsHover.value = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), templateData.footerDetailsContainer, tokenStats);
       }
       this.renderOpenCodeBranchVariantBadge(templateData.footerDetailsContainer, openCodeBranchRowInfo, isResponseVM(element));
-      renderOpenCodeTurnUsage(templateData.footerDetailsContainer, isResponseVM(element) && element.isComplete ? element.result?.metadata?.opencodeTurnUsage : void 0, templateData.openCodeUsageHover, this.hoverService);
+      renderOpenCodeTurnUsage(templateData.footerDetailsContainer, isResponseVM(element) && element.isComplete ? ocWatchFooterUsage(element, element.result?.metadata?.opencodeTurnUsage) : void 0, templateData.openCodeUsageHover, this.hoverService);
       if (!completedAtElement) {
         responseTimingListeners.clear();
         return;

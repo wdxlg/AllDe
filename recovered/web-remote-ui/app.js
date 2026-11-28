@@ -2143,6 +2143,7 @@
       const sep = () => { if (fd.childElementCount) fd.appendChild(el("span", "chat-response-details-separator", "\u2022")).setAttribute("aria-hidden", "true"); };
       if (timing.details) { sep(); fd.appendChild(el("span", "chat-response-model-details", timing.details)); }
       if (timing.usage) usagePill(fd, timing.usage, sep);
+      if (!fd.childElementCount) fd.classList.add("hidden");
       fd.setAttribute("aria-label", [comp ? "完成于 " + comp.fullText : "", timing.alt ? "用时 " + timing.alt : "", timing.model || ""].filter(Boolean).join(", "));
       if (timing.model) fd.title = timing.model;
       if (tm) {
@@ -2235,24 +2236,29 @@
     const p = ocFormatCacheHitPercent(Math.round(uNum(u.cacheRead)), Math.round(uNum(u.input) + uNum(u.cacheRead) + uNum(u.cacheWrite)), places);
     return p === null ? void 0 : p + "%";
   }
+  const uHasTokens = (u) => !!u && typeof u === "object" && !u.duty && uNum(u.reportedSteps) > 0 && uNum(u.total) > 0;
   function usagePanel(u) {
-    const panel = el("div", "opencode-usage-panel"), reported = uNum(u.reportedSteps) > 0;
-    const title = el("div", "opencode-usage-panel-title"), tl = el("span", "opencode-usage-panel-title-label");
-    tl.appendChild(el("span", "codicon codicon-database")); tl.appendChild(el("span", "", "本轮用量")); title.appendChild(tl);
-    title.appendChild(el("span", "opencode-usage-panel-title-value", reported ? uExact(u.total) : "未返回")); panel.appendChild(title);
-    panel.appendChild(el("div", "opencode-usage-panel-rule"));
+    const panel = el("div", "opencode-usage-panel"), reported = uHasTokens(u);
     const rows = (list) => { const dl = el("dl", "opencode-usage-panel-details"); for (const [k, v, x] of list) { if (v === void 0 || v === "") continue; dl.appendChild(el("dt", "", k)); const dd = el("dd", "", v); if (x) dd.appendChild(el("span", "opencode-usage-panel-sub", x)); dl.appendChild(dd); } return dl; };
     const models = Array.isArray(u.models) ? u.models.join(", ") : "";
     const route = models ? (u.provider ? u.provider + " / " + models : models) : u.provider;
-    const missing = uNum(u.steps) - uNum(u.reportedSteps);
-    panel.appendChild(rows(reported ? [["提供方 / 模型", route], ["缓存命中", uCacheHit(u, 1)], ["未缓存输入", uExact(u.input)], ["缓存读取", uNum(u.cacheRead) ? uExact(u.cacheRead) : void 0], ["缓存写入", uNum(u.cacheWrite) ? uExact(u.cacheWrite) : void 0], ["输出", uExact(u.output), uNum(u.reasoning) ? "（其中推理 " + uExact(u.reasoning) + "）" : void 0], ["未返回用量", missing > 0 ? missing + " 步" : void 0]] : [["提供方 / 模型", route], ["说明", "提供方未返回 token 用量"]]));
-    panel.appendChild(el("div", "opencode-usage-panel-section", "性能"));
-    panel.appendChild(rows([["输出速度", typeof u.tps === "number" ? uTps(u.tps) + " tok/s" : void 0], ["首 token", u.ttftMs != null ? dshStats(u.ttftMs) + (uNum(u.ttftCount) > 1 ? "（平均）" : "") : void 0], ["模型用时", uNum(u.llmMs) ? dshStats(u.llmMs) : void 0], ["工具调用用时", uNum(u.toolMs) ? dshStats(u.toolMs) : void 0], ["本轮用时", uNum(u.durationMs) ? dshTurn(u.durationMs) : void 0], ["步数", uNum(u.steps) ? String(u.steps) : void 0]]));
-    const ss = u.session;
+    if (reported) {
+      const title = el("div", "opencode-usage-panel-title"), tl = el("span", "opencode-usage-panel-title-label");
+      tl.appendChild(el("span", "codicon codicon-database")); tl.appendChild(el("span", "", "本轮用量")); title.appendChild(tl);
+      title.appendChild(el("span", "opencode-usage-panel-title-value", uExact(u.total))); panel.appendChild(title);
+      panel.appendChild(el("div", "opencode-usage-panel-rule"));
+      panel.appendChild(rows([["提供方 / 模型", route], ["缓存命中", uCacheHit(u, 1)], ["未缓存输入", uNum(u.input) ? uExact(u.input) : void 0], ["缓存读取", uNum(u.cacheRead) ? uExact(u.cacheRead) : void 0], ["缓存写入", uNum(u.cacheWrite) ? uExact(u.cacheWrite) : void 0], ["输出", uNum(u.output) ? uExact(u.output) : void 0, uNum(u.reasoning) ? "（其中推理 " + uExact(u.reasoning) + "）" : void 0]]));
+    }
+    const perfRows = [["输出速度", reported && typeof u.tps === "number" && u.tps > 0 ? uTps(u.tps) + " tok/s" : void 0], ["首 token", u.ttftMs != null && uNum(u.ttftMs) ? dshStats(u.ttftMs) + (uNum(u.ttftCount) > 1 ? "（平均）" : "") : void 0], ["模型用时", uNum(u.llmMs) ? dshStats(u.llmMs) : void 0], ["工具调用用时", uNum(u.toolMs) ? dshStats(u.toolMs) : void 0], ["本轮用时", uNum(u.durationMs) ? dshTurn(u.durationMs) : void 0], ["步数", uNum(u.steps) ? String(u.steps) : void 0]];
+    if (perfRows.some(([, v]) => v !== void 0 && v !== "")) {
+      panel.appendChild(el("div", "opencode-usage-panel-section", "性能"));
+      panel.appendChild(rows(perfRows));
+    }
+    const ss = !u.duty ? u.session : null;
     if (ss && uNum(ss.turns)) {
-      const rep = uNum(ss.reportedSteps) > 0;
+      const rep = uNum(ss.reportedSteps) > 0 && uNum(ss.total) > 0;
       panel.appendChild(el("div", "opencode-usage-panel-section", "会话统计"));
-      panel.appendChild(rows([["轮次", ss.turns + " 轮 · " + uNum(ss.steps) + " 步"], ["Token 用量", rep ? uExact(ss.total) : void 0], ["缓存命中", rep ? uCacheHit(ss, 0) : void 0], ["输出", rep ? uExact(ss.output) : void 0], ["输出速度", uNum(ss.speedMs) ? uTps(uNum(ss.speedTokens) / (ss.speedMs / 1e3)) + " tok/s" : void 0], ["首 token", uNum(ss.ttftCount) ? dshStats(uNum(ss.ttftMsTotal) / ss.ttftCount) + "（平均）" : void 0], ["模型用时", uNum(ss.llmMs) ? dshStats(ss.llmMs) : void 0], ["工具调用用时", uNum(ss.toolMs) ? dshStats(ss.toolMs) : void 0]]));
+      panel.appendChild(rows([["轮次", uNum(ss.steps) ? ss.turns + " 轮 · " + uNum(ss.steps) + " 步" : ss.turns + " 轮"], ["Token 用量", rep ? uExact(ss.total) : void 0], ["缓存命中", rep ? uCacheHit(ss, 0) : void 0], ["输出", rep && uNum(ss.output) ? uExact(ss.output) : void 0], ["输出速度", rep && uNum(ss.speedMs) && uNum(ss.speedTokens) ? uTps(uNum(ss.speedTokens) / (ss.speedMs / 1e3)) + " tok/s" : void 0], ["首 token", uNum(ss.ttftCount) && uNum(ss.ttftMsTotal) ? dshStats(uNum(ss.ttftMsTotal) / ss.ttftCount) + "（平均）" : void 0], ["模型用时", uNum(ss.llmMs) ? dshStats(ss.llmMs) : void 0], ["工具调用用时", uNum(ss.toolMs) ? dshStats(ss.toolMs) : void 0]]));
     }
     return panel;
   }
@@ -2262,7 +2268,9 @@
   function attachUsageHover(anchor, getUsage) {
     const show = () => {
       hideUsageHover();
-      const h = el("div", "monaco-hover workbench-hover oc-wr-usage-hover"); const hc = el("div", "monaco-hover-content"); hc.appendChild(usagePanel(getUsage())); h.appendChild(hc);
+      const cur = getUsage();
+      if (!uHasTokens(cur)) return;
+      const h = el("div", "monaco-hover workbench-hover oc-wr-usage-hover"); const hc = el("div", "monaco-hover-content"); hc.appendChild(usagePanel(cur)); h.appendChild(hc);
       document.body.appendChild(h); uHover = h; h._a = anchor;
       const r = anchor.getBoundingClientRect(), hw = h.offsetWidth, hh = h.offsetHeight;
       h.style.left = Math.max(6, Math.min(window.innerWidth - hw - 6, r.left)) + "px";
@@ -2277,35 +2285,43 @@
   document.addEventListener("pointerdown", (e) => { if (uHover && !uHover.contains(e.target) && !(uHover._a && uHover._a.contains(e.target))) hideUsageHover(); }, true);
   document.addEventListener("mouseover", (e) => { if (uHover && !uHover.contains(e.target) && !(uHover._a && uHover._a.contains(e.target))) { clearTimeout(uHover._t); uHover._t = setTimeout(() => { if (uHover && !uHover.matches(":hover") && !(uHover._a && uHover._a.matches(":hover"))) hideUsageHover(); }, 250); } });
   function usagePill(fd, u, sep) {
-    const reported = uNum(u.reportedSteps) > 0;
+    if (!u || typeof u !== "object") return;
+    const reported = uHasTokens(u);
+    if (!reported) {
+      if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-alternate")) { sep(); fd.appendChild(el("span", "opencode-usage-meta", dshTurn(u.durationMs))); }
+      return;
+    }
     sep();
     const pill = el("span", "opencode-usage-pill"); pill.tabIndex = 0; pill.setAttribute("role", "button");
-    pill.appendChild(el("span", "codicon codicon-database")); pill.appendChild(el("span", "opencode-usage-pill-label", reported ? "用量 " + uCompact(u.total) + " tok" : "用量未返回"));
-    pill.setAttribute("aria-label", "本轮用量 " + (reported ? uExact(u.total) : "未返回"));
+    pill.appendChild(el("span", "codicon codicon-database")); pill.appendChild(el("span", "opencode-usage-pill-label", "用量 " + uCompact(u.total) + " tok"));
+    pill.setAttribute("aria-label", "本轮用量 " + uExact(u.total));
     fd.appendChild(pill);
     const meta = [];
-    if (typeof u.tps === "number") meta.push(uTps(u.tps) + " tok/s");
+    if (typeof u.tps === "number" && u.tps > 0) meta.push(uTps(u.tps) + " tok/s");
     if (uNum(u.durationMs)) meta.push(dshTurn(u.durationMs));
     if (meta.length) fd.appendChild(el("span", "opencode-usage-meta", meta.join(" \u00b7 ")));
     attachUsageHover(pill, () => u);
   }
-  // 运行中那一行：「运行中，用时 12.3秒 · 1.2K tok」，计时按帧刷新（约 50ms 写一次、文字不变不写），token 来自服务端 live 事件
-  const RC = { label: null, tok: null, start: 0, id: "", raf: 0, last: "" };
+  // 运行中那一行：只有拿到真实 token 用量时才显示「· 1.2K tok」及悬停清单，未返回/值守时不显示 0 tok
+  const RC = { label: null, tok: null, pill: null, showTok: false, start: 0, id: "", raf: 0, last: "" };
   function runClock(t) {
     const c = el("div", "opencode-run-clock active"); c.appendChild(el("span", "opencode-run-clock-dot")).setAttribute("aria-hidden", "true");
     const label = el("span", "opencode-run-clock-label"); c.appendChild(label);
     const tok = el("span", "opencode-usage-pill opencode-run-clock-tokens"); tok.tabIndex = 0; tok.setAttribute("role", "button");
     const tl = el("span", "opencode-usage-pill-label"); tok.appendChild(tl); c.appendChild(tok);
-    const lu = S.live && S.live.id === t.id ? S.live.usage : null;
-    tl.textContent = lu ? (uNum(lu.estimatedOutput) ? "\u2248" : "") + uCompact(lu.total) + " tok" : "0 tok";
+    const isDutyTurn = String(t.model || "").includes("oc-duty:");
+    const lu = !isDutyTurn && S.live && S.live.id === t.id ? S.live.usage : null;
+    const showTok = uHasTokens(lu);
+    tok.style.display = showTok ? "" : "none";
+    tl.textContent = showTok ? (uNum(lu.estimatedOutput) ? "\u2248" : "") + uCompact(lu.total) + " tok" : "";
     const start = t.time && t.time <= Date.now() + 5e3 ? t.time : Date.now();
-    attachUsageHover(tok, () => (S.live && S.live.id === t.id && S.live.usage) || { steps: 0, reportedSteps: 0, durationMs: Date.now() - start });
-    Object.assign(RC, { label, tok: tl, start, id: t.id, last: "", made: Date.now() });
+    attachUsageHover(tok, () => S.live && S.live.id === t.id && uHasTokens(S.live.usage) ? { ...S.live.usage, durationMs: Math.max(uNum(S.live.usage.durationMs), Date.now() - start) } : null);
+    Object.assign(RC, { label, tok: tl, pill: tok, showTok, start, id: t.id, last: "", made: Date.now() });
     const phase = performance.now(); c.style.setProperty("--oc-run-phase", -(phase % 1500) + "ms"); c.style.setProperty("--oc-dot-phase", -(phase % 1200) + "ms");
     paintClock(); if (!RC.raf) RC.raf = requestAnimationFrame(clockTick);
     return { el: c, label };
   }
-  function paintClock() { const txt = "运行中，用时 " + dshLive(Date.now() - RC.start) + " \u00b7"; if (txt !== RC.last) { RC.last = txt; RC.label.textContent = txt; } }
+  function paintClock() { const txt = "运行中，用时 " + dshLive(Date.now() - RC.start) + (RC.showTok ? " \u00b7" : ""); if (txt !== RC.last) { RC.last = txt; RC.label.textContent = txt; } }
   let rcPaint = 0;
   function clockTick(now) {
     RC.raf = 0;
@@ -2317,7 +2333,12 @@
   function setLiveUsage(d) {
     if (!d || !d.usage) return;
     S.live = d;
-    if (RC.tok && RC.tok.isConnected && RC.id === d.id) RC.tok.textContent = (uNum(d.usage.estimatedOutput) ? "\u2248" : "") + uCompact(d.usage.total) + " tok";
+    if (RC.tok && RC.tok.isConnected && RC.id === d.id) {
+      RC.showTok = uHasTokens(d.usage);
+      if (RC.pill) RC.pill.style.display = RC.showTok ? "" : "none";
+      RC.tok.textContent = RC.showTok ? (uNum(d.usage.estimatedOutput) ? "\u2248" : "") + uCompact(d.usage.total) + " tok" : "";
+      paintClock();
+    }
   }
   // 电脑上的用时写法：「45秒」「2分5秒」
   const secText = (ms) => !ms ? "" : ms < 1e3 ? Math.round(ms) + "毫秒" : dshRun(ms);

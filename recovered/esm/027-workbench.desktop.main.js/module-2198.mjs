@@ -254,6 +254,10 @@ var ChatContextUsageWidget = class extends Disposable {
       return;
     }
     this._selectedModelId = modelId;
+    if (String(modelId || "").includes("oc-duty:")) {
+      this.hide();
+      return;
+    }
     if (this._currentResponse && this._currentModelId) {
       this.updateFromResponse(this._currentResponse, this._currentModelId);
     }
@@ -282,12 +286,13 @@ var ChatContextUsageWidget = class extends Disposable {
     return { maxOutputTokens, totalContextWindow };
   }
   updateFromResponse(response, modelId) {
-    if (String(modelId || "").includes("oc-duty:")) { this.hide(); return; } // watch-no-tok-20261128: 值守模型那一轮没有真实上下文用量，不显示圆环
+    if (String(modelId || "").includes("oc-duty:") || String(this._selectedModelId || "").includes("oc-duty:") || response?.result?.metadata?.opencodeTurnUsage?.duty) { this._currentData.set(void 0, void 0); this.hide(); return; } // watch-no-tok-20261128
     const usage = response.usage;
     const effectiveModelId = usage?.actualModelId ?? modelId;
     const contextWindow = this.resolveContextWindow(this._selectedModelId) ?? this.resolveContextWindow(effectiveModelId);
-    if (!usage || !contextWindow) {
-      if (!this._currentData.get()) {
+    if (!usage || !contextWindow || (usage.promptTokens ?? 0) + (usage.completionTokens ?? 0) <= 0) {
+      if (response.isComplete || !this._currentData.get()) {
+        this._currentData.set(void 0, void 0);
         this.hide();
       }
       return;

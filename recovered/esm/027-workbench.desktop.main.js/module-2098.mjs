@@ -134,7 +134,8 @@ function getModelHoverContent(model, isUBB, onConfigure, openerService) {
     rendered.element.classList.add("chat-model-hover-description");
     container3.appendChild(rendered.element);
   }
-  if (!isAuto && !costTableRendered && (model.metadata.maxInputTokens || model.metadata.maxOutputTokens)) {
+  const isOcDutyModel = String(model.identifier ?? "").includes("oc-duty:") || String(model.metadata?.id ?? "").includes("oc-duty:") || model.metadata?.version === "duty";
+  if (!isAuto && !isOcDutyModel && !costTableRendered && (model.metadata.maxInputTokens || model.metadata.maxOutputTokens)) {
     const totalTokens = (model.metadata.maxInputTokens ?? 0) + (model.metadata.maxOutputTokens ?? 0);
     const contextSection = $(".chat-model-hover-context");
     contextSection.appendChild($(".chat-model-hover-context-label", void 0, localize(12571, null)));

@@ -407,7 +407,7 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
       state,
       error: errorMessage ? ocWrClip(errorMessage, 4e3) : void 0,
       details: typeof r.result?.details === "string" && r.result.details ? ocWrClip(r.result.details, 200) : void 0,
-      usage: ocWrUsage(r.result?.metadata?.opencodeTurnUsage),
+      usage: (() => { const u = ocWrUsage(r.result?.metadata?.opencodeTurnUsage); return u && String(r.modelId || "").includes("oc-duty:") ? { duty: true, ...(typeof u.durationMs === "number" ? { durationMs: u.durationMs } : {}) } : u; })(),
       parts
     });
   }

@@ -2303,6 +2303,10 @@ function ocLiveTurnStart(key, meta) {
         // 这一轮的「运行中」行会显示另一轮（刚开始、还是 0）的用量——看起来像 token 突然归 0。
         let entry = typeof requestId === "string" && requestId ? ocLiveTurnUsage.get(requestId) : void 0;
         if (!entry && !(typeof requestId === "string" && requestId)) entry = [...ocLiveTurnUsage.values()].sort((a, b) => b.startedAt - a.startedAt)[0];
+        if (!entry && ocLiveTurnUsage.size === 1) {
+          const only = ocLiveTurnUsage.values().next().value;
+          if (only && String(only.key || "").startsWith("turn-")) entry = only;
+        }
         return entry ? ocLiveTurnSnapshot(entry) : void 0;
       });
     } catch {
@@ -2785,8 +2789,9 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
     const selectedVendor = typeof request?.model?.vendor === "string" ? request.model.vendor : void 0;
     const selectedProvider = selectedVendor ? modelProviders[selectedVendor] : void 0;
     const selectedProviderModelId = selectedProvider && typeof request.model.id === "string" && request.model.id ? request.model.id : void 0;
-    const ocDutyTurn = String(selectedProviderModelId || "").startsWith("oc-duty:"); // watch-no-tok-20261128: 值守模型拿不到真实用量，本轮不上报/不记录/不显示任何 token 数字
+    let ocDutyTurn = String(selectedProviderModelId || "").includes("oc-duty:"); // watch-no-tok-20261128: 值守模型拿不到真实用量，本轮不上报/不记录/不显示任何 token 数字
     const runtimeModel = await (selectedProvider ?? modelProviders.opencode)?.resolveRuntimeModel(selectedProviderModelId, request?.modelConfiguration);
+    if (runtimeModel?.providerKey === "oc-duty" || String(runtimeModel?.id || "").includes("oc-duty:")) ocDutyTurn = true;
     // OpenCode: 模型分组——没有符合当前强度 / 额外配置的成员，或候选全部在额度冷却中时，直接说明原因
     if (!runtimeModel && (selectedProvider ?? modelProviders.opencode)?.lastModelGroupError && selectedProviderModelId && /(^|\/)group-[^/]*::/.test(selectedProviderModelId)) {
       stream.markdown(String((selectedProvider ?? modelProviders.opencode).lastModelGroupError));
@@ -2824,6 +2829,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         `[native-chat] merge model resolved model=${resolvedMerge.model} thinking=${effectiveRuntimeModel.thinking ?? "provider-default"} reasoningEffort=${effectiveRuntimeModel.reasoningEffort ?? "provider-default"} reasoningSource=${override ? "mergeSetting" : "providerDefault"}`
       );
     }
+    if (effectiveRuntimeModel?.providerKey === "oc-duty" || String(effectiveRuntimeModel?.id || "").includes("oc-duty:")) ocDutyTurn = true;
     let effectiveModel = effectiveRuntimeModel.model;
     let pastedImages;
     try {
@@ -3042,7 +3048,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       output2.appendLine(`[native-chat] mcp fingerprint failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
     }
     const startedAt = Date.now();
-    const ocLive = ocLiveTurnStart(typeof request?.id === "string" && request.id ? request.id : `turn-${startedAt}-${Math.random()}`, () => ({ provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), previous: sessionUsageFromHistory(chatContext?.history), duty: String(selectedProviderModelId || "").startsWith("oc-duty:") })); // duty-live-20261127
+    const ocLive = ocLiveTurnStart(typeof request?.id === "string" && request.id ? request.id : `turn-${startedAt}-${Math.random()}`, () => ({ provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), previous: sessionUsageFromHistory(chatContext?.history), duty: ocDutyTurn })); // duty-live-20261127
     if (ocDutyTurn) ocLive.duty = true; // watch-no-tok-20261128
     ocAgentsView?.start(ocLive.key, { title: String(request?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(selectedModel || ""), workspace: workspaceRoot3, usage: () => ocLiveTurnSnapshot(ocLive) });
     output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}`);
@@ -3556,8 +3562,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           output2.appendLine(`[native-chat] usage metadata failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
         }
       }
-      if (String(selectedProviderModelId || "").startsWith("oc-duty:")) turnUsageMeta = { ...(turnUsageMeta || { version: 2 }), duty: true, durationMs }; // hark-duty-tools-20261127: 值守模型拿不到 token，不显示用量
-      if (ocDutyTurn) turnUsageMeta = ocDutyUsageOnly({ durationMs }); // watch-no-tok-20261128
+      if (ocDutyTurn) turnUsageMeta = ocDutyUsageOnly({ durationMs }); // watch-no-tok-20261128: 值守模型只保留真实用时
       output2.appendLine(`[native-chat] completed model=${selectedModel} duration=${durationMs}ms attached=${attachedReferenceCount} tools=${toolCalls.join(",")}${turnUsage ? ` tokens=${turnUsage.total} in=${turnUsage.input} cacheRead=${turnUsage.cacheRead} cacheWrite=${turnUsage.cacheWrite} out=${turnUsage.output}` : ""}`);
       if (autoBranchGroupId) {
         branchStore.setCanonical(autoBranchGroupId, requestVariantId());

@@ -827,7 +827,9 @@ export function registerWorkAndAutomations(context, bridge, output) {
       const err = r.result?.errorDetails?.message;
       const state = ms === 0 ? 'running' : ms === 2 ? 'cancelled' : ms === 3 || err ? 'error' : ms === 4 ? 'waiting' : 'ok';
       const u = r.result?.metadata?.opencodeTurnUsage;
-      const usage = u && typeof u === 'object' ? Object.fromEntries(['input', 'output', 'cacheRead', 'reasoning', 'total', 'llmMs', 'toolMs', 'steps'].filter(k => typeof u[k] === 'number' && Number.isFinite(u[k])).map(k => [k, u[k]])) : null;
+      const hasTok = !!(u && typeof u === 'object' && !u.duty && u.reportedSteps > 0 && u.total > 0);
+      const usageEntries = u && typeof u === 'object' ? (hasTok ? ['input', 'output', 'cacheRead', 'reasoning', 'total', 'llmMs', 'toolMs', 'steps'] : ['llmMs', 'toolMs', 'steps']).filter(k => typeof u[k] === 'number' && Number.isFinite(u[k]) && u[k] > 0).map(k => [k, u[k]]) : [];
+      const usage = usageEntries.length ? Object.fromEntries(usageEntries) : null;
       if (err) steps.push({ id: `${turns.length}.${steps.length}`, type: 'warn', label: '出错', detail: rgClip(err, 400), status: 'error' });
       turns.push({ id: str(r.requestId || turns.length), user: rgClip(rgText(r.message), 40000), attachments: rgAttach(r), time: typeof r.timestamp === 'number' ? r.timestamp : null, durationMs: typeof r.elapsedMs === 'number' ? r.elapsedMs : typeof r.result?.timings?.totalElapsed === 'number' ? r.result.timings.totalElapsed : null, model: typeof r.modelId === 'string' ? r.modelId : '', state, usage, steps });
     }

@@ -528,7 +528,8 @@ var TokenLimitsColumnRenderer = class extends ModelsTableColumnRenderer {
   renderModelElement(entry, index2, templateData) {
     const { model: modelEntry } = entry;
     const markdown = new MarkdownString("", { isTrusted: true, supportThemeIcons: true });
-    if (modelEntry.metadata.maxInputTokens || modelEntry.metadata.maxOutputTokens) {
+    const isOcDutyModel = String(modelEntry.identifier ?? "").includes("oc-duty:") || String(modelEntry.metadata?.id ?? "").includes("oc-duty:") || modelEntry.metadata?.version === "duty";
+    if (!isOcDutyModel && (modelEntry.metadata.maxInputTokens || modelEntry.metadata.maxOutputTokens)) {
       const totalTokens = (modelEntry.metadata.maxInputTokens ?? 0) + (modelEntry.metadata.maxOutputTokens ?? 0);
       const tokenDiv = append(templateData.tokenLimitsElement, $90(".token-limit-item"));
       const tokenText = append(tokenDiv, $90("span"));
@@ -536,7 +537,7 @@ var TokenLimitsColumnRenderer = class extends ModelsTableColumnRenderer {
       markdown.appendMarkdown(`${localizeModels("models.contextSize", "Context Size")}: `);
       markdown.appendMarkdown(`${formatTokenCount(totalTokens)}`);
     }
-    templateData.elementDisposables.add(this.hoverService.setupDelayedHoverAtMouse(templateData.container, () => ({
+    if (markdown.value) templateData.elementDisposables.add(this.hoverService.setupDelayedHoverAtMouse(templateData.container, () => ({
       content: markdown,
       appearance: {
         compact: true,
@@ -1192,7 +1193,8 @@ var ChatModelsWidget = class extends Disposable {
             }
             const ariaLabels = [];
             ariaLabels.push(e.model.hidden ? localizeModels("model.name.hidden", "{0} from {1} (hidden)", e.model.metadata.name, getManageModelsProviderLabel(e.model)) : localizeModels("model.name", "{0} from {1}", e.model.metadata.name, getManageModelsProviderLabel(e.model)));
-            if (e.model.metadata.maxInputTokens || e.model.metadata.maxOutputTokens) {
+            const isOcDutyModel = String(e.model.identifier ?? "").includes("oc-duty:") || String(e.model.metadata?.id ?? "").includes("oc-duty:") || e.model.metadata?.version === "duty";
+            if (!isOcDutyModel && (e.model.metadata.maxInputTokens || e.model.metadata.maxOutputTokens)) {
               const totalTokens = (e.model.metadata.maxInputTokens ?? 0) + (e.model.metadata.maxOutputTokens ?? 0);
               ariaLabels.push(localizeModels("model.contextSize.totalTokens", "Context size: {0} tokens", formatTokenCount(totalTokens)));
             }

@@ -249,6 +249,7 @@ function getVisibleCompletedResponseItemCount(nodes) {
 }
 
 function formatResponseTokenStats(modelTotals, completedAt) {
+  modelTotals = Array.isArray(modelTotals) ? modelTotals.filter((t) => (t?.inputTokens ?? 0) > 0 || (t?.outputTokens ?? 0) > 0 || (t?.cachedTokens ?? 0) > 0) : void 0;
   if (!modelTotals?.length) {
     return void 0;
   }
@@ -453,64 +454,67 @@ function openCodeUsageRows(dl, rows) {
     if (extra) append(dd, $55("span.opencode-usage-panel-sub", void 0, extra));
   }
 }
+function openCodeHasReportedTokens(usage) {
+  return !!usage && typeof usage === "object" && !usage.duty && openCodeUsageNumber(usage.reportedSteps) > 0 && openCodeUsageNumber(usage.total) > 0;
+}
 function buildOpenCodeUsagePanel(usage) {
   const panel = $55(".opencode-usage-panel");
-  const reported = openCodeUsageNumber(usage.reportedSteps) > 0;
-  const title = append(panel, $55(".opencode-usage-panel-title"));
-  const titleLabel = append(title, $55("span.opencode-usage-panel-title-label"));
-  append(titleLabel, $55("span.codicon.codicon-database"));
-  append(titleLabel, $55("span", void 0, "\u672C\u8F6E\u7528\u91CF"));
-  append(title, $55("span.opencode-usage-panel-title-value", void 0, reported ? formatOpenCodeExactTokens(usage.total) : "\u672A\u8FD4\u56DE"));
-  append(panel, $55(".opencode-usage-panel-rule"));
-  const details = append(panel, $55("dl.opencode-usage-panel-details"));
+  const reported = openCodeHasReportedTokens(usage);
   const models = Array.isArray(usage.models) ? usage.models.filter((model) => typeof model === "string" && model).join(", ") : "";
   const route = models ? usage.provider ? `${usage.provider} / ${models}` : models : usage.provider;
-  const missing = openCodeUsageNumber(usage.steps) - openCodeUsageNumber(usage.reportedSteps);
-  openCodeUsageRows(details, reported ? [
-    ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
-    ["\u7F13\u5B58\u547D\u4E2D", openCodeCacheHit(usage)],
-    ["\u672A\u7F13\u5B58\u8F93\u5165", formatOpenCodeExactTokens(usage.input)],
-    ["\u7F13\u5B58\u8BFB\u53D6", openCodeUsageNumber(usage.cacheRead) > 0 ? formatOpenCodeExactTokens(usage.cacheRead) : void 0],
-    ["\u7F13\u5B58\u5199\u5165", openCodeUsageNumber(usage.cacheWrite) > 0 ? formatOpenCodeExactTokens(usage.cacheWrite) : void 0],
-    ["\u8F93\u51FA", formatOpenCodeExactTokens(usage.output), openCodeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatOpenCodeExactTokens(usage.reasoning)}\uFF09` : void 0],
-    ["\u672A\u8FD4\u56DE\u7528\u91CF", missing > 0 ? `${missing} \u6B65` : void 0]
-  ] : [
-    ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
-    ["\u8BF4\u660E", "\u63D0\u4F9B\u65B9\u672A\u8FD4\u56DE token \u7528\u91CF"]
-  ]);
-  append(panel, $55(".opencode-usage-panel-section", void 0, "\u6027\u80FD"));
-  openCodeUsageRows(append(panel, $55("dl.opencode-usage-panel-details")), [
-    ["\u8F93\u51FA\u901F\u5EA6", typeof usage.tps === "number" ? `${formatOpenCodeTps(usage.tps)} tok/s` : void 0],
-    ["\u9996 token", usage.ttftMs !== void 0 && usage.ttftMs !== null ? `${formatOpenCodeShortDuration(usage.ttftMs)}${openCodeUsageNumber(usage.ttftCount) > 1 ? "\uFF08\u5E73\u5747\uFF09" : ""}` : void 0],
+  if (reported) {
+    const title = append(panel, $55(".opencode-usage-panel-title"));
+    const titleLabel = append(title, $55("span.opencode-usage-panel-title-label"));
+    append(titleLabel, $55("span.codicon.codicon-database"));
+    append(titleLabel, $55("span", void 0, "\u672C\u8F6E\u7528\u91CF"));
+    append(title, $55("span.opencode-usage-panel-title-value", void 0, formatOpenCodeExactTokens(usage.total)));
+    append(panel, $55(".opencode-usage-panel-rule"));
+    openCodeUsageRows(append(panel, $55("dl.opencode-usage-panel-details")), [
+      ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
+      ["\u7F13\u5B58\u547D\u4E2D", openCodeCacheHit(usage)],
+      ["\u672A\u7F13\u5B58\u8F93\u5165", openCodeUsageNumber(usage.input) > 0 ? formatOpenCodeExactTokens(usage.input) : void 0],
+      ["\u7F13\u5B58\u8BFB\u53D6", openCodeUsageNumber(usage.cacheRead) > 0 ? formatOpenCodeExactTokens(usage.cacheRead) : void 0],
+      ["\u7F13\u5B58\u5199\u5165", openCodeUsageNumber(usage.cacheWrite) > 0 ? formatOpenCodeExactTokens(usage.cacheWrite) : void 0],
+      ["\u8F93\u51FA", openCodeUsageNumber(usage.output) > 0 ? formatOpenCodeExactTokens(usage.output) : void 0, openCodeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatOpenCodeExactTokens(usage.reasoning)}\uFF09` : void 0]
+    ]);
+  }
+  const perfRows = [
+    ["\u8F93\u51FA\u901F\u5EA6", reported && typeof usage.tps === "number" && usage.tps > 0 ? `${formatOpenCodeTps(usage.tps)} tok/s` : void 0],
+    ["\u9996 token", usage.ttftMs !== void 0 && usage.ttftMs !== null && openCodeUsageNumber(usage.ttftMs) > 0 ? `${formatOpenCodeShortDuration(usage.ttftMs)}${openCodeUsageNumber(usage.ttftCount) > 1 ? "\uFF08\u5E73\u5747\uFF09" : ""}` : void 0],
     ["\u6A21\u578B\u7528\u65F6", openCodeUsageNumber(usage.llmMs) > 0 ? formatOpenCodeShortDuration(usage.llmMs) : void 0],
     ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", openCodeUsageNumber(usage.toolMs) > 0 ? formatOpenCodeShortDuration(usage.toolMs) : void 0],
-    ["\u672C\u8F6E\u7528\u65F6", openCodeUsageNumber(usage.durationMs) > 0 ? formatOpenCodeDuration((usage.durationMs)) : void 0],
+    ["\u672C\u8F6E\u7528\u65F6", openCodeUsageNumber(usage.durationMs) > 0 ? formatOpenCodeDuration(usage.durationMs) : void 0],
     ["\u6B65\u6570", openCodeUsageNumber(usage.steps) > 0 ? String(usage.steps) : void 0]
-  ]);
-  const session = usage.session && typeof usage.session === "object" ? usage.session : void 0;
+  ];
+  if (perfRows.some(([, v]) => v !== void 0 && v !== "")) {
+    append(panel, $55(".opencode-usage-panel-section", void 0, "\u6027\u80FD"));
+    openCodeUsageRows(append(panel, $55("dl.opencode-usage-panel-details")), perfRows);
+  }
+  const session = !usage.duty && usage.session && typeof usage.session === "object" ? usage.session : void 0;
   if (session && openCodeUsageNumber(session.turns) > 0) {
+    const sessionReported = openCodeUsageNumber(session.reportedSteps) > 0 && openCodeUsageNumber(session.total) > 0;
     append(panel, $55(".opencode-usage-panel-section", void 0, "\u4F1A\u8BDD\u7EDF\u8BA1"));
     openCodeUsageRows(append(panel, $55("dl.opencode-usage-panel-details")), [
-      ["\u8F6E\u6B21", `${session.turns} \u8F6E \xB7 ${openCodeUsageNumber(session.steps)} \u6B65`],
-      ["Token \u7528\u91CF", openCodeUsageNumber(session.reportedSteps) > 0 ? formatOpenCodeExactTokens(session.total) : void 0],
-      ["\u7F13\u5B58\u547D\u4E2D", openCodeUsageNumber(session.reportedSteps) > 0 ? openCodeCacheHit(session, 0) : void 0],
-      ["\u8F93\u51FA", openCodeUsageNumber(session.reportedSteps) > 0 ? formatOpenCodeExactTokens(session.output) : void 0],
-      // OpenCode dsh-metrics: session-wide speed / average TTFT / LLM time / tool time (dsh ActivityPill)
-      ["\u8F93\u51FA\u901F\u5EA6", openCodeUsageNumber(session.speedMs) > 0 ? `${formatOpenCodeTps(openCodeUsageNumber(session.speedTokens) / (session.speedMs / 1e3))} tok/s` : void 0],
-      ["\u9996 token", openCodeUsageNumber(session.ttftCount) > 0 ? `${formatOpenCodeShortDuration(openCodeUsageNumber(session.ttftMsTotal) / session.ttftCount)}\uFF08\u5E73\u5747\uFF09` : void 0],
+      ["\u8F6E\u6B21", openCodeUsageNumber(session.steps) > 0 ? `${session.turns} \u8F6E \xB7 ${openCodeUsageNumber(session.steps)} \u6B65` : `${session.turns} \u8F6E`],
+      ["Token \u7528\u91CF", sessionReported ? formatOpenCodeExactTokens(session.total) : void 0],
+      ["\u7F13\u5B58\u547D\u4E2D", sessionReported ? openCodeCacheHit(session, 0) : void 0],
+      ["\u8F93\u51FA", sessionReported && openCodeUsageNumber(session.output) > 0 ? formatOpenCodeExactTokens(session.output) : void 0],
+      ["\u8F93\u51FA\u901F\u5EA6", sessionReported && openCodeUsageNumber(session.speedMs) > 0 && openCodeUsageNumber(session.speedTokens) > 0 ? `${formatOpenCodeTps(openCodeUsageNumber(session.speedTokens) / (session.speedMs / 1e3))} tok/s` : void 0],
+      ["\u9996 token", openCodeUsageNumber(session.ttftCount) > 0 && openCodeUsageNumber(session.ttftMsTotal) > 0 ? `${formatOpenCodeShortDuration(openCodeUsageNumber(session.ttftMsTotal) / session.ttftCount)}\uFF08\u5E73\u5747\uFF09` : void 0],
       ["\u6A21\u578B\u7528\u65F6", openCodeUsageNumber(session.llmMs) > 0 ? formatOpenCodeShortDuration(session.llmMs) : void 0],
       ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", openCodeUsageNumber(session.toolMs) > 0 ? formatOpenCodeShortDuration(session.toolMs) : void 0]
     ]);
   }
   return panel;
 }
-// watch-no-tok-20261128: 这一轮是不是值守模型（oc-duty:*）回的——看请求选的模型，或扩展回报过 duty 的请求
+// watch-no-tok-20261128: 这一轮是不是值守模型（oc-duty:*）回的——看请求选的模型、会话当前选中模型，或扩展回报过 duty 的请求
 function ocWatchIsDutyResponse(element) {
   try {
     if (element?.requestId && globalThis.__ocWatchDutyRequests?.has(element.requestId)) return true;
     if (element?.result?.metadata?.opencodeTurnUsage?.duty) return true;
     const req = element?.model?.request;
-    return [req?.modelId, req?.modelMetadata?.id, req?.modelMetadata?.identifier].some((id) => String(id || "").includes("oc-duty:"));
+    const sel = !element?.isComplete ? element?.model?.session?.inputModel?.state?.get?.()?.selectedModel : void 0;
+    return [req?.modelId, req?.modelMetadata?.id, req?.modelMetadata?.identifier, sel?.identifier, sel?.metadata?.id].some((id) => String(id || "").includes("oc-duty:"));
   } catch {
     return false;
   }
@@ -531,38 +535,30 @@ function renderOpenCodeTurnUsage(container3, usage, hoverRef, hoverService) {
     hoverRef.clear();
     return;
   }
-  if (usage.duty) { // watch-no-tok-20261128: 值守模型——不显示任何 token / 用量 / 速度，也没有悬停清单；只留真实用时（页脚已有「用时」时不重复）
+  const hasElapsed = !!container3.querySelector?.(".chat-response-elapsed");
+  const reported = openCodeHasReportedTokens(usage);
+  // no-unreported-tok-20261129: 值守或未返回 token 的回复一律不显示「用量未返回」胶囊及未返回悬停信息，仅保留真实用时
+  if (!reported) {
     hoverRef.clear();
     const ms = openCodeUsageNumber(usage.durationMs);
-    if (ms > 0 && !container3.querySelector?.(".chat-response-elapsed")) {
+    if (ms > 0 && !hasElapsed) {
       if (container3.childElementCount > 0) append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
       append(container3, $55("span.opencode-usage-meta", void 0, formatOpenCodeDuration(ms)));
       container3.classList.remove("hidden");
     }
     return;
   }
-  const hasElapsed = !!container3.querySelector?.(".chat-response-elapsed");
-  if (usage.duty) { // hark-duty-plain-20261127: 值守模型拿不到 token 用量，只显示能拿到的（用时）
-    hoverRef.clear();
-    if (openCodeUsageNumber(usage.durationMs) > 0 && !hasElapsed) {
-      if (container3.childElementCount > 0) append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
-      append(container3, $55("span.opencode-usage-meta", void 0, formatOpenCodeDuration(usage.durationMs)));
-      container3.classList.remove("hidden");
-    }
-    return;
-  }
-  const reported = openCodeUsageNumber(usage.reportedSteps) > 0;
   if (container3.childElementCount > 0) {
     append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
   }
   const pill = append(container3, $55("span.opencode-usage-pill", { tabindex: "0", role: "button" }));
   append(pill, $55("span.codicon.codicon-database"));
-  append(pill, $55("span.opencode-usage-pill-label", void 0, reported ? `\u7528\u91CF ${formatOpenCodeCompactTokens(usage.total)} tok` : "\u7528\u91CF\u672A\u8FD4\u56DE"));
+  append(pill, $55("span.opencode-usage-pill-label", void 0, `\u7528\u91CF ${formatOpenCodeCompactTokens(usage.total)} tok`));
   const meta = [];
-  if (typeof usage.tps === "number") meta.push(`${formatOpenCodeTps(usage.tps)} tok/s`);
-  if (openCodeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatOpenCodeDuration((usage.durationMs)));
+  if (typeof usage.tps === "number" && usage.tps > 0) meta.push(`${formatOpenCodeTps(usage.tps)} tok/s`);
+  if (openCodeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatOpenCodeDuration(usage.durationMs));
   if (meta.length) append(container3, $55("span.opencode-usage-meta", void 0, meta.join(" \xB7 ")));
-  pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${reported ? formatOpenCodeExactTokens(usage.total) : "\u672A\u8FD4\u56DE"}`;
+  pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatOpenCodeExactTokens(usage.total)}`;
   hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildOpenCodeUsagePanel(usage) });
   container3.classList.remove("hidden");
 }
@@ -1192,37 +1188,55 @@ var ChatListItemRenderer = class extends Disposable {
     const startedAt = typeof element.model.timestamp === "number" ? element.model.timestamp : Date.now();
     append(clock, $55("span.opencode-run-clock-dot", { "aria-hidden": "true" }));
     const label3 = append(clock, $55("span.opencode-run-clock-label"));
-    // OpenCode: 「运行中，用时」后面跟实时 token，悬停看与回复结束相同的用量清单
+    // OpenCode: 只有拿到真实 token 用量时才在「运行中，用时」后面显示实时 token 与悬停清单；值守或未返回 token 时绝不显示「0 tok」或「未返回」悬停框
     const ocTok = append(clock, $55("span.opencode-usage-pill.opencode-run-clock-tokens", { tabindex: "0", role: "button" }));
-    // live-usage-flicker-step01: 流式输出时这一行会随重绘反复重建；先用上次取到的用量填上，不再闪回「0 tok」
     const ocLiveCache = globalThis.__openCodeLiveUsageCache ??= /* @__PURE__ */ new Map();
     let ocLiveUsage = ocLiveCache.get(element.requestId);
-    const ocTokLabel = append(ocTok, $55("span.opencode-usage-pill-label", void 0, ocLiveUsage ? `${openCodeUsageNumber(ocLiveUsage.estimatedOutput) > 0 ? "\u2248" : ""}${formatOpenCodeCompactTokens(ocLiveUsage.total)} tok` : "0 tok"));
-    const ocWatchDuty = ocWatchIsDutyResponse(element); // watch-no-tok-20261128: 值守模型运行中只留「运行中，用时」，不出 0 tok / 悬停用量
-    if (ocWatchDuty) ocTok.style.display = "none";
-    // duty-live-20261127: 值守模型拿不到 token / 提供方信息，运行中只显示「运行中，用时」，不显示 0 tok 和用量清单
-    const ocIsDuty = (u) => !!u?.duty || String(element.model?.request?.modelId || element.model?.request?.modelMetadata?.id || "").includes("oc-duty:");
-    if (ocIsDuty(ocLiveUsage)) ocTok.style.display = "none";
+    const ocWatchDuty = ocWatchIsDutyResponse(element);
+    const ocIsDuty = (u) => !!u?.duty || ocWatchIsDutyResponse(element);
+    let ocShowTok = !ocWatchDuty && !ocIsDuty(ocLiveUsage) && openCodeHasReportedTokens(ocLiveUsage);
+    const ocTokLabel = append(ocTok, $55("span.opencode-usage-pill-label", void 0, ocShowTok ? `${openCodeUsageNumber(ocLiveUsage.estimatedOutput) > 0 ? "\u2248" : ""}${formatOpenCodeCompactTokens(ocLiveUsage.total)} tok` : ""));
+    ocTok.style.display = ocShowTok ? "" : "none";
+    if (ocShowTok) ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatOpenCodeExactTokens(ocLiveUsage.total)}`;
     let ocLivePending = false;
-    let ocLiveTicks = 0;
-    const ocHover = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocTok, { element: () => buildOpenCodeUsagePanel(ocLiveUsage ?? { steps: 0, reportedSteps: 0, durationMs: Date.now() - startedAt }) });
+    const ocHover = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocTok, { element: () => ocShowTok && openCodeHasReportedTokens(ocLiveUsage) ? buildOpenCodeUsagePanel({ ...ocLiveUsage, durationMs: Math.max(openCodeUsageNumber(ocLiveUsage.durationMs), Date.now() - startedAt) }) : $55("span") });
     templateData.elementDisposables.add(ocHover);
+    const ocPaintClock = () => {
+      const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)}${ocShowTok ? " \xB7" : ""}`;
+      if (label3.textContent !== text) label3.textContent = text;
+    };
     const ocFetchLive = () => {
       if (ocLivePending || element.isComplete) return;
       ocLivePending = true;
       Promise.resolve(this.commandService.executeCommand("opencode.liveTurnUsage", element.requestId)).then((usage) => {
         if (usage && typeof usage === "object") {
           ocLiveUsage = usage;
-          if (ocWatchDuty || usage.duty) { ocWatchMarkDuty(element.requestId); ocTok.style.display = "none"; return; } // watch-no-tok-20261128
-          if (ocIsDuty(usage)) { ocTok.style.display = "none"; ocLiveCache.set(element.requestId, usage); return; }
+          if (ocWatchDuty || ocIsDuty(usage)) {
+            ocWatchMarkDuty(element.requestId);
+            ocShowTok = false;
+            ocTok.style.display = "none";
+            ocLiveCache.set(element.requestId, usage);
+            ocPaintClock();
+            return;
+          }
           ocLiveCache.delete(element.requestId);
           ocLiveCache.set(element.requestId, usage);
           if (ocLiveCache.size > 50) ocLiveCache.delete(ocLiveCache.keys().next().value);
-          ocTokLabel.textContent = `${openCodeUsageNumber(usage.estimatedOutput) > 0 ? "\u2248" : ""}${formatOpenCodeCompactTokens(usage.total)} tok`;
-          ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatOpenCodeExactTokens(usage.total)}`;
+          if (openCodeHasReportedTokens(usage)) {
+            ocShowTok = true;
+            ocTok.style.display = "";
+            ocTokLabel.textContent = `${openCodeUsageNumber(usage.estimatedOutput) > 0 ? "\u2248" : ""}${formatOpenCodeCompactTokens(usage.total)} tok`;
+            ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatOpenCodeExactTokens(usage.total)}`;
+          } else {
+            ocShowTok = false;
+            ocTok.style.display = "none";
+          }
+          ocPaintClock();
         }
       }, () => {
+        ocShowTok = false;
         ocTok.style.display = "none";
+        ocPaintClock();
       }).finally(() => {
         ocLivePending = false;
       });
@@ -1254,8 +1268,7 @@ var ChatListItemRenderer = class extends Disposable {
       }
       if (ocLastPaint < 0 || now - ocLastPaint >= 50) {
         ocLastPaint = now;
-        const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)} \xB7`;
-        if (label3.textContent !== text) label3.textContent = text;
+        ocPaintClock();
       }
       if (ocLastFetch < 0 || now - ocLastFetch >= 2e3) {
         ocLastFetch = now;
