@@ -74,7 +74,9 @@ async function ocResolveSessionConfig(sessionResource, ownerId, draftPersona, ou
 function shouldCreateChatTask(hasWorkspace, merging = false) {
   return hasWorkspace && !merging;
 }
-function chatTaskInstructions(taskId, revision) {
+var DUTY_TASK_PLANNING_NOTE = "Duty Single-Round Fast Path: When the user's message can be answered directly without calling workspace/execution tools (e.g. greetings, pure Q&A, short explanations), reply directly with your complete final answer in `text` in a single round without calling `set_todos` — OpenCode automatically settles untouched Chat task cards. When workspace tools ARE needed, batch `set_todos` together with your first workspace `tool_calls` in the same `duty_report` (do not spend a separate round-trip on `set_todos` alone). On your final step, you may submit your complete final `text` together with terminal `set_todos` (`lifecycle: \"completed\"`) in one `duty_report(status=\"done\")` to finish in a single round.";
+function chatTaskInstructions(taskId, revision, dutyTurn = false) {
+  if (dutyTurn) return `${DUTY_TASK_PLANNING_NOTE} Local Chat task card handle: task_id=${taskId}, expected_revision=${revision} (only call set_todos when executing multi-step workspace tools; do not create new_task).`;
   return `${TASK_PLANNING_PRIORITY} A local Chat task card already exists (task_id=${taskId}, expected_revision=${revision}). Update this job using that handle; do not create another new_task for the same request. Use acknowledged revisions for later updates.`;
 }
 import { CODEX_BETA_HEADER, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager } from "./module-0162.mjs";
@@ -3120,7 +3122,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       let ocExtraPromptContext = "";
       let ocAgentsInstructions;
       // OpenCode context-fixes step02: 记忆增量（简报缓存之后新增的条目）与任务卡句柄（每轮变化的 revision）放本轮用户消息，不改 system。
-      if (!textMerge && chatTask) ocExtraPromptContext += `\n\n<task_card>\nA local Chat task card already exists (task_id=${chatTask.id}, expected_revision=${chatTask.revision}). Update this job using that handle; do not create another new_task for the same request. Use acknowledged revisions for later updates.\n</task_card>`;
+      if (!textMerge && chatTask) ocExtraPromptContext += `\n\n<task_card>\n${ocDutyTurn ? `Local Chat task card: task_id=${chatTask.id}, expected_revision=${chatTask.revision}. If no workspace tools are needed, reply directly in text without calling set_todos (OpenCode auto-completes this card). If calling workspace tools, batch set_todos in the same tool_calls array, and on completion pass final text + set_todos(lifecycle="completed") together in one duty_report.` : `A local Chat task card already exists (task_id=${chatTask.id}, expected_revision=${chatTask.revision}). Update this job using that handle; do not create another new_task for the same request. Use acknowledged revisions for later updates.`}\n</task_card>`;
       if (typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
       // meow-borrow-20261125 item1: run_command jobs that finished after the last turn ended /*meow:jobturn*/
       try { const ocJobs = textMerge ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
@@ -3194,6 +3196,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           }
         } : {},
         model: effectiveModel,
+        dutyModel: ocDutyTurn,
         firstTokenTimeoutMs: effectiveRuntimeModel.firstTokenTimeoutMs,
         idleTimeoutMs: effectiveRuntimeModel.idleTimeoutMs,
         totalTimeoutMs: effectiveRuntimeModel.totalTimeoutMs,
@@ -3239,7 +3242,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         // dsh-subagents: 对话「子智能体」选项——关闭时不提供子智能体工具；深度/并行上限/子智能体模型/可选模型只在与默认不同时传
         ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel, ocSubagentChoices, { provider: selectedVendor ?? "opencode", model: selectedProviderModelId }),
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],
-        modeInstructions: (textMerge ? "Selected mode: Merge (multi-model). You are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTask ? TASK_PLANNING_PRIORITY + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
+        modeInstructions: (textMerge ? "Selected mode: Merge (multi-model). You are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTask ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
 
 ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,

@@ -34,7 +34,7 @@ export function dutyKeepNote(now = Date.now(), min = dutyGraceMinutes()) { retur
 globalThis.__ocDutyReconnectRule = () => dutyReconnectRule();
 export const CANVAS_WAIT_TOOLS = new Set(["duty_wait", "chat_wait", "bridge_wait_messages", "bridge_wait_team"]);
 /** duty-takeover-20261128: 交付方法（新任务首次说明和接班说明共用）。 */
-const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。请求末尾列了 OpenCode 的可用工具时，要用工具就在 duty_report(status="done") 里填 tool_calls=[{name, arguments}]（text 可空），OpenCode 执行后会把结果作为新请求发给你；不用工具就把回复直接写在 text。做完用 duty_report(task_id, status="done", text=完整回复) 交付，text 就是对方收到的回复，要写完整；中途可以 status="progress" 汇报；做不了用 status="failed" 说明原因。交付后马上再调用 duty_wait。`;
+const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。不需要工作区工具的简单问答/问候，直接一轮用 duty_report(task_id, status="done", text=完整回复) 交付（不要先单独调一轮 set_todos，OpenCode 会自动完结任务卡）。要用请求里列出的 OpenCode 工具时，把无依赖的多个工具合并填在同一个 tool_calls=[{name, arguments}] 数组里提交，OpenCode 执行后会把结果作为新请求发给你；最后一轮若只需收尾 set_todos(lifecycle="completed")，可与完整最终回复 text 放在同一次 duty_report(status="done") 里一轮完成。中途可用 status="progress" 实时流式汇报进度；做不了用 status="failed" 说明原因。每次 duty_report 后立即紧接调用 duty_wait。`;
 export const CANVAS_CHAT_TOOL_NAMES = new Set(["chat_join", "chat_send", "chat_read", "chat_wait", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "browser_open", "browser_list", "browser_close"]);
 const ACTIVE_MS = 3 * 60e3;
 const ONLINE_MS = 15 * 60e3;

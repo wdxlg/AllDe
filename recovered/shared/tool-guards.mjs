@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 // Tools that wait on purpose, own their own deadline, or fan out to sub-calls that are guarded separately.
 const TIMEOUT_EXEMPT = new Set([
   'bridge_batch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input', 'wait',
-  'bridge_ask_user', 'bridge_wait_messages', 'bridge_wait_team', 'see_now',
+  'bridge_ask_user', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'see_now',
   // hark-winctl: 桌面工具自带超时（输入类最多等用户 60 秒，desktop_wait 最多 120 秒）
   'desktop_status', 'desktop_windows', 'desktop_inspect', 'desktop_wait', 'desktop_uia', 'desktop_click_text', 'desktop_send_text', 'desktop_click', 'desktop_type', 'desktop_scroll', 'desktop_move', 'desktop_shortcut', 'desktop_app', 'desktop_clipboard'
 ]);
@@ -196,8 +196,11 @@ function dutyFirstSentence(desc, max = 120) {
 }
 
 function dutyCompactParams(json) {
+  const raw = String(json || '').trim();
+  if (!raw) return '（无）';
+  if (!raw.startsWith('{')) return raw.slice(0, 500);
   let schema;
-  try { schema = JSON.parse(json); } catch { return null; }
+  try { schema = JSON.parse(raw); } catch { return null; }
   const props = schema && typeof schema === 'object' && schema.properties && typeof schema.properties === 'object' ? schema.properties : {};
   const req = new Set(Array.isArray(schema?.required) ? schema.required : []);
   const names = Object.keys(props);
@@ -205,10 +208,13 @@ function dutyCompactParams(json) {
   return names.map((k) => {
     const p = props[k] || {};
     let t = Array.isArray(p.type) ? p.type.join('|') : (p.type || (p.enum ? 'enum' : p.anyOf || p.oneOf ? 'any' : ''));
-    if (t === 'array' && p.items?.type) t = p.items.type + '[]';
+    if (t === 'array' && p.items?.properties && typeof p.items.properties === 'object') {
+      const ir = new Set(Array.isArray(p.items.required) ? p.items.required : []);
+      t = '{' + Object.keys(p.items.properties).slice(0, 8).map((sk) => sk + (ir.has(sk) ? '*' : '')).join(', ') + '}[]';
+    } else if (t === 'array' && p.items?.type) t = p.items.type + '[]';
     if (Array.isArray(p.enum) && p.enum.length <= 6) t = p.enum.map((v) => JSON.stringify(v)).join('|');
     return k + (req.has(k) ? '*' : '') + (t ? ':' + t : '');
-  }).join(', ').slice(0, 400);
+  }).join(', ').slice(0, 500);
 }
 
 /** Splits duty task text into header / turns / tools / closing; null when it has no recognisable turns. */
@@ -286,7 +292,7 @@ export function fitDutyTaskText(text, budget, spillFile) {
   };
   // 1) tool section
   let toolText = toolBlock('full');
-  for (const mode of ['schema', 'compact', 'names']) {
+  for (const mode of ['schema', 'compact']) {
     if (render(toolText).length <= budget) break;
     toolText = toolBlock(mode);
   }
@@ -312,6 +318,10 @@ export function fitDutyTaskText(text, budget, spillFile) {
   // still over: the system rules go down to a short head
   for (let i = 0; i < latest && out.length > budget; i++) {
     if (turns[i].role === 'system') { turns[i].text = dutyTrimTurn(turns[i], 400, file, '规则太长'); out = render(toolText); }
+  }
+  if (out.length > budget && tools) {
+    toolText = toolBlock('names');
+    out = render(toolText);
   }
   return out; // may exceed budget only when user turns + newest turn alone are larger; they are never cut
 }

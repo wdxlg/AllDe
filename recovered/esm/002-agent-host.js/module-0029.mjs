@@ -1822,6 +1822,24 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           content: ocSpillToolText(toolText, toolName, { workspaceRoot: input2.workspaceRoot, readFilesAvailable: availableToolNames.has("read_files"), runCommandAvailable: availableToolNames.has("run_command") })
         });
       }
+      // duty-fast-settle-20261129: 值守模型在同一轮同时提交最终回复正文与终态 set_todos/update_plan(completed) 时，执行完任务卡更新后直接结束本轮，省去多余的一整轮（40-50s）空回程。
+      if (input2.dutyModel === true && typeof message.content === "string" && message.content.trim().length > 0 && completedCalls.length > 0 && completedCalls.every(({ call, toolName, toolResult }) => {
+        if ((toolName !== "set_todos" && toolName !== "update_plan") || (toolResult && toolResult.isError)) return false;
+        try {
+          const a = typeof call?.function?.arguments === "string" ? JSON.parse(call.function.arguments) : (call?.function?.arguments ?? {});
+          return a?.lifecycle === "completed";
+        } catch { return false; }
+      })) {
+        return {
+          status: "completed",
+          answer: message.content,
+          trace,
+          toolNames,
+          answerStreamed: Boolean(completion.emittedContent && input2.onTrace),
+          ...contextCheckpointResult(),
+          ...ocTurnReplayResult(input2, messages, cs, null)
+        };
+      }
       for (const { call, toolName, toolImages } of completedCalls) {
         if (!toolImages.length) continue;
         messages.push({

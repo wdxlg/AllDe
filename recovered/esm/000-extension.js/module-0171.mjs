@@ -2968,10 +2968,39 @@ import * as ocDutyHttp from "node:http";
 import { randomBytes as ocDutyRandom } from "node:crypto";
 var ocDutySecret = ocDutyRandom(24).toString("hex");
 var ocDutyServerReady = null;
-function ocDutyToolsText(tools) { // hark-duty-tools-20261127
+function ocDutyCleanDesc(desc, max = 160) {
+  const clean = String(desc || "").replace(/Task Planning Priority:[\s\S]*?(?:before concluding\.|acknowledged revisions for later updates\.)\s*/gi, "").replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const m = clean.slice(0, max + 1).match(/^.+?(?:[。！？!?]|\.(?=\s|$))/);
+  return m && m[0].length >= 24 ? m[0].trim() : clean.slice(0, max - 1).trim() + "…";
+}
+function ocDutyParamSummary(schema) {
+  if (!schema || typeof schema !== "object") return "（无）";
+  const props = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+  const req = new Set(Array.isArray(schema.required) ? schema.required : []);
+  const keys = Object.keys(props);
+  if (!keys.length) return "（无）";
+  const fmtProp = (k, p, isReq, depth) => {
+    let t = Array.isArray(p?.type) ? p.type.join("|") : (p?.type || (p?.enum ? "enum" : p?.anyOf || p?.oneOf ? "any" : ""));
+    if (Array.isArray(p?.enum) && p.enum.length <= 6) t = p.enum.map((v) => JSON.stringify(v)).join("|");
+    else if (t === "array" && p?.items) {
+      if (depth < 1 && p.items.properties && typeof p.items.properties === "object") {
+        const ir = new Set(Array.isArray(p.items.required) ? p.items.required : []);
+        const sub = Object.keys(p.items.properties).slice(0, 8).map((sk) => fmtProp(sk, p.items.properties[sk], ir.has(sk), depth + 1)).join(", ");
+        t = `{${sub}}[]`;
+      } else if (p.items.type) t = `${p.items.type}[]`;
+    } else if (depth < 1 && t === "object" && p?.properties && typeof p.properties === "object") {
+      const ir = new Set(Array.isArray(p.required) ? p.required : []);
+      t = `{${Object.keys(p.properties).slice(0, 8).map((sk) => fmtProp(sk, p.properties[sk], ir.has(sk), depth + 1)).join(", ")}}`;
+    }
+    return k + (isReq ? "*" : "") + (t ? ":" + t : "");
+  };
+  return keys.map((k) => fmtProp(k, props[k] || {}, req.has(k), 0)).join(", ").slice(0, 500);
+}
+function ocDutyToolsText(tools) { // hark-duty-tools-20261127 + duty-slim-20261129: 紧凑参数签名避免首轮 78KB 溢出丢掉参数名
   const list = (Array.isArray(tools) ? tools : []).map((t) => t?.function || t).filter((f) => f && typeof f.name === "string");
   if (!list.length) return "";
-  return "\n\n[OpenCode \u53EF\u7528\u5DE5\u5177]\uFF08\u8981\u8C03\u7528\u5C31\u5728 duty_report \u91CC\u586B tool_calls=[{name, arguments}]\uFF09\n" + list.map((f) => "- " + f.name + "\uFF1A" + String(f.description || "").replace(/\s+/g, " ").slice(0, 600) + "\n  \u53C2\u6570\uFF1A" + JSON.stringify(f.parameters || f.inputSchema || {}).slice(0, 4000)).join("\n");
+  return "\n\n[OpenCode \u53EF\u7528\u5DE5\u5177]\uFF08\u8981\u8C03\u7528\u5C31\u5728 duty_report \u91CC\u586B tool_calls=[{name, arguments}]\uFF1B\u5E26 * \u4E3A\u5FC5\u586B\u53C2\u6570\uFF09\n" + list.map((f) => "- " + f.name + "\uFF1A" + ocDutyCleanDesc(f.description) + "\n  \u53C2\u6570\uFF1A" + ocDutyParamSummary(f.parameters || f.inputSchema)).join("\n");
 }
 function ocDutyCalls(list) { return (Array.isArray(list) ? list : []).map((c) => ({ id: "call_" + ocDutyRandom(9).toString("hex"), type: "function", function: { name: String(c.name), arguments: JSON.stringify(c.arguments || {}) } })); }
 function ocDutyText(messages, tools) {
@@ -3109,13 +3138,20 @@ function ocDutyEnsureServer() {
           const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 1e4);
           try {
             if (!globalThis.__ocDuty?.ask) throw new Error("duty service not ready");
-            let dp = null; // duty-reconnect-20261128: 等值守 AI 真正接单时才生成请求（那时才知道它是不是重新上岗），断线期间排队的请求重连后也拿到完整上下文
-            const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token });
-            dp?.commit();
             const chunk = (delta, finish) => res.write("data: " + JSON.stringify({ id, object: "chat.completion.chunk", created, model: name, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
+            let roleSent = false;
+            const takeRole = () => roleSent ? {} : (roleSent = true, { role: "assistant" });
+            const onProgress = (prog) => {
+              const s = String(prog || "").trim();
+              if (!s || res.writableEnded) return;
+              try { chunk({ ...takeRole(), reasoning_content: s + "\n" }, null); } catch {}
+            };
+            let dp = null; // duty-reconnect-20261128: 等值守 AI 真正接单时才生成请求（那时才知道它是不是重新上岗），断线期间排队的请求重连后也拿到完整上下文
+            const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token, onProgress });
+            dp?.commit();
             const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
-            if (calls.length) { if (text0) chunk({ role: "assistant", content: text0 }, null); chunk({ ...(text0 ? {} : { role: "assistant" }), tool_calls: calls.map((c, i) => ({ index: i, ...c })) }, null); chunk({}, "tool_calls"); }
-            else { chunk({ role: "assistant", content: text0 }, null); chunk({}, "stop"); }
+            if (calls.length) { if (text0) chunk({ ...takeRole(), content: text0 }, null); chunk({ ...takeRole(), tool_calls: calls.map((c, i) => ({ index: i, ...c })) }, null); chunk({}, "tool_calls"); }
+            else { chunk({ ...takeRole(), content: text0 }, null); chunk({}, "stop"); }
             res.write("data: [DONE]\n\n");
           } catch (error) {
             try { res.write("data: " + JSON.stringify({ error: { message: String(error?.message || error) } }) + "\n\n"); } catch {}

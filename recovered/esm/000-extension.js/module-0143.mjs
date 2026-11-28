@@ -84,6 +84,13 @@ var CONCURRENCY_EXEMPT_TOOLS = /* @__PURE__ */ new Set([
   "bridge_wait_messages",
   "bridge_wait_team",
   "chat_wait",
+  "chat_join",
+  "chat_send",
+  "chat_read",
+  "duty_wait",
+  "duty_report",
+  "duty_leave",
+  "duty_takeover",
   "run_command",
   "cancel_command",
   "get_command_output",
@@ -490,8 +497,9 @@ var BridgeToolDispatcher = class {
     if (!OC_ACTOR_STORE.getStore()) return OC_ACTOR_STORE.run(ocActorFromExtra(extra), () => this.dispatch(rawToolName, args, extra));
     const commandOwnerId = extra.commandOwnerId ?? NATIVE_MANAGED_COMMAND_OWNER_ID;
     const isTopLevelRemote = !extra._batchSubCall && commandOwnerId !== NATIVE_MANAGED_COMMAND_OWNER_ID;
+    const isWaitPoll = rawToolName === "duty_wait" || rawToolName === "chat_wait" || rawToolName === "bridge_wait_messages" || rawToolName === "bridge_wait_team" || (rawToolName === "duty_report" && args?.status === "progress");
     const run = async () => {
-      const stepBudget = isTopLevelRemote ? this.beginStepBudgetTracking(commandOwnerId, args) : null;
+      const stepBudget = isTopLevelRemote && !isWaitPoll ? this.beginStepBudgetTracking(commandOwnerId, args) : null;
       let cleanArgs = args;
       if (isTopLevelRemote && args && typeof args === "object" && rawToolName !== BRIDGE_BATCH_TOOL.name && ("reset_step_counter" in args || "host_step" in args)) {
         const { reset_step_counter: _r, host_step: _h, ...rest } = args;
@@ -516,7 +524,7 @@ var BridgeToolDispatcher = class {
         }
         return res;
       } finally {
-        if (isTopLevelRemote) this.endStepBudgetTracking(commandOwnerId);
+        if (isTopLevelRemote && !isWaitPoll) this.endStepBudgetTracking(commandOwnerId);
       }
     };
     const schedulingName = resolveBridgeToolName(rawToolName, name => CONCURRENCY_EXEMPT_TOOLS.has(name));
