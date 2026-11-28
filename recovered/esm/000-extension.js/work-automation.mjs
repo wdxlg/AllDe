@@ -314,7 +314,9 @@ export function registerWorkAndAutomations(context, bridge, output) {
       if (a.mode === 'run_workflow') {
         const wf = flows.get(a.workflowId);
         transcript.push({ at: nowIso(), role: 'system', text: `运行工作流「${wf.name}」` });
-        const wr = await startWorkflow(wf, { trigger: 'automation', signal: controller.signal }).done;
+        const wfInputs = automationWorkflowInputs(a), missingInputs = missingWorkflowInputs(wf, wfInputs);
+        if (missingInputs.length) throw new RunError('workflow_inputs_missing', `工作流「${wf.name}」缺少必填输入：${missingInputs.map(i => i.label || i.name).join('、')}。请在自动化的「工作流输入」里按「名称=值」每行一个填写。`);
+        const wr = await startWorkflow(wf, { inputs: wfInputs, trigger: 'automation', signal: controller.signal }).done;
         stats = { workflowRunId: wr.id };
         summary = `工作流「${wf.name}」${RUN_STATUS[wr.status] || wr.status}` + (wr.detail ? `：${wr.detail}` : '') + '\n' + Object.values(wr.steps || {}).map(s => `- ${s.name}：${RUN_STATUS[s.status] || s.status}`).join('\n');
         transcript.push({ at: nowIso(), role: 'assistant', text: summary });
@@ -341,7 +343,9 @@ export function registerWorkAndAutomations(context, bridge, output) {
     if (item) {
       try {
         const cur = work.get(item.id);
-        if (status === 'ok') work.update(item.id, { expected_revision: cur.revision, status: 'in_review', summary: str(summary) }, automationActor(a), { baselineFor });
+        /* hark-keep-done-20261129: 运行期间用户已把事项标为完成/取消，就不再改回 in_review / blocked，只把结果记成评论 */
+        if (['done', 'cancelled'].includes(cur.status)) work.update(item.id, { expected_revision: cur.revision, comment: (status === 'ok' ? '自动化运行已结束（事项已由你关闭，状态保持不变）：\n' + str(summary) : `自动化运行失败（事项已由你关闭，状态保持不变）：${reason}：${str(detail)}`).slice(0, 8000) }, automationActor(a));
+        else if (status === 'ok') work.update(item.id, { expected_revision: cur.revision, status: 'in_review', summary: str(summary) }, automationActor(a), { baselineFor });
         else work.update(item.id, { expected_revision: cur.revision, status: 'blocked', blockedReason: `${reason}：${str(detail)}` }, automationActor(a));
       } catch (error) { log('工作项状态未能更新：' + error.message); }
     }
@@ -370,7 +374,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const exitRaw = pick('exit_code', /^exit_code: (-?\d+)/m), commandId = pick('command_id', /^command_id: (cmd_[A-Za-z0-9]+)/m);
     const start = Number(pick('output_start_offset', /^output_start_offset: (\d+)/m) || 0);
     const body = typeof sc.output === 'string' ? sc.output : (/--- OUTPUT BEGIN ---\n?([\s\S]*?)\n?--- OUTPUT END ---/.exec(t)?.[1] ?? t);
-    return { status, exitCode: exitRaw === null || exitRaw === 'null' ? null : Number(exitRaw), commandId, start, body, isError: !!result?.isError && !commandId, text: t };
+    const nextRaw = pick('next_offset', /^next_offset: (\d+)/m), moreRaw = pick('has_more', /^has_more: (true|false)/m);
+    return { status, exitCode: exitRaw === null || exitRaw === 'null' ? null : Number(exitRaw), commandId, start, body, nextOffset: nextRaw === null ? null : Number(nextRaw), hasMore: moreRaw === true || moreRaw === 'true', isError: !!result?.isError && !commandId, text: t };
   }
   function workflowRunPrompt(w, step, prompt, rules, chatTask, run) {
     return [
@@ -423,19 +428,47 @@ export function registerWorkAndAutomations(context, bridge, output) {
         const deadline = Date.now() + step.timeoutMinutes * 60000;
         let r = parseCommand(await dispatch('run_command', { command, cwd, timeout_ms: Math.min(110000, Math.max(1000, deadline - Date.now())) }, signal));
         if (r.isError) throw new Error(r.text || '命令无法启动');
-        let output = r.body;
+        /* hark-cmd-output-20261129: run_command 的内联输出是压缩过的头尾摘要，get_command_output 不带 offset 时每次都从 0 读 32 KB。
+           这里按 next_offset 逐段读完整输出（每段最多 128 KB，has_more 时接着读），超长时保留开头和结尾，结尾的报错不会丢。 */
+        if (!r.commandId) return { output: r.body, exitCode: r.exitCode ?? (r.status === 'completed' ? 0 : 1), meta: { status: r.status } };
+        const commandId = r.commandId, HEAD = 64 * 1024, TAIL = 256 * 1024;
+        let head = '', tail = '', omitted = 0, offset = 0, gotAny = false, lost = false;
+        const add = text => {
+          if (!text) return;
+          if (head.length < HEAD) { const take = text.slice(0, HEAD - head.length); head += take; text = text.slice(take.length); }
+          if (!text) return;
+          tail += text; if (tail.length > TAIL) { omitted += tail.length - TAIL; tail = tail.slice(-TAIL); }
+        };
+        const readMore = async () => {
+          for (let page = 0; page < 4096; page++) {
+            let next;
+            try { next = parseCommand(await dispatch('get_command_output', { command_id: commandId, offset, max_bytes: 131072 }, signal)); } catch (error) { if (signal.aborted) throw error; return; }
+            if (!next.commandId && next.isError) return;
+            if (next.start > offset) lost = true;
+            add(next.body); gotAny = true;
+            const advanced = Number.isFinite(next.nextOffset) ? next.nextOffset : next.start + Buffer.byteLength(next.body || '');
+            r = { ...next, commandId };
+            if (advanced <= offset && !next.body) { offset = Math.max(offset, advanced); return; }
+            offset = Math.max(offset, advanced);
+            if (!next.hasMore) return;
+          }
+        };
+        await readMore();
         while (r.status === 'running') {
-          if (signal.aborted || Date.now() > deadline) { try { if (r.commandId) await dispatch('cancel_command', { command_id: r.commandId }, undefined); } catch {} throw new Error(signal.aborted ? '已取消或超时，命令已请求停止' : `超过步骤超时（${step.timeoutMinutes} 分钟），命令已请求停止`); }
+          if (signal.aborted || Date.now() > deadline) { try { await dispatch('cancel_command', { command_id: commandId }, undefined); } catch {} throw new Error(signal.aborted ? '已取消或超时，命令已请求停止' : `超过步骤超时（${step.timeoutMinutes} 分钟），命令已请求停止`); }
           await sleep(2000, signal);
-          const next = parseCommand(await dispatch('get_command_output', { command_id: r.commandId }, signal));
-          output = next.start === 0 ? next.body : output + next.body;
-          r = { ...next, commandId: next.commandId || r.commandId };
+          await readMore();
         }
-        return { output, exitCode: r.exitCode ?? (r.status === 'completed' ? 0 : 1), meta: { commandId: r.commandId, status: r.status } };
+        await readMore();
+        const output = gotAny ? (lost ? '[… 较早的输出已被终端缓冲丢弃 …]\n' : '') + head + (omitted ? `\n\n[… 中间省略 ${omitted} 字符 …]\n\n` : '') + tail : r.body;
+        return { output, exitCode: r.exitCode ?? (r.status === 'completed' ? 0 : 1), meta: { commandId, status: r.status } };
       },
       tool: async (step, name, args, { signal }) => {
         if (name === 'bridge_ask_user') throw new Error('工作流中不能使用 bridge_ask_user；请改用「人工确认」步骤。');
         if (WORKFLOW_TOOL_NAMES.has(name)) throw new Error('工作流步骤不能再调用工作流工具（避免递归）。');
+        /* hark-tool-filter-20261129: 工具步骤和 AI 步骤走同一套过滤；自动化工具（如 automation_run_now）会让工作流自己触发自己，无限循环 */
+        if (AUTOPILOT_TOOL_NAMES.has(name)) throw new Error('工作流步骤不能调用自动化工具（避免自己触发自己）。');
+        if (!toolAllowed(name)) throw new Error(`工作流运行中不可用的工具：${name}`);
         await ensureSession();
         const result = await dispatch(name, args, signal);
         return { output: resultText(result), result: result?.structuredContent, isError: !!result?.isError };
@@ -447,12 +480,14 @@ export function registerWorkAndAutomations(context, bridge, output) {
         signal.addEventListener('abort', onAbort, { once: true });
         approvals.set(run.id, { stepId: step.id, stepName: step.name, message, workflowName: w.name, resolve: done });
         postAll();
-        void vscode.window.showInformationMessage(`工作流「${w.name}」等待确认：${message}`, '通过', '打回', '打开工作流').then(choice => {
-          if (!approvals.has(run.id) || approvals.get(run.id).resolve !== done) return;
+        /* hark-approval-reshow-20261129: 通知被关掉（或点了「打开工作流」）时没有别的地方能批准，运行会永远卡住；没决定前重新弹出 */
+        const ask = () => void vscode.window.showInformationMessage(`工作流「${w.name}」等待确认：${message}`, '通过', '打回', '打开工作流').then(choice => {
+          if (!approvals.has(run.id) || approvals.get(run.id).resolve !== done || signal.aborted) return;
           if (choice === '通过') done({ approved: true, comment: '' });
           else if (choice === '打回') done({ approved: false, comment: '' });
-          else if (choice === '打开工作流') void open('workflows');
-        });
+          else { if (choice === '打开工作流') void open('workflows'); setTimeout(() => { if (approvals.has(run.id) && approvals.get(run.id).resolve === done && !signal.aborted) ask(); }, choice ? 1500 : 800); }
+        }, () => {});
+        ask();
       })
     };
     const done = (async () => {
@@ -477,7 +512,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   async function handleWorkflowTool(name, args) {
     if (name === 'workflow_list') { const runs = flows.runs({ limit: 300 }); return { workflows: flows.list().map(w => ({ ...summarizeWorkflow(w), last_run: (() => { const r = runs.find(x => x.workflowId === w.id); return r ? { run_id: r.id, status: r.status, started_at: r.startedAt } : null; })() })) }; }
     if (name === 'workflow_get') return flows.get(String(args.id || ''));
-    if (name === 'workflow_save') { const { expected_revision, ...rest } = args; const saved = flows.save({ ...rest, id: args.id ? flows.get(String(args.id)).id : undefined, expected_revision }); revealFlow(saved.id, null, 'saved'); return { saved: true, id: saved.id, name: saved.name, revision: saved.revision, steps: saved.steps.length, note: '已保存，用户可在「工作流」页以节点图查看；以后同类任务用 workflow_run 复用。' }; }
+    if (name === 'workflow_save') { const { expected_revision, ...rest } = args; const existing = args.id ? flows.get(String(args.id)) : null; /* hark-wfsave-20261129: AI 改已有工作流时工具参数里没有模型（也常省略说明/输入），沿用原值，不清空 */ const keep = existing ? { model: existing.model || null, ...(rest.description === undefined ? { description: existing.description } : {}), ...(rest.inputs === undefined ? { inputs: existing.inputs } : {}) } : {}; const saved = flows.save({ ...rest, ...keep, id: existing ? existing.id : undefined, expected_revision }); revealFlow(saved.id, null, 'saved'); return { saved: true, id: saved.id, name: saved.name, revision: saved.revision, steps: saved.steps.length, note: '已保存，用户可在「工作流」页以节点图查看；以后同类任务用 workflow_run 复用。' }; }
     if (name === 'workflow_delete') { const w = flows.get(String(args.id || '')); flows.remove(w.id); return { deleted: true, id: w.id, name: w.name }; }
     if (name === 'workflow_run') { const w = flows.get(String(args.id || '')); const { run } = startWorkflow(w, { inputs: args.inputs && typeof args.inputs === 'object' ? args.inputs : {}, trigger: 'tool' }); revealFlow(w.id, run.id, 'run'); return { queued: true, run_id: run.id, workflow: w.name, note: '已在本窗口开始执行，并已在「工作流」页以节点图实时显示进度；用 workflow_status 查看结果，人工确认步骤需要用户在页面上处理。' }; }
     if (name === 'workflow_status') {
@@ -487,6 +522,16 @@ export function registerWorkAndAutomations(context, bridge, output) {
     fail2('TOOL_UNKNOWN', '未知工具：' + name);
   }
 
+  /* hark-queued-20261129: 已排队但还没开始的定时运行。关窗时把游标退回到它之前，下次启动按错过策略重新计划，不再无声丢失 */
+  const pendingScheduled = new Map();
+  /* hark-wf-inputs-20261129: 「运行一个工作流」的自动化没有地方填工作流输入，有必填输入的工作流每次都失败。
+     复用提示词框：每行一个「名称=值」（或一个 JSON 对象），运行时作为工作流输入传入；保存时检查必填项。 */
+  function automationWorkflowInputs(a) {
+    const raw = str(a?.prompt).trim(); if (!raw) return {};
+    try { const j = JSON.parse(raw); if (j && typeof j === 'object' && !Array.isArray(j)) return Object.fromEntries(Object.entries(j).map(([k, v]) => [k, v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)])); } catch {}
+    const out = {}; for (const line of raw.split(/\r?\n/)) { const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[=:：]\s*(.*)$/.exec(line); if (m) out[m[1]] = m[2].trim(); } return out;
+  }
+  function missingWorkflowInputs(wf, values) { return (wf?.inputs || []).filter(i => i.required && !String(values[i.name] !== undefined && values[i.name] !== '' ? values[i.name] : (i.default ?? '')).trim()); }
   function enqueue(fn) { const next = queue.then(fn, fn).catch(error => log('运行队列错误：' + (error?.message || error))); queue = next; return next; }
 
   // ---------------- scheduling ----------------
@@ -512,7 +557,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       for (const t of p.skip.slice(-20)) if (store.claim(runKey(p.automation.id, t), instanceId)) store.appendRun({ id: newId('run'), automationId: p.automation.id, name: p.automation.name, key: runKey(p.automation.id, t), plannedAt: nowIso(t), status: 'skipped', reason: p.automation.missedPolicy === 'skip_missed' ? 'missed' : 'missed_older', detail: p.automation.missedPolicy === 'skip_missed' ? '错过计划时间，按策略跳过。' : '错过多次，按策略只补跑最近一次。', endedAt: nowIso() });
       if (p.skip.length > 20) log(`自动化「${p.automation.name}」另有 ${p.skip.length - 20} 次更早的错过运行未逐条记录。`);
       store.patchState(p.automation.id, { cursor: nowIso(p.cursor) });
-      if (p.run !== null) jobs.push(enqueue(() => executeRun(p.automation, p.run, { trigger: 'scheduled' })));
+      if (p.run !== null) { const pk = runKey(p.automation.id, p.run); pendingScheduled.set(pk, { id: p.automation.id, plannedMs: p.run }); jobs.push(enqueue(() => { if (disposed) return null; pendingScheduled.delete(pk); return executeRun(p.automation, p.run, { trigger: 'scheduled' }); })); }
     }
     await Promise.all(jobs);
     return jobs.length;
@@ -787,7 +832,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const now = Date.now(), runs = store.runs({ limit: 150 });
     const automations = store.list().map(a => { const next = store.isActive(a, now) ? (store.missedTimes(a, now, 1)[0] ?? nextPlanned(a, Math.max(now, Date.parse(a.state?.cursor || a.createdAt)))) : null; return { ...a, scheduleText: describeSchedule(a.schedule), next: next ? nowIso(next) : null, nextText: next ? shanghai(next) : null, lastRun: runs.find(r => r.automationId === a.id) || null, running: [...activeRuns.values()].some(r => r.automationId === a.id) }; });
     const pointer = scheduler.readPointer(), lock = store.readLock(), sched = store.readSchedule();
-    return { automations, workflows: flows.list().map(w => ({ id: w.id, name: w.name })), runs, models: modelCache, projects: work.projects().map(p => ({ id: p.id, name: p.name })), policies: MISSED_POLICIES, modes: RUN_MODES, timezone: DEFAULT_TIMEZONE, platform: process.platform,
+    return { automations, workflows: flows.list().map(w => ({ id: w.id, name: w.name, inputs: (w.inputs || []).map(i => ({ name: i.name, label: i.label, default: i.default, required: i.required === true })) })), runs, models: modelCache, projects: work.projects().map(p => ({ id: p.id, name: p.name })), policies: MISSED_POLICIES, modes: RUN_MODES, timezone: DEFAULT_TIMEZONE, platform: process.platform,
       scheduler: { holder, instanceId, lock: lock ? { pid: lock.pid, heartbeatAt: lock.heartbeatAt, mine: lock.instanceId === instanceId } : null, registered: sched.registered, lastEnsure, lastEnsureError, taskName: scheduler.taskName, pointer: pointer ? { exe: pointer.exe, updatedAt: pointer.updatedAt } : null, launcherDir: scheduler.launcherDir, dataDir: store.directory } };
   }
   function post(page) { const panel = panels.get(page); if (!panel) return; try { panel.webview.postMessage({ type: 'state', value: snapshot(page) }); } catch (error) { try { panel.webview.postMessage({ type: 'error', message: error.message }); } catch {} } }
@@ -807,7 +852,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       case 'openTask': { try { await vscode.commands.executeCommand('opencode.bridge.getStatus'); } catch {} return null; }
     }
     if (page === 'automations') switch (action) {
-      case 'save': { const saved = store.save(input); await ensureTask(); return saved; }
+      case 'save': { if (input?.mode === 'run_workflow' && input.workflowId) { let wf = null; try { wf = flows.get(String(input.workflowId)); } catch {} const missing = wf ? missingWorkflowInputs(wf, automationWorkflowInputs(input)) : []; if (missing.length) fail2('AUTOMATION_WORKFLOW_INPUTS_REQUIRED', `工作流「${wf.name}」有必填输入：${missing.map(i => i.label || i.name).join('、')}。在「工作流输入」里按「名称=值」每行一个填写后再保存。`); } const saved = store.save(input); await ensureTask(); return saved; }
       case 'toggle': { const saved = store.setEnabled(input.id, input.enabled === true); await ensureTask(); return saved; }
       case 'remove': { const ok = await vscode.window.showWarningMessage('删除这个自动化？运行历史会保留。', { modal: true }, '删除'); if (ok !== '删除') return null; const r = store.remove(input.id); await ensureTask(); return r; }
       case 'runNow': { const a = store.get(input.id); void enqueue(() => executeRun(a, Date.now(), { trigger: 'manual' })); return { queued: true }; }
@@ -899,7 +944,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     vscode.commands.registerCommand('opencode.workflows.open', (arg) => rgOpen(arg)),
     vscode.commands.registerCommand('opencode.runGraph.open', (arg) => rgOpen(arg)),
     statusWork, statusAuto,
-    { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); if (service.workBoard) service.workBoard = null; } }
+    { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); for (const q of pendingScheduled.values()) { try { const cur = store.list().find(x => x.id === q.id); if (cur && !(Date.parse(cur.state?.cursor || 0) < q.plannedMs)) { store.patchState(q.id, { cursor: nowIso(q.plannedMs - 1) }); log(`窗口关闭：排队中的定时运行（${nowIso(q.plannedMs)}）未开始，已退回游标，下次启动按错过策略处理。`); } } catch {} } pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); if (service.workBoard) service.workBoard = null; } }
   );
   return { work, store, flows, scheduler, open };
 }

@@ -15,6 +15,9 @@ const CONTROL_TOOLS = new Set(['set_todos', 'update_plan', 'report_progress', 'l
 const knownWrites = new Set(['apply_patch', 'run_command', 'send_command_input', 'cancel_command']);
 const unknown = operation => ['issued', 'unknown'].includes(operation.state) && operation.mutating || operation.commandState === 'running';
 const currentAttempt = task => task.attempts?.find(attempt => attempt.id === task.activeAttemptId);
+// hark-persona-task-20261129: 任务围栏用不含人设的规则哈希；旧任务领取时记的是含人设的 rules_hash，两者都认。
+const taskRulesHash = rules => rules?.task_rules_hash || rules?.rules_hash;
+export const sameTaskRules = (claimed, rules) => !!claimed && (claimed === taskRulesHash(rules) || claimed === rules?.rules_hash);
 const alive = pid => { if (!Number.isSafeInteger(pid) || pid < 1) return false; try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 // External (MCP) executions have no host PID to probe. Their liveness is the persisted activity on the
 // attempt: every tool receipt and checkpoint updates attempt.updatedAt across all windows/processes.
@@ -81,6 +84,29 @@ export function validateCollaborationState(state) {
   }
 }
 
+/* hark-cap-20261129: 消息 / 回执 / 执行尝试超过校验上限时，旧数据会被写进规则库，之后每次读取都校验失败（人设、规则门一起失效）。
+ * 读取和写入前都按上限裁掉最旧的记录：未读/在途的不裁，只丢最早的已完成部分。 */
+export const COLLAB_MAX_MESSAGES = 1000, COLLAB_MAX_RECEIPTS = 512, COLLAB_MAX_ATTEMPTS = 24;
+export function capCollaborationState(state) {
+  if (!state || typeof state !== 'object') return state;
+  if (Array.isArray(state.messages) && state.messages.length > COLLAB_MAX_MESSAGES) state.messages = state.messages.slice(-COLLAB_MAX_MESSAGES);
+  for (const task of Array.isArray(state.tasks) ? state.tasks : []) {
+    if (!task || !Array.isArray(task.attempts)) continue;
+    if (task.attempts.length > COLLAB_MAX_ATTEMPTS) {
+      let extra = task.attempts.length - COLLAB_MAX_ATTEMPTS;
+      task.attempts = task.attempts.filter(attempt => { if (extra > 0 && attempt?.id !== task.activeAttemptId) { extra--; return false; } return true; });
+    }
+    for (const attempt of task.attempts) {
+      if (!attempt || !Array.isArray(attempt.operations) || attempt.operations.length <= COLLAB_MAX_RECEIPTS) continue;
+      let extra = attempt.operations.length - COLLAB_MAX_RECEIPTS;
+      attempt.operations = attempt.operations.filter(operation => { if (extra > 0 && !unknown(operation)) { extra--; return false; } return true; });
+      if (attempt.operations.length > COLLAB_MAX_RECEIPTS) attempt.operations = attempt.operations.slice(-COLLAB_MAX_RECEIPTS);
+      attempt.receiptsTrimmed = true;
+    }
+  }
+  return state;
+}
+
 export class CollaborationRuntime {
   constructor(service) { this.service = service; this.contextRoot = path.join(service.directory, 'executions'); this.worktreeHome = service.directory + '-worktrees'; this.lastRead = new Map(); this.normalizationNotes = new Map(); }
   leaseTtl() {
@@ -130,7 +156,7 @@ export class CollaborationRuntime {
   assertLease(task, owner, lease) { if (task.owner !== publicAgentId(owner) || task.lease !== lease) fail('TASK_NOT_OWNED', '任务所有权或执行令牌已变化。'); }
   assertRules(task, owner, state) {
     const rules = this.service.effective(task.workspaceId, owner, state);
-    if (!(this.service.isAcknowledged ? this.service.isAcknowledged(owner, task.workspaceId, rules.rules_hash) : this.service.acknowledged.get(this.service.key(owner, task.workspaceId)) === rules.rules_hash)) fail('RULES_ACK_REQUIRED', '请完整读取并确认任务工作区的当前规则。', { workspace_id: task.workspaceId, rules_hash: rules.rules_hash });
+    if (!(this.service.isTaskRulesAcknowledged ? this.service.isTaskRulesAcknowledged(owner, task.workspaceId, rules) : this.service.isAcknowledged ? this.service.isAcknowledged(owner, task.workspaceId, rules.rules_hash) : this.service.acknowledged.get(this.service.key(owner, task.workspaceId)) === rules.rules_hash)) fail('RULES_ACK_REQUIRED', '请完整读取并确认任务工作区的当前规则。', { workspace_id: task.workspaceId, rules_hash: rules.rules_hash });
     return rules;
   }
   publicAttempts(task) { return task.attempts.map(attempt => safeAttempt(attempt)); }
@@ -213,7 +239,7 @@ export class CollaborationRuntime {
       const task = this.task(state, input.task_id); this.assertLease(task, owner, input.lease);
       const current = this.attempt(task), rules = this.assertRules(task, owner, state);
       if (task.revision !== input.expected_revision || current.id !== attempt.id || current.operations.some(unknown)) fail('TASK_VERSION_CONFLICT', '继续期间任务已变化。');
-      if (rules.rules_hash !== task.claimRulesHash) fail('TASK_RULES_STALE', '规则已变化，需要核对后作为新尝试。');
+      if (!sameTaskRules(task.claimRulesHash, rules)) fail('TASK_RULES_STALE', '规则已变化，需要核对后作为新尝试。');
       task.lease = crypto.randomUUID(); task.status = 'running'; task.executionState = 'running'; task.revision++; task.updatedAt = now(); current.state = 'running'; current.phase = 'resumed-external'; current.updatedAt = now();
       return { task: this.service.publicTask(task), lease: task.lease, checkpoint, model_session_restored: false, tool_execution_lease_field: 'execution_lease' };
     });
@@ -279,14 +305,14 @@ export class CollaborationRuntime {
     plan = this.service.adjustWorkspacePlan?.(task, plan) || plan;
     const claimed = await this.service.mutate('tasks', latest => {
       const current = this.task(latest, id), currentRules = this.assertRules(current, owner, latest), currentRole = this.service.role(owner, latest);
-      if (currentRules.rules_hash !== rules.rules_hash || !currentRole || currentRole.id !== current.roleId && currentRole.id !== 'planner') fail('TASK_RULES_STALE', '准备期间规则或职位已变化，请重新读取后领取。');
+      if (taskRulesHash(currentRules) !== taskRulesHash(rules) || !currentRole || currentRole.id !== current.roleId && currentRole.id !== 'planner') fail('TASK_RULES_STALE', '准备期间规则或职位已变化，请重新读取后领取。');
       if (current.revision !== revision || current.owner || !['queued', 'blocked'].includes(current.status)) fail('TASK_VERSION_CONFLICT', '任务在准备期间已变化。');
       this.service.beforeClaimTask?.(current, owner, latest);
       const allTasks = [...latest.tasks, ...(this.service.supplementalWriterTasks?.() || [])];
       if (allTasks.some(other => other.owner === publicAgentId(owner))) fail('TASK_EXECUTION_ALREADY_BOUND', '同一调用者一次只绑定一个协作任务，避免工具进入错误工作副本。');
       if (current.dependencies.some(dep => this.task(latest, dep).status !== 'completed')) fail('TASK_DEPENDENCIES_PENDING', '等待依赖完成。');
       if (plan.mode === 'single-writer' && allTasks.some(other => other.owner && currentAttempt(other)?.workspace?.mode === 'single-writer' && (withinRoot(currentAttempt(other).workspace.root, plan.root) || withinRoot(plan.root, currentAttempt(other).workspace.root)))) fail('TASK_WRITER_BUSY', '同一源工作区已有协作写入者；等待完成或明确核对交接，不超时抢占。');
-      current.owner = publicAgentId(owner); current.lease = crypto.randomUUID(); current.claimRulesHash = rules.rules_hash; current.status = 'running'; current.executionState = 'running'; current.validationState = 'unverified'; current.validationScope = []; current.testsRun = false; current.testsPassed = false; current.acceptanceState = 'not_required'; delete current.result; delete current.blockReason; current.artifacts = []; current.revision++; current.updatedAt = now();
+      current.owner = publicAgentId(owner); current.lease = crypto.randomUUID(); current.claimRulesHash = taskRulesHash(rules); current.status = 'running'; current.executionState = 'running'; current.validationState = 'unverified'; current.validationScope = []; current.testsRun = false; current.testsPassed = false; current.acceptanceState = 'not_required'; delete current.result; delete current.blockReason; current.artifacts = []; current.revision++; current.updatedAt = now();
       const attempt = { id: attemptId, taskId: id, ownerAgentId: current.owner, privateOwner: owner.startsWith('native-chat:automation:') ? owner : undefined, kind: owner.startsWith('native-chat:automation:') ? 'native' : 'mcp', hostPid: process.pid, state: 'preparing', phase: 'workspace-intent', rulesHash: rules.rules_hash, workspace: plan, workspaceOutcome: 'pending', operations: [], privateBytes: 0, requests: 0, checkpointSequence: 0, createdAt: now(), updatedAt: now() };
       current.attempts.push(attempt); current.activeAttemptId = attemptId;
       return { task: this.service.publicTask(current), lease: current.lease, attempt: safeAttempt(attempt), tool_execution_lease_field: 'execution_lease', tool_execution_lease_required: attempt.kind === 'mcp' };
@@ -335,7 +361,7 @@ export class CollaborationRuntime {
   async startModelRequest(id, owner, lease, route, model) {
     return this.editAttempt(id, owner, lease, (attempt, task, state) => {
       const rules = this.assertRules(task, owner, state); this.assertRoute(task, route, state);
-      if (attempt.workspaceOutcome !== 'completed' || task.status !== 'running' || task.claimRulesHash !== rules.rules_hash) fail('TASK_RULES_STALE', '任务状态或规则已变化。');
+      if (attempt.workspaceOutcome !== 'completed' || task.status !== 'running' || !sameTaskRules(task.claimRulesHash, rules)) fail('TASK_RULES_STALE', '任务状态或规则已变化。');
       if (attempt.operations.some(operation => operation.mutating && ['issued', 'unknown'].includes(operation.state))) fail('TASK_OUTCOME_UNKNOWN', '有结果未知的副作用，先核查，不追加模型调用。');
       const cap = this.requestCap(route, attempt);
       void cap; // no-limits: per-attempt model request cap removed (requests are still counted)
@@ -448,7 +474,7 @@ export class CollaborationRuntime {
       return this.service.publicTask(current);
     });
     const rules = this.assertRules(task, owner, state);
-    if (task.claimRulesHash !== rules.rules_hash) fail('TASK_RULES_STALE', '规则或职位已变化，旧执行不能提交完成。');
+    if (!sameTaskRules(task.claimRulesHash, rules)) fail('TASK_RULES_STALE', '规则或职位已变化，旧执行不能提交完成。');
     const attempt = this.attempt(task);
     if (attempt.workspaceOutcome !== 'completed' || attempt.operations.some(unknown)) fail('TASK_OUTCOME_UNKNOWN', '仍有未知副作用或运行中命令，不能提交完成。');
     this.service.beforeTaskCompletion?.(task, owner, state);
@@ -462,7 +488,7 @@ export class CollaborationRuntime {
     const delivery=this.service.prepareTaskDelivery?await this.service.prepareTaskDelivery(task,artifacts):null;
     return this.service.mutate('tasks', latest => {
       const current = this.task(latest, task.id); this.assertLease(current, owner, input.lease);
-      if (current.revision !== input.expected_revision || current.claimRulesHash !== this.service.effective(current.workspaceId, owner, latest).rules_hash) fail('TASK_VERSION_CONFLICT', '提交期间任务或规则已变化。');
+      if (current.revision !== input.expected_revision || !sameTaskRules(current.claimRulesHash, this.service.effective(current.workspaceId, owner, latest))) fail('TASK_VERSION_CONFLICT', '提交期间任务或规则已变化。');
       this.service.beforeTaskCompletion?.(current, owner, latest);
       const active = this.attempt(current); if (active.id !== attempt.id || active.operations.length !== attempt.operations.length || active.operations.some(unknown)) fail('TASK_EXECUTION_CHANGED', '产物收集期间执行状态已变化。');
       const needsReview = input.status === 'review' || owner.startsWith('native-chat:automation:') && latest.nativeTaskReviewRequired === true;
@@ -487,7 +513,7 @@ export class CollaborationRuntime {
       const claim = await this.service.mutate('tasks', state => {
         const task = this.task(state, id), attempt = this.attempt(task); const rules = this.assertRules(task, owner, state);
         if (task.revision !== revision || attempt.id !== old.id || attempt.operations.some(unknown)) fail('TASK_VERSION_CONFLICT', '恢复期间任务已变化。');
-        if (task.claimRulesHash !== rules.rules_hash) fail('TASK_RULES_STALE', '规则已变化，旧模型上下文不能直接续跑。');
+        if (!sameTaskRules(task.claimRulesHash, rules)) fail('TASK_RULES_STALE', '规则已变化，旧模型上下文不能直接续跑。');
         task.owner = publicAgentId(owner); task.lease = crypto.randomUUID(); task.status = 'running'; task.executionState = 'running'; task.revision++; task.updatedAt = now(); attempt.ownerAgentId = task.owner; attempt.privateOwner = owner; attempt.hostPid = process.pid; attempt.state = 'running'; attempt.phase = 'resumed'; attempt.resumes = (attempt.resumes || 0) + 1;
         return { task: this.service.publicTask(task), lease: task.lease, attempt: safeAttempt(attempt) };
       });

@@ -205,7 +205,7 @@ export class NativeTaskWorkers {
         releaseAttempt = await acquireResources(['automation-attempt:' + claimed.attempt.id], { signal: controller.signal, timeoutMs: 1000 });
       }
       lease = claimed.lease;
-      await runtime.editAttempt(id, owner, lease, (attempt, current, state) => { runtime.assertRoute(current, entry.route, state); if (attempt.globalRulesHash && attempt.globalRulesHash !== globalRules.rules_hash) fail('TASK_RULES_STALE', '全局规则已变化，旧上下文不能直接续跑。'); attempt.globalRulesHash = globalRules.rules_hash; attempt.route ??= structuredClone(entry.route); });
+      await runtime.editAttempt(id, owner, lease, (attempt, current, state) => { runtime.assertRoute(current, entry.route, state); if (attempt.globalRulesHash && attempt.globalRulesHash !== (globalRules.task_rules_hash || globalRules.rules_hash) && attempt.globalRulesHash !== globalRules.rules_hash) fail('TASK_RULES_STALE', '全局规则已变化，旧上下文不能直接续跑。'); attempt.globalRulesHash = globalRules.task_rules_hash || globalRules.rules_hash; attempt.route ??= structuredClone(entry.route); });
       service.touch(owner, model.name + ' / ' + rules.role.name);
       heartbeat = setInterval(() => service.touch(owner), 10000); heartbeat.unref?.();
       chatTask = this.bridge.ensureNativeChatTask(owner, model.id);
@@ -243,7 +243,7 @@ export class NativeTaskWorkers {
           const current = service.task(service.read(), id);
           try {
             service.requireCollaboration(); runtime.assertLease(current, owner, lease);
-            if (service.effective(task.workspaceId, owner).rules_hash !== rules.rules_hash || service.effective('global', owner).rules_hash !== globalRules.rules_hash) throw Error('规则或职位已变化，旧模型上下文不能继续。');
+            if ((service.effective(task.workspaceId, owner).task_rules_hash || service.effective(task.workspaceId, owner).rules_hash) !== (rules.task_rules_hash || rules.rules_hash) || (service.effective('global', owner).task_rules_hash || service.effective('global', owner).rules_hash) !== (globalRules.task_rules_hash || globalRules.rules_hash)) throw Error('规则或职位已变化，旧模型上下文不能继续。');
           } catch (error) { stop(error); return refused(error.message); }
           // 先把调用序号落盘再执行：中断后恢复不会复用同一个 callId。
           const callId = 'ah-' + attemptId + '-' + (payload.callSeq = (payload.callSeq || 0) + 1);
@@ -314,7 +314,7 @@ export class NativeTaskWorkers {
       for (;;) {
         service.requireCollaboration(); if (controller.signal.aborted) throw Error('模型循环已取消，不代表既有命令停止。');
         const current = service.task(service.read(), id); runtime.assertLease(current, owner, lease);
-        if (service.effective(task.workspaceId, owner).rules_hash !== rules.rules_hash || service.effective('global', owner).rules_hash !== globalRules.rules_hash) throw Error('规则或职位已变化，旧模型上下文不能继续。');
+        if ((service.effective(task.workspaceId, owner).task_rules_hash || service.effective(task.workspaceId, owner).rules_hash) !== (rules.task_rules_hash || rules.rules_hash) || (service.effective('global', owner).task_rules_hash || service.effective('global', owner).rules_hash) !== (globalRules.task_rules_hash || globalRules.rules_hash)) throw Error('规则或职位已变化，旧模型上下文不能继续。');
         if (payload.pendingCalls.length) {
           for (; payload.nextCall < payload.pendingCalls.length; payload.nextCall++) {
             if (controller.signal.aborted) throw Error('已取消，后续工具未执行。');

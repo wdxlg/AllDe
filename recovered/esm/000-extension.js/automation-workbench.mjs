@@ -56,7 +56,10 @@ export function registerAutomationWorkbench(context,bridge,output){
   function teamsRegSave(v){fs.mkdirSync(teamDir,{recursive:true});const tmp=teamsMetaFile+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(v));fs.renameSync(tmp,teamsMetaFile);}
   let teamsRegCache=null;
   function teamsReg(){let st=null;try{st=fs.statSync(teamsMetaFile);}catch{}if(st&&teamsRegCache&&teamsRegCache.m===st.mtimeMs)return teamsRegCache.v;
-    let v={};try{v=JSON.parse(fs.readFileSync(teamsMetaFile,'utf8'))||{};}catch{}
+    /* hark-teams-busy-20261129: 文件被占用（杀软/同步盘/另一窗口正在替换）时读失败不能当成「没有清单」——那样会按工作区重建并覆盖团队列表。
+       只有文件确实不存在才迁移重建；其他读/解析失败先短暂重试，仍失败就用上次缓存（没有缓存时只在内存里给一份临时列表，不写盘）。 */
+    let v={},readFailed=false;for(let attempt=0;attempt<4;attempt++){try{v=JSON.parse(fs.readFileSync(teamsMetaFile,'utf8'))||{};readFailed=false;break;}catch(error){if(error?.code==='ENOENT'){v={};readFailed=false;break;}readFailed=true;if(attempt<3)try{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,40*(attempt+1));}catch{}}}
+    if(readFailed){if(teamsRegCache)return teamsRegCache.v;let cur='global';try{cur=service.currentWorkspaceId()||'global';}catch{}return {v:2,list:[{id:cur,name:'默认团队',root:'',createdAt:''}],current:cur,unreadable:true};}
     if(v&&v.v===2&&Array.isArray(v.list)&&v.list.length){const list=v.list.filter(t=>t&&typeof t.id==='string'&&t.id).map(t=>({id:t.id,name:String(t.name||'团队').slice(0,60),root:typeof t.root==='string'?t.root:'',createdAt:typeof t.createdAt==='string'?t.createdAt:''}));const out={v:2,list,current:list.some(t=>t.id===v.current)?v.current:list[0].id};teamsRegCache={m:st?.mtimeMs,v:out};return out;}
     // 迁移：旧清单（names/roots/hidden）或没有清单 → 之前所有没隐藏的团队都保留（当前的排第一）
     const o=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{},names=o(v.names),roots=o(v.roots),hidden=new Set(Array.isArray(v.hidden)?v.hidden:[]);let ws=[];try{ws=service.workspaces()||[];}catch{}
@@ -66,7 +69,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     for(const w of ws)if(w?.id)add(w.id,names[w.id]||w.name,roots[w.id]||(teamIsHome(w.root)||!w.root?'':String(w.root)));
     if(!list.length)list.push({id:'global',name:'默认团队',root:'',createdAt:now});
     const out={v:2,list,current:list[0].id};try{teamsRegSave(out);}catch{}teamsRegCache=null;return out;}
-  function teamsRegUpdate(fn){const reg=JSON.parse(JSON.stringify(teamsReg()));fn(reg);teamsRegSave(reg);teamsRegCache=null;return reg;}
+  function teamsRegUpdate(fn){const cur=teamsReg();if(cur.unreadable)throw Error('团队列表文件暂时读不出（可能被其他程序占用），为避免覆盖已有团队，本次未保存；请稍后重试。');const reg=JSON.parse(JSON.stringify(cur));fn(reg);teamsRegSave(reg);teamsRegCache=null;return reg;}
   function teamsList(){return teamsReg().list.map(t=>({...t,hasData:fs.existsSync(teamFile(t.id))}));}
   function teamSelect(id){if(!teamsReg().list.some(t=>t.id===id))throw Error('团队不存在（可能已删除）。');selected.collaboration=id;try{teamsRegUpdate(r=>{r.current=id;});}catch{}}
   try{selected.collaboration=teamsReg().current||selected.collaboration;}catch{}
@@ -441,7 +444,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     const p=(async()=>{await subSlot(key,limit,cts.token);try{let done=0;
       for(;;){if(cts.token.isCancellationRequested)return;
         let sub;{const v=teamLoad(id);sub=v.subagents.find(x=>x.id===subId);if(!sub)return;sub.status='running';done=(sub.history||[]).length;teamSave(id,v);postAll();}
-        let answer;try{answer=await subAsk(parent,sub,cts);}catch(error){const v=teamLoad(id),x=v.subagents.find(y=>y.id===subId);if(x){x.status='error';teamSave(id,v);}if(cts.token.isCancellationRequested)return;teamPush(id,{from:'sub:'+subId,kind:'chat',text:'（失败）'+String(error?.message||error).slice(0,600),channel,to:[parent.id]});r.wake.push({parent:parent.id,audience});postAll();return;}
+        let answer;try{answer=await subAsk(parent,sub,cts,id);}catch(error){const v=teamLoad(id),x=v.subagents.find(y=>y.id===subId);if(x){x.status='error';teamSave(id,v);}if(cts.token.isCancellationRequested)return;teamPush(id,{from:'sub:'+subId,kind:'chat',text:'（失败）'+String(error?.message||error).slice(0,600),channel,to:[parent.id]});r.wake.push({parent:parent.id,audience});postAll();return;}
         const v=teamLoad(id),x=v.subagents.find(y=>y.id===subId);if(!x)return;const more=(x.history||[]).slice(done).filter(h=>h.role==='parent'||h.role==='user');
         x.history=[...(x.history||[]),{role:'sub',text:answer,trace:slimTrace(subLastTrace.get(subId)),at:new Date().toISOString()}];subLastTrace.delete(subId);x.status=more.length?'queued':'idle';teamSave(id,v);
         if(!quiet)teamPush(id,{from:'sub:'+subId,kind:'chat',text:answer||'（没有输出）',channel,to:[parent.id]});postAll();
@@ -565,10 +568,12 @@ ${history||'（暂无）'}
       else if(strict&&CK.test(k)&&typeof v==='string'){for(const m of v.match(/[A-Za-z]:[\\/][^\s"'`|&;<>]*/g)||[])if(!rootIn(root,m))throw Error(`命令里的路径 ${m} 在本对话工作区（${root}）之外；当前权限是「项目」模式。`);}}
     const props=def?.inputSchema?.properties||{};for(const k of ['cwd','workdir','working_directory','workingDirectory'])if(k in props&&!out[k])out[k]=root;return out;}
   function rootLine(id,tools,root){const r=root||teamRoot(id);return r?`\n工作区目录（本对话）：${r}。说「工作区」就是指这里；${permScope()==='workspace'?'当前权限只允许操作这个目录里的文件；':''}${tools?'用工具读写文件时一律写这个目录下的绝对路径，不要用相对路径（相对路径会落到别处，比如桌面）。':''}`:'';}
-  async function subAsk(parent,sub,cts){
-    parent=portsEffective(selected.collaboration,parent);
+  async function subAsk(parent,sub,cts,teamId){
+    /* hark-subteam-20261129: 子代理用它所属团队（发起时的团队）的目录、权限和工具，不跟着当前选中的团队走 */
+    const tid=teamId||parent?.__teamId||selected.collaboration;
+    parent=portsEffective(tid,parent);
     /* collab-subtools: 子代理继承父成员的工具（底栏 MCP 开着时与父成员同一套 MCP 工具，含文件读写），否则它只能空口说「没有权限」 */
-    try{parent={...parent,__tools:await chatToolsFor(teamLoad(selected.collaboration),parent)};}catch{}parent={...parent,__root:chatRoot(selected.collaboration,'sub:'+sub.id),__perm:chatPerm(selected.collaboration,'sub:'+sub.id),__channel:'sub:'+sub.id,__teamId:selected.collaboration};
+    try{parent={...parent,__tools:await chatToolsFor(teamLoad(tid),parent)};}catch{}parent={...parent,__root:chatRoot(tid,'sub:'+sub.id),__perm:chatPerm(tid,'sub:'+sub.id),__channel:'sub:'+sub.id,__teamId:tid};
     let model=await teamModel(parent.model);if(!model&&parent.fallbackModel)model=await teamModel(parent.fallbackModel);if(!model)throw Error(`子代理 ${sub.name} 的模型不可用`);
     const hist=sub.history||[],cur=hist.at(-1),fromUser=cur?.role==='user';
     const past=hist.slice(0,-1).slice(-20).map(h=>`[${h.role==='parent'?parent.name:h.role==='user'?'用户':'你'}] ${h.text}`).join('\n');
@@ -641,7 +646,7 @@ ${cur?.text||sub.task}
         if(step.sub){// temporary subagent turn
           const value=teamLoad(id),sub=value.subagents.find(s=>s.id===step.sub),parent=members.find(m=>m.id===step.parent);if(!sub||!parent)continue;
           teamBusy.set(id,{memberId:parent.id,subId:sub.id,name:`${parent.name} 的子代理 ${sub.name}`,channel});sub.status='running';teamSave(id,value);postAll();calls++;
-          let answer;try{answer=await subAsk(parent,sub,cts);}catch(error){const v=teamLoad(id),s=v.subagents.find(x=>x.id===sub.id);if(s){s.status='error';teamSave(id,v);}if(cts.token.isCancellationRequested)break;sysMsg(id,channel,`子代理 ${sub.name} 失败：${error.message}`,{to:[parent.id]});continue;}
+          let answer;try{answer=await subAsk(parent,sub,cts,id);}catch(error){const v=teamLoad(id),s=v.subagents.find(x=>x.id===sub.id);if(s){s.status='error';teamSave(id,v);}if(cts.token.isCancellationRequested)break;sysMsg(id,channel,`子代理 ${sub.name} 失败：${error.message}`,{to:[parent.id]});continue;}
           const v=teamLoad(id),s=v.subagents.find(x=>x.id===sub.id);if(!s)continue;s.status='idle';s.history=[...(s.history||[]),{role:'sub',text:answer}];teamSave(id,v);
           teamPush(id,{from:'sub:'+sub.id,kind:'chat',text:answer||'（没有输出）',channel,to:[parent.id]});
           // Wake the parent once all of its queued helpers have answered.
@@ -789,18 +794,18 @@ ${cur?.text||sub.task}
   async function teamAction(action,input){
     const id=selected.collaboration;
     switch(action){
-      case 'teamThreadNew':{const value=teamLoad(id),tid=crypto.randomUUID().replace(/-/g,'').slice(0,12),ch='t:'+tid;let root=typeof input?.root==='string'&&input.root?input.root:'';
-        if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'新对话在哪个文件夹里工作？',openLabel:'在这里开对话',...(teamRoot(id)?{defaultUri:vscode.Uri.file(teamRoot(id))}:{})});if(!pick?.[0])return {cancelled:true};root=pick[0].fsPath;}
+      case 'teamThreadNew':{let value=teamLoad(id);const tid=crypto.randomUUID().replace(/-/g,'').slice(0,12),ch='t:'+tid;let root=typeof input?.root==='string'&&input.root?input.root:'';
+        if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'新对话在哪个文件夹里工作？',openLabel:'在这里开对话',...(teamRoot(id)?{defaultUri:vscode.Uri.file(teamRoot(id))}:{})});if(!pick?.[0])return {cancelled:true};root=pick[0].fsPath;/* hark-modal-reload-20261129 */value=teamLoad(id);}
         value.threads=[{id:tid,title:String(input?.title||'').trim().slice(0,80),createdAt:new Date().toISOString()},...(value.threads||[])];
         if(root){if(!path.isAbsolute(root)||!fs.existsSync(root)||!fs.statSync(root).isDirectory())throw Error('目录不存在：'+root);value.chatRoots[ch]=root;}else if(value.chatRoots.group)value.chatRoots[ch]=value.chatRoots.group;
         teamSave(id,value);postAll();return {channel:ch};}
       case 'teamThreadRename':{const value=teamLoad(id),ch=String(input?.channel||'');const title=String(input?.title||'').trim().slice(0,80);if(ch==='group'){value.groupTitle=title;teamSave(id,value);postAll();return {ok:true};}const t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)throw Error('对话不存在。');t.title=title;teamSave(id,value);postAll();return {ok:true};}
-      case 'teamThreadDelete':{const value=teamLoad(id),ch=String(input?.channel||'');
+      case 'teamThreadDelete':{let value=teamLoad(id);const ch=String(input?.channel||'');
         /* collab-delgroup-20261126: 默认对话（group）也能删：清掉记录、名字、工作区、权限并从列表隐藏；没有别的对话时它就变回一个空的新对话 */
-        if(ch==='group'){if(teamBusy.get(id)?.channel==='group')throw Error('这个对话正在回复，先停止。');const n=value.chat.filter(m=>(m.channel||'group')==='group').length;if(n){const ok=await vscode.window.showWarningMessage(`删除对话「${value.groupTitle||'默认对话'}」？里面的 ${n} 条记录会一起删除（不影响项目文件和已派出的任务）。`,{modal:true},'删除对话');if(ok!=='删除对话')return {cancelled:true};}
+        if(ch==='group'){if(teamBusy.get(id)?.channel==='group')throw Error('这个对话正在回复，先停止。');const n=value.chat.filter(m=>(m.channel||'group')==='group').length;if(n){const ok=await vscode.window.showWarningMessage(`删除对话「${value.groupTitle||'默认对话'}」？里面的 ${n} 条记录会一起删除（不影响项目文件和已派出的任务）。`,{modal:true},'删除对话');if(ok!=='删除对话')return {cancelled:true};/* hark-modal-reload-20261129: 弹窗期间可能有新消息写入，确认后重新读取再删，避免用旧快照覆盖 */value=teamLoad(id);}
           value.chat=value.chat.filter(m=>(m.channel||'group')!=='group');value.groupTitle='';delete value.chatRoots.group;if(value.chatPerms)delete value.chatPerms.group;for(const k of ['chatSandbox','chatPersona','chatCfgAt'])if(value[k])delete value[k].group;value.groupHidden=(value.threads||[]).length>0;teamSave(id,value);postAll();return {ok:true,next:value.groupHidden?'t:'+value.threads[0].id:'group'};}
-        const t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)throw Error('对话不存在。');if(teamBusy.get(id)?.channel===ch)throw Error('这个对话正在回复，先停止。');
-        const n=value.chat.filter(m=>m.channel===ch).length;if(n){const ok=await vscode.window.showWarningMessage(`删除对话「${t.title||'新对话'}」？里面的 ${n} 条记录会一起删除（不影响项目文件和已派出的任务）。`,{modal:true},'删除对话');if(ok!=='删除对话')return {cancelled:true};}
+        let t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)throw Error('对话不存在。');if(teamBusy.get(id)?.channel===ch)throw Error('这个对话正在回复，先停止。');
+        const n=value.chat.filter(m=>m.channel===ch).length;if(n){const ok=await vscode.window.showWarningMessage(`删除对话「${t.title||'新对话'}」？里面的 ${n} 条记录会一起删除（不影响项目文件和已派出的任务）。`,{modal:true},'删除对话');if(ok!=='删除对话')return {cancelled:true};value=teamLoad(id);t=(value.threads||[]).find(x=>'t:'+x.id===ch);if(!t)return {ok:true,next:'group'};if(teamBusy.get(id)?.channel===ch)throw Error('这个对话正在回复，先停止。');}
         value.threads=value.threads.filter(x=>x!==t);value.chat=value.chat.filter(m=>m.channel!==ch);delete value.chatRoots[ch];if(value.chatPerms)delete value.chatPerms[ch];for(const k of ['chatSandbox','chatPersona','chatCfgAt'])if(value[k])delete value[k][ch];if(!value.threads.length)value.groupHidden=false;teamSave(id,value);postAll();return {ok:true,next:value.groupHidden?'t:'+value.threads[0].id:'group'};}
       case 'teamOpenChat':{await openTeamChat(input?.text||'');return {ok:true};}
       // OpenCode p31: 按钮置灰时仍可点，点了弹提示说明原因（没装 Speech 扩展可一键打开扩展页），不再静默无反应
@@ -808,14 +813,14 @@ ${cur?.text||sub.task}
       case 'teamVoiceMenu':{await vscode.commands.executeCommand('opencode.chat.dictation',{action:'menu',x:Number(input?.x)||0,y:Number(input?.y)||0});return {ok:true};}
       case 'teamTools':{return {groups:chatToolsList(teamLoad(id))};}
       case 'teamToolsSet':{const value=teamLoad(id),names=(Array.isArray(input.names)?input.names:[]).filter(x=>typeof x==='string').slice(0,800),on=new Set(value.chatTools||[]);for(const n of names){if(input.enabled===true)on.add(n);else on.delete(n);}value.chatTools=[...on];teamSave(id,value);return {groups:chatToolsList(value)};}
-      case 'teamChatRoot':{/* chat-wsroot: 只改当前这个对话的工作区；root 为空 = 恢复跟随外部 */const value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);let root=input?.root;
+      case 'teamChatRoot':{/* chat-wsroot: 只改当前这个对话的工作区；root 为空 = 恢复跟随外部 */let value=teamLoad(id);const ch=String(input?.channel||'group').slice(0,120);let root=input?.root;
         /* session-cfg-20261127: 还没有消息的对话改的是团队的外部工作区（只影响之后的新对话）；root 为空 = 外部跟随 OpenCode 当前打开的文件夹 */
-        if(!String(ch).startsWith('sub:')&&!teamChannelStarted(value,ch)){if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'选择新对话的工作区（不影响已有对话）',...(teamDraftRoot(id,value)?{defaultUri:vscode.Uri.file(teamDraftRoot(id,value))}:{})});if(!pick?.[0])return {root:chatRoot(id,ch,value),custom:false,draft:true};root=pick[0].fsPath;}
+        if(!String(ch).startsWith('sub:')&&!teamChannelStarted(value,ch)){if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'选择新对话的工作区（不影响已有对话）',...(teamDraftRoot(id,value)?{defaultUri:vscode.Uri.file(teamDraftRoot(id,value))}:{})});if(!pick?.[0])return {root:chatRoot(id,ch,value),custom:false,draft:true};root=pick[0].fsPath;/* hark-modal-reload-20261129: 选目录弹窗期间可能有新消息写入 */value=teamLoad(id);}
           if(root){root=String(root);if(!path.isAbsolute(root)||!fs.existsSync(root)||!fs.statSync(root).isDirectory())throw Error('目录不存在：'+root);try{const l=globalThis.__tcRecentRoots||(globalThis.__tcRecentRoots=[]);const i=l.findIndex(x=>x.toLowerCase()===root.toLowerCase());if(i>=0)l.splice(i,1);l.unshift(root);l.length=Math.min(l.length,12);}catch{}}
           value.draft={...(value.draft||{}),root:root?root:''};delete value.chatRoots[ch];teamSave(id,value);postAll();return {root:chatRoot(id,ch,value),custom:!!value.draft.root,draft:true};}
         if(!input?.pick&&!root&&teamChannelStarted(value,ch))return {root:chatRoot(id,ch,value),custom:true};
         if(!String(ch).startsWith('sub:'))teamFreezeChannel(id,value,ch);
-        if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'选择这个对话的工作区（只影响当前对话）',...(chatRoot(id,ch,value)?{defaultUri:vscode.Uri.file(chatRoot(id,ch,value))}:{})});if(!pick?.[0])return {root:chatRoot(id,ch,value),custom:!!value.chatRoots[ch]};root=pick[0].fsPath;}
+        if(input?.pick){const pick=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,title:'选择这个对话的工作区（只影响当前对话）',...(chatRoot(id,ch,value)?{defaultUri:vscode.Uri.file(chatRoot(id,ch,value))}:{})});if(!pick?.[0])return {root:chatRoot(id,ch,value),custom:!!value.chatRoots[ch]};root=pick[0].fsPath;value=teamLoad(id);if(!String(ch).startsWith('sub:'))teamFreezeChannel(id,value,ch);}
         if(root){root=String(root);if(!path.isAbsolute(root)||!fs.existsSync(root)||!fs.statSync(root).isDirectory())throw Error('目录不存在：'+root);value.chatRoots[ch]=root;try{const l=globalThis.__tcRecentRoots||(globalThis.__tcRecentRoots=[]);const i=l.findIndex(x=>x.toLowerCase()===root.toLowerCase());if(i>=0)l.splice(i,1);l.unshift(root);l.length=Math.min(l.length,12);}catch{}}else delete value.chatRoots[ch];teamSave(id,value);postAll();return {root:chatRoot(id,ch,value),custom:!!value.chatRoots[ch]};}
       case 'teamChatPerm':{const value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);value.chatPerms=value.chatPerms||{};const m=input?.mode;
         /* session-cfg-20261127: 新对话改团队外部权限（mode 为空 = 外部跟随 Chat）；有消息的对话只改它自己（不能再改回「跟随」） */
