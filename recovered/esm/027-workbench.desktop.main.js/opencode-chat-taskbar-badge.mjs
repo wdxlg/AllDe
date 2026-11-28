@@ -147,8 +147,45 @@ var LIST_TINT_CSS = `
 .monaco-icon-label.oc-session-state-red { --oc-state-color: #f14c4c; }
 .monaco-icon-label.oc-session-state-yellow { --oc-state-color: #e2b93d; }
 .monaco-icon-label.oc-session-state-green { --oc-state-color: #3fb950; }
-.monaco-icon-label.oc-session-state-red .label-name::before, .monaco-icon-label.oc-session-state-yellow .label-name::before, .monaco-icon-label.oc-session-state-green .label-name::before {
+.monaco-icon-label.oc-session-state-red:not(.tab-label):not(.single-tab) .label-name::before, .monaco-icon-label.oc-session-state-yellow:not(.tab-label):not(.single-tab) .label-name::before, .monaco-icon-label.oc-session-state-green:not(.tab-label):not(.single-tab) .label-name::before {
   content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; vertical-align: middle; background: var(--oc-state-color);
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-red),
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-red) { --oc-tab-state-color: #f14c4c; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-yellow),
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-yellow) { --oc-tab-state-color: #e2b93d; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-green),
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-green) { --oc-tab-state-color: #3fb950; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+  background-image: linear-gradient(0deg, color-mix(in srgb, var(--oc-tab-state-color) 20%, transparent), color-mix(in srgb, var(--oc-tab-state-color) 20%, transparent)) !important;
+  box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 65%, transparent);
+}
+.monaco-workbench .part.editor > .content .editor-group-container.active > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+  background-image: linear-gradient(0deg, color-mix(in srgb, var(--oc-tab-state-color) 24%, transparent), color-mix(in srgb, var(--oc-tab-state-color) 24%, transparent)) !important;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.selected):hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+  background-image: linear-gradient(0deg, color-mix(in srgb, var(--oc-tab-state-color) 30%, transparent), color-mix(in srgb, var(--oc-tab-state-color) 30%, transparent)) !important;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+  background-image: linear-gradient(0deg, color-mix(in srgb, var(--oc-tab-state-color) 32%, transparent), color-mix(in srgb, var(--oc-tab-state-color) 32%, transparent)) !important;
+  box-shadow: inset 0 -2px 0 0 var(--oc-tab-state-color);
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-top:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-border-top-container,
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-bottom:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-border-bottom-container {
+  background-color: var(--oc-tab-state-color) !important;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-label::before {
+  color: var(--oc-tab-state-color) !important;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-red, .single-tab.oc-session-state-yellow, .single-tab.oc-session-state-green) {
+  background-image: linear-gradient(0deg, color-mix(in srgb, var(--oc-tab-state-color) 28%, transparent), color-mix(in srgb, var(--oc-tab-state-color) 28%, transparent)) !important;
+  border-radius: 4px;
+  padding: 0 6px;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label .single-tab.oc-session-state-red::before,
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label .single-tab.oc-session-state-yellow::before,
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label .single-tab.oc-session-state-green::before {
+  color: var(--oc-tab-state-color) !important;
 }
 `;
 function installListTintStyle(doc = mainWindow.document) {

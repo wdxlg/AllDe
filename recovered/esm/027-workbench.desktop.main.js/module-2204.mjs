@@ -2458,6 +2458,7 @@ var ChatInputPart = class extends Disposable {
     this.historyNavigationBackwardsEnablement = historyNavigationBackwardsEnablement;
     this.historyNavigationForewardsEnablement = historyNavigationForwardsEnablement;
     const options3 = getSimpleEditorOptions(this.configurationService);
+    options3.editContext = false; // OpenCode: 聊天输入框强制使用 TextAreaEditContext，修复 Windows 输入法候选框不弹出与数字键 1-9 无法选词问题
     options3.overflowWidgetsDomNode = this.options.editorOverflowWidgetsDomNode;
     options3.pasteAs = EditorOptions.pasteAs.defaultValue;
     options3.readOnly = false;

@@ -3464,7 +3464,7 @@ var EditorOptions = {
   editContext: register2(new EditorBooleanOption(
     44 /* editContext */,
     "editContext",
-    true,
+    false,
     {
       description: localize(382, null),
       included: isChrome || isEdge || isNative
