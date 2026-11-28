@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { withResourceLocks } from './concurrency-runtime.mjs';
 import { OPENCODE_CHAT_BEHAVIOR_CONTRACT } from './default-system-prompt.mjs';
 import { now, digest, publicAgentId, fail, cleanText, requiredText, TASK_OPTION_FIELDS, RESULT_SCHEMA, EXECUTION_SCOPED_TOOLS } from './collaboration-contracts.mjs';
-import { CollaborationRuntime, initializeCollaborationState, validateCollaborationState } from './collaboration-runtime.mjs';
+import { CollaborationRuntime, initializeCollaborationState, validateCollaborationState, capCollaborationState } from './collaboration-runtime.mjs';
 import { StaffService } from './collaboration-staff.mjs';
 import { CollaborationPolicy } from './collaboration-policy.mjs';
 import { STAFF_TOOL_DEFINITIONS, STAFF_TOOL_NAMES, STAFF_READ_TOOLS, STAFF_MANAGER_TOOLS, isStaffTask } from './collaboration-staff-contracts.mjs';
@@ -857,6 +857,7 @@ export class AutomationService {
     // Unbound external MCP dialogues get a fresh bridge:<session> owner on every reconnect (stateless clients reconnect per call),
     // so their start ack is kept under one shared identity; it still lapses as soon as the rules_hash changes.
     if(raw.startsWith('bridge:'))return 'external-mcp:unbound';return raw;}
+  isTaskRulesAcknowledged(owner,workspaceId,rules){if(this.isAcknowledged(owner,workspaceId,rules?.rules_hash))return true;return !!(owner&&rules?.task_rules_hash&&this.ackTaskHashes?.get(this.key(owner,workspaceId))===rules.task_rules_hash);}
   isAcknowledged(owner,workspaceId,hash){if(!owner||!hash)return false;const key=this.key(owner,workspaceId);if(this.acknowledged.get(key)===hash)return true;const identity=this.ackIdentity(owner);if(identity&&this.policy.persistedAck(identity,workspaceId)===hash){this.acknowledged.set(key,hash);this.issued.set(key,hash);return true;}return false;}
   rulesAckState(owner,workspaceId=this.currentWorkspaceId()){try{const rules=this.effective(workspaceId,owner);return {workspace_id:rules.workspace_id,rules_hash:rules.rules_hash,acknowledged:this.isAcknowledged(owner,rules.workspace_id,rules.rules_hash)};}catch{return null;}}
   // Hard tool-layer gate (PreToolUse-style). Throws POLICY_DENIED / POLICY_ASK_REQUIRED before the tool runs.
@@ -883,7 +884,7 @@ export class AutomationService {
     let value;try{value=JSON.parse(bytes.toString('utf8'));}catch{fail('RULES_DATA_INVALID','规则 JSON 无法解析；原文件保持不变。');}
     return value;
   }
-  read(){return checkState(this.readRaw());}
+  read(){return checkState(capCollaborationState(this.readRaw()));}
   async atomic(file,value){
     await fsp.mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+crypto.randomUUID()+'.tmp';let handle;
     try{handle=await fsp.open(tmp,'wx',0o600);await handle.writeFile(JSON.stringify(value,null,2)+'\n','utf8');await handle.sync();await handle.close();handle=null;await fsp.rename(tmp,file);}
@@ -903,7 +904,7 @@ export class AutomationService {
           await this.atomic(this.file,converted);
           if(this.options.snapshot)await this.atomic(this.options.snapshot,converted).catch(error=>this.options.log?.('迁移快照备份失败：'+error.message));
         }else{
-          checkState(prior);
+          checkState(capCollaborationState(prior));
           const clarified=clarifyBundledTaskWorkflow(prior),base=clarified||prior,workflow=upgradeBundledWorkflowDefaults(base),splitBase=workflow||base,askUpgrade=ensureBridgeAskRule(splitBase),askBase=askUpgrade||splitBase,clarifiedWorkflow=ensureClarificationRule(askBase);
           if(!askUpgrade&&bridgeAskRuleUpgradeWasSkipped(splitBase))this.options.log?.('Bridge 提问规则未自动升级：存在自定义、冲突或容量限制；请在规则中心手动处理。');
           if(!clarifiedWorkflow&&clarificationSplitWasSkipped(askBase))this.options.log?.('需求澄清规则未自动拆分：原内容或引用存在自定义、冲突或容量限制；请在规则中心手动处理。');
@@ -948,7 +949,7 @@ export class AutomationService {
   }
   async mutate(kind,action){
     const result=await withResourceLocks([this.file],async()=>{
-      const state=this.read();if(COLLABORATION_MUTATIONS.has(kind))this.requireCollaboration(state);normalizeRulesShape(state);const value=await action(state);normalizeRulesShape(state);state.revision++;state.events.push({id:crypto.randomUUID(),kind,at:now()});state.events=state.events.slice(-200);
+      const state=this.read();if(COLLABORATION_MUTATIONS.has(kind))this.requireCollaboration(state);normalizeRulesShape(state);const value=await action(state);normalizeRulesShape(state);capCollaborationState(state);state.revision++;state.events.push({id:crypto.randomUUID(),kind,at:now()});state.events=state.events.slice(-200);
       const bytes=Buffer.byteLength(JSON.stringify(state));if(bytes>MAX_STATE_BYTES)fail('RULES_DATA_TOO_LARGE','请先归档任务；原数据未改动。');
       await this.atomic(this.file,state);
       // This portable-profile snapshot is a recovery copy, not an authoritative per-version store.
@@ -992,7 +993,7 @@ export class AutomationService {
       }
       return {enabled,collaborationVersion:state.collaborationVersion||0};
     });
-    this.issued.clear();this.acknowledged.clear();
+    this.issued.clear();this.acknowledged.clear();this.ackTaskHashes?.clear();
     if(!enabled)this.connections.clear();
     return result;
   }
@@ -1053,7 +1054,9 @@ export class AutomationService {
     const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0),text,persona,persona_from:personaFrom,persona_surface:surface,collaboration_enabled:this.isCollaborationEnabled(state),collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
     if(layers)payload.layers=layers;
     const rules_hash=digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,...(persona?{persona}:{}),collaboration_enabled:payload.collaboration_enabled,collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})});
-    return {...payload,rules_hash,required_read_tool:'bridge_get_effective_rules',required_ack_tool:'bridge_acknowledge_rules',acknowledgement_is_not_proof_of_understanding:true};
+    /* hark-persona-task-20261129: 协作任务的规则围栏不含人设——改人设只让外部连接重新读取确认，不中止正在跑的协作任务 */
+    const task_rules_hash=persona?digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,collaboration_enabled:payload.collaboration_enabled,collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})}):rules_hash;
+    return {...payload,rules_hash,task_rules_hash,required_read_tool:'bridge_get_effective_rules',required_ack_tool:'bridge_acknowledge_rules',acknowledgement_is_not_proof_of_understanding:true};
   }
   previewEffective(id,ctx){const surface=PERSONA_SURFACES.includes(ctx?.surface)?ctx.surface:'chat';return this.effective(id||this.currentWorkspaceId(),undefined,this.read(),{surface});}
   key(owner,id){return owner+'\0'+id;}
@@ -1087,7 +1090,7 @@ export class AutomationService {
     // One-call connect: external MCP callers get global + OpenCode's current active workspace, the same as native chats
     // (native chats use their assigned workspace). workspace_id / target_arguments still select a different scope.
     const scoped=args.target_arguments!==undefined?this.targetIds(args.target_arguments,owner):[args.workspace_id||this.ownerWorkspaceId(owner)||this.currentWorkspaceId()];
-    /* hark-handshake-slim: start 默认下发规则正文（新对话从没看过正文，按来源去重会漏发）；客户端明确传 full=false 才省略 *//* hark-start-sid: 只有同一对话(overview_session_id)重连且已拿过当前哈希才省略正文 */const full=args.full===true;const ocSid=typeof args.overview_session_id==='string'&&/^[0-9a-fA-F-]{36}$/.test(args.overview_session_id)?args.overview_session_id.toLowerCase():'';const ocSeen=this.__ocStartSeen||(this.__ocStartSeen=new Map());if(ocSeen.size>5000)ocSeen.clear();/* perf-unify T7: same source already acknowledged this exact hash -> skip resending the rule text and memory brief */const rules=[...new Set(['global',...scoped])].map(id=>{let known=false;if(!full&&ocSid){try{const pre=this.effective(id,owner);known=ocSeen.get(ocSid+'|'+pre.workspace_id)===pre.rules_hash;}catch{known=false;}}/* hark-mem-sid */const value=this.getRules(owner,id,{forceBrief:!known||!!ocSid});if(ocSid&&value.memory_sync&&value.memory_sync.revision!=null){const ocMk=ocSid+'|mem|'+value.workspace_id,ocMr=value.memory_sync.revision;if(ocSeen.get(ocMk)===ocMr){value.memory_sync={...value.memory_sync,action:'none',note:'本对话（同一 overview_session_id）已收到过 rev='+ocMr+' 的记忆简报，记忆未变化，不再重复下发；需要全文传 full=true'};delete value.memory_sync.text;}else ocSeen.set(ocMk,ocMr);}if(known)Object.defineProperty(value,'__known',{value:true,enumerable:false});if(ocSid)ocSeen.set(ocSid+'|'+value.workspace_id,value.rules_hash);this.acknowledged.set(this.key(owner,value.workspace_id),value.rules_hash);this.policy.persistAck(this.ackIdentity(owner),value.workspace_id,value.rules_hash);return value;});
+    /* hark-handshake-slim: start 默认下发规则正文（新对话从没看过正文，按来源去重会漏发）；客户端明确传 full=false 才省略 *//* hark-start-sid: 只有同一对话(overview_session_id)重连且已拿过当前哈希才省略正文 */const full=args.full===true;const ocSid=typeof args.overview_session_id==='string'&&/^[0-9a-fA-F-]{36}$/.test(args.overview_session_id)?args.overview_session_id.toLowerCase():'';const ocSeen=this.__ocStartSeen||(this.__ocStartSeen=new Map());if(ocSeen.size>5000)ocSeen.clear();/* perf-unify T7: same source already acknowledged this exact hash -> skip resending the rule text and memory brief */const rules=[...new Set(['global',...scoped])].map(id=>{let known=false;if(!full&&ocSid){try{const pre=this.effective(id,owner);known=ocSeen.get(ocSid+'|'+pre.workspace_id)===pre.rules_hash;}catch{known=false;}}/* hark-mem-sid */const value=this.getRules(owner,id,{forceBrief:!known||!!ocSid});/* hark-mem-empty */if(value.memory_sync&&Number(value.memory_sync.revision||0)<=1&&!value.memory_sync.peer_update_count)delete value.memory_sync;if(ocSid&&value.memory_sync&&value.memory_sync.revision!=null){const ocMk=ocSid+'|mem|'+value.workspace_id,ocMr=value.memory_sync.revision;if(ocSeen.get(ocMk)===ocMr){value.memory_sync={...value.memory_sync,action:'none',note:'本对话（同一 overview_session_id）已收到过 rev='+ocMr+' 的记忆简报，记忆未变化，不再重复下发；需要全文传 full=true'};delete value.memory_sync.text;}else ocSeen.set(ocMk,ocMr);}if(known)Object.defineProperty(value,'__known',{value:true,enumerable:false});if(ocSid)ocSeen.set(ocSid+'|'+value.workspace_id,value.rules_hash);this.acknowledged.set(this.key(owner,value.workspace_id),value.rules_hash);this.policy.persistAck(this.ackIdentity(owner),value.workspace_id,value.rules_hash);return value;});
     this.touch(owner);
     /* start-slim 2026-11-27: 只精简 start 的输出外壳（去重复/空值/内部字段、空交接单压成一句、rule_names 仅在未下发正文时给），规则正文、哈希、确认与记忆逻辑不变 */
     let ocAnyShort=false;const ocSlimMem=m=>{if(!m||typeof m!=='object')return m;const o={action:m.action,revision:m.revision};if(m.action!=='none'||m.text){o.memory_dir=m.memory_dir;if(m.scratch_bucket_id)o.scratch_bucket_id=m.scratch_bucket_id;}if(m.peer_update_count)o.peer_update_count=m.peer_update_count;if(m.note&&!/^首次接入会话记忆/.test(String(m.note)))o.note=m.note;if(typeof m.text==='string'){const t=m.text;if(/其后 0 条记录/.test(t)&&t.includes('- 初始阶段（记忆档案袋已就绪）')&&/## 未完成\n- （暂无记录）/.test(t)&&/## 已完成\n- （暂无记录）/.test(t)&&/## 最近改动文件\n- 无/.test(t)){const head=(t.match(/^- .*读取：.*$/m)||[''])[0],agents=(t.split(/===== AGENTS\.md[^\n]*=====\n/)[1]||'').trim();o.text=[head,'交接单为初始空白：无进度、无未完成项、无风险、无改动文件。',agents].filter(Boolean).join('\n');}else o.text=t;}else if(m.text!==undefined)o.text=m.text;return o;};
@@ -1095,13 +1098,13 @@ export class AutomationService {
     /* oc-duty-grace-20261128: 值守可用时，start 也告诉 AI 断线重连规则（保留分钟数来自 canvas-console 的 dutyReconnectRule） */
     let ocDutyRule='';try{if(globalThis.__ocDuty&&typeof globalThis.__ocDutyReconnectRule==='function')ocDutyRule=String(globalThis.__ocDutyReconnectRule()||'');}catch{ocDutyRule='';}
     return {started:true,rules:compact,acknowledged:rules.map(value=>({workspace_id:value.workspace_id,rules_hash:value.rules_hash})),/* hark-handshake-slim: 值守重连规则只由 duty_wait 的返回下发，start 不再带 */
-      next_steps:['逐项完整阅读 rules[].text 并遵守'+(ocAnyShort?'（text_same_as 表示正文与所指作用域完全相同，不再重复下发；text_unchanged 表示本对话（同一 overview_session_id）已收到过当前正文，需要全文时传 full=true；persona_unchanged / persona_same_as 同理，人设沿用之前收到的那份）':'')+'；memory_sync.text 是该作用域的记忆简报，开工前先读（同一 overview_session_id 且记忆版本未变时不再重复下发，action=none）；上列作用域已确认，无需再调用 bridge_acknowledge_rules。',
+      next_steps:['逐项完整阅读 rules[].text 并遵守'+(ocAnyShort?'（text_same_as 表示正文与所指作用域完全相同，不再重复下发；text_unchanged 表示本对话（同一 overview_session_id）已收到过当前正文，需要全文时传 full=true；persona_unchanged / persona_same_as 同理，人设沿用之前收到的那份）':'')+'；memory_sync.text 是该作用域的记忆简报，开工前先读（记忆档案为空时不返回 memory_sync，需要时调 bridge_memory_recall；同一 overview_session_id 且记忆版本未变时不再重复下发，action=none）；上列作用域已确认，无需再调用 bridge_acknowledge_rules。',
         '调用 set_todos 建立本对话的任务卡（新工作 new_task=true、task_title、完整 todos，每次带同一个 overview_session_id），收尾时如实提交 completed、blocked 或 cancelled。',
         '调用 list_skills，按当前任务读取相关 skillFile 正文后再动手。',
         '要操作的路径落在上列以外的工作区时，用 start(target_arguments) 再确认一次；规则变化或收到 RULES_ACK_REQUIRED／RULES_STALE 时重新调用 start。'],
       acknowledgement_is_not_proof_of_understanding:true};
   }
-  acknowledge(owner,id,hash){const rules=this.effective(id||this.currentWorkspaceId(),owner),key=this.key(owner,rules.workspace_id);if(this.issued.get(key)!==hash||hash!==rules.rules_hash)fail('RULES_STALE',`规则作用域 workspace_id=${JSON.stringify(rules.workspace_id)} 的确认已过期或尚未读取。请调用 bridge_get_effective_rules(${JSON.stringify({workspace_id:rules.workspace_id})}) 完整读取，再显式传入该 workspace_id 与新 rules_hash 确认；或直接调用 start(${JSON.stringify({workspace_id:rules.workspace_id})}) 一步读取并确认。`,{workspace_id:rules.workspace_id,rules_hash:rules.rules_hash});this.acknowledged.set(key,hash);this.policy.persistAck(this.ackIdentity(owner),rules.workspace_id,hash);this.touch(owner);return {workspace_id:rules.workspace_id,rules_hash:hash,acknowledged:true};}
+  acknowledge(owner,id,hash){const rules=this.effective(id||this.currentWorkspaceId(),owner),key=this.key(owner,rules.workspace_id);if(this.issued.get(key)!==hash||hash!==rules.rules_hash)fail('RULES_STALE',`规则作用域 workspace_id=${JSON.stringify(rules.workspace_id)} 的确认已过期或尚未读取。请调用 bridge_get_effective_rules(${JSON.stringify({workspace_id:rules.workspace_id})}) 完整读取，再显式传入该 workspace_id 与新 rules_hash 确认；或直接调用 start(${JSON.stringify({workspace_id:rules.workspace_id})}) 一步读取并确认。`,{workspace_id:rules.workspace_id,rules_hash:rules.rules_hash});this.acknowledged.set(key,hash);(this.ackTaskHashes??=new Map()).set(key,rules.task_rules_hash);this.policy.persistAck(this.ackIdentity(owner),rules.workspace_id,hash);this.touch(owner);return {workspace_id:rules.workspace_id,rules_hash:hash,acknowledged:true};}
   instructions(rules, callerId, opts = {}){
     const explicitWs = rules.workspace_id === 'global' ? 'scratch' : (this.isDeviceMcpMode(callerId) ? 'scratch' : rules.workspace_id);
     const target = this.resolveMemoryTarget(explicitWs, callerId);
@@ -1154,7 +1157,8 @@ export class AutomationService {
     const targetIds=this.targetIds(args,owner);
     for(const id of targetIds){
       const rules=this.effective(id,owner),key=this.key(owner,id);
-      if(!this.isAcknowledged(owner,id,rules.rules_hash)){
+      /* hark-persona-task-20261129: 协作执行器（原生）改人设后不必重新确认，规则本身变了才拦 */
+      if(!(String(owner||'').startsWith('native-chat:automation:')?this.isTaskRulesAcknowledged(owner,id,rules):this.isAcknowledged(owner,id,rules.rules_hash))){
         const readArguments={workspace_id:id};
         fail('RULES_ACK_REQUIRED',`目标规则作用域 workspace_id=${JSON.stringify(id)} 尚未确认或已变化。请调用 bridge_get_effective_rules(${JSON.stringify(readArguments)}) 完整读取，再调用 bridge_acknowledge_rules，显式传入该 workspace_id 和读取结果中的 rules_hash；或直接调用 start(${JSON.stringify(readArguments)}) 一步读取并确认。当前工作区与 global 的确认不能互相替代；确认规则不代表获得路径或命令权限。`,
           {workspace_id:id,rules_hash:rules.rules_hash,required_workspace_ids:targetIds,phase:'rules_guard',get_tool:'bridge_get_effective_rules',get_arguments:readArguments,ack_tool:'bridge_acknowledge_rules',start_tool:'start',start_arguments:readArguments});
