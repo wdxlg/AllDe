@@ -1160,6 +1160,7 @@ function ocCreateWebRemoteCore(deps) {
   function sessBad(s, via) {
     const own = s.tunnel || "";
     if (deps.tunnel && own !== (via !== void 0 ? via : deps.tunnel())) return true;
+    if (own && deps.tunnelEnabled && deps.tunnelEnabled(own) === false) return true;
     const check = () => s.pwVersion !== deps.passwordVersion() || (!!s.acct && !(deps.access && deps.access.valid(s.acct, s.apv)));
     return own && deps.inTunnel ? deps.inTunnel(own, check) : check();
   }
@@ -3199,6 +3200,13 @@ function ocRegisterWebRemote(context, bridge, output2) {
     }
     return a;
   };
+  /* hark-web-r3-20261129: 每条隧道的访问账号文件在启动时就准备好（从旧的共享文件复制），不再等第一次用到才复制——
+     电脑版完整网页端（web-shim）直接读这些文件，没复制前用账号登录会被拒。 */
+  for (const t of OC_WR_TUNNELS) { try { accessFor(t); } catch {} }
+  /* 直连 web-shim 时按“当前模式”这条隧道的密码/账号核对：把当前模式写给 web-shim 读 */
+  const ocWrWriteMode = () => { try { const dir = ocWrPath.join(accessRoot || context.globalStorageUri.fsPath, "data"); ocWrFs.mkdirSync(dir, { recursive: true }); const f = ocWrPath.join(dir, "web-remote-tunnel.json"), m = ocWrMode(); let cur = ""; try { cur = JSON.parse(ocWrFs.readFileSync(f, "utf8")).mode; } catch {} if (cur !== m) ocWrFs.writeFileSync(f, JSON.stringify({ mode: m, at: Date.now() })); } catch {} };
+  ocWrWriteMode();
+  try { context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("opencode.bridge.tunnelProvider")) ocWrWriteMode(); })); } catch {}
   const enabledFor = (t) => !!t && context.globalState.get(keyEnabled(t)) === true;
   const passwordFor = (t) => t ? context.globalState.get(keyPassword(t)) : "";
   for (const t of OC_WR_TUNNELS) {
@@ -3587,6 +3595,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
     passwordVersion: () => ocWrPv.get(ocWrCur()) || passwordVersion,
     tunnel: () => ocWrCur(),
     inTunnel: (t, fn) => ocWrAls.run(t, fn), // hark-web-tunnel-fix-20261129
+    tunnelEnabled: (t) => enabledFor(t), // hark-web-r3-20261129: 关掉某条隧道的网页端后，它已打开的流在下次巡检时结束
     access: accessProxy,
     log: (m) => output2.appendLine(m),
     roots,
@@ -3617,7 +3626,8 @@ function ocRegisterWebRemote(context, bridge, output2) {
     }
   });
   // web-ui-parity-20261125：电脑浏览器默认打开桌面同款网页端（web-shim，经本服务同源代理）；/web/ 留给手机和 ?lite=1。
-  const fullWeb = ocWrCreateFullWeb(vscode, output2, () => enabledFor(ocWrCur()), () => ocWrCur());
+  const fullWebEnabled = Object.assign(() => enabledFor(ocWrCur()), { forTunnel: (t) => enabledFor(t) }); // hark-web-r3-20261129
+  const fullWeb = ocWrCreateFullWeb(vscode, output2, fullWebEnabled, () => ocWrCur());
   const handleRef = {
     handle: (request, response) => { const t = ocWrTunnelOf(request); if (!t) return false; response.ocTunnel = t; return ocWrAls.run(t, () => (!core.liteOnly(request) && fullWeb.redirectWeb(request, response)) || core.handle(request, response) || fullWeb.handle(request, response)); },
     upgrade: (request, socket, head) => { const t = ocWrTunnelOf(request); if (!t) return false; return ocWrAls.run(t, () => fullWeb.upgrade(request, socket, head)); }
@@ -3643,8 +3653,9 @@ function ocRegisterWebRemote(context, bridge, output2) {
     vscode.commands.registerCommand("opencode.webRemote.getState", () => state()),
     vscode.commands.registerCommand("opencode.webRemote.setEnabled", async (value) => {
       const on = value === true, mode = ocWrMode();
+      if (on) { try { accessFor(mode); } catch {} } // hark-web-r3-20261129: 账号文件随开启一起就位
       await context.globalState.update(keyEnabled(mode), on);
-      if (!on) core.invalidateTunnelSessions(mode);
+      if (!on) { core.invalidateTunnelSessions(mode); try { fullWeb.dropTunnel(mode); } catch {} } // hark-web-r3-20261129: 完整网页端已打开的连接也立即断开
       output2.appendLine(`[web-remote] ${mode}: ${on ? "enabled" : "disabled"}`);
       return state();
     }),
@@ -3653,6 +3664,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
       await context.globalState.update(keyPassword(mode), ocWrGeneratePassword());
       ocWrPv.set(mode, (ocWrPv.get(mode) || passwordVersion) + 1);
       core.invalidateTunnelSessions(mode);
+      try { fullWeb.dropTunnel(mode); } catch {} // hark-web-r3-20261129: 完整网页端（经本服务代理）已打开的 HTTP/WebSocket 连接立即断开
       output2.appendLine(`[web-remote] ${mode}: access password regenerated; that tunnel's web sessions signed out`);
       return state();
     }),
@@ -3821,11 +3833,39 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     response.writeHead(failed ? 502 : 503, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...(failed ? {} : { "Retry-After": "3" }) });
     response.end(body);
   }
+  /* hark-web-r3-20261129: 记下每条代理连接属于哪条隧道（浏览器那头的 socket + 到 web-shim 的上游），关掉这条隧道的网页端或换密码时
+     立即全部断开——HTTP keep-alive、WebSocket（工作台 IPC、扩展宿主、终端）都算，不等它们自己超时。 */
+  const live = new Map(); // client socket -> { tunnel, ups:Set }
+  const tunnelNow = () => { try { return typeof tunnelOf === "function" ? String(tunnelOf() || "") : ""; } catch { return ""; } };
+  let hostNow = "";
+  // 隧道本身停掉（或这条隧道的网页端被关）后，经它进来的已打开连接也断开（tailscale 这类直连不会随隧道进程一起断）
+  const sweep = setInterval(() => {
+    for (const [sock, e] of [...live]) {
+      let gone = false;
+      try { if (!isEnabled.forTunnel?.(e.tunnel) && isEnabled.forTunnel) gone = true; } catch {}
+      try { const h = String(e.host || ""); if (!gone && h && !/^(localhost|127\.|\[::1\]|::1)/i.test(h) && typeof globalThis.__ocBridgeTunnelForHost === "function" && globalThis.__ocBridgeTunnelForHost(h) !== e.tunnel) gone = true; } catch {}
+      if (gone) { for (const u of e.ups) { try { u.destroy(); } catch {} } try { sock.destroy(); } catch {} live.delete(sock); }
+    }
+  }, 5000);
+  sweep.unref?.();
+  function track(sock, up) {
+    if (!sock) return;
+    let e = live.get(sock);
+    if (!e) { e = { tunnel: tunnelNow(), host: hostNow, ups: new Set() }; live.set(sock, e); sock.once("close", () => { for (const u of e.ups) { try { u.destroy(); } catch {} } live.delete(sock); }); }
+    if (up) { e.ups.add(up); up.once("close", () => e.ups.delete(up)); }
+  }
+  function dropTunnel(tunnel) {
+    let n = 0;
+    for (const [sock, e] of [...live]) { if (e.tunnel !== tunnel) continue; for (const u of e.ups) { try { u.destroy(); } catch {} } try { sock.destroy(); } catch {} live.delete(sock); n++; }
+    if (n) log(`${tunnel}: closed ${n} open full-web connection(s)`);
+    return n;
+  }
   function proxyHttp(request, response) {
     const pr = http.request({ host: "127.0.0.1", port: portOf(), method: request.method, path: request.url, headers: proxyHeaders(request) }, (r) => {
       response.writeHead(r.statusCode || 502, r.headers); r.pipe(response);
     });
     pr.on("error", (e) => { ready = false; if (!response.headersSent) { response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" }); } response.end("web-shim unavailable: " + e.message); });
+    hostNow = String(request.headers.host || ""); track(request.socket, pr); // the request itself, not its (possibly pooled) upstream socket
     request.pipe(pr);
   }
   return {
@@ -3875,14 +3915,16 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
       });
       up.setNoDelay(true); socket.setNoDelay?.(true);
       up.on("error", () => socket.destroy()); up.on("close", () => socket.destroy()); socket.on("close", () => up.destroy());
+      hostNow = String(request.headers.host || ""); track(socket, up);
       return true;
     },
+    dropTunnel,
     dispose() {
       // 只停自己启动的那一个（Start-OpenCode-Web.cmd 启动的不动）
       if (child && child.exitCode === null) {
         try { const n = nodeCmd(); cp.spawnSync(n.exe, [shimJs, "--stop"], { cwd: ocRoot, env: n.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env, stdio: "ignore", windowsHide: true, timeout: 15000 }); } catch {}
       }
-      child = null; ready = false;
+      child = null; ready = false; clearInterval(sweep);
     }
   };
 }

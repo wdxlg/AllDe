@@ -3,6 +3,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import os from 'node:os';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 const eventLoopDelay=monitorEventLoopDelay({resolution:50});eventLoopDelay.enable();
@@ -120,4 +121,69 @@ export class ProcessBudget {
     finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
   }
   dispose(){this.backgroundLocal.dispose();this.local.dispose();for(const release of [...this.releases])release();}
+}
+
+// hark-r3-20261129: small synchronous helpers for JSON files that several windows rewrite (team chat, presets).
+// "Unreadable" (locked by AV/sync tools, half-copied, corrupt) is never the same as "absent": callers must not
+// save over a file they could not read, and concurrent writers merge against what is on disk under a lock.
+const sleepSync=ms=>{try{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);}catch{}};
+/** @returns {{state:'ok',value:any}|{state:'missing'}|{state:'bad',error:Error}} */
+export function readJsonGuardedSync(file,{retries=4}={}){
+  let last=null;
+  for(let attempt=0;attempt<retries;attempt++){
+    try{const text=fsSync.readFileSync(file,'utf8');if(text.trim())return {state:'ok',value:JSON.parse(text)};last=Object.assign(new Error('文件是空的'),{code:'EEMPTY'});}
+    catch(error){if(error?.code==='ENOENT')return {state:'missing'};last=error;}
+    if(attempt<retries-1)sleepSync(40*(attempt+1));
+  }
+  return {state:'bad',error:last||new Error('读取失败')};
+}
+/** Cross-process exclusive section around a file (lock file created with O_EXCL). Stale locks (dead writer) expire.
+ *  When the lock cannot be taken in time, fn still runs (onTimeout is told) — callers merge with the disk copy anyway. */
+export function withFileLockSync(file,fn,{timeoutMs=3000,staleMs=15000,onTimeout}={}){
+  const lock=file+'.lock',deadline=Date.now()+timeoutMs;let fd=null;
+  while(fd===null){
+    try{fd=fsSync.openSync(lock,'wx');try{fsSync.writeSync(fd,String(process.pid));}catch{}break;}
+    catch(error){
+      if(error?.code==='ENOENT'){try{fsSync.mkdirSync(path.dirname(lock),{recursive:true});}catch{}continue;}
+      if(error?.code!=='EEXIST'&&error?.code!=='EPERM'&&error?.code!=='EACCES')throw error;
+      try{if(Date.now()-fsSync.statSync(lock).mtimeMs>staleMs){fsSync.rmSync(lock,{force:true});continue;}}catch{}
+      if(Date.now()>deadline){try{onTimeout?.();}catch{}return fn();}
+      sleepSync(20);
+    }
+  }
+  try{return fn();}finally{try{fsSync.closeSync(fd);}catch{}try{fsSync.rmSync(lock,{force:true});}catch{}}
+}
+const plainObject=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+const sameJson=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
+const idArray=a=>Array.isArray(a)&&a.every(x=>plainObject(x)&&typeof x.id==='string'&&x.id);
+/** Three-way merge of JSON values: base = what this writer loaded, ours = what it wants to save, disk = what another
+ *  writer saved meanwhile. Unchanged-here takes theirs; plain objects merge per key; arrays of {id} merge per item
+ *  (items added elsewhere are kept, items deleted elsewhere and untouched here are dropped). True conflicts keep ours. */
+export function mergeThreeWay(base,ours,disk){
+  if(sameJson(ours,base))return disk;
+  if(disk===undefined&&base!==undefined)return ours;
+  if(sameJson(disk,base)||sameJson(disk,ours))return ours;
+  if(plainObject(ours)&&plainObject(disk)){
+    const b=plainObject(base)?base:{},out={};
+    for(const key of new Set([...Object.keys(ours),...Object.keys(disk)])){const value=key in ours?mergeThreeWay(b[key],ours[key],disk[key]):(key in b?undefined:disk[key]);if(value!==undefined)out[key]=value;}
+    return out;
+  }
+  if(idArray(ours)&&idArray(disk))return mergeIdArrays(idArray(base)?base:[],ours,disk);
+  return ours;
+}
+function mergeIdArrays(base,ours,disk){
+  const inBase=new Map(base.map(x=>[x.id,x])),onDisk=new Map(disk.map(x=>[x.id,x])),mine=new Set(ours.map(x=>x.id)),out=[];
+  for(const item of ours){
+    const theirs=onDisk.get(item.id),before=inBase.get(item.id);
+    if(theirs===undefined){if(before!==undefined&&sameJson(item,before))continue;out.push(item);continue;}
+    out.push(before===undefined?item:mergeThreeWay(before,item,theirs));
+  }
+  let anchor=-1;
+  for(const item of disk){
+    const at=out.findIndex(x=>x.id===item.id);
+    if(at>=0){anchor=at;continue;}
+    if(mine.has(item.id)||inBase.has(item.id))continue;
+    out.splice(anchor+1,0,item);anchor++;
+  }
+  return out;
 }

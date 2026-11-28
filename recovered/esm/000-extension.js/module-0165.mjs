@@ -1,4 +1,14 @@
 import { ChunkRing, acquireResources, canonicalResource } from './concurrency-runtime.mjs';
+/** hark-utf8-r3-20261129: number of UTF-8 continuation bytes at the start (a character cut by the previous page / lost ring head). */
+function ocUtf8LeadSkip(buf) { let i = 0; while (i < buf.length && i < 3 && (buf[i] & 0xC0) === 0x80) i++; return i; }
+/** Length of the longest prefix of buf that ends on a complete UTF-8 character. */
+function ocUtf8CompleteLength(buf) {
+  const n = buf.length; if (!n) return 0;
+  let i = n - 1, k = 0; while (i >= 0 && k < 3 && (buf[i] & 0xC0) === 0x80) { i--; k++; }
+  if (i < 0) return n;
+  const b = buf[i], need = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
+  return n - i < need ? i : n;
+}
 import { applyLowIlSandbox, labelFolderForLowWrites, sandboxModeFromToggle, foldersMissingLowLabel } from './sandbox-lowil.mjs';
 import { ocJobPresentOutput, ocJobCleanOutput, ocJobLooksLikePrompt, ocJobSettings, ocJobNoticeLine } from './oc-command-jobs.mjs';
 import { ocApprovalMatch, ocApprovalLearn, ocApprovalEnabled, ocApprovalSetSettings, ocRegisterApprovalCommands } from './oc-approval-rules.mjs';
@@ -1766,9 +1776,16 @@ var TerminalCommandManager = class {
     const outputLost = requestedOffset < state.outputStartOffset;
     const actualOffset = Math.max(state.outputStartOffset, Math.min(requestedOffset, state.totalOutputBytes));
     const localStart = actualOffset - state.outputStartOffset;
-    const available = state.output.subarray(localStart);
-    const slice = available.subarray(0, limit);
-    const nextOffset = actualOffset + slice.length;
+    let available = state.output.subarray(localStart);
+    // hark-utf8-r3-20261129: pages end (and start) on UTF-8 character boundaries so a Chinese character split between two
+    // reads is never decoded as U+FFFD on both sides; the cut bytes simply start the next page.
+    const lead = ocUtf8LeadSkip(available);
+    const startOffset = actualOffset + lead;
+    if (lead) available = available.subarray(lead);
+    let slice = available.subarray(0, limit);
+    if (slice.length < available.length) { const whole = ocUtf8CompleteLength(slice); if (whole > 0) slice = slice.subarray(0, whole); }
+    else if (state.status === "running") slice = slice.subarray(0, ocUtf8CompleteLength(slice)); // the rest of that character is still being written
+    const nextOffset = startOffset + slice.length;
     state.ocReadUpTo = Math.max(state.ocReadUpTo ?? 0, nextOffset); /*meow:readupto*/
     return {
       command_id: state.id,
@@ -1783,7 +1800,7 @@ var TerminalCommandManager = class {
       background: state.background,
       duration_ms: (state.endedAt ?? Date.now()) - state.startedAt,
       output: slice.toString("utf8"),
-      output_start_offset: actualOffset,
+      output_start_offset: startOffset,
       next_offset: nextOffset,
       total_output_bytes: state.totalOutputBytes,
       output_lost: outputLost,

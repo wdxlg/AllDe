@@ -131,7 +131,7 @@ export function normalizeWorkflow(input = {}) {
       let probe; try { probe = JSON.parse(step.args.replace(/\{\{[^}]*\}\}/g, 'x')); } catch { fail('WORKFLOW_STEP_ARGS_INVALID', `工具步骤 ${id} 的参数不是有效 JSON。`); }
       if (!probe || typeof probe !== 'object' || Array.isArray(probe)) fail('WORKFLOW_STEP_ARGS_INVALID', `工具步骤 ${id} 的参数必须是 JSON 对象。`);
     }
-    if (type === 'approval') step.message = text(s.message, 4000) || '请确认是否继续。';
+    if (type === 'approval') { step.message = text(s.message, 4000) || '请确认是否继续。'; /* hark-approval-r3-20261129: 等待确认的时长（小时），超时自动拒绝 */ const h = Number(s.approvalTimeoutHours); step.approvalTimeoutHours = Number.isFinite(h) && h > 0 ? Math.min(720, Math.max(0.05, h)) : 24; }
     if (type === 'condition') {
       step.expr = text(s.expr, 2000); if (!step.expr) fail('WORKFLOW_STEP_EXPR_REQUIRED', `条件步骤 ${id} 需要条件表达式。`);
       step.then = normalizeTarget(s.then, ids, `条件 ${id} 的「成立时」`);
@@ -310,7 +310,7 @@ export async function runWorkflow({ workflow, run, executors, onUpdate = () => {
           record.status = 'waiting'; run.status = 'waiting'; record.message = interpolate(step.message, ctx); update();
           outcome = await executors.approval(step, record.message, ctx, opts);
           run.status = 'running';
-          if (!outcome?.approved) { Object.assign(record, { status: 'failed', approved: false, comment: outcome?.comment || '', output: outcome?.comment || '', endedAt: nowIso(now()) }); return finish('failed', 'rejected', `「${step.name}」被打回${outcome?.comment ? '：' + outcome.comment : ''}`); }
+          if (!outcome?.approved) { Object.assign(record, { status: 'failed', approved: false, ...(outcome?.timedOut ? { timedOut: true } : {}), comment: outcome?.comment || '', output: outcome?.comment || '', endedAt: nowIso(now()) }); if (outcome?.timedOut) return finish('failed', 'approval_timeout', `「${step.name}」${outcome.comment || '等待确认超时，已自动拒绝'}`); return finish('failed', 'rejected', `「${step.name}」被打回${outcome?.comment ? '：' + outcome.comment : ''}`); }
         }
         if (local.signal.aborted && !signal.aborted) throw new Error(`超过步骤超时（${step.timeoutMinutes} 分钟）`);
         lastError = null; break;
@@ -345,7 +345,7 @@ export const WORKFLOW_TOOL_DEFINITIONS = [
     description: { type: 'string', description: '这个工作流做什么、什么时候用（AI 复用时靠它判断）。' },
     folder: { type: 'string', description: '目标工作区的绝对路径。' },
     inputs: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, label: { type: 'string' }, default: { type: 'string' }, required: { type: 'boolean' } }, required: ['name'], additionalProperties: false } },
-    steps: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', properties: { id: { type: 'string', description: '字母开头，只含字母数字 _ -。' }, name: { type: 'string' }, type: { type: 'string', enum: ['ai', 'command', 'tool', 'approval', 'condition'] }, prompt: { type: 'string' }, command: { type: 'string' }, cwd: { type: 'string' }, okExitCodes: { type: 'string' }, tool: { type: 'string' }, args: { description: 'JSON 对象（字符串里可用 {{变量}}）' }, message: { type: 'string' }, expr: { type: 'string' }, then: { type: 'string' }, else: { type: 'string' }, next: { type: 'string' }, onError: { type: 'string', enum: ['stop', 'continue'] }, retries: { type: 'integer', minimum: 0, maximum: 5 }, timeoutMinutes: { type: 'integer', minimum: 1, maximum: 180 } }, required: ['id', 'type'], additionalProperties: false } },
+    steps: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'object', properties: { id: { type: 'string', description: '字母开头，只含字母数字 _ -。' }, name: { type: 'string' }, type: { type: 'string', enum: ['ai', 'command', 'tool', 'approval', 'condition'] }, prompt: { type: 'string' }, command: { type: 'string' }, cwd: { type: 'string' }, okExitCodes: { type: 'string' }, tool: { type: 'string' }, args: { description: 'JSON 对象（字符串里可用 {{变量}}）' }, message: { type: 'string' }, expr: { type: 'string' }, then: { type: 'string' }, else: { type: 'string' }, next: { type: 'string' }, onError: { type: 'string', enum: ['stop', 'continue'] }, retries: { type: 'integer', minimum: 0, maximum: 5 }, approvalTimeoutHours: { type: 'number', minimum: 0.05, maximum: 720, description: '人工确认步骤：等待多少小时无人处理就自动拒绝（默认 24）。' }, timeoutMinutes: { type: 'integer', minimum: 1, maximum: 180 } }, required: ['id', 'type'], additionalProperties: false } },
     expected_revision: { type: 'integer', description: '修改时可传 workflow_get 返回的 revision，防止覆盖别人的修改。' }
   }, required: ['name', 'folder', 'steps'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '保存工作流', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
   { name: 'workflow_delete', title: '删除工作流', description: '删除一个工作流（运行历史保留）。只在用户明确要求删除时调用。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: '工作流 ID 或名称。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '删除工作流', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },

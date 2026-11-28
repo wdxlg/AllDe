@@ -768,9 +768,14 @@ function proxyUpgradeNow(req, sock, head) {
 	up.on('error', () => sock.destroy()); sock.on('error', () => up.destroy());
 	up.on('close', () => sock.destroy()); sock.on('close', () => up.destroy());
 }
+const liveSockets = new Map(); // socket -> session key
+setInterval(() => { for (const [sock, key] of liveSockets) { if (sock.destroyed) { liveSockets.delete(sock); continue; } let ok = true; try { ok = auth.validKey(key); } catch { } if (!ok) { liveSockets.delete(sock); log('[auth] session ended (password changed / account revoked): closing a live connection'); try { sock.destroy(); } catch { } } } }, 5000).unref();
 function onUpgrade(req, sock, head) {
 	sock.on('error', () => { });
 	if (!auth.sameOrigin(req) || !auth.check(req, null)) { sock.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }
+	// hark-web-r3-20261129: remember which session opened this socket; the sweep below closes it once that session ends
+	const sessKey = auth.sessionKey ? auth.sessionKey(req) : '';
+	if (sessKey) { liveSockets.set(sock, sessKey); sock.on('close', () => liveSockets.delete(sock)); }
 	const u = new URL(req.url, 'http://x');
 	if (u.pathname === '/__ipc') { serveIpc(wsAccept(req, sock, head), u.searchParams.get('kind') || 'main'); return; }
 	proxyUpgrade(req, sock, head);

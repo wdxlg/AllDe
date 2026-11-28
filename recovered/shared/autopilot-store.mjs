@@ -215,6 +215,14 @@ export class AutopilotStore {
   }
   setEnabled(id, enabled) { const a = this.get(id); return this.save({ ...a, enabled: enabled === true, expected_revision: a.revision }); }
   remove(id) { return this.mutate(state => { if (!state.automations.some(x => x.id === id)) fail('AUTOMATION_UNKNOWN', '自动化不存在。'); state.automations = state.automations.filter(x => x.id !== id); return { deleted: true, id }; }); }
+  // hark-durable-queue-r3-20261129: queued scheduled runs are written to disk BEFORE they enter the in-memory queue
+  // (state queued → started → removed when done), so a crash or force-close never loses a slot whose cursor was already advanced.
+  get queueFile() { return path.join(this.directory, 'queued-runs.json'); }
+  queueList() { const v = readJson(this.queueFile, null); return Array.isArray(v?.items) ? v.items.filter(x => x && typeof x.key === 'string') : []; }
+  queueUpdate(fn) { fs.mkdirSync(this.directory, { recursive: true }); return withFileLock(this.mutexDir + '-queue', () => { const items = this.queueList(); const next = fn(items) || items; writeJsonAtomic(this.queueFile, { version: 1, items: next.slice(-500) }); return next; }); }
+  queuePut(entry) { return this.queueUpdate(items => [...items.filter(x => x.key !== entry.key), { ...entry, state: 'queued', queuedAt: nowIso(this.now()) }]); }
+  queueMark(key, patch) { return this.queueUpdate(items => items.map(x => x.key === key ? { ...x, ...patch } : x)); }
+  queueRemove(key) { return this.queueUpdate(items => items.filter(x => x.key !== key)); }
   patchState(id, patch) { return this.mutate(state => { const a = state.automations.find(x => x.id === id); if (!a) return null; a.state = { ...a.state, ...patch }; return structuredClone(a); }); }
   isActive(a, nowMs = this.now()) { return a.enabled && !(a.endAt && Date.parse(a.endAt) < nowMs); }
   activeAutomations(nowMs = this.now()) { return this.list().filter(a => this.isActive(a, nowMs)); }

@@ -503,6 +503,18 @@ export class CanvasConsole {
   }
   markSeen(ids) { for (const id of [].concat(ids || [])) if (typeof id === "string") this.seen.add(id); this.touch(); }
 
+  /** hark-r3-20261129: earliest chat_read/chat_wait cursor time (ms) among readers of this project, or null when nobody
+   *  holds a cursor. Team chat trimming keeps group messages newer than this (still unread by some MCP member). */
+  oldestReaderCursorTime(projectId) {
+    let min = null;
+    for (const [key, cursor] of this.cursors) {
+      if (!String(key).endsWith("\0" + projectId)) continue;
+      const t = cursor ? Date.parse(String(cursor).split("|")[0]) : 0;
+      const v = Number.isFinite(t) ? t : 0;
+      if (min === null || v < min) min = v;
+    }
+    return min;
+  }
   notifyChat(projectId) { for (const w of [...this.waiters]) if (!projectId || w.project === projectId) { try { w.wake("message"); } catch {} } }
 
   // ---------- chat tools (external AIs) ----------

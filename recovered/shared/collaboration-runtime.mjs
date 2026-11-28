@@ -89,7 +89,13 @@ export function validateCollaborationState(state) {
 export const COLLAB_MAX_MESSAGES = 1000, COLLAB_MAX_RECEIPTS = 512, COLLAB_MAX_ATTEMPTS = 24;
 export function capCollaborationState(state) {
   if (!state || typeof state !== 'object') return state;
-  if (Array.isArray(state.messages) && state.messages.length > COLLAB_MAX_MESSAGES) state.messages = state.messages.slice(-COLLAB_MAX_MESSAGES);
+  // hark-r3-20261129: trim oldest delivered/processed messages first; a message still 'sent' (unread by its recipient)
+  // is only dropped when unread ones alone exceed the cap.
+  if (Array.isArray(state.messages) && state.messages.length > COLLAB_MAX_MESSAGES) {
+    let extra = state.messages.length - COLLAB_MAX_MESSAGES;
+    state.messages = state.messages.filter(message => { if (extra > 0 && message?.state !== 'sent') { extra--; return false; } return true; });
+    if (state.messages.length > COLLAB_MAX_MESSAGES) state.messages = state.messages.slice(-COLLAB_MAX_MESSAGES);
+  }
   for (const task of Array.isArray(state.tasks) ? state.tasks : []) {
     if (!task || !Array.isArray(task.attempts)) continue;
     if (task.attempts.length > COLLAB_MAX_ATTEMPTS) {

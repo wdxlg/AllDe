@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { withResourceLocks } from './concurrency-runtime.mjs';
-import { CollaborationRuntime, validateCollaborationState } from './collaboration-runtime.mjs';
+import { CollaborationRuntime, validateCollaborationState, capCollaborationState } from './collaboration-runtime.mjs';
 import { now, fail, publicAgentId } from './collaboration-contracts.mjs';
 import { STAFF_FORMAT, STAFF_SCHEMA, STAFF_TASK_PREFIX } from './collaboration-staff-contracts.mjs';
 
@@ -21,6 +21,33 @@ function valid(data) {
   for (const task of data.tasks) if (!task.id.startsWith(STAFF_TASK_PREFIX) || !data.runs.some(run => run.id === task.staff?.runId) || !data.employees.some(employee => employee.id === task.staff?.employeeId)) fail('STAFF_DATA_INVALID', '团队任务或员工引用无效。');
   return data;
 }
+/** hark-r3-20261129: keep the staff ledger inside the limits valid() enforces, the same way capCollaborationState does for
+ *  the shared state — otherwise once messages/runs/tasks reach the cap every write fails and team jobs stall.
+ *  Only finished history is dropped: oldest completed teams (with their tasks) that hold no ownership, no unknown side
+ *  effects and no unreconciled integration; unread messages are kept as long as possible (capCollaborationState). */
+const STAFF_LIMITS = { runs: 100, tasks: 500, messages: 1000, events: 200 };
+function staffRunRemovable(data, run) {
+  if (run?.phase !== 'completed') return false;
+  if ((run.integrations || []).some(item => ['issued', 'unknown', 'partial'].includes(item?.state) && !item.reconciled)) return false;
+  return !data.tasks.some(task => task.staff?.runId === run.id && (task.owner || task.status === 'running' || task.status === 'queued' || (task.attempts || []).some(attempt => (attempt?.operations || []).some(op => op?.state === 'issued' || op?.state === 'unknown'))));
+}
+export function capStaffState(data) {
+  if (!data || typeof data !== 'object') return data;
+  capCollaborationState(data);
+  if (Array.isArray(data.events) && data.events.length > STAFF_LIMITS.events) data.events = data.events.slice(-STAFF_LIMITS.events);
+  if (!Array.isArray(data.runs) || !Array.isArray(data.tasks)) return data;
+  const stamp = run => Date.parse(run.updatedAt || run.createdAt || '') || 0;
+  while (data.runs.length > STAFF_LIMITS.runs || data.tasks.length > STAFF_LIMITS.tasks) {
+    const victim = data.runs.filter(run => staffRunRemovable(data, run)).sort((a, b) => stamp(a) - stamp(b))[0];
+    if (!victim) break;
+    data.runs = data.runs.filter(run => run !== victim);
+    const gone = new Set(data.tasks.filter(task => task.staff?.runId === victim.id).map(task => task.id));
+    data.tasks = data.tasks.filter(task => !gone.has(task.id));
+    for (const task of data.tasks) if (Array.isArray(task.dependencies)) task.dependencies = task.dependencies.filter(id => !gone.has(id));
+    data.trimmedRuns = (Number.isSafeInteger(data.trimmedRuns) ? data.trimmedRuns : 0) + 1;
+  }
+  return data;
+}
 export class StaffStore {
   constructor(parent) { this.parent = parent; this.directory = path.join(parent.directory, 'staff'); this.file = path.join(this.directory, 'employees-and-teams.v1.json'); this.seen = false; }
   read() {
@@ -28,12 +55,12 @@ export class StaffStore {
       if (fs.lstatSync(this.directory).isSymbolicLink() || fs.lstatSync(this.file).isSymbolicLink()) fail('STAFF_DATA_LINK', '员工账本不能是链接。');
       const bytes = fs.readFileSync(this.file); if (bytes.length > MAX_BYTES) fail('STAFF_DATA_TOO_LARGE', '员工账本超过 16 MiB，不截断或重置。');
       let data; try { data = JSON.parse(bytes.toString('utf8')); } catch { fail('STAFF_DATA_INVALID', '员工账本 JSON 无法解析，保留原文件。'); }
-      valid(data); this.seen = true; return data;
+      capStaffState(data); valid(data); this.seen = true; return data;
     } catch (error) { if (error.code === 'ENOENT' && !this.seen) return empty(); if (error.code === 'ENOENT') fail('STAFF_DATA_MISSING', '使用中的员工账本已缺失；不重置或重放任务。'); throw error; }
   }
   async mutate(kind, action) {
     const value = await withResourceLocks([this.parent.file, this.file], async () => {
-      const data = this.read(), result = await action(data); data.revision++; data.events.push({ id: crypto.randomUUID(), kind, at: now() }); data.events = data.events.slice(-200); valid(data);
+      const data = this.read(), result = await action(data); data.revision++; data.events.push({ id: crypto.randomUUID(), kind, at: now() }); data.events = data.events.slice(-200); capStaffState(data); valid(data);
       if (Buffer.byteLength(JSON.stringify(data)) > MAX_BYTES) fail('STAFF_DATA_TOO_LARGE', '员工账本达到 16 MiB；请明确归档，不自动删除历史。');
       await this.parent.atomic(this.file, data); this.seen = true; return result;
     });
@@ -56,7 +83,7 @@ export function createStaffFacade(parent, staff) {
   facade.mutate = (kind, action) => staff.store.mutate(kind, async data => {
     const state = join(data), before = envelope(state), value = await action(state);
     if (envelope(state) !== before) fail('STAFF_RULES_IMMUTABLE', '团队执行不允许改写共享职位、规则、绑定或模型配置。');
-    validateCollaborationState(state);
+    capCollaborationState(state); validateCollaborationState(state);
     for (const key of ['tasks', 'messages', 'messageSequence', 'events']) data[key] = state[key]; data.runs = state.staffRuns;
     return value;
   });

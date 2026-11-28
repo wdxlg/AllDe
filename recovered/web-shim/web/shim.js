@@ -282,21 +282,72 @@
 	const fire = (ch, ...a) => { for (const f of [...(listeners.get(ch) || [])]) { try { f({ sender: undefined, ports: [] }, ...a); } catch (e) { console.error('[web-shim] listener', ch, e); } } };
 	const wsUrl = (kind) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/__ipc?kind=${encodeURIComponent(kind)}`;
 	let mainWs = null; const mainQueue = [];
+	// hark-web-reconnect-r3-20261129: the main IPC socket reconnects with backoff when the tunnel / proxy drops it, instead of
+	// leaving the page dead. On reconnect the initial context message, the still-active listen subscriptions and the calls
+	// still waiting for an answer are replayed, and the server's second Initialize is swallowed, so the workbench never
+	// notices. If the session was revoked (tunnel turned off / password changed) the page goes to the sign-in page.
+	let mainCtx = null, mainOpened = false, mainClosing = false, mainRetry = 0, mainTimer = 0;
+	const mainListens = new Map(), mainCalls = new Map();
+	// header = [type, id, ...]: read just the two leading ints (array tag 4, int tag 6, VQL values) without decoding the body
+	const hdrOf = (u8) => { try { let o = 2; const vq = () => { let v = 0; for (let n = 0; n < 35; n += 7) { const x = u8[o++]; v |= (x & 0x7f) << n; if (!(x & 0x80)) { return v; } } throw 0; }; if (u8[0] !== 4 || u8[o++] !== 6) { return null; } const t = vq(); if (u8[o++] !== 6) { return null; } return [t, vq()]; } catch { return null; } };
+	function trackOut(u8) {
+		if (mainCtx === null && !(u8.length > 1 && u8[0] === 4)) { mainCtx = u8; return; }
+		if (u8.length < 4 || u8[0] !== 4 || u8[2] !== 6) { return; }
+		const t = u8[3];
+		if (t !== 100 && t !== 102 && t !== 103) { return; }
+		const h = hdrOf(u8); if (!h) { return; }
+		if (t === 100) { mainCalls.set(h[1], u8); } else if (t === 102) { mainListens.set(h[1], u8); } else { mainListens.delete(h[1]); }
+	}
+	function mainBanner(text) {
+		let bar = document.querySelector('.oc-web-reconnect');
+		if (!text) { if (bar) { bar.remove(); } return; }
+		if (!bar) { bar = document.createElement('div'); bar.className = 'oc-web-reconnect'; Object.assign(bar.style, { position: 'fixed', left: '50%', bottom: '28px', transform: 'translateX(-50%)', zIndex: 100000, padding: '6px 14px', borderRadius: '4px', background: 'var(--vscode-notifications-background, #252526)', color: 'var(--vscode-notifications-foreground, #ccc)', border: '1px solid var(--vscode-notifications-border, #444)', font: '12px system-ui, "Microsoft YaHei", sans-serif' }); document.body.appendChild(bar); }
+		bar.textContent = text;
+	}
+	async function sessionGone() {
+		try { const r = await fetch('/__overlay/web.css', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' }); return r.status === 401; } catch { return false; }
+	}
+	function scheduleMain() {
+		if (mainClosing || mainTimer) { return; }
+		const wait = Math.min(30000, 1000 * Math.pow(2, Math.min(mainRetry, 5)));
+		mainRetry++;
+		mainBanner('与 OpenCode 的连接中断，正在重连…');
+		mainTimer = setTimeout(async () => { mainTimer = 0; if (await sessionGone()) { location.href = '/__login'; return; } openMain(); }, wait);
+	}
 	function openMain() {
-		mainWs = new WebSocket(wsUrl('main'));
-		mainWs.binaryType = 'arraybuffer';
-		mainWs.onopen = () => { while (mainQueue.length) { mainWs.send(mainQueue.shift()); } };
-		mainWs.onmessage = (e) => fire('vscode:message', new Uint8Array(e.data));
-		mainWs.onclose = () => { console.warn('[web-shim] main IPC socket closed'); errors.push('main IPC socket closed'); };
+		const ws = new WebSocket(wsUrl('main'));
+		mainWs = ws;
+		ws.binaryType = 'arraybuffer';
+		const again = mainOpened;
+		let initSeen = false;
+		ws.onopen = () => {
+			mainRetry = 0; mainBanner('');
+			if (again) {
+				if (mainCtx) { ws.send(mainCtx); }
+				for (const u8 of mainListens.values()) { ws.send(u8); }
+				for (const u8 of mainCalls.values()) { ws.send(u8); }
+			}
+			mainOpened = true;
+			while (mainQueue.length) { const u8 = mainQueue.shift(); trackOut(u8); ws.send(u8); }
+		};
+		ws.onmessage = (e) => {
+			const u8 = new Uint8Array(e.data);
+			if (u8.length >= 4 && u8[0] === 4 && u8[2] === 6) {
+				if (u8[3] === 200 && again && !initSeen) { initSeen = true; return; } // second Initialize after a reconnect
+				if (u8[3] === 201 || u8[3] === 202) { const h = hdrOf(u8); if (h) { mainCalls.delete(h[1]); } }
+			}
+			fire('vscode:message', u8);
+		};
+		ws.onclose = () => { if (mainWs !== ws) { return; } console.warn('[web-shim] main IPC socket closed'); errors.push('main IPC socket closed'); if (!mainClosing) { scheduleMain(); } };
 	}
 	const toU8 = (b) => b instanceof Uint8Array ? b : new Uint8Array(b);
 	const ipcRenderer = {
 		send(ch, ...a) {
 			switch (ch) {
 				case 'vscode:hello': openMain(); return;
-				case 'vscode:message': { const u8 = toU8(a[0]); if (interceptMain(u8)) { return; } if (mainWs && mainWs.readyState === 1) { mainWs.send(u8); } else { mainQueue.push(u8); } return; }
+				case 'vscode:message': { const u8 = toU8(a[0]); if (interceptMain(u8)) { return; } if (mainWs && mainWs.readyState === 1) { trackOut(u8); mainWs.send(u8); } else { mainQueue.push(u8); } return; }
 				case 'vscode:reloadWindow': location.reload(); return;
-				case 'vscode:disconnect': if (mainWs) { mainWs.close(); } return;
+				case 'vscode:disconnect': mainClosing = true; if (mainWs) { mainWs.close(); } return;
 			}
 			note('send:' + ch); // e.g. port requests (answered in ipcMessagePort.acquire), devtools toggles
 		},

@@ -51,8 +51,30 @@ function call(action, input = {}) { return new Promise((resolve, reject) => { co
 window.addEventListener('message', (ev) => {
   const m = ev.data; if (!m || typeof m !== 'object') return;
   if (m.type === 'result') { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); if (m.error) p.reject(new Error(m.error)); else p.resolve(m.value); return; }
+  if (m.type === 'state') renderApprovals(m.value && m.value.approvals);
   if (m.type === 'state') { const f = m.value && m.value.focus; if (f && f.key && f.at > lastFocusAt) { lastFocusAt = f.at; const same = src && src.key === f.key; src = { kind: f.kind === 'ai' ? 'ai' : 'chat', key: f.key }; persist(); if (!same) { graph = null; graphSig = ''; moved = {}; view = null; userMoved = false; selId = null; render(); } load(true); } }
 });
+
+// hark-approval-r3-20261129: 等待人工确认的工作流——页面顶部的审批条（批准 / 拒绝 / 取消运行），通知关掉后也能在这里处理。
+function renderApprovals(list) {
+  let box = $('wf-approvals');
+  if (!Array.isArray(list) || !list.length) { if (box) box.remove(); return; }
+  if (!box) { box = el('div', 'wf-approvals'); box.id = 'wf-approvals'; Object.assign(box.style, { position: 'fixed', top: '8px', left: '50%', transform: 'translateX(-50%)', zIndex: '50', maxWidth: '720px', width: 'calc(100% - 40px)', display: 'flex', flexDirection: 'column', gap: '6px' }); document.body.appendChild(box); }
+  box.textContent = '';
+  for (const a of list) {
+    const card = el('div', 'wf-approval'); Object.assign(card.style, { background: 'var(--vscode-editorWidget-background)', border: '1px solid var(--vscode-editorWarning-foreground, #f97316)', borderRadius: '6px', padding: '8px 10px', boxShadow: '0 2px 8px rgba(0,0,0,.25)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' });
+    const text = el('div'); text.style.flex = '1 1 300px'; text.style.minWidth = '0';
+    const title = el('div', '', '等你确认 · ' + a.workflowName + ' · ' + a.stepName); title.style.fontWeight = '600';
+    const msg = el('div', '', a.message || ''); msg.style.whiteSpace = 'pre-wrap'; msg.style.wordBreak = 'break-word';
+    const due = el('div', '', '截止 ' + (a.deadline ? new Date(a.deadline).toLocaleString('zh-CN', { hour12: false }) : '') + '，超时自动拒绝'); due.style.opacity = '.7'; due.style.fontSize = '11px';
+    text.append(title, msg, due); card.appendChild(text);
+    const btn = (label, decision, primary) => { const b = el('button', 'rg-btn', label); Object.assign(b.style, { padding: '3px 10px', cursor: 'pointer', border: '1px solid var(--vscode-button-border, transparent)', borderRadius: '3px', background: primary ? 'var(--vscode-button-background)' : 'var(--vscode-button-secondaryBackground)', color: primary ? 'var(--vscode-button-foreground)' : 'var(--vscode-button-secondaryForeground)' });
+      b.addEventListener('click', async () => { for (const x of card.querySelectorAll('button')) x.disabled = true; try { await call(decision === 'cancel' ? 'cancelFlow' : 'approvalDecide', { runId: a.runId, decision }); card.remove(); } catch (e) { for (const x of card.querySelectorAll('button')) x.disabled = false; due.textContent = String(e.message || e); } });
+      return b; };
+    card.append(btn('批准', 'approve', true), btn('拒绝', 'reject'), btn('取消运行', 'cancel'));
+    box.appendChild(card);
+  }
+}
 
 async function load(force) {
   if (!src || (busy && !force)) return; busy = true; const want = src;
