@@ -35,6 +35,7 @@
     "test:work-automation": "node --test scripts/test-work-automation.mjs",
     "test:workflow": "node --test scripts/test-workflow.mjs",
     "test:r3": "node --test scripts/test-r3-fixes.mjs",
+    "test:r5": "node --test scripts/test-r5-fixes.mjs",
     "test:ui-regress": "node scripts/test-ui-regress.cjs"
   }
 }

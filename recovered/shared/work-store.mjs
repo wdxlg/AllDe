@@ -63,20 +63,48 @@ export function readJson(file, fallback) {
 }
 
 /** Cross-process mutex: mkdir is atomic on every platform. A lock older than staleMs is reclaimed. */
+/* hark-r5-lock-20261129: 过期锁接管必须是原子的。原来两个进程同时看到过期锁时，A 删掉旧锁并建了自己的新锁，B 随后又把 A 的新锁删掉，
+   两个进程同时进入临界区。现在：接管要先拿到一把短暂的「接管锁」（mkdir 原子），拿到后重新检查锁目录仍然过期（mtime 与 owner
+   令牌都没变）才删除；释放时只删自己令牌的锁（持有太久被别人接管时不误删别人的锁）。 */
+function readLockOwner(lockDir) { try { return fs.readFileSync(path.join(lockDir, 'owner'), 'utf8'); } catch { return null; } }
+function takeStaleLock(lockDir, staleMs) {
+  const guard = lockDir + '.takeover';
+  try { fs.mkdirSync(guard); }
+  catch (error) {
+    if (error.code !== 'EEXIST') return false;
+    try { if (Date.now() - fs.statSync(guard).mtimeMs > staleMs) fs.rmSync(guard, { recursive: true, force: true }); } catch {}
+    return false;
+  }
+  try {
+    let st; try { st = fs.statSync(lockDir); } catch { return true; } // already gone: just retry mkdir
+    if (Date.now() - st.mtimeMs <= staleMs) return false; // someone took it over (fresh lock) meanwhile
+    const owner = readLockOwner(lockDir);
+    const parked = lockDir + '.stale-' + process.pid + '-' + crypto.randomBytes(4).toString('hex');
+    try { fs.renameSync(lockDir, parked); } catch { return false; }
+    // the parked directory must still be the stale lock we inspected; if not, put it back
+    let parkedFresh = false; try { parkedFresh = Date.now() - fs.statSync(parked).mtimeMs <= staleMs; } catch {}
+    if (parkedFresh || readLockOwner(parked) !== owner) { try { fs.renameSync(parked, lockDir); } catch {} return false; }
+    try { fs.rmSync(parked, { recursive: true, force: true }); } catch {}
+    return true;
+  } finally { try { fs.rmSync(guard, { recursive: true, force: true }); } catch {} }
+}
 export function withFileLock(lockDir, fn, { timeoutMs = 8000, staleMs = 15000 } = {}) {
   fs.mkdirSync(path.dirname(lockDir), { recursive: true });
   const deadline = Date.now() + timeoutMs;
+  const token = process.pid + ':' + crypto.randomBytes(8).toString('hex');
   for (;;) {
     try { fs.mkdirSync(lockDir); break; }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      try { const age = Date.now() - fs.statSync(lockDir).mtimeMs; if (age > staleMs) { fs.rmSync(lockDir, { recursive: true, force: true }); continue; } } catch { continue; }
+      let stale = false;
+      try { stale = Date.now() - fs.statSync(lockDir).mtimeMs > staleMs; } catch { continue; }
+      if (stale && takeStaleLock(lockDir, staleMs)) continue;
       if (Date.now() > deadline) fail('WORK_LOCK_TIMEOUT', '数据文件正被另一个进程写入，稍后重试。');
       sleepSync(30);
     }
   }
-  try { try { fs.writeFileSync(path.join(lockDir, 'owner'), String(process.pid)); } catch {} return fn(); }
-  finally { try { fs.rmSync(lockDir, { recursive: true, force: true }); } catch {} }
+  try { try { fs.writeFileSync(path.join(lockDir, 'owner'), token); } catch {} return fn(); }
+  finally { try { const cur = readLockOwner(lockDir); if (cur === null || cur === token) fs.rmSync(lockDir, { recursive: true, force: true }); } catch {} }
 }
 
 function emptyBoard() { return { version: 1, revision: 0, projects: [], items: [] }; }

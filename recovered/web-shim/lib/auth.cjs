@@ -33,7 +33,12 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) { sessions.set(k, v); } } catch { }
 	let saveT = null;
 	const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { fs.writeFileSync(file, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 }); } catch { } }, 500); };
-	const failures = new Map(); // ip -> [times]
+	const failures = new Map(); // tunnel|ip -> [times]
+	// hark-r5-web-20261129: failed sign-in records are bounded — entries expire after the 10-minute window and the map keeps at
+	// most FAIL_KEYS keys (oldest dropped first), so a flood of attempts from many addresses cannot grow memory without limit.
+	const FAIL_KEYS = 2000, FAIL_WINDOW = 10 * 60000;
+	function pruneFailures(t = Date.now()) { for (const [k, l] of failures) { const keep = l.filter((x) => t - x < FAIL_WINDOW); if (keep.length) { failures.set(k, keep); } else { failures.delete(k); } } }
+	function noteFailure(k) { const t = Date.now(); const l = (failures.get(k) || []).filter((x) => t - x < FAIL_WINDOW); l.push(t); failures.delete(k); failures.set(k, l.slice(-16)); if (failures.size > FAIL_KEYS) { pruneFailures(t); while (failures.size > FAIL_KEYS) { failures.delete(failures.keys().next().value); } } }
 
 	let sqlite;
 	// hark-web-per-tunnel-20261128: requests proxied by the desktop web remote say which tunnel they came through
@@ -92,7 +97,9 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	// hark-web-r3-20261129: a password session from before pwh existed cannot be checked against the tunnel's password, so it is
 	// no longer accepted (sign in once more); loopback and account sessions are checked by their own rules.
 	// hark-web-r4-20261129: true = still valid, false = ended (password changed or removed), null = cannot tell right now (password
-	// unreadable): refused for now (fail closed) but kept, so it works again once the password can be read.
+	// unreadable). hark-r5-web-20261129: null no longer ends or refuses an existing session — a momentary read failure (database
+	// busy / being rewritten) used to send every open desktop web page of that tunnel to the sign-in page. Only a definite change
+	// or removal ends a session; while the password cannot be read, NEW sign-ins are refused (503) instead.
 	function passwordStillOk(s) { if (s.kind === 'loopback' || s.kind === 'account') { return true; } if (!s.pwh) { return false; } if (s.pwh === 'token') { return true; } const d = currentPw(s.tunnel || ''); if (!d.ok) { return null; } return !!d.v && sha(d.v) === s.pwh; }
 	function accountOk(s) { if (!s.acct) { return true; } const a = accounts(s.tunnel || '').find((x) => x.id === s.acct); return !!a && isFull(a) && (Number(a.pv) || 0) === (Number(s.apv) || 0); }
 	function passwordOk(given, tunnel) {
@@ -122,8 +129,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		if (!s) { return null; }
 		if ((s.tunnel || '') !== tunnelOf(req)) { return null; }
 		const pw = passwordStillOk(s);
-		if (pw === null) { return null; }
-		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s) || !pw) { sessions.delete(k); save(); return null; }
+		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s) || pw === false) { sessions.delete(k); save(); return null; }
 		if (t - s.last > 60000) { s.last = t; save(); }
 		return s;
 	}
@@ -140,7 +146,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		log && log(`session issued (${kind}) for ${clientIp(req)}`);
 	}
 	// hark-web-tunnel-fix-20261129: failed sign-ins are counted per tunnel + client, so one tunnel's lockout does not lock the others
-	function blocked(ip) { const t = Date.now(); const l = (failures.get(ip) || []).filter(x => t - x < 10 * 60000); failures.set(ip, l); return l.length >= 8 ? Math.ceil((l[0] + 10 * 60000 - t) / 1000) : 0; }
+	function blocked(ip) { const t = Date.now(); const l = (failures.get(ip) || []).filter(x => t - x < FAIL_WINDOW); if (l.length) { failures.set(ip, l); } else { failures.delete(ip); } return l.length >= 8 ? Math.ceil((l[l.length - 8] + FAIL_WINDOW - t) / 1000) : 0; }
 	function sameOrigin(req) {
 		const o = req.headers.origin;
 		if (!o) { return true; }
@@ -160,10 +166,12 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		const s = k && sessions.get(k), t = Date.now();
 		if (!s) { return false; }
 		const pw = passwordStillOk(s);
-		if (pw === null) { return false; }
-		if (t - s.created > MAX_AGE_MS || !accountOk(s) || !pw) { sessions.delete(k); save(); return false; }
+		// hark-r5-web-20261129: open connections are held to the same 7-day idle limit as page loads (activity on the socket
+		// counts, see touchKey); an unreadable password (pw === null) keeps them.
+		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s) || pw === false) { sessions.delete(k); save(); return false; }
 		return true;
 	}
+	function touchKey(k) { const s = k && k !== 'loopback' && sessions.get(k), t = Date.now(); if (s && t - s.last > 60000 && t - s.last <= IDLE_MS) { s.last = t; save(); } }
 	function logout(req) { const sid = parseCookies(req.headers.cookie)[COOKIE]; if (sid) { sessions.delete(sha(sid)); save(); } }
 	function login(req, res, given) {
 		const ip = clientIp(req), fk = tunnelOf(req) + '|' + ip;
@@ -172,7 +180,8 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		let acct = null;
 		if (!passwordOk(given, tunnelOf(req))) {
 			acct = accountByPassword(given, tunnelOf(req));
-			if (!acct) { failures.get(fk).push(Date.now()); log && log('login failed from ' + ip); return { status: 401 }; }
+			if (!acct && !desktopPasswordRead(tunnelOf(req)).ok) { log && log('login from ' + ip + ': access password temporarily unreadable'); return { status: 503 }; }
+			if (!acct) { noteFailure(fk); log && log('login failed from ' + ip); return { status: 401 }; }
 			if (!isFull(acct)) { failures.delete(fk); log && log(`login from ${ip}: account ${acct.name} has no full-web permission`); return { status: 403, lite: true }; }
 		}
 		failures.delete(fk);
@@ -181,6 +190,6 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		issue(res, req, acct ? 'account' : 'password', acct, acct ? '' : (safeEqual(g, norm(token)) ? 'token' : sha(g)));
 		return { status: 200 };
 	}
-	return { check, login, logout, sessionKey, validKey, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: (req) => !!desktopPassword(tunnelOf(req)), tunnelOf, COOKIE };
+	return { check, login, logout, sessionKey, validKey, touchKey, failureKeys: () => failures.size, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: (req) => !!desktopPassword(tunnelOf(req)), tunnelOf, COOKIE };
 }
 module.exports = { createAuth, isLoopbackAddr, hostName };

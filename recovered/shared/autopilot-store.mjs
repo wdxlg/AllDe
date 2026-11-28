@@ -27,6 +27,21 @@ export class AutopilotError extends Error { constructor(code, message, details) 
 const fail = (code, message, details) => { throw new AutopilotError(code, message, details); };
 const nowIso = (ms = Date.now()) => new Date(ms).toISOString();
 const newId = prefix => `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
+/* hark-r5-wf-inputs-20261129: 工作流输入与提示词分开存。接受对象、JSON 文本或「名称=值」每行一个。 */
+export function parseWorkflowInputs(raw) {
+  if (raw === undefined || raw === null) return {};
+  let obj = null;
+  if (typeof raw === 'object' && !Array.isArray(raw)) obj = raw;
+  else { const t = String(raw).trim(); if (!t) return {}; try { const j = JSON.parse(t); if (j && typeof j === 'object' && !Array.isArray(j)) obj = j; } catch {} if (!obj) { obj = {}; for (const line of t.split(/\r?\n/)) { const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[=:：]\s*(.*)$/.exec(line); if (m) obj[m[1]] = m[2].trim(); } } }
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) { if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) || Object.keys(out).length >= 64) continue; out[k] = (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)).slice(0, 4000); }
+  return out;
+}
+/** 自动化实际使用的工作流输入：有 workflowInputs 字段就只用它；旧数据（没有该字段的 run_workflow）沿用以前「提示词框当输入」的解析。 */
+export function automationWorkflowInputs(a) {
+  if (a && a.workflowInputs !== undefined && a.workflowInputs !== null) return parseWorkflowInputs(a.workflowInputs);
+  return a?.mode === 'run_workflow' ? parseWorkflowInputs(a?.prompt) : {};
+}
 const text = (value, max) => { if (value === undefined || value === null) return ''; const s = String(value).replace(/\r\n/g, '\n').trim(); return s.length > max ? s.slice(0, max) : s; };
 
 // ======================= cron in an IANA timezone =======================
@@ -192,7 +207,9 @@ export class AutopilotStore {
     const endAt = input.endAt ? new Date(Date.parse(input.endAt)) : null; if (input.endAt && !Number.isFinite(endAt?.getTime())) fail('AUTOMATION_END_INVALID', '结束时间无效。');
     const timeoutMinutes = Math.min(180, Math.max(1, Math.round(Number(input.timeoutMinutes) || 20)));
     const model = input.model && typeof input.model === 'object' && input.model.id ? { vendor: text(input.model.vendor, 80) || 'opencode', id: text(input.model.id, 200), name: text(input.model.name, 200) } : null;
-    return { name, prompt, mode, workflowId, folder, missedPolicy, endAt: endAt ? endAt.toISOString() : null, timeoutMinutes, model, schedule: validateSchedule(input.schedule || existing?.schedule), projectId: text(input.projectId, 200) || null, enabled: input.enabled === undefined ? (existing ? existing.enabled : true) : input.enabled === true };
+    // hark-r5-wf-inputs-20261129: 只有 run_workflow 模式保存工作流输入；切换到别的模式时清掉，切回来时不会把提示词当输入。
+    const workflowInputs = mode !== 'run_workflow' ? null : input.workflowInputs !== undefined && input.workflowInputs !== null ? parseWorkflowInputs(input.workflowInputs) : existing ? (existing.mode === 'run_workflow' ? automationWorkflowInputs(existing) : {}) : input.workflowInputs === null ? {} : parseWorkflowInputs(prompt);
+    return { name, prompt, mode, workflowId, workflowInputs, folder, missedPolicy, endAt: endAt ? endAt.toISOString() : null, timeoutMinutes, model, schedule: validateSchedule(input.schedule || existing?.schedule), projectId: text(input.projectId, 200) || null, enabled: input.enabled === undefined ? (existing ? existing.enabled : true) : input.enabled === true };
   }
   save(input = {}) {
     return this.mutate(state => {
@@ -225,6 +242,8 @@ export class AutopilotStore {
   queueRemove(key) { return this.queueUpdate(items => items.filter(x => x.key !== key)); }
   patchState(id, patch) { return this.mutate(state => { const a = state.automations.find(x => x.id === id); if (!a) return null; a.state = { ...a.state, ...patch }; return structuredClone(a); }); }
   isActive(a, nowMs = this.now()) { return a.enabled && !(a.endAt && Date.parse(a.endAt) < nowMs); }
+  /** hark-r5-next-run-20261129: 下次运行时间只对启用且未过结束时间的自动化有意义；停用的返回 null（界面和 automation_list 共用）。 */
+  nextRunFor(a, nowMs = this.now()) { if (!this.isActive(a, nowMs)) return null; const missed = this.missedTimes(a, nowMs, 1); return missed.length ? missed[0] : nextPlanned(a, Math.max(nowMs, Date.parse(a.state?.cursor || a.createdAt))); }
   activeAutomations(nowMs = this.now()) { return this.list().filter(a => this.isActive(a, nowMs)); }
 
   // ---------- planning ----------
@@ -298,8 +317,9 @@ export class AutopilotStore {
   appendRun(record) {
     fs.mkdirSync(this.directory, { recursive: true });
     const line = JSON.stringify({ ...record, recordedAt: nowIso(this.now()) }) + '\n';
-    try { if (fs.statSync(this.runsFile).size > 4 * 1024 * 1024) this.compactRuns(); } catch {}
-    fs.appendFileSync(this.runsFile, line);
+    // hark-r5-runs-lock-20261129: append and compaction share one lock, so a compaction (read → rewrite → rename) can never drop
+    // a line another window appended in between.
+    withFileLock(this.runsLockDir, () => { try { if (fs.statSync(this.runsFile).size > 4 * 1024 * 1024) this.compactRunsLocked(); } catch {} fs.appendFileSync(this.runsFile, line); });
     this.emit();
     return record;
   }
@@ -316,7 +336,9 @@ export class AutopilotStore {
     return list.sort((a, b) => String(b.plannedAt || '').localeCompare(String(a.plannedAt || '')) || String(b.recordedAt).localeCompare(String(a.recordedAt))).slice(0, limit);
   }
   terminalKeys() { const set = new Set(); for (const r of this.runs({ limit: 100000 })) if (r.key && ['ok', 'failed', 'skipped'].includes(r.status)) set.add(r.key); return set; }
-  compactRuns(keep = 2000) {
+  get runsLockDir() { return this.mutexDir + '-runs'; }
+  compactRuns(keep = 2000) { fs.mkdirSync(this.directory, { recursive: true }); return withFileLock(this.runsLockDir, () => this.compactRunsLocked(keep)); }
+  compactRunsLocked(keep = 2000) {
     const list = this.runs({ limit: keep }).reverse();
     const tmp = this.runsFile + '.' + process.pid + '.tmp';
     fs.writeFileSync(tmp, list.map(r => JSON.stringify(r)).join('\n') + '\n'); fs.renameSync(tmp, this.runsFile);
@@ -441,7 +463,9 @@ try {
   if (-not (Test-Path -LiteralPath $ptr.exe)) {
     foreach ($d in $due) {
       $rec = [ordered]@{ id = ('run_launcher_' + [Guid]::NewGuid().ToString('N').Substring(0, 12)); automationId = $d.automationId; key = $d.key; plannedAt = $d.plannedAt; status = 'skipped'; reason = 'install_moved'; detail = ('OpenCode not found at ' + $ptr.exe + '; start OpenCode from its new folder once to refresh the pointer.'); source = 'launcher'; endedAt = $now.ToString('o'); recordedAt = $now.ToString('o') }
-      Add-Content -LiteralPath (Join-Path $auto 'runs.jsonl') -Value ($rec | ConvertTo-Json -Compress) -Encoding UTF8
+      $lk = Join-Path $auto '.automations.lock-runs'; $got = $false
+      for ($i = 0; $i -lt 100 -and -not $got; $i++) { try { New-Item -ItemType Directory -Path $lk -ErrorAction Stop | Out-Null; $got = $true } catch { Start-Sleep -Milliseconds 30 } }
+      try { Add-Content -LiteralPath (Join-Path $auto 'runs.jsonl') -Value ($rec | ConvertTo-Json -Compress) -Encoding UTF8 } finally { if ($got) { Remove-Item -LiteralPath $lk -Recurse -Force -ErrorAction SilentlyContinue } }
     }
     Log ("skipped " + $due.Count + " run(s): install moved (" + $ptr.exe + ")")
     Rearm; exit 0

@@ -87,6 +87,18 @@ export function validateCollaborationState(state) {
 /* hark-cap-20261129: 消息 / 回执 / 执行尝试超过校验上限时，旧数据会被写进规则库，之后每次读取都校验失败（人设、规则门一起失效）。
  * 读取和写入前都按上限裁掉最旧的记录：未读/在途的不裁，只丢最早的已完成部分。 */
 export const COLLAB_MAX_MESSAGES = 1000, COLLAB_MAX_RECEIPTS = 512, COLLAB_MAX_ATTEMPTS = 24;
+/* hark-r5-receipt-seq-20261129: 回执数组到 512 条后每加一条就裁掉一条旧的，长度不再变化——「执行有变化」不能再用长度判断。
+ * receiptSeq 是只增不减的回执序号（每发出一条 +1，旧数据按 长度 + 已裁数 起算），裁剪不影响它。 */
+export function attemptReceiptSeq(attempt) {
+  if (!attempt) return 0;
+  if (Number.isSafeInteger(attempt.receiptSeq)) return attempt.receiptSeq;
+  return (Array.isArray(attempt.operations) ? attempt.operations.length : 0) + (Number.isSafeInteger(attempt.receiptsDroppedCount) ? attempt.receiptsDroppedCount : 0);
+}
+export function attemptReceiptsChanged(a, b) {
+  if (!a || !b) return a !== b;
+  const last = x => x.operations?.length ? x.operations[x.operations.length - 1]?.id : null;
+  return attemptReceiptSeq(a) !== attemptReceiptSeq(b) || (a.operations?.length ?? 0) !== (b.operations?.length ?? 0) || last(a) !== last(b);
+}
 // hark-r4-20261129: unread / read-but-unprocessed messages may push the list past the soft cap up to this hard limit
 export const COLLAB_HARD_MESSAGES = COLLAB_MAX_MESSAGES * 3;
 export function capCollaborationState(state) {
@@ -113,10 +125,13 @@ export function capCollaborationState(state) {
       if (!attempt || !Array.isArray(attempt.operations) || attempt.operations.length <= COLLAB_MAX_RECEIPTS) continue;
       // hark-r4-20261129: receipts still in progress (issued — read-only ones too — or with an unknown/running outcome) are never trimmed
       const live = operation => !!operation && (operation.state === 'issued' || unknown(operation));
+      const seqBefore = attemptReceiptSeq(attempt), lengthBefore = attempt.operations.length;
       let extra = attempt.operations.length - COLLAB_MAX_RECEIPTS;
       attempt.operations = attempt.operations.filter(operation => { if (extra > 0 && !live(operation)) { extra--; return false; } return true; });
       if (attempt.operations.length > COLLAB_MAX_RECEIPTS) attempt.operations = attempt.operations.slice(-COLLAB_MAX_RECEIPTS); // only if > 512 are in flight at once (validation limit)
       attempt.receiptsTrimmed = true;
+      attempt.receiptsDroppedCount = (Number.isSafeInteger(attempt.receiptsDroppedCount) ? attempt.receiptsDroppedCount : 0) + (lengthBefore - attempt.operations.length);
+      attempt.receiptSeq = seqBefore;
     }
   }
   return state;
@@ -427,7 +442,7 @@ export class CollaborationRuntime {
       if (!this.service.readOnlyOperation(name, args) && !COMMAND_TOOLS.has(name) && current.operations.some(unknown)) fail('TASK_OUTCOME_UNKNOWN', '同一执行已有在途或未知写入，后续副作用尚未执行。');
       const receipt = { id: 'receipt_' + crypto.randomUUID(), name, callId: extra.workerCallId || null, argsHash: digest(args), mutating: !this.service.readOnlyOperation(name, args), state: 'issued', purpose: name === 'run_command' ? commandPurpose(args.command) : 'inspection', startedAt: now() };
       this.service.decorateReceipt?.(receipt, name, args);
-      current.operations.push(receipt); current.phase = 'tool-issued';
+      current.receiptSeq = attemptReceiptSeq(current) + 1; current.operations.push(receipt); current.phase = 'tool-issued';
       return { taskId: task.id, attemptId: attempt.id, receiptId: receipt.id, lease, owner, name, commandId: args.command_id, filePaths: Array.isArray(args.files) ? args.files.map(file => file.path) : undefined };
     });
   }
@@ -505,7 +520,7 @@ export class CollaborationRuntime {
       const current = this.task(latest, task.id); this.assertLease(current, owner, input.lease);
       if (current.revision !== input.expected_revision || !sameTaskRules(current.claimRulesHash, this.service.effective(current.workspaceId, owner, latest))) fail('TASK_VERSION_CONFLICT', '提交期间任务或规则已变化。');
       this.service.beforeTaskCompletion?.(current, owner, latest);
-      const active = this.attempt(current); if (active.id !== attempt.id || active.operations.length !== attempt.operations.length || active.operations.some(unknown)) fail('TASK_EXECUTION_CHANGED', '产物收集期间执行状态已变化。');
+      const active = this.attempt(current); if (active.id !== attempt.id || attemptReceiptsChanged(active, attempt) || active.operations.some(unknown)) fail('TASK_EXECUTION_CHANGED', '产物收集期间执行状态已变化。');
       const needsReview = input.status === 'review' || owner.startsWith('native-chat:automation:') && latest.nativeTaskReviewRequired === true;
       current.status = needsReview ? 'review' : 'completed'; current.executionState = 'completed'; current.output = cleanText(input.output || report.summary); current.result = report; current.artifacts = artifacts; Object.assign(current, assessment);
       current.acceptanceState = needsReview ? 'pending' : 'not_required'; current.completedBy = publicAgentId(owner); current.completedAt = needsReview ? undefined : now(); current.completionMode = needsReview ? 'awaiting-review' : owner.startsWith('native-chat:automation:') ? 'native-auto' : 'agent-auto'; current.revision++; current.updatedAt = now();

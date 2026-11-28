@@ -598,7 +598,7 @@ export class AutomationService {
     const userRoot=process.platform==='win32'?(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local')):(process.env.XDG_DATA_HOME||path.join(os.homedir(),'.local','share'));
     this.directory=custom||path.join(userRoot,'OpenCode','shared-automation');
     this.file=path.join(this.directory,'rules-and-collaboration.v1.json');
-    this.connections=new Map(); this.nativeAssignments=new Map(); this.issued=new Map(); this.acknowledged=new Map(); this.listeners=new Set();
+    this.connections=new Map(); this.nativeAssignments=new Map(); this.issued=new Map(); this.acknowledged=new Map(); this.ackTaskHashes=new Map()/* hark-r5-ack-shared: created up front so the team facade shares it */; this.listeners=new Set();
     this.autoHandoffReceipts=new Map(); this.taskGitBaselines=new Map(); this.evictedHistoryCounts=new Map(); this.scratchBindings=new Map();
     // Initialized before StaffService: its facade copies these instance fields by reference.
     this.messageListeners=new Set();
@@ -976,26 +976,11 @@ export class AutomationService {
       return {required,version:state.nativeTaskReviewVersion};
     });
   }
-  async setCollaborationEnabled(enabled,expectedVersion){
-    if(typeof enabled!=='boolean'||!Number.isSafeInteger(expectedVersion)||expectedVersion<0)fail('COLLABORATION_SWITCH_INVALID','开关必须是布尔值，并携带当前协作开关版本。');
-    const result=await this.mutate('collaboration-switch',state=>{
-      if((state.collaborationVersion||0)!==expectedVersion)fail('COLLABORATION_VERSION_CONFLICT','协作状态已被其他窗口更新；请刷新后重试。');
-      if(this.isCollaborationEnabled(state)!==enabled){
-        state.collaborationEnabled=enabled;
-        state.collaborationVersion=(state.collaborationVersion||0)+1;
-        if(!enabled)for(const task of state.tasks){
-          if(task.status==='running'&&task.owner){
-            task.status='blocked';task.executionState='blocked';task.revision++;task.updatedAt=now();
-            task.collaborationPausedAt=task.updatedAt;
-            task.pauseReason='多模型协作已关闭。任务所有权及原输出保留；已发出的命令或外部操作可能仍在执行，交接前必须由本地用户核对。';
-          }
-        }
-      }
-      return {enabled,collaborationVersion:state.collaborationVersion||0};
-    });
-    this.issued.clear();this.acknowledged.clear();this.ackTaskHashes?.clear();
-    if(!enabled)this.connections.clear();
-    return result;
+  /* hark-r5-collab-switch-20261129: 总开关已移除，协作恒开启。保留这个方法只为兼容旧调用方：不改数据、不把运行中的任务标成阻塞、
+     不清确认记录和连接；传 false 明确报错。 */
+  async setCollaborationEnabled(enabled){
+    if(enabled===false)fail('COLLABORATION_ALWAYS_ON','多模型协作已恒开启，不能关闭；要停下正在运行的协作任务请用「停止」或暂停团队。');
+    const state=this.read();return {enabled:true,collaborationVersion:state.collaborationVersion||0};
   }
   workspaces(state=this.read()){
     const result=new Map(Object.entries(state.workspaces));

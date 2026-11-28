@@ -339,7 +339,14 @@
 			}
 			return { send, local, swallow };
 		}
-		return { header, replayable, planReplay, errorReply, streamEnd, msg };
+		// hark-r5-web-20261129: every reply that settles a call — 201 PromiseSuccess, 202 PromiseError and 203 PromiseErrorObj
+		// (an error thrown as a plain value) — ends the pending call; 203 used to be missed, so such a call stayed "pending" and was
+		// replayed or answered a second time ("result unknown") after a reconnect.
+		function settledId(u8) {
+			if (!(u8 && u8.length >= 4 && u8[0] === 4 && u8[2] === 6 && (u8[3] === 201 || u8[3] === 202 || u8[3] === 203))) { return undefined; }
+			const p = header(u8); return p && p.h.length >= 2 && (p.h[0] === 201 || p.h[0] === 202 || p.h[0] === 203) ? p.h[1] : undefined;
+		}
+		return { header, replayable, planReplay, errorReply, streamEnd, msg, settledId };
 	})();
 	/* ipc-replay:end */
 	let mainCtx = null, mainOpened = false, mainClosing = false, mainRetry = 0, mainTimer = 0, mainSwallow = new Set();
@@ -399,7 +406,7 @@
 			const u8 = new Uint8Array(e.data);
 			if (u8.length >= 4 && u8[0] === 4 && u8[2] === 6) {
 				if (u8[3] === 200 && again && !initSeen) { initSeen = true; return; } // second Initialize after a reconnect
-				if (u8[3] === 201 || u8[3] === 202) { const p = ipcReplay.header(u8); if (p && p.h.length >= 2) { const id = p.h[1]; mainCalls.delete(id); if (mainSwallow.delete(id)) { return; } } }
+				const id = ipcReplay.settledId(u8); if (id !== undefined) { mainCalls.delete(id); if (mainSwallow.delete(id)) { return; } }
 			}
 			fire('vscode:message', u8);
 		};

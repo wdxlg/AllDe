@@ -3179,10 +3179,12 @@ function ocRegisterWebRemote(context, bridge, output2) {
   const OC_WR_TUNNELS = ["cloudflare", "cloudflare-named", "ngrok", "tailscale"];
   const ocWrAls = new (require("node:async_hooks").AsyncLocalStorage)();
   const ocWrMode = () => { let t = ""; try { t = String(vscode.workspace.getConfiguration("opencode").get("bridge.tunnelProvider", "cloudflare") || ""); } catch {} return OC_WR_TUNNELS.includes(t) ? t : "cloudflare"; };
+  /* hark-r5-web-20261129: 隧道重连期间（90 秒宽限内）域名暂时认不出时，按这个域名最后一次认出的隧道身份继续路由，不再直接 404；
+     超过宽限期仍认不出才当作不属于任何隧道。 */
+  const ocWrHostRoute = ocWrHostRouter(OC_WR_TUNNELS, 90000);
   const ocWrTunnelOf = (request) => {
     if (ocWrIsLocalHost(request)) return ocWrMode();
-    let t; try { t = globalThis.__ocBridgeTunnelForHost?.(request.headers.host); } catch {}
-    return OC_WR_TUNNELS.includes(t) ? t : "";
+    return ocWrHostRoute(request.headers.host, (h) => globalThis.__ocBridgeTunnelForHost?.(h));
   };
   const ocWrCur = () => { const t = ocWrAls.getStore(); return typeof t === "string" ? t : ocWrMode(); };
   const keyEnabled = (t) => KEY_ENABLED + "." + t, keyPassword = (t) => KEY_PASSWORD + "." + t;
@@ -3750,6 +3752,23 @@ function ocRegisterWebRemote(context, bridge, output2) {
 //    web-shim 据此按 x-oc-client-ip 限流、把 webview 放在同源 /__webview/<id>/（隧道只有一个端口）；带 x-forwarded-for，
 //    所以永远不会被当成本机直连自动登录。
 //  - 网页端开关关闭时什么都不接管（与 /web/ 一样）。
+/** hark-r5-web-20261129: host → tunnel identity with a grace period. lookup(host) is the live answer from the tunnel layer;
+ *  when it does not recognise a host it recognised before (tunnel reconnecting), the last known tunnel is used for up to graceMs. */
+function ocWrHostRouter(tunnels, graceMs) {
+  const seen = new Map(); // host -> { tunnel, missSince }
+  return (hostRaw, lookup, now = Date.now()) => {
+    const host = String(hostRaw || "").toLowerCase();
+    if (!host) return "";
+    let t; try { t = lookup(String(hostRaw)); } catch {}
+    if (tunnels.includes(t)) { seen.delete(host); seen.set(host, { tunnel: t, missSince: 0 }); while (seen.size > 64) seen.delete(seen.keys().next().value); return t; }
+    const e = seen.get(host);
+    if (!e) return "";
+    if (!e.missSince) e.missSince = now;
+    if (now - e.missSince <= graceMs) return e.tunnel;
+    seen.delete(host);
+    return "";
+  };
+}
 function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   const http = require("node:http");
   const net = require("node:net");

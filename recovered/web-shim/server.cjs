@@ -637,13 +637,13 @@ function handle(req, res) {
 				// hark-webacl: the sign-in page posts with fetch (Accept: application/json) so a lite-only account can be signed
 				// in to the lite web (/web/, same origin through the web remote) without typing the password again
 				if (/json/.test(req.headers.accept || '')) {
-					const msg = r.status === 429 ? `尝试次数过多，请 ${Math.ceil(r.wait / 60)} 分钟后再试。` : r.status === 403 ? (auth.isTrustedProxy(req) ? '' : '这个访问账号没有完整网页端权限。') : '访问密码不对。';
+					const msg = r.status === 429 ? `尝试次数过多，请 ${Math.ceil(r.wait / 60)} 分钟后再试。` : r.status === 503 ? '暂时读不到电脑上的访问密码，请稍后再试。' : r.status === 403 ? (auth.isTrustedProxy(req) ? '' : '这个访问账号没有完整网页端权限。') : '访问密码不对。';
 					res.writeHead(r.status === 403 && auth.isTrustedProxy(req) ? 200 : r.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
 					return res.end(JSON.stringify(r.status === 200 ? { ok: true } : r.status === 403 && auth.isTrustedProxy(req) ? { lite: true } : { error: msg }));
 				}
 				if (r.status === 403) { return loginPage(res, '这个访问账号没有完整网页端权限，请用简化网页端（/web/?lite=1）。', 403); }
 				if (r.status === 200) { res.writeHead(303, { Location: '/' }); return res.end(); }
-				return loginPage(res, r.status === 429 ? `尝试次数过多，请 ${Math.ceil(r.wait / 60)} 分钟后再试。` : '访问密码不对。', r.status);
+				return loginPage(res, r.status === 429 ? `尝试次数过多，请 ${Math.ceil(r.wait / 60)} 分钟后再试。` : r.status === 503 ? '暂时读不到电脑上的访问密码，请稍后再试。' : '访问密码不对。', r.status);
 			});
 		}
 		return loginPage(res, '');
@@ -774,7 +774,11 @@ const liveSockets = new Map(); // socket -> session key
 // hark-web-r4-20261129: a WebSocket whose session ended gets a close frame with code 4401 first, so the page stops reconnecting
 // and goes to the sign-in page instead of retrying forever (the frame is best effort; the socket is destroyed right after).
 function closeRevoked(sock) { try { const reason = Buffer.from('session ended'); sock.write(Buffer.concat([Buffer.from([0x88, 2 + reason.length, 0x11, 0x31]), reason])); } catch { } setTimeout(() => { try { sock.destroy(); } catch { } }, 200).unref?.(); }
-setInterval(() => { for (const [sock, key] of liveSockets) { if (sock.destroyed) { liveSockets.delete(sock); continue; } let ok = true; try { ok = auth.validKey(key); } catch { ok = false; } if (!ok) { liveSockets.delete(sock); log('[auth] session ended (password changed / account revoked / password unreadable): closing a live connection'); closeRevoked(sock); } } }, 5000).unref();
+// hark-r5-web-20261129: traffic from the browser on an open socket counts as activity for the 7-day idle limit (bytesRead grows),
+// so a page in use is not dropped while an abandoned one is; an unreadable password no longer closes connections (auth.validKey).
+const liveRead = new WeakMap();
+function sweepLive() { for (const [sock, key] of liveSockets) { if (sock.destroyed) { liveSockets.delete(sock); continue; } try { const br = sock.bytesRead || 0; if (br !== liveRead.get(sock)) { liveRead.set(sock, br); auth.touchKey && auth.touchKey(key); } } catch { } let ok = true; try { ok = auth.validKey(key); } catch { ok = false; } if (!ok) { liveSockets.delete(sock); log('[auth] session ended (password changed / account revoked / idle limit): closing a live connection'); closeRevoked(sock); } } }
+setInterval(sweepLive, 5000).unref();
 function onUpgrade(req, sock, head) {
 	sock.on('error', () => { });
 	if (!auth.sameOrigin(req) || !auth.check(req, null)) { sock.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }

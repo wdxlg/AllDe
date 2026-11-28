@@ -271,14 +271,19 @@ function loadSchedule(s) {
 function toLocalInput(iso) { if (!iso) return ''; const d = new Date(iso); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; }
 // hark-wf-inputs-20261129: 「运行一个工作流」时提示词框改作「工作流输入」（每行一个 名称=值），必填输入不再每次运行都失败
 function workflowInputHint() { const w = (data?.workflows || []).find(x => x.id === $('f-workflow').value); const list = w?.inputs || []; if (!w) return '先选择工作流；有输入参数时在这里按「名称=值」每行一个填写。'; if (!list.length) return '这个工作流没有输入参数，可以留空。'; return list.map(i => `${i.name}=${i.default || ''}${i.required ? '    ← 必填' : ''}${i.label && i.label !== i.name ? '（' + i.label + '）' : ''}`).join('\n'); }
-function syncMode() { const mode = $('f-mode').value; $('f-project-wrap').classList.toggle('wk-hidden', mode !== 'create_work_item'); $('f-workflow-wrap').classList.toggle('wk-hidden', mode !== 'run_workflow'); const ta = $('f-prompt'), field = ta.closest('.wk-field'); field.classList.remove('wk-hidden'); const lab = field.querySelector('label'); if (lab) { if (lab.dataset.orig === undefined) lab.dataset.orig = lab.textContent; lab.textContent = mode === 'run_workflow' ? '工作流输入（每行一个「名称=值」）' : lab.dataset.orig; } if (ta.dataset.orig === undefined) ta.dataset.orig = ta.placeholder || ''; ta.placeholder = mode === 'run_workflow' ? workflowInputHint() : ta.dataset.orig; }
+// hark-r5-wf-inputs-20261129: 提示词和工作流输入是两个字段，共用一个文本框：切换模式时先把框里的内容存回原模式的字段，再显示新模式的字段，
+// 旧提示词不会变成工作流输入（反之亦然）；保存时分别提交 prompt 和 workflowInputs。
+let fieldMode = null, promptText = '', inputsText = '';
+function inputsToText(a) { const v = a?.workflowInputs; if (v && typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k}=${x}`).join('\n'); return a?.mode === 'run_workflow' && (v === undefined || v === null) ? (a?.prompt || '') : ''; }
+function stashField() { if (fieldMode === 'run_workflow') inputsText = $('f-prompt').value; else if (fieldMode) promptText = $('f-prompt').value; }
+function syncMode() { const mode = $('f-mode').value; stashField(); if (fieldMode !== mode) { $('f-prompt').value = mode === 'run_workflow' ? inputsText : promptText; fieldMode = mode; } $('f-project-wrap').classList.toggle('wk-hidden', mode !== 'create_work_item'); $('f-workflow-wrap').classList.toggle('wk-hidden', mode !== 'run_workflow'); const ta = $('f-prompt'), field = ta.closest('.wk-field'); field.classList.remove('wk-hidden'); const lab = field.querySelector('label'); if (lab) { if (lab.dataset.orig === undefined) lab.dataset.orig = lab.textContent; lab.textContent = mode === 'run_workflow' ? '工作流输入（每行一个「名称=值」）' : lab.dataset.orig; } if (ta.dataset.orig === undefined) ta.dataset.orig = ta.placeholder || ''; ta.placeholder = mode === 'run_workflow' ? workflowInputHint() : ta.dataset.orig; }
 function setEnabled(on) { $('f-enabled').setAttribute('aria-checked', String(on)); }
 function openEditor(a) {
   closeMenu(); closeTranscript();
   editing = a ? a.id : null; editorOpen = true; editorDirty = false;
   $('editor').hidden = false; $('editor-title').textContent = a ? `编辑「${a.name}」` : '新建自动化';
   $('editor-hint').textContent = a ? `revision ${a.revision ?? ''}` : '';
-  $('f-name').value = a?.name || ''; $('f-prompt').value = a?.prompt || ''; $('f-folder').value = a?.folder || '';
+  $('f-name').value = a?.name || ''; fieldMode = null; inputsText = inputsToText(a); promptText = a?.mode === 'run_workflow' && (a?.workflowInputs === undefined || a?.workflowInputs === null) ? '' : (a?.prompt || ''); $('f-prompt').value = ''; $('f-folder').value = a?.folder || '';
   $('f-mode').replaceChildren(...Object.entries(data.modes).map(([k, v]) => opt(k, v, (a?.mode || 'create_work_item') === k)));
   $('f-policy').replaceChildren(...Object.entries(data.policies).map(([k, v]) => opt(k, v, (a?.missedPolicy || 'run_latest') === k)));
   $('f-project').replaceChildren(opt('', '「自动化」项目（自动创建）', !a?.projectId), ...data.projects.map(p => opt(p.id, p.name, p.id === a?.projectId)));
@@ -325,7 +330,8 @@ $('save').addEventListener('click', async () => {
   const cur = editing ? data.automations.find(a => a.id === editing) : null;
   const mv = $('f-model').value; const [vendor, ...rest] = mv ? mv.split('|') : [];
   const model = mv ? { vendor, id: rest.join('|'), name: (data.models.find(m => m.vendor === vendor && m.id === rest.join('|'))?.name) || rest.join('|') } : null;
-  const input = { id: editing || undefined, expected_revision: cur?.revision, name: $('f-name').value, prompt: $('f-prompt').value, folder: $('f-folder').value.trim(), mode: $('f-mode').value, workflowId: $('f-workflow').value || null, projectId: $('f-project').value || null, model, schedule: scheduleFromForm(), endAt: $('f-end').value ? new Date($('f-end').value).toISOString() : null, missedPolicy: $('f-policy').value, timeoutMinutes: Number($('f-timeout').value), enabled: $('f-enabled').getAttribute('aria-checked') === 'true' };
+  stashField();
+  const input = { id: editing || undefined, expected_revision: cur?.revision, name: $('f-name').value, prompt: promptText, workflowInputs: $('f-mode').value === 'run_workflow' ? inputsText : null, folder: $('f-folder').value.trim(), mode: $('f-mode').value, workflowId: $('f-workflow').value || null, projectId: $('f-project').value || null, model, schedule: scheduleFromForm(), endAt: $('f-end').value ? new Date($('f-end').value).toISOString() : null, missedPolicy: $('f-policy').value, timeoutMinutes: Number($('f-timeout').value), enabled: $('f-enabled').getAttribute('aria-checked') === 'true' };
   const saved = await act('save', input, $('save'), '已保存；后台计划任务已同步。');
   if (saved) closeEditor(true);
 });

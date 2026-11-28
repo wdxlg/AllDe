@@ -97,8 +97,11 @@ function parseHotkey(text) {
   return { mods, vk };
 }
 
-/** Windows：PowerShell 内嵌 C# 调 RegisterHotKey，按一次输出一行 HOTKEY。 */
-function startGlobalHotkey(hotkey, onPress, onFail) {
+/** Windows：PowerShell 内嵌 C# 调 RegisterHotKey，按一次输出一行 HOTKEY。
+ *  hark-r5-hotkey-20261129: spawn 失败（helper / powershell.exe 不存在、被安全软件拦截、ENOENT/EACCES）是异步的 'error' 事件，
+ *  没有监听时会成为未捕获异常，直接弄崩扩展宿主。这里监听 'error'：helper 起不来就退回 PowerShell，两者都不行就以错误结束这次等待。
+ *  spawnImpl / helperPath 只给单元测试注入。 */
+export function startGlobalHotkey(hotkey, onPress, onFail, { spawnImpl = childWait.spawn, helperPath } = {}) {
   if (process.platform !== "win32") throw new Error("global_hotkey 目前只支持 Windows。");
   const { mods, vk } = parseHotkey(hotkey);
   const script = `
@@ -120,26 +123,41 @@ public static class OcHotkey {
 [OcHotkey]::Run(${mods}, ${vk})
 `;
   // OpenCode: native helper (same READY/FAIL/HOTKEY lines) instead of hidden PowerShell; PowerShell as the fallback.
-  const helper = ensureNativeHelperSync();
-  const encoded = helper ? "" : Buffer.from(script, "utf16le").toString("base64");
-  const child = helper
-    ? childWait.spawn(helper, ["hotkey", String(mods), String(vk)], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
-    : childWait.spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-  let buffer = "";
-  child.stdout.on("data", (chunk) => {
-    buffer += String(chunk);
-    let index;
-    while ((index = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, index).trim();
-      buffer = buffer.slice(index + 1);
-      if (line === "HOTKEY") onPress();
-      else if (line === "FAIL") onFail(`全局快捷键 ${hotkey} 注册失败，可能已被其他程序占用，换一个组合再试。`);
-    }
-  });
-  let stderr = "";
-  child.stderr.on("data", (chunk) => { stderr += String(chunk); });
-  child.on("exit", (code) => { if (code) onFail(`全局快捷键进程退出（${code}）：${stderr.slice(0, 300)}`); });
-  return () => { try { child.kill(); } catch { } };
+  let helper = null;
+  if (helperPath !== undefined) helper = helperPath; else { try { helper = ensureNativeHelperSync(); } catch { helper = null; } }
+  let child = null, stopped = false, failed = false;
+  const failOnce = (message) => { if (failed || stopped) return; failed = true; try { onFail(message); } catch { } };
+  const launch = (useHelper) => {
+    const exe = useHelper ? helper : "powershell.exe";
+    const args = useHelper ? ["hotkey", String(mods), String(vk)] : ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+    let c;
+    try { c = spawnImpl(exe, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); }
+    catch (error) { onSpawnError(useHelper, error); return; }
+    child = c;
+    let spawnFailed = false;
+    c.on("error", (error) => { spawnFailed = true; if (child === c) onSpawnError(useHelper, error); });
+    let buffer = "";
+    c.stdout?.on("data", (chunk) => {
+      buffer += String(chunk);
+      let index;
+      while ((index = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (line === "HOTKEY") { try { onPress(); } catch { } }
+        else if (line === "FAIL") failOnce(`全局快捷键 ${hotkey} 注册失败，可能已被其他程序占用，换一个组合再试。`);
+      }
+    });
+    let stderr = "";
+    c.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+    c.on("exit", (code) => { if (code && !spawnFailed && child === c) failOnce(`全局快捷键进程退出（${code}）：${stderr.slice(0, 300)}`); });
+  };
+  function onSpawnError(useHelper, error) {
+    if (stopped || failed) return;
+    if (useHelper) { child = null; launch(false); return; } // helper 不可用：退回 PowerShell
+    failOnce(`无法启动全局快捷键监听（${error?.code || error?.message || error}）：本机找不到可用的 OpenCode 原生助手或 PowerShell。可以改用 trigger=hotkey（在 OpenCode 里按 Ctrl+Alt+M）。`);
+  }
+  launch(!!helper);
+  return () => { stopped = true; try { child?.kill(); } catch { } };
 }
 
 /** 工具执行器：(args, cancellationToken, { workspaceRoot, stream, log }) → { text, isError } */
