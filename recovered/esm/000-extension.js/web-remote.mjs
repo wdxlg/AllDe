@@ -1144,7 +1144,8 @@ function ocCreateWebRemoteCore(deps) {
   /** hark-web-per-tunnel-20261128: 只让某一条隧道的网页登录失效，其他隧道不受影响 */
   function invalidateTunnelSessions(tunnel) {
     for (const [sid, s] of sessions) if ((s.tunnel || "") === tunnel) sessions.delete(sid);
-    for (const s of streams) { if (s && s.ocTunnel === tunnel) { try { s.end(); } catch {} streams.delete(s); } }
+    for (const s of [...streams]) { if (s && s.ocTunnel === tunnel) { try { s.end(); } catch {} streams.delete(s); } }
+    for (const t of [...terminals.values()]) if ((t.tunnel || "") === tunnel) { killTerminal(t); terminals.delete(t.id); for (const l of t.listeners) { try { l("exit", t.seq, t.exitCode ?? null); } catch {} } }
   }
   function invalidateSessions() {
     sessions.clear();
@@ -1154,7 +1155,14 @@ function ocCreateWebRemoteCore(deps) {
   }
 
   // hark-webacl
-  function sessBad(s) { return (deps.tunnel ? (s.tunnel || "") !== deps.tunnel() : false) || s.pwVersion !== deps.passwordVersion() || (!!s.acct && !(deps.access && deps.access.valid(s.acct, s.apv))); }
+  /* hark-web-tunnel-fix-20261129: 会话按它自己的隧道核对密码版本和访问账号；via 是请求/流所在的隧道（流在创建时记下），
+     定时器里没有请求上下文，不能再拿“当前模式”去比，否则非当前模式那条隧道的聊天会被踢回登录页。 */
+  function sessBad(s, via) {
+    const own = s.tunnel || "";
+    if (deps.tunnel && own !== (via !== void 0 ? via : deps.tunnel())) return true;
+    const check = () => s.pwVersion !== deps.passwordVersion() || (!!s.acct && !(deps.access && deps.access.valid(s.acct, s.apv)));
+    return own && deps.inTunnel ? deps.inTunnel(own, check) : check();
+  }
   function sessionOf(request) {
     const sid = ocWrParseCookies(request.headers.cookie)[OC_WR_COOKIE];
     if (!sid || !/^[A-Za-z0-9_-]{30,80}$/.test(sid)) return void 0;
@@ -1174,8 +1182,13 @@ function ocCreateWebRemoteCore(deps) {
     return list.filter((x) => t - x < OC_WR_FAIL_WINDOW_MS);
   }
 
+  /* hark-web-tunnel-fix-20261129: 登录失败计数按隧道分开——一条隧道被试密码，不锁其它隧道 */
+  const failKey = (ip) => (deps.tunnel ? deps.tunnel() : "") + "|" + ip;
+  const globalFailuresBy = new Map();
   function loginBlocked(ip) {
-    globalFailures = prune(globalFailures);
+    const gk = deps.tunnel ? deps.tunnel() : "";
+    globalFailures = prune(globalFailuresBy.get(gk) || []); globalFailuresBy.set(gk, globalFailures);
+    ip = failKey(ip);
     const mine = prune(failures.get(ip) || []);
     if (mine.length) failures.set(ip, mine); else failures.delete(ip);
     if (mine.length >= OC_WR_FAIL_PER_IP) return Math.ceil((mine[0] + OC_WR_FAIL_WINDOW_MS - now()) / 1e3);
@@ -1185,6 +1198,8 @@ function ocCreateWebRemoteCore(deps) {
 
   function recordFailure(ip) {
     const t = now();
+    globalFailures = globalFailuresBy.get(deps.tunnel ? deps.tunnel() : "") || []; globalFailuresBy.set(deps.tunnel ? deps.tunnel() : "", globalFailures);
+    ip = failKey(ip);
     failures.set(ip, [...prune(failures.get(ip) || []), t]);
     globalFailures.push(t);
     if (failures.size > 5e3) failures.delete(failures.keys().next().value);
@@ -1596,6 +1611,7 @@ function ocCreateWebRemoteCore(deps) {
     let running = false, again = false, lastTickAt = 0, lastApprovalsAt = 0;
     let lastLiveAt = 0, lastLive = "";
     const handle = { end: () => { if (!closed) { closed = true; clearTimeout(timer); try { response.end(); } catch {} } } };
+    handle.ocTunnel = deps.tunnel ? deps.tunnel() : ""; // hark-web-tunnel-fix-20261129
     handle.kick = () => {
       if (closed) return;
       if (running) { again = true; return; }
@@ -1617,7 +1633,7 @@ function ocCreateWebRemoteCore(deps) {
         if (ticks % 10 === 0) {
           const s = sid ? sessions.get(sid) : void 0;
           const t = now();
-          if (!s || sessBad(s) || t - s.created > OC_WR_ABSOLUTE_MS) {
+          if (!s || sessBad(s, handle.ocTunnel) || t - s.created > OC_WR_ABSOLUTE_MS) {
             write(`event: auth\ndata: {}\n\n`);
             handle.end();
             return;
@@ -1998,6 +2014,7 @@ function ocCreateWebRemoteCore(deps) {
     while (t.size > OC_WR_TERM_BUFFER && t.chunks.length > 1) t.size -= t.chunks.shift().data.length;
     for (const l of t.listeners) { try { l("data", t.seq, data); } catch {} }
   }
+  const termMine = (t) => !deps.tunnel || (t.tunnel || "") === deps.tunnel(); // hark-web-tunnel-fix-20261129: 终端按隧道分开
   async function createTerminal(body, opts = {}) {
     if (terminals.size >= OC_WR_MAX_TERMINALS) throw new OcWrHttpError(429, `最多同时开 ${OC_WR_MAX_TERMINALS} 个终端。`);
     const root = await resolveTarget(body.root, "");
@@ -2006,7 +2023,7 @@ function ocCreateWebRemoteCore(deps) {
     if (typeof opts.cwd === "string" && opts.cwd) { try { if (ocWrFs.statSync(opts.cwd).isDirectory()) cwd = opts.cwd; } catch {} }
     const cols = Math.max(20, Math.min(400, Number(body.cols) || 100)), rows = Math.max(5, Math.min(200, Number(body.rows) || 30));
     const id = ocWrCrypto.randomBytes(9).toString("base64url");
-    const t = { id, name: opts.name ? String(opts.name).slice(0, 80) : `${shell.name} ${++termSeq}`, shell: shell.name, cwd, chunks: [], seq: 0, size: 0, listeners: new Set(), exited: false, exitCode: void 0, pty: null, proc: null, created: now() };
+    const t = { id, name: opts.name ? String(opts.name).slice(0, 80) : `${shell.name} ${++termSeq}`, shell: shell.name, cwd, chunks: [], seq: 0, size: 0, listeners: new Set(), exited: false, exitCode: void 0, pty: null, proc: null, created: now(), tunnel: deps.tunnel ? deps.tunnel() : "" };
     let ptyMod = null;
     if (body.pipes !== true) { try { ptyMod = deps.pty?.() || null; } catch (e) { log(`node-pty unavailable: ${e instanceof Error ? e.message : String(e)}`); } }
     const env = { ...process.env, TERM: ptyMod ? "xterm-256color" : "dumb", COLORTERM: ptyMod ? "truecolor" : "", OPENCODE_WEB_TERMINAL: "1" };
@@ -2048,12 +2065,12 @@ function ocCreateWebRemoteCore(deps) {
     };
     const timer = setInterval(() => {
       const s = sid ? sessions.get(sid) : void 0;
-      if (!s || sessBad(s) || now() - s.created > OC_WR_ABSOLUTE_MS) { write(`event: auth\ndata: {}\n\n`); handle.end(); return; }
+      if (!s || sessBad(s, handle.ocTunnel) || now() - s.created > OC_WR_ABSOLUTE_MS) { write(`event: auth\ndata: {}\n\n`); handle.end(); return; }
       s.last = now();
       if (now() - lastWrite > 14e3) write(`event: ping\ndata: {}\n\n`);
     }, 7e3);
     timer.unref?.();
-    const handle = { end: () => { if (!closed) { finish(); try { response.end(); } catch {} } } };
+    const handle = { end: () => { if (!closed) { finish(); try { response.end(); } catch {} } }, ocTunnel: t.tunnel || "" };
     const finish = () => { closed = true; clearInterval(timer); t.listeners.delete(listener); streams.delete(handle); };
     streams.add(handle);
     request.on("close", finish);
@@ -2067,7 +2084,7 @@ function ocCreateWebRemoteCore(deps) {
   }
   async function apiTerminals(request, response, url2, method) {
     const rest = url2.pathname.slice("/web/api/terminals".length);
-    if ((rest === "" || rest === "/") && method === "GET") return sendJson(response, 200, { terminals: [...terminals.values()].map(termView), shell: (deps.shell?.() || ocWrDetectShell()).name });
+    if ((rest === "" || rest === "/") && method === "GET") return sendJson(response, 200, { terminals: [...terminals.values()].filter(termMine).map(termView), shell: (deps.shell?.() || ocWrDetectShell()).name });
     if ((rest === "" || rest === "/") && method === "POST") {
       checkCsrf(request);
       const t = await createTerminal(await readBody(request, 4096));
@@ -2076,7 +2093,7 @@ function ocCreateWebRemoteCore(deps) {
     const m = /^\/([A-Za-z0-9_-]{8,20})\/(stream|input|resize|kill)$/.exec(rest);
     if (!m) throw new OcWrHttpError(404, "未知接口。");
     const t = terminals.get(m[1]);
-    if (!t) throw new OcWrHttpError(404, "终端不存在（可能已关闭）。");
+    if (!t || !termMine(t)) throw new OcWrHttpError(404, "终端不存在（可能已关闭）。");
     if (m[2] === "stream" && method === "GET") return streamTerminal(request, response, t, url2);
     if (method !== "POST") throw new OcWrHttpError(405, "不支持的方法。");
     checkCsrf(request);
@@ -2490,7 +2507,7 @@ function ocCreateWebRemoteCore(deps) {
         log(`login failed from ${ip}`);
         throw new OcWrHttpError(401, "访问密码不对。");
       }
-      failures.delete(ip);
+      failures.delete(failKey(ip));
       const sid = ocWrCrypto.randomBytes(32).toString("base64url");
       const t = now();
       sessions.set(sid, { created: t, last: t, pwVersion: deps.passwordVersion(), ip, acct: acct ? acct.id : "", apv: acct ? Number(acct.pv) || 0 : 0, tunnel: deps.tunnel ? deps.tunnel() : "" });
@@ -3569,6 +3586,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
     getPassword: () => passwordFor(ocWrCur()),
     passwordVersion: () => ocWrPv.get(ocWrCur()) || passwordVersion,
     tunnel: () => ocWrCur(),
+    inTunnel: (t, fn) => ocWrAls.run(t, fn), // hark-web-tunnel-fix-20261129
     access: accessProxy,
     log: (m) => output2.appendLine(m),
     roots,

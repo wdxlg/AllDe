@@ -269,7 +269,9 @@ function loadSchedule(s) {
   setKind(kind);
 }
 function toLocalInput(iso) { if (!iso) return ''; const d = new Date(iso); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; }
-function syncMode() { const mode = $('f-mode').value; $('f-project-wrap').classList.toggle('wk-hidden', mode !== 'create_work_item'); $('f-workflow-wrap').classList.toggle('wk-hidden', mode !== 'run_workflow'); $('f-prompt').closest('.wk-field').classList.toggle('wk-hidden', mode === 'run_workflow'); }
+// hark-wf-inputs-20261129: 「运行一个工作流」时提示词框改作「工作流输入」（每行一个 名称=值），必填输入不再每次运行都失败
+function workflowInputHint() { const w = (data?.workflows || []).find(x => x.id === $('f-workflow').value); const list = w?.inputs || []; if (!w) return '先选择工作流；有输入参数时在这里按「名称=值」每行一个填写。'; if (!list.length) return '这个工作流没有输入参数，可以留空。'; return list.map(i => `${i.name}=${i.default || ''}${i.required ? '    ← 必填' : ''}${i.label && i.label !== i.name ? '（' + i.label + '）' : ''}`).join('\n'); }
+function syncMode() { const mode = $('f-mode').value; $('f-project-wrap').classList.toggle('wk-hidden', mode !== 'create_work_item'); $('f-workflow-wrap').classList.toggle('wk-hidden', mode !== 'run_workflow'); const ta = $('f-prompt'), field = ta.closest('.wk-field'); field.classList.remove('wk-hidden'); const lab = field.querySelector('label'); if (lab) { if (lab.dataset.orig === undefined) lab.dataset.orig = lab.textContent; lab.textContent = mode === 'run_workflow' ? '工作流输入（每行一个「名称=值」）' : lab.dataset.orig; } if (ta.dataset.orig === undefined) ta.dataset.orig = ta.placeholder || ''; ta.placeholder = mode === 'run_workflow' ? workflowInputHint() : ta.dataset.orig; }
 function setEnabled(on) { $('f-enabled').setAttribute('aria-checked', String(on)); }
 function openEditor(a) {
   closeMenu(); closeTranscript();
@@ -312,7 +314,7 @@ $('s-kind').addEventListener('keydown', e => {
 });
 for (const id of ['s-time', 's-interval', 's-cron', 's-tz', 'f-end']) $(id).addEventListener('input', schedulePreview);
 for (const id of ['f-name', 'f-prompt', 'f-folder', 'f-mode', 'f-workflow', 'f-project', 'f-model', 'f-end', 'f-timeout', 'f-policy', 's-time', 's-interval', 's-cron', 's-tz']) $(id).addEventListener('input', () => { editorDirty = true; });
-$('f-mode').addEventListener('change', syncMode);
+$('f-mode').addEventListener('change', syncMode); $('f-workflow').addEventListener('change', syncMode);
 $('f-enabled').addEventListener('click', () => { setEnabled($('f-enabled').getAttribute('aria-checked') !== 'true'); editorDirty = true; });
 $('new-automation').addEventListener('click', () => openEditor(null));
 $('cancel').addEventListener('click', () => closeEditor());

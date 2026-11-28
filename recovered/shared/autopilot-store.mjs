@@ -221,9 +221,22 @@ export class AutopilotStore {
 
   // ---------- planning ----------
   /** Planned instants in (cursor, now]; capped. */
-  missedTimes(a, nowMs = this.now(), cap = 500) {
+  missedTimes(a, nowMs = this.now(), cap = 500, latest = false) {
     const out = []; let cursor = Date.parse(a.state?.cursor || a.createdAt);
-    for (let i = 0; i < cap; i++) { const n = nextPlanned(a, cursor); if (n === null || n > nowMs) break; out.push(n); cursor = n; }
+    if (!latest) { for (let i = 0; i < cap; i++) { const n = nextPlanned(a, cursor); if (n === null || n > nowMs) break; out.push(n); cursor = n; } return out; }
+    /* hark-missed-latest-20261129: 关机很久时错过的时段可能超过 cap；原来只取前 cap 个，「最近一次」其实是很旧的时段，补跑后下一轮又跑一次。
+       latest 模式保留最近的 cap 个：超过 cap 时按平均间隔把游标跳到接近现在再继续数。 */
+    let jumped = false, skippedBefore = 0;
+    for (let i = 0; i < cap * 4 + 10; i++) {
+      const n = nextPlanned(a, cursor); if (n === null || n > nowMs) break;
+      out.push(n); cursor = n;
+      if (out.length > cap) { out.shift(); skippedBefore++; }
+      if (!jumped && out.length >= cap) {
+        const avg = (out[out.length - 1] - out[0]) / Math.max(1, out.length - 1), target = nowMs - avg * (cap - 1);
+        if (avg > 0 && target > cursor) { jumped = true; skippedBefore += out.length; out.length = 0; cursor = target - 1; }
+      }
+    }
+    if (skippedBefore) Object.defineProperty(out, 'skippedBefore', { value: skippedBefore, enumerable: false });
     return out;
   }
   /**
@@ -236,8 +249,8 @@ export class AutopilotStore {
     const recorded = this.terminalKeys();
     const out = [];
     for (const a of this.activeAutomations(nowMs)) {
-      const times = this.missedTimes(a, nowMs).filter(t => !recorded.has(runKey(a.id, t)));
-      const all = this.missedTimes(a, nowMs);
+      const all = this.missedTimes(a, nowMs, 500, true);
+      const times = all.filter(t => !recorded.has(runKey(a.id, t)));
       if (!all.length) continue;
       const cursor = all[all.length - 1];
       if (!times.length) { out.push({ automation: a, run: null, skip: [], cursor }); continue; }

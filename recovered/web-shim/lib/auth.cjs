@@ -66,6 +66,11 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	}
 	function accountByPassword(given, tunnel) { const g = norm(given); if (!g) { return null; } return accounts(tunnel).find((a) => norm(a.password) && safeEqual(g, norm(a.password))) || null; }
 	const isFull = (a) => !!a && Array.isArray(a.perms) && a.perms.includes('full');
+	// hark-web-tunnel-fix-20261129: a session signed in with a tunnel's access password ends when that tunnel's password changes
+	// (the desktop "regenerate password" button). pwh = hash of the password it signed in with; old sessions without pwh are kept.
+	const pwCache = new Map();
+	function currentPw(tunnel) { const t = Date.now(), c = pwCache.get(tunnel); if (c && t - c.at < 3000) { return c.v; } const v = desktopPassword(tunnel); pwCache.set(tunnel, { at: t, v }); return v; }
+	function passwordStillOk(s) { if (!s.pwh) { return true; } if (s.pwh === 'token') { return true; } const d = currentPw(s.tunnel || ''); return !d || sha(d) === s.pwh; }
 	function accountOk(s) { if (!s.acct) { return true; } const a = accounts(s.tunnel || '').find((x) => x.id === s.acct); return !!a && isFull(a) && (Number(a.pv) || 0) === (Number(s.apv) || 0); }
 	function passwordOk(given, tunnel) {
 		const g = norm(given);
@@ -93,14 +98,14 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		const k = sha(sid), s = sessions.get(k), t = Date.now();
 		if (!s) { return null; }
 		if ((s.tunnel || '') !== tunnelOf(req)) { return null; }
-		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s)) { sessions.delete(k); save(); return null; }
+		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s) || !passwordStillOk(s)) { sessions.delete(k); save(); return null; }
 		if (t - s.last > 60000) { s.last = t; save(); }
 		return s;
 	}
-	function issue(res, req, kind, acct) {
+	function issue(res, req, kind, acct, pwh) {
 		const sid = crypto.randomBytes(32).toString('base64url');
 		const t = Date.now();
-		sessions.set(sha(sid), { created: t, last: t, kind, ip: clientIp(req), acct: acct ? acct.id : '', apv: acct ? Number(acct.pv) || 0 : 0, tunnel: tunnelOf(req) });
+		sessions.set(sha(sid), { created: t, last: t, kind, ip: clientIp(req), acct: acct ? acct.id : '', apv: acct ? Number(acct.pv) || 0 : 0, tunnel: tunnelOf(req), ...(pwh ? { pwh } : {}) });
 		while (sessions.size > 200) { sessions.delete(sessions.keys().next().value); }
 		save();
 		const secure = req.socket.encrypted || (isTrustedProxy(req) && req.headers['x-forwarded-proto'] === 'https') ? '; Secure' : '';
@@ -109,6 +114,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		res.setHeader('Set-Cookie', prev ? [].concat(prev, c) : c);
 		log && log(`session issued (${kind}) for ${clientIp(req)}`);
 	}
+	// hark-web-tunnel-fix-20261129: failed sign-ins are counted per tunnel + client, so one tunnel's lockout does not lock the others
 	function blocked(ip) { const t = Date.now(); const l = (failures.get(ip) || []).filter(x => t - x < 10 * 60000); failures.set(ip, l); return l.length >= 8 ? Math.ceil((l[0] + 10 * 60000 - t) / 1000) : 0; }
 	function sameOrigin(req) {
 		const o = req.headers.origin;
@@ -123,17 +129,19 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	}
 	function logout(req) { const sid = parseCookies(req.headers.cookie)[COOKIE]; if (sid) { sessions.delete(sha(sid)); save(); } }
 	function login(req, res, given) {
-		const ip = clientIp(req);
-		const wait = blocked(ip);
+		const ip = clientIp(req), fk = tunnelOf(req) + '|' + ip;
+		const wait = blocked(fk);
 		if (wait) { return { status: 429, wait }; }
 		let acct = null;
 		if (!passwordOk(given, tunnelOf(req))) {
 			acct = accountByPassword(given, tunnelOf(req));
-			if (!acct) { failures.get(ip).push(Date.now()); log && log('login failed from ' + ip); return { status: 401 }; }
-			if (!isFull(acct)) { failures.delete(ip); log && log(`login from ${ip}: account ${acct.name} has no full-web permission`); return { status: 403, lite: true }; }
+			if (!acct) { failures.get(fk).push(Date.now()); log && log('login failed from ' + ip); return { status: 401 }; }
+			if (!isFull(acct)) { failures.delete(fk); log && log(`login from ${ip}: account ${acct.name} has no full-web permission`); return { status: 403, lite: true }; }
 		}
-		failures.delete(ip);
-		issue(res, req, acct ? 'account' : 'password', acct);
+		failures.delete(fk);
+		pwCache.delete(tunnelOf(req));
+		const g = norm(given);
+		issue(res, req, acct ? 'account' : 'password', acct, acct ? '' : (safeEqual(g, norm(token)) ? 'token' : sha(g)));
 		return { status: 200 };
 	}
 	return { check, login, logout, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: (req) => !!desktopPassword(tunnelOf(req)), tunnelOf, COOKIE };

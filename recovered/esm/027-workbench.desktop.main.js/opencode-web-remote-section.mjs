@@ -245,6 +245,7 @@ var OpenCodeWebRemoteSection = class {
     const set = OpenCodeWebRemoteSection.set;
     const s = this.state;
     const enabled = this.pendingEnabled ?? !!s?.enabled;
+    const tunnelName = { cloudflare: "Cloudflare 快速隧道", "cloudflare-named": "Cloudflare 命名隧道", ngrok: "ngrok", tailscale: "Tailscale" }[s?.tunnel] || (s?.tunnel ? String(s.tunnel) : "");
     const running = s?.bridgeState === "running";
     const temporary = s?.temporary === true;
     // 状态：未启用 / Bridge 未启动 / 无隧道 / 临时 / 已启用
@@ -260,16 +261,17 @@ var OpenCodeWebRemoteSection = class {
     set(this.badge, "title", this.error && !s ? this.error : temporary && enabled ? "临时模式：没有打开文件夹，网页端能聊天，文件页不可用" : "");
     set(this.switch, "aria-checked", String(enabled));
     set(this.switch, "disabled", !s || this.pendingEnabled !== void 0);
-    set(this.switch, "title", !s ? "正在读取网页端状态" : enabled ? "关闭网页端（所有已登录的网页会立即退出）" : "启用网页端");
+    set(this.switch, "title", !s ? "正在读取网页端状态" : enabled ? `关闭${tunnelName ? "「" + tunnelName + "」的" : ""}网页端（这条隧道上已登录的网页会立即退出）` : `启用${tunnelName ? "「" + tunnelName + "」的" : ""}网页端`);
     // 未启用（或还没读到状态）：锁定并折叠
     this.locked = !enabled;
     if (this.root.classList.contains("ocwr-locked") !== this.locked) this.root.classList.toggle("ocwr-locked", this.locked);
     if (this.locked && this.root.open) this.root.open = false;
-    let detail = "";
+    // hark-web-tunnel-fix-20261129: 网页端按隧道独立，卡片写明管的是哪条隧道（开关、密码、账号都只作用于这一条）
+    let detail = tunnelName ? `${tunnelName}` : "";
     if (s && enabled && running && s.publicUrl) {
       let host = s.publicUrl;
       try { host = new URL(s.publicUrl).host; } catch {}
-      detail = s.activeSessions ? `${host} · ${s.activeSessions} 个网页登录` : host;
+      detail = (tunnelName ? tunnelName + " · " : "") + (s.activeSessions ? `${host} · ${s.activeSessions} 个网页登录` : host);
     }
     set(this.summaryDetail, "text", detail);
     set(this.summaryDetail, "title", detail);
@@ -284,7 +286,7 @@ var OpenCodeWebRemoteSection = class {
     value(this.publicValue, s?.publicUrl, !running ? "—" : "未连接隧道");
     value(this.localValue, s?.localUrl, "—");
     const pw = s?.password || "";
-    if (this.confirmRegenerate) value(this.pwValue, "再点一次确认（网页登录会全部退出）", "", void 0, " ocwr-armed");
+    if (this.confirmRegenerate) value(this.pwValue, "再点一次确认（这条隧道的网页登录会全部退出）", "", void 0, " ocwr-armed");
     else value(this.pwValue, pw ? (this.showPassword ? pw : "•".repeat(12)) : "", "—", this.showPassword ? pw : "");
     set(this.copyPublic, "disabled", !s?.publicUrl);
     set(this.openPublic, "disabled", !s?.publicUrl);
@@ -297,7 +299,7 @@ var OpenCodeWebRemoteSection = class {
     set(this.eyeButton, "aria-label", this.showPassword ? "隐藏访问密码" : "显示访问密码");
     set(this.regenButton, "disabled", !s);
     set(this.regenButton, "class", this.confirmRegenerate ? "ocwr-icon ocwr-armed" : "ocwr-icon");
-    set(this.regenButton, "title", this.confirmRegenerate ? "确认重新生成访问密码" : "重新生成访问密码（所有已登录的网页都会退出）");
+    set(this.regenButton, "title", this.confirmRegenerate ? "确认重新生成访问密码" : `重新生成${tunnelName ? "「" + tunnelName + "」的" : ""}访问密码（这条隧道上已登录的网页都会退出）`);
     // 至多一行，只在用不了时出现
     const note = this.error ? this.error : this.note?.warn ? this.note.text : "";
     let hint = "", tunnel = false;

@@ -7,6 +7,15 @@ const OC_JOB_SPINNER_RE = /^[\s\u2800-\u28ff|/\\\-.·•○◐◓◑◒⠁-⣿]{
 const OC_JOB_BAR_RE = /^(?:.{0,60}?)(?:\[[=#>\-.\s]{6,}\]|[█▉▊▋▌▍▎▏▓▒░■□#=]{6,})(?:.{0,80})$/;
 const OC_JOB_PERCENT_RE = /^\s*(?:\S.{0,60}?\s)?\d{1,3}(?:\.\d+)?%(?:\s.{0,80})?$/;
 
+function ocJobProgressKind(line) {
+  const trimmed = String(line ?? "").trim();
+  if (!trimmed) return null;
+  if (OC_JOB_SPINNER_RE.test(trimmed) || OC_JOB_BAR_RE.test(line)) return "bar";
+  if (OC_JOB_PERCENT_RE.test(line) && line.length < 140) return "percent";
+  return null;
+}
+const ocJobProgressTemplate = (line) => String(line ?? "").trim().replace(/\d+(?:[.,]\d+)*/g, "#").replace(/\s+/g, " ");
+
 /** Collapse carriage-return redraws (keep what the terminal finally showed), drop spinner/progress-only lines and squash repeats. */
 function ocJobCleanOutput(text) {
   const value = typeof text === "string" ? text : String(text ?? "");
@@ -32,11 +41,15 @@ function ocJobCleanOutput(text) {
       changed = true;
     }
     const isLast = index === lines.length - 1;
-    const progress = !isLast && line.trim() && (OC_JOB_SPINNER_RE.test(line.trim()) || OC_JOB_BAR_RE.test(line) || OC_JOB_PERCENT_RE.test(line) && line.length < 140);
-    if (progress) {
+    const kind = ocJobProgressKind(line);
+    if (!isLast && kind) {
       // keep the last line of a progress run (the final state), drop the ones it replaced
-      const next = lines[index + 1] ?? "";
-      const nextIsProgress = next.trim() && (OC_JOB_SPINNER_RE.test(next.trim()) || OC_JOB_BAR_RE.test(next) || OC_JOB_PERCENT_RE.test(next) && next.length < 140);
+      let next = lines[index + 1] ?? "";
+      if (next.endsWith("\r")) next = next.slice(0, -1);
+      if (next.includes("\r")) { const parts = next.split("\r").filter((part) => part.length); next = parts.length ? parts[parts.length - 1] : ""; }
+      const nextKind = ocJobProgressKind(next);
+      // hark-percent-20261129: 只含百分比的行（覆盖率表、测试汇总等真实内容）只有和下一行同一模板（只差数字）时才算进度重绘
+      const nextIsProgress = !!nextKind && (kind === "bar" && nextKind === "bar" || ocJobProgressTemplate(line) === ocJobProgressTemplate(next));
       if (nextIsProgress) {
         flushRepeat();
         lastLine = void 0;
