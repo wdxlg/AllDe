@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN" data-kind="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#191a1b">
+<meta name="color-scheme" content="dark light">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OpenCode">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>OpenCode 网页端</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<!-- webui-parity-20261123：DOM 按 VS Code / OpenCode 工作台的真实结构和类名搭，登录后加载应用自带的 workbench.desktop.main.css（/web/vendor/），
+     app.css 只补 VS Code 在运行时用 JS 写的那部分样式（各区域背景、列表悬停/选中、尺寸）和网页端自己的布局。 -->
+<body class="oc-wr">
+<div id="app" class="booting">
+  <section id="login" class="login hidden">
+    <form id="login-form" class="login-card" autocomplete="off">
+      <img src="icon.svg" alt="" class="login-logo">
+      <h1>OpenCode 网页端</h1>
+      <p class="muted">输入电脑上 Bridge 页「网页端」里显示的访问密码。</p>
+      <input id="login-password" type="password" placeholder="访问密码" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+      <button type="submit" class="primary" id="login-submit">登录</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="main" class="monaco-workbench windows chromium vs-dark monaco-enable-motion hidden" role="application">
+    <!-- 标题栏：应用图标 + 菜单 | 命令中心（页面开关） | 布局开关 -->
+    <div class="part titlebar" id="titlebar" role="none">
+      <div class="titlebar-container has-center">
+        <div class="titlebar-drag-region"></div>
+        <div class="titlebar-left">
+          <a class="window-appicon" id="ws-icon" title="OpenCode"></a>
+          <div class="menubar" id="menubar" role="menubar"></div>
+        </div>
+        <div class="titlebar-center">
+          <div class="window-title">
+            <div class="command-center" id="command-center-host">
+              <div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" id="page-toggles" role="toolbar" aria-label="页面"></ul></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="titlebar-right">
+          <div class="action-toolbar-container">
+            <div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" role="toolbar">
+              <li class="action-item icon" role="button" aria-haspopup="true" aria-label="帐户"><a class="action-label codicon codicon-accounts-view-bar-icon" id="logout" role="button" tabindex="0" title="帐户（网页端）" aria-label="帐户"></a></li>
+              <li class="action-item icon" role="button" aria-haspopup="true" aria-label="管理"><a class="action-label codicon codicon-settings-view-bar-icon" id="manage" role="button" tabindex="0" title="管理" aria-label="管理"></a></li>
+            </ul></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="workbench" class="oc-wr-body">
+      <!-- 主侧边栏：activityBar.location = top，图标在侧栏顶部一排 -->
+      <div class="part sidebar left pane-composite-part" id="sidebar" role="none">
+        <div class="header-or-footer header">
+          <div class="composite-bar-container">
+            <div class="composite-bar">
+              <div class="monaco-action-bar">
+                <ul class="actions-container" id="activitybar" role="tablist" aria-label="活动栏">
+                  <li class="action-item icon" role="tab" data-view="explorer" title="资源管理器 (Ctrl+Shift+E)"><a class="action-label codicon codicon-explorer-view-icon" aria-label="资源管理器"></a><div class="active-item-indicator"></div></li>
+                  <li class="action-item icon" role="tab" data-view="search" title="搜索 (Ctrl+Shift+F)"><a class="action-label codicon codicon-search-view-icon" aria-label="搜索"></a><div class="active-item-indicator"></div></li>
+                  <li class="action-item icon" role="tab" data-view="git" title="源代码管理 (Ctrl+Shift+G)"><a class="action-label codicon codicon-source-control-view-icon" aria-label="源代码管理"></a><div class="badge hidden" id="git-badge"><div class="badge-content" id="git-count"></div></div><div class="active-item-indicator"></div></li>
+                  <li class="action-item icon" role="tab" data-view="run" title="运行和调试 (Ctrl+Shift+D)"><a class="action-label codicon codicon-run-view-icon" aria-label="运行和调试"></a><div class="active-item-indicator"></div></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="composite title" id="sidebar-title">
+          <div class="title-label"><h2 id="sidebar-title-text">资源管理器</h2></div>
+          <div class="title-actions"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" id="sidebar-actions"></ul></div></div></div>
+        </div>
+        <div class="content">
+          <!-- 资源管理器 -->
+          <div class="composite viewlet explorer-viewlet" id="view-explorer">
+            <div class="monaco-pane-view"><div class="split-view-container">
+              <div class="pane vertical expanded" id="explorer-pane">
+                <div class="pane-header expanded" id="explorer-header" tabindex="0" role="button" aria-expanded="true">
+                  <div class="codicon codicon-view-pane-container-expanded"></div>
+                  <h3 class="title" id="explorer-root-name">工作区</h3>
+                  <div class="actions"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container">
+                    <li class="action-item"><a class="action-label codicon codicon-new-file" id="ex-new-file" role="button" title="新建文件..." aria-label="新建文件"></a></li>
+                    <li class="action-item"><a class="action-label codicon codicon-new-folder" id="ex-new-folder" role="button" title="新建文件夹..." aria-label="新建文件夹"></a></li>
+                    <li class="action-item"><a class="action-label codicon codicon-refresh" id="ex-refresh" role="button" title="刷新资源管理器" aria-label="刷新"></a></li>
+                    <li class="action-item"><a class="action-label codicon codicon-collapse-all" id="ex-collapse" role="button" title="在资源管理器中折叠文件夹" aria-label="全部折叠"></a></li>
+                  </ul></div></div></div>
+                </div>
+                <div class="pane-body">
+                  <div id="root-row" class="oc-wr-root-row hidden"><select id="root-select" class="monaco-select-box" aria-label="工作区"></select></div>
+                  <div class="explorer-folders-view"><div class="monaco-list list_id_1 mouse-support" id="tree" tabindex="0" role="tree"></div></div>
+                </div>
+              </div>
+              <div class="pane vertical collapsed oc-wr-mini-pane" id="outline-pane">
+                <div class="pane-header" tabindex="0" role="button" aria-expanded="false" aria-label="大纲部分"><div class="codicon codicon-view-pane-container-collapsed"></div><h3 class="title">大纲</h3></div>
+                <div class="pane-body"><div class="oc-wr-empty" id="outline-body">活动编辑器无法提供大纲信息。</div></div>
+              </div>
+              <div class="pane vertical collapsed oc-wr-mini-pane" id="timeline-pane">
+                <div class="pane-header timeline-view" tabindex="0" role="button" aria-expanded="false" aria-label="时间线部分"><div class="codicon codicon-view-pane-container-collapsed"></div><h3 class="title">时间线</h3></div>
+                <div class="pane-body"><div class="oc-wr-empty" id="timeline-body">活动编辑器无法提供时间线信息。</div></div>
+              </div>
+            </div></div>
+          </div>
+          <!-- 搜索 -->
+          <div class="composite viewlet search-viewlet hidden" id="view-search">
+            <div class="search-view">
+              <form id="search-form" class="search-widgets-container" autocomplete="off">
+                <div class="search-widget">
+                  <div class="search-container input-box">
+                    <div class="monaco-findInput"><div class="monaco-inputbox idle">
+                      <div class="ibwrapper"><input id="search-q" class="input" type="text" placeholder="搜索" aria-label="搜索" spellcheck="false" autocapitalize="off" enterkeyhint="search"></div>
+                    </div>
+                    <div class="controls">
+                      <div class="monaco-custom-toggle codicon codicon-case-sensitive" id="search-case" role="checkbox" tabindex="0" title="区分大小写 (Alt+C)"></div>
+                      <div class="monaco-custom-toggle codicon codicon-whole-word" id="search-word" role="checkbox" tabindex="0" title="全字匹配 (Alt+W)"></div>
+                      <div class="monaco-custom-toggle codicon codicon-regex" id="search-regex" role="checkbox" tabindex="0" title="使用正则表达式 (Alt+R)"></div>
+                    </div></div>
+                  </div>
+                </div>
+                <div class="query-details more">
+                  <div class="file-types includes"><h4>包含的文件</h4><div class="monaco-inputbox idle"><div class="ibwrapper"><input id="search-include" class="input" type="text" placeholder="例如 *.ts, src/**/include" spellcheck="false" autocapitalize="off"></div></div></div>
+                  <div class="file-types excludes"><h4>排除的文件</h4><div class="monaco-inputbox idle"><div class="ibwrapper"><input id="search-exclude" class="input" type="text" placeholder="例如 *.min.js, dist" spellcheck="false" autocapitalize="off"></div></div></div>
+                </div>
+              </form>
+              <div class="messages text-search-provider-messages" id="search-msg"></div>
+              <div class="results show-file-icons"><div class="monaco-list list_id_2 mouse-support" id="search-results" tabindex="0" role="tree"></div></div>
+            </div>
+          </div>
+          <!-- 运行和调试（网页端只说明） -->
+          <div class="composite viewlet debug-viewlet hidden" id="view-run">
+            <div class="oc-dbg-view" id="run-body"></div>
+          </div>
+          <!-- 源代码管理 -->
+          <div class="composite viewlet scm-viewlet hidden" id="view-git">
+            <div class="scm-view show-file-icons">
+              <div class="scm-editor" id="scm-box">
+                <div class="scm-editor-container">
+                  <textarea id="git-message" class="oc-wr-scm-input" placeholder="消息(按 Ctrl+Enter 提交)" spellcheck="false" rows="1"></textarea>
+                </div>
+                <div class="scm-provider-actions"><div class="monaco-button-dropdown default-colors"><a class="monaco-button monaco-text-button default-colors" id="git-commit" role="button" tabindex="0"><span class="codicon codicon-check"></span><span>提交</span></a></div></div>
+                <div id="git-branch" class="oc-wr-scm-branch"></div>
+              </div>
+              <div class="monaco-list list_id_3 mouse-support" id="git-lists" tabindex="0" role="tree"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="monaco-sash vertical" id="sash-left" role="separator" aria-orientation="vertical"></div>
+
+      <div class="oc-wr-center" id="center">
+        <!-- 编辑器 -->
+        <div class="part editor" id="editor-area" role="main">
+          <div class="content">
+            <div class="grid-view-container">
+              <div class="editor-group-container active empty" id="editor-group">
+                <div class="title tabs show-file-icons" id="editor-title">
+                  <div class="tabs-and-actions-container tabs-border-bottom">
+                    <div class="monaco-scrollable-element"><div class="tabs-container" id="tabs" role="tablist"></div></div>
+                    <div class="editor-actions"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" id="editor-actions"></ul></div></div></div>
+                  </div>
+                  <div class="tabs-breadcrumbs"><div class="breadcrumbs-control hidden" id="breadcrumbs"></div></div>
+                </div>
+                <div class="editor-container" id="editor-host"></div>
+                <div class="editor-group-watermark-wrapper" id="welcome">
+                  <div class="editor-group-watermark">
+                    <div class="letterpress"></div>
+                    <div class="shortcuts"><div class="watermark-box" id="watermark-list"></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="monaco-sash horizontal" id="sash-panel" role="separator" aria-orientation="horizontal"></div>
+        <!-- 面板 -->
+        <div class="part panel bottom pane-composite-part" id="panel" role="none">
+          <div class="composite title has-composite-bar">
+            <div class="composite-bar-container"><div class="composite-bar"><div class="monaco-action-bar"><ul class="actions-container" role="tablist" id="panel-tabs">
+              <li class="action-item" role="tab" data-panel="problems"><a class="action-label">问题</a><div class="badge hidden" id="problems-badge"><div class="badge-content" id="problems-count"></div></div><div class="active-item-indicator"></div></li>
+              <li class="action-item" role="tab" data-panel="output"><a class="action-label">输出</a><div class="active-item-indicator"></div></li>
+              <li class="action-item" role="tab" data-panel="debug"><a class="action-label" title="调试控制台 (Ctrl+Shift+Y)">调试控制台</a><div class="active-item-indicator"></div></li>
+              <li class="action-item checked" role="tab" data-panel="terminal"><a class="action-label">终端</a><div class="active-item-indicator"></div></li>
+              <li class="action-item" role="tab" data-panel="ports"><a class="action-label">端口</a><div class="active-item-indicator"></div></li>
+            </ul></div></div></div>
+            <div class="title-actions"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container">
+              <li class="action-item select-container hidden" id="term-select-item"><select id="term-select" class="monaco-select-box" aria-label="终端"></select></li>
+              <li class="action-item"><a class="action-label codicon codicon-add" id="term-new" role="button" title="新建终端 (Ctrl+Shift+`)" aria-label="新建终端"></a></li>
+              <li class="action-item"><a class="action-label codicon codicon-trash" id="term-kill" role="button" title="终止终端" aria-label="终止终端"></a></li>
+              <li class="action-item hidden" id="debug-clear-item"><a class="action-label codicon codicon-clear-all" id="debug-clear" role="button" title="清除控制台" aria-label="清除控制台"></a></li>
+              <li class="action-item hidden" id="output-clear-item"><a class="action-label codicon codicon-clear-all" id="output-clear" role="button" title="清除输出" aria-label="清除输出"></a></li>
+              <li class="action-item"><a class="action-label codicon codicon-chevron-up" id="panel-max" role="button" title="最大化面板大小" aria-label="最大化面板"></a></li>
+              <li class="action-item"><a class="action-label codicon codicon-close" id="panel-close" role="button" title="隐藏面板" aria-label="隐藏面板"></a></li>
+            </ul></div></div></div>
+          </div>
+          <div class="content">
+            <div id="panel-terminal" class="terminal-outer-container"><div id="term-host" class="terminal-wrapper"></div><div id="term-empty" class="oc-wr-empty">点击 ＋ 新建终端。</div></div>
+            <div id="panel-output" class="oc-wr-output hidden" tabindex="0"></div>
+            <div id="panel-problems" class="oc-wr-problems hidden" tabindex="0"><div class="monaco-list mouse-support" role="tree" id="problems-list"></div></div>
+            <div id="panel-debug" class="oc-dbg-console hidden"><div id="debug-out" class="oc-dbg-out" tabindex="0"></div><div class="oc-dbg-repl"><span class="codicon codicon-chevron-right"></span><textarea id="debug-input" rows="1" spellcheck="false" placeholder="计算表达式（调试暂停时使用当前栈帧）"></textarea></div></div>
+            <div id="panel-ports" class="oc-wr-panel-msg hidden"><div class="oc-wr-empty">没有转发的端口</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="monaco-sash vertical" id="sash-right" role="separator" aria-orientation="vertical"></div>
+      <!-- 辅助侧边栏：Bridge 页 + 聊天（聊天标题栏没有 "..."） -->
+      <div class="part auxiliarybar right pane-composite-part" id="chatbar" role="none">
+        <div class="header-or-footer header">
+          <div class="composite-bar-container"><div class="composite-bar"><div class="monaco-action-bar">
+            <ul class="actions-container" role="tablist" aria-label="辅助侧边栏" id="aux-tabs">
+              <li class="action-item icon checked" role="tab" data-aux="chat" title="聊天 (Ctrl+Alt+I)"><a class="action-label codicon codicon-chat-view-icon" aria-label="聊天"></a><div class="badge hidden" id="chat-badge"><div class="badge-content" id="m-chat-count"></div></div><div class="active-item-indicator"></div></li>
+              <li class="action-item icon" role="tab" data-aux="bridge" title="Bridge"><a class="action-label codicon codicon-radio-tower" aria-label="Bridge"></a><div class="active-item-indicator"></div></li>
+            </ul>
+          </div></div></div>
+        </div>
+        <div class="content oc-wr-aux-content">
+          <!-- 任务（和电脑上的聊天 / Bridge 两个视图顶部同一块 .oc-bridge-page-shelf） -->
+          <div class="opencode-bridge-mode oc-wr-shelf-host" id="task-shelf-host"><div class="oc-bridge-page-shelf opencode-unified-tasks" id="task-shelf"></div></div>
+          <div class="composite oc-wr-bridge-page hidden" id="bridge-page"></div>
+          <div class="composite chat-viewpane" id="chat-view">
+            <!-- 对话标题行（打开某个对话时显示；没打开时下面是对话列表，和电脑上一样） -->
+            <div class="oc-wr-chat-header" id="aux-title">
+              <a class="action-label codicon codicon-arrow-left" id="chat-back" role="button" tabindex="0" title="返回对话列表" aria-label="返回对话列表"></a>
+              <h2 id="aux-title-text"><span id="chat-status" class="oc-wr-status-dot"></span><span class="oc-wr-chat-title" id="chat-title"></span><span class="oc-wr-chat-sub" id="chat-sub"></span></h2>
+              <div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" id="chat-actions">
+                <li class="action-item"><a class="action-label codicon codicon-add" id="new-chat" role="button" tabindex="0" title="新建聊天" aria-label="新建聊天"></a></li>
+                <li class="action-item"><a class="action-label codicon codicon-history" id="chat-history" role="button" tabindex="0" title="显示聊天记录" aria-label="显示聊天记录"></a></li>
+              </ul></div></div>
+            </div>
+            <!-- 原生聊天部件结构：.interactive-session > .interactive-list(+ .chat-scroll-down) + .interactive-input-part -->
+            <div class="interactive-session" id="chat-session">
+              <div id="chat-list" class="oc-wr-chat-sessions hidden"></div>
+              <div class="interactive-list">
+                <div class="monaco-list list_id_chat mouse-support" role="list" aria-label="聊天">
+                  <div class="monaco-scrollable-element" id="chat-scroll">
+                    <div class="monaco-list-rows" id="chat-body"></div>
+                    <div class="monaco-list-row oc-wr-approval-row hidden" id="approvals" role="listitem" aria-live="polite"></div>
+                  </div>
+                </div>
+                <a id="jump-bottom" class="monaco-button monaco-text-button chat-scroll-down oc-wr-bare" role="button" tabindex="0" title="滚动到底部" aria-label="滚动到底部"><span class="codicon codicon-chevron-down"></span></a>
+              </div>
+              <div class="interactive-input-part" id="composer-part">
+                <form id="composer" class="interactive-input-and-side-toolbar">
+                  <div class="chat-input-container" id="composer-box">
+                    <div class="chat-editor-container"><div class="interactive-input-editor"><textarea id="composer-input" rows="1" placeholder="描述要构建的内容" enterkeyhint="send" aria-label="聊天输入"></textarea></div></div>
+                    <div class="chat-input-toolbars">
+                      <div class="monaco-toolbar responsive chat-input-toolbar"><div class="monaco-action-bar"><ul class="actions-container" role="toolbar">
+                        <li class="action-item menu-entry"><a class="action-label codicon codicon-add-compact" id="composer-add" role="button" tabindex="0" title="添加上下文... (Ctrl+/)" aria-label="添加上下文..."></a></li>
+                        <li class="action-item chat-input-picker-item compact-picker"><div class="action-label model-picker-split compact" role="group"><a class="model-picker-section model-picker-name oc-wr-model-picker" id="model-picker" role="button" tabindex="0" aria-haspopup="true" title="选择模型"><span class="codicon codicon-chat-model-provider-generic-compact"></span><span class="chat-input-picker-label" id="model-label">自动</span></a><a class="model-picker-section model-picker-config hidden" id="effort-picker" role="button" tabindex="0" aria-haspopup="true" aria-label="Thinking Effort" title="Thinking Effort"><span class="chat-input-picker-label" id="effort-label"></span></a></div><select id="model-select" class="hidden" aria-label="模型" tabindex="-1"></select></li>
+                        <li class="action-item chat-input-picker-item"><a class="oc-subagent-chip" id="subagent-chip" role="button" tabindex="0" aria-haspopup="menu" title="子智能体（在电脑上的 OpenCode 里设置）" aria-label="子智能体"><span class="codicon codicon-type-hierarchy-sub"></span><span class="oc-subagent-chip-label">子智能体</span><span class="codicon codicon-chevron-down"></span></a></li>
+                        <li class="action-item"><a class="action-label codicon codicon-toolbar-more" id="composer-more" role="button" tabindex="0" aria-haspopup="true" title="更多操作..." aria-label="更多操作..."></a></li>
+                      </ul></div></div>
+                      <div class="chat-execute-toolbar"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" role="toolbar">
+                        <li class="action-item menu-entry" id="mic-item"><a class="action-label codicon codicon-mic-compact" id="mic-btn" role="button" tabindex="0" title="听写（语音转文字）" aria-label="听写"></a></li>
+                        <li class="action-item hidden" id="stop-item"><a class="action-label codicon codicon-stop-circle" id="stop-btn" role="button" tabindex="0" title="取消 (Esc)" aria-label="取消"></a></li>
+                        <li class="action-item chat-submit-button"><a class="action-label codicon codicon-arrow-up-compact" id="send-btn" role="button" tabindex="0" title="发送 (Enter)" aria-label="发送"></a></li>
+                      </ul></div></div></div>
+                    </div>
+                  </div>
+                  <div class="chat-secondary-toolbar"><div class="oc-input-session-chips">
+                    <a class="oc-session-workspace-chip" id="ws-chip" role="button" tabindex="0" aria-haspopup="menu" title="当前对话的工作区"><span class="codicon codicon-folder"></span><span class="oc-ws-chip-label" id="ws-chip-label">工作区（默认）</span><span class="codicon codicon-chevron-down"></span></a>
+                    <a class="oc-sessions-permission" id="perm-chip" role="button" tabindex="0" aria-haspopup="menu" title="对话工具权限：每次询问" aria-label="权限"><span class="codicon codicon-shield"></span><span>权限</span><span class="codicon codicon-chevron-down"></span></a>
+                  </div></div>
+                </form>
+                <div id="composer-note" class="oc-wr-composer-note"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 状态栏 -->
+    <div class="part statusbar" id="statusbar" role="status">
+      <div class="left-items items-container">
+        <div class="statusbar-item left first-visible-item hidden" id="sb-branch-item"><a class="statusbar-item-label" id="sb-branch" role="button" tabindex="-1" title="源代码管理"><span class="codicon codicon-source-control"></span><span id="sb-branch-text">—</span></a></div>
+        <div class="statusbar-item left has-command" id="sb-problems-item"><a class="statusbar-item-label" id="sb-problems" role="button" tabindex="-1" title="没有问题"><span class="codicon codicon-error"></span> <span id="sb-err">0</span> <span class="codicon codicon-warning"></span> <span id="sb-warn">0</span></a></div>
+        <div class="statusbar-item left has-command" id="sb-ai-item"><a class="statusbar-item-label" id="sb-ai" role="button" tabindex="-1" title="AI 调度"><span class="codicon codicon-pulse"></span> <span id="sb-ai-text">AI 0 | 队列 0</span></a></div>
+        <div class="statusbar-item left" id="sb-remote-item"><a class="statusbar-item-label" id="sb-remote" role="button" tabindex="-1" title="网页端"><span id="conn" class="oc-wr-conn conn-idle" role="status" title="连接状态"><i></i><b id="conn-text"></b></span><span id="sb-remote-text">网页端</span></a></div>
+        <div class="statusbar-item left" id="sb-msg-item"><a class="statusbar-item-label" role="button" tabindex="-1"><span id="sb-msg"></span></a></div>
+      </div>
+      <div class="right-items items-container">
+        <div class="statusbar-item right hidden" id="sb-pos-item"><a class="statusbar-item-label" id="sb-pos" role="button" tabindex="-1" title="转到行/列 (Ctrl+G)"></a></div>
+        <div class="statusbar-item right hidden" id="sb-indent-item"><a class="statusbar-item-label" id="sb-indent" role="button" tabindex="-1" title="缩进"></a></div>
+        <div class="statusbar-item right hidden" id="sb-enc-item"><a class="statusbar-item-label" id="sb-enc" role="button" tabindex="-1" title="编码"></a></div>
+        <div class="statusbar-item right hidden" id="sb-eol-item"><a class="statusbar-item-label" id="sb-eol" role="button" tabindex="-1" title="行尾序列"></a></div>
+        <div class="statusbar-item right hidden" id="sb-lang-item"><a class="statusbar-item-label" id="sb-lang" role="button" tabindex="-1" title="语言模式"></a></div>
+        <div class="statusbar-item right hidden" id="sb-term-item"><a class="statusbar-item-label" id="sb-term" role="button" tabindex="-1" title="终端"></a></div>
+        <div class="statusbar-item right hidden" id="sb-model-item"><a class="statusbar-item-label" id="sb-model" role="button" tabindex="-1" title="聊天模型"></a></div>
+        <div class="statusbar-item right has-command" id="sb-tabai-item"><a class="statusbar-item-label" id="sb-tabai" role="button" tabindex="-1" title="AI 代码补全（在电脑上切换）"><span class="codicon codicon-sparkle"></span> Tab AI</a></div>
+        <div class="statusbar-item right last-visible-item"><a class="statusbar-item-label" id="sb-bell" role="button" tabindex="-1" title="通知"><span class="codicon codicon-bell"></span></a></div>
+      </div>
+    </div>
+
+    <!-- 手机：底部切换（同一套部件，单栏） -->
+    <nav id="mobilebar" class="oc-wr-mobilebar" aria-label="切换">
+      <div class="monaco-action-bar"><ul class="actions-container">
+        <li class="action-item icon" data-m="explorer"><a class="action-label codicon codicon-files"></a><span>文件</span></li>
+        <li class="action-item icon" data-m="search"><a class="action-label codicon codicon-search"></a><span>搜索</span></li>
+        <li class="action-item icon" data-m="git"><a class="action-label codicon codicon-source-control"></a><span>Git</span><div class="badge hidden" id="m-git-badge"><div class="badge-content" id="m-git-count"></div></div></li>
+        <li class="action-item icon" data-m="editor"><a class="action-label codicon codicon-code"></a><span>编辑器</span></li>
+        <li class="action-item icon" data-m="terminal"><a class="action-label codicon codicon-terminal"></a><span>终端</span></li>
+        <li class="action-item icon" data-m="chat"><a class="action-label codicon codicon-chat-sparkle"></a><span>聊天</span><div class="badge hidden" id="m-chat-badge"><div class="badge-content" id="m-chat-count2"></div></div></li>
+      </ul></div>
+    </nav>
+
+    <!-- 快速输入（Ctrl+P / Ctrl+Shift+P） -->
+    <div class="quick-input-widget show-file-icons hidden" id="quickinput" role="dialog" aria-label="快速输入">
+      <div class="quick-input-titlebar hidden"></div>
+      <div class="quick-input-header">
+        <div class="quick-input-and-message">
+          <div class="quick-input-filter">
+            <div class="quick-input-box"><div class="monaco-findInput"><div class="monaco-inputbox idle synthetic-focus"><div class="ibwrapper"><input id="qi-input" class="input" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" role="combobox" aria-label="快速输入"></div></div></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="quick-input-list" id="qi-list-host"><div class="monaco-list" id="qi-list" role="listbox"></div></div>
+    </div>
+
+    <!-- 右键菜单 / 菜单栏下拉（monaco-menu 结构） -->
+    <div class="context-view monaco-component hidden" id="ctxmenu" aria-hidden="true"></div>
+    <div id="toast" class="oc-wr-toast hidden" role="status"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

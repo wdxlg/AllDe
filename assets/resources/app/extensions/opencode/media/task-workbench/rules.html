@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>规则中心</title>
+<link rel="stylesheet" href="automation.css">
+</head>
+<body class="rules-page rv">
+<header class="rv-bar">
+  <span class="rv-title">规则中心</span>
+  <span class="rv-grow"></span>
+  <button id="add-workspace" class="rv-icon" data-icon="folder" title="添加工作区" aria-label="添加工作区"></button>
+  <button id="refresh" class="rv-icon" data-icon="refresh" title="刷新" aria-label="刷新"></button>
+  <button id="export-rules" class="rv-icon" data-icon="export" title="导出规则" aria-label="导出规则"></button>
+</header>
+<main class="rv-main">
+  <section class="rv-view" data-view="groups">
+    <aside class="rv-side" aria-label="规则">
+      <div class="rv-side-head"><span>规则组</span><button id="new-group" class="rv-icon" data-icon="add" title="新建规则组" aria-label="新建规则组"></button></div>
+      <div id="group-list" class="rv-list"></div>
+      <div class="rv-side-head"><span>使用</span></div>
+      <div id="apply-list" class="rv-list"></div>
+      <div class="rv-side-head"><span>人设</span><button id="new-persona" class="rv-icon" data-icon="add" title="新建人设" aria-label="新建人设"></button></div>
+      <div id="persona-list" class="rv-list"></div>
+    </aside>
+    <div id="persona-editor" class="rv-editor" hidden>
+      <div class="rv-editor-head">
+        <input id="persona-name" class="rv-name" maxlength="80" placeholder="人设名称" aria-label="人设名称">
+        <span id="persona-badges" class="rv-badges"></span>
+        <span class="rv-grow"></span>
+        <button id="copy-persona" class="rv-icon" data-icon="copy" title="复制为新人设" aria-label="复制为新人设"></button>
+        <button id="delete-persona" class="rv-icon" data-icon="trash" title="删除人设" aria-label="删除人设"></button>
+      </div>
+      <textarea id="persona-text" class="rv-code" rows="26" spellcheck="false" aria-label="人设正文（系统提示词）"></textarea>
+    </div>
+    <div id="rules-editor" class="rv-editor">
+      <div class="rv-editor-head">
+        <input id="scope-title" class="rv-name" maxlength="80" placeholder="规则组名称" aria-label="规则组名称">
+        <span id="group-badges" class="rv-badges"></span>
+        <span class="rv-grow"></span>
+        <button id="delete-group" class="rv-icon" data-icon="trash" title="删除规则组" aria-label="删除规则组"></button>
+      </div>
+      <p id="scope-hint" class="hint"></p>
+      <div id="rule-list" class="rule-list"></div>
+      <button id="add-rule" class="rv-ghost rv-add" data-icon="add">添加规则</button>
+      <div id="general-section" hidden>
+        <div class="rv-section-head"><span>通用规则</span></div>
+        <div id="general-list" class="layer-list"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="rv-foot">
+  <span id="feedback" class="rv-status" role="status" aria-live="polite"></span>
+  <button id="discard-group" class="rv-ghost" hidden>放弃</button>
+  <button id="save-group" class="rv-primary" hidden title="Ctrl+S">保存</button>
+  <button id="discard" class="rv-ghost" hidden>放弃</button>
+  <button id="save" class="rv-primary" hidden title="Ctrl+S">保存</button>
+</footer>
+<script src="rules.js"></script>
+</body>
+</html>

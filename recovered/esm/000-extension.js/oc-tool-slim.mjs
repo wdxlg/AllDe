@@ -1,0 +1,152 @@
+// meow-borrow-20261125 item2: slim the Bridge MCP tool list (idea from MeowCode's README; own code).
+// Every tool name and every parameter (with its type, enum, bounds and required list) is kept; only prose is cut,
+// in tiers, until the whole list fits a token budget. Core tools keep the most text.
+
+const OC_SLIM_CORE_TOOLS = new Set([
+  "start", "set_todos", "update_plan", "run_command", "get_command_output", "send_command_input", "cancel_command", "wait",
+  "read_files", "apply_patch", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "bridge_ask_user", "present_files"
+]);
+
+/** Tokenizer-free estimate, calibrated on the real Bridge tool list: within about ±5% of the o200k/cl100k count. */
+function ocSlimTokens(text) {
+  const value = typeof text === "string" ? text : JSON.stringify(text ?? "");
+  let total = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 127) {
+      if (code === 32 || code === 9 || code === 10 || code === 13) total += 0.15;
+      else if (code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122) total += 0.2;
+      else total += 0.3;
+    } else if (code >= 0x3000 && code <= 0x9fff || code >= 0xff00 && code <= 0xffef) total += 0.8;
+    else total += 0.6;
+  }
+  return Math.ceil(total);
+}
+
+/** First sentence(s) of a description, at most maxChars; never mid-word when avoidable. */
+function ocSlimText(text, maxChars) {
+  const value = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (maxChars <= 0) return "";
+  if (value.length <= maxChars) return value;
+  const window = value.slice(0, maxChars + 1);
+  let cut = -1;
+  const re = /[.!?。！？；;](?=\s|$)|[。！？；]/g;
+  let match;
+  while ((match = re.exec(window)) !== null) {
+    if (match.index + 1 <= maxChars) cut = match.index + 1;
+  }
+  if (cut >= Math.min(40, Math.floor(maxChars * 0.4))) return value.slice(0, cut).trim();
+  const space = window.lastIndexOf(" ", maxChars - 1);
+  const end = space >= Math.floor(maxChars * 0.6) ? space : maxChars - 1;
+  return `${value.slice(0, end).trim()}…`;
+}
+
+const OC_SLIM_LEVELS = [
+  // description chars for core / other tools, parameter description chars (required / optional), title, annotations,
+  // bare = drop validation-only keywords, requiredOnly = non-core tools list only their required parameters
+  { core: 600, other: 220, req: 140, opt: 100, title: true, annotations: "full" },
+  { core: 320, other: 110, req: 80, opt: 50, title: false, annotations: "hints" },
+  { core: 200, other: 70, req: 50, opt: 0, title: false, annotations: "hints" },
+  { core: 200, other: 70, req: 50, opt: 0, title: false, annotations: "hints", bare: true },
+  { core: 200, other: 60, req: 40, opt: 0, title: false, annotations: "hints", bare: true, requiredOnly: true },
+  { core: 120, other: 40, req: 0, opt: 0, title: false, annotations: "none", bare: true, requiredOnly: true },
+  { core: 60, other: 0, req: 0, opt: 0, title: false, annotations: "none", bare: true, requiredOnly: true }
+];
+const OC_SLIM_VALIDATION_KEYS = new Set(["minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "default", "pattern", "format", "minItems", "maxItems", "uniqueItems", "additionalProperties", "minProperties", "maxProperties", "propertyNames", "$schema"]);
+
+function ocSlimSchemaNode(node, level, required, requiredOnly = false) {
+  if (!node || typeof node !== "object") return node;
+  if (Array.isArray(node)) return node.map((item) => ocSlimSchemaNode(item, level, false));
+  const out = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "title" || key === "examples" || key === "$comment" || key === "markdownDescription") continue;
+    if (level.bare && OC_SLIM_VALIDATION_KEYS.has(key)) continue;
+    if (key === "description") {
+      const max = required ? level.req : level.opt;
+      const short = ocSlimText(value, max);
+      if (short) out.description = short;
+      continue;
+    }
+    if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
+      const req = new Set(Array.isArray(node.required) ? node.required : []);
+      out.properties = {};
+      for (const [name, child] of Object.entries(value)) {
+        if (requiredOnly && !req.has(name)) continue;
+        out.properties[name] = ocSlimSchemaNode(child, level, req.has(name));
+      }
+      continue;
+    }
+    if (key === "items" || key === "additionalProperties" && value && typeof value === "object") {
+      out[key] = ocSlimSchemaNode(value, level, required);
+      continue;
+    }
+    if (key === "anyOf" || key === "oneOf" || key === "allOf") {
+      out[key] = Array.isArray(value) ? value.map((item) => ocSlimSchemaNode(item, level, required)) : value;
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function ocSlimAnnotations(annotations, mode) {
+  if (!annotations || typeof annotations !== "object" || mode === "none") return void 0;
+  if (mode === "full") return annotations;
+  const out = {};
+  for (const key of ["readOnlyHint", "destructiveHint"]) if (typeof annotations[key] === "boolean") out[key] = annotations[key];
+  return Object.keys(out).length ? out : void 0;
+}
+
+/** Sentences of a description (keeps the terminator). */
+function ocSlimSentences(text) {
+  return String(text ?? "").replace(/\s+/g, " ").trim().match(/[^.!?。！？；;]+(?:[.!?。！？；;]+(?=\s|$)|[。！？；]|$)\s*/g) ?? [];
+}
+
+/** Sentences repeated across several tools (shared preambles such as task-card or path-scope boilerplate). */
+function ocSlimBoilerplate(tools, minTools = 3) {
+  const counts = new Map();
+  for (const tool of tools) {
+    for (const sentence of new Set(ocSlimSentences(tool.description).map((item) => item.trim()).filter((item) => item.length >= 30))) counts.set(sentence, (counts.get(sentence) ?? 0) + 1);
+  }
+  return new Set([...counts].filter(([, count]) => count >= minTools).map(([sentence]) => sentence));
+}
+
+function ocSlimTool(tool, level, boilerplate) {
+  const core = OC_SLIM_CORE_TOOLS.has(tool.name);
+  const max = core ? level.core : level.other;
+  const own = boilerplate && boilerplate.size ? ocSlimSentences(tool.description).filter((sentence) => !boilerplate.has(sentence.trim())).join("") : tool.description;
+  const description = ocSlimText(own || tool.description, max);
+  const out = { name: tool.name };
+  if (level.title && tool.title && tool.title !== tool.name) out.title = tool.title;
+  if (description) out.description = description;
+  out.inputSchema = ocSlimSchemaNode(tool.inputSchema ?? { type: "object", properties: {} }, level, false, level.requiredOnly === true && !core);
+  if (tool.outputSchema) out.outputSchema = tool.outputSchema;
+  const annotations = ocSlimAnnotations(tool.annotations, level.annotations);
+  if (annotations) out.annotations = annotations;
+  return out;
+}
+
+/**
+ * Slim a tools/list array to roughly budgetTokens. Returns the slimmed array plus before/after sizes.
+ * Tools and parameters are never dropped; when even the last tier is over budget the result says so.
+ */
+function ocSlimToolList(tools, options = {}) {
+  const list = Array.isArray(tools) ? tools.filter((tool) => tool && typeof tool.name === "string") : [];
+  const budget = Number.isFinite(options.budgetTokens) && options.budgetTokens > 0 ? options.budgetTokens : 8e3;
+  const beforeText = JSON.stringify(list);
+  const before = { chars: beforeText.length, tokens: ocSlimTokens(beforeText), tools: list.length };
+  let slimmed = list;
+  let after = before;
+  let levelIndex = -1;
+  const boilerplate = ocSlimBoilerplate(list);
+  for (let index = 0; index < OC_SLIM_LEVELS.length; index += 1) {
+    slimmed = list.map((tool) => ocSlimTool(tool, OC_SLIM_LEVELS[index], index > 0 ? boilerplate : null));
+    const text = JSON.stringify(slimmed);
+    after = { chars: text.length, tokens: ocSlimTokens(text), tools: slimmed.length };
+    levelIndex = index;
+    if (after.tokens <= budget) break;
+  }
+  return { tools: slimmed, level: levelIndex + 1, before, after, withinBudget: after.tokens <= budget, budgetTokens: budget, boilerplateSentences: boilerplate.size };
+}
+
+export { OC_SLIM_CORE_TOOLS, OC_SLIM_LEVELS, ocSlimTokens, ocSlimText, ocSlimSentences, ocSlimBoilerplate, ocSlimTool, ocSlimToolList };

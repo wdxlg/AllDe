@@ -1,0 +1,628 @@
+// native-helper.mjs — one small native helper for the Windows jobs OpenCode used to hand to hidden PowerShell
+// (taskbar overlay host, exit reaper and process sweeps, DPAPI, process lookup, global hotkey). Security suites such
+// as Huorong flag every hidden powershell.exe launch as a sensitive action and pop a dialog, so the work now runs
+// in a C# helper compiled once with the .NET Framework 4 csc.exe that ships with Windows (the same toolchain as the
+// sandbox launcher) and cached under %LOCALAPPDATA%\OpenCode\helper by source hash. Every caller keeps its old
+// PowerShell path as the fallback when the helper is missing or fails to build. OPENCODE_NO_NATIVE_HELPER=1 turns
+// the helper off. Shared by the main process and the extension host (same source => same cached exe).
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import crypto from 'crypto';
+import { execFile, execFileSync } from 'child_process';
+
+export const NATIVE_HELPER_SOURCE = String.raw`// OpenCode native helper: does the jobs OpenCode used to hand to hidden PowerShell (security suites such as
+// Huorong flag "hidden PowerShell" as a sensitive action). Compiled once with the .NET Framework csc that ships
+// with Windows and cached under %LOCALAPPDATA%\OpenCode\helper. Commands:
+//   overlay                 taskbar overlay host (stdin lines: "S\t<hwnd>\t<b64 description>\t<frames>" / "C\t<hwnd>")
+//   reaper <pid> <root>     after <pid> exits: end what that launch left behind (see module-0242)
+//   cleanup <pid> <dir>     after <pid> exits (<= 20 s): end every process whose executable is under <dir>
+//   exit-sweep <pid> <root> end the process trees of <pid>'s children, then orphans working inside <root>
+//   dpapi-protect           stdin base64 -> stdout base64 (CurrentUser)
+//   dpapi-unprotect         stdin lines "cipher|entropy" -> stdout lines "#<plain base64>" ("#" on failure)
+//   procinfo <pid>          {"CommandLine":...,"CreationDate":"/Date(ms)/"}
+//   hotkey <mods> <vk>      RegisterHotKey; prints READY or FAIL, then HOTKEY per press
+using System;
+using System.IO;
+using System.Text;
+using System.Drawing;
+using System.Threading;
+using System.Diagnostics;
+using System.Management;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
+static class OcNativeHelper
+{
+    static TextWriter Out;
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Out = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+        try
+        {
+            string cmd = args.Length > 0 ? args[0] : "";
+            switch (cmd)
+            {
+                case "--version": Out.WriteLine("opencode-native-helper 1"); return 0;
+                case "overlay": return Overlay();
+                case "reaper": return Reaper(int.Parse(args[1]), args[2]);
+                case "cleanup": return Cleanup(int.Parse(args[1]), args[2]);
+                case "exit-sweep": KillChildren(int.Parse(args[1])); OrphanSweep(args[2]); return 0;
+                case "dpapi-protect": return DpapiProtect();
+                case "dpapi-unprotect": return DpapiUnprotect();
+                case "procinfo": return ProcInfo(int.Parse(args[1]));
+                case "hotkey": return Hotkey(uint.Parse(args[1]), uint.Parse(args[2]));
+            }
+            Console.Error.WriteLine("unknown command");
+            return 2;
+        }
+        catch (Exception e)
+        {
+            try { Console.Error.WriteLine(e.Message); } catch { }
+            return 1;
+        }
+    }
+
+    static TextReader In() { return new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false)); }
+
+    // ---- taskbar overlay host ----
+    static int Overlay()
+    {
+        var input = In();
+        Out.WriteLine("ready");
+        while (true)
+        {
+            string line = input.ReadLine();
+            if (line == null) break;
+            string r;
+            try
+            {
+                string[] p = line.Split('\t');
+                if (p[0] == "S") r = OcTaskbarOverlay.Set(long.Parse(p[1]), Encoding.UTF8.GetString(Convert.FromBase64String(p[2])), p[3]);
+                else if (p[0] == "C") r = OcTaskbarOverlay.Clear(long.Parse(p[1]));
+                else r = "err unknown";
+            }
+            catch (Exception e) { r = "err " + e.Message; }
+            Out.WriteLine(r);
+        }
+        return 0;
+    }
+
+    // ---- processes ----
+    class P { public int Id; public int Parent; public string Name = ""; public string Exe; public string Cmd = ""; public DateTime Created = DateTime.MinValue; }
+
+    static List<P> Snapshot()
+    {
+        var list = new List<P>();
+        using (var searcher = new ManagementObjectSearcher("SELECT ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,CreationDate FROM Win32_Process"))
+        using (var results = searcher.Get())
+        {
+            foreach (ManagementObject o in results)
+            {
+                using (o)
+                {
+                    try
+                    {
+                        var p = new P();
+                        p.Id = Convert.ToInt32(o["ProcessId"]);
+                        p.Parent = Convert.ToInt32(o["ParentProcessId"]);
+                        p.Name = o["Name"] as string ?? "";
+                        p.Exe = o["ExecutablePath"] as string;
+                        p.Cmd = o["CommandLine"] as string ?? "";
+                        string cd = o["CreationDate"] as string;
+                        if (!string.IsNullOrEmpty(cd)) p.Created = ManagementDateTimeConverter.ToDateTime(cd);
+                        list.Add(p);
+                    }
+                    catch { }
+                }
+            }
+        }
+        return list;
+    }
+
+    static Dictionary<int, List<P>> Kids(List<P> all)
+    {
+        var kids = new Dictionary<int, List<P>>();
+        foreach (var x in all)
+        {
+            List<P> l;
+            if (!kids.TryGetValue(x.Parent, out l)) { l = new List<P>(); kids[x.Parent] = l; }
+            l.Add(x);
+        }
+        return kids;
+    }
+
+    static bool StartsWithI(string s, string prefix) { return s != null && s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase); }
+    static bool ContainsI(string s, string part) { return s != null && s.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0; }
+    static int SelfId() { return Process.GetCurrentProcess().Id; }
+
+    static void Kill(int id)
+    {
+        try { using (var p = Process.GetProcessById(id)) p.Kill(); } catch { }
+    }
+
+    // Like taskkill /T /F: the descendants first, then the process itself.
+    static void KillTree(int id, Dictionary<int, List<P>> kids, HashSet<int> seen, int self)
+    {
+        if (id == self || !seen.Add(id)) return;
+        List<P> l;
+        if (kids.TryGetValue(id, out l)) foreach (var c in l) KillTree(c.Id, kids, seen, self);
+        Kill(id);
+    }
+
+    static int Reaper(int mainPid, string rootArg)
+    {
+        string root = rootArg.TrimEnd('\\') + "\\";
+        int self = SelfId();
+        Process mainProc;
+        DateTime mainStart;
+        try { mainProc = Process.GetProcessById(mainPid); mainStart = mainProc.StartTime; } catch { return 0; }
+        try { mainProc.WaitForExit(); } catch { }
+        DateTime exitAt = DateTime.Now;
+        Thread.Sleep(4000);
+        for (int round = 0; round < 4; round++)
+        {
+            var all = Snapshot();
+            var kids = Kids(all);
+            // A newer OpenCode window (relaunch, or the user opened it again) and everything under it is left alone.
+            var protect = new HashSet<int>();
+            var pq = new Queue<int>();
+            foreach (var x in all)
+            {
+                if (x.Id != mainPid && StartsWithI(x.Exe, root) && string.Equals(x.Name, "OpenCode.exe", StringComparison.OrdinalIgnoreCase)
+                    && !ContainsI(x.Cmd, "--type=") && !ContainsI(x.Cmd, "--node-ipc") && !ContainsI(x.Cmd, "resources\\app") && !ContainsI(x.Cmd, "resources/app"))
+                {
+                    if (protect.Add(x.Id)) pq.Enqueue(x.Id);
+                }
+            }
+            while (pq.Count > 0)
+            {
+                List<P> l;
+                if (kids.TryGetValue(pq.Dequeue(), out l)) foreach (var c in l) if (protect.Add(c.Id)) pq.Enqueue(c.Id);
+            }
+            var hit = new HashSet<int>();
+            var q = new Queue<int>();
+            q.Enqueue(mainPid);
+            while (q.Count > 0)
+            {
+                List<P> l;
+                if (kids.TryGetValue(q.Dequeue(), out l))
+                    foreach (var c in l)
+                        if (c.Created >= mainStart.AddSeconds(-1) && c.Created <= exitAt && !protect.Contains(c.Id) && hit.Add(c.Id)) q.Enqueue(c.Id);
+            }
+            foreach (var x in all) if (StartsWithI(x.Exe, root) && x.Created <= exitAt && !protect.Contains(x.Id)) hit.Add(x.Id);
+            hit.Remove(self);
+            hit.Remove(mainPid);
+            if (hit.Count == 0) break;
+            foreach (int id in hit) Kill(id);
+            Thread.Sleep(1000);
+        }
+        return 0;
+    }
+
+    static int Cleanup(int pid, string dirArg)
+    {
+        DateTime ocStarted = DateTime.Now; // hark-firstopen-20261127: spare an OpenCode launched after closing began
+        string dir = dirArg.TrimEnd('\\') + "\\";
+        for (int i = 0; i < 80; i++)
+        {
+            try { using (var p = Process.GetProcessById(pid)) { if (p.HasExited) break; } } catch { break; }
+            Thread.Sleep(250);
+        }
+        int self = SelfId();
+        foreach (var x in Snapshot()) if (x.Id != pid && x.Id != self && StartsWithI(x.Exe, dir) && StartedBefore(x.Id, ocStarted)) Kill(x.Id);
+        return 0;
+    }
+
+    static bool StartedBefore(int id, DateTime t) { try { using (var p = Process.GetProcessById(id)) return p.StartTime <= t; } catch { return false; } }
+
+    static void KillChildren(int pid)
+    {
+        try
+        {
+            int self = SelfId();
+            var all = Snapshot();
+            var kids = Kids(all);
+            var seen = new HashSet<int>();
+            List<P> l;
+            if (kids.TryGetValue(pid, out l)) foreach (var c in l) KillTree(c.Id, kids, seen, self);
+        }
+        catch { }
+    }
+
+    // A console host or helper whose parent already died can keep its working directory inside the install
+    // (an orphaned conhost.exe held E:\opencode open for a day); end those so the folder can be moved.
+    static void OrphanSweep(string root)
+    {
+        try
+        {
+            int self = SelfId();
+            var alive = new HashSet<int>();
+            foreach (var p in Process.GetProcesses()) { alive.Add(p.Id); p.Dispose(); }
+            var all = Snapshot();
+            var kids = Kids(all);
+            var seen = new HashSet<int>();
+            foreach (var x in all)
+            {
+                if (x.Id == self || string.Equals(x.Name, "OpenCode.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(x.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase) || alive.Contains(x.Parent)) continue;
+                string cwd = Cwd(x.Id);
+                if (StartsWithI(cwd, root) || StartsWithI(x.Exe, root)) KillTree(x.Id, kids, seen, self);
+            }
+        }
+        catch { }
+    }
+
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int a, bool i, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, int n, out IntPtr r);
+    [DllImport("kernel32.dll")] static extern bool IsWow64Process(IntPtr h, out bool w);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int c, byte[] b, int n, out int r);
+
+    static string Cwd(int pid)
+    {
+        if (IntPtr.Size != 8) return null;
+        IntPtr h = OpenProcess(0x0410, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            bool w; IsWow64Process(h, out w); if (w) return null;
+            var pbi = new byte[48]; int rl; if (NtQueryInformationProcess(h, 0, pbi, 48, out rl) != 0) return null;
+            long peb = BitConverter.ToInt64(pbi, 8); var b8 = new byte[8]; IntPtr rd;
+            if (!ReadProcessMemory(h, new IntPtr(peb + 0x20), b8, 8, out rd)) return null;
+            long pp = BitConverter.ToInt64(b8, 0); var us = new byte[16];
+            if (!ReadProcessMemory(h, new IntPtr(pp + 0x38), us, 16, out rd)) return null;
+            int len = BitConverter.ToUInt16(us, 0); long buf = BitConverter.ToInt64(us, 8);
+            var s = new byte[len]; if (!ReadProcessMemory(h, new IntPtr(buf), s, len, out rd)) return null;
+            return Encoding.Unicode.GetString(s);
+        }
+        catch { return null; }
+        finally { CloseHandle(h); }
+    }
+
+    static int ProcInfo(int pid)
+    {
+        using (var searcher = new ManagementObjectSearcher("SELECT CommandLine,CreationDate FROM Win32_Process WHERE ProcessId=" + pid))
+        using (var results = searcher.Get())
+        {
+            foreach (ManagementObject o in results)
+            {
+                using (o)
+                {
+                    string cmd = o["CommandLine"] as string;
+                    string cd = o["CreationDate"] as string;
+                    string date = "null";
+                    if (!string.IsNullOrEmpty(cd))
+                    {
+                        long ms = (long)(ManagementDateTimeConverter.ToDateTime(cd).ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+                        date = "\"/Date(" + ms + ")/\"";
+                    }
+                    Out.WriteLine("{\"CommandLine\":" + (cmd == null ? "null" : Json(cmd)) + ",\"CreationDate\":" + date + "}");
+                    return 0;
+                }
+            }
+        }
+        Out.WriteLine("null");
+        return 3;
+    }
+
+    static string Json(string s)
+    {
+        var sb = new StringBuilder("\"");
+        foreach (char c in s)
+        {
+            if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+            else if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+            else sb.Append(c);
+        }
+        return sb.Append('"').ToString();
+    }
+
+    // ---- DPAPI (CurrentUser), same API PowerShell used, so existing data stays readable ----
+    static int DpapiProtect()
+    {
+        byte[] data = Convert.FromBase64String(In().ReadToEnd().Trim());
+        Out.Write(Convert.ToBase64String(ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser)));
+        return 0;
+    }
+
+    static int DpapiUnprotect()
+    {
+        foreach (string raw in In().ReadToEnd().Split('\n'))
+        {
+            string l = raw.Trim();
+            if (l.Length == 0) continue;
+            string r = "";
+            try
+            {
+                string[] p = l.Split('|');
+                byte[] entropy = p.Length > 1 && p[1].Length > 0 ? Encoding.UTF8.GetBytes(p[1]) : null;
+                r = Convert.ToBase64String(ProtectedData.Unprotect(Convert.FromBase64String(p[0]), entropy, DataProtectionScope.CurrentUser));
+            }
+            catch { r = ""; }
+            Out.WriteLine("#" + r);
+        }
+        return 0;
+    }
+
+    // ---- global hotkey ----
+    [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint m; public IntPtr w; public IntPtr l; public uint t; public int x; public int y; }
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern int GetMessage(out MSG msg, IntPtr h, uint a, uint b);
+
+    static int Hotkey(uint mods, uint vk)
+    {
+        if (!RegisterHotKey(IntPtr.Zero, 1, mods | 0x4000, vk)) { Out.WriteLine("FAIL"); return 0; }
+        Out.WriteLine("READY");
+        MSG msg;
+        while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) { if (msg.m == 0x0312) Out.WriteLine("HOTKEY"); }
+        return 0;
+    }
+}
+
+static class OcTaskbarOverlay
+{
+    const int SmCxSmIcon = 49;
+    static readonly int[] StandardOverlaySizes = { 16, 20, 24, 32 };
+    static ITaskbarList3 taskbarList;
+    static readonly Dictionary<long, Icon> liveIcons = new Dictionary<long, Icon>();
+
+    public static int PixelSize(long hwnd)
+    {
+        try
+        {
+            uint dpi = 0;
+            // Per-monitor aware thread, so the real monitor DPI is read even from a helper process.
+            try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
+            try
+            {
+                IntPtr monitor = MonitorFromWindow(new IntPtr(hwnd), 2);
+                uint dx, dy;
+                if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, 0, out dx, out dy) == 0) dpi = dx;
+            }
+            catch { dpi = 0; }
+            if (dpi == 0) { try { dpi = GetDpiForWindow(new IntPtr(hwnd)); } catch { dpi = 0; } }
+            if (dpi == 0) { try { dpi = GetDpiForSystem(); } catch { dpi = 0; } }
+            if (dpi > 0)
+            {
+                try { int scaled = GetSystemMetricsForDpi(SmCxSmIcon, dpi); if (scaled > 0) return Clamp(scaled); } catch { }
+            }
+            int sys = GetSystemMetrics(SmCxSmIcon);
+            if (sys > 0) return Clamp(sys);
+        }
+        catch { }
+        return 16;
+    }
+
+    public static string Set(long hwnd, string description, string framesSpec)
+    {
+        var frames = new Dictionary<int, byte[]>();
+        foreach (string part in framesSpec.Split(';'))
+        {
+            int eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            frames[int.Parse(part.Substring(0, eq))] = Convert.FromBase64String(part.Substring(eq + 1));
+        }
+        if (frames.Count == 0) return "err no-frames";
+        int target = PixelSize(hwnd);
+        int pick = -1;
+        if (frames.ContainsKey(target)) pick = target;
+        else
+        {
+            int above = int.MaxValue, largest = -1;
+            foreach (int k in frames.Keys) { if (k >= target && k < above) above = k; if (k > largest) largest = k; }
+            pick = above != int.MaxValue ? above : largest;
+        }
+        var order = new List<int> { pick };
+        foreach (int s in StandardOverlaySizes) if (!order.Contains(s) && frames.ContainsKey(s)) order.Add(s);
+
+        Icon icon;
+        using (var ico = BuildIconStream(order, frames)) icon = new Icon(ico, pick, pick);
+        int hr = Call(hwnd, icon.Handle, description ?? string.Empty);
+        Icon previous;
+        if (liveIcons.TryGetValue(hwnd, out previous) && previous != null) previous.Dispose();
+        liveIcons[hwnd] = icon;
+        return "ok target=" + target + " frame=" + pick + " hr=" + hr;
+    }
+
+    public static string Clear(long hwnd)
+    {
+        int hr = Call(hwnd, IntPtr.Zero, string.Empty);
+        Icon previous;
+        if (liveIcons.TryGetValue(hwnd, out previous) && previous != null) previous.Dispose();
+        liveIcons.Remove(hwnd);
+        return "ok clear hr=" + hr;
+    }
+
+    static int Call(long hwnd, IntPtr hIcon, string text)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                if (taskbarList == null)
+                {
+                    var instance = (ITaskbarList3)new TaskbarListComObject();
+                    if (instance.HrInit() < 0) return -1;
+                    taskbarList = instance;
+                }
+                int hr = taskbarList.SetOverlayIcon(new IntPtr(hwnd), hIcon, text);
+                if (hr == 0) return 0;
+                if (attempt == 1) return hr;
+            }
+            catch { if (attempt == 1) return -2; }
+            try { if (taskbarList != null) Marshal.FinalReleaseComObject(taskbarList); } catch { }
+            taskbarList = null;
+        }
+        return -3;
+    }
+
+    static MemoryStream BuildIconStream(List<int> order, Dictionary<int, byte[]> frames)
+    {
+        var ms = new MemoryStream();
+        var writer = new BinaryWriter(ms);
+        writer.Write((ushort)0);
+        writer.Write((ushort)1);
+        writer.Write((ushort)order.Count);
+        int dataOffset = 6 + order.Count * 16;
+        foreach (int size in order)
+        {
+            byte[] png = frames[size];
+            byte dim = size >= 256 ? (byte)0 : (byte)size;
+            writer.Write(dim);
+            writer.Write(dim);
+            writer.Write((byte)0);
+            writer.Write((byte)0);
+            writer.Write((ushort)1);
+            writer.Write((ushort)32);
+            writer.Write((uint)png.Length);
+            writer.Write((uint)dataOffset);
+            dataOffset += png.Length;
+        }
+        foreach (int size in order) writer.Write(frames[size]);
+        writer.Flush();
+        ms.Position = 0;
+        return ms;
+    }
+
+    static int Clamp(int size) { return size < 16 ? 16 : (size > 64 ? 64 : size); }
+
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int nIndex);
+    [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetDpiForSystem();
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [ComImport]
+    [Guid("56FDF344-FD6D-11d0-958A-006097C9A090")]
+    [ClassInterface(ClassInterfaceType.None)]
+    class TaskbarListComObject { }
+
+    [ComImport]
+    [Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ITaskbarList3
+    {
+        [PreserveSig] int HrInit();
+        [PreserveSig] int AddTab(IntPtr hwnd);
+        [PreserveSig] int DeleteTab(IntPtr hwnd);
+        [PreserveSig] int ActivateTab(IntPtr hwnd);
+        [PreserveSig] int SetActiveAlt(IntPtr hwnd);
+        [PreserveSig] int MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fFullscreen);
+        [PreserveSig] int SetProgressValue(IntPtr hwnd, ulong ullCompleted, ulong ullTotal);
+        [PreserveSig] int SetProgressState(IntPtr hwnd, int tbpFlags);
+        [PreserveSig] int RegisterTab(IntPtr hwndTab, IntPtr hwndMDI);
+        [PreserveSig] int UnregisterTab(IntPtr hwndTab);
+        [PreserveSig] int SetTabOrder(IntPtr hwndTab, IntPtr hwndInsertBefore);
+        [PreserveSig] int SetTabActive(IntPtr hwndTab, IntPtr hwndMDI, uint dwReserved);
+        [PreserveSig] int ThumbBarAddButtons(IntPtr hwnd, uint cButtons, IntPtr pButton);
+        [PreserveSig] int ThumbBarUpdateButtons(IntPtr hwnd, uint cButtons, IntPtr pButton);
+        [PreserveSig] int ThumbBarSetImageList(IntPtr hwnd, IntPtr himl);
+        [PreserveSig] int SetOverlayIcon(IntPtr hwnd, IntPtr hIcon, [MarshalAs(UnmanagedType.LPWStr)] string pszDescription);
+        [PreserveSig] int SetThumbnailTooltip(IntPtr hwnd, [MarshalAs(UnmanagedType.LPWStr)] string pszTip);
+        [PreserveSig] int SetThumbnailClip(IntPtr hwnd, IntPtr prcClip);
+    }
+}`;
+
+const helperHash = crypto.createHash('sha256').update(NATIVE_HELPER_SOURCE).digest('hex').slice(0, 12);
+const disabled = (env) => process.platform !== 'win32' || !!(env.OPENCODE_NO_NATIVE_HELPER || process.env.OPENCODE_NO_NATIVE_HELPER);
+let buildFailed = false;
+let pendingBuild = null;
+
+function localAppData(env) {
+  return env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+}
+
+export function nativeHelperPath(env = process.env) {
+  return path.join(localAppData(env), 'OpenCode', 'helper', `opencode-native-helper-${helperHash}.exe`);
+}
+
+function findCsc(env) {
+  const win = env.WINDIR || env.SystemRoot || 'C:\\Windows';
+  for (const p of [path.join(win, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'), path.join(win, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe')]) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+function prepareBuild(env) {
+  const exe = nativeHelperPath(env);
+  fs.mkdirSync(path.dirname(exe), { recursive: true });
+  const src = exe.replace(/\.exe$/i, '.cs');
+  fs.writeFileSync(src, NATIVE_HELPER_SOURCE, 'utf8');
+  const tmp = `${exe}.${process.pid}.${Date.now()}.tmp.exe`;
+  const args = ['/nologo', '/optimize+', '/target:winexe', '/platform:anycpu', '/r:System.Drawing.dll', '/r:System.Management.dll', '/r:System.Security.dll', `/out:${tmp}`, src];
+  return { exe, tmp, args };
+}
+
+function commitBuild(tmp, exe) {
+  try {
+    fs.renameSync(tmp, exe);
+  } catch (error) {
+    try { fs.unlinkSync(tmp); } catch {}
+    if (!fs.existsSync(exe)) throw error;
+  }
+  return exe;
+}
+
+/** The helper's path when it is already built, without building it. */
+export function nativeHelperIfReady(env = process.env) {
+  if (disabled(env)) return null;
+  const exe = nativeHelperPath(env);
+  return fs.existsSync(exe) ? exe : null;
+}
+
+/** Builds the helper synchronously when needed (about a second, once per helper version). */
+export function ensureNativeHelperSync(env = process.env) {
+  const ready = nativeHelperIfReady(env);
+  if (ready || disabled(env) || buildFailed) return ready;
+  let tmp;
+  try {
+    const csc = findCsc(env);
+    if (!csc) { buildFailed = true; return null; }
+    const job = prepareBuild(env);
+    tmp = job.tmp;
+    execFileSync(csc, job.args, { windowsHide: true, timeout: 60000, stdio: 'pipe' });
+    return commitBuild(job.tmp, job.exe);
+  } catch {
+    if (tmp) { try { fs.unlinkSync(tmp); } catch {} }
+    const exe = nativeHelperPath(env);
+    if (fs.existsSync(exe)) return exe;
+    buildFailed = true;
+    return null;
+  }
+}
+
+/** Same as ensureNativeHelperSync without blocking: resolves to the path, or null when it cannot be built. */
+export function ensureNativeHelper(env = process.env) {
+  const ready = nativeHelperIfReady(env);
+  if (ready || disabled(env) || buildFailed) return Promise.resolve(ready);
+  if (pendingBuild) return pendingBuild;
+  pendingBuild = new Promise((resolve) => {
+    const fail = () => {
+      const exe = nativeHelperPath(env);
+      if (fs.existsSync(exe)) return resolve(exe);
+      buildFailed = true;
+      resolve(null);
+    };
+    try {
+      const csc = findCsc(env);
+      if (!csc) return fail();
+      const job = prepareBuild(env);
+      execFile(csc, job.args, { windowsHide: true, timeout: 60000 }, (error) => {
+        if (error) {
+          try { fs.unlinkSync(job.tmp); } catch {}
+          return fail();
+        }
+        try { resolve(commitBuild(job.tmp, job.exe)); } catch { fail(); }
+      });
+    } catch {
+      fail();
+    }
+  }).finally(() => { pendingBuild = null; });
+  return pendingBuild;
+}

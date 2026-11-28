@@ -1,0 +1,135 @@
+// OpenCode web-shim: access control.
+// - Sign-in with the access token from <home>/web-shim.json, or with the desktop OpenCode "web remote"
+//   access password (read-only from opencode/data/user-data/User/globalStorage/state.vscdb), so the
+//   phone web UI and this page share one password.
+// - `?tkn=<token>` in a page URL signs in too (VS Code server style), then redirects without it.
+// - Direct loopback requests (no proxy headers, Host = localhost / 127.0.0.1 / ::1) are signed in
+//   automatically unless loopbackAutoLogin is false. Everything that arrives through another interface
+//   or a reverse proxy must sign in.
+// - The OpenCode web remote (bridge HTTP server, /web/ + tunnel) may proxy this page on its own origin. It
+//   proves itself with header x-oc-proxy = access token over loopback; such requests are never treated as
+//   direct loopback (they carry x-forwarded-for) and the client address for rate limiting is its x-oc-client-ip.
+// Sessions: random 256-bit ids in an HttpOnly SameSite=Strict cookie; only their SHA-256 is kept on
+// disk (<home>/sessions.json) so a restart does not sign phones out.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const COOKIE = 'oc_shim_sid';
+const MAX_AGE_MS = 30 * 24 * 3600 * 1000;
+const IDLE_MS = 7 * 24 * 3600 * 1000;
+const norm = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+function safeEqual(a, b) { const x = Buffer.from(sha(String(a))), y = Buffer.from(sha(String(b))); return crypto.timingSafeEqual(x, y); }
+function parseCookies(h) { const o = {}; for (const p of String(h || '').split(';')) { const i = p.indexOf('='); if (i > 0) { o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); } } return o; }
+const LOOP_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+function hostName(h) { h = String(h || '').toLowerCase(); if (h.startsWith('[')) { return h.slice(0, h.indexOf(']') + 1); } return h.split(':')[0]; }
+function isLoopbackAddr(a) { a = String(a || ''); return a === '::1' || a.startsWith('127.') || a.startsWith('::ffff:127.'); }
+
+function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
+	const file = path.join(home, 'sessions.json');
+	let sessions = new Map();
+	try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) { sessions.set(k, v); } } catch { }
+	let saveT = null;
+	const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { fs.writeFileSync(file, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 }); } catch { } }, 500); };
+	const failures = new Map(); // ip -> [times]
+
+	let sqlite;
+	function desktopPassword() {
+		const db0 = path.join(opencodeRoot, 'data', 'user-data', 'User', 'globalStorage', 'state.vscdb');
+		if (!fs.existsSync(db0)) { return ''; }
+		if (sqlite === undefined) { const w = process.emitWarning; process.emitWarning = () => { }; try { sqlite = require('node:sqlite'); } catch { sqlite = null; } finally { process.emitWarning = w; } }
+		if (!sqlite) { return ''; }
+		let db;
+		try {
+			db = new sqlite.DatabaseSync(db0, { readOnly: true });
+			const row = db.prepare('SELECT value FROM ItemTable WHERE key = ?').get('opencode.opencode');
+			const v = row && JSON.parse(String(row.value));
+			return norm(v && v['opencode.webRemote.password']);
+		} catch { return ''; } finally { try { db && db.close(); } catch { } }
+	}
+	// hark-webacl: extra access accounts (<opencode>/data/web-access.json, managed in the desktop web remote settings).
+	// Only an enabled account with the "full" permission gets the full web; others are told to use the lite web.
+	let accCache = null, accMt = -2;
+	function accounts() {
+		const f = path.join(opencodeRoot, 'data', 'web-access.json');
+		let st = null; try { st = fs.statSync(f); } catch { }
+		if (!st) { return []; }
+		if (st.mtimeMs !== accMt) { accMt = st.mtimeMs; try { accCache = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { accCache = null; } }
+		return accCache && Array.isArray(accCache.accounts) ? accCache.accounts.filter((a) => a && typeof a.id === 'string' && a.enabled !== false) : [];
+	}
+	function accountByPassword(given) { const g = norm(given); if (!g) { return null; } return accounts().find((a) => norm(a.password) && safeEqual(g, norm(a.password))) || null; }
+	const isFull = (a) => !!a && Array.isArray(a.perms) && a.perms.includes('full');
+	function accountOk(s) { if (!s.acct) { return true; } const a = accounts().find((x) => x.id === s.acct); return !!a && isFull(a) && (Number(a.pv) || 0) === (Number(s.apv) || 0); }
+	function passwordOk(given) {
+		const g = norm(given);
+		if (!g) { return false; }
+		if (safeEqual(g, norm(token))) { return true; }
+		const d = desktopPassword();
+		return !!d && safeEqual(g, d);
+	}
+	function isTrustedProxy(req) {
+		const v = req.headers['x-oc-proxy'];
+		return !!v && typeof v === 'string' && isLoopbackAddr(req.socket.remoteAddress) && safeEqual(v, token);
+	}
+	function clientIp(req) {
+		if (isTrustedProxy(req)) { const x = String(req.headers['x-oc-client-ip'] || '').trim(); if (x) { return x; } }
+		return req.socket.remoteAddress;
+	}
+	function isDirectLoopback(req) {
+		if (!isLoopbackAddr(req.socket.remoteAddress)) { return false; }
+		for (const h of ['x-forwarded-for', 'forwarded', 'x-real-ip', 'x-forwarded-host', 'tailscale-user-login', 'cf-connecting-ip']) { if (req.headers[h]) { return false; } }
+		return LOOP_HOSTS.has(hostName(req.headers.host));
+	}
+	function sessionOf(req) {
+		const sid = parseCookies(req.headers.cookie)[COOKIE];
+		if (!sid) { return null; }
+		const k = sha(sid), s = sessions.get(k), t = Date.now();
+		if (!s) { return null; }
+		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s)) { sessions.delete(k); save(); return null; }
+		if (t - s.last > 60000) { s.last = t; save(); }
+		return s;
+	}
+	function issue(res, req, kind, acct) {
+		const sid = crypto.randomBytes(32).toString('base64url');
+		const t = Date.now();
+		sessions.set(sha(sid), { created: t, last: t, kind, ip: clientIp(req), acct: acct ? acct.id : '', apv: acct ? Number(acct.pv) || 0 : 0 });
+		while (sessions.size > 200) { sessions.delete(sessions.keys().next().value); }
+		save();
+		const secure = req.socket.encrypted || (isTrustedProxy(req) && req.headers['x-forwarded-proto'] === 'https') ? '; Secure' : '';
+		const c = `${COOKIE}=${sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(MAX_AGE_MS / 1000)}${secure}`;
+		const prev = res.getHeader('Set-Cookie');
+		res.setHeader('Set-Cookie', prev ? [].concat(prev, c) : c);
+		log && log(`session issued (${kind}) for ${clientIp(req)}`);
+	}
+	function blocked(ip) { const t = Date.now(); const l = (failures.get(ip) || []).filter(x => t - x < 10 * 60000); failures.set(ip, l); return l.length >= 8 ? Math.ceil((l[0] + 10 * 60000 - t) / 1000) : 0; }
+	function sameOrigin(req) {
+		const o = req.headers.origin;
+		if (!o) { return true; }
+		try { return new URL(o).host.toLowerCase() === String(req.headers.host || '').toLowerCase(); } catch { return false; }
+	}
+	/** returns true when the request may proceed (authenticated); may set a cookie on res */
+	function check(req, res) {
+		if (sessionOf(req)) { return true; }
+		if (loopbackAutoLogin && isDirectLoopback(req)) { if (res) { issue(res, req, 'loopback'); } return true; }
+		return false;
+	}
+	function logout(req) { const sid = parseCookies(req.headers.cookie)[COOKIE]; if (sid) { sessions.delete(sha(sid)); save(); } }
+	function login(req, res, given) {
+		const ip = clientIp(req);
+		const wait = blocked(ip);
+		if (wait) { return { status: 429, wait }; }
+		let acct = null;
+		if (!passwordOk(given)) {
+			acct = accountByPassword(given);
+			if (!acct) { failures.get(ip).push(Date.now()); log && log('login failed from ' + ip); return { status: 401 }; }
+			if (!isFull(acct)) { failures.delete(ip); log && log(`login from ${ip}: account ${acct.name} has no full-web permission`); return { status: 403, lite: true }; }
+		}
+		failures.delete(ip);
+		issue(res, req, acct ? 'account' : 'password', acct);
+		return { status: 200 };
+	}
+	return { check, login, logout, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: () => !!desktopPassword(), COOKIE };
+}
+module.exports = { createAuth, isLoopbackAddr, hostName };

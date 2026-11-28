@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenCode</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body class="dark">
+<div id="app" class="closed">
+  <header id="title">
+    <span class="dot" aria-hidden="true"></span>
+    <span id="ttl" title="">新对话</span>
+    <span class="sp"></span>
+    <button id="bHist" class="ic" title="历史对话"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.4"/></svg></button>
+    <button id="bNew" class="ic" title="新对话"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
+    <button id="bHide" class="ic" title="收起（Esc）"><svg viewBox="0 0 16 16"><path d="M4 8h8"/></svg></button>
+  </header>
+  <div id="hist" class="menu hidden" role="menu"></div>
+  <main id="list" aria-live="polite">
+    <div id="empty">
+      <div class="orb" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/><path d="M5.5 6.5h5M5.5 8.5h3"/></svg></div>
+      <div class="h">有什么可以帮你？</div>
+    </div>
+    <div id="turns"></div>
+  </main>
+  <div id="banner" class="hidden"></div>
+  <footer id="composer">
+    <div id="box" class="box">
+      <div id="atts"></div>
+      <textarea id="input" rows="1" placeholder="问点什么…" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="aAdd" class="tb" title="添加上下文…（也可以直接拖进来或粘贴）" aria-haspopup="listbox" aria-expanded="false"><span class="ci">&#xea60;</span></button>
+        <button id="aShot" class="tb" title="截图"><svg viewBox="0 0 16 16"><path d="M4.5 1.5v9.5a.5.5 0 0 0 .5.5h9.5"/><path d="M1.5 4.5H11a.5.5 0 0 1 .5.5v9.5"/></svg></button>
+        <span class="sp"></span>
+        <button id="bModel" title="选择模型" aria-haspopup="true" aria-expanded="false"><span class="nm">模型</span><span class="ci">&#xeab4;</span></button>
+        <button id="bCfg" title="思考强度" aria-haspopup="true" aria-expanded="false" style="display:none"><span class="nm"></span><span class="ci">&#xeab4;</span></button>
+        <button id="bMic" class="tb" title="语音输入"><svg viewBox="0 0 16 16"><rect x="5.6" y="1.8" width="4.8" height="8" rx="2.4"/><path d="M3.3 7.6a4.7 4.7 0 0 0 9.4 0M8 12.3v2"/></svg></button>
+        <button id="bSend" class="send" title="发送（Enter）"><span class="ci">&#xec0f;</span></button>
+      </div>
+    </div>
+  </footer>
+  <div id="grip" class="r b" title="拖动调整大小"></div>
+  <div id="drop" class="hidden"><div>松开以附加文件</div></div>
+  <div id="toast" class="hidden"></div>
+  <div id="cx" class="cx hidden" role="listbox" aria-multiselectable="true" aria-label="添加上下文"><div class="cx-search"><input id="cxQ" type="text" placeholder="搜索文件、符号、问题、终端" spellcheck="false" autocomplete="off" aria-label="搜索文件、符号、问题、终端"></div><div id="cxList" class="cx-list"></div><div class="cx-foot"><span id="cxSum" class="cx-sum"></span><button id="cxAdd" type="button">添加</button></div></div>
+</div>
+<script src="panel.js"></script>
+</body>
+</html>

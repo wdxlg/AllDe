@@ -1,0 +1,1429 @@
+/* OpenCode 网页端（webui-parity-20261123）。登录后页面会在本文件前面插入应用自带的 workbench.desktop.main.css 与 oc-runtime.css，
+   DOM 用 VS Code / OpenCode 的真实类名，所以外观、悬停/选中/动效都来自应用自己的 CSS。本文件只补三类东西：
+   1) VS Code 在运行时用 JS 写的样式（各区域背景/边框、列表悬停与选中、缩进线、页签高度、菜单、滚动条、尺寸变量）；
+   2) 网页端自己的布局（flex 代替 VS Code 的 grid 视图、侧栏/面板/聊天的显隐、手机单栏）；
+   3) 编辑器（textarea）、终端渲染器、差异视图等网页端自带部件。
+   旧变量（--bg / --fg …）全部映射到 --vscode-* 变量，颜色都来自电脑上当前主题。 */
+:root {
+  --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  --sidebar-w: 300px; --chat-w: 400px; --panel-h: 240px;
+  --mono: var(--monaco-monospace-font, "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, "SF Mono", Menlo, "Liberation Mono", "Courier New", monospace);
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  color-scheme: dark;
+}
+:root, .monaco-workbench {
+  --bg: var(--vscode-editor-background, #121314); --fg: var(--vscode-foreground, #cccccc); --muted: var(--vscode-descriptionForeground, #9d9d9d);
+  --border: var(--vscode-widget-border, var(--vscode-editorGroup-border, #2b2b2b)); --focus: var(--vscode-focusBorder, #0078d4);
+  --widget-bg: var(--vscode-editorWidget-background, #202122); --widget-fg: var(--vscode-editorWidget-foreground, #cccccc); --widget-border: var(--vscode-editorWidget-border, #313131); --widget-shadow: var(--vscode-widget-shadow, #0000005c);
+  --input-bg: var(--vscode-input-background, #313131); --input-fg: var(--vscode-input-foreground, #cccccc); --input-border: var(--vscode-input-border, #3c3c3c); --input-placeholder: var(--vscode-input-placeholderForeground, #989898);
+  --btn-bg: var(--vscode-button-background, #0078d4); --btn-fg: var(--vscode-button-foreground, #fff); --btn-hover: var(--vscode-button-hoverBackground, #026ec1);
+  --btn2-bg: var(--vscode-button-secondaryBackground, #313131); --btn2-fg: var(--vscode-button-secondaryForeground, #ccc); --btn2-hover: var(--vscode-button-secondaryHoverBackground, #3c3c3c);
+  --link: var(--vscode-textLink-foreground, #4daafc); --err: var(--vscode-errorForeground, #f85149); --warn: var(--vscode-editorWarning-foreground, #cca700); --info: var(--vscode-editorInfo-foreground, #3794ff);
+  --git-added: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); --git-modified: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); --git-deleted: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
+  --git-untracked: var(--vscode-gitDecoration-untrackedResourceForeground, #73c991); --git-conflict: var(--vscode-gitDecoration-conflictingResourceForeground, #e4676b);
+  --line-number: var(--vscode-editorLineNumber-foreground, #6e7681); --line-number-active: var(--vscode-editorLineNumber-activeForeground, #ccc); --selection: var(--vscode-editor-selectionBackground, #264f78); --cursor: var(--vscode-editorCursor-foreground, #aeafad);
+  --diff-add-bg: var(--vscode-diffEditor-insertedLineBackground, #2ea04326); --diff-del-bg: var(--vscode-diffEditor-removedLineBackground, #f8514926); --diff-add-fg: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); --diff-del-fg: var(--vscode-gitDecoration-deletedResourceForeground, #f85149);
+  --term-bg: var(--vscode-terminal-background, var(--vscode-panel-background, #191a1b)); --term-fg: var(--vscode-terminal-foreground, #cccccc); --term-cursor: var(--vscode-terminalCursor-foreground, var(--vscode-terminal-foreground, #ccc)); --term-sel: var(--vscode-terminal-selectionBackground, #264f78);
+  --t0: var(--vscode-terminal-ansiBlack, #000); --t1: var(--vscode-terminal-ansiRed, #cd3131); --t2: var(--vscode-terminal-ansiGreen, #0dbc79); --t3: var(--vscode-terminal-ansiYellow, #e5e510); --t4: var(--vscode-terminal-ansiBlue, #2472c8); --t5: var(--vscode-terminal-ansiMagenta, #bc3fbc); --t6: var(--vscode-terminal-ansiCyan, #11a8cd); --t7: var(--vscode-terminal-ansiWhite, #e5e5e5);
+  --t8: var(--vscode-terminal-ansiBrightBlack, #666); --t9: var(--vscode-terminal-ansiBrightRed, #f14c4c); --t10: var(--vscode-terminal-ansiBrightGreen, #23d18b); --t11: var(--vscode-terminal-ansiBrightYellow, #f5f543); --t12: var(--vscode-terminal-ansiBrightBlue, #3b8eea); --t13: var(--vscode-terminal-ansiBrightMagenta, #d670d6); --t14: var(--vscode-terminal-ansiBrightCyan, #29b8db); --t15: var(--vscode-terminal-ansiBrightWhite, #e5e5e5);
+  --panel-bg: var(--vscode-panel-background, #191a1b); --panel-border: var(--vscode-panel-border, #2b2b2b); --code-bg: var(--vscode-textCodeBlock-background, #0000004d);
+}
+html[data-kind="light"] { color-scheme: light; }
+.login, .login *, .oc-wr-toast, .oc-wr-chat-sessions *, .oc-wr-rename *, .oc-wr-scm-input, .oc-wr-mobilebar *, .oc-wr-root-row *, .ed, .ed *, .term-wrap, .term-wrap *, .oc-wr-output { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--vscode-editor-background, #121314); color: var(--fg); font: 13px/1.4 var(--sans); -webkit-text-size-adjust: 100%; }
+body { overflow: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.hidden { display: none !important; }
+#app { height: 100%; height: 100dvh; }
+#app.booting > section { visibility: hidden; }
+
+/* ---------- 登录（应用 CSS 还没加载，自带样式） ---------- */
+.login { height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.login-card { width: 100%; max-width: 360px; background: var(--widget-bg); color: var(--widget-fg); border: 1px solid var(--widget-border); border-radius: 8px; padding: 28px 22px; display: flex; flex-direction: column; gap: 12px; text-align: center; box-shadow: 0 8px 24px var(--widget-shadow); }
+.login-card h1 { font-size: 20px; margin: 0; font-weight: 600; }
+.login-card p { margin: 0; font-size: 13px; }
+.login-card .muted { color: var(--muted); }
+.login-card .error { color: var(--err); min-height: 1.5em; margin: 8px 0 0; }
+.login-logo { width: 56px; height: 56px; margin: 0 auto; }
+.login-card input { width: 100%; padding: 10px; font-family: var(--mono); font-size: 16px; text-align: center; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--input-border); border-radius: 4px; }
+.login-card input:focus { outline: 1px solid var(--focus); outline-offset: -1px; }
+.login-card button { padding: 10px; font-size: 15px; border: none; border-radius: 4px; background: var(--btn-bg); color: var(--btn-fg); cursor: pointer; }
+.login-card button:hover { background: var(--btn-hover); }
+.login-card button:disabled { opacity: .6; }
+
+/* ---------- 工作台外壳：VS Code 运行时尺寸变量 + flex 布局 ---------- */
+#main.monaco-workbench { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden;
+  --vscode-sash-size: 4px; --vscode-sash-hover-size: 4px; --pane-header-size: 22px; --editor-group-tab-height: 35px; --activity-bar-width: 48px;
+  --tabs-border-bottom-color: var(--vscode-editorGroupHeader-tabsBorder, transparent); --tab-border-top-color: var(--vscode-tab-activeBorderTop, transparent); --tab-border-bottom-color: var(--vscode-tab-activeBorder, transparent);
+  --tab-dirty-border-top-color: var(--vscode-tab-activeModifiedBorder, transparent);
+  padding-top: var(--safe-t); background: var(--vscode-editor-background); }
+.monaco-workbench .part.titlebar { flex: none; height: 35px; position: relative; background-color: var(--vscode-titleBar-activeBackground); color: var(--vscode-titleBar-activeForeground); border-bottom: 1px solid var(--vscode-titleBar-border, transparent); }
+.monaco-workbench .part.titlebar.inactive { background-color: var(--vscode-titleBar-inactiveBackground); color: var(--vscode-titleBar-inactiveForeground); }
+.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-drag-region { -webkit-app-region: no-drag; pointer-events: none; }
+.monaco-workbench .part.titlebar .window-appicon { width: 35px; height: 100%; flex: none; position: relative; z-index: 2500; background: url("icon.svg") center / 16px no-repeat; cursor: pointer; }
+.monaco-workbench .part.titlebar .menubar { display: flex; height: 100%; flex-shrink: 1; overflow: hidden; }
+.monaco-workbench .part.titlebar .command-center .monaco-toolbar .actions-container { display: flex; }
+.monaco-workbench .part.titlebar .titlebar-right .action-toolbar-container { display: flex; height: 100%; align-items: center; padding-right: 6px; }
+.monaco-workbench .part.titlebar .titlebar-right .actions-container { display: flex; align-items: center; gap: 2px; }
+.monaco-workbench .part.titlebar .titlebar-right .action-label { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 3px; border-radius: 5px; color: inherit; cursor: pointer; }
+.monaco-workbench .part.titlebar .titlebar-right .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+/* webui-live-fix r3: 「临时」徽标已移除 */
+.oc-wr-conn { display: none; align-items: center; gap: 5px; height: 22px; padding: 0 6px; font-size: 12px; }
+.oc-wr-conn i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .8; }
+.oc-wr-conn.conn-wait, .oc-wr-conn.conn-off, .oc-wr-conn.conn-poll { display: flex; }
+.oc-wr-conn.conn-wait { color: var(--vscode-editorWarning-foreground); } .oc-wr-conn.conn-off { color: var(--vscode-errorForeground); } .oc-wr-conn.conn-poll { color: var(--vscode-descriptionForeground); }
+.oc-wr-conn.conn-wait i { animation: oc-wr-blink 1s steps(2) infinite; }
+@keyframes oc-wr-blink { 50% { opacity: .2; } }
+
+.oc-wr-body { flex: 1; min-height: 0; display: flex; position: relative; }
+.monaco-workbench .part.sidebar { width: var(--sidebar-w); flex: none; display: flex; flex-direction: column; min-width: 0; background-color: var(--vscode-sideBar-background); color: var(--vscode-sideBar-foreground); border-right: 1px solid var(--vscode-sideBar-border, transparent); }
+.monaco-workbench .part.auxiliarybar { width: var(--chat-w); flex: none; display: flex; flex-direction: column; min-width: 0; background-color: var(--vscode-sideBar-background); color: var(--vscode-sideBar-foreground); border-left: 1px solid var(--vscode-sideBar-border, transparent); }
+.monaco-workbench .pane-composite-part > .header-or-footer.header { flex: none; display: flex; height: 35px; }
+.monaco-workbench .pane-composite-part > .composite.title { flex: none; display: flex; height: 35px; align-items: center; }
+.monaco-workbench .pane-composite-part > .composite.title > .title-label { flex: 1; min-width: 0; }
+.monaco-workbench .pane-composite-part > .composite.title > .title-actions { flex: none; padding-right: 8px; }
+.monaco-workbench .pane-composite-part > .composite.title > .title-actions .actions-container { display: flex; align-items: center; gap: 4px; }
+.monaco-workbench .pane-composite-part > .composite.title.oc-wr-empty-title { display: none; }
+.monaco-workbench .pane-composite-part > .content { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.monaco-workbench .pane-composite-part > .content > .composite { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.monaco-workbench .composite-bar .actions-container { display: flex; }
+.monaco-workbench .composite-bar .action-item { position: relative; cursor: pointer; }
+.monaco-workbench .composite-bar .action-item .badge { position: absolute; top: 2px; left: 16px; pointer-events: none; }
+.monaco-workbench .composite-bar .action-item .badge.hidden { display: none; }
+.monaco-workbench .composite-bar .action-item .badge .badge-content { min-width: 8px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 20px; font-size: 9px; font-weight: 600; text-align: center; background-color: var(--vscode-activityBarBadge-background); color: var(--vscode-activityBarBadge-foreground); }
+.monaco-workbench .composite-bar .action-item .badge .badge-content:empty { display: none; }
+.oc-wr-center { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.monaco-workbench .part.editor { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.monaco-workbench .part.editor > .content { flex: 1; min-height: 0; display: flex; flex-direction: column; background-color: var(--vscode-editor-background); }
+.monaco-workbench .part.editor > .content > .grid-view-container { flex: 1; min-height: 0; display: flex; }
+.monaco-workbench .part.editor > .content .editor-group-container { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background-color: var(--vscode-editor-background); }
+.monaco-workbench .part.editor > .content .editor-group-container > .title { flex: none; position: relative; display: flex; flex-direction: column; background-color: var(--vscode-editorGroupHeader-tabsBackground); }
+.monaco-workbench .part.editor > .content .editor-group-container.empty > .title { display: none; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-and-actions-container { display: flex; height: var(--editor-group-tab-height); position: relative; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-and-actions-container > .monaco-scrollable-element { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-and-actions-container > .monaco-scrollable-element::-webkit-scrollbar { height: 3px; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container { display: flex; height: var(--editor-group-tab-height); }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab { border-right: 1px solid var(--vscode-tab-border, transparent); align-items: center; flex: none; max-width: 240px; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:hover { background-color: var(--vscode-tab-hoverBackground, inherit); color: var(--vscode-tab-hoverForeground, inherit); }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:hover { background-color: var(--vscode-tab-activeBackground); }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab > .monaco-icon-label { display: flex; align-items: center; min-width: 0; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab .label-name { overflow: hidden; text-overflow: ellipsis; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.preview .label-name { font-style: italic; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab .tab-actions .actions-container { display: flex; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab .tab-actions .action-label { display: flex; align-items: center; justify-content: center; border-radius: 5px; cursor: pointer; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active .tab-actions .action-label,
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:hover .tab-actions .action-label,
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.dirty .tab-actions .action-label { opacity: 1; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab .tab-actions .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.dirty .tab-actions .action-label.codicon-close-dirty:hover::before { content: "\ea76"; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-breadcrumbs .breadcrumbs-control { height: 22px; display: flex; align-items: center; padding: 0 6px 0 10px; background-color: var(--vscode-breadcrumb-background, var(--vscode-editor-background)); color: var(--vscode-breadcrumb-foreground); overflow: hidden; }
+.monaco-workbench .part.editor .breadcrumbs-control .monaco-breadcrumbs { display: flex; align-items: center; height: 100%; white-space: nowrap; font-size: 12px; }
+.monaco-workbench .part.editor .breadcrumbs-control .monaco-breadcrumb-item { display: flex; align-items: center; cursor: pointer; }
+.monaco-workbench .part.editor .breadcrumbs-control .monaco-breadcrumb-item:hover { color: var(--vscode-breadcrumb-focusForeground); }
+.monaco-workbench .part.editor .breadcrumbs-control .monaco-breadcrumb-item .codicon-breadcrumb-separator { margin: 0 2px; }
+.monaco-workbench .part.editor .breadcrumbs-control .monaco-icon-label { display: flex; align-items: center; }
+.oc-wr-crumb-note { margin-left: 10px; opacity: .8; }
+#editor-host { flex: 1; min-height: 0; position: relative; }
+.monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper { position: absolute; inset: 0; }
+.monaco-workbench .part.panel { height: var(--panel-h); flex: none; display: flex; flex-direction: column; background-color: var(--vscode-panel-background); border-top: 1px solid var(--vscode-panel-border, transparent); position: relative; }
+.monaco-workbench .part.panel.bottom .composite.title { border-top-width: 0; border-top-color: var(--vscode-panel-border, transparent); }
+.monaco-workbench .part.panel > .composite.title > .composite-bar-container { flex: 1; min-width: 0; }
+.monaco-workbench .part.panel > .composite.title .composite-bar .action-item { padding: 0 6px; display: flex; align-items: center; }
+.monaco-workbench .part.panel > .composite.title .composite-bar .action-item .action-label { color: var(--vscode-panelTitle-inactiveForeground); text-transform: uppercase; font-size: 11px; line-height: 27px; padding: 2px 4px; }
+.monaco-workbench .part.panel > .composite.title .composite-bar .action-item.checked .action-label,
+.monaco-workbench .part.panel > .composite.title .composite-bar .action-item:hover .action-label { color: var(--vscode-panelTitle-activeForeground); }
+.monaco-workbench .part.panel > .composite.title .composite-bar .action-item .active-item-indicator { position: absolute; left: 6px; right: 6px; bottom: 4px; height: 1px; pointer-events: none; }
+.monaco-workbench .part.panel > .composite.title .composite-bar .action-item.checked .active-item-indicator::before { content: ""; position: absolute; inset: 0; border-top: 1px solid var(--vscode-panelTitle-activeBorder); }
+.monaco-workbench .part.panel .title-actions select, .monaco-workbench .part.sidebar select.monaco-select-box { height: 22px; font-size: 12px; max-width: 160px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border); border-radius: 2px; }
+.monaco-workbench .part.panel > .content { flex: 1; min-height: 0; position: relative; }
+.monaco-workbench .part.statusbar { flex: none; background-color: var(--vscode-statusBar-background); color: var(--vscode-statusBar-foreground); border-top: 1px solid var(--vscode-statusBar-border, transparent); position: relative; }
+.monaco-workbench.oc-wr-nofolder .part.statusbar { background-color: var(--vscode-statusBar-noFolderBackground, var(--vscode-statusBar-background)); color: var(--vscode-statusBar-noFolderForeground, var(--vscode-statusBar-foreground)); }
+.monaco-workbench.nostatusbar .part.statusbar { display: none; }
+.monaco-workbench .part.statusbar > .items-container { display: flex; height: 100%; min-width: 0; }
+.monaco-workbench .part.statusbar > .left-items { flex: 1; overflow: hidden; }
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item { display: flex; align-items: center; height: 100%; flex: none; }
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item > .statusbar-item-label { display: flex; align-items: center; gap: 3px; height: 100%; padding: 0 5px; cursor: pointer; color: inherit; text-decoration: none; white-space: nowrap; }
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item > .statusbar-item-label:hover { background-color: var(--vscode-statusBarItem-hoverBackground); color: var(--vscode-statusBarItem-hoverForeground, inherit); }
+.monaco-workbench .part.statusbar .statusbar-item-label .codicon { font-size: 14px; }
+.monaco-workbench .part.statusbar #sb-msg-item .statusbar-item-label { cursor: default; } .monaco-workbench .part.statusbar #sb-msg-item .statusbar-item-label:hover { background: none; }
+.monaco-workbench .part.statusbar #sb-msg:empty { display: none; }
+
+/* 布局开关 */
+/* webui-snap-20261124：隐藏的侧栏 / Chat / 面板的 sash 留在边缘（一半露在窗口里），可以从边缘拖出来；没有窗口的区域不留 */
+#workbench.no-sidebar > #sidebar { display: none; }
+#workbench.no-chat > #chatbar { display: none; }
+#center.no-panel > #panel { display: none; }
+.oc-wr-body > .monaco-sash.oc-wr-sash-off, .oc-wr-center > .monaco-sash.oc-wr-sash-off { display: none; }
+.oc-wr-body > .monaco-sash.oc-wr-snapped, .oc-wr-center > .monaco-sash.oc-wr-snapped { z-index: 36; }
+#center.max-panel > #editor-area, #center.max-panel > #sash-panel { display: none; }
+#center.max-panel > #panel { flex: 1; height: auto; }
+
+/* sash：VS Code 绝对定位，这里放进 flex 里、两侧各负半个 sash 宽度；高亮条、悬停颜色和 0.1s 过渡全用应用自己的 .monaco-sash 规则
+   （.monaco-sash.vertical:before 居中 --vscode-sash-hover-size 宽、.monaco-enable-motion .monaco-sash:before 的 transition）。 */
+.oc-wr-body > .monaco-sash.vertical, .oc-wr-center > .monaco-sash.horizontal { position: relative; flex: none; z-index: 35; }
+.oc-wr-body > .monaco-sash.vertical { width: var(--vscode-sash-size); margin: 0 calc(var(--vscode-sash-size) / -2); height: auto; }
+.oc-wr-center > .monaco-sash.horizontal { height: var(--vscode-sash-size); margin: calc(var(--vscode-sash-size) / -2) 0; width: auto; }
+/* 平板等触屏：命中区放大到 20px，高亮仍是 4px */
+@media (pointer: coarse) { #main.monaco-workbench { --vscode-sash-size: 20px; } }
+body.oc-wr-sashing, body.oc-wr-sashing * { user-select: none !important; }
+body.oc-wr-sashing #main { cursor: inherit; }
+
+/* ---------- VS Code 运行时样式：列表悬停/选中/焦点、树缩进线（List.style() 生成的那部分） ---------- */
+.oc-wr .monaco-list { position: relative; outline: none; overflow: auto; }
+.oc-wr .monaco-list .monaco-list-rows { height: auto; }
+.oc-wr .monaco-list .monaco-list-row { position: relative; height: 22px; line-height: 22px; color: inherit; }
+.oc-wr .monaco-list.mouse-support .monaco-list-row { cursor: pointer; }
+.oc-wr .monaco-list:not(.drop-target):not(.dragging) .monaco-list-row:hover:not(.selected):not(.focused) { background-color: var(--vscode-list-hoverBackground); color: var(--vscode-list-hoverForeground, inherit); }
+.oc-wr .monaco-list .monaco-list-row.selected { background-color: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground, inherit); }
+.oc-wr .monaco-list:focus .monaco-list-row.selected { background-color: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground, inherit); }
+.oc-wr .monaco-list:focus .monaco-list-row.focused { outline: 1px solid var(--vscode-list-focusOutline); outline-offset: -1px; }
+.oc-wr .monaco-list:focus .monaco-list-row.focused:not(.selected) { background-color: var(--vscode-list-focusBackground, transparent); }
+.oc-wr .monaco-list .monaco-list-row.focused:not(.selected) { outline: none; }
+.oc-wr .monaco-tl-indent > .indent-guide { border-color: var(--vscode-tree-inactiveIndentGuidesStroke, var(--vscode-tree-indentGuidesStroke)); }
+.oc-wr .monaco-list:hover .monaco-tl-indent > .indent-guide, .oc-wr .monaco-list:focus .monaco-tl-indent > .indent-guide { opacity: 1; border-color: var(--vscode-tree-indentGuidesStroke); }
+.oc-wr .monaco-icon-label { display: flex; align-items: center; min-width: 0; height: 22px; line-height: 22px; overflow: hidden; }
+.oc-wr .monaco-icon-label .label-name { text-decoration: none; }
+.oc-wr-fi { flex: none; width: 16px; height: 22px; margin-right: 6px; display: inline-flex; align-items: center; justify-content: center; line-height: 1; overflow: hidden; }
+.oc-wr-fi img { width: 16px; height: 16px; display: block; }
+.oc-wr-fi.def-folder { width: 0; margin-right: 0; }
+.oc-wr-fi .codicon { font-size: 16px; opacity: .8; }
+.explorer-item.git-M, .monaco-icon-label.git-M { color: var(--git-modified); } .explorer-item.git-A, .monaco-icon-label.git-A, .explorer-item.git-U, .monaco-icon-label.git-U { color: var(--git-untracked); }
+.explorer-item.git-D, .monaco-icon-label.git-D { color: var(--git-deleted); } .explorer-item.git-C, .monaco-icon-label.git-C { color: var(--git-conflict); } .monaco-icon-label.git-R { color: var(--git-modified); }
+.monaco-list:focus .monaco-list-row.selected .monaco-icon-label[class*="git-"] { color: inherit; }
+.oc-wr-deco { flex: none; margin-left: auto; padding: 0 12px 0 6px; font-size: 12px; opacity: .85; }
+.oc-wr-deco.git-M { color: var(--git-modified); } .oc-wr-deco.git-A, .oc-wr-deco.git-U { color: var(--git-untracked); } .oc-wr-deco.git-D { color: var(--git-deleted); } .oc-wr-deco.git-C { color: var(--git-conflict); }
+.monaco-icon-label.strike-through .label-name { text-decoration: line-through; }
+.oc-wr .monaco-count-badge { flex: none; margin: 0 8px 0 auto; padding: 3px 6px; border-radius: 11px; font-size: 11px; min-width: 18px; min-height: 18px; line-height: 11px; font-weight: normal; text-align: center; box-sizing: border-box; background-color: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.oc-wr-empty { padding: 10px 20px; color: var(--vscode-descriptionForeground); line-height: 1.5; }
+
+/* 资源管理器 */
+.explorer-viewlet .monaco-pane-view, .explorer-viewlet .split-view-container { height: 100%; }
+.explorer-viewlet .pane { height: 100%; display: flex; flex-direction: column; }
+.explorer-viewlet .pane.collapsed > .pane-body { display: none; }
+.explorer-viewlet .pane > .pane-header { flex: none; background-color: var(--vscode-sideBarSectionHeader-background); color: var(--vscode-sideBarSectionHeader-foreground); border-top: 1px solid var(--vscode-sideBarSectionHeader-border, transparent); }
+.explorer-viewlet .pane > .pane-header .actions .actions-container { display: flex; }
+.explorer-viewlet .pane > .pane-header .actions .action-label { display: flex; color: inherit; cursor: pointer; border-radius: 5px; }
+.explorer-viewlet .pane > .pane-header .actions .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.monaco-workbench .part.sidebar .pane:hover > .pane-header .actions, .monaco-workbench .part.sidebar .pane-header:focus-within .actions { display: initial; }
+.explorer-viewlet .pane > .pane-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.explorer-viewlet .explorer-folders-view { flex: 1; min-height: 0; display: flex; }
+.explorer-viewlet .explorer-folders-view > .monaco-list { flex: 1; padding-bottom: 20px; }
+.oc-wr-root-row { padding: 4px 12px; }
+.oc-wr-root-row select { width: 100%; }
+.oc-wr-rename { flex: 1; min-width: 0; height: 20px; margin-right: 6px; }
+.oc-wr-rename .input { width: 100%; height: 20px; padding: 0 4px; font: inherit; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-focusBorder); outline: none; }
+
+/* 输入框（VS Code inputbox 的颜色是 JS 写的） */
+.oc-wr .monaco-inputbox { position: relative; display: block; padding: 0; box-sizing: border-box; border-radius: 2px; font-size: inherit; background-color: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); }
+.oc-wr .monaco-inputbox:focus-within { border-color: var(--vscode-focusBorder); }
+.oc-wr .monaco-inputbox .ibwrapper { position: relative; width: 100%; }
+.oc-wr .monaco-inputbox .input { display: block; width: 100%; height: 24px; padding: 3px 6px; border: none; outline: none; background: transparent; color: inherit; font: inherit; line-height: 17px; }
+.oc-wr .monaco-inputbox .input::placeholder { color: var(--vscode-input-placeholderForeground); }
+
+/* 搜索 */
+.search-viewlet .search-view { display: flex; flex-direction: column; height: 100%; }
+.search-viewlet .search-widgets-container { flex: none; padding: 4px 12px 0 16px; }
+.search-viewlet .search-container { position: relative; }
+.search-viewlet .monaco-findInput { position: relative; }
+.search-viewlet .monaco-findInput .monaco-inputbox .input { padding-right: 76px; }
+.search-viewlet .monaco-findInput .controls { position: absolute; top: 3px; right: 2px; display: flex; gap: 2px; }
+.oc-wr .monaco-custom-toggle { width: 20px; height: 20px; padding: 1px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 3px; cursor: pointer; color: var(--vscode-inputOption-activeForeground, inherit); opacity: .8; }
+.oc-wr .monaco-custom-toggle:hover { background-color: var(--vscode-inputOption-hoverBackground); opacity: 1; }
+.oc-wr .monaco-custom-toggle.checked { background-color: var(--vscode-inputOption-activeBackground); border-color: var(--vscode-inputOption-activeBorder); opacity: 1; }
+.search-viewlet .query-details { padding: 4px 0 0; }
+.search-viewlet .query-details .file-types h4 { margin: 6px 0 3px; font-size: 11px; font-weight: normal; }
+.search-viewlet .messages { flex: none; padding: 4px 12px 4px 16px; color: var(--vscode-descriptionForeground); font-size: 12px; min-height: 8px; }
+.search-viewlet .results { flex: 1; min-height: 0; display: flex; }
+.search-viewlet .results > .monaco-list { flex: 1; }
+.search-viewlet .search-match { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.search-viewlet .search-match .plain { color: inherit; text-decoration: none; }
+.search-viewlet .findInFileMatch { background-color: var(--vscode-editor-findMatchHighlightBackground); border: 1px solid var(--vscode-editor-findMatchHighlightBorder, transparent); }
+
+/* 源代码管理 */
+.scm-viewlet .scm-view { display: flex; flex-direction: column; height: 100%; }
+.scm-viewlet .scm-editor { flex: none; padding: 4px 12px 6px 16px; display: flex; flex-direction: column; gap: 6px; }
+.oc-wr-scm-input { width: 100%; min-height: 28px; max-height: 160px; resize: vertical; padding: 4px 6px; font: inherit; line-height: 18px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); border-radius: 2px; outline: none; }
+.oc-wr-scm-input:focus { border-color: var(--vscode-focusBorder); }
+.oc-wr-scm-input::placeholder { color: var(--vscode-input-placeholderForeground); }
+.scm-viewlet .scm-provider-actions .monaco-button-dropdown { display: flex; }
+.oc-wr .monaco-button:not(.oc-wr-bare) { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 4px; width: 100%; box-sizing: border-box; text-align: center; cursor: pointer; border-radius: 2px; border: 1px solid var(--vscode-button-border, transparent); background-color: var(--vscode-button-background); color: var(--vscode-button-foreground); line-height: 18px; text-decoration: none; }
+.oc-wr .monaco-button:not(.oc-wr-bare):hover { background-color: var(--vscode-button-hoverBackground); }
+.oc-wr .monaco-button:not(.oc-wr-bare).secondary { background-color: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.oc-wr .monaco-button:not(.oc-wr-bare).secondary:hover { background-color: var(--vscode-button-secondaryHoverBackground); }
+.oc-wr .monaco-button.disabled { opacity: .5; cursor: default; pointer-events: none; }
+.oc-wr-scm-branch { font-size: 12px; color: var(--vscode-descriptionForeground); }
+.scm-viewlet #git-lists { flex: 1; min-height: 0; }
+.oc-wr-scm-group .monaco-tl-row, .oc-wr-scm-resource .monaco-tl-row { padding-left: 4px; }
+.oc-wr-scm-group .resource-group, .oc-wr-scm-resource .resource { display: flex; align-items: center; height: 22px; min-width: 0; }
+.oc-wr-scm-group .resource-group .name { flex: 1; font-size: 11px; font-weight: bold; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; }
+.oc-wr-scm-group .actions, .oc-wr-scm-resource .actions { display: none; flex: none; }
+.oc-wr-scm-group:hover .actions, .oc-wr-scm-resource:hover .actions, .oc-wr-scm-resource.selected .actions { display: block; }
+.oc-wr-scm-group .actions .actions-container, .oc-wr-scm-resource .actions .actions-container { display: flex; }
+.oc-wr-scm-group .actions .action-label, .oc-wr-scm-resource .actions .action-label { display: flex; padding: 2px; border-radius: 5px; color: inherit; cursor: pointer; }
+.oc-wr-scm-group .actions .action-label:hover, .oc-wr-scm-resource .actions .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.oc-wr-scm-resource .resource > .monaco-icon-label { flex: 1; }
+.oc-wr-scm-resource .decoration-icon { padding: 0 12px 0 6px; flex: none; }
+
+/* ---------- 菜单（VS Code 的菜单样式在 JS 里，放在 shadow DOM 中，这里照写） ---------- */
+.context-view { position: fixed; z-index: 2575; }
+.context-view .monaco-menu-container { color: var(--vscode-menu-foreground); background-color: var(--vscode-menu-background); border: 1px solid var(--vscode-menu-border, transparent); border-radius: 5px; box-shadow: 0 2px 8px var(--vscode-widget-shadow); padding: 4px 0; min-width: 160px; animation: oc-wr-fadein 83ms linear; }
+@keyframes oc-wr-fadein { from { opacity: 0; } to { opacity: 1; } }
+.monaco-reduce-motion .context-view .monaco-menu-container { animation: none; }
+.context-view .monaco-menu { font-size: 13px; }
+.context-view .monaco-menu .monaco-action-bar.vertical .actions-container { display: block; margin: 0; padding: 0; }
+.context-view .monaco-menu .monaco-action-bar.vertical .action-item { display: flex; padding: 0; transform: none; border-radius: 4px; margin: 0 4px; cursor: default; }
+.context-view .monaco-menu .monaco-action-bar.vertical .action-menu-item { flex: 1 1 auto; display: flex; height: 2em; align-items: center; position: relative; border-radius: 4px; color: inherit; text-decoration: none; cursor: pointer; }
+.context-view .monaco-menu .monaco-action-bar.vertical .action-item.focused .action-menu-item { background-color: var(--vscode-menu-selectionBackground); color: var(--vscode-menu-selectionForeground); outline: 1px solid var(--vscode-menu-selectionBorder, transparent); outline-offset: -1px; }
+.context-view .monaco-menu .monaco-action-bar.vertical .action-menu-item .action-label { flex: 1 1 auto; text-decoration: none; padding: 0 1em; background: none; font-size: 12px; line-height: 1; white-space: nowrap; }
+.context-view .monaco-menu .monaco-action-bar.vertical .keybinding { display: inline-block; flex: 2 1 auto; padding: 0 2em; text-align: right; font-size: 12px; line-height: 1; opacity: .7; white-space: nowrap; }
+.context-view .monaco-menu .monaco-action-bar.vertical .menu-item-check { position: absolute; visibility: hidden; width: 1em; height: 100%; display: flex; align-items: center; justify-content: center; }
+.context-view .monaco-menu .monaco-action-bar.vertical .menu-item-check:not(.hidden) { visibility: visible; }
+.context-view .monaco-menu .monaco-action-bar.vertical .menu-item-check.codicon-menu-selection { font-size: 12px; }
+.context-view .monaco-menu .monaco-action-bar.vertical .action-label.separator { display: block; width: 100%; height: 0 !important; margin: 5px 0 !important; padding: 0; border-bottom: 1px solid var(--vscode-menu-separatorBackground); opacity: 1; font-size: inherit; }
+.context-view .monaco-menu .monaco-action-bar.vertical .action-item.disabled .action-menu-item { opacity: .4; cursor: default; }
+.context-view .monaco-menu .monaco-action-bar.vertical .action-item.disabled:has(.separator) { margin: 0; }
+.monaco-workbench .menubar .menubar-menu-button { position: relative; z-index: 2500; }
+.monaco-workbench .menubar .menubar-menu-button.open { background-color: var(--vscode-menubar-selectionBackground, var(--vscode-toolbar-hoverBackground)); color: var(--vscode-menubar-selectionForeground, inherit); }
+
+/* ---------- 快速输入（位置/宽度/颜色在 VS Code 里是 JS 写的） ---------- */
+.monaco-workbench .quick-input-widget { position: fixed; top: calc(42px + var(--safe-t)); width: min(600px, calc(100vw - 16px)); margin-left: calc(min(600px, calc(100vw - 16px)) / -2); padding: 0 1px 1px; background-color: var(--vscode-quickInput-background); color: var(--vscode-quickInput-foreground); border: 1px solid var(--vscode-widget-border, transparent); box-shadow: 0 0 8px 2px var(--vscode-widget-shadow); border-radius: 8px; }
+.monaco-workbench .quick-input-widget .quick-input-header { display: flex; padding: 6px 6px 2px; }
+.monaco-workbench .quick-input-widget .quick-input-and-message, .monaco-workbench .quick-input-widget .quick-input-filter, .monaco-workbench .quick-input-widget .quick-input-box { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.monaco-workbench .quick-input-widget .monaco-inputbox { border-radius: 4px; }
+.monaco-workbench .quick-input-widget .monaco-inputbox .input { height: 26px; padding: 4px 6px; }
+.monaco-workbench .quick-input-widget .quick-input-list { padding: 4px 0 6px; }
+.monaco-workbench .quick-input-widget .quick-input-list > .monaco-list { max-height: min(440px, 60vh); overflow: auto; }
+.monaco-workbench .quick-input-widget .quick-input-list .monaco-list-row { height: 22px; line-height: 22px; margin: 0 6px; border-radius: 4px; }
+.monaco-workbench .quick-input-widget .quick-input-list .monaco-list-row.focused { background-color: var(--vscode-quickInputList-focusBackground); color: var(--vscode-quickInputList-focusForeground); outline: none; }
+.monaco-workbench .quick-input-widget .quick-input-list-entry { display: flex; align-items: center; height: 100%; padding: 0 11px; overflow: hidden; position: relative; }
+.monaco-workbench .quick-input-widget .quick-input-list-label, .monaco-workbench .quick-input-widget .quick-input-list-rows, .monaco-workbench .quick-input-widget .quick-input-list-row { display: flex; flex: 1; min-width: 0; align-items: center; height: 100%; }
+.monaco-workbench .quick-input-widget .quick-input-list-row > .monaco-icon-label { flex: 1; }
+.monaco-workbench .quick-input-widget .quick-input-list-separator { margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--vscode-pickerGroup-foreground); flex: none; }
+.monaco-workbench .quick-input-widget .quick-input-list-separator-border { border-top: 1px solid var(--vscode-pickerGroup-border); }
+.monaco-workbench .quick-input-widget .quick-input-list-entry-keybinding { margin-left: 8px; flex: none; }
+.oc-wr .monaco-keybinding { display: flex; align-items: center; line-height: 10px; }
+.oc-wr .monaco-keybinding > .monaco-keybinding-key { display: inline-block; border-style: solid; border-width: 1px; border-radius: 3px; vertical-align: middle; font-size: 11px; padding: 3px 5px; margin: 0 2px; background-color: var(--vscode-keybindingLabel-background); color: var(--vscode-keybindingLabel-foreground); border-color: var(--vscode-keybindingLabel-border); border-bottom-color: var(--vscode-keybindingLabel-bottomBorder); box-shadow: inset 0 -1px 0 var(--vscode-widget-shadow); }
+.oc-wr .monaco-keybinding > .monaco-keybinding-key-separator { display: inline-block; }
+.oc-wr-qi-empty { padding: 2px 12px 4px; color: var(--vscode-descriptionForeground); }
+
+/* ---------- 滚动条（VS Code 自绘，这里用原生滚动条套主题色） ---------- */
+.oc-wr ::-webkit-scrollbar { width: 10px; height: 10px; }
+.oc-wr ::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); }
+.oc-wr ::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
+.oc-wr ::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground); }
+.oc-wr ::-webkit-scrollbar-corner, .oc-wr ::-webkit-scrollbar-track { background: transparent; }
+@supports not selector(::-webkit-scrollbar) { .oc-wr * { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; scrollbar-width: thin; } }
+.oc-wr ::selection { background: var(--vscode-editor-selectionBackground, #264f78); }
+
+/* ---------- 聊天（M2：原生聊天部件的 DOM 和类名，样式来自应用自己的 chat.css；这里只补网页端替代件：textarea 代替 Monaco 输入框、原生滚动代替自绘滚动条） ---------- */
+#chat-view { display: flex; flex-direction: column; }
+#chat-session { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; }
+#aux-title-text { display: flex; align-items: center; gap: 6px; text-transform: none; min-width: 0; }
+.oc-wr-chat-title { color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-wr-chat-title:empty, .oc-wr-chat-sub:empty { display: none; }
+.oc-wr-chat-sub { flex: none; opacity: .75; font-weight: normal; }
+.oc-wr-status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: none; background: var(--vscode-textLink-foreground); }
+.oc-wr-status-dot.running { display: block; animation: opencode-run-clock-pulse 1.2s ease-in-out infinite; }
+#chat-history.checked { background-color: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)); }
+/* 列表：.interactive-list 不滚动（放 .chat-scroll-down），里面的 .monaco-scrollable-element 滚动 */
+.interactive-session .interactive-list { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.interactive-session .interactive-list > .monaco-list { flex: 1; min-height: 0; overflow: hidden; white-space: normal; }
+.interactive-session .interactive-list .monaco-scrollable-element { height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.interactive-session .interactive-list .monaco-list-row { position: relative; height: auto; line-height: inherit; cursor: default; background: none !important; outline: none !important; color: inherit; }
+.interactive-session .interactive-list .monaco-tl-row, .interactive-session .interactive-list .monaco-tl-contents { display: block; width: 100%; }
+.interactive-session .interactive-list .monaco-list-rows > .monaco-list-row:last-child .interactive-item-container.interactive-response { padding-bottom: 16px; }
+.interactive-session .oc-wr-approval-row .interactive-item-container { padding-top: 0; }
+.interactive-session .oc-wr-approval-row .oc-wr-approval:last-child { margin-bottom: 8px; }
+.interactive-session.oc-wr-has-approvals .chat-most-recent-response .oc-wr-working { display: none; }
+.interactive-session .interactive-request .chat-request-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.interactive-session .interactive-item-container .value .rendered-markdown { overflow-wrap: anywhere; }
+.interactive-session .interactive-item-container .value .rendered-markdown table { border-collapse: collapse; margin: 0 0 16px; display: block; overflow-x: auto; }
+.interactive-session .interactive-item-container .value .rendered-markdown th, .interactive-session .interactive-item-container .value .rendered-markdown td { border: 1px solid var(--vscode-chat-requestBorder); padding: 2px 8px; }
+/* 代码块：.interactive-result-editor 用 <pre> 代替 Monaco 编辑器（同样的背景、字体、行高） */
+.interactive-session .interactive-result-code-block .interactive-result-editor { background-color: var(--vscode-interactive-result-editor-background-color, var(--vscode-editor-background)); border-radius: var(--vscode-cornerRadius-medium); overflow: hidden; }
+.interactive-session .interactive-result-code-block pre.oc-wr-code-editor { margin: 0; padding: 6px 10px; overflow-x: auto; font-family: var(--monaco-monospace-font, var(--mono)); font-size: var(--vscode-chat-font-size-body-s, 12px); line-height: 1.5; color: var(--vscode-editor-foreground); white-space: pre; tab-size: 4; background: none; border: none; }
+.interactive-session .interactive-result-code-block pre.oc-wr-code-editor code { background: none !important; padding: 0 !important; font: inherit; color: inherit; border-radius: 0; }
+.interactive-session .interactive-result-code-block .interactive-result-code-block-toolbar .action-label { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--vscode-cornerRadius-small, 4px); cursor: pointer; color: var(--vscode-icon-foreground); }
+.interactive-session .interactive-result-code-block .interactive-result-code-block-toolbar .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.interactive-session .interactive-result-code-block .interactive-result-code-block-toolbar .actions-container { display: flex; margin: 0; padding: 0; list-style: none; }
+@media (hover: none) { .interactive-session .interactive-result-code-block .interactive-result-code-block-toolbar { opacity: 1; pointer-events: auto; } .interactive-session .interactive-result-code-block .interactive-result-code-block-toolbar > .monaco-toolbar { top: 4px; right: 4px; } }
+.interactive-session .chat-collapsible-io-part h3 { font-size: var(--vscode-chat-font-size-body-xs); font-weight: var(--vscode-fontWeight-semiBold, 600); color: var(--vscode-descriptionForeground); margin: 6px 0 4px; }
+.interactive-session .chat-collapsible-io-part [data-code] { margin: 0 0 6px; }
+.interactive-session .chat-tool-invocation-part .chat-confirmation-widget.collapsed .chat-confirmation-widget-message { display: none; }
+.interactive-session .chat-tool-invocation-part .chat-confirmation-widget-message .interactive-result-code-block pre.oc-wr-code-editor { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.interactive-session .chat-confirmation-widget2 .chat-toolbar-container .oc-wr-tool-id { font-family: var(--monaco-monospace-font, var(--mono)); font-size: var(--vscode-chat-font-size-body-xs); color: var(--vscode-descriptionForeground); line-height: 20px; }
+.interactive-session .chat-confirmation-widget2 .chat-confirmation-widget-message [data-code] { margin: 0 0 9px; }
+.interactive-session .chat-confirmation-widget2.done { opacity: .55; }
+.interactive-session .chat-confirmation-widget-buttons .chat-buttons .monaco-button { width: auto; padding: 4px 8px; border-radius: var(--vscode-cornerRadius-small, 4px); line-height: 16px; font-size: 12px; }
+.oc-wr .monaco-button.secondary:not(.oc-wr-bare) { border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent)); }
+.interactive-session .chat-thinking-box .chat-thinking-item .rendered-markdown { font-size: var(--vscode-chat-font-size-body-s); }
+.interactive-session .oc-wr-note.oc-wr-note-error .codicon { color: var(--vscode-errorForeground) !important; }
+.interactive-session .oc-wr-note.oc-wr-note-warning .codicon { color: var(--vscode-editorWarning-foreground) !important; }
+.oc-wr .monaco-button.oc-wr-bare { color: inherit; text-decoration: none; }
+/* 闪光文字里的 `code` 不能有底色，否则遮住渐变（电脑上用的是 inline anchor，没有底色） */
+.interactive-session .shimmer-progress .progress-step code, .interactive-session .chat-confirmation-widget.shimmer-progress .chat-confirmation-widget-title code { background: none !important; }
+.interactive-session .chat-scroll-down { align-items: center; justify-content: center; box-sizing: border-box; padding: 0; z-index: 10; cursor: pointer; background-color: var(--vscode-chat-list-background, var(--vscode-button-secondaryBackground)); color: var(--vscode-button-secondaryForeground); border: 1px solid var(--vscode-button-border, var(--vscode-widget-border, transparent)); }
+.oc-wr-clamp-wrap { position: relative; }
+.oc-wr-clamp-wrap:not(.open) > :first-child { max-height: 260px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.oc-wr-clamp-btn { display: inline-block; font-size: 12px; color: var(--vscode-textLink-foreground); cursor: pointer; margin: 2px 0 8px; }
+.interactive-request .oc-wr-clamp-wrap { display: flex; flex-direction: column; align-items: flex-end; }
+/* 空状态：原生 .chat-welcome-view，垂直居中 */
+.interactive-session.oc-wr-welcome-visible #chat-scroll { display: flex; flex-direction: column; }
+.interactive-session.oc-wr-welcome-visible #chat-body { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.interactive-session .oc-wr-chat-welcome { padding: 24px 0; }
+/* 聊天记录：原生 .agent-sessions-viewer，覆盖在聊天上 */
+.oc-wr-chat-sessions { position: absolute; inset: 0; z-index: 12; background: var(--vscode-sideBar-background); display: flex; flex-direction: column; }
+.oc-wr-chat-sessions.hidden { display: none; }
+.oc-wr-sessions-head { flex: none; display: flex; align-items: center; height: 28px; padding: 0 8px 0 12px; font-size: 11px; font-weight: var(--vscode-fontWeight-semiBold, 600); text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+.oc-wr-sessions-head-label { flex: 1; }
+.oc-wr-sessions-head .action-label { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 4px; cursor: pointer; color: var(--vscode-icon-foreground); }
+.oc-wr-sessions-head .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.oc-wr-chat-sessions .agent-sessions-viewer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.oc-wr-chat-sessions .agent-sessions-viewer > .monaco-list { flex: 1; min-height: 0; overflow: hidden; }
+.oc-wr-chat-sessions .agent-sessions-viewer .monaco-scrollable-element { height: 100%; overflow-y: auto; padding: 0 6px; box-sizing: border-box; }
+.oc-wr-chat-sessions .agent-sessions-viewer .monaco-list-row { height: auto !important; line-height: normal !important; cursor: pointer; }
+.oc-wr-chat-sessions .agent-sessions-viewer .monaco-list-row.oc-wr-session-section-row { cursor: default; height: 26px !important; display: flex; align-items: flex-end; padding-bottom: 2px; background: none !important; }
+.oc-wr-chat-sessions .agent-sessions-viewer .oc-wr-session-section-row .agent-session-section { flex: 1; }
+.oc-wr-chat-sessions .oc-wr-empty { padding: 12px 18px; }
+.oc-wr-pill { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 9px; margin-right: 6px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.oc-wr-pill.warn { background: var(--vscode-statusBarItem-warningBackground, #5a4a00); color: var(--vscode-statusBarItem-warningForeground, #fff); }
+/* 输入区：应用 CSS 给 .interactive-input-part/.chat-input-container/.chat-input-toolbars；textarea 代替 Monaco 输入框 */
+.interactive-session .interactive-input-part { flex: none; padding-bottom: calc(6px + var(--safe-b)); }
+.interactive-session .interactive-input-and-side-toolbar { margin: 0; }
+.interactive-session .interactive-input-part .chat-editor-container .interactive-input-editor { background-color: var(--vscode-input-background); }
+.interactive-session .interactive-input-editor textarea { display: block; width: 100%; box-sizing: border-box; min-height: 40px; max-height: 40vh; resize: none; border: none; outline: none; background: transparent; color: var(--vscode-input-foreground); font-family: var(--vscode-chat-font-family, inherit); font-size: var(--vscode-chat-font-size-body-m, 13px); line-height: 20px; padding: 6px 4px 0 0; margin: 0; }
+.interactive-session .interactive-input-editor textarea::placeholder { color: var(--vscode-input-placeholderForeground); }
+.interactive-session .interactive-input-editor textarea:disabled { opacity: .6; }
+.interactive-session .chat-input-toolbars > .chat-input-toolbar { flex: 1; min-width: 0; overflow: hidden; }
+.interactive-session .chat-input-toolbars .actions-container { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
+.interactive-session .chat-input-toolbars .action-item { display: flex; align-items: center; }
+.interactive-session .chat-input-toolbars .action-label { display: flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border-radius: var(--vscode-cornerRadius-small, 4px); cursor: pointer; color: var(--vscode-icon-foreground); text-decoration: none; }
+.interactive-session .chat-input-toolbars .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.interactive-session .chat-input-toolbars .action-item.disabled .action-label { cursor: default; }
+.interactive-session .chat-input-toolbars .action-item.disabled .action-label:hover { background-color: transparent; }
+.interactive-session .chat-input-toolbars .action-item.hidden { display: none; }
+.interactive-session .chat-input-toolbar .oc-wr-model-picker { position: relative; gap: 2px; font-size: var(--vscode-chat-font-size-body-s, 12px); max-width: 100%; overflow: hidden; }
+.interactive-session .chat-input-toolbar .oc-wr-model-picker .chat-input-picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.interactive-session .chat-input-toolbar .oc-wr-model-picker .codicon { font-size: var(--vscode-codiconFontSize-compact, 12px); flex: none; }
+.interactive-session .chat-input-toolbar .oc-wr-model-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: none; font-size: 16px; }
+.interactive-session .chat-input-toolbar .oc-wr-model-picker select option, .interactive-session .chat-input-toolbar .oc-wr-model-picker select optgroup { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
+.interactive-session .chat-input-toolbar .oc-wr-model-picker:focus-within { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.oc-wr-composer-note { font-size: var(--vscode-chat-font-size-body-xs, 11px); color: var(--vscode-descriptionForeground); padding: 4px 2px 0; }
+.oc-wr-composer-note:empty { display: none; }
+/* Bridge 页（网页端只读） */
+.oc-wr-bridge-page .oc-bridge-page { height: 100%; display: flex; flex-direction: column; }
+.oc-wr-bridge-page .oc-bridge-page-main { flex: 1; display: flex; align-items: center; justify-content: center; }
+.oc-wr-bridge-empty { text-align: center; padding: 24px; color: var(--vscode-descriptionForeground); max-width: 380px; }
+.oc-wr-bridge-empty > .codicon { font-size: 16px; margin-bottom: 8px; }
+.oc-wr-bridge-empty h3 { font-size: 14px; color: var(--vscode-foreground); margin: 6px 0 10px; }
+.oc-wr-bridge-empty p { margin: 0 0 8px; line-height: 1.6; }
+.oc-wr-muted { opacity: .8; }
+
+/* toast（相当于 VS Code 右下角通知） */
+.oc-wr-toast { position: fixed; right: 14px; bottom: calc(34px + var(--safe-b)); z-index: 2600; max-width: 450px; padding: 10px 14px; border-radius: 4px; background: var(--vscode-notifications-background); color: var(--vscode-notifications-foreground); border: 1px solid var(--vscode-notifications-border, transparent); box-shadow: 0 0 8px 2px var(--vscode-widget-shadow); font-size: 13px; animation: oc-wr-fadein .15s ease-out; }
+.oc-wr-toast.err { border-left: 3px solid var(--vscode-notificationsErrorIcon-foreground, var(--err)); }
+
+/* 应用自带 CSS 没加载成功时的最低限度外观 */
+.oc-wr-novendor .codicon { font-family: inherit; }
+.oc-wr-mobilebar { display: none; }
+
+/* ---------- 网页端自带：编辑器（textarea）/ 差异 / 终端 / 输出 ---------- */
+.ed { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.ed-banner { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #5a4a0055; border-bottom: 1px solid var(--warn); font-size: 12px; flex-wrap: wrap; }
+.ed-banner span { flex: 1; min-width: 160px; }
+.ed-body { flex: 1; min-height: 0; display: flex; position: relative; }
+.gutter { flex: none; overflow: hidden; margin: 0; padding: 0 14px 40px 18px; text-align: right; color: var(--line-number); font: 13px/19px var(--mono); user-select: none; -webkit-user-select: none; background: var(--bg); }
+.code-input { flex: 1; min-width: 0; resize: none; border: none; outline: none !important; margin: 0; padding: 0 12px 40px 4px; background: var(--bg); color: var(--fg); font: 13px/19px var(--mono); white-space: pre; overflow: auto; tab-size: 4; caret-color: var(--cursor); }
+.code-input.wrap { white-space: pre-wrap; word-break: break-all; }
+.ed-view { flex: 1; min-height: 0; overflow: auto; }
+.ed-msg { padding: 40px 24px; color: var(--muted); text-align: center; }
+.ed-img { display: block; max-width: calc(100% - 32px); margin: 16px auto; background: repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 50% / 16px 16px; }
+.diff { margin: 0; padding: 6px 0 40px; font: 13px/19px var(--mono); min-width: max-content; }
+.diff div { white-space: pre; padding: 0 16px; }
+.diff .add { background: var(--diff-add-bg); } .diff .add::before { content: "+"; color: var(--diff-add-fg); }
+.diff .del { background: var(--diff-del-bg); } .diff .del::before { content: "-"; color: var(--diff-del-fg); }
+.diff .ctx::before { content: " "; }
+.diff .hunk { color: var(--info); background: #3794ff14; margin-top: 4px; }
+.diff .meta { color: var(--muted); }
+
+/* ---------- panel: terminal / output ---------- */
+.panel-body { flex: 1; min-height: 0; position: relative; }
+.term-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--term-bg); }
+.term { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 4px 12px; font: 13px/1.25 var(--mono); color: var(--term-fg); white-space: pre; outline: none; cursor: text; position: relative; }
+.term .tl { height: 1.25em; }
+.term .cur { background: var(--term-cursor); color: var(--term-bg); }
+.term:not(:focus-within) .cur { background: transparent; outline: 1px solid var(--term-cursor); color: inherit; }
+.term-ime { position: absolute; left: -9999px; top: 0; width: 20px; height: 20px; opacity: 0; }
+.term-line { flex: none; display: flex; gap: 6px; padding: 4px 8px calc(4px + var(--safe-b)); border-top: 1px solid var(--panel-border); background: var(--panel-bg); }
+.term-line input { flex: 1; font-family: var(--mono); }
+.term-keys { flex: none; display: none; gap: 4px; padding: 4px 8px; overflow-x: auto; border-top: 1px solid var(--panel-border); background: var(--panel-bg); }
+.term-keys button { flex: none; font: 12px var(--mono); padding: 3px 9px; }
+.tb { font-weight: 700; } .ti { font-style: italic; } .tu { text-decoration: underline; } .td { opacity: .6; } .ts { text-decoration: line-through; }
+.f0{color:var(--t0)}.f1{color:var(--t1)}.f2{color:var(--t2)}.f3{color:var(--t3)}.f4{color:var(--t4)}.f5{color:var(--t5)}.f6{color:var(--t6)}.f7{color:var(--t7)}
+.f8{color:var(--t8)}.f9{color:var(--t9)}.f10{color:var(--t10)}.f11{color:var(--t11)}.f12{color:var(--t12)}.f13{color:var(--t13)}.f14{color:var(--t14)}.f15{color:var(--t15)}
+.b0{background:var(--t0)}.b1{background:var(--t1)}.b2{background:var(--t2)}.b3{background:var(--t3)}.b4{background:var(--t4)}.b5{background:var(--t5)}.b6{background:var(--t6)}.b7{background:var(--t7)}
+.b8{background:var(--t8)}.b9{background:var(--t9)}.b10{background:var(--t10)}.b11{background:var(--t11)}.b12{background:var(--t12)}.b13{background:var(--t13)}.b14{background:var(--t14)}.b15{background:var(--t15)}
+.fbg { color: var(--term-bg); } .bfg { background: var(--term-fg); }
+.output { position: absolute; inset: 0; overflow: auto; padding: 4px 12px 12px; font: 12px/18px var(--mono); white-space: pre-wrap; word-break: break-word; }
+.output .ts2 { color: var(--muted); }
+
+.oc-wr-output { position: absolute; inset: 0; overflow: auto; padding: 4px 12px 12px; font: 12px/18px var(--mono); white-space: pre-wrap; word-break: break-word; }
+.terminal-outer-container { position: absolute; inset: 0; }
+#term-host { position: absolute; inset: 0; }
+#term-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.tk-k { color: #569cd6; } .tk-s { color: #ce9178; } .tk-c { color: #6a9955; font-style: italic; } .tk-n { color: #b5cea8; }
+.tk-f { color: #dcdcaa; } .tk-t { color: #4ec9b0; } .tk-p { color: #9cdcfe; } .tk-h { color: #569cd6; font-weight: 600; }
+html[data-kind="light"] .tk-k { color: #0000ff; } html[data-kind="light"] .tk-s { color: #a31515; } html[data-kind="light"] .tk-c { color: #008000; }
+html[data-kind="light"] .tk-n { color: #098658; } html[data-kind="light"] .tk-f { color: #795e26; } html[data-kind="light"] .tk-t { color: #267f99; } html[data-kind="light"] .tk-p { color: #001080; }
+
+/* ---------- 手机：单栏（同一套部件和类名），底部切换 ---------- */
+@media (max-width: 760px) {
+  html, body { font-size: 14px; }
+  .monaco-workbench .part.titlebar .titlebar-center, .monaco-workbench .part.titlebar .menubar { display: none; }
+  .monaco-workbench .part.titlebar > .titlebar-container.has-center > .titlebar-left { width: auto; flex: 1; }
+  .monaco-workbench .part.titlebar .titlebar-left::after { content: attr(data-title); }
+  #toggle-sidebar, #toggle-panel, #toggle-chat { display: none !important; }
+  .oc-wr-body > .monaco-sash, .oc-wr-center > .monaco-sash { display: none !important; }
+  #workbench { flex-direction: column; }
+  #sidebar, #chatbar { width: 100% !important; border: none !important; }
+  #sidebar, #center, #chatbar { display: none !important; flex: 1; min-height: 0; }
+  .m-explorer #sidebar, .m-search #sidebar, .m-git #sidebar { display: flex !important; }
+  #sidebar > .header-or-footer { display: none; }
+  .m-editor #center, .m-terminal #center { display: flex !important; }
+  .m-editor #panel { display: none !important; }
+  .m-terminal #editor-area { display: none !important; }
+  .m-terminal #panel { display: flex !important; flex: 1; height: auto; border-top: none; }
+  .m-chat #chatbar { display: flex !important; }
+  .oc-wr-mobilebar { display: block; flex: none; background-color: var(--vscode-activityBar-background, var(--vscode-sideBar-background)); border-top: 1px solid var(--vscode-activityBar-border, var(--vscode-sideBar-border, transparent)); padding-bottom: var(--safe-b); }
+  .oc-wr-mobilebar .actions-container { display: flex; margin: 0; padding: 0; list-style: none; }
+  .oc-wr-mobilebar .action-item { flex: 1; position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 4px; cursor: pointer; color: var(--vscode-activityBar-inactiveForeground); font-size: 10px; -webkit-tap-highlight-color: transparent; }
+  .oc-wr-mobilebar .action-item .action-label { font-size: 22px; color: inherit; }
+  .oc-wr-mobilebar .action-item.checked { color: var(--vscode-activityBar-foreground); box-shadow: inset 0 2px 0 var(--vscode-activityBar-activeBorder, var(--vscode-focusBorder)); }
+  .oc-wr-mobilebar .badge { position: absolute; top: 2px; left: calc(50% + 5px); }
+  .oc-wr-mobilebar .badge .badge-content { min-width: 8px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 20px; font-size: 9px; font-weight: 600; text-align: center; background-color: var(--vscode-activityBarBadge-background); color: var(--vscode-activityBarBadge-foreground); }
+  .oc-wr-mobilebar .badge.hidden, .oc-wr-mobilebar .badge .badge-content:empty { display: none; }
+  #statusbar { display: none; }
+  .oc-wr .monaco-list .monaco-list-row { height: 32px; line-height: 32px; }
+  .oc-wr .interactive-session .interactive-list .monaco-list-row, .oc-wr .oc-wr-chat-sessions .monaco-list-row { height: auto; line-height: inherit; }
+  .oc-wr .monaco-icon-label { height: 32px; line-height: 32px; }
+  .oc-wr-scm-group .actions, .oc-wr-scm-resource .actions { display: block; }
+  .monaco-workbench .part.sidebar .pane > .pane-header .actions { display: initial; }
+  .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab .tab-actions .action-label { opacity: 1; }
+  .code-input, .gutter { font-size: 14px; line-height: 20px; }
+  .gutter { padding: 0 8px 40px 6px; }
+  .term-keys { display: flex; }
+  .interactive-session .interactive-input-editor textarea { font-size: 16px; }
+  .oc-wr .monaco-inputbox .input, .oc-wr-scm-input, .oc-wr-rename .input, .term-line input { font-size: 16px; }
+  .oc-wr-toast { left: 10px; right: 10px; bottom: calc(64px + var(--safe-b)); max-width: none; }
+  .monaco-workbench .quick-input-widget { top: calc(40px + var(--safe-t)); }
+}
+
+/* 修正：输入区竖排；网页端自带部件的按钮/输入框 */
+.term-line input, .ed-banner input { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, transparent); border-radius: 2px; padding: 3px 6px; outline: none; min-width: 0; }
+.term-line input:focus { border-color: var(--vscode-focusBorder); }
+.term-line button, .term-keys button, .ed-banner button { cursor: pointer; border: 1px solid var(--vscode-button-border, transparent); border-radius: 2px; padding: 2px 10px; line-height: 18px; font-size: 12px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.term-line button:hover, .term-keys button:hover, .ed-banner button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.term-line button.primary, .ed-banner button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.ed-banner { background: var(--vscode-editorWidget-background) !important; border-bottom: 1px solid var(--vscode-widget-border, transparent) !important; color: var(--vscode-descriptionForeground); }
+.monaco-workbench .quick-input-widget .quick-input-list-row > .monaco-icon-label { justify-content: flex-start; text-align: left; }
+.monaco-workbench .quick-input-widget .quick-input-list-row .monaco-icon-label-container { flex: 1; text-align: left; }
+.scm-viewlet .scm-provider-actions .monaco-button-dropdown > .monaco-button { flex: 1; }
+.monaco-workbench .part.editor .breadcrumbs-control .label-name { text-decoration: none !important; }
+
+/* ---------- webui-parity M3：动效（全部取自应用自己的 CSS / JS；.monaco-reduce-motion 时关掉） ---------- */
+/* 文件夹 twistie 旋转：应用的资源管理器 twistie 只有 rotate(-90deg) 没有过渡，这里借用应用里 .chat-agent-merge-twistie 的 transform 100ms ease-out */
+.monaco-enable-motion .monaco-tl-twistie.collapsible::before { transition: transform 100ms ease-out; }
+/* 快速输入 / 命令面板：workbench.experimental.modernUI 打开时应用用 quick-input-widget-open 250ms / -close 150ms（关键帧来自 workbench CSS） */
+.oc-wr-modern-motion.monaco-enable-motion .quick-input-widget:not(.hidden) { animation: quick-input-widget-open 250ms cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: top center; will-change: transform, opacity; }
+.oc-wr-modern-motion.monaco-enable-motion .quick-input-widget.quick-input-widget-closing { animation: quick-input-widget-close 150ms cubic-bezier(0.22, 1, 0.36, 1) both; pointer-events: none; }
+/* 右键菜单：经典界面是 83ms 淡入（上面）；modernUI 时是应用 contextview.js 注入的 context-view-menu-motion（250ms 缩放淡入、150ms 关闭） */
+.oc-wr-modern-motion.monaco-enable-motion .context-view.context-view-menu-motion .monaco-menu-container { animation: context-view-menu-motion-open 250ms cubic-bezier(0.22, 1, 0.36, 1) backwards; transform-origin: top left; will-change: opacity; }
+.oc-wr-modern-motion.monaco-enable-motion .context-view.context-view-menu-motion.right .monaco-menu-container { transform-origin: top right; }
+.oc-wr-modern-motion.monaco-enable-motion .context-view.context-view-menu-motion.top .monaco-menu-container { transform-origin: bottom left; }
+.oc-wr-modern-motion.monaco-enable-motion .context-view.context-view-menu-motion.top.right .monaco-menu-container { transform-origin: bottom right; }
+.oc-wr-modern-motion.monaco-enable-motion .context-view.context-view-menu-motion.context-view-menu-motion-closing .monaco-menu-container { animation: context-view-menu-motion-close var(--vscode-context-view-close-animation-duration, 150ms) cubic-bezier(0.22, 1, 0.36, 1) both; pointer-events: none; }
+@keyframes context-view-menu-motion-open { 0% { opacity: 0; transform: scale(0.97); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes context-view-menu-motion-close { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.99); } }
+/* 聊天：新出现的轮次用应用的 .chat-smooth-animate-rise（chatSmoothRise），入场结束后去掉类；减少动效时不加 */
+.monaco-reduce-motion .chat-smooth-animate-rise { animation: none; opacity: 1; transform: none; }
+/* 请求行悬停工具栏（应用的 .request-hover 规则负责位置/边框/悬停显示），这里只补默认隐藏和按钮尺寸 */
+.interactive-session .interactive-item-container.interactive-request { position: relative; }
+.interactive-session .request-hover { opacity: 0; display: flex; align-items: center; padding: 0 2px; }
+/* 悬停工具栏一半探出气泡上沿：行内容不能裁切（应用里同样把聊天行设为 overflow: visible）；第一行和应用一样 top: 0 */
+.interactive-session .interactive-list .monaco-list-row.request > .monaco-tl-row > .monaco-tl-contents { overflow: visible; }
+.interactive-session #chat-body > .monaco-list-row.request:first-child .request-hover { top: 0; }
+.interactive-session #chat-body > .monaco-list-row.request:first-child .interactive-item-container.interactive-request { padding-top: var(--vscode-spacing-size200, 20px); }
+.monaco-enable-motion .interactive-session .request-hover { transition: opacity 0.1s ease-in-out; }
+.interactive-session .request-hover .actions-container { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.interactive-session .request-hover .action-label { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; color: var(--vscode-icon-foreground); cursor: pointer; }
+.interactive-session .request-hover .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.interactive-session .chat-footer-toolbar .actions-container { display: flex; align-items: center; gap: 2px; }
+.interactive-session .chat-footer-toolbar .action-item:not(.chat-copy-action) > .action-label { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; cursor: pointer; }
+.interactive-session .chat-footer-toolbar .action-item:not(.chat-copy-action) > .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+@media (hover: none) { .interactive-session .request-hover { opacity: 1; position: static; display: inline-flex; float: right; margin-top: 2px; border: none; background: none; } }
+/* 标签拖动排序：被拖的标签半透明（插入线用应用的 .drop-target-left/right） */
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.dragged { opacity: 0.5; }
+/* 手机：切换底部标签时新部件淡入（应用的 fadeIn 关键帧，只动 opacity），底栏选中指示跟着过渡 */
+@media (max-width: 760px) {
+  .monaco-enable-motion.oc-wr-m-switch #sidebar, .monaco-enable-motion.oc-wr-m-switch #center, .monaco-enable-motion.oc-wr-m-switch #chatbar { animation: fadeIn 150ms ease-out; }
+  .oc-wr-mobilebar .action-item { touch-action: manipulation; }
+  .monaco-enable-motion .oc-wr-mobilebar .action-item { transition: color 0.15s ease-out, box-shadow 0.15s ease-out; }
+  .interactive-session .request-hover { display: none; }
+}
+
+/* ---- webui-live-fix-20261123 ---- */
+/* 任务面板：电脑上运行时的 .oc-p39 / .oc-p44-seg 样式（从隔离实例的 document.styleSheets 原样复制） */
+.opencode-bridge-session-tabs[hidden], .opencode-bridge-session-todos-region[hidden], .opencode-bridge-session-timeline[hidden] { display: none; }
+.opencode-bridge-session-todos-region { box-sizing: border-box; width: 100%; max-width: 950px; flex: 0 0 auto; margin: 0px auto; padding: 14px 12px 0px; }
+.opencode-bridge-session-todos-region:empty { display: none; }
+.opencode-bridge-session-todos-region .opencode-bridge-todos { margin-bottom: 0px; }
+.opencode-bridge-task-index { margin-bottom: 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; min-width: 0px; }
+.opencode-bridge-task-index-heading { padding: 7px 9px; cursor: pointer; font-weight: 600; }
+.opencode-bridge-task-index-list { min-width: 0px; }
+.opencode-bridge-task-index-counts { display: block; padding: 2px 9px 7px; font-size: 11px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+.opencode-bridge-task-index-row { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; min-width: 0px; padding: 7px 9px; border-right: 0px; border-bottom: 0px; border-left: 0px; border-image: none; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: transparent; color: var(--vscode-foreground); text-align: left; cursor: pointer; }
+.opencode-bridge-task-index-row:hover, .opencode-bridge-task-index-row.selected { background: var(--vscode-list-hoverBackground); }
+.opencode-bridge-task-index-row:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.opencode-bridge-task-index-heading-line { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0px; }
+.opencode-bridge-task-index-title { flex: 1 1 auto; min-width: 0px; }
+.opencode-bridge-task-index-user-alias { flex: 0 1 auto; max-width: 52%; min-width: 0px; padding: 1px 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 10px; }
+.opencode-bridge-task-index-title, .opencode-bridge-task-index-user-alias, .opencode-bridge-task-index-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opencode-bridge-task-index-meta { color: var(--vscode-descriptionForeground); font-size: 11px; }
+.opencode-bridge-task-local-editor[hidden] { display: none; }
+.opencode-bridge-task-local-editor { display: flex; flex: 0 0 auto; flex-direction: column; gap: 6px; min-width: 0px; margin: 8px 12px; padding: 9px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; }
+.opencode-bridge-task-local-field { display: flex; flex-direction: column; gap: 3px; min-width: 0px; }
+.opencode-bridge-task-local-field input { box-sizing: border-box; width: 100%; min-width: 0px; padding: 4px 6px; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); background: var(--vscode-input-background); color: var(--vscode-input-foreground); font: inherit; }
+.opencode-bridge-task-local-field input:focus-visible, .opencode-bridge-task-local-controls button:focus-visible, .opencode-bridge-task-clear-finished:focus-visible, .opencode-bridge-task-interrupt-action:focus-visible, .opencode-bridge-task-show-hidden:focus-visible, .opencode-bridge-task-local-editor-actions button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.opencode-bridge-task-hidden-control, .opencode-bridge-task-management { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0px; padding: 5px 12px; color: var(--vscode-descriptionForeground); }
+.opencode-bridge-task-archive-card { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; min-width: 0px; padding: 12px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 8px; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); color: var(--vscode-foreground); }
+.opencode-bridge-task-archive-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0px; }
+.opencode-bridge-task-archive-title { font-size: 13px; font-weight: 600; }
+.opencode-bridge-task-archive-status { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 11px; }
+.opencode-bridge-task-archive-description { margin: 0px; color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.opencode-bridge-task-archive-toggle, .opencode-bridge-task-archive-clear { max-width: 100%; min-height: 30px; padding: 5px 10px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.opencode-bridge-task-archive-toggle:hover { background: var(--vscode-button-hoverBackground); }
+.opencode-bridge-task-archive-toggle[aria-pressed="true"], .opencode-bridge-task-archive-clear { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.opencode-bridge-task-archive-toggle[aria-pressed="true"]:hover, .opencode-bridge-task-archive-clear:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.opencode-bridge-task-archive-toggle:focus-visible, .opencode-bridge-task-archive-clear:focus-visible, .opencode-bridge-task-archive-history summary:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.opencode-bridge-task-archive-history { box-sizing: border-box; width: 100%; min-width: 0px; padding-top: 8px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); color: var(--vscode-descriptionForeground); font-size: 12px; overflow-wrap: anywhere; }
+.opencode-bridge-task-archive-history summary { color: var(--vscode-foreground); cursor: pointer; }
+.opencode-bridge-task-archive-history div { margin-top: 6px; line-height: 1.5; }
+.opencode-bridge-task-show-hidden, .opencode-bridge-task-clear-finished { min-height: 25px; max-width: 100%; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); cursor: pointer; overflow-wrap: anywhere; }
+.opencode-bridge-task-local-controls, .opencode-bridge-task-local-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 7px; }
+.opencode-bridge-task-local-controls button, .opencode-bridge-task-clear-finished, .opencode-bridge-task-local-editor-actions button { min-height: 25px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); cursor: pointer; }
+.opencode-bridge-task-local-controls { box-sizing: border-box; width: 100%; min-width: 0px; padding: 6px 7px 8px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); flex-wrap: nowrap; align-items: stretch; }
+.opencode-bridge-task-local-controls button { box-sizing: border-box; display: inline-flex; flex: 1 1 0px; align-items: center; justify-content: center; gap: 5px; min-width: 0px; min-height: 28px; padding: 3px 6px; border-radius: 5px; font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; white-space: nowrap; }
+.opencode-bridge-task-local-controls button:hover, .opencode-bridge-task-local-danger button:hover, .opencode-bridge-task-interrupt-action:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+.opencode-bridge-task-action-icon { flex: 0 0 auto; font-size: 14px; }
+.opencode-bridge-task-action-text { min-width: 0px; overflow: hidden; text-overflow: ellipsis; }
+.opencode-bridge-task-local-danger { padding: 5px 7px 0px; }
+.opencode-bridge-task-local-danger button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; cursor: pointer; }
+.opencode-bridge-task-interrupt-control { display: flex; min-width: 0px; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 7px; }
+.opencode-bridge-task-interrupt-action { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; cursor: pointer; }
+.opencode-bridge-task-interrupt-action:disabled { opacity: 0.65; cursor: default; }
+.opencode-bridge-task-interrupt-error { width: 100%; min-width: 0px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.opencode-bridge-task-interrupt-icon { flex: 0 0 auto; font-size: 14px; }
+.opencode-bridge-task-diagnostics { min-width: 0px; margin: 0px 7px 6px; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.opencode-bridge-task-diagnostics > summary { width: fit-content; max-width: 100%; padding: 5px 2px; cursor: pointer; overflow-wrap: anywhere; }
+.opencode-bridge-task-diagnostics > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.opencode-bridge-task-diagnostics-content { display: flex; min-width: 0px; flex-direction: column; gap: 4px; padding: 5px 7px 9px; border-radius: 5px; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); }
+.opencode-bridge-task-diagnostics:not([open]) > .opencode-bridge-task-diagnostics-content { display: none; }
+@container (max-width: 340px) { .opencode-bridge-task-local-controls .opencode-bridge-task-action-text { display: none; } }
+.opencode-bridge-task-local-source, .opencode-bridge-task-retention-note, .opencode-bridge-task-source-confidence, .opencode-bridge-task-created-at, .opencode-bridge-task-updated-at, .opencode-bridge-task-short-code, .opencode-bridge-task-attribution, .opencode-bridge-task-level-progress, .opencode-bridge-task-cleanup-error, .opencode-bridge-task-local-warning { width: 100%; min-width: 0px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.opencode-bridge-todos { box-sizing: border-box; margin: 0px 0px 12px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background)) 78%, transparent); }
+.opencode-bridge-todos-summary { display: grid; grid-template-columns: 18px minmax(0px, 1fr) auto; grid-template-rows: auto auto; align-items: start; gap: 2px 7px; min-height: 30px; padding: 4px 7px; list-style: none; cursor: pointer; }
+.opencode-bridge-todos-summary::-webkit-details-marker { display: none; }
+.opencode-bridge-todos-summary:hover { background: var(--vscode-list-hoverBackground); }
+.opencode-bridge-todos:not([open]) > .opencode-bridge-todos-body { display: none; }
+.opencode-bridge-todos-icon, .opencode-bridge-todos-count { color: var(--vscode-descriptionForeground); }
+.opencode-bridge-todos-summary strong { font-size: 12px; font-weight: 600; }
+.opencode-bridge-todos-summary > .opencode-bridge-todos-icon { grid-area: 1 / 1; align-self: center; }
+.opencode-bridge-task-summary-labels { display: flex; min-width: 0px; grid-area: 1 / 2; flex-flow: wrap; align-items: center; gap: 2px 6px; }
+.opencode-bridge-task-summary-detail { grid-area: 2 / 2 / auto / -1; min-width: 0px; overflow: hidden; color: var(--vscode-descriptionForeground); text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.opencode-bridge-task-pill { grid-area: 1 / 3; align-self: start; white-space: nowrap; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-button-background) 22%, transparent); color: var(--vscode-button-background); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.opencode-bridge-todos-count { font-size: 11px; font-variant-numeric: tabular-nums; }
+.opencode-bridge-todos-body { display: flex; flex-direction: column; gap: 6px; padding: 0px 7px 9px; }
+.opencode-bridge-task-current { display: grid; grid-template-columns: 18px minmax(0px, 1fr) auto; align-items: center; gap: 8px; padding: 10px 10px 9px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground) 22%, transparent); }
+.opencode-bridge-task-current-icon { color: var(--vscode-progressBar-background, var(--vscode-button-background)); }
+.opencode-bridge-task-current-body { display: flex; min-width: 0px; flex-direction: column; gap: 3px; }
+.opencode-bridge-task-current-eyebrow, .opencode-bridge-task-current-meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
+.opencode-bridge-task-current-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--vscode-foreground); }
+.opencode-bridge-task-current-percent { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--vscode-button-background); }
+.opencode-bridge-todo { display: grid; grid-template-columns: auto 18px minmax(0px, 1fr) auto; align-items: center; gap: 6px; min-height: 24px; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+.opencode-bridge-todo-step-index { display: inline-flex; min-width: 18px; justify-content: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }
+.opencode-bridge-todo.in-progress { background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground) 35%, transparent); color: var(--vscode-foreground); }
+.opencode-bridge-todo-icon { color: var(--vscode-descriptionForeground); }
+.opencode-bridge-todo.in-progress .opencode-bridge-todo-icon { color: var(--vscode-progressBar-background); }
+.opencode-bridge-todo.completed .opencode-bridge-todo-icon { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-testing-iconPassed)); }
+.opencode-bridge-todo.completed .opencode-bridge-todo-title { color: var(--vscode-descriptionForeground); text-decoration-line: line-through; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: color-mix(in srgb, var(--vscode-descriptionForeground) 55%, transparent); }
+.opencode-bridge-todo-labels { display: flex; min-width: 0px; flex-direction: column; gap: 1px; }
+.opencode-bridge-todo-title, .opencode-bridge-todo-progress { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opencode-bridge-todo-progress { font-size: 10px; color: var(--vscode-descriptionForeground); }
+.opencode-bridge-todo-percent { font-size: 10px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+.opencode-bridge-task-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0px; }
+.opencode-bridge-task-state-pill { border: 0px; border-radius: 0px; background: transparent; color: var(--vscode-descriptionForeground); font-size: 10px; font-weight: 400; line-height: 16px; margin: 0px; padding: 0px; text-transform: none; white-space: nowrap; }
+.opencode-bridge-task-placeholder .opencode-bridge-todos-icon { opacity: 0.7; }
+.opencode-bridge-task-history { margin: 4px 12px 8px; }
+.opencode-bridge-task-progress-history { min-width: 0px; margin: 4px 12px 8px; font-size: 11px; }
+.opencode-bridge-task-progress-history-row { padding: 2px 0px 2px 12px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }
+.opencode-bridge-task-overall-progress { color: var(--vscode-descriptionForeground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.opencode-bridge-task-history-summary { color: var(--vscode-descriptionForeground); cursor: pointer; font-size: 11px; }
+.opencode-bridge-task-history-row { display: flex; gap: 6px; padding: 2px 0px 2px 12px; }
+.opencode-bridge-task-history-step { color: var(--vscode-descriptionForeground); flex: 0 0 auto; }
+.opencode-bridge-task-history-title { opacity: 0.85; text-decoration: line-through; }
+.opencode-unified-tasks > .voice-agent-main-row > .chat-controls-container { height: auto; }
+.opencode-bridge-task-shelf { container-type: inline-size; display: flex; flex: 0 0 auto; flex-direction: column; min-width: 0px; max-height: min(340px, 43vh); margin: 7px 12px 0px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 7px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); overflow: hidden; }
+.opencode-bridge-task-shelf[hidden] { display: none; }
+.opencode-bridge-task-shelf-heading { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 44px; padding: 0px 10px; font-size: 12px; }
+.opencode-bridge-task-shelf-heading strong { flex: 1 1 0%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opencode-bridge-task-shelf-toggle { border: 0px; background: transparent; color: var(--vscode-foreground); padding: 5px 9px; cursor: pointer; }
+.opencode-bridge-task-shelf-toggle:focus-visible, .opencode-bridge-task-filter:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.opencode-bridge-task-shelf.collapsed .opencode-bridge-task-shelf-body { display: none; }
+.opencode-bridge-task-shelf.collapsed .opencode-bridge-task-shelf-toggle { transform: rotate(-90deg); }
+.opencode-bridge-task-shelf.collapsed .opencode-bridge-task-shelf-resize { display: none; }
+.opencode-bridge-task-shelf-body { display: flex; flex-direction: column; min-height: 0px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); }
+.opencode-bridge-task-shelf.resized .opencode-bridge-task-shelf-body { flex: 1 1 0%; }
+.opencode-bridge-task-shelf-resize { position: relative; flex: 0 0 auto; height: 10px; cursor: row-resize; touch-action: none; user-select: none; }
+.opencode-bridge-task-shelf-resize::after { content: ""; position: absolute; left: calc(50% - 18px); bottom: 3px; width: 36px; height: 3px; border-radius: 3px; background: var(--vscode-descriptionForeground); opacity: 0.6; }
+.opencode-bridge-task-shelf-resize:hover::after, .opencode-bridge-task-shelf-resize:focus-visible::after { opacity: 1; background: var(--vscode-focusBorder); }
+.opencode-bridge-task-shelf-resize:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.opencode-bridge-task-filters { display: flex; flex: 0 0 auto; gap: 4px; padding: 7px 10px 0px; }
+.opencode-bridge-task-filter { border: 0px; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); padding: 4px 8px; cursor: pointer; }
+.opencode-bridge-task-filter[aria-pressed="true"] { color: var(--vscode-foreground); background: var(--vscode-list-activeSelectionBackground); }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region { flex: 1 1 0%; min-height: 0px; overflow: auto; overscroll-behavior: contain; max-width: none; padding: 6px 9px 8px; }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region { scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent; }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-track, .opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-corner { background: transparent; }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-button { display: none; width: 0px; height: 0px; }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); border-radius: 5px; }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)); }
+.opencode-bridge-task-shelf .opencode-bridge-todos { margin: 0px 0px 7px; }
+.opencode-bridge-task-origin { flex: 0 0 auto; align-self: center; padding: 2px 5px; border-radius: 4px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 10px; }
+.opencode-bridge-task-finished { border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); margin-top: 6px; padding-top: 6px; }
+.opencode-bridge-task-finished > summary { cursor: pointer; font-size: 11px; color: var(--vscode-descriptionForeground); padding: 5px; }
+.opencode-bridge-task-empty { display: block; padding: 12px; font-size: 11px; color: var(--vscode-descriptionForeground); }
+.opencode-bridge-task-shelf .opencode-bridge-task-summary-labels { display: grid; grid-template-columns: auto minmax(0px, 1fr); align-items: center; gap: 2px 6px; }
+.opencode-bridge-task-shelf .opencode-bridge-task-summary-detail { grid-column: 1 / -1; }
+@container (max-width: 380px) { .opencode-bridge-task-action-text { display: none; } }
+.opencode-bridge-task-shelf { max-height: min(340px, 43vh); }
+.opencode-bridge-task-shelf-heading { min-height: 28px; padding: 0px 8px; gap: 6px; }
+.opencode-bridge-task-shelf-heading strong { flex: 0 0 auto; font-size: 11px; }
+.opencode-bridge-task-shelf-toggle, .opencode-bridge-task-shelf-resize, .opencode-bridge-task-filters { display: none; }
+.opencode-bridge-task-menu > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.opencode-bridge-task-menu { position: relative; z-index: 5; margin-left: auto; flex: 0 0 auto; font-size: 11px; }
+.opencode-bridge-task-menu > summary { list-style: none; cursor: pointer; padding: 3px 8px; color: var(--vscode-descriptionForeground); }
+.opencode-bridge-task-menu > summary::-webkit-details-marker { display: none; }
+.opencode-bridge-task-menu-body { position: absolute; right: 0px; top: 100%; width: min(244px, 70vw); max-height: min(270px, 34vh); overflow: auto; box-sizing: border-box; padding: 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background)); box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0,0,0,.28)); }
+.opencode-bridge-task-menu:not([open]) .opencode-bridge-task-menu-body { display: none; }
+.opencode-bridge-task-menu-body .opencode-bridge-task-local-controls { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+.opencode-bridge-task-menu-body .opencode-bridge-task-local-controls button { width: 100%; justify-content: flex-start; }
+.opencode-bridge-task-menu-body .opencode-bridge-task-local-controls, .opencode-bridge-task-menu-body .opencode-bridge-task-local-danger, .opencode-bridge-task-menu-body .opencode-bridge-task-clear-finished { display: none; }
+.opencode-bridge-task-shelf .opencode-bridge-session-todos-region { padding: 0px; }
+.opencode-bridge-task-shelf .opencode-bridge-todos { border: 0px; background: transparent; margin: 0px; }
+.opencode-bridge-task-shelf .opencode-bridge-todos-summary { min-height: 48px; padding: 5px 9px; }
+.opencode-bridge-task-shelf .opencode-bridge-task-summary-labels { display: flex; flex-flow: wrap; gap: 2px 6px; }
+.opencode-bridge-task-shelf .opencode-bridge-task-summary-detail { flex-basis: 100%; }
+.opencode-bridge-task-shelf .opencode-bridge-task-current { border-radius: 4px; }
+.opencode-bridge-task-shelf .opencode-bridge-todo.completed .opencode-bridge-todo-title { text-decoration: none; }
+.opencode-bridge-task-shelf:has(.opencode-bridge-task-menu[open]) { position: relative; z-index: 10; overflow: visible; }
+.opencode-bridge-task-shelf { border-color: color-mix(in srgb, var(--vscode-widget-border, var(--vscode-editorWidget-border)) 70%, transparent); border-radius: 12px; background: var(--vscode-input-background, var(--vscode-sideBar-background)); box-shadow: 0 2px 10px color-mix(in srgb, var(--vscode-widget-shadow, #0000004d) 60%, transparent); }
+.opencode-bridge-task-shelf-heading { min-height: 30px; padding: 0px 12px; }
+.opencode-bridge-task-shelf-heading strong { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+.opencode-task-group-heading { display: flex; align-items: center; gap: 6px; padding: 6px 12px 4px; font-size: 11px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; }
+.opencode-task-group-heading::-webkit-details-marker { display: none; }
+.opencode-task-group-heading::after { content: ""; width: 5px; height: 5px; margin-left: 2px; border-right: 1px solid; border-bottom: 1px solid; transform: rotate(-45deg); opacity: 0.7; transition: transform 0.12s; }
+details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); }
+.opencode-task-group-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--opencode-task-group-color, currentColor); }
+.opencode-task-group-label { font-weight: 600; color: var(--vscode-foreground); }
+.opencode-task-group-count { min-width: 16px; padding: 0px 5px; border-radius: 8px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); font-variant-numeric: tabular-nums; text-align: center; line-height: 16px; }
+.opencode-bridge-task-shelf .opencode-bridge-todos { margin: 2px 6px 6px; border-radius: 10px; }
+.opencode-bridge-task-shelf .opencode-bridge-todos-summary { min-height: 40px; padding: 6px 8px; border-radius: 8px; }
+.opencode-bridge-task-shelf .opencode-bridge-todos-summary:hover { background: var(--vscode-toolbar-hoverBackground); }
+.opencode-bridge-task-shelf .opencode-bridge-task-title { font-size: 13px; font-weight: 500; }
+.opencode-bridge-task-shelf .opencode-bridge-task-state-pill { margin-left: 6px; padding: 0px 6px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); color: var(--vscode-descriptionForeground); font-size: 11px; font-weight: 400; line-height: 18px; }
+.opencode-bridge-task-shelf .opencode-bridge-task-summary-detail { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.opencode-bridge-task-shelf .opencode-bridge-todos-body { gap: 2px; padding: 2px 6px 8px; }
+.opencode-bridge-task-shelf .opencode-bridge-task-current { margin-bottom: 4px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--vscode-textLink-foreground) 8%, transparent); }
+.opencode-bridge-task-shelf .opencode-bridge-todo { min-height: 26px; padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+.opencode-bridge-task-shelf .opencode-bridge-todo.in-progress { background: color-mix(in srgb, var(--vscode-textLink-foreground) 10%, transparent); font-weight: 500; }
+.opencode-bridge-task-shelf .opencode-bridge-todo.completed .opencode-bridge-todo-title { color: var(--vscode-descriptionForeground); }
+.opencode-bridge-task-shelf .opencode-bridge-todo.pending .opencode-bridge-todo-title { color: var(--vscode-foreground); opacity: 0.85; }
+.opencode-bridge-task-shelf.oc-p39, .opencode-bridge-session-view.oc-p39 { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size,13px); color: var(--vscode-foreground); }
+.oc-p39 [hidden] { display: none !important; }
+.oc-p39 .oc-p39-twistie { flex: 0 0 auto; width: 16px; height: 22px; align-items: center; justify-content: center; font-size: 16px; color: var(--vscode-icon-foreground,var(--vscode-foreground)); transition: transform 0.1s; display: inline-flex !important; }
+.oc-p39 .oc-p39-icon { flex: 0 0 auto; width: 16px; align-items: center; justify-content: center; font-size: 16px; display: inline-flex !important; }
+.oc-p39 .oc-p39-badge { flex: 0 0 auto; display: inline-block; box-sizing: border-box; min-width: 18px; height: 18px; line-height: 18px; padding: 0px 5px; border-radius: 11px; font-size: 11px; font-weight: 400; text-align: center; text-transform: none; font-variant-numeric: tabular-nums; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.opencode-bridge-task-shelf.oc-p39 { overflow: hidden; border: 0px !important; border-radius: 0px !important; box-shadow: none !important; background: transparent !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; }
+.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading { align-items: center; gap: 2px; height: 22px; min-height: 22px; box-sizing: border-box; color: var(--vscode-sideBarSectionHeader-foreground,var(--vscode-foreground)); user-select: none; display: flex !important; padding: 0px 8px 0px 2px !important; margin: 0px !important; border-right: 0px !important; border-bottom: 0px !important; border-left: 0px !important; border-image: none !important; border-top: 1px solid var(--vscode-sideBarSectionHeader-border,transparent) !important; border-radius: 0px !important; background: var(--vscode-sideBarSectionHeader-background,transparent) !important; cursor: pointer !important; box-shadow: none !important; }
+.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading:focus-within { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading > strong { flex: 1 1 0%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; line-height: 22px; text-transform: uppercase; color: inherit; }
+.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-toggle { order: -1; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; outline: 0px; width: 20px !important; height: 22px !important; min-width: 0px !important; padding: 0px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; box-shadow: none !important; font-size: 16px !important; }
+.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-body { padding: 0px !important; margin: 0px !important; border: 0px !important; background: transparent !important; }
+.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-session-todos-region { padding: 0px !important; margin: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
+.oc-p39 details.opencode-bridge-task-group { margin: 0px !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
+.oc-p39 summary.opencode-task-group-heading { list-style: none; align-items: center; gap: 6px; height: 22px; min-height: 22px; line-height: 22px; box-sizing: border-box; cursor: pointer; outline: 0px; user-select: none; display: flex !important; padding: 0px 8px 0px 10px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: var(--vscode-foreground) !important; font-size: inherit !important; font-weight: 400 !important; }
+.oc-p39 summary.opencode-task-group-heading::-webkit-details-marker, .oc-p39 .opencode-bridge-task-card > summary::-webkit-details-marker { display: none; }
+.oc-p39 summary.opencode-task-group-heading::after, .oc-p39 summary.opencode-task-group-heading::before { display: none !important; content: none !important; }
+.oc-p39 summary.opencode-task-group-heading:hover, .oc-p39 .opencode-bridge-task-card > summary:hover { background: var(--vscode-list-hoverBackground) !important; }
+.oc-p39 summary.opencode-task-group-heading:focus-visible, .oc-p39 .opencode-bridge-task-card > summary:focus-visible { outline: 1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder)); outline-offset: -1px; }
+.oc-p39 details[open] > summary > .oc-p39-twistie { transform: rotate(90deg); }
+.oc-p39 .opencode-task-group-dot { display: none !important; }
+.oc-p39 .opencode-task-group-label { flex: 1 1 0%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit !important; font-weight: 400 !important; }
+.oc-p39 .opencode-task-group-count { display: none !important; }
+.oc-p39 [data-task-group="running"] > summary .oc-p39-icon { color: var(--vscode-charts-yellow); }
+.oc-p39 [data-task-group="unfinished"] > summary .oc-p39-icon { color: var(--vscode-errorForeground); }
+.oc-p39 [data-task-group="completed"] > summary .oc-p39-icon { color: var(--vscode-testing-iconPassed); }
+.oc-p39 details.oc-p42-empty > summary > .oc-p39-twistie { visibility: hidden; }
+.oc-p39 details.oc-p42-empty > summary .oc-p39-badge { opacity: 0.6; }
+.oc-p39 .oc-p39-group-empty { height: 22px; line-height: 22px; padding-left: 48px; color: var(--vscode-descriptionForeground); font-style: italic; }
+.oc-p39 details.opencode-bridge-task-card { margin: 0px !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
+.oc-p39 .opencode-bridge-task-card > summary { list-style: none; position: relative; align-items: center; gap: 6px; line-height: 22px; box-sizing: border-box; cursor: pointer; overflow: hidden; outline: 0px; display: flex !important; flex-wrap: nowrap !important; height: 22px !important; min-height: 22px !important; padding: 0px 8px 0px 26px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
+.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-todos-icon { display: none !important; }
+.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-summary-labels { flex: 0 1 auto; min-width: 0px; overflow: hidden; align-items: center; gap: 0px; display: flex !important; margin: 0px !important; padding: 0px !important; }
+.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-title { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; font-weight: 400 !important; font-size: inherit !important; color: var(--vscode-foreground) !important; line-height: 22px !important; margin: 0px !important; }
+.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-state-pill { opacity: 0.7; display: inline !important; margin: 0px 0px 0px 0.5em !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; font-size: 0.9em !important; font-weight: 400 !important; }
+.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-summary-detail { flex: 1 1 0px; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; margin: 0px 0px 0px 0.5em !important; padding: 0px !important; color: inherit !important; font-size: 0.9em !important; line-height: 22px !important; opacity: 0.7 !important; }
+.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-pill { flex: 0 0 auto; opacity: 0.7; font-variant-numeric: tabular-nums; display: inline !important; margin: 0px 0px 0px auto !important; padding: 0px 0px 0px 6px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; font-size: 0.9em !important; font-weight: 400 !important; }
+.oc-p39 .opencode-bridge-task-card > summary:hover .opencode-bridge-task-pill, .oc-p39 .opencode-bridge-task-card > summary:focus-within .opencode-bridge-task-pill { display: none !important; }
+.oc-p39 .oc-p39-inline-actions { display: none; flex: 0 0 auto; align-items: center; gap: 2px; margin-left: auto; }
+.oc-p39 .opencode-bridge-task-card > summary:hover .oc-p39-inline-actions, .oc-p39 .opencode-bridge-task-card > summary:focus-within .oc-p39-inline-actions { display: flex; }
+.oc-p39 .oc-p39-action { flex: 0 0 auto; width: 22px; height: 22px; min-width: 0px; align-items: center; justify-content: center; border-radius: 5px; cursor: pointer; font-size: 16px; outline: 0px; display: inline-flex !important; padding: 0px !important; margin: 0px !important; border: 0px !important; background: transparent !important; color: var(--vscode-icon-foreground,var(--vscode-foreground)) !important; }
+.oc-p39 .oc-p39-action:hover { background: var(--vscode-toolbar-hoverBackground) !important; }
+.oc-p39 .oc-p39-action:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todos-body { padding: 0px !important; margin: 0px !important; border: 0px !important; background: transparent !important; gap: 0px !important; display: block !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current { align-items: center; gap: 6px; height: 22px; min-height: 22px; box-sizing: border-box; overflow: hidden; display: none !important; padding: 0px 8px 0px 42px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-body { align-items: baseline; gap: 0.5em; min-width: 0px; overflow: hidden; white-space: nowrap; display: flex !important; flex-direction: row !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-eyebrow { display: none !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-title { flex: 0 1 auto; min-width: 0px; overflow: hidden; text-overflow: ellipsis; font-weight: 400 !important; font-size: inherit !important; color: var(--vscode-foreground) !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-meta { flex: 1 1 0px; min-width: 0px; overflow: hidden; text-overflow: ellipsis; color: var(--vscode-descriptionForeground) !important; font-size: 0.9em !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo { align-items: center; gap: 6px; height: 22px; min-height: 22px; box-sizing: border-box; display: flex !important; padding: 0px 8px 0px 42px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo:hover { background: var(--vscode-list-hoverBackground) !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-step-index { display: none !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-icon, .oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-icon { flex: 0 0 auto; width: 16px; font-size: 16px; justify-content: center; display: inline-flex !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo.completed .opencode-bridge-todo-icon { color: var(--vscode-testing-iconPassed) !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-labels { min-width: 0px; overflow: hidden; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit !important; }
+.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo.completed .opencode-bridge-todo-title { color: var(--vscode-descriptionForeground) !important; text-decoration: none !important; }
+.opencode-bridge-session-view.oc-p39 .oc-p40-filter { flex: 0 0 auto; display: flex; align-items: center; padding: 4px 8px; border: 0px; background: transparent; }
+.oc-p39 .oc-p40-filter-box { flex: 1 1 0%; min-width: 0px; display: flex; align-items: center; height: 24px; box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border,transparent); border-radius: 2px; }
+.oc-p39 .oc-p40-filter-box:focus-within { border-color: var(--vscode-focusBorder); }
+.oc-p39 .oc-p40-filter-input { flex: 1 1 0%; min-width: 0px; height: 22px; box-sizing: border-box; padding: 0px 6px; border: 0px; outline: 0px; background: transparent; color: inherit; font-family: inherit; font-size: var(--vscode-font-size,13px); }
+.oc-p39 .oc-p40-filter-input::placeholder { color: var(--vscode-input-placeholderForeground); }
+.oc-p39 .oc-p40-filter-select { flex: 0 0 auto; max-width: 45%; height: 20px; margin-right: 2px; padding: 0px 2px 0px 6px; border-top: 0px; border-right: 0px; border-bottom: 0px; border-image: none; border-left: 1px solid var(--vscode-input-border,var(--vscode-widget-border,transparent)); outline: 0px; background: transparent; color: var(--vscode-descriptionForeground); font-family: inherit; font-size: 12px; cursor: pointer; }
+.oc-p39 .oc-p40-filter-select option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
+.oc-p39 .oc-p40-filter-icon { flex: 0 0 auto; width: 22px; align-items: center; justify-content: center; font-size: 16px; color: var(--vscode-descriptionForeground); display: inline-flex !important; }
+.oc-p39 .oc-p40-filter-box.active .oc-p40-filter-icon { color: var(--vscode-inputOption-activeForeground,var(--vscode-foreground)); }
+.opencode-bridge-session-view.oc-p39 .opencode-bridge-session-timeline { padding: 0px !important; gap: 0px !important; display: block !important; }
+.oc-p39 .oc-p40-section-head { display: flex; align-items: center; gap: 2px; height: 22px; line-height: 22px; box-sizing: border-box; padding: 0px 8px 0px 2px; cursor: pointer; user-select: none; outline: 0px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--vscode-foreground); }
+.oc-p39 .oc-p40-section-head:hover { background: var(--vscode-list-hoverBackground); }
+.oc-p39 .oc-p40-section-head:focus { outline: 1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder)); outline-offset: -1px; }
+.oc-p39 .oc-p40-section-head .oc-p40-section-label { flex: 1 1 0%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-p39 .oc-p40-section-failed > .oc-p40-section-head .oc-p40-section-label { color: var(--vscode-errorForeground); }
+.oc-p39 .oc-p40-row { display: flex; align-items: center; gap: 6px; height: 22px; line-height: 22px; box-sizing: border-box; padding: 0px 8px 0px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; outline: 0px; color: var(--vscode-foreground); }
+.oc-p39 .oc-p40-row .oc-p39-twistie { margin-right: -4px; }
+.oc-p39 .oc-p40-row:hover { background: var(--vscode-list-hoverBackground); }
+.oc-p39 .oc-p40-row[aria-expanded="true"] { background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground,var(--vscode-foreground)); }
+.oc-p39 .oc-p40-row:focus { outline: 1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder)); outline-offset: -1px; }
+.oc-p39 .oc-p40-row[aria-expanded="true"]:focus { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground,var(--vscode-foreground)); }
+.oc-p39 .oc-p40-row.state-completed .oc-p39-icon { color: var(--vscode-testing-iconPassed); }
+.oc-p39 .oc-p40-row.state-error .oc-p39-icon { color: var(--vscode-testing-iconFailed,var(--vscode-errorForeground)); }
+.oc-p39 .oc-p40-row.state-progress .oc-p39-icon { color: var(--vscode-descriptionForeground); }
+.oc-p39 .oc-p40-label { flex: 0 1 auto; min-width: 0px; overflow: hidden; text-overflow: ellipsis; }
+.oc-p39 .oc-p40-target { margin-left: 0.6em; }
+.oc-p39 .oc-p40-desc { flex: 1 1 0px; min-width: 3.5em; overflow: hidden; text-overflow: ellipsis; margin-left: 0.2em; font-size: 0.9em; opacity: 0.7; }
+.oc-p39 .oc-p40-dur { flex: 0 0 auto; margin-left: auto; padding-left: 6px; font-size: 0.9em; font-variant-numeric: tabular-nums; opacity: 0.7; }
+.oc-p39 .oc-p40-detail { margin: 0px 0px 4px; padding: 4px 8px 6px 46px; border: 0px; background: transparent; font-size: 12px; color: var(--vscode-foreground); cursor: auto; }
+.oc-p39 .oc-p40-detail-meta { color: var(--vscode-descriptionForeground); line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-p39 .oc-p40-detail-label { margin-top: 4px; line-height: 18px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+.oc-p39 .oc-p40-pre { margin: 0px; padding: 4px 6px; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size,12px); line-height: 1.4; background: var(--vscode-textCodeBlock-background,transparent); color: var(--vscode-foreground); border: 0px; border-radius: 0px; user-select: text; }
+.oc-p39 .oc-p40-pre.error { color: var(--vscode-errorForeground); }
+.oc-p39 .oc-p40-detail-actions { display: flex; gap: 12px; margin-top: 4px; }
+.oc-p39 .oc-p40-link { padding: 0px; border: 0px; background: transparent; color: var(--vscode-textLink-foreground); font: inherit; cursor: pointer; }
+.oc-p39 .oc-p40-link:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
+.oc-p39 .oc-p40-detail .opencode-bridge-tool-items, .oc-p39 .oc-p40-detail .opencode-bridge-mini-diff { margin-top: 4px; }
+.oc-p39 .oc-p40-conv-head { display: flex; white-space: nowrap; overflow: hidden; align-items: center; gap: 4px; height: 24px; padding: 0px 8px 0px 4px; border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-widget-border,transparent)); }
+.oc-p39 .oc-p40-conv-head .oc-p40-label { font-weight: 600; }
+.oc-p39 .oc-p40-empty { padding: 8px 20px; line-height: 18px; color: var(--vscode-descriptionForeground); }
+.opencode-bridge-session-view.oc-p39 .opencode-bridge-session-footer { flex: 0 0 auto; font-size: 12px; display: block !important; margin: 0px !important; padding: 3px 8px 5px 10px !important; border-right: 0px !important; border-bottom: 0px !important; border-left: 0px !important; border-image: none !important; border-top: 1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-panel-border,transparent)) !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
+.oc-p39 .opencode-bridge-session-connection-row { display: block !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
+.oc-p39 .opencode-bridge-session-connection-header { align-items: center; gap: 6px; height: 22px; min-height: 22px; display: flex !important; margin: 0px !important; padding: 0px !important; }
+.oc-p39 .opencode-bridge-session-connection-info { align-items: center; flex: 1 1 0%; min-width: 0px; gap: 8px; display: flex !important; flex-direction: row !important; margin: 0px !important; }
+.oc-p39 .opencode-bridge-session-connection-heading { align-items: center; gap: 6px; min-width: 0px; flex: 0 1 auto; overflow: hidden; display: flex !important; }
+.oc-p39 .opencode-bridge-session-connection-heading > strong { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-foreground); font-weight: 400 !important; font-size: 12px !important; }
+.oc-p39 .opencode-bridge-session-connection-description { display: none !important; }
+.oc-p39 .opencode-bridge-session-failure-link { flex: 0 0 auto; font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; padding: 0px !important; border: 0px !important; background: transparent !important; color: var(--vscode-textLink-foreground) !important; }
+.oc-p39 .opencode-bridge-session-collapse-button { display: none !important; }
+.oc-p39 .opencode-bridge-session-dot { flex: 0 0 auto; border-radius: 50%; width: 8px !important; height: 8px !important; margin: 0px !important; box-shadow: none !important; animation: auto ease 0s 1 normal none running none !important; background: var(--vscode-descriptionForeground) !important; }
+.oc-p39 .opencode-bridge-session-dot.state-connected { background: var(--vscode-testing-iconPassed) !important; }
+.oc-p39 .opencode-bridge-session-dot.state-running, .oc-p39 .opencode-bridge-session-dot.state-starting { background: var(--vscode-charts-yellow) !important; }
+.oc-p39 .opencode-bridge-session-dot.state-error, .oc-p39 .opencode-bridge-session-dot.oc-p41-failed { background: var(--vscode-errorForeground) !important; }
+.oc-p39 .oc-p41-actionbar { flex: 0 0 auto; align-items: center; gap: 2px; display: flex !important; margin: 0px 0px 0px auto !important; padding: 0px !important; border: 0px !important; background: transparent !important; flex-wrap: nowrap !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button { align-items: center; justify-content: center; outline-offset: -1px; flex: 0 0 auto !important; width: 22px !important; min-width: 0px !important; height: 22px !important; padding: 0px !important; margin: 0px !important; border: 0px !important; border-radius: 5px !important; background: transparent !important; color: var(--vscode-icon-foreground,var(--vscode-foreground)) !important; display: inline-flex !important; box-shadow: none !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button[hidden] { display: none !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button:hover:not(.disabled) { background: var(--vscode-toolbar-hoverBackground) !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button.disabled { opacity: 0.4 !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button .codicon { font-size: 16px !important; margin: 0px !important; }
+.oc-p39 .oc-p41-start-row { padding: 6px 0px 4px; }
+.oc-p39 .oc-p41-start-row .monaco-button { width: 100%; max-width: 300px; box-sizing: border-box; margin: 0px auto; }
+.oc-p39 .opencode-bridge-session-footer-details { display: block !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
+.oc-p39 .opencode-bridge-session-stats { display: block !important; margin: 0px !important; padding: 0px !important; border: 0px !important; background: transparent !important; grid-template-columns: none !important; }
+.oc-p39 .oc-stats-line { line-height: 18px; font-size: 12px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0px 0px 0px 14px !important; opacity: 1 !important; }
+.oc-p39 .oc-stats-line .oc-bad { color: var(--vscode-errorForeground); }
+.oc-p39 .opencode-bridge-session-health { display: flex; align-items: center; gap: 6px; line-height: 18px; font-size: 12px; color: var(--vscode-descriptionForeground); overflow: hidden; white-space: nowrap; padding: 0px !important; margin: 0px !important; }
+.oc-p39 .opencode-bridge-session-health .opencode-bridge-session-dot { width: 8px !important; height: 8px !important; }
+.oc-p39 .opencode-bridge-session-health-text { overflow: hidden; text-overflow: ellipsis; }
+.oc-p39 .opencode-bridge-session-meta, .oc-p39 .opencode-bridge-session-hint { display: none !important; }
+.opencode-bridge-session-view.oc-p39.oc-p41-stopped .opencode-bridge-session-stats { display: none !important; }
+.oc-p39 .oc-p40-row { border-left: 2px solid transparent; }
+.oc-p39 .oc-p40-row.state-completed .oc-p39-icon { color: var(--vscode-testing-iconPassed,var(--vscode-charts-green)); }
+.oc-p39 .oc-p40-row.state-error { border-left-color: color-mix(in srgb,var(--vscode-errorForeground) 55%,transparent); background: color-mix(in srgb,var(--vscode-errorForeground) 6%,transparent); }
+.oc-p39 .oc-p40-row.state-error:hover { background: color-mix(in srgb,var(--vscode-errorForeground) 11%,var(--vscode-list-hoverBackground,transparent)); }
+.oc-p39 .oc-p40-row.state-error .oc-p39-icon { color: var(--vscode-testing-iconFailed,var(--vscode-errorForeground)); }
+.oc-p39 .oc-p40-row.state-cancelled .oc-p39-icon { color: var(--vscode-disabledForeground,var(--vscode-descriptionForeground)); }
+.oc-p39 .oc-p40-row.state-cancelled .oc-p40-label { opacity: 0.7; }
+.oc-p39 .oc-p40-row.state-running .oc-p39-icon { color: var(--vscode-charts-blue,var(--vscode-progressBar-background)); }
+.oc-p39 .oc-p40-row.oc-p44-child { padding-left: 30px; }
+.oc-p39 .oc-p40-row.oc-p44-child + .oc-p40-detail { padding-left: 66px; }
+.oc-p39 .oc-p44-verb-icon { flex: 0 0 auto; align-items: center; justify-content: center; width: 14px; font-size: 13px; margin-right: 4px; opacity: 0.75; vertical-align: -2px; display: inline-flex !important; }
+.oc-p39 .oc-p40-label .oc-p44-verb-rest { opacity: 0.8; margin-right: 0.4em; }
+.oc-p39 .oc-p40-label.oc-p44-iconic .oc-p40-target { margin-left: 0px; }
+.oc-p39 .oc-p40-row .oc-p40-label { min-width: 4em; flex-shrink: 1; }
+.oc-p39 .oc-p40-row .oc-p40-desc { min-width: 0px; }
+.oc-p39 .oc-p44-client { flex: 0 0 auto; display: inline-block; max-width: 9em; overflow: hidden; text-overflow: ellipsis; font-size: 10px; line-height: 15px; padding: 0px 5px; border-radius: 7px; color: hsl(var(--oc-hue,210) 55% 62%); background: hsla(var(--oc-hue,210),60%,55%,.15); }
+.oc-p39 .oc-p44-tail { flex: 0 0 auto; font-size: 0.9em; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.oc-p39 .oc-p44-tail.bad { color: var(--vscode-errorForeground); opacity: 1; }
+.oc-p39 .oc-p44-tail.live { color: var(--vscode-charts-blue,var(--vscode-foreground)); }
+.oc-p39 .oc-p40-dur.oc-p44-dur-fast { opacity: 0.45; }
+.oc-p39 .oc-p40-dur.oc-p44-dur-slow { opacity: 1; color: var(--vscode-charts-orange,#d18616); }
+.oc-p39 .oc-p44-group-head { text-transform: none; font-weight: 400; font-size: inherit; gap: 6px; }
+.oc-p39 .oc-p44-group-head .oc-p40-section-label { flex: 0 1 auto; font-weight: 600; }
+.oc-p39 .oc-p44-group-head .oc-p44-group-meta { flex: 1 1 0px; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+.oc-p39 .oc-p44-group-head .oc-p44-group-meta .bad { color: var(--vscode-errorForeground); }
+.oc-p39 .oc-p44-group-head.state-running .oc-p39-icon { color: var(--vscode-charts-blue,var(--vscode-progressBar-background)); }
+.oc-p39 .oc-p44-group-head.state-error .oc-p39-icon { color: var(--vscode-errorForeground); }
+.oc-p39 .oc-p44-group-head.state-completed .oc-p39-icon { color: var(--vscode-testing-iconPassed); }
+.oc-p39 .oc-p44-group-head.state-unlinked .oc-p39-icon { color: var(--vscode-descriptionForeground); }
+.oc-p39 .oc-p44-time-sep { display: flex; align-items: center; gap: 6px; height: 18px; line-height: 18px; padding: 0px 8px 0px 30px; font-size: 10px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; user-select: none; }
+.oc-p39 .oc-p44-time-sep::after { content: ""; flex: 1 1 0%; height: 1px; background: var(--vscode-tree-indentGuidesStroke,var(--vscode-widget-border,rgba(128,128,128,.25))); opacity: 0.6; }
+.oc-p39 .oc-p44-filter-banner { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0px 8px 0px 10px; font-size: 12px; color: var(--vscode-errorForeground); background: color-mix(in srgb,var(--vscode-errorForeground) 8%,transparent); }
+.oc-p39 .oc-p44-filter-banner button { margin-left: auto; }
+.oc-p39 .oc-p44-poll { display: flex; gap: 8px; line-height: 18px; font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+.oc-p39 .oc-p44-poll .bad { color: var(--vscode-errorForeground); }
+.oc-p39 .oc-p44-seg { display: flex; align-items: stretch; gap: 0px; margin: 3px 8px 3px 10px; height: 22px; border: 1px solid var(--vscode-input-border,var(--vscode-widget-border,rgba(128,128,128,.35))); border-radius: 4px; overflow: hidden; }
+.oc-p39 .oc-p44-seg button { flex: 1 1 0px; min-width: 0px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0px 4px; border-top: 0px; border-right: 0px; border-bottom: 0px; border-image: none; border-left: 1px solid var(--vscode-input-border,var(--vscode-widget-border,rgba(128,128,128,.35))); background: transparent; color: var(--vscode-foreground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; cursor: pointer; outline-offset: -1px; }
+.oc-p39 .oc-p44-seg button:first-child { border-left: 0px; }
+.oc-p39 .oc-p44-seg button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.oc-p39 .oc-p44-seg button.active { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.oc-p39 .oc-p44-seg button .codicon { font-size: 13px; }
+.oc-p39 .oc-p44-seg button[data-seg="running"]:not(.active) .codicon { color: var(--vscode-charts-yellow); }
+.oc-p39 .oc-p44-seg button[data-seg="unfinished"]:not(.active) .codicon { color: var(--vscode-errorForeground); }
+.oc-p39 .oc-p44-seg button[data-seg="completed"]:not(.active) .codicon { color: var(--vscode-testing-iconPassed); }
+.oc-p39 .oc-p44-seg .oc-p44-seg-n { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.oc-p39 .oc-p44-seg .oc-p44-seg-calls { font-size: 10px; opacity: 0.85; }
+.oc-p39.oc-p44-seg-mode summary.opencode-task-group-heading { display: none !important; }
+.oc-p39.oc-p44-seg-mode details.opencode-bridge-task-group.oc-p44-seg-hidden { display: none !important; }
+.oc-p39.oc-p44-seg-mode .opencode-bridge-task-card > summary { padding-left: 10px !important; }
+.oc-p39 .oc-stats-line .oc-p44-fail { cursor: pointer; border-radius: 3px; padding: 0px 2px; }
+.oc-p39 .oc-stats-line .oc-p44-fail:hover { text-decoration: underline; }
+.oc-p39 .oc-stats-line .oc-p44-fail.active { background: color-mix(in srgb,var(--vscode-errorForeground) 18%,transparent); text-decoration: none; }
+.oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button, .oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button .codicon { color: var(--vscode-errorForeground,#f14c4c) !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button:hover:not(.disabled) { background: color-mix(in srgb,var(--vscode-errorForeground,#f14c4c) 18%,transparent) !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button, .oc-p39 .oc-p41-actionbar .monaco-button * { transition: none !important; }
+.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-session-todos-region { container: ocp44tasks / inline-size; }
+.oc-p39 .oc-p44-seg { max-width: 420px; box-sizing: border-box; }
+.oc-p39 .oc-p44-seg .oc-p44-seg-label { min-width: 0px; overflow: hidden; text-overflow: ellipsis; }
+@container ocp44tasks (max-width: 340px) { .oc-p39 .oc-p44-seg .oc-p44-seg-calls { display: none; } }
+@container ocp44tasks (max-width: 230px) { .oc-p39 .oc-p44-seg .oc-p44-seg-label, .oc-p39 .oc-p44-seg .oc-p44-seg-calls { display: none; } }
+@container ocp44tasks (min-width: 480px) { .oc-p39 .oc-p44-seg { height: 26px; } }
+@container ocp44tasks (min-width: 480px) { .oc-p39 .oc-p44-seg button { font-size: var(--vscode-font-size,13px); gap: 6px; padding: 0px 10px; } }
+@container ocp44tasks (min-width: 480px) { .oc-p39 .oc-p44-seg button .codicon { font-size: 14px; } }
+.oc-p39 .oc-p44-shelf-empty { display: flex; align-items: center; gap: 6px; height: 22px; line-height: 22px; padding: 0px 8px 0px 12px; color: var(--vscode-descriptionForeground); overflow: hidden; white-space: nowrap; }
+.oc-p39 .oc-p44-shelf-empty > .codicon { flex: 0 0 auto; font-size: 14px; opacity: 0.8; }
+.oc-p39 .oc-p44-shelf-empty .oc-p44-empty-title { flex: 0 0 auto; }
+.oc-p39 .oc-p44-shelf-empty .oc-p44-empty-hint, .oc-p39 .oc-p44-shelf-empty .oc-p44-empty-more { display: none; }
+.oc-p39 .oc-p44-shelf-empty .oc-p40-link { padding: 0px; border: 0px; background: transparent; color: var(--vscode-textLink-foreground); font: inherit; cursor: pointer; }
+/* 以下是网页端自己的覆盖 */
+/* 辅助侧边栏：顶部任务面板 + 下面的视图（电脑上聊天 / Bridge 视图都没有标题行） */
+.monaco-workbench .part.auxiliarybar > .content.oc-wr-aux-content { display: flex; flex-direction: column; }
+.monaco-workbench .part.auxiliarybar > .content.oc-wr-aux-content > .composite { position: relative; inset: auto; flex: 1; min-height: 0; }
+.monaco-workbench .part.auxiliarybar > .content.oc-wr-aux-content > .composite.hidden { display: none; }
+.oc-wr-shelf-host { flex: none; max-height: 45%; overflow: auto; }
+.oc-wr-shelf-host.hidden { display: none; }
+.oc-wr-shelf-host .opencode-bridge-task-shelf-heading { cursor: pointer; user-select: none; }
+.oc-wr-shelf-host .opencode-bridge-task-shelf-body[hidden] { display: none; }
+.oc-wr-shelf-host .oc-p44-seg-hidden, .oc-wr-shelf-host .oc-p42-empty { display: none; }
+.oc-wr-task-empty { padding: 6px 12px 8px; font-size: 12px; }
+/* 对话标题行（只在打开某个对话时显示） */
+.oc-wr-chat-header { flex: none; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px 0 6px; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, transparent); }
+.oc-wr-chat-header h2 { flex: 1; min-width: 0; margin: 0; font-size: 11px; font-weight: var(--vscode-fontWeight-semiBold, 600); display: flex; align-items: center; gap: 6px; }
+.oc-wr-chat-header .action-label { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; cursor: pointer; color: var(--vscode-icon-foreground); }
+.oc-wr-chat-header .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.oc-wr-chat-header .actions-container { display: flex; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.oc-wr-chat-header .action-label.checked { background-color: var(--vscode-inputOption-activeBackground); }
+/* 没打开对话：对话列表直接放在聊天视图里（不是浮层），输入框照常在底部 */
+#chat-view.oc-wr-list-mode .oc-wr-chat-header { display: none; }
+#chat-view.oc-wr-list-mode .interactive-list { display: none; }
+#chat-view.oc-wr-list-mode #chat-list.oc-wr-inline { position: relative; inset: auto; flex: 1; min-height: 0; background: none; }
+.oc-wr-sessions-toolbar { flex: none; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 8px 0 10px; }
+.oc-wr-sessions-toolbar .actions-container { display: flex; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.oc-wr-sessions-toolbar .action-label { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; cursor: pointer; color: var(--vscode-icon-foreground); }
+.oc-wr-sessions-toolbar .action-label:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+.oc-wr-flex { flex: 1; }
+.oc-wr-sessions-filter { width: 120px; height: 22px; box-sizing: border-box; border: 1px solid var(--vscode-input-border, transparent); background: var(--vscode-input-background); color: var(--vscode-input-foreground); border-radius: 2px; padding: 0 6px; font-size: 12px; outline: none; }
+.oc-wr-sessions-filter:focus { border-color: var(--vscode-focusBorder); }
+.oc-wr-sessions-filter.hidden { display: none; }
+#chat-list.oc-wr-inline .oc-wr-session-section-row .agent-session-section-label { text-transform: none; }
+/* 输入框工具栏 */
+.interactive-session .chat-input-toolbar .model-picker-split { display: flex; align-items: center; padding: 0; }
+.interactive-session .chat-input-toolbar .model-picker-name { display: flex; align-items: center; gap: 3px; height: 22px; padding: 0 4px; border-radius: var(--vscode-cornerRadius-small, 4px); cursor: pointer; color: var(--vscode-descriptionForeground); font-size: var(--vscode-chat-font-size-body-s, 12px); max-width: 160px; overflow: hidden; }
+.interactive-session .chat-input-toolbar .model-picker-name:hover { background-color: var(--vscode-toolbar-hoverBackground); color: var(--vscode-foreground); }
+.interactive-session .chat-input-toolbar .model-picker-name .chat-input-picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.interactive-session .chat-input-toolbar .model-picker-name .codicon { font-size: 14px; flex: none; }
+.interactive-session .chat-input-toolbar .oc-subagent-chip { display: flex; align-items: center; gap: 3px; height: 22px; padding: 0 4px; border-radius: var(--vscode-cornerRadius-small, 4px); cursor: pointer; color: var(--vscode-descriptionForeground); font-size: var(--vscode-chat-font-size-body-s, 12px); white-space: nowrap; }
+.interactive-session .chat-input-toolbar .oc-subagent-chip:hover { background-color: var(--vscode-toolbar-hoverBackground); color: var(--vscode-foreground); }
+.interactive-session .chat-input-toolbar .oc-subagent-chip .codicon { font-size: 14px; }
+.interactive-session .chat-input-toolbar .oc-subagent-chip .codicon-chevron-down { font-size: 12px; }
+.interactive-session .chat-input-toolbars .action-label.checked { color: var(--vscode-inputOption-activeForeground); background-color: var(--vscode-inputOption-activeBackground); }
+.interactive-session .chat-secondary-toolbar { display: flex; align-items: center; padding: 4px 2px 0; }
+.interactive-session .oc-input-session-chips { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.interactive-session .oc-session-workspace-chip, .interactive-session .oc-sessions-permission { display: flex; align-items: center; gap: 3px; height: 22px; padding: 0 4px; border-radius: var(--vscode-cornerRadius-small, 4px); cursor: pointer; color: var(--vscode-descriptionForeground); font-size: var(--vscode-chat-font-size-body-s, 12px); white-space: nowrap; min-width: 0; }
+.interactive-session .oc-session-workspace-chip:hover, .interactive-session .oc-sessions-permission:hover { background-color: var(--vscode-toolbar-hoverBackground); color: var(--vscode-foreground); }
+.interactive-session .oc-ws-chip-label { overflow: hidden; text-overflow: ellipsis; }
+/* 标题栏右侧：帐户 + 管理 */
+.monaco-workbench .part.titlebar .titlebar-right .action-item.icon .action-label { font-size: 16px; }
+/* 状态栏：连接点放在「网页端」项里 */
+.monaco-workbench .part.statusbar #sb-remote .oc-wr-conn { margin: 0 4px 0 0; padding: 0; background: none; border: none; }
+.monaco-workbench .part.statusbar #sb-remote .oc-wr-conn b:empty { display: none; }
+.monaco-workbench .part.statusbar .statusbar-item.hidden { display: none; }
+/* 侧栏底部 大纲 / 时间线 */
+.explorer-viewlet .monaco-pane-view > .split-view-container { display: flex; flex-direction: column; height: 100%; }
+.explorer-viewlet #explorer-pane { flex: 1; min-height: 0; }
+.explorer-viewlet .pane.oc-wr-mini-pane { flex: none; height: auto; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-panel-border, transparent)); }
+.explorer-viewlet .pane.oc-wr-mini-pane.expanded > .pane-body { min-height: 60px; }
+.explorer-viewlet .pane.oc-wr-mini-pane .oc-wr-empty { padding: 6px 20px; }
+/* 运行和调试 */
+.oc-wr-run-welcome { padding: 10px 20px; font-size: 13px; color: var(--vscode-foreground); }
+.oc-wr-run-welcome p { margin: 0 0 10px; line-height: 1.5; }
+.oc-wr-run-welcome .monaco-button { display: flex; justify-content: center; padding: 4px; border-radius: 2px; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.oc-wr-run-welcome .monaco-button:hover { background: var(--vscode-button-hoverBackground); }
+/* 面板：问题 / 调试控制台 / 端口 */
+.oc-wr-problems, .oc-wr-panel-msg { position: absolute; inset: 0; overflow: auto; }
+.oc-wr-problems.hidden, .oc-wr-panel-msg.hidden { display: none; }
+.oc-wr-panel-msg .oc-wr-empty, .oc-wr-problems-empty { padding: 8px 20px; }
+.oc-wr-problems .monaco-list-row { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 12px; cursor: pointer; }
+.oc-wr-problems .oc-wr-problem { padding-left: 28px; }
+.oc-wr-problems .oc-wr-problem .codicon-error { color: var(--vscode-problemsErrorIcon-foreground, var(--vscode-errorForeground)); }
+.oc-wr-problems .oc-wr-problem .codicon-warning { color: var(--vscode-problemsWarningIcon-foreground, var(--vscode-editorWarning-foreground)); }
+.oc-wr-problem-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-wr-problem-src { color: var(--vscode-descriptionForeground); white-space: nowrap; }
+.monaco-workbench .part.panel > .composite.title .composite-bar .action-item .badge { margin-left: 4px; }
+.monaco-workbench .part.panel > .composite.title .composite-bar .action-item .badge.hidden { display: none; }
+/* 编辑器：电脑上打开的页面（MCP / Bridge 等） */
+.oc-wr-tab-codicon { font-size: 16px; display: inline-flex; align-items: center; justify-content: center; width: 16px; margin-right: 6px; }
+.ed.oc-wr-desk { overflow: auto; }
+.oc-wr-desk-msg { max-width: 520px; margin: 60px auto; text-align: center; color: var(--vscode-descriptionForeground); }
+.oc-wr-desk-msg > .codicon { font-size: 28px; }
+.oc-wr-desk-msg h3 { color: var(--vscode-foreground); font-size: 15px; margin: 10px 0; }
+.oc-wr-bridge-editor { max-width: 890px; margin: 20px auto; padding: 0 20px; display: flex; flex-direction: column; gap: 14px; }
+.oc-wr-bridge-card { border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); border-radius: 6px; background: var(--vscode-sideBar-background); padding: 14px 20px; }
+.oc-wr-bridge-card-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.oc-wr-bridge-card-top h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 600; color: var(--vscode-foreground); }
+.oc-wr-bridge-card-top h3 { flex: none; margin: 0; font-size: 14px; font-weight: 600; color: var(--vscode-foreground); }
+.oc-wr-bridge-card p { margin: 4px 0; line-height: 1.6; font-size: 13px; }
+.oc-wr-muted { color: var(--vscode-descriptionForeground); }
+.oc-wr-bridge-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--vscode-descriptionForeground); }
+.oc-wr-bridge-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-descriptionForeground); }
+.oc-wr-bridge-state.running i { background: var(--vscode-testing-iconPassed, #73c991); }
+.oc-wr-bridge-note, .oc-wr-bridge-warn { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.oc-wr-bridge-warn .codicon { color: var(--vscode-editorWarning-foreground); }
+.oc-wr-bridge-err { color: var(--vscode-errorForeground); }
+/* Bridge 视图（辅助侧边栏） */
+.oc-wr-bridge-page .opencode-bridge-session-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.oc-wr-bridge-page .oc-bridge-page-main { align-items: stretch; justify-content: stretch; }
+.oc-wr-bridge-page .opencode-bridge-session-scroll { flex: 1; min-height: 0; overflow: auto; }
+.oc-wr-bridge-page .opencode-bridge-session-footer { flex: none; }
+/* 输入框：工作区 / 权限行在输入框下面（应用把 .interactive-input-and-side-toolbar 设成横向 flex） */
+.interactive-session #composer.interactive-input-and-side-toolbar { flex-direction: column; align-items: stretch; }
+.interactive-session #composer > .chat-input-container { width: auto; flex: none; }
+.oc-wr-desk-msg .oc-wr-desk-open { display: inline-flex; margin-top: 12px; padding: 4px 12px; border-radius: 2px; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.oc-wr-desk-msg .oc-wr-desk-open:hover { background: var(--vscode-button-hoverBackground); }
+
+/* webui-live-fix r3：对话列表分组（和电脑上 Agent Sessions 一样：工作区分组可折叠 / 显示更多 / 已归档） */
+.oc-wr-chat-sessions .agent-sessions-viewer .monaco-list-row.oc-wr-session-section-row.agent-session-section-row { cursor: pointer; user-select: none; }
+.oc-wr-chat-sessions .agent-session-section { display: flex; align-items: center; gap: 4px; }
+.oc-wr-chat-sessions .agent-session-section .oc-wr-section-twistie { font-size: 14px; opacity: .8; flex: none; }
+.oc-wr-chat-sessions .agent-session-section .agent-session-section-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-wr-chat-sessions .oc-wr-session-more { padding: 4px 8px 4px 30px; cursor: pointer; color: var(--vscode-textLink-foreground); font-size: 12px; }
+.oc-wr-chat-sessions .oc-wr-session-more:hover { text-decoration: underline; }
+.oc-wr-chat-sessions .agent-session-list-row.archived .agent-session-title { opacity: .75; }
+.oc-wr-chat-sessions .oc-wr-session-dot { color: var(--vscode-charts-green, #89d185); }
+/* 拖动重新排列标签（面板 / 辅助侧边栏 / 活动栏） */
+#panel-tabs .action-item.dragged, #aux-tabs .action-item.dragged, #activitybar .action-item.dragged { opacity: .5; }
+#panel-tabs .action-item.oc-wr-drop-before, #aux-tabs .action-item.oc-wr-drop-before, #activitybar .action-item.oc-wr-drop-before { box-shadow: inset 2px 0 0 var(--vscode-focusBorder, #007fd4); }
+#panel-tabs .action-item.oc-wr-drop-after, #aux-tabs .action-item.oc-wr-drop-after, #activitybar .action-item.oc-wr-drop-after { box-shadow: inset -2px 0 0 var(--vscode-focusBorder, #007fd4); }
+
+/* webui-live-fix r4：电脑上的 webview 页面（iframe）与 Bridge（MCP）页 */
+.ed.oc-wr-desk.oc-wr-desk-webview { overflow: hidden; }
+.oc-wr-webview { display: block; width: 100%; height: 100%; border: 0; background: var(--vscode-editor-background); color-scheme: normal; }
+.oc-wr-bridge-mcp { padding-bottom: 24px; }
+.oc-wr-bridge-top-actions { display: flex; align-items: center; gap: 8px; }
+.oc-wr-bridge-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; min-height: 26px; box-sizing: border-box; border-radius: 4px; cursor: pointer; border: 1px solid var(--vscode-button-border, var(--vscode-widget-border, rgba(128,128,128,.35))); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-size: 13px; white-space: nowrap; }
+.oc-wr-bridge-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.oc-wr-bridge-btn.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.oc-wr-bridge-btn.disabled { opacity: .5; cursor: default; pointer-events: auto; }
+.oc-wr-bridge-sep { height: 1px; background: var(--vscode-widget-border, var(--vscode-panel-border)); margin: 12px 0; }
+.oc-wr-bridge-label { margin: 6px 0 8px; font-size: 13px; font-weight: 600; color: var(--vscode-foreground); }
+.oc-wr-bridge-url-row { display: flex; align-items: center; gap: 8px; }
+.oc-wr-bridge-url { flex: 1; min-width: 0; height: 28px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--vscode-input-border, transparent); border-radius: 4px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); font-family: var(--monaco-monospace-font, monospace); }
+.oc-wr-bridge-eye { cursor: pointer; padding: 4px; margin-left: -40px; margin-right: 8px; color: var(--vscode-descriptionForeground); }
+.oc-wr-bridge-note.warn { padding: 8px 12px; border-left: 3px solid var(--vscode-editorWarning-foreground); background: var(--vscode-inputValidation-warningBackground, rgba(204,167,0,.1)); color: var(--vscode-foreground); border-radius: 4px; }
+.oc-wr-bridge-btns { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.oc-wr-bridge-tunnel { border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); padding: 10px 14px; }
+.oc-wr-bridge-tunnel.selected { background: var(--vscode-list-inactiveSelectionBackground, rgba(128,128,128,.12)); border-radius: 4px; }
+.oc-wr-bridge-tunnel-head { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.oc-wr-bridge-tunnel-title { flex: 1; font-weight: 600; color: var(--vscode-foreground); }
+.oc-wr-bridge-tag { font-size: 11px; padding: 1px 6px; border-radius: 3px; color: var(--vscode-descriptionForeground); }
+.oc-wr-bridge-tunnel.selected .oc-wr-bridge-tag { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.oc-wr-bridge-tunnel > p { margin: 6px 0 0 24px; }
+.oc-wr-bridge-tunnel > .oc-wr-bridge-btns { margin-left: 24px; }
+/* r4 点验修正：工作台的 .monaco-button 默认整行宽、.monaco-inputbox 会被压成 0 宽 —— Bridge 页按钮按内容宽度排成一行，地址框占满剩余宽度 */
+.oc-wr-bridge-mcp .monaco-button.oc-wr-bridge-btn { display: inline-flex; width: auto; flex: 0 0 auto; justify-content: center; }
+.oc-wr-bridge-mcp .oc-wr-bridge-url-row > .oc-wr-bridge-url { display: block; flex: 1 1 auto; width: auto; min-width: 120px; }
+.oc-wr-bridge-mcp .oc-wr-bridge-eye { flex: 0 0 auto; margin-left: -36px; margin-right: 4px; }
+.oc-wr-bridge-mcp .oc-wr-bridge-state { flex: 0 0 auto; white-space: nowrap; }
+.oc-wr-bridge-mcp .oc-wr-flex { flex: 1 1 auto; }
+/* webui-live-fix r5：和电脑上的聊天面板对齐 */
+/* 对话标题行 = 电脑上的 .chat-view-title-label：大写、11px 粗体，点标题打开对话列表（选取代理会话）；不显示时间 / 生成状态（生成状态在回复里） */
+.oc-wr-chat-header .oc-wr-chat-title { text-transform: uppercase; font-size: 11px; font-weight: 700; cursor: pointer; }
+.oc-wr-chat-header .oc-wr-chat-title:hover { color: var(--vscode-foreground); text-decoration: none; }
+.oc-wr-chat-header .oc-wr-chat-sub, .oc-wr-chat-header .oc-wr-status-dot { display: none; }
+.oc-wr-chat-header #chat-actions > .action-item { display: none; }
+/* 失败的回复：.chat-notification-widget（电脑上：1px 边框、4px 圆角、8px 12px 内边距、图标和文字横排居中） */
+.interactive-session .interactive-item-container .value .chat-notification-widget { display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 8px 12px; margin: 0; border: 1px solid var(--vscode-chat-requestBorder, rgba(255, 255, 255, 0.1)); border-radius: 4px; background: transparent; color: var(--vscode-foreground); font-size: 13px; line-height: 1.4; }
+.interactive-session .chat-notification-widget .chat-error-codicon { display: flex; flex: none; }
+.interactive-session .chat-notification-widget .chat-error-codicon .codicon { color: var(--vscode-errorForeground, #f48771); font-size: 16px; }
+.interactive-session .chat-notification-widget .rendered-markdown { margin: 0; padding: 0; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.interactive-session .chat-notification-widget .rendered-markdown p { margin: 0; line-height: 1.5; white-space: pre-wrap; }
+/* r6：回复底部 / 时间翻转 / 复制按钮直接用电脑上的样式（chatListRenderer.css）。手机没有悬停：轻点消息给它加 .group-hovered 显示检查点条 / 底部 */
+@media (hover: none) { .interactive-session .interactive-item-container.interactive-request .checkpoint-container.group-hovered, .interactive-session .interactive-item-container.interactive-request .checkpoint-container:has(.chat-restore-checkpoint-item.confirming) { opacity: 1; } .interactive-session .checkpoint-container .monaco-toolbar .action-label { min-height: 28px; display: inline-flex; align-items: center; } .interactive-session .interactive-item-container.interactive-request:not(.editing):hover .checkpoint-container:not(.group-hovered):not(:focus-within):not(:has(.chat-restore-checkpoint-item.confirming)) { opacity: 0; } }
+/* r6：思考强度按钮（电脑上 .model-picker-config 宽度自适应：width auto / min-width 0 / padding 0 6px，写在样式表里因为网页 CSP 不允许行内 style） */
+.interactive-session .chat-input-toolbar .chat-input-picker-item .action-label.model-picker-split.compact .model-picker-config#effort-picker { width: auto; min-width: 0; padding: 0 6px; }
+
+/* webui-parity-20261124：回复底部用量胶囊 / 运行中 token 的悬停清单（电脑上是 workbench hover） */
+.oc-wr-usage-hover { position: fixed; z-index: 2600; padding: 6px 10px; border-radius: 6px; max-width: min(440px, calc(100vw - 12px));
+  background: var(--vscode-editorHoverWidget-background); color: var(--vscode-editorHoverWidget-foreground);
+  border: 1px solid var(--vscode-editorHoverWidget-border); box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0,0,0,.36)); }
+.oc-wr-usage-hover .opencode-usage-panel { min-width: 240px; }
+.chat-footer-details .opencode-usage-pill { cursor: pointer; }
+
+/* ---------- webui-ide-20261124：设置 / 键盘快捷方式 / 运行和调试 / 调试控制台 ---------- */
+.oc-ide { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 13px; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
+.oc-ide-head { display: flex; align-items: center; gap: 8px; padding: 12px 20px 10px; border-bottom: 1px solid var(--vscode-settings-headerBorder, var(--vscode-panel-border, rgba(128,128,128,.25))); flex: none; flex-wrap: wrap; }
+.oc-ide-search { flex: 1 1 260px; width: auto; min-width: 160px; height: 28px; padding: 0 8px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-settings-textInputBorder, transparent)); border-radius: 2px; outline: none; }
+.oc-ide-search:focus, .oc-ide-input:focus, .oc-ide-json:focus, .oc-ide-select:focus { border-color: var(--vscode-focusBorder); }
+.oc-ide-scopes { display: flex; gap: 2px; }
+.oc-ide-scope { padding: 4px 10px; cursor: pointer; border-bottom: 1px solid transparent; color: var(--vscode-panelTitle-inactiveForeground, var(--vscode-descriptionForeground)); }
+.oc-ide-scope.on { color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground)); border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder)); }
+.oc-ide-count { color: var(--vscode-descriptionForeground); font-size: 12px; margin-left: auto; }
+.oc-ide-body { display: flex; flex: 1; min-height: 0; }
+.oc-ide-side { flex: none; width: 170px; overflow: auto; padding: 8px 0; border-right: 1px solid var(--vscode-panel-border, rgba(128,128,128,.2)); }
+.oc-ide-group { display: block; padding: 3px 16px; cursor: pointer; color: var(--vscode-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-ide-group:hover { background: var(--vscode-list-hoverBackground); }
+.oc-ide-group.on { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.oc-ide-list { flex: 1; overflow: auto; padding: 4px 20px 40px; contain: content; }
+.oc-ide-setting { position: relative; padding: 10px 12px 12px 14px; border-left: 2px solid transparent; }
+.oc-ide-setting:hover { background: var(--vscode-settings-rowHoverBackground, rgba(128,128,128,.06)); }
+.oc-ide-setting.modified { border-left-color: var(--vscode-settings-modifiedItemIndicator, #0c7d9d); }
+.oc-ide-stitle { font-weight: 600; margin-bottom: 2px; }
+.oc-ide-cat { font-weight: 400; opacity: .85; }
+.oc-ide-reset, .oc-ide-also { margin-left: 10px; font-weight: 400; font-size: 12px; }
+.oc-ide-reset { color: var(--vscode-textLink-foreground); cursor: pointer; }
+.oc-ide-also { color: var(--vscode-descriptionForeground); }
+.oc-ide-key { font: 11px var(--mono, monospace); color: var(--vscode-descriptionForeground); cursor: copy; margin-bottom: 4px; display: inline-block; }
+.oc-ide-desc { color: var(--vscode-descriptionForeground); white-space: pre-wrap; line-height: 1.45; margin-bottom: 6px; max-width: 900px; }
+.oc-ide-ctl { max-width: 520px; }
+.oc-ide-check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; line-height: 1.45; color: var(--vscode-descriptionForeground); max-width: 900px; }
+.oc-ide-check input { margin: 2px 0 0; accent-color: var(--vscode-checkbox-background, var(--vscode-focusBorder)); }
+.oc-ide-input, .oc-ide-select, .oc-ide-json { width: 100%; box-sizing: border-box; font: inherit; color: var(--vscode-settings-textInputForeground, var(--vscode-input-foreground)); background: var(--vscode-settings-textInputBackground, var(--vscode-input-background)); border: 1px solid var(--vscode-settings-textInputBorder, var(--vscode-input-border, rgba(128,128,128,.35))); border-radius: 2px; padding: 4px 6px; outline: none; }
+.oc-ide-select { color: var(--vscode-settings-dropdownForeground, var(--vscode-dropdown-foreground)); background: var(--vscode-settings-dropdownBackground, var(--vscode-dropdown-background)); }
+.oc-ide-json { font-family: var(--mono, monospace); font-size: 12px; resize: vertical; }
+.oc-ide-btn { display: inline-flex; align-items: center; padding: 3px 12px; margin-top: 6px; cursor: pointer; border-radius: 2px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.oc-ide-head .oc-ide-btn { margin-top: 0; }
+.oc-ide-btn:hover, .oc-ide-more:hover { background: var(--vscode-button-hoverBackground); }
+.oc-ide-more { display: block; width: max-content; margin: 14px auto; padding: 4px 14px; cursor: pointer; border-radius: 2px; color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground)); background: var(--vscode-button-secondaryBackground, var(--vscode-button-background)); }
+.oc-ide-note { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--vscode-editorWarning-foreground, #cca700); background: var(--vscode-inputValidation-warningBackground, rgba(204,167,0,.1)); }
+.oc-ide-iconbtn { cursor: pointer; padding: 3px; border-radius: 4px; }
+.oc-ide-iconbtn:hover { background: var(--vscode-toolbar-hoverBackground); }
+.oc-ide-kbtable { display: table; width: 100%; border-collapse: collapse; }
+.oc-ide-kbrow { display: table-row; }
+.oc-ide-kbrow > div { display: table-cell; padding: 5px 8px; vertical-align: middle; border-bottom: 1px solid var(--vscode-keybindingTable-rowsBackground, rgba(128,128,128,.08)); }
+.oc-ide-kbhdr > div { font-weight: 600; background: var(--vscode-keybindingTable-headerBackground, rgba(128,128,128,.08)); position: sticky; top: 0; z-index: 1; }
+.oc-ide-kbrow:not(.oc-ide-kbhdr):hover > div { background: var(--vscode-list-hoverBackground); }
+.oc-ide-kbrow.removed { opacity: .55; text-decoration: line-through; }
+.oc-ide-kbrow.user .oc-ide-kbcmd > div:first-child { font-weight: 600; }
+.oc-ide-kbcmd .oc-wr-muted { font: 11px var(--mono, monospace); }
+.oc-ide-kbkey .monaco-keybinding-key { display: inline-block; margin-right: 4px; padding: 1px 5px; font-size: 11px; border-radius: 3px; border: 1px solid var(--vscode-keybindingLabel-border, rgba(128,128,128,.4)); border-bottom-color: var(--vscode-keybindingLabel-bottomBorder, rgba(128,128,128,.5)); background: var(--vscode-keybindingLabel-background, rgba(128,128,128,.17)); color: var(--vscode-keybindingLabel-foreground, inherit); box-shadow: inset 0 -1px 0 var(--vscode-widget-shadow, rgba(0,0,0,.2)); }
+.oc-ide-kbwhen { font: 11px var(--mono, monospace); color: var(--vscode-descriptionForeground); max-width: 340px; word-break: break-all; }
+.oc-ide-kbacts { white-space: nowrap; width: 60px; }
+.oc-ide-kbacts .action-label { cursor: pointer; padding: 2px; border-radius: 4px; visibility: hidden; }
+.oc-ide-kbrow:hover .oc-ide-kbacts .action-label { visibility: visible; }
+.oc-ide-kbacts .action-label:hover { background: var(--vscode-toolbar-hoverBackground); }
+.oc-ide-rec { position: fixed; inset: 0; z-index: 2600; display: flex; align-items: flex-start; justify-content: center; padding-top: 18vh; background: rgba(0,0,0,.25); }
+.oc-ide-rec-box { min-width: 320px; padding: 16px 20px; text-align: center; border-radius: 6px; color: var(--vscode-editorWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-focusBorder)); box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgba(0,0,0,.36)); }
+.oc-ide-rec-key { margin: 12px 0; font-size: 18px; font-weight: 600; min-height: 24px; }
+@media (max-width: 760px) { .oc-ide-side { display: none; } .oc-ide-head, .oc-ide-list { padding-left: 10px; padding-right: 10px; } .oc-ide-kbwhen { display: none !important; } }
+
+.oc-dbg-view { height: 100%; overflow: auto; font-size: 13px; }
+.oc-dbg-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 12px; }
+.oc-dbg-bar .action-label, .oc-dbg-toolbar .action-label, .oc-dbg-secacts .action-label, .oc-dbg-row > .action-label { cursor: pointer; padding: 3px; border-radius: 4px; }
+.oc-dbg-bar .action-label:hover, .oc-dbg-toolbar .action-label:hover, .oc-dbg-secacts .action-label:hover, .oc-dbg-row > .action-label:hover { background: var(--vscode-toolbar-hoverBackground); }
+.oc-dbg-go { color: var(--vscode-debugIcon-startForeground, #89d185); }
+.oc-dbg-config { flex: 1; min-width: 0; height: 24px; font: inherit; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); border-radius: 2px; }
+.oc-dbg-toolbar { display: flex; gap: 2px; margin: 0 12px 6px; padding: 2px 4px; width: max-content; border-radius: 4px; background: var(--vscode-debugToolBar-background, var(--vscode-editorWidget-background)); border: 1px solid var(--vscode-debugToolBar-border, transparent); }
+.oc-dbg-toolbar .codicon-debug-continue, .oc-dbg-toolbar .codicon-debug-pause { color: var(--vscode-debugIcon-continueForeground, #75beff); }
+.oc-dbg-toolbar .codicon-debug-step-over, .oc-dbg-toolbar .codicon-debug-step-into, .oc-dbg-toolbar .codicon-debug-step-out { color: var(--vscode-debugIcon-stepOverForeground, #75beff); }
+.oc-dbg-toolbar .codicon-debug-restart { color: var(--vscode-debugIcon-restartForeground, #89d185); }
+.oc-dbg-toolbar .codicon-debug-stop { color: var(--vscode-debugIcon-stopForeground, #f48771); }
+.oc-dbg-toolbar .disabled { opacity: .4; cursor: default; }
+.oc-dbg-sec { border-top: 1px solid var(--vscode-sideBarSectionHeader-border, rgba(128,128,128,.2)); }
+.oc-dbg-sechead { display: flex; align-items: center; gap: 2px; height: 22px; padding-left: 2px; cursor: pointer; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--vscode-sideBarSectionHeader-foreground, var(--vscode-foreground)); background: var(--vscode-sideBarSectionHeader-background, transparent); }
+.oc-dbg-sectitle { flex: 1; }
+.oc-dbg-secacts { display: flex; padding-right: 6px; visibility: hidden; }
+.oc-dbg-sechead:hover .oc-dbg-secacts { visibility: visible; }
+.oc-dbg-secbody { padding: 2px 0 6px; }
+.oc-dbg-empty { padding: 4px 20px; color: var(--vscode-descriptionForeground); }
+.oc-dbg-row { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 0 8px 0 20px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.oc-dbg-row:hover { background: var(--vscode-list-hoverBackground); }
+.oc-dbg-row.on { background: var(--vscode-list-inactiveSelectionBackground); }
+.oc-dbg-row > .action-label { visibility: hidden; flex: none; }
+.oc-dbg-row:hover > .action-label { visibility: visible; }
+.oc-dbg-fname { overflow: hidden; text-overflow: ellipsis; }
+.oc-dbg-floc, .oc-dbg-state { margin-left: auto; padding-left: 8px; font-size: 12px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+.oc-dbg-row.subtle { opacity: .6; }
+.oc-dbg-session { padding-left: 10px; font-weight: 600; }
+.oc-dbg-thread { padding-left: 16px; }
+.oc-dbg-frame { padding-left: 28px; }
+.oc-dbg-cond { font-size: 11px; color: var(--vscode-descriptionForeground); }
+.oc-dbg-bp input { margin: 0; flex: none; }
+.oc-dbg-task.running .codicon:first-child { color: var(--vscode-debugIcon-startForeground, #89d185); }
+.oc-dbg-var { gap: 0; font-family: var(--mono, monospace); font-size: 12px; }
+.oc-dbg-var > .codicon, .oc-dbg-nochev { width: 16px; flex: none; }
+.oc-dbg-scope { font-family: var(--vscode-font-family, inherit); font-size: 13px; }
+.oc-dbg-vname { color: var(--vscode-debugTokenExpression-name, #c586c0); }
+.oc-dbg-vval { color: var(--vscode-debugTokenExpression-value, inherit); overflow: hidden; text-overflow: ellipsis; }
+.oc-dbg-console { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.oc-dbg-console.hidden { display: none; }
+.oc-dbg-out { flex: 1; overflow: auto; padding: 4px 12px; margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/18px var(--mono, monospace); color: var(--vscode-foreground); outline: none; }
+.oc-dbg-line.stderr { color: var(--vscode-debugConsole-errorForeground, #f48771); }
+.oc-dbg-line.important, .oc-dbg-line.console { color: var(--vscode-debugConsole-infoForeground, #75beff); }
+.oc-dbg-line.input { color: var(--vscode-debugConsoleInputIcon-foreground, var(--vscode-descriptionForeground)); }
+.oc-dbg-line.result { color: var(--vscode-debugTokenExpression-value, inherit); }
+.oc-dbg-repl { display: flex; align-items: flex-start; gap: 4px; padding: 3px 12px; border-top: 1px solid var(--vscode-panel-border, rgba(128,128,128,.25)); flex: none; }
+.oc-dbg-repl .codicon { margin-top: 3px; color: var(--vscode-debugConsoleInputIcon-foreground, var(--vscode-descriptionForeground)); }
+.oc-dbg-repl textarea { flex: 1; resize: none; border: 0; outline: none; background: transparent; color: var(--vscode-foreground); font: 12px/18px var(--mono, monospace); padding: 2px 0; }
+.gutter { cursor: pointer; position: relative; }
+.gutter .gm { position: relative; }
+.gutter .gm.bp::before { content: ""; position: absolute; left: -13px; top: 50%; width: 9px; height: 9px; margin-top: -5px; border-radius: 50%; background: var(--vscode-debugIcon-breakpointForeground, #e51400); }
+.gutter .gm.bp.off::before { background: var(--vscode-debugIcon-breakpointDisabledForeground, #848484); }
+.gutter .gm.bp.cond::before { border-radius: 2px; }
+.gutter .gm.cur { color: var(--vscode-editorLineNumber-activeForeground, var(--vscode-foreground)); background: var(--vscode-editor-stackFrameHighlightBackground, rgba(255,255,0,.2)); }
+.gutter .gm.cur::after { content: ""; position: absolute; left: -15px; top: 50%; margin-top: -5px; border: 5px solid transparent; border-left: 7px solid var(--vscode-debugIcon-breakpointCurrentStackframeForeground, #ffcc00); }
+/* webui-full r1：电脑上扩展弹出的选择框 / 输入框 */
+.quick-input-widget .quick-input-titlebar:not(.hidden) { display: flex; align-items: center; padding: 6px 10px 2px; }
+.quick-input-widget .quick-input-title { flex: 1; font-weight: 600; white-space: normal; word-break: break-word; }
+.quick-input-widget .oc-wr-qi-msg { padding: 2px 11px 6px; white-space: pre-wrap; word-break: break-word; opacity: .85; max-height: 30vh; overflow: auto; }
+.quick-input-widget .oc-wr-qi-msg.err { color: var(--vscode-inputValidation-errorForeground, var(--vscode-errorForeground, #f48771)); opacity: 1; }
+
+/* ---- webui-dock-20261124：拖动停靠样式，逐字取自电脑上 module-1476（OC_DOCK_CSS / OC_AE2_CSS / oc-ae-motion-style / oc-ae-dock-drag-style / OC_AE9_CSS / OC_DOCK_HOST_CSS / oc-ae-float-style） ---- */
+
+.oc-ae-dock{position:absolute;inset:0;z-index:2600;pointer-events:none;display:none}
+.oc-ae-dock.visible{display:block}
+.oc-ae-dock.visible.oc-ae-native{display:none}
+.oc-ae-dock-preview{position:absolute;background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 18%,transparent);border:2px solid var(--vscode-focusBorder,#0078d4);border-radius:6px;box-sizing:border-box;opacity:0;transition:opacity .08s,left .08s,top .08s,width .08s,height .08s;pointer-events:none}
+.oc-ae-dock-preview.visible{opacity:1}
+.oc-ae-dock-label{position:absolute;left:50%;top:calc(50% + 92px);transform:translateX(-50%);padding:3px 10px;border-radius:4px;background:var(--vscode-editorWidget-background,#252526);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.4));font-size:12px;color:var(--vscode-foreground);white-space:nowrap;opacity:0;transition:opacity .08s}
+.oc-ae-dock-label.visible{opacity:1}
+.oc-ae-dock-compass{position:absolute;left:50%;top:50%;width:156px;height:156px;transform:translate(-50%,-50%);pointer-events:none;display:none;z-index:5}
+.oc-ae-dock-compass.visible{display:block}
+.oc-ae-dock-tile{position:absolute;width:48px;height:48px;border-radius:8px;box-sizing:border-box;pointer-events:auto;display:flex;align-items:center;justify-content:center;background:var(--vscode-editorWidget-background,#252526);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.4));box-shadow:0 4px 16px rgba(0,0,0,.35);color:var(--vscode-foreground);font-size:11px;transition:background .08s,border-color .08s}
+.oc-ae-dock-tile.oc-off{display:none}
+.oc-ae-dock-tile .oc-ae-dock-glyph{position:relative;width:26px;height:26px;border:1.5px solid currentColor;border-radius:3px;opacity:.75;box-sizing:border-box}
+.oc-ae-dock-tile .oc-ae-dock-glyph::after{content:"";position:absolute;background:currentColor;opacity:.85}
+.oc-ae-dock-tile[data-zone=left] .oc-ae-dock-glyph::after{left:0;top:0;bottom:0;width:9px}
+.oc-ae-dock-tile[data-zone=right] .oc-ae-dock-glyph::after{right:0;top:0;bottom:0;width:9px}
+.oc-ae-dock-tile[data-zone=top] .oc-ae-dock-glyph::after{left:0;right:0;top:0;height:9px}
+.oc-ae-dock-tile[data-zone=bottom] .oc-ae-dock-glyph::after{left:0;right:0;bottom:0;height:9px}
+.oc-ae-dock-tile[data-zone=left]{left:0;top:54px}
+.oc-ae-dock-tile[data-zone=right]{right:0;top:54px}
+.oc-ae-dock-tile[data-zone=top]{left:54px;top:0}
+.oc-ae-dock-tile[data-zone=bottom]{left:54px;bottom:0}
+.oc-ae-dock-tile[data-zone=float]{left:54px;top:54px}
+.oc-ae-dock-tile[data-zone=float] .oc-ae-dock-glyph{border-style:dashed}
+.oc-ae-dock-tile[data-zone=float] .oc-ae-dock-glyph::after{left:6px;top:6px;width:13px;height:11px;border-radius:2px}
+.oc-ae-dock-tile.active{background:var(--vscode-button-background,#0e639c);border-color:var(--vscode-focusBorder,#0078d4);color:var(--vscode-button-foreground,#fff)}
+.oc-ae-dock-tile.active .oc-ae-dock-glyph{opacity:1}
+
+.oc-ae-dock-bar{position:absolute;z-index:8;pointer-events:none;background:#fff;border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.45),0 0 8px rgba(255,255,255,.6);display:none}
+.oc-ae-dock-bar.visible{display:block}
+.oc-ae-dragging .composite-bar{--insert-border-color:#fff!important}
+
+@keyframes ocAeCompassIn{from{opacity:0}to{opacity:1}}
+.oc-ae-dock-compass{animation:ocAeCompassIn .16s cubic-bezier(.2,.8,.2,1)}
+.oc-ae-dock-tile{transition:transform .12s cubic-bezier(.2,.8,.2,1),background-color .12s ease,box-shadow .12s ease,border-color .12s ease}
+.oc-ae-dock-tile:hover,.oc-ae-dock-tile.active{transform:scale(1.08)}
+.oc-ae-dock-preview{border-radius:6px;transition:left .14s cubic-bezier(.2,.8,.2,1),top .14s cubic-bezier(.2,.8,.2,1),width .14s cubic-bezier(.2,.8,.2,1),height .14s cubic-bezier(.2,.8,.2,1),opacity .12s ease}
+.oc-ae-dock-label{transition:opacity .12s ease}
+@media (prefers-reduced-motion:reduce){.oc-ae-dock-compass{animation:none}.oc-ae-dock-tile,.oc-ae-dock-preview,.oc-ae-dock-label{transition:none}}
+.oc-ae-dock-label{z-index:10}.oc-ae-dock-preview{z-index:1}.oc-ae-dragging .drop-block-overlay{display:none!important}.oc-ae-dragging iframe,.oc-ae-dragging webview,.oc-ae-dragging .webview{pointer-events:none!important}
+
+.oc-ae9-edge{display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;background:var(--vscode-sideBar-background);color:var(--vscode-sideBar-foreground)}
+.oc-ae9-edge.oc-ae9-left{border-right:1px solid var(--vscode-sideBar-border,var(--vscode-panel-border,transparent))}
+.oc-ae9-edge.oc-ae9-right{border-left:1px solid var(--vscode-sideBar-border,var(--vscode-panel-border,transparent))}
+.oc-ae9-edge.oc-ae9-top{border-bottom:1px solid var(--vscode-panel-border,transparent);background:var(--vscode-panel-background)}
+.oc-ae9-edge.oc-ae9-bottom{border-top:1px solid var(--vscode-panel-border,transparent);background:var(--vscode-panel-background)}
+
+.oc-dock-host{display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;width:100%;height:100%;background:var(--vscode-sideBar-background);color:var(--vscode-sideBar-foreground)}
+.oc-view-page-host>.oc-dock-host{background:var(--vscode-editor-background)}
+.oc-dock-host>.oc-dock-host-tabs{flex:none;display:flex;align-items:center;height:35px;padding:0 4px 0 8px;gap:2px;overflow:hidden;box-sizing:border-box}
+.oc-dock-host>.oc-dock-host-title{flex:none;display:flex;align-items:center;height:35px;padding:0 0 0 20px;box-sizing:border-box;overflow:hidden;user-select:none;cursor:grab}
+.oc-dock-host-title>.oc-dock-host-name{flex:0 1 auto;min-width:24px;margin:0;font-size:11px;font-weight:400;line-height:35px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
+.oc-dock-host-title>.oc-dock-host-actions{flex:1 1 auto;min-width:0;height:35px;display:flex;align-items:center;justify-content:flex-end;overflow:hidden;padding-right:8px}
+.oc-dock-host-title>.oc-dock-host-actions .monaco-toolbar{height:100%;display:flex;align-items:center}
+.oc-dock-host>.oc-dock-host-body{flex:1 1 auto;min-height:0;overflow:hidden;position:relative}
+.oc-dock-host-body>.oc-dock-host-item{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden}
+.oc-dock-host-tab{width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:4px;cursor:pointer;opacity:.6;font-size:16px;box-sizing:border-box;position:relative}
+.oc-dock-host-tab:hover{opacity:1}
+.oc-dock-host-tab.active{opacity:1}
+.oc-dock-host-tab.active::after{content:"";position:absolute;left:4px;right:4px;bottom:0;height:2px;background:var(--vscode-panelTitle-activeBorder,var(--vscode-focusBorder))}
+.oc-dock-host-tab>.oc-ae14-uri{width:16px;height:16px;background-color:currentColor;-webkit-mask-repeat:no-repeat;-webkit-mask-position:50% 50%;-webkit-mask-size:16px}
+
+.oc-ae-float{position:fixed;z-index:35;display:flex;flex-direction:column;min-width:80px;min-height:80px;
+ background:var(--vscode-sideBar-background,var(--vscode-editor-background));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border,rgba(128,128,128,.35)));border-radius:8px;
+ box-shadow:0 12px 32px rgba(0,0,0,.38),0 2px 6px rgba(0,0,0,.22);
+ transition:opacity .16s ease,transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease,border-color .12s ease}
+.oc-ae-float.oc-enter{opacity:0;transform:scale(.96) translateY(6px)}
+.oc-ae-float.oc-leave{opacity:0;transform:scale(.97);pointer-events:none}
+.oc-ae-float.oc-fly{transition:left .22s cubic-bezier(.2,.8,.2,1),top .22s cubic-bezier(.2,.8,.2,1),width .22s cubic-bezier(.2,.8,.2,1),height .22s cubic-bezier(.2,.8,.2,1),opacity .16s ease}
+.oc-ae-float.oc-moving{box-shadow:0 20px 48px rgba(0,0,0,.46),0 4px 12px rgba(0,0,0,.26)}
+.oc-ae-float.oc-moving .oc-ae-float-body,.oc-ae-float.oc-resizing .oc-ae-float-body{pointer-events:none}
+.oc-ae-float.oc-focused{border-color:var(--vscode-focusBorder)}
+.oc-ae-float-head{flex:0 0 30px;display:flex;align-items:center;gap:2px;padding:0 4px 0 6px;user-select:none;cursor:grab;border-radius:8px 8px 0 0;
+ background:var(--vscode-sideBarSectionHeader-background,var(--vscode-editorGroupHeader-tabsBackground));border-bottom:1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-panel-border,transparent))}
+.oc-ae-float.oc-moving .oc-ae-float-head{cursor:grabbing}
+.oc-ae-float-tab{position:relative;display:flex;align-items:center;height:22px;padding:0 10px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;
+ color:var(--vscode-sideBarTitle-foreground,var(--vscode-foreground));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%;cursor:grab;transition:background-color .12s ease}
+.oc-ae-float-tab:hover{background:var(--vscode-toolbar-hoverBackground)}
+.oc-ae-float-tab::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:1px;background:var(--vscode-focusBorder);opacity:0;transition:opacity .12s ease}
+.oc-ae-float.oc-focused .oc-ae-float-tab::after{opacity:1}
+.oc-ae-float-fill{flex:1;align-self:stretch}
+.oc-ae-float-btn{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;cursor:pointer;color:var(--vscode-icon-foreground,var(--vscode-foreground));opacity:.75;transition:opacity .12s ease,background-color .12s ease}
+.oc-ae-float-btn:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground)}
+.oc-ae-float-body{flex:1;position:relative;overflow:hidden;border-radius:0 0 8px 8px}
+.oc-ae-float-body>*{height:100%}
+.oc-ae-float-rz{position:absolute;z-index:2}
+.oc-ae-float-rz-n,.oc-ae-float-rz-s{left:10px;right:10px;height:6px;cursor:ns-resize}
+.oc-ae-float-rz-n{top:-3px}.oc-ae-float-rz-s{bottom:-3px}
+.oc-ae-float-rz-e,.oc-ae-float-rz-w{top:10px;bottom:10px;width:6px;cursor:ew-resize}
+.oc-ae-float-rz-e{right:-3px}.oc-ae-float-rz-w{left:-3px}
+.oc-ae-float-rz-ne,.oc-ae-float-rz-nw,.oc-ae-float-rz-se,.oc-ae-float-rz-sw{width:12px;height:12px}
+.oc-ae-float-rz-ne{top:-3px;right:-3px;cursor:nesw-resize}.oc-ae-float-rz-sw{bottom:-3px;left:-3px;cursor:nesw-resize}
+.oc-ae-float-rz-nw{top:-3px;left:-3px;cursor:nwse-resize}.oc-ae-float-rz-se{bottom:-3px;right:-3px;cursor:nwse-resize}
+.oc-ae-float-dock{display:none!important}
+@media (prefers-reduced-motion:reduce){.oc-ae-float,.oc-ae-float.oc-fly{transition:none}}
+
+/* ---- webui-dock-20261124：网页端的停靠宿主（区域 / 外沿格子 / 浮窗 / 页面里搬进来的窗口铺满；手机上没有停靠） ---- */
+#oc-wr-dock-stash, #oc-wr-dock-park { display: none !important; }
+.oc-dock-host-body, .oc-ae-float-body { position: relative; }
+.oc-dock-host-body > .oc-wr-dock-moved, .oc-ae-float-body > .oc-wr-dock-moved { position: absolute; inset: 0; overflow: hidden; }
+.oc-dock-host-body > .composite.oc-wr-dock-moved, .oc-ae-float-body > .composite.oc-wr-dock-moved { display: flex; flex-direction: column; }
+.oc-dock-host-body > .oc-wr-output.oc-wr-dock-moved, .oc-ae-float-body > .oc-wr-output.oc-wr-dock-moved { overflow: auto; }
+.oc-dock-host-body > .hidden, .oc-ae-float-body > .hidden { display: none !important; }
+.monaco-workbench .part.auxiliarybar > .content.oc-wr-aux-content > .oc-wr-dock-moved:not(.composite) { position: relative; inset: auto; flex: 1; min-height: 0; }
+.monaco-workbench .part.panel > .content > .composite.oc-wr-dock-moved { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.monaco-workbench .pane-composite-part.oc-wr-dock-empty > .composite.title > .title-actions { visibility: hidden; }
+/* 外沿格子：一列 / 一行，和区域之间一条 .monaco-sash */
+#workbench > .oc-ae9-edge { flex: none; height: auto; position: relative; }
+#main > .oc-ae9-edge { flex: none; width: auto; position: relative; }
+.oc-ae9-edge > .oc-wr-cell-sash { position: absolute; z-index: 35; }
+.oc-ae9-edge > .oc-wr-cell-sash.vertical { top: 0; bottom: 0; width: var(--vscode-sash-size); height: auto; }
+.oc-ae9-edge > .oc-wr-cell-sash.horizontal { left: 0; right: 0; height: var(--vscode-sash-size); width: auto; }
+.oc-ae9-edge.oc-ae9-left > .oc-wr-cell-sash { right: calc(var(--vscode-sash-size) / -2); }
+.oc-ae9-edge.oc-ae9-right > .oc-wr-cell-sash { left: calc(var(--vscode-sash-size) / -2); }
+.oc-ae9-edge.oc-ae9-top > .oc-wr-cell-sash { bottom: calc(var(--vscode-sash-size) / -2); }
+.oc-ae9-edge.oc-ae9-bottom > .oc-wr-cell-sash { top: calc(var(--vscode-sash-size) / -2); }
+.oc-dock-host-tab > .codicon { font-size: 16px; }
+.oc-dock-host-title > .oc-dock-host-actions .monaco-toolbar .actions-container { display: flex; align-items: center; }
+.oc-view-page-host { position: absolute; inset: 0; }
+.oc-ae-float { box-sizing: border-box; }
+.oc-wr-dock-item-dragging, .monaco-workbench .action-item.dragged, .oc-dock-host-tab.dragged { opacity: .5; }
+@media (max-width: 760px) { .oc-ae-dock, .oc-ae9-edge, .oc-ae-float[data-oc-dock] { display: none !important; } }
+
+/* hark-webacl: parts an access account has no permission for */
+.oc-noperm-chat-send #composer-part { display: none !important; }
+.oc-noperm-files-read #activitybar [data-view="explorer"], .oc-noperm-files-read #activitybar [data-view="search"], .oc-noperm-files-read #activitybar [data-view="git"] { display: none !important; }
+.oc-noperm-ide-run #activitybar [data-view="run"] { display: none !important; }
+
+/* hark-webacl-ui3：访问账号没有的权限 -> 对应界面不显示（class 由 app.js 按 /api/me 的 perms 加在 <html> 上） */
+html.oc-noperm-chat-view #aux-tabs [data-aux="chat"],
+html.oc-noperm-chat-view #mobilebar [data-m="chat"],
+html.oc-noperm-chat-view #chat-view,
+html.oc-noperm-chat-view #sb-model-item { display: none !important; }
+html.oc-noperm-chat-send #composer-part,
+html.oc-noperm-chat-send #new-chat,
+html.oc-noperm-chat-send #stop-item { display: none !important; }
+html.oc-noperm-chat-mode #model-picker,
+html.oc-noperm-chat-mode #effort-picker,
+html.oc-noperm-chat-mode #model-select,
+html.oc-noperm-chat-mode #perm-chip,
+html.oc-noperm-chat-mode #subagent-chip { display: none !important; }
+html.oc-noperm-chat-manage #ws-chip { display: none !important; }
+html.oc-noperm-chat-approve #approvals button,
+html.oc-noperm-chat-approve #approvals .monaco-button,
+html.oc-noperm-chat-approve #approvals .oc-wr-approval-actions { display: none !important; }
+html.oc-noperm-voice #mic-item { display: none !important; }
+html.oc-noperm-files-read #activitybar [data-view="explorer"],
+html.oc-noperm-files-read #activitybar [data-view="search"],
+html.oc-noperm-files-read #activitybar [data-view="git"],
+html.oc-noperm-files-read #mobilebar [data-m="explorer"],
+html.oc-noperm-files-read #mobilebar [data-m="search"],
+html.oc-noperm-files-read #mobilebar [data-m="git"],
+html.oc-noperm-files-read #mobilebar [data-m="editor"],
+html.oc-noperm-files-read #sb-branch-item,
+html.oc-noperm-files-read #composer-add { display: none !important; }
+html.oc-noperm-files-write #ex-new-file,
+html.oc-noperm-files-write #ex-new-folder,
+html.oc-noperm-files-write #git-message,
+html.oc-noperm-files-write #git-commit,
+html.oc-noperm-files-write #scm-box { display: none !important; }
+html.oc-noperm-terminal #panel-tabs [data-panel="terminal"],
+html.oc-noperm-terminal #mobilebar [data-m="terminal"],
+html.oc-noperm-terminal #sb-term-item,
+html.oc-noperm-terminal #term-select-item,
+html.oc-noperm-terminal #term-new,
+html.oc-noperm-terminal #term-kill { display: none !important; }
+html.oc-noperm-ide-run #activitybar [data-view="run"],
+html.oc-noperm-ide-run #panel-tabs [data-panel="debug"],
+html.oc-noperm-ide-run #panel-tabs [data-panel="output"],
+html.oc-noperm-ide-run #panel-tabs [data-panel="ports"],
+html.oc-noperm-ide-run #debug-clear-item,
+html.oc-noperm-ide-run #output-clear-item { display: none !important; }
+html.oc-noperm-ide-commands #command-center-host,
+html.oc-noperm-ide-commands #page-toggles { display: none !important; }
+html.oc-noperm-ide-settings #manage { display: none !important; }
+html.oc-noperm-bridge #aux-tabs [data-aux="bridge"],
+html.oc-noperm-bridge #bridge-page,
+html.oc-noperm-bridge #task-shelf-host,
+html.oc-noperm-bridge #sb-ai-item { display: none !important; }
+html.oc-noperm-files-read #sb-problems-item,
+html.oc-noperm-files-read #sb-pos-item,
+html.oc-noperm-files-read #sb-indent-item,
+html.oc-noperm-files-read #sb-enc-item,
+html.oc-noperm-files-read #sb-eol-item,
+html.oc-noperm-files-read #sb-lang-item { display: none !important; }
+html.oc-noperm-ide-settings #sb-tabai-item { display: none !important; }
+/* hark-webacl-ui4：只有聊天权限 -> 聊天占满窗口 */
+@media (min-width: 701px) {
+  html.oc-perm-chatonly #sidebar, html.oc-perm-chatonly #sash-left, html.oc-perm-chatonly #center, html.oc-perm-chatonly #sash-right { display: none !important; }
+  html.oc-perm-chatonly #workbench.no-chat > #chatbar, html.oc-perm-chatonly #chatbar { display: flex !important; flex: 1 1 auto !important; width: auto !important; max-width: none !important; min-width: 0 !important; border-left: none !important; }
+}

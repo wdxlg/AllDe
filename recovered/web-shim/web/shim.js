@@ -1,0 +1,537 @@
+/* OpenCode web-shim: stands in for Electron's preload (src/vs/base/parts/sandbox/electron-browser/preload.ts)
+ * and for workbench.js, then imports the desktop workbench bundle unchanged.
+ * Classic script on purpose: it must install the import map and URL hooks before any module loads. */
+(function () {
+	'use strict';
+	const T0 = performance.now();
+	const origin = location.origin;
+	const authority = location.host;
+	const errors = [];
+	window.__ocShim = { t0: T0, errors, unhandled: {} };
+	const note = (k) => { window.__ocShim.unhandled[k] = (window.__ocShim.unhandled[k] || 0) + 1; };
+	window.addEventListener('error', e => errors.push(String(e.message || e.error)));
+	window.addEventListener('unhandledrejection', e => errors.push('unhandledrejection: ' + String(e.reason && (e.reason.stack || e.reason.message) || e.reason).slice(0, 600)));
+
+	// ---- vscode-file:// and vscode-webview:// are Electron protocols; map them onto this origin ----
+	let shimCfg = null; // config._shim once loaded
+	// webviews: locally on <id>.localhost (own origin per webview); remotely (no wildcard DNS) on the
+	// webview port of the same host, under /__webview/<id>/ (an origin separate from the workbench)
+	const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
+	let wvPort = Number(location.port || (location.protocol === 'https:' ? 443 : 80)) + 2;
+	// through the OpenCode web remote proxy (tunnel, one origin) webviews stay on this origin under /__webview/<id>/
+	const wvOrigin = () => shimCfg && shimCfg.sameOriginWebviews ? location.origin : `${location.protocol}//${location.hostname}:${wvPort}`;
+	const VF = 'vscode-file://vscode-app/';
+	const VR = 'vscode-remote-resource://';
+	const rw = (u) => {
+		if (typeof u !== 'string') { return u; }
+		if (u.startsWith(VF)) { return origin + '/__vscode-file/' + u.slice(VF.length); }
+		if (u.startsWith(VR)) { return location.protocol + '//' + u.slice(VR.length); }
+		const m = /^vscode-webview:\/\/([^/]+)\/(.*)$/.exec(u);
+		if (m) { return LOCAL ? `${location.protocol}//${m[1]}.localhost:${location.port}/__webview/${m[2]}` : `${wvOrigin()}/__webview/${m[1]}/${m[2]}`; }
+		return u;
+	};
+	// values may be TrustedScriptURL objects (AMD loader for xterm etc.), so compare their string form
+	const rwAny = (v) => { if (v == null || (typeof v !== 'string' && typeof v !== 'object')) { return v; } const s = String(v); const r = rw(s); return r !== s ? r : v; };
+	const im = document.createElement('script');
+	im.type = 'importmap';
+	im.textContent = JSON.stringify({ imports: { [VF]: origin + '/__vscode-file/' } });
+	document.head.appendChild(im);
+	for (const [C, prop] of [[HTMLIFrameElement, 'src'], [HTMLImageElement, 'src'], [HTMLScriptElement, 'src'], [HTMLLinkElement, 'href'], [HTMLSourceElement, 'src'], [HTMLMediaElement, 'src']]) {
+		const d = Object.getOwnPropertyDescriptor(C.prototype, prop);
+		if (d && d.set) { Object.defineProperty(C.prototype, prop, { ...d, set(v) { d.set.call(this, rwAny(v)); } }); }
+	}
+	const setAttr = Element.prototype.setAttribute;
+	Element.prototype.setAttribute = function (n, v) { if (n === 'src' || n === 'href') { v = rwAny(v); } return setAttr.call(this, n, v); };
+	// URLs inside CSS text (font-face rules, icon backgrounds) use the same Electron schemes
+	// (also the CSS-escaped form the workbench emits: vscode-file\:\/\/vscode-app\/...)
+	const reVF = /vscode-file\\?:\\?\/\\?\/vscode-app\\?\//g, reVR = /vscode-remote-resource\\?:\\?\/\\?\//g;
+	const rwCss = (t) => typeof t === 'string' && (t.includes('vscode-file') || t.includes('vscode-remote-resource')) ? t.replace(reVF, origin + '/__vscode-file/').replace(reVR, location.protocol + '//') : t;
+	for (const prop of ['textContent', 'innerHTML', 'innerText']) {
+		const d = Object.getOwnPropertyDescriptor(prop === 'textContent' ? Node.prototype : prop === 'innerText' ? HTMLElement.prototype : Element.prototype, prop);
+		Object.defineProperty(HTMLStyleElement.prototype, prop, { ...d, set(v) { d.set.call(this, v == null ? v : rwCss(String(v))); } });
+	}
+	const ir = CSSStyleSheet.prototype.insertRule;
+	CSSStyleSheet.prototype.insertRule = function (r, i) { return ir.call(this, rwCss(String(r)), i); };
+	const NFF = window.FontFace;
+	window.FontFace = function (f, src, d) { return new NFF(f, typeof src === 'string' ? rwCss(src) : src, d); };
+	window.FontFace.prototype = NFF.prototype;
+	const rpl = CSSStyleSheet.prototype.replace;
+	CSSStyleSheet.prototype.replace = function (t) { return rpl.call(this, rwCss(t)); };
+	const rs = CSSStyleSheet.prototype.replaceSync;
+	CSSStyleSheet.prototype.replaceSync = function (t) { return rs.call(this, rwCss(t)); };
+	const sp = CSSStyleDeclaration.prototype.setProperty;
+	CSSStyleDeclaration.prototype.setProperty = function (n, v, p) { return sp.call(this, n, rwCss(v), p); };
+	for (const prop of ['cssText', 'background', 'backgroundImage', 'maskImage', 'webkitMaskImage', 'mask', 'webkitMask', 'listStyleImage', 'content', 'borderImage', 'cursor']) {
+		const d = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, prop);
+		if (d && d.set) { Object.defineProperty(CSSStyleDeclaration.prototype, prop, { ...d, set(v) { d.set.call(this, rwCss(v)); } }); }
+	}
+	const appendData = Text.prototype.appendData;
+	Text.prototype.appendData = function (t) { return appendData.call(this, rwCss(t)); };
+	const createText = Document.prototype.createTextNode;
+	Document.prototype.createTextNode = function (t) { return createText.call(this, rwCss(t)); };
+	// Workers: the workbench starts them from a blob bootstrap that import()s a vscode-file:// URL.
+	// Import maps do not apply inside workers, so rewrite the bootstrap text and patch fetch there too.
+	const NW = window.Worker;
+	const workerPrelude = `{const VF=${JSON.stringify(VF)},VR=${JSON.stringify(VR)},O=${JSON.stringify(origin)},P=${JSON.stringify(location.protocol)};` +
+		`const rw=u=>typeof u!=='string'?u:u.startsWith(VF)?O+'/__vscode-file/'+u.slice(VF.length):u.startsWith(VR)?P+'//'+u.slice(VR.length):u;` +
+		`const f=self.fetch.bind(self);self.fetch=(i,o)=>f(typeof i==='string'?rw(i):(i instanceof URL?rw(i.href):i),o);}\n`;
+	window.Worker = function (u, o) {
+		let s = typeof u === 'string' ? u : (u instanceof URL ? u.href : String(u));
+		if (s.startsWith('blob:')) {
+			try {
+				const x = new XMLHttpRequest(); x.open('GET', s, false); x.send();
+				s = URL.createObjectURL(new Blob([workerPrelude + rwCss(x.responseText)], { type: 'text/javascript' }));
+			} catch (e) { console.warn('[web-shim] worker bootstrap rewrite failed', e); }
+		} else { s = rw(s); }
+		return new NW(s, o);
+	};
+	window.Worker.prototype = NW.prototype;
+	// Catch-all for markup/attributes produced by other paths (innerHTML, markdown, ...)
+	const fixEl = (el) => {
+		for (const a of ['src', 'href']) { const v = el.getAttribute && el.getAttribute(a); if (v && (v.startsWith(VF) || v.startsWith(VR) || v.startsWith('vscode-webview://'))) { setAttr.call(el, a, rw(v)); } }
+		const st = el.getAttribute && el.getAttribute('style'); if (st && rwCss(st) !== st) { setAttr.call(el, 'style', rwCss(st)); }
+		if (el.tagName === 'STYLE' && el.textContent && rwCss(el.textContent) !== el.textContent) { el.textContent = el.textContent; }
+	};
+	new MutationObserver((recs) => {
+		for (const r of recs) {
+			if (r.type === 'attributes') { fixEl(r.target); }
+			else { for (const n of r.addedNodes) { if (n.nodeType === 1) { fixEl(n); if (n.querySelectorAll) { n.querySelectorAll('[src],[href],[style],style').forEach(fixEl); } } else if (n.nodeType === 3 && n.parentNode && n.parentNode.tagName === 'STYLE') { fixEl(n.parentNode); } } }
+		}
+	}).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'href', 'style'] });
+	const nf = window.fetch.bind(window);
+	window.fetch = (i, o) => nf(typeof i === 'string' ? rw(i) : (i instanceof URL ? rw(i.href) : i), o);
+
+	// Webview iframes now live on http://<hash>.localhost:<port>; the host checks their messages against
+	// the Electron origin vscode-webview://<hash>, so report that origin for messages from those frames.
+	const mo = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'origin');
+	Object.defineProperty(MessageEvent.prototype, 'origin', {
+		...mo, get() {
+			const o = mo.get.call(this);
+			const m = /^https?:\/\/([a-z0-9]+)\.localhost(?::\d+)?$/.exec(o);
+			if (m) { return 'vscode-webview://' + m[1]; }
+			if (!LOCAL && o === wvOrigin() && this.source) {
+				for (const f of document.querySelectorAll('iframe')) {
+					if (f.contentWindow === this.source) { const x = /\/__webview\/([a-z0-9]+)\//.exec(f.src); if (x) { return 'vscode-webview://' + x[1]; } }
+				}
+			}
+			return o;
+		}
+	});
+
+	// ---- remote handshake: the official server runs with a connection token and checks the client commit.
+	// The workbench (no resolver) sends the placeholder token "000…0" and OpenCode's own commit; swap both in
+	// place (same length) in the first messages of each remote socket. Nothing else is touched.
+	const TE = new TextEncoder(), TD = new TextDecoder();
+	function patchBytes(u8, from, to) {
+		const f = TE.encode(from), t = TE.encode(to);
+		if (f.length !== t.length) { return false; }
+		outer: for (let i = 0; i <= u8.length - f.length; i++) { for (let j = 0; j < f.length; j++) { if (u8[i + j] !== f[j]) { continue outer; } } u8.set(t, i); return true; }
+		return false;
+	}
+	const wsSend = WebSocket.prototype.send;
+	WebSocket.prototype.send = function (d) {
+		// handshake (auth, connectionType) and the extension host init data (also checks the commit)
+		if (shimCfg && !this.__ocDone && !String(this.url).includes('/__ipc')) {
+			this.__ocN = (this.__ocN || 0) + 1;
+			const u8 = d instanceof ArrayBuffer ? new Uint8Array(d) : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : null;
+			if (u8) {
+				const head = u8.subarray(0, 4096);
+				const c = new Uint8Array(head);
+				let ch = false;
+				if (shimCfg.serverToken && !this.__ocAuth) { if (patchBytes(c, '"auth":"00000000000000000000"', `"auth":"${shimCfg.serverToken}"`)) { ch = true; this.__ocAuth = true; } }
+				if (shimCfg.commit && shimCfg.serverCommit && shimCfg.commit !== shimCfg.serverCommit) { ch = patchBytes(c, `"commit":"${shimCfg.commit}"`, `"commit":"${shimCfg.serverCommit}"`) || ch; }
+				if (ch) { const n = new Uint8Array(u8.length); n.set(u8); n.set(c, 0); d = n; }
+			}
+			if (this.__ocN >= 40) { this.__ocDone = true; }
+		}
+		return wsSend.call(this, d);
+	};
+
+	// ---- browser-side main-process calls: clipboard, external links, new windows, dialogs (fallbacks).
+	// These must act on the browser's machine, not on the server, so they are answered in the page.
+	function vqlW(out, n) { do { let b = n & 0x7f; n = n >>> 7; if (n) { b |= 0x80; } out.push(b); } while (n); }
+	function serW(out, v) {
+		if (v === undefined) { out.push(0); }
+		else if (typeof v === 'string') { const b = TE.encode(v); out.push(1); vqlW(out, b.length); for (const x of b) { out.push(x); } }
+		else if (v instanceof Uint8Array) { out.push(3); vqlW(out, v.length); for (const x of v) { out.push(x); } }
+		else if (Array.isArray(v)) { out.push(4); vqlW(out, v.length); for (const e of v) { serW(out, e); } }
+		else if (typeof v === 'number' && (v | 0) === v && v >= 0) { out.push(6); vqlW(out, v); }
+		else { const b = TE.encode(JSON.stringify(v === null ? null : v)); out.push(5); vqlW(out, b.length); for (const x of b) { out.push(x); } }
+	}
+	function encodeMsg(header, body) { const out = []; serW(out, header); serW(out, body); return new Uint8Array(out); }
+	function decodeMsg(u8) {
+		let o = 0;
+		const vql = () => { let v = 0; for (let n = 0; ; n += 7) { const x = u8[o++]; v |= (x & 0x7f) << n; if (!(x & 0x80)) { return v; } } };
+		const des = () => {
+			const t = u8[o++];
+			switch (t) {
+				case 0: return undefined;
+				case 1: { const l = vql(); const s = TD.decode(u8.subarray(o, o + l)); o += l; return s; }
+				case 2: case 3: { const l = vql(); const b = u8.slice(o, o + l); o += l; return b; }
+				case 4: { const n = vql(); const a = []; for (let i = 0; i < n; i++) { a.push(des()); } return a; }
+				case 5: { const l = vql(); const s = TD.decode(u8.subarray(o, o + l)); o += l; return JSON.parse(s); }
+				case 6: return vql();
+				default: throw new Error('ipc type ' + t);
+			}
+		};
+		const header = des();
+		return { header, body: o < u8.length ? des() : undefined };
+	}
+	const mem = { text: '', find: '', buffers: new Map() };
+	async function clipWrite(text) {
+		mem.text = text;
+		try { await navigator.clipboard.writeText(text); return; } catch { }
+		const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+		const prev = document.activeElement; document.body.appendChild(ta); ta.select();
+		try { document.execCommand('copy'); } catch { } ta.remove(); if (prev && prev.focus) { prev.focus(); }
+	}
+	async function clipRead() { try { return await navigator.clipboard.readText(); } catch { return mem.text; } }
+	function uriToFolderParam(u) {
+		if (!u) { return ''; }
+		let p = decodeURIComponent(u.path || '');
+		if (/^\/[a-zA-Z]:/.test(p)) { p = p.slice(1); }
+		return p;
+	}
+	const openTab = (url) => { const w = window.open(url, '_blank', 'noopener'); return !!w || true; };
+	const LOCAL_HOST = {
+		writeClipboardText: (a) => clipWrite(String(a[1] ?? '')),
+		readClipboardText: () => clipRead(),
+		writeClipboardFindText: (a) => { mem.find = String(a[1] ?? ''); },
+		readClipboardFindText: () => mem.find,
+		writeClipboardBuffer: (a) => { mem.buffers.set(a[1], a[2]); },
+		readClipboardBuffer: (a) => mem.buffers.get(a[1]) || new Uint8Array(0),
+		hasClipboard: (a) => mem.buffers.has(a[1]),
+		async readImage() {
+			try {
+				for (const it of await navigator.clipboard.read()) { const t = it.types.find(x => x.startsWith('image/')); if (t) { return new Uint8Array(await (await it.getType(t)).arrayBuffer()); } }
+			} catch { }
+			return new Uint8Array(0);
+		},
+		async triggerPaste() {
+			// menu "Paste": deliver the clipboard text as a paste event to the focused element
+			const text = await clipRead();
+			const el = document.activeElement || document.body;
+			const dt = new DataTransfer(); dt.setData('text/plain', text);
+			el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+		},
+		openExternal: (a) => { const url = String(a[1] || ''); if (!/^(https?|mailto|ftp):/i.test(url)) { return false; } openTab(url); return true; },
+		showItemInFolder: () => undefined,
+		openWindow: (a) => {
+			const toOpen = Array.isArray(a[1]) ? a[1] : [];
+			let opened = false;
+			for (const o of toOpen) {
+				const f = uriToFolderParam(o.folderUri || o.workspaceUri);
+				if (f) { openTab('/?folder=' + encodeURIComponent(f)); opened = true; }
+			}
+			if (!opened) { openTab('/'); }
+		},
+		newWindowTab: () => { openTab('/'); },
+		reload: () => { location.reload(); },
+		relaunch: () => { location.reload(); },
+		closeWindow: () => { window.close(); },
+		quit: () => { window.close(); },
+		showMessageBox: (a) => {
+			const o = a[1] || {};
+			const text = [o.title, o.message, o.detail].filter(Boolean).join('\n\n');
+			const buttons = o.buttons || [];
+			if (buttons.length <= 1) { window.alert(text); return { response: 0, checkboxChecked: false }; }
+			const yes = window.confirm(text + '\n\n[' + buttons[0] + ']');
+			const cancel = typeof o.cancelId === 'number' ? o.cancelId : buttons.length - 1;
+			return { response: yes ? 0 : cancel, checkboxChecked: false };
+		},
+		showOpenDialog: (a) => {
+			const o = a[1] || {};
+			const p = window.prompt(o.title || o.message || 'Path', o.defaultPath || '');
+			return p ? { canceled: false, filePaths: [p] } : { canceled: true, filePaths: [] };
+		},
+		showSaveDialog: (a) => {
+			const o = a[1] || {};
+			const p = window.prompt(o.title || o.message || 'Save as', o.defaultPath || '');
+			return p ? { canceled: false, filePath: p } : { canceled: true };
+		},
+		toggleDevTools: () => undefined, openDevTools: () => undefined,
+		setDocumentEdited: () => undefined, setRepresentedFilename: () => undefined
+	};
+	window.__ocShim.local = LOCAL_HOST;
+	function interceptMain(u8) {
+		// [Array(4), Int 100 (request) ...] — peek before decoding anything
+		if (u8.length < 4 || u8[0] !== 4 || u8[2] !== 6 || u8[3] !== 100) { return false; }
+		let msg;
+		try { msg = decodeMsg(u8); } catch { return false; }
+		const [, id, ch, name] = msg.header;
+		if (ch !== 'nativeHost' || !Object.prototype.hasOwnProperty.call(LOCAL_HOST, name)) { return false; }
+		window.__ocShim.localCalls[name] = (window.__ocShim.localCalls[name] || 0) + 1;
+		Promise.resolve().then(() => LOCAL_HOST[name](Array.isArray(msg.body) ? msg.body : [undefined, msg.body]))
+			.then((r) => fire('vscode:message', encodeMsg([201, id], r)),
+				(e) => fire('vscode:message', encodeMsg([202, id], { message: String(e && e.message || e), name: 'Error', stack: [] })));
+		return true;
+	}
+	window.__ocShim.localCalls = {};
+
+	// Ctrl+V / Shift+Insert in text fields: let the browser paste natively (the desktop keybinding would ask
+	// the main process to paste, which cannot reach the browser's clipboard without a permission prompt)
+	window.addEventListener('keydown', (e) => {
+		const paste = (e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey || e.key === 'Insert' && e.shiftKey && !e.ctrlKey;
+		if (!paste) { return; }
+		const t = e.target;
+		if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable || (t.classList && t.classList.contains('native-edit-context')))) { e.stopImmediatePropagation(); }
+	}, true);
+
+	// ---- ipcRenderer ----
+	const listeners = new Map();
+	const fire = (ch, ...a) => { for (const f of [...(listeners.get(ch) || [])]) { try { f({ sender: undefined, ports: [] }, ...a); } catch (e) { console.error('[web-shim] listener', ch, e); } } };
+	const wsUrl = (kind) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/__ipc?kind=${encodeURIComponent(kind)}`;
+	let mainWs = null; const mainQueue = [];
+	function openMain() {
+		mainWs = new WebSocket(wsUrl('main'));
+		mainWs.binaryType = 'arraybuffer';
+		mainWs.onopen = () => { while (mainQueue.length) { mainWs.send(mainQueue.shift()); } };
+		mainWs.onmessage = (e) => fire('vscode:message', new Uint8Array(e.data));
+		mainWs.onclose = () => { console.warn('[web-shim] main IPC socket closed'); errors.push('main IPC socket closed'); };
+	}
+	const toU8 = (b) => b instanceof Uint8Array ? b : new Uint8Array(b);
+	const ipcRenderer = {
+		send(ch, ...a) {
+			switch (ch) {
+				case 'vscode:hello': openMain(); return;
+				case 'vscode:message': { const u8 = toU8(a[0]); if (interceptMain(u8)) { return; } if (mainWs && mainWs.readyState === 1) { mainWs.send(u8); } else { mainQueue.push(u8); } return; }
+				case 'vscode:reloadWindow': location.reload(); return;
+				case 'vscode:disconnect': if (mainWs) { mainWs.close(); } return;
+			}
+			note('send:' + ch); // e.g. port requests (answered in ipcMessagePort.acquire), devtools toggles
+		},
+		invoke(ch, ...a) {
+			switch (ch) {
+				case 'vscode:fetchShellEnv': return Promise.resolve({});
+				case 'vscode:notifyZoomLevel': return Promise.resolve();
+				case 'vscode:registerAuxiliaryWindow': return Promise.resolve(1000 + Math.floor(Math.random() * 1000));
+			}
+			note('invoke:' + ch);
+			return Promise.resolve(undefined);
+		},
+		on(ch, f) { if (!listeners.has(ch)) { listeners.set(ch, []); } listeners.get(ch).push(f); return this; },
+		once(ch, f) { const w = (...a) => { this.removeListener(ch, w); f(...a); }; return this.on(ch, w); },
+		removeListener(ch, f) { const l = listeners.get(ch); if (l) { const i = l.indexOf(f); if (i >= 0) { l.splice(i, 1); } } return this; },
+	};
+	ipcRenderer.off = ipcRenderer.removeListener;
+
+	// ---- MessagePorts (shared process, pty host, utility workers, local extension host) ----
+	function bridgePort(port, kind) {
+		const ws = new WebSocket(wsUrl(kind));
+		ws.binaryType = 'arraybuffer';
+		const q = [];
+		ws.onopen = () => { while (q.length) { ws.send(q.shift()); } };
+		ws.onmessage = (e) => port.postMessage(new Uint8Array(e.data));
+		port.onmessage = (e) => { const u8 = toU8(e.data); if (ws.readyState === 1) { ws.send(u8); } else { q.push(u8); } };
+		port.start();
+	}
+	// The desktop workbench always starts a local (Node) extension host. In the browser there is none:
+	// this fake host completes the Ready/Initialized handshake and answers every RPC with an empty reply,
+	// so nothing waits on it. Real extensions (incl. OpenCode) run in the remote/server extension host.
+	// Calls the main thread makes on every extension host and whose reply it reads as an array
+// (e.g. ExtHostSaveParticipant: values.every(...)); everything else gets an empty reply.
+const FAKE_REPLIES = { $participateInSave: '[]' };
+// request layout: type u8, req u32, rpcId u8, method (u8 length + utf8), args
+const rpcMethod = (d) => d.length > 7 ? new TextDecoder().decode(d.subarray(7, 7 + d[6])) : '';
+const replyJson = (req, js) => { const b = new TextEncoder().encode(js); const o = new Uint8Array(9 + b.length); o[0] = 9; o.set(req, 1); new DataView(o.buffer).setUint32(5, b.length); o.set(b, 9); return o; };
+function fakeExtHost(port) {
+		let gotInit = false;
+		port.onmessage = (e) => {
+			const d = toU8(e.data);
+			if (!gotInit) { gotInit = true; port.postMessage(Uint8Array.of(1)); return; } // Initialized
+			const t = d[0];
+			if (t >= 1 && t <= 4 && d.length >= 5) {
+				const req = d.subarray(1, 5);
+				port.postMessage(Uint8Array.of(5, ...req)); // Acknowledged
+				const js = FAKE_REPLIES[rpcMethod(d)]; port.postMessage(js === undefined ? Uint8Array.of(7, ...req) : replyJson(req, js)); // ReplyOKEmpty / ReplyOKJSON
+			}
+		};
+		port.start();
+		setTimeout(() => port.postMessage(Uint8Array.of(2)), 0); // Ready
+	}
+	const ipcMessagePort = {
+		acquire(responseChannel, nonce) {
+			const mc = new MessageChannel();
+			if (responseChannel === 'vscode:startExtensionHostMessagePortResult') { fakeExtHost(mc.port2); }
+			else { bridgePort(mc.port2, responseChannel.replace(/^vscode:/, '')); }
+			setTimeout(() => window.postMessage(nonce, '*', [mc.port1]), 0);
+		}
+	};
+
+	async function boot() {
+		const res = await fetch('/__shim/config.json' + location.search, { cache: 'no-store' });
+		const cfg = JSON.parse((await res.text()).split('__AUTHORITY__').join(authority));
+		if (cfg.nls && cfg.nls.messagesUrl) {
+			// served separately under an immutable URL (browser-cached); the configuration carries it like the desktop's
+			const r = await fetch(cfg.nls.messagesUrl);
+			if (!r.ok) { throw new Error('UI messages: HTTP ' + r.status); }
+			cfg.nls = { messages: await r.json(), language: cfg.nls.language };
+		}
+		const sh = cfg._shim || {};
+		shimCfg = sh;
+		if (sh.webviewPort) { wvPort = sh.webviewPort; }
+		const env = {};
+		window.vscode = {
+			ipcRenderer,
+			ipcMessagePort,
+			webFrame: { setZoomLevel(level) { document.documentElement.style.zoom = String(Math.pow(1.2, level || 0)); } },
+			webUtils: { getPathForFile() { return ''; } },
+			process: {
+				platform: sh.platform || 'win32', arch: sh.arch || 'x64', env, type: 'renderer', execPath: cfg.execPath,
+				versions: { node: sh.node || '22', chrome: (/Chrome\/([\d.]+)/.exec(navigator.userAgent) || [])[1] || '', electron: 'web-shim' },
+				cwd() { return cfg.homeDir; },
+				shellEnv() { return Promise.resolve({ ...env }); },
+				getProcessMemoryInfo() { return Promise.resolve({ private: 0, residentSet: 0, shared: 0 }); },
+				on() { }
+			},
+			context: { configuration() { return cfg; }, resolveConfiguration() { return Promise.resolve(cfg); } }
+		};
+		Object.defineProperty(window, 'vscodeWindowId', { get: () => cfg.windowId });
+
+		// what workbench.js does before importing the bundle
+		globalThis._VSCODE_NLS_MESSAGES = cfg.nls.messages;
+		globalThis._VSCODE_NLS_LANGUAGE = cfg.nls.language;
+		document.documentElement.setAttribute('lang', cfg.nls.language || 'en');
+		// same root as desktop (vscode-file://vscode-app/<appRoot>/out/), so FileAccess.asFileUri() still
+		// yields real file paths (builtin extensions, appRoot); browser loads are mapped by rw()/import map
+		globalThis._VSCODE_FILE_ROOT = VF + cfg.appRoot.replace(/\\/g, '/').replace(/^\//, '') + '/out/';
+		globalThis._VSCODE_PRODUCT_JSON = { ...cfg.product };
+		document.documentElement.classList.add('oc-web');
+		document.body.classList.add('oc-web');
+		installCustomize(sh.customize);
+
+		performance.mark('code/willLoadWorkbenchMain');
+		const wb = await import('/__app/out/vs/workbench/workbench.desktop.main.js');
+		performance.mark('code/didLoadWorkbenchMain');
+		window.__ocShim.tImported = performance.now() - T0;
+		wb.main(cfg);
+
+		// web-only overlay (customisation layer); never shipped to the desktop app
+		const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/__overlay/web.css';
+		document.head.appendChild(css);
+		const js = document.createElement('script'); js.src = '/__overlay/web.js'; document.body.appendChild(js);
+		watchChanges(css, sh.sigs || {});
+
+		const t = setInterval(() => {
+			if (document.querySelector('.monaco-workbench .part.editor') && document.querySelector('.monaco-workbench .part.statusbar')) {
+				clearInterval(t);
+				window.__ocShim.tFirstRender = performance.now() - T0;
+				report();
+			}
+		}, 20);
+		setTimeout(report, 15000);
+	}
+	// web-only customisation (overlay/customize.json, flattened by the server): window.__ocWebHide answers the hooks
+	// server.cjs puts into the served bundle (menus + command palette, status bar, views, Settings editor, OpenCode
+	// settings sections, editors that never open, command redirects and renames); css selectors go into a constructed
+	// stylesheet before the workbench renders
+	function installCustomize(c) {
+		if (!c) { return; }
+		const glob = (list) => {
+			const l = (list || []).filter(x => typeof x === 'string' && x);
+			return l.length ? new RegExp('^(?:' + l.map(p => p.split('*').map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')).join('|') + ')$', 'i') : null;
+		};
+		const cmd = glob(c.commands), title = glob(c.commandTitles), menu = glob(c.menus), sb = glob(c.statusbar), view = glob(c.views), setting = glob(c.settings), section = glob(c.sections), editor = glob(c.editors);
+		const lower = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k.toLowerCase(), v]));
+		const redirects = lower(c.redirects), renames = lower(c.renames);
+		const hasRenames = Object.keys(renames).length > 0;
+		const hit = (re, s) => !!re && typeof s === 'string' && re.test(s);
+		const label = (t) => typeof t === 'string' ? t : t && typeof t === 'object' ? t.value : undefined;
+		const names = Object.entries(c.editorNames || {}).map(([p, n]) => [glob([p]), n]);
+		const hidden = { commands: new Set(), menus: new Set(), statusbar: new Set(), views: new Set(), settings: new Set(), sections: new Set(), editors: new Set(), redirects: new Set() };
+		const no = (kind, id) => { hidden[kind].add(id); return false; };
+		window.__ocShim.hidden = hidden;
+		window.__ocWebHide = {
+			menuItems(id, items) {
+				if (!cmd && !title && !menu && !hasRenames) { return items; }
+				if (id && hit(menu, id.id)) { hidden.menus.add(id.id); return []; }
+				const kept = items.filter(it => {
+					if (it.command && (hit(cmd, it.command.id) || hit(title, label(it.command.title)) || hit(title, label(it.command.shortTitle)))) { return no('commands', it.command.id); }
+					if (it.submenu && hit(menu, it.submenu.id)) { return no('menus', it.submenu.id); }
+					return true;
+				});
+				if (!hasRenames) { return kept; }
+				return kept.map(it => {
+					const t = it.command && typeof it.command.id === 'string' && renames[it.command.id.toLowerCase()];
+					return typeof t === 'string' ? { ...it, command: { ...it.command, title: { value: t, original: t } } } : it;
+				});
+			},
+			// an editor (EditorInput or its type id) that never opens in the web
+			blockEditor(e) {
+				const t = typeof e === 'string' ? e : e && e.typeId;
+				if (hit(editor, t)) { hidden.editors.add(t); return true; }
+				return false;
+			},
+			// [command id, ...args] to run instead of this command, or undefined
+			redirect(id) {
+				const r = typeof id === 'string' && redirects[id.toLowerCase()];
+				if (!Array.isArray(r)) { return undefined; }
+				hidden.redirects.add(id);
+				return r;
+			},
+			statusbar(entry, id) {
+				const c = entry && entry.command;
+				const cid = typeof c === 'string' ? c : c && c.id;
+				if (hit(sb, id) || hit(sb, entry && entry.name) || hit(cmd, cid)) { hidden.statusbar.add(id); return true; }
+				return false;
+			},
+			noEntry() { return { update() { }, dispose() { } }; },
+			viewGroups(groups) {
+				if (!view) { return groups; }
+				return groups.map(g => {
+					const all = hit(view, g.viewContainer && g.viewContainer.id);
+					return { ...g, views: g.views.filter(v => !(all || hit(view, v.id)) || no('views', v.id)) };
+				}).filter(g => g.views.length);
+			},
+			settings(props) { if (setting) { for (const k of Object.keys(props)) { if (hit(setting, k)) { hidden.settings.add(k); delete props[k]; } } } },
+			editorName(typeId, name) { for (const [re, n] of names) { if (hit(re, typeId) && typeof n === 'string') { return n; } } return name; },
+			sections(list) { return section ? list.filter(s => !hit(section, s) || no('sections', s)) : list; }
+		};
+		const css = (c.css || []).filter(x => typeof x === 'string' && x);
+		if (css.length) {
+			// one rule per selector: a selector the browser does not understand only drops its own rule
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(css.map(s => s + ' { display: none !important; }').join('\n'));
+			document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+		}
+	}
+	// desktop build / OpenCode extension / overlay changed on disk (update.cjs publish): overlay CSS is
+	// swapped live; the rest needs a reload (which also starts a fresh remote extension host)
+	function watchChanges(css, sigs) {
+		let es;
+		const msg = { build: '桌面端已更新，刷新页面即可使用新版本。', extension: 'OpenCode 扩展已更新，刷新页面以重启扩展宿主。', overlay: '网页端定制层已更新，刷新页面生效。' };
+		msg.customize = msg.overlay;
+		const show = (kind) => {
+			window.__ocShim.pendingReload = kind;
+			let bar = document.querySelector('.oc-web-update');
+			if (!bar) {
+				bar = document.createElement('div'); bar.className = 'oc-web-update';
+				const t = document.createElement('span'); const b = document.createElement('button'); b.textContent = '刷新'; b.onclick = () => location.reload();
+				const x = document.createElement('button'); x.textContent = '×'; x.className = 'oc-web-update-close'; x.onclick = () => bar.remove();
+				bar.append(t, b, x); document.body.appendChild(bar);
+			}
+			bar.firstChild.textContent = msg[kind] || msg.build;
+		};
+		const onSigs = (s, fromHello) => {
+			for (const k of ['build', 'extension', 'customize']) { if (s[k] && sigs[k] && s[k] !== sigs[k]) { show(k); } }
+			if (s.overlay && sigs.overlay && s.overlay !== sigs.overlay) { css.href = '/__overlay/web.css?v=' + s.overlay; if (!fromHello) { show('overlay'); } }
+			Object.assign(sigs, s);
+		};
+		const open = () => {
+			es = new EventSource('/__shim/events');
+			es.addEventListener('hello', (e) => { try { onSigs(JSON.parse(e.data).sigs || {}, true); } catch { } });
+			es.addEventListener('change', (e) => { try { const d = JSON.parse(e.data); if (d.kind === 'overlay') { css.href = '/__overlay/web.css?v=' + d.sig; sigs.overlay = d.sig; } else { onSigs(d.sigs || {}); } } catch { } });
+		};
+		open();
+		window.__ocShim.events = () => es && es.readyState;
+	}
+	function report() {
+		try { navigator.sendBeacon('/__shim/report', JSON.stringify({ t: window.__ocShim, url: location.href })); } catch { }
+	}
+	boot().catch(e => {
+		errors.push('boot: ' + (e && e.stack || e));
+		console.error('[web-shim] boot failed', e);
+		document.body.innerHTML = '<pre style="color:#f88;padding:24px;white-space:pre-wrap">web-shim boot failed:\n' + String(e && e.stack || e).replace(/</g, '&lt;') + '</pre>';
+		report();
+	});
+})();

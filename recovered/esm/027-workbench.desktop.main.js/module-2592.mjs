@@ -1,0 +1,677 @@
+// Recovered JavaScript implementation; original TS types are not recovered.
+// Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
+// Original module marker: src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts
+import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
+import { IChatSpeechToTextService } from "./module-1348.mjs";
+import { getDictationContextMenuActions } from "./module-2081.mjs";
+import { IContextMenuService } from "./module-0488.mjs";
+import { IKeybindingService } from "./module-0352.mjs";
+import { IChatService } from "./module-0972.mjs";
+import { ChatViewPaneTarget, IChatWidgetService } from "./module-0981.mjs";
+import { IHostService } from "./module-1117.mjs";
+import { INotificationService } from "./module-0336.mjs";
+import { URI } from "./module-0032.mjs";
+import { revive } from "./module-0265.mjs";
+import { generateUuid } from "./module-0190.mjs";
+import { mainWindow } from "./module-0002.mjs";
+import { IConfigurationService } from "./module-0132.mjs";
+import { ILanguageModelsService } from "./module-0967.mjs";
+import { buildModelToProviderGroupMap } from "./module-2188.mjs";
+import { IInstantiationService } from "./module-0077.mjs";
+import { IEditorService } from "./module-0934.mjs";
+import { EditorResourceAccessor } from "./module-0925.mjs";
+import { Range2 } from "./module-0106.mjs";
+import { CancellationTokenSource } from "./module-0025.mjs";
+import { TerminalContext } from "./module-2167.mjs";
+import { ITerminalService } from "./module-1149.mjs";
+import { IMarkerService } from "./module-0560.mjs";
+import { ISearchService } from "./module-0999.mjs";
+import { QueryBuilder } from "./module-1312.mjs";
+import { getWorkspaceSymbols } from "./module-1216.mjs";
+import { IWorkspaceContextService } from "./module-0509.mjs";
+import { ILabelService } from "./module-0641.mjs";
+import { localize } from "./module-0001.mjs";
+import { formatTokenCount } from "./module-0040.mjs";
+
+
+// src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts
+CommandsRegistry.registerCommand("opencode.chat.openSharedSession", async (accessor, key3) => {
+  if (typeof key3 !== "string" || !/^[a-f0-9]{64}$/.test(key3)) throw new Error("Invalid shared chat key.");
+  const commands = accessor.get(ICommandService);
+  const chatService = accessor.get(IChatService);
+  const widgetService = accessor.get(IChatWidgetService);
+  const host = accessor.get(IHostService);
+  const notifications = accessor.get(INotificationService);
+  const reply = await commands.executeCommand("opencode.workspaceHub.prepareContinuation", key3);
+  if (!reply?.data || !Array.isArray(reply.data.requests)) throw new Error("Shared chat data is unavailable.");
+  const resource = URI.parse(reply.sessionResource);
+  const existing = chatService.getSession(resource);
+  if (existing?.requestInProgress.get()) throw new Error("\u539F\u7A97\u53E3\u4ECD\u5728\u751F\u6210\uFF0C\u8BF7\u7B49\u5F85\u5B8C\u6210\u3002");
+  if (existing && reply.wasOwner) {
+    await widgetService.openSession(resource, ChatViewPaneTarget);
+  } else {
+    const data = revive(reply.data);
+    const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: void 0, pendingRequests: void 0 } : { ...data, inputState: void 0, pendingRequests: void 0 };
+    const ref = chatService.loadSessionFromData(recovered, "OpenCode#sharedChatContinue");
+    try {
+      await widgetService.openSession(ref.object.sessionResource, ChatViewPaneTarget);
+    } finally {
+      ref.dispose();
+    }
+    if (existing) notifications.info("\u5DF2\u4ECE\u5171\u4EAB\u8BB0\u5F55\u6062\u590D\u4E3A\u65B0\u4F1A\u8BDD\uFF0C\u65E7\u4F1A\u8BDD\u4FDD\u6301\u4E0D\u53D8\u3002");
+  }
+  await host.focus(mainWindow, { mode: 2 /* Force */ });
+});
+
+CommandsRegistry.registerCommand("opencode.chat.focusWindow", async (accessor) => {
+  await accessor.get(IHostService).focus(mainWindow, { mode: 2 /* Force */ });
+});
+
+CommandsRegistry.registerCommand("opencode.chat.ensureSharedSync", (accessor) => {
+  accessor.get(IChatService);
+  return true;
+});
+
+// web-remote-2-20261122：网页端审批。列出本窗口所有聊天会话里正在等待确认的工具调用 / MCP 请求，
+// 并用与电脑上确认卡片相同的方式处理（允许 = state.confirm({type: UserAction})，拒绝 = 跳过 {type: Skipped}；
+// MCP elicitation = accept(true) / reject()）。网页端（扩展 web-remote.mjs）只对网页发起的回合调用 resolve。
+function ocWrConfirmText(value2) {
+  if (typeof value2 === "string") return value2;
+  if (value2 && typeof value2 === "object" && typeof value2.value === "string") return value2.value;
+  return "";
+}
+function ocWrConfirmClip(text, max) {
+  const s = String(text ?? "");
+  return s.length > max ? s.slice(0, max) + "\u2026" : s;
+}
+function ocWrPendingConfirmations(model) {
+  const out = [];
+  const requests = typeof model?.getRequests === "function" ? model.getRequests() : [];
+  for (const request2 of requests.slice(-3)) {
+    const parts = request2?.response?.response?.value;
+    if (!Array.isArray(parts)) continue;
+    parts.forEach((part, index) => {
+      if (part?.kind === "toolInvocation") {
+        const state = part.state?.get?.();
+        if (!state || state.type !== 1 && state.type !== 3 || typeof state.confirm !== "function") return;
+        out.push({ request: request2, part, index, state, kind: state.type === 3 ? "post" : "tool" });
+      } else if (part?.kind === "elicitation2" && part.state?.get?.() === "pending" && typeof part.accept === "function") {
+        out.push({ request: request2, part, index, kind: "elicitation" });
+      }
+    });
+  }
+  return out;
+}
+function ocWrDescribeConfirmation(entry, sessionResource) {
+  const { request: request2, part, index, state, kind } = entry;
+  let title = "", message = "", detail = "", customOptions = false, options = [];
+  if (kind === "elicitation") {
+    title = ocWrConfirmText(part.title) || "MCP \u8BF7\u6C42";
+    message = ocWrConfirmText(part.message);
+    detail = ocWrConfirmText(part.subtitle);
+  } else {
+    const cm = kind === "tool" && state.confirmationMessages ? state.confirmationMessages : {};
+    title = ocWrConfirmText(cm.title) || ocWrConfirmText(part.invocationMessage) || String(part.toolId || "\u5DE5\u5177");
+    if (kind === "post") title = "\u786E\u8BA4\u5DE5\u5177\u7ED3\u679C\uFF1A" + title;
+    message = ocWrConfirmText(cm.message);
+    customOptions = Array.isArray(cm.customOptions) && cm.customOptions.length > 0;
+    // webui-full r1：多选项确认（同电脑上的按钮组）也发给网页端
+    if (customOptions) options = cm.customOptions.map((o) => ({ id: String(o?.id ?? ""), label: ocWrConfirmClip(ocWrConfirmText(o?.label) || String(o?.id ?? ""), 200), kind: o?.kind === "deny" ? "deny" : "approve", group: o?.group === void 0 ? "" : String(o.group) })).slice(0, 30);
+    const sd = part.toolSpecificData;
+    if (sd && sd.kind === "terminal") {
+      detail = ocWrConfirmText(sd.commandLine?.toolEdited) || ocWrConfirmText(sd.commandLine?.userEdited) || ocWrConfirmText(sd.commandLine?.original) || ocWrConfirmText(sd.commandLine);
+    } else if (kind === "tool" && state.parameters !== void 0) {
+      try { detail = typeof state.parameters === "string" ? state.parameters : JSON.stringify(state.parameters, null, 2); } catch { detail = ""; }
+    }
+  }
+  return {
+    sessionResource,
+    requestId: String(request2?.id || ""),
+    requestText: ocWrConfirmClip(ocWrConfirmText(request2?.message?.text ?? request2?.message), 4e3),
+    requestTime: typeof request2?.timestamp === "number" ? request2.timestamp : void 0,
+    id: String(part.toolCallId || part.id || `${request2?.id || "r"}#${index}`),
+    kind,
+    toolId: String(part.toolId || ""),
+    title: ocWrConfirmClip(title, 400),
+    message: ocWrConfirmClip(message, 4e3),
+    detail: ocWrConfirmClip(detail, 6e3),
+    customOptions,
+    options
+  };
+}
+// webui-live-fix r6：网页端聊天的「思考强度」、检查点（还原 / 恢复）和「多模型分支」，与电脑上同一套操作：
+// 思考强度 = 聊天输入框「Thinking Effort」选单（模型配置里 group 为 navigation 的那一项，写入输入框的模型配置）；
+// 还原检查点 = 「还原检查点」（setCheckpoint + editingSession.restoreSnapshot；网页端已先让用户确认，这里不再弹电脑上的确认框）；
+// 恢复 = 「重做」（redoInteraction 直到不能重做并清掉检查点）；多模型分支 = 回复底部同一个按钮的命令。
+function ocWrChatEffort(widget) {
+  const input = widget?.input;
+  const sel = input?.selectedLanguageModel?.get?.();
+  if (!sel?.identifier) return null;
+  const out = { model: sel.identifier, modelName: String(sel.metadata?.name || ""), key: "", title: "", value: null, defaultValue: null, options: [] };
+  const props = sel.metadata?.configurationSchema?.properties;
+  if (!props || typeof props !== "object") return out;
+  let cfg = {};
+  try { cfg = input.getModelConfiguration?.(sel.identifier) ?? {}; } catch {}
+  for (const [key3, s] of Object.entries(props)) {
+    if (!s || s.group !== "navigation" || !Array.isArray(s.enum) || !s.enum.length) continue;
+    out.key = key3;
+    out.title = typeof s.title === "string" ? s.title : "";
+    out.value = cfg[key3] ?? s.default ?? null;
+    out.defaultValue = s.default ?? null;
+    out.options = s.enum.map((v, i) => ({ value: v, label: String(s.enumItemLabels?.[i] ?? v), description: typeof s.enumDescriptions?.[i] === "string" ? s.enumDescriptions[i] : "" }));
+    break;
+  }
+  return out;
+}
+CommandsRegistry.registerCommand("opencode.chat.webChatControl", async (accessor, args) => {
+  const a = args && typeof args === "object" ? args : {};
+  const chatService = accessor.get(IChatService);
+  const widgetService = accessor.get(IChatWidgetService);
+  const commands = accessor.get(ICommandService);
+  const configuration = accessor.get(IConfigurationService);
+  const action = String(a.action || "state");
+  const resource = typeof a.sessionResource === "string" && a.sessionResource ? URI.parse(a.sessionResource) : void 0;
+  const focused = widgetService.lastFocusedWidget;
+  const branchModels = () => { const v = configuration.getValue("opencode.multiModel.branchModels"); return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : []; };
+  if (action === "state") {
+    const sessions = [];
+    for (const m of chatService.chatModels?.get?.() ?? []) {
+      if (!m?.sessionResource) continue;
+      let canRedo = false;
+      try { canRedo = !!m.editingSession?.canRedo?.get?.(); } catch {}
+      sessions.push({ sessionResource: m.sessionResource.toString(), checkpoint: String(m.checkpoint?.id || ""), canRedo, editing: !!m.editingSession, busy: !!m.requestInProgress?.get?.() });
+    }
+    let branch = null;
+    try {
+      const vm = focused?.viewModel;
+      if (vm?.sessionResource) branch = { sessionResource: vm.sessionResource.toString(), eligible: !!focused.input?.isBranchEligible?.(), enabled: (configuration.getValue("opencode.multiModel.enabled") ?? true) !== false, models: branchModels().length };
+    } catch {}
+    let effort = null;
+    try { effort = ocWrChatEffort(focused); } catch {}
+    return { supported: 1, checkpoints: configuration.getValue("chat.checkpoints.enabled") !== false, sessions, branch, effort };
+  }
+  if (action === "effort") {
+    const info = ocWrChatEffort(focused);
+    if (!info?.key) throw new Error("\u5F53\u524D\u6A21\u578B\u6CA1\u6709\u601D\u8003\u5F3A\u5EA6\u9009\u9879\u3002");
+    if (typeof a.model === "string" && a.model && a.model !== info.model) throw new Error("\u7535\u8111\u4E0A\u7684\u6A21\u578B\u5DF2\u7ECF\u6362\u4E86\uFF0C\u8BF7\u5237\u65B0\u540E\u518D\u9009\u3002");
+    const opt = info.options.find((o) => o.value === a.value);
+    if (!opt) throw new Error("\u65E0\u6548\u7684\u601D\u8003\u5F3A\u5EA6\u3002");
+    await focused.input.applyNotificationModelConfiguration(info.model, { [info.key]: opt.value });
+    return ocWrChatEffort(focused);
+  }
+  const model = resource ? chatService.getSession(resource) : focused?.viewModel?.model;
+  if (!model) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u6CA1\u6709\u5728\u7535\u8111\u4E0A\u6253\u5F00\u3002");
+  const widget = widgetService.getWidgetBySessionResource(model.sessionResource);
+  if (action === "restore") {
+    if (configuration.getValue("chat.checkpoints.enabled") === false) throw new Error("\u7535\u8111\u4E0A\u5173\u95ED\u4E86\u68C0\u67E5\u70B9\u3002");
+    const session = model.editingSession;
+    if (!session) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u6CA1\u6709\u53EF\u8FD8\u539F\u7684\u68C0\u67E5\u70B9\u3002");
+    const requests = model.getRequests();
+    const index2 = requests.findIndex((r) => r.id === a.requestId);
+    if (index2 < 0) throw new Error("\u627E\u4E0D\u5230\u8FD9\u6761\u8BF7\u6C42\u3002");
+    if (model.requestInProgress?.get?.()) await chatService.cancelCurrentRequestForSession(model.sessionResource, "restoreCheckpoint");
+    model.setCheckpoint(requests[index2].id);
+    await session.restoreSnapshot(requests[index2].id, void 0);
+    // 和电脑上一样：输入框是空的就把这条请求的文字放回输入框
+    try { const input = widget?.inputPart ?? widget?.input; if (input && !input.inputEditor.getValue()) input.setValue(requests[index2].message.text, false); } catch {}
+    return { ok: true, checkpoint: requests[index2].id };
+  }
+  if (action === "redo") {
+    const session = model.editingSession;
+    if (!session) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u6CA1\u6709\u53EF\u6062\u590D\u7684\u66F4\u6539\u3002");
+    while (session.canRedo.get()) await session.redoInteraction();
+    try { const text = model.checkpoint?.message.text; if (widget && widget.inputEditor.getValue() === text) widget.input.setValue("", false); } catch {}
+    model.setCheckpoint(void 0);
+    return { ok: true };
+  }
+  if (action === "branch") {
+    if (!widget || widget !== focused) throw new Error("\u8BF7\u5148\u5728\u7535\u8111\u4E0A\u6253\u5F00\u8FD9\u4E2A\u5BF9\u8BDD\u3002");
+    if ((configuration.getValue("opencode.multiModel.enabled") ?? true) === false) throw new Error("\u591A\u6A21\u578B\u535A\u5F08\u5DF2\u5173\u95ED\u3002");
+    if (model.requestInProgress?.get?.() || model.hasActiveRequest?.get?.()) throw new Error("\u6B63\u5728\u751F\u6210\uFF0C\u8BF7\u7B49\u8FD9\u4E00\u8F6E\u5B8C\u6210\u3002");
+    if (!widget.input?.isBranchEligible?.()) throw new Error("\u591A\u6A21\u578B\u5206\u652F\u9700\u8981 Plan \u6A21\u5F0F\uFF0C\u6216\u5728 Git \u4ED3\u5E93\u91CC\u7528 Code \u6A21\u5F0F\u5B8C\u6210\u7684\u4E0A\u4E00\u8F6E\u56DE\u7B54\u3002");
+    if (!branchModels().length) throw new Error("\u8FD8\u6CA1\u6709\u9009\u5206\u652F\u6A21\u578B\uFF1A\u8BF7\u5728\u7535\u8111\u4E0A\u300C\u591A\u6A21\u578B\u535A\u5F08\u300D\u8BBE\u7F6E\u91CC\u9009\u62E9\u3002");
+    const last = model.getRequests().at(-1);
+    // 回复底部「多模型分支」按钮的同一个命令；它会依次（或并行）让每个分支模型重答，这里不等它跑完
+    void commands.executeCommand("workbench.action.chat.opencode.branchRunAll", { message: last?.message ?? { text: "" }, id: String(last?.id || "") }).catch(() => void 0);
+    return { ok: true };
+  }
+  throw new Error("Unknown web chat action.");
+});
+// floatball-20261125：悬浮球对话面板（扩展 floatball.mjs）经这个命令驱动电脑上的聊天视图，不另起后端：
+// send  = 打开共享对话（同 opencode.chat.openSharedSession，但不把主窗口拉到前台）或新建对话 → 新对话按悬浮球设置的工作区 →
+//         附上截图 / 剪贴板图片（与粘贴图片相同的 image 附件，模型能看到图）→ 与 workbench.action.chat.open 同样发送；
+// state = 可选模型（含是否支持图片）、聊天输入框当前的模型 / 模式、悬浮球所选模型的思考强度；effort = 改该模型的思考强度；stop = 停止该对话正在生成的回复。
+function ocFbVal(v) {
+  if (v && typeof v.get === "function") { try { return String(v.get() ?? ""); } catch { return ""; } }
+  return typeof v === "string" ? v : "";
+}
+function ocFbBytes(b64) {
+  const bin = atob(String(b64 || ""));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+// 思考强度按悬浮球选中的模型取（发送时 modelSelector 换成该模型，按模型存的配置随之生效），与主面板输入框同一份按模型存储的设置
+function ocFbEffort(w, lms, id) {
+  if (!id) return null;
+  const m = lms.lookupLanguageModel(id);
+  const out = { model: id, modelName: String(m?.name || ""), key: "", title: "", value: null, defaultValue: null, options: [] };
+  const props = m?.configurationSchema?.properties;
+  if (!props || typeof props !== "object") return out;
+  let cfg = {};
+  try { cfg = w?.input?.getModelConfiguration?.(id) ?? lms.getModelConfiguration?.(id) ?? {}; } catch {}
+  for (const [key, s] of Object.entries(props)) {
+    if (!s || s.group !== "navigation" || !Array.isArray(s.enum) || !s.enum.length) continue;
+    out.key = key;
+    out.title = typeof s.title === "string" ? s.title : "";
+    out.value = cfg?.[key] ?? s.default ?? null;
+    out.defaultValue = s.default ?? null;
+    out.options = s.enum.map((v, i) => ({ value: v, label: String(s.enumItemLabels?.[i] ?? v) }));
+    break;
+  }
+  return out;
+}
+// fix37：悬浮球的「思考强度 / 额外配置」下拉与聊天输入栏的模型配置下拉（modelPickerConfiguration.ts 的 ModelPickerConfiguration）同源：
+// 只读模型自己声明的 configurationSchema（navigation=思考强度、speed、ocToggle=额外配置开关、tokens），每组取第一个有 enum 的属性，
+// 档位 / 显示名 / 默认值都来自模型元数据，不按模型名猜；当前值与写入都走电脑上聊天输入框的模型配置存储，所以发送时的请求参数与聊天一致。
+function ocFbModelConfig(w, lms, id) {
+  if (!id) return null;
+  const m = lms.lookupLanguageModel(id);
+  const out = { model: id, modelName: String(m?.name || ""), sections: [] };
+  const props = m?.configurationSchema?.properties;
+  if (!props || typeof props !== "object") return out;
+  let cfg = {};
+  try { cfg = w?.input?.getModelConfiguration?.(id) ?? lms.getModelConfiguration?.(id) ?? {}; } catch {}
+  const entries = Object.entries(props);
+  const loc = (n, d) => { try { return localize(n, null) || d; } catch { return d; } };
+  const enumSection = (group, fallbackTitle, fmt) => {
+    for (const [key, s] of entries) {
+      if (!s || s.group !== group || !Array.isArray(s.enum) || !s.enum.length) continue;
+      out.sections.push({
+        group, key, title: typeof s.title === "string" && s.title ? s.title : fallbackTitle,
+        value: cfg?.[key] ?? s.default ?? null, defaultValue: s.default ?? null,
+        options: s.enum.map((v, i) => ({ value: v, label: String(s.enumItemLabels?.[i] ?? fmt(v)), description: typeof s.enumDescriptions?.[i] === "string" ? s.enumDescriptions[i] : "" }))
+      });
+      return;
+    }
+  };
+  enumSection("navigation", loc(12553, "\u601D\u8003\u5F3A\u5EA6"), (v) => String(v));
+  enumSection("speed", loc(12561, "Speed"), (v) => String(v));
+  const toggles = [];
+  for (const [key, s] of entries) {
+    if (!s || s.group !== "ocToggle") continue;
+    toggles.push({ key, title: String(s.title ?? key), description: typeof s.description === "string" ? s.description : "", value: (cfg?.[key] ?? s.default) === "on" ? "on" : "off" });
+  }
+  if (toggles.length) out.sections.push({ group: "ocToggle", title: "\u989D\u5916\u914D\u7F6E", toggles });
+  enumSection("tokens", loc(12562, "Context"), (v) => { try { return formatTokenCount(Number(v)); } catch { return String(v); } });
+  return out;
+}
+// fb-ctx-20261126：悬浮球「添加上下文」与聊天输入栏 "+" 下拉同一套分组（文件 / 符号 / 问题 / 终端），数据从工作台取
+var OC_FB_FILE_SCHEMES = /* @__PURE__ */ new Set(["file", "vscode-remote", "untitled"]);
+function ocFbCtxTools(accessor) {
+  const labelService = accessor.get(ILabelService);
+  const rel = (u) => { try { return labelService.getUriLabel(u, { relative: true }); } catch { return u.fsPath || u.toString(); } };
+  const base = (u) => { const p = (u.path || "").replace(/\/+$/, ""); return p.slice(p.lastIndexOf("/") + 1) || u.toString(); };
+  const fileLike = (u) => !!u && OC_FB_FILE_SCHEMES.has(u.scheme);
+  return { rel, base, fileLike };
+}
+function ocFbCtxList(accessor) {
+  const editorService = accessor.get(IEditorService);
+  const markerService = accessor.get(IMarkerService);
+  const terminalService = accessor.get(ITerminalService);
+  const contextService = accessor.get(IWorkspaceContextService);
+  const { rel, base, fileLike } = ocFbCtxTools(accessor);
+  const f = (u) => ({ uri: u.toString(), name: base(u), path: rel(u) });
+  let current; const openEditors = [];
+  {
+    const seen = new Set(); let activeUri; const mru = [];
+    try { activeUri = EditorResourceAccessor.getOriginalUri(editorService.activeEditor, { supportSideBySide: 1 }); } catch {}
+    try { for (const e of editorService.getEditors(0)) { const u = EditorResourceAccessor.getOriginalUri(e.editor, { supportSideBySide: 1 }); if (fileLike(u)) mru.push(u); } } catch {}
+    current = fileLike(activeUri) ? activeUri : mru[0];
+    if (current) seen.add(current.toString());
+    for (const u of mru) { if (!seen.has(u.toString())) { seen.add(u.toString()); openEditors.push(u); } if (openEditors.length >= 30) break; }
+  }
+  let selection = null;
+  try {
+    const asCode = (c) => { try { if (c && typeof c.getModifiedEditor === "function") c = c.getModifiedEditor(); } catch {} return c && typeof c.getSelection === "function" && typeof c.getModel === "function" ? c : void 0; };
+    for (const c0 of [editorService.activeTextEditorControl, ...(editorService.visibleTextEditorControls ?? [])]) {
+      const c = asCode(c0); const sel = c?.getSelection?.(); const u = c?.getModel?.()?.uri;
+      if (sel && !sel.isEmpty() && fileLike(u)) { selection = { ...f(u), range: [sel.startLineNumber, sel.startColumn, sel.endLineNumber, sel.endColumn] }; break; }
+    }
+  } catch {}
+  const roots = contextService.getWorkspace().folders.map((x) => ({ uri: x.uri.toString(), name: x.name, path: rel(x.uri) }));
+  const problems = [];
+  try {
+    for (const m of markerService.read({ severities: 8 | 4 })) {
+      if (!fileLike(m.resource) || (m.severity !== 8 && m.severity !== 4)) continue;
+      problems.push({ ...f(m.resource), err: m.severity === 8, line: m.startLineNumber, range: [m.startLineNumber, m.startColumn, m.endLineNumber, m.endColumn], msg: String(m.message || "").split(/\r?\n/)[0].slice(0, 240), src: m.source ? String(m.source) : "" });
+    }
+    problems.sort((a, b) => (a.err === b.err ? 0 : a.err ? -1 : 1) || a.uri.localeCompare(b.uri) || a.line - b.line);
+    problems.splice(300);
+  } catch {}
+  const terminals = [];
+  try {
+    for (const t of terminalService.instances) {
+      if (t.isDisposed) continue;
+      let lastCommand = ""; try { const cmds = t.capabilities.get(2)?.commands ?? []; for (let i = cmds.length - 1; i >= 0; i--) { if (cmds[i].command?.trim()) { lastCommand = cmds[i].command.trim(); break; } } } catch {}
+      let hasSelection = false; try { hasSelection = !!t.selection?.trim(); } catch {}
+      terminals.push({ id: t.instanceId, title: String(t.title ?? ""), hasSelection, lastCommand: lastCommand.slice(0, 200) });
+    }
+  } catch {}
+  return { current: current ? f(current) : null, selection, openEditors: openEditors.map(f), roots, problems, terminals };
+}
+async function ocFbCtxSearch(accessor, raw) {
+  const searchService = accessor.get(ISearchService);
+  const contextService = accessor.get(IWorkspaceContextService);
+  const insta = accessor.get(IInstantiationService);
+  const { rel, base, fileLike } = ocFbCtxTools(accessor);
+  const q = String(raw || "").trim(); const ql = q.toLowerCase();
+  if (!q) return { q, files: [], folders: [], symbols: [] };
+  const src = new CancellationTokenSource();
+  const timer = setTimeout(() => src.cancel(), 4000);
+  const folders = contextService.getWorkspace().folders;
+  const qb = insta.createInstance(QueryBuilder);
+  const filesP = folders.length ? searchService.fileSearch(qb.file(folders, { filePattern: q, maxResults: 60, sortByScore: true }), src.token).then((r) => r.results.map((x) => x.resource)).catch(() => []) : Promise.resolve([]);
+  const symsP = ql.length >= 2 ? getWorkspaceSymbols(q, src.token).catch(() => []) : Promise.resolve([]);
+  const [files, syms] = await Promise.all([filesP, symsP]);
+  clearTimeout(timer); src.dispose();
+  const dirs = new Map(); const rootKeys = new Set(folders.map((x) => x.uri.toString()));
+  for (const u of files) {
+    let d = u.with({ path: u.path.replace(/\/[^/]*$/, "") || "/" });
+    for (let i = 0; i < 6 && !dirs.has(d.toString()); i++) {
+      if (rootKeys.has(d.toString()) || !contextService.getWorkspaceFolder(d)) break;
+      if (base(d).toLowerCase().includes(ql)) dirs.set(d.toString(), d);
+      d = d.with({ path: d.path.replace(/\/[^/]*$/, "") || "/" });
+    }
+  }
+  const symbols = [];
+  for (const s of syms.slice(0, 80)) {
+    const loc = s.symbol?.location; if (!loc?.uri || !fileLike(loc.uri)) continue;
+    const r = loc.range;
+    symbols.push({ uri: loc.uri.toString(), name: String(s.symbol.name), kind: Number(s.symbol.kind) || 0, container: s.symbol.containerName ? String(s.symbol.containerName) : "", path: rel(loc.uri), line: r ? r.startLineNumber : 0, range: r ? [r.startLineNumber, r.startColumn, r.endLineNumber, r.endColumn] : void 0 });
+    if (symbols.length >= 40) break;
+  }
+  return { q, files: files.filter(fileLike).map((u) => ({ uri: u.toString(), name: base(u), path: rel(u) })), folders: [...dirs.values()].slice(0, 10).map((u) => ({ uri: u.toString(), name: base(u), path: rel(u) })), symbols };
+}
+// 把下拉里选的项变成聊天请求的附件（与 attachmentModel.addFile / addFolder / asFileVariableEntry / TerminalContext 同形）
+async function ocFbCtxEntries(insta, terminalService, items, widget) {
+  const out = []; let failed = 0;
+  for (const it of Array.isArray(items) ? items.slice(0, 40) : []) {
+    try {
+      if (!it || typeof it !== "object") { failed++; continue; }
+      if (it.type === "file" || it.type === "folder") {
+        const u = typeof it.path === "string" && it.path ? URI.file(it.path) : typeof it.uri === "string" && it.uri ? URI.parse(it.uri) : void 0;
+        if (!u) { failed++; continue; }
+        const nm = (u.path || "").replace(/\/+$/, "").split("/").pop() || u.fsPath;
+        if (it.type === "folder") { out.push({ kind: "directory", id: u.toString(), name: nm, value: u }); continue; }
+        if (Array.isArray(it.range) && it.range.length === 4) {
+          const [sl, sc, el, ec] = it.range.map((n) => Math.max(1, Number(n) || 1));
+          const range = new Range2(sl, sc, el, ec);
+          out.push({ kind: "file", id: u.toString() + "#" + [sl, sc, el, ec].join(","), name: typeof it.name === "string" && it.name.trim() ? it.name.trim().slice(0, 300) : nm + ":" + sl + (el !== sl ? "-" + el : ""), value: { uri: u, range } });
+        } else out.push({ kind: "file", id: u.toString(), name: nm, value: u });
+      } else if (it.type === "terminal") {
+        const inst = terminalService.instances.find((t) => t.instanceId === Number(it.id));
+        if (!inst || inst.isDisposed || !widget) { failed++; continue; }
+        const att = await insta.createInstance(TerminalContext, inst.resource).asAttachment(widget);
+        if (att) out.push(att); else failed++;
+      } else failed++;
+    } catch { failed++; }
+  }
+  return { entries: out, failed };
+}
+// fb-redo-20261126：后台发送的会话由这里持有引用（不在聊天视图里打开），超过 30 个时释放最早的空闲会话
+var ocFbRefs = new Map();
+function ocFbHold(ref) {
+  const k = ref.object.sessionResource.toString();
+  const old = ocFbRefs.get(k);
+  if (old && old !== ref) { try { old.dispose(); } catch {} }
+  ocFbRefs.delete(k); ocFbRefs.set(k, ref);
+  if (ocFbRefs.size > 30) {
+    for (const [kk, r] of ocFbRefs) { if (ocFbRefs.size <= 30) break; if (r.object?.requestInProgress?.get?.()) continue; ocFbRefs.delete(kk); try { r.dispose(); } catch {} }
+  }
+}
+CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, args) => {
+  const a = args && typeof args === "object" ? args : {};
+  const action = String(a.action || "state");
+  const chatService = accessor.get(IChatService);
+  const widgetService = accessor.get(IChatWidgetService);
+  const commands = accessor.get(ICommandService);
+  const lms = accessor.get(ILanguageModelsService);
+  const fbInsta = accessor.get(IInstantiationService);
+  const fbTerminals = accessor.get(ITerminalService);
+  // 与聊天模型选择（modelPickerWidget._showOpenCodePicker）同样的取数与分组：只列 OpenCode 供应商的模型，按供应商分组名分组
+  const models = () => {
+    const out = [];
+    let groupMap = new Map(), vendorNames = new Map();
+    try { groupMap = buildModelToProviderGroupMap(lms); } catch {}
+    try { vendorNames = new Map(lms.getVendors().map((v) => [v.vendor, v.displayName])); } catch {}
+    const ocVendors = new Set(["opencode", "opencode-codex"]);
+    let usesOc = false;
+    try { usesOc = lms.getVendors().some((v) => ocVendors.has(v.vendor)); } catch {}
+    for (const id of lms.getLanguageModelIds?.() ?? []) {
+      const m = lms.lookupLanguageModel(id);
+      if (!m || m.isUserSelectable === false) continue;
+      if (usesOc && !ocVendors.has(m.vendor)) continue;
+      const entry = groupMap.get(id); const vendorName = vendorNames.get(m.vendor);
+      const group = entry?.groupName && entry.groupName !== vendorName ? entry.groupName : m.detail || entry?.groupName || vendorName || "\u5176\u4ED6";
+      out.push({ identifier: id, vendor: String(m.vendor || ""), id: String(m.id || ""), name: String(m.name || m.id || id), family: String(m.family || ""), vision: m.capabilities?.vision === true, group: String(group), tooltip: String(m.tooltip || m.name || ""), detail: String(m.detail || "") });
+    }
+    return out;
+  };
+  if (action === "manageProviders") { await commands.executeCommand("opencode.manageProviders"); return { ok: true }; }
+  if (action === "ctx") return ocFbCtxList(accessor);
+  // fb-mic-20261126：悬浮球麦克风右键菜单与聊天麦克风右键菜单共用设置（工作台 localStorage 的 hark.dictation.*）
+  if (action === "dictation") {
+    const ls = globalThis.localStorage;
+    const get = (k, dv) => { try { const v = ls.getItem(k); return v === null ? dv : v; } catch { return dv; } };
+    const mics = () => Array.isArray(globalThis.__harkMics) ? globalThis.__harkMics : [];
+    if (a.set && typeof a.set === "object") {
+      const k = String(a.set.key || ""), v = String(a.set.value ?? "");
+      try {
+        if (k === "source" && ["mic", "mix", "system"].includes(v)) ls.setItem("hark.dictation.source", v);
+        else if (k === "language" && ["zh", "auto", "en", "ja", "ko"].includes(v)) ls.setItem("hark.dictation.language", v);
+        else if (k === "mic") {
+          if (!v) { ls.setItem("hark.dictation.micDevice", ""); ls.removeItem("hark.dictation.micLabel"); }
+          else { const m = mics().find((x) => x.label === v); ls.setItem("hark.dictation.micDevice", m ? m.deviceId : ""); ls.setItem("hark.dictation.micLabel", v); }
+        }
+      } catch {}
+    }
+    const micId = get("hark.dictation.micDevice", "");
+    const micLabel = micId ? (mics().find((x) => x.deviceId === micId)?.label || get("hark.dictation.micLabel", "")) : "";
+    return { mic: micId, micLabel, source: get("hark.dictation.source", "mic"), language: get("hark.dictation.language", "zh") };
+  }
+  if (action === "ctxSearch") return await ocFbCtxSearch(accessor, a.q);
+  if (action === "state") {
+    const w = widgetService.lastFocusedWidget;
+    const sel = w?.input?.selectedLanguageModel?.get?.();
+    let modes = [], mode = "";
+    try {
+      const ms = w?.input?.currentChatModesObs?.get?.();
+      const all = [...(ms?.builtin ?? []), ...(ms?.custom ?? [])];
+      modes = all.map((m) => ({ id: String(m.id ?? ""), name: ocFbVal(m.name), label: ocFbVal(m.label) || ocFbVal(m.name) })).filter((m) => m.name);
+      mode = ocFbVal(w?.input?.currentModeObs?.get?.()?.name);
+    } catch {}
+    let effort = null;
+    try { effort = ocFbEffort(w, lms, typeof a.model === "string" && a.model ? a.model : String(sel?.identifier || "")); } catch {}
+    return { supported: 1, models: models(), model: String(sel?.identifier || ""), modes, mode, effort, sessionResource: String(w?.viewModel?.sessionResource?.toString?.() || "") };
+  }
+  // 生成中的这一轮（共享记录约每轮结束才写盘）：直接取聊天模型里最后一轮的序列化数据，悬浮球据此显示流式回复
+  if (action === "live") {
+    const model = typeof a.sessionResource === "string" && a.sessionResource ? chatService.getSession(URI.parse(a.sessionResource)) : void 0;
+    if (!model) return { ok: false };
+    let data = null;
+    try { data = typeof model.toJSON === "function" ? model.toJSON() : model.toExport?.(); } catch {}
+    const reqs = Array.isArray(data?.requests) ? data.requests.slice(-1) : [];
+    return { ok: true, busy: !!model.requestInProgress?.get?.(), requests: JSON.parse(JSON.stringify(reqs)) };
+  }
+  if (action === "effort") {
+    const w = widgetService.lastFocusedWidget;
+    const id = typeof a.model === "string" && a.model ? a.model : String(w?.input?.selectedLanguageModel?.get?.()?.identifier || "");
+    const info = ocFbEffort(w, lms, id);
+    if (!info?.key) throw new Error("\u8FD9\u4E2A\u6A21\u578B\u6CA1\u6709\u601D\u8003\u5F3A\u5EA6\u9009\u9879\u3002");
+    const opt = info.options.find((o) => String(o.value) === String(a.value));
+    if (!opt) throw new Error("\u65E0\u6548\u7684\u601D\u8003\u5F3A\u5EA6\u3002");
+    const input = w?.input ?? (await widgetService.revealWidget(true))?.input;
+    if (!input?.applyNotificationModelConfiguration) throw new Error("\u7535\u8111\u4E0A\u7684\u804A\u5929\u89C6\u56FE\u6CA1\u6709\u6253\u5F00\u3002");
+    await input.applyNotificationModelConfiguration(id, { [info.key]: opt.value });
+    return ocFbEffort(w ?? widgetService.lastFocusedWidget, lms, id);
+  }
+  // fix37：悬浮球的模型配置下拉（与聊天同一套档位与存储）
+  if (action === "modelConfig") {
+    const w = widgetService.lastFocusedWidget;
+    const id = typeof a.model === "string" && a.model ? a.model : String(w?.input?.selectedLanguageModel?.get?.()?.identifier || "");
+    if (!id || !lms.lookupLanguageModel(id)) return { model: id, modelName: "", sections: [] };
+    if (a.set && typeof a.set === "object") {
+      const key = String(a.set.key || "");
+      const s = lms.lookupLanguageModel(id)?.configurationSchema?.properties?.[key];
+      if (!s) throw new Error("\u8FD9\u4E2A\u6A21\u578B\u6CA1\u6709\u8FD9\u4E2A\u914D\u7F6E\u9879\u3002");
+      let value;
+      if (s.group === "ocToggle") value = a.set.value === "on" || a.set.value === true ? "on" : "off";
+      else if (["navigation", "speed", "tokens"].includes(s.group) && Array.isArray(s.enum)) {
+        value = s.enum.find((v) => String(v) === String(a.set.value));
+        if (value === void 0) throw new Error("\u65E0\u6548\u7684\u914D\u7F6E\u503C\u3002");
+      } else throw new Error("\u8FD9\u4E2A\u914D\u7F6E\u9879\u4E0D\u80FD\u5728\u60AC\u6D6E\u7403\u91CC\u6539\u3002");
+      const input = w?.input ?? (await widgetService.revealWidget(true))?.input;
+      if (!input?.applyNotificationModelConfiguration) throw new Error("\u7535\u8111\u4E0A\u7684\u804A\u5929\u89C6\u56FE\u6CA1\u6709\u6253\u5F00\u3002");
+      await input.applyNotificationModelConfiguration(id, { [key]: value });
+    }
+    return ocFbModelConfig(w ?? widgetService.lastFocusedWidget, lms, id);
+  }
+  if (action === "stop") {
+    const res = typeof a.sessionResource === "string" && a.sessionResource ? URI.parse(a.sessionResource) : widgetService.lastFocusedWidget?.viewModel?.sessionResource;
+    if (res) await chatService.cancelCurrentRequestForSession(res, "floatBall");
+    return { ok: true };
+  }
+  if (action !== "send") throw new Error("Unknown float ball action.");
+  // fb-redo-20261126：悬浮球 / 网页端的消息全部在后台发：直接交给聊天服务（chatService.sendRequest），
+  // 不切换电脑上聊天视图里的对话，不拉起、不聚焦主窗口。模型 / 模式 / 工具沿用电脑上聊天输入框当前的选择。
+  const text = String(a.text || "");
+  if (!text.trim()) throw new Error("\u6D88\u606F\u4E3A\u7A7A\u3002");
+  let resource;
+  if (typeof a.key === "string" && a.key) {
+    if (!/^[a-f0-9]{64}$/.test(a.key)) throw new Error("Invalid shared chat key.");
+    const reply = await commands.executeCommand("opencode.workspaceHub.prepareContinuation", a.key);
+    if (!reply?.data || !Array.isArray(reply.data.requests)) throw new Error("Shared chat data is unavailable.");
+    const res0 = URI.parse(reply.sessionResource);
+    const existing = chatService.getSession(res0);
+    if (existing?.requestInProgress.get()) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u8FD8\u5728\u751F\u6210\uFF0C\u7B49\u5B83\u7ED3\u675F\u540E\u518D\u53D1\u3002");
+    if (existing && reply.wasOwner) {
+      resource = existing.sessionResource;
+    } else {
+      const data = revive(reply.data);
+      const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: void 0, pendingRequests: void 0 } : { ...data, inputState: void 0, pendingRequests: void 0 };
+      const ref = chatService.loadSessionFromData(recovered, "OpenCode#floatBallContinue");
+      ocFbHold(ref);
+      resource = ref.object.sessionResource;
+    }
+  } else {
+    const ref = chatService.startNewLocalSession("panel" /* Chat */, { canUseTools: true, debugOwner: "OpenCode#floatBall" });
+    ocFbHold(ref);
+    resource = ref.object.sessionResource;
+    if (a.workspace && typeof a.workspace === "object" && a.workspace.path) {
+      try { await commands.executeCommand("opencode.chat.webWorkspace", { action: "set", sessionResource: resource.toString(), entry: { kind: "folder", path: String(a.workspace.path), name: String(a.workspace.name || "") } }); } catch {}
+    }
+  }
+  const attachedContext = [];
+  let n = 0;
+  for (const img of Array.isArray(a.images) ? a.images.slice(0, 8) : []) {
+    if (!img || typeof img.data !== "string" || !img.data) continue;
+    const bytes = ocFbBytes(img.data);
+    if (!bytes.length) continue;
+    const ref = typeof img.path === "string" && img.path ? URI.file(img.path) : void 0;
+    attachedContext.push({ kind: "image", id: `ocfb-image-${Date.now()}-${n++}-${bytes.length}`, name: String(img.name || "\u622A\u56FE"), value: bytes, mimeType: String(img.mime || "image/png"), isPasted: true, references: ref ? [{ reference: ref, kind: "reference" }] : [] });
+  }
+  const files = (Array.isArray(a.files) ? a.files : []).filter((p) => typeof p === "string" && p).slice(0, 20).map((p) => URI.file(p));
+  for (const uri of files) attachedContext.push({ kind: "file", id: uri.toString(), name: uri.path.split("/").pop() || uri.fsPath, value: uri });
+  const w = widgetService.lastFocusedWidget;
+  let ctxFailed = 0;
+  if (Array.isArray(a.contexts) && a.contexts.length) {
+    const seen = new Set(attachedContext.map((e) => e.id));
+    const r = await ocFbCtxEntries(fbInsta, fbTerminals, a.contexts, w);
+    ctxFailed = r.failed;
+    for (const e of r.entries) if (!seen.has(e.id)) { seen.add(e.id); attachedContext.push(e); }
+  }
+  const opts = { attachedContext };
+  let modelId = "";
+  if (a.model && typeof a.model === "object" && (a.model.vendor || a.model.id)) {
+    for (const id of lms.getLanguageModelIds?.() ?? []) {
+      const m = lms.lookupLanguageModel(id);
+      if (m && (!a.model.vendor || String(m.vendor) === String(a.model.vendor)) && (!a.model.id || String(m.id) === String(a.model.id))) { modelId = id; break; }
+    }
+  }
+  try {
+    if (modelId) { opts.userSelectedModelId = modelId; opts.userSelectedModelConfiguration = w?.input?.getModelConfiguration?.(modelId) ?? lms.getModelConfiguration?.(modelId); }
+    else if (w?.getSelectedModelRequestOptions) Object.assign(opts, w.getSelectedModelRequestOptions());
+  } catch {}
+  try { if (w?.getModeRequestOptions) Object.assign(opts, w.getModeRequestOptions()); } catch {}
+  const result = await chatService.sendRequest(resource, text, opts);
+  if (result && result.kind === "rejected") throw new Error(String(result.reason || "\u53D1\u9001\u88AB\u62D2\u7EDD\u3002"));
+  return { ok: true, sessionResource: resource.toString(), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
+});
+
+CommandsRegistry.registerCommand("opencode.chat.pendingConfirmations", (accessor) => {
+  const chatService = accessor.get(IChatService);
+  const items = [];
+  for (const model of chatService.chatModels?.get?.() ?? []) {
+    if (!model?.sessionResource) continue;
+    const resource = model.sessionResource.toString();
+    for (const entry of ocWrPendingConfirmations(model)) items.push(ocWrDescribeConfirmation(entry, resource));
+  }
+  return { supported: true, items };
+});
+CommandsRegistry.registerCommand("opencode.chat.resolveConfirmation", async (accessor, args) => {
+  if (!args || typeof args.sessionResource !== "string" || typeof args.id !== "string") throw new Error("Invalid confirmation reference.");
+  const chatService = accessor.get(IChatService);
+  const model = chatService.getSession(URI.parse(args.sessionResource));
+  if (!model) return false;
+  const entry = ocWrPendingConfirmations(model).find((e) => ocWrDescribeConfirmation(e, args.sessionResource).id === args.id);
+  if (!entry) return false;
+  const allow = args.allow === true;
+  if (entry.kind === "elicitation") {
+    if (allow) await entry.part.accept(true);
+    else if (typeof entry.part.reject === "function") await entry.part.reject();
+    else return false;
+    return true;
+  }
+  const custom = entry.kind === "tool" && Array.isArray(entry.state.confirmationMessages?.customOptions) ? entry.state.confirmationMessages.customOptions : [];
+  if (custom.length && typeof args.option === "string") {
+    const opt = custom.find((o) => String(o?.id ?? "") === args.option);
+    if (!opt) return false;
+    entry.state.confirm({ type: 4 /* UserAction */, selectedButton: opt.id, selectedButtonKind: opt.kind });
+    return true;
+  }
+  if (entry.kind === "tool" && allow && custom.length) return false;
+  entry.state.confirm(allow ? { type: 4 /* UserAction */ } : { type: 5 /* Skipped */ });
+  return true;
+});
+// collab-voice-20261127：团队协作页的语音输入 = Chat 的听写（同一个 IChatSpeechToTextService、同一套 hark.dictation.* 麦克风/识别声音/语言设置），右键菜单与 Chat 麦克风相同
+CommandsRegistry.registerCommand("opencode.chat.dictation", async (accessor, args) => {
+  const a = args && typeof args === "object" ? args : {};
+  const action = String(a.action || "state");
+  const speech = accessor.get(IChatSpeechToTextService);
+  const surface = "opencode-collab";
+  if (action === "start") {
+    if (speech.state === "recording" && speech.currentSurface === surface) return { recording: true, state: String(speech.state) };
+    if (speech.state !== "idle") { try { await speech.cancel(); } catch {} }
+    await speech.start(mainWindow, surface);
+    return { recording: speech.state === "recording", state: String(speech.state) };
+  }
+  if (action === "stop") {
+    if (speech.state !== "recording") return { text: "", state: String(speech.state) };
+    const text = await speech.stopAndTranscribe();
+    return { text: String(text || "") };
+  }
+  if (action === "cancel") { try { await speech.cancel(); } catch {} return { ok: true }; }
+  if (action === "menu") {
+    const cms = accessor.get(IContextMenuService), cmd = accessor.get(ICommandService), cfg = accessor.get(IConfigurationService), kb = accessor.get(IKeybindingService);
+    const doc = mainWindow.document;
+    let frame = doc.activeElement && doc.activeElement.tagName === "IFRAME" ? doc.activeElement : null;
+    if (!frame) frame = [...doc.querySelectorAll("iframe.webview")].find((f) => { const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) || null;
+    const r = frame ? frame.getBoundingClientRect() : { left: 0, top: 0 };
+    const x = Math.round(r.left + (Number(a.x) || 0)), y = Math.round(r.top + (Number(a.y) || 0));
+    cms.showContextMenu({ getAnchor: () => ({ x, y }), getActions: () => getDictationContextMenuActions(cmd, cfg, kb, "workbench.action.chat.toggleSpeechToText") });
+    return { ok: true };
+  }
+  return { state: String(speech.state), recording: speech.state === "recording" && speech.currentSurface === surface };
+});
+export {};
