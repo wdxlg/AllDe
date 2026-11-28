@@ -633,6 +633,24 @@ var BridgeManager = class {
       context.subscriptions.push(vscode9.commands.registerCommand("opencode.bridge.workspace.action", (action, value) => this.ocWsAction(action, value))); // hark-ws-ui-20261127
       context.subscriptions.push(vscode9.workspace.onDidChangeWorkspaceFolders(() => { this.revision += 1; try { globalThis.__ocBridgeWsChanged?.(); } catch {} }));
       setTimeout(() => { try { globalThis.__ocBridgeWsChanged?.(); } catch {} }, 1500);
+      globalThis.__ocAskInDutyChat = async (liveChat, args, signal) => {
+        const ownerId = liveChat?.chatTaskOwnerId || "native-chat";
+        const taskId = typeof liveChat?.getChatTaskId === "function" ? liveChat.getChatTaskId() : "";
+        const input = { ...(args || {}), ...(taskId && !args?.task_id ? { task_id: taskId } : {}) };
+        if (this.isFullAutoPermissionMode(ownerId)) {
+          return this.answerWithRecommendedOptions(input, ownerId);
+        }
+        if (liveChat?.toolInvocationToken) {
+          const inlineResult = await this.askInNativeChatInline(input, liveChat.toolInvocationToken, signal);
+          if (inlineResult !== void 0) return inlineResult;
+        }
+        return this.askInNativeChat({
+          args: input,
+          chatTaskOwnerId: ownerId,
+          signal,
+          toolInvocationToken: liveChat?.toolInvocationToken
+        });
+      };
     try { // hark-ai-hidden-20261127: 资源管理器右键「对 AI 隐藏 / 取消隐藏」，被隐藏的文件和文件夹变灰，AI 的文件工具看不到也改不了
       const HKEY = "opencode.ai.hiddenPaths";
       const norm = (p) => import_node_path27.default.resolve(String(p || "")).replace(/[\\/]+$/, "").toLowerCase();

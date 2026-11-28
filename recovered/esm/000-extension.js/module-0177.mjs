@@ -3182,6 +3182,69 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       let ocRoundPrompt = ocGoal ? goalRoundPrompt(ocGoal, 1, ocGoalMax) : void 0;
       let ocRoundHistory;
       if (ocGoal) stream.progress(`目标循环：${Number.isFinite(ocGoalMax) ? `最多 ${ocGoalMax} 轮` : "不限轮数，直到完成或你停止"}${ocGoal.check ? `，每轮后运行验收 ${ocGoal.check}` : "，由模型以 GOAL_DONE 确认完成"}`);
+      const ocDutyModelTurn = ocDutyTurn || effectiveRuntimeModel?.providerKey === "oc-duty";
+      const ocDutyAgentKey = ocDutyModelTurn ? String(effectiveModel || "").trim().toLowerCase() : "";
+      let ocDutyMidText = "";
+      const ocDutyDirectTools = /* @__PURE__ */ new Map();
+      const closeOpenThinking = () => {
+        if (!ocThinkingOpen) return;
+        try { stream.push(new vscode19.ChatResponseThinkingProgressPart("", ocThinkingId, { vscodeReasoningDone: true })); } catch {}
+        ocThinkingOpen = false;
+      };
+      const ocDutyLiveMap = globalThis.__ocDutyLiveChats || (globalThis.__ocDutyLiveChats = /* @__PURE__ */ new Map());
+      const ocDutyLiveEntry = ocDutyAgentKey ? {
+        agentName: String(effectiveModel || "").trim(),
+        chatTaskOwnerId,
+        toolInvocationToken: request.toolInvocationToken,
+        getChatTaskId: () => chatOverviewModel.taskIdForOwner?.(chatTaskOwnerId) ?? "",
+        onThinking: (thText) => {
+          const t = String(thText || "").trim();
+          if (!t || token.isCancellationRequested) return;
+          ocGroupOutputStarted = true;
+          if (!ocThinkingOpen) {
+            ocThinkingId = `opencode-thinking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+            ocThinkingOpen = true;
+          }
+          try { stream.push(new vscode19.ChatResponseThinkingProgressPart(t + "\n", ocThinkingId)); } catch {}
+        },
+        onProgressText: (midText) => {
+          const t = String(midText || "").trim();
+          if (!t || token.isCancellationRequested) return;
+          ocGroupOutputStarted = true;
+          closeOpenThinking();
+          const chunkMd = t + "\n\n";
+          ocDutyMidText += chunkMd;
+          stream.markdown(chunkMd);
+        },
+        onToolStart: (callId, toolName, toolArgs) => {
+          if (token.isCancellationRequested) return;
+          ocGroupOutputStarted = true;
+          closeOpenThinking();
+          const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();
+          const item = { type: "tool_call", data: { call_id: callId, name: toolName, arguments: argsJson, raw_input: toolArgs ?? {} } };
+          toolHistory.accept(item);
+          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+          ocDutyDirectTools.set(callId, { id: callId, name: toolName, arguments: argsJson });
+        },
+        onToolEnd: (callId, toolName, toolArgs, outStr, isErr, durationMs) => {
+          if (token.isCancellationRequested) return;
+          closeOpenThinking();
+          const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();
+          const item = { type: "tool_call_output", data: { call_id: callId, name: toolName, arguments: argsJson, raw_input: toolArgs ?? {}, output: String(outStr ?? ""), is_error: Boolean(isErr), duration_ms: durationMs } };
+          toolHistory.accept(item);
+          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+          const rec = ocDutyDirectTools.get(callId);
+          if (rec) rec.output = String(outStr ?? "").slice(0, 8e3);
+          if (folder && !codeWorktree) {
+            for (const relativePath of collectWorkspacePaths(item)) {
+              if (referenced.has(relativePath)) continue;
+              referenced.add(relativePath);
+              stream.reference(vscode19.Uri.joinPath(folder.uri, ...relativePath.replace(/\\/g, "/").split("/").filter(Boolean)));
+            }
+          }
+        }
+      } : null;
+      if (ocDutyLiveEntry) ocDutyLiveMap.set(ocDutyAgentKey, ocDutyLiveEntry);
       const ocRunAgentOnce = () => runtime.runAgent({
         protocol: effectiveRuntimeModel.codex ? "codex-responses" : effectiveRuntimeModel.protocol === "anthropic-messages" ? "anthropic-messages" : effectiveRuntimeModel.protocol === "openai-responses" ? "openai-responses" : effectiveRuntimeModel.protocol === "auto" ? "auto" : "chat-completions",
         baseUrl: effectiveRuntimeModel.baseUrl,
@@ -3196,7 +3259,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           }
         } : {},
         model: effectiveModel,
-        dutyModel: ocDutyTurn,
+        dutyModel: ocDutyModelTurn,
         firstTokenTimeoutMs: effectiveRuntimeModel.firstTokenTimeoutMs,
         idleTimeoutMs: effectiveRuntimeModel.idleTimeoutMs,
         totalTimeoutMs: effectiveRuntimeModel.totalTimeoutMs,
@@ -3342,6 +3405,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         approveCommand: backgroundRun ? (name, args, root) => ocBackgroundCommandPermission(name, Boolean(codeWorktree), args, root, chatTaskOwnerId) ?? requestBackgroundCommandApproval({ batchId: parallelJob.batchId, identifier: parallelJob.identifier, label: typeof request?.model?.id === "string" && request.model.id ? request.model.id : parallelJob.identifier, name, args, root, token, output2 }) : void 0
       });
       let result;
+      try {
       for (const ocTried = /* @__PURE__ */ new Set(); ; ) {
         try {
           result = await ocRunAgentOnce();
@@ -3394,6 +3458,10 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           result = await ocRunAgentOnce();
         }
       }
+      } finally {
+        closeOpenThinking();
+        if (ocDutyLiveEntry && ocDutyLiveMap.get(ocDutyAgentKey) === ocDutyLiveEntry) ocDutyLiveMap.delete(ocDutyAgentKey);
+      }
       if (result?.checkpoint && typeof result.checkpoint === "object") persistCheckpoint(result.checkpoint);
       await checkpointWrite;
       finishChatPlaceholder(!token.isCancellationRequested && result?.status === "completed");
@@ -3420,6 +3488,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         };
       }
       const toolCalls = Array.isArray(result.trace) ? result.trace.filter((item) => item?.type === "tool_call").map((item) => item?.data?.name).filter(Boolean) : [];
+      for (const dt of ocDutyDirectTools.values()) { if (dt?.name) toolCalls.push(dt.name); }
       const durationMs = Date.now() - startedAt;
       const attachedReferenceCount = Array.isArray(request.references) ? request.references.filter((reference) => Boolean(serializeExplicitReference(reference))).length : 0;
       if (result?.status === "interrupted" && result?.interruption?.kind === "model_timeout") {
@@ -3450,8 +3519,9 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         };
       }
       if (!result?.answerStreamed) {
-        stream.markdown(result?.answer || "(OpenCode returned an empty response.)");
-      } else if (!result?.answer) {
+        if (result?.answer) stream.markdown(result.answer);
+        else if (!ocDutyMidText.trim() && toolCalls.length === 0) stream.markdown("(OpenCode returned an empty response.)");
+      } else if (!result?.answer && !ocDutyMidText.trim() && toolCalls.length === 0) {
         stream.markdown("(OpenCode returned an empty response.)");
       }
       await checkpointStore.delete(checkpointId);

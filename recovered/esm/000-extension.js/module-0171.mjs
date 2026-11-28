@@ -3002,7 +3002,42 @@ function ocDutyToolsText(tools) { // hark-duty-tools-20261127 + duty-slim-202611
   if (!list.length) return "";
   return "\n\n[OpenCode \u53EF\u7528\u5DE5\u5177]\uFF08\u8981\u8C03\u7528\u5C31\u5728 duty_report \u91CC\u586B tool_calls=[{name, arguments}]\uFF1B\u5E26 * \u4E3A\u5FC5\u586B\u53C2\u6570\uFF09\n" + list.map((f) => "- " + f.name + "\uFF1A" + ocDutyCleanDesc(f.description) + "\n  \u53C2\u6570\uFF1A" + ocDutyParamSummary(f.parameters || f.inputSchema)).join("\n");
 }
-function ocDutyCalls(list) { return (Array.isArray(list) ? list : []).map((c) => ({ id: "call_" + ocDutyRandom(9).toString("hex"), type: "function", function: { name: String(c.name), arguments: JSON.stringify(c.arguments || {}) } })); }
+function ocDutyNormalizeAskArgs(raw) {
+  const a = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
+  const normOpt = (o, idx) => {
+    if (!o || typeof o !== "object") return { id: "opt_" + (idx + 1), label: String(o ?? "选项 " + (idx + 1)) };
+    const label = String(o.label ?? o.title ?? o.id ?? "选项 " + (idx + 1)).trim();
+    const id = String(o.id ?? ("opt_" + (idx + 1))).trim().slice(0, 40);
+    return { id, label, ...(o.description ? { description: String(o.description) } : {}), ...(o.recommended === true ? { recommended: true } : {}) };
+  };
+  const normQ = (q) => {
+    const opts = Array.isArray(q?.options) ? q.options.map(normOpt) : [];
+    const allowCustom = q?.allow_custom !== undefined ? Boolean(q.allow_custom) : q?.allowCustomResponse !== undefined ? Boolean(q.allowCustomResponse) : q?.allowFreeformInput !== undefined ? Boolean(q.allowFreeformInput) : true;
+    const rec = opts.find((x) => x.recommended) || opts[0];
+    if (rec && !opts.some((x) => x.recommended) && !q?.recommended_option_id) rec.recommended = true;
+    return {
+      question: String(q?.question || q?.header || "").trim(),
+      ...(opts.length >= 2 ? { options: opts } : {}),
+      ...(q?.recommendation || q?.recommendedAnswer ? { recommendation: String(q.recommendation || q.recommendedAnswer) } : {}),
+      ...(q?.recommended_option_id ? { recommended_option_id: String(q.recommended_option_id) } : {}),
+      allow_custom: allowCustom
+    };
+  };
+  if (Array.isArray(a.questions) && a.questions.length === 1) return { ...(a.task_id ? { task_id: a.task_id } : {}), ...normQ(a.questions[0]) };
+  if (Array.isArray(a.questions) && a.questions.length >= 2) return { ...(a.task_id ? { task_id: a.task_id } : {}), questions: a.questions.slice(0, 8).map(normQ) };
+  if (typeof a.question === "string") return { ...(a.task_id ? { task_id: a.task_id } : {}), ...normQ(a) };
+  return a;
+}
+function ocDutyCalls(list) {
+  const askAliases = new Set(["ask_user", "vscode_askQuestions", "AskUserQuestion", "copilot_askQuestions", "request_user_input"]);
+  return (Array.isArray(list) ? list : []).map((c) => {
+    const rawName = String(c.name || "").trim();
+    const isAsk = askAliases.has(rawName) || rawName === "bridge_ask_user";
+    const fnName = askAliases.has(rawName) ? "bridge_ask_user" : rawName;
+    const fnArgs = isAsk ? ocDutyNormalizeAskArgs(c.arguments) : (c.arguments || {});
+    return { id: "call_" + ocDutyRandom(9).toString("hex"), type: "function", function: { name: fnName, arguments: JSON.stringify(fnArgs) } };
+  });
+}
 function ocDutyText(messages, tools) {
   const one = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => typeof p === "string" ? p : typeof p?.text === "string" ? p.text : "").join("") : "";
   const who = { system: "\u7CFB\u7EDF", developer: "\u7CFB\u7EDF", user: "\u7528\u6237", assistant: "\u4F60\uFF08\u52A9\u624B\uFF09", tool: "\u5DE5\u5177\u7ED3\u679C" };
@@ -3089,7 +3124,8 @@ function ocDutyPrompt(name, messages, tools) {
     const tail = []; let size = head.length;
     for (let i = conv.length - 1; i >= 0; i--) { const s2 = fmtSeen(conv[i]); if (size + s2.length > 300000 && tail.length) break; tail.unshift(s2); size += s2.length; }
     const skipped = conv.length - tail.length;
-    text = "（新的对话。之后同一对话只发你没见过的新内容。）\n\n" + head + (skipped > 0 ? "（更早的 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "OpenCode 可用工具（要调用就在 duty_report 里填 tool_calls=[{name, arguments}]）") + "\n\n（你的回复就是「你（助手）」的下一条，直接写内容。）";
+    const dutyRealtimeNote = "\n\n（值守实时交互要求：① 执行多步操作或调工具前/中，请用 duty_report(task_id, status=\"progress\", thinking=思考摘要, text=中途说明) 实时输出思考与中途回复，避免对话界面空白；② 可直接用 MCP 调 OpenCode 工具或填 tool_calls；③ 凡需向用户反问/确认方案，必须调 OpenCode 的 bridge_ask_user 在当前对话内弹出问题卡片，严禁调用你外部宿主的 ask_user 除非是 90 步 [AUTO_STEP_RESET] 检查点。）";
+    text = "（新的对话。之后同一对话只发你没见过的新内容。）\n\n" + head + (skipped > 0 ? "（更早的 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "OpenCode 可用工具（可直接 MCP 调用，或在 duty_report 里填 tool_calls=[{name, arguments}]）") + dutyRealtimeNote + "\n\n（你的回复就是「你（助手）」的下一条，直接写内容。）";
   } else {
     // 同一对话：只发新增。紧跟在上次请求后面的「助手」消息就是它自己上次的回复，不再发回去。
     let fresh = conv.slice(st.sent); while (fresh.length && fresh[0].role === "assistant") fresh = fresh.slice(1);
@@ -3100,7 +3136,7 @@ function ocDutyPrompt(name, messages, tools) {
     if (changed.length) { const tp = toolsPart(changed, "工具有新增或变化").trim(); if (tp) parts.push(tp); }
     if (removed.length) parts.push("[这些工具现在不能用了] " + removed.join(", "));
     for (const x of fresh) parts.push(fmt(x));
-    text = "（接着上次的对话，只发新内容，之前发过的不再重发。）\n\n" + (parts.join("\n\n") || "（没有新内容，接着做。）");
+    text = "（接着上次的对话，只发新内容，之前发过的不再重发；多步执行请先发 duty_report(status=\"progress\", thinking=..., text=...) 实时展示思考与中途回复，向用户反问请调 OpenCode 的 bridge_ask_user。）\n\n" + (parts.join("\n\n") || "（没有新内容，接着做。）");
   }
   const commit = () => {
     ocDutySessions.delete(key);
@@ -3142,14 +3178,24 @@ function ocDutyEnsureServer() {
             let roleSent = false;
             const takeRole = () => roleSent ? {} : (roleSent = true, { role: "assistant" });
             const onProgress = (prog) => {
-              const s = String(prog || "").trim();
-              if (!s || res.writableEnded) return;
-              try { chunk({ ...takeRole(), reasoning_content: s + "\n" }, null); } catch {}
+              if (res.writableEnded || !prog) return;
+              if (typeof prog === "object" && prog.handledByLiveChat) {
+                try { res.write(": progress\n\n"); } catch {}
+                return;
+              }
+              const th = typeof prog === "object" ? String(prog.thinking || "").trim() : "";
+              const tx = typeof prog === "object" ? String(prog.text || "").trim() : String(prog || "").trim();
+              try {
+                if (th) chunk({ ...takeRole(), reasoning_content: th + "\n" }, null);
+                if (tx) chunk({ ...takeRole(), content: tx + "\n\n" }, null);
+              } catch {}
             };
             let dp = null; // duty-reconnect-20261128: 等值守 AI 真正接单时才生成请求（那时才知道它是不是重新上岗），断线期间排队的请求重连后也拿到完整上下文
             const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token, onProgress });
             dp?.commit();
+            const thinking0 = typeof reply === "object" && reply ? String(reply.thinking || "").trim() : "";
             const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
+            if (thinking0) chunk({ ...takeRole(), reasoning_content: thinking0 + "\n" }, null);
             if (calls.length) { if (text0) chunk({ ...takeRole(), content: text0 }, null); chunk({ ...takeRole(), tool_calls: calls.map((c, i) => ({ index: i, ...c })) }, null); chunk({}, "tool_calls"); }
             else { chunk({ ...takeRole(), content: text0 }, null); chunk({}, "stop"); }
             res.write("data: [DONE]\n\n");

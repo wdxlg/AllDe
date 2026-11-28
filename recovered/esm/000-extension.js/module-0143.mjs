@@ -516,7 +516,7 @@ var BridgeToolDispatcher = class {
       try {
         // dsh-gap-fixes: per-tool deadline, oversized-output spill and repeat-call reminder wrap every call (batch sub-calls included).
         const guardName = this.guardToolName(rawToolName);
-        let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, (signal) => this.handleExecutionToolCall(rawToolName, cleanArgs, { signal, commandOwnerId, taskOwnerId: extra.taskOwnerId, executionLease: extra.executionLease, workerCallId: extra.workerCallId, _stepBudget: stepBudget, elicit: extra.elicit, cardRef }));
+        let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, (signal) => this.handleExecutionToolCall(rawToolName, cleanArgs, { signal, commandOwnerId, taskOwnerId: extra.taskOwnerId, executionLease: extra.executionLease, workerCallId: extra.workerCallId, _stepBudget: stepBudget, elicit: extra.elicit, cardRef, sessionId: extra.sessionId, clientName: extra.clientName, _batchSubCall: extra._batchSubCall }));
         res = spillLargeResult(guardName, res, extra.taskOwnerId ?? commandOwnerId);
         res = this.repeatGuard.annotate(extra.taskOwnerId ?? commandOwnerId, guardName, cleanArgs, res);
         if (stepBudget?.warning && res && !res._stepBudgetEmbedded) {
@@ -728,7 +728,7 @@ var BridgeToolDispatcher = class {
     }
     // canvas-console: 每次真实工具调用记一条（谁、什么工具、参数摘要、结果/错误），画布控制台据此推导状态。
     let canvasEntry = 0, canvasActor = null;
-    try { canvasActor = ocActorFromExtra(extra); canvasEntry = canvasConsole.begin(activeOwnerId, canvasActor, String(rawToolName || ""), args, extra?.cardRef); } catch {}
+    try { canvasActor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra); canvasEntry = canvasConsole.begin(activeOwnerId, canvasActor, String(rawToolName || ""), args, extra?.cardRef); } catch {}
     let canvasResult, canvasError;
     try {
       const result = await this.handleToolCallTracked(rawToolName, args, extra);
@@ -737,7 +737,7 @@ var BridgeToolDispatcher = class {
       let annotated = await this.annotateWorkspaceActivity(rawToolName, args, checkpointed, activeOwnerId, extra);
       annotated = await this.ocVerifyAfterWrite(rawToolName, args, annotated, activeOwnerId, extra); /*meow:verifycall*/
       try {
-        const actor = ocActorFromExtra(extra);
+        const actor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra);
         const hint = this.taskStore.taskCardHint?.(activeOwnerId, { kind: actor.kind, label: actor.label, tool: String(rawToolName || ""), args, ref: extra?.cardRef });
         if (hint && annotated && Array.isArray(annotated.content)) return { ...annotated, content: [...annotated.content, { type: "text", text: hint }] };
       } catch {
@@ -1095,6 +1095,34 @@ var BridgeToolDispatcher = class {
       return this.handleHandoffTakeover(args, extra, taskOwnerId);
     }
     if (toolName === SET_TODOS_TOOL.name || toolName === UPDATE_PLAN_TOOL.name || toolName === REPORT_PROGRESS_TOOL.name || toolName === "bridge_ask_user") {
+      if (toolName === "bridge_ask_user" && args && typeof args === "object" && args.mode !== "check") {
+        const normOpt = (o, idx) => {
+          if (!o || typeof o !== "object") return { id: "opt_" + (idx + 1), label: String(o ?? "选项 " + (idx + 1)) };
+          const label = String(o.label ?? o.title ?? o.id ?? "选项 " + (idx + 1)).trim();
+          const id = String(o.id ?? ("opt_" + (idx + 1))).trim().slice(0, 40);
+          return { id, label, ...(o.description ? { description: String(o.description) } : {}), ...(o.recommended === true ? { recommended: true } : {}) };
+        };
+        const normQ = (q) => {
+          const opts = Array.isArray(q?.options) ? q.options.map(normOpt) : void 0;
+          const allowCustom = q?.allow_custom !== void 0 ? Boolean(q.allow_custom) : q?.allowCustomResponse !== void 0 ? Boolean(q.allowCustomResponse) : q?.allowFreeformInput !== void 0 ? Boolean(q.allowFreeformInput) : void 0;
+          if (opts && opts.length >= 2 && !opts.some((x) => x.recommended) && !q?.recommended_option_id) opts[0].recommended = true;
+          return {
+            ...(q?.question || q?.header ? { question: String(q.question || q.header).trim() } : {}),
+            ...(opts && opts.length >= 2 ? { options: opts } : {}),
+            ...(q?.recommendation || q?.recommendedAnswer ? { recommendation: String(q.recommendation || q.recommendedAnswer) } : {}),
+            ...(q?.recommended_option_id ? { recommended_option_id: String(q.recommended_option_id) } : {}),
+            ...(allowCustom !== void 0 ? { allow_custom: allowCustom } : {})
+          };
+        };
+        if (Array.isArray(args.questions) && args.questions.length === 1) {
+          const { questions, ...rest } = args;
+          args = { ...rest, ...normQ(questions[0]) };
+        } else if (Array.isArray(args.questions) && args.questions.length >= 2) {
+          args = { ...args, questions: args.questions.slice(0, 8).map(normQ) };
+        } else if (typeof args.question === "string") {
+          args = { ...args, ...normQ(args) };
+        }
+      }
       if (publicDefinition) {
         try {
           validateToolInput(publicDefinition.name, publicDefinition.inputSchema, args);
@@ -1114,6 +1142,17 @@ var BridgeToolDispatcher = class {
         if (toolName === "bridge_ask_user") {
           const input = { ...args ?? {} };
           const existing = input.mode === "check";
+          if (!existing && !String(extra.commandOwnerId || "").startsWith("native-chat") && typeof globalThis.__ocAskInDutyChat === "function") {
+            const actor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra);
+            const liveDutyChat = globalThis.__ocDuty?.activeChatFor?.(extra.commandOwnerId, actor, input, extra.cardRef);
+            if (liveDutyChat) {
+              const inlineRes = await globalThis.__ocAskInDutyChat(liveDutyChat, input, extra.signal);
+              if (inlineRes?.structuredContent?.status === "answered" && extra.sessionId) {
+                this.resetStepBudgetOnAskUser(extra.sessionId, extra._stepBudget);
+              }
+              return inlineRes;
+            }
+          }
           if (existing && !input.batch_id && !input.question_id) {
             // A check without an id resolves to this owner's outstanding question or batch.
             const waitingAsk = this.taskStore.outstandingForOwner(taskOwnerId);

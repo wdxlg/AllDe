@@ -34,7 +34,8 @@ export function dutyKeepNote(now = Date.now(), min = dutyGraceMinutes()) { retur
 globalThis.__ocDutyReconnectRule = () => dutyReconnectRule();
 export const CANVAS_WAIT_TOOLS = new Set(["duty_wait", "chat_wait", "bridge_wait_messages", "bridge_wait_team"]);
 /** duty-takeover-20261128: 交付方法（新任务首次说明和接班说明共用）。 */
-const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。不需要工作区工具的简单问答/问候，直接一轮用 duty_report(task_id, status="done", text=完整回复) 交付（不要先单独调一轮 set_todos，OpenCode 会自动完结任务卡）。要用请求里列出的 OpenCode 工具时，把无依赖的多个工具合并填在同一个 tool_calls=[{name, arguments}] 数组里提交，OpenCode 执行后会把结果作为新请求发给你；最后一轮若只需收尾 set_todos(lifecycle="completed")，可与完整最终回复 text 放在同一次 duty_report(status="done") 里一轮完成。中途可用 status="progress" 实时流式汇报进度；做不了用 status="failed" 说明原因。每次 duty_report 后立即紧接调用 duty_wait。`;
+const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。不需要工作区工具的简单问答/问候，直接一轮用 duty_report(task_id, status="done", thinking=简短思考, text=完整回复) 交付（不要先单独调一轮 set_todos，OpenCode 会自动完结任务卡）。多步执行或调用工具期间，先用 duty_report(task_id, status="progress", thinking=当前推理分析, text=给用户看的中途说明) 实时把「思考」和「中途回复」流式显示到对话面板，不要全程静默等到最后才输出；可直接通过当前 MCP 连接调用 OpenCode 工具（对话面板会实时显示每个工具卡片），也可把多个无依赖工具合并填在 duty_report(status="done", text=本步说明, tool_calls=[{name, arguments}]) 里由 OpenCode 执行后回传。需要向用户反问/澄清或确认方案时，必须调用 OpenCode 的 bridge_ask_user（直接 MCP 调用或放进 tool_calls 均可，会在当前对话内直接弹出交互式问题卡片等待用户作答；严禁调用你外部宿主自带的 ask_user，除非是 90 步 [AUTO_STEP_RESET] 续接检查点，也严禁只输出纯文本问题后结束）。最后一轮若需收尾 set_todos(lifecycle="completed")，可与最终 text 放在同一次 duty_report(status="done") 里完成；做不了用 status="failed" 说明原因。每次 duty_report 后立即紧接调用 duty_wait。`;
+const DUTY_CHAT_SILENT_TOOLS = new Set(["duty_wait", "duty_report", "duty_leave", "duty_takeover", "start", "bridge_batch", "chat_wait", "bridge_wait_messages", "bridge_wait_team", "bridge_get_effective_rules", "bridge_acknowledge_rules"]);
 export const CANVAS_CHAT_TOOL_NAMES = new Set(["chat_join", "chat_send", "chat_read", "chat_wait", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "browser_open", "browser_list", "browser_close"]);
 const ACTIVE_MS = 3 * 60e3;
 const ONLINE_MS = 15 * 60e3;
@@ -82,8 +83,8 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   },
   {
     name: "duty_report",
-    description: "值守：汇报或交付 duty_wait 接到的任务。status=progress 中途汇报进度；done 完成交付（text 写结果）；failed 做不了（text 写原因，会进入用户的「等你」队列）。交付后立刻再调用 duty_wait 接下一单。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed"] }, text: { type: "string", maxLength: 200000, description: "回复正文（status=done 时就是对方收到的模型回复）；只调用工具时可以留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } } } }
+    description: "值守：实时流式汇报思考/中途回复，或交付 duty_wait 接到的任务。status=progress 时 thinking 实时写入对话面板「思考」折叠块、text 实时写入对话面板中途回复正文；status=done 完成交付（thinking 可选写本步思考，text 写回复正文，tool_calls 可选提交工具调用）；status=failed 做不了（text 写原因）。每次调用后立刻紧接调用 duty_wait。",
+    inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed"] }, thinking: { type: "string", maxLength: 100000, description: "可选：思考/推理过程摘要，会在 OpenCode 对话面板实时显示为可折叠的「思考」块（progress 或 done 时都可填）。" }, text: { type: "string", maxLength: 200000, description: "回复正文：status=progress 时作为中途回复实时显示在对话面板；status=done 时作为本步模型回复正文（带 tool_calls 时会显示在工具卡片前）。只发 thinking 或只调用工具时可留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } } } }
   },
   {
     name: "duty_takeover",
@@ -248,7 +249,11 @@ export class CanvasConsole {
   configure({ storeDir, backend } = {}) {
     if (backend) this.backend = backend;
     if (backend && !this.dutyModelTimer) { // hark-duty-model-20261127
-      globalThis.__ocDuty = { models: () => this.dutyModels(), ask: (name, text, opts) => this.dutyAsk(name, text, opts) };
+      globalThis.__ocDuty = {
+        models: () => this.dutyModels(),
+        ask: (name, text, opts) => this.dutyAsk(name, text, opts),
+        activeChatFor: (owner, actor, args, ref) => this.findActiveDutyChat(owner, actor, args, ref)
+      };
       this.dutyModelTimer = setInterval(() => this.dutyModelsCheck(), 10e3); this.dutyModelTimer.unref?.();
     }
     if (storeDir && !this.storeFile) {
@@ -445,6 +450,46 @@ export class CanvasConsole {
   }
 
   // ---------- tool-call recording ----------
+  findActiveDutyDirect(owner, actor, key, args, ref) {
+    if (actor?.kind === "local" || String(owner || "").startsWith("native-chat")) return null;
+    const claimed = this.dutyDirect.filter((d) => d.status === "claimed");
+    if (!claimed.length) return null;
+    if (key) {
+      const byKey = claimed.find((d) => d.to === key);
+      if (byKey) return byKey;
+    }
+    const sess = typeof actor?.mcpSession === "string" && actor.mcpSession ? actor.mcpSession : owner && !/^bridge:[0-9a-f-]{36}$/i.test(String(owner)) ? String(owner) : "";
+    if (sess) {
+      const bySess = claimed.find((d) => { const di = this.ids.get(d.to); return di?.duty?.mcpSession && di.duty.mcpSession === sess; });
+      if (bySess) return bySess;
+    }
+    const taskRef = String(ref?.task_id || args?.task_id || "").trim().toLowerCase();
+    if (taskRef) {
+      const byTask = claimed.find((d) => {
+        const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase());
+        const chatTid = String(live?.getChatTaskId?.() || "").toLowerCase();
+        return (chatTid && chatTid === taskRef) || (this.ids.get(d.to)?.taskIds || []).includes(taskRef);
+      });
+      if (byTask) return byTask;
+    }
+    if (!String(key || "").startsWith("ai:")) {
+      const cl = str(actor?.label || "", 40);
+      const byClient = cl ? claimed.filter((d) => this.ids.get(d.to)?.client === cl) : [];
+      if (byClient.length === 1) return byClient[0];
+      if (claimed.length === 1) return claimed[0];
+    }
+    return null;
+  }
+  findActiveDutyChat(owner, actor, args, ref) {
+    try {
+      const key = this.resolveIdentity(owner, actor, "bridge_ask_user", args, ref);
+      const d = this.findActiveDutyDirect(owner, actor, key, args, ref);
+      if (!d) return null;
+      const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+      if (live) d.liveChat = live;
+      return live;
+    } catch { return null; }
+  }
   begin(owner, actor, tool, args, ref) {
     try {
       const t = String(tool || "").split("__").pop();
@@ -470,6 +515,23 @@ export class CanvasConsole {
       this.inflight.set(entry.id, entry);
       try { let a = ""; try { a = JSON.stringify(args, null, 2) || ""; } catch {} this.io.set(entry.id, { input: a.length > 3000 ? a.slice(0, 3000) + "…" : a, output: "" }); if (this.io.size > 400) this.io.delete(this.io.keys().next().value); } catch {}
       if (this.log.length > MAX_LOG) this.log.splice(0, this.log.length - MAX_LOG);
+      if (!DUTY_CHAT_SILENT_TOOLS.has(t)) {
+        const d = this.findActiveDutyDirect(owner, actor, key, args, ref);
+        if (d) {
+          const c = this.dutyClaims.get(d.id);
+          if (c) c.progressAt = at;
+          const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+          if (live) {
+            d.liveChat = live;
+            const inlineAsk = t === "bridge_ask_user" && args?.mode !== "check" && Boolean(live.toolInvocationToken);
+            if (!inlineAsk) {
+              entry._dutyLiveChat = live;
+              entry._dutyArgs = args;
+              try { live.onToolStart?.("duty-mcp-" + entry.id, t, args); } catch {}
+            }
+          }
+        }
+      }
       this.touch();
       return entry.id;
     } catch { return 0; }
@@ -483,7 +545,9 @@ export class CanvasConsole {
     const failed = !!error || result?.isError === true;
     if (!entry.project) { const sp = result?.structuredContent?.project; entry.project = (typeof sp === "string" ? sp : sp?.id) || this.ids.get(entry.ai)?.project || null; }
     entry.status = failed ? "error" : "ok";
-    try { const io = this.io.get(id); if (io) { const o = failed ? (error ? (error.message || String(error)) : resultText(result)) : resultText(result); io.output = o.length > 6000 ? o.slice(0, 6000) + "…" : o; } } catch {}
+    let outStr = "";
+    try { outStr = failed ? (error ? (error.message || String(error)) : resultText(result)) : resultText(result); const io = this.io.get(id); if (io) io.output = outStr.length > 6000 ? outStr.slice(0, 6000) + "…" : outStr; } catch {}
+    if (entry._dutyLiveChat) { try { entry._dutyLiveChat.onToolEnd?.("duty-mcp-" + entry.id, entry.tool, entry._dutyArgs, outStr, failed, entry.durationMs); } catch {} }
     if (failed) entry.error = oneLine(error ? (error.message || String(error)) : resultText(result), 300);
     if (entry.kind === "wait" && !failed) { const sc = result?.structuredContent; const n = Array.isArray(sc?.messages) ? sc.messages.length : typeof sc?.count === "number" ? sc.count : undefined; if (typeof n === "number") entry.got = n; }
     if (entry.tool === "chat_read") { const n = result?.structuredContent?.messages?.length; if (typeof n === "number") entry.detail = `读群聊${entry.projectName ? "「" + entry.projectName + "」" : ""} ${n} 条`; }
@@ -736,12 +800,13 @@ export class CanvasConsole {
       if (c.status !== "claimed") return fail("DUTY_CLOSED: 这个任务已经交付过了。现在调用 duty_wait 接下一单。");
       const status = ["progress", "done", "failed"].includes(a.status) ? a.status : "progress";
       const text = String(a.text || "").trim();
+      const thinking = String(a.thinking || "").trim();
       const toolCalls = Array.isArray(a.tool_calls) ? a.tool_calls.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32).map((x) => ({ name: x.name.trim(), arguments: x.arguments && typeof x.arguments === "object" && !Array.isArray(x.arguments) ? x.arguments : {} })) : [];
       if (toolCalls.length && !(c.model && status === "done")) return fail("TOOL_CALLS_ONLY_FOR_MODEL_DONE: tool_calls 只能用在被选成模型的请求、且 status=done 时。");
-      if (!text && !toolCalls.length) return fail("TEXT_REQUIRED");
-      if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text, 300); }
+      if (!text && !thinking && !toolCalls.length) return fail("TEXT_REQUIRED");
+      if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text || thinking, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text || thinking, 300); }
       if (c.model) { // hark-duty-model-20261127
-        if (status === "progress") this.dutyDirectProgress(c.id, text); else this.dutyDirectEnd(c.id, status, text, toolCalls);
+        if (status === "progress") this.dutyDirectProgress(c.id, { text, thinking }); else this.dutyDirectEnd(c.id, status, text, toolCalls, undefined, thinking);
         if (idn.duty && !idn.duty.off) idn.duty.lastPollAt = now;
         this.touch();
         return ok((status === "progress" ? "已汇报进度。做完用 status=done 交付完整回复。" : "已交付（回复已交给选你当模型的那边）。现在马上调用 duty_wait 接下一单。") + "\n" + dutyKeepNote(now), { task_id: c.id, status, ...this.dutyGraceInfo(now) });
@@ -823,15 +888,28 @@ export class CanvasConsole {
     try { globalThis.__ocDutyRefresh(); this.dutyModelSig = sig; } catch {}
   }
   dutyDirectFor(key) { return this.dutyDirect.find((d) => d.to === key && d.status === "queued") || null; }
-  dutyDirectProgress(id, text) { const d = this.dutyDirect.find((x) => x.id === id); try { d?.onProgress?.(text); } catch {} }
+  dutyDirectProgress(id, payload) {
+    const d = this.dutyDirect.find((x) => x.id === id);
+    if (!d) return;
+    const p = typeof payload === "string" ? { text: payload, thinking: "" } : (payload || {});
+    const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+    if (live) {
+      d.liveChat = live;
+      try { if (p.thinking) live.onThinking?.(p.thinking); } catch {}
+      try { if (p.text) live.onProgressText?.(p.text); } catch {}
+      try { d.onProgress?.({ ...p, handledByLiveChat: true }); } catch {}
+      return;
+    }
+    try { d.onProgress?.({ ...p, handledByLiveChat: false }); } catch {}
+  }
   /** reason（duty-fix-20261128）：cancelled = 请求方取消；expired = 重启 / 断线超时作废。值守 AI 之后再交付时据此告诉它原因。 */
-  dutyDirectEnd(id, status, text, toolCalls, reason) {
+  dutyDirectEnd(id, status, text, toolCalls, reason, thinking) {
     const d = this.dutyDirect.find((x) => x.id === id);
     if (!d || d.status === "done" || d.status === "failed") return;
     d.status = status === "done" ? "done" : "failed";
     this.dutyDirect = this.dutyDirect.filter((x) => x.id !== id);
     const c = this.dutyClaims.get(id); if (c && c.status === "claimed") { c.status = reason === "cancelled" ? "cancelled" : d.status; if (reason) c.endReason = reason; c.doneAt = this.now(); }
-    try { if (d.status === "done") d.resolve(toolCalls?.length ? { text: String(text || ""), toolCalls } : String(text || "")); else d.reject(new Error(String(text || "值守 AI 没做成这次请求。"))); } catch {}
+    try { if (d.status === "done") d.resolve(toolCalls?.length || thinking ? { text: String(text || ""), thinking: String(thinking || ""), toolCalls: toolCalls || [] } : String(text || "")); else d.reject(new Error(String(text || "值守 AI 没做成这次请求。"))); } catch {}
     this.touch();
   }
   /** A model request to the on-duty AI called name: queued, one at a time; resolves with its duty_report(done) text. */
@@ -840,7 +918,8 @@ export class CanvasConsole {
     if (!m) return Promise.reject(new Error(`值守 AI「${name}」现在没在值守（它要先连上 MCP 并调用 duty_wait）。`));
     return new Promise((resolve, reject) => {
       const build = typeof text === "function" ? text : null; // duty-reconnect-20261128: text 可以是函数，接单时才生成
-      const d = { id: "mreq_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), to: m.key, name, text: build ? "" : String(text || "").slice(0, 400000), build, at: this.now(), status: "queued", resolve, reject, onProgress };
+      const liveChat = globalThis.__ocDutyLiveChats?.get?.(String(name || "").toLowerCase()) || null;
+      const d = { id: "mreq_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), to: m.key, name, text: build ? "" : String(text || "").slice(0, 400000), build, at: this.now(), status: "queued", resolve, reject, onProgress, liveChat };
       this.dutyDirect.push(d);
       try { token?.onCancellationRequested?.(() => this.dutyDirectEnd(d.id, "failed", "已取消。", undefined, "cancelled")); } catch {}
       for (const w of [...this.waiters]) { try { w.wake("message"); } catch {} }
