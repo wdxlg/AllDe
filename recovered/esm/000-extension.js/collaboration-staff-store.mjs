@@ -11,9 +11,17 @@ const MAX_BYTES = 16 * 1024 * 1024;
 const mutable = new Set(['tasks', 'messages', 'messageSequence', 'events', 'revision', 'staffRuns']);
 function empty() { return { format: STAFF_FORMAT, schemaVersion: STAFF_SCHEMA, revision: 1, employees: [], runs: [], tasks: [], messages: [], messageSequence: 0, events: [] }; }
 function envelope(state) { return JSON.stringify(Object.fromEntries(Object.entries(state).filter(([key]) => !mutable.has(key)))); }
-function valid(data) {
+/* hark-r5-staff-limits-20261129: 数量上限不再让账本「读不出来」。未完成的团队/任务不能被裁掉（capStaffState 只删已完成的），
+ * 超过 100 个未完成团队时原来 valid() 直接抛错，连读取都失败、所有团队界面和任务一起瘫痪。现在：读取不按数量拒绝；写入时只拒绝
+ * 「让超限的列表继续变长」的那一次（比如再建新团队），其他写入（推进、结束、删除旧团队）照常，数量回落后自然恢复。 */
+const STAFF_MAX = { employees: 64, runs: 100, tasks: 500, messages: COLLAB_HARD_MESSAGES, events: 200 };
+export function staffCounts(data) { return Object.fromEntries(Object.keys(STAFF_MAX).map(key => [key, Array.isArray(data?.[key]) ? data[key].length : 0])); }
+function valid(data, before = null) {
   if (data?.format !== STAFF_FORMAT || data.schemaVersion !== STAFF_SCHEMA) fail('STAFF_SCHEMA_UNSUPPORTED', '员工账本格式不支持；不会改动或重置共享规则库。');
-  for (const [key, max] of [['employees', 64], ['runs', 100], ['tasks', 500], ['messages', COLLAB_HARD_MESSAGES], ['events', 200]] /* hark-r4-20261129: unread/unprocessed messages may exceed the 1000 soft cap */) if (!Array.isArray(data[key]) || data[key].length > max) fail('STAFF_DATA_INVALID', '员工账本字段无效或达到保留上限：' + key);
+  for (const [key, max] of Object.entries(STAFF_MAX)) {
+    if (!Array.isArray(data[key])) fail('STAFF_DATA_INVALID', '员工账本字段无效：' + key);
+    if (before && data[key].length > max && data[key].length > (before[key] ?? 0)) fail('STAFF_LIMIT_REACHED', `员工账本「${key}」已达到保留上限 ${max}（未完成的记录不会被自动删除）；请先结束或删除不再需要的团队/任务后再新建。`);
+  }
   if (!Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.messageSequence)) fail('STAFF_DATA_INVALID', '员工账本版本无效。');
   for (const key of ['employees', 'runs', 'tasks']) if (new Set(data[key].map(item => item?.id)).size !== data[key].length) fail('STAFF_DATA_INVALID', '员工账本 ID 重复。');
   for (const employee of data.employees) if (!/^employee_[a-f0-9-]{36}$/.test(employee.id) || !['api', 'mcp'].includes(employee.kind) || !Number.isSafeInteger(employee.version) || !Array.isArray(employee.allowedPaths)) fail('STAFF_DATA_INVALID', '员工配置无效。');
@@ -60,7 +68,7 @@ export class StaffStore {
   }
   async mutate(kind, action) {
     const value = await withResourceLocks([this.parent.file, this.file], async () => {
-      const data = this.read(), result = await action(data); data.revision++; data.events.push({ id: crypto.randomUUID(), kind, at: now() }); data.events = data.events.slice(-200); capStaffState(data); valid(data);
+      const data = this.read(), before = staffCounts(data), result = await action(data); data.revision++; data.events.push({ id: crypto.randomUUID(), kind, at: now() }); data.events = data.events.slice(-200); capStaffState(data); valid(data, before);
       if (Buffer.byteLength(JSON.stringify(data)) > MAX_BYTES) fail('STAFF_DATA_TOO_LARGE', '员工账本达到 16 MiB；请明确归档，不自动删除历史。');
       await this.parent.atomic(this.file, data); this.seen = true; return result;
     });
@@ -70,6 +78,9 @@ export class StaffStore {
 export function createStaffFacade(parent, staff) {
   // Reuse the existing execution engine without writing team jobs into the shared rules JSON.
   const facade = Object.assign(Object.create(Object.getPrototypeOf(parent)), parent);
+  /* hark-r5-ack-shared-20261129: Object.assign 只拷贝了创建那一刻的属性；规则/任务确认记录（issued、acknowledged、ackTaskHashes、
+     takeoverWorkspaces）有的是之后才懒创建的，团队那份和主库各存一份、互相看不到。这里改成直接读写主库的同一份。 */
+  for (const key of ['issued', 'acknowledged', 'ackTaskHashes', 'takeoverWorkspaces']) Object.defineProperty(facade, key, { configurable: true, enumerable: true, get: () => key === 'takeoverWorkspaces' ? parent[key] : (parent[key] ??= new Map()), set: value => { parent[key] = value; } });
   facade.file = staff.store.file; facade.taskIdPrefix = STAFF_TASK_PREFIX; facade.staffRegistry = staff; facade.isStaffService = true;
   facade.read = () => join(staff.store.read());
   function join(data) {

@@ -89,6 +89,15 @@ function compare(part, ctx) {
 }
 
 // ======================= 定义校验 =======================
+export function uniqueCopyName(base, taken, max = 120) {
+  const has = n => taken.has(n);
+  for (let i = 1; i < 10000; i++) {
+    const suffix = i === 1 ? ' 副本' : ` 副本 ${i}`;
+    const name = String(base || '').trim().slice(0, Math.max(1, max - suffix.length)).trim() + suffix;
+    if (!has(name)) return name;
+  }
+  return (String(base || '').slice(0, max - 14) + ' 副本 ' + Date.now()).slice(0, max);
+}
 function normalizeTarget(value, ids, label) {
   const t = text(value, 40);
   if (!t || t === 'next') return 'next';
@@ -183,7 +192,8 @@ export class WorkflowStore {
       return structuredClone(w);
     });
   }
-  duplicate(id) { const w = this.get(id); let name = w.name + ' 副本'; for (let i = 2; this.list().some(x => x.name === name); i++) name = `${w.name} 副本 ${i}`; return this.save({ ...w, id: undefined, expected_revision: undefined, name }); }
+  /* hark-r5-dup-name-20261129: 名称最长 120 字；长名字直接拼「 副本」会被截回原名而报重名。先截短原名再拼后缀，保证结果不超长且不重名。 */
+  duplicate(id) { const w = this.get(id); const names = new Set(this.list().map(x => x.name)); return this.save({ ...w, id: undefined, expected_revision: undefined, name: uniqueCopyName(w.name, names, 120) }); }
   remove(id) { return this.mutate(state => { if (!state.workflows.some(x => x.id === id)) fail('WORKFLOW_UNKNOWN', '工作流不存在。'); state.workflows = state.workflows.filter(x => x.id !== id); return { deleted: true, id }; }); }
 
   // ---------- 运行：快照（可续跑）+ 历史（JSONL，同一 run id 以最后一条为准） ----------
@@ -191,8 +201,9 @@ export class WorkflowStore {
   readRunState(runId) { return readJson(path.join(this.stateDir, safeName(runId) + '.json'), null); }
   appendRun(record) {
     fs.mkdirSync(this.directory, { recursive: true });
-    try { if (fs.statSync(this.runsFile).size > 4 * 1024 * 1024) this.compactRuns(); } catch {}
-    fs.appendFileSync(this.runsFile, JSON.stringify({ ...record, recordedAt: nowIso(this.now()) }) + '\n');
+    const line = JSON.stringify({ ...record, recordedAt: nowIso(this.now()) }) + '\n';
+    // hark-r5-runs-lock-20261129: append and compaction under one lock (no line lost to a concurrent compaction)
+    withFileLock(this.runsLockDir, () => { try { if (fs.statSync(this.runsFile).size > 4 * 1024 * 1024) this.compactRunsLocked(); } catch {} fs.appendFileSync(this.runsFile, line); });
     this.emit(); return record;
   }
   runs({ workflowId, limit = 200 } = {}) {
@@ -203,23 +214,28 @@ export class WorkflowStore {
     if (workflowId) list = list.filter(r => r.workflowId === workflowId);
     return list.sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || ''))).slice(0, limit);
   }
-  compactRuns(keep = 2000) {
+  get runsLockDir() { return this.mutexDir + '-runs'; }
+  compactRuns(keep = 2000) { fs.mkdirSync(this.directory, { recursive: true }); return withFileLock(this.runsLockDir, () => this.compactRunsLocked(keep)); }
+  compactRunsLocked(keep = 2000) {
     const list = this.runs({ limit: keep }).reverse();
     const tmp = this.runsFile + '.' + process.pid + '.tmp';
     fs.writeFileSync(tmp, list.map(r => JSON.stringify(r)).join('\n') + '\n'); fs.renameSync(tmp, this.runsFile);
   }
   /** 关闭或崩溃留下的 running / waiting 运行记为失败：interrupted（可从中断的步骤续跑）。 */
   recoverInterrupted(isAlive = () => false) {
+    let recovered = 0;
     for (const r of this.runs({ limit: 500 })) {
       if (!['running', 'waiting'].includes(r.status) || isAlive(r)) continue;
       const state = this.readRunState(r.id);
       if (state && ['running', 'waiting'].includes(state.status)) {
         for (const s of Object.values(state.steps || {})) if (['running', 'waiting'].includes(s.status)) Object.assign(s, { status: 'failed', error: 'OpenCode 在步骤结束前关闭或崩溃。', endedAt: nowIso(this.now()) });
-        Object.assign(state, { status: 'failed', reason: 'interrupted', detail: 'OpenCode 在运行结束前关闭或崩溃；可从中断的步骤续跑，已执行的副作用不会自动回滚。', endedAt: nowIso(this.now()) });
+        Object.assign(state, { status: 'failed', reason: 'interrupted', detail: 'OpenCode 在运行结束前关闭或崩溃；可从中断的步骤续跑（命令「OpenCode: 续跑工作流」，或 workflow_run 传 resume_run_id），已执行的副作用不会自动回滚。', endedAt: nowIso(this.now()) });
         this.saveRunState(state);
       }
       this.appendRun({ id: r.id, workflowId: r.workflowId, status: 'failed', reason: 'interrupted', endedAt: nowIso(this.now()) });
+      recovered++;
     }
+    return recovered;
   }
   /** 新运行（或从某一步续跑的运行）的初始快照。 */
   createRun(workflow, { inputs = {}, trigger = 'manual', resumeFrom = null } = {}) {
@@ -349,7 +365,7 @@ export const WORKFLOW_TOOL_DEFINITIONS = [
     expected_revision: { type: 'integer', description: '修改时可传 workflow_get 返回的 revision，防止覆盖别人的修改。' }
   }, required: ['name', 'folder', 'steps'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '保存工作流', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
   { name: 'workflow_delete', title: '删除工作流', description: '删除一个工作流（运行历史保留）。只在用户明确要求删除时调用。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: '工作流 ID 或名称。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '删除工作流', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
-  { name: 'workflow_run', title: '运行工作流', description: '在当前 OpenCode 窗口排队运行一个已保存的工作流（按其步骤执行，包含人工确认步骤时会等待用户在「工作流」页确认）。返回 run_id，用 workflow_status 查看进度。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'workflow_list 返回的 ID 或工作流名称。' }, inputs: { type: 'object', description: '输入参数，键为工作流定义的输入名。', additionalProperties: { type: 'string' } } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '运行工作流', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
+  { name: 'workflow_run', title: '运行工作流', description: '在当前 OpenCode 窗口排队运行一个已保存的工作流（按其步骤执行，包含人工确认步骤时会等待用户在「工作流」页确认）。返回 run_id，用 workflow_status 查看进度。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'workflow_list 返回的 ID 或工作流名称。' }, inputs: { type: 'object', description: '输入参数，键为工作流定义的输入名。', additionalProperties: { type: 'string' } }, resume_run_id: { type: 'string', description: '续跑：失败、取消或中断的运行 ID（workflow_status 可查）；从它中断的步骤（或 from_step）继续，之前已成功的步骤结果沿用，输入默认沿用原运行。' }, from_step: { type: 'string', description: '续跑时从哪个步骤 ID 开始；省略为原运行停下的步骤。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '运行工作流', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
   { name: 'workflow_status', title: '工作流运行状态', description: '读取一次工作流运行的状态、当前步骤、每一步的结果摘要；省略 run_id 时返回最近 10 次运行（只读）。', inputSchema: { type: 'object', properties: { run_id: { type: 'string', description: 'workflow_run 返回的 run_id。' } }, additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '工作流运行状态', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }
 ];
 export const WORKFLOW_TOOL_NAMES = new Set(WORKFLOW_TOOL_DEFINITIONS.map(t => t.name));
