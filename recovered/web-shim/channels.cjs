@@ -22,7 +22,8 @@ function createChannels(ctx) {
 	function uriToPath(u) {
 		if (!u) { throw new Error('missing uri'); }
 		if (typeof u === 'string') { return u; }
-		let p = decodeURIComponent(u.path || '');
+		let p = u.path || '';
+		try { p = decodeURIComponent(p); } catch { }
 		if (u.authority && u.scheme === 'file') { return '\\\\' + u.authority + p.replace(/\//g, '\\'); }
 		if (process.platform === 'win32') {
 			if (/^\/[a-zA-Z]:/.test(p)) { p = p.slice(1); }
@@ -110,11 +111,13 @@ function createChannels(ctx) {
 				case 'close': { const fd = fds.get(a[0]); fds.delete(a[0]); if (fd) { await fd.close(); } return; }
 				case 'read': {
 					const fd = fds.get(a[0]); const buf = Buffer.alloc(a[2]);
+					if (!fd) { throw Object.assign(new Error('bad file descriptor'), { code: 'ENOENT' }); }
 					const { bytesRead } = await fd.read(buf, 0, a[2], a[1]);
 					return [buf.subarray(0, bytesRead), bytesRead];
 				}
 				case 'write': {
 					const fd = fds.get(a[0]);
+					if (!fd) { throw Object.assign(new Error('bad file descriptor'), { code: 'ENOENT' }); }
 					const { bytesWritten } = await fd.write(a[2], a[3], a[4], a[1]);
 					return bytesWritten;
 				}
@@ -159,13 +162,14 @@ function createChannels(ctx) {
 		if (m === 'fileChange') {
 			const sid = Array.isArray(a) ? a[0] : a;
 			const ws = fcw(sid);
+			ws.emit = emit;
 			ws.set.emit = emit;
-			return () => { ws.set.dispose(); fileChangeWatchers.delete(sid); };
+			return () => { if (ws.emit === emit) { ws.disposed = true; ws.set.dispose(); fileChangeWatchers.delete(sid); } };
 		}
 		note('localFilesystem', 'event:' + m);
 	};
 	const fileChangeWatchers = new Map(); // DiskFileSystemProviderClient sessionId -> watches
-	const fcw = (sid) => { let w = fileChangeWatchers.get(sid); if (!w) { w = { reqs: new Map(), set: new WatchSet(() => { }) }; fileChangeWatchers.set(sid, w); } return w; };
+	const fcw = (sid) => { let w = fileChangeWatchers.get(sid); if (!w || w.disposed) { w = { reqs: new Map(), set: new WatchSet(() => { }), emit: null, disposed: false }; fileChangeWatchers.set(sid, w); } return w; };
 
 	H.storage = async (m, a) => {
 		switch (m) {

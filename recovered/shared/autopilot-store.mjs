@@ -342,6 +342,14 @@ export class AutopilotStore {
     const list = this.runs({ limit: keep }).reverse();
     const tmp = this.runsFile + '.' + process.pid + '.tmp';
     fs.writeFileSync(tmp, list.map(r => JSON.stringify(r)).join('\n') + '\n'); fs.renameSync(tmp, this.runsFile);
+    try {
+      const kept = new Set(list.map(r => String(r.id).replace(/[^a-zA-Z0-9_-]/g, '_') + '.json')), cutoff = this.now() - 3600000;
+      for (const f of fs.readdirSync(this.transcriptsDir)) {
+        if (!f.endsWith('.json') || kept.has(f)) continue;
+        const p = path.join(this.transcriptsDir, f);
+        if (fs.statSync(p).mtimeMs <= cutoff) fs.rmSync(p, { force: true });
+      }
+    } catch {}
   }
   /** Exclusive per-run claim: exactly one process can create the claim file for a key. */
   claim(key, owner) {

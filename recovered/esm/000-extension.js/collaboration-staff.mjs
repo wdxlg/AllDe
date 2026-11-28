@@ -148,6 +148,23 @@ export class StaffService {
     const data = this.store.read(); for (const task of data.tasks.filter(task => task.staff.runId === id)) this.workers?.stop(task.id);
     return this.store.mutate('staff-pause', current => { const run = this.run(current, id); run.phase = 'paused'; run.pauseReason = reason; run.version++; run.updatedAt = now(); return this.publicRun(run, current); });
   }
+  async deleteTeam(id, expectedVersion) {
+    if (this.grants.has(id)) fail('STAFF_TEAM_ACTIVE', '团队正在运行；请先暂停团队并等待执行结束再删除。');
+    return this.store.mutate('staff-delete', current => {
+      const run = this.run(current, id);
+      if (expectedVersion !== undefined && run.version !== expectedVersion) fail('STAFF_VERSION_CONFLICT', '团队版本已变化，请刷新后再删除。');
+      if (run.phase === 'active') fail('STAFF_TEAM_ACTIVE', '团队处于运行状态；请先暂停团队再删除。');
+      const rTasks = current.tasks.filter(task => task.staff?.runId === run.id);
+      if (rTasks.some(task => task.status === 'running' || task.owner || this.workers?.active.has(task.id))) fail('STAFF_EMPLOYEE_BUSY', '团队仍有运行中或未释放所有权的任务，不能直接删除。');
+      if (rTasks.some(task => hasUnknown(task))) fail('STAFF_OUTCOME_UNKNOWN', '团队存在未知副作用的任务，请先核对后再删除。');
+      if ((run.integrations || []).some(item => ['issued', 'unknown', 'partial'].includes(item?.state) && !item.reconciled)) fail('STAFF_INTEGRATION_UNRECONCILED', '团队存在未核对的整合记录，请先核对当前文件后再删除。');
+      const gone = new Set(rTasks.map(task => task.id));
+      current.runs = current.runs.filter(item => item.id !== run.id);
+      current.tasks = current.tasks.filter(task => !gone.has(task.id));
+      for (const task of current.tasks) if (Array.isArray(task.dependencies)) task.dependencies = task.dependencies.filter(dep => !gone.has(dep));
+      return { deleted: true, id: run.id, removedTasks: gone.size };
+    });
+  }
   async pauseAll(reason) { for (const id of [...this.grants.keys()]) await this.pause(id, reason).catch(error => this.parent.options.log?.(error.message)); }
   requireGrant(run, data) {
     this.parent.requireCollaboration(); if (run.phase !== 'active' || run.authorizationHost !== this.bootId || !this.grants.has(run.id)) fail('STAFF_AUTHORIZATION_REQUIRED', '团队未在本进程明确授权或已暂停；重启不自动产生模型费用。');

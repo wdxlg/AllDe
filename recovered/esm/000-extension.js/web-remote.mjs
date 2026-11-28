@@ -154,12 +154,19 @@ function ocWrParseCookies(header) {
   return out;
 }
 
-function ocWrClientIp(request) {
-  const cf = request.headers["cf-connecting-ip"];
-  if (typeof cf === "string" && cf.trim()) return cf.trim().slice(0, 64);
+function ocWrClientIp(request, tunnel) {
+  const remote = String(request.socket?.remoteAddress || "unknown");
+  if (!ocWrIsLoopbackAddress(remote)) return remote.slice(0, 64);
+  if (!tunnel || tunnel === "cloudflare" || tunnel === "cloudflare-named") {
+    const cf = request.headers["cf-connecting-ip"];
+    if (typeof cf === "string" && cf.trim() && (tunnel || request.headers["cf-ray"])) return cf.trim().slice(0, 64);
+  }
   const xff = request.headers["x-forwarded-for"];
-  if (typeof xff === "string" && xff.trim()) return xff.split(",")[0].trim().slice(0, 64);
-  return String(request.socket?.remoteAddress || "unknown");
+  if (typeof xff === "string" && xff.trim()) {
+    const parts = xff.split(",").map((s) => s.trim()).filter((s) => s && !ocWrIsLoopbackAddress(s));
+    if (parts.length) return parts[parts.length - 1].slice(0, 64);
+  }
+  return remote.slice(0, 64);
 }
 
 function ocWrIsLocalHost(request) {
@@ -1158,6 +1165,7 @@ function ocCreateWebRemoteCore(deps) {
   /* hark-web-tunnel-fix-20261129: 会话按它自己的隧道核对密码版本和访问账号；via 是请求/流所在的隧道（流在创建时记下），
      定时器里没有请求上下文，不能再拿“当前模式”去比，否则非当前模式那条隧道的聊天会被踢回登录页。 */
   function sessBad(s, via) {
+    if (s.local) return false;
     const own = s.tunnel || "";
     if (deps.tunnel && own !== (via !== void 0 ? via : deps.tunnel())) return true;
     if (own && deps.tunnelEnabled && deps.tunnelEnabled(own) === false) return true;
@@ -1169,6 +1177,7 @@ function ocCreateWebRemoteCore(deps) {
     if (!sid || !/^[A-Za-z0-9_-]{30,80}$/.test(sid)) return void 0;
     const s = sessions.get(sid);
     if (!s) return void 0;
+    if (s.local && !ocWrIsDirectLocal(request)) return void 0;
     const t = now();
     if (sessBad(s) || t - s.last > OC_WR_IDLE_MS || t - s.created > OC_WR_ABSOLUTE_MS) {
       sessions.delete(sid);
@@ -2547,7 +2556,7 @@ function ocCreateWebRemoteCore(deps) {
     if (p === "/web/api/webviews" || p.startsWith("/web/api/webviews/")) return apiWebviews(request, response, url2, method);
     if (p === "/web/api/bridge" || p.startsWith("/web/api/bridge/")) return apiBridge(request, response, url2, method);
     if (p === "/web/api/asr/loopback" && method === "POST") {
-      checkCsrf(request2);
+      checkCsrf(request);
       const ocLbHttp = process.getBuiltinModule ? process.getBuiltinModule("node:http") : require("node:http");
       const lbBase = String(process.env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
       const lb = await new Promise((resolve3, reject) => {
@@ -2562,14 +2571,14 @@ function ocCreateWebRemoteCore(deps) {
       return sendJson(response, 200, lb);
     }
     if (p === "/web/api/asr" && method === "POST") {
-      checkCsrf(request2);
+      checkCsrf(request);
       const ocAsrHttp = process.getBuiltinModule ? process.getBuiltinModule("node:http") : require("node:http");
       const ocAsrHttps = process.getBuiltinModule ? process.getBuiltinModule("node:https") : require("node:https");
       const audio = await new Promise((resolve3, reject) => {
         let total = 0; const chunks = [];
-        request2.on("data", (c) => { total += c.length; if (total > 25 * 1024 * 1024) { reject(new OcWrHttpError(413, "录音太长了。")); request2.destroy(); return; } chunks.push(c); });
-        request2.on("end", () => resolve3(Buffer.concat(chunks)));
-        request2.on("error", reject);
+        request.on("data", (c) => { total += c.length; if (total > 25 * 1024 * 1024) { reject(new OcWrHttpError(413, "录音太长了。")); request.destroy(); return; } chunks.push(c); });
+        request.on("end", () => resolve3(Buffer.concat(chunks)));
+        request.on("error", reject);
       });
       if (!audio.length) throw new OcWrHttpError(400, "没有收到录音。");
       const env = process.env;
@@ -2578,7 +2587,7 @@ function ocCreateWebRemoteCore(deps) {
       const qSource = ["mic", "mix", "system"].includes(qp("source")) ? qp("source") : "mic";
       const qLoop = qp("loop").replace(/[^a-f0-9]/g, "");
       const base = String(env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
-      const ctype = String(request2.headers["content-type"] || "audio/webm").split(";")[0].trim().toLowerCase();
+      const ctype = String(request.headers["content-type"] || "audio/webm").split(";")[0].trim().toLowerCase();
       const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") || ctype.includes("m4a") ? "m4a" : ctype.includes("wav") ? "wav" : ctype.includes("mpeg") ? "mp3" : "webm";
       const boundary = "----ocasr" + ocWrCrypto.randomBytes(12).toString("hex");
       const field = (name, value) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, "utf8");
@@ -2605,7 +2614,7 @@ function ocCreateWebRemoteCore(deps) {
         req.on("error", (e) => reject(new OcWrHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e) + "。语音服务首次使用会自动准备（下载组件和模型），请稍后再试；日志在 %LOCALAPPDATA%\\OpenCode\\hark-asr\\asr.log。")));
         req.end(body);
       });
-      log3(`asr ${audio.length} bytes (${qSource}) -> ${text.length} chars`);
+      log(`asr ${audio.length} bytes (${qSource}) -> ${text.length} chars`);
       return sendJson(response, 200, { text: text.trim() });
     }
     if (p === "/web/api/me" && method === "GET") {
@@ -3839,8 +3848,9 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     const h = {};
     for (const [k, v] of Object.entries(request.headers)) if (!/^x-oc-(proxy|client-ip|tunnel)$/i.test(k)) h[k] = v;
     h["x-oc-proxy"] = String(readCfg().token || "");
-    try { const t = typeof tunnelOf === "function" ? tunnelOf() : ""; if (t) h["x-oc-tunnel"] = t; } catch {} // hark-web-per-tunnel-20261128
-    h["x-oc-client-ip"] = ocWrClientIp(request);
+    let curTunnel = "";
+    try { curTunnel = typeof tunnelOf === "function" ? String(tunnelOf() || "") : ""; if (curTunnel) h["x-oc-tunnel"] = curTunnel; } catch {} // hark-web-per-tunnel-20261128
+    h["x-oc-client-ip"] = ocWrClientIp(request, curTunnel);
     if (!h["x-forwarded-for"]) h["x-forwarded-for"] = String(request.socket?.remoteAddress || "unknown");
     if (!h["x-forwarded-proto"]) h["x-forwarded-proto"] = request.socket?.encrypted ? "https" : "http";
     return h;
@@ -3914,7 +3924,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
       response.writeHead(r.statusCode || 502, r.headers); r.pipe(response);
     });
     pr.on("error", (e) => { ready = false; if (!response.headersSent) { response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" }); } response.end("web-shim unavailable: " + e.message); });
-    hostNow = String(request.headers.host || ""); track(request.socket, pr); // the request itself, not its (possibly pooled) upstream socket
+    const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(request.socket, pr, false, { host: reqHost, tunnel: tunnelNow() }); // the request itself, not its (possibly pooled) upstream socket
     request.pipe(pr);
   }
   return {
@@ -3966,7 +3976,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
       });
       up.setNoDelay(true); socket.setNoDelay?.(true);
       up.on("error", () => socket.destroy()); up.on("close", () => socket.destroy()); socket.on("close", () => up.destroy());
-      hostNow = String(request.headers.host || ""); track(socket, up, true);
+      const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(socket, up, true, { host: reqHost, tunnel: tunnelNow() });
       return true;
     },
     dropTunnel,

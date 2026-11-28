@@ -22,7 +22,7 @@ const IDLE_MS = 7 * 24 * 3600 * 1000;
 const norm = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 function safeEqual(a, b) { const x = Buffer.from(sha(String(a))), y = Buffer.from(sha(String(b))); return crypto.timingSafeEqual(x, y); }
-function parseCookies(h) { const o = {}; for (const p of String(h || '').split(';')) { const i = p.indexOf('='); if (i > 0) { o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); } } return o; }
+function parseCookies(h) { const o = {}; for (const p of String(h || '').split(';')) { const i = p.indexOf('='); if (i > 0) { const k = p.slice(0, i).trim(), v = p.slice(i + 1).trim(); try { o[k] = decodeURIComponent(v); } catch { o[k] = v; } } } return o; }
 const LOOP_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 function hostName(h) { h = String(h || '').toLowerCase(); if (h.startsWith('[')) { return h.slice(0, h.indexOf(']') + 1); } return h.split(':')[0]; }
 function isLoopbackAddr(a) { a = String(a || ''); return a === '::1' || a.startsWith('127.') || a.startsWith('::ffff:127.'); }

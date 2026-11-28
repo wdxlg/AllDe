@@ -543,8 +543,11 @@ function sendWorkbench(req, res, file) {
 		res.end(req.method === 'HEAD' ? undefined : body);
 	});
 }
+function safeDecodeUri(s) { try { return decodeURIComponent(s); } catch { return null; } }
 function serveApp(req, res, rel) {
-	rel = decodeURIComponent(rel).replace(/\\/g, '/');
+	const dec = safeDecodeUri(rel);
+	if (dec === null || dec.includes('\0')) { res.writeHead(400); return res.end('bad path'); }
+	rel = dec.replace(/\\/g, '/');
 	const m = /^(?:out\/\.\.\/)?node_modules(?:\.asar)?\/(.*)$/.exec(path.posix.normalize(rel));
 	if (m) {
 		const ent = asar.read(m[1]);
@@ -589,7 +592,9 @@ function webviewIndexHtml(file, remote) {
 	return html;
 }
 function serveWebview(req, res, rel, remote) {
-	const f = path.join(WEBVIEW_PRE, decodeURIComponent(rel));
+	const dec = safeDecodeUri(rel);
+	if (dec === null || dec.includes('\0')) { res.writeHead(400); return res.end('bad path'); }
+	const f = path.join(WEBVIEW_PRE, dec);
 	if (!within(WEBVIEW_PRE, f)) { res.writeHead(403); return res.end(); }
 	if (path.basename(f) === 'index.html') {
 		let html; try { html = webviewIndexHtml(f, !!remote); } catch { res.writeHead(404); return res.end('not found'); }
@@ -703,7 +708,8 @@ function handle(req, res) {
 	if (p.startsWith('/__webview/')) { return serveWebview(req, res, p.slice(11)); }
 	if (p.startsWith('/__vscode-file/')) {
 		// rewritten vscode-file://vscode-app/<abs path> (only files of the app build)
-		let f = decodeURIComponent(p.slice('/__vscode-file/'.length));
+		let f = safeDecodeUri(p.slice('/__vscode-file/'.length));
+		if (f === null || f.includes('\0')) { res.writeHead(400); return res.end('bad path'); }
 		if (/^[a-zA-Z]:/.test(f)) { f = f.replace(/\//g, '\\'); } else if (process.platform !== 'win32') { f = '/' + f; }
 		if (!within(APP, f)) { log('403 vscode-file outside app: ' + f); res.writeHead(403); return res.end(); }
 		return serveApp(req, res, f.slice(path.resolve(APP).length).replace(/^[\\/]+/, '').split('\\').join('/'));
@@ -727,7 +733,7 @@ function proxyHeaders(rawHeaders) {
 	for (let i = 0; i < rawHeaders.length; i += 2) {
 		const k = rawHeaders[i], v = rawHeaders[i + 1];
 		if (/^cookie$/i.test(k)) { cookie += (cookie ? '; ' : '') + v; continue; }
-		if (/^x-oc-(proxy|client-ip)$/i.test(k)) { continue; }
+		if (/^x-oc-(proxy|client-ip|tunnel)$/i.test(k)) { continue; }
 		h[k] = v;
 	}
 	h.Cookie = (cookie ? cookie + '; ' : '') + 'vscode-tkn=' + SERVER_TOKEN;

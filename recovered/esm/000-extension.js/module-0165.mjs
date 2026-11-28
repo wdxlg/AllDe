@@ -1783,7 +1783,11 @@ var TerminalCommandManager = class {
     const startOffset = actualOffset + lead;
     if (lead) available = available.subarray(lead);
     let slice = available.subarray(0, limit);
-    if (slice.length < available.length) { const whole = ocUtf8CompleteLength(slice); if (whole > 0) slice = slice.subarray(0, whole); }
+    if (slice.length < available.length) {
+      const whole = ocUtf8CompleteLength(slice);
+      if (whole > 0) slice = slice.subarray(0, whole);
+      else { const b0 = available[0], need = b0 >= 0xF0 ? 4 : b0 >= 0xE0 ? 3 : b0 >= 0xC0 ? 2 : 1; slice = available.length >= need ? available.subarray(0, need) : (state.status === "running" ? available.subarray(0, 0) : slice); }
+    }
     else if (state.status === "running") slice = slice.subarray(0, ocUtf8CompleteLength(slice)); // the rest of that character is still being written
     const nextOffset = startOffset + slice.length;
     state.ocReadUpTo = Math.max(state.ocReadUpTo ?? 0, nextOffset); /*meow:readupto*/

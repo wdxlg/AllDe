@@ -67,6 +67,14 @@ export function readJson(file, fallback) {
    两个进程同时进入临界区。现在：接管要先拿到一把短暂的「接管锁」（mkdir 原子），拿到后重新检查锁目录仍然过期（mtime 与 owner
    令牌都没变）才删除；释放时只删自己令牌的锁（持有太久被别人接管时不误删别人的锁）。 */
 function readLockOwner(lockDir) { try { return fs.readFileSync(path.join(lockDir, 'owner'), 'utf8'); } catch { return null; } }
+function lockPidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; } }
+function lockHeldByLiveOther(owner, ageMs, staleMs) {
+  const m = typeof owner === 'string' ? /^(\d+):/.exec(owner.trim()) : null;
+  if (!m) return false;
+  const pid = Number(m[1]);
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  return ageMs < Math.max(staleMs * 20, 300000) && lockPidAlive(pid);
+}
 function takeStaleLock(lockDir, staleMs) {
   const guard = lockDir + '.takeover';
   try { fs.mkdirSync(guard); }
@@ -77,8 +85,10 @@ function takeStaleLock(lockDir, staleMs) {
   }
   try {
     let st; try { st = fs.statSync(lockDir); } catch { return true; } // already gone: just retry mkdir
-    if (Date.now() - st.mtimeMs <= staleMs) return false; // someone took it over (fresh lock) meanwhile
+    const ageMs = Date.now() - st.mtimeMs;
+    if (ageMs <= staleMs) return false; // someone took it over (fresh lock) meanwhile
     const owner = readLockOwner(lockDir);
+    if (lockHeldByLiveOther(owner, ageMs, staleMs)) return false; // slow write by a live process: do not steal
     const parked = lockDir + '.stale-' + process.pid + '-' + crypto.randomBytes(4).toString('hex');
     try { fs.renameSync(lockDir, parked); } catch { return false; }
     // the parked directory must still be the stale lock we inspected; if not, put it back
@@ -103,8 +113,9 @@ export function withFileLock(lockDir, fn, { timeoutMs = 8000, staleMs = 15000 } 
       sleepSync(30);
     }
   }
-  try { try { fs.writeFileSync(path.join(lockDir, 'owner'), token); } catch {} return fn(); }
-  finally { try { const cur = readLockOwner(lockDir); if (cur === null || cur === token) fs.rmSync(lockDir, { recursive: true, force: true }); } catch {} }
+  let wroteOwner = false;
+  try { try { fs.writeFileSync(path.join(lockDir, 'owner'), token); wroteOwner = true; } catch {} return fn(); }
+  finally { try { const cur = readLockOwner(lockDir); if (cur === token || (!wroteOwner && cur === null)) fs.rmSync(lockDir, { recursive: true, force: true }); } catch {} }
 }
 
 function emptyBoard() { return { version: 1, revision: 0, projects: [], items: [] }; }

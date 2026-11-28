@@ -34,7 +34,10 @@ function valid(data, before = null) {
  *  Only finished history is dropped: oldest completed teams (with their tasks) that hold no ownership, no unknown side
  *  effects and no unreconciled integration; unread messages are kept as long as possible (capCollaborationState). */
 const STAFF_LIMITS = { runs: 100, tasks: 500, messages: 1000, events: 200 };
-function staffRunRemovable(data, run) {
+function staffRunRemovable(data, run, allowEmptyDraft = false) {
+  if (allowEmptyDraft && run?.phase === 'draft') {
+    return !(run.integrations || []).length && !data.tasks.some(task => task.staff?.runId === run.id);
+  }
   if (run?.phase !== 'completed') return false;
   if ((run.integrations || []).some(item => ['issued', 'unknown', 'partial'].includes(item?.state) && !item.reconciled)) return false;
   return !data.tasks.some(task => task.staff?.runId === run.id && (task.owner || task.status === 'running' || task.status === 'queued' || (task.attempts || []).some(attempt => (attempt?.operations || []).some(op => op?.state === 'issued' || op?.state === 'unknown'))));
@@ -46,7 +49,8 @@ export function capStaffState(data) {
   if (!Array.isArray(data.runs) || !Array.isArray(data.tasks)) return data;
   const stamp = run => Date.parse(run.updatedAt || run.createdAt || '') || 0;
   while (data.runs.length > STAFF_LIMITS.runs || data.tasks.length > STAFF_LIMITS.tasks) {
-    const victim = data.runs.filter(run => staffRunRemovable(data, run)).sort((a, b) => stamp(a) - stamp(b))[0];
+    const victim = (data.runs.filter(run => staffRunRemovable(data, run, false)).sort((a, b) => stamp(a) - stamp(b))[0])
+      || (data.runs.length > STAFF_LIMITS.runs ? data.runs.filter(run => staffRunRemovable(data, run, true)).sort((a, b) => stamp(a) - stamp(b))[0] : null);
     if (!victim) break;
     data.runs = data.runs.filter(run => run !== victim);
     const gone = new Set(data.tasks.filter(task => task.staff?.runId === victim.id).map(task => task.id));

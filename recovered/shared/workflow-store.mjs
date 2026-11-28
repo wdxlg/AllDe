@@ -220,6 +220,17 @@ export class WorkflowStore {
     const list = this.runs({ limit: keep }).reverse();
     const tmp = this.runsFile + '.' + process.pid + '.tmp';
     fs.writeFileSync(tmp, list.map(r => JSON.stringify(r)).join('\n') + '\n'); fs.renameSync(tmp, this.runsFile);
+    try {
+      const kept = new Set(list.map(r => safeName(r.id) + '.json')), cutoff = this.now() - 3600000;
+      for (const f of fs.readdirSync(this.stateDir)) {
+        if (!f.endsWith('.json') || kept.has(f)) continue;
+        const p = path.join(this.stateDir, f);
+        if (fs.statSync(p).mtimeMs > cutoff) continue;
+        const st = readJson(p, null);
+        if (st && ['running', 'waiting'].includes(st.status)) continue;
+        fs.rmSync(p, { force: true });
+      }
+    } catch {}
   }
   /** 关闭或崩溃留下的 running / waiting 运行记为失败：interrupted（可从中断的步骤续跑）。 */
   recoverInterrupted(isAlive = () => false) {
@@ -249,7 +260,13 @@ export class WorkflowStore {
       if (i.required && !String(v ?? '').trim()) fail('WORKFLOW_INPUT_REQUIRED', `缺少必填输入：${i.label || i.name}`);
       values[i.name] = v ?? '';
     }
-    for (const [k, v] of Object.entries(inputs || {})) if (!(k in values) && INPUT_NAME.test(k)) values[k] = String(v ?? '');
+    let extraCount = 0;
+    for (const [k, v] of Object.entries(inputs || {})) {
+      if (!(k in values) && INPUT_NAME.test(k) && v !== undefined && v !== null) {
+        if (++extraCount > 64) break;
+        values[k] = String(v).slice(0, 8000);
+      }
+    }
     let steps = {}, cursor = workflow.steps[0].id, resumedFrom = null;
     if (prev) {
       const from = resumeFrom.stepId || prev.cursor; if (!from || !workflow.steps.some(s => s.id === from)) fail('WORKFLOW_STEP_UNKNOWN', `步骤 ${from} 不存在（工作流可能已修改）。`);

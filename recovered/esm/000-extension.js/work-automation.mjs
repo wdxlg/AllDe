@@ -239,18 +239,25 @@ export function registerWorkAndAutomations(context, bridge, output) {
     return models[0];
   }
   function toolAllowed(name) {
-    if (BLOCKED_TOOLS.has(name) || name.startsWith('ext__')) return false;
-    if (service.hasTool?.(name)) return AUTOMATION_TOOLS_ALLOWED.has(name) || name.startsWith('bridge_memory_') || WORK_TOOL_NAMES.has(name);
+    const raw = String(name || '');
+    if (!raw || BLOCKED_TOOLS.has(raw) || raw.startsWith('ext__')) return false;
+    const tail = raw.split('__').pop();
+    const mcpStripped = tail.startsWith('mcp_') ? tail.replace(/^mcp_[^_]+_/, '') : tail;
+    for (const cand of [tail, mcpStripped]) {
+      if (BLOCKED_TOOLS.has(cand) || AUTOPILOT_TOOL_NAMES.has(cand)) return false;
+      if (service.hasTool?.(cand) && !(AUTOMATION_TOOLS_ALLOWED.has(cand) || cand.startsWith('bridge_memory_') || WORK_TOOL_NAMES.has(cand))) return false;
+    }
     return true;
   }
   /* hark-batch-filter-r3-20261129: 过滤要看穿 bridge_batch——批量调用里的每个内层调用（可再嵌套 bridge_batch）都按同一规则检查，
      自动化 / 工作流运行工具一律拒绝，否则模型能用 bridge_batch 包一层 automation_run_now / workflow_run 让自己触发自己。返回拒绝原因或 null。 */
   function toolCallBlocked(name, args, depth = 0) {
-    const n = String(name || ''), bare = n.split('__').pop();
+    const n = String(name || ''), seg = n.split('__').pop(), mcpTail = seg.startsWith('mcp_') ? seg.replace(/^mcp_[^_]+_/, '') : seg;
+    const bare = (AUTOPILOT_TOOL_NAMES.has(mcpTail) || WORKFLOW_TOOL_NAMES.has(mcpTail) || mcpTail === 'bridge_batch' || !toolAllowed(mcpTail)) ? mcpTail : seg;
     if (!n) return '缺少工具名';
     if (depth > 4) return 'bridge_batch 嵌套层数过多';
     if (AUTOPILOT_TOOL_NAMES.has(n) || AUTOPILOT_TOOL_NAMES.has(bare)) return `不能调用自动化工具 ${n}（避免自己触发自己）`;
-    if (WORKFLOW_TOOL_NAMES.has(n) || WORKFLOW_TOOL_NAMES.has(bare)) { if (bare === 'workflow_run' || bare === 'workflow_save' || bare === 'workflow_delete' || depth > 0 || !toolAllowed(n)) return `不能调用工作流工具 ${n}（避免递归触发）`; }
+    if (WORKFLOW_TOOL_NAMES.has(n) || WORKFLOW_TOOL_NAMES.has(bare)) { if (bare === 'workflow_run' || bare === 'workflow_save' || bare === 'workflow_delete' || depth > 0 || !toolAllowed(n) || !toolAllowed(bare)) return `不能调用工作流工具 ${n}（避免递归触发）`; }
     if (!toolAllowed(n) || !toolAllowed(bare)) return `运行中不可用的工具：${n}`;
     if (bare === 'bridge_batch') {
       const calls = Array.isArray(args?.calls) ? args.calls : [];
@@ -353,7 +360,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     } finally {
       clearTimeout(timer); activeRuns.delete(run.id); runnerOwners.delete(owner);
       try { if (chatTask) bridge.finishNativeChatTask(owner, chatTask.id, chatTask.revision, status === 'ok'); } catch {}
-      try { service.nativeAssignments?.delete(owner); service.connections?.delete(owner); } catch {}
+      try { service.disconnect?.(owner); service.nativeAssignments?.delete(owner); service.connections?.delete(owner); } catch {}
       cts.dispose();
     }
     if (item) {
@@ -383,10 +390,10 @@ export function registerWorkAndAutomations(context, bridge, output) {
   // ---------------- workflows ----------------
   const sleep = (ms, signal) => new Promise(resolve => { const t = setTimeout(resolve, ms); signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true }); });
   const resultText = result => (result?.content || []).filter(c => c?.type === 'text').map(c => c.text).join('\n');
-  function parseCommand(result) {
+  function parseCommand(result, defaultStatus) {
     const sc = result?.structuredContent || {}, t = resultText(result);
     const pick = (key, re) => sc[key] !== undefined && sc[key] !== null ? sc[key] : (re.exec(t)?.[1] ?? null);
-    const status = String(pick('status', /^status: (\w+)/m) || (result?.isError ? 'failed' : 'completed'));
+    const status = String(pick('status', /^status: (\w+)/m) || (result?.isError ? 'failed' : (defaultStatus || 'completed')));
     const exitRaw = pick('exit_code', /^exit_code: (-?\d+)/m), commandId = pick('command_id', /^command_id: (cmd_[A-Za-z0-9]+)/m);
     const start = Number(pick('output_start_offset', /^output_start_offset: (\d+)/m) || 0);
     const body = typeof sc.output === 'string' ? sc.output : (/--- OUTPUT BEGIN ---\n?([\s\S]*?)\n?--- OUTPUT END ---/.exec(t)?.[1] ?? t);
@@ -493,7 +500,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
         const readMore = async () => {
           for (let page = 0; page < 4096; page++) {
             let next;
-            try { next = parseCommand(await dispatch('get_command_output', { command_id: commandId, offset, max_bytes: 131072 }, signal)); } catch (error) { if (signal.aborted) throw error; return; }
+            try { next = parseCommand(await dispatch('get_command_output', { command_id: commandId, offset, max_bytes: 131072 }, signal), 'running'); } catch (error) { if (signal.aborted) throw error; return; }
             if (!next.commandId && next.isError) return;
             if (next.start > offset) lost = true;
             add(next.body); gotAny = true;
@@ -518,10 +525,11 @@ export function registerWorkAndAutomations(context, bridge, output) {
         return { output, exitCode: r.exitCode ?? (r.status === 'completed' ? 0 : 1), meta: { commandId, status: r.status } };
       },
       tool: async (step, name, args, { signal }) => {
-        if (name === 'bridge_ask_user') throw new Error('工作流中不能使用 bridge_ask_user；请改用「人工确认」步骤。');
-        if (WORKFLOW_TOOL_NAMES.has(name)) throw new Error('工作流步骤不能再调用工作流工具（避免递归）。');
+        const bareName = String(name || '').split('__').pop().replace(/^mcp_[^_]+_/, '');
+        if (name === 'bridge_ask_user' || bareName === 'bridge_ask_user') throw new Error('工作流中不能使用 bridge_ask_user；请改用「人工确认」步骤。');
+        if (WORKFLOW_TOOL_NAMES.has(name) || WORKFLOW_TOOL_NAMES.has(bareName)) throw new Error('工作流步骤不能再调用工作流工具（避免递归）。');
         /* hark-tool-filter-20261129: 工具步骤和 AI 步骤走同一套过滤；自动化工具（如 automation_run_now）会让工作流自己触发自己，无限循环 */
-        if (AUTOPILOT_TOOL_NAMES.has(name)) throw new Error('工作流步骤不能调用自动化工具（避免自己触发自己）。');
+        if (AUTOPILOT_TOOL_NAMES.has(name) || AUTOPILOT_TOOL_NAMES.has(bareName)) throw new Error('工作流步骤不能调用自动化工具（避免自己触发自己）。');
         if (!toolAllowed(name)) throw new Error(`工作流运行中不可用的工具：${name}`);
         { const why = toolCallBlocked(name, args); if (why) throw new Error('工作流步骤：' + why); }
         await ensureSession();
@@ -556,9 +564,9 @@ export function registerWorkAndAutomations(context, bridge, output) {
       } catch (error) {
         Object.assign(run, { status: 'failed', reason: 'error', detail: str(error?.message || error), endedAt: nowIso() }); flows.saveRunState(run);
       } finally {
-        activeFlows.delete(run.id); approvals.delete(run.id); runnerOwners.delete(owner);
+        activeFlows.delete(run.id); if (approvals.delete(run.id)) updateApprovalStatus(); runnerOwners.delete(owner);
         try { if (session) bridge.finishNativeChatTask(owner, session.chatTask.id, session.chatTask.revision, run.status === 'ok'); } catch {}
-        try { service.nativeAssignments?.delete(owner); service.connections?.delete(owner); } catch {}
+        try { service.disconnect?.(owner); service.nativeAssignments?.delete(owner); service.connections?.delete(owner); } catch {}
       }
       flows.appendRun({ id: run.id, workflowId: w.id, workflowName: w.name, status: run.status, reason: run.reason || null, detail: run.detail || null, endedAt: run.endedAt || nowIso(), chatTaskId: run.chatTaskId || null, currentStep: run.status === 'ok' ? null : run.cursor });
       log(`工作流运行 ${run.id}（${w.name}）结束：${run.status}${run.reason ? ' / ' + run.reason : ''}`);
@@ -657,13 +665,24 @@ export function registerWorkAndAutomations(context, bridge, output) {
       finally { try { store.queueRemove(pk); } catch {} }
     });
   }
+  function instanceStillAlive(instId, pid, stampIso) {
+    if (!pid || pid === process.pid || !pidAlive(pid)) return false;
+    if (!instId) return true;
+    try {
+      const rec = JSON.parse(fs.readFileSync(path.join(instancesDir, instId + '.json'), 'utf8'));
+      return rec.pid === pid && Date.now() - Date.parse(rec.heartbeatAt) <= INSTANCE_FRESH_MS;
+    } catch {
+      const ts = stampIso ? Date.parse(stampIso) : NaN;
+      return Number.isFinite(ts) ? Date.now() - ts <= INSTANCE_FRESH_MS : false;
+    }
+  }
   function recoverQueued() {
     let items = []; try { items = store.queueList(); } catch (error) { log('读取排队记录失败：' + error.message); return 0; }
     let n = 0;
     for (const q of items) {
       if (pendingScheduled.has(q.key)) continue;
       if (q.instanceId === instanceId) continue; // ours: still waiting in this window's queue or running right now
-      if (q.pid && q.pid !== process.pid && pidAlive(q.pid)) continue; // another live window still owns it
+      if (instanceStillAlive(q.instanceId, q.pid, q.recoveredAt || q.queuedAt)) continue; // another live window still owns it (verified via instance heartbeat against PID reuse)
       if (q.state === 'started') { log(`上次关闭/崩溃时正在执行的定时运行 ${q.key} 不会自动重放（副作用未知）。`); try { store.queueRemove(q.key); } catch {} continue; }
       const a = store.list().find(x => x.id === q.automationId);
       if (!a || !Number.isFinite(q.plannedMs)) { try { store.queueRemove(q.key); } catch {} continue; }
@@ -689,10 +708,10 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const info = installInfo();
     if (info && process.platform === 'win32') { try { scheduler.writePointer(info); } catch (error) { log('pointer.json 写入失败：' + error.message); } }
     heartbeatInstance();
-    try { const n = flows.recoverInterrupted(r => activeFlows.has(r.id) || (r.pid && r.pid !== process.pid && pidAlive(r.pid))); if (n > 0 && !headless) void vscode.window.showInformationMessage(`有 ${n} 个工作流运行因 OpenCode 关闭而中断，可以从中断的步骤续跑。`, '续跑…').then(a => { if (a) void pickResume(true); }); } catch (error) { log('工作流中断恢复失败：' + error.message); }
+    try { const n = flows.recoverInterrupted(r => activeFlows.has(r.id) || instanceStillAlive(r.instanceId, r.pid, r.startedAt)); if (n > 0 && !headless) void vscode.window.showInformationMessage(`有 ${n} 个工作流运行因 OpenCode 关闭而中断，可以从中断的步骤续跑。`, '续跑…').then(a => { if (a) void pickResume(true); }); } catch (error) { log('工作流中断恢复失败：' + error.message); }
     holder = store.acquireLock(instanceId, { headless, version: vscode.version });
     if (holder) {
-      store.recoverInterrupted(r => activeRuns.has(r.id) || (r.pid && r.pid !== process.pid && pidAlive(r.pid) && Date.now() - Date.parse(r.startedAt) < ((r.timeoutMinutes || 20) + 10) * 60000));
+      store.recoverInterrupted(r => activeRuns.has(r.id) || (instanceStillAlive(r.instanceId, r.pid, r.startedAt) && Date.now() - Date.parse(r.startedAt) < ((r.timeoutMinutes || 20) + 10) * 60000));
       store.pruneClaims();
       recoverQueued();
     }
