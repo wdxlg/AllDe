@@ -156,7 +156,7 @@ const COLLABORATION_TOOLS = new Set(['bridge_join_collaboration',...META_TASK_TO
 /* hark-trim: 「工作」看板与多模型协作 / 员工团队工具只对外部连进来的 AI 隐藏；OpenCode 内协作页派给模型的任务照常用。 */
 export const EXTERNAL_HIDDEN_TOOLS = new Set([...WORK_TOOL_NAMES, ...COLLABORATION_TOOLS, 'bridge_leave_collaboration', 'bridge_join_collaboration']);
 const COLLABORATION_MUTATIONS = new Set(['roles','agents','tasks','native-review-policy','executions','messages','task-categories']);
-const DEFAULT_TEXT = '默认只生成；没有用户明确授权，不运行测试，不启停已有实例，不安装依赖，不发送或提交。先建立任务卡，读取相关 Skills 正文；脚本先审阅。只处理当前任务授权范围，如实区分源码更新、编译和功能验证。';
+const DEFAULT_TEXT = '默认只生成；没有用户明确授权，不运行测试，不启停已有实例，不安装依赖，不发送或提交。调用 start 后先建立任务卡，再读取相关 Skills 正文；脚本先审阅。只处理当前任务授权范围，如实区分源码更新、编译和功能验证。';
 const clone = value => structuredClone(value);
 const canonical = value => {
   let input=requiredText(value,4096);
