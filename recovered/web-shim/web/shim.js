@@ -282,21 +282,82 @@
 	const fire = (ch, ...a) => { for (const f of [...(listeners.get(ch) || [])]) { try { f({ sender: undefined, ports: [] }, ...a); } catch (e) { console.error('[web-shim] listener', ch, e); } } };
 	const wsUrl = (kind) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/__ipc?kind=${encodeURIComponent(kind)}`;
 	let mainWs = null; const mainQueue = [];
-	// hark-web-reconnect-r3-20261129: the main IPC socket reconnects with backoff when the tunnel / proxy drops it, instead of
-	// leaving the page dead. On reconnect the initial context message, the still-active listen subscriptions and the calls
-	// still waiting for an answer are replayed, and the server's second Initialize is swallowed, so the workbench never
-	// notices. If the session was revoked (tunnel turned off / password changed) the page goes to the sign-in page.
-	let mainCtx = null, mainOpened = false, mainClosing = false, mainRetry = 0, mainTimer = 0;
-	const mainListens = new Map(), mainCalls = new Map();
-	// header = [type, id, ...]: read just the two leading ints (array tag 4, int tag 6, VQL values) without decoding the body
-	const hdrOf = (u8) => { try { let o = 2; const vq = () => { let v = 0; for (let n = 0; n < 35; n += 7) { const x = u8[o++]; v |= (x & 0x7f) << n; if (!(x & 0x80)) { return v; } } throw 0; }; if (u8[0] !== 4 || u8[o++] !== 6) { return null; } const t = vq(); if (u8[o++] !== 6) { return null; } return [t, vq()]; } catch { return null; } };
+	// hark-web-reconnect-r3-20261129 / hark-web-r4-20261129: the main IPC socket reconnects with backoff when the tunnel / proxy
+	// drops it. On reconnect: the initial context message, the active listen subscriptions and the active file watches
+	// (localFilesystem watch / universal watcher) are sent again, so file changes keep arriving; only idempotent reads that were
+	// still waiting are re-sent. A write / delete / rename / other call that may or may not have run is never re-sent: it fails
+	// with "result unknown" so nothing is done twice. A file read stream cut by the drop ends with an error. If the session was
+	// revoked (close code 4401, or /__shim/session answers 401/403) the page stops reconnecting and goes to the sign-in page.
+	/* ipc-replay:begin */
+	const ipcReplay = (function () {
+		const te = new TextEncoder(), td = new TextDecoder();
+		// header of a VS Code IPC message ([type, id, channel?, name?]) without decoding the body; null if not a request header
+		function header(u8) {
+			try {
+				let o = 0;
+				const vq = () => { let v = 0; for (let n = 0; n < 35; n += 7) { const x = u8[o++]; if (x === undefined) { throw 0; } v |= (x & 0x7f) << n; if (!(x & 0x80)) { return v >>> 0; } } throw 0; };
+				if (u8[o++] !== 4) { return null; }
+				const n = vq(), out = [];
+				for (let i = 0; i < n && i < 4; i++) {
+					const t = u8[o++];
+					if (t === 6) { out.push(vq()); } else if (t === 1) { const l = vq(); if (o + l > u8.length) { return null; } out.push(td.decode(u8.subarray(o, o + l))); o += l; } else if (t === 0) { out.push(undefined); } else { return null; }
+				}
+				return { h: out, end: n <= 4 ? o : -1 };
+			} catch { return null; }
+		}
+		// reads that can safely run twice (anything else might have changed something already)
+		const READS = {
+			localFilesystem: /^(stat|readdir|readFile|realpath|watch|unwatch)$/,
+			watcher: /^(watch|stop|setVerboseLogging)$/
+		};
+		const GENERIC_READ = /^(get|read|list|has|is|resolve|stat|exists|lookup|query|find|search|fetch)([A-Z_]|$)/;
+		function replayable(ch, name) {
+			if (typeof ch !== 'string' || typeof name !== 'string') { return false; }
+			if (READS[ch]) { return READS[ch].test(name); }
+			return GENERIC_READ.test(name);
+		}
+		function vqlW(out, n) { do { let b = n & 0x7f; n = n >>> 7; if (n) { b |= 0x80; } out.push(b); } while (n); }
+		function ser(out, v) {
+			if (v === undefined) { out.push(0); } else if (typeof v === 'string') { const b = te.encode(v); out.push(1); vqlW(out, b.length); for (const x of b) { out.push(x); } } else if (Array.isArray(v)) { out.push(4); vqlW(out, v.length); for (const e of v) { ser(out, e); } } else if (typeof v === 'number' && (v | 0) === v && v >= 0) { out.push(6); vqlW(out, v); } else { const b = te.encode(JSON.stringify(v === null ? null : v)); out.push(5); vqlW(out, b.length); for (const x of b) { out.push(x); } }
+		}
+		const msg = (hdr, body) => { const out = []; ser(out, hdr); ser(out, body); return new Uint8Array(out); };
+		const UNKNOWN = '与 OpenCode 的连接中断，这个操作的结果未知（没有自动重做，避免重复写入/删除/改名），请检查后再试。';
+		const errorReply = (id, text) => msg([202, id], { message: text || UNKNOWN, name: 'Error', stack: [] });
+		const streamEnd = (id) => [msg([204, id], { message: '连接中断，文件读取未完成', name: 'Unavailable (FileSystemError)', stack: '', code: 'Unavailable' }), msg([204, id], 'end')];
+		// st = { calls: Map(id -> {u8, ch, name}), listens: Map(id -> {u8, ch, name}), watches: Map(key -> {u8, id}) }
+		// -> { send: [u8] to the new socket, local: [u8] answered to the workbench, swallow: Set(ids whose replies to drop) }
+		function planReplay(st) {
+			const send = [], local = [], swallow = new Set();
+			for (const [id, l] of [...st.listens]) {
+				if (l.ch === 'localFilesystem' && l.name === 'readFileStream') { st.listens.delete(id); local.push(...streamEnd(id)); continue; }
+				send.push(l.u8);
+			}
+			for (const w of st.watches.values()) { if (!st.calls.has(w.id)) { send.push(w.u8); swallow.add(w.id); } }
+			for (const [id, c] of [...st.calls]) {
+				if (replayable(c.ch, c.name)) { send.push(c.u8); continue; }
+				st.calls.delete(id); local.push(errorReply(id));
+			}
+			return { send, local, swallow };
+		}
+		return { header, replayable, planReplay, errorReply, streamEnd, msg };
+	})();
+	/* ipc-replay:end */
+	let mainCtx = null, mainOpened = false, mainClosing = false, mainRetry = 0, mainTimer = 0, mainSwallow = new Set();
+	const mainListens = new Map(), mainCalls = new Map(), mainWatches = new Map();
 	function trackOut(u8) {
 		if (mainCtx === null && !(u8.length > 1 && u8[0] === 4)) { mainCtx = u8; return; }
-		if (u8.length < 4 || u8[0] !== 4 || u8[2] !== 6) { return; }
-		const t = u8[3];
-		if (t !== 100 && t !== 102 && t !== 103) { return; }
-		const h = hdrOf(u8); if (!h) { return; }
-		if (t === 100) { mainCalls.set(h[1], u8); } else if (t === 102) { mainListens.set(h[1], u8); } else { mainListens.delete(h[1]); }
+		const p = ipcReplay.header(u8); if (!p || p.h.length < 2) { return; }
+		const [t, id, ch, name] = p.h;
+		if (t === 100) {
+			mainCalls.set(id, { u8, ch, name });
+			// remember active file watches: they are calls that resolve at once, but must be set up again on a new connection
+			if ((ch === 'localFilesystem' && (name === 'watch' || name === 'unwatch')) || (ch === 'watcher' && (name === 'watch' || name === 'stop'))) {
+				let body; try { body = decodeMsg(u8).body; } catch { body = undefined; }
+				if (ch === 'watcher') { if (name === 'watch') { mainWatches.set('watcher', { u8, id }); } else { mainWatches.delete('watcher'); } }
+				else if (Array.isArray(body)) { const key = 'fs|' + body[0] + '|' + body[1]; if (name === 'watch') { mainWatches.set(key, { u8, id }); } else { mainWatches.delete(key); } }
+			}
+		} else if (t === 102) { mainListens.set(id, { u8, ch, name }); }
+		else if (t === 103) { mainListens.delete(id); }
 	}
 	function mainBanner(text) {
 		let bar = document.querySelector('.oc-web-reconnect');
@@ -304,15 +365,17 @@
 		if (!bar) { bar = document.createElement('div'); bar.className = 'oc-web-reconnect'; Object.assign(bar.style, { position: 'fixed', left: '50%', bottom: '28px', transform: 'translateX(-50%)', zIndex: 100000, padding: '6px 14px', borderRadius: '4px', background: 'var(--vscode-notifications-background, #252526)', color: 'var(--vscode-notifications-foreground, #ccc)', border: '1px solid var(--vscode-notifications-border, #444)', font: '12px system-ui, "Microsoft YaHei", sans-serif' }); document.body.appendChild(bar); }
 		bar.textContent = text;
 	}
+	// hark-web-r4-20261129: 401/403 from the session probe = signed out / web turned off for this address (x-oc-session: revoked)
 	async function sessionGone() {
-		try { const r = await fetch('/__overlay/web.css', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' }); return r.status === 401; } catch { return false; }
+		try { const r = await fetch('/__shim/session', { method: 'GET', cache: 'no-store', credentials: 'same-origin' }); return r.status === 401 || r.status === 403 || r.headers.get('x-oc-session') === 'revoked'; } catch { return false; }
 	}
+	function toLogin() { mainClosing = true; clearTimeout(mainTimer); mainTimer = 0; mainBanner('登录已失效或网页端已关闭，正在转到登录页…'); location.href = '/__login'; }
 	function scheduleMain() {
 		if (mainClosing || mainTimer) { return; }
 		const wait = Math.min(30000, 1000 * Math.pow(2, Math.min(mainRetry, 5)));
 		mainRetry++;
 		mainBanner('与 OpenCode 的连接中断，正在重连…');
-		mainTimer = setTimeout(async () => { mainTimer = 0; if (await sessionGone()) { location.href = '/__login'; return; } openMain(); }, wait);
+		mainTimer = setTimeout(async () => { mainTimer = 0; if (await sessionGone()) { toLogin(); return; } openMain(); }, wait);
 	}
 	function openMain() {
 		const ws = new WebSocket(wsUrl('main'));
@@ -324,8 +387,10 @@
 			mainRetry = 0; mainBanner('');
 			if (again) {
 				if (mainCtx) { ws.send(mainCtx); }
-				for (const u8 of mainListens.values()) { ws.send(u8); }
-				for (const u8 of mainCalls.values()) { ws.send(u8); }
+				const plan = ipcReplay.planReplay({ calls: mainCalls, listens: mainListens, watches: mainWatches });
+				for (const id of plan.swallow) { mainSwallow.add(id); }
+				for (const u8 of plan.send) { ws.send(u8); }
+				for (const u8 of plan.local) { fire('vscode:message', u8); }
 			}
 			mainOpened = true;
 			while (mainQueue.length) { const u8 = mainQueue.shift(); trackOut(u8); ws.send(u8); }
@@ -334,11 +399,16 @@
 			const u8 = new Uint8Array(e.data);
 			if (u8.length >= 4 && u8[0] === 4 && u8[2] === 6) {
 				if (u8[3] === 200 && again && !initSeen) { initSeen = true; return; } // second Initialize after a reconnect
-				if (u8[3] === 201 || u8[3] === 202) { const h = hdrOf(u8); if (h) { mainCalls.delete(h[1]); } }
+				if (u8[3] === 201 || u8[3] === 202) { const p = ipcReplay.header(u8); if (p && p.h.length >= 2) { const id = p.h[1]; mainCalls.delete(id); if (mainSwallow.delete(id)) { return; } } }
 			}
 			fire('vscode:message', u8);
 		};
-		ws.onclose = () => { if (mainWs !== ws) { return; } console.warn('[web-shim] main IPC socket closed'); errors.push('main IPC socket closed'); if (!mainClosing) { scheduleMain(); } };
+		ws.onclose = (e) => {
+			if (mainWs !== ws) { return; }
+			console.warn('[web-shim] main IPC socket closed', e && e.code); errors.push('main IPC socket closed');
+			if (e && (e.code === 4401 || e.code === 4403)) { toLogin(); return; } // session ended on the server: do not reconnect
+			if (!mainClosing) { scheduleMain(); }
+		};
 	}
 	const toU8 = (b) => b instanceof Uint8Array ? b : new Uint8Array(b);
 	const ipcRenderer = {

@@ -169,7 +169,77 @@ export function mergeThreeWay(base,ours,disk){
     return out;
   }
   if(idArray(ours)&&idArray(disk))return mergeIdArrays(idArray(base)?base:[],ours,disk);
+  if(Array.isArray(ours)&&Array.isArray(disk))return mergePlainArrays(Array.isArray(base)?base:[],ours,disk); // hark-r4-20261129
   return ours;
+}
+/* hark-r4-20261129: arrays whose items have no id (sub-agent history, edges, string lists) are merged by content against the
+   base instead of letting one writer's copy win: items either side added are kept (same content added on both sides once),
+   items either side removed from the base are removed. Order: ours, then what only the other writer added. */
+export function mergePlainArrays(base,ours,disk){
+  const key=x=>JSON.stringify(x)??'undefined',count=a=>{const m=new Map();for(const x of a){const k=key(x);m.set(k,(m.get(k)||0)+1);}return m;};
+  const inBase=count(base),inOurs=count(ours),inDisk=count(disk),out=[];
+  const goneOnDisk=new Map();for(const [k,n] of inBase){const r=n-(inDisk.get(k)||0);if(r>0)goneOnDisk.set(k,r);}
+  const seenO=new Map();
+  for(const x of ours){const k=key(x),i=seenO.get(k)||0;seenO.set(k,i+1);
+    if(i<(inBase.get(k)||0)&&(goneOnDisk.get(k)||0)>0){goneOnDisk.set(k,goneOnDisk.get(k)-1);continue;}
+    out.push(x);}
+  const addedHere=new Map();for(const [k,n] of inOurs){const a=n-(inBase.get(k)||0);if(a>0)addedHere.set(k,a);}
+  const seenD=new Map();
+  for(const x of disk){const k=key(x),i=seenD.get(k)||0;seenD.set(k,i+1);
+    if(i<(inBase.get(k)||0))continue;
+    if((addedHere.get(k)||0)>0){addedHere.set(k,addedHere.get(k)-1);continue;}
+    out.push(x);}
+  return out;
+}
+/* hark-r4-20261129: deletions that must survive a three-way merge with a writer that still holds the old data.
+   tombstones = { threads:{id:ms}, channels:{channel:ms (messages up to then are gone)}, subagents:{id:ms} }. */
+const TOMB_KEEP_MS=30*24*3600e3,TOMB_MAX=500;
+export function addTeamTombstone(state,kind,id,at=Date.now()){
+  if(!state||!id)return state;const t=state.tombstones&&typeof state.tombstones==='object'?state.tombstones:(state.tombstones={});
+  const m=t[kind]&&typeof t[kind]==='object'?t[kind]:(t[kind]={});m[id]=Math.max(Number(m[id])||0,at);return state;
+}
+export function applyTeamTombstones(state,now=Date.now()){
+  if(!state||typeof state!=='object')return state;
+  const raw=plainObject(state.tombstones)?state.tombstones:{},t={};
+  for(const kind of ['threads','channels','subagents']){const m=plainObject(raw[kind])?raw[kind]:{};const list=Object.entries(m).filter(([k,v])=>typeof k==='string'&&k.length<200&&Number.isFinite(v)&&now-v<TOMB_KEEP_MS).sort((a,b)=>b[1]-a[1]).slice(0,TOMB_MAX);if(list.length)t[kind]=Object.fromEntries(list);}
+  if(Object.keys(t).length)state.tombstones=t;else delete state.tombstones;
+  const threads=t.threads||{},channels=t.channels||{},subs=t.subagents||{};
+  const deadCh=new Set(Object.keys(threads).map(id=>'t:'+id));
+  if(Array.isArray(state.threads))state.threads=state.threads.filter(x=>!(x&&x.id in threads));
+  if(Array.isArray(state.chat))state.chat=state.chat.filter(m=>{if(!m||typeof m!=='object')return true;const ch=m.channel||'group';if(deadCh.has(ch))return false;const cut=channels[ch];if(cut!==undefined){const at=Date.parse(m.time);if(!Number.isFinite(at)||at<=cut)return false;}return true;});
+  for(const k of ['chatRoots','chatPerms','chatSandbox','chatPersona','chatCfgAt'])if(plainObject(state[k]))for(const ch of deadCh)delete state[k][ch];
+  if(Array.isArray(state.subagents))state.subagents=state.subagents.filter(s=>!(s&&typeof s==='object'&&(s.id in subs||deadCh.has(s.channel))));
+  return state;
+}
+/* hark-r4-20261129: team chat trimming. keep(m) = must never be dropped (claimed / in progress); unread(m) = still unread by a
+   reader — dropped only when the backlog passes the hard limit. Everything else goes oldest first down to soft. */
+export function capTeamChat(chat,{soft=1500,hard=3000,keep=()=>false,unread=()=>false}={}){
+  if(!Array.isArray(chat)||chat.length<=soft)return chat;
+  const must=chat.map(m=>{try{return !!keep(m);}catch{return false;}}),late=chat.map((m,i)=>{if(must[i])return false;try{return !!unread(m);}catch{return false;}});
+  let extra=chat.length-soft;const drop=new Set();
+  for(let i=0;i<chat.length&&extra>0;i++)if(!must[i]&&!late[i]){drop.add(i);extra--;}
+  let left=chat.length-drop.size-hard;
+  for(let i=0;i<chat.length&&left>0;i++)if(late[i]&&!drop.has(i)){drop.add(i);left--;}
+  return drop.size?chat.filter((_,i)=>!drop.has(i)):chat;
+}
+/* hark-r4-20261129: cross-window run lease (one window runs a team at a time). The lease file holds owner token, pid and a
+   heartbeat time; it is free when absent, released, expired (no heartbeat for ttlMs) or its process is gone. */
+const pidAlive=pid=>{if(!Number.isInteger(pid)||pid<=0)return false;if(pid===process.pid)return true;try{process.kill(pid,0);return true;}catch(e){return e?.code==='EPERM';}};
+export function readFileLeaseSync(file,{ttlMs=30000,now=Date.now()}={}){
+  const got=readJsonGuardedSync(file,{retries:2});if(got.state!=='ok'||!plainObject(got.value))return null;const v=got.value;
+  if(!v.token||!Number.isFinite(v.at)||now-v.at>ttlMs||!pidAlive(v.pid))return null;return v;
+}
+export function acquireFileLeaseSync(file,{token,ttlMs=30000,info={},heartbeatMs}={}){
+  if(!token)throw new Error('lease token required');
+  const res=withFileLockSync(file,()=>{const cur=readFileLeaseSync(file,{ttlMs});if(cur&&cur.token!==token)return {ok:false,holder:cur};
+    const tmp=file+'.'+process.pid+'.'+crypto.randomUUID().slice(0,8)+'.tmp';fsSync.mkdirSync(path.dirname(file),{recursive:true});fsSync.writeFileSync(tmp,JSON.stringify({...info,token,pid:process.pid,at:Date.now()}));fsSync.renameSync(tmp,file);return {ok:true};},{timeoutMs:2000,onTimeout:()=>{}});
+  if(!res.ok)return res;
+  let lost=false,timer=null;
+  const renew=()=>{try{withFileLockSync(file,()=>{const got=readJsonGuardedSync(file,{retries:2});if(got.state==='ok'&&got.value?.token!==token){lost=true;return;}if(got.state==='bad')return;const v=got.state==='ok'?got.value:{...info,token,pid:process.pid};fsSync.writeFileSync(file,JSON.stringify({...v,token,pid:process.pid,at:Date.now()}));},{timeoutMs:1000,onTimeout:()=>{}});}catch{}};
+  timer=setInterval(()=>{if(!lost)renew();},heartbeatMs||Math.max(1000,Math.floor(ttlMs/3)));timer.unref?.();
+  let done=false;
+  const release=()=>{if(done)return;done=true;clearInterval(timer);try{withFileLockSync(file,()=>{const got=readJsonGuardedSync(file,{retries:2});if(got.state==='ok'&&got.value?.token===token)fsSync.rmSync(file,{force:true});},{timeoutMs:1000,onTimeout:()=>{}});}catch{}};
+  return {ok:true,release,renew,get lost(){return lost;}};
 }
 function mergeIdArrays(base,ours,disk){
   const inBase=new Map(base.map(x=>[x.id,x])),onDisk=new Map(disk.map(x=>[x.id,x])),mine=new Set(ours.map(x=>x.id)),out=[];

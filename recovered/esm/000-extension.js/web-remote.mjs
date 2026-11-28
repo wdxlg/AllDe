@@ -3838,27 +3838,57 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   const live = new Map(); // client socket -> { tunnel, ups:Set }
   const tunnelNow = () => { try { return typeof tunnelOf === "function" ? String(tunnelOf() || "") : ""; } catch { return ""; } };
   let hostNow = "";
-  // 隧道本身停掉（或这条隧道的网页端被关）后，经它进来的已打开连接也断开（tailscale 这类直连不会随隧道进程一起断）
-  const sweep = setInterval(() => {
+  /* hark-web-r4-20261129: 连接按「隧道身份」（模式）记，不按域名：这条隧道的网页端被关掉 → 立即断开（WebSocket 先发关闭码 4401，
+     页面据此停止重连、转登录页）。域名对不上 / 暂时认不出（隧道重连、换了地址）不立即断，持续超过宽限期（90 秒）仍认不出才当隧道已停。 */
+  const GRACE_MS = 90000;
+  function closeLive(sock, e, revoked) {
+    for (const u of e.ups) { try { u.destroy(); } catch {} }
+    live.delete(sock);
+    if (revoked && e.ws && !sock.destroyed) { try { const reason = Buffer.from("web disabled"); sock.write(Buffer.concat([Buffer.from([0x88, 2 + reason.length, 0x11, 0x31]), reason])); } catch {} const t = setTimeout(() => { try { sock.destroy(); } catch {} }, 200); t.unref?.(); return; }
+    try { sock.destroy(); } catch {}
+  }
+  function sweepOnce(now = Date.now()) {
     for (const [sock, e] of [...live]) {
-      let gone = false;
-      try { if (!isEnabled.forTunnel?.(e.tunnel) && isEnabled.forTunnel) gone = true; } catch {}
-      try { const h = String(e.host || ""); if (!gone && h && !/^(localhost|127\.|\[::1\]|::1)/i.test(h) && typeof globalThis.__ocBridgeTunnelForHost === "function" && globalThis.__ocBridgeTunnelForHost(h) !== e.tunnel) gone = true; } catch {}
-      if (gone) { for (const u of e.ups) { try { u.destroy(); } catch {} } try { sock.destroy(); } catch {} live.delete(sock); }
+      let disabled = false, gone = false;
+      try { if (isEnabled.forTunnel && !isEnabled.forTunnel(e.tunnel)) disabled = true; } catch {}
+      if (!disabled) {
+        try {
+          const h = String(e.host || ""), fn = globalThis.__ocBridgeTunnelForHost;
+          if (h && !/^(localhost|127\.|\[::1\]|::1)/i.test(h) && typeof fn === "function") {
+            if (fn(h) === e.tunnel) e.missSince = 0;
+            else if (!e.missSince) e.missSince = now;
+            else if (now - e.missSince > GRACE_MS) gone = true;
+          }
+        } catch {}
+      }
+      if (disabled || gone) { log(`${e.tunnel || "?"}: closing an open full-web connection (${disabled ? "web turned off for this tunnel" : "tunnel no longer serves it"})`); closeLive(sock, e, true); }
     }
-  }, 5000);
+  }
+  const sweep = setInterval(() => sweepOnce(), 5000);
   sweep.unref?.();
-  function track(sock, up) {
+  function track(sock, up, ws, meta) {
     if (!sock) return;
     let e = live.get(sock);
-    if (!e) { e = { tunnel: tunnelNow(), host: hostNow, ups: new Set() }; live.set(sock, e); sock.once("close", () => { for (const u of e.ups) { try { u.destroy(); } catch {} } live.delete(sock); }); }
+    if (!e) { e = { tunnel: meta?.tunnel ?? tunnelNow(), host: meta?.host ?? hostNow, ups: new Set(), ws: !!ws, missSince: 0 }; live.set(sock, e); sock.once("close", () => { for (const u of e.ups) { try { u.destroy(); } catch {} } live.delete(sock); }); }
+    if (ws) e.ws = true;
     if (up) { e.ups.add(up); up.once("close", () => e.ups.delete(up)); }
   }
   function dropTunnel(tunnel) {
     let n = 0;
-    for (const [sock, e] of [...live]) { if (e.tunnel !== tunnel) continue; for (const u of e.ups) { try { u.destroy(); } catch {} } try { sock.destroy(); } catch {} live.delete(sock); n++; }
+    for (const [sock, e] of [...live]) { if (e.tunnel !== tunnel) continue; closeLive(sock, e, true); n++; }
     if (n) log(`${tunnel}: closed ${n} open full-web connection(s)`);
     return n;
+  }
+  // hark-web-r4-20261129: 网页端对这条隧道已关时，页面的会话探测 / IPC 重连得到明确的 401（x-oc-session: revoked），登录页给出说明，
+  // 而不是 404 或连不上——页面据此停止重连。
+  function revokedHttp(request, response, p) {
+    if (p === "/__shim/session") { response.writeHead(401, { "X-OC-Session": "revoked", "Cache-Control": "no-store" }); response.end(); return true; }
+    if (p === "/__login" && (request.method === "GET" || request.method === "HEAD")) {
+      response.writeHead(403, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-OC-Session": "revoked", "X-Content-Type-Options": "nosniff" });
+      response.end('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenCode</title><style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1f1f1f;color:#ccc;font:14px system-ui,"Microsoft YaHei",sans-serif}a{color:#3794ff}</style></head><body><p>这个地址的完整网页端已关闭（或登录已失效）。请在电脑上的 OpenCode 里重新开启网页端后再<a href="/">登录</a>，或<a href="/web/?lite=1">打开简化网页端</a>。</p></body></html>');
+      return true;
+    }
+    return false;
   }
   function proxyHttp(request, response) {
     const pr = http.request({ host: "127.0.0.1", port: portOf(), method: request.method, path: request.url, headers: proxyHeaders(request) }, (r) => {
@@ -3888,6 +3918,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     },
     handle(request, response) {
       const p = pathOf(request);
+      if (p !== null && owns(p) && !enabled() && available() && revokedHttp(request, response, p)) return true;
       if (p === null || !owns(p) || !enabled()) return false;
       if (ready) { proxyHttp(request, response); return true; }
       const page = p === "/" || p === "/index.html";
@@ -3904,6 +3935,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     },
     upgrade(request, socket, head) {
       const p = pathOf(request);
+      if (p !== null && owns(p) && !enabled() && available()) { try { socket.end("HTTP/1.1 401 Unauthorized\r\nX-OC-Session: revoked\r\nConnection: close\r\n\r\n"); } catch {} return true; } // hark-web-r4-20261129
       if (p === null || !owns(p) || !enabled()) return false;
       if (!ready) { void ensure(); return false; } // 页面先于 HTTP 重连 WebSocket 时：拉起后由客户端重试
       socket.on("error", () => {});
@@ -3915,10 +3947,11 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
       });
       up.setNoDelay(true); socket.setNoDelay?.(true);
       up.on("error", () => socket.destroy()); up.on("close", () => socket.destroy()); socket.on("close", () => up.destroy());
-      hostNow = String(request.headers.host || ""); track(socket, up);
+      hostNow = String(request.headers.host || ""); track(socket, up, true);
       return true;
     },
     dropTunnel,
+    __test: { track, sweepOnce, liveCount: () => live.size }, // hark-web-r4-20261129: unit tests only
     dispose() {
       // 只停自己启动的那一个（Start-OpenCode-Web.cmd 启动的不动）
       if (child && child.exitCode === null) {

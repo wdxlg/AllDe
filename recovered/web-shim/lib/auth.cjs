@@ -50,20 +50,26 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	}
 	const pwTunnel = (t) => t || directTunnel();
 	function tunnelOf(req) { if (!req || !isTrustedProxy(req)) { return ''; } const t = String(req.headers['x-oc-tunnel'] || ''); return TUNNELS.has(t) ? t : ''; }
-	function desktopPassword(tunnel) {
+	// hark-web-r4-20261129: { ok, v } — ok=false means the password could not be read (database locked / corrupt, no sqlite):
+	// that is not the same as "no password", and signed-in password sessions are then treated as invalid (fail closed).
+	function desktopPasswordRead(tunnel) {
 		const db0 = path.join(opencodeRoot, 'data', 'user-data', 'User', 'globalStorage', 'state.vscdb');
-		if (!fs.existsSync(db0)) { return ''; }
+		if (!fs.existsSync(db0)) { return { ok: true, v: '' }; }
 		if (sqlite === undefined) { const w = process.emitWarning; process.emitWarning = () => { }; try { sqlite = require('node:sqlite'); } catch { sqlite = null; } finally { process.emitWarning = w; } }
-		if (!sqlite) { return ''; }
-		let db;
-		try {
-			db = new sqlite.DatabaseSync(db0, { readOnly: true });
-			const row = db.prepare('SELECT value FROM ItemTable WHERE key = ?').get('opencode.opencode');
-			const v = row && JSON.parse(String(row.value));
-			const t = pwTunnel(tunnel);
-			return norm(v && v['opencode.webRemote.password.' + t] || '');
-		} catch { return ''; } finally { try { db && db.close(); } catch { } }
+		if (!sqlite) { return { ok: false, v: '' }; }
+		for (let attempt = 0; attempt < 3; attempt++) { // the desktop may be writing the database at this moment (SQLITE_BUSY): retry briefly
+			let db;
+			try {
+				db = new sqlite.DatabaseSync(db0, { readOnly: true });
+				const row = db.prepare('SELECT value FROM ItemTable WHERE key = ?').get('opencode.opencode');
+				const v = row && JSON.parse(String(row.value));
+				const t = pwTunnel(tunnel);
+				return { ok: true, v: norm(v && v['opencode.webRemote.password.' + t] || '') };
+			} catch { if (attempt < 2) { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * (attempt + 1)); } catch { } } } finally { try { db && db.close(); } catch { } }
+		}
+		return { ok: false, v: '' };
 	}
+	function desktopPassword(tunnel) { return desktopPasswordRead(tunnel).v; }
 	// hark-webacl: extra access accounts (<opencode>/data/web-access.json, managed in the desktop web remote settings).
 	// Only an enabled account with the "full" permission gets the full web; others are told to use the lite web.
 	const accCache = new Map();
@@ -82,10 +88,12 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	// hark-web-tunnel-fix-20261129: a session signed in with a tunnel's access password ends when that tunnel's password changes
 	// (the desktop "regenerate password" button). pwh = hash of the password it signed in with; old sessions without pwh are kept.
 	const pwCache = new Map();
-	function currentPw(tunnel) { tunnel = pwTunnel(tunnel); const t = Date.now(), c = pwCache.get(tunnel); if (c && t - c.at < 3000) { return c.v; } const v = desktopPassword(tunnel); pwCache.set(tunnel, { at: t, v }); return v; }
+	function currentPw(tunnel) { tunnel = pwTunnel(tunnel); const t = Date.now(), c = pwCache.get(tunnel); if (c && t - c.at < 3000) { return c.r; } const r = desktopPasswordRead(tunnel); pwCache.set(tunnel, { at: t, r }); return r; }
 	// hark-web-r3-20261129: a password session from before pwh existed cannot be checked against the tunnel's password, so it is
 	// no longer accepted (sign in once more); loopback and account sessions are checked by their own rules.
-	function passwordStillOk(s) { if (s.kind === 'loopback' || s.kind === 'account') { return true; } if (!s.pwh) { return false; } if (s.pwh === 'token') { return true; } const d = currentPw(s.tunnel || ''); return !d || sha(d) === s.pwh; }
+	// hark-web-r4-20261129: true = still valid, false = ended (password changed or removed), null = cannot tell right now (password
+	// unreadable): refused for now (fail closed) but kept, so it works again once the password can be read.
+	function passwordStillOk(s) { if (s.kind === 'loopback' || s.kind === 'account') { return true; } if (!s.pwh) { return false; } if (s.pwh === 'token') { return true; } const d = currentPw(s.tunnel || ''); if (!d.ok) { return null; } return !!d.v && sha(d.v) === s.pwh; }
 	function accountOk(s) { if (!s.acct) { return true; } const a = accounts(s.tunnel || '').find((x) => x.id === s.acct); return !!a && isFull(a) && (Number(a.pv) || 0) === (Number(s.apv) || 0); }
 	function passwordOk(given, tunnel) {
 		const g = norm(given);
@@ -113,7 +121,9 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		const k = sha(sid), s = sessions.get(k), t = Date.now();
 		if (!s) { return null; }
 		if ((s.tunnel || '') !== tunnelOf(req)) { return null; }
-		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s) || !passwordStillOk(s)) { sessions.delete(k); save(); return null; }
+		const pw = passwordStillOk(s);
+		if (pw === null) { return null; }
+		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s) || !pw) { sessions.delete(k); save(); return null; }
 		if (t - s.last > 60000) { s.last = t; save(); }
 		return s;
 	}
@@ -149,7 +159,9 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		if (k === 'loopback') { return true; }
 		const s = k && sessions.get(k), t = Date.now();
 		if (!s) { return false; }
-		if (t - s.created > MAX_AGE_MS || !accountOk(s) || !passwordStillOk(s)) { sessions.delete(k); save(); return false; }
+		const pw = passwordStillOk(s);
+		if (pw === null) { return false; }
+		if (t - s.created > MAX_AGE_MS || !accountOk(s) || !pw) { sessions.delete(k); save(); return false; }
 		return true;
 	}
 	function logout(req) { const sid = parseCookies(req.headers.cookie)[COOKIE]; if (sid) { sessions.delete(sha(sid)); save(); } }

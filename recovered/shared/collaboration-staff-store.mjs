@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { withResourceLocks } from './concurrency-runtime.mjs';
-import { CollaborationRuntime, validateCollaborationState, capCollaborationState } from './collaboration-runtime.mjs';
+import { CollaborationRuntime, validateCollaborationState, capCollaborationState, COLLAB_HARD_MESSAGES } from './collaboration-runtime.mjs';
 import { now, fail, publicAgentId } from './collaboration-contracts.mjs';
 import { STAFF_FORMAT, STAFF_SCHEMA, STAFF_TASK_PREFIX } from './collaboration-staff-contracts.mjs';
 
@@ -13,7 +13,7 @@ function empty() { return { format: STAFF_FORMAT, schemaVersion: STAFF_SCHEMA, r
 function envelope(state) { return JSON.stringify(Object.fromEntries(Object.entries(state).filter(([key]) => !mutable.has(key)))); }
 function valid(data) {
   if (data?.format !== STAFF_FORMAT || data.schemaVersion !== STAFF_SCHEMA) fail('STAFF_SCHEMA_UNSUPPORTED', '员工账本格式不支持；不会改动或重置共享规则库。');
-  for (const [key, max] of [['employees', 64], ['runs', 100], ['tasks', 500], ['messages', 1000], ['events', 200]]) if (!Array.isArray(data[key]) || data[key].length > max) fail('STAFF_DATA_INVALID', '员工账本字段无效或达到保留上限：' + key);
+  for (const [key, max] of [['employees', 64], ['runs', 100], ['tasks', 500], ['messages', COLLAB_HARD_MESSAGES], ['events', 200]] /* hark-r4-20261129: unread/unprocessed messages may exceed the 1000 soft cap */) if (!Array.isArray(data[key]) || data[key].length > max) fail('STAFF_DATA_INVALID', '员工账本字段无效或达到保留上限：' + key);
   if (!Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.messageSequence)) fail('STAFF_DATA_INVALID', '员工账本版本无效。');
   for (const key of ['employees', 'runs', 'tasks']) if (new Set(data[key].map(item => item?.id)).size !== data[key].length) fail('STAFF_DATA_INVALID', '员工账本 ID 重复。');
   for (const employee of data.employees) if (!/^employee_[a-f0-9-]{36}$/.test(employee.id) || !['api', 'mcp'].includes(employee.kind) || !Number.isSafeInteger(employee.version) || !Array.isArray(employee.allowedPaths)) fail('STAFF_DATA_INVALID', '员工配置无效。');

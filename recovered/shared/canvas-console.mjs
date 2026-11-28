@@ -505,6 +505,20 @@ export class CanvasConsole {
 
   /** hark-r3-20261129: earliest chat_read/chat_wait cursor time (ms) among readers of this project, or null when nobody
    *  holds a cursor. Team chat trimming keeps group messages newer than this (still unread by some MCP member). */
+  /** hark-r4-20261129: chat message ids that team-chat trimming must keep: messages an on-duty AI has claimed and not finished
+   *  yet, and user messages still waiting for an on-duty AI to claim them (read by the duty loop but not processed). */
+  protectedMessageIds(projectId) {
+    const out = new Set();
+    for (const c of this.dutyClaims?.values?.() || []) if (c && c.status === "claimed" && (!projectId || c.project === projectId)) out.add(c.id);
+    try {
+      const onDuty = [...(this.ids?.values?.() || [])].some((i) => i?.duty && !i.duty.off && (!i.duty.project || i.duty.project === projectId));
+      if (onDuty && this.backend) {
+        const since = Math.max(this.dutyEpoch || this.now(), this.now() - 6 * 3600e3);
+        for (const m of this.backend.read(projectId) || []) if (m.from === "user" && !this.dutyClaims.has(m.id) && Date.parse(m.time) >= since) out.add(m.id);
+      }
+    } catch {}
+    return [...out];
+  }
   oldestReaderCursorTime(projectId) {
     let min = null;
     for (const [key, cursor] of this.cursors) {

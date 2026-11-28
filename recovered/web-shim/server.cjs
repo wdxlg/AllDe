@@ -667,8 +667,10 @@ function handle(req, res) {
 	// loopback sessions are only issued with the page itself, not for every cookie-less asset request
 	if (!auth.check(req, p === '/' || p === '/index.html' ? res : null)) {
 		if (p === '/' || p === '/index.html') { res.writeHead(303, { Location: '/__login' }); return res.end(); }
-		res.writeHead(401); return res.end('sign in at /__login');
+		// hark-web-r4-20261129: the page's reconnect logic tells "signed out" from "network down" by this header
+		res.writeHead(401, { 'X-OC-Session': 'revoked', 'Cache-Control': 'no-store' }); return res.end('sign in at /__login');
 	}
+	if (p === '/__shim/session') { res.writeHead(204, { 'Cache-Control': 'no-store' }); return res.end(); } // hark-web-r4-20261129: signed-in probe
 	if (p === '/' || p === '/index.html') {
 		firstPageAt = Date.now();
 		return sendFile(req, res, path.join(SHIM, 'web', 'index.html'), { 'Cache-Control': 'no-store', 'Content-Security-Policy': "frame-ancestors 'self'" });
@@ -769,7 +771,10 @@ function proxyUpgradeNow(req, sock, head) {
 	up.on('close', () => sock.destroy()); sock.on('close', () => up.destroy());
 }
 const liveSockets = new Map(); // socket -> session key
-setInterval(() => { for (const [sock, key] of liveSockets) { if (sock.destroyed) { liveSockets.delete(sock); continue; } let ok = true; try { ok = auth.validKey(key); } catch { } if (!ok) { liveSockets.delete(sock); log('[auth] session ended (password changed / account revoked): closing a live connection'); try { sock.destroy(); } catch { } } } }, 5000).unref();
+// hark-web-r4-20261129: a WebSocket whose session ended gets a close frame with code 4401 first, so the page stops reconnecting
+// and goes to the sign-in page instead of retrying forever (the frame is best effort; the socket is destroyed right after).
+function closeRevoked(sock) { try { const reason = Buffer.from('session ended'); sock.write(Buffer.concat([Buffer.from([0x88, 2 + reason.length, 0x11, 0x31]), reason])); } catch { } setTimeout(() => { try { sock.destroy(); } catch { } }, 200).unref?.(); }
+setInterval(() => { for (const [sock, key] of liveSockets) { if (sock.destroyed) { liveSockets.delete(sock); continue; } let ok = true; try { ok = auth.validKey(key); } catch { ok = false; } if (!ok) { liveSockets.delete(sock); log('[auth] session ended (password changed / account revoked / password unreadable): closing a live connection'); closeRevoked(sock); } } }, 5000).unref();
 function onUpgrade(req, sock, head) {
 	sock.on('error', () => { });
 	if (!auth.sameOrigin(req) || !auth.check(req, null)) { sock.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }

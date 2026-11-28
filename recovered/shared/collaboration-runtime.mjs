@@ -75,7 +75,7 @@ export function initializeCollaborationState(state) {
   return state;
 }
 export function validateCollaborationState(state) {
-  if (!Array.isArray(state.taskCategories) || !state.taskCategories.length || state.taskCategories.length > 32 || new Set(state.taskCategories.map(item => item.id)).size !== state.taskCategories.length || !Array.isArray(state.messages) || state.messages.length > 1000 || !Number.isSafeInteger(state.messageSequence)) fail('COLLABORATION_DATA_INVALID', '协作执行数据无效，拒绝覆盖。');
+  if (!Array.isArray(state.taskCategories) || !state.taskCategories.length || state.taskCategories.length > 32 || new Set(state.taskCategories.map(item => item.id)).size !== state.taskCategories.length || !Array.isArray(state.messages) || state.messages.length > COLLAB_HARD_MESSAGES || !Number.isSafeInteger(state.messageSequence)) fail('COLLABORATION_DATA_INVALID', '协作执行数据无效，拒绝覆盖。');
   for (const category of state.taskCategories) { requiredText(category.id, 100); requiredText(category.name, 200); modelReference(category.model); skillNames(category.skills); turnBudget(category.maxTurns); if (!Number.isSafeInteger(category.version)) fail('COLLABORATION_DATA_INVALID', '类别版本无效。'); }
   for (const task of state.tasks) {
     if (!Array.isArray(task.attempts) || task.attempts.length > 24 || !Array.isArray(task.requiredArtifacts) || !['auto', 'worktree', 'single-writer'].includes(task.isolation)) fail('COLLABORATION_DATA_INVALID', '任务执行记录无效。');
@@ -87,14 +87,21 @@ export function validateCollaborationState(state) {
 /* hark-cap-20261129: 消息 / 回执 / 执行尝试超过校验上限时，旧数据会被写进规则库，之后每次读取都校验失败（人设、规则门一起失效）。
  * 读取和写入前都按上限裁掉最旧的记录：未读/在途的不裁，只丢最早的已完成部分。 */
 export const COLLAB_MAX_MESSAGES = 1000, COLLAB_MAX_RECEIPTS = 512, COLLAB_MAX_ATTEMPTS = 24;
+// hark-r4-20261129: unread / read-but-unprocessed messages may push the list past the soft cap up to this hard limit
+export const COLLAB_HARD_MESSAGES = COLLAB_MAX_MESSAGES * 3;
 export function capCollaborationState(state) {
   if (!state || typeof state !== 'object') return state;
-  // hark-r3-20261129: trim oldest delivered/processed messages first; a message still 'sent' (unread by its recipient)
-  // is only dropped when unread ones alone exceed the cap.
+  // hark-r4-20261129: trim oldest processed messages first. 'sent' (unread) and 'delivered' (read but not processed yet) are kept;
+  // only when those alone pass the hard limit (3x the cap) are the oldest of them dropped — delivered before sent.
   if (Array.isArray(state.messages) && state.messages.length > COLLAB_MAX_MESSAGES) {
+    const pending = message => message?.state === 'sent' || message?.state === 'delivered';
     let extra = state.messages.length - COLLAB_MAX_MESSAGES;
-    state.messages = state.messages.filter(message => { if (extra > 0 && message?.state !== 'sent') { extra--; return false; } return true; });
-    if (state.messages.length > COLLAB_MAX_MESSAGES) state.messages = state.messages.slice(-COLLAB_MAX_MESSAGES);
+    state.messages = state.messages.filter(message => { if (extra > 0 && !pending(message)) { extra--; return false; } return true; });
+    const hard = COLLAB_HARD_MESSAGES;
+    for (const drop of ['delivered', 'sent']) {
+      let over = state.messages.length - hard; if (over <= 0) break;
+      state.messages = state.messages.filter(message => { if (over > 0 && message?.state === drop) { over--; return false; } return true; });
+    }
   }
   for (const task of Array.isArray(state.tasks) ? state.tasks : []) {
     if (!task || !Array.isArray(task.attempts)) continue;
@@ -104,9 +111,11 @@ export function capCollaborationState(state) {
     }
     for (const attempt of task.attempts) {
       if (!attempt || !Array.isArray(attempt.operations) || attempt.operations.length <= COLLAB_MAX_RECEIPTS) continue;
+      // hark-r4-20261129: receipts still in progress (issued — read-only ones too — or with an unknown/running outcome) are never trimmed
+      const live = operation => !!operation && (operation.state === 'issued' || unknown(operation));
       let extra = attempt.operations.length - COLLAB_MAX_RECEIPTS;
-      attempt.operations = attempt.operations.filter(operation => { if (extra > 0 && !unknown(operation)) { extra--; return false; } return true; });
-      if (attempt.operations.length > COLLAB_MAX_RECEIPTS) attempt.operations = attempt.operations.slice(-COLLAB_MAX_RECEIPTS);
+      attempt.operations = attempt.operations.filter(operation => { if (extra > 0 && !live(operation)) { extra--; return false; } return true; });
+      if (attempt.operations.length > COLLAB_MAX_RECEIPTS) attempt.operations = attempt.operations.slice(-COLLAB_MAX_RECEIPTS); // only if > 512 are in flight at once (validation limit)
       attempt.receiptsTrimmed = true;
     }
   }
