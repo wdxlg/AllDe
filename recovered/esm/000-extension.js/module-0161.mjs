@@ -1263,16 +1263,18 @@ function ocPanelHtml(webview) {
 <div id="fModelList"></div>
 <div class="row" style="margin-top:12px"><span class="grow"></span><button id="fCancel">取消</button><button class="primary" id="fSave">保存</button></div></div>
 <div id="imports" class="card hidden"><div id="impBody"></div></div>
-<div class="sect">模型分组</div><div id="groups"></div><div class="sect">提供商</div><div id="list"></div><div id="toast"></div>
+<div id="dutyWrap" class="hidden"><div class="sect">值守模型</div><div id="duty"></div></div><div class="sect">模型分组</div><div id="groups"></div><div class="sect">提供商</div><div id="list"></div><div id="toast"></div>
 <script nonce="${n}">
 const vs=acquireVsCodeApi();const $=id=>document.getElementById(id);let state={providers:[]},editing=null,detected=[];
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";e.classList.add("show");clearTimeout(e._t);e._t=setTimeout(()=>{e.classList.remove("show");e.style.display="none";},Math.max(2600,Math.min(9000,String(t).length*110)));}/* hark-fetch-models-err-20261127 */
 $("scan").onclick=()=>{ocOnly("imports");vs.postMessage({type:"scan"});};
-window.addEventListener("message",({data:d})=>{if(d.type==="state"){state=d.state;render();renderGroups();}
+window.addEventListener("message",({data:d})=>{if(d.type==="state"){state=d.state;render();renderGroups();renderDuty();}
 if(d.type==="saved"){$("form").classList.add("hidden");toast("已保存");}
 if(d.type==="models")pModelsFetched(d.models,d);
 if(d.type==="detected")ocImpShow(d);if(d.type==="importModels")ocImpModels(d);if(d.type==="importDone")ocImpDone(d);if(d.type==="toast")toast(d.text);});
+/* duty-takeover-20261128: 正在值守的模型，可以接班 */
+function renderDuty(){const d=Array.isArray(state.duty)?state.duty:[];$("dutyWrap").classList.toggle("hidden",!d.length);$("duty").innerHTML=d.map(m=>'<div class="card"><div class="row"><span class="name">'+esc(m.name)+'</span><span class="muted grow">'+(m.away?"值守 AI · 断线等待中":"值守 AI · 值守中")+'</span><button data-duty="'+esc(m.name)+'" title="复制接班提示，发给新的 AI 后由它接替这个值守座位（名字、模型、排队请求、没做完的单）">接班</button></div></div>').join("");for(const b of $("duty").querySelectorAll("button[data-duty]"))b.onclick=()=>vs.postMessage({type:"dutyHandoff",name:b.dataset.duty});}
 ${OC_PROV_JS}
 ${OC_IMPORT_JS}
 ${OC_GROUP_JS}
@@ -1289,7 +1291,9 @@ async function manageOpenCodeProviders(context, onChanged) {
   ocProvidersPanel = panel;
   let detected = [];
   const post = (m) => panel.webview.postMessage(m);
-  const push = async () => post({ type: "state", state: await ocPanelState(context) });
+  const dutyList = () => { try { return (globalThis.__ocDuty?.models?.() || []).map((m) => ({ name: String(m.name || ""), away: !!m.away })).filter((m) => m.name); } catch { return []; } }; // duty-takeover-20261128
+  const push = async () => post({ type: "state", state: { ...await ocPanelState(context), duty: dutyList() } });
+  { let dutySig = JSON.stringify(dutyList()); const dutyTimer = setInterval(() => { const s = JSON.stringify(dutyList()); if (s !== dutySig) { dutySig = s; void push(); } }, 3e3); panel.onDidDispose(() => clearInterval(dutyTimer)); } // 值守上岗 / 断线 / 下岗时刷新
   const changed = () => { try { onChanged?.(); } catch {} };
   panel.onDidDispose(() => { ocProvidersPanel = void 0; });
   panel.webview.onDidReceiveMessage(async (msg) => {
@@ -1300,6 +1304,7 @@ async function manageOpenCodeProviders(context, onChanged) {
         void ocAutoSyncProviderCaps(context).then((n) => { if (n) { changed(); post({ type: "toast", text: "已按接口能力自动配置 " + n + " 个模型" }); return push(); } }, () => void 0);
         return push();
       }
+      if (msg.type === "dutyHandoff") { await vscode10.commands.executeCommand("opencode.duty.handoff", String(msg.name || "")); return; } // duty-takeover-20261128
       if (msg.type === "groupSave") {
         const group = ocCleanModelGroup(msg.group);
         const list = ocLoadModelGroupsUi(context);

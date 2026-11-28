@@ -33,7 +33,9 @@ const dutyClock = (ms) => { const d = new Date(ms), p = (n) => String(n).padStar
 export function dutyKeepNote(now = Date.now(), min = dutyGraceMinutes()) { return `【${dutyReconnectRule(min)}（服务器时间 ${dutyClock(now)} 收到你这次调用；之后一直连不上的话，座位保留到约 ${dutyClock(now + min * 60e3)}。）】`; }
 globalThis.__ocDutyReconnectRule = () => dutyReconnectRule();
 export const CANVAS_WAIT_TOOLS = new Set(["duty_wait", "chat_wait", "bridge_wait_messages", "bridge_wait_team"]);
-export const CANVAS_CHAT_TOOL_NAMES = new Set(["chat_join", "chat_send", "chat_read", "chat_wait", "duty_wait", "duty_report", "duty_leave", "browser_open", "browser_list", "browser_close"]);
+/** duty-takeover-20261128: 交付方法（新任务首次说明和接班说明共用）。 */
+const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。请求末尾列了 OpenCode 的可用工具时，要用工具就在 duty_report(status="done") 里填 tool_calls=[{name, arguments}]（text 可空），OpenCode 执行后会把结果作为新请求发给你；不用工具就把回复直接写在 text。做完用 duty_report(task_id, status="done", text=完整回复) 交付，text 就是对方收到的回复，要写完整；中途可以 status="progress" 汇报；做不了用 status="failed" 说明原因。交付后马上再调用 duty_wait。`;
+export const CANVAS_CHAT_TOOL_NAMES = new Set(["chat_join", "chat_send", "chat_read", "chat_wait", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "browser_open", "browser_list", "browser_close"]);
 const ACTIVE_MS = 3 * 60e3;
 const ONLINE_MS = 15 * 60e3;
 const WAIT_RECENT_MS = 2 * 60e3;
@@ -76,12 +78,17 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   ,{
     name: "duty_wait",
     description: "值守：等 OpenCode 里把你选成模型的请求（Chat 对话或团队成员用你当模型时发来，一次一个）。有请求立刻返回，task_id 给 duty_report 用；你交付的 text 就是对方收到的模型回复，要写完整。没有就最多阻塞 timeout_ms（默认 50000，最大 55000）后返回空，马上再调用。用户让你下班、或这一轮回复必须结束前，先调用 duty_leave。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: nameProp, project: projectProp, timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS }, fresh: { type: "boolean", description: "你的上下文是新的（刚开始、或忘了之前的对话）时传 true：下一单会重新发完整的规则、工具和对话；平时不传，同一对话只发新内容。" } } }
+    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: nameProp, project: projectProp, handoff_note: { type: "string", maxLength: 4000, description: "交班记录：用户点了「接班」时会让你写。写清做到哪、要注意什么，留给接班的 AI。" }, timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS }, fresh: { type: "boolean", description: "你的上下文是新的（刚开始、或忘了之前的对话）时传 true：下一单会重新发完整的规则、工具和对话；平时不传，同一对话只发新内容。" } } }
   },
   {
     name: "duty_report",
     description: "值守：汇报或交付 duty_wait 接到的任务。status=progress 中途汇报进度；done 完成交付（text 写结果）；failed 做不了（text 写原因，会进入用户的「等你」队列）。交付后立刻再调用 duty_wait 接下一单。",
     inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed"] }, text: { type: "string", maxLength: 200000, description: "回复正文（status=done 时就是对方收到的模型回复）；只调用工具时可以留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } } } }
+  },
+  {
+    name: "duty_takeover",
+    description: "值守接班：用户在 OpenCode 里点了「接班」后会给你一行提示，照着调用。接班后你就是这个值守座位：名字、模型、排队的请求和没做完的那单都交给你，原来的连接会被停掉。之后用同一个名字继续 duty_wait / duty_report。",
+    inputSchema: { type: "object", additionalProperties: false, required: ["name", "code"], properties: { name: nameProp, code: { type: "string", minLength: 4, maxLength: 40, description: "接班提示里的接班码。" }, project: projectProp } }
   },
   {
     name: "duty_leave",
@@ -260,6 +267,7 @@ export class CanvasConsole {
         for (const s of Array.isArray(v.seen) ? v.seen : []) this.seen.add(s);
         for (const c of Array.isArray(v.dutyClaims) ? v.dutyClaims : []) if (c?.id && !this.dutyClaims.has(c.id)) this.dutyClaims.set(c.id, c.model && c.status === "claimed" ? { ...c, status: "failed", endReason: "expired", doneAt: Date.now() } : c); // hark-duty-20261127；duty-fix-20261128: 被选成模型的单只在内存里有请求方，重启后作废，不再让值守 AI 以为手上还有单
         if (!this.dutyEpoch && Number(v.dutyEpoch) > 0) this.dutyEpoch = Number(v.dutyEpoch);
+        this.dutyHandoffs ??= new Map(); for (const [k, r] of Object.entries(v.dutyHandoffs || {})) if (r?.key && r.exp > Date.now() && !this.dutyHandoffs.has(k)) this.dutyHandoffs.set(k, r); // duty-takeover-20261128: 接班码重启后仍有效
         for (const [k, val] of Object.entries(v.cursors || {})) if (!this.cursors.has(k)) this.cursors.set(k, val);
       } catch {}
     }
@@ -277,6 +285,7 @@ export class CanvasConsole {
       fs.mkdirSync(path.dirname(this.storeFile), { recursive: true });
       const payload = {
         dutyClaims: [...this.dutyClaims.values()].slice(-500), dutyEpoch: this.dutyEpoch || 0, // hark-duty-20261127
+        dutyHandoffs: Object.fromEntries([...(this.dutyHandoffs || new Map())].filter(([, r]) => r.exp > Date.now())), // duty-takeover-20261128
         version: 1,
         log: this.log.slice(-PERSIST_LOG),
         identities: [...this.ids.values()].map((i) => ({ ...i, owners: undefined })),
@@ -446,7 +455,7 @@ export class CanvasConsole {
       if (project && idn && idn.projectSource !== "join") { idn.project = project; idn.projectSource = "inferred"; }
       const at = this.now();
       const kind = toolKind(t);
-      const entry = { id: this.nextId++, at, ai: key, tool: t, kind, status: "running", detail: describeCall(t, args), project: idn?.project || project || null, sess: typeof actor?.mcpSession === "string" ? actor.mcpSession : "" }; // duty-fix-20261128: 记下发起这次调用的 MCP 会话，值守占座只看别的会话
+      const entry = { id: this.nextId++, at, ai: key, tool: t, kind, status: "running", detail: describeCall(t, args), project: idn?.project || project || null, sess: typeof actor?.mcpSession === "string" && actor.mcpSession ? actor.mcpSession : owner ? String(owner) : "" }; // duty-conn-20261128: 没有 MCP 会话 ID 时用连接的 owner 区分连接 // duty-fix-20261128: 记下发起这次调用的 MCP 会话，值守占座只看别的会话
       if (kind === "file") entry.paths = (t === "apply_patch" ? patchPaths(args?.patch) : paths.filter((p) => p !== args?.cwd)).slice(0, 30);
       // activity-redesign: the task card this call belongs to (its task_id reference) and, for card writes, the new
       // lifecycle and title as sent — the 活动 timeline groups by card and words card writes from these, never guesses.
@@ -582,7 +591,54 @@ export class CanvasConsole {
    *  当前这次调用自己的记录不算；换了会话的先后调用（断线重连、每次调用都新建会话的无状态客户端）不算抢名字。 */
   dutyHeldElsewhere(key, sess) {
     if (!sess) return false;
-    return [...this.inflight.values()].some((e) => e.ai === key && e.tool === "duty_wait" && e.sess && e.sess !== sess);
+    const gone = this.ids.get(key)?.duty?.replaced || []; // duty-takeover-20261128: 已被接班替下的旧连接不算占座
+    return [...this.inflight.values()].some((e) => e.ai === key && e.tool === "duty_wait" && e.sess && e.sess !== sess && !gone.includes(e.sess));
+  }
+  /** duty-takeover-20261128: 这个连接是不是已经被接班替下了（没有会话 ID 的连接认不出来）。 */
+  dutyReplaced(i, sess) { return !!sess && (i?.duty?.replaced || []).includes(sess); }
+  /** duty-takeover-20261128: 用户在画布上点「接班」：给这个值守座位生成一次性接班码（有效期＝断线保留时间），返回给新 AI 的一行提示。 */
+  dutyHandoffCreate(aiKey) {
+    const i = this.ids.get(String(aiKey || ""));
+    if (!i || !this.dutyState(i)) throw Error("这个 AI 现在没有在值守，不能接班。");
+    this.dutyHandoffs ??= new Map();
+    for (const [c, r] of [...this.dutyHandoffs]) if (r.key === i.key || r.exp < this.now()) this.dutyHandoffs.delete(c);
+    const code = Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 6);
+    const minutes = dutyGraceMinutes();
+    this.dutyHandoffs.set(code, { key: i.key, name: i.name, exp: this.now() + minutes * 60e3, asked: false });
+    this.touch(); for (const w of [...this.waiters]) { try { w.wake("handoff"); } catch {} } // 让还在值守的旧 AI 先写交班记录
+    const queued = this.dutyDirect.filter((x) => x.to === i.key && x.status === "queued").length;
+    const task = [...this.dutyClaims.values()].find((c) => c.by === i.key && c.status === "claimed");
+    const prompt = `接班值守：先 start，然后调用 duty_takeover(name="${i.name}", code="${code}")，按返回的说明继续值守（之后一直用名字「${i.name}」调用 duty_wait / duty_report）。`;
+    const online = [...this.inflight.values()].some((e) => e.ai === i.key && e.tool === "duty_wait");
+    return { prompt, code, name: i.name, minutes, queued, task: task ? task.id : null, online };
+  }
+  /** duty-takeover-20261128: 新连接接班：座位、名字、模型、排队请求、没做完的那单全部交给它；旧连接下次调用会收到 DUTY_REPLACED。 */
+  async dutyTakeover(a, ctx, fail, { name, key, idn, project }) {
+    const now = this.now(), code = String(a.code || "").trim();
+    const rec = this.dutyHandoffs?.get(code);
+    if (!rec || rec.key !== key || rec.exp < now) return fail(`DUTY_HANDOFF_INVALID: 接班码无效或已过期（也可能名字不对，要用「${rec?.name || name}」）。请让用户在 OpenCode 画布上重新点「接班」。`);
+    if (!idn.duty || idn.duty.off) return fail("DUTY_HANDOFF_INVALID: 这个座位已经下班，没有可接的班。直接用 duty_wait 上岗即可。");
+    this.dutyHandoffs.delete(code);
+    const sess = ctx.actor?.mcpSession || (ctx.owner ? String(ctx.owner) : ""), old = idn.duty.mcpSession || ""; // duty-conn-20261128
+    const replaced = [...(idn.duty.replaced || []), old].filter((x) => x && x !== sess).slice(-10);
+    idn.duty = { ...idn.duty, off: false, project: idn.duty.project || project.id, mcpSession: sess, replaced, lastPollAt: now, briefModel: true, takeoverAt: now, rev: (idn.duty.rev || 0) + 1 };
+    idn.lastAt = now; idn.client = str(ctx.actor?.label || idn.client || "", 40);
+    for (const w of [...this.waiters]) { try { w.wake("takeover"); } catch {} } // 让旧连接挂着的 duty_wait 立刻结束
+    this.touch(); setTimeout(() => { try { this.dutyModelsCheck(); } catch {} }, 0);
+    // 和任务卡接班一样：新连接切到座位所在工作区（规则、记忆、相对路径都按它）
+    let wsLine = "";
+    try { const root = this.projects().find((p) => p.id === idn.duty.project)?.root; if (root && ctx.owner && this.backend?.takeoverWorkspace) { const ws = await this.backend.takeoverWorkspace([ctx.owner], root); if (ws?.root) wsLine = `工作区已切到 ${ws.root}，文件路径用这个目录下的绝对路径。`; } } catch {}
+    // 上一位手上没完成的任务卡：给出任务卡接班提示，一起接过来
+    let cardLines = [];
+    try { const all = this.backend?.tasks?.() || [], done = new Set(["completed", "cancelled", "canceled", "archived", "done"]); cardLines = (idn.taskIds || []).map((id) => all.find((t) => String(t.id).toLowerCase() === id)).filter((t) => t && !done.has(String(t.state || ""))).slice(-3).map((t) => `任务卡「${oneLine(t.title || t.id, 60)}」：调用 handoff(action="takeover", id="${t.id}", revision=${t.revision})，照返回的 next 继续。`); } catch {}
+    const note = idn.duty.note?.text ? `\n\n上一位的交班记录（${new Date(idn.duty.note.at).toISOString()}）：\n${idn.duty.note.text}` : "";
+    const cards = cardLines.length ? `\n\n上一位还有没完成的任务卡，一并接班：\n${cardLines.join("\n")}` : "";
+    const queued = this.dutyDirect.filter((x) => x.to === key && x.status === "queued").length;
+    const mine = [...this.dutyClaims.values()].find((c) => c.by === key && c.status === "claimed");
+    const head = `已接班：你现在是值守 AI「${name}」（模型「${name}」不变，选它的对话不受影响）。${old ? "原来的连接已停掉。" : "原来的连接没有会话 ID，如果它还在跑，请让用户把它关掉。"}排队中的请求 ${queued} 条。${wsLine}\n${dutyKeepNote(now)}\n之后一直用名字「${name}」调用。交付方法：${DUTY_METHOD_NOTE}`;
+    if (!mine) return { content: [{ type: "text", text: head + note + cards + "\n\n手上没有没做完的单，现在调用 duty_wait 接下一单。" }], structuredContent: { project: project.id, name, queued, task: null, ...this.dutyGraceInfo(now) } };
+    const notes = (mine.notes || []).map((n, k) => `${k + 1}. ${n}`).join("\n");
+    return { content: [{ type: "text", text: `${head}\n\n上一位没做完的单（task_id=${mine.id}）接着做，原请求：\n${mine.text}${notes ? "\n\n上一位已汇报的进度：\n" + notes : ""}${note}${cards}\n\n做完用 duty_report(task_id="${mine.id}", status="done") 交付，然后 duty_wait。` }], structuredContent: { project: project.id, name, queued, task: { task_id: mine.id, model: !!mine.model }, ...this.dutyGraceInfo(now) } };
   }
   /** duty-disc-20261128: 值守 AI 断线超过保留时间（dutyGraceMinutes，默认 60 分钟）还没回来：手上的单和排队的请求都退回给请求方。 */
   dutyReleaseStale(now = this.now()) {
@@ -630,7 +686,9 @@ export class CanvasConsole {
     const now = this.now();
     const ok = (text, sc = {}) => ({ content: [{ type: "text", text }], structuredContent: { project: project.id, ...sc } });
     // duty-owner-20261128: 同一个名字同一时间只给一个 MCP 连接用，别的连接不能接单、交付或替它下班
-    const ownerSess = ctx.actor?.mcpSession || "";
+    const ownerSess = ctx.actor?.mcpSession || (ctx.owner ? String(ctx.owner) : ""); // duty-conn-20261128
+    if (tool === "duty_takeover") return this.dutyTakeover(a, ctx, fail, { name, key, idn, project }); // duty-takeover-20261128
+    if (this.dutyReplaced(idn, ownerSess)) return fail(`DUTY_REPLACED: 「${name}」已经由新的连接接班了。你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`); // duty-takeover-20261128
     const heldByOther = !!(idn.duty && !idn.duty.off && this.dutyHeldElsewhere(key, ownerSess)); // duty-fix-20261128
     const takenMsg = () => `DUTY_NAME_TAKEN: 「${name}」正被另一个连接用来值守（它的 duty_wait 正挂着）。如果那是你自己刚断开的旧连接：不要换名字，每 15–30 秒用同一个名字再调用 duty_wait，旧连接的 duty_wait 最多约 ${Math.round(WAIT_MAX_MS / 1000)} 秒就结束，之后座位和手上没交付的单都会交还给你（${dutyReconnectRule()}）；如果确实是别的 AI 在用，就换一个没人用的名字。`;
     if (heldByOther) return fail(takenMsg());
@@ -655,7 +713,7 @@ export class CanvasConsole {
       const toolCalls = Array.isArray(a.tool_calls) ? a.tool_calls.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32).map((x) => ({ name: x.name.trim(), arguments: x.arguments && typeof x.arguments === "object" && !Array.isArray(x.arguments) ? x.arguments : {} })) : [];
       if (toolCalls.length && !(c.model && status === "done")) return fail("TOOL_CALLS_ONLY_FOR_MODEL_DONE: tool_calls 只能用在被选成模型的请求、且 status=done 时。");
       if (!text && !toolCalls.length) return fail("TEXT_REQUIRED");
-      if (status === "progress") c.progressAt = now; else { c.status = status; c.doneAt = now; c.result = oneLine(text, 300); }
+      if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text, 300); }
       if (c.model) { // hark-duty-model-20261127
         if (status === "progress") this.dutyDirectProgress(c.id, text); else this.dutyDirectEnd(c.id, status, text, toolCalls);
         if (idn.duty && !idn.duty.off) idn.duty.lastPollAt = now;
@@ -672,15 +730,21 @@ export class CanvasConsole {
     }
     // duty_wait
     if (!this.dutyEpoch) this.dutyEpoch = now;
-    const sess = ctx.actor?.mcpSession || ""; // duty-fresh-20261127: fresh=true 或换了 MCP 会话 → 当作新上岗，下一单重发完整上下文
+    const sess = ctx.actor?.mcpSession || (ctx.owner ? String(ctx.owner) : ""); // duty-conn-20261128 ; duty-fresh-20261127: fresh=true 或换了 MCP 会话 → 当作新上岗，下一单重发完整上下文
     // duty-reconnect-20261128: 没有会话 ID 的连接（无状态请求）认不出换了连接：超过 90 秒没来 duty_wait、手上也没单 → 说明断过线，当作新上岗
     const gone = !sess && !!idn.duty && !idn.duty.off && now - (idn.duty.lastPollAt || 0) >= 90e3 && ![...this.dutyClaims.values()].some((c) => c.by === key && c.status === "claimed");
     const same = idn.duty && !idn.duty.off && idn.duty.project === project.id && a.fresh !== true && !gone && (!sess || !idn.duty.mcpSession || idn.duty.mcpSession === sess);
     if (!same) setTimeout(() => { try { this.dutyModelsCheck(); } catch {} }, 0); // duty-list-20261128
-    idn.duty = { project: project.id, since: same ? idn.duty.since : now, lastPollAt: now, briefModel: same ? !!idn.duty.briefModel : false, mcpSession: sess || (same ? idn.duty.mcpSession : "") };
+    idn.duty = { ...(same ? idn.duty : { replaced: idn.duty?.replaced, note: idn.duty?.note, rev: idn.duty?.rev }), project: project.id, since: same ? idn.duty.since : now, // duty-takeover-20261128: 保留接班相关字段
+      lastPollAt: now, briefModel: same ? !!idn.duty.briefModel : false, mcpSession: sess || (same ? idn.duty.mcpSession : "") };
     this.touch();
     // duty-fix-20261128: 被选成模型的单，请求方已经不在（重启、已结束）的就作废，不再挡住接新单
     for (const c of this.dutyClaims.values()) if (c.by === key && c.status === "claimed" && c.model && !this.dutyDirect.some((x) => x.id === c.id)) { c.status = "failed"; c.endReason = "expired"; c.doneAt = now; }
+    // duty-takeover-20261128: 交班记录
+    const hoPending = () => [...(this.dutyHandoffs || new Map()).values()].find((r) => r.key === key && r.exp > this.now()) || null;
+    if (typeof a.handoff_note === "string" && a.handoff_note.trim()) { idn.duty.note = { text: a.handoff_note.trim().slice(0, 4000), at: now }; const r = hoPending(); if (r) r.asked = true; this.touch(); }
+    const askNote = () => { const r = hoPending(); if (!r || r.asked) return null; r.asked = true; this.touch(); return ok(`HANDOFF_REQUESTED: 用户准备让别的 AI 接替你值守「${name}」。现在调用 duty_wait(name="${name}", handoff_note="交班记录：手上这单做到哪、接下来该做什么、要注意什么") 写一份交班记录，写完照常继续值守，直到被接班。\n${dutyKeepNote(now)}`, { handoff_requested: true, ...this.dutyGraceInfo(now) }); };
+    { const asked = askNote(); if (asked) return asked; }
     const mine = [...this.dutyClaims.values()].filter((c) => c.by === key && c.status === "claimed");
     if (mine.length && (a.fresh === true || !same)) return ok(`你还有没交付的任务（task_id=${mine[0].id}）：\n${dutyKeepNote(now)}\n${mine[0].text}\n\n先做完并用 duty_report(status="done") 交付，再接新的。`, { task: { task_id: mine[0].id }, pending: true, ...this.dutyGraceInfo(now) });
     if (mine.length) return ok(`你还有没交付的任务（task_id=${mine[0].id}），内容在你接单时已经给过你，这里不再重发。先做完并用 duty_report(status="done") 交付，再接新的；如果忘了内容，用 duty_wait(fresh=true) 再取一次。\n${dutyKeepNote(now)}`, { task: { task_id: mine[0].id }, pending: true, ...this.dutyGraceInfo(now) }); // duty-pending-short-20261127: 不再把整单内容重发两遍
@@ -689,7 +753,7 @@ export class CanvasConsole {
     let direct = this.dutyDirectFor(key);
     if (!direct) {
       await new Promise((resolve) => {
-        const w = { project: project.id, wake: () => { if (this.dutyDirectFor(key)) done(); } };
+        const w = { project: project.id, wake: () => { if (this.dutyDirectFor(key) || this.dutyReplaced(idn, sess) || (hoPending() && !hoPending().asked)) done(); } }; // duty-takeover-20261128: 被接班就立刻结束
         const timer = setTimeout(() => done(), timeout);
         const onAbort = () => done();
         const done = () => { clearTimeout(timer); this.waiters.delete(w); try { ctx.signal?.removeEventListener?.("abort", onAbort); } catch {} resolve(); };
@@ -698,6 +762,8 @@ export class CanvasConsole {
       });
       direct = this.dutyDirectFor(key);
     }
+    if (this.dutyReplaced(idn, sess)) return fail(`DUTY_REPLACED: 「${name}」已经由新的连接接班了。你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`); // duty-takeover-20261128
+    if (!direct) { const asked = askNote(); if (asked) return asked; } // duty-takeover-20261128
     if (idn.duty && !idn.duty.off) idn.duty.lastPollAt = this.now();
     if (direct) { // hark-duty-model-20261127
       direct.status = "claimed"; direct.claimedAt = this.now();
@@ -707,7 +773,7 @@ export class CanvasConsole {
       const brief = !idn.duty?.briefModel; if (idn.duty) idn.duty.briefModel = true; // duty-brief-20261127: 交付方法这一轮值守只讲一次；请求正文只在 text 里出现一次，结构化结果不再重复
       const keep = dutyKeepNote(this.now()), gi = this.dutyGraceInfo(this.now()); // oc-duty-grace-20261128: 任务头里带上断线重连规则
       if (!brief) return ok(`新任务（task_id=${direct.id}）：\n${keep}\n${direct.text}\n\n（照之前的方法交付：duty_report 填 text 或 tool_calls，然后 duty_wait。）`, { task: { task_id: direct.id, model: true }, ...gi });
-      return ok(`新任务（task_id=${direct.id}，有人把你选成了模型，这是发给你的请求）：\n${keep}\n${direct.text}\n\n把它当成直接发给你的消息来完成。请求末尾列了 OpenCode 的可用工具时，要用工具就在 duty_report(status="done") 里填 tool_calls=[{name, arguments}]（text 可空），OpenCode 执行后会把结果作为新请求发给你；不用工具就把回复直接写在 text。做完用 duty_report(task_id, status="done", text=完整回复) 交付，text 就是对方收到的回复，要写完整；中途可以 status="progress" 汇报；做不了用 status="failed" 说明原因。交付后马上再调用 duty_wait。`, { task: { task_id: direct.id, model: true }, ...gi });
+      return ok(`新任务（task_id=${direct.id}，有人把你选成了模型，这是发给你的请求）：\n${keep}\n${direct.text}\n\n${DUTY_METHOD_NOTE}`, { task: { task_id: direct.id, model: true }, ...gi });
     }
     this.touch(); const t1 = this.now(); return ok(`（${Math.round(timeout / 1000)} 秒内没有新任务。马上再调用 duty_wait 继续值守；要结束这一轮回复前先 duty_leave。）\n${dutyKeepNote(t1)}`, { task: null, ...this.dutyGraceInfo(t1) });
   }

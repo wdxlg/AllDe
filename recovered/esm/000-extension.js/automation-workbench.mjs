@@ -287,7 +287,10 @@ export function registerAutomationWorkbench(context,bridge,output){
     // 外部 AI 只看群里的公开消息（不带 @ 私密对象），过程折叠行不算消息
     read:id=>teamLoad(id).chat.filter(m=>(m.channel||'group')==='group'&&!(m.to||[]).length&&!m.fold&&m.kind!=='stream').map(m=>({id:m.id,time:m.time,cursor:m.time+'|'+m.id,from:m.from,fromName:canvasFromName(id,m),text:String(m.text||'')})),
     post:(id,message)=>{const msg={id:crypto.randomUUID(),time:new Date().toISOString(),channel:'group',to:[],...message};teamPush(id,msg);return {...msg,cursor:msg.time+'|'+msg.id,fromName:canvasFromName(id,msg)};},
-    browser:canvasBrowser()
+    browser:canvasBrowser(),
+    // duty-takeover-20261128: 值守接班和任务卡接班一致——切工作区、列出上一位没完成的任务卡
+    tasks:()=>{try{return bridge.dispatcher?.taskStore?.snapshot?.().tasks||[];}catch{return [];}},
+    takeoverWorkspace:(owners,root)=>service.setTakeoverWorkspace?.(owners,root)
   }});
   /** OpenCode 内置浏览器（VS Code browser 提案 API + CDP 截图）。API 不可用时如实报告，不显示假预览。 */
   function canvasBrowser(){
@@ -354,6 +357,8 @@ export function registerAutomationWorkbench(context,bridge,output){
     return {title:m?.name||id,client:typeof m?.model==='string'?m.model:'',messages:out.slice(-60),live:lv?{text:lv.text,trace:lv.trace,at:lv.at,channel:lv.channel}:null};};
   globalThis.__ocRunGraphMembers=()=>{const pid=selected.collaboration;if(!pid)return [];let v;try{v=teamLoad(pid);}catch{return [];}const live=globalThis.__ocTeamLive,chat=Array.isArray(v.chat)?v.chat:[];
     return teamMembers(pid).map(m=>{const mine=chat.filter(x=>x.from===m.id),last=mine.at(-1);return {key:'member:'+m.id,title:m.name||m.id,client:'成员 · '+(typeof m.model==='string'&&m.model?m.model:'API 模型'),running:!!live?.has?.(m.id),at:last?Date.parse(last.time)||0:0,count:mine.length};}).filter(x=>x.count||x.running);};
+  // duty-takeover-20261128: 模型配置页（语言模型管理）里的值守模型「接班」走这个命令
+  try{context.subscriptions.push(vscode.commands.registerCommand('opencode.duty.handoff',async name=>{const n=String(name||'').trim();if(!n)return;return canvasAction('dutyHandoff',{ai:'ai:'+n.toLowerCase()});}));}catch{}
   async function canvasAction(action,input){
     switch(action){
       case 'snapshot':return canvasSnapshot();
@@ -363,6 +368,7 @@ export function registerAutomationWorkbench(context,bridge,output){
         if(input.reset===true){v.groups={};v.cards={};}canvasLayoutSave(v);return {ok:true};}
       case 'openFile':{const raw=String(input.path||'');if(!raw)throw Error('缺少路径。');const proj=canvasProjects().find(p=>p.id===input.project)||canvasProjects().find(p=>p.id===selected.collaboration);const full=path.isAbsolute(raw)||/^[a-zA-Z]:[\\/]/.test(raw)?raw:proj?.root?path.join(proj.root,raw):raw;await vscode.window.showTextDocument(vscode.Uri.file(full),{preview:true});return {ok:true};}
       case 'openChat':{if(typeof input.project==='string'&&input.project!==selected.collaboration)teamSelect(input.project);post('collaboration');return {ok:true};}
+      case 'dutyHandoff':{let r;try{r=canvasConsole.dutyHandoffCreate(String(input.ai||''));}catch(e){vscode.window.showWarningMessage(String(e?.message||e));throw e;}try{await vscode.env.clipboard.writeText(r.prompt);}catch{}vscode.window.showInformationMessage(`「${r.name}」的接班提示已复制（${r.minutes} 分钟内有效${r.task?'，有 1 单没做完':''}${r.queued?'，排队 '+r.queued+' 条':''}）。${r.online?'已让它先写交班记录，':''}发给接班的 AI 就行。`);return {ok:true,prompt:r.prompt};} // duty-takeover-20261128
       case 'openRunGraph':{const k=String(input.ai||'');if(!k)throw Error('缺少 AI。');await vscode.commands.executeCommand('opencode.runGraph.open',{kind:'ai',key:k});return {ok:true};}
       default:throw Error('不支持此操作。');
     }

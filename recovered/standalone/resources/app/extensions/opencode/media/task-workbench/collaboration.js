@@ -20,6 +20,8 @@
   const remember=()=>{if(data?.workspaceId)views[data.workspaceId]={x:Math.round(view.x),y:Math.round(view.y),k:+view.k.toFixed(3)};vscode.setState({page,channel,views});};
   // single-canvas: 不再弹操作提示/确认提示；只有真正的错误才显示，小条、右下角、几秒后自动消失
   function notice(message,error=false){if(!error||!message)return;const box=$('feedback');box.textContent=String(message).slice(0,200);box.title=String(message);box.classList.add('error');box.classList.remove('tc-out');void box.offsetWidth;clearTimeout(notice.timer);clearTimeout(notice.outTimer);notice.outTimer=setTimeout(()=>box.classList.add('tc-out'),3780);notice.timer=setTimeout(()=>{box.textContent='';box.title='';box.classList.remove('error','tc-out');},4000);}
+  /* duty-takeover-20261128: 员工用的是值守 AI 时，员工列表和模型配置里也能接班（复制接班提示） */
+  function dutyHandoff(ref){const id=String(ref?.id||ref||'');if(!id.startsWith('oc-duty:'))return;vscode.postMessage({type:'canvas',id:'ho_'+Date.now(),action:'dutyHandoff',input:{ai:'ai:'+id.slice(8).toLowerCase()}});}
   function api(action,input={}){return new Promise((resolve,reject)=>{const id='ui_'+(++sequence);pending.set(id,{resolve,reject});vscode.postMessage({type:'action',id,action,input});});}
   async function act(action,input={},button){if(button)button.disabled=true;try{return await api(action,input);}catch(error){notice(error.message,true);throw error;}finally{if(button)button.disabled=false;}}
   function el(tag,text,className){const node=document.createElement(tag);if(text!==undefined&&text!==null)node.textContent=text;if(className)node.className=className;return node;}
@@ -1080,6 +1082,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
       const acts=el('div',null,'tc-mrow-acts');
       if(m.kind==='api'){const b=el('button','💬 私聊','tc-ghost');b.type='button';b.onclick=event=>{event.stopPropagation();openChat(dmFor(m.id));};acts.append(b);}
       const cv=el('button',onCanvas(m.id)?'移出画布':'加到画布','tc-ghost');cv.type='button';cv.onclick=event=>{event.stopPropagation();if(onCanvas(m.id))removeFromCanvas(nodeKeysOf(m.id));else addToCanvas(m.id);};acts.append(cv);
+      if(String(m.model?.id||'').startsWith('oc-duty:')&&catalogModels().some(x=>x.id===m.model.id)){/* 只有这个值守模型确实在值守（出现在模型目录里）时才显示 */const hb=el('button','接班','tc-ghost');hb.type='button';hb.title='这个员工用的是值守 AI：生成接班提示并复制，发给新的 AI 后由它接替这个值守座位';hb.onclick=event=>{event.stopPropagation();dutyHandoff(m.model);};acts.append(hb);} // duty-takeover-20261128
       const e=el('button','编辑','tc-ghost');e.type='button';acts.append(e);row.append(acts);
       row.onclick=()=>{openEditor(m);drawMembers();};row.onkeydown=event=>{if(event.key==='Enter'&&event.target===row){openEditor(m);drawMembers();}};
       box.append(row);mRows.push([m.id,row]);}
@@ -1757,7 +1760,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
     const line = a.stuck ? a.stuckReason : running ? `正在 ${TOOL_CN[running.tool] || running.tool}` : a.detail ? a.detail : a.card ? `${a.card.title}（${a.card.done}/${a.card.total}）` : a.lastAt ? `${a.lastTool ? (TOOL_CN[a.lastTool] || a.lastTool) + ' · ' : ''}${ago(a.lastAt)}` : '';
     const sub = a.kind === 'api' ? 'API · ' + (a.client || '') : a.kind === 'local' ? '本机 OpenCode' : (a.client || '外部 MCP') + (a.duty?.task ? ' · 在做：' + a.duty.task.text : '');
     const spin = a.status === 'waiting' && !a.needs && !a.stuck;
-    const sig = JSON.stringify([a.key, a.name, st.cls, st.text, spin, line, !!a.stuck, sub]);
+    const sig = JSON.stringify([a.key, a.name, st.cls, st.text, spin, line, !!a.stuck, sub, !!a.duty]);
     if (n._sig !== sig) {
       n._sig = sig;
       const top = el('div', 'cv-card-top'); const pill = el('span', 'cv-pill ' + st.cls);
@@ -1765,6 +1768,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
       pill.append(document.createTextNode(st.text));
       top.append(av(a), el('span', 'cv-card-name', a.name), pill, rgButton(() => n.dataset.ai));
       n.replaceChildren(top, el('div', 'cv-card-line' + (a.stuck ? ' err' : ''), line || ' '), el('div', 'cv-card-sub', sub));
+      if (a.duty) { /* duty-takeover-20261128: 值守座位可以接班：复制一行接班提示，发给新的 AI */ const ho = el('button', 'cv-ho', '接班'); ho.title = '生成接班提示并复制：新的 AI 照着调用后，接替这个值守座位（名字、模型、排队请求、没做完的单）'; ho.style.cssText = 'position:absolute;right:8px;bottom:7px;padding:0 6px;height:18px;line-height:16px;font-size:11px;border-radius:3px;border:1px solid var(--vscode-button-border,transparent);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);cursor:pointer'; ho.addEventListener('pointerdown', (e) => e.stopPropagation()); ho.onclick = async (e) => { e.stopPropagation(); try { await call('dutyHandoff', { ai: n.dataset.ai }); } catch {} }; n.append(ho); }
     }
     n.title = tipOf(a);
     if (!old) {
