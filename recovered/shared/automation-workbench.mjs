@@ -1175,7 +1175,7 @@ ${cur?.text||sub.task}
   const scopeConfigListener=vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('opencode.bridge.workspaceScope')){updateMemoryScopeStatus();try{postAll();}catch{}}});
   const scopeFolderListener=vscode.workspace.onDidChangeWorkspaceFolders(()=>updateMemoryScopeStatus());
   const collaborationStatus=vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left,7);collaborationStatus.name='团队协作';collaborationStatus.text='$(organization) 协作';collaborationStatus.tooltip='团队节点与群聊';collaborationStatus.command='opencode.collaboration.open';/* 协作入口已移到对话面板右上角，左下角状态栏不再显示 */
-  function updateCollaborationStatus(){try{const enabled=service.isCollaborationEnabled();collaborationStatus.text=enabled?'$(organization) 协作':'$(circle-slash) 协作已关闭';collaborationStatus.tooltip=enabled?'多模型协作已开启；职位、成员与任务有效。':'多模型协作已关闭；职位不限制普通工具。点击管理总开关。';}catch{collaborationStatus.text='$(warning) 协作状态不可用';}}
+  function updateCollaborationStatus(){collaborationStatus.text='$(organization) 协作';collaborationStatus.tooltip='团队节点与群聊';/* hark-collab-always-on */}
   updateCollaborationStatus();
   const unsubscribe=service.onDidChange(()=>postAll()),timer=setInterval(postAll,3000);timer.unref?.();
   // OpenCode p33: GitHub 工作流注册；members/lead 供“最终结论”按审查人/主席挑选

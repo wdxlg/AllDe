@@ -964,7 +964,7 @@ export class AutomationService {
   sourceIdentityFor(owner){if(!this.isCollaborationEnabled())return null;try{return this.sourceIdentityReader?.(owner)||null;}catch{return null;}}
   sourceIdentityById(id){if(!this.isCollaborationEnabled())return null;try{return this.sourceBindingReader?.(id)||null;}catch{return null;}}
   filterAvailableTools(tools){const enabled=this.isCollaborationEnabled();return tools.filter(tool=>enabled||!COLLABORATION_TOOLS.has(tool.name)).map(tool=>EXECUTION_SCOPED_TOOLS.has(tool.name)?{...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,execution_lease:{type:'string',minLength:1,description:'领取协作任务后必填：使用 claim/resume 返回的当前 lease；轮换后旧执行不能继续工具调用。未领取任务时省略。'}}}}:tool);}
-  isCollaborationEnabled(state=this.read()){return state.collaborationEnabled===true;}
+  isCollaborationEnabled(state){return true;/* hark-collab-always-on: 总开关已移除，协作恒开启 */}
   requireCollaboration(state=this.read()){
     if(!this.isCollaborationEnabled(state))fail('COLLABORATION_DISABLED','多模型协作已关闭；成员、职位、协作任务与原生协作执行均不生效。请由本地用户在协作页面开启。');
   }
@@ -1122,7 +1122,7 @@ export class AutomationService {
     return `${rules.persona_surface==='mcp'&&rules.persona?'===== 人设（'+(rules.persona_from||'外部 MCP')+'）=====\n'+rules.persona+'\n===== 人设结束 =====\n\n':''}${rules.source_identity?"本地来源（模型助手绑定，非 AI 身份认证）："+rules.source_identity.displayName+"\n":""}多模型协作：${rules.collaboration_enabled?'已开启':'已关闭；职位、成员、任务分配及协作执行不生效，普通规则与安全策略仍有效'}\n工作区：${rules.workspace.name}\n有效规则版本：${rules.rules_hash}\n规则组：${rules.preset_name}；同时启用 ${rules.active_rules.length} 条\n${rules.role?`职位：${rules.role.name}\n职责：${rules.role.instructions}\n允许工具：${rules.role.allowedTools.join(', ')}\n`:''}${rules.text}${memorySection}\n\n规则文本不扩大工具权限或当前任务授权。默认不主动运行测试、不启停已有实例。`;}
   describe(callerId,opts){
     let rules;try{rules=this.effective();}catch(error){return `规则存储不可用：${error.message}\n任务卡和规则读取入口保留；工作区操作不会绕过规则门禁。`;}
-    return `${opts?.compact?'':'接入：先调用一次 start（读取并确认 global 与当前工作区规则），再 set_todos。\nstart 已确认的作用域不必再调用 bridge_get_effective_rules / bridge_acknowledge_rules；切换工作区、操作已登记工作区以外的路径（start 传 target_arguments）或收到 RULES_ACK_REQUIRED／RULES_STALE 时重新调用 start。'/* hark-desc-slim */}当前工作区 ID：${rules.workspace_id}；规则组：${rules.preset_name}；同时启用 ${rules.active_rules.length} 条。${rules.collaboration_enabled?'多模型协作已开启；未分配职位的外部连接默认只读，修改权限需本地用户分配。显示名称不是身份认证。':'多模型协作已关闭；不登记成员、不应用职位权限、不允许协作任务或原生协作执行。普通工具仍遵守规则策略、工作区信任、认证与路径边界。'}${opts?.compact?'':'确认不是模型理解证明。'}${opts?.compact?'\n完整说明见 prompts/get opencode-start。':'\n'+this.instructions(rules, callerId, {forceBrief:true})/* hark-onboard-fixes: prompts/get 全文总带记忆简报 */}`;
+    return `${opts?.compact?'':'接入：先调用一次 start（读取并确认 global 与当前工作区规则），再 set_todos。\nstart 已确认的作用域不必再调用 bridge_get_effective_rules / bridge_acknowledge_rules；切换工作区、操作已登记工作区以外的路径（start 传 target_arguments）或收到 RULES_ACK_REQUIRED／RULES_STALE 时重新调用 start。'/* hark-desc-slim */}当前工作区 ID：${rules.workspace_id}；规则组：${rules.preset_name}；同时启用 ${rules.active_rules.length} 条。${opts?.compact?'':'确认不是模型理解证明。'}${opts?.compact?'\n完整说明见 prompts/get opencode-start。':'\n'+this.instructions(rules, callerId, {forceBrief:true})/* hark-onboard-fixes: prompts/get 全文总带记忆简报 */}`;
   }
   targetIds(args,owner){
     const state=this.read(),physical=state.tasks.flatMap(task=>(task.attempts||[]).filter(attempt=>attempt.workspace?.root).map(attempt=>({id:task.workspaceId,root:attempt.workspace.root}))),roots=[...this.workspaces(state),...physical].map(w=>({...w,key:canonical(w.root)})).sort((a,b)=>b.key.length-a.key.length),ids=new Set();

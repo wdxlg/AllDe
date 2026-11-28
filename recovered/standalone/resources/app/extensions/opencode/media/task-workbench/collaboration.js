@@ -1486,7 +1486,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
     if(!previous||previous.workspaceId!==data.workspaceId){const v=views[data.workspaceId];view=v&&Number.isFinite(v.k)&&Number.isFinite(v.x)&&Number.isFinite(v.y)?{x:v.x,y:v.y,k:v.k}:{x:0,y:0,k:1};canvasHooks.needFit=!v;remember();}
     const enabled=data.collaborationEnabled===true;
     // 协作不再提供关闭开关：没开启就自动开启一次（失败时留「重试」按钮）
-    if(!enabled&&!autoEnableTried){autoEnableTried=true;enableCollab();}
+    
     $('tc-off').hidden=enabled;$('collaboration-content').hidden=!enabled;$('workspace').disabled=!enabled;$('add-workspace').disabled=!enabled;document.querySelector('.tc-tabs').hidden=!enabled;
     if(!enabled)return;
     drawTeamPick();
@@ -1494,9 +1494,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
     syncPages();
     if(morePanel&&!members().some(m=>m.id===baseOf(morePanel.id)&&!m.temporary))closeMorePanel();if(!drag&&!marquee)drawCanvas();drawMembers();if(!$('tc-presetpop').hidden)drawPresetPop();drawChatPage();updateHint();updateTabDot();if(editing&&!$('tc-form').hidden){editing=members().find(m=>m.id===editing.id)||editing;drawSubList();}
   }
-  let autoEnableTried=false;
-  function enableCollab(){if(!data||data.collaborationEnabled===true)return;act('setCollaborationEnabled',{enabled:true,expected_version:data.collaborationVersion||0},$('tc-enable')).catch(()=>{});}
-  $('tc-enable').onclick=enableCollab;
+  /* hark-collab-always-on: 自动开启/开启按钮已移除 */
   /* collab-v4: 页头 = 团队。下拉只用来切换团队；＋ 新建；齿轮打开「团队设置」（名称、工作区、删除）。
      工作区只是「默认在哪个文件夹干活」，改它不影响成员、对话和别的团队；每个对话还能单独换。预设已去掉。 */
   const teamList=()=>data?.teams||[];
