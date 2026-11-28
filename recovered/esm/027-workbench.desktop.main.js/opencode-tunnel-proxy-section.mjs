@@ -218,8 +218,8 @@ function ensureTableStyle(doc) {
     `${B} button.oc-tp-btn.oc-tp-danger { color: ${BAD}; border-color: color-mix(in srgb, ${BAD} 45%, transparent); }`,
     `${B} button.oc-tp-btn.oc-tp-danger.oc-tp-armed { color: var(--vscode-button-foreground); background: ${BAD}; border-color: transparent; }`,
     `${B} button.oc-tp-btn:disabled { opacity: .45; cursor: default; }`,
-    // 表格：proxy-ui-fix-20261128: 不再自带滚动区（页面本身会滚动），表格按每页行数长高；overflow: clip 只裁圆角、不成为滚动容器，表头仍能相对页面吸顶。
-    `${T} { border: 1px solid ${BORDER}; border-radius: 6px; overflow: clip; max-height: none; }`,
+    // hark-node-scroll-20261128: 用户要求节点表固定高度、在框内上下滚动（不再随行数无限变长）；表头在框内吸顶。
+    `${T} { border: 1px solid ${BORDER}; border-radius: 6px; overflow-x: hidden; overflow-y: auto; max-height: min(480px, 60vh); overscroll-behavior: contain; }`,
     `${T} > table { overflow: visible !important; max-width: none !important; margin: 0; }`,
     // 外层「连接设置」卡片是 overflow: hidden，会让表头只相对卡片吸顶（等于不吸顶）；换成同样裁边、但不成为滚动容器的 clip。
     `.opencode-bridge details.opencode-bridge-card:has(${P}) { overflow: clip; }`,
@@ -353,7 +353,7 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     this.pollTimer = void 0;
     this.rowOrder = [];
     // proxy-ui-20261128: 纯界面状态（筛选、勾选、分页），不发任何命令。
-    this.view = { q: "", source: "", proto: "", status: "", sort: "delay", region: "", page: 0, pageSize: readPageSize(), regionsOpen: false };
+    this.view = { q: "", source: "", proto: "", status: "", sort: "delay", sortDir: "asc", region: "", page: 0, pageSize: readPageSize(), regionsOpen: false };
     this.selected = new Set();
     this.deleteArmTimer = void 0;
     this._register({ dispose: () => { this.disposed = true; clearTimeout(this.pollTimer); clearTimeout(this.deleteArmTimer); if (this.importDialog?.open) this.importDialog.close(); } });
@@ -514,9 +514,11 @@ var OpenCodeTunnelProxySection = class extends Disposable {
       const wrap = append(selects, $("label.oc-tp-select"));
       append(wrap, $("span", void 0, label));
       const select = append(wrap, $("select"));
+      this.enhanceSelect(select, wrap); // hark-themed-select
       this.fillSelect(select, options, this.view[key]);
       this._register(addDisposableListener(select, "change", () => {
         this.view[key] = select.value;
+        if (key === "sort") this.view.sortDir = "asc"; // hark-col-sort
         if (key !== "sort") this.view.page = 0;
         if (key === "source") this.renderSources();
         this.renderRows();
@@ -526,7 +528,7 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     this.sourceSelect = makeSelect("节点源", "source", [["", "全部"]]);
     this.protoSelect = makeSelect("协议", "proto", [["", "全部"]]);
     this.statusSelect = makeSelect("状态", "status", [["", "全部"], ["ok", "可用"], ["dead", "超时"], ["untested", "未测"]]);
-    this.sortSelect = makeSelect("排序", "sort", [["delay", "延迟"], ["name", "名称"], ["source", "节点源"], ["import", "导入顺序"]]);
+    this.sortSelect = makeSelect("排序", "sort", [["delay", "最快延迟"], ["t:cloudflare", "CF 边缘"], ["t:trycloudflare", "快速隧道"], ["t:tailscale", "TS 控制面"], ["t:derp", "TS DERP"], ["name", "名称"], ["source", "节点源"], ["import", "导入顺序"]]); // hark-col-sort
 
     // ── 地区标签、批量栏
     this.chips = append(field, $(".oc-tp-chips"));
@@ -561,6 +563,7 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     const sizeWrap = append(foot, $("label.oc-tp-select"));
     append(sizeWrap, $("span", void 0, "每页"));
     this.pageSizeSelect = append(sizeWrap, $("select"));
+    this.enhanceSelect(this.pageSizeSelect, sizeWrap); // hark-themed-select
     this.fillSelect(this.pageSizeSelect, PAGE_SIZES.map((n) => [String(n), String(n)]), String(this.view.pageSize));
     this._register(addDisposableListener(this.pageSizeSelect, "change", () => {
       this.view.pageSize = Number(this.pageSizeSelect.value) || 100;
@@ -582,6 +585,87 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     void this.refresh();
   }
 
+  /** hark-themed-select: 原生下拉弹出的是系统白色列表，和主题不搭；改成按主题绘制的弹出菜单。
+   *  原 <select> 仍是数据和显示本体（value / change 事件不变），只把弹出列表换掉。 */
+  enhanceSelect(select, wrap) {
+    select.style.appearance = "none";
+    select.style.webkitAppearance = "none";
+    select.style.cursor = "pointer";
+    select.style.paddingRight = "2px";
+    select.style.outline = "none"; // hark-themed-select-v2: 去掉选中框里那个内框，焦点只显示在外框上
+    if (wrap.parentElement?.classList.contains("oc-tp-selects")) { wrap.style.width = "100%"; select.style.flex = "1 1 auto"; select.style.width = "0"; select.style.minWidth = "0"; select.style.maxWidth = "none"; }
+    wrap.style.cursor = "pointer";
+    const chevron = append(wrap, codicon(Codicon.chevronDown.id));
+    chevron.style.fontSize = "12px";
+    chevron.style.opacity = "0.7";
+    chevron.style.marginRight = "6px";
+    chevron.style.pointerEvents = "none";
+    chevron.style.flex = "none";
+    const doc = select.ownerDocument ?? document;
+    let menu;
+    const close = () => {
+      if (!menu) return;
+      menu.remove();
+      menu = void 0;
+      doc.removeEventListener("mousedown", onOutside, true);
+      doc.defaultView?.removeEventListener("blur", close);
+      doc.removeEventListener("scroll", close, true);
+      wrap.style.borderColor = "";
+    };
+    const onOutside = (event) => { if (menu && !menu.contains(event.target) && !wrap.contains(event.target)) close(); };
+    const pick = (value) => {
+      close();
+      if (select.value === value) return;
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const open = () => {
+      if (menu) { close(); return; }
+      if (select.disabled) return;
+      const rect = wrap.getBoundingClientRect();
+      menu = doc.createElement("div");
+      menu.setAttribute("role", "listbox");
+      Object.assign(menu.style, {
+        position: "fixed", zIndex: "10000", left: rect.left + "px", minWidth: rect.width + "px", maxHeight: "300px", overflowY: "auto",
+        boxSizing: "border-box", padding: "4px", borderRadius: "6px", fontSize: "12px",
+        background: "var(--vscode-dropdown-background, var(--vscode-editorWidget-background, #252526))",
+        color: "var(--vscode-dropdown-foreground, var(--vscode-foreground, #cccccc))",
+        border: "1px solid var(--vscode-dropdown-border, var(--vscode-widget-border, #454545))",
+        fontFamily: "var(--vscode-font-family)",
+        boxShadow: "0 4px 16px var(--vscode-widget-shadow, rgba(0,0,0,.36))"
+      });
+      for (const option of [...select.options]) {
+        const item = doc.createElement("div");
+        item.setAttribute("role", "option");
+        const selected = option.value === select.value;
+        Object.assign(item.style, { display: "flex", alignItems: "center", gap: "6px", height: "26px", padding: "0 10px 0 6px", borderRadius: "4px", cursor: "pointer", whiteSpace: "nowrap" });
+        const mark = append(item, codicon(Codicon.check.id));
+        mark.style.fontSize = "12px";
+        mark.style.visibility = selected ? "visible" : "hidden";
+        append(item, $("span", void 0, option.textContent ?? ""));
+        if (selected) item.style.color = "var(--vscode-textLink-foreground)";
+        item.addEventListener("mouseenter", () => { item.style.background = "var(--vscode-list-hoverBackground, rgba(255,255,255,.08))"; });
+        item.addEventListener("mouseleave", () => { item.style.background = ""; item.style.color = selected ? "var(--vscode-textLink-foreground)" : ""; });
+        item.addEventListener("mousedown", (event) => { event.preventDefault(); pick(option.value); });
+        menu.appendChild(item);
+      }
+      // hark-themed-select-v2: 主题颜色变量挂在 .monaco-workbench 上，菜单放进去才拿得到（放 body 会透明）。
+      (wrap.closest(".monaco-workbench") ?? doc.body).appendChild(menu);
+      const height = menu.offsetHeight;
+      const viewH = doc.defaultView?.innerHeight ?? 800;
+      menu.style.top = (rect.bottom + 4 + height > viewH && rect.top - 4 - height > 0 ? rect.top - 4 - height : rect.bottom + 4) + "px";
+      wrap.style.borderColor = "var(--vscode-focusBorder)";
+      doc.addEventListener("mousedown", onOutside, true);
+      doc.defaultView?.addEventListener("blur", close);
+      doc.addEventListener("scroll", close, true);
+    };
+    this._register(addDisposableListener(wrap, "mousedown", (event) => { if (event.button !== 0) return; event.preventDefault(); select.focus(); open(); }));
+    this._register(addDisposableListener(select, "keydown", (event) => {
+      if (event.key === "Escape" && menu) { event.preventDefault(); close(); }
+      else if ((event.key === "Enter" || event.key === " " || (event.altKey && event.key === "ArrowDown")) && !menu) { event.preventDefault(); open(); }
+    }));
+    this._register({ dispose: close });
+  }
   fillSelect(select, options, value) {
     const key = options.map(([v, l]) => v + "\u0000" + l).join("\u0001");
     if (select.dataset.key !== key) {
@@ -912,7 +996,7 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     view.proto = this.fillSelect(this.protoSelect, [["", "全部"], ...protos.map((p) => [p, p])], view.proto);
 
     // 排序：测速进行中保持原顺序，不让行跳来跳去；测完再按所选方式排序。
-    if (state.testing && this.rowOrder.length && view.sort === "delay") {
+    if (state.testing && this.rowOrder.length && (view.sort === "delay" || String(view.sort).startsWith("t:"))) {
       const order = new Map(this.rowOrder.map((name, index) => [name, index]));
       nodes.sort((a, b) => (order.get(a.name) ?? 1e9) - (order.get(b.name) ?? 1e9));
     } else if (view.sort === "name") {
@@ -921,6 +1005,12 @@ var OpenCodeTunnelProxySection = class extends Disposable {
       nodes.sort((a, b) => (sourceIndex.get(a.sourceId) ?? 1e9) - (sourceIndex.get(b.sourceId) ?? 1e9) || (importOrder.get(a.name) - importOrder.get(b.name)));
     } else if (view.sort === "import") {
       // 保持扩展端给出的顺序
+    } else if (String(view.sort).startsWith("t:")) {
+      // hark-col-sort: 按某一列的延迟排序；正序快的在前，倒序慢的在前；未测 / 超时始终排最后。
+      const colKey = String(view.sort).slice(2);
+      const dir = view.sortDir === "desc" ? -1 : 1;
+      const val = (r) => { const v = Number(r.delays?.[colKey]); return v > 0 ? v : null; };
+      nodes.sort((a, b) => { const x = val(a), y = val(b); if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1; return (x - y) * dir; });
     } else {
       nodes.sort((a, b) => bestDelay(a) - bestDelay(b));
     }
@@ -970,8 +1060,22 @@ var OpenCodeTunnelProxySection = class extends Disposable {
     all.onchange = () => { for (const r of pageRows) { if (all.checked) this.selected.add(r.name); else this.selected.delete(r.name); } this.renderRows(); };
     append(head, $("th", void 0, "节点"));
     for (const target of state.targets) { // oc-mcp-page-ui-20261128: 表头样式在 CSS 里；延迟列右对齐
-      const th = append(head, $("th.oc-tp-num", void 0, TARGET_SHORT_LABELS[target.key] ?? target.label));
-      th.title = `${target.label}${target.usedBy ? "：" + target.usedBy : ""}`;
+      const colLabel = TARGET_SHORT_LABELS[target.key] ?? target.label;
+      const sortKey = "t:" + target.key;
+      const sorted = this.view.sort === sortKey;
+      const th = append(head, $("th.oc-tp-num", void 0, colLabel + (sorted ? (this.view.sortDir === "desc" ? " ▼" : " ▲") : "")));
+      th.title = `${target.label}${target.usedBy ? "：" + target.usedBy : ""}\n点击按这一列延迟排序（再点一次倒序）`;
+      // hark-col-sort: 点一次正序（快的在前），再点一次倒序。
+      th.style.cursor = "pointer";
+      th.style.userSelect = "none";
+      if (sorted) th.style.color = "var(--vscode-textLink-foreground)";
+      th.addEventListener("click", () => {
+        if (this.view.sort === sortKey) this.view.sortDir = this.view.sortDir === "desc" ? "asc" : "desc";
+        else { this.view.sort = sortKey; this.view.sortDir = "asc"; }
+        if (this.sortSelect) this.sortSelect.value = sortKey;
+        this.view.page = 0;
+        this.renderRows();
+      });
     }
     append(head, $("th.oc-tp-num", void 0, "操作"));
     const body = append(this.table, $("tbody"));
