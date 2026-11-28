@@ -86,13 +86,28 @@ var ChatWidgetService = class extends Disposable {
     const t0 = Date.now();
     const targetKind = target === ChatViewPaneTarget ? "view" : typeof target === "undefined" ? "undefined" : "editor";
     this.logService.trace(`[ChatWidgetService] openSession start uri=${sessionResource.toString()} target=${targetKind}`);
+    if (target !== ChatViewPaneTarget && typeof target !== "undefined" && options3?.revealIfOpened) {
+      const existingEditor = this.findExistingChatEditorByUri(sessionResource);
+      if (existingEditor) {
+        const existingEditorWindowId = existingEditor.group.windowId;
+        const isGroupActive = () => getWindow(this.layoutService.activeContainer).vscodeWindowId === existingEditorWindowId;
+        let ensureFocusTransfer;
+        if (!isGroupActive() && !options3?.preserveFocus) {
+          ensureFocusTransfer = Event2.toPromise(Event2.once(Event2.filter(this.layoutService.onDidChangeActiveContainer, isGroupActive)));
+        }
+        const pane2 = await existingEditor.group.openEditor(existingEditor.editor, options3);
+        await ensureFocusTransfer;
+        this.logService.trace(`[ChatWidgetService] openSession done total=${Date.now() - t0}ms uri=${sessionResource.toString()} path=revealEditor`);
+        return pane2 instanceof ChatEditor ? pane2.widget : void 0;
+      }
+    }
     if (typeof target === "undefined" || options3?.revealIfOpened) {
-      const alreadyOpenWidget = await this.revealSessionIfAlreadyOpen(sessionResource, options3);
+      const alreadyOpenWidget = await this.revealSessionIfAlreadyOpen(sessionResource, options3, target === ChatViewPaneTarget);
       if (alreadyOpenWidget) {
         this.logService.trace(`[ChatWidgetService] openSession done total=${Date.now() - t0}ms uri=${sessionResource.toString()} path=reveal`);
         return alreadyOpenWidget;
       }
-    } else {
+    } else if (target !== ChatViewPaneTarget) {
       await this.prepareSessionForMove(sessionResource, target);
     }
     if (target === ChatViewPaneTarget || typeof target === "undefined") {
@@ -117,7 +132,7 @@ var ChatWidgetService = class extends Disposable {
     this.logService.trace(`[ChatWidgetService] openSession done total=${Date.now() - t0}ms uri=${sessionResource.toString()} path=editor`);
     return pane instanceof ChatEditor ? pane.widget : void 0;
   }
-  async revealSessionIfAlreadyOpen(sessionResource, options3) {
+  async revealSessionIfAlreadyOpen(sessionResource, options3, viewOnly = false) {
     const chatView = this.viewsService.getViewWithId(ChatViewId);
     if (chatView?.widget.viewModel?.sessionResource && isEqual2(chatView.widget.viewModel.sessionResource, sessionResource)) {
       const view = await this.viewsService.openView(ChatViewId, !options3?.preserveFocus);
@@ -125,6 +140,9 @@ var ChatWidgetService = class extends Disposable {
         view?.focus();
       }
       return chatView.widget;
+    }
+    if (viewOnly) {
+      return void 0;
     }
     const existingEditor = this.findExistingChatEditorByUri(sessionResource);
     if (existingEditor) {
@@ -149,6 +167,12 @@ var ChatWidgetService = class extends Disposable {
     if (existingWidget) {
       const existingEditor = isIChatViewViewContext(existingWidget.viewContext) ? void 0 : this.findExistingChatEditorByUri(sessionResource);
       if (isIChatViewViewContext(existingWidget.viewContext) && target === ChatViewPaneTarget) {
+        return;
+      }
+      if (isIChatViewViewContext(existingWidget.viewContext) && target !== ChatViewPaneTarget) {
+        return;
+      }
+      if (!isIChatViewViewContext(existingWidget.viewContext) && target === ChatViewPaneTarget) {
         return;
       }
       if (!isIChatViewViewContext(existingWidget.viewContext) && target !== ChatViewPaneTarget && existingEditor && this.isSameEditorTarget(existingEditor.group.id, target)) {

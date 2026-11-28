@@ -239,6 +239,9 @@ var init_windowImpl = __esm({
         this.update();
       }
       update() {
+        if (isWindows2) {
+          return;
+        }
         let total = 0;
         for (const count of this.counts.values()) {
           total += count;
@@ -528,7 +531,9 @@ var init_windowImpl = __esm({
       showNotifyFocus() {
         const disposables = new DisposableStore();
         this.notifyFocusDisposable.value = disposables;
-        disposables.add(DockBadgeManager.INSTANCE.acquireBadge(this));
+        if (!isWindows2) {
+          disposables.add(DockBadgeManager.INSTANCE.acquireBadge(this));
+        }
         if (isWindows2 || isLinux) {
           this.win?.flashFrame(true);
           disposables.add(toDisposable(() => this.win?.flashFrame(false)));
@@ -538,6 +543,9 @@ var init_windowImpl = __esm({
       }
       clearNotifyFocus() {
         this.notifyFocusDisposable.clear();
+        if (isWindows2 && this._ocLastBadge) {
+          this._ocReapplyOverlay();
+        }
       }
       doFocusWindow() {
         const win = this.win;

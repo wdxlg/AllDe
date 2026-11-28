@@ -59,11 +59,14 @@ var ChatEditorInput = class extends EditorInput {
     // OpenCode: conversation state dot on the editor tab (the page a middle click opens);
     // colours come from opencode-chat-taskbar-badge.mjs so tab, list and taskbar agree.
     this._ocStateColor = void 0;
+    this._ocIsRunning = false;
     const ocStateListeners = globalThis.__ocSessionStateListeners ??= new Set();
     const ocOnState = () => {
       const color = this.ocStateColor();
-      if (color !== this._ocStateColor) {
+      const running = this.ocIsRunning();
+      if (color !== this._ocStateColor || running !== this._ocIsRunning) {
         this._ocStateColor = color;
+        this._ocIsRunning = running;
         this._onDidChangeLabel.fire();
       }
     };
@@ -195,12 +198,35 @@ var ChatEditorInput = class extends EditorInput {
       return void 0;
     }
   }
+  ocIsRunning() {
+    try {
+      if (globalThis.__ocSessionIsRunningForResource?.(this._sessionResource)) {
+        return true;
+      }
+      const model = this.model ?? (this._sessionResource ? this.chatService.getSession(this._sessionResource) : void 0);
+      return !!model?.requestInProgress?.get?.();
+    } catch {
+      return false;
+    }
+  }
   getLabelExtraClasses() {
     const color = this.ocStateColor();
+    const running = this.ocIsRunning();
     this._ocStateColor = color;
-    return color ? [`oc-session-state-${color}`] : [];
+    this._ocIsRunning = running;
+    const classes = [];
+    if (color) {
+      classes.push(`oc-session-state-${color}`);
+    }
+    if (running) {
+      classes.push("oc-session-running");
+    }
+    return classes;
   }
   getIcon() {
+    if (this.ocIsRunning()) {
+      return Codicon.loading;
+    }
     const resolvedIcon = this.resolveIcon();
     if (resolvedIcon) {
       this.cachedIcon = resolvedIcon;

@@ -820,7 +820,9 @@ var OpenAgentSessionInEditorGroupAction = class _OpenAgentSessionInEditorGroupAc
     return ACTIVE_GROUP;
   }
   getOptions() {
-    return {};
+    return {
+      revealIfOpened: true
+    };
   }
 };
 
