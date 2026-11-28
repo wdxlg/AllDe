@@ -28,6 +28,10 @@ var BangLocalCommand = class extends Disposable {
     }));
   }
   tryHandle(request) {
+    // OpenCode (port of VS Code 1.145.3, GHSA-w9fm-7vcm-cvq4): "!" commands run only from messages the user typed.
+    if (request.origin?.kind !== "user") {
+      return void 0;
+    }
     const command = parseBangCommand(request.text);
     if (command === void 0) {
       return void 0;

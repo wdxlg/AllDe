@@ -27,6 +27,11 @@ import { IOpenerService } from "./module-0272.mjs";
 // src/vs/workbench/contrib/mcp/browser/mcpElicitationService.ts
 var noneItem = { id: void 0, label: localize(16924, null), description: localize(16925, null), alwaysShow: true };
 
+// OpenCode (port of VS Code 1.145.3, GHSA-66hq-jw93-462h): show server-supplied elicitation text literally.
+// Notifications turn "[text](command:...)" into clickable command links; a zero-width space after "]" stops that.
+function ocLiteralNotificationText(text) {
+  return String(text).replace(/\](?=\()/g, "]\u200B");
+}
 function isFormElicitation(params) {
   return params.mode === "form" || params.mode === void 0 && !!params.requestedSchema;
 }
@@ -68,6 +73,9 @@ var McpElicitationService = class {
     this._openerService = _openerService;
   }
   elicit(server, context2, elicitation, token) {
+    if (typeof elicitation?.message !== "string") {
+      return Promise.reject(new MpcResponseError("Elicitation message must be a string", MCP.INVALID_PARAMS, void 0));
+    }
     if (isFormElicitation(elicitation)) {
       return this._elicitForm(server, context2, elicitation, token);
     } else if (isUrlElicitation(elicitation)) {
@@ -120,7 +128,7 @@ var McpElicitationService = class {
         }
       }
       const handle2 = this._notificationService.notify({
-        message: elicitation.message,
+        message: ocLiteralNotificationText(elicitation.message),
         source: localize(16929, null, server.definition.label),
         severity: Severity2.Info,
         actions: {
@@ -180,7 +188,7 @@ var McpElicitationService = class {
         }
       } else {
         const handle2 = this._notificationService.notify({
-          message: elicitation.message + " " + localize(16932, null, elicitation.url),
+          message: ocLiteralNotificationText(elicitation.message + " " + localize(16932, null, elicitation.url)),
           source: localize(16929, null, server.definition.label),
           severity: Severity2.Info,
           actions: {

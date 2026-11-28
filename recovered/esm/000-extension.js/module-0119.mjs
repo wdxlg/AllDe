@@ -220,7 +220,7 @@ var BridgeMcpTransport = class {
     this.modernConnections.clear();
     const routes = createBridgeHttpRoutes(options.routeToken);
     const handler = (request, response) => {
-      { const ocExtra = globalThis.__ocBridgeExtraRoutes; if (ocExtra && ocExtra.size && typeof request.url === "string") { const m = /^\/(mcp|healthz)\/([^/?#]+)([\s\S]*)$/.exec(request.url); if (m && m[2] !== options.routeToken && ocExtra.has(m[2])) request.url = `/${m[1]}/${options.routeToken}${m[3]}`; } } // hark-multi-exit-20261126: 额外隧道出口用自己的秘密路径
+      { const ocExtra = globalThis.__ocBridgeExtraRoutes; const m = typeof request.url === "string" ? /^\/(mcp|healthz)\/([^/?#]+)([\s\S]*)$/.exec(request.url) : null; if (m) { try { request.ocTunnel = globalThis.__ocBridgeTunnelForToken?.(m[2]); } catch {} } if (m && ocExtra && ocExtra.size && m[2] !== options.routeToken && ocExtra.has(m[2])) request.url = `/${m[1]}/${options.routeToken}${m[3]}`; } // hark-multi-exit-20261126: 额外隧道出口用自己的秘密路径
       if (globalThis.__ocWebRemote?.handle(request, response)) return; // OpenCode web-remote-20261122: /web/ 网页端，未启用时不接管
       void handleBridgeHttpRequest(
         {
@@ -348,7 +348,7 @@ var BridgeMcpTransport = class {
     const source=this.assistantBinding(request,response);if(!source.ok)return;
     if (!sessionId && !isInitializeRequest2(body) && await isModernRequest(request, body, this.deps.diag)) {
       this.deps.diag(`POST modern-era method=${bridgeMethodOf(body)}`);
-      await handleModernPost(request, response, body, this.modernDeps(source.binding));
+      await handleModernPost(request, response, body, this.modernDeps(source.binding, request.ocTunnel));
       return;
     }
     if (sessionId) {
@@ -399,7 +399,7 @@ var BridgeMcpTransport = class {
       writeBridgeJsonError(response, 503, "Bridge session capacity reached. Close an existing MCP session and retry.");
       return;
     }
-    const { transport, server } = this.createSession(source.binding);
+    const { transport, server } = this.createSession(source.binding, request.ocTunnel);
     this.activeRequests += 1;
     try {
       await server.connect(transport);
@@ -467,9 +467,18 @@ var BridgeMcpTransport = class {
     }
   }
   // ---- Session assembly (always performed here; never bypassed by tests) ----
-  createSession(sourceBinding=null) {
+  /** hark-tunnel-persona-20261128: 记下每个 MCP 对话来自哪条隧道 */
+  ocNoteOwnerTunnel(owner, tunnel) {
+    if (typeof owner !== "string" || !owner || typeof tunnel !== "string" || !tunnel) return;
+    const map = globalThis.__ocOwnerTunnel ??= new Map();
+    map.delete(owner);
+    map.set(owner, tunnel);
+    if (map.size > 2000) map.delete(map.keys().next().value);
+  }
+  createSession(sourceBinding=null, tunnel) {
     const initialSessionId = (0, import_node_crypto19.randomUUID)();
     const initialOwner = this.commandOwner(initialSessionId, sourceBinding);
+    this.ocNoteOwnerTunnel(initialOwner, tunnel);
     const server = this.instantiateMcpServer(initialOwner);
     let transport;
     const options = {
@@ -502,7 +511,7 @@ var BridgeMcpTransport = class {
     };
     transport = this.deps.createSessionTransport ? this.deps.createSessionTransport(options) : new NodeStreamableHTTPServerTransport(options);
     server.oninitialized = () => this.confirmSession(transport.sessionId);
-    this.registerToolHandlers(server, () => transport.sessionId, undefined, sourceBinding);
+    this.registerToolHandlers(server, () => transport.sessionId, undefined, sourceBinding, false, tunnel);
     transport.onclose = () => {
       const sid = transport.sessionId;
       if (sid) this.destroyClosedSession(sid);
@@ -534,13 +543,15 @@ var BridgeMcpTransport = class {
    * per-request server, bracket an in-flight request and log — nothing session-shaped
    * is reachable from there.
    */
-  modernDeps(sourceBinding=null) {
+  modernDeps(sourceBinding=null, tunnel) {
     return {
       createServer: (scopeId, taskOwnerId) => {
         const sourceScope=sourceBinding?scopeId+":assistant-source:"+sourceBinding.bindingId:scopeId;
         const sourceOwner=sourceBinding&&taskOwnerId?taskOwnerId+":assistant-source:"+sourceBinding.bindingId:taskOwnerId;
+        this.ocNoteOwnerTunnel(this.commandOwner(sourceScope, sourceBinding), tunnel);
+        this.ocNoteOwnerTunnel(sourceOwner, tunnel);
         const server = this.instantiateMcpServer(this.commandOwner(sourceScope, sourceBinding));
-        this.registerToolHandlers(server, () => sourceScope, sourceOwner, sourceBinding, true);
+        this.registerToolHandlers(server, () => sourceScope, sourceOwner, sourceBinding, true, tunnel);
         return server;
       },
       trackRequest: async (run) => {
@@ -561,10 +572,11 @@ var BridgeMcpTransport = class {
    * transport's session id, while the modern path passes the stable owner derived
    * from the modern client envelope because it has no Mcp-Session-Id.
    */
-  registerToolHandlers(server, resolveSessionId, taskOwnerId, sourceBinding=null, modern=false) {
+  registerToolHandlers(server, resolveSessionId, taskOwnerId, sourceBinding=null, modern=false, tunnel) {
     const observe = async action => {
       const commandOwnerId = this.commandOwner(resolveSessionId(), sourceBinding);
       const resolvedTaskOwner = sourceBinding ? commandOwnerId : taskOwnerId;
+      this.ocNoteOwnerTunnel(commandOwnerId, tunnel); this.ocNoteOwnerTunnel(resolvedTaskOwner, tunnel); // hark-tunnel-persona-20261128
       this.deps.bindAssistantSource?.(commandOwnerId,sourceBinding);
       if (resolvedTaskOwner) this.deps.bindAssistantSource?.(resolvedTaskOwner,sourceBinding);
       if (modern) { this.noteModern(commandOwnerId,sourceBinding,1); void Promise.resolve(this.deps.recordAssistantConnection?.(sourceBinding)).catch(() => void 0); /* perf-unify T4: receipt no longer blocks each request */ }

@@ -170,10 +170,11 @@ var OpenCodeBridgeWidget = class extends Disposable {
     this._register(ocDutyButton.onDidClick(() => void this.copyText(this.ocBuildDutyCopyText()))); // duty-settings-20261128; oc-mcp-page-ui-20261128: 按钮和输入框用同一个构造函数
     // OpenCode rules-ws-v2: 外部 MCP 连接使用的人设（OpenCode 默认 / 人设库），点开是选择菜单
     const ocPersonaButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true, secondary: true }));
-    const ocPersonaRender = (state) => { const name = state?.mcp?.name || "OpenCode \u9ed8\u8ba4"; ocPersonaButton.label = `$(${Codicon.account.id}) ${ocPersonaShort(name)}`; ocPersonaButton.setTitle("\u5916\u90e8 MCP \u8fde\u63a5\u4f7f\u7528\u7684\u4eba\u8bbe\uff0c\u70b9\u51fb\u5207\u6362\uff1b\u5df2\u8fde\u63a5\u7684\u5bf9\u8bdd\u91cd\u65b0\u8c03\u7528 start \u540e\u751f\u6548"); };
+    const ocPersonaRender = (state) => { const name = state?.mcp?.name || "OpenCode \u9ed8\u8ba4"; ocPersonaButton.label = `$(${Codicon.account.id}) ${ocPersonaShort(name)}`; ocPersonaButton.setTitle("\u5f53\u524d\u6a21\u5f0f\u8fd9\u6761\u96a7\u9053\u8fde\u8fdb\u6765\u7684 MCP \u4f7f\u7528\u7684\u4eba\u8bbe\uff08\u6bcf\u6761\u96a7\u9053\u5404\u81ea\u72ec\u7acb\uff09\uff0c\u70b9\u51fb\u5207\u6362\uff1b\u5df2\u8fde\u63a5\u7684\u5bf9\u8bdd\u91cd\u65b0\u8c03\u7528 start \u540e\u751f\u6548"); };
     ocPersonaRender(void 0);
     const ocPersonaLoad = (tries) => { this.commandService.executeCommand("opencode.persona.state").then(ocPersonaRender, () => { if (tries > 0) setTimeout(() => ocPersonaLoad(tries - 1), 3e3); }); };
     ocPersonaLoad(10);
+    this.ocPersonaReload = () => ocPersonaLoad(2); // hark-tunnel-persona-20261128: 切换模式后显示那个模式自己的人设
     this._register(ocPersonaButton.onDidClick(() => { this.commandService.executeCommand("opencode.persona.pick", "mcp").then(ocPersonaRender, () => void 0); }));
     this.cleanupButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true, secondary: true }));
     this.cleanupButton.element.classList.add("opencode-bridge-cleanup-button");
@@ -735,8 +736,9 @@ var OpenCodeBridgeWidget = class extends Disposable {
     this.revealedSetupProvider = void 0;
     // 正在一键连接时点别的模式：先取消连接，再切换。
     if (this.connectingTailscale && this.lastStatus?.tunnelProvider !== provider) await this.cancelConnect();
-    if ((this.lastStatus?.state === "running" || this.lastStatus?.state === "starting") && !this.busy) { this.ocUiSelected = provider === this.lastStatus?.tunnelProvider ? void 0 : provider; this.render(this.lastStatus); return; } // hark-indep-tunnels-20261127
-    if (this.busy || this.lastStatus?.state === "running" || this.lastStatus?.state === "starting" || this.lastStatus?.tunnelProvider === provider) return;
+    // hark-mode-switch-20261128: 运行中点别的模式就真正切换当前模式；已开的隧道（包括刚才的当前模式）原样保留。
+    this.ocUiSelected = void 0;
+    if (this.busy || this.lastStatus?.state === "starting" || this.lastStatus?.tunnelProvider === provider) return;
     await this.runCommand(BRIDGE_SET_TUNNEL_PROVIDER, provider);
     // hark-noauto: 切换模式只切换，不自动检测/连接；等用户点「一键连接」或「检查隧道」再触发。
   }
@@ -968,8 +970,16 @@ var OpenCodeBridgeWidget = class extends Disposable {
       void this.refresh();
     }
   }
+  /** hark-mode-view-20261128: 顶部只反映「当前模式」这一条隧道：Bridge 在跑但这条没开时显示为未启动。 */
+  ocModeState(status2 = this.lastStatus) {
+    if (!status2) return void 0;
+    if (status2.state !== "running") return status2.state;
+    if (status2.primaryTunnelStarting === true) return "starting";
+    return status2.primaryTunnelOff === true ? "stopped" : "running";
+  }
   async toggleBridge() {
     if (this.busy) return;
+    if (this.lastStatus?.state === "running") { await this.ocTunnelQuickToggle(this.lastStatus.tunnelProvider); return; } // hark-mode-view-20261128: 只开关当前模式这一条
     if (this.lastStatus?.state === "running" || this.lastStatus?.state === "starting") {
       await this.runCommand(BRIDGE_STOP);
       return;
@@ -1185,6 +1195,7 @@ var OpenCodeBridgeWidget = class extends Disposable {
   render(status2) {
     const previousStatus = this.lastStatus;
     this.lastStatus = status2;
+    if (this.ocPersonaMode !== status2?.tunnelProvider) { const first = this.ocPersonaMode === void 0; this.ocPersonaMode = status2?.tunnelProvider; if (!first) this.ocPersonaReload?.(); } // hark-tunnel-persona-20261128
     try { this.ocRenderTunnelQuickActions(status2); } catch {} // hark-tunnel-quick-20261127
     if (this.workspaceScopeButton && this.ocNoWorkspace !== (status2?.noWorkspace === true)) { this.ocNoWorkspace = status2?.noWorkspace === true; this.renderWorkspaceScopeButton(); } // bridge-temp-20261122
     const isQuick = status2.tunnelProvider === "cloudflare";
@@ -1229,9 +1240,10 @@ var OpenCodeBridgeWidget = class extends Disposable {
     }
     this.namedTunnelTokenStatus.textContent = status2.namedTunnelTokenConfigured ? localizeBridge("opencodeBridge.cloudflareTunnelTokenSaved", "Token saved securely. Leave the field blank to keep it.") : localizeBridge("opencodeBridge.cloudflareTunnelTokenMissing", "No token saved.");
     this.updateNamedTunnelOriginPreview();
-    this.stateBadge.className = `opencode-bridge-state state-${status2.state}`;
-    this.stateBadge.textContent = status2.state === "running" ? localizeBridge("opencodeBridge.running", "Running") : status2.state === "starting" ? localizeBridge("opencodeBridge.starting", "Starting\u2026") : status2.state === "error" ? localizeBridge("opencodeBridge.error", "Error") : localizeBridge("opencodeBridge.stopped", "Stopped");
-    let stateDetail = status2.state === "running" ? localizeBridge("opencodeBridge.runningDetailCompact", "Remote endpoint active \xB7 {0} active request(s)", status2.activeRequests) : status2.state === "starting" ? isQuick ? localizeBridge("opencodeBridge.quickTunnelStartingDetail", "Generating a new temporary Cloudflare MCP address\u2026") : isNamed ? localizeBridge("opencodeBridge.namedTunnelStartingDetail", "Connecting the fixed Cloudflare hostname\u2026") : localizeBridge("opencodeBridge.startingDetail", "Opening the secure MCP endpoint\u2026") : status2.state === "error" ? localizeBridge("opencodeBridge.bridgeErrorDetail", "Bridge could not start.") : isQuick ? localizeBridge("opencodeBridge.quickTunnelStoppedDetail", "Start Bridge to generate a temporary Cloudflare MCP address.") : isNamed ? status2.configuredNamedDomain ? localizeBridge("opencodeBridge.namedTunnelStoppedDetail", "Bridge is stopped. The fixed Cloudflare hostname is not connected.") : localizeBridge("opencodeBridge.namedHostnameRequiredSummary", "Configure the Cloudflare hostname and Tunnel Token before starting.") : status2.configuredDomain ? localizeBridge("opencodeBridge.stoppedDetailCompact", "Bridge is stopped. No public endpoint is open.") : localizeBridge("opencodeBridge.domainRequiredSummary", "Enter an ngrok domain in Connection settings before starting.");
+    const ocMode = this.ocModeState(status2); // hark-mode-view-20261128
+    this.stateBadge.className = `opencode-bridge-state state-${ocMode}`;
+    this.stateBadge.textContent = ocMode === "running" ? localizeBridge("opencodeBridge.running", "Running") : ocMode === "starting" ? localizeBridge("opencodeBridge.starting", "Starting\u2026") : status2.state === "error" ? localizeBridge("opencodeBridge.error", "Error") : localizeBridge("opencodeBridge.stopped", "Stopped");
+    let stateDetail = status2.state === "running" && ocMode === "stopped" ? "\u8FD9\u4E2A\u6A21\u5F0F\u7684\u96A7\u9053\u6CA1\u6709\u5F00\u542F\uFF0C\u70B9\u300C\u542F\u52A8\u300D\u5F00\u542F\uFF1B\u5176\u4ED6\u5DF2\u5F00\u7684\u96A7\u9053\u7167\u5E38\u8FD0\u884C\u3002" : status2.state === "running" && ocMode === "starting" ? localizeBridge("opencodeBridge.startingDetail", "Opening the secure MCP endpoint\u2026") : status2.state === "running" ? localizeBridge("opencodeBridge.runningDetailCompact", "Remote endpoint active \xB7 {0} active request(s)", status2.activeRequests) : status2.state === "starting" ? isQuick ? localizeBridge("opencodeBridge.quickTunnelStartingDetail", "Generating a new temporary Cloudflare MCP address\u2026") : isNamed ? localizeBridge("opencodeBridge.namedTunnelStartingDetail", "Connecting the fixed Cloudflare hostname\u2026") : localizeBridge("opencodeBridge.startingDetail", "Opening the secure MCP endpoint\u2026") : status2.state === "error" ? localizeBridge("opencodeBridge.bridgeErrorDetail", "Bridge could not start.") : isQuick ? localizeBridge("opencodeBridge.quickTunnelStoppedDetail", "Start Bridge to generate a temporary Cloudflare MCP address.") : isNamed ? status2.configuredNamedDomain ? localizeBridge("opencodeBridge.namedTunnelStoppedDetail", "Bridge is stopped. The fixed Cloudflare hostname is not connected.") : localizeBridge("opencodeBridge.namedHostnameRequiredSummary", "Configure the Cloudflare hostname and Tunnel Token before starting.") : status2.configuredDomain ? localizeBridge("opencodeBridge.stoppedDetailCompact", "Bridge is stopped. No public endpoint is open.") : localizeBridge("opencodeBridge.domainRequiredSummary", "Enter an ngrok domain in Connection settings before starting.");
     if (isQuick && previousStatus?.publicUrl && previousStatus.publicUrl !== status2.publicUrl && status2.state === "starting") {
       stateDetail = localizeBridge("opencodeBridge.quickTunnelRecoveryDetail", "The previous temporary address expired. Generating and copying a replacement address\u2026");
     }
@@ -1404,8 +1416,8 @@ ${localizeBridge("opencodeBridge.workScopeProjectOverride", "This project sets i
     this.statusMessage.render({ message, error: true });
   }
   updateControls() {
-    const running = this.lastStatus?.state === "running";
-    const starting = this.lastStatus?.state === "starting";
+    let running = this.lastStatus?.state === "running";
+    let starting = this.lastStatus?.state === "starting";
     const isNgrok = this.lastStatus?.tunnelProvider === "ngrok";
     const isQuick = this.lastStatus?.tunnelProvider === "cloudflare";
     const isNamed = this.lastStatus?.tunnelProvider === "cloudflare-named";
@@ -1435,6 +1447,7 @@ ${localizeBridge("opencodeBridge.workScopeProjectOverride", "This project sets i
     this.cleanupButton.enabled = !this.cleaningTunnel;
     this.persistentModeToggle.disabled = this.busy;
     if (this.startupPinPageToggle) this.startupPinPageToggle.disabled = this.busy; // hark-mcp-advanced-20261126
+    { const m = this.ocModeState(); if (m) { running = m === "running"; starting = m === "starting"; } } // hark-mode-view-20261128
     this.startStopButton.label = running ? `$(${Codicon.debugStop.id}) \u5173\u95ED` : starting ? `$(${Codicon.stopCircle.id}) \u53D6\u6D88` : `$(${Codicon.play.id}) \u542F\u52A8`; // bridge-ui-20261128: 运行中变红叫关闭
     this.startStopButton.element.classList.toggle("oc-bridge-stop", !!running);
     this.startStopButton.setTitle(starting ? localizeBridge("opencodeBridge.cancelStartTitle", "Stop the start attempt and return the Bridge to stopped") : "");
@@ -1486,7 +1499,7 @@ ${localizeBridge("opencodeBridge.workScopeProjectOverride", "This project sets i
     if (ok) {
       const host = (p === "tailscale" ? status2.tailscaleDomain : "") || status2.domain || "";
       const ver = status2.tunnelVersion || (p === "tailscale" ? "tailscale" : p === "ngrok" ? "ngrok" : "cloudflared");
-      const word = p === "tailscale" || status2.state === "running" ? "\u5DF2\u8FDE\u63A5" : "\u5C31\u7EEA";
+      const word = p === "tailscale" || this.ocModeState(status2) === "running" ? "\u5DF2\u8FDE\u63A5" : "\u5C31\u7EEA";
       this.tunnelState.textContent = [word, host, ver].filter(Boolean).join(" \xB7 ");
     }
     row.classList.toggle("connected", ok);

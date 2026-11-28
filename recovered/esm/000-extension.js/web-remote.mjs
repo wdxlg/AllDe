@@ -1141,6 +1141,11 @@ function ocCreateWebRemoteCore(deps) {
   }
   const approvalsSig = (v) => JSON.stringify([v.supported, v.items.map((i) => [i.id, i.origin, i.kind])]);
 
+  /** hark-web-per-tunnel-20261128: 只让某一条隧道的网页登录失效，其他隧道不受影响 */
+  function invalidateTunnelSessions(tunnel) {
+    for (const [sid, s] of sessions) if ((s.tunnel || "") === tunnel) sessions.delete(sid);
+    for (const s of streams) { if (s && s.ocTunnel === tunnel) { try { s.end(); } catch {} streams.delete(s); } }
+  }
   function invalidateSessions() {
     sessions.clear();
     killAllTerminals();
@@ -1149,7 +1154,7 @@ function ocCreateWebRemoteCore(deps) {
   }
 
   // hark-webacl
-  function sessBad(s) { return s.pwVersion !== deps.passwordVersion() || (!!s.acct && !(deps.access && deps.access.valid(s.acct, s.apv))); }
+  function sessBad(s) { return (deps.tunnel ? (s.tunnel || "") !== deps.tunnel() : false) || s.pwVersion !== deps.passwordVersion() || (!!s.acct && !(deps.access && deps.access.valid(s.acct, s.apv))); }
   function sessionOf(request) {
     const sid = ocWrParseCookies(request.headers.cookie)[OC_WR_COOKIE];
     if (!sid || !/^[A-Za-z0-9_-]{30,80}$/.test(sid)) return void 0;
@@ -2488,7 +2493,7 @@ function ocCreateWebRemoteCore(deps) {
       failures.delete(ip);
       const sid = ocWrCrypto.randomBytes(32).toString("base64url");
       const t = now();
-      sessions.set(sid, { created: t, last: t, pwVersion: deps.passwordVersion(), ip, acct: acct ? acct.id : "", apv: acct ? Number(acct.pv) || 0 : 0 });
+      sessions.set(sid, { created: t, last: t, pwVersion: deps.passwordVersion(), ip, acct: acct ? acct.id : "", apv: acct ? Number(acct.pv) || 0 : 0, tunnel: deps.tunnel ? deps.tunnel() : "" });
       while (sessions.size > OC_WR_MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
       log(`login ok from ${ip}${acct ? ` (account ${acct.name})` : ""}`);
       const secure = ocWrIsLocalHost(request) ? "" : "; Secure";
@@ -2500,7 +2505,7 @@ function ocCreateWebRemoteCore(deps) {
     if (!session && direct && p !== "/web/api/logout") {
       const sid = ocWrCrypto.randomBytes(32).toString("base64url");
       const t = now();
-      sessions.set(sid, { created: t, last: t, pwVersion: deps.passwordVersion(), ip: "local", local: true });
+      sessions.set(sid, { created: t, last: t, pwVersion: deps.passwordVersion(), ip: "local", local: true, tunnel: deps.tunnel ? deps.tunnel() : "" });
       while (sessions.size > OC_WR_MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
       response.setHeader("Set-Cookie", `${OC_WR_COOKIE}=${sid}; Path=/web/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(OC_WR_ABSOLUTE_MS / 1e3)}`);
       session = { sid, created: t, last: t, local: true };
@@ -2661,6 +2666,8 @@ function ocCreateWebRemoteCore(deps) {
   return {
     handle,
     invalidateSessions,
+    invalidateTunnelSessions,
+    tunnelSessionCount: (tunnel) => { let n = 0; for (const s of sessions.values()) if ((s.tunnel || "") === tunnel) n++; return n; },
     liteOnly: (request) => { const s = sessionOf(request); return !!(s && s.acct && !ocWrHasPerm(deps, s, "full")); },
     sessionCount: () => sessions.size,
     terminalCount: () => terminals.size,
@@ -3149,6 +3156,39 @@ function ocRegisterWebRemote(context, bridge, output2) {
   let accessRoot = ""; try { accessRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
   const access = ocWrAccess(ocWrPath.join(accessRoot || context.globalStorageUri.fsPath, "data", "web-access.json"));
   if (!ocWrNormalizePassword(context.globalState.get(KEY_PASSWORD))) void context.globalState.update(KEY_PASSWORD, ocWrGeneratePassword());
+  /* hark-web-per-tunnel-20261128: 网页端按隧道独立——开关、访问密码、访问账号、登录会话都各管各的。
+     请求从哪条隧道来按访问的域名判断；本机直连按当前模式。第一次运行时每条隧道沿用原来的开关和密码，之后各自修改互不影响。 */
+  const OC_WR_TUNNELS = ["cloudflare", "cloudflare-named", "ngrok", "tailscale"];
+  const ocWrAls = new (require("node:async_hooks").AsyncLocalStorage)();
+  const ocWrMode = () => { let t = ""; try { t = String(vscode.workspace.getConfiguration("opencode").get("bridge.tunnelProvider", "cloudflare") || ""); } catch {} return OC_WR_TUNNELS.includes(t) ? t : "cloudflare"; };
+  const ocWrTunnelOf = (request) => {
+    if (ocWrIsLocalHost(request)) return ocWrMode();
+    let t; try { t = globalThis.__ocBridgeTunnelForHost?.(request.headers.host); } catch {}
+    return OC_WR_TUNNELS.includes(t) ? t : "";
+  };
+  const ocWrCur = () => { const t = ocWrAls.getStore(); return typeof t === "string" ? t : ocWrMode(); };
+  const keyEnabled = (t) => KEY_ENABLED + "." + t, keyPassword = (t) => KEY_PASSWORD + "." + t;
+  const ocWrPv = new Map();
+  const ocWrAccessByTunnel = new Map();
+  const accessFor = (t) => {
+    if (!t) return access;
+    let a = ocWrAccessByTunnel.get(t);
+    if (!a) {
+      const dir = ocWrPath.join(accessRoot || context.globalStorageUri.fsPath, "data");
+      const file = ocWrPath.join(dir, "web-access." + t + ".json");
+      try { if (!ocWrFs.existsSync(file) && ocWrFs.existsSync(ocWrPath.join(dir, "web-access.json"))) ocWrFs.copyFileSync(ocWrPath.join(dir, "web-access.json"), file); } catch {}
+      a = ocWrAccess(file);
+      ocWrAccessByTunnel.set(t, a);
+    }
+    return a;
+  };
+  const enabledFor = (t) => !!t && context.globalState.get(keyEnabled(t)) === true;
+  const passwordFor = (t) => t ? context.globalState.get(keyPassword(t)) : "";
+  for (const t of OC_WR_TUNNELS) {
+    if (context.globalState.get(keyEnabled(t)) === void 0) void context.globalState.update(keyEnabled(t), context.globalState.get(KEY_ENABLED) === true);
+    if (!ocWrNormalizePassword(context.globalState.get(keyPassword(t)))) void context.globalState.update(keyPassword(t), ocWrNormalizePassword(context.globalState.get(KEY_PASSWORD)) ? context.globalState.get(KEY_PASSWORD) : ocWrGeneratePassword());
+  }
+  const accessProxy = new Proxy({}, { get: (_, k) => { const a = accessFor(ocWrCur()); const v = a[k]; return typeof v === "function" ? v.bind(a) : v; } });
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let queue = Promise.resolve();
   const serial = (fn) => {
@@ -3525,10 +3565,11 @@ function ocRegisterWebRemote(context, bridge, output2) {
       mcpUrl: async () => { let st = {}; try { st = bridge?.getStatus?.() || {}; } catch {} return st.state === "running" && typeof st.publicUrl === "string" ? st.publicUrl : ""; },
       exec: (id, ...args) => exec(id, ...args)
     },
-    isEnabled: () => context.globalState.get(KEY_ENABLED) === true,
-    getPassword: () => context.globalState.get(KEY_PASSWORD),
-    passwordVersion: () => passwordVersion,
-    access,
+    isEnabled: () => enabledFor(ocWrCur()),
+    getPassword: () => passwordFor(ocWrCur()),
+    passwordVersion: () => ocWrPv.get(ocWrCur()) || passwordVersion,
+    tunnel: () => ocWrCur(),
+    access: accessProxy,
     log: (m) => output2.appendLine(m),
     roots,
     workspaceName: workspaceNameNow,
@@ -3558,44 +3599,48 @@ function ocRegisterWebRemote(context, bridge, output2) {
     }
   });
   // web-ui-parity-20261125：电脑浏览器默认打开桌面同款网页端（web-shim，经本服务同源代理）；/web/ 留给手机和 ?lite=1。
-  const fullWeb = ocWrCreateFullWeb(vscode, output2, () => context.globalState.get(KEY_ENABLED) === true);
+  const fullWeb = ocWrCreateFullWeb(vscode, output2, () => enabledFor(ocWrCur()), () => ocWrCur());
   const handleRef = {
-    handle: (request, response) => (!core.liteOnly(request) && fullWeb.redirectWeb(request, response)) || core.handle(request, response) || fullWeb.handle(request, response),
-    upgrade: (request, socket, head) => fullWeb.upgrade(request, socket, head)
+    handle: (request, response) => { const t = ocWrTunnelOf(request); if (!t) return false; response.ocTunnel = t; return ocWrAls.run(t, () => (!core.liteOnly(request) && fullWeb.redirectWeb(request, response)) || core.handle(request, response) || fullWeb.handle(request, response)); },
+    upgrade: (request, socket, head) => { const t = ocWrTunnelOf(request); if (!t) return false; return ocWrAls.run(t, () => fullWeb.upgrade(request, socket, head)); }
   };
   globalThis.__ocWebRemote = handleRef;
   const state = () => {
     const status = bridge.getStatus();
     const running = status.state === "running";
+    const mode = ocWrMode();
     return {
-      enabled: context.globalState.get(KEY_ENABLED) === true,
-      password: String(context.globalState.get(KEY_PASSWORD) || ""),
+      tunnel: mode,
+      enabled: enabledFor(mode),
+      password: String(passwordFor(mode) || ""),
       bridgeState: status.state,
       publicUrl: running && status.domain ? `https://${status.domain}/web/` : "",
       localUrl: running && status.localPort ? `http://127.0.0.1:${status.localPort}/web/` : "",
       sharedHistory: vscode.workspace.getConfiguration("opencode").get("chat.sharedHistory", true) !== false,
-      activeSessions: core.sessionCount(),
+      activeSessions: core.tunnelSessionCount(mode),
       temporary: !(vscode.workspace.workspaceFolders || []).length
     };
   };
   const disposables = [
     vscode.commands.registerCommand("opencode.webRemote.getState", () => state()),
     vscode.commands.registerCommand("opencode.webRemote.setEnabled", async (value) => {
-      const on = value === true;
-      await context.globalState.update(KEY_ENABLED, on);
-      if (!on) core.invalidateSessions();
-      output2.appendLine(`[web-remote] ${on ? "enabled" : "disabled"}`);
+      const on = value === true, mode = ocWrMode();
+      await context.globalState.update(keyEnabled(mode), on);
+      if (!on) core.invalidateTunnelSessions(mode);
+      output2.appendLine(`[web-remote] ${mode}: ${on ? "enabled" : "disabled"}`);
       return state();
     }),
     vscode.commands.registerCommand("opencode.webRemote.regeneratePassword", async () => {
-      await context.globalState.update(KEY_PASSWORD, ocWrGeneratePassword());
-      passwordVersion++;
-      core.invalidateSessions();
-      output2.appendLine("[web-remote] access password regenerated; all web sessions signed out");
+      const mode = ocWrMode();
+      await context.globalState.update(keyPassword(mode), ocWrGeneratePassword());
+      ocWrPv.set(mode, (ocWrPv.get(mode) || passwordVersion) + 1);
+      core.invalidateTunnelSessions(mode);
+      output2.appendLine(`[web-remote] ${mode}: access password regenerated; that tunnel's web sessions signed out`);
       return state();
     }),
     vscode.commands.registerCommand("opencode.webRemote.manageAccounts", async () => {
       const W = vscode.window;
+      const access = accessFor(ocWrMode()); // hark-web-per-tunnel-20261128: 管理的是当前模式这条隧道的访问账号
       const summary = (a) => { const p = Array.isArray(a.perms) ? a.perms : []; if (p.includes("full")) return "全部权限（含完整网页端）"; return p.length ? p.map((k) => OC_WR_PERM_LABEL[k] || k).join("、") : "没有任何权限"; };
       const pickPerms = async (title, cur) => {
         const r = await W.showQuickPick(OC_WR_PERMS.map(([k, l]) => ({ label: l, description: k, k, picked: cur.includes(k) })), { title, canPickMany: true, placeHolder: "勾选这个账号能做的事（回车确定）", ignoreFocusOut: true });
@@ -3675,7 +3720,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
 //    web-shim 据此按 x-oc-client-ip 限流、把 webview 放在同源 /__webview/<id>/（隧道只有一个端口）；带 x-forwarded-for，
 //    所以永远不会被当成本机直连自动登录。
 //  - 网页端开关关闭时什么都不接管（与 /web/ 一样）。
-function ocWrCreateFullWeb(vscode, output2, isEnabled) {
+function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   const http = require("node:http");
   const net = require("node:net");
   const cp = require("node:child_process");
@@ -3743,8 +3788,9 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled) {
   const isPhone = (request) => /Mobi|Android|iPhone|iPad|iPod|HarmonyOS/i.test(String(request.headers["user-agent"] || ""));
   function proxyHeaders(request) {
     const h = {};
-    for (const [k, v] of Object.entries(request.headers)) if (!/^x-oc-(proxy|client-ip)$/i.test(k)) h[k] = v;
+    for (const [k, v] of Object.entries(request.headers)) if (!/^x-oc-(proxy|client-ip|tunnel)$/i.test(k)) h[k] = v;
     h["x-oc-proxy"] = String(readCfg().token || "");
+    try { const t = typeof tunnelOf === "function" ? tunnelOf() : ""; if (t) h["x-oc-tunnel"] = t; } catch {} // hark-web-per-tunnel-20261128
     h["x-oc-client-ip"] = ocWrClientIp(request);
     if (!h["x-forwarded-for"]) h["x-forwarded-for"] = String(request.socket?.remoteAddress || "unknown");
     if (!h["x-forwarded-proto"]) h["x-forwarded-proto"] = request.socket?.encrypted ? "https" : "http";

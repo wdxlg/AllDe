@@ -654,7 +654,7 @@ function handle(req, res) {
 	if (p === '/__logout') { auth.logout(req); res.writeHead(303, { Location: '/__login', 'Set-Cookie': `${auth.COOKIE}=; Path=/; Max-Age=0` }); return res.end(); }
 	const tkn = u.searchParams.get('tkn');
 	if (tkn && req.method === 'GET' && (p === '/' || p === '/index.html')) {
-		if (auth.passwordOk(tkn)) {
+		if (auth.passwordOk(tkn, auth.tunnelOf ? auth.tunnelOf(req) : '')) {
 			auth.login(req, res, tkn);
 			u.searchParams.delete('tkn');
 			res.writeHead(303, { Location: '/' + (u.searchParams.toString() ? '?' + u.searchParams : '') }); return res.end();

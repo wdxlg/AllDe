@@ -567,7 +567,19 @@ var McpHTTPHandle = class extends Disposable {
       if (event.type === "message") {
         this._proxy.$onDidReceiveMessage(this._id, event.data);
       } else if (event.type === "endpoint") {
-        postEndpoint.complete(new URL(event.data, this._launch.uri.toString(true)).toString());
+        // OpenCode (port of VS Code 1.145.3, GHSA-4x35-6qr8-ww48): the legacy SSE endpoint a server announces
+        // must stay on the configured origin over http(s); anything else is refused instead of followed.
+        try {
+          const endpoint = new URL(event.data, this._launch.uri.toString(true));
+          const configured = new URL(this._launch.uri.toString(true));
+          if (endpoint.protocol !== "http:" && endpoint.protocol !== "https:" || endpoint.origin !== configured.origin || endpoint.username || endpoint.password) {
+            throw new Error(`MCP server announced an SSE endpoint outside ${configured.origin}, which is not allowed`);
+          }
+          postEndpoint.complete(endpoint.toString());
+        } catch (err) {
+          this._log(4 /* Warning */, `Rejected legacy SSE endpoint: ${safeMcpHttpError(err)}`);
+          postEndpoint.error(err);
+        }
       }
     });
     this._register(toDisposable(() => postEndpoint.cancel()));
@@ -725,6 +737,13 @@ var McpHTTPHandle = class extends Disposable {
     return res;
   }
   async _fetch(url, init) {
+    {
+      // OpenCode (port of VS Code 1.145.3): never let a server steer requests to a non-http(s) destination.
+      const destinationProtocol = new URL(url).protocol;
+      if (destinationProtocol !== "http:" && destinationProtocol !== "https:") {
+        throw new Error(`MCP server selected a non-http(s) destination (${destinationProtocol}), which is not allowed`);
+      }
+    }
     if (this._openCodeManaged) {
       const target = new URL(url);
       if (target.origin !== new URL(this._launch.uri.toString(true)).origin || target.username || target.password || target.hash) {

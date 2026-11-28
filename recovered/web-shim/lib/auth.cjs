@@ -36,7 +36,11 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	const failures = new Map(); // ip -> [times]
 
 	let sqlite;
-	function desktopPassword() {
+	// hark-web-per-tunnel-20261128: requests proxied by the desktop web remote say which tunnel they came through
+	// (x-oc-tunnel, trusted only together with x-oc-proxy); password, accounts and sessions are kept per tunnel.
+	const TUNNELS = new Set(['cloudflare', 'cloudflare-named', 'ngrok', 'tailscale']);
+	function tunnelOf(req) { if (!req || !isTrustedProxy(req)) { return ''; } const t = String(req.headers['x-oc-tunnel'] || ''); return TUNNELS.has(t) ? t : ''; }
+	function desktopPassword(tunnel) {
 		const db0 = path.join(opencodeRoot, 'data', 'user-data', 'User', 'globalStorage', 'state.vscdb');
 		if (!fs.existsSync(db0)) { return ''; }
 		if (sqlite === undefined) { const w = process.emitWarning; process.emitWarning = () => { }; try { sqlite = require('node:sqlite'); } catch { sqlite = null; } finally { process.emitWarning = w; } }
@@ -46,27 +50,28 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 			db = new sqlite.DatabaseSync(db0, { readOnly: true });
 			const row = db.prepare('SELECT value FROM ItemTable WHERE key = ?').get('opencode.opencode');
 			const v = row && JSON.parse(String(row.value));
-			return norm(v && v['opencode.webRemote.password']);
+			return norm(v && ((tunnel && v['opencode.webRemote.password.' + tunnel]) || (!tunnel && v['opencode.webRemote.password']) || ''));
 		} catch { return ''; } finally { try { db && db.close(); } catch { } }
 	}
 	// hark-webacl: extra access accounts (<opencode>/data/web-access.json, managed in the desktop web remote settings).
 	// Only an enabled account with the "full" permission gets the full web; others are told to use the lite web.
-	let accCache = null, accMt = -2;
-	function accounts() {
-		const f = path.join(opencodeRoot, 'data', 'web-access.json');
+	const accCache = new Map();
+	function accounts(tunnel) {
+		const f = path.join(opencodeRoot, 'data', tunnel ? 'web-access.' + tunnel + '.json' : 'web-access.json');
 		let st = null; try { st = fs.statSync(f); } catch { }
 		if (!st) { return []; }
-		if (st.mtimeMs !== accMt) { accMt = st.mtimeMs; try { accCache = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { accCache = null; } }
-		return accCache && Array.isArray(accCache.accounts) ? accCache.accounts.filter((a) => a && typeof a.id === 'string' && a.enabled !== false) : [];
+		let c = accCache.get(f);
+		if (!c || c.mt !== st.mtimeMs) { c = { mt: st.mtimeMs, data: null }; try { c.data = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { } accCache.set(f, c); }
+		return c.data && Array.isArray(c.data.accounts) ? c.data.accounts.filter((a) => a && typeof a.id === 'string' && a.enabled !== false) : [];
 	}
-	function accountByPassword(given) { const g = norm(given); if (!g) { return null; } return accounts().find((a) => norm(a.password) && safeEqual(g, norm(a.password))) || null; }
+	function accountByPassword(given, tunnel) { const g = norm(given); if (!g) { return null; } return accounts(tunnel).find((a) => norm(a.password) && safeEqual(g, norm(a.password))) || null; }
 	const isFull = (a) => !!a && Array.isArray(a.perms) && a.perms.includes('full');
-	function accountOk(s) { if (!s.acct) { return true; } const a = accounts().find((x) => x.id === s.acct); return !!a && isFull(a) && (Number(a.pv) || 0) === (Number(s.apv) || 0); }
-	function passwordOk(given) {
+	function accountOk(s) { if (!s.acct) { return true; } const a = accounts(s.tunnel || '').find((x) => x.id === s.acct); return !!a && isFull(a) && (Number(a.pv) || 0) === (Number(s.apv) || 0); }
+	function passwordOk(given, tunnel) {
 		const g = norm(given);
 		if (!g) { return false; }
 		if (safeEqual(g, norm(token))) { return true; }
-		const d = desktopPassword();
+		const d = desktopPassword(tunnel || '');
 		return !!d && safeEqual(g, d);
 	}
 	function isTrustedProxy(req) {
@@ -87,6 +92,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		if (!sid) { return null; }
 		const k = sha(sid), s = sessions.get(k), t = Date.now();
 		if (!s) { return null; }
+		if ((s.tunnel || '') !== tunnelOf(req)) { return null; }
 		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s)) { sessions.delete(k); save(); return null; }
 		if (t - s.last > 60000) { s.last = t; save(); }
 		return s;
@@ -94,7 +100,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	function issue(res, req, kind, acct) {
 		const sid = crypto.randomBytes(32).toString('base64url');
 		const t = Date.now();
-		sessions.set(sha(sid), { created: t, last: t, kind, ip: clientIp(req), acct: acct ? acct.id : '', apv: acct ? Number(acct.pv) || 0 : 0 });
+		sessions.set(sha(sid), { created: t, last: t, kind, ip: clientIp(req), acct: acct ? acct.id : '', apv: acct ? Number(acct.pv) || 0 : 0, tunnel: tunnelOf(req) });
 		while (sessions.size > 200) { sessions.delete(sessions.keys().next().value); }
 		save();
 		const secure = req.socket.encrypted || (isTrustedProxy(req) && req.headers['x-forwarded-proto'] === 'https') ? '; Secure' : '';
@@ -121,8 +127,8 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		const wait = blocked(ip);
 		if (wait) { return { status: 429, wait }; }
 		let acct = null;
-		if (!passwordOk(given)) {
-			acct = accountByPassword(given);
+		if (!passwordOk(given, tunnelOf(req))) {
+			acct = accountByPassword(given, tunnelOf(req));
 			if (!acct) { failures.get(ip).push(Date.now()); log && log('login failed from ' + ip); return { status: 401 }; }
 			if (!isFull(acct)) { failures.delete(ip); log && log(`login from ${ip}: account ${acct.name} has no full-web permission`); return { status: 403, lite: true }; }
 		}
@@ -130,6 +136,6 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		issue(res, req, acct ? 'account' : 'password', acct);
 		return { status: 200 };
 	}
-	return { check, login, logout, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: () => !!desktopPassword(), COOKIE };
+	return { check, login, logout, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: (req) => !!desktopPassword(tunnelOf(req)), tunnelOf, COOKIE };
 }
 module.exports = { createAuth, isLoopbackAddr, hostName };

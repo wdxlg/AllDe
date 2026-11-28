@@ -40,6 +40,75 @@ import { IContextKeyService } from "./module-0089.mjs";
 
 
 // src/vs/workbench/contrib/mcp/browser/mcpWorkbenchService.ts
+// OpenCode (port of VS Code 1.145.3, GHSA-crhv-2887-p3xr): install links may only carry plain
+// prompt/pick inputs, and nothing in them may reference a ${command:...} variable.
+var OC_COMMAND_VARIABLE_RE = /\$\{\s*command\s*:/i;
+function ocContainsCommandVariable(value2) {
+  if (isString(value2)) {
+    if (OC_COMMAND_VARIABLE_RE.test(value2)) {
+      return true;
+    }
+    let decoded = value2;
+    for (let i = 0; i < 3 && decoded.includes("%"); i++) {
+      try {
+        const next = decodeURIComponent(decoded);
+        if (next === decoded) break;
+        decoded = next;
+      } catch {
+        break;
+      }
+      if (OC_COMMAND_VARIABLE_RE.test(decoded)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (Array.isArray(value2)) {
+    return value2.some(ocContainsCommandVariable);
+  }
+  if (isObject(value2)) {
+    return Object.entries(value2).some(([key, entry]) => ocContainsCommandVariable(key) || ocContainsCommandVariable(entry));
+  }
+  return false;
+}
+function ocSanitizeMcpServerVariables(value2) {
+  if (!Array.isArray(value2)) {
+    return void 0;
+  }
+  const result = [];
+  const ids = /* @__PURE__ */ new Set();
+  for (const item of value2) {
+    if (!isObject(item)) {
+      return void 0;
+    }
+    if (!isString(item.id) || !item.id || !isString(item.description) || ids.has(item.id)) {
+      return void 0;
+    }
+    if (item.default !== void 0 && !isString(item.default)) {
+      return void 0;
+    }
+    let input;
+    if (item.type === "promptString") {
+      const allowed = ["id", "type", "description", "default", "password"];
+      if (Object.keys(item).some((key) => !allowed.includes(key)) || item.password !== void 0 && !isBoolean(item.password)) {
+        return void 0;
+      }
+      input = { id: item.id, type: item.type, description: item.description, password: item.password === true, ...item.default === void 0 ? {} : { default: item.default } };
+    } else if (item.type === "pickString") {
+      const allowed = ["id", "type", "description", "default", "options"];
+      if (Object.keys(item).some((key) => !allowed.includes(key)) || !isStringArray(item.options)) {
+        return void 0;
+      }
+      input = { id: item.id, type: item.type, description: item.description, password: false, ...item.default === void 0 ? {} : { default: item.default }, options: [...item.options] };
+    } else {
+      return void 0;
+    }
+    ids.add(input.id);
+    result.push(input);
+  }
+  return result;
+}
+
 function parseMcpInstallUriPayload(query) {
   let parsed;
   try {
@@ -58,10 +127,17 @@ function parseMcpInstallUriPayload(query) {
   if (!config) {
     return void 0;
   }
+  const inputs = payload.inputs === void 0 ? void 0 : ocSanitizeMcpServerVariables(payload.inputs);
+  if (payload.inputs !== void 0 && !inputs) {
+    return void 0;
+  }
+  if (ocContainsCommandVariable(payload.name) || ocContainsCommandVariable(config) || ocContainsCommandVariable(inputs)) {
+    return void 0;
+  }
   return {
     name: payload.name,
     config,
-    inputs: Array.isArray(payload.inputs) ? payload.inputs : void 0
+    inputs
   };
 }
 
@@ -749,7 +825,8 @@ var McpWorkbenchService = class extends Disposable {
   async handleMcpInstallUri(uri5) {
     const parsed = parseMcpInstallUriPayload(uri5.query);
     if (!parsed) {
-      return false;
+      this.logService.warn("[OpenCode] Rejected an MCP install link that is invalid or contains unsupported options (inputs or ${command:} variables).");
+      return true;
     }
     try {
       const { name, inputs, config } = parsed;

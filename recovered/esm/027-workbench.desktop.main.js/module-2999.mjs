@@ -586,6 +586,14 @@ var McpServerEditor = class extends EditorPane {
         const argsValue = append(argsSection, $("code.config-value"));
         argsValue.textContent = config.args.join(" ");
       }
+      // OpenCode (port of VS Code 1.145.3): show the working directory before installing.
+      if (config.cwd) {
+        const cwdSection = append(container3, $(".config-section"));
+        const cwdLabel = append(cwdSection, $(".config-label"));
+        cwdLabel.textContent = "\u5de5\u4f5c\u76ee\u5f55\uff1a";
+        const cwdValue = append(cwdSection, $("code.config-value"));
+        cwdValue.textContent = config.cwd;
+      }
       if (config.env && Object.keys(config.env).length > 0) {
         const envSection = append(container3, $(".config-section"));
         const envLabel = append(envSection, $(".config-label"));
@@ -616,6 +624,17 @@ var McpServerEditor = class extends EditorPane {
         for (const [key3, value2] of Object.entries(config.headers)) {
           append(headersValue, $("code.env-entry", void 0, `${key3}: ${value2 ?? ""}`));
         }
+      }
+    }
+    // OpenCode (port of VS Code 1.145.3): show the inputs an install link brings with it.
+    const ocInputs = mcpServer.installable?.inputs;
+    if (ocInputs?.length) {
+      const inputsSection = append(container3, $(".config-section"));
+      const inputsLabel = append(inputsSection, $(".config-label"));
+      inputsLabel.textContent = "\u8f93\u5165\uff1a";
+      const inputsValue = append(inputsSection, $(".config-value"));
+      for (const input of ocInputs) {
+        append(inputsValue, $("code.env-entry", void 0, JSON.stringify(input)));
       }
     }
   }

@@ -3066,7 +3066,7 @@
       const it = el("div", "oc-wr-bridge-tunnel" + (tn.id === prov ? " selected" : ""));
       const head = el("label", "oc-wr-bridge-tunnel-head");
       const rb = el("input"); rb.type = "radio"; rb.name = "oc-wr-tunnel"; rb.checked = tn.id === prov; rb.disabled = BRIDGE.busy;
-      rb.onchange = () => { if (tn.id !== prov && confirm("切换隧道模式为「" + tn.title + "」？Bridge 运行中时会按新模式重新连接，网页端可能短暂断开。")) bridgeAction("setTunnelProvider", tn.id, "已切换隧道模式"); else renderBridgeEditors(); };
+      rb.onchange = () => { if (tn.id !== prov && confirm("切换隧道模式为「" + tn.title + "」？已开的隧道都保持不动，新模式的隧道没开时需要再点开启。")) bridgeAction("setTunnelProvider", tn.id, "已切换隧道模式"); else renderBridgeEditors(); };
       head.appendChild(rb); head.appendChild(el("span", "oc-wr-bridge-tunnel-title", tn.title)); head.appendChild(el("span", "oc-wr-bridge-tag", tn.tag)); it.appendChild(head);
       if (tn.id === prov && tn.desc) { it.appendChild(el("p", "oc-wr-muted", tn.desc)); const a = el("div", "oc-wr-bridge-btns"); a.appendChild(bridgeBtn("check", "检查隧道", () => bridgeAction("checkTunnel", null, "已检查隧道"))); it.appendChild(a); }
       c2.appendChild(it);
