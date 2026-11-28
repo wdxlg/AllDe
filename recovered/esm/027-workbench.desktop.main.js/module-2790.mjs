@@ -84,8 +84,7 @@ var ChatWindowNotifier = class extends Disposable {
     }));
     return store;
   }
-  // OpenCode notify-center-step01: AI 对话的「等待确认」「已完成/失败/已停止」不再弹系统通知，
-  // 统一发到右下角铃铛的通知中心。窗口在前台且正看着这个对话时，完成类通知静默进通知中心，不弹出。
+  // OpenCode os-toast-20261129: AI 对话的「等待确认」「已完成/失败/已停止」用 Windows 系统通知（替代 notify-center-step01 的窗口内通知中心）。
   // chat.notifyWindowOnConfirmation / chat.notifyWindowOnResponseReceived 设为 off 仍可关闭。
   async _notifyIfNeeded(sessionResource, info) {
     const mode = this._configurationService.getValue("chat.notifyWindowOnConfirmation" /* NotifyWindowOnConfirmation */);
@@ -105,22 +104,28 @@ var ChatWindowNotifier = class extends Disposable {
     }
     const isQuestionCarousel = this._isQuestionCarouselPending(sessionResource);
     const title = info.title || model.title;
-    const primary = [];
-    if (!isQuestionCarousel && this._ocHasPendingConfirmation(sessionResource)) {
-      primary.push(this._ocAction("opencode.chatNotify.allow", "\u5141\u8bb8", () => {
-        if (!this._confirmAllow(sessionResource)) {
-          return this._ocOpenSession(sessionResource, targetWindow);
-        }
-      }));
+    // OpenCode os-toast-20261129: 等待确认/回答改为 Windows 系统通知（点通知打开对话；有待批准的工具时带「允许」）。
+    const canAllow = !isQuestionCarousel && this._ocHasPendingConfirmation(sessionResource);
+    const cts = new CancellationTokenSource();
+    this._activeNotifications.set(sessionResource, toDisposable(() => cts.dispose(true)));
+    try {
+      const result = await this._hostService.showToast({
+        title: this._sanitizeOSToastText((isQuestionCarousel ? "AI \u4efb\u52a1\u5728\u7b49\u4f60\u56de\u7b54" : "AI \u4efb\u52a1\u5728\u7b49\u4f60\u786e\u8ba4") + (title ? "\uff1a" + title : "")),
+        body: this._getNotificationBody(sessionResource, info, isQuestionCarousel),
+        actions: canAllow ? ["\u5141\u8bb8", "\u6253\u5f00\u5bf9\u8bdd"] : ["\u6253\u5f00\u5bf9\u8bdd"],
+        dedupeKey: getChatNotificationDedupeKey(sessionResource, "needsInput" /* NeedsInput */)
+      }, cts.token);
+      if (canAllow && result.actionIndex === 0 && this._confirmAllow(sessionResource)) {
+        return;
+      }
+      if (result.clicked || typeof result.actionIndex === "number") {
+        await this._ocOpenSession(sessionResource, targetWindow);
+      }
+    } catch (error) {
+      console.warn("[OpenCode] chat OS toast failed", error);
+    } finally {
+      this._clearNotification(sessionResource);
     }
-    primary.push(this._ocAction("opencode.chatNotify.open", "\u6253\u5f00\u5bf9\u8bdd", () => this._ocOpenSession(sessionResource, targetWindow)));
-    const handle = this._notificationService.notify({
-      severity: Severity2.Warning,
-      source: "AI \u4efb\u52a1",
-      message: (isQuestionCarousel ? "AI \u4efb\u52a1\u5728\u7b49\u4f60\u56de\u7b54" : "AI \u4efb\u52a1\u5728\u7b49\u4f60\u786e\u8ba4") + (title ? "\uff1a" + title : "") + " \u2014 " + this._getNotificationBody(sessionResource, info, isQuestionCarousel),
-      actions: { primary }
-    });
-    this._activeNotifications.set(sessionResource, toDisposable(() => handle.close()));
   }
   async _notifyIdleIfNeeded(model, isIdle) {
     if (!model.lastRequest || !isIdle.get() || model.requestNeedsInput.get()) {
@@ -151,23 +156,30 @@ var ChatWindowNotifier = class extends Disposable {
       severity = Severity2.Error;
       head = "AI \u4efb\u52a1\u5931\u8d25";
     }
-    const quiet = isFocused && widget?.visible === true && severity !== Severity2.Error;
+    // OpenCode os-toast-20261129: 已完成/失败/已停止改为 Windows 系统通知（点通知打开对话），不再进窗口内通知中心。
     const sessionResource = model.sessionResource;
-    this._ocDoneNotifications.get(sessionResource.toString())?.close();
-    const handle = this._notificationService.notify({
-      severity,
-      source: "AI \u4efb\u52a1",
-      message: head + (model.title ? "\uff1a" + model.title : "") + (errorMessage ? " \u2014 " + errorMessage : ""),
-      actions: { primary: [this._ocAction("opencode.chatNotify.open", "\u6253\u5f00\u5bf9\u8bdd", () => this._ocOpenSession(sessionResource, targetWindow))] },
-      priority: quiet ? 2 /* SILENT */ : void 0
-    });
-    this._ocDoneNotifications.set(sessionResource.toString(), handle);
-    const closeListener = handle.onDidClose(() => {
-      closeListener.dispose();
-      if (this._ocDoneNotifications.get(sessionResource.toString()) === handle) {
-        this._ocDoneNotifications.delete(sessionResource.toString());
+    const key = sessionResource.toString();
+    this._ocDoneNotifications.get(key)?.dispose(true);
+    const cts = new CancellationTokenSource();
+    this._ocDoneNotifications.set(key, cts);
+    try {
+      const result = await this._hostService.showToast({
+        title: this._sanitizeOSToastText(head + (model.title ? "\uff1a" + model.title : "")),
+        body: this._sanitizeOSToastText(errorMessage ? String(errorMessage) : response?.isCanceled ? "\u8fd9\u4e00\u8f6e\u5df2\u505c\u6b62\u3002" : "\u8fd9\u4e00\u8f6e\u56de\u590d\u5df2\u5b8c\u6210\u3002"),
+        actions: ["\u6253\u5f00\u5bf9\u8bdd"],
+        dedupeKey: "opencode-chat-done:" + key
+      }, cts.token);
+      if (result.clicked || typeof result.actionIndex === "number") {
+        await this._ocOpenSession(sessionResource, targetWindow);
       }
-    });
+    } catch (error) {
+      console.warn("[OpenCode] chat OS toast failed", error);
+    } finally {
+      if (this._ocDoneNotifications.get(key) === cts) {
+        this._ocDoneNotifications.delete(key);
+      }
+      cts.dispose();
+    }
   }
   _ocAction(id, label, run) {
     return { id, label, tooltip: label, class: void 0, enabled: true, run: async () => {

@@ -2,7 +2,8 @@
 // 工作台内部自动化命令：让外部 AI（经扩展的 workbench_control / Bridge MCP）直接操控
 // 视图停靠、分区显示与尺寸、快速选择框、通知、以及任意 DOM 元素（点击/输入/按键/右键/拖放），
 // 不依赖截图和屏幕坐标点击。所有命令以 opencode.automation.* 注册，参数和返回值都是普通 JSON。
-import { CommandsRegistry } from "./module-0087.mjs";
+import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
+import { IHostService } from "./module-1117.mjs";
 import { IViewDescriptorService } from "./module-1093.mjs";
 import { IWorkbenchLayoutService } from "./module-1118.mjs";
 import { IQuickInputService } from "./module-0536.mjs";
@@ -490,3 +491,25 @@ reg("opencode.automation.ping", () => ({ ok: true, version: 1, commands: [
   "parts.state", "parts.set", "quickInput.state", "quickInput.act", "notifications.list", "notifications.act",
   "dom.query", "dom.click", "dom.hover", "dom.type", "dom.key", "dom.drag", "dom.eval", "dom.focused", "dom.overlays"
 ].map((c) => `opencode.automation.${c}`) }));
+
+// ---------- Windows system notifications (hark os-toast-20261129) ----------
+// 扩展（协作、团队对话等）用 opencode.notify.os 弹 Windows 系统通知，点通知把 OpenCode 窗口拉到前台并执行 open 命令。
+// 参数 { title, body, kind?: "info"|"warning"|"error", open?: 命令 id, args?: 命令参数数组, dedupeKey? }
+// 返回 { supported, clicked }；系统不支持原生通知时由 hostService 退回窗口内的提示。
+var OC_TOAST_NO_CANCEL = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) };
+reg("opencode.notify.os", (accessor, args) => {
+  const host = accessor.get(IHostService);
+  const commands = accessor.get(ICommandService);
+  const title = String(args.title || "OpenCode").replace(/`/g, "'").slice(0, 120);
+  const body = String(args.body || "").replace(/`/g, "'").slice(0, 400);
+  const open = typeof args.open === "string" && args.open ? args.open : "";
+  const openArgs = Array.isArray(args.args) ? args.args : [];
+  return Promise.resolve(host.showToast({ title, body, actions: open ? ["\u6253\u5f00"] : void 0, dedupeKey: typeof args.dedupeKey === "string" && args.dedupeKey ? args.dedupeKey : void 0 }, OC_TOAST_NO_CANCEL)).then(async (result) => {
+    const clicked = !!(result && (result.clicked || typeof result.actionIndex === "number"));
+    if (clicked) {
+      try { await host.focus(mainWindow, { mode: 2 }); } catch {}
+      if (open) { try { await commands.executeCommand(open, ...openArgs); } catch {} }
+    }
+    return { supported: result?.supported !== false, clicked };
+  });
+});

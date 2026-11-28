@@ -591,7 +591,7 @@ ${history||'（暂无）'}
     if(mode==='readonly')throw Error(`当前对话的权限是「只读」，不能${what}（${name}）。如需继续，请用户把这个对话的权限改成「每次询问」或「自动允许」。`);
     let brief='';try{const v=input&&typeof input==='object'?(input.command??input.cmd??input.path??input.file??input.patch??JSON.stringify(input)):String(input??'');brief=String(v).replace(/\s+/g,' ').slice(0,160);}catch{}
     const key=member.__teamId+'|'+member.__channel;if(permPending.get(key)==='allow-all'){return;}
-    const pick=await vscode.window.showWarningMessage(`团队协作 · ${member.name||'成员'} 要${what}：${name}${brief?' — '+brief:''}`,'允许','本对话始终允许','拒绝');
+    void ocOsNotify('团队协作：'+(member.name||'成员')+' 需要你确认',what+'：'+name,'warning');const pick=await vscode.window.showWarningMessage(`团队协作 · ${member.name||'成员'} 要${what}：${name}${brief?' — '+brief:''}`,'允许','本对话始终允许','拒绝');
     if(cts?.token?.isCancellationRequested)throw Error('已停止');
     if(pick==='本对话始终允许'){try{const v=teamLoad(member.__teamId);v.chatPerms=v.chatPerms||{};v.chatPerms[member.__channel]='auto';teamSave(member.__teamId,v);member.__perm='auto';postAll();}catch{}return;}
     if(pick!=='允许')throw Error(`用户拒绝了${what}（${name}）。不要重试同一个操作；换个做法，或者说明需要什么、等用户决定。`);}
@@ -671,6 +671,9 @@ ${cur?.text||sub.task}
       else{const sub=subCreate(id,member,name,text,channel);subLaunch(id,member,sub.id,channel,audience,cts);}}
     return [];
   }
+  /* hark-os-toast-20261129: 团队协作的回复完成 / 卡住 / 失败 / 需要确认 用 Windows 系统通知（工作台命令 opencode.notify.os），命令不可用时才退回窗口内提示。 */
+  function ocOsNotify(title,body,kind,open){try{const t=String(title||'OpenCode'),b=String(body||'');return Promise.resolve(vscode.commands.executeCommand('opencode.notify.os',{title:t,body:b,kind:kind||'info',open:open||'opencode.collaboration.open'})).catch(()=>{const f=kind==='error'?vscode.window.showErrorMessage:kind==='warning'?vscode.window.showWarningMessage:vscode.window.showInformationMessage;return f(t+(b?'：'+b:''));}).catch(()=>{});}catch{return Promise.resolve();}}
+  function ocTeamName(id){try{return (teamsReg().list.find(t=>t.id===id)||{}).name||'团队';}catch{return '团队';}}
   async function teamRun(id,channel,targets,privateStart=false,leaders=[]){const leaderSet=new Set(leaders);
     if(teamBusy.get(id))throw Error('团队还在回复上一条消息，请稍等或点「停止」。');
     teamLeaseTake(id,channel);/* hark-r4-20261129: 另一个窗口正在跑这个团队时拒绝 */
@@ -693,7 +696,7 @@ ${cur?.text||sub.task}
         if(!member.enabled){sysMsg(id,channel,`${member.name} 已停用，没有回复。`);continue;}
         if(member.kind!=='api'||!member.model){sysMsg(id,channel,`${member.name} 是外部 MCP 成员，不能直接聊天；给它派任务即可。`);continue;}
         teamBusy.set(id,{memberId:member.id,nodeId:member.nodeId||null,templateId:member.memberId||member.id,name:member.name,channel});postAll();calls++;
-        let reply;try{reply=await teamAsk(member,members,teamLoad(id),channel,cts,!dm&&leaderSet.has(member.id),'',{audience:dm?null:step.audience||null});}catch(error){if(cts.token.isCancellationRequested)break;sysMsg(id,channel,`${member.name} 回复失败：${error.message}`);continue;}
+        let reply;try{reply=await teamAsk(member,members,teamLoad(id),channel,cts,!dm&&leaderSet.has(member.id),'',{audience:dm?null:step.audience||null});}catch(error){if(cts.token.isCancellationRequested)break;(sysMsg(id,channel,`${member.name} 回复失败：${error.message}`),void ocOsNotify('团队协作：'+member.name+' 回复失败',error.message,'error'));continue;}
         if(!reply)continue;
         if(leaderSet.has(member.id)&&/^\s*#结束\s*$/.test(reply))continue;/* 组长无需补充 */
         const team=teamLoad(id),rel=teamAgentRelations(team,member),linked=new Set([...rel.up,...rel.down,...rel.peers]);
@@ -703,7 +706,7 @@ ${cur?.text||sub.task}
         const to=dm?[]:[...new Set([...mentioned.map(x=>x.id),...(step.audience||[])])];
         teamPush(id,{from:member.id,kind:'chat',text:reply,channel,to});
         for(const v of reviewVerdicts(reply))await portsVerdict(id,member,v,channel,members);
-        for(const line of reply.split(/\r?\n/)){const b=line.match(/^\s*#受阻\s*(.+)$/);if(!b)continue;const why=b[1].trim().slice(0,300);sysMsg(id,channel,`⚠ ${member.name} 卡住了，需要你处理：${why}`);void vscode.window.showWarningMessage(`团队协作：${member.name} 卡住了：${why}`);}
+        for(const line of reply.split(/\r?\n/)){const b=line.match(/^\s*#受阻\s*(.+)$/);if(!b)continue;const why=b[1].trim().slice(0,300);sysMsg(id,channel,`⚠ ${member.name} 卡住了，需要你处理：${why}`);void ocOsNotify('团队协作：'+member.name+' 卡住了',String(why),'warning');}
         for(const line of reply.split(/\r?\n/)){const m=line.match(TASK_LINE);if(!m)continue;const target=teamAgentByName(members,m[1]);if(!target)continue;
           if(target.id!==member.id&&!rel.down.includes(target.id)){sysMsg(id,channel,`${member.name} 不是 ${target.name} 的上级，不能派任务。`);continue;}
           await teamCreateTask(id,target,m[2].trim(),m[3].trim(),member.id,channel);}
@@ -720,17 +723,17 @@ ${cur?.text||sub.task}
       if(queue.length)continue;if(!rt.pending.size)break;
       const n=rt.pending.size;teamBusy.set(id,{memberId:null,name:'子代理工作中（'+n+' 个）',channel});postAll();
       await new Promise(res=>{rt.tick=res;const d=cts.token.onCancellationRequested(()=>{d.dispose();res();});});rt.tick=null;
-    }}finally{rt.wake=[];rt.tick=null;/* hark-r4-20261129: 收尾保存失败（文件被占用等）也必须解除忙碌、释放租约，否则团队一直卡在「回复中」 */try{const v=teamLoad(id);let fix=false;for(const s of v.subagents)if(s.status==='running'||s.status==='queued'){s.status='idle';fix=true;}if(fix)teamSave(id,v);}catch(error){try{output.appendLine('[team] 结束时保存失败：'+error.message);}catch{}}finally{teamBusy.delete(id);teamCancel.delete(id);teamLeaseDrop(id);try{cts.dispose();}catch{}try{postAll();}catch{}}}
+    }}finally{rt.wake=[];rt.tick=null;/* hark-r4-20261129: 收尾保存失败（文件被占用等）也必须解除忙碌、释放租约，否则团队一直卡在「回复中」 */try{const v=teamLoad(id);let fix=false;for(const s of v.subagents)if(s.status==='running'||s.status==='queued'){s.status='idle';fix=true;}if(fix)teamSave(id,v);}catch(error){try{output.appendLine('[team] 结束时保存失败：'+error.message);}catch{}}finally{let ocStopped=true;try{ocStopped=cts.token.isCancellationRequested;}catch{}teamBusy.delete(id);teamCancel.delete(id);teamLeaseDrop(id);try{cts.dispose();}catch{}try{postAll();}catch{}if(!ocStopped)void ocOsNotify('团队协作回复已完成','「'+ocTeamName(id)+'」这一轮回复已结束。','info');}}
   }
 
   // ===== 全员 / 合议模式（群聊里不 @ 人时） =====
   function teamChair(team,ids){const F=e=>ids.includes(teamEndKey(e,'from'))?teamEndKey(e,'from'):e.from,T=e=>ids.includes(teamEndKey(e,'to'))?teamEndKey(e,'to'):e.to;const mg=team.edges.filter(e=>e.type==='manage'&&F(e)!==T(e)),managed=new Set(mg.map(T));const top=ids.filter(x=>!managed.has(x)&&mg.some(e=>F(e)===x));if(top.length)return top[0];const pos=Object.fromEntries(ids.map(x=>[x,teamMemberPos(team,x)]));return ids.slice().sort((a,b)=>(pos[a]?.y??0)-(pos[b]?.y??0)||(pos[a]?.x??0)-(pos[b]?.x??0))[0];}
   // 同一份聊天快照，所有人同时独立回答；每个回答一到就交给 onReply
   async function teamParallel(id,channel,ids,cts,label,extra,snap,members,onReply,stat){/* OpenCode p32: stat.calls 统计本轮调用模型次数 */const list=ids.map(x=>members.find(m=>m.id===x)).filter(Boolean);let left=list.length;const busy=()=>{teamBusy.set(id,{memberId:null,name:label+'（还剩 '+left+' 人）',channel});postAll();};busy();
-    const out=await Promise.all(list.map(async m=>{let reply='';if(stat)stat.calls++;try{reply=await teamAsk(m,members,snap,channel,cts,false,extra)||'';}catch(error){if(!cts.token.isCancellationRequested)sysMsg(id,channel,m.name+' 回复失败：'+error.message);}left--;if(reply&&!cts.token.isCancellationRequested)onReply(m,reply);if(!cts.token.isCancellationRequested)busy();return {member:m,reply};}));
+    const out=await Promise.all(list.map(async m=>{let reply='';if(stat)stat.calls++;try{reply=await teamAsk(m,members,snap,channel,cts,false,extra)||'';}catch(error){if(!cts.token.isCancellationRequested)(sysMsg(id,channel,m.name+' 回复失败：'+error.message),void ocOsNotify('团队协作：'+m.name+' 回复失败',error.message,'error'));}left--;if(reply&&!cts.token.isCancellationRequested)onReply(m,reply);if(!cts.token.isCancellationRequested)busy();return {member:m,reply};}));
     return out.filter(x=>x.reply);}
   async function teamAfterReply(id,member,reply,channel,members,anyTarget,limit){const rel=teamAgentRelations(teamLoad(id),member);let n=0;
-    for(const line of reply.split(/\r?\n/)){const b=line.match(/^\s*#受阻\s*(.+)$/);if(b){const why=b[1].trim().slice(0,300);sysMsg(id,channel,'⚠ '+member.name+' 卡住了，需要你处理：'+why);void vscode.window.showWarningMessage('团队协作：'+member.name+' 卡住了：'+why);continue;}
+    for(const line of reply.split(/\r?\n/)){const b=line.match(/^\s*#受阻\s*(.+)$/);if(b){const why=b[1].trim().slice(0,300);sysMsg(id,channel,'⚠ '+member.name+' 卡住了，需要你处理：'+why);void ocOsNotify('团队协作：'+member.name+' 卡住了',String(why),'warning');continue;}
       const m=line.match(TASK_LINE);if(!m)continue;const target=teamAgentByName(members,m[1]);if(!target)continue;
       if(!anyTarget&&target.id!==member.id&&!rel.down.includes(target.id)){sysMsg(id,channel,member.name+' 不是 '+target.name+' 的上级，不能派任务。');continue;}
       if(n++>=limit){sysMsg(id,channel,'合议只派一个执行者，多余的任务「'+m[2].trim()+'」已忽略。');continue;}

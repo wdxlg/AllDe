@@ -135,7 +135,7 @@ export class NativeTaskWorkers {
         if (activeCount >= (manager ? 1 : 2)) continue;
         if (this.service.queueBlocked?.(task, entry, state)) continue;
         this.queued.delete(id); const cts = new vscode.CancellationTokenSource(); this.active.set(id, { cts, manager });
-        void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); if (this.service.isCollaborationEnabled()) vscode.window.showWarningMessage('协作任务受阻：' + error.message); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
+        void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); if (this.service.isCollaborationEnabled()) /* hark-os-toast-20261129 */ Promise.resolve(vscode.commands.executeCommand('opencode.notify.os', { title: '协作任务受阻', body: String(error.message || ''), kind: 'warning', open: 'opencode.collaboration.open' })).catch(() => vscode.window.showWarningMessage('协作任务受阻：' + error.message)); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
       }
     } catch (error) { this.output.appendLine('[automation] 队列：' + error.message); } finally { this.pumping = false; }
   }
