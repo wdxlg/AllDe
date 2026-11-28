@@ -3,18 +3,25 @@
 // Pure helpers only; TerminalCommandManager (module-0165) owns the process state.
 
 // Spinner / progress-bar lines that carry no information once the command has moved on.
-const OC_JOB_SPINNER_RE = /^[\s\u2800-\u28ff|/\\\-.·•○◐◓◑◒⠁-⣿]{1,6}$/;
-const OC_JOB_BAR_RE = /^(?:.{0,60}?)(?:\[[=#>\-.\s]{6,}\]|[█▉▊▋▌▍▎▏▓▒░■□#=]{6,})(?:.{0,80})$/;
-const OC_JOB_PERCENT_RE = /^\s*(?:\S.{0,60}?\s)?\d{1,3}(?:\.\d+)?%(?:\s.{0,80})?$/;
+// hark-progress-r3-20261129: only TRUE progress output is collapsed — a lone spinner glyph, a bar that carries a percentage
+// ("[####    ] 45%", "████░░ 60%"), or a bare/short-labelled percentage — and only when the next line is the same progress
+// line redrawn (same template once numbers and bar fill are masked). Coverage rows (numeric file names, "|" columns),
+// runs of "#"/"=" without a percentage, separators and markdown headings are real content and are never dropped.
+const OC_JOB_SPINNER_RE = /^[\u2800-\u28ff◐◓◑◒|/\\-]$/;
+const OC_JOB_BAR_RE = /\[[=#>\-.\s]{4,}\]|[█▉▊▋▌▍▎▏▓▒░■□]{3,}/;
+const OC_JOB_PCT_RE = /\d{1,3}(?:\.\d+)?%/;
+const OC_JOB_PERCENT_ONLY_RE = /^\s*(?:[A-Za-z\u4e00-\u9fff][A-Za-z\u4e00-\u9fff ._-]{0,24}[:：]?\s+)?\d{1,3}(?:\.\d+)?%\s*$/;
 
 function ocJobProgressKind(line) {
-  const trimmed = String(line ?? "").trim();
-  if (!trimmed) return null;
-  if (OC_JOB_SPINNER_RE.test(trimmed) || OC_JOB_BAR_RE.test(line)) return "bar";
-  if (OC_JOB_PERCENT_RE.test(line) && line.length < 140) return "percent";
+  const raw = String(line ?? ""), trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 160) return null;
+  if (OC_JOB_SPINNER_RE.test(trimmed)) return "spinner";
+  if (OC_JOB_BAR_RE.test(trimmed) && OC_JOB_PCT_RE.test(trimmed) && !/\|.*\|/.test(trimmed)) return "bar";
+  if (OC_JOB_PERCENT_ONLY_RE.test(trimmed)) return "percent";
   return null;
 }
-const ocJobProgressTemplate = (line) => String(line ?? "").trim().replace(/\d+(?:[.,]\d+)*/g, "#").replace(/\s+/g, " ");
+const ocJobProgressTemplate = (line) => String(line ?? "").trim().replace(/\[[=#>\-.\s]+\]/g, "[bar]").replace(/[█▉▊▋▌▍▎▏▓▒░■□]+/g, "▇").replace(/\d+(?:[.,]\d+)*/g, "#").replace(/\s+/g, " ");
+const ocJobSameProgress = (a, b) => { const ka = ocJobProgressKind(a), kb = ocJobProgressKind(b); return !!ka && ka === kb && (ka === "spinner" || ocJobProgressTemplate(a) === ocJobProgressTemplate(b)); };
 
 /** Collapse carriage-return redraws (keep what the terminal finally showed), drop spinner/progress-only lines and squash repeats. */
 function ocJobCleanOutput(text) {
@@ -41,15 +48,12 @@ function ocJobCleanOutput(text) {
       changed = true;
     }
     const isLast = index === lines.length - 1;
-    const kind = ocJobProgressKind(line);
-    if (!isLast && kind) {
-      // keep the last line of a progress run (the final state), drop the ones it replaced
+    if (!isLast && ocJobProgressKind(line)) {
+      // keep the last line of a progress run (the final state), drop the redraws it replaced
       let next = lines[index + 1] ?? "";
       if (next.endsWith("\r")) next = next.slice(0, -1);
       if (next.includes("\r")) { const parts = next.split("\r").filter((part) => part.length); next = parts.length ? parts[parts.length - 1] : ""; }
-      const nextKind = ocJobProgressKind(next);
-      // hark-percent-20261129: 只含百分比的行（覆盖率表、测试汇总等真实内容）只有和下一行同一模板（只差数字）时才算进度重绘
-      const nextIsProgress = !!nextKind && (kind === "bar" && nextKind === "bar" || ocJobProgressTemplate(line) === ocJobProgressTemplate(next));
+      const nextIsProgress = ocJobSameProgress(line, next);
       if (nextIsProgress) {
         flushRepeat();
         lastLine = void 0;
@@ -62,7 +66,7 @@ function ocJobCleanOutput(text) {
       out.push(`[… ${progressRun} progress line${progressRun === 1 ? "" : "s"} collapsed]`);
       progressRun = 0;
     }
-    if (lastLine !== void 0 && line === lastLine && line.trim()) {
+    if (lastLine !== void 0 && line === lastLine && /[\p{L}\p{N}]/u.test(line)) {
       repeat += 1;
       changed = true;
       continue;
@@ -138,4 +142,4 @@ function ocJobNoticeLine(state) {
   return `${state?.id} finished: status=${state?.status} exit_code=${state?.exitCode ?? "null"} after ${seconds}s, ${state?.totalOutputBytes ?? 0} bytes of output not yet read · ${JSON.stringify(shown)}`;
 }
 
-export { ocJobCleanOutput, ocJobHeadTail, ocJobPresentOutput, ocJobLooksLikePrompt, ocJobSettings, ocJobNoticeLine, OC_JOB_PROMPT_RE };
+export { ocJobProgressKind, ocJobCleanOutput, ocJobHeadTail, ocJobPresentOutput, ocJobLooksLikePrompt, ocJobSettings, ocJobNoticeLine, OC_JOB_PROMPT_RE };

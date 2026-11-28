@@ -12,6 +12,7 @@ import { listLocalBranches, inspectMerge, executeMerge } from './collaboration-m
 import { isGoodHandoff } from './project-memory.mjs';
 import { MCP_TUNNELS, MCP_TUNNEL_NAMES } from './automation-store.mjs';
 import { canvasConsole } from './canvas-console.mjs';
+import { readJsonGuardedSync, withFileLockSync, mergeThreeWay } from './concurrency-runtime.mjs';
 import { memberPromptLayer, memberRequestOptions, withFallbackModel, memberEffectiveParallel, memberParallelInfo, configureMemberLimitStore, MEMBER_TOOL_CATEGORIES, MEMBER_CONFIRM_KINDS, MEMBER_REASONING_EFFORTS, mcpServerOf, toolCategory } from './member-custom.mjs';
 import { loadPortsState, normalizeProviderConfig, checkFeed, effectiveMember, portsSnapshot, boardWrites, boardAppend, pushEvent, linked as portsLinked, reviewVerdicts, PROVIDER_TYPES, isProviderId, cleanVia as portsCleanVia } from './collab-ports.mjs';
 
@@ -69,15 +70,15 @@ export function registerAutomationWorkbench(context,bridge,output){
     for(const w of ws)if(w?.id)add(w.id,names[w.id]||w.name,roots[w.id]||(teamIsHome(w.root)||!w.root?'':String(w.root)));
     if(!list.length)list.push({id:'global',name:'默认团队',root:'',createdAt:now});
     const out={v:2,list,current:list[0].id};try{teamsRegSave(out);}catch{}teamsRegCache=null;return out;}
-  function teamsRegUpdate(fn){const cur=teamsReg();if(cur.unreadable)throw Error('团队列表文件暂时读不出（可能被其他程序占用），为避免覆盖已有团队，本次未保存；请稍后重试。');const reg=JSON.parse(JSON.stringify(cur));fn(reg);teamsRegSave(reg);teamsRegCache=null;return reg;}
+  function teamsRegUpdate(fn){/* hark-r3-20261129: 在文件锁里重新读盘再改（不用可能过期的缓存），读不出就不写 */return withFileLockSync(teamsMetaFile,()=>{teamsRegCache=null;if(readJsonGuardedSync(teamsMetaFile).state==='bad')throw Error('团队列表文件暂时读不出（可能被其他程序占用），为避免覆盖已有团队，本次未保存；请稍后重试。');const cur=teamsReg();if(cur.unreadable)throw Error('团队列表文件暂时读不出（可能被其他程序占用），为避免覆盖已有团队，本次未保存；请稍后重试。');const reg=JSON.parse(JSON.stringify(cur));fn(reg);teamsRegSave(reg);teamsRegCache=null;return reg;});}
   function teamsList(){return teamsReg().list.map(t=>({...t,hasData:fs.existsSync(teamFile(t.id))}));}
   function teamSelect(id){if(!teamsReg().list.some(t=>t.id===id))throw Error('团队不存在（可能已删除）。');selected.collaboration=id;try{teamsRegUpdate(r=>{r.current=id;});}catch{}}
   try{selected.collaboration=teamsReg().current||selected.collaboration;}catch{}
   function presetsLoad(){try{const v=JSON.parse(fs.readFileSync(presetFile,'utf8'));return {list:Array.isArray(v?.list)?v.list.filter(p=>p&&typeof p.id==='string'):[],defaultId:typeof v?.defaultId==='string'?v.defaultId:null};}catch{return {list:[],defaultId:null};}}
-  function presetsSave(v){fs.mkdirSync(teamDir,{recursive:true});const tmp=presetFile+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(v));fs.renameSync(tmp,presetFile);}
+  function presetsSave(v){fs.mkdirSync(teamDir,{recursive:true});/* hark-r3-20261129: 原文件读不出时不覆盖 */if(readJsonGuardedSync(presetFile).state==='bad')throw Error('团队预设文件暂时读不出（'+presetFile+'），为避免覆盖已有预设本次未保存；请稍后重试。');const tmp=presetFile+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(v));fs.renameSync(tmp,presetFile);}
   const avatarFile=path.join(teamDir,'avatars.json');let avatarCache=null;
   function teamAvatars(){try{const st=fs.statSync(avatarFile);if(avatarCache&&avatarCache.mtime===st.mtimeMs)return avatarCache.map;const v=JSON.parse(fs.readFileSync(avatarFile,'utf8'));const map=v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).filter(([k,u])=>typeof u==='string'&&u.startsWith('data:image/'))):{};avatarCache={mtime:st.mtimeMs,map};return map;}catch{return {};}}
-  function teamAvatarSet(memberId,url){const map={...teamAvatars()};if(url)map[memberId]=url;else{if(!(memberId in map))return;delete map[memberId];}fs.mkdirSync(teamDir,{recursive:true});const tmp=avatarFile+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(map));fs.renameSync(tmp,avatarFile);avatarCache=null;}
+  function teamAvatarSet(memberId,url){/* hark-r3-20261129: 头像文件读不出时 teamAvatars() 会返回空表，不能拿它覆盖 */const cur=readJsonGuardedSync(avatarFile);if(cur.state==='bad')throw Error('头像文件暂时读不出（'+avatarFile+'），为避免覆盖其他成员头像本次未保存；请稍后重试。');avatarCache=null;const map={...teamAvatars()};if(url)map[memberId]=url;else{if(!(memberId in map))return;delete map[memberId];}fs.mkdirSync(teamDir,{recursive:true});const tmp=avatarFile+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(map));fs.renameSync(tmp,avatarFile);avatarCache=null;}
   /* collab-nodes: 画布节点全部平级、互相独立。value.nodes = {节点ID:{x,y,memberId}}，成员只决定节点长什么样、用什么配置。
      老数据（nodes[成员ID] + copies['成员ID~xxxx']，连线 from/to=成员ID）在 teamNodesMigrate 里原样搬过来：节点 ID 不变、副本变成普通节点、连线补上 fromNode/toNode。 */
   function presetApplyTo(value,preset,ids){const m=teamNodesMigrate(preset.nodes,preset.copies,preset.edges);const nodes={};let missing=0;for(const [k,p] of Object.entries(m.nodes)){if(ids.has(p.memberId))nodes[k]=p;else missing++;}value.nodes=nodes;value.edges=m.edges.filter(e=>nodes[e.fromNode]&&nodes[e.toNode]&&(e.type==='manage'||e.type==='peer')).map(e=>({from:e.from,to:e.to,type:e.type,fromNode:e.fromNode,toNode:e.toNode}));for(const [k,st] of Object.entries(preset.settings||{}))if(teamOnCanvas(value,k))value.settings[k]={...(value.settings[k]||{}),...st};return missing;}
@@ -107,8 +108,13 @@ export function registerAutomationWorkbench(context,bridge,output){
   const teamSamePair=(e,a,b)=>{const f=teamEndKey(e,'from'),t=teamEndKey(e,'to');return f===a&&t===b||f===b&&t===a;};
   /** 管理关系按节点判环（同一成员的两个节点可以互为上下级，但节点之间不能成环） */
   function teamManageReach(edges,a,b,seen=new Set()){return a===b||!seen.has(a)&&(seen.add(a),edges.some(e=>e.type==='manage'&&teamEndKey(e,'from')===a&&teamManageReach(edges,teamEndKey(e,'to'),b,seen)));}
-  function teamLoad(id){const out=teamLoadRaw(id);Object.defineProperty(out,'__id',{value:id,enumerable:false});return out;}
-  function teamLoadRaw(id){let v={};try{v=JSON.parse(fs.readFileSync(teamFile(id),'utf8'))||{};}catch{}
+  function teamLoad(id){const out=teamLoadRaw(id);Object.defineProperty(out,'__id',{value:id,enumerable:false});teamSetBase(out,out);return out;}
+  /* hark-r3-20261129: 每次读团队数据都记下「读到时的样子」（__base），保存时在文件锁里重新读盘、三方合并：别的窗口/别的代码路径在这期间写进来的消息、对话、设置都保留；
+     读不出（被占用/损坏）时标记 __unreadable，teamSave 拒绝写，绝不把读失败当成空团队覆盖聊天。 */
+  function teamSetBase(value,src){try{Object.defineProperty(value,'__base',{value:JSON.parse(JSON.stringify(src)),enumerable:false,configurable:true,writable:true});}catch{}}
+  function teamUnreadableError(id,error){return Error('团队数据文件暂时读不出（'+(error?.code||error?.message||'未知错误')+'：'+teamFile(id)+'），为避免覆盖已有聊天记录，本次未保存；请稍后重试，或检查文件是否被其他程序占用/损坏。');}
+  function teamLoadRaw(id,read){const got=read||readJsonGuardedSync(teamFile(id));let v={};if(got.state==='ok'&&got.value&&typeof got.value==='object')v=got.value;else if(got.state==='bad'){try{output.appendLine('[team] '+teamUnreadableError(id,got.error).message);}catch{}}const out=teamLoadRawFrom(v);if(got.state==='bad')Object.defineProperty(out,'__unreadable',{value:got.error||true,enumerable:false,configurable:true});return out;}
+  function teamLoadRawFrom(v){
     const obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
     const mig=teamNodesMigrate(v.nodes,v.copies,v.edges);
     /* collab-instances: 老会话（按成员 ID 记的发言 / 私聊 / @）归到这位成员最早的那个节点；成员 ID 本身就是节点时不用动 */
@@ -127,7 +133,25 @@ export function registerAutomationWorkbench(context,bridge,output){
   const isGroupCh=ch=>ch==='group'||/^t:[a-z0-9]{6,24}$/.test(String(ch||''));
   /** 画布分组（ComfyUI 式 Group）：只存框的位置、大小、标题和颜色。 */
   function teamGroupsClean(list){if(!Array.isArray(list))return [];const out=[],seen=new Set();for(const g of list.slice(0,60)){if(!g||typeof g!=='object')continue;const id=/^g_[a-z0-9]{4,20}$/.test(String(g.id))?String(g.id):'g_'+crypto.randomUUID().replace(/-/g,'').slice(0,10);if(seen.has(id))continue;seen.add(id);const n=(v,d)=>Number.isFinite(Number(v))?Math.round(Number(v)):d;out.push({id,title:String(g.title||'分组').trim().slice(0,60)||'分组',color:/^#[0-9a-fA-F]{6}$/.test(String(g.color))?String(g.color):'#4a7fc4',x:n(g.x,0),y:n(g.y,0),w:Math.min(20000,Math.max(120,n(g.w,400))),h:Math.min(20000,Math.max(80,n(g.h,260)))});}return out;}
-  function teamSave(id,value){fs.mkdirSync(teamDir,{recursive:true});if(value.chat.length>1500)value.chat=value.chat.slice(-1500);for(const s of value.subagents)if(Array.isArray(s.history)&&s.history.length>40)s.history=s.history.slice(-40);const file=teamFile(id),tmp=file+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(value));fs.renameSync(tmp,file);try{canvasConsole.notifyChat(id);}catch{}}
+  function teamSave(id,value){if(value?.__unreadable)throw teamUnreadableError(id,value.__unreadable);fs.mkdirSync(teamDir,{recursive:true});const file=teamFile(id);
+    withFileLockSync(file,()=>{
+      const disk=readJsonGuardedSync(file);if(disk.state==='bad')throw teamUnreadableError(id,disk.error);
+      let merged=value;
+      if(disk.state==='ok'&&disk.value&&typeof disk.value==='object'){const theirs=teamLoadRawFrom(disk.value),base=value.__base||{};const plain=JSON.parse(JSON.stringify(value));merged=mergeThreeWay(base,plain,theirs)||plain;if(!Array.isArray(merged.chat))merged.chat=plain.chat||[];if(!Array.isArray(merged.subagents))merged.subagents=plain.subagents||[];}
+      teamCapChat(id,merged);for(const s of merged.subagents||[])if(Array.isArray(s?.history)&&s.history.length>40)s.history=s.history.slice(-40);
+      const tmp=file+'.'+process.pid+'.'+crypto.randomUUID().slice(0,8)+'.tmp';fs.writeFileSync(tmp,JSON.stringify(merged));fs.renameSync(tmp,file);
+      if(merged!==value){for(const k of Object.keys(value))if(!(k in merged))delete value[k];Object.assign(value,merged);}
+      teamSetBase(value,value);
+    },{onTimeout:()=>{try{output.appendLine('[team] 团队数据锁等待超时，按合并方式继续写入：'+file);}catch{}}});
+    try{canvasConsole.notifyChat(id);}catch{}}
+  /* hark-r3-20261129: 聊天裁剪保留「未读」：群聊里还有 MCP 成员（chat_read/chat_wait 游标）没读到的消息不删，优先删已读/非群聊的老消息；
+     只有积压超过硬上限（3000）才不得不删最老的。 */
+  function teamCapChat(id,value){const SOFT=1500,HARD=3000,chat=value.chat;if(!Array.isArray(chat)||chat.length<=SOFT)return;
+    let unreadAfter=null;try{unreadAfter=canvasConsole.oldestReaderCursorTime?.(id)??null;}catch{}
+    const isGroup=m=>(m.channel||'group')==='group'&&!(m.to||[]).length&&!m.fold&&m.kind!=='stream';
+    const unread=m=>unreadAfter!==null&&isGroup(m)&&Date.parse(m.time)>unreadAfter;
+    let extra=chat.length-SOFT;const kept=chat.filter(m=>{if(extra>0&&!unread(m)){extra--;return false;}return true;});
+    value.chat=kept.length>HARD?kept.slice(-HARD):kept;}
   function teamPush(id,message){message=replyClaim(traceClaim(message));const value=teamLoad(id);
     /* session-cfg-20261127: 用户在一个对话里第一次发言时，把外部配置（工作区 / 权限 / 隔离沙箱 / 人设）固定进这个对话 */
     try{if(message&&message.from==='user'){const ch0=message.channel||'group';if(!String(ch0).startsWith('sub:'))teamFreezeChannel(id,value,ch0);}}catch(error){output.appendLine('[team-cfg] '+error.message);}
@@ -325,7 +349,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     return {available:true,tabs:br.list().map(t=>{const c=canvasShots.get(t.id)||{};return {id:t.id,title:t.title,url:t.url,ai:canvasConsole.tabOwner(t.id),shot:c.shot||null,shotAt:c.shot?c.at:null,shotError:c.shot?'':c.error||''};})};}
   const canvasLayoutFile=path.join(teamDir,'canvas-layout.json');
   function canvasLayoutLoad(){try{const v=JSON.parse(fs.readFileSync(canvasLayoutFile,'utf8'));return {groups:v?.groups&&typeof v.groups==='object'?v.groups:{},cards:v?.cards&&typeof v.cards==='object'?v.cards:{}};}catch{return {groups:{},cards:{}};}}
-  function canvasLayoutSave(v){fs.mkdirSync(teamDir,{recursive:true});const tmp=canvasLayoutFile+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(v));fs.renameSync(tmp,canvasLayoutFile);}
+  function canvasLayoutSave(v){fs.mkdirSync(teamDir,{recursive:true});if(readJsonGuardedSync(canvasLayoutFile).state==='bad')throw Error('画布布局文件暂时读不出（'+canvasLayoutFile+'），为避免覆盖本次未保存；请稍后重试。');const tmp=canvasLayoutFile+'.'+process.pid+'.tmp';fs.writeFileSync(tmp,JSON.stringify(v));fs.renameSync(tmp,canvasLayoutFile);}
   /** 内部 API 成员：在哪个项目画布上、是否在发言/执行任务（来自 teamBusy 与原生协作 worker）。 */
   function canvasMembers(){const out=[],seen=new Set(),projects=canvasProjects(),order=[selected.collaboration,...projects.map(p=>p.id)].filter((x,i,a)=>x&&a.indexOf(x)===i);const chat=[];
     const activeTasks=new Set([...(workers.active?.keys?.()||[]),...(staffWorkers.active?.keys?.()||[])]);
@@ -830,12 +854,12 @@ ${cur?.text||sub.task}
       case 'teamSandbox':{/* session-cfg-20261127: 「隔离沙箱」也按对话：有消息的对话只改它自己；新对话改团队外部配置（不再改 Chat 的全局开关） */const value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);
         if(String(ch).startsWith('sub:')||teamChannelStarted(value,ch)){const tgt=teamParentCh(value,ch)||ch;teamFreezeChannel(id,value,tgt);value.chatSandbox=value.chatSandbox||{};value.chatSandbox[tgt]=!chatSandbox(id,tgt,value);teamSave(id,value);postAll();return {sandbox:chatSandbox(id,ch,value)};}
         value.draft={...(value.draft||{}),sandbox:!teamDraftSandbox(value)};teamSave(id,value);postAll();return {sandbox:teamDraftSandbox(value),draft:true};}
-      case 'teamChatPersona':{/* session-cfg-20261127: 对话的人设（成员没单独指定人设时用）。新对话改协作默认人设（外部）；有消息的对话只改它自己 */const value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);
+      case 'teamChatPersona':{/* session-cfg-20261127: 对话的人设（成员没单独指定人设时用）。新对话改协作默认人设（外部）；有消息的对话只改它自己 */let value=teamLoad(id),ch=String(input?.channel||'group').slice(0,120);
         if(input?.manage){await vscode.commands.executeCommand('opencode.persona.manage',typeof input.id==='string'?input.id:'');return {ok:true};}
         const pid=typeof input?.id==='string'?input.id:'';const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[];if(pid&&!lib.some(x=>x.id===pid))throw Error('人设不存在。');
         const tgt=teamParentCh(value,ch)||ch;
         if(teamChannelStarted(value,tgt)){teamFreezeChannel(id,value,tgt);value.chatPersona=value.chatPersona||{};value.chatPersona[tgt]=pid;teamSave(id,value);postAll();return {id:pid};}
-        if(pid!==teamCollabDraftPersona())await service.setSurfacePersona('collab',pid,st.personaSelectionVersion||0);delete (value.chatPersona||{})[tgt];teamSave(id,value);postAll();return {id:pid,draft:true};}
+        if(pid!==teamCollabDraftPersona())await service.setSurfacePersona('collab',pid,st.personaSelectionVersion||0);/* hark-r3-20261129: 等待保存人设期间可能有新消息写入——重新读取后再改、再保存（teamSave 还会在锁内与磁盘三方合并） */value=teamLoad(id);if(value.chatPersona&&tgt in value.chatPersona){delete value.chatPersona[tgt];teamSave(id,value);}postAll();return {id:pid,draft:true};}
       case 'teamRevealRoot':{const p=String(input?.path||'');if(!p||!fs.existsSync(p))throw Error('目录不存在：'+p);await vscode.commands.executeCommand('revealFileInOS',vscode.Uri.file(p));return {ok:true};}
       case 'teamPermScope':{const next=input?.scope==='workspace'?'workspace':'device';await vscode.workspace.getConfiguration('opencode').update('bridge.workspaceScope',next,vscode.ConfigurationTarget.Global);postAll();return {scope:permScope()};}
       case 'teamChatMcp':{const value=teamLoad(id);value.chatMcp=input?.on===undefined?!value.chatMcp:!!input.on;teamSave(id,value);postAll();
