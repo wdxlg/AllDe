@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 // Tools that wait on purpose, own their own deadline, or fan out to sub-calls that are guarded separately.
 const TIMEOUT_EXEMPT = new Set([
   'bridge_batch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input', 'wait',
-  'bridge_ask_user', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'see_now',
+  'bridge_ask_user', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'see_now',
   // hark-winctl: 桌面工具自带超时（输入类最多等用户 60 秒，desktop_wait 最多 120 秒）
   'desktop_status', 'desktop_windows', 'desktop_inspect', 'desktop_wait', 'desktop_uia', 'desktop_click_text', 'desktop_send_text', 'desktop_click', 'desktop_type', 'desktop_scroll', 'desktop_move', 'desktop_shortcut', 'desktop_app', 'desktop_clipboard'
 ]);
@@ -183,7 +183,7 @@ export function spillLargeResult(toolName, result, owner, { env = process.env, n
 // Layout (built in module-0171 ocDutyPrompt / ocDutyText and canvas-console handleDutyTool):
 //   新任务（task_id=…）：<header>  [系统]…  [用户]/[你（助手）]/[工具结果] turns…
 //   [OpenCode 可用工具…]  "- name：desc" / "  参数：{json}" lines   <closing hints>
-const DUTY_TRIM_TOOLS = new Set(['duty_wait']);
+const DUTY_TRIM_TOOLS = new Set(['duty', 'duty_wait']);
 const DUTY_TURN_RE = /(?:^|\n\n)\[(?:系统[^\]\n]*|用户|你（助手）|助手|工具结果)\](?=\n|（|$)/g;
 const DUTY_TOOLS_RE = /\n\n\[(?:OpenCode 可用工具[^\]\n]*|工具有新增或变化)\][^\n]*\n/g;
 
@@ -355,8 +355,8 @@ const REPEAT_EXEMPT = new Set([
   'report_progress', 'bridge_ask_user', 'see_now', 'start', 'bridge_get_effective_rules', 'bridge_acknowledge_rules',
   // canvas-console: 群聊等待/读取本来就会反复调用
   'chat_wait', 'chat_read',
-  // duty-nag-20261128: 值守本来就要反复 duty_wait 等单
-  'duty_wait',
+  // duty-nag-20261128: 值守本来就要反复 duty / duty_wait 等单
+  'duty', 'duty_wait',
   // hark-winctl: 轮询界面状态本来就会反复调用
   'desktop_wait', 'desktop_status', 'desktop_windows', 'desktop_inspect'
 ]);

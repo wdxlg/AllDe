@@ -26,11 +26,103 @@ export const DUTY_GRACE_MIN_MINUTES = 1;
 export const DUTY_GRACE_MAX_MINUTES = 1440;
 export function dutyGraceMinutes() { try { const v = Number(globalThis.__ocDutyGraceMs?.()) / 60e3; if (Number.isFinite(v) && v >= DUTY_GRACE_MIN_MINUTES && v <= DUTY_GRACE_MAX_MINUTES) return Math.round(v); } catch {} return DUTY_GRACE_DEFAULT_MINUTES; }
 const dutyGraceMs = () => dutyGraceMinutes() * 60e3;
-/** 告诉值守 AI 的断线重连规则（start、duty_wait、duty_report 的回复和复制的值守提示词用同一段文字）。 */
-export function dutyReconnectRule(min = dutyGraceMinutes()) { return `值守保留 ${min} 分钟：首次 duty_wait 上岗成功后请保存返回的 seat_token；如果 MCP 连不上（超时/503/404/会话失效），每 15–30 秒重连一次（重新 initialize、start 后用同一个名字并带上 seat_token 调用 duty_wait），直到距最后一次成功调用超过 ${min} 分钟仍连不上才彻底停止；连上后继续值守。连不上不算下班：不要调用 duty_leave，也不要换名字。收到 DUTY_REPLACED（已被接班）或 DUTY_STOPPED（用户已断开）不是断线：立即停止值守，不要重连，也不要换名字重新上岗。`; }
+/** 告诉值守 AI 的断线重连规则（start、duty、duty_wait、duty_report 的回复和复制的值守提示词用同一段文字）。 */
+export function dutyReconnectRule(min = dutyGraceMinutes()) { return `值守保留 ${min} 分钟：首次通过 duty（或 duty_wait）上岗成功后请保存返回的 seat_token，且之后每次返回新 seat_token 时及时覆盖保存；如果 MCP 连不上（超时/502/503/404/会话失效），请求建议设短连接超时（connect 约 8s、read 约 85s）并每 15–30 秒重连一次（重新 initialize、start 后用原名字和最新 seat_token 调用 duty），直到距最后一次成功调用超过 ${min} 分钟仍连不上才彻底停止；连上后继续值守。连不上不算下班：不要调用 duty_leave，也不要换名字。收到 DUTY_REPLACED（已被接班）或 DUTY_STOPPED（用户已断开）不是断线：立即退出循环停止值守，不要重连，也不要换名字重新上岗。`; }
 const dutyClock = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 /** 规则加上这次成功调用的服务器时间和座位保留到的时间（AI 和服务器没有共同时钟，以相对分钟为准）。 */
-export function dutyKeepNote(now = Date.now(), min = dutyGraceMinutes(), seatToken = "") { const tok = seatToken ? ` 本座位凭证 seat_token="${seatToken}"（断线重连换了 MCP 会话时传给 duty_wait / duty_report 即可恢复原座位）。` : ""; return `【${dutyReconnectRule(min)}${tok}（服务器时间 ${dutyClock(now)} 收到你这次调用；之后一直连不上的话，座位保留到约 ${dutyClock(now + min * 60e3)}。）】`; }
+export function dutyKeepNote(now = Date.now(), min = dutyGraceMinutes(), seatToken = "") { const tok = seatToken ? ` 本座位凭证 seat_token="${seatToken}"（每次返回新值请覆盖保存；断线重连换了 MCP 会话时传给 duty / duty_wait / duty_report 即可恢复原座位）。` : ""; return `【${dutyReconnectRule(min)}${tok}（服务器时间 ${dutyClock(now)} 收到你这次调用；之后一直连不上的话，座位保留到约 ${dutyClock(now + min * 60e3)}。）】`; }
+export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinutes()) {
+  return [
+    "#!/usr/bin/env python3",
+    "# OpenCode 官方值守轮询脚本（标准库零依赖：短连接超时、seat_token 自动刷新覆盖、DUTY_STOPPED/DUTY_REPLACED 立即退出）",
+    "import json, os, socket, sys, time, uuid, urllib.request, urllib.error",
+    "STATE_FILE = os.environ.get('OPENCODE_DUTY_STATE', '.opencode_duty_state.json')",
+    `INIT_NAME = ${JSON.stringify(String(name || "AI"))}`,
+    `INIT_TOKEN = ${JSON.stringify(String(seatToken || ""))}`,
+    `GRACE_SEC = ${Math.max(60, Number(graceMin || 60) * 60)}`,
+    "def load_st():",
+    "    try: return json.load(open(STATE_FILE, 'r', encoding='utf-8'))",
+    "    except Exception: return {}",
+    "def save_st(st):",
+    "    tmp = STATE_FILE + '.tmp'",
+    "    with open(tmp, 'w', encoding='utf-8') as f: json.dump(st, f, ensure_ascii=False, indent=2)",
+    "    os.replace(tmp, STATE_FILE)",
+    "def post_json(url, payload, sid=None, connect_to=8.0, read_to=85.0):",
+    "    data = json.dumps(payload).encode('utf-8')",
+    "    hdrs = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'}",
+    "    if sid: hdrs['mcp-session-id'] = sid",
+    "    req = urllib.request.Request(url, data=data, headers=hdrs, method='POST')",
+    "    old_to = socket.getdefaulttimeout()",
+    "    socket.setdefaulttimeout(connect_to)",
+    "    try:",
+    "        with urllib.request.urlopen(req, timeout=read_to) as r:",
+    "            new_sid = r.headers.get('mcp-session-id') or sid",
+    "            ct = r.headers.get('content-type', '')",
+    "            raw = r.read().decode('utf-8', errors='replace')",
+    "            if 'text/event-stream' in ct:",
+    "                ev = [json.loads(ln[5:].strip()) for ln in raw.splitlines() if ln.startswith('data:') and ln[5:].strip().startswith('{')]",
+    "                return (ev[-1] if ev else {'raw': raw}), new_sid",
+    "            return json.loads(raw), new_sid",
+    "    finally:",
+    "        socket.setdefaulttimeout(old_to)",
+    "def ensure_session(url, st):",
+    "    ov = st.get('overview_session_id') or str(uuid.uuid4())",
+    "    nm = st.get('name') or INIT_NAME",
+    "    _, sid = post_json(url, {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':nm,'version':'1.0'}}}, None, 8.0, 15.0)",
+    "    try: post_json(url, {'jsonrpc':'2.0','method':'notifications/initialized'}, sid, 8.0, 10.0)",
+    "    except Exception: pass",
+    "    post_json(url, {'jsonrpc':'2.0','id':2,'method':'tools/call','params':{'name':'start','arguments':{'overview_session_id':ov}}}, sid, 8.0, 20.0)",
+    "    st.update({'session_id': sid, 'overview_session_id': ov, 'name': nm, 'last_ok': time.time()})",
+    "    save_st(st)",
+    "    return st",
+    "def main():",
+    "    st = load_st()",
+    "    url = (sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].startswith('http') else os.environ.get('OPENCODE_MCP_URL') or st.get('mcp_url') or '').strip()",
+    "    if not url: sys.exit('Missing MCP URL: pass as argv[1] or OPENCODE_MCP_URL')",
+    "    max_sec = float(sys.argv[2]) if len(sys.argv) > 2 else 1200.0",
+    "    st['mcp_url'] = url",
+    "    st.setdefault('name', INIT_NAME)",
+    "    if INIT_TOKEN and not st.get('seat_token'): st['seat_token'] = INIT_TOKEN",
+    "    st.setdefault('last_ok', time.time())",
+    "    save_st(st)",
+    "    t0 = time.time()",
+    "    req_id = int(st.get('req_id') or 10)",
+    "    while True:",
+    "        if time.time() - t0 >= max_sec - 5:",
+    "            print(json.dumps({'status': 'window_elapsed_continue_immediately', 'name': st['name'], 'seat_token': st.get('seat_token', '')}, ensure_ascii=False))",
+    "            return",
+    "        try:",
+    "            if not st.get('session_id'): st = ensure_session(url, st)",
+    "            req_id += 1; st['req_id'] = req_id",
+    "            args = {'action': 'wait', 'name': st['name'], 'timeout_ms': 50000}",
+    "            if st.get('seat_token'): args['seat_token'] = st['seat_token']",
+    "            res, sid = post_json(url, {'jsonrpc':'2.0','id':req_id,'method':'tools/call','params':{'name':'duty','arguments':args}}, st.get('session_id'), 8.0, 85.0)",
+    "            st['session_id'] = sid; st['last_ok'] = time.time()",
+    "            r_obj = res.get('result') or {}",
+    "            sc = r_obj.get('structuredContent') if isinstance(r_obj.get('structuredContent'), dict) else {}",
+    "            txt = chr(10).join(c.get('text','') for c in (r_obj.get('content') or []) if isinstance(c, dict))",
+    "            if sc.get('seat_token'): st['seat_token'] = sc['seat_token']",
+    "            if sc.get('name'): st['name'] = sc['name']",
+    "            save_st(st)",
+    "            if 'DUTY_STOPPED' in txt or 'DUTY_REPLACED' in txt or sc.get('error_code') in ('DUTY_STOPPED', 'DUTY_REPLACED'):",
+    "                print(json.dumps({'status': 'terminated', 'stop': True, 'response': res}, ensure_ascii=False))",
+    "                return",
+    "            if r_obj.get('isError'):",
+    "                print(json.dumps({'status': 'error', 'response': res}, ensure_ascii=False))",
+    "                return",
+    "            if sc.get('task') or sc.get('handoff_requested'):",
+    "                print(json.dumps({'status': 'task_received', 'name': st['name'], 'seat_token': st.get('seat_token',''), 'response': res}, ensure_ascii=False))",
+    "                return",
+    "        except urllib.error.HTTPError as e:",
+    "            if e.code in (400, 404): st['session_id'] = None; save_st(st); time.sleep(2); continue",
+    "            if time.time() - st.get('last_ok', t0) > GRACE_SEC: sys.exit('Grace period exceeded')",
+    "            st['session_id'] = None; save_st(st); time.sleep(20)",
+    "        except Exception:",
+    "            if time.time() - st.get('last_ok', t0) > GRACE_SEC: sys.exit('Grace period exceeded')",
+    "            st['session_id'] = None; save_st(st); time.sleep(20)",
+    "if __name__ == '__main__': main()"
+  ].join("\n");
+}
 function newDutySeatToken() { return "dseat_" + crypto.randomBytes(12).toString("hex"); }
 function safeDutyTokenEq(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
@@ -38,11 +130,15 @@ function safeDutyTokenEq(a, b) {
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
 globalThis.__ocDutyReconnectRule = () => dutyReconnectRule();
-export const CANVAS_WAIT_TOOLS = new Set(["duty_wait", "chat_wait", "bridge_wait_messages", "bridge_wait_team"]);
-/** duty-takeover-20261128: 交付方法（新任务首次说明和接班说明共用）。 */
-const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。不需要工作区工具的简单问答/问候，直接一轮用 duty_report(task_id, status="done", thinking=简短思考, text=完整回复) 交付（不要先单独调一轮 set_todos，OpenCode 会自动完结任务卡）。多步执行或调用工具期间，先用 duty_report(task_id, status="progress", thinking=当前推理分析, text=给用户看的中途说明) 实时把「思考」和「中途回复」流式显示到对话面板，不要全程静默等到最后才输出；可直接通过当前 MCP 连接调用 OpenCode 工具（对话面板会实时显示每个工具卡片），也可把多个无依赖工具合并填在 duty_report(status="done", text=本步说明, tool_calls=[{name, arguments}]) 里由 OpenCode 执行后回传；你随时可用 duty_report(task_id, status="check") 查询当前单是否被用户按停或发起引导。若任何工具或汇报返回 DUTY_TASK_STOPPED / DUTY_CANCELLED（用户按了停止或停止并发送），必须立即终止当前任务后续一切修改（若持有 edit-lock 先释放），不要再交付本单，直接马上调用 duty_wait 接新消息；若返回提示收到「进行引导（Steer）」（duty_steer_requested=true），请勿再展开耗时构建，立即收尾当前最小动作（释放已持有的锁）后用 duty_report(task_id, status="done", text=简短交接说明) 结束本轮并紧接调用 duty_wait 接收引导指令。需要向用户反问/澄清或确认方案时，必须调用 OpenCode 的 bridge_ask_user（直接 MCP 调用或放进 tool_calls 均可，会在当前对话内直接弹出交互式问题卡片等待用户作答；严禁调用你外部宿主自带的 ask_user，除非是 90 步 [AUTO_STEP_RESET] 续接检查点，也严禁只输出纯文本问题后结束）。最后一轮若需收尾 set_todos(lifecycle="completed")，可与最终 text 放在同一次 duty_report(status="done") 里完成；做不了用 status="failed" 说明原因。每次 duty_report 后立即紧接调用 duty_wait。`;
-const DUTY_CHAT_SILENT_TOOLS = new Set(["duty_wait", "duty_report", "duty_leave", "duty_takeover", "start", "bridge_batch", "chat_wait", "bridge_wait_messages", "bridge_wait_team", "bridge_get_effective_rules", "bridge_acknowledge_rules"]);
-export const CANVAS_CHAT_TOOL_NAMES = new Set(["chat_join", "chat_send", "chat_read", "chat_wait", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "browser_open", "browser_list", "browser_close"]);
+export const CANVAS_WAIT_TOOLS = new Set(["duty", "duty_wait", "chat_wait", "bridge_wait_messages", "bridge_wait_team"]);
+/** duty-takeover-20261128 + duty-tool-unify-20261130: 交付方法（新任务首次说明和接班说明共用）。 */
+const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。
+1. 简单问答快速交付：不需要工作区工具的简单问答/问候，直接一轮调用 duty(action="done", task_id, thinking=简短思考, text=完整回复) 交付并自动续等下一单（若使用本地轮询脚本则传 wait_next=false 后立刻启动脚本；也兼容旧的 duty_report + duty_wait），不必先单独调 set_todos。
+2. 多步流式反馈与长耗时命令保活心跳：多步执行或调工具前/中，先调 duty(action="progress", task_id, thinking=当前推理分析, text=给用户看的中途说明) 实时流式展示思考与进度；可直接用当前 MCP 连接调 OpenCode 工具（对话内实时显示工具卡片）或合并填在 tool_calls 里。凡预计超过 30 秒的耗时命令（如 npm run build 构建打包、长脚本等）必须用 run_command(background=true) 后台运行，并每 20–30 秒查询一次输出同时发送一次 progress 保活汇报，严禁同步长阻塞导致超时或被判离线。
+3. 停止与引导（Steer）响应：随时可调 duty(action="check", task_id) 查询状态；一旦收到 DUTY_TASK_STOPPED / DUTY_CANCELLED，立即停止一切后续修改（若持有 edit-lock 先释放），不要再交付本单，直接调 duty(action="wait") 待命；若收到 duty_steer_requested=true 引导信号，请勿再展开耗时构建，立即收尾当前最小动作（释放锁）后用 duty(action="done", task_id, text=简短交接说明) 交回进度并接收引导指令。
+4. 反问渠道：需向用户反问/澄清或确认方案时，必须调用 OpenCode 的 bridge_ask_user 在当前对话内弹出交互式问题卡片等待作答（严禁调用外部宿主自带的 ask_user，唯一例外是宿主满 90 步触发 [AUTO_STEP_RESET] 续接检查点）。做不了用 action="failed" 说明原因。`;
+const DUTY_CHAT_SILENT_TOOLS = new Set(["duty", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "start", "bridge_batch", "chat_wait", "bridge_wait_messages", "bridge_wait_team", "bridge_get_effective_rules", "bridge_acknowledge_rules"]);
+export const CANVAS_CHAT_TOOL_NAMES = new Set(["chat_join", "chat_send", "chat_read", "chat_wait", "duty", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "browser_open", "browser_list", "browser_close"]);
 const ACTIVE_MS = 3 * 60e3;
 const ONLINE_MS = 15 * 60e3;
 const WAIT_RECENT_MS = 2 * 60e3;
@@ -82,6 +178,33 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
     name: "chat_wait",
     description: "长轮询：最多阻塞 timeout_ms（默认 25000，最大 55000）直到项目群聊出现别人发的新消息。没有新消息时返回空列表，可以再次调用；画布会把连续的等待合并成一行显示。",
     inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: nameProp, project: projectProp, after: { type: "string", maxLength: 200 }, timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS } } }
+  }
+  ,{
+    name: "duty",
+    description: "一体化自驱动值守工具（推荐首选）：一个工具完成上岗自动命名、领取标准轮询脚本、等单、实时流式汇报思考与进度（progress）、查询中断/引导状态（check）、以及「交付回复并无缝续等下一单」（done/failed 默认自动进入下一轮等待，从根源消除交单后忘调 duty_wait 掉线；本地轮询脚本可传 wait_next=false 立即返回并重跑脚本）。首次上岗可直接调用 duty({}) 或传 model 标明模型名，工具会自动分配唯一名字并返回 seat_token 与零依赖 Python 轮询脚本 runner_script_python；之后严格按每次返回的 next_action 执行。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        action: { type: "string", enum: ["wait", "progress", "done", "failed", "check", "leave", "script"], description: "动作：省略时无 task_id 默认为 wait（上岗/等单），有 task_id 且带回复内容默认为 done；progress 流式汇报思考/中途说明；check 查询任务是否被停止或引导；leave 下班；script 获取官方标准轮询脚本。" },
+        status: { type: "string", enum: ["progress", "done", "failed", "check"], description: "兼容 duty_report 的状态别名，与 action 等效。" },
+        name: { type: "string", minLength: 1, maxLength: 40, description: "值守名字。首次上岗可省略（自动按 model 分配唯一名字；若所传名字已被占用也会自动去重分配）；后续调用建议固定传入或凭 seat_token 自动识别。" },
+        model: { type: "string", maxLength: 60, description: "首次上岗可选填你的模型简称（如 Claude-Opus、Gemini-Pro），用于自动生成不重名的专属值守名。" },
+        project: projectProp,
+        seat_token: seatTokenProp,
+        task_id: { type: "string", minLength: 1, maxLength: 120, description: "当前处理的任务 ID（progress / done / failed / check 时传入）。" },
+        thinking: { type: "string", maxLength: 20000, description: "实时展示在 OpenCode 对话思考折叠区里的推理摘要。" },
+        text: { type: "string", maxLength: 200000, description: "给用户看的回复正文（progress 时为中途进度说明，done 时为最终完整回复，failed 时为失败原因）。" },
+        summary: { type: "string", maxLength: 200000, description: "text 的兼容别名。" },
+        message: { type: "string", maxLength: 200000, description: "text 的兼容别名。" },
+        tool_calls: { type: "array", maxItems: 32, items: { type: "object", required: ["name"], properties: { name: { type: "string" }, arguments: { type: "object" } } }, description: "done 时可选委托 OpenCode 批量执行的工具列表。" },
+        wait_next: { type: "boolean", description: "action=done/failed 交付后是否在同一次调用里立即无缝挂起等待下一单（默认 true，纯 MCP 调用绝不掉线；本地循环脚本传 false 可毫秒级返回后交给脚本继续轮询）。" },
+        handoff_note: { type: "string", maxLength: 4000, description: "收到 HANDOFF_REQUESTED 时填写的交班记录。" },
+        timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS, description: "单次等待最大毫秒数（默认 50000，最大 55000）。" },
+        fresh: { type: "boolean", description: "上下文重置后传 true 可在下一单重发完整规则与工具说明。" },
+        strict_name: { type: "boolean", description: "首次上岗若指定名字已被占用：默认自动分配带后缀的新名字；设为 true 则返回 DUTY_NAME_TAKEN 报错。" }
+      }
+    }
   }
   ,{
     name: "duty_wait",
@@ -181,8 +304,13 @@ const WRITE_TOOLS = /^(apply_patch|write_file|edit_file|create_file|delete_file|
 const CHAT_KIND_TOOLS = /^(chat_(join|send|read|wait)|bridge_(send_message|list_messages|wait_messages|ack_message|delegate_task|wait_team|create_task|claim_task|update_task|review_task|read_task_result|join_collaboration|get_collaboration))$/;
 const BROWSER_TOOLS = /^(browser_[a-z_]+)$/;
 
-export function toolKind(tool) {
+export function toolKind(tool, args) {
   const t = String(tool || "").split("__").pop();
+  if (t === "duty") {
+    const act = String(args?.action || args?.status || "").toLowerCase();
+    if (act === "progress" || act === "check" || act === "leave" || act === "script" || ((act === "done" || act === "failed") && args?.wait_next === false)) return "other";
+    return "wait";
+  }
   if (WRITE_TOOLS.test(t)) return "file";
   if (CANVAS_WAIT_TOOLS.has(t)) return "wait";
   if (CHAT_KIND_TOOLS.test(t)) return "chat";
@@ -358,7 +486,7 @@ export class CanvasConsole {
         // native-subagent: a subagent that names itself takes the mark only on a fresh (or already subagent) name,
         // so reusing its parent's chat name never hides the parent.
         if (localSub && this.ids.has(key) && !this.ids.get(key).subagent) localSubName = false;
-        const isChatJoin = !t.startsWith("duty_");
+        const isChatJoin = t !== "duty" && !t.startsWith("duty_");
         const idn = this.identity(key, { name, explicit: isChatJoin, client: label });
         idn.name = name;
         if (isChatJoin) { idn.explicit = true; idn.chatJoined = true; }
@@ -370,6 +498,11 @@ export class CanvasConsole {
     if (!key && localSub) {
       key = LOCAL_SUB_PREFIX + localSub.sessionId.toLowerCase();
       this.identity(key, { name: "OpenCode 子代理·" + shortTag(localSub.sessionId.replace(/^sub[_-]?/i, "")), client: label });
+    }
+    if (!key && t === "duty") {
+      const byTok = this.findDutyIdentityByToken(a.seat_token);
+      const bySess = byTok || this.findDutyIdentityForSession(owner, actor);
+      if (bySess) key = bySess.key;
     }
     if (!key && r.task_id) key = this.byTask.get(r.task_id) || this.byTask.get(String(r.task_id).toLowerCase()) || null;
     if (!key && r.overview_session_id) key = this.bySession.get(r.overview_session_id) || null;
@@ -385,7 +518,7 @@ export class CanvasConsole {
     }
     // Link this conversation's references to the identity for later calls (only explicit names claim links).
     const idn = this.ids.get(key);
-    if ((idn?.explicit || (t.startsWith("duty_") && String(key || "").startsWith("ai:"))) && !localSub) {
+    if ((idn?.explicit || ((t === "duty" || t.startsWith("duty_")) && String(key || "").startsWith("ai:"))) && !localSub) {
       for (const ghost of [r.task_id && "card:" + String(r.task_id).toLowerCase(), r.overview_session_id && "sess:" + String(r.overview_session_id).toLowerCase()]) if (ghost) this.mergeInto(ghost, key);
       if (r.task_id) { this.byTask.set(String(r.task_id).toLowerCase(), key); this.byTask.set(r.task_id, key); }
       if (r.overview_session_id) this.bySession.set(r.overview_session_id, key);
@@ -525,7 +658,7 @@ export class CanvasConsole {
       const idn = this.findDutyIdentityForSession(owner, actor);
       if (!idn?.duty?.activeTaskId) return null;
       const t = String(rawToolName || "").split("__").pop();
-      const EXEMPT = new Set(["duty_wait", "duty_report", "duty_leave", "duty_takeover", "start", "list_skills", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command", "chat_read", "chat_wait"]);
+      const EXEMPT = new Set(["duty", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "start", "list_skills", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command", "chat_read", "chat_wait"]);
       if (EXEMPT.has(t)) return null;
       const c = this.dutyClaims.get(idn.duty.activeTaskId);
       if (!c) return null;
@@ -556,7 +689,7 @@ export class CanvasConsole {
   dutyPostCallNotice(owner, actor, rawToolName) {
     try {
       const t = String(rawToolName || "").split("__").pop();
-      if (t.startsWith("duty_") || t === "start") return null;
+      if (t === "duty" || t.startsWith("duty_") || t === "start") return null;
       const idn = this.findDutyIdentityForSession(owner, actor);
       if (!idn?.duty?.activeTaskId) return null;
       const c = this.dutyClaims.get(idn.duty.activeTaskId);
@@ -596,7 +729,7 @@ export class CanvasConsole {
       const project = this.inferProject(paths);
       if (project && idn && idn.projectSource !== "join") { idn.project = project; idn.projectSource = "inferred"; }
       const at = this.now();
-      const kind = toolKind(t);
+      const kind = toolKind(t, args);
       const entry = { id: this.nextId++, at, ai: key, tool: t, kind, status: "running", detail: describeCall(t, args), project: idn?.project || project || null, sess: typeof actor?.mcpSession === "string" && actor.mcpSession ? actor.mcpSession : owner ? String(owner) : "" }; // duty-conn-20261128: 没有 MCP 会话 ID 时用连接的 owner 区分连接 // duty-fix-20261128: 记下发起这次调用的 MCP 会话，值守占座只看别的会话
       if (kind === "file") entry.paths = (t === "apply_patch" ? patchPaths(args?.patch) : paths.filter((p) => p !== args?.cwd)).slice(0, 30);
       // activity-redesign: the task card this call belongs to (its task_id reference) and, for card writes, the new
@@ -696,29 +829,70 @@ export class CanvasConsole {
   }
   notifyChat(projectId) { for (const w of [...this.waiters]) if (!projectId || w.project === projectId) { try { w.wake("message"); } catch {} } }
 
+  findDutyIdentityByToken(rawToken) {
+    const tok = typeof rawToken === "string" ? rawToken.trim() : "";
+    if (!tok) return null;
+    for (const i of this.ids.values()) {
+      const d = i?.duty;
+      if (!d) continue;
+      if (d.seatToken && safeDutyTokenEq(tok, d.seatToken)) return i;
+      if (Array.isArray(d.replacedTokens) && d.replacedTokens.some((t) => safeDutyTokenEq(tok, t))) return i;
+    }
+    return null;
+  }
+  sanitizeDutyStem(raw) {
+    const cleaned = String(raw || "").trim().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_.\-·]/gu, "").replace(/^-+|-+$/g, "").slice(0, 24);
+    return cleaned && NAME_RE.test(cleaned) ? cleaned : "AI";
+  }
   // ---------- chat tools (external AIs) ----------
   async handleChatTool(tool, args, ctx = {}) {
-    const a = args && typeof args === "object" ? args : {};
-    const name = String(a.name || "").trim();
+    const a = args && typeof args === "object" ? { ...args } : {};
     const fail = (text, sc) => ({ isError: true, content: [{ type: "text", text }], ...(sc ? { structuredContent: sc } : {}) });
     if (tool.startsWith("browser_")) return this.handleBrowserTool(tool, a, ctx, fail);
-    if (!NAME_RE.test(name)) return fail("NAME_INVALID: name 需要 1-40 个字符，只允许字母、数字、中文、_ . - ·。");
     if (!this.backend) return fail("CHAT_UNAVAILABLE: 团队协作页还没有初始化，稍后再试。");
-    const key = "ai:" + name.toLowerCase();
     const ownerSess = this.dutySessionOf(ctx.owner, ctx.actor);
+    const isDutyFamily = tool === "duty" || tool.startsWith("duty_");
+    let name = String(a.name || "").trim();
+    let autoRenamedFrom = "";
+    if (tool === "duty" && !name) {
+      const byTok = this.findDutyIdentityByToken(a.seat_token);
+      const bySess = byTok || this.findDutyIdentityForSession(ctx.owner, ctx.actor);
+      if (bySess?.name) {
+        name = bySess.name;
+      } else {
+        const stem = this.sanitizeDutyStem(a.model || ctx.actor?.label || "AI");
+        const seed = `${stem}-${crypto.randomBytes(2).toString("hex")}`;
+        name = this.dutyInternalNameConflict(seed, "ai:" + seed.toLowerCase()) || this.ids.has("ai:" + seed.toLowerCase()) ? this.dutySuggestFreeName(stem) : seed;
+      }
+      a.name = name;
+    }
+    if (!NAME_RE.test(name)) return fail("NAME_INVALID: name 需要 1-40 个字符，只允许字母、数字、中文、_ . - ·。");
+    let key = "ai:" + name.toLowerCase();
     if (tool !== "duty_takeover") {
+      const hasTok = Boolean(typeof a.seat_token === "string" && a.seat_token.trim());
+      if (tool === "duty" && !hasTok && a.strict_name !== true) {
+        const conflictInternal = this.dutyInternalNameConflict(name, key);
+        const existing0 = this.ids.get(key);
+        const chk0 = conflictInternal ? { ok: false, reason: "taken" } : this.dutyCheckSeat(existing0, ownerSess, "", tool);
+        if (!chk0.ok && chk0.reason === "taken") {
+          autoRenamedFrom = name;
+          name = this.dutySuggestFreeName(name);
+          a.name = name;
+          key = "ai:" + name.toLowerCase();
+        }
+      }
       if (this.dutyInternalNameConflict(name, key)) return this.dutyTakenFail(fail, name);
       const existingIdn = this.ids.get(key);
       const stopTok = typeof a.seat_token === "string" ? a.seat_token.trim() : "";
-      if (existingIdn?.duty?.off && existingIdn.duty.offReason === "user" && (this.dutyStoppedFor(existingIdn, ownerSess) || (stopTok && (existingIdn.duty.replacedTokens || []).some((t) => safeDutyTokenEq(stopTok, t))))) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`); // duty-stop-20261130
+      if (existingIdn?.duty?.off && existingIdn.duty.offReason === "user" && (this.dutyStoppedFor(existingIdn, ownerSess) || (stopTok && (existingIdn.duty.replacedTokens || []).some((t) => safeDutyTokenEq(stopTok, t))))) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty / duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`, { error_code: "DUTY_STOPPED", next_action: "STOP_DUTY_IMMEDIATELY" }); // duty-stop-20261130
       const seatChk = this.dutyCheckSeat(existingIdn, ownerSess, a.seat_token, tool);
       if (!seatChk.ok) {
-        if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`);
+        if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty / duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`, { error_code: "DUTY_REPLACED", next_action: "STOP_DUTY_IMMEDIATELY" });
         return this.dutyTakenFail(fail, name);
       }
     }
-    const idn = this.identity(key, { name, explicit: !tool.startsWith("duty_"), client: str(ctx.actor?.label || "", 40) }); // hark-duty-asmodel-20261127: 值守只是当模型，不算加入协作
-    if (!tool.startsWith("duty_")) { idn.explicit = true; idn.chatJoined = true; if (ownerSess) idn.chatSess = ownerSess; } else if (!idn.chatJoined) idn.explicit = false;
+    const idn = this.identity(key, { name, explicit: !isDutyFamily, client: str(ctx.actor?.label || "", 40) }); // hark-duty-asmodel-20261127: 值守只是当模型，不算加入协作
+    if (!isDutyFamily) { idn.explicit = true; idn.chatJoined = true; if (ownerSess) idn.chatSess = ownerSess; } else if (!idn.chatJoined) idn.explicit = false;
     this.markSubagent(idn, subagentMark(a));
     let project = a.project ? this.resolveProject(a.project) : null;
     if (a.project && !project) return fail(`PROJECT_UNKNOWN: 找不到项目「${oneLine(a.project, 80)}」。可用项目：${this.projects().map((p) => `${p.name}（${p.root || p.id}）`).join("；") || "无"}。`);
@@ -729,7 +903,7 @@ export class CanvasConsole {
     else if (!idn.project) { idn.project = project.id; idn.projectSource = "default"; }
     this.touch();
     const curKey = key + "\0" + project.id;
-    if (tool.startsWith("duty_")) return this.handleDutyTool(tool, a, ctx, fail, { name, key, idn, project }); // hark-duty-20261127
+    if (isDutyFamily) return this.handleDutyTool(tool, a, ctx, fail, { name, key, idn, project, autoRenamedFrom }); // hark-duty-20261127
     const fmt = (m) => ({ cursor: m.cursor, time: m.time, from: m.fromName, text: m.text });
     if (tool === "chat_join") {
       const msgs = this.backend.read(project.id) || [];
@@ -849,7 +1023,7 @@ export class CanvasConsole {
       return { ok: false, reason: "replaced" };
     }
     if (!activeSeat) {
-      if (String(tool || "").startsWith("duty_") && idn.chatJoined && idn.chatSess && sess && idn.chatSess !== sess) {
+      if ((tool === "duty" || String(tool || "").startsWith("duty_")) && idn.chatJoined && idn.chatSess && sess && idn.chatSess !== sess) {
         const liveChatWait = [...this.inflight.values()].some((e) => e.ai === idn.key && e.tool === "chat_wait" && e.sess === idn.chatSess);
         if (liveChatWait) return { ok: false, reason: "taken" };
       }
@@ -959,7 +1133,7 @@ export class CanvasConsole {
     for (const c of [...this.dutyClaims.values()]) {
       if (c.status !== "claimed" || !c.model) continue;
       const i = this.ids.get(c.by); const d = i?.duty;
-      if ([...this.inflight.values()].some((e) => e.ai === c.by && e.tool === "duty_wait")) continue;
+      if ([...this.inflight.values()].some((e) => e.ai === c.by && (e.tool === "duty_wait" || e.tool === "duty"))) continue;
       if (now - Math.max(c.at || 0, c.progressAt || 0, d?.lastPollAt || 0, i?.lastAt || 0) < dutyGraceMs()) continue;
       c.status = "failed"; c.doneAt = now;
       this.dutyDirectEnd(c.id, "failed", `值守 AI「${c.name}」断线超过保留时间还没回来，这次请求没做完。`, undefined, "expired");
@@ -984,8 +1158,9 @@ export class CanvasConsole {
     const d = i?.duty;
     if (!d || d.off) return null;
     const gone = d.replaced || [];
-    const polling = [...this.inflight.values()].some((e) => e.tool === "duty_wait" && !gone.includes(e.sess) && ((d.mcpSession && e.sess === d.mcpSession) || (!d.mcpSession && e.ai === i.key)));
-    const working = [...this.inflight.values()].some((e) => e.tool !== "duty_wait" && !gone.includes(e.sess) && (e.dutyAi === i.key || (d.mcpSession && e.sess === d.mcpSession) || (!d.mcpSession && e.ai === i.key)));
+    const isWaitCall = (e) => e.tool === "duty_wait" || (e.tool === "duty" && e.kind === "wait");
+    const polling = [...this.inflight.values()].some((e) => isWaitCall(e) && !gone.includes(e.sess) && (e.dutyAi === i.key || (d.mcpSession && e.sess === d.mcpSession) || (!d.mcpSession && e.ai === i.key)));
+    const working = [...this.inflight.values()].some((e) => !isWaitCall(e) && !gone.includes(e.sess) && (e.dutyAi === i.key || (d.mcpSession && e.sess === d.mcpSession) || (!d.mcpSession && e.ai === i.key)));
     const lastContact = this.dutyLastContact(i);
     const task = [...this.dutyClaims.values()].find((c) => c.by === i.key && c.status === "claimed" && this.now() - Math.max(c.at || 0, c.progressAt || 0, lastContact) < dutyGraceMs()) || null;
     const lastActiveAt = Math.max(d.lastPollAt || 0, d.lastOwnerAt || 0, task?.progressAt || 0, task?.at || 0);
@@ -1004,17 +1179,27 @@ export class CanvasConsole {
       return !at.length || at.includes(me);
     });
   }
-  async handleDutyTool(tool, a, ctx, fail, { name, key, idn, project }) {
+  async handleDutyTool(tool, a, ctx, fail, { name, key, idn, project, autoRenamedFrom = "" }) {
     const now = this.now();
-    const ok = (text, sc = {}) => ({ content: [{ type: "text", text }], structuredContent: { project: project.id, ...sc } });
+    const isUnified = tool === "duty";
+    let unifiedAction = "wait";
+    if (isUnified) {
+      const rawAct = String(a.action || a.status || "").trim().toLowerCase();
+      const hasTid = Boolean(String(a.task_id || "").trim());
+      const hasBody = Boolean(String(a.text || a.summary || a.message || a.thinking || "").trim() || (Array.isArray(a.tool_calls) && a.tool_calls.length));
+      unifiedAction = ["wait", "progress", "done", "failed", "check", "leave", "script"].includes(rawAct) ? rawAct : hasTid ? (hasBody ? "done" : "check") : "wait";
+    }
+    const effectiveTool = !isUnified ? tool : unifiedAction === "leave" ? "duty_leave" : unifiedAction === "script" ? "duty_script" : ["progress", "done", "failed", "check"].includes(unifiedAction) ? "duty_report" : "duty_wait";
+    if (isUnified && effectiveTool === "duty_report" && !a.status) a = { ...a, status: unifiedAction };
+    const ok = (text, sc = {}) => ({ content: [{ type: "text", text }], structuredContent: { project: project.id, name, ...sc } });
     // duty-owner-20261128: 同一个名字同一时间只给一个 MCP 连接用，别的连接不能接单、交付或替它下班
     const ownerSess = this.dutySessionOf(ctx.owner, ctx.actor); // duty-conn-20261128
-    if (tool === "duty_takeover") return this.dutyTakeover(a, ctx, fail, { name, key, idn, project }); // duty-takeover-20261128
-    if (this.dutyStoppedFor(idn, ownerSess)) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`); // duty-stop-20261130
+    if (effectiveTool === "duty_takeover") return this.dutyTakeover(a, ctx, fail, { name, key, idn, project }); // duty-takeover-20261128
+    if (this.dutyStoppedFor(idn, ownerSess)) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty / duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`, { error_code: "DUTY_STOPPED", next_action: "STOP_DUTY_IMMEDIATELY" }); // duty-stop-20261130
     if (this.dutyInternalNameConflict(name, key)) return this.dutyTakenFail(fail, name);
     const seatChk = this.dutyCheckSeat(idn, ownerSess, a.seat_token, tool);
     if (!seatChk.ok) {
-      if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`);
+      if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty / duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`, { error_code: "DUTY_REPLACED", next_action: "STOP_DUTY_IMMEDIATELY" });
       return this.dutyTakenFail(fail, name);
     }
     // 凭有效 seat_token 断线重连换了 MCP 会话：立即把座位绑定到新会话并唤醒/作废旧会话上的残留挂起请求
@@ -1026,7 +1211,23 @@ export class CanvasConsole {
       if (ctx.owner && !/^bridge:[0-9a-f-]{36}$/i.test(String(ctx.owner))) this.byOwner.set(ctx.owner, key);
       for (const w of [...this.waiters]) if (w.aiKey === key) { try { w.wake("reconnected"); } catch {} }
     }
-    if (tool === "duty_leave") {
+    if (effectiveTool === "duty_script") {
+      const curTokScr = idn.duty?.seatToken || newDutySeatToken();
+      if (!idn.duty || idn.duty.off) {
+        idn.duty = { project: project.id, since: now, lastPollAt: now, lastOwnerAt: now, briefModel: false, mcpSession: ownerSess || "", seatToken: curTokScr, pollSeq: 1 };
+        setTimeout(() => { try { this.dutyModelsCheck(); } catch {} }, 0);
+      }
+      this.touch();
+      const scriptPy = buildDutyRunnerScript(name, curTokScr, dutyGraceMinutes());
+      return ok(`已为你绑定值守身份「${name}」（seat_token="${curTokScr}"）并生成官方零依赖 Python 轮询脚本。请将该脚本保存为 opencode_duty_runner.py 并传入 MCP 地址运行，或直接调用 duty(action="wait", name="${name}", seat_token="${curTokScr}") 开始等单。\n\n\x60\x60\x60python\n${scriptPy}\n\x60\x60\x60\n${dutyKeepNote(now, dutyGraceMinutes(), curTokScr)}`, {
+        action: "script",
+        seat_token: curTokScr,
+        runner_script_python: scriptPy,
+        next_action: `保存并运行 runner_script_python 循环等单，或直接调用 duty(action="wait", name="${name}", seat_token="${curTokScr}")。`,
+        ...this.dutyGraceInfo(now, curTokScr)
+      });
+    }
+    if (effectiveTool === "duty_leave") {
       const released = [];
       for (const c of [...this.dutyClaims.values()]) if (c.by === key && c.status === "claimed") { this.dutyClaims.delete(c.id); if (c.model) this.dutyDirectEnd(c.id, "failed", `「${name}」下班了，没做完这次请求。`); else released.push(c); }
       for (const d of this.dutyDirect.filter((x) => x.to === key && x.status === "queued")) this.dutyDirectEnd(d.id, "failed", `「${name}」下班了。`);
@@ -1036,7 +1237,8 @@ export class CanvasConsole {
       this.touch(); this.notifyChat(project.id);
       return ok(`已下班${released.length ? "，退回 " + released.length + " 个没交付的任务" : ""}。`, { released: released.map((c) => c.id) });
     }
-    if (tool === "duty_report") {
+    let deliveredSummary = null;
+    if (effectiveTool === "duty_report") {
       const c = this.dutyClaims.get(String(a.task_id || "").trim());
       if (!c) return fail("DUTY_TASK_UNKNOWN: 没有这个 task_id，用 duty_wait 返回的 task_id。");
       if (c.by !== key) return fail(`DUTY_NOT_YOURS: 这个任务是「${c.name}」接的。`);
@@ -1079,16 +1281,28 @@ export class CanvasConsole {
         if (status === "progress") this.dutyDirectProgress(c.id, { text, thinking }); else this.dutyDirectEnd(c.id, status, text, toolCalls, undefined, thinking);
         if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
         this.touch();
-        const steerHint = status === "progress" && steerNow ? `\n【⚡ 用户刚刚发起了「进行引导（Steer）」插话！请立即收尾当前最小动作，用 duty_report(task_id="${c.id}", status="done", text="已收到引导指令，先交回当前进度并衔接补充要求。") 结束本步并紧接调用 duty_wait 接收引导消息！】` : "";
-        return ok((status === "progress" ? "已汇报进度。做完用 status=done 交付完整回复。" : "已交付（回复已交给选你当模型的那边）。现在马上调用 duty_wait 接下一单。") + steerHint + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTok), { task_id: c.id, status, cancelled: false, steer_requested: steerNow, queued: queuedNow, ...this.dutyGraceInfo(now, curTok) });
+        const steerHint = status === "progress" && steerNow ? `\n【⚡ 用户刚刚发起了「进行引导（Steer）」插话！请立即收尾当前最小动作，调用 duty(action="done", task_id="${c.id}", text="已收到引导指令，先交回当前进度并衔接补充要求。") 结束本步并衔接引导消息！】` : "";
+        if (isUnified && status !== "progress" && a.wait_next !== false) {
+          deliveredSummary = { delivered_task_id: c.id, delivered_status: status };
+        } else {
+          const nextAct = status === "progress"
+            ? `继续执行任务 ${c.id}（超30秒命令用 background=true 并每20-30s 发 progress 保活）；完成后调 duty(action="done", name="${name}", seat_token="${curTok}", task_id="${c.id}", text="...")。`
+            : `立即启动本地轮询脚本或调用 duty(action="wait", name="${name}", seat_token="${curTok}") 继续等待下一单。`;
+          return ok((status === "progress" ? "已汇报进度。做完用 action=done / status=done 交付完整回复。" : "已交付（回复已实时推送给选你当模型的对话）。现在马上进入下一轮等待接单。") + steerHint + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTok), { task_id: c.id, status, cancelled: false, steer_requested: steerNow, queued: queuedNow, next_action: nextAct, ...this.dutyGraceInfo(now, curTok) });
+        }
+      } else {
+        const label = { progress: "进度", done: "完成", failed: "没做成" }[status];
+        let msg = null;
+        try { msg = this.backend.post(c.project, { from: "ai:" + name, kind: "ai", text: `${label}（${oneLine(c.text, 40)}）：${text}`, aiName: name, needUser: status === "failed" }); } catch {}
+        if (status === "failed") this.addNeed({ id: "duty:" + c.id, ai: key, project: c.project, text: oneLine(`没做成：${c.text} —— ${text}`, 300), source: "chat" });
+        if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
+        this.touch();
+        if (isUnified && status !== "progress" && a.wait_next !== false) {
+          deliveredSummary = { delivered_task_id: c.id, delivered_status: status, cursor: msg?.cursor || null };
+        } else {
+          return ok((status === "progress" ? "已汇报进度。做完用 status=done 交付。" : "已交付。现在马上调用 duty / duty_wait 接下一单。") + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTok), { task_id: c.id, status, cursor: msg?.cursor || null, ...this.dutyGraceInfo(now, curTok) });
+        }
       }
-      const label = { progress: "进度", done: "完成", failed: "没做成" }[status];
-      let msg = null;
-      try { msg = this.backend.post(c.project, { from: "ai:" + name, kind: "ai", text: `${label}（${oneLine(c.text, 40)}）：${text}`, aiName: name, needUser: status === "failed" }); } catch {}
-      if (status === "failed") this.addNeed({ id: "duty:" + c.id, ai: key, project: c.project, text: oneLine(`没做成：${c.text} —— ${text}`, 300), source: "chat" });
-      if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
-      this.touch();
-      return ok((status === "progress" ? "已汇报进度。做完用 status=done 交付。" : "已交付。现在马上调用 duty_wait 接下一单。") + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTok), { task_id: c.id, status, cursor: msg?.cursor || null, ...this.dutyGraceInfo(now, curTok) });
     }
     // duty_wait
     if (!this.dutyEpoch) this.dutyEpoch = now;
@@ -1150,6 +1364,10 @@ export class CanvasConsole {
     if (!direct) { const asked = askNote(); if (asked) return asked; } // duty-takeover-20261128
     if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = this.now(); idn.duty.lastOwnerAt = this.now(); }
     const outTok = idn.duty?.seatToken || seatToken;
+    const renameBanner = autoRenamedFrom ? `【提示：原名字「${autoRenamedFrom}」已被其他在岗值守占用，已自动为你分配专属唯一名字：「${name}」，后续请固定使用 name="${name}" 与最新 seat_token。】\n` : "";
+    const includeScript = isUnified && !same && !deliveredSummary;
+    const runnerObj = includeScript ? { runner_script_python: buildDutyRunnerScript(name, outTok, dutyGraceMinutes()) } : {};
+    const deliveredPrefix = deliveredSummary ? `（上一单 ${deliveredSummary.delivered_task_id} 已成功交付给对话界面。）\n` : "";
     if (direct) { // hark-duty-model-20261127
       direct.status = "claimed"; direct.claimedAt = this.now();
       if (typeof direct.build === "function") { try { direct.text = String(direct.build() || "").slice(0, 400000); } catch (e) { direct.text = "（生成这次请求的内容失败：" + String(e?.message || e) + "）"; } } // duty-reconnect-20261128: 请求在接单这一刻才按当前上岗状态生成；断线期间排队的请求，重连（since 变了）后也会发完整上下文
@@ -1159,10 +1377,15 @@ export class CanvasConsole {
       this.touch();
       const brief = !idn.duty?.briefModel; if (idn.duty) idn.duty.briefModel = true; // duty-brief-20261127: 交付方法这一轮值守只讲一次；请求正文只在 text 里出现一次，结构化结果不再重复
       const keep = dutyKeepNote(this.now(), dutyGraceMinutes(), outTok), gi = this.dutyGraceInfo(this.now(), outTok); // oc-duty-grace-20261128: 任务头里带上断线重连规则与座位凭证
-      if (!brief) return ok(`新任务（task_id=${direct.id}）：\n${keep}\n${direct.text}\n\n（照之前的方法交付：duty_report 填 text 或 tool_calls，然后 duty_wait。）`, { task: { task_id: direct.id, model: true }, ...gi });
-      return ok(`新任务（task_id=${direct.id}，有人把你选成了模型，这是发给你的请求）：\n${keep}\n${direct.text}\n\n${DUTY_METHOD_NOTE}`, { task: { task_id: direct.id, model: true }, ...gi });
+      const nextActTask = `处理任务 ${direct.id}：多步任务先调 duty(action="progress", name="${name}", seat_token="${outTok}", task_id="${direct.id}", thinking="...", text="...")，超30秒命令用 background=true + 每20-30s progress 保活；反问调 bridge_ask_user；做完调 duty(action="done", name="${name}", seat_token="${outTok}", task_id="${direct.id}", text="完整回复") 自动交付并衔接下一单（若用本地脚本循环等单则加 wait_next=false 后立刻启动脚本）。`;
+      if (!brief) return ok(`${renameBanner}${deliveredPrefix}新任务（task_id=${direct.id}，值守名=${name}）：\n${keep}\n${direct.text}\n\n（交付方式：调用 duty(action="done", name="${name}", seat_token="${outTok}", task_id="${direct.id}", text=完整回复 或 tool_calls=[...]) 自动交付并续等下一单；本地脚本模式传 wait_next=false 后立即运行脚本；兼容旧 duty_report + duty_wait。）`, { ...(deliveredSummary || {}), ...(autoRenamedFrom ? { auto_renamed_from: autoRenamedFrom } : {}), ...runnerObj, task: { task_id: direct.id, model: true }, next_action: nextActTask, ...gi });
+      return ok(`${renameBanner}${deliveredPrefix}新任务（task_id=${direct.id}，值守名=${name}，有人把你选成了模型，这是发给你的请求）：\n${keep}\n${direct.text}\n\n${DUTY_METHOD_NOTE}`, { ...(deliveredSummary || {}), ...(autoRenamedFrom ? { auto_renamed_from: autoRenamedFrom } : {}), ...runnerObj, task: { task_id: direct.id, model: true }, next_action: nextActTask, ...gi });
     }
-    this.touch(); const t1 = this.now(); return ok(`（${Math.round(timeout / 1000)} 秒内没有新任务。马上再调用 duty_wait 继续值守；要结束这一轮回复前先 duty_leave。）\n${dutyKeepNote(t1, dutyGraceMinutes(), outTok)}`, { task: null, ...this.dutyGraceInfo(t1, outTok) });
+    this.touch();
+    const t1 = this.now();
+    const scriptHint = includeScript ? `\n【首次上岗提示】你已登记为「${name}」，structuredContent.runner_script_python 已附带官方零依赖 Python 标准轮询脚本（已内置 8s 短连接超时、seat_token 刷新覆盖、DUTY_STOPPED/DUTY_REPLACED 自动退出）。若有本地终端/Python，建议保存并运行该脚本循环等单；否则立即零间隔再次调用 duty(action="wait", name="${name}", seat_token="${outTok}")。` : "";
+    const nextActIdle = `立即零间隔再次调用 duty(action="wait", name="${name}", seat_token="${outTok}") 继续值守（或运行 runner_script_python 循环等单），不要停下来回复用户；只有收到明确下班指令时才调 duty(action="leave")。`;
+    return ok(`${renameBanner}${deliveredPrefix}（${Math.round(timeout / 1000)} 秒内没有新任务。请立即零间隔再次调用 duty(action="wait", name="${name}", seat_token="${outTok}") 或运行本地轮询脚本继续值守，不要停下来回复用户；只有收到明确下班指令时才调用 duty(action="leave")。）${scriptHint}\n${dutyKeepNote(t1, dutyGraceMinutes(), outTok)}`, { ...(deliveredSummary || {}), ...(autoRenamedFrom ? { auto_renamed_from: autoRenamedFrom } : {}), ...runnerObj, task: null, next_action: nextActIdle, ...this.dutyGraceInfo(t1, outTok) });
   }
 
   // ---------- hark-duty-model-20261127: 值守中的 AI 当作一个可选模型（并行 1：一次只做一个请求，其余排队） ----------
