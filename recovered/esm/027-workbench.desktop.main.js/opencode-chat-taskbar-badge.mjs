@@ -462,16 +462,27 @@ function renderOverlayPixels(selection, size) {
   return { side, pixels: out };
 }
 
+var BADGE_ICON_CACHE = /* @__PURE__ */ new Map();
 function renderBadgeIcon(selection, size) {
-  const { side, pixels } = renderOverlayPixels(selection, size);
+  const side = clampOverlaySize(size);
+  const label = selection.count > 99 ? "99+" : String(selection.count);
+  const cacheKey = `${selection.color}:${label}@${side}`;
+  const hit = BADGE_ICON_CACHE.get(cacheKey);
+  if (hit) return hit;
+  const { pixels } = renderOverlayPixels(selection, side);
   const canvas = mainWindow.document.createElement("canvas");
   canvas.width = side;
   canvas.height = side;
   const ctx = canvas.getContext("2d");
   if (!ctx) return void 0;
-  // putImageData writes straight (non-premultiplied) RGBA, matching Format32bppArgb.
   ctx.putImageData(new ImageData(pixels, side, side), 0, 0);
-  return canvas.toDataURL("image/png");
+  const url = canvas.toDataURL("image/png");
+  if (BADGE_ICON_CACHE.size >= 256) {
+    const it = BADGE_ICON_CACHE.keys();
+    for (let i = 0; i < 64; i++) { const k = it.next().value; if (k === void 0) break; BADGE_ICON_CACHE.delete(k); }
+  }
+  BADGE_ICON_CACHE.set(cacheKey, url);
+  return url;
 }
 
 var OpenCodeChatTaskbarBadge = class extends Disposable {
@@ -560,7 +571,7 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     const interval = mainWindow.setInterval(() => {
       void this._refreshBridgeTasks(false);
       this._schedule();
-    }, 1e3);
+    }, 3e3);
     this._register(toDisposable(() => mainWindow.clearInterval(interval)));
     this._register(toDisposable(() => {
       if (this._timer !== void 0) mainWindow.clearTimeout(this._timer);
@@ -728,7 +739,8 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     if (this._bridgeInFlight || !this._commandService) return;
     const now = Date.now();
     const hasActive = safeCall(() => this._agentSessionsService.model.sessions.some((s) => s.status === STATUS_IN_PROGRESS || s.status === STATUS_NEEDS_INPUT), false);
-    const minGap = force ? 120 : hasActive ? 800 : 2500;
+    const docHidden = safeCall(() => mainWindow.document.visibilityState === "hidden", false);
+    const minGap = force ? 150 : docHidden ? 8000 : hasActive ? 2000 : 5000;
     if (now - this._lastBridgeFetchAt < minGap) return;
     this._bridgeInFlight = true;
     this._lastBridgeFetchAt = now;

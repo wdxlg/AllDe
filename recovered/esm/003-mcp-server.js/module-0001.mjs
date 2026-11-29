@@ -310,6 +310,16 @@ ${JSON.stringify(textResults, null, 2)}` }, ...images],
 }
 
 async function main() {
+  const ppid = process.ppid;
+  const exitClean = () => process.exit(0);
+  process.stdin.on("end", exitClean);
+  process.stdin.on("close", exitClean);
+  if (ppid && ppid > 1) {
+    const watchParent = setInterval(() => {
+      try { process.kill(ppid, 0); } catch { process.exit(0); }
+    }, 30000);
+    watchParent.unref?.();
+  }
   const server = createFileToolsServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);

@@ -1363,14 +1363,14 @@ var ChatListItemRenderer = class extends Disposable {
     const ocPhaseNow = targetWindow.performance.now();
     clock.style.setProperty("--oc-run-phase", `${-(ocPhaseNow % 1500)}ms`);
     clock.style.setProperty("--oc-dot-phase", `${-(ocPhaseNow % 1200)}ms`);
-    let ocLastPaint = -1;
+    const ownerDoc = clock.ownerDocument;
     const stop = () => {
       if (handle !== void 0) {
-        targetWindow.cancelAnimationFrame(handle);
+        targetWindow.clearTimeout(handle);
         handle = void 0;
       }
     };
-    const tick = (now = targetWindow.performance.now()) => {
+    const tick = () => {
       handle = void 0;
       if (element.isComplete) {
         stop();
@@ -1379,12 +1379,13 @@ var ChatListItemRenderer = class extends Disposable {
         onComplete();
         return;
       }
-      if (ocLastPaint < 0 || now - ocLastPaint >= 50) {
-        ocLastPaint = now;
+      const docHidden = ownerDoc?.visibilityState === "hidden";
+      if (!docHidden && clock.isConnected) {
         const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)}`;
         if (label3.textContent !== text) label3.textContent = text;
       }
-      handle = targetWindow.requestAnimationFrame(tick);
+      const focused = !docHidden && (ownerDoc?.hasFocus?.() !== false);
+      handle = targetWindow.setTimeout(tick, focused ? 250 : 1000);
     };
     tick();
     templateData.openCodeRunClockTimer.value = toDisposable(stop);

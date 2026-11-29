@@ -412,8 +412,31 @@ var OpenCodeBridgeWidget = class extends Disposable {
     toolsSection.style.marginTop = "20px"; // hark-mcp-advanced-20261126
     append(toolsSection, $("h4", void 0, localizeBridge("opencodeBridge.exposedTools", "Exposed tools")));
     this.toolsContainer = append(toolsSection, $(".opencode-bridge-tools"));
-    const timer = setInterval(() => void this.refresh(), 1e3);
-    this._register(toDisposable(() => clearInterval(timer)));
+    const isBridgePageVisible = () => {
+      if (this.disposed || !this.root || !this.root.isConnected) return false;
+      const doc = this.root.ownerDocument;
+      if (doc && doc.visibilityState === "hidden") return false;
+      const r = this.root.getBoundingClientRect();
+      return r.width > 4 && r.height > 4;
+    };
+    const timer = setInterval(() => {
+      if (isBridgePageVisible()) void this.refresh();
+    }, 3e3);
+    const onDocVis = () => { if (isBridgePageVisible()) void this.refresh(); };
+    const ownerDoc = this.root?.ownerDocument;
+    ownerDoc?.addEventListener?.("visibilitychange", onDocVis);
+    let io;
+    if (typeof IntersectionObserver === "function" && this.root) {
+      io = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) void this.refresh();
+      });
+      io.observe(this.root);
+    }
+    this._register(toDisposable(() => {
+      clearInterval(timer);
+      ownerDoc?.removeEventListener?.("visibilitychange", onDocVis);
+      io?.disconnect();
+    }));
     void this.refresh();
   }
 

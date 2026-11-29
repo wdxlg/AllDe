@@ -46,6 +46,12 @@ _model = None
 _model_lock = threading.Lock()
 _infer_lock = threading.Lock()
 _model_info = {}
+_last_active = time.monotonic()
+IDLE_EXIT_SEC = int(os.environ.get("HARK_ASR_IDLE_TIMEOUT_SEC", "300"))
+
+def _touch_active():
+    global _last_active
+    _last_active = time.monotonic()
 
 
 def _model_present(d):
@@ -117,6 +123,7 @@ def _ensure_model():
 
 def _load():
     global _model
+    _touch_active()
     if _model is not None:
         return _model
     with _model_lock:
@@ -179,6 +186,7 @@ async def transcriptions(
     source: str = Form(None),
     loopback_id: str = Form(None),
 ):
+    _touch_active()
     data = await file.read()
     if not data:
         raise HTTPException(400, "empty audio")
@@ -471,6 +479,7 @@ async def stream_start(req: Request):
         body = await req.json()
     except Exception:
         body = {}
+    _touch_active()
     _load()
     s = Stream(body.get("language"), body.get("source", "mic"), body.get("partials", True) is not False)
     STREAMS[s.id] = s
@@ -489,6 +498,7 @@ def _get(sid):
 async def stream_audio(sid: str, req: Request):
     s = _get(sid)
     data = await req.body()
+    _touch_active()
     if data:
         s.push(data)
     return s.snapshot()
@@ -539,10 +549,35 @@ if __name__ == "__main__":
     def _bg():
         try:
             _ensure_model()
-            _load()
+            if os.environ.get("HARK_ASR_PRELOAD") == "1":
+                _load()
         except Exception as e:
             log.error("preload failed: %s", e)
+    def _idle_reaper():
+        global _model
+        import gc
+        while True:
+            time.sleep(30)
+            if IDLE_EXIT_SEC <= 0:
+                continue
+            if STREAMS or LOOPS or _download.get("state") == "downloading":
+                _touch_active()
+                continue
+            if _infer_lock.locked() or _model_lock.locked():
+                _touch_active()
+                continue
+            idle = time.monotonic() - _last_active
+            if _model is not None and idle >= max(60, IDLE_EXIT_SEC * 0.6):
+                with _model_lock:
+                    if _model is not None and (time.monotonic() - _last_active) >= max(60, IDLE_EXIT_SEC * 0.6):
+                        log.info("idle %.0fs: unloading whisper model from memory", idle)
+                        _model = None
+                        gc.collect()
+            if idle >= IDLE_EXIT_SEC:
+                log.info("idle %.0fs >= %ds: exiting hark-asr to free memory", idle, IDLE_EXIT_SEC)
+                os._exit(0)
     threading.Thread(target=_bg, daemon=True).start()
+    threading.Thread(target=_idle_reaper, daemon=True).start()
     try:  # tells start-asr.cmd that packages are in place, so a later stop is not retried
         os.makedirs(HOME_DIR, exist_ok=True)
         open(os.path.join(HOME_DIR, ".started"), "w").close()

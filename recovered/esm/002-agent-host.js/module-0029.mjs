@@ -501,7 +501,10 @@ async function mapWithConcurrency(values, concurrency, fn) {
 }
 
 
-async function createMcpClient(workspaceRoots, requestOptions) {
+var ocMcpClientPool = /* @__PURE__ */ new Map();
+var OC_MCP_IDLE_CLOSE_MS = 45000;
+
+async function createRawMcpClient(workspaceRoots, requestOptions) {
   const mcpServerScript = (0, import_node_url.fileURLToPath)(new URL("./mcp-server.js", __opencodeImportMetaUrl));
   const client = new Client(
     { name: "opencode-file-tools-test-ui", version: OPENCODE_BEHAVIOR_VERSION },
@@ -521,12 +524,44 @@ async function createMcpClient(workspaceRoots, requestOptions) {
     process.stderr.write(`[file-tools] ${String(chunk)}`);
   });
   await client.connect(transport, requestOptions);
+  return { client, transport };
+}
+
+async function createMcpClient(workspaceRoots, requestOptions) {
+  const key = JSON.stringify(workspaceRoots ?? []);
+  let entry = ocMcpClientPool.get(key);
+  if (entry?.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+  }
+  if (!entry || entry.closed) {
+    const connecting = createRawMcpClient(workspaceRoots, requestOptions);
+    entry = { key, refs: 0, closed: false, idleTimer: null, toolsCache: null, ready: connecting };
+    ocMcpClientPool.set(key, entry);
+    connecting.then(({ transport }) => {
+      transport.onclose = () => {
+        entry.closed = true;
+        if (ocMcpClientPool.get(key) === entry) ocMcpClientPool.delete(key);
+      };
+    }, () => {
+      entry.closed = true;
+      if (ocMcpClientPool.get(key) === entry) ocMcpClientPool.delete(key);
+    });
+  }
+  entry.refs += 1;
+  let raw;
+  try {
+    raw = await entry.ready;
+  } catch (err) {
+    entry.refs = Math.max(0, entry.refs - 1);
+    throw err;
+  }
+  let released = false;
   return {
     listTools: async (options) => {
-      const listed = await client.listTools(void 0, options);
-      return {
-        // Preserve full tool metadata (title, annotations, outputSchema).
-        // Each request is self-contained with _meta carrying clientInfo, account context preserved via workspace-hub
+      if (entry.toolsCache) return entry.toolsCache;
+      const listed = await raw.client.listTools(void 0, options);
+      const formatted = {
         tools: listed.tools.map((tool) => ({
           name: tool.name,
           title: tool.title ?? tool.name,
@@ -536,9 +571,26 @@ async function createMcpClient(workspaceRoots, requestOptions) {
           annotations: tool.annotations
         }))
       };
+      entry.toolsCache = formatted;
+      return formatted;
     },
-    callTool: (params, options) => client.callTool(params, options),
-    close: () => client.close()
+    callTool: (params, options) => raw.client.callTool(params, options),
+    close: async () => {
+      if (released) return;
+      released = true;
+      entry.refs = Math.max(0, entry.refs - 1);
+      if (entry.refs === 0 && !entry.closed) {
+        entry.idleTimer = setTimeout(() => {
+          entry.idleTimer = null;
+          if (entry.refs === 0 && !entry.closed) {
+            entry.closed = true;
+            if (ocMcpClientPool.get(key) === entry) ocMcpClientPool.delete(key);
+            Promise.resolve(raw.client.close()).catch(() => {});
+          }
+        }, OC_MCP_IDLE_CLOSE_MS);
+        entry.idleTimer.unref?.();
+      }
+    }
   };
 }
 

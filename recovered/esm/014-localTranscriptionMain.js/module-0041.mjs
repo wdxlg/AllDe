@@ -36,7 +36,7 @@ if (!isUtilityProcess(process)) {
       const req = h.request({ hostname: u.hostname, port: u.port || 80, path: "/health", method: "GET", timeout: 2000, agent: false }, (res) => {
         const chunks = [];
         res.on("data", (c) => chunks.push(c));
-        res.on("end", () => { try { const j = JSON.parse(Buffer.concat(chunks).toString("utf8")); downloadInfo = j.download; resolve(j.loaded ? "ready" : (j.download && j.download.state === "failed") ? "failed" : j.download ? "downloading" : "loading"); } catch { resolve("loading"); } });
+        res.on("end", () => { try { const j = JSON.parse(Buffer.concat(chunks).toString("utf8")); downloadInfo = j.download; resolve((j.loaded || (j.ok && !j.download)) ? "ready" : (j.download && j.download.state === "failed") ? "failed" : j.download ? "downloading" : "loading"); } catch { resolve("loading"); } });
       });
       req.on("timeout", () => req.destroy(new Error("timeout")));
       req.on("error", () => resolve("down"));
@@ -46,7 +46,7 @@ if (!isUtilityProcess(process)) {
   let ensuring;
   async function ensureServer() {
     let st = await ping();
-    if (st === "ready") return;
+    if (st === "ready") { spawnedAt = 0; return; }
     if (!ensuring) ensuring = (async () => {
       // The first start of the bundled service installs packages for minutes; do not stack launches.
       if (st === "down" && Date.now() - spawnedAt > 600000) {
@@ -61,7 +61,7 @@ if (!isUtilityProcess(process)) {
       for (let i = 0; i < 180; i++) {
         await new Promise((r) => setTimeout(r, 500));
         st = await ping();
-        if (st === "ready") return;
+        if (st === "ready") { spawnedAt = 0; return; }
         if (st === "failed") throw new Error("\u8bed\u97f3\u6a21\u578b\u4e0b\u8f7d\u5931\u8d25\uff1a" + ((downloadInfo && downloadInfo.error) || "") + "\u3002\u8bf7\u68c0\u67e5\u7f51\u7edc\u540e\u91cd\u542f OpenCode\uff1b\u65e5\u5fd7\uff1a" + asrLog());
         if (st === "downloading" && i >= 10) throw new Error("\u9996\u6b21\u4f7f\u7528\u6b63\u5728\u4e0b\u8f7d\u8bed\u97f3\u6a21\u578b\uff08\u7ea6 1.6GB\uff0c\u5df2\u5b8c\u6210 " + ((downloadInfo && downloadInfo.percent) || 0) + "%\uff09\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002");
       }
@@ -92,6 +92,7 @@ if (!isUtilityProcess(process)) {
   // Start the service as soon as OpenCode loads the dictation process, but only once the
   // bundled service is set up (its model is downloaded); a fresh install starts it on first use.
   (async () => {
+    if (process.env.HARK_ASR_AUTOSTART !== "1") return;
     if (!process.env.HARK_ASR_DIR) {
       const fs = await import("node:fs");
       if (!fs.existsSync(asrHome() + "/models/faster-whisper-large-v3-turbo/model.bin")) return;

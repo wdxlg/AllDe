@@ -96,23 +96,42 @@ export function spillRoot(env = process.env) {
   return path.join(base, 'OpenCode', 'shared-automation', 'spill');
 }
 
+let spillSweepInFlight = false;
 function sweepSpill(root, now) {
-  if (now - lastSpillSweep < 3600 * 1000) return;
+  if (spillSweepInFlight || now - lastSpillSweep < 1800 * 1000) return;
   lastSpillSweep = now;
-  try {
-    for (const day of fs.readdirSync(root)) {
-      const dir = path.join(root, day);
-      for (const owner of fs.readdirSync(dir)) {
-        const ownerDir = path.join(dir, owner);
-        for (const file of fs.readdirSync(ownerDir)) {
-          const p = path.join(ownerDir, file);
-          try { if (now - fs.statSync(p).mtimeMs > SPILL_RETENTION_MS) fs.unlinkSync(p); } catch {}
+  spillSweepInFlight = true;
+  const t = setTimeout(async () => {
+    try {
+      const days = await fs.promises.readdir(root).catch(() => []);
+      for (const day of days) {
+        const dir = path.join(root, day);
+        const owners = await fs.promises.readdir(dir).catch(() => []);
+        for (const owner of owners) {
+          const ownerDir = path.join(dir, owner);
+          const files = await fs.promises.readdir(ownerDir).catch(() => []);
+          for (const file of files) {
+            const p = path.join(ownerDir, file);
+            try {
+              const st = await fs.promises.stat(p);
+              if (now - st.mtimeMs > SPILL_RETENTION_MS) await fs.promises.unlink(p);
+            } catch {}
+          }
+          try {
+            const rem = await fs.promises.readdir(ownerDir);
+            if (!rem.length) await fs.promises.rmdir(ownerDir);
+          } catch {}
         }
-        try { if (!fs.readdirSync(ownerDir).length) fs.rmdirSync(ownerDir); } catch {}
+        try {
+          const remOwners = await fs.promises.readdir(dir);
+          if (!remOwners.length) await fs.promises.rmdir(dir);
+        } catch {}
       }
-      try { if (!fs.readdirSync(dir).length) fs.rmdirSync(dir); } catch {}
+    } catch {} finally {
+      spillSweepInFlight = false;
     }
-  } catch {}
+  }, 50);
+  t.unref?.();
 }
 
 function writeSpill(root, owner, toolName, text, now) {

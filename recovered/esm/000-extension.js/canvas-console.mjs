@@ -418,33 +418,61 @@ export class CanvasConsole {
       } catch {}
     }
   }
+  _buildPersistPayload() {
+    return {
+      dutyClaims: [...this.dutyClaims.values()].slice(-500).map(({ abortController, ...rest }) => rest), dutyEpoch: this.dutyEpoch || 0,
+      dutyHandoffs: Object.fromEntries([...(this.dutyHandoffs || new Map())].filter(([, r]) => r.exp > Date.now())),
+      version: 1,
+      log: this.log.slice(-PERSIST_LOG),
+      identities: [...this.ids.values()].map((i) => ({ ...i, owners: undefined })),
+      byTask: Object.fromEntries([...this.byTask].slice(-500)),
+      bySession: Object.fromEntries([...this.bySession].slice(-500)),
+      needs: this.needs.slice(-MAX_NEEDS),
+      seen: [...this.seen].slice(-2000),
+      cursors: Object.fromEntries([...this.cursors].slice(-500))
+    };
+  }
   touch() {
     this.revision += 1;
     this.dutyModelsCheck();
-    if (!this.storeFile || this.saveTimer) return;
-    this.saveTimer = setTimeout(() => { this.saveTimer = null; this.persist(); }, 1500);
+    if (!this.storeFile) return;
+    if (!this._exitHookInstalled) {
+      this._exitHookInstalled = true;
+      process.once("exit", () => { if (this._dirtyPersist) this.persistSync(); });
+    }
+    this._dirtyPersist = true;
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.persist(); }, 4000);
     this.saveTimer.unref?.();
   }
-  persist() {
+  persistSync() {
     if (!this.storeFile) return;
     try {
+      this._dirtyPersist = false;
       fs.mkdirSync(path.dirname(this.storeFile), { recursive: true });
-      const payload = {
-        dutyClaims: [...this.dutyClaims.values()].slice(-500).map(({ abortController, ...rest }) => rest), dutyEpoch: this.dutyEpoch || 0, // hark-duty-20261127
-        dutyHandoffs: Object.fromEntries([...(this.dutyHandoffs || new Map())].filter(([, r]) => r.exp > Date.now())), // duty-takeover-20261128
-        version: 1,
-        log: this.log.slice(-PERSIST_LOG),
-        identities: [...this.ids.values()].map((i) => ({ ...i, owners: undefined })),
-        byTask: Object.fromEntries([...this.byTask].slice(-500)),
-        bySession: Object.fromEntries([...this.bySession].slice(-500)),
-        needs: this.needs.slice(-MAX_NEEDS),
-        seen: [...this.seen].slice(-2000),
-        cursors: Object.fromEntries([...this.cursors].slice(-500))
-      };
-      const tmp = this.storeFile + "." + process.pid + ".tmp";
-      fs.writeFileSync(tmp, JSON.stringify(payload));
+      const tmp = this.storeFile + "." + process.pid + ".sync.tmp";
+      fs.writeFileSync(tmp, JSON.stringify(this._buildPersistPayload()));
       fs.renameSync(tmp, this.storeFile);
     } catch {}
+  }
+  async persist() {
+    if (!this.storeFile) return;
+    if (this._persisting) { this._persistQueued = true; return; }
+    this._persisting = true;
+    this._dirtyPersist = false;
+    try {
+      const json = JSON.stringify(this._buildPersistPayload());
+      await fs.promises.mkdir(path.dirname(this.storeFile), { recursive: true });
+      const tmp = this.storeFile + "." + process.pid + "." + (++this._tmpSeq || (this._tmpSeq = 1)) + ".tmp";
+      await fs.promises.writeFile(tmp, json, "utf8");
+      await fs.promises.rename(tmp, this.storeFile);
+    } catch {} finally {
+      this._persisting = false;
+      if (this._persistQueued) {
+        this._persistQueued = false;
+        this.touch();
+      }
+    }
   }
 
   // ---------- identities ----------
