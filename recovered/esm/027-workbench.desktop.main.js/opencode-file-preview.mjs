@@ -20,7 +20,7 @@ import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mj
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 
 var OC_FP_ID = "opencode.previewFile";
-var OC_FP_TEXT_LIMIT = 2 * 1024 * 1024;
+var OC_FP_TEXT_LIMIT = 100 * 1024 * 1024; // 预览读取上限 100MB（原 2MB）
 var OC_FP_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|apng)$/i;
 var OC_FP_VIDEO = /\.(mp4|webm|ogv|mov|m4v)$/i;
 var OC_FP_AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|opus)$/i;
