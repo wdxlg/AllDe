@@ -15392,6 +15392,8 @@ div.preview.inline .monaco-editor .comment-range-glyph {
   background-color: var(--vscode-chat-list-background, var(--vscode-button-secondaryBackground));
   background-image: linear-gradient(var(--vscode-button-secondaryHoverBackground), var(--vscode-button-secondaryHoverBackground));
 }
+/* hark-scrolldown-above-rail: prompt-timeline rail (z-index 15, ruler marks take pointer events) sat over the scroll-down button, blocking clicks and its hover */
+.interactive-session .interactive-list > .chat-scroll-down { z-index: 20; }
 .chat-quota-error-widget,
 .chat-rate-limited-widget {
   padding: 8px 12px;
