@@ -3201,8 +3201,10 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       const ocDutyLiveEntry = ocDutyAgentKey ? {
         agentName: String(effectiveModel || "").trim(),
         chatTaskOwnerId,
+        chatSessionKey: String(request?.sessionResource?.toString?.() ?? request?.sessionResource ?? ""),
+        requestId: typeof request?.id === "string" ? request.id : "",
         toolInvocationToken: request.toolInvocationToken,
-        getChatTaskId: () => chatOverviewModel.taskIdForOwner?.(chatTaskOwnerId) ?? "",
+        getChatTaskId: () => chatTaskBridge?.taskIdForOwner?.(chatTaskOwnerId) ?? chatTask?.id ?? "",
         onThinking: (thText) => {
           const t = String(thText || "").trim();
           if (!t || token.isCancellationRequested) return;

@@ -1136,8 +1136,18 @@ var BridgeToolDispatcher = class {
       try {
         const taskOwnerId = extra.taskOwnerId ?? extra.commandOwnerId;
         if (taskOwnerId !== extra.commandOwnerId) this.rememberTaskCommandOwner(taskOwnerId, extra.commandOwnerId);
+        const linkDutyTask = (resTaskId) => {
+          if (!resTaskId || String(extra.commandOwnerId || "").startsWith("native-chat")) return;
+          try {
+            const actor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra);
+            const liveDutyChat = globalThis.__ocDuty?.activeChatFor?.(extra.commandOwnerId, actor, args, extra.cardRef);
+            if (liveDutyChat) this.taskStore.bindDutyChat?.(resTaskId, liveDutyChat);
+          } catch {}
+        };
         if (toolName === SET_TODOS_TOOL.name) {
-          return this.handleSetTodos(args, taskOwnerId);
+          const res = this.handleSetTodos(args, taskOwnerId);
+          linkDutyTask(res?.structuredContent?.task_id);
+          return res;
         }
         if (toolName === "bridge_ask_user") {
           const input = { ...args ?? {} };
@@ -1146,8 +1156,13 @@ var BridgeToolDispatcher = class {
             const actor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra);
             const liveDutyChat = globalThis.__ocDuty?.activeChatFor?.(extra.commandOwnerId, actor, input, extra.cardRef);
             if (liveDutyChat) {
-              const inlineRes = await globalThis.__ocAskInDutyChat(liveDutyChat, input, extra.signal);
-              if (inlineRes?.structuredContent?.status === "answered" && extra.sessionId) {
+              const rawRes = await globalThis.__ocAskInDutyChat(liveDutyChat, input, extra.signal);
+              const inlineRes = rawRes && Array.isArray(rawRes.content) ? rawRes : rawRes ? {
+                content: [{ type: "text", text: String(rawRes.text ?? "") }],
+                structuredContent: { status: rawRes.isError ? "cancelled" : "answered", text: String(rawRes.text ?? "") },
+                ...(rawRes.isError ? { isError: true } : {})
+              } : void 0;
+              if ((inlineRes?.structuredContent?.status === "answered" || inlineRes?.structuredContent?.status === "skipped") && extra.sessionId) {
                 this.resetStepBudgetOnAskUser(extra.sessionId, extra._stepBudget);
               }
               return inlineRes;
@@ -1223,9 +1238,13 @@ var BridgeToolDispatcher = class {
               : `问题已在当前任务板显示，等待用户回答。下次使用 bridge_ask_user 的 check 模式查询，禁止猜测。question_id=${question.id}` }] };
         }
         if (toolName === UPDATE_PLAN_TOOL.name) {
-          return this.handleUpdatePlan(args, taskOwnerId);
+          const res = this.handleUpdatePlan(args, taskOwnerId);
+          linkDutyTask(res?.structuredContent?.task_id);
+          return res;
         }
-        return this.handleReportProgress(args, taskOwnerId);
+        const res = this.handleReportProgress(args, taskOwnerId);
+        linkDutyTask(args?.task_id);
+        return res;
       } catch (error2) {
         return {
           isError: true,

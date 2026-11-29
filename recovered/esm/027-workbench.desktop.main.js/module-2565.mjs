@@ -29,6 +29,7 @@ import { IChatService } from "./module-0972.mjs";
 import { ITextResourceConfigurationService } from "./module-0204.mjs";
 import { IEditorService } from "./module-0934.mjs";
 import { IEditorGroupsService } from "./module-0933.mjs";
+import { createOpenCodeEditorOverflowDomNode, installOpenCodeChatSessionControls } from "./module-2765.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widgetHosts/editor/chatEditor.ts
@@ -60,6 +61,7 @@ var ChatEditor = class extends AbstractEditorWithViewState {
     this._scopedContextKeyService = this._register(this.contextKeyService.createScoped(parent));
     const scopedInstantiationService = this._register(this.instantiationService.createChild(new ServiceCollection([IContextKeyService, this.scopedContextKeyService])));
     ChatContextKeys.inChatEditor.bindTo(this._scopedContextKeyService).set(true);
+    const editorOverflowWidgetsDomNode = createOpenCodeEditorOverflowDomNode(this, parent);
     this._widget = this._register(
       scopedInstantiationService.createInstance(
         ChatWidget,
@@ -79,9 +81,11 @@ var ChatEditor = class extends AbstractEditorWithViewState {
             referencesExpandedWhenEmptyResponse: false,
             progressMessageAtBottomOfResponse: (mode) => mode !== "ask" /* Ask */
           },
+          editorOverflowWidgetsDomNode,
           enableImplicitContext: true,
           enableWorkingSet: "explicit",
-          supportsChangingModes: true
+          supportsChangingModes: true,
+          dndContainer: parent
         },
         {
           listForeground: editorForeground,
@@ -105,6 +109,7 @@ var ChatEditor = class extends AbstractEditorWithViewState {
     }));
     this.widget.render(parent);
     this.widget.setVisible(true);
+    this._ocSessionControls = installOpenCodeChatSessionControls(this, this.widget, parent);
   }
   setEditorVisible(visible) {
     super.setEditorVisible(visible);
@@ -220,6 +225,8 @@ var ChatEditor = class extends AbstractEditorWithViewState {
     if (this._editorContainer) {
       this._editorContainer.dataset.boundChatResource = model.sessionResource.toString();
     }
+    this._ocSessionControls?.ocMountInputChips?.();
+    this._ocSessionControls?.ocRefreshWorkspaceUi?.(true);
   }
   computeEditorViewState(resource) {
     if (!this._widget || !isEqual2(this._widget.viewModel?.sessionResource, resource)) {

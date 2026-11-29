@@ -252,7 +252,7 @@ var AgentSessionRenderer = class extends Disposable {
     template2.element.classList.toggle("archived", session.element.isArchived());
     // OpenCode: 按对话状态叠加颜色（红=失败/等待输入，黄=回复中，绿=已完成未查看；与任务栏圆点一致）
     const ocStateColor = globalThis.__ocSessionStateColor?.(session.element, template2.element);
-    for (const ocColor of ["red", "yellow", "green"]) {
+    for (const ocColor of ["red", "amber", "yellow", "green"]) {
       template2.element.classList.toggle(`oc-session-state-${ocColor}`, ocStateColor === ocColor);
     }
     if (this.options.isGroupedByRepository?.()) {

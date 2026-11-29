@@ -18,6 +18,8 @@ import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mj
 import { IAgentSessionsService } from "./module-1464.mjs";
 import { INativeHostService } from "./module-2591.mjs";
 import { IChatWidgetService } from "./module-0981.mjs";
+import { IChatService } from "./module-0972.mjs";
+import { ICommandService } from "./module-0087.mjs";
 
 // ChatSessionStatus: 0 Failed, 1 Completed, 2 InProgress, 3 NeedsInput
 var STATUS_FAILED = 0;
@@ -46,49 +48,79 @@ var SHARED_TRACKER = new Map();
 
 // key -> status signature the user has seen (window in front, conversation on screen).
 var SEEN = new Map();
+var BRIDGE_TASK_LISTENERS = globalThis.__ocBridgeTasksListeners ??= new Set();
+var RESOLVE_CHAT_MODEL = void 0;
+var FOREGROUND_CHECKER = void 0;
+var BRIDGE_AWAITING_FOR_SESSION = void 0;
 function seenSignature(session) {
   const timing = safeCall(() => session.timing, void 0) ?? {};
   return `${session.status}|${timing.lastRequestStarted ?? ""}|${timing.lastRequestEnded ?? ""}`;
 }
 
-// Colour of one conversation: red = failed or waiting for input, yellow = running,
-// green = completed and not yet viewed. Green clears as soon as the conversation is opened or is
-// the visible one when it finishes (the chat widget marks it read). Archived and history-only
-// sessions get no colour.
+// Colour of one conversation:
+// normal (undefined), green = completed unread, yellow = replying (persistent),
+// amber (deep yellow) = waiting for user reply/approval (persistent), red = failed unread.
+// Green and red clear immediately whenever OpenCode is in the foreground and the conversation is open.
 function sessionStateColor(session, tracker = SHARED_TRACKER) {
   if (!session || safeCall(() => session.isArchived(), false)) return void 0;
   const status = session.status;
+  const key = sessionKey(session);
+  if (!key) return void 0;
+  const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(session.resource), void 0);
+  const needsInput = status === STATUS_NEEDS_INPUT ||
+    safeCall(() => Boolean(chatModel?.requestNeedsInput?.get?.()), false) ||
+    safeCall(() => {
+      const reqs = chatModel?.getRequests?.();
+      const last = Array.isArray(reqs) && reqs.length ? reqs[reqs.length - 1] : void 0;
+      return last?.response?.state === 4;
+    }, false) ||
+    safeCall(() => BRIDGE_AWAITING_FOR_SESSION?.(key, chatModel) === true, false);
+  const inProgress = !needsInput && (status === STATUS_IN_PROGRESS || safeCall(() => Boolean(chatModel?.requestInProgress?.get?.()), false));
   if (tracker) {
-    const key = sessionKey(session);
-    if (!key) return void 0;
     let entry = tracker.get(key);
     if (!entry) {
-      entry = { baseline: status, live: false };
+      entry = { baseline: status, live: needsInput || inProgress };
       tracker.set(key, entry);
     }
-    if (!entry.live && (status !== entry.baseline || activeThisLaunch(session))) entry.live = true;
+    if (!entry.live && (needsInput || inProgress || status !== entry.baseline || activeThisLaunch(session))) entry.live = true;
     if (!entry.live) return void 0;
   }
-  if (status === STATUS_IN_PROGRESS) return "yellow";
-  const key = sessionKey(session);
-  if (key && SEEN.has(key)) {
-    if (SEEN.get(key) === seenSignature(session)) return void 0;
+  if (needsInput) return "amber";
+  if (inProgress) return "yellow";
+  const sig = seenSignature(session);
+  if (SEEN.has(key)) {
+    if (SEEN.get(key) === sig) return void 0;
     SEEN.delete(key);
   }
-  if (status === STATUS_NEEDS_INPUT || status === STATUS_FAILED) return "red";
-  if (status === STATUS_COMPLETED) return safeCall(() => session.isRead(), false) ? void 0 : "green";
+  if (status === STATUS_FAILED) {
+    if (safeCall(() => FOREGROUND_CHECKER?.(key) === true, false)) {
+      SEEN.set(key, sig);
+      return void 0;
+    }
+    return "red";
+  }
+  if (status === STATUS_COMPLETED) {
+    if (safeCall(() => session.isRead(), false)) return void 0;
+    if (safeCall(() => FOREGROUND_CHECKER?.(key) === true, false)) {
+      SEEN.set(key, sig);
+      queueMicrotask(() => safeCall(() => { if (!session.isRead()) session.setRead(true); }, void 0));
+      return void 0;
+    }
+    return "green";
+  }
   return void 0;
 }
 
 function countChatSessionStates(sessions, tracker = SHARED_TRACKER) {
-  let red = 0, yellow = 0, green = 0;
+  let red = 0, amber = 0, yellow = 0, green = 0;
   for (const session of sessions ?? []) {
     const color = sessionStateColor(session, tracker);
     if (color === "red") red++;
+    else if (color === "amber") amber++;
     else if (color === "yellow") yellow++;
     else if (color === "green") green++;
   }
-  return { red, yellow, green };
+  return { red, amber, yellow, green };
 }
 
 // ---- Drawing the colour in every window ----
@@ -132,7 +164,7 @@ function refreshRenderedRows() {
     for (const row of doc.querySelectorAll(".agent-session-item[data-oc-session-key]")) {
       const session = SESSIONS_BY_KEY.get(row.dataset.ocSessionKey);
       const color = session ? safeCall(() => sessionStateColor(session), void 0) : void 0;
-      for (const c of ["red", "yellow", "green"]) {
+      for (const c of ["red", "amber", "yellow", "green"]) {
         const want = color === c;
         if (row.classList.contains(`oc-session-state-${c}`) !== want) row.classList.toggle(`oc-session-state-${c}`, want);
       }
@@ -140,65 +172,69 @@ function refreshRenderedRows() {
   });
 }
 var LIST_TINT_CSS = `
-.agent-session-item.oc-session-state-red, .agent-session-item.oc-session-state-yellow, .agent-session-item.oc-session-state-green { position: relative; }
-.agent-session-item.oc-session-state-red::before, .agent-session-item.oc-session-state-yellow::before, .agent-session-item.oc-session-state-green::before {
+.agent-session-item.oc-session-state-red, .agent-session-item.oc-session-state-amber, .agent-session-item.oc-session-state-yellow, .agent-session-item.oc-session-state-green { position: relative; }
+.agent-session-item.oc-session-state-red::before, .agent-session-item.oc-session-state-amber::before, .agent-session-item.oc-session-state-yellow::before, .agent-session-item.oc-session-state-green::before {
   content: ""; position: absolute; left: 1px; top: 22%; bottom: 22%; width: 2px; border-radius: 2px; background: var(--oc-state-color); pointer-events: none;
 }
 .agent-session-item.oc-session-state-red { --oc-state-color: #f14c4c; }
+.agent-session-item.oc-session-state-amber { --oc-state-color: #e68214; }
 .agent-session-item.oc-session-state-yellow { --oc-state-color: #e2b93d; }
 .agent-session-item.oc-session-state-green { --oc-state-color: #3fb950; }
-.agent-session-item.oc-session-state-red .agent-session-icon, .agent-session-item.oc-session-state-yellow .agent-session-icon, .agent-session-item.oc-session-state-green .agent-session-icon { color: var(--oc-state-color) !important; }
+.agent-session-item.oc-session-state-red .agent-session-icon, .agent-session-item.oc-session-state-amber .agent-session-icon, .agent-session-item.oc-session-state-yellow .agent-session-icon, .agent-session-item.oc-session-state-green .agent-session-icon { color: var(--oc-state-color) !important; }
 .agent-session-item.oc-session-state-green .agent-session-title { font-weight: 600; }
 .monaco-icon-label.oc-session-state-red { --oc-state-color: #f14c4c; }
+.monaco-icon-label.oc-session-state-amber { --oc-state-color: #e68214; }
 .monaco-icon-label.oc-session-state-yellow { --oc-state-color: #e2b93d; }
 .monaco-icon-label.oc-session-state-green { --oc-state-color: #3fb950; }
-.monaco-icon-label.oc-session-state-red:not(.tab-label):not(.single-tab) .label-name::before, .monaco-icon-label.oc-session-state-yellow:not(.tab-label):not(.single-tab) .label-name::before, .monaco-icon-label.oc-session-state-green:not(.tab-label):not(.single-tab) .label-name::before {
+.monaco-icon-label.oc-session-state-red:not(.tab-label):not(.single-tab) .label-name::before, .monaco-icon-label.oc-session-state-amber:not(.tab-label):not(.single-tab) .label-name::before, .monaco-icon-label.oc-session-state-yellow:not(.tab-label):not(.single-tab) .label-name::before, .monaco-icon-label.oc-session-state-green:not(.tab-label):not(.single-tab) .label-name::before {
   content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; vertical-align: middle; background: var(--oc-state-color);
 }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-red),
 .monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-red) { --oc-tab-state-color: #f14c4c; }
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-amber),
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-amber) { --oc-tab-state-color: #e68214; }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-yellow),
 .monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-yellow) { --oc-tab-state-color: #e2b93d; }
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-green),
 .monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label:has(.single-tab.oc-session-state-green) { --oc-tab-state-color: #3fb950; }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.active):not(.selected):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.active):not(.selected):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 8%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 15%, transparent) 100%) !important;
   box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 65%, transparent);
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.active):not(.selected):hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:not(.active):not(.selected):hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 13%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 22%, transparent) 100%) !important;
   box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 80%, transparent);
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.selected:not(.active):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.selected:not(.active):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
   --tab-border-top-color: var(--oc-tab-state-color) !important;
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 14%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 10%, transparent) 100%) !important;
   box-shadow: inset 0 -2px 0 0 color-mix(in srgb, var(--oc-tab-state-color) 85%, transparent);
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
   --tab-border-top-color: var(--oc-tab-state-color) !important;
   --tab-border-bottom-color: transparent !important;
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 20%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 8%, transparent) 100%) !important;
   box-shadow: inset 0 2px 0 0 var(--oc-tab-state-color) !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active:hover:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 24%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 11%, transparent) 100%) !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-top:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-border-top-container {
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-top:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-border-top-container {
   background-color: var(--oc-tab-state-color) !important;
   height: 2px !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-bottom:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-border-bottom-container {
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab.active.tab-border-bottom:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-border-bottom-container {
   display: none !important;
 }
-.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab:not(.active):not(.selected):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-fill {
+.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab:not(.active):not(.selected):has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-fill {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 10%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 16%, transparent) 100%) !important;
   border-bottom: 2px solid color-mix(in srgb, var(--oc-tab-state-color) 70%, transparent) !important;
 }
-.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab.active:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-fill {
+.modern-ui-tabs.monaco-workbench:not(:is(.hc-black, .hc-light)) .part.editor .tabs-container > .tab.active:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-fill {
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--oc-tab-state-color) 20%, transparent) 0%, color-mix(in srgb, var(--oc-tab-state-color) 9%, transparent) 100%) !important;
   border-top: 2px solid var(--oc-tab-state-color) !important;
 }
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-label::before {
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab:has(> .tab-label.oc-session-state-red, > .tab-label.oc-session-state-amber, > .tab-label.oc-session-state-yellow, > .tab-label.oc-session-state-green) > .tab-label::before {
   color: var(--oc-tab-state-color) !important;
 }
 .monaco-icon-label.codicon-loading,
@@ -227,6 +263,7 @@ var LIST_TINT_CSS = `
   color: var(--oc-tab-state-color, #e2b93d) !important;
 }
 .monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label .single-tab.oc-session-state-red::before,
+.monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label .single-tab.oc-session-state-amber::before,
 .monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label .single-tab.oc-session-state-yellow::before,
 .monaco-workbench .part.editor > .content .editor-group-container > .title.single-tab .title-label .single-tab.oc-session-state-green::before {
   color: var(--oc-tab-state-color) !important;
@@ -279,6 +316,7 @@ safeCall(() => onDidRegisterWindow(({ window: win }) => installListTintStyle(win
 
 function selectBadge(counts) {
   if (counts.red > 0) return { color: "red", count: counts.red };
+  if (counts.amber > 0) return { color: "amber", count: counts.amber };
   if (counts.yellow > 0) return { color: "yellow", count: counts.yellow };
   if (counts.green > 0) return { color: "green", count: counts.green };
   return void 0;
@@ -286,7 +324,8 @@ function selectBadge(counts) {
 
 function describeBadge(counts) {
   const parts = [];
-  if (counts.red) parts.push(`${counts.red} 个对话失败或等待输入`);
+  if (counts.red) parts.push(`${counts.red} 个对话出错`);
+  if (counts.amber) parts.push(`${counts.amber} 个对话等待回复`);
   if (counts.yellow) parts.push(`${counts.yellow} 个对话正在进行`);
   if (counts.green) parts.push(`${counts.green} 个对话已完成`);
   return "OpenCode：" + parts.join("，");
@@ -295,7 +334,7 @@ function describeBadge(counts) {
 // ---- Pixel renderer ported 1:1 from 模型助手 TaskbarStatusBadgeIcon.RenderOverlayBitmap ----
 // Signed-distance anti-aliased circle + rim and stroke-vector digits (no font), drawn at the exact
 // taskbar overlay pixel size (SM_CXSMICON for the window DPI) so Windows never rescales it.
-var BADGE_RGB = { red: [255, 76, 70], yellow: [255, 212, 38], green: [52, 218, 98] };
+var BADGE_RGB = { red: [255, 76, 70], amber: [236, 130, 18], yellow: [255, 214, 42], green: [52, 218, 98] };
 var RIM_RGB = [16, 18, 22];
 var INK_RGB = [12, 14, 18];
 function gLine(x1, y1, x2, y2) { return { arc: false, a: x1, b: y1, c: x2, d: y2 }; }
@@ -412,29 +451,68 @@ function renderBadgeIcon(selection, size) {
 }
 
 var OpenCodeChatTaskbarBadge = class extends Disposable {
-  constructor(agentSessionsService, nativeHostService, chatWidgetService) {
+  constructor(agentSessionsService, nativeHostService, chatWidgetService, chatService, commandService) {
     super();
     this._agentSessionsService = agentSessionsService;
     this._nativeHostService = nativeHostService;
     this._chatWidgetService = chatWidgetService;
+    this._chatService = chatService;
+    this._commandService = commandService;
     this._lastKey = "none";
     this._timer = void 0;
     this._tracker = SHARED_TRACKER;
     this._size = overlayPixelSize();
+    this._boundWidgets = new WeakSet();
+    this._boundModels = new WeakSet();
+    this._focusedWindows = new WeakSet();
+    this._bridgeSnapshot = { tasks: [] };
+    this._bridgeInFlight = false;
+    this._lastBridgeFetchAt = 0;
+    this._lastBridgeDigest = "";
     const model = safeCall(() => agentSessionsService.model, void 0);
     if (!model) return;
     resolveSessionByResource = (resource) => agentSessionsService.getSession(resource);
+    RESOLVE_CHAT_MODEL = (resource) => resource ? safeCall(() => this._chatService?.getSession(resource), void 0) : void 0;
+    FOREGROUND_CHECKER = (key) => this._isConversationVisibleInForeground(key);
+    BRIDGE_AWAITING_FOR_SESSION = (key, chatModel) => this._isBridgeAwaitingForSession(key, chatModel);
+    globalThis.__ocRefreshSessionStateColors = () => this._schedule(true);
+    globalThis.__ocRefreshBridgeTasksNow = () => { void this._refreshBridgeTasks(true); };
+    globalThis.__ocBridgeTasksForTurn = (sessKey, requestId, agentLabel, isLatestActive) => this._matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
     this._register(model.onDidChangeSessions(() => this._schedule()));
     // Seeing a conversation: window comes to the front, a chat widget switches conversation or shows.
-    const onFocus = () => this._schedule();
     const watchWindow = (win) => {
+      if (safeCall(() => win.document.hasFocus(), false)) this._focusedWindows.add(win);
+      const onFocus = () => { this._focusedWindows.add(win); this._schedule(true); };
+      const onBlur = () => {
+        queueMicrotask(() => {
+          if (!safeCall(() => win.document.hasFocus(), false)) this._focusedWindows.delete(win);
+          this._schedule(true);
+        });
+      };
+      const onVis = () => this._schedule(true);
       safeCall(() => win.addEventListener("focus", onFocus), void 0);
-      this._register(toDisposable(() => safeCall(() => win.removeEventListener("focus", onFocus), void 0)));
+      safeCall(() => win.addEventListener("blur", onBlur), void 0);
+      safeCall(() => win.document.addEventListener("visibilitychange", onVis), void 0);
+      this._register(toDisposable(() => {
+        safeCall(() => win.removeEventListener("focus", onFocus), void 0);
+        safeCall(() => win.removeEventListener("blur", onBlur), void 0);
+        safeCall(() => win.document.removeEventListener("visibilitychange", onVis), void 0);
+      }));
     };
     safeCall(() => { for (const { window: win } of getWindows()) watchWindow(win); }, void 0);
     safeCall(() => this._register(onDidRegisterWindow(({ window: win }) => watchWindow(win))), void 0);
-    for (const ev of ["onDidChangeFocusedSession", "onDidChangeFocusedWidget", "onDidChangeWidgetVisibility", "onDidAddWidget"]) {
-      safeCall(() => this._register(chatWidgetService[ev](() => this._schedule())), void 0);
+    safeCall(() => {
+      for (const w of chatWidgetService.getAllWidgets?.() ?? []) this._bindWidget(w);
+    }, void 0);
+    safeCall(() => this._register(chatWidgetService.onDidAddWidget((w) => {
+      this._bindWidget(w);
+      this._schedule(true);
+    })), void 0);
+    for (const ev of ["onDidSubmitRequest", "onDidDisposeSession", "onDidCreateModel"]) {
+      safeCall(() => this._register(chatService?.[ev]?.(() => {
+        void this._refreshBridgeTasks(true);
+        this._schedule(true);
+      })), void 0);
     }
     // Re-render at the new native size when the window moves to a monitor with another DPI.
     const watchDpr = () => {
@@ -447,45 +525,184 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     watchDpr();
     this._register(toDisposable(() => this._dprDispose?.()));
     // Fallback for state changes that do not raise an event (cheap: cached keys).
-    const interval = mainWindow.setInterval(() => this._schedule(), 1e3);
+    const interval = mainWindow.setInterval(() => {
+      void this._refreshBridgeTasks(false);
+      this._schedule();
+    }, 1e3);
     this._register(toDisposable(() => mainWindow.clearInterval(interval)));
     this._register(toDisposable(() => {
       if (this._timer !== void 0) mainWindow.clearTimeout(this._timer);
       if (this._lastKey !== "none") this._apply(void 0);
     }));
-    this._schedule();
+    void this._refreshBridgeTasks(true);
+    this._schedule(true);
   }
   static {
     this.ID = "workbench.contrib.opencodeChatTaskbarBadge";
   }
-  _schedule() {
+  _bindWidget(w) {
+    if (!w || this._boundWidgets.has(w)) return;
+    this._boundWidgets.add(w);
+    for (const ev of ["onDidChangeViewModel", "onDidShow", "onDidHide", "onDidFocus"]) {
+      safeCall(() => {
+        if (typeof w[ev] === "function") {
+          this._register(w[ev](() => this._schedule(true)));
+        }
+      }, void 0);
+    }
+  }
+  _bindChatModel(resource) {
+    if (!resource || !this._chatService) return;
+    const m = safeCall(() => this._chatService.getSession(resource), void 0);
+    if (!m || this._boundModels.has(m)) return;
+    this._boundModels.add(m);
+    safeCall(() => {
+      if (typeof m.onDidChange === "function") {
+        this._register(m.onDidChange(() => this._schedule(true)));
+      }
+    }, void 0);
+  }
+  _isWindowInForeground(doc) {
+    if (!doc || safeCall(() => doc.visibilityState === "hidden", true)) return false;
+    if (safeCall(() => doc.hasFocus(), false)) return true;
+    const win = doc.defaultView;
+    return Boolean(win && this._focusedWindows.has(win));
+  }
+  _isWidgetActuallyVisible(widget) {
+    if (!widget || !safeCall(() => widget.visible, false)) return false;
+    const dom = widget.domNode;
+    if (!dom || !dom.isConnected) return false;
+    return safeCall(() => dom.getClientRects().length > 0, false);
+  }
+  _isConversationVisibleInForeground(key) {
+    if (!key) return false;
+    for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
+      if (!this._isWidgetActuallyVisible(widget)) continue;
+      const doc = safeCall(() => widget.domNode?.ownerDocument, void 0);
+      if (!this._isWindowInForeground(doc)) continue;
+      const res = safeCall(() => widget.viewModel?.sessionResource, void 0);
+      if (res && sessionKey({ resource: res }) === key) return true;
+    }
+    return false;
+  }
+  _taskMatchesSession(task, key, chatModel) {
+    if (!task || typeof task !== "object") return false;
+    if (task.chatSessionKey && task.chatSessionKey === key) return true;
+    if (Array.isArray(task.chatRequestIds) && task.chatRequestIds.length && chatModel) {
+      const reqs = safeCall(() => chatModel.getRequests?.(), []) ?? [];
+      for (const req of reqs) {
+        if (req?.id && task.chatRequestIds.includes(req.id)) return true;
+      }
+    }
+    return false;
+  }
+  _isBridgeAwaitingForSession(key, chatModel) {
+    const tasks = this._bridgeSnapshot?.tasks;
+    if (!Array.isArray(tasks) || !tasks.length) return false;
+    for (const task of tasks) {
+      if (task?.id && String(task.id).startsWith("live:")) continue;
+      const awaiting = task?.state === "awaiting_user" || (Array.isArray(task?.questions) && task.questions.some((q) => q?.status === "pending"));
+      if (!awaiting) continue;
+      if (this._taskMatchesSession(task, key, chatModel)) return true;
+    }
+    return false;
+  }
+  _matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive) {
+    const tasks = this._bridgeSnapshot?.tasks;
+    if (!Array.isArray(tasks) || !tasks.length) return void 0;
+    const realTasks = tasks.filter((t) => t && !String(t.id || "").startsWith("live:") && Array.isArray(t.todos) && t.todos.length > 0);
+    if (!realTasks.length) return void 0;
+    if (requestId) {
+      const exact = realTasks.find((t) => Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId));
+      if (exact) return exact;
+    }
+    if (sessKey && isLatestActive) {
+      const bySess = realTasks.find((t) => t.chatSessionKey === sessKey && (t.state === "running" || t.state === "awaiting_user" || t.todos.some((td) => td?.status === "in_progress" || td?.status === "pending")));
+      if (bySess) return bySess;
+    }
+    if (isLatestActive && agentLabel) {
+      const normAgent = String(agentLabel).trim();
+      if (normAgent) {
+        const byDutyActor = realTasks.find((t) => (t.state === "running" || t.state === "awaiting_user") && (t.assistantSource?.displayName === normAgent || t.actor?.displayName === normAgent || t.source?.label === normAgent));
+        if (byDutyActor) return byDutyActor;
+      }
+    }
+    return void 0;
+  }
+  async _refreshBridgeTasks(force) {
+    if (this._bridgeInFlight || !this._commandService) return;
+    const now = Date.now();
+    const hasActive = safeCall(() => this._agentSessionsService.model.sessions.some((s) => s.status === STATUS_IN_PROGRESS || s.status === STATUS_NEEDS_INPUT), false);
+    const minGap = force ? 120 : hasActive ? 800 : 2500;
+    if (now - this._lastBridgeFetchAt < minGap) return;
+    this._bridgeInFlight = true;
+    this._lastBridgeFetchAt = now;
+    try {
+      const snap = await this._commandService.executeCommand("opencode.bridge.getStatus");
+      if (snap && typeof snap === "object" && Array.isArray(snap.tasks)) {
+        this._bridgeSnapshot = snap;
+        globalThis.__ocBridgeStatusSnapshot = snap;
+        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}`).join("|");
+        if (digest !== this._lastBridgeDigest) {
+          this._lastBridgeDigest = digest;
+          for (const fn of [...BRIDGE_TASK_LISTENERS]) safeCall(() => fn(), void 0);
+          this._schedule(true);
+        }
+      }
+    } catch {} finally {
+      this._bridgeInFlight = false;
+    }
+  }
+  _schedule(immediate = false) {
+    if (immediate) {
+      if (this._timer !== void 0) {
+        mainWindow.clearTimeout(this._timer);
+        this._timer = void 0;
+      }
+      this._timer = mainWindow.setTimeout(() => {
+        this._timer = void 0;
+        this._update();
+      }, 0);
+      return;
+    }
     if (this._timer !== void 0) return;
     this._timer = mainWindow.setTimeout(() => {
       this._timer = void 0;
       this._update();
-    }, 150);
+    }, 120);
   }
   // Red/green conversations the user is looking at right now count as seen.
   _markSeen() {
     let changed = false;
     for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
       const resource = safeCall(() => widget.viewModel?.sessionResource, void 0);
-      if (!resource || !safeCall(() => widget.visible, false)) continue;
-      const doc = safeCall(() => widget.domNode.ownerDocument, void 0);
-      if (!doc || !safeCall(() => doc.hasFocus() && doc.visibilityState !== "hidden", false)) continue;
+      if (!resource || !this._isWidgetActuallyVisible(widget)) continue;
+      const doc = safeCall(() => widget.domNode?.ownerDocument, void 0);
+      if (!this._isWindowInForeground(doc)) continue;
       const session = safeCall(() => this._agentSessionsService.getSession(resource), void 0);
       if (!session) continue;
-      const color = sessionStateColor(session, this._tracker);
-      if (color !== "red" && color !== "green") continue;
+      this._bindChatModel(resource);
       const key = sessionKey(session);
       if (!key) continue;
-      SEEN.set(key, seenSignature(session));
-      if (color === "green") safeCall(() => session.setRead(true), void 0);
-      changed = true;
+      const color = sessionStateColor(session, this._tracker);
+      if (color === "red" || color === "green" || session.status === STATUS_FAILED || session.status === STATUS_COMPLETED) {
+        const sig = seenSignature(session);
+        if (SEEN.get(key) !== sig) {
+          SEEN.set(key, sig);
+          changed = true;
+        }
+        if (session.status === STATUS_COMPLETED && !safeCall(() => session.isRead(), true)) {
+          safeCall(() => session.setRead(true), void 0);
+          changed = true;
+        }
+      }
     }
     return changed;
   }
   _update() {
+    safeCall(() => {
+      for (const s of this._agentSessionsService.model.sessions) this._bindChatModel(s.resource);
+    }, void 0);
     this._markSeen();
     const colorsKey = safeCall(() => this._agentSessionsService.model.sessions.map((s) => `${sessionKey(s)}=${sessionStateColor(s, this._tracker) ?? ""}:${s.status ?? ""}`).join(";"), "");
     if (colorsKey !== lastColorsKey) {
@@ -526,7 +743,9 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
 OpenCodeChatTaskbarBadge = __decorateClass([
   __decorateParam(0, IAgentSessionsService),
   __decorateParam(1, INativeHostService),
-  __decorateParam(2, IChatWidgetService)
+  __decorateParam(2, IChatWidgetService),
+  __decorateParam(3, IChatService),
+  __decorateParam(4, ICommandService)
 ], OpenCodeChatTaskbarBadge);
 
 registerWorkbenchContribution2(OpenCodeChatTaskbarBadge.ID, OpenCodeChatTaskbarBadge, WorkbenchPhase.Eventually);

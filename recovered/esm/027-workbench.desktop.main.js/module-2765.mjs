@@ -165,12 +165,27 @@ const OC_SESSION_CFG_MIGRATED_KEY = "opencode.chat.sessionConfig.migrated.v1";
 let ocCfgMapCache;
 let ocPersonaStateCache;
 const ocCfgEnv = {};
+const ocSessionControlHosts = /* @__PURE__ */ new Set();
+let ocRefreshControlsPending = false;
+function ocScheduleRefreshAllControls(skipHost) {
+  if (ocRefreshControlsPending) return;
+  ocRefreshControlsPending = true;
+  queueMicrotask(() => {
+    ocRefreshControlsPending = false;
+    for (const h of [...ocSessionControlHosts]) {
+      if (h === skipHost) continue;
+      try { h.ocRefreshWorkspaceUi?.(true); } catch {}
+    }
+  });
+}
 function ocCfgBind(services) {
   for (const [k, v] of Object.entries(services || {})) if (v && !ocCfgEnv[k]) ocCfgEnv[k] = v;
 }
 function ocCfgBindAccessor(accessor) {
   try {
-    ocCfgBind({ storage: accessor.get(IStorageService), configuration: accessor.get(IConfigurationService), chatService: accessor.get(IChatService), contextService: accessor.get(IWorkspaceContextService), commandService: accessor.get(ICommandService) });
+    let chatWidgetService;
+    try { chatWidgetService = accessor.get(IChatWidgetService); } catch {}
+    ocCfgBind({ storage: accessor.get(IStorageService), configuration: accessor.get(IConfigurationService), chatService: accessor.get(IChatService), contextService: accessor.get(IWorkspaceContextService), commandService: accessor.get(ICommandService), chatWidgetService });
   } catch {}
 }
 function ocCfgMap(storage) {
@@ -191,6 +206,7 @@ function ocStoreSessionCfg(storage, resource, cfg) {
   if (keys.length > 3e3) keys.sort((a, b) => (map[a].updated || 0) - (map[b].updated || 0)).slice(0, keys.length - 3e3).forEach((k) => delete map[k]);
   ocCfgMapCache = map;
   storage.store(OC_SESSION_CFG_KEY, JSON.stringify(map), -1 /* APPLICATION */, 1 /* MACHINE */);
+  ocScheduleRefreshAllControls();
 }
 // 对话里的请求数：>0 = 已开始的对话；0 = 新对话（编辑的是外部配置）；-1 = 未加载（当作未知）
 function ocSessionRequestCount(chatService, resource) {
@@ -229,12 +245,13 @@ function ocDraftWorkspaceIsSet(storage) {
 }
 function ocSetDraftWorkspace(storage, entry) {
   if (!storage) return;
-  if (!entry) { storage.remove?.(OC_DRAFT_WS_KEY, -1 /* APPLICATION */); return; }
+  if (!entry) { storage.remove?.(OC_DRAFT_WS_KEY, -1 /* APPLICATION */); ocScheduleRefreshAllControls(); return; }
   storage.store(OC_DRAFT_WS_KEY, JSON.stringify({ kind: entry.kind, path: entry.path || "", name: entry.name || "" }), -1 /* APPLICATION */, 1 /* MACHINE */);
   if (entry.kind === "folder" && entry.path) {
     const recent = [entry, ...ocRecentWorkspaces(storage).filter((r) => r.path.toLowerCase() !== entry.path.toLowerCase())].slice(0, 12).map((r) => ({ kind: "folder", path: r.path, name: r.name || ocWsBasename(r.path) }));
     storage.store(OC_RECENT_WS_KEY, JSON.stringify(recent), -1 /* APPLICATION */, 1 /* MACHINE */);
   }
+  ocScheduleRefreshAllControls();
 }
 // 对话的工作区：已开始的对话用自己固定的（没有就把外部的固定进去）；新对话显示 / 编辑外部的
 function ocFreezeSessionWorkspace(storage, contextService, resource) {
@@ -284,7 +301,7 @@ globalThis.__ocSessionPermission = (resource) => {
   return void 0;
 };
 function ocToResource(arg) {
-  if (!arg) return ocActiveChatViewPane?.widget?.viewModel?.sessionResource;
+  if (!arg) return ocCfgEnv.chatWidgetService?.lastFocusedWidget?.viewModel?.sessionResource ?? ocActiveChatViewPane?.widget?.viewModel?.sessionResource;
   if (typeof arg === "string") return URI.parse(arg);
   return arg.sessionResource ?? arg;
 }
@@ -418,7 +435,7 @@ async function ocWebMenuCapture(pane, which) {
   return got || [];
 }
 CommandsRegistry.registerCommand("opencode.chat.webMenu", async (_accessor, arg) => {
-  const pane = ocActiveChatViewPane;
+  const pane = ocActiveChatViewPane ?? [...ocSessionControlHosts][0];
   if (!pane) throw new Error("\u7535\u8111\u4e0a\u7684\u804a\u5929\u89c6\u56fe\u8fd8\u6ca1\u6709\u6253\u5f00\u3002");
   const which = String(arg?.which || "permission");
   if (arg?.action === "run") {
@@ -696,10 +713,12 @@ var ChatViewPane = class extends ViewPane {
     // OpenCode: 对话列表常驻 + 每个对话的工作区
     this.ocSessionsCollapsed = this.storageService.getBoolean(OC_SESSIONS_COLLAPSED_KEY, -1 /* APPLICATION */, false);
     ocActiveChatViewPane = this;
+    ocSessionControlHosts.add(this);
+    this._register(toDisposable(() => ocSessionControlHosts.delete(this)));
     // OpenCode ws-groups: 给对话列表分组用
     globalThis.__ocSessionWorkspace = (resource) => { try { return ocGetSessionWorkspace(this.storageService, resource); } catch { return void 0; } };
     globalThis.__ocCurrentWorkspace = () => { try { return ocDraftWorkspace(this.storageService, this.workspaceContextService); } catch { return void 0; } };
-    ocCfgBind({ storage: this.storageService, configuration: this.configurationService, chatService: this.chatService, contextService: this.workspaceContextService, commandService: this.commandService });
+    ocCfgBind({ storage: this.storageService, configuration: this.configurationService, chatService: this.chatService, contextService: this.workspaceContextService, commandService: this.commandService, chatWidgetService: this.chatWidgetService });
     globalThis.__ocSessionWorkspaceLabel = (resource) => { try { return ocWsLabel(ocGetSessionWorkspace(this.storageService, resource)); } catch { return ""; } };
     this.sessionsViewerSashDisposables = this._register(new MutableDisposable());
     //#region Layout
@@ -1075,7 +1094,7 @@ var ChatViewPane = class extends ViewPane {
         }
       }));
       this._voiceBarDisposables.add(CommandsRegistry.registerCommand("_chat.voice.getCurrentSession", (_accessor) => {
-        return this._widget?.viewModel?.sessionResource?.toString();
+        return (this.chatWidgetService?.lastFocusedWidget ?? this._widget)?.viewModel?.sessionResource?.toString();
       }));
       this._voiceBarDisposables.add(CommandsRegistry.registerCommand("_chat.voice.selectModel", (_accessor, requestedModel) => {
         const widget = this._getVoiceActionWidget();
@@ -1896,7 +1915,7 @@ var ChatViewPane = class extends ViewPane {
     if (chip.parentElement !== box || perm.parentElement !== box || persona && persona.parentElement !== box) box.append(chip, perm, ...persona ? [persona] : []);
     return true;
   }
-  ocRefreshWorkspaceUi() {
+  ocRefreshWorkspaceUi(fromSync = false) {
     const chip = this.ocWorkspaceChip;
     if (chip) {
       const res = this._widget?.viewModel?.sessionResource;
@@ -1915,6 +1934,7 @@ var ChatViewPane = class extends ViewPane {
     }
     try { this.ocRefreshPermissionUi(); this.ocRefreshPersonaUi(); } catch {}
     try { this.sessionsControl?.refresh(); } catch {}
+    if (!fromSync) ocScheduleRefreshAllControls(this);
   }
   // session-cfg-20261127: 「人设」按钮
   async ocLoadPersonaState(tries = 0) {
@@ -2827,4 +2847,118 @@ ChatViewPane = __decorateClass([
   __decorateParam(34, IAgentHostEnablementService),
   __decorateParam(35, IAccessibilityService)
 ], ChatViewPane);
-export { ChatViewPane };
+function createOpenCodeEditorOverflowDomNode(owner, parent) {
+  try {
+    const layoutService = owner.instantiationService.invokeFunction((accessor) => accessor.get(IWorkbenchLayoutService));
+    const node = layoutService.getContainer(getWindow(parent)).appendChild($(".chat-editor-overflow.monaco-editor"));
+    owner._register(toDisposable(() => node.remove()));
+    return node;
+  } catch {
+    return void 0;
+  }
+}
+function installOpenCodeChatSessionControls(owner, widget, container) {
+  if (!owner || !widget || !container) return void 0;
+  const services = owner.instantiationService.invokeFunction((accessor) => {
+    let agentSessionsService, chatWidgetService, logService;
+    try { agentSessionsService = accessor.get(IAgentSessionsService); } catch {}
+    try { chatWidgetService = accessor.get(IChatWidgetService); } catch {}
+    try { logService = accessor.get(ILogService); } catch {}
+    return {
+      storageService: accessor.get(IStorageService),
+      configurationService: accessor.get(IConfigurationService),
+      chatService: accessor.get(IChatService),
+      commandService: accessor.get(ICommandService),
+      contextMenuService: accessor.get(IContextMenuService),
+      notificationService: accessor.get(INotificationService),
+      workspaceContextService: accessor.get(IWorkspaceContextService),
+      agentSessionsService,
+      chatWidgetService,
+      logService
+    };
+  });
+  ocEnsureStyles(container.ownerDocument);
+  ocCfgBind({
+    storage: services.storageService,
+    configuration: services.configurationService,
+    chatService: services.chatService,
+    contextService: services.workspaceContextService,
+    commandService: services.commandService,
+    chatWidgetService: services.chatWidgetService
+  });
+  globalThis.__ocSessionWorkspace ??= (resource) => { try { return ocGetSessionWorkspace(services.storageService, resource); } catch { return void 0; } };
+  globalThis.__ocCurrentWorkspace ??= () => { try { return ocDraftWorkspace(services.storageService, services.workspaceContextService); } catch { return void 0; } };
+  globalThis.__ocSessionWorkspaceLabel ??= (resource) => { try { return ocWsLabel(ocGetSessionWorkspace(services.storageService, resource)); } catch { return ""; } };
+  const ctrl = Object.assign(Object.create(ChatViewPane.prototype), {
+    _widget: widget,
+    element: container,
+    ocChatControlsContainer: container,
+    instantiationService: owner.instantiationService,
+    ...services,
+    _register: (d) => owner._register(d)
+  });
+  ocSessionControlHosts.add(ctrl);
+  owner._register(toDisposable(() => ocSessionControlHosts.delete(ctrl)));
+  const ocPerm = ctrl.ocPermissionButton = $("a.oc-sessions-permission");
+  ocPerm.setAttribute("role", "button");
+  ocPerm.setAttribute("aria-haspopup", "menu");
+  ocPerm.tabIndex = 0;
+  const ocOpenPerm = (e) => { EventHelper.stop(e, true); ctrl.ocShowPermissionMenu(ocPerm); };
+  owner._register(addDisposableListener(ocPerm, EventType.CLICK, ocOpenPerm));
+  owner._register(addDisposableListener(ocPerm, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocOpenPerm(e); }));
+  const ocPersona = ctrl.ocPersonaButton = $("a.oc-sessions-permission.oc-sessions-persona");
+  ocPersona.setAttribute("role", "button");
+  ocPersona.setAttribute("aria-haspopup", "menu");
+  ocPersona.tabIndex = 0;
+  const ocPersonaOpen = (e) => { EventHelper.stop(e, true); void ctrl.ocShowPersonaMenu(ocPersona); };
+  owner._register(addDisposableListener(ocPersona, EventType.CLICK, ocPersonaOpen));
+  owner._register(addDisposableListener(ocPersona, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocPersonaOpen(e); }));
+  owner._register(addDisposableListener(ocPersona, EventType.MOUSE_ENTER, () => ctrl.ocRefreshPersonaUi()));
+  const ocChip = ctrl.ocWorkspaceChip = $("a.oc-session-workspace-chip");
+  ocChip.setAttribute("role", "button");
+  ocChip.setAttribute("aria-haspopup", "menu");
+  ocChip.tabIndex = 0;
+  const ocPick = (e) => { EventHelper.stop(e, true); void ctrl.ocShowWorkspaceMenu(ocChip); };
+  owner._register(addDisposableListener(ocChip, EventType.CLICK, ocPick));
+  owner._register(addDisposableListener(ocChip, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocPick(e); }));
+  ctrl.ocRefreshWorkspaceUi(true);
+  void ctrl.ocLoadPersonaState(10);
+  ctrl.ocScheduleSessionCfgMigration(0);
+  owner._register(services.configurationService.onDidChangeConfiguration((e) => {
+    if (e.affectsConfiguration(OC_PERMISSION_MODE_SETTING) || e.affectsConfiguration(OC_MCP_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_CATEGORY_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_TOOL_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_SANDBOX_SETTING)) {
+      ctrl.ocRefreshPermissionUi();
+    }
+  }));
+  try {
+    if (typeof services.chatService.onDidSubmitRequest === "function") {
+      owner._register(services.chatService.onDidSubmitRequest((e) => {
+        try {
+          const res = e?.chatSessionResource;
+          if (!res) return;
+          ocFreezeSession(res, void 0);
+          const cur = widget.viewModel?.sessionResource;
+          if (cur && ocSessionKey(cur) === ocSessionKey(res)) ctrl.ocRefreshWorkspaceUi(true);
+        } catch {}
+      }));
+    }
+  } catch {}
+  if (!ctrl.ocMountInputChips()) {
+    const win = getWindow(container);
+    let tries = 0;
+    const retry = () => {
+      if (ctrl.ocMountInputChips()) {
+        ctrl.ocRefreshWorkspaceUi(true);
+      } else if (++tries < 20) {
+        handle = win.setTimeout(retry, 250);
+      }
+    };
+    let handle = win.setTimeout(retry, 0);
+    owner._register(toDisposable(() => win.clearTimeout(handle)));
+  }
+  owner._register(widget.onDidChangeViewModel(() => {
+    ctrl.ocMountInputChips();
+    ctrl.ocRefreshWorkspaceUi(true);
+  }));
+  return ctrl;
+}
+export { ChatViewPane, createOpenCodeEditorOverflowDomNode, installOpenCodeChatSessionControls };

@@ -1028,6 +1028,7 @@ var BridgeTaskStore = class {
       ...disconnectedAt ? { disconnectedAt } : {},
       originKind: task.owner.startsWith("native-chat:") ? "chat" : "bridge",
       ...this.chatRequestIdsFor(task) ? { chatRequestIds: this.chatRequestIdsFor(task) } : {},
+      ...task.owner.startsWith("native-chat:") ? { chatSessionKey: task.owner.slice("native-chat:".length) } : task.dutyChatSessionKey ? { chatSessionKey: task.dutyChatSessionKey } : {},
       ...task.overview ? { overview: { ...task.overview } } : {},
       ...task.overviewSessionId ? { overviewSessionTag: task.overviewSessionId.slice(0, 8).toUpperCase() } : {},
       ...task.createdAt !== void 0 ? { createdAt: task.createdAt } : {},
@@ -1227,8 +1228,31 @@ var BridgeTaskStore = class {
     }
     return true;
   }
+  bindDutyChat(taskId, liveChat) {
+    const task = typeof taskId === "string" ? this.tasks.get(taskId) : void 0;
+    if (!task || !liveChat) return false;
+    let changed = false;
+    const sessKey = typeof liveChat.chatSessionKey === "string" ? liveChat.chatSessionKey.trim() : "";
+    if (sessKey && task.dutyChatSessionKey !== sessKey) {
+      task.dutyChatSessionKey = sessKey;
+      changed = true;
+    }
+    const reqId = typeof liveChat.requestId === "string" ? liveChat.requestId.trim() : "";
+    if (reqId) {
+      const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];
+      if (!ids.includes(reqId)) {
+        task.chatRequestIds = [...ids, reqId].slice(-64);
+        changed = true;
+      }
+    }
+    if (changed) this.persist();
+    return changed;
+  }
   chatRequestIdsFor(task) {
-    if (!task.owner.startsWith("native-chat:")) return void 0;
+    if (!task.owner.startsWith("native-chat:")) {
+      const dutyIds = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];
+      return dutyIds.length ? [...new Set(dutyIds)].slice(-128) : void 0;
+    }
     const ids = [...Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [], ...this.ownerChatRequests?.get(task.owner) ?? []];
     return ids.length ? [...new Set(ids)].slice(-128) : void 0;
   }

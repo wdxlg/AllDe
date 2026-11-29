@@ -2091,8 +2091,11 @@ var ChatWidget = class extends Disposable {
         this.renderChatSuggestNextWidget();
         // OpenCode: only count as read when the window is in front; otherwise stay green until the
         // user brings the window forward on this conversation (opencode-chat-taskbar-badge.mjs).
-        if (this.visible && this.viewModel?.sessionResource && getWindow(this.domNode).document.hasFocus()) {
-          this.agentSessionsService.getSession(this.viewModel.sessionResource)?.setRead(true);
+        if (this.visible && this.viewModel?.sessionResource && getWindow(this.domNode).document.visibilityState !== "hidden") {
+          if (getWindow(this.domNode).document.hasFocus()) {
+            this.agentSessionsService.getSession(this.viewModel.sessionResource)?.setRead(true);
+          }
+          globalThis.__ocRefreshSessionStateColors?.();
         }
       }
     }));

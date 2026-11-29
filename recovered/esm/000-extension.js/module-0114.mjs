@@ -638,19 +638,36 @@ var BridgeManager = class {
         const ownerId = liveChat?.chatTaskOwnerId || "native-chat";
         const taskId = typeof liveChat?.getChatTaskId === "function" ? liveChat.getChatTaskId() : "";
         const input = { ...(args || {}), ...(taskId && !args?.task_id ? { task_id: taskId } : {}) };
+        const toMcpCallResult = (res) => {
+          if (!res) return void 0;
+          if (Array.isArray(res.content)) return res;
+          const text = String(res.text ?? "");
+          const isError = res.isError === true;
+          const status = res.structuredContent?.status ?? res.status ?? (isError ? "cancelled" : "answered");
+          return {
+            content: [{ type: "text", text }],
+            structuredContent: {
+              ...(res.structuredContent && typeof res.structuredContent === "object" ? res.structuredContent : {}),
+              status,
+              text,
+              ...(Array.isArray(res.structured) ? { answers: res.structured } : {})
+            },
+            ...(isError ? { isError: true } : {})
+          };
+        };
         if (this.isFullAutoPermissionMode(ownerId)) {
-          return this.answerWithRecommendedOptions(input, ownerId);
+          return toMcpCallResult(this.answerWithRecommendedOptions(input));
         }
         if (liveChat?.toolInvocationToken) {
           const inlineResult = await this.askInNativeChatInline(input, liveChat.toolInvocationToken, signal);
-          if (inlineResult !== void 0) return inlineResult;
+          if (inlineResult !== void 0) return toMcpCallResult(inlineResult);
         }
-        return this.askInNativeChat({
-          args: input,
-          chatTaskOwnerId: ownerId,
-          signal,
-          toolInvocationToken: liveChat?.toolInvocationToken
-        });
+        const withRecommendedId = (item) => {
+          const marked = item && item.recommended_option_id === void 0 && Array.isArray(item.options) ? item.options.find((option) => option?.recommended === true && option.id !== void 0) : void 0;
+          return marked ? { ...item, recommended_option_id: marked.id } : item;
+        };
+        const normalized = Array.isArray(input.questions) ? { ...input, questions: input.questions.map(withRecommendedId) } : withRecommendedId(input);
+        return toMcpCallResult(await this.askInNativeChat(normalized, ownerId, signal));
       };
     try { // hark-ai-hidden-20261127: 资源管理器右键「对 AI 隐藏 / 取消隐藏」，被隐藏的文件和文件夹变灰，AI 的文件工具看不到也改不了
       const HKEY = "opencode.ai.hiddenPaths";
@@ -823,7 +840,7 @@ var BridgeManager = class {
     const record = `全自动：已自动采用推荐项作答 ${source.length} 题`;
     this.output.appendLine(`[native-chat] ${record}\n${lines.join("\n")}`);
     void vscode9.window.showInformationMessage(`OpenCode ${record}（${structured.map((item) => item.custom ?? item.labels.join("、")).join("；").slice(0, 160)}）`);
-    return { text: `${record}（用户开启了「全自动」，不等待用户作答；用户之后会查看）：\n${lines.join("\n")}\n\nanswers_json: ${JSON.stringify(structured)}\n\n继续执行，不要就同一问题再次提问。`, isError: false };
+    return { text: `${record}（用户开启了「全自动」，不等待用户作答；用户之后会查看）：\n${lines.join("\n")}\n\nanswers_json: ${JSON.stringify(structured)}\n\n继续执行，不要就同一问题再次提问。`, isError: false, status: "answered", structured };
   }
   /** Native Chat: ask inside the conversation with the built-in question carousel. Returns
    * undefined when the carousel is unavailable so the caller falls back to the task-board path. */
@@ -876,7 +893,7 @@ var BridgeManager = class {
     try {
       result = await vscode9.lm.invokeTool("vscode_askQuestions", { input: { questions: plans.map((plan) => plan.carousel) }, toolInvocationToken }, cts.token);
     } catch (error2) {
-      if (signal?.aborted || cts.token.isCancellationRequested) return { text: "提问已取消：本次回复被停止，用户没有作答。", isError: true };
+      if (signal?.aborted || cts.token.isCancellationRequested) return { text: "提问已取消：本次回复被停止，用户没有作答。", isError: true, status: "cancelled" };
       this.output.appendLine(`[native-chat] inline ask unavailable, falling back to task board: ${error2 instanceof Error ? error2.message : String(error2)}`);
       return void 0;
     } finally {
@@ -885,7 +902,7 @@ var BridgeManager = class {
     }
     const raw = (result?.content ?? []).map((part) => typeof part?.value === "string" ? part.value : "").join("");
     let answers = {};
-    try { answers = JSON.parse(raw)?.answers ?? {}; } catch { return { text: `用户已在对话内作答：${raw}`, isError: false }; }
+    try { answers = JSON.parse(raw)?.answers ?? {}; } catch { return { text: `用户已在对话内作答：${raw}`, isError: false, status: "answered" }; }
     const lines = [];
     const structured = [];
     let answered = 0;
@@ -905,7 +922,7 @@ var BridgeManager = class {
     });
     const header = answered === 0 ? "用户没有回答这些问题（全部跳过）。不要再追问同一问题；按最稳妥的方式继续，或在最终回复里说明需要用户补充什么。"
       : answered < plans.length ? `用户已在对话内回答 ${answered}/${plans.length} 题，其余跳过：` : "用户已在对话内回答：";
-    return { text: `${header}\n${lines.join("\n")}\n\nanswers_json: ${JSON.stringify(structured)}`, isError: false };
+    return { text: `${header}\n${lines.join("\n")}\n\nanswers_json: ${JSON.stringify(structured)}`, isError: false, status: answered === 0 ? "skipped" : "answered", structured };
   }
   /** Native Chat: register the question(s) on the task card, ask them right away in the editor
    * (quick pick per question), and keep the tool call open until every answer is in. Answers given
@@ -913,7 +930,8 @@ var BridgeManager = class {
   async askInNativeChat(args, ownerId, signal) {
     const toText = (result) => ({
       text: result.content.filter((block) => block.type === "text").map((block) => block.text).join("\n"),
-      isError: result.isError === true
+      isError: result.isError === true,
+      structuredContent: result.structuredContent
     });
     const context = { signal, commandOwnerId: ownerId, taskOwnerId: ownerId };
     const submitted = await this.dispatcher.dispatch("bridge_ask_user", { ...args, wait_seconds: 0 }, context);
