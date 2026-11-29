@@ -494,6 +494,9 @@ var ModelPickerWidget = class extends Disposable {
         ".oc-mp-row:hover{background-color:var(--vscode-list-hoverBackground,rgba(128,128,128,.18));color:var(--vscode-list-hoverForeground,inherit)}",
         ".oc-mp-row.selected{background-color:var(--vscode-list-inactiveSelectionBackground,rgba(128,128,128,.22));color:var(--vscode-list-inactiveSelectionForeground,inherit)}",
         ".oc-mp-row.selected .oc-mp-name{font-weight:600}",
+        ".oc-mp-row.oc-mp-gone{opacity:.78}",
+        ".oc-mp-gone-tag{margin-left:auto;padding:0 5px;border-radius:3px;font-size:11px;line-height:16px;color:var(--vscode-errorForeground,#f14c4c);background:color-mix(in srgb,var(--vscode-errorForeground,#f14c4c) 14%,transparent)}",
+        ".model-picker-split.oc-model-gone .chat-input-picker-label{color:var(--vscode-problemsWarningIcon-foreground,var(--vscode-errorForeground,#cca700))}",
         ".oc-mp-row.focused{background-color:var(--vscode-menu-selectionBackground,var(--vscode-list-activeSelectionBackground,#04395e));color:var(--vscode-menu-selectionForeground,var(--vscode-list-activeSelectionForeground,#ffffff))}",
         ".oc-mp-empty{padding:12px 14px;white-space:normal;color:var(--vscode-descriptionForeground,#9d9d9d)}",
         ".oc-mp-foot{flex:none;display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;background-color:inherit;border-top:1px solid var(--vscode-menu-separatorBackground,var(--vscode-widget-border,rgba(128,128,128,.25)));cursor:pointer;color:inherit}",
@@ -518,6 +521,10 @@ var ModelPickerWidget = class extends Disposable {
     const groupMap = buildModelToProviderGroupMap(this._languageModelsService);
     const vendorNames = new Map(this._languageModelsService.getVendors().map((v) => [v.vendor, v.displayName]));
     const groups = new Map();
+    const selectedGone = this._selectedModel && !models.some((m) => m.identifier === this._selectedModel.identifier) ? this._selectedModel : void 0;
+    if (selectedGone) {
+      groups.set("\u5F53\u524D\u5BF9\u8BDD\u539F\u6A21\u578B\uFF08\u5DF2\u4E0D\u53EF\u7528\uFF09", [selectedGone]);
+    }
     for (const model of models) {
       const entry = groupMap.get(model.identifier);
       const vendorName = vendorNames.get(model.metadata.vendor);
@@ -567,14 +574,21 @@ var ModelPickerWidget = class extends Disposable {
       for (const model of groupModels) {
         const row = doc.createElement("div");
         const selected = model.identifier === this._selectedModel?.identifier;
-        row.className = "oc-mp-row" + (selected ? " selected" : "");
+        const isGoneRow = model === selectedGone;
+        row.className = "oc-mp-row" + (selected ? " selected" : "") + (isGoneRow ? " oc-mp-gone" : "");
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", String(selected));
-        row.title = model.metadata.tooltip || model.metadata.name;
+        row.title = isGoneRow ? `${model.metadata.name}（该模型已不存在或已下线；切换到其他模型后此项自动消失）` : (model.metadata.tooltip || model.metadata.name);
         const name = doc.createElement("span");
         name.className = "oc-mp-name";
         name.textContent = model.metadata.name;
         row.append(renderIcon(selected ? Codicon.check : Codicon.blank), name);
+        if (isGoneRow) {
+          const tag = doc.createElement("span");
+          tag.className = "oc-mp-gone-tag";
+          tag.textContent = "\u5DF2\u4E0B\u7EBF/\u4E0D\u5B58\u5728";
+          row.appendChild(tag);
+        }
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
         row.addEventListener("click", () => { close(); onSelect(model); });
         row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
@@ -743,6 +757,8 @@ var ModelPickerWidget = class extends Disposable {
       return;
     }
     const name = this._selectedModel ? getLanguageModelDisplayNameWithSubscriptionSource(this._selectedModel) : void 0;
+    const pickerModelsNow = this._getPickerModels();
+    const isSelectedGone = Boolean(this._selectedModel && !pickerModelsNow.some((m) => m.identifier === this._selectedModel.identifier) && (this._languageModelsService.hasResolvedVendor?.(this._selectedModel.metadata?.vendor ?? "opencode") !== false));
     const { reason, activating, genericNoModels, noModels: noModelsAvailable } = this._availability();
     const restrictedMode = reason === "restricted" /* Restricted */;
     const setupRequired = reason === "setupRequired" /* SetupRequired */;
@@ -750,10 +766,10 @@ var ModelPickerWidget = class extends Disposable {
     const nameChildren = [];
     const modelIcon = this._selectedModel ? this._delegate.getPresentationOptions().showModelIcon ? getCompactModelPickerIcon(this._selectedModel) : this._selectedModel.metadata.statusIcon ? getCompactCodicon(this._selectedModel.metadata.statusIcon) : void 0 : void 0;
     const compact2 = this._compact?.get() ?? false;
-    if (modelIcon && !noModelsAvailable) {
+    if (modelIcon && (!noModelsAvailable || isSelectedGone)) {
       nameChildren.push(renderIcon(modelIcon));
     }
-    const modelLabel = unavailable ? localize(12623, null) : activating ? localize(12616, null) : genericNoModels ? this._usesOpenCodeProviders() ? localize(12628, null) : localize(12624, null) : name ?? localize(12620, null);
+    const modelLabel = unavailable ? localize(12623, null) : activating ? localize(12616, null) : (genericNoModels && !name) ? (this._usesOpenCodeProviders() ? localize(12628, null) : localize(12624, null)) : name ?? localize(12620, null);
     const openCodeLabel = this._usesOpenCodeProviders(); // OpenCode: 始终显示当前所选模型名称
     const showModelLabel = !compact2 || !modelIcon || noModelsAvailable || openCodeLabel;
     if (showModelLabel) {
@@ -763,7 +779,7 @@ var ModelPickerWidget = class extends Disposable {
         labelEl.style.overflow = "hidden";
         labelEl.style.textOverflow = "ellipsis";
         labelEl.style.whiteSpace = "nowrap";
-        labelEl.title = this._selectedModel ? `${modelLabel}${this._selectedModel.metadata.detail ? " \xB7 " + this._selectedModel.metadata.detail : ""}` : modelLabel;
+        labelEl.title = this._selectedModel ? (isSelectedGone ? `${modelLabel} \xB7 该模型已不存在或已下线（点击可切换到其他模型）` : `${modelLabel}${this._selectedModel.metadata.detail ? " \xB7 " + this._selectedModel.metadata.detail : ""}`) : modelLabel;
       }
       nameChildren.push(labelEl);
     }
@@ -772,6 +788,7 @@ var ModelPickerWidget = class extends Disposable {
     }
     reset(this._nameButton, ...nameChildren);
     this._domNode.classList.toggle("icon-only", !showModelLabel);
+    this._domNode.classList.toggle("oc-model-gone", isSelectedGone);
     if (this._configButton) {
       this._configuration.renderButton(this._configButton, compact2, noModelsAvailable);
     }

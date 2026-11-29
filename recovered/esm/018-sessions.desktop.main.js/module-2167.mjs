@@ -325,7 +325,9 @@ var ModelPickerWidget = class extends Disposable {
       this._configuration.show(this._configButton, group2);
     };
     const hasOpenCodeProvider = this._usesOpenCodeProviders();
-    const models = this._getPickerModels();
+    const baseModels = this._getPickerModels();
+    const selectedGone = this._selectedModel && !baseModels.some((m) => m.identifier === this._selectedModel.identifier) ? this._selectedModel : void 0;
+    const models = selectedGone ? [selectedGone, ...baseModels] : baseModels;
     const currentModel = hasOpenCodeProvider ? models.find((model) => model.identifier === this._selectedModel?.identifier) : void 0;
     const currentChannel = currentModel ? getProviderGroupForModel(currentModel, buildModelToProviderGroupMap(this._languageModelsService), this._languageModelsService).channelLabel : void 0;
     const delegatePresentation = this._delegate.getPresentationOptions();
@@ -474,6 +476,8 @@ var ModelPickerWidget = class extends Disposable {
       return;
     }
     const name = this._selectedModel ? getLanguageModelDisplayNameWithSubscriptionSource(this._selectedModel) : void 0;
+    const pickerModelsNow = this._getPickerModels();
+    const isSelectedGone = Boolean(this._selectedModel && !pickerModelsNow.some((m) => m.identifier === this._selectedModel.identifier) && (this._languageModelsService.hasResolvedVendor?.(this._selectedModel.metadata?.vendor ?? "opencode") !== false));
     const { reason, activating, genericNoModels, noModels: noModelsAvailable } = this._availability();
     const restrictedMode = reason === "restricted" /* Restricted */;
     const setupRequired = reason === "setupRequired" /* SetupRequired */;
@@ -481,10 +485,10 @@ var ModelPickerWidget = class extends Disposable {
     const nameChildren = [];
     const modelIcon = this._selectedModel ? this._delegate.getPresentationOptions().showModelIcon ? getCompactModelPickerIcon(this._selectedModel) : this._selectedModel.metadata.statusIcon ? getCompactCodicon(this._selectedModel.metadata.statusIcon) : void 0 : void 0;
     const compact2 = this._compact?.get() ?? false;
-    if (modelIcon && !noModelsAvailable) {
+    if (modelIcon && (!noModelsAvailable || isSelectedGone)) {
       nameChildren.push(renderIcon(modelIcon));
     }
-    const modelLabel = unavailable ? localize(12623, null) : activating ? localize(12616, null) : genericNoModels ? this._usesOpenCodeProviders() ? localize(12628, null) : localize(12624, null) : name ?? localize(12620, null);
+    const modelLabel = unavailable ? localize(12623, null) : activating ? localize(12616, null) : (genericNoModels && !name) ? (this._usesOpenCodeProviders() ? localize(12628, null) : localize(12624, null)) : name ?? localize(12620, null);
     const showModelLabel = !compact2 || !modelIcon || noModelsAvailable;
     if (showModelLabel) {
       nameChildren.push($("span.chat-input-picker-label", void 0, modelLabel));

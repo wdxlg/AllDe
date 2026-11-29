@@ -1262,6 +1262,29 @@ var BridgeTaskStore = class {
     if (changed) this.persist();
     return changed;
   }
+  cancelTasksForChatRequest(requestId) {
+    const reqId = typeof requestId === "string" ? requestId.trim() : "";
+    if (!reqId) return 0;
+    let count = 0;
+    const now = this.now();
+    for (const task of this.tasks.values()) {
+      const ids = this.chatRequestIdsFor(task) || [];
+      if (!ids.includes(reqId)) continue;
+      if (task.lifecycle === "completed" || task.lifecycle === "cancelled") continue;
+      task.lifecycle = "cancelled";
+      task.interruptReason = "user_cancelled";
+      task.updatedAt = now;
+      task.revision = (task.revision || 0) + 1;
+      if (Array.isArray(task.questions)) {
+        for (const q of task.questions) {
+          if (q?.status === "pending") q.status = "cancelled";
+        }
+      }
+      count++;
+    }
+    if (count > 0) this.persist();
+    return count;
+  }
   chatRequestIdsFor(task) {
     if (!task.owner.startsWith("native-chat:")) {
       const dutyIds = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];

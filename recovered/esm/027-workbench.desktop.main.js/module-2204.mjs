@@ -1395,6 +1395,9 @@ var ChatInputPart = class extends Disposable {
    * request with, so sending is blocked.
    */
   hasNoAvailableModel() {
+    if (this._currentLanguageModel.get()) {
+      return false;
+    }
     return !this._showAutoModel() && this.getModels().length === 0;
   }
   getModelsForSessionType(sessionType) {
@@ -1471,12 +1474,14 @@ var ChatInputPart = class extends Disposable {
    */
   resolveDraftModel(draftModel, sessionTypeForValidation, validatePool) {
     let model = draftModel;
-    if (validatePool && shouldDropAgnosticDraftModel(model, this.getAllMergedModels(), sessionTypeForValidation)) {
+    const pool = this.getModelsForSessionType(sessionTypeForValidation ?? this._currentSessionType ?? this.getCurrentSessionType());
+    const vendorResolved = !model?.metadata?.vendor || (this.languageModelsService.hasResolvedVendor?.(model.metadata.vendor) ?? false);
+    if (validatePool && (shouldDropAgnosticDraftModel(model, this.getAllMergedModels(), sessionTypeForValidation) || (model && vendorResolved && !pool.some((m) => m.identifier === model.identifier)))) {
       model = void 0;
     }
     const configuredValue = this.getConfiguredModelValue();
     if (configuredValue) {
-      model = resolveConfiguredModel(configuredValue, this.getModelsForSessionType(this._currentSessionType ?? this.getCurrentSessionType()));
+      model = resolveConfiguredModel(configuredValue, pool);
     }
     return { model, changed: model?.identifier !== draftModel?.identifier };
   }
@@ -1488,6 +1493,10 @@ var ChatInputPart = class extends Disposable {
     const currentModel = this._modelSelectionController.currentModel.get();
     const pool = this.getModelsForSessionType(this._currentSessionType ?? this.getCurrentSessionType());
     if (!currentModel || pool.some((model) => model.identifier === currentModel.identifier)) {
+      return;
+    }
+    const targetType = this._currentSessionType ?? this.getCurrentSessionType();
+    if (!currentModel.metadata?.targetChatSessionType || currentModel.metadata.targetChatSessionType === targetType) {
       return;
     }
     initialize2();

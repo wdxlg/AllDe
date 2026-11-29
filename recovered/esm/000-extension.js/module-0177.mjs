@@ -2789,9 +2789,26 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
     const selectedVendor = typeof request?.model?.vendor === "string" ? request.model.vendor : void 0;
     const selectedProvider = selectedVendor ? modelProviders[selectedVendor] : void 0;
     const selectedProviderModelId = selectedProvider && typeof request.model.id === "string" && request.model.id ? request.model.id : void 0;
+    if (request?.model?._ocMissingSelectedModelId) {
+      const goneName = String(request.model._ocMissingModelName || request.model.name || request.model.id || request.model._ocMissingSelectedModelId).trim();
+      return {
+        errorDetails: { message: `模型「${goneName}」已不存在或已下线（未自动切换其他模型）。请在下方模型选择器中切换到其他可用模型后再发送。` },
+        metadata: { opencode: true, error: "MODEL_GONE" }
+      };
+    }
     let ocDutyTurn = String(selectedProviderModelId || "").includes("oc-duty:"); // watch-no-tok-20261128: 值守模型拿不到真实用量，本轮不上报/不记录/不显示任何 token 数字
     const runtimeModel = await (selectedProvider ?? modelProviders.opencode)?.resolveRuntimeModel(selectedProviderModelId, request?.modelConfiguration);
     if (runtimeModel?.providerKey === "oc-duty" || String(runtimeModel?.id || "").includes("oc-duty:")) ocDutyTurn = true;
+    if (ocDutyTurn) {
+      const dutyTargetName = String(runtimeModel?.model || String(selectedProviderModelId || "").replace(/^.*oc-duty:/, "")).trim();
+      const dutyAlive = Boolean(dutyTargetName && (globalThis.__ocDuty?.models?.() || []).some((m) => m.name === dutyTargetName));
+      if (!dutyAlive) {
+        return {
+          errorDetails: { message: `值守模型「${dutyTargetName || selectedProviderModelId}」已下线或不存在（未自动切换其他模型）。请在下方模型选择器中切换到其他可用模型后再发送。` },
+          metadata: { opencode: true, error: "DUTY_MODEL_GONE" }
+        };
+      }
+    }
     // OpenCode: 模型分组——没有符合当前强度 / 额外配置的成员，或候选全部在额度冷却中时，直接说明原因
     if (!runtimeModel && (selectedProvider ?? modelProviders.opencode)?.lastModelGroupError && selectedProviderModelId && /(^|\/)group-[^/]*::/.test(selectedProviderModelId)) {
       stream.markdown(String((selectedProvider ?? modelProviders.opencode).lastModelGroupError));
@@ -3204,6 +3221,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         chatSessionKey: String(request?.sessionResource?.toString?.() ?? request?.sessionResource ?? ""),
         requestId: typeof request?.id === "string" ? request.id : "",
         toolInvocationToken: request.toolInvocationToken,
+        isSteerRequested: () => chatContext?.yieldRequested === true,
         getChatTaskId: () => chatTaskBridge?.taskIdForOwner?.(chatTaskOwnerId) ?? chatTask?.id ?? "",
         onThinking: (thText) => {
           const t = String(thText || "").trim();
@@ -3486,6 +3504,9 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         }
       }
       if (token.isCancellationRequested) {
+        if (typeof request?.id === "string" && request.id) {
+          try { chatTaskBridge?.dispatcher?.taskStore?.cancelTasksForChatRequest?.(request.id); } catch {}
+        }
         await checkpointStore.delete(checkpointId);
         return {
           metadata: {

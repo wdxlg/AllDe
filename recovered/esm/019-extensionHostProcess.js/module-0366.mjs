@@ -771,6 +771,25 @@ var ExtHostChatAgents2 = class _ExtHostChatAgents2 extends Disposable {
     let model;
     if (request.userSelectedModelId) {
       model = await this._languageModels.getLanguageModelByIdentifier(extension, request.userSelectedModelId);
+      if (!model) {
+        const rawId = String(request.userSelectedModelId);
+        const slashIdx = rawId.indexOf("/");
+        const vendor = slashIdx > 0 ? rawId.slice(0, slashIdx) : "opencode";
+        const restId = slashIdx > 0 ? rawId.slice(slashIdx + 1) : rawId;
+        const display = restId.startsWith("oc-duty:") ? restId.slice("oc-duty:".length) : restId.includes("::") ? restId.split("::").pop() : restId;
+        return {
+          id: restId,
+          vendor,
+          family: display,
+          version: "missing",
+          name: display,
+          maxInputTokens: 0,
+          countTokens: async () => 0,
+          sendRequest: async () => { throw new Error(`模型「${display}」已不存在或已下线，请切换其他可用模型后再发送。`); },
+          _ocMissingSelectedModelId: rawId,
+          _ocMissingModelName: display
+        };
+      }
     }
     if (!model) {
       model = await this._languageModels.getDefaultLanguageModel(extension);

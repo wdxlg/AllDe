@@ -132,6 +132,14 @@ var ChatInputModelSelectionController = class extends Disposable {
     const currentModel = this._currentModel.get();
     const sessionType = this._runtime.getCurrentSessionType();
     const models = this._pool(sessionType);
+    // OpenCode keep-gone-model: 模型消失/下线时不自动切走当前对话已选定的模型，保留原显示直到用户主动切换
+    if (currentModel && !models.some((m) => m.identifier === currentModel.identifier)) {
+      const wrongTarget = Boolean(currentModel.metadata?.targetChatSessionType && currentModel.metadata.targetChatSessionType !== sessionType);
+      if (!wrongTarget) {
+        this._diagnostics.report("compatibility-check-keep-gone-model", { currentModel: currentModel.identifier, sessionType }, "info");
+        return;
+      }
+    }
     const willReset = shouldResetModelToDefault(currentModel, models, this._runtime.isModelSupportedHere, this._runtime.getAllModels(), sessionType);
     this._diagnostics.report("compatibility-check", {
       currentModel: currentModel?.identifier,
@@ -195,8 +203,16 @@ var ChatInputModelSelectionController = class extends Disposable {
     }
     const currentModel = this._currentModel.get();
     const declaredDefault = this._runtime.getDeclaredDefaultModel(models);
-    if (this._runtime.isEmpty() && this._selectionReason === "firstAvailable" /* FirstAvailable */ && declaredDefault && currentModel?.identifier !== declaredDefault.identifier) {
+    if (this._runtime.isEmpty() && this._selectionReason === "firstAvailable" /* FirstAvailable */ && declaredDefault && currentModel && models.some((m) => m.identifier === currentModel.identifier) && currentModel.identifier !== declaredDefault.identifier) {
       this._applyModel(declaredDefault, "firstAvailable" /* FirstAvailable */);
+      return;
+    }
+    if (currentModel) {
+      const liveExact = models.find((m) => m.identifier === currentModel.identifier);
+      if (liveExact && liveExact !== currentModel) {
+        this._currentModel.set(liveExact, void 0);
+      }
+      // OpenCode keep-gone-model: 当前对话已持有某个模型时，即使该模型从可用列表中消失也绝不自动切换到其它模型
       return;
     }
     if (!shouldResetOnModelListChange(currentModel?.identifier, [...models])) {
@@ -277,6 +293,11 @@ var ChatInputModelSelectionController = class extends Disposable {
     }
     this._clearPendingProgrammaticSelection();
     const pool = this._pool(sessionType);
+    const wrongTarget = Boolean(desiredModel?.metadata?.targetChatSessionType && desiredModel.metadata.targetChatSessionType !== sessionType);
+    if (desiredModel && !wrongTarget) {
+      this._applySessionRestore(desiredModel, currentModel?.identifier !== desiredModel.identifier, modelConfiguration, restoredAs, keepsAwaitedModel);
+      return;
+    }
     const match2 = findBestMatchingModel(desiredModel, pool) ?? findBestMatchingModel(currentModel, pool);
     if (match2) {
       this._applyModel(match2, restoredAs);

@@ -40,7 +40,7 @@ function safeDutyTokenEq(a, b) {
 globalThis.__ocDutyReconnectRule = () => dutyReconnectRule();
 export const CANVAS_WAIT_TOOLS = new Set(["duty_wait", "chat_wait", "bridge_wait_messages", "bridge_wait_team"]);
 /** duty-takeover-20261128: 交付方法（新任务首次说明和接班说明共用）。 */
-const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。不需要工作区工具的简单问答/问候，直接一轮用 duty_report(task_id, status="done", thinking=简短思考, text=完整回复) 交付（不要先单独调一轮 set_todos，OpenCode 会自动完结任务卡）。多步执行或调用工具期间，先用 duty_report(task_id, status="progress", thinking=当前推理分析, text=给用户看的中途说明) 实时把「思考」和「中途回复」流式显示到对话面板，不要全程静默等到最后才输出；可直接通过当前 MCP 连接调用 OpenCode 工具（对话面板会实时显示每个工具卡片），也可把多个无依赖工具合并填在 duty_report(status="done", text=本步说明, tool_calls=[{name, arguments}]) 里由 OpenCode 执行后回传。需要向用户反问/澄清或确认方案时，必须调用 OpenCode 的 bridge_ask_user（直接 MCP 调用或放进 tool_calls 均可，会在当前对话内直接弹出交互式问题卡片等待用户作答；严禁调用你外部宿主自带的 ask_user，除非是 90 步 [AUTO_STEP_RESET] 续接检查点，也严禁只输出纯文本问题后结束）。最后一轮若需收尾 set_todos(lifecycle="completed")，可与最终 text 放在同一次 duty_report(status="done") 里完成；做不了用 status="failed" 说明原因。每次 duty_report 后立即紧接调用 duty_wait。`;
+const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。不需要工作区工具的简单问答/问候，直接一轮用 duty_report(task_id, status="done", thinking=简短思考, text=完整回复) 交付（不要先单独调一轮 set_todos，OpenCode 会自动完结任务卡）。多步执行或调用工具期间，先用 duty_report(task_id, status="progress", thinking=当前推理分析, text=给用户看的中途说明) 实时把「思考」和「中途回复」流式显示到对话面板，不要全程静默等到最后才输出；可直接通过当前 MCP 连接调用 OpenCode 工具（对话面板会实时显示每个工具卡片），也可把多个无依赖工具合并填在 duty_report(status="done", text=本步说明, tool_calls=[{name, arguments}]) 里由 OpenCode 执行后回传；你随时可用 duty_report(task_id, status="check") 查询当前单是否被用户按停或发起引导。若任何工具或汇报返回 DUTY_TASK_STOPPED / DUTY_CANCELLED（用户按了停止或停止并发送），必须立即终止当前任务后续一切修改（若持有 edit-lock 先释放），不要再交付本单，直接马上调用 duty_wait 接新消息；若返回提示收到「进行引导（Steer）」（duty_steer_requested=true），请勿再展开耗时构建，立即收尾当前最小动作（释放已持有的锁）后用 duty_report(task_id, status="done", text=简短交接说明) 结束本轮并紧接调用 duty_wait 接收引导指令。需要向用户反问/澄清或确认方案时，必须调用 OpenCode 的 bridge_ask_user（直接 MCP 调用或放进 tool_calls 均可，会在当前对话内直接弹出交互式问题卡片等待用户作答；严禁调用你外部宿主自带的 ask_user，除非是 90 步 [AUTO_STEP_RESET] 续接检查点，也严禁只输出纯文本问题后结束）。最后一轮若需收尾 set_todos(lifecycle="completed")，可与最终 text 放在同一次 duty_report(status="done") 里完成；做不了用 status="failed" 说明原因。每次 duty_report 后立即紧接调用 duty_wait。`;
 const DUTY_CHAT_SILENT_TOOLS = new Set(["duty_wait", "duty_report", "duty_leave", "duty_takeover", "start", "bridge_batch", "chat_wait", "bridge_wait_messages", "bridge_wait_team", "bridge_get_effective_rules", "bridge_acknowledge_rules"]);
 export const CANVAS_CHAT_TOOL_NAMES = new Set(["chat_join", "chat_send", "chat_read", "chat_wait", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "browser_open", "browser_list", "browser_close"]);
 const ACTIVE_MS = 3 * 60e3;
@@ -90,8 +90,8 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   },
   {
     name: "duty_report",
-    description: "值守：实时流式汇报思考/中途回复，或交付 duty_wait 接到的任务。status=progress 时 thinking 实时写入对话面板「思考」折叠块、text 实时写入对话面板中途回复正文；status=done 完成交付（thinking 可选写本步思考，text 写回复正文，tool_calls 可选提交工具调用）；status=failed 做不了（text 写原因）。每次调用后立刻紧接调用 duty_wait。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, seat_token: seatTokenProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed"] }, thinking: { type: "string", maxLength: 100000, description: "可选：思考/推理过程摘要，会在 OpenCode 对话面板实时显示为可折叠的「思考」块（progress 或 done 时都可填）。" }, text: { type: "string", maxLength: 200000, description: "回复正文：status=progress 时作为中途回复实时显示在对话面板；status=done 时作为本步模型回复正文（带 tool_calls 时会显示在工具卡片前）。只发 thinking 或只调用工具时可留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } } } }
+    description: "值守：实时流式汇报思考/中途回复、查询当前任务状态（是否被停止/引导），或交付 duty_wait 接到的任务。status=check 仅查询本单是否被用户按停（cancelled）或发起引导（steer_requested）；status=progress 时实时写入思考与中途回复；status=done 完成交付；status=failed 做不了（text 写原因）。每次交付后立刻紧接调用 duty_wait。",
+    inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, seat_token: seatTokenProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed", "check"] }, thinking: { type: "string", maxLength: 100000, description: "可选：思考/推理过程摘要，会在 OpenCode 对话面板实时显示为可折叠的「思考」块（progress 或 done 时都可填）。" }, text: { type: "string", maxLength: 200000, description: "回复正文：status=progress 时作为中途回复实时显示在对话面板；status=done 时作为本步模型回复正文（带 tool_calls 时会显示在工具卡片前）。status=check、只发 thinking 或只调用工具时可留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } } } }
   },
   {
     name: "duty_takeover",
@@ -296,7 +296,7 @@ export class CanvasConsole {
     try {
       fs.mkdirSync(path.dirname(this.storeFile), { recursive: true });
       const payload = {
-        dutyClaims: [...this.dutyClaims.values()].slice(-500), dutyEpoch: this.dutyEpoch || 0, // hark-duty-20261127
+        dutyClaims: [...this.dutyClaims.values()].slice(-500).map(({ abortController, ...rest }) => rest), dutyEpoch: this.dutyEpoch || 0, // hark-duty-20261127
         dutyHandoffs: Object.fromEntries([...(this.dutyHandoffs || new Map())].filter(([, r]) => r.exp > Date.now())), // duty-takeover-20261128
         version: 1,
         log: this.log.slice(-PERSIST_LOG),
@@ -507,6 +507,84 @@ export class CanvasConsole {
       const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
       if (live) d.liveChat = live;
       return live;
+    } catch { return null; }
+  }
+  /** duty-stop-steer-20261129: 查找当前外部 MCP 会话绑定的在岗值守身份。 */
+  findDutyIdentityForSession(owner, actor) {
+    if (actor?.kind === "local" || String(owner || "").startsWith("native-chat")) return null;
+    const sess = this.dutySessionOf(owner, actor);
+    if (!sess) return null;
+    for (const i of this.ids.values()) {
+      if (i?.duty && !i.duty.off && i.duty.mcpSession === sess) return i;
+    }
+    return null;
+  }
+  /** duty-stop-steer-20261129: 工具调用前门禁——若当前值守正在做的单已被用户按停（Stop 或 Stop & Send），立即拒绝后续工作区调用并透传进行中任务的取消信号。 */
+  checkDutyPreCall(owner, actor, rawToolName, args) {
+    try {
+      const idn = this.findDutyIdentityForSession(owner, actor);
+      if (!idn?.duty?.activeTaskId) return null;
+      const t = String(rawToolName || "").split("__").pop();
+      const EXEMPT = new Set(["duty_wait", "duty_report", "duty_leave", "duty_takeover", "start", "list_skills", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command", "chat_read", "chat_wait"]);
+      if (EXEMPT.has(t)) return null;
+      const c = this.dutyClaims.get(idn.duty.activeTaskId);
+      if (!c) return null;
+      if (c.status === "claimed") {
+        return { claim: c, abortSignal: c.abortController?.signal || null };
+      }
+      if (c.status === "cancelled" || c.endReason === "expired") {
+        // 允许释放本会话持有的 edit-lock，防止按停后遗留文件锁
+        if (t === "run_command" && typeof args?.command === "string" && /^\s*node\s+scripts\/edit-lock\.cjs\s+release\b/.test(args.command) && !/[;&|`$()]/.test(args.command.replace(/\s*&&\s*node\s+scripts\/edit-lock\.cjs\s+(?:release|status)\b[^;&|`$()]*/g, ""))) {
+          return null;
+        }
+        const queued = this.dutyDirect.filter((x) => x.to === idn.key && x.status === "queued").length;
+        const why = c.status === "cancelled" ? "用户已在 OpenCode 对话中按下了「停止」" : "当前请求已失效";
+        const qNote = queued > 0 ? `，且已有 ${queued} 条新消息（例如「停止并发送」）正在排队等待你接单` : "";
+        const msg = `DUTY_TASK_STOPPED: ${why}（task_id=${c.id}）${qNote}。本次工具调用（${t}）已拦截未执行：请立即停止本轮全部后续操作（若持有 edit-lock 可先运行 edit-lock.cjs release 释放），不要再修改文件或交付本单结果，直接马上调用 duty_wait${queued > 0 ? " 领取最新消息" : " 继续待命"}！`;
+        return {
+          abortError: {
+            isError: true,
+            content: [{ type: "text", text: msg }],
+            structuredContent: { error_code: "DUTY_TASK_STOPPED", duty_stopped: true, task_id: c.id, queued }
+          }
+        };
+      }
+      return null;
+    } catch { return null; }
+  }
+  /** duty-stop-steer-20261129: 工具调用完成后——若执行期间用户按了停止，或发起了「进行引导（Steer）」，实时在返回结果末尾追加高优提示。 */
+  dutyPostCallNotice(owner, actor, rawToolName) {
+    try {
+      const t = String(rawToolName || "").split("__").pop();
+      if (t.startsWith("duty_") || t === "start") return null;
+      const idn = this.findDutyIdentityForSession(owner, actor);
+      if (!idn?.duty?.activeTaskId) return null;
+      const c = this.dutyClaims.get(idn.duty.activeTaskId);
+      if (!c) return null;
+      const queued = this.dutyDirect.filter((x) => x.to === idn.key && x.status === "queued").length;
+      if (c.status === "cancelled") {
+        return {
+          stopped: true,
+          steer: false,
+          taskId: c.id,
+          queued,
+          text: `\n\n【🛑 任务已停止（DUTY_TASK_STOPPED）：用户刚刚在 OpenCode 对话中按停了当前任务（task_id=${c.id}）${queued > 0 ? `并发来了 ${queued} 条新消息` : ""}！请立即放弃当前任务后续步骤（若持有 edit-lock 先释放），马上调用 duty_wait！】`
+        };
+      }
+      if (c.status === "claimed") {
+        const d = this.dutyDirect.find((x) => x.id === c.id);
+        const live = d?.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d?.name || idn.name || "").toLowerCase()) || null;
+        if (live?.isSteerRequested?.() === true) {
+          return {
+            stopped: false,
+            steer: true,
+            taskId: c.id,
+            queued,
+            text: `\n\n【⚡ 收到用户「进行引导（Steer）」插话信号：用户刚刚在对话中发来了新的引导消息正在等待插入！请不要继续展开长耗时步骤或构建，立即收尾当前最小动作（若持有 edit-lock 先释放），然后马上调用 duty_report(task_id="${c.id}", status="done", text="已收到你的引导指令，先交回当前进度并立即衔接补充要求。") 结束本步，并紧接调用 duty_wait 接收用户的引导消息！】`
+          };
+        }
+      }
+      return null;
     } catch { return null; }
   }
   begin(owner, actor, tool, args, ref) {
@@ -927,7 +1005,7 @@ export class CanvasConsole {
       const released = [];
       for (const c of [...this.dutyClaims.values()]) if (c.by === key && c.status === "claimed") { this.dutyClaims.delete(c.id); if (c.model) this.dutyDirectEnd(c.id, "failed", `「${name}」下班了，没做完这次请求。`); else released.push(c); }
       for (const d of this.dutyDirect.filter((x) => x.to === key && x.status === "queued")) this.dutyDirectEnd(d.id, "failed", `「${name}」下班了。`);
-      if (idn.duty) idn.duty = { ...idn.duty, off: true, offAt: now, seatToken: "", pollSeq: (idn.duty.pollSeq || 0) + 1 };
+      if (idn.duty) idn.duty = { ...idn.duty, off: true, offAt: now, seatToken: "", activeTaskId: null, pollSeq: (idn.duty.pollSeq || 0) + 1 };
       for (const w of [...this.waiters]) if (w.aiKey === key) { try { w.wake("leave"); } catch {} }
       if (released.length) { try { this.backend.post(project.id, { from: "ai:" + name, kind: "ai", text: `下班了，退回 ${released.length} 个没做完的任务：${released.map((c) => oneLine(c.text, 40)).join("；")}`, aiName: name }); } catch {} }
       this.touch(); this.notifyChat(project.id);
@@ -937,8 +1015,29 @@ export class CanvasConsole {
       const c = this.dutyClaims.get(String(a.task_id || "").trim());
       if (!c) return fail("DUTY_TASK_UNKNOWN: 没有这个 task_id，用 duty_wait 返回的 task_id。");
       if (c.by !== key) return fail(`DUTY_NOT_YOURS: 这个任务是「${c.name}」接的。`);
-      if (c.status === "cancelled") return fail("DUTY_CANCELLED: 对方已经取消了这次请求，不用再做也不用交付。现在调用 duty_wait 接下一单。"); // duty-fix-20261128
-      if (c.status !== "claimed" && c.endReason === "expired") return fail("DUTY_EXPIRED: 这次请求已经失效（OpenCode 重启过，或你断线超过保留时间后被退回给请求方），不用再交付。现在调用 duty_wait 接下一单。");
+      const queuedNow = this.dutyDirect.filter((x) => x.to === key && x.status === "queued").length;
+      const dLive = this.dutyDirect.find((x) => x.id === c.id);
+      const liveRef = dLive?.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(c.name || name || "").toLowerCase()) || null;
+      const steerNow = c.status === "claimed" && Boolean(liveRef?.isSteerRequested?.());
+      if (a.status === "check") {
+        const curTokChk = idn.duty?.seatToken || "";
+        const stateText = c.status === "cancelled"
+          ? `任务（task_id=${c.id}）已被用户停止取消${queuedNow > 0 ? `，且有 ${queuedNow} 条新消息正在排队` : ""}。请立即停止当前工作并调用 duty_wait。`
+          : steerNow
+          ? `任务（task_id=${c.id}）收到用户「进行引导（Steer）」信号！请立即收尾当前最小动作，用 duty_report(status="done") 交回进度并紧接调用 duty_wait 接收引导消息。`
+          : `任务（task_id=${c.id}）当前状态：${c.status}（正常运行中）。`;
+        return ok(stateText + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTokChk), {
+          task_id: c.id,
+          status: c.status,
+          cancelled: c.status === "cancelled",
+          expired: c.endReason === "expired",
+          steer_requested: steerNow,
+          queued: queuedNow,
+          ...this.dutyGraceInfo(now, curTokChk)
+        });
+      }
+      if (c.status === "cancelled") return fail(`DUTY_CANCELLED: 用户已经按停取消了这次请求（task_id=${c.id}）${queuedNow > 0 ? `，且已有 ${queuedNow} 条新消息正在排队` : ""}，不用再做也不用交付。请立即调用 duty_wait${queuedNow > 0 ? " 领取最新消息" : " 接下一单"}。`, { error_code: "DUTY_CANCELLED", duty_stopped: true, task_id: c.id, queued: queuedNow }); // duty-fix-20261128
+      if (c.status !== "claimed" && c.endReason === "expired") return fail("DUTY_EXPIRED: 这次请求已经失效（OpenCode 重启过，或你断线超过保留时间后被退回给请求方），不用再交付。现在调用 duty_wait 接下一单。", { error_code: "DUTY_EXPIRED", duty_stopped: true, task_id: c.id });
       if (c.status !== "claimed") return fail("DUTY_CLOSED: 这个任务已经交付过了。现在调用 duty_wait 接下一单。");
       const status = ["progress", "done", "failed"].includes(a.status) ? a.status : "progress";
       const text = String(a.text || "").trim();
@@ -946,14 +1045,15 @@ export class CanvasConsole {
       const toolCalls = Array.isArray(a.tool_calls) ? a.tool_calls.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32).map((x) => ({ name: x.name.trim(), arguments: x.arguments && typeof x.arguments === "object" && !Array.isArray(x.arguments) ? x.arguments : {} })) : [];
       if (toolCalls.length && !(c.model && status === "done")) return fail("TOOL_CALLS_ONLY_FOR_MODEL_DONE: tool_calls 只能用在被选成模型的请求、且 status=done 时。");
       if (!text && !thinking && !toolCalls.length) return fail("TEXT_REQUIRED");
-      if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text || thinking, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text || thinking, 300); }
+      if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text || thinking, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text || thinking, 300); if (idn.duty?.activeTaskId === c.id) idn.duty.activeTaskId = null; }
       if (idn.duty && !idn.duty.off && !idn.duty.seatToken) idn.duty.seatToken = newDutySeatToken();
       const curTok = idn.duty?.seatToken || "";
       if (c.model) { // hark-duty-model-20261127
         if (status === "progress") this.dutyDirectProgress(c.id, { text, thinking }); else this.dutyDirectEnd(c.id, status, text, toolCalls, undefined, thinking);
         if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
         this.touch();
-        return ok((status === "progress" ? "已汇报进度。做完用 status=done 交付完整回复。" : "已交付（回复已交给选你当模型的那边）。现在马上调用 duty_wait 接下一单。") + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTok), { task_id: c.id, status, ...this.dutyGraceInfo(now, curTok) });
+        const steerHint = status === "progress" && steerNow ? `\n【⚡ 用户刚刚发起了「进行引导（Steer）」插话！请立即收尾当前最小动作，用 duty_report(task_id="${c.id}", status="done", text="已收到引导指令，先交回当前进度并衔接补充要求。") 结束本步并紧接调用 duty_wait 接收引导消息！】` : "";
+        return ok((status === "progress" ? "已汇报进度。做完用 status=done 交付完整回复。" : "已交付（回复已交给选你当模型的那边）。现在马上调用 duty_wait 接下一单。") + steerHint + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTok), { task_id: c.id, status, cancelled: false, steer_requested: steerNow, queued: queuedNow, ...this.dutyGraceInfo(now, curTok) });
       }
       const label = { progress: "进度", done: "完成", failed: "没做成" }[status];
       let msg = null;
@@ -981,6 +1081,10 @@ export class CanvasConsole {
     const myPollSeq = ((idn.duty?.pollSeq) || 0) + 1;
     idn.duty = { ...(same ? idn.duty : { note: idn.duty?.note, rev: idn.duty?.rev }), replaced: nextReplaced, replacedTokens: nextReplacedTokens, project: project.id, since: same ? idn.duty.since : now, // duty-takeover-20261128: 保留接班相关字段
       lastPollAt: now, lastOwnerAt: now, briefModel: same ? !!idn.duty.briefModel : false, mcpSession: sess || (same ? idn.duty.mcpSession : ""), seatToken, pollSeq: myPollSeq };
+    if (idn.duty.activeTaskId) {
+      const prevClaim = this.dutyClaims.get(idn.duty.activeTaskId);
+      if (!prevClaim || prevClaim.status !== "claimed") idn.duty.activeTaskId = null;
+    }
     for (const w of [...this.waiters]) if (w.aiKey === key) { try { w.wake("superseded"); } catch {} }
     this.touch();
     // duty-fix-20261128: 被选成模型的单，请求方已经不在（重启、已结束）的就作废，不再挡住接新单
@@ -1021,7 +1125,9 @@ export class CanvasConsole {
     if (direct) { // hark-duty-model-20261127
       direct.status = "claimed"; direct.claimedAt = this.now();
       if (typeof direct.build === "function") { try { direct.text = String(direct.build() || "").slice(0, 400000); } catch (e) { direct.text = "（生成这次请求的内容失败：" + String(e?.message || e) + "）"; } } // duty-reconnect-20261128: 请求在接单这一刻才按当前上岗状态生成；断线期间排队的请求，重连（since 变了）后也会发完整上下文
-      this.dutyClaims.set(direct.id, { id: direct.id, project: project.id, by: key, name, text: direct.text, time: new Date(direct.at).toISOString(), at: this.now(), status: "claimed", model: true });
+      const abortController = new AbortController();
+      this.dutyClaims.set(direct.id, { id: direct.id, project: project.id, by: key, name, text: direct.text, time: new Date(direct.at).toISOString(), at: this.now(), status: "claimed", model: true, abortController });
+      if (idn.duty) idn.duty.activeTaskId = direct.id;
       this.touch();
       const brief = !idn.duty?.briefModel; if (idn.duty) idn.duty.briefModel = true; // duty-brief-20261127: 交付方法这一轮值守只讲一次；请求正文只在 text 里出现一次，结构化结果不再重复
       const keep = dutyKeepNote(this.now(), dutyGraceMinutes(), outTok), gi = this.dutyGraceInfo(this.now(), outTok); // oc-duty-grace-20261128: 任务头里带上断线重连规则与座位凭证
@@ -1070,7 +1176,18 @@ export class CanvasConsole {
     if (!d || d.status === "done" || d.status === "failed") return;
     d.status = status === "done" ? "done" : "failed";
     this.dutyDirect = this.dutyDirect.filter((x) => x.id !== id);
-    const c = this.dutyClaims.get(id); if (c && c.status === "claimed") { c.status = reason === "cancelled" ? "cancelled" : d.status; if (reason) c.endReason = reason; c.doneAt = this.now(); }
+    const c = this.dutyClaims.get(id);
+    if (c && c.status === "claimed") {
+      c.status = reason === "cancelled" ? "cancelled" : d.status;
+      if (reason) c.endReason = reason;
+      c.doneAt = this.now();
+      if (reason === "cancelled" || reason === "expired") {
+        try { c.abortController?.abort(new Error("DUTY_TASK_STOPPED")); } catch {}
+      } else {
+        const ownerIdn = this.ids.get(c.by);
+        if (ownerIdn?.duty?.activeTaskId === id) ownerIdn.duty.activeTaskId = null;
+      }
+    }
     try { if (d.status === "done") d.resolve(toolCalls?.length || thinking ? { text: String(text || ""), thinking: String(thinking || ""), toolCalls: toolCalls || [] } : String(text || "")); else d.reject(new Error(String(text || "值守 AI 没做成这次请求。"))); } catch {}
     this.touch();
   }

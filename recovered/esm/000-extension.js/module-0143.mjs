@@ -729,13 +729,58 @@ var BridgeToolDispatcher = class {
     // canvas-console: 每次真实工具调用记一条（谁、什么工具、参数摘要、结果/错误），画布控制台据此推导状态。
     let canvasEntry = 0, canvasActor = null;
     try { canvasActor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra); canvasEntry = canvasConsole.begin(activeOwnerId, canvasActor, String(rawToolName || ""), args, extra?.cardRef); } catch {}
+    let dutyAbortCleanup = null;
     let canvasResult, canvasError;
     try {
+      const dutyGate = canvasConsole.checkDutyPreCall?.(activeOwnerId, canvasActor || ocActorFromExtra(extra), String(rawToolName || ""), args);
+      if (dutyGate?.abortError) {
+        canvasResult = dutyGate.abortError;
+        return dutyGate.abortError;
+      }
+      if (dutyGate?.abortSignal) {
+        const ds = dutyGate.abortSignal;
+        if (ds.aborted) {
+          const stoppedRes = canvasConsole.checkDutyPreCall?.(activeOwnerId, canvasActor || ocActorFromExtra(extra), String(rawToolName || ""), args)?.abortError ?? {
+            isError: true,
+            content: [{ type: "text", text: "DUTY_TASK_STOPPED: 用户已在 OpenCode 中停止了当前任务，请立即调用 duty_wait。" }],
+            structuredContent: { error_code: "DUTY_TASK_STOPPED", duty_stopped: true }
+          };
+          canvasResult = stoppedRes;
+          return stoppedRes;
+        }
+        const mergedAc = new AbortController();
+        const origSig = extra?.signal;
+        const onOrigAbort = () => mergedAc.abort(origSig?.reason);
+        const onDutyAbort = () => mergedAc.abort(ds.reason);
+        if (origSig?.aborted) mergedAc.abort(origSig.reason);
+        else origSig?.addEventListener?.("abort", onOrigAbort, { once: true });
+        ds.addEventListener("abort", onDutyAbort, { once: true });
+        dutyAbortCleanup = () => {
+          try { origSig?.removeEventListener?.("abort", onOrigAbort); } catch {}
+          try { ds.removeEventListener("abort", onDutyAbort); } catch {}
+        };
+        extra = { ...extra, signal: mergedAc.signal };
+      }
       const result = await this.handleToolCallTracked(rawToolName, args, extra);
       canvasResult = result;
       const checkpointed = await this.recordShadowCheckpoint(rawToolName, args, result, activeOwnerId, extra);
       let annotated = await this.annotateWorkspaceActivity(rawToolName, args, checkpointed, activeOwnerId, extra);
       annotated = await this.ocVerifyAfterWrite(rawToolName, args, annotated, activeOwnerId, extra); /*meow:verifycall*/
+      try {
+        const dutyNotice = canvasConsole.dutyPostCallNotice?.(activeOwnerId, canvasActor || ocActorFromExtra(extra), String(rawToolName || ""));
+        if (dutyNotice && annotated && Array.isArray(annotated.content)) {
+          annotated = {
+            ...annotated,
+            content: [...annotated.content, { type: "text", text: dutyNotice.text }],
+            structuredContent: {
+              ...(annotated.structuredContent && typeof annotated.structuredContent === "object" ? annotated.structuredContent : {}),
+              ...(dutyNotice.stopped ? { duty_stopped: true } : {}),
+              ...(dutyNotice.steer ? { duty_steer_requested: true } : {}),
+              ...(typeof dutyNotice.queued === "number" ? { duty_queued: dutyNotice.queued } : {})
+            }
+          };
+        }
+      } catch {}
       try {
         const actor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra);
         const hint = this.taskStore.taskCardHint?.(activeOwnerId, { kind: actor.kind, label: actor.label, tool: String(rawToolName || ""), args, ref: extra?.cardRef });
@@ -747,6 +792,7 @@ var BridgeToolDispatcher = class {
       canvasError = error;
       throw error;
     } finally {
+      try { dutyAbortCleanup?.(); } catch {}
       try { if (canvasEntry) canvasConsole.end(canvasEntry, canvasResult, canvasError); } catch {}
       if (reviewPaths.length) { try { void this.deps?.aiReview?.()?.afterEdit(reviewPaths); } catch {} }
       this.taskStore.endOwnerActivity(activeOwnerId);
