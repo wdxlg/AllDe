@@ -1197,8 +1197,16 @@ var Layout = class extends Disposable {
     this._register(Event2.any(this.paneCompositeService.onDidPaneCompositeOpen, this.paneCompositeService.onDidPaneCompositeClose)(() => {
       this.stateModel.setInitializationValue(LayoutStateKeys.AUXILIARYBAR_EMPTY, this.paneCompositeService.getPaneCompositeIds(2 /* AuxiliaryBar */).length === 0);
     }));
-    this.ocInitPanelCornerPriorityDrag();
-    this.ocInitCollapsedSidebarSeamHandles();
+    try {
+      this.ocInitPanelCornerPriorityDrag();
+    } catch (error) {
+      this.logService?.error?.("[OpenCode] ocInitPanelCornerPriorityDrag failed", error);
+    }
+    try {
+      this.ocInitCollapsedSidebarSeamHandles();
+    } catch (error) {
+      this.logService?.error?.("[OpenCode] ocInitCollapsedSidebarSeamHandles failed", error);
+    }
   }
   layout() {
     if (!this.disposed) {
@@ -1984,10 +1992,10 @@ var Layout = class extends Disposable {
       return false;
     }
     if (view === this.sideBarPartView) {
-      return this.paneCompositeService.getPaneCompositeIds(0 /* Sidebar */).length > 0;
+      return (this.paneCompositeService?.getPaneCompositeIds?.(0 /* Sidebar */)?.length ?? 1) > 0;
     }
     if (view === this.auxiliaryBarPartView) {
-      return this.paneCompositeService.getPaneCompositeIds(2 /* AuxiliaryBar */).length > 0;
+      return (this.paneCompositeService?.getPaneCompositeIds?.(2 /* AuxiliaryBar */)?.length ?? 1) > 0;
     }
     return true;
   }
@@ -2084,7 +2092,7 @@ var Layout = class extends Disposable {
     }
     const host = doc.createElement("div");
     host.className = "oc-collapsed-seam-pill-host";
-    doc.body.appendChild(host);
+    (doc.body ?? this.mainContainer).appendChild(host);
     let activeDrag = false;
     let rafId = 0;
     const render = () => {
@@ -2190,10 +2198,24 @@ var Layout = class extends Disposable {
       rafId = mainWindow.requestAnimationFrame(render);
     };
     globalThis.__ocScheduleCollapsedSeamSync = scheduleSync;
-    this._register(this.onDidLayoutMainContainer(() => scheduleSync()));
-    this._register(this.onDidChangePartVisibility(() => scheduleSync()));
-    this._register(this._onDidChangePanelAlignment.event(() => scheduleSync()));
-    this._register(this._onDidChangeSideBarPosition.event(() => scheduleSync()));
+    if (typeof this.onDidLayoutMainContainer === "function") {
+      this._register(this.onDidLayoutMainContainer(() => scheduleSync()));
+    }
+    if (typeof this.onDidChangePartVisibility === "function") {
+      this._register(this.onDidChangePartVisibility(() => scheduleSync()));
+    }
+    if (typeof this.onDidChangePanelAlignment === "function") {
+      this._register(this.onDidChangePanelAlignment(() => scheduleSync()));
+    }
+    if (typeof this.onDidChangePanelPosition === "function") {
+      this._register(this.onDidChangePanelPosition(() => scheduleSync()));
+    }
+    if (typeof this.stateModel?.onDidChangeState === "function") {
+      this._register(this.stateModel.onDidChangeState(() => scheduleSync()));
+    }
+    if (this.paneCompositeService?.onDidPaneCompositeOpen && this.paneCompositeService?.onDidPaneCompositeClose) {
+      this._register(Event2.any(this.paneCompositeService.onDidPaneCompositeOpen, this.paneCompositeService.onDidPaneCompositeClose)(() => scheduleSync()));
+    }
     scheduleSync();
     this._register(toDisposable(() => {
       if (rafId) {
@@ -2305,8 +2327,8 @@ var Layout = class extends Disposable {
     seamEl.className = "oc-corner-seam-line";
     const previewEl = doc.createElement("div");
     previewEl.className = "oc-corner-prio-preview";
-    doc.body.appendChild(seamEl);
-    doc.body.appendChild(previewEl);
+    (doc.body ?? this.mainContainer).appendChild(seamEl);
+    (doc.body ?? this.mainContainer).appendChild(previewEl);
     let dragSession = null;
     const clearHover = () => {
       seamEl.classList.remove("visible");
