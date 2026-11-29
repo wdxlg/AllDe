@@ -3123,7 +3123,7 @@ function ocDutyPrompt(name, messages, tools) {
     const tail = []; let size = head.length;
     for (let i = conv.length - 1; i >= 0; i--) { const s2 = fmtSeen(conv[i]); if (size + s2.length > 300000 && tail.length) break; tail.unshift(s2); size += s2.length; }
     const skipped = conv.length - tail.length;
-    const dutyRealtimeNote = "\n\n（值守实时交互要求：① 执行多步操作或调工具前/中，请用 duty(action=\"progress\", task_id, thinking=思考摘要, text=中途说明)（或 duty_report(status=\"progress\")）实时输出思考与中途回复，避免对话界面空白；② 预计超过 30 秒的长耗时命令（如 npm run build 构建打包）必须用 run_command(background=true) 后台运行，并每 20–30 秒查询输出同时发一次 progress 保活汇报；③ 可直接用 MCP 调 OpenCode 工具或在交付时填 tool_calls；④ 凡需向用户反问/确认方案，必须调 OpenCode 的 bridge_ask_user 在当前对话内弹出问题卡片，严禁调用你外部宿主的 ask_user 除非是 90 步 [AUTO_STEP_RESET] 检查点。）";
+    const dutyRealtimeNote = "\n\n（值守实时交互要求：① 执行多步操作或调工具前/中，请用 duty(action=\"progress\", task_id, thinking=思考摘要, text=中途说明)（或 duty_report(status=\"progress\")）实时输出思考与中途回复，避免对话界面空白；② 预计超过 30 秒的长耗时命令（如 npm run build 构建打包）必须用 run_command(background=true) 后台运行，并每 20–30 秒查询输出同时发一次 progress 保活汇报；③ 可直接用 MCP 调 OpenCode 工具或在交付时填 tool_calls；④ 值守期间严禁调用云端宿主的业务 ask_user、选图投票或试听选声等交互阻塞工具，凡需向用户反问/确认方案必须调 OpenCode 的 bridge_ask_user 在当前对话内弹出问题卡片；若单轮宿主步数接近 100 步且未重置，确认状态落盘后回到你原本所在的云端宿主窗口说话收尾，勿发往本对话内。）";
     text = "（新的对话。之后同一对话只发你没见过的新内容。）\n\n" + head + (skipped > 0 ? "（更早的 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "OpenCode 可用工具（可直接 MCP 调用，或在 duty_report 里填 tool_calls=[{name, arguments}]）") + dutyRealtimeNote + "\n\n（你的回复就是「你（助手）」的下一条，直接写内容。）";
   } else {
     // 同一对话：只发新增。紧跟在上次请求后面的「助手」消息就是它自己上次的回复，不再发回去。

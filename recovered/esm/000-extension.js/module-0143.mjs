@@ -81,6 +81,7 @@ init_define_OPENCODE_BUILD_INFO();
 // extensions/opencode/src/bridge-tool-dispatcher.ts
 var CONCURRENCY_EXEMPT_TOOLS = /* @__PURE__ */ new Set([
   "bridge_batch",
+  "bridge_ask_user",
   "bridge_wait_messages",
   "bridge_wait_team",
   "chat_wait",
@@ -473,16 +474,32 @@ var BridgeToolDispatcher = class {
     entry.inFlight = Math.max(0, entry.inFlight - 1);
     entry.lastCompletedAt = entry.segmentTopCalls === 0 ? 0 : Date.now();
   }
+  isStepResetRuleActive(commandOwnerId) {
+    try {
+      const auto = this.deps.automation?.forCaller?.(commandOwnerId) || this.deps.automation;
+      const eff = auto?.getEffectiveRules?.() ?? auto?.effectiveRules?.();
+      if (!eff) return true;
+      const s = typeof eff === "string" ? eff : JSON.stringify(eff);
+      return s.includes("AUTO_STEP_RESET") || s.includes("opencode_step_reset_checkpoint");
+    } catch {
+      return true;
+    }
+  }
   snapshotStepBudget(commandOwnerId) {
     const entry = commandOwnerId ? this.stepBudgetByOwner.get(commandOwnerId) : null;
     if (!entry) return null;
     const step = entry.estimatedHostSteps;
     const status = step >= 90 ? "trigger_checkpoint_now" : step >= 80 ? "approaching_checkpoint" : "ok";
+    const resetRuleActive = step >= 80 ? this.isStepResetRuleActive(commandOwnerId) : true;
     let warning = null;
     if (step >= 90) {
-      warning = `[⚠️ AUTO_STEP_RESET 90-99步防截断告警 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段（自本轮对话开始或上次 ask 重置起算）宿主工具步数已达第 ${step} 步（90-99 步安全窗口）！若本轮仍有未完工作，必须立即调用宿主原生 ask_user（严禁调 bridge_ask_user）：id="opencode_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤，allowCustomResponse=false，options=[{id:"continue",label:"继续",description:"立即重置 100 步计数器并无缝继续剩余任务"},{id:"pause",label:"暂停",description:"暂停自动续接并先汇报当前阶段进展"}]；严禁拖到第 100 步硬截断！每次 ask（含普通业务 ask 与 90 步续接 ask）恢复后首次调用请传 reset_step_counter=true 重置步数为 0。`;
+      warning = resetRuleActive
+        ? `[⚠️ AUTO_STEP_RESET 90-99步防截断告警 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段（自本轮对话开始或上次 ask 答复重置起算）宿主工具步数已达第 ${step} 步（90-99 步安全窗口）！若本轮仍有未完工作，必须立即调用宿主原生 ask_user（严禁调 bridge_ask_user）：id="opencode_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤，allowCustomResponse=false，options 至少 2 项=[{id:"continue",label:"继续",description:"立即重置 100 步计数器并无缝继续剩余任务"},{id:"pause",label:"暂停",description:"暂停自动续接并先汇报当前阶段进展"}]；严禁拖到第 100 步硬截断！每次 ask 答复恢复后首次调用请传 reset_step_counter=true 与 host_step=1 重置步数。`
+        : `[⚠️ 单轮百步上限预警 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具调用已达第 ${step} 步，接近百步硬上限！若仍有后续长流程或处于值守中，请先确保本地状态已落盘（值守切勿调 duty_leave），直接回到你原本所在的宿主对话窗口输出简短状态收尾本轮，严禁拖到第 100 步硬截断。`;
     } else if (step >= 80) {
-      warning = `[段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段（自本轮对话开始或上次 ask 重置起算）距离第 90 步 [AUTO_STEP_RESET] 检查点触发线仅剩 ${Math.max(0, 90 - step)} 步，请优先用 bridge_batch 合并剩余操作；注意严禁未满 90 步提前触发续接 ask，仅当达到第 90-99 步且仍有未完工作时才触发宿主原生 ask_user 刷新步数。`;
+      warning = resetRuleActive
+        ? `[段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段距离第 90 步 [AUTO_STEP_RESET] 检查点触发线仅剩 ${Math.max(0, 90 - step)} 步，请优先用 bridge_batch 合并剩余操作并附带 host_step=<真实宿主步数>；严禁未满 90 步提前触发续接 ask，仅当达到第 90-99 步且仍有未完工作时才触发宿主原生 ask_user 刷新步数。`
+        : `[段步数预算提醒 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段距离单轮百步上限仅剩 ${Math.max(0, 100 - step)} 步，请优先用 bridge_batch 合并剩余操作并准备在 90-95 步前安全收尾本轮。`;
     }
     return {
       segment_mcp_calls: entry.segmentTopCalls,
@@ -497,7 +514,8 @@ var BridgeToolDispatcher = class {
     if (!OC_ACTOR_STORE.getStore()) return OC_ACTOR_STORE.run(ocActorFromExtra(extra), () => this.dispatch(rawToolName, args, extra));
     const commandOwnerId = extra.commandOwnerId ?? NATIVE_MANAGED_COMMAND_OWNER_ID;
     const isTopLevelRemote = !extra._batchSubCall && commandOwnerId !== NATIVE_MANAGED_COMMAND_OWNER_ID;
-    const isWaitPoll = rawToolName === "duty_wait" || rawToolName === "chat_wait" || rawToolName === "bridge_wait_messages" || rawToolName === "bridge_wait_team" || (rawToolName === "duty_report" && args?.status === "progress");
+    const dutyAct = rawToolName === "duty" ? String(args?.action || args?.status || (args?.task_id ? "done" : "wait")).toLowerCase() : "";
+    const isWaitPoll = rawToolName === "duty_wait" || rawToolName === "chat_wait" || rawToolName === "bridge_wait_messages" || rawToolName === "bridge_wait_team" || (rawToolName === "duty_report" && (args?.status === "progress" || args?.status === "check")) || (rawToolName === "duty" && (dutyAct === "wait" || dutyAct === "progress" || dutyAct === "check" || dutyAct === "script")) || (rawToolName === "bridge_ask_user" && args?.mode === "check");
     const run = async () => {
       const stepBudget = isTopLevelRemote && !isWaitPoll ? this.beginStepBudgetTracking(commandOwnerId, args) : null;
       let cleanArgs = args;
@@ -1261,7 +1279,9 @@ var BridgeToolDispatcher = class {
             return { structuredContent: { task_id: submitted.task.id, ...result }, content: [{ type: "text",
               text: result.status === "answered"
                 ? `用户已经确认全部 ${result.total} 项需求：${result.questions.map((q, i) => `${i + 1}. ${q.question} → ${q.answer.text}`).join("；")}。请按照实际回答推进，勿将建议视为授权。`
-                : `批量提问 ${result.answered}/${result.total} 项已回答，尚未全部确定。batch_id=${result.batch_id}。使用 bridge_ask_user 的 check 模式查询，不能擅自代答或先实施依赖未决项的修改。` }] };
+                : result.status === "cancelled"
+                  ? `批量提问已取消或已关闭（已作答 ${result.answered}/${result.total} 项），无需再调用 check 模式查询。`
+                  : `批量提问 ${result.answered}/${result.total} 项已回答，尚未全部确定。batch_id=${result.batch_id}。使用 bridge_ask_user 的 check 模式查询，不能擅自代答或先实施依赖未决项的修改。` }] };
           }
           const { task, question } = existing
             ? { task: this.taskStore.resolve(taskOwnerId, input), question: this.taskStore.resolve(taskOwnerId, input)?.questions?.find((item) => item.id === input.question_id) }
@@ -1273,6 +1293,7 @@ var BridgeToolDispatcher = class {
           let result;
           try {
             result = question.status === "answered" ? { status: "answered", answer: question.answer }
+              : question.status === "cancelled" ? { status: "cancelled", question_id: question.id }
               : input.wait_seconds === 0 ? { status: "pending", question_id: question.id }
               : await this.taskStore.waitForQuestion(task.id, question.id, {
                   signal: extra.signal,
@@ -1283,7 +1304,9 @@ var BridgeToolDispatcher = class {
           return { structuredContent: { task_id: task.id, question_id: question.id, ...result },
             content: [{ type: "text", text: result.status === "answered"
               ? `用户已在任务板回答：${result.answer.text}。请继续按回答收敛需求；该回答不等于额外操作授权。`
-              : `问题已在当前任务板显示，等待用户回答。下次使用 bridge_ask_user 的 check 模式查询，禁止猜测。question_id=${question.id}` }] };
+              : result.status === "cancelled"
+                ? `该提问已取消或已关闭，无需再调用 check 模式查询。`
+                : `问题已在当前任务板显示，等待用户回答。下次使用 bridge_ask_user 的 check 模式查询，禁止猜测。question_id=${question.id}` }] };
         }
         if (toolName === UPDATE_PLAN_TOOL.name) {
           const res = this.handleUpdatePlan(args, taskOwnerId);
