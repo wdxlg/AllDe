@@ -501,7 +501,7 @@ var PRESENT_FILES_TOOL = {
     type: "object",
     properties: {
       files: {
-        type: "array", minItems: 1, maxItems: 20,
+        type: "array", minItems: 1,
         items: {
           type: "object",
           properties: {
@@ -531,7 +531,6 @@ var PRESENT_FILES_TOOL = {
 function parsePresentFilesInput(value) {
   const row = value && typeof value === "object" ? value : {};
   if (!Array.isArray(row.files) || row.files.length === 0) throw new Error("INVALID_ARGUMENT: files must be a non-empty array.");
-  if (row.files.length > 20) throw new Error("INVALID_ARGUMENT: at most 20 files per call.");
   return { files: row.files.map((item, index) => {
     if (!item || typeof item !== "object" || typeof item.path !== "string" || !item.path.trim()) throw new Error(`INVALID_ARGUMENT: files[${index}].path must be a non-empty string.`);
     return { path: item.path.trim(), title: typeof item.title === "string" && item.title.trim() ? item.title.trim() : void 0 };

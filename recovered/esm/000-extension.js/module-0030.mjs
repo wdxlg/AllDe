@@ -545,7 +545,6 @@ var PRESENT_FILES_TOOL = {
       files: {
         type: "array",
         minItems: 1,
-        maxItems: 20,
         items: {
           type: "object",
           properties: {
@@ -573,7 +572,6 @@ var PRESENT_FILES_TOOL = {
 function parsePresentFilesInput(value) {
   const row = asObjectRow(value);
   if (!Array.isArray(row.files) || row.files.length === 0) throw new Error("INVALID_ARGUMENT: files must be a non-empty array.");
-  if (row.files.length > 20) throw new Error("INVALID_ARGUMENT: at most 20 files per call.");
   return {
     files: row.files.map((item, index) => {
       if (!item || typeof item !== "object" || typeof item.path !== "string" || item.path.trim().length === 0) {
