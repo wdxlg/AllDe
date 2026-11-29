@@ -62,7 +62,7 @@ function bridgeHostInstructions(arch) {
 }
 var BRIDGE_HOST_INSTRUCTIONS = bridgeHostInstructions(process.arch);
 var BRIDGE_MCP_TOOL_INSTRUCTIONS = BRIDGE_MCP_WORKFLOW_INSTRUCTIONS;
-var BRIDGE_LOCAL_ONLY_NOTE = `Tools run on the local Windows host of this Bridge session. The folders currently open in OpenCode are the default target, not a hard ban. For task-relevant paths on the same Windows host, use absolute paths with file tools according to the locally selected Project files or Entire device mode; use run_command for read-only discovery when the target is uncertain. Do not assume a web/cloud workspace or another machine unless the user explicitly asks.`;
+var BRIDGE_LOCAL_ONLY_NOTE = `Tools run on this local Windows host (not a cloud/remote box unless requested). Opened workspace folders are the default target; when Workspaces is (none) / global, native Chat file tools stay scoped to the active conversation roots (e.g. user home) until switched via bridge_use_workspace — for an external project folder, switch workspace first or pass an explicit absolute cwd to run_command, and never scan broad home/drive roots with search_files or find_files.`;
 var BRIDGE_SERVER_INSTRUCTIONS = `You are connected to OpenCode. Tool activity and task state are visible to the local user.
 
 ${BRIDGE_MCP_TOOL_INSTRUCTIONS}
@@ -77,16 +77,10 @@ Deliverables: do not assume the workspace is a repository or contains a docs/ fo
 /* hark-handshake-slim: initialize 握手用的精简版；prompts/get 仍用完整 BRIDGE_SERVER_INSTRUCTIONS */
 var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `You are connected to OpenCode. Tool activity and task state are visible to the local user.
 
-Start: generate one UUID v4 as this conversation's overview_session_id and call start once with it (it reads and acknowledges the global and current-workspace rules, so no separate bridge_get_effective_rules / bridge_acknowledge_rules is needed), then set_todos (new job: new_task=true) before other tools. Call start again after switching workspace or on RULES_ACK_REQUIRED / RULES_STALE.
-Task card: you create, update and close your own card; the tool acknowledgement is the confirmation, never a user click. Keep at most one step in_progress. Finish with completed only when the work is really done, otherwise blocked or cancelled; never invent test results. If set_todos fails, try Bridge update_plan once, then continue and say that sync failed. Send the same overview_session_id (one UUID v4 per conversation) on every set_todos. User-visible titles, steps and explanations use Simplified Chinese.
-Files: list_directory, find_files, search_files, read_files (batch reads), read_image, lsp. Edit with apply_patch using unique hunks and expected_versions; validated edits need no extra approval. Empty search results are inconclusive.
-Commands: run_command is the bundled PortableGit Bash (not PowerShell or CMD); its tool description covers quoting and paths. Set cwd; background=true only for servers or watchers. Use the exact cmd_... command_id; COMMAND_NOT_ACCESSIBLE means do not blindly rerun. Confirm destructive actions that are not already authorized.
-Throughput: batch independent calls; bridge_batch combines up to 20 Bridge calls into one.
-Questions: ask the user only for a real ambiguity or an action outside authorization; use the host's interactive ask tool when it has one.
-External connections without an assigned role are read-only by default; write access must be granted by the local user.
-Skills: list_skills lists instruction folders (not MCP tools); read the skillFile before use.
-Deliverables: call present_files once at the end with only the final files the user will open. Save reports only when asked.
-Shared workspace: other dialogues may edit the same files. Never stash, checkout, reset, clean or revert files this dialogue did not change, and never ask about their changes. Build from files on disk. If another dialogue holds a build lock, poll every 30 s for up to 10 min. Use the version the user stated, else the project's existing one. Commit only paths this dialogue changed (no git add -A / . / commit -a). On STALE_BY_OTHER_DIALOGUE re-read, keep their changes and retry.
+Handshake: generate one UUID v4 as overview_session_id and call start once (reads & acknowledges global + active-workspace rules and memory brief), then set_todos(new_task=true) before workspace tools. Re-call start after workspace switch or RULES_ACK_REQUIRED / RULES_STALE; full workflow rules are delivered by start.
+Task card: maintain and close your own card with the same overview_session_id (max one in_progress; completed only when verified, else blocked/cancelled; Simplified Chinese titles/steps; on set_todos failure try update_plan once then continue and note sync failure).
+Tools: batch independent calls (bridge_batch up to 20); edit via apply_patch with expected_versions; run_command runs bundled PortableGit Bash with explicit cwd (background=true for servers/long jobs; never blindly rerun COMMAND_NOT_ACCESSIBLE); read skillFile from list_skills before applying a skill; present_files once at end for final deliverables only; unassigned external links are read-only.
+Shared workspace: never stash/checkout/reset/clean or revert other dialogues' edits; build from disk (poll build lock every 30 s up to 10 min); keep existing version unless specified; stage/commit only paths this dialogue changed; on STALE_BY_OTHER_DIALOGUE re-read, preserve peer changes and retry.
 
 ${BRIDGE_LOCAL_ONLY_NOTE}`;
 var DEFAULT_BRIDGE_TOOL_CONCURRENCY = 16;

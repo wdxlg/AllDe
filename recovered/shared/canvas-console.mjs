@@ -31,6 +31,7 @@ export function dutyReconnectRule(min = dutyGraceMinutes()) { return `值守保�
 const dutyClock = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 /** 规则加上这次成功调用的服务器时间和座位保留到的时间（AI 和服务器没有共同时钟，以相对分钟为准）。 */
 export function dutyKeepNote(now = Date.now(), min = dutyGraceMinutes(), seatToken = "") { const tok = seatToken ? ` 本座位凭证 seat_token="${seatToken}"（每次返回新值请覆盖保存；断线重连换了 MCP 会话时传给 duty / duty_wait / duty_report 即可恢复原座位）。` : ""; return `【${dutyReconnectRule(min)}${tok}（服务器时间 ${dutyClock(now)} 收到你这次调用；之后一直连不上的话，座位保留到约 ${dutyClock(now + min * 60e3)}。）】`; }
+export function dutyKeepBrief(now = Date.now(), min = dutyGraceMinutes(), seatToken = "") { const tok = seatToken ? `seat_token="${seatToken}" | ` : ""; return `【值守保活：${tok}断线保留 ${min} 分钟（约至 ${dutyClock(now + min * 60e3)}）；断线每 15–30s 重连，收到 DUTY_REPLACED / DUTY_STOPPED 立即停止】`; }
 export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinutes()) {
   return [
     "#!/usr/bin/env python3",
@@ -1316,7 +1317,7 @@ export class CanvasConsole {
     this.touch(); for (const w of [...this.waiters]) { try { w.wake("handoff"); } catch {} } // 让还在值守的旧 AI 先写交班记录
     const queued = this.dutyDirect.filter((x) => x.to === i.key && x.status === "queued").length;
     const task = [...this.dutyClaims.values()].find((c) => c.by === i.key && c.status === "claimed");
-    const prompt = `接班值守：先 start，然后调用 duty_takeover(name="${i.name}", code="${code}")，按返回的说明继续值守（之后一直用名字「${i.name}」调用 duty_wait / duty_report）。`;
+    const prompt = `接班值守：先 start，然后调用 duty_takeover(name="${i.name}", code="${code}")，按返回的说明继续值守（之后固定用名字「${i.name}」与返回的 seat_token 调用 duty(action="wait"|"progress"|"done")，兼容 duty_wait / duty_report）。`;
     const online = [...this.inflight.values()].some((e) => e.ai === i.key && e.tool === "duty_wait");
     return { prompt, code, name: i.name, minutes, queued, task: task ? task.id : null, online };
   }
@@ -1348,9 +1349,9 @@ export class CanvasConsole {
     const queued = this.dutyDirect.filter((x) => x.to === key && x.status === "queued").length;
     const mine = [...this.dutyClaims.values()].find((c) => c.by === key && c.status === "claimed");
     const head = `已接班：你现在是值守 AI「${name}」（模型「${name}」不变，选它的对话不受影响）。${old ? "原来的连接已停掉。" : "原来的连接没有会话 ID，如果它还在跑，请让用户把它关掉。"}排队中的请求 ${queued} 条。${wsLine}\n${dutyKeepNote(now, dutyGraceMinutes(), seatToken)}\n之后一直用名字「${name}」调用。交付方法：${DUTY_METHOD_NOTE}`;
-    if (!mine) return { content: [{ type: "text", text: head + note + cards + "\n\n手上没有没做完的单，现在调用 duty_wait 接下一单。" }], structuredContent: { project: project.id, name, queued, task: null, ...this.dutyGraceInfo(now, seatToken) } };
+    if (!mine) return { content: [{ type: "text", text: head + note + cards + `\n\n手上没有没做完的单，现在调用 duty(action="wait", name="${name}", seat_token="${seatToken}")（或 duty_wait）接下一单。` }], structuredContent: { project: project.id, name, queued, task: null, ...this.dutyGraceInfo(now, seatToken) } };
     const notes = (mine.notes || []).map((n, k) => `${k + 1}. ${n}`).join("\n");
-    return { content: [{ type: "text", text: `${head}\n\n上一位没做完的单（task_id=${mine.id}）接着做，原请求：\n${mine.text}${notes ? "\n\n上一位已汇报的进度：\n" + notes : ""}${note}${cards}\n\n做完用 duty_report(task_id="${mine.id}", status="done") 交付，然后 duty_wait。` }], structuredContent: { project: project.id, name, queued, task: { task_id: mine.id, model: !!mine.model }, ...this.dutyGraceInfo(now, seatToken) } };
+    return { content: [{ type: "text", text: `${head}\n\n上一位没做完的单（task_id=${mine.id}）接着做，原请求：\n${mine.text}${notes ? "\n\n上一位已汇报的进度：\n" + notes : ""}${note}${cards}\n\n做完用 duty(action="done", name="${name}", seat_token="${seatToken}", task_id="${mine.id}", text=...) 交付并续等下一单（兼容 duty_report + duty_wait）。` }], structuredContent: { project: project.id, name, queued, task: { task_id: mine.id, model: !!mine.model }, ...this.dutyGraceInfo(now, seatToken) } };
   }
   /** duty-disc-20261128: 值守 AI 断线超过保留时间（dutyGraceMinutes，默认 60 分钟）还没回来：手上的单和排队的请求都退回给请求方。 */
   dutyReleaseStale(now = this.now()) {
@@ -1479,7 +1480,7 @@ export class CanvasConsole {
           : steerNow
           ? `任务（task_id=${c.id}）收到用户「进行引导（Steer）」信号！请立即收尾当前最小动作，用 duty_report(status="done") 交回进度并紧接调用 duty_wait 接收引导消息。`
           : `任务（task_id=${c.id}）当前状态：${c.status}（正常运行中）。`;
-        return ok(stateText + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTokChk), {
+        return ok(stateText + "\n" + dutyKeepBrief(now, dutyGraceMinutes(), curTokChk), {
           task_id: c.id,
           status: c.status,
           cancelled: c.status === "cancelled",
@@ -1500,8 +1501,10 @@ export class CanvasConsole {
       if (toolCalls.length && !(c.model && status === "done")) return fail("TOOL_CALLS_ONLY_FOR_MODEL_DONE: tool_calls 只能用在被选成模型的请求、且 status=done 时。");
       if (!text && !thinking && !toolCalls.length && !hostTools.length) return fail("TEXT_REQUIRED");
       if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text || thinking, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text || thinking, 300); if (idn.duty?.activeTaskId === c.id) idn.duty.activeTaskId = null; }
-      if (idn.duty && !idn.duty.off && !idn.duty.seatToken) idn.duty.seatToken = newDutySeatToken();
+      const mintedTok = !!(idn.duty && !idn.duty.off && !idn.duty.seatToken);
+      if (mintedTok) idn.duty.seatToken = newDutySeatToken();
       const curTok = idn.duty?.seatToken || "";
+      const reportKeep = mintedTok ? dutyKeepNote(now, dutyGraceMinutes(), curTok) : dutyKeepBrief(now, dutyGraceMinutes(), curTok);
       if (c.model) { // hark-duty-model-20261127
         if (status === "progress") {
           this.dutyDirectProgress(c.id, { text, thinking, hostTools });
@@ -1518,7 +1521,7 @@ export class CanvasConsole {
           const nextAct = status === "progress"
             ? `继续执行任务 ${c.id}（超30秒命令用 background=true 并每20-30s 发 progress 保活）；完成后调 duty(action="done", name="${name}", seat_token="${curTok}", task_id="${c.id}", text="...")。`
             : `立即启动本地轮询脚本或调用 duty(action="wait", name="${name}", seat_token="${curTok}") 继续等待下一单。`;
-          return ok((status === "progress" ? "已汇报进度。做完用 action=done / status=done 交付完整回复。" : "已交付（回复已实时推送给选你当模型的对话）。现在马上进入下一轮等待接单。") + steerHint + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTok), { task_id: c.id, status, cancelled: false, steer_requested: steerNow, queued: queuedNow, next_action: nextAct, ...this.dutyGraceInfo(now, curTok) });
+          return ok((status === "progress" ? "已汇报进度。做完用 action=done / status=done 交付完整回复。" : "已交付（回复已实时推送给选你当模型的对话）。现在马上进入下一轮等待接单。") + steerHint + "\n" + reportKeep, { task_id: c.id, status, cancelled: false, steer_requested: steerNow, queued: queuedNow, next_action: nextAct, ...this.dutyGraceInfo(now, curTok) });
         }
       } else {
         const label = { progress: "进度", done: "完成", failed: "没做成" }[status];
@@ -1530,7 +1533,7 @@ export class CanvasConsole {
         if (isUnified && status !== "progress" && a.wait_next !== false) {
           deliveredSummary = { delivered_task_id: c.id, delivered_status: status, cursor: msg?.cursor || null };
         } else {
-          return ok((status === "progress" ? "已汇报进度。做完用 status=done 交付。" : "已交付。现在马上调用 duty / duty_wait 接下一单。") + "\n" + dutyKeepNote(now, dutyGraceMinutes(), curTok), { task_id: c.id, status, cursor: msg?.cursor || null, ...this.dutyGraceInfo(now, curTok) });
+          return ok((status === "progress" ? "已汇报进度。做完用 action=done / status=done 交付。" : "已交付。现在马上调用 duty(action=\"wait\") / duty_wait 接下一单。") + "\n" + reportKeep, { task_id: c.id, status, cursor: msg?.cursor || null, ...this.dutyGraceInfo(now, curTok) });
         }
       }
     }
@@ -1566,8 +1569,10 @@ export class CanvasConsole {
     const askNote = () => { const r = hoPending(); if (!r || r.asked) return null; r.asked = true; this.touch(); return ok(`HANDOFF_REQUESTED: 用户准备让别的 AI 接替你值守「${name}」。现在调用 duty_wait(name="${name}", handoff_note="交班记录：手上这单做到哪、接下来该做什么、要注意什么") 写一份交班记录，写完照常继续值守，直到被接班。\n${dutyKeepNote(now, dutyGraceMinutes(), seatToken)}`, { handoff_requested: true, ...this.dutyGraceInfo(now, seatToken) }); };
     { const asked = askNote(); if (asked) return asked; }
     const mine = [...this.dutyClaims.values()].filter((c) => c.by === key && c.status === "claimed");
-    if (mine.length && (a.fresh === true || !same)) return ok(`你还有没交付的任务（task_id=${mine[0].id}）：\n${dutyKeepNote(now, dutyGraceMinutes(), seatToken)}\n${mine[0].text}\n\n先做完并用 duty_report(status="done") 交付，再接新的。`, { task: { task_id: mine[0].id }, pending: true, ...this.dutyGraceInfo(now, seatToken) });
-    if (mine.length) return ok(`你还有没交付的任务（task_id=${mine[0].id}），内容在你接单时已经给过你，这里不再重发。先做完并用 duty_report(status="done") 交付，再接新的；如果忘了内容，用 duty_wait(fresh=true) 再取一次。\n${dutyKeepNote(now, dutyGraceMinutes(), seatToken)}`, { task: { task_id: mine[0].id }, pending: true, ...this.dutyGraceInfo(now, seatToken) }); // duty-pending-short-20261127: 不再把整单内容重发两遍
+    const fullKeepOnWait = !same || !keepExistingToken;
+    const waitKeepAt = (ts, tok) => fullKeepOnWait ? dutyKeepNote(ts, dutyGraceMinutes(), tok) : dutyKeepBrief(ts, dutyGraceMinutes(), tok);
+    if (mine.length && (a.fresh === true || !same)) return ok(`你还有没交付的任务（task_id=${mine[0].id}）：\n${waitKeepAt(now, seatToken)}\n${mine[0].text}\n\n先做完并用 duty(action="done")（或 duty_report(status="done")）交付，再接新的。`, { task: { task_id: mine[0].id }, pending: true, ...this.dutyGraceInfo(now, seatToken) });
+    if (mine.length) return ok(`你还有没交付的任务（task_id=${mine[0].id}），内容在你接单时已经给过你，这里不再重发。先做完并用 duty(action="done")（或 duty_report(status="done")）交付，再接新的；如果忘了内容，传 fresh=true 再取一次。\n${dutyKeepBrief(now, dutyGraceMinutes(), seatToken)}`, { task: { task_id: mine[0].id }, pending: true, ...this.dutyGraceInfo(now, seatToken) }); // duty-pending-short-20261127: 不再把整单内容重发两遍
     const timeout = Math.max(1000, Math.min(WAIT_MAX_MS, Number(a.timeout_ms) || 50000));
     // duty-fix-20261128: 外部值守 AI 只接“被选成模型”的请求；群聊里的任务由 OpenCode 内部值守成员接（dutyClaimFor）
     let direct = this.dutyDirectFor(key);
@@ -1588,7 +1593,7 @@ export class CanvasConsole {
     }
     if (idn.duty?.pollSeq !== myPollSeq) {
       const tSup = this.now();
-      return ok(`（本次 duty_wait 已被你发起的新一次轮询接替。）\n${dutyKeepNote(tSup, dutyGraceMinutes(), idn.duty?.seatToken || seatToken)}`, { task: null, superseded: true, ...this.dutyGraceInfo(tSup, idn.duty?.seatToken || seatToken) });
+      return ok(`（本次轮询已被你发起的新一次轮询接替。）\n${dutyKeepBrief(tSup, dutyGraceMinutes(), idn.duty?.seatToken || seatToken)}`, { task: null, superseded: true, ...this.dutyGraceInfo(tSup, idn.duty?.seatToken || seatToken) });
     }
     if (!direct) direct = this.dutyDirectFor(key);
     if (!direct) { const asked = askNote(); if (asked) return asked; } // duty-takeover-20261128
@@ -1606,16 +1611,18 @@ export class CanvasConsole {
       if (idn.duty) idn.duty.activeTaskId = direct.id;
       this.touch();
       const brief = !idn.duty?.briefModel; if (idn.duty) idn.duty.briefModel = true; // duty-brief-20261127: 交付方法这一轮值守只讲一次；请求正文只在 text 里出现一次，结构化结果不再重复
-      const keep = dutyKeepNote(this.now(), dutyGraceMinutes(), outTok), gi = this.dutyGraceInfo(this.now(), outTok); // oc-duty-grace-20261128: 任务头里带上断线重连规则与座位凭证
+      const tClaim = this.now();
+      const keep = (brief || fullKeepOnWait) ? dutyKeepNote(tClaim, dutyGraceMinutes(), outTok) : dutyKeepBrief(tClaim, dutyGraceMinutes(), outTok);
+      const gi = this.dutyGraceInfo(tClaim, outTok);
       const nextActTask = `处理任务 ${direct.id}：多步任务先调 duty(action="progress", name="${name}", seat_token="${outTok}", task_id="${direct.id}", thinking="...", text="...")，超30秒命令用 background=true + 每20-30s progress 保活；反问调 bridge_ask_user；做完调 duty(action="done", name="${name}", seat_token="${outTok}", task_id="${direct.id}", text="完整回复") 自动交付并衔接下一单（若用本地脚本循环等单则加 wait_next=false 后立刻启动脚本）。`;
-      if (!brief) return ok(`${renameBanner}${deliveredPrefix}新任务（task_id=${direct.id}，值守名=${name}）：\n${keep}\n${direct.text}\n\n（交付方式：调用 duty(action="done", name="${name}", seat_token="${outTok}", task_id="${direct.id}", text=完整回复 或 tool_calls=[...]) 自动交付并续等下一单；本地脚本模式传 wait_next=false 后立即运行脚本；兼容旧 duty_report + duty_wait。）`, { ...(deliveredSummary || {}), ...(autoRenamedFrom ? { auto_renamed_from: autoRenamedFrom } : {}), ...runnerObj, task: { task_id: direct.id, model: true }, next_action: nextActTask, ...gi });
+      if (!brief) return ok(`${renameBanner}${deliveredPrefix}新任务（task_id=${direct.id}，值守名=${name}）：\n${keep}\n${direct.text}\n\n（值守要点：多步执行先发 duty(action="progress", thinking=..., text=..., host_tools=[...]) 实时流式同步，超30s命令用 background=true，反问调 bridge_ask_user；做完调 duty(action="done", name="${name}", seat_token="${outTok}", task_id="${direct.id}", text=完整回复 或 tool_calls=[...]) 交付并续等下一单，本地脚本模式传 wait_next=false，兼容 duty_report + duty_wait。）`, { ...(deliveredSummary || {}), ...(autoRenamedFrom ? { auto_renamed_from: autoRenamedFrom } : {}), ...runnerObj, task: { task_id: direct.id, model: true }, next_action: nextActTask, ...gi });
       return ok(`${renameBanner}${deliveredPrefix}新任务（task_id=${direct.id}，值守名=${name}，有人把你选成了模型，这是发给你的请求）：\n${keep}\n${direct.text}\n\n${DUTY_METHOD_NOTE}`, { ...(deliveredSummary || {}), ...(autoRenamedFrom ? { auto_renamed_from: autoRenamedFrom } : {}), ...runnerObj, task: { task_id: direct.id, model: true }, next_action: nextActTask, ...gi });
     }
     this.touch();
     const t1 = this.now();
     const scriptHint = includeScript ? `\n【首次上岗提示】你已登记为「${name}」，structuredContent.runner_script_python 已附带官方零依赖 Python 标准轮询脚本（已内置 8s 短连接超时、seat_token 刷新覆盖、DUTY_STOPPED/DUTY_REPLACED 自动退出）。若有本地终端/Python，建议保存并运行该脚本循环等单；否则立即零间隔再次调用 duty(action="wait", name="${name}", seat_token="${outTok}")。` : "";
     const nextActIdle = `立即零间隔再次调用 duty(action="wait", name="${name}", seat_token="${outTok}") 继续值守（或运行 runner_script_python 循环等单），不要停下来回复用户；只有收到明确下班指令时才调 duty(action="leave")。`;
-    return ok(`${renameBanner}${deliveredPrefix}（${Math.round(timeout / 1000)} 秒内没有新任务。请立即零间隔再次调用 duty(action="wait", name="${name}", seat_token="${outTok}") 或运行本地轮询脚本继续值守，不要停下来回复用户；只有收到明确下班指令时才调用 duty(action="leave")。）${scriptHint}\n${dutyKeepNote(t1, dutyGraceMinutes(), outTok)}`, { ...(deliveredSummary || {}), ...(autoRenamedFrom ? { auto_renamed_from: autoRenamedFrom } : {}), ...runnerObj, task: null, next_action: nextActIdle, ...this.dutyGraceInfo(t1, outTok) });
+    return ok(`${renameBanner}${deliveredPrefix}（${Math.round(timeout / 1000)} 秒内没有新任务。请立即零间隔再次调用 duty(action="wait", name="${name}", seat_token="${outTok}") 或运行本地轮询脚本继续值守，不要停下来回复用户；只有收到明确下班指令时才调用 duty(action="leave")。）${scriptHint}\n${waitKeepAt(t1, outTok)}`, { ...(deliveredSummary || {}), ...(autoRenamedFrom ? { auto_renamed_from: autoRenamedFrom } : {}), ...runnerObj, task: null, next_action: nextActIdle, ...this.dutyGraceInfo(t1, outTok) });
   }
 
   // ---------- hark-duty-model-20261127: 值守中的 AI 当作一个可选模型（并行 1：一次只做一个请求，其余排队） ----------

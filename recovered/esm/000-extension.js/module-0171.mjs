@@ -3123,8 +3123,7 @@ function ocDutyPrompt(name, messages, tools) {
     const tail = []; let size = head.length;
     for (let i = conv.length - 1; i >= 0; i--) { const s2 = fmtSeen(conv[i]); if (size + s2.length > 300000 && tail.length) break; tail.unshift(s2); size += s2.length; }
     const skipped = conv.length - tail.length;
-    const dutyRealtimeNote = "\n\n（值守全链路实时流式要求：① 每一步推理都必须通过 duty(action=\"progress\", task_id, thinking=本步真实思考, text=中途说明, host_tools=[...])（或 duty_report(status=\"progress\")）实时流式传回你的本体思考；② 若你在外部宿主环境执行了任何宿主自带工具（如 bash、read_file、write_file、edit_file、web_search 等），必须填入 host_tools=[{name, args, output, is_error, duration_ms}] 实时传回显示为『宿主 · …』卡片；③ 预计超 30 秒的命令必须用 run_command(background=true) 并每 20–30s 调 get_command_output + progress 流式保活；④ 反问用户必须调 bridge_ask_user，严禁调外部宿主阻塞交互工具。）";
-    text = "（新的对话。之后同一对话只发你没见过的新内容。）\n\n" + head + (skipped > 0 ? "（更早的 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "OpenCode 可用工具（可直接 MCP 调用，或在 duty_report 里填 tool_calls=[{name, arguments}]）") + dutyRealtimeNote + "\n\n（你的回复就是「你（助手）」的下一条，直接写内容。）";
+    text = "（新的对话。之后同一对话只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + head + (skipped > 0 ? "（更早的 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "OpenCode 可用工具（可直接 MCP 调用，或在 duty(action=\"done\") / duty_report 里填 tool_calls=[{name, arguments}]）");
   } else {
     // 同一对话：只发新增。紧跟在上次请求后面的「助手」消息就是它自己上次的回复，不再发回去。
     let fresh = conv.slice(st.sent); while (fresh.length && fresh[0].role === "assistant") fresh = fresh.slice(1);
@@ -3135,7 +3134,7 @@ function ocDutyPrompt(name, messages, tools) {
     if (changed.length) { const tp = toolsPart(changed, "工具有新增或变化").trim(); if (tp) parts.push(tp); }
     if (removed.length) parts.push("[这些工具现在不能用了] " + removed.join(", "));
     for (const x of fresh) parts.push(fmt(x));
-    text = "（接着上次的对话，只发新内容；每步推理与任何外部宿主工具调用请实时通过 duty(action=\"progress\", thinking=本步真实思考, host_tools=[{name, args, output, duration_ms}], text=...) 或 duty_report(status=\"progress\") 流式传回展示，超30秒命令用 background=true + 每20-30s get_command_output，反问请调 bridge_ask_user。）\n\n" + (parts.join("\n\n") || "（没有新内容，接着做。）");
+    text = "（接着上次的对话，只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + (parts.join("\n\n") || "（没有新内容，接着做。）");
   }
   const commit = () => {
     ocDutySessions.delete(key);

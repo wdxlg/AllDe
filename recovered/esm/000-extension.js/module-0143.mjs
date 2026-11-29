@@ -1768,8 +1768,16 @@ var BridgeToolDispatcher = class {
       "规则/决定/踩坑随手 handoff(action=\"note\")；完成、受阻或上下文快满前 handoff(action=\"save\")，verified 与 not_verified 分开写。"
     ];
     const structured = { ok: true, action: "takeover", task_id: taskId, task_revision: taken.task_revision, lifecycle: taken.lifecycle, revision_retried: retried, memory, todos, ...(workspace ? { workspace } : {}), ...(scratch ? { scratch } : {}), handoff, next };
-    const firstStep = Array.isArray(handoff?.handoff?.next_steps) ? handoff.handoff.next_steps[0] : todos.find((todo) => todo.status !== "completed" && todo.status !== "cancelled")?.title;
-    const text = `已接班任务卡 ${taskId}（修订号 ${taken.task_revision ?? "?"}${retried ? "，修订冲突已自动重试" : ""}）。${handoff?.handoff ? "交接卡已读取。" : "没有找到结构化交接卡，按任务卡步骤和记忆继续。"}${scratch && !scratch.ok ? "记忆桶绑定失败，见 scratch。" : ""}${firstStep ? `下一步：${String(firstStep).slice(0, 300)}。` : ""}\n${next.join("\n")}\n\n${JSON.stringify(structured, null, 2)}`;
+    const hc = handoff?.handoff && typeof handoff.handoff === "object" ? handoff.handoff : null;
+    const pendingTodos = todos.filter((todo) => todo.status !== "completed" && todo.status !== "cancelled");
+    const firstStep = Array.isArray(hc?.next_steps) && hc.next_steps.length ? hc.next_steps[0] : pendingTodos[0]?.title;
+    const summaryLines = [
+      ...(memory?.memoryDir ? [`记忆目录：${memory.memoryDir}`] : []),
+      ...(hc?.goal ? [`目标：${String(hc.goal).slice(0, 300)}`] : []),
+      ...(pendingTodos.length ? [`待办步骤（${pendingTodos.length}/${todos.length}）：${pendingTodos.slice(0, 8).map((t) => `[${t.status}] ${t.id}: ${t.title}`).join("；")}`] : []),
+      ...(Array.isArray(hc?.not_verified) && hc.not_verified.length ? [`未验证项：${hc.not_verified.slice(0, 6).join("；")}`] : [])
+    ];
+    const text = `已接班任务卡 ${taskId}（修订号 ${taken.task_revision ?? "?"}${retried ? "，修订冲突已自动重试" : ""}）。${hc ? "交接卡已读取（完整字段见 structuredContent）。" : "没有找到结构化交接卡，按任务卡步骤和记忆继续。"}${scratch && !scratch.ok ? "记忆桶绑定失败，见 scratch。" : ""}${firstStep ? `下一步：${String(firstStep).slice(0, 300)}。` : ""}${summaryLines.length ? "\n" + summaryLines.join("\n") : ""}\n${next.join("\n")}`;
     return { structuredContent: structured, content: [{ type: "text", text: cardAckPrefix(taskId) + text }] };
   }
   handleUpdatePlan(value, taskOwnerId) {
