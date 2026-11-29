@@ -79,6 +79,7 @@ var ChatThinkingStyleContentPart = class extends ChatCollapsibleContentPart {
   /** A single body row, prefixed with the chain-of-thought dot. */
   createThinkingRow(icon2 = Codicon.circleFilled) {
     const row = $(".chat-thinking-item.markdown-content");
+    row.dataset.ocAppearedAt = String(Date.now());
     row.appendChild(createThinkingIcon(icon2));
     return row;
   }

@@ -1896,6 +1896,8 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
       return;
     }
     const itemWrapper = $(".chat-thinking-tool-wrapper");
+    const ocWrapTs = toolInvocationOrMarkdown?.ocAppearedAt || Date.now();
+    itemWrapper.dataset.ocAppearedAt = String(ocWrapTs);
     const isMarkdownEdit = toolInvocationOrMarkdown?.kind === "markdownContent";
     const isExternalEdit = toolInvocationOrMarkdown?.kind === "externalEdit";
     const isTerminalTool = toolInvocationOrMarkdown && (toolInvocationOrMarkdown.kind === "toolInvocation" || toolInvocationOrMarkdown.kind === "toolInvocationSerialized") && toolInvocationOrMarkdown.toolSpecificData?.kind === "terminal";

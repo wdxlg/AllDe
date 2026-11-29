@@ -856,6 +856,245 @@ function upvoteAnimationSettingToEnum(value2) {
   }
 }
 
+
+// OpenCode chat-hover-second-time: 悬停在任意思考块、工具调用、中途回复段落、消息气泡、任务栏或状态行上时，在侧边显示精确到秒的出现时间
+var OC_CHAT_BLOCK_TIME_CACHE = /* @__PURE__ */ new Map();
+var OC_CHAT_HOVER_DOCS = /* @__PURE__ */ new WeakSet();
+var OC_MD_BLOCK_TAGS = new Set(["P", "UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "H1", "H2", "H3", "H4", "H5", "H6", "HR", "DETAILS"]);
+
+function ocPad2(n) {
+  return n < 10 ? "0" + n : String(n);
+}
+function ocFormatSecondTimestamp(ms, full) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const d = new Date(n);
+  const now = new Date();
+  const hms = ocPad2(d.getHours()) + ":" + ocPad2(d.getMinutes()) + ":" + ocPad2(d.getSeconds());
+  if (full) {
+    return d.getFullYear() + "-" + ocPad2(d.getMonth() + 1) + "-" + ocPad2(d.getDate()) + " " + hms;
+  }
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+    return hms;
+  }
+  if (d.getFullYear() === now.getFullYear()) {
+    return ocPad2(d.getMonth() + 1) + "-" + ocPad2(d.getDate()) + " " + hms;
+  }
+  return d.getFullYear() + "-" + ocPad2(d.getMonth() + 1) + "-" + ocPad2(d.getDate()) + " " + hms;
+}
+
+function ocCacheBlockTime(key, fallbackTs) {
+  let v = OC_CHAT_BLOCK_TIME_CACHE.get(key);
+  if (!v) {
+    v = fallbackTs || Date.now();
+    OC_CHAT_BLOCK_TIME_CACHE.set(key, v);
+    if (OC_CHAT_BLOCK_TIME_CACHE.size > 8000) {
+      const it = OC_CHAT_BLOCK_TIME_CACHE.keys();
+      for (let i = 0; i < 1000; i++) {
+        const k = it.next().value;
+        if (k === void 0) break;
+        OC_CHAT_BLOCK_TIME_CACHE.delete(k);
+      }
+    }
+  }
+  return v;
+}
+
+function ocStampMarkdownBlocks(partRoot, ownerId, partIdx, blockTimes, partTs, isComplete) {
+  if (!partRoot) return;
+  const md = partRoot.classList?.contains("rendered-markdown") ? partRoot : partRoot.querySelector?.(".rendered-markdown");
+  if (!md) return;
+  md.dataset.ocOwnerKey = ownerId + ":" + partIdx;
+  md.dataset.ocPartTs = String(partTs);
+  md.dataset.ocStreaming = isComplete ? "0" : "1";
+  const kids = md.children;
+  for (let b = 0; b < kids.length; b++) {
+    const ch = kids[b];
+    if (!OC_MD_BLOCK_TAGS.has(ch.tagName) && !ch.classList?.contains("chat-codeblock")) continue;
+    const explicitTs = Array.isArray(blockTimes) && typeof blockTimes[b] === "number" && blockTimes[b] > 0 ? blockTimes[b] : 0;
+    const key = ownerId + ":" + partIdx + ":md:" + b;
+    const ts = explicitTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(key, explicitTs), explicitTs) : ocCacheBlockTime(key, isComplete ? partTs : Date.now());
+    ch.dataset.ocAppearedAt = String(ts);
+  }
+}
+
+function ocStampChatResponseTimestamps(element, contentList, renderedParts, templateData) {
+  if (!templateData?.rowContainer || !element) return;
+  const baseTs = typeof element.model?.timestamp === "number" && element.model.timestamp > 0 ? element.model.timestamp : Date.now();
+  const doneTs = typeof element.model?.completedAt === "number" && element.model.completedAt > 0 ? element.model.completedAt : Date.now();
+  const isDone = Boolean(element.isComplete || element.isCanceled);
+  const ownerId = String(element.id || element.requestId || "resp");
+  if (templateData.header) templateData.header.dataset.ocAppearedAt = String(baseTs);
+  if (templateData.openCodeRunClock) templateData.openCodeRunClock.dataset.ocAppearedAt = String(baseTs);
+  if (templateData.openCodeReplyTaskSlot && !templateData.openCodeReplyTaskSlot.classList.contains("hidden")) {
+    const slotTs = ocCacheBlockTime(ownerId + ":taskSlot", isDone ? baseTs : Date.now());
+    templateData.openCodeReplyTaskSlot.dataset.ocAppearedAt = String(slotTs);
+    const items = templateData.openCodeReplyTaskSlot.querySelectorAll?.(".oc-reply-task-item") ?? [];
+    for (let i = 0; i < items.length; i++) {
+      items[i].dataset.ocAppearedAt = String(ocCacheBlockTime(ownerId + ":taskItem:" + i, slotTs));
+    }
+  }
+  const parts = Array.isArray(renderedParts) ? renderedParts : [];
+  const contents = Array.isArray(contentList) ? contentList : [];
+  for (let i = 0; i < parts.length; i++) {
+    const rp = parts[i];
+    const cp = contents[i];
+    const dom = rp?.domNode;
+    if (!dom || !dom.dataset) continue;
+    const isOutcome = cp?.kind === "ocArtifacts" || cp?.kind === "changesSummary" || cp?.kind === "turnPills";
+    const partTs = typeof cp?.ocAppearedAt === "number" && cp.ocAppearedAt > 0
+      ? cp.ocAppearedAt
+      : ocCacheBlockTime(ownerId + ":part:" + i + ":" + (cp?.kind || "u"), isOutcome ? doneTs : (isDone ? baseTs : Date.now()));
+    dom.dataset.ocAppearedAt = String(partTs);
+    if (cp?.kind === "markdownContent" || dom.classList?.contains("chat-markdown-part") || dom.classList?.contains("rendered-markdown")) {
+      ocStampMarkdownBlocks(dom, ownerId, i, cp?.ocBlockTimes, partTs, isDone);
+    }
+    if (cp?.kind === "thinking" || dom.classList?.contains("chat-thinking-box")) {
+      const rows = dom.querySelectorAll?.(".chat-thinking-item:not(.chat-thinking-spinner-item)") ?? [];
+      for (let r = 0; r < rows.length; r++) {
+        const expTs = Array.isArray(cp?.ocBlockTimes) && cp.ocBlockTimes[r] > 0 ? cp.ocBlockTimes[r] : 0;
+        const rKey = ownerId + ":" + i + ":th:" + r;
+        const rTs = expTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(rKey, expTs), expTs) : Number(rows[r].dataset.ocAppearedAt) || ocCacheBlockTime(rKey, isDone ? partTs : Date.now());
+        rows[r].dataset.ocAppearedAt = String(rTs);
+      }
+    }
+    const subItems = dom.querySelectorAll?.(".opencode-chat-activity, .opencode-chat-activity-item, .oc-artifact-card, .chat-tool-invocation-part") ?? [];
+    for (let sIdx = 0; sIdx < subItems.length; sIdx++) {
+      if (!subItems[sIdx].dataset.ocAppearedAt) {
+        subItems[sIdx].dataset.ocAppearedAt = String(ocCacheBlockTime(ownerId + ":" + i + ":sub:" + sIdx, partTs));
+      }
+    }
+  }
+}
+
+function ocStampChatRequestTimestamps(element, templateData) {
+  if (!templateData?.rowContainer || !element) return;
+  const reqTs = typeof element.requestTimestamp === "number" && element.requestTimestamp > 0 ? element.requestTimestamp : Date.now();
+  templateData.rowContainer.dataset.ocAppearedAt = String(reqTs);
+  if (templateData.value) {
+    templateData.value.dataset.ocAppearedAt = String(reqTs);
+    for (const ch of templateData.value.children) {
+      if (ch?.dataset) ch.dataset.ocAppearedAt = String(reqTs);
+    }
+  }
+}
+
+function installOcChatHoverTime(doc) {
+  if (!doc || OC_CHAT_HOVER_DOCS.has(doc)) return;
+  OC_CHAT_HOVER_DOCS.add(doc);
+  const st = doc.createElement("style");
+  st.id = "oc-chat-hover-second-time-style";
+  st.textContent = [
+    ".oc-chat-hover-time-badge { position: fixed; pointer-events: none; z-index: 2600; height: 20px; line-height: 18px; padding: 0 6px; border-radius: 4px; font-family: var(--monaco-monospace-font, Consolas, monospace); font-variant-numeric: tabular-nums; font-size: 11px; letter-spacing: 0.2px; white-space: nowrap; box-sizing: border-box; opacity: 0; transition: opacity 85ms ease; background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 94%, transparent); color: var(--vscode-descriptionForeground, #9da5b4); border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.32)); box-shadow: 0 2px 8px rgba(0,0,0,0.26); }",
+    ".oc-chat-hover-time-badge.visible { opacity: 1; }",
+    ".interactive-item-container .oc-chat-time-hovered { border-radius: 3px; box-shadow: -2px 0 0 0 color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 55%, transparent); }"
+  ].join("\n");
+  (doc.head || doc.documentElement).appendChild(st);
+  const badge = doc.createElement("div");
+  badge.className = "oc-chat-hover-time-badge";
+  (doc.body || doc.documentElement).appendChild(badge);
+  const win = doc.defaultView || globalThis;
+  let currentEl = null;
+
+  const hideBadge = () => {
+    if (currentEl) {
+      currentEl.classList.remove("oc-chat-time-hovered");
+      currentEl = null;
+    }
+    badge.classList.remove("visible");
+  };
+
+  const resolveHoverItem = (rawTarget) => {
+    if (!rawTarget || typeof rawTarget.closest !== "function") return null;
+    const row = rawTarget.closest(".interactive-item-container");
+    if (!row) return null;
+    // Lazy-stamp any newly morphed markdown block under cursor during live streaming
+    const mdParent = rawTarget.closest(".rendered-markdown[data-oc-owner-key]");
+    if (mdParent) {
+      let cur = rawTarget;
+      while (cur && cur.parentElement !== mdParent) cur = cur.parentElement;
+      if (cur && cur.parentElement === mdParent && !cur.dataset.ocAppearedAt && (OC_MD_BLOCK_TAGS.has(cur.tagName) || cur.classList.contains("chat-codeblock"))) {
+        const idx = Array.prototype.indexOf.call(mdParent.children, cur);
+        const pTs = Number(mdParent.dataset.ocPartTs) || Date.now();
+        const streaming = mdParent.dataset.ocStreaming === "1";
+        cur.dataset.ocAppearedAt = String(ocCacheBlockTime(mdParent.dataset.ocOwnerKey + ":md:" + idx, streaming ? Date.now() : pTs));
+      }
+    }
+    let hit = rawTarget.closest("[data-oc-appeared-at]");
+    if (!hit || !row.contains(hit)) {
+      if (row.dataset.ocAppearedAt) hit = row;
+      else return null;
+    }
+    const ts = Number(hit.dataset.ocAppearedAt);
+    if (!Number.isFinite(ts) || ts <= 0) return null;
+    return { hit, row, ts };
+  };
+
+  const updateAtEvent = (e) => {
+    if (e.buttons !== 0) {
+      hideBadge();
+      return;
+    }
+    const res = resolveHoverItem(e.target);
+    if (!res) {
+      hideBadge();
+      return;
+    }
+    const { hit, row, ts } = res;
+    // For tall collapsible containers (<details.opencode-chat-activity> or .chat-thinking-box), anchor to header bar if expanded
+    let anchor = hit;
+    if (hit.matches?.("details.opencode-chat-activity[open]")) {
+      anchor = hit.querySelector(":scope > summary") || hit;
+    } else if (hit.classList?.contains("chat-thinking-box")) {
+      anchor = hit.querySelector(":scope > .monaco-button, :scope > .chat-collapsible-hover-container") || hit;
+    }
+    const r = anchor.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) {
+      hideBadge();
+      return;
+    }
+    const label = ocFormatSecondTimestamp(ts, false);
+    if (!label) {
+      hideBadge();
+      return;
+    }
+    if (badge.textContent !== label) {
+      badge.textContent = label;
+    }
+    if (currentEl !== hit) {
+      if (currentEl) currentEl.classList.remove("oc-chat-time-hovered");
+      currentEl = hit;
+      currentEl.classList.add("oc-chat-time-hovered");
+    }
+    const bw = Math.max(58, badge.offsetWidth || 62);
+    const bh = 20;
+    const vw = win.innerWidth || 1920;
+    const vh = win.innerHeight || 1080;
+    const rowRect = row.getBoundingClientRect();
+    let left;
+    // Prefer placing right beside the hovered item's right edge when space allows;
+    // if the chat panel is docked flush to the right edge of the window, place beside its left edge;
+    // otherwise tuck cleanly at the top-right edge of the item.
+    if (r.right + bw + 10 <= vw && (r.right + bw + 4 <= rowRect.right + 4 || vw - rowRect.right >= bw + 8)) {
+      left = Math.round(r.right + 6);
+    } else if (r.left >= bw + 10 && rowRect.left >= bw + 6) {
+      left = Math.round(r.left - bw - 6);
+    } else {
+      left = Math.round(Math.max(6, Math.min(vw - bw - 6, r.right - bw - 4)));
+    }
+    const rawTop = r.height <= 32 ? r.top + (r.height - bh) / 2 : r.top + 2;
+    const top = Math.round(Math.max(4, Math.min(vh - bh - 4, rawTop)));
+    badge.style.left = left + "px";
+    badge.style.top = top + "px";
+    badge.classList.add("visible");
+  };
+
+  doc.addEventListener("mousemove", updateAtEvent, { passive: true });
+  doc.addEventListener("scroll", hideBadge, { capture: true, passive: true });
+  doc.addEventListener("mousedown", hideBadge, { capture: true, passive: true });
+  doc.addEventListener("mouseleave", hideBadge, { passive: true });
+}
+
 var ChatListItemRenderer = class extends Disposable {
   constructor(editorOptions2, rendererOptions, delegate, overflowWidgetsDomNode, viewModel, instantiationService, configService, logService, contextKeyService, themeService, commandService, hoverService, chatWidgetService, chatEntitlementService, chatService, chatBranchService, accessibilitySignalService, accessibilityService, environmentService, telemetryService) {
     super();
@@ -1180,6 +1419,7 @@ var ChatListItemRenderer = class extends Disposable {
   }
   renderTemplate(container3) {
     installOcReplyTaskBarStyle(container3.ownerDocument);
+    installOcChatHoverTime(container3.ownerDocument);
     const templateDisposables = new DisposableStore();
     const disabledOverlay = append(container3, $55(".chat-row-disabled-overlay"));
     const rowContainer = append(container3, $55(".interactive-item-container"));
@@ -2502,6 +2742,7 @@ var ChatListItemRenderer = class extends Disposable {
       dispose(templateData.renderedParts);
     }
     templateData.renderedParts = parts;
+    ocStampChatRequestTimestamps(element, templateData);
     if (isStickyScrollRow && this.stickyScrollTemplateDataByRequestId.get(element.id) !== templateData) {
       this.stickyScrollTemplateDataByRequestId.set(element.id, templateData);
       templateData.elementDisposables.add(toDisposable(() => {
@@ -2852,6 +3093,7 @@ var ChatListItemRenderer = class extends Disposable {
             alreadyRenderedPart.updateThinking(partToRender);
           }
           renderedParts[contentIndex] = alreadyRenderedPart;
+          ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData);
           return;
         } else if (alreadyRenderedPart instanceof ChatThinkingContentPart && this.shouldPinPart(partToRender, element)) {
           renderedParts[contentIndex] = alreadyRenderedPart;
@@ -2860,6 +3102,7 @@ var ChatListItemRenderer = class extends Disposable {
         if (partToRender.kind === "markdownContent" && alreadyRenderedPart instanceof ChatMarkdownContentPart && this.configService.getValue("chat.experimental.incrementalRendering.enabled" /* IncrementalRendering */)) {
           if (alreadyRenderedPart.tryIncrementalUpdate(partToRender)) {
             renderedParts[contentIndex] = alreadyRenderedPart;
+            ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData);
             return;
           }
         }
@@ -2951,6 +3194,7 @@ var ChatListItemRenderer = class extends Disposable {
     const animateCollapse = templateData.wasResponseComplete === false && element.isComplete;
     this.updateCompletedResponseDisclosure(element, contentForThisTurn, templateData, animateCollapse);
     templateData.wasResponseComplete = element.isComplete;
+    ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData);
   }
   updateCompletedResponseDisclosure(element, content2, templateData, animateCollapse) {
     if (!element.isComplete || !this.configService.getValue("chat.agent.collapseCompletedResponses" /* CollapseCompletedResponses */)) {

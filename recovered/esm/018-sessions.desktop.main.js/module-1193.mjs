@@ -393,9 +393,52 @@ var ResponseView = class extends AbstractResponse {
   }
 };
 
+function ocCountMdBlocks(raw) {
+  const txt = String(raw || "");
+  if (!txt.trim()) return 0;
+  const lines = txt.split(/\r?\n/);
+  let inFence = false;
+  let fenceCh = "";
+  let fenceLen = 0;
+  let blocks = 0;
+  let inPara = false;
+  for (const line of lines) {
+    const tr = line.trimStart();
+    const m = tr.match(/^(`{3,}|~{3,})/);
+    if (m) {
+      if (!inFence) {
+        if (!inPara) { blocks++; inPara = true; }
+        inFence = true; fenceCh = m[1][0]; fenceLen = m[1].length;
+        continue;
+      } else if (m[1][0] === fenceCh && m[1].length >= fenceLen && tr.slice(m[1].length).trim() === "") {
+        inFence = false;
+        continue;
+      }
+    }
+    if (inFence) continue;
+    if (!tr) {
+      inPara = false;
+    } else if (!inPara) {
+      blocks++;
+      inPara = true;
+    }
+  }
+  return Math.max(1, blocks);
+}
+
 var Response = class extends AbstractResponse {
-  constructor(value2) {
-    super(asArray(value2).map((v2) => "kind" in v2 ? v2 : isMarkdownString(v2) ? { content: v2, kind: "markdownContent" } : { kind: "treeData", treeData: v2 }));
+  constructor(value2, ocPartTimestamps, fallbackTimestamp) {
+    const mapped = asArray(value2).map((v2, idx) => {
+      const part = "kind" in v2 ? v2 : isMarkdownString(v2) ? { content: v2, kind: "markdownContent" } : { kind: "treeData", treeData: v2 };
+      const saved = Array.isArray(ocPartTimestamps) ? ocPartTimestamps[idx] : void 0;
+      if (part && typeof part === "object") {
+        if (typeof saved?.at === "number" && saved.at > 0) part.ocAppearedAt = saved.at;
+        else if (typeof part.ocAppearedAt !== "number" && typeof fallbackTimestamp === "number" && fallbackTimestamp > 0) part.ocAppearedAt = fallbackTimestamp;
+        if (Array.isArray(saved?.blocks) && saved.blocks.length) part.ocBlockTimes = saved.blocks.slice();
+      }
+      return part;
+    });
+    super(mapped);
     this._store = new DisposableStore();
     this._onDidChangeValue = this._store.add(new Emitter());
     this._citations = [];
@@ -432,6 +475,10 @@ var Response = class extends AbstractResponse {
     this._contentChanged(true);
   }
   updateContent(progress, quiet) {
+    const ocNow = Date.now();
+    if (progress && typeof progress === "object" && typeof progress.ocAppearedAt !== "number") {
+      progress.ocAppearedAt = ocNow;
+    }
     if (progress.kind !== "thinking") {
       this.finalizeReasoningDuration();
     }
@@ -447,10 +494,19 @@ var Response = class extends AbstractResponse {
     } else if (progress.kind === "markdownContent") {
       const lastResponsePart = this._responseParts.filter((p) => p.kind !== "textEditGroup" && !isNestedSubagentResponsePart(p)).at(-1);
       if (!lastResponsePart || lastResponsePart.kind !== "markdownContent" || !canMergeMarkdownStrings(lastResponsePart.content, progress.content)) {
+        const n0 = ocCountMdBlocks(progress.content?.value);
+        if (!Array.isArray(progress.ocBlockTimes)) {
+          progress.ocBlockTimes = Array.from({ length: Math.max(1, n0) }, () => progress.ocAppearedAt ?? ocNow);
+        }
         this._responseParts.push(progress);
       } else {
         const idx = this._responseParts.indexOf(lastResponsePart);
-        this._responseParts[idx] = { ...lastResponsePart, content: appendMarkdownString(lastResponsePart.content, progress.content) };
+        const mergedContent = appendMarkdownString(lastResponsePart.content, progress.content);
+        const baseAt = lastResponsePart.ocAppearedAt ?? ocNow;
+        const blocks = Array.isArray(lastResponsePart.ocBlockTimes) ? lastResponsePart.ocBlockTimes.slice() : [baseAt];
+        const nextCount = ocCountMdBlocks(mergedContent.value);
+        while (blocks.length < nextCount) blocks.push(ocNow);
+        this._responseParts[idx] = { ...lastResponsePart, content: mergedContent, ocAppearedAt: baseAt, ocBlockTimes: blocks };
       }
       this._contentChanged(quiet);
     } else if (progress.kind === "systemNotification") {
@@ -472,12 +528,22 @@ var Response = class extends AbstractResponse {
         this._activeReasoning = { part: progress, startedAt: Date.now() };
       }
       if (!lastResponsePart || lastResponsePart.kind !== "thinking" || isEmpty(currText) || isEmpty(lastText) || !canMergeMarkdownStrings(new MarkdownString(lastText), new MarkdownString(currText))) {
+        if (!isEmpty(currText) && !Array.isArray(progress.ocBlockTimes)) {
+          progress.ocBlockTimes = Array.from({ length: ocCountMdBlocks(currText) }, () => progress.ocAppearedAt ?? ocNow);
+        }
         this._responseParts.push(progress);
       } else {
         const idx = this._responseParts.indexOf(lastResponsePart);
+        const mergedVal = appendMarkdownString(new MarkdownString(lastText), new MarkdownString(currText)).value;
+        const baseAt = lastResponsePart.ocAppearedAt ?? ocNow;
+        const blocks = Array.isArray(lastResponsePart.ocBlockTimes) ? lastResponsePart.ocBlockTimes.slice() : [baseAt];
+        const nextCount = ocCountMdBlocks(mergedVal);
+        while (blocks.length < nextCount) blocks.push(ocNow);
         const mergedPart = {
           ...lastResponsePart,
-          value: appendMarkdownString(new MarkdownString(lastText), new MarkdownString(currText)).value
+          value: mergedVal,
+          ocAppearedAt: baseAt,
+          ocBlockTimes: blocks
         };
         this._responseParts[idx] = mergedPart;
         if (this._activeReasoning?.part === lastResponsePart) {
@@ -645,6 +711,7 @@ var Response = class extends AbstractResponse {
         toolResultDetails: progress.resultDetails
       });
     }
+    invocation.ocAppearedAt ??= Date.now();
     this._responseParts.push(invocation);
   }
   computeRepr() {
@@ -699,7 +766,7 @@ var ChatResponseModel = class extends Disposable {
     this._shouldBeRemovedOnSend = params.shouldBeRemovedOnSend;
     this._shouldBeBlocked.set(params.shouldBeBlocked ?? false, void 0);
     this._isStale = Array.isArray(params.responseContent) && (params.responseContent.length !== 0 || isMarkdownString(params.responseContent) && params.responseContent.value.length !== 0);
-    this._response = this._register(new Response(params.responseContent));
+    this._response = this._register(new Response(params.responseContent, params.ocPartTimestamps, this._timestamp));
     this._codeBlockInfos = params.codeBlockInfos ? [...params.codeBlockInfos] : void 0;
     const signal = observableSignalFromEvent(this, this.onDidChange);
     const _pendingInfo = signal.map((_value, r2) => {
@@ -1085,6 +1152,7 @@ var ChatResponseModel = class extends Disposable {
       contentReferences: this.contentReferences,
       codeCitations: this.codeCitations,
       responseTimestamp: this._timestamp,
+      ocPartTimestamps: this.entireResponse.value.filter((item) => item.kind !== "voiceProgress").map((item) => ({ at: item.ocAppearedAt, ...(Array.isArray(item.ocBlockTimes) ? { blocks: item.ocBlockTimes.slice(0, 200) } : {}) })),
       timeSpentWaiting: (pendingConfirmation ? Date.now() - pendingConfirmation.startedWaitingAt : 0) + this._timeSpentWaitingAccumulator,
       promptTokens: this.usage?.promptTokens,
       completionTokens: this.completionTokenCount,
@@ -1626,7 +1694,8 @@ var ChatModel = class extends Disposable {
         timeSpentWaiting: raw.timeSpentWaiting,
         elapsedMs: raw.elapsedMs,
         shouldBeBlocked: request2.shouldBeBlocked.get(),
-        codeBlockInfos: raw.responseMarkdownInfo?.map((info) => ({ suggestionId: info.suggestionId }))
+        codeBlockInfos: raw.responseMarkdownInfo?.map((info) => ({ suggestionId: info.suggestionId })),
+        ocPartTimestamps: raw.ocPartTimestamps
       });
       request2.response.shouldBeRemovedOnSend = raw.isHidden ? { requestId: raw.requestId } : raw.shouldBeRemovedOnSend;
       if (typeof raw.completionTokens === "number" || typeof raw.promptTokens === "number" || typeof raw.copilotCredits === "number" || typeof raw.sessionCopilotCredits === "number") {

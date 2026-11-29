@@ -116,7 +116,7 @@
   }
 
   // ---------- 渲染对话 ----------
-  const fmtTime = (t) => { if (!t) return ""; const d = new Date(t), n = new Date(); const z = (x) => String(x).padStart(2, "0"); return d.toDateString() === n.toDateString() ? `${z(d.getHours())}:${z(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+  const fmtTime = (t) => { if (!t) return ""; const d = new Date(t), n = new Date(); const z = (x) => String(x).padStart(2, "0"); const hms = `${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; return d.toDateString() === n.toDateString() ? hms : `${d.getMonth() + 1}/${d.getDate()} ${hms}`; };
   const modelName = (id) => { const m = (S.st?.models || []).find((x) => x.identifier === id || x.id === id || `${x.vendor}/${x.id}` === id); return m ? m.name : (id ? String(id).split("/").pop() : ""); };
   function partHtml(p) {
     if (p.type === "md") return md(p.text);

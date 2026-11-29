@@ -10,16 +10,20 @@ import { localize } from "./module-0001.mjs";
 var dayInMilliseconds = 24 * 60 * 60 * 1e3;
 
 var chatRequestTimeFormatter = safeIntl.DateTimeFormat(language, {
-  hour: "numeric",
-  minute: "2-digit"
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false
 });
 
 var chatRequestFullDateTimeFormatter = safeIntl.DateTimeFormat(language, {
   year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit"
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false
 });
 
 // dsh-timing-ui: 时长格式照搬 DeepSeek Harness（https://github.com/deepseek-ai/deepseek-harness，MIT License，Copyright (c) 2026 DeepSeek）
