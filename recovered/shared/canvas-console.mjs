@@ -372,6 +372,10 @@ export class CanvasConsole {
     this.cursors = new Map();       // identity key + project -> cursor
     this.waiters = new Set();
     this.dutyDirect = []; // hark-duty-model-20261127: requests sent to an on-duty AI picked as a model (in memory only)
+    this.dutyUses = new Map(); // duty-status-ui-20261130: active turn leases { id, name, nameLower, kind, label, sessionResource, at }
+    this.dutyUseSeq = 0;
+    this.dutyListeners = new Set();
+    this.dutyCheckSoonTimer = null;
     this.backend = null;
     this.storeFile = null;
     this.saveTimer = null;
@@ -387,6 +391,8 @@ export class CanvasConsole {
       globalThis.__ocDuty = {
         models: () => this.dutyModels(),
         ask: (name, text, opts) => this.dutyAsk(name, text, opts),
+        beginUse: (name, info) => this.dutyBeginUse(name, info),
+        onChange: (fn) => this.dutyOnChange(fn),
         activeChatFor: (owner, actor, args, ref) => this.findActiveDutyChat(owner, actor, args, ref)
       };
       this.dutyModelTimer = setInterval(() => this.dutyModelsCheck(), 10e3); this.dutyModelTimer.unref?.();
@@ -1410,18 +1416,116 @@ export class CanvasConsole {
   }
 
   // ---------- hark-duty-model-20261127: 值守中的 AI 当作一个可选模型（并行 1：一次只做一个请求，其余排队） ----------
+  dutyScheduleCheck() {
+    if (this.dutyCheckSoonTimer) return;
+    this.dutyCheckSoonTimer = setTimeout(() => {
+      this.dutyCheckSoonTimer = null;
+      this.dutyModelsCheck();
+    }, 25);
+    this.dutyCheckSoonTimer.unref?.();
+  }
+  dutyOnChange(fn) {
+    if (typeof fn !== "function") return () => {};
+    this.dutyListeners.add(fn);
+    return () => { this.dutyListeners.delete(fn); };
+  }
+  dutyNotifyListeners() {
+    for (const fn of [...this.dutyListeners]) {
+      try { fn(); } catch {}
+    }
+  }
+  dutyBeginUse(name, info = {}) {
+    const rawName = String(name || "").replace(/^oc-duty:/i, "").trim();
+    if (!rawName) return { id: "", update() {}, dispose() {} };
+    const entry = {
+      id: "duse_" + (++this.dutyUseSeq) + "_" + Date.now().toString(36),
+      name: rawName,
+      nameLower: rawName.toLowerCase(),
+      kind: String(info?.kind || "other"),
+      label: oneLine(info?.label || "", 160),
+      sessionResource: String(info?.sessionResource || ""),
+      at: this.now()
+    };
+    this.dutyUses.set(entry.id, entry);
+    this.dutyScheduleCheck();
+    return {
+      id: entry.id,
+      update: (patch = {}) => {
+        const cur = this.dutyUses.get(entry.id);
+        if (!cur) return;
+        let changed = false;
+        if (patch && patch.label !== undefined) {
+          const nextLabel = oneLine(patch.label || "", 160);
+          if (nextLabel && nextLabel !== cur.label) { cur.label = nextLabel; changed = true; }
+        }
+        if (patch && patch.kind !== undefined && String(patch.kind || "") !== cur.kind) {
+          cur.kind = String(patch.kind || cur.kind);
+          changed = true;
+        }
+        if (changed) this.dutyScheduleCheck();
+      },
+      dispose: () => {
+        if (this.dutyUses.delete(entry.id)) this.dutyScheduleCheck();
+      }
+    };
+  }
   dutyModels() {
     const out = [];
     for (const i of this.ids.values()) {
       if (String(i.key).startsWith("duty-in:") || !i.name) continue;
-      const st = this.dutyState(i); if (st) out.push({ name: i.name, key: i.key, away: !!st.away, /* duty-fix-20261128: 断线等待中，模型列表标出来 */ queued: this.dutyDirect.filter((d) => d.to === i.key && d.status === "queued").length, busy: this.dutyDirect.some((d) => d.to === i.key && d.status === "claimed"), since: i.duty?.since || 0 }); // duty-delta-20261127: since 变了说明值守 AI 重新上岗，要重发完整上下文
+      const st = this.dutyState(i);
+      if (!st) continue;
+      const nameLower = String(i.name || "").trim().toLowerCase();
+      const claimedDirect = this.dutyDirect.filter((d) => d.to === i.key && d.status === "claimed");
+      const queuedDirect = this.dutyDirect.filter((d) => d.to === i.key && d.status === "queued");
+      const activeUses = [...this.dutyUses.values()].filter((u) => u.nameLower === nameLower).sort((a, b) => (a.at || 0) - (b.at || 0));
+      const lastContact = this.dutyLastContact(i);
+      const groupClaim = [...this.dutyClaims.values()].find((c) => c.by === i.key && c.status === "claimed" && !c.model && this.now() - Math.max(c.at || 0, c.progressAt || 0, lastContact) < dutyGraceMs()) || null;
+      const places = [];
+      for (const u of activeUses) {
+        const lbl = oneLine(u.label || "", 160);
+        if (lbl && !places.includes(lbl)) places.push(lbl);
+      }
+      for (const d of [...claimedDirect, ...queuedDirect]) {
+        const lbl = oneLine(d.caller || d.liveChat?.usageLabel || "", 160);
+        if (lbl && !places.includes(lbl)) places.push(lbl);
+      }
+      if (groupClaim) {
+        const gLbl = "群聊 · " + oneLine(groupClaim.text || groupClaim.project || "群聊消息", 120);
+        if (!places.includes(gLbl)) places.push(gLbl);
+      }
+      const queued = queuedDirect.length;
+      const inUse = activeUses.length > 0 || claimedDirect.length > 0 || queued > 0 || !!groupClaim;
+      if (inUse && !places.length) places.push("对话");
+      const usingWhere = places[0] || "";
+      const extraCount = Math.max(0, places.length - 1);
+      const statusLabel = inUse ? (st.away ? "断线 · 使用中" : "使用中") : (st.away ? "断线等待中" : "值守中");
+      out.push({
+        name: i.name,
+        key: i.key,
+        away: !!st.away, /* duty-fix-20261128: 断线等待中，模型列表标出来 */
+        queued,
+        busy: inUse,
+        inUse,
+        statusLabel,
+        usingWhere,
+        usages: places,
+        extraCount,
+        since: i.duty?.since || 0 // duty-delta-20261127: since 变了说明值守 AI 重新上岗，要重发完整上下文
+      });
     }
     return out;
   }
   dutyModelsCheck() {
     try { this.dutyReleaseStale(); } catch {} // duty-disc-20261128
     let sig = "";
-    try { sig = this.dutyModels().map((m) => m.name + (m.away ? "~" : "")).sort().join("|"); } catch { return; } // duty-fix-20261128: 断线 / 回来也刷新模型列表
+    try {
+      sig = this.dutyModels().map((m) => [m.name, m.away ? "1" : "0", m.inUse ? "1" : "0", m.queued || 0, m.usingWhere || "", m.extraCount || 0].join("\x1f")).sort().join("|");
+    } catch { return; } // duty-fix-20261128 & duty-status-ui-20261130: 断线 / 回来 / 使用状态或使用位置变化也实时刷新
+    if (sig !== this.dutyModelNotifySig) {
+      this.dutyModelNotifySig = sig;
+      this.dutyNotifyListeners();
+    }
     if (sig === this.dutyModelSig) return;
     // duty-list-20261128: 模型提供方还没注册刷新函数时不记下签名，下次再试；以前这里错过一次，值守 AI 就一直不出现在模型列表里
     if (typeof globalThis.__ocDutyRefresh !== "function") return;
@@ -1464,13 +1568,14 @@ export class CanvasConsole {
     this.touch();
   }
   /** A model request to the on-duty AI called name: queued, one at a time; resolves with its duty_report(done) text. */
-  dutyAsk(name, text, { token, onProgress } = {}) {
+  dutyAsk(name, text, { token, onProgress, caller } = {}) {
     const m = this.dutyModels().find((x) => x.name === name);
     if (!m) return Promise.reject(new Error(`值守 AI「${name}」现在没在值守（它要先连上 MCP 并调用 duty_wait）。`));
     return new Promise((resolve, reject) => {
       const build = typeof text === "function" ? text : null; // duty-reconnect-20261128: text 可以是函数，接单时才生成
       const liveChat = globalThis.__ocDutyLiveChats?.get?.(String(name || "").toLowerCase()) || null;
-      const d = { id: "mreq_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), to: m.key, name, text: build ? "" : String(text || "").slice(0, 400000), build, at: this.now(), status: "queued", resolve, reject, onProgress, liveChat };
+      const callerLabel = oneLine(caller || liveChat?.usageLabel || "", 160);
+      const d = { id: "mreq_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), to: m.key, name, text: build ? "" : String(text || "").slice(0, 400000), build, at: this.now(), status: "queued", resolve, reject, onProgress, liveChat, caller: callerLabel };
       this.dutyDirect.push(d);
       try { token?.onCancellationRequested?.(() => this.dutyDirectEnd(d.id, "failed", "已取消。", undefined, "cancelled")); } catch {}
       for (const w of [...this.waiters]) { try { w.wake("message"); } catch {} }

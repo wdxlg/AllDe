@@ -2527,6 +2527,14 @@ function ocSubagentTrace(runs, stream, item, useOpenCodeStyle, cancelled) {
   };
   if (item.type === "subagent_start") {
     const run = { name, description: String(data.description ?? ""), parent: data.parent ?? null, prompt: String(data.prompt ?? ""), model: String(data.model ?? ""), fork: Boolean(data.fork), status: "running", thinking: "", text: "", answer: "", preparingTool: "", tokens: 0, startedAt: Date.now(), cardId: `opencode-card:subagent-run:${String(data.session ?? name)}:${Number(data.turn) || 1}` };
+    try {
+      const mRaw = String(data.model ?? "").replace(/^oc-duty:/i, "").trim();
+      const dutyHit = mRaw ? (globalThis.__ocDuty?.models?.() || []).find((x) => x.name === mRaw) : null;
+      if (dutyHit) {
+        run.__dutyUse = globalThis.__ocDuty?.beginUse?.(dutyHit.name, { kind: "subagent", label: "子智能体 · " + (String(data.description || name).trim() || "子任务") });
+        if (Array.isArray(runs.__dutyLeases) && run.__dutyUse) runs.__dutyLeases.push(run.__dutyUse);
+      }
+    } catch {}
     runs.set(name, run);
     flush(run);
     return;
@@ -2566,6 +2574,7 @@ function ocSubagentTrace(runs, stream, item, useOpenCodeStyle, cancelled) {
     run.error = typeof data.error === "string" && data.error ? data.error : data.status !== "completed" && data.status !== "aborted" ? String(data.status ?? "") : "";
     run.tokens = Number(data.tokens) || 0;
     run.durationMs = Number.isFinite(Number(data.durationMs)) ? Number(data.durationMs) : Date.now() - run.startedAt;
+    try { run.__dutyUse?.dispose?.(); run.__dutyUse = null; } catch {}
     flush(run);
   }
 }
@@ -3136,6 +3145,10 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         output2.appendLine(`[native-chat] task card finalization failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
     };
+    let ocDutyTurnUse = null;
+    let ocDutyCleanupKey = "";
+    let ocDutyCleanupEntry = null;
+    const ocDutySubLeases = [];
     try {
       if (shouldCreateChatTask(Boolean(folder), branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested) {
         try {
@@ -3287,8 +3300,19 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         ocThinkingId = "";
       };
       const ocDutyLiveMap = globalThis.__ocDutyLiveChats || (globalThis.__ocDutyLiveChats = /* @__PURE__ */ new Map());
+      try { if (subagentRuns && typeof subagentRuns === "object") subagentRuns.__dutyLeases = ocDutySubLeases; } catch {}
+      const ocCleanTurnTitle = (raw) => {
+        const s = String(raw ?? "").replace(/<arena-system-message>[\s\S]*?<\/arena-system-message>/gi, " ").replace(/<[a-zA-Z0-9_:-]+>[\s\S]*?<\/[a-zA-Z0-9_:-]+>/g, " ").replace(/\s+/g, " ").trim();
+        return s ? s.slice(0, 140) : "";
+      };
+      let ocDutyUsageLabel = "";
+      if (ocDutyAgentKey) {
+        const histFirst = Array.isArray(chatContext?.history) ? chatContext.history.find((h) => typeof h?.prompt === "string" && ocCleanTurnTitle(h.prompt)) : null;
+        ocDutyUsageLabel = ocCleanTurnTitle(histFirst?.prompt) || ocCleanTurnTitle(request?.prompt) || "新对话";
+      }
       const ocDutyLiveEntry = ocDutyAgentKey ? {
         agentName: String(effectiveModel || "").trim(),
+        usageLabel: ocDutyUsageLabel,
         chatTaskOwnerId,
         chatSessionKey: String(request?.sessionResource?.toString?.() ?? request?.sessionResource ?? ""),
         requestId: typeof request?.id === "string" ? request.id : "",
@@ -3369,6 +3393,37 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         }
       } : null;
       if (ocDutyLiveEntry) ocDutyLiveMap.set(ocDutyAgentKey, ocDutyLiveEntry);
+      if (ocDutyLiveEntry) {
+        ocDutyCleanupKey = ocDutyAgentKey;
+        ocDutyCleanupEntry = ocDutyLiveEntry;
+        const sessResStr = ocSessionResourceString(request?.sessionResource);
+        try {
+          ocDutyTurnUse = globalThis.__ocDuty?.beginUse?.(String(effectiveModel || "").trim(), { kind: "chat", label: ocDutyUsageLabel, sessionResource: sessResStr });
+        } catch {}
+        if (sessResStr && ocDutyTurnUse) {
+          void (async () => {
+            try {
+              const webList = await vscode19.commands.executeCommand("opencode.chat.webSessionList");
+              const hit = Array.isArray(webList) ? webList.find((x) => String(x?.resource || "") === sessResStr) : null;
+              const lbl = ocCleanTurnTitle(hit?.label);
+              if (lbl && lbl !== "New Chat" && lbl !== "新对话") {
+                ocDutyLiveEntry.usageLabel = lbl;
+                ocDutyTurnUse?.update?.({ label: lbl });
+                return;
+              }
+            } catch {}
+            try {
+              const snap = await vscode19.commands.executeCommand("opencode.workspaceHub.snapshot");
+              const hit2 = Array.isArray(snap?.chats) ? snap.chats.find((c) => String(c?.sessionResource || "") === sessResStr) : null;
+              const lbl2 = ocCleanTurnTitle(hit2?.title);
+              if (lbl2 && lbl2 !== "New Chat" && lbl2 !== "新对话") {
+                ocDutyLiveEntry.usageLabel = lbl2;
+                ocDutyTurnUse?.update?.({ label: lbl2 });
+              }
+            } catch {}
+          })();
+        }
+      }
       if (ocDutyLiveEntry && chatTask?.id) {
         try { chatTaskBridge.dispatcher?.taskStore?.bindDutyChat?.(chatTask.id, ocDutyLiveEntry); } catch {}
       }
@@ -3773,6 +3828,14 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           ...serializedToolHistory()
         }
       };
+    } finally {
+      try { ocDutyTurnUse?.dispose?.(); } catch {}
+      for (const l of ocDutySubLeases) { try { l?.dispose?.(); } catch {} }
+      try {
+        if (ocDutyCleanupEntry && globalThis.__ocDutyLiveChats?.get?.(ocDutyCleanupKey) === ocDutyCleanupEntry) {
+          globalThis.__ocDutyLiveChats.delete(ocDutyCleanupKey);
+        }
+      } catch {}
     }
   };
   const handler = async (request, chatContext, stream, token) => {

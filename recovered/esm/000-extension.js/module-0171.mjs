@@ -3190,7 +3190,7 @@ function ocDutyEnsureServer() {
               } catch {}
             };
             let dp = null; // duty-reconnect-20261128: 等值守 AI 真正接单时才生成请求（那时才知道它是不是重新上岗），断线期间排队的请求重连后也拿到完整上下文
-            const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token, onProgress });
+            const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token, onProgress, caller: ocDutyInferCaller(name, body.messages) });
             dp?.commit();
             const sliceCodepoints = (str, stepChars) => {
               const cps = Array.from(String(str || ""));
@@ -3258,7 +3258,7 @@ function ocDutyEnsureServer() {
         try {
           if (!globalThis.__ocDuty?.ask) throw new Error("duty service not ready");
           let dp = null; // duty-reconnect-20261128
-          const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token });
+          const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token, caller: ocDutyInferCaller(name, body.messages) });
           dp?.commit();
           const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
           json(200, { id, object: "chat.completion", created, model: name, choices: [{ index: 0, message: { role: "assistant", content: text0 || (calls.length ? null : ""), ...(calls.length ? { tool_calls: calls } : {}) }, finish_reason: calls.length ? "tool_calls" : "stop" }] });
@@ -3270,6 +3270,31 @@ function ocDutyEnsureServer() {
     srv.listen(0, "127.0.0.1", () => { try { srv.unref(); } catch {} resolve(srv.address().port); });
   });
   return ocDutyServerReady;
+}
+function ocDutyInferCaller(name, messages) {
+  try {
+    const live = globalThis.__ocDutyLiveChats?.get?.(String(name || "").trim().toLowerCase());
+    if (live?.usageLabel) return String(live.usageLabel);
+    const msgs = Array.isArray(messages) ? messages : [];
+    const flatText = (m) => {
+      const c = m?.content;
+      if (typeof c === "string") return c;
+      if (Array.isArray(c)) return c.map((p) => typeof p === "string" ? p : (p?.text || "")).join(" ");
+      return "";
+    };
+    for (const m of msgs) {
+      if (m?.role !== "system" && m?.role !== "developer") continue;
+      const s = flatText(m);
+      const hit = s.match(/只以「([^」]{1,40})」的身份/) || s.match(/团队成员「([^」]{1,40})」/);
+      if (hit?.[1]) return "协作 · " + hit[1].trim();
+    }
+    const firstUser = msgs.find((m) => m?.role === "user");
+    if (firstUser) {
+      const cleaned = flatText(firstUser).replace(/<[a-zA-Z0-9_:-]+>[\s\S]*?<\/[a-zA-Z0-9_:-]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (cleaned) return cleaned.slice(0, 120);
+    }
+  } catch {}
+  return "";
 }
 var ocDutyInfoOriginal = OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation;
 OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation = async function(options, token) {
@@ -3288,7 +3313,16 @@ OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation = as
     const config2 = { ...base, model: d.name, providerKey: "oc-duty", ...(() => { const t = 9e7; /* duty-nolimit-20261128: 请求本身不设限（取运行时允许的最大值）；值守 AI 断线时由值守那边按保留时间退回请求 */ return { timeoutMs: t, firstTokenTimeoutMs: t, idleTimeoutMs: t, totalTimeoutMs: t }; })(), retries: 0, contextWindow: 2e5, imageInput: false, reasoningEffort: void 0, reasoningEfforts: [], description: "\u503C\u5B88 AI" };
     const id = "oc-duty:" + d.name;
     this.runtimeModels.set(id, config2);
-    return { id, name: d.name, family: d.name, version: "duty", tooltip: d.away ? "\u503C\u5B88 AI \xB7 \u65AD\u7EBF\u7B49\u5F85\u4E2D\uFF0C\u8BF7\u6C42\u4F1A\u6392\u961F\u5230\u5B83\u91CD\u8FDE" : "\u503C\u5B88 AI", detail: d.away ? "\u503C\u5B88 AI \xB7 \u65AD\u7EBF\u7B49\u5F85\u4E2D" : "\u503C\u5B88 AI", /* duty-fix-20261128: 断线保留期内仍可选，但标出来 */ maxInputTokens: config2.contextWindow, maxOutputTokens: config2.maxOutputTokens ?? 32768, capabilities: { toolCalling: true, imageInput: false }, isBYOK: true, isDefault: false, isUserSelectable: true, _opencodeRuntimeConfig: config2, _opencodeProviderGroup: "\u503C\u5B88 AI" };
+    const inUse = !!d.inUse;
+    const statusCore = inUse ? (d.away ? "断线 · 使用中" : "使用中") : (d.away ? "断线等待中" : "值守中");
+    const whereFull = String(d.usingWhere || "").trim();
+    const extraSuffix = d.extraCount > 0 ? ` (+${d.extraCount})` : (d.queued > 0 ? ` · 排队 ${d.queued}` : "");
+    const dutyStatusLine = inUse ? `${statusCore}${whereFull ? " · " + whereFull : ""}${extraSuffix}` : statusCore;
+    const tipParts = [`${d.name}（值守 AI · ${statusCore}）`];
+    if (inUse && whereFull) tipParts.push(`正在使用：${Array.isArray(d.usages) && d.usages.length > 1 ? d.usages.join("；") : whereFull}`);
+    if (d.queued > 0) tipParts.push(`排队请求：${d.queued}`);
+    if (d.away) tipParts.push("当前连接已断开，保留期内请求会排队等待重连");
+    return { id, name: d.name, family: d.name, version: "duty", tooltip: tipParts.join("\n"), detail: d.away ? "\u503C\u5B88 AI \xB7 \u65AD\u7EBF\u7B49\u5F85\u4E2D" : "\u503C\u5B88 AI", /* duty-fix-20261128 & duty-status-ui-20261130 */ infoText: { dutyStatus: dutyStatusLine }, maxInputTokens: config2.contextWindow, maxOutputTokens: config2.maxOutputTokens ?? 32768, capabilities: { toolCalling: true, imageInput: false }, isBYOK: true, isDefault: false, isUserSelectable: true, _opencodeRuntimeConfig: config2, _opencodeProviderGroup: "\u503C\u5B88 AI" };
   });
   try { const reg = globalThis.__ocModelGroups ??= new Map(); for (const m of extra) reg.set(m.id, "\u503C\u5B88 AI"); } catch {}
   try { const sch = globalThis.__ocModelSchemas ??= new Map(); for (const m of extra) sch.set(m.id, null); } catch {}

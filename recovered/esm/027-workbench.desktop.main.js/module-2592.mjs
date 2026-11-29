@@ -479,7 +479,10 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
       if (usesOc && !ocVendors.has(m.vendor)) continue;
       const entry = groupMap.get(id); const vendorName = vendorNames.get(m.vendor);
       const group = entry?.groupName && entry.groupName !== vendorName ? entry.groupName : m.detail || entry?.groupName || vendorName || "\u5176\u4ED6";
-      out.push({ identifier: id, vendor: String(m.vendor || ""), id: String(m.id || ""), name: String(m.name || m.id || id), family: String(m.family || ""), vision: m.capabilities?.vision === true, group: String(group), tooltip: String(m.tooltip || m.name || ""), detail: String(m.detail || "") });
+      const isDuty = String(m.id || "").startsWith("oc-duty:") || m.version === "duty";
+      const dutyStatus = isDuty ? String(m.infoText?.dutyStatus || (String(m.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
+      const dutyInUse = isDuty && (dutyStatus.startsWith("使用中") || dutyStatus.startsWith("断线 · 使用中"));
+      out.push({ identifier: id, vendor: String(m.vendor || ""), id: String(m.id || ""), name: String(m.name || m.id || id), family: String(m.family || ""), vision: m.capabilities?.vision === true, group: String(group), tooltip: String(m.tooltip || m.name || ""), detail: String(m.detail || ""), duty: isDuty, dutyStatus, dutyInUse });
     }
     return out;
   };

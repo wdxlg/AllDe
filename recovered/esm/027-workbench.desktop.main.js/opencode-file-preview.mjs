@@ -18,30 +18,43 @@ import { IInstantiationService } from "./module-0077.mjs";
 import { INotificationService } from "./module-0336.mjs";
 import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
-
 var OC_FP_ID = "opencode.previewFile";
-var OC_FP_TEXT_LIMIT = 100 * 1024 * 1024; // 预览读取上限 100MB（原 2MB）
+var OC_FP_TEXT_LIMIT = 100 * 1024 * 1024;
 var OC_FP_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|apng)$/i;
 var OC_FP_VIDEO = /\.(mp4|webm|ogv|mov|m4v)$/i;
 var OC_FP_AUDIO = /\.(mp3|wav|ogg|oga|flac|m4a|aac|opus)$/i;
 var OC_FP_HTML = /\.(html?|xhtml|svg)$/i;
 var OC_FP_PDF = /\.pdf$/i;
 var OC_FP_MD = /\.(md|markdown|mdx)$/i;
+var OC_FP_CSV = /\.(csv|tsv)$/i;
+var OC_FP_ZIP = /\.(zip|vsix|jar|whl)$/i;
+var OC_FP_CODE = /\.(js|mjs|cjs|ts|tsx|jsx|py|rs|go|java|c|h|cpp|hpp|cs|css|scss|less|json|jsonc|yaml|yml|toml|xml|sql|sh|bash|ps1|bat|cmd|vue|svelte|rb|php|kt|swift|dart|lua)$/i;
+var OC_FP_BINARY = /\.(7z|rar|gz|tgz|bz2|xz|tar|zst|exe|dll|bin|iso|img|dmg|msi|msix|appx|class|war|so|dylib|o|obj|lib|a|pdb|node|wasm|woff2?|ttf|otf|eot|docx?|xlsx?|pptx?|odt|ods|odp|psd|ai|sketch|fig|blend|fbx|glb|gltf|unitypackage|sqlite|db|mdb|pak|dat)$/i;
+
 var ocFpCurrent = null;
+var ocFpCollator = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
 
 function ocFpToUri(arg) {
   if (!arg) return void 0;
   if (URI.isUri(arg)) return arg;
   if (typeof arg === "string") {
-    if (/^[a-z][a-z0-9+.-]+:\/\//i.test(arg) && !/^[a-zA-Z]:[\\/]/.test(arg)) { try { return URI.parse(arg); } catch { return void 0; } }
+    if (/^[a-z][a-z0-9+.-]+:\/\//i.test(arg) && !/^[a-zA-Z]:[\\/]/.test(arg)) {
+      try { return URI.parse(arg); } catch { return void 0; }
+    }
     return URI.file(arg);
   }
   if (arg.uri) return ocFpToUri(arg.uri);
-  if (arg.scheme && arg.path !== void 0) { try { return URI.revive(arg); } catch { return void 0; } }
+  if (arg.scheme && arg.path !== void 0) {
+    try { return URI.revive(arg); } catch { return void 0; }
+  }
   return void 0;
 }
 
-// 能预览的：本地/远程文件（不是文件夹、不是终端/笔记本单元格/浏览器标签等特殊资源）
+function ocFpUriKey(u) {
+  if (!u) return "";
+  return (u.scheme === "file" ? u.fsPath.replace(/\\/g, "/") : u.toString()).toLowerCase();
+}
+
 function ocCanPreviewFile(uri) {
   uri = ocFpToUri(uri);
   if (!uri) return false;
@@ -50,68 +63,202 @@ function ocCanPreviewFile(uri) {
   return true;
 }
 
-function ocFpBase(uri) { const p = uri.path; return decodeURIComponent(p.slice(p.lastIndexOf("/") + 1)) || p; }
-function ocFpDir(uri) { const p = uri.path; return uri.with({ path: p.slice(0, p.lastIndexOf("/") + 1) || "/", query: "", fragment: "" }); }
-function ocFpPdfjsDir() { return URI.joinPath(FileAccess.asFileUri(""), "..", "extensions", "opencode", "media", "pdfjs"); }
-function ocFpEsc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+function ocFpBase(uri) {
+  const p = uri.path;
+  return decodeURIComponent(p.slice(p.lastIndexOf("/") + 1)) || p;
+}
+function ocFpDir(uri) {
+  const p = uri.path;
+  return uri.with({ path: p.slice(0, p.lastIndexOf("/") + 1) || "/", query: "", fragment: "" });
+}
+function ocFpExt(name) {
+  const i = name.lastIndexOf(".");
+  return i > 0 ? name.slice(i + 1).toLowerCase() : "";
+}
+function ocFpFormatSize(bytes) {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes)) return "";
+  if (bytes < 1024) return bytes + " B";
+  const units = ["KB", "MB", "GB"];
+  let v = bytes / 1024, u = 0;
+  while (v >= 1024 && u < units.length - 1) { v /= 1024; u++; }
+  return (v >= 100 ? Math.round(v) : v.toFixed(1)) + " " + units[u];
+}
+function ocFpPdfjsDir() {
+  return URI.joinPath(FileAccess.asFileUri(""), "..", "extensions", "opencode", "media", "pdfjs");
+}
+function ocFpEsc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
 
-// 预览层 z-index 2540：低于通知(2545)、快速选择(2550)、对话框(2575)、右键菜单(2600)，不会挡住确认弹窗
+function ocFpParseCsv(text, sep, maxRows = 400) {
+  const rows = [];
+  let row = [], cur = "", inQ = false;
+  const n = text.length;
+  for (let i = 0; i < n; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"' && text[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') inQ = false;
+      else cur += ch;
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === sep) {
+      row.push(cur); cur = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cur); cur = "";
+      if (row.length > 1 || row[0] !== "") rows.push(row);
+      row = [];
+      if (rows.length >= maxRows) break;
+    } else {
+      cur += ch;
+    }
+  }
+  if ((cur || row.length) && rows.length < maxRows) {
+    row.push(cur);
+    rows.push(row);
+  }
+  const totalLines = text.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
+  return { rows, totalRows: Math.max(0, totalLines - 1) };
+}
+
+function ocFpParseZipEntries(u8) {
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const len = u8.byteLength;
+  let eocd = -1;
+  const minPos = Math.max(0, len - 65557);
+  for (let i = len - 22; i >= minPos; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return null;
+  const totalEntries = view.getUint16(eocd + 10, true);
+  const cdSize = view.getUint32(eocd + 12, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (cdOffset + cdSize > len) return { totalEntries, entries: [], truncated: true };
+  const dec = new TextDecoder("utf-8", { fatal: false });
+  const entries = [];
+  let p = cdOffset;
+  while (p + 46 <= len && entries.length < 300) {
+    if (view.getUint32(p, true) !== 0x02014b50) break;
+    const compSize = view.getUint32(p + 20, true);
+    const uncompSize = view.getUint32(p + 24, true);
+    const fnLen = view.getUint16(p + 28, true);
+    const exLen = view.getUint16(p + 30, true);
+    const cmLen = view.getUint16(p + 32, true);
+    if (p + 46 + fnLen > len) break;
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + fnLen));
+    entries.push({ name, compSize, uncompSize, isDir: name.endsWith("/") });
+    p += 46 + fnLen + exLen + cmLen;
+  }
+  return { totalEntries, entries, truncated: entries.length < totalEntries };
+}
+
+var OC_HL_RE = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(import|export|from|default|function|async|await|return|const|let|var|class|extends|new|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|typeof|instanceof|in|of|true|false|null|undefined|void|def|elif|except|lambda|yield|with|as|pass|None|True|False|fn|pub|mut|impl|struct|enum|match|package|interface|type|select|where|insert|update|delete|create|table|join|order|group|by)\b|\b(\d+(?:\.\d+)?)\b/g;
+
+function ocFpHighlightCodeHtml(code) {
+  let out = "", last = 0;
+  OC_HL_RE.lastIndex = 0;
+  let m;
+  while ((m = OC_HL_RE.exec(code)) !== null) {
+    if (m.index > last) out += ocFpEsc(code.slice(last, m.index));
+    const tok = ocFpEsc(m[0]);
+    if (m[1]) out += `<span class="oc-hl-cmt">${tok}</span>`;
+    else if (m[2]) out += `<span class="oc-hl-str">${tok}</span>`;
+    else if (m[3]) out += `<span class="oc-hl-kw">${tok}</span>`;
+    else if (m[4]) out += `<span class="oc-hl-num">${tok}</span>`;
+    else out += tok;
+    last = m.index + m[0].length;
+  }
+  if (last < code.length) out += ocFpEsc(code.slice(last));
+  return out;
+}
+
 function ocFpEnsureStyle(doc) {
   if (doc.getElementById("oc-fp-style")) return;
   const st = doc.createElement("style");
   st.id = "oc-fp-style";
   st.textContent = `
-.oc-fp-backdrop{position:fixed;inset:0;z-index:2540;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:oc-fp-in .14s ease-out}
-.oc-fp-panel{position:relative;display:flex;flex-direction:column;width:min(1100px,86vw);height:min(820px,84vh);border-radius:10px;overflow:hidden;background:var(--vscode-editor-background,#1e1e1e);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.3));box-shadow:0 18px 60px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.35)}
-.oc-fp-panel.oc-fp-media{width:auto;height:auto;max-width:90vw;max-height:88vh;min-width:240px}
-.oc-fp-panel.oc-fp-fit{width:auto;height:auto;min-width:420px;max-width:min(1100px,86vw);max-height:84vh}
+.oc-fp-backdrop{position:fixed;inset:0;z-index:2540;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.44);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);animation:oc-fp-in .14s ease-out;user-select:none}
+.oc-fp-panel{position:relative;display:flex;flex-direction:column;width:min(1140px,86vw);height:min(840px,86vh);border-radius:12px;overflow:hidden;background:var(--vscode-editor-background,#1e1e1e);border:1px solid var(--vscode-widget-border,rgba(255,255,255,.14));box-shadow:0 22px 68px rgba(0,0,0,.6),0 2px 12px rgba(0,0,0,.35);user-select:text}
+.oc-fp-panel.oc-fp-media{width:min(1120px,86vw);height:min(820px,85vh);min-width:340px}
+.oc-fp-panel.oc-fp-fit{width:min(1080px,86vw);height:auto;min-width:440px;max-height:85vh}
 .oc-fp-panel.oc-fp-fit .oc-fp-body{overflow:auto}
-.oc-fp-panel.oc-fp-audio{width:min(460px,86vw);height:auto}
-.oc-fp-body audio{display:block;width:100%}
-.oc-fp-panel.oc-fp-wvmedia{width:auto;height:auto;max-width:90vw;max-height:88vh}
+.oc-fp-panel.oc-fp-audio{width:min(520px,86vw);height:auto}
+.oc-fp-panel.oc-fp-wvmedia{width:auto;height:auto;max-width:86vw;max-height:86vh}
 .oc-fp-panel.oc-fp-wvmedia .oc-fp-body,.oc-fp-panel.oc-fp-audio .oc-fp-body{flex:none;overflow:hidden}
-.oc-fp-head{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--vscode-widget-border,rgba(128,128,128,.22))}
-.oc-fp-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.oc-fp-head{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 8px 0 12px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--vscode-widget-border,rgba(128,128,128,.22));user-select:none}
+.oc-fp-ext-pill{flex:none;font-size:10.5px;font-weight:700;letter-spacing:.3px;padding:1px 6px;border-radius:4px;text-transform:uppercase;background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 22%,transparent);color:var(--vscode-focusBorder,#4daafc)}
+.oc-fp-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:12.5px}
+.oc-fp-meta{flex:none;color:var(--vscode-descriptionForeground);font-size:11.5px;font-variant-numeric:tabular-nums}
+.oc-fp-nav-group{flex:none;display:inline-flex;align-items:center;gap:3px;padding:2px 4px;border-radius:6px;background:rgba(128,128,128,.12);border:1px solid rgba(128,128,128,.18)}
+.oc-fp-nav-group.hidden{display:none}
+.oc-fp-nav-btn,.oc-fp-icon-btn,.oc-fp-close{flex:none;width:26px;height:26px;border:0;border-radius:5px;background:transparent;color:var(--vscode-foreground);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:14px;padding:0}
+.oc-fp-nav-btn:hover,.oc-fp-icon-btn:hover,.oc-fp-close:hover{background:var(--vscode-toolbar-hoverBackground,rgba(90,93,94,.35))}
+.oc-fp-counter{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;padding:0 6px;color:var(--vscode-foreground)}
 .oc-fp-hint{flex:none;color:var(--vscode-descriptionForeground);font-size:11px}
-.oc-fp-close{flex:none;width:26px;height:26px;border:0;border-radius:5px;background:transparent;color:var(--vscode-foreground);cursor:pointer;font-size:16px;line-height:26px;padding:0}
-.oc-fp-close:hover{background:var(--vscode-toolbar-hoverBackground,rgba(90,93,94,.31))}
+.oc-fp-side-nav{position:fixed;top:50%;transform:translateY(-50%);z-index:2542;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(24,24,28,.76);color:#fff;font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(8px);transition:background .12s ease,transform .12s ease}
+.oc-fp-side-nav:hover{background:var(--vscode-focusBorder,#0078d4);border-color:transparent;transform:translateY(-50%) scale(1.06)}
+.oc-fp-side-nav.prev{left:18px}
+.oc-fp-side-nav.next{right:18px}
+.oc-fp-side-nav.hidden{display:none}
 .oc-fp-body{position:relative;flex:1 1 auto;min-height:0;overflow:auto}
 .oc-fp-body iframe,.oc-fp-body webview{width:100%;height:100%;border:0;display:block}
-.oc-fp-panel.oc-fp-media .oc-fp-body{display:flex;align-items:center;justify-content:center;overflow:hidden}
-.oc-fp-body img.oc-fp-img{display:block;max-width:90vw;max-height:calc(88vh - 34px);object-fit:contain}
-.oc-fp-text{margin:0;padding:12px 16px;font-family:var(--vscode-editor-font-family,Consolas,monospace);font-size:var(--vscode-editor-font-size,13px);line-height:1.5;white-space:pre;tab-size:4;color:var(--vscode-editor-foreground)}
-.oc-fp-md{padding:16px 28px;font-size:14px;line-height:1.6;color:var(--vscode-foreground)}
-.oc-fp-md pre{padding:8px 12px;border-radius:6px;background:var(--vscode-textCodeBlock-background,rgba(128,128,128,.12));overflow:auto}
+.oc-fp-panel.oc-fp-media .oc-fp-body{display:flex;align-items:center;justify-content:center;overflow:hidden;background-color:#161618;background-image:linear-gradient(45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(-45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(255,255,255,.03) 75%),linear-gradient(-45deg,transparent 75%,rgba(255,255,255,.03) 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;cursor:grab}
+.oc-fp-panel.oc-fp-media .oc-fp-body.dragging{cursor:grabbing}
+.oc-fp-body img.oc-fp-img{display:block;max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;transition:transform 60ms ease-out;user-select:none;-webkit-user-drag:none}
+.oc-fp-zoom-pill{position:absolute;bottom:12px;right:14px;padding:3px 9px;border-radius:99px;font-size:11px;font-variant-numeric:tabular-nums;background:rgba(20,20,24,.82);color:#ddd;border:1px solid rgba(255,255,255,.15);pointer-events:none}
+.oc-fp-code-wrap{display:grid;grid-template-columns:auto 1fr;margin:0;padding:12px 0;font-family:var(--vscode-editor-font-family,Consolas,monospace);font-size:12.5px;line-height:1.55}
+.oc-fp-gutter{padding:0 12px 0 14px;text-align:right;color:var(--vscode-editorLineNumber-foreground,#6e7681);user-select:none;border-right:1px solid rgba(128,128,128,.16);white-space:pre}
+.oc-fp-code{margin:0;padding:0 16px;white-space:pre;overflow-x:auto;tab-size:4;color:var(--vscode-editor-foreground,#d4d4d4)}
+.oc-hl-kw{color:#569cd6;font-weight:500}.oc-hl-str{color:#ce9178}.oc-hl-cmt{color:#6a9955;font-style:italic}.oc-hl-num{color:#b5cea8}
+.oc-fp-table-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;border-bottom:1px solid rgba(128,128,128,.2);background:var(--vscode-sideBar-background,#1f1f22);position:sticky;top:0;z-index:2}
+.oc-fp-table-filter{width:240px;padding:4px 9px;border-radius:6px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.35));background:var(--vscode-input-background,#2a2a2d);color:var(--vscode-input-foreground,#ccc);font-size:12px;outline:none}
+.oc-fp-table-filter:focus{border-color:var(--vscode-focusBorder,#0078d4)}
+.oc-fp-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.oc-fp-table th{position:sticky;top:41px;z-index:1;text-align:left;padding:7px 12px;font-weight:600;background:var(--vscode-editorGroupHeader-tabsBackground,#252528);border-bottom:1px solid rgba(128,128,128,.3);white-space:nowrap}
+.oc-fp-table td{padding:6px 12px;border-bottom:1px solid rgba(128,128,128,.12);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oc-fp-table tr:nth-child(even) td{background:rgba(128,128,128,.04)}
+.oc-fp-table tr:hover td{background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 10%,transparent)}
+.oc-fp-md{padding:18px 30px;font-size:14px;line-height:1.65;color:var(--vscode-foreground)}
+.oc-fp-md pre{padding:10px 14px;border-radius:8px;background:var(--vscode-textCodeBlock-background,rgba(128,128,128,.14));overflow:auto}
 .oc-fp-md code{font-family:var(--vscode-editor-font-family,Consolas,monospace)}
-.oc-fp-md img{max-width:100%}
+.oc-fp-md img{max-width:100%;border-radius:6px}
 .oc-fp-msg{padding:28px;text-align:center;color:var(--vscode-descriptionForeground);font-size:13px}
 @keyframes oc-fp-in{from{opacity:0}to{opacity:1}}
 .monaco-reduce-motion .oc-fp-backdrop{animation:none}`;
   doc.head.append(st);
 }
 
+function ocFpCleanupItem(cur) {
+  if (!cur) return;
+  try { cur.disposeMsg?.dispose(); cur.disposeMsg = null; } catch {}
+  try { cur.webview?.dispose(); cur.webview = null; } catch {}
+  for (const u of cur.urls || []) { try { URL.revokeObjectURL(u); } catch {} }
+  cur.urls = [];
+}
+
 function ocFpClose() {
   const cur = ocFpCurrent;
   ocFpCurrent = null;
   if (!cur) return;
-  try { cur.disposeMsg?.dispose(); } catch {}
-  try { cur.webview?.dispose(); } catch {}
-  for (const u of cur.urls || []) { try { URL.revokeObjectURL(u); } catch {} }
+  ocFpCleanupItem(cur);
   try { cur.win.removeEventListener("keydown", cur.onKey, true); } catch {}
   cur.root.remove();
 }
 
+var OC_FP_WV_NAV_SCRIPT = `<script>(function(){try{const vs=typeof acquireVsCodeApi==="function"?acquireVsCodeApi():null;if(!vs)return;window.__ocVsApi=vs;window.addEventListener("keydown",function(e){const t=e.target&&e.target.tagName;if(t==="INPUT"||t==="TEXTAREA"||t==="SELECT"||e.target?.isContentEditable)return;if(e.ctrlKey||e.altKey||e.metaKey)return;if(e.key==="Escape"){e.preventDefault();vs.postMessage({type:"oc-fp-nav",dir:"close"});}else if(e.key==="ArrowLeft"||e.code==="Numpad4"||(e.location===3&&e.key==="4")){e.preventDefault();vs.postMessage({type:"oc-fp-nav",dir:"prev"});}else if(e.key==="ArrowRight"||e.code==="Numpad6"||(e.location===3&&e.key==="6")){e.preventDefault();vs.postMessage({type:"oc-fp-nav",dir:"next"});}},true);}catch{}})();</script>`;
+
 function ocFpWebviewHtml(uri, kind) {
   const src = asWebviewUri(uri).toString(true);
   const base = `<style>html,body{margin:0;height:100%;background:var(--vscode-editor-background);color:var(--vscode-foreground)}body{display:flex;align-items:center;justify-content:center}</style>`;
-  if (kind === "image") return `<!doctype html><html><head>${base}</head><body><img src="${ocFpEsc(src)}" style="max-width:100%;max-height:100%;object-fit:contain"></body></html>`;
-  const report = `<script>const vs=acquireVsCodeApi(),m=document.getElementById("m");m.addEventListener("loadedmetadata",()=>vs.postMessage({type:"oc-fp-size",w:m.videoWidth||0,h:m.videoHeight||0}));m.addEventListener("error",()=>vs.postMessage({type:"oc-fp-error"}));</script>`;
+  if (kind === "image") return `<!doctype html><html><head>${base}</head><body><img src="${ocFpEsc(src)}" style="max-width:100%;max-height:100%;object-fit:contain">${OC_FP_WV_NAV_SCRIPT}</body></html>`;
+  const report = `${OC_FP_WV_NAV_SCRIPT}<script>const vs=window.__ocVsApi||acquireVsCodeApi(),m=document.getElementById("m");m.addEventListener("loadedmetadata",()=>vs.postMessage({type:"oc-fp-size",w:m.videoWidth||0,h:m.videoHeight||0}));m.addEventListener("error",()=>vs.postMessage({type:"oc-fp-error"}));</script>`;
   if (kind === "video") return `<!doctype html><html><head>${base}<style>body{background:#000}</style></head><body><video id="m" src="${ocFpEsc(src)}" controls autoplay style="display:block;width:100%;height:100%;object-fit:contain"></video>${report}</body></html>`;
-  if (kind === "audio") return `<!doctype html><html><head>${base}<style>body{padding:0 14px}</style></head><body><audio id="m" src="${ocFpEsc(src)}" controls autoplay style="width:100%"></audio>${report}</body></html>`;
+  if (kind === "audio") return `<!doctype html><html><head>${base}<style>body{padding:0 16px}</style></head><body><audio id="m" src="${ocFpEsc(src)}" controls autoplay style="width:100%"></audio>${report}</body></html>`;
   if (kind === "pdf") {
     const lib = asWebviewUri(URI.joinPath(ocFpPdfjsDir(), "pdf.lib.txt")).toString(true);
     const worker = asWebviewUri(URI.joinPath(ocFpPdfjsDir(), "pdf.worker.txt")).toString(true);
-    return `<!doctype html><html><head><style>html,body{margin:0;background:#525659;color:#ddd;font:13px system-ui,sans-serif}#pages{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0}canvas{background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}#msg{padding:24px;text-align:center}</style></head><body><div id="msg">正在加载 PDF…</div><div id="pages"></div><script type="module">
+    return `<!doctype html><html><head><style>html,body{margin:0;background:#323639;color:#ddd;font:13px system-ui,sans-serif}#pages{display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px 0}canvas{background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.45);border-radius:2px}#msg{padding:24px;text-align:center}</style></head><body><div id="msg">正在加载 PDF…</div><div id="pages"></div>${OC_FP_WV_NAV_SCRIPT}<script type="module">
 const msg=document.getElementById("msg"),pages=document.getElementById("pages");
 try{
   const blobOf=async(u)=>URL.createObjectURL(new Blob([await (await fetch(u)).text()],{type:"text/javascript"}));
@@ -120,10 +267,11 @@ try{
   const data=new Uint8Array(await (await fetch(${JSON.stringify(src)})).arrayBuffer());
   const doc=await pdfjs.getDocument({data}).promise;
   msg.remove();
+  window.__ocVsApi?.postMessage({type:"oc-fp-meta",meta:"共 "+doc.numPages+" 页"});
   const dpr=window.devicePixelRatio||1;
   for(let i=1;i<=doc.numPages;i++){
     const page=await doc.getPage(i);const w1=page.getViewport({scale:1}).width;
-    const css=Math.min(window.innerWidth-32,1000)/w1;const vp=page.getViewport({scale:css*dpr});
+    const css=Math.min(window.innerWidth-36,980)/w1;const vp=page.getViewport({scale:css*dpr});
     const c=document.createElement("canvas");c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);c.style.width=Math.floor(vp.width/dpr)+"px";c.style.height=Math.floor(vp.height/dpr)+"px";
     pages.append(c);await page.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
   }
@@ -138,7 +286,7 @@ function ocFpMountWebview(webviewService, body, uri, html, title, win) {
   const webview = webviewService.createWebviewElement({
     title,
     providedViewType: "opencode.filePreview",
-    options: { enableFindWidget: false, tryRestoreScrollPosition: false, retainContextWhenHidden: false },
+    options: { enableFindWidget: true, tryRestoreScrollPosition: false, retainContextWhenHidden: false },
     contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dir, ocFpPdfjsDir()] },
     extension: void 0
   });
@@ -147,172 +295,511 @@ function ocFpMountWebview(webviewService, body, uri, html, title, win) {
   return webview;
 }
 
-var OC_FP_BINARY = /\.(zip|7z|rar|gz|tgz|bz2|xz|tar|zst|exe|dll|bin|iso|img|dmg|msi|msix|appx|class|jar|war|so|dylib|o|obj|lib|a|pdb|node|wasm|woff2?|ttf|otf|eot|docx?|xlsx?|pptx?|odt|ods|odp|psd|ai|sketch|fig|blend|fbx|glb|gltf|unitypackage|sqlite|db|mdb|pak|dat)$/i;
-
 function ocFpIsBinary(bytes) {
   const n = Math.min(bytes.length, 8192);
   for (let i = 0; i < n; i++) if (bytes[i] === 0) return true;
   return false;
 }
 
-// 先判断能不能预览、用哪种方式，再建预览层；真的预览不了就只弹 OpenCode 提示
-async function ocShowFilePreview(accessor, arg) {
-  const uri = ocFpToUri(arg);
-  if (!uri) return false;
+function ocNormalizePlaylist(initialUri, rawList) {
+  const out = [];
+  const seen = new Set();
+  const push = (item) => {
+    const u = ocFpToUri(item);
+    if (!u || !ocCanPreviewFile(u)) return;
+    const k = ocFpUriKey(u);
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(u);
+  };
+  if (Array.isArray(rawList)) {
+    for (const x of rawList) push(x);
+  }
+  const initKey = ocFpUriKey(initialUri);
+  if (!seen.has(initKey)) {
+    out.unshift(initialUri);
+  }
+  const idx = Math.max(0, out.findIndex((u) => ocFpUriKey(u) === initKey));
+  return { list: out, idx };
+}
+
+async function ocDiscoverSiblingFiles(fileService, uri) {
+  try {
+    const dirStat = await fileService.resolve(ocFpDir(uri));
+    if (!dirStat?.children?.length) return null;
+    const files = dirStat.children
+      .filter((ch) => !ch.isDirectory && ocCanPreviewFile(ch.resource) && !OC_FP_BINARY.test(ch.resource.path))
+      .map((ch) => ch.resource)
+      .sort((a, b) => ocFpCollator.compare(ocFpBase(a), ocFpBase(b)));
+    return files.length >= 2 ? files : null;
+  } catch {
+    return null;
+  }
+}
+
+async function ocShowFilePreview(accessor, arg, listArg) {
+  const rawObj = arg && typeof arg === "object" && !URI.isUri(arg) && arg.uri ? arg : null;
+  const uri0 = ocFpToUri(rawObj ? rawObj.uri : arg);
+  const explicitList = listArg ?? rawObj?.list;
+  if (!uri0) return false;
   const fileService = accessor.get(IFileService);
   const webviewService = accessor.get(IWebviewService);
   const notificationService = accessor.get(INotificationService);
-  const name = ocFpBase(uri);
-  const p = uri.path;
-  const cantPreview = (why) => { try { notificationService.info(`「${name}」${why || "无法预览"}。中键点文件可在编辑器中打开。`); } catch {} return true; };
-  let kind, data = null, stat = null;
-  try {
-    if (OC_FP_IMAGE.test(p) && uri.scheme === "file") kind = "image";
-    else if (OC_FP_HTML.test(p)) kind = "html";
-    else if (OC_FP_VIDEO.test(p)) kind = "video";
-    else if (OC_FP_AUDIO.test(p)) kind = "audio";
-    else if (OC_FP_PDF.test(p)) kind = "pdf";
-    else if (OC_FP_IMAGE.test(p)) kind = "image-webview";
-    else if (OC_FP_BINARY.test(p)) return cantPreview("不是能预览的文件类型");
-    else {
-      stat = await fileService.stat(uri);
-      if (stat.isDirectory) return false;
-      data = await fileService.readFile(uri, { length: OC_FP_TEXT_LIMIT });
-      if (ocFpIsBinary(data.value.buffer)) return cantPreview("不是文本文件，无法预览");
-      kind = OC_FP_MD.test(p) ? "md" : "text";
+  const commandService = accessor.get(ICommandService);
+
+  const checkPreviewable = async (u) => {
+    const p = u.path;
+    if (OC_FP_IMAGE.test(p) || OC_FP_HTML.test(p) || OC_FP_VIDEO.test(p) || OC_FP_AUDIO.test(p) || OC_FP_PDF.test(p) || OC_FP_ZIP.test(p)) {
+      const st = await fileService.stat(u);
+      if (st.isDirectory) return { ok: false };
+      return { ok: true, stat: st };
     }
+    if (OC_FP_BINARY.test(p)) return { ok: false, reason: "不是能直接预览的二进制文件类型" };
+    const st = await fileService.stat(u);
+    if (st.isDirectory) return { ok: false };
+    const d = await fileService.readFile(u, { length: Math.min(st.size || OC_FP_TEXT_LIMIT, OC_FP_TEXT_LIMIT) });
+    if (ocFpIsBinary(d.value.buffer)) return { ok: false, reason: "包含二进制内容，无法按文本预览" };
+    return { ok: true, stat: st, data: d };
+  };
+
+  let firstCheck;
+  try {
+    firstCheck = await checkPreviewable(uri0);
   } catch (err) {
-    return cantPreview("打不开（" + (err?.message || String(err)) + "）");
+    try { notificationService.info(`「${ocFpBase(uri0)}」打不开（${err?.message || String(err)}）。`); } catch {}
+    return true;
   }
+  if (!firstCheck.ok) {
+    if (firstCheck.reason) {
+      try { notificationService.info(`「${ocFpBase(uri0)}」${firstCheck.reason}。中键点文件可在编辑器中打开。`); } catch {}
+      return true;
+    }
+    return false;
+  }
+
   ocFpClose();
   const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
   const doc = win.document;
   ocFpEnsureStyle(doc);
+
+  const { list: initList, idx: initIdx } = ocNormalizePlaylist(uri0, explicitList);
   const root = doc.createElement("div");
   root.className = "oc-fp-backdrop";
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-modal", "true");
-  root.setAttribute("aria-label", name);
+
+  const prevSide = doc.createElement("button");
+  prevSide.type = "button";
+  prevSide.className = "oc-fp-side-nav prev";
+  prevSide.innerHTML = "&#x2039;";
+  prevSide.title = "上一个文件 (← 或小键盘 4)";
+
+  const nextSide = doc.createElement("button");
+  nextSide.type = "button";
+  nextSide.className = "oc-fp-side-nav next";
+  nextSide.innerHTML = "&#x203A;";
+  nextSide.title = "下一个文件 (→ 或小键盘 6)";
+
   const panel = doc.createElement("div");
   panel.className = "oc-fp-panel";
   const head = doc.createElement("div");
   head.className = "oc-fp-head";
+  const extPill = doc.createElement("span");
+  extPill.className = "oc-fp-ext-pill";
   const nm = doc.createElement("span");
   nm.className = "oc-fp-name";
-  nm.textContent = name;
-  nm.title = uri.scheme === "file" ? uri.fsPath : uri.toString(true);
+  const metaSpan = doc.createElement("span");
+  metaSpan.className = "oc-fp-meta";
+
+  const navGroup = doc.createElement("div");
+  navGroup.className = "oc-fp-nav-group";
+  const prevHead = doc.createElement("button");
+  prevHead.type = "button";
+  prevHead.className = "oc-fp-nav-btn";
+  prevHead.textContent = "‹";
+  prevHead.title = "上一个文件 (← / 小键盘 4)";
+  const counterEl = doc.createElement("span");
+  counterEl.className = "oc-fp-counter";
+  const nextHead = doc.createElement("button");
+  nextHead.type = "button";
+  nextHead.className = "oc-fp-nav-btn";
+  nextHead.textContent = "›";
+  nextHead.title = "下一个文件 (→ / 小键盘 6)";
+  navGroup.append(prevHead, counterEl, nextHead);
+
   const hint = doc.createElement("span");
   hint.className = "oc-fp-hint";
-  hint.textContent = "中键文件可在编辑器中打开";
+  hint.textContent = "←/→ 切换 · Esc 关闭";
+
+  const revealBtn = doc.createElement("button");
+  revealBtn.type = "button";
+  revealBtn.className = "oc-fp-icon-btn codicon codicon-folder-opened";
+  revealBtn.title = "在资源管理器中定位";
+
+  const openEdBtn = doc.createElement("button");
+  openEdBtn.type = "button";
+  openEdBtn.className = "oc-fp-icon-btn codicon codicon-go-to-file";
+  openEdBtn.title = "在编辑器中打开";
+
   const close = doc.createElement("button");
   close.className = "oc-fp-close";
   close.type = "button";
-  close.textContent = "\u2715";
+  close.textContent = "✕";
   close.title = "关闭 (Esc)";
-  close.setAttribute("aria-label", "关闭预览");
-  head.append(nm, hint, close);
+
+  head.append(extPill, nm, metaSpan, navGroup, hint, revealBtn, openEdBtn, close);
   const body = doc.createElement("div");
   body.className = "oc-fp-body";
   panel.append(head, body);
-  root.append(panel);
-  const cur = { root, win, webview: null, onKey: null, urls: [] };
-  cur.onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ocFpClose(); } };
+  root.append(prevSide, panel, nextSide);
+
+  const cur = { root, win, webview: null, disposeMsg: null, onKey: null, urls: [], list: initList, idx: initIdx, loadSeq: 0 };
+
+  const syncNavVisibility = () => {
+    const multi = cur.list.length > 1;
+    navGroup.classList.toggle("hidden", !multi);
+    prevSide.classList.toggle("hidden", !multi);
+    nextSide.classList.toggle("hidden", !multi);
+    if (multi) {
+      counterEl.textContent = `${cur.idx + 1} / ${cur.list.length}`;
+      hint.textContent = "←/→ 或小键盘 4/6 切换";
+    } else {
+      hint.textContent = "中键可在编辑器打开";
+    }
+  };
+  syncNavVisibility();
+
+  if (cur.list.length <= 1) {
+    ocDiscoverSiblingFiles(fileService, uri0).then((siblings) => {
+      if (ocFpCurrent !== cur || !siblings || siblings.length <= 1) return;
+      const k = ocFpUriKey(cur.list[cur.idx]);
+      const foundIdx = siblings.findIndex((u) => ocFpUriKey(u) === k);
+      if (foundIdx >= 0) {
+        cur.list = siblings;
+        cur.idx = foundIdx;
+        syncNavVisibility();
+      }
+    });
+  }
+
+  const navigate = (delta) => {
+    if (cur.list.length <= 1) return;
+    cur.idx = (cur.idx + delta + cur.list.length) % cur.list.length;
+    syncNavVisibility();
+    void renderActiveItem();
+  };
+
+  prevSide.addEventListener("click", (e) => { e.stopPropagation(); navigate(-1); });
+  nextSide.addEventListener("click", (e) => { e.stopPropagation(); navigate(1); });
+  prevHead.addEventListener("click", (e) => { e.stopPropagation(); navigate(-1); });
+  nextHead.addEventListener("click", (e) => { e.stopPropagation(); navigate(1); });
+
+  revealBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const u = cur.list[cur.idx];
+    if (u) { try { void commandService.executeCommand("revealFileInOS", u); } catch {} }
+  });
+  openEdBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const u = cur.list[cur.idx];
+    if (u) { ocFpClose(); try { void commandService.executeCommand("vscode.open", u); } catch {} }
+  });
+
+  cur.onKey = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation(); ocFpClose(); return;
+    }
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "ArrowLeft" || e.code === "Numpad4" || (e.location === 3 && e.key === "4")) {
+      if (cur.list.length > 1) { e.preventDefault(); e.stopPropagation(); navigate(-1); }
+    } else if (e.key === "ArrowRight" || e.code === "Numpad6" || (e.location === 3 && e.key === "6")) {
+      if (cur.list.length > 1) { e.preventDefault(); e.stopPropagation(); navigate(1); }
+    }
+  };
   win.addEventListener("keydown", cur.onKey, true);
+
   let downOnBackdrop = false;
   root.addEventListener("mousedown", (e) => { downOnBackdrop = e.target === root; });
   root.addEventListener("click", (e) => { if (e.target === root && downOnBackdrop) ocFpClose(); });
   close.addEventListener("click", () => ocFpClose());
-  // 放进 .monaco-workbench 里，主题颜色变量才生效（标题文字等）
+
   (doc.querySelector(".monaco-workbench") || doc.body).append(root);
   ocFpCurrent = cur;
   close.focus();
-  const msg = (text) => { body.replaceChildren(); const m = doc.createElement("div"); m.className = "oc-fp-msg"; m.textContent = text; body.append(m); };
-  const blobOf = async (mime) => { const d = await fileService.readFile(uri); const u = URL.createObjectURL(new Blob([d.value.buffer], { type: mime })); cur.urls.push(u); return u; };
-  const ext = p.slice(p.lastIndexOf(".") + 1).toLowerCase();
-  try {
-    if (kind === "image") {
-      panel.classList.add("oc-fp-media");
-      const mime = ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : ext === "svg" ? "image/svg+xml" : "image/" + ext;
-      const src = await blobOf(mime);
-      if (ocFpCurrent !== cur) return true;
-      const img = doc.createElement("img");
-      img.className = "oc-fp-img";
-      img.alt = name;
-      img.onerror = () => { panel.classList.remove("oc-fp-media"); body.replaceChildren(); cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, "image"), name, win); };
-      img.src = src;
-      body.append(img);
-      return true;
-    }
-    if (kind === "video" || kind === "audio") {
-      // 工作台的内容安全策略不允许直接播 blob 音视频，所以放进 webview；webview 读到视频尺寸后回传，预览框按视频实际大小调整
-      const isVideo = kind === "video";
-      panel.classList.add(isVideo ? "oc-fp-wvmedia" : "oc-fp-audio");
-      if (isVideo) { body.style.width = "640px"; body.style.height = "360px"; } else { body.style.height = "64px"; }
-      cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, kind), name, win);
-      try {
-        cur.disposeMsg = cur.webview.onMessage((e) => {
-          const m = e && (e.message ?? e);
-          if (!m || ocFpCurrent !== cur) return;
-          if (m.type === "oc-fp-size" && isVideo && m.w > 0 && m.h > 0) {
-            const maxW = win.innerWidth * 0.9 - 2, maxH = win.innerHeight * 0.88 - 36;
-            const k = Math.min(1, maxW / m.w, maxH / m.h);
-            body.style.width = Math.round(m.w * k) + "px";
-            body.style.height = Math.round(m.h * k) + "px";
-          } else if (m.type === "oc-fp-error") {
-            ocFpClose();
-            try { notificationService.info(`「${name}」的${isVideo ? "视频编码" : "音频格式"}这里放不了。中键点文件可在编辑器中打开。`); } catch {}
+
+  const wireWebviewMessages = (isVideo) => {
+    if (!cur.webview) return;
+    try {
+      cur.disposeMsg = cur.webview.onMessage((e) => {
+        const m = e && (e.message ?? e);
+        if (!m || ocFpCurrent !== cur) return;
+        if (m.type === "oc-fp-nav") {
+          if (m.dir === "close") ocFpClose();
+          else if (m.dir === "prev") navigate(-1);
+          else if (m.dir === "next") navigate(1);
+        } else if (m.type === "oc-fp-meta" && m.meta) {
+          metaSpan.textContent = m.meta;
+        } else if (m.type === "oc-fp-size" && isVideo && m.w > 0 && m.h > 0) {
+          const maxW = win.innerWidth * 0.84 - 2, maxH = win.innerHeight * 0.84 - 40;
+          const k = Math.min(1, maxW / m.w, maxH / m.h);
+          body.style.width = Math.round(m.w * k) + "px";
+          body.style.height = Math.round(m.h * k) + "px";
+        }
+      });
+    } catch {}
+  };
+
+  const renderActiveItem = async (preloaded) => {
+    const seq = ++cur.loadSeq;
+    ocFpCleanupItem(cur);
+    body.replaceChildren();
+    body.style.width = "";
+    body.style.height = "";
+    panel.className = "oc-fp-panel";
+    const uri = cur.list[cur.idx];
+    const name = ocFpBase(uri);
+    const p = uri.path;
+    const ext = ocFpExt(name);
+    extPill.textContent = (ext || "file").toUpperCase();
+    nm.textContent = name;
+    nm.title = uri.scheme === "file" ? uri.fsPath : uri.toString(true);
+    root.setAttribute("aria-label", name);
+    metaSpan.textContent = "";
+
+    const showMsg = (txt) => {
+      body.replaceChildren();
+      const m = doc.createElement("div");
+      m.className = "oc-fp-msg";
+      m.textContent = txt;
+      body.append(m);
+    };
+
+    try {
+      const chk = preloaded || await checkPreviewable(uri);
+      if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
+      if (!chk.ok) {
+        showMsg(`「${name}」${chk.reason || "无法在此直接预览"}（可点右上角图标在编辑器或目录中打开）。`);
+        return;
+      }
+      const stat = chk.stat;
+      const sizeStr = stat?.size !== undefined ? ocFpFormatSize(stat.size) : "";
+      metaSpan.textContent = sizeStr;
+
+      if (OC_FP_IMAGE.test(p) && uri.scheme === "file") {
+        panel.classList.add("oc-fp-media");
+        const rawData = await fileService.readFile(uri);
+        if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
+        const mime = ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : ext === "svg" ? "image/svg+xml" : "image/" + ext;
+        const src = URL.createObjectURL(new Blob([rawData.value.buffer], { type: mime }));
+        cur.urls.push(src);
+        const img = doc.createElement("img");
+        img.className = "oc-fp-img";
+        img.alt = name;
+        const zoomPill = doc.createElement("div");
+        zoomPill.className = "oc-fp-zoom-pill";
+        zoomPill.textContent = "滚轮缩放 · 双击 1:1";
+        let scale = 1, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
+        const applyTf = () => {
+          img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+          zoomPill.textContent = `${Math.round(scale * 100)}% · 滚轮缩放 · 双击还原`;
+        };
+        img.onload = () => {
+          if (img.naturalWidth && img.naturalHeight) {
+            metaSpan.textContent = `${img.naturalWidth}×${img.naturalHeight}${sizeStr ? " · " + sizeStr : ""}`;
           }
+        };
+        img.onerror = () => {
+          panel.classList.remove("oc-fp-media");
+          body.replaceChildren();
+          cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, "image"), name, win);
+          wireWebviewMessages(false);
+        };
+        body.onwheel = (we) => {
+          we.preventDefault();
+          const factor = we.deltaY < 0 ? 1.15 : 1 / 1.15;
+          scale = Math.min(8, Math.max(0.25, scale * factor));
+          if (Math.abs(scale - 1) < 0.04) { scale = 1; tx = 0; ty = 0; }
+          applyTf();
+        };
+        body.ondblclick = () => {
+          if (scale !== 1 || tx !== 0 || ty !== 0) { scale = 1; tx = 0; ty = 0; }
+          else scale = 2;
+          applyTf();
+        };
+        body.onmousedown = (me) => {
+          if (me.button !== 0) return;
+          dragging = true; sx = me.clientX - tx; sy = me.clientY - ty;
+          body.classList.add("dragging");
+          const onMv = (mv) => { if (!dragging) return; tx = mv.clientX - sx; ty = mv.clientY - sy; applyTf(); };
+          const onUp = () => { dragging = false; body.classList.remove("dragging"); win.removeEventListener("mousemove", onMv); win.removeEventListener("mouseup", onUp); };
+          win.addEventListener("mousemove", onMv);
+          win.addEventListener("mouseup", onUp);
+        };
+        img.src = src;
+        body.append(img, zoomPill);
+        return;
+      }
+
+      if (OC_FP_VIDEO.test(p) || OC_FP_AUDIO.test(p)) {
+        const isVideo = OC_FP_VIDEO.test(p);
+        panel.classList.add(isVideo ? "oc-fp-wvmedia" : "oc-fp-audio");
+        if (isVideo) { body.style.width = "680px"; body.style.height = "382px"; } else { body.style.height = "72px"; }
+        cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, isVideo ? "video" : "audio"), name, win);
+        wireWebviewMessages(isVideo);
+        return;
+      }
+
+      if (OC_FP_HTML.test(p)) {
+        const d = await fileService.readFile(uri);
+        if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
+        let html = d.value.toString();
+        const baseHref = asWebviewUri(ocFpDir(uri)).toString(true);
+        const baseTag = `<base href="${ocFpEsc(baseHref.endsWith("/") ? baseHref : baseHref + "/")}">${OC_FP_WV_NAV_SCRIPT}`;
+        if (/\.svg$/i.test(p)) html = `<!doctype html><html><head>${baseTag}<style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center}svg{max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
+        else if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, (m) => m + baseTag);
+        else html = baseTag + html;
+        cur.webview = ocFpMountWebview(webviewService, body, uri, html, name, win);
+        wireWebviewMessages(false);
+        return;
+      }
+
+      if (OC_FP_PDF.test(p) || OC_FP_IMAGE.test(p)) {
+        cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, OC_FP_PDF.test(p) ? "pdf" : "image"), name, win);
+        wireWebviewMessages(false);
+        return;
+      }
+
+      if (OC_FP_ZIP.test(p)) {
+        panel.classList.add("oc-fp-fit");
+        const tailLen = Math.min(stat?.size || 2 * 1024 * 1024, 4 * 1024 * 1024);
+        const d = await fileService.readFile(uri, { length: tailLen });
+        if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
+        const parsed = ocFpParseZipEntries(d.value.buffer);
+        if (!parsed || !parsed.entries.length) {
+          showMsg(`压缩包 (${sizeStr}) — 无法直接读取内部目录头。`);
+          return;
+        }
+        metaSpan.textContent = `共 ${parsed.totalEntries} 项${sizeStr ? " · " + sizeStr : ""}`;
+        const tbl = doc.createElement("table");
+        tbl.className = "oc-fp-table";
+        tbl.innerHTML = `<thead><tr><th>#</th><th>内部路径</th><th>原始大小</th><th>压缩后</th></tr></thead>`;
+        const tb = doc.createElement("tbody");
+        parsed.entries.forEach((en, i) => {
+          const tr = doc.createElement("tr");
+          tr.innerHTML = `<td>${i + 1}</td><td>${en.isDir ? "📁 " : "📄 "}${ocFpEsc(en.name)}</td><td>${en.isDir ? "—" : ocFpFormatSize(en.uncompSize)}</td><td>${en.isDir ? "—" : ocFpFormatSize(en.compSize)}</td>`;
+          tb.appendChild(tr);
         });
-      } catch {}
-      return true;
+        tbl.appendChild(tb);
+        body.append(tbl);
+        return;
+      }
+
+      panel.classList.add("oc-fp-fit");
+      const rawData = chk.data || await fileService.readFile(uri, { length: OC_FP_TEXT_LIMIT });
+      if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
+      const text = rawData.value.toString();
+      if (!text.length) { showMsg("（空文件）"); return; }
+
+      if (OC_FP_CSV.test(p)) {
+        const sep = /\.tsv$/i.test(p) ? "\t" : ",";
+        const { rows, totalRows } = ocFpParseCsv(text, sep, 500);
+        if (rows.length) {
+          const cols = Math.max(...rows.map((r) => r.length));
+          metaSpan.textContent = `${totalRows} 行 × ${cols} 列${sizeStr ? " · " + sizeStr : ""}`;
+          const bar = doc.createElement("div");
+          bar.className = "oc-fp-table-bar";
+          const info = doc.createElement("span");
+          info.style.cssText = "font-size:12px;color:var(--vscode-descriptionForeground)";
+          info.textContent = `展示前 ${Math.max(0, rows.length - 1)} 行数据`;
+          const filterInput = doc.createElement("input");
+          filterInput.className = "oc-fp-table-filter";
+          filterInput.placeholder = "输入关键词快速筛选行…";
+          bar.append(info, filterInput);
+          const tbl = doc.createElement("table");
+          tbl.className = "oc-fp-table";
+          const thead = doc.createElement("thead");
+          const htr = doc.createElement("tr");
+          htr.appendChild(doc.createElement("th")).textContent = "#";
+          (rows[0] || []).forEach((h, ci) => {
+            const th = doc.createElement("th");
+            th.textContent = h || `列 ${ci + 1}`;
+            htr.appendChild(th);
+          });
+          thead.appendChild(htr);
+          const tbody = doc.createElement("tbody");
+          const dataRows = rows.slice(1);
+          const paintRows = (kw) => {
+            tbody.replaceChildren();
+            const q = kw.trim().toLowerCase();
+            let shown = 0;
+            dataRows.forEach((r, ri) => {
+              if (q && !r.some((c) => String(c).toLowerCase().includes(q))) return;
+              shown++;
+              const tr = doc.createElement("tr");
+              tr.appendChild(doc.createElement("td")).textContent = String(ri + 1);
+              for (let ci = 0; ci < cols; ci++) {
+                const td = doc.createElement("td");
+                td.textContent = r[ci] ?? "";
+                td.title = r[ci] ?? "";
+                tr.appendChild(td);
+              }
+              tbody.appendChild(tr);
+            });
+            info.textContent = q ? `匹配 ${shown} / ${dataRows.length} 行` : `共 ${totalRows} 行 × ${cols} 列`;
+          };
+          paintRows("");
+          filterInput.oninput = () => paintRows(filterInput.value);
+          tbl.append(thead, tbody);
+          body.append(bar, tbl);
+          return;
+        }
+      }
+
+      if (OC_FP_MD.test(p)) {
+        try {
+          const r = renderMarkdown({ value: text, isTrusted: false, supportHtml: false, supportThemeIcons: false });
+          const wrap = doc.createElement("div");
+          wrap.className = "oc-fp-md";
+          wrap.append(r.element);
+          body.append(wrap);
+          return;
+        } catch {}
+      }
+
+      const lines = text.split(/\r?\n/);
+      metaSpan.textContent = `${lines.length} 行${sizeStr ? " · " + sizeStr : ""}`;
+      const codeWrap = doc.createElement("div");
+      codeWrap.className = "oc-fp-code-wrap";
+      const gutter = doc.createElement("div");
+      gutter.className = "oc-fp-gutter";
+      const maxShowLines = Math.min(lines.length, 4000);
+      gutter.textContent = Array.from({ length: maxShowLines }, (_, i) => String(i + 1)).join("\n");
+      const pre = doc.createElement("pre");
+      pre.className = "oc-fp-code";
+      const sliceTxt = maxShowLines < lines.length ? lines.slice(0, maxShowLines).join("\n") + "\n\n…（后略，可在编辑器打开完整文件）" : text;
+      if (OC_FP_CODE.test(p) && sliceTxt.length <= 350000) {
+        pre.innerHTML = ocFpHighlightCodeHtml(sliceTxt);
+      } else {
+        pre.textContent = sliceTxt;
+      }
+      codeWrap.append(gutter, pre);
+      body.append(codeWrap);
+    } catch (err) {
+      if (ocFpCurrent === cur && cur.loadSeq === seq) {
+        showMsg("打不开这个文件：" + (err?.message || String(err)));
+      }
     }
-    if (kind === "html") {
-      const d = await fileService.readFile(uri);
-      if (ocFpCurrent !== cur) return true;
-      let html = d.value.toString();
-      const baseHref = asWebviewUri(ocFpDir(uri)).toString(true);
-      const baseTag = `<base href="${ocFpEsc(baseHref.endsWith("/") ? baseHref : baseHref + "/")}">`;
-      if (/\.svg$/i.test(p)) html = `<!doctype html><html><head>${baseTag}<style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center}svg{max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
-      else if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, (m) => m + baseTag);
-      else html = baseTag + html;
-      cur.webview = ocFpMountWebview(webviewService, body, uri, html, name, win);
-      return true;
-    }
-    if (kind === "pdf" || kind === "image-webview") {
-      cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, kind === "pdf" ? "pdf" : "image"), name, win);
-      return true;
-    }
-    // text / markdown: 面板按内容大小来，最大不超过屏幕
-    panel.classList.add("oc-fp-fit");
-    const text = data.value.toString();
-    const truncated = stat && stat.size > OC_FP_TEXT_LIMIT;
-    if (!text.length) { msg("（空文件）"); return true; }
-    if (kind === "md") {
-      try {
-        const r = renderMarkdown({ value: text, isTrusted: false, supportHtml: false, supportThemeIcons: false });
-        const wrap = doc.createElement("div");
-        wrap.className = "oc-fp-md";
-        wrap.append(r.element);
-        body.append(wrap);
-        if (truncated) { const t = doc.createElement("div"); t.className = "oc-fp-msg"; t.textContent = "文件较大，只显示了前 2 MB。"; body.append(t); }
-        return true;
-      } catch {}
-    }
-    const pre = doc.createElement("pre");
-    pre.className = "oc-fp-text";
-    pre.textContent = truncated ? text + "\n\n…（文件较大，只显示了前 2 MB）" : text;
-    body.append(pre);
-    return true;
-  } catch (err) {
-    if (ocFpCurrent === cur) msg("打不开这个文件：" + (err?.message || String(err)));
-    return true;
-  }
+  };
+
+  await renderActiveItem(firstCheck);
+  return true;
 }
 
-CommandsRegistry.registerCommand(OC_FP_ID, (accessor, arg) => ocShowFilePreview(accessor, arg));
+CommandsRegistry.registerCommand(OC_FP_ID, (accessor, arg, listArg) => ocShowFilePreview(accessor, arg, listArg));
 CommandsRegistry.registerCommand("opencode.closeFilePreview", () => ocFpClose());
 
-// 界面入口（Chat 附件、文件链接、引用列表、改动文件列表、产物卡片）直接调用，不必各自注入命令服务
 var ocFpInsta = null;
 var OcFilePreviewContribution = class {
   static { this.ID = "workbench.contrib.opencodeFilePreview"; }
@@ -321,19 +808,18 @@ var OcFilePreviewContribution = class {
 OcFilePreviewContribution = __decorateClass([__decorateParam(0, IInstantiationService)], OcFilePreviewContribution);
 registerWorkbenchContribution2(OcFilePreviewContribution.ID, OcFilePreviewContribution, WorkbenchPhase.BlockRestore);
 
-// 打开预览；没拿到服务时返回 false，调用方退回原来的打开方式
-function ocPreviewFile(arg) {
-  const uri = ocFpToUri(arg);
+function ocPreviewFile(arg, listArg) {
+  const rawObj = arg && typeof arg === "object" && !URI.isUri(arg) && arg.uri ? arg : null;
+  const uri = ocFpToUri(rawObj ? rawObj.uri : arg);
   if (!ocFpInsta || !uri) return false;
-  ocFpInsta.invokeFunction((accessor) => ocShowFilePreview(accessor, uri)).catch?.(() => {});
+  ocFpInsta.invokeFunction((accessor) => ocShowFilePreview(accessor, uri, listArg ?? rawObj?.list)).catch?.(() => {});
   return true;
 }
 
-// 列表/卡片的「打开」：鼠标左键（无修饰键）或键盘回车/空格算预览；中键、Ctrl/Alt/Shift 点击不算
 function ocFpIsPlainOpen(ev) {
   if (!ev) return true;
   if (typeof ev.button === "number") return ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey;
   return true;
 }
 
-export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocFpIsPlainOpen };
+export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocFpIsPlainOpen, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml };

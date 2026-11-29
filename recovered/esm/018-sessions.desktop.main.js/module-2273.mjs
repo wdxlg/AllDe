@@ -99,7 +99,19 @@ var ChatMarkdownContentPart = class extends Disposable {
         else if (/^[a-zA-Z]:[\\/]/.test(href) || /^\\\\[^\\]/.test(href)) uri = URI.file(href.replace(/#.*$/, ""));
         if (!uri || /^L?\d+/i.test(uri.fragment || "")) return;
         if (uri.fragment) uri = uri.with({ fragment: "" });
-        if (!ocCanPreviewFile(uri) || !ocPreviewFile(uri)) return;
+        const scopeEl = this.domNode.closest?.(".interactive-item-container") || this.domNode;
+        const siblingUris = [];
+        for (const elA of scopeEl.querySelectorAll?.("a[data-href]") ?? []) {
+          const h2 = String(elA.dataset.href || "");
+          let u2;
+          if (/^file:/i.test(h2)) { try { u2 = URI.parse(h2); } catch {} }
+          else if (/^[a-zA-Z]:[\\/]/.test(h2) || /^\\\\[^\\]/.test(h2)) u2 = URI.file(h2.replace(/#.*$/, ""));
+          if (u2 && !/^L?\d+/i.test(u2.fragment || "")) {
+            if (u2.fragment) u2 = u2.with({ fragment: "" });
+            if (ocCanPreviewFile(u2)) siblingUris.push(u2);
+          }
+        }
+        if (!ocCanPreviewFile(uri) || !ocPreviewFile(uri, siblingUris)) return;
         e.preventDefault();
         e.stopPropagation();
       } catch {}

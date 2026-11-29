@@ -714,13 +714,22 @@
       const header = { el: h, label, count: gm.length, countEl: c, rows: [], hidden: false }; headers.push(header);
       for (const m of gm) {
         const selected = !!cur && m.identifier === cur.identifier;
-        const row = el("div", "oc-mp-row" + (selected ? " selected" : ""), `<span class="ci">${selected ? IC.check : ""}</span><span class="oc-mp-name"></span>`);
+        const isDuty = !!(m.duty || String(m.id || "").startsWith("oc-duty:"));
+        const dutyStatus = isDuty ? String(m.dutyStatus || (String(m.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
+        const dutyInUse = isDuty && (m.dutyInUse === true || dutyStatus.startsWith("使用中") || dutyStatus.startsWith("断线 · 使用中"));
+        const row = el("div", "oc-mp-row" + (selected ? " selected" : "") + (dutyInUse ? " oc-mp-in-use" : ""), `<span class="ci">${selected ? IC.check : ""}</span><span class="oc-mp-name"></span>`);
         row.querySelector(".oc-mp-name").textContent = m.name;
-        row.setAttribute("role", "option"); row.setAttribute("aria-selected", String(selected)); row.title = m.tooltip || m.name;
+        if (isDuty && dutyStatus) {
+          const cps = Array.from(dutyStatus);
+          const dutyEl = el("span", "oc-mp-duty");
+          dutyEl.textContent = cps.length > 26 ? cps.slice(0, 26).join("") + "..." : dutyStatus;
+          row.appendChild(dutyEl);
+        }
+        row.setAttribute("role", "option"); row.setAttribute("aria-selected", String(selected)); row.title = m.tooltip || (dutyStatus ? `${m.name} · ${dutyStatus}` : m.name);
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
         row.addEventListener("click", () => { closeModelPicker(); localStorage.setItem("ocfb.model", m.identifier); renderModel(); $("input").focus(); });
         row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
-        row._ocSearch = [m.name, m.id, m.identifier].filter(Boolean).join("\n").toLowerCase();
+        row._ocSearch = [m.name, m.id, m.identifier, dutyStatus].filter(Boolean).join("\n").toLowerCase();
         list.appendChild(row); rows.push(row); header.rows.push(row);
         if (selected) selectedRow = row;
       }

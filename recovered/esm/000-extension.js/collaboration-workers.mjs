@@ -97,6 +97,20 @@ function compactModelSchema(schema) {
   return effort || toggles.length ? { effort, toggles } : null;
 }
 
+function enrichDutyCatalogModel(base) {
+  if (!base || !String(base.id || '').startsWith('oc-duty:')) return base;
+  const dutyName = String(base.id).slice(8);
+  let d = null;
+  try { d = (globalThis.__ocDuty?.models?.() || []).find(x => x.name === dutyName || x.name === base.name) || null; } catch {}
+  const inUse = !!d?.inUse;
+  const away = !!d?.away;
+  const status = d?.statusLabel || (inUse ? (away ? '断线 · 使用中' : '使用中') : (away ? '断线等待中' : '值守中'));
+  const place = String(d?.usingWhere || '');
+  const queued = Number(d?.queued) || 0;
+  const extra = Number(d?.extraCount) || 0;
+  return { ...base, duty: true, dutyAway: away, dutyInUse: inUse, dutyQueued: queued, dutyExtra: extra, dutyStatus: status, dutyPlace: place, dutyUsages: Array.isArray(d?.usages) ? d.usages : [] };
+}
+
 export class NativeTaskWorkers {
   constructor(service, bridge, output) { this.service = service; this.bridge = bridge; this.output = output; const limits = collaborationLimits(); this.gate = new FairSemaphore(limits.nativeExecutorSlots, 1); this.managerGate = new FairSemaphore(limits.managerSlots, 1); this.active = new Map(); this.queued = new Map(); this.pumping = false; this.timer = undefined; this.catalog = { models: [], skills: [] }; /* collab-stream2 */ this.live = new Map(); this.lastLive = new Map(); this.onLive = null; this.unsubscribe = service.onDidChange(() => this.sync()); }
   // Slot counts are configurable (defaults 2 executors / 1 manager); applied without restarting queued work.
@@ -117,7 +131,11 @@ export class NativeTaskWorkers {
     let models = [], listing = { isError: true }, modelDiscoveryError = null;
     try { models = await this.models(); modelDiscoveryError=this.modelDiscoveryNotice; } catch (error) { modelDiscoveryError = '模型目录读取失败：' + error.message; }
     try { listing = this.bridge.dispatcher.handleListSkills().result; } catch {}
-    this.catalog = { models: models.map(model => ({ vendor: model.vendor, id: model.id, name: model.name, group: globalThis.__ocModelGroups?.get(model.id) || '', schema: compactModelSchema(globalThis.__ocModelSchemas?.get(model.id)) })), skills: listing.isError ? [] : (listing.structuredContent?.skills || []).filter(skill => skill.enabled && skill.loaded).map(skill => ({ id: skill.name, name: skill.name, title: skill.title || skill.name, description: skill.description || '' })), modelDiscoveryError, skillDiscoveryError: listing.isError ? 'Skill 发现失败，不解释为未安装。' : null };
+    const baseModels = models.map(model => ({ vendor: model.vendor, id: model.id, name: model.name, group: globalThis.__ocModelGroups?.get(model.id) || '', schema: compactModelSchema(globalThis.__ocModelSchemas?.get(model.id)) }));
+    const skills = listing.isError ? [] : (listing.structuredContent?.skills || []).filter(skill => skill.enabled && skill.loaded).map(skill => ({ id: skill.name, name: skill.name, title: skill.title || skill.name, description: skill.description || '' }));
+    const catalogObj = { skills, modelDiscoveryError, skillDiscoveryError: listing.isError ? 'Skill 发现失败，不解释为未安装。' : null };
+    Object.defineProperty(catalogObj, 'models', { enumerable: true, configurable: true, get: () => baseModels.map(enrichDutyCatalogModel) });
+    this.catalog = catalogObj;
     return this.catalog;
   }
   async chooseModel(models) { if (!models.length) throw Error('没有可用的 OpenCode 模型；不会自动安装、登录或配置账号。'); return vscode.window.showQuickPick(models.map(model => ({ label: model.name, description: model.vendor + '/' + model.id, model })), { title: '选择未配置任务的默认模型', placeHolder: '任务覆盖优先，其次类别配置，最后才使用这个批次默认值' }).then(item => item?.model); }
@@ -221,7 +239,7 @@ export class NativeTaskWorkers {
     if (ownerSandbox) { let at = 0, value; const resolve = () => { if (at && Date.now() - at < 1500) return value; at = Date.now(); try { const t = service.task(service.read(), id), a = t?.attempts?.find(item => item.id === t.activeAttemptId); value = this.sandboxFor(t, a?.workspace?.root) || undefined; } catch {} return value; };
       ownerSandbox.set(owner, { taskId: id, get sandbox() { return resolve()?.sandbox; }, get roots() { return resolve()?.roots || []; } }); }
     const subscription = cts.token.onCancellationRequested(() => controller.abort()); if (cts.token.isCancellationRequested) controller.abort();
-    let release, releaseSlot, releaseAttempt, lease, chatTask, heartbeat, payload, fullOutput = '', requests = 0, liveRec = null, liveOk = false, liveNote = '';
+    let release, releaseSlot, releaseAttempt, lease, chatTask, heartbeat, payload, fullOutput = '', requests = 0, liveRec = null, liveOk = false, liveNote = '', dutyUse = null;
     try {
       service.beforeNativeRun?.(owner, initial, entry);
       const manager = service.isManagerTask?.(initial) === true;
@@ -230,6 +248,10 @@ export class NativeTaskWorkers {
       const model = (await this.models()).find(item => item.vendor === entry.route.model.vendor && item.id === entry.route.model.id);
       const member = (() => { try { return service.memberForTask?.(task) || null; } catch { return null; } })(), memberLayer = memberPromptLayer(member);
       if (!model) fail('TASK_MODEL_UNAVAILABLE', '模型在等待期间已不可用；没有静默降级。');
+      if (String(model.id || '').startsWith('oc-duty:')) {
+        const collabLabel = (member?.name ? '协作 · ' + member.name : '协作') + (task?.title ? ' · ' + task.title : '');
+        try { dutyUse = globalThis.__ocDuty?.beginUse?.(String(model.id).slice(8), { kind: 'collab', label: collabLabel }); } catch {}
+      }
       const globalRules = service.getRules(owner, 'global'); service.acknowledge(owner, 'global', globalRules.rules_hash);
       runtime.assertRoute(task, entry.route);
       const scopedRules = globalRules.preset_id === rules.preset_id && globalRules.preset_version === rules.preset_version ? rules.instructions + '\n外部路径使用同一规则组，已载入的全局规则哈希：' + globalRules.rules_hash : rules.instructions + '\n\n仅作用于工作区外路径的全局规则：\n' + service.instructions(globalRules, owner);
@@ -408,7 +430,7 @@ export class NativeTaskWorkers {
       }
       if (chatTask) this.bridge.finishNativeChatTask(owner, chatTask.id, chatTask.revision, false);
       throw error;
-    } finally { if (liveRec) { try { const l = liveRec.live; this.live.delete(id); this.lastLive.delete(id); this.lastLive.set(id, l); while (this.lastLive.size > LIVE_KEEP) this.lastLive.delete(this.lastLive.keys().next().value); liveRec.finish(liveOk, liveOk ? '' : liveNote); } catch {} } clearInterval(heartbeat); subscription.dispose(); releaseAttempt?.(); releaseSlot?.(); release?.(); service.connections.delete(owner); service.nativeAssignments.delete(owner); service.afterNativeRun?.(owner, id); if (ownerSandbox?.get(owner)?.taskId === id) ownerSandbox.delete(owner); }
+    } finally { try { dutyUse?.dispose?.(); } catch {} if (liveRec) { try { const l = liveRec.live; this.live.delete(id); this.lastLive.delete(id); this.lastLive.set(id, l); while (this.lastLive.size > LIVE_KEEP) this.lastLive.delete(this.lastLive.keys().next().value); liveRec.finish(liveOk, liveOk ? '' : liveNote); } catch {} } clearInterval(heartbeat); subscription.dispose(); releaseAttempt?.(); releaseSlot?.(); release?.(); service.connections.delete(owner); service.nativeAssignments.delete(owner); service.afterNativeRun?.(owner, id); if (ownerSandbox?.get(owner)?.taskId === id) ownerSandbox.delete(owner); }
   }
   dispose() { this.stopAll(); this.unsubscribe(); this.gate.dispose(); this.managerGate.dispose(); }
 }

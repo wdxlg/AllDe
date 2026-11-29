@@ -265,12 +265,15 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     return null;
   }
-  async function agentLoop({ model, owner, prompt, token, signal, transcript, chatTask }) {
+  async function agentLoop({ model, owner, prompt, token, signal, transcript, chatTask, usageLabel }) {
     const definitions = await bridge.nativeWorkerToolDefinitions();
     const tools = definitions.filter(t => toolAllowed(t.name)).map(t => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }));
     const allowed = new Set(tools.map(t => t.name));
     const messages = [vscode.LanguageModelChatMessage.User(prompt)];
     let calls = 0;
+    const isDutyModel = model?.vendor === 'oc-duty' || String(model?.id || '').startsWith('oc-duty:');
+    const dutyUse = isDutyModel ? globalThis.__ocDuty?.beginUse?.(String(model.id || model.name || '').replace(/^oc-duty:/i, ''), { kind: 'automation', label: usageLabel || '自动化任务' }) : null;
+    try {
     for (let turn = 1; ; turn++) {
       if (signal.aborted) throw new RunError('timeout', '超过时间预算，已停止模型循环（已发出的命令不一定已停止）。');
       const response = await model.sendRequest(messages, { tools, toolMode: vscode.LanguageModelChatToolMode.Auto }, token);
@@ -299,6 +302,9 @@ export function registerWorkAndAutomations(context, bridge, output) {
         results.push(new vscode.LanguageModelToolResultPart(call.callId, nativeMcpResultParts(vscode, result)));
       }
       messages.push(vscode.LanguageModelChatMessage.User(results));
+    }
+    } finally {
+      try { dutyUse?.dispose?.(); } catch {}
     }
   }
   function buildPrompt(a, run, rules, chatTask, item) {
@@ -350,7 +356,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       const rules = await service.prepareNative(owner, a.folder, 'code');
       chatTask = bridge.dispatcher.ensureNativeChatTask(owner, model.id, '自动化：' + a.name);
       if (item) item = work.update(item.id, { expected_revision: item.revision, taskId: chatTask.id }, automationActor(a));
-      const result = await agentLoop({ model, owner, prompt: buildPrompt(a, run, rules, chatTask, item), token: cts.token, signal: controller.signal, transcript, chatTask });
+      const result = await agentLoop({ model, owner, prompt: buildPrompt(a, run, rules, chatTask, item), token: cts.token, signal: controller.signal, transcript, chatTask, usageLabel: '自动化 · ' + a.name });
       summary = result.text || '（模型没有给出文字答复）'; stats = { turns: result.turns, toolCalls: result.calls };
       if (/^\s*受阻[:：]/.test(summary)) { status = 'failed'; reason = 'agent_blocked'; detail = summary.replace(/^\s*受阻[:：]\s*/, ''); }
       }
@@ -470,7 +476,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
         const cts = new vscode.CancellationTokenSource(); const onAbort = () => cts.cancel(); signal.addEventListener('abort', onAbort, { once: true });
         const transcript = [];
         try {
-          const result = await agentLoop({ model, owner, prompt: workflowRunPrompt(w, step, prompt, rules, chatTask, run), token: cts.token, signal, transcript, chatTask });
+          const result = await agentLoop({ model, owner, prompt: workflowRunPrompt(w, step, prompt, rules, chatTask, run), token: cts.token, signal, transcript, chatTask, usageLabel: '工作流 · ' + w.name + (step?.name ? ' · ' + step.name : '') });
           const text = result.text || '';
           if (/^\s*受阻[:：]/.test(text)) throw Object.assign(new Error(text.replace(/^\s*受阻[:：]\s*/, '')), { outcome: { output: text, meta: { turns: result.turns, toolCalls: result.calls, model: `${model.vendor}/${model.id}` } } });
           return { output: text, meta: { turns: result.turns, toolCalls: result.calls, model: `${model.vendor}/${model.id}`, transcript } };

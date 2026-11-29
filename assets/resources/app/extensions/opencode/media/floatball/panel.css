@@ -221,11 +221,17 @@ body.light { --sw-bg:#f8f8f8; --sw-border:#cecece; --sw-knob:#3b3b3b; }
 .oc-mp-h { margin-top: 4px; }
 .oc-mp-row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; margin: 0 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; color: inherit; }
 .oc-mp-row .ci { flex: none; width: 16px; font-size: 14px; color: inherit; text-align: center; }
-.oc-mp-row .oc-mp-name { overflow: hidden; text-overflow: ellipsis; }
+.oc-mp-row .oc-mp-name { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; }
+.oc-mp-duty { margin-left: auto; flex: 0 1 auto; max-width: 56%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; color: var(--muted); opacity: .92; }
 .oc-mp-row:hover { background-color: var(--hover); }
 .oc-mp-row.selected { background-color: var(--hover); }
 .oc-mp-row.selected .oc-mp-name { font-weight: 600; }
+.oc-mp-row.oc-mp-in-use { background-image: linear-gradient(180deg, color-mix(in srgb, #e2b93d 14%, transparent) 0%, color-mix(in srgb, #e2b93d 22%, transparent) 100%); box-shadow: inset 2px 0 0 #e2b93d; }
+.oc-mp-row.oc-mp-in-use:hover, .oc-mp-row.oc-mp-in-use.selected { background-color: var(--hover); background-image: linear-gradient(180deg, color-mix(in srgb, #e2b93d 18%, transparent) 0%, color-mix(in srgb, #e2b93d 26%, transparent) 100%); }
+.oc-mp-row.oc-mp-in-use .oc-mp-duty { color: color-mix(in srgb, #e2b93d 82%, var(--fg)); background: color-mix(in srgb, #e2b93d 16%, transparent); font-weight: 500; opacity: 1; }
 .oc-mp-row.focused { background-color: var(--cx-sel); color: var(--cx-sel-fg); }
+.oc-mp-row.focused .oc-mp-duty { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); }
+.oc-mp-row.oc-mp-in-use.focused { background-color: var(--cx-sel); background-image: linear-gradient(90deg, color-mix(in srgb, #e2b93d 28%, transparent) 0%, color-mix(in srgb, #e2b93d 14%, transparent) 100%); box-shadow: inset 2px 0 0 #e2b93d; }
 .oc-mp-empty { padding: 12px 14px; white-space: normal; color: var(--muted); }
 .oc-mp-foot { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; background-color: inherit; border-top: 1px solid var(--border); cursor: pointer; color: inherit; }
 .oc-mp-foot .ci { font-size: 14px; }

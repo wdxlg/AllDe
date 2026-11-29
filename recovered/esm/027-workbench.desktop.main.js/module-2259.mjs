@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatChangesSummaryPart.ts
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { Disposable, DisposableStore, combinedDisposable, toDisposable } from "./module-0012.mjs";
 import { $, EventHelper, addDisposableListener, isKeyboardEvent, isMouseEvent } from "./module-0075.mjs";
 import { ChatEditingSnapshotTextModelContentProvider } from "./module-2257.mjs";
@@ -51,7 +51,7 @@ function renderChangesSummaryFileList(container3, diffs, instantiationService, e
     if (!diff4) {
       return;
     }
-    { const ocU = ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(diff4.modifiedURI) ?? diff4.modifiedURI; if (ocFpIsPlainOpen(item.browserEvent) && ocCanPreviewFile(ocU) && ocPreviewFile(ocU)) return; } // hark-file-preview2
+    { const ocU = ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(diff4.modifiedURI) ?? diff4.modifiedURI; const ocAll = [...(diffs.get?.() ?? [])].map((d) => ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(d.modifiedURI) ?? d.modifiedURI); if (ocFpIsPlainOpen(item.browserEvent) && ocCanPreviewFile(ocU) && ocPreviewFile(ocU, ocAll)) return; } // hark-file-preview2
     const altKey = (isMouseEvent(item.browserEvent) || isKeyboardEvent(item.browserEvent)) && item.browserEvent.altKey;
     const openInDiffEditorByDefault = configurationService.getValue("chat.editing.openChangedFileInDiffEditor" /* OpenChangedFileInDiffEditor */);
     const openInDiffEditor = altKey ? !openInDiffEditorByDefault : openInDiffEditorByDefault;
@@ -336,7 +336,7 @@ var CollapsibleChangesSummaryListRenderer = class _CollapsibleChangesSummaryList
 // 改动：取本轮 apply_patch 工具卡里的文件与增删行数（不依赖编辑会话，后台 / 非本地会话也有）；
 // 产物：回复里提到、且确实在本轮时间段内生成或更新的文件（不含文件夹、不含已在改动列表里的文件），比如打包出的 zip。
 // hark-artifact-max: 产物卡片不设上限（以前 12、后来 40，超出的直接丢掉）
-var OC_ARTIFACT_COLLAPSED = 3;
+var OC_ARTIFACT_COLLAPSED = 6;
 var OC_CHANGES_COLLAPSED = 4;
 var OC_ARTIFACT_IMAGE_EXT = /* @__PURE__ */ new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif"]);
 var OC_ARTIFACT_TEXT_EXT = /* @__PURE__ */ new Set(["txt", "md", "markdown", "json", "jsonc", "yaml", "yml", "toml", "ini", "cfg", "conf", "log", "csv", "tsv", "xml", "html", "htm", "css", "scss", "less", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "cs", "java", "go", "rs", "c", "h", "cpp", "hpp", "sh", "ps1", "bat", "cmd", "sql", "vue", "svelte", "lua", "rb", "php", "kt", "swift", "dart", "gradle", "env", "gitignore"]);
@@ -474,7 +474,8 @@ function ocCollectTurnArtifacts(element) {
       const key3 = ocUriKey(uri5);
       if (seen.has(key3)) continue;
       seen.add(key3);
-      out.push({ uri: uri5 });
+      const customTitle = String(item?.description || item?.title || "").trim();
+      out.push({ uri: uri5, ...(customTitle ? { title: customTitle } : {}) });
     }
   }
   // present-files fallback: 模型没调用 present_files 时，本轮新建的交付类文件也显示为产物
@@ -492,6 +493,91 @@ function ocCollectTurnArtifacts(element) {
   }
   return out;
 }
+var OC_RICH_ART_DOCS = /* @__PURE__ */ new WeakSet();
+var OC_ART_AUDIO_EXT = /* @__PURE__ */ new Set(["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus"]);
+var OC_ART_VIDEO_EXT = /* @__PURE__ */ new Set(["mp4", "webm", "ogv", "mov", "m4v"]);
+var OC_ART_TABLE_EXT = /* @__PURE__ */ new Set(["csv", "tsv"]);
+var OC_ART_HTML_EXT = /* @__PURE__ */ new Set(["html", "htm"]);
+var OC_ART_LANG_NAMES = {
+  ts: "TypeScript", tsx: "TSX", js: "JavaScript", mjs: "ESM JS", cjs: "CommonJS", jsx: "JSX",
+  py: "Python", rs: "Rust", go: "Go", java: "Java", c: "C", cpp: "C++", h: "C Header", cs: "C#",
+  json: "JSON", jsonc: "JSONC", yaml: "YAML", yml: "YAML", toml: "TOML", sql: "SQL",
+  css: "CSS", scss: "SCSS", html: "HTML", sh: "Shell", ps1: "PowerShell", vue: "Vue", svelte: "Svelte"
+};
+
+function ocArtBadgeKind(ext) {
+  if (OC_ARTIFACT_IMAGE_EXT.has(ext)) return "media";
+  if (OC_ART_HTML_EXT.has(ext)) return "web";
+  if (OC_ART_TABLE_EXT.has(ext) || ext === "xlsx" || ext === "xls") return "table";
+  if (OC_ART_AUDIO_EXT.has(ext) || OC_ART_VIDEO_EXT.has(ext)) return "av";
+  if (OC_ARTIFACT_ARCHIVE_EXT.has(ext)) return "zip";
+  if (ext === "pdf" || ext === "pptx" || ext === "docx" || ext === "md" || ext === "markdown") return "doc";
+  return "code";
+}
+
+function installOcRichArtifactStyle(doc) {
+  if (!doc || OC_RICH_ART_DOCS.has(doc)) return;
+  OC_RICH_ART_DOCS.add(doc);
+  const st = doc.createElement("style");
+  st.id = "oc-rich-artifacts-v3-style";
+  st.textContent = [
+    ".oc-turn-files .oc-chat-artifacts-list { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important; gap: 10px !important; align-items: start !important; margin: 6px 0 !important; }",
+    ".oc-turn-files .oc-chat-artifacts-list.is-single { grid-template-columns: minmax(260px, 560px) !important; }",
+    ".oc-turn-files .oc-chat-artifact.oc-rich-card { display: flex !important; flex-direction: column !important; padding: 0 !important; margin: 0 !important; border-radius: 10px !important; overflow: hidden !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 85%, transparent) !important; background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1f1f22)) !important; box-shadow: 0 3px 12px rgba(0,0,0,0.18) !important; cursor: pointer !important; transition: border-color 130ms ease, box-shadow 130ms ease, transform 100ms ease !important; }",
+    ".oc-turn-files .oc-chat-artifact.oc-rich-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 68%, transparent) !important; box-shadow: 0 6px 20px rgba(0,0,0,0.28) !important; }",
+    ".oc-rich-card-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; min-height: 38px; border-bottom: 1px solid rgba(128,128,128,0.14); background: color-mix(in srgb, var(--vscode-sideBar-background, #18181b) 55%, transparent); }",
+    ".oc-rich-card.no-body .oc-rich-card-head { border-bottom: none; }",
+    ".oc-rich-ext-badge { flex: none; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; line-height: 1.3; }",
+    ".oc-rich-ext-badge.kind-media { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }",
+    ".oc-rich-ext-badge.kind-web { background: rgba(251, 146, 60, 0.17); color: #fb923c; }",
+    ".oc-rich-ext-badge.kind-table { background: rgba(52, 211, 153, 0.16); color: #34d399; }",
+    ".oc-rich-ext-badge.kind-av { background: rgba(167, 139, 250, 0.18); color: #a78bfa; }",
+    ".oc-rich-ext-badge.kind-zip { background: rgba(251, 191, 36, 0.16); color: #fbbf24; }",
+    ".oc-rich-ext-badge.kind-doc { background: rgba(248, 113, 113, 0.16); color: #f87171; }",
+    ".oc-rich-ext-badge.kind-code { background: rgba(96, 165, 250, 0.16); color: #60a5fa; }",
+    ".oc-rich-titles { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
+    ".oc-rich-title-main { font-size: 12.5px; font-weight: 600; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-rich-title-sub { font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }",
+    ".oc-rich-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; opacity: 0.65; transition: opacity 120ms ease; }",
+    ".oc-rich-card:hover .oc-rich-actions { opacity: 1; }",
+    ".oc-rich-act-btn { width: 24px; height: 24px; border: none; border-radius: 5px; background: transparent; color: var(--vscode-foreground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }",
+    ".oc-rich-act-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.25)); }",
+    ".oc-rich-img-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 110px; max-height: 230px; overflow: hidden; background-color: #151518; background-image: linear-gradient(45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(-45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(255,255,255,.03) 75%),linear-gradient(-45deg,transparent 75%,rgba(255,255,255,.03) 75%); background-size: 16px 16px; background-position: 0 0,0 8px,8px -8px,-8px 0; }",
+    ".oc-rich-img-stage img { display: block; max-width: 100%; max-height: 230px; width: auto; height: auto; object-fit: contain; }",
+    ".oc-rich-web-stage { position: relative; height: 158px; overflow: hidden; background: #121215; }",
+    ".oc-rich-web-stage iframe { width: 250%; height: 250%; border: 0; transform: scale(0.4); transform-origin: 0 0; pointer-events: none; background: #fff; }",
+    ".oc-rich-web-stage.interactive iframe { pointer-events: auto; }",
+    ".oc-rich-web-pill { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 2px 8px; border-radius: 99px; font-size: 10.5px; font-weight: 600; background: rgba(20,20,24,0.84); color: #ddd; border: 1px solid rgba(255,255,255,0.16); cursor: pointer; }",
+    ".oc-rich-web-pill:hover { background: var(--vscode-focusBorder, #0078d4); color: #fff; border-color: transparent; }",
+    ".oc-rich-table-wrap { overflow: hidden; max-height: 152px; position: relative; }",
+    ".oc-rich-mini-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }",
+    ".oc-rich-mini-table th { text-align: left; padding: 4px 8px; font-weight: 600; color: var(--vscode-foreground); background: rgba(128,128,128,0.11); border-bottom: 1px solid rgba(128,128,128,0.2); white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }",
+    ".oc-rich-mini-table td { padding: 3.5px 8px; color: var(--vscode-descriptionForeground); border-bottom: 1px solid rgba(128,128,128,0.08); white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }",
+    ".oc-rich-mini-table tr:nth-child(even) td { background: rgba(128,128,128,0.035); }",
+    ".oc-rich-doc-excerpt { padding: 9px 12px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; line-height: 1.5; color: var(--vscode-descriptionForeground); background: linear-gradient(180deg, transparent 0%, rgba(128,128,128,0.03) 100%); max-height: 132px; overflow: hidden; position: relative; }",
+    ".oc-rich-doc-h { font-size: 12.5px; font-weight: 600; color: var(--vscode-foreground); margin-bottom: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-rich-doc-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-rich-code-box { position: relative; display: grid; grid-template-columns: auto 1fr; margin: 0; padding: 7px 0; font-family: var(--vscode-editor-font-family, Consolas, monospace); font-size: 11px; line-height: 1.48; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 88%, #000 12%); max-height: 148px; overflow: hidden; }",
+    ".oc-rich-code-gutter { padding: 0 8px 0 10px; text-align: right; color: rgba(140,148,160,0.55); user-select: none; border-right: 1px solid rgba(128,128,128,0.14); white-space: pre; }",
+    ".oc-rich-code-pre { margin: 0; padding: 0 10px; white-space: pre; overflow: hidden; color: var(--vscode-editor-foreground, #d4d4d4); }",
+    ".oc-rich-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: linear-gradient(180deg, transparent, var(--vscode-editorWidget-background, #1f1f22)); pointer-events: none; }",
+    ".oc-rich-audio-bar { display: flex; align-items: center; gap: 9px; padding: 9px 12px; }",
+    ".oc-rich-play-btn { flex: none; width: 28px; height: 28px; border-radius: 50%; border: none; background: var(--vscode-focusBorder, #0078d4); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 12px; }",
+    ".oc-rich-wave { flex: 1 1 auto; display: flex; align-items: center; gap: 2px; height: 24px; cursor: pointer; }",
+    ".oc-rich-wave-bar { flex: 1; border-radius: 2px; background: rgba(128,128,128,0.32); transition: background-color 100ms ease; }",
+    ".oc-rich-wave-bar.played { background: var(--vscode-focusBorder, #38bdf8); }",
+    ".oc-rich-audio-time { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }",
+    ".oc-rich-video-stage { position: relative; height: 158px; background: #0d0d10; display: flex; align-items: center; justify-content: center; overflow: hidden; }",
+    ".oc-rich-video-stage video { width: 100%; height: 100%; object-fit: contain; }",
+    ".oc-rich-video-play { position: absolute; width: 38px; height: 38px; border-radius: 50%; background: rgba(0,0,0,0.62); color: #fff; border: 1px solid rgba(255,255,255,0.28); display: flex; align-items: center; justify-content: center; pointer-events: none; }",
+    ".oc-rich-zip-list { padding: 7px 11px 9px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--vscode-descriptionForeground); }",
+    ".oc-rich-zip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }",
+    ".oc-rich-zip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-rich-zip-sz { flex: none; font-size: 10.5px; opacity: 0.75; font-variant-numeric: tabular-nums; }"
+  ].join("\n");
+  (doc.head || doc.documentElement).appendChild(st);
+}
+
 var ChatOcArtifactsContentPart = class extends Disposable {
   constructor(content2, context2, fileService, editorService, commandService, hoverService, workspaceContextService, instantiationService, themeService, chatService) {
     super();
@@ -509,19 +595,21 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._edits = Array.isArray(content2.edits) ? content2.edits : [];
     this._presented = Array.isArray(content2.artifacts) ? content2.artifacts : [];
     this._objectUrls = [];
+    this._activeAudios = [];
     this.domNode = $(".oc-turn-files");
+    installOcRichArtifactStyle(this.domNode.ownerDocument);
     this._artifactsNode = this.domNode.appendChild($(".oc-chat-artifacts"));
     this._changesNode = this.domNode.appendChild($(".oc-chat-changes"));
     this._register(createFileIconThemableTreeContainerScope(this.domNode, themeService));
     this._labels = this._register(instantiationService.createInstance(ResourceLabels, { onDidChangeVisibility: () => Disposable.None }));
     this._register(toDisposable(() => {
-      for (const url of this._objectUrls) URL.revokeObjectURL(url);
+      for (const a of this._activeAudios) { try { a.pause(); a.src = ""; } catch {} }
+      for (const url of this._objectUrls) { try { URL.revokeObjectURL(url); } catch {} }
     }));
     this._renderChanges();
     this._renderArtifacts();
     void this._resolveArtifacts();
   }
-  // ---- 产物 ----
   async _resolveArtifacts() {
     const presented = this._presented;
     if (!presented.length) return;
@@ -535,39 +623,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         continue;
       }
       if (stat.isDirectory) continue;
-      found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath) });
-    }
-    if (this._store.isDisposed || !found.length) return;
-    this._artifacts = found;
-    this._renderArtifacts();
-  }
-  async _resolveArtifactsFromTextUnused() {
-    const candidates = ocExtractArtifactCandidates(this.content.text ?? "");
-    if (!candidates.length) return;
-    const since = typeof this.content.since === "number" ? this.content.since - OC_ARTIFACT_TIME_SLACK : Number.POSITIVE_INFINITY;
-    const until = (typeof this.content.until === "number" ? this.content.until : Date.now()) + 3e4;
-    const editKeys = new Set(this._edits.map((e) => ocUriKey(e.uri)));
-    const roots = this.workspaceContextService.getWorkspace().folders.map((f) => f.uri);
-    const found = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const c of candidates) {
-      if (this._store.isDisposed) break;
-      const uris = c.absolute ? [URI.file(c.path)] : roots.map((r2) => URI.joinPath(r2, ...c.path.replace(/\\/g, "/").split("/").filter((s) => s && s !== ".")));
-      for (const uri5 of uris) {
-        let stat;
-        try {
-          stat = await this.fileService.stat(uri5);
-        } catch {
-          continue;
-        }
-        const key3 = ocUriKey(stat.resource);
-        if (seen.has(key3)) break;
-        seen.add(key3);
-        if (stat.isDirectory) break;
-        if (!editKeys.has(key3) && (typeof stat.mtime !== "number" || stat.mtime < since || stat.mtime > until)) break;
-        found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath) });
-        break;
-      }
+      found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath), title: a.title || "" });
     }
     if (this._store.isDisposed || !found.length) return;
     this._artifacts = found;
@@ -576,16 +632,18 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   _renderArtifacts() {
     const node = this._artifactsNode;
     clearNode(node);
+    installOcRichArtifactStyle(this.domNode.ownerDocument);
     const items = this._artifacts;
     node.style.display = items.length ? "" : "none";
     if (!items.length) return;
     const list2 = node.appendChild($(".oc-chat-artifacts-list"));
+    list2.classList.toggle("is-single", items.length === 1);
     const shown = this._artifactsExpanded ? items : items.slice(0, OC_ARTIFACT_COLLAPSED);
     shown.forEach((item, index2) => this._renderArtifactCard(list2, item, index2));
     if (items.length > OC_ARTIFACT_COLLAPSED) {
       const toggle = node.appendChild($("button.oc-chat-artifacts-more"));
       toggle.type = "button";
-      toggle.appendChild($("span")).textContent = this._artifactsExpanded ? "\u6536\u8d77\u4ea7\u7269" : `\u67e5\u770b\u6240\u6709\u4ea7\u7269 (${items.length})`;
+      toggle.appendChild($("span")).textContent = this._artifactsExpanded ? "收起产物" : `查看全部 ${items.length} 个交付文件`;
       const chevron = toggle.appendChild($("span.oc-chat-artifacts-more-chevron"));
       chevron.classList.add(...ThemeIcon.asClassNameArray(this._artifactsExpanded ? Codicon.chevronUp : Codicon.chevronRight));
       this._register(addDisposableListener(toggle, "click", (e) => {
@@ -596,91 +654,272 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     }
   }
   _renderArtifactCard(list2, item, index2) {
+    const doc = list2.ownerDocument;
     const ext = ocArtifactExt(item.name);
     const isImage = OC_ARTIFACT_IMAGE_EXT.has(ext);
+    const isHtml = OC_ART_HTML_EXT.has(ext);
+    const isTable = OC_ART_TABLE_EXT.has(ext);
+    const isAudio = OC_ART_AUDIO_EXT.has(ext);
+    const isVideo = OC_ART_VIDEO_EXT.has(ext);
+    const isZip = ext === "zip" || ext === "vsix" || ext === "jar";
+    const isDoc = ext === "md" || ext === "markdown" || ext === "mdx";
     const isText = OC_ARTIFACT_TEXT_EXT.has(ext);
-    const card = list2.appendChild($("div.oc-chat-artifact"));
+    const badgeKind = ocArtBadgeKind(ext);
+
+    const card = list2.appendChild($("div.oc-chat-artifact.oc-rich-card"));
     card.style.setProperty("--oc-artifact-index", String(index2));
     card.tabIndex = 0;
     card.setAttribute("role", "button");
-    card.setAttribute("aria-label", item.name);
-    const row = card.appendChild($(".oc-chat-artifact-row"));
-    const icon = row.appendChild($("span.oc-chat-artifact-icon"));
-    icon.classList.add(...ThemeIcon.asClassNameArray(isImage ? Codicon.fileMedia : OC_ARTIFACT_ARCHIVE_EXT.has(ext) ? Codicon.fileZip : ext === "pdf" ? Codicon.filePdf : isText ? Codicon.fileCode : Codicon.file));
-    const textBox = row.appendChild($(".oc-chat-artifact-text"));
-    textBox.appendChild($("span.oc-chat-artifact-name")).textContent = item.name;
-    textBox.appendChild($("span.oc-chat-artifact-meta")).textContent = ocFormatArtifactSize(item.size);
-    const actions = row.appendChild($(".oc-chat-artifact-actions"));
-    const mkAction = (codicon, title, run, cls) => {
-      const b = actions.appendChild($("button.oc-chat-artifact-action"));
+    card.setAttribute("aria-label", item.title || item.name);
+
+    const head = card.appendChild($(".oc-rich-card-head"));
+    const badge = head.appendChild($("span.oc-rich-ext-badge.kind-" + badgeKind));
+    badge.textContent = (ext || "file").slice(0, 5);
+
+    const titles = head.appendChild($(".oc-rich-titles"));
+    const mainTitle = titles.appendChild($("span.oc-rich-title-main"));
+    mainTitle.textContent = item.title || item.name;
+    const subTitle = titles.appendChild($("span.oc-rich-title-sub"));
+    const sizeLabel = ocFormatArtifactSize(item.size);
+    const baseSub = item.title && item.title !== item.name ? `${item.name} · ${sizeLabel}` : sizeLabel;
+    subTitle.textContent = baseSub;
+    const updateMeta = (extra) => {
+      const parts = [];
+      if (item.title && item.title !== item.name) parts.push(item.name);
+      if (extra) parts.push(extra);
+      if (sizeLabel) parts.push(sizeLabel);
+      subTitle.textContent = parts.join(" · ");
+    };
+
+    const actions = head.appendChild($(".oc-rich-actions"));
+    const mkAct = (codicon, tip, fn) => {
+      const b = actions.appendChild($("button.oc-rich-act-btn"));
       b.type = "button";
-      if (cls) b.classList.add(cls);
       b.classList.add(...ThemeIcon.asClassNameArray(codicon));
-      b.setAttribute("aria-label", title);
-      this._register(this.hoverService.setupDelayedHover(b, () => ({ content: title })));
-      this._register(addDisposableListener(b, "click", (e) => {
-        EventHelper.stop(e, true);
-        run();
-      }));
+      b.setAttribute("aria-label", tip);
+      this._register(this.hoverService.setupDelayedHover(b, () => ({ content: tip })));
+      this._register(addDisposableListener(b, "click", (e) => { EventHelper.stop(e, true); fn(); }));
       return b;
     };
-    let previewBox;
-    if (isText && item.size <= 256 * 1024) {
-      const btn = mkAction(Codicon.eye, "\u76f4\u63a5\u9884\u89c8", () => {
-        if (previewBox) {
-          previewBox.remove();
-          previewBox = void 0;
-          btn.classList.remove("active");
-          return;
-        }
-        btn.classList.add("active");
-        previewBox = card.appendChild($("pre.oc-chat-artifact-preview"));
-        previewBox.textContent = "\u2026";
-        this.fileService.readFile(item.uri, { length: 16 * 1024 }).then((data) => {
-          if (!previewBox) return;
-          const lines = data.value.toString().split(/\r?\n/);
-          previewBox.textContent = lines.slice(0, 40).join("\n") + (lines.length > 40 ? "\n\u2026" : "");
-        }, (err) => {
-          if (previewBox) previewBox.textContent = String(err?.message ?? err);
-        });
-      }, "is-hover");
-    }
-    mkAction(Codicon.copy, "\u590d\u5236\u8def\u5f84", () => {
-      void navigator.clipboard?.writeText(item.uri.fsPath);
-    }, "is-hover");
-    mkAction(Codicon.folderOpened, "\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u663e\u793a", () => {
-      void this.commandService.executeCommand("revealFileInOS", item.uri);
-    }, "is-hover");
-    mkAction(Codicon.linkExternal, "\u6253\u5f00", () => open());
-    this._register(this.hoverService.setupDelayedHover(textBox, () => ({ content: item.uri.fsPath })));
-    if (isImage && item.size <= 12 * 1024 * 1024) {
-      const thumb = card.appendChild($(".oc-chat-artifact-thumb"));
-      this.fileService.readFile(item.uri).then((data) => {
-        if (this._store.isDisposed) return;
-        const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : `image/${ext}`;
-        const url = URL.createObjectURL(new Blob([data.value.buffer], { type: mime }));
-        this._objectUrls.push(url);
-        const img = thumb.appendChild($("img"));
-        img.alt = item.name;
-        img.src = url;
-        img.addEventListener("load", () => thumb.classList.add("loaded"), { once: true });
-      }, () => thumb.remove());
-    }
-    const open = () => {
+
+    const openInEditorOrOs = () => {
       if (!isImage && !isText && ext !== "pdf") {
         void this.commandService.executeCommand("revealFileInOS", item.uri);
       } else {
         void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: false } });
       }
     };
-    this._register(addDisposableListener(card, "click", (ev) => { if (ocFpIsPlainOpen(ev) && ocCanPreviewFile(item.uri) && ocPreviewFile(item.uri)) return; open(); })); // hark-file-preview2
-    this._register(addDisposableListener(card, "mousedown", (ev) => { if (ev.button === 1) ev.preventDefault(); }));
-    this._register(addDisposableListener(card, "auxclick", (ev) => { if (ev.button !== 1) return; ev.preventDefault(); ev.stopPropagation(); open(); }));
-    this._register(addDisposableListener(card, "keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
+    const openPreviewWithPlaylist = () => {
+      const allUris = this._artifacts.map((a) => a.uri);
+      if (ocCanPreviewFile(item.uri) && ocPreviewFile(item.uri, allUris)) return;
+      openInEditorOrOs();
+    };
+
+    mkAct(Codicon.copy, "复制文件路径", () => { void navigator.clipboard?.writeText(item.uri.fsPath); });
+    mkAct(Codicon.folderOpened, "在资源管理器中显示", () => { void this.commandService.executeCommand("revealFileInOS", item.uri); });
+    mkAct(Codicon.goToFile, "在编辑器中打开", () => openInEditorOrOs());
+    this._register(this.hoverService.setupDelayedHover(titles, () => ({ content: item.uri.fsPath })));
+
+    let hasBody = false;
+
+    if (isImage && item.size <= 20 * 1024 * 1024) {
+      hasBody = true;
+      const stage = card.appendChild($(".oc-rich-img-stage"));
+      this.fileService.readFile(item.uri).then((data) => {
+        if (this._store.isDisposed) return;
+        const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : `image/${ext}`;
+        const url = URL.createObjectURL(new Blob([data.value.buffer], { type: mime }));
+        this._objectUrls.push(url);
+        const img = doc.createElement("img");
+        img.alt = item.name;
+        img.onload = () => {
+          if (img.naturalWidth && img.naturalHeight) updateMeta(`${img.naturalWidth}×${img.naturalHeight}`);
+        };
+        img.src = url;
+        stage.appendChild(img);
+      }, () => stage.remove());
+    } else if (isHtml && item.size <= 2 * 1024 * 1024) {
+      hasBody = true;
+      const stage = card.appendChild($(".oc-rich-web-stage"));
+      const pill = stage.appendChild($("span.oc-rich-web-pill"));
+      pill.textContent = "🖱 启用卡片内交互";
+      this._register(addDisposableListener(pill, "click", (e) => {
         EventHelper.stop(e, true);
-        open();
+        const on = !stage.classList.contains("interactive");
+        stage.classList.toggle("interactive", on);
+        pill.textContent = on ? "✓ 交互中（点此锁定滚动）" : "🖱 启用卡片内交互";
+      }));
+      this.fileService.readFile(item.uri).then((data) => {
+        if (this._store.isDisposed) return;
+        const iframe = doc.createElement("iframe");
+        iframe.setAttribute("sandbox", "allow-scripts");
+        iframe.srcdoc = data.value.toString();
+        stage.insertBefore(iframe, pill);
+        updateMeta("HTML 实时视口");
+      }, () => stage.remove());
+    } else if (isTable && item.size <= 5 * 1024 * 1024) {
+      hasBody = true;
+      const wrap = card.appendChild($(".oc-rich-table-wrap"));
+      this.fileService.readFile(item.uri, { length: 64 * 1024 }).then((data) => {
+        if (this._store.isDisposed) return;
+        const txt = data.value.toString();
+        const { rows, totalRows } = ocFpParseCsv(txt, ext === "tsv" ? "\t" : ",", 7);
+        if (!rows.length) { wrap.remove(); return; }
+        const cols = Math.min(5, Math.max(...rows.map((r) => r.length)));
+        updateMeta(`${totalRows} 行 × ${Math.max(...rows.map((r) => r.length))} 列`);
+        const tbl = doc.createElement("table");
+        tbl.className = "oc-rich-mini-table";
+        const thead = doc.createElement("thead");
+        const htr = doc.createElement("tr");
+        for (let c = 0; c < cols; c++) {
+          const th = doc.createElement("th");
+          th.textContent = rows[0][c] || `列${c + 1}`;
+          htr.appendChild(th);
+        }
+        thead.appendChild(htr);
+        const tbody = doc.createElement("tbody");
+        rows.slice(1, 6).forEach((r) => {
+          const tr = doc.createElement("tr");
+          for (let c = 0; c < cols; c++) {
+            const td = doc.createElement("td");
+            td.textContent = r[c] ?? "";
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        });
+        tbl.append(thead, tbody);
+        wrap.appendChild(tbl);
+        if (totalRows > 5) wrap.appendChild($(".oc-rich-fade"));
+      }, () => wrap.remove());
+    } else if (isDoc && item.size <= 2 * 1024 * 1024) {
+      hasBody = true;
+      const box = card.appendChild($(".oc-rich-doc-excerpt"));
+      this.fileService.readFile(item.uri, { length: 24 * 1024 }).then((data) => {
+        if (this._store.isDisposed) return;
+        const raw = data.value.toString();
+        const allLines = raw.split(/\r?\n/);
+        updateMeta(`文档 · ${allLines.length} 行`);
+        const clean = allLines.map((l) => l.trim()).filter((l) => l && !l.startsWith("```") && !/^[-=]{3,}$/.test(l));
+        let startIdx = 0;
+        if (clean[0]?.startsWith("#")) {
+          const h = box.appendChild($(".oc-rich-doc-h"));
+          h.textContent = clean[0].replace(/^#+\s*/, "");
+          startIdx = 1;
+        }
+        clean.slice(startIdx, startIdx + 4).forEach((ln) => {
+          const d = box.appendChild($(".oc-rich-doc-line"));
+          d.textContent = ln.replace(/^[-*+]\s+/, "• ").replace(/\*\*([^*]+)\*\*/g, "$1");
+        });
+        if (clean.length > startIdx + 4) box.appendChild($(".oc-rich-fade"));
+      }, () => box.remove());
+    } else if (isAudio && item.size <= 30 * 1024 * 1024) {
+      hasBody = true;
+      const bar = card.appendChild($(".oc-rich-audio-bar"));
+      const playBtn = bar.appendChild($("button.oc-rich-play-btn"));
+      playBtn.type = "button";
+      playBtn.textContent = "▶";
+      const wave = bar.appendChild($(".oc-rich-wave"));
+      const bars = [];
+      for (let i = 0; i < 28; i++) {
+        const b = wave.appendChild($(".oc-rich-wave-bar"));
+        const h = 24 + ((i * 37 + item.name.length * 13) % 68);
+        b.style.height = Math.round(h * 0.22) + "px";
+        bars.push(b);
       }
+      const timeEl = bar.appendChild($("span.oc-rich-audio-time"));
+      timeEl.textContent = "点击试听";
+      let audioObj = null;
+      const fmtSec = (s) => {
+        if (!Number.isFinite(s) || s < 0) return "00:00";
+        const m = Math.floor(s / 60), r = Math.floor(s % 60);
+        return (m < 10 ? "0" + m : m) + ":" + (r < 10 ? "0" + r : r);
+      };
+      this._register(addDisposableListener(playBtn, "click", async (e) => {
+        EventHelper.stop(e, true);
+        try {
+          if (!audioObj) {
+            const d = await this.fileService.readFile(item.uri);
+            const url = URL.createObjectURL(new Blob([d.value.buffer], { type: "audio/" + (ext === "mp3" ? "mpeg" : ext) }));
+            this._objectUrls.push(url);
+            audioObj = new Audio(url);
+            this._activeAudios.push(audioObj);
+            audioObj.ontimeupdate = () => {
+              const ratio = audioObj.duration ? audioObj.currentTime / audioObj.duration : 0;
+              bars.forEach((b, bi) => b.classList.toggle("played", bi / bars.length <= ratio));
+              timeEl.textContent = `${fmtSec(audioObj.currentTime)} / ${fmtSec(audioObj.duration)}`;
+            };
+            audioObj.onended = () => { playBtn.textContent = "▶"; };
+          }
+          if (audioObj.paused) { await audioObj.play(); playBtn.textContent = "⏸"; }
+          else { audioObj.pause(); playBtn.textContent = "▶"; }
+        } catch {
+          openPreviewWithPlaylist();
+        }
+      }));
+    } else if (isVideo && item.size <= 50 * 1024 * 1024) {
+      hasBody = true;
+      const stage = card.appendChild($(".oc-rich-video-stage"));
+      this.fileService.readFile(item.uri).then((data) => {
+        if (this._store.isDisposed) return;
+        const url = URL.createObjectURL(new Blob([data.value.buffer], { type: "video/" + (ext === "mov" ? "mp4" : ext) }));
+        this._objectUrls.push(url);
+        const vid = doc.createElement("video");
+        vid.preload = "metadata";
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.onloadedmetadata = () => {
+          if (vid.videoWidth && vid.videoHeight) updateMeta(`${vid.videoWidth}×${vid.videoHeight}`);
+        };
+        vid.src = url;
+        const overlay = stage.appendChild($(".oc-rich-video-play"));
+        overlay.textContent = "▶";
+        stage.insertBefore(vid, overlay);
+      }, () => stage.remove());
+    } else if (isZip && item.size <= 20 * 1024 * 1024) {
+      hasBody = true;
+      const zbox = card.appendChild($(".oc-rich-zip-list"));
+      this.fileService.readFile(item.uri, { length: Math.min(item.size, 4 * 1024 * 1024) }).then((data) => {
+        if (this._store.isDisposed) return;
+        const parsed = ocFpParseZipEntries(data.value.buffer);
+        if (!parsed || !parsed.entries.length) { zbox.remove(); return; }
+        updateMeta(`内含 ${parsed.totalEntries} 项`);
+        parsed.entries.slice(0, 4).forEach((en) => {
+          const r = zbox.appendChild($(".oc-rich-zip-row"));
+          r.appendChild($("span.oc-rich-zip-name")).textContent = (en.isDir ? "📁 " : "📄 ") + en.name;
+          if (!en.isDir) r.appendChild($("span.oc-rich-zip-sz")).textContent = ocFormatArtifactSize(en.uncompSize);
+        });
+      }, () => zbox.remove());
+    } else if (isText && item.size > 0 && item.size <= 2 * 1024 * 1024) {
+      hasBody = true;
+      const cbox = card.appendChild($(".oc-rich-code-box"));
+      this.fileService.readFile(item.uri, { length: 16 * 1024 }).then((data) => {
+        if (this._store.isDisposed) return;
+        const txt = data.value.toString();
+        const allLines = txt.split(/\r?\n/);
+        const lang = OC_ART_LANG_NAMES[ext] || ext.toUpperCase() || "TEXT";
+        updateMeta(`${lang} · ${allLines.length} 行`);
+        const slice = allLines.slice(0, 8);
+        const gutter = cbox.appendChild($(".oc-rich-code-gutter"));
+        gutter.textContent = slice.map((_, i) => String(i + 1)).join("\n");
+        const pre = cbox.appendChild($("pre.oc-rich-code-pre"));
+        pre.innerHTML = ocFpHighlightCodeHtml(slice.join("\n"));
+        if (allLines.length > 8) cbox.appendChild($(".oc-rich-fade"));
+      }, () => cbox.remove());
+    }
+
+    if (!hasBody) card.classList.add("no-body");
+
+    this._register(addDisposableListener(card, "click", (ev) => {
+      if (ocFpIsPlainOpen(ev)) { openPreviewWithPlaylist(); return; }
+      openInEditorOrOs();
+    }));
+    this._register(addDisposableListener(card, "mousedown", (ev) => { if (ev.button === 1) ev.preventDefault(); }));
+    this._register(addDisposableListener(card, "auxclick", (ev) => {
+      if (ev.button !== 1) return;
+      ev.preventDefault(); ev.stopPropagation(); openInEditorOrOs();
+    }));
+    this._register(addDisposableListener(card, "keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { EventHelper.stop(e, true); openPreviewWithPlaylist(); }
     }));
   }
   // ---- 改动（Cursor 式 N Files Changed）----
@@ -756,7 +995,13 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: true } });
         }
       };
-      this._register(addDisposableListener(row, "click", (e) => open(e.altKey)));
+      this._register(addDisposableListener(row, "click", (e) => {
+        if (!item.deleted && ocFpIsPlainOpen(e) && ocCanPreviewFile(item.uri)) {
+          const allEditUris = edits.filter((x2) => !x2.deleted).map((x2) => x2.uri);
+          if (ocPreviewFile(item.uri, allEditUris)) return;
+        }
+        open(e.altKey);
+      }));
       this._register(addDisposableListener(row, "keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           EventHelper.stop(e, true);

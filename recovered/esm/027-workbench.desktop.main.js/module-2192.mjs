@@ -476,9 +476,10 @@ var ModelPickerWidget = class extends Disposable {
     doc.getElementById("oc-model-picker-style")?.remove();
     doc.getElementById("oc-model-picker-style-v2")?.remove();
     doc.getElementById("oc-model-picker-style-v3")?.remove();
-    if (!doc.getElementById("oc-model-picker-style-v4")) {
+    doc.getElementById("oc-model-picker-style-v4")?.remove();
+    if (!doc.getElementById("oc-model-picker-style-v5")) {
       const style = doc.createElement("style");
-      style.id = "oc-model-picker-style-v4";
+      style.id = "oc-model-picker-style-v5";
       style.textContent = [
         ".oc-mp{position:fixed;z-index:2600;box-sizing:border-box;display:flex;flex-direction:column;min-width:260px;max-width:420px;background-color:var(--vscode-menu-background,var(--vscode-quickInput-background,var(--vscode-editorWidget-background,#252526)));color:var(--vscode-menu-foreground,var(--vscode-quickInput-foreground,var(--vscode-foreground,#cccccc)));border:1px solid var(--vscode-menu-border,var(--vscode-widget-border,var(--vscode-contrastBorder,rgba(128,128,128,.35))));border-radius:8px;box-shadow:0 6px 20px var(--vscode-widget-shadow,rgba(0,0,0,.45));font-family:var(--vscode-font-family,inherit);font-size:13px;line-height:normal;overflow:hidden;outline:none;opacity:1}",
         ".oc-mp *{box-sizing:border-box}",
@@ -490,14 +491,21 @@ var ModelPickerWidget = class extends Disposable {
         ".oc-mp-h{margin-top:4px}",
         ".oc-mp-row{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 10px;margin:0 4px;border-radius:4px;cursor:pointer;white-space:nowrap;color:inherit}",
         ".oc-mp-row .codicon{flex:none;width:16px;font-size:14px;color:inherit}",
-        ".oc-mp-row .oc-mp-name{overflow:hidden;text-overflow:ellipsis}",
+        ".oc-mp-row .oc-mp-name{flex:0 1 auto;min-width:48px;overflow:hidden;text-overflow:ellipsis}",
+        ".oc-mp-duty{margin-left:auto;flex:0 1 auto;max-width:56%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:18px;padding:0 6px;border-radius:4px;color:var(--vscode-descriptionForeground,#9d9d9d);opacity:.92}",
         ".oc-mp-row:hover{background-color:var(--vscode-list-hoverBackground,rgba(128,128,128,.18));color:var(--vscode-list-hoverForeground,inherit)}",
         ".oc-mp-row.selected{background-color:var(--vscode-list-inactiveSelectionBackground,rgba(128,128,128,.22));color:var(--vscode-list-inactiveSelectionForeground,inherit)}",
         ".oc-mp-row.selected .oc-mp-name{font-weight:600}",
+        ".oc-mp-row.oc-mp-in-use{background-image:linear-gradient(180deg,color-mix(in srgb,#e2b93d 14%,transparent) 0%,color-mix(in srgb,#e2b93d 22%,transparent) 100%);box-shadow:inset 2px 0 0 #e2b93d}",
+        ".oc-mp-row.oc-mp-in-use:hover{background-color:var(--vscode-list-hoverBackground,rgba(128,128,128,.18));background-image:linear-gradient(180deg,color-mix(in srgb,#e2b93d 18%,transparent) 0%,color-mix(in srgb,#e2b93d 26%,transparent) 100%)}",
+        ".oc-mp-row.oc-mp-in-use.selected{background-color:var(--vscode-list-inactiveSelectionBackground,rgba(128,128,128,.22));background-image:linear-gradient(180deg,color-mix(in srgb,#e2b93d 18%,transparent) 0%,color-mix(in srgb,#e2b93d 26%,transparent) 100%)}",
+        ".oc-mp-row.oc-mp-in-use .oc-mp-duty{color:color-mix(in srgb,#e2b93d 82%,var(--vscode-foreground,#cccccc));background:color-mix(in srgb,#e2b93d 16%,transparent);font-weight:500;opacity:1}",
         ".oc-mp-row.oc-mp-gone{opacity:.78}",
         ".oc-mp-gone-tag{margin-left:auto;padding:0 5px;border-radius:3px;font-size:11px;line-height:16px;color:var(--vscode-errorForeground,#f14c4c);background:color-mix(in srgb,var(--vscode-errorForeground,#f14c4c) 14%,transparent)}",
         ".model-picker-split.oc-model-gone .chat-input-picker-label{color:var(--vscode-problemsWarningIcon-foreground,var(--vscode-errorForeground,#cca700))}",
         ".oc-mp-row.focused{background-color:var(--vscode-menu-selectionBackground,var(--vscode-list-activeSelectionBackground,#04395e));color:var(--vscode-menu-selectionForeground,var(--vscode-list-activeSelectionForeground,#ffffff))}",
+        ".oc-mp-row.focused .oc-mp-duty{color:inherit;background:color-mix(in srgb,currentColor 14%,transparent)}",
+        ".oc-mp-row.oc-mp-in-use.focused{background-color:var(--vscode-menu-selectionBackground,var(--vscode-list-activeSelectionBackground,#04395e));background-image:linear-gradient(90deg,color-mix(in srgb,#e2b93d 28%,transparent) 0%,color-mix(in srgb,#e2b93d 14%,transparent) 100%);box-shadow:inset 2px 0 0 #e2b93d}",
         ".oc-mp-empty{padding:12px 14px;white-space:normal;color:var(--vscode-descriptionForeground,#9d9d9d)}",
         ".oc-mp-foot{flex:none;display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;background-color:inherit;border-top:1px solid var(--vscode-menu-separatorBackground,var(--vscode-widget-border,rgba(128,128,128,.25)));cursor:pointer;color:inherit}",
         ".oc-mp-foot:hover,.oc-mp-foot:focus-visible{background-color:var(--vscode-list-hoverBackground,rgba(128,128,128,.18));outline:none}",
@@ -575,10 +583,17 @@ var ModelPickerWidget = class extends Disposable {
         const row = doc.createElement("div");
         const selected = model.identifier === this._selectedModel?.identifier;
         const isGoneRow = model === selectedGone;
-        row.className = "oc-mp-row" + (selected ? " selected" : "") + (isGoneRow ? " oc-mp-gone" : "");
+        const isDutyModel = !isGoneRow && (String(model.metadata?.id || "").startsWith("oc-duty:") || model.metadata?.version === "duty");
+        const rawDutyStatus = isDutyModel ? String(model.metadata?.infoText?.dutyStatus || (String(model.metadata?.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
+        const dutyInUse = isDutyModel && (rawDutyStatus.startsWith("使用中") || rawDutyStatus.startsWith("断线 · 使用中"));
+        const formatDutyShort = (s) => {
+          const cps = Array.from(String(s || "").trim());
+          return cps.length > 26 ? cps.slice(0, 26).join("") + "..." : cps.join("");
+        };
+        row.className = "oc-mp-row" + (selected ? " selected" : "") + (isGoneRow ? " oc-mp-gone" : "") + (dutyInUse ? " oc-mp-in-use" : "");
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", String(selected));
-        row.title = isGoneRow ? `${model.metadata.name}（该模型已不存在或已下线；切换到其他模型后此项自动消失）` : (model.metadata.tooltip || model.metadata.name);
+        row.title = isGoneRow ? `${model.metadata.name}（该模型已不存在或已下线；切换到其他模型后此项自动消失）` : (model.metadata.tooltip || (rawDutyStatus ? `${model.metadata.name} · ${rawDutyStatus}` : model.metadata.name));
         const name = doc.createElement("span");
         name.className = "oc-mp-name";
         name.textContent = model.metadata.name;
@@ -588,6 +603,11 @@ var ModelPickerWidget = class extends Disposable {
           tag.className = "oc-mp-gone-tag";
           tag.textContent = "\u5DF2\u4E0B\u7EBF/\u4E0D\u5B58\u5728";
           row.appendChild(tag);
+        } else if (isDutyModel && rawDutyStatus) {
+          const dutyTag = doc.createElement("span");
+          dutyTag.className = "oc-mp-duty";
+          dutyTag.textContent = formatDutyShort(rawDutyStatus);
+          row.appendChild(dutyTag);
         }
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
         row.addEventListener("click", () => { close(); onSelect(model); });
@@ -595,7 +615,7 @@ var ModelPickerWidget = class extends Disposable {
         list.appendChild(row);
         rows.push(row);
         header.rows.push(row);
-        row._ocSearch = [model.metadata.name, model.metadata.id, model.identifier].filter(Boolean).join("\n").toLowerCase();
+        row._ocSearch = [model.metadata.name, model.metadata.id, model.identifier, rawDutyStatus].filter(Boolean).join("\n").toLowerCase();
         if (selected) selectedRow = row;
       }
     }
