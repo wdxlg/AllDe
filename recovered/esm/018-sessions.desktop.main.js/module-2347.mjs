@@ -3670,7 +3670,22 @@ var ChatListItemRenderer = class extends Disposable {
         this.logService.trace(`ChatListItemRenderer#renderQuestionCarousel: no terminalExecutionId to backfill for request=${responseElement.requestId}`);
       }
     }
-    const widget = isResponseVM(context2.element) ? this.chatWidgetService.getWidgetBySessionResource(context2.element.sessionResource) : void 0;
+    const sessStr = isResponseVM(context2.element) ? context2.element.sessionResource?.toString?.() : void 0;
+    const allWidgets = isResponseVM(context2.element) ? (this.chatWidgetService.getAllWidgets?.() ?? []).filter((w) => w?.viewModel?.sessionResource?.toString?.() === sessStr) : [];
+    const ownWidget = isResponseVM(context2.element) ? (this.chatWidgetService.getAllWidgets?.() ?? []).find((w) => w?.domNode && (w.domNode.contains(templateData.rowContainer) || (this.delegate?.container && w.domNode.contains(this.delegate.container)))) : void 0;
+    const widget = ownWidget ?? allWidgets[0] ?? (isResponseVM(context2.element) ? this.chatWidgetService.getWidgetBySessionResource(context2.element.sessionResource) : void 0);
+    const clearAllSessionCarousels = (reqIdArg, keyArg) => {
+      const targets = new Set([...allWidgets, ...(widget ? [widget] : [])]);
+      for (const w of targets) {
+        try { w?.input?.clearQuestionCarousel?.(reqIdArg, keyArg); } catch {}
+      }
+    };
+    const notifyAnswerStateChanged = () => {
+      try { context2.element?.model?._onDidChange?.fire?.({ reason: "questionAnswered" }); } catch {}
+      try { context2.element?.model?.confirmationAdjustedTimestamp?.get?.(); } catch {}
+      try { globalThis.__ocRefreshBridgeTasksNow?.(); } catch {}
+      try { globalThis.__ocRefreshSessionStateColors?.(); } catch {}
+    };
     const shouldAutoFocus = !!widget && isAncestorOfActiveElement(widget.domNode) && widget.getInput() === "";
     const responseId = isResponseVM(context2.element) ? context2.element.requestId : void 0;
     const carouselKey = carousel.resolveId ?? `${responseId ?? ""}_${context2.contentIndex}`;
@@ -3690,7 +3705,8 @@ var ChatListItemRenderer = class extends Disposable {
         this.chatService.notifyQuestionCarouselAnswer(context2.element.requestId, carousel.resolveId, answersRecord);
       }
       this.removeCarouselFromTracking(context2, part2);
-      widget?.input.clearQuestionCarousel(void 0, carouselKey);
+      clearAllSessionCarousels(void 0, carouselKey);
+      notifyAnswerStateChanged();
     };
     const responseIsComplete = isResponseVM(context2.element) && context2.element.isComplete;
     const inputPartHasCarousel = widget?.input.questionCarousel !== void 0;
@@ -3706,13 +3722,14 @@ var ChatListItemRenderer = class extends Disposable {
         this.chatService.notifyQuestionCarouselAnswer(context2.element.requestId, carousel.resolveId, void 0);
         this.pendingQuestionCarousels.get(context2.element.sessionResource)?.clear();
       }
-      if (inputPartHasCarousel) {
+      if (inputPartHasCarousel || allWidgets.some((w) => w?.input?.questionCarousel !== void 0)) {
         if (carousel.isUsed) {
-          widget?.input.clearQuestionCarousel(void 0, carouselKey);
+          clearAllSessionCarousels(void 0, carouselKey);
         } else if (responseIsComplete && responseId) {
-          widget?.input.clearQuestionCarousel(responseId);
+          clearAllSessionCarousels(responseId);
         }
       }
+      notifyAnswerStateChanged();
       const part2 = this.instantiationService.createInstance(ChatQuestionCarouselPart, carousel, context2, {
         shouldAutoFocus: false,
         onSubmit: async (answers) => handleSubmit(answers, part2)

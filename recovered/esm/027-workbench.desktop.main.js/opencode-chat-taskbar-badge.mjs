@@ -76,7 +76,23 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
     safeCall(() => {
       const reqs = chatModel?.getRequests?.();
       const last = Array.isArray(reqs) && reqs.length ? reqs[reqs.length - 1] : void 0;
-      return Boolean(last?.response?.isPendingConfirmation?.get?.()) || last?.response?.state === 4;
+      const resp = last?.response;
+      if (!resp || resp.isComplete) return false;
+      const parts = resp.response?.value;
+      if (Array.isArray(parts)) {
+        const hasLiveWait = parts.some((p) => {
+          if (!p) return false;
+          if (p.kind === "questionCarousel" || p.kind === "confirmation" || p.kind === "planReview") return !p.isUsed;
+          if (p.kind === "elicitation2") return p.state?.get?.() === "pending";
+          if (p.kind === "toolInvocation") {
+            const st = p.state?.get?.()?.type;
+            return st === 1 || st === 3 || st === 5;
+          }
+          return false;
+        });
+        return hasLiveWait;
+      }
+      return Boolean(resp.isPendingConfirmation?.get?.());
     }, false) ||
     safeCall(() => WIDGET_AWAITING_FOR_SESSION?.(key) === true, false) ||
     safeCall(() => BRIDGE_AWAITING_FOR_SESSION?.(key, chatModel) === true, false);
@@ -603,9 +619,11 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
       if (!res || sessionKey({ resource: res }) !== key) continue;
       const dom = widget?.domNode;
       if (!dom || !dom.isConnected) continue;
-      for (const sel of [".chat-question-carousel-container", ".chat-tool-confirmation-carousel-container"]) {
-        const el = dom.querySelector(sel);
-        if (el && el.childElementCount > 0 && el.style.display !== "none") return true;
+      for (const el of dom.querySelectorAll(".chat-question-carousel-container:not(.chat-question-carousel-used), .chat-tool-confirmation-carousel-container")) {
+        if (!el || el.childElementCount === 0 || el.style.display === "none" || el.classList.contains("hidden")) continue;
+        if (el.querySelector(".chat-question-carousel-summary")) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 4 && r.height > 4) return true;
       }
     }
     return false;
@@ -719,7 +737,7 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
       if (snap && typeof snap === "object" && Array.isArray(snap.tasks)) {
         this._bridgeSnapshot = snap;
         globalThis.__ocBridgeStatusSnapshot = snap;
-        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}`).join("|");
+        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");
         if (digest !== this._lastBridgeDigest) {
           this._lastBridgeDigest = digest;
           for (const fn of [...BRIDGE_TASK_LISTENERS]) safeCall(() => fn(), void 0);

@@ -1132,7 +1132,7 @@ function ocCreateWebRemoteCore(deps) {
         key: k,
         sessionResource: it.sessionResource,
         requestId: String(it.requestId || ""),
-        kind: it.kind === "post" || it.kind === "elicitation" ? it.kind : "tool",
+        kind: it.kind === "post" || it.kind === "elicitation" || it.kind === "question" ? it.kind : "tool",
         tool: String(it.toolId || ""),
         title: ocWrClip(it.title, 400),
         message: ocWrClip(it.message, 4e3),
@@ -1141,6 +1141,7 @@ function ocCreateWebRemoteCore(deps) {
         customOptions: it.customOptions === true,
         options: Array.isArray(it.options) ? it.options.slice(0, 30).map((o) => ({ id: ocWrClip(String(o.id ?? ""), 200), label: ocWrClip(String(o.label ?? ""), 200), kind: o.kind === "deny" ? "deny" : "approve" })) : [],
         // webui-full r1：电脑上发起的对话里的确认，网页端也能直接处理
+        ...(Array.isArray(it.questions) ? { questions: it.questions } : {}),
         actionable: true
       });
     }
@@ -1586,15 +1587,22 @@ function ocCreateWebRemoteCore(deps) {
       checkCsrf(request);
       const body = await readBody(request, 64 * 1024);
       if (typeof body.id !== "string" || typeof body.sessionResource !== "string") throw new OcWrHttpError(400, "缺少确认标识。");
-      if (body.decision !== "allow" && body.decision !== "deny" && body.decision !== "option") throw new OcWrHttpError(400, "decision 只能是 allow、deny 或 option。");
+      if (body.decision !== "allow" && body.decision !== "deny" && body.decision !== "option" && body.decision !== "answer") throw new OcWrHttpError(400, "decision 无效。");
       const view = await approvalsView();
       if (!view.supported) throw new OcWrHttpError(503, "电脑上的 OpenCode 版本不支持网页审批。");
       const item = view.items.find((i) => i.id === body.id && i.sessionResource === body.sessionResource);
       if (!item) throw new OcWrHttpError(404, "这个确认已经处理过了。", { gone: true });
       let option;
       if (body.decision === "option") { option = String(body.option || ""); if (!item.options.some((o) => o.id === option)) throw new OcWrHttpError(400, "没有这个选项。"); }
-      else if (item.customOptions && body.decision === "allow") throw new OcWrHttpError(409, "这个确认有多个选项，请选择其中一个。");
-      const ok = await deps.approvals.resolve({ sessionResource: item.sessionResource, id: item.id, kind: item.kind, allow: body.decision === "allow", ...(option !== void 0 ? { option } : {}) });
+      else if (item.kind !== "question" && item.customOptions && body.decision === "allow") throw new OcWrHttpError(409, "这个确认有多个选项，请选择其中一个。");
+      const ok = await deps.approvals.resolve({
+        sessionResource: item.sessionResource,
+        id: item.id,
+        kind: item.kind,
+        allow: body.decision === "allow" || body.decision === "answer",
+        ...(option !== void 0 ? { option } : {}),
+        ...(body.decision === "answer" && body.answers && typeof body.answers === "object" ? { answers: body.answers } : {})
+      });
       if (!ok) throw new OcWrHttpError(409, "没能处理这个确认（可能刚在电脑上处理过）。", { gone: true });
       log(`approval ${body.decision} ${item.tool || item.kind} (${item.id.slice(0, 24)})`);
       return sendJson(response, 200, { ok: true });

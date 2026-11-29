@@ -1445,3 +1445,28 @@ html.oc-noperm-ide-settings #sb-tabai-item { display: none !important; }
   html.oc-perm-chatonly #sidebar, html.oc-perm-chatonly #sash-left, html.oc-perm-chatonly #center, html.oc-perm-chatonly #sash-right { display: none !important; }
   html.oc-perm-chatonly #workbench.no-chat > #chatbar, html.oc-perm-chatonly #chatbar { display: flex !important; flex: 1 1 auto !important; width: auto !important; max-width: none !important; min-width: 0 !important; border-left: none !important; }
 }
+
+/* OpenCode web-question-card: 网页端对话反问卡片 */
+.oc-wr-qcard { border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 36%, var(--vscode-widget-border, rgba(128,128,128,0.28))); background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background)); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.22); }
+.oc-wr-qcard.submitting { opacity: 0.6; pointer-events: none; }
+.oc-wr-qcard-head { display: flex; align-items: center; justify-content: space-between; }
+.oc-wr-qcard-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 18%, transparent); color: var(--vscode-focusBorder, #3794ff); }
+.oc-wr-qcard-skip { font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; }
+.oc-wr-qcard-skip:hover { color: var(--vscode-foreground); }
+.oc-wr-qcard-title { font-size: 13px; font-weight: 600; line-height: 1.5; color: var(--vscode-foreground); }
+.oc-wr-qcard-detail { font-size: 12px; line-height: 1.45; color: var(--vscode-descriptionForeground); padding: 5px 8px; border-radius: 6px; border-left: 2px solid var(--vscode-focusBorder, #007fd4); background: rgba(128,128,128,0.08); }
+.oc-wr-qcard-opts { display: flex; flex-direction: column; gap: 6px; }
+.oc-wr-qcard-opt { display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(128,128,128,0.28); background: color-mix(in srgb, var(--vscode-input-background, #1e1e1e) 65%, transparent); cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
+.oc-wr-qcard-opt:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 65%, transparent); }
+.oc-wr-qcard-opt.selected { border-color: var(--vscode-focusBorder, #007fd4); background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 15%, var(--vscode-input-background, transparent)); }
+.oc-wr-qcard-num { flex: none; min-width: 20px; height: 20px; line-height: 18px; text-align: center; border-radius: 5px; font-size: 11px; font-weight: 600; background: rgba(128,128,128,0.18); color: var(--vscode-descriptionForeground); }
+.oc-wr-qcard-opt.selected .oc-wr-qcard-num { background: var(--vscode-focusBorder, #007fd4); color: #fff; }
+.oc-wr-qcard-opt-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.oc-wr-qcard-opt-t { font-size: 12.5px; font-weight: 500; color: var(--vscode-foreground); }
+.oc-wr-qcard-opt-d { font-size: 11.5px; color: var(--vscode-descriptionForeground); }
+.oc-wr-qcard-free { border-radius: 8px; border: 1px dashed rgba(128,128,128,0.35); padding: 6px 10px; background: color-mix(in srgb, var(--vscode-input-background, #1e1e1e) 50%, transparent); }
+.oc-wr-qcard-free:focus-within { border-style: solid; border-color: var(--vscode-focusBorder, #007fd4); }
+.oc-wr-qcard-ta { width: 100%; border: none; outline: none; background: transparent; color: var(--vscode-input-foreground, var(--vscode-foreground)); font: inherit; font-size: 12.5px; resize: vertical; }
+.oc-wr-qcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid rgba(128,128,128,0.18); }
+.oc-wr-qcard-nav { display: flex; gap: 6px; }
+.oc-wr-qcard-foot .monaco-button { padding: 4px 12px; border-radius: 6px; cursor: pointer; }

@@ -871,17 +871,33 @@ var BridgeManager = class {
         return { id: option?.id, label, description: option?.description || void 0, recommended: option?.recommended === true || option?.id !== void 0 && option.id === item?.recommended_option_id };
       });
       const details = [];
-      if (oneLine.length > 46 || source.length > 1) details.push(text);
-      if (item?.recommendation) details.push(`建议：${item.recommendation}`);
+      if (item?.recommendation) {
+        const recStr = String(item.recommendation).trim();
+        if (recStr && !options.some((o) => o.recommended && o.label.includes(recStr))) {
+          details.push(`推荐方案：${recStr}`);
+        }
+      }
       return {
         header,
         text,
         options,
         carousel: {
           header,
-          question: oneLine.length > 46 ? oneLine.slice(0, 197) + (oneLine.length > 197 ? "…" : "") : oneLine,
+          question: text || header,
           ...details.length ? { message: details.join("\n\n") } : {},
-          ...options.length ? { options: options.map((option) => ({ label: option.label, ...option.description ? { description: option.description } : {}, ...option.recommended ? { recommended: true } : {} })) } : {},
+          ...options.length ? {
+            options: options.map((option) => {
+              let cleanLabel = option.label;
+              if (option.recommended && !/推荐|recommended/i.test(cleanLabel)) {
+                cleanLabel += "（推荐）";
+              }
+              return {
+                label: cleanLabel,
+                ...option.description ? { description: option.description } : {},
+                ...option.recommended ? { recommended: true } : {}
+              };
+            })
+          } : {},
           allowFreeformInput: item?.allow_custom !== false || options.length === 0
         }
       };

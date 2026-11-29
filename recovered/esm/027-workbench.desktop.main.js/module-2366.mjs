@@ -132,6 +132,9 @@ var ChatToolInvocationPart3 = class extends Disposable {
         previousToolSpecificData = toolSpecificData;
         if (stateChanged || dataKindChanged || dataChanged || confirmationMessagesChanged) {
           render();
+          if (stateChanged) {
+            try { globalThis.__ocRefreshSessionStateColors?.(); } catch {}
+          }
         }
       }));
       appData = derivedOpts({
@@ -159,7 +162,8 @@ var ChatToolInvocationPart3 = class extends Disposable {
     this.domNode.appendChild(subPartDomNode);
     const render = () => {
       partStore.clear();
-      if (toolInvocation.presentation === "hidden" /* Hidden */ || toolInvocation.presentation === "hiddenAfterComplete" /* HiddenAfterComplete */ && IChatToolInvocation.isComplete(toolInvocation)) {
+      const isAskQTool = toolInvocation.toolId === "vscode_askQuestions" || toolInvocation.toolId === "copilot_askQuestions" || toolInvocation.toolId === "ask_user";
+      if (toolInvocation.presentation === "hidden" /* Hidden */ || (toolInvocation.presentation === "hiddenAfterComplete" /* HiddenAfterComplete */ || isAskQTool) && IChatToolInvocation.isComplete(toolInvocation)) {
         hide(this.domNode);
         return;
       }

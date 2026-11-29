@@ -2015,6 +2015,10 @@
     const resp = el("div", "interactive-item-container interactive-response oc-wr-approval-item");
     const value = el("div", "value");
     for (const it of items) {
+      if (it.kind === "question" && Array.isArray(it.questions) && it.questions.length) {
+        value.appendChild(renderWebQuestionCard(it));
+        continue;
+      }
       const part = el("div", "chat-tool-invocation-part oc-wr-approval" + (it.actionable ? "" : " readonly"));
       const cont = el("div", "chat-confirmation-widget-container");
       const card = el("div", "chat-confirmation-widget2");
@@ -2048,6 +2052,127 @@
     }
     resp.appendChild(value); tc.appendChild(resp);
     if (stick) scrollBottom();
+  }
+  const WEB_Q_DRAFTS = new Map();
+  function renderWebQuestionCard(it) {
+    const part = el("div", "chat-tool-invocation-part oc-wr-approval oc-wr-qcard-wrap");
+    const card = el("div", "oc-wr-qcard");
+    let draft = WEB_Q_DRAFTS.get(it.id);
+    if (!draft) {
+      draft = { idx: 0, answers: {} };
+      for (const q of it.questions) {
+        if (q.type === "singleSelect" && q.options && q.options.length) {
+          const defOpt = q.defaultValue ? q.options.find((o) => o.id === q.defaultValue) : q.options[0];
+          if (defOpt) draft.answers[q.id] = { selectedValue: defOpt.value !== undefined ? defOpt.value : defOpt.label };
+        }
+      }
+      WEB_Q_DRAFTS.set(it.id, draft);
+    }
+    const qs = it.questions;
+    const paint = () => {
+      card.textContent = "";
+      const q = qs[draft.idx] || qs[0];
+      const hdr = el("div", "oc-wr-qcard-head");
+      const badge = el("span", "oc-wr-qcard-badge", qs.length > 1 ? "问题 " + (draft.idx + 1) + " / " + qs.length : "需要你确认");
+      hdr.appendChild(badge);
+      if (it.actionable) {
+        const skipBtn = el("a", "oc-wr-qcard-skip", "跳过");
+        skipBtn.onclick = () => submitWebQuestions(it, "deny", null, card);
+        hdr.appendChild(skipBtn);
+      }
+      card.appendChild(hdr);
+      const qTitle = el("div", "oc-wr-qcard-title", q.title || it.title || "请选择");
+      card.appendChild(qTitle);
+      if (q.detail) card.appendChild(el("div", "oc-wr-qcard-detail", q.detail));
+      const curAns = draft.answers[q.id] || {};
+      const optsBox = el("div", "oc-wr-qcard-opts");
+      if (q.type === "multiSelect" && (q.options || []).length) {
+        const selSet = new Set(Array.isArray(curAns.selectedValues) ? curAns.selectedValues : []);
+        q.options.forEach((o, oi) => {
+          const val = o.value !== undefined ? o.value : o.label;
+          const row = el("div", "oc-wr-qcard-opt" + (selSet.has(val) ? " selected" : ""));
+          row.appendChild(el("span", "oc-wr-qcard-num", String(oi + 1)));
+          const lb = el("div", "oc-wr-qcard-opt-body");
+          const sep = o.label.indexOf(" - ");
+          lb.appendChild(el("div", "oc-wr-qcard-opt-t", sep >= 0 ? o.label.slice(0, sep) : o.label));
+          if (o.description || sep >= 0) lb.appendChild(el("div", "oc-wr-qcard-opt-d", o.description || o.label.slice(sep + 3)));
+          row.appendChild(lb);
+          row.onclick = () => {
+            if (selSet.has(val)) selSet.delete(val); else selSet.add(val);
+            draft.answers[q.id] = { selectedValues: [...selSet], freeformValue: curAns.freeformValue };
+            paint();
+          };
+          optsBox.appendChild(row);
+        });
+      } else if ((q.options || []).length) {
+        q.options.forEach((o, oi) => {
+          const val = o.value !== undefined ? o.value : o.label;
+          const isSel = !curAns.freeformValue && curAns.selectedValue === val;
+          const row = el("div", "oc-wr-qcard-opt" + (isSel ? " selected" : ""));
+          row.appendChild(el("span", "oc-wr-qcard-num", String(oi + 1)));
+          const lb = el("div", "oc-wr-qcard-opt-body");
+          const sep = o.label.indexOf(" - ");
+          lb.appendChild(el("div", "oc-wr-qcard-opt-t", sep >= 0 ? o.label.slice(0, sep) : o.label));
+          if (o.description || sep >= 0) lb.appendChild(el("div", "oc-wr-qcard-opt-d", o.description || o.label.slice(sep + 3)));
+          row.appendChild(lb);
+          row.onclick = () => {
+            draft.answers[q.id] = { selectedValue: val };
+            if (draft.idx < qs.length - 1) { draft.idx++; paint(); }
+            else submitWebQuestions(it, "answer", draft.answers, card);
+          };
+          optsBox.appendChild(row);
+        });
+      }
+      card.appendChild(optsBox);
+      if (q.allowFreeform !== false || !(q.options || []).length) {
+        const fw = el("div", "oc-wr-qcard-free");
+        const ta = document.createElement("textarea");
+        ta.className = "oc-wr-qcard-ta";
+        ta.rows = 1;
+        ta.placeholder = (q.options || []).length ? "或输入自定义回答…" : "输入你的回答…";
+        ta.value = typeof curAns === "string" ? curAns : (curAns.freeformValue || "");
+        ta.oninput = () => {
+          const v = ta.value;
+          if (!(q.options || []).length) draft.answers[q.id] = v;
+          else if (q.type === "multiSelect") draft.answers[q.id] = { selectedValues: curAns.selectedValues || [], freeformValue: v || undefined };
+          else draft.answers[q.id] = v ? { freeformValue: v } : {};
+        };
+        fw.appendChild(ta);
+        card.appendChild(fw);
+      }
+      const foot = el("div", "oc-wr-qcard-foot");
+      const nav = el("div", "oc-wr-qcard-nav");
+      if (qs.length > 1) {
+        const prev = el("a", "monaco-button monaco-text-button secondary" + (draft.idx <= 0 ? " disabled" : ""), "上一题");
+        prev.onclick = () => { if (draft.idx > 0) { draft.idx--; paint(); } };
+        const next = el("a", "monaco-button monaco-text-button secondary" + (draft.idx >= qs.length - 1 ? " disabled" : ""), "下一题");
+        next.onclick = () => { if (draft.idx < qs.length - 1) { draft.idx++; paint(); } };
+        nav.append(prev, next);
+      }
+      foot.appendChild(nav);
+      const sub = el("a", "monaco-button monaco-text-button", qs.length > 1 && draft.idx < qs.length - 1 ? "下一题" : "提交回答");
+      sub.onclick = () => {
+        if (qs.length > 1 && draft.idx < qs.length - 1) { draft.idx++; paint(); }
+        else submitWebQuestions(it, "answer", draft.answers, card);
+      };
+      foot.appendChild(sub);
+      card.appendChild(foot);
+    };
+    paint();
+    part.appendChild(card);
+    return part;
+  }
+  async function submitWebQuestions(it, decision, answers, card) {
+    card.classList.add("submitting");
+    try {
+      await api("approvals/resolve", { method: "POST", body: Object.assign({ id: it.id, sessionResource: it.sessionResource, decision }, answers ? { answers } : {}) });
+      WEB_Q_DRAFTS.delete(it.id);
+      status(decision === "deny" ? "已跳过提问" : "已提交回答");
+    } catch (e) {
+      fail(e);
+      card.classList.remove("submitting");
+    }
+    refreshApprovals();
   }
   async function resolveApproval(it, decision, card, option) {
     for (const b of card.querySelectorAll(".monaco-button")) b.classList.add("disabled");

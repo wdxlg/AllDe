@@ -75,6 +75,8 @@ function ocWrPendingConfirmations(model) {
         out.push({ request: request2, part, index, state, kind: state.type === 3 ? "post" : "tool" });
       } else if (part?.kind === "elicitation2" && part.state?.get?.() === "pending" && typeof part.accept === "function") {
         out.push({ request: request2, part, index, kind: "elicitation" });
+      } else if (part?.kind === "questionCarousel" && !part.isUsed && Array.isArray(part.questions) && part.questions.length > 0) {
+        out.push({ request: request2, part, index, kind: "question" });
       }
     });
   }
@@ -83,7 +85,29 @@ function ocWrPendingConfirmations(model) {
 function ocWrDescribeConfirmation(entry, sessionResource) {
   const { request: request2, part, index, state, kind } = entry;
   let title = "", message = "", detail = "", customOptions = false;
-  if (kind === "elicitation") {
+  let questions = [];
+  if (kind === "question") {
+    title = ocWrConfirmText(part.message) || (part.questions.length > 1 ? `请回答 ${part.questions.length} 个问题` : (ocWrConfirmText(part.questions[0]?.message || part.questions[0]?.title) || "请确认问题"));
+    questions = part.questions.map((q, qi) => ({
+      id: String(q.id ?? `q_${qi}`),
+      type: String(q.type || "singleSelect"),
+      title: ocWrConfirmClip(ocWrConfirmText(q.message ?? q.title), 500),
+      detail: (() => {
+        const dm = ocWrConfirmText(q.detailedMessage);
+        const tt = ocWrConfirmText(q.message ?? q.title);
+        return dm && dm.trim() !== tt.trim() ? ocWrConfirmClip(dm, 1500) : "";
+      })(),
+      required: Boolean(q.required),
+      allowFreeform: q.allowFreeformInput !== false,
+      defaultValue: q.defaultValue,
+      options: Array.isArray(q.options) ? q.options.map((o, oi) => ({
+        id: String(o.id ?? `opt_${oi}`),
+        label: ocWrConfirmClip(ocWrConfirmText(o.label), 300),
+        description: ocWrConfirmClip(ocWrConfirmText(o.description), 400),
+        value: o.value
+      })) : []
+    }));
+  } else if (kind === "elicitation") {
     title = ocWrConfirmText(part.title) || "MCP \u8BF7\u6C42";
     message = ocWrConfirmText(part.message);
     detail = ocWrConfirmText(part.subtitle);
@@ -105,7 +129,8 @@ function ocWrDescribeConfirmation(entry, sessionResource) {
     requestId: String(request2?.id || ""),
     requestText: ocWrConfirmClip(ocWrConfirmText(request2?.message?.text ?? request2?.message), 4e3),
     requestTime: typeof request2?.timestamp === "number" ? request2.timestamp : void 0,
-    id: String(part.toolCallId || part.id || `${request2?.id || "r"}#${index}`),
+    id: String(part.resolveId || part.toolCallId || part.id || `${request2?.id || "r"}#${index}`),
+    ...(questions.length ? { questions } : {}),
     kind,
     toolId: String(part.toolId || ""),
     title: ocWrConfirmClip(title, 400),
@@ -132,6 +157,33 @@ CommandsRegistry.registerCommand("opencode.chat.resolveConfirmation", async (acc
   const entry = ocWrPendingConfirmations(model).find((e) => ocWrDescribeConfirmation(e, args.sessionResource).id === args.id);
   if (!entry) return false;
   const allow = args.allow === true;
+  const widgetService = accessor.get(IChatWidgetService);
+  const flushStateColors = () => {
+    try { entry.request?.response?._onDidChange?.fire?.({ reason: "questionAnswered" }); } catch {}
+    try { entry.request?.response?.confirmationAdjustedTimestamp?.get?.(); } catch {}
+    try { globalThis.__ocRefreshBridgeTasksNow?.(); } catch {}
+    try { globalThis.__ocRefreshSessionStateColors?.(); } catch {}
+  };
+  if (entry.kind === "question") {
+    const carousel = entry.part;
+    if (carousel.isUsed) return false;
+    const answersRecord = allow && args.answers && typeof args.answers === "object" ? args.answers : void 0;
+    carousel.data = answersRecord ?? {};
+    carousel.isUsed = true;
+    try { carousel.draftAnswers = void 0; carousel.draftCurrentIndex = void 0; } catch {}
+    try { carousel.completion?.complete?.({ answers: answersRecord }); } catch {}
+    if (carousel.resolveId && entry.request?.id) {
+      try { chatService.notifyQuestionCarouselAnswer(entry.request.id, carousel.resolveId, answersRecord); } catch {}
+    }
+    const cKey = carousel.resolveId ?? `${entry.request?.id ?? ""}_${entry.index}`;
+    for (const w of widgetService.getAllWidgets?.() ?? []) {
+      if (w?.viewModel?.sessionResource?.toString?.() === args.sessionResource) {
+        try { w.input?.clearQuestionCarousel?.(void 0, cKey); } catch {}
+      }
+    }
+    flushStateColors();
+    return true;
+  }
   if (entry.kind === "elicitation") {
     if (allow) await entry.part.accept(true);
     else if (typeof entry.part.reject === "function") await entry.part.reject();
@@ -140,6 +192,7 @@ CommandsRegistry.registerCommand("opencode.chat.resolveConfirmation", async (acc
   }
   if (entry.kind === "tool" && allow && Array.isArray(entry.state.confirmationMessages?.customOptions) && entry.state.confirmationMessages.customOptions.length) return false;
   entry.state.confirm(allow ? { type: 4 /* UserAction */ } : { type: 5 /* Skipped */ });
+  flushStateColors();
   return true;
 });
 export {};

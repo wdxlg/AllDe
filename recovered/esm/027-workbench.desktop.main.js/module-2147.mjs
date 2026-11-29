@@ -92,6 +92,60 @@ var ChatQuestionAnswerCollapsiblePart = class extends ChatCollapsibleContentPart
   }
 };
 
+
+var OC_PRETTY_ASK_DOCS = /* @__PURE__ */ new WeakSet();
+function installOcPrettyAskStyle(doc) {
+  if (!doc || OC_PRETTY_ASK_DOCS.has(doc)) return;
+  OC_PRETTY_ASK_DOCS.add(doc);
+  const st = doc.createElement("style");
+  st.id = "oc-pretty-ask-card-style";
+  st.textContent = [
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) { border-radius: 10px !important; border: 1px solid color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 34%, var(--vscode-widget-border, rgba(128,128,128,0.25))) !important; background: linear-gradient(180deg, color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 5%, var(--vscode-editorWidget-background, #252526)) 0%, var(--vscode-editorWidget-background, #252526) 44px) !important; box-shadow: 0 6px 22px rgba(0,0,0,0.22) !important; padding: 12px 14px 10px !important; margin: 6px 0 8px !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-header-row { margin-bottom: 8px !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-title { font-size: 13px !important; font-weight: 600 !important; line-height: 1.5 !important; color: var(--vscode-foreground) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-title p { margin: 0 !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-detailed-message { margin: 0 0 8px !important; padding: 6px 9px !important; border-radius: 6px !important; font-size: 12px !important; line-height: 1.45 !important; color: var(--vscode-descriptionForeground) !important; background: color-mix(in srgb, var(--vscode-textBlockQuote-background, rgba(128,128,128,0.1)) 75%, transparent) !important; border-left: 2px solid var(--vscode-focusBorder, #007fd4) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list { display: flex !important; flex-direction: column !important; gap: 6px !important; margin: 4px 0 !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-item { display: flex !important; align-items: flex-start !important; gap: 9px !important; padding: 8px 11px !important; border-radius: 8px !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.38)) 70%, transparent) !important; background: color-mix(in srgb, var(--vscode-input-background, rgba(30,30,30,0.6)) 68%, transparent) !important; cursor: pointer !important; transition: border-color 120ms ease, background-color 120ms ease, transform 80ms ease !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-item:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 65%, transparent) !important; background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 9%, var(--vscode-input-background, transparent)) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-item.selected, .chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-item.checked { border-color: var(--vscode-focusBorder, #007fd4) !important; background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 15%, var(--vscode-input-background, transparent)) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 28%, transparent) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-number, .chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-freeform-number { flex: none !important; min-width: 20px !important; height: 20px !important; line-height: 18px !important; text-align: center !important; border-radius: 5px !important; font-size: 11px !important; font-weight: 600 !important; font-variant-numeric: tabular-nums !important; color: var(--vscode-descriptionForeground) !important; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.22)) 55%, transparent) !important; border: 1px solid rgba(128,128,128,0.22) !important; margin-top: 1px !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-item.selected .chat-question-list-number, .chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-item.checked .chat-question-list-number { background: var(--vscode-focusBorder, #007fd4) !important; color: #ffffff !important; border-color: transparent !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-label { flex: 1 1 auto !important; min-width: 0 !important; display: flex !important; flex-direction: column !important; gap: 2px !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-label-title { font-size: 12.5px !important; font-weight: 500 !important; line-height: 1.4 !important; color: var(--vscode-foreground) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-list-label-desc { font-size: 11.5px !important; line-height: 1.4 !important; color: var(--vscode-descriptionForeground) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-freeform { display: flex !important; align-items: flex-start !important; gap: 9px !important; margin-top: 6px !important; padding: 6px 10px !important; border-radius: 8px !important; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.42)) 80%, transparent) !important; background: color-mix(in srgb, var(--vscode-input-background, rgba(30,30,30,0.5)) 55%, transparent) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-freeform:focus-within { border-style: solid !important; border-color: var(--vscode-focusBorder, #007fd4) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-freeform-textarea { border: none !important; background: transparent !important; outline: none !important; font-size: 12.5px !important; line-height: 1.45 !important; padding: 1px 0 !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-footer-row { margin-top: 10px !important; padding-top: 8px !important; border-top: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.22)) 75%, transparent) !important; display: flex !important; align-items: center !important; justify-content: space-between !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-step-indicator { font-size: 11.5px !important; font-weight: 600 !important; font-variant-numeric: tabular-nums !important; padding: 2px 8px !important; border-radius: 10px !important; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.2)) 55%, transparent) !important; color: var(--vscode-foreground) !important; }",
+    ".chat-question-carousel-container:not(.chat-question-carousel-used) .chat-question-submit-button { border-radius: 6px !important; padding: 4px 14px !important; font-weight: 500 !important; }",
+    /* Answered Q&A Receipt Card */
+    ".chat-question-carousel-container.chat-question-carousel-used { border: none !important; background: transparent !important; box-shadow: none !important; padding: 0 !important; margin: 4px 0 8px !important; }",
+    ".oc-qa-receipt { border-radius: 8px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.28)) 80%, transparent); background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 62%, transparent); overflow: hidden; }",
+    ".oc-qa-receipt-header { list-style: none; display: flex; align-items: center; gap: 7px; padding: 6px 10px; cursor: pointer; user-select: none; font-size: 12px; color: var(--vscode-descriptionForeground); }",
+    ".oc-qa-receipt-header::-webkit-details-marker { display: none; }",
+    ".oc-qa-receipt-header:hover { background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.1)) 65%, transparent); }",
+    ".oc-qa-receipt-icon { color: var(--vscode-testing-iconPassed, #73c991); font-size: 14px; flex: none; }",
+    ".oc-qa-receipt-title { font-weight: 600; color: var(--vscode-foreground); flex: none; }",
+    ".oc-qa-receipt-preview { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.85; }",
+    ".oc-qa-receipt-chevron { flex: none; font-size: 12px; transition: transform 140ms ease; }",
+    ".oc-qa-receipt[open] .oc-qa-receipt-chevron { transform: rotate(90deg); }",
+    ".oc-qa-receipt-body { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 9px; border-top: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.2)) 70%, transparent); }",
+    ".oc-qa-receipt-row { display: flex; flex-direction: column; gap: 3px; padding: 5px 8px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-input-background, rgba(30,30,30,0.45)) 45%, transparent); }",
+    ".oc-qa-receipt-q { display: flex; align-items: baseline; gap: 6px; font-size: 12px; line-height: 1.4; color: var(--vscode-descriptionForeground); }",
+    ".oc-qa-receipt-qtag { flex: none; font-size: 10.5px; font-weight: 600; padding: 0 5px; border-radius: 4px; background: rgba(128,128,128,0.18); color: var(--vscode-foreground); }",
+    ".oc-qa-receipt-a { display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; font-weight: 500; line-height: 1.4; color: var(--vscode-foreground); padding-left: 2px; }",
+    ".oc-qa-receipt-a .codicon { color: var(--vscode-testing-iconPassed, #73c991); font-size: 12px; flex: none; transform: translateY(1px); }",
+    ".oc-qa-receipt-a.skipped { color: var(--vscode-descriptionForeground); font-weight: 400; font-style: italic; }"
+  ].join("\n");
+  (doc.head || doc.documentElement).appendChild(st);
+}
+function ocNormQuestionCompare(v) {
+  const s = typeof v === "string" ? v : (v && typeof v.value === "string" ? v.value : "");
+  return s.replace(/^\d+\.\s*/, "").replace(/[\s….*]+/g, "").trim();
+}
+
 var ChatQuestionCarouselPart = class extends Disposable {
   constructor(carousel, _context, _options, _markdownRendererService, _hoverService, _accessibilityService, _contextKeyService, _keybindingService, _commandService, _configurationService, _terminalChatService) {
     super();
@@ -124,6 +178,7 @@ var ChatQuestionCarouselPart = class extends Disposable {
      */
     this._interactiveUIStore = this._register(new MutableDisposable());
     this.domNode = $(`.chat-question-carousel-container.${CHAT_CARD_LARGE_CLASS}`);
+    installOcPrettyAskStyle(this.domNode.ownerDocument);
     this.domNode.classList.toggle("chat-question-carousel-conversation", carousel.answerPresentation === "conversation");
     this.domNode.id = generateUuid();
     this._inChatQuestionCarouselContextKey = ChatContextKeys.inChatQuestionCarousel.bindTo(this._contextKeyService);
@@ -648,7 +703,9 @@ var ChatQuestionCarouselPart = class extends Disposable {
       this._questionContainer.appendChild(descriptionEl);
     }
     const inputContainer = $(".chat-question-input-container");
-    if (question.detailedMessage) {
+    const ocDetailNorm = ocNormQuestionCompare(question.detailedMessage);
+    const ocTitleNorm = ocNormQuestionCompare(questionText);
+    if (question.detailedMessage && ocDetailNorm && ocDetailNorm !== ocTitleNorm && !ocTitleNorm.includes(ocDetailNorm)) {
       const detailedMd = isMarkdownString(question.detailedMessage) ? MarkdownString.lift(question.detailedMessage) : new MarkdownString(question.detailedMessage);
       const detailedMessageEl = $(".chat-question-detailed-message");
       const renderedDetailedMessage = questionRenderStore.add(this._markdownRendererService.render(detailedMd, getChatMarkdownRenderOptions()));
@@ -945,7 +1002,15 @@ var ChatQuestionCarouselPart = class extends Disposable {
       indicators.push(indicator);
       const label3 = $(".chat-question-list-label");
       const separatorIndex = option2.label.indexOf(" - ");
-      if (separatorIndex !== -1) {
+      if (option2.description && separatorIndex === -1) {
+        listItem.classList.add("has-description");
+        const titleSpan = $("span.chat-question-list-label-title");
+        titleSpan.textContent = option2.label;
+        label3.appendChild(titleSpan);
+        const descSpan = $("span.chat-question-list-label-desc");
+        descSpan.textContent = option2.description;
+        label3.appendChild(descSpan);
+      } else if (separatorIndex !== -1) {
         listItem.classList.add("has-description");
         const titleSpan = $("span.chat-question-list-label-title");
         titleSpan.textContent = option2.label.substring(0, separatorIndex);
@@ -1095,7 +1160,15 @@ var ChatQuestionCarouselPart = class extends Disposable {
       listItem.appendChild(checkbox.domNode);
       const label3 = $(".chat-question-list-label");
       const separatorIndex = option2.label.indexOf(" - ");
-      if (separatorIndex !== -1) {
+      if (option2.description && separatorIndex === -1) {
+        listItem.classList.add("has-description");
+        const titleSpan = $("span.chat-question-list-label-title");
+        titleSpan.textContent = option2.label;
+        label3.appendChild(titleSpan);
+        const descSpan = $("span.chat-question-list-label-desc");
+        descSpan.textContent = option2.description;
+        label3.appendChild(descSpan);
+      } else if (separatorIndex !== -1) {
         listItem.classList.add("has-description");
         const titleSpan = $("span.chat-question-list-label-title");
         titleSpan.textContent = option2.label.substring(0, separatorIndex);
@@ -1308,29 +1381,54 @@ var ChatQuestionCarouselPart = class extends Disposable {
       this.renderConversationSummary();
       return;
     }
-    const summaryContainer = $(".chat-question-carousel-summary");
-    for (const question of this.carousel.questions) {
+    const detailsEl = $("details.oc-qa-receipt.chat-question-carousel-summary");
+    detailsEl.open = this.carousel.questions.length <= 2;
+    const headerSummary = $("summary.oc-qa-receipt-header");
+    const checkIcon = $("span.oc-qa-receipt-icon.codicon.codicon-pass-filled");
+    const hdrTitle = $("span.oc-qa-receipt-title");
+    const totalQ = this.carousel.questions.length;
+    const answeredPreviews = [];
+    const bodyEl = $(".oc-qa-receipt-body");
+    this.carousel.questions.forEach((question, qIdx) => {
       const answer = this._answers.get(question.id);
-      const summaryItem = $(".chat-question-summary-item");
-      const questionRow = $("div.chat-question-summary-label");
+      const row = $(".oc-qa-receipt-row");
+      const qLine = $(".oc-qa-receipt-q");
+      if (totalQ > 1) {
+        const qTag = $("span.oc-qa-receipt-qtag");
+        qTag.textContent = "Q" + (qIdx + 1);
+        qLine.appendChild(qTag);
+      }
       const questionText = getDisplayedQuestionText(question);
       let labelText = typeof questionText === "string" ? questionText : questionText.value;
       labelText = labelText.replace(/[:\s]+$/, "");
-      questionRow.textContent = localize(12027, null, labelText);
-      summaryItem.appendChild(questionRow);
+      const qSpan = $("span");
+      qSpan.textContent = labelText;
+      qLine.appendChild(qSpan);
+      row.appendChild(qLine);
       if (answer !== void 0) {
         const formattedAnswer = this.formatAnswerForSummary(question, answer);
-        const answerRow = $("div.chat-question-summary-answer-title");
-        answerRow.textContent = localize(12026, null, formattedAnswer);
-        summaryItem.appendChild(answerRow);
+        answeredPreviews.push(formattedAnswer);
+        const aLine = $(".oc-qa-receipt-a");
+        const aIco = $("span.codicon.codicon-check");
+        const aTxt = $("span");
+        aTxt.textContent = formattedAnswer;
+        aLine.append(aIco, aTxt);
+        row.appendChild(aLine);
       } else {
-        const unanswered = $("div.chat-question-summary-unanswered");
-        unanswered.textContent = localize(12010, null);
-        summaryItem.appendChild(unanswered);
+        const aLine = $(".oc-qa-receipt-a.skipped");
+        aLine.textContent = localize(12010, null);
+        row.appendChild(aLine);
       }
-      summaryContainer.appendChild(summaryItem);
-    }
-    this.domNode.appendChild(summaryContainer);
+      bodyEl.appendChild(row);
+    });
+    hdrTitle.textContent = totalQ > 1 ? `已回答 ${answeredPreviews.length}/${totalQ} 个问题` : "已回答问题";
+    const hdrPreview = $("span.oc-qa-receipt-preview");
+    hdrPreview.textContent = answeredPreviews.length ? "· " + answeredPreviews.join("  /  ") : "";
+    const chevron = $("span.oc-qa-receipt-chevron.codicon.codicon-chevron-right");
+    headerSummary.append(checkIcon, hdrTitle, hdrPreview, chevron);
+    this._register(addDisposableListener(detailsEl, "toggle", () => this._onDidChangeHeight.fire()));
+    detailsEl.append(headerSummary, bodyEl);
+    this.domNode.appendChild(detailsEl);
   }
   renderConversationSummary(options3) {
     const summaryStore = new DisposableStore();
