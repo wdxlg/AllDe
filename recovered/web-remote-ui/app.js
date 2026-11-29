@@ -1715,7 +1715,10 @@
   function showPanel(which) {
     PANEL.which = which;
     // webui-dock-20261124：面板里的窗口可能在别处，只在它所在的地方切换（标题栏按钮跟着面板当前的窗口）
-    if (DOCK.shown) dockActivate(which, dockMovedAway(which)); else { for (const k of ["terminal", "output", "problems", "debug", "ports"]) $("panel-" + k).classList.toggle("hidden", which !== k); }
+    if (DOCK.shown) dockActivate(which, dockMovedAway(which)); else {
+      for (const k of ["terminal", "output", "problems", "debug", "ports"]) $("panel-" + k).classList.toggle("hidden", which !== k);
+      if ($("panel-title-text") && DOCK_ITEMS[which]) $("panel-title-text").textContent = DOCK_ITEMS[which].title;
+    }
     if (which === "problems") renderProblems();
     if (which === "debug") { pollDebug(true); setTimeout(() => { const o = $("debug-out"); if (o) o.scrollTop = o.scrollHeight; if (!isPhone()) $("debug-input").focus(); }, 0); }
     if (which === "output") { pollOutput(); } else { requestAnimationFrame(() => TERM.fitAll()); }
@@ -1742,8 +1745,23 @@
     $("term-kill").onclick = () => killTerminal();
     $("term-select").onchange = () => TERM.show($("term-select").value);
     $("output-clear").onclick = () => { $("panel-output").textContent = ""; };
-    $("panel-close").onclick = () => togglePanel(false);
-    $("panel-max").onclick = () => { const m = $("center").classList.toggle("max-panel"); $("panel-max").className = "action-label codicon codicon-chevron-" + (m ? "down" : "up"); $("panel-max").title = m ? "恢复面板大小" : "最大化面板大小"; requestAnimationFrame(() => TERM.fitAll()); };
+    if ($("panel-close")) $("panel-close").onclick = () => togglePanel(false);
+    if ($("panel-max")) $("panel-max").onclick = () => { const m = $("center").classList.toggle("max-panel"); $("panel-max").className = "action-label codicon codicon-chevron-" + (m ? "down" : "up"); $("panel-max").title = m ? "恢复面板大小" : "最大化面板大小"; requestAnimationFrame(() => TERM.fitAll()); };
+    if ($("panel-actions")) {
+      const more = actionItem("toolbar-more", "视图和更多操作...", (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const cur = (DOCK.shown && DOCK.shown.active.panel) || PANEL.which;
+        const ids = (DOCK.shown && DOCK.shown.parts.panel) || ["problems", "output", "debug", "terminal", "ports"];
+        const items = ids.filter((id) => DOCK_ITEMS[id]).map((id) => ({ label: DOCK_ITEMS[id].title, checked: cur === id, run: () => DOCK_ITEMS[id].show() }));
+        if (items.length) items.push("-");
+        items.push(
+          { label: $("center").classList.contains("max-panel") ? "恢复面板大小" : "最大化面板大小", run: () => $("panel-max") && $("panel-max").click() },
+          { label: "隐藏面板", key: K("Ctrl+J"), run: () => togglePanel(false) }
+        );
+        showMenu(r.left, r.bottom + 2, items, e.currentTarget);
+      });
+      $("panel-actions").appendChild(more);
+    }
     $("sb-term").onclick = () => { togglePanel(true); showPanel("terminal"); ensureTerminal(); };
     if (window.ResizeObserver) new ResizeObserver(() => TERM.fitAll()).observe($("term-host"));
     window.addEventListener("resize", () => TERM.fitAll());
@@ -4312,7 +4330,7 @@
   const DOCK_IDS = Object.keys(DOCK_ITEMS);
   const DOCK_PARTS = {
     sidebar: { el: "sidebar", bar: "activitybar", style: "icon", side: "left", name: "侧栏", hideCls: ["workbench", "no-sidebar"], store: "sidebar" },
-    panel: { el: "panel", bar: "panel-tabs", style: "label", side: "bottom", name: "底部面板", hideCls: ["center", "no-panel"], store: "panelOpen" },
+    panel: { el: "panel", bar: "panel-tabs", style: "icon", side: "bottom", name: "面板", hideCls: ["center", "no-panel"], store: "panelOpen" },
     aux: { el: "chatbar", bar: "aux-tabs", style: "icon", side: "right", name: "右侧栏", hideCls: ["workbench", "no-chat"], store: "chatOpen" }
   };
   const DOCK_CSS_LABEL_EDGE = { left: "在最左侧新开一列", right: "在最右侧新开一列", top: "在最上方新开一行", bottom: "在最下方新开一行" };
@@ -4423,6 +4441,7 @@
       }
       if (slot.key === "panel") {
         const w = id;
+        if ($("panel-title-text") && DOCK_ITEMS[id]) $("panel-title-text").textContent = DOCK_ITEMS[id].title;
         $("debug-clear-item").classList.toggle("hidden", w !== "debug");
         for (const x of ["term-new", "term-kill"]) $(x).parentElement.classList.toggle("hidden", w !== "terminal");
         $("term-select-item").classList.toggle("hidden", w !== "terminal" || TERM.list.length < 2);
@@ -4572,7 +4591,7 @@
     dockRemove(L, id);
     if (t.type === "ae-strip" && t.part) { const a = L.parts[t.part]; let i = t.beforeId ? a.indexOf(t.beforeId) : a.length; if (i < 0) i = a.length; a.splice(i, 0, id); L.active[t.part] = id; if (partHidden(t.part)) setPartHidden(t.part, false); }
     else if (t.type === "ae-strip" && t.cell) { const c = L.cells.find((x) => x.id === t.cell); if (c) { let i = t.beforeId ? c.items.indexOf(t.beforeId) : c.items.length; if (i < 0) i = c.items.length; c.items.splice(i, 0, id); c.active = id; } else L.parts[DOCK_ITEMS[id].home].push(id); }
-    else if (t.type === "part" || t.type === "ae11-part") { L.parts[t.part].push(id); L.active[t.part] = id; if (partHidden(t.part)) setPartHidden(t.part, false); }
+    else if (t.type === "part") { L.parts[t.part].push(id); L.active[t.part] = id; if (partHidden(t.part)) setPartHidden(t.part, false); }
     else if (t.type === "ae14-cell") { const c = L.cells.find((x) => x.id === t.cell); if (c) { c.items.push(id); c.active = id; } else L.parts[DOCK_ITEMS[id].home].push(id); }
     else if (t.type === "ae9-edge-col") { const c = { id: ++DOCK.seq, side: t.side, size: t.size, items: [id], active: id }; const i = L.cells.findIndex((x) => x.side === t.side); if (i < 0) L.cells.push(c); else L.cells.splice(i, 0, c); }
     else if (t.type === "float") {
@@ -4610,56 +4629,46 @@
     return { l: r.left, r: r.right, t, b };
   }
   const rectOf = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
-  // 一排里的插入位置（ocAe2StripIndex）：第一个中点在指针右侧的之前，否则最后一个之后；白线 3px
-  function stripIndex(items, x, y, vertical, stripRect) {
-    const T = 3;
-    for (let i = 0; i < items.length; i++) {
-      const r = items[i].getBoundingClientRect();
-      if (vertical ? y < r.top + r.height / 2 : x < r.left + r.width / 2) return { index: i, bar: vertical ? [r.left, r.top - T / 2, r.width, T] : [r.left - T / 2, r.top, T, r.height] };
-    }
-    const last = items[items.length - 1];
-    if (!last) return { index: 0, bar: vertical ? [stripRect[0], stripRect[1], stripRect[2], T] : [stripRect[0] + 2, stripRect[1], T, stripRect[3]] };
-    const r = last.getBoundingClientRect();
-    return { index: items.length, bar: vertical ? [r.left, r.bottom - T / 2, r.width, T] : [r.right - T / 2, r.top, T, r.height] };
-  }
   const winDrag = () => DOCK.kind === "view";
+  function wrCollectWorkAreaRows(a) {
+    if (DOCK.edgeRowSnap) return DOCK.edgeRowSnap;
+    const main = $("main"), out = [];
+    if (main) {
+      for (const ch of main.children) {
+        if (ch.id === "titlebar" || ch.id === "statusbar" || ch.classList.contains("oc-ae-dock") || ch.classList.contains("oc-ae-float") || ch.hidden) continue;
+        const b = wrNaturalBox(ch);
+        if (b.width < 20 || b.height < 20 || b.bottom <= a.t + 4 || b.top >= a.b - 4) continue;
+        out.push({ el: ch, box: [b.left, b.top, b.width, b.height] });
+      }
+    }
+    DOCK.edgeRowSnap = out;
+    return out;
+  }
+  function wrBuildEdgeLiveSplit(side, a, size, label) {
+    const gap = 4, W = a.r - a.l, H = a.b - a.t;
+    const sz = side === "left" || side === "right" ? Math.min(Math.max(120, size), Math.round(W * 0.5)) : Math.min(Math.max(96, size), Math.round(H * 0.5));
+    let ghostRect, remL = a.l, remT = a.t, remR = a.r, remB = a.b;
+    if (side === "left") { ghostRect = [a.l, a.t, sz, H]; remL = a.l + sz + gap; }
+    else if (side === "right") { ghostRect = [a.r - sz, a.t, sz, H]; remR = a.r - sz - gap; }
+    else if (side === "top") { ghostRect = [a.l, a.t, W, sz]; remT = a.t + sz + gap; }
+    else { ghostRect = [a.l, a.b - sz, W, sz]; remB = a.b - sz - gap; }
+    return { mode: "edge", side, size: sz, workArea: a, ghostRect, remBox: [remL, remT, Math.max(80, remR - remL), Math.max(60, remB - remT)], label, edgeRows: wrCollectWorkAreaRows(a) };
+  }
   function edgeColTarget(side, a) {
     if (!winDrag()) return undefined;
-    const W = a.r - a.l, H = a.b - a.t, L3 = 3;
+    const W = a.r - a.l, H = a.b - a.t;
     let size;
     if (side === "left" || side === "right") size = Math.round(Math.min(300, W * 0.35));
     else { let ph = $("panel").offsetHeight || 0; if (!(ph >= 120)) ph = 250; size = Math.round(Math.min(ph, H * 0.4)); }
-    const rect = side === "left" ? [a.l, a.t, L3, H] : side === "right" ? [a.r - L3, a.t, L3, H] : side === "top" ? [a.l, a.t, W, L3] : [a.l, a.b - L3, W, L3];
-    return { type: "ae9-edge-col", side, rect, bar: true, label: DOCK_CSS_LABEL_EDGE[side], size };
-  }
-  // 收起的区域在它原来的位置仍有白线（ae-fix11）：外沿最外 6px = 新开一列，往里 = 重新打开那块区域并放进去
-  function collapsedPartsAt(side) { return Object.keys(DOCK_PARTS).filter((p) => DOCK_PARTS[p].side === side && partHidden(p)); }
-  function partLineTarget(side, a, p) {
-    const cells = [...document.querySelectorAll(".oc-ae9-edge.oc-ae9-" + side)];
-    let v = side === "left" ? a.l : side === "right" ? a.r : side === "top" ? a.t : a.b;
-    for (const c of cells) { const r = c.getBoundingClientRect(); v = side === "left" ? Math.max(v, r.right) : side === "right" ? Math.min(v, r.left) : side === "top" ? Math.max(v, r.bottom) : Math.min(v, r.top); }
-    const outer = side === "left" ? a.l : side === "right" ? a.r : side === "top" ? a.t : a.b;
-    const pos = v === outer ? (side === "left" || side === "top" ? v + 10 : v - 10) : v;
-    const T = 3;
-    // 面板收起时在编辑区下沿（和电脑上一样画在区域重新打开后的位置）
-    let rect;
-    if (side === "bottom") { const c = $("center").getBoundingClientRect(); rect = [c.left, c.bottom - (v === outer ? 10 : 0) - T / 2, c.width, T]; }
-    else rect = side === "left" || side === "right" ? [pos - T / 2, a.t, T, a.b - a.t] : [a.l, pos - T / 2, a.r - a.l, T];
-    return { type: "ae11-part", part: p, rect, bar: true, label: "重新打开" + DOCK_PARTS[p].name + "并放进去", inner: v, outer };
+    const label = DOCK_CSS_LABEL_EDGE[side];
+    const liveSplit = wrBuildEdgeLiveSplit(side, a, size, label);
+    return { type: "ae9-edge-col", side, rect: liveSplit.ghostRect, label, size, liveSplit };
   }
   function edgeTarget(a, x, y, inStrip) {
     if (!(x >= a.l && x <= a.r && y >= a.t && y <= a.b)) return false;
     const wd = winDrag();
     const ES = wd && !inStrip ? 32 : 8, ET = wd && !inStrip ? 20 : 8;
     const side = x - a.l < ES ? "left" : a.r - x < ES ? "right" : y - a.t < ET ? "top" : a.b - y < ES ? "bottom" : undefined;
-    if (wd) {
-      if (side) {
-        const parts = collapsedPartsAt(side), band = side === "top" ? ET : ES;
-        const d = side === "left" ? x - a.l : side === "right" ? a.r - x : side === "top" ? y - a.t : a.b - y;
-        if (parts.length && band > 6 && d > 6) { const seg = (band - 6) / parts.length; return partLineTarget(side, a, parts[Math.min(parts.length - 1, Math.floor((d - 6) / seg))]); }
-      }
-      for (const s of ["left", "right", "bottom"]) for (const p of collapsedPartsAt(s)) { const t = partLineTarget(s, a, p); if (t.inner !== t.outer && Math.abs((s === "bottom" ? y : x) - t.inner) <= 8) return t; }
-    }
     if (side && wd) return edgeColTarget(side, a) || "native";
     if (side) return undefined;
     return false;
@@ -4672,7 +4681,14 @@
     let dx = 0, dy = 0;
     try {
       const tf = window.getComputedStyle(node).transform;
-      if (tf && tf !== "none") { const m = new DOMMatrixReadOnly(tf); dx = m.m41 || 0; dy = m.m42 || 0; }
+      if (tf && tf !== "none") {
+        const m = new DOMMatrixReadOnly(tf); dx = m.m41 || 0; dy = m.m42 || 0;
+        if (Math.abs((m.a || 1) - 1) > 0.01 || Math.abs((m.d || 1) - 1) > 0.01) {
+          const w = node.offsetWidth || r.width, h = node.offsetHeight || r.height;
+          const l0 = r.left - dx, t0 = r.top - dy;
+          return { left: l0, top: t0, right: l0 + w, bottom: t0 + h, width: w, height: h };
+        }
+      }
     } catch {}
     return { left: r.left - dx, top: r.top - dy, right: r.right - dx, bottom: r.bottom - dy, width: r.width, height: r.height };
   }
@@ -4778,9 +4794,64 @@
       for (let i = 0; i < o.items.length; i++) if (i !== o.fromIdx) wrSetShift(o.items[i], 0, immediate);
     }
   }
-  function dockUpdateLiveStrip(liveStrip, x) {
+  function dockClearLiveSplit(immediate) {
+    const st = DOCK.activeSplit; DOCK.activeSplit = null;
+    if (!st) return;
+    for (const item of st.edgeRows || []) {
+      const n = item.el; if (!n) continue;
+      if (n.__wrEdgeT) { clearTimeout(n.__wrEdgeT); n.__wrEdgeT = 0; }
+      if (immediate) { n.classList.remove("oc-ae-edge-row-shift"); n.style.transform = ""; }
+      else {
+        n.style.transform = "translate3d(0px, 0px, 0px) scale(1, 1)";
+        n.__wrEdgeT = setTimeout(() => { n.__wrEdgeT = 0; n.classList.remove("oc-ae-edge-row-shift"); if (n.style.transform === "translate3d(0px, 0px, 0px) scale(1, 1)") n.style.transform = ""; }, 210);
+      }
+    }
+    if (st.ghostEl) {
+      if (immediate) st.ghostEl.remove();
+      else { st.ghostEl.classList.add("oc-leaving"); setTimeout(() => st.ghostEl.remove(), 180); }
+    }
+  }
+  function dockUpdateLiveSplit(liveSplit) {
+    if (!liveSplit) { if (DOCK.activeSplit) dockClearLiveSplit(false); return; }
+    const root = dockOverlay(), [gx, gy, gw, gh] = liveSplit.ghostRect, [rx, ry, rw, rh] = liveSplit.remBox;
+    const a = liveSplit.workArea, W = Math.max(1, a.r - a.l), H = Math.max(1, a.b - a.t), sx = rw / W, sy = rh / H;
+    for (const item of liveSplit.edgeRows || []) {
+      const n = item.el, [bx, by, bw, bh] = item.box;
+      if (!n || bw < 10 || bh < 10) continue;
+      if (n.__wrEdgeT) { clearTimeout(n.__wrEdgeT); n.__wrEdgeT = 0; }
+      const tx = rx + (bx - a.l) * sx, ty = ry + (by - a.t) * sy, tw = bw * sx, th = bh * sy;
+      n.classList.add("oc-ae-edge-row-shift");
+      n.style.transform = "translate3d(" + (tx - bx).toFixed(1) + "px, " + (ty - by).toFixed(1) + "px, 0px) scale(" + (tw / bw).toFixed(4) + ", " + (th / bh).toFixed(4) + ")";
+    }
+    let st = DOCK.activeSplit;
+    if (!st || !st.ghostEl || st.ghostEl.classList.contains("oc-leaving")) {
+      if (st && st.ghostEl) st.ghostEl.remove();
+      const meta = wrDragMeta();
+      const ghostEl = el("div", "oc-ae-split-ghost oc-edge-kind");
+      const tabsRow = el("div", "oc-ae-split-ghost-edge-tabs");
+      const ct = el("div", "oc-dock-host-tab active"); ct.appendChild(el("span", "codicon codicon-" + meta.icon)); tabsRow.appendChild(ct);
+      const head = el("div", "oc-ae-split-ghost-head"); head.textContent = meta.title;
+      const body = el("div", "oc-ae-split-ghost-body"), pill = el("div", "oc-ae-split-ghost-pill", liveSplit.label || "");
+      body.appendChild(pill); ghostEl.append(tabsRow, head, body);
+      Object.assign(ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px", opacity: "0", transform: "scale(.96)" });
+      root.appendChild(ghostEl); void ghostEl.offsetWidth;
+      ghostEl.style.opacity = "1"; ghostEl.style.transform = "scale(1)";
+      st = DOCK.activeSplit = { ghostEl, pillEl: pill, edgeRows: liveSplit.edgeRows, side: liveSplit.side };
+    } else {
+      st.side = liveSplit.side;
+      if (st.pillEl) st.pillEl.textContent = liveSplit.label || "";
+      Object.assign(st.ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px" });
+    }
+    if (DOCK.origin && DOCK.origin.fromIdx >= 0) {
+      DOCK.srcCollapsed = true;
+      const o = DOCK.origin, oSz = -(o.rects[o.fromIdx].width + o.gap);
+      if (o.itemEl) o.itemEl.classList.add("oc-ae-shift-item", "oc-ae-shift-collapsed");
+      for (let i = 0; i < o.items.length; i++) if (i !== o.fromIdx) wrSetShift(o.items[i], i > o.fromIdx ? oSz : 0, false);
+    }
+  }
+  function dockUpdateLiveStrip(liveStrip, x, hasSplit) {
     const root = dockOverlay(), comp = root.querySelector(".oc-ae-dock-compass");
-    comp.classList.toggle("oc-compass-quiet", !!liveStrip);
+    comp.classList.toggle("oc-compass-quiet", !!(liveStrip || hasSplit));
     if (!liveStrip) { if (DOCK.activeStrip || DOCK.srcCollapsed) dockClearLiveStrip(false); return; }
     const { snap, same, fromIdx, slot, gw, gh, gx, gy, isTextStyle } = liveStrip;
     if (DOCK.activeStrip && DOCK.activeStrip.snap.stripEl !== snap.stripEl) dockClearLiveStrip(false);
@@ -4864,7 +4935,7 @@
       cell = Number(cellEl.dataset.ocAe14Cell); owner = cellEl.querySelector(".oc-dock-host-tabs"); clipEl = owner;
       items = [...owner.querySelectorAll(".oc-dock-host-tab")].map((e) => ({ id: e.dataset.ocAe14Cid, el: e }));
     } else {
-      const hdr = hit.closest("#sidebar > .header-or-footer, #sidebar > #sidebar-title, #panel > .composite.title, #chatbar > .header-or-footer");
+      const hdr = hit.closest("#sidebar > .header-or-footer, #sidebar > #sidebar-title, #panel > .header-or-footer, #panel > .composite.title, #panel > #panel-title, #chatbar > .header-or-footer");
       if (!hdr) return false;
       part = hdr.closest("#sidebar") ? "sidebar" : hdr.closest("#panel") ? "panel" : "aux";
       owner = $(DOCK_PARTS[part].bar); clipEl = hdr; isText = DOCK_PARTS[part].style === "label";
@@ -4885,7 +4956,7 @@
     if (hit.closest(".part.titlebar, .part.statusbar, #ctxmenu, .quick-input-widget")) return undefined;
     // 1. 窗口最外沿
     const a = DOCK.wa || (DOCK.wa = dockWorkArea());
-    const inStrip = !!hit.closest("#sidebar > .header-or-footer, #sidebar-title, #panel > .composite.title, #chatbar > .header-or-footer, #editor-title, .oc-dock-host-tabs, .oc-dock-host-title");
+    const inStrip = !!hit.closest("#sidebar > .header-or-footer, #sidebar-title, #panel > .header-or-footer, #panel > .composite.title, #panel-title, #chatbar > .header-or-footer, #editor-title, .oc-dock-host-tabs, .oc-dock-host-title");
     const te = edgeTarget(a, x, y, inStrip); if (te !== false) return te;
     // 浮窗里：不在浮窗上停靠（和电脑上一样，浮窗不是停靠目标）
     if (hit.closest(".oc-ae-float")) return undefined;
@@ -4953,10 +5024,11 @@
   // ---- 预览（setTarget：白线 + 提示 / 蓝框 + 提示）
   function dockSetTarget(t, x) {
     const root = dockOverlay(), preview = root.querySelector(".oc-ae-dock-preview"), label = root.querySelector(".oc-ae-dock-label"), bar = root.querySelector(".oc-ae-dock-bar");
-    dockUpdateLiveStrip(t && t.liveStrip, x);
-    const same = (p, q) => p === q || (p && q && p.type === q.type && p.slot === q.slot && p.noop === q.noop && Boolean(p.liveStrip) === Boolean(q.liveStrip) && String(p.rect) === String(q.rect) && p.label === q.label);
+    dockUpdateLiveStrip(t && t.liveStrip, x, !!(t && t.liveSplit));
+    dockUpdateLiveSplit(t && t.liveSplit);
+    const same = (p, q) => p === q || (p && q && p.type === q.type && p.side === q.side && p.slot === q.slot && p.noop === q.noop && Boolean(p.liveStrip) === Boolean(q.liveStrip) && Boolean(p.liveSplit) === Boolean(q.liveSplit) && String(p.rect) === String(q.rect) && p.label === q.label);
     if (same(DOCK.target, t)) return; DOCK.target = t;
-    if (t && t.liveStrip) { preview.classList.remove("visible"); label.classList.remove("visible"); bar.classList.remove("visible"); return; }
+    if (t && (t.liveStrip || t.liveSplit)) { preview.classList.remove("visible"); label.classList.remove("visible"); bar.classList.remove("visible"); bar.style.width = "0px"; bar.style.height = "0px"; return; }
     const W = window.innerWidth || 1e4, H = window.innerHeight || 1e4;
     if (t && t.bar) {
       preview.classList.remove("visible");
@@ -4969,6 +5041,7 @@
       label.classList.add("visible"); return;
     }
     bar.classList.remove("visible");
+    bar.style.width = "0px"; bar.style.height = "0px";
     if (!t || !t.rect) { preview.classList.remove("visible"); label.classList.remove("visible"); return; }
     const [l, tp, w, h] = t.rect;
     Object.assign(preview.style, { left: l + 3 + "px", top: tp + 3 + "px", width: Math.max(0, w - 6) + "px", height: Math.max(0, h - 6) + "px" }); preview.classList.add("visible");
@@ -4987,7 +5060,7 @@
     const root = dockOverlay(); hideMenu();
     // 拖动图像先由浏览器截好，下一帧再显示覆盖层（否则截图里会带上覆盖层）
     requestAnimationFrame(() => { if (!DOCK.kind) return; root.classList.add("visible"); document.body.classList.add("oc-ae-dragging"); compassShow(); dockSetTarget(undefined); });
-    DOCK.stripCache = new Map(); DOCK.origin = null; DOCK.srcCollapsed = false;
+    DOCK.stripCache = new Map(); DOCK.edgeRowSnap = null; DOCK.origin = null; DOCK.srcCollapsed = false;
     const src = ev.target && ev.target.closest && ev.target.closest(".action-item, .oc-dock-host-tab, .tab");
     if (src) {
       src.classList.add("dragged"); DOCK.src = src;
@@ -5007,7 +5080,8 @@
   }
   function dockHide() {
     dockClearLiveStrip(!!DOCK.dropped);
-    DOCK.stripCache = null; DOCK.origin = null;
+    dockClearLiveSplit(!!DOCK.dropped);
+    DOCK.stripCache = null; DOCK.edgeRowSnap = null; DOCK.origin = null;
     DOCK.kind = null; DOCK.id = null; DOCK.wa = null; DOCK.rects = []; DOCK.zone = null;
     const root = document.querySelector("#main > .oc-ae-dock");
     if (root) { dockSetTarget(undefined); DOCK.target = undefined; root.classList.remove("visible"); const c = root.querySelector(".oc-ae-dock-compass"); c.classList.remove("visible", "oc-compass-quiet"); for (const tile of c.children) tile.classList.remove("active"); }
@@ -5015,7 +5089,19 @@
     if (DOCK.src) { DOCK.src.classList.remove("dragged"); DOCK.src = null; }
   }
   // 一个清理入口（ocDockCleanup）：拖动结束 / 放下 / Esc / 失焦 / 离开窗口后再收一次残留
-  function dockCleanupSoon() { for (const ms of [0, 150, 450]) setTimeout(() => { if (!DOCK.kind) { dockHide(); for (const x of document.querySelectorAll(".dragged")) x.classList.remove("dragged"); } }, ms); }
+  function dockCleanupSoon() {
+    for (const ms of [0, 150, 450]) setTimeout(() => {
+      if (!DOCK.kind) {
+        dockHide();
+        for (const x of document.querySelectorAll(".dragged, .drop-target-left, .drop-target-right, .oc-wr-drop-before, .oc-wr-drop-after")) x.classList.remove("dragged", "drop-target-left", "drop-target-right", "oc-wr-drop-before", "oc-wr-drop-after");
+        for (const x of document.querySelectorAll(".oc-ae-strip-ghost, .oc-ae-split-ghost")) x.remove();
+        for (const x of document.querySelectorAll(".oc-ae-edge-row-shift, .oc-ae-shift-item, .oc-ae-shift-direct, .oc-ae-shift-collapsed")) {
+          x.classList.remove("oc-ae-edge-row-shift", "oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed");
+          x.style.transform = ""; x.style.opacity = "";
+        }
+      }
+    }, ms);
+  }
   function dockOnOver(e) {
     if (!DOCK.kind) return;
     const t = dockResolve(e);
@@ -5032,10 +5118,12 @@
     if (real && !real.noop) {
       DOCK.dropped = true;
       dockClearLiveStrip(true);
+      dockClearLiveSplit(true);
       try { dockApply(real); } catch (err) { console.error("[OpenCode] web dock apply failed", err); }
     } else {
       DOCK.dropped = false;
       dockClearLiveStrip(false);
+      dockClearLiveSplit(false);
     }
     DOCK.kind = kind; dockHide(); dockCleanupSoon();
     void id;
@@ -5047,6 +5135,15 @@
       const li = it.li; li.dataset.dock = id; li.draggable = !isPhone();
       li.addEventListener("dragstart", (e) => dockStart("view", id, e));
       li.onclick = () => dockClick(id);
+    }
+    for (const [tid, pk] of [["sidebar-title", "sidebar"], ["panel-title", "panel"]]) {
+      const te = $(tid); if (!te) continue;
+      te.draggable = !isPhone();
+      te.addEventListener("dragstart", (ev) => {
+        if (ev.target && ev.target.closest && ev.target.closest(".monaco-action-bar, select")) { ev.preventDefault(); return; }
+        const cur = DOCK.shown && DOCK.shown.active[pk];
+        if (cur && DOCK_ITEMS[cur]) dockStart("view", cur, ev); else ev.preventDefault();
+      });
     }
     const stash = el("ul", "oc-wr-dock-stash"); stash.id = "oc-wr-dock-stash"; stash.hidden = true; document.body.appendChild(stash);
     const park = el("div", "oc-wr-dock-park"); park.id = "oc-wr-dock-park"; park.hidden = true; $("main").appendChild(park);
@@ -5071,13 +5168,14 @@
   function dockApplyMode() {
     const phone = isPhone();
     for (const id of DOCK_IDS) dockLi(id).draggable = !phone;
+    for (const tid of ["sidebar-title", "panel-title"]) if ($(tid)) $(tid).draggable = !phone;
     if (phone) { const H = dockDefault(); for (const p of Object.keys(DOCK_PARTS)) H.active[p] = (DOCK.L.active || {})[p] && H.parts[p].includes(DOCK.L.active[p]) ? DOCK.L.active[p] : H.active[p]; dockRender(H); }
     else dockRender(DOCK.L);
   }
-  // 点图标：侧栏 / 右侧栏里点当前那个 = 收起这一栏（和 VS Code 活动栏一样），面板标签只切换
+  // 点图标：侧栏 / 面板 / 右侧栏统一为图标栏，点当前激活图标 = 收起这一栏
   function dockClick(id) {
     const s = dockSlot(id);
-    if (s.type === "part" && s.key !== "panel" && !isPhone() && DOCK.shown.active[s.key] === id && !partHidden(s.key) && dockVisible(id)) { setPartHidden(s.key, true); return; }
+    if (s.type === "part" && !isPhone() && DOCK.shown.active[s.key] === id && !partHidden(s.key) && dockVisible(id)) { setPartHidden(s.key, true); return; }
     if (s.type === "part" && partHidden(s.key) && !isPhone()) setPartHidden(s.key, false);
     DOCK_ITEMS[id].show();
   }

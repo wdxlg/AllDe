@@ -344,6 +344,16 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
         }
       }
     }));
+    {
+      const targetWin = getWindow(this.parent);
+      const clearResidue = () => {
+        this.updateDropTarget(void 0, true);
+        tabsContainer.classList.remove("scroll");
+      };
+      this._register(addDisposableListener(targetWin, EventType.DRAG_END, clearResidue, true));
+      this._register(addDisposableListener(targetWin, EventType.DROP, () => setTimeout(clearResidue, 0), true));
+      this._register(addDisposableListener(targetWin, EventType.BLUR, clearResidue));
+    }
     this._register(addDisposableListener(tabsContainer, EventType.MOUSE_WHEEL, (e) => {
       const activeEditor = this.groupView.activeEditor;
       if (!activeEditor || this.groupView.count < 2) {
@@ -978,9 +988,6 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
   }
   updateDropTarget(newTarget, immediate) {
     const oldTargets = this.dropTarget;
-    if (oldTargets === newTarget || oldTargets && newTarget && oldTargets.leftElement === newTarget.leftElement && oldTargets.rightElement === newTarget.rightElement) {
-      return;
-    }
     const dropClassLeft = "drop-target-left";
     const dropClassRight = "drop-target-right";
     if (oldTargets) {
@@ -988,8 +995,18 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
       oldTargets.rightElement?.classList.remove(dropClassRight);
     }
     if (newTarget) {
-      newTarget.leftElement?.classList.add(dropClassLeft);
-      newTarget.rightElement?.classList.add(dropClassRight);
+      newTarget.leftElement?.classList.remove(dropClassLeft);
+      newTarget.rightElement?.classList.remove(dropClassRight);
+    }
+    // OpenCode AeDockGuide 正在接管非 Shift 内部拖拽时，禁止原生标签栏再叠加第二套插入条或预览
+    const tc0 = this.tabsContainer;
+    if (tc0?.ownerDocument?.body?.classList?.contains("oc-ae-dragging")) {
+      this.dropTarget = void 0;
+      this.ocClearNativeTabShift(true);
+      return;
+    }
+    if (oldTargets === newTarget || oldTargets && newTarget && oldTargets.leftElement === newTarget.leftElement && oldTargets.rightElement === newTarget.rightElement) {
+      return;
     }
     this.dropTarget = newTarget;
     try {

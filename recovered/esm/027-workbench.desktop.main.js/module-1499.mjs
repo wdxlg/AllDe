@@ -71,7 +71,8 @@ var TogglePanelAction = class _TogglePanelAction extends Action2 {
 
 registerAction2(TogglePanelAction);
 
-MenuRegistry.appendMenuItem(MenuId.PanelTitle, {
+// OpenCode panel-unify: 底部面板与左右侧栏、外沿格子统一为「图标排 + 当前窗口标题与专属工具栏」，不再单独挂整块面板的 × 关闭按钮
+false && MenuRegistry.appendMenuItem(MenuId.PanelTitle, {
   command: {
     id: TogglePanelAction.ID,
     title: localize(6876, null),

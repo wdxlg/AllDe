@@ -3,7 +3,7 @@
 // Original module marker: src/vs/workbench/browser/parts/panel/panelPart.ts
 import { AbstractPaneCompositePart } from "./module-1602.mjs";
 import { ActivePanelContext, PanelFocusContext } from "./module-0949.mjs";
-import { PANEL_ACTIVE_TITLE_BORDER, PANEL_ACTIVE_TITLE_FOREGROUND, PANEL_BACKGROUND, PANEL_BORDER, PANEL_DRAG_AND_DROP_BORDER, PANEL_INACTIVE_TITLE_FOREGROUND, PANEL_TITLE_BADGE_BACKGROUND, PANEL_TITLE_BADGE_FOREGROUND, PANEL_TITLE_BORDER } from "./module-0912.mjs";
+import { ACTIVITY_BAR_BADGE_BACKGROUND, ACTIVITY_BAR_BADGE_FOREGROUND, ACTIVITY_BAR_TOP_ACTIVE_BORDER, ACTIVITY_BAR_TOP_DRAG_AND_DROP_BORDER, ACTIVITY_BAR_TOP_FOREGROUND, ACTIVITY_BAR_TOP_INACTIVE_FOREGROUND, PANEL_ACTIVE_TITLE_BORDER, PANEL_ACTIVE_TITLE_FOREGROUND, PANEL_BACKGROUND, PANEL_BORDER, PANEL_DRAG_AND_DROP_BORDER, PANEL_INACTIVE_TITLE_FOREGROUND, PANEL_TITLE_BADGE_BACKGROUND, PANEL_TITLE_BADGE_FOREGROUND, PANEL_TITLE_BORDER, SIDE_BAR_BACKGROUND, SIDE_BAR_BORDER, SIDE_BAR_FOREGROUND, SIDE_BAR_TITLE_BORDER, SIDE_BAR_TITLE_FOREGROUND } from "./module-0912.mjs";
 import { Extensions17 } from "./module-1526.mjs";
 import { IMenuService, MenuId } from "./module-0092.mjs";
 import { assertReturnsDefined } from "./module-0010.mjs";
@@ -34,14 +34,14 @@ var PanelPart = class extends AbstractPaneCompositePart {
   constructor(notificationService, storageService, contextMenuService, layoutService, keybindingService, hoverService, instantiationService, themeService, viewDescriptorService, contextKeyService, extensionService, commandService, menuService, configurationService) {
     super(
       "workbench.parts.panel" /* PANEL_PART */,
-      { hasTitle: true, trailingSeparator: true },
+      { hasTitle: true, trailingSeparator: false, borderWidth: () => this.getColor(SIDE_BAR_BORDER) || this.getColor(PANEL_BORDER) || this.getColor(contrastBorder) ? 1 : 0 },
       PanelPart.activePanelSettingsKey,
       ActivePanelContext.bindTo(contextKeyService),
       PanelFocusContext.bindTo(contextKeyService),
       "panel",
       "panel",
-      void 0,
-      PANEL_TITLE_BORDER,
+      SIDE_BAR_TITLE_FOREGROUND,
+      SIDE_BAR_TITLE_BORDER,
       1 /* Panel */,
       Extensions17.Panels,
       MenuId.PanelTitle,
@@ -61,13 +61,17 @@ var PanelPart = class extends AbstractPaneCompositePart {
     );
     this.commandService = commandService;
     //#region IView
-    this.minimumWidth = 300;
+    this.minimumWidth = 170;
     this.maximumWidth = Number.POSITIVE_INFINITY;
     this.minimumHeight = 77;
     this.maximumHeight = Number.POSITIVE_INFINITY;
     this._register(this.configurationService.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("workbench.panel.showLabels")) {
+      if (e.affectsConfiguration("workbench.panel.showLabels") || e.affectsConfiguration("workbench.activityBar.location")) {
         this.updateCompositeBar(true);
+        const id2 = this.getActiveComposite()?.getId();
+        if (id2) {
+          this.onTitleAreaUpdate(id2);
+        }
       }
     }));
   }
@@ -92,44 +96,65 @@ var PanelPart = class extends AbstractPaneCompositePart {
   updateStyles() {
     super.updateStyles();
     const container3 = assertReturnsDefined(this.getContainer());
-    container3.style.backgroundColor = this.getColor(PANEL_BACKGROUND) || "";
-    const borderColor = this.getColor(PANEL_BORDER) || this.getColor(contrastBorder) || "";
+    const unified = this.ocUseUnifiedIconHeader();
+    container3.style.backgroundColor = (unified ? this.getColor(SIDE_BAR_BACKGROUND) : void 0) || this.getColor(PANEL_BACKGROUND) || "";
+    container3.style.color = (unified ? this.getColor(SIDE_BAR_FOREGROUND) : void 0) || "";
+    const borderColor = (unified ? this.getColor(SIDE_BAR_BORDER) : void 0) || this.getColor(PANEL_BORDER) || this.getColor(contrastBorder) || "";
     container3.style.borderLeftColor = borderColor;
     container3.style.borderRightColor = borderColor;
     container3.style.borderBottomColor = borderColor;
+    const isBottom = this.layoutService.getPanelPosition() === 2 /* BOTTOM */;
+    container3.style.borderTopWidth = unified && isBottom && borderColor ? "1px" : "";
+    container3.style.borderTopStyle = unified && isBottom && borderColor ? "solid" : "";
+    container3.style.borderTopColor = unified && isBottom ? borderColor : "";
     if (this.titleArea) {
-      this.titleArea.style.borderTopColor = this.getColor(PANEL_BORDER) || this.getColor(contrastBorder) || "";
+      this.titleArea.style.borderTopWidth = unified ? "0px" : "";
+      this.titleArea.style.borderTopColor = unified ? "transparent" : this.getColor(PANEL_BORDER) || this.getColor(contrastBorder) || "";
     }
   }
+  ocUseUnifiedIconHeader() {
+    const pos = this.configurationService.getValue("workbench.activityBar.location");
+    if (pos === "top" || pos === "bottom") return true;
+    return this.configurationService.getValue("workbench.panel.showLabels") === false;
+  }
   getCompositeBarOptions() {
+    const $this = this;
     return {
       partContainerClass: "panel",
       pinnedViewContainersKey: "workbench.panel.pinnedPanels",
       placeholderViewContainersKey: "workbench.panel.placeholderPanels",
       viewContainersWorkspaceStateKey: "workbench.panel.viewContainersWorkspaceState",
-      icon: this.configurationService.getValue("workbench.panel.showLabels") === false,
+      icon: this.ocUseUnifiedIconHeader(),
       orientation: 0 /* HORIZONTAL */,
       recomputeSizes: true,
       activityHoverOptions: {
-        position: () => this.layoutService.getPanelPosition() === 2 /* BOTTOM */ && !this.layoutService.isPanelMaximized() ? 3 /* ABOVE */ : 2 /* BELOW */
+        position: () => this.getCompositeBarPosition() === 2 /* BOTTOM */ ? 3 /* ABOVE */ : 2 /* BELOW */
       },
       fillExtraContextMenuActions: (actions) => this.fillExtraContextMenuActions(actions),
       compositeSize: 0,
       iconSize: 16,
       compact: true,
       // Only applies to icons, not labels
-      overflowActionSize: 44,
+      get overflowActionSize() {
+        return $this.getCompositeBarPosition() === 1 /* TITLE */ ? 44 : 30;
+      },
       colors: (theme) => ({
-        activeBackgroundColor: theme.getColor(PANEL_BACKGROUND),
-        // Background color for overflow action
-        inactiveBackgroundColor: theme.getColor(PANEL_BACKGROUND),
-        // Background color for overflow action
-        activeBorderBottomColor: theme.getColor(PANEL_ACTIVE_TITLE_BORDER),
-        activeForegroundColor: theme.getColor(PANEL_ACTIVE_TITLE_FOREGROUND),
-        inactiveForegroundColor: theme.getColor(PANEL_INACTIVE_TITLE_FOREGROUND),
-        badgeBackground: theme.getColor(PANEL_TITLE_BADGE_BACKGROUND),
-        badgeForeground: theme.getColor(PANEL_TITLE_BADGE_FOREGROUND),
-        dragAndDropBorder: theme.getColor(PANEL_DRAG_AND_DROP_BORDER)
+        activeBackgroundColor: theme.getColor($this.getCompositeBarPosition() === 1 ? PANEL_BACKGROUND : SIDE_BAR_BACKGROUND),
+        inactiveBackgroundColor: theme.getColor($this.getCompositeBarPosition() === 1 ? PANEL_BACKGROUND : SIDE_BAR_BACKGROUND),
+        get activeBorderBottomColor() {
+          return $this.getCompositeBarPosition() === 1 /* TITLE */ ? theme.getColor(PANEL_ACTIVE_TITLE_BORDER) : theme.getColor(ACTIVITY_BAR_TOP_ACTIVE_BORDER);
+        },
+        get activeForegroundColor() {
+          return $this.getCompositeBarPosition() === 1 /* TITLE */ ? theme.getColor(PANEL_ACTIVE_TITLE_FOREGROUND) : theme.getColor(ACTIVITY_BAR_TOP_FOREGROUND);
+        },
+        get inactiveForegroundColor() {
+          return $this.getCompositeBarPosition() === 1 /* TITLE */ ? theme.getColor(PANEL_INACTIVE_TITLE_FOREGROUND) : theme.getColor(ACTIVITY_BAR_TOP_INACTIVE_FOREGROUND);
+        },
+        badgeBackground: theme.getColor($this.getCompositeBarPosition() === 1 ? PANEL_TITLE_BADGE_BACKGROUND : ACTIVITY_BAR_BADGE_BACKGROUND),
+        badgeForeground: theme.getColor($this.getCompositeBarPosition() === 1 ? PANEL_TITLE_BADGE_FOREGROUND : ACTIVITY_BAR_BADGE_FOREGROUND),
+        get dragAndDropBorder() {
+          return $this.getCompositeBarPosition() === 1 /* TITLE */ ? theme.getColor(PANEL_DRAG_AND_DROP_BORDER) : theme.getColor(ACTIVITY_BAR_TOP_DRAG_AND_DROP_BORDER);
+        }
       })
     };
   }
@@ -178,6 +203,8 @@ var PanelPart = class extends AbstractPaneCompositePart {
     return true;
   }
   getCompositeBarPosition() {
+    // OpenCode panel-unify: 和左右侧栏、外沿格子完全一致——顶部独立图标排，下方一行当前窗口名字与专属工具栏
+    if (this.ocUseUnifiedIconHeader()) return 0 /* TOP */;
     return 1 /* TITLE */;
   }
   toJSON() {

@@ -183,22 +183,24 @@
         <div class="monaco-sash horizontal" id="sash-panel" role="separator" aria-orientation="horizontal"></div>
         <!-- 面板 -->
         <div class="part panel bottom pane-composite-part" id="panel" role="none">
-          <div class="composite title has-composite-bar">
-            <div class="composite-bar-container"><div class="composite-bar"><div class="monaco-action-bar"><ul class="actions-container" role="tablist" id="panel-tabs">
-              <li class="action-item" role="tab" data-panel="problems"><a class="action-label">问题</a><div class="badge hidden" id="problems-badge"><div class="badge-content" id="problems-count"></div></div><div class="active-item-indicator"></div></li>
-              <li class="action-item" role="tab" data-panel="output"><a class="action-label">输出</a><div class="active-item-indicator"></div></li>
-              <li class="action-item" role="tab" data-panel="debug"><a class="action-label" title="调试控制台 (Ctrl+Shift+Y)">调试控制台</a><div class="active-item-indicator"></div></li>
-              <li class="action-item checked" role="tab" data-panel="terminal"><a class="action-label">终端</a><div class="active-item-indicator"></div></li>
-              <li class="action-item" role="tab" data-panel="ports"><a class="action-label">端口</a><div class="active-item-indicator"></div></li>
+          <div class="header-or-footer header">
+            <div class="composite-bar-container"><div class="composite-bar"><div class="monaco-action-bar"><ul class="actions-container" role="tablist" aria-label="面板" id="panel-tabs">
+              <li class="action-item icon" role="tab" data-panel="problems" title="问题"><a class="action-label codicon codicon-warning" aria-label="问题"></a><div class="badge hidden" id="problems-badge"><div class="badge-content" id="problems-count"></div></div><div class="active-item-indicator"></div></li>
+              <li class="action-item icon" role="tab" data-panel="output" title="输出"><a class="action-label codicon codicon-output" aria-label="输出"></a><div class="active-item-indicator"></div></li>
+              <li class="action-item icon" role="tab" data-panel="debug" title="调试控制台 (Ctrl+Shift+Y)"><a class="action-label codicon codicon-debug-console" aria-label="调试控制台"></a><div class="active-item-indicator"></div></li>
+              <li class="action-item icon checked" role="tab" data-panel="terminal" title="终端"><a class="action-label codicon codicon-terminal" aria-label="终端"></a><div class="active-item-indicator"></div></li>
+              <li class="action-item icon" role="tab" data-panel="ports" title="端口"><a class="action-label codicon codicon-plug" aria-label="端口"></a><div class="active-item-indicator"></div></li>
             </ul></div></div></div>
-            <div class="title-actions"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container">
+          </div>
+          <div class="composite title" id="panel-title">
+            <div class="title-label"><h2 id="panel-title-text">终端</h2></div>
+            <div class="title-actions"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" id="panel-actions">
               <li class="action-item select-container hidden" id="term-select-item"><select id="term-select" class="monaco-select-box" aria-label="终端"></select></li>
               <li class="action-item"><a class="action-label codicon codicon-add" id="term-new" role="button" title="新建终端 (Ctrl+Shift+`)" aria-label="新建终端"></a></li>
               <li class="action-item"><a class="action-label codicon codicon-trash" id="term-kill" role="button" title="终止终端" aria-label="终止终端"></a></li>
               <li class="action-item hidden" id="debug-clear-item"><a class="action-label codicon codicon-clear-all" id="debug-clear" role="button" title="清除控制台" aria-label="清除控制台"></a></li>
               <li class="action-item hidden" id="output-clear-item"><a class="action-label codicon codicon-clear-all" id="output-clear" role="button" title="清除输出" aria-label="清除输出"></a></li>
               <li class="action-item"><a class="action-label codicon codicon-chevron-up" id="panel-max" role="button" title="最大化面板大小" aria-label="最大化面板"></a></li>
-              <li class="action-item"><a class="action-label codicon codicon-close" id="panel-close" role="button" title="隐藏面板" aria-label="隐藏面板"></a></li>
             </ul></div></div></div>
           </div>
           <div class="content">

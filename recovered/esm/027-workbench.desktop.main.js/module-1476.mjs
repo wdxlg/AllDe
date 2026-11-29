@@ -2423,6 +2423,10 @@ var OpenCodeAeDockGuide = class extends Disposable {
     }
     if (target.liveStrip || target.liveSplit) {
       bar?.classList.remove("visible");
+      if (bar) {
+        bar.style.width = "0px";
+        bar.style.height = "0px";
+      }
       this.preview.classList.remove("visible");
       this.label.classList.remove("visible");
       return;
@@ -3178,7 +3182,7 @@ function ocAe2PartSide(guide, location) {
 }
 // 侧栏/面板里的视图区（PaneView）：返回 { pv, vertical, views }
 function ocAe2PaneView(hit, partEl) {
-  const pv = hit.closest(".monaco-pane-view");
+  const pv = hit?.closest?.(".monaco-pane-view") ?? partEl?.querySelector?.(":scope > .content .monaco-pane-view");
   if (!pv || !partEl.contains(pv)) return void 0;
   const sv = pv.querySelector(":scope > .monaco-split-view2");
   // OpenCode ae-fix31b: 这一版 split-view 外面包了一层滚动容器，以前找不到分区，多分区时也只能整块拆分
@@ -3351,47 +3355,41 @@ function ocDockEdgeTarget(guide, a, x, y, inStrip) {
   const ES = winDrag && !inStrip ? OC_AE3_EDGE_SIDE : OC_AE2_EDGE;
   const ET = winDrag && !inStrip ? OC_AE3_EDGE_TOP : OC_AE2_EDGE;
   const side = x - a.l < ES ? "left" : a.r - x < ES ? "right" : y - a.t < ET ? "top" : a.b - y < ES ? "bottom" : void 0;
-  // ae-fix11: 收起的侧栏/右侧栏/面板在它原来的位置仍有白线：外沿最外几像素 = 新开一列/行（修复 9），往里一点 = 重新打开那块区域并放进去
-  if (winDrag) {
-    const t11 = ocAe11PartLine(guide, a, x, y, side, side ? side === "top" ? ET : ES : 0);
-    if (t11) return t11;
-  }
   if (side && winDrag) {
-    // ae-fix9: 外沿白线 = 在工作台最外侧新开一列/一行（ocAe9EdgeColTarget），不再并进那一侧已有的区域（旧 ocAe4EdgeDockTarget）；
-    // 不能做成独立列的（聊天、终端）在外沿不给目标，也不落到旧的并入逻辑
+    // panel-unify + live-edge: 外沿统一为「新开一列/一行」实时推开窗口预览，不再唤醒已收起的旧底部面板/侧栏
     const t9 = ocAe9EdgeColTarget(guide, side, a);
     return t9 ?? "native";
   }
   if (side) {
-    const T = 3;
-    const rect = side === "left" ? [a.l, a.t, T, a.b - a.t] : side === "right" ? [a.r - T, a.t, T, a.b - a.t] : side === "top" ? [a.l, a.t, a.r - a.l, T] : [a.l, a.b - T, a.r - a.l, T];
     // 走到这里的只有不能变成窗口的普通编辑器页面（设置页等）：放到编辑区最外侧
-    if (kind === "editor") return { type: "ae-gap-editor", rootSide: side, rect, bar: true, label: "\u653E\u5230\u7F16\u8F91\u533A" + { top: "\u6700\u4E0A\u65B9", bottom: "\u6700\u4E0B\u65B9", left: "\u6700\u5DE6\u4FA7", right: "\u6700\u53F3\u4FA7" }[side] };
+    if (kind === "editor") {
+      const lbl = "\u653E\u5230\u7F16\u8F91\u533A" + { top: "\u6700\u4E0A\u65B9", bottom: "\u6700\u4E0B\u65B9", left: "\u6700\u5DE6\u4FA7", right: "\u6700\u53F3\u4FA7" }[side];
+      const W = a.r - a.l, H = a.b - a.t;
+      const sz = side === "left" || side === "right" ? Math.round(Math.min(340, W * 0.38)) : Math.round(Math.min(260, H * 0.38));
+      const liveSplit = ocBuildEdgeLiveSplit(guide, side, a, sz, lbl, "group");
+      return { type: "ae-gap-editor", rootSide: side, rect: liveSplit.ghostRect, label: lbl, liveSplit };
+    }
     return void 0;
   }
   return false;
 }
 function ocDockResolveInner(guide, e, hit, wb, a) {
   const x = e.clientX, y = e.clientY, kind = guide.dragKind;
-  // 3. 编辑区：分组之间的缝隙（白条）
   const editorPart = wb.querySelector(".part.editor");
   const gridCell = editorPart ? hit.closest(".grid-view-view") : null;
-  const groupEl = hit.closest(".editor-group-container") ?? (gridCell && editorPart.contains(gridCell) ? gridCell.querySelector(":scope > .editor-group-container") : void 0);
-  if (editorPart && (groupEl || hit.closest(".part.editor"))) {
-    const gap = ocAe2EditorGap(guide, x, y);
-    if (gap) return { type: "ae-gap-editor", path: gap.path, index: gap.index, rect: gap.rect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u6761\u7F1D\u9699" };
-  }
-  // 3b. 编辑区和侧栏/面板之间的缝隙：插在编辑区那一侧，整高/整宽
-  if (ocAe2Visible(editorPart)) {
-    const er = editorPart.getBoundingClientRect();
+  const groupEl = hit.closest(".editor-group-container") ?? (gridCell && editorPart.contains(gridCell) ? gridCell.querySelector(":scope > .editor-group-container") : editorPart?.contains(hit) && (guide.editorGroupsService?.count ?? 1) === 1 ? editorPart.querySelector(".editor-group-container") : void 0);
+  // 3b. 多分组时编辑区最外侧边缘：跨越整个编辑区拆出新栏，同样使用无损实时分屏预览（单分组时直接交给第 6 步分组四边拆分，避免白条闪断）
+  if (ocAe2Visible(editorPart) && (guide.editorGroupsService?.count ?? 1) > 1 && !hit.closest(".editor-group-container > .title")) {
+    const edContent = editorPart.querySelector(":scope > .content") ?? editorPart;
+    const er = ocPaneBaseRect(guide, edContent);
     const near = (v, p) => Math.abs(v - p) <= OC_AE2_GAP;
     let side;
-    if (y >= er.top && y <= er.bottom) side = near(x, er.left) ? "left" : near(x, er.right) ? "right" : void 0;
-    if (!side && x >= er.left && x <= er.right) side = near(y, er.top) && er.top - a.t > OC_AE2_EDGE ? "top" : near(y, er.bottom) ? "bottom" : void 0;
+    if (y >= er[1] && y <= er[1] + er[3]) side = near(x, er[0]) ? "left" : near(x, er[0] + er[2]) ? "right" : void 0;
+    if (!side && x >= er[0] && x <= er[0] + er[2]) side = near(y, er[1]) && er[1] - a.t > OC_AE2_EDGE ? "top" : near(y, er[1] + er[3]) ? "bottom" : void 0;
     if (side) {
-      const T = 3;
-      const rect = side === "left" ? [er.left - 1.5, er.top, T, er.height] : side === "right" ? [er.right - 1.5, er.top, T, er.height] : side === "top" ? [er.left, er.top - 1.5, er.width, T] : [er.left, er.bottom - 1.5, er.width, T];
-      return { type: "ae-gap-editor", rootSide: side, rect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u6761\u7F1D\u9699" };
+      const lbl = OC_AE2_SPLIT_LABEL[side];
+      const liveSplit = { kind: "group", existingEl: edContent, hostEl: editorPart, baseRect: er, side, label: lbl };
+      return { type: "ae-gap-editor", rootSide: side, rect: ocAe2Half(er, side), label: lbl, liveSplit };
     }
   }
   // 4. 编辑器标签栏（实时入位与让位动画）
@@ -3449,26 +3447,31 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
     }
     if (vc && info && info.views.length) {
       const visDescs = ocAe3PaneOrder(guide, vc, info.views);
-      // 视图之间的缝隙（白条）
-      for (let i = 1; i < info.views.length; i++) {
-        const r = ocPaneBaseRect(guide, info.views[i]);
-        const pos = info.vertical ? r[1] : r[0];
-        if (Math.abs((info.vertical ? y : x) - pos) <= OC_AE2_GAP && ocAe2CanSection(guide, vc.id)) {
-          const pr = info.pv.getBoundingClientRect();
-          const rect = info.vertical ? [pr.left, pos - 1.5, pr.width, 3] : [pos - 1.5, pr.top, 3, pr.height];
-          if (ocAe2SectionNoop(guide, vc, visDescs, visDescs[i]?.id)) return { type: "ae14-noop" };
-          return { type: "ae-section", location, containerId: vc.id, beforeViewId: visDescs[i]?.id, rect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u6761\u7F1D\u9699" };
-        }
-      }
+      const contentEl = partEl.querySelector(":scope > .content") ?? info.pv;
+      const cBase = ocPaneBaseRect(guide, contentEl);
+      const paneRects = info.views.map((v) => ocPaneBaseRect(guide, v));
       let idx = info.views.findIndex((v) => v.contains(hit));
-      if (idx < 0) idx = info.views.findIndex((v) => ocPointInBox(x, y, ocPaneBaseRect(guide, v)));
+      if (idx < 0) idx = paneRects.findIndex((r) => ocPointInBox(x, y, r));
+      if (idx < 0 && paneRects.length) {
+        let best = 0, bestD = Infinity;
+        for (let i = 0; i < paneRects.length; i++) {
+          const r = paneRects[i];
+          const c = info.vertical ? r[1] + r[3] / 2 : r[0] + r[2] / 2;
+          const d = Math.abs((info.vertical ? y : x) - c);
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        }
+        idx = best;
+      }
       const paneEl = info.views[idx];
       if (paneEl) {
         const innerPane = paneEl.classList?.contains("split-view-view") ? paneEl.querySelector(":scope > .pane") ?? paneEl : paneEl;
-        const pr = paneEl.classList?.contains("split-view-view") ? ocAe2Rect(paneEl) : ocPaneBaseRect(guide, innerPane);
+        const pr = paneRects[idx] ?? ocPaneBaseRect(guide, innerPane);
         let side = ocAe2Side(pr, x, y);
-        // OpenCode ae-fix31: 收起的分区（只剩标题行）没有“中间”，按上下半边给白条
-        const ocThin = info.views.length > 1 && (info.vertical ? pr[3] : pr[2]) <= 34;
+        // 收起或过窄的分区（如资源管理器底部的「大纲」「时间线」）：不再画白条，统一联动整块区域做上下/左右实时窗口让位预览
+        const ocThin = info.views.length > 1 && (info.vertical ? pr[3] : pr[2]) <= 56;
         if (ocThin) side = info.vertical ? (y < pr[1] + pr[3] / 2 ? "top" : "bottom") : (x < pr[0] + pr[2] / 2 ? "left" : "right");
         const targetViewId = visDescs[idx]?.id;
         const selfPane = kind === "view" && targetViewId === guide.dragId;
@@ -3479,10 +3482,12 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
           const realSide = along ? side : info.vertical ? first ? "top" : "bottom" : first ? "left" : "right";
           if (ocAe2SectionNoop(guide, vc, visDescs, before)) return { type: "ae14-noop" };
           if (ocThin) {
-            const pvr = info.pv.getBoundingClientRect();
-            const pos = info.vertical ? (first ? pr[1] : pr[1] + pr[3]) : (first ? pr[0] : pr[0] + pr[2]);
-            const barRect = info.vertical ? [pvr.left, pos - 1.5, pvr.width, 3] : [pos - 1.5, pvr.top, 3, pvr.height];
-            return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: barRect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u91CC" };
+            const mid = info.vertical ? cBase[1] + cBase[3] / 2 : cBase[0] + cBase[2] / 2;
+            const pCenter = info.vertical ? pr[1] + pr[3] / 2 : pr[0] + pr[2] / 2;
+            const visSide = info.vertical ? (pCenter >= mid ? "bottom" : "top") : (pCenter >= mid ? "right" : "left");
+            const lbl2 = OC_AE2_SPLIT_LABEL[visSide];
+            const liveSplit2 = { kind: "pane", existingEl: contentEl, hostEl: partEl, baseRect: cBase, side: visSide, label: lbl2 };
+            return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: ocAe2Half(cBase, visSide), side: visSide, label: lbl2, liveSplit: liveSplit2 };
           }
           const lbl = OC_AE2_SPLIT_LABEL[realSide];
           const liveSplit = { kind: "pane", existingEl: innerPane, hostEl: paneEl, baseRect: pr, side: realSide, label: lbl };
@@ -3512,7 +3517,11 @@ function ocAe2InsertGroupPreview(guide, location) {
   const partEl = guide.partElement(location);
   const rect = partEl ? ocAe2Rect(partEl) : void 0;
   if (!rect) return void 0;
-  return { type: "ae-gap-editor", rootSide: side, rect, label: "\u653E\u5230\u7F16\u8F91\u533A" + { top: "\u6700\u4E0A\u65B9", bottom: "\u6700\u4E0B\u65B9", left: "\u6700\u5DE6\u4FA7", right: "\u6700\u53F3\u4FA7" }[side] };
+  const lbl = "\u653E\u5230\u7F16\u8F91\u533A" + { top: "\u6700\u4E0A\u65B9", bottom: "\u6700\u4E0B\u65B9", left: "\u6700\u5DE6\u4FA7", right: "\u6700\u53F3\u4FA7" }[side];
+  const editorPart = guide.doc?.querySelector?.(".monaco-workbench .part.editor");
+  const edContent = editorPart?.querySelector?.(":scope > .content") ?? editorPart;
+  const liveSplit = edContent && ocAe2Visible(editorPart) ? { kind: "group", existingEl: edContent, hostEl: editorPart, baseRect: ocPaneBaseRect(guide, edContent), side, label: lbl } : void 0;
+  return { type: "ae-gap-editor", rootSide: side, rect, label: lbl, liveSplit };
 }
 // OpenCode ae-fix8（2026-11-22）：标签栏/图标栏 = 纯插入目标（白线）；窗口放进去变成图标按钮
 var OC_AE8_LINE = 3;
@@ -6517,7 +6526,7 @@ function ocAe9EndDrag(guide) {
 function ocAe9Same(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.type === b.type && a.side === b.side && a.label === b.label && a.location === b.location && a.index === b.index && a.slot === b.slot && a.noop === b.noop && a.group === b.group && a.zone === b.zone && a.cell === b.cell && a.beforeViewId === b.beforeViewId && Boolean(a.liveStrip) === Boolean(b.liveStrip) && Boolean(a.liveSplit) === Boolean(b.liveSplit) && String(a.rect) === String(b.rect);
+  return a.type === b.type && a.side === b.side && a.label === b.label && a.location === b.location && a.index === b.index && a.slot === b.slot && a.noop === b.noop && a.group === b.group && a.zone === b.zone && a.cell === b.cell && a.beforeViewId === b.beforeViewId && Boolean(a.liveStrip) === Boolean(b.liveStrip) && Boolean(a.liveSplit) === Boolean(b.liveSplit) && a.liveSplit?.side === b.liveSplit?.side && a.liveSplit?.mode === b.liveSplit?.mode && String(a.rect) === String(b.rect);
 }
 function ocAe9Compute(guide, pt) {
   const perf = guide.ocAe9Perf ??= { ev: 0, n: 0, sum: 0, max: 0 };
@@ -6591,7 +6600,6 @@ function ocAe9Allowed(guide, kind, id) {
 function ocAe9EdgeColTarget(guide, side, a) {
   if (!ocAe9Allowed(guide, guide.dragKind, guide.dragId)) return void 0;
   const W = a.r - a.l, H = a.b - a.t;
-  const L = OC_AE8_LINE;
   let size;
   if (side === "left" || side === "right") size = Math.round(Math.min(300, W * 0.35));
   else {
@@ -6603,14 +6611,14 @@ function ocAe9EdgeColTarget(guide, side, a) {
     if (!(ph >= 120)) ph = 250;
     size = Math.round(Math.min(ph, H * 0.4));
   }
-  const rect = side === "left" ? [a.l, a.t, L, H] : side === "right" ? [a.r - L, a.t, L, H] : side === "top" ? [a.l, a.t, W, L] : [a.l, a.b - L, W, L];
   const label = {
     left: "\u5728\u6700\u5DE6\u4FA7\u65B0\u5F00\u4E00\u5217",
     right: "\u5728\u6700\u53F3\u4FA7\u65B0\u5F00\u4E00\u5217",
     top: "\u5728\u6700\u4E0A\u65B9\u65B0\u5F00\u4E00\u884C",
     bottom: "\u5728\u6700\u4E0B\u65B9\u65B0\u5F00\u4E00\u884C"
   }[side];
-  return { type: "ae9-edge-col", side, rect, bar: true, label, size };
+  const liveSplit = ocBuildEdgeLiveSplit(guide, side, a, size, label, "edge");
+  return { type: "ae9-edge-col", side, rect: liveSplit.ghostRect, label, size, liveSplit };
 }
 function ocAe9PrevState(guide) {
   const st = {};
@@ -7919,6 +7927,28 @@ function ocDockClearDropFeedback(d) {
     for (const el of d.querySelectorAll(".pane.dragged-over")) {
       if (!el.querySelector("#monaco-pane-drop-overlay")) el.classList.remove("dragged-over");
     }
+    for (const el of d.querySelectorAll(".drop-target-left, .drop-target-right, .drop-target-top, .drop-target-bottom")) {
+      el.classList.remove("drop-target-left", "drop-target-right", "drop-target-top", "drop-target-bottom");
+    }
+    if (!OC_PAGE_DOCK_GUIDE?.dragKind) {
+      for (const el of d.querySelectorAll(".oc-ae-dock-bar.visible, .oc-ae-dock-preview.visible, .oc-ae-dock-label.visible, .oc-ae-strip-clip.visible")) {
+        el.classList.remove("visible");
+      }
+      for (const el of d.querySelectorAll(".oc-native-tab-ghost, .oc-ae-strip-ghost, .oc-ae-split-ghost")) {
+        el.remove();
+      }
+      for (const el of d.querySelectorAll(".oc-ae-shift-item, .oc-ae-shift-direct, .oc-ae-shift-collapsed, .oc-native-tab-shift")) {
+        el.classList.remove("oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed", "oc-native-tab-shift");
+        el.style.transform = "";
+        el.style.opacity = "";
+      }
+      for (const el of d.querySelectorAll(".oc-ae-split-existing, .oc-ae-edge-row-shift")) {
+        el.classList.remove("oc-ae-split-existing", "oc-ae-edge-row-shift");
+        el.style.width = "";
+        el.style.height = "";
+        el.style.transform = "";
+      }
+    }
   } catch {
   }
 }
@@ -8221,6 +8251,12 @@ function ocAeLiveDragStyle(doc) {
     ".oc-ae-split-ghost.visible{display:flex;opacity:1;transform:scale(1)}",
     ".oc-ae-split-ghost.oc-leaving{opacity:0 !important;transform:scale(.96) !important}",
     ".oc-ae-split-ghost.oc-pane-kind{background:var(--vscode-sideBar-background,var(--vscode-panel-background,#252526))}",
+    ".oc-ae-split-ghost.oc-edge-kind{background:var(--vscode-sideBar-background,var(--vscode-editor-background,#252526))}",
+    ".oc-ae-split-ghost-edge-tabs{height:35px;flex:none;display:flex;align-items:center;padding:0 6px;background:var(--vscode-activityBarTop-background,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--vscode-sideBarActivityBarTop-border,rgba(128,128,128,.18))}",
+    ".oc-ae-split-ghost.oc-edge-kind .oc-ae-split-ghost-head{height:32px;align-items:center;padding:0 12px;gap:6px;font-size:11px;font-weight:600;background:var(--vscode-sideBar-background,transparent)}",
+    ".oc-ae-edge-row-shift{transform-origin:0 0 !important;transition:transform .2s cubic-bezier(.2,.8,.2,1) !important;will-change:transform;border-radius:6px;overflow:hidden}",
+    ".monaco-workbench .part.editor .tab.drop-target-left::before,.monaco-workbench .part.editor .tab.drop-target-right::after,body.oc-ae-dragging .monaco-workbench .tab.drop-target-left::before,body.oc-ae-dragging .monaco-workbench .tab.drop-target-right::after{display:none !important;opacity:0 !important}",
+    ".modern-ui .monaco-workbench .part.panel .monaco-pane-view .pane,.modern-ui .monaco-workbench .part.panel .monaco-pane-view .pane>.pane-header{background-color:var(--vscode-sideBar-background,var(--vscode-panel-background)) !important}",
     ".oc-ae-split-ghost-head{height:35px;flex:none;display:flex;align-items:stretch;background:var(--vscode-editorGroupHeader-tabsBackground,rgba(128,128,128,.08));border-bottom:1px solid var(--vscode-editorGroupHeader-tabsBorder,rgba(128,128,128,.18))}",
     ".oc-ae-split-ghost.oc-pane-kind .oc-ae-split-ghost-head{height:24px;align-items:center;padding:0 10px;gap:6px;font-size:11px;font-weight:600;background:var(--vscode-sideBarSectionHeader-background,rgba(128,128,128,.1))}",
     ".oc-ae-split-ghost-tab{display:inline-flex;align-items:center;gap:6px;padding:0 12px;max-width:240px;font-size:12px;white-space:nowrap;overflow:hidden;background:var(--vscode-tab-activeBackground,var(--vscode-editor-background,#1e1e1e));color:var(--vscode-tab-activeForeground,var(--vscode-foreground,#fff));border-right:1px solid var(--vscode-tab-border,rgba(128,128,128,.2));box-shadow:inset 0 2px 0 var(--vscode-tab-activeBorderTop,var(--vscode-focusBorder,#0078d4))}",
@@ -8247,6 +8283,10 @@ function ocNaturalBox(el) {
       dy = m.m42 || 0;
       if (Math.abs((m.a || 1) - 1) > 0.01 || Math.abs((m.d || 1) - 1) > 0.01) {
         const w = el.offsetWidth || r.width, h = el.offsetHeight || r.height;
+        if (el.classList?.contains("oc-ae-edge-row-shift")) {
+          const l0 = r.left - dx, t0 = r.top - dy;
+          return { left: l0, top: t0, right: l0 + w, bottom: t0 + h, width: w, height: h };
+        }
         const l = r.left + r.width / 2 - dx - w / 2, t = r.top + r.height / 2 - dy - h / 2;
         return { left: l, top: t, right: l + w, bottom: t + h, width: w, height: h };
       }
@@ -8258,25 +8298,49 @@ function ocNaturalBox(el) {
 }
 function ocGroupBaseRect(guide, groupEl) {
   if (!groupEl) return [0, 0, 0, 0];
+  guide.ocBoxCache ??= /* @__PURE__ */ new Map();
+  const cached = guide.ocBoxCache.get(groupEl);
+  if (cached) return cached;
   if (guide.ocSplitState?.existingEl === groupEl && guide.ocSplitState.baseRect) return guide.ocSplitState.baseRect;
   const p = groupEl.parentElement;
-  if (p?.classList?.contains("grid-view-view")) return ocAe2Rect(p);
+  if (p?.classList?.contains("grid-view-view") && !guide.ocSplitState?.edgeRows?.length) {
+    const pr = ocAe2Rect(p);
+    if (pr[2] > 20 && pr[3] > 20) guide.ocBoxCache.set(groupEl, pr);
+    return pr;
+  }
   const b = ocNaturalBox(groupEl);
-  return [b.left, b.top, b.width, b.height];
+  const out = [b.left, b.top, b.width, b.height];
+  if (out[2] > 20 && out[3] > 20) guide.ocBoxCache.set(groupEl, out);
+  return out;
 }
 function ocPaneBaseRect(guide, paneEl) {
   if (!paneEl) return [0, 0, 0, 0];
+  guide.ocBoxCache ??= /* @__PURE__ */ new Map();
+  const cached = guide.ocBoxCache.get(paneEl);
+  if (cached) return cached;
   if (guide.ocSplitState?.existingEl === paneEl && guide.ocSplitState.baseRect) return guide.ocSplitState.baseRect;
-  if (paneEl.classList?.contains("split-view-view")) return ocAe2Rect(paneEl);
+  if (paneEl.classList?.contains("split-view-view") && !guide.ocSplitState?.edgeRows?.length && !guide.ocSplitState?.existingEl?.contains?.(paneEl)) {
+    const sr = ocAe2Rect(paneEl);
+    if (sr[2] > 10 && sr[3] > 10) guide.ocBoxCache.set(paneEl, sr);
+    return sr;
+  }
   const p = paneEl.parentElement;
-  if (p?.classList?.contains("split-view-view")) return ocAe2Rect(p);
+  if (p?.classList?.contains("split-view-view") && !guide.ocSplitState?.edgeRows?.length && !guide.ocSplitState?.existingEl?.contains?.(p)) {
+    const pr = ocAe2Rect(p);
+    if (pr[2] > 10 && pr[3] > 10) guide.ocBoxCache.set(paneEl, pr);
+    return pr;
+  }
   const b = ocNaturalBox(paneEl);
-  return [b.left, b.top, b.width, b.height];
+  const out = [b.left, b.top, b.width, b.height];
+  if (out[2] > 10 && out[3] > 10) guide.ocBoxCache.set(paneEl, out);
+  return out;
 }
 function ocResetLiveDragSession(guide) {
   guide.ocDragOrigin = void 0;
   guide.ocDragMeta = void 0;
   guide.ocStripCache = /* @__PURE__ */ new Map();
+  guide.ocBoxCache = /* @__PURE__ */ new Map();
+  guide.ocEdgeRowSnap = void 0;
 }
 function ocRecordDragOrigin(guide, ev) {
   if (!guide || !ev) return;
@@ -8728,7 +8792,28 @@ function ocClearSplitPreview(guide, immediate) {
   const st = guide.ocSplitState;
   guide.ocSplitState = void 0;
   if (!st) return;
-  const { existingEl, baseRect, ghostEl } = st;
+  const { existingEl, baseRect, ghostEl, edgeRows } = st;
+  if (edgeRows?.length) {
+    for (const item of edgeRows) {
+      const el = item.el;
+      if (!el) continue;
+      if (el.__ocEdgeTimer) {
+        clearTimeout(el.__ocEdgeTimer);
+        el.__ocEdgeTimer = 0;
+      }
+      if (immediate) {
+        el.classList.remove("oc-ae-edge-row-shift");
+        el.style.transform = "";
+      } else {
+        el.style.transform = "translate3d(0px, 0px, 0px) scale(1, 1)";
+        el.__ocEdgeTimer = setTimeout(() => {
+          el.__ocEdgeTimer = 0;
+          el.classList.remove("oc-ae-edge-row-shift");
+          if (el.style.transform === "translate3d(0px, 0px, 0px) scale(1, 1)") el.style.transform = "";
+        }, 215);
+      }
+    }
+  }
   if (existingEl) {
     if (existingEl.__ocSplitTimer) {
       clearTimeout(existingEl.__ocSplitTimer);
@@ -8766,12 +8851,16 @@ function ocUpdateSplitPreview(guide, liveSplit) {
     if (guide.ocSplitState) ocClearSplitPreview(guide, false);
     return;
   }
+  if (liveSplit.mode === "edge") {
+    ocUpdateEdgeSplitPreview(guide, liveSplit);
+    return;
+  }
   const { kind: splitKind, existingEl, hostEl, baseRect, side, label } = liveSplit;
   if (!existingEl || !baseRect || baseRect[2] < 40 || baseRect[3] < 40) {
     if (guide.ocSplitState) ocClearSplitPreview(guide, false);
     return;
   }
-  if (guide.ocSplitState && guide.ocSplitState.existingEl !== existingEl) {
+  if (guide.ocSplitState && (guide.ocSplitState.mode === "edge" || guide.ocSplitState.existingEl !== existingEl)) {
     ocClearSplitPreview(guide, false);
   }
   const [L, T, W, H] = baseRect;
@@ -8870,7 +8959,146 @@ function ocUpdateSplitPreview(guide, liveSplit) {
   existingEl.style.height = eh + "px";
   existingEl.style.transform = "translate3d(" + ex + "px, " + ey + "px, 0px)";
 }
+function ocCollectWorkAreaRows(guide, a) {
+  if (guide.ocEdgeRowSnap) return guide.ocEdgeRowSnap;
+  const doc = guide.doc ?? globalThis.document;
+  const wb = doc?.querySelector?.(".monaco-workbench");
+  if (!wb) return [];
+  let candidates = [];
+  const rootSv = wb.querySelector(":scope > .monaco-grid-view > .monaco-grid-branch-node > .monaco-split-view2 > .monaco-scrollable-element > .split-view-container, :scope > .monaco-grid-view > .monaco-grid-branch-node > .monaco-split-view2 > .split-view-container");
+  if (rootSv) {
+    candidates = [...rootSv.children].filter((c) => c.classList?.contains("split-view-view") && ocAe2Visible(c));
+  } else {
+    candidates = [...wb.querySelectorAll(".part:not(.titlebar):not(.statusbar):not(.banner), .oc-ae9-edge")].filter(ocAe2Visible);
+  }
+  const out = [];
+  for (const el of candidates) {
+    const b = ocNaturalBox(el);
+    if (b.width < 20 || b.height < 20) continue;
+    if (b.bottom <= a.t + 4 || b.top >= a.b - 4) continue;
+    out.push({ el, box: [b.left, b.top, b.width, b.height] });
+  }
+  guide.ocEdgeRowSnap = out;
+  return out;
+}
+function ocBuildEdgeLiveSplit(guide, side, a, size, label, splitKind) {
+  const W = Math.max(80, a.r - a.l), H = Math.max(60, a.b - a.t);
+  const GAP = 6;
+  let gx = a.l, gy = a.t, gw = W, gh = H;
+  let rx = a.l, ry = a.t, rw = W, rh = H;
+  if (side === "left") {
+    gw = Math.min(Math.max(120, size || 280), Math.floor(W * 0.45));
+    rx = a.l + gw + GAP;
+    rw = Math.max(80, W - gw - GAP);
+  } else if (side === "right") {
+    gw = Math.min(Math.max(120, size || 280), Math.floor(W * 0.45));
+    gx = a.r - gw;
+    rw = Math.max(80, W - gw - GAP);
+  } else if (side === "top") {
+    gh = Math.min(Math.max(90, size || 240), Math.floor(H * 0.45));
+    ry = a.t + gh + GAP;
+    rh = Math.max(60, H - gh - GAP);
+  } else if (side === "bottom") {
+    gh = Math.min(Math.max(90, size || 240), Math.floor(H * 0.45));
+    gy = a.b - gh;
+    rh = Math.max(60, H - gh - GAP);
+  }
+  return { mode: "edge", kind: splitKind || "edge", side, workArea: a, ghostRect: [gx, gy, gw, gh], remRect: [rx, ry, rw, rh], label };
+}
+function ocUpdateEdgeSplitPreview(guide, liveSplit) {
+  const { kind: splitKind, side, workArea: a, ghostRect, remRect, label } = liveSplit;
+  const rows = ocCollectWorkAreaRows(guide, a);
+  const W = Math.max(80, a.r - a.l), H = Math.max(60, a.b - a.t);
+  const [gx, gy, gw, gh] = ghostRect;
+  const [rx, ry, rw, rh] = remRect;
+  if (guide.ocSplitState && guide.ocSplitState.mode !== "edge") {
+    ocClearSplitPreview(guide, false);
+  }
+  let state = guide.ocSplitState;
+  const doc = guide.doc ?? globalThis.document;
+  if (!state) {
+    const hostRoot = ocEnsureOverlayHost(guide, doc);
+    const ghostEl = doc.createElement("div");
+    ghostEl.className = "oc-ae-split-ghost " + (splitKind === "edge" ? "oc-edge-kind" : "");
+    const meta = ocDragVisualMeta(guide);
+    if (splitKind === "edge") {
+      const tabsRow = doc.createElement("div");
+      tabsRow.className = "oc-ae-split-ghost-edge-tabs";
+      const tabBtn = doc.createElement("div");
+      tabBtn.className = "oc-dock-host-tab active";
+      tabBtn.appendChild(ocAe14IconEl(doc, meta.icon));
+      tabsRow.appendChild(tabBtn);
+      ghostEl.appendChild(tabsRow);
+      const head = doc.createElement("div");
+      head.className = "oc-ae-split-ghost-head";
+      const ht = doc.createElement("span");
+      ht.textContent = meta.title;
+      head.appendChild(ht);
+      ghostEl.appendChild(head);
+    } else {
+      const head = doc.createElement("div");
+      head.className = "oc-ae-split-ghost-head";
+      const gt = doc.createElement("div");
+      gt.className = "oc-ae-split-ghost-tab";
+      gt.appendChild(ocAe14IconEl(doc, meta.icon));
+      const ht = doc.createElement("span");
+      ht.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+      ht.textContent = meta.title;
+      gt.appendChild(ht);
+      head.appendChild(gt);
+      ghostEl.appendChild(head);
+    }
+    const body = doc.createElement("div");
+    body.className = "oc-ae-split-ghost-body";
+    const badge = doc.createElement("div");
+    badge.className = "oc-ae-split-ghost-badge";
+    badge.appendChild(ocAe14IconEl(doc, meta.icon));
+    const bt = doc.createElement("span");
+    bt.textContent = meta.title;
+    badge.appendChild(bt);
+    const sub = doc.createElement("div");
+    sub.className = "oc-ae-split-ghost-sub";
+    sub.textContent = label || "";
+    body.appendChild(badge);
+    body.appendChild(sub);
+    ghostEl.appendChild(body);
+    Object.assign(ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px" });
+    hostRoot?.appendChild(ghostEl);
+    for (const item of rows) {
+      if (item.el.__ocEdgeTimer) {
+        clearTimeout(item.el.__ocEdgeTimer);
+        item.el.__ocEdgeTimer = 0;
+      }
+      item.el.style.transform = "translate3d(0px, 0px, 0px) scale(1, 1)";
+    }
+    void ghostEl.offsetWidth;
+    ghostEl.classList.add("visible");
+    state = { mode: "edge", splitKind, side, ghostEl, subEl: sub, edgeRows: rows };
+    guide.ocSplitState = state;
+  } else {
+    state.side = side;
+    if (state.subEl) state.subEl.textContent = label || "";
+    Object.assign(state.ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px" });
+  }
+  const sx = rw / W, sy = rh / H;
+  for (const item of rows) {
+    const [x0, y0] = item.box;
+    const nx = rx + (x0 - a.l) * sx;
+    const ny = ry + (y0 - a.t) * sy;
+    item.el.classList.add("oc-ae-edge-row-shift");
+    item.el.style.transform = "translate3d(" + (nx - x0).toFixed(1) + "px, " + (ny - y0).toFixed(1) + "px, 0px) scale(" + sx.toFixed(4) + ", " + sy.toFixed(4) + ")";
+  }
+}
 function ocUpdateLiveDragVisuals(guide, target, pt) {
+  try {
+    const doc = guide?.doc;
+    if (doc) {
+      for (const el of doc.querySelectorAll(".drop-target-left, .drop-target-right")) {
+        el.classList.remove("drop-target-left", "drop-target-right");
+      }
+    }
+  } catch {
+  }
   const liveStrip = target?.liveStrip;
   const liveSplit = target?.liveSplit;
   ocUpdateStripPreview(guide, liveStrip, pt);

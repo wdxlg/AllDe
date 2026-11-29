@@ -580,7 +580,7 @@ var registry2 = Registry.as(Extensions4.Configuration);
       },
       "workbench.panel.showLabels": {
         "type": "boolean",
-        "default": true,
+        "default": false,
         "description": localize(7091, null)
       },
       "workbench.panel.defaultLocation": {
