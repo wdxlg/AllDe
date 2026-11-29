@@ -101,13 +101,13 @@ var ChatWidgetService = class extends Disposable {
         return pane2 instanceof ChatEditor ? pane2.widget : void 0;
       }
     }
-    if (typeof target === "undefined" || options3?.revealIfOpened) {
+    if (typeof target === "undefined" || target === ChatViewPaneTarget && options3?.revealIfOpened) {
       const alreadyOpenWidget = await this.revealSessionIfAlreadyOpen(sessionResource, options3, target === ChatViewPaneTarget);
       if (alreadyOpenWidget) {
         this.logService.trace(`[ChatWidgetService] openSession done total=${Date.now() - t0}ms uri=${sessionResource.toString()} path=reveal`);
         return alreadyOpenWidget;
       }
-    } else if (target !== ChatViewPaneTarget) {
+    } else if (target !== ChatViewPaneTarget && !options3?.revealIfOpened) {
       await this.prepareSessionForMove(sessionResource, target);
     }
     if (target === ChatViewPaneTarget || typeof target === "undefined") {

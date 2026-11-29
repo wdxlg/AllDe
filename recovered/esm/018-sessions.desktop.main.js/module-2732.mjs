@@ -107,7 +107,7 @@ var ChatViewTitleControl = class extends Disposable {
     // OpenCode: 在对话内中键点击对话标题区域时，打开或跳转到对应的对话页面（编辑器标签）
     this._register(addDisposableListener(this.titleContainer, EventType.MOUSE_DOWN, (e4) => {
       if (e4.button === 1 && this.model?.sessionResource && !e4.target?.closest?.(".chat-view-title-actions-toolbar") && !(e4.target?.closest?.(".action-item") && !e4.target?.closest?.(".chat-view-title-action-item"))) {
-        EventHelper.stop(e4, true);
+        e4.preventDefault();
       }
     }, true));
     this._register(addDisposableListener(this.titleContainer, EventType.AUXCLICK, (e4) => {
