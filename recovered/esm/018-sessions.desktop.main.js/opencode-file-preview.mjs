@@ -15,6 +15,7 @@ import { mainWindow } from "./module-0002.mjs";
 import { getActiveWindow } from "./module-0075.mjs";
 import { renderMarkdown } from "./module-0468.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
+import { INotificationService } from "./module-0336.mjs";
 import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0872.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 
@@ -54,7 +55,7 @@ function ocFpDir(uri) { const p = uri.path; return uri.with({ path: p.slice(0, p
 function ocFpPdfjsDir() { return URI.joinPath(FileAccess.asFileUri(""), "..", "extensions", "opencode", "media", "pdfjs"); }
 function ocFpEsc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
 
-// hark-fp-zindex: 预览层 2540，低于通知(2545)、快速选择(2550)、对话框(2575)、右键菜单(2600)，不会挡住确认弹窗
+// 预览层 z-index 2540：低于通知(2545)、快速选择(2550)、对话框(2575)、右键菜单(2600)，不会挡住确认弹窗
 function ocFpEnsureStyle(doc) {
   if (doc.getElementById("oc-fp-style")) return;
   const st = doc.createElement("style");
@@ -63,6 +64,12 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-backdrop{position:fixed;inset:0;z-index:2540;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:oc-fp-in .14s ease-out}
 .oc-fp-panel{position:relative;display:flex;flex-direction:column;width:min(1100px,86vw);height:min(820px,84vh);border-radius:10px;overflow:hidden;background:var(--vscode-editor-background,#1e1e1e);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.3));box-shadow:0 18px 60px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.35)}
 .oc-fp-panel.oc-fp-media{width:auto;height:auto;max-width:90vw;max-height:88vh;min-width:240px}
+.oc-fp-panel.oc-fp-fit{width:auto;height:auto;min-width:420px;max-width:min(1100px,86vw);max-height:84vh}
+.oc-fp-panel.oc-fp-fit .oc-fp-body{overflow:auto}
+.oc-fp-panel.oc-fp-audio{width:min(460px,86vw);height:auto}
+.oc-fp-panel.oc-fp-audio .oc-fp-body{padding:18px 16px;overflow:hidden}
+.oc-fp-body audio{display:block;width:100%}
+.oc-fp-body video.oc-fp-video{display:block;max-width:90vw;max-height:calc(88vh - 34px);background:#000}
 .oc-fp-head{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--vscode-widget-border,rgba(128,128,128,.22))}
 .oc-fp-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .oc-fp-hint{flex:none;color:var(--vscode-descriptionForeground);font-size:11px}
@@ -88,6 +95,7 @@ function ocFpClose() {
   ocFpCurrent = null;
   if (!cur) return;
   try { cur.webview?.dispose(); } catch {}
+  for (const u of cur.urls || []) { try { URL.revokeObjectURL(u); } catch {} }
   try { cur.win.removeEventListener("keydown", cur.onKey, true); } catch {}
   cur.root.remove();
 }
@@ -137,17 +145,47 @@ function ocFpMountWebview(webviewService, body, uri, html, title, win) {
   return webview;
 }
 
+var OC_FP_BINARY = /\.(zip|7z|rar|gz|tgz|bz2|xz|tar|zst|exe|dll|bin|iso|img|dmg|msi|msix|appx|class|jar|war|so|dylib|o|obj|lib|a|pdb|node|wasm|woff2?|ttf|otf|eot|docx?|xlsx?|pptx?|odt|ods|odp|psd|ai|sketch|fig|blend|fbx|glb|gltf|unitypackage|sqlite|db|mdb|pak|dat)$/i;
+
+function ocFpIsBinary(bytes) {
+  const n = Math.min(bytes.length, 8192);
+  for (let i = 0; i < n; i++) if (bytes[i] === 0) return true;
+  return false;
+}
+
+// 先判断能不能预览、用哪种方式，再建预览层；真的预览不了就只弹 OpenCode 提示
 async function ocShowFilePreview(accessor, arg) {
   const uri = ocFpToUri(arg);
   if (!uri) return false;
   const fileService = accessor.get(IFileService);
   const webviewService = accessor.get(IWebviewService);
-  const commandService = accessor.get(ICommandService);
+  const notificationService = accessor.get(INotificationService);
+  const name = ocFpBase(uri);
+  const p = uri.path;
+  const cantPreview = (why) => { try { notificationService.info(`「${name}」${why || "无法预览"}。中键点文件可在编辑器中打开。`); } catch {} return true; };
+  let kind, data = null, stat = null;
+  try {
+    if (OC_FP_IMAGE.test(p) && uri.scheme === "file") kind = "image";
+    else if (OC_FP_HTML.test(p)) kind = "html";
+    else if (OC_FP_VIDEO.test(p)) kind = "video";
+    else if (OC_FP_AUDIO.test(p)) kind = "audio";
+    else if (OC_FP_PDF.test(p)) kind = "pdf";
+    else if (OC_FP_IMAGE.test(p)) kind = "image-webview";
+    else if (OC_FP_BINARY.test(p)) return cantPreview("不是能预览的文件类型");
+    else {
+      stat = await fileService.stat(uri);
+      if (stat.isDirectory) return false;
+      data = await fileService.readFile(uri, { length: OC_FP_TEXT_LIMIT });
+      if (ocFpIsBinary(data.value.buffer)) return cantPreview("不是文本文件，无法预览");
+      kind = OC_FP_MD.test(p) ? "md" : "text";
+    }
+  } catch (err) {
+    return cantPreview("打不开（" + (err?.message || String(err)) + "）");
+  }
   ocFpClose();
   const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
   const doc = win.document;
   ocFpEnsureStyle(doc);
-  const name = ocFpBase(uri);
   const root = doc.createElement("div");
   root.className = "oc-fp-backdrop";
   root.setAttribute("role", "dialog");
@@ -175,41 +213,63 @@ async function ocShowFilePreview(accessor, arg) {
   body.className = "oc-fp-body";
   panel.append(head, body);
   root.append(panel);
-  const cur = { root, win, webview: null, onKey: null };
+  const cur = { root, win, webview: null, onKey: null, urls: [] };
   cur.onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ocFpClose(); } };
   win.addEventListener("keydown", cur.onKey, true);
-  // 只有按在空白处（遮罩本身）才关闭；在面板里拖选文字后松开不算
   let downOnBackdrop = false;
   root.addEventListener("mousedown", (e) => { downOnBackdrop = e.target === root; });
   root.addEventListener("click", (e) => { if (e.target === root && downOnBackdrop) ocFpClose(); });
   close.addEventListener("click", () => ocFpClose());
-  // hark-collab-files2: 放进 .monaco-workbench 里，主题颜色变量才生效（标题文字等）
+  // 放进 .monaco-workbench 里，主题颜色变量才生效（标题文字等）
   (doc.querySelector(".monaco-workbench") || doc.body).append(root);
   ocFpCurrent = cur;
   close.focus();
   const msg = (text) => { body.replaceChildren(); const m = doc.createElement("div"); m.className = "oc-fp-msg"; m.textContent = text; body.append(m); };
+  const blobOf = async (mime) => { const d = await fileService.readFile(uri); const u = URL.createObjectURL(new Blob([d.value.buffer], { type: mime })); cur.urls.push(u); return u; };
+  const ext = p.slice(p.lastIndexOf(".") + 1).toLowerCase();
   try {
-    const p = uri.path;
-    if (OC_FP_IMAGE.test(p) && uri.scheme === "file") {
-      // 图片：直接读成 blob 显示，面板按图片大小收缩
-      const data = await fileService.readFile(uri);
+    if (kind === "image") {
+      panel.classList.add("oc-fp-media");
+      const mime = ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : ext === "svg" ? "image/svg+xml" : "image/" + ext;
+      const src = await blobOf(mime);
       if (ocFpCurrent !== cur) return true;
-      const ext = p.slice(p.lastIndexOf(".") + 1).toLowerCase();
-      const mime = ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : "image/" + ext;
-      const blobUrl = URL.createObjectURL(new Blob([data.value.buffer], { type: mime }));
       const img = doc.createElement("img");
       img.className = "oc-fp-img";
       img.alt = name;
-      img.onerror = () => { URL.revokeObjectURL(blobUrl); cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, "image"), name, win); };
-      img.src = blobUrl;
-      panel.classList.add("oc-fp-media");
+      img.onerror = () => { panel.classList.remove("oc-fp-media"); body.replaceChildren(); cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, "image"), name, win); };
+      img.src = src;
       body.append(img);
       return true;
     }
-    if (OC_FP_HTML.test(p)) {
-      const data = await fileService.readFile(uri);
+    if (kind === "video") {
+      panel.classList.add("oc-fp-media");
+      const src = await blobOf(ext === "webm" ? "video/webm" : ext === "ogv" ? "video/ogg" : ext === "mov" ? "video/quicktime" : "video/mp4");
       if (ocFpCurrent !== cur) return true;
-      let html = data.value.toString();
+      const v = doc.createElement("video");
+      v.className = "oc-fp-video";
+      v.controls = true;
+      v.autoplay = true;
+      v.onerror = () => { msg("这个视频的编码这里放不了。中键点文件可在编辑器中打开。"); };
+      v.src = src;
+      body.append(v);
+      return true;
+    }
+    if (kind === "audio") {
+      panel.classList.add("oc-fp-audio");
+      const src = await blobOf(ext === "mp3" ? "audio/mpeg" : ext === "wav" ? "audio/wav" : ext === "m4a" || ext === "aac" ? "audio/mp4" : ext === "flac" ? "audio/flac" : "audio/ogg");
+      if (ocFpCurrent !== cur) return true;
+      const a = doc.createElement("audio");
+      a.controls = true;
+      a.autoplay = true;
+      a.onerror = () => { msg("这个音频的格式这里放不了。中键点文件可在编辑器中打开。"); };
+      a.src = src;
+      body.append(a);
+      return true;
+    }
+    if (kind === "html") {
+      const d = await fileService.readFile(uri);
+      if (ocFpCurrent !== cur) return true;
+      let html = d.value.toString();
       const baseHref = asWebviewUri(ocFpDir(uri)).toString(true);
       const baseTag = `<base href="${ocFpEsc(baseHref.endsWith("/") ? baseHref : baseHref + "/")}">`;
       if (/\.svg$/i.test(p)) html = `<!doctype html><html><head>${baseTag}<style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center}svg{max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
@@ -218,22 +278,16 @@ async function ocShowFilePreview(accessor, arg) {
       cur.webview = ocFpMountWebview(webviewService, body, uri, html, name, win);
       return true;
     }
-    if (OC_FP_VIDEO.test(p) || OC_FP_AUDIO.test(p) || OC_FP_PDF.test(p) || OC_FP_IMAGE.test(p)) {
-      const kind = OC_FP_VIDEO.test(p) ? "video" : OC_FP_AUDIO.test(p) ? "audio" : OC_FP_PDF.test(p) ? "pdf" : "image";
-      cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, kind), name, win);
+    if (kind === "pdf" || kind === "image-webview") {
+      cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, kind === "pdf" ? "pdf" : "image"), name, win);
       return true;
     }
-    const stat = await fileService.stat(uri);
-    if (ocFpCurrent !== cur) return true;
-    if (stat.isDirectory) { ocFpClose(); return false; }
-    const data = await fileService.readFile(uri, { length: OC_FP_TEXT_LIMIT });
-    if (ocFpCurrent !== cur) return true;
-    const bytes = data.value.buffer;
-    const probe = bytes.subarray(0, Math.min(bytes.length, 8192));
-    if (probe.includes(0)) { msg("这个文件不是文本，没法在这里预览。中键点文件可在编辑器中打开。"); return true; }
+    // text / markdown: 面板按内容大小来，最大不超过屏幕
+    panel.classList.add("oc-fp-fit");
     const text = data.value.toString();
-    const truncated = stat.size > OC_FP_TEXT_LIMIT;
-    if (OC_FP_MD.test(p)) {
+    const truncated = stat && stat.size > OC_FP_TEXT_LIMIT;
+    if (!text.length) { msg("（空文件）"); return true; }
+    if (kind === "md") {
       try {
         const r = renderMarkdown({ value: text, isTrusted: false, supportHtml: false, supportThemeIcons: false });
         const wrap = doc.createElement("div");
