@@ -81,7 +81,8 @@
     "onCommand:opencode.work.open",
     "onCommand:opencode.automations.open",
     "onCommand:opencode.workflows.open",
-    "onCommand:opencode.manageThemes"
+    "onCommand:opencode.manageThemes",
+    "onCommand:opencode.selectDataStoragePath"
   ],
   "contributes": {
     "icons": {
@@ -427,6 +428,10 @@
         "title": "配置主题（Arena / Facet 调色板与图标主题）",
         "category": "OpenCode",
         "icon": "$(symbol-color)"
+      },
+      {
+        "command": "opencode.selectDataStoragePath",
+        "title": "OpenCode: 选择数据存储位置（迁移对话与设置）…"
       }
     ],
     "menus": {
@@ -1960,6 +1965,15 @@
           "maximum": 1200,
           "order": 934,
           "markdownDescription": "**悬浮球** · 对话面板高度（像素，360–1200）。"
+        },
+        "opencode.data.storagePath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "order": 1,
+          "title": "数据存储路径",
+          "description": "OpenCode 全局统一数据存储根目录（含全部历史对话、设置、模型密钥、扩展、Bridge 规则记忆与语音模型；跨版本、跨安装目录共用）。留空默认放在 C 盘 %LOCALAPPDATA%\\OpenCode\\Data；修改路径后自动将全部数据迁移至新位置并删除旧位置残留。",
+          "markdownDescription": "OpenCode **全局统一数据存储根目录**（包含全部历史对话、设置、模型密钥、已安装扩展、Bridge 规则记忆与语音模型；跨版本升级或移动软件目录均自动保留）。\n\n- 留空时默认存放在 C 盘：`%LOCALAPPDATA%\\OpenCode\\Data`\n- 修改为其他文件夹路径（或点击 **[浏览选择文件夹…](command:opencode.selectDataStoragePath)**）后，OpenCode 会自动将全部现有数据跟着搬迁过去，并彻底删除旧位置残留。"
         }
       }
     },
