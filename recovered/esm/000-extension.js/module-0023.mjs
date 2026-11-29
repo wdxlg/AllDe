@@ -204,7 +204,7 @@ async function activate(context) {
     vscode22.commands.registerCommand("opencode.manageCommands", () => manageOpenCodeCommands(context)),
     vscode22.commands.registerCommand("opencode.manageSkills", () => manageOpenCodeSkills(context)),
     vscode22.commands.registerCommand("opencode.managePlugins", () => manageOpenCodePlugins(context)),
-    vscode22.commands.registerCommand("opencode.manageThemes", () => manageOpenCodeThemes(context)),
+    vscode22.commands.registerCommand("opencode.manageThemes", (tab) => manageOpenCodeThemes(context, typeof tab === "string" ? tab : void 0)),
     vscode22.commands.registerCommand("opencode.openMarket", (tab, opts) => manageOpenCodeMarket(context, typeof tab === "string" ? tab : void 0, opts && typeof opts === "object" ? opts : void 0)),
     // OpenCode memory-step01: 记忆库窗口
     vscode22.commands.registerCommand("opencode.openMemory", () => manageOpenCodeMemory(context)),

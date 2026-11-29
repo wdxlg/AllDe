@@ -339,7 +339,7 @@ var ConfigureThemesAction = class _ConfigureThemesAction extends Action2 {
   constructor() {
     super({
       id: _ConfigureThemesAction.ID,
-      title: { value: "外观与主题…", original: "Configure Themes..." },
+      title: { value: "配置主题…", original: "Configure Themes..." },
       icon: Codicon.symbolColor ?? Codicon.colorMode ?? Codicon.paintcan ?? Codicon.settingsCompact,
       f1: true,
       category: CHAT_CATEGORY,

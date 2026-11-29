@@ -396,16 +396,14 @@ registerAction2(class extends Action2 {
         return localize(21412, null);
     }
   }
-  async run(accessor, opts) {
-    if (!(opts && typeof opts === "object" && opts.quickPick === true)) {
-      try {
-        const commandService = accessor.get(ICommandService);
-        if (CommandsRegistry.getCommand("opencode.manageThemes")) {
-          await commandService.executeCommand("opencode.manageThemes");
-          return;
-        }
-      } catch {}
-    }
+  async run(accessor) {
+    try {
+      const commandService = accessor.get(ICommandService);
+      if (CommandsRegistry.getCommand("opencode.manageThemes")) {
+        await commandService.executeCommand("opencode.manageThemes");
+        return;
+      }
+    } catch {}
     return this.runQuickPick(accessor);
   }
   async runQuickPick(accessor) {
@@ -467,6 +465,13 @@ registerAction2(class extends Action2 {
     });
   }
   async run(accessor) {
+    try {
+      const commandService = accessor.get(ICommandService);
+      if (CommandsRegistry.getCommand("opencode.manageThemes")) {
+        await commandService.executeCommand("opencode.manageThemes", "settings");
+        return;
+      }
+    } catch {}
     const themeService = accessor.get(IWorkbenchThemeService);
     const options3 = {
       installMessage: localize(21384, null),
@@ -498,6 +503,13 @@ registerAction2(class extends Action2 {
     });
   }
   async run(accessor) {
+    try {
+      const commandService = accessor.get(ICommandService);
+      if (CommandsRegistry.getCommand("opencode.manageThemes")) {
+        await commandService.executeCommand("opencode.manageThemes", "settings");
+        return;
+      }
+    } catch {}
     const themeService = accessor.get(IWorkbenchThemeService);
     const options3 = {
       installMessage: localize(21386, null),
@@ -528,6 +540,13 @@ registerAction2(class extends Action2 {
     });
   }
   async run(accessor) {
+    try {
+      const commandService = accessor.get(ICommandService);
+      if (CommandsRegistry.getCommand("opencode.manageThemes")) {
+        await commandService.executeCommand("opencode.manageThemes");
+        return;
+      }
+    } catch {}
     const themeService = accessor.get(IWorkbenchThemeService);
     const quickInputService = accessor.get(IQuickInputService);
     const configurationService = accessor.get(IConfigurationService);
@@ -778,6 +797,13 @@ registerAction2(class extends Action2 {
     });
   }
   async run(accessor) {
+    try {
+      const commandService = accessor.get(ICommandService);
+      if (CommandsRegistry.getCommand("opencode.openMarket")) {
+        await commandService.executeCommand("opencode.openMarket", "theme");
+        return;
+      }
+    } catch {}
     const marketplaceTag = "category:themes";
     const themeService = accessor.get(IWorkbenchThemeService);
     const extensionGalleryService = accessor.get(IExtensionGalleryService);
@@ -940,40 +966,20 @@ var OC_THEME_HELPER_CMDS = (() => {
 var ThemesSubMenu = new MenuId("ThemesSubMenu");
 
 MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
-  title: localize(21399, null),
-  submenu: ThemesSubMenu,
+  command: {
+    id: SelectColorThemeCommandId,
+    title: localize(21399, null)
+  },
   group: "2_configuration",
   order: 7
 });
 
 MenuRegistry.appendMenuItem(MenuId.MenubarPreferencesMenu, {
-  title: localize(21389, null),
-  submenu: ThemesSubMenu,
-  group: "2_configuration",
-  order: 7
-});
-
-MenuRegistry.appendMenuItem(ThemesSubMenu, {
   command: {
     id: SelectColorThemeCommandId,
-    title: localize(21398, null)
+    title: localize(21389, null)
   },
-  order: 1
-});
-
-MenuRegistry.appendMenuItem(ThemesSubMenu, {
-  command: {
-    id: SelectFileIconThemeCommandId,
-    title: localize(21406, null)
-  },
-  order: 2
-});
-
-MenuRegistry.appendMenuItem(ThemesSubMenu, {
-  command: {
-    id: SelectProductIconThemeCommandId,
-    title: localize(21409, null)
-  },
-  order: 3
+  group: "2_configuration",
+  order: 7
 });
 export { findBuiltInThemes, configurationEntry, isItem, toEntry, toEntries, manageExtensionIcon2, MarketplaceThemesPicker, InstalledThemesPicker, SelectColorThemeCommandId, SelectFileIconThemeCommandId, SelectProductIconThemeCommandId, defaultThemeDescriptions, configureButton, toggleLightDarkThemesCommandId, browseColorThemesInMarketplaceCommandId, ThemesSubMenu };
