@@ -3433,11 +3433,29 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
     const side = ocAe2Side(baseR, x, y);
     return guide.ocGroupTarget(group, groupEl, side, baseR);
   }
-  // 7. 侧栏/面板/右侧栏里的某个视图（四边实时无损分屏预览）
+  // 7. 侧栏/面板/右侧栏里的某个视图（四边实时无损分屏预览；侧栏左/右边缘停靠则新建平级侧栏）
   const partEl = hit.closest(".part.sidebar, .part.panel, .part.auxiliarybar");
   if (partEl) {
     const location = guide.partLocation(partEl);
     if (location === void 0) return void 0;
+    if ((location === 0 || location === 2) && ocAe9Allowed(guide, kind, id)) {
+      const pr0 = partEl.getBoundingClientRect();
+      if (pr0.width >= 96 && y >= pr0.top + 36 && y <= pr0.bottom) {
+        const nearL = x >= pr0.left && x - pr0.left <= 18;
+        const nearR = x <= pr0.right && pr0.right - x <= 18;
+        if (nearL || nearR) {
+          const partId0 = location === 0 ? "workbench.parts.sidebar" : "workbench.parts.auxiliarybar";
+          const anchorView0 = ocPartGridView(guide.layoutService, partId0);
+          const edEl0 = wb.querySelector(".part.editor");
+          const edR0 = edEl0 ? edEl0.getBoundingClientRect() : null;
+          const midX0 = edR0 && edR0.width > 0 ? (edR0.left + edR0.right) / 2 : (a.l + a.r) / 2;
+          const barSide0 = (pr0.left + pr0.right) / 2 <= midX0 ? "left" : "right";
+          if (anchorView0) {
+            return ocBuildSidebarSideColTarget(guide, pr0, barSide0, anchorView0, nearR);
+          }
+        }
+      }
+    }
     const vc = ocAe2ContainerOf(guide, location);
     let info = ocAe2PaneView(hit, partEl);
     const partRect = ocAe2Rect(partEl);
@@ -6532,7 +6550,7 @@ function ocAe9EndDrag(guide) {
 function ocAe9Same(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.type === b.type && a.side === b.side && a.label === b.label && a.location === b.location && a.index === b.index && a.slot === b.slot && a.noop === b.noop && a.group === b.group && a.zone === b.zone && a.cell === b.cell && a.beforeViewId === b.beforeViewId && Boolean(a.liveStrip) === Boolean(b.liveStrip) && Boolean(a.liveSplit) === Boolean(b.liveSplit) && a.liveSplit?.side === b.liveSplit?.side && a.liveSplit?.mode === b.liveSplit?.mode && String(a.rect) === String(b.rect);
+  return a.type === b.type && a.side === b.side && a.label === b.label && a.location === b.location && a.index === b.index && a.slot === b.slot && a.noop === b.noop && a.group === b.group && a.zone === b.zone && a.cell === b.cell && a.beforeViewId === b.beforeViewId && Boolean(a.liveStrip) === Boolean(b.liveStrip) && a.anchorView === b.anchorView && a.anchorAfter === b.anchorAfter && Boolean(a.liveSplit) === Boolean(b.liveSplit) && a.liveSplit?.side === b.liveSplit?.side && a.liveSplit?.mode === b.liveSplit?.mode && String(a.rect) === String(b.rect);
 }
 function ocAe9Compute(guide, pt) {
   const perf = guide.ocAe9Perf ??= { ev: 0, n: 0, sum: 0, max: 0 };
@@ -6740,23 +6758,42 @@ function ocAe14MakeCell(guide, side, horiz) {
   cell.id = ++OC_AE14_SEQ;
   cell.side = side;
   cell.head = cell.title;
+  cell.snapHidden = false;
   cell.el.dataset.ocAe14Cell = String(cell.id);
   cell.view = {
     element: cell.el,
-    minimumWidth: horiz ? 120 : 0,
+    minimumWidth: horiz ? 170 : 0,
     maximumWidth: Number.POSITIVE_INFINITY,
     minimumHeight: horiz ? 0 : 80,
     maximumHeight: Number.POSITIVE_INFINITY,
     onDidChange: () => ({ dispose() {
     } }),
-    priority: 0,
-    snap: false,
+    priority: 1 /* Low */,
+    snap: true,
     layout(w, h) {
       cell.el.style.width = w + "px";
       cell.el.style.height = h + "px";
-      ocDockHostLayout(cell, w, h);
+      if (!cell.snapHidden && w > 0 && h > 0) {
+        ocDockHostLayout(cell, w, h);
+      }
     },
-    setVisible() {
+    setVisible(visible) {
+      const vis = visible !== false;
+      cell.snapHidden = !vis;
+      cell.el.style.display = vis ? "" : "none";
+      if (vis) {
+        const r = cell.el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) ocDockHostLayout(cell, r.width, r.height);
+        setTimeout(() => {
+          const r2 = cell.el.getBoundingClientRect();
+          if (r2.width > 0 && r2.height > 0) ocDockHostLayout(cell, r2.width, r2.height);
+          else cell.active?.layoutPane?.();
+        }, 0);
+      }
+      try {
+        globalThis.__ocScheduleCollapsedSeamSync?.();
+      } catch {
+      }
     },
     toJSON() {
       return { type: "oc-ae9-edge" };
@@ -6764,7 +6801,7 @@ function ocAe14MakeCell(guide, side, horiz) {
   };
   return cell;
 }
-function ocAe9Dock(guide, containerId, side, size, borrow, sideW0, into, at) {
+function ocAe9Dock(guide, containerId, side, size, borrow, sideW0, into, at, anchorView, anchorAfter) {
   const vds = guide.viewDescriptorService, ls = guide.layoutService;
   const vc = vds.getViewContainerById(containerId);
   const grid = ls.workbenchGrid;
@@ -6775,7 +6812,15 @@ function ocAe9Dock(guide, containerId, side, size, borrow, sideW0, into, at) {
     ocSetContainerPaged(containerId, false, guide.viewsService);
     return false;
   }
-  if (into) side = into.side;
+  if (into) {
+    side = into.side;
+    if (into.snapHidden) {
+      try {
+        grid.setViewVisible(into.view, true);
+      } catch {
+      }
+    }
+  }
   const horiz = side === "left" || side === "right";
   const cell = into ?? ocAe14MakeCell(guide, side, horiz);
   const ph = into ? void 0 : ocAe5PanelHeight(ls);
@@ -6783,8 +6828,22 @@ function ocAe9Dock(guide, containerId, side, size, borrow, sideW0, into, at) {
   const sideW = sideW0 ?? ocAe9SideWidths(ls);
   if (!into) {
     try {
-      const path = side === "left" ? [m, 0] : side === "right" ? [m, -1] : side === "top" ? [m] : [m + 1];
-      grid.addViewAt(cell.view, Math.max(horiz ? 120 : 80, size || (horiz ? 300 : 250)), path);
+      const initSize = Math.max(horiz ? 170 : 80, size || (horiz ? 280 : 250));
+      let placed = false;
+      if (horiz && anchorView && anchorView !== cell.view) {
+        try {
+          const aLoc = grid.getViewLocation(anchorView);
+          if (aLoc?.length) {
+            grid.addView(cell.view, initSize, anchorView, anchorAfter ? 3 /* Right */ : 2 /* Left */);
+            placed = true;
+          }
+        } catch {
+        }
+      }
+      if (!placed) {
+        const path = side === "left" ? [m, 0] : side === "right" ? [m, -1] : side === "top" ? [m] : [m + 1];
+        grid.addViewAt(cell.view, initSize, path);
+      }
     } catch (error) {
       guide.logService?.error?.("[OpenCode] ae9 grid add failed", error);
       ocDockHostDispose(cell);
@@ -6838,14 +6897,34 @@ function ocAe14Target(guide, e, t, cellsOnly) {
   if (cellsOnly) return ocAe14CellTarget(guide, kind, id, x, y);
   return ocAe14PartContentTarget(guide, kind, id, x, y);
 }
+function ocBuildSidebarSideColTarget(guide, barRect, barSide, anchorView, onRightEdge) {
+  const pw = Math.round(Math.min(140, Math.max(64, barRect.width * 0.45)));
+  const px = onRightEdge ? Math.round(barRect.right - pw) : Math.round(barRect.left);
+  const rect = [px, Math.round(barRect.top), pw, Math.round(barRect.height)];
+  const a = guide.ocAe9WA;
+  const W = a ? a.r - a.l : 1200;
+  const size = Math.round(Math.min(280, Math.max(180, W * 0.22)));
+  const label = onRightEdge ? "\u5728\u6B64\u4FA7\u680F\u53F3\u4FA7\u65B0\u5EFA\u4FA7\u680F" : "\u5728\u6B64\u4FA7\u680F\u5DE6\u4FA7\u65B0\u5EFA\u4FA7\u680F";
+  return { type: "ae9-edge-col", side: barSide, anchorView, anchorAfter: onRightEdge, size, rect, label };
+}
 function ocAe14CellTarget(guide, kind, id, x, y) {
   const cells = new Set();
-  for (const r of OC_AE9_EDGES.values()) if (r.cell?.items?.length) cells.add(r.cell);
+  for (const r of OC_AE9_EDGES.values()) if (r.cell?.items?.length && !r.cell.snapHidden) cells.add(r.cell);
   for (const cell of cells) {
     const r = cell.el.getBoundingClientRect();
     if (!(r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) continue;
+    const owns = ocAe14Owns(guide, cell, kind, id);
+    const allowed = ocAe9Allowed(guide, kind, id);
+    if (allowed && (cell.side === "left" || cell.side === "right") && r.width >= 96 && y >= r.top + 36) {
+      const nearL = x - r.left <= 18;
+      const nearR = r.right - x <= 18;
+      const soloSelf = owns && cell.items.length <= 1;
+      if ((nearL || nearR) && !soloSelf) {
+        return ocBuildSidebarSideColTarget(guide, r, cell.side, cell.view, nearR);
+      }
+    }
     // 格子里的东西绝不交给 VS Code 自己的放下（它会把视图合并进格子里那个窗口）
-    if (ocAe14Owns(guide, cell, kind, id) || !ocAe9Allowed(guide, kind, id)) return { type: "ae14-noop", cell: cell.id };
+    if (owns || !allowed) return { type: "ae14-noop", cell: cell.id };
     return { type: "ae14-cell", side: cell.side, cell: cell.id, rect: [r.left, r.top, r.width, r.height], label: "\u4F5C\u4E3A\u5355\u72EC\u4E00\u4E2A\u56FE\u6807\u653E\u8FDB\u8FD9\u91CC" };
   }
   return void 0;
@@ -6891,10 +6970,19 @@ function ocAe14CellById(n) {
 }
 
 function ocAe9SideWidths(ls) {
-  const out = {};
+  const out = { __cells: /* @__PURE__ */ new Map() };
   for (const p of ["workbench.parts.sidebar", "workbench.parts.auxiliarybar"]) {
     try {
       if (ls.isVisible?.(p)) out[p] = ls.getSize?.(p)?.width;
+    } catch {
+    }
+  }
+  for (const r of OC_AE9_EDGES.values()) {
+    const c = r.cell;
+    if (!c || c.snapHidden || (c.side !== "left" && c.side !== "right") || out.__cells.has(c)) continue;
+    try {
+      const cw = ls.workbenchGrid?.getViewSize?.(c.view)?.width;
+      if (cw >= 120) out.__cells.set(c, cw);
     } catch {
     }
   }
@@ -6904,6 +6992,7 @@ function ocAe9FixSizes(guide, sideW, rec, w, h) {
   const ls = guide.layoutService;
   const fix = () => {
     for (const [p, sw] of Object.entries(sideW ?? {})) {
+      if (p === "__cells") continue;
       try {
         if (!(sw >= 120) || !ls.isVisible?.(p)) continue;
         const sz = ls.getSize?.(p);
@@ -6911,7 +7000,17 @@ function ocAe9FixSizes(guide, sideW, rec, w, h) {
       } catch {
       }
     }
-    if (rec && OC_AE9_EDGES.get(rec.containerId) === rec) {
+    if (sideW?.__cells) {
+      for (const [c, cw] of sideW.__cells.entries()) {
+        if (!c?.items?.length || c.snapHidden || c === rec?.cell) continue;
+        try {
+          const curC = ls.workbenchGrid.getViewSize(c.view);
+          if (curC && Math.abs(curC.width - cw) > 2) ls.workbenchGrid.resizeView(c.view, { width: cw, height: curC.height });
+        } catch {
+        }
+      }
+    }
+    if (rec && OC_AE9_EDGES.get(rec.containerId) === rec && !rec.cell?.snapHidden) {
       try {
         const cur = ls.workbenchGrid.getViewSize(rec.view);
         if (w && Math.abs(cur.width - w) > 2) ls.workbenchGrid.resizeView(rec.view, { width: w, height: cur.height });
@@ -7027,7 +7126,8 @@ function ocAe10Rec(id, vds) {
   return r?.borrow ? r : void 0;
 }
 function ocAe10Borrowed(id, vds) {
-  return !!ocAe10Rec(id, vds);
+  const r = ocAe10Rec(id, vds);
+  return !!r && !r.cell?.snapHidden;
 }
 // 搬进外沿格子期间，「打开/取当前视图」都指向格子里那一份，不让原区域把它重新打开（终端获得焦点时会调 openView）
 function ocAe10PatchViews(guide) {
@@ -7057,6 +7157,12 @@ function ocAe10PatchViews(guide) {
   if (ov) vs.openView = async (id, focus) => {
     const r = ocAe10Rec(id, vds);
     if (!r) return ov(id, focus);
+    if (r.cell?.snapHidden) {
+      try {
+        guide.layoutService.workbenchGrid?.setViewVisible?.(r.cell.view, true);
+      } catch {
+      }
+    }
     const v = viewOf(r, id);
     if (focus) {
       try {
@@ -7069,6 +7175,12 @@ function ocAe10PatchViews(guide) {
   if (oc) vs.openViewContainer = async (id, focus) => {
     const r = OC_AE9_EDGES.get(id);
     if (!r?.borrow) return oc(id, focus);
+    if (r.cell?.snapHidden) {
+      try {
+        guide.layoutService.workbenchGrid?.setViewVisible?.(r.cell.view, true);
+      } catch {
+      }
+    }
     if (focus) {
       try {
         r.borrow.comp.focus?.();
@@ -7551,7 +7663,7 @@ async function ocAe9EdgeDrop(guide, target, kind, id, d) {
     guide.viewsService.openViewContainer(cid, true)?.catch?.(() => void 0);
     return;
   }
-  const ok = ocAe9Dock(guide, cid, target.side, target.size, borrow, sideW0, target.into, target.index);
+  const ok = ocAe9Dock(guide, cid, target.side, target.size, borrow, sideW0, target.into, target.index, target.anchorView, target.anchorAfter);
   if (!ok) guide.viewsService.openViewContainer(cid, true)?.catch?.(() => void 0);
   setTimeout(() => {
     try {

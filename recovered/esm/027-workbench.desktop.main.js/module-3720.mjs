@@ -1198,6 +1198,7 @@ var Layout = class extends Disposable {
       this.stateModel.setInitializationValue(LayoutStateKeys.AUXILIARYBAR_EMPTY, this.paneCompositeService.getPaneCompositeIds(2 /* AuxiliaryBar */).length === 0);
     }));
     this.ocInitPanelCornerPriorityDrag();
+    this.ocInitCollapsedSidebarSeamHandles();
   }
   layout() {
     if (!this.disposed) {
@@ -1977,6 +1978,233 @@ var Layout = class extends Disposable {
     if (focusedPart) {
       this.focusPart(focusedPart);
     }
+  }
+  ocViewHasSidebarContent(view) {
+    if (!view) {
+      return false;
+    }
+    if (view === this.sideBarPartView) {
+      return this.paneCompositeService.getPaneCompositeIds(0 /* Sidebar */).length > 0;
+    }
+    if (view === this.auxiliaryBarPartView) {
+      return this.paneCompositeService.getPaneCompositeIds(2 /* AuxiliaryBar */).length > 0;
+    }
+    return true;
+  }
+  ocCollectInteriorCollapsedSidebars() {
+    const out = [];
+    const root = this.workbenchGrid?.gridview?.root;
+    if (!root || this.isZenModeActive()) {
+      return out;
+    }
+    const visit = (node) => {
+      if (!node || !Array.isArray(node.children)) {
+        return;
+      }
+      if (node.orientation === 1 /* HORIZONTAL */ && node.splitview) {
+        const sv = node.splitview;
+        const centerIdx = typeof sv.ocFindCenterIndex === "function" ? sv.ocFindCenterIndex() : -1;
+        if (centerIdx >= 0) {
+          // Left of Center: find collapsed snappable items that have a visible outer-left neighbor
+          const leftByOuter = /* @__PURE__ */ new Map();
+          for (let k = 0; k < centerIdx; k++) {
+            const it = sv.viewItems[k];
+            const childView = node.children[k]?.view;
+            if (!it || it.visible || !it.snap || !this.ocViewHasSidebarContent(childView)) {
+              continue;
+            }
+            let outerIdx = -1;
+            for (let j = k - 1; j >= 0; j--) {
+              if (sv.viewItems[j].visible && sv.viewItems[j].size > 0) {
+                outerIdx = j;
+                break;
+              }
+            }
+            if (outerIdx >= 0) {
+              // Overwrite so we pick the innermost collapsed sidebar at this seam first (matching inside-out order)
+              leftByOuter.set(outerIdx, { sv, node, targetIdx: k, outerIdx, centerIdx, side: "before", childView });
+            }
+          }
+          for (const entry of leftByOuter.values()) {
+            const cRect = entry.sv.viewItems[entry.outerIdx].container?.getBoundingClientRect?.();
+            if (cRect && cRect.width > 0 && cRect.height >= 80) {
+              out.push({ ...entry, seamX: Math.round(cRect.right), seamTop: Math.round(cRect.top), seamHeight: Math.round(cRect.height) });
+            }
+          }
+          // Right of Center: find collapsed snappable items that have a visible outer-right neighbor
+          const rightByOuter = /* @__PURE__ */ new Map();
+          for (let k = sv.viewItems.length - 1; k > centerIdx; k--) {
+            const it = sv.viewItems[k];
+            const childView = node.children[k]?.view;
+            if (!it || it.visible || !it.snap || !this.ocViewHasSidebarContent(childView)) {
+              continue;
+            }
+            let outerIdx = -1;
+            for (let j = k + 1; j < sv.viewItems.length; j++) {
+              if (sv.viewItems[j].visible && sv.viewItems[j].size > 0) {
+                outerIdx = j;
+                break;
+              }
+            }
+            if (outerIdx >= 0) {
+              // Overwrite reverse loop so smallest k (innermost collapsed sidebar) wins at this seam
+              rightByOuter.set(outerIdx, { sv, node, targetIdx: k, outerIdx, centerIdx, side: "after", childView });
+            }
+          }
+          for (const entry of rightByOuter.values()) {
+            const cRect = entry.sv.viewItems[entry.outerIdx].container?.getBoundingClientRect?.();
+            if (cRect && cRect.width > 0 && cRect.height >= 80) {
+              out.push({ ...entry, seamX: Math.round(cRect.left), seamTop: Math.round(cRect.top), seamHeight: Math.round(cRect.height) });
+            }
+          }
+        }
+      }
+      for (const ch of node.children) {
+        visit(ch);
+      }
+    };
+    visit(root);
+    return out;
+  }
+  ocInitCollapsedSidebarSeamHandles() {
+    if (this._ocSeamHandlesInited) {
+      return;
+    }
+    this._ocSeamHandlesInited = true;
+    const doc = mainWindow.document;
+    if (!doc.getElementById("oc-collapsed-seam-pill-style")) {
+      const st = doc.createElement("style");
+      st.id = "oc-collapsed-seam-pill-style";
+      st.textContent = [
+        ".oc-collapsed-seam-pill { position: fixed; z-index: 2588; width: 7px; height: 46px; margin-left: -3px; border-radius: 5px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; cursor: ew-resize; user-select: none; opacity: 0.72; background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background, #252526)); color: var(--vscode-descriptionForeground, #cccccc); border: 1px solid var(--vscode-sideBar-border, rgba(128,128,128,0.45)); transition: width 120ms ease, margin-left 120ms ease, opacity 120ms ease, background-color 120ms ease, border-color 120ms ease; }",
+        ".oc-collapsed-seam-pill:hover, .oc-collapsed-seam-pill.dragging { width: 18px; margin-left: -9px; opacity: 1; background: var(--vscode-focusBorder, #007fd4); color: #ffffff; border-color: var(--vscode-focusBorder, #007fd4); box-shadow: 0 2px 10px rgba(0,0,0,0.34); }",
+        ".oc-collapsed-seam-pill .codicon { font-size: 12px; line-height: 1; pointer-events: none; }"
+      ].join("\n");
+      doc.head.appendChild(st);
+    }
+    const host = doc.createElement("div");
+    host.className = "oc-collapsed-seam-pill-host";
+    doc.body.appendChild(host);
+    let activeDrag = false;
+    let rafId = 0;
+    const render = () => {
+      rafId = 0;
+      if (activeDrag || this.disposed) {
+        return;
+      }
+      const entries = this.ocCollectInteriorCollapsedSidebars();
+      while (host.childElementCount > entries.length) {
+        host.lastElementChild.remove();
+      }
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        let pill = host.children[i];
+        if (!pill) {
+          pill = doc.createElement("div");
+          pill.className = "oc-collapsed-seam-pill";
+          const ico = doc.createElement("span");
+          pill.appendChild(ico);
+          host.appendChild(pill);
+        }
+        const isLeft = entry.side === "before";
+        pill.firstElementChild.className = "codicon " + (isLeft ? "codicon-chevron-right" : "codicon-chevron-left");
+        pill.title = isLeft ? "\u5411\u53F3\u62D6\u51FA\u6216\u70B9\u51FB\u5C55\u5F00\u5DF2\u6536\u8D77\u7684\u4FA7\u680F" : "\u5411\u5DE6\u62D6\u51FA\u6216\u70B9\u51FB\u5C55\u5F00\u5DF2\u6536\u8D77\u7684\u4FA7\u680F";
+        pill.style.left = entry.seamX + "px";
+        pill.style.top = Math.round(entry.seamTop + entry.seamHeight * 0.5 - 23) + "px";
+        pill.onmousedown = (ev) => {
+          if (ev.button !== 0 || activeDrag) {
+            return;
+          }
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          activeDrag = true;
+          pill.classList.add("dragging");
+          this.mainContainer.classList.add("oc-corner-prio-dragging");
+          const sv = entry.sv;
+          const sizes0 = sv.viewItems.map((it) => it.size);
+          const tItem = sv.viewItems[entry.targetIdx];
+          const remembered = tItem.cachedVisibleSize || tItem.viewMinimumSize || 240;
+          const dragSt = {
+            sizes: sizes0,
+            ocPair: {
+              side: entry.side,
+              targetIdx: entry.targetIdx,
+              centerIdx: entry.centerIdx,
+              targetWasVisible: false,
+              startTargetSize: 0,
+              startCenterSize: sizes0[entry.centerIdx],
+              cachedSize: remembered
+            }
+          };
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          let moved = false;
+          const onMove = (me) => {
+            const dx = me.clientX - startX;
+            const dy = me.clientY - startY;
+            if (!moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) {
+              return;
+            }
+            moved = true;
+            sv.ocResizeSingleSidebar(dragSt, dx, 28);
+            sv.distributeEmptySpace();
+            sv.layoutViews();
+            const curOuterRect = sv.viewItems[entry.outerIdx].container?.getBoundingClientRect?.();
+            const curTargetSize = sv.viewItems[entry.targetIdx].size;
+            if (curOuterRect) {
+              pill.style.left = Math.round(isLeft ? curOuterRect.right + curTargetSize : curOuterRect.left - curTargetSize) + "px";
+            }
+          };
+          const finish = () => {
+            mainWindow.removeEventListener("mousemove", onMove, true);
+            mainWindow.removeEventListener("mouseup", onUp, true);
+            mainWindow.removeEventListener("blur", finish);
+            pill.classList.remove("dragging");
+            this.mainContainer.classList.remove("oc-corner-prio-dragging");
+            activeDrag = false;
+            if (!moved) {
+              // Single click: restore collapsed inner sidebar at its remembered width without touching outer sidebars
+              const restoreWidth = Math.min(remembered, Math.max(tItem.viewMinimumSize, sizes0[entry.centerIdx] - sv.viewItems[entry.centerIdx].minimumSize));
+              sv.ocResizeSingleSidebar(dragSt, isLeft ? restoreWidth : -restoreWidth, 1);
+              sv.distributeEmptySpace();
+              sv.layoutViews();
+            }
+            sv.saveProportions();
+            scheduleSync();
+          };
+          const onUp = (ue) => {
+            ue.preventDefault();
+            ue.stopImmediatePropagation();
+            finish();
+          };
+          mainWindow.addEventListener("mousemove", onMove, true);
+          mainWindow.addEventListener("mouseup", onUp, true);
+          mainWindow.addEventListener("blur", finish);
+        };
+      }
+    };
+    const scheduleSync = () => {
+      if (rafId || this.disposed) {
+        return;
+      }
+      rafId = mainWindow.requestAnimationFrame(render);
+    };
+    globalThis.__ocScheduleCollapsedSeamSync = scheduleSync;
+    this._register(this.onDidLayoutMainContainer(() => scheduleSync()));
+    this._register(this.onDidChangePartVisibility(() => scheduleSync()));
+    this._register(this._onDidChangePanelAlignment.event(() => scheduleSync()));
+    this._register(this._onDidChangeSideBarPosition.event(() => scheduleSync()));
+    scheduleSync();
+    this._register(toDisposable(() => {
+      if (rafId) {
+        mainWindow.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (globalThis.__ocScheduleCollapsedSeamSync === scheduleSync) {
+        delete globalThis.__ocScheduleCollapsedSeamSync;
+      }
+      host.remove();
+    }));
   }
   ocComposePanelAlignment(leftPanelOwns, rightPanelOwns) {
     return leftPanelOwns && rightPanelOwns ? "justify" : leftPanelOwns ? "left" : rightPanelOwns ? "right" : "center";

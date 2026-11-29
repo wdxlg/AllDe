@@ -523,44 +523,149 @@ var SplitView = class extends Disposable {
       }
       let snapBefore;
       let snapAfter;
+      let ocPair;
       if (!alt2) {
-        const upIndexes = range(index2, -1);
-        const downIndexes = range(index2 + 1, this.viewItems.length);
-        const minDeltaUp = upIndexes.reduce((r2, i2) => r2 + (this.viewItems[i2].minimumSize - sizes[i2]), 0);
-        const maxDeltaUp = upIndexes.reduce((r2, i2) => r2 + (this.viewItems[i2].viewMaximumSize - sizes[i2]), 0);
-        const maxDeltaDown = downIndexes.length === 0 ? Number.POSITIVE_INFINITY : downIndexes.reduce((r2, i2) => r2 + (sizes[i2] - this.viewItems[i2].minimumSize), 0);
-        const minDeltaDown = downIndexes.length === 0 ? Number.NEGATIVE_INFINITY : downIndexes.reduce((r2, i2) => r2 + (sizes[i2] - this.viewItems[i2].viewMaximumSize), 0);
-        const minDelta2 = Math.max(minDeltaUp, minDeltaDown);
-        const maxDelta2 = Math.min(maxDeltaDown, maxDeltaUp);
-        const snapBeforeIndex = this.findFirstSnapIndex(upIndexes);
-        const snapAfterIndex = this.findFirstSnapIndex(downIndexes);
-        if (typeof snapBeforeIndex === "number") {
-          const viewItem = this.viewItems[snapBeforeIndex];
-          const halfSize = Math.floor(viewItem.viewMinimumSize / 2);
-          snapBefore = {
-            index: snapBeforeIndex,
-            limitDelta: viewItem.visible ? minDelta2 - halfSize : minDelta2 + halfSize,
-            size: viewItem.size
+        const centerIdx = this.ocFindCenterIndex();
+        const rel = centerIdx >= 0 ? this.ocResolveSidebarSash(index2, centerIdx) : null;
+        if (rel && !rel.disabled) {
+          const tItem = this.viewItems[rel.targetIdx];
+          ocPair = {
+            side: rel.side,
+            targetIdx: rel.targetIdx,
+            centerIdx,
+            targetWasVisible: !rel.collapsed,
+            startTargetSize: sizes[rel.targetIdx],
+            startCenterSize: sizes[centerIdx],
+            cachedSize: tItem.cachedVisibleSize ?? sizes[rel.targetIdx]
           };
-        }
-        if (typeof snapAfterIndex === "number") {
-          const viewItem = this.viewItems[snapAfterIndex];
-          const halfSize = Math.floor(viewItem.viewMinimumSize / 2);
-          snapAfter = {
-            index: snapAfterIndex,
-            limitDelta: viewItem.visible ? maxDelta2 + halfSize : maxDelta2 - halfSize,
-            size: viewItem.size
-          };
+        } else {
+          const upIndexes = range(index2, -1);
+          const downIndexes = range(index2 + 1, this.viewItems.length);
+          const minDeltaUp = upIndexes.reduce((r2, i2) => r2 + (this.viewItems[i2].minimumSize - sizes[i2]), 0);
+          const maxDeltaUp = upIndexes.reduce((r2, i2) => r2 + (this.viewItems[i2].viewMaximumSize - sizes[i2]), 0);
+          const maxDeltaDown = downIndexes.length === 0 ? Number.POSITIVE_INFINITY : downIndexes.reduce((r2, i2) => r2 + (sizes[i2] - this.viewItems[i2].minimumSize), 0);
+          const minDeltaDown = downIndexes.length === 0 ? Number.NEGATIVE_INFINITY : downIndexes.reduce((r2, i2) => r2 + (sizes[i2] - this.viewItems[i2].viewMaximumSize), 0);
+          const minDelta2 = Math.max(minDeltaUp, minDeltaDown);
+          const maxDelta2 = Math.min(maxDeltaDown, maxDeltaUp);
+          const snapBeforeIndex = this.findFirstSnapIndex(upIndexes);
+          const snapAfterIndex = this.findFirstSnapIndex(downIndexes);
+          if (typeof snapBeforeIndex === "number") {
+            const viewItem = this.viewItems[snapBeforeIndex];
+            const halfSize = Math.floor(viewItem.viewMinimumSize / 2);
+            snapBefore = {
+              index: snapBeforeIndex,
+              limitDelta: viewItem.visible ? minDelta2 - halfSize : minDelta2 + halfSize,
+              size: viewItem.size
+            };
+          }
+          if (typeof snapAfterIndex === "number") {
+            const viewItem = this.viewItems[snapAfterIndex];
+            const halfSize = Math.floor(viewItem.viewMinimumSize / 2);
+            snapAfter = {
+              index: snapAfterIndex,
+              limitDelta: viewItem.visible ? maxDelta2 + halfSize : maxDelta2 - halfSize,
+              size: viewItem.size
+            };
+          }
         }
       }
-      this.sashDragState = { start: start2, current: start2, index: index2, sizes, minDelta, maxDelta, alt: alt2, snapBefore, snapAfter, disposable };
+      this.sashDragState = { start: start2, current: start2, index: index2, sizes, minDelta, maxDelta, alt: alt2, snapBefore, snapAfter, ocPair, disposable };
     };
     resetSashDragState(start, alt);
   }
+  ocFindCenterIndex() {
+    const idx = this.viewItems.findIndex((v2) => v2.priority === 2 /* High */ && v2.visible);
+    return idx >= 0 && this.viewItems.length > 2 ? idx : -1;
+  }
+  ocResolveSidebarSash(index2, centerIdx) {
+    if (index2 < 0 || index2 >= this.sashItems.length || centerIdx < 0) {
+      return { disabled: true };
+    }
+    if (index2 < centerIdx) {
+      const canonical = index2 + 1 === centerIdx || this.viewItems[index2 + 1].size > 0;
+      if (!canonical) {
+        return { disabled: true };
+      }
+      const upIndexes = range(index2, -1);
+      const visIdx = upIndexes.find((i2) => this.viewItems[i2].visible && (this.viewItems[i2].snap || this.viewItems[i2].maximumSize - this.viewItems[i2].minimumSize > 0));
+      if (typeof visIdx === "number") {
+        return { side: "before", targetIdx: visIdx, centerIdx, collapsed: false };
+      }
+      const snapIdx = upIndexes.find((i2) => !this.viewItems[i2].visible && this.viewItems[i2].snap);
+      if (typeof snapIdx === "number") {
+        return { side: "before", targetIdx: snapIdx, centerIdx, collapsed: true };
+      }
+      return { disabled: true };
+    }
+    const canonical = index2 === centerIdx || this.viewItems[index2].size > 0;
+    if (!canonical) {
+      return { disabled: true };
+    }
+    const downIndexes = range(index2 + 1, this.viewItems.length);
+    const visIdx = downIndexes.find((i2) => this.viewItems[i2].visible && (this.viewItems[i2].snap || this.viewItems[i2].maximumSize - this.viewItems[i2].minimumSize > 0));
+    if (typeof visIdx === "number") {
+      return { side: "after", targetIdx: visIdx, centerIdx, collapsed: false };
+    }
+    const snapIdx = downIndexes.find((i2) => !this.viewItems[i2].visible && this.viewItems[i2].snap);
+    if (typeof snapIdx === "number") {
+      return { side: "after", targetIdx: snapIdx, centerIdx, collapsed: true };
+    }
+    return { disabled: true };
+  }
+  ocResizeSingleSidebar(st, delta2, customPullOutThreshold) {
+    const { sizes, ocPair } = st;
+    const { side, targetIdx, centerIdx, targetWasVisible, startTargetSize, startCenterSize, cachedSize } = ocPair;
+    const target = this.viewItems[targetIdx];
+    const center = this.viewItems[centerIdx];
+    if (!target || !center) {
+      return 0;
+    }
+    for (let i2 = 0; i2 < this.viewItems.length; i2++) {
+      if (i2 !== targetIdx && i2 !== centerIdx) {
+        this.viewItems[i2].size = sizes[i2];
+      }
+    }
+    const maxAvailForTarget = Math.min(target.viewMaximumSize, startTargetSize + Math.max(0, startCenterSize - center.minimumSize));
+    const halfMin = Math.floor(target.viewMinimumSize / 2);
+    const pullThresh = typeof customPullOutThreshold === "number" ? customPullOutThreshold : halfMin;
+    const growDelta = side === "before" ? delta2 : -delta2;
+    const rawTargetSize = startTargetSize + growDelta;
+    if (target.snap) {
+      const wantVisible = targetWasVisible ? rawTargetSize >= target.viewMinimumSize - halfMin : rawTargetSize >= pullThresh;
+      if (!wantVisible) {
+        if (target.visible) {
+          const remember = startTargetSize >= target.viewMinimumSize ? startTargetSize : cachedSize || target.viewMinimumSize;
+          target.setVisible(false, remember);
+        }
+        target.size = 0;
+        center.size = startCenterSize + startTargetSize;
+        return side === "before" ? -startTargetSize : startTargetSize;
+      }
+      if (!target.visible) {
+        target.setVisible(true);
+      }
+    }
+    if (!target.visible) {
+      target.size = 0;
+      center.size = startCenterSize + startTargetSize;
+      return 0;
+    }
+    const minTarget = Math.min(target.minimumSize, maxAvailForTarget);
+    const nextTargetSize = clamp(Math.round(rawTargetSize), minTarget, Math.max(minTarget, maxAvailForTarget));
+    target.size = nextTargetSize;
+    center.size = startCenterSize + startTargetSize - nextTargetSize;
+    return side === "before" ? nextTargetSize - startTargetSize : startTargetSize - nextTargetSize;
+  }
   onSashChange({ current }) {
-    const { index: index2, start, sizes, alt, minDelta, maxDelta, snapBefore, snapAfter } = this.sashDragState;
+    const { index: index2, start, sizes, alt, minDelta, maxDelta, snapBefore, snapAfter, ocPair } = this.sashDragState;
     this.sashDragState.current = current;
     const delta2 = current - start;
+    if (ocPair && !alt) {
+      this.ocResizeSingleSidebar(this.sashDragState, delta2);
+      this.distributeEmptySpace();
+      this.layoutViews();
+      return;
+    }
     const newDelta = this.resize(index2, delta2, sizes, void 0, void 0, minDelta, maxDelta, snapBefore, snapAfter);
     if (alt) {
       const isLastSash = index2 === this.sashItems.length - 1;
@@ -865,6 +970,43 @@ var SplitView = class extends Disposable {
     }
   }
   updateSashEnablement() {
+    const centerIdx = this.ocFindCenterIndex();
+    if (centerIdx >= 0) {
+      const center = this.viewItems[centerIdx];
+      let position2 = 0;
+      for (let index2 = 0; index2 < this.sashItems.length; index2++) {
+        const { sash } = this.sashItems[index2];
+        position2 += this.viewItems[index2].size;
+        const rel = this.ocResolveSidebarSash(index2, centerIdx);
+        if (rel.disabled) {
+          sash.state = 0 /* Disabled */;
+          continue;
+        }
+        const target = this.viewItems[rel.targetIdx];
+        if (rel.side === "before") {
+          if (rel.collapsed) {
+            sash.state = center.size - center.minimumSize > 0 && (position2 > 0 || this.startSnappingEnabled) ? 1 /* AtMinimum */ : 0 /* Disabled */;
+          } else {
+            const canShrink = (target.size - target.minimumSize > 0 || target.snap) && center.maximumSize - center.size > 0;
+            const canGrow = target.maximumSize - target.size > 0 && center.size - center.minimumSize > 0;
+            sash.state = canShrink && canGrow ? 3 /* Enabled */ : !canShrink && canGrow ? 1 /* AtMinimum */ : canShrink && !canGrow ? 2 /* AtMaximum */ : 0 /* Disabled */;
+          }
+        } else {
+          if (rel.collapsed) {
+            sash.state = center.size - center.minimumSize > 0 && (position2 < this._contentSize || this.endSnappingEnabled) ? 2 /* AtMaximum */ : 0 /* Disabled */;
+          } else {
+            const canShrink = (target.size - target.minimumSize > 0 || target.snap) && center.maximumSize - center.size > 0;
+            const canGrow = target.maximumSize - target.size > 0 && center.size - center.minimumSize > 0;
+            sash.state = canShrink && canGrow ? 3 /* Enabled */ : canGrow && !canShrink ? 2 /* AtMaximum */ : canShrink && !canGrow ? 1 /* AtMinimum */ : 0 /* Disabled */;
+          }
+        }
+      }
+      try {
+        globalThis.__ocScheduleCollapsedSeamSync?.();
+      } catch {
+      }
+      return;
+    }
     let previous = false;
     const collapsesDown = this.viewItems.map((i2) => previous = i2.size - i2.minimumSize > 0 || previous);
     previous = false;
