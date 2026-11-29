@@ -12,11 +12,7 @@ import { Codicon } from "./module-0085.mjs";
 var OPENCODE_BRIDGE_HIDDEN_URL_MASK = "\u2022".repeat(24);
 
 function encodeMcpAddressForDisplay(url) {
-  let bytes = "";
-  for (const byte of new TextEncoder().encode(url)) {
-    bytes += String.fromCharCode(byte);
-  }
-  return btoa(bytes);
+  return String(url ?? "").trim(); // mcp-plain-url-20261129: 复制的提示词直接显示实际地址，不再 Base64
 }
 
 var OpenCodeBridgePublicUrlField = class extends Disposable {

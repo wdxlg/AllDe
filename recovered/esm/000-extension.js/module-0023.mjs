@@ -574,7 +574,7 @@ async function activate(context) {
       if (input.includeMcp) {
         if (status.state !== "running" || !status.publicUrl) throw new Error("Bridge 未运行，无法复制有效连接地址；可复制不含地址的接班提示词。");
         const custom = vscode22.workspace.getConfiguration("opencode").get("bridge.copyPromptText", "");
-        text = buildMcpConnectionPrompt(Buffer.from(status.publicUrl, "utf8").toString("base64"), typeof custom === "string" && custom.trim() ? custom.trim() : void 0) + "\n\n" + handoff;
+        text = buildMcpConnectionPrompt(String(status.publicUrl).trim(), typeof custom === "string" && custom.trim() ? custom.trim() : void 0) + "\n\n" + handoff;
       }
       await vscode22.env.clipboard.writeText(text);
       if (fork) {

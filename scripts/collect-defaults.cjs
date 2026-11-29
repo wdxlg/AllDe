@@ -2,7 +2,7 @@ const fs=require('fs'),path=require('path'),crypto=require('crypto'),{createRequ
 const root=path.resolve(__dirname,'..'),dest=root+'/defaults';if(fs.existsSync(dest+'/manifest.json'))throw Error('Defaults already collected; inspect before replacing');
 const jsonc=createRequire('E:/OpenCode-Tools/rea-6.4.0/node_modules/rea-agents/package.json')('jsonc-parser');
 const prompt=jsonc.parse(fs.readFileSync(process.env.APPDATA+'/OpenCode/User/settings.json','utf8'))['opencode.bridge.copyPromptText'];
-if(typeof prompt!=='string'||prompt.length!==1475||/MCP_URL_BASE64=[A-Za-z0-9+/=]{40,}|trycloudflare\.com\/mcp\//i.test(prompt))throw Error('Unexpected prompt; inspect without exposing credentials');
+if(typeof prompt!=='string'||prompt.length!==1475||/MCP_URL_BASE64=[A-Za-z0-9+/=]{40,}|MCP_URL=https?:|trycloudflare\.com\/mcp\//i.test(prompt))throw Error('Unexpected prompt; inspect without exposing credentials');
 fs.mkdirSync(dest,{recursive:true});fs.writeFileSync(dest+'/copy-prompt.txt',prompt);
 const skillRoot='E:/OpenCode-Skills/7132323833';const skills=fs.readdirSync(skillRoot).filter(n=>fs.existsSync(path.join(skillRoot,n,'SKILL.md')));if(skills.length!==27)throw Error('Expected reviewed 27 skills');
 for(const n of skills)fs.cpSync(path.join(skillRoot,n),path.join(dest,'skills',n),{recursive:true,errorOnExist:true,force:false,filter:p=>{if(fs.lstatSync(p).isSymbolicLink())throw Error('Refusing link in default assets');return !['.git','.env','node_modules','.venv'].includes(path.basename(p));}});

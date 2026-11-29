@@ -220,11 +220,29 @@ var BridgeMcpTransport = class {
     this.modernConnections.clear();
     const routes = createBridgeHttpRoutes(options.routeToken);
     const handler = (request, response) => {
-      { const ocExtra = globalThis.__ocBridgeExtraRoutes; const m = typeof request.url === "string" ? /^\/(mcp|healthz)\/([^/?#]+)([\s\S]*)$/.exec(request.url) : null; if (m) { try { request.ocTunnel = globalThis.__ocBridgeTunnelForToken?.(m[2]); } catch {} } if (m && ocExtra && ocExtra.size && m[2] !== options.routeToken && ocExtra.has(m[2])) request.url = `/${m[1]}/${options.routeToken}${m[3]}`; } // hark-multi-exit-20261126: 额外隧道出口用自己的秘密路径
+      let activeRoutes = routes;
+      {
+        const m = typeof request.url === "string" ? /^\/(mcp|healthz)\/([^/?#]+)([\s\S]*)$/.exec(request.url) : null;
+        if (m) {
+          const token = m[2];
+          try {
+            request.ocTunnel = globalThis.__ocBridgeTunnelForHost?.(request.headers?.host) ?? globalThis.__ocBridgeTunnelForToken?.(token);
+          } catch {}
+          const ocExtra = globalThis.__ocBridgeExtraRoutes;
+          const allowed = this.deps.isActiveRouteToken
+            ? this.deps.isActiveRouteToken(token, m[1])
+            : (token === options.routeToken || Boolean(ocExtra && ocExtra.size && ocExtra.has(token)));
+          if (allowed) {
+            activeRoutes = token === options.routeToken ? routes : createBridgeHttpRoutes(token);
+          } else if (this.deps.isActiveRouteToken) {
+            activeRoutes = { endpointPath: "", healthPath: "" };
+          }
+        }
+      }
       if (globalThis.__ocWebRemote?.handle(request, response)) return; // OpenCode web-remote-20261122: /web/ 网页端，未启用时不接管
       void handleBridgeHttpRequest(
         {
-          routes,
+          routes: activeRoutes,
           maxRequestBytes: MAX_REQUEST_BYTES,
           // Keep the optional Streamable HTTP GET/SSE channel available for every
           // provider. Some remote MCP clients open it immediately after initialize;

@@ -2657,6 +2657,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
         return;
       }
       case "ae-section": {
+        if (target.noop) return;
         const { containerId, beforeViewId, location } = target;
         if (kind === "dom") {
           const info = globalThis.__ocDomDockDrag;
@@ -3188,7 +3189,7 @@ function ocAe2PaneView(hit, partEl) {
   // OpenCode ae-fix31b: 这一版 split-view 外面包了一层滚动容器，以前找不到分区，多分区时也只能整块拆分
   const cont = sv?.querySelector(":scope > .split-view-container, :scope > .monaco-scrollable-element > .split-view-container");
   if (!cont) return void 0;
-  const views = [...cont.children].filter((c) => c.classList.contains("split-view-view") && ocAe2Visible(c));
+  const views = [...cont.children].filter((c) => c.classList.contains("split-view-view") && (ocAe2Visible(c) || OC_PAGE_DOCK_GUIDE?.ocBoxCache?.has(c)));
   return { pv, vertical: !sv.classList.contains("horizontal"), views };
 }
 function ocAe2ContainerOf(guide, location) {
@@ -3203,7 +3204,9 @@ function ocAe2CanSection(guide, containerId) {
   const kind = guide.dragKind, vds = guide.viewDescriptorService;
   if (kind === "view") {
     const d = vds.getViewDescriptorById(guide.dragId);
-    return !!d && d.canMoveView !== false;
+    if (!d) return false;
+    if (vds.getViewContainerByViewId(guide.dragId)?.id === containerId) return true;
+    return d.canMoveView !== false;
   }
   if (kind === "composite") return guide.dragId !== containerId;
   // OpenCode ae-fix31c: 任务这类 DOM 面板也能直接插进别的窗口的分区之间（白条）
@@ -3450,6 +3453,8 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
       const contentEl = partEl.querySelector(":scope > .content") ?? info.pv;
       const cBase = ocPaneBaseRect(guide, contentEl);
       const paneRects = info.views.map((v) => ocPaneBaseRect(guide, v));
+      const secStrip = ocResolvePaneSectionTarget(guide, info, vc, location, visDescs, paneRects, cBase, hit, x, y);
+      if (secStrip) return secStrip;
       let idx = info.views.findIndex((v) => v.contains(hit));
       if (idx < 0) idx = paneRects.findIndex((r) => ocPointInBox(x, y, r));
       if (idx < 0 && paneRects.length) {
@@ -3469,35 +3474,35 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
       if (paneEl) {
         const innerPane = paneEl.classList?.contains("split-view-view") ? paneEl.querySelector(":scope > .pane") ?? paneEl : paneEl;
         const pr = paneRects[idx] ?? ocPaneBaseRect(guide, innerPane);
-        let side = ocAe2Side(pr, x, y);
-        // 收起或过窄的分区（如资源管理器底部的「大纲」「时间线」）：不再画白条，统一联动整块区域做上下/左右实时窗口让位预览
-        const ocThin = info.views.length > 1 && (info.vertical ? pr[3] : pr[2]) <= 56;
-        if (ocThin) side = info.vertical ? (y < pr[1] + pr[3] / 2 ? "top" : "bottom") : (x < pr[0] + pr[2] / 2 ? "left" : "right");
+        const hdrEl = paneEl.classList?.contains("split-view-view") ? innerPane.querySelector?.(":scope > .pane-header") : null;
+        const hdrOff = info.vertical && hdrEl && ocAe2Visible(hdrEl) ? Math.min(36, Math.max(18, ocPaneBaseRect(guide, hdrEl)[3] || 22)) : 0;
+        const spanAlong = info.vertical ? pr[3] : pr[2];
+        let side = "center";
+        if (spanAlong >= 72) {
+          if (info.vertical) {
+            const bt = pr[1] + hdrOff, bh = Math.max(1, pr[1] + pr[3] - bt);
+            const fy = (y - bt) / bh;
+            side = fy < 0.26 ? "top" : fy > 0.74 ? "bottom" : "center";
+          } else {
+            const fx = (x - pr[0]) / Math.max(1, pr[2]);
+            side = fx < 0.26 ? "left" : fx > 0.74 ? "right" : "center";
+          }
+        }
         const targetViewId = visDescs[idx]?.id;
         const selfPane = kind === "view" && targetViewId === guide.dragId;
         if (side !== "center" && !selfPane && ocAe2CanSection(guide, vc.id)) {
-          const along = info.vertical ? side === "top" || side === "bottom" : side === "left" || side === "right";
           const first = side === "top" || side === "left";
           const before = first ? targetViewId : visDescs[idx + 1]?.id;
-          const realSide = along ? side : info.vertical ? first ? "top" : "bottom" : first ? "left" : "right";
           if (ocAe2SectionNoop(guide, vc, visDescs, before)) return { type: "ae14-noop" };
-          if (ocThin) {
-            const mid = info.vertical ? cBase[1] + cBase[3] / 2 : cBase[0] + cBase[2] / 2;
-            const pCenter = info.vertical ? pr[1] + pr[3] / 2 : pr[0] + pr[2] / 2;
-            const visSide = info.vertical ? (pCenter >= mid ? "bottom" : "top") : (pCenter >= mid ? "right" : "left");
-            const lbl2 = OC_AE2_SPLIT_LABEL[visSide];
-            const liveSplit2 = { kind: "pane", existingEl: contentEl, hostEl: partEl, baseRect: cBase, side: visSide, label: lbl2 };
-            return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: ocAe2Half(cBase, visSide), side: visSide, label: lbl2, liveSplit: liveSplit2 };
-          }
-          const lbl = OC_AE2_SPLIT_LABEL[realSide];
-          const liveSplit = { kind: "pane", existingEl: innerPane, hostEl: paneEl, baseRect: pr, side: realSide, label: lbl };
-          return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: ocAe2Half(pr, realSide), side: realSide, label: lbl, liveSplit };
+          const lbl = OC_AE2_SPLIT_LABEL[side];
+          const liveSplit = { kind: "pane", existingEl: innerPane, hostEl: paneEl, baseRect: pr, side, label: lbl };
+          return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: ocAe2Half(pr, side), side, label: lbl, liveSplit };
         }
         // 拖到自己身上：什么都不会变，不给预览
         if (selfPane) return { type: "ae14-noop" };
         // 中间：叠成这一块的一个标签
         const pt = guide.makePartTarget(location, partRect, partEl);
-        if (pt) return { ...pt, rect: pr, label: "\u53E0\u653E\u4E3A\u6807\u7B7E" };
+        if (pt) return { ...pt, rect: spanAlong >= 72 ? pr : cBase, label: "\u53E0\u653E\u4E3A\u6807\u7B7E" };
         return void 0;
       }
     }
@@ -7935,18 +7940,19 @@ function ocDockClearDropFeedback(d) {
         el.classList.remove("visible");
       }
       for (const el of d.querySelectorAll(".oc-native-tab-ghost, .oc-ae-strip-ghost, .oc-ae-split-ghost")) {
+        if (el.classList.contains("oc-leaving") && Date.now() < (el.__ocLeaveUntil || 0)) continue;
         el.remove();
       }
-      for (const el of d.querySelectorAll(".oc-ae-shift-item, .oc-ae-shift-direct, .oc-ae-shift-collapsed, .oc-native-tab-shift")) {
-        el.classList.remove("oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed", "oc-native-tab-shift");
+      for (const el of d.querySelectorAll(".oc-ae-shift-item, .oc-ae-shift-direct, .oc-ae-shift-collapsed, .oc-ae-pane-sec-shift, .oc-native-tab-shift")) {
+        if (el.__ocShiftCleanup && Date.now() < (el.__ocShiftUntil || 0)) continue;
+        el.classList.remove("oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed", "oc-ae-pane-sec-shift", "oc-native-tab-shift");
         el.style.transform = "";
         el.style.opacity = "";
+        el.__ocShiftKey = void 0;
       }
       for (const el of d.querySelectorAll(".oc-ae-split-existing, .oc-ae-edge-row-shift")) {
-        el.classList.remove("oc-ae-split-existing", "oc-ae-edge-row-shift");
-        el.style.width = "";
-        el.style.height = "";
-        el.style.transform = "";
+        if ((el.__ocSplitTimer || el.__ocEdgeTimer) && Date.now() < (el.__ocAnimUntil || 0)) continue;
+        ocRestoreSplitElStyle(el);
       }
     }
   } catch {
@@ -8230,6 +8236,7 @@ function ocAeLiveDragStyle(doc) {
   st.textContent = [
     ".oc-ae-shift-item{transition:transform .18s cubic-bezier(.2,.8,.2,1),opacity .14s ease !important;will-change:transform}",
     ".oc-ae-shift-direct{transition:opacity .12s ease,box-shadow .12s ease !important;z-index:8 !important;position:relative !important;box-shadow:0 4px 14px rgba(0,0,0,.28) !important}",
+    ".oc-ae-pane-sec-shift{z-index:6 !important;background:var(--vscode-sideBarSectionHeader-background,var(--vscode-sideBar-background,var(--vscode-panel-background,#252526)))}",
     ".oc-ae-shift-collapsed{opacity:0 !important;pointer-events:none !important}",
     ".oc-ae-dock-compass.oc-compass-quiet{opacity:.18 !important;pointer-events:none !important;transition:opacity .15s ease}",
     ".oc-ae-strip-clip{position:fixed;overflow:hidden;pointer-events:none;z-index:12;display:none}",
@@ -8246,7 +8253,11 @@ function ocAeLiveDragStyle(doc) {
     ".oc-ae-strip-ghost-btn.oc-text{padding:0 10px;font-size:11px;gap:5px;border-radius:3px}",
     ".oc-ae-strip-ghost-btn .codicon{font-size:16px !important;color:inherit !important}",
     ".oc-ae-strip-ghost-btn.oc-activity .codicon{font-size:22px !important}",
-    ".oc-ae-split-existing{position:relative !important;overflow:hidden !important;pointer-events:none !important;border-radius:6px !important;box-shadow:0 0 0 1px var(--vscode-editorGroup-border,var(--vscode-panel-border,rgba(128,128,128,.32))) !important;transition:transform .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1),border-radius .2s ease !important;will-change:transform,width,height}",
+    ".oc-ae-strip-ghost-pane-sec{display:flex;align-items:center;gap:4px;padding:0 8px 0 4px;box-sizing:border-box;width:100%;height:100%;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;color:var(--vscode-sideBarSectionHeader-foreground,var(--vscode-sideBar-foreground,var(--vscode-foreground,#ccc)));background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 15%,var(--vscode-sideBarSectionHeader-background,var(--vscode-sideBar-background,#252526)));border-top:1px solid color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 52%,var(--vscode-sideBarSectionHeader-border,rgba(128,128,128,.24)));border-bottom:1px solid color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 52%,var(--vscode-sideBarSectionHeader-border,rgba(128,128,128,.24)));box-shadow:inset 2px 0 0 var(--vscode-focusBorder,#0078d4),0 3px 10px rgba(0,0,0,.22)}",
+    ".oc-ae-strip-ghost-pane-sec .oc-ae-pane-twistie{font-size:16px !important;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;opacity:.88;flex:none}",
+    ".oc-ae-strip-ghost-pane-sec .codicon:not(.oc-ae-pane-twistie){font-size:13px !important;opacity:.9;flex:none}",
+    ".oc-ae-strip-ghost-pane-sec-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;line-height:1.2}",
+    ".oc-ae-split-existing{overflow:hidden !important;pointer-events:none !important;border-radius:6px !important;box-shadow:0 0 0 1px var(--vscode-editorGroup-border,var(--vscode-panel-border,rgba(128,128,128,.32))) !important;transition:transform .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1),border-radius .2s ease !important;will-change:transform,width,height}",
     ".oc-ae-split-ghost{position:fixed;z-index:4;pointer-events:none;display:none;flex-direction:column;overflow:hidden;box-sizing:border-box;border-radius:6px;border:1.5px solid var(--vscode-focusBorder,#0078d4);background:var(--vscode-editor-background,#1e1e1e);color:var(--vscode-foreground,#ccc);box-shadow:0 10px 28px rgba(0,0,0,.3);opacity:0;transform:scale(.975);transition:left .2s cubic-bezier(.2,.8,.2,1),top .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1),opacity .15s ease,transform .18s cubic-bezier(.2,.8,.2,1)}",
     ".oc-ae-split-ghost.visible{display:flex;opacity:1;transform:scale(1)}",
     ".oc-ae-split-ghost.oc-leaving{opacity:0 !important;transform:scale(.96) !important}",
@@ -8337,6 +8348,7 @@ function ocPaneBaseRect(guide, paneEl) {
 }
 function ocResetLiveDragSession(guide) {
   guide.ocDragOrigin = void 0;
+  guide.ocPaneGrab = void 0;
   guide.ocDragMeta = void 0;
   guide.ocStripCache = /* @__PURE__ */ new Map();
   guide.ocBoxCache = /* @__PURE__ */ new Map();
@@ -8346,6 +8358,13 @@ function ocRecordDragOrigin(guide, ev) {
   if (!guide || !ev) return;
   try {
     const raw = ev.target?.nodeType === 1 ? ev.target : ev.target?.parentElement;
+    const paneHdr = raw?.closest?.(".monaco-pane-view .pane > .pane-header");
+    if (paneHdr) {
+      const hb = ocNaturalBox(paneHdr);
+      const hasPt = typeof ev.clientY === "number" && (ev.clientX !== 0 || ev.clientY !== 0);
+      guide.ocPaneGrab = { hdrEl: paneHdr, grabDy: hasPt ? Math.max(3, Math.min(hb.height - 3, ev.clientY - hb.top)) : hb.height / 2 };
+      return;
+    }
     const itemEl = raw?.closest?.(".editor-group-container > .title .tabs-container > .tab, .composite-bar .action-item, .oc-ae9-edge[data-oc-ae14-cell] > .oc-dock-host-tabs > .oc-dock-host-tab");
     if (!itemEl) return;
     let stripEl, stripKind, items;
@@ -8534,16 +8553,143 @@ function ocResolveStripSlot(guide, cfg) {
   const liveStrip = { snap, same, fromIdx: sameStripFromIdx, slot, ghostSize: gsz, ghostAxis, crossPos };
   return { slot, applyIndex, barRect, liveStrip };
 }
+function ocResolvePaneSectionTarget(guide, info, vc, location, visDescs, paneRects, cBase, hit, x, y) {
+  if (!info?.vertical || !info.pv?.classList?.contains("monaco-pane-view") || !ocAe2CanSection(guide, vc.id)) return void 0;
+  const N = info.views.length;
+  if (!N) return void 0;
+  const innerPanes = info.views.map((v) => v.classList?.contains("split-view-view") ? v.querySelector(":scope > .pane") ?? v : v);
+  const hdrEls = innerPanes.map((p) => p.querySelector?.(":scope > .pane-header") ?? null);
+  const sampleHdr = hdrEls.find((h) => h && ocAe2Visible(h));
+  if (!sampleHdr && N <= 1) return void 0;
+  const hdrH = Math.max(18, Math.min(36, Math.round(sampleHdr ? ocPaneBaseRect(guide, sampleHdr)[3] : 22) || 22));
+  const isCol = info.views.map((v, i) => {
+    const h = hdrEls[i], p = innerPanes[i], r = paneRects[i];
+    if (!r) return false;
+    if (r[3] <= hdrH + 14) return true;
+    if (p?.classList?.contains("collapsed")) return true;
+    if (h?.getAttribute?.("aria-expanded") === "false") return true;
+    return false;
+  });
+  if (x < cBase[0] - 6 || x > cBase[0] + cBase[2] + 6) return void 0;
+  const runs = [];
+  for (let i = 0; i < N; i++) {
+    if (!isCol[i]) continue;
+    let j = i;
+    while (j + 1 < N && isCol[j + 1]) j++;
+    runs.push({ start: i, end: j });
+    i = j;
+  }
+  const sameFrom = guide.dragKind === "view" ? visDescs.findIndex((d) => d?.id === guide.dragId) : -1;
+  const activeKey = guide.ocActiveStrip?.snap?.clusterKey;
+  const cBot = cBase[1] + cBase[3];
+  for (const run of runs) {
+    const { start: cStart, end: cEnd } = run;
+    const runTop = paneRects[cStart][1];
+    const runBot = paneRects[cEnd][1] + paneRects[cEnd][3];
+    const freeBottom = cEnd === N - 1 ? Math.max(0, cBot - runBot) : 0;
+    const hasExpBelow = cEnd + 1 < N && !isCol[cEnd + 1];
+    const hasExpAbove = cStart > 0 && !isCol[cStart - 1];
+    const inClusterSame = sameFrom >= cStart && sameFrom <= cEnd;
+    const growsUp = !inClusterSame && !hasExpBelow && freeBottom < hdrH && hasExpAbove;
+    const clusterKey = vc.id + ":run:" + cStart + "-" + cEnd;
+    const wasActive = activeKey === clusterKey;
+    const bandMinY = growsUp ? runTop - (wasActive ? hdrH + 8 : 6) : runTop - (wasActive ? 8 : 3);
+    const bandMaxY = hasExpBelow ? runBot + hdrH + (wasActive ? 6 : 0) : cEnd === N - 1 && freeBottom >= hdrH ? runBot + Math.min(freeBottom, hdrH * (wasActive ? 2.6 : 1.8)) : Math.max(runBot, cBot) + 4;
+    if (y < bandMinY || y > bandMaxY) continue;
+    if (inClusterSame) {
+      const selfR = paneRects[sameFrom];
+      const grabDy = guide.ocPaneGrab ? guide.ocPaneGrab.grabDy : hdrH / 2;
+      const dragTop = y - grabDy, dragBot = dragTop + selfR[3];
+      let slot = sameFrom;
+      for (let i = cStart; i < sameFrom; i++) {
+        if (dragTop < paneRects[i][1] + paneRects[i][3] * 0.55) {
+          slot = i;
+          break;
+        }
+      }
+      if (slot === sameFrom) {
+        for (let i = cEnd; i > sameFrom; i--) {
+          if (dragBot > paneRects[i][1] + paneRects[i][3] * 0.45) {
+            slot = i;
+            break;
+          }
+        }
+      }
+      const applyIdx = slot > sameFrom ? slot + 1 : slot;
+      const beforeViewId = visDescs[applyIdx]?.id;
+      const noop = ocAe2SectionNoop(guide, vc, visDescs, beforeViewId);
+      const shifts = [];
+      for (let i = cStart; i <= cEnd; i++) {
+        if (i === sameFrom) continue;
+        const dy = slot < sameFrom && i >= slot && i < sameFrom ? selfR[3] : slot > sameFrom && i > sameFrom && i <= slot ? -selfR[3] : 0;
+        shifts.push({ el: info.views[i], dy, paneSec: true });
+      }
+      const snap = { stripKind: "pane-section", stripEl: info.pv, clusterKey, clipBox: { left: cBase[0], top: cBase[1], width: cBase[2], height: cBase[3] }, items: shifts.map((s) => s.el), vertical: true };
+      const liveStrip = { kind: "pane-section", snap, same: true, directEl: info.views[sameFrom], selfRect: selfR, grabDy, minY: runTop - 2, maxY: runBot - selfR[3] + 2, shifts };
+      return { type: "ae-section", location, containerId: vc.id, beforeViewId, rect: [cBase[0], selfR[1], cBase[2], hdrH], liveStrip, noop };
+    }
+    let slot = cEnd + 1;
+    if (growsUp) {
+      for (let i = cStart; i <= cEnd; i++) {
+        if (y < paneRects[i][1] + hdrH * 0.38) {
+          slot = i;
+          break;
+        }
+      }
+    } else {
+      for (let i = cStart; i <= cEnd; i++) {
+        if (y < paneRects[i][1] + hdrH * 0.5) {
+          slot = i;
+          break;
+        }
+      }
+    }
+    const beforeViewId = visDescs[slot]?.id;
+    if (ocAe2SectionNoop(guide, vc, visDescs, beforeViewId)) return { type: "ae14-noop" };
+    const shifts = [];
+    let ghostY;
+    if (growsUp) {
+      for (let i = cStart; i <= cEnd; i++) shifts.push({ el: info.views[i], dy: i < slot ? -hdrH : 0, paneSec: true });
+      ghostY = slot <= cEnd ? paneRects[slot][1] - hdrH : runBot - hdrH;
+    } else {
+      for (let i = cStart; i <= cEnd; i++) shifts.push({ el: info.views[i], dy: i >= slot ? hdrH : 0, paneSec: true });
+      if (hasExpBelow) shifts.push({ el: innerPanes[cEnd + 1], dy: hdrH, paneSec: false });
+      ghostY = slot <= cEnd ? paneRects[slot][1] : runBot;
+    }
+    const ghostSize = { w: Math.round(cBase[2]), h: hdrH };
+    const snap = { stripKind: "pane-section", stripEl: info.pv, clusterKey, clipBox: { left: cBase[0], top: cBase[1], width: cBase[2], height: cBase[3] }, items: shifts.map((s) => s.el), vertical: true };
+    const liveStrip = { kind: "pane-section", snap, same: false, shifts, ghostSize, ghostAxis: ghostY, crossPos: cBase[0] };
+    return { type: "ae-section", location, containerId: vc.id, beforeViewId, rect: [cBase[0], ghostY, cBase[2], hdrH], liveStrip };
+  }
+  for (let i = 0; i < N; i++) {
+    if (isCol[i] || i > 0 && isCol[i - 1]) continue;
+    if (!hdrEls[i] || !ocAe2Visible(hdrEls[i])) continue;
+    const hdrKey = vc.id + ":hdr:" + i;
+    const wasHdrActive = activeKey === hdrKey;
+    const hTop = paneRects[i][1];
+    if (y < hTop - 4 || y > hTop + hdrH + (wasHdrActive ? hdrH * 0.85 : 2)) continue;
+    const beforeViewId = visDescs[i]?.id;
+    if (ocAe2SectionNoop(guide, vc, visDescs, beforeViewId)) return { type: "ae14-noop" };
+    const shifts = [{ el: innerPanes[i], dy: hdrH, paneSec: false }];
+    const ghostSize = { w: Math.round(cBase[2]), h: hdrH };
+    const snap = { stripKind: "pane-section", stripEl: info.pv, clusterKey: hdrKey, clipBox: { left: cBase[0], top: cBase[1], width: cBase[2], height: cBase[3] }, items: [innerPanes[i]], vertical: true };
+    const liveStrip = { kind: "pane-section", snap, same: false, shifts, ghostSize, ghostAxis: hTop, crossPos: cBase[0] };
+    return { type: "ae-section", location, containerId: vc.id, beforeViewId, rect: [cBase[0], hTop, cBase[2], hdrH], liveStrip };
+  }
+  return void 0;
+}
 function ocSetItemShift(el, dx, dy, immediate) {
   if (!el) return;
+  if (el.__ocSplitTimer) ocRestoreSplitElStyle(el);
   const key = Math.round(dx * 10) / 10 + "," + Math.round(dy * 10) / 10;
   if (el.__ocShiftCleanup) {
     clearTimeout(el.__ocShiftCleanup);
     el.__ocShiftCleanup = 0;
+    el.__ocShiftUntil = 0;
   }
   if (immediate) {
-    el.classList.remove("oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed");
-    el.style.transform = "";
+    el.classList.remove("oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed", "oc-ae-pane-sec-shift");
+    if (!el.classList.contains("oc-ae-split-existing")) el.style.transform = "";
     el.style.opacity = "";
     el.__ocShiftKey = void 0;
     return;
@@ -8553,10 +8699,12 @@ function ocSetItemShift(el, dx, dy, immediate) {
   el.__ocShiftKey = key;
   if (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.2) {
     el.style.transform = "translate3d(0px, 0px, 0px)";
+    el.__ocShiftUntil = Date.now() + 230;
     el.__ocShiftCleanup = setTimeout(() => {
       el.__ocShiftCleanup = 0;
-      el.classList.remove("oc-ae-shift-item");
-      if (el.__ocShiftKey === "0,0") {
+      el.__ocShiftUntil = 0;
+      el.classList.remove("oc-ae-shift-item", "oc-ae-pane-sec-shift");
+      if (el.__ocShiftKey === "0,0" && !el.classList.contains("oc-ae-split-existing")) {
         el.style.transform = "";
         el.__ocShiftKey = void 0;
       }
@@ -8613,6 +8761,21 @@ function ocBuildStripGhostContent(guide, doc, snap, ghostSize) {
     t.appendChild(ocAe14IconEl(doc, meta.icon));
     return t;
   }
+  if (snap.stripKind === "pane-section") {
+    const row = doc.createElement("div");
+    row.className = "oc-ae-strip-ghost-pane-sec";
+    row.style.width = ghostSize.w + "px";
+    row.style.height = ghostSize.h + "px";
+    const tw = doc.createElement("span");
+    tw.className = "codicon codicon-chevron-right oc-ae-pane-twistie";
+    row.appendChild(tw);
+    row.appendChild(ocAe14IconEl(doc, meta.icon));
+    const nm = doc.createElement("span");
+    nm.className = "oc-ae-strip-ghost-pane-sec-title";
+    nm.textContent = meta.title;
+    row.appendChild(nm);
+    return row;
+  }
   const btn = doc.createElement("div");
   btn.className = "oc-ae-strip-ghost-btn " + (snap.vertical ? "oc-vert" : "oc-horiz") + (ghostSize.isText ? " oc-text" : "") + (ghostSize.isAct ? " oc-activity" : "");
   btn.style.width = ghostSize.w + "px";
@@ -8650,14 +8813,25 @@ function ocClearStripPreview(guide, immediate) {
   const st = guide.ocActiveStrip;
   guide.ocActiveStrip = void 0;
   if (st) {
-    const { snap, same, fromIdx, clipBoxEl, ghostEl } = st;
-    for (let i = 0; i < snap.items.length; i++) {
-      const el = snap.items[i];
-      if (same && i === fromIdx) {
-        el.classList.remove("oc-ae-shift-direct");
+    const { snap, same, fromIdx, directEl, shiftedEls, clipBoxEl, ghostEl } = st;
+    if (directEl) {
+      directEl.classList.remove("oc-ae-shift-direct", "oc-ae-pane-sec-shift");
+      ocSetItemShift(directEl, 0, 0, immediate);
+    }
+    if (shiftedEls) {
+      for (const el of shiftedEls) {
+        if (!el || el === directEl) continue;
         ocSetItemShift(el, 0, 0, immediate);
-      } else {
-        ocSetItemShift(el, 0, 0, immediate);
+      }
+    } else {
+      for (let i = 0; i < snap.items.length; i++) {
+        const el = snap.items[i];
+        if (same && i === fromIdx) {
+          el.classList.remove("oc-ae-shift-direct");
+          ocSetItemShift(el, 0, 0, immediate);
+        } else {
+          ocSetItemShift(el, 0, 0, immediate);
+        }
       }
     }
     if (ghostEl) {
@@ -8666,6 +8840,7 @@ function ocClearStripPreview(guide, immediate) {
         clipBoxEl?.classList.remove("visible");
       } else {
         ghostEl.classList.add("oc-leaving");
+        ghostEl.__ocLeaveUntil = Date.now() + 210;
         const curTf = ghostEl.style.transform || "translate3d(0px,0px,0px)";
         ghostEl.style.transform = curTf + " scale(0.86)";
         setTimeout(() => {
@@ -8682,6 +8857,74 @@ function ocClearStripPreview(guide, immediate) {
 function ocUpdateStripPreview(guide, liveStrip, pt) {
   if (!liveStrip) {
     if (guide.ocActiveStrip || guide.ocSourceCollapsed) ocClearStripPreview(guide, false);
+    return;
+  }
+  if (liveStrip.kind === "pane-section") {
+    const { snap, same, directEl, selfRect, grabDy, minY, maxY, shifts, ghostSize, ghostAxis, crossPos } = liveStrip;
+    if (guide.ocActiveStrip && guide.ocActiveStrip.snap.clusterKey !== snap.clusterKey) {
+      ocClearStripPreview(guide, false);
+    }
+    const nextEls = new Set(shifts.map((sh) => sh.el));
+    if (directEl) nextEls.add(directEl);
+    if (guide.ocActiveStrip?.shiftedEls) {
+      for (const oldEl of guide.ocActiveStrip.shiftedEls) {
+        if (oldEl && !nextEls.has(oldEl)) ocSetItemShift(oldEl, 0, 0, false);
+      }
+    }
+    for (const sh of shifts) {
+      if (!sh.el) continue;
+      if (sh.paneSec && Math.abs(sh.dy) > 0.2) sh.el.classList.add("oc-ae-pane-sec-shift");
+      ocSetItemShift(sh.el, 0, sh.dy, false);
+    }
+    if (same && directEl && selfRect) {
+      ocClearSourceStripCollapse(guide, false);
+      if (directEl.__ocShiftCleanup) {
+        clearTimeout(directEl.__ocShiftCleanup);
+        directEl.__ocShiftCleanup = 0;
+      }
+      directEl.classList.remove("oc-ae-shift-item", "oc-ae-shift-collapsed");
+      directEl.classList.add("oc-ae-shift-direct", "oc-ae-pane-sec-shift");
+      const rawY = (pt?.clientY ?? selfRect[1] + grabDy) - grabDy;
+      const clamped = Math.max(minY, Math.min(maxY, rawY));
+      const delta = clamped - selfRect[1];
+      directEl.style.transform = "translate3d(0px, " + delta.toFixed(1) + "px, 0px)";
+      directEl.__ocShiftKey = "0," + delta.toFixed(1);
+      guide.ocActiveStrip = { snap, same: true, fromIdx: -1, directEl, shiftedEls: [...nextEls] };
+      return;
+    }
+    const doc = snap.stripEl.ownerDocument ?? guide.doc;
+    const hostRoot = ocEnsureOverlayHost(guide, doc);
+    let clipBoxEl = guide.ocActiveStrip?.clipBoxEl;
+    if (!clipBoxEl || clipBoxEl.ownerDocument !== doc) {
+      clipBoxEl = doc.createElement("div");
+      clipBoxEl.className = "oc-ae-strip-clip";
+      hostRoot?.appendChild(clipBoxEl);
+    }
+    const cb = snap.clipBox, pad = 4;
+    const clL = cb.left, clT = cb.top - pad, clW = cb.width, clH = cb.height + pad * 2;
+    Object.assign(clipBoxEl.style, { left: clL + "px", top: clT + "px", width: clW + "px", height: clH + "px" });
+    clipBoxEl.classList.add("visible");
+    let ghostEl = guide.ocActiveStrip?.ghostEl;
+    const ghostKey = "pane-section:" + guide.dragKind + ":" + (guide.dragId ?? "") + ":" + ghostSize.w + "x" + ghostSize.h;
+    const gx0 = crossPos - clL, gy0 = ghostAxis - clT;
+    if (!ghostEl || ghostEl.dataset.ocGhostKey !== ghostKey || ghostEl.classList.contains("oc-leaving")) {
+      ghostEl?.remove();
+      ghostEl = doc.createElement("div");
+      ghostEl.className = "oc-ae-strip-ghost";
+      ghostEl.dataset.ocGhostKey = ghostKey;
+      ghostEl.appendChild(ocBuildStripGhostContent(guide, doc, snap, ghostSize));
+      clipBoxEl.appendChild(ghostEl);
+      ghostEl.style.opacity = "0";
+      ghostEl.style.transform = "translate3d(" + gx0.toFixed(1) + "px, " + gy0.toFixed(1) + "px, 0px) scale(0.97)";
+      void ghostEl.offsetWidth;
+      ghostEl.style.transition = "transform .17s cubic-bezier(.2,.8,.2,1), opacity .13s ease";
+      ghostEl.style.opacity = "1";
+      ghostEl.style.transform = "translate3d(" + gx0.toFixed(1) + "px, " + gy0.toFixed(1) + "px, 0px) scale(1)";
+    } else {
+      ghostEl.style.transition = "transform .16s cubic-bezier(.2,.8,.2,1), opacity .13s ease";
+      ghostEl.style.transform = "translate3d(" + gx0.toFixed(1) + "px, " + gy0.toFixed(1) + "px, 0px) scale(1)";
+    }
+    guide.ocActiveStrip = { snap, same: false, fromIdx: -1, shiftedEls: [...nextEls], clipBoxEl, ghostEl };
     return;
   }
   const { snap, same, fromIdx, slot, ghostSize, ghostAxis, crossPos } = liveStrip;
@@ -8788,6 +9031,43 @@ function ocUpdateStripPreview(guide, liveStrip, pt) {
     }
   }
 }
+function ocSaveOrigSplitStyle(el) {
+  if (!el || el.__ocOrigStyle) return;
+  const tempShifted = el.classList?.contains("oc-ae-shift-item") || el.classList?.contains("oc-ae-edge-row-shift") || el.__ocShiftKey !== void 0;
+  el.__ocOrigStyle = {
+    width: el.style.getPropertyValue("width"),
+    widthPri: el.style.getPropertyPriority("width"),
+    height: el.style.getPropertyValue("height"),
+    heightPri: el.style.getPropertyPriority("height"),
+    transform: tempShifted ? "" : el.style.getPropertyValue("transform"),
+    transformPri: tempShifted ? "" : el.style.getPropertyPriority("transform")
+  };
+}
+function ocRestoreSplitElStyle(el) {
+  if (!el) return;
+  if (el.__ocSplitTimer) {
+    clearTimeout(el.__ocSplitTimer);
+    el.__ocSplitTimer = 0;
+  }
+  if (el.__ocEdgeTimer) {
+    clearTimeout(el.__ocEdgeTimer);
+    el.__ocEdgeTimer = 0;
+  }
+  el.__ocAnimUntil = 0;
+  el.classList.remove("oc-ae-split-existing", "oc-ae-edge-row-shift");
+  const orig = el.__ocOrigStyle;
+  el.__ocOrigStyle = void 0;
+  if (orig) {
+    if (orig.width) el.style.setProperty("width", orig.width, orig.widthPri);
+    else el.style.removeProperty("width");
+    if (orig.height) el.style.setProperty("height", orig.height, orig.heightPri);
+    else el.style.removeProperty("height");
+    if (orig.transform) el.style.setProperty("transform", orig.transform, orig.transformPri);
+    else el.style.removeProperty("transform");
+  } else {
+    el.style.removeProperty("transform");
+  }
+}
 function ocClearSplitPreview(guide, immediate) {
   const st = guide.ocSplitState;
   guide.ocSplitState = void 0;
@@ -8802,14 +9082,12 @@ function ocClearSplitPreview(guide, immediate) {
         el.__ocEdgeTimer = 0;
       }
       if (immediate) {
-        el.classList.remove("oc-ae-edge-row-shift");
-        el.style.transform = "";
+        ocRestoreSplitElStyle(el);
       } else {
         el.style.transform = "translate3d(0px, 0px, 0px) scale(1, 1)";
+        el.__ocAnimUntil = Date.now() + 240;
         el.__ocEdgeTimer = setTimeout(() => {
-          el.__ocEdgeTimer = 0;
-          el.classList.remove("oc-ae-edge-row-shift");
-          if (el.style.transform === "translate3d(0px, 0px, 0px) scale(1, 1)") el.style.transform = "";
+          ocRestoreSplitElStyle(el);
         }, 215);
       }
     }
@@ -8820,20 +9098,14 @@ function ocClearSplitPreview(guide, immediate) {
       existingEl.__ocSplitTimer = 0;
     }
     if (immediate) {
-      existingEl.classList.remove("oc-ae-split-existing");
-      existingEl.style.width = "";
-      existingEl.style.height = "";
-      existingEl.style.transform = "";
+      ocRestoreSplitElStyle(existingEl);
     } else {
       existingEl.style.width = baseRect[2] + "px";
       existingEl.style.height = baseRect[3] + "px";
       existingEl.style.transform = "translate3d(0px, 0px, 0px)";
+      existingEl.__ocAnimUntil = Date.now() + 240;
       existingEl.__ocSplitTimer = setTimeout(() => {
-        existingEl.__ocSplitTimer = 0;
-        existingEl.classList.remove("oc-ae-split-existing");
-        existingEl.style.width = "";
-        existingEl.style.height = "";
-        existingEl.style.transform = "";
+        ocRestoreSplitElStyle(existingEl);
       }, 215);
     }
   }
@@ -8842,6 +9114,7 @@ function ocClearSplitPreview(guide, immediate) {
       ghostEl.remove();
     } else {
       ghostEl.classList.add("oc-leaving");
+      ghostEl.__ocLeaveUntil = Date.now() + 210;
       setTimeout(() => ghostEl.remove(), 180);
     }
   }
@@ -8891,6 +9164,14 @@ function ocUpdateSplitPreview(guide, liveSplit) {
   let state = guide.ocSplitState;
   const doc = existingEl.ownerDocument ?? guide.doc;
   if (!state) {
+    if (existingEl.__ocShiftCleanup) {
+      clearTimeout(existingEl.__ocShiftCleanup);
+      existingEl.__ocShiftCleanup = 0;
+      existingEl.__ocShiftUntil = 0;
+    }
+    existingEl.__ocShiftKey = void 0;
+    existingEl.classList.remove("oc-ae-shift-item", "oc-ae-pane-sec-shift");
+    ocSaveOrigSplitStyle(existingEl);
     if (existingEl.__ocSplitTimer) {
       clearTimeout(existingEl.__ocSplitTimer);
       existingEl.__ocSplitTimer = 0;
@@ -9065,6 +9346,7 @@ function ocUpdateEdgeSplitPreview(guide, liveSplit) {
     Object.assign(ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px" });
     hostRoot?.appendChild(ghostEl);
     for (const item of rows) {
+      ocSaveOrigSplitStyle(item.el);
       if (item.el.__ocEdgeTimer) {
         clearTimeout(item.el.__ocEdgeTimer);
         item.el.__ocEdgeTimer = 0;
@@ -9103,7 +9385,7 @@ function ocUpdateLiveDragVisuals(guide, target, pt) {
   const liveSplit = target?.liveSplit;
   ocUpdateStripPreview(guide, liveStrip, pt);
   ocUpdateSplitPreview(guide, liveSplit);
-  if (guide.compass) guide.compass.classList.toggle("oc-compass-quiet", Boolean(liveStrip));
+  if (guide.compass) guide.compass.classList.toggle("oc-compass-quiet", Boolean(liveStrip || liveSplit));
 }
 function ocClearLiveDragVisuals(guide, immediate) {
   ocClearStripPreview(guide, immediate);

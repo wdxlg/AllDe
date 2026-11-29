@@ -2382,7 +2382,7 @@ function manageOpenCodeMarket(context, tab, opts) {
       if (msg.type === "openUrl" && /^https:\/\//.test(String(msg.url))) return vscode10.env.openExternal(vscode10.Uri.parse(String(msg.url)));
       if (msg.type === "openExt") return vscode10.commands.executeCommand("extension.open", String(msg.id));
       if (msg.type === "selectTheme") return vscode10.commands.executeCommand("opencode.manageThemes");
-      if (msg.type === "selectIconTheme") return vscode10.commands.executeCommand("opencode.manageThemes", "settings");
+      if (msg.type === "selectIconTheme") return vscode10.commands.executeCommand("opencode.manageThemes", "tree");
       if (msg.type === "mcpJson") return vscode10.window.showTextDocument(vscode10.Uri.file(mcpFile)).then(void 0, () => vscode10.commands.executeCommand("workbench.mcp.openUserMcpJson"));
       if (msg.type === "tools") return vscode10.commands.executeCommand("opencode.manageTools");
       if (msg.type === "manage") return vscode10.commands.executeCommand(msg.tab === "skill" ? "opencode.manageSkills" : "opencode.managePlugins");
@@ -2506,7 +2506,7 @@ function manageOpenCodeMemory(context) {
     if (msg.includeMcp) {
       if (status.state !== "running" || !status.publicUrl) throw new Error("Bridge 未运行，无法复制有效连接地址；可复制不含地址的接班提示词。");
       const custom = vscode10.workspace.getConfiguration("opencode").get("bridge.copyPromptText", "");
-      text = buildMcpConnectionPrompt(Buffer.from(status.publicUrl, "utf8").toString("base64"), typeof custom === "string" && custom.trim() ? custom.trim() : void 0) + "\n\n" + text;
+      text = buildMcpConnectionPrompt(String(status.publicUrl).trim(), typeof custom === "string" && custom.trim() ? custom.trim() : void 0) + "\n\n" + text;
     }
     await vscode10.env.clipboard.writeText(text);
     panel.webview.postMessage({ type: "toast", text: "接班提示词已复制" });
@@ -2802,9 +2802,8 @@ OC_UI_CSS += `.thm-settings{display:flex;flex-direction:column;gap:14px;padding:
 .thm-icon-tree{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:6px;background:var(--vscode-sideBar-background,var(--bg2));border:1px solid color-mix(in srgb,var(--vscode-sideBar-foreground) 9%,transparent);min-height:92px}
 .thm-file-list{display:flex;flex-direction:column;gap:3px;font:11px/15px var(--vscode-font-family);color:var(--vscode-sideBar-foreground,var(--vscode-foreground));min-width:0;flex:1}.thm-file-row{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.thm-file-row.indent{padding-left:16px;position:relative}.thm-file-row.indent:before{content:"";position:absolute;left:6px;top:-4px;bottom:-4px;border-left:1px solid color-mix(in srgb,var(--vscode-sideBar-foreground) 20%,transparent)}.thm-file-ico{width:15px;height:15px;flex:none;display:inline-flex;align-items:center;justify-content:center}.thm-file-ico img{width:15px;height:15px;object-fit:contain}.thm-file-ico svg{width:15px;height:15px;display:block}.thm-lang{width:15px;height:15px;display:grid;place-items:center;border-radius:3px;font:700 8px/1 var(--vscode-font-family);color:#fff;flex:none}.thm-lang.ts{background:#3178c6}.thm-lang.json{background:#d6a21d;color:#202020}.thm-lang.md{background:#718096}.thm-lang.css{background:#563d7c}.thm-lang.py{background:#3776ab}.thm-generic-icon{opacity:.7;font-size:12px}.thm-tree-caption{font-size:10px;color:var(--vscode-descriptionForeground);padding-left:9px;border-left:1px solid var(--bd);min-width:62px}
 .thm-product-preview{height:70px;border:1px solid var(--bd);border-radius:6px;overflow:hidden;background:var(--vscode-editor-background);display:flex;flex-direction:column}.thm-product-top{display:flex;align-items:center;gap:0;height:42px;flex:1}.thm-product-rail{width:31px;height:100%;background:var(--vscode-activityBar-background,var(--vscode-sideBar-background));display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;color:var(--vscode-activityBar-foreground,var(--vscode-foreground))}.thm-product-tools{display:flex;align-items:center;gap:9px;padding:0 10px;color:var(--vscode-foreground)}.thm-pi{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;font:13px/1 var(--vscode-font-family);color:inherit;opacity:.82}.thm-pi img{width:14px;height:14px;object-fit:contain}.thm-product-status{height:16px;background:var(--vscode-statusBar-background,var(--vscode-button-background));color:var(--vscode-statusBar-foreground,var(--vscode-button-foreground));display:flex;align-items:center;justify-content:space-between;padding:0 7px;font-size:9px}.thm-product-status span{display:flex;gap:7px;align-items:center}
-.thm-auto-head{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:8px;background:color-mix(in srgb,var(--vscode-button-background) 8%,var(--bg2));border:1px solid color-mix(in srgb,var(--vscode-button-background) 18%,var(--bd));margin-bottom:12px}.thm-auto-symbol{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;background:color-mix(in srgb,var(--vscode-button-background) 16%,transparent);font-size:20px}.thm-auto-copy{flex:1}.thm-switch{position:relative;width:42px;height:24px;flex:none}.thm-switch input{position:absolute;opacity:0;width:1px;height:1px}.thm-switch i{position:absolute;inset:0;border-radius:20px;background:var(--vscode-input-background);border:1px solid var(--bd);cursor:pointer;transition:.15s}.thm-switch i:after{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:var(--vscode-descriptionForeground);transition:.15s}.thm-switch input:checked+i{background:var(--vscode-button-background);border-color:var(--vscode-button-background)}.thm-switch input:checked+i:after{left:21px;background:var(--vscode-button-foreground)}.thm-daynight{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.thm-scheme-card{min-width:0;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg2)}.thm-scheme-title{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;margin-bottom:8px}.thm-scheme-preview{height:72px;overflow:hidden;border-radius:5px;border:1px solid var(--bd);margin-bottom:8px}.thm-scheme-preview svg{width:100%;height:100%;display:block}.thm-scheme-card select{width:100%;min-width:0}
-.thm-color-workbench{display:grid;grid-template-columns:minmax(250px,.95fr) minmax(320px,1.05fr);gap:14px}.thm-color-controls{min-width:0}.thm-role-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.thm-role{font:11px/1.2 var(--vscode-font-family);padding:7px 9px;border:1px solid var(--bd);border-radius:6px;background:var(--bg2);color:var(--vscode-foreground);cursor:pointer}.thm-role.on{border-color:var(--vscode-button-background);background:color-mix(in srgb,var(--vscode-button-background) 13%,var(--bg2))}.thm-color-picker{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:8px}.thm-sv{width:100%;height:170px;border-radius:7px;display:block;touch-action:none;cursor:crosshair;border:1px solid var(--bd)}.thm-hue{width:18px;height:170px;display:block;border-radius:7px;touch-action:none;cursor:ns-resize;border:1px solid var(--bd)}.thm-hex-row{display:flex;align-items:center;gap:8px;margin:10px 0}.thm-live-chip{width:26px;height:26px;border:1px solid var(--bd);border-radius:6px;overflow:hidden;display:grid;place-items:center}.thm-live-chip svg{width:100%;height:100%}.thm-hex{width:110px;font-family:var(--vscode-editor-font-family)!important;text-transform:uppercase}.thm-hex-note{font-size:10px;color:var(--vscode-descriptionForeground)}.thm-presets{display:grid;grid-template-columns:repeat(10,minmax(18px,1fr));gap:5px;margin-top:8px}.thm-swatch{padding:0;width:100%;aspect-ratio:1/1;border:1px solid color-mix(in srgb,var(--vscode-foreground) 18%,transparent);border-radius:4px;overflow:hidden;cursor:pointer;background:transparent}.thm-swatch svg{width:100%;height:100%;display:block}.thm-swatch:hover,.thm-swatch.on{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}.thm-preview-shell{min-width:0;border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--vscode-editor-background)}.thm-preview-top{font-size:10px;padding:8px 10px;border-bottom:1px solid var(--bd);color:var(--vscode-descriptionForeground);display:flex;justify-content:space-between}.thm-live-preview{height:238px;display:block;width:100%}.thm-work-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px}.thm-work-actions .grow{flex:1}.thm-color-hint{font-size:10px;color:var(--vscode-descriptionForeground);margin-top:7px}.thm-empty-icon{font-size:22px;color:var(--vscode-descriptionForeground);opacity:.7}
-@media(max-width:720px){.thm-color-workbench{grid-template-columns:1fr}.thm-daynight{grid-template-columns:1fr}.thm-presets{grid-template-columns:repeat(10,minmax(16px,1fr))}.thm-settings .thm-sec{padding:12px}}
+.thm-color-workbench{display:grid;grid-template-columns:minmax(250px,.95fr) minmax(320px,1.05fr);gap:14px}.thm-color-controls{min-width:0}.thm-role-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.thm-role{font:11px/1.2 var(--vscode-font-family);padding:7px 9px;border:1px solid var(--bd);border-radius:6px;background:var(--bg2);color:var(--vscode-foreground);cursor:pointer}.thm-role.on{border-color:var(--vscode-button-background);background:color-mix(in srgb,var(--vscode-button-background) 13%,var(--bg2))}.thm-color-picker{display:grid;grid-template-columns:minmax(0,1fr) 20px;gap:10px;align-items:stretch}.thm-sv{width:100%;height:176px;border-radius:8px;display:block;touch-action:none;cursor:crosshair;border:1px solid var(--bd);box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}.thm-hue{width:20px;height:176px;display:block;border-radius:999px;touch-action:none;cursor:ns-resize;border:1px solid var(--bd);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}.thm-hex-row{display:flex;align-items:center;gap:8px;margin:10px 0}.thm-live-chip{width:26px;height:26px;border:1px solid var(--bd);border-radius:6px;overflow:hidden;display:grid;place-items:center}.thm-live-chip svg{width:100%;height:100%}.thm-hex{width:110px;font-family:var(--vscode-editor-font-family)!important;text-transform:uppercase}.thm-hex-note{font-size:10px;color:var(--vscode-descriptionForeground)}.thm-presets{display:grid;grid-template-columns:repeat(10,minmax(18px,1fr));gap:5px;margin-top:8px}.thm-swatch{padding:0;width:100%;aspect-ratio:1/1;border:1px solid color-mix(in srgb,var(--vscode-foreground) 18%,transparent);border-radius:4px;overflow:hidden;cursor:pointer;background:transparent}.thm-swatch svg{width:100%;height:100%;display:block}.thm-swatch:hover,.thm-swatch.on{outline:2px solid var(--vscode-focusBorder);outline-offset:1px}.thm-preview-shell{min-width:0;border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--vscode-editor-background)}.thm-preview-top{font-size:10px;padding:8px 10px;border-bottom:1px solid var(--bd);color:var(--vscode-descriptionForeground);display:flex;justify-content:space-between}.thm-live-preview{height:238px;display:block;width:100%}.thm-work-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px}.thm-work-actions .grow{flex:1}.thm-color-hint{font-size:10px;color:var(--vscode-descriptionForeground);margin-top:7px}.thm-empty-icon{font-size:22px;color:var(--vscode-descriptionForeground);opacity:.7}
+@media(max-width:720px){.thm-color-workbench{grid-template-columns:1fr}.thm-presets{grid-template-columns:repeat(10,minmax(16px,1fr))}.thm-settings .thm-sec{padding:12px}}
 `;
 
 var ocThemesPanel;
@@ -3109,7 +3108,7 @@ function ocCollectThemeIconPreviews(wb) {
     autoDetect,
     preferredLight,
     preferredDark,
-    fileIconSettingsId: wb?.fileIconSettingsId ?? wbCfg.get("iconTheme") ?? "",
+    fileIconSettingsId: wb ? (wb.fileIconSettingsId ?? "") : (wbCfg.get("iconTheme") ?? "vs-seti"),
     productIconSettingsId: wb?.productIconSettingsId ?? wbCfg.get("productIconTheme") ?? "Default",
     fileIconThemes: iconPreviews.fileIconThemes,
     productIconThemes: iconPreviews.productIconThemes,
@@ -3233,7 +3232,7 @@ function manageOpenCodeThemes(context, initialTab) {
   const subs = [
     vscode10.window.onDidChangeActiveColorTheme(() => { if (panel.visible) void post(); }),
     vscode10.workspace.onDidChangeConfiguration((e) => {
-      if (panel.visible && (e.affectsConfiguration("workbench.colorTheme") || e.affectsConfiguration("workbench.iconTheme") || e.affectsConfiguration("workbench.productIconTheme") || e.affectsConfiguration("window.autoDetectColorScheme") || e.affectsConfiguration("workbench.preferredLightColorTheme") || e.affectsConfiguration("workbench.preferredDarkColorTheme") || e.affectsConfiguration("workbench.colorCustomizations"))) {
+      if (panel.visible && (e.affectsConfiguration("workbench.colorTheme") || e.affectsConfiguration("workbench.iconTheme") || e.affectsConfiguration("workbench.productIconTheme") || e.affectsConfiguration("workbench.colorCustomizations"))) {
         void post();
       }
     }),
@@ -3259,32 +3258,6 @@ function manageOpenCodeThemes(context, initialTab) {
         }
         await post();
         panel.webview.postMessage({ type: "toast", text: "已切换主题：" + (msg.name || sid) });
-        return;
-      }
-      if (msg.type === "setAuto") {
-        const on = !!msg.on;
-        try {
-          await vscode10.commands.executeCommand("_opencode.themes.apply", { autoDetect: on });
-        } catch {
-          await vscode10.workspace.getConfiguration("window").update("autoDetectColorScheme", on, vscode10.ConfigurationTarget.Global);
-        }
-        await post();
-        panel.webview.postMessage({ type: "toast", text: on ? "已开启跟随系统日夜切换" : "已关闭跟随系统日夜切换" });
-        return;
-      }
-      if (msg.type === "setPreferred") {
-        const payload = {};
-        if (typeof msg.light === "string") payload.preferredLight = msg.light;
-        if (typeof msg.dark === "string") payload.preferredDark = msg.dark;
-        try {
-          await vscode10.commands.executeCommand("_opencode.themes.apply", payload);
-        } catch {
-          const wbCfg = vscode10.workspace.getConfiguration("workbench");
-          if (payload.preferredLight) await wbCfg.update("preferredLightColorTheme", payload.preferredLight, vscode10.ConfigurationTarget.Global);
-          if (payload.preferredDark) await wbCfg.update("preferredDarkColorTheme", payload.preferredDark, vscode10.ConfigurationTarget.Global);
-        }
-        await post();
-        panel.webview.postMessage({ type: "toast", text: "已更新首选日/夜主题" });
         return;
       }
       if (msg.type === "setIconTheme") {
@@ -3335,7 +3308,8 @@ function manageOpenCodeThemes(context, initialTab) {
     }
   });
 
-  const uiJs = `let S={themes:[]},TAB="all",MODE="all";
+  const uiJs = `let S={themes:[]},TAB="themes",MODE="all";
+function normalizeTab(t){if(t==="icons"||t==="tree"||t==="custom"||t==="themes")return t;if(t==="settings")return "tree";return "themes";}
 const ACCENTS=[["#2563EB","皇家蓝"],["#3B82F6","亮钴蓝"],["#6366F1","靛紫"],["#8B5CF6","紫罗兰"],["#EC4899","樱花粉"],["#EF4444","珊瑚红"],["#F59E0B","琥珀金"],["#10B981","翡翠绿"],["#06B6D4","极光青"],["#64748B","石板灰"]];
 const GROUPS=["OpenCode 默认","Arena","Facet 日间","Facet 夜间","VS Code 经典内置","已安装扩展主题","高对比度主题"];
 const GLABEL={"OpenCode 默认":"OpenCode 默认主题","Arena":"Arena 经典精选（8 款）","Facet 日间":"Facet 日间主题（15 款 · 含彩色侧栏）","Facet 夜间":"Facet 夜间主题（16 款）","VS Code 经典内置":"内置经典主题","已安装扩展主题":"已安装扩展主题","高对比度主题":"高对比度主题"};
@@ -3422,7 +3396,7 @@ const COLOR_ROLES=[
   {id:"border",label:"边框与分割线",short:"Border",keys:["panel.border","sideBar.border","editorGroup.border"]}
 ];
 const COLOR_PRESETS=["#2563EB","#3B82F6","#0EA5E9","#06B6D4","#14B8A6","#10B981","#22C55E","#84CC16","#A3E635","#EAB308","#F59E0B","#F97316","#EF4444","#F43F5E","#EC4899","#D946EF","#A855F7","#8B5CF6","#6366F1","#4F46E5","#0F172A","#1E293B","#334155","#475569","#64748B","#94A3B8","#CBD5E1","#E2E8F0","#F1F5F9","#FFFFFF","#111827","#27272A","#3F3F46","#52525B","#71717A","#A1A1AA","#D4D4D8","#F4F4F5"];
-let ACTIVE_SLOT="accent",PICK_HUE=220,PICK_HEX="#3B82F6",PICK_TIMER=0;
+let ACTIVE_SLOT="accent",PICK_HUE=220,PICK_SV=null,PICK_HEX="#3B82F6",PICK_TIMER=0;
 function slotValue(role){const o=S.customThemeColors||{};for(const k of role.keys){const v=o[k];if(/^#[0-9a-f]{6}$/i.test(String(v||"")))return String(v).toUpperCase();}const p=(S.themes||[]).find(t=>t.settingsId===S.activeSettingsId)?.preview||{};return ({accent:p.accent||"#3B82F6",editor:p.editorBg||"#202124",side:p.sideBg||"#252526",chrome:p.titleBg||p.sideBg||"#252526",surface:p.sideBg||"#252526",foreground:p.ink||"#E5E7EB",border:p.border||"#454545"})[role.id];}
 function safeSvgImg(src,alt){return src?'<img src="'+esc(src)+'" alt="" aria-hidden="true">':'';}
 function fileGlyph(kind){const paths={folder:'<path d="M1.5 4.5h5l1.7 1.7h6.3v6.7H1.5z"/><path d="M1.5 4.5V3h4l1.5 1.5"/>',file:'<path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/>',tree:'<path d="M2 3v10M2 5h4M2 10h4"/>'};return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round">'+(paths[kind]||paths.file)+'</svg>';}
@@ -3439,50 +3413,97 @@ const PRODUCT_GLYPHS={explorer:'<path d="M2 2.5h5l1.4 1.4H14v9.6H2z"/>',search:'
 function productIcon(preview,key){if(preview?.[key])return '<span class="thm-pi">'+safeSvgImg(preview[key],"")+'</span>';return '<span class="thm-pi"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">'+(PRODUCT_GLYPHS[key]||PRODUCT_GLYPHS.check)+'</svg></span>';}
 function productPreview(x){const p=x.iconPreview||{};return '<div class="thm-product-preview"><div class="thm-product-top"><div class="thm-product-rail">'+productIcon(p,"explorer")+productIcon(p,"search")+productIcon(p,"source")+productIcon(p,"extensions")+'</div><div class="thm-product-tools">'+productIcon(p,"run")+productIcon(p,"split")+productIcon(p,"settings")+'</div><span class="grow"></span>'+productIcon(p,"bell")+'</div><div class="thm-product-status"><span>⎇ main&nbsp;&nbsp;✓ 0</span><span>Ln 12, Col 4&nbsp;&nbsp;'+productIcon(p,"check")+'</span></div></div>';}
 function themeById(id){return (S.themes||[]).find(t=>t.settingsId===id);}
-function schemeCard(theme,day){const title=day?"☀️ 日间浅色首选":"🌙 夜间深色首选",id=day?S.preferredLight:S.preferredDark;return '<div class="thm-scheme-card"><div class="thm-scheme-title">'+title+'</div><div class="thm-scheme-preview">'+themePreviewSvg(theme?.preview||({editorBg:day?"#fff":"#18181b",sideBg:day?"#f4f4f5":"#121215",actBg:day?"#f4f4f5":"#121215",sideFg:day?"#27272a":"#e4e4e7",titleBg:day?"#f4f4f5":"#121215",titleFg:day?"#52525b":"#a1a1aa",statusBg:day?"#f4f4f5":"#121215",tabBg:day?"#f4f4f5":"#121215",border:day?"#e4e4e7":"#27272a",ink:day?"#18181b":"#e4e4e7",muted:day?"#71717a":"#a1a1aa",accent:day?"#2563eb":"#3b82f6",onAccent:"#fff",ok:"#16a34a",kw:"#db2777",fn:"#2563eb",str:"#16a34a",num:"#d97706",swatches:[]}))+'</div><select id="'+(day?"selLight":"selDark")+'"></select></div>';}
-function renderSettingsV3(){
- const fi=S.fileIconThemes||[],pi=S.productIconThemes||[];
- $("#fileIconGrid").innerHTML=fi.map(x=>{const on=(x.settingsId||"")===(S.fileIconSettingsId||"");return '<button type="button" class="thm-opt'+(on?' on':'')+'" data-ficon="'+esc(x.id)+'"><div class="thm-opt-main"><div class="thm-opt-copy"><div class="thm-opt-name">'+esc(x.label)+'</div>'+(x.description?'<div class="thm-opt-desc">'+esc(x.description)+'</div>':'')+'</div>'+(on?'<span class="pill">当前</span>':'')+'</div>'+fileTreePreview(x)+'</button>';}).join("");
- $("#prodIconGrid").innerHTML=pi.map(x=>{const on=(x.settingsId||"Default")===(S.productIconSettingsId||"Default");return '<button type="button" class="thm-opt'+(on?' on':'')+'" data-picon="'+esc(x.id)+'"><div class="thm-opt-main"><div class="thm-opt-copy"><div class="thm-opt-name">'+esc(x.label)+'</div>'+(x.description?'<div class="thm-opt-desc">'+esc(x.description)+'</div>':'')+'</div>'+(on?'<span class="pill">当前</span>':'')+'</div>'+productPreview(x)+'</button>';}).join("");
- const lights=(S.themes||[]).filter(t=>!t.dark),darks=(S.themes||[]).filter(t=>t.dark);
- $("#autoSwitch").checked=!!S.autoDetect;
- $("#selLight").innerHTML=lights.map(t=>'<option value="'+esc(t.settingsId)+'"'+(t.settingsId===S.preferredLight?' selected':'')+'>'+esc(t.name)+'</option>').join("");
- $("#selDark").innerHTML=darks.map(t=>'<option value="'+esc(t.settingsId)+'"'+(t.settingsId===S.preferredDark?' selected':'')+'>'+esc(t.name)+'</option>').join("");
- const roles=COLOR_ROLES;$("#colorRoles").innerHTML=roles.map(r=>'<button class="thm-role'+(ACTIVE_SLOT===r.id?' on':'')+'" data-role="'+r.id+'">'+r.label+'</button>').join("");
- const role=roles.find(r=>r.id===ACTIVE_SLOT)||roles[0],cur=(slotValue(role)||"#3B82F6").toUpperCase();PICK_HEX=cur;$("#colorRoleLabel").textContent=role.label;$("#colorKeyLabel").textContent=role.short;
- $("#colorHex").value=cur;drawColorCanvases(cur);
- $("#colorPresets").innerHTML=COLOR_PRESETS.map(h=>'<button type="button" class="thm-swatch'+(h===cur?' on':'')+'" data-color="'+h+'" title="'+h+'"><svg viewBox="0 0 24 24"><rect width="24" height="24" fill="'+h+'"/></svg></button>').join("");
- const current=themeById(S.activeSettingsId),p=Object.assign({},current?.preview||{});const co=S.customThemeColors||{};
- const applyPreview=(id,fields)=>{const v=fields.find(k=>co[k]);if(v)p[id]=co[v];};applyPreview("accent",["button.background"]);applyPreview("editorBg",["editor.background"]);applyPreview("sideBg",["sideBar.background"]);applyPreview("actBg",["activityBar.background","sideBar.background"]);applyPreview("titleBg",["titleBar.activeBackground"]);applyPreview("statusBg",["statusBar.background"]);applyPreview("ink",["editor.foreground","foreground"]);applyPreview("sideFg",["sideBar.foreground","foreground"]);applyPreview("border",["panel.border","sideBar.border","editorGroup.border"]);
- $("#colorMock").innerHTML=themePreviewSvg(p);
- const any=Object.keys(co).some(k=>typeof co[k]==="string"&&/^#[0-9a-f]{6}$/i.test(co[k]));$("#resetColors").disabled=!any;
+function renderFileIcons(){
+  const fi=S.fileIconThemes||[];
+  $("#fileIconGrid").innerHTML=fi.map(x=>{const on=(x.settingsId||"")===(S.fileIconSettingsId||"");return '<button type="button" class="thm-opt'+(on?' on':'')+'" data-ficon="'+esc(x.id)+'"><div class="thm-opt-main"><div class="thm-opt-copy"><div class="thm-opt-name">'+esc(x.label)+'</div>'+(x.description?'<div class="thm-opt-desc">'+esc(x.description)+'</div>':'')+'</div>'+(on?'<span class="pill">当前</span>':'')+'</div>'+fileTreePreview(x)+'</button>';}).join("");
 }
-function drawColorCanvases(hex){const sv=$("#svCanvas"),hc=$("#hueCanvas");if(!sv||!hc)return;let c=hexToHsv(hex);if(!c)c={h:PICK_HUE,s:0.75,v:0.85};PICK_HUE=c.h;const hctx=hc.getContext("2d"),hh=hc.height||170,hw=hc.width||18;const grad=hctx.createLinearGradient(0,0,0,hh);for(let i=0;i<=6;i++)grad.addColorStop(i/6,'hsl('+Math.round(i*60)+' 100% 50%)');hctx.fillStyle=grad;hctx.fillRect(0,0,hw,hh);const ctx=sv.getContext("2d"),w=sv.width||320,h=sv.height||170;ctx.fillStyle='hsl('+Math.round(PICK_HUE)+' 100% 50%)';ctx.fillRect(0,0,w,h);const white=ctx.createLinearGradient(0,0,w,0);white.addColorStop(0,'rgba(255,255,255,1)');white.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=white;ctx.fillRect(0,0,w,h);const black=ctx.createLinearGradient(0,0,0,h);black.addColorStop(0,'rgba(0,0,0,0)');black.addColorStop(1,'rgba(0,0,0,1)');ctx.fillStyle=black;ctx.fillRect(0,0,w,h);ctx.beginPath();ctx.arc(c.s*w,(1-c.v)*h,5,0,Math.PI*2);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.beginPath();ctx.arc(c.s*w,(1-c.v)*h,6.5,0,Math.PI*2);ctx.strokeStyle='#111';ctx.lineWidth=1;ctx.stroke();}
+function renderProductIcons(){
+  const pi=S.productIconThemes||[];
+  $("#prodIconGrid").innerHTML=pi.map(x=>{const on=(x.settingsId||"Default")===(S.productIconSettingsId||"Default");return '<button type="button" class="thm-opt'+(on?' on':'')+'" data-picon="'+esc(x.id)+'"><div class="thm-opt-main"><div class="thm-opt-copy"><div class="thm-opt-name">'+esc(x.label)+'</div>'+(x.description?'<div class="thm-opt-desc">'+esc(x.description)+'</div>':'')+'</div>'+(on?'<span class="pill">当前</span>':'')+'</div>'+productPreview(x)+'</button>';}).join("");
+}
+function renderCustom(){
+  const roles=COLOR_ROLES;
+  $("#colorRoles").innerHTML=roles.map(r=>'<button class="thm-role'+(ACTIVE_SLOT===r.id?' on':'')+'" data-role="'+r.id+'">'+r.label+'</button>').join("");
+  const role=roles.find(r=>r.id===ACTIVE_SLOT)||roles[0],cur=(slotValue(role)||"#3B82F6").toUpperCase();
+  PICK_HEX=cur;
+  $("#colorRoleLabel").textContent=role.label;
+  $("#colorKeyLabel").textContent=role.short;
+  $("#colorHex").value=cur;
+  const chip=$(".thm-live-chip rect");if(chip)chip.setAttribute("fill",cur);
+  drawColorCanvases(cur);
+  $("#colorPresets").innerHTML=COLOR_PRESETS.map(h=>'<button type="button" class="thm-swatch'+(h===cur?' on':'')+'" data-color="'+h+'" title="'+h+'"><svg viewBox="0 0 24 24"><rect width="24" height="24" fill="'+h+'"/></svg></button>').join("");
+  const themeCurrent=themeById(S.activeSettingsId),p=Object.assign({},themeCurrent?.preview||{}),co=S.customThemeColors||{};
+  const apply=(to,keys)=>{const k=keys.find(q=>co[q]);if(k)p[to]=co[k];};
+  apply("accent",["button.background"]);apply("editorBg",["editor.background"]);apply("sideBg",["sideBar.background"]);apply("actBg",["activityBar.background","sideBar.background"]);apply("titleBg",["titleBar.activeBackground"]);apply("statusBg",["statusBar.background"]);apply("ink",["editor.foreground","foreground"]);apply("sideFg",["sideBar.foreground","foreground"]);apply("border",["panel.border","sideBar.border","editorGroup.border"]);
+  $("#colorMock").innerHTML=themePreviewSvg(p);
+  $("#previewThemeName").textContent=themeCurrent?.name||S.activeSettingsId||"";
+  const has=Object.keys(co).some(k=>typeof co[k]==="string"&&/^#[0-9a-f]{6}$/i.test(co[k]));
+  $("#resetColors").disabled=!has;
+  $("#resetSlot").disabled=!COLOR_ROLES.some(r=>r.id===ACTIVE_SLOT&&r.keys.some(k=>co[k]));
+}
+function syncCanvasDpr(canvas,fbW,fbH){const dpr=Math.max(1,Math.min(3,window.devicePixelRatio||1)),r=canvas.getBoundingClientRect(),w=Math.max(12,Math.round(r.width||canvas.clientWidth||fbW)),h=Math.max(48,Math.round(r.height||canvas.clientHeight||fbH)),bw=Math.round(w*dpr),bh=Math.round(h*dpr);if(canvas.width!==bw||canvas.height!==bh){canvas.width=bw;canvas.height=bh;}const ctx=canvas.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);return {ctx,w,h};}
+function drawPickerLoupe(ctx,cx,cy,r,fillCss){ctx.save();ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.shadowColor="rgba(0,0,0,0.42)";ctx.shadowBlur=5;ctx.shadowOffsetY=1.5;ctx.fillStyle=fillCss;ctx.fill();ctx.lineWidth=2.35;ctx.strokeStyle="#ffffff";ctx.stroke();ctx.restore();ctx.beginPath();ctx.arc(cx,cy,r+1.35,0,Math.PI*2);ctx.lineWidth=0.9;ctx.strokeStyle="rgba(0,0,0,0.26)";ctx.stroke();ctx.beginPath();ctx.arc(cx,cy,Math.max(1,r-1.35),0,Math.PI*2);ctx.lineWidth=0.75;ctx.strokeStyle="rgba(0,0,0,0.16)";ctx.stroke();}
+function drawColorCanvases(hex,keepState){
+  const sv=$("#svCanvas"),hc=$("#hueCanvas");if(!sv||!hc)return;
+  let c=hexToHsv(hex);
+  if(!c)c={h:PICK_HUE,s:0.75,v:0.85};
+  if(keepState&&PICK_SV){c.h=PICK_HUE;c.s=PICK_SV.s;c.v=PICK_SV.v;}
+  else{if(c.s>0.004&&c.v>0.004)PICK_HUE=c.h;else c.h=PICK_HUE;PICK_SV={s:c.s,v:c.v};}
+  const {ctx:hctx,w:hw,h:hh}=syncCanvasDpr(hc,20,176);
+  const grad=hctx.createLinearGradient(0,0,0,hh);
+  for(let i=0;i<=6;i++)grad.addColorStop(i/6,'hsl('+Math.round(i*60)+' 100% 50%)');
+  hctx.fillStyle=grad;hctx.fillRect(0,0,hw,hh);
+  const hr=Math.max(5.5,Math.min(7,hw*0.34)),hy=Math.max(hr+2,Math.min(hh-hr-2,(PICK_HUE/360)*hh));
+  drawPickerLoupe(hctx,hw/2,hy,hr,'hsl('+Math.round(PICK_HUE)+' 100% 50%)');
+  const {ctx,w,h}=syncCanvasDpr(sv,360,176);
+  ctx.fillStyle='hsl('+Math.round(PICK_HUE)+' 100% 50%)';ctx.fillRect(0,0,w,h);
+  const white=ctx.createLinearGradient(0,0,w,0);white.addColorStop(0,'rgba(255,255,255,1)');white.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=white;ctx.fillRect(0,0,w,h);
+  const black=ctx.createLinearGradient(0,0,0,h);black.addColorStop(0,'rgba(0,0,0,0)');black.addColorStop(1,'rgba(0,0,0,1)');ctx.fillStyle=black;ctx.fillRect(0,0,w,h);
+  const sr=7.5,pad=sr+2,cx=Math.max(pad,Math.min(w-pad,c.s*w)),cy=Math.max(pad,Math.min(h-pad,(1-c.v)*h));
+  drawPickerLoupe(ctx,cx,cy,sr,hsvToHex(PICK_HUE,c.s,c.v));
+}
 function hexToHsv(hex){const h=String(hex||"").replace("#","");if(!/^[0-9a-f]{6}$/i.test(h))return null;let r=parseInt(h.slice(0,2),16)/255,g=parseInt(h.slice(2,4),16)/255,b=parseInt(h.slice(4,6),16)/255;const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;let H=0;if(d){if(max===r)H=60*(((g-b)/d)%6);else if(max===g)H=60*((b-r)/d+2);else H=60*((r-g)/d+4);}return {h:(H+360)%360,s:max?d/max:0,v:max};}
 function hsvToHex(h,s,v){const c=v*s,x=c*(1-Math.abs((h/60)%2-1)),m=v-c;let r=0,g=0,b=0;if(h<60){r=c;g=x}else if(h<120){r=x;g=c}else if(h<180){g=c;b=x}else if(h<240){g=x;b=c}else if(h<300){r=x;b=c}else{r=c;b=x}return '#'+[r,g,b].map(n=>Math.round((n+m)*255).toString(16).padStart(2,'0')).join('').toUpperCase();}
-function sendColor(hex){if(!/^#[0-9a-f]{6}$/i.test(hex))return;PICK_HEX=hex.toUpperCase();const role=COLOR_ROLES.find(r=>r.id===ACTIVE_SLOT);if(!role)return;S.customThemeColors=S.customThemeColors||{};role.keys.forEach(k=>S.customThemeColors[k]=PICK_HEX);renderSettingsV3();clearTimeout(PICK_TIMER);PICK_TIMER=setTimeout(()=>vs.postMessage({type:"setColorSlot",slot:ACTIVE_SLOT,hex:PICK_HEX}),120);}
+function sendColor(hex,fromDrag){
+  if(!/^#[0-9a-f]{6}$/i.test(hex))return;
+  PICK_HEX=hex.toUpperCase();
+  const role=COLOR_ROLES.find(r=>r.id===ACTIVE_SLOT);if(!role)return;
+  S.customThemeColors=S.customThemeColors||{};
+  role.keys.forEach(k=>S.customThemeColors[k]=PICK_HEX);
+  if(fromDrag){
+    $("#colorHex").value=PICK_HEX;
+    const chip=$(".thm-live-chip rect");if(chip)chip.setAttribute("fill",PICK_HEX);
+    drawColorCanvases(PICK_HEX,true);
+    document.querySelectorAll("#colorPresets .thm-swatch").forEach(b=>b.classList.toggle("on",b.dataset.color===PICK_HEX));
+    const themeCurrent=themeById(S.activeSettingsId),p=Object.assign({},themeCurrent?.preview||{}),co=S.customThemeColors||{};
+    const apply=(to,keys)=>{const k=keys.find(q=>co[q]);if(k)p[to]=co[k];};
+    apply("accent",["button.background"]);apply("editorBg",["editor.background"]);apply("sideBg",["sideBar.background"]);apply("actBg",["activityBar.background","sideBar.background"]);apply("titleBg",["titleBar.activeBackground"]);apply("statusBg",["statusBar.background"]);apply("ink",["editor.foreground","foreground"]);apply("sideFg",["sideBar.foreground","foreground"]);apply("border",["panel.border","sideBar.border","editorGroup.border"]);
+    $("#colorMock").innerHTML=themePreviewSvg(p);
+    $("#resetColors").disabled=false;$("#resetSlot").disabled=false;
+  } else renderCustom();
+  clearTimeout(PICK_TIMER);PICK_TIMER=setTimeout(()=>vs.postMessage({type:"setColorSlot",slot:ACTIVE_SLOT,hex:PICK_HEX}),120);
+}
 function canvasPoint(e,canvas){const r=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))};}
-function bindPaletteCanvas(canvas,kind){let down=false;const apply=e=>{const q=canvasPoint(e,canvas),cur=hexToHsv(PICK_HEX)||{h:PICK_HUE,s:.7,v:.8};if(kind==="hue"){PICK_HUE=q.y*360;PICK_HEX=hsvToHex(PICK_HUE,cur.s,cur.v);}else PICK_HEX=hsvToHex(PICK_HUE,q.x,1-q.y);sendColor(PICK_HEX);};canvas.addEventListener("pointerdown",e=>{down=true;canvas.setPointerCapture(e.pointerId);apply(e)});canvas.addEventListener("pointermove",e=>{if(down)apply(e)});canvas.addEventListener("pointerup",()=>{down=false;});canvas.addEventListener("pointercancel",()=>{down=false;});}
+function bindPaletteCanvas(canvas,kind){let down=false;const apply=e=>{const q=canvasPoint(e,canvas),cur=PICK_SV||hexToHsv(PICK_HEX)||{s:.7,v:.8};if(kind==="hue"){PICK_HUE=Math.min(359.99,Math.max(0,q.y*360));PICK_SV={s:cur.s,v:cur.v};}else{PICK_SV={s:q.x,v:1-q.y};}PICK_HEX=hsvToHex(PICK_HUE,PICK_SV.s,PICK_SV.v);sendColor(PICK_HEX,true);};canvas.addEventListener("pointerdown",e=>{down=true;canvas.setPointerCapture(e.pointerId);apply(e)});canvas.addEventListener("pointermove",e=>{if(down)apply(e)});canvas.addEventListener("pointerup",()=>{down=false;});canvas.addEventListener("pointercancel",()=>{down=false;});}
 
 function render(){
+  TAB=normalizeTab(TAB);
   const q=($("#q")?.value||"").trim().toLowerCase();
   const all=S.themes||[];
-  const isSettings=TAB==="settings";
+  const isThemes=TAB==="themes";
   document.querySelectorAll("#tabs .tab").forEach(b=>b.classList.toggle("on",b.dataset.t===TAB));
   document.querySelectorAll("#modeSeg .seg").forEach(b=>b.classList.toggle("on",b.dataset.m===MODE));
-  $("#filterBar").classList.toggle("hidden",isSettings);
-  $("#themesPane").classList.toggle("hidden",isSettings);
-  $("#settingsPane").classList.toggle("hidden",!isSettings);
+  $("#filterBar").classList.toggle("hidden",!isThemes);
+  $("#themesPane").classList.toggle("hidden",!isThemes);
+  $("#iconsPane").classList.toggle("hidden",TAB!=="icons");
+  $("#treePane").classList.toggle("hidden",TAB!=="tree");
+  $("#customPane").classList.toggle("hidden",TAB!=="custom");
 
   const cur=all.find(t=>t.settingsId===S.activeSettingsId);
   $("#curLabel").textContent=cur?("当前："+cur.name):"";
 
-  if(!isSettings){
+  if(isThemes){
     const filtered=all.filter(t=>{
-      if(TAB==="arena"&&t.group!=="Arena")return false;
-      if(TAB==="facet-day"&&t.group!=="Facet 日间")return false;
-      if(TAB==="facet-night"&&t.group!=="Facet 夜间")return false;
-      if(TAB==="builtin"&&(t.isPreset||t.group==="Arena"||t.group==="Facet 日间"||t.group==="Facet 夜间"))return false;
       if(MODE==="light"&&t.dark)return false;
       if(MODE==="dark"&&!t.dark)return false;
       if(MODE==="chrome"&&!t.hasChrome)return false;
@@ -3493,20 +3514,14 @@ function render(){
     const byGrp={};
     filtered.forEach(t=>(byGrp[t.group]=byGrp[t.group]||[]).push(t));
     const gKeys=GROUPS.filter(g=>byGrp[g]&&byGrp[g].length);
-    $("#gridWrap").innerHTML=gKeys.length?gKeys.map(g=>'<div class="thm-grp"><span>'+esc(GLABEL[g]||g)+'</span><span class="pill">'+byGrp[g].length+'</span></div><div class="thm-grid">'+byGrp[g].map(cardHtml).join("")+'</div>').join(""):'<div class="empty">没有匹配的主题配色，试试切换分类或清空搜索词。</div>';
-  } else {
-    $("#fileIconGrid").innerHTML=(S.fileIconThemes||[]).map(x=>{const on=(x.settingsId||"")===(S.fileIconSettingsId||"");return '<button type="button" class="thm-opt'+(on?' on':'')+'" data-ficon="'+esc(x.id)+'"><div class="thm-opt-main"><div class="thm-opt-copy"><div class="thm-opt-name">'+esc(x.label)+'</div>'+(x.description?'<div class="thm-opt-desc">'+esc(x.description)+'</div>':'')+'</div>'+(on?'<span class="pill">当前</span>':'')+'</div>'+fileTreePreview(x)+'</button>';}).join("");
-    $("#prodIconGrid").innerHTML=(S.productIconThemes||[]).map(x=>{const on=(x.settingsId||"Default")===(S.productIconSettingsId||"Default");return '<button type="button" class="thm-opt'+(on?' on':'')+'" data-picon="'+esc(x.id)+'"><div class="thm-opt-main"><div class="thm-opt-copy"><div class="thm-opt-name">'+esc(x.label)+'</div>'+(x.description?'<div class="thm-opt-desc">'+esc(x.description)+'</div>':'')+'</div>'+(on?'<span class="pill">当前</span>':'')+'</div>'+productPreview(x)+'</button>';}).join("");
-    const lights=all.filter(t=>!t.dark),darks=all.filter(t=>t.dark);$("#autoSwitch").checked=!!S.autoDetect;
-    $("#selLight").innerHTML=lights.map(t=>'<option value="'+esc(t.settingsId)+'"'+(t.settingsId===S.preferredLight?' selected':'')+'>'+esc(t.name)+'</option>').join("");
-    $("#selDark").innerHTML=darks.map(t=>'<option value="'+esc(t.settingsId)+'"'+(t.settingsId===S.preferredDark?' selected':'')+'>'+esc(t.name)+'</option>').join("");
-    const lt=themeById(S.preferredLight),dt=themeById(S.preferredDark);$("#lightPreview").innerHTML=themePreviewSvg(lt?.preview||{});$("#darkPreview").innerHTML=themePreviewSvg(dt?.preview||{});
-    $("#colorRoles").innerHTML=COLOR_ROLES.map(r=>'<button class="thm-role'+(ACTIVE_SLOT===r.id?' on':'')+'" data-role="'+r.id+'">'+r.label+'</button>').join("");
-    const role=COLOR_ROLES.find(r=>r.id===ACTIVE_SLOT)||COLOR_ROLES[0],cur=(slotValue(role)||"#3B82F6").toUpperCase();PICK_HEX=cur;$("#colorRoleLabel").textContent=role.label;$("#colorKeyLabel").textContent=role.short;$("#colorHex").value=cur;$(".thm-live-chip rect").setAttribute("fill",cur);drawColorCanvases(cur);
-    $("#colorPresets").innerHTML=COLOR_PRESETS.map(h=>'<button type="button" class="thm-swatch'+(h===cur?' on':'')+'" data-color="'+h+'" title="'+h+'"><svg viewBox="0 0 24 24"><rect width="24" height="24" fill="'+h+'"/></svg></button>').join("");
-    const themeCurrent=themeById(S.activeSettingsId),p=Object.assign({},themeCurrent?.preview||{}),co=S.customThemeColors||{};const apply=(to,keys)=>{const k=keys.find(q=>co[q]);if(k)p[to]=co[k];};apply("accent",["button.background"]);apply("editorBg",["editor.background"]);apply("sideBg",["sideBar.background"]);apply("actBg",["activityBar.background","sideBar.background"]);apply("titleBg",["titleBar.activeBackground"]);apply("statusBg",["statusBar.background"]);apply("ink",["editor.foreground","foreground"]);apply("sideFg",["sideBar.foreground","foreground"]);apply("border",["panel.border","sideBar.border","editorGroup.border"]);$("#colorMock").innerHTML=themePreviewSvg(p);$("#previewThemeName").textContent=themeCurrent?.name||S.activeSettingsId;
-    const has=Object.keys(co).some(k=>typeof co[k]==="string"&&/^#[0-9a-f]{6}$/i.test(co[k]));$("#resetColors").disabled=!has;$("#resetSlot").disabled=!COLOR_ROLES.some(r=>r.id===ACTIVE_SLOT&&r.keys.some(k=>co[k]));
-
+    $("#gridWrap").innerHTML=gKeys.length?gKeys.map(g=>'<div class="thm-grp"><span>'+esc(GLABEL[g]||g)+'</span><span class="pill">'+byGrp[g].length+'</span></div><div class="thm-grid">'+byGrp[g].map(cardHtml).join("")+'</div>').join(""):'<div class="empty">没有匹配的主题配色，试试切换筛选或清空搜索词。</div>';
+  } else if(TAB==="icons"){
+    renderProductIcons();
+  } else if(TAB==="tree"){
+    renderFileIcons();
+  } else if(TAB==="custom"){
+    renderCustom();
+    requestAnimationFrame(()=>{if(TAB==="custom")drawColorCanvases(PICK_HEX,true);});
   }
 }
 
@@ -3514,7 +3529,7 @@ document.addEventListener("click",e=>{
   const card=e.target.closest(".thm-card");
   if(card){vs.postMessage({type:"applyTheme",settingsId:card.dataset.sid,name:card.dataset.name});return;}
   const tb=e.target.closest("#tabs .tab");
-  if(tb){TAB=tb.dataset.t;render();return;}
+  if(tb){TAB=normalizeTab(tb.dataset.t);render();return;}
   const mb=e.target.closest("#modeSeg .seg");
   if(mb){MODE=mb.dataset.m;render();return;}
   const fi=e.target.closest("[data-ficon]");
@@ -3522,12 +3537,12 @@ document.addEventListener("click",e=>{
   const pi=e.target.closest("[data-picon]");
   if(pi){vs.postMessage({type:"setProductIconTheme",id:pi.dataset.picon});return;}
   const role=e.target.closest("[data-role]");
-   if(role){ACTIVE_SLOT=role.dataset.role;renderSettingsV3();return;}
-   const sw=e.target.closest("[data-color]");
-   if(sw){sendColor(sw.dataset.color);return;}
-   if(e.target.closest("#btnMarket")){vs.postMessage({type:"market"});return;}
-   if(e.target.closest("#resetColors")){vs.postMessage({type:"resetAllThemeColors"});return;}
-   if(e.target.closest("#resetSlot")){vs.postMessage({type:"resetColorSlot",slot:ACTIVE_SLOT});return;}
+  if(role){ACTIVE_SLOT=role.dataset.role;renderCustom();return;}
+  const sw=e.target.closest("[data-color]");
+  if(sw){sendColor(sw.dataset.color);return;}
+  if(e.target.closest("#btnMarket")){vs.postMessage({type:"market"});return;}
+  if(e.target.closest("#resetColors")){vs.postMessage({type:"resetAllThemeColors"});return;}
+  if(e.target.closest("#resetSlot")){vs.postMessage({type:"resetColorSlot",slot:ACTIVE_SLOT});return;}
   if(e.target.closest("#openJson")){vs.postMessage({type:"openSettingsJson"});return;}
   if(e.target.closest("#rf")){vs.postMessage({type:"refresh"});return;}
 });
@@ -3535,16 +3550,15 @@ document.addEventListener("keydown",e=>{
   const card=e.target.closest&&e.target.closest(".thm-card");
   if(card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();card.click();}
 });
-$("#autoSwitch").addEventListener("change",e=>vs.postMessage({type:"setAuto",on:e.target.checked}));
-$("#selLight").addEventListener("change",e=>vs.postMessage({type:"setPreferred",light:e.target.value}));
-$("#selDark").addEventListener("change",e=>vs.postMessage({type:"setPreferred",dark:e.target.value}));
-$("#colorHex").addEventListener("change",e=>{const h=e.target.value.trim();if(/^#[0-9a-f]{6}$/i.test(h))sendColor(h);else e.target.value=PICK_HEX;});
+$("#colorHex").addEventListener("change",e=>{const h=e.target.value.trim();if(/^#[0-9a-f]{6}$/i.test(h)){PICK_SV=null;sendColor(h);}else e.target.value=PICK_HEX;});
 bindPaletteCanvas($("#svCanvas"),"sv");bindPaletteCanvas($("#hueCanvas"),"hue");
+if(typeof ResizeObserver==="function"){const ro=new ResizeObserver(()=>{if(TAB==="custom")drawColorCanvases(PICK_HEX,true);});if($("#svCanvas"))ro.observe($("#svCanvas"));}
+window.addEventListener("resize",()=>{if(TAB==="custom")drawColorCanvases(PICK_HEX,true);});
 $("#q").addEventListener("input",render);
 window.addEventListener("message",e=>{
   const d=e.data;
   if(d.type==="state"){S=d;render();}
-  if(d.type==="switchTab"&&d.tab){TAB=d.tab;render();}
+  if(d.type==="switchTab"&&d.tab){TAB=normalizeTab(d.tab);render();}
   if(d.type==="toast")toast(d.text);
   if(d.type==="error")toast(d.text);
 });
@@ -3560,12 +3574,10 @@ vs.postMessage({type:"ready"});`;
   </div>
 </div>
 <div class="tabs thm-tabs" id="tabs" role="tablist">
-  <button class="tab on" data-t="all">全部主题</button>
-  <button class="tab" data-t="arena">Arena 经典</button>
-  <button class="tab" data-t="facet-day">Facet 日间</button>
-  <button class="tab" data-t="facet-night">Facet 夜间</button>
-  <button class="tab" data-t="builtin">内置与已安装</button>
-  <button class="tab" data-t="settings">其他主题设置</button>
+  <button class="tab on" data-t="themes">主题</button>
+  <button class="tab" data-t="icons">图标</button>
+  <button class="tab" data-t="tree">界面树</button>
+  <button class="tab" data-t="custom">自定义</button>
 </div>
 <div id="filterBar" class="toolbar thm-top">
   <label class="search">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索主题名称、色系或特点（如 Nord、护眼、樱粉、森林、彩色侧栏）"></label>
@@ -3578,26 +3590,26 @@ vs.postMessage({type:"ready"});`;
   <span id="cnt" class="pill"></span>
 </div>
 <div id="themesPane"><div id="gridWrap"></div></div>
- <div id="settingsPane" class="hidden thm-settings">
-  <section class="thm-sec">
-    <div class="thm-sec-hd"><div><div class="thm-sec-t">文件树图标主题</div><div class="thm-sec-sub">用真实文件树预览图标样式，点击卡片即可切换</div></div></div>
-    <div id="fileIconGrid" class="thm-opt-grid"></div>
-  </section>
+<div id="iconsPane" class="hidden thm-settings">
   <section class="thm-sec">
     <div class="thm-sec-hd"><div><div class="thm-sec-t">界面产品图标主题</div><div class="thm-sec-sub">预览活动栏、编辑器工具栏与状态栏图标</div></div></div>
     <div id="prodIconGrid" class="thm-opt-grid"></div>
   </section>
+</div>
+<div id="treePane" class="hidden thm-settings">
   <section class="thm-sec">
-    <div class="thm-auto-head"><div class="thm-auto-symbol">🌗</div><div class="thm-auto-copy"><div class="thm-sec-t">跟随系统自动切换深浅色</div><div class="thm-sec-sub">根据 Windows 外观自动应用你选择的日间与夜间主题</div></div><label class="thm-switch" title="跟随系统"><input id="autoSwitch" type="checkbox"><i></i></label></div>
-    <div class="thm-daynight"><div class="thm-scheme-card"><div class="thm-scheme-title">☀️ 日间浅色首选</div><div id="lightPreview" class="thm-scheme-preview"></div><select id="selLight" aria-label="日间浅色首选"></select></div><div class="thm-scheme-card"><div class="thm-scheme-title">🌙 夜间深色首选</div><div id="darkPreview" class="thm-scheme-preview"></div><select id="selDark" aria-label="夜间深色首选"></select></div></div>
+    <div class="thm-sec-hd"><div><div class="thm-sec-t">文件树图标主题</div><div class="thm-sec-sub">用真实文件树预览图标样式，点击卡片即可切换</div></div></div>
+    <div id="fileIconGrid" class="thm-opt-grid"></div>
   </section>
+</div>
+<div id="customPane" class="hidden thm-settings">
   <section class="thm-sec">
     <div class="thm-sec-hd"><div><div class="thm-sec-t">自定义当前主题配色</div><div class="thm-sec-sub">颜色只作用于当前主题，通过 workbench.colorCustomizations 保存</div></div><span class="grow"></span><button id="resetColors" class="ghost sm">恢复当前主题全部默认色</button></div>
     <div class="thm-role-row" id="colorRoles"></div>
     <div class="thm-color-workbench">
       <div class="thm-color-controls">
         <div class="thm-sec-t" id="colorRoleLabel">强调与按钮色</div><div class="thm-color-hint">当前色彩槽：<span id="colorKeyLabel"></span> · 拖动调色盘或点击色块立即应用</div>
-        <div class="thm-color-picker"><canvas id="svCanvas" class="thm-sv" width="360" height="170" aria-label="饱和度与明度调色盘"></canvas><canvas id="hueCanvas" class="thm-hue" width="18" height="170" aria-label="色相滑块"></canvas></div>
+        <div class="thm-color-picker"><canvas id="svCanvas" class="thm-sv" width="360" height="176" aria-label="饱和度与明度调色盘"></canvas><canvas id="hueCanvas" class="thm-hue" width="20" height="176" aria-label="色相滑块"></canvas></div>
         <div class="thm-hex-row"><span class="thm-live-chip"><svg viewBox="0 0 24 24"><rect width="24" height="24" fill="#3B82F6"/></svg></span><input id="colorHex" class="thm-hex" maxlength="7" value="#3B82F6" aria-label="HEX 颜色"><span class="thm-hex-note">HEX</span></div>
         <div class="thm-sec-sub">快速预设 · 点击任意小方块立即套用</div><div id="colorPresets" class="thm-presets"></div>
         <div class="thm-work-actions"><button id="resetSlot" class="ghost sm">重置此颜色槽</button><span class="grow"></span><button id="openJson" class="ghost sm">高级 JSON (settings.json)</button></div>

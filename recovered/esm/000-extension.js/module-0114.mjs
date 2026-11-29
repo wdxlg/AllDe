@@ -600,7 +600,8 @@ var BridgeManager = class {
       this.output.appendLine(`[bridge] task startup reset warning: ${error.message}`);
     }
     this.mcpTransport = new BridgeMcpTransport({
-      resolveAssistantSource: request => this.assistantSources.resolveRequest(request, this.getStatus().publicUrl),
+      resolveAssistantSource: request => this.assistantSources.resolveRequest(request, this.ocPublicUrlForRequest(request)),
+      isActiveRouteToken: (token, kind) => this.ocIsActiveRouteToken(token, kind),
       recordAssistantConnection: binding => this.assistantSources.recordConnection(binding).catch(() => this.output.appendLine('[bridge] Connection receipt unavailable; no inferred reconnect reminder.')),
       bindAssistantSource: (owner,binding) => this.assistantSources.bindOwner(owner,binding),
       dispatchToolCall: (name, args, extra) => this.ocWsToolCall(name, args) ?? this.dispatcher.dispatch(name, args, extra), // hark-ws-v2-20261127
@@ -1052,8 +1053,9 @@ var BridgeManager = class {
     globalThis.__ocBridgeTunnelForToken = (token) => {
       if (!token || this.ocIsExtraExit) return void 0;
       try {
+        if (!this.ocPrimaryOff && (token === this.routeToken || token === this.ocPromotedRoute)) return this.tunnelProvider;
+        for (const s of (this.ocExtraExits ?? new Map()).values()) if (s.routeToken === token && (s.state === "running" || s.state === "starting")) return s.tunnelProvider;
         if (token === this.routeToken || token === this.ocPromotedRoute) return this.tunnelProvider;
-        for (const s of (this.ocExtraExits ?? new Map()).values()) if (s.routeToken === token) return s.tunnelProvider;
       } catch {}
       return void 0;
     };
@@ -1350,7 +1352,7 @@ ${custom}` : builtIn;
     }
   }
   async configure(domain) {
-    if (this.state === "running" || this.state === "starting") {
+    if (this.ocCurrentModeActive()) {
       throw new Error("Stop the Bridge before changing its ngrok domain.");
     }
     await this.persistDomain(domain);
@@ -1383,7 +1385,7 @@ ${custom}` : builtIn;
     }
   }
   async configureNamedTunnel(input) {
-    if (this.state === "running" || this.state === "starting") {
+    if (this.ocCurrentModeActive()) {
       throw new Error("Stop the Bridge before changing its Cloudflare Named Tunnel configuration.");
     }
     const domain = normalizeCloudflareNamedDomain(input.domain);
@@ -1405,7 +1407,7 @@ ${custom}` : builtIn;
     return await this.checkNamedTunnel();
   }
   async clearNamedTunnelToken() {
-    if (this.state === "running" || this.state === "starting") {
+    if (this.ocCurrentModeActive()) {
       throw new Error("Stop the Bridge before clearing its Cloudflare Tunnel Token.");
     }
     this.namedTunnelToken = "";
@@ -1901,7 +1903,7 @@ ${custom}` : builtIn;
    * 拿到登录链接就在浏览器打开，然后每 2 秒查一次状态，直到 Running（最多 5 分钟）。
    */
   async connectTailscale() {
-    if (this.state === "running" || this.state === "starting") throw new Error("\u8BF7\u5148\u505C\u6B62 Bridge \u518D\u8FDE\u63A5 Tailscale\u3002");
+    if (this.ocCurrentModeActive()) throw new Error("\u8BF7\u5148\u505C\u6B62 Bridge \u518D\u8FDE\u63A5 Tailscale\u3002");
     this.tunnelProvider = this.readTunnelProvider();
     if (this.tunnelProvider !== "tailscale") throw new Error("\u5F53\u524D\u96A7\u9053\u6A21\u5F0F\u4E0D\u662F Tailscale Funnel\u3002");
     this.oneClickCancelled = false; // hark-oneclick-cancel
@@ -1993,7 +1995,7 @@ ${error2.message}`;
   /* hark-oneclick: 每种隧道模式的「一键连接」——自动下载隧道程序、在浏览器里登录 / 授权、写好配置，不需要手动敲命令或填表。
      只有 ngrok 的 Authtoken 必须从 ngrok 后台复制一次（ngrok 没有命令行登录），会自动打开那一页并弹出输入框。 */
   async connectTunnel() {
-    if (this.state === "running" || this.state === "starting") throw new Error("\u8BF7\u5148\u505C\u6B62 Bridge \u518D\u4E00\u952E\u8FDE\u63A5\u3002");
+    if (this.ocCurrentModeActive()) throw new Error("\u8BF7\u5148\u505C\u6B62 Bridge \u518D\u4E00\u952E\u8FDE\u63A5\u3002");
     this.oneClickCancelled = false;
     this.tunnelProvider = this.readTunnelProvider();
     await this.tunnelProxy?.ensureForTunnels?.();
@@ -2318,7 +2320,7 @@ ${error2.message}`;
     return [...new Set(candidates.filter(Boolean))];
   }
   async installCloudflared() {
-    if (this.state === "running" || this.state === "starting") {
+    if (this.ocCurrentModeActive()) {
       throw new Error("Stop the Bridge before installing cloudflared.");
     }
     this.tunnelProvider = this.readTunnelProvider();
@@ -2585,6 +2587,7 @@ ${error2.message}`;
       await this.acquireTunnelLeaseOrFallbackToCloudflare();
       checkCancelled();
       stage = "local";
+      this.ocSyncExtraExitRoutes();
       await this.mcpTransport.start({
         provider: this.tunnelProvider,
         routeToken: this.routeToken,
@@ -2598,6 +2601,7 @@ ${error2.message}`;
       await this.startTunnelOnce();
       checkCancelled();
       this.state = "running";
+      this.ocSyncExtraExitRoutes();
       this.startFailure = void 0;
       void this.refreshExternalMcp().catch(() => this.output.appendLine("[external-mcp] startup refresh unavailable"));
       if (!this.ocIsExtraExit) this.ocExtraExitAutoStart(); // hark-multi-exit-20261126
@@ -3028,7 +3032,7 @@ ${error2.message}`;
       if (this.tunnelProcess !== child || this.stopTunnelProcessInFlight || generation !== this.tunnelGeneration) return;
       this.logDuringShutdown(`[${commandLabel}] process error: ${error2.message}`);
       this.lastError = error2.message;
-      if (!this.stoppingResources && this.mcpTransport.isListening() && (this.state === "running" || this.ngrokSessionOffline || this.cloudflareSessionOffline)) {
+      if (!this.stoppingResources && !this.ocPrimaryStarting && this.mcpTransport.isListening() && (this.state === "running" || this.ngrokSessionOffline || this.cloudflareSessionOffline)) {
         this.ngrokSessionOffline = false;
         this.cloudflareSessionOffline = false;
         if (!tunnelHasFixedAddress(this.tunnelProvider)) this.domain = "";
@@ -3053,7 +3057,7 @@ ${error2.message}`;
       if (this.tunnelProcess !== child || this.stopTunnelProcessInFlight) return;
       this.tunnelProcess = void 0;
       if (generation !== this.tunnelGeneration) return;
-      if (!this.stoppingResources && this.mcpTransport.isListening() && (this.state === "running" || this.ngrokSessionOffline || this.cloudflareSessionOffline)) {
+      if (!this.stoppingResources && !this.ocPrimaryStarting && this.mcpTransport.isListening() && (this.state === "running" || this.ngrokSessionOffline || this.cloudflareSessionOffline)) {
         this.ngrokSessionOffline = false;
         this.cloudflareSessionOffline = false;
         const message2 = `${commandLabel} exited unexpectedly (code=${String(code)}, signal=${String(signal)}); reconnecting without stopping the local MCP server.`;
@@ -3207,7 +3211,9 @@ ${error2.message}`;
       const configuredProxy = httpConfiguration.get("proxy")?.trim();
       const proxySupport = httpConfiguration.get("proxySupport");
       const proxyUrl = proxySupport === "off" ? void 0 : resolveExtensionHostProxy(url2, configuredProxy);
-      const boundedTimeoutMs = Math.max(1e3, Math.min(totalTimeoutMs, PUBLIC_HEALTH_REQUEST_TIMEOUT_MS * 3));
+      const maxTotalTimeoutMs = this.tunnelProvider === "tailscale" ? Math.max(PUBLIC_HEALTH_REQUEST_TIMEOUT_MS * 3, 2e4) : PUBLIC_HEALTH_REQUEST_TIMEOUT_MS * 3;
+      const boundedTimeoutMs = Math.max(1e3, Math.min(totalTimeoutMs, maxTotalTimeoutMs));
+      const perAttemptTimeoutMs = this.tunnelProvider === "tailscale" ? Math.min(15e3, boundedTimeoutMs) : Math.min(PUBLIC_HEALTH_REQUEST_TIMEOUT_MS, boundedTimeoutMs);
       const response = await fetchWithExtensionHostFallbacks(url2, {
         method: "GET",
         headers,
@@ -3217,7 +3223,7 @@ ${error2.message}`;
         rejectUnauthorized: httpConfiguration.get("proxyStrictSSL", true),
         useElectron: proxySupport !== "off",
         proxySupport: proxySupport === "off" ? "off" : void 0,
-        attemptTimeoutMs: Math.min(PUBLIC_HEALTH_REQUEST_TIMEOUT_MS, boundedTimeoutMs)
+        attemptTimeoutMs: perAttemptTimeoutMs
       });
       if (!response.ok) {
         return { ok: false, failure: { reason: `HTTP ${response.status} ${response.statusText ?? ""}`.trim(), code: `HTTP_${response.status}`, status: response.status, deterministic: false } };
@@ -3717,6 +3723,50 @@ ${error2.message}`;
   ocExtraExitProviders() { return ["cloudflare", "cloudflare-named", "ngrok", "tailscale"]; }
   ocExtraExitSaved() { const v = this.context.globalState.get("opencode.bridge.extraExits"); return Array.isArray(v) ? v.filter((p) => this.ocExtraExitProviders().includes(p)) : []; }
   ocExtraExitRoutes() { return globalThis.__ocBridgeExtraRoutes ??= new Set(); }
+  ocCurrentModeActive() {
+    return this.state === "starting" || (this.state === "running" && (!this.ocPrimaryOff || this.ocPrimaryStarting === true));
+  }
+  ocSyncExtraExitRoutes() {
+    if (this.ocIsExtraExit) return;
+    const routes = this.ocExtraExitRoutes();
+    routes.clear();
+    if (this.state === "running" || this.state === "starting") {
+      if (!this.ocPrimaryOff || this.ocPrimaryStarting) {
+        if (this.routeToken) routes.add(this.routeToken);
+        if (this.ocPromotedRoute) routes.add(this.ocPromotedRoute);
+      }
+      for (const s of (this.ocExtraExits ?? new Map()).values()) {
+        if (s.routeToken && (s.state === "running" || s.state === "starting")) routes.add(s.routeToken);
+      }
+    }
+  }
+  ocIsActiveRouteToken(token, kind) {
+    if (!token || this.ocIsExtraExit) return false;
+    if (kind === "healthz" && (this.state === "running" || this.state === "starting") && token === this.routeToken) return true;
+    if (this.ocCurrentModeActive() && (token === this.routeToken || (this.ocPromotedRoute && token === this.ocPromotedRoute))) return true;
+    for (const s of (this.ocExtraExits ?? new Map()).values()) {
+      if (s.routeToken === token && (s.state === "running" || s.state === "starting")) return true;
+    }
+    return this.ocExtraExitRoutes().has(token);
+  }
+  ocPublicUrlForRequest(request) {
+    try {
+      const host = String(request?.headers?.host ?? "").trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+      const same = (d) => typeof d === "string" && d && d.trim().toLowerCase().replace(/\.$/, "") === host;
+      if (host) {
+        if (this.state === "running" && !this.ocPrimaryOff) {
+          const d = this.domain || (this.tunnelProvider === "tailscale" ? this.tailscaleDomain : "");
+          const t = this.ocPromotedRoute || this.routeToken;
+          if (same(d) && t) return `https://${d}/mcp/${t}`;
+        }
+        for (const s of (this.ocExtraExits ?? new Map()).values()) {
+          const d = s.domain || (s.tunnelProvider === "tailscale" ? s.tailscaleDomain : "");
+          if (same(d) && s.routeToken) return `https://${d}/mcp/${s.routeToken}`;
+        }
+      }
+    } catch {}
+    return this.getStatus().publicUrl;
+  }
   async ocExtraExitToken(provider, rotate = false) {
     try { const durable = rotate ? rotateBridgeRouteTokenForProvider(provider) : readBridgeRouteTokenForProvider(provider); if (typeof durable === "string" && durable) return durable; } catch {} // hark-indep-tunnels-20261127
     const key = `opencode.bridge.extraExitToken.${provider}`;
@@ -3795,7 +3845,7 @@ ${error2.message}`;
     try {
       // hark-multi-exit-fix-20261127: routeToken 在原型上只有 getter，影子对象要用自己的属性，否则直接抛错导致所有额外隧道都开不起来。
       Object.defineProperty(s, "routeToken", { value: await this.ocExtraExitToken(provider), writable: true, configurable: true, enumerable: true });
-      this.ocExtraExitRoutes().add(s.routeToken);
+      this.ocSyncExtraExitRoutes();
       if (provider === "ngrok") {
         const domain = this.configuredDomain || this.readConfiguredDomain() || this.readPersistedDomain();
         if (!domain) throw new Error("ngrok 还没有配置域名：先把主隧道切到 ngrok 完成一次一键连接，再回来开这个出口。");
@@ -3873,7 +3923,7 @@ ${error2.message}`;
     s.stoppingResources = true;
     s.disposed = true;
     s.state = "stopped";
-    if (s.routeToken && ![...this.ocExtraExits.values()].some((other) => other.routeToken === s.routeToken)) this.ocExtraExitRoutes().delete(s.routeToken); // hark-indep-tunnels-20261127
+    this.ocSyncExtraExitRoutes();
     try { s.cancelNgrokRecoveryProbe?.(); } catch {}
     try { s.cancelCloudflareRecoveryObserver?.(); } catch {}
     try { await __ocDeadline(s.stopTunnelProcess(), 12e3, "extra tunnel"); } catch {}
@@ -3894,8 +3944,10 @@ ${error2.message}`;
     if (!enabled) {
       if (this.ocPrimaryOff) return this.getStatus();
       this.ocPrimaryOff = true;
+      this.ocPromotedRoute = void 0;
       this.tunnelGeneration += 1;
       this.revision += 1;
+      this.ocSyncExtraExitRoutes();
       try { this.cancelNgrokRecoveryProbe?.(); } catch {}
       try { this.cancelCloudflareRecoveryObserver?.(); } catch {}
       try { await __ocDeadline(this.stopTunnelProcess(), 12e3, "tunnel"); } catch {}
@@ -3920,10 +3972,38 @@ ${error2.message}`;
     if (!this.ocPrimaryOff || this.ocPrimaryStarting) return this.getStatus();
     this.ocPrimaryStarting = true;
     this.ocPrimaryOff = false;
+    this.ocPromotedRoute = void 0;
     this.revision += 1;
     try {
-      this.domain = this.tunnelProvider === "cloudflare" ? "" : (this.ocSavedDomain || this.configuredDomainForProvider(this.tunnelProvider) || "");
+      await this.routeIdentity.initialize();
+      if (this.tunnelProvider === "ngrok") {
+        await this.restorePersistedDomain();
+        const domain = this.configuredDomain || this.readConfiguredDomain() || this.readPersistedDomain();
+        if (!domain) throw new Error("ngrok \u8FD8\u6CA1\u6709\u914D\u7F6E\u57DF\u540D\uFF1A\u8BF7\u5148\u5728\u8FDE\u63A5\u8BBE\u7F6E\u91CC\u586B\u5199 ngrok \u57DF\u540D\uFF0C\u6216\u70B9\u300C\u4E00\u952E\u8FDE\u63A5\u300D\u3002");
+        this.configuredDomain = domain;
+        this.domain = domain;
+      } else if (this.tunnelProvider === "cloudflare-named") {
+        this.namedTunnelToken = await this.context.secrets.get(CLOUDFLARE_NAMED_TOKEN_SECRET) ?? "";
+        await this.restorePersistedNamedDomain();
+        this.namedTunnelLocalPort = this.readNamedTunnelLocalPort();
+        this.domain = this.configuredNamedDomain;
+      } else if (this.tunnelProvider === "tailscale") {
+        this.domain = this.ocSavedDomain || this.configuredDomainForProvider("tailscale") || "";
+      } else {
+        this.domain = "";
+      }
       this.ocSavedDomain = void 0;
+      await this.tunnelProxy?.ensureForTunnels?.();
+      const check = this.tunnelProvider === "tailscale"
+        ? await this.checkTailscale()
+        : this.tunnelProvider === "ngrok"
+          ? await this.checkNgrok()
+          : this.tunnelProvider === "cloudflare-named"
+            ? await this.checkNamedTunnel()
+            : await this.checkCloudflared();
+      if (!check?.tunnelInstalled) throw new Error(this.lastError ?? `${this.tunnelProvider} \u96A7\u9053\u7A0B\u5E8F\u672A\u5B89\u88C5\u3002`);
+      if (!check?.tunnelConfigValid) throw new Error(this.lastError ?? `${this.tunnelProvider} \u96A7\u9053\u914D\u7F6E\u65E0\u6548\u6216\u672A\u5B8C\u6210\u8FDE\u63A5\u3002`);
+      this.ocSyncExtraExitRoutes();
       try {
         this.releaseTunnelLease = await acquireBridgeTunnelLease(this.currentTunnelLeaseResources());
       } catch (error2) {
@@ -3935,15 +4015,19 @@ ${error2.message}`;
       await this.startTunnelOnce();
       this.lastError = void 0;
       this.startFailure = void 0;
+      this.ocSyncExtraExitRoutes();
       this.output.appendLine(`[bridge] ${this.tunnelProvider} tunnel switched back on`);
     } catch (error2) {
       const message2 = error2 instanceof Error ? error2.message : String(error2);
       this.output.appendLine(`[bridge] ${this.tunnelProvider} tunnel failed to switch back on: ${message2}`);
+      this.tunnelGeneration += 1;
       try { await __ocDeadline(this.stopTunnelProcess(), 12e3, "tunnel"); } catch {}
       if (this.releaseTunnelLease) { const release = this.releaseTunnelLease; this.releaseTunnelLease = void 0; try { await release(); } catch {} }
+      if (this.ocNamedPortProxy) { try { this.ocNamedPortProxy.close(); } catch {} this.ocNamedPortProxy = void 0; }
       this.ocSavedDomain = this.tunnelProvider === "cloudflare" ? void 0 : this.domain;
       this.domain = "";
       this.ocPrimaryOff = true;
+      this.ocSyncExtraExitRoutes();
       this.lastError = message2;
     } finally {
       this.ocPrimaryStarting = false;
@@ -3987,7 +4071,8 @@ ${error2.message}`;
       // 1. 旧模式：开着就整体移交给额外出口（不重启进程）
       const prevChild = this.ocPrimaryOff ? void 0 : this.tunnelProcess;
       if (prevChild && prevChild.exitCode === null && prevChild.signalCode === null) {
-        const routeToken = this.routeToken;
+        const routeToken = this.ocPromotedRoute || this.routeToken;
+        this.ocPromotedRoute = void 0;
         try { this.cancelNgrokRecoveryProbe?.(); } catch {}
         try { this.cancelCloudflareRecoveryObserver?.(); } catch {}
         const moved = Object.create(this);
@@ -3996,12 +4081,12 @@ ${error2.message}`;
           tunnelGeneration: 0, stoppingResources: false, disposed: false,
           tunnelRecoveryPromise: void 0, tunnelRecoveryGeneration: void 0, cancelCloudflareRecoveryObserver: void 0, cancelNgrokRecoveryProbe: void 0,
           configuredDomain: this.configuredDomain, configuredNamedDomain: this.configuredNamedDomain, namedTunnelToken: this.namedTunnelToken, namedTunnelLocalPort: this.namedTunnelLocalPort,
-          tailscaleDomain: this.tailscaleDomain,
+          tailscaleExecutable: this.tailscaleExecutable, tailscaleSocket: this.tailscaleSocket, tailscaleDomain: this.tailscaleDomain,
+          ngrokExecutable: this.ngrokExecutable, cloudflaredExecutable: this.cloudflaredExecutable,
           ocQuickTunnelDir: import_node_path27.default.join(import_node_os7.default.homedir(), ".opencode", `extra-exit-${prev}`)
         });
         for (const key of fields) moved[key] = this[key];
         Object.defineProperty(moved, "routeToken", { value: routeToken, writable: true, configurable: true, enumerable: true });
-        if (routeToken) this.ocExtraExitRoutes().add(routeToken);
         for (const key of fields) this[key] = void 0;
         this.cloudflareConnectionObservers = new Map();
         this.domain = "";
@@ -4016,7 +4101,10 @@ ${error2.message}`;
         });
         this.output.appendLine(`[bridge] ${prev} tunnel kept running at https://${moved.domain} (no restart) while the current mode changes to ${next}`);
       } else if (this.ocPrimaryOff) {
+        this.ocPromotedRoute = void 0;
         this.ocSavedDomain = void 0;
+      } else {
+        this.ocPromotedRoute = void 0;
       }
       // 2. 切换当前模式
       this.tunnelProvider = next;
@@ -4033,6 +4121,15 @@ ${error2.message}`;
         try { incoming.cancelNgrokRecoveryProbe?.(); } catch {}
         try { incoming.cancelCloudflareRecoveryObserver?.(); } catch {}
         for (const key of fields) this[key] = incoming[key];
+        if (incoming.tailscaleExecutable) this.tailscaleExecutable = incoming.tailscaleExecutable;
+        if (incoming.tailscaleSocket) this.tailscaleSocket = incoming.tailscaleSocket;
+        if (incoming.tailscaleDomain) this.tailscaleDomain = incoming.tailscaleDomain;
+        if (incoming.ngrokExecutable && incoming.ngrokExecutable !== "ngrok") this.ngrokExecutable = incoming.ngrokExecutable;
+        if (incoming.cloudflaredExecutable && incoming.cloudflaredExecutable !== "cloudflared") this.cloudflaredExecutable = incoming.cloudflaredExecutable;
+        if (incoming.configuredDomain) this.configuredDomain = incoming.configuredDomain;
+        if (incoming.configuredNamedDomain) this.configuredNamedDomain = incoming.configuredNamedDomain;
+        if (incoming.namedTunnelToken) this.namedTunnelToken = incoming.namedTunnelToken;
+        if (incoming.namedTunnelLocalPort) this.namedTunnelLocalPort = incoming.namedTunnelLocalPort;
         this.cloudflareConnectionObservers ??= new Map();
         this.ocExtraExits.delete(next);
         for (const key of fields) incoming[key] = void 0;
@@ -4040,10 +4137,10 @@ ${error2.message}`;
         incoming.disposed = true;
         incoming.state = "stopped";
         incoming.tunnelGeneration = (incoming.tunnelGeneration ?? 0) + 1;
-        if (incoming.routeToken && incoming.routeToken !== this.routeToken) this.ocPromotedRoute = incoming.routeToken; // 地址文件不一致时仍让旧地址可用
-        else if (incoming.routeToken && ![...this.ocExtraExits.values()].some((other) => other.routeToken === incoming.routeToken)) this.ocExtraExitRoutes().delete(incoming.routeToken);
+        this.ocPromotedRoute = incoming.routeToken && incoming.routeToken !== this.routeToken ? incoming.routeToken : void 0; // 地址文件不一致时仍让旧地址可用
         this.ocPrimaryOff = false;
         this.ocSavedDomain = void 0;
+        this.ocSyncExtraExitRoutes();
         this.ocWatchMovedTunnel(this, child, () => {
           if (this.tunnelProcess !== void 0 || this.ocPrimaryOff) return;
           this.output.appendLine(`[bridge] ${next} tunnel exited after becoming the current mode; reconnecting`);
@@ -4054,6 +4151,8 @@ ${error2.message}`;
         this.domain = "";
         this.ocSavedDomain = this.configuredDomainForProvider(next) || void 0;
         this.ocPrimaryOff = true;
+        this.ocPromotedRoute = void 0;
+        this.ocSyncExtraExitRoutes();
         this.output.appendLine(`[bridge] current mode is now ${next}; its tunnel is off until you switch it on (other tunnels keep running)`);
       }
       this.ocExtraExitErrors.delete(next);
@@ -4093,6 +4192,7 @@ ${error2.message}`;
   }
   async stopResources(markStopped) {
     if (!this.ocIsExtraExit && this.ocPrimaryOff) { this.ocPrimaryOff = false; if (this.ocSavedDomain !== void 0 && this.tunnelProvider !== "cloudflare") this.domain = this.ocSavedDomain; this.ocSavedDomain = void 0; } // hark-indep-tunnels-20261127
+    if (!this.ocIsExtraExit) { this.ocPromotedRoute = void 0; this.ocExtraExitRoutes().clear(); }
     if (!this.stoppingResources) this.tunnelGeneration += 1;
     this.stoppingResources = true;
     this.cancelNgrokRecoveryProbe?.();

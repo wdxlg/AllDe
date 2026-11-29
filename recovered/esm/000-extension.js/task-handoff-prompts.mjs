@@ -1,7 +1,12 @@
 // Maintained pure text helpers: no network, process ownership, credentials or clipboard side effects.
-export const DEFAULT_TASK_MCP_PROMPT = "使用上方 MCP_URL_BASE64，用 Bash 连接 MCP，然后调用 start。这是我电脑mcp工具打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发"; // oc-bridge-header-20261128: 与 package.json 的 opencode.bridge.copyPromptText 默认一致，复制=显示
-export function buildMcpConnectionPrompt(encodedAddress, prompt = DEFAULT_TASK_MCP_PROMPT) {
-  return encodedAddress ? `MCP_URL_BASE64=${encodedAddress}\n\n${prompt}` : prompt;
+export const DEFAULT_TASK_MCP_PROMPT = "使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发"; // oc-bridge-header-20261128: 与 package.json 的 opencode.bridge.copyPromptText 默认一致，复制=显示
+// mcp-plain-url-20261129: 提示词第一行直接是实际地址（https://…），不再用 Base64 或 MCP_URL= 前缀；旧提示词里的这些说法自动改掉
+export function plainMcpPromptText(prompt) {
+  return String(prompt ?? "").replace(/[（(]\s*先把\s*Base64\s*解码\s*[）)]/gi, "").replace(/Base64\s*编码的\s*/gi, "").replace(/(上方|上面)(?:的)?\s*MCP_URL(?:_BASE64)?\s*(?:的地址)?/g, "$1地址").replace(/(上方|上面)的\s*MCP\s*地址/g, "$1地址").replace(/MCP_URL(?:_BASE64)?/g, "地址").replace(/用 Bash 连接 MCP/g, "用 Bash 连接").replace(/电脑\s*mcp\s*工具打开的隧道/gi, "电脑打开的隧道");
+}
+export function buildMcpConnectionPrompt(address, prompt = DEFAULT_TASK_MCP_PROMPT) {
+  const text = plainMcpPromptText(prompt);
+  return address ? `${address}\n\n${text}` : text;
 }
 // 接班 = 完全接替（不论任务是否已完成）：同一张任务卡、同一份进度（todos/问题/历史）、同一个记忆文件夹，之后的更新都写在原处。
 // 「复制记忆后接班」时，传入的 task 是 Bridge 复制出的新卡（forkedFrom 指向来源），接替的是这张副本卡。

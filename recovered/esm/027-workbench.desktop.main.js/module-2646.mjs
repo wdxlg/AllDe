@@ -6,7 +6,7 @@ import { getNLSLanguage } from "./module-0001.mjs";
 
 // src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeLocalization.ts
 var simplifiedChineseMessages = Object.freeze({
-  "opencodeBridge.copyPromptTitleBase64": "\u590D\u5236 Base64 \u7F16\u7801\u7684 MCP \u5730\u5740\u53CA\u8FDE\u63A5\u63D0\u793A\u8BCD",
+  "opencodeBridge.copyPromptTitleBase64": "\u590D\u5236 MCP \u5730\u5740\u53CA\u8FDE\u63A5\u63D0\u793A\u8BCD",
   "opencodeBridge.copyPromptTextHelpRotating": "复制提示词只保留实时 MCP 地址、握手和完整读取规则的引导。其他操作要求在规则库及通用规则组中维护；自定义复制内容保持原样。",
   "opencodeBridgeSession.localName": "\u663E\u793A\u540D\u79F0\uFF08\u4EC5\u672C\u7A97\u53E3\uFF09",
   "opencodeBridgeSession.localSource": "\u672C\u673A\u6765\u6E90\u5907\u6CE8\uFF08\u672A\u9A8C\u8BC1\uFF09",

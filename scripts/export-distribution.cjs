@@ -76,7 +76,7 @@ if (fs.existsSync(settingsFile)) {
   const settings = readJsonc(settingsFile), kept = {};
   for (const [key, value] of Object.entries(settings)) {
     const text = JSON.stringify(value);
-    if (secretKey(key) || /MCP_URL_BASE64=|trycloudflare\.com\/mcp\/|\bsk-[A-Za-z0-9]{20,}/.test(text)) { report.droppedSettings.push(key + ' (credential)'); continue; }
+    if (secretKey(key) || /MCP_URL_BASE64=|MCP_URL=https?:|\/mcp\/[0-9a-f]{32}|trycloudflare\.com\/mcp\/|\bsk-[A-Za-z0-9]{20,}/.test(text)) { report.droppedSettings.push(key + ' (credential)'); continue; }
     if (hasMachinePath(value)) { report.droppedSettings.push(key + ' (path on this PC)'); continue; }
     kept[key] = value;
   }

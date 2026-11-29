@@ -468,7 +468,7 @@ registerAction2(class extends Action2 {
     try {
       const commandService = accessor.get(ICommandService);
       if (CommandsRegistry.getCommand("opencode.manageThemes")) {
-        await commandService.executeCommand("opencode.manageThemes", "settings");
+        await commandService.executeCommand("opencode.manageThemes", "tree");
         return;
       }
     } catch {}
@@ -506,7 +506,7 @@ registerAction2(class extends Action2 {
     try {
       const commandService = accessor.get(ICommandService);
       if (CommandsRegistry.getCommand("opencode.manageThemes")) {
-        await commandService.executeCommand("opencode.manageThemes", "settings");
+        await commandService.executeCommand("opencode.manageThemes", "icons");
         return;
       }
     } catch {}

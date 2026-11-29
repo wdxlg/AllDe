@@ -1518,7 +1518,7 @@
         },
         "opencode.bridge.copyPromptText": {
           "type": "string",
-          "default": "使用上方 MCP_URL_BASE64，用 Bash 连接 MCP，然后调用 start。这是我电脑mcp工具打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发",
+          "default": "使用上方地址，用 Bash 连接，然后调用 start。这是我电脑打开的隧道，用于让你直接修改或查看我电脑项目，用于我的学习或开发",
           "scope": "application",
           "markdownDescription": "Text the Bridge page's **Copy prompt** button places after the MCP address. The address is always taken from the running Bridge and is never read from this setting, so editing it cannot produce a stale or wrong endpoint. Leave empty to use the built-in default."
         },
@@ -1986,6 +1986,7 @@
       ]
     },
     "configurationDefaults": {
+      "workbench.iconTheme": "vs-seti",
       "chat.agent.thinkingStyle": "collapsed",
       "chat.agent.thinking.collapsedTools": "always",
       "chat.agent.thinking.terminalTools": true
