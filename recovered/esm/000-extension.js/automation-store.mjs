@@ -589,8 +589,18 @@ export class AutomationService {
     this.options=options;
     const custom=process.env.OPENCODE_AUTOMATION_HOME?.trim()||options.directory?.trim();
     if(custom&&!path.isAbsolute(custom)) fail('RULES_DIRECTORY_INVALID','规则目录必须是绝对路径，不能依赖安装版本目录。');
-    const userRoot=process.platform==='win32'?(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local')):(process.env.XDG_DATA_HOME||path.join(os.homedir(),'.local','share'));
-    this.directory=custom||path.join(userRoot,'OpenCode','shared-automation');
+    const resolveDefaultAutoDir=()=>{
+      const hubEnv=process.env.OPENCODE_DATA_ROOT?.trim();
+      if(hubEnv) return path.join(path.resolve(hubEnv),'shared-automation');
+      try{
+        const ptrFile=process.platform==='win32'?path.join(process.env.APPDATA||path.join(os.homedir(),'AppData','Roaming'),'OpenCode','data-location.json'):process.platform==='darwin'?path.join(os.homedir(),'Library','Application Support','OpenCode','data-location.json'):path.join(process.env.XDG_CONFIG_HOME||path.join(os.homedir(),'.config'),'OpenCode','data-location.json');
+        if(fs.existsSync(ptrFile)){const ptr=JSON.parse(fs.readFileSync(ptrFile,'utf8'));if(ptr&&typeof ptr.dataRoot==='string'&&ptr.dataRoot.trim())return path.join(path.resolve(ptr.dataRoot.trim()),'shared-automation');}
+      }catch{}
+      const userRoot=process.platform==='win32'?(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local')):(process.env.XDG_DATA_HOME||path.join(os.homedir(),'.local','share'));
+      const legacy=path.join(userRoot,'OpenCode','shared-automation');
+      return fs.existsSync(legacy)?legacy:path.join(userRoot,'OpenCode','Data','shared-automation');
+    };
+    this.directory=custom||resolveDefaultAutoDir();
     this.file=path.join(this.directory,'rules-and-collaboration.v1.json');
     this.connections=new Map(); this.nativeAssignments=new Map(); this.issued=new Map(); this.acknowledged=new Map(); this.ackTaskHashes=new Map()/* hark-r5-ack-shared: created up front so the team facade shares it */; this.listeners=new Set();
     this.autoHandoffReceipts=new Map(); this.taskGitBaselines=new Map(); this.evictedHistoryCounts=new Map(); this.scratchBindings=new Map();

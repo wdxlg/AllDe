@@ -8,6 +8,7 @@
 import * as path from "node:path";
 
 import * as fs from "node:fs";
+import * as os from "node:os";
 
 import { Buffer as Buffer2 } from "node:buffer";
 
@@ -83,6 +84,30 @@ function enableASARSupport() {
 
 enableASARSupport();
 
+function ocCliPointerFilePath() {
+  if (process.platform === "win32") {
+    const roaming = process.env["APPDATA"] || path.join(os.homedir(), "AppData", "Roaming");
+    return path.join(roaming, "OpenCode", "data-location.json");
+  }
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", "OpenCode", "data-location.json");
+  }
+  const xdgConfig = process.env["XDG_CONFIG_HOME"] || path.join(os.homedir(), ".config");
+  return path.join(xdgConfig, "OpenCode", "data-location.json");
+}
+
+function ocCliDefaultDataRoot() {
+  if (process.platform === "win32") {
+    const local = process.env["LOCALAPPDATA"] || path.join(os.homedir(), "AppData", "Local");
+    return path.join(local, "OpenCode", "Data");
+  }
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", "OpenCode", "Data");
+  }
+  const xdgData = process.env["XDG_DATA_HOME"] || path.join(os.homedir(), ".local", "share");
+  return path.join(xdgData, "OpenCode", "Data");
+}
+
 function configurePortable(product3) {
   const appRoot = path.dirname(import.meta.dirname);
   function getApplicationPath() {
@@ -97,32 +122,53 @@ function configurePortable(product3) {
     }
     return path.dirname(path.dirname(appRoot));
   }
-  function getPortableDataPath() {
-    if ((process.platform === "win32" || process.platform === "linux") && !("target" in product3)) {
-      const application = getApplicationPath();
-      const localData = path.join(application, "data");
-      const recoveryData = path.join(application, ".recovery-profile");
-      const requested = process.env["VSCODE_PORTABLE"];
-      const same = (a, b) => process.platform === "win32" ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b);
-      const selected = requested && same(requested, recoveryData) ? recoveryData : localData;
-      // Never inherit another installation's profile, and never fall back to shared AppData.
-      if (fs.existsSync(selected) && fs.lstatSync(selected).isSymbolicLink()) throw new Error("Portable profile cannot be a link: " + selected);
-      fs.mkdirSync(selected, { recursive: true });
-      if (!same(fs.realpathSync(selected), path.join(fs.realpathSync(application), path.basename(selected)))) throw new Error("Portable profile resolves outside this runtime");
-      for (const name of ["tmp", "user-data", "extensions", ".opencode", "skills"]) {
-        const owned = path.join(selected, name);
-        if (fs.existsSync(owned) && fs.lstatSync(owned).isSymbolicLink()) throw new Error("Portable data cannot be a link: " + owned);
-      }
-      fs.mkdirSync(path.join(selected, "tmp"), { recursive: true });
-      return selected;
+  function resolveCliDataRoot() {
+    const application = getApplicationPath();
+    const argv = process.argv.slice(1);
+    const same = (a, b) => process.platform === "win32" ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b);
+    const recoveryData = path.join(application, ".recovery-profile");
+    if (argv.includes("--recovery-profile") || (process.env["VSCODE_PORTABLE"] && same(process.env["VSCODE_PORTABLE"], recoveryData))) {
+      fs.mkdirSync(path.join(recoveryData, "tmp"), { recursive: true });
+      return recoveryData;
     }
-    if (process.env["VSCODE_PORTABLE"]) return process.env["VSCODE_PORTABLE"];
-    if (process.platform === "win32" || process.platform === "linux") return path.join(getApplicationPath(), "data");
-    const portableDataName = product3.portable || `${product3.applicationName}-portable-data`;
-    return path.join(path.dirname(getApplicationPath()), portableDataName);
+    if (fs.existsSync(path.join(application, ".portable-isolated")) || argv.includes("--isolated") || process.env["OPENCODE_ISOLATED"] === "1") {
+      const iso = path.join(application, "data");
+      fs.mkdirSync(path.join(iso, "tmp"), { recursive: true });
+      return iso;
+    }
+    const envHub = process.env["OPENCODE_DATA_ROOT"]?.trim();
+    if (envHub) {
+      const resolved = path.resolve(envHub);
+      fs.mkdirSync(path.join(resolved, "tmp"), { recursive: true });
+      return resolved;
+    }
+    const pointerPath = ocCliPointerFilePath();
+    const defaultRoot = ocCliDefaultDataRoot();
+    let target = defaultRoot;
+    try {
+      if (fs.existsSync(pointerPath)) {
+        const parsed = JSON.parse(fs.readFileSync(pointerPath, "utf8"));
+        if (parsed && typeof parsed.dataRoot === "string" && parsed.dataRoot.trim()) {
+          target = path.resolve(parsed.dataRoot.trim());
+        }
+      }
+    } catch {}
+    try {
+      fs.mkdirSync(path.join(target, "tmp"), { recursive: true });
+    } catch {
+      target = defaultRoot;
+      fs.mkdirSync(path.join(target, "tmp"), { recursive: true });
+    }
+    process.env["OPENCODE_DATA_ROOT"] = target;
+    process.env["OPENCODE_DEFAULT_DATA_ROOT"] = defaultRoot;
+    process.env["OPENCODE_DATA_POINTER_FILE"] = pointerPath;
+    if (!process.env["OPENCODE_AUTOMATION_HOME"]) process.env["OPENCODE_AUTOMATION_HOME"] = path.join(target, "shared-automation");
+    if (!process.env["OPENCODE_MULTICA_HOME"]) process.env["OPENCODE_MULTICA_HOME"] = path.join(target, "shared-automation", "multica");
+    if (!process.env["HARK_ASR_HOME"]) process.env["HARK_ASR_HOME"] = path.join(target, "hark-asr");
+    return target;
   }
-  const portableDataPath = getPortableDataPath();
-  const isPortable = !("target" in product3) && fs.existsSync(portableDataPath);
+  const portableDataPath = resolveCliDataRoot();
+  const isPortable = fs.existsSync(portableDataPath);
   const portableTempPath = path.join(portableDataPath, "tmp");
   const isTempPortable = isPortable && fs.existsSync(portableTempPath);
   if (isPortable) {
@@ -130,7 +176,6 @@ function configurePortable(product3) {
   } else {
     delete process.env["VSCODE_PORTABLE"];
   }
-  // OpenCode p35: data\tmp 只给 OpenCode 自己的进程用。改写前把用户原来的 TEMP/TMP/TMPDIR 记到 OPENCODE_ORIG_TEMP_ENV（已有就不覆盖，保证重启/子进程拿到的是最初的值），ptyHost 启动集成终端和任务时据此还原
   if (isTempPortable) {
     if (!process.env["OPENCODE_ORIG_TEMP_ENV"]) {
       const ocOrig = {};
@@ -139,10 +184,6 @@ function configurePortable(product3) {
     }
     process.env["OPENCODE_PORTABLE_TEMP"] = portableTempPath;
   }
-  // Do not point TEMP/TMP/TMPDIR at <install>/data/tmp: every process OpenCode starts (and anything those
-  // start, e.g. an app launched from a terminal) inherits it, keeps temp files open there after OpenCode
-  // quits, and blocks deleting the install folder. Code that wants the portable temp dir reads
-  // OPENCODE_PORTABLE_TEMP explicitly.
   return {
     portableDataPath,
     isPortable

@@ -23,11 +23,34 @@ export class WorkError extends Error {
 const fail = (code, message, details) => { throw new WorkError(code, message, details); };
 
 /** Same root rule as AutomationService: OPENCODE_AUTOMATION_HOME, else %LOCALAPPDATA%/OpenCode/shared-automation. */
-export function sharedAutomationRoot(env = process.env) {
-  const custom = env.OPENCODE_AUTOMATION_HOME?.trim();
-  if (custom) return path.resolve(custom);
+function ocSharedResolveHubAutomation(env) {
+  const explicit = env.OPENCODE_AUTOMATION_HOME?.trim();
+  if (explicit) return path.resolve(explicit);
+  const hubEnv = env.OPENCODE_DATA_ROOT?.trim();
+  if (hubEnv) return path.join(path.resolve(hubEnv), 'shared-automation');
+  if (env === process.env) {
+    try {
+      const ptrFile = process.platform === 'win32'
+        ? path.join(env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenCode', 'data-location.json')
+        : process.platform === 'darwin'
+          ? path.join(os.homedir(), 'Library', 'Application Support', 'OpenCode', 'data-location.json')
+          : path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'OpenCode', 'data-location.json');
+      if (fs.existsSync(ptrFile)) {
+        const ptr = JSON.parse(fs.readFileSync(ptrFile, 'utf8'));
+        if (ptr && typeof ptr.dataRoot === 'string' && ptr.dataRoot.trim()) {
+          return path.join(path.resolve(ptr.dataRoot.trim()), 'shared-automation');
+        }
+      }
+    } catch {}
+  }
   const userRoot = process.platform === 'win32' ? (env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : (env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-  return path.join(userRoot, 'OpenCode', 'shared-automation');
+  const legacy = path.join(userRoot, 'OpenCode', 'shared-automation');
+  if (env !== process.env || fs.existsSync(legacy)) return legacy;
+  return path.join(userRoot, 'OpenCode', 'Data', 'shared-automation');
+}
+
+export function sharedAutomationRoot(env = process.env) {
+  return ocSharedResolveHubAutomation(env);
 }
 
 const nowIso = (ms = Date.now()) => new Date(ms).toISOString();

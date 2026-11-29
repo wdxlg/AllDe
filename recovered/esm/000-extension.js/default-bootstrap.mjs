@@ -57,11 +57,18 @@ export async function retireBundledRea(context, catalog, log = () => {}) {
 // store exists yet; an existing store is never touched. Runs before AutomationService loads.
 export async function seedRulesFromDistribution(context, log = () => {}) {
   const appRoot = path.resolve(context.extensionPath, '..', '..', '..', '..');
-  const dataRoot = process.env.VSCODE_PORTABLE?.trim() || path.join(appRoot, 'data');
-  const seed = path.join(dataRoot, 'seed', 'rules-and-collaboration.v1.json');
-  let text;
-  try { text = await fs.readFile(seed, 'utf8'); }
-  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  const candidateSeeds = [
+    (process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || '').trim()
+      ? path.join(path.resolve((process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE).trim()), 'seed', 'rules-and-collaboration.v1.json')
+      : '',
+    path.join(appRoot, 'data', 'seed', 'rules-and-collaboration.v1.json')
+  ].filter(Boolean);
+  let text = null;
+  for (const seed of candidateSeeds) {
+    try { text = await fs.readFile(seed, 'utf8'); break; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  if (text === null) return false;
   const parsed = JSON.parse(text);
   if (parsed?.format !== 'opencode.rules-and-collaboration') throw Error('Distribution rules seed has an unknown format');
   const custom = process.env.OPENCODE_AUTOMATION_HOME?.trim();
@@ -69,7 +76,8 @@ export async function seedRulesFromDistribution(context, log = () => {}) {
   const userRoot = process.platform === 'win32'
     ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
     : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-  const directory = custom || path.join(userRoot, 'OpenCode', 'shared-automation');
+  const hubEnv = process.env.OPENCODE_DATA_ROOT?.trim();
+  const directory = custom || (hubEnv ? path.join(path.resolve(hubEnv), 'shared-automation') : path.join(userRoot, 'OpenCode', 'Data', 'shared-automation'));
   const target = path.join(directory, 'rules-and-collaboration.v1.json');
   await fs.mkdir(directory, { recursive: true });
   try { await fs.writeFile(target, text, { flag: 'wx' }); }

@@ -487,10 +487,29 @@ export function getMemoryDir(workspaceRoot, scratchDirConfig = '') {
     if (automationHome && path.isAbsolute(automationHome)) {
       return validateTargetPath(path.join(automationHome, 'scratch-memory'));
     }
+    const hubEnv = process.env.OPENCODE_DATA_ROOT?.trim();
+    if (hubEnv && path.isAbsolute(hubEnv)) {
+      return validateTargetPath(path.join(hubEnv, 'shared-automation', 'scratch-memory'));
+    }
+    try {
+      const ptrFile = process.platform === 'win32'
+        ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenCode', 'data-location.json')
+        : process.platform === 'darwin'
+          ? path.join(os.homedir(), 'Library', 'Application Support', 'OpenCode', 'data-location.json')
+          : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'OpenCode', 'data-location.json');
+      if (fs.existsSync(ptrFile)) {
+        const ptr = JSON.parse(fs.readFileSync(ptrFile, 'utf8'));
+        if (ptr && typeof ptr.dataRoot === 'string' && ptr.dataRoot.trim() && path.isAbsolute(ptr.dataRoot.trim())) {
+          return validateTargetPath(path.join(path.resolve(ptr.dataRoot.trim()), 'shared-automation', 'scratch-memory'));
+        }
+      }
+    } catch {}
     const userRoot = process.platform === 'win32'
       ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
       : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-    return validateTargetPath(path.join(userRoot, 'OpenCode', 'shared-automation', 'scratch-memory'));
+    const legacy = path.join(userRoot, 'OpenCode', 'shared-automation', 'scratch-memory');
+    if (fs.existsSync(legacy)) return validateTargetPath(legacy);
+    return validateTargetPath(path.join(userRoot, 'OpenCode', 'Data', 'shared-automation', 'scratch-memory'));
   }
   const checkedWorkspace = validateTargetPath(workspaceRoot);
   return validateTargetPath(path.join(checkedWorkspace, '.opencode-project'));

@@ -3187,9 +3187,29 @@ function ocRegisterWebRemote(context, bridge, output2) {
   const KEY_ENABLED = "opencode.webRemote.enabled";
   const KEY_PASSWORD = "opencode.webRemote.password";
   let passwordVersion = 1;
-  // hark-webacl
+  // hark-webacl + Data-Hub: store web-access*.json & web-remote-tunnel.json inside unified Data Hub (never recreate <app>/data residue)
   let accessRoot = ""; try { accessRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
-  const access = ocWrAccess(ocWrPath.join(accessRoot || context.globalStorageUri.fsPath, "data", "web-access.json"));
+  const ocWrDataDir = (() => {
+    const hub = (process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
+    if (hub) {
+      const resolvedHub = ocWrPath.resolve(hub);
+      try { ocWrFs.mkdirSync(resolvedHub, { recursive: true }); } catch {}
+      const legacyDir = accessRoot ? ocWrPath.join(accessRoot, "data") : "";
+      if (legacyDir && legacyDir.toLowerCase() !== resolvedHub.toLowerCase() && ocWrFs.existsSync(legacyDir)) {
+        try {
+          for (const f of ocWrFs.readdirSync(legacyDir)) {
+            if (f === "web-access.json" || f === "web-remote-tunnel.json" || /^web-access\..+\.json$/i.test(f)) {
+              const s = ocWrPath.join(legacyDir, f), d = ocWrPath.join(resolvedHub, f);
+              if (!ocWrFs.existsSync(d)) ocWrFs.copyFileSync(s, d);
+            }
+          }
+        } catch {}
+      }
+      return resolvedHub;
+    }
+    return ocWrPath.join(accessRoot || context.globalStorageUri.fsPath, "data");
+  })();
+  const access = ocWrAccess(ocWrPath.join(ocWrDataDir, "web-access.json"));
   if (!ocWrNormalizePassword(context.globalState.get(KEY_PASSWORD))) void context.globalState.update(KEY_PASSWORD, ocWrGeneratePassword());
   /* hark-web-per-tunnel-20261128: 网页端按隧道独立——开关、访问密码、访问账号、登录会话都各管各的。
      请求从哪条隧道来按访问的域名判断；本机直连按当前模式。第一次运行时每条隧道沿用原来的开关和密码，之后各自修改互不影响。 */
@@ -3211,7 +3231,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
     if (!t) return access;
     let a = ocWrAccessByTunnel.get(t);
     if (!a) {
-      const dir = ocWrPath.join(accessRoot || context.globalStorageUri.fsPath, "data");
+      const dir = ocWrDataDir;
       const file = ocWrPath.join(dir, "web-access." + t + ".json");
       try { if (!ocWrFs.existsSync(file) && ocWrFs.existsSync(ocWrPath.join(dir, "web-access.json"))) ocWrFs.copyFileSync(ocWrPath.join(dir, "web-access.json"), file); } catch {}
       a = ocWrAccess(file);
@@ -3223,7 +3243,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
      电脑版完整网页端（web-shim）直接读这些文件，没复制前用账号登录会被拒。 */
   for (const t of OC_WR_TUNNELS) { try { accessFor(t); } catch {} }
   /* 直连 web-shim 时按“当前模式”这条隧道的密码/账号核对：把当前模式写给 web-shim 读 */
-  const ocWrWriteMode = () => { try { const dir = ocWrPath.join(accessRoot || context.globalStorageUri.fsPath, "data"); ocWrFs.mkdirSync(dir, { recursive: true }); const f = ocWrPath.join(dir, "web-remote-tunnel.json"), m = ocWrMode(); let cur = ""; try { cur = JSON.parse(ocWrFs.readFileSync(f, "utf8")).mode; } catch {} if (cur !== m) ocWrFs.writeFileSync(f, JSON.stringify({ mode: m, at: Date.now() })); } catch {} };
+  const ocWrWriteMode = () => { try { const dir = ocWrDataDir; ocWrFs.mkdirSync(dir, { recursive: true }); const f = ocWrPath.join(dir, "web-remote-tunnel.json"), m = ocWrMode(); let cur = ""; try { cur = JSON.parse(ocWrFs.readFileSync(f, "utf8")).mode; } catch {} if (cur !== m) ocWrFs.writeFileSync(f, JSON.stringify({ mode: m, at: Date.now() })); } catch {} };
   ocWrWriteMode();
   try { context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("opencode.bridge.tunnelProvider")) ocWrWriteMode(); })); } catch {}
   const enabledFor = (t) => !!t && context.globalState.get(keyEnabled(t)) === true;
@@ -3794,7 +3814,13 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   let ocRoot = "";
   try { ocRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
   const shimJs = ocRoot ? ocWrPath.join(ocRoot, "web-shim", "server.cjs") : "";
-  const cfgFile = ocRoot ? ocWrPath.join(ocRoot, "data", "web-shim", "web-shim.json") : "";
+  const ocShimDataRoot = (() => {
+    const hub = (process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
+    if (ocRoot && !hub && ocWrFs.existsSync(ocWrPath.join(ocRoot, "data", "web-shim"))) return ocWrPath.join(ocRoot, "data");
+    if (hub) return ocWrPath.resolve(hub);
+    return ocRoot ? ocWrPath.join(ocRoot, "data") : "";
+  })();
+  const cfgFile = ocShimDataRoot ? ocWrPath.join(ocShimDataRoot, "web-shim", "web-shim.json") : "";
   const available = () => !!shimJs && ocWrFs.existsSync(shimJs);
   const readCfg = () => { try { return JSON.parse(ocWrStripJsonc(ocWrFs.readFileSync(cfgFile, "utf8"))) || {}; } catch { return {}; } };
   const portOf = () => { const p = Number(readCfg().port); return p > 0 && p < 65536 ? p : 8750; };

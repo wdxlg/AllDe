@@ -43,6 +43,8 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	let sqlite;
 	// hark-web-per-tunnel-20261128: requests proxied by the desktop web remote say which tunnel they came through
 	// (x-oc-tunnel, trusted only together with x-oc-proxy); password, accounts and sessions are kept per tunnel.
+	const { resolveDataRoot } = require('./data-root.cjs');
+	const dataRootOf = () => resolveDataRoot(opencodeRoot);
 	const TUNNELS = new Set(['cloudflare', 'cloudflare-named', 'ngrok', 'tailscale']);
 	// hark-web-r3-20261129: a direct (not proxied) request uses the access password / accounts of the tunnel the desktop web
 	// remote is currently set to (written by the extension to data/web-remote-tunnel.json), never the legacy global password.
@@ -50,7 +52,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	function directTunnel() {
 		const t = Date.now(); if (dtCache && t - dtCache.at < 3000) { return dtCache.v; }
 		let v = 'cloudflare';
-		try { const j = JSON.parse(fs.readFileSync(path.join(opencodeRoot, 'data', 'web-remote-tunnel.json'), 'utf8')); if (j && TUNNELS.has(j.mode)) { v = j.mode; } } catch { }
+		try { const j = JSON.parse(fs.readFileSync(path.join(dataRootOf(), 'web-remote-tunnel.json'), 'utf8')); if (j && TUNNELS.has(j.mode)) { v = j.mode; } } catch { }
 		dtCache = { at: t, v }; return v;
 	}
 	const pwTunnel = (t) => t || directTunnel();
@@ -58,7 +60,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	// hark-web-r4-20261129: { ok, v } — ok=false means the password could not be read (database locked / corrupt, no sqlite):
 	// that is not the same as "no password", and signed-in password sessions are then treated as invalid (fail closed).
 	function desktopPasswordRead(tunnel) {
-		const db0 = path.join(opencodeRoot, 'data', 'user-data', 'User', 'globalStorage', 'state.vscdb');
+		const db0 = path.join(dataRootOf(), 'user-data', 'User', 'globalStorage', 'state.vscdb');
 		if (!fs.existsSync(db0)) { return { ok: true, v: '' }; }
 		if (sqlite === undefined) { const w = process.emitWarning; process.emitWarning = () => { }; try { sqlite = require('node:sqlite'); } catch { sqlite = null; } finally { process.emitWarning = w; } }
 		if (!sqlite) { return { ok: false, v: '' }; }
@@ -80,9 +82,9 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	const accCache = new Map();
 	function accounts(tunnel) {
 		// hark-web-r3-20261129: per-tunnel accounts file; until the extension has created it, the legacy shared file is what it will be copied from
-		let f = path.join(opencodeRoot, 'data', 'web-access.' + pwTunnel(tunnel) + '.json');
+		let f = path.join(dataRootOf(), 'web-access.' + pwTunnel(tunnel) + '.json');
 		let st = null; try { st = fs.statSync(f); } catch { }
-		if (!st) { f = path.join(opencodeRoot, 'data', 'web-access.json'); try { st = fs.statSync(f); } catch { } }
+		if (!st) { f = path.join(dataRootOf(), 'web-access.json'); try { st = fs.statSync(f); } catch { } }
 		if (!st) { return []; }
 		let c = accCache.get(f);
 		if (!c || c.mt !== st.mtimeMs) { c = { mt: st.mtimeMs, data: null }; try { c.data = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { } accCache.set(f, c); }

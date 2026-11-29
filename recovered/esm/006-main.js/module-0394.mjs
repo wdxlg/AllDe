@@ -83,60 +83,70 @@ function enableASARSupport() {
 
 enableASARSupport();
 
-var OC_SKIP_TRANSIENT_DIRS = new Set([
-  "gpucache", "code cache", "dawngraphitecache", "dawnwebgpucache",
-  "crashpad", "cacheddata", "cachedprofilesdata", "blob_storage", "logs"
+const os = require2("node:os");
+// OpenCode Data-Hub v2: 程序与数据彻底解耦 — 全局统一数据中心 + 安全增量迁移 + 旧位置残留彻底清理 + 跨版本轻量备份
+// 1. 指针文件固定在 %APPDATA%\OpenCode\data-location.json（跨版本、跨安装目录恒定可见）。
+// 2. 默认数据中心在 C 盘：%LOCALAPPDATA%\OpenCode\Data（用户可在「设置 -> opencode.data.storagePath」随时改到任意盘文件夹）。
+// 3. 当用户在设置中更改路径时，下次启动（或立即重启）在加载 userData / SecretStorage / 扩展前完成全量/增量迁移，校验无失败后删除旧目录残留。
+// 4. 除非显式放了 .portable-isolated 标记文件或传了 --isolated / OPENCODE_ISOLATED=1，否则绝不再因软件目录旁存在旧 data/ 而意外隔离丢失历史数据。
+const OC_MIGRATION_SKIP_NAMES = new Set([
+  "cache", "cacheddata", "cachedconfigurations", "cachedextensions", "cachedprofilesdata",
+  "code cache", "gpucache", "dawncache", "dawnwebgpucache", "dawngraphitecache",
+  "shadercache", "blob_storage", "crashpad", "logs", "tmp", "temp",
+  "service worker", "shared dictionary", "session storage", "webrtc_event_logs"
 ]);
-var OC_SKIP_TRANSIENT_FILES = new Set(["code.lock", "lockfile", "singletonlock", "singletoncookie", "singletonsocket"]);
 
-function ocGetOsRoots() {
-  const osMod = require2("node:os");
-  const home = osMod.homedir();
+function ocSamePath(a, b) {
+  if (!a || !b) return false;
+  const ra = path.resolve(a), rb = path.resolve(b);
+  return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
+
+function ocPointerFilePath() {
   if (process.platform === "win32") {
-    return {
-      roaming: process.env["APPDATA"] || path.join(home, "AppData", "Roaming"),
-      local: process.env["LOCALAPPDATA"] || path.join(home, "AppData", "Local")
-    };
+    const roaming = process.env["APPDATA"] || path.join(os.homedir(), "AppData", "Roaming");
+    return path.join(roaming, "OpenCode", "data-location.json");
   }
   if (process.platform === "darwin") {
-    const sup = path.join(home, "Library", "Application Support");
-    return { roaming: sup, local: sup };
+    return path.join(os.homedir(), "Library", "Application Support", "OpenCode", "data-location.json");
   }
-  return {
-    roaming: process.env["XDG_CONFIG_HOME"] || path.join(home, ".config"),
-    local: process.env["XDG_DATA_HOME"] || path.join(home, ".local", "share")
-  };
+  const xdgConfig = process.env["XDG_CONFIG_HOME"] || path.join(os.homedir(), ".config");
+  return path.join(xdgConfig, "OpenCode", "data-location.json");
 }
 
-function ocNormKey(p) {
-  const r = path.resolve(String(p || ""));
-  return process.platform === "win32" ? r.toLowerCase() : r;
-}
-
-function ocIsValidHubPath(p, appPath) {
-  if (typeof p !== "string" || !p.trim()) return false;
-  const trimmed = p.trim();
-  if (!path.isAbsolute(trimmed)) return false;
-  const resolved = path.resolve(trimmed);
-  const parsed = path.parse(resolved);
-  if (resolved === parsed.root) return false; // Never use bare drive root like E:\
-  if (process.platform === "win32" && /^[A-Za-z]:\\/.test(resolved)) {
-    if (!fs.existsSync(parsed.root)) return false;
+function ocDefaultDataRoot() {
+  if (process.platform === "win32") {
+    const local = process.env["LOCALAPPDATA"] || path.join(os.homedir(), "AppData", "Local");
+    return path.join(local, "OpenCode", "Data");
   }
-  if (appPath) {
-    const appRes = ocNormKey(path.join(appPath, "resources"));
-    const cand = ocNormKey(resolved);
-    if (cand === appRes || cand.startsWith(appRes + path.sep)) return false;
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", "OpenCode", "Data");
   }
-  return true;
+  const xdgData = process.env["XDG_DATA_HOME"] || path.join(os.homedir(), ".local", "share");
+  return path.join(xdgData, "OpenCode", "Data");
 }
 
 function ocReadJsonSafe(file) {
   try {
     if (!fs.existsSync(file)) return null;
-    const raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-    const stripped = raw.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s || "").replace(/,(\s*[}\]])/g, "$1");
-    return JSON.parse(stripped);
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function ocStripJsonc(raw) {
+  return String(raw || "")
+    .replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, str) => str || "")
+    .replace(/,(\s*[}\]])/g, "$1");
+}
+
+function ocReadJsoncSafe(file) {
+  try {
+    if (!fs.existsSync(file)) return null;
+    const raw = fs.readFileSync(file, "utf8");
+    try { return JSON.parse(raw); } catch {}
+    return JSON.parse(ocStripJsonc(raw));
   } catch {
     return null;
   }
@@ -144,307 +154,511 @@ function ocReadJsonSafe(file) {
 
 function ocWriteJsonAtomic(file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + "." + process.pid + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), "utf8");
-  fs.renameSync(tmp, file);
+  const tmp = file + ".tmp-" + process.pid + "-" + Date.now();
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + "\n", "utf8");
+  try {
+    fs.renameSync(tmp, file);
+  } catch {
+    fs.copyFileSync(tmp, file);
+    try { fs.unlinkSync(tmp); } catch {}
+  }
 }
 
-function ocUpdateSettingsStoragePath(hubRoot, displayPath) {
-  const settingsFile = path.join(hubRoot, "user-data", "User", "settings.json");
+function ocSleepBrief(ms) {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch {}
+}
+
+function ocMergeSettingsJson(srcFile, dstFile, targetHub, defaultRoot) {
   try {
-    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
-    let obj = ocReadJsonSafe(settingsFile);
-    if (!obj || typeof obj !== "object" || Array.isArray(obj)) obj = {};
-    if (obj["opencode.data.storagePath"] !== displayPath) {
-      obj["opencode.data.storagePath"] = displayPath;
-      ocWriteJsonAtomic(settingsFile, obj);
+    const srcObj = ocReadJsoncSafe(srcFile);
+    if (!srcObj || typeof srcObj !== "object" || Array.isArray(srcObj)) {
+      if (!fs.existsSync(dstFile)) {
+        fs.mkdirSync(path.dirname(dstFile), { recursive: true });
+        fs.copyFileSync(srcFile, dstFile);
+      }
+      return true;
     }
+    const dstObj = ocReadJsoncSafe(dstFile);
+    let merged;
+    if (!dstObj || typeof dstObj !== "object" || Array.isArray(dstObj)) {
+      merged = { ...srcObj };
+    } else {
+      let srcNewer = true;
+      try {
+        srcNewer = fs.statSync(srcFile).mtimeMs >= fs.statSync(dstFile).mtimeMs - 500;
+      } catch {}
+      merged = srcNewer ? { ...dstObj, ...srcObj } : { ...srcObj, ...dstObj };
+    }
+    if (ocSamePath(targetHub, defaultRoot)) {
+      delete merged["opencode.data.storagePath"];
+    } else {
+      merged["opencode.data.storagePath"] = targetHub;
+    }
+    ocWriteJsonAtomic(dstFile, merged);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ocCopyFileIfNeeded(s, d, updateNewer = true) {
+  try {
+    let shouldCopy = !fs.existsSync(d);
+    if (!shouldCopy && updateNewer) {
+      try {
+        const ss = fs.statSync(s), ds = fs.statSync(d);
+        if (ss.mtimeMs > ds.mtimeMs + 500) shouldCopy = true;
+      } catch {}
+    }
+    if (!shouldCopy) return { copied: 0, failed: 0 };
+    fs.mkdirSync(path.dirname(d), { recursive: true });
+    fs.copyFileSync(s, d);
+    if (s.toLowerCase().endsWith(".vscdb")) {
+      for (const suf of ["-wal", "-shm"]) {
+        if (!fs.existsSync(s + suf) && fs.existsSync(d + suf)) {
+          try { fs.unlinkSync(d + suf); } catch {}
+        }
+      }
+    }
+    return { copied: 1, failed: 0 };
+  } catch {
+    return { copied: 0, failed: 1 };
+  }
+}
+
+function ocCopyTreeFiltered(src, dst, opts = {}) {
+  if (!fs.existsSync(src)) return { copied: 0, failed: 0 };
+  let st;
+  try { st = fs.lstatSync(src); } catch { return { copied: 0, failed: 1 }; }
+  if (st.isSymbolicLink()) return { copied: 0, failed: 0 };
+  if (st.isFile()) {
+    if (opts.mergeSettings && path.basename(src).toLowerCase() === "settings.json" && path.basename(path.dirname(src)).toLowerCase() === "user") {
+      const ok = ocMergeSettingsJson(src, dst, opts.targetHub, opts.defaultRoot);
+      return ok ? { copied: 1, failed: 0 } : { copied: 0, failed: 1 };
+    }
+    return ocCopyFileIfNeeded(src, dst, opts.updateNewer !== false);
+  }
+  if (!st.isDirectory()) return { copied: 0, failed: 0 };
+  try { fs.mkdirSync(dst, { recursive: true }); } catch { return { copied: 0, failed: 1 }; }
+  let entries;
+  try { entries = fs.readdirSync(src, { withFileTypes: true }); } catch { return { copied: 0, failed: 1 }; }
+  let copied = 0, failed = 0;
+  for (const ent of entries) {
+    const lower = ent.name.toLowerCase();
+    if (OC_MIGRATION_SKIP_NAMES.has(lower)) continue;
+    if (lower === "backups" || lower === ".portable-isolated" || lower === "lockfile" || lower === "parent.lock") continue;
+    if (ent.isSymbolicLink()) continue;
+    const s = path.join(src, ent.name);
+    const d = path.join(dst, ent.name);
+    if (ent.isDirectory()) {
+      const sub = ocCopyTreeFiltered(s, d, opts);
+      copied += sub.copied;
+      failed += sub.failed;
+    } else if (ent.isFile()) {
+      if (opts.mergeSettings && lower === "settings.json" && path.basename(src).toLowerCase() === "user") {
+        if (ocMergeSettingsJson(s, d, opts.targetHub, opts.defaultRoot)) copied += 1;
+        else failed += 1;
+      } else {
+        const r = ocCopyFileIfNeeded(s, d, opts.updateNewer !== false);
+        copied += r.copied;
+        failed += r.failed;
+      }
+    }
+  }
+  return { copied, failed };
+}
+
+function ocRewriteMovedHubPaths(targetHub, oldRoot, newRoot) {
+  if (!oldRoot || !newRoot || ocSamePath(oldRoot, newRoot)) return;
+  const extJson = path.join(targetHub, "extensions", "extensions.json");
+  if (!fs.existsSync(extJson)) return;
+  try {
+    const raw = fs.readFileSync(extJson, "utf8");
+    const oldWin = path.resolve(oldRoot);
+    const newWin = path.resolve(newRoot);
+    const oldFwd = oldWin.replace(/\\/g, "/");
+    const newFwd = newWin.replace(/\\/g, "/");
+    const escRe = (str) => str.replace(/[.*+?^$${}()|[\]\\]/g, "\\$&");
+    let next = raw;
+    next = next.replace(new RegExp(escRe(oldWin.replace(/\\/g, "\\\\")), "gi"), newWin.replace(/\\/g, "\\\\"));
+    next = next.replace(new RegExp(escRe(oldFwd), "gi"), newFwd);
+    const oldUriPart = encodeURIComponent(oldFwd.slice(0, 2)).toLowerCase() + oldFwd.slice(2);
+    const newUriPart = encodeURIComponent(newFwd.slice(0, 2)).toLowerCase() + newFwd.slice(2);
+    next = next.replace(new RegExp(escRe(oldUriPart), "gi"), newUriPart);
+    if (next !== raw) fs.writeFileSync(extJson, next, "utf8");
   } catch {}
 }
 
-function ocCopyTreeFiltered(src, dst, isUserDataRoot = false) {
-  if (!fs.existsSync(src)) return true;
-  const st = fs.lstatSync(src);
-  if (st.isSymbolicLink()) return true;
-  if (st.isDirectory()) {
-    fs.mkdirSync(dst, { recursive: true });
-    let allOk = true;
-    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-      const low = entry.name.toLowerCase();
-      if (isUserDataRoot && (OC_SKIP_TRANSIENT_DIRS.has(low) || OC_SKIP_TRANSIENT_FILES.has(low))) continue;
-      if (OC_SKIP_TRANSIENT_FILES.has(low)) continue;
-      const sp = path.join(src, entry.name);
-      const dp = path.join(dst, entry.name);
-      if (!ocCopyTreeFiltered(sp, dp, false)) allOk = false;
-    }
-    return allOk;
+function ocCanSafelyRemoveResidue(dir, targetHub) {
+  if (!dir || !fs.existsSync(dir)) return false;
+  const resolved = path.resolve(dir);
+  if (ocSamePath(resolved, targetHub)) return false;
+  if (path.parse(resolved).root === resolved) return false;
+  const protectedDirs = [
+    os.homedir(),
+    process.env["APPDATA"],
+    process.env["LOCALAPPDATA"],
+    process.env["SystemRoot"],
+    process.env["ProgramFiles"],
+    process.env["ProgramFiles(x86)"],
+    process.env["APPDATA"] ? path.join(process.env["APPDATA"], "OpenCode") : "",
+    process.env["LOCALAPPDATA"] ? path.join(process.env["LOCALAPPDATA"], "OpenCode") : ""
+  ].filter(Boolean);
+  for (const p of protectedDirs) {
+    if (ocSamePath(resolved, p)) return false;
   }
-  if (st.isFile()) {
-    try {
-      fs.mkdirSync(path.dirname(dst), { recursive: true });
-      // Copy if missing or source is newer / different size
-      if (fs.existsSync(dst)) {
-        const dstSt = fs.statSync(dst);
-        if (dstSt.size === st.size && dstSt.mtimeMs >= st.mtimeMs) return true;
-      }
-      fs.copyFileSync(src, dst);
-      return true;
-    } catch {
-      return false;
-    }
+  // Never delete an OpenCode program installation folder
+  if (fs.existsSync(path.join(resolved, "OpenCode.exe")) || fs.existsSync(path.join(resolved, "resources", "app"))) {
+    return false;
   }
   return true;
 }
 
-function ocRemoveOldResidue(targetPath) {
-  if (!targetPath || !fs.existsSync(targetPath)) return;
-  const parsed = path.parse(path.resolve(targetPath));
-  if (path.resolve(targetPath) === parsed.root) return;
-  try {
-    fs.rmSync(targetPath, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-  } catch {}
-  if (fs.existsSync(targetPath)) {
-    // Schedule detached background sweeper to clean any transiently held handles within 20s
+function ocRemoveOldResidue(dir, targetHub) {
+  if (!dir || !fs.existsSync(dir)) return true;
+  if (!ocCanSafelyRemoveResidue(dir, targetHub)) return false;
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const cp = require2("node:child_process");
-      const script = `const fs=require("fs");const p=${JSON.stringify(targetPath)};let n=0;const t=setInterval(()=>{n++;try{if(!fs.existsSync(p)){clearInterval(t);process.exit(0);}fs.rmSync(p,{recursive:true,force:true});if(!fs.existsSync(p)){clearInterval(t);process.exit(0);}}catch{}if(n>=12){clearInterval(t);process.exit(0);}},2000);`;
-      const child = cp.spawn(process.execPath, ["-e", script], {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true
-      });
-      child.on("error", () => {});
-      child.unref?.();
+      fs.rmSync(dir, { recursive: true, force: true });
     } catch {}
+    if (!fs.existsSync(dir)) return true;
+    if (attempt === 0) ocSleepBrief(150);
+  }
+  return !fs.existsSync(dir);
+}
+
+function ocEnsureStoragePathInSettings(hubRoot, defaultRoot) {
+  const settingsFile = path.join(hubRoot, "user-data", "User", "settings.json");
+  try {
+    let parsed = ocReadJsoncSafe(settingsFile);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      if (fs.existsSync(settingsFile)) return;
+      parsed = {};
+    }
+    const desired = ocSamePath(hubRoot, defaultRoot) ? undefined : hubRoot;
+    const current = parsed["opencode.data.storagePath"];
+    if (desired === undefined) {
+      if (!("opencode.data.storagePath" in parsed)) return;
+      delete parsed["opencode.data.storagePath"];
+    } else {
+      if (typeof current === "string" && current.trim() && ocSamePath(current.trim(), desired)) return;
+      parsed["opencode.data.storagePath"] = desired;
+    }
+    ocWriteJsonAtomic(settingsFile, parsed);
+  } catch {
+    // keep user's settings.json untouched if custom syntax cannot be safely rewritten
   }
 }
 
-function ocMigrateSingleSource(srcInfo, targetHub, cleanOld) {
-  const srcPath = path.resolve(String(srcInfo?.path || ""));
-  if (!srcPath || !fs.existsSync(srcPath) || ocNormKey(srcPath) === ocNormKey(targetHub)) return;
-  const kind = srcInfo.kind || "hub";
+function ocRunVersionBackup(hubRoot, currentVersion) {
+  if (!currentVersion) return;
+  const markerFile = path.join(hubRoot, ".last-version.json");
+  const prev = ocReadJsonSafe(markerFile);
+  if (prev && prev.version === currentVersion) return;
+  const userDir = path.join(hubRoot, "user-data", "User");
+  const rulesFile = path.join(hubRoot, "shared-automation", "rules-and-collaboration.v1.json");
+  if (prev && prev.version && (fs.existsSync(userDir) || fs.existsSync(rulesFile))) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const snapDir = path.join(hubRoot, "backups", `v${prev.version}_${stamp}`);
+    try {
+      fs.mkdirSync(snapDir, { recursive: true });
+      for (const rel of [
+        ["user-data", "User", "settings.json"],
+        ["user-data", "User", "keybindings.json"],
+        ["user-data", "Local State"],
+        ["user-data", "floatball", "config.json"],
+        ["shared-automation", "rules-and-collaboration.v1.json"],
+        ["web-remote-tunnel.json"],
+        ["web-access.json"]
+      ]) {
+        const s = path.join(hubRoot, ...rel);
+        if (fs.existsSync(s)) {
+          const d = path.join(snapDir, ...rel);
+          fs.mkdirSync(path.dirname(d), { recursive: true });
+          fs.copyFileSync(s, d);
+        }
+      }
+      const backupsRoot = path.join(hubRoot, "backups");
+      const snaps = fs.readdirSync(backupsRoot).sort();
+      while (snaps.length > 5) {
+        const oldest = snaps.shift();
+        if (oldest) fs.rmSync(path.join(backupsRoot, oldest), { recursive: true, force: true });
+      }
+    } catch {}
+  }
+  try {
+    ocWriteJsonAtomic(markerFile, { version: currentVersion, updatedAt: new Date().toISOString() });
+  } catch {}
+}
+
+function ocMigrateSingleSource(sourceEntry, targetHub, cleanOld, defaultRoot) {
+  const kind = typeof sourceEntry === "string" ? "hub" : (sourceEntry?.kind || "hub");
+  const srcPath = typeof sourceEntry === "string" ? sourceEntry : sourceEntry?.path;
+  if (!srcPath || !fs.existsSync(srcPath) || ocSamePath(srcPath, targetHub)) {
+    return { migrated: false, fullyClean: true, failed: 0 };
+  }
+  let copied = 0, failed = 0;
+  const opts = { mergeSettings: true, targetHub, defaultRoot, updateNewer: true };
   if (kind === "hub") {
-    // Full Hub-to-Hub move (e.g. changing storagePath in Settings!)
-    const targetEmpty = !fs.existsSync(targetHub) || fs.readdirSync(targetHub).length === 0;
-    if (cleanOld && targetEmpty) {
-      try {
-        fs.mkdirSync(path.dirname(targetHub), { recursive: true });
-        fs.renameSync(srcPath, targetHub);
-        return; // Instant O(1) same-drive move!
-      } catch {}
-    }
-    fs.mkdirSync(targetHub, { recursive: true });
-    for (const item of fs.readdirSync(srcPath)) {
-      const low = item.toLowerCase();
-      if (low === "tmp") continue;
-      ocCopyTreeFiltered(path.join(srcPath, item), path.join(targetHub, item), low === "user-data");
-    }
-    if (cleanOld && fs.existsSync(path.join(targetHub, "user-data"))) {
-      ocRemoveOldResidue(srcPath);
-    }
-    return;
-  }
-  if (kind === "portable") {
-    fs.mkdirSync(targetHub, { recursive: true });
-    for (const item of fs.readdirSync(srcPath)) {
-      const low = item.toLowerCase();
-      if (low === "tmp") continue;
-      const sItem = path.join(srcPath, item);
-      const dItem = path.join(targetHub, item);
-      if (cleanOld && !fs.existsSync(dItem)) {
-        try { fs.renameSync(sItem, dItem); continue; } catch {}
+    for (const sub of ["user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim", "seed"]) {
+      const s = path.join(srcPath, sub);
+      if (fs.existsSync(s)) {
+        const r = ocCopyTreeFiltered(s, path.join(targetHub, sub), opts);
+        copied += r.copied;
+        failed += r.failed;
       }
-      ocCopyTreeFiltered(sItem, dItem, low === "user-data");
     }
-    if (cleanOld) ocRemoveOldResidue(srcPath);
-    return;
+    let rootEntries = [];
+    try { rootEntries = fs.readdirSync(srcPath); } catch {}
+    for (const file of rootEntries) {
+      if (file === "argv.json" || file === "web-remote-tunnel.json" || file === "web-access.json" || /^web-access\..+\.json$/i.test(file)) {
+        const s = path.join(srcPath, file);
+        const d = path.join(targetHub, file);
+        const r = ocCopyFileIfNeeded(s, d, true);
+        copied += r.copied;
+        failed += r.failed;
+      }
+    }
+    ocRewriteMovedHubPaths(targetHub, srcPath, targetHub);
+    let fullyClean = true;
+    if (cleanOld) {
+      if (failed === 0) {
+        fullyClean = ocRemoveOldResidue(srcPath, targetHub);
+      } else {
+        fullyClean = false;
+      }
+    }
+    return { migrated: copied > 0, fullyClean, failed };
   }
-  if (kind === "sharedAutomation") {
+  if (kind === "appdata-roaming" || kind === "roamingAppData") {
+    for (const sub of ["User", "Local State", "DIPS", "SharedStorage", "Dictionaries", "Backups", "floatball"]) {
+      const s = path.join(srcPath, sub);
+      if (fs.existsSync(s)) {
+        const r = ocCopyTreeFiltered(s, path.join(targetHub, "user-data", sub), opts);
+        copied += r.copied;
+        failed += r.failed;
+      }
+    }
+    return { migrated: copied > 0, fullyClean: true, failed };
+  }
+  if (kind === "shared-automation" || kind === "sharedAutomation") {
     const dst = path.join(targetHub, "shared-automation");
-    if (ocNormKey(srcPath) !== ocNormKey(dst)) {
-      ocCopyTreeFiltered(srcPath, dst, false);
-      if (cleanOld) ocRemoveOldResidue(srcPath);
+    const r = ocCopyTreeFiltered(srcPath, dst, opts);
+    copied += r.copied;
+    failed += r.failed;
+    let fullyClean = true;
+    if (cleanOld) {
+      if (failed === 0) {
+        fullyClean = ocRemoveOldResidue(srcPath, targetHub);
+      } else {
+        fullyClean = false;
+      }
     }
-    return;
+    return { migrated: copied > 0, fullyClean, failed };
   }
-  if (kind === "harkAsr") {
+  if (kind === "hark-asr" || kind === "harkAsr") {
     const dst = path.join(targetHub, "hark-asr");
-    if (ocNormKey(srcPath) !== ocNormKey(dst)) {
-      ocCopyTreeFiltered(srcPath, dst, false);
-      if (cleanOld) ocRemoveOldResidue(srcPath);
+    const r = ocCopyTreeFiltered(srcPath, dst, opts);
+    copied += r.copied;
+    failed += r.failed;
+    let fullyClean = true;
+    if (cleanOld) {
+      if (failed === 0) {
+        fullyClean = ocRemoveOldResidue(srcPath, targetHub);
+      } else {
+        fullyClean = false;
+      }
     }
-    return;
+    return { migrated: copied > 0, fullyClean, failed };
   }
-  if (kind === "roamingAppData") {
-    const dst = path.join(targetHub, "user-data");
-    if (ocNormKey(srcPath) !== ocNormKey(dst)) {
-      for (const item of fs.readdirSync(srcPath)) {
-        const low = item.toLowerCase();
-        if (low === "data-location.json" || OC_SKIP_TRANSIENT_DIRS.has(low) || OC_SKIP_TRANSIENT_FILES.has(low)) continue;
-        ocCopyTreeFiltered(path.join(srcPath, item), path.join(dst, item), false);
+  return { migrated: false, fullyClean: true, failed: 0 };
+}
+
+function ocCollectAutoMigrationSources(applicationPath, targetHub) {
+  const sources = [];
+  const add = (kind, p) => {
+    if (!p || !fs.existsSync(p) || ocSamePath(p, targetHub)) return;
+    if (!sources.some((x) => x.kind === kind && ocSamePath(x.path, p))) sources.push({ kind, path: p });
+  };
+  const localLegacyData = path.join(applicationPath, "data");
+  if (fs.existsSync(localLegacyData)) add("hub", localLegacyData);
+  if (process.platform === "win32") {
+    for (const cand of ["E:\\opencode\\data", "D:\\opencode\\data", "C:\\opencode\\data"]) {
+      if (fs.existsSync(cand)) add("hub", cand);
+    }
+    const roaming = process.env["APPDATA"] || path.join(os.homedir(), "AppData", "Roaming");
+    const legacyRoaming = path.join(roaming, "OpenCode");
+    if (fs.existsSync(path.join(legacyRoaming, "User"))) add("appdata-roaming", legacyRoaming);
+    const local = process.env["LOCALAPPDATA"] || path.join(os.homedir(), "AppData", "Local");
+    const legacySharedAuto = path.join(local, "OpenCode", "shared-automation");
+    if (fs.existsSync(legacySharedAuto)) add("shared-automation", legacySharedAuto);
+    const legacyAsr = path.join(local, "OpenCode", "hark-asr");
+    if (fs.existsSync(legacyAsr)) add("hark-asr", legacyAsr);
+  }
+  return sources;
+}
+
+function ocResolveUnifiedDataHub(product3, applicationPath) {
+  const argv = process.argv.slice(1);
+  if (argv.includes("--recovery-profile") || (process.env["VSCODE_PORTABLE"] && ocSamePath(process.env["VSCODE_PORTABLE"], path.join(applicationPath, ".recovery-profile")))) {
+    const rec = path.join(applicationPath, ".recovery-profile");
+    fs.mkdirSync(path.join(rec, "tmp"), { recursive: true });
+    return rec;
+  }
+  const isolatedMarker = path.join(applicationPath, ".portable-isolated");
+  if (fs.existsSync(isolatedMarker) || argv.includes("--isolated") || process.env["OPENCODE_ISOLATED"] === "1") {
+    const isoDir = path.join(applicationPath, "data");
+    for (const sub of ["tmp", "user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim"]) {
+      fs.mkdirSync(path.join(isoDir, sub), { recursive: true });
+    }
+    process.env["OPENCODE_DATA_ROOT"] = isoDir;
+    process.env["OPENCODE_AUTOMATION_HOME"] = path.join(isoDir, "shared-automation");
+    process.env["OPENCODE_MULTICA_HOME"] = path.join(isoDir, "shared-automation", "multica");
+    process.env["HARK_ASR_HOME"] = path.join(isoDir, "hark-asr");
+    return isoDir;
+  }
+
+  const pointerPath = ocPointerFilePath();
+  const defaultRoot = ocDefaultDataRoot();
+  let pointer = ocReadJsonSafe(pointerPath);
+  const envOverride = process.env["OPENCODE_DATA_ROOT"]?.trim();
+  let activeRoot = envOverride || (pointer && typeof pointer.dataRoot === "string" && pointer.dataRoot.trim() ? path.resolve(pointer.dataRoot.trim()) : defaultRoot);
+
+  try {
+    fs.mkdirSync(activeRoot, { recursive: true });
+  } catch {
+    activeRoot = defaultRoot;
+    fs.mkdirSync(activeRoot, { recursive: true });
+  }
+
+  if (pointer && pointer.pendingMigration && Array.isArray(pointer.pendingMigration.fromSources)) {
+    const cleanOld = pointer.pendingMigration.cleanOld !== false;
+    const retryCount = Number(pointer.pendingMigration.retryCount || 0);
+    const remainingSources = [];
+    for (const src of pointer.pendingMigration.fromSources) {
+      const res = ocMigrateSingleSource(src, activeRoot, cleanOld, defaultRoot);
+      if ((res.failed > 0 || !res.fullyClean) && retryCount < 6) {
+        remainingSources.push(src);
+      }
+    }
+    const nextPointer = {
+      ...pointer,
+      version: 1,
+      dataRoot: activeRoot,
+      defaultDataRoot: defaultRoot,
+      lastMigratedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    if (remainingSources.length > 0) {
+      nextPointer.pendingMigration = {
+        ...pointer.pendingMigration,
+        fromSources: remainingSources,
+        cleanOld,
+        retryCount: retryCount + 1
+      };
+    } else {
+      delete nextPointer.pendingMigration;
+    }
+    pointer = nextPointer;
+    try { ocWriteJsonAtomic(pointerPath, pointer); } catch {}
+  } else if (!pointer || !pointer.dataRoot) {
+    const hubHasUserData = fs.existsSync(path.join(activeRoot, "user-data", "User", "settings.json")) || fs.existsSync(path.join(activeRoot, "user-data", "User", "globalStorage"));
+    if (!hubHasUserData) {
+      const autoSources = ocCollectAutoMigrationSources(applicationPath, activeRoot);
+      const remainingSources = [];
+      for (const src of autoSources) {
+        const shouldCleanOld = src.kind === "hub" || src.kind === "shared-automation" || src.kind === "hark-asr";
+        const res = ocMigrateSingleSource(src, activeRoot, shouldCleanOld, defaultRoot);
+        if (res.failed > 0 || !res.fullyClean) remainingSources.push(src);
+      }
+      pointer = {
+        version: 1,
+        dataRoot: activeRoot,
+        defaultDataRoot: defaultRoot,
+        updatedAt: new Date().toISOString(),
+        ...(remainingSources.length ? { pendingMigration: { fromSources: remainingSources, cleanOld: true, retryCount: 1 } } : {})
+      };
+    } else {
+      pointer = {
+        version: 1,
+        dataRoot: activeRoot,
+        defaultDataRoot: defaultRoot,
+        updatedAt: new Date().toISOString()
+      };
+    }
+    try { ocWriteJsonAtomic(pointerPath, pointer); } catch {}
+  } else {
+    const distData = path.join(applicationPath, "data");
+    if (fs.existsSync(distData) && !ocSamePath(distData, activeRoot)) {
+      const distSeed = path.join(distData, "seed", "rules-and-collaboration.v1.json");
+      const hubRules = path.join(activeRoot, "shared-automation", "rules-and-collaboration.v1.json");
+      if (fs.existsSync(distSeed) && !fs.existsSync(hubRules)) {
+        try {
+          fs.mkdirSync(path.dirname(hubRules), { recursive: true });
+          fs.copyFileSync(distSeed, hubRules);
+        } catch {}
       }
     }
   }
+
+  for (const name of ["tmp", "user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim"]) {
+    const owned = path.join(activeRoot, name);
+    fs.mkdirSync(owned, { recursive: true });
+  }
+
+  ocEnsureStoragePathInSettings(activeRoot, defaultRoot);
+  ocRunVersionBackup(activeRoot, product3?.opencodeDistributionVersion || product3?.version || "");
+
+  process.env["OPENCODE_DATA_ROOT"] = activeRoot;
+  process.env["OPENCODE_DEFAULT_DATA_ROOT"] = defaultRoot;
+  process.env["OPENCODE_DATA_POINTER_FILE"] = pointerPath;
+  if (!process.env["OPENCODE_AUTOMATION_HOME"]) {
+    process.env["OPENCODE_AUTOMATION_HOME"] = path.join(activeRoot, "shared-automation");
+  }
+  if (!process.env["OPENCODE_MULTICA_HOME"]) {
+    process.env["OPENCODE_MULTICA_HOME"] = path.join(activeRoot, "shared-automation", "multica");
+  }
+  if (!process.env["HARK_ASR_HOME"]) {
+    const hubAsr = path.join(activeRoot, "hark-asr");
+    const legacyLocal = process.platform === "win32" ? path.join(process.env["LOCALAPPDATA"] || path.join(os.homedir(), "AppData", "Local"), "OpenCode", "hark-asr") : "";
+    process.env["HARK_ASR_HOME"] = (!fs.existsSync(hubAsr) && legacyLocal && fs.existsSync(legacyLocal)) ? legacyLocal : hubAsr;
+  }
+
+  return activeRoot;
 }
 
 function configurePortable(product3) {
   const appRoot = path.dirname(import.meta.dirname);
   function getApplicationPath() {
-    if (process.env["VSCODE_DEV"]) return appRoot;
-    if (process.platform === "darwin") return path.dirname(path.dirname(path.dirname(appRoot)));
-    if (process.platform === "win32" && product3.win32VersionedUpdate) return path.dirname(path.dirname(path.dirname(appRoot)));
+    if (process.env["VSCODE_DEV"]) {
+      return appRoot;
+    }
+    if (process.platform === "darwin") {
+      return path.dirname(path.dirname(path.dirname(appRoot)));
+    }
+    if (process.platform === "win32" && product3.win32VersionedUpdate) {
+      return path.dirname(path.dirname(path.dirname(appRoot)));
+    }
     return path.dirname(path.dirname(appRoot));
   }
-  const application = getApplicationPath();
-  const recoveryData = path.join(application, ".recovery-profile");
-  const isolatedMarker = path.join(application, ".portable-isolated");
-  const requested = process.env["VSCODE_PORTABLE"];
-
-  // Explicit recovery or isolated portable mode
-  if ((requested && ocNormKey(requested) === ocNormKey(recoveryData)) || process.argv.includes("--isolated") || fs.existsSync(isolatedMarker)) {
-    const isoDir = requested && ocNormKey(requested) === ocNormKey(recoveryData) ? recoveryData : path.join(application, "data");
-    fs.mkdirSync(path.join(isoDir, "tmp"), { recursive: true });
-    process.env["VSCODE_PORTABLE"] = isoDir;
-    process.env["OPENCODE_DATA_ROOT"] = isoDir;
-    process.env["OPENCODE_AUTOMATION_HOME"] = path.join(isoDir, "shared-automation");
-    process.env["OPENCODE_MULTICA_HOME"] = path.join(isoDir, "shared-automation", "multica");
-    process.env["HARK_ASR_HOME"] = path.join(isoDir, "hark-asr");
-    return { portableDataPath: isoDir, isPortable: true };
-  }
-
-  // Unified Cross-Version & Cross-Location Data Hub
-  const { roaming, local } = ocGetOsRoots();
-  const pointerDir = path.join(roaming, "OpenCode");
-  const pointerFile = path.join(pointerDir, "data-location.json");
-  const defaultHubRoot = path.join(local, "OpenCode", "Data");
-
-  let pointer = ocReadJsonSafe(pointerFile) || {};
-  let activeRoot = ocIsValidHubPath(pointer.dataRoot, application) ? path.resolve(pointer.dataRoot) : defaultHubRoot;
-  let pointerDirty = !pointer.dataRoot || ocNormKey(pointer.dataRoot) !== ocNormKey(activeRoot);
-
-  // Check if user directly edited "opencode.data.storagePath" inside current settings.json
-  const curSettings = ocReadJsonSafe(path.join(activeRoot, "user-data", "User", "settings.json"));
-  const rawCfgPath = curSettings && typeof curSettings["opencode.data.storagePath"] === "string" ? curSettings["opencode.data.storagePath"].trim() : null;
-  if (rawCfgPath !== null && !pointer.pendingMigration) {
-    const desiredRoot = rawCfgPath === "" ? defaultHubRoot : (ocIsValidHubPath(rawCfgPath, application) ? path.resolve(rawCfgPath) : activeRoot);
-    if (ocNormKey(desiredRoot) !== ocNormKey(activeRoot)) {
-      pointer.pendingMigration = { fromSources: [{ kind: "hub", path: activeRoot }], cleanOld: true };
-      activeRoot = desiredRoot;
-      pointerDirty = true;
-    }
-  }
-
-  // First-time adoption if activeRoot has not been initialized yet and no explicit pendingMigration exists
-  const hubInitialized = fs.existsSync(path.join(activeRoot, "user-data", "User"));
-  if (!hubInitialized && !pointer.pendingMigration) {
-    const autoSources = [];
-    const localInstallData = path.join(application, "data");
-    if (process.platform === "win32" && fs.existsSync("E:\\opencode\\data") && ocNormKey("E:\\opencode\\data") !== ocNormKey(localInstallData)) {
-      autoSources.push({ kind: "portable", path: "E:\\opencode\\data" });
-    }
-    if (fs.existsSync(localInstallData)) {
-      autoSources.push({ kind: "portable", path: localInstallData });
-    }
-    const legacySharedAuto = path.join(local, "OpenCode", "shared-automation");
-    if (fs.existsSync(legacySharedAuto) && ocNormKey(legacySharedAuto) !== ocNormKey(path.join(activeRoot, "shared-automation"))) {
-      autoSources.push({ kind: "sharedAutomation", path: legacySharedAuto });
-    }
-    const legacyAsr = path.join(local, "OpenCode", "hark-asr");
-    if (fs.existsSync(legacyAsr) && ocNormKey(legacyAsr) !== ocNormKey(path.join(activeRoot, "hark-asr"))) {
-      autoSources.push({ kind: "harkAsr", path: legacyAsr });
-    }
-    if (autoSources.length) {
-      pointer.pendingMigration = { fromSources: autoSources, cleanOld: true };
-      pointerDirty = true;
-    }
-  } else {
-    // Even after hub is initialized, if an exported distribution copy carries first-run seed rules and hub has none yet, adopt seed
-    const distData = path.join(application, "data");
-    if (fs.existsSync(distData) && ocNormKey(distData) !== ocNormKey(activeRoot)) {
-      const distSeed = path.join(distData, "seed", "rules-and-collaboration.v1.json");
-      const hubRules = path.join(activeRoot, "shared-automation", "rules-and-collaboration.v1.json");
-      if (fs.existsSync(distSeed) && !fs.existsSync(hubRules)) {
-        ocCopyTreeFiltered(distSeed, hubRules, false);
-      }
-    }
-  }
-
-  // Execute any pending migration BEFORE Electron opens any locks!
-  if (pointer.pendingMigration && Array.isArray(pointer.pendingMigration.fromSources)) {
-    const cleanOld = pointer.pendingMigration.cleanOld !== false;
-    for (const srcInfo of pointer.pendingMigration.fromSources) {
-      try { ocMigrateSingleSource(srcInfo, activeRoot, cleanOld); } catch (err) { console.error("[OpenCode DataHub] migrate error:", err); }
-    }
-    delete pointer.pendingMigration;
-    pointerDirty = true;
-  }
-
-  for (const sub of ["tmp", "user-data", "extensions", ".opencode", "skills", "shared-automation"]) {
-    fs.mkdirSync(path.join(activeRoot, sub), { recursive: true });
-  }
-  ocUpdateSettingsStoragePath(activeRoot, activeRoot);
-
-  // Lightweight cross-version config backup when app commit/version changes
-  const curVer = String(product3?.commit || product3?.version || "dev").slice(0, 16);
-  if (pointer.lastVersion && pointer.lastVersion !== curVer) {
-    try {
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      const bDir = path.join(activeRoot, "backups", stamp + "-" + pointer.lastVersion.slice(0, 8));
-      for (const rel of [
-        ["user-data", "User", "settings.json"],
-        ["user-data", "User", "keybindings.json"],
-        ["user-data", "User", "chatLanguageModels.json"],
-        ["shared-automation", "rules-and-collaboration.v1.json"]
-      ]) {
-        const sf = path.join(activeRoot, ...rel);
-        if (fs.existsSync(sf)) ocCopyTreeFiltered(sf, path.join(bDir, rel[rel.length - 1]), false);
-      }
-      const bRoot = path.join(activeRoot, "backups");
-      if (fs.existsSync(bRoot)) {
-        const oldB = fs.readdirSync(bRoot).sort();
-        while (oldB.length > 5) ocRemoveOldResidue(path.join(bRoot, oldB.shift()));
-      }
-    } catch {}
-  }
-  if (pointer.lastVersion !== curVer) {
-    pointer.lastVersion = curVer;
-    pointerDirty = true;
-  }
-
-  if (pointerDirty) {
-    try {
-      ocWriteJsonAtomic(pointerFile, {
-        dataRoot: activeRoot,
-        defaultDataRoot: defaultHubRoot,
-        lastVersion: curVer,
-        updatedAt: new Date().toISOString()
-      });
-    } catch {}
-  }
-
-  const portableDataPath = activeRoot;
-  const isPortable = !("target" in product3);
+  const portableDataPath = ocResolveUnifiedDataHub(product3, getApplicationPath());
+  const isPortable = fs.existsSync(portableDataPath);
   const portableTempPath = path.join(portableDataPath, "tmp");
+  const isTempPortable = isPortable && fs.existsSync(portableTempPath);
   if (isPortable) {
     process.env["VSCODE_PORTABLE"] = portableDataPath;
   } else {
     delete process.env["VSCODE_PORTABLE"];
   }
-  process.env["OPENCODE_DATA_ROOT"] = portableDataPath;
-  process.env["OPENCODE_DEFAULT_DATA_ROOT"] = defaultHubRoot;
-  process.env["OPENCODE_DATA_POINTER_FILE"] = pointerFile;
-  process.env["OPENCODE_AUTOMATION_HOME"] = path.join(portableDataPath, "shared-automation");
-  process.env["OPENCODE_MULTICA_HOME"] = path.join(portableDataPath, "shared-automation", "multica");
-  process.env["HARK_ASR_HOME"] = path.join(portableDataPath, "hark-asr");
-
-  if (!process.env["OPENCODE_ORIG_TEMP_ENV"]) {
-    const ocOrig = {};
-    for (const k of ["TEMP", "TMP", "TMPDIR"]) ocOrig[k] = process.env[k] ?? null;
-    process.env["OPENCODE_ORIG_TEMP_ENV"] = JSON.stringify(ocOrig);
+  // OpenCode p35: data\tmp 只给 OpenCode 自己的进程用。改写前把用户原来的 TEMP/TMP/TMPDIR 记到 OPENCODE_ORIG_TEMP_ENV
+  if (isTempPortable) {
+    if (!process.env["OPENCODE_ORIG_TEMP_ENV"]) {
+      const ocOrig = {};
+      for (const k of ["TEMP", "TMP", "TMPDIR"]) ocOrig[k] = process.env[k] ?? null;
+      process.env["OPENCODE_ORIG_TEMP_ENV"] = JSON.stringify(ocOrig);
+    }
+    process.env["OPENCODE_PORTABLE_TEMP"] = portableTempPath;
   }
-  process.env["OPENCODE_PORTABLE_TEMP"] = portableTempPath;
-
   return {
     portableDataPath,
     isPortable

@@ -27,7 +27,24 @@ export const DEFAULT_CONFIG = Object.freeze({
 
 export function multicaHome(env = process.env) {
   if (env.OPENCODE_MULTICA_HOME) return path.resolve(env.OPENCODE_MULTICA_HOME);
-  if (env.LOCALAPPDATA) return path.join(env.LOCALAPPDATA, "OpenCode", "shared-automation", "multica");
+  if (env.OPENCODE_AUTOMATION_HOME) return path.join(path.resolve(env.OPENCODE_AUTOMATION_HOME), "multica");
+  if (env.OPENCODE_DATA_ROOT) return path.join(path.resolve(env.OPENCODE_DATA_ROOT), "shared-automation", "multica");
+  if (env === process.env && process.platform === "win32") {
+    try {
+      const pf = path.join(env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "OpenCode", "data-location.json");
+      if (fs.existsSync(pf)) {
+        const ptr = JSON.parse(fs.readFileSync(pf, "utf8"));
+        if (ptr && typeof ptr.dataRoot === "string" && ptr.dataRoot.trim()) {
+          return path.join(path.resolve(ptr.dataRoot.trim()), "shared-automation", "multica");
+        }
+      }
+    } catch {}
+  }
+  if (env.LOCALAPPDATA) {
+    const legacy = path.join(env.LOCALAPPDATA, "OpenCode", "shared-automation", "multica");
+    if (env !== process.env || fs.existsSync(legacy)) return legacy;
+    return path.join(env.LOCALAPPDATA, "OpenCode", "Data", "shared-automation", "multica");
+  }
   return path.join(os.homedir(), ".opencode-multica");
 }
 

@@ -66,7 +66,29 @@ for (const entry of receipt.files) {
 fs.copyFileSync(receiptFile, path.join(out, 'OPENCODE-RELEASE.json'));
 
 // ---------------------------------------------------------------- owner's settings as defaults
-const srcData = path.join(runtime, 'data');
+const resolveOwnerDataHub = () => {
+  const envHub = (process.env.OPENCODE_DATA_ROOT || '').trim();
+  if (envHub && fs.existsSync(envHub)) return path.resolve(envHub);
+  try {
+    const ptrFile = process.platform === 'win32'
+      ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenCode', 'data-location.json')
+      : process.platform === 'darwin'
+        ? path.join(os.homedir(), 'Library', 'Application Support', 'OpenCode', 'data-location.json')
+        : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'OpenCode', 'data-location.json');
+    if (fs.existsSync(ptrFile)) {
+      const ptr = JSON.parse(fs.readFileSync(ptrFile, 'utf8'));
+      if (ptr && typeof ptr.dataRoot === 'string' && ptr.dataRoot.trim() && fs.existsSync(ptr.dataRoot.trim())) {
+        return path.resolve(ptr.dataRoot.trim());
+      }
+    }
+  } catch {}
+  const defHub = process.platform === 'win32'
+    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'OpenCode', 'Data')
+    : path.join(os.homedir(), '.local', 'share', 'OpenCode', 'Data');
+  if (fs.existsSync(defHub)) return defHub;
+  return path.join(runtime, 'data');
+};
+const srcData = resolveOwnerDataHub();
 const dstData = path.join(out, 'data');
 const report = { settings: [], droppedSettings: [], seed: null, seedNotes: [] };
 fs.mkdirSync(path.join(dstData, 'user-data', 'User'), { recursive: true });
@@ -107,7 +129,10 @@ if (fs.existsSync(argv)) {
 // Rules, presets, roles: the shared store lives outside the program folder.
 const custom = process.env.OPENCODE_AUTOMATION_HOME?.trim();
 const userRoot = process.platform === 'win32' ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-const store = path.join(custom || path.join(userRoot, 'OpenCode', 'shared-automation'), 'rules-and-collaboration.v1.json');
+const hubRulesCandidate = path.join(srcData, 'shared-automation', 'rules-and-collaboration.v1.json');
+const store = custom
+  ? path.join(custom, 'rules-and-collaboration.v1.json')
+  : (fs.existsSync(hubRulesCandidate) ? hubRulesCandidate : path.join(userRoot, 'OpenCode', 'shared-automation', 'rules-and-collaboration.v1.json'));
 if (fs.existsSync(store)) {
   const state = JSON.parse(fs.readFileSync(store, 'utf8'));
   if (state.format !== 'opencode.rules-and-collaboration') fail('Unknown rules store format: ' + store);

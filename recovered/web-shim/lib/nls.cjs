@@ -28,7 +28,7 @@ function osLocale() {
 
 function desktopLocale(opencodeRoot, override) {
 	if (override) { return override.toLowerCase(); }
-	try { const a = readJsonc(path.join(opencodeRoot, 'data', 'argv.json')); if (a.locale) { return String(a.locale).toLowerCase(); } } catch { }
+	try { const a = readJsonc(path.join(require('./data-root.cjs').resolveDataRoot(opencodeRoot), 'argv.json')); if (a.locale) { return String(a.locale).toLowerCase(); } } catch { }
 	return osLocale().toLowerCase();
 }
 
@@ -70,12 +70,12 @@ function scanPacks(dirs, locale) {
 function createNls({ app, opencodeRoot, cacheDir, locale: override, log }) {
 	let memo = null;
 	return {
-		packDir() { const l = desktopLocale(opencodeRoot, override); const p = findPack([path.join(app, 'extensions'), path.join(opencodeRoot, 'data', 'extensions')], l); return p && p.dir; },
+		packDir() { const l = desktopLocale(opencodeRoot, override); const p = findPack([path.join(app, 'extensions'), path.join(require('./data-root.cjs').resolveDataRoot(opencodeRoot), 'extensions')], l); return p && p.dir; },
 		resolve() {
 			const keysFile = path.join(app, 'out', 'nls.keys.json');
 			const msgFile = path.join(app, 'out', 'nls.messages.json');
 			const locale = desktopLocale(opencodeRoot, override);
-			const pack = locale === 'en' || locale.startsWith('en-') ? null : findPack([path.join(app, 'extensions'), path.join(opencodeRoot, 'data', 'extensions')], locale);
+			const pack = locale === 'en' || locale.startsWith('en-') ? null : findPack([path.join(app, 'extensions'), path.join(require('./data-root.cjs').resolveDataRoot(opencodeRoot), 'extensions')], locale);
 			const sig = [locale, ...[keysFile, msgFile, pack && pack.main].map(f => { try { const s = fs.statSync(f); return f + ':' + s.size + ':' + s.mtimeMs; } catch { return '-'; } })].join('|');
 			if (memo && memo.sig === sig) { return memo.value; }
 			let defaults = [];

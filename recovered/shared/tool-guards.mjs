@@ -92,8 +92,10 @@ export function spillSettings(env = process.env) {
 
 export function spillRoot(env = process.env) {
   if (env.OPENCODE_SPILL_DIR) return env.OPENCODE_SPILL_DIR;
+  if (env.OPENCODE_AUTOMATION_HOME?.trim()) return path.join(path.resolve(env.OPENCODE_AUTOMATION_HOME.trim()), 'spill');
+  if (env.OPENCODE_DATA_ROOT?.trim()) return path.join(path.resolve(env.OPENCODE_DATA_ROOT.trim()), 'shared-automation', 'spill');
   const base = process.platform === 'win32' ? (env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : path.join(os.homedir(), '.local', 'share');
-  return path.join(base, 'OpenCode', 'shared-automation', 'spill');
+  return path.join(base, 'OpenCode', 'Data', 'shared-automation', 'spill');
 }
 
 let spillSweepInFlight = false;

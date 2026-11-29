@@ -47,7 +47,9 @@ const APP = path.resolve(arg('app', fs.existsSync(path.join(SHIM, '..', 'resourc
 	? path.join(SHIM, '..', 'resources', 'app')
 	: path.join(SHIM, '..', '..', 'opencode', 'resources', 'app')));
 const OC_ROOT = path.resolve(APP, '..', '..');
-const HOME = path.resolve(arg('home', path.join(OC_ROOT, 'data', 'web-shim')));
+const { resolveDataRoot } = require('./lib/data-root.cjs');
+const OC_DATA_ROOT = resolveDataRoot(OC_ROOT);
+const HOME = path.resolve(arg('home', path.join(OC_DATA_ROOT, 'web-shim')));
 fs.mkdirSync(HOME, { recursive: true });
 const LOG_FILE = path.join(HOME, 'web-shim.log');
 const log = (s) => { const l = new Date().toISOString() + ' ' + s; console.log(l); try { fs.appendFileSync(LOG_FILE, l + '\n'); } catch { } };
@@ -82,7 +84,7 @@ const SERVER = path.resolve(cfg.server || path.join(HOME, 'server', 'vscode-serv
 // whole user profile: opening C:/Users/<name> made git, the file watcher and search crawl everything (CPU at 100%).
 function desktopFolder() {
 	try {
-		const j = JSON.parse(fs.readFileSync(path.join(OC_ROOT, 'data', 'user-data', 'User', 'globalStorage', 'storage.json'), 'utf8'));
+		const j = JSON.parse(fs.readFileSync(path.join(OC_DATA_ROOT, 'user-data', 'User', 'globalStorage', 'storage.json'), 'utf8'));
 		const ws = j.windowsState || {};
 		const uris = [ws.lastActiveWindow && ws.lastActiveWindow.folder].concat((ws.openedWindows || []).map((w) => w && w.folder));
 		for (const u of uris) {
@@ -145,7 +147,7 @@ const WEB_REQUIRED = {
 function prepareSettings() {
 	const userDir = path.join(USER_DATA, 'User');
 	const file = path.join(userDir, 'settings.json');
-	const desk = path.join(OC_ROOT, 'data', 'user-data', 'User');
+	const desk = path.join(OC_DATA_ROOT, 'user-data', 'User');
 	let cur = null;
 	if (!fs.existsSync(file)) {
 		cur = { 'security.workspace.trust.enabled': false, 'opencode.bridge.persistentMode': false };

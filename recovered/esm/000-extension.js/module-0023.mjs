@@ -111,49 +111,135 @@ function ocInstallNarrowWebviewCss(vs) {
   try { Object.defineProperty(w, "__ocNarrowInstalled", { value: true }); } catch {}
 }
 
+// OpenCode Data-Hub Settings Manager v2: 在设置中管理全局统一数据存储路径，安全确认防误触，切换路径自动搬迁全部数据并删除旧目录残留
 function ocRegisterDataStorageManager(context, vs, output) {
   const fsMod = require("node:fs");
   const pathMod = require("node:path");
   const osMod = require("node:os");
   const cpMod = require("node:child_process");
 
-  const home = osMod.homedir();
-  const roaming = process.platform === "win32"
-    ? (process.env.APPDATA || pathMod.join(home, "AppData", "Roaming"))
-    : (process.platform === "darwin" ? pathMod.join(home, "Library", "Application Support") : (process.env.XDG_CONFIG_HOME || pathMod.join(home, ".config")));
-  const local = process.platform === "win32"
-    ? (process.env.LOCALAPPDATA || pathMod.join(home, "AppData", "Local"))
-    : (process.platform === "darwin" ? roaming : (process.env.XDG_DATA_HOME || pathMod.join(home, ".local", "share")));
-
-  const pointerFile = process.env.OPENCODE_DATA_POINTER_FILE || pathMod.join(roaming, "OpenCode", "data-location.json");
-  const defaultRoot = process.env.OPENCODE_DEFAULT_DATA_ROOT || pathMod.join(local, "OpenCode", "Data");
-  const norm = (p) => process.platform === "win32" ? pathMod.resolve(p).toLowerCase() : pathMod.resolve(p);
-
-  const getCurrentRoot = () => {
+  const samePath = (a, b) => {
+    if (!a || !b) return false;
+    const ra = pathMod.resolve(a), rb = pathMod.resolve(b);
+    return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+  };
+  const isSubPath = (parentDir, childDir) => {
+    const rel = pathMod.relative(pathMod.resolve(parentDir), pathMod.resolve(childDir));
+    return !!rel && !rel.startsWith("..") && !pathMod.isAbsolute(rel);
+  };
+  const getPointerFile = () => {
+    if (process.env.OPENCODE_DATA_POINTER_FILE) return process.env.OPENCODE_DATA_POINTER_FILE;
+    if (process.platform === "win32") {
+      return pathMod.join(process.env.APPDATA || pathMod.join(osMod.homedir(), "AppData", "Roaming"), "OpenCode", "data-location.json");
+    }
+    if (process.platform === "darwin") {
+      return pathMod.join(osMod.homedir(), "Library", "Application Support", "OpenCode", "data-location.json");
+    }
+    return pathMod.join(process.env.XDG_CONFIG_HOME || pathMod.join(osMod.homedir(), ".config"), "OpenCode", "data-location.json");
+  };
+  const getDefaultRoot = () => {
+    if (process.env.OPENCODE_DEFAULT_DATA_ROOT) return process.env.OPENCODE_DEFAULT_DATA_ROOT;
+    if (process.platform === "win32") {
+      return pathMod.join(process.env.LOCALAPPDATA || pathMod.join(osMod.homedir(), "AppData", "Local"), "OpenCode", "Data");
+    }
+    if (process.platform === "darwin") {
+      return pathMod.join(osMod.homedir(), "Library", "Application Support", "OpenCode", "Data");
+    }
+    return pathMod.join(process.env.XDG_DATA_HOME || pathMod.join(osMod.homedir(), ".local", "share"), "OpenCode", "Data");
+  };
+  const readPointer = () => {
     try {
-      if (fsMod.existsSync(pointerFile)) {
-        const j = JSON.parse(fsMod.readFileSync(pointerFile, "utf8"));
-        if (j && typeof j.dataRoot === "string" && pathMod.isAbsolute(j.dataRoot)) return pathMod.resolve(j.dataRoot);
-      }
+      const f = getPointerFile();
+      if (fsMod.existsSync(f)) return JSON.parse(fsMod.readFileSync(f, "utf8"));
     } catch {}
-    return process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || defaultRoot;
+    return null;
+  };
+  const writePointer = (obj) => {
+    const f = getPointerFile();
+    fsMod.mkdirSync(pathMod.dirname(f), { recursive: true });
+    const tmp = f + ".tmp-" + process.pid + "-" + Date.now();
+    fsMod.writeFileSync(tmp, JSON.stringify(obj, null, 2) + "\n", "utf8");
+    try { fsMod.renameSync(tmp, f); } catch { fsMod.copyFileSync(tmp, f); try { fsMod.unlinkSync(tmp); } catch {} }
   };
 
+  const defaultRoot = pathMod.resolve(getDefaultRoot());
+  // activeAtBoot is the TRUE live Data Hub mounted by this running OpenCode instance.
+  const activeAtBoot = pathMod.resolve(process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || defaultRoot);
+
+  const getStagedRoot = () => {
+    const ptr = readPointer();
+    if (ptr && typeof ptr.dataRoot === "string" && ptr.dataRoot.trim()) {
+      return pathMod.resolve(ptr.dataRoot.trim());
+    }
+    return activeAtBoot;
+  };
+  const settingValueForRoot = (rootDir) => samePath(rootDir, defaultRoot) ? "" : rootDir;
+
   let syncingSetting = false;
-  const activeAtBoot = getCurrentRoot();
-  const curSettingVal = String(vs.workspace.getConfiguration("opencode.data").get("storagePath", "") || "").trim();
-  if (!curSettingVal || norm(curSettingVal) !== norm(activeAtBoot)) {
+  let promptingUser = false;
+
+  const updateSettingSilently = async (rootDir) => {
+    const desired = settingValueForRoot(rootDir);
+    const current = String(vs.workspace.getConfiguration("opencode").get("data.storagePath", "") || "").trim();
+    if ((desired === "" && current === "") || (desired && current && samePath(desired, current))) return;
     syncingSetting = true;
-    Promise.resolve(vs.workspace.getConfiguration("opencode.data").update("storagePath", activeAtBoot, vs.ConfigurationTarget.Global))
-      .catch(() => {})
-      .finally(() => { setTimeout(() => { syncingSetting = false; }, 400); });
-  }
+    try {
+      await vs.workspace.getConfiguration("opencode").update(
+        "data.storagePath",
+        desired || undefined,
+        vs.ConfigurationTarget.Global
+      );
+    } catch {} finally {
+      syncingSetting = false;
+    }
+  };
+
+  // Sync displayed setting on startup to match active/staged Data Hub
+  void updateSettingSilently(getStagedRoot());
+
+  const validateCandidatePath = (rawInput) => {
+    const trimmed = String(rawInput ?? "").trim();
+    if (!trimmed) return { ok: true, targetRoot: defaultRoot };
+    if (!pathMod.isAbsolute(trimmed)) {
+      return { ok: false, reason: "请输入完整的绝对文件夹路径（例如 D:\\OpenCode-Data），或留空以使用默认 C 盘目录。" };
+    }
+    const resolved = pathMod.resolve(trimmed);
+    const parsed = pathMod.parse(resolved);
+    if (parsed.root === resolved) {
+      return { ok: false, reason: `不能直接将磁盘根目录（${resolved}）设为数据目录，请指定具体子文件夹（例如 ${pathMod.join(resolved, "OpenCode-Data")}）。` };
+    }
+    if (process.platform === "win32" && !fsMod.existsSync(parsed.root)) {
+      return { ok: false, reason: `磁盘盘符「${parsed.root}」不存在，请检查路径。` };
+    }
+    const forbidden = [
+      osMod.homedir(),
+      process.env.APPDATA,
+      process.env.LOCALAPPDATA,
+      process.env.SystemRoot,
+      process.env.ProgramFiles,
+      process.env["ProgramFiles(x86)"],
+      process.env.APPDATA ? pathMod.join(process.env.APPDATA, "OpenCode") : "",
+      process.env.LOCALAPPDATA ? pathMod.join(process.env.LOCALAPPDATA, "OpenCode") : ""
+    ].filter(Boolean);
+    for (const dir of forbidden) {
+      if (samePath(resolved, dir)) {
+        return { ok: false, reason: `不能将系统目录（${resolved}）直接设为 OpenCode 数据目录，请选择专门的新建文件夹。` };
+      }
+    }
+    if (fsMod.existsSync(pathMod.join(resolved, "OpenCode.exe")) || fsMod.existsSync(pathMod.join(resolved, "resources", "app"))) {
+      return { ok: false, reason: `不能将 OpenCode 程序安装目录（${resolved}）设为数据目录，请选择独立的数据文件夹。` };
+    }
+    if (!samePath(resolved, activeAtBoot) && (isSubPath(activeAtBoot, resolved) || isSubPath(resolved, activeAtBoot))) {
+      return { ok: false, reason: "新数据存储路径不能嵌套在当前数据目录内部或直接包含当前数据目录，请选择同级或其他盘的独立文件夹。" };
+    }
+    return { ok: true, targetRoot: resolved };
+  };
 
   const triggerRelaunchAndMigrate = () => {
     try {
       const exe = process.execPath;
       const pid = process.ppid || process.pid;
-      const waitScript = `const cp=require("child_process");const exe=${JSON.stringify(exe)};const pid=${Number(pid)};let n=0;const t=setInterval(()=>{n++;let alive=false;try{process.kill(pid,0);alive=true;}catch{}if(!alive||n>=25){clearInterval(t);const c=cp.spawn(exe,[],{detached:true,stdio:"ignore",windowsHide:false});c.unref();process.exit(0);}},400);`;
+      const waitScript = `const cp=require("child_process");const exe=${JSON.stringify(exe)};const pid=${Number(pid)};let n=0;const t=setInterval(()=>{n++;let alive=false;try{process.kill(pid,0);alive=true;}catch{}if(!alive||n>=30){clearInterval(t);const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.OPENCODE_DATA_ROOT;delete env.VSCODE_PORTABLE;delete env.OPENCODE_AUTOMATION_HOME;delete env.OPENCODE_MULTICA_HOME;delete env.HARK_ASR_HOME;const c=cp.spawn(exe,[],{env,detached:true,stdio:"ignore",windowsHide:false});c.unref();process.exit(0);}},400);`;
       const launcher = cpMod.spawn(exe, ["-e", waitScript], {
         env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
         detached: true,
@@ -166,52 +252,109 @@ function ocRegisterDataStorageManager(context, vs, output) {
     void vs.commands.executeCommand("workbench.action.quit");
   };
 
-  const applyNewStoragePath = async (rawInput) => {
-    const trimmed = String(rawInput ?? "").trim();
-    const targetRoot = trimmed === "" ? defaultRoot : pathMod.resolve(trimmed);
-    const currentRoot = getCurrentRoot();
-    if (!pathMod.isAbsolute(targetRoot)) {
-      void vs.window.showWarningMessage("数据存储路径必须是完整的绝对路径（例如 E:\\OpenCode-Data）。");
+  const applyNewStoragePath = async (rawInput, { viaPicker = false } = {}) => {
+    if (promptingUser) return;
+    const prevStaged = getStagedRoot();
+    const check = validateCandidatePath(rawInput);
+    if (!check.ok) {
+      await updateSettingSilently(prevStaged);
+      void vs.window.showErrorMessage(`OpenCode 数据存储路径无效：${check.reason}`);
       return;
     }
-    const parsed = pathMod.parse(targetRoot);
-    if (targetRoot === parsed.root) {
-      void vs.window.showWarningMessage("请指定具体的文件夹路径（如 E:\\OpenCode-Data），不能直接设为磁盘根目录。");
+    const targetRoot = check.targetRoot;
+    if (samePath(targetRoot, prevStaged)) {
+      await updateSettingSilently(targetRoot);
       return;
     }
-    if (process.platform === "win32" && !fsMod.existsSync(parsed.root)) {
-      void vs.window.showWarningMessage(`磁盘盘符「${parsed.root}」不存在，请检查路径。`);
-      return;
+
+    let autoRestart = false;
+    if (!viaPicker) {
+      promptingUser = true;
+      try {
+        const pick = await vs.window.showWarningMessage(
+          `确认将 OpenCode 数据存储路径更改为「${targetRoot}」吗？重启后将自动把「${activeAtBoot}」中的全部对话、设置、密钥与规则搬迁至新目录，并彻底删除旧位置残留。`,
+          "确认并立即重启",
+          "确认（稍后手动重启）",
+          "取消"
+        );
+        if (!pick || pick === "取消") {
+          await updateSettingSilently(prevStaged);
+          return;
+        }
+        autoRestart = pick === "确认并立即重启";
+      } finally {
+        promptingUser = false;
+      }
     }
-    if (norm(targetRoot) === norm(currentRoot)) return;
 
     try {
       fsMod.mkdirSync(targetRoot, { recursive: true });
-      fsMod.mkdirSync(pathMod.dirname(pointerFile), { recursive: true });
-      const pointerPayload = {
-        dataRoot: targetRoot,
-        defaultDataRoot: defaultRoot,
-        pendingMigration: {
-          fromSources: [{ kind: "hub", path: currentRoot }],
-          cleanOld: true
-        },
-        updatedAt: new Date().toISOString()
-      };
-      const tmp = pointerFile + "." + process.pid + ".tmp";
-      fsMod.writeFileSync(tmp, JSON.stringify(pointerPayload, null, 2), "utf8");
-      fsMod.renameSync(tmp, pointerFile);
-      output.appendLine(`[data-hub] staged migration: ${currentRoot} -> ${targetRoot} (cleanOld=true)`);
     } catch (err) {
-      void vs.window.showErrorMessage("无法写入新的数据存储位置：" + (err?.message || String(err)));
+      await updateSettingSilently(prevStaged);
+      void vs.window.showErrorMessage(`无法创建数据存储目录 ${targetRoot}：${err instanceof Error ? err.message : String(err)}`);
       return;
     }
 
-    const choice = await vs.window.showInformationMessage(
-      `数据存储位置已改为「${targetRoot}」。立即重启将自动把全部对话、设置与密钥搬迁过去，并彻底删除旧目录「${currentRoot}」残留。`,
+    const existing = readPointer() || { version: 1 };
+    const mergedSources = [];
+    const pushSource = (entry) => {
+      const kind = typeof entry === "string" ? "hub" : (entry?.kind || "hub");
+      const p = typeof entry === "string" ? entry : entry?.path;
+      if (!p || samePath(p, targetRoot)) return;
+      if (!mergedSources.some((x) => x.kind === kind && samePath(x.path, p))) {
+        mergedSources.push({ kind, path: pathMod.resolve(p) });
+      }
+    };
+    // Always include the running process's live Data Hub + any previously un-migrated sources!
+    pushSource({ kind: "hub", path: activeAtBoot });
+    if (Array.isArray(existing.pendingMigration?.fromSources)) {
+      for (const sItem of existing.pendingMigration.fromSources) pushSource(sItem);
+    }
+
+    const nextPointer = {
+      ...existing,
+      version: 1,
+      dataRoot: targetRoot,
+      defaultDataRoot: defaultRoot,
+      updatedAt: new Date().toISOString()
+    };
+    if (mergedSources.length > 0) {
+      nextPointer.pendingMigration = {
+        fromSources: mergedSources,
+        cleanOld: true,
+        requestedAt: new Date().toISOString()
+      };
+    } else {
+      delete nextPointer.pendingMigration;
+    }
+
+    try {
+      writePointer(nextPointer);
+    } catch (err) {
+      await updateSettingSilently(prevStaged);
+      void vs.window.showErrorMessage(`写入数据路径配置失败：${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+
+    await updateSettingSilently(targetRoot);
+    output.appendLine(`[data-hub] 数据存储路径已更新：${activeAtBoot} -> ${targetRoot} (sources=${mergedSources.length}, cleanOld=true)`);
+
+    if (samePath(targetRoot, activeAtBoot) && mergedSources.length === 0) {
+      void vs.window.showInformationMessage(`已恢复为当前正在使用的数据目录「${activeAtBoot}」，无需迁移。`);
+      return;
+    }
+
+    if (autoRestart) {
+      triggerRelaunchAndMigrate();
+      return;
+    }
+
+    const action = await vs.window.showInformationMessage(
+      `OpenCode 数据存储目录已设为「${targetRoot}」。重启后将自动把全部对话、设置、密钥与规则搬迁过去，并彻底删除旧目录「${activeAtBoot}」残留。`,
       "立即重启并完成迁移",
       "稍后手动重启"
     );
-    if (choice === "立即重启并完成迁移") {
+    if (action === "立即重启并完成迁移") {
       triggerRelaunchAndMigrate();
     }
   };
@@ -219,32 +362,40 @@ function ocRegisterDataStorageManager(context, vs, output) {
   let debounceTimer = null;
   context.subscriptions.push(
     vs.commands.registerCommand("opencode.selectDataStoragePath", async () => {
-      const cur = getCurrentRoot();
+      const current = getStagedRoot();
+      let defaultUri;
+      try { defaultUri = vs.Uri.file(current); } catch {}
       const picked = await vs.window.showOpenDialog({
         canSelectFiles: false,
         canSelectFolders: true,
         canSelectMany: false,
-        defaultUri: vs.Uri.file(cur),
-        openLabel: "设为 OpenCode 数据目录并迁移"
+        defaultUri,
+        openLabel: "设为 OpenCode 数据目录并迁移",
+        title: "选择 OpenCode 全局数据存储文件夹（自动迁移现有数据并删除旧位置残留）"
       });
       if (!picked || !picked[0]) return;
-      const chosen = picked[0].fsPath;
-      syncingSetting = true;
-      try {
-        await vs.workspace.getConfiguration("opencode.data").update("storagePath", chosen, vs.ConfigurationTarget.Global);
-      } finally {
-        syncingSetting = false;
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
       }
-      await applyNewStoragePath(chosen);
+      await applyNewStoragePath(picked[0].fsPath, { viaPicker: true });
     }),
-    vs.workspace.onDidChangeConfiguration((e) => {
-      if (syncingSetting || !e.affectsConfiguration("opencode.data.storagePath")) return;
+    vs.commands.registerCommand("opencode.openDataStorageFolder", async () => {
+      const target = fsMod.existsSync(getStagedRoot()) ? getStagedRoot() : activeAtBoot;
+      try {
+        await vs.env.openExternal(vs.Uri.file(target));
+      } catch {}
+    }),
+    vs.workspace.onDidChangeConfiguration((event) => {
+      if (syncingSetting || promptingUser) return;
+      if (!event.affectsConfiguration("opencode.data.storagePath")) return;
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
-        const val = vs.workspace.getConfiguration("opencode.data").get("storagePath", "");
-        void applyNewStoragePath(val);
-      }, 1200);
+        if (syncingSetting || promptingUser) return;
+        const val = vs.workspace.getConfiguration("opencode").get("data.storagePath", "");
+        void applyNewStoragePath(val, { viaPicker: false });
+      }, 1500);
     }),
     { dispose() { if (debounceTimer) clearTimeout(debounceTimer); } }
   );
