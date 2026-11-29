@@ -2494,8 +2494,14 @@ var ChatInputPart = class extends Disposable {
     this._inputEditor = this._register(scopedInstantiationService.createInstance(CodeEditorWidget, this._inputEditorElement, options3, editorOptions2));
     this.updateInputEditorFontFamily();
     this._register(addDisposableListener(this._inputEditorElement, EventType.PASTE, (e) => this.handleTerminalCommandPaste(e), true));
-    const dictationRecording = ChatContextKeys.speechToTextRecording.bindTo(this.contextKeyService);
-    const dictationPreparing = ChatContextKeys.speechToTextPreparing.bindTo(this.contextKeyService);
+    // OpenCode fix: bind the dictation context keys to this input's own scoped
+    // context key service. Binding them to the inherited (pane/root) service made
+    // the recording/preparing state visible to every chat input sharing that scope,
+    // so starting dictation in the Chat view also turned the voice UI on in the
+    // 页面对话 (chat editor) tab, and vice versa.
+    const dictationContextKeyService = this._scopedContextKeyService ?? this.contextKeyService;
+    const dictationRecording = ChatContextKeys.speechToTextRecording.bindTo(dictationContextKeyService);
+    const dictationPreparing = ChatContextKeys.speechToTextPreparing.bindTo(dictationContextKeyService);
     const isDictationInputActive = observableFromEvent(
       this,
       Event2.any(this.speechToTextService.onDidChangeState, this.speechToTextService.onDidChangePreparingModel, onDidChangeDictationEditor),
