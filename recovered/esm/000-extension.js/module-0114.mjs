@@ -633,6 +633,7 @@ var BridgeManager = class {
       globalThis.__ocBridgeWs = { summary: () => ({ mode: this.readWorkspaceScope(), list: this.ocWsList() }), guard: (paths, isolated) => this.ocWsWriteGuard(paths, isolated), manage: () => this.ocWsManage() };
       context.subscriptions.push(vscode9.commands.registerCommand("opencode.bridge.workspace.manage", () => this.ocWsManage()));
       context.subscriptions.push(vscode9.commands.registerCommand("opencode.bridge.workspace.action", (action, value) => this.ocWsAction(action, value))); // hark-ws-ui-20261127
+      context.subscriptions.push(vscode9.commands.registerCommand("opencode.bridge.settleChatTurn", (input) => this.dispatcher?.taskStore?.settleChatRequestTasks?.(input?.requestId, { succeeded: input?.succeeded !== false, cancelled: input?.cancelled === true })));
       context.subscriptions.push(vscode9.workspace.onDidChangeWorkspaceFolders(() => { this.revision += 1; try { globalThis.__ocBridgeWsChanged?.(); } catch {} }));
       setTimeout(() => { try { globalThis.__ocBridgeWsChanged?.(); } catch {} }, 1500);
       globalThis.__ocAskInDutyChat = async (liveChat, args, signal) => {
@@ -660,7 +661,11 @@ var BridgeManager = class {
           return toMcpCallResult(this.answerWithRecommendedOptions(input));
         }
         if (liveChat?.toolInvocationToken) {
-          const inlineResult = await this.askInNativeChatInline(input, liveChat.toolInvocationToken, signal);
+          const inlineResult = await this.askInNativeChatInline(input, liveChat.toolInvocationToken, signal, {
+            ownerId,
+            sessionKey: String(liveChat.chatSessionKey || ownerId),
+            requestId: String(liveChat.requestId || "")
+          });
           if (inlineResult !== void 0) return toMcpCallResult(inlineResult);
         }
         const withRecommendedId = (item) => {
@@ -796,7 +801,11 @@ var BridgeManager = class {
       // OpenCode: 原生对话优先在对话内部用内置问题卡片（vscode_askQuestions）提问，不依赖任务卡、不弹顶部输入框
       // 全自动模式下内置问题卡片由工作台直接以推荐项作答（module-2067）；卡片不可用时在这里直接作答，不挂起等待
       if (toolInvocationToken) {
-        const inline = await this.askInNativeChatInline(args, toolInvocationToken, signal);
+        const inline = await this.askInNativeChatInline(args, toolInvocationToken, signal, {
+          ownerId,
+          sessionKey: String(nativeSession?.sessionResource ?? nativeSession?.sessionId ?? ownerId),
+          requestId: String(nativeSession?.requestId ?? "")
+        });
         if (inline) return inline;
       }
       if (this.isFullAutoPermissionMode(ownerId)) return this.answerWithRecommendedOptions(args);
@@ -845,7 +854,8 @@ var BridgeManager = class {
   }
   /** Native Chat: ask inside the conversation with the built-in question carousel. Returns
    * undefined when the carousel is unavailable so the caller falls back to the task-board path. */
-  async askInNativeChatInline(args, toolInvocationToken, signal) {
+  async askInNativeChatInline(args, toolInvocationToken, signal, askMeta) {
+    const stripRecSuffix = (s) => String(s ?? "").trim().replace(/\s*(?:[（(]\s*(?:推荐|recommended)\s*[)）])+\s*$/i, "").trim();
     const source = Array.isArray(args.questions) && args.questions.length > 0 ? args.questions
       : typeof args.question === "string" && args.question.trim() ? [{
         question: args.question,
@@ -886,60 +896,99 @@ var BridgeManager = class {
           question: text || header,
           ...details.length ? { message: details.join("\n\n") } : {},
           ...options.length ? {
-            options: options.map((option) => {
-              let cleanLabel = option.label;
-              if (option.recommended && !/推荐|recommended/i.test(cleanLabel)) {
-                cleanLabel += "（推荐）";
-              }
-              return {
-                label: cleanLabel,
-                ...option.description ? { description: option.description } : {},
-                ...option.recommended ? { recommended: true } : {}
-              };
-            })
+            options: options.map((option) => ({
+              label: option.label,
+              ...option.description ? { description: option.description } : {},
+              ...option.recommended ? { recommended: true } : {}
+            }))
           } : {},
           allowFreeformInput: item?.allow_custom !== false || options.length === 0
         }
       };
     });
-    const cts = new vscode9.CancellationTokenSource();
-    const onAbort = () => cts.cancel();
-    if (signal?.aborted) cts.cancel();
-    signal?.addEventListener("abort", onAbort, { once: true });
-    let result;
-    try {
-      result = await vscode9.lm.invokeTool("vscode_askQuestions", { input: { questions: plans.map((plan) => plan.carousel) }, toolInvocationToken }, cts.token);
-    } catch (error2) {
-      if (signal?.aborted || cts.token.isCancellationRequested) return { text: "提问已取消：本次回复被停止，用户没有作答。", isError: true, status: "cancelled" };
-      this.output.appendLine(`[native-chat] inline ask unavailable, falling back to task board: ${error2 instanceof Error ? error2.message : String(error2)}`);
-      return void 0;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      cts.dispose();
+    const scopeBase = String(askMeta?.sessionKey || askMeta?.ownerId || "").trim();
+    const reqId = String(askMeta?.requestId || "").trim();
+    const batchSig = plans.map((p) => p.text.replace(/\s+/g, " ").trim().toLowerCase() + "||" + p.options.map((o) => stripRecSuffix(o.label).toLowerCase()).join("|")).join("###");
+    const dedupeKey = scopeBase ? `${scopeBase}::${batchSig}` : "";
+    this._inlineAskInFlight ??= new Map();
+    this._inlineAskRecent ??= new Map();
+    if (dedupeKey) {
+      const cached = this._inlineAskRecent.get(dedupeKey);
+      if (cached && cached.result?.status === "answered") {
+        const sameTurn = reqId && cached.requestId && reqId === cached.requestId;
+        const freshReconnect = (!reqId || !cached.requestId) && Date.now() - cached.at < 180e3;
+        if (sameTurn || freshReconnect) {
+          return {
+            ...cached.result,
+            text: `${cached.result.text}\n\n（系统提示：同一问题本轮用户刚刚已作答，直接复用已提交答案，请勿重复反问同一问题。）`
+          };
+        }
+      }
+      const inflight = this._inlineAskInFlight.get(dedupeKey);
+      if (inflight) {
+        return await inflight;
+      }
     }
-    const raw = (result?.content ?? []).map((part) => typeof part?.value === "string" ? part.value : "").join("");
-    let answers = {};
-    try { answers = JSON.parse(raw)?.answers ?? {}; } catch { return { text: `用户已在对话内作答：${raw}`, isError: false, status: "answered" }; }
-    const lines = [];
-    const structured = [];
-    let answered = 0;
-    plans.forEach((plan, index) => {
-      const answer = answers[plan.header];
-      const selected = Array.isArray(answer?.selected) ? answer.selected.map(String) : [];
-      const picked = selected.map((label) => plan.options.find((option) => option.label === label || option.label.trim() === label.trim())).filter(Boolean);
-      const freeText = typeof answer?.freeText === "string" && answer.freeText.trim() ? answer.freeText.trim() : "";
-      const skipped = !answer || answer.skipped === true || (!picked.length && !selected.length && !freeText);
-      if (!skipped) answered++;
-      const parts = [];
-      if (picked.length) parts.push(picked.map((option) => `「${option.label.trim()}」${option.id ? `（option_id=${option.id}）` : ""}`).join("、"));
-      else if (selected.length) parts.push(selected.map((label) => `「${label}」`).join("、"));
-      if (freeText) parts.push(`自定义回答：${freeText}`);
-      lines.push(`${index + 1}. ${plan.text}\n   回答：${skipped ? "未作答（用户跳过）" : parts.join("；")}`);
-      structured.push({ question: plan.text, option_ids: picked.map((option) => option.id).filter(Boolean), labels: picked.length ? picked.map((option) => option.label.trim()) : selected, custom: freeText || null, skipped });
+    const runAsk = async () => {
+      const cts = new vscode9.CancellationTokenSource();
+      const onAbort = () => cts.cancel();
+      if (signal?.aborted) cts.cancel();
+      signal?.addEventListener("abort", onAbort, { once: true });
+      let result;
+      try {
+        result = await vscode9.lm.invokeTool("vscode_askQuestions", { input: { questions: plans.map((plan) => plan.carousel) }, toolInvocationToken }, cts.token);
+      } catch (error2) {
+        if (signal?.aborted || cts.token.isCancellationRequested) return { text: "提问已取消：本次回复被停止，用户没有作答。", isError: true, status: "cancelled" };
+        this.output.appendLine(`[native-chat] inline ask unavailable, falling back to task board: ${error2 instanceof Error ? error2.message : String(error2)}`);
+        return void 0;
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
+        cts.dispose();
+      }
+      const raw = (result?.content ?? []).map((part) => typeof part?.value === "string" ? part.value : "").join("");
+      let answers = {};
+      try { answers = JSON.parse(raw)?.answers ?? {}; } catch { return { text: `用户已在对话内作答：${raw}`, isError: false, status: "answered" }; }
+      const lines = [];
+      const structured = [];
+      let answered = 0;
+      plans.forEach((plan, index) => {
+        const answer = answers[plan.header];
+        const selected = Array.isArray(answer?.selected) ? answer.selected.map(String) : [];
+        const picked = selected.map((label) => {
+          const normLabel = stripRecSuffix(label);
+          return plan.options.find((option) => option.label === label || option.label.trim() === label.trim() || stripRecSuffix(option.label) === normLabel || (option.id && option.id === label));
+        }).filter(Boolean);
+        const freeText = typeof answer?.freeText === "string" && answer.freeText.trim() ? answer.freeText.trim() : "";
+        const skipped = !answer || answer.skipped === true || (!picked.length && !selected.length && !freeText);
+        if (!skipped) answered++;
+        const parts = [];
+        if (picked.length) parts.push(picked.map((option) => `「${option.label.trim()}」${option.id ? `（option_id=${option.id}）` : ""}`).join("、"));
+        else if (selected.length) parts.push(selected.map((label) => `「${label}」`).join("、"));
+        if (freeText) parts.push(`自定义回答：${freeText}`);
+        lines.push(`${index + 1}. ${plan.text}\n   回答：${skipped ? "未作答（用户跳过）" : parts.join("；")}`);
+        structured.push({ question: plan.text, option_ids: picked.map((option) => option.id).filter(Boolean), labels: picked.length ? picked.map((option) => option.label.trim()) : selected, custom: freeText || null, skipped });
+      });
+      const header = answered === 0 ? "用户没有回答这些问题（全部跳过）。不要再追问同一问题；按最稳妥的方式继续，或在最终回复里说明需要用户补充什么。"
+        : answered < plans.length ? `用户已在对话内回答 ${answered}/${plans.length} 题，其余跳过：` : "用户已在对话内回答：";
+      const out = { text: `${header}\n${lines.join("\n")}\n\nanswers_json: ${JSON.stringify(structured)}`, isError: false, status: answered === 0 ? "skipped" : "answered", structured };
+      if (dedupeKey && out.status === "answered") {
+        this._inlineAskRecent.set(dedupeKey, { at: Date.now(), requestId: reqId, result: out });
+        while (this._inlineAskRecent.size > 64) {
+          const oldest = this._inlineAskRecent.keys().next().value;
+          if (!oldest) break;
+          this._inlineAskRecent.delete(oldest);
+        }
+      }
+      return out;
+    };
+    if (!dedupeKey) return await runAsk();
+    const pendingPromise = runAsk().finally(() => {
+      if (this._inlineAskInFlight.get(dedupeKey) === pendingPromise) {
+        this._inlineAskInFlight.delete(dedupeKey);
+      }
     });
-    const header = answered === 0 ? "用户没有回答这些问题（全部跳过）。不要再追问同一问题；按最稳妥的方式继续，或在最终回复里说明需要用户补充什么。"
-      : answered < plans.length ? `用户已在对话内回答 ${answered}/${plans.length} 题，其余跳过：` : "用户已在对话内回答：";
-    return { text: `${header}\n${lines.join("\n")}\n\nanswers_json: ${JSON.stringify(structured)}`, isError: false, status: answered === 0 ? "skipped" : "answered", structured };
+    this._inlineAskInFlight.set(dedupeKey, pendingPromise);
+    return await pendingPromise;
   }
   /** Native Chat: register the question(s) on the task card, ask them right away in the editor
    * (quick pick per question), and keep the tool call open until every answer is in. Answers given
@@ -1039,8 +1088,8 @@ var BridgeManager = class {
     });
   }
   /** Show a task as soon as Chat Code begins, without starting the network Bridge. */
-  ensureNativeChatTask(ownerId, model) {
-    return this.dispatcher.ensureNativeChatTask(ownerId, model);
+  ensureNativeChatTask(ownerId, model, title) {
+    return this.dispatcher.ensureNativeChatTask(ownerId, model, title);
   }
   finishNativeChatTask(ownerId, taskId, revision, succeeded) {
     this.dispatcher.finishNativeChatTask(ownerId, taskId, revision, succeeded);

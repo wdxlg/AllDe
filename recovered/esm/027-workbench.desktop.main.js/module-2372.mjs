@@ -1729,6 +1729,7 @@ var ChatListItemRenderer = class extends Disposable {
         stop();
         clock.classList.remove("active");
         clearNode(clock);
+        if (element.requestId) globalThis.__ocSettleCompletedReplyTask?.(element.requestId, !element.isCanceled && !element.errorDetails);
         onComplete();
         return;
       }
@@ -1816,11 +1817,14 @@ var ChatListItemRenderer = class extends Disposable {
       this.hideOpenCodeReplyTaskBar(templateData, true);
       return;
     }
+    if (element.isComplete && element.requestId && !isAwaiting && (task.state === "running" || hasActiveTodo)) {
+      globalThis.__ocSettleCompletedReplyTask?.(element.requestId, !element.isCanceled && !element.errorDetails);
+    }
     const expanded = this._ocExpandedTaskIds.has(task.id);
     const doneCount = todos.filter((td) => td?.status === "completed").length;
     const totalCount = todos.length;
     const allDone = doneCount === totalCount && totalCount > 0 && !isAwaiting;
-    const isStopped = !allDone && !isAwaiting && element.isComplete && task.state !== "running" && !hasActiveTodo;
+    const isStopped = !allDone && !isAwaiting && (element.isComplete || task.state === "interrupted" || task.state === "blocked" || task.state === "cancelled");
     const activeStep = todos.find((td) => td?.status === "in_progress") ?? todos.find((td) => td?.status === "blocked") ?? todos.find((td) => td?.status === "pending") ?? todos[todos.length - 1];
     const headline = isAwaiting && pendingQuestion?.question ? `\u7B49\u5F85\u56DE\u590D\uFF1A${pendingQuestion.question}` : String(activeStep?.title || task.title || "\u6B63\u5728\u6267\u884C\u4EFB\u52A1");
     const renderKey = `${task.id}:${task.revision ?? 0}:${task.state}:${isStopped ? 1 : 0}:${expanded ? 1 : 0}:${isAwaiting ? 1 : 0}:${headline}:${todos.map((t) => `${t.id}:${t.status}:${t.title}`).join("|")}`;
@@ -1857,9 +1861,10 @@ var ChatListItemRenderer = class extends Disposable {
       append(titleRow, $55("span", void 0, `${doneCount}/${totalCount}`));
     }
     todos.forEach((td, idx) => {
-      const st = String(td?.status || "pending");
+      const rawSt = String(td?.status || "pending");
+      const st = isStopped && rawSt === "in_progress" ? "pending" : rawSt;
       const item = append(body, $55(`.oc-reply-task-item.status-${st}`));
-      const itemIcon = st === "completed" ? "span.codicon.codicon-pass-filled" : st === "in_progress" ? "span.codicon.codicon-loading.codicon-modifier-spin" : st === "blocked" ? "span.codicon.codicon-warning" : "span.codicon.codicon-circle-large-outline";
+      const itemIcon = st === "completed" ? "span.codicon.codicon-pass-filled" : st === "in_progress" ? "span.codicon.codicon-loading.codicon-modifier-spin" : st === "blocked" ? "span.codicon.codicon-warning" : isStopped && rawSt === "in_progress" ? "span.codicon.codicon-circle-slash" : "span.codicon.codicon-circle-large-outline";
       append(item, $55(itemIcon, { "aria-hidden": "true" }));
       append(item, $55("span.oc-reply-task-item-label", void 0, `${idx + 1}. ${String(td?.title || td?.id || "")}`));
     });

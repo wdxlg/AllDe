@@ -51,7 +51,7 @@ function summarizeTaskTitle(rawTitle, previousTitle, todos) {
   return explicit || prev || step || "当前任务";
 }
 var hasPendingUserQuestion = (task) => (task.questions ?? []).some((question) => question.status === "pending");
-var isAwaitingUser = (task) => (task.questions ?? []).some((question) => question.status === "pending" || question.requiresMcpAck === true && !question.deliveredAt);
+var isAwaitingUser = (task) => !isTerminal(task.state) && (task.questions ?? []).some((question) => question.status === "pending" || question.status === "answered" && question.requiresMcpAck === true && !question.deliveredAt);
 /**
  * task-card-multi-conv: stateless MCP clients (mcpcall/curl/Bash, Hark) open a new MCP session per call and send identical
  * clientInfo, so neither the session nor the client name tells concurrent conversations apart. The only reliable identity is
@@ -112,6 +112,7 @@ var BridgeTaskStore = class {
     this.activityByTask.clear();
     this.ownerAttribution.clear();
     this.ownerDisconnectedAt.clear();
+    this.activeChatTurns?.clear?.();
     this.selectedId = void 0;
     this.persistenceDirectory = void 0;
     this.checkpointFingerprints = new Map();
@@ -542,9 +543,9 @@ var BridgeTaskStore = class {
   /** Waiting is owned by the real task owner, not by a replaceable task card ID. */
   outstandingForOwner(owner) {
     for (const task of this.tasks.values()) {
-      if (task.owner !== owner) continue;
+      if (task.owner !== owner || isTerminal(task.state)) continue;
       const questions = task.questions ?? [];
-      const outstanding = questions.filter((q) => q.status !== "answered" || (q.requiresMcpAck === true && !q.deliveredAt));
+      const outstanding = questions.filter((q) => q.status === "pending" || (q.status === "answered" && q.requiresMcpAck === true && !q.deliveredAt));
       if (outstanding.length) return { taskId: task.id, pending: outstanding.filter((q) => q.status === "pending").length,
         undelivered: outstanding.filter((q) => q.status === "answered").length,
         batchId: outstanding[0].batchId ?? null, questionId: outstanding[0].id };
@@ -725,6 +726,13 @@ var BridgeTaskStore = class {
         }
       } catch {}
     }
+    const activeChatTurn = this.activeChatTurns?.get?.(owner);
+    const inheritedChatReqIds = previous && Array.isArray(previous.chatRequestIds) ? previous.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
+    const nextChatReqIds = activeChatTurn?.requestId && (todos.length > 0 || (input.new_task && !todos.length))
+      ? [...new Set([...inheritedChatReqIds, String(activeChatTurn.requestId)])].slice(-64)
+      : inheritedChatReqIds;
+    const nextChatSessionKey = activeChatTurn?.sessionKey || previous?.chatSessionKey || "";
+    const nextDutyChatSessionKey = previous?.dutyChatSessionKey || "";
     const task = {
       id: taskId,
       creationSequence: previous?.creationSequence ?? ++this.lastCreationSequence,
@@ -744,14 +752,31 @@ var BridgeTaskStore = class {
       ...overviewAliases.length ? { overviewAliases } : {},
       ...overview ? { overview } : {},
       ...label ? { source: { label, verified: false } } : {},
+      ...nextChatReqIds.length ? { chatRequestIds: nextChatReqIds } : {},
+      ...nextChatSessionKey ? { chatSessionKey: nextChatSessionKey } : {},
+      ...nextDutyChatSessionKey ? { dutyChatSessionKey: nextDutyChatSessionKey } : {},
       title: summarizeTaskTitle(input.task_title, previous?.title, todos),
       ...(this.liveDialogues?.get(owner)?.label ?? previous?.clientLabel) ? { clientLabel: this.liveDialogues?.get(owner)?.label ?? previous?.clientLabel } : {},
-      questions: handingOff ? (previous.questions ?? []).map((q) => q.status === "pending" ? { ...q, status: "cancelled" } : q.requiresMcpAck === true && !q.deliveredAt ? { ...q, deliveredAt: at } : q) : previous?.questions ?? [],
+      questions: isTerminal(state)
+        ? (previous?.questions ?? []).map((q) => ({
+            ...q,
+            ...(q.status === "pending" ? { status: "cancelled" } : {}),
+            ...(q.requiresMcpAck === true && !q.deliveredAt ? { deliveredAt: at } : {})
+          }))
+        : handingOff
+          ? (previous?.overviewSessionId && sessionId && previous.overviewSessionId === sessionId
+              ? (previous.questions ?? [])
+              : (previous.questions ?? []).map((q) => ({
+                  ...q,
+                  ...(q.status === "pending" ? { status: "cancelled" } : {}),
+                  ...(q.requiresMcpAck === true && !q.deliveredAt ? { deliveredAt: at } : {})
+                })))
+          : previous?.questions ?? [],
       state,
       todos: copyTodos(todos),
       history: [...previous?.history ?? [], { revision, at, state, completed: todos.filter((t) => t.status === "completed").length, total: todos.length, removed: copyTodos(removed), ...handingOff ? { handoff: true } : {} }].slice(-this.maxHistory)
     };
-    const isStartingTask = !previous || (previous.state === "waiting_plan" && !previous.todos.length && todos.length > 0);
+    const isStartingTask = todos.length > 0 && (!previous || (previous.state === "waiting_plan" && !previous.todos.length));
     if (isStartingTask) {
       // A dialogue shows one card: its newest task hides the display of every earlier card of the same
       // identity lineage (own owner + identities taken over by handoff), whatever their state. Memory and
@@ -774,6 +799,29 @@ var BridgeTaskStore = class {
     if (previous && previous.owner !== owner && this.currentByOwner.get(previous.owner) === task.id) this.currentByOwner.delete(previous.owner);
     this.tasks.delete(task.id);
     this.tasks.set(task.id, task);
+    const newlyCancelledBatches = new Set();
+    for (const q of task.questions ?? []) {
+      if (q?.status === "cancelled") {
+        const qKey = task.id + ":" + q.id;
+        if (this.questionWaiters.has(qKey)) {
+          for (const resolve of this.questionWaiters.get(qKey) ?? []) {
+            try { resolve({ status: "cancelled", question_id: q.id }); } catch {}
+          }
+          this.questionWaiters.delete(qKey);
+        }
+        if (q.batchId) newlyCancelledBatches.add(q.batchId);
+      }
+    }
+    for (const bId of newlyCancelledBatches) {
+      const bKey = task.id + ":batch:" + bId;
+      if (this.batchWaiters.has(bKey)) {
+        const bStat = this.batchStatus(task.id, bId);
+        for (const resolve of this.batchWaiters.get(bKey) ?? []) {
+          try { resolve(bStat); } catch {}
+        }
+        this.batchWaiters.delete(bKey);
+      }
+    }
     if (memory) this.onTaskMemory?.(owner, memory);
     this.currentByOwner.set(owner, task.id);
     this.ownerDisconnectedAt.delete(owner);
@@ -882,6 +930,7 @@ var BridgeTaskStore = class {
       throw new Error("前一个问题尚未得到用户回答；必须先处理，不能覆盖。");
     }
     task.questions = [...task.questions ?? [], question];
+    this.bindActiveTurnToTask(owner, task);
     task.updatedAt = this.now();
     this.persist();
     return { task, question };
@@ -891,11 +940,19 @@ var BridgeTaskStore = class {
     if (!task || isTerminal(task.state)) throw new Error("请先创建正在进行的任务卡，再在任务中提问。");
     if (this.outstandingForOwner(owner)?.undelivered) throw new Error("请先通过 MCP 接收此前全部回答，再发起新批次。");
     if (!Array.isArray(input.questions) || input.questions.length < 2 || input.questions.length > 8) throw new Error("一次可提交 2-8 道问题。");
-    if (task.questions?.some((question) => question.status === "pending")) throw new Error("当前任务仍有未回答的疑问，请先完成或通过 check 查询之前的批次。");
+    const existingPending = (task.questions ?? []).filter((question) => question.status === "pending");
+    if (existingPending.length > 0) {
+      const sameBatchId = existingPending[0]?.batchId;
+      if (sameBatchId && existingPending.length === input.questions.length && existingPending.every((q, idx) => q.batchId === sameBatchId && q.text === String(input.questions[idx]?.question ?? "").trim())) {
+        return { task, batchId: sameBatchId, questions: existingPending };
+      }
+      throw new Error("当前任务仍有未回答的疑问，请先完成或通过 check 查询之前的批次。");
+    }
     const batchId = crypto.randomUUID();
     // Validate the entire batch before changing task state or writing to disk.
     const questions = input.questions.map((question) => this.buildQuestion(question, batchId));
     task.questions = [...task.questions ?? [], ...questions];
+    this.bindActiveTurnToTask(owner, task);
     task.updatedAt = this.now();
     this.persist();
     return { task, batchId, questions };
@@ -904,7 +961,9 @@ var BridgeTaskStore = class {
     const task = this.tasks.get(taskId);
     const questions = task?.questions?.filter((question) => question.batchId === batchId) ?? [];
     if (!questions.length) throw new Error("找不到对应的提问批次，请核对 batch_id。");
-    return { status: questions.every((question) => question.status === "answered") ? "answered" : "pending",
+    const allAnswered = questions.every((question) => question.status === "answered");
+    const hasPending = questions.some((question) => question.status === "pending");
+    return { status: allAnswered ? "answered" : hasPending ? "pending" : "cancelled",
       batch_id: batchId, total: questions.length,
       answered: questions.filter((question) => question.status === "answered").length,
       questions: questions.map((question) => ({ question_id: question.id, question: question.text, status: question.status,
@@ -922,6 +981,8 @@ var BridgeTaskStore = class {
     question.answer = { optionId: selection?.id ?? null, label: selection?.label ?? "自定义回答", text: custom || selection?.label, at: this.now() };
     task.updatedAt = this.now();
     this.persist();
+    try { globalThis.__ocRefreshBridgeTasksNow?.(); } catch {}
+    try { globalThis.__ocRefreshSessionStateColors?.(); } catch {}
     const key = taskId + ":" + questionId;
     for (const resolve of this.questionWaiters.get(key) ?? []) resolve(question.answer);
     this.questionWaiters.delete(key);
@@ -940,7 +1001,7 @@ var BridgeTaskStore = class {
    * older clients. Caller cancellation always releases timers and listeners. */
   waitForAnswerStatus(key, waiters, read, options = {}) {
     const current = read();
-    if (current.status === "answered") return Promise.resolve(current);
+    if (current.status === "answered" || current.status === "cancelled") return Promise.resolve(current);
     const { signal, timeoutMs } = options;
     if (signal?.aborted) return Promise.reject(Object.assign(new Error("Bridge 提问等待已由 MCP 客户端取消；答案仍保留，可重新查询。"), { name: "AbortError" }));
     return new Promise((resolve, reject) => {
@@ -965,7 +1026,7 @@ var BridgeTaskStore = class {
       const check = () => {
         try {
           const result = read();
-          if (result.status === "answered") settle(null, result);
+          if (result.status === "answered" || result.status === "cancelled") settle(null, result);
         } catch (error) { settle(error); }
       };
       const onAbort = () => settle(Object.assign(new Error("MCP 客户端已取消提问等待；回答仍保留。"), { name: "AbortError" }));
@@ -992,6 +1053,7 @@ var BridgeTaskStore = class {
       const question = this.tasks.get(taskId)?.questions?.find((item) => item.id === questionId);
       if (!question) throw new Error("问题不存在或已失效。");
       return question.status === "answered" ? { status: "answered", answer: question.answer }
+        : question.status === "cancelled" ? { status: "cancelled", question_id: questionId }
         : { status: "pending", question_id: questionId };
     };
     return this.waitForAnswerStatus(taskId + ":" + questionId, this.questionWaiters, read, options);
@@ -1004,7 +1066,7 @@ var BridgeTaskStore = class {
     const effectiveUpdatedAt = busy ? this.now() : lastActivityAt;
     const interruptReason = !isActive(task.state) ? (task.state === "interrupted" ? task.interruptReason ?? "unknown" : void 0)
       : task.executionUnverified ? task.interruptReason ?? "opencode_restart" : task.supersededAt ? "superseded" : void 0;
-    const state = isAwaitingUser(task) ? "awaiting_user"
+    const state = !isTerminal(task.state) && hasPendingUserQuestion(task) ? "awaiting_user"
       : interruptReason && isActive(task.state) ? "interrupted"
       : isActive(task.state) && this.now() - effectiveUpdatedAt >= BRIDGE_TASK_STALE_MS ? "awaiting_sync" : task.state;
     const disconnectedAt = isActive(task.state) && !busy ? this.ownerDisconnectedAt.get(task.owner) : void 0;
@@ -1200,43 +1262,62 @@ var BridgeTaskStore = class {
   selectedTodos() {
     return copyTodos(this.tasks.get(this.selectedId ?? "")?.todos ?? []);
   }
-  /** Local Chat Code only: expose a truthful planning card before the model calls a tool. */
+  bindActiveTurnToTask(owner, task) {
+    if (!owner || !task) return false;
+    const activeTurn = this.activeChatTurns?.get?.(owner);
+    if (!activeTurn?.requestId) return false;
+    let changed = false;
+    const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
+    if (!ids.includes(activeTurn.requestId)) {
+      task.chatRequestIds = [...ids, activeTurn.requestId].slice(-64);
+      changed = true;
+    }
+    if (activeTurn.sessionKey && !task.chatSessionKey) {
+      task.chatSessionKey = activeTurn.sessionKey;
+      changed = true;
+    }
+    return changed;
+  }
   ensureNativeChat(owner, model, title) {
     const nativeOwner = /^native-chat:(?:automation:)?([0-9a-f-]{36})$/i.exec(owner);
     if (!nativeOwner) throw new Error("Invalid native Chat task owner.");
     const existing = this.tasks.get(this.currentByOwner.get(owner) ?? "");
     if (existing && !isTerminal(existing.state)) {
-      this.selectedId = existing.id;
-      return this.publicTask(existing);
+      const boundToPastReply = Array.isArray(existing.chatRequestIds) && existing.chatRequestIds.length > 0 && existing.todos.length > 0;
+      if (!boundToPastReply) {
+        this.selectedId = existing.id;
+        return this.publicTask(existing);
+      }
     }
     const cleanTitle = typeof title === "string" ? title.replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim().split(/[；;。！？\n]/)[0].trim().slice(0, 48) : "";
     return this.update(owner, [], { new_task: true, overview_model: model, overview_session_id: nativeOwner[1], ...(cleanTitle ? { task_title: cleanTitle } : {}) });
   }
-  /**
-   * Remember which native Chat requests (VS Code request ids) belong to a native Chat owner, so the task
-   * shelf shows that conversation's questions only inside the same conversation. Display data only: it
-   * neither bumps a task revision nor changes any tool result. Automation owners have no chat view.
-   */
   noteChatRequest(owner, requestId, sessionResource) {
     if (typeof requestId !== "string" || !requestId || requestId.length > 200 || !/^native-chat:[0-9a-f-]{36}$/i.test(owner ?? "")) return false;
+    const cleanSession = typeof sessionResource === "string" ? sessionResource.trim() : "";
+    const prevTurn = this.activeChatTurns?.get?.(owner);
+    if (prevTurn?.requestId && prevTurn.requestId !== requestId) {
+      this.settleChatRequestTasks(prevTurn.requestId, { owner, succeeded: true });
+    }
+    this.activeChatTurns ??= new Map();
+    this.activeChatTurns.set(owner, { requestId, sessionKey: cleanSession });
     this.ownerChatRequests ??= new Map();
     const known = this.ownerChatRequests.get(owner) ?? [];
     if (!known.includes(requestId)) this.ownerChatRequests.set(owner, [...known, requestId].slice(-64));
-    const cleanSession = typeof sessionResource === "string" ? sessionResource.trim() : "";
     if (cleanSession) {
       this.ownerChatSessions ??= new Map();
       this.ownerChatSessions.set(owner, cleanSession);
     }
     const task = this.tasks.get(this.currentByOwner.get(owner) ?? "");
     if (!task || task.owner !== owner) return true;
+    if (task.state !== "waiting_plan" || task.todos.length > 0) return true;
     let dirty = false;
     if (cleanSession && task.chatSessionKey !== cleanSession) {
       task.chatSessionKey = cleanSession;
       dirty = true;
     }
-    const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];
-    if (!ids.includes(requestId)) {
-      task.chatRequestIds = [...ids, requestId].slice(-64);
+    if (!Array.isArray(task.chatRequestIds) || task.chatRequestIds.length !== 1 || task.chatRequestIds[0] !== requestId) {
+      task.chatRequestIds = [requestId];
       dirty = true;
     }
     if (dirty) this.persist();
@@ -1253,8 +1334,13 @@ var BridgeTaskStore = class {
     }
     const reqId = typeof liveChat.requestId === "string" ? liveChat.requestId.trim() : "";
     if (reqId) {
-      const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];
-      if (!ids.includes(reqId)) {
+      const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
+      if (task.state === "waiting_plan" && !task.todos.length) {
+        if (ids.length !== 1 || ids[0] !== reqId) {
+          task.chatRequestIds = [reqId];
+          changed = true;
+        }
+      } else if (!ids.includes(reqId)) {
         task.chatRequestIds = [...ids, reqId].slice(-64);
         changed = true;
       }
@@ -1267,12 +1353,28 @@ var BridgeTaskStore = class {
     if (!reqId) return 0;
     let count = 0;
     const now = this.now();
+    if (this.activeChatTurns) {
+      for (const [k, v] of this.activeChatTurns) {
+        if (v?.requestId === reqId) this.activeChatTurns.delete(k);
+      }
+    }
     for (const task of this.tasks.values()) {
       const ids = this.chatRequestIdsFor(task) || [];
       if (!ids.includes(reqId)) continue;
-      if (task.lifecycle === "completed" || task.lifecycle === "cancelled") continue;
-      task.lifecycle = "cancelled";
+      if (task.state === "waiting_plan" && !task.todos.length) {
+        task.state = "cleared";
+        task.displayDeleted = true;
+        task.displayDeletedAt = now;
+        task.displayDeletedReason = "user_cancelled";
+        task.updatedAt = now;
+        if (this.currentByOwner.get(task.owner) === task.id) this.currentByOwner.delete(task.owner);
+        count++;
+        continue;
+      }
+      if (isTerminal(task.state)) continue;
+      task.state = "cancelled";
       task.interruptReason = "user_cancelled";
+      task.progress = null;
       task.updatedAt = now;
       task.revision = (task.revision || 0) + 1;
       if (Array.isArray(task.questions)) {
@@ -1280,29 +1382,105 @@ var BridgeTaskStore = class {
           if (q?.status === "pending") q.status = "cancelled";
         }
       }
+      task.history = [...(task.history || []), {
+        revision: task.revision,
+        at: now,
+        state: "cancelled",
+        completed: task.todos.filter((t) => t.status === "completed").length,
+        total: task.todos.length,
+        removed: []
+      }].slice(-this.maxHistory);
+      if (this.currentByOwner.get(task.owner) === task.id) this.currentByOwner.delete(task.owner);
       count++;
     }
     if (count > 0) this.persist();
     return count;
   }
   chatRequestIdsFor(task) {
-    if (!task.owner.startsWith("native-chat:")) {
-      const dutyIds = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];
-      return dutyIds.length ? [...new Set(dutyIds)].slice(-128) : void 0;
-    }
-    const ids = [...Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [], ...this.ownerChatRequests?.get(task.owner) ?? []];
+    const ids = Array.isArray(task?.chatRequestIds) ? task.chatRequestIds.filter((id) => typeof id === "string" && id) : [];
     return ids.length ? [...new Set(ids)].slice(-128) : void 0;
   }
-  /** Only settle the untouched placeholder; never overwrite an agent-authored plan. */
-  finishNativeChat(owner, taskId, revision, succeeded) {
+  settleChatRequestTasks(requestId, options = {}) {
+    const reqId = typeof requestId === "string" ? requestId.trim() : "";
+    const explicitTaskId = typeof options?.taskId === "string" ? options.taskId.trim() : "";
+    const owner = typeof options?.owner === "string" ? options.owner : "";
+    if (owner && (!reqId || this.activeChatTurns?.get?.(owner)?.requestId === reqId)) {
+      this.activeChatTurns?.delete?.(owner);
+    } else if (reqId && this.activeChatTurns) {
+      for (const [k, v] of this.activeChatTurns) {
+        if (v?.requestId === reqId) this.activeChatTurns.delete(k);
+      }
+    }
+    if (options?.cancelled === true && reqId) {
+      return this.cancelTasksForChatRequest(reqId);
+    }
+    const succeeded = options?.succeeded !== false;
+    const at = this.now();
+    let changed = 0;
+    for (const task of [...this.tasks.values()]) {
+      const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];
+      const matchByReq = Boolean(reqId && ids.includes(reqId));
+      const matchById = Boolean(explicitTaskId && task.id === explicitTaskId && (!owner || task.owner === owner));
+      if (!matchByReq && !matchById) continue;
+      if (task.state === "waiting_plan" && !task.todos.length) {
+        if (String(task.owner || "").startsWith("native-chat:automation:")) {
+          this.update(
+            task.owner,
+            [{ id: "chat-response", title: "处理当前 Chat 请求", status: succeeded ? "completed" : "in_progress" }],
+            { task_id: task.id, expected_revision: task.revision, lifecycle: succeeded ? "completed" : "blocked" }
+          );
+          changed++;
+          continue;
+        }
+        task.state = "cleared";
+        task.displayDeleted = true;
+        task.displayDeletedAt = at;
+        task.displayDeletedReason = "unused_placeholder";
+        task.updatedAt = at;
+        if (this.currentByOwner.get(task.owner) === task.id) this.currentByOwner.delete(task.owner);
+        if (this.selectedId === task.id) {
+          this.selectedId = [...this.tasks.values()].filter((t) => !t.displayDeleted && t.id !== task.id).at(-1)?.id;
+        }
+        changed++;
+        continue;
+      }
+      if (isTerminal(task.state) || isAwaitingUser(task)) {
+        if (isTerminal(task.state) && this.currentByOwner.get(task.owner) === task.id) {
+          this.currentByOwner.delete(task.owner);
+        }
+        continue;
+      }
+      const allDone = task.todos.length > 0 && task.todos.every((td) => td?.status === "completed");
+      if (allDone) {
+        task.state = "completed";
+        delete task.interruptReason;
+      } else if (task.state === "running" || task.state === "waiting_plan") {
+        task.state = "interrupted";
+        task.interruptReason = succeeded ? "reply_finished_unclosed" : "turn_interrupted";
+      }
+      task.progress = null;
+      task.revision = (task.revision || 0) + 1;
+      task.updatedAt = at;
+      task.history = [...(task.history || []), {
+        revision: task.revision,
+        at,
+        state: task.state,
+        completed: task.todos.filter((t) => t.status === "completed").length,
+        total: task.todos.length,
+        removed: []
+      }].slice(-this.maxHistory);
+      if (this.currentByOwner.get(task.owner) === task.id) {
+        this.currentByOwner.delete(task.owner);
+      }
+      changed++;
+    }
+    if (changed > 0) this.persist();
+    return changed;
+  }
+  finishNativeChat(owner, taskId, _revision, succeeded) {
     const task = this.tasks.get(taskId);
-    if (!task || task.owner !== owner || task.revision !== revision || task.state !== "waiting_plan" || task.todos.length) return false;
-    this.update(
-      owner,
-      [{ id: "chat-response", title: "\u5904\u7406\u5F53\u524D Chat \u8BF7\u6C42", status: succeeded ? "completed" : "in_progress" }],
-      { task_id: taskId, expected_revision: revision, lifecycle: succeeded ? "completed" : "blocked" }
-    );
-    return true;
+    const activeReqId = this.activeChatTurns?.get?.(owner)?.requestId || (Array.isArray(task?.chatRequestIds) && task.chatRequestIds.length ? task.chatRequestIds[task.chatRequestIds.length - 1] : "");
+    return this.settleChatRequestTasks(activeReqId, { owner, taskId, succeeded }) > 0;
   }
 };
 export { splitCardRef, cardAckPrefix, TASK_TARGET_REQUIRED_MESSAGE, import_node_crypto20, BRIDGE_TASK_STALE_MS, BRIDGE_TASK_AWAITING_SYNC_MS, BRIDGE_TASK_CLEANUP_BATCH_LIMIT, copyTodos, record2, isTerminal, isActive, BridgeTaskStore };

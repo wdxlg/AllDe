@@ -71,7 +71,15 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
   const key = sessionKey(session);
   if (!key) return void 0;
   const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(session.resource), void 0);
-  const needsInput = status === STATUS_NEEDS_INPUT ||
+  const chatModelActive = (() => {
+    if (!chatModel) return true;
+    const reqs = safeCall(() => chatModel.getRequests?.(), []) ?? [];
+    const last = Array.isArray(reqs) && reqs.length ? reqs[reqs.length - 1] : void 0;
+    const inProg = Boolean(safeCall(() => chatModel.requestInProgress?.get?.(), false));
+    return inProg || Boolean(last && (!last.response || !last.response.isComplete));
+  })();
+  const needsInput = chatModelActive && (
+    status === STATUS_NEEDS_INPUT ||
     safeCall(() => Boolean(chatModel?.requestNeedsInput?.get?.()), false) ||
     safeCall(() => {
       const reqs = chatModel?.getRequests?.();
@@ -83,10 +91,10 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
         const hasLiveWait = parts.some((p) => {
           if (!p) return false;
           if (p.kind === "questionCarousel" || p.kind === "confirmation" || p.kind === "planReview") return !p.isUsed;
-          if (p.kind === "elicitation2") return p.state?.get?.() === "pending";
+          if (p.kind === "elicitation2" || p.kind === "elicitation") return p.state?.get?.() === "pending";
           if (p.kind === "toolInvocation") {
             const st = p.state?.get?.()?.type;
-            return st === 1 || st === 3 || st === 5;
+            return st === 1 || st === 3 || st === 6;
           }
           return false;
         });
@@ -95,7 +103,8 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
       return Boolean(resp.isPendingConfirmation?.get?.());
     }, false) ||
     safeCall(() => WIDGET_AWAITING_FOR_SESSION?.(key) === true, false) ||
-    safeCall(() => BRIDGE_AWAITING_FOR_SESSION?.(key, chatModel) === true, false);
+    safeCall(() => BRIDGE_AWAITING_FOR_SESSION?.(key, chatModel) === true, false)
+  );
   const inProgress = !needsInput && (status === STATUS_IN_PROGRESS || safeCall(() => Boolean(chatModel?.requestInProgress?.get?.()), false));
   if (tracker) {
     let entry = tracker.get(key);
@@ -322,7 +331,8 @@ var LIST_TINT_CSS = `
   flex-shrink: 0;
 }
 `;
-const REPLY_TASK_CACHE_KEY = "opencode.chat.replyTaskCache.v1";
+const REPLY_TASK_CACHE_KEY = "opencode.chat.replyTaskCache.v2";
+const LEGACY_REPLY_TASK_CACHE_KEY = "opencode.chat.replyTaskCache.v1";
 const REPLY_TASK_CACHE_MAX = 300;
 
 function installListTintStyle(doc = mainWindow.document) {
@@ -514,8 +524,15 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     BRIDGE_AWAITING_FOR_SESSION = (key, chatModel) => this._isBridgeAwaitingForSession(key, chatModel);
     WIDGET_AWAITING_FOR_SESSION = (key) => this._isWidgetCarouselWaiting(key);
     globalThis.__ocRefreshSessionStateColors = () => this._schedule(true);
+    this._settledReplyRequests = new Set();
     globalThis.__ocRefreshBridgeTasksNow = () => { void this._refreshBridgeTasks(true); };
     globalThis.__ocBridgeTasksForTurn = (sessKey, requestId, agentLabel, isLatestActive) => this._matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
+    globalThis.__ocSettleCompletedReplyTask = (requestId, succeeded) => {
+      if (!requestId || typeof requestId !== "string" || this._settledReplyRequests.has(requestId)) return;
+      this._settledReplyRequests.add(requestId);
+      if (this._settledReplyRequests.size > 512) this._settledReplyRequests.delete(this._settledReplyRequests.values().next().value);
+      Promise.resolve(this._commandService?.executeCommand?.("opencode.bridge.settleChatTurn", { requestId, succeeded: succeeded !== false })).then(() => this._refreshBridgeTasks(true), () => {});
+    };
     this._register(model.onDidChangeSessions(() => this._schedule()));
     // Seeing a conversation: window comes to the front, a chat widget switches conversation or shows.
     const watchWindow = (win) => {
@@ -628,11 +645,18 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
       const res = safeCall(() => widget?.viewModel?.sessionResource, void 0);
       if (!res || sessionKey({ resource: res }) !== key) continue;
+      const wModel = safeCall(() => widget?.viewModel?.model, void 0) ?? safeCall(() => RESOLVE_CHAT_MODEL?.(res), void 0);
+      if (wModel) {
+        const wReqs = safeCall(() => wModel.getRequests?.(), []) ?? [];
+        const wLast = Array.isArray(wReqs) && wReqs.length ? wReqs[wReqs.length - 1] : void 0;
+        const wInProg = Boolean(safeCall(() => wModel.requestInProgress?.get?.(), false));
+        if (!wInProg && (!wLast || wLast.response?.isComplete)) return false;
+      }
       const dom = widget?.domNode;
       if (!dom || !dom.isConnected) continue;
       for (const el of dom.querySelectorAll(".chat-question-carousel-container:not(.chat-question-carousel-used), .chat-tool-confirmation-carousel-container")) {
-        if (!el || el.childElementCount === 0 || el.style.display === "none" || el.classList.contains("hidden")) continue;
-        if (el.querySelector(".chat-question-carousel-summary")) continue;
+        if (!el || el.childElementCount === 0 || el.style.display === "none" || el.classList.contains("hidden") || el.classList.contains("oc-qa-receipt") || el.classList.contains("oc-qa-answered")) continue;
+        if (el.querySelector(".chat-question-carousel-summary, .oc-qa-receipt")) continue;
         const r = el.getBoundingClientRect();
         if (r.width > 4 && r.height > 4) return true;
       }
@@ -650,8 +674,20 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     }
     return false;
   }
-  _taskMatchesSession(task, key, chatModel) {
+  _taskMatchesSession(task, key, chatModel, onlyActiveTurn = false) {
     if (!task || typeof task !== "object") return false;
+    if (onlyActiveTurn && chatModel) {
+      const reqs = safeCall(() => chatModel.getRequests?.(), []) ?? [];
+      const lastReq = Array.isArray(reqs) && reqs.length ? reqs[reqs.length - 1] : void 0;
+      const inProg = Boolean(safeCall(() => chatModel.requestInProgress?.get?.(), false));
+      const active = inProg || Boolean(lastReq && (!lastReq.response || !lastReq.response.isComplete));
+      if (!active) return false;
+      if (task.chatSessionKey && task.chatSessionKey === key) return true;
+      if (Array.isArray(task.chatRequestIds) && task.chatRequestIds.length && lastReq?.id) {
+        return task.chatRequestIds.includes(lastReq.id);
+      }
+      return false;
+    }
     if (task.chatSessionKey && task.chatSessionKey === key) return true;
     if (Array.isArray(task.chatRequestIds) && task.chatRequestIds.length && chatModel) {
       const reqs = safeCall(() => chatModel.getRequests?.(), []) ?? [];
@@ -665,47 +701,42 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     const tasks = this._bridgeSnapshot?.tasks;
     if (!Array.isArray(tasks) || !tasks.length) return false;
     for (const task of tasks) {
-      if (task?.id && String(task.id).startsWith("live:")) continue;
-      const awaiting = task?.state === "awaiting_user" || (Array.isArray(task?.questions) && task.questions.some((q) => q?.status === "pending"));
-      if (!awaiting) continue;
-      if (this._taskMatchesSession(task, key, chatModel)) return true;
+      if (!task || (task.id && String(task.id).startsWith("live:"))) continue;
+      if (task.displayDeleted || task.supersededAt) continue;
+      if (task.state === "completed" || task.state === "cancelled" || task.state === "blocked" || task.state === "interrupted") continue;
+      const hasRealPending = Array.isArray(task.questions) ? task.questions.some((q) => q?.status === "pending") : task.state === "awaiting_user";
+      if (!hasRealPending) continue;
+      if (!chatModel) {
+        const updatedAt = Number(task.updatedAt ?? task.createdAt ?? 0);
+        if (updatedAt > 0 && Date.now() - updatedAt > 30 * 60 * 1e3) continue;
+      }
+      if (this._taskMatchesSession(task, key, chatModel, true)) return true;
     }
     return false;
   }
   _matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive) {
+    if (!requestId) return void 0;
     const live = this._matchLiveBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
     if (live) {
-      if (requestId) this._rememberReplyTask(requestId, sessKey, live);
+      this._rememberReplyTask(requestId, sessKey, live);
       return live;
     }
-    // 任务结束后 Bridge 可能不再返回它：用保存的最后状态，让任务条留在这条回复里。
-    return requestId ? this._loadReplyTaskCache()[requestId]?.task : void 0;
+    const cached = this._loadReplyTaskCache()[requestId]?.task;
+    return cached && Array.isArray(cached.chatRequestIds) && cached.chatRequestIds.includes(requestId) ? cached : void 0;
   }
-  _matchLiveBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive) {
+  _matchLiveBridgeTaskForTurn(_sessKey, requestId, _agentLabel, _isLatestActive) {
+    if (!requestId) return void 0;
     const tasks = this._bridgeSnapshot?.tasks;
     if (!Array.isArray(tasks) || !tasks.length) return void 0;
     const realTasks = tasks.filter((t) => t && !String(t.id || "").startsWith("live:") && Array.isArray(t.todos) && t.todos.length > 0);
     if (!realTasks.length) return void 0;
-    if (requestId) {
-      const exact = realTasks.find((t) => Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId));
-      if (exact) return exact;
-      // 这条回复之前已绑定过某个任务：按任务 id 取它的最新状态。
-      const boundId = this._loadReplyTaskCache()[requestId]?.task?.id;
-      if (boundId) {
-        const bound = realTasks.find((t) => t.id === boundId);
-        if (bound) return bound;
-      }
-    }
-    if (sessKey && isLatestActive) {
-      const bySess = realTasks.find((t) => t.chatSessionKey === sessKey && (t.state === "running" || t.state === "awaiting_user" || t.todos.some((td) => td?.status === "in_progress" || td?.status === "pending")));
-      if (bySess) return bySess;
-    }
-    return void 0;
+    return realTasks.find((t) => Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId));
   }
   _loadReplyTaskCache() {
     if (this._replyTaskCache) return this._replyTaskCache;
     let parsed = {};
     safeCall(() => {
+      mainWindow.localStorage.removeItem(LEGACY_REPLY_TASK_CACHE_KEY);
       const raw = mainWindow.localStorage.getItem(REPLY_TASK_CACHE_KEY);
       const obj = raw ? JSON.parse(raw) : void 0;
       if (obj && typeof obj === "object") parsed = obj;
@@ -714,6 +745,7 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     return parsed;
   }
   _rememberReplyTask(requestId, sessKey, task) {
+    if (!requestId || !Array.isArray(task?.chatRequestIds) || !task.chatRequestIds.includes(requestId)) return;
     const cache = this._loadReplyTaskCache();
     const slim = {
       id: task.id,
@@ -721,6 +753,7 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
       state: task.state,
       revision: task.revision,
       chatSessionKey: task.chatSessionKey ?? sessKey,
+      chatRequestIds: [...task.chatRequestIds],
       todos: (task.todos ?? []).map((td) => ({ id: td?.id, title: td?.title, status: td?.status })),
       questions: (task.questions ?? []).filter((q) => q?.status === "pending").map((q) => ({ status: q.status, question: q.question }))
     };
@@ -736,11 +769,15 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     safeCall(() => mainWindow.localStorage.setItem(REPLY_TASK_CACHE_KEY, JSON.stringify(cache)), void 0);
   }
   async _refreshBridgeTasks(force) {
-    if (this._bridgeInFlight || !this._commandService) return;
+    if (!this._commandService) return;
+    if (this._bridgeInFlight) {
+      if (force) this._bridgePendingForce = true;
+      return;
+    }
     const now = Date.now();
     const hasActive = safeCall(() => this._agentSessionsService.model.sessions.some((s) => s.status === STATUS_IN_PROGRESS || s.status === STATUS_NEEDS_INPUT), false);
     const docHidden = safeCall(() => mainWindow.document.visibilityState === "hidden", false);
-    const minGap = force ? 150 : docHidden ? 8000 : hasActive ? 2000 : 5000;
+    const minGap = force ? 0 : docHidden ? 8000 : hasActive ? 2000 : 5000;
     if (now - this._lastBridgeFetchAt < minGap) return;
     this._bridgeInFlight = true;
     this._lastBridgeFetchAt = now;
@@ -749,15 +786,21 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
       if (snap && typeof snap === "object" && Array.isArray(snap.tasks)) {
         this._bridgeSnapshot = snap;
         globalThis.__ocBridgeStatusSnapshot = snap;
-        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");
+        const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${(t.chatRequestIds ?? []).join(",")}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");
         if (digest !== this._lastBridgeDigest) {
           this._lastBridgeDigest = digest;
           for (const fn of [...BRIDGE_TASK_LISTENERS]) safeCall(() => fn(), void 0);
+          this._schedule(true);
+        } else if (force) {
           this._schedule(true);
         }
       }
     } catch {} finally {
       this._bridgeInFlight = false;
+      if (this._bridgePendingForce) {
+        this._bridgePendingForce = false;
+        this._refreshBridgeTasks(true);
+      }
     }
   }
   _schedule(immediate = false) {
