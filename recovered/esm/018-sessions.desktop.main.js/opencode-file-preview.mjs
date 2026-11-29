@@ -54,12 +54,13 @@ function ocFpDir(uri) { const p = uri.path; return uri.with({ path: p.slice(0, p
 function ocFpPdfjsDir() { return URI.joinPath(FileAccess.asFileUri(""), "..", "extensions", "opencode", "media", "pdfjs"); }
 function ocFpEsc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
 
+// hark-fp-zindex: 预览层 2540，低于通知(2545)、快速选择(2550)、对话框(2575)、右键菜单(2600)，不会挡住确认弹窗
 function ocFpEnsureStyle(doc) {
   if (doc.getElementById("oc-fp-style")) return;
   const st = doc.createElement("style");
   st.id = "oc-fp-style";
   st.textContent = `
-.oc-fp-backdrop{position:fixed;inset:0;z-index:2600;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:oc-fp-in .14s ease-out}
+.oc-fp-backdrop{position:fixed;inset:0;z-index:2540;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.32);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:oc-fp-in .14s ease-out}
 .oc-fp-panel{position:relative;display:flex;flex-direction:column;width:min(1100px,86vw);height:min(820px,84vh);border-radius:10px;overflow:hidden;background:var(--vscode-editor-background,#1e1e1e);border:1px solid var(--vscode-widget-border,rgba(128,128,128,.3));box-shadow:0 18px 60px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.35)}
 .oc-fp-panel.oc-fp-media{width:auto;height:auto;max-width:90vw;max-height:88vh;min-width:240px}
 .oc-fp-head{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--vscode-widget-border,rgba(128,128,128,.22))}
