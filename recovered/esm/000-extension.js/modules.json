@@ -9266,6 +9266,10 @@
     {
       "file": "desktop-control.mjs",
       "modulePath": "maintained/shared/desktop-control.mjs"
+    },
+    {
+      "file": "collab-chat-parity.mjs",
+      "modulePath": "maintained/shared/collab-chat-parity.mjs"
     }
   ],
   "publicExports": [],

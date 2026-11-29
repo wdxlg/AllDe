@@ -1399,3 +1399,216 @@ html body.tc-body.oc-rd #page-chat #tc-voice.on { color: var(--vscode-errorForeg
 html body.tc-body.oc-rd #page-chat #tc-voice.busy { opacity: .6; cursor: progress; }
 
 /* scrollbar-unify-20261128: 滚动条统一成原生样式（10px、方角、无箭头、主题色） */ ::-webkit-scrollbar{width:10px!important;height:10px!important;background:transparent!important} ::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important} ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent!important;border:0!important;box-shadow:none!important} ::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))!important;border:0!important;border-radius:0!important;background-clip:border-box!important;box-shadow:none!important;min-height:20px} ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))!important} ::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))!important}
+
+/* =====================================================================
+   collab-chat-parity-20261127: 团队协作对话与主聊天全功能对齐
+   （上下文用量指示器、子智能体/工具胶囊、行内审批与多问题问答卡片、交付物卡片、
+   N个文件已更改折叠条、断点续跑条、消息悬停操作、图片缩略图与大图 Lightbox、工具开关弹窗）
+   ===================================================================== */
+html body.tc-body {
+  --ci-subagent: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M5 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 1a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm6 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 1a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM5 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 1a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm.5-3v2h-1V7zm0 1h3.5a2 2 0 0 1 2 2h-1a1 1 0 0 0-1-1H5.5z"/></svg>');
+  --ci-tools: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M13.8 5.2a3.5 3.5 0 0 1-4.5 4.5l-5.1 5.1a1.2 1.2 0 0 1-1.7-1.7l5.1-5.1a3.5 3.5 0 0 1 4.5-4.5L10.3 5.3l.4 1 1 .4 1.8-1.8z"/></svg>');
+}
+html body.tc-body .ci-subagent { --ci: var(--ci-subagent); }
+html body.tc-body .ci-tools { --ci: var(--ci-tools); }
+html body.tc-body .tc-chip-sub.is-off { opacity: .65; }
+html body.tc-body .tc-chip-tools.is-filtered { color: var(--vscode-textLink-foreground, #3794ff); }
+
+/* 顶栏 Token / 上下文用量胶囊 */
+html body.tc-body #page-chat .tc-usage-pill {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; margin-right: 6px;
+  border-radius: 10px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.3));
+  background: transparent; color: var(--vscode-descriptionForeground);
+  font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; flex: none;
+}
+html body.tc-body #page-chat .tc-usage-pill[hidden] { display: none !important; }
+html body.tc-body #page-chat .tc-usage-pill:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+html body.tc-body #page-chat .tc-usage-pill.warn { color: var(--vscode-editorWarning-foreground, #cca700); border-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 45%, transparent); }
+html body.tc-body #page-chat .tc-usage-pill.high { color: var(--vscode-errorForeground, #f14c4c); border-color: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 55%, transparent); }
+
+/* 发送组合按钮（插话 / 排队下拉箭头）与更多按钮 */
+html body.tc-body #page-chat .tc-send-group { display: inline-flex; align-items: center; gap: 1px; }
+html body.tc-body #page-chat .tc-steer-caret {
+  width: 16px; min-width: 16px; height: 22px; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; color: var(--vscode-descriptionForeground); font-size: 11px; line-height: 22px; cursor: pointer;
+}
+html body.tc-body #page-chat .tc-steer-caret[hidden] { display: none !important; }
+html body.tc-body #page-chat .tc-steer-caret:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+html body.tc-body #page-chat #tc-more-btn { font-weight: 700; letter-spacing: .5px; }
+
+/* 行内工具审批与问答停靠栏 (#tc-inline-dock) */
+html body.tc-body #page-chat .tc-inline-dock {
+  display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 2px; max-height: 44vh; overflow-y: auto; flex: none;
+}
+html body.tc-body #page-chat .tc-inline-dock[hidden] { display: none !important; }
+html body.tc-body #page-chat .tc-inline-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 6px;
+  background: var(--vscode-editorWidget-background); color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-focusBorder, var(--vscode-widget-border, rgba(128,128,128,.4)));
+  box-shadow: 0 2px 10px var(--vscode-widget-shadow, rgba(0,0,0,.22)); font-size: 12.5px;
+}
+html body.tc-body #page-chat .tc-inline-confirm { border-left: 3px solid var(--vscode-editorWarning-foreground, #cca700); }
+html body.tc-body #page-chat .tc-inline-ask { border-left: 3px solid var(--vscode-textLink-foreground, #3794ff); }
+html body.tc-body #page-chat .tc-inline-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+html body.tc-body #page-chat .tc-inline-tool { padding: 1px 6px; border-radius: 3px; font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; background: var(--vscode-textCodeBlock-background, rgba(128,128,128,.15)); }
+html body.tc-body #page-chat .tc-inline-detail > summary { cursor: pointer; font-size: 12px; color: var(--vscode-descriptionForeground); user-select: none; }
+html body.tc-body #page-chat .tc-inline-detail pre { margin: 4px 0 0; max-height: 120px; overflow: auto; padding: 6px 8px; border-radius: 4px; background: var(--vscode-textCodeBlock-background, rgba(0,0,0,.2)); font-size: 11.5px; }
+html body.tc-body #page-chat .tc-inline-reason,
+html body.tc-body #page-chat .tc-ask-custom {
+  width: 100%; box-sizing: border-box; height: 26px; padding: 0 8px; border-radius: 4px;
+  background: var(--vscode-input-background); color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, rgba(128,128,128,.35))); font: inherit; font-size: 12px;
+}
+html body.tc-body #page-chat .tc-inline-reason:focus,
+html body.tc-body #page-chat .tc-ask-custom:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+html body.tc-body #page-chat .tc-inline-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+html body.tc-body #page-chat .tc-inline-acts .tc-grow { flex: 1; }
+html body.tc-body #page-chat .tc-inline-acts .tc-danger { color: var(--vscode-errorForeground, #f14c4c); }
+html body.tc-body #page-chat .tc-ask-lead { font-size: 12px; color: var(--vscode-descriptionForeground); }
+html body.tc-body #page-chat .tc-ask-list { display: flex; flex-direction: column; gap: 10px; }
+html body.tc-body #page-chat .tc-ask-q { display: flex; flex-direction: column; gap: 6px; }
+html body.tc-body #page-chat .tc-ask-qtitle { font-weight: 600; line-height: 1.45; }
+html body.tc-body #page-chat .tc-ask-recnote { font-size: 11.5px; color: var(--vscode-descriptionForeground); }
+html body.tc-body #page-chat .tc-ask-opts { display: flex; flex-direction: column; gap: 4px; }
+html body.tc-body #page-chat .tc-ask-opt {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 10px; text-align: left;
+  border-radius: 5px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.3));
+  background: transparent; color: var(--vscode-foreground); font: inherit; font-size: 12px; cursor: pointer;
+}
+html body.tc-body #page-chat .tc-ask-opt:hover { background: var(--vscode-list-hoverBackground); }
+html body.tc-body #page-chat .tc-ask-opt.selected {
+  border-color: var(--vscode-focusBorder);
+  background: var(--vscode-list-inactiveSelectionBackground, color-mix(in srgb, var(--vscode-focusBorder) 16%, transparent));
+}
+html body.tc-body #page-chat .tc-ask-opt-top { display: flex; align-items: center; gap: 6px; width: 100%; }
+html body.tc-body #page-chat .tc-ask-opt.selected .tc-ask-bullet { color: var(--vscode-textLink-foreground, #3794ff); font-weight: 700; }
+html body.tc-body #page-chat .tc-ask-badge {
+  margin-left: auto; padding: 0 6px; height: 16px; line-height: 16px; border-radius: 8px; font-size: 10.5px;
+  background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
+}
+html body.tc-body #page-chat .tc-ask-opt-desc { padding-left: 18px; font-size: 11.5px; color: var(--vscode-descriptionForeground); line-height: 1.4; }
+
+/* 消息图片附件、输入框缩略图、交付物卡片、N 个文件已更改、断点续跑条、悬停消息操作 */
+html body.tc-body #page-chat .tc-att-thumb {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 3px 22px 3px 4px; margin: 2px 6px 2px 0;
+  border-radius: 5px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.35)); background: var(--vscode-editorWidget-background);
+}
+html body.tc-body #page-chat .tc-att-thumb img { width: 30px; height: 30px; border-radius: 3px; object-fit: cover; cursor: zoom-in; }
+html body.tc-body #page-chat .tc-att-thumb-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+html body.tc-body #page-chat .tc-att-thumb-x {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; padding: 0; border: 0; border-radius: 3px;
+  background: transparent; color: var(--vscode-descriptionForeground); font-size: 10px; cursor: pointer;
+}
+html body.tc-body #page-chat .tc-att-thumb-x:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+
+html body.tc-body #page-chat .tc-msg-atts { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }
+html body.tc-body #page-chat .tc-msg-imgcard {
+  display: inline-flex; flex-direction: column; max-width: 240px; border-radius: 6px; overflow: hidden;
+  border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.3)); background: var(--vscode-editorWidget-background); cursor: zoom-in;
+}
+html body.tc-body #page-chat .tc-msg-imgcard img { max-width: 240px; max-height: 170px; object-fit: cover; display: block; }
+html body.tc-body #page-chat .tc-msg-imgcap { padding: 3px 7px; font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+html body.tc-body #page-chat .tc-artifacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+html body.tc-body #page-chat .tc-artifact-card {
+  display: flex; flex-direction: column; min-width: 180px; max-width: 280px; border-radius: 6px; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.35)); background: var(--vscode-editorWidget-background);
+}
+html body.tc-body #page-chat .tc-artifact-card:hover { border-color: var(--vscode-focusBorder); }
+html body.tc-body #page-chat .tc-artifact-thumb { width: 100%; max-height: 150px; object-fit: cover; border-bottom: 1px solid var(--vscode-widget-border, rgba(128,128,128,.22)); }
+html body.tc-body #page-chat .tc-artifact-meta { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; }
+html body.tc-body #page-chat .tc-artifact-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+html body.tc-body #page-chat .tc-artifact-badge { flex: none; padding: 0 6px; height: 16px; line-height: 16px; border-radius: 8px; font-size: 10px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+
+html body.tc-body #page-chat .tc-changed-bar {
+  margin-top: 6px; border-radius: 6px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.3));
+  background: var(--vscode-editorWidget-background, color-mix(in srgb, var(--vscode-foreground) 3%, transparent)); overflow: hidden; font-size: 12px;
+}
+html body.tc-body #page-chat .tc-changed-sum {
+  display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; list-style: none; user-select: none;
+}
+html body.tc-body #page-chat .tc-changed-sum::-webkit-details-marker { display: none; }
+html body.tc-body #page-chat .tc-changed-title { flex: 1; font-weight: 600; }
+html body.tc-body #page-chat .tc-diff-add { color: var(--vscode-gitDecoration-addedResourceForeground, #73c991); font-variant-numeric: tabular-nums; font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; }
+html body.tc-body #page-chat .tc-diff-del { color: var(--vscode-gitDecoration-deletedResourceForeground, #f14c4c); font-variant-numeric: tabular-nums; font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; }
+html body.tc-body #page-chat .tc-changed-list { border-top: 1px solid var(--vscode-widget-border, rgba(128,128,128,.22)); display: flex; flex-direction: column; }
+html body.tc-body #page-chat .tc-changed-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px; cursor: pointer; }
+html body.tc-body #page-chat .tc-changed-row:hover { background: var(--vscode-list-hoverBackground); }
+html body.tc-body #page-chat .tc-changed-st { flex: none; width: 16px; text-align: center; font-weight: 700; font-size: 11px; font-family: var(--vscode-editor-font-family, monospace); }
+html body.tc-body #page-chat .tc-changed-st.st-added { color: var(--vscode-gitDecoration-addedResourceForeground, #73c991); }
+html body.tc-body #page-chat .tc-changed-st.st-deleted { color: var(--vscode-gitDecoration-deletedResourceForeground, #f14c4c); }
+html body.tc-body #page-chat .tc-changed-st.st-modified { color: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); }
+html body.tc-body #page-chat .tc-changed-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; }
+
+html body.tc-body #page-chat .tc-interrupted-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding: 6px 10px; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 45%, transparent);
+  background: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 10%, transparent); font-size: 12px;
+}
+
+html body.tc-body #page-chat .tc-msg-actions {
+  display: inline-flex; align-items: center; gap: 2px; margin-top: 2px; opacity: 0; transition: opacity .12s ease;
+}
+html body.tc-body #page-chat .tc-msg:hover .tc-msg-actions,
+html body.tc-body #page-chat .tc-msg:focus-within .tc-msg-actions { opacity: 1; }
+html body.tc-body #page-chat .tc-msg-act {
+  height: 20px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent;
+  color: var(--vscode-descriptionForeground); font: inherit; font-size: 11px; cursor: pointer;
+}
+html body.tc-body #page-chat .tc-msg-act:hover { color: var(--vscode-foreground); background: var(--vscode-toolbar-hoverBackground); }
+html body.tc-body #page-chat .tc-msg-editbox { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; width: 100%; }
+html body.tc-body #page-chat .tc-msg-editta {
+  width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 4px; resize: vertical;
+  background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-focusBorder); font: inherit;
+}
+html body.tc-body #page-chat .tc-msg-editacts { display: flex; justify-content: flex-end; gap: 6px; }
+html body.tc-body #page-chat .tc-at-ic {
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; flex: none;
+  background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 11px; font-weight: 600;
+}
+html body.tc-body #page-chat .tc-trace.subagent .tc-trace-ico { color: var(--vscode-charts-purple, #b180d7); }
+
+/* 本对话工具开关弹窗 (#tc-tools-modal) */
+html body.tc-body .tc-modal-backdrop {
+  position: fixed; inset: 0; z-index: 3200; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(0, 0, 0, .45);
+}
+html body.tc-body .tc-modal-backdrop[hidden] { display: none !important; }
+html body.tc-body .tc-modal-card {
+  width: 560px; max-width: calc(100vw - 24px); max-height: min(640px, calc(100vh - 32px)); display: flex; flex-direction: column;
+  border-radius: 8px; background: var(--vscode-editorWidget-background); color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.4)); box-shadow: 0 8px 28px rgba(0,0,0,.45); overflow: hidden;
+}
+html body.tc-body .tc-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--vscode-widget-border, rgba(128,128,128,.25)); }
+html body.tc-body .tc-modal-sub { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--vscode-widget-border, rgba(128,128,128,.2)); }
+html body.tc-body .tc-tools-search {
+  flex: 1; height: 26px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--vscode-input-border, rgba(128,128,128,.35));
+  background: var(--vscode-input-background); color: var(--vscode-input-foreground); font: inherit; font-size: 12px;
+}
+html body.tc-body .tc-modal-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 14px; display: flex; flex-direction: column; gap: 8px; }
+html body.tc-body .tc-tgroup { border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.25)); border-radius: 6px; overflow: hidden; }
+html body.tc-body .tc-tgroup-sum { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent); font-size: 12.5px; }
+html body.tc-body .tc-tgroup-cnt { margin-left: auto; font-size: 11px; color: var(--vscode-descriptionForeground); }
+html body.tc-body .tc-tgroup-list { display: flex; flex-direction: column; padding: 4px 0; }
+html body.tc-body .tc-titem { display: flex; align-items: flex-start; gap: 8px; padding: 5px 12px; cursor: pointer; font-size: 12px; }
+html body.tc-body .tc-titem:hover { background: var(--vscode-list-hoverBackground); }
+html body.tc-body .tc-titem-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+html body.tc-body .tc-titem-txt code { font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; font-weight: 600; }
+html body.tc-body .tc-titem-txt span { font-size: 11.5px; color: var(--vscode-descriptionForeground); line-height: 1.4; }
+html body.tc-body .tc-modal-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--vscode-widget-border, rgba(128,128,128,.25)); }
+html body.tc-body .tc-modal-foot .tc-grow { flex: 1; }
+
+/* 图片 Lightbox 全屏缩放查看器 (#tc-img-lightbox) */
+html body.tc-body .tc-lightbox {
+  position: fixed; inset: 0; z-index: 3400; display: flex; flex-direction: column; background: rgba(0, 0, 0, .82); color: #fff;
+}
+html body.tc-body .tc-lightbox[hidden] { display: none !important; }
+html body.tc-body .tc-lb-bar {
+  display: flex; align-items: center; gap: 6px; padding: 8px 14px; background: rgba(20, 20, 20, .88); border-bottom: 1px solid rgba(255,255,255,.12); flex: none;
+}
+html body.tc-body .tc-lb-bar .tc-grow { flex: 1; }
+html body.tc-body .tc-lb-title { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body.tc-body .tc-lb-bar button { color: #eee; border-color: rgba(255,255,255,.2); }
+html body.tc-body .tc-lb-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: grab; }
+html body.tc-body .tc-lb-stage:active { cursor: grabbing; }
+html body.tc-body .tc-lb-img { max-width: 92vw; max-height: calc(100vh - 64px); object-fit: contain; transform-origin: center center; user-select: none; }
