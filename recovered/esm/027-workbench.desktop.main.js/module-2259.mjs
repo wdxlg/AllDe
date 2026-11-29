@@ -335,7 +335,7 @@ var CollapsibleChangesSummaryListRenderer = class _CollapsibleChangesSummaryList
 // opencode chat-artifacts v2: 回复底部两块（参照 WorkBuddy 的产物卡 + Cursor 的「N Files Changed」）。
 // 改动：取本轮 apply_patch 工具卡里的文件与增删行数（不依赖编辑会话，后台 / 非本地会话也有）；
 // 产物：回复里提到、且确实在本轮时间段内生成或更新的文件（不含文件夹、不含已在改动列表里的文件），比如打包出的 zip。
-var OC_ARTIFACT_MAX = 12;
+var OC_ARTIFACT_MAX = 40; // hark-artifact-max: was 12, which silently dropped cards beyond 12 per reply (present_files allows 20 per call)
 var OC_ARTIFACT_COLLAPSED = 3;
 var OC_CHANGES_COLLAPSED = 4;
 var OC_ARTIFACT_IMAGE_EXT = /* @__PURE__ */ new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif"]);
