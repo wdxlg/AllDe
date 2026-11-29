@@ -1466,7 +1466,7 @@ html.oc-noperm-ide-settings #sb-tabai-item { display: none !important; }
 .oc-wr-qcard-opt-d { font-size: 11.5px; color: var(--vscode-descriptionForeground); }
 .oc-wr-qcard-free { border-radius: 8px; border: 1px dashed rgba(128,128,128,0.35); padding: 6px 10px; background: color-mix(in srgb, var(--vscode-input-background, #1e1e1e) 50%, transparent); }
 .oc-wr-qcard-free:focus-within { border-style: solid; border-color: var(--vscode-focusBorder, #007fd4); }
-.oc-wr-qcard-ta { width: 100%; border: none; outline: none; background: transparent; color: var(--vscode-input-foreground, var(--vscode-foreground)); font: inherit; font-size: 12.5px; resize: vertical; }
+.oc-wr-qcard-ta { width: 100%; border: none; outline: none; background: transparent; color: var(--vscode-input-foreground, var(--vscode-foreground)); font: inherit; font-size: 12.5px; resize: none; }
 .oc-wr-qcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid rgba(128,128,128,0.18); }
 .oc-wr-qcard-nav { display: flex; gap: 6px; }
 .oc-wr-qcard-foot .monaco-button { padding: 4px 12px; border-radius: 6px; cursor: pointer; }
