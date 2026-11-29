@@ -1197,6 +1197,7 @@ var Layout = class extends Disposable {
     this._register(Event2.any(this.paneCompositeService.onDidPaneCompositeOpen, this.paneCompositeService.onDidPaneCompositeClose)(() => {
       this.stateModel.setInitializationValue(LayoutStateKeys.AUXILIARYBAR_EMPTY, this.paneCompositeService.getPaneCompositeIds(2 /* AuxiliaryBar */).length === 0);
     }));
+    this.ocInitPanelCornerPriorityDrag();
   }
   layout() {
     if (!this.disposed) {
@@ -1480,8 +1481,8 @@ var Layout = class extends Disposable {
     return true;
   }
   ocEditorDockPanelFollows() {
-    // with a centred bottom/top panel the panel belongs to the editor column, so it moves with the editor
-    return isHorizontal(this.getPanelPosition()) && this.getPanelAlignment() === "center";
+    // OpenCode peer-panel: bottom/top panel is on the same peer dock level as left/right sidebars and never follows editor moves
+    return false;
   }
   ocEditorDockPanelHeight() {
     const grid = this.workbenchGrid;
@@ -1596,9 +1597,22 @@ var Layout = class extends Disposable {
       return false;
     }
     const ref = this.ocEditorDockView(placement.target);
+    const horizPanel = placement.target !== "panel" && isHorizontal(this.getPanelPosition());
+    const prePanelHeight = horizPanel ? this.ocEditorDockPanelHeight() : void 0;
     const follows = placement.target !== "panel" && this.ocEditorDockPanelFollows();
-    const panelHeight = follows ? this.ocEditorDockPanelHeight() : void 0;
+    const panelHeight = follows ? prePanelHeight : void 0;
     const ok = this.ocMoveEditorView(ref, this.ocEditorDockDirection(placement.direction));
+    if (ok && horizPanel && !follows && this.ocEditorDockInGrid(this.panelPartView)) {
+      try {
+        const pLoc = this.workbenchGrid.getViewLocation(this.panelPartView);
+        if (pLoc.length <= 2) {
+          // Editor left the center column; keep horizontal panel anchored across the bottom/top instead of collapsing into a vertical column
+          const fallbackAnchor = placement.direction === "above" && this.getPanelPosition() !== 3 /* TOP */ ? ref : this.editorPartView;
+          this.ocMovePanelUnderEditor(fallbackAnchor, prePanelHeight);
+        }
+      } catch {
+      }
+    }
     if (ok && follows) {
       // the panel keeps its place at the outer end of the editor's column (below it when stacked with a side bar)
       const vertical = placement.direction === "above" || placement.direction === "below";
@@ -1848,50 +1862,354 @@ var Layout = class extends Disposable {
     const isPanelVertical = !isHorizontal(panelPosition);
     const sideBarSiblingToEditor = isPanelVertical || !(panelAlignment === "center" || sideBarPosition === 0 /* LEFT */ && panelAlignment === "right" || sideBarPosition === 1 /* RIGHT */ && panelAlignment === "left");
     const auxiliaryBarSiblingToEditor = isPanelVertical || !(panelAlignment === "center" || sideBarPosition === 1 /* RIGHT */ && panelAlignment === "right" || sideBarPosition === 0 /* LEFT */ && panelAlignment === "left");
-    const preMovePanelWidth = !this.isVisible("workbench.parts.panel" /* PANEL_PART */) ? Sizing2.Invisible(this.workbenchGrid.getViewCachedVisibleSize(this.panelPartView) ?? this.panelPartView.minimumWidth) : this.workbenchGrid.getViewSize(this.panelPartView).width;
-    const preMovePanelHeight = !this.isVisible("workbench.parts.panel" /* PANEL_PART */) ? Sizing2.Invisible(this.workbenchGrid.getViewCachedVisibleSize(this.panelPartView) ?? this.panelPartView.minimumHeight) : this.workbenchGrid.getViewSize(this.panelPartView).height;
-    const preMoveSideBarSize = !this.isVisible("workbench.parts.sidebar" /* SIDEBAR_PART */) ? Sizing2.Invisible(this.workbenchGrid.getViewCachedVisibleSize(this.sideBarPartView) ?? this.sideBarPartView.minimumWidth) : this.workbenchGrid.getViewSize(this.sideBarPartView).width;
-    const preMoveAuxiliaryBarSize = !this.isVisible("workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */) ? Sizing2.Invisible(this.workbenchGrid.getViewCachedVisibleSize(this.auxiliaryBarPartView) ?? this.auxiliaryBarPartView.minimumWidth) : this.workbenchGrid.getViewSize(this.auxiliaryBarPartView).width;
+    const activityBarVisible = this.isVisible("workbench.parts.activitybar" /* ACTIVITYBAR_PART */);
+    const sideBarVisible = this.isVisible("workbench.parts.sidebar" /* SIDEBAR_PART */);
+    const auxiliaryBarVisible = this.isVisible("workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */);
+    const panelVisible = this.isVisible("workbench.parts.panel" /* PANEL_PART */);
+    const realPanelWidth = panelVisible ? this.workbenchGrid.getViewSize(this.panelPartView).width : this.workbenchGrid.getViewCachedVisibleSize(this.panelPartView) ?? this.panelPartView.minimumWidth;
+    const realPanelHeight = panelVisible ? this.workbenchGrid.getViewSize(this.panelPartView).height : this.workbenchGrid.getViewCachedVisibleSize(this.panelPartView) ?? this.panelPartView.minimumHeight;
+    const realSideBarWidth = sideBarVisible ? this.workbenchGrid.getViewSize(this.sideBarPartView).width : this.workbenchGrid.getViewCachedVisibleSize(this.sideBarPartView) ?? this.sideBarPartView.minimumWidth;
+    const realAuxBarWidth = auxiliaryBarVisible ? this.workbenchGrid.getViewSize(this.auxiliaryBarPartView).width : this.workbenchGrid.getViewCachedVisibleSize(this.auxiliaryBarPartView) ?? this.auxiliaryBarPartView.minimumWidth;
+    const realActBarWidth = activityBarVisible ? this.workbenchGrid.getViewSize(this.activityBarPartView).width : this.workbenchGrid.getViewCachedVisibleSize(this.activityBarPartView) ?? this.activityBarPartView.minimumWidth;
+    const preMovePanelWidth = !panelVisible ? Sizing2.Invisible(realPanelWidth) : realPanelWidth;
+    const preMovePanelHeight = !panelVisible ? Sizing2.Invisible(realPanelHeight) : realPanelHeight;
+    const preMoveSideBarSize = !sideBarVisible ? Sizing2.Invisible(realSideBarWidth) : realSideBarWidth;
+    const preMoveAuxiliaryBarSize = !auxiliaryBarVisible ? Sizing2.Invisible(realAuxBarWidth) : realAuxBarWidth;
+    const preMoveActBarSize = !activityBarVisible ? Sizing2.Invisible(realActBarWidth) : realActBarWidth;
     const focusedPart = ["workbench.parts.panel" /* PANEL_PART */, "workbench.parts.sidebar" /* SIDEBAR_PART */, "workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */].find((part) => this.hasFocus(part));
-    if (sideBarPosition === 0 /* LEFT */) {
-      this.workbenchGrid.moveViewTo(this.activityBarPartView, [2, 0]);
-      this.workbenchGrid.moveView(this.sideBarPartView, preMoveSideBarSize, sideBarSiblingToEditor ? this.editorPartView : this.activityBarPartView, sideBarSiblingToEditor ? 2 /* Left */ : 3 /* Right */);
-      if (auxiliaryBarSiblingToEditor) {
-        this.workbenchGrid.moveView(this.auxiliaryBarPartView, preMoveAuxiliaryBarSize, this.editorPartView, 3 /* Right */);
+    if (!isPanelVertical) {
+      // OpenCode peer-panel: dynamic middle-row placement without hardcoded [2,0]/[2,-1] or SplitView.moveView(from,-1) bugs
+      const edLoc0 = this.workbenchGrid.getViewLocation(this.editorPartView);
+      const pLoc0 = this.workbenchGrid.getViewLocation(this.panelPartView);
+      if (pLoc0[0] !== edLoc0[0] || pLoc0.length < 3 || edLoc0.length < 3 || pLoc0[1] !== edLoc0[1]) {
+        this.ocEditorDockGridMove(this.panelPartView, preMovePanelHeight, this.editorPartView, panelPosition === 3 /* TOP */ ? 0 /* Up */ : 1 /* Down */);
+      }
+      const midIdx0 = this.workbenchGrid.getViewLocation(this.panelPartView)[0];
+      const actLoc = this.workbenchGrid.getViewLocation(this.activityBarPartView);
+      if (!(actLoc.length === 2 && actLoc[0] === midIdx0)) {
+        this.workbenchGrid.removeView(this.activityBarPartView);
+        const mNow = this.workbenchGrid.getViewLocation(this.panelPartView)[0];
+        this.workbenchGrid.addViewAt(this.activityBarPartView, preMoveActBarSize, [mNow, sideBarPosition === 0 /* LEFT */ ? 0 : -1]);
+      }
+      const placeCornerBar = (barView, barSizing, siblingToEditor, onLeftSide) => {
+        const bLoc = this.workbenchGrid.getViewLocation(barView);
+        const pLoc = this.workbenchGrid.getViewLocation(this.panelPartView);
+        const eLoc = this.workbenchGrid.getViewLocation(this.editorPartView);
+        if (siblingToEditor) {
+          if (bLoc.length === 4 && eLoc.length === 4 && bLoc[0] === pLoc[0] && bLoc[1] === pLoc[1] && bLoc[2] === eLoc[2] && (onLeftSide ? bLoc[3] < eLoc[3] : bLoc[3] > eLoc[3])) {
+            return;
+          }
+          this.ocEditorDockGridMove(barView, barSizing, this.editorPartView, onLeftSide ? 2 /* Left */ : 3 /* Right */);
+        } else {
+          if (pLoc.length >= 3 && bLoc.length === 2 && bLoc[0] === pLoc[0] && bLoc[1] === (onLeftSide ? pLoc[1] - 1 : pLoc[1] + 1)) {
+            return;
+          }
+          this.workbenchGrid.removeView(barView);
+          const pAfter = this.workbenchGrid.getViewLocation(this.panelPartView);
+          if (pAfter.length >= 3) {
+            this.workbenchGrid.addViewAt(barView, barSizing, [pAfter[0], onLeftSide ? pAfter[1] : pAfter[1] + 1]);
+          } else {
+            this.ocEditorDockGridMove(barView, barSizing, this.panelPartView, onLeftSide ? 2 /* Left */ : 3 /* Right */);
+          }
+        }
+      };
+      if (sideBarPosition === 0 /* LEFT */) {
+        placeCornerBar(this.sideBarPartView, preMoveSideBarSize, sideBarSiblingToEditor, true);
+        placeCornerBar(this.auxiliaryBarPartView, preMoveAuxiliaryBarSize, auxiliaryBarSiblingToEditor, false);
       } else {
-        this.workbenchGrid.moveViewTo(this.auxiliaryBarPartView, [2, -1]);
+        placeCornerBar(this.auxiliaryBarPartView, preMoveAuxiliaryBarSize, auxiliaryBarSiblingToEditor, true);
+        placeCornerBar(this.sideBarPartView, preMoveSideBarSize, sideBarSiblingToEditor, false);
       }
     } else {
-      this.workbenchGrid.moveViewTo(this.activityBarPartView, [2, -1]);
-      this.workbenchGrid.moveView(this.sideBarPartView, preMoveSideBarSize, sideBarSiblingToEditor ? this.editorPartView : this.activityBarPartView, sideBarSiblingToEditor ? 3 /* Right */ : 2 /* Left */);
-      if (auxiliaryBarSiblingToEditor) {
-        this.workbenchGrid.moveView(this.auxiliaryBarPartView, preMoveAuxiliaryBarSize, this.editorPartView, 2 /* Left */);
+      const midIdx = this.workbenchGrid.getViewLocation(this.editorPartView)[0];
+      const actLoc = this.workbenchGrid.getViewLocation(this.activityBarPartView);
+      if (!(actLoc.length === 2 && actLoc[0] === midIdx)) {
+        this.workbenchGrid.removeView(this.activityBarPartView);
+        const mNow = this.workbenchGrid.getViewLocation(this.editorPartView)[0];
+        this.workbenchGrid.addViewAt(this.activityBarPartView, preMoveActBarSize, [mNow, sideBarPosition === 0 /* LEFT */ ? 0 : -1]);
+      }
+      if (sideBarPosition === 0 /* LEFT */) {
+        this.ocEditorDockGridMove(this.sideBarPartView, preMoveSideBarSize, this.editorPartView, 2 /* Left */);
+        this.ocEditorDockGridMove(this.auxiliaryBarPartView, preMoveAuxiliaryBarSize, this.editorPartView, 3 /* Right */);
       } else {
-        this.workbenchGrid.moveViewTo(this.auxiliaryBarPartView, [2, 0]);
+        this.ocEditorDockGridMove(this.sideBarPartView, preMoveSideBarSize, this.editorPartView, 3 /* Right */);
+        this.ocEditorDockGridMove(this.auxiliaryBarPartView, preMoveAuxiliaryBarSize, this.editorPartView, 2 /* Left */);
+      }
+      this.ocEditorDockGridMove(this.panelPartView, preMovePanelWidth, this.editorPartView, panelPosition === 0 /* LEFT */ ? 2 /* Left */ : 3 /* Right */);
+    }
+    if (!activityBarVisible && this.isVisible("workbench.parts.activitybar" /* ACTIVITYBAR_PART */)) {
+      this.workbenchGrid.setViewVisible(this.activityBarPartView, false);
+    }
+    if (!sideBarVisible && this.isVisible("workbench.parts.sidebar" /* SIDEBAR_PART */)) {
+      this.workbenchGrid.setViewVisible(this.sideBarPartView, false);
+    }
+    if (!auxiliaryBarVisible && this.isVisible("workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */)) {
+      this.workbenchGrid.setViewVisible(this.auxiliaryBarPartView, false);
+    }
+    if (!panelVisible && this.isVisible("workbench.parts.panel" /* PANEL_PART */)) {
+      this.workbenchGrid.setViewVisible(this.panelPartView, false);
+    }
+    if (sideBarVisible && typeof realSideBarWidth === "number" && realSideBarWidth > 0) {
+      this.workbenchGrid.resizeView(this.sideBarPartView, {
+        height: this.workbenchGrid.getViewSize(this.sideBarPartView).height,
+        width: realSideBarWidth
+      });
+    }
+    if (auxiliaryBarVisible && typeof realAuxBarWidth === "number" && realAuxBarWidth > 0) {
+      this.workbenchGrid.resizeView(this.auxiliaryBarPartView, {
+        height: this.workbenchGrid.getViewSize(this.auxiliaryBarPartView).height,
+        width: realAuxBarWidth
+      });
+    }
+    if (panelVisible) {
+      if (isPanelVertical && typeof realPanelWidth === "number" && realPanelWidth > 0) {
+        this.workbenchGrid.resizeView(this.panelPartView, {
+          height: this.workbenchGrid.getViewSize(this.panelPartView).height,
+          width: realPanelWidth
+        });
+      } else if (!isPanelVertical && typeof realPanelHeight === "number" && realPanelHeight > 0) {
+        this.workbenchGrid.resizeView(this.panelPartView, {
+          height: realPanelHeight,
+          width: this.workbenchGrid.getViewSize(this.panelPartView).width
+        });
       }
     }
     if (focusedPart) {
       this.focusPart(focusedPart);
     }
-    if (isPanelVertical) {
-      this.workbenchGrid.moveView(this.panelPartView, preMovePanelWidth, this.editorPartView, panelPosition === 0 /* LEFT */ ? 2 /* Left */ : 3 /* Right */);
-      this.workbenchGrid.resizeView(this.panelPartView, {
-        height: preMovePanelHeight,
-        width: preMovePanelWidth
-      });
+  }
+  ocComposePanelAlignment(leftPanelOwns, rightPanelOwns) {
+    return leftPanelOwns && rightPanelOwns ? "justify" : leftPanelOwns ? "left" : rightPanelOwns ? "right" : "center";
+  }
+  ocHitPanelCornerSeam(clientX, clientY, target) {
+    const panelPos = this.getPanelPosition();
+    if (!isHorizontal(panelPos) || !this.isVisible("workbench.parts.panel" /* PANEL_PART */) || this.isPanelMaximized() || this.isZenModeActive()) {
+      return null;
     }
-    if (this.isVisible("workbench.parts.sidebar" /* SIDEBAR_PART */)) {
-      this.workbenchGrid.resizeView(this.sideBarPartView, {
-        height: this.workbenchGrid.getViewSize(this.sideBarPartView).height,
-        width: preMoveSideBarSize
-      });
+    const doc = mainWindow.document;
+    if (doc.body?.classList?.contains("oc-dnd-dragging")) {
+      return null;
     }
-    if (this.isVisible("workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */)) {
-      this.workbenchGrid.resizeView(this.auxiliaryBarPartView, {
-        height: this.workbenchGrid.getViewSize(this.auxiliaryBarPartView).height,
-        width: preMoveAuxiliaryBarSize
-      });
+    const isSashTarget = !!target?.classList?.contains?.("monaco-sash");
+    if (!isSashTarget && target?.closest?.(".action-item, button, .monaco-button, input, textarea, select, a, .tab, .monaco-scrollbar .slider")) {
+      return null;
     }
+    const pEl = this.getPart("workbench.parts.panel" /* PANEL_PART */)?.getContainer?.();
+    if (!pEl) {
+      return null;
+    }
+    const pRect = pEl.getBoundingClientRect();
+    if (pRect.width < 60 || pRect.height < 48) {
+      return null;
+    }
+    const sidePos = this.getSideBarPosition();
+    const leftPartId = sidePos === 0 /* LEFT */ ? "workbench.parts.sidebar" /* SIDEBAR_PART */ : "workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */;
+    const rightPartId = sidePos === 0 /* LEFT */ ? "workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */ : "workbench.parts.sidebar" /* SIDEBAR_PART */;
+    const lEl = this.isVisible(leftPartId) ? this.getPart(leftPartId)?.getContainer?.() : null;
+    const rEl = this.isVisible(rightPartId) ? this.getPart(rightPartId)?.getContainer?.() : null;
+    const lRect = lEl ? lEl.getBoundingClientRect() : null;
+    const rRect = rEl ? rEl.getBoundingClientRect() : null;
+    const align = this.getPanelAlignment();
+    const leftPanelOwns = align === "left" || align === "justify";
+    const rightPanelOwns = align === "right" || align === "justify";
+    const HIT = 5;
+    const isBottom = panelPos === 2 /* BOTTOM */;
+    const yInPanel = isBottom ? clientY >= pRect.top + 5 && clientY <= pRect.bottom : clientY >= pRect.top && clientY <= pRect.bottom - 5;
+    const hSeamY = isBottom ? pRect.top : pRect.bottom;
+    const vDir = isBottom ? 1 : -1;
+    if (rRect && rRect.width >= 40 && rRect.height >= 40) {
+      const threshX = Math.round(Math.min(72, Math.max(38, rRect.width * 0.2)));
+      const threshY = Math.round(Math.min(68, Math.max(36, pRect.height * 0.24)));
+      const cornerRect = [rRect.left, pRect.top, rRect.width, pRect.height];
+      if (!rightPanelOwns && Math.abs(pRect.right - rRect.left) <= 10) {
+        const seamX = (pRect.right + rRect.left) / 2;
+        if (yInPanel && Math.abs(clientX - seamX) <= HIT) {
+          return { corner: "right", targetOwner: "panel", axis: "x", dir: 1, cursor: "ew-resize", seamRect: [Math.round(seamX - 2), Math.round(pRect.top), 4, Math.round(pRect.height)], cornerRect, threshold: threshX };
+        }
+      } else if (rightPanelOwns) {
+        if (Math.abs(clientY - hSeamY) <= HIT && clientX >= rRect.left + 5 && clientX <= rRect.right) {
+          return { corner: "right", targetOwner: "side", axis: "y", dir: vDir, cursor: "ns-resize", seamRect: [Math.round(rRect.left), Math.round(hSeamY - 2), Math.round(rRect.width), 4], cornerRect, threshold: threshY };
+        }
+        if (yInPanel && clientX >= pRect.right - 6 && clientX <= pRect.right + 2) {
+          return { corner: "right", targetOwner: "side", axis: "x", dir: -1, cursor: "ew-resize", seamRect: [Math.round(pRect.right - 3), Math.round(pRect.top), 3, Math.round(pRect.height)], cornerRect, threshold: threshX };
+        }
+      }
+    }
+    if (lRect && lRect.width >= 40 && lRect.height >= 40) {
+      const threshX = Math.round(Math.min(72, Math.max(38, lRect.width * 0.2)));
+      const threshY = Math.round(Math.min(68, Math.max(36, pRect.height * 0.24)));
+      const cornerRect = [lRect.left, pRect.top, lRect.width, pRect.height];
+      if (!leftPanelOwns && Math.abs(pRect.left - lRect.right) <= 10) {
+        const seamX = (pRect.left + lRect.right) / 2;
+        if (yInPanel && Math.abs(clientX - seamX) <= HIT) {
+          return { corner: "left", targetOwner: "panel", axis: "x", dir: -1, cursor: "ew-resize", seamRect: [Math.round(seamX - 2), Math.round(pRect.top), 4, Math.round(pRect.height)], cornerRect, threshold: threshX };
+        }
+      } else if (leftPanelOwns) {
+        if (Math.abs(clientY - hSeamY) <= HIT && clientX >= lRect.left && clientX <= lRect.right - 5) {
+          return { corner: "left", targetOwner: "side", axis: "y", dir: vDir, cursor: "ns-resize", seamRect: [Math.round(lRect.left), Math.round(hSeamY - 2), Math.round(lRect.width), 4], cornerRect, threshold: threshY };
+        }
+        if (yInPanel && clientX >= pRect.left - 2 && clientX <= pRect.left + 6) {
+          return { corner: "left", targetOwner: "side", axis: "x", dir: 1, cursor: "ew-resize", seamRect: [Math.round(pRect.left), Math.round(pRect.top), 3, Math.round(pRect.height)], cornerRect, threshold: threshX };
+        }
+      }
+    }
+    return null;
+  }
+  ocInitPanelCornerPriorityDrag() {
+    if (this._ocCornerPrioInited) {
+      return;
+    }
+    this._ocCornerPrioInited = true;
+    const doc = mainWindow.document;
+    if (!doc.getElementById("oc-panel-corner-prio-style")) {
+      const st = doc.createElement("style");
+      st.id = "oc-panel-corner-prio-style";
+      st.textContent = [
+        ".monaco-workbench.oc-corner-seam-hover > .monaco-grid-view .monaco-sash.hover:before { background: transparent !important; }",
+        ".monaco-workbench.oc-corner-prio-dragging, .monaco-workbench.oc-corner-prio-dragging * { user-select: none !important; }",
+        ".oc-corner-seam-line { position: fixed; pointer-events: none; z-index: 2590; background: var(--vscode-sash-hoverBorder, #007fd4); opacity: 0; transition: opacity 90ms ease; }",
+        ".oc-corner-seam-line.visible { opacity: 1; }",
+        ".oc-corner-prio-preview { position: fixed; pointer-events: none; z-index: 2589; display: none; box-sizing: border-box; border: 1px dashed var(--vscode-focusBorder, #007fd4); background: var(--vscode-focusBorder, #007fd4); border-radius: 2px; }"
+      ].join("\n");
+      doc.head.appendChild(st);
+    }
+    const seamEl = doc.createElement("div");
+    seamEl.className = "oc-corner-seam-line";
+    const previewEl = doc.createElement("div");
+    previewEl.className = "oc-corner-prio-preview";
+    doc.body.appendChild(seamEl);
+    doc.body.appendChild(previewEl);
+    let dragSession = null;
+    const clearHover = () => {
+      seamEl.classList.remove("visible");
+      this.mainContainer.classList.remove("oc-corner-seam-hover");
+      if (!dragSession) {
+        this.mainContainer.style.cursor = "";
+      }
+    };
+    const placeBox = (el, r) => {
+      el.style.left = r[0] + "px";
+      el.style.top = r[1] + "px";
+      el.style.width = Math.max(0, r[2]) + "px";
+      el.style.height = Math.max(0, r[3]) + "px";
+    };
+    const onHoverMove = (e) => {
+      if (dragSession || e.buttons !== 0) {
+        return;
+      }
+      const hit = this.ocHitPanelCornerSeam(e.clientX, e.clientY, e.target);
+      if (!hit) {
+        clearHover();
+        return;
+      }
+      placeBox(seamEl, hit.seamRect);
+      seamEl.classList.add("visible");
+      this.mainContainer.classList.add("oc-corner-seam-hover");
+      this.mainContainer.style.cursor = hit.cursor;
+    };
+    const endDrag = (cancel) => {
+      if (!dragSession) {
+        return;
+      }
+      const s = dragSession;
+      dragSession = null;
+      mainWindow.removeEventListener("mousemove", s.onMove, true);
+      mainWindow.removeEventListener("mouseup", s.onUp, true);
+      mainWindow.removeEventListener("keydown", s.onKey, true);
+      mainWindow.removeEventListener("blur", s.onBlur);
+      previewEl.style.display = "none";
+      seamEl.classList.remove("visible");
+      this.mainContainer.classList.remove("oc-corner-prio-dragging", "oc-corner-seam-hover");
+      this.mainContainer.style.cursor = "";
+      if (cancel && s.applied && this.getPanelAlignment() !== s.origAlign) {
+        this.setPanelAlignment(s.origAlign);
+        this.stateModel.save(false, true);
+      }
+    };
+    const onMouseDown = (e) => {
+      if (e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || dragSession) {
+        return;
+      }
+      const hit = this.ocHitPanelCornerSeam(e.clientX, e.clientY, e.target);
+      if (!hit) {
+        return;
+      }
+      const origAlign = this.getPanelAlignment();
+      const origLeft = origAlign === "left" || origAlign === "justify";
+      const origRight = origAlign === "right" || origAlign === "justify";
+      const nextLeft = hit.corner === "left" ? hit.targetOwner === "panel" : origLeft;
+      const nextRight = hit.corner === "right" ? hit.targetOwner === "panel" : origRight;
+      const nextAlign = this.ocComposePanelAlignment(nextLeft, nextRight);
+      if (nextAlign === origAlign) {
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.mainContainer.classList.add("oc-corner-prio-dragging", "oc-corner-seam-hover");
+      this.mainContainer.style.cursor = hit.cursor;
+      placeBox(seamEl, hit.seamRect);
+      seamEl.classList.add("visible");
+      const s = {
+        hit,
+        startX: e.clientX,
+        startY: e.clientY,
+        origAlign,
+        nextAlign,
+        applied: false,
+        onMove: (ev) => {
+          const delta = (hit.axis === "x" ? ev.clientX - s.startX : ev.clientY - s.startY) * hit.dir;
+          if (!s.applied) {
+            if (delta >= hit.threshold) {
+              s.applied = true;
+              previewEl.style.display = "none";
+              seamEl.classList.remove("visible");
+              this.setPanelAlignment(s.nextAlign);
+              this.stateModel.save(false, true);
+            } else if (delta > 6) {
+              placeBox(previewEl, hit.cornerRect);
+              previewEl.style.display = "block";
+              previewEl.style.opacity = String((0.08 + 0.18 * Math.min(1, delta / hit.threshold)).toFixed(3));
+            } else {
+              previewEl.style.display = "none";
+            }
+          } else if (delta <= Math.max(8, Math.round(hit.threshold * 0.28))) {
+            s.applied = false;
+            this.setPanelAlignment(s.origAlign);
+            this.stateModel.save(false, true);
+            placeBox(seamEl, hit.seamRect);
+            seamEl.classList.add("visible");
+          }
+        },
+        onUp: (ev) => {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          endDrag(false);
+        },
+        onKey: (ev) => {
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            endDrag(true);
+          }
+        },
+        onBlur: () => endDrag(false)
+      };
+      dragSession = s;
+      mainWindow.addEventListener("mousemove", s.onMove, true);
+      mainWindow.addEventListener("mouseup", s.onUp, true);
+      mainWindow.addEventListener("keydown", s.onKey, true);
+      mainWindow.addEventListener("blur", s.onBlur);
+    };
+    this.mainContainer.addEventListener("mousemove", onHoverMove, { passive: true });
+    this.mainContainer.addEventListener("mouseleave", clearHover, { passive: true });
+    this.mainContainer.addEventListener("mousedown", onMouseDown, true);
+    this._register(toDisposable(() => {
+      endDrag(false);
+      this.mainContainer.removeEventListener("mousemove", onHoverMove);
+      this.mainContainer.removeEventListener("mouseleave", clearHover);
+      this.mainContainer.removeEventListener("mousedown", onMouseDown, true);
+      seamEl.remove();
+      previewEl.remove();
+    }));
   }
   setPanelAlignment(alignment) {
     if (!isHorizontal(this.getPanelPosition())) {
@@ -1902,6 +2220,9 @@ var Layout = class extends Disposable {
     }
     this.setAuxiliaryBarMaximized(false);
     const oldAlignmentValue = this.getPanelAlignment();
+    if (oldAlignmentValue === alignment) {
+      return;
+    }
     this.stateModel.setRuntimeValue(LayoutStateKeys.PANEL_ALIGNMENT, alignment);
     this.mainContainer.classList.remove(`panel-alignment-${oldAlignmentValue}`);
     this.mainContainer.classList.add(`panel-alignment-${alignment}`);

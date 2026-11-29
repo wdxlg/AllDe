@@ -3770,7 +3770,6 @@ function ocAe5RestoreHeight(ls, h) {
     try {
       if (ls.getPanelPosition?.() !== 2 && ls.getPanelPosition?.() !== 3) return;
       if (ls.isVisible?.("workbench.parts.panel") === false) return;
-      if ((ls.getPanelAlignment?.() ?? "center") !== "justify") return;
       const cur = ls.getSize?.("workbench.parts.panel");
       if (cur && Math.abs(cur.height - h) > 2) ls.setSize("workbench.parts.panel", { width: cur.width, height: h });
     } catch {
