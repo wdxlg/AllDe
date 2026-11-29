@@ -3327,7 +3327,9 @@ function ocDockResolveTarget(guide, e, hit, wb) {
   // ae-fix9: 窗口工作区在一次拖动中不变，拖动开始后只量一次
   const a = guide.ocAe9WA ??= ocAe2WorkArea(wb);
   {
-    const te = ocDockEdgeTarget(guide, a, x, y, !!hit.closest(OC_AE8_STRIP_SEL));
+    // 侧栏/面板里分区的标题行（如资源管理器底部收起的「大纲」「时间线」）贴着窗口底边：外沿只留 8px，
+    // 其余仍判定为插进这些分区之间（以前 32px 外沿盖住它们，只能「新开一行」，界面一缩又落到「停靠到侧栏」）
+    const te = ocDockEdgeTarget(guide, a, x, y, !!hit.closest(OC_AE8_STRIP_SEL) || ocDockPointInPaneHeader(guide, hit, wb, x, y));
     if (te !== false) return te;
   }
   // 2. 外沿格子（图标排/标题行 = 和侧栏图标排同一个插入判定；其余部分 = 放进格子）
@@ -8038,6 +8040,18 @@ function ocDockCompassHighlight(guide, zone) {
   guide.ocCompassZone = zone;
   for (const tile of guide.compass?.children ?? []) tile.classList.toggle("active", !!zone && tile.dataset.zone === zone);
 }
+var OC_DOCK_PANE_HDR_SEL = ".part.sidebar .monaco-pane-view .pane > .pane-header, .part.panel .monaco-pane-view .pane > .pane-header, .part.auxiliarybar .monaco-pane-view .pane > .pane-header";
+// 鼠标是否在某个分区标题行上：按命中元素判断，外加拖动开始后第一次量到的标题行位置（外沿预览把界面缩小后命中会变，用原位置判断，避免来回跳）
+function ocDockPointInPaneHeader(guide, hit, wb, x, y) {
+  if (hit?.closest?.(OC_DOCK_PANE_HDR_SEL)) return true;
+  if (!guide.ocPaneHdrSnap && !guide.ocSplitState) {
+    guide.ocPaneHdrSnap = [...(wb?.querySelectorAll?.(OC_DOCK_PANE_HDR_SEL) ?? [])].filter(ocAe2Visible).map((h) => {
+      const r = h.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height];
+    });
+  }
+  return !!guide.ocPaneHdrSnap?.some((r) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] - 2 && y <= r[1] + r[3] + 2);
+}
 function ocDockCompassTarget(guide, zone, wb) {
   if (zone === "float") return ocDockCompassFloatTarget(guide);
   const a = guide.ocAe9WA ??= ocAe2WorkArea(wb ?? guide.compassWb);
@@ -8348,6 +8362,7 @@ function ocPaneBaseRect(guide, paneEl) {
 }
 function ocResetLiveDragSession(guide) {
   guide.ocDragOrigin = void 0;
+  guide.ocPaneHdrSnap = void 0;
   guide.ocPaneGrab = void 0;
   guide.ocDragMeta = void 0;
   guide.ocStripCache = /* @__PURE__ */ new Map();
