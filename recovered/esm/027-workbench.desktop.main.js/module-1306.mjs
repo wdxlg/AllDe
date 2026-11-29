@@ -118,7 +118,7 @@ var MainThreadWebviewPanels = class extends Disposable {
   }
   $createWebviewPanel(extensionData, handle2, viewType, initData, showOptions) {
     // OpenCode: 自家设置窗口以模态窗口显示（叠在当前界面上，不切换编辑器页面）
-    const targetGroup = /^opencode\.(tools|commands|attachContext|providers|skills|plugins)$/.test(viewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
+    const targetGroup = /^opencode\.(tools|commands|attachContext|providers|skills|plugins|themes)$/.test(viewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
     const mainThreadShowOptions = showOptions ? {
       preserveFocus: !!showOptions.preserveFocus,
       group: targetGroup
@@ -160,7 +160,8 @@ var MainThreadWebviewPanels = class extends Disposable {
     if (!webview || webview.isDisposed()) {
       return;
     }
-    const targetGroup = this.getTargetGroupFromShowOptions(showOptions);
+    const extViewType = this.webviewPanelViewType.toExternal(webview.viewType) ?? "";
+    const targetGroup = /^opencode\.(tools|commands|attachContext|providers|skills|plugins|themes)$/.test(extViewType) ? -4 /* MODAL_GROUP */ : this.getTargetGroupFromShowOptions(showOptions);
     this._webviewWorkbenchService.revealWebview(webview, targetGroup, !!showOptions.preserveFocus);
   }
   getTargetGroupFromShowOptions(showOptions) {

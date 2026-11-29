@@ -85,9 +85,45 @@ function ocRegisterFloatBall(context, output2) {
     };
   };
   const themeKind = () => { try { return vscode.window.activeColorTheme?.kind ?? 2; } catch { return 2; } };
+  const activeThemeColors = () => {
+    try {
+      const cfg = vscode.workspace.getConfiguration("workbench");
+      const name = String(cfg.get("colorTheme") || "Dark 2026");
+      for (const ext of vscode.extensions.all) {
+        const list = ext.packageJSON?.contributes?.themes;
+        if (!Array.isArray(list)) continue;
+        const hit = list.find((t) => t && (t.id === name || t.label === name));
+        if (hit && typeof hit.path === "string") {
+          const fp = path.join(ext.extensionPath, hit.path);
+          const raw = fs.readFileSync(fp, "utf8").replace(/\/\*[\s\S]*?\*\/|(^|[^:\\])\/\/.*$/gm, "$1").replace(/,\s*([}\]])/g, "$1");
+          const c = JSON.parse(raw)?.colors || {};
+          const custom = cfg.get("colorCustomizations") || {};
+          const scoped = custom["[" + name + "]"] || {};
+          const get = (k) => scoped[k] || custom[k] || c[k] || "";
+          return {
+            page: get("editor.background") || get("sideBar.background"),
+            bg: get("sideBar.background") || get("editorWidget.background") || get("editor.background"),
+            fg: get("foreground") || get("editor.foreground"),
+            mu: get("descriptionForeground"),
+            bd: get("widget.border") || get("panel.border") || get("sideBar.border"),
+            hv: get("list.hoverBackground") || get("toolbar.hoverBackground"),
+            ac: get("button.background") || get("focusBorder") || get("textLink.foreground"),
+            acFg: get("button.foreground"),
+            inp: get("input.background") || get("agentsChatInput.background"),
+            inpBd: get("input.border") || get("agentsChatInput.border"),
+            menu: get("menu.background") || get("editorWidget.background"),
+            code: get("textCodeBlock.background"),
+            link: get("textLink.foreground"),
+            req: get("chat.requestBubbleBackground")
+          };
+        }
+      }
+    } catch {}
+    return null;
+  };
   const writeConfig = () => {
     const s = settings();
-    writeJson(F.config, { enabled: s.enabled, showOnStartup: s.showOnStartup, hotkey: s.hotkey, opacity: s.opacity, panelOpacity: s.panelOpacity, ballSize: s.ballSize, panelWidth: s.panelWidth, panelHeight: s.panelHeight, themeKind: themeKind() });
+    writeJson(F.config, { enabled: s.enabled, showOnStartup: s.showOnStartup, hotkey: s.hotkey, opacity: s.opacity, panelOpacity: s.panelOpacity, ballSize: s.ballSize, panelWidth: s.panelWidth, panelHeight: s.panelHeight, themeKind: themeKind(), themeColors: activeThemeColors() });
   };
   const checkHotkey = () => {
     const s = settings(), st = readJson(F.status);
@@ -183,7 +219,7 @@ function ocRegisterFloatBall(context, output2) {
       if (!models) { try { models = (await vscode.lm.selectChatModels({})).map((m) => ({ identifier: `${m.vendor}/${m.id}`, vendor: m.vendor, id: m.id, name: m.name, family: m.family, vision: null })); } catch { models = []; } }
       return sendJson(res, 200, {
         settings: { show: s.show, quickPrompts: s.quickPrompts, defaultWorkspace: s.defaultWorkspace, hotkey: s.hotkey },
-        themeKind: themeKind(),
+        themeKind: themeKind(), themeColors: activeThemeColors(),
         models, model: String(st?.model || ""), modes: Array.isArray(st?.modes) ? st.modes : [], mode: String(st?.mode || ""), effort: st?.effort || null,
         permission, workspace, workbenchError: st?.error || ""
       });

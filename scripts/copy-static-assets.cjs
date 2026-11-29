@@ -5,7 +5,7 @@ if(!fs.existsSync(target+'/RECOVERY-OUTPUT.json'))throw Error('Run build-recover
 const manifest=JSON.parse(fs.readFileSync(root+'/reports/static-assets.json'));
 const extraFile=root+'/recovered/workbench-assets.json';const extras=fs.existsSync(extraFile)?JSON.parse(fs.readFileSync(extraFile)):{static:[],scripts:[]};
 if(!Array.isArray(extras.static)||!Array.isArray(extras.scripts))throw Error('Invalid maintained asset manifest');
-for(const rel of extras.static){if(typeof rel!=='string'||rel.includes('..')||rel.includes('\\')||!(rel.startsWith('resources/app/extensions/opencode/media/task-workbench/')||rel.startsWith('resources/app/extensions/opencode/media/floatball/'))||/\.(?:c|m)?js$/i.test(rel))throw Error('Invalid maintained static asset');if(!manifest.files.some(f=>f.path===rel))manifest.files.push({path:rel});}
+for(const rel of extras.static){if(typeof rel!=='string'||rel.includes('..')||rel.includes('\\')||!(rel.startsWith('resources/app/extensions/opencode/media/task-workbench/')||rel.startsWith('resources/app/extensions/opencode/media/floatball/')||rel.startsWith('resources/app/extensions/opencode/themes/'))||/\.(?:c|m)?js$/i.test(rel))throw Error('Invalid maintained static asset');if(!manifest.files.some(f=>f.path===rel))manifest.files.push({path:rel});}
 // Bundled tunnel-proxy core (mihomo): ship every file in assets/.../opencode/proxy-core; the binary must match its pinned ARTIFACT.json hash.
 {const rel='resources/app/extensions/opencode/proxy-core',dir=path.resolve(root,'assets',rel);
  if(fs.existsSync(dir)){

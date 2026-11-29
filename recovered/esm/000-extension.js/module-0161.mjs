@@ -2375,13 +2375,13 @@ function manageOpenCodeMarket(context, tab, opts) {
           await vscode10.commands.executeCommand("workbench.extensions.installExtension", String(it.id));
           await postExt(true);
           done("已安装 " + it.name + (msg.tab === "theme" ? "，可以直接切换主题" : ""));
-          if (msg.tab === "theme") vscode10.commands.executeCommand("workbench.action.selectTheme").then(void 0, () => {});
+          if (msg.tab === "theme") vscode10.commands.executeCommand("opencode.manageThemes").then(void 0, () => {});
         });
         return;
       }
       if (msg.type === "openUrl" && /^https:\/\//.test(String(msg.url))) return vscode10.env.openExternal(vscode10.Uri.parse(String(msg.url)));
       if (msg.type === "openExt") return vscode10.commands.executeCommand("extension.open", String(msg.id));
-      if (msg.type === "selectTheme") return vscode10.commands.executeCommand("workbench.action.selectTheme");
+      if (msg.type === "selectTheme") return vscode10.commands.executeCommand("opencode.manageThemes");
       if (msg.type === "selectIconTheme") return vscode10.commands.executeCommand("workbench.action.selectIconTheme");
       if (msg.type === "mcpJson") return vscode10.window.showTextDocument(vscode10.Uri.file(mcpFile)).then(void 0, () => vscode10.commands.executeCommand("workbench.mcp.openUserMcpJson"));
       if (msg.type === "tools") return vscode10.commands.executeCommand("opencode.manageTools");
@@ -2742,4 +2742,629 @@ rd();vs.postMessage({type:"ready"});`);
 OC_UI_CSS += ":is(button,.chip,.tag,a):is(:hover,:focus-visible,:active),:is(input,select,textarea):focus{transition:background-color .1s cubic-bezier(.2,0,0,1),border-color .1s cubic-bezier(.2,0,0,1),color .1s cubic-bezier(.2,0,0,1),opacity .1s cubic-bezier(.2,0,0,1)}button:not(:disabled):active{transform:translateY(.5px)}:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:1px}details[open]>:not(summary){animation:oc-fade .2s cubic-bezier(.2,0,0,1) both}@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;transition-duration:.001ms!important}}";
 // oc-unified-ui-v2: 矢量图标 + 样式
 OC_UI_CSS += ".oc-vi{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;vertical-align:-2px;flex:none}.oc-vi svg{width:100%;height:100%;display:block}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background);border-radius:0}::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground)}button:disabled{opacity:.5;cursor:default}p,.hint,code{overflow-wrap:anywhere}";
-export { getOpenCodeModelConfig, configureOpenCodeModel, setOpenCodeApiKey, manageOpenCodeProviders, manageOpenCodeTools, manageOpenCodeCommands, manageOpenCodeSkills, manageOpenCodePlugins, manageOpenCodeMarket, manageOpenCodeMemory, openCodeAttachContext, initOpenCodeToolFilter, vscode10, API_KEY_SECRET };
+
+// OpenCode theme-selector-v1: 外观与主题配置窗口（opencode.manageThemes / opencode.themes）
+// 移植 Arena模型助手 8 套经典配色 + Facet 31 套日间/夜间精选配色（含彩色侧栏 chrome 预设），并整合本机全部颜色主题、自动跟随系统深浅色、文件/界面图标主题与自定义强调色。
+OC_ICONS.palette = '<svg viewBox="0 0 16 16"><path d="M8 1.5a6.5 6.5 0 1 0 0 13c.9 0 1.6-.7 1.6-1.5 0-.4-.15-.75-.4-1.05-.24-.28-.38-.62-.38-.98 0-.83.68-1.5 1.52-1.5H11.5a3 3 0 0 0 3-3C14.5 3.85 11.6 1.5 8 1.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><circle cx="5.1" cy="6.2" r=".95" fill="currentColor"/><circle cx="7.5" cy="4.4" r=".95" fill="currentColor"/><circle cx="10.3" cy="5.3" r=".95" fill="currentColor"/><circle cx="4.8" cy="9.3" r=".95" fill="currentColor"/></svg>';
+OC_UI_CSS += `.thm-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.thm-cur{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px;border:1px solid var(--bd);border-radius:8px;background:var(--bg2)}
+.thm-cur-main{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.thm-cur-dots{display:flex;align-items:center;gap:4px;flex:none}
+.thm-cur-dots i{display:block;width:14px;height:14px;border-radius:4px;box-shadow:0 0 0 1px rgba(128,128,128,.32)}
+.thm-cur-info{min-width:0}
+.thm-cur-title{font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.thm-cur-sub{font-size:12px;color:var(--vscode-descriptionForeground);margin-top:2px}
+.thm-cur-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.thm-auto{display:flex;flex-direction:column;gap:10px;padding:12px 16px;margin-bottom:14px;border:1px solid var(--bd);border-radius:8px;background:var(--bg2)}
+.thm-auto-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.thm-auto-sel{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;padding-top:8px;border-top:1px solid var(--bd)}
+.thm-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.thm-field label{font-size:12px;color:var(--vscode-descriptionForeground);margin:0}
+.thm-field select{width:100%;height:30px}
+.thm-grp{margin:16px 0 8px;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--vscode-descriptionForeground);letter-spacing:.02em}
+.thm-grp:first-child{margin-top:4px}
+.thm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(218px,1fr));gap:12px;margin-bottom:8px}
+.thm-card{position:relative;display:flex;flex-direction:column;gap:9px;text-align:left;padding:11px;border:1px solid var(--bd);border-radius:10px;background:var(--bg2);color:var(--vscode-foreground);cursor:pointer;min-height:142px;height:auto;white-space:normal;transition:border-color .14s,background-color .14s,transform .14s,box-shadow .14s}
+.thm-card:hover{border-color:var(--vscode-focusBorder);background:var(--hv);transform:translateY(-1px);box-shadow:0 6px 16px -10px var(--vscode-widget-shadow,rgba(0,0,0,.35))}
+.thm-card.on{border:2px solid var(--vscode-button-background,var(--vscode-focusBorder));padding:10px;background:color-mix(in srgb,var(--vscode-button-background,var(--vscode-focusBorder)) 11%,var(--bg2))}
+.thm-mock{display:flex;flex-direction:column;height:74px;border-radius:7px;overflow:hidden;border:1px solid rgba(128,128,128,.26);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.05);flex:none}
+.thm-mock-tb{height:13px;display:flex;align-items:center;gap:4px;padding:0 7px;border-bottom:1px solid rgba(128,128,128,.18)}
+.thm-mock-tb i{width:5px;height:5px;border-radius:50%;opacity:.75}
+.thm-mock-tb span{margin-left:auto;width:28px;height:4px;border-radius:2px;opacity:.45}
+.thm-mock-bd{flex:1;display:flex;min-height:0}
+.thm-mock-sb{width:28%;padding:6px 5px;display:flex;flex-direction:column;gap:4px;border-right:1px solid rgba(128,128,128,.18)}
+.thm-mock-sb i{display:block;height:4px;border-radius:2px;opacity:.62}
+.thm-mock-sb i.a{opacity:.95;width:82%}
+.thm-mock-sb i.b{width:64%}
+.thm-mock-sb i.c{width:74%}
+.thm-mock-ed{flex:1;padding:6px 8px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.thm-mock-code{display:flex;flex-direction:column;gap:3.5px}
+.thm-mock-ln{display:flex;gap:4px;align-items:center}
+.thm-mock-ln i{display:block;height:4px;border-radius:2px}
+.thm-mock-ft{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.thm-mock-sw{display:flex;gap:3px}
+.thm-mock-sw i{display:block;width:10px;height:10px;border-radius:3px;box-shadow:0 0 0 1px rgba(128,128,128,.3)}
+.thm-mock-btn{height:11px;padding:0 6px;border-radius:3px;font-size:8.5px;line-height:11px;font-weight:700}
+.thm-meta{display:flex;align-items:center;gap:6px;padding-right:20px;min-width:0}
+.thm-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thm-badge{font-size:10.5px;line-height:15px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--vscode-foreground) 9%,transparent);color:var(--vscode-descriptionForeground);flex:none}
+.thm-badge.chrome{background:color-mix(in srgb,var(--vscode-button-background,var(--vscode-focusBorder)) 18%,transparent);color:var(--vscode-foreground)}
+.thm-desc{font-size:11.5px;color:var(--vscode-descriptionForeground);line-height:1.4;margin-top:-4px;padding-right:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.thm-ck{position:absolute;right:11px;bottom:10px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--vscode-button-background,var(--vscode-focusBorder));color:var(--vscode-button-foreground,#fff);opacity:0;transform:scale(.8);transition:opacity .14s,transform .14s}
+.thm-card.on .thm-ck{opacity:1;transform:scale(1)}
+.thm-card-acts{display:flex;gap:4px;margin-top:auto;padding-top:2px}
+.thm-card-acts button{min-height:20px;height:20px;padding:0 7px;font-size:11px;border-radius:4px}
+.thm-sec-card{border:1px solid var(--bd);border-radius:8px;background:var(--bg2);padding:14px 16px;margin-bottom:14px;display:flex;flex-direction:column;gap:12px}
+.thm-sec-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.thm-sec-t{font-weight:600;font-size:13.5px}
+.thm-swatches{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.thm-sw-btn{height:28px;padding:0 11px;border-radius:6px;border:1px solid rgba(128,128,128,.3);font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.thm-sw-btn.on{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
+.thm-clr-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.thm-clr-pick{width:36px;height:30px;padding:2px;border:1px solid var(--bd);border-radius:6px;background:var(--vscode-input-background);cursor:pointer}`;
+
+var OC_THEME_PRESETS = {"Arena · 经典浅色":{"slug":"arena-light","order":1,"shortName":"经典浅色","group":"Arena","hasChrome":false,"desc":"清爽纯白工作区 · 经典皇家蓝强调色"},"Arena · 经典深色":{"slug":"arena-dark","order":2,"shortName":"经典深色","group":"Arena","hasChrome":false,"desc":"深邃石墨灰工作区 · 明亮钴蓝强调色"},"Arena · One Dark Pro":{"slug":"arena-onedark","order":3,"shortName":"One Dark Pro","group":"Arena","hasChrome":false,"desc":"Atom 经典柔和暗色 · 冰蓝与紫罗兰语法高亮"},"Arena · Dracula":{"slug":"arena-dracula","order":4,"shortName":"Dracula","group":"Arena","hasChrome":false,"desc":"高辨识度暗紫底色 · 青绿粉亮色点缀"},"Arena · GitHub Dark":{"slug":"arena-github","order":5,"shortName":"GitHub Dark","group":"Arena","hasChrome":false,"desc":"GitHub 官方夜色 · 高对比清晰层次"},"Arena · Monokai Pro":{"slug":"arena-monokai","order":6,"shortName":"Monokai Pro","group":"Arena","hasChrome":false,"desc":"暖炭灰底 · 经典霓虹青黄粉语法配色"},"Arena · Nord":{"slug":"arena-nord","order":7,"shortName":"Nord","group":"Arena","hasChrome":false,"desc":"北极冰川蓝灰 · 低饱和柔和护眼暗色"},"Arena · Solarized Light（护眼浅色）":{"slug":"arena-solarlight","order":8,"shortName":"Solarized Light（护眼浅色）","group":"Arena","hasChrome":false,"desc":"经典暖羊皮纸护眼浅色 · 青蓝温和对比"},"Facet · 靛青石板（日间）":{"slug":"facet-day-indigo","order":9,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":false,"desc":"冷调石板灰 · 靛蓝"},"Facet · 墨石单色（日间）":{"slug":"facet-day-mono","order":10,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":false,"desc":"黑白灰 · 克制"},"Facet · 暖岩铜棕（日间）":{"slug":"facet-day-copper","order":11,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":false,"desc":"暖米灰 · 铜棕"},"Facet · 苔绿精修（日间）":{"slug":"facet-day-moss","order":12,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":false,"desc":"灰绿 · 沉稳"},"Facet · 茄紫（日间）":{"slug":"facet-day-aubergine","order":13,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":true,"desc":"深紫侧栏 · 白色工作区"},"Facet · 海军蓝（日间）":{"slug":"facet-day-navy","order":14,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":true,"desc":"藏青侧栏 · 湛蓝"},"Facet · 樱粉（日间）":{"slug":"facet-day-sakura","order":15,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":false,"desc":"粉调纸面 · 洋红"},"Facet · 向日葵（日间）":{"slug":"facet-day-sunflower","order":16,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":false,"desc":"奶黄纸面 · 明黄按钮"},"Facet · 日光（日间默认）":{"slug":"facet-day-solar","order":17,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":false,"desc":"Solarized 暖纸 · 蓝"},"Facet · 森林（日间）":{"slug":"facet-day-forest","order":18,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":true,"desc":"墨绿侧栏 · 白色工作区"},"Facet · 橘子汽水（日间）":{"slug":"facet-day-tangerine","order":19,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":true,"desc":"橙色侧栏 · 奶白工作区"},"Facet · 钴蓝（日间）":{"slug":"facet-day-cobalt","order":20,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":true,"desc":"钴蓝侧栏 · 柠檬黄点缀"},"Facet · 警示黄（日间）":{"slug":"facet-day-caution","order":21,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":true,"desc":"炭黑侧栏 · 工业黄"},"Facet · 孔雀（日间）":{"slug":"facet-day-peacock","order":22,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":true,"desc":"孔雀青侧栏 · 青绿"},"Facet · 玫瑰木（日间）":{"slug":"facet-day-rosewood","order":23,"shortName":"undefined · 日间","group":"Facet 日间","hasChrome":true,"desc":"酒红侧栏 · 莓红"},"Facet · 靛青石板（夜间）":{"slug":"facet-night-indigo","order":24,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"深蓝黑 · 靛蓝"},"Facet · 黑金（夜间默认）":{"slug":"facet-night-gold","order":25,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"暖炭黑 · 金色"},"Facet · 墨石单色（夜间）":{"slug":"facet-night-mono","order":26,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"纯黑 · 白色强调"},"Facet · 苔绿精修（夜间）":{"slug":"facet-night-moss","order":27,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"墨绿黑 · 苔绿"},"Facet · 深海（夜间）":{"slug":"facet-night-abyss","order":28,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"海底蓝黑 · 湖蓝"},"Facet · 霓虹（夜间）":{"slug":"facet-night-neon","order":29,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":true,"desc":"紫黑底 · 青色 + 洋红侧栏"},"Facet · 德古拉（夜间）":{"slug":"facet-night-dracula","order":30,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"经典 Dracula · 紫"},"Facet · 北境（夜间）":{"slug":"facet-night-nord","order":31,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"Nord 冰川灰蓝"},"Facet · 极光（夜间）":{"slug":"facet-night-aurora","order":32,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"青黑底 · 薄荷绿"},"Facet · 暮光（夜间）":{"slug":"facet-night-twilight","order":33,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"深紫夜 · 紫罗兰"},"Facet · 熔岩（夜间）":{"slug":"facet-night-lava","order":34,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"焦黑底 · 熔岩橙"},"Facet · 赛博黄（夜间）":{"slug":"facet-night-cyber","order":35,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"纯黑底 · 电光黄"},"Facet · 合成波（夜间）":{"slug":"facet-night-synthwave","order":36,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"紫夜 · 落日橙"},"Facet · 抹茶（夜间）":{"slug":"facet-night-matcha","order":37,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"苔墨底 · 抹茶绿"},"Facet · 终端（夜间）":{"slug":"facet-night-matrix","order":38,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"纯黑底 · 荧光绿"},"Facet · 电光蓝（夜间）":{"slug":"facet-night-electric","order":39,"shortName":"undefined · 夜间","group":"Facet 夜间","hasChrome":false,"desc":"午夜底 · 电光蓝"}};
+var ocThemesPanel;
+var ocThemeColorCache = new Map();
+
+function ocStripJsonComments(raw) {
+  let out = "", i = 0, inStr = false, esc = false;
+  while (i < raw.length) {
+    const ch = raw[i], nx = raw[i + 1];
+    if (inStr) {
+      out += ch;
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      i++;
+      continue;
+    }
+    if (ch === '"') { inStr = true; out += ch; i++; continue; }
+    if (ch === "/" && nx === "/") { while (i < raw.length && raw[i] !== "\n") i++; continue; }
+    if (ch === "/" && nx === "*") { i += 2; while (i < raw.length && !(raw[i] === "*" && raw[i + 1] === "/")) i++; i += 2; continue; }
+    out += ch;
+    i++;
+  }
+  return out.replace(/,\s*([}\]])/g, "$1");
+}
+
+function ocReadThemeJsonFile(fp, depth = 0) {
+  if (depth > 4 || !fp || !oc_cmd_fs.default.existsSync(fp)) return { colors: {}, tokenColors: [] };
+  try {
+    const raw = oc_cmd_fs.default.readFileSync(fp, "utf8").replace(/^\uFEFF/, "");
+    const parsed = JSON.parse(ocStripJsonComments(raw)) || {};
+    let baseColors = {}, baseTokens = [];
+    if (typeof parsed.include === "string" && parsed.include) {
+      const inc = ocReadThemeJsonFile(oc_cmd_path.default.resolve(oc_cmd_path.default.dirname(fp), parsed.include), depth + 1);
+      baseColors = inc.colors;
+      baseTokens = inc.tokenColors;
+    }
+    return {
+      type: parsed.type,
+      colors: { ...baseColors, ...(parsed.colors || {}) },
+      tokenColors: [...baseTokens, ...(Array.isArray(parsed.tokenColors) ? parsed.tokenColors : [])]
+    };
+  } catch {
+    return { colors: {}, tokenColors: [] };
+  }
+}
+
+function ocFindTokenColor(tokenColors, patterns) {
+  for (const pat of patterns) {
+    for (const r of tokenColors) {
+      const sc = Array.isArray(r?.scope) ? r.scope.join(",") : String(r?.scope || "");
+      if (sc.includes(pat) && typeof r?.settings?.foreground === "string") return r.settings.foreground;
+    }
+  }
+  return "";
+}
+
+function ocExtractThemePreview(extPath, relPath, uiTheme) {
+  const full = oc_cmd_path.default.resolve(extPath, relPath);
+  const key = full.toLowerCase();
+  if (ocThemeColorCache.has(key)) return ocThemeColorCache.get(key);
+  const data = ocReadThemeJsonFile(full);
+  const c = data.colors || {};
+  const isLight = uiTheme === "vs" || uiTheme === "hc-light" || data.type === "light";
+  const editorBg = c["editor.background"] || (isLight ? "#ffffff" : "#1e1e1e");
+  const sideBg = c["sideBar.background"] || (isLight ? "#f3f3f3" : "#252526");
+  const titleBg = c["titleBar.activeBackground"] || sideBg;
+  const ink = c["editor.foreground"] || c["foreground"] || (isLight ? "#1f2328" : "#d4d4d4");
+  const sideFg = c["sideBar.foreground"] || ink;
+  const muted = c["descriptionForeground"] || (isLight ? "#656d76" : "#8b949e");
+  const accent = c["button.background"] || c["focusBorder"] || c["textLink.foreground"] || (isLight ? "#005fb8" : "#0078d4");
+  const onAccent = c["button.foreground"] || "#ffffff";
+  const border = c["sideBar.border"] || c["panel.border"] || (isLight ? "#e5e7eb" : "#30363d");
+  const ok = c["testing.iconPassed"] || c["terminal.ansiGreen"] || (isLight ? "#1a7f37" : "#3fb950");
+  const warn = c["editorWarning.foreground"] || c["terminal.ansiYellow"] || (isLight ? "#9a6700" : "#d29922");
+  const tc = data.tokenColors || [];
+  const kw = ocFindTokenColor(tc, ["keyword", "storage"]) || accent;
+  const fn = ocFindTokenColor(tc, ["entity.name.function", "support.function"]) || ok;
+  const str = ocFindTokenColor(tc, ["string"]) || warn;
+  const prev = {
+    editorBg, sideBg, sideFg, titleBg, border, ink, muted, accent, onAccent, ok, warn, kw, fn, str,
+    swatches: [sideBg, editorBg, ink, accent, ok, warn]
+  };
+  ocThemeColorCache.set(key, prev);
+  return prev;
+}
+
+async function ocBuildThemesUiState() {
+  let wb = null;
+  try { wb = await vscode10.commands.executeCommand("_opencode.themes.state"); } catch {}
+  const extThemeMap = new Map();
+  for (const ext of vscode10.extensions.all) {
+    const list = ext.packageJSON?.contributes?.themes;
+    if (!Array.isArray(list)) continue;
+    const pub = String(ext.packageJSON?.displayName || ext.packageJSON?.name || ext.id);
+    for (const t of list) {
+      if (!t || typeof t.path !== "string") continue;
+      const settingsId = String(t.id || t.label || "").trim();
+      if (!settingsId) continue;
+      const preview = ocExtractThemePreview(ext.extensionPath, t.path, String(t.uiTheme || ""));
+      extThemeMap.set(settingsId, {
+        settingsId,
+        label: String(t.label || settingsId),
+        uiTheme: String(t.uiTheme || ""),
+        extId: ext.id,
+        extTitle: pub,
+        isBuiltin: !!ext.packageJSON?.isBuiltin || ext.extensionPath.replace(/\\/g, "/").includes("/resources/app/extensions/"),
+        preview
+      });
+    }
+  }
+  const wbCfg = vscode10.workspace.getConfiguration("workbench");
+  const winCfg = vscode10.workspace.getConfiguration("window");
+  const activeSettingsId = wb?.activeSettingsId || String(wbCfg.get("colorTheme") || "Dark 2026");
+  const autoDetect = wb ? !!wb.autoDetect : !!winCfg.get("autoDetectColorScheme", false);
+  const preferredLight = wb?.preferredLight || String(wbCfg.get("preferredLightColorTheme") || "Light 2026");
+  const preferredDark = wb?.preferredDark || String(wbCfg.get("preferredDarkColorTheme") || "Dark 2026");
+  const rawList = Array.isArray(wb?.colorThemes) && wb.colorThemes.length
+    ? wb.colorThemes
+    : [...extThemeMap.values()].map((x) => ({
+        id: x.settingsId,
+        settingsId: x.settingsId,
+        label: x.label,
+        description: "",
+        type: x.uiTheme === "vs" ? "light" : x.uiTheme === "hc-black" ? "hcDark" : x.uiTheme === "hc-light" ? "hcLight" : "dark",
+        isBuiltin: x.isBuiltin,
+        extensionId: x.extId,
+        extensionName: x.extTitle
+      }));
+
+  const seen = new Set();
+  const themes = [];
+  for (const t of rawList) {
+    const sid = String(t.settingsId || t.label || t.id || "");
+    if (!sid || seen.has(sid)) continue;
+    seen.add(sid);
+    const meta = OC_THEME_PRESETS[sid] || null;
+    const extInfo = extThemeMap.get(sid) || extThemeMap.get(t.label);
+    const dark = t.type === "dark" || t.type === "hcDark";
+    const hc = t.type === "hcDark" || t.type === "hcLight";
+    const preview = extInfo?.preview || {
+      editorBg: dark ? "#18181b" : "#ffffff",
+      sideBg: dark ? "#121215" : "#f4f4f6",
+      sideFg: dark ? "#e4e4e7" : "#18181b",
+      titleBg: dark ? "#121215" : "#f4f4f6",
+      border: dark ? "#27272a" : "#e4e4e7",
+      ink: dark ? "#e4e4e7" : "#18181b",
+      muted: dark ? "#a1a1aa" : "#71717a",
+      accent: dark ? "#3b82f6" : "#2563eb",
+      onAccent: "#ffffff",
+      ok: dark ? "#22c55e" : "#16a34a",
+      warn: dark ? "#eab308" : "#ca8a04",
+      kw: dark ? "#f472b6" : "#db2777",
+      fn: dark ? "#60a5fa" : "#2563eb",
+      str: dark ? "#4ade80" : "#16a34a",
+      swatches: [dark ? "#121215" : "#f4f4f6", dark ? "#18181b" : "#ffffff", dark ? "#e4e4e7" : "#18181b", dark ? "#3b82f6" : "#2563eb", "#22c55e", "#eab308"]
+    };
+    let group = "已安装扩展主题";
+    let order = 500;
+    if (meta) {
+      group = meta.group;
+      order = meta.order;
+    } else if (sid === "Dark 2026" || sid === "Light 2026") {
+      group = "OpenCode 默认";
+      order = sid === "Dark 2026" ? 0 : 1;
+    } else if (hc) {
+      group = "高对比度主题";
+      order = 700;
+    } else if (t.isBuiltin || extInfo?.isBuiltin) {
+      group = "VS Code 经典内置";
+      order = 600;
+    }
+    themes.push({
+      id: t.id || sid,
+      settingsId: sid,
+      name: meta ? meta.shortName : String(t.label || sid),
+      fullLabel: String(t.label || sid),
+      desc: meta ? meta.desc : (sid === "Dark 2026" ? "OpenCode 2026 默认深色工作台主题" : sid === "Light 2026" ? "OpenCode 2026 默认浅色工作台主题" : String(t.description || extInfo?.extTitle || "")),
+      group,
+      order,
+      dark,
+      hc,
+      hasChrome: !!meta?.hasChrome,
+      isPreset: !!meta,
+      isBuiltin: !!(t.isBuiltin || extInfo?.isBuiltin),
+      preview
+    });
+  }
+  themes.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, "zh-CN"));
+
+  const customAll = wbCfg.get("colorCustomizations") || {};
+  const scoped = customAll["[" + activeSettingsId + "]"] || {};
+  const customAccent = String(scoped["button.background"] || customAll["button.background"] || "");
+
+  return {
+    type: "state",
+    activeSettingsId,
+    autoDetect,
+    preferredLight,
+    preferredDark,
+    fileIconSettingsId: wb?.fileIconSettingsId ?? wbCfg.get("iconTheme") ?? "",
+    productIconSettingsId: wb?.productIconSettingsId ?? wbCfg.get("productIconTheme") ?? "Default",
+    fileIconThemes: wb?.fileIconThemes || [],
+    productIconThemes: wb?.productIconThemes || [],
+    customAccent,
+    hasScopedCustom: Object.keys(scoped).length > 0,
+    themes
+  };
+}
+
+function ocContrastFg(hex) {
+  const h = String(hex || "").replace(/^#/, "");
+  if (h.length < 6) return "#ffffff";
+  const r = parseInt(h.slice(0, 2), 16) || 0, g = parseInt(h.slice(2, 4), 16) || 0, b = parseInt(h.slice(4, 6), 16) || 0;
+  return (r * 299 + g * 587 + b * 114) > 152000 ? "#111111" : "#ffffff";
+}
+
+async function ocApplyAccentOverride(themeSettingsId, hex) {
+  const cfg = vscode10.workspace.getConfiguration("workbench");
+  const cur = { ...(cfg.get("colorCustomizations") || {}) };
+  const key = "[" + themeSettingsId + "]";
+  const accentKeys = [
+    "focusBorder", "button.background", "button.foreground", "button.hoverBackground",
+    "textLink.foreground", "textLink.activeForeground", "progressBar.background",
+    "activityBarBadge.background", "activityBarBadge.foreground", "activityBar.activeBorder",
+    "activityBarTop.activeBorder", "modernActivityBarBadge.background",
+    "tab.activeBorderTop", "panelTitle.activeBorder", "inputOption.activeBorder",
+    "checkbox.selectBackground", "checkbox.selectBorder",
+    "agentsNewSessionButton.background", "agentsNewSessionButton.foreground", "agentsNewSessionButton.hoverBackground",
+    "agentsBadge.background", "agentsBadge.foreground", "agentsUnreadBadge.background",
+    "chat.inputWorkingBorderColor1"
+  ];
+  if (!hex) {
+    if (cur[key] && typeof cur[key] === "object") {
+      const next = { ...cur[key] };
+      for (const k of accentKeys) delete next[k];
+      if (Object.keys(next).length) cur[key] = next;
+      else delete cur[key];
+    }
+  } else if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+    const fg = ocContrastFg(hex);
+    const next = { ...(cur[key] && typeof cur[key] === "object" ? cur[key] : {}) };
+    next["focusBorder"] = hex;
+    next["button.background"] = hex;
+    next["button.foreground"] = fg;
+    next["button.hoverBackground"] = hex;
+    next["textLink.foreground"] = hex;
+    next["textLink.activeForeground"] = hex;
+    next["progressBar.background"] = hex;
+    next["activityBarBadge.background"] = hex;
+    next["activityBarBadge.foreground"] = fg;
+    next["activityBar.activeBorder"] = hex;
+    next["activityBarTop.activeBorder"] = hex;
+    next["modernActivityBarBadge.background"] = hex;
+    next["tab.activeBorderTop"] = hex;
+    next["panelTitle.activeBorder"] = hex;
+    next["inputOption.activeBorder"] = hex;
+    next["checkbox.selectBackground"] = hex;
+    next["checkbox.selectBorder"] = hex;
+    next["agentsNewSessionButton.background"] = hex;
+    next["agentsNewSessionButton.foreground"] = fg;
+    next["agentsNewSessionButton.hoverBackground"] = hex;
+    next["agentsBadge.background"] = hex;
+    next["agentsBadge.foreground"] = fg;
+    next["agentsUnreadBadge.background"] = hex;
+    next["chat.inputWorkingBorderColor1"] = hex;
+    cur[key] = next;
+  }
+  await cfg.update("colorCustomizations", Object.keys(cur).length ? cur : void 0, vscode10.ConfigurationTarget.Global);
+}
+
+function manageOpenCodeThemes(context) {
+  if (ocThemesPanel) { ocThemesPanel.reveal(); return; }
+  const panel = vscode10.window.createWebviewPanel("opencode.themes", "外观与主题", vscode10.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+  ocThemesPanel = panel;
+  panel.iconPath = new vscode10.ThemeIcon("symbol-color");
+
+  let pushing = false;
+  const post = async () => {
+    if (pushing) return;
+    pushing = true;
+    try {
+      const st = await ocBuildThemesUiState();
+      panel.webview.postMessage(st);
+    } catch (e) {
+      panel.webview.postMessage({ type: "error", text: String(e?.message ?? e) });
+    } finally {
+      pushing = false;
+    }
+  };
+
+  const subs = [
+    vscode10.window.onDidChangeActiveColorTheme(() => { if (panel.visible) void post(); }),
+    vscode10.workspace.onDidChangeConfiguration((e) => {
+      if (panel.visible && (e.affectsConfiguration("workbench.colorTheme") || e.affectsConfiguration("workbench.iconTheme") || e.affectsConfiguration("workbench.productIconTheme") || e.affectsConfiguration("window.autoDetectColorScheme") || e.affectsConfiguration("workbench.preferredLightColorTheme") || e.affectsConfiguration("workbench.preferredDarkColorTheme") || e.affectsConfiguration("workbench.colorCustomizations"))) {
+        void post();
+      }
+    }),
+    vscode10.extensions.onDidChange(() => { ocThemeColorCache.clear(); if (panel.visible) void post(); })
+  ];
+  panel.onDidDispose(() => { ocThemesPanel = void 0; for (const s of subs) s.dispose(); });
+  panel.onDidChangeViewState(() => { if (panel.visible) void post(); });
+
+  panel.webview.onDidReceiveMessage(async (msg) => {
+    try {
+      if (msg.type === "ready" || msg.type === "refresh") return await post();
+      if (msg.type === "applyTheme") {
+        const sid = String(msg.settingsId || "");
+        if (!sid) return;
+        try {
+          await vscode10.commands.executeCommand("_opencode.themes.apply", { colorTheme: sid, preview: !!msg.preview });
+        } catch {
+          if (!msg.preview) await vscode10.workspace.getConfiguration("workbench").update("colorTheme", sid, vscode10.ConfigurationTarget.Global);
+        }
+        if (!msg.preview) {
+          await post();
+          panel.webview.postMessage({ type: "toast", text: "已切换主题：" + (msg.name || sid) });
+        }
+        return;
+      }
+      if (msg.type === "setAuto") {
+        const on = !!msg.on;
+        try {
+          await vscode10.commands.executeCommand("_opencode.themes.apply", { autoDetect: on });
+        } catch {
+          await vscode10.workspace.getConfiguration("window").update("autoDetectColorScheme", on, vscode10.ConfigurationTarget.Global);
+        }
+        await post();
+        panel.webview.postMessage({ type: "toast", text: on ? "已开启跟随系统日夜切换" : "已关闭跟随系统日夜切换" });
+        return;
+      }
+      if (msg.type === "setPreferred") {
+        const payload = {};
+        if (typeof msg.light === "string") payload.preferredLight = msg.light;
+        if (typeof msg.dark === "string") payload.preferredDark = msg.dark;
+        try {
+          await vscode10.commands.executeCommand("_opencode.themes.apply", payload);
+        } catch {
+          const wbCfg = vscode10.workspace.getConfiguration("workbench");
+          if (payload.preferredLight) await wbCfg.update("preferredLightColorTheme", payload.preferredLight, vscode10.ConfigurationTarget.Global);
+          if (payload.preferredDark) await wbCfg.update("preferredDarkColorTheme", payload.preferredDark, vscode10.ConfigurationTarget.Global);
+        }
+        await post();
+        panel.webview.postMessage({ type: "toast", text: "已更新首选日/夜主题" });
+        return;
+      }
+      if (msg.type === "setIconTheme") {
+        try {
+          await vscode10.commands.executeCommand("_opencode.themes.apply", { fileIconTheme: msg.id ?? "" });
+        } catch {
+          await vscode10.workspace.getConfiguration("workbench").update("iconTheme", msg.id || null, vscode10.ConfigurationTarget.Global);
+        }
+        await post();
+        panel.webview.postMessage({ type: "toast", text: "已更新文件图标主题" });
+        return;
+      }
+      if (msg.type === "setProductIconTheme") {
+        try {
+          await vscode10.commands.executeCommand("_opencode.themes.apply", { productIconTheme: String(msg.id || "Default") });
+        } catch {
+          await vscode10.workspace.getConfiguration("workbench").update("productIconTheme", String(msg.id || "Default"), vscode10.ConfigurationTarget.Global);
+        }
+        await post();
+        panel.webview.postMessage({ type: "toast", text: "已更新界面产品图标主题" });
+        return;
+      }
+      if (msg.type === "setAccent") {
+        const st = await ocBuildThemesUiState();
+        await ocApplyAccentOverride(st.activeSettingsId, String(msg.hex || "").trim());
+        await post();
+        panel.webview.postMessage({ type: "toast", text: msg.hex ? "已应用自定义强调色 " + msg.hex : "已恢复主题默认强调色" });
+        return;
+      }
+      if (msg.type === "quickPick") return vscode10.commands.executeCommand("workbench.action.selectThemeQuickPick");
+      if (msg.type === "market") return vscode10.commands.executeCommand("opencode.openMarket", "theme");
+      if (msg.type === "openSettingsJson") return vscode10.commands.executeCommand("workbench.action.openSettingsJson");
+    } catch (e) {
+      panel.webview.postMessage({ type: "toast", text: "操作失败：" + String(e?.message ?? e) });
+    }
+  });
+
+  const uiJs = `let S={themes:[]},TAB="all",MODE="all",PREVIEWING="";
+const ACCENTS=[["#2563EB","皇家蓝"],["#3B82F6","亮钴蓝"],["#6366F1","靛紫"],["#8B5CF6","紫罗兰"],["#EC4899","樱花粉"],["#EF4444","珊瑚红"],["#F59E0B","琥珀金"],["#10B981","翡翠绿"],["#06B6D4","极光青"],["#64748B","石板灰"]];
+const GROUPS=["OpenCode 默认","Arena","Facet 日间","Facet 夜间","VS Code 经典内置","已安装扩展主题","高对比度主题"];
+const GLABEL={"OpenCode 默认":"OpenCode 默认主题","Arena":"Arena 经典精选配色（8 款）","Facet 日间":"Facet 日间配色（15 款 · 含彩色侧栏）","Facet 夜间":"Facet 夜间配色（16 款 · 高对比层次）","VS Code 经典内置":"VS Code 内置经典主题","已安装扩展主题":"从扩展市场安装的主题","高对比度主题":"无障碍高对比度主题"};
+function fgOn(hex){const h=String(hex||"").replace("#","");if(h.length<6)return"#fff";const r=parseInt(h.slice(0,2),16)||0,g=parseInt(h.slice(2,4),16)||0,b=parseInt(h.slice(4,6),16)||0;return(r*299+g*587+b*114)>152000?"#111":"#fff";}
+function cardHtml(t){
+  const p=t.preview||{},on=t.settingsId===S.activeSettingsId;
+  const sw=(p.swatches||[]).slice(0,5).map(c=>'<i style="background:'+esc(c)+'"></i>').join("");
+  return '<div class="thm-card'+(on?' on':'')+'" role="button" tabindex="0" data-sid="'+esc(t.settingsId)+'" data-name="'+esc(t.name)+'" aria-pressed="'+on+'">'+
+    '<div class="thm-mock" style="background:'+esc(p.editorBg)+';border-color:'+esc(p.border)+'">'+
+      '<div class="thm-mock-tb" style="background:'+esc(p.titleBg)+'">'+
+        '<i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i>'+
+        '<span style="background:'+esc(p.sideFg)+'"></span>'+
+      '</div>'+
+      '<div class="thm-mock-bd">'+
+        '<div class="thm-mock-sb" style="background:'+esc(p.sideBg)+'">'+
+          '<i class="a" style="background:'+esc(p.accent)+'"></i>'+
+          '<i class="b" style="background:'+esc(p.sideFg)+'"></i>'+
+          '<i class="c" style="background:'+esc(p.sideFg)+'"></i>'+
+        '</div>'+
+        '<div class="thm-mock-ed" style="background:'+esc(p.editorBg)+'">'+
+          '<div class="thm-mock-code">'+
+            '<div class="thm-mock-ln"><i style="width:26%;background:'+esc(p.kw)+'"></i><i style="width:38%;background:'+esc(p.fn)+'"></i><i style="width:18%;background:'+esc(p.ink)+';opacity:.65"></i></div>'+
+            '<div class="thm-mock-ln"><i style="width:16%;background:'+esc(p.ink)+';opacity:.45"></i><i style="width:46%;background:'+esc(p.str)+'"></i></div>'+
+            '<div class="thm-mock-ln"><i style="width:32%;background:'+esc(p.fn)+'"></i><i style="width:24%;background:'+esc(p.ok)+'"></i></div>'+
+          '</div>'+
+          '<div class="thm-mock-ft">'+
+            '<div class="thm-mock-sw">'+sw+'</div>'+
+            '<span class="thm-mock-btn" style="background:'+esc(p.accent)+';color:'+esc(p.onAccent||fgOn(p.accent))+'">Aa</span>'+
+          '</div>'+
+        '</div>'+
+      '</div>'+
+    '</div>'+
+    '<div class="thm-meta"><span class="thm-name" title="'+esc(t.fullLabel)+'">'+esc(t.name)+'</span>'+(t.hasChrome?'<span class="thm-badge chrome" title="带独立彩色侧边栏与标题栏">彩色侧栏</span>':'')+'<span class="thm-badge">'+(t.dark?'深色':'浅色')+'</span></div>'+
+    (t.desc?'<div class="thm-desc" title="'+esc(t.desc)+'">'+esc(t.desc)+'</div>':'')+
+    '<div class="thm-card-acts">'+(t.dark?'<button type="button" class="ghost sm" data-pref-dark="'+esc(t.settingsId)+'" title="设为夜间首选主题">'+(S.preferredDark===t.settingsId?'★ 夜间首选':'设为夜间')+'</button>':'<button type="button" class="ghost sm" data-pref-light="'+esc(t.settingsId)+'" title="设为日间首选主题">'+(S.preferredLight===t.settingsId?'☀ 日间首选':'设为日间')+'</button>')+'</div>'+
+    '<span class="thm-ck">✓</span>'+
+  '</div>';
+}
+function render(){
+  const q=($("#q")?.value||"").trim().toLowerCase();
+  const all=S.themes||[];
+  const cur=all.find(t=>t.settingsId===S.activeSettingsId);
+  // Current theme banner
+  const curEl=$("#curBanner");
+  if(cur){
+    const dots=(cur.preview?.swatches||[]).map(c=>'<i style="background:'+esc(c)+'"></i>').join("");
+    curEl.innerHTML='<div class="thm-cur-main"><div class="thm-cur-dots">'+dots+'</div><div class="thm-cur-info"><div class="thm-cur-title"><span>当前生效：'+esc(cur.fullLabel)+'</span><span class="pill">'+(cur.dark?'深色模式':'浅色模式')+'</span>'+(S.autoDetect?'<span class="pill">跟随系统日夜</span>':'')+(S.customAccent?'<span class="pill">自定义强调色 '+esc(S.customAccent)+'</span>':'')+'</div><div class="thm-cur-sub">'+esc(cur.desc||'点击任意配色卡片即可实时切换整个工作台、编辑器、终端、悬浮球与网页远程界面的主题配色。')+'</div></div></div><div class="thm-cur-acts"><button id="btnToggleMode" class="ghost sm">'+(cur.dark?'切换到日间首选':'切换到夜间首选')+'</button><button id="btnQuickPick" class="ghost sm" title="打开原版下拉列表">原版列表</button><button id="btnMarket" class="ghost sm">'+IC.market+'<span>在线主题市场</span></button></div>';
+  }
+  // Auto Day/Night bar
+  const lights=all.filter(t=>!t.dark),darks=all.filter(t=>t.dark);
+  $("#autoSwitch").checked=!!S.autoDetect;
+  $("#selLight").innerHTML=lights.map(t=>'<option value="'+esc(t.settingsId)+'"'+(t.settingsId===S.preferredLight?' selected':'')+'>'+esc(t.fullLabel)+'</option>').join("");
+  $("#selDark").innerHTML=darks.map(t=>'<option value="'+esc(t.settingsId)+'"'+(t.settingsId===S.preferredDark?' selected':'')+'>'+esc(t.fullLabel)+'</option>').join("");
+
+  // Tabs counts
+  document.querySelectorAll("#tabs .tab").forEach(b=>b.classList.toggle("on",b.dataset.t===TAB));
+  document.querySelectorAll("#modeSeg .seg").forEach(b=>b.classList.toggle("on",b.dataset.m===MODE));
+  const isMore=TAB==="more";
+  $("#themesPane").classList.toggle("hidden",isMore);
+  $("#morePane").classList.toggle("hidden",!isMore);
+
+  if(!isMore){
+    const filtered=all.filter(t=>{
+      if(TAB==="arena"&&t.group!=="Arena")return false;
+      if(TAB==="facet-day"&&t.group!=="Facet 日间")return false;
+      if(TAB==="facet-night"&&t.group!=="Facet 夜间")return false;
+      if(TAB==="builtin"&&(t.isPreset||t.group==="Arena"||t.group==="Facet 日间"||t.group==="Facet 夜间"))return false;
+      if(MODE==="light"&&t.dark)return false;
+      if(MODE==="dark"&&!t.dark)return false;
+      if(MODE==="chrome"&&!t.hasChrome)return false;
+      if(q&&!t.name.toLowerCase().includes(q)&&!t.fullLabel.toLowerCase().includes(q)&&!String(t.desc||"").toLowerCase().includes(q)&&!t.group.toLowerCase().includes(q))return false;
+      return true;
+    });
+    $("#cnt").textContent=filtered.length+" / "+all.length+" 款";
+    const byGrp={};
+    filtered.forEach(t=>(byGrp[t.group]=byGrp[t.group]||[]).push(t));
+    const gKeys=GROUPS.filter(g=>byGrp[g]&&byGrp[g].length);
+    $("#gridWrap").innerHTML=gKeys.length?gKeys.map(g=>'<div class="thm-grp"><span>'+esc(GLABEL[g]||g)+'</span><span class="pill">'+byGrp[g].length+'</span></div><div class="thm-grid">'+byGrp[g].map(cardHtml).join("")+'</div>').join(""):'<div class="empty">没有匹配的主题配色，试试切换分类或清空搜索词。</div>';
+  } else {
+    $("#cnt").textContent=all.length+" 款主题";
+    $("#selFileIcon").innerHTML=(S.fileIconThemes||[]).map(x=>'<option value="'+esc(x.id)+'"'+((x.settingsId||"")===(S.fileIconSettingsId||"")?' selected':'')+'>'+esc(x.label)+(x.description?' · '+esc(x.description):'')+'</option>').join("");
+    $("#selProdIcon").innerHTML=(S.productIconThemes||[]).map(x=>'<option value="'+esc(x.id)+'"'+((x.settingsId||"Default")===(S.productIconSettingsId||"Default")?' selected':'')+'>'+esc(x.label)+(x.description?' · '+esc(x.description):'')+'</option>').join("");
+    const curAcc=(S.customAccent||"").toUpperCase();
+    $("#accSwatches").innerHTML=ACCENTS.map(([hx,nm])=>'<button type="button" class="thm-sw-btn'+(curAcc===hx?' on':'')+'" data-acc="'+hx+'" style="background:'+hx+';color:'+fgOn(hx)+'">'+(curAcc===hx?'✓ ':'')+nm+'</button>').join("");
+    if(/^#[0-9A-F]{6}$/.test(curAcc))$("#accPick").value=curAcc.toLowerCase();
+    $("#accHex").textContent=curAcc||"默认（跟随当前主题）";
+    $("#accReset").disabled=!curAcc;
+  }
+}
+
+document.addEventListener("click",e=>{
+  const prefL=e.target.closest("[data-pref-light]");
+  if(prefL){e.stopPropagation();vs.postMessage({type:"setPreferred",light:prefL.dataset.prefLight});return;}
+  const prefD=e.target.closest("[data-pref-dark]");
+  if(prefD){e.stopPropagation();vs.postMessage({type:"setPreferred",dark:prefD.dataset.prefDark});return;}
+  const card=e.target.closest(".thm-card");
+  if(card){PREVIEWING="";vs.postMessage({type:"applyTheme",settingsId:card.dataset.sid,name:card.dataset.name,preview:false});return;}
+  const tb=e.target.closest("#tabs .tab");
+  if(tb){TAB=tb.dataset.t;render();return;}
+  const mb=e.target.closest("#modeSeg .seg");
+  if(mb){MODE=mb.dataset.m;render();return;}
+  const ab=e.target.closest("[data-acc]");
+  if(ab){vs.postMessage({type:"setAccent",hex:ab.dataset.acc});return;}
+  if(e.target.closest("#btnQuickPick")){vs.postMessage({type:"quickPick"});return;}
+  if(e.target.closest("#btnMarket")){vs.postMessage({type:"market"});return;}
+  if(e.target.closest("#btnToggleMode")){
+    const cur=(S.themes||[]).find(t=>t.settingsId===S.activeSettingsId);
+    const next=cur&&cur.dark?(S.preferredLight||"Light 2026"):(S.preferredDark||"Dark 2026");
+    vs.postMessage({type:"applyTheme",settingsId:next,name:next,preview:false});
+    return;
+  }
+  if(e.target.closest("#accReset")){vs.postMessage({type:"setAccent",hex:""});return;}
+  if(e.target.closest("#openJson")){vs.postMessage({type:"openSettingsJson"});return;}
+  if(e.target.closest("#rf")){vs.postMessage({type:"refresh"});return;}
+});
+document.addEventListener("keydown",e=>{
+  const card=e.target.closest&&e.target.closest(".thm-card");
+  if(card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();card.click();}
+});
+$("#autoSwitch").addEventListener("change",e=>vs.postMessage({type:"setAuto",on:e.target.checked}));
+$("#selLight").addEventListener("change",e=>vs.postMessage({type:"setPreferred",light:e.target.value}));
+$("#selDark").addEventListener("change",e=>vs.postMessage({type:"setPreferred",dark:e.target.value}));
+$("#selFileIcon").addEventListener("change",e=>vs.postMessage({type:"setIconTheme",id:e.target.value}));
+$("#selProdIcon").addEventListener("change",e=>vs.postMessage({type:"setProductIconTheme",id:e.target.value}));
+$("#accPick").addEventListener("change",e=>vs.postMessage({type:"setAccent",hex:e.target.value.toUpperCase()}));
+$("#q").addEventListener("input",render);
+window.addEventListener("message",e=>{
+  const d=e.data;
+  if(d.type==="state"){S=d;render();}
+  if(d.type==="toast")toast(d.text);
+  if(d.type==="error")toast(d.text);
+});
+vs.postMessage({type:"ready"});`;
+
+  panel.webview.html = ocWinHtml("外观与主题", ocHeader("palette", "外观与主题", "可视化预览并一键切换整套界面主题。内置 Arena 模型助手 8 款经典配色与 Facet 31 款日/夜精选配色（含彩色侧边栏主题），支持跟随系统自动日夜切换、图标主题与自定义强调色。") + `
+<div id="curBanner" class="thm-cur"></div>
+<div class="thm-auto">
+  <div class="thm-auto-row">
+    <label class="sw"><input id="autoSwitch" type="checkbox"><i></i></label>
+    <div class="grow"><div style="font-weight:600">跟随系统自动切换深浅色（window.autoDetectColorScheme）</div><div class="muted" style="font-size:12px">开启后将随 Windows 系统日间 / 夜间模式自动切换到下方指定的首选日夜主题</div></div>
+    <button id="rf" class="ghost sm">${OC_ICONS.refresh}<span>刷新</span></button>
+  </div>
+  <div class="thm-auto-sel">
+    <div class="thm-field"><label>☀ 日间首选主题（浅色）</label><select id="selLight"></select></div>
+    <div class="thm-field"><label>☾ 夜间首选主题（深色）</label><select id="selDark"></select></div>
+  </div>
+</div>
+<div class="tabs" id="tabs" role="tablist">
+  <button class="tab on" data-t="all">全部主题</button>
+  <button class="tab" data-t="arena">Arena 精选</button>
+  <button class="tab" data-t="facet-day">Facet 日间</button>
+  <button class="tab" data-t="facet-night">Facet 夜间</button>
+  <button class="tab" data-t="builtin">内置与扩展</button>
+  <button class="tab" data-t="more">图标与强调色</button>
+</div>
+<div class="toolbar thm-top">
+  <label class="search">${OC_ICONS.search}<input id="q" type="text" placeholder="搜索主题名称、色系或描述（如 Nord、护眼、樱花、赛博、彩色侧栏）"></label>
+  <div id="modeSeg" style="display:flex;gap:4px;flex-wrap:wrap">
+    <button type="button" class="seg on" data-m="all">全部</button>
+    <button type="button" class="seg" data-m="dark">仅深色</button>
+    <button type="button" class="seg" data-m="light">仅浅色</button>
+    <button type="button" class="seg" data-m="chrome">彩色侧栏</button>
+  </div>
+  <span id="cnt" class="pill"></span>
+</div>
+<div id="themesPane"><div id="gridWrap"></div></div>
+<div id="morePane" class="hidden">
+  <div class="thm-sec-card">
+    <div class="thm-sec-hd"><span class="thm-sec-t">自定义当前主题强调色（仅覆盖当前主题，换主题互不干扰）</span><button id="accReset" class="ghost sm">恢复主题默认强调色</button></div>
+    <div class="muted" style="font-size:12px">一键替换当前主题的按钮、焦点框、链接、角标、顶部选中条与对话新建会话按钮颜色（写入 <code>workbench.colorCustomizations</code> 的当前主题作用域）。</div>
+    <div id="accSwatches" class="thm-swatches"></div>
+    <div class="thm-clr-row"><input id="accPick" class="thm-clr-pick" type="color" value="#2563eb"><span id="accHex" class="pill"></span><span class="grow"></span><button id="openJson" class="ghost sm">打开 settings.json 高级配色</button></div>
+  </div>
+  <div class="thm-sec-card">
+    <div class="thm-sec-hd"><span class="thm-sec-t">文件图标与界面产品图标</span></div>
+    <div class="thm-auto-sel" style="border-top:0;padding-top:0">
+      <div class="thm-field"><label>文件树图标主题（File Icon Theme）</label><select id="selFileIcon"></select></div>
+      <div class="thm-field"><label>工作台界面图标主题（Product Icon Theme）</label><select id="selProdIcon"></select></div>
+    </div>
+  </div>
+</div>`, uiJs);
+}
+
+export { getOpenCodeModelConfig, configureOpenCodeModel, setOpenCodeApiKey, manageOpenCodeProviders, manageOpenCodeTools, manageOpenCodeCommands, manageOpenCodeSkills, manageOpenCodePlugins, manageOpenCodeThemes, manageOpenCodeMarket, manageOpenCodeMemory, openCodeAttachContext, initOpenCodeToolFilter, vscode10, API_KEY_SECRET };

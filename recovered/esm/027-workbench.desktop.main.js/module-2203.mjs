@@ -331,6 +331,30 @@ var ConfigurePluginsAction = class _ConfigurePluginsAction extends Action2 {
     return accessor.get(OcCommandService).executeCommand("opencode.managePlugins");
   }
 };
+// OpenCode theme-selector-v1: 输入框「外观与主题…」按钮，打开 opencode.manageThemes
+var ConfigureThemesAction = class _ConfigureThemesAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.opencodeThemes";
+  }
+  constructor() {
+    super({
+      id: _ConfigureThemesAction.ID,
+      title: { value: "外观与主题…", original: "Configure Themes..." },
+      icon: Codicon.symbolColor ?? Codicon.colorMode ?? Codicon.paintcan ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [{
+        when: ChatContextKeys.lockedToCodingAgent.negate(),
+        id: OcChatInputMoreMenu,
+        group: "navigation",
+        order: 104
+      }]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("opencode.manageThemes");
+  }
+};
 
 // OpenCode: 「AI 命名」开关，放在「对话」列表工具栏（刷新/搜索/筛选一行）；开启时图标变实心并显示蓝色；开启时按钮高亮（toggled），对话名由 AI 生成
 // OpenCode ai-title-smooth: 不再用 toggled/context key（每次切换都会让工具栏重建按钮 DOM，连点时点击被吞、看起来有延迟）。
@@ -716,6 +740,7 @@ function registerChatToolActions() {
   store.add(registerAction2(ConfigureCommandsAction));
   store.add(registerAction2(ConfigureSkillsAction));
   store.add(registerAction2(ConfigurePluginsAction));
+  store.add(registerAction2(ConfigureThemesAction));
   store.add(registerAction2(ConfigureMarketAction));
   store.add(registerAction2(OpenMemoryLibraryAction));
   store.add(registerAction2(ToggleAiTitleAction));

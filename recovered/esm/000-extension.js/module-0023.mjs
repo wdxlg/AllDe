@@ -22,7 +22,7 @@ import { OpenCodeLanguageModelProvider } from "./module-0171.mjs";
 import { BranchStateStore } from "./module-0163.mjs";
 import { registerOpenCodeNativeChat, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand, cancelParallelBranchesCommand, manageParallelBranchesCommand } from "./module-0177.mjs";
 import { codexAuthManager, onCodexAuthChange } from "./module-0162.mjs";
-import { configureOpenCodeModel, setOpenCodeApiKey, manageOpenCodeProviders, manageOpenCodeTools, manageOpenCodeCommands, manageOpenCodeSkills, manageOpenCodePlugins, manageOpenCodeMarket, manageOpenCodeMemory, openCodeAttachContext, initOpenCodeToolFilter } from "./module-0161.mjs";
+import { configureOpenCodeModel, setOpenCodeApiKey, manageOpenCodeProviders, manageOpenCodeTools, manageOpenCodeCommands, manageOpenCodeSkills, manageOpenCodePlugins, manageOpenCodeThemes, manageOpenCodeMarket, manageOpenCodeMemory, openCodeAttachContext, initOpenCodeToolFilter } from "./module-0161.mjs";
 import { testOpenAIModelsEndpoint } from "./module-0172.mjs";
 import { bridgeNoticeText } from "./module-0113.mjs";
 import { nativeHelperIfReady, ensureNativeHelper } from "./native-helper.mjs";
@@ -204,6 +204,7 @@ async function activate(context) {
     vscode22.commands.registerCommand("opencode.manageCommands", () => manageOpenCodeCommands(context)),
     vscode22.commands.registerCommand("opencode.manageSkills", () => manageOpenCodeSkills(context)),
     vscode22.commands.registerCommand("opencode.managePlugins", () => manageOpenCodePlugins(context)),
+    vscode22.commands.registerCommand("opencode.manageThemes", () => manageOpenCodeThemes(context)),
     vscode22.commands.registerCommand("opencode.openMarket", (tab, opts) => manageOpenCodeMarket(context, typeof tab === "string" ? tab : void 0, opts && typeof opts === "object" ? opts : void 0)),
     // OpenCode memory-step01: 记忆库窗口
     vscode22.commands.registerCommand("opencode.openMemory", () => manageOpenCodeMemory(context)),

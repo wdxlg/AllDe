@@ -51,12 +51,23 @@ contextBridge.exposeInMainWorld("ocfb", {
 });
 `;
 var OCFB_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h9v6.5H5.5L3 11V9H1.5z"/><path d="M12.5 5.5h2v6.5H13v2l-2.5-2H6.5v-1.5"/></svg>';
-function ocfbPalette(kind) {
+function ocfbHexOk(v) { return typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v.trim()) ? v.trim() : ""; }
+function ocfbPalette(kind, tc) {
   const light = kind === 1 || kind === 4;
-  return light ? { bg: "#f8f8f8", hv: "#ededed", bd: "#e5e5e5", fg: "#3b3b3b", mu: "#616161", ac: "#005fb8", page: "#ffffff", sh: "rgba(0,0,0,.16)" } : { bg: "#252526", hv: "#2d2e30", bd: "#3c3c3c", fg: "#cccccc", mu: "#9d9d9d", ac: "#0078d4", page: "#1f1f1f", sh: "rgba(0,0,0,.45)" };
+  const base = light ? { bg: "#f8f8f8", hv: "#ededed", bd: "#e5e5e5", fg: "#3b3b3b", mu: "#616161", ac: "#005fb8", page: "#ffffff", sh: "rgba(0,0,0,.16)" } : { bg: "#252526", hv: "#2d2e30", bd: "#3c3c3c", fg: "#cccccc", mu: "#9d9d9d", ac: "#0078d4", page: "#1f1f1f", sh: "rgba(0,0,0,.45)" };
+  if (tc && typeof tc === "object") {
+    if (ocfbHexOk(tc.bg)) base.bg = ocfbHexOk(tc.bg);
+    if (ocfbHexOk(tc.hv)) base.hv = ocfbHexOk(tc.hv);
+    if (ocfbHexOk(tc.bd)) base.bd = ocfbHexOk(tc.bd);
+    if (ocfbHexOk(tc.fg)) base.fg = ocfbHexOk(tc.fg);
+    if (ocfbHexOk(tc.mu)) base.mu = ocfbHexOk(tc.mu);
+    if (ocfbHexOk(tc.ac)) base.ac = ocfbHexOk(tc.ac);
+    if (ocfbHexOk(tc.page)) base.page = ocfbHexOk(tc.page);
+  }
+  return base;
 }
-function ocfbBallHtml(kind) {
-  const p = ocfbPalette(kind);
+function ocfbBallHtml(kind, tc) {
+  const p = ocfbPalette(kind, tc);
   return `<!doctype html><html><head><meta charset="utf-8"><title>OpenCode 悬浮球</title><style>
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
 #b{position:absolute;inset:${OCFB_PAD}px;border-radius:50%;cursor:grab;display:flex;align-items:center;justify-content:center;box-sizing:border-box;
@@ -86,8 +97,8 @@ window.ocfb.on("ocfb:out",()=>b.classList.add("out"));
 window.ocfb.on("ocfb:appear",()=>{b.classList.remove("out");b.style.animation="none";void b.offsetWidth;b.style.animation="";});
 </script></body></html>`;
 }
-function ocfbMenuHtml(kind) {
-  const p = ocfbPalette(kind);
+function ocfbMenuHtml(kind, tc) {
+  const p = ocfbPalette(kind, tc);
   const ico = {
     main: '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M2 6h12"/></svg>',
     hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><path d="M3 13L13 3"/></svg>',
@@ -111,8 +122,8 @@ addEventListener("keydown",e=>{if(e.key==="Escape")window.ocfb.menuPick("");});
 addEventListener("contextmenu",e=>e.preventDefault());
 </script></body></html>`;
 }
-function ocfbWaitHtml(kind, message) {
-  const p = ocfbPalette(kind);
+function ocfbWaitHtml(kind, message, tc) {
+  const p = ocfbPalette(kind, tc);
   const msg = String(message || "正在连接 OpenCode…").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]).replace(/&lt;br&gt;/g, "<br>");
   return `<!doctype html><html><head><meta charset="utf-8"><title>OpenCode</title><style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:13px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif}
@@ -193,6 +204,7 @@ function ocfbStart() {
     v.opacity = ocfbClamp(v.opacity, 0.3, 1, OCFB_DEFAULTS.opacity); v.panelOpacity = ocfbClamp(v.panelOpacity, 0.5, 1, 1);
     v.ballSize = Math.round(ocfbClamp(v.ballSize, 32, 72, OCFB_DEFAULTS.ballSize)); v.panelWidth = Math.round(ocfbClamp(v.panelWidth, 320, 900, 400)); v.panelHeight = Math.round(ocfbClamp(v.panelHeight, 360, 1200, 560));
     v.themeKind = Number(v.themeKind) || 2;
+    v.themeColors = v.themeColors && typeof v.themeColors === "object" ? v.themeColors : null;
     return v;
   };
   let cfg = normCfg(readJson(F.config));
@@ -240,7 +252,7 @@ function ocfbStart() {
     ball.setAlwaysOnTop(true, "floating");
     ball.setBounds(b);
     ball.setOpacity(cfg.opacity);
-    ball.loadURL(ocfbDataUrl(ocfbBallHtml(cfg.themeKind)));
+    ball.loadURL(ocfbDataUrl(ocfbBallHtml(cfg.themeKind, cfg.themeColors)));
     ball.webContents.on("did-finish-load", () => { try { ball.webContents.send("ocfb:busy", busy); } catch {} });
     ball.on("closed", () => { ball = null; });
     return ball;
@@ -274,8 +286,8 @@ function ocfbStart() {
   const loadPanel = (force) => {
     if (!alive(panel)) return;
     const url = wantUrl();
-    if (!url) { if (force || panelUrl !== "wait") { panelUrl = "wait"; panelReady = false; panel.loadURL(ocfbDataUrl(ocfbWaitHtml(cfg.themeKind, "正在等待 OpenCode 主窗口就绪…<br>主窗口打开后这里会自动连接。"))); } return; }
-    if (force || url !== panelUrl) { panelUrl = url; panelReady = false; panel.loadURL(url).catch(() => { panelUrl = "wait"; panelReady = false; panel.loadURL(ocfbDataUrl(ocfbWaitHtml(cfg.themeKind, "连接不上 OpenCode 的对话服务，正在重试…"))); }); }
+    if (!url) { if (force || panelUrl !== "wait") { panelUrl = "wait"; panelReady = false; panel.loadURL(ocfbDataUrl(ocfbWaitHtml(cfg.themeKind, "正在等待 OpenCode 主窗口就绪…<br>主窗口打开后这里会自动连接。", cfg.themeColors))); } return; }
+    if (force || url !== panelUrl) { panelUrl = url; panelReady = false; panel.loadURL(url).catch(() => { panelUrl = "wait"; panelReady = false; panel.loadURL(ocfbDataUrl(ocfbWaitHtml(cfg.themeKind, "连接不上 OpenCode 的对话服务，正在重试…", cfg.themeColors))); }); }
   };
   const panelSize = () => {
     const w = Number.isFinite(st.panelW) ? ocfbClamp(st.panelW, 320, 1400, cfg.panelWidth) : cfg.panelWidth;
@@ -355,7 +367,7 @@ function ocfbStart() {
       menu.setAlwaysOnTop(true, "pop-up-menu");
       menu.on("blur", () => hideMenu());
       menu.on("closed", () => { menu = null; });
-      menu.loadURL(ocfbDataUrl(ocfbMenuHtml(cfg.themeKind)));
+      menu.loadURL(ocfbDataUrl(ocfbMenuHtml(cfg.themeKind, cfg.themeColors)));
     }
     let f;
     if (ballVisible()) {
@@ -577,12 +589,13 @@ function ocfbStart() {
     if (alive(ball)) {
       ball.setOpacity(cfg.opacity);
       if (cfg.ballSize !== prev.ballSize) ball.setBounds(ballPos());
-      if (cfg.themeKind !== prev.themeKind) ball.loadURL(ocfbDataUrl(ocfbBallHtml(cfg.themeKind)));
+      const themeChanged = cfg.themeKind !== prev.themeKind || JSON.stringify(cfg.themeColors) !== JSON.stringify(prev.themeColors);
+      if (themeChanged) ball.loadURL(ocfbDataUrl(ocfbBallHtml(cfg.themeKind, cfg.themeColors)));
     }
     if (alive(panel)) {
       panel.setOpacity(cfg.panelOpacity);
       if (cfg.panelWidth !== prev.panelWidth || cfg.panelHeight !== prev.panelHeight) { delete st.panelW; delete st.panelH; saveState(); if (panelVisible()) { const b = panel.getBounds(), sz = panelSize(); panel.setBounds({ x: b.x, y: b.y, ...sz }); } }
-      if (cfg.themeKind !== prev.themeKind && panelUrl === "wait") loadPanel(true);
+      if ((cfg.themeKind !== prev.themeKind || JSON.stringify(cfg.themeColors) !== JSON.stringify(prev.themeColors)) && panelUrl === "wait") loadPanel(true);
     }
     if (cfg.enabled && !prev.enabled) showBall();
     if (cfg.hotkey !== prev.hotkey || cfg.enabled !== prev.enabled || hotkeyOk === null) registerHotkey();

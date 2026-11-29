@@ -1,0 +1,636 @@
+{
+  "$schema": "vscode://schemas/color-theme",
+  "name": "Facet · 电光蓝（夜间）",
+  "type": "dark",
+  "semanticHighlighting": true,
+  "semanticTokenColors": {
+    "function": "#bb8bf4",
+    "method": "#bb8bf4",
+    "class": "#ebbc62",
+    "interface": "#ebbc62",
+    "type": "#ebbc62",
+    "enum": "#ebbc62",
+    "enumMember": "#8cf2ee",
+    "property": "#94bfff",
+    "parameter": "#d9e3ff",
+    "variable.readonly": "#8e92f6",
+    "variable.defaultLibrary": "#8e92f6"
+  },
+  "colors": {
+    "foreground": "#eef2ff",
+    "disabledForeground": "#a2afd699",
+    "errorForeground": "#ff9dac",
+    "descriptionForeground": "#a2afd6",
+    "icon.foreground": "#a2afd6",
+    "focusBorder": "#2d62f2",
+    "selection.background": "#2d62f252",
+    "widget.border": "#1c2645",
+    "widget.shadow": "#00000059",
+    "sash.hoverBorder": "#2d62f2",
+    "textBlockQuote.background": "#121a32",
+    "textBlockQuote.border": "#2d62f2",
+    "textCodeBlock.background": "#151928",
+    "textLink.foreground": "#8fb0ff",
+    "textLink.activeForeground": "#2556de",
+    "textPreformat.background": "#171b2a",
+    "textPreformat.foreground": "#eef2ff",
+    "textSeparator.foreground": "#1c2645",
+    "button.background": "#2d62f2",
+    "button.foreground": "#ffffff",
+    "button.hoverBackground": "#2556de",
+    "button.border": "#00000000",
+    "button.secondaryBackground": "#18213d",
+    "button.secondaryForeground": "#eef2ff",
+    "button.secondaryHoverBackground": "#29324d",
+    "button.secondaryBorder": "#1c2645",
+    "checkbox.background": "#0d1326",
+    "checkbox.border": "#2b3966",
+    "checkbox.foreground": "#8fb0ff",
+    "checkbox.selectBackground": "#2d62f2",
+    "checkbox.selectBorder": "#2d62f2",
+    "dropdown.background": "#0d1326",
+    "dropdown.border": "#1c2645",
+    "dropdown.foreground": "#eef2ff",
+    "dropdown.listBackground": "#121a32",
+    "input.background": "#0d1326",
+    "input.border": "#1c2645",
+    "input.foreground": "#eef2ff",
+    "input.placeholderForeground": "#a2afd6c7",
+    "inputOption.activeBackground": "#15245a",
+    "inputOption.activeForeground": "#eef2ff",
+    "inputOption.activeBorder": "#2d62f2",
+    "inputValidation.infoBackground": "#15245a",
+    "inputValidation.infoBorder": "#2d62f2",
+    "inputValidation.warningBackground": "#33291a",
+    "inputValidation.warningBorder": "#e3ae55",
+    "inputValidation.errorBackground": "#3a1d24",
+    "inputValidation.errorBorder": "#ff9dac",
+    "scrollbar.shadow": "#00000044",
+    "scrollbarSlider.background": "#a2afd647",
+    "scrollbarSlider.hoverBackground": "#a2afd675",
+    "scrollbarSlider.activeBackground": "#a2afd6a3",
+    "badge.background": "#2d62f2",
+    "badge.foreground": "#ffffff",
+    "progressBar.background": "#2d62f2",
+    "list.activeSelectionBackground": "#15245a",
+    "list.activeSelectionForeground": "#eef2ff",
+    "list.activeSelectionIconForeground": "#8fb0ff",
+    "list.inactiveSelectionBackground": "#191d2c",
+    "list.inactiveSelectionForeground": "#eef2ff",
+    "list.hoverBackground": "#18213d",
+    "list.hoverForeground": "#eef2ff",
+    "list.focusBackground": "#15245a",
+    "list.focusForeground": "#eef2ff",
+    "list.focusOutline": "#2d62f2",
+    "list.highlightForeground": "#8fb0ff",
+    "list.errorForeground": "#ff9dac",
+    "list.warningForeground": "#e3ae55",
+    "tree.indentGuidesStroke": "#1c2645",
+    "toolbar.hoverBackground": "#eef2ff1a",
+    "toolbar.activeBackground": "#eef2ff29",
+    "activityBar.background": "#0d1326",
+    "activityBar.foreground": "#eef2ff",
+    "activityBar.inactiveForeground": "#a2afd6",
+    "activityBar.activeBackground": "#18213d",
+    "activityBar.border": "#1c2645",
+    "activityBar.activeBorder": "#2d62f2",
+    "activityBar.activeFocusBorder": "#2d62f2",
+    "activityBarBadge.background": "#2d62f2",
+    "activityBarBadge.foreground": "#ffffff",
+    "activityBarTop.foreground": "#eef2ff",
+    "activityBarTop.inactiveForeground": "#a2afd6",
+    "activityBarTop.activeBorder": "#2d62f2",
+    "activityBarTop.background": "#0d1326",
+    "modernActivityBar.background": "#0d1326",
+    "modernActivityBar.inactiveBackground": "#0d1326",
+    "modernActivityBar.border": "#1c2645",
+    "modernActivityBarItem.activeBackground": "#15245a",
+    "modernActivityBarItem.activeForeground": "#eef2ff",
+    "modernActivityBarItem.hoverBackground": "#18213d",
+    "modernActivityBarItem.hoverForeground": "#eef2ff",
+    "sideBar.background": "#0d1326",
+    "sideBar.foreground": "#eef2ff",
+    "sideBar.border": "#1c2645",
+    "sideBarTitle.foreground": "#eef2ff",
+    "sideBarSectionHeader.background": "#0d1326",
+    "sideBarSectionHeader.foreground": "#eef2ff",
+    "sideBarSectionHeader.border": "#1c2645",
+    "sideBarStickyScroll.background": "#0d1326",
+    "sideBarStickyScroll.border": "#1c2645",
+    "titleBar.activeBackground": "#0d1326",
+    "titleBar.activeForeground": "#eef2ff",
+    "titleBar.inactiveBackground": "#0c1124",
+    "titleBar.inactiveForeground": "#a2afd6",
+    "titleBar.border": "#1c2645",
+    "menubar.selectionBackground": "#18213d",
+    "menubar.selectionForeground": "#eef2ff",
+    "menu.background": "#121a32",
+    "menu.foreground": "#eef2ff",
+    "menu.selectionBackground": "#15245a",
+    "menu.selectionForeground": "#eef2ff",
+    "menu.separatorBackground": "#1c2645",
+    "menu.border": "#1c2645",
+    "commandCenter.foreground": "#eef2ff",
+    "commandCenter.activeForeground": "#eef2ff",
+    "commandCenter.background": "#161c2f",
+    "commandCenter.activeBackground": "#18213d",
+    "commandCenter.border": "#1c2645",
+    "statusBar.background": "#0d1326",
+    "statusBar.foreground": "#a2afd6",
+    "statusBar.border": "#1c2645",
+    "statusBar.noFolderBackground": "#0d1326",
+    "statusBar.noFolderForeground": "#a2afd6",
+    "statusBar.debuggingBackground": "#e3ae55",
+    "statusBar.debuggingForeground": "#111111",
+    "statusBarItem.hoverBackground": "#18213d",
+    "statusBarItem.hoverForeground": "#eef2ff",
+    "statusBarItem.remoteBackground": "#2d62f2",
+    "statusBarItem.remoteForeground": "#ffffff",
+    "editorGroup.border": "#1c2645",
+    "editorGroupHeader.tabsBackground": "#0d1326",
+    "editorGroupHeader.tabsBorder": "#1c2645",
+    "editorGroupHeader.noTabsBackground": "#070b1a",
+    "tab.activeBackground": "#070b1a",
+    "tab.activeForeground": "#eef2ff",
+    "tab.activeBorderTop": "#2d62f2",
+    "tab.activeBorder": "#070b1a",
+    "tab.inactiveBackground": "#0d1326",
+    "tab.inactiveForeground": "#a2afd6",
+    "tab.hoverBackground": "#18213d",
+    "tab.hoverForeground": "#eef2ff",
+    "tab.border": "#1c2645",
+    "tab.selectedBackground": "#0c1738",
+    "tab.selectedForeground": "#eef2ff",
+    "modernTab.activeBackground": "#0e1b41",
+    "modernTab.activeForeground": "#eef2ff",
+    "modernTab.hoverBackground": "#18213d",
+    "modernTab.hoverForeground": "#eef2ff",
+    "editor.background": "#070b1a",
+    "editor.foreground": "#eef2ff",
+    "editor.border": "#1c2645",
+    "editorGutter.background": "#070b1a",
+    "editorGutter.addedBackground": "#5fcf9d",
+    "editorGutter.modifiedBackground": "#2d62f2",
+    "editorGutter.deletedBackground": "#ff9dac",
+    "editorLineNumber.foreground": "#a2afd6b3",
+    "editorLineNumber.activeForeground": "#eef2ff",
+    "editorCursor.foreground": "#2d62f2",
+    "editor.selectionBackground": "#2d62f252",
+    "editor.inactiveSelectionBackground": "#2d62f229",
+    "editor.selectionHighlightBackground": "#2d62f22e",
+    "editor.wordHighlightBackground": "#2d62f22e",
+    "editor.wordHighlightStrongBackground": "#2d62f247",
+    "editor.findMatchBackground": "#e3ae5561",
+    "editor.findMatchHighlightBackground": "#e3ae5538",
+    "editor.lineHighlightBackground": "#101423",
+    "editor.hoverHighlightBackground": "#2d62f21f",
+    "editorLink.activeForeground": "#8fb0ff",
+    "editorWhitespace.foreground": "#a2afd652",
+    "editorIndentGuide.background": "#2b39668c",
+    "editorIndentGuide.activeBackground": "#2b3966",
+    "editorIndentGuide.background1": "#2b39668c",
+    "editorIndentGuide.activeBackground1": "#2b3966",
+    "editorBracketMatch.background": "#2d62f238",
+    "editorBracketMatch.border": "#2d62f2",
+    "editorStickyScroll.background": "#070b1a",
+    "editorStickyScrollHover.background": "#18213d",
+    "editorStickyScroll.border": "#1c2645",
+    "editorWidget.background": "#121a32",
+    "editorWidget.foreground": "#eef2ff",
+    "editorWidget.border": "#1c2645",
+    "editorSuggestWidget.background": "#121a32",
+    "editorSuggestWidget.border": "#1c2645",
+    "editorSuggestWidget.foreground": "#eef2ff",
+    "editorSuggestWidget.highlightForeground": "#8fb0ff",
+    "editorSuggestWidget.selectedBackground": "#15245a",
+    "editorHoverWidget.background": "#121a32",
+    "editorHoverWidget.border": "#1c2645",
+    "peekView.border": "#2d62f2",
+    "peekViewEditor.background": "#0a0f20",
+    "peekViewResult.background": "#121a32",
+    "peekViewTitle.background": "#18213d",
+    "peekViewTitleLabel.foreground": "#eef2ff",
+    "peekViewTitleDescription.foreground": "#a2afd6",
+    "diffEditor.insertedTextBackground": "#5fcf9d2e",
+    "diffEditor.removedTextBackground": "#ff9dac2e",
+    "diffEditor.insertedLineBackground": "#5fcf9d1c",
+    "diffEditor.removedLineBackground": "#ff9dac1c",
+    "panel.background": "#0d1326",
+    "panel.border": "#1c2645",
+    "panelTitle.activeBorder": "#2d62f2",
+    "panelTitle.activeForeground": "#eef2ff",
+    "panelTitle.inactiveForeground": "#a2afd6",
+    "quickInput.background": "#121a32",
+    "quickInput.foreground": "#eef2ff",
+    "quickInputList.focusBackground": "#15245a",
+    "quickInputList.focusForeground": "#eef2ff",
+    "quickInputList.focusIconForeground": "#8fb0ff",
+    "pickerGroup.border": "#1c2645",
+    "pickerGroup.foreground": "#8fb0ff",
+    "notifications.background": "#121a32",
+    "notifications.foreground": "#eef2ff",
+    "notifications.border": "#1c2645",
+    "notificationCenterHeader.background": "#18213d",
+    "settings.headerForeground": "#eef2ff",
+    "settings.modifiedItemIndicator": "#2d62f2",
+    "settings.dropdownBackground": "#0d1326",
+    "settings.dropdownBorder": "#1c2645",
+    "settings.textInputBackground": "#0d1326",
+    "settings.textInputBorder": "#1c2645",
+    "settings.numberInputBackground": "#0d1326",
+    "settings.numberInputBorder": "#1c2645",
+    "settings.checkboxBackground": "#0d1326",
+    "settings.checkboxBorder": "#2b3966",
+    "breadcrumb.background": "#070b1a",
+    "breadcrumb.foreground": "#a2afd6",
+    "breadcrumb.focusForeground": "#eef2ff",
+    "breadcrumb.activeSelectionForeground": "#eef2ff",
+    "gitDecoration.addedResourceForeground": "#5fcf9d",
+    "gitDecoration.modifiedResourceForeground": "#e3ae55",
+    "gitDecoration.deletedResourceForeground": "#ff9dac",
+    "gitDecoration.untrackedResourceForeground": "#5fcf9d",
+    "gitDecoration.ignoredResourceForeground": "#a2afd6b3",
+    "gitDecoration.conflictingResourceForeground": "#ff9dac",
+    "editorError.foreground": "#ff9dac",
+    "editorWarning.foreground": "#e3ae55",
+    "editorInfo.foreground": "#8fb0ff",
+    "problemsErrorIcon.foreground": "#ff9dac",
+    "problemsWarningIcon.foreground": "#e3ae55",
+    "problemsInfoIcon.foreground": "#8fb0ff",
+    "testing.iconPassed": "#5fcf9d",
+    "testing.iconFailed": "#ff9dac",
+    "charts.blue": "#8fb0ff",
+    "charts.green": "#5fcf9d",
+    "charts.yellow": "#e3ae55",
+    "charts.orange": "#e3ae55",
+    "charts.red": "#ff9dac",
+    "terminal.background": "#070b1a",
+    "terminal.foreground": "#eef2ff",
+    "terminalCursor.foreground": "#2d62f2",
+    "terminal.selectionBackground": "#2d62f252",
+    "terminal.inactiveSelectionBackground": "#2d62f229",
+    "terminal.border": "#1c2645",
+    "terminal.ansiBlack": "#050711",
+    "terminal.ansiRed": "#ff9dac",
+    "terminal.ansiGreen": "#5fcf9d",
+    "terminal.ansiYellow": "#e3ae55",
+    "terminal.ansiBlue": "#2d62f2",
+    "terminal.ansiMagenta": "#f09284",
+    "terminal.ansiCyan": "#bb8bf4",
+    "terminal.ansiWhite": "#eef2ff",
+    "terminal.ansiBrightBlack": "#a2afd6",
+    "terminal.ansiBrightRed": "#ffb1bd",
+    "terminal.ansiBrightGreen": "#7fd9b1",
+    "terminal.ansiBrightYellow": "#e9be77",
+    "terminal.ansiBrightBlue": "#5781f5",
+    "terminal.ansiBrightMagenta": "#f3a89d",
+    "terminal.ansiBrightCyan": "#c9a2f6",
+    "terminal.ansiBrightWhite": "#ffffff",
+    "chat.requestBorder": "#1c2645",
+    "chat.requestBackground": "#0e1221",
+    "chat.requestBubbleBackground": "#15245a",
+    "chat.requestBubbleHoverBackground": "#182b6c",
+    "chat.slashCommandBackground": "#15245a",
+    "chat.slashCommandForeground": "#8fb0ff",
+    "chat.avatarBackground": "#2d62f2",
+    "chat.avatarForeground": "#ffffff",
+    "chat.editedFileForeground": "#e3ae55",
+    "chat.thinkingShimmer": "#a2afd6",
+    "chat.inputWorkingBorderColor1": "#2d62f2",
+    "chat.inputWorkingBorderColor2": "#2044a6",
+    "chat.inputWorkingBorderColor3": "#688ef6",
+    "surface.background": "#121a32",
+    "surface.foreground": "#eef2ff",
+    "surface.border": "#1c2645",
+    "agents.background": "#070b1a",
+    "agentsPanel.background": "#0d1326",
+    "agentsPanel.foreground": "#eef2ff",
+    "agentsPanel.border": "#1c2645",
+    "agentsCard.border": "#1c2645",
+    "agentsGradient.tintColor": "#2d62f2",
+    "agentsChatInput.background": "#0d1326",
+    "agentsChatInput.foreground": "#eef2ff",
+    "agentsChatInput.border": "#2b3966",
+    "agentsChatInput.focusBorder": "#2d62f2",
+    "agentsChatInput.placeholderForeground": "#a2afd6c7",
+    "agentsNewSessionButton.background": "#00000000",
+    "agentsNewSessionButton.foreground": "#eef2ff",
+    "agentsNewSessionButton.border": "#2b3966",
+    "agentsNewSessionButton.hoverBackground": "#18213d",
+    "agentsBadge.background": "#2d62f2",
+    "agentsBadge.foreground": "#ffffff",
+    "agentsUnreadBadge.background": "#2d62f2",
+    "agentsUnreadBadge.foreground": "#ffffff",
+    "agentsBottomPanel.border": "#1c2645"
+  },
+  "tokenColors": [
+    {
+      "scope": [
+        "comment",
+        "punctuation.definition.comment",
+        "string.comment"
+      ],
+      "settings": {
+        "foreground": "#8691b4",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": [
+        "keyword",
+        "keyword.control",
+        "storage",
+        "storage.type",
+        "storage.modifier"
+      ],
+      "settings": {
+        "foreground": "#f09284"
+      }
+    },
+    {
+      "scope": [
+        "keyword.operator",
+        "punctuation.section.embedded",
+        "punctuation.accessor"
+      ],
+      "settings": {
+        "foreground": "#b0c7ff"
+      }
+    },
+    {
+      "scope": [
+        "entity.name.function",
+        "support.function",
+        "meta.function-call entity.name.function"
+      ],
+      "settings": {
+        "foreground": "#bb8bf4"
+      }
+    },
+    {
+      "scope": [
+        "entity.name.type",
+        "entity.name.class",
+        "entity.other.inherited-class",
+        "support.type",
+        "support.class"
+      ],
+      "settings": {
+        "foreground": "#ebbc62"
+      }
+    },
+    {
+      "scope": [
+        "string",
+        "string.quoted",
+        "string.template",
+        "meta.embedded.assembly"
+      ],
+      "settings": {
+        "foreground": "#71d5aa"
+      }
+    },
+    {
+      "scope": [
+        "string.regexp",
+        "constant.regexp"
+      ],
+      "settings": {
+        "foreground": "#8cf2ee"
+      }
+    },
+    {
+      "scope": [
+        "constant.character.escape"
+      ],
+      "settings": {
+        "foreground": "#8e92f6",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "scope": [
+        "constant.numeric",
+        "constant.language",
+        "constant.character",
+        "variable.other.enummember"
+      ],
+      "settings": {
+        "foreground": "#8cf2ee"
+      }
+    },
+    {
+      "scope": [
+        "constant",
+        "entity.name.constant",
+        "variable.other.constant",
+        "variable.language",
+        "support.constant"
+      ],
+      "settings": {
+        "foreground": "#8e92f6"
+      }
+    },
+    {
+      "scope": [
+        "variable",
+        "meta.definition.variable.name"
+      ],
+      "settings": {
+        "foreground": "#eef2ff"
+      }
+    },
+    {
+      "scope": [
+        "variable.parameter",
+        "meta.parameter"
+      ],
+      "settings": {
+        "foreground": "#d9e3ff"
+      }
+    },
+    {
+      "scope": [
+        "variable.other.property",
+        "meta.property-name",
+        "support.type.property-name",
+        "support.variable.property"
+      ],
+      "settings": {
+        "foreground": "#94bfff"
+      }
+    },
+    {
+      "scope": [
+        "support.type.property-name.json"
+      ],
+      "settings": {
+        "foreground": "#94bfff"
+      }
+    },
+    {
+      "scope": [
+        "entity.name.tag",
+        "support.class.component"
+      ],
+      "settings": {
+        "foreground": "#eb84a2"
+      }
+    },
+    {
+      "scope": [
+        "entity.other.attribute-name"
+      ],
+      "settings": {
+        "foreground": "#e6bf80"
+      }
+    },
+    {
+      "scope": [
+        "markup.heading",
+        "markup.heading entity.name",
+        "entity.name.section.markdown"
+      ],
+      "settings": {
+        "foreground": "#8e92f6",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "scope": [
+        "markup.bold"
+      ],
+      "settings": {
+        "foreground": "#eef2ff",
+        "fontStyle": "bold"
+      }
+    },
+    {
+      "scope": [
+        "markup.italic"
+      ],
+      "settings": {
+        "foreground": "#eef2ff",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": [
+        "markup.underline"
+      ],
+      "settings": {
+        "fontStyle": "underline"
+      }
+    },
+    {
+      "scope": [
+        "markup.strikethrough"
+      ],
+      "settings": {
+        "fontStyle": "strikethrough"
+      }
+    },
+    {
+      "scope": [
+        "markup.inline.raw",
+        "markup.fenced_code.block",
+        "markup.raw.block"
+      ],
+      "settings": {
+        "foreground": "#71d5aa"
+      }
+    },
+    {
+      "scope": [
+        "markup.quote"
+      ],
+      "settings": {
+        "foreground": "#a2afd6",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": [
+        "punctuation.definition.list.begin.markdown"
+      ],
+      "settings": {
+        "foreground": "#f09284"
+      }
+    },
+    {
+      "scope": [
+        "constant.other.reference.link",
+        "string.other.link",
+        "markup.underline.link"
+      ],
+      "settings": {
+        "foreground": "#8fb0ff"
+      }
+    },
+    {
+      "scope": [
+        "markup.inserted",
+        "meta.diff.header.to-file",
+        "punctuation.definition.inserted"
+      ],
+      "settings": {
+        "foreground": "#5fcf9d"
+      }
+    },
+    {
+      "scope": [
+        "markup.deleted",
+        "meta.diff.header.from-file",
+        "punctuation.definition.deleted"
+      ],
+      "settings": {
+        "foreground": "#ff9dac"
+      }
+    },
+    {
+      "scope": [
+        "markup.changed",
+        "punctuation.definition.changed"
+      ],
+      "settings": {
+        "foreground": "#e3ae55"
+      }
+    },
+    {
+      "scope": [
+        "invalid",
+        "invalid.illegal",
+        "invalid.broken",
+        "invalid.deprecated"
+      ],
+      "settings": {
+        "foreground": "#ff9dac",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": "token.info-token",
+      "settings": {
+        "foreground": "#8fb0ff"
+      }
+    },
+    {
+      "scope": "token.warn-token",
+      "settings": {
+        "foreground": "#e3ae55"
+      }
+    },
+    {
+      "scope": "token.error-token",
+      "settings": {
+        "foreground": "#ff9dac"
+      }
+    },
+    {
+      "scope": "token.debug-token",
+      "settings": {
+        "foreground": "#f09284"
+      }
+    }
+  ]
+}

@@ -80,7 +80,8 @@
     "onCommand:opencode.bridge.toggleWorkspaceScope",
     "onCommand:opencode.work.open",
     "onCommand:opencode.automations.open",
-    "onCommand:opencode.workflows.open"
+    "onCommand:opencode.workflows.open",
+    "onCommand:opencode.manageThemes"
   ],
   "contributes": {
     "icons": {
@@ -420,6 +421,12 @@
         "title": "取消隐藏",
         "category": "OpenCode",
         "icon": "$(eye)"
+      },
+      {
+        "command": "opencode.manageThemes",
+        "title": "配置主题（Arena / Facet 调色板与图标主题）",
+        "category": "OpenCode",
+        "icon": "$(symbol-color)"
       }
     ],
     "menus": {
@@ -1982,7 +1989,243 @@
       "chat.agent.thinkingStyle": "collapsed",
       "chat.agent.thinking.collapsedTools": "always",
       "chat.agent.thinking.terminalTools": true
-    }
+    },
+    "themes": [
+      {
+        "id": "Arena · 经典浅色",
+        "label": "Arena · 经典浅色",
+        "uiTheme": "vs",
+        "path": "./themes/arena-light.json"
+      },
+      {
+        "id": "Arena · 经典深色",
+        "label": "Arena · 经典深色",
+        "uiTheme": "vs-dark",
+        "path": "./themes/arena-dark.json"
+      },
+      {
+        "id": "Arena · One Dark Pro",
+        "label": "Arena · One Dark Pro",
+        "uiTheme": "vs-dark",
+        "path": "./themes/arena-onedark.json"
+      },
+      {
+        "id": "Arena · Dracula",
+        "label": "Arena · Dracula",
+        "uiTheme": "vs-dark",
+        "path": "./themes/arena-dracula.json"
+      },
+      {
+        "id": "Arena · GitHub Dark",
+        "label": "Arena · GitHub Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/arena-github.json"
+      },
+      {
+        "id": "Arena · Monokai Pro",
+        "label": "Arena · Monokai Pro",
+        "uiTheme": "vs-dark",
+        "path": "./themes/arena-monokai.json"
+      },
+      {
+        "id": "Arena · Nord",
+        "label": "Arena · Nord",
+        "uiTheme": "vs-dark",
+        "path": "./themes/arena-nord.json"
+      },
+      {
+        "id": "Arena · Solarized Light（护眼浅色）",
+        "label": "Arena · Solarized Light（护眼浅色）",
+        "uiTheme": "vs",
+        "path": "./themes/arena-solarlight.json"
+      },
+      {
+        "id": "Facet · 靛青石板（日间）",
+        "label": "Facet · 靛青石板（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-indigo.json"
+      },
+      {
+        "id": "Facet · 墨石单色（日间）",
+        "label": "Facet · 墨石单色（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-mono.json"
+      },
+      {
+        "id": "Facet · 暖岩铜棕（日间）",
+        "label": "Facet · 暖岩铜棕（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-copper.json"
+      },
+      {
+        "id": "Facet · 苔绿精修（日间）",
+        "label": "Facet · 苔绿精修（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-moss.json"
+      },
+      {
+        "id": "Facet · 茄紫（日间）",
+        "label": "Facet · 茄紫（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-aubergine.json"
+      },
+      {
+        "id": "Facet · 海军蓝（日间）",
+        "label": "Facet · 海军蓝（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-navy.json"
+      },
+      {
+        "id": "Facet · 樱粉（日间）",
+        "label": "Facet · 樱粉（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-sakura.json"
+      },
+      {
+        "id": "Facet · 向日葵（日间）",
+        "label": "Facet · 向日葵（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-sunflower.json"
+      },
+      {
+        "id": "Facet · 日光（日间默认）",
+        "label": "Facet · 日光（日间默认）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-solar.json"
+      },
+      {
+        "id": "Facet · 森林（日间）",
+        "label": "Facet · 森林（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-forest.json"
+      },
+      {
+        "id": "Facet · 橘子汽水（日间）",
+        "label": "Facet · 橘子汽水（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-tangerine.json"
+      },
+      {
+        "id": "Facet · 钴蓝（日间）",
+        "label": "Facet · 钴蓝（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-cobalt.json"
+      },
+      {
+        "id": "Facet · 警示黄（日间）",
+        "label": "Facet · 警示黄（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-caution.json"
+      },
+      {
+        "id": "Facet · 孔雀（日间）",
+        "label": "Facet · 孔雀（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-peacock.json"
+      },
+      {
+        "id": "Facet · 玫瑰木（日间）",
+        "label": "Facet · 玫瑰木（日间）",
+        "uiTheme": "vs",
+        "path": "./themes/facet-day-rosewood.json"
+      },
+      {
+        "id": "Facet · 靛青石板（夜间）",
+        "label": "Facet · 靛青石板（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-indigo.json"
+      },
+      {
+        "id": "Facet · 黑金（夜间默认）",
+        "label": "Facet · 黑金（夜间默认）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-gold.json"
+      },
+      {
+        "id": "Facet · 墨石单色（夜间）",
+        "label": "Facet · 墨石单色（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-mono.json"
+      },
+      {
+        "id": "Facet · 苔绿精修（夜间）",
+        "label": "Facet · 苔绿精修（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-moss.json"
+      },
+      {
+        "id": "Facet · 深海（夜间）",
+        "label": "Facet · 深海（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-abyss.json"
+      },
+      {
+        "id": "Facet · 霓虹（夜间）",
+        "label": "Facet · 霓虹（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-neon.json"
+      },
+      {
+        "id": "Facet · 德古拉（夜间）",
+        "label": "Facet · 德古拉（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-dracula.json"
+      },
+      {
+        "id": "Facet · 北境（夜间）",
+        "label": "Facet · 北境（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-nord.json"
+      },
+      {
+        "id": "Facet · 极光（夜间）",
+        "label": "Facet · 极光（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-aurora.json"
+      },
+      {
+        "id": "Facet · 暮光（夜间）",
+        "label": "Facet · 暮光（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-twilight.json"
+      },
+      {
+        "id": "Facet · 熔岩（夜间）",
+        "label": "Facet · 熔岩（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-lava.json"
+      },
+      {
+        "id": "Facet · 赛博黄（夜间）",
+        "label": "Facet · 赛博黄（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-cyber.json"
+      },
+      {
+        "id": "Facet · 合成波（夜间）",
+        "label": "Facet · 合成波（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-synthwave.json"
+      },
+      {
+        "id": "Facet · 抹茶（夜间）",
+        "label": "Facet · 抹茶（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-matcha.json"
+      },
+      {
+        "id": "Facet · 终端（夜间）",
+        "label": "Facet · 终端（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-matrix.json"
+      },
+      {
+        "id": "Facet · 电光蓝（夜间）",
+        "label": "Facet · 电光蓝（夜间）",
+        "uiTheme": "vs-dark",
+        "path": "./themes/facet-night-electric.json"
+      }
+    ]
   },
   "icon": "media/opencode.svg"
 }

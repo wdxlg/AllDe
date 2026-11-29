@@ -3440,7 +3440,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
   };
   const theme = async () => {
     const cfg = vscode.workspace.getConfiguration("workbench");
-    const name = String(cfg.get("colorTheme") || "Default Dark Modern");
+    const name = String(cfg.get("colorTheme") || "Dark 2026");
     const kindNum = vscode.window.activeColorTheme?.kind;
     let kind = kindNum === 1 ? "light" : kindNum === 3 ? "hc-dark" : kindNum === 4 ? "hc-light" : "dark";
     let colors = {};

@@ -1,6 +1,8 @@
 /* OpenCode 工作区与共享聊天：与“自定义”编辑器（Bridge、多模型协作）共用同一套扁平卡片、按钮、胶囊与提示样式，全部取宿主主题令牌。 */
 :root{color-scheme:light dark}
-body{--oc-border:var(--vscode-widget-border,var(--vscode-editorWidget-border,var(--vscode-panel-border,#3c3c3c)));--oc-card:var(--vscode-editorWidget-background,var(--vscode-editor-background,#252526));--oc-inset:var(--vscode-editor-background,#1e1e1e);--oc-shadow:none;--oc-muted:var(--vscode-descriptionForeground,#9d9d9d);--oc-radius:6px;--oc-radius-sm:4px;--oc-pill:10px}
+body{--oc-border:var(--vscode-widget-border,var(--vscode-editorWidget-border,var(--vscode-panel-border,color-mix(in srgb,var(--vscode-foreground) 15%,transparent))));--oc-card:var(--vscode-editorWidget-background,color-mix(in srgb,var(--vscode-foreground) 3%,var(--vscode-editor-background)));--oc-inset:var(--vscode-editor-background);--oc-shadow:none;--oc-muted:var(--vscode-descriptionForeground,color-mix(in srgb,var(--vscode-foreground) 65%,transparent));--oc-radius:6px;--oc-radius-sm:4px;--oc-pill:10px}
+body.vscode-light,body.vscode-high-contrast-light{color-scheme:light}
+body.vscode-dark,body.vscode-high-contrast{color-scheme:dark}
 body.vscode-high-contrast,body.vscode-high-contrast-light{--oc-shadow:none;--oc-card:var(--vscode-editor-background);--oc-border:var(--vscode-contrastBorder,var(--vscode-widget-border))}
 *{box-sizing:border-box}
 body{margin:0;padding:16px 20px 24px;background:var(--vscode-editor-background,#1e1e1e);color:var(--vscode-foreground,#ccc);font:var(--vscode-font-size,13px)/1.5 var(--vscode-font-family,system-ui)}
@@ -15,8 +17,8 @@ p{margin:0;color:var(--oc-muted)}
 ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
 
 /* 按钮：默认次要按钮，.primary 为主操作，.danger 为描边危险操作。 */
-button{font:inherit;cursor:pointer;min-height:28px;padding:4px 12px;border:1px solid var(--vscode-button-secondaryBorder,var(--vscode-button-border,transparent));border-radius:var(--oc-radius-sm);background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,#ccc);white-space:nowrap}
-button:hover{background:var(--vscode-button-secondaryHoverBackground,#45494e)}
+button{font:inherit;cursor:pointer;min-height:28px;padding:4px 12px;border:1px solid var(--vscode-button-secondaryBorder,var(--vscode-button-border,transparent));border-radius:var(--oc-radius-sm);background:var(--vscode-button-secondaryBackground,color-mix(in srgb,var(--vscode-foreground) 8%,var(--vscode-editor-background)));color:var(--vscode-button-secondaryForeground,var(--vscode-foreground));white-space:nowrap}
+button:hover{background:var(--vscode-button-secondaryHoverBackground,var(--vscode-list-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 13%,var(--vscode-editor-background))))}
 .primary{background:var(--vscode-button-background,#0e639c);color:var(--vscode-button-foreground,#fff);border-color:var(--vscode-button-border,transparent)}
 .primary:hover{background:var(--vscode-button-hoverBackground,#1177bb)}
 .danger,.danger:hover{background:transparent;border-color:var(--vscode-errorForeground,#f48771);color:var(--vscode-errorForeground,#f48771)}
@@ -39,8 +41,8 @@ button:focus-visible,input:focus-visible{outline:1px solid var(--vscode-focusBor
 /* 页签 */
 .tabs{display:flex;align-items:center;gap:2px;margin:0 0 12px;border-bottom:1px solid var(--oc-border)}
 .tabs button{min-height:0;background:transparent;border:0;border-radius:0;padding:8px 12px 7px;border-bottom:2px solid transparent;color:var(--vscode-tab-inactiveForeground,var(--oc-muted))}
-.tabs button:hover{background:transparent;color:var(--vscode-foreground,#ccc)}
-.tabs button.selected{border-bottom-color:var(--vscode-focusBorder,#007fd4);color:var(--vscode-tab-activeForeground,var(--vscode-foreground,#fff))}
+.tabs button:hover{background:transparent;color:var(--vscode-foreground)}
+.tabs button.selected{border-bottom-color:var(--vscode-focusBorder,#007fd4);color:var(--vscode-tab-activeForeground,var(--vscode-foreground))}
 .tabs button span{font-size:11px;font-weight:600;border-radius:var(--oc-pill);background:var(--vscode-badge-background,#4d4d4d);color:var(--vscode-badge-foreground,#fff);padding:0 7px;margin-left:5px}
 .live{margin-left:auto;font-size:11px;display:flex;align-items:center;gap:7px;color:var(--oc-muted)}
 .live i,.status-dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--vscode-testing-iconPassed,#73c991);flex-shrink:0}
@@ -61,7 +63,7 @@ main{min-height:420px}
 .project-path{font:12px var(--vscode-editor-font-family,monospace);color:var(--oc-muted);overflow-wrap:anywhere}
 .bridge-status{display:flex;align-items:center;gap:8px;font-size:12px;margin:12px 0 6px}
 .address-row{display:flex;gap:8px;align-items:stretch}
-.address-input{flex:1;min-width:0;height:30px;padding:5px 8px;font:12px var(--vscode-editor-font-family,monospace);border-radius:var(--oc-radius-sm);background:var(--vscode-input-background,#3c3c3c);border:1px solid var(--vscode-input-border,transparent);color:var(--vscode-input-foreground,#ccc)}
+.address-input{flex:1;min-width:0;height:30px;padding:5px 8px;font:12px var(--vscode-editor-font-family,monospace);border-radius:var(--oc-radius-sm);background:var(--vscode-input-background,var(--vscode-editor-background));border:1px solid var(--vscode-input-border,var(--oc-border));color:var(--vscode-input-foreground,var(--vscode-foreground))}
 .reveal{flex-shrink:0;height:30px}
 .task{border-top:1px solid var(--oc-border);padding-top:10px;margin-top:12px}
 .task-label{font-size:11px;color:var(--oc-muted);margin-bottom:4px}
@@ -75,13 +77,13 @@ main{min-height:420px}
 /* 共享聊天 */
 .chat-layout{display:grid;grid-template-columns:270px minmax(0,1fr);border:1px solid var(--oc-border);border-radius:var(--oc-radius);background:var(--oc-card);box-shadow:var(--oc-shadow);overflow:hidden;min-height:480px;height:calc(100vh - 250px)}
 .chat-sidebar{border-right:1px solid var(--oc-border);display:flex;flex-direction:column;min-height:0}
-.search{display:flex;gap:8px;align-items:center;margin:12px;border:1px solid var(--vscode-input-border,transparent);background:var(--vscode-input-background,#3c3c3c);border-radius:var(--oc-radius-sm);padding:4px 8px;color:var(--oc-muted)}
+.search{display:flex;gap:8px;align-items:center;margin:12px;border:1px solid var(--vscode-input-border,var(--oc-border));background:var(--vscode-input-background,var(--vscode-editor-background));border-radius:var(--oc-radius-sm);padding:4px 8px;color:var(--oc-muted)}
 .search:focus-within{border-color:var(--vscode-focusBorder,#007fd4)}
-.search input{min-width:0;width:100%;background:transparent;border:0;outline:0;color:var(--vscode-input-foreground,#ccc);font:inherit}
+.search input{min-width:0;width:100%;background:transparent;border:0;outline:0;color:var(--vscode-input-foreground,var(--vscode-foreground));font:inherit}
 .chat-list{overflow:auto;flex:1;padding:0 8px 12px}
 .chat-item{display:block;text-align:left;width:100%;min-height:0;border:1px solid transparent;border-radius:var(--oc-radius-sm);background:transparent;color:inherit;margin-bottom:2px;padding:8px 10px;white-space:normal}
-.chat-item:hover{background:var(--vscode-list-hoverBackground,#2a2d2e)}
-.chat-item.selected{border-color:var(--vscode-focusBorder,#007fd4);background:var(--vscode-list-activeSelectionBackground,#04395e);color:var(--vscode-list-activeSelectionForeground,inherit)}
+.chat-item:hover{background:var(--vscode-list-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 7%,transparent))}
+.chat-item.selected{border-color:var(--vscode-focusBorder,#007fd4);background:var(--vscode-list-activeSelectionBackground,color-mix(in srgb,var(--vscode-focusBorder,#007fd4) 18%,transparent));color:var(--vscode-list-activeSelectionForeground,inherit)}
 .chat-item .title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chat-item .meta{font-size:11px;display:flex;justify-content:space-between;gap:5px;margin-top:3px;color:var(--oc-muted)}
 .conversation{display:flex;flex-direction:column;min-width:0;min-height:0}
@@ -92,9 +94,9 @@ main{min-height:420px}
 .messages{padding:16px;overflow:auto;flex:1;min-height:0;background:var(--oc-inset)}
 .turn{margin-bottom:20px}
 .role{font-size:11px;font-weight:600;letter-spacing:.4px;color:var(--oc-muted);margin-bottom:6px}
-.turn.user .bubble{background:var(--vscode-textCodeBlock-background,#2b2b2b);padding:10px 13px;border-radius:var(--oc-radius);border:1px solid var(--oc-border)}
+.turn.user .bubble{background:var(--vscode-textCodeBlock-background,color-mix(in srgb,var(--vscode-foreground) 6%,var(--vscode-editor-background)));padding:10px 13px;border-radius:var(--oc-radius);border:1px solid var(--oc-border)}
 .bubble{overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.7}
-.bubble pre{white-space:pre;overflow:auto;background:var(--vscode-textCodeBlock-background,#2b2b2b);padding:10px 12px;border-radius:var(--oc-radius-sm);font:12px/1.6 var(--vscode-editor-font-family,monospace);border:1px solid var(--oc-border)}
+.bubble pre{white-space:pre;overflow:auto;background:var(--vscode-textCodeBlock-background,color-mix(in srgb,var(--vscode-foreground) 6%,var(--vscode-editor-background)));padding:10px 12px;border-radius:var(--oc-radius-sm);font:12px/1.6 var(--vscode-editor-font-family,monospace);border:1px solid var(--oc-border)}
 .bubble .tool{font-size:12px;padding:4px 9px;margin:6px 0;border-left:2px solid var(--vscode-progressBar-background,#0e70c0);color:var(--oc-muted)}
 .reader-note{display:flex;align-items:center;gap:6px;padding:8px 15px;font-size:11px;color:var(--oc-muted);border-top:1px solid var(--oc-border)}
 
@@ -112,8 +114,8 @@ footer .link:hover{background:transparent;color:var(--vscode-textLink-activeFore
 .messages{min-height:320px;max-height:65vh}
 .conversation-header{flex-wrap:wrap}
 .window-grid{grid-template-columns:1fr}}
-.task progress{display:block;-webkit-appearance:none;appearance:none;height:4px;border:0;border-radius:2px;overflow:hidden;background:var(--vscode-input-background,#3c3c3c)}
-.task progress::-webkit-progress-bar{background:var(--vscode-input-background,#3c3c3c)}
+.task progress{display:block;-webkit-appearance:none;appearance:none;height:4px;border:0;border-radius:2px;overflow:hidden;background:var(--vscode-input-background,color-mix(in srgb,var(--vscode-foreground) 12%,transparent))}
+.task progress::-webkit-progress-bar{background:var(--vscode-input-background,color-mix(in srgb,var(--vscode-foreground) 12%,transparent))}
 .task progress::-webkit-progress-value{background:var(--vscode-progressBar-background,#0e70c0)}
 
 /* ==== oc-unified-ui-v1 BEGIN：统一尺寸 / 动效 / 焦点（全部页面共用，追加在最后以覆盖旧值） ==== */

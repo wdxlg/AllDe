@@ -30,7 +30,7 @@ import { isHighContrast } from "./module-0247.mjs";
 import { FileIconThemeData } from "./module-1620.mjs";
 import { DEFAULT_PRODUCT_ICON_THEME_ID, ProductIconThemeData } from "./module-1624.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
-import { CommandsRegistry } from "./module-0087.mjs";
+import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { equalsIgnoreCase } from "./module-0030.mjs";
 import { Registry } from "./module-0090.mjs";
 import { Extensions6 } from "./module-0226.mjs";
@@ -396,7 +396,19 @@ registerAction2(class extends Action2 {
         return localize(21412, null);
     }
   }
-  async run(accessor) {
+  async run(accessor, opts) {
+    if (!(opts && typeof opts === "object" && opts.quickPick === true)) {
+      try {
+        const commandService = accessor.get(ICommandService);
+        if (CommandsRegistry.getCommand("opencode.manageThemes")) {
+          await commandService.executeCommand("opencode.manageThemes");
+          return;
+        }
+      } catch {}
+    }
+    return this.runQuickPick(accessor);
+  }
+  async runQuickPick(accessor) {
     const themeService = accessor.get(IWorkbenchThemeService);
     const preferencesService = accessor.get(IPreferencesService);
     const preferredColorScheme = themeService.getPreferredColorScheme();
@@ -802,6 +814,128 @@ registerAction2(class extends Action2 {
     await marketplaceThemePicker.openQuickPick("", themeService.getColorTheme(), selectTheme).then(void 0, onUnexpectedError);
   }
 });
+
+CommandsRegistry.registerCommand("workbench.action.selectThemeQuickPick", (accessor) => accessor.get(ICommandService).executeCommand(SelectColorThemeCommandId, { quickPick: true }));
+
+// OpenCode theme-selector-v1: 内部命令供 opencode.themes 模态窗口读取与实时应用颜色主题、自动日夜切换、文件图标/产品图标主题及强调色覆盖
+var OC_THEME_HELPER_CMDS = (() => {
+  CommandsRegistry.registerCommand("_opencode.themes.state", async (accessor) => {
+    const themeService = accessor.get(IWorkbenchThemeService);
+    const configurationService = accessor.get(IConfigurationService);
+    const colorThemes = await themeService.getColorThemes();
+    const currentColor = themeService.getColorTheme();
+    const fileIconThemes = await themeService.getFileIconThemes();
+    const currentFileIcon = themeService.getFileIconTheme();
+    const productIconThemes = await themeService.getProductIconThemes();
+    const currentProductIcon = themeService.getProductIconTheme();
+    return {
+      activeId: currentColor?.id || "",
+      activeSettingsId: currentColor?.settingsId || "",
+      activeType: currentColor?.type || "dark",
+      autoDetect: !!configurationService.getValue("window.autoDetectColorScheme"),
+      preferredLight: String(configurationService.getValue("workbench.preferredLightColorTheme") || ThemeSettingDefaults.COLOR_THEME_LIGHT),
+      preferredDark: String(configurationService.getValue("workbench.preferredDarkColorTheme") || ThemeSettingDefaults.COLOR_THEME_DARK),
+      preferredColorScheme: themeService.getPreferredColorScheme() || "",
+      fileIconId: currentFileIcon?.id ?? "",
+      fileIconSettingsId: currentFileIcon?.settingsId ?? "",
+      productIconId: currentProductIcon?.id || DEFAULT_PRODUCT_ICON_THEME_ID,
+      productIconSettingsId: currentProductIcon?.settingsId || ThemeSettingDefaults.PRODUCT_ICON_THEME,
+      colorThemes: colorThemes.map((t) => ({
+        id: t.id,
+        settingsId: t.settingsId,
+        label: t.label,
+        description: t.description || "",
+        type: t.type,
+        isBuiltin: !!t.extensionData?.extensionIsBuiltin,
+        extensionId: t.extensionData?.extensionId || "",
+        extensionName: t.extensionData?.extensionName || "",
+        extensionPublisher: t.extensionData?.extensionPublisher || ""
+      })),
+      fileIconThemes: [
+        { id: "", settingsId: null, label: "无文件图标（None）", description: "禁用文件树图标" },
+        ...fileIconThemes.map((t) => ({
+          id: t.id,
+          settingsId: t.settingsId,
+          label: t.label,
+          description: t.description || ""
+        }))
+      ],
+      productIconThemes: [
+        { id: DEFAULT_PRODUCT_ICON_THEME_ID, settingsId: ThemeSettingDefaults.PRODUCT_ICON_THEME, label: "默认产品图标（Fluent / Codicons）", description: "OpenCode 内置界面图标" },
+        ...productIconThemes.filter((t) => t.id !== DEFAULT_PRODUCT_ICON_THEME_ID).map((t) => ({
+          id: t.id,
+          settingsId: t.settingsId,
+          label: t.label,
+          description: t.description || ""
+        }))
+      ]
+    };
+  });
+  CommandsRegistry.registerCommand("_opencode.themes.apply", async (accessor, payload) => {
+    const req = payload && typeof payload === "object" ? payload : {};
+    const themeService = accessor.get(IWorkbenchThemeService);
+    const configurationService = accessor.get(IConfigurationService);
+    if (typeof req.colorTheme === "string" && req.colorTheme) {
+      const all = await themeService.getColorThemes();
+      const hit = all.find((t) => t.id === req.colorTheme || t.settingsId === req.colorTheme || t.label === req.colorTheme);
+      if (hit) {
+        const target = req.preview ? "preview" : "auto";
+        await themeService.setColorTheme(hit.id, target);
+        if (!req.preview && configurationService.getValue("window.autoDetectColorScheme")) {
+          if (hit.type === "light") await configurationService.updateValue("workbench.preferredLightColorTheme", hit.settingsId);
+          else if (hit.type === "dark") await configurationService.updateValue("workbench.preferredDarkColorTheme", hit.settingsId);
+        }
+      }
+    }
+    if (typeof req.autoDetect === "boolean") {
+      await configurationService.updateValue("window.autoDetectColorScheme", req.autoDetect);
+      if (req.autoDetect) {
+        const prefScheme = themeService.getPreferredColorScheme();
+        const wantId = prefScheme === "light"
+          ? String(configurationService.getValue("workbench.preferredLightColorTheme") || ThemeSettingDefaults.COLOR_THEME_LIGHT)
+          : String(configurationService.getValue("workbench.preferredDarkColorTheme") || ThemeSettingDefaults.COLOR_THEME_DARK);
+        const all = await themeService.getColorThemes();
+        const hit = all.find((t) => t.settingsId === wantId || t.id === wantId || t.label === wantId);
+        if (hit) await themeService.setColorTheme(hit.id, "auto");
+      }
+    }
+    if (typeof req.preferredLight === "string" && req.preferredLight) {
+      await configurationService.updateValue("workbench.preferredLightColorTheme", req.preferredLight);
+      if (configurationService.getValue("window.autoDetectColorScheme") && themeService.getPreferredColorScheme() === "light") {
+        const all = await themeService.getColorThemes();
+        const hit = all.find((t) => t.settingsId === req.preferredLight || t.id === req.preferredLight);
+        if (hit) await themeService.setColorTheme(hit.id, "auto");
+      }
+    }
+    if (typeof req.preferredDark === "string" && req.preferredDark) {
+      await configurationService.updateValue("workbench.preferredDarkColorTheme", req.preferredDark);
+      if (configurationService.getValue("window.autoDetectColorScheme") && themeService.getPreferredColorScheme() === "dark") {
+        const all = await themeService.getColorThemes();
+        const hit = all.find((t) => t.settingsId === req.preferredDark || t.id === req.preferredDark);
+        if (hit) await themeService.setColorTheme(hit.id, "auto");
+      }
+    }
+    if (req.fileIconTheme !== undefined) {
+      if (!req.fileIconTheme) {
+        await themeService.setFileIconTheme(FileIconThemeData.noIconTheme, "auto");
+      } else {
+        const icons = await themeService.getFileIconThemes();
+        const hit = icons.find((t) => t.id === req.fileIconTheme || t.settingsId === req.fileIconTheme);
+        if (hit) await themeService.setFileIconTheme(hit.id, "auto");
+      }
+    }
+    if (typeof req.productIconTheme === "string") {
+      if (!req.productIconTheme || req.productIconTheme === DEFAULT_PRODUCT_ICON_THEME_ID || req.productIconTheme === ThemeSettingDefaults.PRODUCT_ICON_THEME) {
+        await themeService.setProductIconTheme(ProductIconThemeData.defaultTheme, "auto");
+      } else {
+        const picons = await themeService.getProductIconThemes();
+        const hit = picons.find((t) => t.id === req.productIconTheme || t.settingsId === req.productIconTheme);
+        if (hit) await themeService.setProductIconTheme(hit.id, "auto");
+      }
+    }
+    return true;
+  });
+})();
 
 var ThemesSubMenu = new MenuId("ThemesSubMenu");
 
