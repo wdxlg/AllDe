@@ -194,6 +194,21 @@ static class OcNativeHelper
                         if (c.Created >= mainStart.AddSeconds(-1) && c.Created <= exitAt && !protect.Contains(c.Id) && hit.Add(c.Id)) q.Enqueue(c.Id);
             }
             foreach (var x in all) if (StartsWithI(x.Exe, root) && x.Created <= exitAt && !protect.Contains(x.Id)) hit.Add(x.Id);
+            // hark-exit-cleanup-20261129: a helper whose executable lives outside the install (cloudflared, the conhost of a
+            // PTY, python/uv of an MCP server) but inherited the install folder as its working directory keeps the folder
+            // locked after quit. Once the extension host is gone its parent chain no longer leads to mainPid, so match it
+            // by cwd instead: started during this launch (creation time inside [mainStart, exitAt], so a reused PID never
+            // matches) and orphaned or under one already being ended (a shell the user opened from Explorer is left alone).
+            var liveIds = new HashSet<int>();
+            foreach (var x in all) liveIds.Add(x.Id);
+            foreach (var x in all)
+            {
+                if (x.Id == self || x.Id == mainPid || hit.Contains(x.Id) || protect.Contains(x.Id)) continue;
+                if (x.Created < mainStart.AddSeconds(-1) || x.Created > exitAt) continue;
+                if (string.Equals(x.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                if (liveIds.Contains(x.Parent) && !hit.Contains(x.Parent)) continue;
+                if (StartsWithI(Cwd(x.Id), root)) hit.Add(x.Id);
+            }
             hit.Remove(self);
             hit.Remove(mainPid);
             if (hit.Count == 0) break;

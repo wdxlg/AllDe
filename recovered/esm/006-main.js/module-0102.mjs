@@ -34,7 +34,7 @@ function ocScheduleFullCloseCleanup() {
     // OpenCode: native helper first (no hidden PowerShell); the PowerShell one-liner is the fallback.
     const helper = ocNativeHelperIfReady();
     if (helper) {
-      ocCloseSpawn(helper, ["cleanup", String(process.pid), ocClosePath.dirname(process.execPath)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+      /* hark-exit-cleanup-20261129: run the cleanup helper outside the install folder so it never holds it itself */ ocCloseSpawn(helper, ["cleanup", String(process.pid), ocClosePath.dirname(process.execPath)], { detached: true, stdio: "ignore", windowsHide: true, cwd: process.env.SystemRoot || "C:\\Windows" }).unref();
       return;
     }
   } catch {
@@ -42,7 +42,7 @@ function ocScheduleFullCloseCleanup() {
   try {
     const dir = ocClosePath.dirname(process.execPath).replace(/'/g, "''");
     /* hark-firstopen-20261127 */ const ps = `$t0=Get-Date;$t=${process.pid};for($i=0;$i -lt 80;$i++){if(-not (Get-Process -Id $t -ErrorAction SilentlyContinue)){break};Start-Sleep -Milliseconds 250};Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${dir}\\',[System.StringComparison]::OrdinalIgnoreCase) -and $_.ProcessId -ne $t -and $_.CreationDate -lt $t0 } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
-    ocCloseSpawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    ocCloseSpawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps], { detached: true, stdio: "ignore", windowsHide: true, cwd: process.env.SystemRoot || "C:\\Windows" /* hark-exit-cleanup-20261129 */ }).unref();
   } catch {
   }
 }
