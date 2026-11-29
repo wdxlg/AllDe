@@ -772,6 +772,14 @@ var OC_REPLY_TASK_BAR_CSS = `
 .oc-reply-task-card.expanded .oc-reply-task-body {
   display: block;
 }
+.interactive-item-container.oc-has-pinned-task {
+  position: relative;
+  z-index: 15;
+}
+.oc-reply-task-slot {
+  position: relative;
+  z-index: 20;
+}
 .oc-reply-task-title-row {
   display: flex;
   align-items: center;
@@ -950,6 +958,9 @@ var ChatListItemRenderer = class extends Disposable {
     }));
     this._ocActiveTaskTemplates = /* @__PURE__ */ new Set();
     this._ocExpandedTaskIds = /* @__PURE__ */ new Set();
+    if (typeof this.delegate?.onDidScroll === "function") {
+      this._register(this.delegate.onDidScroll(() => this.syncOpenCodePinnedTaskBars()));
+    }
     if (this.delegate?.container) {
       this._register(addDisposableListener(this.delegate.container, "scroll", () => this.syncOpenCodePinnedTaskBars(), true));
     }
@@ -1523,7 +1534,9 @@ var ChatListItemRenderer = class extends Disposable {
     const offset = rawOffset > 0.5 ? Math.min(rawOffset, maxOffset) : 0;
     const transformVal = offset > 0.5 ? `translate3d(0, ${Math.round(offset)}px, 0)` : "";
     if (card.style.transform !== transformVal) card.style.transform = transformVal;
+    const pinnedOrOpen = offset > 0.5 || card.classList.contains("expanded");
     card.classList.toggle("is-pinned", offset > 0.5);
+    templateData.rowContainer?.classList?.toggle("oc-has-pinned-task", pinnedOrOpen);
   }
   syncOpenCodePinnedTaskBars() {
     for (const tpl of this._ocActiveTaskTemplates) {
@@ -1535,6 +1548,7 @@ var ChatListItemRenderer = class extends Disposable {
     if (!slot) return;
     const wasVisible = !slot.classList.contains("hidden");
     templateData.openCodeReplyTaskDisposables?.clear();
+    templateData.rowContainer?.classList?.remove("oc-has-pinned-task");
     slot.classList.add("hidden");
     delete slot.dataset.ocTaskRenderKey;
     clearNode(slot);

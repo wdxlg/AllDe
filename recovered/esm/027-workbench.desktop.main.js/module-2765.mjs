@@ -649,6 +649,7 @@ function ocEnsureStyles(doc) {
 .oc-input-session-chips .oc-sessions-permission.oc-perm-readonly > .codicon:first-child { color: var(--vscode-textLink-foreground, #3794ff); }
 .oc-input-session-chips .oc-sessions-permission.oc-perm-fullauto > .codicon:first-child { color: var(--vscode-editorError-foreground, #f14c4c); }
 .oc-input-session-chips .oc-sessions-permission .oc-perm-sandbox-badge.codicon { font-size: 11px; color: var(--vscode-textLink-foreground, #3794ff); }
+.interactive-session .chat-secondary-toolbar:has(.oc-input-session-chips) { display: flex !important; min-height: 24px; }
 .interactive-session .chat-secondary-toolbar > .oc-input-session-chips + .chat-responsive-picker-container { flex: 1 1 0; }
 /* OpenCode: 不显示空对话欢迎页标题（「使用智能体构建」） */
 .chat-welcome-view-title { display: none !important; }
@@ -1190,7 +1191,9 @@ var ChatViewPane = class extends ViewPane {
         const { connected, voiceState, simulating } = getEffectiveVoice();
         const currentSession = this._currentSessionResource.get();
         const boundResource = this._currentVoiceInputResource();
-        const isOwner = !!currentSession && !!boundResource && isEqual2(currentSession, boundResource);
+        const lastFocusedW = this.chatWidgetService?.lastFocusedWidget;
+        const yieldedToOtherWidget = !!lastFocusedW && lastFocusedW !== this._widget && lastFocusedW.visible;
+        const isOwner = !yieldedToOtherWidget && !!currentSession && !!boundResource && isEqual2(currentSession, boundResource);
         const glowActive = connected && isGlowingVoiceState(voiceState) && (simulating || isOwner);
         if (!glowActive) {
           glowController.clear();
@@ -1302,7 +1305,8 @@ var ChatViewPane = class extends ViewPane {
         listeningSession = void 0;
       }
       const boundResource = this._currentVoiceInputResource(reader);
-      if (boundResource && currentSession && !isEqual2(boundResource, currentSession)) {
+      const lastFocusedW = this.chatWidgetService?.lastFocusedWidget;
+      if (lastFocusedW && lastFocusedW !== this._widget && lastFocusedW.visible || boundResource && currentSession && !isEqual2(boundResource, currentSession)) {
         transcriptOverlayNode.style.display = "none";
         transcriptOverlayNode.classList.remove("has-transcript");
         return;
@@ -2129,7 +2133,8 @@ var ChatViewPane = class extends ViewPane {
     this._register(toDisposable(() => editorOverflowWidgetsDomNode.remove()));
     this.ocCreateSessionBackBar(chatControlsContainer);
     this.createChatTitleControl(chatControlsContainer);
-    const scopedInstantiationService = this._register(this.instantiationService.createChild(new ServiceCollection([IContextKeyService, this.scopedContextKeyService])));
+    this._scopedContextKeyService = this._register(this.contextKeyService.createScoped(chatControlsContainer));
+    const scopedInstantiationService = this._register(this.instantiationService.createChild(new ServiceCollection([IContextKeyService, this._scopedContextKeyService])));
     this._widget = this._register(scopedInstantiationService.createInstance(
       ChatWidget,
       "panel" /* Chat */,
@@ -2959,6 +2964,12 @@ function installOpenCodeChatSessionControls(owner, widget, container) {
     ctrl.ocMountInputChips();
     ctrl.ocRefreshWorkspaceUi(true);
   }));
+  if (typeof widget.onDidChangeActiveInputEditor === "function") {
+    owner._register(widget.onDidChangeActiveInputEditor(() => {
+      ctrl.ocMountInputChips();
+      ctrl.ocRefreshWorkspaceUi(true);
+    }));
+  }
   return ctrl;
 }
 export { ChatViewPane, createOpenCodeEditorOverflowDomNode, installOpenCodeChatSessionControls };

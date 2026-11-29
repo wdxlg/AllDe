@@ -20,6 +20,8 @@ import { INativeHostService } from "./module-2591.mjs";
 import { IChatWidgetService } from "./module-0981.mjs";
 import { IChatService } from "./module-0972.mjs";
 import { ICommandService } from "./module-0087.mjs";
+import { IHostService } from "./module-1117.mjs";
+import { IEditorService } from "./module-0934.mjs";
 
 // ChatSessionStatus: 0 Failed, 1 Completed, 2 InProgress, 3 NeedsInput
 var STATUS_FAILED = 0;
@@ -52,9 +54,11 @@ var BRIDGE_TASK_LISTENERS = globalThis.__ocBridgeTasksListeners ??= new Set();
 var RESOLVE_CHAT_MODEL = void 0;
 var FOREGROUND_CHECKER = void 0;
 var BRIDGE_AWAITING_FOR_SESSION = void 0;
+var WIDGET_AWAITING_FOR_SESSION = void 0;
 function seenSignature(session) {
   const timing = safeCall(() => session.timing, void 0) ?? {};
-  return `${session.status}|${timing.lastRequestStarted ?? ""}|${timing.lastRequestEnded ?? ""}`;
+  const reqCount = safeCall(() => RESOLVE_CHAT_MODEL?.(session.resource)?.getRequests?.()?.length ?? "", "");
+  return `${session.status}|${timing.lastRequestStarted ?? timing.created ?? ""}|${reqCount}`;
 }
 
 // Colour of one conversation:
@@ -72,8 +76,9 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
     safeCall(() => {
       const reqs = chatModel?.getRequests?.();
       const last = Array.isArray(reqs) && reqs.length ? reqs[reqs.length - 1] : void 0;
-      return last?.response?.state === 4;
+      return Boolean(last?.response?.isPendingConfirmation?.get?.()) || last?.response?.state === 4;
     }, false) ||
+    safeCall(() => WIDGET_AWAITING_FOR_SESSION?.(key) === true, false) ||
     safeCall(() => BRIDGE_AWAITING_FOR_SESSION?.(key, chatModel) === true, false);
   const inProgress = !needsInput && (status === STATUS_IN_PROGRESS || safeCall(() => Boolean(chatModel?.requestInProgress?.get?.()), false));
   if (tracker) {
@@ -451,13 +456,15 @@ function renderBadgeIcon(selection, size) {
 }
 
 var OpenCodeChatTaskbarBadge = class extends Disposable {
-  constructor(agentSessionsService, nativeHostService, chatWidgetService, chatService, commandService) {
+  constructor(agentSessionsService, nativeHostService, chatWidgetService, chatService, commandService, hostService, editorService) {
     super();
     this._agentSessionsService = agentSessionsService;
     this._nativeHostService = nativeHostService;
     this._chatWidgetService = chatWidgetService;
     this._chatService = chatService;
     this._commandService = commandService;
+    this._hostService = hostService;
+    this._editorService = editorService;
     this._lastKey = "none";
     this._timer = void 0;
     this._tracker = SHARED_TRACKER;
@@ -475,6 +482,7 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     RESOLVE_CHAT_MODEL = (resource) => resource ? safeCall(() => this._chatService?.getSession(resource), void 0) : void 0;
     FOREGROUND_CHECKER = (key) => this._isConversationVisibleInForeground(key);
     BRIDGE_AWAITING_FOR_SESSION = (key, chatModel) => this._isBridgeAwaitingForSession(key, chatModel);
+    WIDGET_AWAITING_FOR_SESSION = (key) => this._isWidgetCarouselWaiting(key);
     globalThis.__ocRefreshSessionStateColors = () => this._schedule(true);
     globalThis.__ocRefreshBridgeTasksNow = () => { void this._refreshBridgeTasks(true); };
     globalThis.__ocBridgeTasksForTurn = (sessKey, requestId, agentLabel, isLatestActive) => this._matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
@@ -508,6 +516,11 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
       this._bindWidget(w);
       this._schedule(true);
     })), void 0);
+    for (const ev of ["onDidChangeFocusedSession", "onDidChangeFocusedWidget"]) {
+      safeCall(() => this._register(chatWidgetService?.[ev]?.(() => this._schedule(true))), void 0);
+    }
+    safeCall(() => this._register(hostService?.onDidChangeFocus?.(() => this._schedule(true))), void 0);
+    safeCall(() => this._register(editorService?.onDidActiveEditorChange?.(() => this._schedule(true))), void 0);
     for (const ev of ["onDidSubmitRequest", "onDidDisposeSession", "onDidCreateModel"]) {
       safeCall(() => this._register(chatService?.[ev]?.(() => {
         void this._refreshBridgeTasks(true);
@@ -566,13 +579,33 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     if (!doc || safeCall(() => doc.visibilityState === "hidden", true)) return false;
     if (safeCall(() => doc.hasFocus(), false)) return true;
     const win = doc.defaultView;
-    return Boolean(win && this._focusedWindows.has(win));
+    if (win && this._focusedWindows.has(win)) return true;
+    return Boolean(win === mainWindow && safeCall(() => this._hostService?.hasFocus === true, false));
   }
   _isWidgetActuallyVisible(widget) {
     if (!widget || !safeCall(() => widget.visible, false)) return false;
     const dom = widget.domNode;
     if (!dom || !dom.isConnected) return false;
-    return safeCall(() => dom.getClientRects().length > 0, false);
+    return safeCall(() => {
+      const r = dom.getBoundingClientRect();
+      if (!(r.width > 8 && r.height > 8)) return false;
+      const cs = dom.ownerDocument?.defaultView?.getComputedStyle?.(dom);
+      return !cs || (cs.display !== "none" && cs.visibility !== "hidden");
+    }, false);
+  }
+  _isWidgetCarouselWaiting(key) {
+    if (!key) return false;
+    for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
+      const res = safeCall(() => widget?.viewModel?.sessionResource, void 0);
+      if (!res || sessionKey({ resource: res }) !== key) continue;
+      const dom = widget?.domNode;
+      if (!dom || !dom.isConnected) continue;
+      for (const sel of [".chat-question-carousel-container", ".chat-tool-confirmation-carousel-container"]) {
+        const el = dom.querySelector(sel);
+        if (el && el.childElementCount > 0 && el.style.display !== "none") return true;
+      }
+    }
+    return false;
   }
   _isConversationVisibleInForeground(key) {
     if (!key) return false;
@@ -619,13 +652,6 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     if (sessKey && isLatestActive) {
       const bySess = realTasks.find((t) => t.chatSessionKey === sessKey && (t.state === "running" || t.state === "awaiting_user" || t.todos.some((td) => td?.status === "in_progress" || td?.status === "pending")));
       if (bySess) return bySess;
-    }
-    if (isLatestActive && agentLabel) {
-      const normAgent = String(agentLabel).trim();
-      if (normAgent) {
-        const byDutyActor = realTasks.find((t) => (t.state === "running" || t.state === "awaiting_user") && (t.assistantSource?.displayName === normAgent || t.actor?.displayName === normAgent || t.source?.label === normAgent));
-        if (byDutyActor) return byDutyActor;
-      }
     }
     return void 0;
   }
@@ -745,7 +771,9 @@ OpenCodeChatTaskbarBadge = __decorateClass([
   __decorateParam(1, INativeHostService),
   __decorateParam(2, IChatWidgetService),
   __decorateParam(3, IChatService),
-  __decorateParam(4, ICommandService)
+  __decorateParam(4, ICommandService),
+  __decorateParam(5, IHostService),
+  __decorateParam(6, IEditorService)
 ], OpenCodeChatTaskbarBadge);
 
 registerWorkbenchContribution2(OpenCodeChatTaskbarBadge.ID, OpenCodeChatTaskbarBadge, WorkbenchPhase.Eventually);

@@ -3070,7 +3070,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         }
       }
       try {
-        if (typeof request?.id === "string" && request.id) chatTaskBridge.dispatcher?.taskStore?.noteChatRequest?.(chatTaskOwnerId, request.id);
+        if (typeof request?.id === "string" && request.id) chatTaskBridge.dispatcher?.taskStore?.noteChatRequest?.(chatTaskOwnerId, request.id, ocSessionResourceString(request?.sessionResource));
       } catch (error2) {
         output2.appendLine(`[native-chat] task request link failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
@@ -3253,6 +3253,9 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         }
       } : null;
       if (ocDutyLiveEntry) ocDutyLiveMap.set(ocDutyAgentKey, ocDutyLiveEntry);
+      if (ocDutyLiveEntry && chatTask?.id) {
+        try { chatTaskBridge.dispatcher?.taskStore?.bindDutyChat?.(chatTask.id, ocDutyLiveEntry); } catch {}
+      }
       const ocRunAgentOnce = () => runtime.runAgent({
         protocol: effectiveRuntimeModel.codex ? "codex-responses" : effectiveRuntimeModel.protocol === "anthropic-messages" ? "anthropic-messages" : effectiveRuntimeModel.protocol === "openai-responses" ? "openai-responses" : effectiveRuntimeModel.protocol === "auto" ? "auto" : "chat-completions",
         baseUrl: effectiveRuntimeModel.baseUrl,

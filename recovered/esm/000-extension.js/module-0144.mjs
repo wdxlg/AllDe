@@ -1028,7 +1028,10 @@ var BridgeTaskStore = class {
       ...disconnectedAt ? { disconnectedAt } : {},
       originKind: task.owner.startsWith("native-chat:") ? "chat" : "bridge",
       ...this.chatRequestIdsFor(task) ? { chatRequestIds: this.chatRequestIdsFor(task) } : {},
-      ...task.owner.startsWith("native-chat:") ? { chatSessionKey: task.owner.slice("native-chat:".length) } : task.dutyChatSessionKey ? { chatSessionKey: task.dutyChatSessionKey } : {},
+      ...(() => {
+        const sk = task.dutyChatSessionKey || task.chatSessionKey || this.ownerChatSessions?.get?.(task.owner) || globalThis.__ocOwnerSessionCfg?.get?.(task.owner)?.sessionResource || "";
+        return sk ? { chatSessionKey: sk } : {};
+      })(),
       ...task.overview ? { overview: { ...task.overview } } : {},
       ...task.overviewSessionId ? { overviewSessionTag: task.overviewSessionId.slice(0, 8).toUpperCase() } : {},
       ...task.createdAt !== void 0 ? { createdAt: task.createdAt } : {},
@@ -1214,18 +1217,29 @@ var BridgeTaskStore = class {
    * shelf shows that conversation's questions only inside the same conversation. Display data only: it
    * neither bumps a task revision nor changes any tool result. Automation owners have no chat view.
    */
-  noteChatRequest(owner, requestId) {
+  noteChatRequest(owner, requestId, sessionResource) {
     if (typeof requestId !== "string" || !requestId || requestId.length > 200 || !/^native-chat:[0-9a-f-]{36}$/i.test(owner ?? "")) return false;
     this.ownerChatRequests ??= new Map();
     const known = this.ownerChatRequests.get(owner) ?? [];
     if (!known.includes(requestId)) this.ownerChatRequests.set(owner, [...known, requestId].slice(-64));
+    const cleanSession = typeof sessionResource === "string" ? sessionResource.trim() : "";
+    if (cleanSession) {
+      this.ownerChatSessions ??= new Map();
+      this.ownerChatSessions.set(owner, cleanSession);
+    }
     const task = this.tasks.get(this.currentByOwner.get(owner) ?? "");
     if (!task || task.owner !== owner) return true;
+    let dirty = false;
+    if (cleanSession && task.chatSessionKey !== cleanSession) {
+      task.chatSessionKey = cleanSession;
+      dirty = true;
+    }
     const ids = Array.isArray(task.chatRequestIds) ? task.chatRequestIds : [];
     if (!ids.includes(requestId)) {
       task.chatRequestIds = [...ids, requestId].slice(-64);
-      this.persist();
+      dirty = true;
     }
+    if (dirty) this.persist();
     return true;
   }
   bindDutyChat(taskId, liveChat) {

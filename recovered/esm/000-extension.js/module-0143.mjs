@@ -1196,6 +1196,7 @@ var BridgeToolDispatcher = class {
             const submitted = existing ? { task: this.taskStore.resolve(taskOwnerId, input), batchId: input.batch_id }
               : this.taskStore.askQuestions(taskOwnerId, input);
             if (!submitted.task || !submitted.batchId) throw new Error("找不到当前会话的批量提问。");
+            linkDutyTask(submitted.task.id);
             if (!existing) this.revision_++;
             // Keep the original MCP request open and poll the saved answers every
             // 3 seconds. Do not return a premature pending result after 90 seconds:
@@ -1220,6 +1221,7 @@ var BridgeToolDispatcher = class {
             ? { task: this.taskStore.resolve(taskOwnerId, input), question: this.taskStore.resolve(taskOwnerId, input)?.questions?.find((item) => item.id === input.question_id) }
             : this.taskStore.askQuestion(taskOwnerId, input);
           if (!task || !question) throw new Error("找不到当前会话的提问，请使用有效的 task_id / question_id。");
+          linkDutyTask(task.id);
           if (!existing) this.revision_++;
           const stopElicit = question.status !== "pending" || input.wait_seconds === 0 ? null : this.startElicitation(extra, task, [question]);
           let result;

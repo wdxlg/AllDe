@@ -200,6 +200,9 @@ var ChatEditorInput = class extends EditorInput {
   }
   ocIsRunning() {
     try {
+      if (this.ocStateColor() === "amber") {
+        return false;
+      }
       if (globalThis.__ocSessionIsRunningForResource?.(this._sessionResource)) {
         return true;
       }

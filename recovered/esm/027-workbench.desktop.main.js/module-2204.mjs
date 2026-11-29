@@ -92,6 +92,7 @@ import { DelegationSessionPickerActionItem } from "./module-2184.mjs";
 import { ChatVoiceInputModeAction, VoiceInputModeActionViewItem } from "./module-2084.mjs";
 import { MenuEntryActionViewItem } from "./module-0516.mjs";
 import { ChatSpeechToTextConnectingAction, ChatSpeechToTextPreparingAction, ToggleChatSpeechToTextAction } from "./module-2085.mjs";
+import { AGENTS_VOICE_CONNECTED, AGENTS_VOICE_CONNECTING, AGENTS_VOICE_LISTENING, AGENTS_VOICE_RECONNECTING } from "./module-1344.mjs";
 import { DictationDownloadActionViewItem } from "./module-2087.mjs";
 import { DictationActionViewItem } from "./module-2086.mjs";
 import { VoiceModeActionViewItem } from "./module-2088.mjs";
@@ -2382,6 +2383,7 @@ var ChatInputPart = class extends Disposable {
     this.container.append(this.chatInputOverlay);
     this.container.classList.toggle("compact", this.options.renderStyle === "compact");
     this._scopedContextKeyService = this._register(this.contextKeyService.createScoped(this.container));
+    const containerScopedInstantiationService = this._register(this.instantiationService.createChild(new ServiceCollection([IContextKeyService, this._scopedContextKeyService])));
     this.followupsContainer = elements.followupsContainer;
     const inputAndSideToolbar = elements.inputAndSideToolbar;
     this.inputAndSideToolbar = inputAndSideToolbar;
@@ -2567,7 +2569,8 @@ var ChatInputPart = class extends Disposable {
     }));
     const hoverDelegate = this._register(createInstantHoverDelegate());
     const { location: location2 } = this.getWidgetLocationInfo(widget);
-    const focusedWidget = observableFromEvent(this, this.chatWidgetService.onDidChangeFocusedSession, () => this.chatWidgetService.lastFocusedWidget);
+    const focusWidgetEvent = this.chatWidgetService.onDidChangeFocusedWidget ? Event2.any(this.chatWidgetService.onDidChangeFocusedSession, this.chatWidgetService.onDidChangeFocusedWidget) : this.chatWidgetService.onDidChangeFocusedSession;
+    const focusedWidget = observableFromEvent(this, focusWidgetEvent, () => this.chatWidgetService.lastFocusedWidget);
     const isVoiceInputActive = derived(this, (reader) => focusedWidget.read(reader) === widget);
     const isVoiceSessionActive = derived(this, (reader) => {
       if (!isVoiceInputActive.read(reader)) {
@@ -2578,6 +2581,10 @@ var ChatInputPart = class extends Disposable {
       const resource = widget.viewModel?.sessionResource;
       return !hasDraftTarget && (!target || !!resource && isEqual2(target, resource));
     });
+    this._register(bindContextKey(AGENTS_VOICE_CONNECTED, this._scopedContextKeyService, (reader) => isVoiceSessionActive.read(reader) && this.voiceSessionController.isConnected.read(reader)));
+    this._register(bindContextKey(AGENTS_VOICE_CONNECTING, this._scopedContextKeyService, (reader) => isVoiceSessionActive.read(reader) && this.voiceSessionController.isConnecting.read(reader)));
+    this._register(bindContextKey(AGENTS_VOICE_RECONNECTING, this._scopedContextKeyService, (reader) => isVoiceSessionActive.read(reader) && Boolean(this.voiceSessionController.isReconnecting?.read?.(reader))));
+    this._register(bindContextKey(AGENTS_VOICE_LISTENING, this._scopedContextKeyService, (reader) => isVoiceSessionActive.read(reader) && this.voiceSessionController.voiceState.read(reader) === "listening"));
     const inputPickerCompactStates = /* @__PURE__ */ new Map();
     const secondaryPickerCompactStates = /* @__PURE__ */ new Map();
     const inputOverflowPickerHandlers = /* @__PURE__ */ new Map();
@@ -2658,7 +2665,7 @@ var ChatInputPart = class extends Disposable {
     };
     this._register(addStandardDisposableListener(toolbarsContainer, EventType.CLICK, (e) => this.inputEditor.focus()));
     this._register(addStandardDisposableListener(this.attachmentsContainer, EventType.CLICK, (e) => this.inputEditor.focus()));
-    this.inputActionsToolbar = this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, this.options.renderInputToolbarBelowInput ? this.attachmentsContainer : toolbarsContainer, MenuId.ChatInput, {
+    this.inputActionsToolbar = this._register(containerScopedInstantiationService.createInstance(MenuWorkbenchToolBar, this.options.renderInputToolbarBelowInput ? this.attachmentsContainer : toolbarsContainer, MenuId.ChatInput, {
       telemetrySource: this.options.menus.telemetrySource,
       menuOptions: { shouldForwardArgs: true },
       hiddenItemStrategy: -1 /* NoHide */,
@@ -2763,7 +2770,7 @@ var ChatInputPart = class extends Disposable {
         this.inputActionsToolbar.refresh();
       }
     }));
-    this.executeToolbar = this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, toolbarsContainer, this.options.menus.executeToolbar, {
+    this.executeToolbar = this._register(containerScopedInstantiationService.createInstance(MenuWorkbenchToolBar, toolbarsContainer, this.options.menus.executeToolbar, {
       telemetrySource: this.options.menus.telemetrySource,
       menuOptions: {
         shouldForwardArgs: true
@@ -2829,7 +2836,7 @@ var ChatInputPart = class extends Disposable {
       }
     }));
     if (this.options.menus.inputSideToolbar) {
-      const toolbarSide = this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, inputAndSideToolbar, this.options.menus.inputSideToolbar, {
+      const toolbarSide = this._register(containerScopedInstantiationService.createInstance(MenuWorkbenchToolBar, inputAndSideToolbar, this.options.menus.inputSideToolbar, {
         telemetrySource: this.options.menus.telemetrySource,
         menuOptions: {
           shouldForwardArgs: true
@@ -2869,7 +2876,7 @@ var ChatInputPart = class extends Disposable {
       const gap = Number.parseFloat(getWindow(responsivePickerContainer).getComputedStyle(responsivePickerContainer).columnGap) || 0;
       return Math.max(0, laneWidth - genericChipsContainer.getBoundingClientRect().width - gap);
     };
-    this.secondaryToolbar = this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, responsivePickerContainer, MenuId.ChatInputSecondary, {
+    this.secondaryToolbar = this._register(containerScopedInstantiationService.createInstance(MenuWorkbenchToolBar, responsivePickerContainer, MenuId.ChatInputSecondary, {
       telemetrySource: this.options.menus.telemetrySource,
       menuOptions: { shouldForwardArgs: true },
       hiddenItemStrategy: -1 /* NoHide */,
@@ -2965,7 +2972,7 @@ var ChatInputPart = class extends Disposable {
         this.chatSessionPickerContainer = container4;
       }
     }));
-    this.statusToolbar = this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, this.statusToolbarContainer, MenuId.ChatInputStatus, {
+    this.statusToolbar = this._register(containerScopedInstantiationService.createInstance(MenuWorkbenchToolBar, this.statusToolbarContainer, MenuId.ChatInputStatus, {
       telemetrySource: this.options.menus.telemetrySource,
       menuOptions: { shouldForwardArgs: true },
       hiddenItemStrategy: -1 /* NoHide */,

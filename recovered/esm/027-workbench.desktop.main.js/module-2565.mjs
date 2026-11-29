@@ -117,6 +117,7 @@ var ChatEditor = class extends AbstractEditorWithViewState {
     if (visible && this.widget) {
       this.widget.layout(this.dimension.height, this.dimension.width);
     }
+    globalThis.__ocRefreshSessionStateColors?.();
   }
   focus() {
     super.focus();
@@ -227,6 +228,7 @@ var ChatEditor = class extends AbstractEditorWithViewState {
     }
     this._ocSessionControls?.ocMountInputChips?.();
     this._ocSessionControls?.ocRefreshWorkspaceUi?.(true);
+    globalThis.__ocRefreshSessionStateColors?.();
   }
   computeEditorViewState(resource) {
     if (!this._widget || !isEqual2(this._widget.viewModel?.sessionResource, resource)) {

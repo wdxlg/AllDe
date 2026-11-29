@@ -3,7 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/actions/chatSpeechToTextActions.ts
 import { ContextKeyExpr } from "./module-0089.mjs";
 import { ChatContextKeys } from "./module-0966.mjs";
-import { cancelDictation, isDictating, startDictation, stopDictation } from "./module-1348.mjs";
+import { cancelDictation, isDictating, isDictationActiveForEditor, startDictation, stopDictation } from "./module-1348.mjs";
 import { getActiveWindow, getWindow } from "./module-0075.mjs";
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { localize, localize2 } from "./module-0001.mjs";
@@ -35,16 +35,17 @@ var ChatSpeechToTextButtonShown = ContextKeyExpr.notEquals(`config.${"dictation.
 
 var HOLD_TO_TALK_THRESHOLD_MS = 500;
 
-function getDictationShortcutOperation(dictating, state, preparingModel) {
+function getDictationShortcutOperation(dictating, state, preparingModel, switchingEditor = false) {
   if (dictating) {
     return preparingModel ? "cancel" : "stop";
   }
-  return state === "idle" /* Idle */ ? "start" : void 0;
+  return state === "idle" /* Idle */ || switchingEditor ? "start" : void 0;
 }
 
 async function runDictationShortcut(context2, commandId, editor, startDictationFn = startDictation) {
   const { speechService, keybindingService, logService } = context2;
-  switch (getDictationShortcutOperation(isDictating(), speechService.state, speechService.isPreparingModel)) {
+  const dictatingHere = isDictationActiveForEditor(editor);
+  switch (getDictationShortcutOperation(dictatingHere, speechService.state, speechService.isPreparingModel, !dictatingHere && isDictating())) {
     case "cancel":
       cancelDictation();
       return;
