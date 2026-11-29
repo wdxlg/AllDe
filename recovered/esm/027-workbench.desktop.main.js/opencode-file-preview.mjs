@@ -182,7 +182,8 @@ async function ocShowFilePreview(accessor, arg) {
   root.addEventListener("mousedown", (e) => { downOnBackdrop = e.target === root; });
   root.addEventListener("click", (e) => { if (e.target === root && downOnBackdrop) ocFpClose(); });
   close.addEventListener("click", () => ocFpClose());
-  doc.body.append(root);
+  // hark-collab-files2: 放进 .monaco-workbench 里，主题颜色变量才生效（标题文字等）
+  (doc.querySelector(".monaco-workbench") || doc.body).append(root);
   ocFpCurrent = cur;
   close.focus();
   const msg = (text) => { body.replaceChildren(); const m = doc.createElement("div"); m.className = "oc-fp-msg"; m.textContent = text; body.append(m); };
