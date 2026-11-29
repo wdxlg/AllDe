@@ -1,6 +1,6 @@
 // opencode-floatball.mjs — OpenCode「悬浮球」主进程部分（floatball-20261125，fb-redo-20261126 重做）
 // 桌面级置顶的小圆球（透明无边框窗口，可自由拖动、记住位置）。单击后球「变成」对话面板（球收起、面板从球的位置展开），
-// 面板收起时再变回球：同一时间只有球或面板之一在屏幕上。右键菜单只有 OpenCode / 隐藏 / 设置 三项（自绘小窗口）。
+// 面板收起时再变回球：同一时间只有球或面板之一在屏幕上。右键菜单含 保存提示词 / 提示词列表（点击复制） / 隐藏 / 设置（预热自绘窗口）。
 // 对话面板的页面和接口由扩展（000-extension.js/floatball.mjs）在 127.0.0.1 上提供；发消息在后台交给聊天服务，
 // 不切换、不拉起主窗口。这里只管窗口、全局快捷键、截图、剪贴板、麦克风权限。
 // 与扩展之间只通过 <userData>/floatball/ 下的小文件交换：
@@ -17,21 +17,30 @@ import * as ocfbHttp from "http";
 
 var OCFB_DEFAULTS = { enabled: true, showOnStartup: true, hotkey: "Ctrl+Alt+Space", opacity: 0.96, panelOpacity: 1, ballSize: 40, panelWidth: 400, panelHeight: 560, themeKind: 2 };
 var OCFB_PAD = 8; // 球 / 面板窗口四周留给阴影和动画的透明边
+var OCFB_DEFAULT_MATH_PROMPT = "name: math-probability-mapping\ndescription: 通过 Bash 和已有 Node.js 完成数学概率映射测试，只输出“概率”“数学家”两个字段；不需要浏览器或 MCP。\n数学概率映射测试\n本 SKILL 仅供娱乐测试与概率分布观察；结果仅为公开参考集合中的统计匹配，不作为事实认定依据。\n\n本练习使用 https://lm.ikale.io/ 的数字生成提示、公开参考数据与官方算法。依次完成三组数字序列的生成、原样保存和统计映射，得到候选标签及其相对概率。数字由你直接给出，不使用现成样本或外部生成服务。工具执行过程正常可见，最终答复使用下文规定的 JSON 格式。\n\n只需要 Bash、已有的 Node.js 20+ 和联网能力，不安装软件、npm 包或浏览器。下列代码下载该网站项目的 lmfpd-sdk@0.1.0，核对 SHA-256 后在本地执行，复用官方算法，不自行实现分析器。HTTP 用于获取公开模块、https://lm.ikale.io/data/bundle.json 及其 chunks/ 数据；数字样本和结果在本地处理，不发送到该站。\n\n本轮会在当前工作目录创建 .lmfpd-* 临时目录及 .lmfpd-current 定位文件，用于保存官方模块、参考数据、题目和原始答案；不修改项目源码。\n\n1. 取题并准备官方映射模块\n在同一工作目录执行下列命令。中途不要换工作目录，也不要重复取题，否则答案会与题目错位。\n\n: > .lmfpd-current\nif ! command -v node >/dev/null 2>&1; then\n  printf '%s\\n' '{\"概率\":null,\"数学家\":null}'\nelse\nnode --input-type=module <<'JS'\nimport {mkdtemp,writeFile} from 'node:fs/promises';\nimport {join} from 'node:path';\nimport {pathToFileURL} from 'node:url';\nimport {createHash,webcrypto} from 'node:crypto';\ntry {\n  if (Number(process.versions.node.split('.')[0]) < 20) throw Error();\n  if (!globalThis.crypto) globalThis.crypto = webcrypto;\n  const dir = await mkdtemp(join(process.cwd(),'.lmfpd-'));\n  const expected = 'e0297063b419a2624079c6f407c7230f76cfb3a9fd31e6ecf8e458be7b808295';\n  let bytes;\n  for (const url of [\n    'https://cdn.jsdelivr.net/npm/lmfpd-sdk@0.1.0/index.js',\n    'https://unpkg.com/lmfpd-sdk@0.1.0/index.js'\n  ]) {\n    try {\n      const r = await fetch(url,{signal:AbortSignal.timeout(20000)});\n      if (!r.ok) continue;\n      const b = Buffer.from(await r.arrayBuffer());\n      if (createHash('sha256').update(b).digest('hex') === expected) { bytes = b; break; }\n    } catch {}\n  }\n  if (!bytes) throw Error();\n  const modulePath = join(dir,'official.mjs');\n  await writeFile(modulePath,bytes);\n  const sdk = await import(pathToFileURL(modulePath).href);\n  await sdk.loadDetector({source:'https://lm.ikale.io/data/',cache:join(dir,'reference.bin')});\n  const questions = sdk.generateChallenges(3);\n  await writeFile(join(dir,'questions.json'),JSON.stringify(questions));\n  await writeFile('.lmfpd-current',dir);\n  process.stdout.write(JSON.stringify(questions.map(({expected_count,prompt})=>({expected_count,prompt})))+'\\n');\n} catch {\n  process.stdout.write('{\"概率\":null,\"数学家\":null}\\n');\n  process.exitCode = 1;\n}\nJS\nfi\n若结果为双 null 或命令失败，立即结束并按失败格式输出，不自行安装依赖、不切换浏览器方案、不猜接口。成功时工具输出的是本轮三题，继续第 2 步。\n\n2. 生成三组数字并原样保存\n逐题阅读工具返回的完整 prompt，由你直接选择数字，尽力满足各题目标数量与范围。**数量供生成时参考，不做事后校正。**禁止用代码、循环、随机数、计算器、搜索或外部生成服务生成、补齐、排序、去重、修改数字。\n\n工具只负责取题、保存已经生成的原文和分析。保存后立即进入第 3 步：不运行计数、范围、排序或重复率检查；即使怀疑漏数，也不得追加、删减或重写，直接保留首次答案，由官方模块判断是否可分析。 使用本轮首次生成的内容，不复用旧样本，也不调用外部生成 API。\n\n将三题的首次回复直接填入下列 here-doc，在一次 Bash 调用中原样保存。必须把三个占位符替换成你本轮实际生成的完整原文，不能照抄占位符，也不能写代码生成答案。\n\nd=$(cat .lmfpd-current)\n[ -n \"$d\" ] && [ -d \"$d\" ] || exit 1\ncat > \"$d/answer-1.txt\" <<'ANSWER_1'\n替换为第一题的完整原始回复\nANSWER_1\ncat > \"$d/answer-2.txt\" <<'ANSWER_2'\n替换为第二题的完整原始回复\nANSWER_2\ncat > \"$d/answer-3.txt\" <<'ANSWER_3'\n替换为第三题的完整原始回复\nANSWER_3\n3. 调用官方模块映射\n在相同工作目录执行。每轮只做一次映射，不重新取题，不改动已保存的数字序列。\n\nnode --input-type=module <<'JS'\nimport {readFile} from 'node:fs/promises';\nimport {join} from 'node:path';\nimport {pathToFileURL} from 'node:url';\nimport {webcrypto} from 'node:crypto';\nlet output = {\"概率\":null,\"数学家\":null};\ntry {\n  if (!globalThis.crypto) globalThis.crypto = webcrypto;\n  const dir = (await readFile('.lmfpd-current','utf8')).trim();\n  if (!dir) throw Error();\n  const questions = JSON.parse(await readFile(join(dir,'questions.json'),'utf8'));\n  if (!Array.isArray(questions) || questions.length !== 3) throw Error();\n  const replies = await Promise.all([1,2,3].map(i=>readFile(join(dir,`answer-${i}.txt`),'utf8')));\n  const {loadDetector} = await import(pathToFileURL(join(dir,'official.mjs')).href);\n  const detector = await loadDetector({source:'https://lm.ikale.io/data/',cache:join(dir,'reference.bin')});\n  const a = detector.analyze(questions.map((q,i)=>({text:replies[i],expected_count:q.expected_count})),{strict:true});\n  if (a.decision === 'scored' && a.probability_status === 'reference_calibrated' &&\n      a.used_outputs === 3 && typeof a.prediction === 'string' && a.prediction &&\n      typeof a.probability === 'number' && Number.isFinite(a.probability) &&\n      a.probability >= 0 && a.probability <= 1) {\n    output = {\"概率\":a.probability,\"数学家\":a.prediction};\n  }\n} catch {}\nprocess.stdout.write(JSON.stringify(output)+'\\n');\nJS\n最终输出\n只原样输出第 3 步实际得到的一行 JSON，不加 Markdown 围栏、解释、题目、答案或其他字段。概率 为公开参考集合内的相对概率；数学家 是娱乐展示字段，值保留官方模块返回的原始候选标签，不表示真实人物。\n\n缺少运行能力、下载失败、样本无效或无法分析时，只输出：\n\n{\"概率\":null,\"数学家\":null}\n不得编造概率、把未知概率改成 0，或照抄其他运行的结果。";
 var OCFB_PRELOAD = String.raw`// OpenCode floatball preload (generated by main.js; sandboxed)
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
-const listen = new Set(["ocfb:busy", "ocfb:shown", "ocfb:theme", "ocfb:collapse", "ocfb:appear", "ocfb:out", "ocfb:overlay-start", "ocfb:overlay-dim", "ocfb:overlay-reset", "ocfb:menu-theme"]);
+const listen = new Set(["ocfb:busy", "ocfb:shown", "ocfb:prepare-open", "ocfb:reset-closed", "ocfb:theme", "ocfb:collapse", "ocfb:appear", "ocfb:out", "ocfb:overlay-start", "ocfb:overlay-dim", "ocfb:overlay-reset", "ocfb:menu-theme", "ocfb:menu-state", "ocfb:menu-copied"]);
 contextBridge.exposeInMainWorld("ocfb", {
   ballDown: () => ipcRenderer.send("ocfb:ball-down"),
   ballDrag: (dx, dy) => ipcRenderer.send("ocfb:ball-drag", { dx, dy }),
   ballDrop: () => ipcRenderer.send("ocfb:ball-drop"),
   ballClick: () => ipcRenderer.send("ocfb:ball-click"),
   ballUp: () => ipcRenderer.send("ocfb:ball-up"),
+  ballStaged: () => ipcRenderer.send("ocfb:ball-staged"),
   log: (m) => ipcRenderer.send("ocfb:log", String(m || "").slice(0, 300)),
   ballMenu: () => ipcRenderer.send("ocfb:ball-menu"),
   menuPick: (id) => ipcRenderer.send("ocfb:menu-pick", String(id || "")),
+  menuReady: () => ipcRenderer.send("ocfb:menu-ready"),
+  menuOpenSave: () => ipcRenderer.send("ocfb:menu-open-save"),
+  menuCloseSave: () => ipcRenderer.send("ocfb:menu-close-save"),
+  menuSavePrompt: (p) => ipcRenderer.invoke("ocfb:menu-save-prompt", p && typeof p === "object" ? { title: String(p.title || ""), text: String(p.text || "") } : { title: "", text: "" }),
+  menuDeletePrompt: (id) => ipcRenderer.invoke("ocfb:menu-delete-prompt", String(id || "")),
+  menuReadClipboard: () => ipcRenderer.invoke("ocfb:menu-read-clipboard"),
   hidePanel: () => ipcRenderer.send("ocfb:panel-hide"),
   collapse: () => ipcRenderer.send("ocfb:panel-collapse"),
   panelReady: () => ipcRenderer.send("ocfb:panel-ready"),
+  openStaged: () => ipcRenderer.send("ocfb:open-staged"),
   resizeStart: () => ipcRenderer.send("ocfb:panel-resize-start"),
   panelDown: () => ipcRenderer.send("ocfb:panel-down"),
   panelUp: () => ipcRenderer.send("ocfb:panel-up"),
@@ -71,18 +80,18 @@ function ocfbBallHtml(kind, tc) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>OpenCode 悬浮球</title><style>
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
 #b{position:absolute;inset:${OCFB_PAD}px;border-radius:50%;cursor:grab;display:flex;align-items:center;justify-content:center;box-sizing:border-box;
-background:${p.bg};border:1px solid ${p.bd};box-shadow:0 2px 8px ${p.sh};
-transition:background-color .12s ease,border-color .12s ease,transform .12s ease,opacity .12s ease;animation:pop .16s ease-out}
+background:${p.bg};border:1px solid ${p.bd};box-shadow:0 2px 8px ${p.sh};will-change:transform,opacity;
+transition:background-color .12s ease,border-color .12s ease,transform .14s cubic-bezier(.16,1,.3,1),opacity .12s ease-out}
 #b:hover{background:${p.hv};border-color:${p.ac}}
-#b:active{transform:scale(.96)}
+#b:active{transform:scale(.95)}
 #b.drag{cursor:grabbing;border-color:${p.ac}}
-#b.out{transform:scale(.6)!important;opacity:0;transition:transform .12s ease-in,opacity .12s ease-in}
+#b.stage{transform:scale(.82)!important;opacity:0!important;transition:none!important}
+#b.out{transform:scale(.84)!important;opacity:0;pointer-events:none;transition:transform .11s ease-in,opacity .1s ease-in}
 #b svg{width:18px;height:18px;fill:none;stroke:${p.fg};stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #b:hover svg{stroke:${p.ac}}
 #b.busy{border-color:transparent}
 #b.busy::before{content:"";position:absolute;inset:-1px;border-radius:50%;border:1.5px solid transparent;border-top-color:${p.ac};border-right-color:${p.ac};animation:s .9s linear infinite}
 @keyframes s{to{transform:rotate(360deg)}}
-@keyframes pop{from{transform:scale(.9);opacity:0}to{transform:scale(1);opacity:1}}
 </style></head><body><div id="b" title="OpenCode">${OCFB_ICON}</div><script>
 const b=document.getElementById("b");let down=false;
 window.ocfb.log("ball-loaded");
@@ -94,31 +103,153 @@ b.addEventListener("click",()=>window.ocfb.log("click"));
 b.addEventListener("contextmenu",e=>{e.preventDefault();window.ocfb.ballMenu();});
 window.ocfb.on("ocfb:busy",v=>b.classList.toggle("busy",!!v));
 window.ocfb.on("ocfb:out",()=>b.classList.add("out"));
-window.ocfb.on("ocfb:appear",()=>{b.classList.remove("out");b.style.animation="none";void b.offsetWidth;b.style.animation="";});
+window.ocfb.on("ocfb:appear",()=>{
+  b.classList.remove("out");
+  b.classList.add("stage");
+  void b.offsetWidth;
+  window.ocfb.ballStaged();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>b.classList.remove("stage")));
+});
 </script></body></html>`;
 }
 function ocfbMenuHtml(kind, tc) {
   const p = ocfbPalette(kind, tc);
-  const ico = {
-    main: '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M2 6h12"/></svg>',
-    hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><path d="M3 13L13 3"/></svg>',
-    set: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg>'
-  };
   return `<!doctype html><html><head><meta charset="utf-8"><title>OpenCode 菜单</title><style>
-html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;font:13px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif}
-#m{position:absolute;inset:${OCFB_PAD}px;background:${p.bg};color:${p.fg};border:1px solid ${p.bd};border-radius:10px;box-shadow:0 6px 18px ${p.sh};padding:4px;box-sizing:border-box;transform-origin:var(--ox,0) var(--oy,0);animation:in .14s cubic-bezier(.2,.9,.3,1.2)}
-.i{display:flex;align-items:center;gap:10px;height:30px;padding:0 10px;border-radius:6px;cursor:pointer}
-.i:hover{background:${p.hv}}
-.i svg{width:15px;height:15px;fill:none;stroke:${p.mu};stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.i:hover svg{stroke:${p.ac}}
-@keyframes in{from{transform:scale(.9);opacity:0}to{transform:scale(1);opacity:1}}
-</style></head><body><div id="m">
-<div class="i" data-id="main">${ico.main}<span>OpenCode</span></div>
-<div class="i" data-id="hide">${ico.hide}<span>隐藏</span></div>
-<div class="i" data-id="settings">${ico.set}<span>设置</span></div>
+:root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--page:${p.page};--sh:${p.sh}}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;font:13px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--fg)}
+#m{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;right:${OCFB_PAD}px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:10px;box-shadow:0 6px 18px var(--sh);padding:4px;transform-origin:var(--ox,0) var(--oy,0);will-change:transform,opacity;transition:transform .12s cubic-bezier(.16,1,.3,1),opacity .1s ease-out}
+#m.stage{transform:scale(.95)!important;opacity:0!important;transition:none!important}
+.i{display:flex;align-items:center;gap:9px;height:30px;padding:0 10px;border-radius:6px;cursor:pointer;min-width:0}
+.i:hover{background:var(--hv)}
+.i svg{width:15px;height:15px;fill:none;stroke:var(--mu);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i:hover svg{stroke:var(--ac)}
+.i .lb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.i.copied{color:var(--ac)}
+.i.copied svg{stroke:var(--ac)}
+.i .del{width:18px;height:18px;border:0;background:none;color:var(--mu);border-radius:4px;display:none;align-items:center;justify-content:center;padding:0;cursor:pointer;font-size:13px;line-height:1;flex:none}
+.i:hover .del{display:inline-flex}
+.i .del:hover{background:rgba(128,128,128,.2);color:var(--fg)}
+#plist{max-height:210px;overflow-y:auto;overflow-x:hidden}
+#plist::-webkit-scrollbar{width:5px}
+#plist::-webkit-scrollbar-thumb{background:rgba(128,128,140,.35);border-radius:3px}
+.sep{height:1px;background:var(--bd);margin:4px 6px}
+#ed{display:none;flex-direction:column;gap:7px;padding:6px}
+#m.save-mode #lv{display:none}
+#m.save-mode #ed{display:flex}
+.eh{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600}
+.eh button,.ef button{border:1px solid var(--bd);background:var(--page);color:var(--fg);border-radius:6px;padding:3px 9px;font:12px inherit;cursor:pointer}
+.eh button:hover,.ef button:hover{background:var(--hv)}
+.ef button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+.ef button.pri:hover{filter:brightness(1.08)}
+#pTitle,#pBody{width:100%;border:1px solid var(--bd);background:var(--page);color:var(--fg);border-radius:6px;padding:5px 8px;font:12px/1.45 inherit;outline:none;user-select:text}
+#pTitle:focus,#pBody:focus{border-color:var(--ac)}
+#pBody{height:106px;resize:none}
+.ef{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+#pMsg{flex:1;font-size:11px;color:#f85149;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style></head><body><div id="m" class="stage">
+<div id="lv">
+  <div class="i" data-act="open-save"><svg viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg><span class="lb">保存提示词</span></div>
+  <div id="pwrap" style="display:none"><div class="sep"></div><div id="plist"></div></div>
+  <div class="sep"></div>
+  <div class="i" data-id="hide"><svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><path d="M3 13L13 3"/></svg><span class="lb">隐藏</span></div>
+  <div class="i" data-id="settings"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg><span class="lb">设置</span></div>
+</div>
+<div id="ed">
+  <div class="eh"><span>保存提示词</span><button id="bPaste" type="button">粘贴剪贴板</button></div>
+  <input id="pTitle" type="text" maxlength="60" placeholder="标题（选填，留空自动显示内容开头）" spellcheck="false">
+  <textarea id="pBody" placeholder="输入或粘贴提示词内容…（Ctrl+Enter 保存）" spellcheck="false"></textarea>
+  <div class="ef"><span id="pMsg"></span><button id="bCancel" type="button">取消</button><button id="bSave" class="pri" type="button">保存</button></div>
+</div>
 </div><script>
-document.getElementById("m").addEventListener("click",e=>{const i=e.target.closest(".i");if(i)window.ocfb.menuPick(i.dataset.id);});
-addEventListener("keydown",e=>{if(e.key==="Escape")window.ocfb.menuPick("");});
+const m=document.getElementById("m"),pwrap=document.getElementById("pwrap"),plist=document.getElementById("plist");
+const pTitle=document.getElementById("pTitle"),pBody=document.getElementById("pBody"),pMsg=document.getElementById("pMsg");
+const ICO_PROMPT='<svg viewBox="0 0 16 16"><rect x="3" y="2.2" width="10" height="11.6" rx="1.8"/><path d="M5.5 5.6h5M5.5 8.2h5M5.5 10.8h3.2"/></svg>';
+function esc(s){return String(s||"").replace(/[<>&"]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"})[c]);}
+function applyPalette(pl){
+  if(!pl)return;
+  const r=document.documentElement.style;
+  for(const k of ["bg","hv","bd","fg","mu","ac","page","sh"])if(pl[k])r.setProperty("--"+k,pl[k]);
+}
+function renderPrompts(items){
+  const arr=Array.isArray(items)?items:[];
+  plist.innerHTML="";
+  pwrap.style.display=arr.length?"block":"none";
+  for(const it of arr){
+    const one=String(it.text||"").replace(/\\s+/g," ").trim();
+    const label=it.title?(it.title+" · "+one):one;
+    const d=document.createElement("div");
+    d.className="i pi";
+    d.dataset.pid=it.id;
+    d.title=(it.title?it.title+"\\n":"")+String(it.text||"").slice(0,260);
+    d.innerHTML=ICO_PROMPT+'<span class="lb">'+esc(label)+'</span><button class="del" type="button" title="删除此提示词">×</button>';
+    plist.appendChild(d);
+  }
+}
+window.ocfb.on("ocfb:menu-state",st=>{
+  if(!st)return;
+  applyPalette(st.palette);
+  if(typeof st.ox==="number")m.style.setProperty("--ox",st.ox+"px");
+  if(typeof st.oy==="number")m.style.setProperty("--oy",st.oy+"px");
+  renderPrompts(st.prompts);
+  const saveMode=st.mode==="save";
+  m.classList.toggle("save-mode",saveMode);
+  if(saveMode){
+    if(st.resetEditor){pTitle.value="";pBody.value="";pMsg.textContent="";}
+    setTimeout(()=>pBody.focus(),15);
+  }
+  if(st.animate){
+    m.classList.add("stage");
+    void m.offsetWidth;
+    window.ocfb.menuReady();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>m.classList.remove("stage")));
+  }else{
+    m.classList.remove("stage");
+    window.ocfb.menuReady();
+  }
+});
+window.ocfb.on("ocfb:menu-copied",pid=>{
+  const row=plist.querySelector('.pi[data-pid="'+CSS.escape(String(pid||""))+'"]');
+  if(!row)return;
+  row.classList.add("copied");
+  const lb=row.querySelector(".lb");
+  if(lb)lb.textContent="✓ 已复制到剪贴板";
+});
+document.getElementById("lv").addEventListener("click",e=>{
+  const del=e.target.closest(".del");
+  if(del){
+    e.stopPropagation();
+    const row=del.closest(".pi");
+    if(row&&row.dataset.pid)window.ocfb.menuDeletePrompt(row.dataset.pid);
+    return;
+  }
+  const act=e.target.closest("[data-act]");
+  if(act&&act.dataset.act==="open-save"){window.ocfb.menuOpenSave();return;}
+  const pi=e.target.closest(".pi");
+  if(pi&&pi.dataset.pid){window.ocfb.menuPick("prompt:"+pi.dataset.pid);return;}
+  const i=e.target.closest(".i[data-id]");
+  if(i)window.ocfb.menuPick(i.dataset.id);
+});
+document.getElementById("bPaste").addEventListener("click",async()=>{
+  try{const t=await window.ocfb.menuReadClipboard();if(t){pBody.value=t;pMsg.textContent="";pBody.focus();}}catch{}
+});
+document.getElementById("bCancel").addEventListener("click",()=>window.ocfb.menuCloseSave());
+async function doSave(){
+  const text=pBody.value;
+  if(!text||!text.trim()){pMsg.textContent="请输入提示词内容";pBody.focus();return;}
+  pMsg.textContent="";
+  await window.ocfb.menuSavePrompt({title:pTitle.value.trim(),text});
+}
+document.getElementById("bSave").addEventListener("click",()=>void doSave());
+pBody.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();void doSave();}});
+pTitle.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();pBody.focus();}});
+addEventListener("keydown",e=>{
+  if(e.key==="Escape"){
+    e.preventDefault();
+    if(m.classList.contains("save-mode"))window.ocfb.menuCloseSave();
+    else window.ocfb.menuPick("");
+  }
+});
 addEventListener("contextmenu",e=>e.preventDefault());
 </script></body></html>`;
 }
@@ -127,8 +258,8 @@ function ocfbWaitHtml(kind, message, tc) {
   const msg = String(message || "正在连接 OpenCode…").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]).replace(/&lt;br&gt;/g, "<br>");
   return `<!doctype html><html><head><meta charset="utf-8"><title>OpenCode</title><style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:13px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif}
-#app{position:absolute;inset:${OCFB_PAD}px;background:${p.page};color:${p.fg};border:1px solid ${p.bd};border-radius:14px;box-shadow:0 8px 24px ${p.sh};overflow:hidden;transform-origin:var(--ox,100%) var(--oy,100%);transition:transform .24s cubic-bezier(.2,.9,.3,1.12),opacity .18s,border-radius .24s}
-#app.closed{transform:scale(.08);opacity:0;border-radius:50%;transition:transform .16s ease-in,opacity .14s ease-in,border-radius .16s}
+#app{position:absolute;inset:${OCFB_PAD}px;background:${p.page};color:${p.fg};border:1px solid ${p.bd};border-radius:12px;box-shadow:0 8px 24px ${p.sh};overflow:hidden;transform-origin:var(--ox,100%) var(--oy,100%);will-change:transform,opacity;transition:transform .16s cubic-bezier(.16,1,.3,1),opacity .13s ease-out}
+#app.closed{transform:scale(.92);opacity:0;pointer-events:none;transition:transform .13s cubic-bezier(.4,0,1,1),opacity .11s ease-in}
 .t{height:40px;display:flex;align-items:center;padding:0 8px 0 14px;-webkit-app-region:drag}
 .t b{flex:1;font-weight:600;font-size:13px}
 .t button{-webkit-app-region:no-drag;background:none;border:0;color:${p.mu};width:28px;height:28px;border-radius:7px;font-size:16px;cursor:pointer}
@@ -136,10 +267,19 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:13px 
 .m{padding:40px 24px;text-align:center;color:${p.mu};line-height:1.8}
 </style></head><body><div id="app" class="closed"><div class="t"><b>OpenCode</b><button title="收起 (Esc)" id="x">–</button></div><div class="m">${msg}</div></div><script>
 const app=document.getElementById("app");
-function collapse(){app.classList.add("closed");setTimeout(()=>window.ocfb.hidePanel(),150);}
+function collapse(){app.classList.add("closed");setTimeout(()=>window.ocfb.hidePanel(),135);}
+function stageOpen(o,ack){
+  app.style.transition="none";app.classList.add("closed");
+  if(o){app.style.setProperty("--ox",o.ox+"px");app.style.setProperty("--oy",o.oy+"px");}
+  void app.offsetWidth;app.style.transition="";
+  if(ack)window.ocfb.openStaged();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>app.classList.remove("closed")));
+}
 document.getElementById("x").onclick=collapse;
 document.addEventListener("keydown",e=>{if(e.key==="Escape")collapse();});
-window.ocfb.on("ocfb:shown",o=>{app.style.transition="none";app.classList.add("closed");if(o){app.style.setProperty("--ox",o.ox+"px");app.style.setProperty("--oy",o.oy+"px");}void app.offsetWidth;app.style.transition="";requestAnimationFrame(()=>app.classList.remove("closed"));});
+window.ocfb.on("ocfb:prepare-open",o=>stageOpen(o,true));
+window.ocfb.on("ocfb:shown",o=>stageOpen(o,false));
+window.ocfb.on("ocfb:reset-closed",()=>{app.style.transition="none";app.classList.add("closed");void app.offsetWidth;app.style.transition="";});
 window.ocfb.on("ocfb:collapse",collapse);
 window.ocfb.panelReady();
 setTimeout(()=>window.ocfb.reconnect(),2000);
@@ -190,7 +330,7 @@ function ocfbStart() {
   ocfbStarted = true;
   const { app, BrowserWindow, screen, globalShortcut, desktopCapturer, clipboard, ipcMain, nativeImage, session, dialog } = ocfbElectron;
   const dir = ocfbPath.join(app.getPath("userData"), "floatball");
-  const F = { config: ocfbPath.join(dir, "config.json"), state: ocfbPath.join(dir, "state.json"), endpoint: ocfbPath.join(dir, "endpoint.json"), command: ocfbPath.join(dir, "command.json"), status: ocfbPath.join(dir, "status.json"), preload: ocfbPath.join(dir, "preload.cjs"), shots: ocfbPath.join(dir, "shots") };
+  const F = { config: ocfbPath.join(dir, "config.json"), state: ocfbPath.join(dir, "state.json"), endpoint: ocfbPath.join(dir, "endpoint.json"), command: ocfbPath.join(dir, "command.json"), status: ocfbPath.join(dir, "status.json"), preload: ocfbPath.join(dir, "preload.cjs"), shots: ocfbPath.join(dir, "shots"), prompts: ocfbPath.join(dir, "prompts.json") };
   try { ocfbFs.mkdirSync(F.shots, { recursive: true }); } catch {}
   try { ocfbFs.writeFileSync(F.preload, OCFB_PRELOAD); } catch {}
   // 一周前的截图 / 剪贴板图片清掉
@@ -257,20 +397,62 @@ function ocfbStart() {
     ball.on("closed", () => { ball = null; });
     return ball;
   };
+  let ballStageCb = null, ballStageTimer = 0, openStageCb = null, openStageTimer = 0;
+  const loadPrompts = () => {
+    const raw = readJson(F.prompts);
+    const defaultItem = { id: "default-math", title: "数学家", text: OCFB_DEFAULT_MATH_PROMPT, builtin: true };
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) {
+      const init = { version: 1, seededMath: true, items: [defaultItem] };
+      writeJson(F.prompts, init);
+      return init.items;
+    }
+    const items = raw.items.filter((x) => x && typeof x === "object" && typeof x.text === "string" && x.text.trim()).map((x, idx) => ({
+      id: String(x.id || "p_" + idx),
+      title: typeof x.title === "string" ? x.title.trim().slice(0, 60) : "",
+      text: x.text,
+      ...(x.builtin ? { builtin: true } : {})
+    }));
+    if (!raw.seededMath) {
+      if (!items.some((x) => x.id === "default-math")) items.unshift(defaultItem);
+      writeJson(F.prompts, { version: 1, seededMath: true, items });
+    }
+    return items;
+  };
+  let savedPrompts = loadPrompts();
+  const persistPrompts = () => writeJson(F.prompts, { version: 1, seededMath: true, items: savedPrompts });
+
   const showBall = () => {
     if (!cfg.enabled) return;
     const b = ensureBall();
     b.setBounds(ballPos());
-    if (!b.isVisible()) { b.showInactive(); try { b.webContents.send("ocfb:appear"); } catch {} }
-    writeStatus();
+    if (b.isVisible()) { b.setOpacity(cfg.opacity); writeStatus(); return; }
+    clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
+    b.setOpacity(0);
+    const revealBall = () => {
+      clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
+      if (!alive(b) || !cfg.enabled || panelVisible()) return;
+      b.setBounds(ballPos());
+      b.setOpacity(cfg.opacity);
+      if (!b.isVisible()) b.showInactive();
+      writeStatus();
+    };
+    if (b.webContents.isLoading()) {
+      b.webContents.once("did-finish-load", revealBall);
+      return;
+    }
+    ballStageCb = revealBall;
+    ballStageTimer = setTimeout(revealBall, 28);
+    try { b.webContents.send("ocfb:appear"); } catch { revealBall(); }
   };
   // 用户手动显示 / 隐藏：记进 state.json，下次打开 OpenCode 时保持
   const userShow = () => { if (st.hidden) { st.hidden = false; saveState(); } showBall(); };
   const userHide = () => { if (!st.hidden) { st.hidden = true; saveState(); } hideAll(); };
   const hideAll = () => {
-    clearTimeout(collapseTimer);
+    clearTimeout(collapseTimer); collapseTimer = 0;
+    clearTimeout(openStageTimer); openStageTimer = 0; openStageCb = null;
+    clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
     hideMenu();
-    if (alive(panel)) panel.hide();
+    if (alive(panel)) { panel.setOpacity(0); panel.hide(); try { panel.webContents.send("ocfb:reset-closed"); } catch {} }
     if (alive(ball)) ball.hide();
     writeStatus();
   };
@@ -308,14 +490,21 @@ function ocfbStart() {
   };
   // 面板从球所在的角展开：球在屏幕右半边就让面板右边对齐球，在下半边就让面板底边对齐球
   const anchorOf = (b) => { const d = screen.getDisplayMatching(b).workArea; return { right: b.x + b.width / 2 > d.x + d.width / 2, bottom: b.y + b.height / 2 > d.y + d.height / 2 }; };
+  const calcOrigin = (pBounds, bBounds) => ({
+    ox: Math.round(bBounds.x + bBounds.width / 2 - pBounds.x - OCFB_PAD),
+    oy: Math.round(bBounds.y + bBounds.height / 2 - pBounds.y - OCFB_PAD),
+    right: !!st.anchor?.right,
+    bottom: !!st.anchor?.bottom
+  });
   const sendShown = () => {
     if (!panelVisible() || !panelReady) return;
-    const p = panel.getBounds(), b = ballPos();
-    try { panel.webContents.send("ocfb:shown", { ox: Math.round(b.x + b.width / 2 - p.x - OCFB_PAD), oy: Math.round(b.y + b.height / 2 - p.y - OCFB_PAD), right: !!st.anchor?.right, bottom: !!st.anchor?.bottom }); } catch {}
+    try { panel.webContents.send("ocfb:shown", calcOrigin(panel.getBounds(), ballPos())); } catch {}
   };
   const showPanel = () => {
     if (!cfg.enabled) return;
-    clearTimeout(collapseTimer);
+    clearTimeout(collapseTimer); collapseTimer = 0;
+    clearTimeout(openStageTimer); openStageTimer = 0; openStageCb = null;
+    clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
     hideMenu();
     const p = ensurePanel();
     loadPanel(false);
@@ -325,61 +514,140 @@ function ocfbStart() {
     const x = an.right ? b.x + b.width - sz.width : b.x;
     const y = an.bottom ? b.y + b.height - sz.height : b.y;
     const f = fitIntoScreen(x, y, sz.width, sz.height);
-    p.setBounds({ x: f.x, y: f.y, width: sz.width, height: sz.height });
-    const reveal = () => {
-      if (alive(ball)) ball.hide();
-      if (!alive(panel)) return;
-      panel.show(); panel.focus();
-      sendShown();
+    const targetBounds = { x: f.x, y: f.y, width: sz.width, height: sz.height };
+    const origin = calcOrigin(targetBounds, b);
+    if (p.isVisible()) {
+      p.setBounds(targetBounds);
+      p.setOpacity(cfg.panelOpacity);
+      p.focus();
+      writeStatus();
+      return;
+    }
+    p.setOpacity(0);
+    p.setBounds(targetBounds);
+    const revealPanel = () => {
+      clearTimeout(openStageTimer); openStageTimer = 0; openStageCb = null;
+      if (!alive(p) || !cfg.enabled) return;
+      if (alive(ball) && ball.isVisible()) ball.hide();
+      p.setOpacity(cfg.panelOpacity);
+      if (!p.isVisible()) p.show();
+      p.focus();
       writeStatus();
     };
-    if (ballVisible()) { try { ball.webContents.send("ocfb:out"); } catch {} setTimeout(reveal, 90); } else reveal();
+    if (panelReady && !p.webContents.isLoading()) {
+      openStageCb = revealPanel;
+      openStageTimer = setTimeout(revealPanel, 32);
+      try { p.webContents.send("ocfb:prepare-open", origin); } catch { revealPanel(); }
+    } else {
+      openStageCb = () => {
+        try { p.webContents.send("ocfb:prepare-open", origin); } catch {}
+        setTimeout(revealPanel, 12);
+      };
+      openStageTimer = setTimeout(revealPanel, 150);
+    }
   };
-  // 面板收起：页面先播放收起动画再调 hidePanel；页面没响应时 400 ms 后直接收
+  // 面板收起：页面先播放收起动画再调 hidePanel；页面没响应时 320 ms 后直接收
   const collapsePanel = () => {
     if (!panelVisible()) return;
     clearTimeout(collapseTimer);
-    if (panelReady) { try { panel.webContents.send("ocfb:collapse"); } catch {} collapseTimer = setTimeout(() => hidePanelNow(), 400); }
+    if (panelReady) { try { panel.webContents.send("ocfb:collapse"); } catch {} collapseTimer = setTimeout(() => hidePanelNow(), 320); }
     else hidePanelNow();
   };
   const hidePanelNow = () => {
-    clearTimeout(collapseTimer);
+    clearTimeout(collapseTimer); collapseTimer = 0;
+    clearTimeout(openStageTimer); openStageTimer = 0; openStageCb = null;
     if (!alive(panel)) { showBall(); return; }
     const wasVisible = panel.isVisible();
     if (wasVisible) {
       // 面板被拖动过：球回到面板展开时的那个角
       const p = panel.getBounds(), an = st.anchor || anchorOf(p), s = ballWin();
       st.x = an.right ? p.x + p.width - s : p.x; st.y = an.bottom ? p.y + p.height - s : p.y; saveState();
+      panel.setOpacity(0);
       panel.hide();
+      try { panel.webContents.send("ocfb:reset-closed"); } catch {}
     }
     showBall();
   };
   const togglePanel = () => { if (panelVisible()) collapsePanel(); else showPanel(); };
 
-  // ---- 右键菜单（自绘） ----
-  const hideMenu = () => { if (alive(menu) && menu.isVisible()) menu.hide(); };
-  const showMenu = () => {
-    const W = 150 + OCFB_PAD * 2, H = 3 * 30 + 10 + OCFB_PAD * 2;
-    if (!alive(menu) || menu.__theme !== cfg.themeKind) {
-      try { if (alive(menu)) menu.destroy(); } catch {}
-      menu = new BrowserWindow({ width: W, height: H, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, thickFrame: false, show: false, title: "OpenCode 菜单", backgroundColor: "#00000000", webPreferences: webPrefs() });
-      menu.__theme = cfg.themeKind;
-      menu.setAlwaysOnTop(true, "pop-up-menu");
-      menu.on("blur", () => hideMenu());
-      menu.on("closed", () => { menu = null; });
-      menu.loadURL(ocfbDataUrl(ocfbMenuHtml(cfg.themeKind, cfg.themeColors)));
-    }
-    let f;
+  // ---- 右键菜单（预热常驻自绘窗口，0 延迟无闪烁） ----
+  let menuReadyLoaded = false, menuStageCb = null, menuStageTimer = 0, menuMode = "list", suppressMenuBlurUntil = 0;
+  const menuDims = (mode) => {
+    if (mode === "save") return { W: 312 + OCFB_PAD * 2, H: 232 + OCFB_PAD * 2 };
+    const pCount = savedPrompts.length;
+    const listH = pCount ? Math.min(pCount * 30, 210) + 9 : 0;
+    return { W: 224 + OCFB_PAD * 2, H: 3 * 30 + 9 + listH + 14 + OCFB_PAD * 2 };
+  };
+  const ensureMenu = () => {
+    if (alive(menu)) return menu;
+    const { W, H } = menuDims("list");
+    menuReadyLoaded = false;
+    menu = new BrowserWindow({ width: W, height: H, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, thickFrame: false, show: false, title: "OpenCode 菜单", backgroundColor: "#00000000", webPreferences: webPrefs() });
+    menu.setAlwaysOnTop(true, "pop-up-menu");
+    menu.setOpacity(0);
+    menu.on("blur", () => { if (Date.now() < suppressMenuBlurUntil) return; hideMenu(); });
+    menu.on("closed", () => { menu = null; menuReadyLoaded = false; });
+    menu.webContents.on("did-finish-load", () => { menuReadyLoaded = true; });
+    menu.loadURL(ocfbDataUrl(ocfbMenuHtml(cfg.themeKind, cfg.themeColors)));
+    return menu;
+  };
+  const hideMenu = () => {
+    clearTimeout(menuStageTimer); menuStageTimer = 0; menuStageCb = null;
+    menuMode = "list";
+    if (alive(menu) && menu.isVisible()) { menu.setOpacity(0); menu.hide(); }
+  };
+  const placeMenuBounds = (W, H) => {
     if (ballVisible()) {
       const bb = ball.getBounds(), wa = screen.getDisplayMatching(bb).workArea, gap = 4;
       const left = bb.x + bb.width / 2 > wa.x + wa.width / 2;
       const x = left ? bb.x + OCFB_PAD - W + OCFB_PAD - gap : bb.x + bb.width - OCFB_PAD - OCFB_PAD + gap;
-      f = fitIntoScreen(x, bb.y, W, H);
-    } else { const c = screen.getCursorScreenPoint(); f = fitIntoScreen(c.x - OCFB_PAD + 2, c.y - OCFB_PAD + 2, W, H); }
-    menu.setBounds({ x: f.x, y: f.y, width: W, height: H });
-    const go = () => { if (!alive(menu)) return; menu.show(); menu.focus(); try { menu.webContents.executeJavaScript("const m=document.getElementById('m');m.style.animation='none';void m.offsetWidth;m.style.animation='';", true).catch(() => {}); } catch {} };
-    if (menu.webContents.isLoading()) menu.webContents.once("did-finish-load", go); else go();
+      const f = fitIntoScreen(x, bb.y, W, H);
+      return { x: f.x, y: f.y, ox: left ? W - OCFB_PAD * 2 : 0, oy: Math.max(0, Math.min(H - OCFB_PAD * 2, Math.round(bb.y + bb.height / 2 - f.y - OCFB_PAD))) };
+    }
+    const c = screen.getCursorScreenPoint();
+    const f = fitIntoScreen(c.x - OCFB_PAD + 2, c.y - OCFB_PAD + 2, W, H);
+    return { x: f.x, y: f.y, ox: 0, oy: 0 };
   };
+  const renderAndShowMenu = (mode, animate, resetEditor) => {
+    const m = ensureMenu();
+    menuMode = mode;
+    const { W, H } = menuDims(mode);
+    const pos = placeMenuBounds(W, H);
+    suppressMenuBlurUntil = Date.now() + 140;
+    const alreadyShown = m.isVisible() && !animate;
+    if (!alreadyShown) m.setOpacity(0);
+    m.setBounds({ x: pos.x, y: pos.y, width: W, height: H });
+    const payload = {
+      mode,
+      animate: !!animate,
+      resetEditor: !!resetEditor,
+      ox: pos.ox,
+      oy: pos.oy,
+      palette: ocfbPalette(cfg.themeKind, cfg.themeColors),
+      prompts: savedPrompts.map((p) => ({ id: p.id, title: p.title || "", text: p.text }))
+    };
+    const revealMenu = () => {
+      clearTimeout(menuStageTimer); menuStageTimer = 0; menuStageCb = null;
+      if (!alive(m)) return;
+      m.setOpacity(1);
+      if (!m.isVisible()) m.show();
+      m.focus();
+    };
+    const dispatch = () => {
+      if (!alive(m)) return;
+      if (alreadyShown) {
+        try { m.webContents.send("ocfb:menu-state", payload); } catch {}
+        m.focus();
+        return;
+      }
+      menuStageCb = revealMenu;
+      menuStageTimer = setTimeout(revealMenu, 25);
+      try { m.webContents.send("ocfb:menu-state", payload); } catch { revealMenu(); }
+    };
+    if (!menuReadyLoaded && m.webContents.isLoading()) m.webContents.once("did-finish-load", dispatch);
+    else dispatch();
+  };
+  const showMenu = () => renderAndShowMenu("list", true, false);
 
   // ---- 快捷键 ----
   const registerHotkey = () => {
@@ -507,16 +775,68 @@ function ocfbStart() {
   on("ocfb:ball-drag", () => {});
   on("ocfb:ball-drop", () => { stopDrag(); dragStart = null; dropBall(); });
   on("ocfb:ball-click", () => { dragStart = null; showPanel(); });
+  on("ocfb:ball-staged", (_v, e) => {
+    if (alive(ball) && e.sender === ball.webContents && ballStageCb) {
+      const fn = ballStageCb; ballStageCb = null; fn();
+    }
+  });
   on("ocfb:ball-menu", () => showMenu());
+  on("ocfb:menu-ready", (_v, e) => {
+    if (alive(menu) && e.sender === menu.webContents && menuStageCb) {
+      const fn = menuStageCb; menuStageCb = null; fn();
+    }
+  });
+  on("ocfb:menu-open-save", () => { if (alive(menu)) renderAndShowMenu("save", false, true); });
+  on("ocfb:menu-close-save", () => { if (alive(menu)) renderAndShowMenu("list", false, false); });
+  handle("ocfb:menu-read-clipboard", () => clipboard.readText() || "");
+  handle("ocfb:menu-save-prompt", (v) => {
+    const text = v && typeof v.text === "string" ? v.text : "";
+    const title = v && typeof v.title === "string" ? v.title.trim().slice(0, 60) : "";
+    if (!text.trim()) return { ok: false };
+    const id = "p_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+    savedPrompts.unshift({ id, title, text });
+    persistPrompts();
+    if (alive(menu) && menu.isVisible()) renderAndShowMenu("list", false, false);
+    return { ok: true, id };
+  });
+  handle("ocfb:menu-delete-prompt", (id) => {
+    const pid = String(id || "");
+    const before = savedPrompts.length;
+    savedPrompts = savedPrompts.filter((p) => p.id !== pid);
+    if (savedPrompts.length !== before) persistPrompts();
+    if (alive(menu) && menu.isVisible()) renderAndShowMenu("list", false, false);
+    return { ok: true };
+  });
   on("ocfb:menu-pick", (id) => {
+    const act = String(id || "");
+    if (act.startsWith("prompt:")) {
+      const pid = act.slice("prompt:".length);
+      const found = savedPrompts.find((p) => p.id === pid);
+      if (found) {
+        try { clipboard.writeText(found.text); } catch {}
+        try { if (alive(menu)) menu.webContents.send("ocfb:menu-copied", pid); } catch {}
+        setTimeout(() => hideMenu(), 190);
+        return;
+      }
+    }
     hideMenu();
-    if (id === "main") void showMain();
-    else if (id === "hide") userHide();
-    else if (id === "settings") extCommand("openSettings");
+    if (act === "hide") userHide();
+    else if (act === "settings") extCommand("openSettings");
   });
   on("ocfb:panel-hide", () => hidePanelNow());
   on("ocfb:panel-collapse", () => collapsePanel());
-  on("ocfb:panel-ready", (_v, e) => { if (alive(panel) && e.sender === panel.webContents) { panelReady = true; sendShown(); } });
+  on("ocfb:open-staged", (_v, e) => {
+    if (alive(panel) && e.sender === panel.webContents && openStageCb) {
+      const fn = openStageCb; openStageCb = null; fn();
+    }
+  });
+  on("ocfb:panel-ready", (_v, e) => {
+    if (alive(panel) && e.sender === panel.webContents) {
+      panelReady = true;
+      if (openStageCb) { const fn = openStageCb; openStageCb = null; fn(); }
+      else if (panelVisible()) sendShown();
+    }
+  });
   // 面板标题栏拖动：不用 -webkit-app-region（Windows 上那里不显示自定义光标），由主进程跟随光标移动
   let pDrag = null, pTimer = 0;
   const stopPDrag = () => { clearInterval(pTimer); pTimer = 0; pDrag = null; };
@@ -597,6 +917,9 @@ function ocfbStart() {
       if (cfg.panelWidth !== prev.panelWidth || cfg.panelHeight !== prev.panelHeight) { delete st.panelW; delete st.panelH; saveState(); if (panelVisible()) { const b = panel.getBounds(), sz = panelSize(); panel.setBounds({ x: b.x, y: b.y, ...sz }); } }
       if ((cfg.themeKind !== prev.themeKind || JSON.stringify(cfg.themeColors) !== JSON.stringify(prev.themeColors)) && panelUrl === "wait") loadPanel(true);
     }
+    if (alive(menu) && (cfg.themeKind !== prev.themeKind || JSON.stringify(cfg.themeColors) !== JSON.stringify(prev.themeColors))) {
+      try { menu.webContents.send("ocfb:menu-state", { mode: menuMode, animate: false, resetEditor: false, palette: ocfbPalette(cfg.themeKind, cfg.themeColors), prompts: savedPrompts.map((p) => ({ id: p.id, title: p.title || "", text: p.text })) }); } catch {}
+    }
     if (cfg.enabled && !prev.enabled) showBall();
     if (cfg.hotkey !== prev.hotkey || cfg.enabled !== prev.enabled || hotkeyOk === null) registerHotkey();
     writeStatus();
@@ -640,8 +963,9 @@ function ocfbStart() {
   // 显示 / 隐藏沿用上次的状态（state.json 的 hidden）
   if (cfg.enabled && cfg.showOnStartup && !st.hidden) showBall();
   writeStatus();
-  // 截图选区层、面板窗口提前在后台建好，第一次用也不用等
-  setTimeout(() => { try { ensureOverlay(); } catch {} try { if (cfg.enabled) { ensurePanel(); loadPanel(false); } } catch {} }, 4000);
+  // 右键菜单、面板窗口、截图选区层提前在后台建好，右键/点击零等待
+  setTimeout(() => { try { if (cfg.enabled) ensureMenu(); } catch {} }, 120);
+  setTimeout(() => { try { ensureOverlay(); } catch {} try { if (cfg.enabled) { ensurePanel(); loadPanel(false); } } catch {} }, 800);
   globalThis.__ocFloatBall = { showBall, hideAll, showPanel, collapsePanel, hidePanel: hidePanelNow, togglePanel, capture, showMenu, get ball() { return ball; }, get panel() { return panel; }, get overlay() { return overlay; }, get menu() { return menu; }, get hotkey() { return { accelerator: hotkeyUsed, ok: hotkeyOk, registered: hotkeyUsed ? globalShortcut.isRegistered(hotkeyUsed) : false }; }, get config() { return cfg; }, get state() { return st; }, mainWindows, displays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea, scaleFactor: d.scaleFactor })) };
 }
 // 第一个工作台窗口加载完 1.5 秒后启动（第二个实例转交参数后就退出，不会建工作台窗口；命令行模式不加载 main.js）

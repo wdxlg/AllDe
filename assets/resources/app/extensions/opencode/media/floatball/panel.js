@@ -950,18 +950,26 @@
     collapse();
   });
 
-  // ---------- 展开 / 收起动画（球 ⇄ 面板） ----------
+  // ---------- 展开 / 收起动画（球 ⇄ 面板，无闪烁预置帧） ----------
   const app = $("app");
   let collapsing = false;
+  function resetClosed() {
+    collapsing = false;
+    app.style.transition = "none";
+    app.classList.add("closed");
+    void app.offsetWidth;
+    app.style.transition = "";
+  }
   function collapse() {
     if (collapsing) return;
     collapsing = true;
     $("hist").classList.add("hidden");
+    closeCtxm(); closeCx();
     if (V.rec) { try { V.rec.stop(); } catch {} }
     app.classList.add("closed");
-    setTimeout(() => { collapsing = false; if (fb) fb.hidePanel(); }, 160);
+    setTimeout(() => { collapsing = false; if (fb) fb.hidePanel(); }, 135);
   }
-  function expand(o) {
+  function expand(o, sendAck) {
     collapsing = false;
     app.style.transition = "none";
     app.classList.add("closed");
@@ -971,13 +979,16 @@
     }
     void app.offsetWidth;
     app.style.transition = "";
-    requestAnimationFrame(() => app.classList.remove("closed"));
+    if (sendAck && fb && fb.openStaged) fb.openStaged();
+    requestAnimationFrame(() => requestAnimationFrame(() => app.classList.remove("closed")));
     S.visible = true;
-    setTimeout(() => $("input").focus(), 30);
+    setTimeout(() => $("input").focus(), 40);
     poll(true); loadState();
   }
   if (fb) {
-    fb.on("ocfb:shown", (o) => expand(o));
+    fb.on("ocfb:prepare-open", (o) => expand(o, true));
+    fb.on("ocfb:shown", (o) => expand(o, false));
+    fb.on("ocfb:reset-closed", () => resetClosed());
     fb.on("ocfb:collapse", () => collapse());
   } else app.classList.remove("closed");
   // 调整大小：拖面板展开方向那一角的小三角

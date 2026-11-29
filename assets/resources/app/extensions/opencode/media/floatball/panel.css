@@ -10,16 +10,16 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .ci { font-family: "codicon"; font-size: 16px; line-height: 1; font-style: normal; display: inline-block; -webkit-font-smoothing: antialiased; user-select: none; }
 .hidden { display: none !important; }
 .sp { flex: 1; }
-#app { position: absolute; inset: 8px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); overflow: hidden;
-  transform-origin: var(--ox, 100%) var(--oy, 100%); transition: transform .18s cubic-bezier(.2,.8,.2,1), opacity .14s ease-out, border-radius .18s; }
-#app.closed { transform: scale(.08); opacity: 0; border-radius: 50%; transition: transform .16s ease-in, opacity .14s ease-in, border-radius .16s; }
+#app { position: absolute; inset: 8px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); overflow: hidden; will-change: transform, opacity;
+  transform-origin: var(--ox, 100%) var(--oy, 100%); transition: transform .16s cubic-bezier(.16,1,.3,1), opacity .13s ease-out; }
+#app.closed { transform: scale(.92); opacity: 0; pointer-events: none; transition: transform .13s cubic-bezier(.4,0,1,1), opacity .11s ease-in; }
 #title { height: 42px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 14px; cursor: grab; user-select: none; }
 #title .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--btn); margin-right: 8px; flex: none; }
 #ttl { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 62%; }
 .ic { -webkit-app-region: no-drag; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--muted); transition: background .12s, color .12s; }
 .ic:hover { background: var(--hover); color: var(--fg); }
 .ic:focus-visible, .tb:focus-visible, .send:focus-visible { outline: 1.5px solid var(--focus); outline-offset: -1px; }
-.menu { position: absolute; top: 42px; right: 10px; width: calc(100% - 20px); max-width: 360px; max-height: 60%; overflow: auto; background: var(--menu); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); z-index: 20; padding: 4px; animation: drop .14s cubic-bezier(.2,.9,.3,1.2); transform-origin: top right; }
+.menu { position: absolute; top: 42px; right: 10px; width: calc(100% - 20px); max-width: 360px; max-height: 60%; overflow: auto; background: var(--menu); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); z-index: 20; padding: 4px; animation: drop .12s cubic-bezier(.16,1,.3,1); transform-origin: top right; }
 @keyframes drop { from { opacity: 0; transform: scale(.96) translateY(-4px); } }
 .menu .mi { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
 .menu .mi:hover, .menu .mi.on { background: var(--hover); }
