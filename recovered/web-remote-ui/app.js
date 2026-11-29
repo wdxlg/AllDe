@@ -4596,6 +4596,7 @@
     let root = document.querySelector("#main > .oc-ae-dock"); if (root) return root;
     root = el("div", "oc-ae-dock");
     root.appendChild(el("div", "oc-ae-dock-preview")); root.appendChild(el("div", "oc-ae-dock-label")); root.appendChild(el("div", "oc-ae-dock-bar"));
+    root.appendChild(el("div", "oc-ae-strip-clip"));
     const compass = el("div", "oc-ae-dock-compass");
     for (const zone of ["top", "left", "float", "right", "bottom"]) { const tile = el("div", "oc-ae-dock-tile"); tile.dataset.zone = zone; tile.appendChild(el("div", "oc-ae-dock-glyph")); compass.appendChild(tile); }
     root.appendChild(compass); $("main").appendChild(root); return root;
@@ -4665,24 +4666,215 @@
   }
   // 拖的是不是已经在这一处
   function dockIsIn(slot) { if (DOCK.kind !== "view") return false; const s = dockSlot(DOCK.id); return s.key === slot; }
+  function wrNaturalBox(node) {
+    if (!node) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    const r = node.getBoundingClientRect();
+    let dx = 0, dy = 0;
+    try {
+      const tf = window.getComputedStyle(node).transform;
+      if (tf && tf !== "none") { const m = new DOMMatrixReadOnly(tf); dx = m.m41 || 0; dy = m.m42 || 0; }
+    } catch {}
+    return { left: r.left - dx, top: r.top - dy, right: r.right - dx, bottom: r.bottom - dy, width: r.width, height: r.height };
+  }
+  function wrDragMeta() {
+    if (DOCK.kind === "view" && DOCK_ITEMS[DOCK.id]) {
+      const it = DOCK_ITEMS[DOCK.id];
+      return { title: it.title, icon: it.icon };
+    }
+    const tb = S.tabs.find((x) => x.id === DOCK.id);
+    return { title: (tb && tb.title) || String(DOCK.id || "页面"), icon: (tb && tb.icon) || "file" };
+  }
+  function wrGetStripSnap(stripKind, stripEl, clipEl, domItems) {
+    DOCK.stripCache = DOCK.stripCache || new Map();
+    let snap = DOCK.stripCache.get(stripEl);
+    if (!snap || snap.items.length !== domItems.length || snap.items.some((n, i) => n !== domItems[i])) {
+      const rects = domItems.map(wrNaturalBox);
+      const stripBox = wrNaturalBox(stripEl);
+      const clipBox = wrNaturalBox(clipEl || stripEl);
+      let gap = stripKind === "cell-strip" ? 2 : 0;
+      if (rects.length > 1) {
+        const g0 = rects[1].left - rects[0].right;
+        if (Number.isFinite(g0) && g0 > -2 && g0 < 24) gap = Math.max(0, g0);
+      }
+      snap = { stripKind, stripEl, clipEl: clipEl || stripEl, items: domItems, rects, stripBox, clipBox, gap };
+      DOCK.stripCache.set(stripEl, snap);
+    }
+    return snap;
+  }
+  function wrResolveStripSlot(stripKind, stripEl, clipEl, domItems, x, sameIdx, isTextStyle) {
+    const snap = wrGetStripSnap(stripKind, stripEl, clipEl, domItems);
+    const R = snap.rects, N = R.length, same = sameIdx >= 0 && sameIdx < N;
+    const meta = wrDragMeta();
+    let gw = 28, gh = (R[0] && R[0].height) || snap.stripBox.height || 35;
+    if (same) { gw = R[sameIdx].width; gh = R[sameIdx].height; }
+    else if (stripKind === "tab-strip") {
+      gw = Math.round(Math.min(190, Math.max(84, 48 + [...(meta.title || "")].reduce((s, ch) => s + (ch.charCodeAt(0) > 127 ? 12.5 : 7), 0))));
+    } else if (isTextStyle) {
+      gw = Math.round(Math.min(150, Math.max(46, 22 + [...(meta.title || "")].reduce((s, ch) => s + (ch.charCodeAt(0) > 127 ? 11.5 : 6.8), 0))));
+    } else {
+      gw = Math.round((R[0] && R[0].width) || (stripKind === "cell-strip" ? 28 : 32));
+      gh = Math.round((R[0] && R[0].height) || (stripKind === "cell-strip" ? 28 : 32));
+    }
+    let slot = 0;
+    if (same) {
+      const grab = DOCK.origin && DOCK.origin.stripEl === stripEl ? DOCK.origin.grabDx : gw / 2;
+      const dStart = x - grab, dEnd = dStart + gw;
+      slot = sameIdx;
+      for (let i = 0; i < sameIdx; i++) { if (dStart < R[i].left + R[i].width * 0.55) { slot = i; break; } }
+      if (slot === sameIdx) { for (let i = N - 1; i > sameIdx; i--) { if (dEnd > R[i].left + R[i].width * 0.45) { slot = i; break; } } }
+    } else {
+      slot = N;
+      for (let i = 0; i < N; i++) { if (x < R[i].left + R[i].width / 2) { slot = i; break; } }
+    }
+    const applyIndex = same ? (slot > sameIdx ? slot + 1 : slot) : slot;
+    let gx = N === 0 ? snap.stripBox.left + 4 : (same ? (() => { let acc = R[0].left; for (let i = 0; i < N; i++) { if (i === sameIdx) continue; if (i < slot || (i === slot && slot > sameIdx)) acc += R[i].width + snap.gap; } return acc; })() : (slot < N ? R[slot].left : R[N - 1].right + snap.gap));
+    const gy = N > 0 ? R[Math.min(slot, N - 1)].top : snap.stripBox.top + Math.max(0, (snap.stripBox.height - gh) / 2);
+    return {
+      slot,
+      applyIndex,
+      barRect: [gx, gy, gw, gh],
+      liveStrip: { snap, same, fromIdx: sameIdx, slot, gw, gh, gx, gy, isTextStyle: !!isTextStyle }
+    };
+  }
+  function wrSetShift(node, dx, immediate) {
+    if (!node) return;
+    const key = String(Math.round(dx * 10) / 10);
+    if (node.__wrCleanup) { clearTimeout(node.__wrCleanup); node.__wrCleanup = 0; }
+    if (immediate) {
+      node.classList.remove("oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed");
+      node.style.transform = ""; node.style.opacity = ""; node.__wrKey = undefined; return;
+    }
+    node.classList.add("oc-ae-shift-item");
+    if (node.__wrKey === key) return;
+    node.__wrKey = key;
+    if (Math.abs(dx) < 0.2) {
+      node.style.transform = "translate3d(0px, 0px, 0px)";
+      node.__wrCleanup = setTimeout(() => { node.__wrCleanup = 0; node.classList.remove("oc-ae-shift-item"); if (node.__wrKey === "0") { node.style.transform = ""; node.__wrKey = undefined; } }, 205);
+    } else {
+      node.style.transform = "translate3d(" + dx.toFixed(1) + "px, 0px, 0px)";
+    }
+  }
+  function dockClearLiveStrip(immediate) {
+    const st = DOCK.activeStrip; DOCK.activeStrip = null;
+    if (st) {
+      for (let i = 0; i < st.snap.items.length; i++) {
+        const n = st.snap.items[i];
+        n.classList.remove("oc-ae-shift-direct");
+        wrSetShift(n, 0, immediate);
+      }
+      if (st.ghostEl) {
+        if (immediate) { st.ghostEl.remove(); st.clipEl && st.clipEl.classList.remove("visible"); }
+        else {
+          st.ghostEl.classList.add("oc-leaving");
+          st.ghostEl.style.transform = (st.ghostEl.style.transform || "translate3d(0,0,0)") + " scale(0.86)";
+          setTimeout(() => { st.ghostEl.remove(); if (st.clipEl && !st.clipEl.children.length) st.clipEl.classList.remove("visible"); }, 175);
+        }
+      }
+    }
+    if (DOCK.origin && DOCK.srcCollapsed) {
+      DOCK.srcCollapsed = false;
+      const o = DOCK.origin;
+      if (o.itemEl) { o.itemEl.classList.remove("oc-ae-shift-collapsed", "oc-ae-shift-direct"); wrSetShift(o.itemEl, 0, immediate); }
+      for (let i = 0; i < o.items.length; i++) if (i !== o.fromIdx) wrSetShift(o.items[i], 0, immediate);
+    }
+  }
+  function dockUpdateLiveStrip(liveStrip, x) {
+    const root = dockOverlay(), comp = root.querySelector(".oc-ae-dock-compass");
+    comp.classList.toggle("oc-compass-quiet", !!liveStrip);
+    if (!liveStrip) { if (DOCK.activeStrip || DOCK.srcCollapsed) dockClearLiveStrip(false); return; }
+    const { snap, same, fromIdx, slot, gw, gh, gx, gy, isTextStyle } = liveStrip;
+    if (DOCK.activeStrip && DOCK.activeStrip.snap.stripEl !== snap.stripEl) dockClearLiveStrip(false);
+    const R = snap.rects, N = R.length;
+    if (same) {
+      if (DOCK.origin && DOCK.srcCollapsed) {
+        DOCK.srcCollapsed = false;
+        if (DOCK.origin.itemEl) DOCK.origin.itemEl.classList.remove("oc-ae-shift-collapsed");
+        for (let i = 0; i < DOCK.origin.items.length; i++) if (i !== DOCK.origin.fromIdx) wrSetShift(DOCK.origin.items[i], 0, false);
+      }
+      const selfR = R[fromIdx], selfSz = selfR.width + snap.gap;
+      for (let i = 0; i < N; i++) {
+        if (i === fromIdx) continue;
+        const shift = slot < fromIdx && i >= slot && i < fromIdx ? selfSz : (slot > fromIdx && i > fromIdx && i <= slot ? -selfSz : 0);
+        wrSetShift(snap.items[i], shift, false);
+      }
+      const dragEl = snap.items[fromIdx];
+      if (dragEl) {
+        if (dragEl.__wrCleanup) { clearTimeout(dragEl.__wrCleanup); dragEl.__wrCleanup = 0; }
+        dragEl.classList.remove("oc-ae-shift-item", "oc-ae-shift-collapsed");
+        dragEl.classList.add("oc-ae-shift-direct");
+        const grab = DOCK.origin && DOCK.origin.stripEl === snap.stripEl ? DOCK.origin.grabDx : selfR.width / 2;
+        const minX = N > 0 ? R[0].left - 4 : snap.stripBox.left;
+        const maxX = N > 0 ? R[N - 1].right - selfR.width + 4 : minX;
+        const dx = Math.max(minX, Math.min(maxX, (typeof x === "number" ? x : selfR.left + grab) - grab)) - selfR.left;
+        dragEl.style.transform = "translate3d(" + dx.toFixed(1) + "px, 0px, 0px)";
+        dragEl.__wrKey = dx.toFixed(1);
+      }
+      DOCK.activeStrip = { snap, same: true, fromIdx };
+      return;
+    }
+    const shiftAmt = gw + snap.gap;
+    for (let i = 0; i < N; i++) wrSetShift(snap.items[i], i >= slot ? shiftAmt : 0, false);
+    const clipEl = root.querySelector(".oc-ae-strip-clip");
+    const cb = snap.clipBox, clL = cb.left, clT = cb.top - 6, clW = Math.max(cb.width, gw + 8), clH = Math.max(cb.height, gh + 8) + 12;
+    Object.assign(clipEl.style, { left: clL + "px", top: clT + "px", width: clW + "px", height: clH + "px" });
+    clipEl.classList.add("visible");
+    let ghostEl = DOCK.activeStrip && DOCK.activeStrip.ghostEl;
+    const gKey = snap.stripKind + ":" + DOCK.kind + ":" + DOCK.id + ":" + gw + "x" + gh;
+    if (!ghostEl || ghostEl.dataset.gkey !== gKey || ghostEl.classList.contains("oc-leaving")) {
+      if (ghostEl) ghostEl.remove();
+      ghostEl = el("div", "oc-ae-strip-ghost"); ghostEl.dataset.gkey = gKey;
+      const meta = wrDragMeta();
+      if (snap.stripKind === "tab-strip") {
+        const sh = el("div", "oc-ae-strip-ghost-tab-shell"); sh.style.width = gw + "px"; sh.style.height = gh + "px";
+        sh.appendChild(el("span", "codicon codicon-" + meta.icon));
+        const tx = el("span", ""); tx.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"; tx.textContent = meta.title;
+        sh.appendChild(tx); ghostEl.appendChild(sh);
+      } else if (snap.stripKind === "cell-strip") {
+        const ct = el("div", "oc-dock-host-tab active"); ct.style.width = gw + "px"; ct.style.height = gh + "px";
+        ct.appendChild(el("span", "codicon codicon-" + meta.icon)); ghostEl.appendChild(ct);
+      } else {
+        const bt = el("div", "oc-ae-strip-ghost-btn" + (isTextStyle ? " oc-text" : "")); bt.style.width = gw + "px"; bt.style.height = gh + "px";
+        if (isTextStyle) { const tx = el("span", ""); tx.textContent = meta.title; bt.appendChild(tx); }
+        else bt.appendChild(el("span", "codicon codicon-" + meta.icon));
+        ghostEl.appendChild(bt);
+      }
+      clipEl.appendChild(ghostEl);
+      ghostEl.style.opacity = "0";
+      ghostEl.style.transform = "translate3d(" + (gx - clL).toFixed(1) + "px, " + (gy - clT).toFixed(1) + "px, 0px) scale(0.9)";
+      void ghostEl.offsetWidth;
+      ghostEl.style.transition = "transform .17s cubic-bezier(.2,.8,.2,1), opacity .13s ease";
+      ghostEl.style.opacity = "1";
+      ghostEl.style.transform = "translate3d(" + (gx - clL).toFixed(1) + "px, " + (gy - clT).toFixed(1) + "px, 0px) scale(1)";
+    } else {
+      ghostEl.style.transition = "transform .16s cubic-bezier(.2,.8,.2,1), opacity .13s ease";
+      ghostEl.style.transform = "translate3d(" + (gx - clL).toFixed(1) + "px, " + (gy - clT).toFixed(1) + "px, 0px) scale(1)";
+    }
+    DOCK.activeStrip = { snap, same: false, fromIdx: -1, clipEl, ghostEl };
+    if (DOCK.origin && DOCK.origin.stripEl !== snap.stripEl && DOCK.origin.fromIdx >= 0) {
+      DOCK.srcCollapsed = true;
+      const o = DOCK.origin, oSz = -(o.rects[o.fromIdx].width + o.gap);
+      if (o.itemEl) o.itemEl.classList.add("oc-ae-shift-item", "oc-ae-shift-collapsed");
+      for (let i = 0; i < o.items.length; i++) if (i !== o.fromIdx) wrSetShift(o.items[i], i > o.fromIdx ? oSz : 0, false);
+    }
+  }
   function stripTarget(hit, x, y) {
-    let items, owner, cell = null, part = null;
+    let items, owner, clipEl, cell = null, part = null, isText = false;
     const cellEl = hit.closest(".oc-ae9-edge[data-oc-ae14-cell]");
     if (cellEl && hit.closest(".oc-dock-host-tabs, .oc-dock-host-title")) {
-      cell = Number(cellEl.dataset.ocAe14Cell); owner = cellEl.querySelector(".oc-dock-host-tabs");
+      cell = Number(cellEl.dataset.ocAe14Cell); owner = cellEl.querySelector(".oc-dock-host-tabs"); clipEl = owner;
       items = [...owner.querySelectorAll(".oc-dock-host-tab")].map((e) => ({ id: e.dataset.ocAe14Cid, el: e }));
     } else {
       const hdr = hit.closest("#sidebar > .header-or-footer, #sidebar > #sidebar-title, #panel > .composite.title, #chatbar > .header-or-footer");
       if (!hdr) return false;
       part = hdr.closest("#sidebar") ? "sidebar" : hdr.closest("#panel") ? "panel" : "aux";
-      owner = $(DOCK_PARTS[part].bar);
-      items = DOCK.shown.parts[part].map((id) => ({ id, el: dockLi(id) })).filter((e) => e.el && e.el.getClientRects().length);
+      owner = $(DOCK_PARTS[part].bar); clipEl = hdr; isText = DOCK_PARTS[part].style === "label";
+      items = DOCK.shown.parts[part].map((id) => ({ id, el: dockLi(id) })).filter((e) => e.el && (e.el.getClientRects().length || (DOCK.origin && e.el === DOCK.origin.itemEl)));
     }
     if (DOCK.kind !== "view") return undefined;
-    const s = stripIndex(items.map((e) => e.el), x, y, false, rectOf(owner));
     const cur = items.findIndex((e) => e.id === DOCK.id);
-    if (cur >= 0 && (s.index === cur || s.index === cur + 1)) return { type: "ae14-noop" };
-    return { type: "ae-strip", part, cell, index: s.index, beforeId: items[s.index] && items[s.index].id, rect: s.bar, bar: true, label: "插入到这一排标签" };
+    const rs = wrResolveStripSlot(cell ? "cell-strip" : "composite-strip", owner, clipEl, items.map((e) => e.el), x, cur, isText);
+    const ai = rs.applyIndex;
+    return { type: "ae-strip", part, cell, index: ai, slot: rs.slot, beforeId: items[ai] && items[ai].id, rect: rs.barRect, liveStrip: rs.liveStrip, noop: cur >= 0 && rs.slot === cur };
   }
   function dockResolve(e) {
     const x = e.clientX, y = e.clientY;
@@ -4706,16 +4898,16 @@
       if (dockIsIn("cell:" + cid)) return { type: "ae14-noop" };
       return { type: "ae14-cell", cell: cid, rect: rectOf(cellEl), label: "作为单独一个图标放进这里" };
     }
-    // 3. 编辑器标签栏（白线：插入为标签）
+    // 3. 编辑器标签栏（实时入位与让位动画）
     const titleEl = hit.closest("#editor-title");
     if (titleEl) {
-      const tabs = [...titleEl.querySelectorAll("#tabs > .tab")].filter((t) => t.getClientRects().length);
+      const tabs = [...titleEl.querySelectorAll("#tabs > .tab")].filter((t) => t.getClientRects().length || (DOCK.origin && t === DOCK.origin.itemEl));
       const strip = titleEl.querySelector("#tabs") || titleEl;
-      const s = stripIndex(tabs, x, y, false, rectOf(strip));
       const ids = tabs.map((t) => t.dataset.id);
       const selfId = DOCK.kind === "editor" ? DOCK.id : "dock:" + DOCK.id, cur = ids.indexOf(selfId);
-      if (cur >= 0 && (s.index === cur || s.index === cur + 1)) return { type: "ae14-noop" };
-      return { type: "ae-tab", index: s.index, beforeId: ids[s.index], rect: s.bar, bar: true, label: "插入为标签" };
+      const rs = wrResolveStripSlot("tab-strip", strip, titleEl, tabs, x, cur, false);
+      const ai = rs.applyIndex;
+      return { type: "ae-tab", index: ai, slot: rs.slot, beforeId: ids[ai], rect: rs.barRect, liveStrip: rs.liveStrip, noop: cur >= 0 && rs.slot === cur };
     }
     // 4. 图标排 / 区域标题行
     const ts = stripTarget(hit, x, y); if (ts !== false) return ts;
@@ -4759,10 +4951,12 @@
   }
   const dockCanFloat = () => DOCK.kind === "view" && dockSlot(DOCK.id).type !== "float";
   // ---- 预览（setTarget：白线 + 提示 / 蓝框 + 提示）
-  function dockSetTarget(t) {
+  function dockSetTarget(t, x) {
     const root = dockOverlay(), preview = root.querySelector(".oc-ae-dock-preview"), label = root.querySelector(".oc-ae-dock-label"), bar = root.querySelector(".oc-ae-dock-bar");
-    const same = (p, q) => p === q || (p && q && p.type === q.type && String(p.rect) === String(q.rect) && p.label === q.label);
+    dockUpdateLiveStrip(t && t.liveStrip, x);
+    const same = (p, q) => p === q || (p && q && p.type === q.type && p.slot === q.slot && p.noop === q.noop && Boolean(p.liveStrip) === Boolean(q.liveStrip) && String(p.rect) === String(q.rect) && p.label === q.label);
     if (same(DOCK.target, t)) return; DOCK.target = t;
+    if (t && t.liveStrip) { preview.classList.remove("visible"); label.classList.remove("visible"); bar.classList.remove("visible"); return; }
     const W = window.innerWidth || 1e4, H = window.innerHeight || 1e4;
     if (t && t.bar) {
       preview.classList.remove("visible");
@@ -4793,12 +4987,30 @@
     const root = dockOverlay(); hideMenu();
     // 拖动图像先由浏览器截好，下一帧再显示覆盖层（否则截图里会带上覆盖层）
     requestAnimationFrame(() => { if (!DOCK.kind) return; root.classList.add("visible"); document.body.classList.add("oc-ae-dragging"); compassShow(); dockSetTarget(undefined); });
-    const src = ev.target && ev.target.closest && ev.target.closest(".action-item, .oc-dock-host-tab, .tab"); if (src) { src.classList.add("dragged"); DOCK.src = src; }
+    DOCK.stripCache = new Map(); DOCK.origin = null; DOCK.srcCollapsed = false;
+    const src = ev.target && ev.target.closest && ev.target.closest(".action-item, .oc-dock-host-tab, .tab");
+    if (src) {
+      src.classList.add("dragged"); DOCK.src = src;
+      const stripEl = src.closest("#tabs, #activitybar, #panel-tabs, #aux-tabs, .oc-dock-host-tabs");
+      if (stripEl) {
+        const items = [...stripEl.children].filter((c) => c.getClientRects().length);
+        const rects = items.map(wrNaturalBox);
+        const fromIdx = items.indexOf(src);
+        if (fromIdx >= 0) {
+          const sr = rects[fromIdx];
+          const gap = rects.length > 1 ? Math.max(0, Math.min(24, rects[1].left - rects[0].right)) : 0;
+          const grabDx = typeof ev.clientX === "number" && ev.clientX > 0 ? Math.max(4, Math.min(sr.width - 4, ev.clientX - sr.left)) : sr.width / 2;
+          DOCK.origin = { itemEl: src, stripEl, items, rects, fromIdx, grabDx, gap };
+        }
+      }
+    }
   }
   function dockHide() {
+    dockClearLiveStrip(!!DOCK.dropped);
+    DOCK.stripCache = null; DOCK.origin = null;
     DOCK.kind = null; DOCK.id = null; DOCK.wa = null; DOCK.rects = []; DOCK.zone = null;
     const root = document.querySelector("#main > .oc-ae-dock");
-    if (root) { dockSetTarget(undefined); DOCK.target = undefined; root.classList.remove("visible"); const c = root.querySelector(".oc-ae-dock-compass"); c.classList.remove("visible"); for (const tile of c.children) tile.classList.remove("active"); }
+    if (root) { dockSetTarget(undefined); DOCK.target = undefined; root.classList.remove("visible"); const c = root.querySelector(".oc-ae-dock-compass"); c.classList.remove("visible", "oc-compass-quiet"); for (const tile of c.children) tile.classList.remove("active"); }
     document.body.classList.remove("oc-ae-dragging");
     if (DOCK.src) { DOCK.src.classList.remove("dragged"); DOCK.src = null; }
   }
@@ -4808,7 +5020,7 @@
     if (!DOCK.kind) return;
     const t = dockResolve(e);
     const real = t && t !== "native" && t.type !== "ae14-noop" ? t : undefined;
-    dockSetTarget(real);
+    dockSetTarget(real, e.clientX);
     if (real) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
     else { e.preventDefault(); e.dataTransfer.dropEffect = "none"; }
   }
@@ -4817,7 +5029,14 @@
     e.preventDefault(); e.stopPropagation();
     const t = dockResolve(e); const real = t && t !== "native" && t.type !== "ae14-noop" ? t : undefined;
     const kind = DOCK.kind, id = DOCK.id;
-    if (real) { try { dockApply(real); } catch (err) { console.error("[OpenCode] web dock apply failed", err); } }
+    if (real && !real.noop) {
+      DOCK.dropped = true;
+      dockClearLiveStrip(true);
+      try { dockApply(real); } catch (err) { console.error("[OpenCode] web dock apply failed", err); }
+    } else {
+      DOCK.dropped = false;
+      dockClearLiveStrip(false);
+    }
     DOCK.kind = kind; dockHide(); dockCleanupSoon();
     void id;
   }

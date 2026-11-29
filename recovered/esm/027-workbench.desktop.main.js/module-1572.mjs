@@ -923,9 +923,60 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
     } else {
       dropTarget = void 0;
     }
-    this.updateDropTarget(dropTarget);
+    this.updateDropTarget(dropTarget, e?.type === "drop");
   }
-  updateDropTarget(newTarget) {
+  ocEnsureNativeTabShiftStyle(doc) {
+    if (!doc?.head || doc.getElementById("oc-native-tab-shift-style")) return;
+    const st = doc.createElement("style");
+    st.id = "oc-native-tab-shift-style";
+    st.textContent = ".oc-native-tab-shift{transition:transform .18s cubic-bezier(.2,.8,.2,1) !important;will-change:transform}.oc-native-tab-ghost{position:fixed;z-index:2600;pointer-events:none;display:inline-flex;align-items:center;gap:6px;padding:0 10px;box-sizing:border-box;font-size:12px;white-space:nowrap;overflow:hidden;background:var(--vscode-tab-activeBackground,var(--vscode-editor-background,#1e1e1e));color:var(--vscode-tab-activeForeground,var(--vscode-foreground,#fff));border-right:1px solid var(--vscode-tab-border,rgba(128,128,128,.22));box-shadow:inset 0 2px 0 var(--vscode-tab-activeBorderTop,var(--vscode-focusBorder,#0078d4)),0 4px 12px rgba(0,0,0,.22);transition:left .17s cubic-bezier(.2,.8,.2,1),top .17s cubic-bezier(.2,.8,.2,1),opacity .14s ease,transform .16s cubic-bezier(.2,.8,.2,1)}";
+    doc.head.appendChild(st);
+  }
+  ocNaturalTabRect(tab) {
+    const r = tab.getBoundingClientRect();
+    let dx = 0;
+    try {
+      const win = tab.ownerDocument?.defaultView ?? globalThis;
+      const tf = win.getComputedStyle(tab).transform;
+      if (tf && tf !== "none") dx = new win.DOMMatrixReadOnly(tf).m41 || 0;
+    } catch {
+    }
+    return { left: r.left - dx, top: r.top, right: r.right - dx, width: r.width, height: r.height };
+  }
+  ocClearNativeTabShift(immediate) {
+    const tc = this.tabsContainer;
+    if (tc) {
+      for (const ch of tc.children) {
+        if (ch.__ocNatCleanup) {
+          clearTimeout(ch.__ocNatCleanup);
+          ch.__ocNatCleanup = 0;
+        }
+        if (immediate) {
+          ch.classList.remove("oc-native-tab-shift");
+          ch.style.transform = "";
+        } else if (ch.style.transform) {
+          ch.classList.add("oc-native-tab-shift");
+          ch.style.transform = "translate3d(0px, 0px, 0px)";
+          ch.__ocNatCleanup = setTimeout(() => {
+            ch.__ocNatCleanup = 0;
+            ch.classList.remove("oc-native-tab-shift");
+            if (ch.style.transform === "translate3d(0px, 0px, 0px)") ch.style.transform = "";
+          }, 200);
+        }
+      }
+    }
+    const g = this._ocNativeTabGhost;
+    this._ocNativeTabGhost = void 0;
+    if (g) {
+      if (immediate) g.remove();
+      else {
+        g.style.opacity = "0";
+        g.style.transform = "scale(0.88)";
+        setTimeout(() => g.remove(), 170);
+      }
+    }
+  }
+  updateDropTarget(newTarget, immediate) {
     const oldTargets = this.dropTarget;
     if (oldTargets === newTarget || oldTargets && newTarget && oldTargets.leftElement === newTarget.leftElement && oldTargets.rightElement === newTarget.rightElement) {
       return;
@@ -941,9 +992,62 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
       newTarget.rightElement?.classList.add(dropClassRight);
     }
     this.dropTarget = newTarget;
+    try {
+      const tc = this.tabsContainer;
+      if (!newTarget || !tc) {
+        this.ocClearNativeTabShift(!!immediate);
+        return;
+      }
+      const doc = tc.ownerDocument;
+      this.ocEnsureNativeTabShiftStyle(doc);
+      const tabs = [...tc.children].filter((c) => c.classList?.contains("tab"));
+      let insertIdx = tabs.length;
+      if (newTarget.rightElement) {
+        const ri = tabs.indexOf(newTarget.rightElement);
+        if (ri >= 0) insertIdx = ri;
+      } else if (newTarget.leftElement) {
+        const li = tabs.indexOf(newTarget.leftElement);
+        if (li >= 0) insertIdx = li + 1;
+      }
+      const ghostW = 112;
+      const tcR = tc.getBoundingClientRect();
+      let gx = tcR.left + 2, gy = tcR.top, gh = tcR.height || 35;
+      if (tabs.length) {
+        if (insertIdx < tabs.length) {
+          const b = this.ocNaturalTabRect(tabs[insertIdx]);
+          gx = b.left;
+          gy = b.top;
+          gh = b.height || gh;
+        } else {
+          const b = this.ocNaturalTabRect(tabs[tabs.length - 1]);
+          gx = b.right;
+          gy = b.top;
+          gh = b.height || gh;
+        }
+      }
+      for (let i = 0; i < tabs.length; i++) {
+        const ch = tabs[i];
+        if (ch.__ocNatCleanup) {
+          clearTimeout(ch.__ocNatCleanup);
+          ch.__ocNatCleanup = 0;
+        }
+        ch.classList.add("oc-native-tab-shift");
+        ch.style.transform = i >= insertIdx ? `translate3d(${ghostW}px, 0px, 0px)` : "translate3d(0px, 0px, 0px)";
+      }
+      let g = this._ocNativeTabGhost;
+      if (!g || !g.isConnected) {
+        g = doc.createElement("div");
+        g.className = "oc-native-tab-ghost";
+        g.innerHTML = '<span class="codicon codicon-file"></span><span>\u65B0\u6807\u7B7E\u9875</span>';
+        doc.body.appendChild(g);
+        this._ocNativeTabGhost = g;
+      }
+      Object.assign(g.style, { left: `${gx}px`, top: `${gy}px`, width: `${ghostW}px`, height: `${gh}px`, opacity: "0.95", transform: "scale(1)" });
+    } catch {
+    }
   }
   getTabDragOverLocation(e, tab) {
-    const rect = tab.getBoundingClientRect();
+    const rect = this.ocNaturalTabRect(tab);
     const offsetXRelativeToParent = e.clientX - rect.left;
     return offsetXRelativeToParent <= rect.width / 2 ? "left" : "right";
   }

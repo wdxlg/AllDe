@@ -2653,7 +2653,7 @@ var OpenCodeEditorAreaDock = class extends Disposable {
       if (r.width < 24 || r.height < 24) {
         continue;
       }
-      out.push({ target, rect: r });
+      out.push({ target, rect: r, el });
     }
     return out;
   }
@@ -2686,7 +2686,7 @@ var OpenCodeEditorAreaDock = class extends Disposable {
         ev.preventDefault();
         ev.stopPropagation();
       }
-      this.endSession();
+      this.endSession(!!target);
       if (target) {
         ocEditorDockMove(this.layoutService, this.notificationService, target.target, target.direction, false);
       }
@@ -2750,7 +2750,7 @@ var OpenCodeEditorAreaDock = class extends Disposable {
       const edges = [["left", px], ["right", 1 - px], ["above", py], ["below", 1 - py]];
       edges.sort((a, b) => a[1] - b[1]);
       if (edges[0][1] <= (session.edge ?? 0.4)) {
-        found = { target: c.target, direction: edges[0][0], rect: r };
+        found = { target: c.target, direction: edges[0][0], rect: r, el: c.el };
       }
       break;
     }
@@ -2758,25 +2758,97 @@ var OpenCodeEditorAreaDock = class extends Disposable {
       c.box.classList.toggle("hovered", !!found && c.target === found.target);
     }
     session.current = found;
+    this.ocSyncPartSplit(session, found, false);
     if (!found) {
       session.indicator.classList.remove("visible");
       session.label.classList.remove("visible");
       return;
     }
     const r = found.rect;
-    const half = { left: [r.left, r.top, r.width / 2, r.height], right: [r.left + r.width / 2, r.top, r.width / 2, r.height], above: [r.left, r.top, r.width, r.height / 2], below: [r.left, r.top + r.height / 2, r.width, r.height / 2] }[found.direction];
-    Object.assign(session.indicator.style, { left: `${half[0]}px`, top: `${half[1]}px`, width: `${half[2]}px`, height: `${half[3]}px` });
+    const GAP = 6;
+    const hw = Math.max(40, Math.floor((r.width - GAP) / 2));
+    const hh = Math.max(36, Math.floor((r.height - GAP) / 2));
+    const half = { left: [r.left, r.top, hw, r.height], right: [r.left + r.width - hw, r.top, hw, r.height], above: [r.left, r.top, r.width, hh], below: [r.left, r.top + r.height - hh, r.width, hh] }[found.direction];
+    Object.assign(session.indicator.style, { left: `${half[0]}px`, top: `${half[1]}px`, width: `${half[2]}px`, height: `${half[3]}px`, transition: "left .2s cubic-bezier(.2,.8,.2,1), top .2s cubic-bezier(.2,.8,.2,1), width .2s cubic-bezier(.2,.8,.2,1), height .2s cubic-bezier(.2,.8,.2,1), opacity .15s ease", borderRadius: "6px" });
     session.indicator.classList.add("visible");
     session.label.textContent = `\u7F16\u8F91\u533A \u2192 ${OC_EDITOR_DOCK_NAMES[found.target]}${OC_EDITOR_DOCK_SIDES[found.direction]}`;
-    Object.assign(session.label.style, { left: `${half[0] + half[2] / 2}px`, top: `${half[1] + half[3] / 2}px` });
+    Object.assign(session.label.style, { left: `${half[0] + half[2] / 2}px`, top: `${half[1] + half[3] / 2}px`, transition: "left .2s cubic-bezier(.2,.8,.2,1), top .2s cubic-bezier(.2,.8,.2,1)" });
     session.label.classList.add("visible");
   }
-  endSession() {
+  ocSyncPartSplit(session, found, immediate) {
+    for (const c of session.candidates ?? []) {
+      const el = c.el;
+      if (!el) continue;
+      if (el.__ocAreaDockTimer) {
+        clearTimeout(el.__ocAreaDockTimer);
+        el.__ocAreaDockTimer = 0;
+      }
+      if (!found || found.el !== el) {
+        if (immediate) {
+          el.style.transition = "";
+          el.style.width = "";
+          el.style.height = "";
+          el.style.transform = "";
+          el.style.overflow = "";
+          el.style.borderRadius = "";
+          delete el.dataset.ocAreaSplit;
+        } else if (el.dataset.ocAreaSplit) {
+          delete el.dataset.ocAreaSplit;
+          el.style.width = `${c.rect.width}px`;
+          el.style.height = `${c.rect.height}px`;
+          el.style.transform = "translate3d(0px, 0px, 0px)";
+          el.__ocAreaDockTimer = setTimeout(() => {
+            el.__ocAreaDockTimer = 0;
+            if (!el.dataset.ocAreaSplit) {
+              el.style.transition = "";
+              el.style.width = "";
+              el.style.height = "";
+              el.style.transform = "";
+              el.style.overflow = "";
+              el.style.borderRadius = "";
+            }
+          }, 215);
+        }
+        continue;
+      }
+      const r = c.rect;
+      const GAP = 6;
+      const hw = Math.max(40, Math.floor((r.width - GAP) / 2));
+      const hh = Math.max(36, Math.floor((r.height - GAP) / 2));
+      let tx = 0, ty = 0, bw = r.width, bh = r.height;
+      if (found.direction === "left") {
+        tx = r.width - hw;
+        bw = hw;
+      } else if (found.direction === "right") {
+        bw = hw;
+      } else if (found.direction === "above") {
+        ty = r.height - hh;
+        bh = hh;
+      } else if (found.direction === "below") {
+        bh = hh;
+      }
+      if (!el.dataset.ocAreaSplit) {
+        el.style.width = `${r.width}px`;
+        el.style.height = `${r.height}px`;
+        el.style.transform = "translate3d(0px, 0px, 0px)";
+        el.style.overflow = "hidden";
+        el.style.borderRadius = "6px";
+        void el.offsetWidth;
+        el.style.transition = "transform .2s cubic-bezier(.2,.8,.2,1), width .2s cubic-bezier(.2,.8,.2,1), height .2s cubic-bezier(.2,.8,.2,1)";
+        el.dataset.ocAreaSplit = "1";
+      }
+      el.style.width = `${bw}px`;
+      el.style.height = `${bh}px`;
+      el.style.transform = `translate3d(${tx}px, ${ty}px, 0px)`;
+    }
+  }
+  endSession(immediate) {
     const session = this.session;
     if (!session) {
       return;
     }
     this.session = void 0;
+    this.ocSyncPartSplit(session, void 0, !!immediate);
     for (const d of session.disposers) {
       try {
         d();

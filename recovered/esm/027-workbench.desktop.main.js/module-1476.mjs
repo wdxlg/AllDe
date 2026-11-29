@@ -2059,6 +2059,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
         try {
           const src0 = e?.eventData?.target;
           this.ocBarItemDrag = data.type === "composite" && !!src0?.closest?.(".composite-bar .action-item, .activitybar .action-item");
+          ocRecordDragOrigin(this, e?.eventData);
         } catch {
           this.ocBarItemDrag = false;
         }
@@ -2085,17 +2086,24 @@ var OpenCodeAeDockGuide = class extends Disposable {
       }
       if (globalThis.__ocDomDockDrag) {
         this.show("dom", globalThis.__ocDomDockDrag.id);
+        ocRecordDragOrigin(this, ev);
         return;
       }
       try {
-        if (LocalSelectionTransfer.getInstance().hasData(DraggedEditorIdentifier.prototype)) this.show("editor");
+        if (LocalSelectionTransfer.getInstance().hasData(DraggedEditorIdentifier.prototype)) {
+          this.show("editor");
+          ocRecordDragOrigin(this, ev);
+        }
       } catch {
       }
     };
     const onOver = (e) => {
       // OpenCode ae-dock-p20: 记录最近一次拖拽事件时间，供“卡住罗盘”检测判断拖动是否真的已结束
       this.ocLastDragEvt = Date.now();
-      if (!this.dragKind && globalThis.__ocDomDockDrag && e.type === "dragenter") this.show("dom", globalThis.__ocDomDockDrag.id);
+      if (!this.dragKind && globalThis.__ocDomDockDrag && e.type === "dragenter") {
+        this.show("dom", globalThis.__ocDomDockDrag.id);
+        ocRecordDragOrigin(this, { target: globalThis.__ocDomDockDrag.element });
+      }
       if (!this.dragKind) return;
       // OpenCode shift-native-drop: 按住 Shift 时让出给编辑区自带的分屏放置，不显示也不接管蓝框
       // 只有编辑器标签能用自带分屏放置；视图/面板（聊天等）原生编辑区不接收，Shift 下仍用蓝框
@@ -2119,7 +2127,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
       }
       e.preventDefault();
       e.stopPropagation();
-      // 放下不会有任何变化（拖到自己现在的位置）：不显示预览，光标显示不能放
+      // 放下不会有任何变化（拖到非条带的原位区域）：不显示预览，光标显示不能放；条带内同位拖动保持 move 光标以支持丝滑归位
       if (e.dataTransfer) e.dataTransfer.dropEffect = target.type === "ae14-noop" ? "none" : "move";
     };
     const onDrop = (e) => {
@@ -2128,6 +2136,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
       if (!target) {
         // 原生区域（标签栏、活动栏等）自己处理放下
         this.dropped = true;
+        ocClearLiveDragVisuals(this, true);
         this.setTarget(void 0);
         // ae-fix12: 原生区域放下后若收不到 dragend（拖动源被移走），也把蓝框/白线/提示收掉
         setTimeout(() => {
@@ -2138,6 +2147,12 @@ var OpenCodeAeDockGuide = class extends Disposable {
       e.preventDefault();
       e.stopPropagation();
       this.dropped = true;
+      if (target.noop) {
+        ocClearLiveDragVisuals(this, false);
+        this.hide();
+        return;
+      }
+      ocClearLiveDragVisuals(this, true);
       this.logService?.info?.("[OpenCode] ae drop " + this.dragKind + " -> " + target.type + (target.zone ? "/" + target.zone : "") + (target.location !== void 0 ? " loc" + target.location : "") + (target.side ? " " + target.side : "") + (this.dragKind === "editor" && this.ocDragTabName ? " tab=" + this.ocDragTabName : ""));
       try {
         this.apply(target);
@@ -2204,6 +2219,8 @@ var OpenCodeAeDockGuide = class extends Disposable {
     this.ocAe7W = void 0;
     this.ocAe7Logged = false;
     this.ocLastDragEvt = Date.now();
+    ocResetLiveDragSession(this);
+    ocAeLiveDragStyle(this.doc);
     this.dragKind = kind;
     this.dragId = id;
     this.dropped = false;
@@ -2223,6 +2240,8 @@ var OpenCodeAeDockGuide = class extends Disposable {
       ocAe9EndDrag(this);
     } catch {
     }
+    ocClearLiveDragVisuals(this, !!this.dropped);
+    ocResetLiveDragSession(this);
     this.dragKind = void 0;
     this.dragId = void 0;
     this.ocBarItemDrag = false;
@@ -2343,16 +2362,18 @@ var OpenCodeAeDockGuide = class extends Disposable {
       return false;
     }
   }
-  ocGroupTarget(group2, groupEl, side) {
+  ocGroupTarget(group2, groupEl, side, baseRect) {
     if (this.dragKind === "editor") {
       const d = this.draggedEditor();
       if (!d) return void 0;
       if (d.source.id === group2.id && (side === "center" || d.source.count <= 1)) return void 0;
     }
-    const r = groupEl.getBoundingClientRect();
-    const rect = side === "left" ? [r.left, r.top, r.width / 2, r.height] : side === "right" ? [r.left + r.width / 2, r.top, r.width / 2, r.height] : side === "top" ? [r.left, r.top, r.width, r.height / 2] : side === "bottom" ? [r.left, r.top + r.height / 2, r.width, r.height / 2] : [r.left, r.top, r.width, r.height];
+    const br = baseRect ?? ocGroupBaseRect(this, groupEl);
+    const [bl, bt, bw, bh] = br;
+    const rect = side === "left" ? [bl, bt, bw / 2, bh] : side === "right" ? [bl + bw / 2, bt, bw / 2, bh] : side === "top" ? [bl, bt, bw, bh / 2] : side === "bottom" ? [bl, bt + bh / 2, bw, bh / 2] : [bl, bt, bw, bh];
     const label = side === "center" ? "\u653E\u8FDB\u8FD9\u4E2A\u533A\u57DF" : { left: "\u5728\u5DE6\u4FA7\u62C6\u5206", right: "\u5728\u53F3\u4FA7\u62C6\u5206", top: "\u5728\u4E0A\u65B9\u62C6\u5206", bottom: "\u5728\u4E0B\u65B9\u62C6\u5206" }[side];
-    return { type: "group", group: group2, side, rect, label };
+    const liveSplit = side !== "center" ? { kind: "group", existingEl: groupEl, hostEl: groupEl?.parentElement, baseRect: br, side, label } : void 0;
+    return { type: "group", group: group2, side, rect, label, liveSplit };
   }
   makePartTarget(location, rect, partEl) {
     const kind = this.dragKind;
@@ -2387,10 +2408,24 @@ var OpenCodeAeDockGuide = class extends Disposable {
     return { type: "part", location, rect, label: name };
   }
   setTarget(target) {
+    this.target = target;
     let bar;
     try {
       bar = ocAe2Bar(this);
     } catch {
+    }
+    if (!target) {
+      bar?.classList.remove("visible");
+      this.preview.classList.remove("visible");
+      this.label.classList.remove("visible");
+      ocUpdateLiveDragVisuals(this, void 0, this.ocAe9Pt);
+      return;
+    }
+    if (target.liveStrip || target.liveSplit) {
+      bar?.classList.remove("visible");
+      this.preview.classList.remove("visible");
+      this.label.classList.remove("visible");
+      return;
     }
     if (target && target.bar && bar) {
       this.target = target;
@@ -2561,7 +2596,23 @@ var OpenCodeAeDockGuide = class extends Disposable {
         return;
       }
       case "ae-strip": {
-        // ae-fix8: 窗口（视图/视图容器）放进图标栏/标签栏：变成这一排里的图标按钮
+        // ae-fix8: 窗口（视图/视图容器/DOM架）放进图标栏/标签栏：变成这一排里的图标按钮
+        if (kind === "dom") {
+          const info = globalThis.__ocDomDockDrag;
+          globalThis.__ocDomDockDrag = void 0;
+          if (!info) return;
+          const cellObj = target.cell ? ocAe14CellById(target.cell) : void 0;
+          ocDomDock(this, info, cellObj ? { edge: { side: cellObj.side, size: 0, into: cellObj } } : { location: target.location, index: target.index }).then(() => {
+            const vid = ocDomDockViewId(info.id);
+            const vc = this.viewDescriptorService.getViewContainerByViewId(vid);
+            if (vc) {
+              if (cellObj) ocDockHostPlace(cellObj, vc.id, target.beforeId, target.afterId);
+              else ocDockBarPlace(this, target.location, vc.id, target.beforeId, target.afterId);
+            }
+            ocAe3Relayout(this);
+          }).catch((error) => this.logService?.warn?.("[OpenCode] dom strip dock failed", error));
+          return;
+        }
         if (kind === "view" || kind === "composite") {
           try {
             ocDockStripDock(this, target, kind, id);
@@ -3324,7 +3375,8 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
   const x = e.clientX, y = e.clientY, kind = guide.dragKind;
   // 3. 编辑区：分组之间的缝隙（白条）
   const editorPart = wb.querySelector(".part.editor");
-  const groupEl = hit.closest(".editor-group-container");
+  const gridCell = editorPart ? hit.closest(".grid-view-view") : null;
+  const groupEl = hit.closest(".editor-group-container") ?? (gridCell && editorPart.contains(gridCell) ? gridCell.querySelector(":scope > .editor-group-container") : void 0);
   if (editorPart && (groupEl || hit.closest(".part.editor"))) {
     const gap = ocAe2EditorGap(guide, x, y);
     if (gap) return { type: "ae-gap-editor", path: gap.path, index: gap.index, rect: gap.rect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u6761\u7F1D\u9699" };
@@ -3342,31 +3394,43 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
       return { type: "ae-gap-editor", rootSide: side, rect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u6761\u7F1D\u9699" };
     }
   }
-  // 4. 编辑器标签栏（白条，精确位置）
-  const titleEl = hit.closest(".editor-group-container > .title");
-  if (groupEl && titleEl) {
+  // 4. 编辑器标签栏（实时入位与让位动画）
+  let titleEl = hit.closest(".editor-group-container > .title");
+  if (!titleEl && groupEl && guide.ocSplitState?.existingEl === groupEl && guide.ocSplitState.titleRect && ocPointInBox(x, y, guide.ocSplitState.titleRect)) {
+    titleEl = groupEl.querySelector(":scope > .title");
+  }
+  if (groupEl && titleEl && !hit.closest(".oc-editor-dock-grip")) {
     const group = guide.editorGroupsService.getGroups(1).find((g) => g.element === groupEl);
     if (!group) return void 0;
-    const tabs = [...titleEl.querySelectorAll(".tabs-container > .tab")].filter(ocAe2Visible);
     const tr = titleEl.querySelector(".tabs-container") ?? titleEl;
-    const s = ocAe2StripIndex(tabs, x, y, false, ocAe2Rect(tr));
-    if (!tabs.length) s.index = group.count;
-    return { type: "ae-tab", group, index: s.index, rect: s.bar, bar: true, label: "\u63D2\u5165\u4E3A\u6807\u7B7E" };
+    const clipEl = titleEl.querySelector(".tabs-and-actions-container") ?? titleEl;
+    const tabs = [...titleEl.querySelectorAll(".tabs-container > .tab")].filter((el) => ocAe2Visible(el) || el === guide.ocDragOrigin?.itemEl);
+    let sameIdx = -1;
+    if (kind === "editor") {
+      if (guide.ocDragOrigin?.stripEl === tr && guide.ocDragOrigin.fromIdx >= 0) sameIdx = tabs.indexOf(guide.ocDragOrigin.itemEl);
+      if (sameIdx < 0) {
+        const d = guide.draggedEditor();
+        if (d && d.source.id === group.id) sameIdx = d.source.getIndexOfEditor(d.editor);
+      }
+    }
+    const rs = ocResolveStripSlot(guide, { stripKind: "tab-strip", stripEl: tr, clipEl, items: tabs, vertical: false, x, y, sameStripFromIdx: sameIdx });
+    const idx = !tabs.length ? group.count : rs.applyIndex;
+    return { type: "ae-tab", group, index: idx, slot: rs.slot, rect: rs.barRect, liveStrip: rs.liveStrip, noop: sameIdx >= 0 && rs.slot === sameIdx };
   }
-  // 5. 侧栏/面板/右侧栏/活动栏的图标栏和标题行（白条）
-  // ae-fix8: 视图/窗口也由这里画白线（不再交给原生，原生的插入线经常不出现），放下 = 变成这一排里的一个图标按钮，绝不变成页面
+  // 5. 侧栏/面板/右侧栏/活动栏的图标栏和标题行（实时入位与让位动画）
   {
     const ts = ocDockStripTarget(guide, hit, x, y, kind);
     if (ts !== false) return ts;
   }
-  // 6. 编辑器分组（蓝框：中间叠放，四边拆分）
+  // 6. 编辑器分组（中间叠放，四边实时无损分屏预览）
   if (groupEl) {
     const group = guide.editorGroupsService.getGroups(1).find((g) => g.element === groupEl || g.element?.contains?.(groupEl));
     if (!group) return void 0;
-    const side = ocAe2Side(ocAe2Rect(groupEl), x, y);
-    return guide.ocGroupTarget(group, groupEl, side);
+    const baseR = ocGroupBaseRect(guide, groupEl);
+    const side = ocAe2Side(baseR, x, y);
+    return guide.ocGroupTarget(group, groupEl, side, baseR);
   }
-  // 7. 侧栏/面板/右侧栏里的某个视图（蓝框）
+  // 7. 侧栏/面板/右侧栏里的某个视图（四边实时无损分屏预览）
   const partEl = hit.closest(".part.sidebar, .part.panel, .part.auxiliarybar");
   if (partEl) {
     const location = guide.partLocation(partEl);
@@ -3377,7 +3441,8 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
     // OpenCode ae-model-v3: 只有一个窗口的区域（终端、对话等）没有视图分区结构时，也把整块内容当成一个窗口来判定四边
     if (vc && (!info || !info.views.length)) {
       const content = partEl.querySelector(":scope > .content") ?? partEl;
-      if (ocAe2Visible(content) && content.contains(hit)) {
+      const cBase = ocPaneBaseRect(guide, content);
+      if ((ocAe2Visible(content) || guide.ocSplitState?.existingEl === content) && (content.contains(hit) || ocPointInBox(x, y, cBase))) {
         const pp = guide.layoutService.getPanelPosition?.();
         info = { pv: content, vertical: location !== 1 || pp === 0 || pp === 1, views: [content] };
       }
@@ -3386,8 +3451,8 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
       const visDescs = ocAe3PaneOrder(guide, vc, info.views);
       // 视图之间的缝隙（白条）
       for (let i = 1; i < info.views.length; i++) {
-        const r = info.views[i].getBoundingClientRect();
-        const pos = info.vertical ? r.top : r.left;
+        const r = ocPaneBaseRect(guide, info.views[i]);
+        const pos = info.vertical ? r[1] : r[0];
         if (Math.abs((info.vertical ? y : x) - pos) <= OC_AE2_GAP && ocAe2CanSection(guide, vc.id)) {
           const pr = info.pv.getBoundingClientRect();
           const rect = info.vertical ? [pr.left, pos - 1.5, pr.width, 3] : [pos - 1.5, pr.top, 3, pr.height];
@@ -3395,41 +3460,33 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
           return { type: "ae-section", location, containerId: vc.id, beforeViewId: visDescs[i]?.id, rect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u6761\u7F1D\u9699" };
         }
       }
-      const idx = info.views.findIndex((v) => v.contains(hit));
+      let idx = info.views.findIndex((v) => v.contains(hit));
+      if (idx < 0) idx = info.views.findIndex((v) => ocPointInBox(x, y, ocPaneBaseRect(guide, v)));
       const paneEl = info.views[idx];
       if (paneEl) {
-        const pr = ocAe2Rect(paneEl);
+        const innerPane = paneEl.classList?.contains("split-view-view") ? paneEl.querySelector(":scope > .pane") ?? paneEl : paneEl;
+        const pr = paneEl.classList?.contains("split-view-view") ? ocAe2Rect(paneEl) : ocPaneBaseRect(guide, innerPane);
         let side = ocAe2Side(pr, x, y);
         // OpenCode ae-fix31: 收起的分区（只剩标题行）没有“中间”，按上下半边给白条
-        const ocThin = info.views.length > 1 && (info.vertical ? pr[3] : pr[2]) <= 30;
+        const ocThin = info.views.length > 1 && (info.vertical ? pr[3] : pr[2]) <= 34;
         if (ocThin) side = info.vertical ? (y < pr[1] + pr[3] / 2 ? "top" : "bottom") : (x < pr[0] + pr[2] / 2 ? "left" : "right");
         const targetViewId = visDescs[idx]?.id;
         const selfPane = kind === "view" && targetViewId === guide.dragId;
-        if (side !== "center" && !selfPane) {
+        if (side !== "center" && !selfPane && ocAe2CanSection(guide, vc.id)) {
           const along = info.vertical ? side === "top" || side === "bottom" : side === "left" || side === "right";
-          if (along) {
-            if (ocAe2CanSection(guide, vc.id)) {
-              const before = side === "top" || side === "left" ? targetViewId : visDescs[idx + 1]?.id;
-              if (ocAe2SectionNoop(guide, vc, visDescs, before)) return { type: "ae14-noop" };
-              // OpenCode ae-fix31: 区域里有多个分区时，沿着排列方向的两边给白条（插到这两个分区之间），不再画半块蓝框
-              if (info.views.length > 1) {
-                const pvr = info.pv.getBoundingClientRect();
-                const first = side === "top" || side === "left";
-                const pos = info.vertical ? (first ? pr[1] : pr[1] + pr[3]) : (first ? pr[0] : pr[0] + pr[2]);
-                const barRect = info.vertical ? [pvr.left, pos - 1.5, pvr.width, 3] : [pos - 1.5, pvr.top, 3, pvr.height];
-                return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: barRect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u91CC" };
-              }
-              return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: ocAe2Half(pr, side), label: OC_AE2_SPLIT_LABEL[side] };
-            }
-          } else if (ocAe2CanSection(guide, vc.id)) {
-            // OpenCode ae-model-v3: 和这一排窗口方向垂直的两边：同样拆成这一排里的一个新窗口（不再把整块区域搬进编辑区），
-            // 蓝框画在它真正会出现的位置（这个窗口靠前/靠后的一半）
-            const first = side === "top" || side === "left";
-            const before = first ? targetViewId : visDescs[idx + 1]?.id;
-            const realSide = info.vertical ? first ? "top" : "bottom" : first ? "left" : "right";
-            if (ocAe2SectionNoop(guide, vc, visDescs, before)) return { type: "ae14-noop" };
-            return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: ocAe2Half(pr, realSide), label: OC_AE2_SPLIT_LABEL[realSide] };
+          const first = side === "top" || side === "left";
+          const before = first ? targetViewId : visDescs[idx + 1]?.id;
+          const realSide = along ? side : info.vertical ? first ? "top" : "bottom" : first ? "left" : "right";
+          if (ocAe2SectionNoop(guide, vc, visDescs, before)) return { type: "ae14-noop" };
+          if (ocThin) {
+            const pvr = info.pv.getBoundingClientRect();
+            const pos = info.vertical ? (first ? pr[1] : pr[1] + pr[3]) : (first ? pr[0] : pr[0] + pr[2]);
+            const barRect = info.vertical ? [pvr.left, pos - 1.5, pvr.width, 3] : [pos - 1.5, pvr.top, 3, pvr.height];
+            return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: barRect, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u91CC" };
           }
+          const lbl = OC_AE2_SPLIT_LABEL[realSide];
+          const liveSplit = { kind: "pane", existingEl: innerPane, hostEl: paneEl, baseRect: pr, side: realSide, label: lbl };
+          return { type: "ae-section", location, containerId: vc.id, beforeViewId: before, rect: ocAe2Half(pr, realSide), side: realSide, label: lbl, liveSplit };
         }
         // 拖到自己身上：什么都不会变，不给预览
         if (selfPane) return { type: "ae14-noop" };
@@ -3490,19 +3547,23 @@ function ocDockStripTarget(guide, hit, x, y, kind) {
     if (!ocAe9Allowed(guide, kind, id)) return { type: "ae14-noop", cell: cell.id };
   } else if (kind === "editor") {
     if (!ocAe2EditorDockable(guide)) return void 0;
+  } else if (kind === "dom") {
+    if (!globalThis.__ocDomDockDrag) return void 0;
   } else if (kind !== "view" && kind !== "composite") return void 0;
   const ents = ocDockStripEntries(guide, strip, cell);
   const items = ents.map((en) => en.el);
-  const vertical = items.length > 1 ? Math.abs(items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().top) > 4 : !!host.closest(".part.activitybar");
-  const s = ocAe2StripIndex(items, x, y, vertical, ocAe2Rect(strip ?? host));
-  // 拖的就是这一排里的某个图标，放下的位置就是它现在的位置：不显示白线
+  const vertical = items.length > 1 ? Math.abs(ocNaturalBox(items[1]).top - ocNaturalBox(items[0]).top) > 4 : !!host.closest(".part.activitybar");
   const subj = ocDockStripSubject(guide, kind, id);
+  let sameIdx = -1;
   if (subj) {
     const cur = ents.findIndex((en) => en.id === subj);
     const here = cell ? cur >= 0 : cur >= 0 && guide.viewDescriptorService.getViewContainerLocation(guide.viewDescriptorService.getViewContainerById(subj)) === loc && !OC_AE9_EDGES.has(subj);
-    if (here && (s.index === cur || s.index === cur + 1)) return { type: "ae14-noop", cell: cell?.id };
+    if (here) sameIdx = cur;
   }
-  return { type: "ae-strip", location: loc, cell: cell?.id, index: s.index, beforeId: ents[s.index]?.id, afterId: s.index > 0 ? ents[s.index - 1]?.id : void 0, rect: s.bar, bar: true, label: "\u63D2\u5165\u5230\u8FD9\u4E00\u6392\u6807\u7B7E" };
+  const stripEl = strip ?? host;
+  const rs = ocResolveStripSlot(guide, { stripKind: cell ? "cell-strip" : "composite-strip", stripEl, clipEl: host, items, vertical, x, y, sameStripFromIdx: sameIdx });
+  const ai = rs.applyIndex;
+  return { type: "ae-strip", location: loc, cell: cell?.id, index: ai, slot: rs.slot, beforeId: ents[ai]?.id, afterId: ai > 0 ? ents[ai - 1]?.id : void 0, rect: rs.barRect, liveStrip: rs.liveStrip, noop: sameIdx >= 0 && rs.slot === sameIdx };
 }
 // 这一排里的图标（DOM 顺序）和它们对应的视图组 id
 function ocDockStripEntries(guide, strip, cell) {
@@ -6456,7 +6517,7 @@ function ocAe9EndDrag(guide) {
 function ocAe9Same(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.type === b.type && a.side === b.side && a.label === b.label && a.location === b.location && a.index === b.index && a.group === b.group && a.zone === b.zone && String(a.rect) === String(b.rect);
+  return a.type === b.type && a.side === b.side && a.label === b.label && a.location === b.location && a.index === b.index && a.slot === b.slot && a.noop === b.noop && a.group === b.group && a.zone === b.zone && a.cell === b.cell && a.beforeViewId === b.beforeViewId && Boolean(a.liveStrip) === Boolean(b.liveStrip) && Boolean(a.liveSplit) === Boolean(b.liveSplit) && String(a.rect) === String(b.rect);
 }
 function ocAe9Compute(guide, pt) {
   const perf = guide.ocAe9Perf ??= { ev: 0, n: 0, sum: 0, max: 0 };
@@ -6477,6 +6538,11 @@ function ocAe9Compute(guide, pt) {
   guide.ocAe9Swallow = sw;
   if (ocAe9Same(t, guide.target)) guide.target = t;
   else guide.setTarget(t);
+  try {
+    ocUpdateLiveDragVisuals(guide, t, pt);
+  } catch (error) {
+    guide.logService?.warn?.("[OpenCode] live drag preview failed", error);
+  }
   const dt = performance.now() - t0;
   perf.n++;
   perf.sum += dt;
@@ -7111,6 +7177,7 @@ function ocDockHostCreate(guide, doc, opts) {
     ev.stopPropagation();
     ocDockCleanup(guide, "host drag");
     guide.show("composite", cid);
+    ocRecordDragOrigin(guide, ev);
   };
   title.addEventListener("dragstart", onDrag);
   tabs?.addEventListener("dragstart", onDrag);
@@ -8005,6 +8072,7 @@ function ocAe12AfterMove(guide) {
 }
 function ocAe12OverlayOff(guide) {
   try {
+    ocClearLiveDragVisuals(guide, true);
     guide.root?.classList.remove("visible", "oc-ae-native");
     guide.preview?.classList.remove("visible");
     guide.label?.classList.remove("visible");
@@ -8071,6 +8139,7 @@ function ocDockInstallCleanupWatch(guide) {
 function ocDockWatchDoc(guide, doc) {
   if (!doc || doc.__ocDockWatch) return;
   doc.__ocDockWatch = true;
+  ocAeLiveDragStyle(doc);
   const win = doc.defaultView ?? globalThis;
   const end = (why) => {
     if (guide.dragKind) {
@@ -8122,6 +8191,696 @@ function ocDockWatchDoc(guide, doc) {
     });
   } catch {
   }
+}
+// ---- OpenCode live-strip-and-split-20261127: 浏览器式条带实时入位让位动画 + 无损实时分屏预览
+function ocAeLiveDragStyle(doc) {
+  if (!doc?.head || doc.getElementById("oc-ae-live-drag-style")) return;
+  const st = doc.createElement("style");
+  st.id = "oc-ae-live-drag-style";
+  st.textContent = [
+    ".oc-ae-shift-item{transition:transform .18s cubic-bezier(.2,.8,.2,1),opacity .14s ease !important;will-change:transform}",
+    ".oc-ae-shift-direct{transition:opacity .12s ease,box-shadow .12s ease !important;z-index:8 !important;position:relative !important;box-shadow:0 4px 14px rgba(0,0,0,.28) !important}",
+    ".oc-ae-shift-collapsed{opacity:0 !important;pointer-events:none !important}",
+    ".oc-ae-dock-compass.oc-compass-quiet{opacity:.18 !important;pointer-events:none !important;transition:opacity .15s ease}",
+    ".oc-ae-strip-clip{position:fixed;overflow:hidden;pointer-events:none;z-index:12;display:none}",
+    ".oc-ae-strip-clip.visible{display:block}",
+    ".oc-ae-strip-ghost{position:absolute;left:0;top:0;pointer-events:none;box-sizing:border-box;will-change:transform,opacity;transition:opacity .14s ease}",
+    ".oc-ae-strip-ghost.oc-leaving{transition:transform .16s cubic-bezier(.2,.8,.2,1),opacity .14s ease !important;opacity:0 !important}",
+    ".oc-ae-strip-ghost-tab-shell{display:inline-flex;align-items:center;gap:6px;height:100%;padding:0 10px;box-sizing:border-box;max-width:220px;font-size:13px;white-space:nowrap;overflow:hidden;background:var(--vscode-tab-activeBackground,var(--vscode-editor-background,#1e1e1e));color:var(--vscode-tab-activeForeground,var(--vscode-foreground,#fff));border-right:1px solid var(--vscode-tab-border,rgba(128,128,128,.22));box-shadow:inset 0 2px 0 var(--vscode-tab-activeBorderTop,var(--vscode-focusBorder,#0078d4)),0 4px 12px rgba(0,0,0,.24)}",
+    ".oc-ae-strip-ghost-tab-clone{box-shadow:inset 0 2px 0 var(--vscode-tab-activeBorderTop,var(--vscode-focusBorder,#0078d4)),0 4px 12px rgba(0,0,0,.24) !important;opacity:.96 !important}",
+    ".oc-ae-strip-ghost-tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px;line-height:1.2}",
+    ".oc-ae-strip-ghost-tab-close{opacity:.65;font-size:12px !important;margin-left:2px;flex:none}",
+    ".oc-ae-strip-ghost-btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;position:relative;color:var(--vscode-panelTitle-activeForeground,var(--vscode-activityBar-foreground,var(--vscode-foreground,#fff)));background:var(--vscode-toolbar-hoverBackground,rgba(128,128,128,.16));border-radius:4px;box-shadow:0 3px 10px rgba(0,0,0,.22);white-space:nowrap;overflow:hidden}",
+    ".oc-ae-strip-ghost-btn.oc-horiz::after{content:'';position:absolute;left:4px;right:4px;bottom:0;height:2px;border-radius:1px;background:var(--vscode-panelTitle-activeBorder,var(--vscode-focusBorder,#0078d4))}",
+    ".oc-ae-strip-ghost-btn.oc-vert::after{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;border-radius:1px;background:var(--vscode-activityBar-activeBorder,var(--vscode-focusBorder,#0078d4))}",
+    ".oc-ae-strip-ghost-btn.oc-text{padding:0 10px;font-size:11px;gap:5px;border-radius:3px}",
+    ".oc-ae-strip-ghost-btn .codicon{font-size:16px !important;color:inherit !important}",
+    ".oc-ae-strip-ghost-btn.oc-activity .codicon{font-size:22px !important}",
+    ".oc-ae-split-existing{position:relative !important;overflow:hidden !important;pointer-events:none !important;border-radius:6px !important;box-shadow:0 0 0 1px var(--vscode-editorGroup-border,var(--vscode-panel-border,rgba(128,128,128,.32))) !important;transition:transform .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1),border-radius .2s ease !important;will-change:transform,width,height}",
+    ".oc-ae-split-ghost{position:fixed;z-index:4;pointer-events:none;display:none;flex-direction:column;overflow:hidden;box-sizing:border-box;border-radius:6px;border:1.5px solid var(--vscode-focusBorder,#0078d4);background:var(--vscode-editor-background,#1e1e1e);color:var(--vscode-foreground,#ccc);box-shadow:0 10px 28px rgba(0,0,0,.3);opacity:0;transform:scale(.975);transition:left .2s cubic-bezier(.2,.8,.2,1),top .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1),opacity .15s ease,transform .18s cubic-bezier(.2,.8,.2,1)}",
+    ".oc-ae-split-ghost.visible{display:flex;opacity:1;transform:scale(1)}",
+    ".oc-ae-split-ghost.oc-leaving{opacity:0 !important;transform:scale(.96) !important}",
+    ".oc-ae-split-ghost.oc-pane-kind{background:var(--vscode-sideBar-background,var(--vscode-panel-background,#252526))}",
+    ".oc-ae-split-ghost-head{height:35px;flex:none;display:flex;align-items:stretch;background:var(--vscode-editorGroupHeader-tabsBackground,rgba(128,128,128,.08));border-bottom:1px solid var(--vscode-editorGroupHeader-tabsBorder,rgba(128,128,128,.18))}",
+    ".oc-ae-split-ghost.oc-pane-kind .oc-ae-split-ghost-head{height:24px;align-items:center;padding:0 10px;gap:6px;font-size:11px;font-weight:600;background:var(--vscode-sideBarSectionHeader-background,rgba(128,128,128,.1))}",
+    ".oc-ae-split-ghost-tab{display:inline-flex;align-items:center;gap:6px;padding:0 12px;max-width:240px;font-size:12px;white-space:nowrap;overflow:hidden;background:var(--vscode-tab-activeBackground,var(--vscode-editor-background,#1e1e1e));color:var(--vscode-tab-activeForeground,var(--vscode-foreground,#fff));border-right:1px solid var(--vscode-tab-border,rgba(128,128,128,.2));box-shadow:inset 0 2px 0 var(--vscode-tab-activeBorderTop,var(--vscode-focusBorder,#0078d4))}",
+    ".oc-ae-split-ghost-body{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;overflow:hidden;background:linear-gradient(180deg,rgba(128,128,128,.04),transparent)}",
+    ".oc-ae-split-ghost-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;background:var(--vscode-editorWidget-background,rgba(30,30,30,.85));border:1px solid var(--vscode-widget-border,rgba(128,128,128,.25));color:var(--vscode-foreground,#eee);max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    ".oc-ae-split-ghost-sub{font-size:11px;opacity:.68;white-space:nowrap}",
+    "@media (prefers-reduced-motion:reduce){.oc-ae-shift-item,.oc-ae-strip-ghost,.oc-ae-split-existing,.oc-ae-split-ghost{transition:none !important}}"
+  ].join("\n");
+  doc.head.appendChild(st);
+}
+function ocPointInBox(x, y, r) {
+  return !!r && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
+}
+function ocNaturalBox(el) {
+  if (!el) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  const r = el.getBoundingClientRect();
+  let dx = 0, dy = 0;
+  try {
+    const win = el.ownerDocument?.defaultView ?? globalThis;
+    const tf = win.getComputedStyle(el).transform;
+    if (tf && tf !== "none") {
+      const m = new win.DOMMatrixReadOnly(tf);
+      dx = m.m41 || 0;
+      dy = m.m42 || 0;
+      if (Math.abs((m.a || 1) - 1) > 0.01 || Math.abs((m.d || 1) - 1) > 0.01) {
+        const w = el.offsetWidth || r.width, h = el.offsetHeight || r.height;
+        const l = r.left + r.width / 2 - dx - w / 2, t = r.top + r.height / 2 - dy - h / 2;
+        return { left: l, top: t, right: l + w, bottom: t + h, width: w, height: h };
+      }
+    }
+  } catch {
+  }
+  const l = r.left - dx, t = r.top - dy;
+  return { left: l, top: t, right: l + r.width, bottom: t + r.height, width: r.width, height: r.height };
+}
+function ocGroupBaseRect(guide, groupEl) {
+  if (!groupEl) return [0, 0, 0, 0];
+  if (guide.ocSplitState?.existingEl === groupEl && guide.ocSplitState.baseRect) return guide.ocSplitState.baseRect;
+  const p = groupEl.parentElement;
+  if (p?.classList?.contains("grid-view-view")) return ocAe2Rect(p);
+  const b = ocNaturalBox(groupEl);
+  return [b.left, b.top, b.width, b.height];
+}
+function ocPaneBaseRect(guide, paneEl) {
+  if (!paneEl) return [0, 0, 0, 0];
+  if (guide.ocSplitState?.existingEl === paneEl && guide.ocSplitState.baseRect) return guide.ocSplitState.baseRect;
+  if (paneEl.classList?.contains("split-view-view")) return ocAe2Rect(paneEl);
+  const p = paneEl.parentElement;
+  if (p?.classList?.contains("split-view-view")) return ocAe2Rect(p);
+  const b = ocNaturalBox(paneEl);
+  return [b.left, b.top, b.width, b.height];
+}
+function ocResetLiveDragSession(guide) {
+  guide.ocDragOrigin = void 0;
+  guide.ocDragMeta = void 0;
+  guide.ocStripCache = /* @__PURE__ */ new Map();
+}
+function ocRecordDragOrigin(guide, ev) {
+  if (!guide || !ev) return;
+  try {
+    const raw = ev.target?.nodeType === 1 ? ev.target : ev.target?.parentElement;
+    const itemEl = raw?.closest?.(".editor-group-container > .title .tabs-container > .tab, .composite-bar .action-item, .oc-ae9-edge[data-oc-ae14-cell] > .oc-dock-host-tabs > .oc-dock-host-tab");
+    if (!itemEl) return;
+    let stripEl, stripKind, items;
+    const tc = itemEl.closest(".editor-group-container > .title .tabs-container");
+    if (tc) {
+      stripEl = tc;
+      stripKind = "tab-strip";
+      items = [...tc.querySelectorAll(":scope > .tab")].filter(ocAe2Visible);
+    } else {
+      const cb = itemEl.closest(".composite-bar");
+      if (cb) {
+        stripEl = cb;
+        stripKind = "composite-strip";
+        items = ocDockStripEntries(guide, cb, void 0).map((en) => en.el);
+      } else {
+        const ct = itemEl.closest(".oc-ae9-edge[data-oc-ae14-cell] > .oc-dock-host-tabs");
+        if (ct) {
+          stripEl = ct;
+          stripKind = "cell-strip";
+          items = [...ct.children].filter(ocAe2Visible);
+        }
+      }
+    }
+    if (!stripEl || !items?.length) return;
+    const rects = items.map(ocNaturalBox);
+    const fromIdx = items.indexOf(itemEl);
+    if (fromIdx < 0) return;
+    const vertical = rects.length > 1 ? Math.abs(rects[1].top - rects[0].top) > 4 : !!stripEl.closest(".part.activitybar");
+    let gap = 0;
+    if (rects.length > 1) {
+      const rawGap = vertical ? rects[1].top - rects[0].bottom : rects[1].left - rects[0].right;
+      if (Number.isFinite(rawGap) && rawGap > -2 && rawGap < 24) gap = Math.max(0, rawGap);
+    }
+    const selfR = rects[fromIdx];
+    const hasPt = typeof ev.clientX === "number" && typeof ev.clientY === "number" && (ev.clientX !== 0 || ev.clientY !== 0);
+    const grabDx = hasPt ? Math.max(4, Math.min(selfR.width - 4, ev.clientX - selfR.left)) : selfR.width / 2;
+    const grabDy = hasPt ? Math.max(4, Math.min(selfR.height - 4, ev.clientY - selfR.top)) : selfR.height / 2;
+    guide.ocDragOrigin = { itemEl, stripEl, stripKind, items, rects, vertical, gap, fromIdx, grabDx, grabDy };
+  } catch {
+  }
+}
+function ocDragVisualMeta(guide) {
+  if (guide.ocDragMeta) return guide.ocDragMeta;
+  const kind = guide.dragKind, id = guide.dragId;
+  const vds = guide.viewDescriptorService;
+  let title = "", icon = defaultViewIcon, tabSourceEl;
+  try {
+    if (kind === "editor") {
+      if (guide.ocDragOrigin?.stripKind === "tab-strip") tabSourceEl = guide.ocDragOrigin.itemEl;
+      const d = guide.draggedEditor();
+      const ed = d?.editor;
+      title = ed?.getName?.() || guide.ocDragTabName || (tabSourceEl?.querySelector?.(".label-name")?.textContent ?? "").trim() || "\u9875\u9762";
+      const w = ed ? ocAe7WinOf(guide, ed) : void 0;
+      if (w?.kind === "composite") icon = ocAe14VcIcon(guide, w.id);
+      else if (w?.kind === "view" && w.id && !String(w.id).endsWith(".__new")) {
+        const desc = vds.getViewDescriptorById(w.id);
+        const own = vds.getViewContainerByViewId(w.id);
+        icon = desc?.containerIcon ?? (own ? ocAe14VcIcon(guide, own.id) : ocPageDockIcon(ed, title));
+      } else {
+        icon = ocPageDockIcon(ed, title);
+        if (icon === defaultViewIcon && ed && ocIsTextDockable(ed)) icon = Codicon.fileCode ?? Codicon.file ?? defaultViewIcon;
+      }
+    } else if (kind === "composite") {
+      const vc = vds.getViewContainerById(id);
+      title = ocAeVcTitle(vc) || id || "\u7A97\u53E3";
+      icon = ocAe14VcIcon(guide, id);
+    } else if (kind === "view") {
+      const desc = vds.getViewDescriptorById(id);
+      const own = vds.getViewContainerByViewId(id);
+      const dn = desc?.name;
+      title = (typeof dn === "string" ? dn : dn?.value) || ocAeVcTitle(own) || id || "\u89C6\u56FE";
+      icon = desc?.containerIcon ?? (own ? ocAe14VcIcon(guide, own.id) : defaultViewIcon);
+    } else if (kind === "dom") {
+      const info = globalThis.__ocDomDockDrag;
+      title = info?.title || "\u4EFB\u52A1";
+      icon = info?.icon ?? (String(info?.id ?? id).startsWith("bridgeTasks") ? Codicon.checklist ?? Codicon.tasklist ?? defaultViewIcon : defaultViewIcon);
+    }
+  } catch {
+  }
+  guide.ocDragMeta = { title: title || "\u7A97\u53E3", icon: icon ?? defaultViewIcon, tabSourceEl };
+  return guide.ocDragMeta;
+}
+function ocGetStripSnapshot(guide, stripKind, stripEl, clipEl, items, vertical) {
+  guide.ocStripCache ??= /* @__PURE__ */ new Map();
+  let snap = guide.ocStripCache.get(stripEl);
+  if (!snap || snap.items.length !== items.length || snap.items.some((el, i) => el !== items[i])) {
+    const rects = items.map(ocNaturalBox);
+    const stripBox = ocNaturalBox(stripEl);
+    const clipBox = ocNaturalBox(clipEl ?? stripEl);
+    let gap = stripKind === "cell-strip" ? 2 : 0;
+    if (rects.length > 1) {
+      const g0 = vertical ? rects[1].top - rects[0].bottom : rects[1].left - rects[0].right;
+      if (Number.isFinite(g0) && g0 > -2 && g0 < 24) gap = Math.max(0, g0);
+    }
+    snap = { stripKind, stripEl, clipEl: clipEl ?? stripEl, items, rects, stripBox, clipBox, vertical, gap };
+    guide.ocStripCache.set(stripEl, snap);
+  }
+  return snap;
+}
+function ocEstimateGhostSize(guide, snap) {
+  const meta = ocDragVisualMeta(guide);
+  const sample = snap.rects[0];
+  if (snap.stripKind === "tab-strip") {
+    if (meta.tabSourceEl) {
+      const b = ocNaturalBox(meta.tabSourceEl);
+      if (b.width > 24) return { w: Math.min(220, Math.max(72, Math.round(b.width))), h: Math.round(sample?.height || snap.stripBox.height || 35) };
+    }
+    const estW = Math.min(200, Math.max(88, 52 + [...(meta.title || "")].reduce((s, ch) => s + (ch.charCodeAt(0) > 127 ? 13 : 7.5), 0)));
+    return { w: Math.round(estW), h: Math.round(sample?.height || snap.stripBox.height || 35) };
+  }
+  if (snap.stripKind === "cell-strip") {
+    return { w: Math.round(sample?.width || 28), h: Math.round(sample?.height || 28) };
+  }
+  const sampleEl = snap.items[0];
+  const lbl = sampleEl?.querySelector?.(".action-label");
+  const isText = !!lbl && !lbl.classList.contains("codicon") && (lbl.textContent ?? "").trim().length > 0;
+  if (isText && !snap.vertical) {
+    const estW = Math.min(160, Math.max(46, 24 + [...(meta.title || "")].reduce((s, ch) => s + (ch.charCodeAt(0) > 127 ? 12 : 7), 0)));
+    return { w: Math.round(estW), h: Math.round(sample?.height || snap.stripBox.height || 35), isText: true };
+  }
+  const isAct = !!snap.stripEl.closest(".part.activitybar");
+  const defSz = isAct ? 48 : 28;
+  return { w: Math.round(sample?.width || defSz), h: Math.round(sample?.height || defSz), isText: false, isAct };
+}
+function ocResolveStripSlot(guide, cfg) {
+  const { stripKind, stripEl, clipEl, items, vertical, x, y, sameStripFromIdx } = cfg;
+  const snap = ocGetStripSnapshot(guide, stripKind, stripEl, clipEl, items, vertical);
+  const R = snap.rects;
+  const N = R.length;
+  const same = sameStripFromIdx >= 0 && sameStripFromIdx < N;
+  const gsz = same ? { w: R[sameStripFromIdx].width, h: R[sameStripFromIdx].height } : ocEstimateGhostSize(guide, snap);
+  let slot = 0;
+  if (same) {
+    const orig = guide.ocDragOrigin;
+    const grab = vertical ? orig?.stripEl === stripEl ? orig.grabDy : gsz.h / 2 : orig?.stripEl === stripEl ? orig.grabDx : gsz.w / 2;
+    const selfSz = vertical ? gsz.h : gsz.w;
+    const dragStart = (vertical ? y : x) - grab;
+    const dragEnd = dragStart + selfSz;
+    slot = sameStripFromIdx;
+    for (let i = 0; i < sameStripFromIdx; i++) {
+      const a0 = vertical ? R[i].top : R[i].left;
+      const sz = vertical ? R[i].height : R[i].width;
+      if (dragStart < a0 + sz * 0.55) {
+        slot = i;
+        break;
+      }
+    }
+    if (slot === sameStripFromIdx) {
+      for (let i = N - 1; i > sameStripFromIdx; i--) {
+        const a0 = vertical ? R[i].top : R[i].left;
+        const sz = vertical ? R[i].height : R[i].width;
+        if (dragEnd > a0 + sz * 0.45) {
+          slot = i;
+          break;
+        }
+      }
+    }
+  } else {
+    slot = N;
+    for (let i = 0; i < N; i++) {
+      const mid = vertical ? R[i].top + R[i].height / 2 : R[i].left + R[i].width / 2;
+      if ((vertical ? y : x) < mid) {
+        slot = i;
+        break;
+      }
+    }
+  }
+  const applyIndex = same ? slot > sameStripFromIdx ? slot + 1 : slot : slot;
+  let ghostAxis;
+  if (N === 0) {
+    ghostAxis = vertical ? snap.stripBox.top + 2 : snap.stripBox.left + (stripKind === "cell-strip" ? 6 : 2);
+  } else if (same) {
+    let acc = vertical ? R[0].top : R[0].left;
+    for (let i = 0; i < N; i++) {
+      if (i === sameStripFromIdx) continue;
+      if (i < slot || i === slot && slot > sameStripFromIdx) acc += (vertical ? R[i].height : R[i].width) + snap.gap;
+    }
+    ghostAxis = acc;
+  } else if (slot < N) {
+    ghostAxis = vertical ? R[slot].top : R[slot].left;
+  } else {
+    ghostAxis = (vertical ? R[N - 1].bottom : R[N - 1].right) + snap.gap;
+  }
+  const crossPos = N > 0 ? vertical ? R[Math.min(slot, N - 1)].left : R[Math.min(slot, N - 1)].top : vertical ? snap.stripBox.left + Math.max(0, (snap.stripBox.width - gsz.w) / 2) : snap.stripBox.top + Math.max(0, (snap.stripBox.height - gsz.h) / 2);
+  const barRect = vertical ? [crossPos, ghostAxis, gsz.w, gsz.h] : [ghostAxis, crossPos, gsz.w, gsz.h];
+  const liveStrip = { snap, same, fromIdx: sameStripFromIdx, slot, ghostSize: gsz, ghostAxis, crossPos };
+  return { slot, applyIndex, barRect, liveStrip };
+}
+function ocSetItemShift(el, dx, dy, immediate) {
+  if (!el) return;
+  const key = Math.round(dx * 10) / 10 + "," + Math.round(dy * 10) / 10;
+  if (el.__ocShiftCleanup) {
+    clearTimeout(el.__ocShiftCleanup);
+    el.__ocShiftCleanup = 0;
+  }
+  if (immediate) {
+    el.classList.remove("oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed");
+    el.style.transform = "";
+    el.style.opacity = "";
+    el.__ocShiftKey = void 0;
+    return;
+  }
+  el.classList.add("oc-ae-shift-item");
+  if (el.__ocShiftKey === key) return;
+  el.__ocShiftKey = key;
+  if (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.2) {
+    el.style.transform = "translate3d(0px, 0px, 0px)";
+    el.__ocShiftCleanup = setTimeout(() => {
+      el.__ocShiftCleanup = 0;
+      el.classList.remove("oc-ae-shift-item");
+      if (el.__ocShiftKey === "0,0") {
+        el.style.transform = "";
+        el.__ocShiftKey = void 0;
+      }
+    }, 210);
+  } else {
+    el.style.transform = "translate3d(" + dx.toFixed(1) + "px, " + dy.toFixed(1) + "px, 0px)";
+  }
+}
+function ocEnsureOverlayHost(guide, doc) {
+  ocAeLiveDragStyle(doc);
+  if (doc === guide.doc && guide.root) return guide.root;
+  let aux = doc.getElementById("oc-ae-aux-live-root");
+  if (!aux && doc.body) {
+    aux = doc.createElement("div");
+    aux.id = "oc-ae-aux-live-root";
+    aux.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2500;";
+    doc.body.appendChild(aux);
+  }
+  return aux;
+}
+function ocBuildStripGhostContent(guide, doc, snap, ghostSize) {
+  const meta = ocDragVisualMeta(guide);
+  if (snap.stripKind === "tab-strip") {
+    if (meta.tabSourceEl && meta.tabSourceEl.ownerDocument === doc) {
+      const clone = meta.tabSourceEl.cloneNode(true);
+      clone.removeAttribute("id");
+      clone.classList.remove("oc-ae-shift-item", "oc-ae-shift-direct", "oc-ae-shift-collapsed", "drop-target-left", "drop-target-right");
+      clone.classList.add("active", "oc-ae-strip-ghost-tab-clone");
+      clone.style.transform = "";
+      clone.style.opacity = "";
+      clone.style.width = ghostSize.w + "px";
+      clone.style.height = ghostSize.h + "px";
+      return clone;
+    }
+    const shell = doc.createElement("div");
+    shell.className = "oc-ae-strip-ghost-tab-shell";
+    shell.style.width = ghostSize.w + "px";
+    shell.style.height = ghostSize.h + "px";
+    shell.appendChild(ocAe14IconEl(doc, meta.icon));
+    const nm = doc.createElement("span");
+    nm.className = "oc-ae-strip-ghost-tab-title";
+    nm.textContent = meta.title;
+    shell.appendChild(nm);
+    const cl = doc.createElement("span");
+    cl.className = "codicon codicon-close oc-ae-strip-ghost-tab-close";
+    shell.appendChild(cl);
+    return shell;
+  }
+  if (snap.stripKind === "cell-strip") {
+    const t = doc.createElement("div");
+    t.className = "oc-dock-host-tab active";
+    t.style.width = ghostSize.w + "px";
+    t.style.height = ghostSize.h + "px";
+    t.appendChild(ocAe14IconEl(doc, meta.icon));
+    return t;
+  }
+  const btn = doc.createElement("div");
+  btn.className = "oc-ae-strip-ghost-btn " + (snap.vertical ? "oc-vert" : "oc-horiz") + (ghostSize.isText ? " oc-text" : "") + (ghostSize.isAct ? " oc-activity" : "");
+  btn.style.width = ghostSize.w + "px";
+  btn.style.height = ghostSize.h + "px";
+  if (ghostSize.isText) {
+    const tx = doc.createElement("span");
+    tx.textContent = meta.title;
+    btn.appendChild(tx);
+  } else {
+    btn.appendChild(ocAe14IconEl(doc, meta.icon));
+  }
+  return btn;
+}
+function ocClearSourceStripCollapse(guide, immediate) {
+  const orig = guide.ocDragOrigin;
+  if (!orig || !guide.ocSourceCollapsed) return;
+  guide.ocSourceCollapsed = false;
+  if (orig.itemEl) {
+    orig.itemEl.classList.remove("oc-ae-shift-collapsed", "oc-ae-shift-direct");
+    if (immediate) {
+      orig.itemEl.style.opacity = "";
+      orig.itemEl.style.transform = "";
+      orig.itemEl.__ocShiftKey = void 0;
+    } else {
+      orig.itemEl.style.opacity = "";
+      ocSetItemShift(orig.itemEl, 0, 0, false);
+    }
+  }
+  for (let i = 0; i < orig.items.length; i++) {
+    if (i === orig.fromIdx) continue;
+    ocSetItemShift(orig.items[i], 0, 0, immediate);
+  }
+}
+function ocClearStripPreview(guide, immediate) {
+  const st = guide.ocActiveStrip;
+  guide.ocActiveStrip = void 0;
+  if (st) {
+    const { snap, same, fromIdx, clipBoxEl, ghostEl } = st;
+    for (let i = 0; i < snap.items.length; i++) {
+      const el = snap.items[i];
+      if (same && i === fromIdx) {
+        el.classList.remove("oc-ae-shift-direct");
+        ocSetItemShift(el, 0, 0, immediate);
+      } else {
+        ocSetItemShift(el, 0, 0, immediate);
+      }
+    }
+    if (ghostEl) {
+      if (immediate) {
+        ghostEl.remove();
+        clipBoxEl?.classList.remove("visible");
+      } else {
+        ghostEl.classList.add("oc-leaving");
+        const curTf = ghostEl.style.transform || "translate3d(0px,0px,0px)";
+        ghostEl.style.transform = curTf + " scale(0.86)";
+        setTimeout(() => {
+          ghostEl.remove();
+          if (clipBoxEl && !clipBoxEl.children.length) clipBoxEl.classList.remove("visible");
+        }, 175);
+      }
+    } else if (clipBoxEl) {
+      clipBoxEl.classList.remove("visible");
+    }
+  }
+  ocClearSourceStripCollapse(guide, immediate);
+}
+function ocUpdateStripPreview(guide, liveStrip, pt) {
+  if (!liveStrip) {
+    if (guide.ocActiveStrip || guide.ocSourceCollapsed) ocClearStripPreview(guide, false);
+    return;
+  }
+  const { snap, same, fromIdx, slot, ghostSize, ghostAxis, crossPos } = liveStrip;
+  if (guide.ocActiveStrip && guide.ocActiveStrip.snap.stripEl !== snap.stripEl) {
+    ocClearStripPreview(guide, false);
+  }
+  const R = snap.rects;
+  const N = R.length;
+  const v = snap.vertical;
+  const refRow = N > 0 ? R[Math.min(slot, N - 1)] : snap.stripBox;
+  const sameRow = (r) => v ? Math.abs(r.left + r.width / 2 - (refRow.left + refRow.width / 2)) <= Math.max(refRow.width, 20) * 0.65 : Math.abs(r.top + r.height / 2 - (refRow.top + refRow.height / 2)) <= Math.max(refRow.height, 20) * 0.65;
+  if (same) {
+    ocClearSourceStripCollapse(guide, false);
+    const selfR = R[fromIdx];
+    const selfSz = (v ? selfR.height : selfR.width) + snap.gap;
+    for (let i = 0; i < N; i++) {
+      if (i === fromIdx) continue;
+      let shift = 0;
+      if (sameRow(R[i])) {
+        if (slot < fromIdx && i >= slot && i < fromIdx) shift = selfSz;
+        else if (slot > fromIdx && i > fromIdx && i <= slot) shift = -selfSz;
+      }
+      ocSetItemShift(snap.items[i], v ? 0 : shift, v ? shift : 0, false);
+    }
+    const dragEl = snap.items[fromIdx];
+    if (dragEl) {
+      if (dragEl.__ocShiftCleanup) {
+        clearTimeout(dragEl.__ocShiftCleanup);
+        dragEl.__ocShiftCleanup = 0;
+      }
+      dragEl.classList.remove("oc-ae-shift-item", "oc-ae-shift-collapsed");
+      dragEl.classList.add("oc-ae-shift-direct");
+      const orig = guide.ocDragOrigin;
+      const grab = v ? orig?.stripEl === snap.stripEl ? orig.grabDy : selfR.height / 2 : orig?.stripEl === snap.stripEl ? orig.grabDx : selfR.width / 2;
+      const rawPos = ((v ? pt?.clientY : pt?.clientX) ?? (v ? selfR.top : selfR.left) + grab) - grab;
+      const minA = N > 0 ? (v ? R[0].top : R[0].left) - 4 : v ? snap.stripBox.top : snap.stripBox.left;
+      const maxA = N > 0 ? (v ? R[N - 1].bottom - selfR.height : R[N - 1].right - selfR.width) + 4 : minA;
+      const clamped = Math.max(minA, Math.min(maxA, rawPos));
+      const delta = clamped - (v ? selfR.top : selfR.left);
+      dragEl.style.transform = v ? "translate3d(0px, " + delta.toFixed(1) + "px, 0px)" : "translate3d(" + delta.toFixed(1) + "px, 0px, 0px)";
+      dragEl.__ocShiftKey = v ? "0," + delta.toFixed(1) : delta.toFixed(1) + ",0";
+    }
+    guide.ocActiveStrip = { snap, same: true, fromIdx };
+    return;
+  }
+  // 跨条带拖入：目标条带中的兄弟元素让位，同时在裁剪层中渲染真实的停靠项预览；源条带同步闭合空缺
+  const shiftAmt = (v ? ghostSize.h : ghostSize.w) + snap.gap;
+  for (let i = 0; i < N; i++) {
+    const shift = i >= slot && sameRow(R[i]) ? shiftAmt : 0;
+    ocSetItemShift(snap.items[i], v ? 0 : shift, v ? shift : 0, false);
+  }
+  const doc = snap.stripEl.ownerDocument ?? guide.doc;
+  const hostRoot = ocEnsureOverlayHost(guide, doc);
+  let clipBoxEl = guide.ocActiveStrip?.clipBoxEl;
+  if (!clipBoxEl || clipBoxEl.ownerDocument !== doc) {
+    clipBoxEl = doc.createElement("div");
+    clipBoxEl.className = "oc-ae-strip-clip";
+    hostRoot?.appendChild(clipBoxEl);
+  }
+  const cb = snap.clipBox;
+  const pad = 6;
+  const clL = cb.left - (v ? pad : 0), clT = cb.top - (v ? 0 : pad);
+  const clW = Math.max(cb.width, ghostSize.w + 8) + (v ? pad * 2 : 0);
+  const clH = Math.max(cb.height, ghostSize.h + 8) + (v ? 0 : pad * 2);
+  Object.assign(clipBoxEl.style, { left: clL + "px", top: clT + "px", width: clW + "px", height: clH + "px" });
+  clipBoxEl.classList.add("visible");
+  let ghostEl = guide.ocActiveStrip?.ghostEl;
+  const ghostKey = snap.stripKind + ":" + guide.dragKind + ":" + (guide.dragId ?? "") + ":" + ghostSize.w + "x" + ghostSize.h;
+  if (!ghostEl || ghostEl.dataset.ocGhostKey !== ghostKey || ghostEl.classList.contains("oc-leaving")) {
+    ghostEl?.remove();
+    ghostEl = doc.createElement("div");
+    ghostEl.className = "oc-ae-strip-ghost";
+    ghostEl.dataset.ocGhostKey = ghostKey;
+    ghostEl.appendChild(ocBuildStripGhostContent(guide, doc, snap, ghostSize));
+    clipBoxEl.appendChild(ghostEl);
+    const gx0 = (v ? crossPos : ghostAxis) - clL;
+    const gy0 = (v ? ghostAxis : crossPos) - clT;
+    ghostEl.style.opacity = "0";
+    ghostEl.style.transform = "translate3d(" + gx0.toFixed(1) + "px, " + gy0.toFixed(1) + "px, 0px) scale(0.9)";
+    void ghostEl.offsetWidth;
+    ghostEl.style.transition = "transform .17s cubic-bezier(.2,.8,.2,1), opacity .13s ease";
+    ghostEl.style.opacity = "1";
+    ghostEl.style.transform = "translate3d(" + gx0.toFixed(1) + "px, " + gy0.toFixed(1) + "px, 0px) scale(1)";
+  } else {
+    const gx = (v ? crossPos : ghostAxis) - clL;
+    const gy = (v ? ghostAxis : crossPos) - clT;
+    ghostEl.style.transition = "transform .16s cubic-bezier(.2,.8,.2,1), opacity .13s ease";
+    ghostEl.style.transform = "translate3d(" + gx.toFixed(1) + "px, " + gy.toFixed(1) + "px, 0px) scale(1)";
+  }
+  guide.ocActiveStrip = { snap, same: false, fromIdx: -1, clipBoxEl, ghostEl };
+  // 若拖源本身来自另一条带，让源条带平滑闭合空位
+  const orig = guide.ocDragOrigin;
+  if (orig && orig.stripEl !== snap.stripEl && orig.fromIdx >= 0 && orig.rects[orig.fromIdx]) {
+    guide.ocSourceCollapsed = true;
+    const oR = orig.rects;
+    const oSelf = oR[orig.fromIdx];
+    const oShift = -((orig.vertical ? oSelf.height : oSelf.width) + orig.gap);
+    if (orig.itemEl) orig.itemEl.classList.add("oc-ae-shift-item", "oc-ae-shift-collapsed");
+    for (let i = 0; i < orig.items.length; i++) {
+      if (i === orig.fromIdx) continue;
+      const onSameRow = orig.vertical ? Math.abs(oR[i].left - oSelf.left) <= Math.max(oSelf.width, 20) * 0.65 : Math.abs(oR[i].top - oSelf.top) <= Math.max(oSelf.height, 20) * 0.65;
+      const d = i > orig.fromIdx && onSameRow ? oShift : 0;
+      ocSetItemShift(orig.items[i], orig.vertical ? 0 : d, orig.vertical ? d : 0, false);
+    }
+  }
+}
+function ocClearSplitPreview(guide, immediate) {
+  const st = guide.ocSplitState;
+  guide.ocSplitState = void 0;
+  if (!st) return;
+  const { existingEl, baseRect, ghostEl } = st;
+  if (existingEl) {
+    if (existingEl.__ocSplitTimer) {
+      clearTimeout(existingEl.__ocSplitTimer);
+      existingEl.__ocSplitTimer = 0;
+    }
+    if (immediate) {
+      existingEl.classList.remove("oc-ae-split-existing");
+      existingEl.style.width = "";
+      existingEl.style.height = "";
+      existingEl.style.transform = "";
+    } else {
+      existingEl.style.width = baseRect[2] + "px";
+      existingEl.style.height = baseRect[3] + "px";
+      existingEl.style.transform = "translate3d(0px, 0px, 0px)";
+      existingEl.__ocSplitTimer = setTimeout(() => {
+        existingEl.__ocSplitTimer = 0;
+        existingEl.classList.remove("oc-ae-split-existing");
+        existingEl.style.width = "";
+        existingEl.style.height = "";
+        existingEl.style.transform = "";
+      }, 215);
+    }
+  }
+  if (ghostEl) {
+    if (immediate) {
+      ghostEl.remove();
+    } else {
+      ghostEl.classList.add("oc-leaving");
+      setTimeout(() => ghostEl.remove(), 180);
+    }
+  }
+}
+function ocUpdateSplitPreview(guide, liveSplit) {
+  if (!liveSplit) {
+    if (guide.ocSplitState) ocClearSplitPreview(guide, false);
+    return;
+  }
+  const { kind: splitKind, existingEl, hostEl, baseRect, side, label } = liveSplit;
+  if (!existingEl || !baseRect || baseRect[2] < 40 || baseRect[3] < 40) {
+    if (guide.ocSplitState) ocClearSplitPreview(guide, false);
+    return;
+  }
+  if (guide.ocSplitState && guide.ocSplitState.existingEl !== existingEl) {
+    ocClearSplitPreview(guide, false);
+  }
+  const [L, T, W, H] = baseRect;
+  const GAP = 6;
+  const halfW = Math.max(36, Math.floor((W - GAP) / 2));
+  const halfH = Math.max(32, Math.floor((H - GAP) / 2));
+  const stepX = W - halfW;
+  const stepY = H - halfH;
+  let ex = 0, ey = 0, ew = W, eh = H;
+  let gx = L, gy = T, gw = W, gh = H;
+  if (side === "bottom") {
+    eh = halfH;
+    gy = T + stepY;
+    gh = halfH;
+  } else if (side === "top") {
+    ey = stepY;
+    eh = halfH;
+    gh = halfH;
+  } else if (side === "right") {
+    ew = halfW;
+    gx = L + stepX;
+    gw = halfW;
+  } else if (side === "left") {
+    ex = stepX;
+    ew = halfW;
+    gw = halfW;
+  }
+  let state = guide.ocSplitState;
+  const doc = existingEl.ownerDocument ?? guide.doc;
+  if (!state) {
+    if (existingEl.__ocSplitTimer) {
+      clearTimeout(existingEl.__ocSplitTimer);
+      existingEl.__ocSplitTimer = 0;
+    }
+    let titleRect = null;
+    if (splitKind === "group") {
+      const te = existingEl.querySelector(":scope > .title");
+      if (te) {
+        const tb = ocNaturalBox(te);
+        titleRect = [tb.left, tb.top, tb.width, tb.height];
+      }
+    }
+    existingEl.style.width = W + "px";
+    existingEl.style.height = H + "px";
+    existingEl.style.transform = "translate3d(0px, 0px, 0px)";
+    void existingEl.offsetWidth;
+    existingEl.classList.add("oc-ae-split-existing");
+    const hostRoot = ocEnsureOverlayHost(guide, doc);
+    const ghostEl = doc.createElement("div");
+    ghostEl.className = "oc-ae-split-ghost" + (splitKind === "pane" ? " oc-pane-kind" : "");
+    const meta = ocDragVisualMeta(guide);
+    const head = doc.createElement("div");
+    head.className = "oc-ae-split-ghost-head";
+    if (splitKind === "pane") {
+      head.appendChild(ocAe14IconEl(doc, meta.icon));
+      const ht = doc.createElement("span");
+      ht.textContent = meta.title;
+      head.appendChild(ht);
+    } else {
+      const gt = doc.createElement("div");
+      gt.className = "oc-ae-split-ghost-tab";
+      gt.appendChild(ocAe14IconEl(doc, meta.icon));
+      const ht = doc.createElement("span");
+      ht.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+      ht.textContent = meta.title;
+      gt.appendChild(ht);
+      head.appendChild(gt);
+    }
+    const body = doc.createElement("div");
+    body.className = "oc-ae-split-ghost-body";
+    const badge = doc.createElement("div");
+    badge.className = "oc-ae-split-ghost-badge";
+    badge.appendChild(ocAe14IconEl(doc, meta.icon));
+    const bt = doc.createElement("span");
+    bt.textContent = meta.title;
+    badge.appendChild(bt);
+    const sub = doc.createElement("div");
+    sub.className = "oc-ae-split-ghost-sub";
+    sub.textContent = label || "";
+    body.appendChild(badge);
+    body.appendChild(sub);
+    ghostEl.appendChild(head);
+    ghostEl.appendChild(body);
+    Object.assign(ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px" });
+    hostRoot?.appendChild(ghostEl);
+    void ghostEl.offsetWidth;
+    ghostEl.classList.add("visible");
+    state = { splitKind, existingEl, hostEl, baseRect, titleRect, side, ghostEl, subEl: sub };
+    guide.ocSplitState = state;
+  } else {
+    state.side = side;
+    if (state.subEl) state.subEl.textContent = label || "";
+    Object.assign(state.ghostEl.style, { left: gx + "px", top: gy + "px", width: gw + "px", height: gh + "px" });
+  }
+  existingEl.style.width = ew + "px";
+  existingEl.style.height = eh + "px";
+  existingEl.style.transform = "translate3d(" + ex + "px, " + ey + "px, 0px)";
+}
+function ocUpdateLiveDragVisuals(guide, target, pt) {
+  const liveStrip = target?.liveStrip;
+  const liveSplit = target?.liveSplit;
+  ocUpdateStripPreview(guide, liveStrip, pt);
+  ocUpdateSplitPreview(guide, liveSplit);
+  if (guide.compass) guide.compass.classList.toggle("oc-compass-quiet", Boolean(liveStrip));
+}
+function ocClearLiveDragVisuals(guide, immediate) {
+  ocClearStripPreview(guide, immediate);
+  ocClearSplitPreview(guide, immediate);
+  guide.compass?.classList.remove("oc-compass-quiet");
 }
 try {
   if (OC_PAGE_DOCK_GUIDE) ocDockInstallCleanupWatch(OC_PAGE_DOCK_GUIDE);

@@ -39,8 +39,9 @@ function isDragIntoEditorEvent(e) {
 function ocNativeDropAllowed(e, editorTransfer, groupTransfer) {
   if (e?.shiftKey) return true;
   try {
-    if (editorTransfer?.hasData(DraggedEditorIdentifier.prototype) || groupTransfer?.hasData(DraggedEditorGroupIdentifier.prototype)) return false;
+    if (editorTransfer?.hasData(DraggedEditorIdentifier.prototype)) return false;
     if (globalThis.__ocDomDockDrag) return false;
+    if (groupTransfer?.hasData(DraggedEditorGroupIdentifier.prototype)) return true;
     return containsDragType(e, DataTransfers.FILES, CodeDataTransfers.FILES, DataTransfers.RESOURCES);
   } catch {
     return false;
@@ -185,6 +186,8 @@ var DropOverlay = class extends Themable {
     return void 0;
   }
   async handleDrop(event, splitDirection) {
+    this._ocDropping = true;
+    this.ocSyncEditorSplitPreview(void 0, true);
     const ensureTargetGroup = () => {
       let targetGroup;
       if (typeof splitDirection === "number") {
@@ -285,6 +288,7 @@ var DropOverlay = class extends Themable {
     const editorControlHeight = this.groupView.element.clientHeight - this.getOverlayOffsetHeight();
     if (!enableSplitting) {
       this.doPositionOverlay({ top: "0", left: "0", width: "100%", height: "100%" });
+      this.ocSyncEditorSplitPreview(void 0, false);
       this.toggleDropIntoPrompt(true);
       const overlay2 = assertReturnsDefined(this.overlay);
       overlay2.style.opacity = "1";
@@ -360,10 +364,81 @@ var DropOverlay = class extends Themable {
         this.doPositionOverlay({ top: "0", left: "0", width: "100%", height: "100%" });
         this.toggleDropIntoPrompt(true);
     }
+    this.ocSyncEditorSplitPreview(splitDirection, false);
     const overlay = assertReturnsDefined(this.overlay);
     overlay.style.opacity = "1";
     setTimeout(() => overlay.classList.add("overlay-move-transition"), 0);
     this.currentDropOperation = { splitDirection };
+  }
+  ocSyncEditorSplitPreview(splitDirection, immediate) {
+    try {
+      const bodyEl = this.groupView?.element?.querySelector?.(":scope > .editor-container");
+      const overlay = this.overlay;
+      if (!bodyEl) return;
+      const doc = bodyEl.ownerDocument;
+      if (doc?.head && !doc.getElementById("oc-drop-overlay-split-style")) {
+        const st = doc.createElement("style");
+        st.id = "oc-drop-overlay-split-style";
+        st.textContent = ".oc-native-split-body{overflow:hidden !important;border-radius:6px !important;transition:transform .2s cubic-bezier(.2,.8,.2,1),width .2s cubic-bezier(.2,.8,.2,1),height .2s cubic-bezier(.2,.8,.2,1) !important;will-change:transform,width,height}.editor-group-overlay-indicator.oc-native-split-card{border-radius:6px !important;border:1.5px solid var(--vscode-focusBorder,#0078d4) !important;box-sizing:border-box !important;box-shadow:0 8px 24px rgba(0,0,0,.26) !important}";
+        doc.head.appendChild(st);
+      }
+      if (bodyEl.__ocSplitCleanTimer) {
+        clearTimeout(bodyEl.__ocSplitCleanTimer);
+        bodyEl.__ocSplitCleanTimer = 0;
+      }
+      if (typeof splitDirection !== "number") {
+        overlay?.classList.remove("oc-native-split-card");
+        if (immediate) {
+          bodyEl.classList.remove("oc-native-split-body");
+          bodyEl.style.width = "";
+          bodyEl.style.height = "";
+          bodyEl.style.transform = "";
+        } else if (bodyEl.classList.contains("oc-native-split-body")) {
+          const fullW = this.groupView.element.clientWidth;
+          const fullH = Math.max(0, this.groupView.element.clientHeight - this.getOverlayOffsetHeight());
+          bodyEl.style.width = `${fullW}px`;
+          bodyEl.style.height = `${fullH}px`;
+          bodyEl.style.transform = "translate3d(0px, 0px, 0px)";
+          bodyEl.__ocSplitCleanTimer = setTimeout(() => {
+            bodyEl.__ocSplitCleanTimer = 0;
+            bodyEl.classList.remove("oc-native-split-body");
+            bodyEl.style.width = "";
+            bodyEl.style.height = "";
+            bodyEl.style.transform = "";
+          }, 210);
+        }
+        return;
+      }
+      const W = this.groupView.element.clientWidth;
+      const H = Math.max(40, this.groupView.element.clientHeight - this.getOverlayOffsetHeight());
+      const GAP = 6;
+      const halfW = Math.max(40, Math.floor((W - GAP) / 2));
+      const halfH = Math.max(36, Math.floor((H - GAP) / 2));
+      let tx = 0, ty = 0, bw = W, bh = H;
+      if (splitDirection === 0) {
+        ty = H - halfH;
+        bh = halfH;
+      } else if (splitDirection === 1) {
+        bh = halfH;
+      } else if (splitDirection === 2) {
+        tx = W - halfW;
+        bw = halfW;
+      } else if (splitDirection === 3) {
+        bw = halfW;
+      }
+      if (!bodyEl.classList.contains("oc-native-split-body")) {
+        bodyEl.style.width = `${W}px`;
+        bodyEl.style.height = `${H}px`;
+        bodyEl.style.transform = "translate3d(0px, 0px, 0px)";
+        void bodyEl.offsetWidth;
+        bodyEl.classList.add("oc-native-split-body");
+      }
+      overlay?.classList.add("oc-native-split-card");
+      bodyEl.style.width = `${bw}px`;
+      bodyEl.style.height = `${bh}px`;
+      bodyEl.style.transform = `translate3d(${tx}px, ${ty}px, 0px)`;
+    } catch {
+    }
   }
   doPositionOverlay(options3) {
     const [container3, overlay] = assertReturnsAllDefined(this.container, this.overlay);
@@ -385,6 +460,7 @@ var DropOverlay = class extends Themable {
     return 0;
   }
   hideOverlay() {
+    this.ocSyncEditorSplitPreview(void 0, !!this._ocDropping);
     const overlay = assertReturnsDefined(this.overlay);
     this.doPositionOverlay({ top: "0", left: "0", width: "100%", height: "100%" });
     overlay.style.opacity = "0";
@@ -401,6 +477,7 @@ var DropOverlay = class extends Themable {
     return element === this.container || element === this.overlay;
   }
   dispose() {
+    this.ocSyncEditorSplitPreview(void 0, !!this._ocDropping);
     super.dispose();
     this._disposed = true;
   }

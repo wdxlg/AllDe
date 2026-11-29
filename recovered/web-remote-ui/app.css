@@ -1357,6 +1357,19 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .oc-view-page-host { position: absolute; inset: 0; }
 .oc-ae-float { box-sizing: border-box; }
 .oc-wr-dock-item-dragging, .monaco-workbench .action-item.dragged, .oc-dock-host-tab.dragged { opacity: .5; }
+.oc-ae-shift-item { transition: transform .18s cubic-bezier(.2,.8,.2,1), opacity .14s ease !important; will-change: transform; }
+.oc-ae-shift-direct { transition: opacity .12s ease, box-shadow .12s ease !important; z-index: 8 !important; position: relative !important; opacity: .96 !important; box-shadow: 0 4px 14px rgba(0,0,0,.28) !important; }
+.oc-ae-shift-collapsed { opacity: 0 !important; pointer-events: none !important; }
+.oc-ae-dock-compass.oc-compass-quiet { opacity: .18 !important; pointer-events: none !important; transition: opacity .15s ease; }
+.oc-ae-strip-clip { position: fixed; overflow: hidden; pointer-events: none; z-index: 44; display: none; }
+.oc-ae-strip-clip.visible { display: block; }
+.oc-ae-strip-ghost { position: absolute; left: 0; top: 0; pointer-events: none; box-sizing: border-box; will-change: transform, opacity; transition: opacity .14s ease; }
+.oc-ae-strip-ghost.oc-leaving { transition: transform .16s cubic-bezier(.2,.8,.2,1), opacity .14s ease !important; opacity: 0 !important; }
+.oc-ae-strip-ghost-tab-shell { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0 10px; box-sizing: border-box; max-width: 210px; font-size: 12px; white-space: nowrap; overflow: hidden; background: var(--vscode-tab-activeBackground, var(--vscode-editor-background)); color: var(--vscode-tab-activeForeground, var(--vscode-foreground)); border-right: 1px solid var(--vscode-tab-border, rgba(128,128,128,.22)); box-shadow: inset 0 2px 0 var(--vscode-tab-activeBorderTop, var(--vscode-focusBorder, #0078d4)), 0 4px 12px rgba(0,0,0,.24); }
+.oc-ae-strip-ghost-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; position: relative; color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground)); background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.16)); border-radius: 4px; box-shadow: 0 3px 10px rgba(0,0,0,.22); white-space: nowrap; overflow: hidden; }
+.oc-ae-strip-ghost-btn::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; height: 2px; border-radius: 1px; background: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #0078d4)); }
+.oc-ae-strip-ghost-btn.oc-text { padding: 0 10px; font-size: 11px; gap: 5px; }
+@media (prefers-reduced-motion: reduce) { .oc-ae-shift-item, .oc-ae-strip-ghost { transition: none !important; } }
 @media (max-width: 760px) { .oc-ae-dock, .oc-ae9-edge, .oc-ae-float[data-oc-dock] { display: none !important; } }
 
 /* hark-webacl: parts an access account has no permission for */
