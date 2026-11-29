@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatInlineAnchorWidget.ts
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { URI } from "./module-0032.mjs";
 import { Disposable } from "./module-0012.mjs";
 import { getIconClasses } from "./module-0755.mjs";
@@ -202,7 +203,8 @@ var InlineAnchorWidget = class extends Disposable {
         e4.dataTransfer?.setDragImage(element, 0, 0);
       }));
     }
-    this._register(addDisposableListener(element, "click", async (e4) => {
+    // hark-file-preview2: 左键 = 预览层，中键 = 原来的打开方式
+    const ocOpenAnchor = async (e4) => {
       EventHelper.stop(e4, true);
       const editorOverride = getEditorOverrideForChatResource(location2.uri, this.configurationService);
       const editorOptions = {
@@ -234,6 +236,20 @@ var InlineAnchorWidget = class extends Disposable {
       if (opened) {
         this.chatPetService.unlockAchievement(ChatPetAchievementIds.ChatReferenceOpened);
       }
+    };
+    this._register(addDisposableListener(element, "click", async (ev) => {
+      if (ocFpIsPlainOpen(ev) && this.data.kind !== "symbol" && ocCanPreviewFile(location2.uri) && ocPreviewFile(location2.uri)) {
+        EventHelper.stop(ev, true);
+        return;
+      }
+      await ocOpenAnchor(ev);
+    }));
+    this._register(addDisposableListener(element, "mousedown", (ev) => {
+      if (ev.button === 1) ev.preventDefault();
+    }));
+    this._register(addDisposableListener(element, "auxclick", async (ev) => {
+      if (ev.button !== 1) return;
+      await ocOpenAnchor(ev);
     }));
   }
   static {

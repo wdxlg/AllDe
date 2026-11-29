@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatReferencesContentPart.ts
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { $, EventHelper, hide } from "./module-0075.mjs";
 import { ChatCollapsibleContentPart } from "./module-2116.mjs";
 import { localize, localize2 } from "./module-0001.mjs";
@@ -63,11 +64,13 @@ var ChatCollapsibleListContentPart = class extends ChatCollapsibleContentPart {
   initContent() {
     const ref = this._register(this.contentReferencesListPool.get());
     const list2 = ref.object;
+    this._register(list2.onMouseMiddleClick((ev) => { const el = ev.element; const r = el && "reference" in el && typeof el.reference === "object" ? ("variableName" in el.reference ? el.reference.value : el.reference) : void 0; const u = URI.isUri(r) ? r : r?.uri; if (!u) return; ev.browserEvent?.preventDefault?.(); this.openerService.open(u, { fromUserGesture: true, editorOptions: { selection: r && "range" in r ? r.range : void 0 } }); })); // hark-file-preview2: 中键 = 打开
     this._register(list2.onDidOpen((e4) => {
       if (e4.element && "reference" in e4.element && typeof e4.element.reference === "object") {
         const uriOrLocation = "variableName" in e4.element.reference ? e4.element.reference.value : e4.element.reference;
         const uri4 = URI.isUri(uriOrLocation) ? uriOrLocation : uriOrLocation?.uri;
         if (uri4) {
+          if (ocFpIsPlainOpen(e4.browserEvent) && ocCanPreviewFile(uri4) && ocPreviewFile(uri4)) return; // hark-file-preview2
           this.openerService.open(
             uri4,
             {

@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/attachments/chatAttachmentWidgets.ts
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
 import { Emitter, Event2 } from "./module-0017.mjs";
 import { $, EventHelper, EventType, addDisposableListener, addStandardDisposableListener, append, getWindow } from "./module-0075.mjs";
@@ -113,11 +114,38 @@ var AbstractChatAttachmentWidget = class extends Disposable {
     this.element.tabIndex = 0;
     this.element.role = "button";
     this._register(addDisposableListener(this.element, EventType.AUXCLICK, (e4) => {
-      if (e4.button === 1 && this.options.supportsDeletion && !this.attachment.range) {
+      if (e4.button === 1 && this.options.supportsDeletion && !this.attachment.range && !ocUri()) {
         e4.preventDefault();
         e4.stopPropagation();
         this._onDidDelete.fire(e4);
       }
+    }));
+    // hark-file-preview2: 附件左键 = 预览层；中键 = 在编辑器里打开（移除用 × 或退格/Delete）
+    const ocUri = () => {
+      if (this.attachment.kind === "directory") return void 0;
+      const v = this.attachment.value;
+      const u = ocFpToUri(v && (v.uri || v));
+      return u && ocCanPreviewFile(u) ? u : void 0;
+    };
+    this._register(addDisposableListener(this.element, EventType.CLICK, (ev) => {
+      if (!ocFpIsPlainOpen(ev)) return;
+      if (ev.target?.closest?.(".monaco-button")) return;
+      const u = ocUri();
+      if (!u || !ocPreviewFile(u)) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }, true));
+    this._register(addDisposableListener(this.element, EventType.MOUSE_DOWN, (ev) => {
+      if (ev.button === 1 && ocUri()) ev.preventDefault();
+    }));
+    this._register(addDisposableListener(this.element, EventType.AUXCLICK, (ev) => {
+      if (ev.button !== 1) return;
+      const u = ocUri();
+      if (!u) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const v = this.attachment.value;
+      this.openerService.open(u, { fromUserGesture: true, editorOptions: v?.range ? { selection: v.range } : void 0 });
     }));
   }
   get onDidDelete() {

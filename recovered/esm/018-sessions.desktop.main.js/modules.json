@@ -354368,6 +354368,10 @@
     {
       "file": "task-handoff-prompts.mjs",
       "modulePath": "maintained/shared/task-handoff-prompts.mjs"
+    },
+    {
+      "file": "opencode-file-preview.mjs",
+      "modulePath": "maintained/workbench/opencode-file-preview.mjs"
     }
   ],
   "publicExports": [

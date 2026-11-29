@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatTreeContentPart.ts
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { $ } from "./module-0075.mjs";
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -25,8 +26,10 @@ var ChatTreeContentPart = class extends Disposable {
     const ref = this._register(treePool.get());
     this.tree = ref.object;
     this.onDidFocus = this.tree.onDidFocus;
+    if (this.tree.onMouseMiddleClick) this._register(this.tree.onMouseMiddleClick((ev) => { if (ev.element && !("children" in ev.element)) { ev.browserEvent?.preventDefault?.(); this.openerService.open(ev.element.uri); } })); // hark-file-preview2
     this._register(this.tree.onDidOpen((e) => {
       if (e.element && !("children" in e.element)) {
+        if (ocFpIsPlainOpen(e.browserEvent) && ocCanPreviewFile(e.element.uri) && ocPreviewFile(e.element.uri)) return; // hark-file-preview2
         this.openerService.open(e.element.uri);
       }
     }));

@@ -1,3 +1,4 @@
+// hark-file-preview2
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/attachments/chatAttachmentWidgets.ts
@@ -114,7 +115,7 @@ var AbstractChatAttachmentWidget = class extends Disposable {
     this.element.tabIndex = 0;
     this.element.role = "button";
     this._register(addDisposableListener(this.element, EventType.AUXCLICK, (e) => {
-      if (e.button === 1 && this.options.supportsDeletion && !this.attachment.range) {
+      if (e.button === 1 && this.options.supportsDeletion && !this.attachment.range && !ocUri()) { // hark-file-preview2
         e.preventDefault();
         e.stopPropagation();
         this._onDidDelete.fire(e);
@@ -140,7 +141,7 @@ var AbstractChatAttachmentWidget = class extends Disposable {
       if (e.button === 1 && ocUri()) e.preventDefault();
     }));
     this._register(addDisposableListener(this.element, EventType.AUXCLICK, (e) => {
-      if (e.button !== 1 || this.options.supportsDeletion && !this.attachment.range) return;
+      if (e.button !== 1) return;
       const u = ocUri();
       if (!u) return;
       e.preventDefault();

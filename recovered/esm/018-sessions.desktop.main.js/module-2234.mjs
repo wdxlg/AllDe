@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatChangesSummaryPart.ts
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { Disposable, DisposableStore, combinedDisposable, toDisposable } from "./module-0012.mjs";
 import { $, EventHelper, addDisposableListener, isKeyboardEvent, isMouseEvent } from "./module-0075.mjs";
 import { ChatEditingSnapshotTextModelContentProvider } from "./module-2232.mjs";
@@ -40,11 +41,13 @@ function renderChangesSummaryFileList(container2, diffs, instantiationService, e
   const list2 = store.add(instantiationService.createInstance(CollapsibleChangesSummaryListPool, options3, columnWidths)).get();
   const listNode = list2.getHTMLElement();
   container2.appendChild(listNode.parentElement);
+  store.add(list2.onMouseMiddleClick((ev) => { const d = ev.element; if (!d) return; ev.browserEvent?.preventDefault?.(); editorService.openEditor({ original: { resource: d.originalURI }, modified: { resource: d.modifiedURI }, options: { preserveFocus: true } }); })); // hark-file-preview2: 中键 = 原来的对比视图
   store.add(list2.onDidOpen((item) => {
     const diff4 = item.element;
     if (!diff4) {
       return;
     }
+    { const ocU = ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(diff4.modifiedURI) ?? diff4.modifiedURI; if (ocFpIsPlainOpen(item.browserEvent) && ocCanPreviewFile(ocU) && ocPreviewFile(ocU)) return; } // hark-file-preview2
     const altKey = (isMouseEvent(item.browserEvent) || isKeyboardEvent(item.browserEvent)) && item.browserEvent.altKey;
     const openInDiffEditorByDefault = configurationService.getValue("chat.editing.openChangedFileInDiffEditor" /* OpenChangedFileInDiffEditor */);
     const openInDiffEditor = altKey ? !openInDiffEditorByDefault : openInDiffEditorByDefault;

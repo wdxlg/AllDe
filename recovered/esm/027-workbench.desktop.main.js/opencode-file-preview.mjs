@@ -3,15 +3,20 @@
 // 不再直接开编辑器标签页，而是在窗口正中弹出预览层：外圈阴影、背后画面模糊、点空白处或 Esc 关闭。
 // 中键保留原来的打开方式（在编辑器里打开）。命令：opencode.previewFile(uri | 绝对路径)。
 // HTML/SVG/图片/音视频/PDF 用内置 webview 显示（HTML 可运行脚本，相对路径资源从文件所在目录加载）；
-// Markdown 渲染成富文本；其它文本按原文显示；二进制文件提示用中键打开。
+// Markdown 渲染成富文本；PDF 用内置 pdf.js 逐页渲染；其它文本按原文显示；二进制文件提示用中键打开。
+// 界面里的入口直接调 ocPreviewFile(uri)（启动时由工作台贡献拿到实例化服务）；扩展/命令面板走命令。
 import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { IFileService } from "./module-0269.mjs";
 import { IWebviewService } from "./module-1042.mjs";
 import { asWebviewUri } from "./module-1911.mjs";
 import { URI } from "./module-0032.mjs";
+import { FileAccess } from "./module-0033.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { getActiveWindow } from "./module-0075.mjs";
 import { renderMarkdown } from "./module-0468.mjs";
+import { IInstantiationService } from "./module-0077.mjs";
+import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mjs";
+import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 
 var OC_FP_ID = "opencode.previewFile";
 var OC_FP_TEXT_LIMIT = 2 * 1024 * 1024;
@@ -46,6 +51,7 @@ function ocCanPreviewFile(uri) {
 
 function ocFpBase(uri) { const p = uri.path; return decodeURIComponent(p.slice(p.lastIndexOf("/") + 1)) || p; }
 function ocFpDir(uri) { const p = uri.path; return uri.with({ path: p.slice(0, p.lastIndexOf("/") + 1) || "/", query: "", fragment: "" }); }
+function ocFpPdfjsDir() { return URI.joinPath(FileAccess.asFileUri(""), "..", "extensions", "opencode", "media", "pdfjs"); }
 function ocFpEsc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
 
 function ocFpEnsureStyle(doc) {
@@ -91,7 +97,28 @@ function ocFpWebviewHtml(uri, kind) {
   if (kind === "image") return `<!doctype html><html><head>${base}</head><body><img src="${ocFpEsc(src)}" style="max-width:100%;max-height:100%;object-fit:contain"></body></html>`;
   if (kind === "video") return `<!doctype html><html><head>${base}</head><body><video src="${ocFpEsc(src)}" controls autoplay style="max-width:100%;max-height:100%"></video></body></html>`;
   if (kind === "audio") return `<!doctype html><html><head>${base}</head><body><audio src="${ocFpEsc(src)}" controls autoplay></audio></body></html>`;
-  if (kind === "pdf") return `<!doctype html><html><head>${base}</head><body><embed src="${ocFpEsc(src)}" type="application/pdf" style="width:100%;height:100%"></body></html>`;
+  if (kind === "pdf") {
+    const lib = asWebviewUri(URI.joinPath(ocFpPdfjsDir(), "pdf.lib.txt")).toString(true);
+    const worker = asWebviewUri(URI.joinPath(ocFpPdfjsDir(), "pdf.worker.txt")).toString(true);
+    return `<!doctype html><html><head><style>html,body{margin:0;background:#525659;color:#ddd;font:13px system-ui,sans-serif}#pages{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0}canvas{background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.4)}#msg{padding:24px;text-align:center}</style></head><body><div id="msg">正在加载 PDF…</div><div id="pages"></div><script type="module">
+const msg=document.getElementById("msg"),pages=document.getElementById("pages");
+try{
+  const blobOf=async(u)=>URL.createObjectURL(new Blob([await (await fetch(u)).text()],{type:"text/javascript"}));
+  const pdfjs=await import(await blobOf(${JSON.stringify(lib)}));
+  pdfjs.GlobalWorkerOptions.workerSrc=await blobOf(${JSON.stringify(worker)});
+  const data=new Uint8Array(await (await fetch(${JSON.stringify(src)})).arrayBuffer());
+  const doc=await pdfjs.getDocument({data}).promise;
+  msg.remove();
+  const dpr=window.devicePixelRatio||1;
+  for(let i=1;i<=doc.numPages;i++){
+    const page=await doc.getPage(i);const w1=page.getViewport({scale:1}).width;
+    const css=Math.min(window.innerWidth-32,1000)/w1;const vp=page.getViewport({scale:css*dpr});
+    const c=document.createElement("canvas");c.width=Math.floor(vp.width);c.height=Math.floor(vp.height);c.style.width=Math.floor(vp.width/dpr)+"px";c.style.height=Math.floor(vp.height/dpr)+"px";
+    pages.append(c);await page.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+  }
+}catch(e){msg.textContent="PDF 显示失败："+(e&&e.message||e)+"。中键点文件可在编辑器中打开。";}
+</script></body></html>`;
+  }
   return "";
 }
 
@@ -101,7 +128,7 @@ function ocFpMountWebview(webviewService, body, uri, html, title, win) {
     title,
     providedViewType: "opencode.filePreview",
     options: { enableFindWidget: false, tryRestoreScrollPosition: false, retainContextWhenHidden: false },
-    contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dir] },
+    contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dir, ocFpPdfjsDir()] },
     extension: void 0
   });
   webview.mountTo(body, win);
@@ -229,4 +256,28 @@ async function ocShowFilePreview(accessor, arg) {
 CommandsRegistry.registerCommand(OC_FP_ID, (accessor, arg) => ocShowFilePreview(accessor, arg));
 CommandsRegistry.registerCommand("opencode.closeFilePreview", () => ocFpClose());
 
-export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri };
+// 界面入口（Chat 附件、文件链接、引用列表、改动文件列表、产物卡片）直接调用，不必各自注入命令服务
+var ocFpInsta = null;
+var OcFilePreviewContribution = class {
+  static { this.ID = "workbench.contrib.opencodeFilePreview"; }
+  constructor(instantiationService) { ocFpInsta = instantiationService; }
+};
+OcFilePreviewContribution = __decorateClass([__decorateParam(0, IInstantiationService)], OcFilePreviewContribution);
+registerWorkbenchContribution2(OcFilePreviewContribution.ID, OcFilePreviewContribution, WorkbenchPhase.BlockRestore);
+
+// 打开预览；没拿到服务时返回 false，调用方退回原来的打开方式
+function ocPreviewFile(arg) {
+  const uri = ocFpToUri(arg);
+  if (!ocFpInsta || !uri) return false;
+  ocFpInsta.invokeFunction((accessor) => ocShowFilePreview(accessor, uri)).catch?.(() => {});
+  return true;
+}
+
+// 列表/卡片的「打开」：鼠标左键（无修饰键）或键盘回车/空格算预览；中键、Ctrl/Alt/Shift 点击不算
+function ocFpIsPlainOpen(ev) {
+  if (!ev) return true;
+  if (typeof ev.button === "number") return ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey;
+  return true;
+}
+
+export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocFpIsPlainOpen };

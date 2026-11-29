@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatMultiDiffContentPart.ts
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { $, EventHelper, addDisposableListener, isKeyboardEvent, isMouseEvent } from "./module-0075.mjs";
 import { Disposable, DisposableStore, toDisposable } from "./module-0012.mjs";
 import { isObservable } from "./module-0059.mjs";
@@ -188,10 +189,12 @@ var ChatMultiDiffContentPart = class extends Disposable {
       listContainer.style.height = `${height}px`;
     }));
     if (!this.readOnly) {
+      store.add(this.list.onMouseMiddleClick((ev) => { const x = ev.element; if (!x) return; ev.browserEvent?.preventDefault?.(); if (x.diff) this.editorService.openEditor({ original: { resource: x.diff.originalURI }, modified: { resource: x.diff.modifiedURI }, options: { preserveFocus: true } }); else this.editorService.openEditor({ resource: ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(x.uri) ?? x.uri, options: { preserveFocus: true } }); })); // hark-file-preview2
       store.add(this.list.onDidOpen((e) => {
         if (!e.element) {
           return;
         }
+        { const ocEl = e.element; const ocU = ocEl.diff ? (ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(ocEl.diff.modifiedURI) ?? ocEl.diff.modifiedURI) : (ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(ocEl.uri) ?? ocEl.uri); if (ocFpIsPlainOpen(e.browserEvent) && ocCanPreviewFile(ocU) && ocPreviewFile(ocU)) return; } // hark-file-preview2
         const altKey = (isMouseEvent(e.browserEvent) || isKeyboardEvent(e.browserEvent)) && e.browserEvent.altKey;
         const openInDiffEditorByDefault = this.configurationService.getValue("chat.editing.openChangedFileInDiffEditor" /* OpenChangedFileInDiffEditor */);
         const openInDiffEditor = altKey ? !openInDiffEditorByDefault : openInDiffEditorByDefault;
