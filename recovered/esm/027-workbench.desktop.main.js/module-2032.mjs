@@ -93,6 +93,7 @@ var KEY_ELEMENT_HOVER_COMPUTED_STYLE_PROPERTIES = [
   "background-color"
 ];
 
+import { ocCanPreviewFile, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview
 var AbstractChatAttachmentWidget = class extends Disposable {
   constructor(attachment, options3, container3, contextResourceLabels, currentLanguageModel, commandService, openerService, configurationService, terminalService) {
     super();
@@ -118,6 +119,34 @@ var AbstractChatAttachmentWidget = class extends Disposable {
         e.stopPropagation();
         this._onDidDelete.fire(e);
       }
+    }));
+    // hark-file-preview: 附件左键 = 预览层；中键 = 在编辑器里打开（输入框里还没发出的附件，中键仍是移除）
+    const ocUri = () => {
+      if (this.attachment.kind === "directory") return void 0;
+      const v = this.attachment.value;
+      const u = ocFpToUri(v && (v.uri || v));
+      return u && ocCanPreviewFile(u) ? u : void 0;
+    };
+    this._register(addDisposableListener(this.element, EventType.CLICK, (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      if (e.target?.closest?.(".monaco-button")) return;
+      const u = ocUri();
+      if (!u) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.commandService.executeCommand("opencode.previewFile", u);
+    }, true));
+    this._register(addDisposableListener(this.element, EventType.MOUSE_DOWN, (e) => {
+      if (e.button === 1 && ocUri()) e.preventDefault();
+    }));
+    this._register(addDisposableListener(this.element, EventType.AUXCLICK, (e) => {
+      if (e.button !== 1 || this.options.supportsDeletion && !this.attachment.range) return;
+      const u = ocUri();
+      if (!u) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const v = this.attachment.value;
+      this.openerService.open(u, { fromUserGesture: true, editorOptions: v?.range ? { selection: v.range } : void 0 });
     }));
   }
   get onDidDelete() {

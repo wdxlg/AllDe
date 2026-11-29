@@ -45,6 +45,7 @@ import { EditorContextKeys } from "./module-0154.mjs";
 import { ICodeEditorService } from "./module-0078.mjs";
 import { DefinitionAction } from "./module-0647.mjs";
 import { ICommandService } from "./module-0087.mjs";
+import { ocCanPreviewFile } from "./opencode-file-preview.mjs"; // hark-file-preview
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatInlineAnchorWidget.ts
@@ -202,7 +203,8 @@ var InlineAnchorWidget = class extends Disposable {
         e.dataTransfer?.setDragImage(element, 0, 0);
       }));
     }
-    this._register(addDisposableListener(element, "click", async (e) => {
+    // hark-file-preview: 左键 = 预览层，中键 = 原来的打开方式
+    const ocOpenAnchor = async (e) => {
       EventHelper.stop(e, true);
       const editorOverride = getEditorOverrideForChatResource(location2.uri, this.configurationService);
       const editorOptions2 = {
@@ -234,6 +236,21 @@ var InlineAnchorWidget = class extends Disposable {
       if (opened) {
         this.chatPetService.unlockAchievement(ChatPetAchievementIds.ChatReferenceOpened);
       }
+    };
+    this._register(addDisposableListener(element, "click", async (e) => {
+      if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && this.data.kind !== "symbol" && ocCanPreviewFile(location2.uri)) {
+        EventHelper.stop(e, true);
+        instantiationService.invokeFunction((accessor) => accessor.get(ICommandService).executeCommand("opencode.previewFile", location2.uri));
+        return;
+      }
+      await ocOpenAnchor(e);
+    }));
+    this._register(addDisposableListener(element, "mousedown", (e) => {
+      if (e.button === 1) e.preventDefault();
+    }));
+    this._register(addDisposableListener(element, "auxclick", async (e) => {
+      if (e.button !== 1) return;
+      await ocOpenAnchor(e);
     }));
   }
   static {

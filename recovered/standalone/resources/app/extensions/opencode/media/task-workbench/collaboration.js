@@ -1578,6 +1578,11 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
   const persistUi = () => { try { localStorage.setItem('oc.cv.ui', JSON.stringify({ rtab: rtab.startsWith('br:') ? 'timeline' : rtab, afilter })); } catch {} };
 
   // ---------- messaging ----------
+  /* hark-file-preview: 协作消息里的文件链接（绝对路径 / file://）左键预览、中键在编辑器打开；网页链接不变 */
+  const ocFileHref = (a) => { const h = String(a?.getAttribute?.('href') || '').trim(); if (!h) return ''; if (/^file:\/\//i.test(h) || /^[a-zA-Z]:[\\/]/.test(h) || /^\\\\/.test(h)) return h; if (/^\/[^/]/.test(h) && !/^\/\//.test(h)) return h; return ''; };
+  document.addEventListener('click', (ev) => { if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return; const a = ev.target.closest?.('a.tc-md-link'); const h = ocFileHref(a); if (!h) return; ev.preventDefault(); ev.stopPropagation(); call('previewFile', { path: h }).catch(() => {}); }, true);
+  document.addEventListener('mousedown', (ev) => { if (ev.button === 1 && ocFileHref(ev.target.closest?.('a.tc-md-link'))) ev.preventDefault(); }, true);
+  document.addEventListener('auxclick', (ev) => { if (ev.button !== 1) return; const h = ocFileHref(ev.target.closest?.('a.tc-md-link')); if (!h) return; ev.preventDefault(); ev.stopPropagation(); call('openFile', { path: h.replace(/^file:\/\/\/?/i, '') }).catch(() => {}); }, true);
   function call(action, input = {}) { return new Promise((resolve, reject) => { const id = 'cv_' + (++seq); pending.set(id, { resolve, reject }); vs.postMessage({ type: 'canvas', id, action, input }); setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('timeout')); } }, 60000); }); }
   window.addEventListener('message', (event) => {
     const m = event.data; if (!m || typeof m !== 'object') return;
@@ -1972,10 +1977,12 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
       const t = ev.target.closest('[data-act]'); if (!t || !list.contains(t)) return;
       const k = t.dataset.k, act = t.dataset.act;
       if (act === 'toggle' || act === 'err') { ev.stopPropagation(); if (actOpen.has(k)) actOpen.delete(k); else actOpen.add(k); renderRight(); }
-      else if (act === 'open') { ev.stopPropagation(); call('openFile', { path: t.dataset.path, project: t.dataset.project || undefined }).catch(() => {}); }
+      else if (act === 'open') { ev.stopPropagation(); /* hark-file-preview: 左键预览，中键见下面 auxclick */ call('previewFile', { path: t.dataset.path, project: t.dataset.project || undefined }).catch(() => {}); }
       else if (act === 'collab') { const c = (CV.collab?.events() || []).find((x) => 'k:' + x.id === k); if (c) { $('tab-canvas')?.click(); setTimeout(() => CV.collab.play(c), 60); } }
     });
     list.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('[data-act]')) { ev.preventDefault(); ev.target.click(); } });
+    list.addEventListener('mousedown', (ev) => { if (ev.button === 1 && ev.target.closest('[data-act="open"]')) ev.preventDefault(); });
+    list.addEventListener('auxclick', (ev) => { if (ev.button !== 1) return; const t = ev.target.closest('[data-act="open"]'); if (!t || !list.contains(t)) return; ev.preventDefault(); ev.stopPropagation(); call('openFile', { path: t.dataset.path, project: t.dataset.project || undefined }).catch(() => {}); });
     if (!collabSub && CV.collab) collabSub = CV.collab.subscribe(() => { if (!$('page-activity').hidden) renderRight(); else actDirty = true; });
   }
 

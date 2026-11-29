@@ -345363,6 +345363,10 @@
     {
       "file": "opencode-automation-commands.mjs",
       "modulePath": "maintained/workbench/opencode-automation-commands.mjs"
+    },
+    {
+      "file": "opencode-file-preview.mjs",
+      "modulePath": "maintained/workbench/opencode-file-preview.mjs"
     }
   ],
   "publicExports": [
