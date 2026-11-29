@@ -27,7 +27,7 @@ export const DUTY_GRACE_MAX_MINUTES = 1440;
 export function dutyGraceMinutes() { try { const v = Number(globalThis.__ocDutyGraceMs?.()) / 60e3; if (Number.isFinite(v) && v >= DUTY_GRACE_MIN_MINUTES && v <= DUTY_GRACE_MAX_MINUTES) return Math.round(v); } catch {} return DUTY_GRACE_DEFAULT_MINUTES; }
 const dutyGraceMs = () => dutyGraceMinutes() * 60e3;
 /** 告诉值守 AI 的断线重连规则（start、duty_wait、duty_report 的回复和复制的值守提示词用同一段文字）。 */
-export function dutyReconnectRule(min = dutyGraceMinutes()) { return `值守保留 ${min} 分钟：首次 duty_wait 上岗成功后请保存返回的 seat_token；如果 MCP 连不上（超时/503/404/会话失效），每 15–30 秒重连一次（重新 initialize、start 后用同一个名字并带上 seat_token 调用 duty_wait），直到距最后一次成功调用超过 ${min} 分钟仍连不上才彻底停止；连上后继续值守。连不上不算下班：不要调用 duty_leave，也不要换名字。`; }
+export function dutyReconnectRule(min = dutyGraceMinutes()) { return `值守保留 ${min} 分钟：首次 duty_wait 上岗成功后请保存返回的 seat_token；如果 MCP 连不上（超时/503/404/会话失效），每 15–30 秒重连一次（重新 initialize、start 后用同一个名字并带上 seat_token 调用 duty_wait），直到距最后一次成功调用超过 ${min} 分钟仍连不上才彻底停止；连上后继续值守。连不上不算下班：不要调用 duty_leave，也不要换名字。收到 DUTY_REPLACED（已被接班）或 DUTY_STOPPED（用户已断开）不是断线：立即停止值守，不要重连，也不要换名字重新上岗。`; }
 const dutyClock = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 /** 规则加上这次成功调用的服务器时间和座位保留到的时间（AI 和服务器没有共同时钟，以相对分钟为准）。 */
 export function dutyKeepNote(now = Date.now(), min = dutyGraceMinutes(), seatToken = "") { const tok = seatToken ? ` 本座位凭证 seat_token="${seatToken}"（断线重连换了 MCP 会话时传给 duty_wait / duty_report 即可恢复原座位）。` : ""; return `【${dutyReconnectRule(min)}${tok}（服务器时间 ${dutyClock(now)} 收到你这次调用；之后一直连不上的话，座位保留到约 ${dutyClock(now + min * 60e3)}。）】`; }
@@ -608,7 +608,8 @@ export class CanvasConsole {
         if (typeof args?.task_title === "string" && args.task_title.trim()) entry.taskTitle = oneLine(args.task_title, 120);
       }
       if (idn) { idn.lastAt = at; idn.lastTool = t; idn.calls += 1; if (kind === "wait") idn.lastWaitAt = at; else idn.lastWorkAt = at; }
-      if (idn?.duty && !idn.duty.off && (!idn.duty.mcpSession || (entry.sess && entry.sess === idn.duty.mcpSession))) idn.duty.lastOwnerAt = at;
+      const dutyOwnerIdn = this.findDutyIdentityForSession(owner, actor) || (idn?.duty && !idn.duty.off && (!idn.duty.mcpSession || (entry.sess && entry.sess === idn.duty.mcpSession)) ? idn : null);
+      if (dutyOwnerIdn?.duty && !dutyOwnerIdn.duty.off) { dutyOwnerIdn.duty.lastOwnerAt = at; entry.dutyAi = dutyOwnerIdn.key; }
       this.log.push(entry);
       this.inflight.set(entry.id, entry);
       try { let a = ""; try { a = JSON.stringify(args, null, 2) || ""; } catch {} this.io.set(entry.id, { input: a.length > 3000 ? a.slice(0, 3000) + "…" : a, output: "" }); if (this.io.size > 400) this.io.delete(this.io.keys().next().value); } catch {}
@@ -651,7 +652,8 @@ export class CanvasConsole {
     if (entry.tool === "chat_read") { const n = result?.structuredContent?.messages?.length; if (typeof n === "number") entry.detail = `读群聊${entry.projectName ? "「" + entry.projectName + "」" : ""} ${n} 条`; }
     const idn = this.ids.get(entry.ai);
     if (idn) { idn.lastAt = Math.max(idn.lastAt, at); if (entry.kind === "wait") idn.lastWaitAt = at; else idn.lastWorkAt = at; }
-    if (idn?.duty && !idn.duty.off && (!idn.duty.mcpSession || (entry.sess && entry.sess === idn.duty.mcpSession))) idn.duty.lastOwnerAt = Math.max(idn.duty.lastOwnerAt || 0, at);
+    const dutyEndIdn = (entry.dutyAi && this.ids.get(entry.dutyAi)) || (entry.sess ? [...this.ids.values()].find((x) => x?.duty && !x.duty.off && x.duty.mcpSession === entry.sess) : null) || (idn?.duty && !idn.duty.off && (!idn.duty.mcpSession || (entry.sess && entry.sess === idn.duty.mcpSession)) ? idn : null);
+    if (dutyEndIdn?.duty && !dutyEndIdn.duty.off) dutyEndIdn.duty.lastOwnerAt = Math.max(dutyEndIdn.duty.lastOwnerAt || 0, at);
     this.touch();
   }
 
@@ -707,9 +709,11 @@ export class CanvasConsole {
     if (tool !== "duty_takeover") {
       if (this.dutyInternalNameConflict(name, key)) return this.dutyTakenFail(fail, name);
       const existingIdn = this.ids.get(key);
+      const stopTok = typeof a.seat_token === "string" ? a.seat_token.trim() : "";
+      if (existingIdn?.duty?.off && existingIdn.duty.offReason === "user" && (this.dutyStoppedFor(existingIdn, ownerSess) || (stopTok && (existingIdn.duty.replacedTokens || []).some((t) => safeDutyTokenEq(stopTok, t))))) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`); // duty-stop-20261130
       const seatChk = this.dutyCheckSeat(existingIdn, ownerSess, a.seat_token, tool);
       if (!seatChk.ok) {
-        if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已经由新的连接接班了。你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`);
+        if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`);
         return this.dutyTakenFail(fail, name);
       }
     }
@@ -854,8 +858,10 @@ export class CanvasConsole {
     if (String(idn.key).startsWith("duty-in:") || (!d?.mcpSession && idn.client === "OpenCode 值守")) {
       return { ok: false, reason: "taken" };
     }
+    // duty-takeover-fix-20261130: 座位被接班过：不是现任（同会话 / 现任 seat_token）的调用一律视为被替下的旧值守，回 DUTY_REPLACED，绝不再给它建议新名字另开座位
+    const takenOver = !!(d && !d.off && d.takeoverAt);
     if (tok && d?.seatToken && !safeDutyTokenEq(tok, d.seatToken)) {
-      return { ok: false, reason: "taken" };
+      return { ok: false, reason: takenOver ? "replaced" : "taken" };
     }
     if (sess && d?.mcpSession && sess === d.mcpSession) {
       return { ok: true, reason: "same_session" };
@@ -863,7 +869,7 @@ export class CanvasConsole {
     if (!sess && !d?.mcpSession && !d?.seatToken) {
       return { ok: true, reason: "legacy_stateless" };
     }
-    return { ok: false, reason: "taken" };
+    return { ok: false, reason: takenOver ? "replaced" : "taken" };
   }
   dutyCanClaimIdentity(name, candidateKey, tool, args, owner, actor) {
     if (this.dutyInternalNameConflict(name, candidateKey)) return false;
@@ -978,10 +984,12 @@ export class CanvasConsole {
     const d = i?.duty;
     if (!d || d.off) return null;
     const gone = d.replaced || [];
-    const polling = [...this.inflight.values()].some((e) => e.ai === i.key && e.tool === "duty_wait" && (!d.mcpSession || !e.sess || e.sess === d.mcpSession) && !gone.includes(e.sess));
+    const polling = [...this.inflight.values()].some((e) => e.tool === "duty_wait" && !gone.includes(e.sess) && ((d.mcpSession && e.sess === d.mcpSession) || (!d.mcpSession && e.ai === i.key)));
+    const working = [...this.inflight.values()].some((e) => e.tool !== "duty_wait" && !gone.includes(e.sess) && (e.dutyAi === i.key || (d.mcpSession && e.sess === d.mcpSession) || (!d.mcpSession && e.ai === i.key)));
     const lastContact = this.dutyLastContact(i);
     const task = [...this.dutyClaims.values()].find((c) => c.by === i.key && c.status === "claimed" && this.now() - Math.max(c.at || 0, c.progressAt || 0, lastContact) < dutyGraceMs()) || null;
-    const away = !polling && this.now() - (d.lastPollAt || 0) >= 90e3; // duty-grace-20261128: 断线等待中
+    const lastActiveAt = Math.max(d.lastPollAt || 0, d.lastOwnerAt || 0, task?.progressAt || 0, task?.at || 0);
+    const away = !polling && !working && this.now() - lastActiveAt >= 90e3; // duty-grace-20261128: 断线等待中（正在执行工具/构建或 90 秒内有活动均不算断线）
     const on = polling || !!task || this.now() - lastContact < dutyGraceMs(); // oc-duty-grace-20261128
     return on ? { away, project: d.project, since: d.since, task: task ? { id: task.id, text: oneLine(task.text, 120) } : null } : null;
   }
@@ -1002,11 +1010,11 @@ export class CanvasConsole {
     // duty-owner-20261128: 同一个名字同一时间只给一个 MCP 连接用，别的连接不能接单、交付或替它下班
     const ownerSess = this.dutySessionOf(ctx.owner, ctx.actor); // duty-conn-20261128
     if (tool === "duty_takeover") return this.dutyTakeover(a, ctx, fail, { name, key, idn, project }); // duty-takeover-20261128
-    if (this.dutyStoppedFor(idn, ownerSess)) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`); // duty-stop-20261130
+    if (this.dutyStoppedFor(idn, ownerSess)) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`); // duty-stop-20261130
     if (this.dutyInternalNameConflict(name, key)) return this.dutyTakenFail(fail, name);
     const seatChk = this.dutyCheckSeat(idn, ownerSess, a.seat_token, tool);
     if (!seatChk.ok) {
-      if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已经由新的连接接班了。你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`);
+      if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`);
       return this.dutyTakenFail(fail, name);
     }
     // 凭有效 seat_token 断线重连换了 MCP 会话：立即把座位绑定到新会话并唤醒/作废旧会话上的残留挂起请求
@@ -1037,6 +1045,8 @@ export class CanvasConsole {
       const liveRef = dLive?.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(c.name || name || "").toLowerCase()) || null;
       const steerNow = c.status === "claimed" && Boolean(liveRef?.isSteerRequested?.());
       if (a.status === "check") {
+        if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
+        this.touch();
         const curTokChk = idn.duty?.seatToken || "";
         const stateText = c.status === "cancelled"
           ? `任务（task_id=${c.id}）已被用户停止取消${queuedNow > 0 ? `，且有 ${queuedNow} 条新消息正在排队` : ""}。请立即停止当前工作并调用 duty_wait。`
@@ -1057,7 +1067,7 @@ export class CanvasConsole {
       if (c.status !== "claimed" && c.endReason === "expired") return fail("DUTY_EXPIRED: 这次请求已经失效（OpenCode 重启过，或你断线超过保留时间后被退回给请求方），不用再交付。现在调用 duty_wait 接下一单。", { error_code: "DUTY_EXPIRED", duty_stopped: true, task_id: c.id });
       if (c.status !== "claimed") return fail("DUTY_CLOSED: 这个任务已经交付过了。现在调用 duty_wait 接下一单。");
       const status = ["progress", "done", "failed"].includes(a.status) ? a.status : "progress";
-      const text = String(a.text || "").trim();
+      const text = String(a.text || a.summary || a.message || "").trim();
       const thinking = String(a.thinking || "").trim();
       const toolCalls = Array.isArray(a.tool_calls) ? a.tool_calls.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32).map((x) => ({ name: x.name.trim(), arguments: x.arguments && typeof x.arguments === "object" && !Array.isArray(x.arguments) ? x.arguments : {} })) : [];
       if (toolCalls.length && !(c.model && status === "done")) return fail("TOOL_CALLS_ONLY_FOR_MODEL_DONE: tool_calls 只能用在被选成模型的请求、且 status=done 时。");
@@ -1103,15 +1113,6 @@ export class CanvasConsole {
       if (!prevClaim || prevClaim.status !== "claimed") idn.duty.activeTaskId = null;
     }
     for (const w of [...this.waiters]) if (w.aiKey === key) { try { w.wake("superseded"); } catch {} }
-    // duty-takeover-merge-20261130: 这个连接接了别的座位、却用另一个名字上岗 → 把接来的座位并到当前名字，旧座位直接下岗（不再挂着「断线等待中」）
-    if (sess) for (const j of [...this.ids.values()]) {
-      if (j.key === key || !j.duty || j.duty.off || !j.duty.takeoverAt || j.duty.mcpSession !== sess) continue;
-      for (const d of this.dutyDirect) if (d.to === j.key && d.status === "queued") d.to = key;
-      for (const c of this.dutyClaims.values()) if (c.by === j.key && c.status === "claimed") { c.by = key; c.name = name; }
-      if (j.duty.note && !idn.duty.note) idn.duty.note = j.duty.note;
-      j.duty = { ...j.duty, off: true, offAt: now, offReason: "merged", mergedInto: key, seatToken: "", activeTaskId: null, pollSeq: (j.duty.pollSeq || 0) + 1 };
-      setTimeout(() => { try { this.dutyModelsCheck(); } catch {} }, 0);
-    }
     this.touch();
     // duty-fix-20261128: 被选成模型的单，请求方已经不在（重启、已结束）的就作废，不再挡住接新单
     for (const c of this.dutyClaims.values()) if (c.by === key && c.status === "claimed" && c.model && !this.dutyDirect.some((x) => x.id === c.id)) { c.status = "failed"; c.endReason = "expired"; c.doneAt = now; }
@@ -1136,10 +1137,10 @@ export class CanvasConsole {
         try { ctx.signal?.addEventListener?.("abort", onAbort, { once: true }); } catch {}
       });
     }
-    if (this.dutyStoppedFor(idn, sess)) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`); // duty-stop-20261130
+    if (this.dutyStoppedFor(idn, sess)) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`); // duty-stop-20261130
     const tokAfter = typeof a.seat_token === "string" ? a.seat_token.trim() : "";
     if (this.dutyReplaced(idn, sess) || (tokAfter && Array.isArray(idn.duty?.replacedTokens) && idn.duty.replacedTokens.some((oldTok) => safeDutyTokenEq(tokAfter, oldTok)))) {
-      return fail(`DUTY_REPLACED: 「${name}」已经由新的连接接班了。你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`); // duty-takeover-20261128
+      return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`); // duty-takeover-20261128
     }
     if (idn.duty?.pollSeq !== myPollSeq) {
       const tSup = this.now();
