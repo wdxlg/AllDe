@@ -67,9 +67,9 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-panel.oc-fp-fit{width:auto;height:auto;min-width:420px;max-width:min(1100px,86vw);max-height:84vh}
 .oc-fp-panel.oc-fp-fit .oc-fp-body{overflow:auto}
 .oc-fp-panel.oc-fp-audio{width:min(460px,86vw);height:auto}
-.oc-fp-panel.oc-fp-audio .oc-fp-body{padding:18px 16px;overflow:hidden}
 .oc-fp-body audio{display:block;width:100%}
-.oc-fp-body video.oc-fp-video{display:block;max-width:90vw;max-height:calc(88vh - 34px);background:#000}
+.oc-fp-panel.oc-fp-wvmedia{width:auto;height:auto;max-width:90vw;max-height:88vh}
+.oc-fp-panel.oc-fp-wvmedia .oc-fp-body,.oc-fp-panel.oc-fp-audio .oc-fp-body{flex:none;overflow:hidden}
 .oc-fp-head{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;font-size:12px;color:var(--vscode-foreground);background:var(--vscode-editorGroupHeader-tabsBackground,var(--vscode-sideBar-background,#252526));border-bottom:1px solid var(--vscode-widget-border,rgba(128,128,128,.22))}
 .oc-fp-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .oc-fp-hint{flex:none;color:var(--vscode-descriptionForeground);font-size:11px}
@@ -94,6 +94,7 @@ function ocFpClose() {
   const cur = ocFpCurrent;
   ocFpCurrent = null;
   if (!cur) return;
+  try { cur.disposeMsg?.dispose(); } catch {}
   try { cur.webview?.dispose(); } catch {}
   for (const u of cur.urls || []) { try { URL.revokeObjectURL(u); } catch {} }
   try { cur.win.removeEventListener("keydown", cur.onKey, true); } catch {}
@@ -104,8 +105,9 @@ function ocFpWebviewHtml(uri, kind) {
   const src = asWebviewUri(uri).toString(true);
   const base = `<style>html,body{margin:0;height:100%;background:var(--vscode-editor-background);color:var(--vscode-foreground)}body{display:flex;align-items:center;justify-content:center}</style>`;
   if (kind === "image") return `<!doctype html><html><head>${base}</head><body><img src="${ocFpEsc(src)}" style="max-width:100%;max-height:100%;object-fit:contain"></body></html>`;
-  if (kind === "video") return `<!doctype html><html><head>${base}</head><body><video src="${ocFpEsc(src)}" controls autoplay style="max-width:100%;max-height:100%"></video></body></html>`;
-  if (kind === "audio") return `<!doctype html><html><head>${base}</head><body><audio src="${ocFpEsc(src)}" controls autoplay></audio></body></html>`;
+  const report = `<script>const vs=acquireVsCodeApi(),m=document.getElementById("m");m.addEventListener("loadedmetadata",()=>vs.postMessage({type:"oc-fp-size",w:m.videoWidth||0,h:m.videoHeight||0}));m.addEventListener("error",()=>vs.postMessage({type:"oc-fp-error"}));</script>`;
+  if (kind === "video") return `<!doctype html><html><head>${base}<style>body{background:#000}</style></head><body><video id="m" src="${ocFpEsc(src)}" controls autoplay style="display:block;width:100%;height:100%;object-fit:contain"></video>${report}</body></html>`;
+  if (kind === "audio") return `<!doctype html><html><head>${base}<style>body{padding:0 14px}</style></head><body><audio id="m" src="${ocFpEsc(src)}" controls autoplay style="width:100%"></audio>${report}</body></html>`;
   if (kind === "pdf") {
     const lib = asWebviewUri(URI.joinPath(ocFpPdfjsDir(), "pdf.lib.txt")).toString(true);
     const worker = asWebviewUri(URI.joinPath(ocFpPdfjsDir(), "pdf.worker.txt")).toString(true);
@@ -241,29 +243,27 @@ async function ocShowFilePreview(accessor, arg) {
       body.append(img);
       return true;
     }
-    if (kind === "video") {
-      panel.classList.add("oc-fp-media");
-      const src = await blobOf(ext === "webm" ? "video/webm" : ext === "ogv" ? "video/ogg" : ext === "mov" ? "video/quicktime" : "video/mp4");
-      if (ocFpCurrent !== cur) return true;
-      const v = doc.createElement("video");
-      v.className = "oc-fp-video";
-      v.controls = true;
-      v.autoplay = true;
-      v.onerror = () => { msg("这个视频的编码这里放不了。中键点文件可在编辑器中打开。"); };
-      v.src = src;
-      body.append(v);
-      return true;
-    }
-    if (kind === "audio") {
-      panel.classList.add("oc-fp-audio");
-      const src = await blobOf(ext === "mp3" ? "audio/mpeg" : ext === "wav" ? "audio/wav" : ext === "m4a" || ext === "aac" ? "audio/mp4" : ext === "flac" ? "audio/flac" : "audio/ogg");
-      if (ocFpCurrent !== cur) return true;
-      const a = doc.createElement("audio");
-      a.controls = true;
-      a.autoplay = true;
-      a.onerror = () => { msg("这个音频的格式这里放不了。中键点文件可在编辑器中打开。"); };
-      a.src = src;
-      body.append(a);
+    if (kind === "video" || kind === "audio") {
+      // 工作台的内容安全策略不允许直接播 blob 音视频，所以放进 webview；webview 读到视频尺寸后回传，预览框按视频实际大小调整
+      const isVideo = kind === "video";
+      panel.classList.add(isVideo ? "oc-fp-wvmedia" : "oc-fp-audio");
+      if (isVideo) { body.style.width = "640px"; body.style.height = "360px"; } else { body.style.height = "64px"; }
+      cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, kind), name, win);
+      try {
+        cur.disposeMsg = cur.webview.onMessage((e) => {
+          const m = e && (e.message ?? e);
+          if (!m || ocFpCurrent !== cur) return;
+          if (m.type === "oc-fp-size" && isVideo && m.w > 0 && m.h > 0) {
+            const maxW = win.innerWidth * 0.9 - 2, maxH = win.innerHeight * 0.88 - 36;
+            const k = Math.min(1, maxW / m.w, maxH / m.h);
+            body.style.width = Math.round(m.w * k) + "px";
+            body.style.height = Math.round(m.h * k) + "px";
+          } else if (m.type === "oc-fp-error") {
+            ocFpClose();
+            try { notificationService.info(`「${name}」的${isVideo ? "视频编码" : "音频格式"}这里放不了。中键点文件可在编辑器中打开。`); } catch {}
+          }
+        });
+      } catch {}
       return true;
     }
     if (kind === "html") {
