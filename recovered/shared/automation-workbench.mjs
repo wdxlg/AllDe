@@ -257,9 +257,12 @@ export function registerAutomationWorkbench(context,bridge,output){
     if(ext?.list){try{const list=await Promise.race([ext.list(new Set()),new Promise((_,rej)=>setTimeout(()=>rej(Error('连接 MCP 服务器超时')),25000))]);for(const t of list||[]){if(!t?.name||seen.has(t.name))continue;seen.add(t.name);out.push({name:t.name,description:String(t.description||t.title||''),/* unlimit-2: full MCP tool description */inputSchema:t.inputSchema||{type:'object',properties:{}},via:'ext',server:t.serverId||mcpServerOf(t.name)});d.ext++;}}catch(error){d.err=String(error?.message||error).slice(0,160);try{output.appendLine('[team] 读取 MCP 中心工具失败：'+String(error?.message||error).slice(0,200));}catch{}}}
     for(const t of (vscode.lm?.tools||[])){const g=chatToolGroup(t);if(g?.kind!=='mcp'||seen.has(t.name))continue;seen.add(t.name);out.push({name:t.name,description:t.description,inputSchema:t.inputSchema,via:'lm',server:g.label});d.lm++;}
     mcpCountCache=out.length;return out;}
-  /* 底栏 MCP 按钮就是一个开关（同 Chat）：开 = 成员回复时可以用所有 MCP 工具；成员自己限定了某些 MCP 服务器时只给那几个 */
-  /* 协作聊天不再有 MCP 总开关（按钮已删除）：成员只拿到自己工具白名单里勾选的 MCP 服务器的工具，没勾就没有 */
-  async function chatToolsFor(team,member){const lim=Array.isArray(member?.tools)?member.tools.filter(x=>String(x).startsWith('mcp:')).map(x=>String(x).slice(4)):[];if(!lim.length)return [];const all=await mcpToolsAll();return all.filter(t=>lim.includes(t.server));}
+  /* 协作聊天不再有 MCP 开关（按钮已删除）：MCP 工具和其他工具一样一直提供，按成员的工具白名单走——
+     成员没限定工具（tools 为空 = 全部）时给全部 MCP 工具；限定了时只给勾选的 MCP 服务器。工具列表缓存 60 秒，避免每条消息都去连 MCP 中心 */
+  let chatMcpToolsCache={at:0,list:null};
+  async function chatToolsFor(team,member){const restricted=Array.isArray(member?.tools);const lim=restricted?member.tools.filter(x=>String(x).startsWith('mcp:')).map(x=>String(x).slice(4)):[];if(restricted&&!lim.length)return [];
+    let all=chatMcpToolsCache.list;if(!all||Date.now()-chatMcpToolsCache.at>60000){all=await mcpToolsAll();chatMcpToolsCache={at:Date.now(),list:all};}
+    return restricted?all.filter(t=>lim.includes(t.server)):all;}
   /* collab-trace: 和 Chat 一样把「思考」和「工具调用」留下来——回复正文保持干净（别的成员、外部 AI 只看正文），
      过程放在消息的 trace 字段里，协作页面用低不透明度的可展开行显示。teamPush 按正文把刚生成的 trace 认领到消息上。 */
   const traceBox=[];
