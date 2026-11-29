@@ -771,6 +771,10 @@ var ChatResponseModel = class extends Disposable {
     const signal = observableSignalFromEvent(this, this.onDidChange);
     const _pendingInfo = signal.map((_value, r2) => {
       signal.read(r2);
+      const curState = this._modelState.get().value;
+      if (curState !== 0 /* Pending */ && curState !== 4 /* NeedsInput */) {
+        return void 0;
+      }
       for (const part of this._response.value) {
         if (part.kind === "toolInvocation") {
           const state = part.state.read(r2);
@@ -816,7 +820,7 @@ var ChatResponseModel = class extends Disposable {
     this.confirmationAdjustedTimestamp = derived((reader) => {
       this._timingChanged.read(reader);
       const pending = this.isPendingConfirmation.read(reader);
-      if (pending) {
+      if (pending && !this.isComplete) {
         this._modelState.set({ value: 4 /* NeedsInput */ }, void 0);
         if (!lastStartedWaitingAt) {
           lastStartedWaitingAt = pending.startedWaitingAt;
@@ -1673,7 +1677,7 @@ var ChatModel = class extends Disposable {
       }
       if (raw.response) {
         for (const part of raw.response) {
-          if (hasKey(part, { kind: true }) && (part.kind === "questionCarousel" || part.kind === "planReview")) {
+          if (hasKey(part, { kind: true }) && (part.kind === "questionCarousel" || part.kind === "planReview" || part.kind === "confirmation")) {
             part.isUsed = true;
           }
         }

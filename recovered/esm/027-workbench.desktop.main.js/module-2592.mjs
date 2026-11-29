@@ -88,6 +88,7 @@ function ocWrPendingConfirmations(model) {
   const out = [];
   const requests = typeof model?.getRequests === "function" ? model.getRequests() : [];
   for (const request2 of requests.slice(-3)) {
+    if (!request2?.response || request2.response.isComplete) continue;
     const parts = request2?.response?.response?.value;
     if (!Array.isArray(parts)) continue;
     parts.forEach((part, index) => {

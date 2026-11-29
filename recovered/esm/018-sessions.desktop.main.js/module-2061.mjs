@@ -167,17 +167,41 @@ var AskQuestionsTool = class extends Disposable {
   async invoke(invocation, _countTokens, progress, token) {
     const stopWatch = StopWatch.create(true);
     const parameters = invocation.parameters;
-    const { questions } = parameters;
-    this.logService.trace(`[AskQuestionsTool] Invoking with ${questions?.length ?? 0} question(s)`);
-    if (!questions || questions.length === 0) {
+    const rawQuestions = parameters?.questions;
+    this.logService.trace(`[AskQuestionsTool] Invoking with ${rawQuestions?.length ?? 0} question(s)`);
+    if (!rawQuestions || rawQuestions.length === 0) {
       throw new Error(localize(13396, null));
     }
+    const seenHeaders = /* @__PURE__ */ new Set();
+    const questions = rawQuestions.map((q, idx) => {
+      const baseHeader = String(q?.header ?? `Question ${idx + 1}`);
+      let uniqHeader = baseHeader;
+      if (seenHeaders.has(uniqHeader)) {
+        uniqHeader = `${baseHeader} (${idx + 1})`;
+      }
+      seenHeaders.add(uniqHeader);
+      return uniqHeader === q?.header ? q : { ...q, header: uniqHeader };
+    });
     const chatSessionResource = invocation.context?.sessionResource;
     const chatRequestId = invocation.chatRequestId;
     const { request: request2, sessionResource } = this.getRequest(chatSessionResource, chatRequestId);
     if (!sessionResource || !request2) {
       this.logService.warn("[AskQuestionsTool] Missing chat context; marking all questions as skipped.");
       return this.createSkippedResult(questions);
+    }
+    const stripRec = (s) => String(s ?? "").trim().replace(/\s*(?:[（(]\s*(?:推荐|recommended)\s*[)）])+\s*$/i, "").trim();
+    const turnScopeKey = `${sessionResource.toString()}::${request2.id}::${questions.map((q) => String(q.question ?? q.header ?? "").replace(/\s+/g, " ").trim().toLowerCase() + "||" + (q.options ?? []).map((o) => stripRec(o?.label).toLowerCase()).join("|")).join("###")}`;
+    this._ocTurnAskCache ??= /* @__PURE__ */ new Map();
+    this._ocTurnAskInFlight ??= /* @__PURE__ */ new Map();
+    const cachedTurnResult = this._ocTurnAskCache.get(turnScopeKey);
+    if (cachedTurnResult) {
+      this.logService.info(`[AskQuestionsTool] Reusing answered result for duplicate question in same turn request=${request2.id}`);
+      return cachedTurnResult;
+    }
+    const inflightTurnAsk = this._ocTurnAskInFlight.get(turnScopeKey);
+    if (inflightTurnAsk) {
+      this.logService.info(`[AskQuestionsTool] Coalescing concurrent identical question in same turn request=${request2.id}`);
+      return await inflightTurnAsk;
     }
     const resolveId = invocation.chatStreamToolCallId ?? invocation.callId;
     const fullAuto = isOpenCodeFullAutoMode(this.configService);
@@ -197,52 +221,70 @@ var AskQuestionsTool = class extends Disposable {
         content: [{ kind: "text", value: JSON.stringify({ answers: autoAnswers, autoAnswered: fullAuto ? "full-auto mode: the user is not waiting; recommended options were chosen automatically" : "auto-reply: recommended options were chosen automatically" }) }]
       };
     }
-    const { carousel, idToHeaderMap } = this.toQuestionCarousel(questions, resolveId);
-    carousel.terminalId = this.extractTerminalId(request2);
-    this.logService.trace(`[AskQuestionsTool] request=${request2.id} terminalExecutionId=${request2.terminalExecutionId ?? "undefined"} carousel.terminalId=${carousel.terminalId ?? "undefined"}`);
-    this.chatService.appendProgress(request2, carousel);
-    const externalAnswerListener = this.chatService.onDidReceiveQuestionCarouselAnswer((event) => {
-      if (event.resolveId !== carousel.resolveId || carousel.isUsed) {
-        return;
+    const runCarouselAsk = async () => {
+      const { carousel, idToHeaderMap } = this.toQuestionCarousel(questions, resolveId);
+      carousel.terminalId = this.extractTerminalId(request2);
+      this.logService.trace(`[AskQuestionsTool] request=${request2.id} terminalExecutionId=${request2.terminalExecutionId ?? "undefined"} carousel.terminalId=${carousel.terminalId ?? "undefined"}`);
+      this.chatService.appendProgress(request2, carousel);
+      const externalAnswerListener = this.chatService.onDidReceiveQuestionCarouselAnswer((event) => {
+        if (event.resolveId !== carousel.resolveId || carousel.isUsed) {
+          return;
+        }
+        carousel.dismiss(event.answers);
+      });
+      let answerResult;
+      try {
+        answerResult = await raceCancellation(carousel.completion.p, token);
+      } catch (error) {
+        if (error instanceof CancellationError) {
+          carousel.dismiss(void 0);
+        }
+        throw error;
+      } finally {
+        externalAnswerListener.dispose();
       }
-      carousel.dismiss(event.answers);
-    });
-    let answerResult;
-    try {
-      answerResult = await raceCancellation(carousel.completion.p, token);
-    } catch (error) {
-      if (error instanceof CancellationError) {
+      if (!answerResult) {
         carousel.dismiss(void 0);
+        throw new CancellationError();
       }
-      throw error;
-    } finally {
-      externalAnswerListener.dispose();
-    }
-    if (!answerResult) {
-      carousel.dismiss(void 0);
-      throw new CancellationError();
-    }
-    if (token.isCancellationRequested) {
-      throw new CancellationError();
-    }
-    if (carousel.dismissedByTerminalInput && carousel.terminalId) {
-      this.logService.info(`[AskQuestionsTool] Carousel dismissed because user typed directly in terminal ${carousel.terminalId}`);
-      return {
-        content: [{
-          kind: "text",
-          value: `The user is replying to the terminal prompts directly. Do not ask more questions or send input to the terminal. You will be automatically notified when the command in terminal ${carousel.terminalId} completes.`
-        }]
+      if (token.isCancellationRequested) {
+        throw new CancellationError();
+      }
+      if (carousel.dismissedByTerminalInput && carousel.terminalId) {
+        this.logService.info(`[AskQuestionsTool] Carousel dismissed because user typed directly in terminal ${carousel.terminalId}`);
+        return {
+          content: [{
+            kind: "text",
+            value: `The user is replying to the terminal prompts directly. Do not ask more questions or send input to the terminal. You will be automatically notified when the command in terminal ${carousel.terminalId} completes.`
+          }]
+        };
+      }
+      progress.report({ message: localize(13397, null) });
+      const converted = this.convertCarouselAnswers(questions, answerResult?.answers, idToHeaderMap);
+      const { answeredCount, skippedCount, freeTextCount, recommendedAvailableCount, recommendedSelectedCount } = this.collectMetrics(questions, converted);
+      this.sendTelemetry(invocation.chatRequestId, questions.length, answeredCount, skippedCount, freeTextCount, recommendedAvailableCount, recommendedSelectedCount, stopWatch.elapsed());
+      const toolResultJson = JSON.stringify(converted);
+      this.logService.trace(`[AskQuestionsTool] Returning tool result with metrics: questions=${questions.length}, answered=${answeredCount}, skipped=${skippedCount}, freeText=${freeTextCount}, recommendedAvailable=${recommendedAvailableCount}, recommendedSelected=${recommendedSelectedCount}`);
+      const finalOut = {
+        content: [{ kind: "text", value: toolResultJson }]
       };
-    }
-    progress.report({ message: localize(13397, null) });
-    const converted = this.convertCarouselAnswers(questions, answerResult?.answers, idToHeaderMap);
-    const { answeredCount, skippedCount, freeTextCount, recommendedAvailableCount, recommendedSelectedCount } = this.collectMetrics(questions, converted);
-    this.sendTelemetry(invocation.chatRequestId, questions.length, answeredCount, skippedCount, freeTextCount, recommendedAvailableCount, recommendedSelectedCount, stopWatch.elapsed());
-    const toolResultJson = JSON.stringify(converted);
-    this.logService.trace(`[AskQuestionsTool] Returning tool result with metrics: questions=${questions.length}, answered=${answeredCount}, skipped=${skippedCount}, freeText=${freeTextCount}, recommendedAvailable=${recommendedAvailableCount}, recommendedSelected=${recommendedSelectedCount}`);
-    return {
-      content: [{ kind: "text", value: toolResultJson }]
+      if (answeredCount > 0) {
+        this._ocTurnAskCache.set(turnScopeKey, finalOut);
+        while (this._ocTurnAskCache.size > 64) {
+          const oldestKey = this._ocTurnAskCache.keys().next().value;
+          if (!oldestKey) break;
+          this._ocTurnAskCache.delete(oldestKey);
+        }
+      }
+      return finalOut;
     };
+    const pendingAskPromise = runCarouselAsk().finally(() => {
+      if (this._ocTurnAskInFlight.get(turnScopeKey) === pendingAskPromise) {
+        this._ocTurnAskInFlight.delete(turnScopeKey);
+      }
+    });
+    this._ocTurnAskInFlight.set(turnScopeKey, pendingAskPromise);
+    return await pendingAskPromise;
   }
   async prepareToolInvocation(context2, _token) {
     const parameters = context2.parameters;
@@ -357,11 +399,14 @@ var AskQuestionsTool = class extends Disposable {
       title: displayTitle,
       message: question.question,
       detailedMessage: question.message,
-      options: question.options?.map((opt) => ({
-        id: opt.label,
-        label: (opt.description ? `${opt.label} - ${opt.description}` : opt.label) + (recommendedOptions.includes(opt) ? RECOMMENDED_TAG : ""),
-        value: opt.label
-      })),
+      options: question.options?.map((opt) => {
+        const alreadyRec = /(?:[（(]\s*(?:推荐|recommended)\s*[)）])\s*$/i.test(String(opt.label ?? ""));
+        return {
+          id: opt.label,
+          label: (opt.description ? `${opt.label} - ${opt.description}` : opt.label) + (recommendedOptions.includes(opt) && !alreadyRec ? RECOMMENDED_TAG : ""),
+          value: opt.label
+        };
+      }),
       defaultValue,
       allowFreeformInput: question.allowFreeformInput ?? true
     };
@@ -372,11 +417,15 @@ var AskQuestionsTool = class extends Disposable {
       this.logService.trace(`[AskQuestionsTool] Carousel answer keys: ${Object.keys(carouselAnswers).join(", ")}`);
       this.logService.trace(`[AskQuestionsTool] Question headers: ${questions.map((q) => q.header).join(", ")}`);
     }
+    const orderedIds = Array.from(idToHeaderMap.keys());
     const headerToIdMap = /* @__PURE__ */ new Map();
     for (const [internalId, originalHeader] of idToHeaderMap) {
-      headerToIdMap.set(originalHeader, internalId);
+      if (!headerToIdMap.has(originalHeader)) {
+        headerToIdMap.set(originalHeader, internalId);
+      }
     }
-    for (const question of questions) {
+    for (let qIdx = 0; qIdx < questions.length; qIdx++) {
+      const question = questions[qIdx];
       if (!carouselAnswers) {
         result.answers[question.header] = {
           selected: [],
@@ -385,7 +434,7 @@ var AskQuestionsTool = class extends Disposable {
         };
         continue;
       }
-      const internalId = headerToIdMap.get(question.header);
+      const internalId = orderedIds[qIdx] ?? headerToIdMap.get(question.header);
       const answer = internalId ? carouselAnswers[internalId] : void 0;
       this.logService.trace(`[AskQuestionsTool] Processing question "${question.header}" (internal ID: ${internalId}), raw answer: ${JSON.stringify(answer)}, type: ${typeof answer}`);
       if (answer === void 0) {
