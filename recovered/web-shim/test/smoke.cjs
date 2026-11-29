@@ -460,8 +460,8 @@ async function mcpConnectionChecks(page, command, origin) {
 	const market = await inFrames(() => { const t = document.querySelector("#tabs .tab[data-t='mcp']"); return t && { mcpTab: getComputedStyle(t).display, sheets: document.adoptedStyleSheets.length, tabs: [...document.querySelectorAll('#tabs .tab')].filter(x => x.offsetParent).map(x => x.innerText) }; }, 20000);
 	ok('MCP visible: market webview keeps its MCP 服务 tab', market && market.mcpTab !== 'none' && market.tabs.some(x => /MCP/i.test(x)), JSON.stringify(market));
 	await command('多智能体协作');
-	const collab = await inFrames(() => { const b = document.querySelector('#tc-mcp'); return b && { mcpButton: getComputedStyle(b).display, mcpKind: !!document.querySelector("#tc-kind option[value='mcp']"), sheets: document.adoptedStyleSheets.length }; }, 20000);
-	ok('MCP visible: collaboration webview keeps the MCP tools button (webview hide sheet still injected)', collab && collab.mcpButton !== 'none' && collab.sheets > 0, JSON.stringify(collab));
+	const collab = await inFrames(() => { const c = document.querySelector('#tc-send'); return c && { mcpButton: !!document.querySelector('#tc-mcp'), sheets: document.adoptedStyleSheets.length }; }, 20000);
+	ok('collaboration webview has no MCP tools button (removed) and the webview hide sheet is still injected', collab && !collab.mcpButton && collab.sheets > 0, JSON.stringify(collab));
 	const hidden = await page.evaluate(() => { const h = window.__ocShim.hidden || {}; return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, [...v]])); });
 	const hc = hidden.commands || [];
 	ok('filter: Bridge endpoint + MCP page commands/view/status item hidden; VS Code MCP commands, Skill commands, settings and sections not',

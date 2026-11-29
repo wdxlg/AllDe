@@ -1607,14 +1607,9 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastStateSig)return;lastStateSig=sig;render(message.value);return;}if(message.type==='error'){notice(message.message,true);return;}if(message.type==='result'){const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(message.error));else entry.resolve(message.value);}});
   vscode.postMessage({type:'ready'});
 ;(()=>{const g=id=>document.getElementById(id);const run=(a,b,inp)=>{try{const r=act(a,inp||{},b);r?.catch?.(()=>{});}catch{}};
-  // OpenCode p31: 按扩展端传来的 teamCaps 把语音/MCP 按钮置灰并加提示；不用 disabled，点了仍会让扩展端弹出原因说明
+  // OpenCode p31: 按扩展端传来的 teamCaps 把语音按钮置灰并加提示；不用 disabled，点了仍会让扩展端弹出原因说明
   const ocCap=(id,ok,tip)=>{const b=g(id);if(!b)return;if(b.dataset.ocTitle===undefined)b.dataset.ocTitle=b.title||'';b.classList.toggle('oc-unavailable',!ok);b.setAttribute('aria-disabled',String(!ok));b.title=ok?b.dataset.ocTitle:(tip||'不可用');b.style.opacity=ok?'':'0.45';b.style.cursor=ok?'':'not-allowed';};
   window.addEventListener('message',event=>{const m=event.data;if(!m||m.type!=='state'||!m.value?.teamCaps)return;const c=m.value.teamCaps;ocCap('tc-voice',c.voice!==false,c.voiceTip);});
-  /* collab-chatui v2: MCP 按钮 = 开关（同 Chat）。开：成员回复时可以调用所有 MCP 工具；关：不用工具 */
-  const mcpBtn=g('tc-mcp');
-  const mcpPaint=(on,n)=>{if(!mcpBtn)return;mcpBtn.classList.toggle('on',!!on);mcpBtn.setAttribute('aria-pressed',String(!!on));mcpBtn.title='MCP 工具：'+(on?'已开启'+(n?'（'+n+' 个工具）':'（没有检测到工具）'):'已关闭')+'，点击'+(on?'关闭':'开启');};
-  window.addEventListener('message',event=>{const m=event.data;if(!m||m.type!=='state'||!m.value?.team)return;mcpPaint(m.value.team.chatMcp,m.value.team.chatMcpCount);});
-  mcpBtn?.addEventListener('click',async e=>{const want=!mcpBtn.classList.contains('on');mcpPaint(want);try{const r=await act('teamChatMcp',{on:want});mcpPaint(r?.on,r?.count);}catch{mcpPaint(!want);}});
   /* collab-voice-20261127：语音 = Chat 听写。点一下开始，再点一下结束并把识别文字插到输入框；右键与 Chat 麦克风同一个菜单（麦克风 / 识别声音 / 识别语言） */
   const vb=g('tc-voice');let vRec=false,vBusy=false;
   const vPaint=st=>{if(!vb)return;vb.classList.toggle('on',st==='rec');vb.classList.toggle('busy',st==='busy');vb.setAttribute('aria-pressed',String(st==='rec'));vb.title=st==='rec'?'正在听… 再点一次结束并转成文字':st==='busy'?'正在识别…':'语音输入（右键：麦克风 / 识别声音 / 识别语言）';vb.dataset.ocTitle=vb.title;};

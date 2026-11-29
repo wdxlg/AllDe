@@ -980,10 +980,8 @@ html body.tc-body.oc-rd #page-chat .tc-composer .tc-ibtn {
 html body.tc-body.oc-rd #page-chat .tc-composer .tc-ibtn > svg { display: none; }
 html body.tc-body.oc-rd #page-chat .tc-composer .tc-ibtn:hover { background: var(--rd-tbhover); color: var(--vscode-foreground); }
 html body.tc-body.oc-rd #page-chat #tc-attach::before { --ci: var(--ci-attach); }
-html body.tc-body.oc-rd #page-chat #tc-mcp::before { --ci: var(--ci-mcp); }
 html body.tc-body.oc-rd #page-chat #tc-popout::before { --ci: var(--ci-link-external); }
 html body.tc-body.oc-rd #page-chat #tc-voice::before { --ci: var(--ci-mic); }
-html body.tc-body.oc-rd #page-chat #tc-mcp.on { color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground)); background: var(--vscode-inputOption-activeBackground, var(--rd-tbhover)); outline: 1px solid var(--vscode-inputOption-activeBorder, transparent); outline-offset: -1px; }
 html body.tc-body.oc-rd #page-chat .tc-sendbtn {
   width: 24px; height: 24px; min-width: 24px; padding: 0; margin-left: 2px; border: 0; border-radius: 5px; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; background: var(--vscode-button-background); color: var(--vscode-button-foreground); opacity: 1;
