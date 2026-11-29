@@ -28,6 +28,7 @@ import { showBridgeProviderFallbackNotice } from "./module-0113.mjs";
 import { fetchWithExtensionHostFallbacks, resolveExtensionHostProxy } from "./module-0106.mjs";
 import { CLOUDFLARE_EDGE_ROUTE_SETTING, QUICK_TUNNEL_CONFIG_NAME, QUICK_TUNNEL_CONFIG_TEXT, QUICK_TUNNEL_EDGE_TIMEOUT_MS, chooseQuickTunnelRoute, normalizeEdgeRouteSetting, quickTunnelArgs, quickTunnelEdgeTimeoutMs } from "./module-0158.mjs";
 import { startEdgeRelay } from "./module-0159.mjs";
+import { spawnDetachedClean } from "./native-helper.mjs"; /* hark-exit-cleanup2-20261129 */
 import { isNgrokEndpointBusy, isNonRetryableNgrokFailure, mayRetryNgrokReplacement, ngrokSessionStatusLine, ngrokStartFailure } from "./module-0115.mjs";
 
 
@@ -1765,9 +1766,18 @@ ${custom}` : builtIn;
     this.output.appendLine(`[bridge] starting portable tailscaled (userspace networking, socket ${this.tailscaleSocket}).`);
     const tailscaledEnv = this.tailscaledProcessEnvironment();
     await this.context.globalState.update(TAILSCALED_PROXY_STATE_KEY, this.tailscaledProxySignature(tailscaledEnv));
-    const child = (0, import_node_child_process7.spawn)(daemon, ["--tun=userspace-networking", `--statedir=${stateDir}`, `--socket=${this.tailscaleSocket}`, "--port=0", "--windows-mode=dev"], { detached: true, stdio: "ignore", windowsHide: true, cwd: import_node_path27.default.dirname(bin), env: tailscaledEnv });
-    child.on("error", (error2) => this.output.appendLine(`[bridge] tailscaled failed to start: ${error2.message}`));
-    child.unref();
+    const tailscaledArgs = ["--tun=userspace-networking", `--statedir=${stateDir}`, `--socket=${this.tailscaleSocket}`, "--port=0", "--windows-mode=dev"];
+    /* hark-exit-cleanup2-20261129: tailscaled outlives OpenCode on purpose. Spawned by Node it inherited the extension host's open log
+       files (data\\user-data\\logs\\...\\exthost.log) and kept the install folder locked after OpenCode was closed, so
+       start it through the native helper without handle inheritance; plain spawn stays as the fallback. */
+    let cleanPid = null;
+    try { cleanPid = await spawnDetachedClean(daemon, tailscaledArgs, { cwd: import_node_path27.default.dirname(bin), env: tailscaledEnv }); } catch { cleanPid = null; }
+    if (cleanPid) this.output.appendLine(`[bridge] portable tailscaled started without inherited handles (pid ${cleanPid}).`);
+    else {
+      const child = (0, import_node_child_process7.spawn)(daemon, tailscaledArgs, { detached: true, stdio: "ignore", windowsHide: true, cwd: import_node_path27.default.dirname(bin), env: tailscaledEnv });
+      child.on("error", (error2) => this.output.appendLine(`[bridge] tailscaled failed to start: ${error2.message}`));
+      child.unref();
+    }
     for (let i = 0; i < 20; i++) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       try {

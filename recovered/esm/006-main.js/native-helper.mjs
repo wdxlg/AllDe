@@ -22,6 +22,7 @@ export const NATIVE_HELPER_SOURCE = String.raw`// OpenCode native helper: does t
 //   dpapi-unprotect         stdin lines "cipher|entropy" -> stdout lines "#<plain base64>" ("#" on failure)
 //   procinfo <pid>          {"CommandLine":...,"CreationDate":"/Date(ms)/"}
 //   hotkey <mods> <vk>      RegisterHotKey; prints READY or FAIL, then HOTKEY per press
+//   spawn-clean <cwd> <exe> [args..]  start a detached process that inherits none of our handles; prints its pid
 using System;
 using System.IO;
 using System.Text;
@@ -54,6 +55,7 @@ static class OcNativeHelper
                 case "dpapi-protect": return DpapiProtect();
                 case "dpapi-unprotect": return DpapiUnprotect();
                 case "procinfo": return ProcInfo(int.Parse(args[1]));
+                case "spawn-clean": return SpawnClean(args); // hark-exit-cleanup2-20261129
                 case "hotkey": return Hotkey(uint.Parse(args[1]), uint.Parse(args[2]));
             }
             Console.Error.WriteLine("unknown command");
@@ -295,6 +297,51 @@ static class OcNativeHelper
         }
         catch { return null; }
         finally { CloseHandle(h); }
+    }
+
+    // hark-exit-cleanup2-20261129: start a long-lived detached daemon (portable tailscaled) without inheriting OpenCode's handles.
+    // Node's spawn always calls CreateProcess with bInheritHandles=TRUE, so a detached child inherited the
+    // extension host's open log files (data\user-data\logs\<session>\window1\exthost\*.log, opened inheritable)
+    // and kept the install folder locked for as long as it ran - long after OpenCode itself was closed.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct OcSi { public int cb; public string lpReserved, lpDesktop, lpTitle; public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags; public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct OcPi { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateProcessW")]
+    static extern bool OcCreateProcess(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, int flags, IntPtr env, string cwd, ref OcSi si, out OcPi pi);
+
+    static string QuoteArg(string a)
+    {
+        if (a.Length > 0 && a.IndexOfAny(new[] { ' ', '\t', '"' }) < 0) return a;
+        var sb = new StringBuilder("\"");
+        int bs = 0;
+        foreach (char c in a)
+        {
+            if (c == '\\') { bs++; continue; }
+            if (c == '"') { sb.Append('\\', bs * 2 + 1); sb.Append('"'); bs = 0; continue; }
+            sb.Append('\\', bs); bs = 0; sb.Append(c);
+        }
+        sb.Append('\\', bs * 2); sb.Append('"');
+        return sb.ToString();
+    }
+
+    static int SpawnClean(string[] args)
+    {
+        if (args.Length < 3) { Console.Error.WriteLine("usage: spawn-clean <cwd> <exe> [args..]"); return 2; }
+        string cwd = args[1], exe = args[2];
+        var cmd = new StringBuilder(QuoteArg(exe));
+        for (int i = 3; i < args.Length; i++) cmd.Append(' ').Append(QuoteArg(args[i]));
+        var si = new OcSi(); si.cb = Marshal.SizeOf(typeof(OcSi)); si.dwFlags = 1; si.wShowWindow = 0; // STARTF_USESHOWWINDOW, SW_HIDE
+        OcPi pi;
+        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP (what Node's detached:true uses), bInheritHandles = false.
+        if (!OcCreateProcess(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, 0x00000008 | 0x00000200, IntPtr.Zero, string.IsNullOrEmpty(cwd) ? null : cwd, ref si, out pi))
+        {
+            Console.Error.WriteLine("CreateProcess failed: " + Marshal.GetLastWin32Error());
+            return 1;
+        }
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+        Out.WriteLine(pi.dwProcessId);
+        return 0;
     }
 
     static int ProcInfo(int pid)
@@ -610,6 +657,24 @@ export function ensureNativeHelperSync(env = process.env) {
     buildFailed = true;
     return null;
   }
+}
+
+/** hark-exit-cleanup2-20261129: start a detached daemon without inheriting this process's handles (helper "spawn-clean"), so it cannot keep
+ *  files under the install folder (the extension host's log files) open after OpenCode closes. Resolves to the new
+ *  pid, or null when the helper is unavailable or the start failed (callers fall back to child_process.spawn). */
+export async function spawnDetachedClean(file, args = [], options = {}) {
+  if (process.platform !== 'win32') return null;
+  const env = options.env || process.env;
+  const helper = await ensureNativeHelper(env);
+  if (!helper) return null;
+  return new Promise((resolve) => {
+    try {
+      execFile(helper, ['spawn-clean', options.cwd || '', file, ...args.map(String)], { windowsHide: true, timeout: 15000, env, cwd: process.env.SystemRoot || os.homedir() }, (error, stdout) => {
+        const pid = Number(String(stdout || '').trim());
+        resolve(!error && pid > 0 ? pid : null);
+      });
+    } catch { resolve(null); }
+  });
 }
 
 /** Same as ensureNativeHelperSync without blocking: resolves to the path, or null when it cannot be built. */
