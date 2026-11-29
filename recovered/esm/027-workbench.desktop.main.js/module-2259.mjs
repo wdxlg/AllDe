@@ -720,7 +720,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         const input = this.instantiationService.createInstance(MultiDiffEditorInput, source, "\u672c\u8f6e\u6539\u52a8", diffs.map((d) => new MultiDiffEditorItem(d.originalURI, d.modifiedURI, void 0)), false);
         void this.editorService.openEditor(input);
       } else {
-        for (const x of edits.filter((x2) => !x2.deleted).slice(0, 10)) {
+        for (const x of edits.filter((x2) => !x2.deleted)) {
           void this.editorService.openEditor({ resource: x.uri, options: { preserveFocus: true, pinned: false } });
         }
       }

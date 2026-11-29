@@ -2935,9 +2935,8 @@ OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse = async
     }
   }
 };
-// OpenCode p29: 输出达到长度上限时自动续写（最多 3 次）：把已输出的正文作为 assistant 消息，再请模型从断点继续；
+// OpenCode p29: 输出达到长度上限时自动续写（不限次数，直到模型自然结束）：把已输出的正文作为 assistant 消息，再请模型从断点继续；
 // 仍被截断、已产生工具调用或没有正文可续时，在输出末尾显示「（输出达到长度上限，已截断）」
-var OC_MAX_CONTINUATIONS = 3;
 var OC_CONTINUE_PROMPT = "Your previous reply was cut off because it hit the output length limit. Continue exactly where it stopped: do not repeat anything already written, do not restart, and do not add any preamble or commentary. If you stopped inside a code block, continue inside that code block.";
 var ocProvideChatResponseGrouped = OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse;
 OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse = async function(model, messages2, options, progress, token) {
@@ -2956,7 +2955,7 @@ OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse = async
     await ocProvideChatResponseGrouped.call(this, model, history, options, tracker, token);
     if (!tracker.__ocTruncated) return;
     partialText += roundText;
-    if (round >= OC_MAX_CONTINUATIONS || sawToolCall || !roundText.trim() || token?.isCancellationRequested) {
+    if (sawToolCall || !roundText.trim() || token?.isCancellationRequested) {
       if (!token?.isCancellationRequested) progress.report(new vscode16.LanguageModelTextPart(`\n\n${OC_TRUNCATION_NOTICE}`));
       return;
     }
