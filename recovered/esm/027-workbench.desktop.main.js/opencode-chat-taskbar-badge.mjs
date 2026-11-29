@@ -306,6 +306,9 @@ var LIST_TINT_CSS = `
   flex-shrink: 0;
 }
 `;
+const REPLY_TASK_CACHE_KEY = "opencode.chat.replyTaskCache.v1";
+const REPLY_TASK_CACHE_MAX = 300;
+
 function installListTintStyle(doc = mainWindow.document) {
   safeCall(() => {
     if (!doc || doc.getElementById("oc-session-state-tint")) return;
@@ -641,6 +644,15 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     return false;
   }
   _matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive) {
+    const live = this._matchLiveBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
+    if (live) {
+      if (requestId) this._rememberReplyTask(requestId, sessKey, live);
+      return live;
+    }
+    // 任务结束后 Bridge 可能不再返回它：用保存的最后状态，让任务条留在这条回复里。
+    return requestId ? this._loadReplyTaskCache()[requestId]?.task : void 0;
+  }
+  _matchLiveBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive) {
     const tasks = this._bridgeSnapshot?.tasks;
     if (!Array.isArray(tasks) || !tasks.length) return void 0;
     const realTasks = tasks.filter((t) => t && !String(t.id || "").startsWith("live:") && Array.isArray(t.todos) && t.todos.length > 0);
@@ -648,12 +660,51 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     if (requestId) {
       const exact = realTasks.find((t) => Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId));
       if (exact) return exact;
+      // 这条回复之前已绑定过某个任务：按任务 id 取它的最新状态。
+      const boundId = this._loadReplyTaskCache()[requestId]?.task?.id;
+      if (boundId) {
+        const bound = realTasks.find((t) => t.id === boundId);
+        if (bound) return bound;
+      }
     }
     if (sessKey && isLatestActive) {
       const bySess = realTasks.find((t) => t.chatSessionKey === sessKey && (t.state === "running" || t.state === "awaiting_user" || t.todos.some((td) => td?.status === "in_progress" || td?.status === "pending")));
       if (bySess) return bySess;
     }
     return void 0;
+  }
+  _loadReplyTaskCache() {
+    if (this._replyTaskCache) return this._replyTaskCache;
+    let parsed = {};
+    safeCall(() => {
+      const raw = mainWindow.localStorage.getItem(REPLY_TASK_CACHE_KEY);
+      const obj = raw ? JSON.parse(raw) : void 0;
+      if (obj && typeof obj === "object") parsed = obj;
+    }, void 0);
+    this._replyTaskCache = parsed;
+    return parsed;
+  }
+  _rememberReplyTask(requestId, sessKey, task) {
+    const cache = this._loadReplyTaskCache();
+    const slim = {
+      id: task.id,
+      title: task.title,
+      state: task.state,
+      revision: task.revision,
+      chatSessionKey: task.chatSessionKey ?? sessKey,
+      todos: (task.todos ?? []).map((td) => ({ id: td?.id, title: td?.title, status: td?.status })),
+      questions: (task.questions ?? []).filter((q) => q?.status === "pending").map((q) => ({ status: q.status, question: q.question }))
+    };
+    const prev = cache[requestId];
+    const sig = JSON.stringify(slim);
+    if (prev && prev.sig === sig) return;
+    cache[requestId] = { task: slim, sig, at: Date.now() };
+    const keys = Object.keys(cache);
+    if (keys.length > REPLY_TASK_CACHE_MAX) {
+      keys.sort((a, b) => (cache[a]?.at ?? 0) - (cache[b]?.at ?? 0));
+      for (const k of keys.slice(0, keys.length - REPLY_TASK_CACHE_MAX)) delete cache[k];
+    }
+    safeCall(() => mainWindow.localStorage.setItem(REPLY_TASK_CACHE_KEY, JSON.stringify(cache)), void 0);
   }
   async _refreshBridgeTasks(force) {
     if (this._bridgeInFlight || !this._commandService) return;

@@ -172,6 +172,8 @@ var TITLE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
 
 var TITLE_CACHE_MAX_ENTRIES = 1e3;
 
+var OC_THOUGHT_LABEL = "\u5DF2\u601D\u8003";
+
 var defaultThinkingMessages = [
   localize(12132, null),
   localize(12133, null),
@@ -304,6 +306,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     this.trackDroppedSummaryHeader(initialText);
     if (initialText.trim()) {
       this.appendedItemCount++;
+      this.ocThinkingTextCount = (this.ocThinkingTextCount ?? 0) + 1;
     }
     if (this.configurationService.getValue("accessibility.verboseChatProgressUpdates" /* VerboseChatProgressUpdates */)) {
       alert(localize(12128, null));
@@ -937,6 +940,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       return title;
     }
     const duration = formatRealDuration(this.reasoningDurationMs);
+    if (title === OC_THOUGHT_LABEL) return `${OC_THOUGHT_LABEL} ${duration}`;
     return localize(12139, null, title, duration);
   }
   hasReasoningContent() {
@@ -1184,6 +1188,10 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       this.content.generatedTitle = title;
       this.setGeneratedTitleOnAllParts(title);
       this.setFinalizedTitle(title);
+      return;
+    }
+    if (this.toolInvocationCount === 0 && this.hookCount === 0 && !this.containsGroupedItems && this.containsReasoning) {
+      this.setFallbackTitle();
       return;
     }
     const generateTitles = this.configurationService.getValue("chat.agent.thinking.generateTitles" /* ThinkingGenerateTitles */) ?? true;
@@ -1462,8 +1470,11 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
     }
   }
   setFallbackTitle() {
-    const finalLabel = this.appendedItemCount > 0 ? this.appendedItemCount === 1 ? localize(12119, null) : localize(12118, null, this.appendedItemCount) : localize(12117, null);
+    // 模型的思考不算步骤：只有思考时标题为「已思考」，有工具时只数工具等真实步骤。
+    const ocStepCount = Math.max(0, this.appendedItemCount - (this.ocThinkingTextCount ?? 0));
+    const finalLabel = ocStepCount === 0 && this.containsReasoning ? OC_THOUGHT_LABEL : ocStepCount > 0 ? ocStepCount === 1 ? localize(12119, null) : localize(12118, null, ocStepCount) : localize(12117, null);
     this.currentTitle = finalLabel;
+    this.domNode?.classList?.toggle("oc-thought-only", finalLabel === OC_THOUGHT_LABEL);
     if (this.wrapper) {
       this.wrapper.classList.remove("chat-thinking-streaming");
     }
@@ -2016,6 +2027,7 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
       return;
     }
     this.appendedItemCount++;
+    this.ocThinkingTextCount = (this.ocThinkingTextCount ?? 0) + 1;
     this.allThinkingParts.push(content2);
     const contentText = extractTextFromPart(content2);
     this.recordReasoningContent(contentText);

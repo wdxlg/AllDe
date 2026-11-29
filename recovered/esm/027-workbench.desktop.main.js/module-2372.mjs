@@ -243,6 +243,10 @@ function getVisibleCompletedResponseItemCount(nodes) {
     if (isHTMLElement(node) && (node.hidden || node.style.display === "none")) {
       continue;
     }
+    // 只有模型思考的块不算步骤。
+    if (isHTMLElement(node) && node.classList.contains("oc-thought-only")) {
+      continue;
+    }
     visibleItemCount++;
   }
   return visibleItemCount;
@@ -631,42 +635,26 @@ var mostRecentResponseClassName = "chat-most-recent-response";
 var OC_REPLY_TASK_BAR_CSS = `
 .oc-reply-task-slot {
   position: relative;
-  z-index: 16;
-  min-height: 36px;
   margin: 2px 0 8px 0;
 }
 .oc-reply-task-slot.hidden {
   display: none !important;
 }
-.monaco-list-row:has(.oc-reply-task-card.expanded),
-.monaco-list-row:has(.oc-reply-task-card.is-pinned) {
-  overflow: visible !important;
-}
-.monaco-list-row:has(.oc-reply-task-card.expanded) {
-  z-index: 26 !important;
-}
 .oc-reply-task-card {
   position: relative;
-  border: 1px solid color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 28%, var(--vscode-widget-border, rgba(128, 128, 128, 0.28)));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 94%, var(--vscode-focusBorder, #3794ff) 6%);
-  backdrop-filter: blur(8px);
-  will-change: transform;
-  transition: box-shadow 120ms ease, border-color 120ms ease;
-}
-.oc-reply-task-card.is-pinned {
-  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.30);
-  background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 97%, var(--vscode-focusBorder, #3794ff) 5%);
+  overflow: hidden;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.28));
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background, #252526);
 }
 .oc-reply-task-card.is-awaiting {
-  border-color: color-mix(in srgb, #e68214 55%, var(--vscode-widget-border, rgba(128, 128, 128, 0.28)));
-  background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 93%, #e68214 7%);
+  border-color: color-mix(in srgb, #e68214 50%, var(--vscode-widget-border, rgba(128, 128, 128, 0.28)));
 }
 .oc-reply-task-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
+  height: 32px;
   padding: 0 10px;
   cursor: pointer;
   user-select: none;
@@ -675,45 +663,39 @@ var OC_REPLY_TASK_BAR_CSS = `
   color: var(--vscode-foreground, #cccccc);
 }
 .oc-reply-task-head:hover {
-  background: color-mix(in srgb, var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.25)) 60%, transparent);
-  border-radius: 7px;
+  background: var(--vscode-list-hoverBackground, rgba(90, 93, 94, 0.18));
+}
+.oc-reply-task-head:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -1px;
 }
 .oc-reply-task-icon {
   flex: none;
   font-size: 14px !important;
   color: #e2b93d;
 }
-.oc-reply-task-card.is-awaiting .oc-reply-task-icon {
-  color: #e68214;
-}
-.oc-reply-task-card.is-done .oc-reply-task-icon {
-  color: #3fb950;
-}
+.oc-reply-task-card.is-awaiting .oc-reply-task-icon { color: #e68214; }
+.oc-reply-task-card.is-done .oc-reply-task-icon { color: #3fb950; }
+.oc-reply-task-card.is-stopped .oc-reply-task-icon,
+.oc-reply-task-card.is-stopped .oc-reply-task-tag { color: var(--vscode-descriptionForeground, #9d9d9d); }
 .oc-reply-task-tag {
   flex: none;
   font-size: 11px;
   line-height: 16px;
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding: 0 6px;
+  border-radius: 3px;
   font-weight: 600;
   color: #e2b93d;
-  background: color-mix(in srgb, #e2b93d 15%, transparent);
+  background: color-mix(in srgb, #e2b93d 14%, transparent);
 }
-.oc-reply-task-card.is-awaiting .oc-reply-task-tag {
-  color: #e68214;
-  background: color-mix(in srgb, #e68214 17%, transparent);
-}
-.oc-reply-task-card.is-done .oc-reply-task-tag {
-  color: #3fb950;
-  background: color-mix(in srgb, #3fb950 15%, transparent);
-}
+.oc-reply-task-card.is-awaiting .oc-reply-task-tag { color: #e68214; background: color-mix(in srgb, #e68214 16%, transparent); }
+.oc-reply-task-card.is-done .oc-reply-task-tag { color: #3fb950; background: color-mix(in srgb, #3fb950 14%, transparent); }
 .oc-reply-task-current {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
 }
 .oc-reply-task-meter {
   flex: none;
@@ -722,8 +704,8 @@ var OC_REPLY_TASK_BAR_CSS = `
   gap: 6px;
 }
 .oc-reply-task-track {
-  width: 42px;
-  height: 4px;
+  width: 40px;
+  height: 3px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--vscode-foreground, #cccccc) 16%, transparent);
   overflow: hidden;
@@ -734,12 +716,8 @@ var OC_REPLY_TASK_BAR_CSS = `
   background: #e2b93d;
   transition: width 180ms ease;
 }
-.oc-reply-task-card.is-awaiting .oc-reply-task-fill {
-  background: #e68214;
-}
-.oc-reply-task-card.is-done .oc-reply-task-fill {
-  background: #3fb950;
-}
+.oc-reply-task-card.is-awaiting .oc-reply-task-fill { background: #e68214; }
+.oc-reply-task-card.is-done .oc-reply-task-fill { background: #3fb950; }
 .oc-reply-task-count {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -751,44 +729,30 @@ var OC_REPLY_TASK_BAR_CSS = `
   color: var(--vscode-descriptionForeground, #9d9d9d);
   transition: transform 140ms ease;
 }
-.oc-reply-task-card.expanded .oc-reply-task-chevron {
-  transform: rotate(180deg);
-}
+.oc-reply-task-card.expanded .oc-reply-task-chevron { transform: rotate(180deg); }
 .oc-reply-task-body {
   display: none;
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 30;
-  max-height: 220px;
+  max-height: 240px;
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: var(--vscode-editorWidget-background, #252526);
-  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.34));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  padding: 4px 6px 6px 6px;
+  border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.22));
+  scrollbar-width: thin;
+  scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent;
 }
-.oc-reply-task-card.expanded .oc-reply-task-body {
-  display: block;
-}
-.interactive-item-container.oc-has-pinned-task {
-  position: relative;
-  z-index: 15;
-}
-.oc-reply-task-slot {
-  position: relative;
-  z-index: 20;
-}
+.oc-reply-task-card.expanded .oc-reply-task-body { display: block; }
+.oc-reply-task-body::-webkit-scrollbar { width: 10px; height: 0; }
+.oc-reply-task-body::-webkit-scrollbar-track { background: transparent; }
+.oc-reply-task-body::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); border: 3px solid transparent; background-clip: content-box; border-radius: 0; }
+.oc-reply-task-body::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); background-clip: content-box; }
+.oc-reply-task-body::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)); background-clip: content-box; }
 .oc-reply-task-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 4px 6px 4px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128, 128, 128, 0.25)) 70%, transparent);
-  font-size: 11.5px;
+  padding: 2px 4px 4px 4px;
+  font-size: 11px;
   color: var(--vscode-descriptionForeground, #9d9d9d);
 }
 .oc-reply-task-title-text {
@@ -802,24 +766,15 @@ var OC_REPLY_TASK_BAR_CSS = `
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  padding: 4px 6px;
-  border-radius: 5px;
+  padding: 3px 4px;
+  border-radius: 4px;
   font-size: 12px;
   line-height: 17px;
   color: var(--vscode-foreground, #cccccc);
 }
-.oc-reply-task-item.status-in_progress {
-  background: color-mix(in srgb, #e2b93d 11%, transparent);
-  font-weight: 600;
-}
-.oc-reply-task-item.status-completed {
-  color: var(--vscode-descriptionForeground, #9d9d9d);
-}
-.oc-reply-task-item .codicon {
-  flex: none;
-  margin-top: 2px;
-  font-size: 13px !important;
-}
+.oc-reply-task-item.status-in_progress { background: color-mix(in srgb, #e2b93d 10%, transparent); }
+.oc-reply-task-item.status-completed { color: var(--vscode-descriptionForeground, #9d9d9d); }
+.oc-reply-task-item .codicon { flex: none; margin-top: 2px; font-size: 13px !important; }
 .oc-reply-task-item.status-completed .codicon { color: #3fb950; }
 .oc-reply-task-item.status-in_progress .codicon { color: #e2b93d; }
 .oc-reply-task-item.status-blocked .codicon { color: #e68214; }
@@ -827,7 +782,45 @@ var OC_REPLY_TASK_BAR_CSS = `
 .oc-reply-task-item-label {
   flex: 1 1 auto;
   min-width: 0;
+  overflow-wrap: anywhere;
   word-break: break-word;
+}
+/* 工具调用行：压缩行高和行间距 */
+.interactive-item-container .value .chat-tool-invocation-part.opencode-chat-card-tool {
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.interactive-item-container .value .opencode-chat-activity {
+  margin: 0 !important;
+}
+.interactive-item-container .value .opencode-chat-activity[open] {
+  margin: 2px 0 !important;
+}
+.interactive-item-container .value .opencode-chat-activity-header {
+  min-height: 22px;
+  padding: 2px 6px;
+  gap: 6px;
+  line-height: 18px;
+}
+.interactive-item-container .value .opencode-chat-activity-labels {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+.interactive-item-container .value .opencode-chat-activity-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.interactive-item-container .value .opencode-chat-activity-subtitle {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.interactive-item-container .value .opencode-chat-activity-body {
+  gap: 6px;
+  padding: 2px 8px 6px 30px;
+}
+.interactive-item-container > .value .chat-thinking-box.chat-used-context {
+  margin-bottom: 4px;
 }
 `;
 
@@ -1513,30 +1506,13 @@ var ChatListItemRenderer = class extends Disposable {
     templateData.elementDisposables.add(toDisposable(() => templateData.openCodeRunClockTimer.clear()));
   }
   syncOpenCodePinnedTaskBarOne(templateData) {
-    const slot = templateData?.openCodeReplyTaskSlot;
-    if (!slot || slot.classList.contains("hidden") || !slot.isConnected) return;
-    const card = slot.firstElementChild;
-    if (!card) return;
-    const listContainer = this.delegate?.container;
-    if (!listContainer || !listContainer.isConnected) {
-      card.style.transform = "";
+    // 任务条只放在这次回复的最上面，跟着回复一起滚动，不固定在窗口顶部。
+    const card = templateData?.openCodeReplyTaskSlot?.firstElementChild;
+    if (card) {
+      if (card.style.transform) card.style.transform = "";
       card.classList.remove("is-pinned");
-      return;
     }
-    const containerRect = listContainer.getBoundingClientRect();
-    const stickyEl = listContainer.parentElement?.querySelector?.(".chat-sticky-scroll-container");
-    const stickyBottom = stickyEl && stickyEl.offsetHeight > 0 ? stickyEl.getBoundingClientRect().bottom : containerRect.top;
-    const pinTop = Math.max(containerRect.top, stickyBottom) + 4;
-    const slotRect = slot.getBoundingClientRect();
-    const rowRect = templateData.rowContainer.getBoundingClientRect();
-    const maxOffset = Math.max(0, rowRect.bottom - slotRect.top - slotRect.height - 12);
-    const rawOffset = pinTop - slotRect.top;
-    const offset = rawOffset > 0.5 ? Math.min(rawOffset, maxOffset) : 0;
-    const transformVal = offset > 0.5 ? `translate3d(0, ${Math.round(offset)}px, 0)` : "";
-    if (card.style.transform !== transformVal) card.style.transform = transformVal;
-    const pinnedOrOpen = offset > 0.5 || card.classList.contains("expanded");
-    card.classList.toggle("is-pinned", offset > 0.5);
-    templateData.rowContainer?.classList?.toggle("oc-has-pinned-task", pinnedOrOpen);
+    templateData?.rowContainer?.classList?.remove("oc-has-pinned-task");
   }
   syncOpenCodePinnedTaskBars() {
     for (const tpl of this._ocActiveTaskTemplates) {
@@ -1582,12 +1558,13 @@ var ChatListItemRenderer = class extends Disposable {
     const isCurrentReply = lastResp === element || !element.isComplete;
     const sessKey = String(element.sessionResource?.toString?.() ?? element.sessionResource ?? "");
     const agentLabel = String(element.username || element.agent?.fullName || element.agent?.name || "").trim();
-    const task = isCurrentReply ? globalThis.__ocBridgeTasksForTurn?.(sessKey, element.requestId, agentLabel, isCurrentReply) : void 0;
+    // 任务完成后仍留在这次回复顶部：每条回复都查它自己的任务（含已保存的完成记录）。
+    const task = globalThis.__ocBridgeTasksForTurn?.(sessKey, element.requestId, agentLabel, isCurrentReply);
     const todos = Array.isArray(task?.todos) ? task.todos : [];
     const hasActiveTodo = todos.some((td) => td?.status === "in_progress" || td?.status === "blocked");
     const pendingQuestion = Array.isArray(task?.questions) ? task.questions.find((q) => q?.status === "pending") : void 0;
     const isAwaiting = Boolean(task?.state === "awaiting_user" || pendingQuestion);
-    const showBar = Boolean(isCurrentReply && task && todos.length > 0 && (!element.isComplete || task.state === "running" || isAwaiting || hasActiveTodo));
+    const showBar = Boolean(task && todos.length > 0);
     if (!showBar) {
       this.hideOpenCodeReplyTaskBar(templateData, true);
       return;
@@ -1596,9 +1573,10 @@ var ChatListItemRenderer = class extends Disposable {
     const doneCount = todos.filter((td) => td?.status === "completed").length;
     const totalCount = todos.length;
     const allDone = doneCount === totalCount && totalCount > 0 && !isAwaiting;
+    const isStopped = !allDone && !isAwaiting && element.isComplete && task.state !== "running" && !hasActiveTodo;
     const activeStep = todos.find((td) => td?.status === "in_progress") ?? todos.find((td) => td?.status === "blocked") ?? todos.find((td) => td?.status === "pending") ?? todos[todos.length - 1];
     const headline = isAwaiting && pendingQuestion?.question ? `\u7B49\u5F85\u56DE\u590D\uFF1A${pendingQuestion.question}` : String(activeStep?.title || task.title || "\u6B63\u5728\u6267\u884C\u4EFB\u52A1");
-    const renderKey = `${task.id}:${task.revision ?? 0}:${task.state}:${expanded ? 1 : 0}:${isAwaiting ? 1 : 0}:${headline}:${todos.map((t) => `${t.id}:${t.status}:${t.title}`).join("|")}`;
+    const renderKey = `${task.id}:${task.revision ?? 0}:${task.state}:${isStopped ? 1 : 0}:${expanded ? 1 : 0}:${isAwaiting ? 1 : 0}:${headline}:${todos.map((t) => `${t.id}:${t.status}:${t.title}`).join("|")}`;
     const wasHidden = slot.classList.contains("hidden");
     if (!wasHidden && slot.dataset.ocTaskRenderKey === renderKey) {
       this.syncOpenCodePinnedTaskBarOne(templateData);
@@ -1612,10 +1590,11 @@ var ChatListItemRenderer = class extends Disposable {
     card.classList.toggle("expanded", expanded);
     card.classList.toggle("is-awaiting", isAwaiting);
     card.classList.toggle("is-done", allDone);
+    card.classList.toggle("is-stopped", isStopped);
     const head = append(card, $55(".oc-reply-task-head", { role: "button", tabindex: "0", "aria-expanded": String(expanded) }));
-    const iconCls = isAwaiting ? "span.codicon.codicon-comment-discussion.oc-reply-task-icon" : allDone ? "span.codicon.codicon-pass-filled.oc-reply-task-icon" : "span.codicon.codicon-loading.codicon-modifier-spin.oc-reply-task-icon";
+    const iconCls = isAwaiting ? "span.codicon.codicon-comment-discussion.oc-reply-task-icon" : allDone ? "span.codicon.codicon-pass-filled.oc-reply-task-icon" : isStopped ? "span.codicon.codicon-circle-slash.oc-reply-task-icon" : "span.codicon.codicon-loading.codicon-modifier-spin.oc-reply-task-icon";
     append(head, $55(iconCls, { "aria-hidden": "true" }));
-    append(head, $55("span.oc-reply-task-tag", void 0, isAwaiting ? "\u5F85\u56DE\u590D" : allDone ? "\u5DF2\u5B8C\u6210" : "\u8FDB\u884C\u4E2D"));
+    append(head, $55("span.oc-reply-task-tag", void 0, isAwaiting ? "\u5F85\u56DE\u590D" : allDone ? "\u5DF2\u5B8C\u6210" : isStopped ? "\u5DF2\u505C\u6B62" : "\u8FDB\u884C\u4E2D"));
     const currentEl = append(head, $55("span.oc-reply-task-current", void 0, headline));
     currentEl.title = headline;
     const meter = append(head, $55(".oc-reply-task-meter"));
@@ -1643,6 +1622,7 @@ var ChatListItemRenderer = class extends Disposable {
       if (this._ocExpandedTaskIds.has(task.id)) this._ocExpandedTaskIds.delete(task.id);
       else this._ocExpandedTaskIds.add(task.id);
       this.updateOpenCodeReplyTaskBar(element, templateData);
+      this.fireItemHeightChange(templateData);
     };
     templateData.openCodeReplyTaskDisposables.add(addDisposableListener(head, EventType.CLICK, toggleExpand));
     templateData.openCodeReplyTaskDisposables.add(addDisposableListener(head, EventType.KEY_DOWN, (e) => {

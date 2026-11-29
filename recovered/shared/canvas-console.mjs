@@ -1334,7 +1334,7 @@ export class CanvasConsole {
         project: i.project && projects.some((p) => p.id === i.project) ? i.project : null, projectSource: i.projectSource,
         status, stuck, stuckReason, lastAt: i.lastAt, lastTool: i.lastTool, calls: i.calls,
         running: running.map((e) => ({ tool: e.tool, at: e.at })),
-        card: current ? { id: current.id, title: current.title, state: current.state, done: (current.todos || []).filter((t) => t.status === "completed").length, total: (current.todos || []).length } : null,
+        card: current ? { id: current.id, title: current.title, state: current.state, revision: current.revision ?? 0, done: (current.todos || []).filter((t) => t.status === "completed").length, total: (current.todos || []).length, todos: (current.todos || []).map((t) => ({ id: t.id, title: oneLine(t.title || t.id || "", 200), status: t.status || "pending" })), question: oneLine(((current.questions || []).find((q) => q.status === "pending") || {}).question || "", 200) } : null,
         questions: cards.flatMap((c) => (c.questions || []).filter((q) => q.status === "pending").map((q) => ({ id: "q:" + c.id + ":" + q.id, at: Date.parse(q.createdAt || "") || c.updatedAt || now, text: oneLine(q.question || q.text || "提问", 300), card: c.id }))),
         blocked: cards.filter((c) => c.state === "blocked").map((c) => ({ id: "b:" + c.id + ":" + c.revision, at: c.updatedAt || now, text: "任务卡受阻：" + oneLine(c.title, 200), card: c.id }))
       });
