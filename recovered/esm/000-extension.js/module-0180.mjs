@@ -13,6 +13,14 @@ var vscode18 = __toESM(require("vscode"));
 var MAX_PREVIEW_ITEMS = 12;
 
 function presentationKind(toolName) {
+  if (typeof toolName === "string" && toolName.startsWith("host:")) {
+    const bare = toolName.slice(5).toLowerCase();
+    if (bare === "bash" || bare === "sh" || bare === "terminal" || bare === "run_command") return "terminal";
+    if (bare.includes("search") || bare.includes("grep") || bare.includes("find")) return "search";
+    if (bare.includes("write") || bare.includes("edit") || bare.includes("patch")) return "edit";
+    if (bare.includes("read") || bare.includes("file")) return "files";
+    return "generic";
+  }
   switch (toolName) {
     case "find_files":
     case "read_files":
@@ -719,14 +727,20 @@ function ocDescribeToolCall(toolName, input) {
     if (typeof input === "string") {
       try { input = JSON.parse(input); } catch { input = { command: input }; }
     }
-    if (!input || typeof input !== "object") return void 0;
-    const name = String(toolName || "").toLowerCase();
+    const rawName = String(toolName || "");
+    const isHost = rawName.startsWith("host:");
+    const prefix = isHost ? "宿主 · " : "";
+    if (isHost && input && typeof input.__hostTitle === "string" && input.__hostTitle.trim()) {
+      return prefix + input.__hostTitle.trim();
+    }
+    if (!input || typeof input !== "object") return isHost ? prefix + rawName.slice(5) : void 0;
+    const name = (isHost ? rawName.slice(5) : rawName).toLowerCase();
     const cmd = input.command ?? input.cmd ?? input.script ?? input.commandLine;
     if (typeof cmd === "string" && cmd.trim()) {
       const s = ocDescJoin(ocDescribeCommand(cmd));
-      if (s) return s;
+      if (s) return prefix + s;
       const first = cmd.trim().split(/\r?\n/)[0];
-      return "运行 " + (first.length > 40 ? first.slice(0, 39) + "…" : first);
+      return prefix + "运行 " + (first.length > 40 ? first.slice(0, 39) + "…" : first);
     }
     const mode = String(input.mode ?? input.action ?? input.operation ?? "").toLowerCase();
     const p = ocDescShort(input.path ?? input.file ?? input.filePath ?? input.file_path ?? input.target ?? input.directory ?? input.dir ?? "");
@@ -740,19 +754,19 @@ function ocDescribeToolCall(toolName, input) {
     }
     if (verb === "搜索" || (!verb && typeof q === "string" && q)) {
       const qs = typeof q === "string" && q ? "“" + (q.length > 30 ? q.slice(0, 29) + "…" : q) + "”" : "";
-      return ["搜索", qs + (p ? "（" + p + "）" : "")].filter(Boolean).join(" ");
+      return prefix + ["搜索", qs + (p ? "（" + p + "）" : "")].filter(Boolean).join(" ");
     }
-    if (verb && p) return verb + " " + p;
+    if (verb && p) return prefix + verb + " " + p;
     const url = input.url ?? input.uri;
     if (typeof url === "string") {
       const h = /^https?:\/\/([^/?#]+)/i.exec(url);
-      if (h) return "请求 " + h[1];
+      if (h) return prefix + "请求 " + h[1];
     }
     if (name === "bridge_batch" && Array.isArray(input.calls) && input.calls.length) {
       const names = [...new Set(input.calls.map((c) => typeof c?.tool === "string" ? c.tool : "").filter(Boolean))];
       return `批量执行 ${input.calls.length} 项` + (names.length ? `（${names.slice(0, 3).join(" · ")}${names.length > 3 ? " 等" : ""}）` : "");
     }
-    return void 0;
+    return isHost ? prefix + name : void 0;
   } catch {
     return void 0;
   }
@@ -795,7 +809,7 @@ function createToolPresentation(invocation, output2, options) {
   } : baseRunning;
   // OpenCode: 命令和常见工具翻成一句短话（读 a.js · 搜索 “x” · git status），不再全是 Running/Ran 原命令
   const ocDesc = ocDescribeToolCall(invocation.toolName, invocation.args);
-  const ocUseDesc = !!ocDesc && (invocation.toolName === "run_command" || presentation.title === `${invocation.toolName} running` || /^(Ran|Running) /.test(presentation.title));
+  const ocUseDesc = !!ocDesc && (String(invocation.toolName || "").startsWith("host:") || invocation.toolName === "run_command" || presentation.title === `${invocation.toolName} running` || /^(Ran|Running) /.test(presentation.title));
   const ocTitle = ocUseDesc ? options.isComplete ? ocDesc : `${ocDesc}…` : presentation.title;
   const failedTitle = options.isError ? ocDesc ? `${ocDesc} · 失败` : OC_SUBAGENT_TOOL_TITLES[invocation.toolName] ? `${presentation.title} · 失败` : `${invocation.toolName} failed` : ocTitle;
   const failureCode = options.isError ? rawOutput.match(/\b(?:INVALID_ARGUMENT|INVALID_GLOB|PATH_OUTSIDE_WORKSPACE|FILE_NOT_FOUND|PERMISSION_DENIED|ABORTED|IO_ERROR)\b/)?.[0] : void 0;

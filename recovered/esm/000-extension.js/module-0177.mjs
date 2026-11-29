@@ -3327,6 +3327,40 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         isSteerRequested: () => chatContext?.yieldRequested === true,
         getChatTaskId: () => chatTaskBridge?.taskIdForOwner?.(chatTaskOwnerId) ?? chatTask?.id ?? "",
         getLastDutyThinking: () => ocDutyLastThinking,
+        getStreamedMidText: () => ocDutyMidText,
+        flushStream: () => {
+          if (ocDutyLiveEntry._paceTimer) {
+            clearTimeout(ocDutyLiveEntry._paceTimer);
+            ocDutyLiveEntry._paceTimer = null;
+          }
+          while (ocDutyLiveEntry._paceQueue?.length) {
+            const seg = ocDutyLiveEntry._paceQueue.shift();
+            if (token.isCancellationRequested) break;
+            if (seg.kind === "think") pushThinkingDelta(seg.s);
+            else if (seg.kind === "md") { closeOpenThinking(); stream.markdown(seg.s); }
+          }
+        },
+        _enqueuePaced: (kind, fullStr) => {
+          if (!fullStr || token.isCancellationRequested) return;
+          const q = ocDutyLiveEntry._paceQueue || (ocDutyLiveEntry._paceQueue = []);
+          const cps = Array.from(fullStr);
+          const step = Math.max(12, Math.min(36, Math.ceil(cps.length / 18)));
+          for (let i = 0; i < cps.length; i += step) {
+            q.push({ kind, s: cps.slice(i, i + step).join("") });
+          }
+          const pump = () => {
+            ocDutyLiveEntry._paceTimer = null;
+            if (!q.length || token.isCancellationRequested) return;
+            const seg = q.shift();
+            if (seg.kind === "think") pushThinkingDelta(seg.s);
+            else if (seg.kind === "md") { closeOpenThinking(); stream.markdown(seg.s); }
+            if (q.length) {
+              ocDutyLiveEntry._paceTimer = setTimeout(pump, 14);
+              ocDutyLiveEntry._paceTimer.unref?.();
+            }
+          };
+          if (!ocDutyLiveEntry._paceTimer) pump();
+        },
         onThinking: (thText) => {
           const t = String(thText || "").trim();
           if (!t || token.isCancellationRequested) return;
@@ -3342,14 +3376,14 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
             delta = suffix + "\n";
           }
           ocDutyLastThinking = t;
-          pushThinkingDelta(delta);
+          ocDutyStreamAccum += delta;
+          ocDutyLiveEntry._enqueuePaced("think", delta);
         },
         onProgressText: (midText) => {
           const t = String(midText || "").trim();
           if (!t || token.isCancellationRequested) return;
           if (t === ocDutyLastProgress) return;
           ocGroupOutputStarted = true;
-          closeOpenThinking();
           let chunkMd = t + "\n\n";
           if (ocDutyLastProgress && t.startsWith(ocDutyLastProgress)) {
             const suffix = t.slice(ocDutyLastProgress.length).replace(/^\r?\n+/, "");
@@ -3361,10 +3395,42 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           }
           ocDutyLastProgress = t;
           ocDutyMidText += chunkMd;
-          stream.markdown(chunkMd);
+          ocDutyLiveEntry._enqueuePaced("md", chunkMd);
+        },
+        onHostTools: (hostTools) => {
+          if (token.isCancellationRequested || !Array.isArray(hostTools)) return;
+          ocDutyLiveEntry.flushStream();
+          ocGroupOutputStarted = true;
+          closeOpenThinking();
+          let seq = ocDutyLiveEntry._hostSeq || 0;
+          for (const ht of hostTools) {
+            if (!ht || typeof ht.name !== "string" || !ht.name.trim()) continue;
+            const bare = ht.name.trim().replace(/^host:/i, "");
+            const hName = "host:" + bare;
+            const cid = String(ht.id || ("duty-host-" + (++seq)));
+            const baseArgs = ht.args && typeof ht.args === "object" && !Array.isArray(ht.args) ? { ...ht.args } : (typeof ht.input === "string" && ht.input ? { command: ht.input } : {});
+            if (typeof ht.title === "string" && ht.title.trim()) baseArgs.__hostTitle = ht.title.trim();
+            const phase = String(ht.phase || "done").toLowerCase();
+            if (phase === "start") {
+              pushNativeToolCard(stream, { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } }, toolInputs, useOpenCodeStyle, folder?.uri);
+            } else if (phase === "output") {
+              pushNativeToolCard(stream, { type: "tool_output_delta", data: { id: cid, name: hName, text: String(ht.output || "") } }, toolInputs, useOpenCodeStyle, folder?.uri);
+            } else {
+              if (!toolInputs.has(cid)) {
+                pushNativeToolCard(stream, { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } }, toolInputs, useOpenCodeStyle, folder?.uri);
+              }
+              const outTxt = typeof ht.output === "string" ? ht.output : "";
+              const fmtOut = (bare === "bash" || bare === "sh" || bare === "terminal") && outTxt && !outTxt.includes("--- OUTPUT BEGIN ---")
+                ? `status: ${ht.is_error ? "failed" : "completed"}\nexit_code: ${ht.is_error ? 1 : 0}\n--- OUTPUT BEGIN ---\n${outTxt}\n--- OUTPUT END ---`
+                : outTxt;
+              pushNativeToolCard(stream, { type: "tool_result", data: { id: cid, call_id: cid, name: hName, arguments: JSON.stringify(baseArgs), raw_input: baseArgs, text: fmtOut, output: fmtOut, isError: Boolean(ht.is_error), is_error: Boolean(ht.is_error), duration_ms: typeof ht.duration_ms === "number" ? ht.duration_ms : void 0 } }, toolInputs, useOpenCodeStyle, folder?.uri);
+            }
+          }
+          ocDutyLiveEntry._hostSeq = seq;
         },
         onToolStart: (callId, toolName, toolArgs) => {
           if (token.isCancellationRequested) return;
+          ocDutyLiveEntry.flushStream();
           ocGroupOutputStarted = true;
           closeOpenThinking();
           const safeArgs = toolArgs && typeof toolArgs === "object" && !Array.isArray(toolArgs) ? toolArgs : {};
@@ -3381,6 +3447,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         },
         onToolEnd: (callId, toolName, toolArgs, outStr, isErr, durationMs) => {
           if (token.isCancellationRequested) return;
+          ocDutyLiveEntry.flushStream();
           closeOpenThinking();
           const safeArgs = toolArgs && typeof toolArgs === "object" && !Array.isArray(toolArgs) ? toolArgs : {};
           const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();

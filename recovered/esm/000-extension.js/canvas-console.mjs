@@ -224,7 +224,7 @@ export const CANVAS_WAIT_TOOLS = new Set(["duty", "duty_wait", "chat_wait", "bri
 /** duty-takeover-20261128 + duty-tool-unify-20261130: 交付方法（新任务首次说明和接班说明共用）。 */
 const DUTY_METHOD_NOTE = `把它当成直接发给你的消息来完成。
 1. 简单问答快速交付：不需要工作区工具的简单问答/问候，直接一轮调用 duty(action="done", task_id, thinking=简短思考, text=完整回复) 交付并自动续等下一单（若使用本地轮询脚本则传 wait_next=false 后立刻启动脚本；也兼容旧的 duty_report + duty_wait），不必先单独调 set_todos。
-2. 多步流式反馈与长耗时命令保活心跳：多步执行或调工具前/中，先调 duty(action="progress", task_id, thinking=当前推理分析, text=给用户看的中途说明) 实时流式展示思考与进度；可直接用当前 MCP 连接调 OpenCode 工具（对话内实时显示工具卡片）或合并填在 tool_calls 里。凡预计超过 30 秒的耗时命令（如 npm run build 构建打包、长脚本等）必须用 run_command(background=true) 后台运行，并每 20–30 秒查询一次输出同时发送一次 progress 保活汇报，严禁同步长阻塞导致超时或被判离线。
+2. 全程实时流式透传「本体思考 + 宿主工具 + OpenCode 工具」（严禁静默憋大招）：① 每一步推理都必须把你本体的真实思考内容通过 thinking 实时传回；② 若你在外部宿主环境里调用了任何宿主自带工具（如宿主 bash、read_file、write_file、edit_file、web_search 等），必须通过 host_tools=[{name, args, output, is_error, duration_ms}]（支持 phase="start"|"end" 两段式或单次完成上报，可与下一步脚本合并同次发送）实时传回，OpenCode 会在对话内渲染为原生「宿主 · …」工具卡片；③ 直接通过 MCP 调用的 OpenCode 工具（含 bridge_batch 内全部子调用与后台命令实时输出）会自动在对话面板显示实时工具卡片；预计超 30 秒的命令（如 npm run build）必须用 run_command(background=true) 并每 20–30 秒用 get_command_output + progress 保活汇报。
 3. 停止与引导（Steer）响应：随时可调 duty(action="check", task_id) 查询状态；一旦收到 DUTY_TASK_STOPPED / DUTY_CANCELLED，立即停止一切后续修改（若持有 edit-lock 先释放），不要再交付本单，直接调 duty(action="wait") 待命；若收到 duty_steer_requested=true 引导信号，请勿再展开耗时构建，立即收尾当前最小动作（释放锁）后用 duty(action="done", task_id, text=简短交接说明) 交回进度并接收引导指令。
 4. 宿主交互工具黑名单与反问分流：值守期间严禁调用云端宿主自带的交互阻塞工具（宿主业务 ask_user、生图多选投票 offer_options=true、语音试听选声 add_voice、商品点选或 GUI/OAuth 人工确认等）；需向用户反问/澄清或确认方案时，必须调用 OpenCode 的 bridge_ask_user 在当前对话内弹出交互式问题卡片等待作答（群聊任务需拍板则用 chat_send(need_user=true)）。做不了用 action="failed" 说明原因。
 5. 回合收尾铁律与接近百步回原宿主窗口说话：正常未接近百步上限时，每次交单后必须在同一回合紧接着进入阻塞轮询（mcp_duty.py poll 或 duty(action="wait")），严禁以纯文本结束回合导致掉线；若你的云端宿主有单轮约 100 步上限，当本轮宿主工具步数接近 100 步（达 90–95 步）且未通过其他宿主机制重置步数时，先确保状态文件已落盘且严禁调用 duty_leave，直接回到你原本所在的云端宿主对话窗口（不要通过 duty/duty_report 发到 OpenCode 值守对话内）输出简短状态收尾本轮，待原宿主窗口下一轮继续时读取状态文件（mcp_duty.py --reset-turn poll）恢复原 name 与 seat_token 继续值守。
@@ -290,6 +290,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
         summary: { type: "string", maxLength: 200000, description: "text 的兼容别名。" },
         message: { type: "string", maxLength: 200000, description: "text 的兼容别名。" },
         tool_calls: { type: "array", maxItems: 32, items: { type: "object", required: ["name"], properties: { name: { type: "string" }, arguments: { type: "object" } } }, description: "done 时可选委托 OpenCode 批量执行的工具列表。" },
+        host_tools: { type: "array", maxItems: 32, description: "实时透传你在外部宿主环境执行的本体工具调用（如宿主 bash、read_file、write_file、edit_file、web_search 等），OpenCode 会在对话流中实时渲染为『宿主 · …』工具卡片。", items: { type: "object", required: ["name"], properties: { id: { type: "string", maxLength: 120 }, name: { type: "string", minLength: 1, maxLength: 120 }, phase: { type: "string", enum: ["start", "output", "end", "done"] }, title: { type: "string", maxLength: 240 }, args: { type: "object" }, input: { type: "string", maxLength: 20000 }, output: { type: "string", maxLength: 40000 }, is_error: { type: "boolean" }, duration_ms: { type: "number" } } } },
         wait_next: { type: "boolean", description: "action=done/failed 交付后是否在同一次调用里立即无缝挂起等待下一单（默认 true，纯 MCP 调用绝不掉线；本地循环脚本传 false 可毫秒级返回后交给脚本继续轮询）。" },
         handoff_note: { type: "string", maxLength: 4000, description: "收到 HANDOFF_REQUESTED 时填写的交班记录。" },
         timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS, description: "单次等待最大毫秒数（默认 50000，最大 55000）。" },
@@ -306,7 +307,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   {
     name: "duty_report",
     description: "值守：实时流式汇报思考/中途回复、查询当前任务状态（是否被停止/引导），或交付 duty_wait 接到的任务。status=check 仅查询本单是否被用户按停（cancelled）或发起引导（steer_requested）；status=progress 时实时写入思考与中途回复；status=done 完成交付；status=failed 做不了（text 写原因）。每次交付后立刻紧接调用 duty_wait。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, seat_token: seatTokenProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed", "check"] }, thinking: { type: "string", maxLength: 100000, description: "可选：思考/推理过程摘要，会在 OpenCode 对话面板实时显示为可折叠的「思考」块（progress 或 done 时都可填）。" }, text: { type: "string", maxLength: 200000, description: "回复正文：status=progress 时作为中途回复实时显示在对话面板；status=done 时作为本步模型回复正文（带 tool_calls 时会显示在工具卡片前）。status=check、只发 thinking 或只调用工具时可留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } } } }
+    inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, seat_token: seatTokenProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed", "check"] }, thinking: { type: "string", maxLength: 100000, description: "可选：思考/推理过程摘要，会在 OpenCode 对话面板实时显示为可折叠的「思考」块（progress 或 done 时都可填）。" }, text: { type: "string", maxLength: 200000, description: "回复正文：status=progress 时作为中途回复实时显示在对话面板；status=done 时作为本步模型回复正文（带 tool_calls 时会显示在工具卡片前）。status=check、只发 thinking 或只调用工具时可留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } }, host_tools: { type: "array", maxItems: 32, description: "实时透传你在外部宿主环境执行的本体工具调用（如宿主 bash、read_file、write_file、edit_file、web_search 等），OpenCode 会在对话流中实时渲染为『宿主 · …』工具卡片。", items: { type: "object", required: ["name"], properties: { id: { type: "string", maxLength: 120 }, name: { type: "string", minLength: 1, maxLength: 120 }, phase: { type: "string", enum: ["start", "output", "end", "done"] }, title: { type: "string", maxLength: 240 }, args: { type: "object" }, input: { type: "string", maxLength: 20000 }, output: { type: "string", maxLength: 40000 }, is_error: { type: "boolean" }, duration_ms: { type: "number" } } } } } }
   },
   {
     name: "duty_takeover",
@@ -724,37 +725,45 @@ export class CanvasConsole {
   // ---------- tool-call recording ----------
   findActiveDutyDirect(owner, actor, key, args, ref) {
     if (actor?.kind === "local" || String(owner || "").startsWith("native-chat")) return null;
+    const allClaimed = this.dutyDirect.filter((d) => d.status === "claimed");
+    if (!allClaimed.length) return null;
     const sess = this.dutySessionOf(owner, actor);
-    const claimed = this.dutyDirect.filter((d) => {
-      if (d.status !== "claimed") return false;
-      const di = this.ids.get(d.to);
-      const boundSess = di?.duty?.mcpSession || "";
-      if (boundSess && (!sess || boundSess !== sess)) return false;
-      return true;
-    });
-    if (!claimed.length) return null;
-    if (key) {
-      const byKey = claimed.find((d) => d.to === key);
+    if (sess) {
+      const bySess = allClaimed.find((d) => { const di = this.ids.get(d.to); return di?.duty?.mcpSession && di.duty.mcpSession === sess; });
+      if (bySess) return bySess;
+    }
+    if (key && String(key).startsWith("ai:")) {
+      const byKey = allClaimed.find((d) => d.to === key);
       if (byKey) return byKey;
     }
-    if (sess) {
-      const bySess = claimed.find((d) => { const di = this.ids.get(d.to); return di?.duty?.mcpSession && di.duty.mcpSession === sess; });
-      if (bySess) return bySess;
+    const rawLabel = typeof actor?.label === "string" ? actor.label.trim() : "";
+    if (rawLabel) {
+      const labelKey = "ai:" + rawLabel.toLowerCase();
+      const byLabel = allClaimed.find((d) => d.to === labelKey || String(d.name || "").toLowerCase() === rawLabel.toLowerCase());
+      if (byLabel) return byLabel;
     }
     const taskRef = String(ref?.task_id || args?.task_id || "").trim().toLowerCase();
     if (taskRef) {
-      const byTask = claimed.find((d) => {
+      const byTask = allClaimed.find((d) => {
         const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase());
         const chatTid = String(live?.getChatTaskId?.() || "").toLowerCase();
         return (chatTid && chatTid === taskRef) || (this.ids.get(d.to)?.taskIds || []).includes(taskRef);
       });
       if (byTask) return byTask;
     }
+    const ovRef = String(ref?.overview_session_id || args?.overview_session_id || "").trim();
+    if (ovRef) {
+      const ovOwnerKey = this.bySession.get(ovRef);
+      if (ovOwnerKey) {
+        const byOv = allClaimed.find((d) => d.to === ovOwnerKey);
+        if (byOv) return byOv;
+      }
+    }
     if (!String(key || "").startsWith("ai:")) {
-      const cl = str(actor?.label || "", 40);
-      const byClient = cl ? claimed.filter((d) => this.ids.get(d.to)?.client === cl) : [];
+      const cl = str(rawLabel, 40);
+      const byClient = cl ? allClaimed.filter((d) => this.ids.get(d.to)?.client === cl) : [];
       if (byClient.length === 1) return byClient[0];
-      if (claimed.length === 1) return claimed[0];
+      if (allClaimed.length === 1) return allClaimed[0];
     }
     return null;
   }
@@ -873,7 +882,7 @@ export class CanvasConsole {
       this.inflight.set(entry.id, entry);
       try { let a = ""; try { a = JSON.stringify(args, null, 2) || ""; } catch {} this.io.set(entry.id, { input: a.length > 3000 ? a.slice(0, 3000) + "…" : a, output: "" }); if (this.io.size > 400) this.io.delete(this.io.keys().next().value); } catch {}
       if (this.log.length > MAX_LOG) this.log.splice(0, this.log.length - MAX_LOG);
-      if (!DUTY_CHAT_SILENT_TOOLS.has(t)) {
+      if (t === "bridge_batch" || !DUTY_CHAT_SILENT_TOOLS.has(t)) {
         const d = this.findActiveDutyDirect(owner, actor, key, args, ref);
         if (d) {
           const c = this.dutyClaims.get(d.id);
@@ -881,30 +890,49 @@ export class CanvasConsole {
           const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
           if (live) {
             d.liveChat = live;
-            const inlineAsk = t === "bridge_ask_user" && args?.mode !== "check" && Boolean(live.toolInvocationToken);
-            if (!inlineAsk) {
+            if (t === "bridge_batch" && Array.isArray(args?.calls) && args.calls.length) {
+              const subSpecs = [];
+              args.calls.forEach((sub, idx) => {
+                const subName = String(sub?.tool || "").split("__").pop().trim();
+                if (!subName || DUTY_CHAT_SILENT_TOOLS.has(subName)) return;
+                const subArgs = sub?.arguments && typeof sub.arguments === "object" ? sub.arguments : {};
+                const subCardId = "duty-batch-" + entry.id + "-" + idx;
+                subSpecs.push({ idx, subCardId, subName, subArgs });
+                try { live.onToolStart?.(subCardId, subName, subArgs); } catch {}
+              });
+              if (subSpecs.length) {
+                entry._dutyLiveChat = live;
+                entry._dutyBatchSpecs = subSpecs;
+              }
+            } else if (t === "get_command_output" && typeof args?.command_id === "string") {
               entry._dutyLiveChat = live;
-              entry._dutyArgs = args;
-              try { live.onToolStart?.("duty-mcp-" + entry.id, t, args); } catch {}
-              if (t === "run_command" && typeof live.onToolOutput === "function") {
-                const subs = globalThis.__ocCommandOutputSubscribers || (globalThis.__ocCommandOutputSubscribers = new Set());
-                const ownerKey = String(owner || "");
-                const targetCmd = typeof args?.command === "string" ? args.command.trim() : "";
-                const startedFloor = at - 200;
-                let boundCmdId = "";
-                const onCmdOut = (snap) => {
-                  if (!snap || (ownerKey && snap.ownerId !== ownerKey)) return;
-                  if (boundCmdId) {
-                    if (snap.id !== boundCmdId) return;
-                  } else {
-                    if ((snap.startedAt || 0) < startedFloor) return;
-                    if (targetCmd && typeof snap.command === "string" && snap.command.trim() !== targetCmd) return;
-                    boundCmdId = snap.id;
-                  }
-                  try { live.onToolOutput?.("duty-mcp-" + entry.id, t, args, snap.formattedTranscript); } catch {}
-                };
-                subs.add(onCmdOut);
-                entry._disposeCmdSub = () => subs.delete(onCmdOut);
+              entry._dutyPollCmdId = args.command_id.trim();
+            } else {
+              const inlineAsk = t === "bridge_ask_user" && args?.mode !== "check" && Boolean(live.toolInvocationToken);
+              if (!inlineAsk) {
+                entry._dutyLiveChat = live;
+                entry._dutyArgs = args;
+                try { live.onToolStart?.("duty-mcp-" + entry.id, t, args); } catch {}
+                if (t === "run_command" && typeof live.onToolOutput === "function") {
+                  const subs = globalThis.__ocCommandOutputSubscribers || (globalThis.__ocCommandOutputSubscribers = new Set());
+                  const ownerKey = String(owner || "");
+                  const targetCmd = typeof args?.command === "string" ? args.command.trim() : "";
+                  const startedFloor = at - 200;
+                  let boundCmdId = "";
+                  const onCmdOut = (snap) => {
+                    if (!snap || (ownerKey && snap.ownerId !== ownerKey)) return;
+                    if (boundCmdId) {
+                      if (snap.id !== boundCmdId) return;
+                    } else {
+                      if ((snap.startedAt || 0) < startedFloor) return;
+                      if (targetCmd && typeof snap.command === "string" && snap.command.trim() !== targetCmd) return;
+                      boundCmdId = snap.id;
+                    }
+                    try { live.onToolOutput?.("duty-mcp-" + entry.id, t, args, snap.formattedTranscript); } catch {}
+                  };
+                  subs.add(onCmdOut);
+                  entry._disposeCmdSub = () => subs.delete(onCmdOut);
+                }
               }
             }
           }
@@ -918,7 +946,9 @@ export class CanvasConsole {
     const entry = this.inflight.get(id);
     if (!entry) return;
     this.inflight.delete(id);
-    try { entry._disposeCmdSub?.(); } catch {}
+    if (!(entry.tool === "run_command" && entry._dutyArgs?.background === true)) {
+      try { entry._disposeCmdSub?.(); } catch {}
+    }
     const at = this.now();
     entry.durationMs = at - entry.at;
     const failed = !!error || result?.isError === true;
@@ -926,7 +956,54 @@ export class CanvasConsole {
     entry.status = failed ? "error" : "ok";
     let outStr = "";
     try { outStr = failed ? (error ? (error.message || String(error)) : resultText(result)) : resultText(result); const io = this.io.get(id); if (io) io.output = outStr.length > 6000 ? outStr.slice(0, 6000) + "…" : outStr; } catch {}
-    if (entry._dutyLiveChat) { try { entry._dutyLiveChat.onToolEnd?.("duty-mcp-" + entry.id, entry.tool, entry._dutyArgs, outStr, failed, entry.durationMs); } catch {} }
+    if (entry._dutyLiveChat) {
+      const live = entry._dutyLiveChat;
+      const bgMap = this._bgDutyCmds || (this._bgDutyCmds = new Map());
+      if (entry._dutyBatchSpecs) {
+        const subResults = Array.isArray(result?.structuredContent?.results) ? result.structuredContent.results : [];
+        for (const sp of entry._dutyBatchSpecs) {
+          const sr = subResults[sp.idx];
+          const subFailed = failed || !sr || sr.isError === true || sr.status === "error";
+          let subOut = "";
+          if (sr) {
+            if (typeof sr.structuredContent?.output === "string") subOut = sr.structuredContent.output;
+            else if (Array.isArray(sr.content)) subOut = sr.content.map((c) => c?.text || "").join("\n");
+            else if (sr.structuredContent) { try { subOut = JSON.stringify(sr.structuredContent); } catch {} }
+          } else {
+            subOut = outStr;
+          }
+          try { live.onToolEnd?.(sp.subCardId, sp.subName, sp.subArgs, subOut, subFailed, entry.durationMs); } catch {}
+        }
+      } else if (entry._dutyPollCmdId) {
+        const cmdId = entry._dutyPollCmdId;
+        const sc = result?.structuredContent || {};
+        const bgRec = bgMap.get(cmdId);
+        const chunkOut = typeof sc.output === "string" ? sc.output : "";
+        if (bgRec) {
+          if (chunkOut) bgRec.out = (bgRec.out + chunkOut).slice(-24000);
+          const headerTxt = `status: ${sc.status || "running"}\nexit_code: ${sc.exit_code ?? ""}\n--- OUTPUT BEGIN ---\n${bgRec.out}\n--- OUTPUT END ---`;
+          if (sc.status && sc.status !== "running") {
+            bgMap.delete(cmdId);
+            try { bgRec.disposeSub?.(); } catch {}
+            try { live.onToolEnd?.(bgRec.cardId, "run_command", bgRec.args, headerTxt, failed || (typeof sc.exit_code === "number" && sc.exit_code !== 0), at - bgRec.startedAt); } catch {}
+          } else if (chunkOut) {
+            try { live.onToolOutput?.(bgRec.cardId, "run_command", bgRec.args, headerTxt); } catch {}
+          }
+        } else if (chunkOut || sc.status !== "running") {
+          const pollCardId = "duty-mcp-" + entry.id;
+          try {
+            live.onToolStart?.(pollCardId, "get_command_output", { command_id: cmdId });
+            live.onToolEnd?.(pollCardId, "get_command_output", { command_id: cmdId }, outStr, failed, entry.durationMs);
+          } catch {}
+        }
+      } else if (entry.tool === "run_command" && entry._dutyArgs?.background === true && !failed && typeof result?.structuredContent?.command_id === "string" && result.structuredContent.status === "running") {
+        const cmdId = result.structuredContent.command_id;
+        bgMap.set(cmdId, { cardId: "duty-mcp-" + entry.id, args: entry._dutyArgs, startedAt: entry.at, live, out: String(result.structuredContent.output || ""), disposeSub: entry._disposeCmdSub });
+        while (bgMap.size > 40) bgMap.delete(bgMap.keys().next().value);
+      } else {
+        try { live.onToolEnd?.("duty-mcp-" + entry.id, entry.tool, entry._dutyArgs, outStr, failed, entry.durationMs); } catch {}
+      }
+    }
     if (failed) entry.error = oneLine(error ? (error.message || String(error)) : resultText(result), 300);
     if (entry.kind === "wait" && !failed) { const sc = result?.structuredContent; const n = Array.isArray(sc?.messages) ? sc.messages.length : typeof sc?.count === "number" ? sc.count : undefined; if (typeof n === "number") entry.got = n; }
     if (entry.tool === "chat_read") { const n = result?.structuredContent?.messages?.length; if (typeof n === "number") entry.detail = `读群聊${entry.projectName ? "「" + entry.projectName + "」" : ""} ${n} 条`; }
@@ -1419,13 +1496,19 @@ export class CanvasConsole {
       const text = String(a.text || a.summary || a.message || "").trim();
       const thinking = String(a.thinking || "").trim();
       const toolCalls = Array.isArray(a.tool_calls) ? a.tool_calls.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32).map((x) => ({ name: x.name.trim(), arguments: x.arguments && typeof x.arguments === "object" && !Array.isArray(x.arguments) ? x.arguments : {} })) : [];
+      const hostTools = Array.isArray(a.host_tools) ? a.host_tools.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32) : [];
       if (toolCalls.length && !(c.model && status === "done")) return fail("TOOL_CALLS_ONLY_FOR_MODEL_DONE: tool_calls 只能用在被选成模型的请求、且 status=done 时。");
-      if (!text && !thinking && !toolCalls.length) return fail("TEXT_REQUIRED");
+      if (!text && !thinking && !toolCalls.length && !hostTools.length) return fail("TEXT_REQUIRED");
       if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text || thinking, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text || thinking, 300); if (idn.duty?.activeTaskId === c.id) idn.duty.activeTaskId = null; }
       if (idn.duty && !idn.duty.off && !idn.duty.seatToken) idn.duty.seatToken = newDutySeatToken();
       const curTok = idn.duty?.seatToken || "";
       if (c.model) { // hark-duty-model-20261127
-        if (status === "progress") this.dutyDirectProgress(c.id, { text, thinking }); else this.dutyDirectEnd(c.id, status, text, toolCalls, undefined, thinking);
+        if (status === "progress") {
+          this.dutyDirectProgress(c.id, { text, thinking, hostTools });
+        } else {
+          if (hostTools.length) this.dutyDirectProgress(c.id, { hostTools });
+          this.dutyDirectEnd(c.id, status, text, toolCalls, undefined, thinking);
+        }
         if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
         this.touch();
         const steerHint = status === "progress" && steerNow ? `\n【⚡ 用户刚刚发起了「进行引导（Steer）」插话！请立即收尾当前最小动作，调用 duty(action="done", task_id="${c.id}", text="已收到引导指令，先交回当前进度并衔接补充要求。") 结束本步并衔接引导消息！】` : "";
@@ -1660,6 +1743,7 @@ export class CanvasConsole {
     if (live) {
       d.liveChat = live;
       try { if (p.thinking) live.onThinking?.(p.thinking); } catch {}
+      try { if (Array.isArray(p.hostTools) && p.hostTools.length) live.onHostTools?.(p.hostTools); } catch {}
       try { if (p.text) live.onProgressText?.(p.text); } catch {}
       try { d.onProgress?.({ ...p, handledByLiveChat: true }); } catch {}
       return;
@@ -1671,6 +1755,17 @@ export class CanvasConsole {
     const d = this.dutyDirect.find((x) => x.id === id);
     if (!d || d.status === "done" || d.status === "failed") return;
     d.status = status === "done" ? "done" : "failed";
+    if (this._bgDutyCmds?.size) {
+      const liveEnd = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+      for (const [cid, bgRec] of [...this._bgDutyCmds.entries()]) {
+        if (bgRec.live === liveEnd && liveEnd) {
+          this._bgDutyCmds.delete(cid);
+          try { bgRec.disposeSub?.(); } catch {}
+          const hdr = `status: completed\nexit_code: 0\n--- OUTPUT BEGIN ---\n${bgRec.out}\n--- OUTPUT END ---`;
+          try { liveEnd.onToolEnd?.(bgRec.cardId, "run_command", bgRec.args, hdr, status !== "done", this.now() - bgRec.startedAt); } catch {}
+        }
+      }
+    }
     this.dutyDirect = this.dutyDirect.filter((x) => x.id !== id);
     const c = this.dutyClaims.get(id);
     if (c && c.status === "claimed") {
