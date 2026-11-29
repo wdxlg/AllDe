@@ -1274,7 +1274,7 @@ if(d.type==="saved"){$("form").classList.add("hidden");toast("已保存");}
 if(d.type==="models")pModelsFetched(d.models,d);
 if(d.type==="detected")ocImpShow(d);if(d.type==="importModels")ocImpModels(d);if(d.type==="importDone")ocImpDone(d);if(d.type==="toast")toast(d.text);});
 /* duty-takeover-20261128: 正在值守的模型，可以接班 */
-function renderDuty(){const d=Array.isArray(state.duty)?state.duty:[];$("dutyWrap").classList.toggle("hidden",!d.length);$("duty").innerHTML=d.map(m=>'<div class="card"><div class="row"><span class="name">'+esc(m.name)+'</span><span class="muted grow">'+(m.away?"值守 AI · 断线等待中":"值守 AI · 值守中")+'</span><button data-duty="'+esc(m.name)+'" title="复制接班提示，发给新的 AI 后由它接替这个值守座位（名字、模型、排队请求、没做完的单）">接班</button></div></div>').join("");for(const b of $("duty").querySelectorAll("button[data-duty]"))b.onclick=()=>vs.postMessage({type:"dutyHandoff",name:b.dataset.duty});}
+function renderDuty(){const d=Array.isArray(state.duty)?state.duty:[];$("dutyWrap").classList.toggle("hidden",!d.length);$("duty").innerHTML=d.map(m=>'<div class="card"><div class="row"><span class="name">'+esc(m.name)+'</span><span class="muted grow">'+(m.away?"值守 AI · 断线等待中":"值守 AI · 值守中")+'</span><button data-duty="'+esc(m.name)+'" title="复制接班提示，发给新的 AI 后由它接替这个值守座位（名字、模型、排队请求、没做完的单）">接班</button><button data-stop="'+esc(m.name)+'" title="断开这个值守 AI：会先弹窗确认，同意后直接下岗">断开</button></div></div>').join("");for(const b of $("duty").querySelectorAll("button[data-duty]"))b.onclick=()=>vs.postMessage({type:"dutyHandoff",name:b.dataset.duty});for(const b of $("duty").querySelectorAll("button[data-stop]"))b.onclick=()=>vs.postMessage({type:"dutyStop",name:b.dataset.stop});}
 ${OC_PROV_JS}
 ${OC_IMPORT_JS}
 ${OC_GROUP_JS}
@@ -1305,6 +1305,7 @@ async function manageOpenCodeProviders(context, onChanged) {
         return push();
       }
       if (msg.type === "dutyHandoff") { await vscode10.commands.executeCommand("opencode.duty.handoff", String(msg.name || "")); return; } // duty-takeover-20261128
+      if (msg.type === "dutyStop") { const stopped = await vscode10.commands.executeCommand("opencode.duty.stop", String(msg.name || "")); if (stopped) return push(); return; } // duty-stop-20261130
       if (msg.type === "groupSave") {
         const group = ocCleanModelGroup(msg.group);
         const list = ocLoadModelGroupsUi(context);

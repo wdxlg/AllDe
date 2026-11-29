@@ -395,6 +395,8 @@ export function registerAutomationWorkbench(context,bridge,output){
   globalThis.__ocRunGraphMembers=()=>{const pid=selected.collaboration;if(!pid)return [];let v;try{v=teamLoad(pid);}catch{return [];}const live=globalThis.__ocTeamLive,chat=Array.isArray(v.chat)?v.chat:[];
     return teamMembers(pid).map(m=>{const mine=chat.filter(x=>x.from===m.id),last=mine.at(-1);return {key:'member:'+m.id,title:m.name||m.id,client:'成员 · '+(typeof m.model==='string'&&m.model?m.model:'API 模型'),running:!!live?.has?.(m.id),at:last?Date.parse(last.time)||0:0,count:mine.length};}).filter(x=>x.count||x.running);};
   // duty-takeover-20261128: 模型配置页（语言模型管理）里的值守模型「接班」走这个命令
+  // duty-stop-20261130: 模型提供商页「断开」值守（弹窗确认在页面所在的扩展端做）
+  try{context.subscriptions.push(vscode.commands.registerCommand('opencode.duty.stop',async name=>{const n=String(name||'').trim();if(!n)return false;const ok=await vscode.window.showWarningMessage(`断开值守「${n}」？它手上没做完的单和排队的请求会退回给请求方，原来的 AI 会收到停止通知。`,{modal:true},'断开');if(ok!=='断开')return false;try{const r=canvasConsole.dutyStop('ai:'+n.toLowerCase());vscode.window.showInformationMessage(`已断开值守「${r.name}」。`);return true;}catch(e){vscode.window.showWarningMessage(String(e?.message||e));return false;}}));}catch{}
   try{context.subscriptions.push(vscode.commands.registerCommand('opencode.duty.handoff',async name=>{const n=String(name||'').trim();if(!n)return;return canvasAction('dutyHandoff',{ai:'ai:'+n.toLowerCase()});}));}catch{}
   async function canvasAction(action,input){
     switch(action){
