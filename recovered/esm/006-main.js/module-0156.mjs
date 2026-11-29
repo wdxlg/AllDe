@@ -1137,14 +1137,18 @@ Content-Type: ${contentType}\r
         if (options.dedupeKey && this.activeToastDedupeKeys.has(options.dedupeKey)) {
           return { supported: true, suppressed: true, clicked: false };
         }
+        // hark-toast-buttons-20261129: native toast buttons. Electron 44.2.0 supports `actions` (type "button") and the 'action' event on Windows,
+        // so no toastXml override is used (a toastXml would supersede these properties). Windows renders at most 5 buttons.
+        const ocActions = Array.isArray(options.actions) ? options.actions.filter((action) => typeof action === "string" && action.trim()).slice(0, 5) : [];
+        const ocHasActions = ocActions.length > 0;
         const toast = new Notification({
           title: options.title,
           body: options.body,
           silent: options.silent,
-          actions: options.actions?.map((action) => ({
+          actions: ocHasActions ? ocActions.map((action) => ({
             type: "button",
             text: action
-          }))
+          })) : void 0
         });
         const disposables = new DisposableStore();
         this.activeToasts.set(options.id, disposables);
@@ -1168,8 +1172,25 @@ Content-Type: ${contentType}\r
           };
           disposables.add(cts.token.onCancellationRequested(() => resolve3({ supported: true, clicked: false })));
           toast.on("click", () => resolve3({ supported: true, clicked: true }));
-          toast.on("action", (_event, actionIndex) => resolve3({ supported: true, clicked: true, actionIndex }));
-          toast.on("close", () => resolve3({ supported: true, clicked: false }));
+          // hark-toast-buttons-20261129: Electron 44 passes the button index on the details object (e.actionIndex); the positional (event, index) form is deprecated. Accept both.
+          toast.on("action", (details, legacyIndex) => {
+            const raw = details && typeof details.actionIndex === "number" ? details.actionIndex : legacyIndex;
+            resolve3({ supported: true, clicked: true, actionIndex: typeof raw === "number" && raw >= 0 ? raw : void 0 });
+          });
+          // hark-toast-buttons-20261129: on Windows a banner that times out moves to Action Center, where its buttons still work. With options.keepAliveMs
+          // keep listening (instead of resolving + close(), which would remove it from Action Center) until that time passes or the caller cancels.
+          let ocKeepAliveTimer;
+          disposables.add(toDisposable(() => { if (ocKeepAliveTimer) { clearTimeout(ocKeepAliveTimer); ocKeepAliveTimer = void 0; } }));
+          toast.on("close", (details) => {
+            const keepAliveMs = Number(options.keepAliveMs) || 0;
+            if (isWindows2 && ocHasActions && keepAliveMs > 0 && details && details.reason === "timedOut") {
+              if (!ocKeepAliveTimer) {
+                ocKeepAliveTimer = setTimeout(() => resolve3({ supported: true, clicked: false }), Math.min(keepAliveMs, 4 * 60 * 60 * 1e3));
+              }
+              return;
+            }
+            resolve3({ supported: true, clicked: false });
+          });
           toast.on("failed", () => resolve3({ supported: false, clicked: false }));
           toast.show();
         });

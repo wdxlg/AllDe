@@ -113,6 +113,8 @@ var ChatWindowNotifier = class extends Disposable {
         title: this._sanitizeOSToastText((isQuestionCarousel ? "AI \u4efb\u52a1\u5728\u7b49\u4f60\u56de\u7b54" : "AI \u4efb\u52a1\u5728\u7b49\u4f60\u786e\u8ba4") + (title ? "\uff1a" + title : "")),
         body: this._getNotificationBody(sessionResource, info, isQuestionCarousel),
         actions: canAllow ? ["\u5141\u8bb8", "\u6253\u5f00\u5bf9\u8bdd"] : ["\u6253\u5f00\u5bf9\u8bdd"],
+        // hark-toast-buttons-20261129: after the banner times out the toast stays in Windows Action Center with working buttons (cleared when the request is answered).
+        keepAliveMs: 30 * 60 * 1e3,
         dedupeKey: getChatNotificationDedupeKey(sessionResource, "needsInput" /* NeedsInput */)
       }, cts.token);
       if (canAllow && result.actionIndex === 0 && this._confirmAllow(sessionResource)) {

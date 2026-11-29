@@ -497,6 +497,29 @@ reg("opencode.automation.ping", () => ({ ok: true, version: 1, commands: [
 // 参数 { title, body, kind?: "info"|"warning"|"error", open?: 命令 id, args?: 命令参数数组, dedupeKey? }
 // 返回 { supported, clicked }；系统不支持原生通知时由 hostService 退回窗口内的提示。
 var OC_TOAST_NO_CANCEL = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) };
+// hark-toast-buttons-20261129: minimal cancellation source (avoids a new import) so a toast can be withdrawn via opencode.notify.os.clear.
+var OC_TOAST_CANCELS = /* @__PURE__ */ new Map();
+function ocToastCancelSource() {
+  const listeners = /* @__PURE__ */ new Set();
+  let cancelled = false;
+  return {
+    token: {
+      get isCancellationRequested() { return cancelled; },
+      onCancellationRequested(fn, thisArg) {
+        if (cancelled) { try { fn.call(thisArg); } catch {} return { dispose() {} }; }
+        const l = () => fn.call(thisArg);
+        listeners.add(l);
+        return { dispose() { listeners.delete(l); } };
+      }
+    },
+    cancel() {
+      if (cancelled) return;
+      cancelled = true;
+      for (const l of [...listeners]) { try { l(); } catch {} }
+      listeners.clear();
+    }
+  };
+}
 reg("opencode.notify.os", (accessor, args) => {
   const host = accessor.get(IHostService);
   const commands = accessor.get(ICommandService);
@@ -504,12 +527,37 @@ reg("opencode.notify.os", (accessor, args) => {
   const body = String(args.body || "").replace(/`/g, "'").slice(0, 400);
   const open = typeof args.open === "string" && args.open ? args.open : "";
   const openArgs = Array.isArray(args.args) ? args.args : [];
-  return Promise.resolve(host.showToast({ title, body, actions: open ? ["\u6253\u5f00"] : void 0, dedupeKey: typeof args.dedupeKey === "string" && args.dedupeKey ? args.dedupeKey : void 0 }, OC_TOAST_NO_CANCEL)).then(async (result) => {
-    const clicked = !!(result && (result.clicked || typeof result.actionIndex === "number"));
-    if (clicked) {
+  // hark-toast-buttons-20261129: 新增参数 actions?: string[]（通知上的按钮，最多 5 个，按下哪个由调用方处理）、keepAliveMs?（Windows 横幅超时进入通知中心后按钮仍可用的时长）、
+  // cancelKey?（之后用 opencode.notify.os.clear { cancelKey } 撤下这条通知）。返回 { supported, clicked, actionIndex }。
+  // 没给 actions 时保持原样：有 open 就带「打开」按钮；点通知正文或「打开」= 把窗口拉到前台并执行 open。给了 actions 时，只有点正文（没按按钮）才拉前台 + 执行 open。
+  const custom = Array.isArray(args.actions) ? args.actions.filter((a) => typeof a === "string" && a.trim()).map((a) => a.replace(/`/g, "'").slice(0, 40)).slice(0, 5) : [];
+  const actions = custom.length ? custom : open ? ["\u6253\u5f00"] : void 0;
+  const keepAliveMs = Number(args.keepAliveMs) > 0 ? Math.min(Number(args.keepAliveMs), 4 * 60 * 60 * 1e3) : void 0;
+  const cancelKey = typeof args.cancelKey === "string" && args.cancelKey ? args.cancelKey : "";
+  let source;
+  if (cancelKey) {
+    OC_TOAST_CANCELS.get(cancelKey)?.cancel();
+    source = ocToastCancelSource();
+    OC_TOAST_CANCELS.set(cancelKey, source);
+  }
+  return Promise.resolve(host.showToast({ title, body, actions, keepAliveMs, dedupeKey: typeof args.dedupeKey === "string" && args.dedupeKey ? args.dedupeKey : void 0 }, source ? source.token : OC_TOAST_NO_CANCEL)).then(async (result) => {
+    const actionIndex = result && typeof result.actionIndex === "number" ? result.actionIndex : void 0;
+    const clicked = !!(result && (result.clicked || actionIndex !== void 0));
+    if (clicked && (!custom.length || actionIndex === void 0)) {
       try { await host.focus(mainWindow, { mode: 2 }); } catch {}
       if (open) { try { await commands.executeCommand(open, ...openArgs); } catch {} }
     }
-    return { supported: result?.supported !== false, clicked };
+    return { supported: result?.supported !== false, clicked, actionIndex };
+  }).finally(() => {
+    if (cancelKey && OC_TOAST_CANCELS.get(cancelKey) === source) OC_TOAST_CANCELS.delete(cancelKey);
   });
+});
+// hark-toast-buttons-20261129: 撤下一条带 cancelKey 的系统通知（例如窗口内已经回答了同一个确认）。返回是否找到。
+reg("opencode.notify.os.clear", (accessor, args) => {
+  const key = typeof args.cancelKey === "string" ? args.cancelKey : "";
+  const source = key ? OC_TOAST_CANCELS.get(key) : void 0;
+  if (!source) return false;
+  OC_TOAST_CANCELS.delete(key);
+  source.cancel();
+  return true;
 });

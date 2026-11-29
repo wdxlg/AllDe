@@ -591,7 +591,11 @@ ${history||'（暂无）'}
     if(mode==='readonly')throw Error(`当前对话的权限是「只读」，不能${what}（${name}）。如需继续，请用户把这个对话的权限改成「每次询问」或「自动允许」。`);
     let brief='';try{const v=input&&typeof input==='object'?(input.command??input.cmd??input.path??input.file??input.patch??JSON.stringify(input)):String(input??'');brief=String(v).replace(/\s+/g,' ').slice(0,160);}catch{}
     const key=member.__teamId+'|'+member.__channel;if(permPending.get(key)==='allow-all'){return;}
-    void ocOsNotify('团队协作：'+(member.name||'成员')+' 需要你确认',what+'：'+name,'warning');const pick=await vscode.window.showWarningMessage(`团队协作 · ${member.name||'成员'} 要${what}：${name}${brief?' — '+brief:''}`,'允许','本对话始终允许','拒绝');
+    /* hark-toast-buttons-20261129: 系统通知带「允许」「本对话始终允许」「拒绝」三个按钮，与窗口内提示同时等待，先回答的生效，另一个忽略（窗口内答了就撤下系统通知）。点通知正文（没按按钮）只把 OpenCode 拉到前台并打开协作页，继续等。 */
+    const ocPermChoices=['允许','本对话始终允许','拒绝'];const ocPermKey='team-perm:'+key+':'+Date.now()+':'+Math.random().toString(36).slice(2,8);let ocPermDone=false;
+    const ocToastPick=Promise.resolve(ocOsNotify('团队协作：'+(member.name||'成员')+' 需要你确认',what+'：'+name+(brief?' — '+brief:''),'warning',undefined,{actions:ocPermChoices,cancelKey:ocPermKey,keepAliveMs:30*60*1000})).then(r=>(r&&typeof r==='object'&&typeof r.actionIndex==='number'&&ocPermChoices[r.actionIndex])?ocPermChoices[r.actionIndex]:new Promise(()=>{}),()=>new Promise(()=>{}));
+    const ocWinPick=Promise.resolve(vscode.window.showWarningMessage(`团队协作 · ${member.name||'成员'} 要${what}：${name}${brief?' — '+brief:''}`,...ocPermChoices)).then(p=>({p}),()=>({p:undefined}));
+    const pick=await Promise.race([ocToastPick,ocWinPick.then(w=>{if(!ocPermDone){Promise.resolve(vscode.commands.executeCommand('opencode.notify.os.clear',{cancelKey:ocPermKey})).catch(()=>{});}return w.p;})]);ocPermDone=true;
     if(cts?.token?.isCancellationRequested)throw Error('已停止');
     if(pick==='本对话始终允许'){try{const v=teamLoad(member.__teamId);v.chatPerms=v.chatPerms||{};v.chatPerms[member.__channel]='auto';teamSave(member.__teamId,v);member.__perm='auto';postAll();}catch{}return;}
     if(pick!=='允许')throw Error(`用户拒绝了${what}（${name}）。不要重试同一个操作；换个做法，或者说明需要什么、等用户决定。`);}
@@ -672,7 +676,8 @@ ${cur?.text||sub.task}
     return [];
   }
   /* hark-os-toast-20261129: 团队协作的回复完成 / 卡住 / 失败 / 需要确认 用 Windows 系统通知（工作台命令 opencode.notify.os），命令不可用时才退回窗口内提示。 */
-  function ocOsNotify(title,body,kind,open){try{const t=String(title||'OpenCode'),b=String(body||'');return Promise.resolve(vscode.commands.executeCommand('opencode.notify.os',{title:t,body:b,kind:kind||'info',open:open||'opencode.collaboration.open'})).catch(()=>{const f=kind==='error'?vscode.window.showErrorMessage:kind==='warning'?vscode.window.showWarningMessage:vscode.window.showInformationMessage;return f(t+(b?'：'+b:''));}).catch(()=>{});}catch{return Promise.resolve();}}
+  /* hark-toast-buttons-20261129: extra = { actions?: string[], cancelKey?, keepAliveMs? } is passed through to opencode.notify.os (toast buttons; result.actionIndex = pressed button). */
+  function ocOsNotify(title,body,kind,open,extra){try{const t=String(title||'OpenCode'),b=String(body||'');return Promise.resolve(vscode.commands.executeCommand('opencode.notify.os',{...(extra&&typeof extra==='object'?extra:{}),title:t,body:b,kind:kind||'info',open:open||'opencode.collaboration.open'})).catch(()=>{const f=kind==='error'?vscode.window.showErrorMessage:kind==='warning'?vscode.window.showWarningMessage:vscode.window.showInformationMessage;return f(t+(b?'：'+b:''));}).catch(()=>{});}catch{return Promise.resolve();}}
   function ocTeamName(id){try{return (teamsReg().list.find(t=>t.id===id)||{}).name||'团队';}catch{return '团队';}}
   async function teamRun(id,channel,targets,privateStart=false,leaders=[]){const leaderSet=new Set(leaders);
     if(teamBusy.get(id))throw Error('团队还在回复上一条消息，请稍等或点「停止」。');
