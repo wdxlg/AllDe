@@ -40,9 +40,47 @@ function liveRecorder(onChange) {
     live,
     think(t) { if (!t) return; let it = live.items.at(-1); if (!it || it.k !== 'think' || it.done) { it = { k: 'think', text: '', start: Date.now(), from: lastOther || live.startedAt }; live.items.push(it); } it.text += t; touch(); },
     text(t) { if (!t) return; endThink(); lastOther = Date.now(); let it = live.items.at(-1); if (!it || it.k !== 'text') { it = { k: 'text', text: '' }; live.items.push(it); } it.text += t; touch(); },
-    toolCall(id, name, input) { endThink(); lastOther = Date.now(); live.items.push({ k: 'tool', id: String(id || ''), name: String(name || ''), input: liveClip(input ?? {}, 2000), running: true, start: Date.now() }); touch(); },
+    toolCallDelta(id, name, argsText) {
+      if (!name) return;
+      endThink();
+      lastOther = Date.now();
+      const cid = String(id || '');
+      let it = cid ? live.items.find(x => x.k === 'tool' && x.running && x.id === cid) : null;
+      if (!it) {
+        it = { k: 'tool', id: cid, name: String(name), input: '', running: true, streamingArgs: true, start: Date.now() };
+        live.items.push(it);
+      } else if (!it.streamingArgs) {
+        return;
+      }
+      it.name = String(name);
+      it.input = liveClip(argsText ?? '', 2000);
+      touch();
+    },
+    toolCall(id, name, input) {
+      endThink();
+      lastOther = Date.now();
+      const cid = String(id || '');
+      const existing = cid ? live.items.find(x => x.k === 'tool' && x.running && x.id === cid) : null;
+      if (existing) {
+        existing.name = String(name || existing.name || '');
+        existing.input = liveClip(input ?? {}, 2000);
+        existing.streamingArgs = false;
+        touch();
+        return;
+      }
+      live.items.push({ k: 'tool', id: cid, name: String(name || ''), input: liveClip(input ?? {}, 2000), running: true, start: Date.now() });
+      touch();
+    },
+    toolOutputDelta(id, name, output) {
+      const list = live.items.filter(x => x.k === 'tool' && x.running);
+      const it = (id && list.find(x => x.id === String(id))) || list.find(x => x.name === String(name || '')) || list[0];
+      if (!it) return;
+      lastOther = Date.now();
+      it.output = liveClip(output ?? '', 4000);
+      touch();
+    },
     toolResult(id, name, output, isError, ms) { const list = live.items.filter(x => x.k === 'tool' && x.running); const it = (id && list.find(x => x.id === String(id))) || list.find(x => x.name === String(name || '')) || list[0]; if (!it) return; lastOther = Date.now(); it.running = false; it.ms = typeof ms === 'number' && ms >= 0 ? ms : Date.now() - it.start; it.output = liveClip(output, 4000); if (isError) it.error = true; touch(); },
-    trace(item) { try { const d = item && typeof item.data === 'object' && item.data ? item.data : {}; if (item.type === 'model_thinking_delta') rec.think(typeof d.content === 'string' ? d.content : ''); else if (item.type === 'model_delta') rec.text(typeof d.content === 'string' ? d.content : ''); else if (item.type === 'tool_call') rec.toolCall(d.id, d.name, d.arguments); else if (item.type === 'tool_result') rec.toolResult(d.id, d.name, d.text ?? '', d.isError, d.duration_ms); } catch {} },
+    trace(item) { try { const d = item && typeof item.data === 'object' && item.data ? item.data : {}; if (item.type === 'model_thinking_delta') rec.think(typeof d.content === 'string' ? d.content : ''); else if (item.type === 'model_delta') rec.text(typeof d.content === 'string' ? d.content : ''); else if (item.type === 'tool_call_delta') rec.toolCallDelta(d.id, d.name, d.argumentsText); else if (item.type === 'tool_call') rec.toolCall(d.id, d.name, d.arguments); else if (item.type === 'tool_output_delta') rec.toolOutputDelta(d.id, d.name, d.text ?? ''); else if (item.type === 'tool_result') rec.toolResult(d.id, d.name, d.text ?? '', d.isError, d.duration_ms); } catch {} },
     finish(ok, note) { if (live.done) return; endThink(); for (const x of live.items) if (x.k === 'tool' && x.running) { x.running = false; x.ms = Date.now() - x.start; } if (note) live.note = String(note).slice(0, 600); live.done = true; live.ok = !!ok; live.doneAt = Date.now(); touch(); }
   };
   return rec;

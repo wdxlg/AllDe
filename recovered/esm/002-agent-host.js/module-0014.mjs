@@ -561,7 +561,7 @@ async function dispatch(method, params) {
             // bridge_ask_user waits for the user's answer with no upper bound; a 180 s broker deadline
             // made the model see a timeout while the question stayed pending ("unexpected peer response").
             const brokerTimeoutMs = PEER_UNBOUNDED_WAIT_TOOLS.has(name) ? 0 : 18e4;
-            const result = asRecord(await requestPeer("ide/tool/invoke", { runId, name, arguments: args, ...(meta?.session && typeof meta.session.id === "string" && meta.session.id ? { session: { id: meta.session.id, parentID: typeof meta.session.parentID === "string" && meta.session.parentID ? meta.session.parentID : null, depth: Number(meta.session.depth) || 1 } } : {}) }, brokerTimeoutMs, abortController.signal));
+            const result = asRecord(await requestPeer("ide/tool/invoke", { runId, name, arguments: args, ...(typeof meta?.callId === "string" && meta.callId ? { callId: meta.callId } : {}), ...(meta?.session && typeof meta.session.id === "string" && meta.session.id ? { session: { id: meta.session.id, parentID: typeof meta.session.parentID === "string" && meta.session.parentID ? meta.session.parentID : null, depth: Number(meta.session.depth) || 1 } } : {}) }, brokerTimeoutMs, abortController.signal));
             return {
               text: typeof result.text === "string" ? result.text : JSON.stringify(result),
               isError: result.isError === true

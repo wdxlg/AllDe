@@ -1524,9 +1524,68 @@ var TerminalCommandManager = class {
     state.totalOutputBytes += bytes.length;
     state.output.append(bytes);
     state.outputStartOffset = state.totalOutputBytes - state.output.length;
+    this.ocEmitLiveCommandOutput(state, false);
+  }
+  ocEmitLiveCommandOutput(state, immediate = false) {
+    const subs = globalThis.__ocCommandOutputSubscribers;
+    if (!subs || subs.size === 0) return;
+    const fire = () => {
+      if (state._ocLiveTimer) {
+        clearTimeout(state._ocLiveTimer);
+        state._ocLiveTimer = void 0;
+      }
+      state._ocLastLiveEmitAt = Date.now();
+      const subsNow = globalThis.__ocCommandOutputSubscribers;
+      if (!subsNow || subsNow.size === 0) return;
+      const tailStart = Math.max(state.outputStartOffset, state.totalOutputBytes - 12288);
+      const slice = this.readOutput(state, tailStart, 12288);
+      const formattedTranscript = [
+        "=== RUN_COMMAND BEGIN ===",
+        `command_id: ${state.id}`,
+        `terminal_id: ${state.terminalId}`,
+        `terminal_name: ${JSON.stringify(state.terminalName ?? "terminal")}`,
+        `status: ${state.status}`,
+        `exit_code: ${state.exitCode === null || state.exitCode === void 0 ? "null" : String(state.exitCode)}`,
+        "--- OUTPUT BEGIN ---",
+        slice.text,
+        "--- OUTPUT END ---",
+        "=== RUN_COMMAND END ==="
+      ].join("\n");
+      const payload = {
+        id: state.id,
+        ownerId: state.ownerId,
+        command: state.command,
+        startedAt: state.startedAt,
+        status: state.status,
+        terminalId: state.terminalId,
+        terminalName: state.terminalName,
+        outputText: slice.text,
+        formattedTranscript
+      };
+      for (const fn of [...subsNow]) {
+        try { fn(payload); } catch {}
+      }
+    };
+    if (immediate) {
+      fire();
+      return;
+    }
+    const now = Date.now();
+    const elapsed = now - (state._ocLastLiveEmitAt || 0);
+    if (elapsed >= 120) {
+      fire();
+      return;
+    }
+    if (!state._ocLiveTimer) {
+      state._ocLiveTimer = setTimeout(fire, Math.max(20, 120 - elapsed));
+    }
   }
   finishState(state, exitCode, status, meta2) {
     if (state.status !== "running") return;
+    if (state._ocLiveTimer) {
+      clearTimeout(state._ocLiveTimer);
+      state._ocLiveTimer = void 0;
+    }
     let finalStatus = state.cancelRequestedAt !== void 0 ? "cancelled" : status ?? (exitCode === 0 ? "completed" : "failed");
     // Interactive history expansion can reject input without setting a nonzero status.
     const parserEvidence = /\+\s*CategoryInfo\s*:[^\r\n]*ParserError|(?:^|[\r\n])(?:[^\r\n]*[\\/])?-?bash(?:\.exe)?:[^\r\n]*:\s*event not found(?:[\r\n]|$)/i.test(state.output.toString("utf8"));

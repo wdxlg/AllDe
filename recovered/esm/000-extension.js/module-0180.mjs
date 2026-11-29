@@ -261,6 +261,147 @@ function parseUnifiedDiffPreview2(diff) {
   return files;
 }
 
+function ocUnescapePartialJsonString(raw) {
+  if (typeof raw !== "string" || !raw) return "";
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch !== "\\") {
+      out += ch;
+      continue;
+    }
+    if (i + 1 >= raw.length) break;
+    const next = raw[i + 1];
+    i += 1;
+    if (next === "n") out += "\n";
+    else if (next === "r") out += "\r";
+    else if (next === "t") out += "\t";
+    else if (next === '"' || next === "\\" || next === "/") out += next;
+    else if (next === "b") out += "\b";
+    else if (next === "f") out += "\f";
+    else if (next === "u" && i + 4 < raw.length && /^[0-9a-fA-F]{4}$/.test(raw.slice(i + 1, i + 5))) {
+      out += String.fromCharCode(parseInt(raw.slice(i + 1, i + 5), 16));
+      i += 4;
+    } else out += next;
+  }
+  return out;
+}
+
+function ocExtractPartialJsonField(raw, key) {
+  if (typeof raw !== "string" || !raw) return void 0;
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`"${escapedKey}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"?`);
+  const m = re.exec(raw);
+  return m ? ocUnescapePartialJsonString(m[1]) : void 0;
+}
+
+function parseStreamingToolArgs(toolName, rawArgsText) {
+  if (rawArgsText && typeof rawArgsText === "object") return rawArgsText;
+  const text2 = typeof rawArgsText === "string" ? rawArgsText.trim() : "";
+  if (!text2) return {};
+  try {
+    const parsed = JSON.parse(text2);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+  }
+  const out = {};
+  for (const key of ["patch", "command", "cmd", "script", "path", "file", "filePath", "file_path", "target", "directory", "dir", "pattern", "query", "regex", "search", "url", "uri", "operation", "mode", "action", "description", "prompt", "name", "agent", "message", "command_id", "input"]) {
+    const val = ocExtractPartialJsonField(text2, key);
+    if (val !== void 0) out[key] = val;
+  }
+  const msMatch = /"ms"\s*:\s*(\d+)/.exec(text2);
+  if (msMatch) out.ms = Number(msMatch[1]);
+  if (toolName === "read_files" && !Array.isArray(out.files)) {
+    const files = [];
+    const filesIdx = text2.indexOf('"files"');
+    if (filesIdx >= 0) {
+      const slice = text2.slice(filesIdx);
+      for (const m of slice.matchAll(/"path"\s*:\s*"((?:\\.|[^"\\])*)"?/g)) {
+        const p = ocUnescapePartialJsonString(m[1]).trim();
+        if (p) files.push({ path: p });
+      }
+    }
+    if (files.length) out.files = files;
+  }
+  if (toolName === "find_files" && !Array.isArray(out.patterns)) {
+    const patMatch = /"patterns"\s*:\s*\[([^\]]*)/.exec(text2);
+    if (patMatch) {
+      const pats = [];
+      for (const m of patMatch[1].matchAll(/"((?:\\.|[^"\\])*)"/g)) {
+        const p = ocUnescapePartialJsonString(m[1]).trim();
+        if (p) pats.push(p);
+      }
+      if (pats.length) out.patterns = pats;
+    }
+  }
+  return out;
+}
+
+function parseCodexPatchPreview(patch) {
+  if (typeof patch !== "string" || !patch) return { paths: [], added: 0, removed: 0, diffPreview: [] };
+  const lines = patch.split(/\r?\n/);
+  const paths = [];
+  const files = [];
+  let added = 0;
+  let removed = 0;
+  let currentFile;
+  let currentHunk;
+  let oldLine = 1;
+  let newLine = 1;
+  const finishHunk = () => {
+    if (!currentFile || !currentHunk || !currentHunk.lines.length) {
+      currentHunk = void 0;
+      return;
+    }
+    if (currentFile.hunks.length < MAX_DIFF_PREVIEW_HUNKS_PER_FILE2) currentFile.hunks.push(currentHunk);
+    else currentFile.truncated = true;
+    currentHunk = void 0;
+  };
+  const finishFile = () => {
+    finishHunk();
+    if (!currentFile) return;
+    if (files.length < MAX_DIFF_PREVIEW_FILES2) files.push(currentFile);
+    else if (files.length) files[files.length - 1].truncated = true;
+    currentFile = void 0;
+  };
+  for (const line of lines) {
+    const fileMatch = /^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/.exec(line);
+    if (fileMatch) {
+      finishFile();
+      const p = fileMatch[1].trim();
+      if (p) {
+        if (!paths.includes(p)) paths.push(p);
+        currentFile = { path: p, hunks: [] };
+        oldLine = 1;
+        newLine = 1;
+        if (line.startsWith("*** Add File:")) currentHunk = { lines: [] };
+      }
+      continue;
+    }
+    if (!currentFile || line.startsWith("*** ")) continue;
+    if (line.startsWith("@@")) {
+      finishHunk();
+      const hm = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      oldLine = hm ? Number(hm[1]) : 1;
+      newLine = hm ? Number(hm[2]) : 1;
+      currentHunk = { lines: [] };
+      continue;
+    }
+    const marker = line[0];
+    if (marker !== "+" && marker !== "-" && marker !== " ") continue;
+    if (!currentHunk) currentHunk = { lines: [] };
+    if (marker === "+") added += 1;
+    else if (marker === "-") removed += 1;
+    const previewLine = marker === "+" ? { kind: "add", newLine, text: line.slice(1) } : marker === "-" ? { kind: "delete", oldLine, text: line.slice(1) } : { kind: "context", oldLine, newLine, text: line.slice(1) };
+    if (currentHunk.lines.length < MAX_DIFF_PREVIEW_LINES_PER_HUNK2) currentHunk.lines.push(previewLine);
+    else currentHunk.truncated = true;
+    if (marker !== "+") oldLine += 1;
+    if (marker !== "-") newLine += 1;
+  }
+  finishFile();
+  return { paths, added, removed, diffPreview: files };
+}
+
 function listDirectoryPresentation(text2, root, durationMs, args) {
   const items = [...text2.matchAll(/^\[(DIR|FILE|LINK|OTHER)\]\s+(.+)$/gm)].map((match) => {
     const path36 = match[2]?.trim() ?? "";
@@ -374,8 +515,15 @@ function runningPresentation(toolName, args, root) {
     }
     case "apply_patch": {
       const patch = typeof args.patch === "string" ? args.patch : "";
-      const paths = [...patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)].map((match) => match[1]?.trim()).filter((value) => !!value);
-      return { title: paths.length === 1 ? "Updating 1 file" : `Updating ${paths.length || "workspace"} files`, summary: "Applying source changes.", items: withOverflowItem(paths.map((path36) => ({ label: path36, resource: relativeResource(root, path36) })), paths.length) };
+      const livePatch = parseCodexPatchPreview(patch);
+      const paths = livePatch.paths;
+      const statNote = livePatch.added || livePatch.removed ? ` · +${livePatch.added} / \u2212${livePatch.removed}` : "";
+      return {
+        title: paths.length === 1 ? `Updating ${ocDescShort(paths[0]) || "1 file"}` : `Updating ${paths.length || "workspace"} files`,
+        summary: `Applying source changes${statNote}.`,
+        items: withOverflowItem(paths.map((path36) => ({ label: path36, resource: relativeResource(root, path36) })), paths.length),
+        diffPreview: livePatch.diffPreview.length ? livePatch.diffPreview : void 0
+      };
     }
     case "list_directory":
       return { title: `Exploring ${typeof args.path === "string" && args.path.trim() ? args.path.trim() : "workspace"}`, summary: "Reading directory contents.", items: [] };
@@ -600,6 +748,10 @@ function ocDescribeToolCall(toolName, input) {
       const h = /^https?:\/\/([^/?#]+)/i.exec(url);
       if (h) return "请求 " + h[1];
     }
+    if (name === "bridge_batch" && Array.isArray(input.calls) && input.calls.length) {
+      const names = [...new Set(input.calls.map((c) => typeof c?.tool === "string" ? c.tool : "").filter(Boolean))];
+      return `批量执行 ${input.calls.length} 项` + (names.length ? `（${names.slice(0, 3).join(" · ")}${names.length > 3 ? " 等" : ""}）` : "");
+    }
     return void 0;
   } catch {
     return void 0;
@@ -624,9 +776,23 @@ function presentFilesPresentation(text2, durationMs) {
 
 function createToolPresentation(invocation, output2, options) {
   const rawOutput = options.isComplete ? boundedTechnicalText(output2 ?? "") : "";
-  const technicalInput = boundedTechnicalText(invocation.args);
+  const streamingRaw = !options.isComplete && typeof options.streamingArgsText === "string" && options.streamingArgsText ? boundedTechnicalText(options.streamingArgsText) : "";
+  const technicalInput = streamingRaw || boundedTechnicalText(invocation.args);
   const parsed = options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : invocation.toolName === "present_files" && !options.isError ? presentFilesPresentation(output2, options.durationMs) : void 0 : void 0;
-  const presentation = parsed ?? runningPresentation(invocation.toolName, invocation.args, options.workspaceRoot);
+  const baseRunning = parsed ?? runningPresentation(invocation.toolName, invocation.args, options.workspaceRoot);
+  const liveTerminal = !options.isComplete && typeof output2 === "string" && output2 && ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, void 0, invocation.args, invocation.toolName) : void 0;
+  const presentation = liveTerminal ? {
+    ...baseRunning,
+    output: liveTerminal.output ?? boundedTechnicalText(output2),
+    terminalId: liveTerminal.terminalId ?? baseRunning.terminalId,
+    summary: liveTerminal.summary ?? baseRunning.summary
+  } : !options.isComplete && options.isStreamingArgs && invocation.toolName === "run_command" && typeof invocation.args?.command === "string" && invocation.args.command ? {
+    ...baseRunning,
+    output: boundedTechnicalText(`$ ${invocation.args.command}`)
+  } : !options.isComplete && typeof output2 === "string" && output2 ? {
+    ...baseRunning,
+    output: boundedTechnicalText(output2)
+  } : baseRunning;
   // OpenCode: 命令和常见工具翻成一句短话（读 a.js · 搜索 “x” · git status），不再全是 Running/Ran 原命令
   const ocDesc = ocDescribeToolCall(invocation.toolName, invocation.args);
   const ocUseDesc = !!ocDesc && (invocation.toolName === "run_command" || presentation.title === `${invocation.toolName} running` || /^(Ran|Running) /.test(presentation.title));
@@ -637,7 +803,7 @@ function createToolPresentation(invocation, output2, options) {
   return {
     title: failedTitle,
     data: {
-      input: options.isError || kind === "generic" ? technicalInput : "",
+      input: options.isError || kind === "generic" || Boolean(options.isStreamingArgs && streamingRaw) ? technicalInput : "",
       output: options.isError ? rawOutput : presentation.output ?? (kind === "generic" ? rawOutput : ""),
       presentationStyle: options.useOpenCodeStyle ? "opencode" : void 0,
       presentationKind: kind,
@@ -653,4 +819,4 @@ function createToolPresentation(invocation, output2, options) {
     }
   };
 }
-export { OC_SUBAGENT_TOOL_TITLES, ocSubagentToolPresentation, presentationKind, field2, integerField, parseJsonString, blockBetween2, relativeResource, durationMetric, formatDurationMs, withOverflowItem, findFilesPresentation, searchFilesPresentation, readFilesPresentation, applyPatchPresentation, presentFilesPresentation, diffPath2, parseUnifiedDiffPreview2, listDirectoryPresentation, diagnosticsPresentation, lspPresentation, terminalPresentation, waitPresentation, runningPresentation, createToolPresentation, vscode18, MAX_PREVIEW_ITEMS, MAX_DIFF_PREVIEW_FILES2, MAX_DIFF_PREVIEW_HUNKS_PER_FILE2, MAX_DIFF_PREVIEW_LINES_PER_HUNK2 };
+export { OC_SUBAGENT_TOOL_TITLES, ocSubagentToolPresentation, presentationKind, field2, integerField, parseJsonString, blockBetween2, relativeResource, durationMetric, formatDurationMs, withOverflowItem, findFilesPresentation, searchFilesPresentation, readFilesPresentation, applyPatchPresentation, presentFilesPresentation, diffPath2, parseUnifiedDiffPreview2, parseStreamingToolArgs, parseCodexPatchPreview, listDirectoryPresentation, diagnosticsPresentation, lspPresentation, terminalPresentation, waitPresentation, runningPresentation, createToolPresentation, vscode18, MAX_PREVIEW_ITEMS, MAX_DIFF_PREVIEW_FILES2, MAX_DIFF_PREVIEW_HUNKS_PER_FILE2, MAX_DIFF_PREVIEW_LINES_PER_HUNK2 };

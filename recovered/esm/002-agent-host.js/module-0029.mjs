@@ -773,6 +773,15 @@ function ocSubagentStartTurn(node, prompt, display) {
             if (typeof content === "string" && content) tree.emit({ type: "subagent_delta", data: { name: node.name, content } });
             return;
           }
+          if (item.type === "model_thinking_delta") {
+            const content = item.data?.content;
+            if (typeof content === "string" && content) tree.emit({ type: "subagent_thinking_delta", data: { name: node.name, content } });
+            return;
+          }
+          if (item.type === "tool_call_delta" && typeof item.data?.name === "string" && item.data.name) {
+            tree.emit({ type: "subagent_tool_delta", data: { name: node.name, tool: item.data.name, id: item.data?.id } });
+            return;
+          }
           if (item.type === "tool_call") tree.emit({ type: "subagent_tool", data: { name: node.name, tool: item.data?.name, id: item.data?.id } });
         }
       }, node.dependencies);
@@ -1306,7 +1315,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   };
   const client = toolsExplicitlyDisabled ? void 0 : dependencies.workspaceToolClient ?? await createMcpClient(input2.workspaceRoots ?? [input2.workspaceRoot], fileToolRequestOptions);
   const emitTrace = (item) => {
-    if (item.type !== "model_delta" && item.type !== "model_thinking_delta" && item.type !== "subagent_delta") trace.push(item);
+    if (item.type !== "model_delta" && item.type !== "model_thinking_delta" && item.type !== "subagent_delta" && item.type !== "subagent_thinking_delta" && item.type !== "subagent_tool_delta" && item.type !== "tool_call_delta" && item.type !== "tool_output_delta") trace.push(item);
     input2.onTrace?.(item);
   };
   try {
@@ -1452,9 +1461,64 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         firstDeltaAt ??= Date.now();
         emitTrace({ type: "model_thinking_delta", step, data: { content: reasoning } });
       };
+      const toolDeltaState = /* @__PURE__ */ new Map();
+      const TOOL_CALL_DELTA_INTERVAL_MS = 80;
+      const clearToolDeltaTimers = (flushPending = false) => {
+        for (const entry of toolDeltaState.values()) {
+          if (entry.timer) {
+            clearTimeout(entry.timer);
+            entry.timer = void 0;
+          }
+          if (flushPending && entry.pending && entry.pending.name) {
+            const snap = entry.pending;
+            entry.pending = void 0;
+            emitTrace({ type: "tool_call_delta", step, data: snap });
+          }
+        }
+        toolDeltaState.clear();
+      };
       // dsh-metrics-20261119 (AH): dsh counts a tool-call delta (non-empty name/arguments) as the first token too.
-      onContentDelta.onToolCallDelta = () => {
+      onContentDelta.onToolCallDelta = (info) => {
         firstDeltaAt ??= Date.now();
+        if (!info || typeof info !== "object" || typeof info.name !== "string" || !info.name) return;
+        streamedOutput = true;
+        const key = String(info.id || info.index || 0);
+        const payload = {
+          id: typeof info.id === "string" && info.id ? info.id : `tool-${stepStartedAt}-${info.index ?? 0}`,
+          index: Number.isInteger(info.index) ? info.index : 0,
+          name: info.name,
+          argumentsText: typeof info.argumentsText === "string" ? info.argumentsText : ""
+        };
+        let entry = toolDeltaState.get(key);
+        const now = Date.now();
+        if (!entry) {
+          entry = { lastAt: now, timer: void 0, pending: void 0 };
+          toolDeltaState.set(key, entry);
+          emitTrace({ type: "tool_call_delta", step, data: payload });
+          return;
+        }
+        const elapsed = now - entry.lastAt;
+        if (elapsed >= TOOL_CALL_DELTA_INTERVAL_MS) {
+          if (entry.timer) {
+            clearTimeout(entry.timer);
+            entry.timer = void 0;
+          }
+          entry.pending = void 0;
+          entry.lastAt = now;
+          emitTrace({ type: "tool_call_delta", step, data: payload });
+          return;
+        }
+        entry.pending = payload;
+        if (!entry.timer) {
+          entry.timer = setTimeout(() => {
+            entry.timer = void 0;
+            if (!entry.pending) return;
+            const snap = entry.pending;
+            entry.pending = void 0;
+            entry.lastAt = Date.now();
+            emitTrace({ type: "tool_call_delta", step, data: snap });
+          }, Math.max(16, TOOL_CALL_DELTA_INTERVAL_MS - elapsed));
+        }
       };
       const requestChat = async (chatEndpoint) => {
         const usageRouteKey = `${chatEndpoint}\n${input2.model}`;
@@ -1528,12 +1592,15 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         } else {
           completion = await requestChatOrPrompt(endpoint);
         }
+        clearToolDeltaTimers(true);
       } catch (error2) {
+        clearToolDeltaTimers(false);
         if (autoProtocol && openaiResponses && !streamedOutput && !input2.signal?.aborted && isUnsupportedRouteError(error2)) {
           endpoint = normalizeChatCompletionsUrl(deepSeekBaseUrl);
           openaiResponses = false;
           responses = false;
           completion = await requestChatOrPrompt(endpoint);
+          clearToolDeltaTimers(true);
           if (autoRouteKey) {
             if (unsupportedResponsesRoutes.size >= 64) unsupportedResponsesRoutes.delete(unsupportedResponsesRoutes.keys().next().value);
             unsupportedResponsesRoutes.set(autoRouteKey, Date.now() + 5 * 6e4);
@@ -1762,15 +1829,37 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         return { call, toolName, args };
       });
       const batchStartedAt = Date.now();
+      const baseToolRunner = ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => prepared.ocShortCircuit !== void 0 ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: prepared.ocShortCircuit, toolImages: [], durationMs: 0 } : !prepared.unavailableReason && prepared.toolName === TOOL_SEARCH_TOOL_NAME ? /*meow:short*/ { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: searchDeferredTools(prepared.args), toolImages: [], durationMs: 0 } : executeToolCall(prepared));
       const completedCalls = await mapWithConcurrency(
         preparedCalls,
         MAX_PARALLEL_TOOL_CALLS,
-        ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => prepared.ocShortCircuit !== void 0 ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: prepared.ocShortCircuit, toolImages: [], durationMs: 0 } : !prepared.unavailableReason && prepared.toolName === TOOL_SEARCH_TOOL_NAME ? /*meow:short*/ { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: searchDeferredTools(prepared.args), toolImages: [], durationMs: 0 } : executeToolCall(prepared))
+        async (prepared) => {
+          const ocDone = await baseToolRunner(prepared);
+          if (prepared?.ocDedupNote && typeof ocDone.toolText === "string") {
+            ocDone.toolText = `${prepared.ocDedupNote}\n\n${ocDone.toolText}`;
+            ocDone._dedupApplied = true;
+          }
+          emitTrace({
+            type: "tool_result",
+            step,
+            data: {
+              id: ocDone.call.id,
+              name: ocDone.toolName,
+              isError: ocDone.toolResult && typeof ocDone.toolResult === "object" && "isError" in ocDone.toolResult ? Boolean(ocDone.toolResult.isError) : false,
+              duration_ms: ocDone.durationMs,
+              parallel_group_size: preparedCalls.length,
+              text: ocDone.toolText
+            }
+          });
+          ocDone._traceEmitted = true;
+          return ocDone;
+        }
       );
       const batchDurationMs = Date.now() - batchStartedAt;
       // meow-borrow-20261125: read-dedup notes (item5a), post-write verification once per batch (item3), optional digest (item5c) /*meow:afterbatch*/
       try {
         for (const ocDone of completedCalls) {
+          if (ocDone._dedupApplied) continue;
           const ocPrep = preparedCalls.find((item) => item.call === ocDone.call);
           if (ocPrep?.ocDedupNote && typeof ocDone.toolText === "string") ocDone.toolText = `${ocPrep.ocDedupNote}\n\n${ocDone.toolText}`;
         }
@@ -1802,20 +1891,23 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
         }
       }
-      for (const { call, toolName, toolResult, toolText, durationMs } of completedCalls) {
-        emitTrace({
-          type: "tool_result",
-          step,
-          data: {
-            id: call.id,
-            name: toolName,
-            isError: toolResult && typeof toolResult === "object" && "isError" in toolResult ? Boolean(toolResult.isError) : false,
-            duration_ms: durationMs,
-            parallel_group_size: completedCalls.length,
-            parallel_batch_ms: batchDurationMs,
-            text: toolText
-          }
-        });
+      for (const ocDoneItem of completedCalls) {
+        const { call, toolName, toolResult, toolText, durationMs } = ocDoneItem;
+        if (!ocDoneItem._traceEmitted) {
+          emitTrace({
+            type: "tool_result",
+            step,
+            data: {
+              id: call.id,
+              name: toolName,
+              isError: toolResult && typeof toolResult === "object" && "isError" in toolResult ? Boolean(toolResult.isError) : false,
+              duration_ms: durationMs,
+              parallel_group_size: completedCalls.length,
+              parallel_batch_ms: batchDurationMs,
+              text: toolText
+            }
+          });
+        }
         messages.push({
           role: "tool",
           tool_call_id: call.id,

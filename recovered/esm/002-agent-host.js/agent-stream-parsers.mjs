@@ -139,30 +139,171 @@ function mergeUsageRecord(target, source) {
   }
   return next;
 }
+function ocExtractReasoningDelta(delta) {
+  if (!delta || typeof delta !== "object") return "";
+  for (const key of ["reasoning_content", "reasoning", "reasoning_text", "thinking"]) {
+    if (typeof delta[key] === "string" && delta[key]) return delta[key];
+  }
+  if (Array.isArray(delta.reasoning_details)) {
+    const parts = [];
+    for (const item of delta.reasoning_details) {
+      if (!item || typeof item !== "object") continue;
+      if (typeof item.text === "string" && item.text) parts.push(item.text);
+      else if (typeof item.summary === "string" && item.summary) parts.push(item.summary);
+    }
+    if (parts.length) return parts.join("");
+  }
+  return "";
+}
+function ocCreateLeadingThinkSplitter(emitContent, emitReasoning, hasNativeReasoning) {
+  let state = "init";
+  let pending = "";
+  let thinkBuf = "";
+  const OPEN_TAG = "<think>";
+  const CLOSE_TAG = "</think>";
+  const pushInThink = (chunk) => {
+    if (!chunk) return;
+    thinkBuf += chunk;
+    const closeIdx = thinkBuf.indexOf(CLOSE_TAG);
+    if (closeIdx >= 0) {
+      const before = thinkBuf.slice(0, closeIdx);
+      if (before) emitReasoning(before);
+      const after = thinkBuf.slice(closeIdx + CLOSE_TAG.length).replace(/^(?:\r?\n)+/, "");
+      thinkBuf = "";
+      state = "passthrough";
+      if (after) emitContent(after);
+      return;
+    }
+    let hold = 0;
+    const maxHold = Math.min(CLOSE_TAG.length - 1, thinkBuf.length);
+    for (let k = maxHold; k >= 1; k -= 1) {
+      if (CLOSE_TAG.startsWith(thinkBuf.slice(thinkBuf.length - k))) {
+        hold = k;
+        break;
+      }
+    }
+    const safeEnd = thinkBuf.length - hold;
+    if (safeEnd > 0) {
+      emitReasoning(thinkBuf.slice(0, safeEnd));
+      thinkBuf = thinkBuf.slice(safeEnd);
+    }
+  };
+  return {
+    push(text) {
+      if (!text) return;
+      if (state === "passthrough") {
+        emitContent(text);
+        return;
+      }
+      if (state === "inThink") {
+        pushInThink(text);
+        return;
+      }
+      if (hasNativeReasoning()) {
+        state = "passthrough";
+        if (pending) {
+          const prev = pending;
+          pending = "";
+          emitContent(prev);
+        }
+        emitContent(text);
+        return;
+      }
+      pending += text;
+      const trimmed = pending.replace(/^\s+/, "");
+      if (!trimmed) {
+        if (pending.length >= 32) {
+          const prev = pending;
+          pending = "";
+          state = "passthrough";
+          emitContent(prev);
+        }
+        return;
+      }
+      if (OPEN_TAG.startsWith(trimmed) && trimmed.length < OPEN_TAG.length) {
+        return;
+      }
+      if (trimmed.startsWith(OPEN_TAG)) {
+        const rest = trimmed.slice(OPEN_TAG.length).replace(/^\r?\n/, "");
+        pending = "";
+        state = "inThink";
+        pushInThink(rest);
+        return;
+      }
+      const prev = pending;
+      pending = "";
+      state = "passthrough";
+      emitContent(prev);
+    },
+    flush() {
+      if (state === "init" && pending) {
+        const prev = pending;
+        pending = "";
+        state = "passthrough";
+        emitContent(prev);
+      } else if (state === "inThink" && thinkBuf) {
+        const rest = thinkBuf;
+        thinkBuf = "";
+        state = "passthrough";
+        emitReasoning(rest);
+      }
+    }
+  };
+}
+function ocParseSseJsonPayloads(data, errorPrefix) {
+  try {
+    return [JSON.parse(data)];
+  } catch {
+    if (data.includes("\n")) {
+      const items = [];
+      let allValid = true;
+      for (const rawLine of data.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (line === "[DONE]") {
+          items.push("[DONE]");
+          continue;
+        }
+        try {
+          items.push(JSON.parse(line));
+        } catch {
+          allValid = false;
+          break;
+        }
+      }
+      if (allValid && items.length > 0) return items;
+    }
+    throw new Error(`${errorPrefix}: ${data.slice(0, 1e3)}`);
+  }
+}
 function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta) {
   const toolCalls = /* @__PURE__ */ new Map();
+  const streamCreatedAt = Date.now();
   let buffer = "";
   let content = "";
   let reasoningContent = "";
+  let nativeReasoningSeen = false;
   let finishReason;
   let emittedContent = false;
   let done = false;
   let usage;
   let dataEvents = 0;
-  const processEvent = (event) => {
-    const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n").trim();
-    if (!data) return false;
-    dataEvents += 1;
-    if (data === "[DONE]") {
+  const thinkSplitter = ocCreateLeadingThinkSplitter(
+    (piece) => {
+      content += piece;
+      emittedContent = true;
+      onContentDelta(piece);
+    },
+    (piece) => {
+      reasoningContent += piece;
+      onReasoningDelta(piece);
+    },
+    () => nativeReasoningSeen
+  );
+  const processSinglePayload = (payload) => {
+    if (payload === "[DONE]") {
       done = true;
       return true;
-    }
-    timers.markFirstToken();
-    let payload;
-    try {
-      payload = JSON.parse(data);
-    } catch {
-      throw new Error(`Model stream returned invalid JSON: ${data.slice(0, 1e3)}`);
     }
     if (payload?.error) throw new Error(String(payload.error?.message ?? payload.error));
     if (payload?.usage && typeof payload.usage === "object") usage = normalizeModelUsage(payload.usage, "openai") ?? usage;
@@ -170,23 +311,22 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
       const delta = choice?.delta ?? choice?.message;
       if (!delta) continue;
       if (choice?.finish_reason !== void 0 && choice.finish_reason !== null) finishReason = choice.finish_reason;
-      const reasoning = typeof delta.reasoning_content === "string" ? delta.reasoning_content : typeof delta.reasoning === "string" ? delta.reasoning : "";
+      const reasoning = ocExtractReasoningDelta(delta);
       if (reasoning) {
+        nativeReasoningSeen = true;
         reasoningContent += reasoning;
         onReasoningDelta(reasoning);
       }
       if (typeof delta.content === "string" && delta.content) {
-        content += delta.content;
-        emittedContent = true;
-        onContentDelta(delta.content);
+        thinkSplitter.push(delta.content);
       }
       for (const [fallbackIndex, call] of (Array.isArray(delta.tool_calls) ? delta.tool_calls : []).entries()) {
         const index = Number.isInteger(call?.index) ? Number(call.index) : fallbackIndex;
-        const current = toolCalls.get(index) ?? { name: "", arguments: "" };
-        // dsh-metrics-20261119 (AH): tool-call delta counts toward TTFT (hook set by module-0029 on onContentDelta).
-        if (typeof call?.function?.name === "string" && call.function.name || typeof call?.function?.arguments === "string" && call.function.arguments) onContentDelta?.onToolCallDelta?.();
+        const current = toolCalls.get(index) ?? { name: "", arguments: "", fallbackId: `tool-${streamCreatedAt}-${index}` };
+        const hasNameDelta = typeof call?.function?.name === "string" && Boolean(call.function.name);
+        const hasArgsDelta = typeof call?.function?.arguments === "string" && Boolean(call.function.arguments);
         if (typeof call?.id === "string" && call.id) current.id = call.id;
-        if (typeof call?.function?.name === "string" && call.function.name) {
+        if (hasNameDelta) {
           if (!current.name) {
             current.name = call.function.name;
           } else if (current.name.endsWith(call.function.name)) {
@@ -196,7 +336,7 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
             current.name += call.function.name;
           }
         }
-        if (typeof call?.function?.arguments === "string" && call.function.arguments) {
+        if (hasArgsDelta) {
           if (call.function.arguments.length > current.arguments.length && call.function.arguments.startsWith(current.arguments)) {
             current.arguments = call.function.arguments;
           } else if (call.function.arguments !== current.arguments) {
@@ -204,7 +344,31 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
           }
         }
         toolCalls.set(index, current);
+        // dsh-metrics-20261119 (AH): tool-call delta counts toward TTFT + live tool card streaming.
+        if (hasNameDelta || hasArgsDelta) {
+          onContentDelta?.onToolCallDelta?.({
+            id: current.id ?? current.fallbackId,
+            index,
+            name: current.name,
+            argumentsText: current.arguments
+          });
+        }
       }
+    }
+    return false;
+  };
+  const processEvent = (event) => {
+    const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n").trim();
+    if (!data) return false;
+    dataEvents += 1;
+    if (data === "[DONE]") {
+      done = true;
+      return true;
+    }
+    timers.markFirstToken();
+    const payloads = ocParseSseJsonPayloads(data, "Model stream returned invalid JSON");
+    for (const item of payloads) {
+      if (processSinglePayload(item)) return true;
     }
     return false;
   };
@@ -233,10 +397,12 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
     flush() {
       if (buffer.trim()) processEvent(buffer);
       buffer = "";
+      thinkSplitter.flush();
     },
     result() {
+      thinkSplitter.flush();
       const completedToolCalls = [...toolCalls.entries()].sort((a, b) => a[0] - b[0]).filter(([, call]) => call.name).map(([index, call]) => ({
-        id: call.id ?? `tool-${Date.now()}-${index}`,
+        id: call.id ?? call.fallbackId ?? `tool-${streamCreatedAt}-${index}`,
         type: "function",
         function: { name: call.name, arguments: call.arguments || "{}" }
       }));
@@ -276,10 +442,20 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
     const choice = payload?.choices?.[0];
     const message = choice?.message;
     if (!message) throw new Error("Invalid Chat Completions response: missing message. Check the API Base URL and protocol in provider settings.");
-    const content = typeof message.content === "string" ? message.content : "";
+    let reasoning = ocExtractReasoningDelta(message);
+    let content = typeof message.content === "string" ? message.content : "";
+    if (!reasoning && content) {
+      const m = content.match(/^\s*<think>\r?\n?([\s\S]*?)<\/think>(?:\r?\n)*/);
+      if (m) {
+        reasoning = m[1];
+        content = content.slice(m[0].length);
+      }
+    }
+    if (reasoning) onReasoningDelta(reasoning);
     if (content) onContentDelta(content);
+    const normalizedMessage = reasoning && !message.reasoning_content ? { ...message, content: content || null, reasoning_content: reasoning } : content !== message.content && typeof message.content === "string" ? { ...message, content: content || null } : message;
     const usage = normalizeModelUsage(payload?.usage, "openai");
-    return { message, finishReason: choice?.finish_reason, emittedContent: Boolean(content), ...usage ? { usage } : {} };
+    return { message: normalizedMessage, finishReason: choice?.finish_reason, emittedContent: Boolean(content), ...usage ? { usage } : {} };
   }
   if (!response.body) throw new Error("Model endpoint returned an empty event stream.");
   const reader = response.body.getReader();
@@ -320,6 +496,7 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
 }
 function codexOutputSnapshot(payload) {
   const content = [];
+  const reasoning = [];
   const toolCalls = [];
   const response = payload?.response ?? payload;
   for (const item of Array.isArray(response?.output) ? response.output : []) {
@@ -327,6 +504,14 @@ function codexOutputSnapshot(payload) {
       for (const part of Array.isArray(item.content) ? item.content : []) {
         if (part?.type === "output_text" && typeof part.text === "string") content.push(part.text);
         if (part?.type === "refusal" && typeof part.refusal === "string") content.push(part.refusal);
+      }
+    }
+    if (item?.type === "reasoning") {
+      for (const part of Array.isArray(item.summary) ? item.summary : []) {
+        if (typeof part?.text === "string" && part.text) reasoning.push(part.text);
+      }
+      for (const part of Array.isArray(item.content) ? item.content : []) {
+        if (typeof part?.text === "string" && part.text) reasoning.push(part.text);
       }
     }
     if (item?.type === "function_call" && typeof item.name === "string") {
@@ -340,16 +525,17 @@ function codexOutputSnapshot(payload) {
     }
   }
   if (content.length === 0 && typeof response?.output_text === "string") content.push(response.output_text);
-  return { content: content.join(""), toolCalls };
+  return { content: content.join(""), reasoning: reasoning.join(""), toolCalls };
 }
 function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelta, requireCompletedEvent) {
   const toolCalls = /* @__PURE__ */ new Map();
   let buffer = "";
   let content = "";
   let emittedContent = false;
+  let emittedReasoning = false;
   let finishReason;
   let usage;
-  const mergeToolCall = (item, fallbackKey) => {
+  const mergeToolCall = (item, fallbackKey, emitStreamDelta = false, outputIndex = void 0) => {
     if (!item || item.type !== "function_call") return;
     const existingKeyForCallId = typeof item.call_id === "string" ? [...toolCalls.entries()].find(([, call]) => call.id === item.call_id)?.[0] : void 0;
     const key = typeof item.id === "string" ? item.id : existingKeyForCallId ?? (typeof item.call_id === "string" ? item.call_id : fallbackKey);
@@ -357,7 +543,16 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
     if (typeof item.call_id === "string") current.id = item.call_id;
     if (typeof item.name === "string") current.name = item.name;
     if (typeof item.arguments === "string") current.arguments = item.arguments;
+    if (Number.isInteger(outputIndex)) current.index = outputIndex;
     toolCalls.set(key, current);
+    if (emitStreamDelta && current.name) {
+      onContentDelta?.onToolCallDelta?.({
+        id: current.id ?? key,
+        index: current.index ?? 0,
+        name: current.name,
+        argumentsText: current.arguments
+      });
+    }
   };
   const processPayload = (payload) => {
     if (payload?.error || payload?.type === "error") {
@@ -370,21 +565,30 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
       onContentDelta(payload.delta);
       return;
     }
-    if ((type === "response.reasoning_text.delta" || type === "response.reasoning_summary_text.delta") && typeof payload.delta === "string" && payload.delta) {
+    if ((type === "response.reasoning_text.delta" || type === "response.reasoning_summary_text.delta" || type === "response.reasoning.delta") && typeof payload.delta === "string" && payload.delta) {
+      emittedReasoning = true;
       onReasoningDelta(payload.delta);
       return;
     }
     if (type === "response.output_item.added" || type === "response.output_item.done") {
-      mergeToolCall(payload.item, `item-${payload.output_index ?? toolCalls.size}`);
+      mergeToolCall(payload.item, `item-${payload.output_index ?? toolCalls.size}`, type === "response.output_item.added", payload.output_index);
       return;
     }
     if (type === "response.function_call_arguments.delta") {
       const key = typeof payload.item_id === "string" ? payload.item_id : `item-${payload.output_index ?? 0}`;
       const current = toolCalls.get(key) ?? { arguments: "" };
-      // dsh-metrics-20261119 (AH): tool-call delta counts toward TTFT (hook set by module-0029 on onContentDelta).
-      if (typeof payload.delta === "string" && payload.delta) onContentDelta?.onToolCallDelta?.();
       if (typeof payload.delta === "string") current.arguments += payload.delta;
+      if (Number.isInteger(payload.output_index)) current.index = payload.output_index;
       toolCalls.set(key, current);
+      // dsh-metrics-20261119 (AH): tool-call delta counts toward TTFT + live tool card streaming.
+      if (typeof payload.delta === "string" && payload.delta) {
+        onContentDelta?.onToolCallDelta?.({
+          id: current.id ?? key,
+          index: current.index ?? payload.output_index ?? 0,
+          name: current.name ?? "",
+          argumentsText: current.arguments
+        });
+      }
       return;
     }
     if (type === "response.completed" || type === "response.failed" || type === "response.incomplete") {
@@ -399,6 +603,10 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
         throw new Error(`Codex Responses request incomplete${typeof reason === "string" ? `: ${reason}` : "."}`);
       }
       const snapshot = codexOutputSnapshot(responsePayload);
+      if (!emittedReasoning && snapshot.reasoning) {
+        emittedReasoning = true;
+        onReasoningDelta(snapshot.reasoning);
+      }
       if (!emittedContent && snapshot.content) {
         content = snapshot.content;
         emittedContent = true;
@@ -416,13 +624,11 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
     const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n").trim();
     if (!data || data === "[DONE]") return;
     timers.markFirstToken();
-    let payload;
-    try {
-      payload = JSON.parse(data);
-    } catch {
-      throw new Error(`Codex Responses stream returned invalid JSON: ${data.slice(0, 1e3)}`);
+    const payloads = ocParseSseJsonPayloads(data, "Codex Responses stream returned invalid JSON");
+    for (const item of payloads) {
+      if (item === "[DONE]") return;
+      processPayload(item);
     }
-    processPayload(payload);
   };
   return {
     get completed() {
@@ -487,6 +693,7 @@ async function parseCodexResponse(response, timers, onContentDelta, onReasoningD
       throw new Error(`Codex Responses request incomplete${typeof reason === "string" ? `: ${reason}` : "."}`);
     }
     const snapshot = codexOutputSnapshot(payload);
+    if (snapshot.reasoning) onReasoningDelta(snapshot.reasoning);
     if (snapshot.content) onContentDelta(snapshot.content);
     const usage = normalizeModelUsage(payload?.usage, "openai");
     return {
@@ -591,13 +798,21 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
     if (type === "content_block_start") {
       const block = payload.content_block;
       if (block?.type === "tool_use") {
-        // dsh-metrics-20261119 (AH): tool-call delta counts toward TTFT (hook set by module-0029 on onContentDelta).
-        if (typeof block.name === "string" && block.name) onContentDelta?.onToolCallDelta?.();
-        toolCalls.set(payload.index, {
-          id: typeof block.id === "string" ? block.id : void 0,
+        const entry = {
+          id: typeof block.id === "string" && block.id ? block.id : `anthropic-tool-${payload.index}`,
           name: typeof block.name === "string" ? block.name : void 0,
           arguments: ""
-        });
+        };
+        toolCalls.set(payload.index, entry);
+        // dsh-metrics-20261119 (AH): tool-call delta counts toward TTFT (hook set by module-0029 on onContentDelta).
+        if (entry.name) {
+          onContentDelta?.onToolCallDelta?.({
+            id: entry.id,
+            index: payload.index,
+            name: entry.name,
+            argumentsText: entry.arguments
+          });
+        }
       } else if (block?.type === "thinking") {
         thinkingBlocks.set(payload.index, { thinking: "", signature: "" });
       }
@@ -625,10 +840,15 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
         return;
       }
       if (delta?.type === "input_json_delta" && typeof delta.partial_json === "string" && delta.partial_json) {
-        onContentDelta?.onToolCallDelta?.();
-        const current = toolCalls.get(payload.index) ?? { arguments: "" };
+        const current = toolCalls.get(payload.index) ?? { id: `anthropic-tool-${payload.index}`, arguments: "" };
         current.arguments += delta.partial_json;
         toolCalls.set(payload.index, current);
+        onContentDelta?.onToolCallDelta?.({
+          id: current.id ?? `anthropic-tool-${payload.index}`,
+          index: payload.index,
+          name: current.name ?? "",
+          argumentsText: current.arguments
+        });
       }
       return;
     }
@@ -645,13 +865,11 @@ function createAnthropicEventStreamProcessor(timers, onContentDelta, onReasoning
     if (!data || data === "[DONE]") return;
     dataEvents += 1;
     timers.markFirstToken();
-    let payload;
-    try {
-      payload = JSON.parse(data);
-    } catch {
-      throw new Error(`Anthropic Messages stream returned invalid JSON: ${data.slice(0, 1e3)}`);
+    const payloads = ocParseSseJsonPayloads(data, "Anthropic Messages stream returned invalid JSON");
+    for (const item of payloads) {
+      if (item === "[DONE]") return;
+      processPayload(item);
     }
-    processPayload(payload);
   };
   return {
     get done() {
@@ -718,9 +936,9 @@ async function parseAnthropicResponse(response, timers, onContentDelta, onReason
       throw new Error(String(payload?.error?.message ?? payload?.error ?? "Anthropic Messages request failed."));
     }
     const snapshot = anthropicMessageSnapshot(payload);
-    if (snapshot.content) onContentDelta(snapshot.content);
     const thinkingText = snapshot.thinking.map((block) => block.thinking).filter(Boolean).join("");
     if (thinkingText) onReasoningDelta(thinkingText);
+    if (snapshot.content) onContentDelta(snapshot.content);
     const usage = normalizeModelUsage(payload?.usage, "anthropic");
     return {
       message: {

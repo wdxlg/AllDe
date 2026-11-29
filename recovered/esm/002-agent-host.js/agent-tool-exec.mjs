@@ -47,7 +47,11 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
           throw new Error(`External tool executor is unavailable for ${toolName}.`);
         }
         // native-subagent: a spawn_subagent run tells the extension which session (and parent session) made the call.
-        const toolResult2 = await input2.executeExternalTool(toolName, args, input2.subagentSession?.id ? { session: input2.subagentSession } : void 0);
+        const extMeta = {
+          ...call?.id ? { callId: call.id } : {},
+          ...input2.subagentSession?.id ? { session: input2.subagentSession } : {}
+        };
+        const toolResult2 = await input2.executeExternalTool(toolName, args, Object.keys(extMeta).length ? extMeta : void 0);
         return {
           call,
           toolName,

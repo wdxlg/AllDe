@@ -3192,11 +3192,63 @@ function ocDutyEnsureServer() {
             let dp = null; // duty-reconnect-20261128: 等值守 AI 真正接单时才生成请求（那时才知道它是不是重新上岗），断线期间排队的请求重连后也拿到完整上下文
             const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token, onProgress });
             dp?.commit();
+            const sliceCodepoints = (str, stepChars) => {
+              const cps = Array.from(String(str || ""));
+              const out = [];
+              for (let i = 0; i < cps.length; i += stepChars) out.push(cps.slice(i, i + stepChars).join(""));
+              return out;
+            };
+            const pacePause = (ms) => new Promise((r) => setTimeout(r, ms));
+            const liveDutyEntry = globalThis.__ocDutyLiveChats?.get?.(name.trim().toLowerCase());
+            const alreadyStreamedThinking = String(liveDutyEntry?.getLastDutyThinking?.() || "").trim();
             const thinking0 = typeof reply === "object" && reply ? String(reply.thinking || "").trim() : "";
+            let thinkingRem = thinking0;
+            if (thinkingRem && alreadyStreamedThinking) {
+              if (thinkingRem === alreadyStreamedThinking) thinkingRem = "";
+              else if (thinkingRem.startsWith(alreadyStreamedThinking)) thinkingRem = thinkingRem.slice(alreadyStreamedThinking.length).trim();
+            }
             const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
-            if (thinking0) chunk({ ...takeRole(), reasoning_content: thinking0 + "\n" }, null);
-            if (calls.length) { if (text0) chunk({ ...takeRole(), content: text0 }, null); chunk({ ...takeRole(), tool_calls: calls.map((c, i) => ({ index: i, ...c })) }, null); chunk({}, "tool_calls"); }
-            else { chunk({ ...takeRole(), content: text0 }, null); chunk({}, "stop"); }
+            if (thinkingRem) {
+              const thStep = Math.max(36, Math.ceil(thinkingRem.length / 60));
+              const thParts = sliceCodepoints(thinkingRem + "\n", thStep);
+              for (let i = 0; i < thParts.length; i += 1) {
+                if (res.writableEnded || token.isCancellationRequested) break;
+                chunk({ ...takeRole(), reasoning_content: thParts[i] }, null);
+                if (i + 1 < thParts.length) await pacePause(8);
+              }
+            }
+            const streamContentSmoothly = async (fullText) => {
+              if (!fullText) {
+                chunk({ ...takeRole(), content: "" }, null);
+                return;
+              }
+              const txStep = Math.max(32, Math.ceil(fullText.length / 90));
+              const txParts = sliceCodepoints(fullText, txStep);
+              for (let i = 0; i < txParts.length; i += 1) {
+                if (res.writableEnded || token.isCancellationRequested) break;
+                chunk({ ...takeRole(), content: txParts[i] }, null);
+                if (i + 1 < txParts.length) await pacePause(8);
+              }
+            };
+            if (calls.length) {
+              if (text0) await streamContentSmoothly(text0);
+              for (let i = 0; i < calls.length; i += 1) {
+                if (res.writableEnded || token.isCancellationRequested) break;
+                const c = calls[i];
+                const argStr = String(c?.function?.arguments ?? "{}");
+                chunk({ ...takeRole(), tool_calls: [{ index: i, id: c.id, type: "function", function: { name: c.function?.name || "", arguments: "" } }] }, null);
+                const argParts = sliceCodepoints(argStr, Math.max(64, Math.ceil(argStr.length / 8)));
+                for (let j = 0; j < argParts.length; j += 1) {
+                  if (res.writableEnded || token.isCancellationRequested) break;
+                  await pacePause(8);
+                  chunk({ tool_calls: [{ index: i, function: { arguments: argParts[j] } }] }, null);
+                }
+              }
+              chunk({}, "tool_calls");
+            } else {
+              await streamContentSmoothly(text0);
+              chunk({}, "stop");
+            }
             res.write("data: [DONE]\n\n");
           } catch (error) {
             try { res.write("data: " + JSON.stringify({ error: { message: String(error?.message || error) } }) + "\n\n"); } catch {}

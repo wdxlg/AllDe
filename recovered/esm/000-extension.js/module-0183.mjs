@@ -490,8 +490,33 @@ var RuntimeClient = class {
     const params = request.params && typeof request.params === "object" ? request.params : {};
     const runId = typeof params.runId === "string" ? params.runId : "";
     const name = typeof params.name === "string" ? params.name : "";
+    const callId = typeof params.callId === "string" && params.callId ? params.callId : "";
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {};
     const context = this.runContexts.get(runId);
+    const traceListener = runId ? this.traceListeners.get(runId) : void 0;
+    let disposeLiveCmdSub;
+    if (name === "run_command" && callId && traceListener && !params.session && !context?.background) {
+      const subs = globalThis.__ocCommandOutputSubscribers || (globalThis.__ocCommandOutputSubscribers = /* @__PURE__ */ new Set());
+      const targetCmd = typeof args.command === "string" ? args.command.trim() : "";
+      const startedFloor = Date.now() - 200;
+      let boundCmdId = "";
+      const onCmdOut = (snap) => {
+        if (!snap || snap.ownerId !== "native-chat") return;
+        if (boundCmdId) {
+          if (snap.id !== boundCmdId) return;
+        } else {
+          if ((snap.startedAt || 0) < startedFloor) return;
+          if (targetCmd && typeof snap.command === "string" && snap.command.trim() !== targetCmd) return;
+          boundCmdId = snap.id;
+        }
+        traceListener({
+          type: "tool_output_delta",
+          data: { id: callId, name: "run_command", text: snap.formattedTranscript }
+        });
+      };
+      subs.add(onCmdOut);
+      disposeLiveCmdSub = () => subs.delete(onCmdOut);
+    }
     try {
       if (!context) throw new Error(`Unknown or inactive runId: ${runId}`);
       if (!name) throw new Error("IDE tool request is missing a tool name.");
@@ -572,6 +597,8 @@ var RuntimeClient = class {
       const message2 = error2 instanceof Error ? error2.message : String(error2);
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, error: { code: -32010, message: message2 } })}
 `);
+    } finally {
+      disposeLiveCmdSub?.();
     }
   }
   /**

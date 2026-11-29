@@ -8,7 +8,7 @@ import { OPENCODE_BRANCH_GROUP_METADATA_KEY, branchGroupMetadata } from "./modul
 import { buildMergePrompt, resolveMergeModelReference } from "./module-0181.mjs";
 import { CODE_STRUCTURE_GUIDANCE, TASK_PLANNING_PRIORITY } from "./module-0043.mjs";
 import { AgentCheckpointStore, OPENCODE_CHECKPOINT_ID_METADATA_KEY, OPENCODE_CHECKPOINT_REASON_METADATA_KEY, OPENCODE_CHECKPOINT_RECOVERABLE_METADATA_KEY } from "./module-0178.mjs";
-import { createToolPresentation } from "./module-0180.mjs";
+import { createToolPresentation, parseStreamingToolArgs } from "./module-0180.mjs";
 import { resolveMergeReasoningOverride } from "./module-0176.mjs";
 import { CHAT_ACTIVE_FOLDER_METADATA_KEY, chatWorkspaceScope, explicitFolderTargets, requestsOpenWorkspace, retainedFolderTarget } from "./module-0182.mjs";
 import { MEMORY_TOOL_NAMES, READ_ONLY_MEMORY_TOOL_NAMES } from "./project-memory.mjs";
@@ -714,14 +714,37 @@ function collectWorkspacePaths(item) {
 }
 
 function pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, workspaceRoot3) {
-  if (item.type !== "tool_call" && item.type !== "tool_result") return;
+  if (item.type !== "tool_call_delta" && item.type !== "tool_call" && item.type !== "tool_output_delta" && item.type !== "tool_result") return;
   const data = dataRecord(item);
-  const toolCallId = typeof data.id === "string" && data.id ? data.id : void 0;
+  const rawCallId = typeof data.id === "string" && data.id ? data.id : typeof data.call_id === "string" && data.call_id ? data.call_id : void 0;
+  const toolCallId = rawCallId;
   const toolName = typeof data.name === "string" && data.name ? data.name : void 0;
   if (!toolCallId || !toolName) return;
   const presentationToolCallId = `opencode-card:${toolCallId}`;
+  if (item.type === "tool_call_delta") {
+    const existing = toolInputs.get(toolCallId);
+    if (existing && !existing.isStreamingArgs) return;
+    const rawArgsText = typeof data.argumentsText === "string" ? data.argumentsText : "";
+    const partialArgs = parseStreamingToolArgs(toolName, rawArgsText);
+    const invocationDelta = { toolName, args: partialArgs, isStreamingArgs: true, streamingArgsText: rawArgsText };
+    toolInputs.set(toolCallId, invocationDelta);
+    const presentationDelta = createToolPresentation(invocationDelta, "", {
+      isComplete: false,
+      isStreamingArgs: true,
+      streamingArgsText: rawArgsText,
+      workspaceRoot: workspaceRoot3,
+      useOpenCodeStyle
+    });
+    const partDelta = new vscode19.ChatToolInvocationPart(toolName, presentationToolCallId);
+    partDelta.enablePartialUpdate = true;
+    partDelta.isComplete = false;
+    partDelta.invocationMessage = presentationDelta.title;
+    partDelta.toolSpecificData = presentationDelta.data;
+    stream.push(partDelta);
+    return;
+  }
   if (item.type === "tool_call") {
-    const args = data.arguments && typeof data.arguments === "object" ? data.arguments : {};
+    const args = data.arguments && typeof data.arguments === "object" ? data.arguments : data.raw_input && typeof data.raw_input === "object" ? data.raw_input : typeof data.arguments === "string" ? parseStreamingToolArgs(toolName, data.arguments) : {};
     const invocation2 = { toolName, args };
     toolInputs.set(toolCallId, invocation2);
     const presentation2 = createToolPresentation(invocation2, "", { isComplete: false, workspaceRoot: workspaceRoot3, useOpenCodeStyle });
@@ -733,10 +756,30 @@ function pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, workspac
     stream.push(part2);
     return;
   }
-  const invocation = toolInputs.get(toolCallId) ?? { toolName, args: {} };
-  const presentation = createToolPresentation(invocation, data.text ?? "", {
+  if (item.type === "tool_output_delta") {
+    const activeInvocation = toolInputs.get(toolCallId);
+    if (!activeInvocation) return;
+    const liveText = typeof data.text === "string" ? data.text : "";
+    const presentationOut = createToolPresentation(activeInvocation, liveText, {
+      isComplete: false,
+      workspaceRoot: workspaceRoot3,
+      useOpenCodeStyle
+    });
+    const partOut = new vscode19.ChatToolInvocationPart(toolName, presentationToolCallId);
+    partOut.enablePartialUpdate = true;
+    partOut.isComplete = false;
+    partOut.invocationMessage = presentationOut.title;
+    partOut.toolSpecificData = presentationOut.data;
+    stream.push(partOut);
+    return;
+  }
+  const fallbackArgs = data.raw_input && typeof data.raw_input === "object" ? data.raw_input : {};
+  const invocation = toolInputs.get(toolCallId) ?? { toolName, args: fallbackArgs };
+  const resultTextVal = data.text ?? data.output ?? "";
+  const resultIsErr = Boolean(data.isError ?? data.is_error);
+  const presentation = createToolPresentation(invocation, resultTextVal, {
     isComplete: true,
-    isError: Boolean(data.isError),
+    isError: resultIsErr,
     durationMs: typeof data.duration_ms === "number" ? data.duration_ms : void 0,
     workspaceRoot: workspaceRoot3,
     useOpenCodeStyle
@@ -744,11 +787,11 @@ function pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, workspac
   const part = new vscode19.ChatToolInvocationPart(
     toolName,
     presentationToolCallId,
-    data.isError ? presentation.data.output || "Tool failed" : void 0
+    resultIsErr ? presentation.data.output || "Tool failed" : void 0
   );
   part.enablePartialUpdate = true;
   part.isComplete = true;
-  part.isError = Boolean(data.isError);
+  part.isError = resultIsErr;
   part.invocationMessage = presentation.title;
   part.pastTenseMessage = presentation.title;
   part.toolSpecificData = presentation.data;
@@ -2441,13 +2484,15 @@ function ocSubagentRunCard(run) {
   const what = run.description || run.name;
   const title = run.status === "running" ? `\u5b50\u667a\u80fd\u4f53\u8fd0\u884c\u4e2d \u00b7 ${what}` : run.status === "completed" ? `\u5b50\u667a\u80fd\u4f53\u5df2\u5b8c\u6210\u4efb\u52a1 \u00b7 ${what}` : run.status === "aborted" ? `\u5b50\u667a\u80fd\u4f53\u4efb\u52a1\u5df2\u505c\u6b62 \u00b7 ${what}` : `\u5b50\u667a\u80fd\u4f53\u6267\u884c\u5931\u8d25 \u00b7 ${what}`;
   const status = OC_SUBAGENT_STATUS_TEXT[run.status] ?? run.status;
-  const summary = [run.name, status, run.tokens ? `${ocSubagentTokensText(run.tokens)} tok` : "", run.status === "running" && run.lastTool ? `\u6700\u8fd1\u8c03\u7528 ${run.lastTool}` : "", run.status === "error" && run.error ? run.error : ""].filter(Boolean).join(" \u00b7 ");
+  const toolHint = run.status === "running" ? run.preparingTool ? `\u6b63\u5728\u51c6\u5907 ${run.preparingTool}` : run.lastTool ? `\u6700\u8fd1\u8c03\u7528 ${run.lastTool}` : "" : "";
+  const summary = [run.name, status, run.tokens ? `${ocSubagentTokensText(run.tokens)} tok` : "", toolHint, run.status === "error" && run.error ? run.error : ""].filter(Boolean).join(" \u00b7 ");
   const input = [`${run.name}${run.parent && run.parent !== "lead" ? `\uff08\u7531 ${run.parent} \u521b\u5efa\uff09` : ""}${run.model ? ` \u00b7 \u6a21\u578b ${run.model}` : ""}${run.fork ? " \u00b7 \u7ee7\u627f\u5bf9\u8bdd" : ""}`, run.prompt ? `\u4efb\u52a1\u5185\u5bb9\uff1a${run.prompt}` : ""].filter(Boolean).join("\n");
+  const liveBody = run.thinking && !run.text ? `[\u601d\u8003\u4e2d]\n${run.thinking}` : run.thinking && run.text ? `[\u601d\u8003]\n${run.thinking}\n\n${run.text}` : run.text;
   return {
     title,
     data: {
       input,
-      output: run.status === "running" ? run.text : run.answer || run.text,
+      output: run.status === "running" ? liveBody : run.answer || liveBody,
       presentationKind: "generic",
       isError: run.status === "error",
       durationMs: run.status === "running" ? void 0 : run.durationMs,
@@ -2478,10 +2523,10 @@ function ocSubagentTrace(runs, stream, item, useOpenCodeStyle, cancelled) {
     if (!cancelled()) ocSubagentPushRunCard(stream, run, useOpenCodeStyle);
   };
   const later = (run) => {
-    if (!run.timer) run.timer = setTimeout(() => flush(run), 400);
+    if (!run.timer) run.timer = setTimeout(() => flush(run), 120);
   };
   if (item.type === "subagent_start") {
-    const run = { name, description: String(data.description ?? ""), parent: data.parent ?? null, prompt: String(data.prompt ?? ""), model: String(data.model ?? ""), fork: Boolean(data.fork), status: "running", text: "", answer: "", tokens: 0, startedAt: Date.now(), cardId: `opencode-card:subagent-run:${String(data.session ?? name)}:${Number(data.turn) || 1}` };
+    const run = { name, description: String(data.description ?? ""), parent: data.parent ?? null, prompt: String(data.prompt ?? ""), model: String(data.model ?? ""), fork: Boolean(data.fork), status: "running", thinking: "", text: "", answer: "", preparingTool: "", tokens: 0, startedAt: Date.now(), cardId: `opencode-card:subagent-run:${String(data.session ?? name)}:${Number(data.turn) || 1}` };
     runs.set(name, run);
     flush(run);
     return;
@@ -2501,12 +2546,21 @@ function ocSubagentTrace(runs, stream, item, useOpenCodeStyle, cancelled) {
   const run = runs.get(name);
   if (!run) return;
   if (item.type === "subagent_delta") {
+    run.preparingTool = "";
     run.text += typeof data.content === "string" ? data.content : "";
     later(run);
+  } else if (item.type === "subagent_thinking_delta") {
+    run.thinking += typeof data.content === "string" ? data.content : "";
+    later(run);
+  } else if (item.type === "subagent_tool_delta") {
+    run.preparingTool = typeof data.tool === "string" ? data.tool : run.preparingTool;
+    later(run);
   } else if (item.type === "subagent_tool") {
+    run.preparingTool = "";
     run.lastTool = typeof data.tool === "string" ? data.tool : run.lastTool;
     later(run);
   } else if (item.type === "subagent_end") {
+    run.preparingTool = "";
     run.status = data.status === "completed" || data.status === "aborted" ? data.status : "error";
     run.answer = typeof data.answer === "string" ? data.answer : "";
     run.error = typeof data.error === "string" && data.error ? data.error : data.status !== "completed" && data.status !== "aborted" ? String(data.status ?? "") : "";
@@ -3016,9 +3070,13 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         baseUrl: effectiveRuntimeModel.baseUrl
       }
     } : {};
-    const customPresentationToolNames = new Set(internalAllowedTools);
+    const customPresentationToolNames = new Set([
+      ...internalAllowedTools,
+      ...ocCustomTools.definitions.map((tool) => tool.name)
+    ]);
     const referenced = /* @__PURE__ */ new Set();
     const toolInputs = /* @__PURE__ */ new Map();
+    const announcedLmStreamTools = /* @__PURE__ */ new Set();
     const ocSubagentRuns = /* @__PURE__ */ new Map();
     const useOpenCodeStyle = vscode19.workspace.getConfiguration("opencode").get("chat.bridgeStyleUI", true);
     const toolHistory = new ToolHistoryContextCollector();
@@ -3138,6 +3196,15 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       // reply-stuck: 思考块是否还「开着」。思考之后如果只调用了界面上没有卡片的工具（tool_search 等），VS Code 的思考块
       // 会一直显示「正在思考」、计时一直涨，看起来卡在思考不动；这时补一行进度（正在加载工具 / 正在调用 X），思考块随即收尾。
       let ocThinkingOpen = false;
+      let ocThinkingId = "";
+      const pushThinkingDelta = (reasoningText) => {
+        if (!reasoningText || token.isCancellationRequested) return;
+        if (!ocThinkingOpen) {
+          ocThinkingId = `opencode-thinking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+          ocThinkingOpen = true;
+        }
+        try { stream.push(new vscode19.ChatResponseThinkingProgressPart(reasoningText, ocThinkingId)); } catch {}
+      };
       const ocLmToolNames = new Set((Array.isArray(requestTools?.tools) ? requestTools.tools : []).map((tool) => String(tool?.name ?? "")));
       if (effectiveRuntimeModel.groupId) stream.progress(`分组「${effectiveRuntimeModel.groupDisplayName}」${effectiveRuntimeModel.groupEffortLabel ? `（${effectiveRuntimeModel.groupEffortLabel}）` : ""}使用第 ${effectiveRuntimeModel.groupMemberRank} 名：${effectiveRuntimeModel.model}${effectiveRuntimeModel.groupName && effectiveRuntimeModel.groupName !== effectiveRuntimeModel.groupDisplayName ? `（${effectiveRuntimeModel.groupName}）` : ""}`);
       // agent-extras-step01: 按文件匹配的项目规则（.opencode/rules/*.md）与 hooks（.opencode/hooks.json）。
@@ -3208,11 +3275,16 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       const ocDutyModelTurn = ocDutyTurn || effectiveRuntimeModel?.providerKey === "oc-duty";
       const ocDutyAgentKey = ocDutyModelTurn ? String(effectiveModel || "").trim().toLowerCase() : "";
       let ocDutyMidText = "";
+      let ocDutyLastThinking = "";
+      let ocDutyLastProgress = "";
+      let ocDutyStreamAccum = "";
+      let ocDutyPrefixResolved = false;
       const ocDutyDirectTools = /* @__PURE__ */ new Map();
       const closeOpenThinking = () => {
         if (!ocThinkingOpen) return;
         try { stream.push(new vscode19.ChatResponseThinkingProgressPart("", ocThinkingId, { vscodeReasoningDone: true })); } catch {}
         ocThinkingOpen = false;
+        ocThinkingId = "";
       };
       const ocDutyLiveMap = globalThis.__ocDutyLiveChats || (globalThis.__ocDutyLiveChats = /* @__PURE__ */ new Map());
       const ocDutyLiveEntry = ocDutyAgentKey ? {
@@ -3223,22 +3295,40 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         toolInvocationToken: request.toolInvocationToken,
         isSteerRequested: () => chatContext?.yieldRequested === true,
         getChatTaskId: () => chatTaskBridge?.taskIdForOwner?.(chatTaskOwnerId) ?? chatTask?.id ?? "",
+        getLastDutyThinking: () => ocDutyLastThinking,
         onThinking: (thText) => {
           const t = String(thText || "").trim();
           if (!t || token.isCancellationRequested) return;
+          if (t === ocDutyLastThinking) return;
           ocGroupOutputStarted = true;
-          if (!ocThinkingOpen) {
-            ocThinkingId = `opencode-thinking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-            ocThinkingOpen = true;
+          let delta = t + "\n";
+          if (ocDutyLastThinking && t.startsWith(ocDutyLastThinking)) {
+            const suffix = t.slice(ocDutyLastThinking.length);
+            if (!suffix.trim()) {
+              ocDutyLastThinking = t;
+              return;
+            }
+            delta = suffix + "\n";
           }
-          try { stream.push(new vscode19.ChatResponseThinkingProgressPart(t + "\n", ocThinkingId)); } catch {}
+          ocDutyLastThinking = t;
+          pushThinkingDelta(delta);
         },
         onProgressText: (midText) => {
           const t = String(midText || "").trim();
           if (!t || token.isCancellationRequested) return;
+          if (t === ocDutyLastProgress) return;
           ocGroupOutputStarted = true;
           closeOpenThinking();
-          const chunkMd = t + "\n\n";
+          let chunkMd = t + "\n\n";
+          if (ocDutyLastProgress && t.startsWith(ocDutyLastProgress)) {
+            const suffix = t.slice(ocDutyLastProgress.length).replace(/^\r?\n+/, "");
+            if (!suffix.trim()) {
+              ocDutyLastProgress = t;
+              return;
+            }
+            chunkMd = suffix + "\n\n";
+          }
+          ocDutyLastProgress = t;
           ocDutyMidText += chunkMd;
           stream.markdown(chunkMd);
         },
@@ -3246,17 +3336,25 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           if (token.isCancellationRequested) return;
           ocGroupOutputStarted = true;
           closeOpenThinking();
+          const safeArgs = toolArgs && typeof toolArgs === "object" && !Array.isArray(toolArgs) ? toolArgs : {};
           const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();
-          const item = { type: "tool_call", data: { call_id: callId, name: toolName, arguments: argsJson, raw_input: toolArgs ?? {} } };
+          const item = { type: "tool_call", data: { id: callId, call_id: callId, name: toolName, arguments: safeArgs, raw_input: safeArgs } };
           toolHistory.accept(item);
           pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
           ocDutyDirectTools.set(callId, { id: callId, name: toolName, arguments: argsJson });
         },
+        onToolOutput: (callId, toolName, _toolArgs, liveOut) => {
+          if (token.isCancellationRequested || !liveOut) return;
+          const item = { type: "tool_output_delta", data: { id: callId, name: toolName, text: String(liveOut) } };
+          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+        },
         onToolEnd: (callId, toolName, toolArgs, outStr, isErr, durationMs) => {
           if (token.isCancellationRequested) return;
           closeOpenThinking();
+          const safeArgs = toolArgs && typeof toolArgs === "object" && !Array.isArray(toolArgs) ? toolArgs : {};
           const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();
-          const item = { type: "tool_call_output", data: { call_id: callId, name: toolName, arguments: argsJson, raw_input: toolArgs ?? {}, output: String(outStr ?? ""), is_error: Boolean(isErr), duration_ms: durationMs } };
+          const textStr = String(outStr ?? "");
+          const item = { type: "tool_result", data: { id: callId, call_id: callId, name: toolName, arguments: argsJson, raw_input: safeArgs, text: textStr, output: textStr, isError: Boolean(isErr), is_error: Boolean(isErr), duration_ms: durationMs } };
           toolHistory.accept(item);
           pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
           const rec = ocDutyDirectTools.get(callId);
@@ -3344,13 +3442,29 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         systemRules: !textMerge && typeof nativeAutomationContext?.text === "string" ? nativeAutomationContext.text : ""
       }, (item) => {
         ocLiveTurnTrack(ocLive, item);
-        if (item.type === "model_delta" || item.type === "tool_call" || item.type === "model_thinking_delta") ocGroupOutputStarted = true;
+        if (item.type === "model_delta" || item.type === "tool_call_delta" || item.type === "tool_call" || item.type === "model_thinking_delta") ocGroupOutputStarted = true;
         if (item.type === "model_delta") {
           if (token.isCancellationRequested) return;
           const text2 = dataRecord(item).content;
           if (typeof text2 === "string" && text2) {
+            closeOpenThinking();
+            if (ocDutyMidText && !ocDutyPrefixResolved) {
+              ocDutyStreamAccum += text2;
+              const midTrim = ocDutyMidText.trim();
+              const accTrim = ocDutyStreamAccum.trimStart();
+              if (midTrim && midTrim.startsWith(accTrim) && accTrim.length < midTrim.length) {
+                return;
+              }
+              ocDutyPrefixResolved = true;
+              if (midTrim && accTrim.startsWith(midTrim)) {
+                const rem = accTrim.slice(midTrim.length).replace(/^\r?\n+/, "");
+                if (rem) stream.markdown(rem);
+                return;
+              }
+              stream.markdown(ocDutyStreamAccum);
+              return;
+            }
             stream.markdown(text2);
-            ocThinkingOpen = false;
           }
           return;
         }
@@ -3358,8 +3472,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           if (token.isCancellationRequested) return;
           const reasoning = dataRecord(item).content;
           if (typeof reasoning === "string" && reasoning) {
-            stream.push(new vscode19.ChatResponseThinkingProgressPart(reasoning));
-            ocThinkingOpen = true;
+            pushThinkingDelta(reasoning);
           }
           return;
         }
@@ -3395,6 +3508,23 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           ocSubagentTrace(ocSubagentRuns, stream, item, useOpenCodeStyle, () => token.isCancellationRequested);
           return;
         }
+        if (item.type === "tool_call_delta" || item.type === "tool_output_delta") {
+          if (token.isCancellationRequested) return;
+          const deltaData = dataRecord(item);
+          const deltaToolName = String(deltaData.name ?? "");
+          const deltaCallId = String(deltaData.id ?? "");
+          if (item.type === "tool_call_delta") {
+            closeOpenThinking();
+            if (ocLmToolNames.has(deltaToolName) && deltaCallId && !announcedLmStreamTools.has(deltaCallId)) {
+              announcedLmStreamTools.add(deltaCallId);
+              stream.progress(`\u6B63\u5728\u51C6\u5907\u8C03\u7528 ${deltaToolName}\u2026`);
+            }
+          }
+          if (customPresentationToolNames.has(deltaToolName) || OC_SUBAGENT_TOOL_CARD_NAMES.has(deltaToolName)) {
+            pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+          }
+          return;
+        }
         toolHistory.accept(item);
         try { globalThis.__ocSkillFlow?.trace?.(item); } catch {}
         if (token.isCancellationRequested) return;
@@ -3404,7 +3534,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           if (ocThinkingOpen && !customPresentationToolNames.has(ocToolName) && !ocLmToolNames.has(ocToolName)) {
             stream.progress(ocToolName === "tool_search" ? "\u6B63\u5728\u52A0\u8F7D\u9700\u8981\u7684\u5DE5\u5177\u2026" : `\u6B63\u5728\u8C03\u7528 ${ocToolName || "\u5DE5\u5177"}\u2026`);
           }
-          ocThinkingOpen = false;
+          closeOpenThinking();
         }
         if (customPresentationToolNames.has(String(itemData.name ?? "")) || OC_SUBAGENT_TOOL_CARD_NAMES.has(String(itemData.name ?? ""))) {
           pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
