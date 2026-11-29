@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.ts
-import { $, DisposableResizeObserver, append, clearNode, getWindow, isHTMLElement } from "./module-0075.mjs";
+import { $, DisposableResizeObserver, addDisposableListener, append, clearNode, getWindow, isHTMLElement } from "./module-0075.mjs";
 import { Disposable, DisposableStore, MutableDisposable, dispose } from "./module-0012.mjs";
 import { Emitter } from "./module-0017.mjs";
 import { findLast } from "./module-0006.mjs";
@@ -10,6 +10,7 @@ import { isRequestVM, isResponseVM } from "./module-0979.mjs";
 import { IncrementalDOMMorpher } from "./module-2271.mjs";
 import { MarkdownString } from "./module-0462.mjs";
 import { URI } from "./module-0032.mjs";
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen } from "./opencode-file-preview.mjs"; // hark-file-preview3
 import { ChatMarkdownDecorationsRenderer } from "./module-2250.mjs";
 import { coalesce } from "./module-0007.mjs";
 import { MarkedKatexSupport } from "./module-2245.mjs";
@@ -87,6 +88,22 @@ var ChatMarkdownContentPart = class extends Disposable {
     const inUndoStop = findLast(context2.content, (e4) => e4.kind === "undoStop", context2.contentIndex)?.id;
     let globalCodeBlockIndexStart = codeBlockStartIndex;
     this.domNode = $47("div.chat-markdown-part");
+    // hark-file-preview3: 回复正文里的文件链接（[name](file:///... 或 E:/...)）左键 = 预览层，和引用、产物卡片一致；中键 / 带修饰键 / 带行号的链接仍按原方式打开
+    this._register(addDisposableListener(this.domNode, "click", (e) => {
+      try {
+        const a = e.target?.closest?.("a[data-href]");
+        if (!a || !this.domNode.contains(a) || !ocFpIsPlainOpen(e)) return;
+        const href = String(a.dataset.href || "");
+        let uri;
+        if (/^file:/i.test(href)) uri = URI.parse(href);
+        else if (/^[a-zA-Z]:[\\/]/.test(href) || /^\\\\[^\\]/.test(href)) uri = URI.file(href.replace(/#.*$/, ""));
+        if (!uri || /^L?\d+/i.test(uri.fragment || "")) return;
+        if (uri.fragment) uri = uri.with({ fragment: "" });
+        if (!ocCanPreviewFile(uri) || !ocPreviewFile(uri)) return;
+        e.preventDefault();
+        e.stopPropagation();
+      } catch {}
+    }, true));
     if (this.rendererOptions.accessibilityOptions?.statusMessage) {
       this.domNode.ariaLabel = this.rendererOptions.accessibilityOptions.statusMessage;
       if (configurationService.getValue("accessibility.verboseChatProgressUpdates" /* VerboseChatProgressUpdates */)) {
