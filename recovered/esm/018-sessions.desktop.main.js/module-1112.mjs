@@ -139,7 +139,7 @@ var ChatEditorInput = class extends EditorInput {
   }
   getName() {
     if (this.model?.title) {
-      return this.model.hasCustomTitle ? this.model.title : truncate(this.model.title, ChatEditorTitleMaxLength);
+      return this.model.title;
     }
     if (this._sessionResource) {
       const existingSession = this.chatService.getSession(this._sessionResource);

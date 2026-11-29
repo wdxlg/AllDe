@@ -3,7 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewTitleControl.ts
 import { Disposable, MutableDisposable } from "./module-0012.mjs";
 import { Emitter } from "./module-0017.mjs";
-import { DisposableResizeObserver, EventType, addDisposableListener, getWindow, h } from "./module-0075.mjs";
+import { DisposableResizeObserver, EventHelper, EventType, addDisposableListener, getWindow, h } from "./module-0075.mjs";
 import { localize } from "./module-0001.mjs";
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
@@ -14,6 +14,8 @@ import { MarkdownString } from "./module-0462.mjs";
 import { renderAsPlaintext } from "./module-0468.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ActionViewItem } from "./module-0476.mjs";
+import { ACTIVE_GROUP } from "./module-0935.mjs";
+import { IChatWidgetService } from "./module-0982.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewTitleControl.ts
@@ -102,6 +104,26 @@ var ChatViewTitleControl = class extends Disposable {
         this.delegate.focusChat();
       }));
     }
+    // OpenCode: 在对话内中键点击对话标题区域时，打开或跳转到对应的对话页面（编辑器标签）
+    this._register(addDisposableListener(this.titleContainer, EventType.MOUSE_DOWN, (e4) => {
+      if (e4.button === 1 && this.model?.sessionResource && !e4.target?.closest?.(".chat-view-title-actions-toolbar") && !(e4.target?.closest?.(".action-item") && !e4.target?.closest?.(".chat-view-title-action-item"))) {
+        EventHelper.stop(e4, true);
+      }
+    }, true));
+    this._register(addDisposableListener(this.titleContainer, EventType.AUXCLICK, (e4) => {
+      if (e4.button !== 1 || !this.model?.sessionResource) {
+        return;
+      }
+      if (e4.target?.closest?.(".chat-view-title-actions-toolbar") || (e4.target?.closest?.(".action-item") && !e4.target?.closest?.(".chat-view-title-action-item"))) {
+        return;
+      }
+      EventHelper.stop(e4, true);
+      const sessionResource = this.model.sessionResource;
+      void this.instantiationService.invokeFunction((accessor) => accessor.get(IChatWidgetService).openSession(sessionResource, ACTIVE_GROUP, {
+        pinned: true,
+        revealIfOpened: true
+      }));
+    }, true));
     parent.appendChild(this.titleContainer);
   }
   update(model) {
