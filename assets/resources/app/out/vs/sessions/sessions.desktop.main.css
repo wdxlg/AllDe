@@ -24089,8 +24089,8 @@ a.chat-tool-summary-item-label:hover {
   border-color: var(--vscode-widget-border, var(--vscode-editorWidget-border));
   background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
 }
-.opencode-chat-activity.state-error {
-  border-color: color-mix(in srgb, var(--vscode-errorForeground) 45%, transparent);
+.opencode-chat-activity.state-error:not([open]) {
+  border-color: transparent;
 }
 .opencode-chat-activity-header {
   display: grid;
@@ -35999,8 +35999,8 @@ button.chat-debug-cache-finding.is-clickable:focus-visible {
   border-color: var(--vscode-widget-border, var(--vscode-editorWidget-border));
   background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
 }
-.opencode-bridge-tool-card.state-error {
-  border-color: color-mix(in srgb, var(--vscode-errorForeground) 38%, transparent);
+.opencode-bridge-tool-card.state-error:not([open]) {
+  border-color: transparent;
 }
 .opencode-bridge-tool-summary {
   display: grid;

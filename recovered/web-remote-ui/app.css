@@ -873,7 +873,7 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .opencode-bridge-session-view.oc-p39.oc-p41-stopped .opencode-bridge-session-stats { display: none !important; }
 .oc-p39 .oc-p40-row { border-left: 2px solid transparent; }
 .oc-p39 .oc-p40-row.state-completed .oc-p39-icon { color: var(--vscode-testing-iconPassed,var(--vscode-charts-green)); }
-.oc-p39 .oc-p40-row.state-error { border-left-color: color-mix(in srgb,var(--vscode-errorForeground) 55%,transparent); background: color-mix(in srgb,var(--vscode-errorForeground) 6%,transparent); }
+.oc-p39 .oc-p40-row.state-error { border-left-color: transparent; background: transparent; }
 .oc-p39 .oc-p40-row.state-error:hover { background: color-mix(in srgb,var(--vscode-errorForeground) 11%,var(--vscode-list-hoverBackground,transparent)); }
 .oc-p39 .oc-p40-row.state-error .oc-p39-icon { color: var(--vscode-testing-iconFailed,var(--vscode-errorForeground)); }
 .oc-p39 .oc-p40-row.state-cancelled .oc-p39-icon { color: var(--vscode-disabledForeground,var(--vscode-descriptionForeground)); }

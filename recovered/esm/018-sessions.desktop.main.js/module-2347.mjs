@@ -229,6 +229,18 @@ function moveResponseOutcomeToolsAfterFinalResponse(content) {
   return reordered;
 }
 
+var ocResponseDisclosureOpenState = /* @__PURE__ */ new Map();
+
+function rememberOcDisclosureOpen(key, open) {
+  if (!key) return;
+  ocResponseDisclosureOpenState.delete(key);
+  ocResponseDisclosureOpenState.set(key, Boolean(open));
+  if (ocResponseDisclosureOpenState.size > 500) {
+    const first = ocResponseDisclosureOpenState.keys().next().value;
+    if (first !== void 0) ocResponseDisclosureOpenState.delete(first);
+  }
+}
+
 function formatCompletedResponseDisclosureLabel(stepCount, elapsedMs) {
   const elapsed = formatChatResponseElapsedTime(elapsedMs);
   if (stepCount === 1) {
@@ -237,10 +249,21 @@ function formatCompletedResponseDisclosureLabel(stepCount, elapsedMs) {
   return elapsed ? localize(12378, null, stepCount, elapsed) : localize(12377, null, stepCount);
 }
 
+function formatLiveResponseDisclosureLabel(stepCount, elapsedMs) {
+  const elapsed = formatChatResponseElapsedTime(elapsedMs);
+  if (stepCount === 1) {
+    return elapsed ? `Running 1 step in ${elapsed}` : "Running 1 step";
+  }
+  return elapsed ? `Running ${stepCount} steps in ${elapsed}` : `Running ${stepCount} steps`;
+}
+
 function getVisibleCompletedResponseItemCount(nodes) {
   let visibleItemCount = 0;
   for (const node of nodes) {
     if (isHTMLElement(node) && (node.hidden || node.style.display === "none")) {
+      continue;
+    }
+    if (isHTMLElement(node) && node.classList.contains("oc-thought-only")) {
       continue;
     }
     visibleItemCount++;
@@ -300,6 +323,9 @@ function formatResponseTokenStats(modelTotals, completedAt) {
 }
 
 function shouldCollapseCompletedResponsePart(part) {
+  if (part.kind === "questionCarousel") {
+    return false;
+  }
   return part.kind !== "toolInvocation" && part.kind !== "toolInvocationSerialized" || !toolInvocationHasMcpAppData(part);
 }
 
@@ -2790,104 +2816,208 @@ var ChatListItemRenderer = class extends Disposable {
     templateData.wasResponseComplete = element.isComplete;
     ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData);
   }
-  updateCompletedResponseDisclosure(element, content, templateData, animateCollapse) {
-    if (!element.isComplete || !this.configService.getValue("chat.agent.collapseCompletedResponses" /* CollapseCompletedResponses */)) {
+  updateCompletedResponseDisclosure(element, content, templateData, _animateCollapse) {
+    if (this.configService.getValue("chat.agent.collapseCompletedResponses" /* CollapseCompletedResponses */) === false) {
       this.removeCompletedResponseDisclosure(templateData);
       templateData.completedResponseDisclosureOpen = void 0;
       return;
     }
-    const responseContent = annotateSpecialMarkdownContent(element.response.value);
-    const responseFinalStartIndex = getFinalResponseStartIndexAfterMovingResponseOutcomeTools(responseContent);
-    const finalResponseStartIndex = responseFinalStartIndex === void 0 ? void 0 : responseFinalStartIndex + 1;
-    if (finalResponseStartIndex === void 0 || !isFinalResponseRendered(content, finalResponseStartIndex) || finalResponseStartIndex === 0 || !content.slice(0, finalResponseStartIndex).some((part) => part.kind !== "references" || part.references.length > 0)) {
+    const isComplete = Boolean(element.isComplete);
+    const hasStepLikePart = content.some((part) =>
+      part.kind === "thinking" ||
+      part.kind === "toolInvocation" ||
+      part.kind === "toolInvocationSerialized" ||
+      part.kind === "progressMessage" ||
+      part.kind === "textEditGroup" ||
+      part.kind === "externalEdit" ||
+      part.kind === "hook" ||
+      part.kind === "subagent" ||
+      part.kind === "mcpServersStarting"
+    );
+    if (!hasStepLikePart) {
       this.removeCompletedResponseDisclosure(templateData);
       return;
     }
-    const finalResponsePart = templateData.renderedParts?.[finalResponseStartIndex];
-    if (!(finalResponsePart instanceof ChatMarkdownContentPart) || !finalResponsePart.isRenderComplete) {
-      this.removeCompletedResponseDisclosure(templateData);
-      if (finalResponsePart instanceof ChatMarkdownContentPart) {
-        templateData.completedResponseDisclosureDisposables.add(Event2.once(finalResponsePart.onDidFinishRendering)(() => {
-          this.updateCompletedResponseDisclosure(element, content, templateData, false);
-        }));
+    let finalResponseStartIndex;
+    if (isComplete) {
+      const responseContent = annotateSpecialMarkdownContent(element.response.value);
+      const responseFinalStartIndex = getFinalResponseStartIndexAfterMovingResponseOutcomeTools(responseContent);
+      if (responseFinalStartIndex !== void 0) {
+        const candidateIdx = responseFinalStartIndex + 1;
+        if (isFinalResponseRendered(content, candidateIdx)) {
+          finalResponseStartIndex = candidateIdx;
+          const finalResponsePart = templateData.renderedParts?.[candidateIdx];
+          if (finalResponsePart instanceof ChatMarkdownContentPart && !finalResponsePart.isRenderComplete) {
+            templateData.completedResponseDisclosureDisposables.add(Event2.once(finalResponsePart.onDidFinishRendering)(() => {
+              this.updateCompletedResponseDisclosure(element, content, templateData, false);
+            }));
+          }
+        }
       }
-      return;
     }
-    const collapseEndIndex = getCompletedResponseCollapseEndIndex(content, finalResponseStartIndex);
-    if (collapseEndIndex === 0) {
-      this.removeCompletedResponseDisclosure(templateData);
-      return;
-    }
-    const collapseEndNode = templateData.renderedParts?.[collapseEndIndex]?.domNode;
-    if (!collapseEndNode) {
-      this.removeCompletedResponseDisclosure(templateData);
-      return;
-    }
+    const stateKey = String(element.requestId || element.id || "");
     let existingDisclosure = templateData.completedResponseDisclosure;
-    if (existingDisclosure?.contains(collapseEndNode)) {
+    if (existingDisclosure && existingDisclosure._ocStateKey !== stateKey) {
       this.removeCompletedResponseDisclosure(templateData);
       existingDisclosure = void 0;
     }
-    let collapseEndRoot = collapseEndNode;
-    while (collapseEndRoot.parentElement && collapseEndRoot.parentElement !== templateData.value) {
-      collapseEndRoot = collapseEndRoot.parentElement;
+    const findRootInValue = (node) => {
+      let cur = node;
+      while (cur && cur.parentElement && cur.parentElement !== templateData.value && cur.parentElement !== existingDisclosure) {
+        cur = cur.parentElement;
+      }
+      if (!cur || (cur.parentElement !== templateData.value && cur.parentElement !== existingDisclosure)) {
+        return void 0;
+      }
+      return cur;
+    };
+    const outsideRoots = /* @__PURE__ */ new Set();
+    for (let idx = 0; idx < content.length; idx++) {
+      const part = content[idx];
+      const isOutsideKind =
+        (isComplete && finalResponseStartIndex !== void 0 && idx >= finalResponseStartIndex) ||
+        part.kind === "questionCarousel" ||
+        part.kind === "working" ||
+        part.kind === "errorDetails" ||
+        part.kind === "ocArtifacts" ||
+        part.kind === "changesSummary" ||
+        part.kind === "turnPills" ||
+        part.kind === "codeCitations" ||
+        !shouldCollapseCompletedResponsePart(part);
+      if (isOutsideKind) {
+        const domNode = templateData.renderedParts?.[idx]?.domNode;
+        const rootNode = domNode ? findRootInValue(domNode) : void 0;
+        if (rootNode) {
+          outsideRoots.add(rootNode);
+        }
+      }
     }
-    if (collapseEndRoot.parentElement !== templateData.value) {
+    ocUnwrapToolBatchGroups(templateData.value);
+    if (existingDisclosure) ocUnwrapToolBatchGroups(existingDisclosure);
+    const allTopNodes = [];
+    for (const child of Array.from(templateData.value.childNodes)) {
+      if (child === existingDisclosure) {
+        for (const sub of Array.from(existingDisclosure.childNodes)) {
+          if (sub !== existingDisclosure.firstElementChild) {
+            allTopNodes.push(sub);
+          }
+        }
+      } else {
+        allTopNodes.push(child);
+      }
+    }
+    for (const node of allTopNodes) {
+      if (isHTMLElement(node) && (node.classList.contains("chat-question-carousel-container") || node.querySelector?.(".chat-question-carousel-container"))) {
+        outsideRoots.add(node);
+      }
+    }
+    const nodesToCollapse = [];
+    const nodesAfter = [];
+    for (const node of allTopNodes) {
+      if (outsideRoots.has(node)) {
+        nodesAfter.push(node);
+      } else {
+        nodesToCollapse.push(node);
+      }
+    }
+    const stepCount = getVisibleCompletedResponseItemCount(nodesToCollapse);
+    if (stepCount < 1) {
       this.removeCompletedResponseDisclosure(templateData);
       return;
     }
-    if (existingDisclosure && templateData.completedResponseCollapseEndIndex === collapseEndIndex && existingDisclosure.nextSibling === collapseEndRoot && templateData.renderedParts?.slice(0, collapseEndIndex).every((part) => !part?.domNode || existingDisclosure.contains(part.domNode))) {
-      return;
-    }
-    this.removeCompletedResponseDisclosure(templateData);
-    const valueChildren = Array.from(templateData.value.childNodes);
-    const nodesToCollapse = valueChildren.slice(0, valueChildren.indexOf(collapseEndRoot));
-    const stepCount = getVisibleCompletedResponseItemCount(nodesToCollapse);
-    if (stepCount < 2) {
-      return;
-    }
-    const details = document.createElement("details");
-    details.classList.add("completed-response-disclosure");
-    const summary = details.appendChild(document.createElement("summary"));
-    summary.classList.add("completed-response-summary", "chat-used-context-label");
-    const button = summary.appendChild($54("span.monaco-button.monaco-text-button.monaco-icon-button"));
-    const label3 = button.appendChild($54("span.monaco-button-mdlabel"));
-    const chevron = button.appendChild($54("span.chat-collapsible-hover-chevron", { "aria-hidden": "true" }));
-    chevron.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-    const disclosureLabel = formatCompletedResponseDisclosureLabel(stepCount, element.model.elapsedMs);
-    label3.textContent = disclosureLabel;
-    const activeElement = getActiveElement();
-    const keepOpenForFocus = nodesToCollapse.some((node) => node.contains(activeElement));
-    const shouldAnimateInitialCollapse = animateCollapse && !keepOpenForFocus && !this.accessibilityService.isMotionReduced() && templateData.completedResponseDisclosureOpen === void 0;
-    if (keepOpenForFocus) {
-      templateData.completedResponseDisclosureOpen = true;
-    }
-    details.open = templateData.completedResponseDisclosureOpen ?? shouldAnimateInitialCollapse;
-    const updateExpansionState = () => {
-      summary.setAttribute("aria-expanded", String(details.open));
-      chevron.classList.toggle("expanded", details.open);
+    const startedAt = typeof element.model?.timestamp === "number" ? element.model.timestamp : Date.now();
+    const computeLabel = (count2) => {
+      if (element.isComplete) {
+        return formatCompletedResponseDisclosureLabel(count2, element.model.elapsedMs);
+      }
+      const liveMs = Math.max(0, Date.now() - startedAt);
+      return formatLiveResponseDisclosureLabel(count2, liveMs);
     };
-    updateExpansionState();
-    templateData.value.insertBefore(details, collapseEndRoot);
-    details.append(...nodesToCollapse);
-    templateData.completedResponseDisclosure = details;
-    templateData.completedResponseCollapseEndIndex = collapseEndIndex;
-    templateData.completedResponseDisclosureDisposables.add(addDisposableListener(details, "toggle", () => {
-      templateData.completedResponseDisclosureOpen = details.open;
+    if (!existingDisclosure) {
+      const details = document.createElement("details");
+      details.classList.add("completed-response-disclosure");
+      details._ocStateKey = stateKey;
+      const summary = details.appendChild(document.createElement("summary"));
+      summary.classList.add("completed-response-summary", "chat-used-context-label");
+      const button = summary.appendChild($54("span.monaco-button.monaco-text-button.monaco-icon-button"));
+      const label3 = button.appendChild($54("span.monaco-button-mdlabel"));
+      const chevron = button.appendChild($54("span.chat-collapsible-hover-chevron", { "aria-hidden": "true" }));
+      chevron.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+      details._ocLabelEl = label3;
+      details._ocChevronEl = chevron;
+      details._ocSummaryEl = summary;
+      const savedOpen = stateKey && ocResponseDisclosureOpenState.has(stateKey) ? ocResponseDisclosureOpenState.get(stateKey) : void 0;
+      const initialOpen = templateData.completedResponseDisclosureOpen ?? savedOpen ?? true;
+      templateData.completedResponseDisclosureOpen = initialOpen;
+      rememberOcDisclosureOpen(stateKey, initialOpen);
+      details.open = initialOpen;
+      const updateExpansionState = () => {
+        summary.setAttribute("aria-expanded", String(details.open));
+        chevron.classList.toggle("expanded", details.open);
+      };
+      details._ocUpdateExpansion = updateExpansionState;
       updateExpansionState();
-    }));
-    templateData.completedResponseDisclosureDisposables.add(addDisposableListener(summary, EventType.CLICK, () => {
-      details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
-    }));
-    if (shouldAnimateInitialCollapse) {
-      const targetWindow = getWindow(details);
-      const animationFrame = targetWindow.requestAnimationFrame(() => {
-        if (templateData.completedResponseDisclosure === details && details.open) {
-          details.open = false;
-        }
-      });
-      templateData.completedResponseDisclosureDisposables.add(toDisposable(() => targetWindow.cancelAnimationFrame(animationFrame)));
+      templateData.completedResponseDisclosureDisposables.add(addDisposableListener(details, "toggle", () => {
+        templateData.completedResponseDisclosureOpen = details.open;
+        rememberOcDisclosureOpen(stateKey, details.open);
+        updateExpansionState();
+      }));
+      templateData.completedResponseDisclosureDisposables.add(addDisposableListener(summary, EventType.CLICK, () => {
+        details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
+      }));
+      existingDisclosure = details;
+      templateData.completedResponseDisclosure = details;
     }
+    existingDisclosure._ocStepCount = stepCount;
+    const anchorAfter = nodesAfter[0] ?? null;
+    if (existingDisclosure.parentElement !== templateData.value) {
+      templateData.value.insertBefore(existingDisclosure, anchorAfter);
+    } else if (anchorAfter && existingDisclosure.nextSibling !== anchorAfter && !existingDisclosure.contains(anchorAfter)) {
+      templateData.value.insertBefore(existingDisclosure, anchorAfter);
+    }
+    for (const node of nodesToCollapse) {
+      if (node.parentElement !== existingDisclosure || existingDisclosure.lastElementChild !== node) {
+        existingDisclosure.appendChild(node);
+      }
+    }
+    ocGroupConsecutiveToolNodes(existingDisclosure, stateKey);
+    let afterCursor = existingDisclosure.nextSibling;
+    for (const node of nodesAfter) {
+      if (node.parentElement !== templateData.value || node !== afterCursor) {
+        templateData.value.insertBefore(node, afterCursor);
+      } else {
+        afterCursor = node.nextSibling;
+      }
+    }
+    const nextLabel = computeLabel(stepCount);
+    if (existingDisclosure._ocLabelEl && existingDisclosure._ocLabelEl.textContent !== nextLabel) {
+      existingDisclosure._ocLabelEl.textContent = nextLabel;
+    }
+    if (!isComplete && !existingDisclosure._ocStopTimer) {
+      const targetWin = getWindow(existingDisclosure);
+      const timerId = targetWin.setInterval(() => {
+        if (!existingDisclosure.isConnected || element.isComplete) {
+          if (existingDisclosure._ocStopTimer) {
+            existingDisclosure._ocStopTimer();
+          }
+          return;
+        }
+        const liveCount = existingDisclosure._ocStepCount || stepCount;
+        const lbl = computeLabel(liveCount);
+        if (existingDisclosure._ocLabelEl && existingDisclosure._ocLabelEl.textContent !== lbl) {
+          existingDisclosure._ocLabelEl.textContent = lbl;
+        }
+      }, 1e3);
+      const stopTimer = () => {
+        targetWin.clearInterval(timerId);
+        existingDisclosure._ocStopTimer = null;
+      };
+      existingDisclosure._ocStopTimer = stopTimer;
+      templateData.completedResponseDisclosureDisposables.add(toDisposable(stopTimer));
+    } else if (isComplete && existingDisclosure._ocStopTimer) {
+      existingDisclosure._ocStopTimer();
+    }
+    templateData.completedResponseCollapseEndIndex = nodesToCollapse.length;
   }
   removeCompletedResponseDisclosure(templateData) {
     templateData.completedResponseDisclosureDisposables.clear();
@@ -3811,92 +3941,81 @@ var ChatListItemRenderer = class extends Disposable {
       try { globalThis.__ocRefreshBridgeTasksNow?.(); } catch {}
       try { globalThis.__ocRefreshSessionStateColors?.(); } catch {}
     };
-    const shouldAutoFocus = !!widget && isAncestorOfActiveElement(widget.domNode) && widget.getInput() === "";
+    const shouldAutoFocus = !carousel.isUsed && !!widget && isAncestorOfActiveElement(widget.domNode) && widget.getInput() === "";
     const responseId = isResponseVM(context2.element) ? context2.element.requestId : void 0;
     const carouselKey = carousel.resolveId ?? `${responseId ?? ""}_${context2.contentIndex}`;
-    const handleSubmit = async (answers, part2) => {
-      if (carousel.isUsed) {
+    // Always clear any duplicate input-docked carousel so the inline persistent card is the single source of truth
+    clearAllSessionCarousels(void 0, carouselKey);
+
+    const deliverUpdatedAnswersToAi = async (answers, partInstance, isModification) => {
+      if (!answers || answers.size === 0 || !isResponseVM(context2.element)) {
         return;
       }
+      const lines = carousel.questions.map((q, idx) => {
+        const ans = answers.get(q.id);
+        const rawTitle = typeof q.title === "string" && q.title ? q.title : (typeof q.message === "string" ? q.message : q.message?.value ?? `问题 ${idx + 1}`);
+        const cleanTitle = String(rawTitle).replace(/\s+/g, " ").replace(/[:：\s]+$/, "").trim();
+        const formatted = ans !== void 0 && partInstance && typeof partInstance.formatAnswerForSummary === "function"
+          ? partInstance.formatAnswerForSummary(q, ans)
+          : (ans === void 0 ? "未作答" : String(ans));
+        return `${idx + 1}. ${cleanTitle}：${formatted}`;
+      });
+      const prefix = isModification
+        ? "我重新修改了反问的选项回答，请按以下最新选择处理："
+        : "我补充提交了刚才反问的选项回答，请按以下选择继续处理：";
+      const followUpPrompt = `${prefix}\n${lines.join("\n")}`;
+      const targetWidget = ownWidget ?? allWidgets[0] ?? this.chatWidgetService.getWidgetBySessionResource(context2.element.sessionResource);
+      try {
+        if (targetWidget && typeof targetWidget.acceptInput === "function") {
+          await targetWidget.acceptInput(followUpPrompt, { preserveInput: true, storeToHistory: false });
+        } else {
+          await this.chatService.sendRequest(context2.element.sessionResource, followUpPrompt);
+        }
+      } catch (err) {
+        this.logService.error("ChatListItemRenderer#renderQuestionCarousel: failed to send updated answers to AI", err);
+      }
+    };
+
+    const handleSubmit = async (answers, part2, submitMeta) => {
+      const wasAlreadyUsed = carousel.isUsed === true || submitMeta?.reopened === true;
+      const responseAlreadyComplete = isResponseVM(context2.element) && context2.element.isComplete;
       const answersRecord = answers ? Object.fromEntries(answers) : void 0;
       carousel.data = answersRecord ?? {};
       carousel.isUsed = true;
-      if (carousel instanceof ChatQuestionCarouselData) {
-        carousel.draftAnswers = void 0;
-        carousel.draftCurrentIndex = void 0;
-        carousel.completion.complete({ answers: answersRecord });
-      }
-      if (isResponseVM(context2.element) && carousel.resolveId) {
-        this.chatService.notifyQuestionCarouselAnswer(context2.element.requestId, carousel.resolveId, answersRecord);
+      if (!wasAlreadyUsed) {
+        if (carousel instanceof ChatQuestionCarouselData) {
+          carousel.draftAnswers = void 0;
+          carousel.draftCurrentIndex = void 0;
+          carousel.completion.complete({ answers: answersRecord });
+        }
+        if (isResponseVM(context2.element) && carousel.resolveId) {
+          this.chatService.notifyQuestionCarouselAnswer(context2.element.requestId, carousel.resolveId, answersRecord);
+        }
       }
       this.removeCarouselFromTracking(context2, part2);
       clearAllSessionCarousels(void 0, carouselKey);
       notifyAnswerStateChanged();
+      if (wasAlreadyUsed || responseAlreadyComplete) {
+        await deliverUpdatedAnswersToAi(answers, part2, wasAlreadyUsed);
+      }
     };
-    const responseIsComplete = isResponseVM(context2.element) && context2.element.isComplete;
-    const inputPartHasCarousel = widget?.input.questionCarousel !== void 0;
-    if (carousel.isUsed || responseIsComplete) {
-      if (responseIsComplete && !carousel.isUsed && isResponseVM(context2.element) && carousel.resolveId) {
-        carousel.data = {};
-        carousel.isUsed = true;
-        if (carousel instanceof ChatQuestionCarouselData) {
-          carousel.draftAnswers = void 0;
-          carousel.draftCurrentIndex = void 0;
-          carousel.completion.complete({ answers: void 0 });
-        }
-        this.chatService.notifyQuestionCarouselAnswer(context2.element.requestId, carousel.resolveId, void 0);
-        this.pendingQuestionCarousels.get(context2.element.sessionResource)?.clear();
-      }
-      if (inputPartHasCarousel || allWidgets.some((w) => w?.input?.questionCarousel !== void 0)) {
-        if (carousel.isUsed) {
-          clearAllSessionCarousels(void 0, carouselKey);
-        } else if (responseIsComplete && responseId) {
-          clearAllSessionCarousels(responseId);
-        }
-      }
-      notifyAnswerStateChanged();
-      const part2 = this.instantiationService.createInstance(ChatQuestionCarouselPart, carousel, context2, {
-        shouldAutoFocus: false,
-        onSubmit: async (answers) => handleSubmit(answers, part2)
-      });
-      return part2;
-    }
-    const isEditing = !!this.viewModel?.editing;
-    const part = isEditing ? void 0 : widget?.input.renderQuestionCarousel(carousel, context2, {
+
+    const inlinePart = this.instantiationService.createInstance(ChatQuestionCarouselPart, carousel, context2, {
       shouldAutoFocus,
-      onSubmit: async (answers) => handleSubmit(answers, part)
+      onSubmit: async (answers, submitMeta) => handleSubmit(answers, inlinePart, submitMeta)
     });
-    if (!part) {
-      const fallbackPart = this.instantiationService.createInstance(ChatQuestionCarouselPart, carousel, context2, {
-        shouldAutoFocus,
-        onSubmit: async (answers) => handleSubmit(answers, fallbackPart)
-      });
-      return fallbackPart;
-    }
     if (isResponseVM(context2.element) && carousel.allowSkip && !carousel.isUsed) {
       let carousels = this.pendingQuestionCarousels.get(context2.element.sessionResource);
       if (!carousels) {
         carousels = /* @__PURE__ */ new Set();
         this.pendingQuestionCarousels.set(context2.element.sessionResource, carousels);
       }
-      if (!carousels.has(part)) {
-        carousels.add(part);
-        part.addDisposable({ dispose: () => this.removeCarouselFromTracking(context2, part) });
+      if (!carousels.has(inlinePart)) {
+        carousels.add(inlinePart);
+        inlinePart.addDisposable({ dispose: () => this.removeCarouselFromTracking(context2, inlinePart) });
       }
     }
-    return this.renderNoContent((other, _followingContent, element) => {
-      if (carousel.isUsed || isResponseVM(element) && element.isComplete) {
-        return false;
-      }
-      if (other.kind === "questionCarousel") {
-        const otherCarousel = other;
-        if (carousel.resolveId && otherCarousel.resolveId) {
-          return carousel.resolveId === otherCarousel.resolveId;
-        }
-        return other === carousel;
-      }
-      return false;
-    });
+    return inlinePart;
   }
   _getCarouselStableKey(context2, carousel) {
     const requestId = isResponseVM(context2.element) ? context2.element.requestId : void 0;
@@ -4383,4 +4502,90 @@ function findLastMeaningfulPart(parts) {
   }
   return void 0;
 }
+
+var ocToolBatchGroupOpenState = /* @__PURE__ */ new Map();
+function ocEnsureToolBatchStyle(doc) {
+  if (!doc || doc.getElementById("oc-tool-batch-group-style")) return;
+  const st = doc.createElement("style");
+  st.id = "oc-tool-batch-group-style";
+  st.textContent = [
+    "details.oc-tool-batch-group { margin: 2px 0; }",
+    "details.oc-tool-batch-group > summary.oc-tool-batch-summary { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease, color 100ms ease; }",
+    "details.oc-tool-batch-group > summary.oc-tool-batch-summary::-webkit-details-marker { display: none; }",
+    "details.oc-tool-batch-group > summary.oc-tool-batch-summary:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+    "details.oc-tool-batch-group > summary .oc-batch-chev { font-size: 11px; transition: transform 120ms ease; }",
+    "details.oc-tool-batch-group[open] > summary .oc-batch-chev { transform: rotate(90deg); }",
+    "details.oc-tool-batch-group > summary .oc-batch-err { font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: rgba(248,81,73,0.16); color: #f85149; font-weight: 500; }",
+    "details.oc-tool-batch-group > .oc-tool-batch-items { padding-left: 14px; margin-top: 2px; border-left: 1px solid rgba(128,128,128,0.18); display: flex; flex-direction: column; gap: 2px; }"
+  ].join("\n");
+  (doc.head || doc.documentElement).appendChild(st);
+}
+function ocUnwrapToolBatchGroups(container) {
+  if (!container) return;
+  for (const grp of Array.from(container.querySelectorAll(":scope > details.oc-tool-batch-group"))) {
+    const itemsBox = grp.querySelector(":scope > .oc-tool-batch-items");
+    if (itemsBox) {
+      while (itemsBox.firstChild) container.insertBefore(itemsBox.firstChild, grp);
+    }
+    grp.remove();
+  }
+}
+function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
+  if (!existingDisclosure) return;
+  const doc = existingDisclosure.ownerDocument;
+  ocEnsureToolBatchStyle(doc);
+  ocUnwrapToolBatchGroups(existingDisclosure);
+  const children = Array.from(existingDisclosure.children).filter((el) => el.tagName !== "SUMMARY");
+  const classify = (el) => {
+    if (!el || !el.classList?.contains("opencode-chat-card-tool")) return "";
+    if (el.querySelector(".oc-activity-inline-visual")) return "";
+    const det = el.querySelector(":scope > details.opencode-chat-activity");
+    if (!det || det.open || det.classList.contains("state-running")) return "";
+    if (det.classList.contains("kind-terminal")) return "terminal";
+    if (det.classList.contains("kind-files")) return "files";
+    return "";
+  };
+  let i = 0, grpSeq = 0;
+  while (i < children.length) {
+    const k = classify(children[i]);
+    if (!k) { i++; continue; }
+    let j = i + 1;
+    while (j < children.length && classify(children[j]) === k) j++;
+    const count = j - i;
+    if (count >= 2) {
+      const batchNodes = children.slice(i, j);
+      let errCount = 0;
+      for (const n of batchNodes) {
+        if (n.querySelector("details.opencode-chat-activity.state-error")) errCount++;
+      }
+      const grpKey = `${stateKey}:batch:${k}:${grpSeq++}`;
+      const det = doc.createElement("details");
+      det.className = "oc-tool-batch-group";
+      det.open = ocToolBatchGroupOpenState.get(grpKey) === true;
+      det.addEventListener("toggle", () => ocToolBatchGroupOpenState.set(grpKey, det.open));
+      const sum = doc.createElement("summary");
+      sum.className = "oc-tool-batch-summary";
+      const chev = doc.createElement("span");
+      chev.className = "oc-batch-chev codicon codicon-chevron-right";
+      const ico = doc.createElement("span");
+      ico.className = "codicon " + (k === "terminal" ? "codicon-terminal" : "codicon-eye");
+      const lbl = doc.createElement("span");
+      lbl.textContent = k === "terminal" ? `已运行 ${count} 条命令` : `已探索 ${count} 个文件`;
+      sum.append(chev, ico, lbl);
+      if (errCount > 0) {
+        const errBadge = doc.createElement("span");
+        errBadge.className = "oc-batch-err";
+        errBadge.textContent = `${errCount} 条失败`;
+        sum.appendChild(errBadge);
+      }
+      const itemsWrap = doc.createElement("div");
+      itemsWrap.className = "oc-tool-batch-items";
+      existingDisclosure.insertBefore(det, batchNodes[0]);
+      for (const n of batchNodes) itemsWrap.appendChild(n);
+      det.append(sum, itemsWrap);
+    }
+    i = j;
+  }
+}
+
 export { escapeMarkdownLinkLabel2, buildPlanReviewProgressContent, shouldScheduleInitialHeightChange, getFinalResponseStartIndex, isResponseOutcomeTool, getFinalResponseStartIndexAfterMovingResponseOutcomeTools, isFinalResponseRendered, moveResponseOutcomeToolsAfterFinalResponse, formatCompletedResponseDisclosureLabel, getVisibleCompletedResponseItemCount, formatResponseTokenStats, shouldCollapseCompletedResponsePart, getCompletedResponseCollapseEndIndex, reconcileChatItemHeight, renderChatResponseDetails, renderChatRequestTimestamp, shouldRenderInitialProgressiveContentImmediately, shouldStartNewCollapsedThinkingGroup, shouldCreateGroupedThinkingPart, shouldShowFileChangesSummaryForSettings, shouldShowPillsSummaryForSettings, shouldPinToolInvocationToThinking, toolInvocationHasMcpAppData, isGeneratedImageResultOwner, shouldHideChatUserIdentity, isAgentHostCopilotSessionType, upvoteAnimationSettingToEnum, isParentSubagentTool, getSubagentId, isSubagentToolInvocation, getWorkingProgressRelevantParts, endsWithActiveSubagentContent, isNestedSubagentContent, endsWithCompletedQuestionInteraction, isWaitingForMcpServers, findLastMeaningfulPart, $54, COPILOT_USERNAME, WORKING_CAUGHT_UP_DEBOUNCE_MS, DEFAULT_CHAT_ITEM_HORIZONTAL_PADDING, forceVerboseLayoutTracing, mostRecentResponseClassName, ChatListItemRenderer, ChatListDelegate };
