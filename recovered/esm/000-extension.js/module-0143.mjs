@@ -1258,7 +1258,7 @@ var BridgeToolDispatcher = class {
                 ...(rawRes.isError ? { isError: true } : {})
               } : void 0;
               if ((inlineRes?.structuredContent?.status === "answered" || inlineRes?.structuredContent?.status === "skipped") && extra.sessionId) {
-                this.resetStepBudgetOnAskUser(extra.sessionId, extra._stepBudget);
+                if (typeof this.resetStepBudgetOnAskUser === "function") this.resetStepBudgetOnAskUser(extra.sessionId, extra._stepBudget); else this.resetStepBudget?.(extra.commandOwnerId);
               }
               return inlineRes;
             }
