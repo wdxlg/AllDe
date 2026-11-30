@@ -964,6 +964,34 @@ var ChatResponseModel = class extends Disposable {
   setBlockedState(isBlocked) {
     this._shouldBeBlocked.set(isBlocked, void 0);
   }
+  ocSyncFromResponseModel(otherResp, isRemoteStreaming = false) {
+    if (!otherResp || otherResp === this) {
+      return;
+    }
+    const prevParts = this._response;
+    this._response = otherResp._response;
+    if (prevParts && prevParts !== this._response) {
+      try { prevParts.dispose?.(); } catch {}
+    }
+    this._finalizedResponse = isRemoteStreaming ? void 0 : otherResp._finalizedResponse;
+    this._responseView = void 0;
+    this._agent = otherResp._agent;
+    this._slashCommand = otherResp._slashCommand;
+    this._agentOrSlashCommandDetected = otherResp._agentOrSlashCommandDetected;
+    this._result = otherResp._result;
+    this._usedContext = otherResp._usedContext;
+    this._contentReferences = otherResp._contentReferences;
+    this._codeCitations = otherResp._codeCitations;
+    this._progressMessages = otherResp._progressMessages;
+    this._followups = otherResp._followups;
+    this._vote = otherResp._vote;
+    if (isRemoteStreaming) {
+      this._modelState.set({ value: 0 /* Pending */ }, void 0);
+    } else {
+      this._modelState.set(otherResp._modelState.get(), void 0);
+    }
+    this._onDidChange.fire(defaultChatResponseModelChangeReason);
+  }
   /**
    * Apply a progress update to the actual response content.
    */
@@ -1349,6 +1377,13 @@ var ChatModel = class extends Disposable {
       this._sessionResource = LocalChatSessionUri.forSession(this._sessionId);
     }
     this._disableBackgroundKeepAlive = initialModelProps.disableBackgroundKeepAlive ?? false;
+    this._ocRestoredFromDisk = Boolean(initialData);
+    this._ocLocallyTouched = false;
+    this._ocLocalGenerating = false;
+    this._ocRemoteStreaming = false;
+    this._ocSyncedFromExternal = false;
+    this._ocSuppressSyncPublish = false;
+    this._ocLastAppliedExternalFp = "";
     this._timestamp = isValidFullData && initialData.creationDate || Date.now();
     this._requests = initialData ? this._deserialize(initialData) : [];
     this._customTitle = isValidFullData ? initialData.customTitle : void 0;
@@ -1635,6 +1670,107 @@ var ChatModel = class extends Disposable {
     }
     if (!this.currentEditedFileEvents.has(action.uri) || this.currentEditedFileEvents.get(action.uri)?.eventKind === 1 /* Keep */) {
       this.currentEditedFileEvents.set(action.uri, { eventKind: state, uri: action.uri });
+    }
+  }
+  ocApplyExternalSnapshot(rawSessionData, isRemoteStreaming = false) {
+    if (this._isDeleted || this._ocLocalGenerating || !rawSessionData || typeof rawSessionData !== "object") {
+      return false;
+    }
+    if (this.requestInProgress.get() && !this._ocRemoteStreaming) {
+      return false;
+    }
+    let normalized;
+    try {
+      const cloned = revive(JSON.parse(JSON.stringify(rawSessionData)));
+      normalized = isSerializableSessionData(cloned) ? cloned : normalizeSerializableChatData(cloned);
+    } catch {
+      return false;
+    }
+    if (!normalized || !Array.isArray(normalized.requests)) {
+      return false;
+    }
+    const lastRawReq = normalized.requests[normalized.requests.length - 1];
+    let lastRawRespSig = "";
+    try {
+      lastRawRespSig = lastRawReq ? JSON.stringify(lastRawReq.response ?? null) : "";
+    } catch {}
+    const fp = [
+      normalized.requests.length,
+      lastRawReq?.requestId || "",
+      lastRawRespSig.length,
+      lastRawRespSig.slice(-96),
+      normalized.customTitle || "",
+      isRemoteStreaming ? "1" : "0"
+    ].join("|");
+    if (fp === this._ocLastAppliedExternalFp) {
+      return false;
+    }
+    this._ocSuppressSyncPublish = true;
+    try {
+      this._ocSyncedFromExternal = true;
+      this._ocLocallyTouched = false;
+      this._ocRemoteStreaming = Boolean(isRemoteStreaming);
+      this._updatedAt = Date.now();
+      if (typeof normalized.customTitle === "string" && normalized.customTitle && normalized.customTitle !== this._customTitle) {
+        this._customTitle = normalized.customTitle;
+        this._onDidChange.fire({ kind: "setCustomTitle", title: normalized.customTitle });
+      }
+      const incomingRequests = this._deserialize(normalized);
+      let commonLen = 0;
+      const maxCommon = Math.min(this._requests.length, incomingRequests.length);
+      while (commonLen < maxCommon && this._requests[commonLen].id === incomingRequests[commonLen].id) {
+        commonLen++;
+      }
+      while (this._requests.length > commonLen) {
+        const tail = this._requests[this._requests.length - 1];
+        this.removeRequest(tail.id);
+      }
+      for (let i = 0; i < commonLen; i++) {
+        const curReq = this._requests[i];
+        const incReq = incomingRequests[i];
+        const isLastIncoming = i === incomingRequests.length - 1;
+        const streamHere = Boolean(isRemoteStreaming && isLastIncoming);
+        if (incReq.response) {
+          if (curReq.response) {
+            if (isLastIncoming || curReq.response.isComplete !== incReq.response.isComplete) {
+              curReq.response.ocSyncFromResponseModel(incReq.response, streamHere);
+            } else {
+              try { incReq.response.dispose(); } catch {}
+            }
+          } else {
+            if (streamHere) {
+              incReq.response._finalizedResponse = void 0;
+              incReq.response._modelState.set({ value: 0 /* Pending */ }, void 0);
+            }
+            curReq.response = incReq.response;
+            this._onDidChange.fire({ kind: "addResponse", response: curReq.response });
+          }
+        }
+      }
+      for (let i = commonLen; i < incomingRequests.length; i++) {
+        const incReq = incomingRequests[i];
+        const streamHere = Boolean(isRemoteStreaming && i === incomingRequests.length - 1);
+        if (streamHere && incReq.response) {
+          incReq.response._finalizedResponse = void 0;
+          incReq.response._modelState.set({ value: 0 /* Pending */ }, void 0);
+        }
+        this._requests.push(incReq);
+        this._onDidChange.fire({ kind: "addRequest", request: incReq });
+      }
+      if (!isRemoteStreaming) {
+        const tailReq = this._requests[this._requests.length - 1];
+        if (tailReq?.response && !tailReq.response.isComplete) {
+          tailReq.response._modelState.set({ value: 1 /* Complete */, completedAt: Date.now() }, void 0);
+          tailReq.response._onDidChange.fire(defaultChatResponseModelChangeReason);
+        }
+      }
+      this.dataSerializer = void 0;
+      this._ocLastAppliedExternalFp = fp;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this._ocSuppressSyncPublish = false;
     }
   }
   _deserialize(obj) {

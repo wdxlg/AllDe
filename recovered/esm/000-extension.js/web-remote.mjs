@@ -3411,8 +3411,14 @@ function ocRegisterWebRemote(context, bridge, output2) {
     }),
     desk: async () => readDeskSessions(),
     readLocal: async (sessionId) => {
-      if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(sessionId || "")) || !appStateDir) return void 0;
-      const dir = ocWrPath.join(appStateDir, "emptyWindowChatSessions");
+      const canonUd = String(process.env.OPENCODE_CANONICAL_USER_DATA_DIR || "").trim() ||
+        (String(process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim()
+          ? ocWrPath.join(String(process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE).trim(), "user-data")
+          : "");
+      const canonGs = canonUd ? ocWrPath.join(canonUd, "User", "globalStorage") : appStateDir;
+      const effGs = canonGs && ocWrFs.existsSync(ocWrPath.join(canonGs, "emptyWindowChatSessions")) ? canonGs : appStateDir;
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(sessionId || "")) || !effGs) return void 0;
+      const dir = ocWrPath.join(effGs, "emptyWindowChatSessions");
       for (const ext of [".jsonl", ".json"]) {
         const f = ocWrPath.join(dir, sessionId + ext);
         let st;

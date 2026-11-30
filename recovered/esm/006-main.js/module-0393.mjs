@@ -23,6 +23,7 @@ import * as os5 from "node:os";
 
 import { performance as performance2 } from "node:perf_hooks";
 import { createHash as createHashOc } from "node:crypto";
+import * as cpOcMain from "node:child_process";
 
 
 // src/main.ts
@@ -66,6 +67,442 @@ if (args["sandbox"] && !args["disable-chromium-sandbox"] && !argvConfig["disable
   app15.commandLine.appendSwitch("disable-gpu-sandbox");
 }
 
+
+// OpenCode Multi-Version Shared Data-Hub Runtime:
+// 不同目录/版本的 OpenCode.exe 同时启动时无需弹窗、不转发回旧进程、也不隔离 OPENCODE_DATA_ROOT：
+// - 若主 user-data 未被占用，或占用者就是本目录 OpenCode.exe：直接使用主 user-data（同目录二次启动走原实例唤起）；
+// - 若主 user-data 已被另一目录 OpenCode.exe 占用：当前进程在首窗前自动挂载 <DataHub>/.runtime-profiles/<exeHash>/user-data
+//   仅隔离 Chromium 独占缓存/句柄锁，同时保持 OPENCODE_DATA_ROOT / VSCODE_PORTABLE 指向同一数据中心并实时双向镜像配置与状态。
+var ocCanonicalUserDataDir = "";
+var ocStopUserDataMirror = null;
+
+function ocNormPathKey(p) {
+  if (!p) return "";
+  const r = path3.resolve(String(p));
+  return process.platform === "win32" ? r.toLowerCase() : r;
+}
+
+function ocSameResolvedPath(a, b) {
+  const ka = ocNormPathKey(a), kb = ocNormPathKey(b);
+  return Boolean(ka && kb && ka === kb);
+}
+
+function ocComputeExeRuntimeId(execPath) {
+  return createHashOc("sha256").update("opencode-runtime-v1::" + ocNormPathKey(execPath)).digest("hex").slice(0, 12);
+}
+
+function ocIsPidAliveFast(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  if (n === process.pid) return true;
+  if (process.platform === "win32") {
+    try {
+      const out = cpOcMain.execFileSync(
+        "C:\\Windows\\System32\\tasklist.exe",
+        ["/FI", "PID eq " + n, "/FO", "CSV", "/NH"],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 2500, windowsHide: true }
+      );
+      return out.includes('"' + n + '"');
+    } catch {
+      return false;
+    }
+  }
+  try {
+    cpOcMain.execFileSync("kill", ["-0", String(n)], { stdio: "ignore", timeout: 1500 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ocInspectUserDataOwner(udDir) {
+  try {
+    const lockFile = path3.join(udDir, "code.lock");
+    if (!fs14.existsSync(lockFile)) return { alive: false, pid: 0, execPath: "" };
+    const rawPid = Number(String(fs14.readFileSync(lockFile, "utf8") || "").trim());
+    if (!Number.isInteger(rawPid) || rawPid <= 0 || rawPid === process.pid) return { alive: false, pid: 0, execPath: "" };
+    if (!ocIsPidAliveFast(rawPid)) return { alive: false, pid: rawPid, execPath: "" };
+    const ownerFile = path3.join(udDir, ".oc-owner.json");
+    try {
+      if (fs14.existsSync(ownerFile)) {
+        const meta = JSON.parse(fs14.readFileSync(ownerFile, "utf8"));
+        if (meta && Number(meta.pid) === rawPid && typeof meta.execPath === "string" && meta.execPath.trim()) {
+          return { alive: true, pid: rawPid, execPath: meta.execPath.trim() };
+        }
+      }
+    } catch {}
+    if (process.platform === "win32") {
+      try {
+        const exe = cpOcMain.execFileSync(
+          "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-Command", "(Get-Process -Id " + rawPid + " -ErrorAction SilentlyContinue).Path"],
+          { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3500, windowsHide: true }
+        ).trim();
+        return { alive: true, pid: rawPid, execPath: exe };
+      } catch {}
+    }
+    return { alive: true, pid: rawPid, execPath: "" };
+  } catch {
+    return { alive: false, pid: 0, execPath: "" };
+  }
+}
+
+var OC_SHARED_MIRROR_FILES = [
+  "User/settings.json",
+  "User/keybindings.json",
+  "User/chatLanguageModels.json",
+  "User/globalStorage/agent-host-config.json",
+  "User/globalStorage/opencode.opencode/automation-state.v1.json",
+  "User/globalStorage/opencode.opencode/learned-model-context.json",
+  "floatball/prompts.json",
+  "floatball/config.json"
+];
+
+function ocAtomicCopyFile(srcFile, dstFile) {
+  try {
+    if (!fs14.existsSync(srcFile)) return false;
+    const raw = fs14.readFileSync(srcFile);
+    if (srcFile.toLowerCase().endsWith(".json")) {
+      const txt = raw.toString("utf8").trim();
+      if (!txt) return false;
+      // Allow JSONC in settings/keybindings while rejecting half-written truncated files
+      const stripped = txt
+        .replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, s) => s || "")
+        .replace(/,(\s*[}\]])/g, "$1");
+      JSON.parse(stripped);
+    }
+    fs14.mkdirSync(path3.dirname(dstFile), { recursive: true });
+    const tmp = dstFile + ".ocsync-" + process.pid + "-" + Date.now();
+    fs14.writeFileSync(tmp, raw);
+    try {
+      const st = fs14.statSync(srcFile);
+      fs14.utimesSync(tmp, st.atime, st.mtime);
+    } catch {}
+    try {
+      fs14.renameSync(tmp, dstFile);
+    } catch {
+      fs14.copyFileSync(tmp, dstFile);
+      try { fs14.unlinkSync(tmp); } catch {}
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ocSyncFilePairByNewer(fileA, fileB) {
+  const exA = fs14.existsSync(fileA);
+  const exB = fs14.existsSync(fileB);
+  if (!exA && !exB) return;
+  if (exA && !exB) { ocAtomicCopyFile(fileA, fileB); return; }
+  if (!exA && exB) { ocAtomicCopyFile(fileB, fileA); return; }
+  try {
+    const stA = fs14.statSync(fileA), stB = fs14.statSync(fileB);
+    if (Math.abs(stA.mtimeMs - stB.mtimeMs) <= 50 && stA.size === stB.size) return;
+    if (stA.mtimeMs >= stB.mtimeMs) ocAtomicCopyFile(fileA, fileB);
+    else ocAtomicCopyFile(fileB, fileA);
+  } catch {}
+}
+
+function ocSyncSqliteStateFromCanonical(canonDb, targetDb) {
+  if (!fs14.existsSync(canonDb)) return;
+  fs14.mkdirSync(path3.dirname(targetDb), { recursive: true });
+  let sqliteMod = null;
+  try {
+    const prevWarn = process.emitWarning;
+    process.emitWarning = () => {};
+    try { sqliteMod = __require("node:sqlite"); } finally { process.emitWarning = prevWarn; }
+  } catch {}
+  const targetExists = fs14.existsSync(targetDb);
+  if (sqliteMod && sqliteMod.DatabaseSync) {
+    let srcDb = null, dstDb = null;
+    try {
+      srcDb = new sqliteMod.DatabaseSync(canonDb, { readOnly: true });
+      const rows = srcDb.prepare("SELECT key, value FROM ItemTable").all();
+      dstDb = new sqliteMod.DatabaseSync(targetDb);
+      dstDb.exec("CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)");
+      dstDb.exec("BEGIN IMMEDIATE");
+      const stmt = dstDb.prepare("INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)");
+      for (const row of rows) {
+        if (!row || typeof row.key !== "string") continue;
+        if (!targetExists ||
+            row.key.startsWith("secret://") ||
+            row.key.startsWith("opencode.") ||
+            row.key === "chat.ChatSessionStore.index" ||
+            row.key === "agentSessions.state.cache" ||
+            row.key === "agentSessions.sorting" ||
+            row.key === "agentSessions.sectionCollapseState" ||
+            row.key.startsWith("workbench.panel.chat")) {
+          stmt.run(row.key, row.value);
+        }
+      }
+      dstDb.exec("COMMIT");
+      return;
+    } catch {
+      try { dstDb?.exec("ROLLBACK"); } catch {}
+    } finally {
+      try { srcDb?.close(); } catch {}
+      try { dstDb?.close(); } catch {}
+    }
+  }
+  if (!targetExists) {
+    try {
+      fs14.copyFileSync(canonDb, targetDb);
+      for (const suf of ["-wal", "-shm"]) {
+        if (fs14.existsSync(canonDb + suf)) fs14.copyFileSync(canonDb + suf, targetDb + suf);
+      }
+    } catch {}
+  }
+}
+
+function ocSeedOrRefreshRuntimeUserData(canonicalUd, targetUd) {
+  if (!canonicalUd || !targetUd || ocSameResolvedPath(canonicalUd, targetUd)) return;
+  try {
+    fs14.mkdirSync(path3.join(targetUd, "User", "globalStorage"), { recursive: true });
+    fs14.mkdirSync(path3.join(targetUd, "User", "workspaceStorage"), { recursive: true });
+    fs14.mkdirSync(path3.join(targetUd, "floatball"), { recursive: true });
+
+    for (const bootRel of ["Local State", "machineid", "languagepacks.json", "User/globalStorage/storage.json"]) {
+      const s = path3.join(canonicalUd, bootRel);
+      const d = path3.join(targetUd, bootRel);
+      if (fs14.existsSync(s)) {
+        let copyIt = !fs14.existsSync(d);
+        if (!copyIt) {
+          try { copyIt = fs14.statSync(s).mtimeMs > fs14.statSync(d).mtimeMs + 100; } catch {}
+        }
+        if (copyIt) {
+          fs14.mkdirSync(path3.dirname(d), { recursive: true });
+          try { fs14.copyFileSync(s, d); } catch {}
+        }
+      }
+    }
+
+    for (const rel of OC_SHARED_MIRROR_FILES) {
+      ocSyncFilePairByNewer(path3.join(canonicalUd, rel), path3.join(targetUd, rel));
+    }
+
+    // Sync snippets directory
+    const canonSnip = path3.join(canonicalUd, "User", "snippets");
+    const targetSnip = path3.join(targetUd, "User", "snippets");
+    if (fs14.existsSync(canonSnip)) {
+      fs14.mkdirSync(targetSnip, { recursive: true });
+      for (const name of fs14.readdirSync(canonSnip)) {
+        ocSyncFilePairByNewer(path3.join(canonSnip, name), path3.join(targetSnip, name));
+      }
+    }
+
+    // Sync SQLite globalStorage/state.vscdb safely (read-only from canonical)
+    ocSyncSqliteStateFromCanonical(
+      path3.join(canonicalUd, "User", "globalStorage", "state.vscdb"),
+      path3.join(targetUd, "User", "globalStorage", "state.vscdb")
+    );
+
+    // Seed missing workspaceStorage folders so project state & open editors carry over
+    const srcWs = path3.join(canonicalUd, "User", "workspaceStorage");
+    const dstWs = path3.join(targetUd, "User", "workspaceStorage");
+    if (fs14.existsSync(srcWs)) {
+      for (const wsName of fs14.readdirSync(srcWs)) {
+        const sw = path3.join(srcWs, wsName);
+        const dw = path3.join(dstWs, wsName);
+        if (fs14.existsSync(dw)) continue;
+        try {
+          if (!fs14.statSync(sw).isDirectory()) continue;
+          fs14.mkdirSync(dw, { recursive: true });
+          for (const f of ["workspace.json", "state.vscdb"]) {
+            const sf = path3.join(sw, f);
+            if (fs14.existsSync(sf) && fs14.statSync(sf).size <= 25 * 1024 * 1024) {
+              fs14.copyFileSync(sf, path3.join(dw, f));
+            }
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+}
+
+function ocMergeBackRuntimeToCanonical(runtimeUd, canonicalUd) {
+  if (!runtimeUd || !canonicalUd || ocSameResolvedPath(runtimeUd, canonicalUd) || !fs14.existsSync(runtimeUd)) return;
+  try {
+    for (const rel of OC_SHARED_MIRROR_FILES) {
+      ocSyncFilePairByNewer(path3.join(runtimeUd, rel), path3.join(canonicalUd, rel));
+    }
+    const rtSnip = path3.join(runtimeUd, "User", "snippets");
+    const canonSnip = path3.join(canonicalUd, "User", "snippets");
+    if (fs14.existsSync(rtSnip)) {
+      fs14.mkdirSync(canonSnip, { recursive: true });
+      for (const name of fs14.readdirSync(rtSnip)) {
+        ocSyncFilePairByNewer(path3.join(rtSnip, name), path3.join(canonSnip, name));
+      }
+    }
+  } catch {}
+}
+
+function ocStartLiveUserDataMirror(activeUd, canonicalUd) {
+  if (!activeUd || !canonicalUd || ocSameResolvedPath(activeUd, canonicalUd)) return;
+  const lastState = new Map();
+  const hashFile = (f) => {
+    try {
+      if (!fs14.existsSync(f)) return null;
+      const st = fs14.statSync(f);
+      if (!st.isFile() || st.size > 16 * 1024 * 1024) return null;
+      const buf = fs14.readFileSync(f);
+      const sha = createHashOc("sha256").update(buf).digest("hex");
+      return { sha, mtimeMs: st.mtimeMs, size: st.size };
+    } catch {
+      return null;
+    }
+  };
+
+  const collectRels = () => {
+    const rels = [...OC_SHARED_MIRROR_FILES];
+    for (const root of [activeUd, canonicalUd]) {
+      const snip = path3.join(root, "User", "snippets");
+      try {
+        if (fs14.existsSync(snip)) {
+          for (const n of fs14.readdirSync(snip)) {
+            const r = "User/snippets/" + n;
+            if (!rels.includes(r)) rels.push(r);
+          }
+        }
+      } catch {}
+    }
+    return rels;
+  };
+
+  // Record initial baseline after startup seed
+  for (const rel of collectRels()) {
+    const a = hashFile(path3.join(activeUd, rel));
+    const c = hashFile(path3.join(canonicalUd, rel));
+    if (a || c) {
+      lastState.set(rel, { sha: (a || c).sha });
+    }
+  }
+
+  let running = false;
+  const tick = () => {
+    if (running) return;
+    running = true;
+    try {
+      for (const rel of collectRels()) {
+        const fa = path3.join(activeUd, rel);
+        const fc = path3.join(canonicalUd, rel);
+        const ha = hashFile(fa);
+        const hc = hashFile(fc);
+        if (!ha && !hc) continue;
+        if (ha && hc && ha.sha === hc.sha) {
+          lastState.set(rel, { sha: ha.sha });
+          continue;
+        }
+        const prevSha = lastState.get(rel)?.sha || "";
+        let fromActive = false;
+        if (ha && !hc) fromActive = true;
+        else if (!ha && hc) fromActive = false;
+        else if (ha.sha !== prevSha && hc.sha === prevSha) fromActive = true;
+        else if (hc.sha !== prevSha && ha.sha === prevSha) fromActive = false;
+        else fromActive = ha.mtimeMs >= hc.mtimeMs;
+
+        if (fromActive) {
+          if (ocAtomicCopyFile(fa, fc)) lastState.set(rel, { sha: ha.sha });
+        } else {
+          if (ocAtomicCopyFile(fc, fa)) lastState.set(rel, { sha: hc.sha });
+        }
+      }
+    } catch {} finally {
+      running = false;
+    }
+  };
+
+  let debounceTimer = null;
+  const schedule = () => {
+    if (debounceTimer) return;
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      tick();
+    }, 180);
+    debounceTimer.unref?.();
+  };
+
+  const watchers = [];
+  for (const dir of [
+    path3.join(activeUd, "User"),
+    path3.join(canonicalUd, "User"),
+    path3.join(activeUd, "floatball"),
+    path3.join(canonicalUd, "floatball")
+  ]) {
+    try {
+      fs14.mkdirSync(dir, { recursive: true });
+      const w = fs14.watch(dir, { persistent: false }, () => schedule());
+      w.on("error", () => {});
+      watchers.push(w);
+    } catch {}
+  }
+
+  const interval = setInterval(tick, 1200);
+  interval.unref?.();
+
+  ocStopUserDataMirror = () => {
+    if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+    clearInterval(interval);
+    for (const w of watchers) { try { w.close(); } catch {} }
+    tick();
+  };
+  app15.once("will-quit", () => {
+    try { ocStopUserDataMirror?.(); ocStopUserDataMirror = null; } catch {}
+  });
+}
+
+function ocPrepareMultiVersionSharedRuntime(portableInfo, cliArgs) {
+  try {
+    if (cliArgs["version"] || cliArgs["help"] || cliArgs["status"] || cliArgs["locate-shell-integration-path"]) return;
+    const hubRoot = (process.env["OPENCODE_DATA_ROOT"] || (portableInfo && portableInfo.isPortable ? portableInfo.portableDataPath : "") || "").trim();
+    if (!hubRoot) return;
+    const canonicalUd = path3.resolve(hubRoot, "user-data");
+    ocCanonicalUserDataDir = canonicalUd;
+    process.env["OPENCODE_CANONICAL_USER_DATA_DIR"] = canonicalUd;
+
+    const explicitRuntime = (process.env["OPENCODE_RUNTIME_USER_DATA_DIR"] || cliArgs["user-data-dir"] || "").trim();
+    if (explicitRuntime) {
+      const resolvedExplicit = path3.resolve(explicitRuntime);
+      if (!ocSameResolvedPath(resolvedExplicit, canonicalUd)) {
+        const owner = ocInspectUserDataOwner(resolvedExplicit);
+        if (!owner.alive) ocSeedOrRefreshRuntimeUserData(canonicalUd, resolvedExplicit);
+      }
+      return;
+    }
+
+    const exeId = ocComputeExeRuntimeId(process.execPath);
+    const runtimeUd = path3.join(path3.resolve(hubRoot), ".runtime-profiles", exeId, "user-data");
+
+    const canonOwner = ocInspectUserDataOwner(canonicalUd);
+    if (canonOwner.alive && ocSameResolvedPath(canonOwner.execPath, process.execPath)) {
+      // 本版本的实例已持有主 user-data：沿用原单实例唤起窗口
+      delete process.env["OPENCODE_RUNTIME_USER_DATA_DIR"];
+      return;
+    }
+
+    const rtOwner = ocInspectUserDataOwner(runtimeUd);
+    if (rtOwner.alive && ocSameResolvedPath(rtOwner.execPath, process.execPath)) {
+      // 本版本的实例已在独立 runtime-profile 中运行：直接连回本版本实例
+      process.env["OPENCODE_RUNTIME_USER_DATA_DIR"] = runtimeUd;
+      return;
+    }
+
+    if (!canonOwner.alive) {
+      // 主 user-data 空闲：合并上次并排运行可能更新过的配置文件后直接接管主 user-data
+      ocMergeBackRuntimeToCanonical(runtimeUd, canonicalUd);
+      delete process.env["OPENCODE_RUNTIME_USER_DATA_DIR"];
+      return;
+    }
+
+    // 主 user-data 正在被另一目录/版本的 OpenCode.exe 占用：
+    // 当前版本零弹窗直接挂载专属 Chromium 外壳目录，并全量接入同一数据中心实时同步
+    ocSeedOrRefreshRuntimeUserData(canonicalUd, runtimeUd);
+    process.env["OPENCODE_RUNTIME_USER_DATA_DIR"] = runtimeUd;
+  } catch {}
+}
+
+ocPrepareMultiVersionSharedRuntime(portable, args);
+
 var userDataPath = getUserDataPath(args, product.nameShort ?? "code-oss-dev");
 
 if (process.platform === "win32") {
@@ -76,6 +513,10 @@ if (process.platform === "win32") {
 }
 
 app15.setPath("userData", userDataPath);
+
+if (ocCanonicalUserDataDir && !ocSameResolvedPath(userDataPath, ocCanonicalUserDataDir)) {
+  app15.once("ready", () => { try { ocStartLiveUserDataMirror(userDataPath, ocCanonicalUserDataDir); } catch {} });
+}
 
 clearStaleBuildCaches(userDataPath);
 

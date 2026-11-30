@@ -81,6 +81,7 @@ import { unlinkSync as unlinkSync2, promises as promises16 } from "fs";
 import * as fsOc from "node:fs";
 import * as pathOc from "node:path";
 import * as cpOc from "node:child_process";
+import { createHash as createHashOc2 } from "node:crypto";
 
 var CodeMain, code;
 
@@ -182,12 +183,16 @@ var init_main = __esm({
             Promises2.writeFile(environmentMainService.mainLockfile, String(process.pid)).catch((err) => {
               logService.warn(`app#startup(): Error writing main lockfile: ${err.stack}`);
             });
+            const ocOwnerFile = pathOc.join(environmentMainService.userDataPath, ".oc-owner.json");
+            promises16.writeFile(ocOwnerFile, JSON.stringify({ pid: process.pid, execPath: process.execPath, updatedAt: Date.now() }, null, 2), "utf8").catch(() => {});
             bufferLogger.logger = loggerService.createLogger("main", { name: localize(164, null) });
             Event.once(lifecycleMainService.onWillShutdown)((evt) => {
               fileService.dispose();
               configurationService.dispose();
-              evt.join("instanceLockfile", promises16.unlink(environmentMainService.mainLockfile).catch(() => {
-              }));
+              evt.join("instanceLockfile", Promise.all([
+                promises16.unlink(environmentMainService.mainLockfile).catch(() => {}),
+                promises16.unlink(ocOwnerFile).catch(() => {})
+              ]));
             });
             const innoSetupActive = await this.checkInnoSetupMutex(productService, logService);
             if (innoSetupActive) {
@@ -297,7 +302,7 @@ var init_main = __esm({
         const instanceEnvironment = {
           VSCODE_IPC_HOOK: environmentMainService.mainIPCHandle
         };
-        ["VSCODE_NLS_CONFIG", "VSCODE_PORTABLE"].forEach((key) => {
+        ["VSCODE_NLS_CONFIG", "VSCODE_PORTABLE", "OPENCODE_DATA_ROOT", "OPENCODE_CANONICAL_USER_DATA_DIR", "OPENCODE_RUNTIME_USER_DATA_DIR"].forEach((key) => {
           const value = process.env[key];
           if (typeof value === "string") {
             instanceEnvironment[key] = value;
@@ -421,76 +426,21 @@ var init_main = __esm({
                     clearTimeout(startupWarningDialogHandle);
                     startupWarningDialogHandle = void 0;
                   }
-                  const choice = dialog.showMessageBoxSync(massageMessageBoxOptions({
-                    type: "question",
-                    buttons: [
-                      "关闭旧目录进程并启动此新版",
-                      "并排独立预览此新版（不关旧窗口）",
-                      "取消"
-                    ],
-                    defaultId: 0,
-                    cancelId: 2,
-                    noLink: true,
-                    message: "检测到另一目录的 OpenCode 正在后台运行",
-                    detail: `后台运行中的实例：\n${otherExe} (PID ${otherPid})\n\n当前启动的新版目录：\n${process.execPath}\n\n由于共享同一数据中心（${environmentMainService.userDataPath}），直接转发会打开旧目录界面而无法加载新版修改。\n\n• 选「关闭旧目录进程并启动此新版」：结束旧实例并用完整历史数据直接启动新版（旧窗口中正在执行的任务会中断）\n• 选「并排独立预览此新版」：自动同步配置与历史对话到独立预览目录并排打开新版，不影响正在运行的旧窗口`
-                  }, productService).options);
-                  if (choice === 0) {
-                    client.dispose();
-                    try {
-                      cpOc.execFileSync("taskkill.exe", ["/PID", String(Number(otherPid)), "/T", "/F"], { stdio: "ignore", timeout: 5000, windowsHide: true });
-                    } catch {}
-                    await new Promise((r) => setTimeout(r, 700));
-                    return this.claimInstance(logService, environmentMainService, lifecycleMainService, instantiationService, productService, false);
-                  } else if (choice === 1) {
-                    client.dispose();
-                    const hubRoot = pathOc.dirname(environmentMainService.userDataPath);
-                    const previewHub = pathOc.join(hubRoot, ".preview-hub");
-                    const srcUd = environmentMainService.userDataPath;
-                    const dstUd = pathOc.join(previewHub, "user-data");
-                    for (const sub of ["tmp", "user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim"]) {
-                      try { fsOc.mkdirSync(pathOc.join(previewHub, sub), { recursive: true }); } catch {}
-                    }
-                    for (const rel of [
-                      "Local State",
-                      "machineid",
-                      "languagepacks.json",
-                      "User/settings.json",
-                      "User/keybindings.json",
-                      "User/chatLanguageModels.json",
-                      "User/globalStorage/storage.json",
-                      "User/globalStorage/state.vscdb"
-                    ]) {
-                      const s = pathOc.join(srcUd, rel), d = pathOc.join(dstUd, rel);
-                      try {
-                        if (fsOc.existsSync(s)) {
-                          fsOc.mkdirSync(pathOc.dirname(d), { recursive: true });
-                          fsOc.copyFileSync(s, d);
-                        }
-                      } catch {}
-                    }
-                    const srcWs = pathOc.join(srcUd, "User", "workspaceStorage");
-                    const dstWs = pathOc.join(dstUd, "User", "workspaceStorage");
-                    try {
-                      if (fsOc.existsSync(srcWs)) {
-                        fsOc.cpSync(srcWs, dstWs, {
-                          recursive: true,
-                          force: true,
-                          filter: (srcFile) => {
-                            try {
-                              const st = fsOc.statSync(srcFile);
-                              return st.isDirectory() || st.size <= 25 * 1024 * 1024;
-                            } catch { return false; }
-                          }
-                        });
-                      }
-                    } catch {}
-                    const childEnv = { ...process.env, OPENCODE_DATA_ROOT: previewHub, VSCODE_PORTABLE: previewHub };
-                    cpOc.spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: "ignore", env: childEnv, windowsHide: false }).unref();
-                    throw new ExpectedError("Spawned isolated preview instance. Terminating...");
-                  } else {
-                    client.dispose();
-                    throw new ExpectedError("Cancelled cross-directory launch. Terminating...");
-                  }
+                  client.dispose();
+                  const hubRoot = (process.env["OPENCODE_DATA_ROOT"] || process.env["VSCODE_PORTABLE"] || pathOc.dirname(environmentMainService.userDataPath)).trim();
+                  const canonicalUd = (process.env["OPENCODE_CANONICAL_USER_DATA_DIR"] || pathOc.join(hubRoot, "user-data")).trim();
+                  const exeKey = createHashOc2("sha256").update("opencode-runtime-v1::" + pathOc.resolve(process.execPath).toLowerCase()).digest("hex").slice(0, 12);
+                  const runtimeUd = pathOc.join(pathOc.resolve(hubRoot), ".runtime-profiles", exeKey, "user-data");
+                  try { fsOc.mkdirSync(runtimeUd, { recursive: true }); } catch {}
+                  const childEnv = {
+                    ...process.env,
+                    OPENCODE_DATA_ROOT: pathOc.resolve(hubRoot),
+                    VSCODE_PORTABLE: pathOc.resolve(hubRoot),
+                    OPENCODE_CANONICAL_USER_DATA_DIR: pathOc.resolve(canonicalUd),
+                    OPENCODE_RUNTIME_USER_DATA_DIR: runtimeUd
+                  };
+                  cpOc.spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: "ignore", env: childEnv, windowsHide: false }).unref();
+                  throw new ExpectedError("Spawned independent version instance on shared Data Hub. Terminating...");
                 }
               } catch (errCross) {
                 if (errCross?.isExpected) {

@@ -3,7 +3,7 @@
 // Original module marker: src/vs/workbench/contrib/chat/common/model/chatSessionStore.ts
 import { Disposable } from "./module-0012.mjs";
 import { Sequencer } from "./module-0036.mjs";
-import { isEqual2, joinPath } from "./module-0034.mjs";
+import { basename2, dirname2, isEqual2, joinPath } from "./module-0034.mjs";
 import { localize } from "./module-0001.mjs";
 import { IWorkspaceContextService, isEmptyWorkspaceIdentifier } from "./module-0509.mjs";
 import { IFileService, toFileOperationResult } from "./module-0269.mjs";
@@ -58,7 +58,7 @@ var ChatSessionStore = class extends Disposable {
     const workspace = this.workspaceContextService.getWorkspace();
     const isEmptyWindow = !workspace.configuration && workspace.folders.length === 0;
     const workspaceId = this.workspaceContextService.getWorkspace().id;
-    this.storageRoot = isEmptyWindow ? joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions") : joinPath(this.environmentService.workspaceStorageHome, workspaceId, "chatSessions");
+    this.storageRoot = isEmptyWindow ? this.ocResolveEmptyWindowSessionsRoot() : joinPath(this.environmentService.workspaceStorageHome, workspaceId, "chatSessions");
     this.ocDeleted = new Set();
     void this.storeQueue.queue(() => this.ocRecoverOrphanSessions());
     this.previousEmptyWindowStorageRoot = isEmptyWindow ? joinPath(this.environmentService.workspaceStorageHome, "no-workspace", "chatSessions") : void 0;
@@ -78,14 +78,21 @@ var ChatSessionStore = class extends Disposable {
       });
     }));
   }
+  ocResolveEmptyWindowSessionsRoot() {
+    const sharedHome = this.environmentService.appSharedDataHome;
+    if (sharedHome && basename2(sharedHome) === "shared-data") {
+      return joinPath(dirname2(sharedHome), "user-data", "User", "globalStorage", "emptyWindowChatSessions");
+    }
+    return joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions");
+  }
   async handleWorkspaceTransition(oldWorkspace, newWorkspace) {
     const wasEmptyWindow = isEmptyWorkspaceIdentifier(oldWorkspace);
     const isNewWorkspaceEmpty = isEmptyWorkspaceIdentifier(newWorkspace);
     const oldWorkspaceId = oldWorkspace.id;
     const newWorkspaceId = newWorkspace.id;
     this.logService.info(`ChatSessionStore: Workspace transition from ${oldWorkspaceId} to ${newWorkspaceId}`);
-    const oldStorageRoot = wasEmptyWindow ? joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions") : joinPath(this.environmentService.workspaceStorageHome, oldWorkspaceId, "chatSessions");
-    const newStorageRoot = isNewWorkspaceEmpty ? joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions") : joinPath(this.environmentService.workspaceStorageHome, newWorkspaceId, "chatSessions");
+    const oldStorageRoot = wasEmptyWindow ? this.ocResolveEmptyWindowSessionsRoot() : joinPath(this.environmentService.workspaceStorageHome, oldWorkspaceId, "chatSessions");
+    const newStorageRoot = isNewWorkspaceEmpty ? this.ocResolveEmptyWindowSessionsRoot() : joinPath(this.environmentService.workspaceStorageHome, newWorkspaceId, "chatSessions");
     if (isEqual2(oldStorageRoot, newStorageRoot)) {
       this.storageRoot = newStorageRoot;
       return;

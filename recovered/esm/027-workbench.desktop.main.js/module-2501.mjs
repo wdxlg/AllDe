@@ -3,7 +3,8 @@
 // Original module marker: src/vs/workbench/contrib/chat/common/model/chatSessionStore.ts
 import { Disposable } from "./module-0012.mjs";
 import { Sequencer } from "./module-0036.mjs";
-import { isEqual2, joinPath } from "./module-0034.mjs";
+import { basename2, dirname2, isEqual2, joinPath } from "./module-0034.mjs";
+import { Emitter } from "./module-0017.mjs";
 import { localize } from "./module-0001.mjs";
 import { IWorkspaceContextService, isEmptyWorkspaceIdentifier } from "./module-0509.mjs";
 import { IFileService, toFileOperationResult } from "./module-0269.mjs";
@@ -59,11 +60,27 @@ var ChatSessionStore = class extends Disposable {
     const isEmptyWindow = !workspace.configuration && workspace.folders.length === 0;
     const workspaceId = this.workspaceContextService.getWorkspace().id;
     // OpenCode unified-sessions: 所有窗口共用一个对话库（不再按工作区分开存）
-    this.storageRoot = joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions");
+    this.storageRoot = this.ocResolveEmptyWindowSessionsRoot();
     this.ocDeleted = new Set();
+    this.ocDeletedAt = new Map();
+    this._ocSelfWriteAt = new Map();
+    this._ocLocalGeneratingIds = new Set();
+    this._ocLatestHubSnapshots = new Map();
+    this._ocHubFileState = new Map();
+    this._ocWinFileState = new Map();
+    this._ocSessionFileState = new Map();
+    this._ocPrevStreamingHubKeys = new Set();
+    this._ocSharedMetaMtime = 0;
+    this._ocSharedMetaSize = -1;
+    this._ocApplyingSharedStorage = false;
+    this._ocSharedMetaTimer = null;
+    this._ocSyncPollRunning = false;
+    this._onDidChangeSharedIndex = this._register(new Emitter());
+    this.onDidChangeSharedIndex = this._onDidChangeSharedIndex.event;
     void this.storeQueue.queue(async () => {
       await this.ocMergeLegacyStores();
       await this.ocRecoverOrphanSessions();
+      await this.ocStartExternalRealtimeSync();
     });
     this.previousEmptyWindowStorageRoot = isEmptyWindow ? joinPath(this.environmentService.workspaceStorageHome, "no-workspace", "chatSessions") : void 0;
     this.transferredSessionStorageRoot = joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "transferredChatSessions");
@@ -82,14 +99,490 @@ var ChatSessionStore = class extends Disposable {
       });
     }));
   }
+  ocResolveEmptyWindowSessionsRoot() {
+    const sharedHome = this.environmentService.appSharedDataHome;
+    if (sharedHome && basename2(sharedHome) === "shared-data") {
+      return joinPath(dirname2(sharedHome), "user-data", "User", "globalStorage", "emptyWindowChatSessions");
+    }
+    return joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions");
+  }
+  _ocMarkLocalGenerating(sessionId, active) {
+    if (!sessionId) return;
+    if (active) {
+      this._ocLocalGeneratingIds.add(sessionId);
+      this._ocSelfWriteAt.set(sessionId, Date.now());
+    } else {
+      this._ocLocalGeneratingIds.delete(sessionId);
+      this._ocSelfWriteAt.set(sessionId, Date.now());
+    }
+  }
+  ocGetLatestExternalSnapshot(sessionId) {
+    return this._ocLatestHubSnapshots?.get(sessionId);
+  }
+  ocSchedulePublishSharedMeta() {
+    if (this.shuttingDown || this._ocApplyingSharedStorage) return;
+    if (this._ocSharedMetaTimer) return;
+    this._ocSharedMetaTimer = setTimeout(() => {
+      this._ocSharedMetaTimer = null;
+      void this.ocPublishSharedMetaNow();
+    }, 160);
+  }
+  async ocPublishSharedMetaNow() {
+    if (this.shuttingDown || !this.indexCache) return;
+    const metaUri = joinPath(this.storageRoot, "_shared-meta.v1.json");
+    try {
+      let prev = { version: 1, entries: {}, deleted: {}, sessionWorkspaces: {}, recentWorkspaces: [], sessionConfig: {} };
+      try {
+        if (await this.fileService.exists(metaUri)) {
+          const raw = await this.fileService.readFile(metaUri);
+          const parsed = JSON.parse(raw.value.toString());
+          if (parsed && typeof parsed === "object") prev = { ...prev, ...parsed };
+        }
+      } catch {}
+      const mergedDeleted = { ...(prev.deleted || {}) };
+      for (const [id, ts] of this.ocDeletedAt.entries()) {
+        mergedDeleted[id] = Math.max(Number(mergedDeleted[id] || 0), ts);
+      }
+      const mergedEntries = { ...(prev.entries || {}) };
+      for (const [id, entry] of Object.entries(this.indexCache.entries || {})) {
+        if (!entry) continue;
+        const delTs = Number(mergedDeleted[id] || 0);
+        if (delTs > (entry.lastMessageDate || 0)) continue;
+        delete mergedDeleted[id];
+        const old = mergedEntries[id];
+        if (!old || (entry.lastMessageDate || 0) >= (old.lastMessageDate || 0) || entry.title !== old.title) {
+          mergedEntries[id] = entry;
+        }
+      }
+      for (const [id, delTs] of Object.entries(mergedDeleted)) {
+        const cur = mergedEntries[id];
+        if (cur && Number(delTs) >= (cur.lastMessageDate || 0)) {
+          delete mergedEntries[id];
+        }
+      }
+      const readJsonStorage = (key, fb) => {
+        try {
+          const raw = this.storageService.get(key, -1 /* APPLICATION */);
+          return raw ? JSON.parse(raw) : fb;
+        } catch {
+          return fb;
+        }
+      };
+      const localWs = readJsonStorage("opencode.chat.sessionWorkspaces", {});
+      const mergedWs = { ...(prev.sessionWorkspaces || {}) };
+      for (const [k, v] of Object.entries(localWs || {})) {
+        if (!v || typeof v !== "object") continue;
+        const pv = mergedWs[k];
+        if (!pv || Number(v.updated || 0) >= Number(pv.updated || 0)) mergedWs[k] = v;
+      }
+      const localCfg = readJsonStorage("opencode.chat.sessionConfig.v1", {});
+      const mergedCfg = { ...(prev.sessionConfig || {}) };
+      for (const [k, v] of Object.entries(localCfg || {})) {
+        if (!v || typeof v !== "object") continue;
+        const pv = mergedCfg[k];
+        if (!pv || Number(v.updated || 0) >= Number(pv.updated || 0)) mergedCfg[k] = v;
+      }
+      const localRecent = readJsonStorage("opencode.chat.recentWorkspaces", []);
+      const mergedRecent = Array.isArray(localRecent) && localRecent.length > 0 ? localRecent : (prev.recentWorkspaces || []);
+      const payload = JSON.stringify({
+        version: 1,
+        updatedAt: Date.now(),
+        entries: mergedEntries,
+        deleted: mergedDeleted,
+        sessionWorkspaces: mergedWs,
+        recentWorkspaces: mergedRecent,
+        sessionConfig: mergedCfg
+      });
+      await this.fileService.writeFile(metaUri, VSBuffer.fromString(payload));
+      try {
+        const st = await this.fileService.resolve(metaUri, { resolveMetadata: true });
+        this._ocSharedMetaMtime = st.mtime || Date.now();
+        this._ocSharedMetaSize = typeof st.size === "number" ? st.size : payload.length;
+      } catch {}
+    } catch {}
+  }
+  async ocStartExternalRealtimeSync() {
+    if (this.shuttingDown) return;
+    this.internalGetIndex();
+    const hubRoot = joinPath(this.environmentService.appSharedDataHome, "workspace-hub");
+    const hubChatsDir = joinPath(hubRoot, "chats");
+    const hubWindowsDir = joinPath(hubRoot, "windows");
+    try { await this.fileService.createFolder(this.storageRoot); } catch {}
+    try { await this.fileService.createFolder(hubChatsDir); } catch {}
+
+    let debounce = null;
+    const triggerSoon = (delay = 110) => {
+      if (this.shuttingDown || debounce) return;
+      debounce = setTimeout(() => {
+        debounce = null;
+        void this.ocPollExternalSessions();
+      }, delay);
+    };
+
+    try {
+      this._register(this.fileService.watch(this.storageRoot));
+      this._register(this.fileService.watch(hubChatsDir));
+      this._register(this.fileService.watch(hubWindowsDir));
+      this._register(this.fileService.onDidFilesChange((e) => {
+        if (e.affects(this.storageRoot) || e.affects(hubChatsDir) || e.affects(hubWindowsDir)) {
+          triggerSoon(80);
+        }
+      }));
+    } catch {}
+
+    this._register(this.storageService.onDidChangeValue(-1 /* APPLICATION */, void 0, this._store)((e) => {
+      if (this._ocApplyingSharedStorage) return;
+      if (e.key === "opencode.chat.sessionWorkspaces" || e.key === "opencode.chat.recentWorkspaces" || e.key === "opencode.chat.sessionConfig.v1") {
+        this.ocSchedulePublishSharedMeta();
+      }
+    }));
+
+    const pollHandle = setInterval(() => {
+      if (!this.shuttingDown) void this.ocPollExternalSessions();
+    }, 900);
+    this._register({ dispose: () => {
+      if (debounce) clearTimeout(debounce);
+      if (this._ocSharedMetaTimer) clearTimeout(this._ocSharedMetaTimer);
+      clearInterval(pollHandle);
+    } });
+
+    await this.ocPollExternalSessions();
+  }
+  ocMergeStorageMapKey(storageKey, incomingMap) {
+    if (!incomingMap || typeof incomingMap !== "object") return false;
+    try {
+      const raw = this.storageService.get(storageKey, -1 /* APPLICATION */);
+      const local = raw ? JSON.parse(raw) : {};
+      let changed = false;
+      const next = { ...(local && typeof local === "object" ? local : {}) };
+      for (const [k, v] of Object.entries(incomingMap)) {
+        if (!v || typeof v !== "object") continue;
+        const cur = next[k];
+        if (!cur || Number(v.updated || 0) > Number(cur.updated || 0)) {
+          next[k] = v;
+          changed = true;
+        }
+      }
+      if (changed) {
+        this.storageService.store(storageKey, JSON.stringify(next), -1 /* APPLICATION */, 1 /* MACHINE */);
+      }
+      return changed;
+    } catch {
+      return false;
+    }
+  }
+  async ocPollExternalSessions() {
+    if (this.shuttingDown || this._ocSyncPollRunning) return;
+    this._ocSyncPollRunning = true;
+    try {
+      const index = this.internalGetIndex();
+      const updatedIds = new Set();
+      const deletedIds = new Set();
+      let indexChanged = false;
+
+      const metaUri = joinPath(this.storageRoot, "_shared-meta.v1.json");
+      try {
+        const metaStat = await this.fileService.resolve(metaUri, { resolveMetadata: true });
+        if ((metaStat.mtime || 0) !== this._ocSharedMetaMtime || (metaStat.size ?? -1) !== this._ocSharedMetaSize) {
+          this._ocSharedMetaMtime = metaStat.mtime || 0;
+          this._ocSharedMetaSize = metaStat.size ?? -1;
+          const rawMeta = JSON.parse((await this.fileService.readFile(metaUri)).value.toString());
+          if (rawMeta && typeof rawMeta === "object") {
+            if (rawMeta.deleted && typeof rawMeta.deleted === "object") {
+              for (const [id, delTsRaw] of Object.entries(rawMeta.deleted)) {
+                const delTs = Number(delTsRaw || 0);
+                if (this._ocLocalGeneratingIds.has(id)) continue;
+                const cur = index.entries[id];
+                if (delTs > 0 && (!cur || delTs >= (cur.lastMessageDate || 0))) {
+                  this.ocDeleted.add(id);
+                  this.ocDeletedAt.set(id, Math.max(delTs, this.ocDeletedAt.get(id) || 0));
+                  if (cur) {
+                    delete index.entries[id];
+                    deletedIds.add(id);
+                    indexChanged = true;
+                  }
+                }
+              }
+            }
+            if (rawMeta.entries && typeof rawMeta.entries === "object") {
+              for (const [id, inc] of Object.entries(rawMeta.entries)) {
+                if (!inc || typeof inc !== "object" || this._ocLocalGeneratingIds.has(id)) continue;
+                const delTs = this.ocDeletedAt.get(id) || 0;
+                if (delTs > (inc.lastMessageDate || 0)) continue;
+                this.ocDeleted.delete(id);
+                const cur = index.entries[id];
+                if (!cur || (inc.lastMessageDate || 0) > (cur.lastMessageDate || 0) || (inc.title && inc.title !== cur.title)) {
+                  index.entries[id] = { ...cur, ...inc, sessionId: id };
+                  updatedIds.add(id);
+                  indexChanged = true;
+                }
+              }
+            }
+            this._ocApplyingSharedStorage = true;
+            try {
+              this.ocMergeStorageMapKey("opencode.chat.sessionWorkspaces", rawMeta.sessionWorkspaces);
+              this.ocMergeStorageMapKey("opencode.chat.sessionConfig.v1", rawMeta.sessionConfig);
+              if (Array.isArray(rawMeta.recentWorkspaces) && rawMeta.recentWorkspaces.length > 0) {
+                const curRecentRaw = this.storageService.get("opencode.chat.recentWorkspaces", -1 /* APPLICATION */);
+                if (!curRecentRaw || curRecentRaw === "[]") {
+                  this.storageService.store("opencode.chat.recentWorkspaces", JSON.stringify(rawMeta.recentWorkspaces), -1 /* APPLICATION */, 1 /* MACHINE */);
+                }
+              }
+            } finally {
+              this._ocApplyingSharedStorage = false;
+            }
+          }
+        }
+      } catch {}
+
+      const hubRoot = joinPath(this.environmentService.appSharedDataHome, "workspace-hub");
+      const hubWindowsDir = joinPath(hubRoot, "windows");
+      const hubChatsDir = joinPath(hubRoot, "chats");
+      const activeHubChatKeys = new Set();
+      const parseHubTs = (v, fb = 0) => typeof v === "number" && Number.isFinite(v) ? v : (typeof v === "string" ? (Date.parse(v) || fb) : fb);
+      try {
+        const winDirStat = await this.fileService.resolve(hubWindowsDir, { resolveMetadata: true });
+        for (const ch of winDirStat.children || []) {
+          if (ch.isDirectory || !ch.name.endsWith(".json")) continue;
+          const prevW = this._ocWinFileState.get(ch.name);
+          let winObj = prevW?.data;
+          if (!prevW || prevW.mtime !== (ch.mtime || 0) || prevW.size !== (ch.size ?? -1)) {
+            try {
+              winObj = JSON.parse((await this.fileService.readFile(ch.resource)).value.toString());
+              this._ocWinFileState.set(ch.name, { mtime: ch.mtime || 0, size: ch.size ?? -1, data: winObj });
+            } catch {
+              continue;
+            }
+          }
+          if (!winObj || typeof winObj !== "object") continue;
+          const beatAge = Date.now() - parseHubTs(winObj.updatedAt, 0);
+          if (beatAge <= 25000 && Array.isArray(winObj.activeChats)) {
+            for (const k of winObj.activeChats) activeHubChatKeys.add(String(k));
+          }
+        }
+      } catch {}
+
+      const nextStreamingKeys = new Set();
+      try {
+        const chatDirStat = await this.fileService.resolve(hubChatsDir, { resolveMetadata: true });
+        for (const ch of chatDirStat.children || []) {
+          if (ch.isDirectory || !ch.name.endsWith(".json")) continue;
+          const fileKey = ch.name.slice(0, -5);
+          const prevH = this._ocHubFileState.get(ch.name);
+          const isKeyActive = activeHubChatKeys.has(fileKey);
+          const wasKeyStreaming = this._ocPrevStreamingHubKeys.has(fileKey);
+          const fileChanged = !prevH || prevH.mtime !== (ch.mtime || 0) || prevH.size !== (ch.size ?? -1);
+          if (!fileChanged && !isKeyActive && !wasKeyStreaming) continue;
+
+          let rec = prevH?.rec;
+          if (fileChanged || !rec) {
+            try {
+              rec = JSON.parse((await this.fileService.readFile(ch.resource)).value.toString());
+              this._ocHubFileState.set(ch.name, { mtime: ch.mtime || 0, size: ch.size ?? -1, rec });
+            } catch {
+              continue;
+            }
+          }
+          if (!rec || typeof rec !== "object") continue;
+          let sessionId = typeof rec.sessionId === "string" && rec.sessionId ? rec.sessionId : "";
+          if (!sessionId && typeof rec.sessionResource === "string" && rec.sessionResource) {
+            try { sessionId = LocalChatSessionUri.parseLocalSessionId(URI.parse(rec.sessionResource)) || ""; } catch {}
+          }
+          if (!sessionId && typeof rec.chatId === "string" && rec.chatId) {
+            if (rec.chatId.includes("://")) {
+              try { sessionId = LocalChatSessionUri.parseLocalSessionId(URI.parse(rec.chatId)) || ""; } catch {}
+            } else {
+              sessionId = rec.chatId;
+            }
+          }
+          if (!sessionId && typeof rec.data?.sessionId === "string") {
+            sessionId = rec.data.sessionId;
+          }
+          if (!sessionId || this._ocLocalGeneratingIds.has(sessionId)) continue;
+
+          const updatedMs = parseHubTs(rec.updatedAt, ch.mtime || Date.now());
+          const lastMsgMs = parseHubTs(rec.lastMessageAt, updatedMs);
+          if (rec.deleted) {
+            const cur = index.entries[sessionId];
+            if (cur && updatedMs >= (cur.lastMessageDate || 0) - 2000) {
+              delete index.entries[sessionId];
+              this.ocDeleted.add(sessionId);
+              this.ocDeletedAt.set(sessionId, updatedMs);
+              this._ocLatestHubSnapshots.delete(sessionId);
+              deletedIds.add(sessionId);
+              indexChanged = true;
+            }
+            continue;
+          }
+
+          if (!rec.data || typeof rec.data !== "object") continue;
+          const delTs = this.ocDeletedAt.get(sessionId) || 0;
+          if (delTs > updatedMs + 1000) continue;
+          this.ocDeleted.delete(sessionId);
+
+          const isRemoteStreaming = Boolean((rec.active || rec.generating) && isKeyActive);
+          if (isRemoteStreaming) nextStreamingKeys.add(fileKey);
+
+          const recSeq = Number(rec.revision ?? rec.sourceSequence ?? rec.sequence ?? 0);
+          const prevSnap = this._ocLatestHubSnapshots.get(sessionId);
+          const snapChanged = !prevSnap || prevSnap.updatedMs !== updatedMs || prevSnap.sequence !== recSeq || prevSnap.isRemoteStreaming !== isRemoteStreaming;
+          if (snapChanged) {
+            this._ocLatestHubSnapshots.set(sessionId, {
+              data: rec.data,
+              updatedMs,
+              sequence: recSeq,
+              isRemoteStreaming,
+              title: rec.title || rec.data.customTitle || ""
+            });
+            updatedIds.add(sessionId);
+          }
+
+          const wsUri = typeof rec.workspace?.uri === "string" ? rec.workspace.uri : (typeof rec.workspaceUri === "string" ? rec.workspaceUri : "");
+          const wsLabel = rec.workspace?.name || rec.workspace?.label || rec.workspaceLabel || "";
+          if (wsUri && wsUri.startsWith("file://")) {
+            try {
+              const wsFsPath = URI.parse(wsUri).fsPath;
+              const sessUriStr = LocalChatSessionUri.forSession(sessionId).toString();
+              if (wsFsPath) {
+                this._ocApplyingSharedStorage = true;
+                try {
+                  this.ocMergeStorageMapKey("opencode.chat.sessionWorkspaces", {
+                    [sessUriStr]: { kind: "folder", path: wsFsPath, name: wsLabel, snap: 1, updated: updatedMs }
+                  });
+                } finally {
+                  this._ocApplyingSharedStorage = false;
+                }
+              }
+            } catch {}
+          }
+
+          const cur = index.entries[sessionId];
+          const desiredState = isRemoteStreaming ? 0 /* Pending */ : 1 /* Complete */;
+          const resolvedTitle = rec.title || rec.data.customTitle || cur?.title || "New Chat";
+          const effectiveMsgDate = Math.max(lastMsgMs, updatedMs);
+          if (!cur || effectiveMsgDate > (cur.lastMessageDate || 0) || cur.lastResponseState !== desiredState || (resolvedTitle && cur.title !== resolvedTitle)) {
+            const createdMs = cur?.timing?.created || rec.data.creationDate || effectiveMsgDate;
+            index.entries[sessionId] = {
+              ...cur,
+              sessionId,
+              title: resolvedTitle,
+              lastMessageDate: Math.max(effectiveMsgDate, cur?.lastMessageDate || 0),
+              timing: {
+                created: createdMs,
+                lastRequestStarted: effectiveMsgDate,
+                lastRequestEnded: isRemoteStreaming ? cur?.timing?.lastRequestEnded : effectiveMsgDate
+              },
+              initialLocation: cur?.initialLocation || rec.data.initialLocation || "panel",
+              hasPendingEdits: false,
+              isEmpty: false,
+              isExternal: false,
+              lastResponseState: desiredState
+            };
+            updatedIds.add(sessionId);
+            indexChanged = true;
+          }
+        }
+      } catch {}
+      this._ocPrevStreamingHubKeys = nextStreamingKeys;
+
+      try {
+        const dirStat = await this.fileService.resolve(this.storageRoot, { resolveMetadata: true });
+        const seenDiskIds = new Set();
+        for (const ch of dirStat.children || []) {
+          if (ch.isDirectory || ch.name.startsWith("_") || ch.name.startsWith(".")) continue;
+          let sessionId = "";
+          if (ch.name.endsWith(".jsonl")) sessionId = ch.name.slice(0, -6);
+          else if (ch.name.endsWith(".json")) sessionId = ch.name.slice(0, -5);
+          if (!sessionId) continue;
+          seenDiskIds.add(sessionId);
+          const prevF = this._ocSessionFileState.get(sessionId);
+          const fMtime = ch.mtime || 0;
+          const fSize = ch.size ?? -1;
+          if (prevF && prevF.mtime === fMtime && prevF.size === fSize) continue;
+          this._ocSessionFileState.set(sessionId, { mtime: fMtime, size: fSize });
+
+          if (!prevF && index.entries[sessionId]) continue;
+          if (this._ocLocalGeneratingIds.has(sessionId)) continue;
+          if (Date.now() - (this._ocSelfWriteAt.get(sessionId) || 0) < 3000) continue;
+          const delTs = this.ocDeletedAt.get(sessionId) || 0;
+          if (delTs > fMtime + 1000) continue;
+
+          const hubSnap = this._ocLatestHubSnapshots.get(sessionId);
+          if (hubSnap && (hubSnap.isRemoteStreaming || hubSnap.updatedMs >= fMtime)) continue;
+
+          const loc = this.getStorageLocation(sessionId);
+          const parsed = await this.readSessionFromLocation(loc.flat, loc.log, sessionId);
+          const normContent = parsed?.value;
+          if (!normContent || ((!normContent.requests || normContent.requests.length === 0) && !normContent.customTitle)) continue;
+
+          this._ocLatestHubSnapshots.set(sessionId, {
+            data: normContent,
+            updatedMs: fMtime || Date.now(),
+            sequence: 0,
+            isRemoteStreaming: false,
+            title: normContent.customTitle || ""
+          });
+          if (!index.entries[sessionId] || fMtime > (index.entries[sessionId].lastMessageDate || 0)) {
+            const firstMsg = normContent.requests?.[0]?.message;
+            const fallbackTitle = (typeof firstMsg === "string" ? firstMsg : firstMsg?.text || "")?.trim()?.slice(0, 80) || "Chat";
+            index.entries[sessionId] = {
+              ...index.entries[sessionId],
+              sessionId,
+              title: normContent.customTitle || index.entries[sessionId]?.title || fallbackTitle,
+              lastMessageDate: Math.max(fMtime || Date.now(), index.entries[sessionId]?.lastMessageDate || 0),
+              timing: index.entries[sessionId]?.timing || { created: normContent.creationDate || fMtime || Date.now(), lastRequestStarted: fMtime, lastRequestEnded: fMtime },
+              initialLocation: normContent.initialLocation || "panel",
+              hasPendingEdits: false,
+              isEmpty: false,
+              isExternal: false,
+              lastResponseState: 1 /* Complete */
+            };
+            indexChanged = true;
+          }
+          updatedIds.add(sessionId);
+        }
+        for (const trackedId of [...this._ocSessionFileState.keys()]) {
+          if (!seenDiskIds.has(trackedId)) {
+            this._ocSessionFileState.delete(trackedId);
+            if (!this._ocLocalGeneratingIds.has(trackedId) && Date.now() - (this._ocSelfWriteAt.get(trackedId) || 0) > 3000) {
+              const snap = this._ocLatestHubSnapshots.get(trackedId);
+              if (!snap?.isRemoteStreaming && index.entries[trackedId]) {
+                delete index.entries[trackedId];
+                this._ocLatestHubSnapshots.delete(trackedId);
+                deletedIds.add(trackedId);
+                indexChanged = true;
+              }
+            }
+          }
+        }
+      } catch {}
+
+      if (indexChanged) {
+        this._ocApplyingSharedStorage = true;
+        try {
+          this.storageService.store(ChatIndexStorageKey, index, this.getIndexStorageScope(), 1 /* MACHINE */);
+        } finally {
+          this._ocApplyingSharedStorage = false;
+        }
+      }
+      if (updatedIds.size > 0 || deletedIds.size > 0) {
+        this._onDidChangeSharedIndex.fire({
+          updatedIds: [...updatedIds],
+          deletedIds: [...deletedIds]
+        });
+      }
+    } catch {} finally {
+      this._ocSyncPollRunning = false;
+    }
+  }
   async handleWorkspaceTransition(oldWorkspace, newWorkspace) {
     const wasEmptyWindow = isEmptyWorkspaceIdentifier(oldWorkspace);
     const isNewWorkspaceEmpty = isEmptyWorkspaceIdentifier(newWorkspace);
     const oldWorkspaceId = oldWorkspace.id;
     const newWorkspaceId = newWorkspace.id;
     this.logService.info(`ChatSessionStore: Workspace transition from ${oldWorkspaceId} to ${newWorkspaceId}`);
-    const oldStorageRoot = wasEmptyWindow ? joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions") : joinPath(this.environmentService.workspaceStorageHome, oldWorkspaceId, "chatSessions");
-    const newStorageRoot = isNewWorkspaceEmpty ? joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions") : joinPath(this.environmentService.workspaceStorageHome, newWorkspaceId, "chatSessions");
+    const oldStorageRoot = wasEmptyWindow ? this.ocResolveEmptyWindowSessionsRoot() : joinPath(this.environmentService.workspaceStorageHome, oldWorkspaceId, "chatSessions");
+    const newStorageRoot = isNewWorkspaceEmpty ? this.ocResolveEmptyWindowSessionsRoot() : joinPath(this.environmentService.workspaceStorageHome, newWorkspaceId, "chatSessions");
     if (isEqual2(oldStorageRoot, newStorageRoot) || true) {
       // OpenCode unified-sessions: 切换工作区不再搬对话
       return;
@@ -277,6 +770,8 @@ var ChatSessionStore = class extends Disposable {
   }
   async writeSession(session) {
     try {
+      if (this.ocDeleted?.has(session.sessionId)) return;
+      this._ocSelfWriteAt?.set(session.sessionId, Date.now());
       const index2 = this.internalGetIndex();
       const storageLocation = this.getStorageLocation(session.sessionId);
       if (storageLocation.log) {
@@ -337,6 +832,9 @@ var ChatSessionStore = class extends Disposable {
     this.ocMergeStoredIndex(index2);
     try {
       this.storageService.store(ChatIndexStorageKey, index2, this.getIndexStorageScope(), 1 /* MACHINE */);
+      if (!this._ocApplyingSharedStorage) {
+        this.ocSchedulePublishSharedMeta();
+      }
     } catch (e) {
       this.reportError("indexWrite", "Error writing index", e);
     }
@@ -441,6 +939,7 @@ var ChatSessionStore = class extends Disposable {
       this.ocMergeStoredIndex(index2);
       const byId = new Map();
       for (const c of st.children || []) {
+        if (c.name.startsWith("_") || c.name.startsWith(".")) continue;
         const m = !c.isDirectory && /^([0-9a-fA-F-]{8,}|[A-Za-z0-9_-]{8,})\.(jsonl|json)$/.exec(c.name);
         if (!m) continue;
         const e = byId.get(m[1]) || {};
@@ -486,6 +985,8 @@ var ChatSessionStore = class extends Disposable {
   }
   async internalDeleteSession(sessionId) {
     this.ocDeleted?.add(sessionId);
+    this.ocDeletedAt?.set(sessionId, Date.now());
+    this._ocLatestHubSnapshots?.delete(sessionId);
     const index2 = this.internalGetIndex();
     if (!index2.entries[sessionId]) {
       return;
@@ -627,6 +1128,7 @@ var ChatSessionStore = class extends Disposable {
   }
   async readSession(sessionId) {
     return await this.storeQueue.queue(async () => {
+      const snap = this._ocLatestHubSnapshots?.get(sessionId);
       let storageLocation;
       try {
         storageLocation = this.getStorageLocation(sessionId);
@@ -639,7 +1141,28 @@ var ChatSessionStore = class extends Disposable {
         }
         return void 0;
       }
-      return this.readSessionFromLocation(storageLocation.flat, storageLocation.log, sessionId);
+      const diskRes = await this.readSessionFromLocation(storageLocation.flat, storageLocation.log, sessionId);
+      if (snap?.data) {
+        try {
+          const revived = revive(JSON.parse(JSON.stringify(snap.data)));
+          if (Array.isArray(revived?.requests)) {
+            for (const request2 of revived.requests) {
+              if (Array.isArray(request2.response)) {
+                request2.response = request2.response.map((response) => typeof response === "string" ? new MarkdownString(response) : response);
+              } else if (typeof request2.response === "string") {
+                request2.response = [new MarkdownString(request2.response)];
+              }
+            }
+          }
+          const snapNorm = normalizeSerializableChatData(revived);
+          const snapReqLen = snapNorm?.requests?.length || 0;
+          const diskReqLen = diskRes?.value?.requests?.length || 0;
+          if (!diskRes || snap.isRemoteStreaming || snapReqLen > diskReqLen || (snap.updatedMs > (this._ocSessionFileState?.get(sessionId)?.mtime || 0) + 500 && snapReqLen >= diskReqLen)) {
+            return { value: snapNorm, serializer: diskRes?.serializer || new ChatSessionOperationLog() };
+          }
+        } catch {}
+      }
+      return diskRes;
     });
   }
   async readSessionFromLocation(flatStorageLocation, logStorageLocation, sessionId) {

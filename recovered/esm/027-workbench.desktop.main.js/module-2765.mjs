@@ -100,6 +100,7 @@ const OC_SESSIONS_COLLAPSED_KEY = "opencode.chat.sessionsCollapsed";
 const OC_PICK_WS_COMMAND = "opencode.chat.pickSessionWorkspace";
 let ocActiveChatViewPane;
 let ocWsMapCache;
+let ocWsMapRawCache;
 function ocWsBasename(p) {
   if (!p) return "";
   const s = String(p).replace(/[\\/]+$/, "");
@@ -124,7 +125,11 @@ function ocWsLabel(entry) {
   return entry.name || ocWsBasename(entry.path);
 }
 function ocWsMap(storage) {
-  if (!ocWsMapCache) ocWsMapCache = ocReadJson(storage, OC_SESSION_WS_KEY, {});
+  const raw = storage?.get?.(OC_SESSION_WS_KEY, -1 /* APPLICATION */);
+  if (!ocWsMapCache || raw !== ocWsMapRawCache) {
+    ocWsMapRawCache = raw;
+    ocWsMapCache = ocReadJson(storage, OC_SESSION_WS_KEY, {});
+  }
   return ocWsMapCache;
 }
 function ocGetSessionWorkspace(storage, resource) {
@@ -149,7 +154,9 @@ function ocSetSessionWorkspace(storage, resource, entry) {
   const keys = Object.keys(map);
   if (keys.length > 2e3) keys.sort((a, b) => (map[a].updated || 0) - (map[b].updated || 0)).slice(0, keys.length - 2e3).forEach((k) => delete map[k]);
   ocWsMapCache = map;
-  storage.store(OC_SESSION_WS_KEY, JSON.stringify(map), -1 /* APPLICATION */, 1 /* MACHINE */);
+  const serialized = JSON.stringify(map);
+  ocWsMapRawCache = serialized;
+  storage.store(OC_SESSION_WS_KEY, serialized, -1 /* APPLICATION */, 1 /* MACHINE */);
   if (entry?.kind === "folder" && entry.path) {
     const recent = [entry, ...ocRecentWorkspaces(storage).filter((r) => r.path.toLowerCase() !== entry.path.toLowerCase())].slice(0, 12).map((r) => ({ kind: "folder", path: r.path, name: r.name || ocWsBasename(r.path) }));
     storage.store(OC_RECENT_WS_KEY, JSON.stringify(recent), -1 /* APPLICATION */, 1 /* MACHINE */);
@@ -163,6 +170,7 @@ const OC_SESSION_CFG_KEY = "opencode.chat.sessionConfig.v1";
 const OC_DRAFT_WS_KEY = "opencode.chat.draftWorkspace";
 const OC_SESSION_CFG_MIGRATED_KEY = "opencode.chat.sessionConfig.migrated.v1";
 let ocCfgMapCache;
+let ocCfgMapRawCache;
 let ocPersonaStateCache;
 const ocCfgEnv = {};
 const ocSessionControlHosts = /* @__PURE__ */ new Set();
@@ -189,7 +197,11 @@ function ocCfgBindAccessor(accessor) {
   } catch {}
 }
 function ocCfgMap(storage) {
-  if (!ocCfgMapCache) ocCfgMapCache = ocReadJson(storage, OC_SESSION_CFG_KEY, {});
+  const raw = storage?.get?.(OC_SESSION_CFG_KEY, -1 /* APPLICATION */);
+  if (!ocCfgMapCache || raw !== ocCfgMapRawCache) {
+    ocCfgMapRawCache = raw;
+    ocCfgMapCache = ocReadJson(storage, OC_SESSION_CFG_KEY, {});
+  }
   return ocCfgMapCache;
 }
 function ocGetSessionCfg(storage, resource) {
@@ -205,7 +217,9 @@ function ocStoreSessionCfg(storage, resource, cfg) {
   const keys = Object.keys(map);
   if (keys.length > 3e3) keys.sort((a, b) => (map[a].updated || 0) - (map[b].updated || 0)).slice(0, keys.length - 3e3).forEach((k) => delete map[k]);
   ocCfgMapCache = map;
-  storage.store(OC_SESSION_CFG_KEY, JSON.stringify(map), -1 /* APPLICATION */, 1 /* MACHINE */);
+  const serializedCfg = JSON.stringify(map);
+  ocCfgMapRawCache = serializedCfg;
+  storage.store(OC_SESSION_CFG_KEY, serializedCfg, -1 /* APPLICATION */, 1 /* MACHINE */);
   ocScheduleRefreshAllControls();
 }
 // 对话里的请求数：>0 = 已开始的对话；0 = 新对话（编辑的是外部配置）；-1 = 未加载（当作未知）

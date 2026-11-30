@@ -263,11 +263,9 @@ var WorkspaceHubStore = class {
         const previous = await this.readChat(key);
         if (previous?.deleted) throw new Error("\u8FD9\u6761\u5171\u4EAB\u8BB0\u5F55\u5DF2\u5220\u9664\uFF0C\u8BF7\u65B0\u5EFA\u804A\u5929\u3002");
         if (previous && previous.ownerWindowId !== this.windowId) {
-          const live = (await this.listWindows()).some((w) => w.windowId === previous.ownerWindowId);
-          if (live) throw new Error("\u8FD9\u4E2A\u804A\u5929\u5C5E\u4E8E\u53E6\u4E00\u4E2A\u7A97\u53E3\uFF0C\u8BF7\u4ECE\u201C\u5171\u4EAB\u804A\u5929\u201D\u8FDB\u5165\u539F\u7A97\u53E3\u7EE7\u7EED\u3002");
-          // stale-fix-step01: 原窗口已关闭时，只在共享记录里有本窗口没有的消息（另一窗口继续聊过）才算过期；
-          // 回复内容序列化上的差异（重启后恢复的 response/result 形状不同）不再误报“记录已过期”。
-          if (previous.ownerInstanceId && this.instanceId && previous.ownerInstanceId !== this.instanceId && chatHistoryAhead(previous.data, data)) throw new Error("\u5F53\u524D\u7A97\u53E3\u7684\u8BB0\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u4ECE\u201C\u5171\u4EAB\u804A\u5929\u201D\u6062\u590D\u6700\u65B0\u8BB0\u5F55\u540E\u7EE7\u7EED\u3002");
+          const liveOwner = (await this.listWindows()).find((w) => w.windowId === previous.ownerWindowId);
+          if (liveOwner?.activeChats?.includes(key)) throw new Error("这个聊天正在另一个窗口中生成回复，请等待完成后再继续。");
+          if (chatHistoryAhead(previous.data, data)) throw new Error("当前窗口的记录正在同步最新内容，请稍后重试。");
         }
         const id = (0, import_node_crypto26.randomUUID)();
         this.generations.set(key, { id, release });
@@ -303,7 +301,8 @@ var WorkspaceHubStore = class {
       return await this.transaction(key, async () => {
         const value = await this.readChat(key);
         if (!value || value.deleted || value.workspace.id !== this.workspace.id) throw new Error("\u5FC5\u987B\u5728\u5BF9\u8BDD\u6240\u5C5E\u7684\u5DE5\u4F5C\u533A\u7EE7\u7EED\uFF0C\u4E0D\u80FD\u5728\u5F53\u524D\u9879\u76EE\u6267\u884C\u3002");
-        if (value.ownerWindowId !== this.windowId && (await this.listWindows()).some((w) => w.windowId === value.ownerWindowId)) throw new Error("\u8BF7\u5728\u62E5\u6709\u6B64\u804A\u5929\u7684\u7A97\u53E3\u7EE7\u7EED\u3002");
+        const liveOwner = value.ownerWindowId !== this.windowId ? (await this.listWindows()).find((w) => w.windowId === value.ownerWindowId) : void 0;
+        if (liveOwner?.activeChats?.includes(key)) throw new Error("聊天仍在另一个窗口生成，请等待完成后再继续。");
         if (value.ownerWindowId !== this.windowId) {
           value.ownerWindowId = this.windowId;
           value.sourceSequence = 0;

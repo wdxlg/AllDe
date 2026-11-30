@@ -25,6 +25,14 @@ function doGetUserDataPath(cliArgs, productName) {
   if (process.env["VSCODE_DEV"]) {
     productName = "code-oss-dev";
   }
+  const runtimeUd = process.env["OPENCODE_RUNTIME_USER_DATA_DIR"]?.trim();
+  if (runtimeUd) {
+    return runtimeUd;
+  }
+  const cliPath = cliArgs["user-data-dir"];
+  if (cliPath) {
+    return cliPath;
+  }
   const portablePath = process.env["VSCODE_PORTABLE"];
   if (portablePath) {
     return join2(portablePath, "user-data");
@@ -32,10 +40,6 @@ function doGetUserDataPath(cliArgs, productName) {
   const appDataPath = process.env["VSCODE_APPDATA"];
   if (appDataPath) {
     return join2(appDataPath, productName);
-  }
-  const cliPath = cliArgs["user-data-dir"];
-  if (cliPath) {
-    return cliPath;
   }
   return getDefaultUserDataPath(productName);
 }

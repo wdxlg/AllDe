@@ -44,7 +44,9 @@ var OpenCodeSharedChat = class extends Disposable {
         if (this.tracked.has(key3)) continue;
         const item = this.item(model);
         this.attachResponses(item);
-        this.dirty(item);
+        if (!model._ocRestoredFromDisk && !model._ocSyncedFromExternal && !model._ocRemoteStreaming) {
+          this.dirty(item);
+        }
       }
     }));
     this._register(configuration2.onDidChangeConfiguration((e) => {
@@ -63,7 +65,9 @@ var OpenCodeSharedChat = class extends Disposable {
     for (const request2 of item.model.getRequests()) {
       if (!request2.response || item.responseIds.has(request2.response.id)) continue;
       item.responseIds.add(request2.response.id);
-      item.listeners.add(request2.response.onDidChange(() => this.dirty(item)));
+      item.listeners.add(request2.response.onDidChange(() => {
+        if (!item.model._ocSuppressSyncPublish && !item.model._ocRemoteStreaming) this.dirty(item);
+      }));
     }
   }
   item(model) {
@@ -74,6 +78,8 @@ var OpenCodeSharedChat = class extends Disposable {
       this.tracked.set(key3, value2);
       const item = value2;
       item.listeners.add(model.onDidChange(() => {
+        if (model._ocSuppressSyncPublish || model._ocRemoteStreaming) return;
+        model._ocLocallyTouched = true;
         this.attachResponses(item);
         this.dirty(item);
       }));
@@ -119,17 +125,34 @@ var OpenCodeSharedChat = class extends Disposable {
     }
   }
   async begin(model) {
-    if (!this.enabled || !LocalChatSessionUri.isLocalSession(model.sessionResource)) return void 0;
-    const item = this.item(model);
-    const generation = await this.commands.executeCommand("opencode.workspaceHub.beginChat", this.frame(item));
-    if (typeof generation !== "string" || !generation) throw new Error("\u5171\u4EAB\u804A\u5929\u7EC4\u4EF6\u672A\u5C31\u7EEA\uFF0C\u672A\u5F00\u59CB\u6267\u884C\u4EFB\u52A1\u3002");
-    item.generation = generation;
-    this.dirty(item);
-    return generation;
+    const localId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
+    model._ocLocalGenerating = true;
+    model._ocRemoteStreaming = false;
+    model._ocLocallyTouched = true;
+    if (localId) this.sessionStore._ocMarkLocalGenerating?.(localId, true);
+    try {
+      if (!this.enabled || !LocalChatSessionUri.isLocalSession(model.sessionResource)) return void 0;
+      const item = this.item(model);
+      const generation = await this.commands.executeCommand("opencode.workspaceHub.beginChat", this.frame(item));
+      if (typeof generation !== "string" || !generation) throw new Error("共享聊天组件未就绪，未开始执行任务。");
+      item.generation = generation;
+      this.dirty(item);
+      return generation;
+    } catch (err) {
+      model._ocLocalGenerating = false;
+      if (localId) this.sessionStore._ocMarkLocalGenerating?.(localId, false);
+      throw err;
+    }
   }
   async finish(model, generation) {
-    const item = this.item(model);
-    await this.commands.executeCommand("opencode.workspaceHub.finishChat", this.frame(item, generation));
+    const localId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
+    try {
+      const item = this.item(model);
+      await this.commands.executeCommand("opencode.workspaceHub.finishChat", this.frame(item, generation));
+    } finally {
+      model._ocLocalGenerating = false;
+      if (localId) this.sessionStore._ocMarkLocalGenerating?.(localId, false);
+    }
   }
   async remove(resource) {
     if (this.enabled && LocalChatSessionUri.isLocalSession(resource)) await this.commands.executeCommand("opencode.workspaceHub.deleteChat", resource.toString());

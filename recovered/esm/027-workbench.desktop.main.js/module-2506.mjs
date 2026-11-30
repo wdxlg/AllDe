@@ -184,6 +184,8 @@ var ChatService = class extends Disposable {
     this.onDidReceiveQuestionCarouselAnswer = this._onDidReceiveQuestionCarouselAnswer.event;
     this._onDidDisposeSession = this._register(new Emitter());
     this.onDidDisposeSession = this._onDidDisposeSession.event;
+    this._onDidChangeSharedHistory = this._register(new Emitter());
+    this.onDidChangeSharedHistory = this._onDidChangeSharedHistory.event;
     this._sessionFollowupCancelTokens = this._register(new DisposableResourceMap());
     this._sessionModels = this._register(instantiationService.createInstance(ChatModelStore, {
       createModel: (props) => this._startSession(props),
@@ -193,7 +195,7 @@ var ChatService = class extends Disposable {
           if (model.getRequests().length === 0 && !model.customTitle) {
             logChangesToStateModel(model.inputModel, `disposing session ${model.sessionResource} (${localSessionId}) without title, deleting from storage`, void 0, void 0, this.logService);
             await this._chatSessionStore.deleteSession(localSessionId);
-          } else if (this._saveModelsEnabled) {
+          } else if (this._saveModelsEnabled && !model._ocRemoteStreaming && !(model._ocSyncedFromExternal && !model._ocLocallyTouched)) {
             logChangesToStateModel(model.inputModel, `disposing session ${model.sessionResource} (${localSessionId}) with title, storing to storage`, void 0, void 0, this.logService);
             await this._chatSessionStore.storeSessions([model]);
           }
@@ -213,6 +215,11 @@ var ChatService = class extends Disposable {
     }));
     this._chatServiceTelemetry = this.instantiationService.createInstance(ChatServiceTelemetry);
     this._chatSessionStore = this._register(this.instantiationService.createInstance(ChatSessionStore));
+    if (this._chatSessionStore.onDidChangeSharedIndex) {
+      this._register(this._chatSessionStore.onDidChangeSharedIndex((evt) => {
+        this.ocHandleExternalSharedIndexChange(evt);
+      }));
+    }
     this._chatSessionStore.migrateDataIfNeeded(() => this.migrateData());
     const transferredData = this._chatSessionStore.getTransferredSessionData();
     if (transferredData) {
@@ -305,7 +312,8 @@ var ChatService = class extends Disposable {
     const tracked = /* @__PURE__ */ new Map();
     this._chatSessionStore.ocBeforeShutdownFlush = () => this.ocFlushAutoPersist(true);
     const markDirty = (model, urgent) => {
-      if (!this._saveModelsEnabled || model.isDeleted) return;
+      if (!this._saveModelsEnabled || model.isDeleted || model._ocSuppressSyncPublish || model._ocRemoteStreaming) return;
+      model._ocLocallyTouched = true;
       if (this.shouldStoreSession(model)) {
         if (model.getRequests().length === 0 && !model.customTitle) return;
         this._ocDirtyLocal.add(model);
@@ -337,6 +345,7 @@ var ChatService = class extends Disposable {
         entry.respIds.add(resp.id);
         let wasDone = Boolean(resp.isComplete || resp.isCanceled);
         entry.store.add(resp.onDidChange(() => {
+          if (entry.model._ocSuppressSyncPublish || entry.model._ocRemoteStreaming) return;
           const nowDone = Boolean(resp.isComplete || resp.isCanceled);
           const finishedNow = nowDone && !wasDone;
           wasDone = nowDone;
@@ -361,10 +370,11 @@ var ChatService = class extends Disposable {
         tracked.set(k, entry);
         attachResponses(entry);
         entry.store.add(model.onDidChange(() => {
+          if (model._ocSuppressSyncPublish || model._ocRemoteStreaming) return;
           attachResponses(entry);
           markDirty(model, true);
         }));
-        if (model.getRequests().length > 0 || model.customTitle) {
+        if (!model._ocRestoredFromDisk && !model._ocSyncedFromExternal && (model.getRequests().length > 0 || model.customTitle)) {
           markDirty(model, true);
         }
       }
@@ -428,13 +438,44 @@ var ChatService = class extends Disposable {
       this.logService.error("ChatService#ocFlushAutoPersist failed", err);
     }
   }
+  ocHandleExternalSharedIndexChange(evt) {
+    try {
+      const deletedIds = evt?.deletedIds || [];
+      const updatedIds = evt?.updatedIds || [];
+      for (const delId of deletedIds) {
+        const res = LocalChatSessionUri.forSession(delId);
+        const openModel = this._sessionModels.get(res);
+        if (openModel && !openModel._ocLocalGenerating) {
+          this._onDidDisposeSession.fire({ sessionResources: [res], reason: "cleared" });
+        }
+      }
+      for (const updId of updatedIds) {
+        const res = LocalChatSessionUri.forSession(updId);
+        const openModel = this._sessionModels.get(res);
+        if (openModel && !openModel._ocLocalGenerating) {
+          const snap = this._chatSessionStore.ocGetLatestExternalSnapshot?.(updId);
+          if (snap?.data) {
+            openModel.ocApplyExternalSnapshot?.(snap.data, Boolean(snap.isRemoteStreaming));
+          } else {
+            void this._chatSessionStore.readSession(updId).then((diskRes) => {
+              const raw = diskRes?.value || diskRes;
+              if (raw && !openModel._ocLocalGenerating) {
+                openModel.ocApplyExternalSnapshot?.(typeof raw.toJSON === "function" ? raw.toJSON() : raw, false);
+              }
+            }).catch(() => {});
+          }
+        }
+      }
+      this._onDidChangeSharedHistory.fire();
+    } catch {}
+  }
   saveState() {
     if (!this._saveModelsEnabled) {
       return;
     }
     if (this._ocDirtyLocal) this._ocDirtyLocal.clear();
     if (this._ocDirtyExternal) this._ocDirtyExternal.clear();
-    const liveLocalChats = Array.from(this._sessionModels.values()).filter((session) => this.shouldStoreSession(session));
+    const liveLocalChats = Array.from(this._sessionModels.values()).filter((session) => this.shouldStoreSession(session) && !session._ocRemoteStreaming && !(session._ocSyncedFromExternal && !session._ocLocallyTouched) && (!session._ocRestoredFromDisk || session._ocLocallyTouched));
     const liveNonLocalChats = Array.from(this._sessionModels.values()).filter((session) => this.shouldStoreExternalSession(session));
     this._chatSessionStore.updateAndFlushIndexSync(liveLocalChats, liveNonLocalChats);
     this._chatSessionStore.storeSessions(liveLocalChats);
@@ -673,6 +714,13 @@ var ChatService = class extends Disposable {
       sessionResource,
       canUseTools: true
     }, debugOwner ?? "ChatService#acquireOrRestoreLocalSession");
+    const restoredLocalId = LocalChatSessionUri.parseLocalSessionId(sessionResource);
+    if (restoredLocalId) {
+      const liveSnap = this._chatSessionStore.ocGetLatestExternalSnapshot?.(restoredLocalId);
+      if (liveSnap?.isRemoteStreaming && liveSnap.data) {
+        sessionRef.object?.ocApplyExternalSnapshot?.(liveSnap.data, true);
+      }
+    }
     return sessionRef;
   }
   // There are some cases where this returns a real string. What happens if it doesn't?

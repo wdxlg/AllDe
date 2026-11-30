@@ -107,6 +107,13 @@ var LocalAgentsSessionsController = class extends Disposable {
         this.ocHandleDisposedSessions(removedSessionResources);
       }
     }));
+    if (this.chatService.onDidChangeSharedHistory) {
+      this._register(this.chatService.onDidChangeSharedHistory(() => {
+        if (!this._isDisposed) {
+          void this.refresh(CancellationToken.None);
+        }
+      }));
+    }
   }
   async ocHandleDisposedSessions(resources) {
     // OpenCode sessions-close-1740
