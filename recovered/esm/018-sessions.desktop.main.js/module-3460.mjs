@@ -502,11 +502,11 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
   measureSingleLineWidth(text, isDetail = false) {
     this.ensureContainer();
     const target = isDetail ? this.measureDetailEl : this.measureEl;
-    if (!target) {
-      return Math.min(text.length * 12, ARENA_COLLAPSED_TEXT_MAX);
+    if (!target || !text) {
+      return 0;
     }
     target.textContent = text;
-    const width = Math.ceil(target.getBoundingClientRect().width);
+    const width = Math.ceil(target.getBoundingClientRect().width) + 2;
     target.textContent = "";
     return width;
   }
@@ -955,24 +955,30 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       actionsWidth += 22;
     }
 
+    const hasPct = !!entry.pctEl.textContent;
+    const hasMetaRight = hasPct || primaryActions.length > 0 || showCloseBtn;
+    entry.metaRightEl.style.display = hasMetaRight ? "" : "none";
+    const measuredMetaW = hasMetaRight
+      ? Math.max(Math.ceil(entry.metaRightEl.getBoundingClientRect().width), (hasPct ? 30 : 0) + actionsWidth)
+      : 0;
+
     // Compute exact Arena collapsed & hover-expanded widths
     const maxPillW = this.getMaxAllowedPillWidth();
     const naturalTitleW = this.measureSingleLineWidth(measuredTitleText, false);
     const naturalDetailW = isProgressLayout ? this.measureSingleLineWidth(measuredDetailText, true) : 0;
 
     if (isProgressLayout) {
-      const pctPad = entry.pctEl.textContent ? 38 : 0;
-      const rightReserve = pctPad + (actionsWidth > 0 ? actionsWidth + 6 : 0);
+      const rightReserve = hasMetaRight ? measuredMetaW + 8 : 0;
       const baseTextSlot = ARENA_PROGRESS_TEXT_WIDTH;
       entry.collapsedWidth = Math.min(maxPillW, ARENA_LEFT_TEXT_OFFSET + baseTextSlot + rightReserve + ARENA_RIGHT_PAD);
       const fullNeededTextW = Math.max(baseTextSlot, naturalTitleW, naturalDetailW - rightReserve);
       const idealExpandedW = ARENA_LEFT_TEXT_OFFSET + fullNeededTextW + rightReserve + ARENA_RIGHT_PAD;
       entry.expandedWidth = Math.min(maxPillW, Math.max(entry.collapsedWidth, idealExpandedW));
-      entry.titleOverflows = naturalTitleW > baseTextSlot;
-      entry.detailOverflows = naturalDetailW > (baseTextSlot + rightReserve);
+      entry.titleOverflows = naturalTitleW > baseTextSlot + 2;
+      entry.detailOverflows = naturalDetailW > (baseTextSlot + rightReserve) + 2;
       entry.needsMultilineOnHover = idealExpandedW > maxPillW;
     } else {
-      const rightReserve = actionsWidth > 0 ? actionsWidth + 10 : 0;
+      const rightReserve = hasMetaRight ? measuredMetaW + 8 : 0;
       const collapsedTextCap = hasActions ? Math.max(180, ARENA_COLLAPSED_TEXT_MAX - Math.min(140, rightReserve)) : ARENA_COLLAPSED_TEXT_MAX;
       const collapsedTextW = Math.min(naturalTitleW, collapsedTextCap);
       entry.collapsedWidth = Math.min(
@@ -982,7 +988,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       const actualCollapsedTextSlot = Math.max(40, entry.collapsedWidth - ARENA_LEFT_TEXT_OFFSET - rightReserve - ARENA_RIGHT_PAD);
       const idealExpandedW = ARENA_LEFT_TEXT_OFFSET + naturalTitleW + rightReserve + ARENA_RIGHT_PAD;
       entry.expandedWidth = Math.min(maxPillW, Math.max(entry.collapsedWidth, idealExpandedW));
-      entry.titleOverflows = naturalTitleW > actualCollapsedTextSlot;
+      entry.titleOverflows = naturalTitleW > actualCollapsedTextSlot + 2;
       entry.detailOverflows = false;
       entry.needsMultilineOnHover = idealExpandedW > maxPillW;
     }
