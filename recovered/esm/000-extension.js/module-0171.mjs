@@ -4,6 +4,8 @@
 import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
 import { normalizeOpenAIBaseUrl } from "./module-0172.mjs";
 import { geminiToolSchema, isGeminiStyleTarget, isToolSchemaRejection, restoreGeminiArguments } from "./gemini-schema.mjs";
+import { arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
+import { recordOpenCodeModelUsage, recordOpenCodeRateLimits } from "./provider-insights.mjs";
 import { DEFAULT_REASONING_EFFORTS, REASONING_EFFORTS, THINKING_MODES, codexReasoningEfforts, codexReasoningFallback, genericReasoningPickerValues, resolveGenericReasoningOverride } from "./module-0176.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, DEEPSEEK_REASONING_EFFORTS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl, resolveDeepSeekThinkingEffort } from "./module-0173.mjs";
 import { getOpenCodeModelConfig } from "./module-0161.mjs";
@@ -247,10 +249,29 @@ function parseDiscoveredModels(payload, codex = false) {
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const permittedReasoning = codex ? DEFAULT_REASONING_EFFORTS : REASONING_EFFORTS;
-    const supportedReasoning = Array.isArray(item.supported_reasoning_levels) ? [...new Set(item.supported_reasoning_levels.map((level) => typeof level === "string" ? level : level && typeof level === "object" ? stringValue(level.effort) : "").filter((level) => permittedReasoning.includes(level)))] : [];
-    const defaultReasoningEffort = enumValue(item.default_reasoning_level, permittedReasoning);
+    const rBlock = item.reasoning && typeof item.reasoning === "object" && !Array.isArray(item.reasoning) ? item.reasoning : null;
+    const rawReasoningList = Array.isArray(item.supported_reasoning_levels) ? item.supported_reasoning_levels : Array.isArray(rBlock?.supported_efforts) ? rBlock.supported_efforts : Array.isArray(item.arena_efforts) ? item.arena_efforts : item.capabilities?.effort?.supported === true ? REASONING_EFFORTS.filter((e) => item.capabilities.effort[e]?.supported === true) : [];
+    const supportedReasoning = [...new Set(rawReasoningList.map((level) => typeof level === "string" ? level.trim().toLowerCase() : level && typeof level === "object" ? stringValue(level.effort).toLowerCase() : "").filter((level) => permittedReasoning.includes(level)))];
+    const defaultReasoningEffort = enumValue(item.default_reasoning_level ?? rBlock?.default_effort ?? item.arena_default_effort, permittedReasoning);
     if (defaultReasoningEffort && !supportedReasoning.includes(defaultReasoningEffort)) supportedReasoning.push(defaultReasoningEffort);
-    const inputModalities = Array.isArray(item.input_modalities) ? item.input_modalities.map((modality) => stringValue(modality).toLowerCase()).filter(Boolean) : void 0;
+    const rawModalities = Array.isArray(item.input_modalities) ? item.input_modalities : Array.isArray(item.architecture?.input_modalities) ? item.architecture.input_modalities : Array.isArray(item.modalities?.input) ? item.modalities.input : void 0;
+    const inputModalities = rawModalities ? rawModalities.map((modality) => stringValue(modality).toLowerCase()).filter(Boolean) : void 0;
+    const pricingObj = item.pricing && typeof item.pricing === "object" ? item.pricing : null;
+    let pricing;
+    if (pricingObj) {
+      const perTok = pricingObj.prompt !== void 0 && pricingObj.input === void 0;
+      const inCost = Number(perTok ? Number(pricingObj.prompt) * 1e6 : pricingObj.input);
+      const outCost = Number(perTok ? Number(pricingObj.completion) * 1e6 : pricingObj.output);
+      if (Number.isFinite(inCost) || Number.isFinite(outCost)) {
+        pricing = {
+          inputPerM: Number.isFinite(inCost) ? Math.round(inCost * 10000) / 10000 : void 0,
+          outputPerM: Number.isFinite(outCost) ? Math.round(outCost * 10000) / 10000 : void 0,
+          isFree: (Number.isFinite(inCost) ? inCost === 0 : false) && (Number.isFinite(outCost) ? outCost === 0 : false)
+        };
+      }
+    } else if (/:free$/i.test(id)) {
+      pricing = { inputPerM: 0, outputPerM: 0, isFree: true };
+    }
     const serviceTiers = [];
     let serviceTierMetadataPresent = false;
     if (codex && Array.isArray(item.service_tiers)) {
@@ -280,14 +301,19 @@ function parseDiscoveredModels(payload, codex = false) {
     models.push({
       id,
       name: stringValue(item.display_name) || id,
-      description: stringValue(item.description) || void 0,
+      description: stringValue(item.arena_description) || stringValue(item.description) || void 0,
       contextWindow: optionalInteger(ocDshCapacity(item.context_window, item.max_context_window, item.contextWindow, item.context_length, item.max_input_tokens, item.limit?.context) ?? item.context_window ?? item.max_context_window, 1024, 1e7),
       maxOutputTokens: optionalInteger(ocDshCapacity(item.max_output_tokens, item.maxOutputTokens, item.maxTokens, item.max_tokens, item.limit?.output, item.top_provider?.max_completion_tokens) ?? item.max_output_tokens, 1, OC_NO_UPPER_LIMIT),
       imageInput: inputModalities ? inputModalities.includes("image") : void 0,
       reasoningEfforts: supportedReasoning.length ? supportedReasoning : void 0,
       defaultReasoningEffort,
       serviceTiers: serviceTierMetadataPresent ? serviceTiers : void 0,
-      defaultServiceTier
+      defaultServiceTier,
+      arenaKind: stringValue(item.arena_kind) || void 0,
+      arenaReady: typeof item.arena_ready === "boolean" ? item.arena_ready : void 0,
+      upstreamModel: stringValue(item.upstream_model) || void 0,
+      upstreamProtocol: stringValue(item.upstream_protocol) || void 0,
+      pricing
     });
   }
   return models;
@@ -342,6 +368,7 @@ async function fetchJsonWithRetries(url2, init, token, timeoutMs, retries, label
     const timeout = timeoutMs > 0 && Number.isFinite(timeoutMs) ? setTimeout(() => controller.abort(), timeoutMs) : void 0; // unlimit-2: 0 = no client timeout
     try {
       const response = await fetch(url2, { ...init, signal: controller.signal });
+      recordOpenCodeRateLimits(url2, response.headers);
       const raw = await response.text();
       let payload;
       try {
@@ -561,6 +588,7 @@ async function fetchStreamWithRetries(url2, init, token, timeoutMs, retries, lab
     const timeout = timeoutMs > 0 && Number.isFinite(timeoutMs) ? setTimeout(() => controller.abort(), timeoutMs) : void 0; // unlimit-2: 0 = no client timeout
     try {
       const response = await fetch(url2, { ...init, signal: controller.signal });
+      recordOpenCodeRateLimits(url2, response.headers);
       if (response.ok) return response;
       const raw = await response.text();
       let payload;
@@ -1501,6 +1529,8 @@ function ocApplyManagedModelMeta(config2, meta) {
     next.outputReserveTokens = next.maxOutputTokens;
   }
   if (m.image === false) next.imageInput = false;
+  if (typeof m.official?.arenaKind === "string" && m.official.arenaKind) next.arenaKind = m.official.arenaKind;
+  if (typeof m.official?.upstreamModel === "string" && m.official.upstreamModel) next.upstreamModel = m.official.upstreamModel;
   if (next.codex) return next;
   // OpenCode model-tiers: 额外配置（Fast 等）——开关打开后在模型选择器里和思考强度一起显示
   const extraOptions = m.extras === true ? ocCleanExtraOptions(m.extraOptions, m.defaultExtra) : [];
@@ -2418,21 +2448,33 @@ var OpenCodeLanguageModelProvider = class {
       let apiKey = "";
       try { apiKey = await this.context.secrets.get(`opencode.provider.${p.id}.apiKey`) || ""; } catch {}
       const base = this.configuredRuntimeBase({ baseUrl: p.baseUrl, apiKey, protocol: p.protocol });
+      const rec = recognizeProvider({ baseUrl: p.baseUrl, apiKey, name: p.name, source: p.source, models: p.models });
       const groupName = String(p.name || p.baseUrl).trim();
       const sameBase = String(p.baseUrl).trim().replace(/\/+$/, "") === curBase;
       const metaMap = p.modelMeta && typeof p.modelMeta === "object" ? p.modelMeta : {};
       for (const rawModelId of [...new Set(p.models.map((m) => String(m || "").trim()).filter(Boolean))]) {
         const id = encodedModelId(namespace, rawModelId);
+        const mMeta = metaMap[rawModelId];
+        const mOff = mMeta?.official && typeof mMeta.official === "object" ? mMeta.official : null;
         // OpenCode context-default-dsh: 未在模型设置里填窗口时按 dsh 目录（端点 + 模型 id）取值，查不到用 dsh 回退值；用户填写的值（metaMap）仍优先
-        const config2 = ocApplyManagedModelMeta({ ...base, model: rawModelId, providerKey: namespace, imageInput: true, contextWindow: dshDefaultContextWindow(rawModelId, base.baseUrl), ...ocDshOutputFields(base, rawModelId) }, metaMap[rawModelId]);
+        const config2 = ocApplyManagedModelMeta({ ...base, model: rawModelId, providerKey: namespace, providerName: groupName, arenaKind: mOff?.arenaKind || rec.arenaKind, upstreamModel: mOff?.upstreamModel, imageInput: true, contextWindow: dshDefaultContextWindow(rawModelId, base.baseUrl), ...ocDshOutputFields(base, rawModelId) }, mMeta);
         this.runtimeModels.set(id, config2);
         if (defaultIndex < 0 && sameBase && rawModelId === curModel) defaultIndex = out.length;
+        const tipParts = [`${rawModelId} \xB7 ${groupName}`];
+        if (rec.badge) tipParts.push(rec.badge);
+        if (mOff?.arenaKind) tipParts.push(`来源分类：${arenaCategoryLabel(mOff.arenaKind)}${mOff.arenaReady === false ? "（未就绪）" : ""}`);
+        if (mOff?.upstreamModel && mOff.upstreamModel !== rawModelId) tipParts.push(`上游模型：${mOff.upstreamModel}`);
+        if (mOff?.pricing) {
+          tipParts.push(mOff.pricing.isFree ? "计费：免费模型 ($0)" : `计费：输入 $${mOff.pricing.inputPerM ?? "?"}/M · 输出 $${mOff.pricing.outputPerM ?? "?"}/M`);
+        } else if (/:free$/i.test(rawModelId)) {
+          tipParts.push("计费：免费模型 (:free)");
+        }
         out.push({
           id,
           name: String(metaMap[rawModelId]?.name || "").trim() || rawModelId,
           family: rawModelId,
           version: "configured",
-          tooltip: `${rawModelId} \xB7 ${groupName}`,
+          tooltip: tipParts.join(" | "),
           detail: groupName,
           maxInputTokens: config2.contextWindow,
           maxOutputTokens: config2.maxOutputTokens ?? Math.max(4096, Math.floor(config2.contextWindow / 4)),
@@ -2539,6 +2581,8 @@ var OpenCodeLanguageModelProvider = class {
         ...base,
         model: rawModelId,
         providerKey,
+        arenaKind: discoveredModel.arenaKind,
+        upstreamModel: discoveredModel.upstreamModel,
         // OpenCode context-default-dsh: 发现值 > 用户在配置里填的窗口 > dsh 目录（端点 + 模型 id）> dsh 回退值
         contextWindow: discoveredModel.contextWindow ?? (!base.codex && optionalInteger(configuration?.contextWindow, 1024, 1e7) !== void 0 ? base.contextWindow : dshDefaultContextWindow(rawModelId, base.baseUrl)),
         // OpenCode context-compaction-dsh PART A: Codex 不变；其他见 ocDshOutputFields（用户 > 发现 > dsh 目录 > 32768）
@@ -2547,19 +2591,20 @@ var OpenCodeLanguageModelProvider = class {
         reasoningEfforts,
         serviceTier: serviceTiers?.length ? discoveredModel.defaultServiceTier ?? "default" : void 0,
         serviceTiers,
-        imageInput: true,
+        imageInput: discoveredModel.imageInput !== false,
         description: discoveredModel.description ?? base.description
       };
       this.runtimeModels.set(id, config2);
       const visibleText = (text2) => (text2 ?? "").replace(/(?:https?:\/\/|data:)[^\s<>）)]+/gi, "").replace(/\s*·\s*·/g, " \xB7 ").replace(/^[\s·,;：:-]+|[\s·,;：:-]+$/g, "").trim().slice(0, 160);
       const visibleName = visibleText(discoveredModel.name) || "API \u6A21\u578B";
       const sourceLabel = base.codex ? "Codex" : "API \u6A21\u578B";
+      const priceNote = discoveredModel.pricing ? (discoveredModel.pricing.isFree ? " \xB7 \u514D\u8D39" : ` \xB7 $${discoveredModel.pricing.inputPerM ?? "?"}/$${discoveredModel.pricing.outputPerM ?? "?"}`) : "";
       return {
         id,
         name: visibleName,
         family: rawModelId,
         version: "configured",
-        tooltip: visibleText(discoveredModel.description) || `${visibleText(rawModelId) || "API \u6A21\u578B"} \xB7 ${sourceLabel}`,
+        tooltip: (visibleText(discoveredModel.description) || `${visibleText(rawModelId) || "API \u6A21\u578B"} \xB7 ${sourceLabel}`) + priceNote,
         detail: visibleText(discoveredModel.description) || visibleText(base.description) || sourceLabel,
         maxInputTokens: config2.contextWindow,
         // Generic API providers always carry an explicit output budget from
@@ -2588,6 +2633,46 @@ var OpenCodeLanguageModelProvider = class {
       throw new Error("The selected OpenCode API provider is no longer available. Refresh the provider or select another model.");
     }
     const config2 = resolveRequestConfig(baseConfig, objectValue(options?.modelConfiguration));
+    if (!options?.ocUsageTracked) {
+      const ocStartedAt = Date.now();
+      const ocInEst = Math.max(1, estimatedTokens(messages2));
+      let ocOutChars = 0;
+      const ocCountProgress = new Proxy(progress, {
+        get: (target, prop) => prop === "report" ? (part) => {
+          try {
+            if (part && typeof part.value === "string") ocOutChars += part.value.length;
+            else if (part instanceof vscode16.LanguageModelToolCallPart) ocOutChars += JSON.stringify(part.input ?? {}).length + (part.name?.length || 0);
+          } catch {}
+          return target.report(part);
+        } : typeof target[prop] === "function" ? target[prop].bind(target) : target[prop]
+      });
+      try {
+        const res = await this.provideLanguageModelChatResponse(model, messages2, { ...options, ocUsageTracked: true }, ocCountProgress, token);
+        recordOpenCodeModelUsage({
+          baseUrl: config2.baseUrl,
+          codex: !!config2.codex,
+          model: config2.model,
+          ok: true,
+          latencyMs: Date.now() - ocStartedAt,
+          inputTokens: ocInEst,
+          outputTokens: Math.max(1, Math.ceil(ocOutChars / 3.6))
+        });
+        return res;
+      } catch (err) {
+        if (!token?.isCancellationRequested) {
+          recordOpenCodeModelUsage({
+            baseUrl: config2.baseUrl,
+            codex: !!config2.codex,
+            model: config2.model,
+            ok: false,
+            latencyMs: Date.now() - ocStartedAt,
+            inputTokens: ocInEst,
+            outputTokens: Math.ceil(ocOutChars / 3.6)
+          });
+        }
+        throw err;
+      }
+    }
     if (config2.codex) {
       await this.provideCodexChatResponse(config2, messages2, options, progress, token);
       return;
@@ -2597,7 +2682,7 @@ var OpenCodeLanguageModelProvider = class {
     if (Array.isArray(options?.tools) && options.tools.length && !options.ocGeminiSchemas) {
       const ocGeminiKey = `${config2.providerKey}:${config2.model}`;
       this.ocGeminiSchemaRoutes ??= /* @__PURE__ */ new Set();
-      let ocGemini = this.ocGeminiSchemaRoutes.has(ocGeminiKey) || isGeminiStyleTarget({ model: config2.model, baseUrl: config2.baseUrl, providerName: config2.providerName ?? config2.name ?? config2.label });
+      let ocGemini = this.ocGeminiSchemaRoutes.has(ocGeminiKey) || isGeminiStyleTarget({ model: config2.model, upstreamModel: config2.upstreamModel, arenaKind: config2.arenaKind, baseUrl: config2.baseUrl, providerName: config2.providerName ?? config2.name ?? config2.label });
       if (!ocGemini) {
         let ocReported = false;
         const tracking = new Proxy(progress, { get: (target, prop) => prop === "report" ? (part) => { ocReported = true; return target.report(part); } : typeof target[prop] === "function" ? target[prop].bind(target) : target[prop] });

@@ -354372,6 +354372,10 @@
     {
       "file": "opencode-file-preview.mjs",
       "modulePath": "maintained/workbench/opencode-file-preview.mjs"
+    },
+    {
+      "file": "provider-catalog.mjs",
+      "modulePath": "maintained/shared/provider-catalog.mjs"
     }
   ],
   "publicExports": [

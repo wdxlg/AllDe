@@ -15,6 +15,7 @@ import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders,
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
 import { TOOL_SEARCH_TOOL_NAME, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog } from "./agent-tool-catalog.mjs";
 import { isToolSchemaRejection } from "./gemini-schema.mjs";
+import { extractRateLimitHeaders, recordOpenCodeModelUsage, recordOpenCodeRateLimits } from "./provider-insights.mjs";
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner } from "./oc-verify.mjs";
 import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
 import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
@@ -413,8 +414,10 @@ async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl,
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     input2.signal?.throwIfAborted();
     const timers = new ModelRequestTimeoutController(settings, attempt + 1, input2.signal);
+    const ocStartedAt = Date.now();
     try {
       const response = await fetchImpl(endpoint, { method: "POST", headers, body, signal: timers.signal });
+      recordOpenCodeRateLimits(input2.baseUrl || endpoint, response.headers);
       if (!response.ok) {
         timers.markFirstToken();
         const raw = await readResponseText(response, timers, false);
@@ -425,10 +428,25 @@ async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl,
           payload = void 0;
         }
         const statusError = modelHttpError(response, raw, payload, "Model");
-        if (!retryableHttpStatus(response.status) || statusError.quotaExhausted || statusError.gatewayRetried || attempt >= retries) throw statusError;
+        if (!retryableHttpStatus(response.status) || statusError.quotaExhausted || statusError.gatewayRetried || attempt >= retries) {
+          recordOpenCodeModelUsage({ baseUrl: input2.baseUrl || endpoint, codex: !!input2.codex, model: input2.model, ok: false, latencyMs: Date.now() - ocStartedAt, rateLimits: extractRateLimitHeaders(response.headers) });
+          throw statusError;
+        }
         lastError = statusError;
       } else {
-        return await parseChatCompletionResponse(response, endpoint, timers, onContentDelta, onReasoningDelta);
+        const parsed = await parseChatCompletionResponse(response, endpoint, timers, onContentDelta, onReasoningDelta);
+        recordOpenCodeModelUsage({
+          baseUrl: input2.baseUrl || endpoint,
+          codex: !!input2.codex,
+          model: input2.model,
+          ok: true,
+          latencyMs: Date.now() - ocStartedAt,
+          inputTokens: parsed?.usage?.inputTokens,
+          outputTokens: parsed?.usage?.outputTokens,
+          cachedTokens: parsed?.usage?.cachedInputTokens,
+          rateLimits: extractRateLimitHeaders(response.headers)
+        });
+        return parsed;
       }
     } catch (error2) {
       input2.signal?.throwIfAborted();
@@ -453,8 +471,10 @@ async function requestModelStream(endpoint, headers, body, input2, fetchImpl, pa
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     input2.signal?.throwIfAborted();
     const timers = new ModelRequestTimeoutController(settings, attempt + 1, input2.signal);
+    const ocStartedAt = Date.now();
     try {
       const response = await fetchImpl(endpoint, { method: "POST", headers, body, signal: timers.signal });
+      recordOpenCodeRateLimits(input2.baseUrl || endpoint, response.headers);
       if (!response.ok) {
         timers.markFirstToken();
         const raw = await readResponseText(response, timers, false);
@@ -465,10 +485,25 @@ async function requestModelStream(endpoint, headers, body, input2, fetchImpl, pa
           payload = void 0;
         }
         const statusError = modelHttpError(response, raw, payload, label);
-        if (!retryableHttpStatus(response.status) || statusError.quotaExhausted || statusError.gatewayRetried || attempt >= retries) throw statusError;
+        if (!retryableHttpStatus(response.status) || statusError.quotaExhausted || statusError.gatewayRetried || attempt >= retries) {
+          recordOpenCodeModelUsage({ baseUrl: input2.baseUrl || endpoint, codex: !!input2.codex, model: input2.model, ok: false, latencyMs: Date.now() - ocStartedAt, rateLimits: extractRateLimitHeaders(response.headers) });
+          throw statusError;
+        }
         lastError = statusError;
       } else {
-        return await parseResponse(response, timers);
+        const parsed = await parseResponse(response, timers);
+        recordOpenCodeModelUsage({
+          baseUrl: input2.baseUrl || endpoint,
+          codex: !!input2.codex,
+          model: input2.model,
+          ok: true,
+          latencyMs: Date.now() - ocStartedAt,
+          inputTokens: parsed?.usage?.inputTokens,
+          outputTokens: parsed?.usage?.outputTokens,
+          cachedTokens: parsed?.usage?.cachedInputTokens,
+          rateLimits: extractRateLimitHeaders(response.headers)
+        });
+        return parsed;
       }
     } catch (error2) {
       input2.signal?.throwIfAborted();

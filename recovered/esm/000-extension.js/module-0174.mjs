@@ -2,6 +2,7 @@
 // Artifact: resources/app/extensions/opencode/dist/extension.js
 // Original module marker: extensions/opencode/src/model-defaults.mts
 import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { stripArenaModelPrefix } from "./provider-catalog.mjs";
 
 
 // extensions/opencode/src/model-defaults.mts
@@ -66,7 +67,12 @@ var DSH_CONTEXT_CATALOG = {
   // pi-ai providers/data/mistral.json
   "api.mistral.ai": { 8000: ["open-mistral-7b"], 32000: ["open-mixtral-8x7b"], 32768: ["voxtral-small-2507", "voxtral-small-latest"], 64000: ["open-mixtral-8x22b"], 128000: ["devstral-medium-2507", "devstral-small-2505", "devstral-small-2507", "mistral-nemo", "mistral-small-2506", "open-mistral-nemo", "pixtral-12b", "pixtral-large-latest"], 131072: ["ministral-3b-2512", "ministral-3b-latest", "mistral-large-2411", "mistral-medium-2505"], 256000: ["codestral-2508", "codestral-latest", "labs-devstral-small-2512"], 262144: ["devstral-2512", "devstral-latest", "devstral-medium-latest", "labs-leanstral-1-5-1", "magistral-medium-latest", "ministral-14b-2512", "ministral-8b-2512", "ministral-8b-latest", "mistral-large-2512", "mistral-large-latest", "mistral-medium-2508", "mistral-medium-2604", "mistral-medium-3.5", "mistral-medium-latest", "mistral-small-2603", "mistral-small-latest"], 524288: ["mistral-large-4"], 1048576: ["glm-5-2", "zai-glm-5-2", "zai-glm-5-3"] },
   // pi-ai providers/data/groq.json
-  "api.groq.com": { 131042: ["qwen/qwen3.8-27b"], 131072: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-safeguard-20b", "qwen/qwen3.6-27b"] }
+  "api.groq.com": { 131042: ["qwen/qwen3.8-27b"], 131072: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-safeguard-20b", "qwen/qwen3.6-27b"] },
+  "dashscope.aliyuncs.com": { 131072: ["qwen-max", "qwen-max-latest", "qwen3-235b-a22b", "qwen3-32b", "deepseek-v3", "deepseek-r1"], 1000000: ["qwen-plus", "qwen-plus-latest", "qwen-turbo", "qwen-turbo-latest", "qwen-long", "qwen3-coder-plus", "qwen3.6-plus", "qwen3.7-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.8-max"] },
+  "dashscope-intl.aliyuncs.com": { 131072: ["qwen-max", "qwen-max-latest", "qwen3-235b-a22b", "qwen3-32b"], 1000000: ["qwen-plus", "qwen-plus-latest", "qwen-turbo", "qwen3-coder-plus", "qwen3.6-plus", "qwen3.7-max", "qwen3.8-max"] },
+  "api.siliconflow.cn": { 131072: ["deepseek-ai/DeepSeek-V3", "deepseek-ai/DeepSeek-R1", "Pro/deepseek-ai/DeepSeek-V3", "Pro/deepseek-ai/DeepSeek-R1", "Qwen/Qwen3-235B-A22B", "Qwen/Qwen3-32B", "Qwen/QwQ-32B"], 163840: ["deepseek-ai/DeepSeek-V3.1", "deepseek-ai/DeepSeek-V3.2", "Pro/deepseek-ai/DeepSeek-V3.2"], 262144: ["moonshotai/Kimi-K2-Instruct", "Qwen/Qwen3-Coder-480B-A35B-Instruct"] },
+  "api.siliconflow.com": { 131072: ["deepseek-ai/DeepSeek-V3", "deepseek-ai/DeepSeek-R1", "Qwen/Qwen3-235B-A22B", "Qwen/Qwen3-32B"], 163840: ["deepseek-ai/DeepSeek-V3.1", "deepseek-ai/DeepSeek-V3.2"], 262144: ["moonshotai/Kimi-K2-Instruct", "Qwen/Qwen3-Coder-480B-A35B-Instruct"] },
+  "ark.cn-beijing.volces.com": { 131072: ["deepseek-v3-250324", "deepseek-r1-250528"], 262144: ["doubao-seed-1-6-250615", "doubao-seed-1-6-thinking-250715", "doubao-seed-1-6-flash-250715", "doubao-1-5-pro-256k-250115"] }
 };
 var DSH_CONTEXT_CATALOG_INDEX = /* @__PURE__ */ (() => {
   const index = {};
@@ -77,6 +83,15 @@ var DSH_CONTEXT_CATALOG_INDEX = /* @__PURE__ */ (() => {
   index["api.deepseek.com"] = { "deepseek-flash": DSH_DEEPSEEK_OFFICIAL_CONTEXT_WINDOW, "deepseek-v4-pro": DSH_DEEPSEEK_OFFICIAL_CONTEXT_WINDOW };
   return index;
 })();
+var DSH_CROSS_HOST_CONTEXT = /* @__PURE__ */ (() => {
+  const flat = {};
+  for (const models of Object.values(DSH_CONTEXT_CATALOG_INDEX)) {
+    for (const [id, win] of Object.entries(models)) {
+      if (!(id in flat) || win > flat[id]) flat[id] = win;
+    }
+  }
+  return flat;
+})();
 function dshCatalogHost(baseUrl) {
   try {
     return new URL(String(baseUrl || "").trim()).host.toLowerCase();
@@ -84,11 +99,25 @@ function dshCatalogHost(baseUrl) {
     return "";
   }
 }
+function ocIsRelayOrLocalHost(host) {
+  if (!host) return false;
+  const bare = host.replace(/:\d+$/, "");
+  return bare === "127.0.0.1" || bare === "localhost" || bare === "[::1]" || bare === "openrouter.ai" || bare === "aihubmix.com" || bare === "api.aihubmix.com";
+}
 // 与 dsh 相同：按端点所属提供商 + 模型 id 精确匹配（区分大小写，不做前缀/模糊匹配）；查不到返回 undefined
 function dshCatalogContextWindow(modelId, baseUrl) {
-  const models = DSH_CONTEXT_CATALOG_INDEX[dshCatalogHost(baseUrl)];
+  const host = dshCatalogHost(baseUrl);
+  const bareHost = host.replace(/:\d+$/, "");
+  const models = DSH_CONTEXT_CATALOG_INDEX[host] || DSH_CONTEXT_CATALOG_INDEX[bareHost];
   const id = String(modelId ?? "");
-  return models && Object.prototype.hasOwnProperty.call(models, id) ? models[id] : void 0;
+  if (models && Object.prototype.hasOwnProperty.call(models, id)) return models[id];
+  if (ocIsRelayOrLocalHost(host)) {
+    const stripped = stripArenaModelPrefix(id);
+    const tail = stripped.includes("/") ? stripped.slice(stripped.lastIndexOf("/") + 1) : stripped;
+    if (Object.prototype.hasOwnProperty.call(DSH_CROSS_HOST_CONTEXT, stripped)) return DSH_CROSS_HOST_CONTEXT[stripped];
+    if (Object.prototype.hasOwnProperty.call(DSH_CROSS_HOST_CONTEXT, tail)) return DSH_CROSS_HOST_CONTEXT[tail];
+  }
+  return void 0;
 }
 // 目录查不到时的回退：官方 DeepSeek 端点 1e6，其他 262144
 function dshFallbackContextWindow(baseUrl) {
@@ -121,7 +150,10 @@ var DSH_OUTPUT_CATALOG = {
   "token-plan-cn.xiaomimimo.com": { 131072: ["mimo-v2.5", "mimo-v2.5-pro", "mimo-v2.6-flash", "mimo-v2.6-pro"] },
   "token-plan-sgp.xiaomimimo.com": { 131072: ["mimo-v2.5", "mimo-v2.5-pro", "mimo-v2.6-flash", "mimo-v2.6-pro"] },
   "token-plan.ap-southeast-1.maas.aliyuncs.com": { 16384: ["glm-5"], 32768: ["MiniMax-M2.5"], 65536: ["deepseek-v3.2", "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-plus"], 98304: ["kimi-k2.5"], 128000: ["glm-5.1"], 131072: ["glm-5.2", "glm-5.3", "qwen3.7-max", "qwen3.8-flash", "qwen3.8-max"], 262144: ["kimi-k2.6", "kimi-k2.7-code"], 384000: ["deepseek-v4-flash", "deepseek-v4-flash-0731", "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4.1-flash"] },
-  "token-plan.cn-beijing.maas.aliyuncs.com": { 16384: ["glm-5"], 32768: ["MiniMax-M2.5"], 65536: ["deepseek-v3.2", "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-plus"], 98304: ["kimi-k2.5"], 128000: ["glm-5.1"], 131072: ["glm-5.2", "glm-5.3", "qwen3.7-max", "qwen3.8-flash", "qwen3.8-max"], 262144: ["kimi-k2.6", "kimi-k2.7-code"], 384000: ["deepseek-v4-flash", "deepseek-v4-flash-0731", "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4.1-flash"] }
+  "token-plan.cn-beijing.maas.aliyuncs.com": { 16384: ["glm-5"], 32768: ["MiniMax-M2.5"], 65536: ["deepseek-v3.2", "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-plus"], 98304: ["kimi-k2.5"], 128000: ["glm-5.1"], 131072: ["glm-5.2", "glm-5.3", "qwen3.7-max", "qwen3.8-flash", "qwen3.8-max"], 262144: ["kimi-k2.6", "kimi-k2.7-code"], 384000: ["deepseek-v4-flash", "deepseek-v4-flash-0731", "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4.1-flash"] },
+  "dashscope.aliyuncs.com": { 32768: ["qwen-max", "qwen-max-latest", "qwen-plus", "qwen-plus-latest", "qwen3-235b-a22b", "qwen3-32b"], 65536: ["qwen3-coder-plus", "qwen3.6-plus", "qwen3.7-plus", "deepseek-v3", "deepseek-r1"], 131072: ["qwen3.7-max", "qwen3.8-flash", "qwen3.8-max"] },
+  "api.siliconflow.cn": { 32768: ["deepseek-ai/DeepSeek-V3", "deepseek-ai/DeepSeek-R1", "Pro/deepseek-ai/DeepSeek-V3", "Pro/deepseek-ai/DeepSeek-R1", "Qwen/Qwen3-235B-A22B", "Qwen/QwQ-32B"], 65536: ["deepseek-ai/DeepSeek-V3.1", "deepseek-ai/DeepSeek-V3.2", "Pro/deepseek-ai/DeepSeek-V3.2", "Qwen/Qwen3-Coder-480B-A35B-Instruct"] },
+  "ark.cn-beijing.volces.com": { 32768: ["deepseek-v3-250324", "deepseek-r1-250528", "doubao-seed-1-6-250615", "doubao-seed-1-6-thinking-250715", "doubao-seed-1-6-flash-250715"] }
 };
 var DSH_OUTPUT_CATALOG_INDEX = /* @__PURE__ */ (() => {
   const index = {};
@@ -131,11 +163,29 @@ var DSH_OUTPUT_CATALOG_INDEX = /* @__PURE__ */ (() => {
   }
   return index;
 })();
+var DSH_CROSS_HOST_OUTPUT = /* @__PURE__ */ (() => {
+  const flat = {};
+  for (const models of Object.values(DSH_OUTPUT_CATALOG_INDEX)) {
+    for (const [id, lim] of Object.entries(models)) {
+      if (!(id in flat) || lim > flat[id]) flat[id] = lim;
+    }
+  }
+  return flat;
+})();
 // 按端点主机 + 模型 id 精确匹配；查不到返回 undefined
 function dshCatalogMaxOutputTokens(modelId, baseUrl) {
-  const models = DSH_OUTPUT_CATALOG_INDEX[dshCatalogHost(baseUrl)];
+  const host = dshCatalogHost(baseUrl);
+  const bareHost = host.replace(/:\d+$/, "");
+  const models = DSH_OUTPUT_CATALOG_INDEX[host] || DSH_OUTPUT_CATALOG_INDEX[bareHost];
   const id = String(modelId ?? "");
-  return models && Object.prototype.hasOwnProperty.call(models, id) ? models[id] : void 0;
+  if (models && Object.prototype.hasOwnProperty.call(models, id)) return models[id];
+  if (ocIsRelayOrLocalHost(host)) {
+    const stripped = stripArenaModelPrefix(id);
+    const tail = stripped.includes("/") ? stripped.slice(stripped.lastIndexOf("/") + 1) : stripped;
+    if (Object.prototype.hasOwnProperty.call(DSH_CROSS_HOST_OUTPUT, stripped)) return DSH_CROSS_HOST_OUTPUT[stripped];
+    if (Object.prototype.hasOwnProperty.call(DSH_CROSS_HOST_OUTPUT, tail)) return DSH_CROSS_HOST_OUTPUT[tail];
+  }
+  return void 0;
 }
 // 未填写、未发现时的输出上限：官方 DeepSeek 256000；其他 dsh 目录 ?? 32768
 function dshDefaultMaxOutputTokens(modelId, baseUrl) {

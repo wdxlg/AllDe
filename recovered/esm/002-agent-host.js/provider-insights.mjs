@@ -1,0 +1,1267 @@
+// OpenCode provider-insights-20261130:
+// 1. 识别并直连官方/兼容接口查询剩余余额、赠送免费额度、代金券与套餐配额（DeepSeek / 硅基流动 / OpenRouter / Kimi / NewAPI·OneAPI / Codex）
+// 2. 深度适配 Arena 模型助手：自动发现运行端口与版本、只读聚合账号池剩余额度/免费积分（WorkBuddy / Qoder / 灵犀 / 豆包 / 官方反代 / 反重力 / 调用方预算）及 14 天 gateway-stats 图表
+// 3. OpenCode 本地调用账本与 HTTP 速率限制响应头（x-ratelimit-* / anthropic-ratelimit-*）实时采集
+
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import crypto from "node:crypto";
+import {
+  OC_ARENA_CATEGORY_META,
+  OC_QUICK_PROVIDER_PRESETS,
+  arenaCategoryLabel,
+  arenaScopeBaseKind,
+  parseUrlParts,
+  recognizeProvider
+} from "./provider-catalog.mjs";
+
+const QUOTA_CACHE = new Map();
+const QUOTA_TTL_MS = 60 * 1000;
+const ARENA_CACHE = { at: 0, data: null, pending: null };
+const ARENA_TTL_MS = 12 * 1000;
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function localDayKey(ts = Date.now()) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function localHourKey(ts = Date.now()) {
+  const d = new Date(ts);
+  return `${localDayKey(ts)}T${pad2(d.getHours())}`;
+}
+
+function lastNDaysKeys(days = 14, now = Date.now()) {
+  const out = [];
+  const base = new Date(now);
+  base.setHours(12, 0, 0, 0);
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(base.getTime() - i * 86400 * 1000);
+    out.push(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`);
+  }
+  return out;
+}
+
+function last24HoursKeys(now = Date.now()) {
+  const out = [];
+  const base = new Date(now);
+  base.setMinutes(0, 0, 0);
+  for (let i = 23; i >= 0; i--) {
+    const d = new Date(base.getTime() - i * 3600 * 1000);
+    out.push({ key: `${localDayKey(d.getTime())}T${pad2(d.getHours())}`, label: `${pad2(d.getHours())}:00` });
+  }
+  return out;
+}
+
+function usageLedgerFilePath() {
+  const portable = String(process.env.VSCODE_PORTABLE || "").trim();
+  if (portable) {
+    return path.join(portable, "opencode-usage", "provider-usage-v1.json");
+  }
+  const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), ".opencode");
+  return path.join(localApp, "OpenCode", "usage", "provider-usage-v1.json");
+}
+
+function urlSignature(baseUrl) {
+  const p = parseUrlParts(baseUrl);
+  if (!p) return String(baseUrl || "").trim().toLowerCase().replace(/\/+$/, "");
+  return `${p.hostname}:${p.port}${p.pathname.replace(/\/v1$/i, "")}`;
+}
+
+let ledgerMem = null;
+let ledgerLoadedAt = 0;
+let saveTimer = null;
+
+function emptyLedger() {
+  return { version: 1, updatedAt: 0, providers: {}, byUrl: {} };
+}
+
+function loadUsageLedger(forceDisk = false) {
+  if (!forceDisk && ledgerMem && Date.now() - ledgerLoadedAt < 5000) return ledgerMem;
+  const file = usageLedgerFilePath();
+  try {
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (parsed && typeof parsed === "object" && parsed.version === 1) {
+        ledgerMem = {
+          version: 1,
+          updatedAt: Number(parsed.updatedAt) || 0,
+          providers: parsed.providers && typeof parsed.providers === "object" ? parsed.providers : {},
+          byUrl: parsed.byUrl && typeof parsed.byUrl === "object" ? parsed.byUrl : {}
+        };
+        ledgerLoadedAt = Date.now();
+        return ledgerMem;
+      }
+    }
+  } catch {
+  }
+  if (!ledgerMem) ledgerMem = emptyLedger();
+  ledgerLoadedAt = Date.now();
+  return ledgerMem;
+}
+
+function flushUsageLedgerSync() {
+  if (!ledgerMem) return;
+  const file = usageLedgerFilePath();
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(ledgerMem), "utf8");
+    fs.renameSync(tmp, file);
+  } catch {
+    try {
+      fs.writeFileSync(file, JSON.stringify(ledgerMem), "utf8");
+    } catch {
+    }
+  }
+}
+
+function scheduleSaveLedger() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    flushUsageLedgerSync();
+  }, 800);
+  saveTimer.unref?.();
+}
+
+function pruneBucket(bucket) {
+  if (!bucket || typeof bucket !== "object") return;
+  const keepDays = new Set(lastNDaysKeys(30));
+  for (const k of Object.keys(bucket.daily || {})) {
+    if (!keepDays.has(k)) delete bucket.daily[k];
+  }
+  const keepHours = new Set(last24HoursKeys().map((h) => h.key));
+  for (const k of Object.keys(bucket.hourly || {})) {
+    if (!keepHours.has(k)) delete bucket.hourly[k];
+  }
+  const modelEntries = Object.entries(bucket.models || {});
+  if (modelEntries.length > 40) {
+    modelEntries.sort((a, b) => (b[1]?.tokens || 0) - (a[1]?.tokens || 0) || (b[1]?.requests || 0) - (a[1]?.requests || 0));
+    bucket.models = Object.fromEntries(modelEntries.slice(0, 40));
+  }
+}
+
+function parseHeaderInt(headers, names) {
+  if (!headers || typeof headers.get !== "function") return void 0;
+  for (const name of names) {
+    const raw = headers.get(name);
+    if (raw === null || raw === void 0 || raw === "") continue;
+    const n = Number(String(raw).trim());
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return void 0;
+}
+
+function parseHeaderStr(headers, names) {
+  if (!headers || typeof headers.get !== "function") return void 0;
+  for (const name of names) {
+    const raw = headers.get(name);
+    if (typeof raw === "string" && raw.trim()) return raw.trim().slice(0, 64);
+  }
+  return void 0;
+}
+
+function extractRateLimitHeaders(headers) {
+  if (!headers || typeof headers.get !== "function") return null;
+  const reqLimit = parseHeaderInt(headers, [
+    "x-ratelimit-limit-requests",
+    "anthropic-ratelimit-requests-limit",
+    "x-ratelimit-limit-requests-day",
+    "ratelimit-limit"
+  ]);
+  const reqRemaining = parseHeaderInt(headers, [
+    "x-ratelimit-remaining-requests",
+    "anthropic-ratelimit-requests-remaining",
+    "x-ratelimit-remaining-requests-day",
+    "ratelimit-remaining"
+  ]);
+  const reqReset = parseHeaderStr(headers, [
+    "x-ratelimit-reset-requests",
+    "anthropic-ratelimit-requests-reset",
+    "ratelimit-reset"
+  ]);
+  const tokLimit = parseHeaderInt(headers, [
+    "x-ratelimit-limit-tokens",
+    "anthropic-ratelimit-tokens-limit",
+    "x-ratelimit-limit-tokens-minute"
+  ]);
+  const tokRemaining = parseHeaderInt(headers, [
+    "x-ratelimit-remaining-tokens",
+    "anthropic-ratelimit-tokens-remaining",
+    "x-ratelimit-remaining-tokens-minute"
+  ]);
+  const tokReset = parseHeaderStr(headers, [
+    "x-ratelimit-reset-tokens",
+    "anthropic-ratelimit-tokens-reset"
+  ]);
+  if (reqLimit === void 0 && reqRemaining === void 0 && tokLimit === void 0 && tokRemaining === void 0) {
+    return null;
+  }
+  return {
+    at: Date.now(),
+    reqLimit,
+    reqRemaining,
+    reqReset,
+    tokLimit,
+    tokRemaining,
+    tokReset
+  };
+}
+
+function recordOpenCodeModelUsage(event = {}) {
+  try {
+    const ledger = loadUsageLedger(false);
+    const sig = urlSignature(event.baseUrl || (event.codex ? "https://chatgpt.com/backend-api/codex" : ""));
+    if (!sig) return;
+    const bucket = ledger.byUrl[sig] ??= {
+      baseUrl: String(event.baseUrl || "").slice(0, 240),
+      requests: 0,
+      errors: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      totalLatencyMs: 0,
+      latencySamples: 0,
+      lastAt: 0,
+      rateLimits: null,
+      daily: {},
+      hourly: {},
+      models: {}
+    };
+    const now = Date.now();
+    const dKey = localDayKey(now);
+    const hKey = localHourKey(now);
+    const inTok = Math.max(0, Math.floor(Number(event.inputTokens) || 0));
+    const outTok = Math.max(0, Math.floor(Number(event.outputTokens) || 0));
+    const cacheTok = Math.max(0, Math.floor(Number(event.cachedTokens) || 0));
+    const totalTok = inTok + outTok + cacheTok;
+    const isErr = event.ok === false;
+
+    bucket.requests += 1;
+    if (isErr) bucket.errors += 1;
+    bucket.inputTokens += inTok;
+    bucket.outputTokens += outTok;
+    bucket.cachedTokens += cacheTok;
+    if (Number(event.latencyMs) > 0) {
+      bucket.totalLatencyMs += Math.round(Number(event.latencyMs));
+      bucket.latencySamples += 1;
+    }
+    bucket.lastAt = now;
+    if (event.rateLimits && typeof event.rateLimits === "object") {
+      bucket.rateLimits = { ...bucket.rateLimits, ...event.rateLimits, at: now };
+    }
+
+    const day = bucket.daily[dKey] ??= { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+    day.requests += 1;
+    if (isErr) day.errors += 1;
+    day.inputTokens += inTok;
+    day.outputTokens += outTok;
+    day.cachedTokens += cacheTok;
+
+    const hr = bucket.hourly[hKey] ??= { requests: 0, tokens: 0 };
+    hr.requests += 1;
+    hr.tokens += totalTok;
+
+    const modelName = String(event.model || "").trim().slice(0, 120);
+    if (modelName) {
+      const m = bucket.models[modelName] ??= { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, tokens: 0, lastAt: 0 };
+      m.requests += 1;
+      if (isErr) m.errors += 1;
+      m.inputTokens += inTok;
+      m.outputTokens += outTok;
+      m.cachedTokens += cacheTok;
+      m.tokens += totalTok;
+      m.lastAt = now;
+    }
+
+    pruneBucket(bucket);
+    ledger.updatedAt = now;
+    scheduleSaveLedger();
+  } catch {
+  }
+}
+
+function recordOpenCodeRateLimits(baseUrl, headers) {
+  try {
+    const rl = extractRateLimitHeaders(headers);
+    if (!rl) return;
+    const ledger = loadUsageLedger(false);
+    const sig = urlSignature(baseUrl);
+    if (!sig) return;
+    const bucket = ledger.byUrl[sig] ??= {
+      baseUrl: String(baseUrl || "").slice(0, 240),
+      requests: 0,
+      errors: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      totalLatencyMs: 0,
+      latencySamples: 0,
+      lastAt: Date.now(),
+      rateLimits: null,
+      daily: {},
+      hourly: {},
+      models: {}
+    };
+    bucket.rateLimits = rl;
+    ledger.updatedAt = Date.now();
+    scheduleSaveLedger();
+  } catch {
+  }
+}
+
+function buildUsageViewForSignature(baseUrl) {
+  const ledger = loadUsageLedger(true);
+  const sig = urlSignature(baseUrl);
+  const b = sig ? ledger.byUrl[sig] : null;
+  const days = lastNDaysKeys(14);
+  const hours = last24HoursKeys();
+  const daily = days.map((date) => {
+    const row = b?.daily?.[date];
+    return {
+      date,
+      requests: row?.requests || 0,
+      errors: row?.errors || 0,
+      inputTokens: row?.inputTokens || 0,
+      outputTokens: row?.outputTokens || 0,
+      cachedTokens: row?.cachedTokens || 0,
+      totalTokens: (row?.inputTokens || 0) + (row?.outputTokens || 0) + (row?.cachedTokens || 0)
+    };
+  });
+  const hourly = hours.map(({ key, label }) => ({
+    hour: label,
+    requests: b?.hourly?.[key]?.requests || 0,
+    tokens: b?.hourly?.[key]?.tokens || 0
+  }));
+  const topModels = Object.entries(b?.models || {})
+    .map(([model, v]) => ({
+      model,
+      requests: v.requests || 0,
+      errors: v.errors || 0,
+      inputTokens: v.inputTokens || 0,
+      outputTokens: v.outputTokens || 0,
+      cachedTokens: v.cachedTokens || 0,
+      tokens: v.tokens || ((v.inputTokens || 0) + (v.outputTokens || 0) + (v.cachedTokens || 0))
+    }))
+    .sort((x, y) => y.tokens - x.tokens || y.requests - x.requests)
+    .slice(0, 8);
+  const todayRow = daily[daily.length - 1] || { requests: 0, totalTokens: 0, errors: 0 };
+  const sum7 = daily.slice(-7).reduce((acc, r) => ({
+    requests: acc.requests + r.requests,
+    tokens: acc.tokens + r.totalTokens,
+    errors: acc.errors + r.errors,
+    cachedTokens: acc.cachedTokens + r.cachedTokens,
+    inputTokens: acc.inputTokens + r.inputTokens,
+    outputTokens: acc.outputTokens + r.outputTokens
+  }), { requests: 0, tokens: 0, errors: 0, cachedTokens: 0, inputTokens: 0, outputTokens: 0 });
+  return {
+    totalRequests: b?.requests || 0,
+    totalErrors: b?.errors || 0,
+    totalTokens: (b?.inputTokens || 0) + (b?.outputTokens || 0) + (b?.cachedTokens || 0),
+    inputTokens: b?.inputTokens || 0,
+    outputTokens: b?.outputTokens || 0,
+    cachedTokens: b?.cachedTokens || 0,
+    avgLatencyMs: b?.latencySamples > 0 ? Math.round(b.totalLatencyMs / b.latencySamples) : 0,
+    todayRequests: todayRow.requests,
+    todayTokens: todayRow.totalTokens,
+    week: sum7,
+    rateLimits: b?.rateLimits || null,
+    daily,
+    hourly,
+    topModels,
+    lastAt: b?.lastAt || 0
+  };
+}
+
+function safeReadJson(file) {
+  try {
+    if (!fs.existsSync(file)) return null;
+    const raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function locateArenaDataRoot() {
+  const la = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  const ptr = path.join(la, "Arena模型助手-配置", "data-root.txt");
+  try {
+    if (!fs.existsSync(ptr)) return "";
+    const root = fs.readFileSync(ptr, "utf8").replace(/^\uFEFF/, "").trim();
+    return root && fs.existsSync(root) ? root : "";
+  } catch {
+    return "";
+  }
+}
+
+function arenaThirdPartyDir(dataRoot) {
+  if (!dataRoot) return "";
+  for (const sub of [path.join(dataRoot, "数据", "第三方"), path.join(dataRoot, "第三方")]) {
+    if (fs.existsSync(sub)) return sub;
+  }
+  return "";
+}
+
+function parseArenaQuotaCacheMap(obj, label) {
+  if (!obj || typeof obj !== "object") return null;
+  const entries = Array.isArray(obj) ? obj : Object.values(obj);
+  if (!entries.length) return null;
+  let remain = 0, used = 0, total = 0, accounts = 0, healthy = 0, updatedAt = 0;
+  for (const item of entries) {
+    if (!item || typeof item !== "object") continue;
+    const r = Number(item.remain ?? item.remaining ?? item.balance ?? item.credit_balance);
+    const u = Number(item.used ?? item.usage ?? 0);
+    const s = Number(item.size ?? item.total ?? item.limit ?? item.credit_total);
+    if (!Number.isFinite(r) && !Number.isFinite(s)) continue;
+    accounts += 1;
+    const remVal = Number.isFinite(r) ? Math.max(0, r) : 0;
+    const totVal = Number.isFinite(s) && s > 0 ? s : (remVal + (Number.isFinite(u) ? Math.max(0, u) : 0));
+    const useVal = Number.isFinite(u) && u >= 0 ? u : Math.max(0, totVal - remVal);
+    remain += remVal;
+    used += useVal;
+    total += totVal;
+    if (remVal > 0 && !item.error) healthy += 1;
+    const ts = Number(item.updatedAt || item.updated_at || 0);
+    if (ts > updatedAt) updatedAt = ts;
+  }
+  if (!accounts) return null;
+  return {
+    id: label.toLowerCase(),
+    label,
+    unit: "额度",
+    isFreePool: true,
+    remain: Math.round(remain * 100) / 100,
+    used: Math.round(used * 100) / 100,
+    total: Math.round(total * 100) / 100,
+    ratio: total > 0 ? Math.max(0, Math.min(1, remain / total)) : null,
+    accounts,
+    healthyAccounts: healthy,
+    updatedAt: updatedAt > 1e11 ? updatedAt : updatedAt > 0 ? updatedAt * 1000 : 0
+  };
+}
+
+function readArenaAccountPools(tpDir) {
+  const pools = [];
+  if (!tpDir) return pools;
+
+  const wb = parseArenaQuotaCacheMap(safeReadJson(path.join(tpDir, "workbuddy", "quota-cache.json")), "WorkBuddy");
+  if (wb) {
+    wb.kind = "workbuddy";
+    wb.badge = `${wb.healthyAccounts}/${wb.accounts} 号可用`;
+    pools.push(wb);
+  }
+
+  const qd = parseArenaQuotaCacheMap(safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json")), "Qoder");
+  if (qd) {
+    qd.kind = "qoder";
+    qd.badge = `${qd.healthyAccounts}/${qd.accounts} 号可用`;
+    pools.push(qd);
+  }
+
+  const lxJson = safeReadJson(path.join(tpDir, "lingxi", "accounts.json"));
+  const lxAccounts = Array.isArray(lxJson?.accounts) ? lxJson.accounts : Array.isArray(lxJson) ? lxJson : [];
+  if (lxAccounts.length) {
+    let remain = 0, total = 0, enabled = 0, calls = 0, success = 0, nearestExpire = "";
+    for (const acc of lxAccounts) {
+      if (!acc || typeof acc !== "object") continue;
+      if (acc.enabled !== false) enabled += 1;
+      const bal = Number(acc.credit_balance ?? 0);
+      const tot = Number(acc.credit_total ?? bal);
+      if (Number.isFinite(bal)) remain += Math.max(0, bal);
+      if (Number.isFinite(tot)) total += Math.max(0, tot);
+      calls += Number(acc.calls || 0);
+      success += Number(acc.success || 0);
+      if (typeof acc.credit_expire === "string" && acc.credit_expire && (!nearestExpire || acc.credit_expire < nearestExpire)) {
+        nearestExpire = acc.credit_expire;
+      }
+    }
+    pools.push({
+      id: "lingxi",
+      kind: "lingxi",
+      label: "灵犀免费积分",
+      unit: "积分",
+      isFreePool: true,
+      remain: Math.round(remain * 100) / 100,
+      used: Math.max(0, Math.round((total - remain) * 100) / 100),
+      total: Math.round(total * 100) / 100,
+      ratio: total > 0 ? Math.max(0, Math.min(1, remain / total)) : null,
+      accounts: lxAccounts.length,
+      healthyAccounts: enabled,
+      badge: `${enabled}/${lxAccounts.length} 启用${nearestExpire ? ` · 有效至 ${nearestExpire.slice(0, 10)}` : ""}`,
+      calls,
+      success
+    });
+  }
+
+  const dbJson = safeReadJson(path.join(tpDir, "doubao", "accounts.json"));
+  const dbAccounts = Array.isArray(dbJson) ? dbJson : Array.isArray(dbJson?.accounts) ? dbJson.accounts : [];
+  if (dbAccounts.length) {
+    const now = Date.now();
+    let enabled = 0, ready = 0, cooling = 0;
+    for (const a of dbAccounts) {
+      if (!a || typeof a !== "object") continue;
+      if (a.Enabled === false || a.enabled === false) continue;
+      enabled += 1;
+      const lim = a.LimitedUntil || a.QuotaUntil || "";
+      const limTs = lim ? Date.parse(String(lim)) : 0;
+      if (limTs && Number.isFinite(limTs) && limTs > now) cooling += 1;
+      else ready += 1;
+    }
+    pools.push({
+      id: "doubao",
+      kind: "doubao",
+      label: "豆包账号池",
+      unit: "账号",
+      isFreePool: true,
+      remain: ready,
+      used: cooling,
+      total: enabled || dbAccounts.length,
+      ratio: (enabled || dbAccounts.length) > 0 ? ready / (enabled || dbAccounts.length) : null,
+      accounts: dbAccounts.length,
+      healthyAccounts: ready,
+      badge: `${ready} 就绪${cooling ? ` · ${cooling} 冷却中` : ""}`
+    });
+  }
+
+  const offVer = safeReadJson(path.join(tpDir, "official", "verified_models.json"));
+  const offRl = safeReadJson(path.join(tpDir, "official", "rate-limit.json"));
+  if (offVer && typeof offVer === "object") {
+    const count = Number(offVer.count) || (Array.isArray(offVer.models) ? offVer.models.length : 0);
+    let cooling = 0;
+    if (offRl && typeof offRl === "object") {
+      const now = Date.now();
+      for (const v of Object.values(offRl)) {
+        const until = typeof v === "number" ? v : Number(v?.until || v?.resetAt || 0);
+        if (until > now) cooling += 1;
+      }
+    }
+    if (count > 0) {
+      pools.push({
+        id: "official",
+        kind: "official",
+        label: "Arena 官方反代",
+        unit: "已验模型",
+        isFreePool: true,
+        remain: Math.max(0, count - cooling),
+        used: cooling,
+        total: count,
+        ratio: count > 0 ? Math.max(0, (count - cooling) / count) : null,
+        accounts: count,
+        healthyAccounts: Math.max(0, count - cooling),
+        badge: `${count} 个已验证模型${cooling ? ` · ${cooling} 冷却` : ""}`
+      });
+    }
+  }
+
+  const agSync = safeReadJson(path.join(tpDir, "antigravity", "data", "synced_models.json"));
+  const agList = Array.isArray(agSync) ? agSync : Array.isArray(agSync?.models) ? agSync.models : [];
+  if (agList.length) {
+    pools.push({
+      id: "antigravity",
+      kind: "antigravity",
+      label: "反重力账号池",
+      unit: "同步模型",
+      isFreePool: true,
+      remain: agList.length,
+      used: 0,
+      total: agList.length,
+      ratio: 1,
+      accounts: agList.length,
+      healthyAccounts: agList.length,
+      badge: `${agList.length} 个模型已同步`
+    });
+  }
+
+  return pools;
+}
+
+function readArenaGatewayStats(tpDir) {
+  const days = lastNDaysKeys(14);
+  const hours = last24HoursKeys();
+  const dailyMap = new Map(days.map((d) => [d, { date: d, requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalTokens: 0, costUsd: 0, byScope: {} }]));
+  const hourMap = new Map(hours.map((h) => [h.key, { hour: h.label, requests: 0, tokens: 0, byScope: {} }]));
+  const scopes = {};
+  const models = {};
+  const callerUsage = {};
+  let totalRequests = 0, totalErrors = 0, totalInput = 0, totalOutput = 0, totalCached = 0, totalCostUsd = 0, ttfbSum = 0, ttfbN = 0;
+
+  if (!tpDir) {
+    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], callerUsage };
+  }
+
+  const statsDir = path.join(tpDir, "gateway-stats");
+  if (!fs.existsSync(statsDir)) {
+    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], callerUsage };
+  }
+
+  const now = Date.now();
+  const todayStr = days[days.length - 1];
+  const weekSet = new Set(days.slice(-7));
+  const monthPrefix = todayStr.slice(0, 7);
+
+  let files = [];
+  try {
+    files = fs.readdirSync(statsDir).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/i.test(f)).sort().slice(-31);
+  } catch {
+    files = [];
+  }
+
+  for (const fn of files) {
+    const dayDate = fn.slice(0, 10);
+    const in14 = dailyMap.has(dayDate);
+    const inMonth = dayDate.startsWith(monthPrefix);
+    if (!in14 && !inMonth) continue;
+    const fp = path.join(statsDir, fn);
+    let raw = "";
+    try {
+      const st = fs.statSync(fp);
+      if (st.size > 12 * 1024 * 1024) {
+        const fd = fs.openSync(fp, "r");
+        try {
+          const len = 8 * 1024 * 1024;
+          const buf = Buffer.alloc(len);
+          fs.readSync(fd, buf, 0, len, st.size - len);
+          raw = buf.toString("utf8");
+          const nl = raw.indexOf("\n");
+          if (nl >= 0) raw = raw.slice(nl + 1);
+        } finally {
+          fs.closeSync(fd);
+        }
+      } else {
+        raw = fs.readFileSync(fp, "utf8");
+      }
+    } catch {
+      continue;
+    }
+
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line || line[0] !== "{") continue;
+      let rec;
+      try {
+        rec = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const inTok = Math.max(0, Number(rec.inputTokens) || 0);
+      const outTok = Math.max(0, Number(rec.outputTokens) || 0);
+      const cacheTok = Math.max(0, Number(rec.cachedTokens) || 0);
+      const tok = inTok + outTok;
+      const cost = Math.max(0, Number(rec.costUsd) || 0);
+      const status = Number(rec.status) || 0;
+      const isErr = (status >= 400 || !!rec.error);
+      const scope = arenaScopeBaseKind(rec.scope || rec.mode || "all") || "all";
+      const callerId = typeof rec.callerId === "string" && rec.callerId ? rec.callerId : "";
+
+      if (callerId) {
+        const cu = callerUsage[callerId] ??= { daily: 0, weekly: 0, monthly: 0, requests: 0 };
+        if (dayDate === todayStr) cu.daily += tok;
+        if (weekSet.has(dayDate)) cu.weekly += tok;
+        if (inMonth) cu.monthly += tok;
+        cu.requests += 1;
+      }
+
+      if (!in14) continue;
+      totalRequests += 1;
+      if (isErr) totalErrors += 1;
+      totalInput += inTok;
+      totalOutput += outTok;
+      totalCached += cacheTok;
+      totalCostUsd += cost;
+      if (Number(rec.ttfbMs) > 0) {
+        ttfbSum += Number(rec.ttfbMs);
+        ttfbN += 1;
+      }
+
+      const dRow = dailyMap.get(dayDate);
+      if (dRow) {
+        dRow.requests += 1;
+        if (isErr) dRow.errors += 1;
+        dRow.inputTokens += inTok;
+        dRow.outputTokens += outTok;
+        dRow.cachedTokens += cacheTok;
+        dRow.totalTokens += tok;
+        dRow.costUsd += cost;
+        const sb = dRow.byScope[scope] ??= { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalTokens: 0, costUsd: 0 };
+        sb.requests += 1;
+        if (isErr) sb.errors += 1;
+        sb.inputTokens += inTok;
+        sb.outputTokens += outTok;
+        sb.cachedTokens += cacheTok;
+        sb.totalTokens += tok;
+        sb.costUsd += cost;
+      }
+
+      if (rec.time) {
+        const ts = Date.parse(String(rec.time));
+        if (Number.isFinite(ts) && now - ts <= 25 * 3600 * 1000) {
+          const hk = localHourKey(ts);
+          const hRow = hourMap.get(hk);
+          if (hRow) {
+            hRow.requests += 1;
+            hRow.tokens += tok;
+            const sh = hRow.byScope[scope] ??= { requests: 0, tokens: 0 };
+            sh.requests += 1;
+            sh.tokens += tok;
+          }
+        }
+      }
+
+      const sc = scopes[scope] ??= { scope, label: arenaCategoryLabel(scope), requests: 0, errors: 0, tokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, costUsd: 0 };
+      sc.requests += 1;
+      if (isErr) sc.errors += 1;
+      sc.tokens += tok;
+      sc.inputTokens += inTok;
+      sc.outputTokens += outTok;
+      sc.cachedTokens += cacheTok;
+      sc.costUsd += cost;
+
+      const modName = String(rec.model || rec.requestedModel || "").trim();
+      if (modName) {
+        const mc = models[modName] ??= { model: modName, scope, requests: 0, errors: 0, tokens: 0, cachedTokens: 0, costUsd: 0, ttfbSum: 0, ttfbN: 0 };
+        mc.requests += 1;
+        if (isErr) mc.errors += 1;
+        mc.tokens += tok;
+        mc.cachedTokens += cacheTok;
+        mc.costUsd += cost;
+        if (Number(rec.ttfbMs) > 0) {
+          mc.ttfbSum += Number(rec.ttfbMs);
+          mc.ttfbN += 1;
+        }
+      }
+    }
+  }
+
+  const dailyList = [...dailyMap.values()].map((d) => ({ ...d, costUsd: Math.round(d.costUsd * 10000) / 10000 }));
+  const scopeList = Object.values(scopes).sort((a, b) => b.tokens - a.tokens || b.requests - a.requests);
+  const modelList = Object.values(models)
+    .map((m) => ({
+      model: m.model,
+      scope: m.scope,
+      requests: m.requests,
+      errors: m.errors,
+      tokens: m.tokens,
+      cachedTokens: m.cachedTokens,
+      costUsd: Math.round(m.costUsd * 10000) / 10000,
+      avgTtfbMs: m.ttfbN > 0 ? Math.round(m.ttfbSum / m.ttfbN) : 0
+    }))
+    .sort((a, b) => b.tokens - a.tokens || b.requests - a.requests)
+    .slice(0, 12);
+
+  return {
+    totalRequests,
+    totalErrors,
+    totalTokens: totalInput + totalOutput,
+    inputTokens: totalInput,
+    outputTokens: totalOutput,
+    cachedTokens: totalCached,
+    totalCostUsd: Math.round(totalCostUsd * 10000) / 10000,
+    avgTtfbMs: ttfbN > 0 ? Math.round(ttfbSum / ttfbN) : 0,
+    daily: dailyList,
+    hourly: [...hourMap.values()],
+    scopes: scopeList,
+    topModels: modelList,
+    callerUsage
+  };
+}
+
+function resolveArenaCallerBudget(tpDir, apiKey, callerUsageMap) {
+  const key = String(apiKey || "").trim();
+  if (!tpDir || !key.toLowerCase().startsWith("sk-arena-u-")) return null;
+  const gw = safeReadJson(path.join(tpDir, "gateway.json"));
+  const callers = Array.isArray(gw?.CallerKeys) ? gw.CallerKeys : Array.isArray(gw?.callerKeys) ? gw.callerKeys : [];
+  if (!callers.length) return null;
+  const hash = crypto.createHash("sha256").update(Buffer.from(key, "utf8")).digest("hex").toLowerCase();
+  const hit = callers.find((c) => String(c?.KeyHash || c?.keyHash || "").toLowerCase() === hash);
+  if (!hit) return null;
+  const id = String(hit.Id || hit.id || "");
+  const usage = callerUsageMap?.[id] || { daily: 0, weekly: 0, monthly: 0, requests: 0 };
+  return {
+    id,
+    name: String(hit.Name || hit.name || "调用方密钥"),
+    scope: String(hit.Scope || hit.scope || "all"),
+    scopeLabel: arenaCategoryLabel(hit.Scope || hit.scope || "all"),
+    disabled: !!(hit.Disabled ?? hit.disabled),
+    dailyLimit: Number(hit.DailyTokens ?? hit.dailyTokens) || 0,
+    weeklyLimit: Number(hit.WeeklyTokens ?? hit.weeklyTokens) || 0,
+    monthlyLimit: Number(hit.MonthlyTokens ?? hit.monthlyTokens) || 0,
+    dailyUsed: usage.daily || 0,
+    weeklyUsed: usage.weekly || 0,
+    monthlyUsed: usage.monthly || 0
+  };
+}
+
+async function fetchArenaOverview(forceRefresh = false) {
+  if (!forceRefresh && ARENA_CACHE.data && Date.now() - ARENA_CACHE.at < ARENA_TTL_MS) {
+    return ARENA_CACHE.data;
+  }
+  if (ARENA_CACHE.pending && !forceRefresh) return ARENA_CACHE.pending;
+  ARENA_CACHE.pending = (async () => {
+    const dataRoot = locateArenaDataRoot();
+    const tpDir = arenaThirdPartyDir(dataRoot);
+    const gApi = tpDir ? safeReadJson(path.join(tpDir, "global-api.json")) : null;
+    const candidatePorts = [...new Set([gApi?.port, gApi?.webLanPort, 18426].map((p) => Number(p) || 0).filter((p) => p > 0 && p < 65536))];
+    let online = false, livePort = gApi?.port || 18426, version = "";
+    for (const p of candidatePorts) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${p}/health`, { signal: AbortSignal.timeout(1500) });
+        if (res.ok) {
+          const j = await res.json().catch(() => null);
+          if (j?.service === "arena-companion-global-api" || j?.ok === true) {
+            online = true;
+            livePort = p;
+            version = String(j?.version || "");
+            break;
+          }
+        }
+      } catch {
+      }
+    }
+    const pools = readArenaAccountPools(tpDir);
+    const gateway = readArenaGatewayStats(tpDir);
+    const today = gateway.daily[gateway.daily.length - 1] || { requests: 0, totalTokens: 0, costUsd: 0, errors: 0 };
+    const result = {
+      installed: !!(dataRoot || online),
+      online,
+      port: livePort,
+      configuredPorts: candidatePorts,
+      baseUrl: `http://127.0.0.1:${livePort}/v1`,
+      version,
+      pools,
+      today: {
+        requests: today.requests || 0,
+        tokens: today.totalTokens || 0,
+        costUsd: Math.round((today.costUsd || 0) * 10000) / 10000,
+        errors: today.errors || 0
+      },
+      gateway: {
+        totalRequests: gateway.totalRequests,
+        totalErrors: gateway.totalErrors,
+        totalTokens: gateway.totalTokens,
+        inputTokens: gateway.inputTokens,
+        outputTokens: gateway.outputTokens,
+        cachedTokens: gateway.cachedTokens,
+        totalCostUsd: gateway.totalCostUsd,
+        avgTtfbMs: gateway.avgTtfbMs,
+        daily: gateway.daily.map(({ byScope: _bs, ...rest }) => rest),
+        hourly: gateway.hourly.map(({ byScope: _bh, ...rest }) => rest),
+        scopes: gateway.scopes,
+        topModels: gateway.topModels
+      },
+      _rawDaily: gateway.daily,
+      _rawHourly: gateway.hourly,
+      _callerUsage: gateway.callerUsage,
+      _tpDir: tpDir,
+      fetchedAt: Date.now()
+    };
+    ARENA_CACHE.data = result;
+    ARENA_CACHE.at = Date.now();
+    ARENA_CACHE.pending = null;
+    return result;
+  })();
+  return ARENA_CACHE.pending;
+}
+
+function toFiniteNum(v) {
+  if (v === null || v === void 0 || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+async function fetchDeepSeekBalance(apiKey) {
+  if (!apiKey) return { supported: true, ok: false, error: "未配置 API Key" };
+  const res = await fetch("https://api.deepseek.com/user/balance", {
+    headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!res.ok) return { supported: true, ok: false, error: `HTTP ${res.status}` };
+  const j = await res.json().catch(() => null);
+  const infos = Array.isArray(j?.balance_infos) ? j.balance_infos : [];
+  if (!infos.length) return { supported: true, ok: false, error: "未返回余额明细" };
+  const parsed = infos.map((b) => ({
+    currency: String(b?.currency || "CNY").toUpperCase(),
+    total: toFiniteNum(b?.total_balance) ?? 0,
+    free: toFiniteNum(b?.granted_balance) ?? 0,
+    paid: toFiniteNum(b?.topped_up_balance) ?? 0
+  }));
+  const primary = parsed.find((b) => b.total > 0) || parsed.find((b) => b.currency === "CNY") || parsed[0];
+  const sym = primary.currency === "USD" ? "$" : "¥";
+  return {
+    supported: true,
+    ok: true,
+    source: "DeepSeek 官方 /user/balance",
+    available: j?.is_available !== false && primary.total > 0,
+    currency: primary.currency,
+    symbol: sym,
+    remaining: primary.total,
+    freeRemaining: primary.free,
+    paidRemaining: primary.paid,
+    currencies: parsed,
+    fetchedAt: Date.now()
+  };
+}
+
+async function fetchSiliconFlowBalance(baseUrl, apiKey) {
+  if (!apiKey) return { supported: true, ok: false, error: "未配置 API Key" };
+  const p = parseUrlParts(baseUrl);
+  const origin = p ? p.origin : "https://api.siliconflow.cn";
+  const res = await fetch(`${origin}/v1/user/info`, {
+    headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!res.ok) return { supported: true, ok: false, error: `HTTP ${res.status}` };
+  const j = await res.json().catch(() => null);
+  const d = j?.data;
+  if (!d || typeof d !== "object") return { supported: true, ok: false, error: "未返回账户信息" };
+  const free = toFiniteNum(d.balance) ?? 0;
+  const paid = toFiniteNum(d.chargeBalance) ?? 0;
+  const total = toFiniteNum(d.totalBalance) ?? (free + paid);
+  return {
+    supported: true,
+    ok: true,
+    source: "硅基流动 /v1/user/info",
+    available: d.status !== "blocked" && total >= 0,
+    currency: "CNY",
+    symbol: "¥",
+    remaining: total,
+    freeRemaining: free,
+    paidRemaining: paid,
+    accountName: String(d.name || d.email || ""),
+    fetchedAt: Date.now()
+  };
+}
+
+async function fetchMoonshotBalance(baseUrl, apiKey) {
+  if (!apiKey) return { supported: true, ok: false, error: "未配置 API Key" };
+  const p = parseUrlParts(baseUrl);
+  const origin = p ? p.origin : "https://api.moonshot.cn";
+  const urls = [`${origin}/v1/users/me/balance`];
+  if (p?.hostname === "api.kimi.com") urls.push("https://api.moonshot.cn/v1/users/me/balance");
+  let lastStatus = 0;
+  for (const u of urls) {
+    try {
+      const res = await fetch(u, {
+        headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(8000)
+      });
+      lastStatus = res.status;
+      if (!res.ok) continue;
+      const j = await res.json().catch(() => null);
+      const d = j?.data;
+      if (!d || typeof d !== "object") continue;
+      const total = toFiniteNum(d.available_balance);
+      const voucher = toFiniteNum(d.voucher_balance) ?? 0;
+      const cash = toFiniteNum(d.cash_balance) ?? (total !== null ? Math.max(0, total - voucher) : 0);
+      if (total === null) continue;
+      const isUsd = p?.hostname === "api.moonshot.ai";
+      return {
+        supported: true,
+        ok: true,
+        source: "Kimi 官方 /v1/users/me/balance",
+        available: total > 0,
+        currency: isUsd ? "USD" : "CNY",
+        symbol: isUsd ? "$" : "¥",
+        remaining: total,
+        freeRemaining: Math.max(0, voucher),
+        paidRemaining: Math.max(0, cash),
+        fetchedAt: Date.now()
+      };
+    } catch {
+    }
+  }
+  return { supported: true, ok: false, error: lastStatus ? `HTTP ${lastStatus}` : "余额接口不可达" };
+}
+
+async function fetchOpenRouterBalance(apiKey) {
+  if (!apiKey) return { supported: true, ok: false, error: "未配置 API Key" };
+  const headers = { Accept: "application/json", Authorization: `Bearer ${apiKey}` };
+  const [keyRes, credRes] = await Promise.all([
+    fetch("https://openrouter.ai/api/v1/key", { headers, signal: AbortSignal.timeout(8000) }).catch(() => null),
+    fetch("https://openrouter.ai/api/v1/credits", { headers, signal: AbortSignal.timeout(8000) }).catch(() => null)
+  ]);
+  const keyJson = keyRes?.ok ? await keyRes.json().catch(() => null) : null;
+  const credJson = credRes?.ok ? await credRes.json().catch(() => null) : null;
+  const kd = keyJson?.data;
+  const cd = credJson?.data;
+  if (!kd && !cd) {
+    return { supported: true, ok: false, error: `HTTP ${keyRes?.status || credRes?.status || "请求失败"}` };
+  }
+  const totalCredits = toFiniteNum(cd?.total_credits);
+  const totalUsage = toFiniteNum(cd?.total_usage) ?? toFiniteNum(kd?.usage) ?? 0;
+  const keyLimit = toFiniteNum(kd?.limit);
+  const keyLimitRem = toFiniteNum(kd?.limit_remaining);
+  const creditsRem = totalCredits !== null ? Math.max(0, totalCredits - totalUsage) : null;
+  const remaining = creditsRem !== null ? (keyLimitRem !== null ? Math.min(creditsRem, keyLimitRem) : creditsRem) : keyLimitRem;
+  const total = totalCredits !== null ? totalCredits : keyLimit;
+  const isFreeTier = kd?.is_free_tier === true;
+  return {
+    supported: true,
+    ok: true,
+    source: "OpenRouter /api/v1/key & /credits",
+    available: remaining === null ? true : remaining > 0 || isFreeTier,
+    currency: "USD",
+    symbol: "$",
+    remaining: remaining !== null ? Math.round(remaining * 10000) / 10000 : null,
+    total: total !== null ? Math.round(total * 10000) / 10000 : null,
+    used: Math.round(totalUsage * 10000) / 10000,
+    isFreeTier,
+    freeQuotaLabel: isFreeTier ? "Free Tier 免费账户层" : "Paid 已充值账户层",
+    usageDaily: toFiniteNum(kd?.usage_daily),
+    usageWeekly: toFiniteNum(kd?.usage_weekly),
+    usageMonthly: toFiniteNum(kd?.usage_monthly),
+    keyLimit,
+    keyLimitRemaining: keyLimitRem,
+    fetchedAt: Date.now()
+  };
+}
+
+async function fetchCompatibleRelayBilling(baseUrl, apiKey) {
+  if (!apiKey) return { supported: false, ok: false, error: "未配置密钥" };
+  const p = parseUrlParts(baseUrl);
+  if (!p) return { supported: false, ok: false };
+  const headers = { Accept: "application/json", Authorization: `Bearer ${apiKey}` };
+  try {
+    const subRes = await fetch(`${p.origin}/v1/dashboard/billing/subscription`, { headers, signal: AbortSignal.timeout(5000) });
+    if (subRes.ok) {
+      const sub = await subRes.json().catch(() => null);
+      const limit = toFiniteNum(sub?.hard_limit_usd ?? sub?.system_hard_limit_usd ?? sub?.soft_limit_usd);
+      if (limit !== null && limit > 0) {
+        const end = new Date();
+        const start = new Date(end.getTime() - 90 * 86400 * 1000);
+        const fmt = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+        let used = 0;
+        try {
+          const uRes = await fetch(`${p.origin}/v1/dashboard/billing/usage?start_date=${fmt(start)}&end_date=${fmt(new Date(end.getTime() + 86400 * 1000))}`, { headers, signal: AbortSignal.timeout(5000) });
+          if (uRes.ok) {
+            const uj = await uRes.json().catch(() => null);
+            if (toFiniteNum(uj?.total_usage) !== null) used = Number(uj.total_usage) / 100;
+          }
+        } catch {
+        }
+        const rem = Math.max(0, limit - used);
+        return {
+          supported: true,
+          ok: true,
+          source: `${p.hostname} /v1/dashboard/billing`,
+          available: rem > 0,
+          currency: "USD",
+          symbol: "$",
+          remaining: Math.round(rem * 1000) / 1000,
+          total: Math.round(limit * 1000) / 1000,
+          used: Math.round(used * 1000) / 1000,
+          unlimited: limit >= 1e8,
+          fetchedAt: Date.now()
+        };
+      }
+    }
+  } catch {
+  }
+  try {
+    const tokRes = await fetch(`${p.origin}/api/usage/token/`, { headers, signal: AbortSignal.timeout(4500) });
+    if (tokRes.ok) {
+      const tj = await tokRes.json().catch(() => null);
+      const d = tj?.data || tj;
+      const availRaw = toFiniteNum(d?.total_available);
+      const usedRaw = toFiniteNum(d?.total_used);
+      const grantRaw = toFiniteNum(d?.total_granted);
+      if (availRaw !== null || grantRaw !== null) {
+        const scale = (grantRaw || availRaw || 0) > 100000 ? 500000 : 1;
+        const rem = availRaw !== null ? availRaw / scale : 0;
+        const used = usedRaw !== null ? usedRaw / scale : 0;
+        const tot = grantRaw !== null ? grantRaw / scale : (rem + used);
+        return {
+          supported: true,
+          ok: true,
+          source: `${p.hostname} /api/usage/token`,
+          available: d?.unlimited_quota === true || rem > 0,
+          currency: "USD",
+          symbol: "$",
+          remaining: Math.round(rem * 1000) / 1000,
+          total: Math.round(tot * 1000) / 1000,
+          used: Math.round(used * 1000) / 1000,
+          unlimited: d?.unlimited_quota === true,
+          fetchedAt: Date.now()
+        };
+      }
+    }
+  } catch {
+  }
+  return { supported: false, ok: false };
+}
+
+async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
+  const ov = arenaOverview || await fetchArenaOverview(false);
+  const p = parseUrlParts(provider.baseUrl);
+  let online = ov.online;
+  let version = ov.version;
+  if (p && p.explicitPort && p.explicitPort !== ov.port) {
+    try {
+      const hr = await fetch(`${p.origin}/health`, { signal: AbortSignal.timeout(1500) });
+      if (hr.ok) {
+        const hj = await hr.json().catch(() => null);
+        if (hj?.service === "arena-companion-global-api" || hj?.ok === true) {
+          online = true;
+          version = String(hj?.version || version);
+        }
+      }
+    } catch {
+    }
+  }
+  const rec = recognizeProvider({
+    baseUrl: provider.baseUrl,
+    apiKey,
+    name: provider.name,
+    models: provider.models,
+    arenaPorts: ov.configuredPorts,
+    arenaConfirmed: true
+  });
+  const baseKind = rec.arenaBaseKind || "all";
+  const scopedPool = baseKind && baseKind !== "all" ? ov.pools.find((x) => x.kind === baseKind) : null;
+  const callerBudget = resolveArenaCallerBudget(ov._tpDir, apiKey, ov._callerUsage);
+
+  let scopedGateway = null;
+  if (baseKind && baseKind !== "all" && baseKind !== "caller" && Array.isArray(ov._rawDaily)) {
+    const daily = ov._rawDaily.map((d) => {
+      const s = d.byScope?.[baseKind];
+      return {
+        date: d.date,
+        requests: s?.requests || 0,
+        errors: s?.errors || 0,
+        inputTokens: s?.inputTokens || 0,
+        outputTokens: s?.outputTokens || 0,
+        cachedTokens: s?.cachedTokens || 0,
+        totalTokens: s?.totalTokens || 0,
+        costUsd: Math.round((s?.costUsd || 0) * 10000) / 10000
+      };
+    });
+    const sum = ov.gateway.scopes.find((s) => s.scope === baseKind);
+    scopedGateway = {
+      scope: baseKind,
+      label: arenaCategoryLabel(rec.arenaKind),
+      requests: sum?.requests || 0,
+      errors: sum?.errors || 0,
+      tokens: sum?.tokens || 0,
+      costUsd: Math.round((sum?.costUsd || 0) * 10000) / 10000,
+      daily
+    };
+  }
+
+  return {
+    supported: true,
+    ok: true,
+    mode: "arena",
+    source: `Arena 模型助手${version ? " " + version : ""}`,
+    online,
+    port: p?.explicitPort || ov.port,
+    version,
+    arenaKind: rec.arenaKind,
+    arenaKindLabel: rec.arenaKindLabel,
+    scopedPool: scopedPool || null,
+    pools: ov.pools,
+    callerBudget,
+    scopedGateway,
+    today: ov.today,
+    fetchedAt: Date.now()
+  };
+}
+
+async function fetchProviderQuota(provider, apiKey, options = {}) {
+  const arenaOv = options.arenaOverview || await fetchArenaOverview(false);
+  const rec = recognizeProvider({
+    baseUrl: provider?.baseUrl,
+    apiKey,
+    name: provider?.name,
+    source: provider?.source,
+    models: provider?.models,
+    arenaPorts: arenaOv.configuredPorts
+  });
+  const cacheKey = `${provider?.id || provider?.baseUrl || ""}|${rec.id}|${String(apiKey || "").slice(-8)}`;
+  if (!options.force && QUOTA_CACHE.has(cacheKey)) {
+    const hit = QUOTA_CACHE.get(cacheKey);
+    if (Date.now() - hit.at < QUOTA_TTL_MS) return { recognition: rec, quota: hit.quota };
+  }
+
+  let quota = null;
+  if (rec.isArena) {
+    quota = await fetchArenaProviderQuota(provider, apiKey, arenaOv);
+  } else if (options.allowNetwork !== false) {
+    try {
+      if (rec.quotaMode === "deepseek") {
+        quota = await fetchDeepSeekBalance(apiKey);
+      } else if (rec.quotaMode === "siliconflow") {
+        quota = await fetchSiliconFlowBalance(provider.baseUrl, apiKey);
+      } else if (rec.quotaMode === "moonshot") {
+        quota = await fetchMoonshotBalance(provider.baseUrl, apiKey);
+      } else if (rec.quotaMode === "openrouter") {
+        quota = await fetchOpenRouterBalance(apiKey);
+      } else if (rec.quotaMode === "openai-billing" && (rec.id === "aihubmix" || options.probeRelay === true)) {
+        quota = await fetchCompatibleRelayBilling(provider.baseUrl, apiKey);
+      }
+    } catch (err) {
+      quota = { supported: true, ok: false, error: String(err?.message || err).slice(0, 120) };
+    }
+  }
+
+  if (quota) {
+    QUOTA_CACHE.set(cacheKey, { at: Date.now(), quota });
+  }
+  return { recognition: rec, quota };
+}
+
+function getCachedProviderInsight(provider, apiKey, arenaOverview) {
+  const rec = recognizeProvider({
+    baseUrl: provider?.baseUrl,
+    apiKey,
+    name: provider?.name,
+    source: provider?.source,
+    models: provider?.models,
+    arenaPorts: arenaOverview?.configuredPorts
+  });
+  const cacheKey = `${provider?.id || provider?.baseUrl || ""}|${rec.id}|${String(apiKey || "").slice(-8)}`;
+  const hit = QUOTA_CACHE.get(cacheKey);
+  const usage = buildUsageViewForSignature(provider?.baseUrl);
+  return {
+    recognition: rec,
+    quota: hit ? hit.quota : null,
+    usage
+  };
+}
+
+function sanitizeArenaOverviewForUi(ov) {
+  if (!ov || typeof ov !== "object") return null;
+  const { _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, ...clean } = ov;
+  return clean;
+}
+
+function clearOpenCodeUsageLedger(baseUrl) {
+  const ledger = loadUsageLedger(true);
+  if (baseUrl) {
+    const sig = urlSignature(baseUrl);
+    if (sig && ledger.byUrl[sig]) delete ledger.byUrl[sig];
+  } else {
+    ledger.byUrl = {};
+    ledger.providers = {};
+  }
+  ledger.updatedAt = Date.now();
+  flushUsageLedgerSync();
+}
+
+export {
+  OC_ARENA_CATEGORY_META,
+  OC_QUICK_PROVIDER_PRESETS,
+  extractRateLimitHeaders,
+  recordOpenCodeModelUsage,
+  recordOpenCodeRateLimits,
+  buildUsageViewForSignature,
+  fetchArenaOverview,
+  sanitizeArenaOverviewForUi,
+  fetchProviderQuota,
+  getCachedProviderInsight,
+  clearOpenCodeUsageLedger,
+  recognizeProvider
+};

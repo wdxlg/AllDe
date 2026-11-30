@@ -9270,6 +9270,18 @@
     {
       "file": "collab-chat-parity.mjs",
       "modulePath": "maintained/shared/collab-chat-parity.mjs"
+    },
+    {
+      "file": "provider-catalog.mjs",
+      "modulePath": "maintained/shared/provider-catalog.mjs"
+    },
+    {
+      "file": "provider-insights.mjs",
+      "modulePath": "maintained/shared/provider-insights.mjs"
+    },
+    {
+      "file": "provider-insights-ui.mjs",
+      "modulePath": "maintained/shared/provider-insights-ui.mjs"
     }
   ],
   "publicExports": [],

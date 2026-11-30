@@ -42,6 +42,7 @@ import { IChatEntitlementService } from "./module-0954.mjs";
 import { IEditorProgressService } from "./module-0446.mjs";
 import { IContextKeyService } from "./module-0089.mjs";
 import { INotificationService } from "./module-0336.mjs";
+import { OC_QUICK_PROVIDER_PRESETS, deriveSmartProviderName, recognizeProvider } from "./provider-catalog.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/chatManagement/chatModelsWidget.ts
@@ -615,21 +616,8 @@ var CapabilitiesColumnRenderer = class _CapabilitiesColumnRenderer extends Model
   }
 };
 
-function deriveProviderNameFromUrl(endpoint) {
-  let host;
-  try {
-    host = new URL(endpoint).hostname.replace(/^www\./i, "");
-  } catch {
-    return void 0;
-  }
-  const segments = host.split(".");
-  if (segments.every((segment) => /^\d+$/.test(segment))) {
-    return host;
-  }
-  if (segments.length >= 2) {
-    return segments[segments.length - 2];
-  }
-  return host;
+function deriveProviderNameFromUrl(endpoint, apiKey) {
+  return deriveSmartProviderName(endpoint, apiKey);
 }
 
 function createProviderGroupActions(viewModel, vendor, groupName, languageModelsService, dialogService, onEditProvider) {
@@ -999,6 +987,20 @@ var ChatModelsWidget = class extends Disposable {
     this.updateProviderFormHeader();
     const description = append(header2, $89("div.models-provider-configuration-description"));
     description.textContent = localizeModels("models.apiConnectionDescription", "Enter an endpoint URL and API key. Test verifies the connection; Add API creates a new provider group. Use a group's gear menu to edit, rename or delete it.");
+    const presetBar = append(this.providerConfigurationContainer, $89("div.models-provider-configuration-actions"));
+    for (const preset of OC_QUICK_PROVIDER_PRESETS.slice(0, 8)) {
+      const pBtn = this._register(new Button(presetBar, { ...defaultButtonStyles, secondary: true }));
+      pBtn.label = preset.name;
+      pBtn.element.title = `${preset.baseUrl} — ${preset.hint || ""}`;
+      this._register(pBtn.onDidClick(() => {
+        const liveArenaUrl = this._ocArenaLiveBaseUrl && preset.id === "arena-companion" ? this._ocArenaLiveBaseUrl : preset.baseUrl;
+        this.endpointInput.value = liveArenaUrl;
+        this.protocolSelect.value = preset.protocol || "openai-chat-completions";
+        this.setProviderStatus(`${preset.name}: ${preset.hint || liveArenaUrl}`, "normal");
+        this.apiKeyInput.focus();
+      }));
+    }
+    this.providerInsightsSummaryElement = append(this.providerConfigurationContainer, $89("div.models-provider-configuration-description"));
     const fields = append(this.providerConfigurationContainer, $89(".models-provider-configuration-fields"));
     const endpointField = append(fields, $89(".models-provider-configuration-field"));
     const endpointLabel = append(endpointField, $89("label.models-provider-configuration-label"));
@@ -1018,6 +1020,7 @@ var ChatModelsWidget = class extends Disposable {
     for (const [value2, label3] of [
       ["openai-chat-completions", localizeModels("models.protocolChat", "Chat Completions")],
       ["openai-responses", localizeModels("models.protocolResponses", "Responses")],
+      ["anthropic-messages", localizeModels("models.protocolAnthropic", "Anthropic Messages")],
       ["auto", localizeModels("models.protocolAuto", "Auto (default): Responses, then Chat on unsupported route")]
     ]) {
       const option2 = append(this.protocolSelect, $89("option"));
@@ -1036,15 +1039,72 @@ var ChatModelsWidget = class extends Disposable {
     this.apiKeyInput.setAriaLabel(localizeModels("models.apiKeyAriaLabel", "API key"));
     this.apiKeyInput.inputElement.type = "password";
     this.apiKeyInput.inputElement.autocomplete = "off";
+    const updateSmartRecognition = () => {
+      const ep = this.endpointInput.value.trim();
+      const ak = this.apiKeyInput.value.trim();
+      if (!ep && !ak) return;
+      const rec = recognizeProvider({ baseUrl: ep, apiKey: ak });
+      if (rec.id !== "unknown" && rec.id !== "compatible-relay") {
+        if (!this.editingGroupName && rec.recommendedProtocol && this.protocolSelect.value === "auto") {
+          this.protocolSelect.value = rec.recommendedProtocol;
+        }
+        const note = [rec.badge, rec.quotaLabel, rec.freeQuotaNote].filter(Boolean).join(" · ");
+        if (note) this.setProviderStatus(`已识别 ${rec.label} — ${note}`, "normal");
+      }
+    };
+    this._register(this.endpointInput.onDidChange(() => updateSmartRecognition()));
+    this._register(this.apiKeyInput.onDidChange(() => updateSmartRecognition()));
     const footer = append(this.providerConfigurationContainer, $89(".models-provider-configuration-footer"));
     this.providerStatusElement = append(footer, $89("div.models-provider-configuration-status"));
     const actions = append(footer, $89(".models-provider-configuration-actions"));
+    this.openQuotaChartsButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
+    this.openQuotaChartsButton.label = `$(${Codicon.graph.id}) 额度与用量图表`;
+    this.openQuotaChartsButton.element.title = "打开提供商管理中心：查看实时余额、赠送免费额度、Arena 模型助手号池与 14 天趋势图";
+    this._register(this.openQuotaChartsButton.onDidClick(() => {
+      void this.commandService.executeCommand("opencode.manageProviders");
+    }));
+    this.refreshQuotasButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
+    this.refreshQuotasButton.label = `$(${Codicon.sync.id}) 查余额/配额`;
+    this._register(this.refreshQuotasButton.onDidClick(() => {
+      void this.loadOpenCodeInsightsSummary(true);
+    }));
     this.testProviderButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
     this.testProviderButton.label = `$(${Codicon.debugStart.id}) ${localizeModels("models.testProvider", "Test")}`;
     this._register(this.testProviderButton.onDidClick(() => this.testProviderConnection()));
     this.addProviderButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
     this.addProviderButton.label = `$(${Codicon.add.id}) ${localizeModels("models.addApiProvider", "Add API")}`;
     this._register(this.addProviderButton.onDidClick(() => this.addOpenCodeProvider()));
+    void this.loadOpenCodeInsightsSummary(false);
+  }
+  async loadOpenCodeInsightsSummary(force = false) {
+    if (!this.providerInsightsSummaryElement) return;
+    try {
+      if (force) this.providerInsightsSummaryElement.textContent = "正在查询各提供商余额、赠送免费额度与 Arena 模型助手状态…";
+      const summary = await this.commandService.executeCommand("opencode.providers.insightsSummary", !!force);
+      if (!summary || typeof summary !== "object") return;
+      const segments = [];
+      if (summary.arena?.installed) {
+        if (summary.arena.baseUrl) this._ocArenaLiveBaseUrl = summary.arena.baseUrl;
+        const poolTxt = Array.isArray(summary.arena.pools) && summary.arena.pools.length
+          ? summary.arena.pools.slice(0, 3).map((pl) => `${pl.label} ${pl.remain}/${pl.total}`).join(" · ")
+          : "";
+        segments.push(`Arena 模型助手: ${summary.arena.online ? `在线(:${summary.arena.port})` : "未运行"}${poolTxt ? ` [${poolTxt}]` : ""}`);
+      }
+      for (const p of Array.isArray(summary.providers) ? summary.providers : []) {
+        const q = p?.quota;
+        if (q?.ok && q.mode !== "arena" && q.remaining !== null && q.remaining !== void 0) {
+          const sym = q.symbol || "¥";
+          const freePart = Number(q.freeRemaining) > 0 ? ` (含免费 ${sym}${Number(q.freeRemaining).toFixed(2)})` : q.isFreeTier ? " (Free Tier)" : "";
+          segments.push(`${p.name}: ${sym}${Number(q.remaining).toFixed(2)}${freePart}`);
+        } else if (p?.rateLimits?.reqRemaining !== void 0 && p?.rateLimits?.reqLimit) {
+          segments.push(`${p.name}: 余量 ${p.rateLimits.reqRemaining}/${p.rateLimits.reqLimit} 次`);
+        } else if (p?.todayRequests > 0) {
+          segments.push(`${p.name}: 今日 ${p.todayRequests} 次`);
+        }
+      }
+      this.providerInsightsSummaryElement.textContent = segments.length ? `实时额度与用量 — ${segments.join("  |  ")}` : "";
+    } catch {
+    }
   }
   createCodexAccountConfiguration() {
     const header2 = append(this.providerConfigurationContainer, $89(".models-provider-configuration-header"));
@@ -1626,7 +1686,7 @@ var ChatModelsWidget = class extends Disposable {
     }
     let name = this.editingGroupName;
     if (!name) {
-      const baseName = deriveProviderNameFromUrl(endpoint);
+      const baseName = deriveProviderNameFromUrl(endpoint, apiKey);
       if (!baseName) {
         this.endpointInput.focus();
         this.setProviderStatus(localizeModels("models.unableToDeriveProviderName", "Could not derive a provider name from the endpoint URL."), "error");
@@ -1663,6 +1723,7 @@ var ChatModelsWidget = class extends Disposable {
       this.editingGroupName = void 0;
       this.updateProviderFormHeader();
       this.setProviderStatus(localizeModels("models.providerAddedWithCount", "Added {0}. {1} models loaded.", name, models.length), "success");
+      void this.loadOpenCodeInsightsSummary(true);
     } catch (error) {
       const message = getErrorMessage(error);
       this.setProviderStatus(message, "error");

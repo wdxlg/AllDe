@@ -248,11 +248,11 @@ function restoreGeminiArguments(schema, args) {
 }
 // 目标是否 Gemini 系：模型名含 gemini/gemma/antigravity/反重力（反重力 的 Claude 也走 Gemini 请求格式），或 Google 官方主机
 function isGeminiStyleTarget(target = {}) {
-  const text = [target.model, target.providerName, target.provider].filter((item) => typeof item === "string").join(" ").toLowerCase();
+  const text = [target.model, target.upstreamModel, target.arenaKind, target.providerName, target.provider].filter((item) => typeof item === "string").join(" ").toLowerCase();
   if (/gemini|gemma|antigravity|\u53cd\u91cd\u529b/.test(text)) return true;
   try {
     const host = new URL(String(target.baseUrl ?? "")).hostname.toLowerCase();
-    return /(^|\.)generativelanguage\.googleapis\.com$|(^|\.)aiplatform\.googleapis\.com$|(^|\.)cloudcode-pa\.googleapis\.com$|antigravity/.test(host);
+    return /(^|\.)generativelanguage\.googleapis\.com$|(^|\.)aiplatform\.googleapis\.com$|(^|\.)cloudcode-pa\.googleapis\.com$|vertexai|antigravity/.test(host);
   } catch {
     return false;
   }

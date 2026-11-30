@@ -4,6 +4,9 @@
 import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
 // OpenCode context-default-dsh: 提供商编辑器里“未填窗口按多少计算”的提示与运行时用同一份 dsh 目录
 import { DSH_CONTEXT_CATALOG_JSON, DSH_OUTPUT_CATALOG_JSON } from "./module-0174.mjs";
+import { OC_QUICK_PROVIDER_PRESETS, arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
+import { clearOpenCodeUsageLedger, fetchArenaOverview, fetchProviderQuota, getCachedProviderInsight, sanitizeArenaOverviewForUi } from "./provider-insights.mjs";
+import { OC_INSIGHTS_CSS, OC_INSIGHTS_JS } from "./provider-insights-ui.mjs";
 import { listAiSkills, setAiSkillsEnabled, setAiSkillEnabled, createAiSkill, importAiSkillFolder, deleteAiSkill, listAiPlugins, readAiPluginState, pluginsDirectory, setAiPluginEnabled, addAiPluginSource, installMarketplacePlugin, listMarketplace, removeMarketplace, updateAiPlugin, uninstallAiPlugin, searchOnlineSkills, installOnlineSkill, searchOnlinePlugins, installOnlinePlugin, searchMcpServers, installMcpServer, installedMcpNames, searchOpenVsx } from "./ai-plugins.mjs";
 
 
@@ -167,15 +170,8 @@ async function ocFetchOpenRouterCaps(apiKey) {
     const id = String(m?.id || "");
     if (!id) continue;
     models.push(id);
-    const r = m.reasoning;
-    if (!r || typeof r !== "object") continue;
-    const list = Array.isArray(r.supported_efforts) ? r.supported_efforts.map((e) => String(e)) : [];
-    const efforts = [...OC_EFFORT_ORDER.filter((e) => list.includes(e)), ...list.filter((e) => !OC_EFFORT_ORDER.includes(e))];
-    const tiers = [];
-    if (r.mandatory !== true) tiers.push({ label: "off", value: "none" });
-    for (const e of efforts) if (e !== "none") tiers.push({ label: e, value: e });
-    const def = typeof r.default_effort === "string" && efforts.includes(r.default_effort) ? r.default_effort : void 0;
-    caps[id] = { source: "OpenRouter 官方 /api/v1/models", reasoning: true, tiers, defaultTier: def, off: r.mandatory !== true, fast: null };
+    const c = ocCapFromCard(m, "OpenRouter 官方 /api/v1/models");
+    if (c) caps[id] = c;
   }
   return { models, caps };
 }
@@ -249,7 +245,7 @@ async function ocFetchGeminiNativeCaps(baseUrl, apiKey) {
 }
 // models.dev：只在提供商地址与目录里该提供商的 api 地址一致时使用（模型名一样不算），模型 ID 必须完全相同
 var OC_MODELS_DEV = { at: 0, data: null, pending: null };
-var OC_MODELS_DEV_HOSTS = { openai: "api.openai.com", anthropic: "api.anthropic.com", google: "generativelanguage.googleapis.com", xai: "api.x.ai", mistral: "api.mistral.ai", groq: "api.groq.com", cerebras: "api.cerebras.ai", perplexity: "api.perplexity.ai", togetherai: "api.together.xyz", deepinfra: "api.deepinfra.com", venice: "api.venice.ai", cohere: "api.cohere.ai" };
+var OC_MODELS_DEV_HOSTS = { openai: "api.openai.com", anthropic: "api.anthropic.com", google: "generativelanguage.googleapis.com", xai: "api.x.ai", mistral: "api.mistral.ai", groq: "api.groq.com", cerebras: "api.cerebras.ai", perplexity: "api.perplexity.ai", togetherai: "api.together.xyz", deepinfra: "api.deepinfra.com", venice: "api.venice.ai", cohere: "api.cohere.ai", deepseek: "api.deepseek.com", moonshotai: "api.moonshot.ai", "moonshotai-cn": "api.moonshot.cn", "kimi-for-coding": "api.kimi.com", zai: "api.z.ai", "zai-coding-plan": "open.bigmodel.cn", alibaba: "dashscope.aliyuncs.com", "alibaba-cn": "dashscope.aliyuncs.com", siliconflow: "api.siliconflow.cn", "siliconflow-cn": "api.siliconflow.cn", minimax: "api.minimax.io", "minimax-cn": "api.minimaxi.com", stepfun: "api.stepfun.com", fireworks: "api.fireworks.ai", nvidia: "integrate.api.nvidia.com", "github-models": "models.github.ai" };
 async function ocModelsDevData() {
   if (OC_MODELS_DEV.data && Date.now() - OC_MODELS_DEV.at < 24 * 3600e3) return OC_MODELS_DEV.data;
   if (!OC_MODELS_DEV.pending) OC_MODELS_DEV.pending = (async () => {
@@ -294,8 +290,13 @@ async function ocModelsDevCaps(baseUrl) {
 }
 async function ocFetchModelsRaw(baseUrl, apiKey) {
   try {
+    const normUrl = ocNormalizeBaseUrl(baseUrl);
     const headers = apiKey ? { Authorization: "Bearer " + apiKey } : {};
-    const res = await fetch(ocNormalizeBaseUrl(baseUrl) + "/models", { headers, signal: AbortSignal.timeout(8e3) });
+    if (apiKey && (/\/anthropic(?:\/|$)|api\.anthropic\.com/i.test(normUrl) || /^sk-ant-/i.test(apiKey))) {
+      headers["x-api-key"] = apiKey;
+      headers["anthropic-version"] = "2023-06-01";
+    }
+    const res = await fetch(normUrl + "/models", { headers, signal: AbortSignal.timeout(8e3) });
     if (!res.ok) { let body = ""; try { body = (await res.text()).replace(/\s+/g, " ").trim().slice(0, 200); } catch {} return { ids: [], data: [], error: `HTTP ${res.status}${res.statusText ? " " + res.statusText : ""}${body ? "：" + body : ""}` }; } // hark-fetch-models-err-20261127
     const json = await res.json();
     const data = (Array.isArray(json?.data) ? json.data : Array.isArray(json?.models) ? json.models : []).filter((m) => m && typeof m === "object");
@@ -334,6 +335,28 @@ function ocCapFromCard(m, source) {
   if (mt) { cap.maxTokens = mt; has = true; }
   if (m.fast === true || m.fast === false) { cap.fast = m.fast; has = true; }
   else if (m.capabilities?.fast && typeof m.capabilities.fast === "object" && typeof m.capabilities.fast.supported === "boolean") { cap.fast = m.capabilities.fast.supported; has = true; }
+  const rawMods = Array.isArray(m.input_modalities) ? m.input_modalities : Array.isArray(m.architecture?.input_modalities) ? m.architecture.input_modalities : Array.isArray(m.modalities?.input) ? m.modalities.input : null;
+  if (rawMods) { cap.image = rawMods.some((x) => String(x || "").toLowerCase() === "image"); has = true; }
+  if (typeof m.arena_kind === "string" && m.arena_kind) { cap.arenaKind = m.arena_kind.slice(0, 40); has = true; }
+  if (typeof m.arena_ready === "boolean") { cap.arenaReady = m.arena_ready; has = true; }
+  if (typeof m.arena_description === "string" && m.arena_description) { cap.arenaDesc = m.arena_description.slice(0, 160); has = true; }
+  if (typeof m.upstream_model === "string" && m.upstream_model) { cap.upstreamModel = m.upstream_model.slice(0, 120); has = true; }
+  if (m.pricing && typeof m.pricing === "object") {
+    const perTok = m.pricing.prompt !== void 0 && m.pricing.input === void 0;
+    const inP = Number(perTok ? Number(m.pricing.prompt) * 1e6 : m.pricing.input);
+    const outP = Number(perTok ? Number(m.pricing.completion) * 1e6 : m.pricing.output);
+    if (Number.isFinite(inP) || Number.isFinite(outP)) {
+      cap.pricing = {
+        inputPerM: Number.isFinite(inP) ? Math.round(inP * 10000) / 10000 : void 0,
+        outputPerM: Number.isFinite(outP) ? Math.round(outP * 10000) / 10000 : void 0,
+        isFree: (Number.isFinite(inP) ? inP === 0 : false) && (Number.isFinite(outP) ? outP === 0 : false)
+      };
+      has = true;
+    }
+  } else if (typeof m.id === "string" && /:free$/i.test(m.id)) {
+    cap.pricing = { inputPerM: 0, outputPerM: 0, isFree: true };
+    has = true;
+  }
   const r = m.reasoning && typeof m.reasoning === "object" && !Array.isArray(m.reasoning) ? m.reasoning : null;
   const c = m.capabilities && typeof m.capabilities === "object" ? m.capabilities : null;
   let efforts = [], def = "", mandatory, supported, offValue;
@@ -394,7 +417,7 @@ function ocFastOption(protocol) {
   return { label: "Fast", body: protocol === "anthropic-messages" ? { speed: "fast" } : { service_tier: "priority" } };
 }
 function ocCapSnap(c) {
-  return { source: c.source, tiers: (c.tiers || []).map((x) => ({ label: x.label, value: x.value })), off: !!c.off, reasoning: c.reasoning === true ? true : c.reasoning === false ? false : void 0, mandatory: c.mandatory === true, defaultTier: c.defaultTier || void 0, contextWindow: c.contextWindow || void 0, maxTokens: c.maxTokens || void 0, fast: c.fast === true ? true : c.fast === false ? false : null, at: Date.now() };
+  return { source: c.source, tiers: (c.tiers || []).map((x) => ({ label: x.label, value: x.value })), off: !!c.off, reasoning: c.reasoning === true ? true : c.reasoning === false ? false : void 0, mandatory: c.mandatory === true, defaultTier: c.defaultTier || void 0, contextWindow: c.contextWindow || void 0, maxTokens: c.maxTokens || void 0, image: typeof c.image === "boolean" ? c.image : void 0, arenaKind: c.arenaKind || void 0, arenaReady: typeof c.arenaReady === "boolean" ? c.arenaReady : void 0, arenaDesc: c.arenaDesc || void 0, upstreamModel: c.upstreamModel || void 0, pricing: c.pricing || void 0, fast: c.fast === true ? true : c.fast === false ? false : null, at: Date.now() };
 }
 function ocApplyCapsMeta(meta, c, protocol) {
   const m = JSON.parse(JSON.stringify(meta || {}));
@@ -411,6 +434,7 @@ function ocApplyCapsMeta(meta, c, protocol) {
   if (c.fast === true) { m.extras = true; m.extraOptions = [ocFastOption(protocol)]; }
   if (!m.contextWindow && c.contextWindow) m.contextWindow = c.contextWindow;
   if (!m.maxTokens && c.maxTokens) m.maxTokens = c.maxTokens;
+  if (m.image === void 0 && typeof c.image === "boolean") m.image = c.image;
   return m;
 }
 function ocMetaSame(a, b) {
@@ -524,7 +548,8 @@ function ocCleanModelMeta(raw, models) {
     if (m.auto === true || m.auto === false) meta.auto = m.auto; // OpenCode tier-follow
     if (m.official && typeof m.official === "object" && typeof m.official.source === "string") {
       const oNum = (v) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : void 0; };
-      meta.official = { source: m.official.source.slice(0, 80), tiers: ocCleanOfficialTiers(m.official.tiers), off: m.official.off === true, reasoning: m.official.reasoning === true ? true : m.official.reasoning === false ? false : void 0, mandatory: m.official.mandatory === true, defaultTier: typeof m.official.defaultTier === "string" ? m.official.defaultTier.slice(0, 40) : void 0, contextWindow: oNum(m.official.contextWindow), maxTokens: oNum(m.official.maxTokens), fast: m.official.fast === true ? true : m.official.fast === false ? false : null, at: Number(m.official.at) || void 0 };
+      const pr = m.official.pricing && typeof m.official.pricing === "object" ? { inputPerM: Number.isFinite(Number(m.official.pricing.inputPerM)) ? Number(m.official.pricing.inputPerM) : void 0, outputPerM: Number.isFinite(Number(m.official.pricing.outputPerM)) ? Number(m.official.pricing.outputPerM) : void 0, isFree: m.official.pricing.isFree === true } : void 0;
+      meta.official = { source: m.official.source.slice(0, 80), tiers: ocCleanOfficialTiers(m.official.tiers), off: m.official.off === true, reasoning: m.official.reasoning === true ? true : m.official.reasoning === false ? false : void 0, mandatory: m.official.mandatory === true, defaultTier: typeof m.official.defaultTier === "string" ? m.official.defaultTier.slice(0, 40) : void 0, contextWindow: oNum(m.official.contextWindow), maxTokens: oNum(m.official.maxTokens), image: typeof m.official.image === "boolean" ? m.official.image : void 0, arenaKind: typeof m.official.arenaKind === "string" ? m.official.arenaKind.slice(0, 40) : void 0, arenaReady: typeof m.official.arenaReady === "boolean" ? m.official.arenaReady : void 0, arenaDesc: typeof m.official.arenaDesc === "string" ? m.official.arenaDesc.slice(0, 160) : void 0, upstreamModel: typeof m.official.upstreamModel === "string" ? m.official.upstreamModel.slice(0, 120) : void 0, pricing: pr, fast: m.official.fast === true ? true : m.official.fast === false ? false : null, at: Number(m.official.at) || void 0 };
     }
     if (Object.keys(meta).length) out[id] = meta;
   }
@@ -734,8 +759,8 @@ function ocDpapiBatch(items) {
 }
 // Fix 38: Arena 模型助手导入只镜像助手当前显示的内容——设置 → API 里的分类密钥卡片（不含地区子密钥）+ 设置 → 模型里启用的第三方提供商；
 // 模型列表取运行中助手的 /v1/models（按各分类密钥），助手未运行时才用它保存的列表；不再把旧路径 / 内置镜像 / 空分类都列出来。
-var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "official", "kiro", "workbuddy", "qoder", "doubao", "duck", "aws", "sesame", "hark", "plugin"];
-var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", official: "官方", kiro: "Kiro", workbuddy: "WorkBuddy", qoder: "Qoder", doubao: "豆包", duck: "Duck", aws: "AWS", sesame: "Sesame", hark: "Hark", plugin: "插件" };
+var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "official", "kiro", "workbuddy", "workbuddy-cn", "workbuddy-intl", "qoder", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "sesame", "sesamelite", "hark", "plugin"];
+var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", official: "官方", kiro: "Kiro", workbuddy: "WorkBuddy", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国际版", qoder: "Qoder", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国际版", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", plugin: "插件" };
 function ocArenaEnabledModels(p) {
   return [...new Set((Array.isArray(p?.Models) ? p.Models : []).filter((m) => m && m.Enabled !== false).map((m) => String(m.ModelId || m.Id || "").trim()).filter(Boolean))];
 }
@@ -757,7 +782,7 @@ function ocDetectArena(found) {
   if (g?.port && g.enabled !== false) {
     const baseUrl = "http://127.0.0.1:" + g.port + "/v1";
     targets.push({ name: "Arena 模型助手 · 全局 API", baseUrl, arenaKind: "all", saved: [] }); jobs.push({ c: g.encryptedApiKey || "", e: "" });
-    const ciphers = g.encryptedCategoryApiKeys || {};
+    const ciphers = { ...(g.encryptedRegionApiKeys || {}), ...(g.encryptedCategoryApiKeys || {}) };
     for (const kind of OC_ARENA_KINDS) {
       const c = ciphers[kind];
       const cipher = typeof c === "string" ? c : c?.encryptedApiKey || c?.cipher || "";
@@ -1228,12 +1253,84 @@ async function ocPanelState(context) {
   const list = ocLoadProviders(context);
   const current = await getOpenCodeModelConfig(context);
   const activeId = context.globalState.get("opencode.providers.active");
+  const arenaOv = await fetchArenaOverview(false).catch(() => null);
   const providers = [];
-  for (const p of list) providers.push({ ...p, hasKey: !!await context.secrets.get(providerSecretKey(p.id)), active: p.id === activeId });
+  for (const p of list) {
+    const key = await context.secrets.get(providerSecretKey(p.id)) || "";
+    const insight = getCachedProviderInsight(p, key, arenaOv);
+    providers.push({ ...p, hasKey: !!key, active: p.id === activeId, insight });
+  }
   const now = Date.now();
   const health = {};
   for (const [key, value] of globalThis.__opencodeModelGroupHealth ?? []) if (value?.until > now) health[key] = { until: value.until, kind: value.kind || "", reason: String(value.reason || "").slice(0, 200) };
-  return { providers, activeModel: current.model, activeBaseUrl: current.baseUrl, groups: ocLoadModelGroupsUi(context), presets: OC_MODEL_PRESETS, health };
+  return { providers, activeModel: current.model, activeBaseUrl: current.baseUrl, groups: ocLoadModelGroupsUi(context), presets: OC_MODEL_PRESETS, quickPresets: OC_QUICK_PROVIDER_PRESETS, arenaOverview: sanitizeArenaOverviewForUi(arenaOv), health };
+}
+
+async function ocRefreshAllQuotas(context, opts = {}) {
+  const list = ocLoadProviders(context);
+  const arenaOv = await fetchArenaOverview(!!opts.force).catch(() => null);
+  await Promise.all(list.map(async (p) => {
+    const key = await context.secrets.get(providerSecretKey(p.id)) || "";
+    await fetchProviderQuota(p, key, { force: !!opts.force, probeRelay: !!opts.probeRelay, arenaOverview: arenaOv }).catch(() => null);
+  }));
+  return arenaOv;
+}
+
+async function getOpenCodeProvidersInsightsSummary(context, force = false) {
+  const arenaOv = await ocRefreshAllQuotas(context, { force: !!force, probeRelay: !!force });
+  const list = ocLoadProviders(context);
+  const providers = [];
+  for (const p of list) {
+    const key = await context.secrets.get(providerSecretKey(p.id)) || "";
+    const ins = getCachedProviderInsight(p, key, arenaOv);
+    providers.push({
+      id: p.id,
+      name: p.name,
+      baseUrl: p.baseUrl,
+      modelCount: Array.isArray(p.models) ? p.models.length : 0,
+      recognition: ins.recognition,
+      quota: ins.quota,
+      todayRequests: ins.usage?.todayRequests || 0,
+      todayTokens: ins.usage?.todayTokens || 0,
+      totalRequests: ins.usage?.totalRequests || 0,
+      totalTokens: ins.usage?.totalTokens || 0,
+      rateLimits: ins.usage?.rateLimits || null
+    });
+  }
+  return {
+    arena: sanitizeArenaOverviewForUi(arenaOv),
+    quickPresets: OC_QUICK_PROVIDER_PRESETS,
+    providers
+  };
+}
+
+async function ocArenaQuickConnect(context) {
+  const found = [];
+  ocDetectArena(found);
+  if (!found.length) throw new Error("未检测到 Arena 模型助手配置目录，请先启动一次 Arena 模型助手");
+  await ocArenaResolveLive(found).catch(() => {});
+  const arenaItems = found.filter((f) => f && f.app === "arena" && f.baseUrl && (f.arenaKind === "all" || (Array.isArray(f.models) && f.models.length)));
+  if (!arenaItems.length) throw new Error("Arena 模型助手暂未返回可用模型，请确认助手已启动并启用了全局 API");
+  const primary = arenaItems.find((f) => f.arenaKind === "all") || arenaItems[0];
+  const info = await ocFetchModelsInfo(primary.baseUrl, primary.apiKey).catch(() => ({ models: primary.models || [], caps: {} }));
+  const models = [...new Set(info.models.length ? info.models : (primary.models || []))];
+  if (!models.length) throw new Error("Arena 模型助手全局 API 当前没有已启用的模型");
+  const existing = ocLoadProviders(context).find((p) => {
+    const rec = recognizeProvider({ baseUrl: p.baseUrl, name: p.name, source: p.source });
+    return rec.isArena && (!rec.arenaKind || rec.arenaKind === "all");
+  });
+  const merged = ocMergeCapsIntoMeta(existing?.modelMeta || {}, models, info.caps || {}, "openai-chat-completions");
+  const saved = await ocUpsertProvider(context, {
+    id: existing?.id,
+    name: existing?.name || "Arena 模型助手 · 全局 API",
+    baseUrl: primary.baseUrl,
+    models,
+    protocol: existing?.protocol || "openai-chat-completions",
+    modelMeta: merged.meta,
+    source: "Arena 模型助手"
+  }, primary.apiKey || void 0);
+  await fetchProviderQuota(saved, primary.apiKey || (await context.secrets.get(providerSecretKey(saved.id)) || ""), { force: true }).catch(() => null);
+  return { saved, count: models.length };
 }
 // scrollbar-unify-20261128
 var OC_SB_UNIFY = "/* scrollbar-unify-20261128: 滚动条统一成原生样式（10px、方角、无箭头、主题色） */ ::-webkit-scrollbar{width:10px!important;height:10px!important;background:transparent!important} ::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important} ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent!important;border:0!important;box-shadow:none!important} ::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))!important;border:0!important;border-radius:0!important;background-clip:border-box!important;box-shadow:none!important;min-height:20px} ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))!important} ::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))!important}";
@@ -1252,8 +1349,9 @@ function ocPanelHtml(webview) {
   const n = ocNonce();
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; style-src 'nonce-${n}'; script-src 'nonce-${n}';">
-<style nonce="${n}">${OC_SB_UNIFY}${OC_UI_CSS}${OC_IMPORT_CSS}${OC_GROUP_CSS}${OC_PROV_CSS}${OC_MODELUI_CSS}${OC_MODELUI2_CSS}${OC_MODELUI3_CSS}</style></head><body>
+<style nonce="${n}">${OC_SB_UNIFY}${OC_UI_CSS}${OC_IMPORT_CSS}${OC_GROUP_CSS}${OC_PROV_CSS}${OC_MODELUI_CSS}${OC_MODELUI2_CSS}${OC_MODELUI3_CSS}${OC_INSIGHTS_CSS}</style></head><body>
 <header class="mu-hd"><h1>模型提供商</h1><span class="sub">OpenAI / Anthropic 兼容</span><div class="mu-acts"><button class="mu-link" id="scan">从其他软件导入</button><button class="mu-link" id="gNew">新建分组</button><button class="primary" id="add">＋ 添加提供商</button></div></header>
+<div id="arenaBanner" class="ins-banner hidden"></div>
 <div id="form" class="card form hidden"><div class="name" id="formTitle">添加提供商</div>
 <label>名称</label><input id="fName" placeholder="例如 DeepSeek">
 <label>API 地址</label><input id="fUrl" placeholder="https://api.deepseek.com/v1">
@@ -1263,6 +1361,7 @@ function ocPanelHtml(webview) {
 <div id="fModelList"></div>
 <div class="row" style="margin-top:12px"><span class="grow"></span><button id="fCancel">取消</button><button class="primary" id="fSave">保存</button></div></div>
 <div id="imports" class="card hidden"><div id="impBody"></div></div>
+<div id="insightsWrap" class="ins-wrap hidden"></div>
 <div id="dutyWrap" class="hidden"><div class="sect">值守模型</div><div id="duty"></div></div><div class="sect">模型分组</div><div id="groups"></div><div class="sect">提供商</div><div id="list"></div><div id="toast"></div>
 <script nonce="${n}">
 const vs=acquireVsCodeApi();const $=id=>document.getElementById(id);let state={providers:[]},editing=null,detected=[];
@@ -1279,6 +1378,7 @@ function renderDuty(){const d=Array.isArray(state.duty)?state.duty:[];$("dutyWra
 ${OC_PROV_JS}
 ${OC_IMPORT_JS}
 ${OC_GROUP_JS}
+${OC_INSIGHTS_JS}
 
 vs.postMessage({type:"ready"});
 </script><script nonce="${n}">${OC_VEC_JS}</script></body></html>`;
@@ -1303,6 +1403,31 @@ async function manageOpenCodeProviders(context, onChanged) {
       if (msg.type === "ready") {
         // OpenCode caps-generic: 打开面板时后台按端点能力补齐已导入模型（手动改过的不动）
         void ocAutoSyncProviderCaps(context).then((n) => { if (n) { changed(); post({ type: "toast", text: "已按接口能力自动配置 " + n + " 个模型" }); return push(); } }, () => void 0);
+        void ocRefreshAllQuotas(context, { force: false }).then(() => push(), () => void 0);
+        return push();
+      }
+      if (msg.type === "queryQuota") {
+        const p = ocLoadProviders(context).find((x) => x.id === msg.id);
+        if (p) {
+          const key = await context.secrets.get(providerSecretKey(p.id)) || "";
+          await fetchProviderQuota(p, key, { force: !!msg.force, probeRelay: !!msg.probeRelay });
+        }
+        return push();
+      }
+      if (msg.type === "queryAllQuotas") {
+        await ocRefreshAllQuotas(context, { force: !!msg.force, probeRelay: !!msg.probeRelay });
+        post({ type: "toast", text: "已刷新全部提供商余额与配额状态" });
+        return push();
+      }
+      if (msg.type === "arenaQuickConnect") {
+        const res = await ocArenaQuickConnect(context);
+        changed();
+        post({ type: "toast", text: `已同步 Arena 模型助手（共 ${res.count} 个模型，能力与价格已就绪）` });
+        return push();
+      }
+      if (msg.type === "clearUsageStats") {
+        clearOpenCodeUsageLedger(msg.baseUrl ? String(msg.baseUrl) : void 0);
+        post({ type: "toast", text: "已清空本地调用统计" });
         return push();
       }
       if (msg.type === "dutyHandoff") { await vscode10.commands.executeCommand("opencode.duty.handoff", String(msg.name || "")); return; } // duty-takeover-20261128
@@ -1351,6 +1476,8 @@ async function manageOpenCodeProviders(context, onChanged) {
       if (msg.type === "save") {
         const existing = ocLoadProviders(context).find((p) => p.id === msg.id);
         const saved = await ocUpsertProvider(context, { id: msg.id, name: msg.name, baseUrl: msg.baseUrl, models: msg.models, protocol: msg.protocol, modelMeta: msg.modelMeta || {}, source: existing?.source }, msg.apiKey);
+        const savedKey = String(msg.apiKey || "").trim() || (await context.secrets.get(providerSecretKey(saved.id)) || "");
+        void fetchProviderQuota(saved, savedKey, { force: true, probeRelay: true }).then(() => push(), () => void 0);
         if (saved.id === activeId) {
           const cur = await getOpenCodeModelConfig(context);
           await ocActivateProvider(context, saved, saved.models.includes(cur.model) ? cur.model : (saved.models[0] || cur.model));
@@ -3622,4 +3749,4 @@ vs.postMessage({type:"ready"});`;
 </div>`, uiJs);
 }
 
-export { getOpenCodeModelConfig, configureOpenCodeModel, setOpenCodeApiKey, manageOpenCodeProviders, manageOpenCodeTools, manageOpenCodeCommands, manageOpenCodeSkills, manageOpenCodePlugins, manageOpenCodeThemes, manageOpenCodeMarket, manageOpenCodeMemory, openCodeAttachContext, initOpenCodeToolFilter, vscode10, API_KEY_SECRET };
+export { getOpenCodeModelConfig, configureOpenCodeModel, setOpenCodeApiKey, manageOpenCodeProviders, getOpenCodeProvidersInsightsSummary, manageOpenCodeTools, manageOpenCodeCommands, manageOpenCodeSkills, manageOpenCodePlugins, manageOpenCodeThemes, manageOpenCodeMarket, manageOpenCodeMemory, openCodeAttachContext, initOpenCodeToolFilter, vscode10, API_KEY_SECRET };

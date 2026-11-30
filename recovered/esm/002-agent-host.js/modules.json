@@ -3218,6 +3218,14 @@
     {
       "file": "oc-token-opt.mjs",
       "modulePath": "maintained/shared/oc-token-opt.mjs"
+    },
+    {
+      "file": "provider-insights.mjs",
+      "modulePath": "maintained/shared/provider-insights.mjs"
+    },
+    {
+      "file": "provider-catalog.mjs",
+      "modulePath": "maintained/shared/provider-catalog.mjs"
     }
   ],
   "publicExports": [],
