@@ -50,7 +50,11 @@ import { ideToolStructuredContent } from "./module-0146.mjs";
 import { parseBridgePlan, parseBridgeProgress, parseBridgeTodos } from "./module-0145.mjs";
 import { AsyncLocalStorage as OcActorStorage } from "node:async_hooks";
 import { createRequire as ocCreateEditLockRequire } from "node:module";
-const ocEditLockRequire = ocCreateEditLockRequire(import.meta.url);
+const ocEditLockRequire = ocCreateEditLockRequire(
+  typeof __filename === "string" && __filename
+    ? __filename
+    : pathAiReview.join(process.cwd(), "package.json")
+);
 // Bridge 侧栏「发起方」：每次工具调用记录是谁发起的（本机 OpenCode 智能体 / 外部 MCP 客户端）。
 const OC_ACTOR_STORE = new OcActorStorage();
 const OC_CLIENT_NAMES = [[/^openai|chatgpt/i, "ChatGPT"], [/claude/i, "Claude"], [/cursor/i, "Cursor"], [/^hark/i, "Hark"], [/codex/i, "Codex"], [/gemini/i, "Gemini"], [/copilot|vscode/i, "VS Code Copilot"], [/windsurf|codeium/i, "Windsurf"], [/cline/i, "Cline"], [/inspector/i, "MCP Inspector"]];

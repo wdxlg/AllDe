@@ -171,7 +171,18 @@ var ChatLifecycleHandler = class extends Disposable {
     if (shouldWarnForInFlightSessionShutdown(this.chatService.getPendingRequestSessionTypes(), reason)) {
       return true;
     }
-    return this.agentSessionsService.model.sessions.some((session) => shouldWarnForSessionShutdown(session, reason));
+    return this.agentSessionsService.model.sessions.some((session) => {
+      if (!shouldWarnForSessionShutdown(session, reason)) {
+        return false;
+      }
+      if (session.providerType === AgentSessionProviders.Local) {
+        const localModel = this.chatService.getSession(session.resource);
+        if (!localModel || !localModel.requestInProgress.get() || localModel._ocRemoteStreaming) {
+          return false;
+        }
+      }
+      return true;
+    });
   }
   async shouldVetoShutdown(reason) {
     if (this.environmentService.enableSmokeTestDriver) {

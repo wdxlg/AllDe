@@ -175,6 +175,7 @@ var AgentSessionRenderer = class extends Disposable {
   renderTemplate(container3) {
     ensureOcAgentSessionsSelectionStyles(container3.ownerDocument);
     const disposables = new DisposableStore();
+    const elementDisposable = disposables.add(new DisposableStore());
     container3.closest(".monaco-list-row")?.classList.add("agent-session-list-row", "agent-session-item-row");
     const elements = h(
       "div.agent-session-item@item",

@@ -280,7 +280,7 @@ var ChatService = class extends Disposable {
   getPendingRequestSessionTypes() {
     const sessionTypes = new Set(Array.from(this._inFlightUntitledMaterializations.keys(), getChatSessionType));
     for (const model of this._sessionModels.values()) {
-      if (model.requestInProgress.get()) {
+      if (model.requestInProgress.get() && !model._ocRemoteStreaming) {
         sessionTypes.add(getChatSessionType(model.sessionResource));
       }
     }
