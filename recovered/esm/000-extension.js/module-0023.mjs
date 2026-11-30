@@ -701,7 +701,8 @@ async function activate(context) {
         fsP.watchFile(sRel, { persistent: false, interval: 4000 }, () => { void refreshSrc(); });
       } catch {}
     }, 1200),
-    vscode22.commands.registerCommand("opencode.syncExternalRuntime", async () => {
+    vscode22.commands.registerCommand("opencode.warmupSyncExternal", () => true),
+    vscode22.commands.registerCommand("opencode.syncExternalRuntime", async (opts) => {
       const fsSync = require("node:fs"), pathSync = require("node:path"), cpSync = require("node:child_process"), osSync = require("node:os");
       const targetDir = pathSync.dirname(process.execPath);
       const isValidRepo = (dir) => {
@@ -750,7 +751,7 @@ async function activate(context) {
         }
         return best;
       };
-      let wsFolder = discoverRepoRoot();
+      let wsFolder = (opts && typeof opts.wsFolder === "string" && isValidRepo(opts.wsFolder)) ? pathSync.resolve(opts.wsFolder) : discoverRepoRoot();
       if (!wsFolder) {
         const pickBtn = await vscode22.window.showWarningMessage("未自动扫到包含 opencode 新版产物的源码目录（需先跑过 打包.cmd）。是否手动指定源码仓目录？", { modal: true }, "选择源码仓目录…");
         if (pickBtn !== "选择源码仓目录…") return;
@@ -831,6 +832,9 @@ async function activate(context) {
         }
       } catch {}
 
+      if (opts && opts.skipConfirm === true) {
+        info = { ok: true, changedFiles: 1, removedFiles: 0, copyBytes: 0 };
+      }
       if (!info) {
         try {
           info = await vscode22.window.withProgress(
@@ -866,7 +870,7 @@ async function activate(context) {
         return;
       }
 
-      const pick = await vscode22.window.showInformationMessage(
+      const pick = (opts && opts.skipConfirm === true) ? "确认更新并重启" : await vscode22.window.showInformationMessage(
         "确认从源码新版更新 OpenCode 并重启吗？",
         {
           modal: true,

@@ -2541,17 +2541,7 @@ var ChatInputPart = class extends Disposable {
         if (e.browserEvent?.isComposing || e.browserEvent?.keyCode === 229) {
           return;
         }
-        let isPlainEnterBound = true;
-        const submitBindings = this.keybindingService.lookupKeybindings(ChatSubmitAction.ID);
-        if (submitBindings.length > 0) {
-          isPlainEnterBound = submitBindings.some((kb) => {
-            const chords = kb.getDispatchChords();
-            return chords.length === 1 && (chords[0] === "Enter" || chords[0] === "[Enter]" || chords[0] === "NumpadEnter" || chords[0] === "[NumpadEnter]");
-          });
-        }
-        if (!isPlainEnterBound) {
-          return;
-        }
+        // OpenCode enter-send-fix: plain Enter in chat input always submits unless IME is composing or suggest widget is open
         const suggestVisible = Boolean(inputScopedContextKeyService.getContextKeyValue("suggestWidgetVisible"));
         e.preventDefault();
         if (suggestVisible) {
