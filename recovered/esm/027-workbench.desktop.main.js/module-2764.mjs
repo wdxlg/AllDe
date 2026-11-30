@@ -526,7 +526,7 @@ const OC_P44_CSS = `
 /* 窄侧栏：说明列（目录 / 另 N 条命令）先让位，保证动作与对象可读 */
 .oc-p39 .oc-p40-row .oc-p40-label{min-width:4em;flex-shrink:1}
 .oc-p39 .oc-p40-row .oc-p40-desc{min-width:0}
-.oc-p39 .oc-p44-client{flex:none;display:inline-block;max-width:9.5em;overflow:hidden;text-overflow:ellipsis;font-size:10.5px;line-height:15px;padding:0 5px;border-radius:2px;color:var(--vscode-descriptionForeground);background:transparent;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.25))}
+.oc-p39 .oc-p44-client{flex:none;display:inline-block;max-width:9em;overflow:hidden;text-overflow:ellipsis;font-size:10px;line-height:15px;padding:0 5px;border-radius:7px;color:hsl(var(--oc-hue,210) 55% 62%);background:hsla(var(--oc-hue,210),60%,55%,.15)}
 .oc-p39 .oc-p44-tail{flex:none;font-size:.9em;opacity:.8;font-variant-numeric:tabular-nums}
 .oc-p39 .oc-p44-tail.bad{color:var(--vscode-errorForeground);opacity:1}
 .oc-p39 .oc-p44-tail.live{color:var(--vscode-charts-blue,var(--vscode-foreground))}
@@ -546,17 +546,18 @@ const OC_P44_CSS = `
 .oc-p39 .oc-p44-filter-banner button{margin-left:auto}
 .oc-p39 .oc-p44-poll{display:flex;gap:8px;line-height:18px;font-size:11px;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums}
 .oc-p39 .oc-p44-poll .bad{color:var(--vscode-errorForeground)}
-/* 任务架与停靠任务页：统一 VS Code 简约矢量下划线导航与层级排版 */
-.oc-p39 .oc-p44-seg{display:flex;align-items:stretch;gap:2px;margin:0;padding:0 8px;height:28px;border:0;border-bottom:1px solid var(--vscode-panel-border,var(--vscode-widget-border,rgba(128,128,128,.22)));border-radius:0;overflow-x:auto;overflow-y:hidden;background:transparent}
-.oc-p39 .oc-p44-seg button{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 8px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--vscode-descriptionForeground);font:inherit;font-size:12px;white-space:nowrap;overflow:hidden;cursor:pointer;outline-offset:-1px}
-.oc-p39 .oc-p44-seg button:hover{color:var(--vscode-foreground);background:transparent}
-.oc-p39 .oc-p44-seg button.active{background:transparent;color:var(--vscode-foreground);font-weight:600;border-bottom-color:var(--vscode-panelTitle-activeBorder,var(--vscode-focusBorder))}
+/* 任务架：分组标题改为一行分段筛选 */
+.oc-p39 .oc-p44-seg{display:flex;align-items:stretch;gap:0;margin:3px 8px 3px 10px;height:22px;border:1px solid var(--vscode-input-border,var(--vscode-widget-border,rgba(128,128,128,.35)));border-radius:4px;overflow:hidden}
+.oc-p39 .oc-p44-seg button{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 4px;border:0;border-left:1px solid var(--vscode-input-border,var(--vscode-widget-border,rgba(128,128,128,.35)));background:transparent;color:var(--vscode-foreground);font:inherit;font-size:12px;white-space:nowrap;overflow:hidden;cursor:pointer;outline-offset:-1px}
+.oc-p39 .oc-p44-seg button:first-child{border-left:0}
+.oc-p39 .oc-p44-seg button:hover{background:var(--vscode-toolbar-hoverBackground)}
+.oc-p39 .oc-p44-seg button.active{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
 .oc-p39 .oc-p44-seg button .codicon{font-size:13px}
-.oc-p39 .oc-p44-seg button[data-seg="running"] .codicon{color:var(--vscode-charts-blue,var(--vscode-charts-yellow))}
-.oc-p39 .oc-p44-seg button[data-seg="unfinished"] .codicon{color:var(--vscode-errorForeground)}
-.oc-p39 .oc-p44-seg button[data-seg="completed"] .codicon{color:var(--vscode-testing-iconPassed)}
-.oc-p39 .oc-p44-seg .oc-p44-seg-n{font-variant-numeric:tabular-nums;font-size:10.5px;padding:0 4px;border-radius:2px;background:color-mix(in srgb,var(--vscode-foreground) 7%,transparent);color:var(--vscode-descriptionForeground)}
-.oc-p39 .oc-p44-seg .oc-p44-seg-calls{font-size:10px;opacity:.75;font-variant-numeric:tabular-nums}
+.oc-p39 .oc-p44-seg button[data-seg="running"]:not(.active) .codicon{color:var(--vscode-charts-yellow)}
+.oc-p39 .oc-p44-seg button[data-seg="unfinished"]:not(.active) .codicon{color:var(--vscode-errorForeground)}
+.oc-p39 .oc-p44-seg button[data-seg="completed"]:not(.active) .codicon{color:var(--vscode-testing-iconPassed)}
+.oc-p39 .oc-p44-seg .oc-p44-seg-n{font-variant-numeric:tabular-nums;opacity:.85}
+.oc-p39 .oc-p44-seg .oc-p44-seg-calls{font-size:10px;opacity:.85}
 .oc-p39.oc-p44-seg-mode summary.opencode-task-group-heading{display:none!important}
 .oc-p39.oc-p44-seg-mode details.opencode-bridge-task-group.oc-p44-seg-hidden{display:none!important}
 .oc-p39.oc-p44-seg-mode .opencode-bridge-task-card>summary{padding-left:10px!important}
@@ -576,36 +577,29 @@ const OC_P44_CSS = `
 .oc-p39 .opencode-bridge-session-dot.oc-p41-failed+strong{cursor:pointer;color:var(--vscode-errorForeground)!important}
 .oc-p39 .oc-p41-actionbar{flex:0 0 auto!important;margin-left:auto!important}
 .oc-p39 .oc-p41-start-row .monaco-button{width:auto!important;min-width:96px;max-width:none;padding:0 18px!important;height:26px;display:flex;margin:0 auto}
-/* p44b: 任务架适配任意宿主（侧栏 / 面板 / 编辑区独立任务页面 / 浮窗） */
+/* p44b: 任务架适配任意宿主（侧栏 / 面板 / 编辑区页面 / 浮窗）。宽度按任务区自身计算，不依赖侧栏容器 */
 .opencode-bridge-task-shelf.oc-p39 .opencode-bridge-session-todos-region{container-type:inline-size;container-name:ocp44tasks}
-.oc-p39 .oc-p44-seg{max-width:none;box-sizing:border-box}
+.oc-p39 .oc-p44-seg{max-width:420px;box-sizing:border-box}
 .oc-p39 .oc-p44-seg .oc-p44-seg-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
 @container ocp44tasks (max-width:340px){.oc-p39 .oc-p44-seg .oc-p44-seg-calls{display:none}}
 @container ocp44tasks (max-width:230px){.oc-p39 .oc-p44-seg .oc-p44-seg-label,.oc-p39 .oc-p44-seg .oc-p44-seg-calls{display:none}}
-@container ocp44tasks (min-width:480px){.oc-p39 .oc-p44-seg{height:34px;padding:0 16px;gap:6px}.oc-p39 .oc-p44-seg button{font-size:var(--vscode-font-size,13px);gap:6px;padding:0 10px}.oc-p39 .oc-p44-seg button .codicon{font-size:14px}}
-.oc-p39 .oc-p44-shelf-empty{display:flex;align-items:center;gap:6px;height:26px;line-height:26px;padding:0 8px 0 12px;color:var(--vscode-descriptionForeground);overflow:hidden;white-space:nowrap}
+@container ocp44tasks (min-width:480px){.oc-p39 .oc-p44-seg{height:26px}.oc-p39 .oc-p44-seg button{font-size:var(--vscode-font-size,13px);gap:6px;padding:0 10px}.oc-p39 .oc-p44-seg button .codicon{font-size:14px}}
+.oc-p39 .oc-p44-shelf-empty{display:flex;align-items:center;gap:6px;height:22px;line-height:22px;padding:0 8px 0 12px;color:var(--vscode-descriptionForeground);overflow:hidden;white-space:nowrap}
 .oc-p39 .oc-p44-shelf-empty>.codicon{flex:none;font-size:14px;opacity:.8}
 .oc-p39 .oc-p44-shelf-empty .oc-p44-empty-title{flex:none}
 .oc-p39 .oc-p44-shelf-empty .oc-p44-empty-hint,.oc-p39 .oc-p44-shelf-empty .oc-p44-empty-more{display:none}
 .oc-p39 .oc-p44-shelf-empty .oc-p40-link{padding:0;border:0;background:transparent;color:var(--vscode-textLink-foreground);font:inherit;cursor:pointer}
 .oc-p39 .oc-p44-shelf-empty .oc-p40-link:hover{text-decoration:underline}
-/* 停靠为独立「任务」页面（data-oc-docked="1"）：VS Code 原生主视图排版、1px 细分割线与缩进引导线 */
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"]{background:var(--vscode-editor-background)!important}
+/* 停靠出去（data-oc-docked）：只有任务区搬走，标题由页签/视图标题显示，这里补足内边距与空状态说明 */
 .opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-task-shelf-body{container-type:inline-size;container-name:ocp44dock;box-sizing:border-box}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-session-todos-region{padding:0 0 16px!important;box-sizing:border-box;max-width:none!important}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-seg{margin:0;height:36px;padding:0 16px;background:var(--vscode-editor-background)}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] details.opencode-bridge-task-card{border-bottom:1px solid color-mix(in srgb,var(--vscode-foreground) 7%,transparent)!important}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-task-card>summary{height:34px!important;min-height:34px!important;line-height:34px!important;padding:0 16px 0 32px!important}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"].oc-p44-seg-mode .opencode-bridge-task-card>summary{padding-left:16px!important}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-task-card>summary .opencode-bridge-task-title{font-weight:500!important;line-height:34px!important}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-task-card>summary .opencode-bridge-task-summary-detail{line-height:34px!important}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-task-card .opencode-bridge-todos-body{padding:2px 0 8px 0!important}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-task-card .opencode-bridge-todo{height:26px!important;min-height:26px!important;padding:0 16px 0 38px!important;position:relative}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-task-card .opencode-bridge-todo::before{content:"";position:absolute;left:24px;top:0;bottom:0;width:1px;background:var(--vscode-tree-indentGuidesStroke,color-mix(in srgb,var(--vscode-foreground) 12%,transparent))}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;height:auto;line-height:1.55;white-space:normal;padding:56px 24px;max-width:440px;margin:0 auto}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty>.codicon{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.25));border-radius:3px;font-size:18px;margin:0 0 8px 0}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-title{display:block;color:var(--vscode-foreground);font-weight:600;font-size:13px}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-hint,.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-more{display:block;margin-top:4px;font-size:11.5px}
+.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-session-todos-region{padding:4px 0 8px!important;box-sizing:border-box}
+.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-seg{margin:4px 12px 6px 12px}
+.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty{display:block;height:auto;line-height:1.5;white-space:normal;padding:16px 12px 8px 12px;max-width:560px}
+.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty>.codicon{display:block;width:auto;text-align:left;font-size:24px;margin:0 0 8px 0}
+.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-title{display:block;color:var(--vscode-foreground);font-weight:600}
+.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-hint,.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-more{display:block;margin-top:4px}
+@container ocp44dock (min-width:560px){.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-session-todos-region{padding:8px 12px 16px!important;max-width:1040px}}
+@container ocp44dock (min-width:900px){.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-session-todos-region{padding:12px 20px 20px!important}}
 `;
 // OpenCode p40: 活动行的人话标签：动词 + 主要对象（命令/路径），其余进描述与悬停提示。
 function ocP40Describe(activity) {

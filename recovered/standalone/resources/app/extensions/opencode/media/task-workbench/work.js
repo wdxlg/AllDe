@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const vscode = acquireVsCodeApi(), $ = id => document.getElementById(id), pending = new Map();
-let sequence = 0, revealSelected = false, data = null, selectedId = null, creating = false, createStatus = 'todo', drawer = null, editingProject = null, draftDirty = false, escArmed = 0, draggingId = null;
+let sequence = 0, revealSelected = false, data = null, selectedId = null, creating = false, createStatus = 'todo', drawer = 'item', editingProject = null, draftDirty = false, escArmed = 0, draggingId = null;
 const collapsedGroups = new Set();
 const saved = vscode.getState() || {};
 let projectFilter = saved.projectFilter || '', assigneeFilter = saved.assigneeFilter || '', showClosed = !!saved.showClosed, viewMode = saved.viewMode === 'board' ? 'board' : 'list';
@@ -18,11 +18,11 @@ const PRIO_ICON = { urgent: 'prio-urgent', high: 'prio-high', medium: 'prio-medi
 
 const SVG = {
   work: '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M5.2 8.2l2 2 3.8-4"/>',
-  automations: '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.8v3.4l2.3 1.4"/>',
   add: '<path d="M8 3.2v9.6M3.2 8h9.6"/>',
   search: '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2l3 3"/>',
   refresh: '<path d="M13 8a5 5 0 1 1-1.4-3.5M13 2.8v2.8h-2.8"/>',
   close: '<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>',
+  back: '<path d="M10 3.8L5.8 8 10 12.2"/>',
   trash: '<path d="M3.2 4.5h9.6M6 4.5V3h4v1.5M4.6 4.5l.6 8.8h5.6l.6-8.8"/>',
   history: '<path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4M3.2 2.8v2.6h2.6M8 5.4v2.8l2 1.2"/>',
   folder: '<path d="M2.2 4.2h4l1.4 1.6h6.2v6.6H2.2z"/>',
@@ -46,7 +46,6 @@ const SVG = {
   'git-pull-request': '<circle cx="4.5" cy="4.2" r="1.5"/><circle cx="4.5" cy="11.8" r="1.5"/><circle cx="11.5" cy="11.8" r="1.5"/><path d="M4.5 5.7v4.6M7.5 4.2h2.5a1.5 1.5 0 0 1 1.5 1.5v4.6"/>',
   'circle-filled': '<circle cx="8" cy="8" r="3"/>',
   'server-process': '<rect x="2.5" y="3" width="11" height="4" rx="1"/><rect x="2.5" y="9" width="11" height="4" rx="1"/><path d="M5 5h.01M5 11h.01"/>',
-  tasklist: '<rect x="2.8" y="2.5" width="10.4" height="11" rx="1.2"/><path d="M5.2 6h5.6M5.2 8.5h5.6M5.2 11h3.5"/>',
   record: '<circle cx="8" cy="8" r="5.2"/>',
   'prio-urgent': '<path d="M4.2 7.5L8 3.7l3.8 3.8M4.2 11.8L8 8l3.8 3.8"/>',
   'prio-high': '<path d="M4.2 10.2L8 6.2l3.8 4"/>',
@@ -164,6 +163,7 @@ function syncViewButtons() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', String(on));
   }
+  $('new-project')?.setAttribute('aria-pressed', String(drawer === 'projects'));
 }
 function renderFilters() {
   $('project-filter').replaceChildren(opt('', '全部项目', !projectFilter), ...data.projects.map(p => opt(p.id, p.name, p.id === projectFilter)), opt('__none', '无项目', projectFilter === '__none'));
@@ -227,7 +227,7 @@ function card(item) {
   const c = el('button', undefined, 'wk-card p-' + (item.priority || 'none'));
   c.type = 'button';
   c.dataset.id = item.id;
-  if (item.id === selectedId && drawer === 'item') c.setAttribute('aria-current', 'true');
+  if (item.id === selectedId && !creating && drawer === 'item') c.setAttribute('aria-current', 'true');
   c.setAttribute('aria-label', '#' + item.number + ' ' + item.title + '，' + statusName(item.status) + '，优先级' + PRIORITY[item.priority]);
 
   const top = el('div', undefined, 'wk-card-top');
@@ -296,7 +296,7 @@ function renderGroupedList(board, items) {
       row.type = 'button';
       row.dataset.id = item.id;
       row.setAttribute('role', 'listitem');
-      if (item.id === selectedId && drawer === 'item') row.setAttribute('aria-current', 'true');
+      if (item.id === selectedId && !creating && drawer === 'item') row.setAttribute('aria-current', 'true');
 
       const titleCell = el('div', undefined, 'wk-tcell-title');
       titleCell.append(el('span', item.title, 'wk-ellipsis'));
@@ -351,7 +351,7 @@ function renderBoard() {
   $('summary').textContent = open + ' 进行中' + (items.length !== data.items.length ? ' · ' + items.length + ' 显示' : '');
 
   if (!data.items.length) {
-    board.append(emptyState('work', '暂无工作项', '点击右上角新建任务，或由对话中的代理通过 work_create 创建并自动同步进展。', button('新建工作项', { cls: 'wk-btn primary', ic: 'add', onClick: () => startCreate('todo') })));
+    board.append(emptyState('work', '暂无工作项', '点击右侧或下方「新建工作项」，或由对话中的代理通过 work_create 创建并同步进展。', button('新建工作项', { cls: 'wk-btn primary', ic: 'add', onClick: () => startCreate('todo') })));
     return;
   }
   if (viewMode === 'list') {
@@ -391,13 +391,40 @@ function renderBoard() {
 }
 
 function confirmDiscard() { if (draftDirty) notice('已放弃未保存的修改。'); draftDirty = false; }
-function openItem(id) { if (id !== selectedId || drawer !== 'item') confirmDiscard(); selectedId = id; creating = false; drawer = 'item'; revealSelected = true; render(true); }
-function startCreate(status = 'todo') { confirmDiscard(); creating = true; createStatus = status; selectedId = null; drawer = 'item'; render(true); $('d-title')?.focus(); }
-function closeDrawer() { confirmDiscard(); const id = selectedId; drawer = null; creating = false; render(true); if (id) document.querySelector('[data-id="' + CSS.escape(id) + '"]')?.focus(); }
-function drawerHead(titleNodes, actions = []) {
-  const head = el('header', undefined, 'wk-drawer-head'), g = el('div', undefined, 'wk-grow');
+function openItem(id) {
+  if (id !== selectedId || creating || drawer !== 'item') confirmDiscard();
+  selectedId = id;
+  creating = false;
+  drawer = 'item';
+  revealSelected = true;
+  $('detail').dataset.mobileOpen = 'true';
+  render(true);
+}
+function startCreate(status = 'todo') {
+  confirmDiscard();
+  creating = true;
+  createStatus = status;
+  drawer = 'item';
+  $('detail').dataset.mobileOpen = 'true';
+  render(true);
+  $('d-title')?.focus();
+}
+function leaveSpecialMode() {
+  confirmDiscard();
+  delete $('detail').dataset.mobileOpen;
+  creating = false;
+  drawer = 'item';
+  if (!selectedId || !data?.items.some(i => i.id === selectedId)) {
+    selectedId = visibleItems()[0]?.id || data?.items[0]?.id || null;
+  }
+  render(true);
+}
+function paneHead(titleNodes, actions = []) {
+  const head = el('header', undefined, 'wk-pane-head');
+  const mobileBack = iconButton('back', '返回列表', () => { delete $('detail').dataset.mobileOpen; }, 'wk-icon-btn wk-mobile-only');
+  const g = el('div', undefined, 'wk-grow');
   g.append(...titleNodes);
-  head.append(g, ...actions, iconButton('close', '关闭（Esc）', closeDrawer));
+  head.append(mobileBack, g, ...actions);
   return head;
 }
 function field(label, control, hint) {
@@ -443,7 +470,11 @@ function section(title, ...children) {
 
 function renderItemDrawer(box) {
   const item = creating ? null : data.items.find(i => i.id === selectedId);
-  if (!creating && !item) { drawer = null; box.hidden = true; return; }
+  if (!creating && !item) {
+    box.append(emptyState('work', '常驻详情与编辑区', '左侧选中任意工作项可在此查看与修改详情，或直接新建第一条工作项。', button('新建工作项', { cls: 'wk-btn primary', ic: 'add', onClick: () => startCreate('todo') })));
+    return;
+  }
+
   const markDirty = () => { draftDirty = true; const d = $('d-dirty'); if (d) d.textContent = '未保存'; };
   const titleNodes = [];
   if (creating) titleNodes.push(icon('add'), el('h2', '新建工作项'));
@@ -453,15 +484,17 @@ function renderItemDrawer(box) {
     titleNodes.push(el('span', '#' + item.number, 'wk-num'), chip);
   }
   const headActions = [];
-  if (!creating) {
+  if (creating) {
+    headActions.push(button('取消', { cls: 'wk-btn sm ghost', onClick: leaveSpecialMode }));
+  } else {
     headActions.push(iconButton('trash', '删除工作项', async e => {
       const r = await act('deleteItem', { id: item.id }, e.currentTarget, null);
-      if (r) { selectedId = null; drawer = null; draftDirty = false; notice('已删除'); render(true); }
+      if (r) { selectedId = null; draftDirty = false; delete $('detail').dataset.mobileOpen; notice('已删除'); render(true); }
     }, 'wk-icon-btn danger'));
   }
-  box.append(drawerHead(titleNodes, headActions));
+  box.append(paneHead(titleNodes, headActions));
 
-  const body = el('div', undefined, 'wk-drawer-body'); body.id = 'd-body';
+  const body = el('div', undefined, 'wk-pane-body'); body.id = 'd-body';
   const title = el('input', undefined, 'wk-title-input');
   title.id = 'd-title'; title.maxLength = 300; title.value = item?.title || ''; title.placeholder = '输入简明的工作项标题…'; title.setAttribute('aria-label', '标题');
 
@@ -560,12 +593,12 @@ function renderItemDrawer(box) {
   }
   box.append(body);
 
-  const foot = el('footer', undefined, 'wk-drawer-foot');
-  const save = button(creating ? '创建' : '保存', { cls: 'wk-btn primary', ic: creating ? 'add' : 'check' });
+  const foot = el('footer', undefined, 'wk-pane-foot');
+  const save = button(creating ? '创建' : '保存修改', { cls: 'wk-btn primary', ic: creating ? 'add' : 'check' });
   save.id = 'd-save';
   save.addEventListener('click', async () => {
     const input = { title: title.value, description: desc.value, projectId: project.value || null, status: status.value, priority: priority.value, assignee: readAssignee(assignee), blockedReason: blocked.value };
-    if (creating) { const created = await act('createItem', input, save, '已创建'); selectedId = created.id; creating = false; draftDirty = false; return; }
+    if (creating) { const created = await act('createItem', input, save, '已创建'); selectedId = created.id; creating = false; draftDirty = false; render(true); return; }
     const patch = { expected_revision: item.revision };
     if (input.title !== item.title) patch.title = input.title;
     if (input.description !== item.description) patch.description = input.description;
@@ -574,23 +607,26 @@ function renderItemDrawer(box) {
     if (JSON.stringify(input.assignee) !== JSON.stringify(item.assignee)) patch.assignee = input.assignee;
     if (input.status !== item.status) { patch.status = input.status; if (input.status === 'blocked') patch.blockedReason = input.blockedReason; }
     else if (item.status === 'blocked' && input.blockedReason !== item.blockedReason) patch.blockedReason = input.blockedReason;
-    try { await act('updateItem', { id: item.id, patch }, save); draftDirty = false; }
+    try { await act('updateItem', { id: item.id, patch }, save); draftDirty = false; const d = $('d-dirty'); if (d) d.textContent = ''; }
     catch (e) { if (/revision|已被修改/.test(e.message)) { notice('该工作项已被并发更新，已刷新为最新状态，请重新确认修改。', true); draftDirty = false; } }
   });
   foot.append(save);
-  if (creating) foot.append(button('取消', { onClick: closeDrawer }));
-  else if (!['done', 'cancelled'].includes(item.status)) {
-    const done = button('标记完成', { ic: 'pass', title: '确认验收通过并标记为已完成' });
-    done.addEventListener('click', async () => { await act('markDone', { id: item.id, expected_revision: item.revision }, done, '已标记完成'); draftDirty = false; });
-    foot.append(done);
+  if (creating) foot.append(button('取消', { onClick: leaveSpecialMode }));
+  else {
+    if (!['done', 'cancelled'].includes(item.status)) {
+      const done = button('标记完成', { ic: 'pass', title: '确认验收通过并标记为已完成' });
+      done.addEventListener('click', async () => { await act('markDone', { id: item.id, expected_revision: item.revision }, done, '已标记完成'); draftDirty = false; });
+      foot.append(done);
+    }
+    foot.append(button('重置', { cls: 'wk-btn ghost', onClick: () => { draftDirty = false; render(true); notice('已恢复为已保存内容'); } }));
   }
   const dirty = el('span', draftDirty ? '未保存' : '', 'wk-dirty'); dirty.id = 'd-dirty'; foot.append(dirty);
   box.append(foot);
 }
 
 function renderProjectsDrawer(box) {
-  box.append(drawerHead([icon('folder'), el('h2', '项目与关联目录')]));
-  const body = el('div', undefined, 'wk-drawer-body');
+  box.append(paneHead([icon('folder'), el('h2', '项目与关联目录')], [button('返回详情', { cls: 'wk-btn sm ghost', onClick: leaveSpecialMode })]));
+  const body = el('div', undefined, 'wk-pane-body');
   const list = el('div', undefined, 'wk-list'); list.id = 'project-list';
   for (const p of data.projects) {
     const b = el('button', undefined, 'wk-list-item'); b.type = 'button';
@@ -632,16 +668,15 @@ function renderProjectsDrawer(box) {
 
 function renderDrawer(force) {
   const box = $('detail');
-  if (!drawer) { box.hidden = true; box.replaceChildren(); return; }
   if (draftDirty && !force && drawer === 'item') return;
-  const prevScroll = $('d-body')?.scrollTop || box.querySelector('.wk-drawer-body')?.scrollTop || 0;
+  const prevScroll = $('d-body')?.scrollTop || box.querySelector('.wk-pane-body')?.scrollTop || 0;
   const keep = {}; for (const id of ['d-comment', 'project-name', 'project-folder']) { const n = $(id); if (n && n.value && !force) keep[id] = n.value; }
   const focusId = document.activeElement?.id;
-  box.hidden = false; box.replaceChildren();
-  box.setAttribute('aria-label', drawer === 'projects' ? '项目' : creating ? '新建工作项' : '工作项详情');
+  box.replaceChildren();
+  box.setAttribute('aria-label', drawer === 'projects' ? '项目管理' : creating ? '新建工作项' : '工作项详情');
   if (drawer === 'projects') renderProjectsDrawer(box); else renderItemDrawer(box);
   for (const [id, v] of Object.entries(keep)) { const n = $(id); if (n) n.value = v; }
-  const b = box.querySelector('.wk-drawer-body'); if (b && !force) b.scrollTop = prevScroll;
+  const b = box.querySelector('.wk-pane-body'); if (b && !force) b.scrollTop = prevScroll;
   if (focusId && !force) $(focusId)?.focus();
 }
 
@@ -649,6 +684,13 @@ function render(force = false) {
   if (!data) return;
   if (projectFilter && projectFilter !== '__none' && !data.projects.some(p => p.id === projectFilter)) projectFilter = '';
   if (editingProject && !data.projects.some(p => p.id === editingProject)) editingProject = null;
+  if (drawer !== 'projects' && !creating) {
+    if (!selectedId || !data.items.some(i => i.id === selectedId)) {
+      selectedId = visibleItems()[0]?.id || data.items[0]?.id || null;
+      draftDirty = false;
+      force = true;
+    }
+  }
   renderFilters(); renderBoard(); renderDrawer(force);
   if (revealSelected) { revealSelected = false; $('board').querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 }
@@ -658,22 +700,32 @@ $('view-mode').addEventListener('click', e => {
   viewMode = b.dataset.view === 'board' ? 'board' : 'list';
   persist(); syncViewButtons(); renderBoard();
 });
-$('project-filter').addEventListener('change', e => { projectFilter = e.target.value; persist(); renderBoard(); });
-$('assignee-filter').addEventListener('change', e => { assigneeFilter = e.target.value; persist(); renderBoard(); });
-$('search').addEventListener('input', renderBoard);
-$('show-closed').addEventListener('click', () => { showClosed = !showClosed; persist(); renderFilters(); renderBoard(); });
+$('project-filter').addEventListener('change', e => { projectFilter = e.target.value; persist(); render(false); });
+$('assignee-filter').addEventListener('change', e => { assigneeFilter = e.target.value; persist(); render(false); });
+$('search').addEventListener('input', () => render(false));
+$('show-closed').addEventListener('click', () => { showClosed = !showClosed; persist(); render(false); });
 $('refresh').addEventListener('click', () => act('refresh', {}, $('refresh'), '已刷新'));
 $('new-item').addEventListener('click', () => startCreate('todo'));
-$('new-project').addEventListener('click', () => { if (drawer === 'projects') { closeDrawer(); return; } confirmDiscard(); drawer = 'projects'; creating = false; render(true); $('project-name')?.focus(); });
+$('new-project').addEventListener('click', () => {
+  if (drawer === 'projects') { leaveSpecialMode(); return; }
+  confirmDiscard();
+  drawer = 'projects';
+  creating = false;
+  $('detail').dataset.mobileOpen = 'true';
+  render(true);
+  $('project-name')?.focus();
+});
 document.addEventListener('keydown', e => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
   if (e.key === '/' && !typing) { e.preventDefault(); $('search').focus(); return; }
   if (e.key === 's' && (e.ctrlKey || e.metaKey) && drawer === 'item') { e.preventDefault(); $('d-save')?.click(); return; }
   if (e.key === 'Escape') {
-    if (document.activeElement === $('search') && $('search').value) { $('search').value = ''; renderBoard(); return; }
-    if (!drawer) return;
-    if (draftDirty && Date.now() - escArmed > 2000) { escArmed = Date.now(); notice('有未保存的修改，再按一次 Esc 放弃并关闭。'); return; }
-    closeDrawer();
+    if (document.activeElement === $('search') && $('search').value) { $('search').value = ''; render(false); return; }
+    if ($('detail').dataset.mobileOpen && window.innerWidth <= 780) { delete $('detail').dataset.mobileOpen; return; }
+    if (creating || drawer === 'projects') {
+      if (draftDirty && Date.now() - escArmed > 2000) { escArmed = Date.now(); notice('有未保存的内容，再按一次 Esc 放弃。'); return; }
+      leaveSpecialMode();
+    }
   }
 });
 window.addEventListener('message', event => {
