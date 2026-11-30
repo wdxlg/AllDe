@@ -282,23 +282,6 @@ function registerNotificationCommands(center, toasts, model) {
   });
 }
 
-registerAction2(class SetNotificationsPositionBottomRight extends Action2 {
-  constructor() {
-    super({
-      id: "workbench.action.setNotificationsPosition.bottomRight",
-      title: localize2(6825, "Bottom Right"),
-      toggled: ContextKeyExpr.equals(`config.${"workbench.notifications.position" /* NOTIFICATIONS_POSITION */}`, "bottom-right" /* BOTTOM_RIGHT */),
-      menu: {
-        id: MenuId.NotificationsCenterPositionMenu,
-        order: 1
-      }
-    });
-  }
-  run(accessor) {
-    accessor.get(IConfigurationService).updateValue("workbench.notifications.position" /* NOTIFICATIONS_POSITION */, "bottom-right" /* BOTTOM_RIGHT */);
-  }
-});
-
 registerAction2(class SetNotificationsPositionBottomLeft extends Action2 {
   constructor() {
     super({
@@ -307,12 +290,29 @@ registerAction2(class SetNotificationsPositionBottomLeft extends Action2 {
       toggled: ContextKeyExpr.equals(`config.${"workbench.notifications.position" /* NOTIFICATIONS_POSITION */}`, "bottom-left" /* BOTTOM_LEFT */),
       menu: {
         id: MenuId.NotificationsCenterPositionMenu,
-        order: 2
+        order: 1
       }
     });
   }
   run(accessor) {
     accessor.get(IConfigurationService).updateValue("workbench.notifications.position" /* NOTIFICATIONS_POSITION */, "bottom-left" /* BOTTOM_LEFT */);
+  }
+});
+
+registerAction2(class SetNotificationsPositionBottomRight extends Action2 {
+  constructor() {
+    super({
+      id: "workbench.action.setNotificationsPosition.bottomRight",
+      title: localize2(6825, "Bottom Right"),
+      toggled: ContextKeyExpr.equals(`config.${"workbench.notifications.position" /* NOTIFICATIONS_POSITION */}`, "bottom-right" /* BOTTOM_RIGHT */),
+      menu: {
+        id: MenuId.NotificationsCenterPositionMenu,
+        order: 2
+      }
+    });
+  }
+  run(accessor) {
+    accessor.get(IConfigurationService).updateValue("workbench.notifications.position" /* NOTIFICATIONS_POSITION */, "bottom-right" /* BOTTOM_RIGHT */);
   }
 });
 

@@ -637,18 +637,15 @@ var registry2 = Registry.as(Extensions4.Configuration);
       },
       ["workbench.notifications.position" /* NOTIFICATIONS_POSITION */]: {
         "type": "string",
-        "enum": ["bottom-right" /* BOTTOM_RIGHT */, "bottom-left" /* BOTTOM_LEFT */, "top-right" /* TOP_RIGHT */],
-        "default": "bottom-right" /* BOTTOM_RIGHT */,
+        "enum": ["bottom-left" /* BOTTOM_LEFT */, "bottom-right" /* BOTTOM_RIGHT */, "top-right" /* TOP_RIGHT */],
+        "default": "bottom-left" /* BOTTOM_LEFT */,
         "description": localize(7083, null),
         "enumDescriptions": [
-          localize(7241, null),
           localize(7240, null),
+          localize(7241, null),
           localize(7242, null)
         ],
-        "tags": ["experimental"],
-        "experiment": {
-          "mode": "auto"
-        }
+        agentsWindow: { default: "bottom-left" }
       },
       ["workbench.notifications.showInTitleBar" /* NOTIFICATIONS_BUTTON */]: {
         "type": "boolean",

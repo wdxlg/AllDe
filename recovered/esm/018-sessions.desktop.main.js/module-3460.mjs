@@ -3,20 +3,18 @@
 // Original module marker: src/vs/workbench/browser/parts/notifications/notificationsToasts.ts
 import { IThemeService, Themable } from "./module-0287.mjs";
 import { Emitter, Event2 } from "./module-0017.mjs";
-import { IntervalCounter } from "./module-0036.mjs";
-import { NotificationsToastsVisibleContext } from "./module-0950.mjs";
+import { NotificationFocusedContext, NotificationsToastsVisibleContext } from "./module-0950.mjs";
 import { PendingNotificationToasts } from "./module-3459.mjs";
-import { $, Dimension, EventType, addDisposableListener, getActiveElement, getClientArea, getDomNodePagePosition, getWindow, isAncestorOfActiveElement, isEditableElement, isHTMLElement, scheduleAtNextAnimationFrame } from "./module-0075.mjs";
-import { dispose, toDisposable } from "./module-0012.mjs";
-import { onDidChangeNotificationRowHeight } from "./module-3454.mjs";
+import { $, Dimension, EventHelper, EventType, addDisposableListener, clearNode, getActiveElement, getClientArea, getDomNodePagePosition, getWindow, isAncestorOfActiveElement, isEditableElement, isHTMLElement, scheduleAtNextAnimationFrame, trackFocus } from "./module-0075.mjs";
+import { DisposableStore, dispose, toDisposable } from "./module-0012.mjs";
+import { NotificationMessageRenderer, onDidChangeNotificationRowHeight } from "./module-3454.mjs";
+import { NotificationActionRunner, SHOW_NOTIFICATIONS_CENTER } from "./module-3451.mjs";
+import { ClearNotificationAction, ConfigureNotificationAction, CopyNotificationMessageAction } from "./module-3453.mjs";
 import { Severity2, withSeverityPrefix } from "./module-0336.mjs";
-import { getNotificationsPosition } from "./module-1492.mjs";
+import { ChoiceAction, getNotificationsPosition } from "./module-1492.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { DEFAULT_CUSTOM_TITLEBAR_HEIGHT } from "./module-0515.mjs";
-import { NotificationsList } from "./module-3455.mjs";
 import { localize } from "./module-0001.mjs";
-import { NOTIFICATIONS_BACKGROUND, NOTIFICATIONS_TOAST_BORDER } from "./module-0868.mjs";
-import { assertReturnsDefined } from "./module-0010.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IWorkbenchLayoutService } from "./module-1119.mjs";
@@ -26,90 +24,348 @@ import { ILifecycleService } from "./module-0870.mjs";
 import { IHostService } from "./module-1118.mjs";
 import { IWorkbenchEnvironmentService } from "./module-0936.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
+import { IOpenerService } from "./module-0272.mjs";
+import { IContextMenuService } from "./module-0488.mjs";
+import { CommandsRegistry } from "./module-0087.mjs";
+import { URI } from "./module-0032.mjs";
+import { isNonEmptyArray } from "./module-0007.mjs";
+import { ActionRunner } from "./module-0082.mjs";
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const RING_RADIUS = 6.5;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+// Arena BrowserToast + BrowserInfoBar exact specifications
+const ARENA_COLLAPSED_TEXT_MAX = 380;
+const ARENA_PROGRESS_TEXT_WIDTH = 300;
+const ARENA_LEFT_TEXT_OFFSET = 36; // 12px left pad + 16px icon + 8px gap
+const ARENA_RIGHT_PAD = 12;
+const ARENA_EDGE_MARGIN = 14;
+const ARENA_MAX_TRANSIENT = 3;
+const ARENA_MAX_PERSISTENT = 4;
+const ARENA_HOVER_GRACE_MS = 1200;
+const ARENA_FADE_OUT_MS = 180;
+const ARENA_FAST_FADE_OUT_MS = 140;
+
+const ERROR_KEYWORDS_RE = /(失败|错误|无法|不能|异常|出错|超时|未完成|没有开始|已停止|被拒|黑名单|打不开|未打开|\bfailed\b|\berror\b|\bunable to\b|\bcannot\b|\btimed?\s*out\b)/i;
+const SUCCESS_KEYWORDS_RE = /(成功|已完成|完成|已加入|已保存|已复制|已登录|已打开|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|\bsuccessfully\b|\bsucceeded\b|\bcopied\b|\bsaved\b|\bcompleted\b|\bconnected\b|\binstalled\b)/i;
+const WARNING_KEYWORDS_RE = /(注意|警告|人机验证|验证码|暂停|不可用|已存在|未找到|跳过|\bwarning\b|\bcaution\b|\bskipped\b|\bdeprecated\b)/i;
+
+function inferArenaToastKind(item) {
+  if (item.hasProgress && !item.progress.state.done) {
+    const st = item.progress.state;
+    const raw = item.message?.raw || "";
+    const hasDeterminate = typeof st.total === "number" && st.total > 0;
+    const hasStepDetail = raw.includes(": ") || raw.includes("：") || raw.includes(" · ");
+    return hasDeterminate || hasStepDetail ? "progress" : "spinner";
+  }
+  if (item.severity === Severity2.Error) {
+    return "error";
+  }
+  if (item.severity === Severity2.Warning) {
+    return "warning";
+  }
+  const text = item.message?.raw || "";
+  if (ERROR_KEYWORDS_RE.test(text)) {
+    return "error";
+  }
+  if (SUCCESS_KEYWORDS_RE.test(text)) {
+    return "success";
+  }
+  if (WARNING_KEYWORDS_RE.test(text)) {
+    return "warning";
+  }
+  return "info";
+}
+
+function getArenaLifetimeMs(kind, hasActions) {
+  if (hasActions) {
+    if (kind === "error") {
+      return 14000;
+    }
+    if (kind === "warning") {
+      return 11000;
+    }
+    return 9000;
+  }
+  switch (kind) {
+    case "error":
+      return 6500;
+    case "warning":
+      return 5500;
+    case "success":
+    case "info":
+    default:
+      return 3800;
+  }
+}
+
+function createSvgNode(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, String(v));
+  }
+  return el;
+}
+
+function renderArenaIcon(iconHost, kind, fraction) {
+  clearNode(iconHost);
+  iconHost.className = `arena-toast-icon kind-${kind}`;
+  const svg = createSvgNode("svg", {
+    viewBox: "0 0 16 16",
+    width: "16",
+    height: "16",
+    "aria-hidden": "true",
+    focusable: "false"
+  });
+  if (kind === "spinner" || kind === "progress") {
+    const isDeterminate = typeof fraction === "number" && fraction >= 0 && fraction <= 1;
+    svg.classList.add("arena-toast-ring-svg");
+    if (!isDeterminate) {
+      svg.classList.add("is-spinning");
+    }
+    svg.appendChild(createSvgNode("circle", {
+      cx: "8",
+      cy: "8",
+      r: String(RING_RADIUS),
+      fill: "none",
+      stroke: "#40424a",
+      "stroke-width": "2"
+    }));
+    const arcAttrs = {
+      cx: "8",
+      cy: "8",
+      r: String(RING_RADIUS),
+      fill: "none",
+      stroke: "#60aaff",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      class: "arena-toast-ring-arc"
+    };
+    if (isDeterminate) {
+      const clamped = Math.max(0.02, Math.min(1, fraction));
+      const dash = (clamped * RING_CIRCUMFERENCE).toFixed(2);
+      arcAttrs["stroke-dasharray"] = `${dash} ${RING_CIRCUMFERENCE.toFixed(2)}`;
+      arcAttrs["transform"] = "rotate(-90 8 8)";
+    }
+    svg.appendChild(createSvgNode("circle", arcAttrs));
+    iconHost.appendChild(svg);
+    return;
+  }
+
+  let badgeColor = "#60aaff";
+  if (kind === "success") {
+    badgeColor = "#54d686";
+  } else if (kind === "warning") {
+    badgeColor = "#ffbe3c";
+  } else if (kind === "error") {
+    badgeColor = "#ff636e";
+  }
+
+  svg.appendChild(createSvgNode("circle", {
+    cx: "8",
+    cy: "8",
+    r: "8",
+    fill: badgeColor
+  }));
+
+  if (kind === "success") {
+    svg.appendChild(createSvgNode("path", {
+      d: "M4.5 8.3L7.0 10.85L11.65 5.45",
+      fill: "none",
+      stroke: "#242529",
+      "stroke-width": "1.85",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    }));
+  } else if (kind === "error") {
+    svg.appendChild(createSvgNode("path", {
+      d: "M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65",
+      fill: "none",
+      stroke: "#242529",
+      "stroke-width": "1.85",
+      "stroke-linecap": "round"
+    }));
+  } else if (kind === "warning") {
+    svg.appendChild(createSvgNode("path", {
+      d: "M8 4.35L8 8.75",
+      fill: "none",
+      stroke: "#242529",
+      "stroke-width": "1.9",
+      "stroke-linecap": "round"
+    }));
+    svg.appendChild(createSvgNode("circle", {
+      cx: "8",
+      cy: "11.55",
+      r: "1.08",
+      fill: "#242529"
+    }));
+  } else {
+    svg.appendChild(createSvgNode("circle", {
+      cx: "8",
+      cy: "4.65",
+      r: "1.08",
+      fill: "#242529"
+    }));
+    svg.appendChild(createSvgNode("path", {
+      d: "M8 7.45L8 11.65",
+      fill: "none",
+      stroke: "#242529",
+      "stroke-width": "1.85",
+      "stroke-linecap": "round"
+    }));
+  }
+
+  iconHost.appendChild(svg);
+}
+
+function splitProgressMessage(item) {
+  const raw = (item.message?.raw || "").replace(/(\r\n|\n|\r)/gm, " ").trim();
+  const separators = [": ", "：", " · ", " — ", " - "];
+  for (const sep of separators) {
+    const idx = raw.indexOf(sep);
+    if (idx > 0 && idx < raw.length - sep.length) {
+      return {
+        title: raw.slice(0, idx).trim(),
+        detail: raw.slice(idx + sep.length).trim()
+      };
+    }
+  }
+  return {
+    title: raw,
+    detail: item.source || ""
+  };
+}
+
+function computeProgressFraction(item) {
+  if (!item.hasProgress) {
+    return void 0;
+  }
+  const st = item.progress.state;
+  if (st.done) {
+    return 1;
+  }
+  if (typeof st.total === "number" && st.total > 0) {
+    const worked = typeof st.worked === "number" ? st.worked : 0;
+    return Math.max(0, Math.min(1, worked / st.total));
+  }
+  return void 0;
+}
 
 // src/vs/workbench/browser/parts/notifications/notificationsToasts.ts
-var NotificationsToasts = class extends Themable {
-  constructor(container2, model, instantiationService, layoutService, themeService, editorGroupService, contextKeyService, lifecycleService, hostService, environmentService, configurationService) {
+var NotificationsToasts = class _NotificationsToasts extends Themable {
+  constructor(container3, model, instantiationService, layoutService, themeService, editorGroupService, contextKeyService, lifecycleService, hostService, environmentService, configurationService, openerService, contextMenuService) {
     super(themeService);
-    this.container = container2;
+    this.container = container3;
     this.model = model;
     this.instantiationService = instantiationService;
     this.layoutService = layoutService;
     this.editorGroupService = editorGroupService;
+    this.contextKeyService = contextKeyService;
     this.lifecycleService = lifecycleService;
     this.hostService = hostService;
     this.environmentService = environmentService;
     this.configurationService = configurationService;
+    this.openerService = openerService;
+    this.contextMenuService = contextMenuService;
     this._onDidChangeVisibility = this._register(new Emitter());
     this.onDidChangeVisibility = this._onDidChangeVisibility.event;
     this._isVisible = false;
-    this.mapNotificationToToast = /* @__PURE__ */ new Map();
-    this.mapNotificationToDisposable = /* @__PURE__ */ new Map();
-    this.addedToastsIntervalCounter = new IntervalCounter(NotificationsToasts.SPAM_PROTECTION.interval);
+    this.isNotificationsCenterVisible = false;
+    this.entries = [];
+    this.mapNotificationToEntry = /* @__PURE__ */ new Map();
+    this.nextStartSeq = 1;
+    this.summaryPillEl = void 0;
+    this.summaryIconEl = void 0;
+    this.summaryTextEl = void 0;
+    this.measureEl = void 0;
+    this.measureDetailEl = void 0;
+    this.actionRunner = this._register(this.instantiationService.createInstance(NotificationActionRunner));
+    this.copyAction = this._register(this.instantiationService.createInstance(CopyNotificationMessageAction, CopyNotificationMessageAction.ID, CopyNotificationMessageAction.LABEL));
     this.notificationsToastsVisibleContextKey = NotificationsToastsVisibleContext.bindTo(contextKeyService);
+    this.notificationFocusedContextKey = NotificationFocusedContext.bindTo(contextKeyService);
     this.pendingToasts = this._register(new PendingNotificationToasts(
       (item) => this.model.notifications.includes(item),
       (item, other) => item.equals(other),
       (callback) => scheduleAtNextAnimationFrame(getWindow(this.container), callback)
     ));
-    this._register(toDisposable(() => this.removeToasts()));
+    this._register(toDisposable(() => this.removeToasts(true)));
     this._register(onDidChangeNotificationRowHeight(() => this.updateNotificationHeights()));
     this.registerListeners();
   }
   static {
-    this.MAX_WIDTH = 450;
+    this.MAX_WIDTH = ARENA_COLLAPSED_TEXT_MAX + ARENA_LEFT_TEXT_OFFSET + ARENA_RIGHT_PAD;
   }
   static {
-    this.MAX_NOTIFICATIONS = 3;
+    this.MAX_NOTIFICATIONS = ARENA_MAX_TRANSIENT;
   }
   static {
     this.PURGE_TIMEOUT = {
-      [Severity2.Info]: 1e4,
-      [Severity2.Warning]: 12e3,
-      [Severity2.Error]: 15e3
-    };
-  }
-  static {
-    this.SPAM_PROTECTION = {
-      // Count for the number of notifications over 800ms...
-      interval: 800,
-      // ...and ensure we are not showing more than MAX_NOTIFICATIONS
-      limit: this.MAX_NOTIFICATIONS
+      [Severity2.Info]: 3800,
+      [Severity2.Warning]: 5500,
+      [Severity2.Error]: 6500
     };
   }
   get isVisible() {
     return !!this._isVisible;
   }
   updateNotificationHeights() {
-    this.mapNotificationToToast.forEach(({ list: list2 }) => list2.updateNotificationHeights());
-    const maxDimensions = this.computeMaxDimensions();
-    if (maxDimensions.height) {
-      this.layoutContainer(maxDimensions.height);
-    }
+    this.relayoutAllEntries();
   }
   registerListeners() {
     this._register(this.layoutService.onDidLayoutMainContainer((dimension) => this.layout(Dimension.lift(dimension))));
-    this._register(this.configurationService.onDidChangeConfiguration((e4) => {
-      if (e4.affectsConfiguration("workbench.notifications.position" /* NOTIFICATIONS_POSITION */)) {
+    this._register(this.configurationService.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("workbench.notifications.position" /* NOTIFICATIONS_POSITION */)) {
         this.updateNotificationPosition();
+        this.syncStackOrder();
+      }
+    }));
+    this._register(this.hostService.onDidChangeFocus((focused) => {
+      for (const entry of this.entries) {
+        if (entry.leaving || entry.isPersistent) {
+          continue;
+        }
+        if (focused) {
+          if (entry.waitingForWindowFocus) {
+            entry.waitingForWindowFocus = false;
+            this.armEntryTimer(entry, entry.remainingMs);
+          }
+        } else if (entry.timerHandle && !entry.hovered && !entry.focused) {
+          this.pauseEntryTimer(entry);
+          entry.waitingForWindowFocus = true;
+        }
       }
     }));
     this.lifecycleService.when(3 /* Restored */).then(() => {
-      this.model.notifications.forEach((notification) => this.addToast(notification));
-      this._register(this.model.onDidChangeNotification((e4) => this.onDidChangeNotification(e4)));
+      for (const notification of [...this.model.notifications].reverse()) {
+        this.addToast(notification);
+      }
+      this._register(this.model.onDidChangeNotification((e) => this.onDidChangeNotification(e)));
     });
     this._register(this.model.onDidChangeFilter(({ global, sources }) => {
       if (global === 1 /* ERROR */) {
         this.hide();
       } else if (sources) {
-        for (const [notification] of this.mapNotificationToToast) {
-          if (typeof notification.sourceId === "string" && sources.get(notification.sourceId) === 1 /* ERROR */ && notification.severity !== Severity2.Error && notification.priority !== 3 /* URGENT */) {
-            this.removeToast(notification);
+        for (const entry of [...this.entries]) {
+          const srcId = entry.item.sourceId;
+          if (!entry.leaving && typeof srcId === "string" && sources.get(srcId) === 1 /* ERROR */ && entry.item.severity !== Severity2.Error && entry.item.priority !== 3 /* URGENT */) {
+            this.fadeOutEntry(entry, true);
           }
         }
       }
     }));
+  }
+  ensureContainer() {
+    if (!this.notificationsToastsContainer) {
+      const container = this.notificationsToastsContainer = $(".notifications-toasts.arena-notifications-toasts");
+      this.container.appendChild(container);
+      this.measureEl = $(".arena-toast-measure");
+      this.measureDetailEl = $(".arena-toast-measure.is-detail");
+      container.appendChild(this.measureEl);
+      container.appendChild(this.measureDetailEl);
+      this.updateNotificationPosition();
+    }
+    return this.notificationsToastsContainer;
   }
   updateNotificationPosition() {
     if (!this.notificationsToastsContainer) {
@@ -126,370 +382,960 @@ var NotificationsToasts = class extends Themable {
     }
     const position2 = getNotificationsPosition(this.configurationService);
     if (position2 === "top-right" /* TOP_RIGHT */) {
-      let topOffset = 3;
+      let topOffset = ARENA_EDGE_MARGIN;
       if (this.layoutService.isVisible("workbench.parts.titlebar" /* TITLEBAR_PART */, mainWindow)) {
-        topOffset += DEFAULT_CUSTOM_TITLEBAR_HEIGHT;
+        topOffset = DEFAULT_CUSTOM_TITLEBAR_HEIGHT + 10;
       }
-      this.notificationsToastsContainer.style.top = `${topOffset}px`;
+      this.notificationsToastsContainer.style.setProperty("top", `${topOffset}px`, "important");
     } else {
-      this.notificationsToastsContainer.style.top = "";
+      this.notificationsToastsContainer.style.removeProperty("top");
     }
   }
-  onDidChangeNotification(e4) {
-    switch (e4.kind) {
+  onDidChangeNotification(e) {
+    switch (e.kind) {
       case 0 /* ADD */:
-        return this.addToast(e4.item);
+        return this.addToast(e.item);
       case 3 /* REMOVE */:
-        return this.removeToast(e4.item);
+        return this.onModelRemoveNotification(e.item);
     }
-  }
-  addToast(item) {
-    if (this.isNotificationsCenterVisible) {
-      return;
-    }
-    if (this.environmentService.enableSmokeTestDriver) {
-      return;
-    }
-    if (item.priority === 2 /* SILENT */) {
-      return;
-    }
-    if (item.priority === 1 /* OPTIONAL */) {
-      const activeElement = getActiveElement();
-      if (isHTMLElement(activeElement) && isEditableElement(activeElement) && this.isElementInNotificationQuarter(activeElement)) {
-        return;
-      }
-    }
-    if (this.pendingToasts.tryReplace(item)) {
-      return;
-    }
-    if (this.addedToastsIntervalCounter.increment() > NotificationsToasts.SPAM_PROTECTION.limit) {
-      return;
-    }
-    this.pendingToasts.add(item, (pendingItem, itemDisposables) => {
-      this.mapNotificationToDisposable.set(pendingItem, itemDisposables);
-      this.doAddToast(pendingItem, itemDisposables);
-    });
   }
   isElementInNotificationQuarter(element) {
     const position2 = getNotificationsPosition(this.configurationService);
     const domPosition = getDomNodePagePosition(element);
     const clientArea = getClientArea(this.layoutService.mainContainer);
     switch (position2) {
-      case "bottom-left" /* BOTTOM_LEFT */:
-        return domPosition.left < clientArea.width / 2 && domPosition.top > clientArea.height / 2;
       case "top-right" /* TOP_RIGHT */:
         return domPosition.left > clientArea.width / 2 && domPosition.top < clientArea.height / 2;
       case "bottom-right" /* BOTTOM_RIGHT */:
-      default:
         return domPosition.left > clientArea.width / 2 && domPosition.top > clientArea.height / 2;
+      case "bottom-left" /* BOTTOM_LEFT */:
+      default:
+        return domPosition.left < clientArea.width / 2 && domPosition.top > clientArea.height / 2;
     }
+  }
+  isToastSuppressed(item) {
+    if (this.isNotificationsCenterVisible) {
+      return true;
+    }
+    if (this.environmentService.enableSmokeTestDriver) {
+      return true;
+    }
+    if (item.priority === 2 /* SILENT */) {
+      return true;
+    }
+    if (item.priority === 1 /* OPTIONAL */) {
+      const activeElement = getActiveElement();
+      if (isHTMLElement(activeElement) && isEditableElement(activeElement) && this.isElementInNotificationQuarter(activeElement)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  addToast(item) {
+    if (this.isToastSuppressed(item)) {
+      return;
+    }
+    // Check if an existing active transient toast can be refreshed in-place (Arena duplicate rule)
+    const refreshCandidate = this.findRefreshableDuplicate(item);
+    if (refreshCandidate) {
+      this.pendingToasts.remove(item);
+      this.rebindEntry(refreshCandidate, item);
+      return;
+    }
+    if (this.pendingToasts.tryReplace(item)) {
+      return;
+    }
+    this.pendingToasts.add(item, (pendingItem, itemDisposables) => {
+      const lateDuplicate = this.findRefreshableDuplicate(pendingItem);
+      if (lateDuplicate) {
+        itemDisposables.dispose();
+        this.rebindEntry(lateDuplicate, pendingItem);
+        return;
+      }
+      this.doAddToast(pendingItem, itemDisposables);
+    });
+  }
+  findRefreshableDuplicate(item) {
+    if (item.hasProgress && !item.progress.state.done) {
+      return void 0;
+    }
+    const raw = item.message?.raw || "";
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const entry = this.entries[i];
+      if (entry.leaving || entry.isPersistent) {
+        continue;
+      }
+      if (entry.pendingModelReplacement && (entry.item.equals(item) || entry.rawText === raw)) {
+        return entry;
+      }
+      if (!item.hasActions && !entry.item.hasActions && entry.rawText === raw) {
+        return entry;
+      }
+      if (entry.item.equals(item)) {
+        return entry;
+      }
+    }
+    return void 0;
+  }
+  onModelRemoveNotification(item) {
+    this.pendingToasts.remove(item);
+    const entry = this.mapNotificationToEntry.get(item);
+    if (!entry || entry.leaving) {
+      return;
+    }
+    if (entry.pendingModelReplacement) {
+      return;
+    }
+    // NotificationsModel.addNotification closes an equal duplicate right before firing ADD.
+    // Defer fade-out by one microtask so an immediate duplicate ADD refreshes in-place with zero flicker.
+    entry.pendingModelReplacement = true;
+    queueMicrotask(() => {
+      if (!entry.pendingModelReplacement) {
+        return;
+      }
+      entry.pendingModelReplacement = false;
+      if (entry.item === item && !entry.leaving) {
+        this.fadeOutEntry(entry, false);
+      }
+    });
+  }
+  measureSingleLineWidth(text, isDetail = false) {
+    this.ensureContainer();
+    const target = isDetail ? this.measureDetailEl : this.measureEl;
+    if (!target) {
+      return Math.min(text.length * 12, ARENA_COLLAPSED_TEXT_MAX);
+    }
+    target.textContent = text;
+    const width = Math.ceil(target.getBoundingClientRect().width);
+    target.textContent = "";
+    return width;
+  }
+  getMaxAllowedPillWidth() {
+    const wbWidth = this.workbenchDimensions?.width || getClientArea(this.layoutService.mainContainer || this.container).width || 960;
+    return Math.max(220, wbWidth - ARENA_EDGE_MARGIN * 2);
+  }
+  isItemPersistentOngoing(item) {
+    return !!(item.hasProgress && !item.progress.state.done);
+  }
+  isItemStickyPrompt(item) {
+    if (this.isItemPersistentOngoing(item)) {
+      return false;
+    }
+    if (item.hasActions && item.severity === Severity2.Error) {
+      return true;
+    }
+    return !!item._sticky;
   }
   doAddToast(item, itemDisposables) {
-    let notificationsToastsContainer = this.notificationsToastsContainer;
-    if (!notificationsToastsContainer) {
-      notificationsToastsContainer = this.notificationsToastsContainer = $(".notifications-toasts");
-      this.container.appendChild(notificationsToastsContainer);
-    }
+    const container = this.ensureContainer();
     this.updateNotificationPosition();
-    notificationsToastsContainer.classList.add("visible");
-    const notificationToastContainer = $(".notification-toast-container");
-    const firstToast = notificationsToastsContainer.firstChild;
-    if (firstToast) {
-      notificationsToastsContainer.insertBefore(notificationToastContainer, firstToast);
-    } else {
-      notificationsToastsContainer.appendChild(notificationToastContainer);
-    }
-    const notificationToast = $(".notification-toast");
-    notificationToastContainer.appendChild(notificationToast);
-    const notificationList = this.instantiationService.createInstance(NotificationsList, notificationToast, {
-      verticalScrollMode: 2 /* Hidden */,
-      widgetAriaLabel: (() => {
-        if (!item.source) {
-          return withSeverityPrefix(localize(6851, null, item.message.raw), item.severity);
-        }
-        return withSeverityPrefix(localize(6852, null, item.message.raw, item.source), item.severity);
-      })()
-    });
-    itemDisposables.add(notificationList);
-    const toast = { item, list: notificationList, container: notificationToastContainer, toast: notificationToast };
-    this.mapNotificationToToast.set(item, toast);
-    itemDisposables.add(toDisposable(() => this.updateToastVisibility(toast, false)));
-    notificationList.show();
-    const maxDimensions = this.computeMaxDimensions();
-    this.layoutLists(maxDimensions.width);
-    notificationList.updateNotificationsList(0, 0, [item]);
-    this.layoutContainer(maxDimensions.height);
-    itemDisposables.add(item.onDidChangeExpansion(() => {
-      notificationList.updateNotificationsList(0, 1, [item]);
-    }));
-    itemDisposables.add(item.onDidChangeContent((e4) => {
-      switch (e4.kind) {
-        case 2 /* ACTIONS */:
-          notificationList.updateNotificationsList(0, 1, [item]);
-          break;
-        case 1 /* MESSAGE */:
-          if (item.expanded) {
-            notificationList.updateNotificationHeight(item);
-          }
-          break;
-      }
-    }));
-    Event2.once(item.onDidClose)(() => {
-      this.removeToast(item);
-    });
-    this.purgeNotification(item, notificationToastContainer, notificationList, itemDisposables);
-    this.updateStyles();
-    this.notificationsToastsVisibleContextKey.set(true);
-    notificationToast.classList.add("notification-fade-in");
-    itemDisposables.add(addDisposableListener(notificationToast, "transitionend", () => {
-      notificationToast.classList.remove("notification-fade-in");
-      notificationToast.classList.add("notification-fade-in-done");
-    }));
-    item.updateVisibility(true);
-    if (!this._isVisible) {
-      this._isVisible = true;
-      this._onDidChangeVisibility.fire();
-    }
-  }
-  purgeNotification(item, notificationToastContainer, notificationList, disposables) {
-    let isMouseOverToast = false;
-    disposables.add(addDisposableListener(notificationToastContainer, EventType.MOUSE_OVER, () => isMouseOverToast = true));
-    disposables.add(addDisposableListener(notificationToastContainer, EventType.MOUSE_OUT, () => isMouseOverToast = false));
-    let purgeTimeoutHandle;
-    let listener;
-    const hideAfterTimeout = () => {
-      purgeTimeoutHandle = setTimeout(() => {
-        if (!this.hostService.hasFocus) {
-          if (!listener) {
-            listener = this.hostService.onDidChangeFocus((focus) => {
-              if (focus) {
-                hideAfterTimeout();
-              }
-            });
-            disposables.add(listener);
-          }
-        } else if (item.sticky || // never hide sticky notifications
-        notificationList.hasFocus() || // never hide notifications with focus
-        isMouseOverToast) {
-          hideAfterTimeout();
-        } else {
-          this.removeToast(item);
-        }
-      }, NotificationsToasts.PURGE_TIMEOUT[item.severity]);
+    const kind = inferArenaToastKind(item);
+    const isPersistent = this.isItemPersistentOngoing(item);
+
+    const pillEl = $(".arena-toast-pill");
+    pillEl.tabIndex = 0;
+    pillEl.setAttribute("role", "dialog");
+
+    const iconEl = $(".arena-toast-icon");
+    const bodyEl = $(".arena-toast-body");
+    const topRowEl = $(".arena-toast-top-row");
+    const textWrapEl = $(".arena-toast-text-wrap");
+    const textSpanEl = $(".arena-toast-text");
+    const metaRightEl = $(".arena-toast-meta-right");
+    const pctEl = $(".arena-toast-pct");
+    const actionsEl = $(".arena-toast-actions");
+    const closeLabel = ClearNotificationAction.LABEL || "Clear Notification";
+    const closeBtnEl = $("button.arena-toast-close", { type: "button", title: closeLabel, "aria-label": closeLabel });
+    closeBtnEl.appendChild(this.createCloseGlyph());
+
+    const barTrackEl = $(".arena-toast-progress-track");
+    const barFillEl = $(".arena-toast-progress-fill");
+    barTrackEl.appendChild(barFillEl);
+
+    const detailWrapEl = $(".arena-toast-detail-wrap");
+    const detailSpanEl = $(".arena-toast-detail");
+    detailWrapEl.appendChild(detailSpanEl);
+
+    topRowEl.appendChild(textWrapEl);
+    textWrapEl.appendChild(textSpanEl);
+    metaRightEl.appendChild(pctEl);
+    metaRightEl.appendChild(actionsEl);
+    metaRightEl.appendChild(closeBtnEl);
+    topRowEl.appendChild(metaRightEl);
+
+    bodyEl.appendChild(topRowEl);
+    bodyEl.appendChild(barTrackEl);
+    bodyEl.appendChild(detailWrapEl);
+
+    pillEl.appendChild(iconEl);
+    pillEl.appendChild(bodyEl);
+
+    const entry = {
+      item,
+      itemDisposables,
+      contentDisposables: itemDisposables.add(new DisposableStore()),
+      itemListeners: itemDisposables.add(new DisposableStore()),
+      pillEl,
+      iconEl,
+      bodyEl,
+      topRowEl,
+      textWrapEl,
+      textSpanEl,
+      metaRightEl,
+      pctEl,
+      actionsEl,
+      closeBtnEl,
+      barTrackEl,
+      barFillEl,
+      detailWrapEl,
+      detailSpanEl,
+      kind,
+      isPersistent,
+      isStickyPrompt: this.isItemStickyPrompt(item),
+      startSeq: isPersistent ? this.nextStartSeq++ : 0,
+      createdAt: Date.now(),
+      rawText: item.message?.raw || "",
+      hovered: false,
+      focused: false,
+      leaving: false,
+      hiddenByCap: false,
+      pendingModelReplacement: false,
+      waitingForWindowFocus: false,
+      timerHandle: void 0,
+      timerStartedAt: 0,
+      remainingMs: getArenaLifetimeMs(kind, item.hasActions),
+      collapsedWidth: 160,
+      expandedWidth: 160,
+      needsMultilineOnHover: false,
+      titleOverflows: false,
+      detailOverflows: false
     };
-    hideAfterTimeout();
-    disposables.add(toDisposable(() => clearTimeout(purgeTimeoutHandle)));
-  }
-  removeToast(item) {
-    let focusEditor = false;
-    this.pendingToasts.remove(item);
-    const notificationToast = this.mapNotificationToToast.get(item);
-    if (notificationToast) {
-      const toastHasDOMFocus = isAncestorOfActiveElement(notificationToast.container);
-      if (toastHasDOMFocus) {
-        focusEditor = !(this.focusNext() || this.focusPrevious());
+
+    // Mount container & make visible BEFORE measuring text width so getBoundingClientRect() is live (not display:none)
+    this.setContainerVisible(true);
+    container.appendChild(pillEl);
+
+    this.setupPillInteractions(entry);
+    this.bindItemListeners(entry);
+    this.renderEntryContent(entry);
+
+    this.entries.push(entry);
+    this.mapNotificationToEntry.set(item, entry);
+
+    this.enforceTransientCap(entry);
+    this.syncStackOrder();
+
+    item.updateVisibility(true);
+
+    scheduleAtNextAnimationFrame(getWindow(container), () => {
+      if (!entry.leaving) {
+        pillEl.classList.add("is-mounted");
       }
-      this.mapNotificationToToast.delete(item);
+    });
+
+    this.scheduleEntryLifetime(entry);
+  }
+  createCloseGlyph() {
+    const svg = createSvgNode("svg", {
+      viewBox: "0 0 12 12",
+      width: "11",
+      height: "11",
+      "aria-hidden": "true",
+      focusable: "false"
+    });
+    svg.appendChild(createSvgNode("path", {
+      d: "M3 3L9 9M9 3L3 9",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.5",
+      "stroke-linecap": "round"
+    }));
+    return svg;
+  }
+  setupPillInteractions(entry) {
+    const { pillEl, closeBtnEl, itemDisposables } = entry;
+
+    itemDisposables.add(addDisposableListener(pillEl, EventType.MOUSE_ENTER, () => {
+      if (entry.leaving) {
+        return;
+      }
+      entry.hovered = true;
+      this.pauseEntryTimer(entry);
+      this.applyEntrySizing(entry);
+    }));
+
+    itemDisposables.add(addDisposableListener(pillEl, EventType.MOUSE_LEAVE, () => {
+      if (entry.leaving) {
+        return;
+      }
+      entry.hovered = false;
+      this.applyEntrySizing(entry);
+      if (!entry.focused) {
+        this.resumeEntryTimerAfterHover(entry);
+      }
+    }));
+
+    const focusTracker = itemDisposables.add(trackFocus(pillEl));
+    itemDisposables.add(focusTracker.onDidFocus(() => {
+      if (entry.leaving) {
+        return;
+      }
+      entry.focused = true;
+      this.notificationFocusedContextKey.set(true);
+      this.pauseEntryTimer(entry);
+      this.applyEntrySizing(entry);
+    }));
+    itemDisposables.add(focusTracker.onDidBlur(() => {
+      entry.focused = false;
+      if (!this.hasSomeFocusedToast()) {
+        this.notificationFocusedContextKey.reset();
+      }
+      if (!entry.leaving) {
+        this.applyEntrySizing(entry);
+        if (!entry.hovered) {
+          this.resumeEntryTimerAfterHover(entry);
+        }
+      }
+    }));
+
+    itemDisposables.add(addDisposableListener(closeBtnEl, EventType.CLICK, (e) => {
+      EventHelper.stop(e, true);
+      if (entry.leaving) {
+        return;
+      }
+      if (!entry.item.hasProgress) {
+        entry.item.close();
+      } else {
+        this.fadeOutEntry(entry, true);
+      }
+    }));
+
+    itemDisposables.add(addDisposableListener(pillEl, EventType.MOUSE_UP, (e) => {
+      if (e.button === 1) {
+        EventHelper.stop(e, true);
+      }
+    }));
+
+    itemDisposables.add(addDisposableListener(pillEl, EventType.AUXCLICK, (e) => {
+      if (!entry.item.hasProgress && e.button === 1) {
+        EventHelper.stop(e, true);
+        entry.item.close();
+      }
+    }));
+
+    itemDisposables.add(addDisposableListener(pillEl, EventType.CLICK, (e) => {
+      if (entry.leaving) {
+        return;
+      }
+      const target = e.target;
+      if (isHTMLElement(target) && target.closest("a, button, .arena-toast-actions")) {
+        return;
+      }
+      // Arena click-to-dismiss rule: clicking a non-persistent toast dismisses it immediately
+      if (!entry.isPersistent && !entry.item.hasActions) {
+        EventHelper.stop(e, true);
+        this.fadeOutEntry(entry, true);
+      }
+    }));
+
+    itemDisposables.add(addDisposableListener(pillEl, EventType.CONTEXT_MENU, (e) => {
+      EventHelper.stop(e, true);
+      const menuActions = [this.copyAction];
+      if (isNonEmptyArray(entry.item.actions?.secondary)) {
+        const configureAction = this.instantiationService.createInstance(
+          ConfigureNotificationAction,
+          ConfigureNotificationAction.ID,
+          ConfigureNotificationAction.LABEL,
+          entry.item
+        );
+        entry.contentDisposables.add(configureAction);
+        menuActions.push(...entry.item.actions.secondary);
+      }
+      this.contextMenuService.showContextMenu({
+        getAnchor: () => e,
+        getActions: () => menuActions,
+        getActionsContext: () => entry.item,
+        actionRunner: this.actionRunner
+      });
+    }));
+  }
+  hasSomeFocusedToast() {
+    for (const entry of this.entries) {
+      if (!entry.leaving && entry.focused) {
+        return true;
+      }
     }
-    const notificationDisposables = this.mapNotificationToDisposable.get(item);
-    if (notificationDisposables) {
-      dispose(notificationDisposables);
-      this.mapNotificationToDisposable.delete(item);
+    return false;
+  }
+  bindItemListeners(entry) {
+    entry.itemListeners.clear();
+    const item = entry.item;
+    entry.itemListeners.add(Event2.once(item.onDidClose)(() => {
+      this.onModelRemoveNotification(item);
+    }));
+    entry.itemListeners.add(item.onDidChangeContent((e) => {
+      if (entry.leaving) {
+        return;
+      }
+      const wasPersistent = entry.isPersistent;
+      const nowPersistent = this.isItemPersistentOngoing(item);
+      entry.rawText = item.message?.raw || "";
+      entry.kind = inferArenaToastKind(item);
+      entry.isPersistent = nowPersistent;
+      entry.isStickyPrompt = this.isItemStickyPrompt(item);
+
+      if (!wasPersistent && nowPersistent) {
+        entry.startSeq = this.nextStartSeq++;
+        this.clearEntryTimer(entry);
+      } else if (wasPersistent && !nowPersistent) {
+        // Arena ToResult in-place morph: ongoing task completed without immediate close -> morph to result pill!
+        entry.startSeq = 0;
+        entry.createdAt = Date.now();
+        entry.remainingMs = getArenaLifetimeMs(entry.kind, item.hasActions);
+        this.enforceTransientCap(entry);
+        this.scheduleEntryLifetime(entry);
+      } else if (!nowPersistent && (e.kind === 0 /* SEVERITY */ || e.kind === 1 /* MESSAGE */ || e.kind === 2 /* ACTIONS */)) {
+        entry.remainingMs = getArenaLifetimeMs(entry.kind, item.hasActions);
+        if (!entry.hovered && !entry.focused) {
+          this.scheduleEntryLifetime(entry);
+        }
+      }
+
+      this.renderEntryContent(entry);
+      this.syncStackOrder();
+    }));
+  }
+  rebindEntry(entry, newItem) {
+    const oldItem = entry.item;
+    entry.pendingModelReplacement = false;
+    if (oldItem !== newItem) {
+      this.mapNotificationToEntry.delete(oldItem);
+      oldItem.updateVisibility(false);
+      entry.item = newItem;
+      this.mapNotificationToEntry.set(newItem, entry);
+      this.bindItemListeners(entry);
+      newItem.updateVisibility(true);
     }
-    if (this.mapNotificationToToast.size > 0) {
-      this.layout(this.workbenchDimensions);
+    entry.rawText = newItem.message?.raw || "";
+    entry.kind = inferArenaToastKind(newItem);
+    entry.isPersistent = this.isItemPersistentOngoing(newItem);
+    entry.isStickyPrompt = this.isItemStickyPrompt(newItem);
+    entry.createdAt = Date.now();
+    entry.remainingMs = getArenaLifetimeMs(entry.kind, newItem.hasActions);
+    this.renderEntryContent(entry);
+    this.syncStackOrder();
+    if (!entry.hovered && !entry.focused) {
+      this.scheduleEntryLifetime(entry);
+    }
+  }
+  renderEntryContent(entry) {
+    const { item } = entry;
+    entry.contentDisposables.clear();
+
+    const kind = entry.kind;
+    const fraction = computeProgressFraction(item);
+    const hasActions = item.hasActions;
+    const isProgressLayout = kind === "progress";
+
+    entry.pillEl.classList.toggle("mode-progress", isProgressLayout);
+    entry.pillEl.classList.toggle("mode-action", !isProgressLayout && hasActions);
+    entry.pillEl.classList.toggle("mode-compact", !isProgressLayout && !hasActions);
+    entry.pillEl.classList.toggle("is-persistent", entry.isPersistent);
+    entry.pillEl.dataset.kind = kind;
+    const ariaText = item.source ? localize(6852, null, item.message.raw, item.source) : localize(6851, null, item.message.raw);
+    entry.pillEl.setAttribute("aria-label", withSeverityPrefix(ariaText, item.severity));
+
+    renderArenaIcon(entry.iconEl, kind, fraction);
+
+    clearNode(entry.textSpanEl);
+    clearNode(entry.detailSpanEl);
+    clearNode(entry.actionsEl);
+
+    let measuredTitleText = "";
+    let measuredDetailText = "";
+
+    if (isProgressLayout) {
+      const { title, detail } = splitProgressMessage(item);
+      measuredTitleText = title;
+      measuredDetailText = detail || "进行中…";
+      entry.textSpanEl.textContent = title;
+      entry.detailSpanEl.textContent = measuredDetailText;
+
+      if (typeof fraction === "number") {
+        const pct = Math.round(fraction * 100);
+        entry.pctEl.textContent = `${pct}%`;
+        entry.pctEl.style.display = "";
+        entry.barFillEl.classList.remove("is-indeterminate");
+        entry.barFillEl.style.width = `${Math.max(0, Math.min(100, fraction * 100)).toFixed(1)}%`;
+      } else {
+        entry.pctEl.textContent = "";
+        entry.pctEl.style.display = "none";
+        entry.barFillEl.style.width = "";
+        entry.barFillEl.classList.add("is-indeterminate");
+      }
+      entry.barTrackEl.style.display = "";
+      entry.detailWrapEl.style.display = "";
     } else {
-      this.doHide();
-      if (focusEditor) {
-        this.editorGroupService.activeGroup.focus();
+      const renderedMsg = NotificationMessageRenderer.render(item.message, {
+        callback: (link2) => {
+          this.openerService.open(URI.parse(link2), { allowCommands: true });
+        },
+        toDispose: entry.contentDisposables
+      });
+      entry.textSpanEl.appendChild(renderedMsg);
+      measuredTitleText = (renderedMsg.textContent || item.message?.raw || "").replace(/(\r\n|\n|\r)/gm, " ").trim();
+      entry.pctEl.textContent = "";
+      entry.pctEl.style.display = "none";
+      entry.barTrackEl.style.display = "none";
+      entry.detailWrapEl.style.display = "none";
+    }
+
+    let actionsWidth = 0;
+    const primaryActions = item.actions?.primary || [];
+    if (primaryActions.length > 0) {
+      const btnRunner = entry.contentDisposables.add(new class extends ActionRunner {
+        constructor(outerRunner, targetItem) {
+          super();
+          this.outerRunner = outerRunner;
+          this.targetItem = targetItem;
+        }
+        async runAction(action) {
+          this.outerRunner.run(action, this.targetItem);
+          if (!(action instanceof ChoiceAction) || !action.keepOpen) {
+            this.targetItem.close();
+          }
+        }
+      }(this.actionRunner, item));
+
+      for (let i = 0; i < primaryActions.length; i++) {
+        const action = primaryActions[i];
+        const btn = $(`button.arena-toast-btn${i === 0 ? ".is-primary" : ""}`, {
+          type: "button",
+          title: action.tooltip || action.label
+        }, action.label);
+        if (!action.enabled) {
+          btn.disabled = true;
+        }
+        entry.contentDisposables.add(addDisposableListener(btn, EventType.CLICK, (e) => {
+          EventHelper.stop(e, true);
+          if (!btn.disabled) {
+            btnRunner.run(action);
+          }
+        }));
+        entry.actionsEl.appendChild(btn);
+        actionsWidth += this.measureSingleLineWidth(action.label, true) + 22;
+
+        if (action instanceof ChoiceAction && isNonEmptyArray(action.menu)) {
+          const dropBtn = $("button.arena-toast-btn.is-dropdown", {
+            type: "button",
+            title: ConfigureNotificationAction.LABEL || "More Actions",
+            "aria-label": ConfigureNotificationAction.LABEL || "More Actions"
+          }, "▾");
+          entry.contentDisposables.add(addDisposableListener(dropBtn, EventType.CLICK, (e) => {
+            EventHelper.stop(e, true);
+            this.contextMenuService.showContextMenu({
+              getAnchor: () => dropBtn,
+              getActions: () => action.menu,
+              getActionsContext: () => item,
+              actionRunner: btnRunner
+            });
+          }));
+          entry.actionsEl.appendChild(dropBtn);
+          actionsWidth += 24;
+        }
+      }
+      entry.actionsEl.style.display = "";
+    } else {
+      entry.actionsEl.style.display = "none";
+    }
+
+    const showCloseBtn = !entry.isPersistent && (hasActions || entry.isStickyPrompt);
+    entry.closeBtnEl.style.display = showCloseBtn ? "" : "none";
+    if (showCloseBtn) {
+      actionsWidth += 22;
+    }
+
+    // Compute exact Arena collapsed & hover-expanded widths
+    const maxPillW = this.getMaxAllowedPillWidth();
+    const naturalTitleW = this.measureSingleLineWidth(measuredTitleText, false);
+    const naturalDetailW = isProgressLayout ? this.measureSingleLineWidth(measuredDetailText, true) : 0;
+
+    if (isProgressLayout) {
+      const pctPad = entry.pctEl.textContent ? 38 : 0;
+      const rightReserve = pctPad + (actionsWidth > 0 ? actionsWidth + 6 : 0);
+      const baseTextSlot = ARENA_PROGRESS_TEXT_WIDTH;
+      entry.collapsedWidth = Math.min(maxPillW, ARENA_LEFT_TEXT_OFFSET + baseTextSlot + rightReserve + ARENA_RIGHT_PAD);
+      const fullNeededTextW = Math.max(baseTextSlot, naturalTitleW, naturalDetailW - rightReserve);
+      const idealExpandedW = ARENA_LEFT_TEXT_OFFSET + fullNeededTextW + rightReserve + ARENA_RIGHT_PAD;
+      entry.expandedWidth = Math.min(maxPillW, Math.max(entry.collapsedWidth, idealExpandedW));
+      entry.titleOverflows = naturalTitleW > baseTextSlot;
+      entry.detailOverflows = naturalDetailW > (baseTextSlot + rightReserve);
+      entry.needsMultilineOnHover = idealExpandedW > maxPillW;
+    } else {
+      const rightReserve = actionsWidth > 0 ? actionsWidth + 10 : 0;
+      const collapsedTextCap = hasActions ? Math.max(180, ARENA_COLLAPSED_TEXT_MAX - Math.min(140, rightReserve)) : ARENA_COLLAPSED_TEXT_MAX;
+      const collapsedTextW = Math.min(naturalTitleW, collapsedTextCap);
+      entry.collapsedWidth = Math.min(
+        maxPillW,
+        Math.max(88, ARENA_LEFT_TEXT_OFFSET + collapsedTextW + rightReserve + ARENA_RIGHT_PAD)
+      );
+      const actualCollapsedTextSlot = Math.max(40, entry.collapsedWidth - ARENA_LEFT_TEXT_OFFSET - rightReserve - ARENA_RIGHT_PAD);
+      const idealExpandedW = ARENA_LEFT_TEXT_OFFSET + naturalTitleW + rightReserve + ARENA_RIGHT_PAD;
+      entry.expandedWidth = Math.min(maxPillW, Math.max(entry.collapsedWidth, idealExpandedW));
+      entry.titleOverflows = naturalTitleW > actualCollapsedTextSlot;
+      entry.detailOverflows = false;
+      entry.needsMultilineOnHover = idealExpandedW > maxPillW;
+    }
+
+    this.applyEntrySizing(entry);
+  }
+  applyEntrySizing(entry) {
+    const isExpanded = entry.hovered || entry.focused;
+    const targetW = isExpanded ? entry.expandedWidth : entry.collapsedWidth;
+    entry.pillEl.style.width = `${targetW}px`;
+    entry.pillEl.classList.toggle("is-hovered", isExpanded);
+    entry.pillEl.classList.toggle("is-multiline", isExpanded && entry.needsMultilineOnHover);
+    entry.textWrapEl.classList.toggle("is-faded", !isExpanded && entry.titleOverflows);
+    entry.detailWrapEl.classList.toggle("is-faded", !isExpanded && entry.detailOverflows);
+  }
+  relayoutAllEntries() {
+    if (!this._isVisible) {
+      return;
+    }
+    for (const entry of this.entries) {
+      if (!entry.leaving) {
+        this.renderEntryContent(entry);
       }
     }
   }
-  removeToasts() {
-    this.pendingToasts.clear();
-    this.mapNotificationToToast.clear();
-    this.mapNotificationToDisposable.forEach((disposable) => dispose(disposable));
-    this.mapNotificationToDisposable.clear();
-    this.doHide();
-  }
-  doHide() {
-    this.notificationsToastsContainer?.classList.remove("visible");
-    this.notificationsToastsVisibleContextKey.set(false);
-    if (this._isVisible) {
-      this._isVisible = false;
-      this._onDidChangeVisibility.fire();
+  scheduleEntryLifetime(entry) {
+    this.clearEntryTimer(entry);
+    if (entry.leaving || entry.isPersistent || entry.isStickyPrompt) {
+      return;
     }
+    if (!this.hostService.hasFocus) {
+      entry.waitingForWindowFocus = true;
+      return;
+    }
+    entry.waitingForWindowFocus = false;
+    this.armEntryTimer(entry, entry.remainingMs);
+  }
+  armEntryTimer(entry, durationMs) {
+    this.clearEntryTimer(entry);
+    const ms = Math.max(150, durationMs);
+    entry.remainingMs = ms;
+    entry.timerStartedAt = Date.now();
+    entry.timerHandle = setTimeout(() => {
+      entry.timerHandle = void 0;
+      if (!entry.leaving && !entry.isPersistent && !entry.hovered && !entry.focused) {
+        this.fadeOutEntry(entry, false);
+      }
+    }, ms);
+  }
+  pauseEntryTimer(entry) {
+    if (entry.timerHandle) {
+      const elapsed = Date.now() - entry.timerStartedAt;
+      entry.remainingMs = Math.max(ARENA_HOVER_GRACE_MS, entry.remainingMs - elapsed);
+      clearTimeout(entry.timerHandle);
+      entry.timerHandle = void 0;
+    }
+    entry.waitingForWindowFocus = false;
+  }
+  resumeEntryTimerAfterHover(entry) {
+    if (entry.leaving || entry.isPersistent || entry.isStickyPrompt) {
+      return;
+    }
+    // Arena BrowserToast rule: leaving hover grants a crisp 1200ms post-hover grace on transient pills
+    const nextMs = entry.item.hasActions ? Math.max(ARENA_HOVER_GRACE_MS, entry.remainingMs) : ARENA_HOVER_GRACE_MS;
+    entry.remainingMs = nextMs;
+    this.scheduleEntryLifetime(entry);
+  }
+  clearEntryTimer(entry) {
+    if (entry.timerHandle) {
+      clearTimeout(entry.timerHandle);
+      entry.timerHandle = void 0;
+    }
+  }
+  enforceTransientCap(exemptEntry) {
+    const activeTransients = this.entries.filter((e) => !e.leaving && !e.isPersistent);
+    if (activeTransients.length <= ARENA_MAX_TRANSIENT) {
+      return;
+    }
+    activeTransients.sort((a, b) => a.createdAt - b.createdAt);
+    let excess = activeTransients.length - ARENA_MAX_TRANSIENT;
+    for (const candidate of activeTransients) {
+      if (excess <= 0) {
+        break;
+      }
+      if (candidate === exemptEntry) {
+        continue;
+      }
+      this.fadeOutEntry(candidate, false);
+      excess--;
+    }
+  }
+  ensureSummaryPill() {
+    if (!this.summaryPillEl) {
+      const container = this.ensureContainer();
+      const pill = this.summaryPillEl = $(".arena-toast-pill.mode-compact.is-summary.is-mounted");
+      pill.tabIndex = 0;
+      pill.setAttribute("role", "button");
+      const icon = this.summaryIconEl = $(".arena-toast-icon");
+      renderArenaIcon(icon, "spinner", void 0);
+      const body = $(".arena-toast-body");
+      const row = $(".arena-toast-top-row");
+      const wrap = $(".arena-toast-text-wrap");
+      const text = this.summaryTextEl = $(".arena-toast-text");
+      wrap.appendChild(text);
+      row.appendChild(wrap);
+      body.appendChild(row);
+      pill.appendChild(icon);
+      pill.appendChild(body);
+      this._register(addDisposableListener(pill, EventType.CLICK, (e) => {
+        EventHelper.stop(e, true);
+        const cmd = CommandsRegistry.getCommand(SHOW_NOTIFICATIONS_CENTER);
+        if (cmd) {
+          this.instantiationService.invokeFunction(cmd.handler);
+        }
+      }));
+      container.appendChild(pill);
+    }
+    return this.summaryPillEl;
+  }
+  syncStackOrder() {
+    if (!this.notificationsToastsContainer) {
+      return;
+    }
+    const position2 = getNotificationsPosition(this.configurationService);
+    const isTopDown = position2 === "top-right" /* TOP_RIGHT */;
+
+    const persistentAll = this.entries
+      .filter((e) => e.isPersistent && !e.leaving)
+      .sort((a, b) => a.startSeq - b.startSeq);
+
+    const visiblePersistent = persistentAll.slice(0, ARENA_MAX_PERSISTENT);
+    const hiddenPersistent = persistentAll.slice(ARENA_MAX_PERSISTENT);
+
+    for (const p of visiblePersistent) {
+      if (p.hiddenByCap) {
+        p.hiddenByCap = false;
+        p.pillEl.style.display = "";
+      }
+    }
+    for (const p of hiddenPersistent) {
+      p.hiddenByCap = true;
+      p.pillEl.style.display = "none";
+    }
+
+    const transients = this.entries
+      .filter((e) => !e.isPersistent)
+      .sort((a, b) => a.createdAt - b.createdAt);
+
+    let summaryEl;
+    if (hiddenPersistent.length > 0) {
+      summaryEl = this.ensureSummaryPill();
+      const label = `另有 ${hiddenPersistent.length} 项进行中`;
+      if (this.summaryTextEl && this.summaryTextEl.textContent !== label) {
+        this.summaryTextEl.textContent = label;
+        const w = ARENA_LEFT_TEXT_OFFSET + this.measureSingleLineWidth(label, false) + ARENA_RIGHT_PAD;
+        summaryEl.style.width = `${w}px`;
+      }
+      summaryEl.style.display = "";
+    } else if (this.summaryPillEl) {
+      this.summaryPillEl.style.display = "none";
+    }
+
+    // Bottom-up stack (bottom-left / bottom-right):
+    //   top -> bottom in DOM: [older transients ... newest transient], [summary if any], [newest persistent ... oldest persistent at very bottom]
+    // Top-down stack (top-right):
+    //   top -> bottom in DOM: [oldest persistent ... newest persistent], [summary if any], [newest transient ... older transients]
+    const orderedEls = [];
+    if (isTopDown) {
+      for (const p of visiblePersistent) {
+        orderedEls.push(p.pillEl);
+      }
+      if (summaryEl) {
+        orderedEls.push(summaryEl);
+      }
+      for (let i = transients.length - 1; i >= 0; i--) {
+        orderedEls.push(transients[i].pillEl);
+      }
+    } else {
+      for (const t of transients) {
+        orderedEls.push(t.pillEl);
+      }
+      if (summaryEl) {
+        orderedEls.push(summaryEl);
+      }
+      for (let i = visiblePersistent.length - 1; i >= 0; i--) {
+        orderedEls.push(visiblePersistent[i].pillEl);
+      }
+    }
+
+    for (const el of orderedEls) {
+      if (el.parentElement !== this.notificationsToastsContainer || this.notificationsToastsContainer.lastElementChild !== el) {
+        this.notificationsToastsContainer.appendChild(el);
+      }
+    }
+  }
+  fadeOutEntry(entry, fast) {
+    if (entry.leaving) {
+      return;
+    }
+    entry.leaving = true;
+    entry.pendingModelReplacement = false;
+    this.clearEntryTimer(entry);
+    entry.pillEl.classList.toggle("is-fast-leave", !!fast);
+    entry.pillEl.classList.add("is-leaving");
+    entry.pillEl.classList.remove("is-mounted");
+
+    const ms = fast ? ARENA_FAST_FADE_OUT_MS : ARENA_FADE_OUT_MS;
+    const reduceMotion = this.container.classList.contains("monaco-reduce-motion");
+    if (reduceMotion) {
+      this.finalizeRemoveEntry(entry);
+      return;
+    }
+    setTimeout(() => {
+      this.finalizeRemoveEntry(entry);
+    }, ms);
+  }
+  finalizeRemoveEntry(entry) {
+    const idx = this.entries.indexOf(entry);
+    if (idx >= 0) {
+      this.entries.splice(idx, 1);
+    }
+    if (this.mapNotificationToEntry.get(entry.item) === entry) {
+      this.mapNotificationToEntry.delete(entry.item);
+      entry.item.updateVisibility(false);
+    }
+    const wasFocused = entry.focused || isAncestorOfActiveElement(entry.pillEl);
+    entry.pillEl.remove();
+    dispose(entry.itemDisposables);
+
+    if (!this.hasSomeFocusedToast()) {
+      this.notificationFocusedContextKey.reset();
+    }
+
+    this.syncStackOrder();
+
+    if (this.entries.length === 0) {
+      this.setContainerVisible(false);
+      if (wasFocused) {
+        this.editorGroupService.activeGroup?.focus();
+      }
+    } else if (wasFocused) {
+      if (!this.focusLast()) {
+        this.editorGroupService.activeGroup?.focus();
+      }
+    }
+  }
+  removeToasts(immediate = false) {
+    this.pendingToasts.clear();
+    for (const entry of [...this.entries]) {
+      if (immediate) {
+        this.clearEntryTimer(entry);
+        if (this.mapNotificationToEntry.get(entry.item) === entry) {
+          this.mapNotificationToEntry.delete(entry.item);
+          entry.item.updateVisibility(false);
+        }
+        entry.pillEl.remove();
+        dispose(entry.itemDisposables);
+      } else {
+        this.fadeOutEntry(entry, true);
+      }
+    }
+    if (immediate) {
+      this.entries.length = 0;
+      if (this.summaryPillEl) {
+        this.summaryPillEl.style.display = "none";
+      }
+      this.notificationFocusedContextKey.reset();
+      this.setContainerVisible(false);
+    }
+  }
+  setContainerVisible(visible) {
+    if (this._isVisible === visible) {
+      return;
+    }
+    this._isVisible = visible;
+    this.notificationsToastsContainer?.classList.toggle("visible", visible);
+    this.notificationsToastsVisibleContextKey.set(visible);
+    this._onDidChangeVisibility.fire();
   }
   hide() {
     const focusEditor = this.notificationsToastsContainer ? isAncestorOfActiveElement(this.notificationsToastsContainer) : false;
-    this.removeToasts();
+    this.removeToasts(true);
     if (focusEditor) {
-      this.editorGroupService.activeGroup.focus();
+      this.editorGroupService.activeGroup?.focus();
     }
+  }
+  getNavigablePills() {
+    if (!this.notificationsToastsContainer || !this._isVisible) {
+      return [];
+    }
+    return Array.from(this.notificationsToastsContainer.querySelectorAll(".arena-toast-pill"))
+      .filter((el) => isHTMLElement(el) && el.style.display !== "none" && !el.classList.contains("is-leaving"));
   }
   focus() {
-    const toasts = this.getToasts(2 /* VISIBLE */);
-    if (toasts.length > 0) {
-      toasts[0].list.focusFirst();
-      return true;
+    const pills = this.getNavigablePills();
+    if (pills.length === 0) {
+      return false;
     }
-    return false;
+    pills[pills.length - 1].focus();
+    return true;
   }
   focusNext() {
-    const toasts = this.getToasts(2 /* VISIBLE */);
-    for (let i2 = 0; i2 < toasts.length; i2++) {
-      const toast = toasts[i2];
-      if (toast.list.hasFocus()) {
-        const nextToast = toasts[i2 + 1];
-        if (nextToast) {
-          nextToast.list.focusFirst();
-          return true;
-        }
-        break;
-      }
+    const pills = this.getNavigablePills();
+    if (pills.length === 0) {
+      return false;
     }
-    return false;
+    const active = getActiveElement();
+    const idx = pills.findIndex((p) => p === active || p.contains(active));
+    const nextIdx = idx < 0 ? 0 : Math.min(pills.length - 1, idx + 1);
+    pills[nextIdx].focus();
+    return true;
   }
   focusPrevious() {
-    const toasts = this.getToasts(2 /* VISIBLE */);
-    for (let i2 = 0; i2 < toasts.length; i2++) {
-      const toast = toasts[i2];
-      if (toast.list.hasFocus()) {
-        const previousToast = toasts[i2 - 1];
-        if (previousToast) {
-          previousToast.list.focusFirst();
-          return true;
-        }
-        break;
-      }
+    const pills = this.getNavigablePills();
+    if (pills.length === 0) {
+      return false;
     }
-    return false;
+    const active = getActiveElement();
+    const idx = pills.findIndex((p) => p === active || p.contains(active));
+    const prevIdx = idx <= 0 ? 0 : idx - 1;
+    pills[prevIdx].focus();
+    return true;
   }
   focusFirst() {
-    const toast = this.getToasts(2 /* VISIBLE */)[0];
-    if (toast) {
-      toast.list.focusFirst();
-      return true;
+    const pills = this.getNavigablePills();
+    if (pills.length === 0) {
+      return false;
     }
-    return false;
+    pills[0].focus();
+    return true;
   }
   focusLast() {
-    const toasts = this.getToasts(2 /* VISIBLE */);
-    if (toasts.length > 0) {
-      toasts[toasts.length - 1].list.focusFirst();
-      return true;
+    const pills = this.getNavigablePills();
+    if (pills.length === 0) {
+      return false;
     }
-    return false;
+    pills[pills.length - 1].focus();
+    return true;
   }
   update(isCenterVisible) {
     if (this.isNotificationsCenterVisible !== isCenterVisible) {
       this.isNotificationsCenterVisible = isCenterVisible;
       if (this.isNotificationsCenterVisible) {
-        this.removeToasts();
+        this.removeToasts(true);
       }
     }
-  }
-  updateStyles() {
-    this.mapNotificationToToast.forEach(({ toast }) => {
-      const backgroundColor = this.getColor(NOTIFICATIONS_BACKGROUND);
-      toast.style.background = backgroundColor ? backgroundColor : "";
-      const borderColor = this.getColor(NOTIFICATIONS_TOAST_BORDER);
-      toast.style.border = borderColor ? `1px solid ${borderColor}` : "";
-    });
-  }
-  getToasts(state) {
-    const notificationToasts = [];
-    this.mapNotificationToToast.forEach((toast) => {
-      switch (state) {
-        case 0 /* HIDDEN_OR_VISIBLE */:
-          notificationToasts.push(toast);
-          break;
-        case 1 /* HIDDEN */:
-          if (!this.isToastInDOM(toast)) {
-            notificationToasts.push(toast);
-          }
-          break;
-        case 2 /* VISIBLE */:
-          if (this.isToastInDOM(toast)) {
-            notificationToasts.push(toast);
-          }
-          break;
-      }
-    });
-    return notificationToasts.reverse();
   }
   layout(dimension) {
     this.workbenchDimensions = dimension;
-    const maxDimensions = this.computeMaxDimensions();
     this.updateTopOffset();
-    if (maxDimensions.height) {
-      this.layoutContainer(maxDimensions.height);
+    if (this._isVisible) {
+      this.relayoutAllEntries();
     }
-    this.layoutLists(maxDimensions.width);
-  }
-  computeMaxDimensions() {
-    const maxWidth = NotificationsToasts.MAX_WIDTH;
-    let availableWidth = maxWidth;
-    let availableHeight;
-    if (this.workbenchDimensions) {
-      availableWidth = this.workbenchDimensions.width;
-      availableWidth -= 2 * 8;
-      availableHeight = this.workbenchDimensions.height;
-      if (this.layoutService.isVisible("workbench.parts.statusbar" /* STATUSBAR_PART */, mainWindow)) {
-        availableHeight -= 22;
-      }
-      if (this.layoutService.isVisible("workbench.parts.titlebar" /* TITLEBAR_PART */, mainWindow)) {
-        availableHeight -= 22;
-      }
-      availableHeight -= 2 * 12;
-    }
-    return new Dimension(Math.min(maxWidth, availableWidth), availableHeight ?? 0);
-  }
-  layoutLists(width2) {
-    this.mapNotificationToToast.forEach(({ list: list2 }) => list2.layout(width2));
-  }
-  layoutContainer(heightToGive) {
-    let singleToastHeightToGive = heightToGive;
-    let multipleToastsHeightToGive = Math.round(heightToGive * 0.618);
-    const toasts = this.getToasts(0 /* HIDDEN_OR_VISIBLE */);
-    for (const toast of toasts) {
-      toast.container.style.opacity = "0";
-      this.updateToastVisibility(toast, true);
-    }
-    const toastHeights = toasts.map((toast) => toast.container.offsetHeight);
-    let visibleToasts = 0;
-    for (let i2 = 0; i2 < toasts.length; i2++) {
-      const toast = toasts[i2];
-      const toastHeight = toastHeights[i2];
-      singleToastHeightToGive -= toastHeight;
-      multipleToastsHeightToGive -= toastHeight;
-      let makeVisible = false;
-      if (visibleToasts === NotificationsToasts.MAX_NOTIFICATIONS) {
-        makeVisible = false;
-      } else if (visibleToasts === 0 && singleToastHeightToGive >= 0 || visibleToasts > 0 && multipleToastsHeightToGive >= 0) {
-        makeVisible = true;
-      }
-      this.updateToastVisibility(toast, makeVisible);
-      toast.container.style.opacity = "";
-      if (makeVisible) {
-        visibleToasts++;
-      }
-    }
-  }
-  updateToastVisibility(toast, visible) {
-    if (this.isToastInDOM(toast) === visible) {
-      return;
-    }
-    const notificationsToastsContainer = assertReturnsDefined(this.notificationsToastsContainer);
-    if (visible) {
-      notificationsToastsContainer.appendChild(toast.container);
-    } else {
-      toast.container.remove();
-    }
-    toast.item.updateVisibility(visible);
-  }
-  isToastInDOM(toast) {
-    return !!toast.container.parentElement;
   }
 };
 
@@ -502,6 +1348,8 @@ NotificationsToasts = __decorateClass([
   __decorateParam(7, ILifecycleService),
   __decorateParam(8, IHostService),
   __decorateParam(9, IWorkbenchEnvironmentService),
-  __decorateParam(10, IConfigurationService)
+  __decorateParam(10, IConfigurationService),
+  __decorateParam(11, IOpenerService),
+  __decorateParam(12, IContextMenuService)
 ], NotificationsToasts);
 export { NotificationsToasts };

@@ -474,9 +474,9 @@ var StatusMessageViewItem = class {
 
 function getNotificationsPosition(configurationService) {
   const position2 = configurationService.getValue("workbench.notifications.position" /* NOTIFICATIONS_POSITION */);
-  if (position2 === "bottom-left" /* BOTTOM_LEFT */ || position2 === "top-right" /* TOP_RIGHT */) {
+  if (position2 === "bottom-right" /* BOTTOM_RIGHT */ || position2 === "top-right" /* TOP_RIGHT */) {
     return position2;
   }
-  return "bottom-right" /* BOTTOM_RIGHT */;
+  return "bottom-left" /* BOTTOM_LEFT */;
 }
 export { isNotificationViewItem, getNotificationsPosition, NotificationHandle, NotificationsModel, NotificationViewItemProgress, NotificationViewItem, ChoiceAction, StatusMessageViewItem };
