@@ -39,26 +39,144 @@ function sessionKey(session) {
   return safeCall(() => String(session.resource?.toString?.() ?? session.resource ?? session.id ?? ""), "") || void 0;
 }
 
-function activeThisLaunch(session) {
-  const timing = safeCall(() => session.timing, void 0) ?? {};
-  return [timing.created, timing.lastRequestStarted, timing.lastRequestEnded].some((t) => typeof t === "number" && t >= LAUNCH_TIME);
+function activeThisLaunch(session, chatModel) {
+  const timing = safeCall(() => session?.timing, void 0) ?? {};
+  const modelTiming = safeCall(() => chatModel?.timing, void 0) ?? {};
+  return [
+    timing.created,
+    timing.lastRequestStarted,
+    timing.lastRequestEnded,
+    modelTiming.created,
+    modelTiming.lastRequestStarted,
+    modelTiming.lastRequestEnded
+  ].some((t) => typeof t === "number" && t >= LAUNCH_TIME);
 }
 
 // tracker: Map key -> { baseline: status at first sight, live: counted from now until restart }
 // Shared by the taskbar circle and the conversation list tint so both always agree.
 var SHARED_TRACKER = new Map();
 
-// key -> status signature the user has seen (window in front, conversation on screen).
+// key -> monotonic activity stamp the user has seen while OpenCode is in the foreground
+// with the conversation / chat editor page open. Does NOT depend on live ChatModel presence,
+// so closing a conversation (which disposes ChatModel) never resurrects a dismissed red/green state.
 var SEEN = new Map();
+var PERSISTED_READ = new Map();
 var BRIDGE_TASK_LISTENERS = globalThis.__ocBridgeTasksListeners ??= new Set();
 var RESOLVE_CHAT_MODEL = void 0;
 var FOREGROUND_CHECKER = void 0;
 var BRIDGE_AWAITING_FOR_SESSION = void 0;
 var WIDGET_AWAITING_FOR_SESSION = void 0;
-function seenSignature(session) {
-  const timing = safeCall(() => session.timing, void 0) ?? {};
-  const reqCount = safeCall(() => RESOLVE_CHAT_MODEL?.(session.resource)?.getRequests?.()?.length ?? "", "");
-  return `${session.status}|${timing.lastRequestStarted ?? timing.created ?? ""}|${reqCount}`;
+
+function sessionActivityStamp(session, chatModel) {
+  const modelTiming = safeCall(() => chatModel?.timing, void 0);
+  const sessTiming = safeCall(() => session?.timing, void 0);
+  const startedAt = Number(modelTiming?.lastRequestStarted ?? sessTiming?.lastRequestStarted ?? 0) || 0;
+  const endedAt = Number(modelTiming?.lastRequestEnded ?? sessTiming?.lastRequestEnded ?? 0) || 0;
+  const createdAt = Number(modelTiming?.created ?? sessTiming?.created ?? 0) || 0;
+  const reqs = safeCall(() => chatModel?.getRequests?.(), void 0);
+  const liveReqCount = Array.isArray(reqs) ? reqs.length : void 0;
+  const lastReqId = Array.isArray(reqs) && reqs.length ? String(reqs[reqs.length - 1]?.id ?? "") : "";
+  return { startedAt, endedAt, createdAt, liveReqCount, lastReqId };
+}
+
+function recordSessionSeen(key, session, chatModel) {
+  if (!key || !session) return false;
+  const stamp = sessionActivityStamp(session, chatModel);
+  const prev = SEEN.get(key);
+  const next = {
+    startedAt: Math.max(stamp.startedAt, prev?.startedAt ?? 0),
+    endedAt: Math.max(stamp.endedAt, prev?.endedAt ?? 0),
+    createdAt: stamp.createdAt || prev?.createdAt || 0,
+    reqCount: stamp.liveReqCount !== void 0 ? stamp.liveReqCount : (prev?.reqCount ?? 0),
+    lastReqId: stamp.lastReqId || prev?.lastReqId || "",
+    seenAt: prev?.seenAt ?? Date.now()
+  };
+  const changed = !prev ||
+    prev.startedAt !== next.startedAt ||
+    prev.endedAt !== next.endedAt ||
+    prev.reqCount !== next.reqCount ||
+    prev.lastReqId !== next.lastReqId;
+  if (!prev || changed) {
+    next.seenAt = Date.now();
+    SEEN.set(key, next);
+  }
+  return changed;
+}
+
+function isSessionSeen(key, session, chatModel) {
+  const seen = SEEN.get(key);
+  if (!seen) return false;
+  const stamp = sessionActivityStamp(session, chatModel);
+  if (stamp.lastReqId && seen.lastReqId && stamp.lastReqId !== seen.lastReqId) {
+    return false;
+  }
+  if (stamp.liveReqCount !== void 0 && seen.reqCount > 0 && stamp.liveReqCount > seen.reqCount) {
+    return false;
+  }
+  if (stamp.startedAt > 0) {
+    if (seen.startedAt > 0 && stamp.startedAt > seen.startedAt) {
+      return false;
+    }
+    if (seen.startedAt === 0 && stamp.startedAt > seen.seenAt) {
+      return false;
+    }
+  }
+  if (stamp.endedAt > 0) {
+    const baselineEnd = Math.max(seen.endedAt, seen.seenAt);
+    if (stamp.endedAt > baselineEnd + 2e3) {
+      return false;
+    }
+  }
+  if (stamp.startedAt > seen.startedAt) seen.startedAt = stamp.startedAt;
+  if (stamp.endedAt > seen.endedAt) seen.endedAt = stamp.endedAt;
+  if (stamp.liveReqCount !== void 0 && seen.reqCount === 0 && stamp.liveReqCount > 0) seen.reqCount = stamp.liveReqCount;
+  if (stamp.lastReqId && !seen.lastReqId) seen.lastReqId = stamp.lastReqId;
+  return true;
+}
+
+function persistSessionReadOnce(key, session, chatModel) {
+  if (!key || !session) return false;
+  const stamp = sessionActivityStamp(session, chatModel);
+  const token = `${stamp.startedAt}|${stamp.endedAt}|${stamp.lastReqId}`;
+  if (PERSISTED_READ.get(key) === token && safeCall(() => session.isRead(), false)) {
+    return false;
+  }
+  PERSISTED_READ.set(key, token);
+  queueMicrotask(() => safeCall(() => session.setRead(true), void 0));
+  return true;
+}
+
+function clearSessionSeenByResource(resource) {
+  const key = resource ? sessionKey({ resource }) : void 0;
+  if (!key) return;
+  SEEN.delete(key);
+  PERSISTED_READ.delete(key);
+}
+
+function resolveEffectiveSessionStatus(session, chatModel) {
+  const rawStatus = session?.status;
+  if (!chatModel) return rawStatus;
+  const reqs = safeCall(() => chatModel.getRequests?.(), void 0);
+  if (!Array.isArray(reqs) || reqs.length === 0) return rawStatus;
+  const last = reqs[reqs.length - 1];
+  const resp = last?.response;
+  const modelInProg = Boolean(safeCall(() => chatModel.requestInProgress?.get?.(), false)) || Boolean(last && (!resp || !resp.isComplete));
+  if (modelInProg) {
+    if (rawStatus === STATUS_NEEDS_INPUT || Boolean(safeCall(() => chatModel.requestNeedsInput?.get?.(), false))) {
+      return STATUS_NEEDS_INPUT;
+    }
+    return STATUS_IN_PROGRESS;
+  }
+  if (rawStatus === STATUS_FAILED || rawStatus === STATUS_COMPLETED) {
+    return rawStatus;
+  }
+  if (resp?.isCanceled || resp?.result?.errorDetails?.code === "canceled") {
+    return STATUS_COMPLETED;
+  }
+  if (resp?.result?.errorDetails) {
+    return STATUS_FAILED;
+  }
+  return STATUS_COMPLETED;
 }
 
 // Colour of one conversation:
@@ -67,10 +185,10 @@ function seenSignature(session) {
 // Green and red clear immediately whenever OpenCode is in the foreground and the conversation is open.
 function sessionStateColor(session, tracker = SHARED_TRACKER) {
   if (!session || safeCall(() => session.isArchived(), false)) return void 0;
-  const status = session.status;
   const key = sessionKey(session);
   if (!key) return void 0;
   const chatModel = safeCall(() => RESOLVE_CHAT_MODEL?.(session.resource), void 0);
+  const status = resolveEffectiveSessionStatus(session, chatModel);
   const chatModelActive = (() => {
     if (!chatModel) return true;
     const reqs = safeCall(() => chatModel.getRequests?.(), []) ?? [];
@@ -105,37 +223,46 @@ function sessionStateColor(session, tracker = SHARED_TRACKER) {
     safeCall(() => WIDGET_AWAITING_FOR_SESSION?.(key) === true, false) ||
     safeCall(() => BRIDGE_AWAITING_FOR_SESSION?.(key, chatModel) === true, false)
   );
-  const inProgress = !needsInput && (status === STATUS_IN_PROGRESS || safeCall(() => Boolean(chatModel?.requestInProgress?.get?.()), false));
+  const inProgress = !needsInput && (chatModel ? chatModelActive && status === STATUS_IN_PROGRESS : status === STATUS_IN_PROGRESS);
   if (tracker) {
     let entry = tracker.get(key);
     if (!entry) {
       entry = { baseline: status, live: needsInput || inProgress };
       tracker.set(key, entry);
     }
-    if (!entry.live && (needsInput || inProgress || status !== entry.baseline || activeThisLaunch(session))) entry.live = true;
+    if (!entry.live && (needsInput || inProgress || status !== entry.baseline || activeThisLaunch(session, chatModel))) entry.live = true;
     if (!entry.live) return void 0;
   }
-  if (needsInput) return "amber";
-  if (inProgress) return "yellow";
-  const sig = seenSignature(session);
-  if (SEEN.has(key)) {
-    if (SEEN.get(key) === sig) return void 0;
+  if (needsInput) {
     SEEN.delete(key);
+    PERSISTED_READ.delete(key);
+    return "amber";
   }
-  if (status === STATUS_FAILED) {
-    if (safeCall(() => FOREGROUND_CHECKER?.(key) === true, false)) {
-      SEEN.set(key, sig);
+  if (inProgress) {
+    SEEN.delete(key);
+    PERSISTED_READ.delete(key);
+    return "yellow";
+  }
+  const visibleInForeground = safeCall(() => FOREGROUND_CHECKER?.(key) === true, false);
+  if (status === STATUS_FAILED || status === STATUS_COMPLETED) {
+    if (visibleInForeground) {
+      recordSessionSeen(key, session, chatModel);
+      if (status === STATUS_COMPLETED) {
+        persistSessionReadOnce(key, session, chatModel);
+      }
       return void 0;
     }
+    if (isSessionSeen(key, session, chatModel)) {
+      return void 0;
+    }
+    SEEN.delete(key);
+    PERSISTED_READ.delete(key);
+  }
+  if (status === STATUS_FAILED) {
     return "red";
   }
   if (status === STATUS_COMPLETED) {
     if (safeCall(() => session.isRead(), false)) return void 0;
-    if (safeCall(() => FOREGROUND_CHECKER?.(key) === true, false)) {
-      SEEN.set(key, sig);
-      queueMicrotask(() => safeCall(() => { if (!session.isRead()) session.setRead(true); }, void 0));
-      return void 0;
-    }
     return "green";
   }
   return void 0;
@@ -523,6 +650,14 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     FOREGROUND_CHECKER = (key) => this._isConversationVisibleInForeground(key);
     BRIDGE_AWAITING_FOR_SESSION = (key, chatModel) => this._isBridgeAwaitingForSession(key, chatModel);
     WIDGET_AWAITING_FOR_SESSION = (key) => this._isWidgetCarouselWaiting(key);
+    globalThis.__ocIsSessionVisibleInForeground = (resource) => {
+      const k = resource ? sessionKey({ resource }) : void 0;
+      return k ? this._isConversationVisibleInForeground(k) : false;
+    };
+    globalThis.__ocClearSessionSeen = (resource) => {
+      clearSessionSeenByResource(resource);
+      this._schedule(true);
+    };
     globalThis.__ocRefreshSessionStateColors = () => this._schedule(true);
     this._settledReplyRequests = new Set();
     globalThis.__ocRefreshBridgeTasksNow = () => { void this._refreshBridgeTasks(true); };
@@ -537,7 +672,11 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     // Seeing a conversation: window comes to the front, a chat widget switches conversation or shows.
     const watchWindow = (win) => {
       if (safeCall(() => win.document.hasFocus(), false)) this._focusedWindows.add(win);
-      const onFocus = () => { this._focusedWindows.add(win); this._schedule(true); };
+      const onFocus = () => {
+        this._focusedWindows.add(win);
+        this._markSeen();
+        this._schedule(true);
+      };
       const onBlur = () => {
         queueMicrotask(() => {
           if (!safeCall(() => win.document.hasFocus(), false)) this._focusedWindows.delete(win);
@@ -564,10 +703,23 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
       this._schedule(true);
     })), void 0);
     for (const ev of ["onDidChangeFocusedSession", "onDidChangeFocusedWidget"]) {
-      safeCall(() => this._register(chatWidgetService?.[ev]?.(() => this._schedule(true))), void 0);
+      safeCall(() => this._register(chatWidgetService?.[ev]?.(() => {
+        this._markSeen();
+        this._schedule(true);
+      })), void 0);
     }
-    safeCall(() => this._register(hostService?.onDidChangeFocus?.(() => this._schedule(true))), void 0);
-    safeCall(() => this._register(editorService?.onDidActiveEditorChange?.(() => this._schedule(true))), void 0);
+    safeCall(() => this._register(hostService?.onDidChangeFocus?.(() => {
+      this._markSeen();
+      this._schedule(true);
+    })), void 0);
+    safeCall(() => this._register(editorService?.onDidActiveEditorChange?.(() => {
+      this._markSeen();
+      this._schedule(true);
+    })), void 0);
+    safeCall(() => this._register(chatService?.onDidSubmitRequest?.((e) => {
+      const res = e?.chatSessionResource ?? e?.sessionResource ?? e;
+      clearSessionSeenByResource(res);
+    })), void 0);
     for (const ev of ["onDidSubmitRequest", "onDidDisposeSession", "onDidCreateModel"]) {
       safeCall(() => this._register(chatService?.[ev]?.(() => {
         void this._refreshBridgeTasks(true);
@@ -606,7 +758,10 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     for (const ev of ["onDidChangeViewModel", "onDidShow", "onDidHide", "onDidFocus"]) {
       safeCall(() => {
         if (typeof w[ev] === "function") {
-          this._register(w[ev](() => this._schedule(true)));
+          this._register(w[ev](() => {
+            this._markSeen();
+            this._schedule(true);
+          }));
         }
       }, void 0);
     }
@@ -618,9 +773,35 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
     this._boundModels.add(m);
     safeCall(() => {
       if (typeof m.onDidChange === "function") {
-        this._register(m.onDidChange(() => this._schedule(true)));
+        this._register(m.onDidChange(() => {
+          this._captureForegroundSeenForResource(resource, m);
+          this._schedule(true);
+        }));
       }
     }, void 0);
+  }
+  _captureForegroundSeenForResource(resource, chatModel) {
+    const key = resource ? sessionKey({ resource }) : void 0;
+    if (!key || !this._isConversationVisibleInForeground(key)) return false;
+    const session = safeCall(() => this._agentSessionsService.getSession(resource), void 0);
+    if (!session) return false;
+    const model = chatModel ?? safeCall(() => this._chatService?.getSession(resource), void 0);
+    const effectiveStatus = resolveEffectiveSessionStatus(session, model);
+    if (effectiveStatus !== STATUS_FAILED && effectiveStatus !== STATUS_COMPLETED) return false;
+    let changed = recordSessionSeen(key, session, model);
+    if (effectiveStatus === STATUS_COMPLETED && persistSessionReadOnce(key, session, model)) {
+      changed = true;
+    }
+    return changed;
+  }
+  _isElementActuallyVisible(dom) {
+    if (!dom || !dom.isConnected) return false;
+    return safeCall(() => {
+      const r = dom.getBoundingClientRect();
+      if (!(r.width > 8 && r.height > 8)) return false;
+      const cs = dom.ownerDocument?.defaultView?.getComputedStyle?.(dom);
+      return !cs || (cs.display !== "none" && cs.visibility !== "hidden");
+    }, false);
   }
   _isWindowInForeground(doc) {
     if (!doc || safeCall(() => doc.visibilityState === "hidden", true)) return false;
@@ -631,14 +812,7 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
   }
   _isWidgetActuallyVisible(widget) {
     if (!widget || !safeCall(() => widget.visible, false)) return false;
-    const dom = widget.domNode;
-    if (!dom || !dom.isConnected) return false;
-    return safeCall(() => {
-      const r = dom.getBoundingClientRect();
-      if (!(r.width > 8 && r.height > 8)) return false;
-      const cs = dom.ownerDocument?.defaultView?.getComputedStyle?.(dom);
-      return !cs || (cs.display !== "none" && cs.visibility !== "hidden");
-    }, false);
+    return this._isElementActuallyVisible(widget.domNode);
   }
   _isWidgetCarouselWaiting(key) {
     if (!key) return false;
@@ -671,6 +845,13 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
       if (!this._isWindowInForeground(doc)) continue;
       const res = safeCall(() => widget.viewModel?.sessionResource, void 0);
       if (res && sessionKey({ resource: res }) === key) return true;
+    }
+    for (const pane of safeCall(() => this._editorService?.visibleEditorPanes, []) ?? []) {
+      const res = safeCall(() => pane?.input?.sessionResource, void 0);
+      if (!res || sessionKey({ resource: res }) !== key) continue;
+      const container = safeCall(() => pane?.getContainer?.() ?? pane?.widget?.domNode, void 0);
+      if (!this._isElementActuallyVisible(container)) continue;
+      if (this._isWindowInForeground(container?.ownerDocument)) return true;
     }
     return false;
   }
@@ -824,25 +1005,36 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
   // Red/green conversations the user is looking at right now count as seen.
   _markSeen() {
     let changed = false;
+    const foregroundResources = new Map();
     for (const widget of safeCall(() => this._chatWidgetService.getAllWidgets(), []) ?? []) {
       const resource = safeCall(() => widget.viewModel?.sessionResource, void 0);
       if (!resource || !this._isWidgetActuallyVisible(widget)) continue;
       const doc = safeCall(() => widget.domNode?.ownerDocument, void 0);
       if (!this._isWindowInForeground(doc)) continue;
+      const key = sessionKey({ resource });
+      if (key) foregroundResources.set(key, resource);
+    }
+    for (const pane of safeCall(() => this._editorService?.visibleEditorPanes, []) ?? []) {
+      const resource = safeCall(() => pane?.input?.sessionResource, void 0);
+      if (!resource) continue;
+      const container = safeCall(() => pane?.getContainer?.() ?? pane?.widget?.domNode, void 0);
+      if (!this._isElementActuallyVisible(container)) continue;
+      if (!this._isWindowInForeground(container?.ownerDocument)) continue;
+      const key = sessionKey({ resource });
+      if (key && !foregroundResources.has(key)) foregroundResources.set(key, resource);
+    }
+    for (const [key, resource] of foregroundResources) {
       const session = safeCall(() => this._agentSessionsService.getSession(resource), void 0);
       if (!session) continue;
       this._bindChatModel(resource);
-      const key = sessionKey(session);
-      if (!key) continue;
+      const chatModel = safeCall(() => this._chatService?.getSession(resource), void 0);
+      const effectiveStatus = resolveEffectiveSessionStatus(session, chatModel);
       const color = sessionStateColor(session, this._tracker);
-      if (color === "red" || color === "green" || session.status === STATUS_FAILED || session.status === STATUS_COMPLETED) {
-        const sig = seenSignature(session);
-        if (SEEN.get(key) !== sig) {
-          SEEN.set(key, sig);
+      if (color === "red" || color === "green" || effectiveStatus === STATUS_FAILED || effectiveStatus === STATUS_COMPLETED) {
+        if (recordSessionSeen(key, session, chatModel)) {
           changed = true;
         }
-        if (session.status === STATUS_COMPLETED && !safeCall(() => session.isRead(), true)) {
-          safeCall(() => session.setRead(true), void 0);
+        if (effectiveStatus === STATUS_COMPLETED && persistSessionReadOnce(key, session, chatModel)) {
           changed = true;
         }
       }
@@ -851,7 +1043,11 @@ var OpenCodeChatTaskbarBadge = class extends Disposable {
   }
   _update() {
     safeCall(() => {
-      for (const s of this._agentSessionsService.model.sessions) this._bindChatModel(s.resource);
+      for (const s of this._agentSessionsService.model.sessions) {
+        const k = sessionKey(s);
+        if (k) SESSIONS_BY_KEY.set(k, s);
+        this._bindChatModel(s.resource);
+      }
     }, void 0);
     this._markSeen();
     const colorsKey = safeCall(() => this._agentSessionsService.model.sessions.map((s) => `${sessionKey(s)}=${sessionStateColor(s, this._tracker) ?? ""}:${s.status ?? ""}`).join(";"), "");

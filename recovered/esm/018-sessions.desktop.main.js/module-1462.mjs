@@ -447,7 +447,7 @@ var AgentSessionsModel = class extends Disposable {
         }
         const changes = session.changes ?? getAgentChangesSummary(this._sessions.get(session.resource)?.changes);
         const normalizedChanges = changes && !(changes instanceof Array) ? { files: changes.files, insertions: changes.insertions, deletions: changes.deletions } : changes;
-        const shouldKeepOpenSessionRead = session.isRead === false && this.chatSessionsService.canSetChatSessionItemRead(session.resource) && !this.explicitlyMarkedUnreadSessions.has(session.resource) && !!this.chatWidgetService.getWidgetBySessionResource(session.resource);
+        const shouldKeepOpenSessionRead = !isSessionInProgressStatus(session.status) && session.isRead === false && this.chatSessionsService.canSetChatSessionItemRead(session.resource) && !this.explicitlyMarkedUnreadSessions.has(session.resource) && this.isSessionVisibleInForegroundWidget(session.resource);
         if (shouldKeepOpenSessionRead) {
           this.chatSessionsService.setChatSessionItemRead(session.resource, true);
         }
@@ -604,6 +604,38 @@ var AgentSessionsModel = class extends Disposable {
   ownsReadState(session) {
     return this.chatSessionsService.canSetChatSessionItemRead(session.resource);
   }
+  isSessionVisibleInForegroundWidget(resource) {
+    if (typeof globalThis.__ocIsSessionVisibleInForeground === "function") {
+      try {
+        return globalThis.__ocIsSessionVisibleInForeground(resource) === true;
+      } catch {
+      }
+    }
+    const targetKey = resource?.toString?.();
+    if (!targetKey) {
+      return false;
+    }
+    const widgets = typeof this.chatWidgetService.getAllWidgets === "function" ? this.chatWidgetService.getAllWidgets() : [this.chatWidgetService.getWidgetBySessionResource(resource)];
+    for (const widget of widgets ?? []) {
+      if (!widget || !widget.visible || widget.viewModel?.sessionResource?.toString?.() !== targetKey) {
+        continue;
+      }
+      const dom = widget.domNode;
+      if (!dom || !dom.isConnected) {
+        continue;
+      }
+      const rect = dom.getBoundingClientRect?.();
+      if (rect && !(rect.width > 8 && rect.height > 8)) {
+        continue;
+      }
+      const doc = dom.ownerDocument;
+      if (!doc || doc.visibilityState === "hidden" || !doc.hasFocus?.()) {
+        continue;
+      }
+      return true;
+    }
+    return false;
+  }
   isRead(session) {
     if (this.isArchived(session)) {
       return true;
@@ -618,7 +650,16 @@ var AgentSessionsModel = class extends Disposable {
     if (this.localReadDateCoversActivity(session, storedReadDate)) {
       return true;
     }
-    return !!this.chatWidgetService.getWidgetBySessionResource(session.resource);
+    if (!isSessionInProgressStatus(session.status) && this.isSessionVisibleInForegroundWidget(session.resource)) {
+      const state = this.resolveStateEntry(session) ?? {};
+      const activityTime = this.sessionTimeForReadStateTracking(session);
+      const newRead = Math.max(Date.now(), activityTime);
+      if (typeof state.read !== "number" || state.read < activityTime) {
+        this.sessionStates.set(session.resource, { ...state, read: newRead });
+      }
+      return true;
+    }
+    return false;
   }
   static {
     /** Grace window absorbing a click away from a session just before it finishes. */
@@ -636,6 +677,12 @@ var AgentSessionsModel = class extends Disposable {
     return session.timing.lastRequestEnded ?? session.timing.created;
   }
   setRead(session, read, skipEvent) {
+    if (!read && typeof globalThis.__ocClearSessionSeen === "function") {
+      try {
+        globalThis.__ocClearSessionSeen(session.resource);
+      } catch {
+      }
+    }
     if (this.ownsReadState(session)) {
       if (read) {
         this.explicitlyMarkedUnreadSessions.delete(session.resource);
@@ -651,8 +698,9 @@ var AgentSessionsModel = class extends Disposable {
     const state = this.resolveStateEntry(session) ?? {};
     let newRead;
     if (read) {
-      newRead = Math.max(Date.now(), this.sessionTimeForReadStateTracking(session));
-      if (typeof state.read === "number" && state.read >= newRead) {
+      const activityTime = this.sessionTimeForReadStateTracking(session);
+      newRead = Math.max(Date.now(), activityTime);
+      if (typeof state.read === "number" && state.read >= activityTime && state.read >= newRead - 1e3) {
         return;
       }
     } else {
