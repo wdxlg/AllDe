@@ -78,6 +78,9 @@ var main_exports = {};
 import { app as app14, dialog } from "electron";
 
 import { unlinkSync as unlinkSync2, promises as promises16 } from "fs";
+import * as fsOc from "node:fs";
+import * as pathOc from "node:path";
+import * as cpOc from "node:child_process";
 
 var CodeMain, code;
 
@@ -400,6 +403,102 @@ var init_main = __esm({
             });
           }
           if (isWindows2) {
+            if (!environmentMainService.args.wait && !environmentMainService.args.status) {
+              try {
+                const otherPid = await otherInstanceLaunchMainService.getMainProcessId();
+                let otherExe = "";
+                if (otherPid && otherPid !== process.pid) {
+                  try {
+                    otherExe = cpOc.execFileSync(
+                      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                      ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${Number(otherPid)} -ErrorAction SilentlyContinue).Path`],
+                      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3500, windowsHide: true }
+                    ).trim();
+                  } catch {}
+                }
+                if (otherExe && pathOc.resolve(otherExe).toLowerCase() !== pathOc.resolve(process.execPath).toLowerCase()) {
+                  if (startupWarningDialogHandle) {
+                    clearTimeout(startupWarningDialogHandle);
+                    startupWarningDialogHandle = void 0;
+                  }
+                  const choice = dialog.showMessageBoxSync(massageMessageBoxOptions({
+                    type: "question",
+                    buttons: [
+                      "关闭旧目录进程并启动此新版",
+                      "并排独立预览此新版（不关旧窗口）",
+                      "取消"
+                    ],
+                    defaultId: 0,
+                    cancelId: 2,
+                    noLink: true,
+                    message: "检测到另一目录的 OpenCode 正在后台运行",
+                    detail: `后台运行中的实例：\n${otherExe} (PID ${otherPid})\n\n当前启动的新版目录：\n${process.execPath}\n\n由于共享同一数据中心（${environmentMainService.userDataPath}），直接转发会打开旧目录界面而无法加载新版修改。\n\n• 选「关闭旧目录进程并启动此新版」：结束旧实例并用完整历史数据直接启动新版（旧窗口中正在执行的任务会中断）\n• 选「并排独立预览此新版」：自动同步配置与历史对话到独立预览目录并排打开新版，不影响正在运行的旧窗口`
+                  }, productService).options);
+                  if (choice === 0) {
+                    client.dispose();
+                    try {
+                      cpOc.execFileSync("taskkill.exe", ["/PID", String(Number(otherPid)), "/T", "/F"], { stdio: "ignore", timeout: 5000, windowsHide: true });
+                    } catch {}
+                    await new Promise((r) => setTimeout(r, 700));
+                    return this.claimInstance(logService, environmentMainService, lifecycleMainService, instantiationService, productService, false);
+                  } else if (choice === 1) {
+                    client.dispose();
+                    const hubRoot = pathOc.dirname(environmentMainService.userDataPath);
+                    const previewHub = pathOc.join(hubRoot, ".preview-hub");
+                    const srcUd = environmentMainService.userDataPath;
+                    const dstUd = pathOc.join(previewHub, "user-data");
+                    for (const sub of ["tmp", "user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim"]) {
+                      try { fsOc.mkdirSync(pathOc.join(previewHub, sub), { recursive: true }); } catch {}
+                    }
+                    for (const rel of [
+                      "Local State",
+                      "machineid",
+                      "languagepacks.json",
+                      "User/settings.json",
+                      "User/keybindings.json",
+                      "User/chatLanguageModels.json",
+                      "User/globalStorage/storage.json",
+                      "User/globalStorage/state.vscdb"
+                    ]) {
+                      const s = pathOc.join(srcUd, rel), d = pathOc.join(dstUd, rel);
+                      try {
+                        if (fsOc.existsSync(s)) {
+                          fsOc.mkdirSync(pathOc.dirname(d), { recursive: true });
+                          fsOc.copyFileSync(s, d);
+                        }
+                      } catch {}
+                    }
+                    const srcWs = pathOc.join(srcUd, "User", "workspaceStorage");
+                    const dstWs = pathOc.join(dstUd, "User", "workspaceStorage");
+                    try {
+                      if (fsOc.existsSync(srcWs)) {
+                        fsOc.cpSync(srcWs, dstWs, {
+                          recursive: true,
+                          force: true,
+                          filter: (srcFile) => {
+                            try {
+                              const st = fsOc.statSync(srcFile);
+                              return st.isDirectory() || st.size <= 25 * 1024 * 1024;
+                            } catch { return false; }
+                          }
+                        });
+                      }
+                    } catch {}
+                    const childEnv = { ...process.env, OPENCODE_DATA_ROOT: previewHub, VSCODE_PORTABLE: previewHub };
+                    cpOc.spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: "ignore", env: childEnv, windowsHide: false }).unref();
+                    throw new ExpectedError("Spawned isolated preview instance. Terminating...");
+                  } else {
+                    client.dispose();
+                    throw new ExpectedError("Cancelled cross-directory launch. Terminating...");
+                  }
+                }
+              } catch (errCross) {
+                if (errCross?.isExpected) {
+                  throw errCross;
+                }
+                logService.warn("Cross-directory instance check failed:", errCross);
+              }
+            }
             await this.windowsAllowSetForegroundWindow(otherInstanceLaunchMainService, logService);
           }
           logService.trace("Sending env to running instance...");

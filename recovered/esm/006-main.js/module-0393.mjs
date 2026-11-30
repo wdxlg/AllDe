@@ -22,6 +22,7 @@ import * as fs14 from "original-fs";
 import * as os5 from "node:os";
 
 import { performance as performance2 } from "node:perf_hooks";
+import { createHash as createHashOc } from "node:crypto";
 
 
 // src/main.ts
@@ -490,7 +491,13 @@ function getOpenCodeCacheIdentity() {
   if (!buildIdentity) {
     return void 0;
   }
-  return `${buildIdentity}-${process.versions.electron ?? ""}`;
+  let checksumSig = "";
+  try {
+    if (product.checksums) {
+      checksumSig = createHashOc("sha256").update(JSON.stringify(product.checksums)).digest("hex").slice(0, 12);
+    }
+  } catch {}
+  return `${buildIdentity}${checksumSig ? "-" + checksumSig : ""}-${process.versions.electron ?? ""}`;
 }
 
 function getNLSBuildKey() {

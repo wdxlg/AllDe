@@ -174,14 +174,17 @@ var AgentSessionsControl = class extends Disposable {
       const hasMod = Boolean(e4.ctrlKey || e4.metaKey || e4.shiftKey);
       this._modifierAtPointerDown = hasMod;
       clearTimeout(this._modifierResetTimer);
-      if (hasMod) {
-        this._modifierResetTimer = setTimeout(() => {
-          this._modifierAtPointerDown = false;
-        }, 1e3);
-      }
+    };
+    const clearPointerModifierOnUp = () => {
+      clearTimeout(this._modifierResetTimer);
+      this._modifierResetTimer = setTimeout(() => {
+        this._modifierAtPointerDown = false;
+      }, 0);
     };
     this._register(addDisposableListener(this.sessionsContainer, EventType.MOUSE_DOWN, recordPointerModifier, true));
     this._register(addDisposableListener(this.sessionsContainer, "pointerdown", recordPointerModifier, true));
+    this._register(addDisposableListener(this.sessionsContainer, EventType.MOUSE_UP, clearPointerModifierOnUp, true));
+    this._register(addDisposableListener(this.sessionsContainer, "pointerup", clearPointerModifierOnUp, true));
     this._register(toDisposable(() => clearTimeout(this._modifierResetTimer)));
     this._register(addDisposableListener(this.sessionsContainer, EventType.KEY_DOWN, (e4) => {
       const nativeMultiCount = this.sessionsList?.getSelection().filter(isAgentSession).length ?? 0;
@@ -634,6 +637,18 @@ var AgentSessionsControl = class extends Disposable {
         defaultFindMode: 1 /* Filter */,
         keyboardNavigationLabelProvider: new AgentSessionsKeyboardNavigationLabelProvider(),
         overrideStyles: this.options.overrideStyles,
+        openController: {
+          shouldOpen: (event) => {
+            if (this._batchMode) {
+              return true;
+            }
+            const raw = event?.browserEvent ?? event;
+            if (this._modifierAtPointerDown || event?.ctrlKey || event?.metaKey || event?.shiftKey || raw?.ctrlKey || raw?.metaKey || raw?.shiftKey) {
+              return false;
+            }
+            return true;
+          }
+        },
         twistieAdditionalCssClass: () => "force-no-twistie",
         collapseByDefault: (element) => collapseByDefault(element),
         renderIndentGuides: "none" /* None */

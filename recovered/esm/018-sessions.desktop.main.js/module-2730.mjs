@@ -249,6 +249,7 @@ var AgentSessionRenderer = class extends Disposable {
   }
   renderElement(session, index2, template2, details) {
     template2.elementDisposable.clear();
+    template2.element.closest(".monaco-list-row")?.classList.add("agent-session-list-row", "agent-session-item-row");
     template2.diffAddedSpan.textContent = "";
     template2.diffRemovedSpan.textContent = "";
     template2.badge.textContent = "";
@@ -653,34 +654,50 @@ function ensureOcAgentSessionsBatchStyles(doc) {
   display: flex;
   align-items: center;
 }
-/* OpenCode: 悬停态与选中态严格区分——悬停仅轻量中性灰底；选中态为高辨识度主题蓝底 + 3px 左侧亮蓝竖条 + 1px 蓝框 */
-.agent-sessions-viewer .monaco-list-row.agent-session-item-row:not(.selected):hover {
-  background-color: rgba(128, 128, 128, 0.10) !important;
-}
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row.selected,
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row.focused {
+/* OpenCode: 悬停态与选中态高对比度区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行） */
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected) > .monaco-tl-row,
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(.oc-batch-selected)) > .monaco-tl-row {
   background-color: transparent !important;
   outline: none !important;
+  box-shadow: none !important;
 }
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row:hover {
-  background-color: rgba(128, 128, 128, 0.10) !important;
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected):hover > .monaco-tl-row,
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(.oc-batch-selected)):hover > .monaco-tl-row {
+  background-color: rgba(128, 128, 128, 0.11) !important;
+  outline: none !important;
+  box-shadow: none !important;
 }
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row:has(.oc-batch-selected),
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row.agent-session-item-row.selected {
-  background-color: rgba(0, 120, 212, 0.24) !important;
-  background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 24%, transparent) !important;
-  box-shadow: inset 3px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 56%, transparent) !important;
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected > .monaco-tl-row,
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):has(.oc-batch-selected) > .monaco-tl-row {
+  background-color: rgba(55, 148, 255, 0.25) !important;
+  background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 25%, transparent) !important;
+  box-shadow: inset 3.5px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 72%, transparent) !important;
   outline: none !important;
 }
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row:has(.oc-batch-selected):hover,
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row.agent-session-item-row.selected:hover {
-  background-color: rgba(0, 120, 212, 0.32) !important;
-  background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 32%, transparent) !important;
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected:hover > .monaco-tl-row,
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):has(.oc-batch-selected):hover > .monaco-tl-row {
+  background-color: rgba(55, 148, 255, 0.34) !important;
+  background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 34%, transparent) !important;
+  box-shadow: inset 3.5px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px var(--vscode-focusBorder, #3794ff) !important;
+  outline: none !important;
+}
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)):not(.selected):hover,
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)):not(:has(.oc-batch-selected)):hover {
+  background-color: rgba(128, 128, 128, 0.11) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)).selected,
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)):has(.oc-batch-selected) {
+  background-color: rgba(55, 148, 255, 0.25) !important;
+  background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 25%, transparent) !important;
+  box-shadow: inset 3.5px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 72%, transparent) !important;
+  outline: none !important;
 }
 .agent-sessions-viewer.oc-batch-mode .agent-session-item.oc-batch-selected .agent-session-title,
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row.agent-session-item-row.selected .agent-session-title {
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected .agent-session-title {
   color: var(--vscode-list-activeSelectionForeground, #ffffff) !important;
-  font-weight: 500;
+  font-weight: 600;
 }
 .oc-sessions-batch-bar {
   display: flex;
