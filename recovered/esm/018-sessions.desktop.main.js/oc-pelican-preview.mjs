@@ -19,8 +19,10 @@ function inlineDrawing(source) {
   }
   if (bestStart < 0) return undefined;
   let svg = clean.slice(bestStart, bestStart + bestLen);
-  const head = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(clean)?.[1] ?? "";
-  const css = Array.from(head.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi), m => m[1]).join("\n");
+  const outside = clean.slice(0, bestStart) + "\n" + clean.slice(bestStart + bestLen);
+  let css = Array.from(outside.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi), m => m[1]).join("\n");
+  const bodyBg = /(?:html|body)[^{]*\{[^}]*\b(background(?:-color|-image)?\s*:[^;!}]+)/i.exec(css)?.[1];
+  if (bodyBg && !/svg[^{]*\{[^}]*\bbackground/i.test(css)) css += `\nsvg{${bodyBg}}`;
   svg = svg.replace(/^<svg\b[^>]*>/i, open => {
     if (!/\sxmlns\s*=/i.test(open)) open = open.replace(/>$/, ' xmlns="http://www.w3.org/2000/svg">');
     return css ? open + "<style><![CDATA[" + css.replaceAll("]]>", "]]]]><![CDATA[>") + "]]></style>" : open;

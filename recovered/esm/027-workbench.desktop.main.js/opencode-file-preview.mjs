@@ -479,6 +479,25 @@ function ocFpEsc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+function ocInjectHtmlBase(rawHtml, baseHref, extraHeadHtml = "") {
+  const html = String(rawHtml ?? "");
+  const cleanHref = baseHref ? (baseHref.endsWith("/") ? baseHref : baseHref + "/") : "";
+  const hasBase = /<base\b[^>]*href\s*=/i.test(html);
+  const inject = (cleanHref && !hasBase ? `<base href="${ocFpEsc(cleanHref)}">` : "") + (extraHeadHtml || "");
+  if (!inject) return html;
+  if (/<head\b[^>]*>/i.test(html)) {
+    return html.replace(/<head\b[^>]*>/i, (m) => m + inject);
+  }
+  if (/<html\b[^>]*>/i.test(html)) {
+    return html.replace(/<html\b[^>]*>/i, (m) => m + `<head>${inject}</head>`);
+  }
+  if (/<!doctype\b[^>]*>/i.test(html)) {
+    return html.replace(/<!doctype\b[^>]*>/i, (m) => `${m}<html><head><meta charset="utf-8">${inject}</head>`) + "</html>";
+  }
+  return `<!doctype html><html><head><meta charset="utf-8">${inject}</head><body>${html}</body></html>`;
+}
+
+
 function ocFpParseCsv(text, sep, maxRows = 400) {
   const rows = [];
   let row = [], cur = "", inQ = false;
@@ -511,7 +530,7 @@ function ocFpParseCsv(text, sep, maxRows = 400) {
   return { rows, totalRows: Math.max(0, totalLines - 1) };
 }
 
-function ocFpParseZipEntries(u8) {
+function ocFpParseZipEntries(u8, sliceOffset = 0) {
   const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const len = u8.byteLength;
   let eocd = -1;
@@ -522,11 +541,12 @@ function ocFpParseZipEntries(u8) {
   if (eocd < 0) return null;
   const totalEntries = view.getUint16(eocd + 10, true);
   const cdSize = view.getUint32(eocd + 12, true);
-  const cdOffset = view.getUint32(eocd + 16, true);
-  if (cdOffset + cdSize > len) return { totalEntries, entries: [], truncated: true };
+  const rawCdOffset = view.getUint32(eocd + 16, true);
+  const localCdOffset = rawCdOffset - (Number(sliceOffset) || 0);
+  if (localCdOffset < 0 || localCdOffset + cdSize > len) return { totalEntries, entries: [], truncated: true };
   const dec = new TextDecoder("utf-8", { fatal: false });
   const entries = [];
-  let p = cdOffset;
+  let p = localCdOffset;
   while (p + 46 <= len && entries.length < 300) {
     if (view.getUint32(p, true) !== 0x02014b50) break;
     const compSize = view.getUint32(p + 20, true);
@@ -638,6 +658,7 @@ function ocFpEnsureStyle(doc) {
 
 function ocFpCleanupItem(cur) {
   if (!cur) return;
+  try { cur.mdDispose?.dispose(); cur.mdDispose = null; } catch {}
   try { cur.disposeMsg?.dispose(); cur.disposeMsg = null; } catch {}
   try { cur.webview?.dispose(); cur.webview = null; } catch {}
   for (const u of cur.urls || []) { try { URL.revokeObjectURL(u); } catch {} }
@@ -1072,12 +1093,17 @@ async function ocShowFilePreview(accessor, arg, listArg) {
       if (OC_FP_HTML.test(p)) {
         const d = await fileService.readFile(uri);
         if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
-        let html = d.value.toString();
+        const rawText = d.value.toString();
+        const lineCnt = rawText ? rawText.split(/\r?\n/).length : 0;
+        if (lineCnt > 0) metaSpan.textContent = `${lineCnt} 行${sizeStr ? " · " + sizeStr : ""}`;
         const baseHref = asWebviewUri(ocFpDir(uri)).toString(true);
-        const baseTag = `<base href="${ocFpEsc(baseHref.endsWith("/") ? baseHref : baseHref + "/")}">${OC_FP_WV_NAV_SCRIPT}`;
-        if (/\.svg$/i.test(p)) html = `<!doctype html><html><head>${baseTag}<style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center}svg{max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
-        else if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, (m) => m + baseTag);
-        else html = baseTag + html;
+        let html;
+        if (/\.svg$/i.test(p)) {
+          const cleanHref = baseHref.endsWith("/") ? baseHref : baseHref + "/";
+          html = `<!doctype html><html><head><meta charset="utf-8"><base href="${ocFpEsc(cleanHref)}">${OC_FP_WV_NAV_SCRIPT}<style>html,body{margin:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:transparent}svg{width:min(100%,92vw);height:min(100%,80vh);max-width:100%;max-height:100%}</style></head><body>${rawText}</body></html>`;
+        } else {
+          html = ocInjectHtmlBase(rawText, baseHref, OC_FP_WV_NAV_SCRIPT);
+        }
         cur.webview = ocFpMountWebview(webviewService, body, uri, html, name, win);
         wireWebviewMessages(false);
         return;
@@ -1103,10 +1129,12 @@ async function ocShowFilePreview(accessor, arg, listArg) {
 
       if (OC_FP_ZIP.test(p)) {
         panel.classList.add("oc-fp-fit");
-        const tailLen = Math.min(stat?.size || 2 * 1024 * 1024, 4 * 1024 * 1024);
-        const d = await fileService.readFile(uri, { length: tailLen });
+        const totalSz = stat?.size || 0;
+        const tailLen = totalSz > 0 ? Math.min(totalSz, 4 * 1024 * 1024) : 2 * 1024 * 1024;
+        const sliceOffset = totalSz > tailLen ? totalSz - tailLen : 0;
+        const d = await fileService.readFile(uri, sliceOffset > 0 ? { position: sliceOffset, length: tailLen } : { length: tailLen });
         if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
-        const parsed = ocFpParseZipEntries(d.value.buffer);
+        const parsed = ocFpParseZipEntries(d.value.buffer, sliceOffset);
         if (!parsed || !parsed.entries.length) {
           showMsg(`压缩包 (${sizeStr}) — 无法直接读取内部目录头。`);
           return;
@@ -1200,7 +1228,10 @@ async function ocShowFilePreview(accessor, arg, listArg) {
 
       if (OC_FP_MD.test(p)) {
         try {
-          const r = renderMarkdown({ value: text, isTrusted: false, supportHtml: false, supportThemeIcons: false });
+          const mdLines = text.split(/\r?\n/).length;
+          metaSpan.textContent = `${mdLines} 行${sizeStr ? " · " + sizeStr : ""}`;
+          const r = renderMarkdown({ value: text, isTrusted: false, supportHtml: false, supportThemeIcons: true }, { baseUrl: FileAccess.asBrowserUri(ocFpDir(uri)) });
+          cur.mdDispose = r;
           const wrap = doc.createElement("div");
           wrap.className = "oc-fp-md";
           wrap.append(r.element);
@@ -1255,11 +1286,9 @@ async function ocOpenLivePreviewBeside(accessor, rawArg) {
     const baseHref = asWebviewUri(dir).toString(true);
     const baseTag = `<base href="${ocFpEsc(baseHref.endsWith("/") ? baseHref : baseHref + "/")}">`;
     if (/\.svg$/i.test(uri.path)) {
-      html = `<!doctype html><html><head>${baseTag}<style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:var(--vscode-editor-background,#18181b)}svg{max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
-    } else if (/<head[^>]*>/i.test(html)) {
-      html = html.replace(/<head[^>]*>/i, (m) => m + baseTag);
+      html = `<!doctype html><html><head><meta charset="utf-8">${baseTag}<style>html,body{margin:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--vscode-editor-background,#18181b)}svg{width:100%;height:100%;max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
     } else {
-      html = baseTag + html;
+      html = ocInjectHtmlBase(html, baseHref);
     }
     return html;
   };
@@ -1485,4 +1514,4 @@ function ocFpIsPlainOpen(ev) {
   return true;
 }
 
-export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocFpIsPlainOpen, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml, ocFpAppendHighlightedCode };
+export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocFpIsPlainOpen, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml, ocFpAppendHighlightedCode, ocInjectHtmlBase };

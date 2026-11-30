@@ -443,6 +443,11 @@ body.oc-wr-sashing #main { cursor: inherit; }
 .code-input { flex: 1; min-width: 0; resize: none; border: none; outline: none !important; margin: 0; padding: 0 12px 40px 4px; background: var(--bg); color: var(--fg); font: 13px/19px var(--mono); white-space: pre; overflow: auto; tab-size: 4; caret-color: var(--cursor); }
 .code-input.wrap { white-space: pre-wrap; word-break: break-all; }
 .ed-view { flex: 1; min-height: 0; overflow: auto; }
+.ed-html-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--border, rgba(128,128,128,0.22)); background: var(--panel, rgba(24,24,27,0.85)); font-size: 12px; }
+.ed-html-tab { padding: 3px 10px; border-radius: 5px; border: 1px solid var(--border, rgba(128,128,128,0.25)); background: transparent; color: var(--muted, #a1a1aa); font-size: 12px; cursor: pointer; }
+.ed-html-tab.active { background: var(--accent, #2563eb); border-color: var(--accent, #2563eb); color: #fff; }
+.ed-html-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #141417; }
+.ed-html-frame.hidden, .ed-body.hidden { display: none !important; }
 .ed-msg { padding: 40px 24px; color: var(--muted); text-align: center; }
 .ed-img { display: block; max-width: calc(100% - 32px); margin: 16px auto; background: repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 50% / 16px 16px; }
 .diff { margin: 0; padding: 6px 0 40px; font: 13px/19px var(--mono); min-width: max-content; }
@@ -1483,6 +1488,8 @@ html.oc-noperm-ide-settings #sb-tabai-item { display: none !important; }
 .oc-wr-qcard-foot .monaco-button { padding: 4px 12px; border-radius: 6px; cursor: pointer; }
 
 /* VS Code minimalist vector file bars & mobile responsive touch targets */
+.oc-turn-files .oc-chat-artifacts-list { flex-direction: row !important; flex-wrap: wrap !important; align-items: flex-start !important; }
+.oc-turn-files .oc-chat-artifact.oc-vsc-file { height: 36px !important; min-height: 36px !important; max-height: 36px !important; box-sizing: border-box !important; }
 @media (max-width: 640px) {
   .oc-turn-files .oc-chat-artifact.oc-vsc-file { min-width: 100% !important; max-width: 100% !important; }
   .oc-vsc-file-actions { opacity: 0.85 !important; pointer-events: auto !important; }

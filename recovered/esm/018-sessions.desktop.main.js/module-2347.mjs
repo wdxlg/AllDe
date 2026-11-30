@@ -4029,7 +4029,9 @@ var ChatListItemRenderer = class extends Disposable {
       } else if (content.kind === "ocJsonRename") {
         return new ChatOcJsonRenameContentPart(content, this.instantiationService, this.chatService, () => this.fireItemHeightChange(templateData));
       } else if (content.kind === "ocArtifacts") {
-        return this.instantiationService.createInstance(ChatOcArtifactsContentPart, content, context2);
+        const ocArtPart = this.instantiationService.createInstance(ChatOcArtifactsContentPart, content, context2);
+        ocArtPart.addDisposable(ocArtPart.onDidChangeHeight(() => this.fireItemHeightChange(templateData)));
+        return ocArtPart;
       } else if (content.kind === "turnPills") {
         return this.renderTurnPills(content, context2);
       } else if (content.kind === "mcpServersStarting") {

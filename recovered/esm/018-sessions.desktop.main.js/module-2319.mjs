@@ -16,10 +16,10 @@ import { IFileService } from "./module-0269.mjs";
 import { IWebviewService } from "./module-1043.mjs";
 import { asWebviewUri } from "./module-1888.mjs";
 import { FileAccess } from "./module-0033.mjs";
-import { getActiveWindow } from "./module-0075.mjs";
+import { getActiveWindow, getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { toDisposable } from "./module-0012.mjs";
-import { ocCanPreviewFile, ocPreviewFile } from "./opencode-file-preview.mjs";
+import { ocCanPreviewFile, ocPreviewFile, ocInjectHtmlBase } from "./opencode-file-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts
@@ -351,7 +351,8 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ".oc-inline-live-btns { display: inline-flex; align-items: center; gap: 2px; flex: none; }",
       ".oc-inline-live-btn { width: 21px; height: 21px; border: none; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }",
       ".oc-inline-live-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.22)); color: var(--vscode-foreground); }",
-      ".oc-inline-live-stage { position: relative; width: 100%; height: 210px; background: #fff; overflow: hidden; }"
+      ".oc-inline-live-stage { position: relative; width: 100%; height: 210px; background: var(--vscode-editor-background, #141417); overflow: hidden; }",
+      ".oc-inline-live-stage iframe, .oc-inline-live-stage .webview { display: block !important; width: 100% !important; height: 100% !important; border: 0 !important; }"
     ].join("\n");
     (doc.head || doc.documentElement).appendChild(st);
   }
@@ -460,27 +461,50 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
           if (this._store.isDisposed) return;
           let html = raw.value.toString();
           const baseHref = asWebviewUri(dirUri).toString(true);
-          const baseTag = `<base href="${(baseHref.endsWith("/") ? baseHref : baseHref + "/").replace(/"/g, "&quot;")}">`;
+          const cleanHref = baseHref.endsWith("/") ? baseHref : baseHref + "/";
           if (/\.svg$/i.test(uri.path)) {
-            html = `<!doctype html><html><head>${baseTag}<style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:#141417}svg{max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
-          } else if (/<head[^>]*>/i.test(html)) {
-            html = html.replace(/<head[^>]*>/i, (m) => m + baseTag);
+            html = `<!doctype html><html><head><meta charset="utf-8"><base href="${cleanHref.replace(/"/g, "&quot;")}"><style>html,body{margin:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#141417}svg{width:100%;height:100%;max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
           } else {
-            html = baseTag + html;
+            html = ocInjectHtmlBase(html, cleanHref);
           }
-          if (!wv) {
-            const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
-            wv = this.webviewService.createWebviewElement({
-              title: baseName,
-              providedViewType: "opencode.inlineHtmlPreview",
-              options: { enableFindWidget: false, tryRestoreScrollPosition: false, retainContextWhenHidden: false },
-              contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dirUri] },
-              extension: void 0
-            });
-            this._register(toDisposable(() => { try { wv?.dispose(); } catch {} }));
-            wv.mountTo(stage, win);
-          }
-          wv.setHtml(html);
+          const applyWhenConnected = (attempt) => {
+            if (this._store.isDisposed) return;
+            if (!stage.isConnected) {
+              if (attempt < 50) mainWindow.requestAnimationFrame(() => applyWhenConnected(attempt + 1));
+              return;
+            }
+            const win = (() => { try { return getWindow(stage) || getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
+            if (!wv) {
+              wv = this.webviewService.createWebviewElement({
+                title: baseName,
+                providedViewType: "opencode.inlineHtmlPreview",
+                options: { purpose: "chatOutputItem", enableFindWidget: false, tryRestoreScrollPosition: false, disableServiceWorker: true, retainContextWhenHidden: true },
+                contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dirUri] },
+                extension: void 0
+              });
+              const curWv = wv;
+              this._register(toDisposable(() => { try { curWv.dispose(); } catch {} if (wv === curWv) wv = null; }));
+              wv.mountTo(stage, win);
+              if (curWv.element) {
+                this._register(addDisposableListener(curWv.element, "load", () => {
+                  if (wv !== curWv || this._store.isDisposed) return;
+                  if (curWv.element?.classList.contains("ready")) {
+                    wv = null;
+                    try { curWv.dispose(); } catch {}
+                    mountOrReload();
+                  }
+                }));
+              }
+            } else if (wv.element && !wv.element.isConnected) {
+              const staleWv = wv;
+              wv = null;
+              try { staleWv.dispose(); } catch {}
+              mountOrReload();
+              return;
+            }
+            wv.setHtml(html);
+          };
+          applyWhenConnected(0);
         }, () => liveCard.remove());
       };
 

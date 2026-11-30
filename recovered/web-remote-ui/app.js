@@ -985,13 +985,53 @@
     if (f.image) { const v = el("div", "ed-view"); const img = el("img", "ed-img"); img.alt = t.path; img.src = "api/files/raw?root=" + t.root + "&path=" + encodeURIComponent(t.path) + "&t=" + f.mtimeMs; v.appendChild(img); ed.appendChild(v); return; }
     if (f.tooLarge) { ed.appendChild(el("div", "ed-msg", "文件太大（" + sizeText(f.size) + "），网页端只打开 2 MB 以内的文本。")); return; }
     if (f.binary) { ed.appendChild(el("div", "ed-msg", "二进制文件，不能在网页端打开。")); return; }
+    const isHtmlLike = /\.(?:html?|xhtml|svg)$/i.test(t.path || "");
+    const isSvgText = /\.svg$/i.test(t.path || "");
+    let htmlFrame = null, btnPrev = null, btnSrc = null;
     const body = el("div", "ed-body");
     const gutter = el("pre", "gutter"); const ta = el("textarea", "code-input" + (S.wrap ? " wrap" : "")); if (!permHas("files.write")) { ta.readOnly = true; ta.title = "这个访问账号不能修改文件"; }
     ta.spellcheck = false; ta.autocapitalize = "off"; ta.setAttribute("autocorrect", "off"); ta.setAttribute("autocomplete", "off"); ta.wrap = S.wrap ? "soft" : "off";
     ta.value = f.text.replace(/\r\n/g, "\n");
     t.saved = ta.value; t.input = ta; t.gutter = gutter; t.lines = 0;
     gutter.classList.toggle("hidden", S.wrap);
-    body.append(gutter, ta); ed.appendChild(body);
+    if (isHtmlLike) {
+      if (t.pendingReveal) t.htmlViewMode = "code";
+      else if (!t.htmlViewMode) t.htmlViewMode = "preview";
+      const bar = el("div", "ed-html-bar");
+      btnPrev = el("button", "ed-html-tab", "预览"); btnPrev.type = "button";
+      btnSrc = el("button", "ed-html-tab", "源码"); btnSrc.type = "button";
+      const btnReload = el("button", "ed-html-tab", "刷新"); btnReload.type = "button";
+      htmlFrame = el("iframe", "ed-html-frame");
+      htmlFrame.setAttribute("sandbox", "allow-scripts");
+      const syncHtmlDoc = () => {
+        const src = ta.value || "";
+        htmlFrame.srcdoc = isSvgText
+          ? "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#141417}svg{width:100%;height:100%;max-width:100%;max-height:100%}</style></head><body>" + src + "</body></html>"
+          : src;
+      };
+      const applyHtmlMode = (mode) => {
+        t.htmlViewMode = mode;
+        const showPrev = mode === "preview";
+        btnPrev.classList.toggle("active", showPrev);
+        btnSrc.classList.toggle("active", !showPrev);
+        btnReload.style.display = showPrev ? "" : "none";
+        htmlFrame.classList.toggle("hidden", !showPrev);
+        body.classList.toggle("hidden", showPrev);
+        if (showPrev) syncHtmlDoc();
+        else { syncGutter(t, true); updateStatusEditor(); }
+      };
+      btnPrev.addEventListener("click", () => applyHtmlMode("preview"));
+      btnSrc.addEventListener("click", () => applyHtmlMode("code"));
+      btnReload.addEventListener("click", () => syncHtmlDoc());
+      bar.append(btnPrev, btnSrc, btnReload);
+      ed.appendChild(bar);
+      ed.appendChild(htmlFrame);
+      body.append(gutter, ta);
+      ed.appendChild(body);
+      applyHtmlMode(t.htmlViewMode);
+    } else {
+      body.append(gutter, ta); ed.appendChild(body);
+    }
     gutter.title = "单击行号切换断点"; gutter.addEventListener("mousedown", (e) => { e.preventDefault(); gutterClick(t, e); });
     syncGutter(t, true);
     ta.addEventListener("input", () => { const d = ta.value !== t.saved; if (d !== t.dirty) { t.dirty = d; if (d) t.preview = false; renderTabs(); } syncGutter(t, true); });
@@ -999,7 +1039,7 @@
     for (const ev of ["keyup", "click", "select", "focus"]) ta.addEventListener(ev, updateStatusEditor);
     ta.addEventListener("keydown", (e) => editorKey(e, t));
     if (t.pendingReveal) { const o = t.pendingReveal; t.pendingReveal = null; setTimeout(() => revealLine(t, o.line, o.col, o.len), 0); }
-    else if (t.id === S.active && !isPhone()) ta.focus({ preventScroll: true });
+    else if (t.id === S.active && !isPhone() && t.htmlViewMode !== "preview") ta.focus({ preventScroll: true });
     updateStatusEditor();
   }
   function syncGutter(t, content, marksChanged) {

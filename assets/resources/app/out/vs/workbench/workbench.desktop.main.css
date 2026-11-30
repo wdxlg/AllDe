@@ -56797,7 +56797,9 @@ body.issue-reporter-body {
 .interactive-session .oc-turn-files:empty { display: none; }
 .interactive-session .oc-chat-artifacts-list {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px;
 }
 .interactive-session .oc-chat-artifact {

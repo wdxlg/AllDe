@@ -1,9 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatChangesSummaryPart.ts
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode, ocInjectHtmlBase } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { FileAccess } from "./module-0033.mjs";
 import { Disposable, DisposableStore, combinedDisposable, toDisposable } from "./module-0012.mjs";
+import { getWindow } from "./module-0075.mjs";
+import { mainWindow } from "./module-0002.mjs";
+import { Emitter } from "./module-0017.mjs";
+import { IWebviewService } from "./module-1042.mjs";
+import { asWebviewUri } from "./module-1911.mjs";
 import { $, EventHelper, addDisposableListener, isKeyboardEvent, isMouseEvent } from "./module-0075.mjs";
 import { ChatEditingSnapshotTextModelContentProvider } from "./module-2257.mjs";
 import { autorun } from "./module-0052.mjs";
@@ -344,7 +349,7 @@ var OC_RELATED_COLLAPSED = 6;
 var OC_ARTIFACT_IMAGE_EXT = /* @__PURE__ */ new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif"]);
 var OC_ARTIFACT_TEXT_EXT = /* @__PURE__ */ new Set(["txt", "md", "markdown", "json", "jsonc", "yaml", "yml", "toml", "ini", "cfg", "conf", "log", "csv", "tsv", "xml", "html", "htm", "css", "scss", "less", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "cs", "java", "go", "rs", "c", "h", "cpp", "hpp", "sh", "ps1", "bat", "cmd", "sql", "vue", "svelte", "lua", "rb", "php", "kt", "swift", "dart", "gradle", "env", "gitignore"]);
 var OC_ARTIFACT_ARCHIVE_EXT = /* @__PURE__ */ new Set(["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "vsix", "crx"]);
-var OC_DELIVERABLE_EXT_RE = /\.(?:html?|pdf|docx?|xlsx?|pptx?|csv|tsv|png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|mp3|wav|ogg|flac|m4a|aac|opus|zip|7z|tar|gz|vsix|exe|apk)$/i;
+var OC_DELIVERABLE_EXT_RE = /\.(?:html?|xhtml|pdf|docx?|xlsx?|pptx?|csv|tsv|png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|mp3|wav|ogg|flac|m4a|aac|opus|zip|7z|tar|gz|vsix|exe|apk)$/i;
 var OC_ARTIFACT_TRAILING = /[.,;:!?)\]}>'"`，。；：！？、）】》」』…]+$/u;
 var OC_ARTIFACT_TIME_SLACK = 2e3;
 function ocArtifactExt(name) {
@@ -681,7 +686,7 @@ var OC_RICH_ART_DOCS = /* @__PURE__ */ new WeakSet();
 var OC_ART_AUDIO_EXT = /* @__PURE__ */ new Set(["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus"]);
 var OC_ART_VIDEO_EXT = /* @__PURE__ */ new Set(["mp4", "webm", "ogv", "mov", "m4v"]);
 var OC_ART_TABLE_EXT = /* @__PURE__ */ new Set(["csv", "tsv"]);
-var OC_ART_HTML_EXT = /* @__PURE__ */ new Set(["html", "htm"]);
+var OC_ART_HTML_EXT = /* @__PURE__ */ new Set(["html", "htm", "xhtml"]);
 var OC_ART_LANG_NAMES = {
   ts: "TypeScript", tsx: "TSX", js: "JavaScript", mjs: "ESM JS", cjs: "CommonJS", jsx: "JSX",
   py: "Python", rs: "Rust", go: "Go", java: "Java", c: "C", cpp: "C++", h: "C Header", cs: "C#",
@@ -722,11 +727,12 @@ function installOcRichArtifactStyle(doc) {
     ".oc-chat-changes-more { border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12px; text-align: left; }",
     ".oc-chat-artifacts-more { display: inline-flex; align-items: center; gap: 2px; margin-top: 4px; padding: 2px 0; border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12px; cursor: pointer; }",
     ".oc-chat-artifacts-more:hover { color: var(--vscode-foreground); }",
-    ".oc-turn-files .oc-chat-artifacts-list { display: flex !important; flex-wrap: wrap !important; gap: 8px !important; align-items: flex-start !important; margin: 2px 0 !important; }",
+    ".oc-turn-files .oc-chat-artifacts-list { display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; gap: 8px !important; align-items: flex-start !important; margin: 2px 0 !important; }",
     /* ---- 1. Frameless Pure Image & Video (Kept intact per user feedback) ---- */
     ".oc-turn-files .oc-art-frameless-media { position: relative !important; display: inline-flex !important; flex-direction: column !important; width: fit-content !important; max-width: min(100%, 540px) !important; min-width: 140px !important; border-radius: 8px !important; overflow: hidden !important; border: none !important; padding: 0 !important; margin: 0 !important; background: transparent !important; box-shadow: 0 4px 18px rgba(0,0,0,0.22) !important; cursor: zoom-in !important; line-height: 0 !important; outline: none !important; transition: box-shadow 140ms ease !important; }",
     ".oc-turn-files .oc-art-frameless-media:hover { box-shadow: 0 8px 26px rgba(0,0,0,0.34) !important; }",
     ".oc-art-pure-img { display: block !important; max-width: 100% !important; max-height: 340px !important; width: auto !important; height: auto !important; border-radius: 8px !important; object-fit: contain !important; user-select: none !important; }",
+    ".oc-art-pure-img.is-svg { min-width: 220px !important; }",
     ".oc-art-pure-video { display: block !important; max-width: 100% !important; max-height: 320px !important; width: auto !important; height: auto !important; border-radius: 8px !important; background: #0b0b0e !important; object-fit: contain !important; }",
     ".oc-media-play-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 40px; height: 40px; border-radius: 50%; background: rgba(15,15,20,0.68); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: #fff; border: 1px solid rgba(255,255,255,0.26); display: flex; align-items: center; justify-content: center; font-size: 13px; pointer-events: none; transition: transform 130ms ease, background 130ms ease; line-height: 1; }",
     ".oc-art-frameless-media:hover .oc-media-play-badge { transform: translate(-50%, -50%) scale(1.06); background: var(--vscode-focusBorder, #0078d4); border-color: transparent; }",
@@ -739,7 +745,21 @@ function installOcRichArtifactStyle(doc) {
     ".oc-media-glass-btn { width: 24px; height: 24px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.2); background: rgba(18,18,24,0.68); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #f8fafc !important; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-size: 12px; transition: background 120ms ease, border-color 120ms ease; }",
     ".oc-media-glass-btn:hover { background: var(--vscode-focusBorder, #0078d4); border-color: rgba(255,255,255,0.35); color: #fff !important; }",
     /* ---- 2. Pure VS Code Minimalist Vector File Bar (All non-image/video files) ---- */
-    ".oc-turn-files .oc-chat-artifact.oc-vsc-file { position: relative !important; display: inline-flex !important; align-items: center !important; gap: 9px !important; height: 36px !important; min-width: 240px !important; max-width: 440px !important; flex: 1 1 280px !important; padding: 0 9px 0 11px !important; margin: 0 !important; border-radius: 6px !important; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))) !important; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 82%, var(--vscode-foreground, #fff) 2.5%) !important; box-shadow: none !important; cursor: pointer !important; outline: none !important; overflow: hidden !important; transition: background 110ms ease, border-color 110ms ease !important; }",
+    /* ---- 1b. Inline Live HTML Sandboxed Preview Card ---- */
+    ".oc-turn-files .oc-chat-artifact.oc-art-html-card { position: relative !important; display: flex !important; flex-direction: column !important; flex: 1 1 100% !important; width: 100% !important; max-width: 100% !important; height: auto !important; min-height: 36px !important; padding: 0 !important; margin: 0 !important; border-radius: 8px !important; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))) !important; background: var(--vscode-editor-background, #18181b) !important; box-shadow: 0 4px 16px rgba(0,0,0,0.18) !important; cursor: default !important; outline: none !important; overflow: hidden !important; animation: none !important; }",
+    ".oc-turn-files .oc-chat-artifact.oc-art-html-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 48%, var(--vscode-chat-requestBorder, rgba(128,128,128,0.26))) !important; }",
+    ".oc-art-html-head { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 11px; box-sizing: border-box; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 84%, var(--vscode-foreground, #fff) 3.2%); border-bottom: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.2))); cursor: pointer; user-select: none; }",
+    ".oc-art-html-card.is-collapsed .oc-art-html-head { border-bottom-color: transparent; }",
+    ".oc-art-html-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px rgba(34,197,94,0.6); }",
+    ".oc-art-html-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; opacity: 0.82; transition: opacity 110ms ease; }",
+    ".oc-art-html-card:hover .oc-art-html-actions, .oc-art-html-card:focus-within .oc-art-html-actions { opacity: 1; }",
+    ".oc-art-html-stage { position: relative; width: 100%; height: 320px; background: #141417; overflow: hidden; }",
+    ".oc-art-html-card.is-collapsed .oc-art-html-stage { display: none !important; }",
+    ".oc-art-html-stage iframe, .oc-art-html-stage .webview { position: relative !important; z-index: 1 !important; display: block !important; width: 100% !important; height: 100% !important; border: 0 !important; }",
+    ".oc-art-html-placeholder { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; color: var(--vscode-descriptionForeground); pointer-events: none; }",
+    ".oc-art-html-lazy-btn { pointer-events: auto; padding: 5px 12px; border-radius: 5px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.32)); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 78%, var(--vscode-foreground, #fff) 6%); color: var(--vscode-foreground); font-size: 12px; cursor: pointer; }",
+    ".oc-art-html-lazy-btn:hover { border-color: var(--vscode-focusBorder, #0078d4); }",
+    ".oc-turn-files .oc-chat-artifact.oc-vsc-file { position: relative !important; display: inline-flex !important; align-items: center !important; gap: 9px !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; box-sizing: border-box !important; min-width: 240px !important; max-width: 440px !important; flex: 1 1 280px !important; padding: 0 9px 0 11px !important; margin: 0 !important; border-radius: 6px !important; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))) !important; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 82%, var(--vscode-foreground, #fff) 2.5%) !important; box-shadow: none !important; cursor: pointer !important; outline: none !important; overflow: hidden !important; transition: background 110ms ease, border-color 110ms ease !important; }",
     ".oc-turn-files .oc-chat-artifacts-list.is-single .oc-chat-artifact.oc-vsc-file { flex: 0 1 400px !important; }",
     ".oc-turn-files .oc-chat-artifact.oc-vsc-file:hover, .oc-turn-files .oc-chat-artifact.oc-vsc-file:focus-visible { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 58%, transparent) !important; background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 78%, var(--vscode-editor-background, #18181b) 22%) !important; }",
     ".oc-vsc-file-icon { flex: none; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground); transition: color 110ms ease; }",
@@ -798,9 +818,10 @@ function installOcRichArtifactStyle(doc) {
 }
 
 var ChatOcArtifactsContentPart = class extends Disposable {
-  constructor(content2, context2, fileService, editorService, commandService, hoverService, workspaceContextService, instantiationService, themeService, chatService, openerService) {
+  constructor(content2, context2, fileService, editorService, commandService, hoverService, workspaceContextService, instantiationService, themeService, chatService, openerService, webviewService) {
     super();
     this.content = content2;
+    this._context = context2;
     this.fileService = fileService;
     this.editorService = editorService;
     this.commandService = commandService;
@@ -809,6 +830,13 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this.instantiationService = instantiationService;
     this.chatService = chatService;
     this.openerService = openerService;
+    this.webviewService = webviewService;
+    this._onDidChangeHeight = this._register(new Emitter());
+    this.onDidChangeHeight = this._onDidChangeHeight.event;
+    this._heightRaf = 0;
+    this._lastReportedHeight = -1;
+    this._htmlPreviewStore = this._register(new DisposableStore());
+    this._htmlCollapsedKeys = /* @__PURE__ */ new Set();
     this._artifactsExpanded = false;
     this._changesExpanded = false;
     this._webSourcesCollapsed = false;
@@ -833,7 +861,13 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._relatedNode = this.domNode.appendChild($(".oc-chat-related"));
     this._register(createFileIconThemableTreeContainerScope(this.domNode, themeService));
     this._labels = this._register(instantiationService.createInstance(ResourceLabels, { onDidChangeVisibility: () => Disposable.None }));
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => this._notifyHeightChanged());
+      ro.observe(this.domNode);
+      this._register(toDisposable(() => ro.disconnect()));
+    }
     this._register(toDisposable(() => {
+      if (this._heightRaf) { try { mainWindow.cancelAnimationFrame(this._heightRaf); } catch {} this._heightRaf = 0; }
       for (const a of this._activeAudios) { try { a.pause(); a.src = ""; } catch {} }
       for (const url of this._objectUrls) { try { URL.revokeObjectURL(url); } catch {} }
     }));
@@ -844,9 +878,22 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._syncWrapperVisibility();
     void this._resolveAllFiles();
   }
+  _notifyHeightChanged() {
+    if (this._store.isDisposed || this._heightRaf) return;
+    this._heightRaf = mainWindow.requestAnimationFrame(() => {
+      this._heightRaf = 0;
+      if (this._store.isDisposed) return;
+      const h = this.domNode.offsetHeight;
+      if (h !== this._lastReportedHeight) {
+        this._lastReportedHeight = h;
+        this._onDidChangeHeight.fire();
+      }
+    });
+  }
   _syncWrapperVisibility() {
     const hasAny = this._webSources.length > 0 || this._artifacts.length > 0 || this._edits.length > 0 || this._relatedFiles.length > 0;
     this.domNode.style.display = hasAny ? "" : "none";
+    this._notifyHeightChanged();
   }
   _candidateToUris(cand) {
     if (!cand || typeof cand.path !== "string") return [];
@@ -1048,15 +1095,18 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   }
   _renderArtifacts() {
     const node = this._artifactsNode;
+    this._htmlPreviewStore.clear();
+    this._renderedHtmlCount = 0;
     clearNode(node);
     installOcRichArtifactStyle(this.domNode.ownerDocument);
     const items = this._artifacts;
     node.style.display = items.length ? "" : "none";
-    if (!items.length) return;
+    if (!items.length) { this._notifyHeightChanged(); return; }
     const list2 = node.appendChild($(".oc-chat-artifacts-list"));
     list2.classList.toggle("is-single", items.length === 1);
     const shown = this._artifactsExpanded ? items : items.slice(0, OC_ARTIFACT_COLLAPSED);
     shown.forEach((item, index2) => this._renderArtifactCard(list2, item, index2));
+    this._notifyHeightChanged();
     if (items.length > OC_ARTIFACT_COLLAPSED) {
       const toggle = node.appendChild($("button.oc-chat-artifacts-more"));
       toggle.type = "button";
@@ -1148,7 +1198,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const openInEditorOrOs = () => {
       if (!isImage && !isText && ext !== "pdf" && !isOffice) {
         void this.commandService.executeCommand("revealFileInOS", item.uri);
-      } else if (isOffice && ocPreviewFile(item.uri, this._artifacts.map((a) => a.uri))) {
+      } else if ((isOffice || ext === "pdf") && ocPreviewFile(item.uri, this._artifacts.map((a) => a.uri))) {
         return;
       } else {
         void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: false } });
@@ -1201,9 +1251,10 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           const url = URL.createObjectURL(new Blob([data.value.buffer], { type: mime }));
           this._objectUrls.push(url);
           const img = doc.createElement("img");
-          img.className = "oc-art-pure-img";
+          img.className = ext === "svg" ? "oc-art-pure-img is-svg" : "oc-art-pure-img";
           img.alt = item.name;
           img.onload = () => {
+            this._notifyHeightChanged();
             if (img.naturalWidth && img.naturalHeight) {
               const ramBytes = img.naturalWidth * img.naturalHeight * 4;
               setMediaMeta([
@@ -1226,6 +1277,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           const dur = Number.isFinite(vid.duration) && vid.duration > 0 ? `${Math.floor(vid.duration / 60)}:${String(Math.floor(vid.duration % 60)).padStart(2, "0")}` : "";
           const dim = vid.videoWidth && vid.videoHeight ? `${vid.videoWidth}×${vid.videoHeight}` : "";
           setMediaMeta([(ext || "MP4").toUpperCase(), dim, dur, sizeLabel]);
+          this._notifyHeightChanged();
         };
         try {
           vid.src = FileAccess.asBrowserUri(item.uri).toString(true);
@@ -1236,6 +1288,213 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       }
 
       this._bindCardOpenHandlers(wrap, openPreviewWithPlaylist, openInEditorOrOs);
+      return;
+    }
+
+    // ---- 1b. Inline Live HTML Sandboxed Preview Card ----
+    if (isHtml && item.size > 0 && item.size <= 15 * 1024 * 1024 && this.webviewService) {
+      const cardStore = new DisposableStore();
+      this._htmlPreviewStore.add(cardStore);
+      const htmlOrd = ++this._renderedHtmlCount;
+      const uriKey = ocUriKey(item.uri);
+      let collapsed = this._htmlCollapsedKeys.has(uriKey);
+
+      const card = list2.appendChild($("div.oc-chat-artifact.oc-art-html-card"));
+      card.classList.toggle("is-collapsed", collapsed);
+      const head = card.appendChild($(".oc-art-html-head"));
+      head.tabIndex = 0;
+      head.setAttribute("role", "button");
+      head.setAttribute("aria-label", item.title || item.name);
+
+      head.appendChild($("span.oc-art-html-dot"));
+      const iconSlot = head.appendChild($("span.oc-vsc-file-icon"));
+      iconSlot.appendChild(this._createMinimalVectorGlyph(doc, "web", false));
+
+      const texts = head.appendChild($(".oc-vsc-file-texts"));
+      const nameSpan = texts.appendChild($("span.oc-vsc-file-name"));
+      nameSpan.textContent = item.title || item.name;
+      const specSpan = texts.appendChild($("span.oc-vsc-file-spec"));
+      const extUpper = (OC_ART_LANG_NAMES[ext] || ext || "HTML").toUpperCase();
+      const setHtmlSpec = (detail, curSizeLabel = sizeLabel) => {
+        specSpan.textContent = [extUpper, detail, curSizeLabel].filter(Boolean).join(" · ");
+      };
+      setHtmlSpec("");
+
+      const actions = head.appendChild($(".oc-art-html-actions"));
+      const mkHtmlAct = (codicon, tip, fn) => {
+        const b = actions.appendChild($("button.oc-vsc-act-btn"));
+        b.type = "button";
+        b.classList.add(...ThemeIcon.asClassNameArray(codicon));
+        b.setAttribute("aria-label", tip);
+        cardStore.add(this.hoverService.setupDelayedHover(b, () => ({ content: b.dataset.ocTip || tip })));
+        cardStore.add(addDisposableListener(b, "click", (e) => { EventHelper.stop(e, true); fn(b); }));
+        return b;
+      };
+
+      const stage = card.appendChild($(".oc-art-html-stage"));
+      const placeholder = stage.appendChild($(".oc-art-html-placeholder"));
+      placeholder.textContent = "正在加载预览…";
+
+      const dirUri = item.uri.with({ path: item.uri.path.slice(0, item.uri.path.lastIndexOf("/") + 1) || "/", query: "", fragment: "" });
+      const wsRoots = (this.workspaceContextService?.getWorkspace?.()?.folders ?? []).map((f) => f?.uri).filter(Boolean);
+      const localRoots = [dirUri, ...wsRoots];
+
+      let wv = null;
+      let loadToken = 0;
+      let lazyPending = htmlOrd > 3;
+
+      const mountOrReloadHtml = () => {
+        if (collapsed || cardStore.isDisposed || this._store.isDisposed) return;
+        lazyPending = false;
+        const myToken = ++loadToken;
+        this.fileService.readFile(item.uri).then((raw) => {
+          if (cardStore.isDisposed || this._store.isDisposed || myToken !== loadToken) return;
+          const rawStr = raw.value.toString();
+          const lineCount = rawStr ? rawStr.split(/\r?\n/).length : 0;
+          const curSz = ocFormatArtifactSize(raw.value.byteLength || item.size);
+          setHtmlSpec(lineCount > 0 ? `${lineCount} 行` : "", curSz);
+          const baseHref = asWebviewUri(dirUri).toString(true);
+          const finalHtml = ocInjectHtmlBase(rawStr, baseHref);
+
+          const finishMount = (attempt) => {
+            if (cardStore.isDisposed || this._store.isDisposed || myToken !== loadToken || collapsed) return;
+            if (!stage.isConnected) {
+              if (attempt < 60) {
+                mainWindow.requestAnimationFrame(() => finishMount(attempt + 1));
+              }
+              return;
+            }
+            const targetWin = (() => { try { return getWindow(stage) || mainWindow; } catch { return mainWindow; } })();
+            if (!wv) {
+              wv = this.webviewService.createWebviewElement({
+                title: item.title || item.name,
+                providedViewType: "opencode.artifactHtmlPreview",
+                options: {
+                  purpose: "chatOutputItem",
+                  enableFindWidget: false,
+                  tryRestoreScrollPosition: false,
+                  disableServiceWorker: true,
+                  retainContextWhenHidden: true
+                },
+                contentOptions: {
+                  allowScripts: true,
+                  allowForms: true,
+                  localResourceRoots: localRoots
+                },
+                extension: void 0
+              });
+              const curWv = wv;
+              cardStore.add(toDisposable(() => {
+                try { curWv.dispose(); } catch {}
+                if (wv === curWv) wv = null;
+              }));
+              wv.mountTo(stage, targetWin);
+              if (curWv.element) {
+                cardStore.add(addDisposableListener(curWv.element, "load", () => {
+                  if (wv !== curWv || cardStore.isDisposed || this._store.isDisposed) return;
+                  if (curWv.element?.classList.contains("ready")) {
+                    wv = null;
+                    try { curWv.dispose(); } catch {}
+                    mountOrReloadHtml();
+                  }
+                }));
+              }
+            } else if (wv.element && !wv.element.isConnected) {
+              const staleWv = wv;
+              wv = null;
+              try { staleWv.dispose(); } catch {}
+              mountOrReloadHtml();
+              return;
+            }
+            placeholder.style.display = "none";
+            wv.setHtml(finalHtml);
+            this._notifyHeightChanged();
+          };
+          finishMount(0);
+        }, () => {
+          if (cardStore.isDisposed || this._store.isDisposed) return;
+          placeholder.style.display = "";
+          placeholder.textContent = "预览读取失败，点击右上角可在编辑器打开";
+        });
+      };
+
+      mkHtmlAct(Codicon.refresh, "刷新预览", () => mountOrReloadHtml());
+      const collapseBtn = mkHtmlAct(collapsed ? Codicon.chevronDown : Codicon.chevronUp, collapsed ? "展开预览" : "收起预览", (btn) => {
+        collapsed = !collapsed;
+        if (collapsed) this._htmlCollapsedKeys.add(uriKey);
+        else this._htmlCollapsedKeys.delete(uriKey);
+        card.classList.toggle("is-collapsed", collapsed);
+        btn.classList.remove(...ThemeIcon.asClassNameArray(Codicon.chevronUp), ...ThemeIcon.asClassNameArray(Codicon.chevronDown));
+        btn.classList.add(...ThemeIcon.asClassNameArray(collapsed ? Codicon.chevronDown : Codicon.chevronUp));
+        btn.dataset.ocTip = collapsed ? "展开预览" : "收起预览";
+        btn.setAttribute("aria-label", btn.dataset.ocTip);
+        if (!collapsed && !wv) mountOrReloadHtml();
+        this._notifyHeightChanged();
+      });
+      collapseBtn.dataset.ocTip = collapsed ? "展开预览" : "收起预览";
+      mkHtmlAct(Codicon.splitHorizontal, "在右侧分栏打开实时画布", () => { void this.commandService.executeCommand("opencode.openLivePreviewBeside", item.uri); });
+      mkHtmlAct(Codicon.screenFull, "大窗全屏预览", () => openPreviewWithPlaylist());
+      mkHtmlAct(Codicon.copy, "复制文件路径", () => { void navigator.clipboard?.writeText(item.uri.fsPath); });
+      mkHtmlAct(Codicon.folderOpened, "在资源管理器中显示", () => { void this.commandService.executeCommand("revealFileInOS", item.uri); });
+      mkHtmlAct(Codicon.goToFile, "在编辑器中打开源码", () => openInEditorOrOs());
+
+      cardStore.add(this.hoverService.setupDelayedHover(texts, () => ({
+        content: [item.title && item.title !== item.name ? `${item.title} (${item.name})` : item.name, specSpan.textContent, item.uri.fsPath].filter(Boolean).join("\n")
+      })));
+
+      cardStore.add(addDisposableListener(head, "click", (ev) => {
+        if (ocFpIsPlainOpen(ev)) { EventHelper.stop(ev, true); openPreviewWithPlaylist(); return; }
+        openInEditorOrOs();
+      }));
+      cardStore.add(addDisposableListener(head, "mousedown", (ev) => { if (ev.button === 1) ev.preventDefault(); }));
+      cardStore.add(addDisposableListener(head, "auxclick", (ev) => {
+        if (ev.button !== 1) return;
+        ev.preventDefault(); ev.stopPropagation(); openInEditorOrOs();
+      }));
+      cardStore.add(addDisposableListener(head, "keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { EventHelper.stop(e, true); openPreviewWithPlaylist(); }
+      }));
+
+      if (typeof this._context?.onDidChangeVisibility === "function") {
+        cardStore.add(this._context.onDidChangeVisibility((visible) => {
+          if (!visible || collapsed || !wv?.element || !stage.isConnected) return;
+          if (!wv.element.contentWindow) {
+            try { wv.reinitializeAfterDismount(); } catch {}
+          }
+        }));
+      }
+
+      if (typeof this.fileService.onDidFilesChange === "function") {
+        let hotTimer = null;
+        cardStore.add(this.fileService.onDidFilesChange((ev) => {
+          if (!ev.affects(dirUri)) return;
+          if (hotTimer) clearTimeout(hotTimer);
+          hotTimer = setTimeout(() => {
+            hotTimer = null;
+            if (!collapsed && !lazyPending) mountOrReloadHtml();
+          }, 180);
+        }));
+        cardStore.add(toDisposable(() => { if (hotTimer) clearTimeout(hotTimer); }));
+      }
+
+      if (lazyPending) {
+        placeholder.textContent = "";
+        const lazyBtn = placeholder.appendChild($("button.oc-art-html-lazy-btn"));
+        lazyBtn.type = "button";
+        lazyBtn.textContent = "点击加载内联实时预览";
+        cardStore.add(addDisposableListener(lazyBtn, "click", (ev) => {
+          EventHelper.stop(ev, true);
+          placeholder.textContent = "正在加载预览…";
+          mountOrReloadHtml();
+        }));
+        this.fileService.readFile(item.uri, { length: 32 * 1024 }).then((d) => {
+          if (cardStore.isDisposed || this._store.isDisposed) return;
+          const ln = d.value.toString().split(/\r?\n/).length;
+          setHtmlSpec(`${ln} 行`);
+        }, () => {});
+      } else if (!collapsed) {
+        mountOrReloadHtml();
+      }
       return;
     }
 
@@ -1321,9 +1580,11 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         if (rows.length) setSpec(`${totalRows}×${Math.max(...rows.map((r) => r.length))}`);
       }, () => {});
     } else if (isZip && item.size > 0 && item.size <= 30 * 1024 * 1024) {
-      this.fileService.readFile(item.uri, { length: Math.min(item.size, 4 * 1024 * 1024) }).then((data) => {
+      const tailLen = Math.min(item.size, 4 * 1024 * 1024);
+      const sliceOffset = item.size > tailLen ? item.size - tailLen : 0;
+      this.fileService.readFile(item.uri, sliceOffset > 0 ? { position: sliceOffset, length: tailLen } : { length: tailLen }).then((data) => {
         if (this._store.isDisposed) return;
-        const parsed = ocFpParseZipEntries(data.value.buffer);
+        const parsed = ocFpParseZipEntries(data.value.buffer, sliceOffset);
         if (parsed?.totalEntries) setSpec(`${parsed.totalEntries} 项`);
       }, () => {});
     } else if ((isText || isHtml) && item.size > 0 && item.size <= 2 * 1024 * 1024) {
@@ -1524,7 +1785,8 @@ ChatOcArtifactsContentPart = __decorateClass([
   __decorateParam(7, IInstantiationService),
   __decorateParam(8, IThemeService),
   __decorateParam(9, IChatService),
-  __decorateParam(10, IOpenerService)
+  __decorateParam(10, IOpenerService),
+  __decorateParam(11, IWebviewService)
 ], ChatOcArtifactsContentPart);
 
 export { ChatOcArtifactsContentPart, ocExtractArtifactCandidates, ocCollectTurnEdits, ocCollectTurnArtifacts, ocCollectTurnRelatedFiles, ocCollectTurnWebSources, renderChangesSummaryFileList, CHANGES_SUMMARY_ELEMENT_HEIGHT, CHANGES_SUMMARY_MAX_ITEMS_SHOWN, ChatCheckpointFileChangesSummaryContentPart, CollapsibleChangesSummaryListPool, CollapsibleChangesSummaryListDelegate, CollapsibleChangesSummaryListRenderer };
