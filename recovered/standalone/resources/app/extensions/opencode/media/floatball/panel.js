@@ -11,11 +11,16 @@
   const VEC = {
     chev: '<svg class="step-chev" viewBox="0 0 16 16"><path d="M6 4.5L9.5 8 6 11.5"/></svg>',
     mark: '<svg viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="2.5"/><path d="M5.2 6.2L7.3 8L5.2 9.8"/><path d="M8.5 9.8H10.8"/></svg>',
+    user: '<svg viewBox="0 0 16 16"><path d="M4.5 5.2L7.5 8l-3 2.8"/><path d="M8.8 10.8h3"/></svg>',
+    stepsDone: '<svg class="step-ic" viewBox="0 0 16 16"><path d="M3.2 8.4l3.1 3.1 6.5-6.5"/></svg>',
+    stepsRun: '<svg class="step-ic spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.4" stroke-opacity=".25"/><path d="M13.4 8a5.4 5.4 0 0 0-5.4-5.4"/></svg>',
     send: '<svg viewBox="0 0 16 16"><path d="M8 12.5v-9"/><path d="M4.3 7.2L8 3.5l3.7 3.7"/></svg>',
     stop: '<svg viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="7" height="7" rx="1"/></svg>',
     spin: '<svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" stroke-opacity=".24"/><path d="M13.5 8a5.5 5.5 0 0 0-5.5-5.5"/></svg>',
     copy: '<svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.3"/><path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/></svg>',
-    ok: '<svg viewBox="0 0 16 16"><path d="M3.2 8.4l3.1 3.1 6.5-6.5"/></svg>'
+    ok: '<svg viewBox="0 0 16 16"><path d="M3.2 8.4l3.1 3.1 6.5-6.5"/></svg>',
+    arrowNe: '<svg viewBox="0 0 16 16"><path d="M5 11L11 5"/><path d="M6.2 5H11v4.8"/></svg>',
+    chat: '<svg viewBox="0 0 16 16"><rect x="2.2" y="3" width="11.6" height="8.5" rx="1.8"/><path d="M5.5 11.5L4 13.5v-2"/></svg>'
   };
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
   const S = {
@@ -88,7 +93,7 @@
         i++;
         while (i < lines.length && !lines[i].trim().startsWith(f)) buf.push(lines[i++]);
         i++;
-        out.push(`<div class="code"><div class="code-h"><span>${esc(fence[2] || "code")}</span><button type="button" data-copy="1">${VEC.copy}<span>复制</span></button></div><pre><code>${esc(buf.join("\n"))}</code></pre></div>`);
+        out.push(`<div class="code"><div class="code-h"><span>${esc(fence[2] || "text")}</span><button type="button" data-copy="1">${VEC.copy}<span>复制</span></button></div><pre><code>${esc(buf.join("\n"))}</code></pre></div>`);
         continue;
       }
       if (!l.trim()) { i++; continue; }
@@ -129,7 +134,7 @@
   const modelName = (id) => { const m = (S.st?.models || []).find((x) => x.identifier === id || x.id === id || `${x.vendor}/${x.id}` === id); return m ? m.name : (id ? String(id).split("/").pop() : ""); };
   function partHtml(p) {
     if (p.type === "md") return md(p.text);
-    if (p.type === "thinking") return `<details class="think"><summary>${VEC.chev}<span>思考过程</span></summary><div class="tx">${esc(p.text)}</div></details>`;
+    if (p.type === "thinking") return `<details class="think"><summary><span>思考过程</span>${VEC.chev}</summary><div class="tx">${esc(p.text)}</div></details>`;
     if (p.type === "tool") return `<div class="tool" title="${esc(p.tool)}"><span class="ci ${p.failed ? "bad" : p.done ? "ok" : "spin"}">${p.failed ? IC.error : p.done ? IC.check : IC.loading}</span><span class="tt">${esc(p.title)}</span></div>`;
     if (p.type === "edit") return `<div class="tool"><span class="ci">${IC.edit}</span><span class="tt">已修改 ${esc(p.text)}</span></div>`;
     if (p.type === "warning") return `<div class="note warn"><span class="ci">${IC.warning}</span><div>${esc(p.text)}</div></div>`;
@@ -146,12 +151,15 @@
     const req = el("div", "req");
     req.dataset.k = ocHash(JSON.stringify([user, t.attachments || null]));
     const b = el("div", "b");
+    b.appendChild(el("div", "req-hd", VEC.user + "<span>提问</span>"));
+    const uTxt = el("div", "req-tx");
     if (user.length > 600) {
-      b.textContent = user.slice(0, 600) + "…";
+      uTxt.textContent = user.slice(0, 600) + "…";
       const more = el("div", "more", "展开全部");
-      more.onclick = () => { b.textContent = user; };
-      b.appendChild(more);
-    } else b.textContent = user;
+      more.onclick = () => { uTxt.textContent = user; };
+      uTxt.appendChild(more);
+    } else uTxt.textContent = user;
+    b.appendChild(uTxt);
     if (Array.isArray(t.attachments) && t.attachments.length) {
       const at = el("div", "ratt");
       for (const a of t.attachments) at.appendChild(el("span", "att", `<span class="ci k">${a.kind === "image" ? IC.media : IC.file}</span><span class="n">${esc(a.name)}</span>`));
@@ -160,10 +168,10 @@
     req.appendChild(b);
     d.appendChild(req);
     const res = el("div", "res");
-    res.appendChild(el("div", "who", `${VEC.mark}<span>OpenCode</span>${t.model ? ` <span class="m">· ${esc(modelName(t.model))}</span>` : ""}`));
+    const doneTm = t.state !== "pending" && (t.completedAt || t.time) ? fmtTime(t.completedAt || t.time) : "";
+    res.appendChild(el("div", "who", `<span class="who-ic">${VEC.mark}</span><span>OpenCode</span>${t.model ? `<span class="m">${esc(modelName(t.model))}</span>` : ""}${doneTm ? `<span class="tm">${esc(doneTm)}</span>` : ""}`));
     const body = el("div", "md");
     const parts = t.parts || [];
-    // 和电脑上一样：思考 / 工具 / 进度这些步骤收进一个可展开的「N 个步骤」，正文照常显示
     const lastMd = parts.map((p) => p.type).lastIndexOf("md");
     const isStep = (p) => p.type === "thinking" || p.type === "tool" || p.type === "progress" || p.type === "edit";
     let stepsBox = null;
@@ -174,12 +182,12 @@
         const det = el("details", "steps");
         det.dataset.done = done ? "1" : "0";
         if (!done) det.open = true;
-        det.appendChild(el("summary", "", `${VEC.chev}<span class="st"></span>`));
+        det.appendChild(el("summary", "", `${done ? VEC.stepsDone : VEC.stepsRun}<span class="st"></span>${VEC.chev}`));
         stepsBox = el("div", "in"); det.appendChild(stepsBox); body.appendChild(det);
         stepsBox._sum = det.querySelector(".st"); stepsBox._n = 0; stepsBox._done = done;
       }
       stepsBox._n++;
-      stepsBox._sum.textContent = (stepsBox._done ? "已完成 " : "进行中 · ") + stepsBox._n + " 个步骤";
+      stepsBox._sum.textContent = (stepsBox._done ? "已完成 " : "正在执行 · ") + stepsBox._n + " 个步骤";
       return stepsBox;
     };
     for (let i = 0; i < parts.length; i++) {
@@ -187,12 +195,11 @@
       const box = target(p, i);
       box.insertAdjacentHTML("beforeend", partHtml(p));
     }
-    if (t.state === "pending") body.insertAdjacentHTML("beforeend", `<div class="gen"><span class="ci spin">${IC.loading}</span>正在生成…</div>`);
+    if (t.state === "pending") body.insertAdjacentHTML("beforeend", `<div class="gen">${VEC.spin}<span>正在生成回复…</span></div>`);
     if (t.state === "failed") body.insertAdjacentHTML("beforeend", `<div class="note err"><span class="ci">${IC.error}</span><div>${esc(t.error || "这一轮回复失败了。")}</div></div>`);
-    if (t.state === "cancelled") body.insertAdjacentHTML("beforeend", `<div class="muted">已停止</div>`);
+    if (t.state === "cancelled") body.insertAdjacentHTML("beforeend", `<div class="muted">已停止生成</div>`);
     if (t.state === "input") body.insertAdjacentHTML("beforeend", `<div class="muted">等待你的回答 / 确认…</div>`);
     res.appendChild(body);
-    if (t.state !== "pending" && (t.completedAt || t.time)) res.appendChild(el("div", "muted", esc(fmtTime(t.completedAt || t.time))));
     d.appendChild(res);
     return d;
   }
@@ -280,6 +287,7 @@
   // ---------- 轮询 ----------
   function setRunning(v) {
     S.running = !!v;
+    $("statusDot")?.classList.toggle("busy", S.running);
     if (fb) fb.setBusy(S.running);
     updateSend();
   }
@@ -317,17 +325,23 @@
       const qBox = $("quickPrompts");
       if (qBox) {
         const showQp = st.settings?.show?.quickPrompts !== false;
-        const qps = showQp && Array.isArray(st.settings?.quickPrompts) && st.settings.quickPrompts.length
+        const defaults = [
+          { label: "梳理当前项目架构", prompt: "请帮我梳理当前项目的目录结构与核心模块职责" },
+          { label: "排查报错与修复", prompt: "请帮我检查当前工作区中的报错或潜在问题并给出修复方案" },
+          { label: "审查最近代码改动", prompt: "请帮我审查当前未提交的代码改动，指出边界风险与优化建议" },
+          { label: "解释当前打开文件", prompt: "请帮我详细解释当前活动编辑器文件的主要逻辑与数据流" }
+        ];
+        const rawQps = showQp && Array.isArray(st.settings?.quickPrompts) && st.settings.quickPrompts.length
           ? st.settings.quickPrompts.slice(0, 4)
-          : (showQp ? [{ label: "解释当前代码", prompt: "请帮我解释当前打开文件的核心逻辑" }, { label: "排查报错", prompt: "请帮我排查当前工作区中的错误并给出修复建议" }] : []);
+          : (showQp ? defaults : []);
         qBox.replaceChildren();
-        for (const qp of qps) {
+        for (const qp of rawQps) {
           const lb = String(qp?.label || qp?.title || qp || "").trim();
           const pr = String(qp?.prompt || qp?.text || lb).trim();
           if (!lb || !pr) continue;
           const btn = el("button", "qp");
           btn.type = "button";
-          btn.textContent = lb;
+          btn.innerHTML = `<span>${esc(lb)}</span>${VEC.arrowNe}`;
           btn.onclick = () => { const t = $("input"); t.value = pr; autosize(); t.focus(); };
           qBox.appendChild(btn);
         }
@@ -527,10 +541,14 @@
     try { CX.data = await api("/fb/api/ctx"); } catch (e) { cxFoot("读取上下文失败：" + e.message); return; }
     if (CX.open) cxRender();
   }
-  function closeCx() {
+  function closeCx(immediate) {
     if (!CX.open) return;
     CX.open = false; CX.seq++; clearTimeout(CX.timer);
-    $("cx").classList.add("hidden"); $("aAdd").classList.remove("on"); $("aAdd").setAttribute("aria-expanded", "false");
+    $("aAdd").classList.remove("on"); $("aAdd").setAttribute("aria-expanded", "false");
+    const box = $("cx");
+    if (immediate) { box.classList.remove("closing"); box.classList.add("hidden"); return; }
+    box.classList.add("closing");
+    setTimeout(() => { if (!CX.open) { box.classList.remove("closing"); box.classList.add("hidden"); } }, 130);
   }
   $("aAdd").onclick = (e) => { e.stopPropagation(); if (CX.open) closeCx(); else openCx(); };
   $("cxAdd").addEventListener("mousedown", (e) => e.preventDefault());
@@ -963,9 +981,11 @@
     t.addEventListener("lostpointercapture", end);
     addEventListener("blur", end);
   }
-  // ---------- 标题栏 / 历史 ----------
-  $("bNew").onclick = () => newChat();
+  // ---------- 标题栏 / 搜索式历史会话抽屉 / 空状态快捷操作 ----------
+  $("bNew").onclick = () => { closeHist(true); newChat(); };
   $("bHide").onclick = () => collapse();
+  if ($("empAdd")) $("empAdd").onclick = (e) => { e.stopPropagation(); openCx(); };
+  if ($("empShot")) $("empShot").onclick = () => doCapture();
   if ($("bMain")) {
     $("bMain").onclick = async () => {
       try {
@@ -976,35 +996,74 @@
       }
     };
   }
-  const ago = (t) => { if (!t) return ""; const s = (Date.now() - t) / 1000; if (s < 60) return "刚刚"; if (s < 3600) return Math.floor(s / 60) + " 分钟前"; if (s < 86400) return Math.floor(s / 3600) + " 小时前"; return Math.floor(s / 86400) + " 天前"; };
-  $("bHist").onclick = async (e) => {
-    e.stopPropagation();
+
+  let histChats = [], histOpen = false;
+  const ago = (t) => { if (!t) return ""; const s = (Date.now() - t) / 1000; if (s < 60) return "刚刚"; if (s < 3600) return Math.floor(s / 60) + "m"; if (s < 86400) return Math.floor(s / 3600) + "h"; return Math.floor(s / 86400) + "d"; };
+  function syncHistUi(open) {
+    $("bHist")?.setAttribute("aria-expanded", String(open));
+    $("sessPill")?.classList.toggle("open", open);
+  }
+  function closeHist(immediate) {
     const m = $("hist");
-    if (!m.classList.contains("hidden")) { m.classList.add("hidden"); return; }
-    m.innerHTML = `<div class="none">正在读取…</div>`; m.classList.remove("hidden");
+    if (!histOpen && m.classList.contains("hidden")) return;
+    histOpen = false;
+    syncHistUi(false);
+    if (immediate) { m.classList.remove("closing"); m.classList.add("hidden"); return; }
+    m.classList.add("closing");
+    setTimeout(() => { if (!histOpen) { m.classList.remove("closing"); m.classList.add("hidden"); } }, 130);
+  }
+  function paintHistList() {
+    const body = $("histBody"), q = ($("histQ")?.value || "").trim().toLowerCase();
+    $("histCnt").textContent = String(histChats.length);
+    const list = q ? histChats.filter((c) => (c.title + " " + (c.workspace || "")).toLowerCase().includes(q)) : histChats;
+    body.innerHTML = "";
+    if (!list.length) {
+      body.innerHTML = `<div class="none">${histChats.length ? "无匹配会话" : "暂无历史对话"}</div>`;
+      return;
+    }
+    for (const c of list) {
+      const it = el("div", "mi" + (c.key === S.key ? " on" : ""));
+      it.innerHTML = `<span class="mi-ic">${c.running ? VEC.spin : VEC.chat}</span><span class="t">${esc(c.title)}</span>${c.workspace ? `<span class="ws">${esc(c.workspace)}</span>` : ""}<span class="d">${esc(ago(c.lastMessageAt))}</span>`;
+      it.onclick = () => { closeHist(false); openChat(c.key); };
+      body.appendChild(it);
+    }
+  }
+  async function toggleHist(e) {
+    e?.stopPropagation?.();
+    const m = $("hist");
+    if (histOpen) { closeHist(false); return; }
+    closeCx(true); closeCtxm(); closeModelPicker();
+    histOpen = true;
+    syncHistUi(true);
+    m.classList.remove("hidden", "closing");
+    if ($("histQ")) $("histQ").value = "";
+    $("histBody").innerHTML = `<div class="none">正在读取会话…</div>`;
+    setTimeout(() => $("histQ")?.focus(), 20);
     try {
       const r = await api("/fb/api/sessions");
-      m.innerHTML = "";
-      if (!r.chats.length) m.innerHTML = `<div class="none">还没有对话。</div>`;
-      for (const c of r.chats) {
-        const it = el("div", "mi" + (c.key === S.key ? " on" : ""));
-        it.innerHTML = `<span class="t">${esc(c.title)}</span>${c.running ? `<span class="ci spin">${IC.loading}</span>` : ""}<span class="d">${esc(ago(c.lastMessageAt))}</span>`;
-        it.onclick = () => { m.classList.add("hidden"); openChat(c.key); };
-        m.appendChild(it);
-      }
-    } catch (er) { m.innerHTML = `<div class="none">${esc(er.message)}</div>`; }
-  };
-  document.addEventListener("click", (e) => { if (!e.target.closest("#hist") && !e.target.closest("#bHist")) $("hist").classList.add("hidden"); });
+      histChats = Array.isArray(r.chats) ? r.chats : [];
+      if (histOpen) paintHistList();
+    } catch (er) {
+      if (histOpen) $("histBody").innerHTML = `<div class="none">${esc(er.message)}</div>`;
+    }
+  }
+  $("bHist").onclick = toggleHist;
+  if ($("sessPill")) $("sessPill").onclick = toggleHist;
+  if ($("histQ")) $("histQ").addEventListener("input", paintHistList);
+
+  document.addEventListener("click", (e) => {
+    if (histOpen && !e.target.closest("#hist") && !e.target.closest("#bHist") && !e.target.closest("#sessPill")) closeHist(false);
+  });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (!$("cx").classList.contains("hidden")) { closeCx(); return; }
-    if (!$("hist").classList.contains("hidden")) { $("hist").classList.add("hidden"); return; }
+    if (CX.open) { closeCx(false); return; }
+    if (histOpen) { closeHist(false); return; }
     collapse();
   });
 
-  // ---------- 展开 / 收起动画（球 ⇄ 面板双向锚点形变，零闪烁帧同步） ----------
+  // ---------- 展开 / 收起动画（球 ⇄ 面板圆孔几何形变 + 分区级联入场） ----------
   const app = $("app");
-  let collapsing = false;
+  let collapsing = false, settleTimer = 0;
   function applyOriginVars(o) {
     if (!o || typeof o !== "object") return;
     if (typeof o.ox === "number") app.style.setProperty("--ox", o.ox + "px");
@@ -1017,36 +1076,45 @@
     }
   }
   function resetClosed() {
+    clearTimeout(settleTimer);
     collapsing = false;
     app.style.transition = "none";
+    app.classList.remove("settled");
     app.classList.add("closed");
     void app.offsetWidth;
     app.style.transition = "";
   }
   function collapse(o) {
     if (collapsing) return;
+    clearTimeout(settleTimer);
     collapsing = true;
     applyOriginVars(o);
-    $("hist").classList.add("hidden");
-    closeModelPicker(); closeCtxm(); closeCx();
+    closeHist(true); closeModelPicker(); closeCtxm(); closeCx(true);
     if (V.rec) { try { V.rec.stop(); } catch {} }
     if (fb && fb.panelClosing) fb.panelClosing();
+    app.classList.remove("settled");
+    void app.offsetWidth;
     app.classList.add("closed");
-    setTimeout(() => { collapsing = false; if (fb) fb.hidePanel(); }, 185);
+    setTimeout(() => { collapsing = false; if (fb) fb.hidePanel(); }, 255);
   }
   function expand(o, sendAck) {
+    clearTimeout(settleTimer);
     collapsing = false;
     app.style.transition = "none";
+    app.classList.remove("settled");
     app.classList.add("closed");
     applyOriginVars(o);
     void app.offsetWidth;
     app.style.transition = "";
     requestAnimationFrame(() => {
       if (sendAck && fb && fb.openStaged) fb.openStaged();
-      requestAnimationFrame(() => app.classList.remove("closed"));
+      requestAnimationFrame(() => {
+        app.classList.remove("closed");
+        settleTimer = setTimeout(() => { if (!collapsing && !app.classList.contains("closed")) app.classList.add("settled"); }, 360);
+      });
     });
     S.visible = true;
-    setTimeout(() => $("input").focus(), 45);
+    setTimeout(() => $("input").focus(), 60);
     poll(true); loadState();
   }
   if (fb) {
@@ -1054,7 +1122,10 @@
     fb.on("ocfb:shown", (o) => expand(o, false));
     fb.on("ocfb:reset-closed", () => resetClosed());
     fb.on("ocfb:collapse", (o) => collapse(o));
-  } else app.classList.remove("closed");
+  } else {
+    app.classList.remove("closed");
+    app.classList.add("settled");
+  }
   // 调整大小：拖面板展开方向那一角的小三角
   (() => {
     const g = $("grip"); let d = null;
