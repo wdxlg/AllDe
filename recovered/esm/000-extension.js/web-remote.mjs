@@ -434,6 +434,8 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
 const OC_WR_DESK_COMMANDS = new Set([
   "opencode.pageToggle.mcp", "opencode.pageToggle.market", "opencode.pageToggle.memory", "opencode.pageToggle.rules",
   "opencode.pageToggle.collaboration", "opencode.pageToggle.work", "opencode.pageToggle.automations", "opencode.bridgePage.toggle",
+  "opencode.manageProviders", "opencode.manageTools", "opencode.manageCommands", "opencode.manageSkills",
+  "opencode.managePlugins", "opencode.manageThemes", "opencode.openMarket", "opencode.openMemory",
   "workbench.action.debug.start", "workbench.action.debug.run", "workbench.action.debug.stop", "workbench.action.debug.restart",
   "workbench.action.tasks.runTask", "workbench.action.tasks.build", "workbench.action.openSettings", "workbench.action.openGlobalKeybindings",
   "workbench.action.showCommands", "workbench.view.extensions", "workbench.action.files.openFolder", "workbench.action.files.openFile",

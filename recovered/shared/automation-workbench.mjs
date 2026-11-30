@@ -1144,13 +1144,16 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         throw Error('未知消息操作。');
       }
       case 'teamMoreCmd':{
-        const cmd=String(input?.cmd||''),ch=String(input?.channel||'group');
+        const cmd=String(input?.cmd||input?.op||''),ch=String(input?.channel||'group');
         const tryExec=async(...ids)=>{for(const c of ids){try{await vscode.commands.executeCommand(c);return true;}catch{}}return false;};
-        if(cmd==='manageCommands'){await tryExec('opencode.commands.manage');return {ok:true};}
-        if(cmd==='manageSkills'){await tryExec('opencode.skills.manage');return {ok:true};}
-        if(cmd==='managePlugins'){await tryExec('opencode.plugins.manage');return {ok:true};}
-        if(cmd==='openMemory'){if(!(await tryExec('opencode.memory.open','opencode.rules.open')))await open('rules');return {ok:true};}
-        if(cmd==='openMarket'){await tryExec('opencode.market.open');return {ok:true};}
+        if(cmd==='manageThemes'||cmd==='themes'){await tryExec('opencode.manageThemes','workbench.action.selectTheme');return {ok:true};}
+        if(cmd==='manageProviders'||cmd==='providers'){await tryExec('opencode.manageProviders');return {ok:true};}
+        if(cmd==='manageTools'||cmd==='tools'){await tryExec('opencode.manageTools');return {ok:true};}
+        if(cmd==='manageCommands'||cmd==='commands'){await tryExec('opencode.manageCommands','opencode.commands.manage');return {ok:true};}
+        if(cmd==='manageSkills'||cmd==='skills'){await tryExec('opencode.manageSkills','opencode.skills.manage');return {ok:true};}
+        if(cmd==='managePlugins'||cmd==='plugins'){await tryExec('opencode.managePlugins','opencode.plugins.manage');return {ok:true};}
+        if(cmd==='openMemory'||cmd==='memory'){if(!(await tryExec('opencode.openMemory','opencode.memory.open','opencode.rules.open')))await open('rules');return {ok:true};}
+        if(cmd==='openMarket'||cmd==='market'){await tryExec('opencode.openMarket','opencode.market.open');return {ok:true};}
         if(cmd==='manageApprovals'){await tryExec('opencode.approvals.manage');return {ok:true};}
         if(cmd==='toggleAiTitle'){const on=await toggleAiTitleSetting();postAll();return {ok:true,aiTitle:on};}
         if(cmd==='compactNow'){return await teamAction('teamSend',{channel:ch,text:'/compact'});}

@@ -59,7 +59,7 @@
     "terminal": ["新建终端", "终止终端", "清除终端", "在网页端终端里运行命令", "终端"],
     "ide.run": ["启动调试", "以非调试模式运行", "停止调试", "重启调试", "单步跳过", "单步调试", "单步跳出", "切换断点", "删除所有断点", "打开配置", "运行和调试", "调试控制台", "输出", "运行任务...", "运行生成任务...", "运行测试任务..."],
     "ide.commands": ["命令面板...", "显示所有命令", "在电脑上打开文件夹...", "在电脑上新建窗口"],
-    "ide.settings": ["首选项: 设置", "首选项: 键盘快捷方式", "键盘快捷方式"],
+    "ide.settings": ["首选项: 设置", "首选项: 键盘快捷方式", "键盘快捷方式", "设置", "主题", "工具", "指令", "Skill", "插件", "模型提供商"],
     "bridge": ["Bridge"]
   };
   const PERM_OF_LABEL = new Map();
@@ -932,7 +932,7 @@
     if (t && t.input && !isPhone()) setTimeout(() => t.input.focus({ preventScroll: true }), 0);
     if (t && t.kind === "file" && t.root === S.root && S.view === "explorer") selectRow(t.path, false);
     if (t && t.kind === "desk") renderDeskTab(t);
-    if (t && t.kind === "ide" && t.reloadIde && t.ideState && t.ideState.data) t.reloadIde();
+    if (t && t.kind === "ide") { if (t.desk) renderDeskTab(t); else if (t.reloadIde && t.ideState && t.ideState.data) t.reloadIde(); }
   }
   function closeTab(id, force) {
     const i = S.tabs.findIndex((t) => t.id === id); if (i < 0) return;
@@ -2890,6 +2890,7 @@
     const groups = new Map(); for (const m of S.models) { if (!groups.has(m.vendor)) groups.set(m.vendor, []); groups.get(m.vendor).push(m); }
     for (const [, list] of groups) { items.push("-"); for (const m of list) { const v = JSON.stringify({ vendor: m.vendor, id: m.id }); items.push({ label: m.name || m.id, checked: cur === v, run: () => pick(v) }); } }
     if (!S.models.length) items.push({ label: "电脑上没有可选的模型", disabled: true, run: () => {} });
+    items.push("-", { label: "模型提供商", run: () => openManagePanel("opencode.manageProviders", "opencode.providers", "模型提供商", "server") });
     showMenu(r.left, r.top, items, a);
     const m = $("ctxmenu"), h = m.getBoundingClientRect().height; m.style.top = Math.max(4, r.top - h - 4) + "px";
   }
@@ -3485,7 +3486,6 @@
     $("composer-add").onclick = (e) => { e.preventDefault(); const files = S.tabs.filter((t) => t.kind === "file").slice(0, 8);
       menuAt(e.currentTarget, [{ label: "文件…", key: K("Ctrl+P"), run: () => openQuick("", { insert: true }) }].concat(files.length ? ["-"] : [], files.map((t) => ({ label: "#file:" + t.path, run: () => insertMention(t.path) }))), true); };
     $("subagent-chip").onclick = (e) => { e.preventDefault(); menuAt(e.currentTarget, [{ label: "子智能体：跟随电脑上的设置", disabled: true, run: () => {} }], true); };
-    $("composer-more").onclick = (e) => { e.preventDefault(); menuAt(e.currentTarget, [{ label: "新建聊天", run: newChat }, { label: "显示聊天记录", run: () => { if (S.chatKey) toggleChatList(true); else renderChatEmpty(); } }, "-", { label: "选择模型…", run: () => openQuick("@") }, { label: "停止生成", key: "Esc", disabled: !(S.chat && S.chat.active && S.chat.own), run: () => $("stop-btn").click() }], true); };
     $("mic-btn").onclick = (e) => { e.preventDefault(); toggleMic(); };
     $("ws-chip").onclick = (e) => { e.preventDefault(); openWsMenu(e.currentTarget); };
     $("perm-chip").onclick = (e) => { e.preventDefault(); openPermMenu(e.currentTarget); };
@@ -3531,6 +3531,7 @@
 
   // ---------- webui-ide-20261124：设置 / 键盘快捷方式 / 任务 / 运行和调试，网页端直接操作 ----------
   function openIdeTab(kind) {
+    if (isPhone()) setMobile("editor");
     const id = "ide:" + kind;
     let t = S.tabs.find((x) => x.id === id);
     if (!t) {
@@ -3540,6 +3541,31 @@
     }
     activateTab(id);
     const q = t.el.querySelector(".oc-ide-search"); if (q && !isPhone()) setTimeout(() => q.focus(), 0);
+    return t;
+  }
+  async function openManagePanel(cmd, viewType, title, icon) {
+    if (isPhone()) setMobile("editor");
+    document.documentElement.classList.remove("oc-perm-chatonly");
+    const deskVt = "mainThreadWebview-" + viewType;
+    const existingDesk = S.tabs.find((x) => x.kind === "desk" && x.desk && x.desk.viewType === deskVt);
+    if (existingDesk) { activateTab(existingDesk.id); return existingDesk; }
+    const id = "ide:" + viewType;
+    let t = S.tabs.find((x) => x.id === id);
+    if (!t) {
+      t = { id, kind: "ide", ide: viewType, title, path: "", icon: icon || "settings-gear", preview: false, dirty: false, desk: { kind: "webview", viewType: deskVt, label: title } };
+      S.tabs.push(t); makeEditorShell(t);
+      t.el.appendChild(el("div", "oc-wr-empty", "正在打开「" + title + "」…"));
+    }
+    activateTab(id);
+    try { await api("desk/command", { method: "POST", body: { id: cmd } }); } catch (e) { fail(e); return t; }
+    for (const ms of [80, 200, 420, 800, 1400]) {
+      await wvSleep(ms);
+      await loadWorkbench().catch(() => {});
+      const de = ((WB.data && WB.data.editors) || []).find((x) => x.viewType === deskVt);
+      if (de) { S.deskClosed.delete(deskTabId(de)); closeTab(id, true); openDeskTab(de, true); return; }
+      if (await mountWebview(t)) { if (cmd === "opencode.manageThemes") setTimeout(() => loadTheme().catch(() => {}), 1200); return t; }
+    }
+    renderDeskTab(t);
     return t;
   }
   const ideDebounce = (fn, ms) => { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; };
@@ -4055,6 +4081,12 @@
     { label: "Git: 打开当前文件的更改", run: () => { const t = activeTab(); if (t && S.gitMap.has(t.path)) openDiff(t.path, false); } },
     { label: "首选项: 打开设置", key: K("Ctrl+,"), run: () => openIdeTab("settings") },
     { label: "首选项: 打开键盘快捷方式", key: K("Ctrl+K Ctrl+S"), run: () => openIdeTab("keybindings") },
+    { label: "主题", run: () => openManagePanel("opencode.manageThemes", "opencode.themes", "主题", "symbol-color") },
+    { label: "工具", run: () => openManagePanel("opencode.manageTools", "opencode.tools", "工具", "tools") },
+    { label: "指令", run: () => openManagePanel("opencode.manageCommands", "opencode.commands", "指令", "symbol-keyword") },
+    { label: "Skill", run: () => openManagePanel("opencode.manageSkills", "opencode.skills", "Skill", "book") },
+    { label: "插件", run: () => openManagePanel("opencode.managePlugins", "opencode.plugins", "插件", "extensions") },
+    { label: "模型提供商", run: () => openManagePanel("opencode.manageProviders", "opencode.providers", "模型提供商", "server") },
     { label: "任务: 运行任务", run: () => pickTask("") },
     { label: "任务: 运行生成任务", key: K("Ctrl+Shift+B"), run: () => pickTask("build") },
     { label: "任务: 运行测试任务", run: () => pickTask("test") },
@@ -4333,6 +4365,7 @@
     const ids = new Set();
     for (const e of editors) {
       if (isFileEditor(e) && e.root < S.roots.length) continue;
+      if (e.kind === "webview" && S.tabs.some((t) => t.kind === "ide" && t.desk && t.desk.viewType === e.viewType)) continue;
       const id = deskTabId(e); ids.add(id);
       if (!S.tabs.some((t) => t.id === id) && !S.deskClosed.has(id)) openDeskTab(e, false);
     }
@@ -5370,11 +5403,17 @@
     syncTaskToggle();
     $("manage").onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); showMenu(r.right - 220, r.bottom + 2, [
       { label: "命令面板...", key: K("Ctrl+Shift+P"), run: commandPalette }, "-",
+      { label: "设置", key: K("Ctrl+,"), run: () => openIdeTab("settings") },
+      { label: "键盘快捷方式", key: K("Ctrl+K Ctrl+S"), run: () => openIdeTab("keybindings") }, "-",
+      { label: "主题", run: () => openManagePanel("opencode.manageThemes", "opencode.themes", "主题", "symbol-color") },
+      { label: "工具", run: () => openManagePanel("opencode.manageTools", "opencode.tools", "工具", "tools") },
+      { label: "指令", run: () => openManagePanel("opencode.manageCommands", "opencode.commands", "指令", "symbol-keyword") },
+      { label: "Skill", run: () => openManagePanel("opencode.manageSkills", "opencode.skills", "Skill", "book") },
+      { label: "插件", run: () => openManagePanel("opencode.managePlugins", "opencode.plugins", "插件", "extensions") },
+      { label: "模型提供商", run: () => openManagePanel("opencode.manageProviders", "opencode.providers", "模型提供商", "server") }, "-",
       { label: "主侧边栏", key: K("Ctrl+B"), checked: !$("workbench").classList.contains("no-sidebar"), run: () => toggleSidebar() },
       { label: "面板", key: K("Ctrl+J"), checked: !$("center").classList.contains("no-panel"), run: () => togglePanel() },
-      { label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }, "-",
-      { label: "主题: 重新读取电脑上的颜色和图标主题", run: () => loadTheme().then(() => { renderTree(); renderTabs(); renderGit(); }) },
-      { label: "设置", key: K("Ctrl+,"), run: () => openIdeTab("settings") }, { label: "键盘快捷方式", run: () => openIdeTab("keybindings") }], e.currentTarget); };
+      { label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }], e.currentTarget); };
     $("ws-icon").onclick = () => toast("OpenCode 网页端");
     const wl = $("watermark-list"); wl.textContent = "";
     for (const [label, keys] of [["显示所有命令", "Ctrl+Shift+P"], ["转到文件", "Ctrl+P"], ["在文件中查找", "Ctrl+Shift+F"], ["切换终端", "Ctrl+`"], ["切换聊天", "Ctrl+Alt+B"]]) {

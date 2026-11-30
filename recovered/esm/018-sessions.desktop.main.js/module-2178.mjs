@@ -11,6 +11,7 @@ import { ContextKeyExpr } from "./module-0089.mjs";
 import { ChatContextKeys } from "./module-0966.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
+import { ICommandService as OcCommandService } from "./module-0087.mjs";
 import { ITelemetryService } from "./module-0093.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
 import { autorun } from "./module-0052.mjs";
@@ -94,23 +95,20 @@ var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
   constructor() {
     super({
       id: _ConfigureToolsAction.ID,
-      title: localize(8801, null),
+      title: { value: "\u5DE5\u5177", original: "Tools" },
       icon: Codicon.settingsCompact,
-      f1: false,
+      f1: true,
       category: CHAT_CATEGORY,
-      precondition: ChatContextKeys.chatModeKind.isEqualTo("agent" /* Agent */),
-      menu: [{
-        when: ContextKeyExpr.and(
-          ChatContextKeys.chatModeKind.isEqualTo("agent" /* Agent */),
-          ChatContextKeys.lockedToCodingAgent.negate()
-        ),
-        id: MenuId.ChatInput,
-        group: "navigation",
-        order: 100
-      }]
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.1 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.1 }
+      ]
     });
   }
   async run(accessor, ...args2) {
+    return accessor.get(OcCommandService).executeCommand("opencode.manageTools");
+  }
+  async runLegacyQuickPick(accessor, ...args2) {
     const instaService = accessor.get(IInstantiationService);
     const chatWidgetService = accessor.get(IChatWidgetService);
     const telemetryService = accessor.get(ITelemetryService);
@@ -189,11 +187,103 @@ var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
   }
 };
 
+var ConfigureCommandsAction = class _ConfigureCommandsAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.configureCommands";
+  }
+  constructor() {
+    super({
+      id: _ConfigureCommandsAction.ID,
+      title: { value: "\u6307\u4EE4", original: "Commands" },
+      icon: Codicon.symbolKeyword ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.2 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.2 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("opencode.manageCommands");
+  }
+};
+
+var ConfigureSkillsAction = class _ConfigureSkillsAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.opencodeSkills";
+  }
+  constructor() {
+    super({
+      id: _ConfigureSkillsAction.ID,
+      title: { value: "Skill", original: "Skills" },
+      icon: Codicon.book ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.3 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.3 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("opencode.manageSkills");
+  }
+};
+
+var ConfigurePluginsAction = class _ConfigurePluginsAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.opencodePlugins";
+  }
+  constructor() {
+    super({
+      id: _ConfigurePluginsAction.ID,
+      title: { value: "\u63D2\u4EF6", original: "Plugins" },
+      icon: Codicon.extensions ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.4 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.4 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("opencode.managePlugins");
+  }
+};
+
+var ConfigureProvidersAction = class _ConfigureProvidersAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.opencodeProviders";
+  }
+  constructor() {
+    super({
+      id: _ConfigureProvidersAction.ID,
+      title: { value: "\u6A21\u578B\u63D0\u4F9B\u5546", original: "Model Providers" },
+      icon: Codicon.server ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.5 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.5 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("opencode.manageProviders");
+  }
+};
+
 function registerChatToolActions() {
   const store = new DisposableStore();
   store.add(registerAction2(AcceptToolConfirmation));
   store.add(registerAction2(SkipToolConfirmation));
   store.add(registerAction2(ConfigureToolsAction));
+  store.add(registerAction2(ConfigureCommandsAction));
+  store.add(registerAction2(ConfigureSkillsAction));
+  store.add(registerAction2(ConfigurePluginsAction));
+  store.add(registerAction2(ConfigureProvidersAction));
   return store;
 }
 export { registerChatToolActions, AcceptToolConfirmationActionId, SkipToolConfirmationActionId, AcceptToolPostConfirmationActionId, SkipToolPostConfirmationActionId, ToolConfirmationAction, AcceptToolConfirmation, SkipToolConfirmation, ConfigureToolsAction };

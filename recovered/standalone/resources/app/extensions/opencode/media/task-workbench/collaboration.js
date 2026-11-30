@@ -1277,17 +1277,19 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
   function moreMenu(anchor){
     const aiT=team().aiTitle!==false;
     tcMenu(anchor,[
-      {label:'立即压缩上下文 (/compact)',hint:'/compact',run:()=>act('teamMoreCmd',{cmd:'compactNow',channel}).catch(()=>{})},
-      {label:'AI 自动生成新对话标题',checked:aiT,run:()=>act('teamMoreCmd',{cmd:'toggleAiTitle',channel}).catch(()=>{})},
+      {label:'主题',run:()=>act('teamMoreCmd',{cmd:'manageThemes',channel}).catch(()=>{})},
+      {label:'工具',run:()=>openToolsModal()},
+      {label:'指令',run:()=>act('teamMoreCmd',{cmd:'manageCommands',channel}).catch(()=>{})},
+      {label:'Skill',run:()=>act('teamMoreCmd',{cmd:'manageSkills',channel}).catch(()=>{})},
+      {label:'插件',run:()=>act('teamMoreCmd',{cmd:'managePlugins',channel}).catch(()=>{})},
+      {label:'模型提供商',run:()=>act('teamMoreCmd',{cmd:'manageProviders',channel}).catch(()=>{})},
       '-',
-      {label:'管理工具开关…',run:()=>openToolsModal()},
-      {label:'管理斜杠命令 (.opencode/commands)…',run:()=>act('teamMoreCmd',{cmd:'manageCommands',channel}).catch(()=>{})},
-      {label:'管理技能 (Skills)…',run:()=>act('teamMoreCmd',{cmd:'manageSkills',channel}).catch(()=>{})},
-      {label:'管理插件 (Plugins)…',run:()=>act('teamMoreCmd',{cmd:'managePlugins',channel}).catch(()=>{})},
+      {label:'记忆库',run:()=>act('teamMoreCmd',{cmd:'openMemory',channel}).catch(()=>{})},
+      {label:'审批规则',run:()=>act('teamMoreCmd',{cmd:'manageApprovals',channel}).catch(()=>{})},
+      {label:'市场',run:()=>act('teamMoreCmd',{cmd:'openMarket',channel}).catch(()=>{})},
       '-',
-      {label:'记忆与规则中心…',run:()=>act('teamMoreCmd',{cmd:'openMemory',channel}).catch(()=>{})},
-      {label:'命令审批规则 (.opencode/approvals.json)…',run:()=>act('teamMoreCmd',{cmd:'manageApprovals',channel}).catch(()=>{})},
-      {label:'扩展与插件市场…',run:()=>act('teamMoreCmd',{cmd:'openMarket',channel}).catch(()=>{})}
+      {label:'压缩上下文',hint:'/compact',run:()=>act('teamMoreCmd',{cmd:'compactNow',channel}).catch(()=>{})},
+      {label:'AI 命名对话',checked:aiT,run:()=>act('teamMoreCmd',{cmd:'toggleAiTitle',channel}).catch(()=>{})}
     ]);
   }
   async function openToolsModal(){
@@ -1920,7 +1922,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
   let steerPref='steer';
   async function send(overrideSteer){
     const input=$('tc-input');const rawText=input.value.trim();if(!rawText&&!attachments.length)return;
-    if(/^\/tools\s*$/i.test(rawText)&&!attachments.length){input.value='';autoGrow();syncSendBtn();openToolsModal($('tc-more-btn'));return;}
+    if(/^\/tools\s*$/i.test(rawText)&&!attachments.length){input.value='';autoGrow();syncSendBtn();openToolsModal($('tc-gear-btn')||$('refresh'));return;}
     const sendAtts=attachments.map(a=>({
       id:a.id,name:a.name,path:a.path||'',mimeType:a.mimeType||'',kind:a.kind||(ocIsImg(a.path||a.name)||/^image\//i.test(a.mimeType||'')?'image':a.binary?'binary':'text'),
       size:a.size||0,binary:!!a.binary,text:a.text||'',dataUrl:a.dataUrl||''
@@ -2051,7 +2053,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   setTimeout(()=>{
     $('tc-attach')?.addEventListener('click',async e=>{if(e.shiftKey){$('tc-file').click();return;}if(globalThis.__tcCtxOpen){globalThis.__tcCtxOpen((a,i)=>act(a,i),items=>{for(const it of items||[])if(it&&(typeof it.text==='string'||it.path||it.dataUrl)&&!attachments.some(a=>a.name===it.name&&a.path===(it.path||'')))attachments.push(ocAttOf(it));drawAttach();syncSendBtn();$('tc-input').focus();});return;}try{const r=await act('teamAttachContext',{},e.currentTarget);for(const it of r?.items||[])if(it&&(typeof it.text==='string'||it.path||it.dataUrl)&&!attachments.some(a=>a.name===it.name&&a.path===(it.path||'')))attachments.push(ocAttOf(it));drawAttach();syncSendBtn();$('tc-input').focus();}catch{}});
     $('tc-file')?.addEventListener('change',e=>{addFiles([...e.target.files]);e.target.value='';});
-    $('tc-more-btn')?.addEventListener('click',e=>{e.stopPropagation();moreMenu(e.currentTarget);});
+    {const mb=$('tc-more-btn');if(mb)mb.remove();}
     $('tc-steer-btn')?.addEventListener('click',e=>{e.stopPropagation();steerMenu(e.currentTarget);});
     const inp=$('tc-input');inp.addEventListener('input',syncSendBtn);
     inp.addEventListener('paste',e=>{
@@ -2071,7 +2073,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   const BUILTIN_SLASH=[
     {id:'slash:compact',kind:'slash',insert:'/compact ',name:'/compact',desc:'整理压缩当前会话早期上下文'},
     {id:'slash:goal',kind:'slash',insert:'/goal ',name:'/goal',desc:'查看或设定本会话固定目标'},
-    {id:'slash:tools',kind:'slash',insert:'/tools',name:'/tools',desc:'打开本对话可用工具开关面板',runNow:()=>openToolsModal($('tc-more-btn'))},
+    {id:'slash:tools',kind:'slash',insert:'/tools',name:'/tools',desc:'打开本对话可用工具开关面板',runNow:()=>openToolsModal($('tc-gear-btn')||$('refresh'))},
     {id:'slash:clear',kind:'slash',insert:'/clear',name:'/clear',desc:'清空当前对话记录',runNow:()=>act('teamClearChat',{channel}).catch(()=>{})},
     {id:'slash:commands',kind:'slash',insert:'/commands',name:'/commands',desc:'查看项目自定义命令 (.opencode/commands)',runNow:()=>act('teamMoreCmd',{op:'commands',channel}).catch(()=>{})},
     {id:'slash:skills',kind:'slash',insert:'/skills',name:'/skills',desc:'查看已加载技能 (SKILL.md)',runNow:()=>act('teamMoreCmd',{op:'skills',channel}).catch(()=>{})},
@@ -2241,6 +2243,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&teamPop){closeTeamPop();e.stopPropagation();}},true);
    /* 预设已去掉 */const pw=document.querySelector('.cv-presetwrap');if(pw){const sep=pw.previousElementSibling;if(sep?.classList.contains('cv-sep'))sep.remove();pw.hidden=true;pw.style.display='none';}}
   {const head=document.querySelector('#page-chat .tc-convs-head');if(head&&!$('tc-conv-new')){head.replaceChildren(el('span','对话','tc-convs-title'));const nb=el('button',null,'tc-conv-newbtn');nb.id='tc-conv-new';nb.type='button';nb.title='新对话';nb.setAttribute('aria-label','新对话');nb.append(el('span',null,'tc-conv-newico'),el('span','新对话'));nb.onclick=()=>newConv(nb);head.append(nb);}}
+  {const mb=$('tc-more-btn');if(mb)mb.remove();const rf=$('refresh');if(rf&&!$('tc-gear-btn')){const gb=el('button',null,'tc-icon-btn');gb.id='tc-gear-btn';gb.type='button';gb.title='设置（工具、指令、Skill、插件）';gb.setAttribute('aria-label','设置');gb.setAttribute('aria-haspopup','menu');gb.innerHTML='<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M12.42 3.58l-1.06 1.06M4.64 11.36l-1.06 1.06"/></svg>';gb.onclick=e=>{e.stopPropagation();if(tcMenuRoot){tcMenuClose();return;}moreMenu(gb);};const hd=document.querySelector('header.tc-head');if(hd)hd.appendChild(gb);else rf.after(gb);}}
   $('refresh').onclick=()=>act('refresh',{},$('refresh')).catch(()=>{});
   let lastStateSig='';
   window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastStateSig)return;lastStateSig=sig;render(message.value);return;}if(message.type==='error'){notice(message.message,true);return;}if(message.type==='result'){const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(message.error));else entry.resolve(message.value);}});

@@ -98,7 +98,7 @@ var SkipToolConfirmation = class extends ToolConfirmationAction {
   }
 };
 
-// OpenCode ui-declutter: 把低频的「配置工具/指令/Skill/插件」四个图标收进输入框工具栏的「⋯ 更多」子菜单
+// OpenCode gear-menu-unify: 删除 Chat 输入框「⋯」按钮，将工具 / 指令 / Skill / 插件 / 模型提供商统一放入全局齿轮菜单（与主题同组）
 var OcChatInputMoreMenu = new MenuId("OpenCodeChatInputMore");
 var OcPageToggleRetiredMenu = new MenuId("OpenCodePageToggleRetired");
 var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
@@ -108,20 +108,14 @@ var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
   constructor() {
     super({
       id: _ConfigureToolsAction.ID,
-      title: localize(8801, null),
+      title: { value: "\u5DE5\u5177", original: "Tools" },
       icon: Codicon.settingsCompact,
-      f1: false,
+      f1: true,
       category: CHAT_CATEGORY,
-      precondition: ChatContextKeys.chatModeKind.isEqualTo("agent" /* Agent */),
-      menu: [{
-        when: ContextKeyExpr.and(
-          ChatContextKeys.chatModeKind.isEqualTo("agent" /* Agent */),
-          ChatContextKeys.lockedToCodingAgent.negate()
-        ),
-        id: OcChatInputMoreMenu,
-        group: "navigation",
-        order: 100
-      }]
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.1 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.1 }
+      ]
     });
   }
   async run(accessor, ...args2) {
@@ -207,7 +201,7 @@ var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
   }
 };
 
-// OpenCode: 输入框「配置指令…」按钮，紧跟「配置工具…」之后，打开自定义指令窗口（opencode.manageCommands）
+// OpenCode gear-menu-unify: 齿轮菜单「指令」，打开自定义指令窗口（opencode.manageCommands）
 var ConfigureCommandsAction = class _ConfigureCommandsAction extends Action2 {
   static {
     this.ID = "workbench.action.chat.configureCommands";
@@ -215,16 +209,14 @@ var ConfigureCommandsAction = class _ConfigureCommandsAction extends Action2 {
   constructor() {
     super({
       id: _ConfigureCommandsAction.ID,
-      title: { value: "\u914D\u7F6E\u6307\u4EE4\u2026", original: "Configure Commands..." },
+      title: { value: "\u6307\u4EE4", original: "Commands" },
       icon: Codicon.symbolKeyword ?? Codicon.settingsCompact,
-      f1: false,
+      f1: true,
       category: CHAT_CATEGORY,
-      menu: [{
-        when: ChatContextKeys.lockedToCodingAgent.negate(),
-        id: OcChatInputMoreMenu,
-        group: "navigation",
-        order: 101
-      }]
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.2 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.2 }
+      ]
     });
   }
   async run(accessor) {
@@ -232,7 +224,7 @@ var ConfigureCommandsAction = class _ConfigureCommandsAction extends Action2 {
   }
 };
 
-// OpenCode ai-plugins-step01: 输入框「配置 Skill…」按钮，打开 opencode.manageSkills
+// OpenCode gear-menu-unify: 齿轮菜单「Skill」，打开 opencode.manageSkills
 var ConfigureSkillsAction = class _ConfigureSkillsAction extends Action2 {
   static {
     this.ID = "workbench.action.chat.opencodeSkills";
@@ -240,16 +232,14 @@ var ConfigureSkillsAction = class _ConfigureSkillsAction extends Action2 {
   constructor() {
     super({
       id: _ConfigureSkillsAction.ID,
-      title: { value: "配置 Skill…", original: "Configure Skills..." },
+      title: { value: "Skill", original: "Skills" },
       icon: Codicon.book ?? Codicon.settingsCompact,
       f1: true,
       category: CHAT_CATEGORY,
-      menu: [{
-        when: ChatContextKeys.lockedToCodingAgent.negate(),
-        id: OcChatInputMoreMenu,
-        group: "navigation",
-        order: 102
-      }]
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.3 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.3 }
+      ]
     });
   }
   async run(accessor) {
@@ -264,7 +254,7 @@ var ConfigureMarketAction = class _ConfigureMarketAction extends Action2 {
   constructor() {
     super({
       id: _ConfigureMarketAction.ID,
-      title: { value: "市场…", original: "Market..." },
+      title: { value: "市场", original: "Market" },
       icon: Codicon.cloudDownload ?? Codicon.package ?? Codicon.extensions,
       f1: true,
       category: CHAT_CATEGORY,
@@ -307,7 +297,7 @@ var OpenMemoryLibraryAction = class _OpenMemoryLibraryAction extends Action2 {
     return accessor.get(OcCommandService).executeCommand("opencode.openMemory");
   }
 };
-// OpenCode ai-plugins-step01: 输入框「管理插件…」按钮，打开 opencode.managePlugins
+// OpenCode gear-menu-unify: 齿轮菜单「插件」，打开 opencode.managePlugins
 var ConfigurePluginsAction = class _ConfigurePluginsAction extends Action2 {
   static {
     this.ID = "workbench.action.chat.opencodePlugins";
@@ -315,23 +305,43 @@ var ConfigurePluginsAction = class _ConfigurePluginsAction extends Action2 {
   constructor() {
     super({
       id: _ConfigurePluginsAction.ID,
-      title: { value: "管理插件…", original: "Manage Plugins..." },
+      title: { value: "插件", original: "Plugins" },
       icon: Codicon.extensions ?? Codicon.settingsCompact,
       f1: true,
       category: CHAT_CATEGORY,
-      menu: [{
-        when: ChatContextKeys.lockedToCodingAgent.negate(),
-        id: OcChatInputMoreMenu,
-        group: "navigation",
-        order: 103
-      }]
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.4 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.4 }
+      ]
     });
   }
   async run(accessor) {
     return accessor.get(OcCommandService).executeCommand("opencode.managePlugins");
   }
 };
-// OpenCode theme-selector-v1: 输入框「外观与主题…」按钮，打开 opencode.manageThemes
+// OpenCode gear-menu-unify: 齿轮菜单「模型提供商」，打开 opencode.manageProviders
+var ConfigureProvidersAction = class _ConfigureProvidersAction extends Action2 {
+  static {
+    this.ID = "workbench.action.chat.opencodeProviders";
+  }
+  constructor() {
+    super({
+      id: _ConfigureProvidersAction.ID,
+      title: { value: "模型提供商", original: "Model Providers" },
+      icon: Codicon.server ?? Codicon.settingsCompact,
+      f1: true,
+      category: CHAT_CATEGORY,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "2_configuration", order: 7.5 },
+        { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 7.5 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(OcCommandService).executeCommand("opencode.manageProviders");
+  }
+};
+// OpenCode theme-selector-v1: 「主题」（齿轮菜单已由 SelectColorThemeCommandId order 7 提供，此处仅保留命令面板入口避免重复）
 var ConfigureThemesAction = class _ConfigureThemesAction extends Action2 {
   static {
     this.ID = "workbench.action.chat.opencodeThemes";
@@ -339,16 +349,11 @@ var ConfigureThemesAction = class _ConfigureThemesAction extends Action2 {
   constructor() {
     super({
       id: _ConfigureThemesAction.ID,
-      title: { value: "配置主题…", original: "Configure Themes..." },
+      title: { value: "主题", original: "Themes" },
       icon: Codicon.symbolColor ?? Codicon.colorMode ?? Codicon.paintcan ?? Codicon.settingsCompact,
       f1: true,
       category: CHAT_CATEGORY,
-      menu: [{
-        when: ChatContextKeys.lockedToCodingAgent.negate(),
-        id: OcChatInputMoreMenu,
-        group: "navigation",
-        order: 104
-      }]
+      menu: []
     });
   }
   async run(accessor) {
@@ -740,20 +745,12 @@ function registerChatToolActions() {
   store.add(registerAction2(ConfigureCommandsAction));
   store.add(registerAction2(ConfigureSkillsAction));
   store.add(registerAction2(ConfigurePluginsAction));
+  store.add(registerAction2(ConfigureProvidersAction));
   store.add(registerAction2(ConfigureThemesAction));
   store.add(registerAction2(ConfigureMarketAction));
   store.add(registerAction2(OpenMemoryLibraryAction));
   store.add(registerAction2(ToggleAiTitleAction));
   store.add(registerAction2(OcSubagentOptionsAction));
-  store.add(MenuRegistry.appendMenuItem(MenuId.ChatInput, {
-    submenu: OcChatInputMoreMenu,
-    title: { value: "\u66F4\u591A", original: "More" },
-    icon: Codicon.more,
-    group: "navigation",
-    // /* ocsf:more-order */ last item, so it overflows first (no second "..." next to the overflow button)
-    order: 1e3,
-    when: ChatContextKeys.lockedToCodingAgent.negate()
-  }));
   return store;
 }
 export { registerChatToolActions, AcceptToolConfirmationActionId, SkipToolConfirmationActionId, AcceptToolPostConfirmationActionId, SkipToolPostConfirmationActionId, ToolConfirmationAction, AcceptToolConfirmation, SkipToolConfirmation, ConfigureToolsAction, ConfigureCommandsAction, OcSubagentOptionsAction, OcSubagentOptionsViewItem };
