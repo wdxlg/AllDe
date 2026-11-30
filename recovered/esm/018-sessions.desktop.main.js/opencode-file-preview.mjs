@@ -1385,8 +1385,10 @@ registerAction2(class OpenCodeUpdateFromSourceAction extends Action2 {
     // Warm up extension host in parallel without blocking modal display!
     void commandService.executeCommand("opencode.warmupSyncExternal").catch(() => {});
     try {
-      const appRootUri = FileAccess.asFileUri("");
-      const targetUri = URI.joinPath(appRootUri, "..", "..");
+      let targetUri = FileAccess.asFileUri("");
+      while (/[/\\](?:out|app|resources)$/i.test(targetUri.fsPath.replace(/[/\\]+$/, ""))) {
+        targetUri = URI.joinPath(targetUri, "..");
+      }
       const targetDir = targetUri.fsPath.replace(/[\\/]+$/, "");
       const defaultRepo = "E:\\OpenCode-Source";
       const repoRoot = String(configService.getValue("opencode.update.sourceRepoPath") || defaultRepo).trim().replace(/[\\/]+$/, "");
@@ -1456,7 +1458,7 @@ var OcFilePreviewContribution = class {
       try {
         instantiationService.invokeFunction((acc) => {
           const fs2 = acc.get(IFileService), cfg2 = acc.get(IConfigurationService);
-          const tDir = URI.joinPath(FileAccess.asFileUri(""), "..", "..").fsPath.replace(/[\\/]+$/, "");
+          let tUri = FileAccess.asFileUri(""); while (/[/\\](?:out|app|resources)$/i.test(tUri.fsPath.replace(/[/\\]+$/, ""))) tUri = URI.joinPath(tUri, ".."); const tDir = tUri.fsPath.replace(/[\\/]+$/, "");
           const rRoot = String(cfg2.getValue("opencode.update.sourceRepoPath") || "E:\\OpenCode-Source").trim().replace(/[\\/]+$/, "");
           if ((rRoot + "\\opencode").toLowerCase() !== tDir.toLowerCase()) {
             void ocRendererDiffReceipts(fs2, rRoot + "\\opencode", tDir).catch(() => {});
