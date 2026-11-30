@@ -367,7 +367,7 @@ async function ocPickSessionWorkspace(accessor, arg) {
   ocActiveChatViewPane?.ocRefreshWorkspaceUi?.();
   return { kind: entry.kind, path: entry.path || "", name: ocWsLabel(entry) };
 }
-function ocBatchSetSessionsWorkspace(storage, resources, entry) {
+function ocSetMultipleSessionsWorkspace(storage, resources, entry) {
   const list = Array.isArray(resources) ? resources : [];
   if (!list.length) return 0;
   const map = ocWsMap(storage);
@@ -392,7 +392,7 @@ function ocBatchSetSessionsWorkspace(storage, resources, entry) {
   ocScheduleRefreshAllControls();
   return changed;
 }
-async function ocBatchPickSessionsWorkspace(accessor, resources, labelHint) {
+async function ocPickMultipleSessionsWorkspace(accessor, resources, labelHint) {
   const list = (Array.isArray(resources) ? resources : []).filter(Boolean);
   if (!list.length) return void 0;
   const storage = accessor.get(IStorageService);
@@ -433,7 +433,7 @@ async function ocBatchPickSessionsWorkspace(accessor, resources, labelHint) {
   });
   if (!choice) return void 0;
   if (choice.ocAction === "clear") {
-    ocBatchSetSessionsWorkspace(storage, list, void 0);
+    ocSetMultipleSessionsWorkspace(storage, list, void 0);
     ocActiveChatViewPane?.ocRefreshWorkspaceUi?.(true);
     return { kind: "none", path: "", name: "未指定工作区" };
   }
@@ -449,14 +449,14 @@ async function ocBatchPickSessionsWorkspace(accessor, resources, labelHint) {
     entry = choice.entry;
   }
   if (!entry) return void 0;
-  ocBatchSetSessionsWorkspace(storage, list, entry);
+  ocSetMultipleSessionsWorkspace(storage, list, entry);
   ocActiveChatViewPane?.ocRefreshWorkspaceUi?.(true);
   return { kind: entry.kind, path: entry.path || "", name: ocWsLabel(entry) };
 }
-globalThis.__ocBatchPickSessionsWorkspace = (accessor, resources, labelHint) => ocBatchPickSessionsWorkspace(accessor, resources, labelHint);
+globalThis.__ocPickMultipleSessionsWorkspace = (accessor, resources, labelHint) => ocPickMultipleSessionsWorkspace(accessor, resources, labelHint);
 globalThis.__ocClearSessionsWorkspace = (accessor, resources) => {
   const storage = accessor.get(IStorageService);
-  ocBatchSetSessionsWorkspace(storage, resources, void 0);
+  ocSetMultipleSessionsWorkspace(storage, resources, void 0);
   ocActiveChatViewPane?.ocRefreshWorkspaceUi?.(true);
 };
 globalThis.__ocStartNewChatInWorkspace = async (accessor, wsEntry) => {
@@ -475,7 +475,7 @@ globalThis.__ocCleanupDeletedSessions = (accessor, resources) => {
   if (!list.length) return;
   try {
     const storage = accessor.get(IStorageService);
-    ocBatchSetSessionsWorkspace(storage, list, void 0);
+    ocSetMultipleSessionsWorkspace(storage, list, void 0);
     for (const r of list) {
       try { ocStoreSessionCfg(storage, r, void 0); } catch {}
       try { globalThis.__ocClearSessionSeen?.(r); } catch {}
@@ -746,11 +746,6 @@ function ocEnsureStyles(doc) {
 /* OpenCode: 新对话是纯图标按钮靠左，权限与工作区靠右 */
 .agent-sessions-title-container .oc-sessions-new-chat { order: -1; justify-content: center; width: 22px; height: 22px; padding: 0; margin: 0 2px 0 0; border-radius: 5px; color: var(--vscode-icon-foreground, #c5c5c5); }
 .agent-sessions-title-container .oc-sessions-new-chat .codicon { font-size: 16px; color: inherit; }
-.agent-sessions-title-container .oc-sessions-batch-toggle { order: -1; display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; margin: 0 4px 0 0; border-radius: 4px; font-size: 11px; line-height: 22px; cursor: pointer; user-select: none; color: var(--vscode-icon-foreground, #c5c5c5); text-decoration: none; flex-shrink: 0; box-sizing: border-box; border: 1px solid transparent; }
-.agent-sessions-title-container .oc-sessions-batch-toggle .codicon { font-size: 14px; color: inherit; }
-.agent-sessions-title-container .oc-sessions-batch-toggle:hover { background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31)); color: var(--vscode-foreground, #ffffff); }
-.agent-sessions-title-container .oc-sessions-batch-toggle.active { background: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 22%, transparent); border-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 58%, transparent); color: var(--vscode-focusBorder, #3794ff); }
-.agent-sessions-title-container .oc-sessions-batch-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder, #007fd4); }
 .agent-sessions-title-container .oc-sessions-permission { margin-left: auto; }
 /* OpenCode: 工作区与权限放进对话输入框下方（不再在标题行） */
 .oc-input-session-chips { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
@@ -1586,21 +1581,6 @@ var ChatViewPane = class extends ViewPane {
     ocNewChat.setAttribute("aria-label", "\u65b0\u5efa\u5bf9\u8bdd");
     ocNewChat.title = "\u65b0\u5efa\u5bf9\u8bdd";
     this._register(addDisposableListener(ocNewChat, EventType.CLICK, (e) => { EventHelper.stop(e, true); this.commandService.executeCommand(ACTION_ID_NEW_CHAT, this.getActionsContext()); }));
-    // OpenCode: 标题行「新建对话」右侧显式「批量」管理按钮（不被窄宽度折叠进「…」）
-    const ocBatchToggle = this.ocBatchToggleButton = sessionsTitleContainer.insertBefore($("a.oc-sessions-batch-toggle"), sessionsToolbarContainer);
-    ocBatchToggle.setAttribute("role", "button");
-    ocBatchToggle.tabIndex = 0;
-    append(ocBatchToggle, $("span.codicon.codicon-check-all"));
-    const ocBatchToggleLabel = append(ocBatchToggle, $("span.oc-batch-toggle-label"));
-    ocBatchToggleLabel.textContent = "\u6279\u91cf";
-    ocBatchToggle.title = "\u6279\u91cf\u9009\u62e9\u7ba1\u7406\u5bf9\u8bdd\uff08\u4e5f\u53ef\u76f4\u63a5\u6309\u4f4f Ctrl / Shift \u70b9\u51fb\u591a\u9009\uff09";
-    ocBatchToggle.setAttribute("aria-label", "\u6279\u91cf\u7ba1\u7406\u5bf9\u8bdd");
-    const ocTriggerBatchToggle = (e) => {
-      EventHelper.stop(e, true);
-      this.sessionsControl?.toggleBatchMode?.();
-    };
-    this._register(addDisposableListener(ocBatchToggle, EventType.CLICK, ocTriggerBatchToggle));
-    this._register(addDisposableListener(ocBatchToggle, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") ocTriggerBatchToggle(e); }));
     // OpenCode: 标题行「权限」按钮——工具权限模式与 MCP 工具权限（设置 opencode.chat.permissionMode / opencode.chat.mcpPermissions）
     const ocPerm = this.ocPermissionButton = append(sessionsTitleContainer, $("a.oc-sessions-permission"));
     ocPerm.setAttribute("role", "button");
@@ -1689,14 +1669,6 @@ var ChatViewPane = class extends ViewPane {
     }));
     this._register(this.onDidChangeBodyVisibility((visible) => sessionsControl.setVisible(visible)));
     sessionsToolbar.context = sessionsControl;
-    if (sessionsControl.onDidChangeBatchState) {
-      this._register(sessionsControl.onDidChangeBatchState(() => {
-        const active = Boolean(sessionsControl.isBatchMode?.());
-        ocBatchToggle.classList.toggle("active", active);
-        ocBatchToggle.setAttribute("aria-pressed", active ? "true" : "false");
-        ocBatchToggleLabel.textContent = active ? "\u9000\u51fa\u6279\u91cf" : "\u6279\u91cf";
-      }));
-    }
     this._register(this.hostService.onDidChangeFocus((hasFocus) => {
       if (hasFocus) {
         sessionsControl.refresh();

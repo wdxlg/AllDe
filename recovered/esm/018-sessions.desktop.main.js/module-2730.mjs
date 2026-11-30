@@ -171,17 +171,13 @@ var AgentSessionRenderer = class extends Disposable {
     return lineCount * AgentSessionRenderer._APPROVAL_ROW_LINE_HEIGHT + AgentSessionRenderer._APPROVAL_ROW_OVERHEAD;
   }
   renderTemplate(container2) {
-    ensureOcAgentSessionsBatchStyles(container2.ownerDocument);
+    ensureOcAgentSessionsSelectionStyles(container2.ownerDocument);
     const disposables = new DisposableStore();
-    const elementDisposable = disposables.add(new DisposableStore());
     container2.closest(".monaco-list-row")?.classList.add("agent-session-list-row", "agent-session-item-row");
     const elements = h(
       "div.agent-session-item@item",
       [
         h("div.agent-session-icon-col", [
-          h("div.oc-session-batch-checkbox@batchCheckbox", [
-            h("span.codicon@batchCheckboxIcon")
-          ]),
           h("div.agent-session-icon@icon")
         ]),
         h("div.agent-session-main-col", [
@@ -222,8 +218,6 @@ var AgentSessionRenderer = class extends Disposable {
     container2.appendChild(elements.item);
     return {
       element: elements.item,
-      batchCheckbox: elements.batchCheckbox,
-      batchCheckboxIcon: elements.batchCheckboxIcon,
       icon: elements.icon,
       statusIcon: disposables.add(new AgentSessionStatusIcon(elements.icon, (session) => this.getIcon(session), this.accessibilityService)),
       title: disposables.add(new IconLabel(elements.title, { supportHighlights: true, supportIcons: true })),
@@ -283,29 +277,7 @@ var AgentSessionRenderer = class extends Disposable {
     ChatContextKeys.isPinnedAgentSession.bindTo(template2.contextKeyService).set(session.element.isPinned());
     ChatContextKeys.isReadAgentSession.bindTo(template2.contextKeyService).set(session.element.isRead());
     ChatContextKeys.agentSessionType.bindTo(template2.contextKeyService).set(session.element.providerType);
-    ocSectionSupportsWorkspaceKey.bindTo(template2.contextKeyService).set(typeof globalThis.__ocBatchPickSessionsWorkspace === "function");
-    const batchCtrl = this.options.getBatchController?.();
-    const syncItemBatch = () => {
-      const isBatch = Boolean(batchCtrl?.isBatchMode?.());
-      const checked = isBatch && Boolean(batchCtrl?.isSessionSelected?.(session.element));
-      template2.batchCheckbox.classList.toggle("checked", checked);
-      template2.batchCheckbox.setAttribute("role", "checkbox");
-      template2.batchCheckbox.setAttribute("aria-checked", checked ? "true" : "false");
-      template2.batchCheckboxIcon.className = checked ? "codicon codicon-check" : "codicon";
-      template2.element.classList.toggle("oc-batch-selected", checked);
-    };
-    syncItemBatch();
-    const onItemCheckboxClick = (e4) => {
-      e4.preventDefault();
-      e4.stopPropagation();
-      batchCtrl?.toggleSession?.(session.element, Boolean(e4.shiftKey));
-    };
-    template2.batchCheckbox.addEventListener("click", onItemCheckboxClick);
-    template2.batchCheckbox.addEventListener("mousedown", (e4) => e4.stopPropagation());
-    template2.elementDisposable.add({ dispose: () => template2.batchCheckbox.removeEventListener("click", onItemCheckboxClick) });
-    if (batchCtrl?.onDidChangeBatchState) {
-      template2.elementDisposable.add(batchCtrl.onDidChangeBatchState(syncItemBatch));
-    }
+    ocSectionSupportsWorkspaceKey.bindTo(template2.contextKeyService).set(typeof globalThis.__ocPickMultipleSessionsWorkspace === "function");
     template2.titleToolbar.context = session.element;
     const isPinned = session.element.isPinned();
     template2.pinnedIndicator.className = "agent-session-pinned-indicator " + ThemeIcon.asClassName(Codicon.pinned);
@@ -601,180 +573,49 @@ function toStatusLabel(status2) {
   return statusLabel;
 }
 
-const OC_BATCH_STYLE_ID = "oc-agent-sessions-batch-styles";
-function ensureOcAgentSessionsBatchStyles(doc) {
-  if (!doc || doc.getElementById(OC_BATCH_STYLE_ID)) return;
+const OC_SELECTION_STYLE_ID = "oc-agent-sessions-selection-styles";
+function ensureOcAgentSessionsSelectionStyles(doc) {
+  if (!doc || doc.getElementById(OC_SELECTION_STYLE_ID)) return;
   const style = doc.createElement("style");
-  style.id = OC_BATCH_STYLE_ID;
+  style.id = OC_SELECTION_STYLE_ID;
   style.textContent = `
-.oc-session-batch-checkbox,
-.oc-section-batch-checkbox {
-  display: none;
-  width: 15px;
-  height: 15px;
-  border-radius: 3px;
-  border: 1px solid var(--vscode-checkbox-border, rgba(128, 128, 128, 0.65));
-  background: var(--vscode-checkbox-background, transparent);
-  color: var(--vscode-checkbox-foreground, #ffffff);
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  cursor: pointer;
-  user-select: none;
-  transition: background-color 0.1s ease, border-color 0.1s ease;
-}
-.oc-session-batch-checkbox {
-  margin-right: 5px;
-}
-.oc-section-batch-checkbox {
-  margin-right: 6px;
-}
-.oc-session-batch-checkbox:hover,
-.oc-section-batch-checkbox:hover {
-  border-color: var(--vscode-focusBorder, #007fd4);
-}
-.oc-session-batch-checkbox.checked,
-.oc-section-batch-checkbox.checked,
-.oc-section-batch-checkbox.indeterminate {
-  background: var(--vscode-checkbox-selectBackground, var(--vscode-button-background, #0078d4));
-  border-color: var(--vscode-checkbox-selectBorder, var(--vscode-button-background, #0078d4));
-  color: var(--vscode-button-foreground, #ffffff);
-}
-.oc-session-batch-checkbox .codicon,
-.oc-section-batch-checkbox .codicon {
-  font-size: 11px !important;
-  line-height: 1 !important;
-}
-.agent-sessions-viewer.oc-batch-mode .oc-session-batch-checkbox,
-.agent-sessions-viewer.oc-batch-mode .oc-section-batch-checkbox {
-  display: inline-flex;
-}
-.agent-sessions-viewer.oc-batch-mode .agent-session-icon-col {
-  display: flex;
-  align-items: center;
-}
-/* OpenCode: 悬停态与选中态高对比度区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行） */
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected) > .monaco-tl-row,
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(.oc-batch-selected)) > .monaco-tl-row {
+/* OpenCode: 悬停态与选中态清晰区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行） */
+.agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected) > .monaco-tl-row {
   background-color: transparent !important;
   outline: none !important;
   box-shadow: none !important;
 }
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected):hover > .monaco-tl-row,
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(.oc-batch-selected)):hover > .monaco-tl-row {
+.agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected):hover > .monaco-tl-row {
   background-color: rgba(128, 128, 128, 0.11) !important;
   outline: none !important;
   box-shadow: none !important;
 }
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected > .monaco-tl-row,
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):has(.oc-batch-selected) > .monaco-tl-row {
+.agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected > .monaco-tl-row {
   background-color: rgba(55, 148, 255, 0.25) !important;
   background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 25%, transparent) !important;
   box-shadow: inset 3.5px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 72%, transparent) !important;
   outline: none !important;
 }
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected:hover > .monaco-tl-row,
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):has(.oc-batch-selected):hover > .monaco-tl-row {
+.agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected:hover > .monaco-tl-row {
   background-color: rgba(55, 148, 255, 0.34) !important;
   background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 34%, transparent) !important;
   box-shadow: inset 3.5px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px var(--vscode-focusBorder, #3794ff) !important;
   outline: none !important;
 }
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)):not(.selected):hover,
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)):not(:has(.oc-batch-selected)):hover {
+.agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)):not(.selected):hover {
   background-color: rgba(128, 128, 128, 0.11) !important;
   outline: none !important;
   box-shadow: none !important;
 }
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)).selected,
-.agent-sessions-viewer.oc-batch-mode .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)):has(.oc-batch-selected) {
+.agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(:has(> .monaco-tl-row)).selected {
   background-color: rgba(55, 148, 255, 0.25) !important;
   background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 25%, transparent) !important;
   box-shadow: inset 3.5px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 72%, transparent) !important;
   outline: none !important;
 }
-.agent-sessions-viewer.oc-batch-mode .agent-session-item.oc-batch-selected .agent-session-title,
-.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected .agent-session-title {
+.agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)).selected .agent-session-title {
   color: var(--vscode-list-activeSelectionForeground, #ffffff) !important;
   font-weight: 600;
-}
-.oc-sessions-batch-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, rgba(128, 128, 128, 0.25));
-  background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background));
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-.oc-sessions-batch-bar[hidden] {
-  display: none !important;
-}
-.oc-batch-bar-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 20px;
-}
-.oc-batch-bar-count {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--vscode-foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.oc-batch-bar-quick,
-.oc-batch-bar-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.oc-batch-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  height: 22px;
-  font-size: 11px;
-  line-height: 1;
-  border-radius: 3px;
-  border: 1px solid var(--vscode-button-border, rgba(128, 128, 128, 0.3));
-  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.16));
-  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
-  cursor: pointer;
-  user-select: none;
-  box-sizing: border-box;
-}
-.oc-batch-btn:hover:not(:disabled) {
-  background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.28));
-}
-.oc-batch-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.oc-batch-btn .codicon {
-  font-size: 12px !important;
-}
-.oc-batch-btn.oc-batch-btn-ghost {
-  background: transparent;
-  border-color: transparent;
-  padding: 2px 5px;
-}
-.oc-batch-btn.oc-batch-btn-ghost:hover:not(:disabled) {
-  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
-}
-.oc-batch-btn.oc-batch-btn-danger {
-  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 16%, transparent);
-  border-color: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 45%, transparent);
-  color: var(--vscode-errorForeground, #f14c4c);
-}
-.oc-batch-btn.oc-batch-btn-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 28%, transparent);
 }
 `;
   (doc.head || doc.documentElement).appendChild(style);
@@ -795,16 +636,13 @@ var AgentSessionSectionRenderer = class {
     this.TEMPLATE_ID = "agent-session-section";
   }
   renderTemplate(container2) {
-    ensureOcAgentSessionsBatchStyles(container2.ownerDocument);
+    ensureOcAgentSessionsSelectionStyles(container2.ownerDocument);
     const disposables = new DisposableStore();
     const elementDisposable = disposables.add(new DisposableStore());
     container2.closest(".monaco-list-row")?.classList.add("agent-session-list-row", "agent-session-section-row");
     const elements = h(
       "div.agent-session-section@container",
       [
-        h("div.oc-section-batch-checkbox@batchCheckbox", [
-          h("span.codicon@batchCheckboxIcon")
-        ]),
         h("span.agent-session-section-label@label"),
         h("span.agent-session-section-count@count"),
         h("div.agent-session-section-toolbar@toolbar")
@@ -818,18 +656,14 @@ var AgentSessionSectionRenderer = class {
     container2.appendChild(elements.container);
     return {
       container: elements.container,
-      batchCheckbox: elements.batchCheckbox,
-      batchCheckboxIcon: elements.batchCheckboxIcon,
       label: elements.label,
       count: elements.count,
       toolbar,
       contextKeyService,
-      elementDisposable,
       disposables
     };
   }
   renderElement(element, index2, template2, details) {
-    template2.elementDisposable.clear();
     const sectionObj = element.element;
     template2.label.textContent = element.element.label;
     if (this.sectionOptions.hideSectionCount) {
@@ -841,36 +675,13 @@ var AgentSessionSectionRenderer = class {
     ocSectionIsWsFolderKey.bindTo(template2.contextKeyService).set(Boolean(sectionObj.ocWsEntry?.kind === "folder" && sectionObj.ocWsEntry?.path));
     ocSectionHasWsBindingKey.bindTo(template2.contextKeyService).set(Boolean(sectionObj.ocWsKey && sectionObj.ocWsKey !== "~none"));
     ocSectionHasPinnedKey.bindTo(template2.contextKeyService).set(sectionObj.sessions.some((s) => s.isPinned()));
-    ocSectionSupportsWorkspaceKey.bindTo(template2.contextKeyService).set(typeof globalThis.__ocBatchPickSessionsWorkspace === "function");
+    ocSectionSupportsWorkspaceKey.bindTo(template2.contextKeyService).set(typeof globalThis.__ocPickMultipleSessionsWorkspace === "function");
     template2.toolbar.context = element.element;
-    const batchCtrl = this.sectionOptions.getBatchController?.();
-    const syncSectionBatch = () => {
-      const state = batchCtrl?.getSectionCheckState?.(sectionObj) ?? "none";
-      template2.batchCheckbox.classList.toggle("checked", state === "all");
-      template2.batchCheckbox.classList.toggle("indeterminate", state === "some");
-      template2.batchCheckbox.setAttribute("role", "checkbox");
-      template2.batchCheckbox.setAttribute("aria-checked", state === "all" ? "true" : state === "some" ? "mixed" : "false");
-      template2.batchCheckbox.title = state === "all" ? "取消选择此分类全部对话" : "选择此分类全部对话";
-      template2.batchCheckboxIcon.className = state === "all" ? "codicon codicon-check" : state === "some" ? "codicon codicon-chrome-minimize" : "codicon";
-    };
-    syncSectionBatch();
-    const onCheckboxClick = (e4) => {
-      e4.preventDefault();
-      e4.stopPropagation();
-      batchCtrl?.toggleSection?.(sectionObj);
-    };
-    template2.batchCheckbox.addEventListener("click", onCheckboxClick);
-    template2.batchCheckbox.addEventListener("mousedown", (e4) => e4.stopPropagation());
-    template2.elementDisposable.add({ dispose: () => template2.batchCheckbox.removeEventListener("click", onCheckboxClick) });
-    if (batchCtrl?.onDidChangeBatchState) {
-      template2.elementDisposable.add(batchCtrl.onDidChangeBatchState(syncSectionBatch));
-    }
   }
   renderCompressedElements(node, index2, templateData, details) {
     throw new Error("Should never happen since section header is incompressible");
   }
   disposeElement(element, index2, template2, details) {
-    template2.elementDisposable.clear();
   }
   disposeTemplate(templateData) {
     templateData.disposables.dispose();

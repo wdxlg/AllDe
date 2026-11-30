@@ -1177,34 +1177,6 @@ async function deleteAgentSessionsWithConfirm(accessor, rawSessions, options = {
   } catch {}
   return true;
 }
-globalThis.__ocDeleteAgentSessions = deleteAgentSessionsWithConfirm;
-
-var SelectAgentSessionSectionBatchAction = class extends Action2 {
-  constructor() {
-    super({
-      id: "agentSessionSection.selectBatch",
-      title: localize2("oc.agentSessionSection.selectBatch", "\u6279\u91cf\u9009\u62e9\u6b64\u5206\u7c7b\u5bf9\u8bdd"),
-      icon: Codicon.checkAll,
-      menu: [{
-        id: MenuId.AgentSessionSectionContext,
-        group: "0_select",
-        order: 1
-      }, {
-        id: MenuId.AgentSessionSectionToolbar,
-        group: "navigation",
-        order: 0
-      }]
-    });
-  }
-  async run(_accessor, context2, control) {
-    if (!context2 || !isAgentSessionSection(context2)) {
-      return;
-    }
-    const targetControl = control ?? getActiveAgentSessionsControl();
-    targetControl?.selectSectionAndEnterBatchMode?.(context2);
-  }
-};
-
 var NewChatInSectionWorkspaceAction = class extends Action2 {
   constructor() {
     super({
@@ -1292,7 +1264,7 @@ var ChangeAgentSessionSectionWorkspaceAction = class extends Action2 {
     if (!context2 || !isAgentSessionSection(context2) || !context2.sessions?.length) {
       return;
     }
-    await globalThis.__ocBatchPickSessionsWorkspace?.(
+    await globalThis.__ocPickMultipleSessionsWorkspace?.(
       accessor,
       context2.sessions.map((s) => s.resource),
       `\u300c${context2.label}\u300d\u5206\u7c7b`
@@ -1406,10 +1378,6 @@ var DeleteAgentSessionSectionAction = class extends Action2 {
         id: MenuId.AgentSessionSectionContext,
         group: "3_danger",
         order: 1
-      }, {
-        id: MenuId.AgentSessionSectionToolbar,
-        group: "navigation",
-        order: 2
       }]
     });
   }
@@ -1422,48 +1390,6 @@ var DeleteAgentSessionSectionAction = class extends Action2 {
       sectionLabel: context2.label,
       control: targetControl
     });
-  }
-};
-
-var ToggleAgentSessionsBatchModeAction = class extends Action2 {
-  constructor() {
-    super({
-      id: "agentSessionsViewer.toggleBatchMode",
-      title: localize2("oc.agentSessionsViewer.toggleBatchMode", "\u6279\u91cf\u7ba1\u7406\u5bf9\u8bdd"),
-      icon: Codicon.checklist,
-      toggled: ContextKeyExpr.equals("agentSessionsBatchMode", true),
-      category: AGENT_SESSIONS_CATEGORY,
-      f1: true,
-      menu: [{
-        id: MenuId.AgentSessionsToolbar,
-        group: "navigation",
-        order: 1.5
-      }]
-    });
-  }
-  async run(_accessor, control) {
-    const targetControl = (control && typeof control.toggleBatchMode === "function") ? control : getActiveAgentSessionsControl();
-    targetControl?.toggleBatchMode?.();
-  }
-};
-
-var EnterBatchSelectionFromSessionAction = class extends BaseAgentSessionAction {
-  constructor() {
-    super({
-      id: "agentSession.enterBatchSelection",
-      title: localize2("oc.agentSession.enterBatchSelection", "\u6279\u91cf\u9009\u62e9\u5bf9\u8bdd"),
-      icon: Codicon.checklist,
-      menu: {
-        id: MenuId.AgentSessionsContext,
-        group: "0_select",
-        order: 1,
-        when: ContextKeyExpr.not("agentSessionsBatchMode")
-      }
-    });
-  }
-  runWithSessions(sessions) {
-    const targetControl = getActiveAgentSessionsControl();
-    targetControl?.setBatchMode?.(true, sessions);
   }
 };
 
@@ -1483,12 +1409,11 @@ var ChangeAgentSessionsWorkspaceAction = class extends BaseAgentSessionAction {
   }
   async runWithSessions(sessions, accessor) {
     if (!sessions.length) return;
-    await globalThis.__ocBatchPickSessionsWorkspace?.(accessor, sessions.map((s) => s.resource));
+    await globalThis.__ocPickMultipleSessionsWorkspace?.(accessor, sessions.map((s) => s.resource));
   }
 };
 
-function registerOpenCodeAgentSessionBatchAndSectionActions(registerFn) {
-  registerFn(SelectAgentSessionSectionBatchAction);
+function registerOpenCodeAgentSessionSectionActions(registerFn) {
   registerFn(NewChatInSectionWorkspaceAction);
   registerFn(RevealSectionWorkspaceFolderAction);
   registerFn(OpenSectionWorkspaceInNewWindowAction);
@@ -1498,8 +1423,6 @@ function registerOpenCodeAgentSessionBatchAndSectionActions(registerFn) {
   registerFn(ToggleAgentSessionSectionCollapseAction);
   registerFn(ExpandAllAgentSessionSectionsAction);
   registerFn(DeleteAgentSessionSectionAction);
-  registerFn(ToggleAgentSessionsBatchModeAction);
-  registerFn(EnterBatchSelectionFromSessionAction);
   registerFn(ChangeAgentSessionsWorkspaceAction);
 }
-export { registerOpenCodeAgentSessionBatchAndSectionActions, getAgentSessionArchiveActionConstructors, AGENT_SESSIONS_CATEGORY, ToggleShowAgentSessionsAction, agentSessionsOrientationSubmenu, SetAgentSessionsOrientationStackedAction, SetAgentSessionsOrientationSideBySideAction, BaseArchiveAllAgentSessionsAction, ArchiveAllAgentSessionsAction, MarkAllAgentSessionsDoneAction, MarkAllAgentSessionsReadAction, ConfirmArchiveStorageKey, BaseArchiveAgentSessionSectionAction, ArchiveAgentSessionSectionAction, MarkAgentSessionSectionDoneAction, BaseUnarchiveAgentSessionSectionAction, UnarchiveAgentSessionSectionAction, RestoreAgentSessionSectionAction, MarkAgentSessionSectionReadAction, CollapseAllAgentSessionSectionsAction, BaseAgentSessionAction, MarkAgentSessionUnreadAction, MarkAgentSessionReadAction, BaseArchiveAgentSessionAction, ArchiveAgentSessionAction, MarkAgentSessionDoneAction, BaseUnarchiveAgentSessionAction, UnarchiveAgentSessionAction, RestoreAgentSessionAction, PinAgentSessionAction, UnpinAgentSessionAction, renameSupportedSessionTypes, renameFocusedChatSessionKeybindingWhen, RenameAgentSessionAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, BaseOpenAgentSessionAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RefreshAgentSessionsViewerAction, FindAgentSessionInViewerAction, UpdateChatViewWidthAction, ShowAgentSessionsSidebar, HideAgentSessionsSidebar, ToggleAgentSessionsSidebar, FocusAgentSessionsAction };
+export { registerOpenCodeAgentSessionSectionActions, getAgentSessionArchiveActionConstructors, AGENT_SESSIONS_CATEGORY, ToggleShowAgentSessionsAction, agentSessionsOrientationSubmenu, SetAgentSessionsOrientationStackedAction, SetAgentSessionsOrientationSideBySideAction, BaseArchiveAllAgentSessionsAction, ArchiveAllAgentSessionsAction, MarkAllAgentSessionsDoneAction, MarkAllAgentSessionsReadAction, ConfirmArchiveStorageKey, BaseArchiveAgentSessionSectionAction, ArchiveAgentSessionSectionAction, MarkAgentSessionSectionDoneAction, BaseUnarchiveAgentSessionSectionAction, UnarchiveAgentSessionSectionAction, RestoreAgentSessionSectionAction, MarkAgentSessionSectionReadAction, CollapseAllAgentSessionSectionsAction, BaseAgentSessionAction, MarkAgentSessionUnreadAction, MarkAgentSessionReadAction, BaseArchiveAgentSessionAction, ArchiveAgentSessionAction, MarkAgentSessionDoneAction, BaseUnarchiveAgentSessionAction, UnarchiveAgentSessionAction, RestoreAgentSessionAction, PinAgentSessionAction, UnpinAgentSessionAction, renameSupportedSessionTypes, renameFocusedChatSessionKeybindingWhen, RenameAgentSessionAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, BaseOpenAgentSessionAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RefreshAgentSessionsViewerAction, FindAgentSessionInViewerAction, UpdateChatViewWidthAction, ShowAgentSessionsSidebar, HideAgentSessionsSidebar, ToggleAgentSessionsSidebar, FocusAgentSessionsAction };

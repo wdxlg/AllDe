@@ -2,7 +2,7 @@
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessions.contribution.ts
 import { MenuId, MenuRegistry, registerAction2 } from "./module-0092.mjs";
-import { CollapseAllAgentSessionSectionsAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, FindAgentSessionInViewerAction, FocusAgentSessionsAction, HideAgentSessionsSidebar, MarkAgentSessionReadAction, MarkAgentSessionSectionReadAction, MarkAgentSessionUnreadAction, MarkAllAgentSessionsReadAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, PinAgentSessionAction, RefreshAgentSessionsViewerAction, RenameAgentSessionAction, SetAgentSessionsOrientationSideBySideAction, SetAgentSessionsOrientationStackedAction, ShowAgentSessionsSidebar, ToggleAgentSessionsSidebar, ToggleShowAgentSessionsAction, UnpinAgentSessionAction, getAgentSessionArchiveActionConstructors, registerOpenCodeAgentSessionBatchAndSectionActions } from "./module-2505.mjs";
+import { CollapseAllAgentSessionSectionsAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, FindAgentSessionInViewerAction, FocusAgentSessionsAction, HideAgentSessionsSidebar, MarkAgentSessionReadAction, MarkAgentSessionSectionReadAction, MarkAgentSessionUnreadAction, MarkAllAgentSessionsReadAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, PinAgentSessionAction, RefreshAgentSessionsViewerAction, RenameAgentSessionAction, SetAgentSessionsOrientationSideBySideAction, SetAgentSessionsOrientationStackedAction, ShowAgentSessionsSidebar, ToggleAgentSessionsSidebar, ToggleShowAgentSessionsAction, UnpinAgentSessionAction, getAgentSessionArchiveActionConstructors, registerOpenCodeAgentSessionSectionActions } from "./module-2505.mjs";
 import { registerExternalSessionsFilterMenu } from "./module-2563.mjs";
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { ChatSessionArchiveActionWordingSettingId, getChatSessionArchiveActionWording } from "./module-2468.mjs";
@@ -58,7 +58,7 @@ registerAction2(ShowAgentSessionsSidebar);
 
 registerAction2(HideAgentSessionsSidebar);
 
-registerOpenCodeAgentSessionBatchAndSectionActions(registerAction2);
+registerOpenCodeAgentSessionSectionActions(registerAction2);
 
 var AgentSessionArchiveActionsContribution = class extends Disposable {
   constructor(configurationService) {
