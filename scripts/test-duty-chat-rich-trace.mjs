@@ -238,26 +238,31 @@ test('buildDutyRunnerScript v2.3 attaches seat headers, uses silent status=check
   assert.ok(py.includes('唯一允许在原网站发消息的时机'));
 });
 
-test('DEFAULT_DUTY_PROMPT & DUTY_METHOD_NOTE enforce silent host website except near 100 steps and auto-migrate V4', () => {
+test('DEFAULT_DUTY_PROMPT is short (connect + start + duty), duty returns the full guide on first join, V5/V4 auto-migrate', () => {
   const m2692 = fs.readFileSync(new URL('../recovered/esm/027-workbench.desktop.main.js/module-2692.mjs', import.meta.url), 'utf8');
   const m2667 = fs.readFileSync(new URL('../recovered/esm/018-sessions.desktop.main.js/module-2667.mjs', import.meta.url), 'utf8');
-  const def2692Line = m2692.split(/\r?\n/).find((l) => l.startsWith('var DEFAULT_DUTY_PROMPT = '));
-  const def2667Line = m2667.split(/\r?\n/).find((l) => l.startsWith('var DEFAULT_DUTY_PROMPT = '));
-  assert.ok(def2692Line && def2667Line);
-  assert.equal(def2692Line, def2667Line);
-  const promptVal = JSON.parse(def2692Line.replace(/^var DEFAULT_DUTY_PROMPT = /, '').replace(/;$/, ''));
-  assert.doesNotMatch(promptVal, /每次宿主工具调用前必带一行状态文字/);
-  assert.match(promptVal, /原网站\/宿主软件全程静默（零废话铁律）/);
-  assert.match(promptVal, /接近 100 步上限/);
-  assert.match(promptVal, /mcp_duty\.py v2\.3/);
-  assert.match(promptVal, /X-Opencode-Duty-Seat/);
+  const line = (src, name) => src.split(/\r?\n/).find((l) => l.startsWith('var ' + name + ' = '));
+  const val = (l, name) => JSON.parse(l.replace(new RegExp('^var ' + name + ' = '), '').replace(/;$/, ''));
+  const d1 = line(m2692, 'DEFAULT_DUTY_PROMPT'), d2 = line(m2667, 'DEFAULT_DUTY_PROMPT');
+  assert.ok(d1 && d2);
+  assert.equal(d1, d2);
+  const promptVal = val(d1, 'DEFAULT_DUTY_PROMPT');
+  assert.ok(promptVal.length < 120, 'duty prompt should stay short');
+  assert.match(promptVal, /调用 start/);
+  assert.match(promptVal, /duty 工具/);
+  const v5 = val(line(m2692, 'LEGACY_DUTY_PROMPT_V5'), 'LEGACY_DUTY_PROMPT_V5');
+  assert.match(v5, /原网站\/宿主软件全程静默（零废话铁律）/);
+  assert.match(v5, /mcp_duty\.py v2\.3/);
   for (const src of [m2692, m2667]) {
     assert.match(src, /var LEGACY_DUTY_PROMPT_V4 = /);
-    assert.match(src, /DEFAULT_DUTY_PROMPT_VARIANTS = \[DEFAULT_DUTY_PROMPT, LEGACY_DUTY_PROMPT_V4,/);
+    assert.match(src, /DEFAULT_DUTY_PROMPT_VARIANTS = \[DEFAULT_DUTY_PROMPT, LEGACY_DUTY_PROMPT_V5, LEGACY_DUTY_PROMPT_V4,/);
+    assert.match(src, /box \|\| this\.configuredDutyPrompt\(\) \|\| DEFAULT_DUTY_PROMPT\)/);
   }
   for (const rel of ['../recovered/shared/canvas-console.mjs', '../recovered/esm/000-extension.js/canvas-console.mjs']) {
     const cc = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
     assert.match(cc, /原网站\/宿主软件全程静默铁律/);
     assert.match(cc, /原网站全程静默与接近 100 步续轮铁律/);
+    assert.match(cc, /export const DUTY_ONBOARD_GUIDE = .*原网站\/宿主软件全程静默（零废话铁律）.*接近 100 步/);
+    assert.match(cc, /\$\{scriptHint\}\$\{firstGuide\}/);
   }
 });
