@@ -220,7 +220,7 @@ function createFileToolsServer(dependencies = {}) {
         // generic. Narrowing these would mean re-deriving Zod types for all 14
         // tools with no runtime gain.
         inputSchema: external_exports.object({}).passthrough(),
-        outputSchema: fromJsonSchema2(definition.outputSchema),
+        outputSchema: definition.outputSchema ? fromJsonSchema2(definition.outputSchema) : void 0,
         annotations: definition.annotations
       },
       handler
