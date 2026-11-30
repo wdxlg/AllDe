@@ -14,6 +14,8 @@ var PromptTimelineCard = class extends Disposable {
     this._container = _container;
     this._contentDisposables = this._register(new DisposableStore());
     this._hovered = false;
+    this._activeTickId = void 0;
+    this._lastAnchorY = 0;
     this._filesProvider = () => [];
     this._onDidReview = this._register(new Emitter());
     this.onDidReview = this._onDidReview.event;
@@ -32,14 +34,37 @@ var PromptTimelineCard = class extends Disposable {
   setFilesProvider(provider) {
     this._filesProvider = provider;
   }
+  refreshIfShowing(tick) {
+    if (this._activeTickId === tick.requestId && !this._element.classList.contains("hidden")) {
+      this.show(tick, this._lastAnchorY);
+    }
+  }
   /** Builds the card for a tick and positions it centered on `anchorCenterY` (relative to the container). */
   show(tick, anchorCenterY) {
     if (this._hideTimer !== void 0) {
       clearTimeout(this._hideTimer);
       this._hideTimer = void 0;
     }
+    this._activeTickId = tick.requestId;
+    this._lastAnchorY = anchorCenterY;
     this._contentDisposables.clear();
     clearNode(this._element);
+    if (tick.ocMath) {
+      const replyText = String(tick.ocMathReply ?? "").trim();
+      if (!replyText) {
+        this._element.classList.add("hidden");
+        return;
+      }
+      this._element.classList.add("oc-math-card");
+      const mathHead = append(this._element, $(".prompt-timeline-card-head"));
+      append(mathHead, $(".prompt-timeline-card-text")).textContent = replyText;
+      this._element.classList.remove("hidden");
+      const mathTop = anchorCenterY - this._element.offsetHeight / 2;
+      const clampedMathTop = Math.max(4, Math.min(mathTop, this._container.clientHeight - this._element.offsetHeight - 4));
+      this._element.style.top = `${clampedMathTop}px`;
+      return;
+    }
+    this._element.classList.remove("oc-math-card");
     const head = append(this._element, $(".prompt-timeline-card-head"));
     append(head, $(".prompt-timeline-card-text")).textContent = tick.text;
     if (tick.count > 1) {
@@ -99,6 +124,7 @@ var PromptTimelineCard = class extends Disposable {
   }
   hide() {
     this._hovered = false;
+    this._activeTickId = void 0;
     this._contentDisposables.clear();
     this._element.classList.add("hidden");
   }

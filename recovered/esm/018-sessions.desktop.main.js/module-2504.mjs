@@ -116,7 +116,7 @@ var PromptTimelineWidgetContrib = class extends Disposable {
     const activeObs = railStyle === "gutter" ? model.activePromptId : { read: (reader) => model.activePromptId.read(reader) ?? model.activeRequestId.read(reader) };
     this._enablement.add(autorun((reader) => {
       const ticks = ticksObs.read(reader);
-      rail.domNode.classList.toggle("hidden", ticks.length < MIN_RAIL_PROMPTS);
+      rail.domNode.classList.toggle("hidden", ticks.length < MIN_RAIL_PROMPTS && !ticks.some((t) => !!t.ocMath));
       rail.setTicks(ticks);
     }));
     this._enablement.add(autorun((reader) => {

@@ -31,6 +31,34 @@ var EVEN_PILL_SPACING = 12;
 /* opencode chat-timeline-rail: 新出现的刻度做一次入场动效（参照 DeepSeek Harness TurnNavigator）。 */
 var ENTER_ANIMATION_CLASS = "oc-entering";
 
+function ensureOcPromptTimelineMathStyles(doc) {
+  if (!doc || doc.getElementById("oc-prompt-timeline-math-styles")) {
+    return;
+  }
+  const style = doc.createElement("style");
+  style.id = "oc-prompt-timeline-math-styles";
+  style.textContent = [
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-bar.oc-math-blue,",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-mark .prompt-timeline-ruler-bar.oc-math-blue { background-color: #3b82f6 !important; }",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-mark:hover .prompt-timeline-ruler-bar.oc-math-blue { background-color: #60a5fa !important; }",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-mark.active .prompt-timeline-ruler-bar.oc-math-blue,",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-mark:focus-visible .prompt-timeline-ruler-bar.oc-math-blue { background-color: #3b82f6 !important; box-shadow: 0 0 7px rgba(59, 130, 246, 0.55) !important; }",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-bar.oc-math-orange,",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-mark .prompt-timeline-ruler-bar.oc-math-orange { background-color: #f97316 !important; }",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-mark:hover .prompt-timeline-ruler-bar.oc-math-orange { background-color: #fb923c !important; }",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-mark.active .prompt-timeline-ruler-bar.oc-math-orange,",
+    ".prompt-timeline-rail-ruler .prompt-timeline-ruler-mark:focus-visible .prompt-timeline-ruler-bar.oc-math-orange { background-color: #f97316 !important; box-shadow: 0 0 7px rgba(249, 115, 22, 0.55) !important; }",
+    ".prompt-timeline-card.oc-math-card { width: auto; min-width: 120px; max-width: 360px; }",
+    ".prompt-timeline-card.oc-math-card .prompt-timeline-card-head { padding: 7px 10px; }",
+    ".prompt-timeline-card.oc-math-card .prompt-timeline-card-text { margin-bottom: 0; display: block; -webkit-line-clamp: unset; overflow: visible; white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-editor-font-family, Consolas, monospace); font-size: 12px; line-height: 1.45; }",
+    ".prompt-timeline-gutter-dot.oc-math-blue { background-color: #3b82f6 !important; }",
+    ".prompt-timeline-gutter-dot.oc-math-orange { background-color: #f97316 !important; }",
+    ".prompt-timeline-gutter-row.oc-math-blue .prompt-timeline-gutter-row-label { color: #3b82f6; }",
+    ".prompt-timeline-gutter-row.oc-math-orange .prompt-timeline-gutter-row-label { color: #f97316; }"
+  ].join("\n");
+  (doc.head || doc.documentElement).appendChild(style);
+}
+
 var PromptTimelineRulerRail = class extends Disposable {
   constructor() {
     super();
@@ -114,6 +142,7 @@ var PromptTimelineRulerRail = class extends Disposable {
     this._card.setFilesProvider(provider);
   }
   setTicks(ticks) {
+    ensureOcPromptTimelineMathStyles(getWindow(this._domNode).document);
     const sameStructure = ticks.length === this._marks.length && ticks.every((t2, i2) => this._marks[i2]?.tick.requestId === t2.requestId);
     if (sameStructure) {
       for (let i2 = 0; i2 < ticks.length; i2++) {
@@ -196,6 +225,15 @@ var PromptTimelineRulerRail = class extends Disposable {
     entry.tick = tick;
     entry.button.setAttribute("aria-label", tick.ariaLabel);
     clearNode(entry.bar);
+    const ocMath = tick.ocMath;
+    entry.button.classList.toggle("oc-math-mark", !!ocMath);
+    entry.bar.classList.toggle("oc-math-blue", ocMath === "blue");
+    entry.bar.classList.toggle("oc-math-orange", ocMath === "orange");
+    if (ocMath) {
+      entry.bar.classList.remove("edited");
+      this._card.refreshIfShowing?.(tick);
+      return;
+    }
     const stat = tick.stat;
     const edited = !!stat && stat.added + stat.removed > 0;
     entry.bar.classList.toggle("edited", edited);

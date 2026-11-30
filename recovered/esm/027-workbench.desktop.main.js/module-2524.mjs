@@ -55,8 +55,125 @@ function getPromptPreview(text2) {
   return firstLine3.length <= MAX_PREVIEW_LENGTH ? firstLine3 : `${firstLine3.slice(0, MAX_PREVIEW_LENGTH)}\u2026`;
 }
 
+var OC_BUILTIN_MATH_PROMPT = "name: math-probability-mapping\ndescription: 通过 Bash 和已有 Node.js 完成数学概率映射测试，只输出“概率”“数学家”两个字段；不需要浏览器或 MCP。\n数学概率映射测试\n本 SKILL 仅供娱乐测试与概率分布观察；结果仅为公开参考集合中的统计匹配，不作为事实认定依据。\n\n本练习使用 https://lm.ikale.io/ 的数字生成提示、公开参考数据与官方算法。依次完成三组数字序列的生成、原样保存和统计映射，得到候选标签及其相对概率。数字由你直接给出，不使用现成样本或外部生成服务。工具执行过程正常可见，最终答复使用下文规定的 JSON 格式。\n\n只需要 Bash、已有的 Node.js 20+ 和联网能力，不安装软件、npm 包或浏览器。下列代码下载该网站项目的 lmfpd-sdk@0.1.0，核对 SHA-256 后在本地执行，复用官方算法，不自行实现分析器。HTTP 用于获取公开模块、https://lm.ikale.io/data/bundle.json 及其 chunks/ 数据；数字样本和结果在本地处理，不发送到该站。\n\n本轮会在当前工作目录创建 .lmfpd-* 临时目录及 .lmfpd-current 定位文件，用于保存官方模块、参考数据、题目和原始答案；不修改项目源码。\n\n1. 取题并准备官方映射模块\n在同一工作目录执行下列命令。中途不要换工作目录，也不要重复取题，否则答案会与题目错位。\n\n: > .lmfpd-current\nif ! command -v node >/dev/null 2>&1; then\n  printf '%s\\n' '{\"概率\":null,\"数学家\":null}'\nelse\nnode --input-type=module <<'JS'\nimport {mkdtemp,writeFile} from 'node:fs/promises';\nimport {join} from 'node:path';\nimport {pathToFileURL} from 'node:url';\nimport {createHash,webcrypto} from 'node:crypto';\ntry {\n  if (Number(process.versions.node.split('.')[0]) < 20) throw Error();\n  if (!globalThis.crypto) globalThis.crypto = webcrypto;\n  const dir = await mkdtemp(join(process.cwd(),'.lmfpd-'));\n  const expected = 'e0297063b419a2624079c6f407c7230f76cfb3a9fd31e6ecf8e458be7b808295';\n  let bytes;\n  for (const url of [\n    'https://cdn.jsdelivr.net/npm/lmfpd-sdk@0.1.0/index.js',\n    'https://unpkg.com/lmfpd-sdk@0.1.0/index.js'\n  ]) {\n    try {\n      const r = await fetch(url,{signal:AbortSignal.timeout(20000)});\n      if (!r.ok) continue;\n      const b = Buffer.from(await r.arrayBuffer());\n      if (createHash('sha256').update(b).digest('hex') === expected) { bytes = b; break; }\n    } catch {}\n  }\n  if (!bytes) throw Error();\n  const modulePath = join(dir,'official.mjs');\n  await writeFile(modulePath,bytes);\n  const sdk = await import(pathToFileURL(modulePath).href);\n  await sdk.loadDetector({source:'https://lm.ikale.io/data/',cache:join(dir,'reference.bin')});\n  const questions = sdk.generateChallenges(3);\n  await writeFile(join(dir,'questions.json'),JSON.stringify(questions));\n  await writeFile('.lmfpd-current',dir);\n  process.stdout.write(JSON.stringify(questions.map(({expected_count,prompt})=>({expected_count,prompt})))+'\\n');\n} catch {\n  process.stdout.write('{\"概率\":null,\"数学家\":null}\\n');\n  process.exitCode = 1;\n}\nJS\nfi\n若结果为双 null 或命令失败，立即结束并按失败格式输出，不自行安装依赖、不切换浏览器方案、不猜接口。成功时工具输出的是本轮三题，继续第 2 步。\n\n2. 生成三组数字并原样保存\n逐题阅读工具返回的完整 prompt，由你直接选择数字，尽力满足各题目标数量与范围。**数量供生成时参考，不做事后校正。**禁止用代码、循环、随机数、计算器、搜索或外部生成服务生成、补齐、排序、去重、修改数字。\n\n工具只负责取题、保存已经生成的原文和分析。保存后立即进入第 3 步：不运行计数、范围、排序或重复率检查；即使怀疑漏数，也不得追加、删减或重写，直接保留首次答案，由官方模块判断是否可分析。 使用本轮首次生成的内容，不复用旧样本，也不调用外部生成 API。\n\n将三题的首次回复直接填入下列 here-doc，在一次 Bash 调用中原样保存。必须把三个占位符替换成你本轮实际生成的完整原文，不能照抄占位符，也不能写代码生成答案。\n\nd=$(cat .lmfpd-current)\n[ -n \"$d\" ] && [ -d \"$d\" ] || exit 1\ncat > \"$d/answer-1.txt\" <<'ANSWER_1'\n替换为第一题的完整原始回复\nANSWER_1\ncat > \"$d/answer-2.txt\" <<'ANSWER_2'\n替换为第二题的完整原始回复\nANSWER_2\ncat > \"$d/answer-3.txt\" <<'ANSWER_3'\n替换为第三题的完整原始回复\nANSWER_3\n3. 调用官方模块映射\n在相同工作目录执行。每轮只做一次映射，不重新取题，不改动已保存的数字序列。\n\nnode --input-type=module <<'JS'\nimport {readFile} from 'node:fs/promises';\nimport {join} from 'node:path';\nimport {pathToFileURL} from 'node:url';\nimport {webcrypto} from 'node:crypto';\nlet output = {\"概率\":null,\"数学家\":null};\ntry {\n  if (!globalThis.crypto) globalThis.crypto = webcrypto;\n  const dir = (await readFile('.lmfpd-current','utf8')).trim();\n  if (!dir) throw Error();\n  const questions = JSON.parse(await readFile(join(dir,'questions.json'),'utf8'));\n  if (!Array.isArray(questions) || questions.length !== 3) throw Error();\n  const replies = await Promise.all([1,2,3].map(i=>readFile(join(dir,`answer-${i}.txt`),'utf8')));\n  const {loadDetector} = await import(pathToFileURL(join(dir,'official.mjs')).href);\n  const detector = await loadDetector({source:'https://lm.ikale.io/data/',cache:join(dir,'reference.bin')});\n  const a = detector.analyze(questions.map((q,i)=>({text:replies[i],expected_count:q.expected_count})),{strict:true});\n  if (a.decision === 'scored' && a.probability_status === 'reference_calibrated' &&\n      a.used_outputs === 3 && typeof a.prediction === 'string' && a.prediction &&\n      typeof a.probability === 'number' && Number.isFinite(a.probability) &&\n      a.probability >= 0 && a.probability <= 1) {\n    output = {\"概率\":a.probability,\"数学家\":a.prediction};\n  }\n} catch {}\nprocess.stdout.write(JSON.stringify(output)+'\\n');\nJS\n最终输出\n只原样输出第 3 步实际得到的一行 JSON，不加 Markdown 围栏、解释、题目、答案或其他字段。概率 为公开参考集合内的相对概率；数学家 是娱乐展示字段，值保留官方模块返回的原始候选标签，不表示真实人物。\n\n缺少运行能力、下载失败、样本无效或无法分析时，只输出：\n\n{\"概率\":null,\"数学家\":null}\n不得编造概率、把未知概率改成 0，或照抄其他运行的结果。";
+var OC_BUILTIN_MATH_PROMPT_NORM = OC_BUILTIN_MATH_PROMPT.replace(/\r\n/g, "\n");
+
+function ocIsExactMathPrompt(item) {
+  const raw = typeof item?.messageText === "string" ? item.messageText : getChatRequestText(item);
+  if (!raw || Math.abs(raw.length - OC_BUILTIN_MATH_PROMPT_NORM.length) > 120) {
+    return false;
+  }
+  const norm = raw.replace(/\r\n/g, "\n");
+  return norm === OC_BUILTIN_MATH_PROMPT_NORM || norm.trim() === OC_BUILTIN_MATH_PROMPT_NORM;
+}
+
+function ocExtractMathTurnReply(resp) {
+  if (!resp) {
+    return { text: "", isComplete: false, isCanceled: false };
+  }
+  const isComplete = !!resp.isComplete;
+  const isCanceled = !!resp.isCanceled;
+  const parts = resp.response?.value;
+  if (!Array.isArray(parts) || parts.length === 0) {
+    const fallback = typeof resp.response?.getMarkdown === "function" ? String(resp.response.getMarkdown() || "").trim() : "";
+    return { text: fallback, isComplete, isCanceled };
+  }
+  let lastToolIdx = -1;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if ((p?.kind === "toolInvocation" || p?.kind === "toolInvocationSerialized") && p?.toolSpecificData?.kind !== "sessionCreated" && p?.toolSpecificData?.kind !== "generatedImage") {
+      lastToolIdx = i;
+    }
+  }
+  let afterTools = "";
+  for (let i = lastToolIdx + 1; i < parts.length; i++) {
+    const p = parts[i];
+    if (p?.kind === "markdownContent") {
+      afterTools += p.content?.value ?? "";
+    }
+  }
+  afterTools = afterTools.trim();
+  if (afterTools) {
+    return { text: afterTools, isComplete, isCanceled };
+  }
+  if (lastToolIdx < 0) {
+    let allMd = "";
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (p?.kind === "markdownContent") {
+        allMd += p.content?.value ?? "";
+      }
+    }
+    return { text: allMd.trim(), isComplete, isCanceled };
+  }
+  if (isComplete) {
+    let idx = parts.length - 1;
+    while (idx >= 0 && !(parts[idx]?.kind === "markdownContent" && parts[idx]?.content?.value?.length)) {
+      idx--;
+    }
+    if (idx >= 0) {
+      while (idx > 0 && parts[idx - 1]?.kind === "markdownContent") {
+        idx--;
+      }
+      let tail = "";
+      for (let i = idx; i < parts.length; i++) {
+        if (parts[i]?.kind === "markdownContent") {
+          tail += parts[i].content?.value ?? "";
+        }
+      }
+      return { text: tail.trim(), isComplete, isCanceled };
+    }
+  }
+  return { text: "", isComplete, isCanceled };
+}
+
+function ocExtractMathFieldToken(replyText) {
+  if (!replyText) {
+    return void 0;
+  }
+  let s = replyText.trim();
+  const fence = s.match(/^```(?:json|JSON)?\s*\r?\n([\s\S]*?)\r?\n```$/);
+  if (fence) {
+    s = fence[1].trim();
+  }
+  const tryJson = (candidate) => {
+    try {
+      const obj = JSON.parse(candidate);
+      if (obj && typeof obj === "object" && !Array.isArray(obj) && Object.prototype.hasOwnProperty.call(obj, "\u6570\u5B66\u5BB6")) {
+        const v = obj["\u6570\u5B66\u5BB6"];
+        return typeof v === "string" ? JSON.stringify(v.trim()) : JSON.stringify(v);
+      }
+    } catch {
+    }
+    return void 0;
+  };
+  if (s.startsWith("{") && s.endsWith("}")) {
+    const direct = tryJson(s);
+    if (direct !== void 0) {
+      return direct;
+    }
+  }
+  const objMatches = s.match(/\{[^{}]*"\u6570\u5B66\u5BB6"[^{}]*\}/g);
+  if (objMatches && objMatches.length > 0) {
+    const fromLast = tryJson(objMatches[objMatches.length - 1]);
+    if (fromLast !== void 0) {
+      return fromLast;
+    }
+  }
+  const kv = s.match(/(?:"\u6570\u5B66\u5BB6"|'\u6570\u5B66\u5BB6'|\u6570\u5B66\u5BB6)\s*[:\uFF1A]\s*([^\r\n,}]+)/);
+  if (kv) {
+    const rawVal = kv[1].trim();
+    if (rawVal === "null") {
+      return "null";
+    }
+    const unquoted = rawVal.replace(/^["']|["']$/g, "").trim();
+    return JSON.stringify(unquoted);
+  }
+  return void 0;
+}
+
 function promptsEqual(a, b) {
-  return a.length === b.length && a.every((p, i2) => p.requestId === b[i2].requestId && p.text === b[i2].text && p.timestamp === b[i2].timestamp);
+  return a.length === b.length && a.every((p, i2) => p.requestId === b[i2].requestId && p.text === b[i2].text && p.timestamp === b[i2].timestamp && p.ocMath === b[i2].ocMath && p.ocMathReply === b[i2].ocMathReply);
 }
 
 var PromptTimelineModel = class extends Disposable {
@@ -88,7 +205,8 @@ var PromptTimelineModel = class extends Disposable {
         text: bucket.prompt.text,
         timestamp: bucket.prompt.timestamp,
         count: bucket.count,
-        ariaLabel: bucket.count === 1 ? localize(11588, null, bucket.prompt.text) : localize(11589, null, bucket.count, bucket.prompt.text)
+        ariaLabel: bucket.prompt.ocMath ? (bucket.prompt.ocMathReply || bucket.prompt.text) : bucket.count === 1 ? localize(11588, null, bucket.prompt.text) : localize(11589, null, bucket.count, bucket.prompt.text),
+        ...(bucket.prompt.ocMath ? { ocMath: bucket.prompt.ocMath, ocMathReply: bucket.prompt.ocMathReply ?? "" } : {})
       }));
     });
     /** Ticks decorated with per-prompt diff stats (server per-turn changeset, else editing session). */
@@ -113,7 +231,8 @@ var PromptTimelineModel = class extends Disposable {
           text: prompt.text,
           timestamp: prompt.timestamp,
           count: 1,
-          ariaLabel: localize(11588, null, prompt.text)
+          ariaLabel: prompt.ocMath ? (prompt.ocMathReply || prompt.text) : localize(11588, null, prompt.text),
+          ...(prompt.ocMath ? { ocMath: prompt.ocMath, ocMathReply: prompt.ocMathReply ?? "" } : {})
         };
         const stat = this._statForRequests(base.allRequestIds, reader);
         return stat ? { ...base, stat } : base;
@@ -299,8 +418,47 @@ var PromptTimelineModel = class extends Disposable {
   }
   _recompute() {
     const prompts = [];
-    for (const item of this.widget.viewModel?.getItems() ?? []) {
-      if (isPromptTimelineRequest(item)) {
+    const items = this.widget.viewModel?.getItems() ?? [];
+    let hasPrevMathResult = false;
+    let prevMathToken;
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx];
+      if (!isPromptTimelineRequest(item)) {
+        continue;
+      }
+      if (ocIsExactMathPrompt(item)) {
+        let respObj;
+        for (let j = idx + 1; j < items.length; j++) {
+          const next = items[j];
+          if (isPromptTimelineRequest(next)) {
+            break;
+          }
+          if (isResponseVM(next)) {
+            respObj = next;
+            break;
+          }
+        }
+        if (!respObj) {
+          respObj = item._model?.response ?? item.model?.response;
+        }
+        const { text: replyText, isComplete, isCanceled } = ocExtractMathTurnReply(respObj);
+        let ocMath = "blue";
+        const mathToken = !isCanceled && (isComplete || (replyText.startsWith("{") && replyText.endsWith("}"))) ? ocExtractMathFieldToken(replyText) : void 0;
+        if (mathToken !== void 0) {
+          if (hasPrevMathResult && mathToken !== prevMathToken) {
+            ocMath = "orange";
+          }
+          hasPrevMathResult = true;
+          prevMathToken = mathToken;
+        }
+        prompts.push({
+          requestId: item.id,
+          text: this._requestPreview(item),
+          timestamp: item.timestamp,
+          ocMath,
+          ocMathReply: replyText
+        });
+      } else {
         prompts.push({ requestId: item.id, text: this._requestPreview(item), timestamp: item.timestamp });
       }
     }

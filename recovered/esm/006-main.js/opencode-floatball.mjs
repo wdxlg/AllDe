@@ -178,11 +178,13 @@ function renderPrompts(items){
   for(const it of arr){
     const one=String(it.text||"").replace(/\\s+/g," ").trim();
     const label=it.title?(it.title+" · "+one):one;
+    const builtin=!!(it.builtin||it.id==="default-math");
     const d=document.createElement("div");
-    d.className="i pi";
+    d.className=builtin?"i pi builtin":"i pi";
     d.dataset.pid=it.id;
+    if(builtin)d.dataset.builtin="1";
     d.title=(it.title?it.title+"\\n":"")+String(it.text||"").slice(0,260);
-    d.innerHTML=ICO_PROMPT+'<span class="lb">'+esc(label)+'</span><button class="del" type="button" title="删除此提示词">×</button>';
+    d.innerHTML=ICO_PROMPT+'<span class="lb">'+esc(label)+'</span>'+(builtin?'':'<button class="del" type="button" title="删除此提示词">×</button>');
     plist.appendChild(d);
   }
 }
@@ -220,7 +222,7 @@ document.getElementById("lv").addEventListener("click",e=>{
   if(del){
     e.stopPropagation();
     const row=del.closest(".pi");
-    if(row&&row.dataset.pid)window.ocfb.menuDeletePrompt(row.dataset.pid);
+    if(row&&row.dataset.pid&&!row.dataset.builtin)window.ocfb.menuDeletePrompt(row.dataset.pid);
     return;
   }
   const act=e.target.closest("[data-act]");
@@ -406,14 +408,32 @@ function ocfbStart() {
       writeJson(F.prompts, init);
       return init.items;
     }
-    const items = raw.items.filter((x) => x && typeof x === "object" && typeof x.text === "string" && x.text.trim()).map((x, idx) => ({
-      id: String(x.id || "p_" + idx),
-      title: typeof x.title === "string" ? x.title.trim().slice(0, 60) : "",
-      text: x.text,
-      ...(x.builtin ? { builtin: true } : {})
-    }));
-    if (!raw.seededMath) {
-      if (!items.some((x) => x.id === "default-math")) items.unshift(defaultItem);
+    let seenMath = false;
+    let dirty = !raw.seededMath;
+    const items = [];
+    raw.items.forEach((x, idx) => {
+      if (!x || typeof x !== "object" || typeof x.text !== "string" || !x.text.trim()) return;
+      if (x.id === "default-math") {
+        if (!seenMath) {
+          seenMath = true;
+          if (!x.builtin || x.title !== "数学家" || x.text !== OCFB_DEFAULT_MATH_PROMPT) dirty = true;
+          items.push({ ...defaultItem });
+        } else {
+          dirty = true;
+        }
+        return;
+      }
+      items.push({
+        id: String(x.id || "p_" + idx),
+        title: typeof x.title === "string" ? x.title.trim().slice(0, 60) : "",
+        text: x.text
+      });
+    });
+    if (!seenMath) {
+      items.unshift({ ...defaultItem });
+      dirty = true;
+    }
+    if (dirty) {
       writeJson(F.prompts, { version: 1, seededMath: true, items });
     }
     return items;
@@ -801,6 +821,9 @@ function ocfbStart() {
   });
   handle("ocfb:menu-delete-prompt", (id) => {
     const pid = String(id || "");
+    if (pid === "default-math") return { ok: false, builtin: true };
+    const target = savedPrompts.find((p) => p.id === pid);
+    if (!target || target.builtin) return { ok: false, builtin: true };
     const before = savedPrompts.length;
     savedPrompts = savedPrompts.filter((p) => p.id !== pid);
     if (savedPrompts.length !== before) persistPrompts();

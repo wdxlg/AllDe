@@ -252,8 +252,11 @@ var PromptTimelineGutterRail = class extends Disposable {
     const activeDot = this._findNearestDotIndex(this._activeIndex);
     const previewDot = this._findNearestDotIndex(this._previewIndex);
     for (let i2 = 0; i2 < this._dots.length; i2++) {
+      const rowTick = this._rows[this._dotTicks[i2]]?.tick;
       this._dots[i2].classList.toggle("active", i2 === activeDot);
       this._dots[i2].classList.toggle("preview", i2 === previewDot);
+      this._dots[i2].classList.toggle("oc-math-blue", rowTick?.ocMath === "blue");
+      this._dots[i2].classList.toggle("oc-math-orange", rowTick?.ocMath === "orange");
     }
   }
   _findNearestDotIndex(tickIndex) {
@@ -307,6 +310,7 @@ var PromptTimelineGutterRail = class extends Disposable {
       if (focusedCell && !this._isLiveCell(focusedCell)) {
         this._cell(this._focusRow, this._focusColumn)?.focus();
       }
+      this._updateDotHighlights();
       this._updateActiveClasses();
       return;
     }
@@ -347,6 +351,7 @@ var PromptTimelineGutterRail = class extends Disposable {
       }
       this._rows.push(entry);
     }
+    this._updateDotHighlights();
     const activeIndex = this._rows.findIndex((r2) => r2.tick.requestId === this._activeRequestId);
     this._updateTabStops(activeIndex >= 0 ? activeIndex : 0, "jump");
     this._updateActiveClasses();
@@ -354,9 +359,12 @@ var PromptTimelineGutterRail = class extends Disposable {
   _renderRow(entry, tick) {
     entry.tick = tick;
     entry.jump.setAttribute("aria-label", tick.ariaLabel);
-    entry.label.textContent = tick.text;
-    entry.label.title = tick.text;
-    const stat = tick.stat && tick.stat.added + tick.stat.removed > 0 ? tick.stat : void 0;
+    const displayLabel = tick.ocMath ? (tick.ocMathReply || "") : tick.text;
+    entry.label.textContent = displayLabel;
+    entry.label.title = displayLabel;
+    entry.container.classList.toggle("oc-math-blue", tick.ocMath === "blue");
+    entry.container.classList.toggle("oc-math-orange", tick.ocMath === "orange");
+    const stat = !tick.ocMath && tick.stat && tick.stat.added + tick.stat.removed > 0 ? tick.stat : void 0;
     this._renderStat(entry.stat, stat);
     entry.container.classList.toggle("reviewable", !!stat);
     if (stat) {
