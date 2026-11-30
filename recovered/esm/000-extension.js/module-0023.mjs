@@ -652,6 +652,42 @@ async function activate(context) {
       }
       await vscode22.commands.executeCommand("opencode.codex.login");
     }),
+    vscode22.commands.registerCommand("opencode.syncExternalRuntime", async () => {
+      const fsSync = require("node:fs"), pathSync = require("node:path"), cpSync = require("node:child_process");
+      const wsFolder = vscode22.workspace.workspaceFolders?.[0]?.uri?.fsPath || "E:\\OpenCode-Source";
+      const scriptPath = pathSync.join(wsFolder, "scripts", "sync-external-runtime.cjs");
+      if (!fsSync.existsSync(scriptPath)) {
+        void vscode22.window.showWarningMessage("未找到同步脚本：" + scriptPath);
+        return;
+      }
+      const targetDir = pathSync.dirname(process.execPath);
+      let info;
+      try {
+        const out = cpSync.execFileSync(process.execPath, [scriptPath, "--dry-run", "--json", "--target", targetDir], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, encoding: "utf8", windowsHide: true });
+        info = JSON.parse(out.trim());
+      } catch (err) {
+        void vscode22.window.showErrorMessage("增量同步预检失败：" + (err?.message || String(err)));
+        return;
+      }
+      if (!info.changedFiles) {
+        void vscode22.window.showInformationMessage(`当前运行目录（${targetDir}）已是最新版本，无需更新。`);
+        return;
+      }
+      const pick = await vscode22.window.showInformationMessage(
+        `检测到新构建有 ${info.changedFiles} 个文件更新（约 ${(info.copyBytes / 1024 / 1024).toFixed(1)} MB）。是否安全保存对话后增量同步至 ${targetDir} 并自动重启？`,
+        { modal: true },
+        "立即增量同步并重启"
+      );
+      if (pick !== "立即增量同步并重启") return;
+      const child = cpSync.spawn(process.execPath, [scriptPath, "--relaunch", "--target", targetDir], {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true
+      });
+      child.unref();
+      void vscode22.commands.executeCommand("workbench.action.quit");
+    }),
     vscode22.commands.registerCommand("opencode.codex.getStatus", () => codexAuthManager.getStatus()),
     vscode22.commands.registerCommand("opencode.codex.status", async () => {
       const status = await codexAuthManager.getStatus();

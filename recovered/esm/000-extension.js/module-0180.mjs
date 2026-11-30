@@ -37,6 +37,7 @@ function presentationKind(toolName) {
     case "grep":
       return "search";
     case "apply_patch":
+    case "write_files":
     case "write_file":
     case "edit_file":
     case "create_file":
@@ -905,6 +906,38 @@ function ocDescribeToolCall(toolName, input) {
   }
 }
 
+function writeFilesPresentation(text2, durationMs, root, args) {
+  const items = [];
+  for (const block of String(text2 || "").split("--- FILE ---").slice(1)) {
+    const head = block.split("--- FAILED ---")[0];
+    const filePath = parseJsonString(field2(head, "path"));
+    if (!filePath) continue;
+    const action = field2(head, "action") || "updated";
+    const bytes = integerField(head, "bytes_written");
+    const resUri = relativeResource(root, filePath) ?? vscode18.Uri.file(filePath);
+    items.push({
+      label: filePath,
+      description: action === "created" ? "Created" : "Updated",
+      resource: resUri,
+      added: bytes !== void 0 ? Math.max(1, Math.round(bytes / 60)) : 1,
+      removed: 0
+    });
+  }
+  if (!items.length && args && Array.isArray(args.files)) {
+    for (const f of args.files) {
+      if (f && typeof f.path === "string" && f.path.trim()) {
+        items.push({ label: f.path.trim(), description: "Writing", resource: relativeResource(root, f.path.trim()) });
+      }
+    }
+  }
+  return {
+    title: items.length === 1 ? `写入 ${ocDescShort(items[0].label) || "1 个文件"}` : `写入 ${items.length} 个文件`,
+    summary: void 0,
+    items,
+    metrics: durationMetric(durationMs)
+  };
+}
+
 function presentFilesPresentation(text2, durationMs, root, args) {
   const items = [];
   for (const block of String(text2 || "").split("--- FILE ---").slice(1)) {
@@ -1182,7 +1215,7 @@ function createToolPresentation(invocation, output2, options) {
   const technicalInput = streamingRaw || boundedTechnicalText(cleanArgsForDisplay);
   const isWebTool = !options.isError && isWebSearchOrFetchTool(invocation.toolName, invocation.args);
   const cleanCoordName = String(invocation.toolName || "").replace(/^host:/, "");
-  const parsed = isWebTool ? webSearchPresentation(invocation.toolName, typeof output2 === "string" ? output2 : "", invocation.args, options.durationMs, Boolean(options.isComplete)) : OC_BRIDGE_COORD_TITLES[cleanCoordName] && !options.isError ? ocBridgeCoordPresentation(cleanCoordName, invocation.args, typeof output2 === "string" ? output2 : "", options.durationMs, Boolean(options.isComplete)) : options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : (invocation.toolName === "present_files" || invocation.toolName === "host:present_file" || invocation.toolName === "host:present_files") && !options.isError ? presentFilesPresentation(output2, options.durationMs, options.workspaceRoot, invocation.args) : !options.isError ? genericEditOrFilePresentation(invocation.toolName, invocation.args, output2, options.workspaceRoot, options.durationMs, true) : void 0 : void 0;
+  const parsed = isWebTool ? webSearchPresentation(invocation.toolName, typeof output2 === "string" ? output2 : "", invocation.args, options.durationMs, Boolean(options.isComplete)) : OC_BRIDGE_COORD_TITLES[cleanCoordName] && !options.isError ? ocBridgeCoordPresentation(cleanCoordName, invocation.args, typeof output2 === "string" ? output2 : "", options.durationMs, Boolean(options.isComplete)) : options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : (invocation.toolName === "write_files" || invocation.toolName === "write_file") && !options.isError ? writeFilesPresentation(output2, options.durationMs, options.workspaceRoot, invocation.args) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : (invocation.toolName === "present_files" || invocation.toolName === "host:present_file" || invocation.toolName === "host:present_files") && !options.isError ? presentFilesPresentation(output2, options.durationMs, options.workspaceRoot, invocation.args) : !options.isError ? genericEditOrFilePresentation(invocation.toolName, invocation.args, output2, options.workspaceRoot, options.durationMs, true) : void 0 : void 0;
   const baseRunning = parsed ?? genericEditOrFilePresentation(invocation.toolName, invocation.args, "", options.workspaceRoot, options.durationMs, false) ?? runningPresentation(invocation.toolName, invocation.args, options.workspaceRoot);
   const liveTerminal = !options.isComplete && typeof output2 === "string" && output2 && ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, void 0, invocation.args, invocation.toolName) : void 0;
   const presentation = liveTerminal ? {

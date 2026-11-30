@@ -400,8 +400,20 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
         this._register(addDisposableListener(b, EventType.CLICK, (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); }));
       };
       addLiveBtn(Codicon.refresh, "刷新预览", () => mountOrReload());
+      addLiveBtn(Codicon.splitHorizontal, "固定到右侧分栏实时预览画布", () => void this.commandService.executeCommand("opencode.openLivePreviewBeside", uri));
       addLiveBtn(Codicon.screenFull, "全屏预览", () => { if (!ocPreviewFile(uri)) void this.commandService.executeCommand("vscode.open", uri); });
       addLiveBtn(Codicon.goToFile, "在编辑器中打开", () => void this.commandService.executeCommand("vscode.open", uri));
+
+      // Auto hot-reload whenever sibling CSS / JS / HTML / SVG / assets in the same directory change!
+      if (typeof this.fileService.onDidFilesChange === "function") {
+        let hotTimer = null;
+        this._register(this.fileService.onDidFilesChange((ev) => {
+          if (!ev.affects(dirUri)) return;
+          if (hotTimer) clearTimeout(hotTimer);
+          hotTimer = setTimeout(() => { hotTimer = null; mountOrReload(); }, 160);
+        }));
+        this._register(toDisposable(() => { if (hotTimer) clearTimeout(hotTimer); }));
+      }
 
       mountOrReload();
     }

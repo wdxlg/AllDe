@@ -18,6 +18,7 @@ import { IInstantiationService } from "./module-0077.mjs";
 import { INotificationService } from "./module-0336.mjs";
 import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
+import { IWebviewWorkbenchService } from "./module-1120.mjs";
 var OC_FP_ID = "opencode.previewFile";
 var OC_FP_TEXT_LIMIT = 100 * 1024 * 1024;
 var OC_FP_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|apng)$/i;
@@ -29,7 +30,391 @@ var OC_FP_MD = /\.(md|markdown|mdx)$/i;
 var OC_FP_CSV = /\.(csv|tsv)$/i;
 var OC_FP_ZIP = /\.(zip|vsix|jar|whl)$/i;
 var OC_FP_CODE = /\.(js|mjs|cjs|ts|tsx|jsx|py|rs|go|java|c|h|cpp|hpp|cs|css|scss|less|json|jsonc|yaml|yml|toml|xml|sql|sh|bash|ps1|bat|cmd|vue|svelte|rb|php|kt|swift|dart|lua)$/i;
-var OC_FP_BINARY = /\.(7z|rar|gz|tgz|bz2|xz|tar|zst|exe|dll|bin|iso|img|dmg|msi|msix|appx|class|war|so|dylib|o|obj|lib|a|pdb|node|wasm|woff2?|ttf|otf|eot|docx?|xlsx?|pptx?|odt|ods|odp|psd|ai|sketch|fig|blend|fbx|glb|gltf|unitypackage|sqlite|db|mdb|pak|dat)$/i;
+var OC_FP_BINARY = /\.(7z|rar|gz|tgz|bz2|xz|tar|zst|exe|dll|bin|iso|img|dmg|msi|msix|appx|class|war|so|dylib|o|obj|lib|a|pdb|node|wasm|woff2?|ttf|otf|eot|doc|xls|ppt|odt|ods|odp|psd|ai|sketch|fig|blend|fbx|glb|gltf|unitypackage|sqlite|db|mdb|pak|dat)$/i;
+
+var OC_FP_OFFICE = /\.(xlsx|docx|pptx)$/i;
+
+function ocXmlDecode(s) {
+  if (!s) return "";
+  return String(s).replace(/&(#x?[0-9a-fA-F]+|lt|gt|amp|quot|apos);/g, (m, code) => {
+    if (code === "lt") return "<";
+    if (code === "gt") return ">";
+    if (code === "amp") return "&";
+    if (code === "quot") return '"';
+    if (code === "apos") return "'";
+    if (code[0] === "#") {
+      const n = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(n) && n > 0 ? String.fromCodePoint(n) : m;
+    }
+    return m;
+  });
+}
+
+async function ocFpUnzipMap(u8, filterFn) {
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const len = u8.byteLength;
+  let eocd = -1;
+  const minPos = Math.max(0, len - 65557);
+  for (let i = len - 22; i >= minPos; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return null;
+  const cdSize = view.getUint32(eocd + 12, true);
+  const cdOffset = view.getUint32(eocd + 16, true);
+  if (cdOffset + cdSize > len) return null;
+  const dec = new TextDecoder("utf-8", { fatal: false });
+  const out = new Map();
+  let p = cdOffset;
+  while (p + 46 <= len) {
+    if (view.getUint32(p, true) !== 0x02014b50) break;
+    const method = view.getUint16(p + 10, true);
+    const compSize = view.getUint32(p + 20, true);
+    const fnLen = view.getUint16(p + 28, true);
+    const exLen = view.getUint16(p + 30, true);
+    const cmLen = view.getUint16(p + 32, true);
+    const lfhOff = view.getUint32(p + 42, true);
+    if (p + 46 + fnLen > len) break;
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + fnLen));
+    p += 46 + fnLen + exLen + cmLen;
+    if (filterFn && !filterFn(name)) continue;
+    if (lfhOff + 30 > len || view.getUint32(lfhOff, true) !== 0x04034b50) continue;
+    const lFnLen = view.getUint16(lfhOff + 26, true);
+    const lExLen = view.getUint16(lfhOff + 28, true);
+    const dataStart = lfhOff + 30 + lFnLen + lExLen;
+    if (dataStart + compSize > len) continue;
+    const slice = u8.subarray(dataStart, dataStart + compSize);
+    if (method === 0) {
+      out.set(name, slice);
+    } else if (method === 8 && typeof DecompressionStream === "function") {
+      try {
+        const ab = await new Response(new Blob([slice]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+        out.set(name, new Uint8Array(ab));
+      } catch {}
+    }
+  }
+  return out;
+}
+
+function ocExcelColIdx(ref) {
+  const m = /^([A-Z]+)/i.exec(String(ref || ""));
+  if (!m) return -1;
+  const s = m[1].toUpperCase();
+  let n = 0;
+  for (let i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64);
+  return n - 1;
+}
+
+async function ocFpRenderOfficePreview(doc, body, metaSpan, ext, u8, sizeStr, urlPool) {
+  const dec = new TextDecoder("utf-8", { fatal: false });
+  const textOf = (map, k) => {
+    const b = map.get(k);
+    return b ? dec.decode(b) : "";
+  };
+
+  if (ext === "xlsx") {
+    const files = await ocFpUnzipMap(u8, (n) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/i.test(n));
+    if (!files) return false;
+    const shared = [];
+    const ssXml = textOf(files, "xl/sharedStrings.xml");
+    if (ssXml) {
+      for (const sm of ssXml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)) {
+        let val = "";
+        for (const tm of sm[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)) val += ocXmlDecode(tm[1]);
+        shared.push(val);
+      }
+    }
+    const rels = new Map();
+    const relXml = textOf(files, "xl/_rels/workbook.xml.rels");
+    for (const rm of relXml.matchAll(/<Relationship\b[^>]*?Id="([^"]+)"[^>]*?Target="([^"]+)"/g)) {
+      let tgt = rm[2].replace(/^\/+/, "");
+      if (!tgt.startsWith("xl/")) tgt = "xl/" + tgt.replace(/^\.\//, "");
+      rels.set(rm[1], tgt);
+    }
+    for (const rm of relXml.matchAll(/<Relationship\b[^>]*?Target="([^"]+)"[^>]*?Id="([^"]+)"/g)) {
+      let tgt = rm[1].replace(/^\/+/, "");
+      if (!tgt.startsWith("xl/")) tgt = "xl/" + tgt.replace(/^\.\//, "");
+      if (!rels.has(rm[2])) rels.set(rm[2], tgt);
+    }
+    const sheets = [];
+    const wbXml = textOf(files, "xl/workbook.xml");
+    for (const shm of wbXml.matchAll(/<sheet\b([^>]*?)\/?>/g)) {
+      const attrs = shm[1];
+      const nm = (attrs.match(/\bname="([^"]*)"/) || [])[1];
+      const rid = (attrs.match(/\br:id="([^"]*)"/) || [])[1];
+      const pathKey = (rid && rels.get(rid)) || `xl/worksheets/sheet${sheets.length + 1}.xml`;
+      if (files.has(pathKey)) sheets.push({ name: ocXmlDecode(nm || `Sheet${sheets.length + 1}`), path: pathKey });
+    }
+    if (!sheets.length) {
+      for (const k of [...files.keys()].filter((x) => /^xl\/worksheets\//i.test(x)).sort()) {
+        sheets.push({ name: k.split("/").pop().replace(/\.xml$/i, ""), path: k });
+      }
+    }
+    if (!sheets.length) return false;
+
+    const parseSheet = (shXml) => {
+      const rows = [];
+      let maxCols = 0, totalRows = 0;
+      for (const rm of shXml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+        totalRows++;
+        if (rows.length >= 400) continue;
+        const rowArr = [];
+        let nextCol = 0;
+        for (const cm of rm[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+          const ca = cm[1] || "", inner = cm[2] || "";
+          const ref = (ca.match(/\br="([A-Z]+\d+)"/i) || [])[1];
+          const col = ref ? ocExcelColIdx(ref) : nextCol;
+          nextCol = col + 1;
+          const t = (ca.match(/\bt="([^"]+)"/) || [])[1] || "";
+          let cellTxt = "";
+          if (t === "inlineStr") {
+            for (const tm of inner.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)) cellTxt += ocXmlDecode(tm[1]);
+          } else {
+            const vm = inner.match(/<v\b[^>]*>([\s\S]*?)<\/v>/);
+            const rawV = vm ? ocXmlDecode(vm[1]) : "";
+            if (t === "s") cellTxt = shared[Number(rawV)] ?? rawV;
+            else if (t === "b") cellTxt = rawV === "1" ? "TRUE" : "FALSE";
+            else cellTxt = rawV;
+          }
+          while (rowArr.length < col) rowArr.push("");
+          rowArr[col] = cellTxt;
+        }
+        if (rowArr.some((x) => x !== "")) {
+          if (rowArr.length > maxCols) maxCols = rowArr.length;
+          rows.push(rowArr);
+        }
+      }
+      return { rows, maxCols: Math.max(1, maxCols), totalRows };
+    };
+
+    const bar = doc.createElement("div");
+    bar.className = "oc-fp-table-bar";
+    const tabWrap = doc.createElement("div");
+    tabWrap.style.cssText = "display:flex;align-items:center;gap:4px;flex-wrap:wrap;flex:1;min-width:0;";
+    const info = doc.createElement("span");
+    info.style.cssText = "font-size:12px;color:var(--vscode-descriptionForeground);margin-left:6px;";
+    const filterInput = doc.createElement("input");
+    filterInput.className = "oc-fp-table-filter";
+    filterInput.placeholder = "筛选工作表行…";
+    bar.append(tabWrap, info, filterInput);
+
+    const tblHost = doc.createElement("div");
+    let activeIdx = 0;
+
+    const renderActiveSheet = () => {
+      tblHost.replaceChildren();
+      tabWrap.replaceChildren();
+      if (sheets.length > 1) {
+        sheets.forEach((sh, idx) => {
+          const tb = doc.createElement("button");
+          tb.type = "button";
+          tb.textContent = sh.name;
+          tb.style.cssText = `height:24px;padding:0 9px;border-radius:4px;font-size:12px;cursor:pointer;border:1px solid ${idx === activeIdx ? "var(--vscode-focusBorder,#0078d4)" : "rgba(128,128,128,0.25)"};background:${idx === activeIdx ? "color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 18%,transparent)" : "transparent"};color:var(--vscode-foreground);`;
+          tb.onclick = () => { activeIdx = idx; renderActiveSheet(); };
+          tabWrap.appendChild(tb);
+        });
+      }
+      const parsed = parseSheet(textOf(files, sheets[activeIdx].path));
+      metaSpan.textContent = `${sheets.length} 表 · ${parsed.totalRows} 行 × ${parsed.maxCols} 列${sizeStr ? " · " + sizeStr : ""}`;
+      const tbl = doc.createElement("table");
+      tbl.className = "oc-fp-table";
+      const thead = doc.createElement("thead");
+      const htr = doc.createElement("tr");
+      htr.appendChild(doc.createElement("th")).textContent = "#";
+      const headRow = parsed.rows[0] || [];
+      for (let ci = 0; ci < parsed.maxCols; ci++) {
+        const th = doc.createElement("th");
+        th.textContent = headRow[ci] || String.fromCharCode(65 + (ci % 26));
+        htr.appendChild(th);
+      }
+      thead.appendChild(htr);
+      const tbody = doc.createElement("tbody");
+      const dataRows = parsed.rows.slice(1);
+      const paint = (kw) => {
+        tbody.replaceChildren();
+        const q = kw.trim().toLowerCase();
+        let shown = 0;
+        dataRows.forEach((r, ri) => {
+          if (q && !r.some((c) => String(c || "").toLowerCase().includes(q))) return;
+          shown++;
+          const tr = doc.createElement("tr");
+          tr.appendChild(doc.createElement("td")).textContent = String(ri + 1);
+          for (let ci = 0; ci < parsed.maxCols; ci++) {
+            const td = doc.createElement("td");
+            td.textContent = r[ci] ?? "";
+            td.title = r[ci] ?? "";
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        });
+        info.textContent = q ? `匹配 ${shown} / ${dataRows.length} 行` : `${sheets[activeIdx].name}（${parsed.totalRows} 行）`;
+      };
+      paint(filterInput.value);
+      filterInput.oninput = () => paint(filterInput.value);
+      tbl.append(thead, tbody);
+      tblHost.appendChild(tbl);
+    };
+    renderActiveSheet();
+    body.append(bar, tblHost);
+    return true;
+  }
+
+  if (ext === "docx") {
+    const files = await ocFpUnzipMap(u8, (n) => /^word\/(document\.xml|_rels\/document\.xml\.rels|media\/[^/]+)$/i.test(n));
+    if (!files || !files.has("word/document.xml")) return false;
+    const relMedia = new Map();
+    const relXml = textOf(files, "word/_rels/document.xml.rels");
+    for (const rm of relXml.matchAll(/<Relationship\b([^>]*?)\/?>/g)) {
+      const id = (rm[1].match(/\bId="([^"]+)"/) || [])[1];
+      const tgt = (rm[1].match(/\bTarget="([^"]+)"/) || [])[1];
+      if (id && tgt) {
+        const key = "word/" + tgt.replace(/^\/+|^\.\//, "");
+        const imgBytes = files.get(key);
+        if (imgBytes) {
+          const iExt = ocFpExt(key);
+          const mime = iExt === "png" ? "image/png" : iExt === "gif" ? "image/gif" : iExt === "svg" ? "image/svg+xml" : "image/jpeg";
+          const bUrl = URL.createObjectURL(new Blob([imgBytes], { type: mime }));
+          urlPool.push(bUrl);
+          relMedia.set(id, bUrl);
+        }
+      }
+    }
+    const docXml = textOf(files, "word/document.xml");
+    const wrap = doc.createElement("div");
+    wrap.className = "oc-fp-md";
+    let blockCount = 0;
+    const paraText = (pxml) => {
+      let s = "";
+      for (const tm of pxml.matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>|<w:tab\s*\/>|<w:br\s*\/>/g)) {
+        if (tm[1] !== void 0) s += ocXmlDecode(tm[1]);
+        else if (tm[0].includes("tab")) s += "\t";
+        else s += "\n";
+      }
+      return s.trim();
+    };
+    for (const bm of docXml.matchAll(/<w:tbl\b[\s\S]*?<\/w:tbl>|<w:p\b[\s\S]*?<\/w:p>/g)) {
+      const blk = bm[0];
+      if (blk.startsWith("<w:tbl")) {
+        const tbl = doc.createElement("table");
+        tbl.className = "oc-fp-table";
+        tbl.style.marginBottom = "14px";
+        const tb = doc.createElement("tbody");
+        let rIdx = 0;
+        for (const trm of blk.matchAll(/<w:tr\b[\s\S]*?<\/w:tr>/g)) {
+          const tr = doc.createElement("tr");
+          for (const tcm of trm[0].matchAll(/<w:tc\b[\s\S]*?<\/w:tc>/g)) {
+            const cellEl = doc.createElement(rIdx === 0 ? "th" : "td");
+            const cellParas = [];
+            for (const pm of tcm[0].matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)) {
+              const pt = paraText(pm[0]);
+              if (pt) cellParas.push(pt);
+            }
+            cellEl.textContent = cellParas.join(" ");
+            tr.appendChild(cellEl);
+          }
+          tb.appendChild(tr);
+          rIdx++;
+        }
+        tbl.appendChild(tb);
+        wrap.appendChild(tbl);
+        blockCount++;
+      } else {
+        for (const emb of blk.matchAll(/r:embed="(rId[^"]+)"/g)) {
+          const imgUrl = relMedia.get(emb[1]);
+          if (imgUrl) {
+            const im = doc.createElement("img");
+            im.src = imgUrl;
+            im.style.cssText = "max-width:100%;max-height:360px;border-radius:6px;margin:8px 0;display:block;";
+            wrap.appendChild(im);
+            blockCount++;
+          }
+        }
+        const txt = paraText(blk);
+        if (!txt) continue;
+        const styleVal = (blk.match(/<w:pStyle\b[^>]*w:val="([^"]+)"/i) || [])[1] || "";
+        const isList = /<w:numPr\b/.test(blk);
+        let tag = "p";
+        if (/^(?:Heading1|Title|1)$/i.test(styleVal)) tag = "h2";
+        else if (/^(?:Heading2|Subtitle|2)$/i.test(styleVal)) tag = "h3";
+        else if (/^Heading[3-6]$/i.test(styleVal)) tag = "h4";
+        const el = doc.createElement(tag);
+        el.style.margin = tag === "p" ? "0 0 10px" : "16px 0 8px";
+        el.textContent = isList ? "• " + txt : txt;
+        wrap.appendChild(el);
+        blockCount++;
+      }
+    }
+    if (!blockCount) return false;
+    metaSpan.textContent = `Word 文档 · ${blockCount} 段/表${sizeStr ? " · " + sizeStr : ""}`;
+    body.appendChild(wrap);
+    return true;
+  }
+
+  if (ext === "pptx") {
+    const files = await ocFpUnzipMap(u8, (n) => /^ppt\/(slides\/slide\d+\.xml|slides\/_rels\/slide\d+\.xml\.rels|media\/[^/]+)$/i.test(n));
+    if (!files) return false;
+    const slideKeys = [...files.keys()]
+      .filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
+      .sort((a, b) => Number((a.match(/(\d+)/) || [0, 0])[1]) - Number((b.match(/(\d+)/) || [0, 0])[1]));
+    if (!slideKeys.length) return false;
+    const wrap = doc.createElement("div");
+    wrap.style.cssText = "padding:16px 24px;display:flex;flex-direction:column;gap:14px;";
+    slideKeys.forEach((sk, idx) => {
+      const sNum = (sk.match(/slide(\d+)\.xml/i) || [])[1] || String(idx + 1);
+      const relXml = textOf(files, `ppt/slides/_rels/slide${sNum}.xml.rels`);
+      const slideImgs = [];
+      for (const rm of relXml.matchAll(/<Relationship\b([^>]*?)\/?>/g)) {
+        const tgt = (rm[1].match(/\bTarget="([^"]+)"/) || [])[1] || "";
+        if (/media\//i.test(tgt)) {
+          const mKey = "ppt/media/" + tgt.split("/").pop();
+          const mb = files.get(mKey);
+          if (mb) {
+            const iExt = ocFpExt(mKey);
+            const mime = iExt === "png" ? "image/png" : iExt === "svg" ? "image/svg+xml" : "image/jpeg";
+            const bUrl = URL.createObjectURL(new Blob([mb], { type: mime }));
+            urlPool.push(bUrl);
+            slideImgs.push(bUrl);
+          }
+        }
+      }
+      const sXml = textOf(files, sk);
+      const card = doc.createElement("div");
+      card.style.cssText = "border:1px solid var(--vscode-widget-border,rgba(128,128,128,0.24));border-radius:8px;padding:14px 18px;background:color-mix(in srgb,var(--vscode-editorWidget-background,#202024) 75%,transparent);display:flex;flex-direction:column;gap:8px;";
+      const hdr = doc.createElement("div");
+      hdr.style.cssText = "font-size:11px;font-weight:600;color:var(--vscode-descriptionForeground);letter-spacing:0.03em;";
+      hdr.textContent = `SLIDE ${idx + 1} / ${slideKeys.length}`;
+      card.appendChild(hdr);
+      let lineIdx = 0;
+      for (const pm of sXml.matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)) {
+        let pt = "";
+        for (const tm of pm[0].matchAll(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g)) pt += ocXmlDecode(tm[1]);
+        pt = pt.trim();
+        if (!pt) continue;
+        const pEl = doc.createElement("div");
+        pEl.style.cssText = lineIdx === 0 ? "font-size:15px;font-weight:600;color:var(--vscode-foreground);" : "font-size:13px;color:var(--vscode-foreground);opacity:0.9;padding-left:6px;";
+        pEl.textContent = lineIdx === 0 ? pt : "• " + pt;
+        card.appendChild(pEl);
+        lineIdx++;
+      }
+      if (slideImgs.length) {
+        const imgRow = doc.createElement("div");
+        imgRow.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;";
+        for (const iu of slideImgs.slice(0, 4)) {
+          const im = doc.createElement("img");
+          im.src = iu;
+          im.style.cssText = "max-height:180px;max-width:100%;border-radius:5px;object-fit:contain;";
+          imgRow.appendChild(im);
+        }
+        card.appendChild(imgRow);
+      }
+      wrap.appendChild(card);
+    });
+    metaSpan.textContent = `PPT 演示文稿 · 共 ${slideKeys.length} 页${sizeStr ? " · " + sizeStr : ""}`;
+    body.appendChild(wrap);
+    return true;
+  }
+  return false;
+}
+
 
 var ocFpCurrent = null;
 var ocFpCollator = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
@@ -367,7 +752,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
 
   const checkPreviewable = async (u) => {
     const p = u.path;
-    if (OC_FP_IMAGE.test(p) || OC_FP_HTML.test(p) || OC_FP_VIDEO.test(p) || OC_FP_AUDIO.test(p) || OC_FP_PDF.test(p) || OC_FP_ZIP.test(p)) {
+    if (OC_FP_IMAGE.test(p) || OC_FP_HTML.test(p) || OC_FP_VIDEO.test(p) || OC_FP_AUDIO.test(p) || OC_FP_PDF.test(p) || OC_FP_ZIP.test(p) || OC_FP_OFFICE.test(p)) {
       const st = await fileService.stat(u);
       if (st.isDirectory) return { ok: false };
       return { ok: true, stat: st };
@@ -454,6 +839,11 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   revealBtn.className = "oc-fp-icon-btn codicon codicon-folder-opened";
   revealBtn.title = "在资源管理器中定位";
 
+  const besideBtn = doc.createElement("button");
+  besideBtn.type = "button";
+  besideBtn.className = "oc-fp-icon-btn codicon codicon-split-horizontal hidden";
+  besideBtn.title = "固定到右侧分栏实时画布";
+
   const openEdBtn = doc.createElement("button");
   openEdBtn.type = "button";
   openEdBtn.className = "oc-fp-icon-btn codicon codicon-go-to-file";
@@ -465,7 +855,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   close.textContent = "✕";
   close.title = "关闭 (Esc)";
 
-  head.append(extPill, nm, metaSpan, navGroup, hint, revealBtn, openEdBtn, close);
+  head.append(extPill, nm, metaSpan, navGroup, hint, besideBtn, revealBtn, openEdBtn, close);
   const body = doc.createElement("div");
   body.className = "oc-fp-body";
   panel.append(head, body);
@@ -516,6 +906,11 @@ async function ocShowFilePreview(accessor, arg, listArg) {
     e.stopPropagation();
     const u = cur.list[cur.idx];
     if (u) { try { void commandService.executeCommand("revealFileInOS", u); } catch {} }
+  });
+  besideBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const u = cur.list[cur.idx];
+    if (u) { ocFpClose(); try { void commandService.executeCommand("opencode.openLivePreviewBeside", u); } catch {} }
   });
   openEdBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -585,6 +980,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
     nm.title = uri.scheme === "file" ? uri.fsPath : uri.toString(true);
     root.setAttribute("aria-label", name);
     metaSpan.textContent = "";
+    besideBtn.classList.toggle("hidden", !OC_FP_HTML.test(p));
 
     const showMsg = (txt) => {
       body.replaceChildren();
@@ -686,6 +1082,18 @@ async function ocShowFilePreview(accessor, arg, listArg) {
       if (OC_FP_PDF.test(p) || OC_FP_IMAGE.test(p)) {
         cur.webview = ocFpMountWebview(webviewService, body, uri, ocFpWebviewHtml(uri, OC_FP_PDF.test(p) ? "pdf" : "image"), name, win);
         wireWebviewMessages(false);
+        return;
+      }
+
+      if (OC_FP_OFFICE.test(p)) {
+        panel.classList.add("oc-fp-fit");
+        const maxOfficeBytes = Math.min(stat?.size || 25 * 1024 * 1024, 30 * 1024 * 1024);
+        const d = await fileService.readFile(uri, { length: maxOfficeBytes });
+        if (ocFpCurrent !== cur || cur.loadSeq !== seq) return;
+        const okOffice = await ocFpRenderOfficePreview(doc, body, metaSpan, ext, d.value.buffer, sizeStr, cur.urls);
+        if (!okOffice) {
+          showMsg(`「${name}」结构特殊无法内联解析（可点右上角图标在外部或编辑器中打开）。`);
+        }
         return;
       }
 
@@ -826,7 +1234,79 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   return true;
 }
 
+
+var ocLiveCanvasEditors = /* @__PURE__ */ new Map();
+async function ocOpenLivePreviewBeside(accessor, rawArg) {
+  const uri = ocFpToUri(rawArg && typeof rawArg === "object" && !URI.isUri(rawArg) && rawArg.uri ? rawArg.uri : rawArg);
+  if (!uri) return false;
+  const fileService = accessor.get(IFileService);
+  const webviewWorkbenchService = accessor.get(IWebviewWorkbenchService);
+  const key = ocFpUriKey(uri);
+  const name = ocFpBase(uri);
+  const dir = ocFpDir(uri);
+
+  const buildLiveHtml = async () => {
+    const raw = await fileService.readFile(uri);
+    let html = raw.value.toString();
+    const baseHref = asWebviewUri(dir).toString(true);
+    const baseTag = `<base href="${ocFpEsc(baseHref.endsWith("/") ? baseHref : baseHref + "/")}">`;
+    if (/\.svg$/i.test(uri.path)) {
+      html = `<!doctype html><html><head>${baseTag}<style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:var(--vscode-editor-background,#18181b)}svg{max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
+    } else if (/<head[^>]*>/i.test(html)) {
+      html = html.replace(/<head[^>]*>/i, (m) => m + baseTag);
+    } else {
+      html = baseTag + html;
+    }
+    return html;
+  };
+
+  const existing = ocLiveCanvasEditors.get(key);
+  if (existing && !existing.isDisposed?.()) {
+    try {
+      existing.webview.setHtml(await buildLiveHtml());
+      webviewWorkbenchService.revealWebview(existing, -2 /* SIDE_GROUP */, true);
+      return true;
+    } catch {
+      ocLiveCanvasEditors.delete(key);
+    }
+  }
+
+  const wvInput = webviewWorkbenchService.openWebview(
+    {
+      providedViewType: "opencode.liveCanvas",
+      title: "实时预览 · " + name,
+      options: { enableFindWidget: true, retainContextWhenHidden: true },
+      contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dir, ocFpPdfjsDir()] },
+      extension: void 0
+    },
+    "opencode.liveCanvas",
+    "实时预览 · " + name,
+    void 0,
+    { group: -2 /* SIDE_GROUP */, preserveFocus: true }
+  );
+  ocLiveCanvasEditors.set(key, wvInput);
+  try { wvInput.webview.setHtml(await buildLiveHtml()); } catch {}
+
+  let reloadTimer = null;
+  const sub = fileService.onDidFilesChange((e) => {
+    if (!e.affects(dir)) return;
+    if (reloadTimer) clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(async () => {
+      reloadTimer = null;
+      if (ocLiveCanvasEditors.get(key) !== wvInput) return;
+      try { wvInput.webview.setHtml(await buildLiveHtml()); } catch {}
+    }, 150);
+  });
+  wvInput.onWillDispose?.(() => {
+    if (reloadTimer) clearTimeout(reloadTimer);
+    sub.dispose();
+    if (ocLiveCanvasEditors.get(key) === wvInput) ocLiveCanvasEditors.delete(key);
+  });
+  return true;
+}
+
 CommandsRegistry.registerCommand(OC_FP_ID, (accessor, arg, listArg) => ocShowFilePreview(accessor, arg, listArg));
+CommandsRegistry.registerCommand("opencode.openLivePreviewBeside", (accessor, arg) => ocOpenLivePreviewBeside(accessor, arg));
 CommandsRegistry.registerCommand("opencode.closeFilePreview", () => ocFpClose());
 
 var ocFpInsta = null;

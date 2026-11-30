@@ -1139,9 +1139,12 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const badgeKind = ocArtBadgeKind(ext);
     const sizeLabel = ocFormatArtifactSize(item.size);
 
+    const isOffice = ext === "xlsx" || ext === "docx" || ext === "pptx";
     const openInEditorOrOs = () => {
-      if (!isImage && !isText && ext !== "pdf") {
+      if (!isImage && !isText && ext !== "pdf" && !isOffice) {
         void this.commandService.executeCommand("revealFileInOS", item.uri);
+      } else if (isOffice && ocPreviewFile(item.uri, this._artifacts.map((a) => a.uri))) {
+        return;
       } else {
         void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: false } });
       }

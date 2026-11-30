@@ -1470,3 +1470,10 @@ html.oc-noperm-ide-settings #sb-tabai-item { display: none !important; }
 .oc-wr-qcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid rgba(128,128,128,0.18); }
 .oc-wr-qcard-nav { display: flex; gap: 6px; }
 .oc-wr-qcard-foot .monaco-button { padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+
+/* VS Code minimalist vector file bars & mobile responsive touch targets */
+@media (max-width: 640px) {
+  .oc-turn-files .oc-chat-artifact.oc-vsc-file { min-width: 100% !important; max-width: 100% !important; }
+  .oc-vsc-file-actions { opacity: 0.85 !important; pointer-events: auto !important; }
+  .oc-art-frameless-media .oc-media-hover-top { opacity: 1 !important; transform: none !important; }
+}
