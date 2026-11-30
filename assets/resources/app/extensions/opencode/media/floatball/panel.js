@@ -39,8 +39,8 @@
   }
 
   // ---------- 提示 ----------
-  let toastT = 0;
-  function toast(msg, err) { const t = $("toast"); t.textContent = msg; t.className = err ? "err" : ""; clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), err ? 5200 : 2600); }
+  function __ocArenaToast(el,msg,forceErr){if(!el)return;const s=String(msg??"").trim();if(!s){clearTimeout(el.__atT);el.classList.remove("show","is-wrap");el.replaceChildren();el.hidden=true;el.classList.add("hidden");return;}const neg=/(?:无|零|没有|未发现|0\s*个?)\s*(?:错误|异常|失败|告警|警告)|\b(?:no|zero|0|without)\s+(?:errors?|failures?|exceptions?|warnings?)\b/gi;const cl=s.replace(neg," ");let k="info";if(forceErr)k="error";else if(!/成功|失败|已完成|错误|超时|出错|无法|未能|已取消|已停止|已结束|已保存|已复制|已删除|已恢复/.test(cl)&&(/^(?:正在|等待|请稍候|稍候|准备)/.test(s)||/加载中|下载中|处理中|登录中|验证中|同步中|扫描中|测试中|重试中|限流中|请稍候/.test(s)||/(?:\.\.\.|…)$/.test(s)))k="spinner";else if(/失败|错误|无法|不能|异常|出错|超时|被拒|无效|损坏|\b(?:failed|failure|error|exception|invalid|denied|timeout)\b/i.test(cl))k="error";else if(/成功|已完成|完成|已保存|已复制|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|已添加|已移除|已启用|已禁用|已开启|已关闭|已恢复|已发送|已清理|\b(?:saved|copied|completed|succeeded|updated|created|deleted|done)\b/i.test(s))k="success";else if(/注意|警告|限流|受限|跳过|未找到|未配置|缺少|先填|\b(?:warning|warn|skipped|deprecated|missing)\b/i.test(cl))k="warning";const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 16 16");const mk=(t,a)=>{const n=document.createElementNS(ns,t);for(const[x,y]of Object.entries(a))n.setAttribute(x,String(y));svg.appendChild(n);};if(k==="spinner"){svg.classList.add("is-spin");mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#40424a","stroke-width":2});mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#60aaff","stroke-width":2,"stroke-linecap":"round","stroke-dasharray":"10.2 40.84"});}else{mk("circle",{cx:8,cy:8,r:8,fill:k==="success"?"#54d686":k==="error"?"#ff636e":k==="warning"?"#ffbe3c":"#60aaff"});if(k==="success")mk("path",{d:"M4.5 8.3L7 10.85L11.65 5.45",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round","stroke-linejoin":"round"});else if(k==="error")mk("path",{d:"M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});else if(k==="warning"){mk("path",{d:"M8 4.35L8 8.75",fill:"none",stroke:"#242529","stroke-width":1.9,"stroke-linecap":"round"});mk("circle",{cx:8,cy:11.55,r:1.08,fill:"#242529"});}else{mk("circle",{cx:8,cy:4.65,r:1.08,fill:"#242529"});mk("path",{d:"M8 7.45L8 11.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});}}const ic=document.createElement("span");ic.className="oc-at-ic";ic.setAttribute("aria-hidden","true");ic.appendChild(svg);const tx=document.createElement("span");tx.className="oc-at-tx";tx.textContent=s;el.replaceChildren(ic,tx);el.classList.add("oc-at-pill");el.classList.remove("hidden","error","err","tc-out","is-wrap");el.hidden=false;void el.offsetWidth;el.classList.add("show");requestAnimationFrame(()=>{const ov=tx.scrollWidth>tx.clientWidth+1;tx.classList.toggle("is-faded",ov);el.classList.toggle("is-wrap",tx.scrollWidth>Math.min(780,window.innerWidth-76));});const life=k==="error"?6500:k==="warning"?5500:k==="spinner"?8000:3800;const hide=()=>{clearTimeout(el.__atT);el.classList.remove("show");el.__atT=setTimeout(()=>{if(!el.classList.contains("show")){el.replaceChildren();el.hidden=true;el.classList.add("hidden");}},180);};const arm=(ms)=>{clearTimeout(el.__atT);el.__atRem=ms;el.__atAt=Date.now();el.__atT=setTimeout(()=>{if(!el.__atHov)hide();},ms);};if(!el.__atBound){el.__atBound=true;el.addEventListener("mouseenter",()=>{el.__atHov=true;if(el.__atT){el.__atRem=Math.max(1200,(el.__atRem||1200)-(Date.now()-(el.__atAt||Date.now())));clearTimeout(el.__atT);}});el.addEventListener("mouseleave",()=>{el.__atHov=false;if(el.classList.contains("show"))arm(1200);});el.addEventListener("click",hide);}if(!el.__atHov)arm(life);}
+  function toast(msg, err) { __ocArenaToast($("toast"), msg, !!err); }
   function banner(kind, html, actions) {
     const b = $("banner");
     if (!kind) { b.className = "hidden"; b.innerHTML = ""; return; }
@@ -116,7 +116,7 @@
   }
 
   // ---------- 渲染对话 ----------
-  const fmtTime = (t) => { if (!t) return ""; const d = new Date(t), n = new Date(); const z = (x) => String(x).padStart(2, "0"); const hms = `${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; return d.toDateString() === n.toDateString() ? hms : `${d.getMonth() + 1}/${d.getDate()} ${hms}`; };
+  const fmtTime = (t) => { if (!t) return ""; const d = new Date(t), n = new Date(); const z = (x) => String(x).padStart(2, "0"); return d.toDateString() === n.toDateString() ? `${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}` : `${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
   const modelName = (id) => { const m = (S.st?.models || []).find((x) => x.identifier === id || x.id === id || `${x.vendor}/${x.id}` === id); return m ? m.name : (id ? String(id).split("/").pop() : ""); };
   function partHtml(p) {
     if (p.type === "md") return md(p.text);
@@ -718,13 +718,22 @@
       const header = { el: h, label, count: gm.length, countEl: c, rows: [], hidden: false }; headers.push(header);
       for (const m of gm) {
         const selected = !!cur && m.identifier === cur.identifier;
-        const row = el("div", "oc-mp-row" + (selected ? " selected" : ""), `<span class="ci">${selected ? IC.check : ""}</span><span class="oc-mp-name"></span>`);
+        const isDuty = !!(m.duty || String(m.id || "").startsWith("oc-duty:"));
+        const dutyStatus = isDuty ? String(m.dutyStatus || (String(m.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
+        const dutyInUse = isDuty && (m.dutyInUse === true || dutyStatus.startsWith("使用中") || dutyStatus.startsWith("断线 · 使用中"));
+        const row = el("div", "oc-mp-row" + (selected ? " selected" : "") + (dutyInUse ? " oc-mp-in-use" : ""), `<span class="ci">${selected ? IC.check : ""}</span><span class="oc-mp-name"></span>`);
         row.querySelector(".oc-mp-name").textContent = m.name;
-        row.setAttribute("role", "option"); row.setAttribute("aria-selected", String(selected)); row.title = m.tooltip || m.name;
+        if (isDuty && dutyStatus) {
+          const cps = Array.from(dutyStatus);
+          const dutyEl = el("span", "oc-mp-duty");
+          dutyEl.textContent = cps.length > 26 ? cps.slice(0, 26).join("") + "..." : dutyStatus;
+          row.appendChild(dutyEl);
+        }
+        row.setAttribute("role", "option"); row.setAttribute("aria-selected", String(selected)); row.title = m.tooltip || (dutyStatus ? `${m.name} · ${dutyStatus}` : m.name);
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
         row.addEventListener("click", () => { closeModelPicker(); localStorage.setItem("ocfb.model", m.identifier); renderModel(); $("input").focus(); });
         row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
-        row._ocSearch = [m.name, m.id, m.identifier].filter(Boolean).join("\n").toLowerCase();
+        row._ocSearch = [m.name, m.id, m.identifier, dutyStatus].filter(Boolean).join("\n").toLowerCase();
         list.appendChild(row); rows.push(row); header.rows.push(row);
         if (selected) selectedRow = row;
       }

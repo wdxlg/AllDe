@@ -116,7 +116,7 @@
   }
 
   // ---------- 渲染对话 ----------
-  const fmtTime = (t) => { if (!t) return ""; const d = new Date(t), n = new Date(); const z = (x) => String(x).padStart(2, "0"); return d.toDateString() === n.toDateString() ? `${z(d.getHours())}:${z(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+  const fmtTime = (t) => { if (!t) return ""; const d = new Date(t), n = new Date(); const z = (x) => String(x).padStart(2, "0"); return d.toDateString() === n.toDateString() ? `${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}` : `${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
   const modelName = (id) => { const m = (S.st?.models || []).find((x) => x.identifier === id || x.id === id || `${x.vendor}/${x.id}` === id); return m ? m.name : (id ? String(id).split("/").pop() : ""); };
   function partHtml(p) {
     if (p.type === "md") return md(p.text);
@@ -299,6 +299,10 @@
       S.st = st;
       renderModel();
       document.body.className = st.themeKind === 1 || st.themeKind === 4 ? "light" : "dark";
+      const tc = st.themeColors;
+      const s = document.body.style;
+      const map = [["--bg", tc?.page], ["--fg", tc?.fg], ["--muted", tc?.mu], ["--border", tc?.bd], ["--hover", tc?.hv], ["--input", tc?.inp], ["--input-border", tc?.inpBd], ["--btn", tc?.ac], ["--btn-fg", tc?.acFg], ["--focus", tc?.ac], ["--link", tc?.link], ["--menu", tc?.menu], ["--code-bg", tc?.code], ["--req-bg", tc?.req]];
+      for (const [k, v] of map) { if (typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v.trim())) s.setProperty(k, v.trim()); else s.removeProperty(k); }
     } catch (e) { if (!e.conn) banner("err", esc(e.message)); }
   }
 

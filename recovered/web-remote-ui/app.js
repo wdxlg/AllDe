@@ -145,11 +145,11 @@
     if (!ms) return "";
     const d = new Date(ms), now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
-    const hm = pad(d.getHours()) + ":" + pad(d.getMinutes());
-    if (d.toDateString() === now.toDateString()) return hm;
+    const hms = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+    if (d.toDateString() === now.toDateString()) return hms;
     const y = new Date(now); y.setDate(now.getDate() - 1);
-    if (d.toDateString() === y.toDateString()) return "昨天 " + hm;
-    return (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "/") + (d.getMonth() + 1) + "/" + d.getDate() + " " + hm;
+    if (d.toDateString() === y.toDateString()) return "昨天 " + hms;
+    return (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "/") + (d.getMonth() + 1) + "/" + d.getDate() + " " + hms;
   }
   const dur = (ms) => !ms ? "" : ms < 1000 ? ms + "ms" : ms < 60000 ? (ms / 1000).toFixed(1) + "s" : Math.floor(ms / 60000) + "m" + Math.round((ms % 60000) / 1000) + "s";
   const sizeText = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
@@ -2304,13 +2304,64 @@
     } else { const fd = el("div", "chat-footer-details hidden"); tb.appendChild(fd); }
     ft.appendChild(tb); return ft;
   }
-  // 电脑上 formatChatRequestTimestamp：超过一天用相对时间，否则时刻（zh-CN「3:50」）；完整时间用于翻转后的说明
-  const RESP_TIME_FMT = new Intl.DateTimeFormat("zh-CN", { hour: "numeric", minute: "2-digit" });
-  const RESP_FULL_FMT = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+  // 电脑上 formatChatRequestTimestamp：超过一天用相对时间，否则秒级时刻；完整时间用于翻转后的说明
+  const RESP_TIME_FMT = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  const RESP_FULL_FMT = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   function respTimestamp(ms) {
     if (!ms || !isFinite(ms)) return null;
     const d = new Date(ms), isRelative = Date.now() - ms > 864e5;
     return { text: isRelative ? relAgo(ms) : RESP_TIME_FMT.format(d), fullText: RESP_FULL_FMT.format(d), dateTime: d.toISOString(), isRelative };
+  }
+  const WR_BLOCK_TIME = new Map();
+  function wrCacheTs(k, fb) { let v = WR_BLOCK_TIME.get(k); if (!v) { v = fb > 0 ? fb : Date.now(); WR_BLOCK_TIME.set(k, v); } return v; }
+  function wrFmtSecondTs(ms) {
+    if (!ms || !isFinite(ms) || ms <= 0) return "";
+    const d = new Date(ms), now = new Date(), z = (n) => String(n).padStart(2, "0");
+    const hms = z(d.getHours()) + ":" + z(d.getMinutes()) + ":" + z(d.getSeconds());
+    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return hms;
+    return (d.getFullYear() !== now.getFullYear() ? d.getFullYear() + "-" : "") + z(d.getMonth() + 1) + "-" + z(d.getDate()) + " " + hms;
+  }
+  function wrInstallChatHoverTime() {
+    if (document.getElementById("oc-wr-hover-second-time-style")) return;
+    const st = document.createElement("style");
+    st.id = "oc-wr-hover-second-time-style";
+    st.textContent = ".oc-chat-hover-time-badge{position:fixed;pointer-events:none;z-index:10000;height:20px;line-height:18px;padding:0 6px;border-radius:4px;font-family:var(--mono,Consolas,monospace);font-variant-numeric:tabular-nums;font-size:11px;letter-spacing:.2px;white-space:nowrap;box-sizing:border-box;opacity:0;transition:opacity 85ms ease;background:color-mix(in srgb,var(--bg-elev,#252526) 94%,transparent);color:var(--fg-dim,#9da5b4);border:1px solid var(--border,rgba(128,128,128,.32));box-shadow:0 2px 8px rgba(0,0,0,.26)}.oc-chat-hover-time-badge.visible{opacity:1}.interactive-item-container .oc-chat-time-hovered{border-radius:3px;box-shadow:-2px 0 0 0 color-mix(in srgb,var(--accent,#007fd4) 55%,transparent)}";
+    document.head.appendChild(st);
+    const badge = el("div", "oc-chat-hover-time-badge");
+    document.body.appendChild(badge);
+    let curEl = null;
+    const EXCL = ".interactive-item-container,.interactive-response,.interactive-request,.value,.header,.chat-markdown-part,.rendered-markdown,.chat-thinking-box,.chat-thinking-collapsible,.oc-turn-files,.oc-chat-changes,.oc-chat-changes-list,.opencode-chat-card-tool,.opencode-chat-activity-body,details[open]";
+    const LEAF = "p,h1,h2,h3,h4,h5,h6,li,pre,table,blockquote,hr,.chat-codeblock,.chat-request-text,.chat-thinking-item,details.opencode-chat-activity > summary,.opencode-chat-activity-item,.oc-chat-changes-header,.oc-chat-changes-row,.chat-notification-widget";
+    const hide = () => { if (curEl) { curEl.classList.remove("oc-chat-time-hovered"); curEl = null; } badge.classList.remove("visible"); };
+    document.addEventListener("mousemove", (e) => {
+      if (e.buttons !== 0 || !e.target || typeof e.target.closest !== "function") return hide();
+      const row = e.target.closest(".interactive-item-container");
+      if (!row || e.target.matches?.(EXCL)) return hide();
+      let hit = e.target.closest("[data-oc-appeared-at]");
+      while (hit && row.contains(hit) && hit.matches?.(EXCL)) hit = hit.parentElement?.closest?.("[data-oc-appeared-at]") || null;
+      if (!hit || !row.contains(hit)) {
+        const lz = e.target.closest(LEAF);
+        if (lz && row.contains(lz) && !lz.matches?.(EXCL)) {
+          lz.dataset.ocAppearedAt = String(Number(row.dataset.ocRowTs) || Date.now());
+          hit = lz;
+        }
+      }
+      if (!hit || !row.contains(hit) || (!(hit.textContent || "").trim() && !hit.matches?.("hr,img"))) return hide();
+      const r = hit.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0 || e.clientX < r.left - 8 || e.clientX > r.right + 16 || e.clientY < r.top - 4 || e.clientY > r.bottom + 4) return hide();
+      const label = wrFmtSecondTs(Number(hit.dataset.ocAppearedAt));
+      if (!label) return hide();
+      if (badge.textContent !== label) badge.textContent = label;
+      if (curEl !== hit) { if (curEl) curEl.classList.remove("oc-chat-time-hovered"); curEl = hit; curEl.classList.add("oc-chat-time-hovered"); }
+      const bw = Math.max(58, badge.offsetWidth || 62), bh = 20, vw = window.innerWidth || 1280, vh = window.innerHeight || 800, rr = row.getBoundingClientRect();
+      const left = (r.right + bw + 10 <= vw && (r.right + bw + 4 <= rr.right + 4 || vw - rr.right >= bw + 8)) ? Math.round(r.right + 6) : (r.left >= bw + 10 && rr.left >= bw + 6) ? Math.round(r.left - bw - 6) : Math.round(Math.max(6, Math.min(vw - bw - 6, r.right - bw - 4)));
+      const rawTop = r.height <= 36 ? r.top + (r.height - bh) / 2 : r.height <= 88 ? r.top + 2 : Math.max(r.top + 2, Math.min(r.bottom - bh - 2, e.clientY - bh / 2));
+      badge.style.left = left + "px"; badge.style.top = Math.round(Math.max(4, Math.min(vh - bh - 4, rawTop))) + "px";
+      badge.classList.add("visible");
+    }, { passive: true });
+    document.addEventListener("scroll", hide, { capture: true, passive: true });
+    document.addEventListener("mousedown", hide, { capture: true, passive: true });
+    document.addEventListener("mouseleave", hide, { passive: true });
   }
   function relAgo(ms) {
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -2527,13 +2578,15 @@
       fastOnly = false;
       const fresh = prevCache && !old;
       let tail = null, clockLabel = null;
+      wrInstallChatHoverTime();
       const [rq, rqc] = chatRow("request");
       const req = el("div", "interactive-item-container interactive-request");
+      req.dataset.ocRowTs = String(t.time || Date.now());
       req.appendChild(itemHeader(false));
       if (ctl && ckIdx < 0) req.appendChild(checkpointBar(t, ti === 0));
       const rv = el("div", "value");
       const userLong = t.user.length > 900 || t.user.split("\n").length > 14;
-      const bubble = el("div", "chat-markdown-part rendered-markdown"); const ptxt = el("p", "chat-request-text"); ptxt.textContent = t.user; bubble.appendChild(ptxt);
+      const bubble = el("div", "chat-markdown-part rendered-markdown"); const ptxt = el("p", "chat-request-text"); ptxt.textContent = t.user; ptxt.dataset.ocAppearedAt = String(t.time || Date.now()); bubble.appendChild(ptxt);
       rv.appendChild(clampable(bubble, "u:" + t.id, userLong));
       req.appendChild(rv);
       const tsc = el("div", "chat-request-timestamp-container"); const ts = el("span", "chat-request-timestamp", timeText(t.time)); ts.tabIndex = 0; tsc.appendChild(ts); req.appendChild(tsc);
@@ -2543,14 +2596,17 @@
       const [rs, rsc] = chatRow("response");
       const loading = t.state === "pending";
       const resp = el("div", "interactive-item-container interactive-response" + (ti === lastTi ? " chat-most-recent-response" : "") + (loading ? " chat-response-loading" : ""));
+      const respBaseTs = t.time || Date.now();
+      resp.dataset.ocRowTs = String(respBaseTs);
       resp.appendChild(itemHeader(true));
       const value = el("div", "value");
       const edits = [], mdTexts = [];
       t.parts.forEach((p, pi) => {
         const id = ti + ":" + pi;
-        if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; value.appendChild(clampable(d, "m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
-        else if (p.type === "tool") value.appendChild(toolPart(p, id, open.has(id)));
-        else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; value.appendChild(box); }
+        const pTs = p.appearedAt || wrCacheTs(String(t.id || ti) + ":p:" + pi, loading ? Date.now() : respBaseTs);
+        if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; Array.from(d.children).forEach((ch, bi) => { ch.dataset.ocAppearedAt = String(wrCacheTs(String(t.id || ti) + ":p:" + pi + ":b:" + bi, loading && pi === t.parts.length - 1 ? Date.now() : pTs)); }); value.appendChild(clampable(d, "m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
+        else if (p.type === "tool") { const tp = toolPart(p, id, open.has(id)); const sm = tp.querySelector("summary"); if (sm) sm.dataset.ocAppearedAt = String(pTs); value.appendChild(tp); }
+        else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); const thItem = box.querySelector(".chat-thinking-item"); if (thItem) thItem.dataset.ocAppearedAt = String(pTs); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; value.appendChild(box); }
         else if (p.type === "edit") edits.push(p.text);
         else if (p.type === "confirm") value.appendChild(noteRow("warning", "确认：" + p.text));
         else if (p.type === "warning") value.appendChild(noteRow("warning", p.text));

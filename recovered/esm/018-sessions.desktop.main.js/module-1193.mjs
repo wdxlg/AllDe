@@ -651,7 +651,7 @@ var Response = class extends AbstractResponse {
         return;
       }
     }
-    this._responseParts.push({ kind: "textEditGroup", uri: uri4, edits: [edits], done, isExternalEdit });
+    this._responseParts.push({ kind: "textEditGroup", uri: uri4, edits: [edits], done, isExternalEdit, ocAppearedAt: Date.now() });
   }
   _mergeOrPushNotebookEditGroup(uri4, edits, done, isExternalEdit) {
     for (const candidate of this._responseParts) {
@@ -661,7 +661,7 @@ var Response = class extends AbstractResponse {
         return;
       }
     }
-    this._responseParts.push({ kind: "notebookEditGroup", uri: uri4, edits: [edits], done, isExternalEdit });
+    this._responseParts.push({ kind: "notebookEditGroup", uri: uri4, edits: [edits], done, isExternalEdit, ocAppearedAt: Date.now() });
   }
   _handleExternalToolInvocationUpdate(progress) {
     const existingInvocation = this._responseParts.findLast(
