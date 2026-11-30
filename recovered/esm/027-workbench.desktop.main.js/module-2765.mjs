@@ -1435,8 +1435,8 @@ var ChatViewPane = class extends ViewPane {
     sessionsTitle.title = "\u6536\u8d77/\u5c55\u5f00\u5bf9\u8bdd\u5217\u8868";
     this._register(addDisposableListener(sessionsTitle, EventType.CLICK, () => {
       if (this.sessionsViewerOrientation === 1 /* Stacked */ && this.ocIsChatOpen()) {
-        // OpenCode: 窄面板打开对话时，标题行就是「返回」：回到对话列表
-        void this.clear().then(() => this.focusSessions());
+        // OpenCode: 窄面板打开对话时，标题行就是「返回」：只在当前侧栏内回到对话列表
+        void this.ocBackToSessionsList();
         return;
       }
       this.sessionsControl?.scrollToTop();
@@ -2218,14 +2218,19 @@ var ChatViewPane = class extends ViewPane {
     append(back, $("span.oc-session-back-label")).textContent = "\u8fd4\u56de";
     const goBack = (e) => {
       EventHelper.stop(e, true);
-      this.ocFocusedSessionResource = void 0;
-      void this.clear().then(() => {
-        this.refreshSessionsControlVisibility();
-        this.focusSessions();
-      });
+      void this.ocBackToSessionsList();
     };
     this._register(addDisposableListener(back, EventType.CLICK, goBack));
     this._register(addDisposableListener(back, EventType.KEY_DOWN, (e) => { if (e.key === "Enter" || e.key === " ") goBack(e); }));
+  }
+  async ocBackToSessionsList() {
+    this.ocFocusedSessionResource = void 0;
+    this.ocSessionsCollapsed = false;
+    this._sessionsListSuppressionCount = 0;
+    await this.clear();
+    this.refreshSessionsControlVisibility();
+    this.relayout();
+    this.focusSessions();
   }
   ocSessionFocusActive() {
     const r = this.ocFocusedSessionResource;

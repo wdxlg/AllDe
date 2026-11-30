@@ -163,16 +163,41 @@ function registerNewChatActions() {
       await runNewChatAction(accessor, context2, executeCommandContext, AgentSessionProviders.Local);
     }
   });
-  MenuRegistry.appendMenuItem(MenuId.ChatViewSessionTitleNavigationToolbar, {
-    command: {
-      id: ACTION_ID_NEW_CHAT,
-      title: localize2(8710, "Go Back"),
-      icon: Codicon.arrowLeft
-    },
-    when: ChatContextKeys.agentSessionsViewerOrientation.notEqualsTo(2 /* SideBySide */),
-    // when sessions show side by side, no need for a back button
-    group: "navigation",
-    order: 1
+  registerAction2(class GoBackToChatSessionsListAction extends Action2 {
+    constructor() {
+      super({
+        id: "workbench.action.chat.goBackToSessions",
+        title: localize2(8710, "Go Back"),
+        category: CHAT_CATEGORY,
+        icon: Codicon.arrowLeft,
+        f1: false,
+        menu: [{
+          id: MenuId.ChatViewSessionTitleNavigationToolbar,
+          when: ChatContextKeys.agentSessionsViewerOrientation.notEqualsTo(2 /* SideBySide */),
+          group: "navigation",
+          order: 1
+        }]
+      });
+    }
+    async run(accessor, ...args2) {
+      const viewsService = accessor.get(IViewsService);
+      const chatWidgetService = accessor.get(IChatWidgetService);
+      const dialogService = accessor.get(IDialogService);
+      const arg0 = args2.at(0);
+      const targetRes = arg0 && typeof arg0 === "object" ? arg0.sessionResource : void 0;
+      const panelWidget = (targetRes ? chatWidgetService.getWidgetsByLocations("panel" /* Chat */).find((w) => w.viewContext && "viewId" in w.viewContext && isEqual2(w.viewModel?.sessionResource, targetRes)) : void 0) ?? chatWidgetService.getWidgetsByLocations("panel" /* Chat */).find((w) => w.viewContext && "viewId" in w.viewContext);
+      const viewId = panelWidget?.viewContext && "viewId" in panelWidget.viewContext ? panelWidget.viewContext.viewId : ChatViewId;
+      const view = viewsService.getViewWithId(viewId) ?? await viewsService.openView(viewId, false);
+      if (!view) return;
+      const model = view.widget?.viewModel?.model;
+      if (model && !await handleCurrentEditingSession(model, void 0, dialogService)) return;
+      if (typeof view.ocBackToSessionsList === "function") {
+        await view.ocBackToSessionsList();
+      } else {
+        await view.clear();
+        view.focusSessions?.();
+      }
+    }
   });
   MenuRegistry.appendMenuItem(MenuId.ChatTitleBarMenu, {
     command: {

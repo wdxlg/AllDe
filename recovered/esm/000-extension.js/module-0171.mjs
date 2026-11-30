@@ -3133,7 +3133,18 @@ function ocDutyPrompt(name, messages, tools) {
     const removed = [...st.tools.keys()].filter((n) => !toolSig.has(n));
     if (changed.length) { const tp = toolsPart(changed, "工具有新增或变化").trim(); if (tp) parts.push(tp); }
     if (removed.length) parts.push("[这些工具现在不能用了] " + removed.join(", "));
-    for (const x of fresh) parts.push(fmt(x));
+    const fmtDeltaItem = (x) => {
+      if (x.role !== "user" || !x.t.includes("<runtime_context>")) return fmt(x);
+      const rcIdx = x.t.lastIndexOf("<runtime_context>");
+      const rcEnd = x.t.indexOf("</runtime_context>", rcIdx);
+      if (rcIdx < 0 || rcEnd < rcIdx) return fmt(x);
+      const userBody = x.t.slice(0, rcIdx).trimEnd();
+      const rcBlock = x.t.slice(rcIdx, rcEnd + "</runtime_context>".length);
+      const rcLines = rcBlock.split("\n").filter((l) => !(l.trim().length >= 20 && seen.lines.has(lineKey(l))));
+      const innerChanged = rcLines.filter((l) => { const t = l.trim(); return t && t !== "<runtime_context>" && t !== "</runtime_context>"; });
+      return "[" + (who[x.role] || x.role) + "]\n" + (innerChanged.length ? userBody + "\n\n<runtime_context（仅列变化项）>\n" + innerChanged.join("\n") + "\n</runtime_context>" : userBody).slice(0, 100000);
+    };
+    for (const x of fresh) parts.push(fmtDeltaItem(x));
     text = "（接着上次的对话，只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + (parts.join("\n\n") || "（没有新内容，接着做。）");
   }
   const commit = () => {

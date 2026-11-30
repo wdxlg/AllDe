@@ -4,7 +4,7 @@
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { CHAT_CATEGORY } from "./module-1476.mjs";
 import { isChatViewTitleActionContext } from "./module-2055.mjs";
-import { IChatWidgetService } from "./module-0981.mjs";
+import { IChatWidgetService, isIChatViewViewContext } from "./module-0981.mjs";
 import { CHAT_EDITING_MULTI_DIFF_SOURCE_RESOLVER_SCHEME, IChatEditingService, applyingChatEditsFailedContextKey, chatEditingResourceContextKey, chatEditingWidgetFileStateContextKey, decidedChatEditingResourceContextKey, hasAppliedChatEditsContextKey, hasUndecidedChatEditingResourceContextKey } from "./module-1081.mjs";
 import { URI } from "./module-0032.mjs";
 import { localize, localize2 } from "./module-0001.mjs";
@@ -51,7 +51,7 @@ function getEditingSessionContext(accessor, args2) {
   const context2 = isChatViewTitleActionContext(arg0) ? arg0 : void 0;
   const chatWidgetService = accessor.get(IChatWidgetService);
   const chatEditingService = accessor.get(IChatEditingService);
-  let chatWidget = context2 ? chatWidgetService.getWidgetBySessionResource(context2.sessionResource) : void 0;
+  let chatWidget = context2 ? (chatWidgetService.getWidgetsByLocations("panel" /* Chat */).find((w) => isIChatViewViewContext(w.viewContext) && w.viewModel?.sessionResource?.toString() === context2.sessionResource.toString()) ?? chatWidgetService.getWidgetsByLocations("panel" /* Chat */).find((w) => isIChatViewViewContext(w.viewContext)) ?? chatWidgetService.getWidgetBySessionResource(context2.sessionResource)) : void 0;
   if (!chatWidget) {
     chatWidget = chatWidgetService.lastFocusedWidget ?? chatWidgetService.getWidgetsByLocations("panel" /* Chat */).find((w) => w.supportsChangingModes);
   }

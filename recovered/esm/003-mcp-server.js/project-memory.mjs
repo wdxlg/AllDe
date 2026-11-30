@@ -1051,7 +1051,7 @@ export function brief(memoryDir, maxLines = 230, options = {}) {
   const gap = detectHandoffGap(resolved);
   const observation = observeMemory(resolved, gap);
   const obsLines = [
-    `- ${shortIso(observation.observed_at)} 读取：STATE ${observation.state_readable ? `rev ${observation.memory_revision}` : '无法可靠读取（请检查原文件）'} · HANDOFF 文件时间 ${shortIso(observation.handoff_modified_at)} · 其后 ${observation.later_record_count} 条记录（只观察记忆文件，未核验 Git/源码/测试；未提示过期不等于最新）`
+    `- STATE ${observation.state_readable ? `rev ${observation.memory_revision}` : '无法可靠读取（请检查原文件）'} · HANDOFF 文件时间 ${shortIso(observation.handoff_modified_at)} · 其后 ${observation.later_record_count} 条记录（只观察记忆文件，未核验 Git/源码/测试；未提示过期不等于最新）`
   ];
   if (gap.stale) {
     obsLines.push(`- ⚠ 交接单可能过期：HANDOFF.md 之后已有 ${gap.postEntries.length} 条新记录（距上次更新 ${gap.ageMinutes} 分钟），见「断层补充」并适时调用 bridge_memory_handoff。`);

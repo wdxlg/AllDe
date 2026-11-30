@@ -1809,14 +1809,23 @@ var BridgeToolDispatcher = class {
     const completed = todos.filter((todo) => todo.status === "completed").length;
     const current = todos.find((todo) => todo.status === "in_progress");
     this.deps.log(`[bridge-todos] ${completed}/${todos.length} completed via ${sourceTool} \xB7 state: ${task?.state ?? "cleared"}`);
+    const seenCards = this.__ocSeenTodoCards || (this.__ocSeenTodoCards = new Set());
+    if (seenCards.size > 4000) seenCards.clear();
+    const cardKey = String(taskOwnerId || "") + "|" + (task?.id || "");
+    const firstForCard = Boolean(task && !seenCards.has(cardKey));
+    if (task) seenCards.add(cardKey);
+    const rulesChangedWarn = ackState && !ackState.acknowledged ? "（注意：规则哈希已变更，请先重新调用 start 确认最新规则。）" : "";
+    const briefTodoText = task
+      ? (firstForCard
+        ? `\u5DF2\u901A\u8FC7 ${sourceTool} \u66F4\u65B0 OpenCode \u4EFB\u52A1\u5361\uFF1A\u5DF2\u5B8C\u6210 ${completed}/${todos.length} \u6B65${current ? `\uFF1B\u5F53\u524D\u6B65\u9AA4 ${current.id}\uFF1A${current.title}` : ""}\u3002\u4EFB\u52A1\u7F16\u53F7\uFF1A${task.id}\uFF1B\u4FEE\u8BA2\u53F7\uFF1A${task.revision}\u3002\u4E0B\u6B21\u66F4\u65B0\u8BF7\u5E26 task_id \u4E0E expected_revision\uFF1B\u65B0\u4EFB\u52A1\u4F7F\u7528 new_task=true\u3002\u6700\u7EC8\u56DE\u590D\u524D\u987B\u63D0\u4EA4\u5E76\u786E\u8BA4\u7EC8\u6001\u4EFB\u52A1\u5361\uFF1B\u7A7A\u95F2\u4E0D\u7B49\u4E8E\u5B8C\u6210\u3002`
+        : `\u5DF2\u66F4\u65B0\u4EFB\u52A1\u5361 ${task.id}\uFF08rev=${task.revision}\uFF0C\u8FDB\u5EA6 ${completed}/${todos.length}${current ? `\uFF0C\u5F53\u524D ${current.id}\uFF1A${current.title}` : ""}\uFF0C\u72B6\u6001\uFF1A${task.state}\uFF09\u3002${rulesChangedWarn}`)
+      : "\u5DF2\u6E05\u7A7A OpenCode \u4EFB\u52A1\u5361\u3002";
     const result = {
       structuredContent: sourceTool === UPDATE_PLAN_TOOL.name ? { plan: todos.map(({ title, status }) => ({ step: title, status })), ...taskContract } : { todos: todos.map((todo) => ({ ...todo })), ...taskContract },
-      content: [{ type: "text", text: task ? `\u5DF2\u901A\u8FC7 ${sourceTool} \u66F4\u65B0 OpenCode \u4EFB\u52A1\u5361\uFF1A\u5DF2\u5B8C\u6210 ${completed}/${todos.length} \u6B65${current ? `\uFF1B\u5F53\u524D\u6B65\u9AA4 ${current.id}\uFF1A${current.title}` : ""}\u3002\u4EFB\u52A1\u7F16\u53F7\uFF1A${task.id}\uFF1B\u4FEE\u8BA2\u53F7\uFF1A${task.revision}\u3002\u4E0B\u6B21\u66F4\u65B0\u8BF7\u5E26 task_id \u4E0E expected_revision\uFF1B\u65B0\u4EFB\u52A1\u4F7F\u7528 new_task=true\u3002\u6700\u7EC8\u56DE\u590D\u524D\u987B\u63D0\u4EA4\u5E76\u786E\u8BA4\u7EC8\u6001\u4EFB\u52A1\u5361\uFF1B\u7A7A\u95F2\u4E0D\u7B49\u4E8E\u5B8C\u6210\u3002` : "\u5DF2\u6E05\u7A7A OpenCode \u4EFB\u52A1\u5361\u3002" }]
+      content: [{ type: "text", text: briefTodoText }]
     };
-    // task-card-multi-conv: lead with the task_id so stateless AIs keep it and attach it to every later call and to completion.
-    if (task && !String(taskOwnerId).startsWith("native-chat:")) result.content[0].text = cardAckPrefix(task.id) + result.content[0].text;
-    // Hand the fixed dialogue identity back so a reconnected or successor dialogue can keep using it.
-    if (overviewSessionIdAck) result.content[0].text += `对话标识 overview_session_id：${overviewSessionIdAck}。之后每次 set_todos（含断线重连、重新接入、接班后）都带上这个值；同一对话的新任务会自动替换旧任务卡的显示。`;
+    if (task && firstForCard && !String(taskOwnerId).startsWith("native-chat:")) result.content[0].text = cardAckPrefix(task.id) + result.content[0].text;
+    if (overviewSessionIdAck && firstForCard) result.content[0].text += `对话标识 overview_session_id：${overviewSessionIdAck}。之后每次 set_todos（含断线重连、重新接入、接班后）都带上这个值；同一对话的新任务会自动替换旧任务卡的显示。`;
     return result;
   }
   pushActivity(input) {

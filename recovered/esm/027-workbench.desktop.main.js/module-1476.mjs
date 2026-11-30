@@ -1607,7 +1607,8 @@ async function clearChatSessionPreservingType(accessor, widget, sessionType) {
   const resolvedSessionType = getDefaultNewChatSessionTypeAndReason(accessor, { explicitOverride: sessionType, currentSessionType });
   const newSessionType = resolvedSessionType.sessionType;
   if (isIChatViewViewContext(widget.viewContext)) {
-    const view = await viewsService.openView(ChatViewId);
+    const targetViewId = widget.viewContext.viewId || ChatViewId;
+    const view = viewsService.getViewWithId(targetViewId) ?? await viewsService.openView(targetViewId, false);
     if (newSessionType !== localChatSessionType) {
       await view.loadSession(URI.from({ scheme: newSessionType, path: `/untitled-${generateUuid()}` }), resolvedSessionType.selectionReason);
     } else {
