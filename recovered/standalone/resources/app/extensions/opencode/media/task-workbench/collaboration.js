@@ -118,7 +118,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     pop.append(el('div',rest.length?'加到画布（已在画布上的成员会再放一个节点）':'还没有成员','tc-addpop-head'));
     for(const m of rest){const b=el('button',null,'tc-addpop-item');b.type='button';b.setAttribute('role','menuitem');const t=el('span',null,'tc-addpop-text');t.append(el('span',m.name,'tc-addpop-name'),el('span',roleName(m.roleId)+' · '+shortModel(m)+(onCanvas(m.id)?` · 已有 ${nodeKeysOf(m.id).length} 个节点，再放一个`:''),'tc-addpop-sub'));b.append(avatar(m.id,true),t);b.onclick=()=>addToCanvas(m.id);pop.append(b);}
     const n=el('button','＋ 新建成员…','tc-addpop-new');n.type='button';n.onclick=()=>{closeAddPop();editMember(null,true);};pop.append(n);
-    pop.hidden=false;$('tc-canvas-add').setAttribute('aria-expanded','true');}
+    pop.hidden=false;$('tc-canvas-add')?.setAttribute('aria-expanded','true');}
 
   // ---------- 画布 ----------
   // collab-refresh: 状态每 3 秒推送一次（会话/子代理一变也会推），画布只在自己的数据变了才重建，元素、选择、平移缩放都不动

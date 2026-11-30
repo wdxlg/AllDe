@@ -2,7 +2,7 @@
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/browser/actions/listCommands.ts
 import { isActiveElement } from "./module-0075.mjs";
-import { IListService, RawWorkbenchListFocusContextKey, WorkbenchListFocusContextKey, WorkbenchListHasSelectionOrFocus, WorkbenchListScrollAtBottomContextKey, WorkbenchListScrollAtTopContextKey, WorkbenchListSelectionNavigation, WorkbenchListSupportsFind, WorkbenchListSupportsMultiSelectContextKey, WorkbenchTreeElementCanCollapse, WorkbenchTreeElementCanExpand, WorkbenchTreeElementHasChild, WorkbenchTreeElementHasParent, WorkbenchTreeFindOpen, WorkbenchTreeStickyScrollFocused, getSelectionKeyboardEvent } from "./module-0636.mjs";
+import { IListService, RawWorkbenchListFocusContextKey, WorkbenchListFocusContextKey, WorkbenchListHasSelectionOrFocus, WorkbenchListScrollAtBottomContextKey, WorkbenchListScrollAtTopContextKey, WorkbenchListSelectionNavigation, WorkbenchListSupportsFind, WorkbenchListSupportsMultiSelectContextKey, WorkbenchTreeElementCanCollapse, WorkbenchTreeElementCanExpand, WorkbenchTreeElementHasChild, WorkbenchTreeElementHasParent, WorkbenchTreeFindOpen, WorkbenchTreeStickyScrollFocused, getSelectionKeyboardEvent, WorkbenchListInteractiveElementFocused } from "./module-0636.mjs";
 import { equals, range } from "./module-0007.mjs";
 import { KeybindingsRegistry } from "./module-0091.mjs";
 import { List } from "./module-0460.mjs";
@@ -636,7 +636,7 @@ function getCustomHoverForElement(element) {
 KeybindingsRegistry.registerCommandAndKeybindingRule({
   id: "list.toggleExpand",
   weight: 200 /* WorkbenchContrib */,
-  when: WorkbenchListFocusContextKey,
+  when: ContextKeyExpr.and(WorkbenchListFocusContextKey, WorkbenchListInteractiveElementFocused.negate()),
   primary: 10 /* Space */,
   handler: (accessor) => {
     const focused = accessor.get(IListService).lastFocusedList;

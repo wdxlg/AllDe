@@ -8,6 +8,15 @@
   const fb = window.ocfb || null;
   const $ = (id) => document.getElementById(id);
   const IC = { add: "\uea60", folder: "\uea83", folderOpened: "\ueaf7", rootFolder: "\ueaf7", goToFile: "\uea94", files: "\ueaf0", selection: "\ueb85", terminal: "\uea85", symbol: "\ueb5b", symMethod: "\uea8c", check: "\ueab2", error: "\uea87", warning: "\uea6c", loading: "\ueb19", file: "\uea7b", media: "\ueaea", close: "\uea76", sparkle: "\uec4f", send: "\uec0f", stop: "\uead7", text: "\uea93", think: "\uec10", edit: "\uea73", chevron: "\ueab4" };
+  const VEC = {
+    chev: '<svg class="step-chev" viewBox="0 0 16 16"><path d="M6 4.5L9.5 8 6 11.5"/></svg>',
+    mark: '<svg viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="2.5"/><path d="M5.2 6.2L7.3 8L5.2 9.8"/><path d="M8.5 9.8H10.8"/></svg>',
+    send: '<svg viewBox="0 0 16 16"><path d="M8 12.5v-9"/><path d="M4.3 7.2L8 3.5l3.7 3.7"/></svg>',
+    stop: '<svg viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="7" height="7" rx="1"/></svg>',
+    spin: '<svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" stroke-opacity=".24"/><path d="M13.5 8a5.5 5.5 0 0 0-5.5-5.5"/></svg>',
+    copy: '<svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.3"/><path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/></svg>',
+    ok: '<svg viewBox="0 0 16 16"><path d="M3.2 8.4l3.1 3.1 6.5-6.5"/></svg>'
+  };
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
   const S = {
     key: localStorage.getItem("ocfb.key") || "",
@@ -79,7 +88,7 @@
         i++;
         while (i < lines.length && !lines[i].trim().startsWith(f)) buf.push(lines[i++]);
         i++;
-        out.push(`<div class="code"><div class="code-h"><span>${esc(fence[2] || "")}</span><button data-copy="1">复制</button></div><pre><code>${esc(buf.join("\n"))}</code></pre></div>`);
+        out.push(`<div class="code"><div class="code-h"><span>${esc(fence[2] || "code")}</span><button type="button" data-copy="1">${VEC.copy}<span>复制</span></button></div><pre><code>${esc(buf.join("\n"))}</code></pre></div>`);
         continue;
       }
       if (!l.trim()) { i++; continue; }
@@ -120,7 +129,7 @@
   const modelName = (id) => { const m = (S.st?.models || []).find((x) => x.identifier === id || x.id === id || `${x.vendor}/${x.id}` === id); return m ? m.name : (id ? String(id).split("/").pop() : ""); };
   function partHtml(p) {
     if (p.type === "md") return md(p.text);
-    if (p.type === "thinking") return `<details class="think"><summary><span class="ci">${IC.think}</span>思考过程</summary><div class="tx">${esc(p.text)}</div></details>`;
+    if (p.type === "thinking") return `<details class="think"><summary>${VEC.chev}<span>思考过程</span></summary><div class="tx">${esc(p.text)}</div></details>`;
     if (p.type === "tool") return `<div class="tool" title="${esc(p.tool)}"><span class="ci ${p.failed ? "bad" : p.done ? "ok" : "spin"}">${p.failed ? IC.error : p.done ? IC.check : IC.loading}</span><span class="tt">${esc(p.title)}</span></div>`;
     if (p.type === "edit") return `<div class="tool"><span class="ci">${IC.edit}</span><span class="tt">已修改 ${esc(p.text)}</span></div>`;
     if (p.type === "warning") return `<div class="note warn"><span class="ci">${IC.warning}</span><div>${esc(p.text)}</div></div>`;
@@ -151,7 +160,7 @@
     req.appendChild(b);
     d.appendChild(req);
     const res = el("div", "res");
-    res.appendChild(el("div", "who", `<span class="ci">${IC.sparkle}</span>OpenCode${t.model ? ` <span class="m">· ${esc(modelName(t.model))}</span>` : ""}`));
+    res.appendChild(el("div", "who", `${VEC.mark}<span>OpenCode</span>${t.model ? ` <span class="m">· ${esc(modelName(t.model))}</span>` : ""}`));
     const body = el("div", "md");
     const parts = t.parts || [];
     // 和电脑上一样：思考 / 工具 / 进度这些步骤收进一个可展开的「N 个步骤」，正文照常显示
@@ -164,7 +173,7 @@
         const done = t.state !== "pending" || i < lastMd;
         const det = el("details", "steps");
         if (!done) det.open = true;
-        det.appendChild(el("summary", "", `<span class="ci"></span><span class="st"></span>`));
+        det.appendChild(el("summary", "", `${VEC.chev}<span class="st"></span>`));
         stepsBox = el("div", "in"); det.appendChild(stepsBox); body.appendChild(det);
         stepsBox._sum = det.querySelector(".st"); stepsBox._n = 0; stepsBox._done = done;
       }
@@ -259,7 +268,7 @@
     const b = e.target.closest("button[data-copy]");
     if (!b) return;
     const code = b.closest(".code")?.querySelector("code")?.textContent || "";
-    navigator.clipboard.writeText(code).then(() => { b.textContent = "已复制"; setTimeout(() => { b.textContent = "复制"; }, 1200); }, () => toast("复制失败", true));
+    navigator.clipboard.writeText(code).then(() => { b.innerHTML = VEC.ok + "<span>已复制</span>"; setTimeout(() => { b.innerHTML = VEC.copy + "<span>复制</span>"; }, 1200); }, () => toast("复制失败", true));
   });
 
   // ---------- 轮询 ----------
@@ -299,6 +308,24 @@
       S.st = st;
       renderModel();
       document.body.className = st.themeKind === 1 || st.themeKind === 4 ? "light" : "dark";
+      const qBox = $("quickPrompts");
+      if (qBox) {
+        const showQp = st.settings?.show?.quickPrompts !== false;
+        const qps = showQp && Array.isArray(st.settings?.quickPrompts) && st.settings.quickPrompts.length
+          ? st.settings.quickPrompts.slice(0, 4)
+          : (showQp ? [{ label: "解释当前代码", prompt: "请帮我解释当前打开文件的核心逻辑" }, { label: "排查报错", prompt: "请帮我排查当前工作区中的错误并给出修复建议" }] : []);
+        qBox.replaceChildren();
+        for (const qp of qps) {
+          const lb = String(qp?.label || qp?.title || qp || "").trim();
+          const pr = String(qp?.prompt || qp?.text || lb).trim();
+          if (!lb || !pr) continue;
+          const btn = el("button", "qp");
+          btn.type = "button";
+          btn.textContent = lb;
+          btn.onclick = () => { const t = $("input"); t.value = pr; autosize(); t.focus(); };
+          qBox.appendChild(btn);
+        }
+      }
       const tc = st.themeColors;
       const s = document.body.style;
       const map = [["--bg", tc?.page], ["--fg", tc?.fg], ["--muted", tc?.mu], ["--border", tc?.bd], ["--hover", tc?.hv], ["--input", tc?.inp], ["--input-border", tc?.inpBd], ["--btn", tc?.ac], ["--btn-fg", tc?.acFg], ["--focus", tc?.ac], ["--link", tc?.link], ["--menu", tc?.menu], ["--code-bg", tc?.code], ["--req-bg", tc?.req]];
@@ -768,7 +795,7 @@
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeModelPicker(); anchor.focus(); }
       else if (e.key === "ArrowDown") { e.preventDefault(); focusRow(focusIndex + 1, true); }
       else if (e.key === "ArrowUp") { e.preventDefault(); focusRow(focusIndex - 1, true); }
-      else if (e.key === "Enter" && focusIndex >= 0 && visibleRows[focusIndex]) { e.preventDefault(); visibleRows[focusIndex].click(); }
+      else if ((e.key === "Enter" || (e.key === " " && !search.value)) && focusIndex >= 0 && visibleRows[focusIndex]) { e.preventDefault(); visibleRows[focusIndex].click(); }
     });
     search.addEventListener("input", () => {
       applyFilter();
@@ -880,8 +907,8 @@
     const want = S.running ? "stop" : (can && !S.sending ? "ready" : "") + (S.sending ? "sending" : "");
     if (b.dataset.st === want) return;
     b.dataset.st = want;
-    if (S.running) { b.className = "send stop"; b.title = "停止"; b.innerHTML = `<span class="ci">${IC.stop}</span>`; }
-    else { b.className = "send" + (can && !S.sending ? " ready" : ""); b.title = "发送（Enter）"; b.innerHTML = `<span class="ci${S.sending ? " spin" : ""}">${S.sending ? IC.loading : IC.send}</span>`; }
+    if (S.running) { b.className = "send stop"; b.title = "停止"; b.innerHTML = VEC.stop; }
+    else { b.className = "send" + (can && !S.sending ? " ready" : ""); b.title = "发送（Enter）"; b.innerHTML = S.sending ? VEC.spin : VEC.send; }
   }
   async function send() {
     if (S.running) return stop();
@@ -933,6 +960,16 @@
   // ---------- 标题栏 / 历史 ----------
   $("bNew").onclick = () => newChat();
   $("bHide").onclick = () => collapse();
+  if ($("bMain")) {
+    $("bMain").onclick = async () => {
+      try {
+        if (S.key) await api("/fb/api/open", { key: S.key });
+        if (fb && fb.showMain) await fb.showMain();
+      } catch {
+        if (fb && fb.showMain) fb.showMain();
+      }
+    };
+  }
   const ago = (t) => { if (!t) return ""; const s = (Date.now() - t) / 1000; if (s < 60) return "刚刚"; if (s < 3600) return Math.floor(s / 60) + " 分钟前"; if (s < 86400) return Math.floor(s / 3600) + " 小时前"; return Math.floor(s / 86400) + " 天前"; };
   $("bHist").onclick = async (e) => {
     e.stopPropagation();
@@ -959,9 +996,20 @@
     collapse();
   });
 
-  // ---------- 展开 / 收起动画（球 ⇄ 面板，无闪烁预置帧） ----------
+  // ---------- 展开 / 收起动画（球 ⇄ 面板双向锚点形变，零闪烁帧同步） ----------
   const app = $("app");
   let collapsing = false;
+  function applyOriginVars(o) {
+    if (!o || typeof o !== "object") return;
+    if (typeof o.ox === "number") app.style.setProperty("--ox", o.ox + "px");
+    if (typeof o.oy === "number") app.style.setProperty("--oy", o.oy + "px");
+    if (typeof o.dx === "number") app.style.setProperty("--dx", o.dx + "px");
+    if (typeof o.dy === "number") app.style.setProperty("--dy", o.dy + "px");
+    if ("right" in o || "bottom" in o) {
+      const g = $("grip");
+      g.className = (o.right ? "l" : "r") + (o.bottom ? " t" : " b");
+    }
+  }
   function resetClosed() {
     collapsing = false;
     app.style.transition = "none";
@@ -969,36 +1017,37 @@
     void app.offsetWidth;
     app.style.transition = "";
   }
-  function collapse() {
+  function collapse(o) {
     if (collapsing) return;
     collapsing = true;
+    applyOriginVars(o);
     $("hist").classList.add("hidden");
-    closeCtxm(); closeCx();
+    closeModelPicker(); closeCtxm(); closeCx();
     if (V.rec) { try { V.rec.stop(); } catch {} }
+    if (fb && fb.panelClosing) fb.panelClosing();
     app.classList.add("closed");
-    setTimeout(() => { collapsing = false; if (fb) fb.hidePanel(); }, 135);
+    setTimeout(() => { collapsing = false; if (fb) fb.hidePanel(); }, 185);
   }
   function expand(o, sendAck) {
     collapsing = false;
     app.style.transition = "none";
     app.classList.add("closed");
-    if (o) {
-      app.style.setProperty("--ox", o.ox + "px"); app.style.setProperty("--oy", o.oy + "px");
-      const g = $("grip"); g.className = (o.right ? "l" : "r") + (o.bottom ? " t" : " b");
-    }
+    applyOriginVars(o);
     void app.offsetWidth;
     app.style.transition = "";
-    if (sendAck && fb && fb.openStaged) fb.openStaged();
-    requestAnimationFrame(() => requestAnimationFrame(() => app.classList.remove("closed")));
+    requestAnimationFrame(() => {
+      if (sendAck && fb && fb.openStaged) fb.openStaged();
+      requestAnimationFrame(() => app.classList.remove("closed"));
+    });
     S.visible = true;
-    setTimeout(() => $("input").focus(), 40);
+    setTimeout(() => $("input").focus(), 45);
     poll(true); loadState();
   }
   if (fb) {
     fb.on("ocfb:prepare-open", (o) => expand(o, true));
     fb.on("ocfb:shown", (o) => expand(o, false));
     fb.on("ocfb:reset-closed", () => resetClosed());
-    fb.on("ocfb:collapse", () => collapse());
+    fb.on("ocfb:collapse", (o) => collapse(o));
   } else app.classList.remove("closed");
   // 调整大小：拖面板展开方向那一角的小三角
   (() => {

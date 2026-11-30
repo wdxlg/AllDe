@@ -706,7 +706,7 @@ var ModelPickerWidget = class extends Disposable {
       if (e.key === "Escape") { e.preventDefault(); close(); anchorElement.focus?.(); }
       else if (e.key === "ArrowDown") { e.preventDefault(); focusRow(focusIndex + 1, true); }
       else if (e.key === "ArrowUp") { e.preventDefault(); focusRow(focusIndex - 1, true); }
-      else if (e.key === "Enter" && focusIndex >= 0 && visibleRows[focusIndex]) { e.preventDefault(); visibleRows[focusIndex].click(); }
+      else if ((e.key === "Enter" || (e.key === " " && !search.value)) && focusIndex >= 0 && visibleRows[focusIndex]) { e.preventDefault(); visibleRows[focusIndex].click(); }
     });
     search.addEventListener("input", () => {
       applyFilter();

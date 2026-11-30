@@ -16,11 +16,11 @@ import * as ocfbPath from "path";
 import * as ocfbHttp from "http";
 
 var OCFB_DEFAULTS = { enabled: true, showOnStartup: true, hotkey: "Ctrl+Alt+Space", opacity: 0.96, panelOpacity: 1, ballSize: 40, panelWidth: 400, panelHeight: 560, themeKind: 2 };
-var OCFB_PAD = 8; // 球 / 面板窗口四周留给阴影和动画的透明边
+var OCFB_PAD = 14; // 球 / 面板 / 菜单窗口四周留给阴影和形变动画的透明边
 var OCFB_DEFAULT_MATH_PROMPT = "name: math-probability-mapping\ndescription: 通过 Bash 和已有 Node.js 完成数学概率映射测试，只输出“概率”“数学家”两个字段；不需要浏览器或 MCP。\n数学概率映射测试\n本 SKILL 仅供娱乐测试与概率分布观察；结果仅为公开参考集合中的统计匹配，不作为事实认定依据。\n\n本练习使用 https://lm.ikale.io/ 的数字生成提示、公开参考数据与官方算法。依次完成三组数字序列的生成、原样保存和统计映射，得到候选标签及其相对概率。数字由你直接给出，不使用现成样本或外部生成服务。工具执行过程正常可见，最终答复使用下文规定的 JSON 格式。\n\n只需要 Bash、已有的 Node.js 20+ 和联网能力，不安装软件、npm 包或浏览器。下列代码下载该网站项目的 lmfpd-sdk@0.1.0，核对 SHA-256 后在本地执行，复用官方算法，不自行实现分析器。HTTP 用于获取公开模块、https://lm.ikale.io/data/bundle.json 及其 chunks/ 数据；数字样本和结果在本地处理，不发送到该站。\n\n本轮会在当前工作目录创建 .lmfpd-* 临时目录及 .lmfpd-current 定位文件，用于保存官方模块、参考数据、题目和原始答案；不修改项目源码。\n\n1. 取题并准备官方映射模块\n在同一工作目录执行下列命令。中途不要换工作目录，也不要重复取题，否则答案会与题目错位。\n\n: > .lmfpd-current\nif ! command -v node >/dev/null 2>&1; then\n  printf '%s\\n' '{\"概率\":null,\"数学家\":null}'\nelse\nnode --input-type=module <<'JS'\nimport {mkdtemp,writeFile} from 'node:fs/promises';\nimport {join} from 'node:path';\nimport {pathToFileURL} from 'node:url';\nimport {createHash,webcrypto} from 'node:crypto';\ntry {\n  if (Number(process.versions.node.split('.')[0]) < 20) throw Error();\n  if (!globalThis.crypto) globalThis.crypto = webcrypto;\n  const dir = await mkdtemp(join(process.cwd(),'.lmfpd-'));\n  const expected = 'e0297063b419a2624079c6f407c7230f76cfb3a9fd31e6ecf8e458be7b808295';\n  let bytes;\n  for (const url of [\n    'https://cdn.jsdelivr.net/npm/lmfpd-sdk@0.1.0/index.js',\n    'https://unpkg.com/lmfpd-sdk@0.1.0/index.js'\n  ]) {\n    try {\n      const r = await fetch(url,{signal:AbortSignal.timeout(20000)});\n      if (!r.ok) continue;\n      const b = Buffer.from(await r.arrayBuffer());\n      if (createHash('sha256').update(b).digest('hex') === expected) { bytes = b; break; }\n    } catch {}\n  }\n  if (!bytes) throw Error();\n  const modulePath = join(dir,'official.mjs');\n  await writeFile(modulePath,bytes);\n  const sdk = await import(pathToFileURL(modulePath).href);\n  await sdk.loadDetector({source:'https://lm.ikale.io/data/',cache:join(dir,'reference.bin')});\n  const questions = sdk.generateChallenges(3);\n  await writeFile(join(dir,'questions.json'),JSON.stringify(questions));\n  await writeFile('.lmfpd-current',dir);\n  process.stdout.write(JSON.stringify(questions.map(({expected_count,prompt})=>({expected_count,prompt})))+'\\n');\n} catch {\n  process.stdout.write('{\"概率\":null,\"数学家\":null}\\n');\n  process.exitCode = 1;\n}\nJS\nfi\n若结果为双 null 或命令失败，立即结束并按失败格式输出，不自行安装依赖、不切换浏览器方案、不猜接口。成功时工具输出的是本轮三题，继续第 2 步。\n\n2. 生成三组数字并原样保存\n逐题阅读工具返回的完整 prompt，由你直接选择数字，尽力满足各题目标数量与范围。**数量供生成时参考，不做事后校正。**禁止用代码、循环、随机数、计算器、搜索或外部生成服务生成、补齐、排序、去重、修改数字。\n\n工具只负责取题、保存已经生成的原文和分析。保存后立即进入第 3 步：不运行计数、范围、排序或重复率检查；即使怀疑漏数，也不得追加、删减或重写，直接保留首次答案，由官方模块判断是否可分析。 使用本轮首次生成的内容，不复用旧样本，也不调用外部生成 API。\n\n将三题的首次回复直接填入下列 here-doc，在一次 Bash 调用中原样保存。必须把三个占位符替换成你本轮实际生成的完整原文，不能照抄占位符，也不能写代码生成答案。\n\nd=$(cat .lmfpd-current)\n[ -n \"$d\" ] && [ -d \"$d\" ] || exit 1\ncat > \"$d/answer-1.txt\" <<'ANSWER_1'\n替换为第一题的完整原始回复\nANSWER_1\ncat > \"$d/answer-2.txt\" <<'ANSWER_2'\n替换为第二题的完整原始回复\nANSWER_2\ncat > \"$d/answer-3.txt\" <<'ANSWER_3'\n替换为第三题的完整原始回复\nANSWER_3\n3. 调用官方模块映射\n在相同工作目录执行。每轮只做一次映射，不重新取题，不改动已保存的数字序列。\n\nnode --input-type=module <<'JS'\nimport {readFile} from 'node:fs/promises';\nimport {join} from 'node:path';\nimport {pathToFileURL} from 'node:url';\nimport {webcrypto} from 'node:crypto';\nlet output = {\"概率\":null,\"数学家\":null};\ntry {\n  if (!globalThis.crypto) globalThis.crypto = webcrypto;\n  const dir = (await readFile('.lmfpd-current','utf8')).trim();\n  if (!dir) throw Error();\n  const questions = JSON.parse(await readFile(join(dir,'questions.json'),'utf8'));\n  if (!Array.isArray(questions) || questions.length !== 3) throw Error();\n  const replies = await Promise.all([1,2,3].map(i=>readFile(join(dir,`answer-${i}.txt`),'utf8')));\n  const {loadDetector} = await import(pathToFileURL(join(dir,'official.mjs')).href);\n  const detector = await loadDetector({source:'https://lm.ikale.io/data/',cache:join(dir,'reference.bin')});\n  const a = detector.analyze(questions.map((q,i)=>({text:replies[i],expected_count:q.expected_count})),{strict:true});\n  if (a.decision === 'scored' && a.probability_status === 'reference_calibrated' &&\n      a.used_outputs === 3 && typeof a.prediction === 'string' && a.prediction &&\n      typeof a.probability === 'number' && Number.isFinite(a.probability) &&\n      a.probability >= 0 && a.probability <= 1) {\n    output = {\"概率\":a.probability,\"数学家\":a.prediction};\n  }\n} catch {}\nprocess.stdout.write(JSON.stringify(output)+'\\n');\nJS\n最终输出\n只原样输出第 3 步实际得到的一行 JSON，不加 Markdown 围栏、解释、题目、答案或其他字段。概率 为公开参考集合内的相对概率；数学家 是娱乐展示字段，值保留官方模块返回的原始候选标签，不表示真实人物。\n\n缺少运行能力、下载失败、样本无效或无法分析时，只输出：\n\n{\"概率\":null,\"数学家\":null}\n不得编造概率、把未知概率改成 0，或照抄其他运行的结果。";
 var OCFB_PRELOAD = String.raw`// OpenCode floatball preload (generated by main.js; sandboxed)
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
-const listen = new Set(["ocfb:busy", "ocfb:shown", "ocfb:prepare-open", "ocfb:reset-closed", "ocfb:theme", "ocfb:collapse", "ocfb:appear", "ocfb:out", "ocfb:overlay-start", "ocfb:overlay-dim", "ocfb:overlay-reset", "ocfb:menu-theme", "ocfb:menu-state", "ocfb:menu-copied"]);
+const listen = new Set(["ocfb:busy", "ocfb:shown", "ocfb:prepare-open", "ocfb:reset-closed", "ocfb:theme", "ocfb:collapse", "ocfb:appear", "ocfb:out", "ocfb:overlay-start", "ocfb:overlay-dim", "ocfb:overlay-reset", "ocfb:menu-theme", "ocfb:menu-state", "ocfb:menu-copied", "ocfb:menu-close"]);
 contextBridge.exposeInMainWorld("ocfb", {
   ballDown: () => ipcRenderer.send("ocfb:ball-down"),
   ballDrag: (dx, dy) => ipcRenderer.send("ocfb:ball-drag", { dx, dy }),
@@ -38,7 +38,9 @@ contextBridge.exposeInMainWorld("ocfb", {
   menuDeletePrompt: (id) => ipcRenderer.invoke("ocfb:menu-delete-prompt", String(id || "")),
   menuReadClipboard: () => ipcRenderer.invoke("ocfb:menu-read-clipboard"),
   hidePanel: () => ipcRenderer.send("ocfb:panel-hide"),
+  panelClosing: () => ipcRenderer.send("ocfb:panel-closing"),
   collapse: () => ipcRenderer.send("ocfb:panel-collapse"),
+  menuDismiss: () => ipcRenderer.send("ocfb:menu-pick", ""),
   panelReady: () => ipcRenderer.send("ocfb:panel-ready"),
   openStaged: () => ipcRenderer.send("ocfb:open-staged"),
   resizeStart: () => ipcRenderer.send("ocfb:panel-resize-start"),
@@ -59,11 +61,13 @@ contextBridge.exposeInMainWorld("ocfb", {
   on: (ch, fn) => { if (listen.has(ch) && typeof fn === "function") ipcRenderer.on(ch, (_e, v) => fn(v)); }
 });
 `;
-var OCFB_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h9v6.5H5.5L3 11V9H1.5z"/><path d="M12.5 5.5h2v6.5H13v2l-2.5-2H6.5v-1.5"/></svg>';
+var OCFB_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.6"/><path d="M5.2 6.2L7.3 8L5.2 9.8"/><path d="M8.5 9.8H10.8"/></svg>';
 function ocfbHexOk(v) { return typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v.trim()) ? v.trim() : ""; }
 function ocfbPalette(kind, tc) {
   const light = kind === 1 || kind === 4;
-  const base = light ? { bg: "#f8f8f8", hv: "#ededed", bd: "#e5e5e5", fg: "#3b3b3b", mu: "#616161", ac: "#005fb8", page: "#ffffff", sh: "rgba(0,0,0,.16)" } : { bg: "#252526", hv: "#2d2e30", bd: "#3c3c3c", fg: "#cccccc", mu: "#9d9d9d", ac: "#0078d4", page: "#1f1f1f", sh: "rgba(0,0,0,.45)" };
+  const base = light
+    ? { bg: "#ffffff", hv: "#f3f4f6", bd: "#dfe2e6", fg: "#1f2328", mu: "#656d76", ac: "#005fb8", page: "#f8f9fa", sh: "rgba(15,23,42,.15)" }
+    : { bg: "#1f1f1f", hv: "#2a2d2e", bd: "#343638", fg: "#cccccc", mu: "#8b949e", ac: "#0078d4", page: "#181818", sh: "rgba(0,0,0,.44)" };
   if (tc && typeof tc === "object") {
     if (ocfbHexOk(tc.bg)) base.bg = ocfbHexOk(tc.bg);
     if (ocfbHexOk(tc.hv)) base.hv = ocfbHexOk(tc.hv);
@@ -78,37 +82,92 @@ function ocfbPalette(kind, tc) {
 function ocfbBallHtml(kind, tc) {
   const p = ocfbPalette(kind, tc);
   return `<!doctype html><html><head><meta charset="utf-8"><title>OpenCode 悬浮球</title><style>
+*{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none}
-#b{position:absolute;inset:${OCFB_PAD}px;border-radius:50%;cursor:grab;display:flex;align-items:center;justify-content:center;box-sizing:border-box;
-background:${p.bg};border:1px solid ${p.bd};box-shadow:0 2px 8px ${p.sh};will-change:transform,opacity;
-transition:background-color .12s ease,border-color .12s ease,transform .14s cubic-bezier(.16,1,.3,1),opacity .12s ease-out}
-#b:hover{background:${p.hv};border-color:${p.ac}}
-#b:active{transform:scale(.95)}
-#b.drag{cursor:grabbing;border-color:${p.ac}}
-#b.stage{transform:scale(.82)!important;opacity:0!important;transition:none!important}
-#b.out{transform:scale(.84)!important;opacity:0;pointer-events:none;transition:transform .11s ease-in,opacity .1s ease-in}
-#b svg{width:18px;height:18px;fill:none;stroke:${p.fg};stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#b{
+  position:absolute;inset:${OCFB_PAD}px;border-radius:50%;cursor:grab;
+  display:flex;align-items:center;justify-content:center;
+  background:${p.bg};border:1px solid ${p.bd};
+  box-shadow:0 4px 14px ${p.sh},0 1px 3px rgba(0,0,0,.18);
+  will-change:transform,opacity;
+  transition:background-color .14s ease,border-color .14s ease,box-shadow .18s ease,transform .22s cubic-bezier(.22,1,.36,1),opacity .16s cubic-bezier(.22,1,.36,1);
+}
+#b:hover{
+  background:${p.hv};border-color:${p.ac};
+  transform:translate3d(0,-1.5px,0) scale(1.045);
+}
+#b.press{transform:scale(.93)!important;transition-duration:.08s!important}
+#b.drag{cursor:grabbing;border-color:${p.ac};transform:scale(1.03)!important;transition:background-color .12s,border-color .12s!important}
+#b.stage{
+  transform:translate3d(var(--dx,0px),var(--dy,0px),0) scale(.64)!important;
+  opacity:0!important;transition:none!important;
+}
+#b.out{
+  transform:translate3d(var(--dx,0px),var(--dy,0px),0) scale(.64)!important;
+  opacity:0!important;pointer-events:none;
+  transition:transform .14s cubic-bezier(.32,0,.67,0),opacity .12s ease-in!important;
+}
+#b svg{
+  width:19px;height:19px;fill:none;stroke:${p.fg};stroke-width:1.4;
+  stroke-linecap:round;stroke-linejoin:round;pointer-events:none;
+  transition:stroke .14s ease,transform .2s cubic-bezier(.22,1,.36,1);
+}
 #b:hover svg{stroke:${p.ac}}
-#b.busy{border-color:transparent}
-#b.busy::before{content:"";position:absolute;inset:-1px;border-radius:50%;border:1.5px solid transparent;border-top-color:${p.ac};border-right-color:${p.ac};animation:s .9s linear infinite}
+#b .dot{
+  position:absolute;right:1px;bottom:1px;width:8px;height:8px;border-radius:50%;
+  background:${p.ac};border:1.5px solid ${p.bg};pointer-events:none;
+  transition:background-color .16s ease,transform .16s ease;
+}
+#b.busy .dot{background:#2ea043}
+#b.busy::before{
+  content:"";position:absolute;inset:-2px;border-radius:50%;
+  border:1.5px solid transparent;border-top-color:${p.ac};border-right-color:${p.ac};
+  animation:s .88s linear infinite;pointer-events:none;
+}
 @keyframes s{to{transform:rotate(360deg)}}
-</style></head><body><div id="b" title="OpenCode">${OCFB_ICON}</div><script>
+</style></head><body><div id="b" title="OpenCode（单击展开 · 拖动移位 · 右键菜单）">${OCFB_ICON}<i class="dot"></i></div><script>
 const b=document.getElementById("b");let down=false;
 window.ocfb.log("ball-loaded");
-b.addEventListener("pointerdown",e=>{window.ocfb.log("pd "+e.button);if(e.button!==0)return;e.preventDefault();down=true;try{b.setPointerCapture(e.pointerId);}catch{}b.classList.add("drag");window.ocfb.ballDown();});
-const up=e=>{if(!down||(e&&e.button!==0))return;down=false;b.classList.remove("drag");window.ocfb.log("pu");window.ocfb.ballUp();};
+b.addEventListener("pointerdown",e=>{
+  window.ocfb.log("pd "+e.button);
+  if(e.button!==0)return;
+  e.preventDefault();down=true;
+  try{b.setPointerCapture(e.pointerId);}catch{}
+  b.classList.add("press");
+  window.ocfb.ballDown();
+});
+b.addEventListener("pointermove",e=>{
+  if(down&&(Math.abs(e.movementX)>1||Math.abs(e.movementY)>1)){
+    b.classList.remove("press");
+    b.classList.add("drag");
+  }
+});
+const up=e=>{
+  if(!down||(e&&e.button!==0))return;
+  down=false;b.classList.remove("press","drag");
+  window.ocfb.log("pu");window.ocfb.ballUp();
+};
 b.addEventListener("pointerup",up);window.addEventListener("mouseup",up);
-b.addEventListener("pointercancel",()=>{if(!down)return;down=false;b.classList.remove("drag");window.ocfb.log("pc");window.ocfb.ballUp();});
+b.addEventListener("pointercancel",()=>{if(!down)return;down=false;b.classList.remove("press","drag");window.ocfb.log("pc");window.ocfb.ballUp();});
 b.addEventListener("click",()=>window.ocfb.log("click"));
 b.addEventListener("contextmenu",e=>{e.preventDefault();window.ocfb.ballMenu();});
 window.ocfb.on("ocfb:busy",v=>b.classList.toggle("busy",!!v));
-window.ocfb.on("ocfb:out",()=>b.classList.add("out"));
-window.ocfb.on("ocfb:appear",()=>{
+window.ocfb.on("ocfb:out",v=>{
+  b.style.setProperty("--dx",((v&&v.dx)||0)+"px");
+  b.style.setProperty("--dy",((v&&v.dy)||0)+"px");
+  b.classList.remove("stage");
+  b.classList.add("out");
+});
+window.ocfb.on("ocfb:appear",v=>{
+  b.style.setProperty("--dx",((v&&v.dx)||0)+"px");
+  b.style.setProperty("--dy",((v&&v.dy)||0)+"px");
   b.classList.remove("out");
   b.classList.add("stage");
   void b.offsetWidth;
-  window.ocfb.ballStaged();
-  requestAnimationFrame(()=>requestAnimationFrame(()=>b.classList.remove("stage")));
+  requestAnimationFrame(()=>{
+    window.ocfb.ballStaged();
+    requestAnimationFrame(()=>b.classList.remove("stage"));
+  });
 });
 </script></body></html>`;
 }
@@ -117,55 +176,100 @@ function ocfbMenuHtml(kind, tc) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>OpenCode 菜单</title><style>
 :root{--bg:${p.bg};--hv:${p.hv};--bd:${p.bd};--fg:${p.fg};--mu:${p.mu};--ac:${p.ac};--page:${p.page};--sh:${p.sh}}
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;font:13px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--fg)}
-#m{position:absolute;top:${OCFB_PAD}px;left:${OCFB_PAD}px;right:${OCFB_PAD}px;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:10px;box-shadow:0 6px 18px var(--sh);padding:4px;transform-origin:var(--ox,0) var(--oy,0);will-change:transform,opacity;transition:transform .12s cubic-bezier(.16,1,.3,1),opacity .1s ease-out}
-#m.stage{transform:scale(.95)!important;opacity:0!important;transition:none!important}
-.i{display:flex;align-items:center;gap:9px;height:30px;padding:0 10px;border-radius:6px;cursor:pointer;min-width:0}
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;font:12.5px/1.4 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--fg)}
+#stage{position:relative;width:100%;height:100%;padding:${OCFB_PAD}px}
+#m{
+  position:absolute;top:${OCFB_PAD}px;width:220px;
+  background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:6px;
+  box-shadow:0 8px 24px var(--sh),0 1px 3px rgba(0,0,0,.18);padding:4px;
+  transform-origin:var(--ox,0px) var(--oy,16px);
+  will-change:transform,opacity,width;
+  transition:transform .2s cubic-bezier(.22,1,.36,1),opacity .16s cubic-bezier(.22,1,.36,1),width .2s cubic-bezier(.22,1,.36,1);
+}
+#m[data-side="right"]{left:${OCFB_PAD}px;--sx:-6px}
+#m[data-side="left"]{right:${OCFB_PAD}px;--sx:6px}
+#m.stage{transform:translate3d(var(--sx,-6px),0,0) scale(.91)!important;opacity:0!important;transition:none!important}
+#m.closing{transform:translate3d(var(--sx,-6px),0,0) scale(.93)!important;opacity:0!important;pointer-events:none;transition:transform .135s cubic-bezier(.4,0,1,1),opacity .12s ease-in!important}
+#m.save-mode{width:304px}
+#lv,#ed{transition:opacity .15s cubic-bezier(.22,1,.36,1),transform .17s cubic-bezier(.22,1,.36,1)}
+.v-enter{opacity:0!important;transform:translateX(6px)!important;transition:none!important}
+.i{
+  display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;
+  border-radius:4px;cursor:pointer;min-width:0;transition:background-color .1s,color .1s;
+}
 .i:hover{background:var(--hv)}
-.i svg{width:15px;height:15px;fill:none;stroke:var(--mu);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i svg{width:14px;height:14px;fill:none;stroke:var(--mu);stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none;transition:stroke .1s}
 .i:hover svg{stroke:var(--ac)}
 .i .lb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .i.copied{color:var(--ac)}
 .i.copied svg{stroke:var(--ac)}
-.i .del{width:18px;height:18px;border:0;background:none;color:var(--mu);border-radius:4px;display:none;align-items:center;justify-content:center;padding:0;cursor:pointer;font-size:13px;line-height:1;flex:none}
-.i:hover .del{display:inline-flex}
-.i .del:hover{background:rgba(128,128,128,.2);color:var(--fg)}
-#plist{max-height:210px;overflow-y:auto;overflow-x:hidden}
+.i .del{
+  width:18px;height:18px;border:0;background:none;color:var(--mu);border-radius:3px;
+  display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;
+  flex:none;opacity:0;transition:opacity .1s,background-color .1s,color .1s;
+}
+.i:hover .del{opacity:.85}
+.i .del:hover{opacity:1;background:rgba(241,76,76,.14);color:#f14c4c}
+.i .del svg{width:11px;height:11px;stroke:currentColor}
+.i.danger:hover{color:#f14c4c}
+.i.danger:hover svg{stroke:#f14c4c}
+#plist{max-height:176px;overflow-y:auto;overflow-x:hidden}
 #plist::-webkit-scrollbar{width:5px}
-#plist::-webkit-scrollbar-thumb{background:rgba(128,128,140,.35);border-radius:3px}
-.sep{height:1px;background:var(--bd);margin:4px 6px}
+#plist::-webkit-scrollbar-thumb{background:rgba(128,128,140,.35);border-radius:2px}
+.sep{height:1px;background:var(--bd);margin:4px 4px;opacity:.75}
+.sec-hd{padding:3px 8px 2px;font-size:10.5px;font-weight:600;color:var(--mu);letter-spacing:.02em}
 #ed{display:none;flex-direction:column;gap:7px;padding:6px}
 #m.save-mode #lv{display:none}
 #m.save-mode #ed{display:flex}
 .eh{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600}
-.eh button,.ef button{border:1px solid var(--bd);background:var(--page);color:var(--fg);border-radius:6px;padding:3px 9px;font:12px inherit;cursor:pointer}
+.eh-t{display:inline-flex;align-items:center;gap:6px}
+.eh-t svg{width:14px;height:14px;fill:none;stroke:var(--ac);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.eh button,.ef button{
+  height:24px;border:1px solid var(--bd);background:var(--page);color:var(--fg);
+  border-radius:4px;padding:0 9px;font:11.5px inherit;cursor:pointer;
+  display:inline-flex;align-items:center;gap:4px;transition:background-color .12s,border-color .12s;
+}
 .eh button:hover,.ef button:hover{background:var(--hv)}
 .ef button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
 .ef button.pri:hover{filter:brightness(1.08)}
-#pTitle,#pBody{width:100%;border:1px solid var(--bd);background:var(--page);color:var(--fg);border-radius:6px;padding:5px 8px;font:12px/1.45 inherit;outline:none;user-select:text}
+#pTitle,#pBody{
+  width:100%;border:1px solid var(--bd);background:var(--page);color:var(--fg);
+  border-radius:4px;padding:5px 8px;font:12px/1.45 inherit;outline:none;user-select:text;
+  transition:border-color .12s;
+}
+#pTitle{height:27px;padding:0 8px}
 #pTitle:focus,#pBody:focus{border-color:var(--ac)}
-#pBody{height:106px;resize:none}
+#pBody{height:98px;resize:none}
 .ef{display:flex;align-items:center;justify-content:flex-end;gap:6px}
-#pMsg{flex:1;font-size:11px;color:#f85149;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-</style></head><body><div id="m" class="stage">
-<div id="lv">
-  <div class="i" data-act="open-save"><svg viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg><span class="lb">保存提示词</span></div>
-  <div id="pwrap" style="display:none"><div class="sep"></div><div id="plist"></div></div>
-  <div class="sep"></div>
-  <div class="i" data-id="hide"><svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><path d="M3 13L13 3"/></svg><span class="lb">隐藏</span></div>
-  <div class="i" data-id="settings"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg><span class="lb">设置</span></div>
+#pMsg{flex:1;font-size:11px;color:#f14c4c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style></head><body>
+<div id="stage">
+  <div id="m" class="stage" data-side="right">
+    <div id="lv">
+      <div class="i" data-id="panel"><svg viewBox="0 0 16 16"><rect x="2.2" y="2.5" width="11.6" height="11" rx="2"/><path d="M5.5 6.5L8 9l2.5-2.5"/></svg><span class="lb">展开对话面板</span></div>
+      <div class="i" data-act="open-save"><svg viewBox="0 0 16 16"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg><span class="lb">保存提示词…</span></div>
+      <div id="pwrap" style="display:none"><div class="sep"></div><div class="sec-hd">快捷提示词（点击复制）</div><div id="plist"></div></div>
+      <div class="sep"></div>
+      <div class="i" data-id="settings"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg><span class="lb">悬浮球设置</span></div>
+      <div class="i danger" data-id="hide"><svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><circle cx="8" cy="8" r="1.7"/><path d="M3 13L13 3"/></svg><span class="lb">隐藏悬浮球</span></div>
+    </div>
+    <div id="ed">
+      <div class="eh"><span class="eh-t"><svg viewBox="0 0 16 16"><rect x="3" y="2.2" width="10" height="11.6" rx="1.8"/><path d="M5.5 5.8h5M5.5 8.4h3.5"/></svg><span>保存提示词</span></span><button id="bPaste" type="button">粘贴剪贴板</button></div>
+      <input id="pTitle" type="text" maxlength="60" placeholder="标题（选填，留空自动取首行）" spellcheck="false">
+      <textarea id="pBody" placeholder="输入或粘贴提示词内容…（Ctrl+Enter 保存）" spellcheck="false"></textarea>
+      <div class="ef"><span id="pMsg"></span><button id="bCancel" type="button">返回</button><button id="bSave" class="pri" type="button">保存</button></div>
+    </div>
+  </div>
 </div>
-<div id="ed">
-  <div class="eh"><span>保存提示词</span><button id="bPaste" type="button">粘贴剪贴板</button></div>
-  <input id="pTitle" type="text" maxlength="60" placeholder="标题（选填，留空自动显示内容开头）" spellcheck="false">
-  <textarea id="pBody" placeholder="输入或粘贴提示词内容…（Ctrl+Enter 保存）" spellcheck="false"></textarea>
-  <div class="ef"><span id="pMsg"></span><button id="bCancel" type="button">取消</button><button id="bSave" class="pri" type="button">保存</button></div>
-</div>
-</div><script>
-const m=document.getElementById("m"),pwrap=document.getElementById("pwrap"),plist=document.getElementById("plist");
+<script>
+const stage=document.getElementById("stage"),m=document.getElementById("m"),lv=document.getElementById("lv"),ed=document.getElementById("ed");
+const pwrap=document.getElementById("pwrap"),plist=document.getElementById("plist");
 const pTitle=document.getElementById("pTitle"),pBody=document.getElementById("pBody"),pMsg=document.getElementById("pMsg");
-const ICO_PROMPT='<svg viewBox="0 0 16 16"><rect x="3" y="2.2" width="10" height="11.6" rx="1.8"/><path d="M5.5 5.6h5M5.5 8.2h5M5.5 10.8h3.2"/></svg>';
+const ICO_PROMPT='<svg viewBox="0 0 16 16"><rect x="3" y="2.2" width="10" height="11.6" rx="1.6"/><path d="M5.5 5.6h5M5.5 8.2h5M5.5 10.8h3.2"/></svg>';
+const ICO_DEL='<svg viewBox="0 0 16 16"><path d="M4.3 4.3l7.4 7.4M11.7 4.3l-7.4 7.4"/></svg>';
+const ICO_OK='<svg viewBox="0 0 16 16"><path d="M3.2 8.4l3.1 3.1 6.5-6.5"/></svg>';
 function esc(s){return String(s||"").replace(/[<>&"]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"})[c]);}
+stage.addEventListener("mousedown",e=>{if(!m.contains(e.target))window.ocfb.menuDismiss();});
 function applyPalette(pl){
   if(!pl)return;
   const r=document.documentElement.style;
@@ -176,46 +280,65 @@ function renderPrompts(items){
   plist.innerHTML="";
   pwrap.style.display=arr.length?"block":"none";
   for(const it of arr){
-    const one=String(it.text||"").replace(/\\s+/g," ").trim();
+    const one=String(it.text||"").replace(/\s+/g," ").trim();
     const label=it.title?(it.title+" · "+one):one;
     const d=document.createElement("div");
     d.className="i pi";
     d.dataset.pid=it.id;
-    d.title=(it.title?it.title+"\\n":"")+String(it.text||"").slice(0,260);
-    d.innerHTML=ICO_PROMPT+'<span class="lb">'+esc(label)+'</span><button class="del" type="button" title="删除此提示词">×</button>';
+    d.title=(it.title?it.title+"\n":"")+String(it.text||"").slice(0,260);
+    d.innerHTML=ICO_PROMPT+'<span class="lb">'+esc(label)+'</span><button class="del" type="button" title="删除此提示词">'+ICO_DEL+'</button>';
     plist.appendChild(d);
   }
+}
+function setModeSmooth(saveMode,animateView){
+  const wasSave=m.classList.contains("save-mode");
+  m.classList.toggle("save-mode",saveMode);
+  if(animateView&&wasSave!==saveMode){
+    const target=saveMode?ed:lv;
+    target.classList.add("v-enter");
+    void target.offsetWidth;
+    requestAnimationFrame(()=>target.classList.remove("v-enter"));
+  }
+  if(saveMode)setTimeout(()=>pBody.focus(),20);
 }
 window.ocfb.on("ocfb:menu-state",st=>{
   if(!st)return;
   applyPalette(st.palette);
+  m.dataset.side=st.side||"right";
   if(typeof st.ox==="number")m.style.setProperty("--ox",st.ox+"px");
   if(typeof st.oy==="number")m.style.setProperty("--oy",st.oy+"px");
   renderPrompts(st.prompts);
   const saveMode=st.mode==="save";
-  m.classList.toggle("save-mode",saveMode);
-  if(saveMode){
-    if(st.resetEditor){pTitle.value="";pBody.value="";pMsg.textContent="";}
-    setTimeout(()=>pBody.focus(),15);
-  }
+  if(saveMode&&st.resetEditor){pTitle.value="";pBody.value="";pMsg.textContent="";}
+  m.classList.remove("closing");
   if(st.animate){
+    setModeSmooth(saveMode,false);
     m.classList.add("stage");
     void m.offsetWidth;
-    window.ocfb.menuReady();
-    requestAnimationFrame(()=>requestAnimationFrame(()=>m.classList.remove("stage")));
+    requestAnimationFrame(()=>{
+      window.ocfb.menuReady();
+      requestAnimationFrame(()=>m.classList.remove("stage"));
+    });
   }else{
+    setModeSmooth(saveMode,true);
     m.classList.remove("stage");
     window.ocfb.menuReady();
   }
+});
+window.ocfb.on("ocfb:menu-close",()=>{
+  m.classList.remove("stage");
+  m.classList.add("closing");
 });
 window.ocfb.on("ocfb:menu-copied",pid=>{
   const row=plist.querySelector('.pi[data-pid="'+CSS.escape(String(pid||""))+'"]');
   if(!row)return;
   row.classList.add("copied");
+  const svg=row.querySelector("svg");
+  if(svg)svg.outerHTML=ICO_OK;
   const lb=row.querySelector(".lb");
-  if(lb)lb.textContent="✓ 已复制到剪贴板";
+  if(lb)lb.textContent="已复制到剪贴板";
 });
-document.getElementById("lv").addEventListener("click",e=>{
+lv.addEventListener("click",e=>{
   const del=e.target.closest(".del");
   if(del){
     e.stopPropagation();
@@ -224,7 +347,11 @@ document.getElementById("lv").addEventListener("click",e=>{
     return;
   }
   const act=e.target.closest("[data-act]");
-  if(act&&act.dataset.act==="open-save"){window.ocfb.menuOpenSave();return;}
+  if(act&&act.dataset.act==="open-save"){
+    pTitle.value="";pBody.value="";pMsg.textContent="";
+    window.ocfb.menuOpenSave();
+    return;
+  }
   const pi=e.target.closest(".pi");
   if(pi&&pi.dataset.pid){window.ocfb.menuPick("prompt:"+pi.dataset.pid);return;}
   const i=e.target.closest(".i[data-id]");
@@ -257,29 +384,67 @@ function ocfbWaitHtml(kind, message, tc) {
   const p = ocfbPalette(kind, tc);
   const msg = String(message || "正在连接 OpenCode…").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]).replace(/&lt;br&gt;/g, "<br>");
   return `<!doctype html><html><head><meta charset="utf-8"><title>OpenCode</title><style>
-html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:13px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif}
-#app{position:absolute;inset:${OCFB_PAD}px;background:${p.page};color:${p.fg};border:1px solid ${p.bd};border-radius:12px;box-shadow:0 8px 24px ${p.sh};overflow:hidden;transform-origin:var(--ox,100%) var(--oy,100%);will-change:transform,opacity;transition:transform .16s cubic-bezier(.16,1,.3,1),opacity .13s ease-out}
-#app.closed{transform:scale(.92);opacity:0;pointer-events:none;transition:transform .13s cubic-bezier(.4,0,1,1),opacity .11s ease-in}
-.t{height:40px;display:flex;align-items:center;padding:0 8px 0 14px;-webkit-app-region:drag}
-.t b{flex:1;font-weight:600;font-size:13px}
-.t button{-webkit-app-region:no-drag;background:none;border:0;color:${p.mu};width:28px;height:28px;border-radius:7px;font-size:16px;cursor:pointer}
-.t button:hover{background:${p.hv};color:${p.fg}}
-.m{padding:40px 24px;text-align:center;color:${p.mu};line-height:1.8}
-</style></head><body><div id="app" class="closed"><div class="t"><b>OpenCode</b><button title="收起 (Esc)" id="x">–</button></div><div class="m">${msg}</div></div><script>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:12.5px/1.5 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif}
+#app{
+  position:absolute;inset:${OCFB_PAD}px;background:${p.bg};color:${p.fg};
+  border:1px solid ${p.bd};border-radius:6px;box-shadow:0 10px 28px ${p.sh},0 1px 3px rgba(0,0,0,.18);
+  overflow:hidden;display:flex;flex-direction:column;
+  transform-origin:var(--ox,100%) var(--oy,100%);will-change:transform,opacity;
+  transition:transform .24s cubic-bezier(.22,1,.36,1),opacity .18s cubic-bezier(.22,1,.36,1);
+}
+#app.closed{
+  transform:translate3d(var(--dx,0px),var(--dy,8px),0) scale(.76);opacity:0;pointer-events:none;
+  transition:transform .185s cubic-bezier(.32,0,.67,0),opacity .15s ease-in;
+}
+.t{
+  height:36px;display:flex;align-items:center;gap:8px;padding:0 6px 0 11px;
+  background:${p.page};border-bottom:1px solid ${p.bd};-webkit-app-region:drag;flex:none;
+}
+.t svg.mk{width:15px;height:15px;fill:none;stroke:${p.ac};stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.t b{flex:1;font-weight:600;font-size:12px}
+.t button{
+  -webkit-app-region:no-drag;background:none;border:1px solid transparent;color:${p.mu};
+  width:24px;height:24px;border-radius:4px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;
+  transition:background-color .12s,color .12s,border-color .12s;
+}
+.t button:hover{background:${p.hv};color:${p.fg};border-color:${p.bd}}
+.t button svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+.m{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;color:${p.mu};line-height:1.65}
+.sp{width:32px;height:32px;border-radius:4px;border:1px solid ${p.bd};background:${p.page};display:grid;place-items:center;color:${p.ac}}
+.sp svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style></head><body><div id="app" class="closed"><div class="t"><svg class="mk" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="2.5"/><path d="M5.2 6.2L7.3 8L5.2 9.8"/><path d="M8.5 9.8H10.8"/></svg><b>OpenCode</b><button title="收起 (Esc)" id="x" type="button"><svg viewBox="0 0 16 16"><path d="M4 8h8"/></svg></button></div><div class="m"><div class="sp"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" stroke-opacity=".22"/><path d="M13.5 8a5.5 5.5 0 0 0-5.5-5.5"/></svg></div><div>${msg}</div></div></div><script>
 const app=document.getElementById("app");
-function collapse(){app.classList.add("closed");setTimeout(()=>window.ocfb.hidePanel(),135);}
+let closing=false;
+function setOrigin(o){
+  if(!o)return;
+  if(typeof o.ox==="number")app.style.setProperty("--ox",o.ox+"px");
+  if(typeof o.oy==="number")app.style.setProperty("--oy",o.oy+"px");
+  if(typeof o.dx==="number")app.style.setProperty("--dx",o.dx+"px");
+  if(typeof o.dy==="number")app.style.setProperty("--dy",o.dy+"px");
+}
+function collapse(){
+  if(closing)return;closing=true;
+  if(window.ocfb.panelClosing)window.ocfb.panelClosing();
+  app.classList.add("closed");
+  setTimeout(()=>{closing=false;window.ocfb.hidePanel();},185);
+}
 function stageOpen(o,ack){
+  closing=false;
   app.style.transition="none";app.classList.add("closed");
-  if(o){app.style.setProperty("--ox",o.ox+"px");app.style.setProperty("--oy",o.oy+"px");}
+  setOrigin(o);
   void app.offsetWidth;app.style.transition="";
-  if(ack)window.ocfb.openStaged();
-  requestAnimationFrame(()=>requestAnimationFrame(()=>app.classList.remove("closed")));
+  requestAnimationFrame(()=>{
+    if(ack)window.ocfb.openStaged();
+    requestAnimationFrame(()=>app.classList.remove("closed"));
+  });
 }
 document.getElementById("x").onclick=collapse;
 document.addEventListener("keydown",e=>{if(e.key==="Escape")collapse();});
 window.ocfb.on("ocfb:prepare-open",o=>stageOpen(o,true));
 window.ocfb.on("ocfb:shown",o=>stageOpen(o,false));
-window.ocfb.on("ocfb:reset-closed",()=>{app.style.transition="none";app.classList.add("closed");void app.offsetWidth;app.style.transition="";});
+window.ocfb.on("ocfb:reset-closed",()=>{closing=false;app.style.transition="none";app.classList.add("closed");void app.offsetWidth;app.style.transition="";});
 window.ocfb.on("ocfb:collapse",collapse);
 window.ocfb.panelReady();
 setTimeout(()=>window.ocfb.reconnect(),2000);
@@ -421,28 +586,36 @@ function ocfbStart() {
   let savedPrompts = loadPrompts();
   const persistPrompts = () => writeJson(F.prompts, { version: 1, seededMath: true, items: savedPrompts });
 
-  const showBall = () => {
+  const showBall = (vec, allowDuringClose) => {
     if (!cfg.enabled) return;
     const b = ensureBall();
     b.setBounds(ballPos());
-    if (b.isVisible()) { b.setOpacity(cfg.opacity); writeStatus(); return; }
+    if (b.isVisible()) {
+      b.setOpacity(cfg.opacity);
+      try { b.webContents.send("ocfb:appear", vec || { dx: 0, dy: 0 }); } catch {}
+      writeStatus();
+      return;
+    }
     clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
     b.setOpacity(0);
     const revealBall = () => {
       clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
-      if (!alive(b) || !cfg.enabled || panelVisible()) return;
+      if (!alive(b) || !cfg.enabled || (!allowDuringClose && panelVisible())) return;
       b.setBounds(ballPos());
       b.setOpacity(cfg.opacity);
       if (!b.isVisible()) b.showInactive();
       writeStatus();
     };
     if (b.webContents.isLoading()) {
-      b.webContents.once("did-finish-load", revealBall);
+      b.webContents.once("did-finish-load", () => {
+        revealBall();
+        try { b.webContents.send("ocfb:appear", vec || { dx: 0, dy: 0 }); } catch {}
+      });
       return;
     }
     ballStageCb = revealBall;
-    ballStageTimer = setTimeout(revealBall, 28);
-    try { b.webContents.send("ocfb:appear"); } catch { revealBall(); }
+    ballStageTimer = setTimeout(revealBall, 36);
+    try { b.webContents.send("ocfb:appear", vec || { dx: 0, dy: 0 }); } catch { revealBall(); }
   };
   // 用户手动显示 / 隐藏：记进 state.json，下次打开 OpenCode 时保持
   const userShow = () => { if (st.hidden) { st.hidden = false; saveState(); } showBall(); };
@@ -488,14 +661,27 @@ function ocfbStart() {
     panel.webContents.on("did-start-loading", () => { panelReady = false; });
     return panel;
   };
-  // 面板从球所在的角展开：球在屏幕右半边就让面板右边对齐球，在下半边就让面板底边对齐球
+  // 面板从球所在的角双向丝滑形变展开 / 收回
+  let ballHideTimer = 0, ballPreShowTimer = 0, menuCloseTimer = 0, menuClosing = false;
   const anchorOf = (b) => { const d = screen.getDisplayMatching(b).workArea; return { right: b.x + b.width / 2 > d.x + d.width / 2, bottom: b.y + b.height / 2 > d.y + d.height / 2 }; };
-  const calcOrigin = (pBounds, bBounds) => ({
-    ox: Math.round(bBounds.x + bBounds.width / 2 - pBounds.x - OCFB_PAD),
-    oy: Math.round(bBounds.y + bBounds.height / 2 - pBounds.y - OCFB_PAD),
-    right: !!st.anchor?.right,
-    bottom: !!st.anchor?.bottom
-  });
+  const calcOrigin = (pBounds, bBounds) => {
+    const bcx = bBounds.x + bBounds.width / 2;
+    const bcy = bBounds.y + bBounds.height / 2;
+    const pcx = pBounds.x + pBounds.width / 2;
+    const pcy = pBounds.y + pBounds.height / 2;
+    const innerW = Math.max(80, pBounds.width - OCFB_PAD * 2);
+    const innerH = Math.max(80, pBounds.height - OCFB_PAD * 2);
+    return {
+      ox: Math.max(16, Math.min(innerW - 16, Math.round(bcx - pBounds.x - OCFB_PAD))),
+      oy: Math.max(16, Math.min(innerH - 16, Math.round(bcy - pBounds.y - OCFB_PAD))),
+      dx: Math.max(-22, Math.min(22, Math.round((bcx - pcx) * 0.08))),
+      dy: Math.max(-22, Math.min(22, Math.round((bcy - pcy) * 0.08))),
+      bdx: Math.max(-14, Math.min(14, Math.round((pcx - bcx) * 0.06))),
+      bdy: Math.max(-14, Math.min(14, Math.round((pcy - bcy) * 0.06))),
+      right: !!st.anchor?.right,
+      bottom: !!st.anchor?.bottom
+    };
+  };
   const sendShown = () => {
     if (!panelVisible() || !panelReady) return;
     try { panel.webContents.send("ocfb:shown", calcOrigin(panel.getBounds(), ballPos())); } catch {}
@@ -505,7 +691,9 @@ function ocfbStart() {
     clearTimeout(collapseTimer); collapseTimer = 0;
     clearTimeout(openStageTimer); openStageTimer = 0; openStageCb = null;
     clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
-    hideMenu();
+    clearTimeout(ballHideTimer); ballHideTimer = 0;
+    clearTimeout(ballPreShowTimer); ballPreShowTimer = 0;
+    hideMenu(true);
     const p = ensurePanel();
     loadPanel(false);
     const b = ballPos(), sz = panelSize();
@@ -523,104 +711,161 @@ function ocfbStart() {
       writeStatus();
       return;
     }
+    if (alive(ball) && ball.isVisible()) {
+      try { ball.webContents.send("ocfb:out", { dx: origin.bdx, dy: origin.bdy }); } catch {}
+    }
     p.setOpacity(0);
     p.setBounds(targetBounds);
     const revealPanel = () => {
       clearTimeout(openStageTimer); openStageTimer = 0; openStageCb = null;
       if (!alive(p) || !cfg.enabled) return;
-      if (alive(ball) && ball.isVisible()) ball.hide();
       p.setOpacity(cfg.panelOpacity);
       if (!p.isVisible()) p.show();
       p.focus();
+      clearTimeout(ballHideTimer);
+      ballHideTimer = setTimeout(() => {
+        ballHideTimer = 0;
+        if (panelVisible() && alive(ball) && ball.isVisible()) ball.hide();
+        writeStatus();
+      }, 115);
       writeStatus();
     };
     if (panelReady && !p.webContents.isLoading()) {
       openStageCb = revealPanel;
-      openStageTimer = setTimeout(revealPanel, 32);
+      openStageTimer = setTimeout(revealPanel, 48);
       try { p.webContents.send("ocfb:prepare-open", origin); } catch { revealPanel(); }
     } else {
       openStageCb = () => {
         try { p.webContents.send("ocfb:prepare-open", origin); } catch {}
-        setTimeout(revealPanel, 12);
+        setTimeout(revealPanel, 18);
       };
-      openStageTimer = setTimeout(revealPanel, 150);
+      openStageTimer = setTimeout(revealPanel, 160);
     }
   };
-  // 面板收起：页面先播放收起动画再调 hidePanel；页面没响应时 320 ms 后直接收
+  const syncBallCornerFromPanel = () => {
+    if (!alive(panel)) return null;
+    const p = panel.getBounds(), an = st.anchor || anchorOf(p), s = ballWin();
+    st.x = an.right ? p.x + p.width - s : p.x;
+    st.y = an.bottom ? p.y + p.height - s : p.y;
+    saveState();
+    return calcOrigin(p, ballPos());
+  };
+  const onPanelClosingStart = () => {
+    const origin = syncBallCornerFromPanel();
+    clearTimeout(ballPreShowTimer);
+    ballPreShowTimer = setTimeout(() => {
+      ballPreShowTimer = 0;
+      if (!cfg.enabled) return;
+      showBall(origin ? { dx: origin.bdx, dy: origin.bdy } : { dx: 0, dy: 0 }, true);
+    }, 90);
+  };
+  // 面板收起：面板平滑缩回球角，同时球提前重叠浮现，衔接丝滑无断层
   const collapsePanel = () => {
     if (!panelVisible()) return;
     clearTimeout(collapseTimer);
-    if (panelReady) { try { panel.webContents.send("ocfb:collapse"); } catch {} collapseTimer = setTimeout(() => hidePanelNow(), 320); }
-    else hidePanelNow();
+    hideMenu(true);
+    if (panelReady) {
+      const origin = syncBallCornerFromPanel();
+      try { panel.webContents.send("ocfb:collapse", origin); } catch {}
+      collapseTimer = setTimeout(() => hidePanelNow(), 340);
+    } else hidePanelNow();
   };
   const hidePanelNow = () => {
     clearTimeout(collapseTimer); collapseTimer = 0;
     clearTimeout(openStageTimer); openStageTimer = 0; openStageCb = null;
+    clearTimeout(ballPreShowTimer); ballPreShowTimer = 0;
     if (!alive(panel)) { showBall(); return; }
     const wasVisible = panel.isVisible();
+    let origin = null;
     if (wasVisible) {
-      // 面板被拖动过：球回到面板展开时的那个角
-      const p = panel.getBounds(), an = st.anchor || anchorOf(p), s = ballWin();
-      st.x = an.right ? p.x + p.width - s : p.x; st.y = an.bottom ? p.y + p.height - s : p.y; saveState();
+      origin = syncBallCornerFromPanel();
       panel.setOpacity(0);
       panel.hide();
       try { panel.webContents.send("ocfb:reset-closed"); } catch {}
     }
-    showBall();
+    if (!ballVisible()) {
+      showBall(origin ? { dx: origin.bdx, dy: origin.bdy } : { dx: 0, dy: 0 }, true);
+    } else {
+      writeStatus();
+    }
   };
   const togglePanel = () => { if (panelVisible()) collapsePanel(); else showPanel(); };
 
-  // ---- 右键菜单（预热常驻自绘窗口，0 延迟无闪烁） ----
+  // ---- 右键菜单（统一透明舞台尺寸，支持丝滑展开 / 关闭与「列表 ⇄ 保存提示词」无跳变切换） ----
   let menuReadyLoaded = false, menuStageCb = null, menuStageTimer = 0, menuMode = "list", suppressMenuBlurUntil = 0;
-  const menuDims = (mode) => {
-    if (mode === "save") return { W: 312 + OCFB_PAD * 2, H: 232 + OCFB_PAD * 2 };
-    const pCount = savedPrompts.length;
-    const listH = pCount ? Math.min(pCount * 30, 210) + 9 : 0;
-    return { W: 224 + OCFB_PAD * 2, H: 3 * 30 + 9 + listH + 14 + OCFB_PAD * 2 };
-  };
+  const MENU_STAGE_W = 308 + OCFB_PAD * 2;
+  const MENU_STAGE_H = 296 + OCFB_PAD * 2;
   const ensureMenu = () => {
     if (alive(menu)) return menu;
-    const { W, H } = menuDims("list");
     menuReadyLoaded = false;
-    menu = new BrowserWindow({ width: W, height: H, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, thickFrame: false, show: false, title: "OpenCode 菜单", backgroundColor: "#00000000", webPreferences: webPrefs() });
+    menu = new BrowserWindow({ width: MENU_STAGE_W, height: MENU_STAGE_H, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, thickFrame: false, show: false, title: "OpenCode 菜单", backgroundColor: "#00000000", webPreferences: webPrefs() });
     menu.setAlwaysOnTop(true, "pop-up-menu");
     menu.setOpacity(0);
-    menu.on("blur", () => { if (Date.now() < suppressMenuBlurUntil) return; hideMenu(); });
+    menu.on("blur", () => { if (Date.now() < suppressMenuBlurUntil) return; hideMenu(false); });
     menu.on("closed", () => { menu = null; menuReadyLoaded = false; });
     menu.webContents.on("did-finish-load", () => { menuReadyLoaded = true; });
     menu.loadURL(ocfbDataUrl(ocfbMenuHtml(cfg.themeKind, cfg.themeColors)));
     return menu;
   };
-  const hideMenu = () => {
+  const hideMenu = (immediate = false) => {
     clearTimeout(menuStageTimer); menuStageTimer = 0; menuStageCb = null;
-    menuMode = "list";
-    if (alive(menu) && menu.isVisible()) { menu.setOpacity(0); menu.hide(); }
+    if (!alive(menu) || !menu.isVisible()) { menuMode = "list"; menuClosing = false; return; }
+    if (immediate) {
+      clearTimeout(menuCloseTimer); menuCloseTimer = 0;
+      menuClosing = false;
+      menuMode = "list";
+      menu.setOpacity(0);
+      menu.hide();
+      return;
+    }
+    if (menuClosing) return;
+    menuClosing = true;
+    try { menu.webContents.send("ocfb:menu-close"); } catch {}
+    clearTimeout(menuCloseTimer);
+    menuCloseTimer = setTimeout(() => {
+      menuCloseTimer = 0;
+      menuClosing = false;
+      menuMode = "list";
+      if (alive(menu) && menu.isVisible()) { menu.setOpacity(0); menu.hide(); }
+    }, 145);
   };
   const placeMenuBounds = (W, H) => {
     if (ballVisible()) {
       const bb = ball.getBounds(), wa = screen.getDisplayMatching(bb).workArea, gap = 4;
-      const left = bb.x + bb.width / 2 > wa.x + wa.width / 2;
-      const x = left ? bb.x + OCFB_PAD - W + OCFB_PAD - gap : bb.x + bb.width - OCFB_PAD - OCFB_PAD + gap;
+      const onLeftOfBall = bb.x + bb.width / 2 > wa.x + wa.width / 2;
+      const x = onLeftOfBall ? bb.x + OCFB_PAD - W + OCFB_PAD - gap : bb.x + bb.width - OCFB_PAD - OCFB_PAD + gap;
       const f = fitIntoScreen(x, bb.y, W, H);
-      return { x: f.x, y: f.y, ox: left ? W - OCFB_PAD * 2 : 0, oy: Math.max(0, Math.min(H - OCFB_PAD * 2, Math.round(bb.y + bb.height / 2 - f.y - OCFB_PAD))) };
+      return {
+        x: f.x,
+        y: f.y,
+        side: onLeftOfBall ? "left" : "right",
+        ox: onLeftOfBall ? 304 : 0,
+        oy: Math.max(8, Math.min(H - OCFB_PAD * 2 - 8, Math.round(bb.y + bb.height / 2 - f.y - OCFB_PAD)))
+      };
     }
     const c = screen.getCursorScreenPoint();
-    const f = fitIntoScreen(c.x - OCFB_PAD + 2, c.y - OCFB_PAD + 2, W, H);
-    return { x: f.x, y: f.y, ox: 0, oy: 0 };
+    const wa = screen.getDisplayNearestPoint(c).workArea;
+    const onLeft = c.x + W - OCFB_PAD > wa.x + wa.width;
+    const x = onLeft ? (c.x - W + OCFB_PAD) : (c.x - OCFB_PAD + 2);
+    const f = fitIntoScreen(x, c.y - OCFB_PAD + 2, W, H);
+    return { x: f.x, y: f.y, side: onLeft ? "left" : "right", ox: onLeft ? 304 : 0, oy: 8 };
   };
   const renderAndShowMenu = (mode, animate, resetEditor) => {
+    clearTimeout(menuCloseTimer); menuCloseTimer = 0; menuClosing = false;
     const m = ensureMenu();
     menuMode = mode;
-    const { W, H } = menuDims(mode);
-    const pos = placeMenuBounds(W, H);
-    suppressMenuBlurUntil = Date.now() + 140;
     const alreadyShown = m.isVisible() && !animate;
-    if (!alreadyShown) m.setOpacity(0);
-    m.setBounds({ x: pos.x, y: pos.y, width: W, height: H });
+    const pos = placeMenuBounds(MENU_STAGE_W, MENU_STAGE_H);
+    suppressMenuBlurUntil = Date.now() + 160;
+    if (!alreadyShown) {
+      m.setOpacity(0);
+      m.setBounds({ x: pos.x, y: pos.y, width: MENU_STAGE_W, height: MENU_STAGE_H });
+    }
     const payload = {
       mode,
       animate: !!animate,
       resetEditor: !!resetEditor,
+      side: pos.side,
       ox: pos.ox,
       oy: pos.oy,
       palette: ocfbPalette(cfg.themeKind, cfg.themeColors),
@@ -641,7 +886,7 @@ function ocfbStart() {
         return;
       }
       menuStageCb = revealMenu;
-      menuStageTimer = setTimeout(revealMenu, 25);
+      menuStageTimer = setTimeout(revealMenu, 36);
       try { m.webContents.send("ocfb:menu-state", payload); } catch { revealMenu(); }
     };
     if (!menuReadyLoaded && m.webContents.isLoading()) m.webContents.once("did-finish-load", dispatch);
@@ -819,10 +1064,12 @@ function ocfbStart() {
         return;
       }
     }
-    hideMenu();
-    if (act === "hide") userHide();
-    else if (act === "settings") extCommand("openSettings");
+    if (act === "panel") { hideMenu(true); showPanel(); return; }
+    if (act === "hide") { hideMenu(true); userHide(); return; }
+    hideMenu(false);
+    if (act === "settings") extCommand("openSettings");
   });
+  on("ocfb:panel-closing", () => onPanelClosingStart());
   on("ocfb:panel-hide", () => hidePanelNow());
   on("ocfb:panel-collapse", () => collapsePanel());
   on("ocfb:open-staged", (_v, e) => {

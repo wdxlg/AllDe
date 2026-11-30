@@ -841,7 +841,7 @@ $('pct').onclick = () => zoomAt(1, ...center());
 $('z-in').onclick = () => zoomAt((view?.z || 1) * 1.2, ...center());
 $('z-fit').onclick = () => fit(true);
 document.addEventListener('keydown', (e) => {
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.target && (e.target.isContentEditable || e.target.closest?.('input, textarea, select, button, summary, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [contenteditable="true"]'))) return;
   if (e.code === 'Space' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!spaceDown) { spaceDown = true; vp.classList.add('pan-ready'); } return; }
   if (e.key === '.') { e.preventDefault(); fit(true); }
   if (e.key === 'Escape' && selId) select(null);

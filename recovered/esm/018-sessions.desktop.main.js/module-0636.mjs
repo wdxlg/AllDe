@@ -84,6 +84,21 @@ var RawWorkbenchListFocusContextKey = new RawContextKey("listFocus", true);
 
 var WorkbenchTreeStickyScrollFocused = new RawContextKey("treestickyScrollFocused", false);
 
+var WorkbenchListInteractiveElementFocused = new RawContextKey("listInteractiveElementFocused", false);
+
+function isListInteractiveElement(target, listRoot) {
+  if (!target || typeof target.closest !== "function" || target === listRoot) {
+    return false;
+  }
+  if (target.classList?.contains("monaco-list-row")) {
+    return false;
+  }
+  const hit = target.closest(
+    'button, select, summary, a, input, textarea, [contenteditable="true"], [contenteditable=""], [role="button"], [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="tab"], [role="link"], [role="slider"], .monaco-button, .action-label, .monaco-custom-toggle, .monaco-select-box'
+  );
+  return !!hit && hit !== listRoot && !hit.classList?.contains("monaco-list-row") && listRoot.contains(hit);
+}
+
 var WorkbenchListSupportsMultiSelectContextKey = new RawContextKey("listSupportsMultiselect", true);
 
 var WorkbenchListFocusContextKey = ContextKeyExpr.and(RawWorkbenchListFocusContextKey, ContextKeyExpr.not(InputFocusedContextKey), WorkbenchTreeStickyScrollFocused.negate());
@@ -113,8 +128,29 @@ var WorkbenchListTypeNavigationModeKey = "listTypeNavigationMode";
 var WorkbenchListAutomaticKeyboardNavigationLegacyKey = "listAutomaticKeyboardNavigation";
 
 function createScopedContextKeyService(contextKeyService, widget) {
-  const result = contextKeyService.createScoped(widget.getHTMLElement());
+  const el = widget.getHTMLElement();
+  const result = contextKeyService.createScoped(el);
   RawWorkbenchListFocusContextKey.bindTo(result);
+  const interactiveFocused = WorkbenchListInteractiveElementFocused.bindTo(result);
+  const syncInteractiveFocus = () => {
+    const active = el?.ownerDocument?.activeElement ?? null;
+    interactiveFocused.set(isListInteractiveElement(active, el));
+  };
+  const onFocusIn = (e) => {
+    interactiveFocused.set(isListInteractiveElement(e?.target ?? el?.ownerDocument?.activeElement, el));
+  };
+  const onFocusOut = () => {
+    queueMicrotask(syncInteractiveFocus);
+  };
+  if (el?.addEventListener) {
+    el.addEventListener("focusin", onFocusIn, true);
+    el.addEventListener("focusout", onFocusOut, true);
+    syncInteractiveFocus();
+    widget.onDidDispose?.(() => {
+      el.removeEventListener("focusin", onFocusIn, true);
+      el.removeEventListener("focusout", onFocusOut, true);
+    });
+  }
   return result;
 }
 
@@ -1165,4 +1201,4 @@ configurationRegistry3.registerConfiguration({
     }
   }
 });
-export { createScopedContextKeyService, createScrollObserver, useAltAsMultipleSelectionModifier, toWorkbenchListOptions, getSelectionKeyboardEvent, createKeyboardNavigationEventFilter, getDefaultTreeFindMode, getDefaultTreeFindMatchType, workbenchTreeDataPreamble, IListService, ListService, RawWorkbenchListScrollAtBoundaryContextKey, WorkbenchListScrollAtTopContextKey, WorkbenchListScrollAtBottomContextKey, RawWorkbenchListFocusContextKey, WorkbenchTreeStickyScrollFocused, WorkbenchListSupportsMultiSelectContextKey, WorkbenchListFocusContextKey, WorkbenchListHasSelectionOrFocus, WorkbenchListDoubleSelection, WorkbenchListMultiSelection, WorkbenchListSelectionNavigation, WorkbenchListSupportsFind, WorkbenchTreeElementCanCollapse, WorkbenchTreeElementHasParent, WorkbenchTreeElementCanExpand, WorkbenchTreeElementHasChild, WorkbenchTreeFindOpen, WorkbenchListTypeNavigationModeKey, WorkbenchListAutomaticKeyboardNavigationLegacyKey, multiSelectModifierSettingKey, openModeSettingKey, horizontalScrollingKey, defaultFindModeSettingKey, typeNavigationModeSettingKey, keyboardNavigationSettingKey, scrollByPageKey, defaultFindMatchTypeSettingKey, treeIndentKey, treeRenderIndentGuidesKey, listSmoothScrolling, mouseWheelScrollSensitivityKey, fastScrollSensitivityKey, treeExpandMode, treeStickyScroll, treeStickyScrollMaxElements, MultipleSelectionController, WorkbenchList, WorkbenchPagedList, WorkbenchTable, ResourceNavigator, ListResourceNavigator, TableResourceNavigator, TreeResourceNavigator, WorkbenchObjectTree, WorkbenchCompressibleObjectTree, WorkbenchDataTree, WorkbenchAsyncDataTree, WorkbenchCompressibleAsyncDataTree, WorkbenchTreeInternals, configurationRegistry3 };
+export { createScopedContextKeyService, createScrollObserver, useAltAsMultipleSelectionModifier, toWorkbenchListOptions, getSelectionKeyboardEvent, createKeyboardNavigationEventFilter, getDefaultTreeFindMode, getDefaultTreeFindMatchType, workbenchTreeDataPreamble, IListService, ListService, RawWorkbenchListScrollAtBoundaryContextKey, WorkbenchListScrollAtTopContextKey, WorkbenchListScrollAtBottomContextKey, RawWorkbenchListFocusContextKey, WorkbenchTreeStickyScrollFocused, WorkbenchListInteractiveElementFocused, WorkbenchListSupportsMultiSelectContextKey, WorkbenchListFocusContextKey, WorkbenchListHasSelectionOrFocus, WorkbenchListDoubleSelection, WorkbenchListMultiSelection, WorkbenchListSelectionNavigation, WorkbenchListSupportsFind, WorkbenchTreeElementCanCollapse, WorkbenchTreeElementHasParent, WorkbenchTreeElementCanExpand, WorkbenchTreeElementHasChild, WorkbenchTreeFindOpen, WorkbenchListTypeNavigationModeKey, WorkbenchListAutomaticKeyboardNavigationLegacyKey, multiSelectModifierSettingKey, openModeSettingKey, horizontalScrollingKey, defaultFindModeSettingKey, typeNavigationModeSettingKey, keyboardNavigationSettingKey, scrollByPageKey, defaultFindMatchTypeSettingKey, treeIndentKey, treeRenderIndentGuidesKey, listSmoothScrolling, mouseWheelScrollSensitivityKey, fastScrollSensitivityKey, treeExpandMode, treeStickyScroll, treeStickyScrollMaxElements, MultipleSelectionController, WorkbenchList, WorkbenchPagedList, WorkbenchTable, ResourceNavigator, ListResourceNavigator, TableResourceNavigator, TreeResourceNavigator, WorkbenchObjectTree, WorkbenchCompressibleObjectTree, WorkbenchDataTree, WorkbenchAsyncDataTree, WorkbenchCompressibleAsyncDataTree, WorkbenchTreeInternals, configurationRegistry3 };
