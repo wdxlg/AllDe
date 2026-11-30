@@ -172,6 +172,7 @@
       if (!stepsBox) {
         const done = t.state !== "pending" || i < lastMd;
         const det = el("details", "steps");
+        det.dataset.done = done ? "1" : "0";
         if (!done) det.open = true;
         det.appendChild(el("summary", "", `${VEC.chev}<span class="st"></span>`));
         stepsBox = el("div", "in"); det.appendChild(stepsBox); body.appendChild(det);
@@ -249,9 +250,14 @@
     if (a.dataset.k !== undefined && b.dataset.id !== undefined && a.dataset.id !== b.dataset.id) { a.replaceWith(b); return; }
     if (a.dataset.k !== undefined && b.dataset.k === undefined || a.dataset.k === undefined && b.dataset.k !== undefined) { a.replaceWith(b); return; }
     if (a.nodeName === "DIV" && a.classList.contains("req") || a.classList.contains("appr-box")) { a.replaceWith(b); return; }
+    if (a.nodeName === "DETAILS" && a.dataset.done === "0" && b.dataset.done === "1") {
+      delete a.dataset.u;
+      a.open = false;
+    }
     const userOpen = a.nodeName === "DETAILS" && a.dataset.u === "1";
     for (const at of Array.from(a.attributes)) if (!b.hasAttribute(at.name) && !(userOpen && (at.name === "open" || at.name === "data-u"))) a.removeAttribute(at.name);
     for (const at of Array.from(b.attributes)) if (a.getAttribute(at.name) !== at.value && !(userOpen && at.name === "open")) a.setAttribute(at.name, at.value);
+    if (a.nodeName === "DETAILS" && !userOpen) a.open = b.hasAttribute("open");
     ocMorphChildren(a, b);
   }
   function ocMorphChildren(a, b) {

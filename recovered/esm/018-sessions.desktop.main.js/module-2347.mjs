@@ -3286,10 +3286,15 @@ var ChatListItemRenderer = class extends Disposable {
       const liveMs = Math.max(0, Date.now() - startedAt);
       return formatLiveResponseDisclosureLabel(count2, liveMs);
     };
+    const phaseKey = stateKey ? `${stateKey}:${isComplete ? "done" : "live"}` : "";
+    const savedPhaseOpen = phaseKey && ocResponseDisclosureOpenState.has(phaseKey) ? ocResponseDisclosureOpenState.get(phaseKey) : void 0;
+    const defaultPhaseOpen = !isComplete;
+    let didAutoCollapseOnComplete = false;
     if (!existingDisclosure) {
       const details = document.createElement("details");
       details.classList.add("completed-response-disclosure");
       details._ocStateKey = stateKey;
+      details._ocPhaseKey = phaseKey;
       const summary = details.appendChild(document.createElement("summary"));
       summary.classList.add("completed-response-summary", "chat-used-context-label");
       const button = summary.appendChild($54("span.monaco-button.monaco-text-button.monaco-icon-button"));
@@ -3299,11 +3304,12 @@ var ChatListItemRenderer = class extends Disposable {
       details._ocLabelEl = label3;
       details._ocChevronEl = chevron;
       details._ocSummaryEl = summary;
-      const savedOpen = stateKey && ocResponseDisclosureOpenState.has(stateKey) ? ocResponseDisclosureOpenState.get(stateKey) : void 0;
-      const initialOpen = templateData.completedResponseDisclosureOpen ?? savedOpen ?? true;
+      const initialOpen = savedPhaseOpen ?? defaultPhaseOpen;
       templateData.completedResponseDisclosureOpen = initialOpen;
-      rememberOcDisclosureOpen(stateKey, initialOpen);
-      details.open = initialOpen;
+      if (details.open !== initialOpen) {
+        details._ocExpectedOpen = initialOpen;
+        details.open = initialOpen;
+      }
       const updateExpansionState = () => {
         summary.setAttribute("aria-expanded", String(details.open));
         chevron.classList.toggle("expanded", details.open);
@@ -3311,15 +3317,33 @@ var ChatListItemRenderer = class extends Disposable {
       details._ocUpdateExpansion = updateExpansionState;
       updateExpansionState();
       templateData.completedResponseDisclosureDisposables.add(addDisposableListener(details, "toggle", () => {
-        templateData.completedResponseDisclosureOpen = details.open;
-        rememberOcDisclosureOpen(stateKey, details.open);
         updateExpansionState();
+        if (details._ocExpectedOpen === details.open) {
+          details._ocExpectedOpen = void 0;
+          return;
+        }
+        details._ocExpectedOpen = void 0;
+        templateData.completedResponseDisclosureOpen = details.open;
+        if (details._ocPhaseKey) {
+          rememberOcDisclosureOpen(details._ocPhaseKey, details.open);
+        }
+        this.fireItemHeightChange(templateData);
       }));
       templateData.completedResponseDisclosureDisposables.add(addDisposableListener(summary, EventType.CLICK, () => {
         details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
       }));
       existingDisclosure = details;
       templateData.completedResponseDisclosure = details;
+    } else if (existingDisclosure._ocPhaseKey !== phaseKey) {
+      existingDisclosure._ocPhaseKey = phaseKey;
+      const nextOpen = savedPhaseOpen ?? defaultPhaseOpen;
+      templateData.completedResponseDisclosureOpen = nextOpen;
+      if (existingDisclosure.open !== nextOpen) {
+        existingDisclosure._ocExpectedOpen = nextOpen;
+        existingDisclosure.open = nextOpen;
+        existingDisclosure._ocUpdateExpansion?.();
+        didAutoCollapseOnComplete = true;
+      }
     }
     existingDisclosure._ocStepCount = stepCount;
     const anchorAfter = nodesAfter[0] ?? null;
@@ -3372,6 +3396,15 @@ var ChatListItemRenderer = class extends Disposable {
       existingDisclosure._ocStopTimer();
     }
     templateData.completedResponseCollapseEndIndex = nodesToCollapse.length;
+    if (didAutoCollapseOnComplete) {
+      this.fireItemHeightChange(templateData);
+      const targetWin2 = getWindow(existingDisclosure);
+      templateData.completedResponseDisclosureDisposables.add(scheduleAtNextAnimationFrame(targetWin2, () => {
+        if (templateData.currentElement === element) {
+          this.fireItemHeightChange(templateData);
+        }
+      }));
+    }
   }
   removeCompletedResponseDisclosure(templateData) {
     templateData.completedResponseDisclosureDisposables.clear();
