@@ -30,6 +30,7 @@ const dryRun = hasFlag('--dry-run') || hasFlag('--check');
 const relaunch = hasFlag('--relaunch');
 const waitClose = hasFlag('--wait-close') || relaunch;
 const isWorker = hasFlag('--worker');
+const autoYes = hasFlag('--yes') || hasFlag('-y');
 const strictHash = hasFlag('--verify-all');
 const jsonOut = hasFlag('--json');
 
@@ -167,6 +168,21 @@ if (dryRun) {
   process.exit(0);
 }
 
+// Interactive confirmation popup when double-clicking .cmd directly (skipped when --yes is passed by VS Code modal)
+if (!autoYes && !isWorker && relaunch && process.platform === 'win32') {
+  const msgLines = (
+    changed.length === 0 && removed.length === 0
+      ? `当前运行目录与源码新版已完全一致（共核验 ${unchangedCount} 个文件）。\n\n源码路径：${srcDir}\n目标路径：${dstDir}\n\n仍要重启打开 ${dstDir} 吗？`
+      : `确认从源码新版无损更新 OpenCode 并重启吗？\n\n源码路径：${srcDir}${srcReceipt.sourceCommit ? ' (' + String(srcReceipt.sourceCommit).slice(0, 8) + ')' : ''}\n目标路径：${dstDir}\n待更新文件：${changed.length} 个（清理废弃 ${removed.length} 个，共 ${(copyBytes / 1024 / 1024).toFixed(1)} MB）\n\n全部对话记录、设置与密钥数据将 100% 保留，异常自动回滚。`
+  ).replace(/'/g, "''");
+  const psConfirm = `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('${msgLines}', 'OpenCode 源码新版更新确认', [System.Windows.Forms.MessageBoxButtons]::OKCancel, [System.Windows.Forms.MessageBoxIcon]::Information)`;
+  const ans = cp.execFileSync('powershell.exe', ['-NoProfile', '-Command', psConfirm], { encoding: 'utf8', windowsHide: true }).trim();
+  if (ans !== 'OK') {
+    console.log('[sync-external] Cancelled by user.');
+    process.exit(0);
+  }
+}
+
 // If invoked from an executable or working directory inside dstDir (e.g. inside E:\opencode itself),
 // re-spawn a breakaway worker in os.tmpdir() using an executable OUTSIDE dstDir so dstDir is never self-locked or self-killed!
 function isSelfHostedInTarget() {
@@ -189,7 +205,7 @@ if (!isWorker && isSelfHostedInTarget()) {
   if (!runnerExe) throw new Error('Cannot locate an external Node/Electron runner outside ' + dstDir);
   const workerEnv = { ...process.env };
   if (/OpenCode\.exe$/i.test(runnerExe)) workerEnv.ELECTRON_RUN_AS_NODE = '1';
-  const childArgs = [tmpScript, '--worker', '--source', srcDir, '--target', dstDir, ...(relaunch ? ['--relaunch'] : []), ...(waitClose ? ['--wait-close'] : [])];
+  const childArgs = [tmpScript, '--worker', '--yes', '--source', srcDir, '--target', dstDir, ...(relaunch ? ['--relaunch'] : []), ...(waitClose ? ['--wait-close'] : [])];
   const child = cp.spawn(runnerExe, childArgs, { cwd: os.tmpdir(), env: workerEnv, detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
   console.log('[sync-external] Spawned detached external sync worker (PID ' + child.pid + '); safe to exit target OpenCode.');

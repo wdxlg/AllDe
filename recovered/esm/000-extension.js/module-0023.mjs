@@ -674,8 +674,10 @@ async function activate(context) {
         } catch { return false; }
       };
       const discoverRepoRoot = () => {
-        const cfgPath = String(vscode22.workspace.getConfiguration("opencode.update").get("sourceRepoPath", "") || "").trim();
+        const DEFAULT_SOURCE_REPO = "E:\\OpenCode-Source";
+        const cfgPath = String(vscode22.workspace.getConfiguration("opencode.update").get("sourceRepoPath", DEFAULT_SOURCE_REPO) || DEFAULT_SOURCE_REPO).trim();
         if (isValidRepo(cfgPath)) return pathSync.resolve(cfgPath);
+        if (isValidRepo(DEFAULT_SOURCE_REPO)) return pathSync.resolve(DEFAULT_SOURCE_REPO);
         const candidates = new Set();
         const addCand = (p) => { if (p && typeof p === "string") candidates.add(pathSync.resolve(p)); };
         addCand(context.globalState.get("opencode.lastKnownSourceRepoRoot"));
@@ -751,20 +753,40 @@ async function activate(context) {
         return;
       }
       if (!info.changedFiles && !info.removedFiles) {
-        void vscode22.window.showInformationMessage(`当前运行版（${targetDir}）已与源码新版（${srcRuntimeDir}）完全一致，无需更新。`);
+        const samePick = await vscode22.window.showInformationMessage(
+          "当前运行版已与源码新版一致",
+          {
+            modal: true,
+            detail: `默认源码路径：${srcRuntimeDir}${info.sourceCommit ? `\n源码提交：${String(info.sourceCommit).slice(0, 8)}` : ""}\n当前运行目录：${targetDir}\n核验受管文件：${info.totalManagedFiles || info.unchangedFiles} 个全部一致（0 个待更新）。`
+          },
+          "更改源码路径…"
+        );
+        if (samePick === "更改源码路径…") {
+          const changedRepo = await vscode22.commands.executeCommand("opencode.selectSourceRepoFolder");
+          if (changedRepo) void vscode22.commands.executeCommand("opencode.syncExternalRuntime");
+        }
         return;
       }
       const pick = await vscode22.window.showInformationMessage(
-        `已自动定位源码新版：${srcRuntimeDir}${info.sourceCommit ? ` (${String(info.sourceCommit).slice(0, 8)})` : ""}\n检测到 ${info.changedFiles} 个新增/更新文件、${info.removedFiles || 0} 个废弃清理项（共 ${(info.copyBytes / 1024 / 1024).toFixed(1)} MB）。是否安全保存对话后无损更新并自动重启？`,
-        { modal: true },
-        "立即增量同步并重启"
+        "确认从源码新版更新 OpenCode 并重启吗？",
+        {
+          modal: true,
+          detail: `源码新版路径：${srcRuntimeDir}${info.sourceCommit ? ` (commit ${String(info.sourceCommit).slice(0, 8)})` : ""}\n当前运行目录：${targetDir}\n本次变更明细：新增/更新 ${info.changedFiles} 个文件，清理废弃 ${info.removedFiles || 0} 个文件（共 ${(info.copyBytes / 1024 / 1024).toFixed(1)} MB）\n数据安全保障：历史对话、设置、密钥与 MCP/Skill 数据 100% 原样保留，失败自动回滚。`
+        },
+        "确认更新并重启",
+        "更改源码路径…"
       );
-      if (pick !== "立即增量同步并重启") return;
+      if (pick === "更改源码路径…") {
+        const changedRepo = await vscode22.commands.executeCommand("opencode.selectSourceRepoFolder");
+        if (changedRepo) void vscode22.commands.executeCommand("opencode.syncExternalRuntime");
+        return;
+      }
+      if (pick !== "确认更新并重启") return;
       try { globalThis.__ocFlushCanvasConsoleSync?.(); } catch {}
       try { globalThis.__ocFlushLearnedContext?.(); } catch {}
       const tmpWorker = pathSync.join(osSync.tmpdir(), `opencode-sync-worker-${Date.now()}.cjs`);
       fsSync.copyFileSync(scriptPath, tmpWorker);
-      const child = cpSync.spawn(extRunner, [tmpWorker, "--worker", "--source", srcRuntimeDir, "--target", targetDir, "--relaunch"], {
+      const child = cpSync.spawn(extRunner, [tmpWorker, "--worker", "--yes", "--source", srcRuntimeDir, "--target", targetDir, "--relaunch"], {
         cwd: osSync.tmpdir(),
         env: extEnv,
         detached: true,

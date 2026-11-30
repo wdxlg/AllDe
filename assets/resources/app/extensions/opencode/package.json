@@ -1983,10 +1983,10 @@
         },
         "opencode.update.sourceRepoPath": {
           "type": "string",
-          "default": "",
+          "default": "E:\\OpenCode-Source",
           "scope": "application",
           "order": 0,
-          "markdownDescription": "**一键从源码仓新版更新当前 OpenCode**（自动在全盘与历史工作区查找包含 `opencode/OPENCODE-RELEASE.json` 的最新源码构建目录，安全刷盘保存对话后原子备份、增量更新并无缝重启）。\n\n- **快捷按钮：[⚡ 立即查找源码新版并更新重启](command:opencode.syncExternalRuntime)** ｜ **[手动指定源码仓目录…](command:opencode.selectSourceRepoFolder)**\n- 留空即可自动扫描全盘 `OpenCode-Source`；也可在此固定填写源码根目录路径（如 `E:\\OpenCode-Source`）。"
+          "markdownDescription": "**一键从源码仓新版更新当前 OpenCode**（默认查找 `E:\\OpenCode-Source`，点击更新会先弹出确认框展示源码路径与变动文件明细，确认后安全保存对话、原子备份增量更新并无缝重启）。\n\n- **快捷按钮：[⚡ 立即从源码新版更新并重启…](command:opencode.syncExternalRuntime)** ｜ **[更改源码仓目录…](command:opencode.selectSourceRepoFolder)**"
         },
         "opencode.data.storagePath": {
           "type": "string",
