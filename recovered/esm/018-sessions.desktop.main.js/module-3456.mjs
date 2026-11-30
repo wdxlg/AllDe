@@ -145,7 +145,7 @@ var NotificationsCenter = class extends Themable {
     }
   }
   create() {
-    this.notificationsCenterContainer = $(".notifications-center");
+    this.notificationsCenterContainer = $(".notifications-center.arena-notifications-center");
     this.updatePositionClass();
     this.notificationsCenterHeader = $(".notifications-center-header");
     this.notificationsCenterContainer.appendChild(this.notificationsCenterHeader);
@@ -284,6 +284,9 @@ var NotificationsCenter = class extends Themable {
   }
   updateStyles() {
     if (this.notificationsCenterContainer && this.notificationsCenterHeader) {
+      if (this.notificationsCenterContainer.classList.contains("arena-notifications-center")) {
+        return;
+      }
       const borderColor = this.getColor(NOTIFICATIONS_CENTER_BORDER);
       this.notificationsCenterContainer.style.border = borderColor ? `1px solid ${borderColor}` : "";
       const headerForeground = this.getColor(NOTIFICATIONS_CENTER_HEADER_FOREGROUND);

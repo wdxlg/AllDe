@@ -10,7 +10,7 @@ import { DisposableStore, dispose, toDisposable } from "./module-0012.mjs";
 import { NotificationMessageRenderer, onDidChangeNotificationRowHeight } from "./module-3454.mjs";
 import { NotificationActionRunner, SHOW_NOTIFICATIONS_CENTER } from "./module-3451.mjs";
 import { ClearNotificationAction, ConfigureNotificationAction, CopyNotificationMessageAction } from "./module-3453.mjs";
-import { Severity2, withSeverityPrefix } from "./module-0336.mjs";
+import { INotificationService, Severity2, isNotificationSource, withSeverityPrefix } from "./module-0336.mjs";
 import { ChoiceAction, getNotificationsPosition } from "./module-1492.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { DEFAULT_CUSTOM_TITLEBAR_HEIGHT } from "./module-0515.mjs";
@@ -29,7 +29,7 @@ import { IContextMenuService } from "./module-0488.mjs";
 import { CommandsRegistry } from "./module-0087.mjs";
 import { URI } from "./module-0032.mjs";
 import { isNonEmptyArray } from "./module-0007.mjs";
-import { ActionRunner } from "./module-0082.mjs";
+import { ActionRunner, Separator, toAction } from "./module-0082.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const RING_RADIUS = 6.5;
@@ -47,16 +47,40 @@ const ARENA_HOVER_GRACE_MS = 1200;
 const ARENA_FADE_OUT_MS = 180;
 const ARENA_FAST_FADE_OUT_MS = 140;
 
+const NEGATED_KEYWORDS_RE = /(?:无|零|没有|未发现|0\s*个?)\s*(?:错误|异常|失败|告警|警告)|\b(?:no|zero|0|without)\s+(?:errors?|failures?|exceptions?|warnings?)\b/gi;
 const ERROR_KEYWORDS_RE = /(失败|错误|无法|不能|异常|出错|超时|未完成|没有开始|已停止|被拒|黑名单|打不开|未打开|\bfailed\b|\berror\b|\bunable to\b|\bcannot\b|\btimed?\s*out\b)/i;
-const SUCCESS_KEYWORDS_RE = /(成功|已完成|完成|已加入|已保存|已复制|已登录|已打开|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|\bsuccessfully\b|\bsucceeded\b|\bcopied\b|\bsaved\b|\bcompleted\b|\bconnected\b|\binstalled\b)/i;
-const WARNING_KEYWORDS_RE = /(注意|警告|人机验证|验证码|暂停|不可用|已存在|未找到|跳过|\bwarning\b|\bcaution\b|\bskipped\b|\bdeprecated\b)/i;
+const SUCCESS_KEYWORDS_RE = /(成功|已完成|完成|已加入|已保存|已复制|已登录|已打开|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|已发布|已安装|已就绪|校验通过|测试通过|验证通过|\bsuccessfully\b|\bsucceeded\b|\bcopied\b|\bsaved\b|\bcompleted\b|\bconnected\b|\binstalled\b)/i;
+const WARNING_KEYWORDS_RE = /(注意|警告|人机验证|验证码|暂停|不可用|已存在|未找到|跳过|限流|受限|\bwarning\b|\bcaution\b|\bskipped\b|\bdeprecated\b|\brate[ -]?limit\b)/i;
+const ONGOING_RESULT_RE = /成功|失败|已完成|错误|超时|出错|无法|未能|已取消|已停止|已结束|已保存|已加入|已登录|已复制|已更新|已删除|已恢复/;
+const ONGOING_START_RE = /^(?:正在|等待|请稍候|稍候|准备)/;
+const ONGOING_BODY_RE = /等待|请在下方|请完成|请在页面|加载中|下载中|处理中|登录中|注册中|验证中|仍在加载|请稍候|限流中|冷却中|倒计时|再等|秒后|重试中|限流冷却|限流[（(]|\b(?:loading|downloading|connecting|syncing|building|installing|fetching|processing|retrying|waiting)\b/i;
+
+function looksArenaOngoing(raw) {
+  const s = String(raw || "").trim();
+  if (!s) {
+    return false;
+  }
+  const clean = s.replace(NEGATED_KEYWORDS_RE, " ");
+  if (ONGOING_RESULT_RE.test(clean)) {
+    return false;
+  }
+  const dot = s.indexOf("·");
+  const core = dot > 0 && dot < 16 ? s.slice(dot + 1).trimStart() : s;
+  if (ONGOING_START_RE.test(core) || ONGOING_BODY_RE.test(core)) {
+    return true;
+  }
+  if ((core.endsWith("…") || core.endsWith("...")) && core.length <= 96) {
+    return true;
+  }
+  return false;
+}
 
 function inferArenaToastKind(item) {
+  const raw = item.message?.raw || "";
   if (item.hasProgress && !item.progress.state.done) {
     const st = item.progress.state;
-    const raw = item.message?.raw || "";
-    const hasDeterminate = typeof st.total === "number" && st.total > 0;
-    const hasStepDetail = raw.includes(": ") || raw.includes("：") || raw.includes(" · ");
+    const hasDeterminate = (typeof st.total === "number" && st.total > 0) || (typeof st.worked === "number" && st.worked > 0);
+    const hasStepDetail = raw.includes(": ") || raw.includes("：") || raw.includes(" · ") || raw.length > 44;
     return hasDeterminate || hasStepDetail ? "progress" : "spinner";
   }
   if (item.severity === Severity2.Error) {
@@ -65,14 +89,17 @@ function inferArenaToastKind(item) {
   if (item.severity === Severity2.Warning) {
     return "warning";
   }
-  const text = item.message?.raw || "";
-  if (ERROR_KEYWORDS_RE.test(text)) {
+  if (!item.hasActions && looksArenaOngoing(raw)) {
+    return "spinner";
+  }
+  const clean = raw.replace(NEGATED_KEYWORDS_RE, " ");
+  if (!item.hasActions && ERROR_KEYWORDS_RE.test(clean)) {
     return "error";
   }
-  if (SUCCESS_KEYWORDS_RE.test(text)) {
+  if (SUCCESS_KEYWORDS_RE.test(raw)) {
     return "success";
   }
-  if (WARNING_KEYWORDS_RE.test(text)) {
+  if (!item.hasActions && WARNING_KEYWORDS_RE.test(clean)) {
     return "warning";
   }
   return "info";
@@ -89,6 +116,8 @@ function getArenaLifetimeMs(kind, hasActions) {
     return 9000;
   }
   switch (kind) {
+    case "spinner":
+      return 8000;
     case "error":
       return 6500;
     case "warning":
@@ -100,8 +129,8 @@ function getArenaLifetimeMs(kind, hasActions) {
   }
 }
 
-function createSvgNode(tag, attrs) {
-  const el = document.createElementNS(SVG_NS, tag);
+function createSvgNode(tag, attrs, doc) {
+  const el = (doc || mainWindow.document).createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
     el.setAttribute(k, String(v));
   }
@@ -254,7 +283,7 @@ function computeProgressFraction(item) {
 
 // src/vs/workbench/browser/parts/notifications/notificationsToasts.ts
 var NotificationsToasts = class _NotificationsToasts extends Themable {
-  constructor(container3, model, instantiationService, layoutService, themeService, editorGroupService, contextKeyService, lifecycleService, hostService, environmentService, configurationService, openerService, contextMenuService) {
+  constructor(container3, model, instantiationService, layoutService, themeService, editorGroupService, contextKeyService, lifecycleService, hostService, environmentService, configurationService, openerService, contextMenuService, notificationService) {
     super(themeService);
     this.container = container3;
     this.model = model;
@@ -268,6 +297,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     this.configurationService = configurationService;
     this.openerService = openerService;
     this.contextMenuService = contextMenuService;
+    this.notificationService = notificationService;
     this._onDidChangeVisibility = this._register(new Emitter());
     this.onDidChangeVisibility = this._onDidChangeVisibility.event;
     this._isVisible = false;
@@ -320,6 +350,9 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         this.syncStackOrder();
       }
     }));
+    this._register(this.layoutService.onDidChangePartVisibility(() => {
+      this.updateTopOffset();
+    }));
     this._register(this.hostService.onDidChangeFocus((focused) => {
       for (const entry of this.entries) {
         if (entry.leaving || entry.isPersistent) {
@@ -330,7 +363,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
             entry.waitingForWindowFocus = false;
             this.armEntryTimer(entry, entry.remainingMs);
           }
-        } else if (entry.timerHandle && !entry.hovered && !entry.focused) {
+        } else if (entry.timerHandle && !entry.hovered && !entry.focused && !entry.menuOpen) {
           this.pauseEntryTimer(entry);
           entry.waitingForWindowFocus = true;
         }
@@ -460,6 +493,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       return void 0;
     }
     const raw = item.message?.raw || "";
+    const itemChannel = String(item.sourceId || item.source || "").trim();
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const entry = this.entries[i];
       if (entry.leaving || entry.isPersistent) {
@@ -469,6 +503,9 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         return entry;
       }
       if (!item.hasActions && !entry.item.hasActions && entry.rawText === raw) {
+        return entry;
+      }
+      if (!item.hasActions && !entry.item.hasActions && entry.isTextOngoing && itemChannel && String(entry.item.sourceId || entry.item.source || "").trim() === itemChannel) {
         return entry;
       }
       if (entry.item.equals(item)) {
@@ -592,11 +629,13 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       kind,
       isPersistent,
       isStickyPrompt: this.isItemStickyPrompt(item),
+      isTextOngoing: !isPersistent && kind === "spinner",
       startSeq: isPersistent ? this.nextStartSeq++ : 0,
       createdAt: Date.now(),
       rawText: item.message?.raw || "",
       hovered: false,
       focused: false,
+      menuOpen: false,
       leaving: false,
       hiddenByCap: false,
       pendingModelReplacement: false,
@@ -670,7 +709,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       }
       entry.hovered = false;
       this.applyEntrySizing(entry);
-      if (!entry.focused) {
+      if (!entry.focused && !entry.menuOpen) {
         this.resumeEntryTimerAfterHover(entry);
       }
     }));
@@ -692,8 +731,35 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       }
       if (!entry.leaving) {
         this.applyEntrySizing(entry);
-        if (!entry.hovered) {
+        if (!entry.hovered && !entry.menuOpen) {
           this.resumeEntryTimerAfterHover(entry);
+        }
+      }
+    }));
+
+    itemDisposables.add(addDisposableListener(pillEl, EventType.KEY_DOWN, (e) => {
+      if (entry.leaving) {
+        return;
+      }
+      if (e.key === "Escape" || e.key === "Delete") {
+        if (!entry.isPersistent) {
+          EventHelper.stop(e, true);
+          if (!entry.item.hasProgress) {
+            entry.item.close();
+          } else {
+            this.fadeOutEntry(entry, true);
+          }
+        }
+        return;
+      }
+      if ((e.key === "Enter" || e.key === " ") && e.target === pillEl) {
+        const primary = entry.item.actions?.primary || [];
+        if (primary.length === 1 && primary[0].enabled && !(primary[0] instanceof ChoiceAction)) {
+          EventHelper.stop(e, true);
+          this.createClosingRunner(entry.item).run(primary[0]);
+        } else if (!entry.isPersistent && primary.length === 0) {
+          EventHelper.stop(e, true);
+          this.fadeOutEntry(entry, true);
         }
       }
     }));
@@ -740,24 +806,73 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
 
     itemDisposables.add(addDisposableListener(pillEl, EventType.CONTEXT_MENU, (e) => {
       EventHelper.stop(e, true);
-      const menuActions = [this.copyAction];
-      if (isNonEmptyArray(entry.item.actions?.secondary)) {
-        const configureAction = this.instantiationService.createInstance(
-          ConfigureNotificationAction,
-          ConfigureNotificationAction.ID,
-          ConfigureNotificationAction.LABEL,
-          entry.item
-        );
-        entry.contentDisposables.add(configureAction);
-        menuActions.push(...entry.item.actions.secondary);
-      }
-      this.contextMenuService.showContextMenu({
-        getAnchor: () => e,
-        getActions: () => menuActions,
-        getActionsContext: () => entry.item,
-        actionRunner: this.actionRunner
-      });
+      const runner = entry.contentDisposables.add(this.createClosingRunner(entry.item));
+      this.openEntryContextMenu(entry, e, () => this.buildEntryMenuActions(entry, true), runner);
     }));
+  }
+  createClosingRunner(targetItem) {
+    const outerRunner = this.actionRunner;
+    return new class extends ActionRunner {
+      async runAction(action) {
+        await outerRunner.run(action, targetItem);
+        if (!(action instanceof ChoiceAction) || !action.keepOpen) {
+          targetItem.close();
+        }
+      }
+    }();
+  }
+  buildEntryMenuActions(entry, includeCopyAndClear) {
+    const item = entry.item;
+    const actions = [];
+    const source = { id: item.sourceId, label: item.source };
+    if (isNotificationSource(source)) {
+      const isSourceFiltered = this.notificationService.getFilter(source) === 1 /* ERROR */;
+      actions.push(toAction({
+        id: source.id,
+        label: isSourceFiltered ? localize(6857, null, source.label) : localize(6856, null, source.label),
+        run: () => this.notificationService.setFilter({
+          ...source,
+          filter: isSourceFiltered ? 0 /* OFF */ : 1 /* ERROR */
+        })
+      }));
+    }
+    if (isNonEmptyArray(item.actions?.secondary)) {
+      if (actions.length > 0) {
+        actions.push(new Separator());
+      }
+      actions.push(...item.actions.secondary);
+    }
+    if (includeCopyAndClear) {
+      if (actions.length > 0) {
+        actions.push(new Separator());
+      }
+      actions.push(this.copyAction);
+      if (!entry.isPersistent && !item.hasProgress) {
+        const clearAct = entry.contentDisposables.add(this.instantiationService.createInstance(ClearNotificationAction, ClearNotificationAction.ID, ClearNotificationAction.LABEL));
+        actions.push(clearAct);
+      }
+    }
+    return actions;
+  }
+  openEntryContextMenu(entry, anchor, getActions, actionRunner) {
+    entry.menuOpen = true;
+    this.pauseEntryTimer(entry);
+    this.applyEntrySizing(entry);
+    this.contextMenuService.showContextMenu({
+      getAnchor: () => anchor,
+      getActions,
+      getActionsContext: () => entry.item,
+      actionRunner,
+      onHide: () => {
+        entry.menuOpen = false;
+        if (!entry.leaving && this.entries.includes(entry)) {
+          this.applyEntrySizing(entry);
+          if (!entry.hovered && !entry.focused) {
+            this.resumeEntryTimerAfterHover(entry);
+          }
+        }
+      }
+    });
   }
   hasSomeFocusedToast() {
     for (const entry of this.entries) {
@@ -783,6 +898,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       entry.kind = inferArenaToastKind(item);
       entry.isPersistent = nowPersistent;
       entry.isStickyPrompt = this.isItemStickyPrompt(item);
+      entry.isTextOngoing = !nowPersistent && entry.kind === "spinner";
 
       if (!wasPersistent && nowPersistent) {
         entry.startSeq = this.nextStartSeq++;
@@ -796,7 +912,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         this.scheduleEntryLifetime(entry);
       } else if (!nowPersistent && (e.kind === 0 /* SEVERITY */ || e.kind === 1 /* MESSAGE */ || e.kind === 2 /* ACTIONS */)) {
         entry.remainingMs = getArenaLifetimeMs(entry.kind, item.hasActions);
-        if (!entry.hovered && !entry.focused) {
+        if (!entry.hovered && !entry.focused && !entry.menuOpen) {
           this.scheduleEntryLifetime(entry);
         }
       }
@@ -807,10 +923,14 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
   }
   rebindEntry(entry, newItem) {
     const oldItem = entry.item;
+    const wasTextOngoing = entry.isTextOngoing && !oldItem.hasProgress;
     entry.pendingModelReplacement = false;
     if (oldItem !== newItem) {
       this.mapNotificationToEntry.delete(oldItem);
       oldItem.updateVisibility(false);
+      if (wasTextOngoing) {
+        try { oldItem.close(); } catch { }
+      }
       entry.item = newItem;
       this.mapNotificationToEntry.set(newItem, entry);
       this.bindItemListeners(entry);
@@ -820,11 +940,12 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     entry.kind = inferArenaToastKind(newItem);
     entry.isPersistent = this.isItemPersistentOngoing(newItem);
     entry.isStickyPrompt = this.isItemStickyPrompt(newItem);
+    entry.isTextOngoing = !entry.isPersistent && entry.kind === "spinner";
     entry.createdAt = Date.now();
     entry.remainingMs = getArenaLifetimeMs(entry.kind, newItem.hasActions);
     this.renderEntryContent(entry);
     this.syncStackOrder();
-    if (!entry.hovered && !entry.focused) {
+    if (!entry.hovered && !entry.focused && !entry.menuOpen) {
       this.scheduleEntryLifetime(entry);
     }
   }
@@ -857,9 +978,11 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     if (isProgressLayout) {
       const { title, detail } = splitProgressMessage(item);
       measuredTitleText = title;
-      measuredDetailText = detail || "进行中…";
+      measuredDetailText = detail || "";
       entry.textSpanEl.textContent = title;
       entry.detailSpanEl.textContent = measuredDetailText;
+      const showDetail = measuredDetailText.length > 0;
+      entry.pillEl.classList.toggle("no-detail", !showDetail);
 
       if (typeof fraction === "number") {
         const pct = Math.round(fraction * 100);
@@ -874,8 +997,16 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         entry.barFillEl.classList.add("is-indeterminate");
       }
       entry.barTrackEl.style.display = "";
-      entry.detailWrapEl.style.display = "";
+      entry.detailWrapEl.style.display = showDetail ? "" : "none";
     } else {
+      entry.pillEl.classList.remove("no-detail");
+      const rawClean = (item.message?.raw || "").replace(/(\r\n|\n|\r)/gm, " ").trim();
+      const showSourcePrefix = !!(hasActions && item.source && !rawClean.includes(String(item.source)));
+      if (showSourcePrefix) {
+        const srcSpan = $("span.arena-toast-source");
+        srcSpan.textContent = `${item.source} · `;
+        entry.textSpanEl.appendChild(srcSpan);
+      }
       const renderedMsg = NotificationMessageRenderer.render(item.message, {
         callback: (link2) => {
           this.openerService.open(URI.parse(link2), { allowCommands: true });
@@ -883,7 +1014,8 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         toDispose: entry.contentDisposables
       });
       entry.textSpanEl.appendChild(renderedMsg);
-      measuredTitleText = (renderedMsg.textContent || item.message?.raw || "").replace(/(\r\n|\n|\r)/gm, " ").trim();
+      const plainRendered = (renderedMsg.textContent || rawClean).replace(/(\r\n|\n|\r)/gm, " ").trim();
+      measuredTitleText = showSourcePrefix ? `${item.source} · ${plainRendered}` : plainRendered;
       entry.pctEl.textContent = "";
       entry.pctEl.style.display = "none";
       entry.barTrackEl.style.display = "none";
@@ -893,19 +1025,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     let actionsWidth = 0;
     const primaryActions = item.actions?.primary || [];
     if (primaryActions.length > 0) {
-      const btnRunner = entry.contentDisposables.add(new class extends ActionRunner {
-        constructor(outerRunner, targetItem) {
-          super();
-          this.outerRunner = outerRunner;
-          this.targetItem = targetItem;
-        }
-        async runAction(action) {
-          this.outerRunner.run(action, this.targetItem);
-          if (!(action instanceof ChoiceAction) || !action.keepOpen) {
-            this.targetItem.close();
-          }
-        }
-      }(this.actionRunner, item));
+      const btnRunner = entry.contentDisposables.add(this.createClosingRunner(item));
 
       for (let i = 0; i < primaryActions.length; i++) {
         const action = primaryActions[i];
@@ -922,6 +1042,16 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
             btnRunner.run(action);
           }
         }));
+        if (typeof action.onDidChange === "function") {
+          entry.contentDisposables.add(action.onDidChange((ev) => {
+            if (ev?.enabled !== void 0) {
+              btn.disabled = !action.enabled;
+            }
+            if (ev?.label !== void 0) {
+              btn.textContent = action.label;
+            }
+          }));
+        }
         entry.actionsEl.appendChild(btn);
         actionsWidth += this.measureSingleLineWidth(action.label, true) + 22;
 
@@ -929,16 +1059,12 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
           const dropBtn = $("button.arena-toast-btn.is-dropdown", {
             type: "button",
             title: ConfigureNotificationAction.LABEL || "More Actions",
-            "aria-label": ConfigureNotificationAction.LABEL || "More Actions"
+            "aria-label": ConfigureNotificationAction.LABEL || "More Actions",
+            "aria-haspopup": "menu"
           }, "▾");
           entry.contentDisposables.add(addDisposableListener(dropBtn, EventType.CLICK, (e) => {
             EventHelper.stop(e, true);
-            this.contextMenuService.showContextMenu({
-              getAnchor: () => dropBtn,
-              getActions: () => action.menu,
-              getActionsContext: () => item,
-              actionRunner: btnRunner
-            });
+            this.openEntryContextMenu(entry, dropBtn, () => action.menu, btnRunner);
           }));
           entry.actionsEl.appendChild(dropBtn);
           actionsWidth += 24;
@@ -949,6 +1075,27 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       entry.actionsEl.style.display = "none";
     }
 
+    // Secondary choices & source filter menu must be discoverable and keyboard-accessible.
+    const secondaryActions = item.actions?.secondary || [];
+    const hasSourceMenu = isNotificationSource({ id: item.sourceId, label: item.source });
+    const showMoreBtn = secondaryActions.length > 0 || (hasActions && hasSourceMenu);
+    if (showMoreBtn) {
+      const moreBtn = $("button.arena-toast-btn.is-dropdown", {
+        type: "button",
+        title: ConfigureNotificationAction.LABEL || "More Actions",
+        "aria-label": ConfigureNotificationAction.LABEL || "More Actions",
+        "aria-haspopup": "menu"
+      }, "⋯");
+      const secondaryRunner = entry.contentDisposables.add(this.createClosingRunner(item));
+      entry.contentDisposables.add(addDisposableListener(moreBtn, EventType.CLICK, (e) => {
+        EventHelper.stop(e, true);
+        this.openEntryContextMenu(entry, moreBtn, () => this.buildEntryMenuActions(entry, false), secondaryRunner);
+      }));
+      entry.actionsEl.appendChild(moreBtn);
+      entry.actionsEl.style.display = "";
+      actionsWidth += 24;
+    }
+
     const showCloseBtn = !entry.isPersistent && (hasActions || entry.isStickyPrompt);
     entry.closeBtnEl.style.display = showCloseBtn ? "" : "none";
     if (showCloseBtn) {
@@ -956,7 +1103,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     }
 
     const hasPct = !!entry.pctEl.textContent;
-    const hasMetaRight = hasPct || primaryActions.length > 0 || showCloseBtn;
+    const hasMetaRight = hasPct || primaryActions.length > 0 || showMoreBtn || showCloseBtn;
     entry.metaRightEl.style.display = hasMetaRight ? "" : "none";
     const measuredMetaW = hasMetaRight
       ? Math.max(Math.ceil(entry.metaRightEl.getBoundingClientRect().width), (hasPct ? 30 : 0) + actionsWidth)
@@ -996,7 +1143,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     this.applyEntrySizing(entry);
   }
   applyEntrySizing(entry) {
-    const isExpanded = entry.hovered || entry.focused;
+    const isExpanded = entry.hovered || entry.focused || entry.menuOpen;
     const targetW = isExpanded ? entry.expandedWidth : entry.collapsedWidth;
     entry.pillEl.style.width = `${targetW}px`;
     entry.pillEl.classList.toggle("is-hovered", isExpanded);
@@ -1033,7 +1180,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     entry.timerStartedAt = Date.now();
     entry.timerHandle = setTimeout(() => {
       entry.timerHandle = void 0;
-      if (!entry.leaving && !entry.isPersistent && !entry.hovered && !entry.focused) {
+      if (!entry.leaving && !entry.isPersistent && !entry.hovered && !entry.focused && !entry.menuOpen) {
         this.fadeOutEntry(entry, false);
       }
     }, ms);
@@ -1356,6 +1503,7 @@ NotificationsToasts = __decorateClass([
   __decorateParam(9, IWorkbenchEnvironmentService),
   __decorateParam(10, IConfigurationService),
   __decorateParam(11, IOpenerService),
-  __decorateParam(12, IContextMenuService)
+  __decorateParam(12, IContextMenuService),
+  __decorateParam(13, INotificationService)
 ], NotificationsToasts);
 export { NotificationsToasts };

@@ -32,6 +32,70 @@ import { IConfigurationService } from "./module-0132.mjs";
 
 
 // src/vs/workbench/browser/parts/notifications/notificationsViewer.ts
+var ARENA_NC_SVG_NS = "http://www.w3.org/2000/svg";
+var ARENA_NC_NEGATED_RE = /(?:无|零|没有|未发现|0\s*个?)\s*(?:错误|异常|失败|告警|警告)|\b(?:no|zero|0|without)\s+(?:errors?|failures?|exceptions?|warnings?)\b/gi;
+var ARENA_NC_SUCCESS_RE = /(成功|已完成|完成|已加入|已保存|已复制|已登录|已打开|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|已发布|已安装|校验通过|测试通过|验证通过|\bsuccessfully\b|\bsucceeded\b|\bcopied\b|\bsaved\b|\bcompleted\b|\bconnected\b|\binstalled\b)/i;
+var ARENA_NC_ERROR_RE = /(失败|错误|无法|不能|异常|出错|超时|未完成|没有开始|已停止|被拒|黑名单|\bfailed\b|\berror\b|\bunable to\b|\bcannot\b|\btimed?\s*out\b)/i;
+var ARENA_NC_WARN_RE = /(注意|警告|人机验证|验证码|暂停|不可用|已存在|未找到|跳过|限流|受限|\bwarning\b|\bcaution\b|\bskipped\b|\bdeprecated\b)/i;
+
+function createArenaViewerIcon(notification, ownerDoc) {
+  const doc = ownerDoc || globalThis.document;
+  const svg = doc.createElementNS(ARENA_NC_SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("arena-nc-svg");
+  const add = (tag, attrs) => {
+    const n = doc.createElementNS(ARENA_NC_SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    svg.appendChild(n);
+  };
+  if (notification.hasProgress && !notification.progress.state.done) {
+    const st = notification.progress.state;
+    const hasPct = typeof st.total === "number" && st.total > 0 && typeof st.worked === "number";
+    const circ = 2 * Math.PI * 6.5;
+    if (!hasPct) svg.classList.add("is-spinning");
+    add("circle", { cx: 8, cy: 8, r: 6.5, fill: "none", stroke: "#40424a", "stroke-width": 2 });
+    const arcAttrs = { cx: 8, cy: 8, r: 6.5, fill: "none", stroke: "#60aaff", "stroke-width": 2, "stroke-linecap": "round", class: "arena-nc-ring-arc" };
+    if (hasPct) {
+      const pct = Math.max(0.02, Math.min(1, st.worked / st.total));
+      arcAttrs["stroke-dasharray"] = `${(circ * pct).toFixed(2)} ${circ.toFixed(2)}`;
+      arcAttrs["transform"] = "rotate(-90 8 8)";
+    }
+    add("circle", arcAttrs);
+    return svg;
+  }
+  let kind = "info";
+  if (notification.severity === Severity2.Error) {
+    kind = "error";
+  } else if (notification.severity === Severity2.Warning) {
+    kind = "warning";
+  } else {
+    const raw = notification.message?.raw || "";
+    const clean = raw.replace(ARENA_NC_NEGATED_RE, " ");
+    const hasActs = isNonEmptyArray(notification.actions?.primary);
+    if (!hasActs && ARENA_NC_ERROR_RE.test(clean)) kind = "error";
+    else if (ARENA_NC_SUCCESS_RE.test(raw)) kind = "success";
+    else if (!hasActs && ARENA_NC_WARN_RE.test(clean)) kind = "warning";
+  }
+  if (kind === "success") {
+    add("circle", { cx: 8, cy: 8, r: 8, fill: "#54d686" });
+    add("path", { d: "M4.5 8.3L7.0 10.85L11.65 5.45", fill: "none", stroke: "#242529", "stroke-width": 1.85, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  } else if (kind === "error") {
+    add("circle", { cx: 8, cy: 8, r: 8, fill: "#ff636e" });
+    add("path", { d: "M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65", fill: "none", stroke: "#242529", "stroke-width": 1.85, "stroke-linecap": "round" });
+  } else if (kind === "warning") {
+    add("circle", { cx: 8, cy: 8, r: 8, fill: "#ffbe3c" });
+    add("path", { d: "M8 4.35L8 8.75", fill: "none", stroke: "#242529", "stroke-width": 1.9, "stroke-linecap": "round" });
+    add("circle", { cx: 8, cy: 11.55, r: 1.08, fill: "#242529" });
+  } else {
+    add("circle", { cx: 8, cy: 8, r: 8, fill: "#60aaff" });
+    add("circle", { cx: 8, cy: 4.65, r: 1.08, fill: "#242529" });
+    add("path", { d: "M8 7.45L8 11.65", fill: "none", stroke: "#242529", "stroke-width": 1.85, "stroke-linecap": "round" });
+  }
+  return svg;
+}
 var DEFAULT_NOTIFICATION_ROW_HEIGHT = 42;
 
 var COMPACT_NOTIFICATION_ROW_HEIGHT = 34;
@@ -305,20 +369,22 @@ var NotificationTemplateRenderer = class extends Disposable {
           break;
         case 3 /* PROGRESS */:
           this.renderProgress(notification);
+          this.renderSeverity(notification);
           break;
         case 1 /* MESSAGE */:
           this.renderMessage(notification, messageCustomHover);
+          this.renderSeverity(notification);
           break;
       }
     }));
   }
   renderSeverity(notification) {
     NotificationTemplateRenderer.SEVERITIES.forEach((severity) => {
-      if (notification.severity !== severity) {
-        this.template.icon.classList.remove(...ThemeIcon.asClassNameArray(this.toSeverityIcon(severity)));
-      }
+      this.template.icon.classList.remove(...ThemeIcon.asClassNameArray(this.toSeverityIcon(severity)));
     });
-    this.template.icon.classList.add(...ThemeIcon.asClassNameArray(this.toSeverityIcon(notification.severity)));
+    this.template.icon.classList.add("arena-nc-icon");
+    clearNode(this.template.icon);
+    this.template.icon.appendChild(createArenaViewerIcon(notification, this.template.icon.ownerDocument));
   }
   renderMessage(notification, customHover) {
     clearNode(this.template.message);
@@ -373,7 +439,7 @@ var NotificationTemplateRenderer = class extends Disposable {
       const that = this;
       const actionRunner = this.inputDisposables.add(new class extends ActionRunner {
         async runAction(action) {
-          that.actionRunner.run(action, notification);
+          await that.actionRunner.run(action, notification);
           if (!(action instanceof ChoiceAction) || !action.keepOpen) {
             notification.close();
           }

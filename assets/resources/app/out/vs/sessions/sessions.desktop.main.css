@@ -62663,6 +62663,10 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   height: 62px;
   padding: 7px 12px 7px 36px;
 }
+.monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-pill.mode-progress.no-detail {
+  min-height: 46px;
+  height: 46px;
+}
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-pill.is-multiline {
   align-items: flex-start;
   height: auto;
@@ -62726,6 +62730,9 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-text {
   color: #f2f2f4;
   line-height: 16px;
+}
+.monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-source {
+  color: #a8aab2;
 }
 .monaco-workbench > .notifications-toasts.arena-notifications-toasts .arena-toast-text a {
   color: #60aaff;
@@ -62874,5 +62881,112 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 .modern-ui-notifications-dialogs.monaco-workbench > .notifications-center.bottom-left {
   right: auto;
   left: 14px;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center,
+.modern-ui-notifications-dialogs.monaco-workbench > .notifications-center.arena-notifications-center {
+  background: rgba(30, 31, 35, 0.98) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(0, 0, 0, 0.25) !important;
+  color: #f2f2f4;
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center.bottom-left {
+  left: 14px !important;
+  right: auto !important;
+  bottom: 36px;
+}
+.monaco-workbench.nostatusbar > .notifications-center.arena-notifications-center.bottom-left {
+  bottom: 14px;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center > .notifications-center-header {
+  height: 32px;
+  padding: 0 8px 0 12px;
+  background: transparent !important;
+  color: #a8aab2 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.monaco-workbench > .notifications-center.arena-notifications-center > .notifications-center-header > .notifications-center-header-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: #a8aab2;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notifications-center-header-toolbar .action-label {
+  color: #a8aab2 !important;
+  border-radius: 4px;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notifications-center-header-toolbar .action-label:hover {
+  background: rgba(255, 255, 255, 0.10) !important;
+  color: #f2f2f4 !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notifications-list-container {
+  background: transparent !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .monaco-list .monaco-list-row {
+  background: transparent !important;
+  border: none !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item {
+  background: rgba(36, 37, 41, 0.96);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+  color: #f2f2f4;
+  padding: 6px 10px 6px 12px;
+  transition: background 120ms ease;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .monaco-list-row:hover .notification-list-item,
+.monaco-workbench > .notifications-center.arena-notifications-center .monaco-list-row.focused .notification-list-item {
+  background: rgba(45, 47, 53, 0.98) !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-icon.arena-nc-icon {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  margin-right: 8px;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .arena-nc-svg.is-spinning {
+  animation: arena-toast-ring-spin 1120ms linear infinite;
+  transform-origin: 50% 50%;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .arena-nc-svg.is-spinning .arena-nc-ring-arc {
+  animation: arena-toast-ring-sweep 1550ms ease-in-out infinite;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-message {
+  color: #f2f2f4 !important;
+  font-size: 12px;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-message a {
+  color: #60aaff !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-source {
+  color: #a8aab2 !important;
+  font-size: 11px;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-buttons-container .monaco-button {
+  border-radius: 4px !important;
+  font-size: 11px !important;
+  padding: 2px 9px !important;
+  background: rgba(96, 170, 255, 0.22) !important;
+  border: 1px solid rgba(96, 170, 255, 0.38) !important;
+  color: #dcebff !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .notification-list-item-buttons-container .monaco-button.secondary {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #f2f2f4 !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .monaco-progress-container {
+  height: 3px !important;
+  background: #40424a !important;
+}
+.monaco-workbench > .notifications-center.arena-notifications-center .monaco-progress-container .progress-bit {
+  height: 3px !important;
+  background-color: #60aaff !important;
+  border-radius: 2px;
 }
 /* opencode-arena-notifications-end */

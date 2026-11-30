@@ -1389,9 +1389,20 @@ body.rv .rv-layer:is(:hover, :focus-within) .rv-icon { opacity: .85; }
 @container (max-width: 640px) { .cv-zoombar .cv-modeseg .cv-lbl { display: none; } }
 
 /* ===== single-canvas (2026-11-20)：成员编排并入 AI 画布，一张画布；只留「预设」；错误提示小而自动消失 ===== */
-body.tc-body .tc-feedback, body.tc-body .tc-feedback:not(:empty) { position: fixed; top: auto; left: auto; right: 12px; bottom: 48px; transform: none; z-index: 60; width: auto; height: auto; max-width: min(360px, calc(100vw - 24px)); max-height: 3.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; font-size: 12px; line-height: 1.5; border-radius: 4px; box-shadow: var(--tc-shadow); }
-body.tc-body .tc-feedback:empty { display: none; }
-body.tc-body .tc-feedback.error { color: var(--vscode-errorForeground); border: 1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)); background: var(--vscode-notifications-background, var(--vscode-editorWidget-background)); }
+.oc-at-pill{position:fixed!important;left:14px!important;right:auto!important;bottom:14px;z-index:2600;box-sizing:border-box;display:inline-flex!important;align-items:center;min-height:32px;height:32px;max-width:calc(100vw - 28px)!important;padding:0 12px 0 36px!important;margin:0;border:0!important;border-radius:6px!important;background:rgba(36,37,41,.96)!important;color:#f2f2f4!important;box-shadow:0 4px 16px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.07)!important;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,-apple-system,sans-serif;font-size:12px!important;font-weight:400;line-height:16px!important;cursor:pointer;user-select:none;overflow:hidden;opacity:0;pointer-events:none;transform:translate3d(0,6px,0)!important;transition:opacity .18s ease-out,transform .18s cubic-bezier(.215,.61,.355,1),max-width .19s cubic-bezier(.215,.61,.355,1)}
+.oc-at-pill.show{opacity:1!important;pointer-events:auto!important;transform:translate3d(0,0,0)!important}
+.oc-at-pill[hidden],.oc-at-pill.hidden,.oc-at-pill:empty{display:none!important}
+.oc-at-pill.is-wrap{height:auto;align-items:flex-start;padding-top:8px!important;padding-bottom:8px!important}
+.oc-at-ic{position:absolute;left:12px;top:8px;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;pointer-events:none;flex:none}
+.oc-at-ic svg{width:16px!important;height:16px!important;display:block}
+.oc-at-ic svg.is-spin{animation:oc-at-spin 1.12s linear infinite;transform-origin:50% 50%}
+.oc-at-tx{display:block;min-width:0;max-width:min(380px,calc(100vw - 76px));overflow:hidden;white-space:nowrap;text-overflow:clip;color:#f2f2f4!important;transition:max-width .19s cubic-bezier(.215,.61,.355,1)}
+.oc-at-tx.is-faded{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent 100%)}
+.oc-at-pill:hover .oc-at-tx{max-width:min(780px,calc(100vw - 76px));-webkit-mask-image:none;mask-image:none}
+.oc-at-pill.is-wrap:hover .oc-at-tx{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+@keyframes oc-at-spin{to{transform:rotate(360deg)}}
+body.rv .rv-arena-toast.oc-at-pill { bottom: 42px !important; }
+body.tc-body .tc-feedback:empty { display: none !important; }
 .cv-one { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cv-one .tc-scroll { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .cv-one .cv-world { position: absolute; left: 0; top: 0; z-index: 2; transform-origin: 0 0; pointer-events: none; }
@@ -1682,9 +1693,8 @@ body.tc-body .tc-crop-stage { border-radius: 2px; box-shadow: none; outline: 1px
 body.tc-body .tc-crop-ring { border-color: rgb(255 255 255 / .85); }
 body.tc-body .tc-crop-zoom { accent-color: var(--vscode-button-background, var(--cs-accent)); }
 
-/* ---------- 提示条（toast）：VS Code 通知样式，淡入 + 4px ---------- */
-body.tc-body .tc-feedback:not(:empty) { border-radius: 4px; padding: 6px 10px; border: 1px solid var(--vscode-notifications-border, var(--cs-wborder)) !important; border-left-width: 1px !important; background: var(--vscode-notifications-background, var(--cs-widget)); color: var(--vscode-notifications-foreground, var(--cs-fg)); box-shadow: var(--cs-pop-shadow); backdrop-filter: none; animation: cs-toast-in var(--cs-mid) var(--cs-ease) both; }
-body.tc-body .tc-feedback.tc-out:not(:empty) { animation: cs-toast-out .12s var(--cs-ease) both; }
+/* ---------- 提示条（toast）：Arena 左下角胶囊通知样式 ---------- */
+body.tc-body .tc-feedback.oc-at-pill:not(:empty) { border-radius: 6px !important; padding: 0 12px 0 36px !important; border: 0 !important; background: rgba(36, 37, 41, .96) !important; color: #f2f2f4 !important; }
 
 /* ---------- 成员页：列表行 22–28px ---------- */
 body.tc-body .tc-mhead { height: 35px; padding: 0 12px; gap: 8px; }
