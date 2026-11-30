@@ -173,6 +173,24 @@ function ocFpHighlightCodeHtml(code) {
   return out;
 }
 
+// Trusted-Types-safe DOM syntax highlighter (no innerHTML in workbench main window)
+function ocFpAppendHighlightedCode(doc, container, code) {
+  const frag = doc.createDocumentFragment();
+  let last = 0;
+  OC_HL_RE.lastIndex = 0;
+  let m;
+  while ((m = OC_HL_RE.exec(code)) !== null) {
+    if (m.index > last) frag.appendChild(doc.createTextNode(code.slice(last, m.index)));
+    const span = doc.createElement("span");
+    span.className = m[1] ? "oc-hl-cmt" : m[2] ? "oc-hl-str" : m[3] ? "oc-hl-kw" : "oc-hl-num";
+    span.textContent = m[0];
+    frag.appendChild(span);
+    last = m.index + m[0].length;
+  }
+  if (last < code.length) frag.appendChild(doc.createTextNode(code.slice(last)));
+  container.replaceChildren(frag);
+}
+
 function ocFpEnsureStyle(doc) {
   if (doc.getElementById("oc-fp-style")) return;
   const st = doc.createElement("style");
@@ -391,13 +409,13 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   const prevSide = doc.createElement("button");
   prevSide.type = "button";
   prevSide.className = "oc-fp-side-nav prev";
-  prevSide.innerHTML = "&#x2039;";
+  prevSide.textContent = "\u2039";
   prevSide.title = "上一个文件 (← 或小键盘 4)";
 
   const nextSide = doc.createElement("button");
   nextSide.type = "button";
   nextSide.className = "oc-fp-side-nav next";
-  nextSide.innerHTML = "&#x203A;";
+  nextSide.textContent = "\u203A";
   nextSide.title = "下一个文件 (→ 或小键盘 6)";
 
   const panel = doc.createElement("div");
@@ -684,14 +702,25 @@ async function ocShowFilePreview(accessor, arg, listArg) {
         metaSpan.textContent = `共 ${parsed.totalEntries} 项${sizeStr ? " · " + sizeStr : ""}`;
         const tbl = doc.createElement("table");
         tbl.className = "oc-fp-table";
-        tbl.innerHTML = `<thead><tr><th>#</th><th>内部路径</th><th>原始大小</th><th>压缩后</th></tr></thead>`;
+        const thead = doc.createElement("thead");
+        const htr = doc.createElement("tr");
+        for (const hLabel of ["#", "内部路径", "原始大小", "压缩后"]) {
+          const th = doc.createElement("th");
+          th.textContent = hLabel;
+          htr.appendChild(th);
+        }
+        thead.appendChild(htr);
         const tb = doc.createElement("tbody");
         parsed.entries.forEach((en, i) => {
           const tr = doc.createElement("tr");
-          tr.innerHTML = `<td>${i + 1}</td><td>${en.isDir ? "📁 " : "📄 "}${ocFpEsc(en.name)}</td><td>${en.isDir ? "—" : ocFpFormatSize(en.uncompSize)}</td><td>${en.isDir ? "—" : ocFpFormatSize(en.compSize)}</td>`;
+          const c0 = doc.createElement("td"); c0.textContent = String(i + 1);
+          const c1 = doc.createElement("td"); c1.textContent = (en.isDir ? "📁 " : "📄 ") + en.name;
+          const c2 = doc.createElement("td"); c2.textContent = en.isDir ? "—" : ocFpFormatSize(en.uncompSize);
+          const c3 = doc.createElement("td"); c3.textContent = en.isDir ? "—" : ocFpFormatSize(en.compSize);
+          tr.append(c0, c1, c2, c3);
           tb.appendChild(tr);
         });
-        tbl.appendChild(tb);
+        tbl.append(thead, tb);
         body.append(tbl);
         return;
       }
@@ -780,7 +809,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
       pre.className = "oc-fp-code";
       const sliceTxt = maxShowLines < lines.length ? lines.slice(0, maxShowLines).join("\n") + "\n\n…（后略，可在编辑器打开完整文件）" : text;
       if (OC_FP_CODE.test(p) && sliceTxt.length <= 350000) {
-        pre.innerHTML = ocFpHighlightCodeHtml(sliceTxt);
+        ocFpAppendHighlightedCode(doc, pre, sliceTxt);
       } else {
         pre.textContent = sliceTxt;
       }
@@ -812,7 +841,7 @@ function ocPreviewFile(arg, listArg) {
   const rawObj = arg && typeof arg === "object" && !URI.isUri(arg) && arg.uri ? arg : null;
   const uri = ocFpToUri(rawObj ? rawObj.uri : arg);
   if (!ocFpInsta || !uri) return false;
-  ocFpInsta.invokeFunction((accessor) => ocShowFilePreview(accessor, uri, listArg ?? rawObj?.list)).catch?.(() => {});
+  ocFpInsta.invokeFunction((accessor) => ocShowFilePreview(accessor, uri, listArg ?? rawObj?.list)).catch?.((err) => { try { console.error("[OpenCode FilePreview]", err); } catch {} });
   return true;
 }
 
@@ -822,4 +851,4 @@ function ocFpIsPlainOpen(ev) {
   return true;
 }
 
-export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocFpIsPlainOpen, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml };
+export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocFpIsPlainOpen, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml, ocFpAppendHighlightedCode };

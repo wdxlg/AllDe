@@ -1,7 +1,8 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatChangesSummaryPart.ts
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { FileAccess } from "./module-0033.mjs";
 import { Disposable, DisposableStore, combinedDisposable, toDisposable } from "./module-0012.mjs";
 import { $, EventHelper, addDisposableListener, isKeyboardEvent, isMouseEvent } from "./module-0075.mjs";
 import { ChatEditingSnapshotTextModelContentProvider } from "./module-2257.mjs";
@@ -702,7 +703,7 @@ function installOcRichArtifactStyle(doc) {
   if (!doc || OC_RICH_ART_DOCS.has(doc)) return;
   OC_RICH_ART_DOCS.add(doc);
   const st = doc.createElement("style");
-  st.id = "oc-rich-artifacts-v4-style";
+  st.id = "oc-rich-artifacts-v5-style";
   st.textContent = [
     ".oc-turn-files { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }",
     ".oc-turn-files:empty { display: none; }",
@@ -721,82 +722,94 @@ function installOcRichArtifactStyle(doc) {
     ".oc-chat-changes-more { border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12.5px; text-align: left; }",
     ".oc-chat-artifacts-more { display: inline-flex; align-items: center; gap: 2px; margin-top: 6px; padding: 2px 0; border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12.5px; cursor: pointer; }",
     ".oc-chat-artifacts-more:hover { color: var(--vscode-foreground); }",
-    ".oc-turn-files .oc-chat-artifacts-list { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important; gap: 10px !important; align-items: start !important; margin: 6px 0 !important; }",
-    ".oc-turn-files .oc-chat-artifacts-list.is-single { grid-template-columns: minmax(260px, 560px) !important; }",
-    ".oc-turn-files .oc-chat-artifact.oc-rich-card { display: flex !important; flex-direction: column !important; padding: 0 !important; margin: 0 !important; border-radius: 10px !important; overflow: hidden !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 85%, transparent) !important; background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1f1f22)) !important; box-shadow: 0 3px 12px rgba(0,0,0,0.18) !important; cursor: pointer !important; transition: border-color 130ms ease, box-shadow 130ms ease, transform 100ms ease !important; }",
-    ".oc-turn-files .oc-chat-artifact.oc-rich-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 68%, transparent) !important; box-shadow: 0 6px 20px rgba(0,0,0,0.28) !important; }",
-    ".oc-rich-card-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; min-height: 38px; border-bottom: 1px solid rgba(128,128,128,0.14); background: color-mix(in srgb, var(--vscode-sideBar-background, #18181b) 55%, transparent); }",
-    ".oc-rich-card.no-body .oc-rich-card-head { border-bottom: none; }",
-    ".oc-rich-ext-badge { flex: none; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; line-height: 1.3; }",
-    ".oc-rich-ext-badge.kind-media { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }",
-    ".oc-rich-ext-badge.kind-web { background: rgba(251, 146, 60, 0.17); color: #fb923c; }",
-    ".oc-rich-ext-badge.kind-table { background: rgba(52, 211, 153, 0.16); color: #34d399; }",
-    ".oc-rich-ext-badge.kind-av { background: rgba(167, 139, 250, 0.18); color: #a78bfa; }",
-    ".oc-rich-ext-badge.kind-zip { background: rgba(251, 191, 36, 0.16); color: #fbbf24; }",
-    ".oc-rich-ext-badge.kind-doc { background: rgba(248, 113, 113, 0.16); color: #f87171; }",
-    ".oc-rich-ext-badge.kind-code { background: rgba(96, 165, 250, 0.16); color: #60a5fa; }",
-    ".oc-rich-titles { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
-    ".oc-rich-title-main { font-size: 12.5px; font-weight: 600; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-rich-title-sub { font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }",
-    ".oc-rich-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; opacity: 0.65; transition: opacity 120ms ease; }",
-    ".oc-rich-card:hover .oc-rich-actions { opacity: 1; }",
-    ".oc-rich-act-btn { width: 24px; height: 24px; border: none; border-radius: 5px; background: transparent; color: var(--vscode-foreground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }",
-    ".oc-rich-act-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.25)); }",
-    ".oc-rich-img-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 110px; max-height: 230px; overflow: hidden; background-color: #151518; background-image: linear-gradient(45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(-45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(255,255,255,.03) 75%),linear-gradient(-45deg,transparent 75%,rgba(255,255,255,.03) 75%); background-size: 16px 16px; background-position: 0 0,0 8px,8px -8px,-8px 0; }",
-    ".oc-rich-img-stage img { display: block; max-width: 100%; max-height: 230px; width: auto; height: auto; object-fit: contain; }",
-    ".oc-rich-web-stage { position: relative; height: 158px; overflow: hidden; background: #121215; }",
-    ".oc-rich-web-stage iframe { width: 250%; height: 250%; border: 0; transform: scale(0.4); transform-origin: 0 0; pointer-events: none; background: #fff; }",
-    ".oc-rich-web-stage.interactive iframe { pointer-events: auto; }",
-    ".oc-rich-web-pill { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 2px 8px; border-radius: 99px; font-size: 10.5px; font-weight: 600; background: rgba(20,20,24,0.84); color: #ddd; border: 1px solid rgba(255,255,255,0.16); cursor: pointer; }",
-    ".oc-rich-web-pill:hover { background: var(--vscode-focusBorder, #0078d4); color: #fff; border-color: transparent; }",
-    ".oc-rich-table-wrap { overflow: hidden; max-height: 152px; position: relative; }",
+    ".oc-turn-files .oc-chat-artifacts-list { display: flex !important; flex-wrap: wrap !important; gap: 10px !important; align-items: flex-start !important; margin: 4px 0 !important; }",
+    /* ---- Frameless Pure Image & Video (No outer border, hover-only top-left ellipsis metadata + top-right glass actions) ---- */
+    ".oc-turn-files .oc-art-frameless-media { position: relative !important; display: inline-flex !important; flex-direction: column !important; width: fit-content !important; max-width: min(100%, 540px) !important; min-width: 140px !important; border-radius: 10px !important; overflow: hidden !important; border: none !important; padding: 0 !important; margin: 0 !important; background: transparent !important; box-shadow: 0 4px 18px rgba(0,0,0,0.22) !important; cursor: zoom-in !important; line-height: 0 !important; outline: none !important; transition: box-shadow 140ms ease !important; }",
+    ".oc-turn-files .oc-art-frameless-media:hover { box-shadow: 0 8px 26px rgba(0,0,0,0.34) !important; }",
+    ".oc-art-pure-img { display: block !important; max-width: 100% !important; max-height: 340px !important; width: auto !important; height: auto !important; border-radius: 10px !important; object-fit: contain !important; user-select: none !important; }",
+    ".oc-art-pure-video { display: block !important; max-width: 100% !important; max-height: 320px !important; width: auto !important; height: auto !important; border-radius: 10px !important; background: #0b0b0e !important; object-fit: contain !important; }",
+    ".oc-media-play-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 42px; height: 42px; border-radius: 50%; background: rgba(15,15,20,0.68); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: #fff; border: 1px solid rgba(255,255,255,0.26); display: flex; align-items: center; justify-content: center; font-size: 14px; pointer-events: none; transition: transform 130ms ease, background 130ms ease; line-height: 1; }",
+    ".oc-art-frameless-media:hover .oc-media-play-badge { transform: translate(-50%, -50%) scale(1.07); background: rgba(59,130,246,0.85); border-color: transparent; }",
+    ".oc-media-hover-top { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px 9px 22px 11px; background: linear-gradient(180deg, rgba(10,10,14,0.84) 0%, rgba(10,10,14,0.46) 58%, rgba(10,10,14,0) 100%); opacity: 0; transform: translateY(-3px); transition: opacity 140ms ease, transform 140ms ease; pointer-events: none; line-height: 1.32; }",
+    ".oc-art-frameless-media:hover .oc-media-hover-top, .oc-art-frameless-media:focus-visible .oc-media-hover-top { opacity: 1; transform: translateY(0); }",
+    ".oc-media-hover-info { flex: 1 1 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1.5px; pointer-events: none; }",
+    ".oc-media-hover-name { font-size: 12px; font-weight: 600; color: #f8fafc; text-shadow: 0 1px 3px rgba(0,0,0,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".oc-media-hover-meta { font-size: 10.5px; color: rgba(226,232,240,0.9); text-shadow: 0 1px 2px rgba(0,0,0,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }",
+    ".oc-media-hover-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; pointer-events: auto; }",
+    ".oc-media-glass-btn { width: 25px; height: 25px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2); background: rgba(18,18,24,0.68); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #f8fafc !important; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-size: 12.5px; transition: background 120ms ease, border-color 120ms ease; }",
+    ".oc-media-glass-btn:hover { background: rgba(59,130,246,0.88); border-color: rgba(255,255,255,0.35); color: #fff !important; }",
+    /* ---- Modern Structured Cards (Code, Table, Doc, Audio, Zip, Compact File) ---- */
+    ".oc-turn-files .oc-chat-artifact.oc-rich-card { display: flex !important; flex-direction: column !important; width: min(100%, 440px) !important; flex: 1 1 300px !important; max-width: 560px !important; padding: 0 !important; margin: 0 !important; border-radius: 10px !important; overflow: hidden !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.25)) 78%, transparent) !important; background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1c1c20)) 92%, transparent) !important; box-shadow: 0 2px 10px rgba(0,0,0,0.14) !important; cursor: pointer !important; transition: border-color 130ms ease, box-shadow 130ms ease, background 130ms ease !important; }",
+    ".oc-turn-files .oc-chat-artifact.oc-rich-card.is-compact-pill { flex: 0 1 320px !important; width: auto !important; min-width: 220px !important; max-width: 420px !important; border-radius: 9px !important; }",
+    ".oc-turn-files .oc-chat-artifact.oc-rich-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #3b82f6) 62%, transparent) !important; box-shadow: 0 6px 18px rgba(0,0,0,0.24) !important; }",
+    ".oc-rich-card-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 10px; min-height: 34px; border-bottom: 1px solid rgba(128,128,128,0.12); background: color-mix(in srgb, var(--vscode-sideBar-background, #18181b) 48%, transparent); }",
+    ".oc-rich-card.no-body .oc-rich-card-head { border-bottom: none; padding: 8px 11px; min-height: 38px; }",
+    ".oc-rich-ext-badge { flex: none; font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px; padding: 2px 5.5px; border-radius: 4.5px; text-transform: uppercase; line-height: 1.25; }",
+    ".oc-rich-ext-badge.kind-media { background: rgba(56, 189, 248, 0.15); color: #38bdf8; }",
+    ".oc-rich-ext-badge.kind-web { background: rgba(251, 146, 60, 0.16); color: #fb923c; }",
+    ".oc-rich-ext-badge.kind-table { background: rgba(52, 211, 153, 0.15); color: #34d399; }",
+    ".oc-rich-ext-badge.kind-av { background: rgba(167, 139, 250, 0.17); color: #a78bfa; }",
+    ".oc-rich-ext-badge.kind-zip { background: rgba(251, 191, 36, 0.15); color: #fbbf24; }",
+    ".oc-rich-ext-badge.kind-doc { background: rgba(244, 114, 182, 0.15); color: #f472b6; }",
+    ".oc-rich-ext-badge.kind-code { background: rgba(96, 165, 250, 0.15); color: #60a5fa; }",
+    ".oc-rich-titles { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 7px; overflow: hidden; }",
+    ".oc-rich-card.no-body .oc-rich-titles { flex-direction: column; align-items: stretch; gap: 1px; }",
+    ".oc-rich-title-main { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }",
+    ".oc-rich-title-sub { font-size: 11px; color: var(--vscode-descriptionForeground); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; flex: 1 1 auto; min-width: 0; }",
+    ".oc-rich-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms ease; margin-left: auto; }",
+    ".oc-rich-card:hover .oc-rich-actions, .oc-rich-card:focus-within .oc-rich-actions { opacity: 1; pointer-events: auto; }",
+    ".oc-rich-act-btn { width: 23px; height: 23px; border: none; border-radius: 5px; background: transparent; color: var(--vscode-descriptionForeground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background 100ms ease, color 100ms ease; }",
+    ".oc-rich-act-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.24)); color: var(--vscode-foreground); }",
+    ".oc-rich-table-wrap { overflow: hidden; max-height: 146px; position: relative; }",
     ".oc-rich-mini-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }",
-    ".oc-rich-mini-table th { text-align: left; padding: 4px 8px; font-weight: 600; color: var(--vscode-foreground); background: rgba(128,128,128,0.11); border-bottom: 1px solid rgba(128,128,128,0.2); white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }",
-    ".oc-rich-mini-table td { padding: 3.5px 8px; color: var(--vscode-descriptionForeground); border-bottom: 1px solid rgba(128,128,128,0.08); white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }",
-    ".oc-rich-mini-table tr:nth-child(even) td { background: rgba(128,128,128,0.035); }",
-    ".oc-rich-doc-excerpt { padding: 9px 12px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; line-height: 1.5; color: var(--vscode-descriptionForeground); background: linear-gradient(180deg, transparent 0%, rgba(128,128,128,0.03) 100%); max-height: 132px; overflow: hidden; position: relative; }",
-    ".oc-rich-doc-h { font-size: 12.5px; font-weight: 600; color: var(--vscode-foreground); margin-bottom: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-rich-mini-table th { text-align: left; padding: 4.5px 9px; font-weight: 600; color: var(--vscode-foreground); background: rgba(128,128,128,0.09); border-bottom: 1px solid rgba(128,128,128,0.16); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }",
+    ".oc-rich-mini-table td { padding: 3.5px 9px; color: var(--vscode-descriptionForeground); border-bottom: 1px solid rgba(128,128,128,0.07); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }",
+    ".oc-rich-mini-table tr:nth-child(even) td { background: rgba(128,128,128,0.03); }",
+    ".oc-rich-doc-excerpt { padding: 9px 12px 11px; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; line-height: 1.5; color: var(--vscode-descriptionForeground); max-height: 132px; overflow: hidden; position: relative; }",
+    ".oc-rich-doc-h { font-size: 12.5px; font-weight: 600; color: var(--vscode-foreground); padding-left: 7px; border-left: 2.5px solid #f472b6; margin-bottom: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
     ".oc-rich-doc-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-rich-code-box { position: relative; display: grid; grid-template-columns: auto 1fr; margin: 0; padding: 7px 0; font-family: var(--vscode-editor-font-family, Consolas, monospace); font-size: 11px; line-height: 1.48; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 88%, #000 12%); max-height: 148px; overflow: hidden; }",
-    ".oc-rich-code-gutter { padding: 0 8px 0 10px; text-align: right; color: rgba(140,148,160,0.55); user-select: none; border-right: 1px solid rgba(128,128,128,0.14); white-space: pre; }",
-    ".oc-rich-code-pre { margin: 0; padding: 0 10px; white-space: pre; overflow: hidden; color: var(--vscode-editor-foreground, #d4d4d4); }",
-    ".oc-rich-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: linear-gradient(180deg, transparent, var(--vscode-editorWidget-background, #1f1f22)); pointer-events: none; }",
-    ".oc-rich-audio-bar { display: flex; align-items: center; gap: 9px; padding: 9px 12px; }",
-    ".oc-rich-play-btn { flex: none; width: 28px; height: 28px; border-radius: 50%; border: none; background: var(--vscode-focusBorder, #0078d4); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 12px; }",
-    ".oc-rich-wave { flex: 1 1 auto; display: flex; align-items: center; gap: 2px; height: 24px; cursor: pointer; }",
-    ".oc-rich-wave-bar { flex: 1; border-radius: 2px; background: rgba(128,128,128,0.32); transition: background-color 100ms ease; }",
+    ".oc-rich-code-box { position: relative; display: grid; grid-template-columns: auto 1fr; margin: 0; padding: 7px 0; font-family: var(--vscode-editor-font-family, Consolas, monospace); font-size: 11px; line-height: 1.5; background: color-mix(in srgb, var(--vscode-editor-background, #141519) 92%, #000 8%); max-height: 146px; overflow: hidden; }",
+    ".oc-rich-code-gutter { padding: 0 8px 0 10px; text-align: right; color: rgba(140,148,160,0.48); user-select: none; border-right: 1px solid rgba(128,128,128,0.12); white-space: pre; }",
+    ".oc-rich-code-pre { margin: 0; padding: 0 10px; white-space: pre; overflow: hidden; color: var(--vscode-editor-foreground, #d4d4d8); }",
+    ".oc-rich-code-pre .oc-hl-kw { color: #c084fc; }",
+    ".oc-rich-code-pre .oc-hl-str { color: #86efac; }",
+    ".oc-rich-code-pre .oc-hl-cmt { color: #6b7280; font-style: italic; }",
+    ".oc-rich-code-pre .oc-hl-num { color: #38bdf8; }",
+    ".oc-rich-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: linear-gradient(180deg, transparent, var(--vscode-editorWidget-background, #1c1c20)); pointer-events: none; }",
+    ".oc-rich-audio-bar { display: flex; align-items: center; gap: 10px; padding: 8px 11px 9px; }",
+    ".oc-rich-play-btn { flex: none; width: 28px; height: 28px; border-radius: 50%; border: none; background: var(--vscode-focusBorder, #3b82f6); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 11.5px; box-shadow: 0 2px 6px rgba(59,130,246,0.35); }",
+    ".oc-rich-wave { flex: 1 1 auto; display: flex; align-items: center; gap: 2px; height: 22px; cursor: pointer; }",
+    ".oc-rich-wave-bar { flex: 1; border-radius: 2px; background: rgba(128,128,128,0.3); transition: background-color 100ms ease; }",
     ".oc-rich-wave-bar.played { background: var(--vscode-focusBorder, #38bdf8); }",
     ".oc-rich-audio-time { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }",
-    ".oc-rich-video-stage { position: relative; height: 158px; background: #0d0d10; display: flex; align-items: center; justify-content: center; overflow: hidden; }",
-    ".oc-rich-video-stage video { width: 100%; height: 100%; object-fit: contain; }",
-    ".oc-rich-video-play { position: absolute; width: 38px; height: 38px; border-radius: 50%; background: rgba(0,0,0,0.62); color: #fff; border: 1px solid rgba(255,255,255,0.28); display: flex; align-items: center; justify-content: center; pointer-events: none; }",
-    ".oc-rich-zip-list { padding: 7px 11px 9px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--vscode-descriptionForeground); }",
-    ".oc-rich-zip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }",
-    ".oc-rich-zip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-rich-zip-sz { flex: none; font-size: 10.5px; opacity: 0.75; font-variant-numeric: tabular-nums; }",
-    ".oc-chat-web-sources { margin: 4px 0 2px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.28)) 82%, transparent); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e22)) 78%, transparent); overflow: hidden; }",
-    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 11px; cursor: pointer; user-select: none; transition: background 120ms ease; }",
+    ".oc-rich-zip-list { padding: 6px 11px 8px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--vscode-descriptionForeground); }",
+    ".oc-rich-zip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }",
+    ".oc-rich-zip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }",
+    ".oc-rich-zip-sz { flex: none; font-size: 10.5px; opacity: 0.72; font-variant-numeric: tabular-nums; }",
+    /* ---- Horizontal Row-by-Row Web Sources ---- */
+    ".oc-chat-web-sources { margin: 4px 0 2px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.24)) 80%, transparent); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1b1b20)) 75%, transparent); overflow: hidden; }",
+    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6.5px 11px; cursor: pointer; user-select: none; transition: background 120ms ease; }",
     ".oc-web-sources-bar:hover { background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 75%, transparent); }",
     ".oc-web-sources-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }",
     ".oc-web-favicon-stack { display: inline-flex; align-items: center; padding-left: 2px; }",
-    ".oc-web-favicon-chip { width: 18px; height: 18px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1.5px solid var(--vscode-editorWidget-background, #202024); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -5px; flex: none; box-shadow: 0 1px 3px rgba(0,0,0,0.25); font-size: 9.5px; font-weight: 600; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-favicon-chip { width: 17px; height: 17px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1.5px solid var(--vscode-editorWidget-background, #202024); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -4px; flex: none; box-shadow: 0 1px 3px rgba(0,0,0,0.22); font-size: 9px; font-weight: 700; color: var(--vscode-descriptionForeground); }",
     ".oc-web-favicon-chip:first-child { margin-left: 0; }",
-    ".oc-web-favicon-chip img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",
-    ".oc-web-sources-label { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); letter-spacing: 0.01em; }",
-    ".oc-web-sources-count { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.22)) 55%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
+    ".oc-web-favicon-chip img { width: 12px; height: 12px; border-radius: 2px; object-fit: contain; display: block; }",
+    ".oc-web-sources-label { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); }",
+    ".oc-web-sources-count { font-size: 11px; padding: 0.5px 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.2)) 55%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
     ".oc-web-sources-chevron { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.8; }",
-    ".oc-web-sources-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 7px; padding: 2px 10px 10px; }",
-    ".oc-web-source-card { display: flex; flex-direction: column; gap: 4px; padding: 7px 9px; border-radius: 8px; text-decoration: none !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.24)) 72%, transparent); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 72%, transparent); transition: border-color 120ms ease, background 120ms ease, transform 90ms ease; cursor: pointer; min-width: 0; position: relative; }",
-    ".oc-web-source-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 65%, transparent); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.14)) 82%, transparent); }",
-    ".oc-web-source-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }",
-    ".oc-web-source-icon { width: 15px; height: 15px; border-radius: 3.5px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.18)) 40%, transparent); font-size: 9.5px; font-weight: 700; color: var(--vscode-descriptionForeground); }",
-    ".oc-web-source-icon img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",
-    ".oc-web-source-domain { font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }",
-    ".oc-web-source-idx { font-size: 10px; color: var(--vscode-descriptionForeground); opacity: 0.68; font-variant-numeric: tabular-nums; flex: none; }",
-    ".oc-web-source-title { font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--vscode-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }",
-    ".oc-web-source-snippet { font-size: 11px; line-height: 1.35; color: var(--vscode-descriptionForeground); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 20px); margin: 0 10px 9px; padding: 4px 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 75%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",
+    ".oc-web-sources-list { display: flex; flex-direction: column; gap: 3px; padding: 4px 10px 8px; border-top: 1px solid rgba(128,128,128,0.1); background: color-mix(in srgb, var(--vscode-editor-background, #151519) 62%, transparent); }",
+    ".oc-web-source-row { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 6px; text-decoration: none !important; color: inherit !important; background: rgba(128,128,128,0.035); border: 1px solid rgba(128,128,128,0.06); transition: background 110ms ease, border-color 110ms ease; cursor: pointer; min-width: 0; }",
+    ".oc-web-source-row:hover { background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.14)) 85%, transparent); border-color: color-mix(in srgb, var(--vscode-focusBorder, #3b82f6) 50%, transparent); }",
+    ".oc-web-source-icon { width: 16px; height: 16px; border-radius: 3.5px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; background: rgba(128,128,128,0.12); font-size: 9.5px; font-weight: 700; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-source-icon img { width: 14px; height: 14px; border-radius: 2.5px; object-fit: contain; display: block; }",
+    ".oc-web-source-texts { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
+    ".oc-web-source-title { font-size: 12px; font-weight: 500; line-height: 1.32; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-web-source-sub { font-size: 11px; line-height: 1.3; color: var(--vscode-descriptionForeground); opacity: 0.88; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-web-source-idx { flex: none; font-size: 10.5px; color: var(--vscode-descriptionForeground); opacity: 0.6; font-variant-numeric: tabular-nums; padding-left: 4px; }",
+    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 20px); margin: 0 10px 8px; padding: 4px 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 75%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",
     ".oc-web-sources-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 70%, transparent); }",
+    /* ---- Related Files Bar & Pills (preserved from 8c81) ---- */
     ".oc-chat-related { border-radius: 8px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e22)) 62%, transparent); overflow: hidden; }",
     ".oc-related-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 10px; cursor: pointer; user-select: none; }",
     ".oc-related-bar:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
@@ -945,24 +958,23 @@ var ChatOcArtifactsContentPart = class extends Disposable {
 
     if (this._webSourcesCollapsed) return;
 
-    const grid = node.appendChild($(".oc-web-sources-grid"));
+    const listWrap = node.appendChild($(".oc-web-sources-list"));
     const shown = this._webSourcesShowAll ? sources : sources.slice(0, OC_WEB_SOURCES_COLLAPSED);
     shown.forEach((src, idx) => {
-      const card = grid.appendChild($("a.oc-web-source-card"));
-      card.href = src.url;
-      card.tabIndex = 0;
-      const meta = card.appendChild($(".oc-web-source-meta"));
-      const iconBox = meta.appendChild($("span.oc-web-source-icon"));
+      const row = listWrap.appendChild($("a.oc-web-source-row"));
+      row.href = src.url;
+      row.tabIndex = 0;
+      const iconBox = row.appendChild($("span.oc-web-source-icon"));
       this._attachFaviconWithFallback(iconBox, doc, src.domain);
-      meta.appendChild($("span.oc-web-source-domain")).textContent = src.domain;
-      meta.appendChild($("span.oc-web-source-idx")).textContent = `#${idx + 1}`;
 
-      card.appendChild($(".oc-web-source-title")).textContent = src.title || src.domain;
-      if (src.snippet) {
-        card.appendChild($(".oc-web-source-snippet")).textContent = src.snippet;
-      }
+      const texts = row.appendChild($(".oc-web-source-texts"));
+      texts.appendChild($("span.oc-web-source-title")).textContent = src.title || src.domain;
+      texts.appendChild($("span.oc-web-source-sub")).textContent = src.snippet ? `${src.domain} — ${src.snippet}` : src.domain;
+
+      row.appendChild($("span.oc-web-source-idx")).textContent = `#${idx + 1}`;
+
       const hoverTip = [src.title, src.snippet, src.url].filter(Boolean).join("\n\n");
-      this._register(this.hoverService.setupDelayedHover(card, () => ({ content: hoverTip })));
+      this._register(this.hoverService.setupDelayedHover(row, () => ({ content: hoverTip })));
       const openLink = (e) => {
         EventHelper.stop(e, true);
         const uri = URI.parse(src.url);
@@ -972,8 +984,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           void this.commandService.executeCommand("vscode.open", uri);
         }
       };
-      this._register(addDisposableListener(card, "click", openLink));
-      this._register(addDisposableListener(card, "auxclick", (e) => { if (e.button === 1) openLink(e); }));
+      this._register(addDisposableListener(row, "click", openLink));
+      this._register(addDisposableListener(row, "auxclick", (e) => { if (e.button === 1) openLink(e); }));
     });
 
     if (sources.length > OC_WEB_SOURCES_COLLAPSED) {
@@ -1089,6 +1101,20 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       }));
     }
   }
+  _bindCardOpenHandlers(el, openPreviewWithPlaylist, openInEditorOrOs) {
+    this._register(addDisposableListener(el, "click", (ev) => {
+      if (ocFpIsPlainOpen(ev)) { EventHelper.stop(ev, true); openPreviewWithPlaylist(); return; }
+      openInEditorOrOs();
+    }));
+    this._register(addDisposableListener(el, "mousedown", (ev) => { if (ev.button === 1) ev.preventDefault(); }));
+    this._register(addDisposableListener(el, "auxclick", (ev) => {
+      if (ev.button !== 1) return;
+      ev.preventDefault(); ev.stopPropagation(); openInEditorOrOs();
+    }));
+    this._register(addDisposableListener(el, "keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { EventHelper.stop(e, true); openPreviewWithPlaylist(); }
+    }));
+  }
   _renderArtifactCard(list2, item, index2) {
     const doc = list2.ownerDocument;
     const ext = ocArtifactExt(item.name);
@@ -1101,7 +1127,101 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const isDoc = ext === "md" || ext === "markdown" || ext === "mdx";
     const isText = OC_ARTIFACT_TEXT_EXT.has(ext);
     const badgeKind = ocArtBadgeKind(ext);
+    const sizeLabel = ocFormatArtifactSize(item.size);
 
+    const openInEditorOrOs = () => {
+      if (!isImage && !isText && ext !== "pdf") {
+        void this.commandService.executeCommand("revealFileInOS", item.uri);
+      } else {
+        void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: false } });
+      }
+    };
+    const openPreviewWithPlaylist = () => {
+      const allUris = this._artifacts.map((a) => a.uri);
+      if (ocCanPreviewFile(item.uri) && ocPreviewFile(item.uri, allUris)) return;
+      openInEditorOrOs();
+    };
+
+    // ---- 1. Frameless Pure Image / Video Presentation (Hover-only top-left ellipsis metadata + top-right glass buttons) ----
+    if ((isImage && item.size <= 30 * 1024 * 1024) || (isVideo && item.size <= 80 * 1024 * 1024)) {
+      const wrap = list2.appendChild($("div.oc-art-frameless-media"));
+      wrap.tabIndex = 0;
+      wrap.setAttribute("role", "button");
+      wrap.setAttribute("aria-label", item.title || item.name);
+
+      const hoverTop = wrap.appendChild($(".oc-media-hover-top"));
+      const infoBox = hoverTop.appendChild($(".oc-media-hover-info"));
+      const nameEl = infoBox.appendChild($(".oc-media-hover-name"));
+      nameEl.textContent = item.title || item.name;
+      const metaEl = infoBox.appendChild($(".oc-media-hover-meta"));
+      const setMediaMeta = (parts) => {
+        metaEl.textContent = parts.filter(Boolean).join(" · ");
+      };
+      setMediaMeta([(ext || "IMG").toUpperCase(), sizeLabel]);
+
+      const actBox = hoverTop.appendChild($(".oc-media-hover-actions"));
+      const mkGlassBtn = (codicon, tip, fn) => {
+        const b = actBox.appendChild($("button.oc-media-glass-btn"));
+        b.type = "button";
+        b.classList.add(...ThemeIcon.asClassNameArray(codicon));
+        b.setAttribute("aria-label", tip);
+        this._register(this.hoverService.setupDelayedHover(b, () => ({ content: tip })));
+        this._register(addDisposableListener(b, "click", (e) => { EventHelper.stop(e, true); fn(); }));
+        return b;
+      };
+      mkGlassBtn(Codicon.copy, "复制文件路径", () => { void navigator.clipboard?.writeText(item.uri.fsPath); });
+      mkGlassBtn(Codicon.folderOpened, "在资源管理器中显示", () => { void this.commandService.executeCommand("revealFileInOS", item.uri); });
+      mkGlassBtn(Codicon.goToFile, "在编辑器中打开", () => openInEditorOrOs());
+
+      const fullTip = () => [item.title && item.title !== item.name ? `${item.title} (${item.name})` : item.name, metaEl.textContent, item.uri.fsPath].filter(Boolean).join("\n");
+      this._register(this.hoverService.setupDelayedHover(wrap, () => ({ content: fullTip() })));
+
+      if (isImage) {
+        this.fileService.readFile(item.uri).then((data) => {
+          if (this._store.isDisposed) return;
+          const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : `image/${ext}`;
+          const url = URL.createObjectURL(new Blob([data.value.buffer], { type: mime }));
+          this._objectUrls.push(url);
+          const img = doc.createElement("img");
+          img.className = "oc-art-pure-img";
+          img.alt = item.name;
+          img.onload = () => {
+            if (img.naturalWidth && img.naturalHeight) {
+              const ramBytes = img.naturalWidth * img.naturalHeight * 4;
+              setMediaMeta([
+                `${img.naturalWidth}×${img.naturalHeight}`,
+                sizeLabel,
+                `内存 ${ocFormatArtifactSize(ramBytes)}`
+              ]);
+            }
+          };
+          img.src = url;
+          wrap.insertBefore(img, hoverTop);
+        }, () => wrap.remove());
+      } else {
+        const vid = doc.createElement("video");
+        vid.className = "oc-art-pure-video";
+        vid.preload = "metadata";
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.onloadedmetadata = () => {
+          const dur = Number.isFinite(vid.duration) && vid.duration > 0 ? `${Math.floor(vid.duration / 60)}:${String(Math.floor(vid.duration % 60)).padStart(2, "0")}` : "";
+          const dim = vid.videoWidth && vid.videoHeight ? `${vid.videoWidth}×${vid.videoHeight}` : "";
+          setMediaMeta([(ext || "MP4").toUpperCase(), dim, dur, sizeLabel]);
+        };
+        try {
+          vid.src = FileAccess.asBrowserUri(item.uri).toString(true);
+        } catch {}
+        const playBadge = wrap.appendChild($(".oc-media-play-badge"));
+        playBadge.textContent = "▶";
+        wrap.insertBefore(vid, hoverTop);
+      }
+
+      this._bindCardOpenHandlers(wrap, openPreviewWithPlaylist, openInEditorOrOs);
+      return;
+    }
+
+    // ---- 2. Modern Structured / Compact Cards for Code, Table, Doc, Audio, Zip, PDF & Generic Files ----
     const card = list2.appendChild($("div.oc-chat-artifact.oc-rich-card"));
     card.style.setProperty("--oc-artifact-index", String(index2));
     card.tabIndex = 0;
@@ -1116,12 +1236,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const mainTitle = titles.appendChild($("span.oc-rich-title-main"));
     mainTitle.textContent = item.title || item.name;
     const subTitle = titles.appendChild($("span.oc-rich-title-sub"));
-    const sizeLabel = ocFormatArtifactSize(item.size);
-    const baseSub = item.title && item.title !== item.name ? `${item.name} · ${sizeLabel}` : sizeLabel;
-    subTitle.textContent = baseSub;
+    subTitle.textContent = sizeLabel;
     const updateMeta = (extra) => {
       const parts = [];
-      if (item.title && item.title !== item.name) parts.push(item.name);
       if (extra) parts.push(extra);
       if (sizeLabel) parts.push(sizeLabel);
       subTitle.textContent = parts.join(" · ");
@@ -1137,63 +1254,14 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       this._register(addDisposableListener(b, "click", (e) => { EventHelper.stop(e, true); fn(); }));
       return b;
     };
-
-    const openInEditorOrOs = () => {
-      if (!isImage && !isText && ext !== "pdf") {
-        void this.commandService.executeCommand("revealFileInOS", item.uri);
-      } else {
-        void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: false } });
-      }
-    };
-    const openPreviewWithPlaylist = () => {
-      const allUris = this._artifacts.map((a) => a.uri);
-      if (ocCanPreviewFile(item.uri) && ocPreviewFile(item.uri, allUris)) return;
-      openInEditorOrOs();
-    };
-
     mkAct(Codicon.copy, "复制文件路径", () => { void navigator.clipboard?.writeText(item.uri.fsPath); });
     mkAct(Codicon.folderOpened, "在资源管理器中显示", () => { void this.commandService.executeCommand("revealFileInOS", item.uri); });
     mkAct(Codicon.goToFile, "在编辑器中打开", () => openInEditorOrOs());
-    this._register(this.hoverService.setupDelayedHover(titles, () => ({ content: item.uri.fsPath })));
+    this._register(this.hoverService.setupDelayedHover(titles, () => ({ content: `${item.title || item.name}\n${item.uri.fsPath}` })));
 
     let hasBody = false;
 
-    if (isImage && item.size <= 20 * 1024 * 1024) {
-      hasBody = true;
-      const stage = card.appendChild($(".oc-rich-img-stage"));
-      this.fileService.readFile(item.uri).then((data) => {
-        if (this._store.isDisposed) return;
-        const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : `image/${ext}`;
-        const url = URL.createObjectURL(new Blob([data.value.buffer], { type: mime }));
-        this._objectUrls.push(url);
-        const img = doc.createElement("img");
-        img.alt = item.name;
-        img.onload = () => {
-          if (img.naturalWidth && img.naturalHeight) updateMeta(`${img.naturalWidth}×${img.naturalHeight}`);
-        };
-        img.src = url;
-        stage.appendChild(img);
-      }, () => stage.remove());
-    } else if (isHtml && item.size <= 2 * 1024 * 1024) {
-      hasBody = true;
-      const stage = card.appendChild($(".oc-rich-web-stage"));
-      const pill = stage.appendChild($("span.oc-rich-web-pill"));
-      pill.textContent = "🖱 启用卡片内交互";
-      this._register(addDisposableListener(pill, "click", (e) => {
-        EventHelper.stop(e, true);
-        const on = !stage.classList.contains("interactive");
-        stage.classList.toggle("interactive", on);
-        pill.textContent = on ? "✓ 交互中（点此锁定滚动）" : "🖱 启用卡片内交互";
-      }));
-      this.fileService.readFile(item.uri).then((data) => {
-        if (this._store.isDisposed) return;
-        const iframe = doc.createElement("iframe");
-        iframe.setAttribute("sandbox", "allow-scripts");
-        iframe.srcdoc = data.value.toString();
-        stage.insertBefore(iframe, pill);
-        updateMeta("HTML 实时视口");
-      }, () => stage.remove());
-    } else if (isTable && item.size <= 5 * 1024 * 1024) {
+    if (isTable && item.size <= 5 * 1024 * 1024) {
       hasBody = true;
       const wrap = card.appendChild($(".oc-rich-table-wrap"));
       this.fileService.readFile(item.uri, { length: 64 * 1024 }).then((data) => {
@@ -1201,8 +1269,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         const txt = data.value.toString();
         const { rows, totalRows } = ocFpParseCsv(txt, ext === "tsv" ? "\t" : ",", 7);
         if (!rows.length) { wrap.remove(); return; }
-        const cols = Math.min(5, Math.max(...rows.map((r) => r.length)));
-        updateMeta(`${totalRows} 行 × ${Math.max(...rows.map((r) => r.length))} 列`);
+        const totalCols = Math.max(...rows.map((r) => r.length));
+        const cols = Math.min(5, totalCols);
+        updateMeta(`${totalRows} 行 × ${totalCols} 列`);
         const tbl = doc.createElement("table");
         tbl.className = "oc-rich-mini-table";
         const thead = doc.createElement("thead");
@@ -1234,7 +1303,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         if (this._store.isDisposed) return;
         const raw = data.value.toString();
         const allLines = raw.split(/\r?\n/);
-        updateMeta(`文档 · ${allLines.length} 行`);
+        updateMeta(`${allLines.length} 行`);
         const clean = allLines.map((l) => l.trim()).filter((l) => l && !l.startsWith("```") && !/^[-=]{3,}$/.test(l));
         let startIdx = 0;
         if (clean[0]?.startsWith("#")) {
@@ -1248,7 +1317,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         });
         if (clean.length > startIdx + 4) box.appendChild($(".oc-rich-fade"));
       }, () => box.remove());
-    } else if (isAudio && item.size <= 30 * 1024 * 1024) {
+    } else if (isAudio && item.size <= 50 * 1024 * 1024) {
       hasBody = true;
       const bar = card.appendChild($(".oc-rich-audio-bar"));
       const playBtn = bar.appendChild($("button.oc-rich-play-btn"));
@@ -1274,10 +1343,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         EventHelper.stop(e, true);
         try {
           if (!audioObj) {
-            const d = await this.fileService.readFile(item.uri);
-            const url = URL.createObjectURL(new Blob([d.value.buffer], { type: "audio/" + (ext === "mp3" ? "mpeg" : ext) }));
-            this._objectUrls.push(url);
-            audioObj = new Audio(url);
+            const mediaUri = FileAccess.asBrowserUri(item.uri).toString(true);
+            audioObj = new Audio(mediaUri);
             this._activeAudios.push(audioObj);
             audioObj.ontimeupdate = () => {
               const ratio = audioObj.duration ? audioObj.currentTime / audioObj.duration : 0;
@@ -1292,40 +1359,21 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           openPreviewWithPlaylist();
         }
       }));
-    } else if (isVideo && item.size <= 50 * 1024 * 1024) {
-      hasBody = true;
-      const stage = card.appendChild($(".oc-rich-video-stage"));
-      this.fileService.readFile(item.uri).then((data) => {
-        if (this._store.isDisposed) return;
-        const url = URL.createObjectURL(new Blob([data.value.buffer], { type: "video/" + (ext === "mov" ? "mp4" : ext) }));
-        this._objectUrls.push(url);
-        const vid = doc.createElement("video");
-        vid.preload = "metadata";
-        vid.muted = true;
-        vid.playsInline = true;
-        vid.onloadedmetadata = () => {
-          if (vid.videoWidth && vid.videoHeight) updateMeta(`${vid.videoWidth}×${vid.videoHeight}`);
-        };
-        vid.src = url;
-        const overlay = stage.appendChild($(".oc-rich-video-play"));
-        overlay.textContent = "▶";
-        stage.insertBefore(vid, overlay);
-      }, () => stage.remove());
-    } else if (isZip && item.size <= 20 * 1024 * 1024) {
+    } else if (isZip && item.size <= 30 * 1024 * 1024) {
       hasBody = true;
       const zbox = card.appendChild($(".oc-rich-zip-list"));
       this.fileService.readFile(item.uri, { length: Math.min(item.size, 4 * 1024 * 1024) }).then((data) => {
         if (this._store.isDisposed) return;
         const parsed = ocFpParseZipEntries(data.value.buffer);
-        if (!parsed || !parsed.entries.length) { zbox.remove(); return; }
-        updateMeta(`内含 ${parsed.totalEntries} 项`);
+        if (!parsed || !parsed.entries.length) { zbox.remove(); card.classList.add("no-body", "is-compact-pill"); return; }
+        updateMeta(`${parsed.totalEntries} 项`);
         parsed.entries.slice(0, 4).forEach((en) => {
           const r = zbox.appendChild($(".oc-rich-zip-row"));
           r.appendChild($("span.oc-rich-zip-name")).textContent = (en.isDir ? "📁 " : "📄 ") + en.name;
           if (!en.isDir) r.appendChild($("span.oc-rich-zip-sz")).textContent = ocFormatArtifactSize(en.uncompSize);
         });
-      }, () => zbox.remove());
-    } else if (isText && item.size > 0 && item.size <= 2 * 1024 * 1024) {
+      }, () => { zbox.remove(); card.classList.add("no-body", "is-compact-pill"); });
+    } else if ((isText || isHtml) && item.size > 0 && item.size <= 2 * 1024 * 1024) {
       hasBody = true;
       const cbox = card.appendChild($(".oc-rich-code-box"));
       this.fileService.readFile(item.uri, { length: 16 * 1024 }).then((data) => {
@@ -1333,30 +1381,27 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         const txt = data.value.toString();
         const allLines = txt.split(/\r?\n/);
         const lang = OC_ART_LANG_NAMES[ext] || ext.toUpperCase() || "TEXT";
-        updateMeta(`${lang} · ${allLines.length} 行`);
-        const slice = allLines.slice(0, 8);
+        if (isHtml) {
+          const titleM = txt.match(/<title[^>]*>([^<]{1,80})<\/title>/i);
+          updateMeta(titleM?.[1]?.trim() ? `HTML · ${titleM[1].trim()}` : `HTML · ${allLines.length} 行`);
+        } else {
+          updateMeta(`${lang} · ${allLines.length} 行`);
+        }
+        const slice = allLines.slice(0, 7);
         const gutter = cbox.appendChild($(".oc-rich-code-gutter"));
         gutter.textContent = slice.map((_, i) => String(i + 1)).join("\n");
         const pre = cbox.appendChild($("pre.oc-rich-code-pre"));
-        pre.innerHTML = ocFpHighlightCodeHtml(slice.join("\n"));
-        if (allLines.length > 8) cbox.appendChild($(".oc-rich-fade"));
+        ocFpAppendHighlightedCode(doc, pre, slice.join("\n"));
+        if (allLines.length > 7) cbox.appendChild($(".oc-rich-fade"));
       }, () => cbox.remove());
     }
 
-    if (!hasBody) card.classList.add("no-body");
+    if (!hasBody) {
+      card.classList.add("no-body", "is-compact-pill");
+      if (ext === "pdf") updateMeta("PDF 文档 · 点击预览");
+    }
 
-    this._register(addDisposableListener(card, "click", (ev) => {
-      if (ocFpIsPlainOpen(ev)) { openPreviewWithPlaylist(); return; }
-      openInEditorOrOs();
-    }));
-    this._register(addDisposableListener(card, "mousedown", (ev) => { if (ev.button === 1) ev.preventDefault(); }));
-    this._register(addDisposableListener(card, "auxclick", (ev) => {
-      if (ev.button !== 1) return;
-      ev.preventDefault(); ev.stopPropagation(); openInEditorOrOs();
-    }));
-    this._register(addDisposableListener(card, "keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { EventHelper.stop(e, true); openPreviewWithPlaylist(); }
-    }));
+    this._bindCardOpenHandlers(card, openPreviewWithPlaylist, openInEditorOrOs);
   }
   // ---- 改动（Cursor 式 N Files Changed）----
   _editingDiffs() {
