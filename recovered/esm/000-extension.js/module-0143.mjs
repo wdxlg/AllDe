@@ -49,6 +49,8 @@ import { executeCustomTool } from "./module-0056.mjs";
 import { ideToolStructuredContent } from "./module-0146.mjs";
 import { parseBridgePlan, parseBridgeProgress, parseBridgeTodos } from "./module-0145.mjs";
 import { AsyncLocalStorage as OcActorStorage } from "node:async_hooks";
+import { createRequire as ocCreateEditLockRequire } from "node:module";
+const ocEditLockRequire = ocCreateEditLockRequire(import.meta.url);
 // Bridge 侧栏「发起方」：每次工具调用记录是谁发起的（本机 OpenCode 智能体 / 外部 MCP 客户端）。
 const OC_ACTOR_STORE = new OcActorStorage();
 const OC_CLIENT_NAMES = [[/^openai|chatgpt/i, "ChatGPT"], [/claude/i, "Claude"], [/cursor/i, "Cursor"], [/^hark/i, "Hark"], [/codex/i, "Codex"], [/gemini/i, "Gemini"], [/copilot|vscode/i, "VS Code Copilot"], [/windsurf|codeium/i, "Windsurf"], [/cline/i, "Cline"], [/inspector/i, "MCP Inspector"]];
@@ -730,6 +732,8 @@ var BridgeToolDispatcher = class {
   }
   async handleToolCall(rawToolName, args, extra) {
     const activeOwnerId = extra?.taskOwnerId ?? extra?.commandOwnerId;
+    const lockIntercept = this.guardByWorkspaceEditLock(rawToolName, args, activeOwnerId, extra);
+    if (lockIntercept) return lockIntercept;
     const stale = this.staleByOtherDialogue(rawToolName, args, activeOwnerId, extra);
     if (stale) return stale;
     try { // hark-ws-v2-20261127: 只读档位 / 工作区档位 / 受保护路径（.git、OpenCode 程序目录、只读工作区）
@@ -869,6 +873,70 @@ var BridgeToolDispatcher = class {
       return false;
     }
   }
+  /** Dynamically loads <workspaceRoot>/scripts/edit-lock.cjs when present (reloads automatically if mtime changes). */
+  loadWorkspaceEditLock() {
+    try {
+      const roots = this.deps?.workspaceRoots?.() || [];
+      const root = Array.isArray(roots) ? roots[0] : roots;
+      if (!root || typeof root !== "string") return null;
+      const scriptPath = pathAiReview.join(root, "scripts", "edit-lock.cjs");
+      if (!fsTakeover.existsSync(scriptPath)) return null;
+      const mtimeMs = fsTakeover.statSync(scriptPath).mtimeMs;
+      if (this._ocEditLockCache?.path === scriptPath && this._ocEditLockCache?.mtimeMs === mtimeMs) {
+        return this._ocEditLockCache.mod;
+      }
+      try { delete ocEditLockRequire.cache[ocEditLockRequire.resolve(scriptPath)]; } catch {}
+      const mod = ocEditLockRequire(scriptPath);
+      this._ocEditLockCache = { path: scriptPath, mtimeMs, mod };
+      return mod;
+    } catch {
+      return null;
+    }
+  }
+  /** Non-blocking multi-AI edit-lock coordination: redirects contested writes to pre-lock snapshot drafts and prevents packaging with unmerged drafts. */
+  guardByWorkspaceEditLock(rawToolName, args, owner, extra) {
+    try {
+      if (!owner) return null;
+      const name = this.workspaceToolName(rawToolName);
+      if (this.isIsolatedFileCall(name, extra)) return null;
+      const editLock = this.loadWorkspaceEditLock();
+      if (!editLock || typeof editLock.inspectForWrite !== "function") return null;
+      const dKeys = this.workspaceDialogueKeys(owner, extra, args);
+      const ownerKey = dKeys.find((k) => k.startsWith("task:")) || dKeys.find((k) => k.startsWith("ovs:")) || String(owner);
+      if (name === "apply_patch" || /^(?:write_file|edit_file|create_file)$/.test(name)) {
+        const targets = name === "apply_patch" ? patchTargetPaths(args) : (typeof args?.path === "string" ? [args.path] : []);
+        for (const tPath of targets) {
+          const v = editLock.inspectForWrite(tPath, ownerKey, [owner, ...dKeys]);
+          if (v && v.allowDirectWrite === false) {
+            if (v.reason === "resolving_conflict") {
+              const msg = `EDIT_LOCK_CONFLICT_PENDING: 文件 ${v.file} 存在待你收尾的三路合并冲突文件 ${v.conflictPath}。请先编辑 ${v.conflictPath} 合并保留双方全部改动，再运行 node scripts/edit-lock.cjs finalize ${v.file} --owner "${ownerKey}" --resolved "${v.conflictPath}" 写回原文件。`;
+              return { isError: true, content: [{ type: "text", text: msg }], structuredContent: { error: { code: "EDIT_LOCK_CONFLICT_PENDING", message: msg }, file: v.file, conflict_path: v.conflictPath } };
+            }
+            const holderText = v.heldBy ? `（当前持锁方：${v.heldBy.owner}${v.heldBy.note ? " · " + v.heldBy.note : ""}）` : "";
+            const msg = `EDIT_LOCK_CONCURRENT_DRAFT: 文件 ${v.file} 正处于多 AI 并发编辑锁保护中${holderText}，本次未直接改写原文件以防覆盖他人改动。\n`
+              + `请遵循「不空等、不丢改动」原则继续：\n`
+              + `1. 若你还有其他未锁文件需要更新，请先去更新其他文件；\n`
+              + `2. 若必须现在修改 ${v.file}，系统已按「对方上锁前的干净快照（${String(v.baseSha || "").slice(0, 8)}）」为你准备好独立模板副本：\n`
+              + `   ${v.draftPath}\n`
+              + `   请直接将补丁/修改应用到 ${v.draftPath}（不要直接写 ${v.file}），改完可继续处理其他文件；\n`
+              + `3. 所有文件处理完毕后，最后运行以下命令由你（后来者）自动完成三路合并，确保不丢失任何 AI 的修改：\n`
+              + `   node scripts/edit-lock.cjs finalize "${v.file}" --owner "${ownerKey}"`;
+            return { isError: true, content: [{ type: "text", text: msg }], structuredContent: { error: { code: "EDIT_LOCK_CONCURRENT_DRAFT", message: msg }, file: v.file, draft_path: v.draftPath, base_sha: v.baseSha } };
+          }
+        }
+      } else if (name === "run_command" && looksLikePackagingCommand(args?.command) && typeof editLock.pendingDraftsForOwner === "function") {
+        const pending = editLock.pendingDraftsForOwner(ownerKey, [owner, ...dKeys]);
+        if (pending.length > 0) {
+          const list = pending.map((d) => `${d.file}（副本：${d.draftPath}）`).join("；");
+          const msg = `UNFINALIZED_EDIT_DRAFT: 本对话还有已修改但尚未三路合并回原文件的并发副本：${list}。打包命令未执行。请先运行 node scripts/edit-lock.cjs finalize --all --owner "${ownerKey}" 完成三路合并并确认无冲突后，再执行打包！`;
+          return { isError: true, content: [{ type: "text", text: msg }], structuredContent: { error: { code: "UNFINALIZED_EDIT_DRAFT", message: msg }, files: pending.map((d) => d.file) } };
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
   /** Refuse a patch built on a stale read when another dialogue changed the file since; expected_versions bypasses this. */
   staleByOtherDialogue(rawToolName, args, owner, extra) {
     try {
@@ -927,7 +995,34 @@ var BridgeToolDispatcher = class {
       if (!result || !owner) return result;
       const name = this.workspaceToolName(rawToolName);
       if (name === "read_files" || name === "read_file") {
-        if (!result.isError && !this.isIsolatedFileCall(name, extra)) this.workspaceActivity.recordRead(owner, readTargetPaths(args), this.workspaceDialogueKeys(owner, extra, args));
+        if (!result.isError && !this.isIsolatedFileCall(name, extra)) {
+          const rPaths = readTargetPaths(args);
+          const dKeys = this.workspaceDialogueKeys(owner, extra, args);
+          this.workspaceActivity.recordRead(owner, rPaths, dKeys);
+          try {
+            const editLock = this.loadWorkspaceEditLock();
+            if (editLock && typeof editLock.activePrimaryLocks === "function") {
+              const primaries = editLock.activePrimaryLocks();
+              if (primaries.length > 0) {
+                const mySet = new Set([owner, ...dKeys]);
+                const hits = [];
+                for (const rp of rPaths) {
+                  if (editLock.isDraftOrInternalPath?.(rp)) continue;
+                  let normRp = "";
+                  try { normRp = editLock.normalize(rp); } catch { continue; }
+                  const held = primaries.find((l) => l.file === normRp && !mySet.has(l.owner) && !(Array.isArray(l.ids) && l.ids.some((id) => mySet.has(id))));
+                  if (held) hits.push(`${normRp}（持锁方：${held.owner}）`);
+                }
+                if (hits.length > 0) {
+                  const ownerKey = dKeys.find((k) => k.startsWith("task:")) || dKeys.find((k) => k.startsWith("ovs:")) || String(owner);
+                  const lockTip = `[并发编辑锁提示] 当前读取的文件正被其他对话上锁修改中：${hits.join("、")}。磁盘原文件可能处于对方编辑中间态。若你也需修改该文件，切勿空等：可先改其他未锁文件；若必须立即改此文件，请运行 node scripts/edit-lock.cjs acquire <文件> --owner "${ownerKey}" 获取「对方上锁前的干净快照副本」进行修改，收尾时运行 finalize 三路合并。`;
+                  const content = Array.isArray(result.content) ? result.content : [];
+                  if (content[0]?.type === "text") return { ...result, content: [{ ...content[0], text: `${content[0].text}\n\n${lockTip}` }, ...content.slice(1)] };
+                }
+              }
+            }
+          } catch {}
+        }
         return result;
       }
       if (name === "apply_patch" || /^(?:write_file|edit_file|create_file)$/.test(name)) {

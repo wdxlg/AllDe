@@ -334,6 +334,7 @@ export class WorkspaceActivityLedger {
     lines.push("5. 若构建锁被其他对话占用，每 30 秒检查一次、最多等 10 分钟后重试，不要删除锁，也不要询问用户；超时再报告锁的持有者。");
     lines.push("6. 提交时只 git add 本对话改过的文件，不要 git add -A / git add . / commit -a；格式化、lint --fix、代码生成只作用于本对话改过的文件。");
     lines.push("7. 完成后报告：版本号、产物路径，以及包含了哪些对话的改动。");
+    lines.push("8. 多 AI 同改同一文件规则（拒绝空等浪费时间 & 绝不丢失他人修改）：改共享文件前运行 node scripts/edit-lock.cjs acquire <文件> --owner <本对话标识>；若已被其他 AI 上锁，能先更新其他未锁文件就先更新其他文件；若必须立即更新该文件，请直接修改自动生成的「对方上锁前干净快照副本」（.edit-locks/drafts/...），改完可继续处理其他文件，最后收尾时由后来者运行 node scripts/edit-lock.cjs finalize <文件> --owner <本对话标识> 执行三路合并，确保不丢失任何人的修改。");
     return lines.join("\n");
   }
 }
