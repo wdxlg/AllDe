@@ -72,6 +72,8 @@ var AgentSessionsControl = class extends Disposable {
     this._batchMode = false;
     this._batchSelectedKeys = /* @__PURE__ */ new Set();
     this._lastBatchClickedKey = void 0;
+    this._modifierAtPointerDown = false;
+    this._modifierResetTimer = void 0;
     this._lastLayoutHeight = void 0;
     this._lastLayoutWidth = void 0;
     this._onDidChangeBatchState = this._register(new Emitter());
@@ -160,7 +162,7 @@ var AgentSessionsControl = class extends Disposable {
     };
     const selectAllBtn = mkBtn(quickRow, "oc-batch-btn-ghost", "check-all", "全选", "全选 / 取消全选当前列表对话", () => this.toggleSelectAllBatch());
     const invertBtn = mkBtn(quickRow, "oc-batch-btn-ghost", "arrow-swap", "反选", "反向选择当前列表对话", () => this.invertBatchSelection());
-    const exitBtn = mkBtn(quickRow, "oc-batch-btn-ghost", "close", "完成", "退出批量管理 (Esc)", () => this.setBatchMode(false));
+    const exitBtn = mkBtn(quickRow, "oc-batch-btn-ghost", "close", "完成", "退出批量管理 / 清空多选 (Esc)", () => this.exitBatchOrMultiSelection());
     const actionsRow = append(bar, $("div.oc-batch-bar-actions"));
     const readBtn = mkBtn(actionsRow, "", "check", "已读", "批量标为已读 / 未读", () => this.runBatchToggleRead());
     const pinBtn = mkBtn(actionsRow, "", "pin", "置顶", "批量置顶 / 取消置顶", () => this.runBatchTogglePin());
@@ -168,20 +170,66 @@ var AgentSessionsControl = class extends Disposable {
     const archiveBtn = mkBtn(actionsRow, "", "archive", "存档", "批量存档 / 取消存档", () => this.runBatchToggleArchive());
     const deleteBtn = mkBtn(actionsRow, "oc-batch-btn-danger", "trash", "删除", "批量删除已选对话", () => this.runBatchDelete());
     this._batchBarRefs = { countEl, selectAllBtn, invertBtn, exitBtn, readBtn, pinBtn, wsBtn, archiveBtn, deleteBtn };
+    const recordPointerModifier = (e4) => {
+      const hasMod = Boolean(e4.ctrlKey || e4.metaKey || e4.shiftKey);
+      this._modifierAtPointerDown = hasMod;
+      clearTimeout(this._modifierResetTimer);
+      if (hasMod) {
+        this._modifierResetTimer = setTimeout(() => {
+          this._modifierAtPointerDown = false;
+        }, 1e3);
+      }
+    };
+    this._register(addDisposableListener(this.sessionsContainer, EventType.MOUSE_DOWN, recordPointerModifier, true));
+    this._register(addDisposableListener(this.sessionsContainer, "pointerdown", recordPointerModifier, true));
+    this._register(toDisposable(() => clearTimeout(this._modifierResetTimer)));
     this._register(addDisposableListener(this.sessionsContainer, EventType.KEY_DOWN, (e4) => {
-      if (!this._batchMode) return;
+      const nativeMultiCount = this.sessionsList?.getSelection().filter(isAgentSession).length ?? 0;
+      if (!this._batchMode && nativeMultiCount <= 1) return;
       const event = new StandardKeyboardEvent(e4);
       if (event.keyCode === 9 /* Escape */ && !this.sessionsListFindIsOpen) {
         EventHelper.stop(e4, true);
-        this.setBatchMode(false);
+        this.exitBatchOrMultiSelection();
       } else if ((e4.ctrlKey || e4.metaKey) && !e4.shiftKey && !e4.altKey && (e4.key === "a" || e4.key === "A")) {
         const tag = e4.target?.tagName;
         if (tag !== "INPUT" && tag !== "TEXTAREA") {
           EventHelper.stop(e4, true);
+          if (!this._batchMode) this.setBatchMode(true);
           this.selectAllBatch();
         }
       }
     }));
+  }
+  isBatchBarDesired() {
+    if (this._batchMode) return true;
+    const sel = this.sessionsList?.getSelection().filter(isAgentSession) ?? [];
+    return sel.length > 1;
+  }
+  getEffectiveManagedSessions() {
+    if (this._batchMode) return this.getBatchSelectedSessions();
+    const sel = this.sessionsList?.getSelection().filter(isAgentSession) ?? [];
+    return sel.length > 1 ? sel : [];
+  }
+  exitBatchOrMultiSelection() {
+    if (this._batchMode) {
+      this.setBatchMode(false);
+    }
+    if ((this.sessionsList?.getSelection().length ?? 0) > 1) {
+      this.sessionsList?.setSelection([]);
+    }
+    this.syncBatchBarVisibility();
+  }
+  syncBatchBarVisibility() {
+    if (!this.batchBar) return;
+    const shouldShow = this.isBatchBarDesired();
+    const wasShown = !this.batchBar.hidden;
+    this.batchBar.hidden = !shouldShow;
+    if (shouldShow) {
+      this.refreshBatchBarUi();
+    }
+    if (wasShown !== shouldShow) {
+      this.relayoutForBatchBar();
+    }
   }
   isBatchMode() {
     return this._batchMode;
@@ -204,11 +252,8 @@ var AgentSessionsControl = class extends Disposable {
       }
     }
     this.sessionsContainer?.classList.toggle("oc-batch-mode", next);
-    if (this.batchBar) {
-      this.batchBar.hidden = !next;
-    }
-    this.refreshBatchBarUi();
-    if (changed) {
+    this.syncBatchBarVisibility();
+    if (changed && !this.isBatchBarDesired()) {
       this.relayoutForBatchBar();
     }
     this._onDidChangeBatchState.fire();
@@ -343,6 +388,10 @@ var AgentSessionsControl = class extends Disposable {
     this._onDidChangeBatchState.fire();
   }
   toggleSelectAllBatch() {
+    if (!this._batchMode) {
+      const cur = this.sessionsList?.getSelection().filter(isAgentSession) ?? [];
+      this.setBatchMode(true, cur);
+    }
     const visible = this.getVisibleManageableSessions();
     const allChecked = visible.length > 0 && visible.every((s) => this._batchSelectedKeys.has(s.resource.toString()));
     if (allChecked) {
@@ -354,6 +403,10 @@ var AgentSessionsControl = class extends Disposable {
     this._onDidChangeBatchState.fire();
   }
   invertBatchSelection() {
+    if (!this._batchMode) {
+      const cur = this.sessionsList?.getSelection().filter(isAgentSession) ?? [];
+      this.setBatchMode(true, cur);
+    }
     const visible = this.getVisibleManageableSessions();
     for (const s of visible) {
       const k = s.resource.toString();
@@ -366,11 +419,12 @@ var AgentSessionsControl = class extends Disposable {
   refreshBatchBarUi() {
     const refs = this._batchBarRefs;
     if (!refs) return;
-    const selected = this.getBatchSelectedSessions();
+    const selected = this.getEffectiveManagedSessions();
     const visible = this.getVisibleManageableSessions();
     const n = selected.length;
     refs.countEl.textContent = visible.length > 0 ? `已选 ${n} / ${visible.length} 项` : `已选 ${n} 项`;
-    const allChecked = visible.length > 0 && visible.every((s) => this._batchSelectedKeys.has(s.resource.toString()));
+    const selKeys = new Set(selected.map((s) => s.resource.toString()));
+    const allChecked = visible.length > 0 && visible.every((s) => selKeys.has(s.resource.toString()));
     refs.selectAllBtn.labelSpan.textContent = allChecked ? "取消全选" : "全选";
     refs.selectAllBtn.btn.disabled = visible.length === 0;
     refs.invertBtn.btn.disabled = visible.length === 0;
@@ -394,7 +448,7 @@ var AgentSessionsControl = class extends Disposable {
     this.hasMultipleAgentSessionsSelectedContextKey.set(n > 1);
   }
   runBatchToggleRead() {
-    const selected = this.getBatchSelectedSessions();
+    const selected = this.getEffectiveManagedSessions();
     if (!selected.length) return;
     const markRead = selected.some((s) => !s.isRead());
     const pause = this.pauseUpdates();
@@ -407,7 +461,7 @@ var AgentSessionsControl = class extends Disposable {
     this._onDidChangeBatchState.fire();
   }
   runBatchTogglePin() {
-    const selected = this.getBatchSelectedSessions();
+    const selected = this.getEffectiveManagedSessions();
     if (!selected.length) return;
     const markPinned = selected.some((s) => !s.isPinned());
     const pause = this.pauseUpdates();
@@ -420,14 +474,14 @@ var AgentSessionsControl = class extends Disposable {
     this._onDidChangeBatchState.fire();
   }
   async runBatchChangeWorkspace() {
-    const selected = this.getBatchSelectedSessions();
+    const selected = this.getEffectiveManagedSessions();
     if (!selected.length || typeof globalThis.__ocBatchPickSessionsWorkspace !== "function") return;
     await this.instantiationService.invokeFunction((accessor) => globalThis.__ocBatchPickSessionsWorkspace(accessor, selected.map((s) => s.resource)));
     this.refreshBatchBarUi();
     this._onDidChangeBatchState.fire();
   }
   runBatchToggleArchive() {
-    const selected = this.getBatchSelectedSessions();
+    const selected = this.getEffectiveManagedSessions();
     if (!selected.length) return;
     const markArchived = selected.some((s) => !s.isArchived());
     const pause = this.pauseUpdates();
@@ -440,7 +494,7 @@ var AgentSessionsControl = class extends Disposable {
     this._onDidChangeBatchState.fire();
   }
   async runBatchDelete() {
-    const selected = this.getBatchSelectedSessions();
+    const selected = this.getEffectiveManagedSessions();
     if (!selected.length || typeof globalThis.__ocDeleteAgentSessions !== "function") return;
     const deleted = await this.instantiationService.invokeFunction((accessor) => globalThis.__ocDeleteAgentSessions(accessor, selected, { control: this }));
     if (deleted) {
@@ -448,6 +502,7 @@ var AgentSessionsControl = class extends Disposable {
       if (this.agentSessionsService.model.sessions.length === 0) {
         this.setBatchMode(false);
       } else {
+        this.syncBatchBarVisibility();
         this.refreshBatchBarUi();
         this._onDidChangeBatchState.fire();
       }
@@ -821,7 +876,9 @@ var AgentSessionsControl = class extends Disposable {
         activeSessionResource.set(void 0, void 0);
       }
       const selection = list2.getSelection().filter(isAgentSession);
-      this.hasMultipleAgentSessionsSelectedContextKey.set(selection.length > 1);
+      this.sessionsContainer?.classList.toggle("oc-has-multi-selection", selection.length > 1);
+      this.hasMultipleAgentSessionsSelectedContextKey.set(this._batchMode ? this._batchSelectedKeys.size > 1 : selection.length > 1);
+      this.syncBatchBarVisibility();
     }));
     this._register(list2.onDidChangeFindOpenState((open2) => {
       this.sessionsListFindIsOpen = open2;
@@ -876,11 +933,17 @@ var AgentSessionsControl = class extends Disposable {
       this.sessionsDataSource?.collapseRepositoryGroup(element.sectionLabel);
       return;
     }
+    const hadModifierAtDown = this._modifierAtPointerDown;
+    this._modifierAtPointerDown = false;
+    const ev = e.browserEvent;
+    const innerEv = ev?.browserEvent ?? ev;
+    const hasModifierNow = Boolean(ev?.ctrlKey || ev?.metaKey || ev?.shiftKey || innerEv?.ctrlKey || innerEv?.metaKey || innerEv?.shiftKey);
     if (this._batchMode && isAgentSession(element)) {
-      this.toggleSessionBatchSelection(element, Boolean(e.browserEvent?.shiftKey));
+      this.toggleSessionBatchSelection(element, Boolean(ev?.shiftKey || innerEv?.shiftKey));
       return;
     }
-    if (e.browserEvent && (e.browserEvent.ctrlKey || e.browserEvent.metaKey || e.browserEvent.shiftKey)) {
+    const currentMultiSelection = this.sessionsList?.getSelection().filter(isAgentSession) ?? [];
+    if (hadModifierAtDown || hasModifierNow || currentMultiSelection.length > 1 || (e.sideBySide && innerEv?.button !== 1)) {
       return;
     }
     this.telemetryService.publicLog2("agentSessionOpened", {
@@ -1105,7 +1168,7 @@ var AgentSessionsControl = class extends Disposable {
   layout(height, width2) {
     this._lastLayoutHeight = height;
     this._lastLayoutWidth = width2;
-    const barHeight = this._batchMode && this.batchBar && !this.batchBar.hidden ? (this.batchBar.offsetHeight || 58) : 0;
+    const barHeight = this.batchBar && !this.batchBar.hidden ? (this.batchBar.offsetHeight || 58) : 0;
     this.sessionsList?.layout(Math.max(0, height - barHeight), width2);
   }
   focus() {

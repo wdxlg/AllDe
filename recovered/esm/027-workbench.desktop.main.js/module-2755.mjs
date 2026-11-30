@@ -668,8 +668,34 @@ function ensureOcAgentSessionsBatchStyles(doc) {
   display: flex;
   align-items: center;
 }
-.agent-sessions-viewer.oc-batch-mode .agent-session-item.oc-batch-selected {
-  background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground, #04395e) 32%, transparent);
+/* OpenCode: 悬停态与选中态严格区分——悬停仅轻量中性灰底；选中态为高辨识度主题蓝底 + 3px 左侧亮蓝竖条 + 1px 蓝框 */
+.agent-sessions-viewer .monaco-list-row.agent-session-item-row:not(.selected):hover {
+  background-color: rgba(128, 128, 128, 0.10) !important;
+}
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row.selected,
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row.focused {
+  background-color: transparent !important;
+  outline: none !important;
+}
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row:hover {
+  background-color: rgba(128, 128, 128, 0.10) !important;
+}
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row:has(.oc-batch-selected),
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row.agent-session-item-row.selected {
+  background-color: rgba(0, 120, 212, 0.24) !important;
+  background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 24%, transparent) !important;
+  box-shadow: inset 3px 0 0 0 var(--vscode-focusBorder, #3794ff), inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 56%, transparent) !important;
+  outline: none !important;
+}
+.agent-sessions-viewer.oc-batch-mode .monaco-list-row.agent-session-item-row:has(.oc-batch-selected):hover,
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row.agent-session-item-row.selected:hover {
+  background-color: rgba(0, 120, 212, 0.32) !important;
+  background-color: color-mix(in srgb, var(--vscode-focusBorder, #3794ff) 32%, transparent) !important;
+}
+.agent-sessions-viewer.oc-batch-mode .agent-session-item.oc-batch-selected .agent-session-title,
+.agent-sessions-viewer:not(.oc-batch-mode) .monaco-list-row.agent-session-item-row.selected .agent-session-title {
+  color: var(--vscode-list-activeSelectionForeground, #ffffff) !important;
+  font-weight: 500;
 }
 .oc-sessions-batch-bar {
   display: flex;
