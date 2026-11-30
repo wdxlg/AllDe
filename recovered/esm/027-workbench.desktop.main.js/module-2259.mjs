@@ -30,6 +30,7 @@ import { IThemeService } from "./module-0287.mjs";
 import { ActionBar } from "./module-0477.mjs";
 import { IFileService } from "./module-0269.mjs";
 import { ICommandService } from "./module-0087.mjs";
+import { IOpenerService } from "./module-0272.mjs";
 import { IWorkspaceContextService } from "./module-0509.mjs";
 import { clearNode } from "./module-0075.mjs";
 
@@ -493,6 +494,105 @@ function ocCollectTurnArtifacts(element) {
   }
   return out;
 }
+/** 本轮联网搜索 / 网页抓取（web_search / fetch_page / MCP 搜索等）引用的网页来源（Cursor 风格底部带图标卡片）。 */
+var OC_WEB_SOURCES_COLLAPSED = 6;
+function ocNormalizeWebSourceUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim().replace(/^<|>$/g, "").replace(/[),.;!?'"\]}]+$/g, "");
+  if (!/^https?:\/\//i.test(s)) return "";
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    if (/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(u.hostname)) return "";
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+function ocCollectTurnWebSources(element) {
+  let parts = [];
+  try {
+    parts = element.model.entireResponse.value ?? [];
+  } catch {
+    parts = element.response?.value ?? [];
+  }
+  const out = [];
+  const byUrl = /* @__PURE__ */ new Map();
+  let hadWebTool = false;
+  const addSource = (rawUrl, rawTitle, rawDesc) => {
+    const url = ocNormalizeWebSourceUrl(rawUrl);
+    if (!url) return;
+    let domain = "";
+    try { domain = new URL(url).hostname.replace(/^www\./i, ""); } catch {}
+    if (!domain) return;
+    const title = String(rawTitle ?? "").replace(/\s+/g, " ").trim();
+    let snippet = String(rawDesc ?? "").replace(/\s+/g, " ").trim();
+    if (snippet === domain) snippet = "";
+    else if (snippet.startsWith(domain + " — ")) snippet = snippet.slice((domain + " — ").length).trim();
+    else if (snippet.startsWith(domain + " · ")) snippet = snippet.slice((domain + " · ").length).trim();
+    const prev = byUrl.get(url);
+    if (prev) {
+      if ((!prev.title || prev.title === prev.domain) && title && title !== domain) prev.title = title;
+      if (!prev.snippet && snippet) prev.snippet = snippet;
+      return;
+    }
+    const entry = { url, domain, title: title || domain, snippet };
+    byUrl.set(url, entry);
+    out.push(entry);
+  };
+
+  for (const part of parts) {
+    if (part?.kind !== "toolInvocation" && part?.kind !== "toolInvocationSerialized") continue;
+    const toolId = String(part.toolId ?? part.toolName ?? "").toLowerCase();
+    const msgTxt = typeof part.invocationMessage === "string" ? part.invocationMessage : String(part.invocationMessage?.value ?? "");
+    const isWebTool = /(?:web_?search|webfetch|fetch_?page|image_?search|tavily|brave|exa|searx|duckduckgo|info_collector)/i.test(toolId) || /联网搜索|网页搜索|抓取网页/i.test(msgTxt);
+    if (isWebTool) hadWebTool = true;
+    const data = part.toolSpecificData;
+    if (data?.kind === "simpleToolInvocation" && data.isError !== true) {
+      if (Array.isArray(data.items)) {
+        for (const item of data.items) {
+          const res = item?.resource ? ocReviveUri(item.resource) : void 0;
+          if (res && (res.scheme === "http" || res.scheme === "https")) {
+            hadWebTool = true;
+            addSource(res.toString(), item.label, item.description);
+          }
+        }
+      }
+      if (isWebTool && typeof data.output === "string" && data.output) {
+        for (const m of data.output.matchAll(/\[([^\]\n]{2,180})\]\((https?:\/\/[^)\s]+)\)/g)) {
+          addSource(m[2], m[1], "");
+        }
+        const lines = data.output.split(/\r?\n/);
+        let heading = "";
+        for (let i = 0; i < lines.length; i++) {
+          const ln = lines[i].trim();
+          if (!ln) { heading = ""; continue; }
+          const hm = ln.match(/^(?:\d+[.)]|[-*•])\s+(.+)$/);
+          if (hm && !/^https?:\/\//i.test(hm[1]) && !/^(?:URL|Link|链接)\s*[:：]/i.test(hm[1])) heading = hm[1].replace(/\*\*/g, "").trim();
+          const um = ln.match(/(?:^(?:URL|Link|链接|地址)\s*[:：]\s*)?(https?:\/\/\S+)/i);
+          if (um) {
+            const nextLine = (lines[i + 1] || "").trim().replace(/^(?:摘要|简介|Summary|Snippet)\s*[:：]\s*/i, "");
+            addSource(um[1], heading, /^https?:\/\//i.test(nextLine) ? "" : nextLine);
+          }
+        }
+      }
+    }
+  }
+
+  // Enrich titles or pick up cited web links from reply markdown when a web search/fetch tool ran in this turn
+  if (hadWebTool) {
+    for (const part of parts) {
+      if (part?.kind !== "markdownContent") continue;
+      const md = String(part.content?.value ?? "");
+      for (const m of md.matchAll(/\[([^\]\n]{2,180})\]\((https?:\/\/[^)\s]+)\)/g)) {
+        addSource(m[2], m[1], "");
+      }
+    }
+  }
+  return out;
+}
+
 var OC_RICH_ART_DOCS = /* @__PURE__ */ new WeakSet();
 var OC_ART_AUDIO_EXT = /* @__PURE__ */ new Set(["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus"]);
 var OC_ART_VIDEO_EXT = /* @__PURE__ */ new Set(["mp4", "webm", "ogv", "mov", "m4v"]);
@@ -573,13 +673,36 @@ function installOcRichArtifactStyle(doc) {
     ".oc-rich-zip-list { padding: 7px 11px 9px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--vscode-descriptionForeground); }",
     ".oc-rich-zip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }",
     ".oc-rich-zip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-rich-zip-sz { flex: none; font-size: 10.5px; opacity: 0.75; font-variant-numeric: tabular-nums; }"
+    ".oc-rich-zip-sz { flex: none; font-size: 10.5px; opacity: 0.75; font-variant-numeric: tabular-nums; }",
+    ".oc-chat-web-sources { margin: 8px 0 6px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.28)) 82%, transparent); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e22)) 78%, transparent); overflow: hidden; }",,
+    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 11px; cursor: pointer; user-select: none; transition: background 120ms ease; }",,
+    ".oc-web-sources-bar:hover { background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 75%, transparent); }",,
+    ".oc-web-sources-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }",,
+    ".oc-web-favicon-stack { display: inline-flex; align-items: center; padding-left: 2px; }",,
+    ".oc-web-favicon-chip { width: 18px; height: 18px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1.5px solid var(--vscode-editorWidget-background, #202024); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -5px; flex: none; box-shadow: 0 1px 3px rgba(0,0,0,0.25); font-size: 9.5px; font-weight: 600; color: var(--vscode-descriptionForeground); }",,
+    ".oc-web-favicon-chip:first-child { margin-left: 0; }",,
+    ".oc-web-favicon-chip img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",,
+    ".oc-web-sources-label { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); letter-spacing: 0.01em; }",,
+    ".oc-web-sources-count { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.22)) 55%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",,
+    ".oc-web-sources-chevron { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.8; }",,
+    ".oc-web-sources-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 7px; padding: 2px 10px 10px; }",,
+    ".oc-web-source-card { display: flex; flex-direction: column; gap: 4px; padding: 7px 9px; border-radius: 8px; text-decoration: none !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.24)) 72%, transparent); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 72%, transparent); transition: border-color 120ms ease, background 120ms ease, transform 90ms ease; cursor: pointer; min-width: 0; position: relative; }",,
+    ".oc-web-source-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 65%, transparent); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.14)) 82%, transparent); }",,
+    ".oc-web-source-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }",,
+    ".oc-web-source-icon { width: 15px; height: 15px; border-radius: 3.5px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.18)) 40%, transparent); font-size: 9.5px; font-weight: 700; color: var(--vscode-descriptionForeground); }",,
+    ".oc-web-source-icon img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",,
+    ".oc-web-source-domain { font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }",,
+    ".oc-web-source-idx { font-size: 10px; color: var(--vscode-descriptionForeground); opacity: 0.68; font-variant-numeric: tabular-nums; flex: none; }",,
+    ".oc-web-source-title { font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--vscode-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }",,
+    ".oc-web-source-snippet { font-size: 11px; line-height: 1.35; color: var(--vscode-descriptionForeground); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",,
+    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 20px); margin: 0 10px 9px; padding: 4px 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 75%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",,
+    ".oc-web-sources-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 70%, transparent); }"
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(st);
 }
 
 var ChatOcArtifactsContentPart = class extends Disposable {
-  constructor(content2, context2, fileService, editorService, commandService, hoverService, workspaceContextService, instantiationService, themeService, chatService) {
+  constructor(content2, context2, fileService, editorService, commandService, hoverService, workspaceContextService, instantiationService, themeService, chatService, openerService) {
     super();
     this.content = content2;
     this.fileService = fileService;
@@ -589,15 +712,20 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this.workspaceContextService = workspaceContextService;
     this.instantiationService = instantiationService;
     this.chatService = chatService;
+    this.openerService = openerService;
     this._artifactsExpanded = false;
     this._changesExpanded = false;
+    this._webSourcesCollapsed = false;
+    this._webSourcesShowAll = false;
     this._artifacts = [];
     this._edits = Array.isArray(content2.edits) ? content2.edits : [];
     this._presented = Array.isArray(content2.artifacts) ? content2.artifacts : [];
+    this._webSources = Array.isArray(content2.webSources) ? content2.webSources : [];
     this._objectUrls = [];
     this._activeAudios = [];
     this.domNode = $(".oc-turn-files");
     installOcRichArtifactStyle(this.domNode.ownerDocument);
+    this._webSourcesNode = this.domNode.appendChild($(".oc-chat-web-sources"));
     this._artifactsNode = this.domNode.appendChild($(".oc-chat-artifacts"));
     this._changesNode = this.domNode.appendChild($(".oc-chat-changes"));
     this._register(createFileIconThemableTreeContainerScope(this.domNode, themeService));
@@ -606,9 +734,110 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       for (const a of this._activeAudios) { try { a.pause(); a.src = ""; } catch {} }
       for (const url of this._objectUrls) { try { URL.revokeObjectURL(url); } catch {} }
     }));
+    this._renderWebSources();
     this._renderChanges();
     this._renderArtifacts();
     void this._resolveArtifacts();
+  }
+  _attachFaviconWithFallback(container, doc, domain) {
+    const fallbackLetter = () => {
+      const ch = (domain || "W").replace(/^[^a-zA-Z0-9]+/, "")[0] || "W";
+      container.textContent = ch.toUpperCase();
+    };
+    if (!domain) {
+      fallbackLetter();
+      return;
+    }
+    const img = doc.createElement("img");
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    let triedBackup = false;
+    img.onerror = () => {
+      if (!triedBackup) {
+        triedBackup = true;
+        img.src = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`;
+        return;
+      }
+      img.remove();
+      fallbackLetter();
+    };
+    img.src = `https://${domain}/favicon.ico`;
+    container.appendChild(img);
+  }
+  _renderWebSources() {
+    const node = this._webSourcesNode;
+    clearNode(node);
+    const sources = this._webSources;
+    node.style.display = sources.length ? "" : "none";
+    if (!sources.length) return;
+    const doc = this.domNode.ownerDocument;
+    installOcRichArtifactStyle(doc);
+
+    const bar = node.appendChild($(".oc-web-sources-bar"));
+    const left = bar.appendChild($(".oc-web-sources-bar-left"));
+    const stack = left.appendChild($(".oc-web-favicon-stack"));
+    const uniqueDomains = [];
+    for (const s of sources) {
+      if (s.domain && !uniqueDomains.includes(s.domain)) uniqueDomains.push(s.domain);
+      if (uniqueDomains.length >= 5) break;
+    }
+    for (const dom of uniqueDomains) {
+      const chip = stack.appendChild($("span.oc-web-favicon-chip"));
+      this._attachFaviconWithFallback(chip, doc, dom);
+    }
+    left.appendChild($("span.oc-web-sources-label")).textContent = "搜索来源";
+    left.appendChild($("span.oc-web-sources-count")).textContent = `${sources.length} 个网页`;
+    const chev = bar.appendChild($("span.oc-web-sources-chevron"));
+    chev.classList.add(...ThemeIcon.asClassNameArray(this._webSourcesCollapsed ? Codicon.chevronRight : Codicon.chevronDown));
+    this._register(addDisposableListener(bar, "click", (e) => {
+      EventHelper.stop(e, true);
+      this._webSourcesCollapsed = !this._webSourcesCollapsed;
+      this._renderWebSources();
+    }));
+
+    if (this._webSourcesCollapsed) return;
+
+    const grid = node.appendChild($(".oc-web-sources-grid"));
+    const shown = this._webSourcesShowAll ? sources : sources.slice(0, OC_WEB_SOURCES_COLLAPSED);
+    shown.forEach((src, idx) => {
+      const card = grid.appendChild($("a.oc-web-source-card"));
+      card.href = src.url;
+      card.tabIndex = 0;
+      const meta = card.appendChild($(".oc-web-source-meta"));
+      const iconBox = meta.appendChild($("span.oc-web-source-icon"));
+      this._attachFaviconWithFallback(iconBox, doc, src.domain);
+      meta.appendChild($("span.oc-web-source-domain")).textContent = src.domain;
+      meta.appendChild($("span.oc-web-source-idx")).textContent = `#${idx + 1}`;
+
+      card.appendChild($(".oc-web-source-title")).textContent = src.title || src.domain;
+      if (src.snippet) {
+        card.appendChild($(".oc-web-source-snippet")).textContent = src.snippet;
+      }
+      const hoverTip = [src.title, src.snippet, src.url].filter(Boolean).join("\n\n");
+      this._register(this.hoverService.setupDelayedHover(card, () => ({ content: hoverTip })));
+      const openLink = (e) => {
+        EventHelper.stop(e, true);
+        const uri = URI.parse(src.url);
+        if (this.openerService) {
+          void this.openerService.open(uri, { fromUserGesture: true });
+        } else {
+          void this.commandService.executeCommand("vscode.open", uri);
+        }
+      };
+      this._register(addDisposableListener(card, "click", openLink));
+      this._register(addDisposableListener(card, "auxclick", (e) => { if (e.button === 1) openLink(e); }));
+    });
+
+    if (sources.length > OC_WEB_SOURCES_COLLAPSED) {
+      const moreBtn = node.appendChild($("button.oc-web-sources-more"));
+      moreBtn.type = "button";
+      moreBtn.textContent = this._webSourcesShowAll ? "收起多余来源" : `展开全部 ${sources.length} 个网页来源`;
+      this._register(addDisposableListener(moreBtn, "click", (e) => {
+        EventHelper.stop(e, true);
+        this._webSourcesShowAll = !this._webSourcesShowAll;
+        this._renderWebSources();
+      }));
+    }
   }
   async _resolveArtifacts() {
     const presented = this._presented;
@@ -1025,7 +1254,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   hasSameContent(other, followingContent, element) {
     const sig = (c) => (c.edits ?? []).map((x) => `${ocUriKey(x.uri)}:${x.added}:${x.removed}`).join("|");
     const sigA = (c) => (c.artifacts ?? []).map((x) => ocUriKey(x.uri)).join("|");
-    return other.kind === "ocArtifacts" && other.requestId === this.content.requestId && sig(other) === sig(this.content) && sigA(other) === sigA(this.content);
+    const sigW = (c) => (c.webSources ?? []).map((x) => `${x.url}:${x.title}`).join("|");
+    return other.kind === "ocArtifacts" && other.requestId === this.content.requestId && sig(other) === sig(this.content) && sigA(other) === sigA(this.content) && sigW(other) === sigW(this.content);
   }
   addDisposable(disposable) {
     this._register(disposable);
@@ -1039,7 +1269,8 @@ ChatOcArtifactsContentPart = __decorateClass([
   __decorateParam(6, IWorkspaceContextService),
   __decorateParam(7, IInstantiationService),
   __decorateParam(8, IThemeService),
-  __decorateParam(9, IChatService)
+  __decorateParam(9, IChatService),
+  __decorateParam(10, IOpenerService)
 ], ChatOcArtifactsContentPart);
 
-export { ChatOcArtifactsContentPart, ocExtractArtifactCandidates, ocCollectTurnEdits, ocCollectTurnArtifacts, renderChangesSummaryFileList, CHANGES_SUMMARY_ELEMENT_HEIGHT, CHANGES_SUMMARY_MAX_ITEMS_SHOWN, ChatCheckpointFileChangesSummaryContentPart, CollapsibleChangesSummaryListPool, CollapsibleChangesSummaryListDelegate, CollapsibleChangesSummaryListRenderer };
+export { ChatOcArtifactsContentPart, ocExtractArtifactCandidates, ocCollectTurnEdits, ocCollectTurnArtifacts, ocCollectTurnWebSources, renderChangesSummaryFileList, CHANGES_SUMMARY_ELEMENT_HEIGHT, CHANGES_SUMMARY_MAX_ITEMS_SHOWN, ChatCheckpointFileChangesSummaryContentPart, CollapsibleChangesSummaryListPool, CollapsibleChangesSummaryListDelegate, CollapsibleChangesSummaryListRenderer };

@@ -16,7 +16,7 @@ function presentationKind(toolName) {
   if (typeof toolName === "string" && toolName.startsWith("host:")) {
     const bare = toolName.slice(5).toLowerCase();
     if (bare === "bash" || bare === "sh" || bare === "terminal" || bare === "run_command") return "terminal";
-    if (bare.includes("search") || bare.includes("grep") || bare.includes("find")) return "search";
+    if (bare.includes("search") || bare.includes("grep") || bare.includes("find") || bare === "fetch_page" || bare === "webfetch" || bare === "web_fetch") return "search";
     if (bare.includes("write") || bare.includes("edit") || bare.includes("patch")) return "edit";
     if (bare.includes("read") || bare.includes("file")) return "files";
     return "generic";
@@ -788,11 +788,154 @@ function presentFilesPresentation(text2, durationMs) {
   };
 }
 
+function isWebSearchOrFetchTool(toolName, args) {
+  const raw = String(toolName || "").trim();
+  const lower = (raw.startsWith("host:") ? raw.slice(5) : raw).toLowerCase();
+  if (/^(?:web_?search|webfetch|web_?fetch|fetch_?page|image_?search|brave_?search|tavily_?search|exa_?search|duckduckgo|searx|bing_?search|google_?search)$/.test(lower)) return true;
+  if (/(?:^|[_\-.])(?:web_?search|webfetch|fetch_?page|tavily|exa|searx)(?:$|[_\-.])/.test(lower)) return true;
+  if (raw.startsWith("host:") && lower.includes("search") && !lower.includes("file") && !(args && (args.path || args.scope || args.directory))) return true;
+  return false;
+}
+
+function cleanWebUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim().replace(/^<|>$/g, "").replace(/[),.;!?'"\]}]+$/g, "");
+  if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(trimmed)) return "";
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    if (/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(u.hostname)) return "";
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+
+function domainOfUrl(urlStr) {
+  try {
+    return new URL(urlStr).hostname.replace(/^www\./i, "");
+  } catch {
+    return "";
+  }
+}
+
+function extractWebSearchEntries(text2, args) {
+  const entries = [];
+  const byUrl = /* @__PURE__ */ new Map();
+  const addEntry = (rawUrl, rawTitle, rawSnippet) => {
+    const url = cleanWebUrl(rawUrl);
+    if (!url) return;
+    const domain = domainOfUrl(url);
+    if (!domain) return;
+    const title = String(rawTitle ?? "").replace(/\s+/g, " ").replace(/^#+\s*/, "").trim();
+    const snippet = String(rawSnippet ?? "").replace(/\s+/g, " ").replace(/^(?:摘要|简介|描述|Summary|Snippet|Description)\s*[:：]\s*/i, "").trim().slice(0, 220);
+    const existing = byUrl.get(url);
+    if (existing) {
+      if ((!existing.title || existing.title === existing.domain) && title) existing.title = title;
+      if (!existing.snippet && snippet) existing.snippet = snippet;
+      return;
+    }
+    const rec = { url, domain, title: title || domain, snippet };
+    byUrl.set(url, rec);
+    entries.push(rec);
+  };
+
+  const argResults = Array.isArray(args?.__results) ? args.__results : Array.isArray(args?.results) ? args.results : null;
+  if (argResults) {
+    for (const r of argResults) {
+      if (r && typeof r === "object") {
+        addEntry(r.url ?? r.link ?? r.href, r.title ?? r.name ?? r.heading, r.snippet ?? r.description ?? r.summary ?? r.content);
+      }
+    }
+  }
+
+  const raw = typeof text2 === "string" ? text2.trim() : "";
+  if (raw) {
+    // 1. Try JSON object / array (e.g. MCP search tools returning JSON)
+    if (raw.startsWith("{") || raw.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(raw);
+        const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.results) ? parsed.results : Array.isArray(parsed?.organic) ? parsed.organic : Array.isArray(parsed?.web?.results) ? parsed.web.results : Array.isArray(parsed?.items) ? parsed.items : null;
+        if (arr) {
+          for (const r of arr) {
+            if (r && typeof r === "object") {
+              addEntry(r.url ?? r.link ?? r.href, r.title ?? r.name, r.snippet ?? r.description ?? r.summary ?? r.content);
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // 2. Parse Markdown links [Title](https://...)
+    for (const m of raw.matchAll(/\[([^\]\n]{2,200})\]\((https?:\/\/[^)\s]+)\)/g)) {
+      addEntry(m[2], m[1], "");
+    }
+
+    // 3. Parse numbered / multi-line blocks (e.g. "1. Title\n URL: https://...\n 摘要：...")
+    const lines = raw.split(/\r?\n/);
+    let lastHeading = "";
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i].trim();
+      if (!ln) { lastHeading = ""; continue; }
+      const numHeading = ln.match(/^(?:\d+[.)]|[-*•])\s+(.+)$/);
+      if (numHeading && !/^https?:\/\//i.test(numHeading[1]) && !/^(?:URL|Link|链接)\s*[:：]/i.test(numHeading[1])) {
+        lastHeading = numHeading[1].replace(/\*\*/g, "").trim();
+      }
+      const urlMatch = ln.match(/(?:^(?:URL|Link|链接|地址)\s*[:：]\s*)?(https?:\/\/\S+)/i);
+      if (urlMatch) {
+        let snip = "";
+        for (let j = i + 1; j <= Math.min(lines.length - 1, i + 3); j++) {
+          const nxt = lines[j].trim();
+          if (!nxt || /^(?:\d+[.)]|[-*•]\s+\S.*https?:|(?:URL|Link|链接)\s*[:：]|https?:\/\/)/i.test(nxt)) break;
+          snip += (snip ? " " : "") + nxt;
+        }
+        addEntry(urlMatch[1], lastHeading, snip);
+      }
+    }
+  }
+
+  // 4. Fallback for fetch_page / webfetch with args.url
+  const directUrl = args?.url ?? args?.uri;
+  if (entries.length === 0 && typeof directUrl === "string") {
+    addEntry(directUrl, typeof args?.__hostTitle === "string" ? args.__hostTitle : "", raw.slice(0, 180));
+  }
+
+  return entries;
+}
+
+function webSearchPresentation(toolName, text2, args, durationMs, isComplete) {
+  const q = String(args?.query ?? args?.q ?? args?.search_query ?? args?.keyword ?? args?.url ?? "").trim();
+  const entries = extractWebSearchEntries(text2, args);
+  const items = entries.slice(0, 30).map((e) => ({
+    label: e.title || e.domain,
+    description: e.snippet ? `${e.domain} — ${e.snippet}` : e.domain,
+    resource: vscode18.Uri.parse(e.url)
+  }));
+  const count = entries.length;
+  const baseTitle = isComplete
+    ? (count > 0 ? `搜索到 ${count} 条网页结果` : (q ? `搜索 “${q.slice(0, 36)}”` : "联网搜索完成"))
+    : (q ? `正在联网搜索 “${q.slice(0, 36)}”…` : "正在联网搜索…");
+  const summary = q
+    ? (count > 0 ? `查询 “${q}” · 共 ${count} 个来源` : `查询 “${q}”`)
+    : (count > 0 ? `共 ${count} 个网页来源` : void 0);
+  return {
+    title: baseTitle,
+    summary,
+    items: items.length ? items : void 0,
+    output: items.length === 0 && isComplete && typeof text2 === "string" && text2.trim() ? boundedTechnicalText(text2) : void 0,
+    metrics: count > 0 ? [{ label: "来源", value: String(count) }, ...durationMetric(durationMs)] : durationMetric(durationMs)
+  };
+}
+
 function createToolPresentation(invocation, output2, options) {
   const rawOutput = options.isComplete ? boundedTechnicalText(output2 ?? "") : "";
   const streamingRaw = !options.isComplete && typeof options.streamingArgsText === "string" && options.streamingArgsText ? boundedTechnicalText(options.streamingArgsText) : "";
-  const technicalInput = streamingRaw || boundedTechnicalText(invocation.args);
-  const parsed = options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : invocation.toolName === "present_files" && !options.isError ? presentFilesPresentation(output2, options.durationMs) : void 0 : void 0;
+  const cleanArgsForDisplay = invocation.args && typeof invocation.args === "object" && !Array.isArray(invocation.args)
+    ? Object.fromEntries(Object.entries(invocation.args).filter(([k]) => !k.startsWith("__")))
+    : invocation.args;
+  const technicalInput = streamingRaw || boundedTechnicalText(cleanArgsForDisplay);
+  const isWebTool = !options.isError && isWebSearchOrFetchTool(invocation.toolName, invocation.args);
+  const parsed = isWebTool ? webSearchPresentation(invocation.toolName, typeof output2 === "string" ? output2 : "", invocation.args, options.durationMs, Boolean(options.isComplete)) : options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : invocation.toolName === "present_files" && !options.isError ? presentFilesPresentation(output2, options.durationMs) : void 0 : void 0;
   const baseRunning = parsed ?? runningPresentation(invocation.toolName, invocation.args, options.workspaceRoot);
   const liveTerminal = !options.isComplete && typeof output2 === "string" && output2 && ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, void 0, invocation.args, invocation.toolName) : void 0;
   const presentation = liveTerminal ? {
@@ -813,12 +956,15 @@ function createToolPresentation(invocation, output2, options) {
   const ocTitle = ocUseDesc ? options.isComplete ? ocDesc : `${ocDesc}…` : presentation.title;
   const failedTitle = options.isError ? ocDesc ? `${ocDesc} · 失败` : OC_SUBAGENT_TOOL_TITLES[invocation.toolName] ? `${presentation.title} · 失败` : `${invocation.toolName} failed` : ocTitle;
   const failureCode = options.isError ? rawOutput.match(/\b(?:INVALID_ARGUMENT|INVALID_GLOB|PATH_OUTSIDE_WORKSPACE|FILE_NOT_FOUND|PERMISSION_DENIED|ABORTED|IO_ERROR)\b/)?.[0] : void 0;
-  const kind = presentationKind(invocation.toolName);
+  const kind = isWebTool ? "search" : presentationKind(invocation.toolName);
+  const hasStructuredItems = Boolean(presentation.items?.length || presentation.diffPreview?.length);
+  const isHostCall = String(invocation.toolName || "").startsWith("host:");
+  const fallbackShowDetails = !hasStructuredItems && (kind === "generic" || isHostCall || isWebTool);
   return {
     title: failedTitle,
     data: {
-      input: options.isError || kind === "generic" || Boolean(options.isStreamingArgs && streamingRaw) ? technicalInput : "",
-      output: options.isError ? rawOutput : presentation.output ?? (kind === "generic" ? rawOutput : ""),
+      input: options.isError || fallbackShowDetails || Boolean(options.isStreamingArgs && streamingRaw) ? (technicalInput === "{}" ? "" : technicalInput) : "",
+      output: options.isError ? rawOutput : presentation.output ?? (fallbackShowDetails ? rawOutput : ""),
       presentationStyle: options.useOpenCodeStyle ? "opencode" : void 0,
       presentationKind: kind,
       isError: Boolean(options.isError),

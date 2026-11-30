@@ -3434,6 +3434,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
             const cid = String(ht.id || ("duty-host-" + (++seq)));
             const baseArgs = ht.args && typeof ht.args === "object" && !Array.isArray(ht.args) ? { ...ht.args } : (typeof ht.input === "string" && ht.input ? { command: ht.input } : {});
             if (typeof ht.title === "string" && ht.title.trim()) baseArgs.__hostTitle = ht.title.trim();
+            if (Array.isArray(ht.results) && ht.results.length) baseArgs.__results = ht.results;
             const phase = String(ht.phase || "done").toLowerCase();
             if (phase === "start") {
               pushNativeToolCard(stream, { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } }, toolInputs, useOpenCodeStyle, folder?.uri);

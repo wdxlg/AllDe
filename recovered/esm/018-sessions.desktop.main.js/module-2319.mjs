@@ -88,6 +88,10 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     this.renderMetrics(body, data);
     this.renderCodeSection(body, localize(12321, null), data.input);
     this.renderCodeSection(body, localize(12327, null), data.output);
+    if (body.childElementCount === 0) {
+      const hint = secondary || (state === "running" ? localize(12328, null) : title);
+      if (hint) append(body, $(".opencode-chat-activity-metrics", void 0, hint));
+    }
     this.domNode = activity;
   }
   static {
@@ -115,10 +119,36 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     }
   }
   createResourceRow(parent, item, kind) {
-    const row = append(parent, item.resource ? $("a.opencode-chat-activity-item") : $(".opencode-chat-activity-item"));
+    const resource = item.resource ? (URI.isUri(item.resource) ? item.resource : isUriComponents(item.resource) ? URI.revive(item.resource) : URI.revive(item.resource.uri)) : void 0;
+    const isWebUri = Boolean(resource && (resource.scheme === "http" || resource.scheme === "https"));
+    const row = append(parent, resource ? $("a.opencode-chat-activity-item") : $(".opencode-chat-activity-item"));
     const icon2 = append(row, $("span.opencode-chat-activity-item-icon"));
-    const itemIcon = kind === "search" ? Codicon.search : kind === "diagnostics" ? Codicon.warning : kind === "lsp" ? Codicon.symbolMethod : Codicon.file;
-    icon2.classList.add(...ThemeIcon.asClassNameArray(itemIcon));
+    if (isWebUri) {
+      const host = String(resource.authority || "").replace(/^www\./i, "").split(":")[0];
+      if (host) {
+        const img = parent.ownerDocument.createElement("img");
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        img.style.cssText = "width:14px;height:14px;border-radius:3px;object-fit:contain;display:block;";
+        let triedBackup = false;
+        img.onerror = () => {
+          if (!triedBackup) {
+            triedBackup = true;
+            img.src = `https://icons.duckduckgo.com/ip3/${encodeURIComponent(host)}.ico`;
+            return;
+          }
+          img.remove();
+          icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.globe));
+        };
+        img.src = `https://${host}/favicon.ico`;
+        icon2.appendChild(img);
+      } else {
+        icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.globe));
+      }
+    } else {
+      const itemIcon = kind === "search" ? Codicon.search : kind === "diagnostics" ? Codicon.warning : kind === "lsp" ? Codicon.symbolMethod : Codicon.file;
+      icon2.classList.add(...ThemeIcon.asClassNameArray(itemIcon));
+    }
     const labels = append(row, $(".opencode-chat-activity-item-labels"));
     append(labels, $("span.opencode-chat-activity-item-primary", void 0, item.label));
     if (item.description) append(labels, $("span.opencode-chat-activity-item-secondary", void 0, item.description));
@@ -127,9 +157,9 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       if (item.added !== void 0) append(diff4, $("span.additions", void 0, `+${item.added}`));
       if (item.removed !== void 0) append(diff4, $("span.deletions", void 0, `\u2212${item.removed}`));
     }
-    if (item.resource) {
-      const resource = URI.isUri(item.resource) ? item.resource : isUriComponents(item.resource) ? URI.revive(item.resource) : URI.revive(item.resource.uri);
+    if (resource) {
       row.href = resource.toString();
+      row.title = isWebUri ? `${item.label}\n${resource.toString()}` : resource.toString();
       this._register(addDisposableListener(row, EventType.CLICK, (event) => {
         event.stopPropagation();
         event.preventDefault();
