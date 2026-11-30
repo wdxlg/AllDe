@@ -16,7 +16,7 @@ import { IViewsService } from "./module-1246.mjs";
 import { coalesce } from "./module-0007.mjs";
 import { ChatViewId, IChatWidgetService } from "./module-0981.mjs";
 import { IChatService } from "./module-0972.mjs";
-import { showClearEditingSessionConfirmation } from "./module-1111.mjs";
+import { ChatEditorInput, showClearEditingSessionConfirmation } from "./module-1111.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { AGENT_SESSION_DELETE_ACTION_ID, AGENT_SESSION_RENAME_ACTION_ID, AgentSessionProviders } from "./module-0982.mjs";
 import { IsSessionsWindowContext } from "./module-0949.mjs";
@@ -26,11 +26,13 @@ import { IChatSessionsService } from "./module-0960.mjs";
 import { IQuickInputService } from "./module-0536.mjs";
 import { CancellationToken } from "./module-0025.mjs";
 import { toErrorMessage } from "./module-0094.mjs";
-import { ACTIVE_GROUP, AUX_WINDOW_GROUP, SIDE_GROUP } from "./module-0934.mjs";
+import { ACTIVE_GROUP, AUX_WINDOW_GROUP, IEditorService, SIDE_GROUP } from "./module-0934.mjs";
 import { IWorkbenchLayoutService } from "./module-1118.mjs";
 import { IViewDescriptorService } from "./module-1093.mjs";
 import { IPaneCompositePartService } from "./module-1092.mjs";
 import { ACTION_ID_NEW_CHAT } from "./module-1476.mjs";
+import { URI } from "./module-0032.mjs";
+import { getActiveAgentSessionsControl } from "./module-2759.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionsActions.ts
@@ -228,8 +230,13 @@ var BaseArchiveAgentSessionSectionAction = class extends Action2 {
         storageService.store(ConfirmArchiveStorageKey, true, 0 /* PROFILE */, 0 /* USER */);
       }
     }
-    for (const session of context2.sessions) {
-      session.setArchived(true);
+    const pause = getActiveAgentSessionsControl()?.pauseUpdates?.();
+    try {
+      for (const session of context2.sessions) {
+        session.setArchived(true);
+      }
+    } finally {
+      pause?.dispose();
     }
   }
 };
@@ -291,8 +298,13 @@ var BaseUnarchiveAgentSessionSectionAction = class extends Action2 {
         }
       }
     }
-    for (const session of context2.sessions) {
-      session.setArchived(false);
+    const pause = getActiveAgentSessionsControl()?.pauseUpdates?.();
+    try {
+      for (const session of context2.sessions) {
+        session.setArchived(false);
+      }
+    } finally {
+      pause?.dispose();
     }
   }
 };
@@ -326,8 +338,13 @@ var MarkAgentSessionSectionReadAction = class extends Action2 {
     if (!context2 || !isAgentSessionSection(context2)) {
       return;
     }
-    for (const session of context2.sessions) {
-      session.setRead(true);
+    const pause = getActiveAgentSessionsControl()?.pauseUpdates?.();
+    try {
+      for (const session of context2.sessions) {
+        session.setRead(true);
+      }
+    } finally {
+      pause?.dispose();
     }
   }
 };
@@ -345,7 +362,7 @@ var CollapseAllAgentSessionSectionsAction = class extends Action2 {
     });
   }
   async run(accessor, _section, control) {
-    control?.collapseAllSections();
+    (control ?? getActiveAgentSessionsControl())?.collapseAllSections();
   }
 };
 
@@ -708,41 +725,8 @@ var DeleteAgentSessionAction = class extends BaseAgentSessionAction {
     if (sessions.length === 0) {
       return;
     }
-    const chatService = accessor.get(IChatService);
-    const chatSessionsService = accessor.get(IChatSessionsService);
-    const dialogService = accessor.get(IDialogService);
-    const widgetService = accessor.get(IChatWidgetService);
-    const commandService = accessor.get(ICommandService);
-    const confirmed = await dialogService.confirm({
-      message: sessions.length === 1 ? localize(9107, null) : localize(9111, null, sessions.length),
-      detail: localize(9109, null),
-      primaryButton: localize(9108, null)
-    });
-    if (!confirmed.confirmed) {
-      return;
-    }
-    const deletedSessionIds = [];
-    for (const session of sessions) {
-      if (isLocalAgentSessionItem(session)) {
-        await widgetService.getWidgetBySessionResource(session.resource)?.clear();
-        await chatService.removeHistoryEntry(session.resource);
-        const sessionId = LocalChatSessionUri.parseLocalSessionId(session.resource);
-        if (sessionId) {
-          deletedSessionIds.push(sessionId);
-        }
-      } else if (isAgentHostAgentSessionItem(session)) {
-        try {
-          await chatSessionsService.deleteChatSessionItem(session.resource, CancellationToken.None);
-          await widgetService.getWidgetBySessionResource(session.resource)?.clear();
-        } catch (err) {
-          dialogService.error(localize(9110, null, toErrorMessage(err)));
-        }
-      }
-    }
-    if (deletedSessionIds.length > 0) {
-      commandService.executeCommand("github.copilot.sessionSync.deleteSessionFromCloud", deletedSessionIds).catch(() => {
-      });
-    }
+    const control = getActiveAgentSessionsControl();
+    await deleteAgentSessionsWithConfirm(accessor, sessions, { control });
   }
 };
 
@@ -1106,4 +1090,416 @@ var FocusAgentSessionsAction = class _FocusAgentSessionsAction extends Action2 {
     chatView?.focusSessions();
   }
 };
-export { getAgentSessionArchiveActionConstructors, AGENT_SESSIONS_CATEGORY, ToggleShowAgentSessionsAction, agentSessionsOrientationSubmenu, SetAgentSessionsOrientationStackedAction, SetAgentSessionsOrientationSideBySideAction, BaseArchiveAllAgentSessionsAction, ArchiveAllAgentSessionsAction, MarkAllAgentSessionsDoneAction, MarkAllAgentSessionsReadAction, ConfirmArchiveStorageKey, BaseArchiveAgentSessionSectionAction, ArchiveAgentSessionSectionAction, MarkAgentSessionSectionDoneAction, BaseUnarchiveAgentSessionSectionAction, UnarchiveAgentSessionSectionAction, RestoreAgentSessionSectionAction, MarkAgentSessionSectionReadAction, CollapseAllAgentSessionSectionsAction, BaseAgentSessionAction, MarkAgentSessionUnreadAction, MarkAgentSessionReadAction, BaseArchiveAgentSessionAction, ArchiveAgentSessionAction, MarkAgentSessionDoneAction, BaseUnarchiveAgentSessionAction, UnarchiveAgentSessionAction, RestoreAgentSessionAction, PinAgentSessionAction, UnpinAgentSessionAction, renameSupportedSessionTypes, renameFocusedChatSessionKeybindingWhen, RenameAgentSessionAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, BaseOpenAgentSessionAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RefreshAgentSessionsViewerAction, FindAgentSessionInViewerAction, UpdateChatViewWidthAction, ShowAgentSessionsSidebar, HideAgentSessionsSidebar, ToggleAgentSessionsSidebar, FocusAgentSessionsAction };
+async function deleteAgentSessionsWithConfirm(accessor, rawSessions, options = {}) {
+  const agentSessionsService = accessor.get(IAgentSessionsService);
+  const seenKeys = /* @__PURE__ */ new Set();
+  const sessions = [];
+  for (const item of rawSessions ?? []) {
+    if (!item?.resource) continue;
+    const key = item.resource.toString();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    sessions.push(agentSessionsService.getSession(item.resource) ?? item);
+  }
+  if (sessions.length === 0) {
+    return false;
+  }
+  const chatService = accessor.get(IChatService);
+  const chatSessionsService = accessor.get(IChatSessionsService);
+  const dialogService = accessor.get(IDialogService);
+  const widgetService = accessor.get(IChatWidgetService);
+  const commandService = accessor.get(ICommandService);
+  const confirmMessage = options.sectionLabel
+    ? `\u786e\u5b9a\u8981\u5220\u9664\u300c${options.sectionLabel}\u300d\u5206\u7c7b\u4e0b\u7684\u5168\u90e8 ${sessions.length} \u4e2a\u5bf9\u8bdd\u5417\uff1f`
+    : (sessions.length === 1 ? localize(9107, null) : localize(9111, null, sessions.length));
+  const confirmed = await dialogService.confirm({
+    message: confirmMessage,
+    detail: localize(9109, null),
+    primaryButton: localize(9108, null)
+  });
+  if (!confirmed.confirmed) {
+    return false;
+  }
+  const control = options.control ?? getActiveAgentSessionsControl();
+  const pause = control?.pauseUpdates?.();
+  const deletedSessionIds = [];
+  const deletedResources = [];
+  try {
+    try {
+      const editorService = accessor.get(IEditorService);
+      const editorsToClose = [];
+      for (const group of editorService.groups ?? []) {
+        for (const editor of group.editors ?? []) {
+          const res = editor instanceof ChatEditorInput ? editor.sessionResource : void 0;
+          if (res && seenKeys.has(res.toString())) {
+            editorsToClose.push({ groupId: group.id, editor });
+          }
+        }
+      }
+      if (editorsToClose.length > 0) {
+        await editorService.closeEditors(editorsToClose, { preserveFocus: true });
+      }
+    } catch {}
+    for (const session of sessions) {
+      deletedResources.push(session.resource);
+      if (isLocalAgentSessionItem(session)) {
+        try {
+          await chatService.cancelCurrentRequestForSession?.(session.resource);
+        } catch {}
+        await widgetService.getWidgetBySessionResource(session.resource)?.clear();
+        await chatService.removeHistoryEntry(session.resource);
+        const sessionId = LocalChatSessionUri.parseLocalSessionId(session.resource);
+        if (sessionId) {
+          deletedSessionIds.push(sessionId);
+        }
+      } else {
+        try {
+          await chatSessionsService.deleteChatSessionItem(session.resource, CancellationToken.None);
+          await widgetService.getWidgetBySessionResource(session.resource)?.clear();
+        } catch (err) {
+          if (isAgentHostAgentSessionItem(session)) {
+            dialogService.error(localize(9110, null, toErrorMessage(err)));
+          }
+        }
+      }
+    }
+    try {
+      globalThis.__ocCleanupDeletedSessions?.(accessor, deletedResources);
+    } catch {}
+  } finally {
+    pause?.dispose();
+  }
+  if (deletedSessionIds.length > 0) {
+    commandService.executeCommand("github.copilot.sessionSync.deleteSessionFromCloud", deletedSessionIds).catch(() => {});
+  }
+  try {
+    await agentSessionsService.model.resolve(void 0);
+  } catch {}
+  return true;
+}
+globalThis.__ocDeleteAgentSessions = deleteAgentSessionsWithConfirm;
+
+var SelectAgentSessionSectionBatchAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.selectBatch",
+      title: localize2("oc.agentSessionSection.selectBatch", "\u6279\u91cf\u9009\u62e9\u6b64\u5206\u7c7b\u5bf9\u8bdd"),
+      icon: Codicon.checkAll,
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "0_select",
+        order: 1
+      }, {
+        id: MenuId.AgentSessionSectionToolbar,
+        group: "navigation",
+        order: 0
+      }]
+    });
+  }
+  async run(_accessor, context2, control) {
+    if (!context2 || !isAgentSessionSection(context2)) {
+      return;
+    }
+    const targetControl = control ?? getActiveAgentSessionsControl();
+    targetControl?.selectSectionAndEnterBatchMode?.(context2);
+  }
+};
+
+var NewChatInSectionWorkspaceAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.newChatInWorkspace",
+      title: localize2("oc.agentSessionSection.newChatInWorkspace", "\u5728\u6b64\u5de5\u4f5c\u533a\u65b0\u5efa\u5bf9\u8bdd"),
+      icon: Codicon.add,
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "0_workspace",
+        order: 1,
+        when: ContextKeyExpr.equals("agentSessionSectionHasWsBinding", true)
+      }]
+    });
+  }
+  async run(accessor, context2) {
+    if (!context2 || !isAgentSessionSection(context2)) {
+      return;
+    }
+    if (typeof globalThis.__ocStartNewChatInWorkspace === "function") {
+      const wsEntry = context2.ocWsKey === "~home" ? { kind: "home", path: "", name: "\u7528\u6237\u76ee\u5f55" } : context2.ocWsEntry;
+      await globalThis.__ocStartNewChatInWorkspace(accessor, wsEntry);
+    } else {
+      await accessor.get(ICommandService).executeCommand(ACTION_ID_NEW_CHAT);
+    }
+  }
+};
+
+var RevealSectionWorkspaceFolderAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.revealWorkspaceFolder",
+      title: localize2("oc.agentSessionSection.revealWorkspaceFolder", "\u5728\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u663e\u793a\u5de5\u4f5c\u533a"),
+      icon: Codicon.folderOpened,
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "0_workspace",
+        order: 2,
+        when: ContextKeyExpr.equals("agentSessionSectionIsWsFolder", true)
+      }]
+    });
+  }
+  async run(accessor, context2) {
+    const folderPath = context2?.ocWsEntry?.path;
+    if (!folderPath) return;
+    await accessor.get(ICommandService).executeCommand("revealFileInOS", URI.file(folderPath));
+  }
+};
+
+var OpenSectionWorkspaceInNewWindowAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.openWorkspaceInNewWindow",
+      title: localize2("oc.agentSessionSection.openWorkspaceInNewWindow", "\u5728\u65b0\u7a97\u53e3\u4e2d\u6253\u5f00\u6b64\u5de5\u4f5c\u533a"),
+      icon: Codicon.emptyWindow,
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "0_workspace",
+        order: 3,
+        when: ContextKeyExpr.equals("agentSessionSectionIsWsFolder", true)
+      }]
+    });
+  }
+  async run(accessor, context2) {
+    const folderPath = context2?.ocWsEntry?.path;
+    if (!folderPath) return;
+    await accessor.get(ICommandService).executeCommand("vscode.openFolder", URI.file(folderPath), { forceNewWindow: true });
+  }
+};
+
+var ChangeAgentSessionSectionWorkspaceAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.changeWorkspace",
+      title: localize2("oc.agentSessionSection.changeWorkspace", "\u66f4\u6539\u6b64\u5206\u7c7b\u5168\u90e8\u5bf9\u8bdd\u7684\u5de5\u4f5c\u533a\u2026"),
+      icon: Codicon.folder,
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "0_workspace",
+        order: 4,
+        when: ContextKeyExpr.equals("agentSessionSectionSupportsWorkspace", true)
+      }]
+    });
+  }
+  async run(accessor, context2) {
+    if (!context2 || !isAgentSessionSection(context2) || !context2.sessions?.length) {
+      return;
+    }
+    await globalThis.__ocBatchPickSessionsWorkspace?.(
+      accessor,
+      context2.sessions.map((s) => s.resource),
+      `\u300c${context2.label}\u300d\u5206\u7c7b`
+    );
+  }
+};
+
+var MarkAgentSessionSectionUnreadAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.markUnread",
+      title: localize2("oc.agentSessionSection.markUnread", "\u5168\u90e8\u6807\u4e3a\u672a\u8bfb"),
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "1_edit",
+        order: 1.5,
+        when: ChatContextKeys.agentSessionSection.notEqualsTo("archived" /* Archived */)
+      }]
+    });
+  }
+  async run(_accessor, context2, control) {
+    if (!context2 || !isAgentSessionSection(context2)) {
+      return;
+    }
+    const pause = (control ?? getActiveAgentSessionsControl())?.pauseUpdates?.();
+    try {
+      for (const session of context2.sessions) {
+        session.setRead(false);
+      }
+    } finally {
+      pause?.dispose();
+    }
+  }
+};
+
+var UnpinAgentSessionSectionAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.unpinAll",
+      title: localize2("oc.agentSessionSection.unpinAll", "\u53d6\u6d88\u6b64\u5206\u7c7b\u5168\u90e8\u7f6e\u9876"),
+      icon: Codicon.pinned,
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "1_edit",
+        order: 1.8,
+        when: ContextKeyExpr.equals("agentSessionSectionHasPinned", true)
+      }]
+    });
+  }
+  async run(_accessor, context2, control) {
+    if (!context2 || !isAgentSessionSection(context2)) {
+      return;
+    }
+    const pause = (control ?? getActiveAgentSessionsControl())?.pauseUpdates?.();
+    try {
+      for (const session of context2.sessions) {
+        if (session.isPinned()) {
+          session.setPinned(false);
+        }
+      }
+    } finally {
+      pause?.dispose();
+    }
+  }
+};
+
+var ToggleAgentSessionSectionCollapseAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.toggleCollapse",
+      title: localize2("oc.agentSessionSection.toggleCollapse", "\u5c55\u5f00 / \u6298\u53e0\u6b64\u5206\u7c7b"),
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "2_collapse",
+        order: 0.5
+      }]
+    });
+  }
+  async run(_accessor, section, control) {
+    if (!section || !isAgentSessionSection(section)) {
+      return;
+    }
+    (control ?? getActiveAgentSessionsControl())?.toggleSectionCollapse?.(section);
+  }
+};
+
+var ExpandAllAgentSessionSectionsAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.expandAll",
+      title: localize2("oc.agentSessionSection.expandAll", "\u5168\u90e8\u5c55\u5f00"),
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "2_collapse",
+        order: 0.8
+      }]
+    });
+  }
+  async run(_accessor, _section, control) {
+    (control ?? getActiveAgentSessionsControl())?.expandAllSections?.();
+  }
+};
+
+var DeleteAgentSessionSectionAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionSection.deleteAll",
+      title: localize2("oc.agentSessionSection.deleteAll", "\u5220\u9664\u6b64\u5206\u7c7b\u5168\u90e8\u5bf9\u8bdd\u2026"),
+      icon: Codicon.trash,
+      menu: [{
+        id: MenuId.AgentSessionSectionContext,
+        group: "3_danger",
+        order: 1
+      }, {
+        id: MenuId.AgentSessionSectionToolbar,
+        group: "navigation",
+        order: 2
+      }]
+    });
+  }
+  async run(accessor, context2, control) {
+    if (!context2 || !isAgentSessionSection(context2) || !context2.sessions?.length) {
+      return;
+    }
+    const targetControl = control ?? getActiveAgentSessionsControl();
+    await deleteAgentSessionsWithConfirm(accessor, context2.sessions, {
+      sectionLabel: context2.label,
+      control: targetControl
+    });
+  }
+};
+
+var ToggleAgentSessionsBatchModeAction = class extends Action2 {
+  constructor() {
+    super({
+      id: "agentSessionsViewer.toggleBatchMode",
+      title: localize2("oc.agentSessionsViewer.toggleBatchMode", "\u6279\u91cf\u7ba1\u7406\u5bf9\u8bdd"),
+      icon: Codicon.checklist,
+      toggled: ContextKeyExpr.equals("agentSessionsBatchMode", true),
+      category: AGENT_SESSIONS_CATEGORY,
+      f1: true,
+      menu: [{
+        id: MenuId.AgentSessionsToolbar,
+        group: "navigation",
+        order: 1.5
+      }]
+    });
+  }
+  async run(_accessor, control) {
+    const targetControl = (control && typeof control.toggleBatchMode === "function") ? control : getActiveAgentSessionsControl();
+    targetControl?.toggleBatchMode?.();
+  }
+};
+
+var EnterBatchSelectionFromSessionAction = class extends BaseAgentSessionAction {
+  constructor() {
+    super({
+      id: "agentSession.enterBatchSelection",
+      title: localize2("oc.agentSession.enterBatchSelection", "\u6279\u91cf\u9009\u62e9\u5bf9\u8bdd"),
+      icon: Codicon.checklist,
+      menu: {
+        id: MenuId.AgentSessionsContext,
+        group: "0_select",
+        order: 1,
+        when: ContextKeyExpr.not("agentSessionsBatchMode")
+      }
+    });
+  }
+  runWithSessions(sessions) {
+    const targetControl = getActiveAgentSessionsControl();
+    targetControl?.setBatchMode?.(true, sessions);
+  }
+};
+
+var ChangeAgentSessionsWorkspaceAction = class extends BaseAgentSessionAction {
+  constructor() {
+    super({
+      id: "agentSession.changeWorkspace",
+      title: localize2("oc.agentSession.changeWorkspace", "\u66f4\u6539\u6240\u5c5e\u5de5\u4f5c\u533a\u2026"),
+      icon: Codicon.folder,
+      menu: {
+        id: MenuId.AgentSessionsContext,
+        group: "1_edit",
+        order: 2.5,
+        when: ContextKeyExpr.equals("agentSessionSectionSupportsWorkspace", true)
+      }
+    });
+  }
+  async runWithSessions(sessions, accessor) {
+    if (!sessions.length) return;
+    await globalThis.__ocBatchPickSessionsWorkspace?.(accessor, sessions.map((s) => s.resource));
+  }
+};
+
+function registerOpenCodeAgentSessionBatchAndSectionActions(registerFn) {
+  registerFn(SelectAgentSessionSectionBatchAction);
+  registerFn(NewChatInSectionWorkspaceAction);
+  registerFn(RevealSectionWorkspaceFolderAction);
+  registerFn(OpenSectionWorkspaceInNewWindowAction);
+  registerFn(ChangeAgentSessionSectionWorkspaceAction);
+  registerFn(MarkAgentSessionSectionUnreadAction);
+  registerFn(UnpinAgentSessionSectionAction);
+  registerFn(ToggleAgentSessionSectionCollapseAction);
+  registerFn(ExpandAllAgentSessionSectionsAction);
+  registerFn(DeleteAgentSessionSectionAction);
+  registerFn(ToggleAgentSessionsBatchModeAction);
+  registerFn(EnterBatchSelectionFromSessionAction);
+  registerFn(ChangeAgentSessionsWorkspaceAction);
+}
+export { registerOpenCodeAgentSessionBatchAndSectionActions, getAgentSessionArchiveActionConstructors, AGENT_SESSIONS_CATEGORY, ToggleShowAgentSessionsAction, agentSessionsOrientationSubmenu, SetAgentSessionsOrientationStackedAction, SetAgentSessionsOrientationSideBySideAction, BaseArchiveAllAgentSessionsAction, ArchiveAllAgentSessionsAction, MarkAllAgentSessionsDoneAction, MarkAllAgentSessionsReadAction, ConfirmArchiveStorageKey, BaseArchiveAgentSessionSectionAction, ArchiveAgentSessionSectionAction, MarkAgentSessionSectionDoneAction, BaseUnarchiveAgentSessionSectionAction, UnarchiveAgentSessionSectionAction, RestoreAgentSessionSectionAction, MarkAgentSessionSectionReadAction, CollapseAllAgentSessionSectionsAction, BaseAgentSessionAction, MarkAgentSessionUnreadAction, MarkAgentSessionReadAction, BaseArchiveAgentSessionAction, ArchiveAgentSessionAction, MarkAgentSessionDoneAction, BaseUnarchiveAgentSessionAction, UnarchiveAgentSessionAction, RestoreAgentSessionAction, PinAgentSessionAction, UnpinAgentSessionAction, renameSupportedSessionTypes, renameFocusedChatSessionKeybindingWhen, RenameAgentSessionAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, BaseOpenAgentSessionAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RefreshAgentSessionsViewerAction, FindAgentSessionInViewerAction, UpdateChatViewWidthAction, ShowAgentSessionsSidebar, HideAgentSessionsSidebar, ToggleAgentSessionsSidebar, FocusAgentSessionsAction };

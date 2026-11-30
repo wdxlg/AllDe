@@ -367,6 +367,122 @@ async function ocPickSessionWorkspace(accessor, arg) {
   ocActiveChatViewPane?.ocRefreshWorkspaceUi?.();
   return { kind: entry.kind, path: entry.path || "", name: ocWsLabel(entry) };
 }
+function ocBatchSetSessionsWorkspace(storage, resources, entry) {
+  const list = Array.isArray(resources) ? resources : [];
+  if (!list.length) return 0;
+  const map = ocWsMap(storage);
+  let changed = 0;
+  for (const r of list) {
+    const key = ocSessionKey(r);
+    if (!key) continue;
+    if (!entry) {
+      if (key in map) { delete map[key]; changed++; }
+    } else {
+      map[key] = { kind: entry.kind, path: entry.path || "", name: entry.name || ocWsBasename(entry.path || ""), updatedAt: Date.now() };
+      changed++;
+    }
+  }
+  storage.store(OC_SESSION_WS_KEY, JSON.stringify(map), 0 /* APPLICATION */, 1 /* MACHINE */);
+  if (entry && entry.kind === "folder" && entry.path) {
+    const norm = entry.path.toLowerCase();
+    const recent = ocRecentWorkspaces(storage).filter((e2) => e2.path.toLowerCase() !== norm);
+    recent.unshift({ kind: "folder", path: entry.path, name: entry.name || ocWsBasename(entry.path), updatedAt: Date.now() });
+    storage.store(OC_RECENT_WS_KEY, JSON.stringify(recent.slice(0, 20)), 0 /* APPLICATION */, 1 /* MACHINE */);
+  }
+  ocScheduleRefreshAllControls();
+  return changed;
+}
+async function ocBatchPickSessionsWorkspace(accessor, resources, labelHint) {
+  const list = (Array.isArray(resources) ? resources : []).filter(Boolean);
+  if (!list.length) return void 0;
+  const storage = accessor.get(IStorageService);
+  const quickInput = accessor.get(IQuickInputService);
+  const fileDialog = accessor.get(IFileDialogService);
+  const contextService = accessor.get(IWorkspaceContextService);
+  const workspacesService = accessor.get(IWorkspacesService);
+  const seen = /* @__PURE__ */ new Set();
+  const items = [];
+  const push = (entry2, detail) => {
+    if (!entry2 || entry2.kind === "home" || !entry2.path) return;
+    const k = entry2.path.toLowerCase();
+    if (seen.has(k)) return;
+    seen.add(k);
+    items.push({ label: `$(folder) ${entry2.name || ocWsBasename(entry2.path)}`, description: entry2.path, detail: detail || void 0, entry: entry2 });
+  };
+  for (const f of contextService.getWorkspace().folders) if (f.uri.scheme === "file") push({ kind: "folder", path: f.uri.fsPath, name: f.name }, "当前打开的文件夹");
+  for (const r of ocRecentWorkspaces(storage)) push(r);
+  try {
+    const recent = await workspacesService?.getRecentlyOpened();
+    for (const w of recent?.workspaces ?? []) {
+      if (items.length >= 20) break;
+      const uri = w.folderUri;
+      if (uri?.scheme === "file") push({ kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) });
+    }
+  } catch {}
+  const picks = [
+    { type: "separator", label: "最近使用" },
+    ...items,
+    { type: "separator" },
+    { label: "$(folder-opened) 选择文件夹…", ocAction: "browse" },
+    { label: "$(home) 无工作区 / 用户目录", ocAction: "home" },
+    { label: "$(circle-slash) 移至「未指定工作区」", description: "清除已绑定的工作区记录", ocAction: "clear" }
+  ];
+  const choice = await quickInput.pick(picks, {
+    placeHolder: labelHint ? `为${labelHint}（共 ${list.length} 个对话）选择目标工作区` : `为已选的 ${list.length} 个对话选择目标工作区`,
+    matchOnDescription: true
+  });
+  if (!choice) return void 0;
+  if (choice.ocAction === "clear") {
+    ocBatchSetSessionsWorkspace(storage, list, void 0);
+    ocActiveChatViewPane?.ocRefreshWorkspaceUi?.(true);
+    return { kind: "none", path: "", name: "未指定工作区" };
+  }
+  let entry;
+  if (choice.ocAction === "browse") {
+    const uris = await fileDialog.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: "选择对话工作区", openLabel: "选择" });
+    const uri = uris?.[0];
+    if (!uri) return void 0;
+    entry = { kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) };
+  } else if (choice.ocAction === "home") {
+    entry = { kind: "home", path: "", name: "用户目录" };
+  } else {
+    entry = choice.entry;
+  }
+  if (!entry) return void 0;
+  ocBatchSetSessionsWorkspace(storage, list, entry);
+  ocActiveChatViewPane?.ocRefreshWorkspaceUi?.(true);
+  return { kind: entry.kind, path: entry.path || "", name: ocWsLabel(entry) };
+}
+globalThis.__ocBatchPickSessionsWorkspace = (accessor, resources, labelHint) => ocBatchPickSessionsWorkspace(accessor, resources, labelHint);
+globalThis.__ocClearSessionsWorkspace = (accessor, resources) => {
+  const storage = accessor.get(IStorageService);
+  ocBatchSetSessionsWorkspace(storage, resources, void 0);
+  ocActiveChatViewPane?.ocRefreshWorkspaceUi?.(true);
+};
+globalThis.__ocStartNewChatInWorkspace = async (accessor, wsEntry) => {
+  const storage = accessor.get(IStorageService);
+  const commandService = accessor.get(ICommandService);
+  if (wsEntry && (wsEntry.kind === "home" || wsEntry.path)) {
+    ocSetDraftWorkspace(storage, wsEntry);
+  } else {
+    ocSetDraftWorkspace(storage, void 0);
+  }
+  await commandService.executeCommand(ACTION_ID_NEW_CHAT);
+  ocActiveChatViewPane?.ocRefreshWorkspaceUi?.(true);
+};
+globalThis.__ocCleanupDeletedSessions = (accessor, resources) => {
+  const list = Array.isArray(resources) ? resources : [];
+  if (!list.length) return;
+  try {
+    const storage = accessor.get(IStorageService);
+    ocBatchSetSessionsWorkspace(storage, list, void 0);
+    for (const r of list) {
+      try { ocStoreSessionCfg(storage, r, void 0); } catch {}
+      try { globalThis.__ocClearSessionSeen?.(r); } catch {}
+    }
+  } catch {}
+  ocActiveChatViewPane?.ocRefreshWorkspaceUi?.(true);
+};
 CommandsRegistry.registerCommand(OC_PICK_WS_COMMAND, (accessor, arg) => ocPickSessionWorkspace(accessor, arg));
 // 扩展在每次请求开始时调用：返回当前对话的工作区；未设置时写入默认值（打开的文件夹，否则最近使用）
 CommandsRegistry.registerCommand("opencode.chat.sessionWorkspace", (accessor, arg) => {
