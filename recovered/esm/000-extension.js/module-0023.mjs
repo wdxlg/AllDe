@@ -677,10 +677,11 @@ async function activate(context) {
         const DEFAULT_SOURCE_REPO = "E:\\OpenCode-Source";
         const cfgPath = String(vscode22.workspace.getConfiguration("opencode.update").get("sourceRepoPath", DEFAULT_SOURCE_REPO) || DEFAULT_SOURCE_REPO).trim();
         if (isValidRepo(cfgPath)) return pathSync.resolve(cfgPath);
+        const lastKnown = context.globalState.get("opencode.lastKnownSourceRepoRoot");
+        if (isValidRepo(lastKnown)) return pathSync.resolve(String(lastKnown));
         if (isValidRepo(DEFAULT_SOURCE_REPO)) return pathSync.resolve(DEFAULT_SOURCE_REPO);
         const candidates = new Set();
         const addCand = (p) => { if (p && typeof p === "string") candidates.add(pathSync.resolve(p)); };
-        addCand(context.globalState.get("opencode.lastKnownSourceRepoRoot"));
         for (const wf of vscode22.workspace.workspaceFolders ?? []) {
           let cur = wf?.uri?.fsPath;
           for (let d = 0; d < 4 && cur; d++) { addCand(cur); const par = pathSync.dirname(cur); if (par === cur) break; cur = par; }
@@ -690,33 +691,20 @@ async function activate(context) {
         const home = osSync.homedir();
         for (const sub of ["OpenCode-Source", "Desktop/OpenCode-Source", "Documents/OpenCode-Source", "source/OpenCode-Source", "code/OpenCode-Source"]) addCand(pathSync.join(home, sub));
         if (process.platform === "win32") {
-          for (const ch of "CDEFGHIJKLMNOPQRSTUVWXYZ") {
+          for (const ch of "DEFGHIJKLMNOPQRSTUVWXYZC") {
             if (!fsSync.existsSync(ch + ":\\")) continue;
             for (const sub of ["OpenCode-Source", "opencode-source", "code\\OpenCode-Source", "Projects\\OpenCode-Source", "dev\\OpenCode-Source", "src\\OpenCode-Source"]) {
               addCand(`${ch}:\\${sub}`);
             }
           }
         }
-        try {
-          const dataRoot = process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || "";
-          const storageJson = dataRoot ? pathSync.join(dataRoot, "user-data", "User", "globalStorage", "storage.json") : "";
-          if (storageJson && fsSync.existsSync(storageJson)) {
-            const sj = JSON.parse(fsSync.readFileSync(storageJson, "utf8"));
-            const uris = [...Object.keys(sj?.profileAssociations?.workspaces || {}), ...(sj?.backupWorkspaces?.folders || []).map((x) => x?.folderUri || "")];
-            for (const u of uris) {
-              if (typeof u === "string" && u.startsWith("file://")) {
-                try { addCand(vscode22.Uri.parse(u).fsPath); } catch {}
-              }
-            }
-          }
-        } catch {}
         let best = "", bestTs = -1;
         for (const c of candidates) {
           if (!isValidRepo(c)) continue;
           let ts = 0;
           try {
             const rj = JSON.parse(fsSync.readFileSync(pathSync.join(c, "opencode", "OPENCODE-RELEASE.json"), "utf8"));
-            ts = Date.parse(rj?.updatedAt || "") || fsSync.statSync(pathSync.join(c, "opencode", "OPENCODE-RELEASE.json")).mtimeMs || 0;
+            ts = Date.parse(rj?.publishedAt || rj?.updatedAt || "") || fsSync.statSync(pathSync.join(c, "opencode", "OPENCODE-RELEASE.json")).mtimeMs || 0;
           } catch {}
           if (ts > bestTs) { bestTs = ts; best = c; }
         }
@@ -743,15 +731,64 @@ async function activate(context) {
       const srcOpenCodeExe = pathSync.join(srcRuntimeDir, "OpenCode.exe");
       const sysNodeExe = "C:\\Program Files\\nodejs\\node.exe";
       const extRunner = fsSync.existsSync(sysNodeExe) && !sysNodeExe.toLowerCase().startsWith(targetDir.toLowerCase()) ? sysNodeExe : (fsSync.existsSync(srcOpenCodeExe) ? srcOpenCodeExe : process.execPath);
-      const extEnv = /OpenCode\.exe$/i.test(extRunner) ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : { ...process.env };
-      let info;
+      const extEnv = /OpenCode\.exe$/i.test(extRunner) ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : (() => { const e = { ...process.env }; delete e.ELECTRON_RUN_AS_NODE; return e; })();
+
+      // 极速异步内存比对：直接读取双方 OPENCODE-RELEASE.json，毫秒级响应不阻塞主界面
+      let info = null;
       try {
-        const out = cpSync.execFileSync(extRunner, [scriptPath, "--dry-run", "--json", "--source", srcRuntimeDir, "--target", targetDir], { cwd: osSync.tmpdir(), env: extEnv, encoding: "utf8", windowsHide: true });
-        info = JSON.parse(out.trim());
-      } catch (err) {
-        void vscode22.window.showErrorMessage("增量同步预检失败：" + (err?.message || String(err)));
-        return;
+        const srcReceiptRaw = await fsSync.promises.readFile(pathSync.join(srcRuntimeDir, "OPENCODE-RELEASE.json"), "utf8");
+        const dstReceiptPath = pathSync.join(targetDir, "OPENCODE-RELEASE.json");
+        const srcReceipt = JSON.parse(srcReceiptRaw);
+        if (Array.isArray(srcReceipt?.files) && srcReceipt.files.length > 0 && fsSync.existsSync(dstReceiptPath)) {
+          const dstReceipt = JSON.parse(await fsSync.promises.readFile(dstReceiptPath, "utf8"));
+          if (Array.isArray(dstReceipt?.files)) {
+            const priorMap = new Map(dstReceipt.files.map((f) => [String(f.path || f.rel || "").replaceAll("\\", "/"), f]));
+            let changedFiles = 0, unchangedFiles = 0, copyBytes = 0, totalManagedFiles = 0;
+            for (const meta of srcReceipt.files) {
+              const relKey = String(meta?.path || meta?.rel || "").replaceAll("\\", "/");
+              if (!relKey || relKey.toLowerCase() === "opencode-release.json") continue;
+              totalManagedFiles++;
+              const prev = priorMap.get(relKey);
+              if (prev && prev.sha256 === meta.sha256 && prev.bytes === meta.bytes) {
+                unchangedFiles++;
+              } else {
+                changedFiles++;
+                copyBytes += meta.bytes || 0;
+              }
+            }
+            info = {
+              ok: true,
+              sourceCommit: srcReceipt.sourceCommit || "unknown",
+              previousCommit: dstReceipt.sourceCommit || null,
+              changedFiles,
+              removedFiles: 0,
+              unchangedFiles,
+              totalManagedFiles,
+              copyBytes
+            };
+          }
+        }
+      } catch {}
+
+      if (!info) {
+        try {
+          info = await vscode22.window.withProgress(
+            { location: vscode22.ProgressLocation.Notification, title: "OpenCode：正在快速预检源码新版差异…", cancellable: false },
+            () => new Promise((resolve, reject) => {
+              cpSync.execFile(extRunner, [scriptPath, "--dry-run", "--json", "--source", srcRuntimeDir, "--target", targetDir], { cwd: osSync.tmpdir(), env: extEnv, encoding: "utf8", windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+                if (err) reject(new Error(stderr || err.message));
+                else {
+                  try { resolve(JSON.parse(String(stdout || "").trim())); } catch (pe) { reject(pe); }
+                }
+              });
+            })
+          );
+        } catch (err) {
+          void vscode22.window.showErrorMessage("增量同步预检失败：" + (err?.message || String(err)));
+          return;
+        }
       }
+
       if (!info.changedFiles && !info.removedFiles) {
         const samePick = await vscode22.window.showInformationMessage(
           "当前运行版已与源码新版一致",
@@ -767,11 +804,12 @@ async function activate(context) {
         }
         return;
       }
+
       const pick = await vscode22.window.showInformationMessage(
         "确认从源码新版更新 OpenCode 并重启吗？",
         {
           modal: true,
-          detail: `源码新版路径：${srcRuntimeDir}${info.sourceCommit ? ` (commit ${String(info.sourceCommit).slice(0, 8)})` : ""}\n当前运行目录：${targetDir}\n本次变更明细：新增/更新 ${info.changedFiles} 个文件，清理废弃 ${info.removedFiles || 0} 个文件（共 ${(info.copyBytes / 1024 / 1024).toFixed(1)} MB）\n数据安全保障：历史对话、设置、密钥与 MCP/Skill 数据 100% 原样保留，失败自动回滚。`
+          detail: `源码新版路径：${srcRuntimeDir}${info.sourceCommit ? ` (commit ${String(info.sourceCommit).slice(0, 8)})` : ""}\n当前运行目录：${targetDir}\n本次变更明细：新增/更新 ${info.changedFiles} 个文件，清理废弃 ${info.removedFiles || 0} 个文件（共 ${((info.copyBytes || 0) / 1024 / 1024).toFixed(1)} MB）\n数据安全保障：历史对话、设置、密钥与 MCP/Skill 数据 100% 原样保留，失败自动回滚。`
         },
         "确认更新并重启",
         "更改源码路径…"
@@ -782,18 +820,70 @@ async function activate(context) {
         return;
       }
       if (pick !== "确认更新并重启") return;
+
       try { globalThis.__ocFlushCanvasConsoleSync?.(); } catch {}
       try { globalThis.__ocFlushLearnedContext?.(); } catch {}
+
+      // 用户已明确点击“确认更新并重启”，临时跳过重复的关闭确认弹窗，由后台独立进程在更新完毕重启前自动恢复原配置
+      let restoreConfirmB64 = "";
+      let userSettingsPath = "";
+      try {
+        if (context?.globalStorageUri?.fsPath) {
+          userSettingsPath = pathSync.resolve(context.globalStorageUri.fsPath, "..", "..", "settings.json");
+        }
+        const winCfg = vscode22.workspace.getConfiguration("window");
+        const inspected = winCfg.inspect("confirmBeforeClose");
+        const effectiveConfirm = winCfg.get("confirmBeforeClose");
+        if (effectiveConfirm && effectiveConfirm !== "never") {
+          const prevSpec = { hadValue: inspected?.globalValue !== void 0, value: inspected?.globalValue };
+          restoreConfirmB64 = Buffer.from(JSON.stringify(prevSpec), "utf8").toString("base64");
+          await Promise.race([
+            winCfg.update("confirmBeforeClose", "never", vscode22.ConfigurationTarget.Global),
+            new Promise((r) => setTimeout(r, 400))
+          ]);
+        }
+      } catch {}
+
       const tmpWorker = pathSync.join(osSync.tmpdir(), `opencode-sync-worker-${Date.now()}.cjs`);
       fsSync.copyFileSync(scriptPath, tmpWorker);
-      const child = cpSync.spawn(extRunner, [tmpWorker, "--worker", "--yes", "--source", srcRuntimeDir, "--target", targetDir, "--relaunch"], {
-        cwd: osSync.tmpdir(),
-        env: extEnv,
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true
-      });
-      child.unref();
+      const workerArgs = [tmpWorker, "--worker", "--yes", "--source", srcRuntimeDir, "--target", targetDir, "--relaunch"];
+      if (restoreConfirmB64) workerArgs.push("--restore-confirm-close", restoreConfirmB64);
+      if (userSettingsPath) workerArgs.push("--settings-path", userSettingsPath);
+
+      // 优先直接在 WMI 独立会话启动 worker（附带 --detached-wmi），确保在调用 workbench.action.quit 前彻底脱离当前 Job Object
+      let spawnedWmi = false;
+      if (process.platform === "win32") {
+        try {
+          const q = (s) => `"${String(s).replace(/"/g, '\\"')}"`;
+          const wmiArgs = [...workerArgs, "--detached-wmi"];
+          const cmdLine = /OpenCode\.exe$/i.test(extRunner)
+            ? `cmd.exe /d /s /c "set ELECTRON_RUN_AS_NODE=1&& ${[q(extRunner), ...wmiArgs.map(q)].join(" ")}"`
+            : [q(extRunner), ...wmiArgs.map(q)].join(" ");
+          const ps = [
+            "$si = New-CimInstance -ClientOnly -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 }",
+            `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${cmdLine.replace(/'/g, "''")}'; CurrentDirectory = '${osSync.tmpdir().replace(/'/g, "''")}'; ProcessStartupInformation = $si }`,
+            'Write-Output "$($r.ReturnValue):$($r.ProcessId)"'
+          ].join("; ");
+          await new Promise((resolve) => {
+            cpSync.execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true, timeout: 10000 }, (err, stdout) => {
+              const m = String(stdout || "").trim().match(/(\d+):(\d+)/);
+              if (!err && m && Number(m[1]) === 0 && Number(m[2]) > 0) spawnedWmi = true;
+              resolve();
+            });
+          });
+        } catch {}
+      }
+      if (!spawnedWmi) {
+        const child = cpSync.spawn(extRunner, workerArgs, {
+          cwd: osSync.tmpdir(),
+          env: extEnv,
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true
+        });
+        child.unref();
+        await new Promise((r) => setTimeout(r, 500));
+      }
       void vscode22.commands.executeCommand("workbench.action.quit");
     }),
     vscode22.commands.registerCommand("opencode.codex.getStatus", () => codexAuthManager.getStatus()),

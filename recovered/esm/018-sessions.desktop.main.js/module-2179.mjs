@@ -1785,7 +1785,8 @@ var ChatInputPart = class extends Disposable {
     const inputHasText = !!this._inputEditor?.getModel()?.getValue().trim();
     this.inputEditorHasText.set(inputHasText);
     const hasSendableContent = inputHasText || this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
-    this.inputEditorHasSendableContent.set(hasSendableContent && !this.hasNoAvailableModel() && !this.hasPendingProgrammaticModelSelection);
+    // OpenCode enter-send-fix: never disable plain Enter or Send button on model-picker state (matches Ctrl+Shift+Enter)
+    this.inputEditorHasSendableContent.set(hasSendableContent);
     this.inputHasBranch.set(!inputHasText && !hasSendableContent && !this.hasNoAvailableModel() && !this.hasPendingProgrammaticModelSelection && this.isBranchEligible());
   }
   /**
@@ -2468,6 +2469,7 @@ var ChatInputPart = class extends Disposable {
     this.historyNavigationBackwardsEnablement = historyNavigationBackwardsEnablement;
     this.historyNavigationForewardsEnablement = historyNavigationForwardsEnablement;
     const options3 = getSimpleEditorOptions(this.configurationService);
+    options3.editContext = false;
     options3.overflowWidgetsDomNode = this.options.editorOverflowWidgetsDomNode;
     options3.pasteAs = EditorOptions.pasteAs.defaultValue;
     options3.readOnly = false;
@@ -2528,12 +2530,57 @@ var ChatInputPart = class extends Disposable {
     this._inputEditorElement.classList.add("hideSuggestTextIcons");
     this._register(this._inputEditor.onKeyDown((e4) => {
       if (e4.keyCode === 3 /* Enter */ && !hasModifierKeys(e4)) {
-        for (const keybinding of this.keybindingService.lookupKeybindings(ChatSubmitAction.ID)) {
-          const chords = keybinding.getDispatchChords();
-          const isPlainEnter = chords.length === 1 && chords[0] === "[Enter]";
-          if (isPlainEnter) {
-            e4.preventDefault();
-            break;
+        if (e4.browserEvent?.isComposing || e4.browserEvent?.keyCode === 229) {
+          return;
+        }
+        let isPlainEnter = false;
+        const submitBindings = this.keybindingService.lookupKeybindings(ChatSubmitAction.ID);
+        if (submitBindings.length === 0) {
+          isPlainEnter = true;
+        } else {
+          for (const keybinding of submitBindings) {
+            const chords = keybinding.getDispatchChords();
+            if (chords.length === 1 && chords[0] === "[Enter]") {
+              isPlainEnter = true;
+              break;
+            }
+          }
+        }
+        if (!isPlainEnter) {
+          return;
+        }
+        const suggestCtrl = SuggestController.get(this._inputEditor);
+        const suggestVisible = Boolean(inputScopedContextKeyService.getContextKeyValue("suggestWidgetVisible")) || Boolean(suggestCtrl?.widget?.isInitialized && suggestCtrl.widget.value?.getFocusedItem?.());
+        e4.preventDefault();
+        if (suggestVisible) {
+          return;
+        }
+        if (this._widget && !this.withinEditSessionKey?.get()) {
+          this._modelSelectionController?._clearPendingProgrammaticSelection?.();
+          this._updateInputContentContextKeys();
+          if (!this._widget.viewModel?.editing && (!this.pendingDelegationTarget || this.pendingDelegationTarget === "local")) {
+            const hasTextNow = !!this._inputEditor?.getModel()?.getValue().trim();
+            const hasAttachNow = this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
+            if (hasTextNow || hasAttachNow || this.isBranchEligible()) {
+              e4.stopPropagation();
+              e4.browserEvent?.stopPropagation?.();
+              const vmModel = this._widget.viewModel?.model;
+              if (vmModel?.requestInProgress?.get?.()) {
+                const defAct = this.configurationService.getValue("chat.requestQueuing.defaultAction");
+                if (defAct === "queue") {
+                  void this._widget.acceptInput(void 0, { queue: "queued" });
+                } else if (defAct === "steer") {
+                  void this._widget.acceptInput(void 0, { queue: vmModel?.lastRequest?.isHiddenFromTranscript ? "queued" : "steering" });
+                } else {
+                  void this._widget.acceptInput(void 0, { cancelCurrentRequest: true });
+                }
+              } else {
+                if (vmModel?.checkpoint) {
+                  vmModel.setCheckpoint(void 0);
+                }
+                void this._widget.acceptInput();
+              }
+            }
           }
         }
       }

@@ -2207,8 +2207,11 @@ var ChatWidget = class extends Disposable {
     this.input.logInputHistory();
   }
   async acceptInput(query, options3) {
-    if (this._readOnly || this.input.hasPendingProgrammaticModelSelection) {
+    if (this._readOnly) {
       return void 0;
+    }
+    if (this.input.hasPendingProgrammaticModelSelection) {
+      this.input._modelSelectionController?._clearPendingProgrammaticSelection?.();
     }
     if (!options3?.preserveInput) {
       await stopDictationForEditor(this.inputEditor);

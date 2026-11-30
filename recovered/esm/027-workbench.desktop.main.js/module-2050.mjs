@@ -40,7 +40,11 @@ var ChatInputModelSelectionController = class extends Disposable {
     return !!modelId && !this._pool().some((model) => model.identifier === modelId);
   }
   hasPendingProgrammaticSelection() {
-    return !!this._pendingProgrammaticSelection;
+    // OpenCode enter-send-fix: never let an unresolved programmatic model request block Enter once a model is active or timeout elapses
+    if (!this._pendingProgrammaticSelection || this._currentModel.get()) {
+      return false;
+    }
+    return Date.now() - (this._pendingProgrammaticSelection.startedAt || 0) < 1500;
   }
   /** A user action claims the conversation and rolls back if `apply` throws; anything else does not. */
   applySelection(model, apply2, isUserAction, rollbackOnError = false) {
@@ -80,16 +84,29 @@ var ChatInputModelSelectionController = class extends Disposable {
     this._selectionReason = "programmaticSelection" /* ProgrammaticSelection */;
     return new Promise((resolve3) => {
       let complete = resolve3;
-      this._pendingProgrammaticSelection = {
+      let expiryTimer;
+      const pendingEntry = {
+        startedAt: Date.now(),
         resolveModel,
         conversationKey,
         complete: (applied) => {
+          if (expiryTimer !== void 0) {
+            clearTimeout(expiryTimer);
+            expiryTimer = void 0;
+          }
           complete(applied);
           complete = () => {
           };
         }
       };
-      this._reconcilePendingProgrammaticSelection();
+      this._pendingProgrammaticSelection = pendingEntry;
+      if (!this._reconcilePendingProgrammaticSelection()) {
+        expiryTimer = setTimeout(() => {
+          if (this._pendingProgrammaticSelection === pendingEntry) {
+            this._clearPendingProgrammaticSelection();
+          }
+        }, 1500);
+      }
     });
   }
   initialize(rememberedModelId) {

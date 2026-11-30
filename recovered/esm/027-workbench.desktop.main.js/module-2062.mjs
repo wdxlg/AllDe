@@ -54,11 +54,8 @@ var SubmitAction = class extends Action2 {
         return;
       }
       const session = chatModel.editingSession;
-      if (!session) {
-        return;
-      }
       const requestId = widget.viewModel?.editing.id;
-      if (requestId) {
+      if (session && requestId) {
         const chatRequests = chatModel.getRequests();
         const itemIndex = chatRequests.findIndex((request2) => request2.id === requestId);
         const editsToUndo = chatRequests.length - itemIndex;
@@ -140,9 +137,8 @@ var ChatSubmitAction = class _ChatSubmitAction extends SubmitAction {
   constructor() {
     const menuCondition = ChatContextKeys.chatModeKind.isEqualTo("ask" /* Ask */);
     const precondition2 = ContextKeyExpr.and(
-      ContextKeyExpr.or(ChatContextKeys.inputHasSendableContent, ChatContextKeys.inputHasBranch),
-      ContextKeyExpr.or(whenNotInProgress, ChatContextKeys.editingRequestType.isEqualTo(ChatContextKeys.EditingRequestType.Sent)),
-      ChatContextKeys.chatSessionOptionsValid
+      ContextKeyExpr.or(ChatContextKeys.inputHasText, ChatContextKeys.inputHasSendableContent, ChatContextKeys.inputHasBranch),
+      ContextKeyExpr.or(whenNotInProgress, ChatContextKeys.editingRequestType.isEqualTo(ChatContextKeys.EditingRequestType.Sent))
     );
     super({
       id: _ChatSubmitAction.ID,
