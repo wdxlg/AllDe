@@ -84,7 +84,8 @@
     "onCommand:opencode.manageThemes",
     "onCommand:opencode.selectDataStoragePath",
     "onCommand:opencode.openDataStorageFolder",
-    "onCommand:opencode.syncExternalRuntime"
+    "onCommand:opencode.syncExternalRuntime",
+    "onCommand:opencode.selectSourceRepoFolder"
   ],
   "contributes": {
     "icons": {
@@ -441,7 +442,11 @@
       },
       {
         "command": "opencode.syncExternalRuntime",
-        "title": "OpenCode: 同步最新构建到当前运行目录并无缝重启"
+        "title": "OpenCode: 从源码新版无损更新并无缝重启"
+      },
+      {
+        "command": "opencode.selectSourceRepoFolder",
+        "title": "OpenCode: 指定 OpenCode-Source 源码目录…"
       }
     ],
     "menus": {
@@ -1975,6 +1980,13 @@
           "maximum": 1200,
           "order": 934,
           "markdownDescription": "**悬浮球** · 对话面板高度（像素，360–1200）。"
+        },
+        "opencode.update.sourceRepoPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "order": 0,
+          "markdownDescription": "**一键从源码仓新版更新当前 OpenCode**（自动在全盘与历史工作区查找包含 `opencode/OPENCODE-RELEASE.json` 的最新源码构建目录，安全刷盘保存对话后原子备份、增量更新并无缝重启）。\n\n- **快捷按钮：[⚡ 立即查找源码新版并更新重启](command:opencode.syncExternalRuntime)** ｜ **[手动指定源码仓目录…](command:opencode.selectSourceRepoFolder)**\n- 留空即可自动扫描全盘 `OpenCode-Source`；也可在此固定填写源码根目录路径（如 `E:\\OpenCode-Source`）。"
         },
         "opencode.data.storagePath": {
           "type": "string",

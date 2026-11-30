@@ -652,34 +652,110 @@ async function activate(context) {
       }
       await vscode22.commands.executeCommand("opencode.codex.login");
     }),
+    vscode22.commands.registerCommand("opencode.selectSourceRepoFolder", async () => {
+      const picked = await vscode22.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: "设为 OpenCode 源码仓目录", title: "选择包含 opencode/ 构建产物的 OpenCode-Source 源码根目录" });
+      const chosen = picked?.[0]?.fsPath;
+      if (!chosen) return;
+      await vscode22.workspace.getConfiguration("opencode.update").update("sourceRepoPath", chosen, vscode22.ConfigurationTarget.Global);
+      await context.globalState.update("opencode.lastKnownSourceRepoRoot", chosen);
+      void vscode22.window.showInformationMessage(`已记住 OpenCode 源码仓目录：${chosen}`);
+      return chosen;
+    }),
     vscode22.commands.registerCommand("opencode.syncExternalRuntime", async () => {
-      const fsSync = require("node:fs"), pathSync = require("node:path"), cpSync = require("node:child_process");
-      const wsFolder = vscode22.workspace.workspaceFolders?.[0]?.uri?.fsPath || "E:\\OpenCode-Source";
-      const scriptPath = pathSync.join(wsFolder, "scripts", "sync-external-runtime.cjs");
-      if (!fsSync.existsSync(scriptPath)) {
-        void vscode22.window.showWarningMessage("未找到同步脚本：" + scriptPath);
+      const fsSync = require("node:fs"), pathSync = require("node:path"), cpSync = require("node:child_process"), osSync = require("node:os");
+      const targetDir = pathSync.dirname(process.execPath);
+      const isValidRepo = (dir) => {
+        if (!dir || typeof dir !== "string") return false;
+        try {
+          const r = pathSync.resolve(dir.trim());
+          const relJson = pathSync.join(r, "opencode", "OPENCODE-RELEASE.json");
+          const syncCjs = pathSync.join(r, "scripts", "sync-external-runtime.cjs");
+          return fsSync.existsSync(relJson) && fsSync.existsSync(syncCjs);
+        } catch { return false; }
+      };
+      const discoverRepoRoot = () => {
+        const cfgPath = String(vscode22.workspace.getConfiguration("opencode.update").get("sourceRepoPath", "") || "").trim();
+        if (isValidRepo(cfgPath)) return pathSync.resolve(cfgPath);
+        const candidates = new Set();
+        const addCand = (p) => { if (p && typeof p === "string") candidates.add(pathSync.resolve(p)); };
+        addCand(context.globalState.get("opencode.lastKnownSourceRepoRoot"));
+        for (const wf of vscode22.workspace.workspaceFolders ?? []) {
+          let cur = wf?.uri?.fsPath;
+          for (let d = 0; d < 4 && cur; d++) { addCand(cur); const par = pathSync.dirname(cur); if (par === cur) break; cur = par; }
+        }
+        addCand(pathSync.resolve(targetDir, "..", "OpenCode-Source"));
+        addCand(pathSync.resolve(targetDir, ".."));
+        const home = osSync.homedir();
+        for (const sub of ["OpenCode-Source", "Desktop/OpenCode-Source", "Documents/OpenCode-Source", "source/OpenCode-Source", "code/OpenCode-Source"]) addCand(pathSync.join(home, sub));
+        if (process.platform === "win32") {
+          for (const ch of "CDEFGHIJKLMNOPQRSTUVWXYZ") {
+            if (!fsSync.existsSync(ch + ":\\")) continue;
+            for (const sub of ["OpenCode-Source", "opencode-source", "code\\OpenCode-Source", "Projects\\OpenCode-Source", "dev\\OpenCode-Source", "src\\OpenCode-Source"]) {
+              addCand(`${ch}:\\${sub}`);
+            }
+          }
+        }
+        try {
+          const dataRoot = process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || "";
+          const storageJson = dataRoot ? pathSync.join(dataRoot, "user-data", "User", "globalStorage", "storage.json") : "";
+          if (storageJson && fsSync.existsSync(storageJson)) {
+            const sj = JSON.parse(fsSync.readFileSync(storageJson, "utf8"));
+            const uris = [...Object.keys(sj?.profileAssociations?.workspaces || {}), ...(sj?.backupWorkspaces?.folders || []).map((x) => x?.folderUri || "")];
+            for (const u of uris) {
+              if (typeof u === "string" && u.startsWith("file://")) {
+                try { addCand(vscode22.Uri.parse(u).fsPath); } catch {}
+              }
+            }
+          }
+        } catch {}
+        let best = "", bestTs = -1;
+        for (const c of candidates) {
+          if (!isValidRepo(c)) continue;
+          let ts = 0;
+          try {
+            const rj = JSON.parse(fsSync.readFileSync(pathSync.join(c, "opencode", "OPENCODE-RELEASE.json"), "utf8"));
+            ts = Date.parse(rj?.updatedAt || "") || fsSync.statSync(pathSync.join(c, "opencode", "OPENCODE-RELEASE.json")).mtimeMs || 0;
+          } catch {}
+          if (ts > bestTs) { bestTs = ts; best = c; }
+        }
+        return best;
+      };
+      let wsFolder = discoverRepoRoot();
+      if (!wsFolder) {
+        const pickBtn = await vscode22.window.showWarningMessage("未自动扫到包含 opencode 新版产物的源码目录（需先跑过 打包.cmd）。是否手动指定源码仓目录？", { modal: true }, "选择源码仓目录…");
+        if (pickBtn !== "选择源码仓目录…") return;
+        const manual = await vscode22.commands.executeCommand("opencode.selectSourceRepoFolder");
+        if (!manual || !isValidRepo(String(manual))) {
+          if (manual) void vscode22.window.showErrorMessage(`目录 ${manual} 下未找到 opencode/OPENCODE-RELEASE.json 或 scripts/sync-external-runtime.cjs。`);
+          return;
+        }
+        wsFolder = pathSync.resolve(String(manual));
+      }
+      void context.globalState.update("opencode.lastKnownSourceRepoRoot", wsFolder);
+      const srcRuntimeDir = pathSync.join(wsFolder, "opencode");
+      if (pathSync.resolve(srcRuntimeDir).toLowerCase() === pathSync.resolve(targetDir).toLowerCase()) {
+        void vscode22.window.showInformationMessage(`当前窗口运行的正是源码构建目录（${srcRuntimeDir}）本身，无需自我同步。`);
         return;
       }
-      const targetDir = pathSync.dirname(process.execPath);
-      const osSync = require("node:os");
-      const srcOpenCodeExe = pathSync.join(wsFolder, "opencode", "OpenCode.exe");
+      const scriptPath = pathSync.join(wsFolder, "scripts", "sync-external-runtime.cjs");
+      const srcOpenCodeExe = pathSync.join(srcRuntimeDir, "OpenCode.exe");
       const sysNodeExe = "C:\\Program Files\\nodejs\\node.exe";
-      const extRunner = fsSync.existsSync(sysNodeExe) ? sysNodeExe : (fsSync.existsSync(srcOpenCodeExe) ? srcOpenCodeExe : process.execPath);
+      const extRunner = fsSync.existsSync(sysNodeExe) && !sysNodeExe.toLowerCase().startsWith(targetDir.toLowerCase()) ? sysNodeExe : (fsSync.existsSync(srcOpenCodeExe) ? srcOpenCodeExe : process.execPath);
       const extEnv = /OpenCode\.exe$/i.test(extRunner) ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : { ...process.env };
       let info;
       try {
-        const out = cpSync.execFileSync(extRunner, [scriptPath, "--dry-run", "--json", "--target", targetDir], { cwd: osSync.tmpdir(), env: extEnv, encoding: "utf8", windowsHide: true });
+        const out = cpSync.execFileSync(extRunner, [scriptPath, "--dry-run", "--json", "--source", srcRuntimeDir, "--target", targetDir], { cwd: osSync.tmpdir(), env: extEnv, encoding: "utf8", windowsHide: true });
         info = JSON.parse(out.trim());
       } catch (err) {
         void vscode22.window.showErrorMessage("增量同步预检失败：" + (err?.message || String(err)));
         return;
       }
       if (!info.changedFiles && !info.removedFiles) {
-        void vscode22.window.showInformationMessage(`当前运行目录（${targetDir}）已是最新版本，无需更新。`);
+        void vscode22.window.showInformationMessage(`当前运行版（${targetDir}）已与源码新版（${srcRuntimeDir}）完全一致，无需更新。`);
         return;
       }
       const pick = await vscode22.window.showInformationMessage(
-        `检测到新构建有 ${info.changedFiles} 个新增/更新文件、${info.removedFiles || 0} 个废弃清理项（共 ${(info.copyBytes / 1024 / 1024).toFixed(1)} MB）。是否先保存对话状态，再原子备份并无损同步至 ${targetDir} 后自动重启？`,
+        `已自动定位源码新版：${srcRuntimeDir}${info.sourceCommit ? ` (${String(info.sourceCommit).slice(0, 8)})` : ""}\n检测到 ${info.changedFiles} 个新增/更新文件、${info.removedFiles || 0} 个废弃清理项（共 ${(info.copyBytes / 1024 / 1024).toFixed(1)} MB）。是否安全保存对话后无损更新并自动重启？`,
         { modal: true },
         "立即增量同步并重启"
       );
@@ -688,7 +764,7 @@ async function activate(context) {
       try { globalThis.__ocFlushLearnedContext?.(); } catch {}
       const tmpWorker = pathSync.join(osSync.tmpdir(), `opencode-sync-worker-${Date.now()}.cjs`);
       fsSync.copyFileSync(scriptPath, tmpWorker);
-      const child = cpSync.spawn(extRunner, [tmpWorker, "--worker", "--source", pathSync.join(wsFolder, "opencode"), "--target", targetDir, "--relaunch"], {
+      const child = cpSync.spawn(extRunner, [tmpWorker, "--worker", "--source", srcRuntimeDir, "--target", targetDir, "--relaunch"], {
         cwd: osSync.tmpdir(),
         env: extEnv,
         detached: true,

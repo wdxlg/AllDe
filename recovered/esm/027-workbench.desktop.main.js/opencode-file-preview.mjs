@@ -19,6 +19,8 @@ import { INotificationService } from "./module-0336.mjs";
 import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IWebviewWorkbenchService } from "./module-1120.mjs";
+import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
+import { Codicon } from "./module-0085.mjs";
 var OC_FP_ID = "opencode.previewFile";
 var OC_FP_TEXT_LIMIT = 100 * 1024 * 1024;
 var OC_FP_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|apng)$/i;
@@ -1308,6 +1310,23 @@ async function ocOpenLivePreviewBeside(accessor, rawArg) {
 CommandsRegistry.registerCommand(OC_FP_ID, (accessor, arg, listArg) => ocShowFilePreview(accessor, arg, listArg));
 CommandsRegistry.registerCommand("opencode.openLivePreviewBeside", (accessor, arg) => ocOpenLivePreviewBeside(accessor, arg));
 CommandsRegistry.registerCommand("opencode.closeFilePreview", () => ocFpClose());
+registerAction2(class OpenCodeUpdateFromSourceAction extends Action2 {
+  constructor() {
+    super({
+      id: "workbench.action.opencode.updateFromSource",
+      title: { value: "更新到源码新版…", original: "Update from Source Build..." },
+      icon: Codicon.sync,
+      f1: false,
+      menu: [
+        { id: MenuId.GlobalActivity, group: "7_update", order: 0.5 },
+        { id: MenuId.MenubarPreferencesMenu, group: "7_update", order: 0.5 }
+      ]
+    });
+  }
+  async run(accessor) {
+    return accessor.get(ICommandService).executeCommand("opencode.syncExternalRuntime");
+  }
+});
 
 var ocFpInsta = null;
 var OcFilePreviewContribution = class {
