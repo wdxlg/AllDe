@@ -35,7 +35,7 @@ var AgentSessionsFilter = class extends Disposable {
     this.chatSessionsService = chatSessionsService;
     this.storageService = storageService;
     this.STORAGE_KEY = `agentSessions.filterExcludes.agentsessionsviewerfiltersubmenu`;
-    this.SORTING_STORAGE_KEY = `agentSessions.sorting`;
+    this.SORTING_STORAGE_KEY = `agentSessions.sorting.v2`;
     this._onDidChange = this._register(new Emitter());
     this.onDidChange = this._onDidChange.event;
     this.limitResults = () => this.options.limitResults?.();
@@ -43,7 +43,7 @@ var AgentSessionsFilter = class extends Disposable {
     this.sortResults = () => this.options.sortResults?.() ?? this.currentSorting;
     this.excludes = DEFAULT_EXCLUDES;
     this.isStoringExcludes = false;
-    this.currentSorting = "created" /* Created */;
+    this.currentSorting = "updated" /* Updated */;
     this.actionDisposables = this._register(new DisposableStore());
     this.restoreSorting();
     this.updateExcludes(false);
@@ -301,7 +301,7 @@ var AgentSessionsFilter = class extends Disposable {
     }));
   }
   isDefault() {
-    return equals4(this.excludes, DEFAULT_EXCLUDES) && this.currentSorting === "created" /* Created */;
+    return equals4(this.excludes, DEFAULT_EXCLUDES) && this.currentSorting === "updated" /* Updated */;
   }
   getExcludes() {
     return this.excludes;
@@ -333,8 +333,8 @@ var AgentSessionsFilter = class extends Disposable {
   }
   reset() {
     this.storeExcludes({ ...DEFAULT_EXCLUDES });
-    if (this.currentSorting !== "created" /* Created */) {
-      this.setSorting("created" /* Created */);
+    if (this.currentSorting !== "updated" /* Updated */) {
+      this.setSorting("updated" /* Updated */);
     }
   }
 };

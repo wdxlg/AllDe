@@ -1677,6 +1677,9 @@ var ChatWidget = class extends Disposable {
           this.listWidget.scrollToCurrentItem(currentElement);
         }));
         this._register(this.inlineInputPart.inputEditor.onDidChangeCursorSelection((e4) => {
+          if (e4?.source === "mouse") {
+            return;
+          }
           this.listWidget.scrollToCurrentItem(currentElement);
         }));
       }
@@ -1840,7 +1843,16 @@ var ChatWidget = class extends Disposable {
     );
     this._applyInputVisibility();
     if (this.bodyDimension?.width) {
-      this.input.layout(this.bodyDimension.width);
+      const targetW = this.viewModel?.editing && this.inputContainer?.clientWidth > 40 ? this.inputContainer.clientWidth : this.bodyDimension.width;
+      this.input.layout(targetW);
+      if (this.viewModel?.editing) {
+        queueMicrotask(() => {
+          if (this.inlineInputPart && this.bodyDimension?.width) {
+            const measuredW = this.inputContainer?.clientWidth > 40 ? this.inputContainer.clientWidth : this.bodyDimension.width;
+            this.inlineInputPart.layout(measuredW);
+          }
+        });
+      }
     }
     this._register(this.input.onDidLoadInputState(() => {
       this.refreshParsedInput();
@@ -2779,7 +2791,8 @@ var ChatWidget = class extends Disposable {
     this.bodyDimension = new Dimension(width2, height);
     this._findController?.layout(width2);
     if (this.viewModel?.editing) {
-      this.inlineInputPart?.layout(width2);
+      const inlineW = this.inputContainer?.clientWidth > 40 ? Math.min(width2, this.inputContainer.clientWidth) : width2;
+      this.inlineInputPart?.layout(inlineW);
     }
     const chatSuggestNextWidgetHeight = this.chatSuggestNextWidget.height;
     const inputMaxHeight = this._dynamicMessageLayoutData || this.location !== "panel" /* Chat */ ? void 0 : this.inputPartMaxHeightOverride !== void 0 ? Math.max(0, this.inputPartMaxHeightOverride - chatSuggestNextWidgetHeight - MIN_LIST_HEIGHT) : Math.max(0, height - chatSuggestNextWidgetHeight - MIN_LIST_HEIGHT);

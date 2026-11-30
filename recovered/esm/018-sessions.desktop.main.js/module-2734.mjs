@@ -175,13 +175,13 @@ var AgentSessionsControl = class extends Disposable {
       }
       return false;
     };
-    const sorter3 = new AgentSessionsSorter(() => this.options.filter.sortResults?.() ?? "created" /* Created */);
+    const sorter3 = new AgentSessionsSorter(() => this.options.filter.sortResults?.() ?? "updated" /* Updated */);
     const approvalModel = this.options.enableApprovalRow ? this._register(this.instantiationService.createInstance(AgentSessionApprovalModel)) : void 0;
     const activeSessionResource = observableValue(this, void 0);
     const sessionRenderer = this._register(this.instantiationService.createInstance(AgentSessionRenderer, {
       ...this.options,
       isGroupedByRepository: () => this.options.filter.groupResults?.() === "repository" /* Repository */,
-      isSortedByUpdated: () => this.options.filter.sortResults?.() === "updated" /* Updated */,
+      isSortedByUpdated: () => (this.options.filter.sortResults?.() ?? "updated" /* Updated */) === "updated" /* Updated */,
       pauseSessionUpdates: () => this.pauseUpdates()
     }, approvalModel, activeSessionResource));
     const compact2 = this.options.compactShowMore;
@@ -481,12 +481,13 @@ var AgentSessionsControl = class extends Disposable {
   hasTodaySessions() {
     const startOfToday = (/* @__PURE__ */ new Date()).setHours(0, 0, 0, 0);
     return this.agentSessionsService.model.sessions.some(
-      (session) => !session.isArchived() && session.timing.created >= startOfToday
+      (session) => !session.isArchived() && Math.max(session.timing.updated ?? 0, session.timing.lastRequestEnded ?? 0, session.timing.lastRequestStarted ?? 0, session.timing.created ?? 0) >= startOfToday
     );
   }
   computeRecentRepositoryLabels() {
     this._recentRepositoryLabels.clear();
-    const sessions = this.agentSessionsService.model.sessions.filter((s) => !s.isArchived() && !s.isPinned()).sort((a, b) => b.timing.created - a.timing.created).slice(0, AgentSessionsControl.RECENT_SESSIONS_FOR_EXPAND);
+    const getUpd = (s) => Math.max(s.timing.updated ?? 0, s.timing.lastRequestEnded ?? 0, s.timing.lastRequestStarted ?? 0, s.timing.created ?? 0);
+    const sessions = this.agentSessionsService.model.sessions.filter((s) => !s.isArchived() && !s.isPinned()).sort((a, b) => getUpd(b) - getUpd(a)).slice(0, AgentSessionsControl.RECENT_SESSIONS_FOR_EXPAND);
     for (const session of sessions) {
       const name = getRepositoryName(session);
       this._recentRepositoryLabels.add(name ?? AgentSessionSectionLabels["repository" /* Repository */]);

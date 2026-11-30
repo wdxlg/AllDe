@@ -717,9 +717,7 @@ var SessionItemRenderer = class _SessionItemRenderer {
       const changesSummary = element.changesSummary?.read(reader);
       let timeDate;
       const hideDetails = sessionStatus === 1 /* InProgress */ || sessionStatus === 2 /* NeedsInput */;
-      if (!hideDetails) {
-        timeDate = element.updatedAt.read(reader);
-      }
+      timeDate = element.updatedAt.read(reader);
       const parts = [];
       if (sessionStatus !== 1 /* InProgress */) {
         let icon2;
@@ -778,22 +776,25 @@ var SessionItemRenderer = class _SessionItemRenderer {
       } else {
         descriptionDisposable.clear();
       }
-      if (!hideDetails && timeDate) {
+      if (timeDate) {
         if (parts.length > 0) {
           append(template2.detailsRow, $110("span.session-separator.has-separator"));
         }
         const timeEl = append(template2.detailsRow, $110("span.session-time"));
         const definiteTimeDate = timeDate;
-        const formatTime4 = () => {
-          const seconds = Math.round((Date.now() - definiteTimeDate.getTime()) / 1e3);
-          return seconds < 60 ? localize(5526, null) : fromNow(definiteTimeDate, true);
+        const pad = (n) => String(n).padStart(2, "0");
+        const formatActual = () => {
+          const d = definiteTimeDate;
+          const now = new Date();
+          const full = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+          const text = d.getFullYear() === now.getFullYear()
+            ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+            : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+          timeEl.title = `更改时间: ${full}`;
+          return text;
         };
-        timeEl.textContent = formatTime4();
-        const targetWindow = getWindow(timeEl);
-        const interval = targetWindow.setInterval(() => {
-          timeEl.textContent = formatTime4();
-        }, 6e4);
-        timeDisposable.value = toDisposable(() => targetWindow.clearInterval(interval));
+        timeEl.textContent = formatActual();
+        timeDisposable.clear();
       } else {
         timeDisposable.clear();
       }

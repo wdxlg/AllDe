@@ -1352,6 +1352,9 @@ var ChatModel = class extends Disposable {
     this._timestamp = isValidFullData && initialData.creationDate || Date.now();
     this._requests = initialData ? this._deserialize(initialData) : [];
     this._customTitle = isValidFullData ? initialData.customTitle : void 0;
+    const initLastReq = this._requests.at(-1);
+    const initLastEnd = initLastReq?.response?.completedAt ?? initLastReq?.response?.timestamp ?? initLastReq?.timestamp ?? 0;
+    this._updatedAt = Math.max(isValidFullData && typeof initialData.updatedAt === "number" ? initialData.updatedAt : 0, isValidFullData && typeof initialData.lastMessageDate === "number" ? initialData.lastMessageDate : 0, initLastEnd, this._timestamp);
     const serializedInputState = initialModelProps.inputState || (isValidFullData && initialData.inputState ? initialData.inputState : void 0);
     this.inputModel = new InputModel(serializedInputState && reviveSerializableInputState(serializedInputState), this.logService, this._sessionId);
     this.dataSerializer = dataRef?.serializer;
@@ -1555,15 +1558,20 @@ var ChatModel = class extends Disposable {
     const lastRequest2 = this._requests.at(-1);
     const lastResponse = lastRequest2?.response;
     const lastRequestStarted = lastRequest2?.timestamp;
-    const lastRequestEnded = lastResponse?.completedAt ?? lastResponse?.timestamp;
+    const rawEnded = lastResponse?.completedAt ?? lastResponse?.timestamp;
+    const updated = Math.max(this._updatedAt || 0, rawEnded || 0, lastRequestStarted || 0, this._timestamp || 0);
+    const lastRequestEnded = Math.max(rawEnded || 0, this._updatedAt || 0) || void 0;
     return {
       created: this._timestamp,
       lastRequestStarted,
-      lastRequestEnded
+      lastRequestEnded,
+      updated
     };
   }
   get lastMessageDate() {
-    return this._requests.at(-1)?.timestamp ?? this._timestamp;
+    const lastReq = this._requests.at(-1);
+    const rawEnded = lastReq?.response?.completedAt ?? lastReq?.response?.timestamp;
+    return Math.max(this._updatedAt || 0, rawEnded || 0, lastReq?.timestamp || 0, this._timestamp || 0);
   }
   get _defaultAgent() {
     return this.chatAgentService.getDefaultAgent("panel" /* Chat */, "ask" /* Ask */);
@@ -1854,16 +1862,24 @@ var ChatModel = class extends Disposable {
       codeBlockInfos: void 0
     });
     this._requests.push(request2);
+    this._updatedAt = Math.max(this._updatedAt || 0, request2.timestamp || Date.now());
+    if (request2.response) {
+      this._register(request2.response.onDidChange(() => {
+        this._updatedAt = Date.now();
+      }));
+    }
     markChat(this.sessionResource, ChatPerfMark.RequestUiUpdated);
     this._onDidChange.fire({ kind: "addRequest", request: request2 });
     return request2;
   }
   setCustomTitle(title) {
     this._customTitle = title;
+    this._updatedAt = Date.now();
     this._onDidChange.fire({ kind: "setCustomTitle", title });
   }
   updateRequest(request2, variableData) {
     request2.variableData = variableData;
+    this._updatedAt = Date.now();
     this._onDidChange.fire({ kind: "changedRequest", request: request2 });
   }
   adoptRequest(request2) {
@@ -1991,6 +2007,7 @@ var ChatModel = class extends Disposable {
       ...this.toExport(),
       sessionId: this.sessionId,
       creationDate: this._timestamp,
+      updatedAt: this.lastMessageDate,
       customTitle: this._customTitle,
       inputState: this.inputModel.toJSON(),
       workingDirectory: this._workingDirectory?.toString()

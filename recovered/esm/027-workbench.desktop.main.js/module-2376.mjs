@@ -297,7 +297,7 @@ var ChatListWidget = class extends Disposable {
           getKeyboardNavigationLabel: (e) => isRequestVM(e) ? e.message : isResponseVM(e) ? e.response.value : ""
         },
         setRowLineHeight: false,
-        scrollToActiveElement: true,
+        scrollToActiveElement: false,
         filter: options3.filter,
         overrideStyles: {
           listFocusBackground: styles.listBackground,
@@ -733,6 +733,14 @@ var ChatListWidget = class extends Disposable {
     }
     if (!this._tree.hasElement(currentElement)) {
       return;
+    }
+    const editEl = this.container?.querySelector?.(".chat-edit-input-container");
+    if (editEl && this.container) {
+      const cRect = this.container.getBoundingClientRect();
+      const eRect = editEl.getBoundingClientRect();
+      if (cRect.height > 0 && eRect.height > 0 && eRect.bottom > cRect.top + 24 && eRect.top < cRect.bottom - 24) {
+        return;
+      }
     }
     const relativeTop = this._tree.getRelativeTop(currentElement);
     if (relativeTop === null || relativeTop < 0 || relativeTop > 1) {

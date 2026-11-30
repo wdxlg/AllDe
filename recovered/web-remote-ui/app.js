@@ -131,15 +131,14 @@
   let sbTimer;
   function status(msg) { const s = $("sb-msg"); s.textContent = msg || ""; clearTimeout(sbTimer); if (msg) sbTimer = setTimeout(() => { s.textContent = ""; }, 4000); }
   // 对话列表的时间：和电脑上聊天视图一样用相对时间（「3 小时前」）
+  function actualSessionTime(ms) {
+    if (!ms || !Number.isFinite(ms) || ms <= 0) return "";
+    const d = new Date(ms), now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "-") + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
   function agoText(ms) {
-    if (!ms) return "";
-    const s = Math.max(0, (Date.now() - ms) / 1000);
-    if (s < 60) return "刚刚";
-    if (s < 3600) return Math.floor(s / 60) + " 分钟前";
-    if (s < 86400) return Math.floor(s / 3600) + " 小时前";
-    if (s < 86400 * 7) return Math.floor(s / 86400) + " 天前";
-    if (s < 86400 * 30) return Math.floor(s / 86400 / 7) + " 周前";
-    return timeText(ms);
+    return actualSessionTime(ms);
   }
   function timeText(ms) {
     if (!ms) return "";
@@ -1828,7 +1827,8 @@
     }
     if (S.chatSync === false && S.chatSource !== "desktop") list.appendChild(el("div", "oc-wr-empty", "电脑上关闭了「共享聊天记录」（opencode.chat.sharedHistory），网页端看不到对话。打开它后重载窗口即可。"));
     const fq = (S.chatFilter || "").trim().toLowerCase();
-    const shown = fq ? S.chats.filter((c) => String(c.title || "").toLowerCase().includes(fq)) : S.chats;
+    const sortedChats = [...S.chats].sort((a, b) => ((b.updatedAt || b.lastMessageAt || 0) - (a.updatedAt || a.lastMessageAt || 0)));
+    const shown = fq ? sortedChats.filter((c) => String(c.title || "").toLowerCase().includes(fq)) : sortedChats;
     if (!S.chats.length) list.appendChild(el("div", "oc-wr-empty", "还没有对话"));
     // 原生 Agent Sessions 列表：.agent-sessions-viewer .monaco-list-row > .agent-session-item(.agent-session-icon-col + .agent-session-main-col)
     const viewer = el("div", "agent-sessions-viewer");
@@ -1847,7 +1847,8 @@
       const dr = el("div", "agent-session-details-row");
       const desc = pending ? "需要确认" : c.status === "running" ? "正在生成" : c.readOnly ? "只读" : (c.archived || c.pinned) && c.workspace ? c.workspace : "";
       dr.appendChild(el("span", "agent-session-description", desc));
-      dr.appendChild(el("span", "agent-session-status" + (desc ? " has-separator" : ""), agoText(c.lastMessageAt)));
+      const stSpan = el("span", "agent-session-status" + (desc ? " has-separator" : ""), actualSessionTime(c.updatedAt || c.lastMessageAt));
+      dr.appendChild(stSpan);
       main.appendChild(dr); item.appendChild(main); it.appendChild(item);
       it.onclick = () => { if (S.chatKey) list.classList.add("hidden"); openChat(c.key); };
       it.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); sessionMenu(e.clientX, e.clientY, c); };

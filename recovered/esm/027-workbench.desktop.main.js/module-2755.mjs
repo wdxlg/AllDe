@@ -9,7 +9,7 @@ import { ThemeIcon, themeColorFromId } from "./module-0086.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { Emitter } from "./module-0017.mjs";
 import { ServiceCollection } from "./module-0440.mjs";
-import { IContextKeyService } from "./module-0089.mjs";
+import { IContextKeyService, RawContextKey } from "./module-0089.mjs";
 import { MenuWorkbenchToolBar } from "./module-0519.mjs";
 import { MenuId } from "./module-0092.mjs";
 import { IconLabel } from "./module-0640.mjs";
@@ -173,6 +173,7 @@ var AgentSessionRenderer = class extends Disposable {
     return lineCount * AgentSessionRenderer._APPROVAL_ROW_LINE_HEIGHT + AgentSessionRenderer._APPROVAL_ROW_OVERHEAD;
   }
   renderTemplate(container3) {
+    ensureOcAgentSessionsBatchStyles(container3.ownerDocument);
     const disposables = new DisposableStore();
     const elementDisposable = disposables.add(new DisposableStore());
     container3.closest(".monaco-list-row")?.classList.add("agent-session-list-row", "agent-session-item-row");
@@ -180,6 +181,9 @@ var AgentSessionRenderer = class extends Disposable {
       "div.agent-session-item@item",
       [
         h("div.agent-session-icon-col", [
+          h("div.oc-session-batch-checkbox@batchCheckbox", [
+            h("span.codicon@batchCheckboxIcon")
+          ]),
           h("div.agent-session-icon@icon")
         ]),
         h("div.agent-session-main-col", [
@@ -220,6 +224,8 @@ var AgentSessionRenderer = class extends Disposable {
     container3.appendChild(elements.item);
     return {
       element: elements.item,
+      batchCheckbox: elements.batchCheckbox,
+      batchCheckboxIcon: elements.batchCheckboxIcon,
       icon: elements.icon,
       statusIcon: disposables.add(new AgentSessionStatusIcon(elements.icon, (session) => this.getIcon(session), this.accessibilityService)),
       title: disposables.add(new IconLabel(elements.title, { supportHighlights: true, supportIcons: true })),
@@ -283,6 +289,29 @@ var AgentSessionRenderer = class extends Disposable {
     ChatContextKeys.isPinnedAgentSession.bindTo(template2.contextKeyService).set(session.element.isPinned());
     ChatContextKeys.isReadAgentSession.bindTo(template2.contextKeyService).set(session.element.isRead());
     ChatContextKeys.agentSessionType.bindTo(template2.contextKeyService).set(session.element.providerType);
+    ocSectionSupportsWorkspaceKey.bindTo(template2.contextKeyService).set(typeof globalThis.__ocBatchPickSessionsWorkspace === "function");
+    const batchCtrl = this.options.getBatchController?.();
+    const syncItemBatch = () => {
+      const isBatch = Boolean(batchCtrl?.isBatchMode?.());
+      const checked = isBatch && Boolean(batchCtrl?.isSessionSelected?.(session.element));
+      template2.batchCheckbox.classList.toggle("checked", checked);
+      template2.batchCheckbox.setAttribute("role", "checkbox");
+      template2.batchCheckbox.setAttribute("aria-checked", checked ? "true" : "false");
+      template2.batchCheckboxIcon.className = checked ? "codicon codicon-check" : "codicon";
+      template2.element.classList.toggle("oc-batch-selected", checked);
+    };
+    syncItemBatch();
+    const onItemCheckboxClick = (e4) => {
+      e4.preventDefault();
+      e4.stopPropagation();
+      batchCtrl?.toggleSession?.(session.element, Boolean(e4.shiftKey));
+    };
+    template2.batchCheckbox.addEventListener("click", onItemCheckboxClick);
+    template2.batchCheckbox.addEventListener("mousedown", (e4) => e4.stopPropagation());
+    template2.elementDisposable.add({ dispose: () => template2.batchCheckbox.removeEventListener("click", onItemCheckboxClick) });
+    if (batchCtrl?.onDidChangeBatchState) {
+      template2.elementDisposable.add(batchCtrl.onDidChangeBatchState(syncItemBatch));
+    }
     template2.titleToolbar.context = session.element;
     const isPinned = session.element.isPinned();
     template2.pinnedIndicator.className = "agent-session-pinned-indicator " + ThemeIcon.asClassName(Codicon.pinned);
@@ -317,10 +346,10 @@ var AgentSessionRenderer = class extends Disposable {
     const hideDetails = hasDescription && isSessionInProgressStatus(session.element.status);
     template2.badge.classList.toggle("has-badge", hasBadge && !hideDetails);
     template2.diffContainer.classList.toggle("has-diff", hasDiff && !hideDetails);
-    template2.statusContainer.classList.toggle("hidden", hideDetails);
+    template2.statusContainer.classList.toggle("hidden", !hasStatus);
     template2.separator.classList.toggle("has-separator", !hideDetails && hasBadge && hasDiff);
     template2.description.classList.toggle("has-separator", hasDescription && !hideDetails && (hasBadge || hasDiff));
-    template2.statusContainer.classList.toggle("has-separator", !hideDetails && hasStatus && (hasBadge || hasDiff || hasDescription));
+    template2.statusContainer.classList.toggle("has-separator", hasStatus && (hasDescription || (!hideDetails && (hasBadge || hasDiff))));
     // OpenCode: 列表项显示该对话的工作区名称
     const ocWsName = !hideDetails && !hasBadge && (session.element.isArchived() || session.element.isPinned()) ? globalThis.__ocSessionWorkspaceLabel?.(session.element.resource) : "";
     if (ocWsName) {
@@ -444,28 +473,18 @@ var AgentSessionRenderer = class extends Disposable {
   }
   renderStatus(session, template2) {
     const repoPrefix = session.element.isPinned() && this.options.isGroupedByRepository?.() ? getRepositoryName(session.element) : void 0;
-    const getStatusText = (session2) => {
-      let timeLabel;
-      if (session2.status === 2 /* InProgress */ && session2.timing.lastRequestStarted) {
-        timeLabel = this.toDuration(session2.timing.lastRequestStarted, Date.now(), false, false);
-      }
-      if (!timeLabel) {
-        const date = this.options.isSortedByUpdated?.() ? session2.timing.lastRequestEnded ?? session2.timing.created : session2.timing.created;
-        const seconds = Math.round(((/* @__PURE__ */ new Date()).getTime() - date) / 1e3);
-        if (seconds < 60) {
-          timeLabel = localize(9185, null);
-        } else {
-          timeLabel = sessionDateFromNow(date, true);
-        }
-      }
-      return repoPrefix ? `${repoPrefix} \xB7 ${timeLabel}` : timeLabel;
+    const updateStatusNode = (session2) => {
+      const ts = this.options.isSortedByUpdated?.() === false ? session2.timing.created : ocGetSessionUpdatedMs(session2);
+      const formatted = ocFormatActualSessionTime(ts);
+      const timeLabel = formatted.text;
+      template2.statusTime.textContent = repoPrefix && timeLabel ? `${repoPrefix} \xB7 ${timeLabel}` : (timeLabel || repoPrefix || "");
+      template2.statusTime.title = formatted.full ? `更改时间: ${formatted.full}` : "";
     };
-    template2.statusTime.textContent = getStatusText(session.element);
+    updateStatusNode(session.element);
     const timer = template2.elementDisposable.add(new IntervalTimer());
     timer.cancelAndSet(
-      () => template2.statusTime.textContent = getStatusText(session.element),
-      session.element.status === 2 /* InProgress */ ? 1e3 : 60 * 1e3
-      /* every minute */
+      () => updateStatusNode(session.element),
+      60 * 1e3
     );
     return true;
   }
@@ -596,6 +615,147 @@ function toStatusLabel(status2) {
   return statusLabel;
 }
 
+const OC_BATCH_STYLE_ID = "oc-agent-sessions-batch-styles";
+function ensureOcAgentSessionsBatchStyles(doc) {
+  if (!doc || doc.getElementById(OC_BATCH_STYLE_ID)) return;
+  const style = doc.createElement("style");
+  style.id = OC_BATCH_STYLE_ID;
+  style.textContent = `
+.oc-session-batch-checkbox,
+.oc-section-batch-checkbox {
+  display: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-checkbox-border, rgba(128, 128, 128, 0.65));
+  background: var(--vscode-checkbox-background, transparent);
+  color: var(--vscode-checkbox-foreground, #ffffff);
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.1s ease, border-color 0.1s ease;
+}
+.oc-session-batch-checkbox {
+  margin-right: 5px;
+}
+.oc-section-batch-checkbox {
+  margin-right: 6px;
+}
+.oc-session-batch-checkbox:hover,
+.oc-section-batch-checkbox:hover {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+.oc-session-batch-checkbox.checked,
+.oc-section-batch-checkbox.checked,
+.oc-section-batch-checkbox.indeterminate {
+  background: var(--vscode-checkbox-selectBackground, var(--vscode-button-background, #0078d4));
+  border-color: var(--vscode-checkbox-selectBorder, var(--vscode-button-background, #0078d4));
+  color: var(--vscode-button-foreground, #ffffff);
+}
+.oc-session-batch-checkbox .codicon,
+.oc-section-batch-checkbox .codicon {
+  font-size: 11px !important;
+  line-height: 1 !important;
+}
+.agent-sessions-viewer.oc-batch-mode .oc-session-batch-checkbox,
+.agent-sessions-viewer.oc-batch-mode .oc-section-batch-checkbox {
+  display: inline-flex;
+}
+.agent-sessions-viewer.oc-batch-mode .agent-session-icon-col {
+  display: flex;
+  align-items: center;
+}
+.agent-sessions-viewer.oc-batch-mode .agent-session-item.oc-batch-selected {
+  background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground, #04395e) 32%, transparent);
+}
+.oc-sessions-batch-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, rgba(128, 128, 128, 0.25));
+  background: var(--vscode-sideBarSectionHeader-background, var(--vscode-sideBar-background));
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.oc-sessions-batch-bar[hidden] {
+  display: none !important;
+}
+.oc-batch-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+}
+.oc-batch-bar-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-batch-bar-quick,
+.oc-batch-bar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.oc-batch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  height: 22px;
+  font-size: 11px;
+  line-height: 1;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-button-border, rgba(128, 128, 128, 0.3));
+  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.16));
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+}
+.oc-batch-btn:hover:not(:disabled) {
+  background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.28));
+}
+.oc-batch-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.oc-batch-btn .codicon {
+  font-size: 12px !important;
+}
+.oc-batch-btn.oc-batch-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  padding: 2px 5px;
+}
+.oc-batch-btn.oc-batch-btn-ghost:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+}
+.oc-batch-btn.oc-batch-btn-danger {
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 16%, transparent);
+  border-color: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 45%, transparent);
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+.oc-batch-btn.oc-batch-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 28%, transparent);
+}
+`;
+  (doc.head || doc.documentElement).appendChild(style);
+}
+const ocSectionIsWsFolderKey = new RawContextKey("agentSessionSectionIsWsFolder", false);
+const ocSectionHasWsBindingKey = new RawContextKey("agentSessionSectionHasWsBinding", false);
+const ocSectionHasPinnedKey = new RawContextKey("agentSessionSectionHasPinned", false);
+const ocSectionSupportsWorkspaceKey = new RawContextKey("agentSessionSectionSupportsWorkspace", false);
+
 var AgentSessionSectionRenderer = class {
   constructor(sectionOptions, instantiationService, contextKeyService) {
     this.sectionOptions = sectionOptions;
@@ -607,11 +767,16 @@ var AgentSessionSectionRenderer = class {
     this.TEMPLATE_ID = "agent-session-section";
   }
   renderTemplate(container3) {
+    ensureOcAgentSessionsBatchStyles(container3.ownerDocument);
     const disposables = new DisposableStore();
+    const elementDisposable = disposables.add(new DisposableStore());
     container3.closest(".monaco-list-row")?.classList.add("agent-session-list-row", "agent-session-section-row");
     const elements = h(
       "div.agent-session-section@container",
       [
+        h("div.oc-section-batch-checkbox@batchCheckbox", [
+          h("span.codicon@batchCheckboxIcon")
+        ]),
         h("span.agent-session-section-label@label"),
         h("span.agent-session-section-count@count"),
         h("div.agent-session-section-toolbar@toolbar")
@@ -625,14 +790,19 @@ var AgentSessionSectionRenderer = class {
     container3.appendChild(elements.container);
     return {
       container: elements.container,
+      batchCheckbox: elements.batchCheckbox,
+      batchCheckboxIcon: elements.batchCheckboxIcon,
       label: elements.label,
       count: elements.count,
       toolbar,
       contextKeyService,
+      elementDisposable,
       disposables
     };
   }
   renderElement(element, index2, template2, details) {
+    template2.elementDisposable.clear();
+    const sectionObj = element.element;
     template2.label.textContent = element.element.label;
     if (this.sectionOptions.hideSectionCount) {
       template2.count.textContent = "";
@@ -640,12 +810,39 @@ var AgentSessionSectionRenderer = class {
       template2.count.textContent = String(element.element.sessions.length);
     }
     ChatContextKeys.agentSessionSection.bindTo(template2.contextKeyService).set(element.element.section);
+    ocSectionIsWsFolderKey.bindTo(template2.contextKeyService).set(Boolean(sectionObj.ocWsEntry?.kind === "folder" && sectionObj.ocWsEntry?.path));
+    ocSectionHasWsBindingKey.bindTo(template2.contextKeyService).set(Boolean(sectionObj.ocWsKey && sectionObj.ocWsKey !== "~none"));
+    ocSectionHasPinnedKey.bindTo(template2.contextKeyService).set(sectionObj.sessions.some((s) => s.isPinned()));
+    ocSectionSupportsWorkspaceKey.bindTo(template2.contextKeyService).set(typeof globalThis.__ocBatchPickSessionsWorkspace === "function");
     template2.toolbar.context = element.element;
+    const batchCtrl = this.sectionOptions.getBatchController?.();
+    const syncSectionBatch = () => {
+      const state = batchCtrl?.getSectionCheckState?.(sectionObj) ?? "none";
+      template2.batchCheckbox.classList.toggle("checked", state === "all");
+      template2.batchCheckbox.classList.toggle("indeterminate", state === "some");
+      template2.batchCheckbox.setAttribute("role", "checkbox");
+      template2.batchCheckbox.setAttribute("aria-checked", state === "all" ? "true" : state === "some" ? "mixed" : "false");
+      template2.batchCheckbox.title = state === "all" ? "取消选择此分类全部对话" : "选择此分类全部对话";
+      template2.batchCheckboxIcon.className = state === "all" ? "codicon codicon-check" : state === "some" ? "codicon codicon-chrome-minimize" : "codicon";
+    };
+    syncSectionBatch();
+    const onCheckboxClick = (e4) => {
+      e4.preventDefault();
+      e4.stopPropagation();
+      batchCtrl?.toggleSection?.(sectionObj);
+    };
+    template2.batchCheckbox.addEventListener("click", onCheckboxClick);
+    template2.batchCheckbox.addEventListener("mousedown", (e4) => e4.stopPropagation());
+    template2.elementDisposable.add({ dispose: () => template2.batchCheckbox.removeEventListener("click", onCheckboxClick) });
+    if (batchCtrl?.onDidChangeBatchState) {
+      template2.elementDisposable.add(batchCtrl.onDidChangeBatchState(syncSectionBatch));
+    }
   }
   renderCompressedElements(node, index2, templateData, details) {
     throw new Error("Should never happen since section header is incompressible");
   }
   disposeElement(element, index2, template2, details) {
+    template2.elementDisposable.clear();
   }
   disposeTemplate(templateData) {
     templateData.disposables.dispose();
@@ -927,13 +1124,15 @@ var AgentSessionsDataSource = class _AgentSessionsDataSource extends Disposable 
       if (ws && ws.kind !== "home" && !ws.path) ws = void 0;
       const key = keyOf(ws);
       let g = groups.get(key);
-      if (!g) { g = { key, ws, sessions: [] }; groups.set(key, g); }
+      const sTime = ocGetSessionUpdatedMs(session);
+      if (!g) { g = { key, ws, sessions: [], maxTime: sTime }; groups.set(key, g); }
+      else if (sTime > g.maxTime) { g.maxTime = sTime; }
       g.sessions.push(session);
     }
     const base = (p) => { const t = String(p || "").replace(/[\\/]+$/, ""); const i = Math.max(t.lastIndexOf("/"), t.lastIndexOf("\\")); return i >= 0 ? t.slice(i + 1) || t : t; };
     const nameOf = (g) => g.key === "~none" ? "\u672a\u6307\u5b9a\u5de5\u4f5c\u533a" : g.key === "~home" ? "\u7528\u6237\u76ee\u5f55" : (g.ws.name || base(g.ws.path));
     const list = [...groups.values()];
-    list.sort((a, b) => (a.key === curKey ? -1 : b.key === curKey ? 1 : 0) || (a.key === "~none" ? 1 : b.key === "~none" ? -1 : 0));
+    list.sort((a, b) => (a.key === curKey ? -1 : b.key === curKey ? 1 : 0) || (a.key === "~none" ? 1 : b.key === "~none" ? -1 : 0) || ((b.maxTime || 0) - (a.maxTime || 0)));
     const counts = new Map();
     for (const g of list) { const n = nameOf(g); counts.set(n, (counts.get(n) || 0) + 1); }
     const result = [];
@@ -946,7 +1145,7 @@ var AgentSessionsDataSource = class _AgentSessionsDataSource extends Disposable 
         const parent = base(String(g.ws.path).replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, ""));
         label3 = label3 + " \u00b7 " + (parent || g.ws.path);
       }
-      result.push({ section: "repository" /* Repository */, label: label3, sessions: g.sessions, ocWsKey: g.key, ocCurrent: g.key === curKey, ocFirst: i === 0 });
+      result.push({ section: "repository" /* Repository */, label: label3, sessions: g.sessions, ocWsKey: g.key, ocWsEntry: g.ws, ocCurrent: g.key === curKey, ocFirst: i === 0 });
     });
     if (archived.length > 0) {
       result.push({ section: "archived" /* Archived */, label: AgentSessionSectionLabels["archived" /* Archived */], sessions: archived });
@@ -1260,9 +1459,30 @@ var AgentSessionsCompressionDelegate = class {
   }
 };
 
+
+function ocGetSessionUpdatedMs(session) {
+  const t = session?.timing;
+  if (!t) return 0;
+  return Math.max(t.updated ?? 0, t.lastRequestEnded ?? 0, t.lastRequestStarted ?? 0, t.created ?? 0);
+}
+
+function ocFormatActualSessionTime(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) {
+    return { text: "", full: "" };
+  }
+  const d = new Date(ms);
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const full = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const text = d.getFullYear() === now.getFullYear()
+    ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return { text, full };
+}
+
 var AgentSessionsSorter = class {
   constructor(getSortBy) {
-    this.getSortBy = getSortBy ?? (() => "created" /* Created */);
+    this.getSortBy = getSortBy ?? (() => "updated" /* Updated */);
   }
   compare(sessionA, sessionB, prioritizeActiveSessions = false) {
     if (prioritizeActiveSessions) {
@@ -1292,8 +1512,8 @@ var AgentSessionsSorter = class {
       return 1;
     }
     const sortBy = this.getSortBy();
-    const timeA = sortBy === "updated" /* Updated */ ? prioritizeActiveSessions ? sessionA.timing.lastRequestStarted ?? sessionA.timing.created : sessionA.timing.lastRequestEnded ?? sessionA.timing.created : sessionA.timing.created;
-    const timeB = sortBy === "updated" /* Updated */ ? prioritizeActiveSessions ? sessionB.timing.lastRequestStarted ?? sessionB.timing.created : sessionB.timing.lastRequestEnded ?? sessionB.timing.created : sessionB.timing.created;
+    const timeA = sortBy === "created" /* Created */ ? sessionA.timing.created : ocGetSessionUpdatedMs(sessionA);
+    const timeB = sortBy === "created" /* Created */ ? sessionB.timing.created : ocGetSessionUpdatedMs(sessionB);
     return timeB - timeA;
   }
 };

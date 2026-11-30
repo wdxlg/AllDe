@@ -13,7 +13,10 @@ import { IChatService, IChatToolInvocation, isChatFollowup } from "./module-0973
 import { getChatSessionType } from "./module-0962.mjs";
 import { AgentSessionProviders } from "./module-0983.mjs";
 import { parseRemoteAgentHostSessionTypeAuthority } from "./module-0959.mjs";
-import { SessionType, isAgentHostTarget, localChatSessionType } from "./module-0961.mjs";
+import { IChatSessionsService, SessionType, isAgentHostTarget, localChatSessionType } from "./module-0961.mjs";
+import { IStorageService } from "./module-0512.mjs";
+import { IAgentSessionsService } from "./module-1463.mjs";
+import { CancellationToken } from "./module-0025.mjs";
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, dispose, toDisposable } from "./module-0012.mjs";
 import { ResourceMap } from "./module-0008.mjs";
 import { Emitter, Event2 } from "./module-0017.mjs";
@@ -170,6 +173,244 @@ function buildPlanReviewProgressContent(review, message) {
 function shouldScheduleInitialHeightChange(normalizedHeight, allocatedHeight) {
   return typeof allocatedHeight !== "number" || normalizedHeight > allocatedHeight;
 }
+
+
+var OC_JSON_AUTO_TITLE_STORAGE_KEY = "opencode.chat.jsonAutoTitleState.v1";
+var OC_JSON_AUTO_TITLE_MEM = /* @__PURE__ */ new Map();
+
+function ocReadJsonAutoTitleMap(storageService) {
+  try {
+    const raw = storageService?.get?.(OC_JSON_AUTO_TITLE_STORAGE_KEY, 0 /* PROFILE */);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return parsed;
+      }
+    }
+  } catch {
+  }
+  return {};
+}
+
+function ocGetJsonAutoTitleEntry(storageService, stateKey) {
+  if (OC_JSON_AUTO_TITLE_MEM.has(stateKey)) {
+    return OC_JSON_AUTO_TITLE_MEM.get(stateKey);
+  }
+  const map = ocReadJsonAutoTitleMap(storageService);
+  return map[stateKey];
+}
+
+function ocSetJsonAutoTitleEntry(storageService, stateKey, value) {
+  OC_JSON_AUTO_TITLE_MEM.set(stateKey, value);
+  try {
+    const map = ocReadJsonAutoTitleMap(storageService);
+    map[stateKey] = { ...value, at: Date.now() };
+    const keys = Object.keys(map);
+    if (keys.length > 400) {
+      keys.sort((a, b) => (map[a]?.at || 0) - (map[b]?.at || 0));
+      for (let i = 0; i < keys.length - 400; i++) {
+        delete map[keys[i]];
+      }
+    }
+    storageService?.store?.(OC_JSON_AUTO_TITLE_STORAGE_KEY, JSON.stringify(map), 0 /* PROFILE */, 0 /* USER */);
+  } catch {
+  }
+}
+
+function ocExtractMathematicianJsonReply(element) {
+  if (!element || !element.isComplete || element.isCanceled) {
+    return void 0;
+  }
+  const parts = element.response?.value;
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return void 0;
+  }
+  const startIdx = getFinalResponseStartIndex(parts);
+  if (startIdx === void 0) {
+    return void 0;
+  }
+  let combined = "";
+  for (let i = startIdx; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.kind === "markdownContent") {
+      combined += p.content?.value ?? "";
+    }
+  }
+  let text = combined.trim();
+  if (!text || text.length > 2400) {
+    return void 0;
+  }
+  const fenceMatch = text.match(/^```(?:json|JSON)?\s*\r?\n([\s\S]*?)\r?\n```$/);
+  if (fenceMatch) {
+    text = fenceMatch[1].trim();
+  }
+  if (!text.startsWith("{") || !text.endsWith("}") || !text.includes("\u6982\u7387") || !text.includes("\u6570\u5B66\u5BB6")) {
+    return void 0;
+  }
+  let obj;
+  try {
+    obj = JSON.parse(text);
+  } catch {
+    return void 0;
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    return void 0;
+  }
+  const keys = Object.keys(obj);
+  if (keys.length !== 2 || !Object.prototype.hasOwnProperty.call(obj, "\u6982\u7387") || !Object.prototype.hasOwnProperty.call(obj, "\u6570\u5B66\u5BB6")) {
+    return void 0;
+  }
+  const prob = obj["\u6982\u7387"];
+  const mathVal = obj["\u6570\u5B66\u5BB6"];
+  const validProb = prob === null || (typeof prob === "number" && Number.isFinite(prob)) || (typeof prob === "string" && prob.trim() !== "" && Number.isFinite(Number(prob)));
+  const validMath = mathVal === null || typeof mathVal === "string";
+  if (!validProb || !validMath) {
+    return void 0;
+  }
+  const baseName = mathVal === null ? "null" : (mathVal.trim() || "null");
+  return { baseName, rawMath: mathVal, rawProb: prob };
+}
+
+async function ocResolveUniqueMathematicianTitle(baseName, sessionResource, chatService, agentSessionsService) {
+  const existing = /* @__PURE__ */ new Set();
+  const selfStr = sessionResource?.toString?.() ?? "";
+  try {
+    const live = await chatService.getLiveSessionItems();
+    for (const item of live || []) {
+      if (item?.sessionResource?.toString?.() === selfStr) continue;
+      const t = String(item?.title ?? "").trim();
+      if (t) existing.add(t);
+    }
+  } catch {
+  }
+  try {
+    const hist = await chatService.getHistorySessionItems();
+    for (const item of hist || []) {
+      if (item?.sessionResource?.toString?.() === selfStr) continue;
+      const t = String(item?.title ?? "").trim();
+      if (t) existing.add(t);
+    }
+  } catch {
+  }
+  try {
+    const sessions = agentSessionsService?.model?.sessions;
+    if (Array.isArray(sessions)) {
+      for (const s of sessions) {
+        if (s?.resource?.toString?.() === selfStr) continue;
+        const t = String(s?.label ?? "").trim();
+        if (t) existing.add(t);
+      }
+    }
+  } catch {
+  }
+  if (!existing.has(baseName)) {
+    return baseName;
+  }
+  for (let n = 1; n < 1e5; n++) {
+    const candidate = `${baseName}${n}`;
+    if (!existing.has(candidate)) {
+      return candidate;
+    }
+  }
+  return `${baseName}${Date.now()}`;
+}
+
+var ChatOcJsonRenameContentPart = class extends Disposable {
+  constructor(content2, instantiationService, chatService, onDidChangeHeight) {
+    super();
+    this.content = content2;
+    this.instantiationService = instantiationService;
+    this.chatService = chatService;
+    this._onDidChangeHeight = onDidChangeHeight;
+    this.domNode = $(".oc-json-rename-card");
+    this._render();
+  }
+  hasSameContent(other) {
+    return other.kind === "ocJsonRename" && other.stateKey === this.content.stateKey && other.baseName === this.content.baseName;
+  }
+  _getServices() {
+    let storageService, chatSessionsService, agentSessionsService;
+    try {
+      this.instantiationService.invokeFunction((accessor) => {
+        try { storageService = accessor.get(IStorageService); } catch {}
+        try { chatSessionsService = accessor.get(IChatSessionsService); } catch {}
+        try { agentSessionsService = accessor.get(IAgentSessionsService); } catch {}
+      });
+    } catch {
+    }
+    return { storageService, chatSessionsService, agentSessionsService };
+  }
+  _render() {
+    clearNode(this.domNode);
+    const { storageService, chatSessionsService, agentSessionsService } = this._getServices();
+    const saved = ocGetJsonAutoTitleEntry(storageService, this.content.stateKey);
+    if (saved?.status === "dismissed") {
+      this.domNode.classList.add("hidden");
+      return;
+    }
+    this.domNode.classList.remove("hidden");
+    if (saved?.status === "accepted") {
+      this.domNode.classList.add("is-accepted");
+      const iconEl = append(this.domNode, $("span.oc-json-rename-icon.codicon.codicon-check"));
+      iconEl.setAttribute("aria-hidden", "true");
+      const msgEl = append(this.domNode, $("span.oc-json-rename-text"));
+      msgEl.textContent = `已将对话名设为「${saved.title || this.content.baseName}」`;
+      return;
+    }
+    this.domNode.classList.remove("is-accepted");
+    const iconEl = append(this.domNode, $("span.oc-json-rename-icon.codicon.codicon-tag"));
+    iconEl.setAttribute("aria-hidden", "true");
+    const msgEl = append(this.domNode, $("span.oc-json-rename-text"));
+    msgEl.textContent = `检测到数学家映射结果，是否自动将对话名设为「${this.content.baseName}」？`;
+    void ocResolveUniqueMathematicianTitle(this.content.baseName, this.content.sessionResource, this.chatService, agentSessionsService).then((previewTitle) => {
+      if (!this.domNode.isConnected || this.domNode.classList.contains("is-accepted") || this.domNode.classList.contains("hidden")) {
+        return;
+      }
+      if (previewTitle !== this.content.baseName) {
+        msgEl.textContent = `检测到数学家映射结果，是否自动将对话名设为「${previewTitle}」（已自动去重）？`;
+      }
+    });
+    const actionsEl = append(this.domNode, $(".oc-json-rename-actions"));
+    const acceptBtn = append(actionsEl, $("button.oc-json-rename-btn.primary", { type: "button" }, "设为对话名"));
+    const cancelBtn = append(actionsEl, $("button.oc-json-rename-btn.secondary", { type: "button" }, "忽略"));
+    let busy = false;
+    this._register(addDisposableListener(acceptBtn, EventType.CLICK, async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (busy) return;
+      busy = true;
+      acceptBtn.disabled = true;
+      try {
+        const finalTitle = await ocResolveUniqueMathematicianTitle(this.content.baseName, this.content.sessionResource, this.chatService, agentSessionsService);
+        const sessionType = getChatSessionType(this.content.sessionResource);
+        if (sessionType === localChatSessionType || this.chatService.getSession(this.content.sessionResource)) {
+          await this.chatService.setChatSessionTitle(this.content.sessionResource, finalTitle);
+        } else if (chatSessionsService?.renameChatSession) {
+          await chatSessionsService.renameChatSession(this.content.sessionResource, finalTitle, CancellationToken.None);
+        } else {
+          await this.chatService.setChatSessionTitle(this.content.sessionResource, finalTitle);
+        }
+        try {
+          await agentSessionsService?.model?.resolve?.(sessionType);
+        } catch {
+        }
+        ocSetJsonAutoTitleEntry(storageService, this.content.stateKey, { status: "accepted", title: finalTitle });
+        this._render();
+        this._onDidChangeHeight?.();
+      } catch {
+        busy = false;
+        acceptBtn.disabled = false;
+      }
+    }));
+    this._register(addDisposableListener(cancelBtn, EventType.CLICK, (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      ocSetJsonAutoTitleEntry(storageService, this.content.stateKey, { status: "dismissed" });
+      this._render();
+      this._onDidChangeHeight?.();
+    }));
+  }
+};
 
 function getFinalResponseStartIndex(content) {
   let index2 = content.length - 1;
@@ -767,7 +1008,7 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
     const cp = contents[i];
     const dom = rp?.domNode;
     if (!dom || !dom.dataset) continue;
-    const isOutcome = cp?.kind === "ocArtifacts" || cp?.kind === "changesSummary" || cp?.kind === "turnPills" || dom.classList?.contains("oc-turn-files");
+    const isOutcome = cp?.kind === "ocArtifacts" || cp?.kind === "ocJsonRename" || cp?.kind === "changesSummary" || cp?.kind === "turnPills" || dom.classList?.contains("oc-turn-files");
     const partTs = typeof cp?.ocAppearedAt === "number" && cp.ocAppearedAt > 0
       ? cp.ocAppearedAt
       : ocCacheBlockTime(ownerId + ":part:" + i + ":" + (cp?.kind || "u"), isOutcome ? doneTs : (isDone ? baseTs : Date.now()));
@@ -2024,6 +2265,10 @@ var ChatListItemRenderer = class extends Disposable {
     if (element.model.response === element.model.entireResponse && !element.isCanceled && element.errorDetails?.message && element.errorDetails.message !== canceledName) {
       content.push({ kind: "errorDetails", errorDetails: element.errorDetails, isLast: getStickyScrollTargetItem(this.viewModel?.getItems() ?? []) === element });
     }
+    const ocJsonRenamePart = this.getChatOcJsonRenamePart(element);
+    if (ocJsonRenamePart) {
+      content.push(ocJsonRenamePart);
+    }
     const ocArtifactsPart = this.getChatOcArtifactsPart(element);
     if (ocArtifactsPart) {
       content.push(ocArtifactsPart);
@@ -2243,6 +2488,20 @@ var ChatListItemRenderer = class extends Disposable {
       return void 0;
     }
     return { kind: "changesSummary", requestId: element.requestId, sessionResource: element.sessionResource };
+  }
+  getChatOcJsonRenamePart(element) {
+    const parsed = ocExtractMathematicianJsonReply(element);
+    if (!parsed) {
+      return void 0;
+    }
+    const stateKey = `${element.sessionResource.toString()}::${element.id}`;
+    return {
+      kind: "ocJsonRename",
+      stateKey,
+      baseName: parsed.baseName,
+      requestId: element.requestId,
+      sessionResource: element.sessionResource
+    };
   }
   getChatOcArtifactsPart(element) {
     if (!element.isComplete || element.isCanceled || this.configService.getValue("opencode.chat.showArtifacts") === false) {
@@ -2972,6 +3231,7 @@ var ChatListItemRenderer = class extends Disposable {
         part.kind === "questionCarousel" ||
         part.kind === "working" ||
         part.kind === "errorDetails" ||
+        part.kind === "ocJsonRename" ||
         part.kind === "ocArtifacts" ||
         part.kind === "changesSummary" ||
         part.kind === "turnPills" ||
@@ -3179,6 +3439,10 @@ var ChatListItemRenderer = class extends Disposable {
     const workingProgress = this.shouldShowWorkingProgress(element, partsToRender, moreContentAvailable, templateData);
     if (workingProgress) {
       partsToRender.push(workingProgress);
+    }
+    const ocJsonRenamePart = this.getChatOcJsonRenamePart(element);
+    if (ocJsonRenamePart) {
+      partsToRender.push(ocJsonRenamePart);
     }
     const ocArtifactsPart = this.getChatOcArtifactsPart(element);
     if (ocArtifactsPart) {
@@ -3569,6 +3833,8 @@ var ChatListItemRenderer = class extends Disposable {
         return this.renderPlanReview(context2, content, templateData);
       } else if (content.kind === "changesSummary") {
         return this.renderChangesSummary(content, context2, templateData);
+      } else if (content.kind === "ocJsonRename") {
+        return new ChatOcJsonRenameContentPart(content, this.instantiationService, this.chatService, () => this.fireItemHeightChange(templateData));
       } else if (content.kind === "ocArtifacts") {
         return this.instantiationService.createInstance(ChatOcArtifactsContentPart, content, context2);
       } else if (content.kind === "turnPills") {

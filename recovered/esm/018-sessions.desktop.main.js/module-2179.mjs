@@ -519,7 +519,7 @@ var ChatInputPart = class extends Disposable {
       },
       addAttachments: (entries2) => attachmentModel.addContext(...entries2)
     }, styles));
-    this.inputEditorMaxHeight = this.options.renderStyle === "compact" ? INPUT_EDITOR_MAX_HEIGHT / 3 : INPUT_EDITOR_MAX_HEIGHT;
+    this.inputEditorMaxHeight = !this.inline && this.options.renderStyle === "compact" ? INPUT_EDITOR_MAX_HEIGHT / 3 : INPUT_EDITOR_MAX_HEIGHT;
     const padding = this.options.renderStyle === "compact" ? INPUT_EDITOR_PADDING.compact : INPUT_EDITOR_PADDING.default;
     this.singleLineInputEditorHeight = INPUT_EDITOR_LINE_HEIGHT + padding.top + padding.bottom;
     this.inputEditorMinHeight = this.options.inputEditorMinLines ? this.options.inputEditorMinLines * INPUT_EDITOR_LINE_HEIGHT + padding.top + padding.bottom : void 0;
@@ -2493,7 +2493,13 @@ var ChatInputPart = class extends Disposable {
       insertMode: "insert",
       fitWidthToDetails: true
     };
-    options3.scrollbar = this.options.renderStyle === "compact" ? { ...options3.scrollbar ?? {}, vertical: "hidden" } : {
+    options3.scrollbar = this.inline ? {
+      ...options3.scrollbar ?? {},
+      vertical: "auto",
+      verticalScrollbarSize: 10,
+      handleMouseWheel: true,
+      alwaysConsumeMouseWheel: false
+    } : this.options.renderStyle === "compact" ? { ...options3.scrollbar ?? {}, vertical: "hidden" } : {
       ...options3.scrollbar ?? {},
       vertical: "auto",
       verticalScrollbarSize: 7
@@ -2599,7 +2605,7 @@ var ChatInputPart = class extends Disposable {
     }));
     this._register(this._inputEditor.onDidContentSizeChange((e4) => {
       if (e4.contentHeightChanged && !this.ignoreInputEditorContentSizeChanges) {
-        this.inputEditorHeight = !this.inline ? e4.contentHeight : this.inputEditorHeight;
+        this.inputEditorHeight = e4.contentHeight;
         if (this.cachedWidth) {
           this._layout(this.cachedWidth);
         }
@@ -3931,13 +3937,30 @@ var ChatInputPart = class extends Disposable {
     return Math.max(minEditorHeight, Math.min(this.inputEditorMaxHeight, Math.max(0, budgetForEditor)));
   }
   _layout(width2, allowRecurse = true, preserveInputEditorHeight = false) {
+    const effectiveContainerWidth = this.inline && this.container?.clientWidth > 40 ? Math.min(width2, this.container.clientWidth) : width2;
     const data = this.getLayoutData();
-    const followupsWidth = width2 - data.inputPartHorizontalPadding;
+    const followupsWidth = effectiveContainerWidth - data.inputPartHorizontalPadding;
     this.followupsContainer.style.width = `${followupsWidth}px`;
     const initialEditorScrollWidth = this._inputEditor.getScrollWidth();
-    const newEditorWidth = width2 - data.inputPartHorizontalPadding - data.editorBorder - data.inputPartHorizontalPaddingInside - data.toolbarsWidth - data.sideToolbarWidth;
+    const newEditorWidth = Math.max(80, effectiveContainerWidth - data.inputPartHorizontalPadding - data.editorBorder - data.inputPartHorizontalPaddingInside - data.toolbarsWidth - data.sideToolbarWidth);
     const effectiveMaxHeight = this._effectiveInputEditorMaxHeight;
     const contentHeight = preserveInputEditorHeight && this.previousInputEditorDimension ? this.previousInputEditorDimension.height : this._inputEditor.getContentHeight();
+    if (this.inline) {
+      const inlineOverflows = contentHeight > effectiveMaxHeight + 1;
+      if (this._ocInlineOverflows !== inlineOverflows) {
+        this._ocInlineOverflows = inlineOverflows;
+        const sb = this._inputEditor.getRawOptions().scrollbar ?? {};
+        this._inputEditor.updateOptions({
+          scrollbar: {
+            ...sb,
+            vertical: inlineOverflows ? "visible" : "auto",
+            verticalScrollbarSize: 10,
+            handleMouseWheel: true,
+            alwaysConsumeMouseWheel: inlineOverflows
+          }
+        });
+      }
+    }
     const clampedContentHeight = Math.min(contentHeight, effectiveMaxHeight);
     const inputEditorHeight = this.inputEditorMinHeight ? Math.min(Math.max(this.inputEditorMinHeight, clampedContentHeight), effectiveMaxHeight) : clampedContentHeight;
     const newDimension = { width: newEditorWidth, height: inputEditorHeight };
@@ -4012,10 +4035,16 @@ var ChatInputPart = class extends Disposable {
   }
   getDefaultScrollbarOptions() {
     const scrollbar = this._inputEditor.getRawOptions().scrollbar ?? {};
+    if (this.inline) {
+      return { ...scrollbar, vertical: this._ocInlineOverflows ? "visible" : "auto", verticalScrollbarSize: 10, handleMouseWheel: true, alwaysConsumeMouseWheel: !!this._ocInlineOverflows };
+    }
     return this.options.renderStyle === "compact" ? { ...scrollbar, vertical: "hidden" } : { ...scrollbar, vertical: "auto", verticalScrollbarSize: 7 };
   }
   getVisibleScrollbarOptions() {
     const scrollbar = this._inputEditor.getRawOptions().scrollbar ?? {};
+    if (this.inline) {
+      return { ...scrollbar, vertical: "visible", verticalScrollbarSize: 10, handleMouseWheel: true, alwaysConsumeMouseWheel: true };
+    }
     return this.options.renderStyle === "compact" ? { ...scrollbar, vertical: "hidden" } : { ...scrollbar, vertical: "visible", verticalScrollbarSize: 7 };
   }
   updateInputEditorScrollbarOptions() {

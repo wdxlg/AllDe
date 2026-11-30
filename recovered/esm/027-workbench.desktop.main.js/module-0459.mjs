@@ -285,10 +285,20 @@ var _ListView = class _ListView {
     }
   }
   _setupFocusObserver(container3) {
+    this._ocPointerDownUntil = 0;
+    const markPointer = () => {
+      this._ocPointerDownUntil = Date.now() + 250;
+    };
+    this.disposables.add(addDisposableListener(container3, "pointerdown", markPointer, true));
+    this.disposables.add(addDisposableListener(container3, "mousedown", markPointer, true));
+    this.disposables.add(addDisposableListener(container3, "touchstart", markPointer, true));
     this.disposables.add(addDisposableListener(container3, "focus", () => {
       const element = getActiveElement();
       if (this.activeElement !== element && element !== null) {
         this.activeElement = element;
+        if (Date.now() < (this._ocPointerDownUntil || 0)) {
+          return;
+        }
         this._scrollToActiveElement(this.activeElement, container3);
       }
     }, true));
@@ -296,6 +306,9 @@ var _ListView = class _ListView {
   _scrollToActiveElement(element, container3) {
     const containerRect = container3.getBoundingClientRect();
     const elementRect = element.getBoundingClientRect();
+    if (elementRect.top < containerRect.top && elementRect.bottom > containerRect.top + 16) {
+      return;
+    }
     const topOffset = elementRect.top - containerRect.top;
     if (topOffset < 0) {
       this.setScrollTop(this.scrollTop + topOffset);

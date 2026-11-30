@@ -50,7 +50,7 @@ var SessionsViewId = "sessions.workbench.view.sessionsView";
 
 var GROUPING_STORAGE_KEY = "sessionsViewPane.grouping";
 
-var SORTING_STORAGE_KEY = "sessionsViewPane.sorting";
+var SORTING_STORAGE_KEY = "sessionsViewPane.sorting.v2";
 
 var CUSTOMIZATIONS_MIN_HEIGHT = 129;
 
@@ -64,7 +64,7 @@ var SessionsViewFilterOptionsSubMenu = new MenuId("SessionsViewPaneFilterOptions
 
 var SessionsViewGroupingContext = new RawContextKey("sessionsViewPane.grouping", "workspace" /* Workspace */);
 
-var SessionsViewSortingContext = new RawContextKey("sessionsViewPane.sorting", "created" /* Created */);
+var SessionsViewSortingContext = new RawContextKey("sessionsViewPane.sorting", "updated" /* Updated */);
 
 var IsWorkspaceGroupCappedContext = new RawContextKey("sessionsViewPane.workspaceGroupCapped", true);
 
@@ -78,7 +78,7 @@ var SessionsView = class extends ViewPane {
     this.storageService = storageService;
     this.isFindWidgetOpen = false;
     this.currentGrouping = "workspace" /* Workspace */;
-    this.currentSorting = "created" /* Created */;
+    this.currentSorting = "updated" /* Updated */;
     this.filterContextKeys = /* @__PURE__ */ new Map();
     this.currentBodyHeight = 0;
     this.currentBodyWidth = 0;

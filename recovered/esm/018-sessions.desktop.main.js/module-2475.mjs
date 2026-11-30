@@ -443,8 +443,18 @@ var ChatSessionStore = class extends Disposable {
   async setSessionTitle(sessionId, title) {
     await this.storeQueue.queue(async () => {
       const index2 = this.internalGetIndex();
-      if (index2.entries[sessionId]) {
-        index2.entries[sessionId].title = title;
+      const entry = index2.entries[sessionId];
+      if (entry) {
+        const now = Date.now();
+        entry.title = title;
+        entry.lastMessageDate = now;
+        entry.timing = {
+          created: entry.timing?.created ?? now,
+          lastRequestStarted: entry.timing?.lastRequestStarted,
+          lastRequestEnded: now,
+          updated: now
+        };
+        await this.flushIndex();
       }
     });
   }
