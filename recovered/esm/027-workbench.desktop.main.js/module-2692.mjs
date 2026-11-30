@@ -25,6 +25,7 @@ import { IClipboardService } from "./module-0487.mjs";
 import { IOpenerService } from "./module-0272.mjs";
 import { IDialogService } from "./module-0267.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
+import { INotificationService, Severity2 } from "./module-0336.mjs";
 import { aiCustomizationManagementSectionRegistry } from "./module-2648.mjs";
 import { AICustomizationManagementSection } from "./module-0995.mjs";
 
@@ -98,13 +99,14 @@ var BRIDGE_STARTUP_PIN_PAGE_SETTING = "opencode.bridge.startupPinPage";
 var BRIDGE_SETTINGS_PAGE_FLOATING_SETTING = "opencode.bridge.settingsPageFloating";
 
 var OpenCodeBridgeWidget = class extends Disposable {
-  constructor(container3, commandService, clipboardService, openerService, dialogService, configurationService) {
+  constructor(container3, commandService, clipboardService, openerService, dialogService, configurationService, notificationService) {
     super();
     this.commandService = commandService;
     this.clipboardService = clipboardService;
     this.openerService = openerService;
     this.dialogService = dialogService;
     this.configurationService = configurationService;
+    this.notificationService = notificationService;
     this.providerChoiceCards = /* @__PURE__ */ new Map();
     this.providerChoiceStacks = /* @__PURE__ */ new Map();
     this.cleaningTunnel = false;
@@ -1092,8 +1094,21 @@ var OpenCodeBridgeWidget = class extends Disposable {
     }
   }
   showCopyToast(message, isError = false) {
-    if (this.copyToastTimer !== void 0) clearTimeout(this.copyToastTimer);
-    this.copyToast.textContent = message;
+    if (this.copyToastTimer !== void 0) {
+      clearTimeout(this.copyToastTimer);
+      this.copyToastTimer = void 0;
+    }
+    this.copyToast.classList.remove("visible");
+    const text2 = String(message ?? "").trim();
+    if (!text2) return;
+    if (this.notificationService) {
+      this.notificationService.notify({
+        severity: isError ? Severity2.Error : Severity2.Info,
+        message: text2
+      });
+      return;
+    }
+    this.copyToast.textContent = text2;
     this.copyToast.classList.toggle("error", isError);
     this.copyToast.classList.add("visible");
     this.copyToastTimer = setTimeout(() => {
@@ -1578,7 +1593,8 @@ OpenCodeBridgeWidget = __decorateClass([
   __decorateParam(2, IClipboardService),
   __decorateParam(3, IOpenerService),
   __decorateParam(4, IDialogService),
-  __decorateParam(5, IConfigurationService)
+  __decorateParam(5, IConfigurationService),
+  __decorateParam(6, INotificationService)
 ], OpenCodeBridgeWidget);
 
 aiCustomizationManagementSectionRegistry.register({

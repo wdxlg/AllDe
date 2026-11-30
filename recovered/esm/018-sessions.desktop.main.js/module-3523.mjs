@@ -1277,6 +1277,16 @@ var SessionPlaceholderRenderer = class _SessionPlaceholderRenderer {
   }
 };
 
+function ocFormatDateShort(dateOrMs) {
+  const d = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
+  if (Number.isNaN(d.getTime()) || d.getTime() <= 0) return "";
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() === now.getFullYear()
+    ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 var SessionsAccessibilityProvider = class {
   constructor(automationStatus, options3) {
     this.automationStatus = automationStatus;
@@ -1291,7 +1301,7 @@ var SessionsAccessibilityProvider = class {
         5527,
         null,
         getChatTitle(element.chat, reader),
-        fromNow(element.chat.updatedAt.read(reader), true),
+        ocFormatDateShort(element.chat.updatedAt.read(reader)),
         getSessionConversationStatusAriaLabel(element.chat.status.read(reader))
       ));
     }
@@ -1326,7 +1336,7 @@ var SessionsAccessibilityProvider = class {
     }
     return derived(this, (reader) => {
       const title = element.title.read(reader);
-      const updated = fromNow(element.updatedAt.read(reader), true);
+      const updated = ocFormatDateShort(element.updatedAt.read(reader));
       let label3;
       if (this.options?.includeQuickChatInAriaLabel && element.isQuickChat?.read(reader)) {
         label3 = localize(5530, null, title, updated);
@@ -2181,6 +2191,7 @@ var SessionsList = class extends Disposable {
     this.sessionChatsObserver.value = autorun((reader) => {
       for (const session of this.sessions) {
         getSessionListChats(session, reader);
+        session.updatedAt.read(reader);
       }
       if (initialized && this.visible) {
         this.update();

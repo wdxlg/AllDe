@@ -285,18 +285,30 @@ var _ListView = class _ListView {
     }
   }
   _setupFocusObserver(container2) {
+    this._ocIsPointerDown = false;
     this._ocPointerDownUntil = 0;
-    const markPointer = () => {
-      this._ocPointerDownUntil = Date.now() + 250;
+    const markPointerDown = () => {
+      this._ocIsPointerDown = true;
+      this._ocPointerDownUntil = Date.now() + 350;
     };
-    this.disposables.add(addDisposableListener(container2, "pointerdown", markPointer, true));
-    this.disposables.add(addDisposableListener(container2, "mousedown", markPointer, true));
-    this.disposables.add(addDisposableListener(container2, "touchstart", markPointer, true));
+    const markPointerUp = () => {
+      this._ocIsPointerDown = false;
+      this._ocPointerDownUntil = Date.now() + 350;
+    };
+    const targetWin = container2.ownerDocument?.defaultView ?? globalThis;
+    this.disposables.add(addDisposableListener(container2, "pointerdown", markPointerDown, true));
+    this.disposables.add(addDisposableListener(container2, "mousedown", markPointerDown, true));
+    this.disposables.add(addDisposableListener(container2, "touchstart", markPointerDown, true));
+    this.disposables.add(addDisposableListener(targetWin, "pointerup", markPointerUp, true));
+    this.disposables.add(addDisposableListener(targetWin, "pointercancel", markPointerUp, true));
+    this.disposables.add(addDisposableListener(targetWin, "mouseup", markPointerUp, true));
+    this.disposables.add(addDisposableListener(targetWin, "touchend", markPointerUp, true));
+    this.disposables.add(addDisposableListener(targetWin, "touchcancel", markPointerUp, true));
     this.disposables.add(addDisposableListener(container2, "focus", () => {
       const element = getActiveElement();
       if (this.activeElement !== element && element !== null) {
         this.activeElement = element;
-        if (Date.now() < (this._ocPointerDownUntil || 0)) {
+        if (this._ocIsPointerDown || Date.now() < (this._ocPointerDownUntil || 0)) {
           return;
         }
         this._scrollToActiveElement(this.activeElement, container2);

@@ -97,7 +97,7 @@ registerAction2(class ShowSessionsPickerAction extends Action2 {
       } else {
         detailParts.push(`$(${Codicon.blank.id})`);
       }
-      detailParts.push(fromNow(session.updatedAt.read(reader), true, true));
+      detailParts.push(ocFormatPickerDate(session.updatedAt.read(reader)));
       return {
         id: session.sessionId,
         label: title,
@@ -847,6 +847,16 @@ var CHATS_PICKER_QUICK_NAVIGATE_PREVIOUS_ID = "sessions.chatsPicker.quickNavigat
 
 var ChatsPickerScopeContext = ContextKeyExpr.and(IsSessionsWindowContext, EditorAreaFocusContext.toNegated(), SessionHasMultipleOpenChatsContext, inQuickPickContext.negate());
 
+function ocFormatPickerDate(dateOrMs) {
+  const d = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
+  if (Number.isNaN(d.getTime()) || d.getTime() <= 0) return "";
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() === now.getFullYear()
+    ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function openChatsPicker(accessor, mru) {
   const sessionsService = accessor.get(ISessionsService);
   const quickInputService = accessor.get(IQuickInputService);
@@ -860,7 +870,7 @@ function openChatsPicker(accessor, mru) {
   const extUri2 = accessor.get(IUriIdentityService).extUri;
   const toItem = (chat) => ({
     label: chat.title.get()?.trim() || localize(5391, null),
-    description: fromNow(chat.updatedAt.get(), true, true),
+    description: ocFormatPickerDate(chat.updatedAt.get()),
     iconClass: ThemeIcon.asClassName(Codicon.commentDiscussion),
     chat
   });

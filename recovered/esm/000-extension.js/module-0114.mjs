@@ -844,7 +844,8 @@ var BridgeManager = class {
       const text = String(item?.question ?? "").trim();
       const pick = pickOcRecommendedAnswer(item);
       const what = pick.custom !== void 0 ? `自定义回答：${pick.custom}` : `「${pick.label}」${pick.optionId !== void 0 ? `（option_id=${pick.optionId}）` : ""}${pick.fallback === "first" ? "（未标推荐项，取第一项）" : "（推荐项）"}`;
-      lines.push(`${index + 1}. ${text}\n   回答：${what}`);
+      const cleanAutoQ = text.replace(/^\s*\d+[\.\)、]\s*/, "").trim() || text;
+      lines.push(`${index + 1}. ${cleanAutoQ}\n   回答：${what}`);
       structured.push({ question: text, option_ids: pick.optionId !== void 0 ? [pick.optionId] : [], labels: pick.label !== void 0 ? [pick.label] : [], custom: pick.custom ?? null, skipped: false, auto: true });
     });
     const record = `全自动：已自动采用推荐项作答 ${source.length} 题`;
@@ -868,8 +869,8 @@ var BridgeManager = class {
     const usedHeaders = new Set();
     const plans = source.map((item, index) => {
       const text = String(item?.question ?? "").trim();
-      const oneLine = text.replace(/\s+/g, " ");
-      let header = (source.length > 1 ? `${index + 1}. ` : "") + (oneLine.length > 46 ? oneLine.slice(0, 45) + "…" : oneLine);
+      const oneLine = text.replace(/\s+/g, " ").replace(/^\s*\d+[\.\)、]\s*/, "").trim();
+      let header = oneLine.length > 46 ? oneLine.slice(0, 45) + "…" : oneLine;
       if (!header) header = `问题 ${index + 1}`;
       while (usedHeaders.has(header)) header = header.slice(0, 44) + `#${index + 1}`;
       usedHeaders.add(header);
@@ -912,6 +913,19 @@ var BridgeManager = class {
     const dedupeKey = scopeBase ? `${scopeBase}::${batchSig}` : "";
     this._inlineAskInFlight ??= new Map();
     this._inlineAskRecent ??= new Map();
+    const recentAskMap = this._inlineAskRecent;
+    globalThis.__ocClearInlineAskCache = (targetScope) => {
+      const prefix = String(targetScope || "").trim();
+      if (!prefix) {
+        recentAskMap.clear();
+        return;
+      }
+      for (const k of Array.from(recentAskMap.keys())) {
+        if (k.startsWith(prefix + "::") || k === prefix) {
+          recentAskMap.delete(k);
+        }
+      }
+    };
     if (dedupeKey) {
       const cached = this._inlineAskRecent.get(dedupeKey);
       if (cached && cached.result?.status === "answered") {
@@ -965,7 +979,8 @@ var BridgeManager = class {
         if (picked.length) parts.push(picked.map((option) => `「${option.label.trim()}」${option.id ? `（option_id=${option.id}）` : ""}`).join("、"));
         else if (selected.length) parts.push(selected.map((label) => `「${label}」`).join("、"));
         if (freeText) parts.push(`自定义回答：${freeText}`);
-        lines.push(`${index + 1}. ${plan.text}\n   回答：${skipped ? "未作答（用户跳过）" : parts.join("；")}`);
+        const cleanPlanText = String(plan.text || "").replace(/^\s*\d+[\.\)、]\s*/, "").trim() || plan.text;
+        lines.push(`${index + 1}. ${cleanPlanText}\n   回答：${skipped ? "未作答（用户跳过）" : parts.join("；")}`);
         structured.push({ question: plan.text, option_ids: picked.map((option) => option.id).filter(Boolean), labels: picked.length ? picked.map((option) => option.label.trim()) : selected, custom: freeText || null, skipped });
       });
       const header = answered === 0 ? "用户没有回答这些问题（全部跳过）。不要再追问同一问题；按最稳妥的方式继续，或在最终回复里说明需要用户补充什么。"

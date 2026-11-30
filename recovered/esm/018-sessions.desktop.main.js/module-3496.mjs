@@ -176,8 +176,12 @@ var SessionsListModelService = class extends Disposable {
     return mode === "updated" ? session.updatedAt.get().getTime() : session.createdAt.getTime();
   }
   getSortKey(session, mode) {
+    const natural = this.getNaturalSortKey(session, mode);
     const override = this._sortOverrides[mode].get(session.sessionId);
-    return override ?? this.getNaturalSortKey(session, mode);
+    if (override !== void 0 && (mode !== "updated" || override >= natural)) {
+      return override;
+    }
+    return natural;
   }
   hasSortOverride(sessionId, mode) {
     return this._sortOverrides[mode].has(sessionId);

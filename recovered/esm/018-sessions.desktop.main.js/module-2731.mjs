@@ -47,7 +47,8 @@ var deleteButton = {
 
 function getSessionDescription(session) {
   const descriptionText = typeof session.description === "string" ? session.description : session.description ? renderAsPlaintext(session.description) : void 0;
-  const timeAgo = sessionDateFromNow(session.timing.created);
+  const updatedMs = Math.max(session.timing.updated ?? 0, session.timing.lastRequestEnded ?? 0, session.timing.lastRequestStarted ?? 0, session.timing.created ?? 0);
+  const timeAgo = sessionDateFromNow(updatedMs);
   const descriptionParts = [descriptionText, session.providerLabel, timeAgo].filter((part) => !!part);
   return descriptionParts.join(" \u2022 ");
 }

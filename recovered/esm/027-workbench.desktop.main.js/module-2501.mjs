@@ -540,15 +540,7 @@ var ChatSessionStore = class extends Disposable {
       const index2 = this.internalGetIndex();
       const entry = index2.entries[sessionId];
       if (entry) {
-        const now = Date.now();
         entry.title = title;
-        entry.lastMessageDate = now;
-        entry.timing = {
-          created: entry.timing?.created ?? now,
-          lastRequestStarted: entry.timing?.lastRequestStarted,
-          lastRequestEnded: now,
-          updated: now
-        };
         await this.flushIndex();
       }
     });

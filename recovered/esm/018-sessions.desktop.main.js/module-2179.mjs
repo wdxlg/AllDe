@@ -3984,7 +3984,7 @@ var ChatInputPart = class extends Disposable {
       // content cards. The editor width is computed here, so it must account
       // for the same 64px total horizontal gutter or the editor overflows its
       // container and renders wider than the message content above it.
-      inputPartHorizontalPadding: this.options.inputPartHorizontalPadding ?? (this.options.renderStyle === "compact" ? 16 : this.options.isSessionsWindow ? 64 : 24),
+      inputPartHorizontalPadding: this.options.inputPartHorizontalPadding ?? (this.inline ? 0 : this.options.renderStyle === "compact" ? 16 : this.options.isSessionsWindow ? 64 : 24),
       inputPartHorizontalPaddingInside: this.options.renderStyle === "compact" ? 12 : 10,
       toolbarsWidth: this.options.renderStyle === "compact" ? getToolbarsWidthCompact() : 0,
       sideToolbarWidth: inputSideToolbarWidth > 0 ? inputSideToolbarWidth + 4 : 0
@@ -4033,7 +4033,10 @@ var ChatInputPart = class extends Disposable {
     if (this.inline) {
       return { ...scrollbar, vertical: "visible", verticalScrollbarSize: 10, handleMouseWheel: true, alwaysConsumeMouseWheel: true };
     }
-    return this.options.renderStyle === "compact" ? { ...scrollbar, vertical: "hidden" } : { ...scrollbar, vertical: "visible", verticalScrollbarSize: 7 };
+    if (this.options.renderStyle === "compact" && !this._forceVisibleScrollbarUntilAccept) {
+      return { ...scrollbar, vertical: "hidden" };
+    }
+    return { ...scrollbar, vertical: "visible", verticalScrollbarSize: 8, handleMouseWheel: true, alwaysConsumeMouseWheel: true };
   }
   updateInputEditorScrollbarOptions() {
     this._inputEditor.updateOptions({

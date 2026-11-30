@@ -65,6 +65,7 @@ var NotificationsCenter = class extends Themable {
     this._register(this.model.onDidChangeNotification((e4) => this.onDidChangeNotification(e4)));
     this._register(this.layoutService.onDidLayoutMainContainer((dimension) => this.layout(Dimension.lift(dimension))));
     this._register(this.notificationService.onDidChangeFilter(() => this.onDidChangeFilter()));
+    this._register(this.layoutService.onDidChangePartVisibility(() => this.updateTopOffset()));
     this._register(this.configurationService.onDidChangeConfiguration((e4) => {
       if (e4.affectsConfiguration("workbench.notifications.position" /* NOTIFICATIONS_POSITION */)) {
         this.updatePositionClass();
@@ -99,8 +100,11 @@ var NotificationsCenter = class extends Themable {
         topOffset += DEFAULT_CUSTOM_TITLEBAR_HEIGHT;
       }
       this.notificationsCenterContainer.style.top = `${topOffset}px`;
+      this.notificationsCenterContainer.style.bottom = "";
     } else {
       this.notificationsCenterContainer.style.top = "";
+      const statusbarVisible = this.layoutService.isVisible("workbench.parts.statusbar" /* STATUSBAR_PART */, mainWindow);
+      this.notificationsCenterContainer.style.bottom = `${statusbarVisible ? 36 : 14}px`;
     }
   }
   onDidChangeFilter() {

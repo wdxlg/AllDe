@@ -1247,7 +1247,7 @@ function groupAgentSessionsByDate(sessions, sortBy) {
     } else if (session.isPinned()) {
       pinnedSessions.push(session);
     } else {
-      const sessionTime = sortBy === "updated" /* Updated */ ? session.timing.lastRequestEnded ?? session.timing.created : session.timing.created;
+      const sessionTime = sortBy === "created" /* Created */ ? session.timing.created : ocGetSessionUpdatedMs(session);
       if (sessionTime >= startOfToday) {
         todaySessions.push(session);
       } else if (sessionTime >= startOfYesterday) {
@@ -1269,18 +1269,8 @@ function groupAgentSessionsByDate(sessions, sortBy) {
   ]);
 }
 
-function sessionDateFromNow(sessionTime, appendAgoLabel) {
-  const now = Date.now();
-  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
-  const startOfYesterday = startOfToday - DAY_THRESHOLD;
-  const startOfTwoDaysAgo = startOfYesterday - DAY_THRESHOLD;
-  if (sessionTime < startOfToday && sessionTime >= startOfYesterday) {
-    return appendAgoLabel ? localize(9183, null) : localize(9182, null);
-  }
-  if (sessionTime < startOfYesterday && sessionTime >= startOfTwoDaysAgo) {
-    return appendAgoLabel ? localize(9181, null) : localize(9180, null);
-  }
-  return fromNow(sessionTime, appendAgoLabel);
+function sessionDateFromNow(sessionTime, _appendAgoLabel) {
+  return ocFormatActualSessionTime(sessionTime).text;
 }
 
 var AgentSessionsIdentityProvider = class {

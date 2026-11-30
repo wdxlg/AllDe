@@ -25,6 +25,12 @@ import { IAgentSessionsService } from "./module-1463.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessionHoverWidget.ts
+function ocFormatHoverSessionTime(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
+  const d = new Date(ms), now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "-") + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
 var HEADER_HEIGHT2 = 60;
 
 var CHAT_LIST_HEIGHT = 240;
@@ -154,8 +160,8 @@ var AgentSessionHoverWidget = class extends Disposable {
         append(detailsRow, $("span", void 0, duration));
       }
     } else {
-      const startTime = session.timing.lastRequestStarted ?? session.timing.created;
-      append(detailsRow, $("span", void 0, fromNow(startTime, true, true)));
+      const updTime = Math.max(session.timing.updated ?? 0, session.timing.lastRequestEnded ?? 0, session.timing.lastRequestStarted ?? 0, session.timing.created ?? 0);
+      append(detailsRow, $("span", void 0, ocFormatHoverSessionTime(updTime)));
     }
     const diffSeparator = append(detailsRow, $("span.separator", void 0, "\u2022"));
     const diffContainer = append(detailsRow, $(".agent-session-hover-diff"));
@@ -215,12 +221,12 @@ var AgentSessionHoverWidget = class extends Disposable {
     const providerIcon = getAgentSessionProviderIcon(provider);
     const providerName = getAgentSessionProviderName(provider);
     let timeLabel;
+    const updTime = Math.max(session.timing.updated ?? 0, session.timing.lastRequestEnded ?? 0, session.timing.lastRequestStarted ?? 0, session.timing.created ?? 0);
     if (session.timing.lastRequestEnded && session.timing.lastRequestStarted) {
       const duration = this.toDuration(session.timing.lastRequestStarted, session.timing.lastRequestEnded, true);
-      timeLabel = duration ?? fromNow(session.timing.lastRequestStarted, true, true);
+      timeLabel = duration ? `${duration} · ${ocFormatHoverSessionTime(updTime)}` : ocFormatHoverSessionTime(updTime);
     } else {
-      const startTime = session.timing.lastRequestStarted ?? session.timing.created;
-      timeLabel = fromNow(startTime, true, true);
+      timeLabel = ocFormatHoverSessionTime(updTime);
     }
     details.push(`$(${providerIcon.id}) ${providerName} \u2022 ${timeLabel}`);
     const diff4 = getAgentChangesSummary(session.changes);

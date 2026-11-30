@@ -1874,7 +1874,6 @@ var ChatModel = class extends Disposable {
   }
   setCustomTitle(title) {
     this._customTitle = title;
-    this._updatedAt = Date.now();
     this._onDidChange.fire({ kind: "setCustomTitle", title });
   }
   updateRequest(request2, variableData) {

@@ -852,7 +852,8 @@ var AgentSessionsCache = class {
         timing: {
           created: session.timing.created ?? 0,
           lastRequestStarted: session.timing.lastRequestStarted,
-          lastRequestEnded: session.timing.lastRequestEnded
+          lastRequestEnded: session.timing.lastRequestEnded,
+          updated: session.timing.updated
         },
         changes: getAgentChangesSummary(session.changes),
         metadata: session.metadata,

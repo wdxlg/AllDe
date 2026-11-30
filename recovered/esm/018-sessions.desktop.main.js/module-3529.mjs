@@ -50,7 +50,7 @@ var SessionsViewId = "sessions.workbench.view.sessionsView";
 
 var GROUPING_STORAGE_KEY = "sessionsViewPane.grouping";
 
-var SORTING_STORAGE_KEY = "sessionsViewPane.sorting.v2";
+var SORTING_STORAGE_KEY = "sessionsViewPane.sorting.v3";
 
 var CUSTOMIZATIONS_MIN_HEIGHT = 129;
 

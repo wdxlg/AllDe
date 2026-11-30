@@ -1630,6 +1630,7 @@ var ChatWidget = class extends Disposable {
       }
       this.inputPart.dnd.setDisabledOverlay(!isInput);
       this.input.renderAttachedContext();
+      this.input.showScrollbarUntilAccept?.();
       this.input.setValue(currentElement.messageText, false);
       const dynamicVariableModel = this.getContrib(ChatDynamicVariableModel.ID);
       const editorModel = this.input.inputEditor.getModel();
@@ -1664,6 +1665,10 @@ var ChatWidget = class extends Disposable {
       };
       this._editingAutoScrollHold.value = this.listWidget.acquireAutoScrollHold();
       this.onDidChangeItems();
+      this.input.updateInputEditorScrollbarOptions?.();
+      if (!isInput && this.inputContainer?.clientWidth > 40) {
+        this.input.layout(void 0, this.inputContainer.clientWidth);
+      }
       this.input.inputEditor.focus();
       this._register(this.inputPart.onDidClickOverlay(() => {
         if (this.viewModel?.editing && this.configurationService.getValue("chat.editRequests") !== "input") {

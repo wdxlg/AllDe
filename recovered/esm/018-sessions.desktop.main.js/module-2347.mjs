@@ -1944,7 +1944,18 @@ var ChatListItemRenderer = class extends Disposable {
     templateData.openCodeRunClockTimer.clear();
     clearNode(clock);
     clock.classList.remove("active");
-    if (!isResponseVM(element) || element.isComplete) {
+    const isClockFinished = () => {
+      if (!isResponseVM(element) || element.isComplete || element.isCanceled) {
+        return true;
+      }
+      const sessModel = this.chatService?.getSession?.(element.sessionResource);
+      const latestReq = sessModel?.getRequests?.().at(-1);
+      if (latestReq && latestReq.id !== element.requestId && !this.chatBranchService?.getRowInfo?.(element.sessionResource, element.id)) {
+        return true;
+      }
+      return false;
+    };
+    if (isClockFinished()) {
       return;
     }
     const startedAt = typeof element.model.timestamp === "number" ? element.model.timestamp : Date.now();
@@ -1968,7 +1979,7 @@ var ChatListItemRenderer = class extends Disposable {
     };
     const tick = () => {
       handle = void 0;
-      if (element.isComplete) {
+      if (isClockFinished()) {
         stop();
         clock.classList.remove("active");
         clearNode(clock);
@@ -2020,6 +2031,11 @@ var ChatListItemRenderer = class extends Disposable {
    */
   clearRenderedParts(templateData) {
     this.removeCompletedResponseDisclosure(templateData);
+    templateData.openCodeRunClockTimer?.clear();
+    if (templateData.openCodeRunClock) {
+      templateData.openCodeRunClock.classList.remove("active");
+      clearNode(templateData.openCodeRunClock);
+    }
     if (templateData.renderedParts) {
       dispose(coalesce(templateData.renderedParts));
       templateData.renderedParts = void 0;
@@ -2061,6 +2077,11 @@ var ChatListItemRenderer = class extends Disposable {
     delete templateData.rowContainer.dataset.pendingRequestId;
     delete templateData.rowContainer.dataset.pendingKind;
     if (isPendingDividerVM(element)) {
+      templateData.openCodeRunClockTimer?.clear();
+      if (templateData.openCodeRunClock) {
+        templateData.openCodeRunClock.classList.remove("active");
+        clearNode(templateData.openCodeRunClock);
+      }
       this.renderPendingDivider(element, templateData);
       return;
     }
@@ -4159,6 +4180,9 @@ var ChatListItemRenderer = class extends Disposable {
     });
   }
   renderToolInvocation(toolInvocation, context2, templateData, batchedSubagentParts) {
+    if ((toolInvocation.toolId === "workspace_changes" || String(toolInvocation.toolCallId ?? "").startsWith("opencode-card:turn-ws-changes-")) && !toolInvocation.isError && !toolInvocation.toolSpecificData?.isError) {
+      return this.renderNoContent((other) => (other.kind === "toolInvocation" || other.kind === "toolInvocationSerialized") && other.toolCallId === toolInvocation.toolCallId);
+    }
     if (IChatToolInvocation.isComplete(toolInvocation) && IChatToolInvocation.isEffectivelyHidden(toolInvocation)) {
       const msg = toolInvocation.pastTenseMessage ?? toolInvocation.invocationMessage;
       const text2 = typeof msg === "string" ? msg : msg?.value;
@@ -4479,14 +4503,51 @@ var ChatListItemRenderer = class extends Disposable {
     // Always clear any duplicate input-docked carousel so the inline persistent card is the single source of truth
     clearAllSessionCarousels(void 0, carouselKey);
 
+    const ocCanonicalAnswersSig = (record, partInstance) => {
+      const obj = record && typeof record === "object" ? record : {};
+      const normOne = (q, val) => {
+        if (val === void 0 || val === null || val === "") return "__UNANSWERED__";
+        if (typeof val === "string") return "S:" + val.trim();
+        if (typeof val === "object") {
+          const free = typeof val.freeformValue === "string" && val.freeformValue.trim() ? val.freeformValue.trim() : "";
+          if (Array.isArray(val.selectedValues)) {
+            const arr = val.selectedValues.map((x) => String(x)).sort();
+            if (!arr.length && !free) return "__UNANSWERED__";
+            return "M:" + JSON.stringify(arr) + "|F:" + free;
+          }
+          const sel = val.selectedValue !== void 0 && val.selectedValue !== null ? String(val.selectedValue) : "";
+          if (!sel && !free) return "__UNANSWERED__";
+          return "O:" + sel + "|F:" + free;
+        }
+        if (q && partInstance && typeof partInstance.formatAnswerForSummary === "function") {
+          try { return "F:" + String(partInstance.formatAnswerForSummary(q, val)).trim(); } catch {}
+        }
+        return "R:" + String(val);
+      };
+      const entries = [];
+      const seen = new Set();
+      for (const q of carousel.questions || []) {
+        if (!q?.id) continue;
+        seen.add(q.id);
+        entries.push([q.id, normOne(q, obj[q.id])]);
+      }
+      for (const k of Object.keys(obj).sort()) {
+        if (seen.has(k)) continue;
+        entries.push([k, normOne(null, obj[k])]);
+      }
+      return JSON.stringify(entries);
+    };
+
     const deliverUpdatedAnswersToAi = async (answers, partInstance, isModification) => {
       if (!answers || answers.size === 0 || !isResponseVM(context2.element)) {
         return;
       }
+      try { globalThis.__ocClearInlineAskCache?.(sessStr); } catch {}
       const lines = carousel.questions.map((q, idx) => {
         const ans = answers.get(q.id);
-        const rawTitle = typeof q.title === "string" && q.title ? q.title : (typeof q.message === "string" ? q.message : q.message?.value ?? `问题 ${idx + 1}`);
-        const cleanTitle = String(rawTitle).replace(/\s+/g, " ").replace(/[:：\s]+$/, "").trim();
+        const fullMsg = typeof q.message === "string" && q.message.trim() ? q.message : (typeof q.message?.value === "string" && q.message.value.trim() ? q.message.value : "");
+        const rawTitle = fullMsg || (typeof q.title === "string" && q.title.trim() ? q.title : `问题 ${idx + 1}`);
+        const cleanTitle = String(rawTitle).replace(/\s+/g, " ").replace(/^\s*\d+[\.\)、]\s*/, "").replace(/[:：\s]+$/, "").trim() || `问题 ${idx + 1}`;
         const formatted = ans !== void 0 && partInstance && typeof partInstance.formatAnswerForSummary === "function"
           ? partInstance.formatAnswerForSummary(q, ans)
           : (ans === void 0 ? "未作答" : String(ans));
@@ -4498,12 +4559,14 @@ var ChatListItemRenderer = class extends Disposable {
       const followUpPrompt = `${prefix}\n${lines.join("\n")}`;
       const targetWidget = ownWidget ?? allWidgets[0] ?? this.chatWidgetService.getWidgetBySessionResource(context2.element.sessionResource);
       const sessionModel = this.chatService.getSession(context2.element.sessionResource);
-      const queueMode = sessionModel?.requestInProgress?.get?.() ? "steering" : void 0;
       try {
         if (targetWidget && typeof targetWidget.acceptInput === "function") {
-          await targetWidget.acceptInput(followUpPrompt, { preserveInput: true, storeToHistory: false, queue: queueMode });
+          await targetWidget.acceptInput(followUpPrompt, { preserveInput: true, storeToHistory: false, cancelCurrentRequest: true });
         } else {
-          await this.chatService.sendRequest(context2.element.sessionResource, followUpPrompt, queueMode ? { queue: queueMode } : void 0);
+          if (sessionModel?.requestInProgress?.get?.() || sessionModel?.requestNeedsInput?.get?.()) {
+            await this.chatService.cancelCurrentRequestForSession(context2.element.sessionResource, "questionAnswerModified");
+          }
+          await this.chatService.sendRequest(context2.element.sessionResource, followUpPrompt);
         }
       } catch (err) {
         this.logService.error("ChatListItemRenderer#renderQuestionCarousel: failed to send updated answers to AI", err);
@@ -4514,7 +4577,10 @@ var ChatListItemRenderer = class extends Disposable {
       const wasAlreadyUsed = carousel.isUsed === true || submitMeta?.reopened === true;
       const responseAlreadyComplete = isResponseVM(context2.element) && context2.element.isComplete;
       const answersRecord = answers ? Object.fromEntries(answers) : void 0;
-      const answerChanged = !wasAlreadyUsed || JSON.stringify(canonical(carousel.data ?? {})) !== JSON.stringify(canonical(answersRecord ?? {}));
+      const answerChanged = !wasAlreadyUsed || ocCanonicalAnswersSig(carousel.data ?? {}, part2) !== ocCanonicalAnswersSig(answersRecord ?? {}, part2);
+      if (wasAlreadyUsed && !answerChanged) {
+        return;
+      }
       carousel.data = answersRecord ?? {};
       carousel.isUsed = true;
       if (!wasAlreadyUsed) {

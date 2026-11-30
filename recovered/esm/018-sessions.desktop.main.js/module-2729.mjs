@@ -35,7 +35,7 @@ var AgentSessionsFilter = class extends Disposable {
     this.chatSessionsService = chatSessionsService;
     this.storageService = storageService;
     this.STORAGE_KEY = `agentSessions.filterExcludes.agentsessionsviewerfiltersubmenu`;
-    this.SORTING_STORAGE_KEY = `agentSessions.sorting.v2`;
+    this.SORTING_STORAGE_KEY = `agentSessions.sorting.v3`;
     this._onDidChange = this._register(new Emitter());
     this.onDidChange = this._onDidChange.event;
     this.limitResults = () => this.options.limitResults?.();

@@ -14,17 +14,19 @@ import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ITunnelHostService } from "./module-4259.mjs";
 import { IHoverService } from "./module-0520.mjs";
 import { IProductService } from "./module-0875.mjs";
+import { INotificationService } from "./module-0336.mjs";
 
 
 // src/vs/workbench/contrib/chat/electron-browser/toggleRemoteConnectionsActionViewItem.ts
 var TUNNEL_ACCESS_DOCS_URL = "https://aka.ms/vscode-agent-tunnel-access";
 
 var ToggleRemoteConnectionsActionViewItem = class extends BaseActionViewItem {
-  constructor(action, _tunnelHostService, _hoverService, _productService) {
+  constructor(action, _tunnelHostService, _hoverService, _productService, _notificationService) {
     super(void 0, action);
     this._tunnelHostService = _tunnelHostService;
     this._hoverService = _hoverService;
     this._productService = _productService;
+    this._notificationService = _notificationService;
     this._wasSharing = false;
     this._wasSharing = this._tunnelHostService.isSharing;
     this._register(this._tunnelHostService.onDidChangeStatus(() => {
@@ -69,10 +71,15 @@ var ToggleRemoteConnectionsActionViewItem = class extends BaseActionViewItem {
     this._wasSharing = isSharing;
   }
   _showToast() {
+    const msg = localize(13623, null);
+    if (this._notificationService) {
+      this._notificationService.info(msg);
+      return;
+    }
     if (!this._toastElement) {
       return;
     }
-    this._toastElement.textContent = localize(13623, null);
+    this._toastElement.textContent = msg;
     this._toastElement.classList.add("visible");
     disposableTimeout(() => {
       this._hideToast();
@@ -119,6 +126,7 @@ var ToggleRemoteConnectionsActionViewItem = class extends BaseActionViewItem {
 ToggleRemoteConnectionsActionViewItem = __decorateClass([
   __decorateParam(1, ITunnelHostService),
   __decorateParam(2, IHoverService),
-  __decorateParam(3, IProductService)
+  __decorateParam(3, IProductService),
+  __decorateParam(4, INotificationService)
 ], ToggleRemoteConnectionsActionViewItem);
 export { TUNNEL_ACCESS_DOCS_URL, ToggleRemoteConnectionsActionViewItem };

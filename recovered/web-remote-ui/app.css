@@ -416,16 +416,16 @@ body.oc-wr-sashing #main { cursor: inherit; }
 .oc-wr-muted { opacity: .8; }
 
 /* toast（Arena 左下角胶囊通知） */
-.oc-at-pill{position:fixed!important;left:14px!important;right:auto!important;bottom:14px;z-index:2600;box-sizing:border-box;display:inline-flex!important;align-items:center;min-height:32px;height:32px;max-width:calc(100vw - 28px)!important;padding:0 12px 0 36px!important;margin:0;border:0!important;border-radius:6px!important;background:rgba(36,37,41,.96)!important;color:#f2f2f4!important;box-shadow:0 4px 16px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.07)!important;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,-apple-system,sans-serif;font-size:12px!important;font-weight:400;line-height:16px!important;cursor:pointer;user-select:none;overflow:hidden;opacity:0;pointer-events:none;transform:translate3d(0,6px,0)!important;transition:opacity .18s ease-out,transform .18s cubic-bezier(.215,.61,.355,1),max-width .19s cubic-bezier(.215,.61,.355,1)}
+.oc-at-pill{position:fixed!important;left:14px!important;right:auto!important;bottom:14px;z-index:2600;box-sizing:border-box;display:inline-flex!important;align-items:center;min-height:32px;height:32px;max-width:calc(100vw - 28px)!important;padding:0 12px 0 36px!important;margin:0;border:0!important;border-radius:4px!important;background:rgba(36,37,41,.96)!important;color:#f2f2f4!important;box-shadow:0 4px 16px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.07)!important;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,-apple-system,sans-serif;font-size:12px!important;font-weight:400;line-height:16px!important;cursor:pointer;user-select:none;overflow:hidden;opacity:0;pointer-events:none;transform:translate3d(0,6px,0)!important;transition:opacity .18s ease-out,transform .18s cubic-bezier(.215,.61,.355,1),max-width .19s cubic-bezier(.215,.61,.355,1)}
 .oc-at-pill.show{opacity:1!important;pointer-events:auto!important;transform:translate3d(0,0,0)!important}
 .oc-at-pill[hidden],.oc-at-pill.hidden,.oc-at-pill:empty{display:none!important}
-.oc-at-pill.is-wrap{height:auto;align-items:flex-start;padding-top:8px!important;padding-bottom:8px!important}
+.oc-at-pill.is-wrap:hover{height:auto;align-items:flex-start;padding-top:8px!important;padding-bottom:8px!important}
 .oc-at-ic{position:absolute;left:12px;top:8px;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;pointer-events:none;flex:none}
 .oc-at-ic svg{width:16px!important;height:16px!important;display:block}
 .oc-at-ic svg.is-spin{animation:oc-at-spin 1.12s linear infinite;transform-origin:50% 50%}
 .oc-at-tx{display:block;min-width:0;max-width:min(380px,calc(100vw - 76px));overflow:hidden;white-space:nowrap;text-overflow:clip;color:#f2f2f4!important;transition:max-width .19s cubic-bezier(.215,.61,.355,1)}
 .oc-at-tx.is-faded{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent 100%)}
-.oc-at-pill:hover .oc-at-tx{max-width:min(780px,calc(100vw - 76px));-webkit-mask-image:none;mask-image:none}
+.oc-at-pill:hover .oc-at-tx{max-width:calc(100vw - 76px);-webkit-mask-image:none;mask-image:none}
 .oc-at-pill.is-wrap:hover .oc-at-tx{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 @keyframes oc-at-spin{to{transform:rotate(360deg)}}
 .oc-wr-toast.oc-at-pill { bottom: calc(36px + var(--safe-b)) !important; }

@@ -734,9 +734,10 @@ var ChatListWidget = class extends Disposable {
     if (!this._tree.hasElement(currentElement)) {
       return;
     }
-    const editEl = this.container?.querySelector?.(".chat-edit-input-container");
-    if (editEl && this.container) {
-      const cRect = this.container.getBoundingClientRect();
+    const rootEl = this._container ?? this.domNode;
+    const editEl = rootEl?.querySelector?.(".chat-edit-input-container");
+    if (editEl && rootEl) {
+      const cRect = rootEl.getBoundingClientRect();
       const eRect = editEl.getBoundingClientRect();
       if (cRect.height > 0 && eRect.height > 0 && eRect.bottom > cRect.top + 24 && eRect.top < cRect.bottom - 24) {
         return;

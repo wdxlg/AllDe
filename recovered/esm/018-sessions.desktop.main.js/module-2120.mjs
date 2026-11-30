@@ -164,6 +164,49 @@ function installOcPrettyAskStyle(doc) {
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(st);
 }
+function ocAreCarouselAnswersEqual(questions, prevRecord, nextMap, formatFn) {
+  const prevObj = prevRecord && typeof prevRecord === "object" ? prevRecord : {};
+  const normVal = (q, val) => {
+    if (val === void 0 || val === null || val === "") return "__UNANSWERED__";
+    if (typeof val === "string") return "S:" + val.trim();
+    if (typeof val === "object") {
+      const free = typeof val.freeformValue === "string" && val.freeformValue.trim() ? val.freeformValue.trim() : "";
+      if (Array.isArray(val.selectedValues)) {
+        const arr = val.selectedValues.map((x) => String(x)).sort();
+        if (!arr.length && !free) return "__UNANSWERED__";
+        return "M:" + JSON.stringify(arr) + "|F:" + free;
+      }
+      const sel = val.selectedValue !== void 0 && val.selectedValue !== null ? String(val.selectedValue) : "";
+      if (!sel && !free) return "__UNANSWERED__";
+      return "O:" + sel + "|F:" + free;
+    }
+    try {
+      return "F:" + String(formatFn ? formatFn(q, val) : val).trim();
+    } catch {
+      return "R:" + String(val);
+    }
+  };
+  const qList = Array.isArray(questions) ? questions : [];
+  for (const q of qList) {
+    const id = q?.id;
+    if (!id) continue;
+    const a = normVal(q, prevObj[id]);
+    const b = normVal(q, nextMap instanceof Map ? nextMap.get(id) : nextMap?.[id]);
+    if (a !== b) return false;
+  }
+  const knownIds = new Set(qList.map((q) => q?.id).filter(Boolean));
+  const extraKeys = new Set([
+    ...Object.keys(prevObj).filter((k) => !knownIds.has(k)),
+    ...(nextMap instanceof Map ? Array.from(nextMap.keys()) : Object.keys(nextMap || {})).filter((k) => !knownIds.has(k))
+  ]);
+  for (const k of extraKeys) {
+    const a = normVal(null, prevObj[k]);
+    const b = normVal(null, nextMap instanceof Map ? nextMap.get(k) : nextMap?.[k]);
+    if (a !== b) return false;
+  }
+  return true;
+}
+
 function ocNormQuestionCompare(v) {
   const s = typeof v === "string" ? v : (v && typeof v.value === "string" ? v.value : "");
   return s.replace(/^\d+\.\s*/, "").replace(/[\s….*]+/g, "").trim();
@@ -481,6 +524,10 @@ var ChatQuestionCarouselPart = class extends Disposable {
       return;
     }
     const reopened = this._isEditingSubmitted === true;
+    if (reopened && ocAreCarouselAnswersEqual(this.carousel.questions, this.carousel.data, this._answers, (q, a) => this.formatAnswerForSummary(q, a))) {
+      this.cancelEditing();
+      return;
+    }
     this._isEditingSubmitted = false;
     this._options.onSubmit(new Map(this._answers), { reopened });
     this.hideAndShowSummary();
@@ -1518,7 +1565,10 @@ var ChatQuestionCarouselPart = class extends Disposable {
       }
       const questionText = getDisplayedQuestionText(question);
       let labelText = typeof questionText === "string" ? questionText : questionText.value;
-      labelText = labelText.replace(/[:\s]+$/, "");
+      if (totalQ > 1) {
+        labelText = labelText.replace(/^\s*\d+[\.\)、]\s*/, "");
+      }
+      labelText = labelText.replace(/[:：\s]+$/, "");
       const qSpan = $("span");
       qSpan.textContent = labelText;
       qLine.appendChild(qSpan);

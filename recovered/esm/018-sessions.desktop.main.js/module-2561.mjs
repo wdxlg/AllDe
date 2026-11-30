@@ -52,7 +52,8 @@ var LocalAgentsSessionsController = class extends Disposable {
     const addedOrUpdated = [];
     const removed = [];
     for (const item of newItems) {
-      if (!this._items.has(item.resource)) {
+      const prev = this._items.get(item.resource);
+      if (!prev || !prev.isEqual(item)) {
         addedOrUpdated.push(item);
       }
     }
@@ -183,7 +184,7 @@ var LocalChatSessionItem = class {
     this.metadata = workingDirectoryPath ? { workingDirectoryPath } : void 0;
   }
   isEqual(other) {
-    return isEqual2(this.resource, other.resource) && this.label === other.label && this.description === other.description && this.status === other.status && this.timing.created === other.timing.created && this.timing.lastRequestStarted === other.timing.lastRequestStarted && this.timing.lastRequestEnded === other.timing.lastRequestEnded && equals4(this.changes, other.changes);
+    return isEqual2(this.resource, other.resource) && this.label === other.label && this.description === other.description && this.status === other.status && this.timing.created === other.timing.created && this.timing.lastRequestStarted === other.timing.lastRequestStarted && this.timing.lastRequestEnded === other.timing.lastRequestEnded && this.timing.updated === other.timing.updated && equals4(this.changes, other.changes);
   }
 };
 export { LocalAgentsSessionsController, LocalChatSessionItem };
