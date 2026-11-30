@@ -94,7 +94,7 @@ function runtimeContextText(input2) {
   return [
     RUNTIME_CONTEXT_OPEN,
     "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.",
-    ...mode ? ["", "Selected mode and custom agent instructions:", mode] : [],
+    ...mode ? ["", "Runtime and custom instructions:", mode] : [],
     "",
     `Default folder for this turn: ${input2.workspaceRoot}. File tools may access only these current-conversation roots: ${(input2.workspaceRoots ?? [input2.workspaceRoot]).join(", ")}. A new conversation starts in the open workspace; an explicitly selected local folder stays active for that conversation until the user selects another folder or returns to the open workspace. For a named folder outside the open workspace, first inspect the exact target read-only before modifying it. For a terminal command in an external folder, supply its absolute cwd; never silently work in the wrong folder.`,
     RUNTIME_CONTEXT_CLOSE
@@ -141,13 +141,13 @@ function buildFreshTurnMessages(messages, env, deps) {
         content: [
           // persona-step02: 规则中心的人设就是系统提示词——非空时整体替换自带的行为契约；按工具生成的说明照常接在后面
           // persona-none-20261127: 人设选「无」时连自带行为契约也不加
-          ...(typeof input2.persona === "string" && input2.persona.trim() === "<<opencode:no-persona>>" ? [] : [typeof input2.persona === "string" && input2.persona.trim() ? input2.persona.trim() : OPENCODE_CHAT_BEHAVIOR_CONTRACT]),
+          ...(typeof input2.persona === "string" && input2.persona.trim() && input2.persona.trim() !== "<<opencode:no-persona>>" ? [input2.persona.trim()] : []),
           // collab-on-chat-engine: 协作成员的人设 / 岗位职责是成员自己的，叠加在行为契约之后，不读 Chat 规则中心的人设
           ...typeof input2.memberPersona === "string" && input2.memberPersona.trim() ? [`<member_profile>\nYou are acting as the collaboration member described below. This profile is your identity and role for this run; it layers on top of the rules above and does not replace them. If it conflicts with the rules, the rules win.\n${input2.memberPersona.trim()}\n</member_profile>`] : [],
           // rules-sys-step01: 规则中心生效的规则正文
           ...typeof input2.systemRules === "string" && input2.systemRules.trim() ? [`<rules>\nThe following rules come from the user's OpenCode rules center. Follow them in every reply and every tool call; they override default behavior unless they conflict with safety.\n${input2.systemRules.trim()}\n</rules>`] : [],
           // runtime-context item A: 模式/自定义 agent 指令/文件夹范围会变，移出系统提示，放进 <runtime_context>（dsh runtime context 做法），系统前缀保持不变
-          "The selected mode, any custom agent instructions, and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message.",
+          "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message.",
           ...editingInstructions,
           ...toolInstructions,
           ...availableToolNames.has("run_command") ? [

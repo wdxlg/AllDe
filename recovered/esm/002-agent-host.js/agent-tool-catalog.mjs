@@ -255,8 +255,8 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   // OpenCode: 工具说明只保留所提到的工具本轮确实发送了的条目，避免描述模型看不到参数定义的工具
   const describedToolNames = ["list_directory", "find_files", "search_files", "read_files", "get_diagnostics", "lsp"];
   const toolInstructions = (availableTools.length > 0 ? [
-    "The user-selected mode determines which tools are available. Never infer a different mode or claim to have capabilities that are not present in the request.",
-    "Within the selected mode, answer directly when the request does not require workspace evidence or an action. Use tools only when they materially improve correctness or complete the requested workspace task.",
+    "Only the tools provided in this request are available; never claim capabilities or tool results that are not present in this turn.",
+    "Answer directly when the request does not require workspace evidence or an action. Use tools only when they materially improve correctness or complete the requested workspace task.",
     "Use list_directory when you know a directory and need a shallow view of what it contains. Use find_files instead for recursive filename/path-pattern discovery.",
     "Use find_files when you know a filename, extension, or path shape but do not know the exact path. It searches paths only, never file contents. If the exact path is already known, skip find_files.",
     "Batch independent path patterns together in one find_files call. Narrow broad discovery with path/exclude before increasing result limits.",

@@ -1932,7 +1932,7 @@ export async function runCollabMemberTurn({
         })();
 
         const modeInstructions = [
-          `Selected mode: ${permMode === 'readonly' ? 'Ask / Read-Only' : 'Code'} (OpenCode Team Collaboration Chat).`,
+          `Permission mode: ${permMode === 'readonly' ? 'Read-Only (inspect only; file edits and terminal commands disabled)' : permMode} (OpenCode Team Collaboration Chat).`,
           `You are speaking and acting directly inside the Team Collaboration conversation as member "${member?.name || '协作成员'}" (${member?.roleName || 'member'}).`,
           workspaceRoot ? `Active conversation workspace directory: ${workspaceRoot}. Use absolute paths inside this workspace or relative paths resolved against it.` : '',
           `You have direct access to the full Main Chat toolset (file read/edit/patch, terminal commands, search, diagnostics, LSP, skills, memory, subagents, custom tools, MCP tools, present_files, bridge_ask_user) subject to this conversation's permission mode (${permMode})${sandboxEnabled ? ' and isolated sandbox' : ''}.`,

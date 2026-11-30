@@ -12,13 +12,14 @@ function fillIcons(root=document){for(const node of root.querySelectorAll('[data
 const NAMES={chat:'Chat',mcp:'外部 MCP',collab:'协作默认'};
 function lib(){return data?.personaLibrary||[];}
 function byId(id){return lib().find(x=>x.id===id);}
-function usedBy(id){const sel=data?.personaSelection||{};return Object.keys(NAMES).filter(k=>(sel[k]||'')===(id===DEFAULT?'':id)).map(k=>NAMES[k]);}
-function list(){const box=$('persona-list');box.replaceChildren();const items=[{id:DEFAULT,name:'OpenCode 默认'},...lib()];
- for(const item of items){const row=element('button',undefined,'rv-item');row.classList.toggle('selected',!isNew&&item.id===current);row.append(element('span',item.name,'rv-item-name'));if(item.id===DEFAULT)row.append(element('span','只读','rv-badge rv-badge-muted'));const u=usedBy(item.id);if(u.length)row.append(element('span',u.join('、'),'rv-badge'));row.addEventListener('click',()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}load(item.id);});box.append(row);}
+function usedBy(id){if(!id)return [];const sel=data?.personaSelection||{};return Object.keys(NAMES).filter(k=>(sel[k]||'')===id).map(k=>NAMES[k]);}
+function list(){const box=$('persona-list');box.replaceChildren();const items=lib();
+ if(!items.length&&!isNew){const empty=element('div','暂无人设（默认不注入；点击新建添加）','rv-empty');box.append(empty);return;}
+ for(const item of items){const row=element('button',undefined,'rv-item');row.classList.toggle('selected',!isNew&&item.id===current);row.append(element('span',item.name,'rv-item-name'));const u=usedBy(item.id);if(u.length)row.append(element('span',u.join('、'),'rv-badge'));row.addEventListener('click',()=>{if(dirty){notice('先保存或放弃当前修改。',true);return;}load(item.id);});box.append(row);}
  if(isNew){const row=element('button',undefined,'rv-item selected');row.append(element('span',$('persona-name').value||'新人设','rv-item-name'),element('span','未保存','rv-badge rv-badge-muted'));box.append(row);}}
-function usage(){const sel=data?.personaSelection||{};$('usage').textContent=Object.keys(NAMES).map(k=>NAMES[k]+'：'+(byId(sel[k])?.name||'OpenCode 默认')).join('　');}
-function load(id){isNew=false;dirty=false;current=id===DEFAULT||byId(id)?id:DEFAULT;const ro=current===DEFAULT;const item=byId(current);$('persona-name').value=ro?'OpenCode 默认':item.name;$('persona-text').value=ro?String(data?.defaultPersona||''):item.text;$('persona-name').readOnly=ro;$('persona-text').readOnly=ro;$('delete-persona').disabled=ro;
- const badges=$('persona-badges');badges.replaceChildren();if(ro)badges.append(element('span','自带，随升级更新；要改就先复制','rv-badge rv-badge-muted'));const u=usedBy(current);if(u.length)badges.append(element('span','正在用于：'+u.join('、'),'rv-badge'));list();foot();}
+function usage(){const sel=data?.personaSelection||{};$('usage').textContent=Object.keys(NAMES).map(k=>NAMES[k]+'：'+(byId(sel[k])?.name||'无')).join('　');}
+function load(id){isNew=false;dirty=false;const item=(id&&byId(id))||lib()[0]||null;current=item?item.id:'';const ro=!item;$('persona-name').value=item?item.name:'';$('persona-text').value=item?item.text:'';$('persona-name').placeholder=ro?'暂无人设，点「新建」创建':'人设名称';$('persona-text').placeholder=ro?'默认不注入任何内置人设；新建自定义人设后可在各入口选用':'输入自定义人设提示词…';$('persona-name').readOnly=ro;$('persona-text').readOnly=ro;$('delete-persona').disabled=ro;if($('copy-persona'))$('copy-persona').disabled=ro;
+ const badges=$('persona-badges');badges.replaceChildren();const u=usedBy(current);if(u.length)badges.append(element('span','正在用于：'+u.join('、'),'rv-badge'));list();foot();}
 function startNew(name,text){isNew=true;current='';dirty=true;$('persona-name').readOnly=false;$('persona-text').readOnly=false;$('persona-name').value=name;$('persona-text').value=text;$('delete-persona').disabled=true;$('persona-badges').replaceChildren();list();foot();$('persona-name').focus();}
 function foot(){$('save').hidden=$('discard').hidden=!dirty;document.body.classList.toggle('rv-dirty',dirty);}
 function uniqueName(base){let name=base,n=2;while(lib().some(x=>x.name===name))name=base+' '+(n++);return name;}

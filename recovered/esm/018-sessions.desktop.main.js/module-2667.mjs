@@ -167,7 +167,7 @@ var OpenCodeBridgeWidget = class extends Disposable {
     this._register(ocDutyButton.onDidClick(() => void this.copyText(this.ocBuildDutyCopyText()))); // duty-settings-20261128; oc-mcp-page-ui-20261128: 按钮和输入框用同一个构造函数
     // OpenCode rules-ws-v2: 外部 MCP 连接使用的人设（OpenCode 默认 / 人设库），点开是选择菜单
     const ocPersonaButton = this._register(new Button(heroControls, { ...defaultButtonStyles, supportIcons: true, secondary: true }));
-    const ocPersonaRender = (state) => { const name = state?.mcp?.name || "OpenCode \u9ed8\u8ba4"; ocPersonaButton.label = `$(${Codicon.account.id}) \u4eba\u8bbe\uff1a${name}`; ocPersonaButton.setTitle("\u5f53\u524d\u6a21\u5f0f\u8fd9\u6761\u96a7\u9053\u8fde\u8fdb\u6765\u7684 MCP \u4f7f\u7528\u7684\u4eba\u8bbe\uff08\u6bcf\u6761\u96a7\u9053\u5404\u81ea\u72ec\u7acb\uff09\uff0c\u70b9\u51fb\u5207\u6362\uff1b\u5df2\u8fde\u63a5\u7684\u5bf9\u8bdd\u91cd\u65b0\u8c03\u7528 start \u540e\u751f\u6548"); };
+    const ocPersonaRender = (state) => { const name = state?.mcp?.name || "\u65e0"; ocPersonaButton.label = `$(${Codicon.account.id}) \u4eba\u8bbe\uff1a${name}`; ocPersonaButton.setTitle("\u5f53\u524d\u6a21\u5f0f\u8fd9\u6761\u96a7\u9053\u8fde\u8fdb\u6765\u7684 MCP \u4f7f\u7528\u7684\u4eba\u8bbe\uff08\u6bcf\u6761\u96a7\u9053\u5404\u81ea\u72ec\u7acb\uff09\uff0c\u70b9\u51fb\u5207\u6362\uff1b\u5df2\u8fde\u63a5\u7684\u5bf9\u8bdd\u91cd\u65b0\u8c03\u7528 start \u540e\u751f\u6548"); };
     ocPersonaRender(void 0);
     const ocPersonaLoad = (tries) => { this.commandService.executeCommand("opencode.persona.state").then(ocPersonaRender, () => { if (tries > 0) setTimeout(() => ocPersonaLoad(tries - 1), 3e3); }); };
     ocPersonaLoad(10);

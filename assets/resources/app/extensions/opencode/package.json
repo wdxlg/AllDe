@@ -504,7 +504,7 @@
         "id": "opencode.agent",
         "name": "opencode",
         "fullName": "OpenCode",
-        "description": "Use explicit Ask, Plan, and Code modes with the OpenCode Agent Runtime.",
+        "description": "Inspect, edit, and build projects with the OpenCode Agent Runtime.",
         "isDefault": true,
         "locations": [
           "panel"

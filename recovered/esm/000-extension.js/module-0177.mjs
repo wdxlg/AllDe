@@ -655,7 +655,7 @@ async function planBranchRound(intent, chatContext, branchStore, output2, role) 
 }
 
 function selectedModeInstructions(customInstructions) {
-  const modeInstruction = `Selected mode: Code. You may inspect, modify, and run the workspace. Only mutate files when the user explicitly asks to change, fix, add, remove, refactor, or write something. For general questions and read-only analysis, answer directly or inspect without editing. Verify completed changes proportionally to the risk and scope. ${CODE_STRUCTURE_GUIDANCE}`;
+  const modeInstruction = `Only mutate files when the user explicitly asks to change, fix, add, remove, refactor, or write something. For general questions and read-only analysis, answer directly or inspect without editing. Verify completed changes proportionally to the risk and scope. ${CODE_STRUCTURE_GUIDANCE}`;
   return typeof customInstructions === "string" && customInstructions.trim() ? `${modeInstruction}
 
 ${customInstructions.trim()}` : modeInstruction;
@@ -3561,7 +3561,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         // dsh-subagents: 对话「子智能体」选项——关闭时不提供子智能体工具；深度/并行上限/子智能体模型/可选模型只在与默认不同时传
         ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel, ocSubagentChoices, { provider: selectedVendor ?? "opencode", model: selectedProviderModelId }),
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],
-        modeInstructions: (textMerge ? "Selected mode: Merge (multi-model). You are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTask ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
+        modeInstructions: (textMerge ? "Multi-model merge: you are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTask ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
 
 ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,

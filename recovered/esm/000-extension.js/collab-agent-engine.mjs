@@ -64,7 +64,6 @@ export function collabToolSummary(result, max = 400) {
 }
 
 const COLLAB_MODE_INSTRUCTIONS = [
-  'Selected mode: Code (collaboration member).',
   'You are executing one collaboration task on behalf of the local user. Your member profile and role rules are in the system message; follow them over generic defaults.',
   'Work only inside the task\'s actual execution directory. Every tool call is checked by the collaboration executor (lease, role, write scope, confirmations); a rejected call means nothing ran.',
   'Finish with the result format the task asks for. Do not claim tests passed or work is done unless a tool result in this run shows it.'

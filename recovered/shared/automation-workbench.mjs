@@ -332,9 +332,9 @@ export function registerAutomationWorkbench(context,bridge,output){
   }
   /* rules-ws-persona: 协作对话成员的人设（员工指定 > 规则中心给「协作」选的人设），放在提示词最前面 */
   function collabPersonaBlock(member){try{let p=service.personaFor('collab',member?.personaId);
-      /* session-cfg-20261127: 成员自己指定了人设就用它；否则用这个对话固定的人设（'' = OpenCode 默认），没有快照才跟随协作默认人设 */
-      const own=!!member?.personaId&&p.id===member.personaId;
-      if(!own&&member?.__teamId&&member?.__channel){const cid=chatPersonaOf(member.__teamId,member.__channel);if(typeof cid==='string'){if(!cid)p={id:'',name:'',text:'',from:''};else{const q=service.personaFor('collab',cid);p=q.id===cid?{...q,from:'本对话「'+q.name+'」'}:{id:'',name:'',text:'',from:''};}}}
+      /* session-cfg-20261127: 成员自己指定了人设（含显式选「无」）就用它；否则用本对话固定的人设，没有快照才跟随协作默认人设 */
+      const own=!!member?.personaId&&(member.personaId==='__none__'||p.id===member.personaId);
+      if(!own&&member?.__teamId&&member?.__channel){const cid=chatPersonaOf(member.__teamId,member.__channel);if(typeof cid==='string'){if(!cid||cid==='__none__')p={id:'',name:'无',text:'',from:''};else{const q=service.personaFor('collab',cid);p=q.id===cid?{...q,from:'本对话「'+q.name+'」'}:{id:'',name:'无',text:'',from:''};}}}
       return p.text&&p.text!=='<<opencode:no-persona>>'?'===== 人设（'+p.from+'）=====\n'+p.text+'\n===== 人设结束 =====\n\n':'';}catch{return '';}}
   async function lmText(model,prompt,cts,onPart,member){return withFallbackModel(model,member,async(use,mark)=>{
     const tools=Array.isArray(member?.__tools)?member.__tools:[],msgs=[vscode.LanguageModelChatMessage.User(prompt)],trace=[];let text='';const t0=Date.now();
@@ -1453,10 +1453,10 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     return {confirmed:true,...await executeMerge(service,selectedWorkspace().root,source,saved.preview,{lockPaths:[service.file,staff.store.file,reviews.file],beforeUpdate})};
   }
   /* rules-ws-v2: 人设在各自入口切换（Chat 标题行 / Bridge 页 / 协作成员），这里提供状态读取、选择菜单和人设库页面 */
-  function personaState(){const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[],sel=st.personaSelection||{},tunnel=service.mcpTunnel(),out={library:[{id:'__none__',name:'无'},...lib.map(x=>({id:x.id,name:x.name}))],version:st.personaSelectionVersion||0,tunnel,tunnelName:MCP_TUNNEL_NAMES[tunnel]||tunnel};const tun=sel.mcpTunnels&&typeof sel.mcpTunnels==='object'?sel.mcpTunnels:Object.fromEntries(MCP_TUNNELS.map(t=>[t,sel.mcp||'']));for(const k of ['chat','mcp','collab']){const id=k==='mcp'?tun[tunnel]:sel[k];const hit=id==='__none__'?{id,name:'无'}:lib.find(x=>x.id===id);out[k]={id:hit?.id||'',name:hit?.name||'OpenCode 默认'};}return out;}
+  function personaState(){const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[],sel=st.personaSelection||{},tunnel=service.mcpTunnel(),out={library:lib.map(x=>({id:x.id,name:x.name})),version:st.personaSelectionVersion||0,tunnel,tunnelName:MCP_TUNNEL_NAMES[tunnel]||tunnel};const tun=sel.mcpTunnels&&typeof sel.mcpTunnels==='object'?sel.mcpTunnels:Object.fromEntries(MCP_TUNNELS.map(t=>[t,sel.mcp||'']));for(const k of ['chat','mcp','collab']){const id=k==='mcp'?tun[tunnel]:sel[k];const hit=id&&id!=='__none__'?lib.find(x=>x.id===id):null;out[k]={id:hit?.id||'',name:hit?.name||'无'};}return out;}
   async function showPersonaManager(personaId){await open('rules');const panel=panels.get('rules');try{panel?.webview.postMessage({type:'showPersona',id:personaId||''});}catch{}}
   async function pickPersona(surface){const key=['chat','mcp','collab'].includes(surface)?surface:'chat';const state=personaState(),cur=state[key].id;const MANAGE='__manage';
-    const items=[{label:(cur===''?'$(check) ':'')+'OpenCode 默认',description:'自带人设，随升级更新',id:''},...state.library.map(x=>({label:(cur===x.id?'$(check) ':'')+x.name,id:x.id})),{label:'',kind:vscode.QuickPickItemKind.Separator},{label:'$(edit) 管理人设…',id:MANAGE}];
+    const items=[{label:(cur===''?'$(check) ':'')+'无（不加人设）',description:'不注入额外人设提示词',id:''},...state.library.map(x=>({label:(cur===x.id?'$(check) ':'')+x.name,id:x.id})),{label:'',kind:vscode.QuickPickItemKind.Separator},{label:'$(edit) 管理人设…',id:MANAGE}];
     const title={chat:'Chat 对话的人设',mcp:'外部 MCP（'+state.tunnelName+' 隧道）的人设：每个隧道各存一份',collab:'协作员工的默认人设'}[key];
     const pick=await vscode.window.showQuickPick(items,{title,placeHolder:'选择人设，立即生效'});if(!pick)return personaState();
     if(pick.id===MANAGE){await showPersonaManager(cur);return personaState();}

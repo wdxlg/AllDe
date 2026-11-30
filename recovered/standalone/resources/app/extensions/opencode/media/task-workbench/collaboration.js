@@ -399,7 +399,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
     const check=(parent,id,label,on,title)=>{const l=el('label',null,'tc-check');const c=el('input');c.type='checkbox';c.value=id;c.checked=!!on;l.append(c,el('span',label));if(title)l.title=title;parent.append(l);return c;};
     const s1=sec('个人设定','prompt');
     /* rules-ws-persona: 员工可单独指定人设（人设库里的预设）；不指定 = 跟随规则中心给「协作」选的人设 */
-    const pSel=el('select');pSel.append(new Option('OpenCode 默认',''));for(const p of (data?.personaLibrary||[]))pSel.append(new Option(p.name,p.id));pSel.value=(data?.personaLibrary||[]).some(p=>p.id===m?.personaId)?m.personaId:'';field(s1,'人设',pSel,'personaId');
+    const pSel=el('select');pSel.append(new Option('跟随协作默认',''),new Option('无（不加人设）','__none__'));for(const p of (data?.personaLibrary||[]))pSel.append(new Option(p.name,p.id));pSel.value=m?.personaId==='__none__'?'__none__':(data?.personaLibrary||[]).some(p=>p.id===m?.personaId)?m.personaId:'';field(s1,'人设',pSel,'personaId');
     const goal=field(s1,'目标',area('交付物与验收标准',m?.goal),'goal');
     const back=field(s1,'背景 / 专长',area('技术栈、风格、禁忌',m?.backstory),'backstory');
     const s2=sec('工具与权限','tools');
@@ -1103,7 +1103,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
   /* session-cfg-20261127: 对话已开始（有消息）→ 它自己的配置；新对话 → 团队的外部配置（只影响之后的新对话） */
   const convStarted=ch=>{if(isSubCh(ch))return true;return (team().startedChannels||[]).includes(ch)||(team().chat||[]).some(m=>(m.channel||'group')===ch);};
   const sandboxOf=ch=>{const m=team().chatSandbox||{};if(convStarted(ch)){if(typeof m[ch]==='boolean')return m[ch];if(isSubCh(ch)){const s=subOfCh(ch);if(s?.channel&&typeof m[s.channel]==='boolean')return m[s.channel];}}return !!team().draft?.sandbox;};
-  const personaOf=ch=>{const lib=team().personas?.library||[];let id;const m=team().chatPersona||{};if(convStarted(ch)){id=m[ch];if(typeof id!=='string'&&isSubCh(ch)){const s=subOfCh(ch);if(s?.channel)id=m[s.channel];}}if(typeof id!=='string')id=team().personas?.draft||'';const hit=id?lib.find(x=>x.id===id):null;return {id:hit?id:'',name:hit?hit.name:'OpenCode 默认'};};
+  const personaOf=ch=>{const lib=team().personas?.library||[];let id;const m=team().chatPersona||{};if(convStarted(ch)){id=m[ch];if(typeof id!=='string'&&isSubCh(ch)){const s=subOfCh(ch);if(s?.channel)id=m[s.channel];}}if(typeof id!=='string')id=team().personas?.draft||'';if(id==='__none__')id='';const hit=id?lib.find(x=>x.id===id):null;return {id:hit?id:'',name:hit?hit.name:'无'};};
   const baseName=p=>{const parts=String(p||'').split(/[\\/]/).filter(Boolean);return parts.length?parts[parts.length-1]:String(p||'');};
   const relTime=t=>{const d=Date.parse(t);if(!d)return '';const now=new Date(),x=new Date(d);if(x.toDateString()===now.toDateString())return x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});const y=new Date(now);y.setDate(now.getDate()-1);if(x.toDateString()===y.toDateString())return '昨天';return (x.getMonth()+1)+'/'+x.getDate();};
   let convEdit=null,dmOpen=null,freshCh=null;
@@ -1343,7 +1343,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');s3.append(subHost);setM
     sInp.focus();
   }
   function personaMenu(anchor){const ch=channel,started=convStarted(ch),cur=personaOf(ch),lib=team().personas?.library||[];
-    const items=[{label:started?'只改这个对话':'新对话配置：不影响已有对话',disabled:true},'-',{label:'OpenCode 默认',title:'自带人设，随升级更新',checked:!cur.id,run:()=>act('teamChatPersona',{channel:ch,id:''}).catch(()=>{})},...lib.map(x=>({label:x.name,checked:cur.id===x.id,run:()=>act('teamChatPersona',{channel:ch,id:x.id}).catch(()=>{})})),'-',{label:'管理人设…',run:()=>act('teamChatPersona',{channel:ch,manage:true,id:cur.id}).catch(()=>{})}];
+    const items=[{label:started?'只改这个对话':'新对话配置：不影响已有对话',disabled:true},'-',{label:'无（不加人设）',title:'不注入额外人设提示词',checked:!cur.id,run:()=>act('teamChatPersona',{channel:ch,id:''}).catch(()=>{})},...lib.map(x=>({label:x.name,checked:cur.id===x.id,run:()=>act('teamChatPersona',{channel:ch,id:x.id}).catch(()=>{})})),'-',{label:'管理人设…',run:()=>act('teamChatPersona',{channel:ch,manage:true,id:cur.id}).catch(()=>{})}];
     tcMenu(anchor,items);}
   /* 页头的团队下拉：不用系统下拉框，改成同样的 VS Code 菜单 */
   {const sel=$('workspace');if(sel){sel.addEventListener('mousedown',e=>{if(e.button!==0)return;e.preventDefault();sel.focus();if(tcMenuRoot){tcMenuClose();return;}

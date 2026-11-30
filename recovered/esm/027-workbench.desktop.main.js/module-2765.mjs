@@ -1957,9 +1957,10 @@ var ChatViewPane = class extends ViewPane {
     let id;
     if (started) id = this.ocSessionCfg()?.persona;
     if (typeof id !== "string") id = ocPersonaStateCache?.chat?.id ?? "";
+    if (id === "__none__") id = "";
     const lib = Array.isArray(ocPersonaStateCache?.library) ? ocPersonaStateCache.library : [];
     const hit = id ? lib.find((x) => x.id === id) : void 0;
-    return { started, id: hit ? id : "", name: hit ? String(hit.name || "") : "OpenCode \u9ed8\u8ba4", missing: !!id && !hit && lib.length > 0 };
+    return { started, id: hit ? id : "", name: hit ? String(hit.name || "") : "\u65e0", missing: !!id && !hit && lib.length > 0 };
   }
   ocRefreshPersonaUi() {
     const el = this.ocPersonaButton;
@@ -1996,7 +1997,7 @@ var ChatViewPane = class extends ViewPane {
     const actions = [
       toAction({ id: "opencode.persona.scope", label: cur.started ? "\u53ea\u6539\u8fd9\u4e2a\u5bf9\u8bdd" : "\u65b0\u5bf9\u8bdd\u914d\u7f6e\uff1a\u4e0d\u5f71\u54cd\u5df2\u6709\u5bf9\u8bdd", enabled: false, run: () => void 0 }),
       new Separator(),
-      toAction({ id: "opencode.persona.pick.default", label: "OpenCode \u9ed8\u8ba4", tooltip: "\u81ea\u5e26\u4eba\u8bbe\uff0c\u968f\u5347\u7ea7\u66f4\u65b0", checked: !cur.id, run: () => this.ocSetPersona("") }),
+      toAction({ id: "opencode.persona.pick.default", label: "\u65e0\uff08\u4e0d\u52a0\u4eba\u8bbe\uff09", tooltip: "\u4e0d\u6ce8\u5165\u989d\u5916\u4eba\u8bbe\u63d0\u793a\u8bcd", checked: !cur.id, run: () => this.ocSetPersona("") }),
       ...lib.map((x, i) => toAction({ id: `opencode.persona.pick.${i}`, label: String(x.name || x.id), checked: cur.id === x.id, run: () => this.ocSetPersona(String(x.id)) })),
       new Separator(),
       toAction({ id: "opencode.persona.manage", label: "\u7ba1\u7406\u4eba\u8bbe\u2026", run: () => this.commandService.executeCommand("opencode.persona.manage", cur.id) })
