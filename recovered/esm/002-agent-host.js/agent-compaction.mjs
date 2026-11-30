@@ -2,7 +2,7 @@
 // 主函数通过 compactor.state 读写；会变的 messages / endpoint / responses / managedContextWindow 由 env 的 getter 实时提供。
 // 请求函数等仍住在 module-0029，经 deps 传入，避免循环依赖。
 import { buildAgentRequestHeaders } from "./agent-request.mjs";
-import { contextClip, contextTextOf, contextMessagesTokens, contextMessageTokens, estimatedTokens, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, trimContextToolResultsForCompaction, DSH_COMPACTION_INSTRUCTION, dshFrameSummary, dshUnframeSummary, isCheckpointSummaryMessage, permanentPrefixEnd } from "./agent-context.mjs";
+import { contextClip, contextTextOf, contextMessagesTokens, contextMessageTokens, estimatedTokens, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, trimContextToolResultsForCompaction, DSH_COMPACTION_INSTRUCTION, dshFrameSummary, dshUnframeSummary, isCheckpointSummaryMessage, isDutyModelInput, permanentPrefixEnd } from "./agent-context.mjs";
 import { parseAnthropicResponse, parseCodexResponse } from "./agent-stream-parsers.mjs";
 import { anthropicSystemPrompt, toAnthropicMessages, codexInstructions, toCodexResponsesInput } from "./agent-message-formats.mjs";
 import { ocWithChangedFiles } from "./oc-token-opt.mjs";
@@ -152,6 +152,7 @@ function createContextCompactor(env, deps) {
     return typeof content === "string" ? content.trim() : contextTextOf(content).trim();
   };
   const compactContext = async (reason, options = {}) => {
+    if (isDutyModelInput(input2)) return void 0;
     const before = currentContextTokens() + contextMessagesTokens(cs.pendingEvictedHistory);
     const aggressiveLevel = options.aggressive === true ? 1 : Number.isInteger(options.aggressive) ? options.aggressive : 0;
     // OpenCode context-compaction-dsh PART B: 调用方给了 retain（自动压缩 = dsh retain，溢出 = 0）就按它保留尾部

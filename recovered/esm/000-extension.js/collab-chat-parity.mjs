@@ -1941,6 +1941,7 @@ export async function runCollabMemberTurn({
 
         let result;
         await withFallbackModel(modelRef, member, async (useRef, mark) => {
+          const isDutyUseRef = useRef?.vendor === 'oc-duty' || String(useRef?.id || '').includes('oc-duty:');
           result = await engine.run({
             model: { vendor: useRef.vendor, id: useRef.id, name: useRef.name || useRef.id },
             prompt: fullPrompt,
@@ -1956,8 +1957,8 @@ export async function runCollabMemberTurn({
             systemRules: effectiveSystemRules,
             modeInstructions,
             subagentParams: subParams,
-            contextCompaction,
-            ...(contextCheckpoint ? { contextCheckpoint } : {}),
+            contextCompaction: isDutyUseRef ? { auto: false } : contextCompaction,
+            ...(!isDutyUseRef && contextCheckpoint ? { contextCheckpoint } : {}),
             compactOnly,
             ...(tokenOpt ? { tokenOpt } : {}),
             ...(resumeCheckpoint ? { checkpoint: resumeCheckpoint } : {}),
@@ -2038,6 +2039,7 @@ export async function runCollabMemberTurn({
                 }
                 emitLive();
               } else if (item?.type === 'usage' || item?.type === 'context_live') {
+                if (isDutyUseRef) return;
                 const used = Number(d.contextTokens ?? d.totalTokens ?? d.promptTokens ?? d.input ?? 0) || usageState.used;
                 const win = Number(d.contextWindow ?? d.window ?? 0) || usageState.window;
                 const inp = Number(d.input ?? d.promptTokens ?? 0);

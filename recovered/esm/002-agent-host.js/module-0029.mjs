@@ -18,7 +18,7 @@ import { isToolSchemaRejection } from "./gemini-schema.mjs";
 import { extractRateLimitHeaders, recordOpenCodeModelUsage, recordOpenCodeRateLimits } from "./provider-insights.mjs";
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner } from "./oc-verify.mjs";
 import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
-import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
+import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
 // OpenCode context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
 var DSH_COMPACTION_THRESHOLD_RATIO = 0.8;
 var DSH_COMPACTION_RETAIN_RATIO = 0.16;
@@ -771,10 +771,14 @@ function ocSubagentNotice(node, status, answer, error) {
   return `<subagent_notification>\n${head}${node.description ? ` Task: ${node.description}.` : ""}${answer ? `\nFinal answer:\n${answer}` : ""}\nUse send_message to continue its conversation.\n</subagent_notification>`;
 }
 function ocSubagentModelOverride(input2, m) {
+  const childIsDuty = isDutyModelInput(m);
+  const parentIsDuty = isDutyModelInput(input2);
   return {
     protocol: m.protocol,
     baseUrl: m.baseUrl,
     model: m.model,
+    providerKey: m.providerKey,
+    dutyModel: childIsDuty,
     apiKey: m.apiKey,
     codexAuth: m.codexAuth,
     firstTokenTimeoutMs: m.firstTokenTimeoutMs,
@@ -789,7 +793,13 @@ function ocSubagentModelOverride(input2, m) {
     serviceTier: m.serviceTier,
     contextWindow: m.contextWindow,
     maxOutputTokens: m.maxOutputTokens,
-    contextCompaction: { ...input2.contextCompaction ?? {}, learnedWindow: m.contextCompaction?.learnedWindow, tokenRatio: m.contextCompaction?.tokenRatio, outputReserve: m.contextCompaction?.outputReserve }
+    contextCompaction: childIsDuty ? { auto: false } : {
+      ...input2.contextCompaction ?? {},
+      ...typeof m.contextCompaction?.auto === "boolean" ? { auto: m.contextCompaction.auto } : parentIsDuty ? { auto: true } : {},
+      learnedWindow: m.contextCompaction?.learnedWindow,
+      tokenRatio: m.contextCompaction?.tokenRatio,
+      outputReserve: m.contextCompaction?.outputReserve
+    }
   };
 }
 // dsh model-selection.ts requestedAgentOptions：不传 = 默认路线（用户指定的子智能体模型，否则父 agent 的模型）；
@@ -1301,6 +1311,7 @@ function ocWithModelExtras(input2, codex, body) {
 }
 async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   const fetchImpl = dependencies.fetch ?? globalThis.fetch;
+  const isDutyModel = isDutyModelInput(input2);
   const codex = input2.protocol === "codex-responses";
   if (codex && input2.reasoningEffort === "ultra") {
     throw new Error("Codex does not support Ultra reasoning; choose a supported effort or Account Default.");
@@ -1428,7 +1439,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { OPENCODE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
       firstStep = 1;
       // meow-borrow-20261125 item5c: clear superseded read_files results of older turns (cache-friendly steps, see ocDropStaleToolResults) /*meow:stale*/
-      if (ocTokenSettings.staleDrop && !input2.compactOnly) {
+      if (ocTokenSettings.staleDrop && !input2.compactOnly && !isDutyModel) {
         try {
           const ocDropped = ocDropStaleToolResults(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length, { everyTurns: ocTokenSettings.staleDropEveryTurns, minTokens: ocTokenSettings.staleDropMinTokens, estimate: estimatedTokens, root: input2.workspaceRoot });
           if (ocDropped.count) console.error(`[agent-host] cleared ${ocDropped.count} superseded tool results (~${ocDropped.freed} tokens)`);
@@ -1450,6 +1461,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     }
     if (cs.baseSystemContent === void 0 && typeof messages[0]?.content === "string") cs.baseSystemContent = messages[0].content;
     if (input2.compactOnly) {
+      if (isDutyModel) {
+        return { status: "completed", answer: "\u5F53\u524D\u4F7F\u7528\u7684\u662F\u503C\u5B88\u6A21\u578B\uFF08\u5916\u90E8\u6301\u4E45\u4F1A\u8BDD\uFF0C\u81EA\u52A8\u6309\u589E\u91CF\u7EED\u63A5\u5BF9\u8BDD\uFF09\uFF0C\u65E0\u9700\u4E5F\u4E0D\u4F1A\u89E6\u53D1\u4E0A\u4E0B\u6587\u538B\u7F29\u3002", trace, toolNames, compactTurn: true };
+      }
       const cutAt = messages.indexOf(cs.turnUserMessage);
       if (cutAt <= permanentPrefixEnd(messages) && cs.pendingEvictedHistory.length === 0) {
         return { status: "completed", answer: "\u6CA1\u6709\u53EF\u538B\u7F29\u7684\u5BF9\u8BDD\u5386\u53F2\u3002", trace, toolNames, compactTurn: true };
@@ -1476,7 +1490,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     for (let step = firstStep; ; step += 1) {
       input2.signal?.throwIfAborted();
       try {
-        offloadOldContextImages(messages, contextMaxImages(input2));
+        if (!isDutyModel) offloadOldContextImages(messages, contextMaxImages(input2));
       } catch {
       }
       // steer-step01: 用户在运行中发了「插话」（引导）消息——在两步之间停下，交还给工作台立即处理新消息；
@@ -1491,7 +1505,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         const delivered = ocSubagentDrainInbox(ocSubNode, messages);
         emitTrace({ type: "subagent_inbox", step, data: { name: ocSubNode.name, count: delivered } });
       }
-      if (contextSettings.auto && cs.baseSystemContent !== void 0) {
+      if (!isDutyModel && contextSettings.auto && cs.baseSystemContent !== void 0) {
         if (cs.pendingEvictedHistory.length > 0) {
           await compactContext("history", { step });
         }
@@ -1692,7 +1706,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             if (unsupportedResponsesRoutes.size >= 64) unsupportedResponsesRoutes.delete(unsupportedResponsesRoutes.keys().next().value);
             unsupportedResponsesRoutes.set(autoRouteKey, Date.now() + 5 * 6e4);
           }
-        } else if (contextSettings.auto && cs.baseSystemContent !== void 0 && !streamedOutput && !input2.signal?.aborted && isContextOverflowError(error2)) {
+        } else if (!isDutyModel && contextSettings.auto && cs.baseSystemContent !== void 0 && !streamedOutput && !input2.signal?.aborted && isContextOverflowError(error2)) {
           // OpenCode context-fixes step01: 先从报错里学习真实窗口（立即用于本次重试，并通知扩展持久化），最多重试 2 次、逐次加强压缩。
           const reportedLimit = parseContextLimitFromError(error2);
           if (reportedLimit && reportedLimit < managedContextWindow) {
@@ -1763,7 +1777,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
       });
       overflowRetries = 0;
-      if (completion.usage && completion.usage.input + completion.usage.cacheRead + completion.usage.cacheWrite > 0) {
+      if (!isDutyModel && completion.usage && completion.usage.input + completion.usage.cacheRead + completion.usage.cacheWrite > 0) {
         // dsh-metrics-20261119 (AH): dsh measure(): provider usage is the baseline only if it is >= the local estimate of tools + surface + reply; otherwise the estimate. No ratio learning.
         {
           const localEstimate = contextMessagesTokens(messages) + toolDefinitionTokens + contextMessageTokens(completion.message);
@@ -2044,7 +2058,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       // dsh-context-align item6: 工具结果进来后立即上报估算的上下文占用（提供商实测基线 + 之后新增消息的估算），圆环随之上涨
       try {
-        emitTrace({ type: "context_live", step, data: { promptTokens: currentContextTokens(), contextBreakdown: contextBreakdownOf(messages, advertisedTools) } });
+        if (!isDutyModel) emitTrace({ type: "context_live", step, data: { promptTokens: currentContextTokens(), contextBreakdown: contextBreakdownOf(messages, advertisedTools) } });
       } catch {
       }
     }

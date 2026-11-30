@@ -2843,6 +2843,7 @@ async function ocResolveSubagentRuntime(ref, modelProviders, codexAuthManager, c
   if (!runtime) throw new Error("\u6a21\u578b\u63d0\u4f9b\u65b9\u4e0d\u53ef\u7528");
   if (runtime.legacy && !runtime.apiKey?.trim()) throw new Error("\u672a\u914d\u7f6e API Key");
   const codexAuth = runtime.codex ? await codexAuthManager.getRequestContext() : void 0;
+  const isDutyRuntime = runtime.providerKey === "oc-duty" || ref?.vendor === "oc-duty" || String(runtime.id || ref?.id || "").includes("oc-duty:");
   return {
     label: ref.name || ref.id,
     protocol: ocAgentProtocolOf(runtime),
@@ -2850,6 +2851,8 @@ async function ocResolveSubagentRuntime(ref, modelProviders, codexAuthManager, c
     apiKey: runtime.apiKey,
     ...codexAuth ? { codexAuth: { accessToken: codexAuth.accessToken, accountId: codexAuth.accountId, originator: CODEX_ORIGINATOR, userAgent: CODEX_USER_AGENT, betaHeader: CODEX_BETA_HEADER } } : {},
     model: runtime.model,
+    providerKey: runtime.providerKey,
+    dutyModel: isDutyRuntime,
     firstTokenTimeoutMs: runtime.firstTokenTimeoutMs,
     idleTimeoutMs: runtime.idleTimeoutMs,
     totalTimeoutMs: runtime.totalTimeoutMs,
@@ -2863,7 +2866,7 @@ async function ocResolveSubagentRuntime(ref, modelProviders, codexAuthManager, c
     ...!runtime.codex && runtime.ocExtraBody ? { extraBody: runtime.ocExtraBody } : {},
     contextWindow: runtime.contextWindow,
     maxOutputTokens: runtime.maxOutputTokens,
-    contextCompaction: { outputReserve: ocContextOutputReserve(runtime), ...ocLearnedContextGet(context, runtime.baseUrl, runtime.model) }
+    contextCompaction: isDutyRuntime ? { auto: false } : { outputReserve: ocContextOutputReserve(runtime), ...ocLearnedContextGet(context, runtime.baseUrl, runtime.model) }
   };
 }
 function ocAgentProtocolOf(model) {
@@ -3562,7 +3565,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       }
       const ocContextConfig = vscode19.workspace.getConfiguration("opencode.context");
       const ocCompactOnly = !branchPlan && !resumedCheckpoint?.checkpoint && (request?.command === "compact" || /^\s*\/compact\b/i.test(prompt));
-      const ocContextCheckpoint = branchPlan ? void 0 : latestOpenCodeContextCheckpoint(chatContext);
+      const ocContextCheckpoint = branchPlan || ocDutyTurn ? void 0 : latestOpenCodeContextCheckpoint(chatContext);
       // OpenCode: 模型分组——成员在产生输出前失败时，标记冷却并换排名下一个可用成员重试
       let ocGroupOutputStarted = false;
       // reply-stuck: 思考块是否还「开着」。思考之后如果只调用了界面上没有卡片的工具（tool_search 等），VS Code 的思考块
@@ -3651,6 +3654,13 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       let ocRoundHistory;
       if (ocGoal) stream.progress(`目标循环：${Number.isFinite(ocGoalMax) ? `最多 ${ocGoalMax} 轮` : "不限轮数，直到完成或你停止"}${ocGoal.check ? `，每轮后运行验收 ${ocGoal.check}` : "，由模型以 GOAL_DONE 确认完成"}`);
       const ocDutyModelTurn = ocDutyTurn || effectiveRuntimeModel?.providerKey === "oc-duty";
+      if (ocDutyModelTurn && ocCompactOnly) {
+        stream.markdown("当前使用的是值守模型（外部持久会话，自动按增量续接对话），无需也不会触发上下文压缩。");
+        ocLiveTurnUsage.delete(ocLive.key);
+        ocAgentsView?.finish(ocLive.key, "completed");
+        finishChatPlaceholder(false);
+        return { metadata: { opencode: true, [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId, opencodeCompactTurn: true } };
+      }
       const ocDutyAgentKey = ocDutyModelTurn ? String(effectiveModel || "").trim().toLowerCase() : "";
       let ocDutyMidText = "";
       let ocDutyLastThinking = "";
@@ -4013,6 +4023,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           }
         } : {},
         model: effectiveModel,
+        providerKey: effectiveRuntimeModel.providerKey,
         dutyModel: ocDutyModelTurn,
         firstTokenTimeoutMs: effectiveRuntimeModel.firstTokenTimeoutMs,
         idleTimeoutMs: effectiveRuntimeModel.idleTimeoutMs,
@@ -4032,7 +4043,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         workspaceRoot: workspaceRoot3,
         workspaceRoots,
         history: ocRoundHistory ?? history,
-        contextCompaction: {
+        contextCompaction: ocDutyModelTurn ? { auto: false } : {
           auto: ocContextConfig.get("autoCompact", true) !== false,
           // OpenCode context-compaction-dsh: 触发点、保留量默认按 dsh 公式由 agent-host 计算；只有用户明确改过设置才传
           ...ocExplicitContextSetting(ocContextConfig, "compactThreshold") !== void 0 ? { threshold: Number(ocExplicitContextSetting(ocContextConfig, "compactThreshold")) } : {},
@@ -4042,7 +4053,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           ...ocLearnedContextGet(context, effectiveRuntimeModel.baseUrl, effectiveModel)
         },
         // meow-borrow-20261125 item5: token optimisation switches for the agent-host (unset = its safe defaults) /*meow:tokopt*/
-        tokenOpt: (() => { try { const c = vscode19.workspace.getConfiguration("opencode.chat.tokenOptimization"); const pick = (key) => { const value = c.get(key); return value === void 0 || value === null ? void 0 : value; }; return { readDedup: pick("readDedup"), changedFiles: pick("changedFiles"), staleDrop: pick("dropStaleOutputs"), staleDropMinTokens: pick("dropStaleMinTokens"), staleDropEveryTurns: pick("dropStaleEveryTurns"), digest: pick("digest"), digestMinChars: pick("digestMinChars") }; } catch { return void 0; } })(),        ...ocContextCheckpoint ? { contextCheckpoint: ocContextCheckpoint } : {},
+        tokenOpt: (() => { try { const c = vscode19.workspace.getConfiguration("opencode.chat.tokenOptimization"); const pick = (key) => { const value = c.get(key); return value === void 0 || value === null ? void 0 : value; }; return { readDedup: pick("readDedup"), changedFiles: pick("changedFiles"), staleDrop: pick("dropStaleOutputs"), staleDropMinTokens: pick("dropStaleMinTokens"), staleDropEveryTurns: pick("dropStaleEveryTurns"), digest: pick("digest"), digestMinChars: pick("digestMinChars") }; } catch { return void 0; } })(),        ...!ocDutyModelTurn && ocContextCheckpoint ? { contextCheckpoint: ocContextCheckpoint } : {},
         ...ocCompactOnly ? { compactOnly: true } : {},
         ...ocAgentsInstructions ? { agentsInstructions: ocAgentsInstructions } : {},
         allowedTools,
@@ -4114,6 +4125,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           return;
         }
         if (item.type === "context_learned") {
+          if (ocDutyModelTurn) return;
           const learned = dataRecord(item);
           const learnedModel = typeof learned.model === "string" && learned.model ? learned.model : effectiveModel;
           ocLearnedContextUpdate(context, effectiveRuntimeModel.baseUrl, learnedModel, learned);

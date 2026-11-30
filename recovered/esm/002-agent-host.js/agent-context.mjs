@@ -47,11 +47,16 @@ function shrinkPriorToolContextBlocks(messages, uptoIndex, headChars = 4e3, tail
 var CONTEXT_IMAGE_TOKENS = 1024;
 var CLEARED_TOOL_RESULT_PREFIX = "[Old tool result cleared to save context:";
 var CONTEXT_FALLBACK_WINDOW = 262144;
+// duty-no-compact-20261130: 值守模型（外部持久会话，通过 ocDutyPrompt 按前缀哈希增量续接对话）绝不触发自动或手动上下文压缩。
+function isDutyModelInput(input2) {
+  if (!input2 || typeof input2 !== "object") return false;
+  return input2.dutyModel === true || input2.providerKey === "oc-duty" || String(input2.modelId ?? "").startsWith("oc-duty:") || String(input2.model ?? "").startsWith("oc-duty:");
+}
 function contextCompactionSettings(input2) {
   const raw = input2.contextCompaction && typeof input2.contextCompaction === "object" ? input2.contextCompaction : {};
   const num = (value, fallback, min, max) => typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
   return {
-    auto: raw.auto !== false,
+    auto: isDutyModelInput(input2) ? false : raw.auto !== false,
     // OpenCode context-compaction-dsh: 未传时按 dsh 公式（见 compactTriggerTokens / keepRecentTokens）
     threshold: typeof raw.threshold === "number" && Number.isFinite(raw.threshold) ? num(raw.threshold, 0.8, 0.3, 0.98) : void 0,
     // OpenCode context-compaction-dsh PART B: 0 / 未设置 = dsh 16% 规则；>0 为固定 retain（无下限）
@@ -344,4 +349,4 @@ function offloadOldContextImages(messages, maxImages) {
 }
 
 export { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, DSH_SUMMARY_OPEN_TAG, DSH_SUMMARY_CLOSE_TAG, DSH_COMPACTION_INSTRUCTION, DSH_CHECKPOINT_PREAMBLE, dshFrameSummary, dshUnframeSummary, isCheckpointSummaryMessage, WORKSPACE_INSTRUCTIONS_OPEN, WORKSPACE_INSTRUCTIONS_PATH_RE, isPermanentPrefixMessage, permanentPrefixEnd, isSyntheticUserMessage };
-export { ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages };
+export { ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages };

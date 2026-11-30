@@ -1273,9 +1273,11 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           if(firstTok==='tools'){return {ok:true,slash:'tools'};}
           if(firstTok==='compact'){
             if(teamBusyAny(id))throw Error('当前正在回复，请先停止再执行 /compact。');
+            const isDutyMember=m=>m?.model?.vendor==='oc-duty'||String(m?.model?.id||'').includes('oc-duty:');
             const allM=teamAgents(id),memList=isGroupCh(channel)?allM.filter(m=>m.onBoard):allM;
-            const pickM=isGroupCh(channel)?memList.find(m=>m.enabled&&m.kind==='api'):memList.find(m=>'dm:'+m.id===channel);
+            const pickM=isGroupCh(channel)?(memList.find(m=>m.enabled&&m.kind==='api'&&!isDutyMember(m))||memList.find(m=>m.enabled&&m.kind==='api')):memList.find(m=>'dm:'+m.id===channel);
             if(!pickM){sysMsg(id,channel,'当前对话没有可压缩上下文的模型成员。');return {ok:true};}
+            if(isDutyMember(pickM)){sysMsg(id,channel,'当前成员使用的是值守模型（外部持久会话，自动按增量续接对话），无需也不会触发上下文压缩。');return {ok:true,slash:'compact'};}
             const cts=teamStart(id,channel);
             (async()=>{
               try{

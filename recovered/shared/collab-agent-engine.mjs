@@ -147,8 +147,13 @@ export function createCollabAgentEngine(deps) {
       const subagentBlock = options.subagentParams && typeof options.subagentParams === 'object'
         ? options.subagentParams
         : { subagents: false };
+      const isDutyModel = runtimeModel.dutyModel === true || runtimeModel.providerKey === 'oc-duty' || options.model?.vendor === 'oc-duty' || String(options.model?.id || '').includes('oc-duty:');
+      const effectiveCompaction = isDutyModel
+        ? { auto: false }
+        : (options.contextCompaction && typeof options.contextCompaction === 'object' ? options.contextCompaction : runtimeModel.contextCompaction);
       const result = await deps.runtime.runAgent({
         ...runtimeModel,
+        dutyModel: isDutyModel,
         prompt: options.prompt,
         ...(Array.isArray(options.images) && options.images.length ? { images: options.images } : {}),
         history: Array.isArray(options.history) ? options.history : [],
@@ -163,8 +168,8 @@ export function createCollabAgentEngine(deps) {
         systemRules: options.systemRules || '',
         modeInstructions: typeof options.modeInstructions === 'string' && options.modeInstructions ? options.modeInstructions : COLLAB_MODE_INSTRUCTIONS,
         ...(agentsInstructions ? { agentsInstructions } : {}),
-        ...(options.contextCompaction && typeof options.contextCompaction === 'object' ? { contextCompaction: options.contextCompaction } : {}),
-        ...(options.contextCheckpoint && typeof options.contextCheckpoint === 'object' ? { contextCheckpoint: options.contextCheckpoint } : {}),
+        ...(effectiveCompaction && typeof effectiveCompaction === 'object' ? { contextCompaction: effectiveCompaction } : {}),
+        ...(!isDutyModel && options.contextCheckpoint && typeof options.contextCheckpoint === 'object' ? { contextCheckpoint: options.contextCheckpoint } : {}),
         ...(options.compactOnly === true ? { compactOnly: true } : {}),
         ...(options.tokenOpt && typeof options.tokenOpt === 'object' ? { tokenOpt: options.tokenOpt } : {}),
         ...(typeof options.deferTools === 'boolean' ? { deferTools: options.deferTools } : {}),

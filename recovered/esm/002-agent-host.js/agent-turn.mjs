@@ -1,7 +1,7 @@
 // split-0029-step08: 从 runOpenAICompatibleAgent 拆出的「本轮开局」：在调用方给的空 messages 数组里放入系统提示、
 // 按上下文设置选取或驱逐历史（含已保存的压缩检查点恢复），最后放入当前用户消息；以及用户插话时的让出结果。
 // 压缩状态写入 env.cs（与 agent-compaction 共享同一对象）；module-0029 的本地常量与函数经 deps 传入，避免循环依赖。
-import { estimatedTokens, contextMessagesTokens, contextMessageTokens, contextHistoryItemTokens, contextTextOf, isContextImagePart, WORKSPACE_INSTRUCTIONS_OPEN } from "./agent-context.mjs";
+import { estimatedTokens, contextMessagesTokens, contextMessageTokens, contextHistoryItemTokens, contextTextOf, isContextImagePart, isDutyModelInput, WORKSPACE_INSTRUCTIONS_OPEN } from "./agent-context.mjs";
 
 // dsh-context-align item1: 按存下来的真实消息重放以往轮次（dsh 完整重放结构化消息）。
 // 只保留提供商接受的字段；推理内容只在当前也是 DeepSeek thinking 时保留，Anthropic thinking 只在同一模型时保留；
@@ -172,7 +172,8 @@ function buildFreshTurnMessages(messages, env, deps) {
   const currentUserMessage = { role: "user", content: userMessageContent(input2.compactOnly ? "(manual context compaction)" : promptText, input2.compactOnly ? void 0 : input2.images) };
   cs.turnUserMessage = currentUserMessage;
   cs.fullHistoryForContext = fullHistory;
-  if (contextSettings.auto) {
+  const isDuty = isDutyModelInput(input2);
+  if (!isDuty && contextSettings.auto) {
     const saved = input2.contextCheckpoint;
     let startIndex = 0;
     if (saved && typeof saved.summary === "string" && saved.summary.trim() && Number.isInteger(saved.covered) && saved.covered > 0 && saved.covered <= fullHistory.length && saved.hash === contextHistoryHash(fullHistory.slice(0, saved.covered))) {
@@ -227,11 +228,12 @@ function buildFreshTurnMessages(messages, env, deps) {
     attachRuntimeContext(messages, currentUserMessage, env);
     messages.push(currentUserMessage);
   } else {
-  const history = deepSeek ? selectHistoryWithinTokenBudget(
+  // duty-no-compact-20261130: 值守模型保持完整历史前缀不被截断或注入摘要，确保 ocDutyPrompt 的 prefixOk 增量会话哈希始终连续命中。
+  const history = isDuty ? fullHistory : deepSeek ? selectHistoryWithinTokenBudget(
     fullHistory,
     Math.max(0, contextWindow - maxOutputTokens - estimatedTokens({ messages, tools, currentUserMessage }) - 4096)
   ) : fullHistory.slice(-MAX_GENERIC_HISTORY_ITEMS);
-  if (fullHistory.length > history.length && messages[0]?.role === "system") {
+  if (!isDuty && fullHistory.length > history.length && messages[0]?.role === "system") {
     const digestBlock = summarizeEvictedHistory(fullHistory.slice(0, fullHistory.length - history.length), availableToolNames);
     // dsh-context-align item4: 摘要不再拼进系统提示（保持系统前缀不变），作为用户消息放在常驻前缀之后
     if (digestBlock) messages.push({ role: "user", content: digestBlock });
