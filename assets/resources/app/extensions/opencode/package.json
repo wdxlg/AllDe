@@ -83,7 +83,8 @@
     "onCommand:opencode.workflows.open",
     "onCommand:opencode.manageThemes",
     "onCommand:opencode.selectDataStoragePath",
-    "onCommand:opencode.openDataStorageFolder"
+    "onCommand:opencode.openDataStorageFolder",
+    "onCommand:opencode.syncExternalRuntime"
   ],
   "contributes": {
     "icons": {
@@ -437,6 +438,10 @@
       {
         "command": "opencode.openDataStorageFolder",
         "title": "OpenCode: 打开当前数据存储目录"
+      },
+      {
+        "command": "opencode.syncExternalRuntime",
+        "title": "OpenCode: 同步最新构建到当前运行目录并无缝重启"
       }
     ],
     "menus": {

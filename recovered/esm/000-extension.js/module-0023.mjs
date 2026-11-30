@@ -661,26 +661,36 @@ async function activate(context) {
         return;
       }
       const targetDir = pathSync.dirname(process.execPath);
+      const osSync = require("node:os");
+      const srcOpenCodeExe = pathSync.join(wsFolder, "opencode", "OpenCode.exe");
+      const sysNodeExe = "C:\\Program Files\\nodejs\\node.exe";
+      const extRunner = fsSync.existsSync(sysNodeExe) ? sysNodeExe : (fsSync.existsSync(srcOpenCodeExe) ? srcOpenCodeExe : process.execPath);
+      const extEnv = /OpenCode\.exe$/i.test(extRunner) ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : { ...process.env };
       let info;
       try {
-        const out = cpSync.execFileSync(process.execPath, [scriptPath, "--dry-run", "--json", "--target", targetDir], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, encoding: "utf8", windowsHide: true });
+        const out = cpSync.execFileSync(extRunner, [scriptPath, "--dry-run", "--json", "--target", targetDir], { cwd: osSync.tmpdir(), env: extEnv, encoding: "utf8", windowsHide: true });
         info = JSON.parse(out.trim());
       } catch (err) {
         void vscode22.window.showErrorMessage("增量同步预检失败：" + (err?.message || String(err)));
         return;
       }
-      if (!info.changedFiles) {
+      if (!info.changedFiles && !info.removedFiles) {
         void vscode22.window.showInformationMessage(`当前运行目录（${targetDir}）已是最新版本，无需更新。`);
         return;
       }
       const pick = await vscode22.window.showInformationMessage(
-        `检测到新构建有 ${info.changedFiles} 个文件更新（约 ${(info.copyBytes / 1024 / 1024).toFixed(1)} MB）。是否安全保存对话后增量同步至 ${targetDir} 并自动重启？`,
+        `检测到新构建有 ${info.changedFiles} 个新增/更新文件、${info.removedFiles || 0} 个废弃清理项（共 ${(info.copyBytes / 1024 / 1024).toFixed(1)} MB）。是否先保存对话状态，再原子备份并无损同步至 ${targetDir} 后自动重启？`,
         { modal: true },
         "立即增量同步并重启"
       );
       if (pick !== "立即增量同步并重启") return;
-      const child = cpSync.spawn(process.execPath, [scriptPath, "--relaunch", "--target", targetDir], {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      try { globalThis.__ocFlushCanvasConsoleSync?.(); } catch {}
+      try { globalThis.__ocFlushLearnedContext?.(); } catch {}
+      const tmpWorker = pathSync.join(osSync.tmpdir(), `opencode-sync-worker-${Date.now()}.cjs`);
+      fsSync.copyFileSync(scriptPath, tmpWorker);
+      const child = cpSync.spawn(extRunner, [tmpWorker, "--worker", "--source", pathSync.join(wsFolder, "opencode"), "--target", targetDir, "--relaunch"], {
+        cwd: osSync.tmpdir(),
+        env: extEnv,
         detached: true,
         stdio: "ignore",
         windowsHide: true
