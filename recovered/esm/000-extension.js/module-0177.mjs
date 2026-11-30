@@ -971,6 +971,11 @@ function pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, workspac
   const toolCallId = rawCallId;
   const toolName = typeof data.name === "string" && data.name ? data.name : void 0;
   if (!toolCallId || !toolName) return;
+  // The chat transcript already renders one consolidated “N Files Changed” card. Hide the redundant workspace_changes tool card, but keep failures visible.
+  if (toolName === "workspace_changes" && (item.type !== "tool_result" || !(data.isError ?? data.is_error))) {
+    if (item.type === "tool_result") toolInputs.delete(toolCallId);
+    return;
+  }
   const rawProgArgs = data.arguments && typeof data.arguments === "object" ? data.arguments : data.raw_input && typeof data.raw_input === "object" ? data.raw_input : null;
   const presentationToolCallId = (toolName === "report_progress" || toolName === "progress_widget")
     ? `opencode-card:progress:${String(rawProgArgs?.id || rawProgArgs?.todo_id || "main")}`

@@ -4842,11 +4842,13 @@ var ChatListItemRenderer = class extends Disposable {
         : "我补充提交了刚才反问的选项回答，请按以下选择继续处理：";
       const followUpPrompt = `${prefix}\n${lines.join("\n")}`;
       const targetWidget = ownWidget ?? allWidgets[0] ?? this.chatWidgetService.getWidgetBySessionResource(context2.element.sessionResource);
+      const sessionModel = this.chatService.getSession(context2.element.sessionResource);
+      const queueMode = sessionModel?.requestInProgress?.get?.() ? "steering" : void 0;
       try {
         if (targetWidget && typeof targetWidget.acceptInput === "function") {
-          await targetWidget.acceptInput(followUpPrompt, { preserveInput: true, storeToHistory: false });
+          await targetWidget.acceptInput(followUpPrompt, { preserveInput: true, storeToHistory: false, queue: queueMode });
         } else {
-          await this.chatService.sendRequest(context2.element.sessionResource, followUpPrompt);
+          await this.chatService.sendRequest(context2.element.sessionResource, followUpPrompt, queueMode ? { queue: queueMode } : void 0);
         }
       } catch (err) {
         this.logService.error("ChatListItemRenderer#renderQuestionCarousel: failed to send updated answers to AI", err);
@@ -4857,6 +4859,7 @@ var ChatListItemRenderer = class extends Disposable {
       const wasAlreadyUsed = carousel.isUsed === true || submitMeta?.reopened === true;
       const responseAlreadyComplete = isResponseVM(context2.element) && context2.element.isComplete;
       const answersRecord = answers ? Object.fromEntries(answers) : void 0;
+      const answerChanged = !wasAlreadyUsed || JSON.stringify(canonical(carousel.data ?? {})) !== JSON.stringify(canonical(answersRecord ?? {}));
       carousel.data = answersRecord ?? {};
       carousel.isUsed = true;
       if (!wasAlreadyUsed) {
@@ -4872,7 +4875,7 @@ var ChatListItemRenderer = class extends Disposable {
       this.removeCarouselFromTracking(context2, part2);
       clearAllSessionCarousels(void 0, carouselKey);
       notifyAnswerStateChanged();
-      if (wasAlreadyUsed || responseAlreadyComplete) {
+      if ((wasAlreadyUsed || responseAlreadyComplete) && answerChanged) {
         await deliverUpdatedAnswersToAi(answers, part2, wasAlreadyUsed);
       }
     };
