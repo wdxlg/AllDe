@@ -10,6 +10,7 @@
 //   state.json    这里写：球的位置、面板大小
 //   status.json   这里写：球 / 面板是否显示、快捷键是否注册成功，扩展据此更新状态栏按钮、提示
 // OPENCODE_NO_FLOATBALL=1 关闭整个功能。
+import { OC_PELICAN_PROMPT } from "./oc-builtin-pelican.mjs";
 import ocfbElectron from "electron";
 import * as ocfbFs from "fs";
 import * as ocfbPath from "path";
@@ -178,7 +179,7 @@ function renderPrompts(items){
   for(const it of arr){
     const one=String(it.text||"").replace(/\\s+/g," ").trim();
     const label=it.title?(it.title+" · "+one):one;
-    const builtin=!!(it.builtin||it.id==="default-math");
+    const builtin=!!(it.builtin||it.id==="default-math"||it.id==="default-pelican");
     const d=document.createElement("div");
     d.className=builtin?"i pi builtin":"i pi";
     d.dataset.pid=it.id;
@@ -402,35 +403,38 @@ function ocfbStart() {
   let ballStageCb = null, ballStageTimer = 0, openStageCb = null, openStageTimer = 0;
   const loadPrompts = () => {
     const raw = readJson(F.prompts);
-    const defaultItem = { id: "default-math", title: "数学家", text: OCFB_DEFAULT_MATH_PROMPT, builtin: true };
+    const defaults = [
+      { id: "default-math", title: "数学家", text: OCFB_DEFAULT_MATH_PROMPT, builtin: true },
+      { id: "default-pelican", title: "鹈鹕", text: OC_PELICAN_PROMPT, builtin: true }
+    ];
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) {
-      const init = { version: 1, seededMath: true, items: [defaultItem] };
-      writeJson(F.prompts, init);
-      return init.items;
+      writeJson(F.prompts, { version: 1, seededMath: true, items: defaults });
+      return defaults;
     }
-    let seenMath = false;
+    const seen = new Set();
     let dirty = !raw.seededMath;
     const items = [];
     raw.items.forEach((x, idx) => {
-      if (!x || typeof x !== "object" || typeof x.text !== "string" || !x.text.trim()) return;
-      if (x.id === "default-math") {
-        if (!seenMath) {
-          seenMath = true;
-          if (!x.builtin || x.title !== "数学家" || x.text !== OCFB_DEFAULT_MATH_PROMPT) dirty = true;
-          items.push({ ...defaultItem });
-        } else {
-          dirty = true;
-        }
+      if (!x || typeof x !== "object") return;
+      const builtin = defaults.find(d => d.id === x.id);
+      if (builtin) {
+        if (seen.has(x.id)) { dirty = true; return; }
+        seen.add(x.id);
+        if (!x.builtin || x.title !== builtin.title || x.text !== builtin.text) dirty = true;
+        items.push(builtin);
         return;
       }
+      if (typeof x.text !== "string" || !x.text.trim()) return;
       items.push({
         id: String(x.id || "p_" + idx),
         title: typeof x.title === "string" ? x.title.trim().slice(0, 60) : "",
         text: x.text
       });
     });
-    if (!seenMath) {
-      items.unshift({ ...defaultItem });
+    for (const builtin of defaults) {
+      if (seen.has(builtin.id)) continue;
+      const at = builtin.id === "default-math" ? 0 : items.findIndex(x => x.id === "default-math") + 1;
+      items.splice(at, 0, builtin);
       dirty = true;
     }
     if (dirty) {
@@ -821,7 +825,7 @@ function ocfbStart() {
   });
   handle("ocfb:menu-delete-prompt", (id) => {
     const pid = String(id || "");
-    if (pid === "default-math") return { ok: false, builtin: true };
+    if (pid === "default-math" || pid === "default-pelican") return { ok: false, builtin: true };
     const target = savedPrompts.find((p) => p.id === pid);
     if (!target || target.builtin) return { ok: false, builtin: true };
     const before = savedPrompts.length;

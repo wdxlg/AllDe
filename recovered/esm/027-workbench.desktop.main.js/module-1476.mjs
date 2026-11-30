@@ -4204,15 +4204,26 @@ var OC_PAGE_DOCK = /* @__PURE__ */ new Map();
 function ocPageDockClose(viewId) {
   const entry = OC_PAGE_DOCK.get(viewId);
   if (!entry) return;
-  OC_PAGE_DOCK.delete(viewId);
   const guide = OC_PAGE_DOCK_GUIDE;
+  if (guide) {
+    const vds = guide.viewDescriptorService;
+    const hosted = ocAe10Rec(viewId, vds) ?? OC_AE9_EDGES.get(entry.containerId);
+    const owner = hosted && vds.getViewContainerById(hosted.containerId);
+    // A grid cell can hold several records, and a record can hold several views.
+    // Release this record only if this page is its last view; undock removes an empty grid cell.
+    if (hosted && (!owner || !vds.getViewContainerModel(owner).allViewDescriptors.some(v => v.id !== viewId))) {
+      ocAe9Undock(guide, hosted.containerId);
+      OC_DOCK_HOMES.delete(hosted.containerId);
+    }
+  }
+  OC_PAGE_DOCK.delete(viewId);
   try { entry.input?.webview?.release?.(entry.owner); } catch {}
   try {
     const containers = Registry.as(Extensions13.ViewContainersRegistry);
     const container = containers.get(entry.containerId);
     const descriptor = guide?.viewDescriptorService?.getViewDescriptorById(viewId);
     if (descriptor && container) Registry.as(Extensions13.ViewsRegistry).deregisterViews([descriptor], container);
-    if (container) containers.deregisterViewContainer(container);
+    if (container && !guide?.viewDescriptorService?.getViewContainerModel(container)?.allViewDescriptors.length) containers.deregisterViewContainer(container);
   } catch (error) {
     guide?.logService?.warn?.("[OpenCode] page dock close failed", error);
   }
@@ -5353,6 +5364,7 @@ function ocDomUndock(guide, viewId, restoreHome) {
   }
 }
 async function ocDomDock(guide, info, place) {
+  const previousParts = place.edge ? ocAe9PrevState(guide) : undefined;
   const viewId = ocDomDockViewId(info.id);
   const containerId = `opencode.domDockC.${info.id}`;
   if (OC_DOM_DOCK.has(viewId)) ocDomUndock(guide, viewId, false);
@@ -5411,8 +5423,8 @@ async function ocDomDock(guide, info, place) {
     guide.openViewAsPage(viewId, "view", place.group);
     return;
   }
-  await guide.viewsService.openView(viewId, true);
-  if (place.edge) await ocAe9EdgeDrop(guide, place.edge, "composite", containerId);
+  if (place.edge) await ocAe9EdgeDrop(guide, place.edge, "composite", containerId, undefined, previousParts);
+  else await guide.viewsService.openView(viewId, true);
 }
 // OpenCode bridge-switch-step09: Chat/Bridge 切换做成视图自己的标题按钮，不管 Chat 停在哪里都是同一个按钮
 false && MenuRegistry.appendMenuItem(MenuId.CommandCenter, { command: { id: "opencode.bridge.openSession", title: "\u5207\u6362\u5230 Bridge", icon: { id: "radio-tower" } }, when: ContextKeyExpr.not("opencodeBridgeMode"), group: "navigation", order: -1000 });
@@ -6651,7 +6663,7 @@ function ocAe9PrevState(guide) {
     let vc, vis = false;
     try {
       vc = guide.viewsService.getVisibleViewContainer?.(loc)?.id;
-      vis = guide.layoutService.isVisible?.(OC_PART_IDS[loc]) !== false;
+      vis = guide.layoutService.isVisible?.(OC_PART_IDS[loc]) !== false && !!guide.partElement(loc);
     } catch {
     }
     st[loc] = { vc, vis };
@@ -6659,7 +6671,7 @@ function ocAe9PrevState(guide) {
   return st;
 }
 // 被搬走的视图组若正显示在原区域：原区域切回原来显示的视图组；没有别的就收起那块区域
-function ocAe9RestoreParts(guide, prev, containerId) {
+function ocAe9RestoreParts(guide, prev, containerId, stagingLoc) {
   const vds = guide.viewDescriptorService, vs = guide.viewsService, ls = guide.layoutService;
   const paged = globalThis.__ocPagedContainers ?? /* @__PURE__ */ new Set();
   for (const loc of [0, 1, 2]) {
@@ -6678,8 +6690,9 @@ function ocAe9RestoreParts(guide, prev, containerId) {
         if (!back) back = vds.getViewContainersByLocation(loc).find((c) => c.id !== containerId && !paged.has(c.id) && vds.getViewContainerModel(c).visibleViewDescriptors.length > 0)?.id;
         if (back) vs.openViewContainer(back, false)?.catch?.(() => void 0);
         else if (vis) ls.setPartHidden(true, partId);
-      } else if (vis && (!cur || cur === containerId)) {
-        // 这块区域原来是收起的，只是被这次搬动临时打开：收回去
+      } else if (p.vis === false && vis && (loc === stagingLoc || !cur || cur === containerId)) {
+        // Paging can select a fallback composite before the borrowed view is detached. Its ID
+        // doesn't make the temporary reveal intentional. Only force the staging part in this transaction.
         ls.setPartHidden(true, partId);
       }
     } catch {
@@ -7102,7 +7115,7 @@ function ocAe9Undock(guide, containerId, opts) {
   ocSetContainerPaged(containerId, false, guide.viewsService);
   if (others) {
     try {
-      ocDockHostActivate(guide, cell, others[others.length - 1]);
+      ocDockHostActivate(guide, cell, cell.active ?? others[others.length - 1]);
     } catch {
     }
   }
@@ -7518,7 +7531,7 @@ async function ocDockTake(guide, cid, prev) {
   const borrow = await ocAe10Grab(guide, cid);
   if (!borrow) return void 0;
   ocSetContainerPaged(cid, true, guide.viewsService);
-  ocAe9RestoreParts(guide, prev, cid);
+  ocAe9RestoreParts(guide, prev, cid, borrow.loc);
   const pcs = guide.viewsService.paneCompositeService;
   for (let i = 0; i < 30 && pcs.getActivePaneComposite(borrow.loc)?.getId?.() === cid; i++) await new Promise((r) => setTimeout(r, 50));
   if (pcs.getActivePaneComposite(borrow.loc)?.getId?.() === cid) {
@@ -7641,8 +7654,7 @@ function ocDockReturnHome(guide, cid) {
   }
   guide.viewsService.openViewContainer(cid, true)?.catch?.(() => void 0);
 }
-async function ocAe9EdgeDrop(guide, target, kind, id, d) {
-  const prev = ocAe9PrevState(guide);
+async function ocAe9EdgeDrop(guide, target, kind, id, d, prev = ocAe9PrevState(guide)) {
   const sideW0 = ocAe9SideWidths(guide.layoutService);
   if (kind === "editor") {
     if (!d) return;
@@ -7666,6 +7678,9 @@ async function ocAe9EdgeDrop(guide, target, kind, id, d) {
   }
   const ok = ocAe9Dock(guide, cid, target.side, target.size, borrow, sideW0, target.into, target.index, target.anchorView, target.anchorAfter);
   if (!ok) guide.viewsService.openViewContainer(cid, true)?.catch?.(() => void 0);
+  else if (prev[borrow.loc]?.vis === false && guide.layoutService.isVisible(OC_PART_IDS[borrow.loc])) {
+    guide.layoutService.setPartHidden(true, OC_PART_IDS[borrow.loc]);
+  }
   setTimeout(() => {
     try {
       ocAe9RestoreParts(guide, prev, cid);

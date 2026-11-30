@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/promptTimeline/promptTimelineCard.ts
+import { ocMountPelicanPreview, ocPelicanKey } from "./oc-pelican-preview.mjs";
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { Emitter } from "./module-0017.mjs";
 import { $, EventType, addDisposableListener, append, clearNode } from "./module-0075.mjs";
@@ -47,8 +48,20 @@ var PromptTimelineCard = class extends Disposable {
     }
     this._activeTickId = tick.requestId;
     this._lastAnchorY = anchorCenterY;
+    const previewKey = ocPelicanKey(tick);
+    if (previewKey && previewKey === this._pelicanKey && !this._element.classList.contains("hidden")) {
+      this._placeAt(anchorCenterY);
+      return;
+    }
+    this._pelicanKey = previewKey;
     this._contentDisposables.clear();
     clearNode(this._element);
+    if (tick.ocPelican) {
+      this._element.classList.remove("oc-math-card");
+      this._contentDisposables.add(ocMountPelicanPreview(this._element, tick));
+      this._placeAt(anchorCenterY);
+      return;
+    }
     if (tick.ocMath) {
       const replyText = String(tick.ocMathReply ?? "").trim();
       if (!replyText) {
@@ -58,10 +71,7 @@ var PromptTimelineCard = class extends Disposable {
       this._element.classList.add("oc-math-card");
       const mathHead = append(this._element, $(".prompt-timeline-card-head"));
       append(mathHead, $(".prompt-timeline-card-text")).textContent = replyText;
-      this._element.classList.remove("hidden");
-      const mathTop = anchorCenterY - this._element.offsetHeight / 2;
-      const clampedMathTop = Math.max(4, Math.min(mathTop, this._container.clientHeight - this._element.offsetHeight - 4));
-      this._element.style.top = `${clampedMathTop}px`;
+      this._placeAt(anchorCenterY);
       return;
     }
     this._element.classList.remove("oc-math-card");
@@ -101,6 +111,9 @@ var PromptTimelineCard = class extends Disposable {
         }));
       }
     }
+    this._placeAt(anchorCenterY);
+  }
+  _placeAt(anchorCenterY) {
     this._element.classList.remove("hidden");
     const top2 = anchorCenterY - this._element.offsetHeight / 2;
     const clampedTop = Math.max(4, Math.min(top2, this._container.clientHeight - this._element.offsetHeight - 4));

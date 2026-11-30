@@ -1,6 +1,9 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/promptTimeline/promptTimelineModel.ts
+import { OC_PELICAN_PROMPT } from "./oc-builtin-pelican.mjs";
+import { ocChoosePelicanUri, ocReadPelicanDrawing } from "./oc-pelican-preview.mjs";
+import { ocCollectTurnArtifacts } from "./module-2259.mjs";
 import { isRequestVM, isResponseVM } from "./module-0978.mjs";
 import { Disposable, MutableDisposable } from "./module-0012.mjs";
 import { observableValue } from "./module-0048.mjs";
@@ -173,7 +176,7 @@ function ocExtractMathFieldToken(replyText) {
 }
 
 function promptsEqual(a, b) {
-  return a.length === b.length && a.every((p, i2) => p.requestId === b[i2].requestId && p.text === b[i2].text && p.timestamp === b[i2].timestamp && p.ocMath === b[i2].ocMath && p.ocMathReply === b[i2].ocMathReply);
+  return a.length === b.length && a.every((p, i2) => p.requestId === b[i2].requestId && p.text === b[i2].text && p.timestamp === b[i2].timestamp && p.ocMath === b[i2].ocMath && p.ocMathReply === b[i2].ocMathReply && p.ocPelican === b[i2].ocPelican && p.ocPelicanUri === b[i2].ocPelicanUri);
 }
 
 var PromptTimelineModel = class extends Disposable {
@@ -206,6 +209,7 @@ var PromptTimelineModel = class extends Disposable {
         timestamp: bucket.prompt.timestamp,
         count: bucket.count,
         ariaLabel: bucket.prompt.ocMath ? (bucket.prompt.ocMathReply || bucket.prompt.text) : bucket.count === 1 ? localize(11588, null, bucket.prompt.text) : localize(11589, null, bucket.count, bucket.prompt.text),
+        ...this._pelicanTick(bucket.prompt),
         ...(bucket.prompt.ocMath ? { ocMath: bucket.prompt.ocMath, ocMathReply: bucket.prompt.ocMathReply ?? "" } : {})
       }));
     });
@@ -232,6 +236,7 @@ var PromptTimelineModel = class extends Disposable {
           timestamp: prompt.timestamp,
           count: 1,
           ariaLabel: prompt.ocMath ? (prompt.ocMathReply || prompt.text) : localize(11588, null, prompt.text),
+          ...this._pelicanTick(prompt),
           ...(prompt.ocMath ? { ocMath: prompt.ocMath, ocMathReply: prompt.ocMathReply ?? "" } : {})
         };
         const stat = this._statForRequests(base.allRequestIds, reader);
@@ -416,6 +421,17 @@ var PromptTimelineModel = class extends Disposable {
     this._viewModelListener.value = this.widget.viewModel?.onDidChange(() => this._recompute());
     this._recompute();
   }
+  _pelicanTick(prompt) {
+    if (!prompt.ocPelican) return {};
+    return {
+      ocPelican: true, ocPelicanUri: prompt.ocPelicanUri,
+      loadPelicanPreview: () => {
+        const uri = prompt.ocPelicanUri ? URI.parse(prompt.ocPelicanUri) : ocChoosePelicanUri(
+          this.getRequestFiles({ allRequestIds: [prompt.requestId] }).map(f => f.modifiedURI));
+        return ocReadPelicanDrawing(this.fileService, uri);
+      }
+    };
+  }
   _recompute() {
     const prompts = [];
     const items = this.widget.viewModel?.getItems() ?? [];
@@ -426,7 +442,8 @@ var PromptTimelineModel = class extends Disposable {
       if (!isPromptTimelineRequest(item)) {
         continue;
       }
-      if (ocIsExactMathPrompt(item)) {
+      const isPelican = (typeof item.messageText === "string" ? item.messageText : getChatRequestText(item)) === OC_PELICAN_PROMPT;
+      if (isPelican || ocIsExactMathPrompt(item)) {
         let respObj;
         for (let j = idx + 1; j < items.length; j++) {
           const next = items[j];
@@ -440,6 +457,12 @@ var PromptTimelineModel = class extends Disposable {
         }
         if (!respObj) {
           respObj = item._model?.response ?? item.model?.response;
+        }
+        if (isPelican) {
+          // Only artifacts from this response. Never use the previous/next prompt or scan the workspace.
+          const uri = respObj && ocChoosePelicanUri(ocCollectTurnArtifacts(respObj).map(a => a.uri));
+          prompts.push({ requestId: item.id, text: "鹈鹕", timestamp: item.timestamp, ocPelican: true, ocPelicanUri: uri?.toString() });
+          continue; // deliberately neither consumes nor updates the previous math result
         }
         const { text: replyText, isComplete, isCanceled } = ocExtractMathTurnReply(respObj);
         let ocMath = "blue";

@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/promptTimeline/promptTimelineGutterRail.ts
+import { ocMountPelicanPreview, ocPelicanKey, ocPelicanStyle } from "./oc-pelican-preview.mjs";
 import { Disposable, DisposableStore, toDisposable } from "./module-0012.mjs";
 import { Emitter } from "./module-0017.mjs";
 import { $, EventType, addDisposableListener, append, clearNode, getWindow } from "./module-0075.mjs";
@@ -43,6 +44,7 @@ var gutterIdSeq = 0;
 var PromptTimelineGutterRail = class extends Disposable {
   constructor() {
     super();
+    this._pelicanView = this._register(new DisposableStore());
     this._rowDisposables = this._register(new DisposableStore());
     /** Held separately from {@link _rowDisposables}: the dots are re-rendered on resize, without the rows. */
     this._dotDisposables = this._register(new DisposableStore());
@@ -157,6 +159,7 @@ var PromptTimelineGutterRail = class extends Disposable {
    * the rail first would fight it.
    */
   _close(restoreFocus = true) {
+    this._showPelicanRow(undefined);
     this._open = false;
     this._updateRevealed();
     if (restoreFocus) {
@@ -165,6 +168,12 @@ var PromptTimelineGutterRail = class extends Disposable {
   }
   _focusActiveRow() {
     this._focusCell(this._focusRow, this._focusColumn);
+  }
+  _showPelicanRow(entry) {
+    const key = ocPelicanKey(entry?.tick);
+    if (key === this._pelicanRowKey && this._pelicanRow === entry) return;
+    this._pelicanView.clear(); this._pelicanRowKey = key; this._pelicanRow = entry;
+    if (key) this._pelicanView.add(ocMountPelicanPreview(entry.container, entry.tick));
   }
   setFilesProvider(_provider) {
   }
@@ -230,6 +239,7 @@ var PromptTimelineGutterRail = class extends Disposable {
    * with two buttons read as one.
    */
   _setPreview(index2, source = "dot") {
+    this._showPelicanRow(this._rows[index2]);
     const band = source === "dot" ? index2 : -1;
     if (this._previewIndex === index2 && this._previewBand === band) {
       return;
@@ -253,6 +263,7 @@ var PromptTimelineGutterRail = class extends Disposable {
     const previewDot = this._findNearestDotIndex(this._previewIndex);
     for (let i2 = 0; i2 < this._dots.length; i2++) {
       const rowTick = this._rows[this._dotTicks[i2]]?.tick;
+      this._dots[i2].classList.toggle("oc-pelican-blue", !!rowTick?.ocPelican);
       this._dots[i2].classList.toggle("active", i2 === activeDot);
       this._dots[i2].classList.toggle("preview", i2 === previewDot);
       this._dots[i2].classList.toggle("oc-math-blue", rowTick?.ocMath === "blue");
@@ -314,6 +325,7 @@ var PromptTimelineGutterRail = class extends Disposable {
       this._updateActiveClasses();
       return;
     }
+    this._showPelicanRow(undefined);
     this._rowDisposables.clear();
     this._rows.length = 0;
     this._previewIndex = -1;
@@ -359,6 +371,9 @@ var PromptTimelineGutterRail = class extends Disposable {
   _renderRow(entry, tick) {
     entry.tick = tick;
     entry.jump.setAttribute("aria-label", tick.ariaLabel);
+    if (tick.ocPelican) ocPelicanStyle(entry.container.ownerDocument);
+    entry.container.classList.toggle("oc-pelican-blue", !!tick.ocPelican);
+    if (this._pelicanRow === entry) this._showPelicanRow(entry);
     const displayLabel = tick.ocMath ? (tick.ocMathReply || "") : tick.text;
     entry.label.textContent = displayLabel;
     entry.label.title = displayLabel;

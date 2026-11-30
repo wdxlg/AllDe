@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/promptTimeline/promptTimelineRulerRail.ts
+import { ocPelicanStyle } from "./oc-pelican-preview.mjs";
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
 import { Emitter } from "./module-0017.mjs";
 import { $, EventType, addDisposableListener, append, clearNode, getWindow, scheduleAtNextAnimationFrame } from "./module-0075.mjs";
@@ -226,10 +227,12 @@ var PromptTimelineRulerRail = class extends Disposable {
     entry.button.setAttribute("aria-label", tick.ariaLabel);
     clearNode(entry.bar);
     const ocMath = tick.ocMath;
+    if (tick.ocPelican) ocPelicanStyle(entry.bar.ownerDocument);
+    entry.bar.classList.toggle("oc-pelican-blue", !!tick.ocPelican);
     entry.button.classList.toggle("oc-math-mark", !!ocMath);
     entry.bar.classList.toggle("oc-math-blue", ocMath === "blue");
     entry.bar.classList.toggle("oc-math-orange", ocMath === "orange");
-    if (ocMath) {
+    if (ocMath || tick.ocPelican) {
       entry.bar.classList.remove("edited");
       this._card.refreshIfShowing?.(tick);
       return;

@@ -354376,6 +354376,14 @@
     {
       "file": "provider-catalog.mjs",
       "modulePath": "maintained/shared/provider-catalog.mjs"
+    },
+    {
+      "file": "oc-builtin-pelican.mjs",
+      "modulePath": "maintained/shared/oc-builtin-pelican.mjs"
+    },
+    {
+      "file": "oc-pelican-preview.mjs",
+      "modulePath": "maintained/shared/oc-pelican-preview.mjs"
     }
   ],
   "publicExports": [

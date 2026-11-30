@@ -23627,6 +23627,10 @@
     {
       "file": "opencode-floatball.mjs",
       "modulePath": "maintained/opencode/opencode-floatball.mjs"
+    },
+    {
+      "file": "oc-builtin-pelican.mjs",
+      "modulePath": "maintained/shared/oc-builtin-pelican.mjs"
     }
   ],
   "publicExports": [],
