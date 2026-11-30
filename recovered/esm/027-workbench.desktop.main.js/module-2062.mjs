@@ -631,9 +631,8 @@ var ChatEditingSessionSubmitAction = class _ChatEditingSessionSubmitAction exten
     );
     const menuCondition = ChatContextKeys.chatModeKind.notEqualsTo("ask" /* Ask */);
     const precondition2 = ContextKeyExpr.and(
-      ContextKeyExpr.or(ChatContextKeys.inputHasSendableContent, ChatContextKeys.inputHasBranch),
-      notInProgressOrEditing,
-      ChatContextKeys.chatSessionOptionsValid
+      ContextKeyExpr.or(ChatContextKeys.inputHasText, ChatContextKeys.inputHasSendableContent, ChatContextKeys.inputHasBranch),
+      notInProgressOrEditing
     );
     super({
       id: _ChatEditingSessionSubmitAction.ID,

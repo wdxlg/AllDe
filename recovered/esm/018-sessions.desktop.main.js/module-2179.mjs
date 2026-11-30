@@ -2535,57 +2535,55 @@ var ChatInputPart = class extends Disposable {
     options3.overflowWidgetsDomNode?.classList.add("hideSuggestTextIcons");
     this._inputEditorElement.classList.add("hideSuggestTextIcons");
     this._register(this._inputEditor.onKeyDown((e4) => {
-      if (e4.keyCode === 3 /* Enter */ && !hasModifierKeys(e4)) {
+      const isPlainEnterPress = (e4.keyCode === 3 /* Enter */ || e4.keyCode === 94 /* NumpadEnter */ || e4.browserEvent?.key === "Enter") && !hasModifierKeys(e4);
+      if (isPlainEnterPress) {
         if (e4.browserEvent?.isComposing || e4.browserEvent?.keyCode === 229) {
           return;
         }
-        let isPlainEnter = false;
+        let isPlainEnterBound = true;
         const submitBindings = this.keybindingService.lookupKeybindings(ChatSubmitAction.ID);
-        if (submitBindings.length === 0) {
-          isPlainEnter = true;
-        } else {
-          for (const keybinding of submitBindings) {
-            const chords = keybinding.getDispatchChords();
-            if (chords.length === 1 && chords[0] === "[Enter]") {
-              isPlainEnter = true;
-              break;
-            }
-          }
+        if (submitBindings.length > 0) {
+          isPlainEnterBound = submitBindings.some((kb) => {
+            const chords = kb.getDispatchChords();
+            return chords.length === 1 && (chords[0] === "Enter" || chords[0] === "[Enter]" || chords[0] === "NumpadEnter" || chords[0] === "[NumpadEnter]");
+          });
         }
-        if (!isPlainEnter) {
+        if (!isPlainEnterBound) {
           return;
         }
-        const suggestCtrl = SuggestController.get(this._inputEditor);
-        const suggestVisible = Boolean(inputScopedContextKeyService.getContextKeyValue("suggestWidgetVisible")) || Boolean(suggestCtrl?.widget?.isInitialized && suggestCtrl.widget.value?.getFocusedItem?.());
+        const suggestVisible = Boolean(inputScopedContextKeyService.getContextKeyValue("suggestWidgetVisible"));
         e4.preventDefault();
         if (suggestVisible) {
           return;
         }
-        if (this._widget && !this.withinEditSessionKey?.get()) {
+        const targetWidget = this._widget;
+        if (targetWidget && !this.withinEditSessionKey?.get()) {
           this._modelSelectionController?._clearPendingProgrammaticSelection?.();
           this._updateInputContentContextKeys();
-          if (!this._widget.viewModel?.editing && (!this.pendingDelegationTarget || this.pendingDelegationTarget === "local")) {
-            const hasTextNow = !!this._inputEditor?.getModel()?.getValue().trim();
-            const hasAttachNow = this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
-            if (hasTextNow || hasAttachNow || this.isBranchEligible()) {
-              e4.stopPropagation();
-              e4.browserEvent?.stopPropagation?.();
-              const vmModel = this._widget.viewModel?.model;
-              if (vmModel?.requestInProgress?.get?.()) {
-                const defAct = this.configurationService.getValue("chat.requestQueuing.defaultAction");
-                if (defAct === "queue") {
-                  void this._widget.acceptInput(void 0, { queue: "queued" });
-                } else if (defAct === "steer") {
-                  void this._widget.acceptInput(void 0, { queue: vmModel?.lastRequest?.isHiddenFromTranscript ? "queued" : "steering" });
-                } else {
-                  void this._widget.acceptInput(void 0, { cancelCurrentRequest: true });
-                }
+          const hasTextNow = !!this._inputEditor?.getModel()?.getValue().trim();
+          const hasAttachNow = this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
+          if (hasTextNow || hasAttachNow || this.isBranchEligible()) {
+            e4.stopPropagation();
+            e4.browserEvent?.stopPropagation?.();
+            if (targetWidget.viewModel?.editing || (this.pendingDelegationTarget && this.pendingDelegationTarget !== "local")) {
+              void this.commandService.executeCommand(ChatSubmitAction.ID, { widget: targetWidget });
+              return;
+            }
+            const vmModel = targetWidget.viewModel?.model;
+            if (vmModel?.requestInProgress?.get?.()) {
+              const defAct = this.configurationService.getValue("chat.requestQueuing.defaultAction");
+              if (defAct === "queue") {
+                void targetWidget.acceptInput(void 0, { queue: "queued" });
+              } else if (defAct === "steer") {
+                void targetWidget.acceptInput(void 0, { queue: vmModel?.lastRequest?.isHiddenFromTranscript ? "queued" : "steering" });
               } else {
-                if (vmModel?.checkpoint) {
-                  vmModel.setCheckpoint(void 0);
-                }
-                void this._widget.acceptInput();
+                void targetWidget.acceptInput(void 0, { cancelCurrentRequest: true });
               }
+            } else {
+              if (vmModel?.checkpoint) {
+                vmModel.setCheckpoint(void 0);
+              }
+              void targetWidget.acceptInput();
             }
           }
         }

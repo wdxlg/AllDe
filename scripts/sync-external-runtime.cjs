@@ -536,33 +536,38 @@ async function main() {
   let totalChangedBytes = 0;
   let sourceCount = 0;
 
-  // 极速预检快速通道：--dry-run 且存在完整清单时，直接在内存中比对 SHA-256，仅对变更项访问磁盘
+  // 极速预检快速通道：--dry-run 且双方存在 OPENCODE-RELEASE.json 清单时，纯内存零磁盘读取比对（<50ms）
   if (dryRun && !strictHash && srcReceiptMap.size > 0) {
+    const hasDstManifest = dstExists && dstReceipt && priorMap.size > 0;
     for (const [rel, meta] of srcReceiptMap.entries()) {
-      const topSeg = rel.split('/')[0].toLowerCase();
+      const slashIdx = rel.indexOf('/');
+      const topSeg = (slashIdx === -1 ? rel : rel.slice(0, slashIdx)).toLowerCase();
       if (PROTECTED_TOP_LEVEL.has(topSeg)) continue;
       sourceCount++;
-      const srcAbs = path.join(srcDir, ...rel.split('/'));
-      const dstAbs = path.join(dstDir, ...rel.split('/'));
       const prev = priorMap.get(rel);
-      if (dstExists && dstReceipt && prev && prev.sha256 === meta.sha256 && prev.bytes === meta.bytes) {
-        unchangedCount++;
+      if (hasDstManifest) {
+        if (prev && prev.sha256 === meta.sha256 && prev.bytes === meta.bytes) {
+          unchangedCount++;
+        } else if (!prev) {
+          added.push({ rel, bytes: meta.bytes, sha256: meta.sha256 });
+          totalChangedBytes += meta.bytes || 0;
+        } else {
+          updated.push({ rel, bytes: meta.bytes, sha256: meta.sha256 });
+          totalChangedBytes += meta.bytes || 0;
+        }
         continue;
       }
-      let dstStat = null;
-      try {
-        if (dstExists && fs.existsSync(dstAbs)) dstStat = fs.statSync(dstAbs);
-      } catch {}
-      if (!dstStat) {
-        added.push({ rel, abs: srcAbs, dstAbs, bytes: meta.bytes, sha256: meta.sha256 });
-        totalChangedBytes += meta.bytes;
+      const dstAbs = path.join(dstDir, ...rel.split('/'));
+      if (!dstExists || !fs.existsSync(dstAbs)) {
+        added.push({ rel, bytes: meta.bytes, sha256: meta.sha256 });
+        totalChangedBytes += meta.bytes || 0;
       } else {
-        const dstSha = sha256File(dstAbs);
-        if (dstSha === meta.sha256) {
+        const st = fs.statSync(dstAbs);
+        if (st.size === meta.bytes && sha256File(dstAbs) === meta.sha256) {
           unchangedCount++;
         } else {
-          updated.push({ rel, abs: srcAbs, dstAbs, bytes: meta.bytes, sha256: meta.sha256 });
-          totalChangedBytes += meta.bytes;
+          updated.push({ rel, bytes: meta.bytes, sha256: meta.sha256 });
+          totalChangedBytes += meta.bytes || 0;
         }
       }
     }

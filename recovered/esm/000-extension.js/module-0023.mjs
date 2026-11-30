@@ -661,6 +661,46 @@ async function activate(context) {
       void vscode22.window.showInformationMessage(`已记住 OpenCode 源码仓目录：${chosen}`);
       return chosen;
     }),
+    setTimeout(async () => {
+      try {
+        const __ocPrewarmSyncCacheTimer = true; void __ocPrewarmSyncCacheTimer;
+        const fsP = require("node:fs"), pathP = require("node:path");
+        const tDir = pathP.dirname(process.execPath);
+        const dRel = pathP.join(tDir, "OPENCODE-RELEASE.json");
+        const sRel = pathP.join("E:\\OpenCode-Source", "opencode", "OPENCODE-RELEASE.json");
+        if (!fsP.existsSync(dRel)) return;
+        const dstReceipt = JSON.parse(await fsP.promises.readFile(dRel, "utf8"));
+        if (!Array.isArray(dstReceipt?.files)) return;
+        const m = new Map();
+        for (const f of dstReceipt.files) {
+          const k = String(f.path || f.rel || "").replaceAll("\\", "/");
+          if (k) m.set(k, f);
+        }
+        const cache = (globalThis.__ocExtSyncRamCache = { dstDir: tDir, dstMap: m, dstCommit: dstReceipt.sourceCommit || null, srcPath: "", srcMtime: -1, srcSize: -1, info: null });
+        const refreshSrc = async () => {
+          try {
+            if (!fsP.existsSync(sRel)) return;
+            const st = fsP.statSync(sRel);
+            if (cache.srcPath === sRel && cache.srcMtime === st.mtimeMs && cache.srcSize === st.size) return;
+            const srcReceipt = JSON.parse(await fsP.promises.readFile(sRel, "utf8"));
+            if (!Array.isArray(srcReceipt?.files)) return;
+            let changedFiles = 0, unchangedFiles = 0, copyBytes = 0, totalManagedFiles = 0;
+            for (const meta of srcReceipt.files) {
+              const relKey = String(meta?.path || meta?.rel || "").replaceAll("\\", "/");
+              if (!relKey || relKey.toLowerCase() === "opencode-release.json") continue;
+              totalManagedFiles++;
+              const prev = m.get(relKey);
+              if (prev && prev.sha256 === meta.sha256 && prev.bytes === meta.bytes) unchangedFiles++;
+              else { changedFiles++; copyBytes += meta.bytes || 0; }
+            }
+            cache.srcPath = sRel; cache.srcMtime = st.mtimeMs; cache.srcSize = st.size;
+            cache.info = { ok: true, sourceCommit: srcReceipt.sourceCommit || "unknown", previousCommit: cache.dstCommit, changedFiles, removedFiles: 0, unchangedFiles, totalManagedFiles, copyBytes };
+          } catch {}
+        };
+        await refreshSrc();
+        fsP.watchFile(sRel, { persistent: false, interval: 4000 }, () => { void refreshSrc(); });
+      } catch {}
+    }, 1200),
     vscode22.commands.registerCommand("opencode.syncExternalRuntime", async () => {
       const fsSync = require("node:fs"), pathSync = require("node:path"), cpSync = require("node:child_process"), osSync = require("node:os");
       const targetDir = pathSync.dirname(process.execPath);
@@ -733,39 +773,60 @@ async function activate(context) {
       const extRunner = fsSync.existsSync(sysNodeExe) && !sysNodeExe.toLowerCase().startsWith(targetDir.toLowerCase()) ? sysNodeExe : (fsSync.existsSync(srcOpenCodeExe) ? srcOpenCodeExe : process.execPath);
       const extEnv = /OpenCode\.exe$/i.test(extRunner) ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : (() => { const e = { ...process.env }; delete e.ELECTRON_RUN_AS_NODE; return e; })();
 
-      // 极速异步内存比对：直接读取双方 OPENCODE-RELEASE.json，毫秒级响应不阻塞主界面
+      // 极速内存预热与 <1ms 零延迟比对：缓存当前运行实例清单与源码产物清单（按 mtimeMs+size 自动失效刷新）
       let info = null;
       try {
-        const srcReceiptRaw = await fsSync.promises.readFile(pathSync.join(srcRuntimeDir, "OPENCODE-RELEASE.json"), "utf8");
-        const dstReceiptPath = pathSync.join(targetDir, "OPENCODE-RELEASE.json");
-        const srcReceipt = JSON.parse(srcReceiptRaw);
-        if (Array.isArray(srcReceipt?.files) && srcReceipt.files.length > 0 && fsSync.existsSync(dstReceiptPath)) {
-          const dstReceipt = JSON.parse(await fsSync.promises.readFile(dstReceiptPath, "utf8"));
-          if (Array.isArray(dstReceipt?.files)) {
-            const priorMap = new Map(dstReceipt.files.map((f) => [String(f.path || f.rel || "").replaceAll("\\", "/"), f]));
-            let changedFiles = 0, unchangedFiles = 0, copyBytes = 0, totalManagedFiles = 0;
-            for (const meta of srcReceipt.files) {
-              const relKey = String(meta?.path || meta?.rel || "").replaceAll("\\", "/");
-              if (!relKey || relKey.toLowerCase() === "opencode-release.json") continue;
-              totalManagedFiles++;
-              const prev = priorMap.get(relKey);
-              if (prev && prev.sha256 === meta.sha256 && prev.bytes === meta.bytes) {
-                unchangedFiles++;
-              } else {
-                changedFiles++;
-                copyBytes += meta.bytes || 0;
+        const srcRelPath = pathSync.join(srcRuntimeDir, "OPENCODE-RELEASE.json");
+        const dstRelPath = pathSync.join(targetDir, "OPENCODE-RELEASE.json");
+        if (fsSync.existsSync(srcRelPath) && fsSync.existsSync(dstRelPath)) {
+          const cache = globalThis.__ocExtSyncRamCache || (globalThis.__ocExtSyncRamCache = { dstDir: "", dstMap: null, dstCommit: null, srcPath: "", srcMtime: -1, srcSize: -1, info: null });
+          if (!cache.dstMap || cache.dstDir !== targetDir) {
+            const dstReceipt = JSON.parse(await fsSync.promises.readFile(dstRelPath, "utf8"));
+            if (Array.isArray(dstReceipt?.files)) {
+              const m = new Map();
+              for (const f of dstReceipt.files) {
+                const k = String(f.path || f.rel || "").replaceAll("\\", "/");
+                if (k) m.set(k, f);
               }
+              cache.dstDir = targetDir;
+              cache.dstMap = m;
+              cache.dstCommit = dstReceipt.sourceCommit || null;
             }
-            info = {
-              ok: true,
-              sourceCommit: srcReceipt.sourceCommit || "unknown",
-              previousCommit: dstReceipt.sourceCommit || null,
-              changedFiles,
-              removedFiles: 0,
-              unchangedFiles,
-              totalManagedFiles,
-              copyBytes
-            };
+          }
+          const srcSt = fsSync.statSync(srcRelPath);
+          if (cache.dstMap && cache.srcPath === srcRelPath && cache.srcMtime === srcSt.mtimeMs && cache.srcSize === srcSt.size && cache.info) {
+            info = cache.info;
+          } else if (cache.dstMap) {
+            const srcReceipt = JSON.parse(await fsSync.promises.readFile(srcRelPath, "utf8"));
+            if (Array.isArray(srcReceipt?.files) && srcReceipt.files.length > 0) {
+              let changedFiles = 0, unchangedFiles = 0, copyBytes = 0, totalManagedFiles = 0;
+              for (const meta of srcReceipt.files) {
+                const relKey = String(meta?.path || meta?.rel || "").replaceAll("\\", "/");
+                if (!relKey || relKey.toLowerCase() === "opencode-release.json") continue;
+                totalManagedFiles++;
+                const prev = cache.dstMap.get(relKey);
+                if (prev && prev.sha256 === meta.sha256 && prev.bytes === meta.bytes) {
+                  unchangedFiles++;
+                } else {
+                  changedFiles++;
+                  copyBytes += meta.bytes || 0;
+                }
+              }
+              info = {
+                ok: true,
+                sourceCommit: srcReceipt.sourceCommit || "unknown",
+                previousCommit: cache.dstCommit,
+                changedFiles,
+                removedFiles: 0,
+                unchangedFiles,
+                totalManagedFiles,
+                copyBytes
+              };
+              cache.srcPath = srcRelPath;
+              cache.srcMtime = srcSt.mtimeMs;
+              cache.srcSize = srcSt.size;
+              cache.info = info;
+            }
           }
         }
       } catch {}

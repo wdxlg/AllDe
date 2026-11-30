@@ -2338,12 +2338,10 @@ var ChatWidget = class extends Disposable {
   }
   async _acceptInput(query, options3 = {}) {
     if (!query && this.input.generating) {
-      const generatingAutoSubmitWindow = 500;
-      const start = Date.now();
-      await this.input.generating;
-      if (Date.now() - start > generatingAutoSubmitWindow) {
-        return;
-      }
+      await Promise.race([
+        Promise.resolve(this.input.generating).catch(() => {}),
+        new Promise((r) => setTimeout(r, 300))
+      ]);
     }
     while (!this._viewModel && !this._store.isDisposed) {
       await Event2.toPromise(this.onDidChangeViewModel, this._store);
