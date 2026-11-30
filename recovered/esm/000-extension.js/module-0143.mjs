@@ -70,7 +70,10 @@ function ocActorFromExtra(extra) {
   const client = typeof extra?.clientName === "string" ? extra.clientName.trim().slice(0, 60) : "";
   const known = client ? OC_CLIENT_NAMES.find(([re]) => re.test(client)) : void 0;
   const label = known ? known[1] : client || "外部 MCP 客户端";
-  return { kind: "remote", id: "remote:" + label.toLowerCase(), label, client: client || void 0, mcpSession: typeof extra?.sessionId === "string" ? extra.sessionId : void 0 }; // duty-delta-20261127: 换了 MCP 会话＝值守 AI 上下文可能是新的
+  const sessId = typeof extra?.sessionId === "string" && extra.sessionId.trim() ? extra.sessionId.trim() : void 0;
+  const dutySeatToken = typeof extra?.dutySeatToken === "string" && extra.dutySeatToken.trim() ? extra.dutySeatToken.trim() : void 0;
+  const dutyName = typeof extra?.dutyName === "string" && extra.dutyName.trim() ? extra.dutyName.trim() : void 0;
+  return { kind: "remote", id: "remote:" + label.toLowerCase(), label, client: client || void 0, sessionId: sessId, mcpSession: sessId, ...(dutySeatToken ? { dutySeatToken } : {}), ...(dutyName ? { dutyName } : {}) }; // duty-delta-20261127: 换了 MCP 会话＝值守 AI 上下文可能是新的
 }
 
 
@@ -537,7 +540,24 @@ var BridgeToolDispatcher = class {
       // task-card-multi-conv: any remote Bridge call may name its card (task_id / overview_session_id). Tools that do not declare
       // those keys get them removed before schema validation; the reference rides along in extra.cardRef for attribution.
       let cardRef = extra.cardRef;
+      let dutySeatToken = extra.dutySeatToken;
+      let dutyName = extra.dutyName;
       if (commandOwnerId !== NATIVE_MANAGED_COMMAND_OWNER_ID && !String(commandOwnerId).startsWith(NATIVE_MANAGED_COMMAND_OWNER_ID + ":")) {
+        if (cleanArgs && typeof cleanArgs === "object" && !Array.isArray(cleanArgs)) {
+          let stripped = null;
+          if (typeof cleanArgs.seat_token === "string" && !this.toolDeclaresArgument(rawToolName, "seat_token")) {
+            if (!dutySeatToken && cleanArgs.seat_token.trim()) dutySeatToken = cleanArgs.seat_token.trim();
+            stripped = { ...cleanArgs };
+            delete stripped.seat_token;
+          }
+          if (typeof (stripped || cleanArgs).duty_name === "string" && !this.toolDeclaresArgument(rawToolName, "duty_name")) {
+            const dn = (stripped || cleanArgs).duty_name.trim();
+            if (!dutyName && dn) dutyName = dn;
+            stripped = stripped ? { ...stripped } : { ...cleanArgs };
+            delete stripped.duty_name;
+          }
+          if (stripped) cleanArgs = stripped;
+        }
         const split = splitCardRef(cleanArgs, (key) => this.toolDeclaresArgument(rawToolName, key));
         cleanArgs = split.args;
         if (split.ref) cardRef = split.ref;
@@ -545,7 +565,7 @@ var BridgeToolDispatcher = class {
       try {
         // dsh-gap-fixes: per-tool deadline, oversized-output spill and repeat-call reminder wrap every call (batch sub-calls included).
         const guardName = this.guardToolName(rawToolName);
-        let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, (signal) => this.handleExecutionToolCall(rawToolName, cleanArgs, { signal, commandOwnerId, taskOwnerId: extra.taskOwnerId, executionLease: extra.executionLease, workerCallId: extra.workerCallId, _stepBudget: stepBudget, elicit: extra.elicit, cardRef, sessionId: extra.sessionId, clientName: extra.clientName, _batchSubCall: extra._batchSubCall }));
+        let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, (signal) => this.handleExecutionToolCall(rawToolName, cleanArgs, { signal, commandOwnerId, taskOwnerId: extra.taskOwnerId, executionLease: extra.executionLease, workerCallId: extra.workerCallId, _stepBudget: stepBudget, elicit: extra.elicit, cardRef, sessionId: extra.sessionId, dutySeatToken, dutyName, clientName: extra.clientName, _batchSubCall: extra._batchSubCall }));
         res = spillLargeResult(guardName, res, extra.taskOwnerId ?? commandOwnerId);
         res = this.repeatGuard.annotate(extra.taskOwnerId ?? commandOwnerId, guardName, cleanArgs, res);
         if (stepBudget?.warning && res && !res._stepBudgetEmbedded) {

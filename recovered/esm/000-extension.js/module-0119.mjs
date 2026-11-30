@@ -30,6 +30,14 @@ var import_node_crypto19 = require("node:crypto");
 
 var import_node_http4 = require("node:http");
 
+var { AsyncLocalStorage: BridgeRequestAsyncStorage } = require("node:async_hooks");
+var bridgeRequestContext = new BridgeRequestAsyncStorage();
+function extractDutyHeader(headers, key) {
+  const raw = headers?.[key];
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  return typeof val === "string" && val.trim() ? val.trim().slice(0, 128) : void 0;
+}
+
 
 // extensions/opencode/src/bridge-mcp-transport.ts
 function bridgeMethodOf(body) {
@@ -364,9 +372,13 @@ var BridgeMcpTransport = class {
   }
   async handlePost(request, response, body, sessionId) {
     const source=this.assistantBinding(request,response);if(!source.ok)return;
+    const reqDutyCtx = {
+      dutySeatToken: extractDutyHeader(request.headers, "x-opencode-duty-seat"),
+      dutyName: extractDutyHeader(request.headers, "x-opencode-duty-name")
+    };
     if (!sessionId && !isInitializeRequest2(body) && await isModernRequest(request, body, this.deps.diag)) {
       this.deps.diag(`POST modern-era method=${bridgeMethodOf(body)}`);
-      await handleModernPost(request, response, body, this.modernDeps(source.binding, request.ocTunnel));
+      await bridgeRequestContext.run(reqDutyCtx, () => handleModernPost(request, response, body, this.modernDeps(source.binding, request.ocTunnel)));
       return;
     }
     if (sessionId) {
@@ -395,7 +407,7 @@ var BridgeMcpTransport = class {
       session.activeRequests += 1;
       this.activeRequests += 1;
       try {
-        await session.transport.handleRequest(request, response, body);
+        await bridgeRequestContext.run(reqDutyCtx, () => session.transport.handleRequest(request, response, body));
         if(session.confirmed && response.statusCode < 400) await this.deps.recordAssistantConnection?.(source.binding);
       } finally {
         session.requestIds.release(requestIds);
@@ -421,7 +433,7 @@ var BridgeMcpTransport = class {
     this.activeRequests += 1;
     try {
       await server.connect(transport);
-      await transport.handleRequest(request, response, body);
+      await bridgeRequestContext.run(reqDutyCtx, () => transport.handleRequest(request, response, body));
     } catch (error2) {
       const newSessionId = transport.sessionId;
       if (newSessionId) this.sessions.destroy(newSessionId, "initialize-error");
@@ -667,10 +679,15 @@ var BridgeMcpTransport = class {
       const toolName = request.params.name;
       const args = request.params.arguments ?? {};
       if (EXTERNAL_HIDDEN_TOOLS.has(toolName)) return { isError: true, content: [{ type: "text", text: `${toolName} 已删除。` }] }; // hark-trim
+      const reqCtx = bridgeRequestContext.getStore();
+      const effectiveSessionId = !modern && typeof resolveSessionId === "function" ? resolveSessionId() : void 0;
       const dispatch = () => toolName === WORKBENCH_CONTROL_TOOL_NAME && workbenchControlEnabled() ? callWorkbenchControl(args) : this.deps.dispatchToolCall(toolName, args, {
         signal: extra.signal,
         commandOwnerId,
         taskOwnerId: resolvedTaskOwner,
+        sessionId: effectiveSessionId,
+        dutySeatToken: reqCtx?.dutySeatToken,
+        dutyName: reqCtx?.dutyName,
         clientName: (() => { try { return (server.getClientVersion?.() ?? server.server?.getClientVersion?.())?.name; } catch { return void 0; } })(),
         // 建议11：只有 legacy 有状态会话能把 elicitation/create 推给客户端；modern 路径与未开启时为 undefined。
         elicit: modern ? void 0 : this.elicitorFor(server, extra)

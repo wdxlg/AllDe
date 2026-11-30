@@ -3185,7 +3185,8 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       workspaceRoots: [...new Set([selectedFolder, ...namedFolders])]
     };
     let { workspaceRoot: workspaceRoot3, workspaceRoots, externalFolder } = scope;
-    const activeFolderRoot = externalFolder ?? workspaceRoot3;
+    let activeFolderRoot = externalFolder ?? workspaceRoot3;
+    let ocRootIsFallbackHome = Boolean(!folder && !ocSessionWorkspace && !retainedFolder && !namedFolders.length);
     let folderInstructions = externalFolder ? `The active user-selected target is ${JSON.stringify(externalFolder)}, outside the opened workspace folders. File tools may access only this turn's allowed roots: ${JSON.stringify(workspaceRoots)}. Use absolute file paths for external targets and an explicit absolute run_command.cwd. Relative paths and the default terminal directory still belong to the opened workspace. If a file tool denies a path, do not bypass its scope; ask the user to name that target or add it to the workspace.` : "";
     let codeBranchBase;
     let codeWorktree;
@@ -3349,22 +3350,61 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
     };
     const ocAdoptRootFromArgs = (rawArgs) => {
       if (!rawArgs || typeof rawArgs !== "object" || codeWorktree) return;
-      const candidates = [];
-      if (typeof rawArgs.cwd === "string" && rawArgs.cwd.trim()) candidates.push(rawArgs.cwd.trim());
-      for (const k of ["path", "file_path", "filePath", "target_file"]) {
-        if (typeof rawArgs[k] === "string" && import_node_path_mm.default.isAbsolute(rawArgs[k].trim())) candidates.push(rawArgs[k].trim());
+      const rawCandidates = [];
+      if (typeof rawArgs.cwd === "string" && rawArgs.cwd.trim()) rawCandidates.push(rawArgs.cwd.trim());
+      for (const k of ["path", "file_path", "filePath", "target_file", "scope", "directory", "dir"]) {
+        if (typeof rawArgs[k] === "string" && rawArgs[k].trim()) rawCandidates.push(rawArgs[k].trim());
       }
       if (Array.isArray(rawArgs.files)) {
-        for (const f of rawArgs.files.slice(0, 3)) {
-          const fp = typeof f === "string" ? f : f?.path;
-          if (typeof fp === "string" && import_node_path_mm.default.isAbsolute(fp.trim())) candidates.push(fp.trim());
+        for (const f of rawArgs.files.slice(0, 5)) {
+          const fp = typeof f === "string" ? f : (f?.path ?? f?.file_path);
+          if (typeof fp === "string" && fp.trim()) rawCandidates.push(fp.trim());
         }
       }
+      if (typeof rawArgs.patch === "string" && rawArgs.patch) {
+        const patchRe = /^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/gm;
+        let pm;
+        let pCount = 0;
+        while ((pm = patchRe.exec(rawArgs.patch)) !== null && pCount < 5) {
+          if (pm[1]?.trim()) {
+            rawCandidates.push(pm[1].trim());
+            pCount += 1;
+          }
+        }
+      }
+      const candidates = [];
+      const baseProbes = [
+        ...(ocEffectiveRootPath ? [ocEffectiveRootPath, import_node_path_mm.default.dirname(ocEffectiveRootPath)] : []),
+        ...(Array.isArray(globalThis.__ocKnownWorkspaceRoots) ? globalThis.__ocKnownWorkspaceRoots : []),
+        ...(process.platform === "win32" ? ["E:\\", "D:\\", "C:\\"] : [])
+      ];
+      for (const rawC of rawCandidates) {
+        if (import_node_path_mm.default.isAbsolute(rawC)) {
+          candidates.push(rawC);
+          continue;
+        }
+        const cleanRel = rawC.replace(/^[.][\\/]/, "");
+        if (!cleanRel || cleanRel.startsWith("..")) continue;
+        for (const bp of baseProbes) {
+          if (!bp) continue;
+          try {
+            const joined = import_node_path_mm.default.resolve(bp, cleanRel);
+            if (import_node_fs_mm.default.existsSync(joined)) {
+              candidates.push(joined);
+              break;
+            }
+          } catch {}
+        }
+      }
+      const homeNorm = import_node_os_mm.default.homedir().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
       for (const cand of candidates) {
         const gitRoot = !backgroundRun ? ocTurnChanges.ensureBaseline(cand) : ocFindEnclosingGitRoot(cand);
-        if (!ocEffectiveRootPath) {
-          if (gitRoot) ocEffectiveRootPath = gitRoot;
-          else if (import_node_path_mm.default.isAbsolute(cand)) {
+        if (!ocEffectiveRootPath || ocRootIsFallbackHome) {
+          if (gitRoot && gitRoot.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() !== homeNorm) {
+            ocEffectiveRootPath = gitRoot;
+            activeFolderRoot = gitRoot;
+            ocRootIsFallbackHome = false;
+          } else if (!ocEffectiveRootPath && import_node_path_mm.default.isAbsolute(cand)) {
             try {
               const st = import_node_fs_mm.default.statSync(cand);
               ocEffectiveRootPath = st.isDirectory() ? cand : import_node_path_mm.default.dirname(cand);
@@ -3652,12 +3692,14 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
             const seg = ocDutyLiveEntry._paceQueue.shift();
             if (token.isCancellationRequested) break;
             if (seg.kind === "think") pushThinkingDelta(seg.s);
+            else if (seg.kind === "think_break") { closeOpenThinking(); markNextThinkingStart(); }
             else if (seg.kind === "md") { closeOpenThinking(); stream.markdown(seg.s); markNextThinkingStart(); }
           }
         },
-        _enqueuePaced: (kind, fullStr) => {
+        _enqueuePaced: (kind, fullStr, breakBefore = false) => {
           if (!fullStr || token.isCancellationRequested) return;
           const q = ocDutyLiveEntry._paceQueue || (ocDutyLiveEntry._paceQueue = []);
+          if (breakBefore) q.push({ kind: "think_break", s: "" });
           const cps = Array.from(fullStr);
           const step = Math.max(12, Math.min(36, Math.ceil(cps.length / 18)));
           for (let i = 0; i < cps.length; i += step) {
@@ -3668,6 +3710,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
             if (!q.length || token.isCancellationRequested) return;
             const seg = q.shift();
             if (seg.kind === "think") pushThinkingDelta(seg.s);
+            else if (seg.kind === "think_break") { closeOpenThinking(); markNextThinkingStart(); }
             else if (seg.kind === "md") { closeOpenThinking(); stream.markdown(seg.s); markNextThinkingStart(); }
             if (q.length) {
               ocDutyLiveEntry._paceTimer = setTimeout(pump, 14);
@@ -3679,9 +3722,11 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         onThinking: (thText) => {
           const t = String(thText || "").trim();
           if (!t || token.isCancellationRequested) return;
+          if (t === "正在执行宿主操作…" && ocDutyAllThinking.trim()) return;
           if (t === ocDutyLastThinking || ocDutySeenThinking.has(t)) return;
           ocGroupOutputStarted = true;
           let delta = t + "\n";
+          let splitNewThinkingBlock = false;
           if (ocDutyLastThinking && t.startsWith(ocDutyLastThinking)) {
             const suffix = t.slice(ocDutyLastThinking.length).replace(/^\r?\n+/, "");
             if (!suffix.trim()) {
@@ -3700,12 +3745,14 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
                 return;
               }
               delta = suffix + "\n";
+            } else if (ocDutyLastThinking) {
+              splitNewThinkingBlock = true;
             }
           }
           ocDutyLastThinking = t;
           ocDutySeenThinking.add(t);
-          ocDutyAllThinking += delta;
-          ocDutyLiveEntry._enqueuePaced("think", delta);
+          ocDutyAllThinking += (splitNewThinkingBlock && ocDutyAllThinking && !ocDutyAllThinking.endsWith("\n\n") ? "\n" : "") + delta;
+          ocDutyLiveEntry._enqueuePaced("think", delta, splitNewThinkingBlock);
         },
         onProgressText: (midText) => {
           const t = String(midText || "").trim();
@@ -4095,6 +4142,14 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       }
       } finally {
         try { ocDutyLiveEntry?.flushStream?.(); } catch {}
+        if (ocDutyMidText && !ocDutyPrefixResolved && ocDutyStreamAccum.trim()) {
+          const midTrimEnd = ocDutyMidText.trim();
+          const accTrimEnd = ocDutyStreamAccum.trimStart();
+          if (!midTrimEnd.startsWith(accTrimEnd)) {
+            try { closeOpenThinking(); stream.markdown(ocDutyStreamAccum); } catch {}
+          }
+          ocDutyPrefixResolved = true;
+        }
         closeOpenThinking();
         if (ocDutyLiveEntry && ocDutyLiveMap.get(ocDutyAgentKey) === ocDutyLiveEntry) ocDutyLiveMap.delete(ocDutyAgentKey);
       }

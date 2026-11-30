@@ -118,9 +118,24 @@ function relativeResource(root, relativePath, line, column) {
             segs = segs.slice(1);
           }
         }
+        const finalCandidate = import_node_path_tp.default.join(rootFs, ...segs);
+        if (!import_node_fs_tp.default.existsSync(finalCandidate)) {
+          const probeRoots = [
+            import_node_path_tp.default.dirname(rootFs),
+            ...(process.platform === "win32" ? ["E:\\", "D:\\", "C:\\"] : [])
+          ];
+          for (const pr of probeRoots) {
+            if (!pr) continue;
+            const altPath = import_node_path_tp.default.join(pr, ...segs);
+            if (import_node_fs_tp.default.existsSync(altPath)) {
+              uri = vscode18.Uri.file(altPath);
+              break;
+            }
+          }
+        }
       } catch {}
     }
-    uri = vscode18.Uri.joinPath(root, ...segs);
+    if (!uri) uri = vscode18.Uri.joinPath(root, ...segs);
   }
   if (!line) return uri;
   const start = new vscode18.Position(Math.max(0, line - 1), Math.max(0, (column ?? 1) - 1));
@@ -594,10 +609,80 @@ function runningPresentation(toolName, args, root) {
     default:
       // dsh-subagents: 子智能体工具卡片标题与 dsh 中文界面一致（ui-conversation locales：创建子智能体 / 派生子智能体 / 发送消息 …）
       if (OC_SUBAGENT_TOOL_TITLES[toolName]) return ocSubagentToolPresentation(toolName, args);
+      if (OC_BRIDGE_COORD_TITLES[toolName]) return ocBridgeCoordPresentation(toolName, args, "", void 0, false);
       return { title: `${toolName} running`, summary: void 0, items: [] };
   }
 }
 var OC_SUBAGENT_TOOL_TITLES = { subagent: "\u521b\u5efa\u5b50\u667a\u80fd\u4f53", subagent_fork: "\u6d3e\u751f\u5b50\u667a\u80fd\u4f53", send_message: "\u53d1\u9001\u6d88\u606f", list_agents: "\u67e5\u770b\u5b50\u667a\u80fd\u4f53", wait_agent: "\u7b49\u5f85\u6d88\u606f\u2026", interrupt_agent: "\u4e2d\u65ad\u667a\u80fd\u4f53", list_subagent_models: "\u67e5\u770b\u53ef\u7528\u6a21\u578b" };
+var OC_BRIDGE_COORD_TITLES = {
+  set_todos: "任务清单",
+  update_plan: "任务计划",
+  handoff: "阶段交接",
+  bridge_ask_user: "向用户确认",
+  list_skills: "查看可用技能",
+  cancel_command: "停止终端命令"
+};
+function ocBridgeCoordPresentation(toolName, args, output2, durationMs, isComplete) {
+  const a = args && typeof args === "object" ? args : {};
+  const clean1 = (v, max = 48) => {
+    const s = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+    return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  };
+  if (toolName === "set_todos" || toolName === "update_plan") {
+    const list = Array.isArray(a.todos) ? a.todos : Array.isArray(a.plan) ? a.plan : [];
+    const total = list.length;
+    const done = list.filter((t) => t && (t.status === "completed" || t.done === true)).length;
+    const active = list.find((t) => t && t.status === "in_progress");
+    const cardTitle = clean1(a.task_title || a.title, 40);
+    const activeTitle = clean1(active?.title || active?.step, 40);
+    const lifeDone = a.lifecycle === "completed" || (total > 0 && done === total);
+    const ratio = total > 0 ? ` (${done}/${total})` : "";
+    const head = isComplete
+      ? (lifeDone ? `已完成任务清单${cardTitle ? " · " + cardTitle : ""}${ratio}` : `已更新任务清单${cardTitle ? " · " + cardTitle : activeTitle ? " · " + activeTitle : ""}${ratio}`)
+      : `更新任务清单${cardTitle ? " · " + cardTitle : activeTitle ? " · " + activeTitle : ""}${ratio}`;
+    const formatted = list.map((t) => {
+      if (!t || typeof t !== "object") return "";
+      const st = String(t.status || "pending");
+      const mark = st === "completed" ? "[✓]" : st === "in_progress" ? "[→]" : st === "cancelled" ? "[-]" : "[ ]";
+      return `${mark} ${String(t.title || t.step || "").trim()}`;
+    }).filter(Boolean).join("\n");
+    return {
+      title: head,
+      summary: activeTitle ? `当前进行中：${activeTitle}` : void 0,
+      output: formatted || (isComplete ? output2 : ""),
+      items: [],
+      metrics: durationMetric(durationMs)
+    };
+  }
+  if (toolName === "handoff") {
+    const sum = clean1(a.summary || a.note || a.message, 46);
+    return {
+      title: (isComplete ? "已完成阶段交接" : "整理阶段交接") + (sum ? ` · ${sum}` : ""),
+      summary: sum || void 0,
+      output: isComplete ? output2 : "",
+      items: [],
+      metrics: durationMetric(durationMs)
+    };
+  }
+  if (toolName === "bridge_ask_user") {
+    const q0 = Array.isArray(a.questions) && a.questions[0] ? clean1(a.questions[0].question || a.questions[0].header, 44) : clean1(a.question, 44);
+    return {
+      title: (isComplete ? "已收到用户确认" : "等待用户确认") + (q0 ? ` · ${q0}` : ""),
+      summary: q0 || void 0,
+      output: isComplete ? output2 : "",
+      items: [],
+      metrics: durationMetric(durationMs)
+    };
+  }
+  const baseLabel = OC_BRIDGE_COORD_TITLES[toolName] || toolName;
+  return {
+    title: isComplete ? `已完成 · ${baseLabel}` : `${baseLabel}…`,
+    summary: void 0,
+    output: isComplete ? output2 : "",
+    items: [],
+    metrics: durationMetric(durationMs)
+  };
+}
 function ocSubagentToolPresentation(toolName, args) {
   const a = args && typeof args === "object" ? args : {};
   const str = (v) => typeof v === "string" && v.trim() ? v.trim() : "";
@@ -807,6 +892,12 @@ function ocDescribeToolCall(toolName, input) {
     if (name === "bridge_batch" && Array.isArray(input.calls) && input.calls.length) {
       const names = [...new Set(input.calls.map((c) => typeof c?.tool === "string" ? c.tool : "").filter(Boolean))];
       return `批量执行 ${input.calls.length} 项` + (names.length ? `（${names.slice(0, 3).join(" · ")}${names.length > 3 ? " 等" : ""}）` : "");
+    }
+    if (name === "get_command_output") {
+      return prefix + "读取终端输出" + (typeof input.command_id === "string" && input.command_id ? ` (${input.command_id.slice(0, 12)})` : "");
+    }
+    if (name === "send_command_input") {
+      return prefix + "向终端发送输入";
     }
     return isHost ? prefix + name : void 0;
   } catch {
@@ -1090,7 +1181,8 @@ function createToolPresentation(invocation, output2, options) {
     : invocation.args;
   const technicalInput = streamingRaw || boundedTechnicalText(cleanArgsForDisplay);
   const isWebTool = !options.isError && isWebSearchOrFetchTool(invocation.toolName, invocation.args);
-  const parsed = isWebTool ? webSearchPresentation(invocation.toolName, typeof output2 === "string" ? output2 : "", invocation.args, options.durationMs, Boolean(options.isComplete)) : options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : (invocation.toolName === "present_files" || invocation.toolName === "host:present_file" || invocation.toolName === "host:present_files") && !options.isError ? presentFilesPresentation(output2, options.durationMs, options.workspaceRoot, invocation.args) : !options.isError ? genericEditOrFilePresentation(invocation.toolName, invocation.args, output2, options.workspaceRoot, options.durationMs, true) : void 0 : void 0;
+  const cleanCoordName = String(invocation.toolName || "").replace(/^host:/, "");
+  const parsed = isWebTool ? webSearchPresentation(invocation.toolName, typeof output2 === "string" ? output2 : "", invocation.args, options.durationMs, Boolean(options.isComplete)) : OC_BRIDGE_COORD_TITLES[cleanCoordName] && !options.isError ? ocBridgeCoordPresentation(cleanCoordName, invocation.args, typeof output2 === "string" ? output2 : "", options.durationMs, Boolean(options.isComplete)) : options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : (invocation.toolName === "present_files" || invocation.toolName === "host:present_file" || invocation.toolName === "host:present_files") && !options.isError ? presentFilesPresentation(output2, options.durationMs, options.workspaceRoot, invocation.args) : !options.isError ? genericEditOrFilePresentation(invocation.toolName, invocation.args, output2, options.workspaceRoot, options.durationMs, true) : void 0 : void 0;
   const baseRunning = parsed ?? genericEditOrFilePresentation(invocation.toolName, invocation.args, "", options.workspaceRoot, options.durationMs, false) ?? runningPresentation(invocation.toolName, invocation.args, options.workspaceRoot);
   const liveTerminal = !options.isComplete && typeof output2 === "string" && output2 && ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, void 0, invocation.args, invocation.toolName) : void 0;
   const presentation = liveTerminal ? {
@@ -1108,7 +1200,8 @@ function createToolPresentation(invocation, output2, options) {
   // OpenCode: 命令和常见工具翻成一句短话（读 a.js · 搜索 “x” · git status），不再全是 Running/Ran 原命令
   const ocDesc = ocDescribeToolCall(invocation.toolName, invocation.args);
   const ocUseDesc = !!ocDesc && (String(invocation.toolName || "").startsWith("host:") || invocation.toolName === "run_command" || presentation.title === `${invocation.toolName} running` || /^(Ran|Running) /.test(presentation.title));
-  const ocTitle = ocUseDesc ? options.isComplete ? ocDesc : `${ocDesc}…` : presentation.title;
+  const normalizedCompleteTitle = options.isComplete && presentation.title === `${invocation.toolName} running` ? `已完成 · ${invocation.toolName}` : presentation.title;
+  const ocTitle = ocUseDesc ? options.isComplete ? ocDesc : `${ocDesc}…` : normalizedCompleteTitle;
   const failedTitle = options.isError ? ocDesc ? `${ocDesc} · 失败` : OC_SUBAGENT_TOOL_TITLES[invocation.toolName] ? `${presentation.title} · 失败` : `${invocation.toolName} failed` : ocTitle;
   const failureCode = options.isError ? rawOutput.match(/\b(?:INVALID_ARGUMENT|INVALID_GLOB|PATH_OUTSIDE_WORKSPACE|FILE_NOT_FOUND|PERMISSION_DENIED|ABORTED|IO_ERROR)\b/)?.[0] : void 0;
   const kind = isWebTool ? "search" : presentationKind(invocation.toolName);

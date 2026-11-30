@@ -3294,7 +3294,7 @@ function ocDutyEnsureServer() {
               return out;
             };
             const pacePause = (ms) => new Promise((r) => setTimeout(r, ms));
-            const liveDutyEntry = globalThis.__ocDutyLiveChats?.get?.(name.trim().toLowerCase());
+            const liveDutyEntry = (typeof reply === "object" && reply?._liveChat) || globalThis.__ocDutyLiveChats?.get?.(name.trim().toLowerCase());
             try { liveDutyEntry?.flushStream?.(); } catch {}
             const alreadyStreamedThinking = String(liveDutyEntry?.getLastDutyThinking?.() || "").trim();
             const alreadyStreamedAllThinking = String(liveDutyEntry?.getAllDutyThinking?.() || "").trim();

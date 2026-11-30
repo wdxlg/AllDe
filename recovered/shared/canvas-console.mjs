@@ -36,7 +36,7 @@ export function dutyKeepBrief(now = Date.now(), min = dutyGraceMinutes(), seatTo
 export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinutes()) {
   return [
     "#!/usr/bin/env python3",
-    "# OpenCode 标准值守脚本 mcp_duty.py v2.2（零依赖：HTTP Keep-Alive 复用、25s 防断流轮询、>15KB 防宿主截断无损落盘、瞬时错误自愈重试、同步去重计步、接班精确识别）",
+    "# OpenCode 标准值守脚本 mcp_duty.py v2.3（零依赖：座位请求头精确路由、静默保活不刷思考块、多步思考/进度上报、HTTP Keep-Alive 复用、>15KB 无损落盘）",
     "import http.client, json, os, random, ssl, sys, threading, time, urllib.error, urllib.parse",
     "_DEF_DIR = '/home/user' if os.path.isdir('/home/user') else '.'",
     "STATE_FILE = os.environ.get('OPENCODE_DUTY_STATE', os.path.join(_DEF_DIR, '.opencode_duty_state.json'))",
@@ -98,12 +98,16 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                    except Exception: pass",
     "        return last_ev if last_ev is not None else {'raw': raw}",
     "    return json.loads(raw)",
-    "def post_json(url, payload, sid=None, connect_to=8.0, read_to=45.0, pooled=True):",
+    "def post_json(url, payload, sid=None, connect_to=8.0, read_to=45.0, pooled=True, seat_tok='', duty_name=''):",
     "    u = urllib.parse.urlsplit(url)",
     "    scheme = u.scheme or 'https'; netloc = u.netloc; path = (u.path or '/') + (('?' + u.query) if u.query else '')",
     "    data = json.dumps(payload, ensure_ascii=False).encode('utf-8')",
-    "    hdrs = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'Mcp-Protocol-Version': '2025-03-26', 'User-Agent': 'opencode-duty/2.2', 'Connection': 'keep-alive', 'Content-Length': str(len(data))}",
+    "    hdrs = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'Mcp-Protocol-Version': '2025-03-26', 'User-Agent': 'opencode-duty/2.3', 'Connection': 'keep-alive', 'Content-Length': str(len(data))}",
     "    if sid: hdrs['Mcp-Session-Id'] = sid",
+    "    if seat_tok: hdrs['X-Opencode-Duty-Seat'] = str(seat_tok)",
+    "    if duty_name:",
+    "        try: hdrs['X-Opencode-Duty-Name'] = str(duty_name).encode('ascii').decode('ascii')",
+    "        except Exception: hdrs['X-Opencode-Duty-Name'] = urllib.parse.quote(str(duty_name))",
     "    exp_id = payload.get('id')",
     "    if not pooled:",
     "        c = http.client.HTTPSConnection(netloc, timeout=connect_to, context=_SSL_CTX) if scheme == 'https' else http.client.HTTPConnection(netloc, timeout=connect_to)",
@@ -149,10 +153,12 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "        if stxt.startswith('DUTY_STOPPED:') or stxt.startswith('DUTY_REPLACED:'): return True",
     "    return False",
     "def ensure_session(url, st):",
-    "    _, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'initialize','params':{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':'opencode-duty','version':'2.2'}}}, None, 8.0, 15.0)",
-    "    try: post_json(url, {'jsonrpc':'2.0','method':'notifications/initialized','params':{}}, sid, 8.0, 10.0)",
+    "    cname = (st.get('name') or INIT_NAME or 'opencode-duty').strip() or 'opencode-duty'",
+    "    stok = (st.get('seat_token') or INIT_TOKEN or '').strip()",
+    "    _, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'initialize','params':{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':cname,'version':'2.3'}}}, None, 8.0, 15.0, seat_tok=stok, duty_name=cname)",
+    "    try: post_json(url, {'jsonrpc':'2.0','method':'notifications/initialized','params':{}}, sid, 8.0, 10.0, seat_tok=stok, duty_name=cname)",
     "    except Exception: pass",
-    "    try: post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':'start','arguments':{'workspace':'global'}}}, sid, 8.0, 15.0)",
+    "    try: post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':'start','arguments':{'workspace':'global'}}}, sid, 8.0, 15.0, seat_tok=stok, duty_name=cname)",
     "    except Exception: pass",
     "    st['session_id'] = sid; st['last_ok'] = time.time(); save_st(st); return st",
     "def mcp_call(st, tool_name, tool_args, read_to=45.0):",
@@ -164,18 +170,21 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "            call_args.setdefault('reset_step_counter', True); st['pending_server_step_reset'] = False; save_st(st)",
     "        if int(st.get('turn_calls') or 0) >= 1 and 'host_step' not in call_args:",
     "            call_args['host_step'] = int(st['turn_calls'])",
+    "        if tool_name not in ('duty', 'duty_report', 'duty_leave', 'duty_takeover', 'start'):",
+    "            if st.get('active_card_id') and 'task_id' not in call_args: call_args['task_id'] = st['active_card_id']",
+    "            if st.get('active_overview_session_id') and 'overview_session_id' not in call_args: call_args['overview_session_id'] = st['active_overview_session_id']",
     "    hb_stop = threading.Event()",
     "    if read_to > 30.0 and st.get('active_task_id') and st.get('name') and not is_wait:",
     "        def _hb():",
     "            while not hb_stop.wait(20.0):",
-    "                try: post_json(url, {'jsonrpc':'2.0','id':int(time.time()*1000),'method':'tools/call','params':{'name':'duty','arguments':{'action':'progress','name':st.get('name',''),'seat_token':st.get('seat_token',''),'task_id':st['active_task_id'],'thinking':'正在执行宿主操作…'}}}, st.get('session_id'), 6.0, 12.0, pooled=False)",
+    "                try: post_json(url, {'jsonrpc':'2.0','id':int(time.time()*1000),'method':'tools/call','params':{'name':'duty','arguments':{'action':'check','name':st.get('name',''),'seat_token':st.get('seat_token',''),'task_id':st['active_task_id']}}}, st.get('session_id'), 6.0, 12.0, pooled=False, seat_tok=st.get('seat_token',''), duty_name=st.get('name',''))",
     "                except Exception: pass",
     "        threading.Thread(target=_hb, daemon=True).start()",
     "    try:",
     "        for attempt in range(2):",
     "            if not st.get('session_id'): st = ensure_session(url, st)",
     "            try:",
-    "                res, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':tool_name,'arguments':call_args}}, st.get('session_id'), 8.0, read_to)",
+    "                res, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':tool_name,'arguments':call_args}}, st.get('session_id'), 8.0, read_to, seat_tok=st.get('seat_token',''), duty_name=st.get('name',''))",
     "            except urllib.error.HTTPError as he:",
     "                if attempt == 0 and he.code in (400, 404, 409): st['session_id'] = None; save_st(st); continue",
     "                raise",
@@ -186,9 +195,17 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "            if attempt == 0 and ('Unknown or missing MCP session' in str(res)):",
     "                st['session_id'] = None; save_st(st); continue",
     "            if attempt == 0 and ('RULES_ACK_REQUIRED' in txt or 'RULES_STALE' in txt):",
-    "                try: post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':'start','arguments':{'workspace':'global'}}}, sid, 8.0, 15.0)",
+    "                try: post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':'start','arguments':{'workspace':'global'}}}, sid, 8.0, 15.0, seat_tok=st.get('seat_token',''), duty_name=st.get('name',''))",
     "                except Exception: pass",
     "                continue",
+    "            if tool_name == 'set_todos' and isinstance(res, dict):",
+    "                sc_td = ((res.get('result') or {}).get('structuredContent') or {})",
+    "                if isinstance(sc_td, dict):",
+    "                    cid = sc_td.get('task_id') or sc_td.get('card_id') or call_args.get('task_id')",
+    "                    osid = sc_td.get('overview_session_id') or call_args.get('overview_session_id')",
+    "                    if cid: st['active_card_id'] = cid",
+    "                    if osid: st['active_overview_session_id'] = osid",
+    "                    save_st(st)",
     "            return res, txt",
     "        return res, txt",
     "    finally:",
@@ -285,7 +302,7 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "        r_obj = (res.get('result') or {}) if isinstance(res, dict) else {}",
     "        sc = (r_obj.get('structuredContent') or {}) if isinstance(r_obj, dict) else {}",
     "        if isinstance(sc, dict) and sc.get('seat_token'): st['seat_token'] = sc['seat_token']",
-    "        if status_v in ('done', 'failed') and st.get('active_task_id') == tid: st['active_task_id'] = None",
+    "        if status_v in ('done', 'failed') and st.get('active_task_id') == tid: st['active_task_id'] = None; st['active_card_id'] = None; st['active_overview_session_id'] = None",
     "        elif status_v == 'progress': st['active_task_id'] = tid",
     "        save_st(st)",
     "        if is_duty_terminated(r_obj, sc, txt):",
@@ -338,7 +355,7 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                err_streak = 0",
     "                if sc.get('task') or sc.get('handoff_requested'):",
     "                    tobj = sc.get('task') if isinstance(sc.get('task'), dict) else {}",
-    "                    if tobj.get('task_id'): st['active_task_id'] = tobj['task_id']; save_st(st)",
+    "                    if tobj.get('task_id') and tobj['task_id'] != st.get('active_task_id'): st['active_task_id'] = tobj['task_id']; st['active_card_id'] = None; st['active_overview_session_id'] = None; save_st(st)",
     "                    emit_json({'status': 'task_received', 'name': st.get('name',''), 'seat_token': st.get('seat_token',''), **step_meta(st), 'response': res}, txt); return",
     "            except urllib.error.HTTPError as e:",
     "                err_streak += 1",
@@ -359,6 +376,14 @@ function safeDutyTokenEq(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
   const ba = Buffer.from(a, "utf8"), bb = Buffer.from(b, "utf8");
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+function normDutySession(raw) {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  return s ? s.replace(/^bridge:/i, "").toLowerCase() : "";
+}
+function sameDutySession(a, b) {
+  const na = normDutySession(a), nb = normDutySession(b);
+  return Boolean(na && nb && na === nb);
 }
 globalThis.__ocDutyReconnectRule = () => dutyReconnectRule();
 export const CANVAS_WAIT_TOOLS = new Set(["duty", "duty_wait", "chat_wait", "bridge_wait_messages", "bridge_wait_team"]);
@@ -774,10 +799,33 @@ export class CanvasConsole {
       key = LOCAL_SUB_PREFIX + localSub.sessionId.toLowerCase();
       this.identity(key, { name: "OpenCode 子代理·" + shortTag(localSub.sessionId.replace(/^sub[_-]?/i, "")), client: label });
     }
-    if (!key && t === "duty") {
-      const byTok = this.findDutyIdentityByToken(a.seat_token);
+    let resolvedDutyByToken = false;
+    if (!key && !localSub && actor?.kind !== "local") {
+      const tokHint = (typeof a.seat_token === "string" && a.seat_token.trim()) ? a.seat_token.trim() : (typeof actor?.dutySeatToken === "string" ? actor.dutySeatToken.trim() : "");
+      const byTok = tokHint ? this.findDutyIdentityByToken(tokHint) : null;
       const bySess = byTok || this.findDutyIdentityForSession(owner, actor);
-      if (bySess) key = bySess.key;
+      let byDuty = bySess;
+      if (!byDuty) {
+        const rawDutyName = (() => {
+          if (typeof actor?.dutyName === "string" && actor.dutyName.trim()) {
+            try { return decodeURIComponent(actor.dutyName.trim()); } catch { return actor.dutyName.trim(); }
+          }
+          const cl = typeof actor?.client === "string" ? actor.client.trim() : "";
+          return /^opencode-duty[-_.]/i.test(cl) ? cl : "";
+        })();
+        if (rawDutyName) {
+          const cand = this.ids.get("ai:" + rawDutyName.toLowerCase());
+          if (cand?.duty && !cand.duty.off) byDuty = cand;
+        }
+      }
+      if (byDuty && (t === "duty" || (byDuty.duty && !byDuty.duty.off))) {
+        key = byDuty.key;
+        resolvedDutyByToken = Boolean(byTok && byTok.duty && !byTok.duty.off && safeDutyTokenEq(tokHint, byTok.duty.seatToken || ""));
+        const curSess = this.dutySessionOf(owner, actor);
+        if (resolvedDutyByToken && curSess && byDuty.duty && !sameDutySession(byDuty.duty.mcpSession, curSess)) {
+          byDuty.duty.mcpSession = curSess;
+        }
+      }
     }
     if (!key && r.task_id) key = this.byTask.get(r.task_id) || this.byTask.get(String(r.task_id).toLowerCase()) || null;
     if (!key && r.overview_session_id) key = this.bySession.get(r.overview_session_id) || null;
@@ -793,11 +841,13 @@ export class CanvasConsole {
     }
     // Link this conversation's references to the identity for later calls (only explicit names claim links).
     const idn = this.ids.get(key);
-    if ((idn?.explicit || ((t === "duty" || t.startsWith("duty_")) && String(key || "").startsWith("ai:"))) && !localSub) {
+    const isActiveDutyKey = Boolean(idn?.duty && !idn.duty.off && String(key || "").startsWith("ai:"));
+    if ((idn?.explicit || isActiveDutyKey || ((t === "duty" || t.startsWith("duty_")) && String(key || "").startsWith("ai:"))) && !localSub) {
       for (const ghost of [r.task_id && "card:" + String(r.task_id).toLowerCase(), r.overview_session_id && "sess:" + String(r.overview_session_id).toLowerCase()]) if (ghost) this.mergeInto(ghost, key);
       if (r.task_id) { this.byTask.set(String(r.task_id).toLowerCase(), key); this.byTask.set(r.task_id, key); }
       if (r.overview_session_id) this.bySession.set(r.overview_session_id, key);
-      if (owner && !/^bridge:[0-9a-f-]{36}$/i.test(String(owner))) this.byOwner.set(owner, key);
+      const statefulSess = this.dutySessionOf(owner, actor);
+      if (owner && (statefulSess || !/^bridge:[0-9a-f-]{36}$/i.test(String(owner)))) this.byOwner.set(owner, key);
       while (this.byOwner.size > 1000) this.byOwner.delete(this.byOwner.keys().next().value);
     }
     if (r.task_id && idn && !localSub && !idn.taskIds.includes(String(r.task_id).toLowerCase())) idn.taskIds = [...idn.taskIds, String(r.task_id).toLowerCase()].slice(-20);
@@ -875,14 +925,34 @@ export class CanvasConsole {
     if (actor?.kind === "local" || String(owner || "").startsWith("native-chat")) return null;
     const allClaimed = this.dutyDirect.filter((d) => d.status === "claimed");
     if (!allClaimed.length) return null;
+    const tokHint = (typeof args?.seat_token === "string" && args.seat_token.trim()) ? args.seat_token.trim() : (typeof actor?.dutySeatToken === "string" ? actor.dutySeatToken.trim() : "");
+    if (tokHint) {
+      const tokIdn = this.findDutyIdentityByToken(tokHint);
+      if (tokIdn?.duty && !tokIdn.duty.off && safeDutyTokenEq(tokHint, tokIdn.duty.seatToken || "")) {
+        const byTok = allClaimed.find((d) => d.to === tokIdn.key);
+        if (byTok) return byTok;
+      }
+    }
     const sess = this.dutySessionOf(owner, actor);
     if (sess) {
-      const bySess = allClaimed.find((d) => { const di = this.ids.get(d.to); return di?.duty?.mcpSession && di.duty.mcpSession === sess; });
+      const bySess = allClaimed.find((d) => { const di = this.ids.get(d.to); return di?.duty?.mcpSession && sameDutySession(di.duty.mcpSession, sess); });
       if (bySess) return bySess;
     }
     if (key && String(key).startsWith("ai:")) {
       const byKey = allClaimed.find((d) => d.to === key);
       if (byKey) return byKey;
+    }
+    const rawDutyHeaderName = (() => {
+      if (typeof actor?.dutyName === "string" && actor.dutyName.trim()) {
+        try { return decodeURIComponent(actor.dutyName.trim()); } catch { return actor.dutyName.trim(); }
+      }
+      const cl = typeof actor?.client === "string" ? actor.client.trim() : "";
+      return /^opencode-duty[-_.]/i.test(cl) ? cl : "";
+    })();
+    if (rawDutyHeaderName) {
+      const hdrKey = "ai:" + rawDutyHeaderName.toLowerCase();
+      const byHdr = allClaimed.find((d) => d.to === hdrKey || String(d.name || "").toLowerCase() === rawDutyHeaderName.toLowerCase());
+      if (byHdr) return byHdr;
     }
     const rawLabel = typeof actor?.label === "string" ? actor.label.trim() : "";
     if (rawLabel) {
@@ -928,10 +998,15 @@ export class CanvasConsole {
   /** duty-stop-steer-20261129: 查找当前外部 MCP 会话绑定的在岗值守身份。 */
   findDutyIdentityForSession(owner, actor) {
     if (actor?.kind === "local" || String(owner || "").startsWith("native-chat")) return null;
+    const tokHint = typeof actor?.dutySeatToken === "string" ? actor.dutySeatToken.trim() : "";
+    if (tokHint) {
+      const byTok = this.findDutyIdentityByToken(tokHint);
+      if (byTok?.duty && !byTok.duty.off && safeDutyTokenEq(tokHint, byTok.duty.seatToken || "")) return byTok;
+    }
     const sess = this.dutySessionOf(owner, actor);
     if (!sess) return null;
     for (const i of this.ids.values()) {
-      if (i?.duty && !i.duty.off && i.duty.mcpSession === sess) return i;
+      if (i?.duty && !i.duty.off && sameDutySession(i.duty.mcpSession, sess)) return i;
     }
     return null;
   }
@@ -1013,7 +1088,8 @@ export class CanvasConsole {
       if (project && idn && idn.projectSource !== "join") { idn.project = project; idn.projectSource = "inferred"; }
       const at = this.now();
       const kind = toolKind(t, args);
-      const entry = { id: this.nextId++, at, ai: key, tool: t, kind, status: "running", detail: describeCall(t, args), project: idn?.project || project || null, sess: typeof actor?.mcpSession === "string" && actor.mcpSession ? actor.mcpSession : owner ? String(owner) : "" }; // duty-conn-20261128: 没有 MCP 会话 ID 时用连接的 owner 区分连接 // duty-fix-20261128: 记下发起这次调用的 MCP 会话，值守占座只看别的会话
+      const resolvedSess = this.dutySessionOf(owner, actor);
+      const entry = { id: this.nextId++, at, ai: key, tool: t, kind, status: "running", detail: describeCall(t, args), project: idn?.project || project || null, sess: resolvedSess || (owner ? String(owner) : "") }; // duty-conn-20261128: 优先取已确认有状态会话 ID，避免临时 bridge:<uuid> 污染座位会话
       if (kind === "file") entry.paths = (t === "apply_patch" ? patchPaths(args?.patch) : paths.filter((p) => p !== args?.cwd)).slice(0, 30);
       // activity-redesign: the task card this call belongs to (its task_id reference) and, for card writes, the new
       // lifecycle and title as sent — the 活动 timeline groups by card and words card writes from these, never guesses.
@@ -1024,12 +1100,12 @@ export class CanvasConsole {
         if (typeof args?.task_title === "string" && args.task_title.trim()) entry.taskTitle = oneLine(args.task_title, 120);
       }
       if (idn) { idn.lastAt = at; idn.lastTool = t; idn.calls += 1; if (kind === "wait") idn.lastWaitAt = at; else idn.lastWorkAt = at; }
-      const rawTokBegin = typeof args?.seat_token === "string" ? args.seat_token.trim() : "";
+      const rawTokBegin = typeof args?.seat_token === "string" && args.seat_token.trim() ? args.seat_token.trim() : (typeof actor?.dutySeatToken === "string" ? actor.dutySeatToken.trim() : "");
       const tokenMatchedDutyIdn = rawTokBegin ? [...this.ids.values()].find((x) => x?.duty && !x.duty.off && x.duty.seatToken && safeDutyTokenEq(rawTokBegin, x.duty.seatToken)) : null;
-      const dutyOwnerIdn = tokenMatchedDutyIdn || this.findDutyIdentityForSession(owner, actor) || (idn?.duty && !idn.duty.off && (!idn.duty.mcpSession || (entry.sess && entry.sess === idn.duty.mcpSession)) ? idn : null);
+      const dutyOwnerIdn = tokenMatchedDutyIdn || this.findDutyIdentityForSession(owner, actor) || (idn?.duty && !idn.duty.off && (!idn.duty.mcpSession || (resolvedSess && sameDutySession(resolvedSess, idn.duty.mcpSession))) ? idn : null);
       if (dutyOwnerIdn?.duty && !dutyOwnerIdn.duty.off) {
         dutyOwnerIdn.duty.lastOwnerAt = at;
-        if (tokenMatchedDutyIdn && entry.sess && dutyOwnerIdn.duty.mcpSession !== entry.sess) dutyOwnerIdn.duty.mcpSession = entry.sess;
+        if (tokenMatchedDutyIdn && resolvedSess && !sameDutySession(dutyOwnerIdn.duty.mcpSession, resolvedSess)) dutyOwnerIdn.duty.mcpSession = resolvedSess;
         entry.dutyAi = dutyOwnerIdn.key;
       }
       this.log.push(entry);
@@ -1123,13 +1199,25 @@ export class CanvasConsole {
     try { outStr = failed ? (error ? (error.message || String(error)) : resultText(result)) : resultText(result); const io = this.io.get(id); if (io) io.output = outStr.length > 6000 ? outStr.slice(0, 6000) + "…" : outStr; } catch {}
     if (entry._dutyDirectClaim && !failed) {
       try {
-        const scTask = String(result?.structuredContent?.task_id || result?.structuredContent?.id || "").trim().toLowerCase();
+        const scTask = String(result?.structuredContent?.task_id || result?.structuredContent?.card_id || result?.structuredContent?.id || "").trim().toLowerCase();
+        const scOv = String(result?.structuredContent?.overview_session_id || "").trim();
+        const dc = entry._dutyDirectClaim;
         if (scTask) {
-          const dc = entry._dutyDirectClaim;
           if (!Array.isArray(dc._boundTaskIds)) dc._boundTaskIds = [];
           if (!dc._boundTaskIds.includes(scTask)) dc._boundTaskIds.push(scTask);
           const di = this.ids.get(dc.to);
           if (di) di.taskIds = [...new Set([...(di.taskIds || []), scTask])].slice(-20);
+          if (dc.to) {
+            this.mergeInto("card:" + scTask, dc.to);
+            this.byTask.set(scTask, dc.to);
+          }
+        }
+        if (scOv) {
+          if (!dc._overviewSessionId) dc._overviewSessionId = scOv;
+          if (dc.to) {
+            this.mergeInto("sess:" + scOv.toLowerCase(), dc.to);
+            this.bySession.set(scOv, dc.to);
+          }
         }
       } catch {}
     }
@@ -1366,9 +1454,14 @@ export class CanvasConsole {
 
   // ---------- 值守 (hark-duty-20261127) ----------
   dutySessionOf(owner, actor) {
-    if (typeof actor?.mcpSession === "string" && actor.mcpSession.trim()) return actor.mcpSession.trim();
+    const explicitSess = typeof actor?.sessionId === "string" && actor.sessionId.trim()
+      ? actor.sessionId.trim()
+      : typeof actor?.mcpSession === "string" && actor.mcpSession.trim()
+        ? actor.mcpSession.trim()
+        : "";
+    if (explicitSess) return normDutySession(explicitSess);
     const o = typeof owner === "string" ? owner.trim() : "";
-    return o && !/^bridge:[0-9a-f-]{36}$/i.test(o) ? o : "";
+    return o && !/^bridge:[0-9a-f-]{36}$/i.test(o) ? normDutySession(o) : "";
   }
   dutyInternalNameConflict(name, selfKey) {
     const lower = String(name || "").trim().toLowerCase();
@@ -1438,7 +1531,7 @@ export class CanvasConsole {
     if (tok && d?.seatToken && !safeDutyTokenEq(tok, d.seatToken)) {
       return { ok: false, reason: takenOver ? "replaced" : "taken" };
     }
-    if (sess && d?.mcpSession && sess === d.mcpSession) {
+    if (sess && d?.mcpSession && sameDutySession(sess, d.mcpSession)) {
       return { ok: true, reason: "same_session" };
     }
     if (!sess && !d?.mcpSession && !d?.seatToken) {
@@ -1464,7 +1557,7 @@ export class CanvasConsole {
     return !this.dutyCheckSeat(idn, sess, "", "duty_wait").ok;
   }
   /** duty-takeover-20261128: 这个连接是不是已经被接班替下了（没有会话 ID 的连接认不出来）。 */
-  dutyReplaced(i, sess) { return !!sess && (i?.duty?.replaced || []).includes(sess); }
+  dutyReplaced(i, sess) { return !!sess && (i?.duty?.replaced || []).some((x) => sameDutySession(x, sess)); }
   /** duty-stop-20261130: 用户在「模型提供商」页点「断开」：直接让这个值守座位下岗，没做完的单和排队请求退回给请求方，原连接再调用会收到 DUTY_STOPPED。 */
   dutyStop(aiKey, why = "user") {
     const i = this.ids.get(String(aiKey || ""));
@@ -1480,7 +1573,7 @@ export class CanvasConsole {
     this.touch(); setTimeout(() => { try { this.dutyModelsCheck(); } catch {} }, 0);
     return { name };
   }
-  dutyStoppedFor(i, sess) { return !!sess && !!i?.duty?.off && (i.duty.stopped || []).includes(sess); }
+  dutyStoppedFor(i, sess) { return !!sess && !!i?.duty?.off && (i.duty.stopped || []).some((x) => sameDutySession(x, sess)); }
   /** duty-takeover-20261128: 用户在画布上点「接班」：给这个值守座位生成一次性接班码（有效期＝断线保留时间），返回给新 AI 的一行提示。 */
   dutyHandoffCreate(aiKey) {
     const i = this.ids.get(String(aiKey || ""));
@@ -1612,10 +1705,10 @@ export class CanvasConsole {
     // 凭有效 seat_token 断线重连换了 MCP 会话：立即把座位平滑绑定到新会话（切勿记入 replaced，否则旧挂起轮询会被误判为被其他 AI 接班 DUTY_REPLACED）
     if (seatChk.reason === "seat_token" && idn.duty && !idn.duty.off) {
       idn.duty.lastOwnerAt = now;
-      if (ownerSess && idn.duty.mcpSession !== ownerSess) {
+      if (ownerSess && !sameDutySession(idn.duty.mcpSession, ownerSess)) {
         idn.duty.mcpSession = ownerSess;
         if (effectiveTool === "duty_wait") idn.duty.pollSeq = (idn.duty.pollSeq || 0) + 1;
-        if (ctx.owner && !/^bridge:[0-9a-f-]{36}$/i.test(String(ctx.owner))) this.byOwner.set(ctx.owner, key);
+        if (ctx.owner) this.byOwner.set(ctx.owner, key);
         if (effectiveTool === "duty_wait") {
           for (const w of [...this.waiters]) if (w.aiKey === key) { try { w.wake("reconnected"); } catch {} }
         }
@@ -1751,12 +1844,12 @@ export class CanvasConsole {
     const wasActiveSeat = !!this.dutyState(idn);
     // duty-reconnect-20261128: 没有会话 ID 的连接（无状态请求）认不出换了连接：超过 90 秒没来 duty_wait、手上也没单 → 说明断过线，当作新上岗
     const gone = !reconnectedByToken && !sess && !!idn.duty && !idn.duty.off && now - (idn.duty.lastPollAt || 0) >= 90e3 && ![...this.dutyClaims.values()].some((c) => c.by === key && c.status === "claimed");
-    const same = wasActiveSeat && idn.duty && !idn.duty.off && idn.duty.project === project.id && !gone && (reconnectedByToken || !sess || !idn.duty.mcpSession || idn.duty.mcpSession === sess);
+    const same = wasActiveSeat && idn.duty && !idn.duty.off && idn.duty.project === project.id && !gone && (reconnectedByToken || !sess || !idn.duty.mcpSession || sameDutySession(idn.duty.mcpSession, sess));
     if (!same) setTimeout(() => { try { this.dutyModelsCheck(); } catch {} }, 0); // duty-list-20261128
-    const keepExistingToken = wasActiveSeat && idn.duty && !idn.duty.off && idn.duty.seatToken && (same || reconnectedByToken || (sess && sess === idn.duty.mcpSession));
-    const prevExpiredSess = !wasActiveSeat && idn.duty?.mcpSession && idn.duty.mcpSession !== sess ? idn.duty.mcpSession : "";
+    const keepExistingToken = wasActiveSeat && idn.duty && !idn.duty.off && idn.duty.seatToken && (same || reconnectedByToken || (sess && sameDutySession(sess, idn.duty.mcpSession)));
+    const prevExpiredSess = !wasActiveSeat && idn.duty?.mcpSession && !sameDutySession(idn.duty.mcpSession, sess) ? idn.duty.mcpSession : "";
     const prevExpiredTok = !keepExistingToken && idn.duty?.seatToken ? idn.duty.seatToken : "";
-    const nextReplaced = [...(idn.duty?.replaced || []), ...(prevExpiredSess ? [prevExpiredSess] : [])].filter((x) => x && x !== sess).slice(-10);
+    const nextReplaced = [...(idn.duty?.replaced || []), ...(prevExpiredSess ? [prevExpiredSess] : [])].filter((x) => x && !sameDutySession(x, sess)).slice(-10);
     const nextReplacedTokens = [...(idn.duty?.replacedTokens || []), ...(prevExpiredTok ? [prevExpiredTok] : [])].filter(Boolean).slice(-10);
     const seatToken = keepExistingToken ? idn.duty.seatToken : newDutySeatToken();
     const myPollSeq = ((idn.duty?.pollSeq) || 0) + 1;
@@ -1845,7 +1938,7 @@ export class CanvasConsole {
     const sess = sessionId || (ownerId ? this.dutySessionOf(ownerId) : "");
     if (sess && this.ids) {
       for (const idn of this.ids.values()) {
-        if (idn?.duty && !idn.duty.off && idn.duty.mcpSession && idn.duty.mcpSession === sess) return true;
+        if (idn?.duty && !idn.duty.off && idn.duty.mcpSession && sameDutySession(idn.duty.mcpSession, sess)) return true;
       }
     }
     return false;
@@ -2028,7 +2121,7 @@ export class CanvasConsole {
         if (ownerIdn?.duty?.activeTaskId === id) ownerIdn.duty.activeTaskId = null;
       }
     }
-    try { if (d.status === "done") d.resolve(toolCalls?.length || thinking ? { text: String(text || ""), thinking: String(thinking || ""), toolCalls: toolCalls || [] } : String(text || "")); else d.reject(new Error(String(text || "值守 AI 没做成这次请求。"))); } catch {}
+    try { if (d.status === "done") d.resolve(toolCalls?.length || thinking || d.liveChat ? { text: String(text || ""), thinking: String(thinking || ""), toolCalls: toolCalls || [], ...(d.liveChat ? { _liveChat: d.liveChat } : {}) } : String(text || "")); else d.reject(new Error(String(text || "值守 AI 没做成这次请求。"))); } catch {}
     this.touch(true);
   }
   /** A model request to the on-duty AI called name: queued, one at a time; resolves with its duty_report(done) text. */
