@@ -88,6 +88,21 @@ var ChatMarkdownContentPart = class extends Disposable {
     const inUndoStop = findLast(context2.content, (e4) => e4.kind === "undoStop", context2.contentIndex)?.id;
     let globalCodeBlockIndexStart = codeBlockStartIndex;
     this.domNode = $47("div.chat-markdown-part");
+    {
+      const ocIsReq = isRequestVM(element);
+      const ocBaseTs = ocIsReq
+        ? (typeof element.requestTimestamp === "number" && element.requestTimestamp > 0 ? element.requestTimestamp : Date.now())
+        : (typeof element?.model?.timestamp === "number" && element.model.timestamp > 0 ? element.model.timestamp : Date.now());
+      const ocPart = context2.content?.[context2.contentIndex];
+      const ocOwner = ocIsReq ? "req:" + String(element.id || ocBaseTs) : String(element?.id || element?.requestId || "resp");
+      this.domNode.dataset.ocOwnerKey = ocOwner + ":" + (context2.contentIndex ?? 0);
+      this.domNode.dataset.ocPartTs = String(typeof ocPart?.ocAppearedAt === "number" && ocPart.ocAppearedAt > 0 ? ocPart.ocAppearedAt : ocBaseTs);
+      this.domNode.dataset.ocIsRequest = ocIsReq ? "1" : "0";
+      this.domNode.dataset.ocStreaming = (!isResponseVM(element) || element.isComplete) ? "0" : "1";
+      if (Array.isArray(ocPart?.ocBlockTimes)) {
+        this.domNode._ocBlockTimes = ocPart.ocBlockTimes;
+      }
+    }
     // hark-file-preview3: 回复正文里的文件链接（[name](file:///... 或 E:/...)）左键 = 预览层，和引用、产物卡片一致；中键 / 带修饰键 / 带行号的链接仍按原方式打开
     this._register(addDisposableListener(this.domNode, "click", (e) => {
       try {
@@ -337,6 +352,8 @@ var ChatMarkdownContentPart = class extends Disposable {
         scrollable.scanDomNode();
       }
       store.add(wrapTablesWithScrollable(this.domNode, layoutParticipants));
+      this.domNode.dataset.ocStreaming = (!isResponseVM(element) || element.isComplete) ? "0" : "1";
+      globalThis.__ocRestampMarkdownDom?.(this.domNode);
       dispose(reusableOutputCodeBlockRefs.values());
     };
     doRenderMarkdown();

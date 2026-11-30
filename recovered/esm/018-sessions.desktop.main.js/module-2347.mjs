@@ -16,6 +16,7 @@ import { parseRemoteAgentHostSessionTypeAuthority } from "./module-0959.mjs";
 import { IChatSessionsService, SessionType, isAgentHostTarget, localChatSessionType } from "./module-0961.mjs";
 import { IStorageService } from "./module-0512.mjs";
 import { IAgentSessionsService } from "./module-1463.mjs";
+import { ISessionsManagementService } from "./module-1766.mjs";
 import { CancellationToken } from "./module-0025.mjs";
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, dispose, toDisposable } from "./module-0012.mjs";
 import { ResourceMap } from "./module-0008.mjs";
@@ -240,7 +241,7 @@ function ocExtractMathematicianJsonReply(element) {
   if (!text || text.length > 2400) {
     return void 0;
   }
-  const fenceMatch = text.match(/^```(?:json|JSON)?\s*\r?\n([\s\S]*?)\r?\n```$/);
+  const fenceMatch = text.match(/^```(?:[a-zA-Z0-9_-]+)?\s*([\s\S]*?)\s*```$/);
   if (fenceMatch) {
     text = fenceMatch[1].trim();
   }
@@ -271,7 +272,7 @@ function ocExtractMathematicianJsonReply(element) {
   return { baseName, rawMath: mathVal, rawProb: prob };
 }
 
-async function ocResolveUniqueMathematicianTitle(baseName, sessionResource, chatService, agentSessionsService) {
+async function ocResolveUniqueMathematicianTitle(baseName, sessionResource, chatService, agentSessionsService, sessionsManagementService) {
   const existing = /* @__PURE__ */ new Set();
   const selfStr = sessionResource?.toString?.() ?? "";
   try {
@@ -303,6 +304,19 @@ async function ocResolveUniqueMathematicianTitle(baseName, sessionResource, chat
     }
   } catch {
   }
+  try {
+    const managedSessions = sessionsManagementService?.getSessions?.();
+    if (Array.isArray(managedSessions)) {
+      for (const s of managedSessions) {
+        if (s?.resource?.toString?.() === selfStr) continue;
+        const chats = s?.chats?.get?.();
+        if (Array.isArray(chats) && chats.some((c) => c?.resource?.toString?.() === selfStr)) continue;
+        const t = String(s?.title?.get?.() ?? "").trim();
+        if (t) existing.add(t);
+      }
+    }
+  } catch {
+  }
   if (!existing.has(baseName)) {
     return baseName;
   }
@@ -329,20 +343,21 @@ var ChatOcJsonRenameContentPart = class extends Disposable {
     return other.kind === "ocJsonRename" && other.stateKey === this.content.stateKey && other.baseName === this.content.baseName;
   }
   _getServices() {
-    let storageService, chatSessionsService, agentSessionsService;
+    let storageService, chatSessionsService, agentSessionsService, sessionsManagementService;
     try {
       this.instantiationService.invokeFunction((accessor) => {
         try { storageService = accessor.get(IStorageService); } catch {}
         try { chatSessionsService = accessor.get(IChatSessionsService); } catch {}
         try { agentSessionsService = accessor.get(IAgentSessionsService); } catch {}
+        try { sessionsManagementService = accessor.get(ISessionsManagementService); } catch {}
       });
     } catch {
     }
-    return { storageService, chatSessionsService, agentSessionsService };
+    return { storageService, chatSessionsService, agentSessionsService, sessionsManagementService };
   }
   _render() {
     clearNode(this.domNode);
-    const { storageService, chatSessionsService, agentSessionsService } = this._getServices();
+    const { storageService, chatSessionsService, agentSessionsService, sessionsManagementService } = this._getServices();
     const saved = ocGetJsonAutoTitleEntry(storageService, this.content.stateKey);
     if (saved?.status === "dismissed") {
       this.domNode.classList.add("hidden");
@@ -362,7 +377,7 @@ var ChatOcJsonRenameContentPart = class extends Disposable {
     iconEl.setAttribute("aria-hidden", "true");
     const msgEl = append(this.domNode, $("span.oc-json-rename-text"));
     msgEl.textContent = `检测到数学家映射结果，是否自动将对话名设为「${this.content.baseName}」？`;
-    void ocResolveUniqueMathematicianTitle(this.content.baseName, this.content.sessionResource, this.chatService, agentSessionsService).then((previewTitle) => {
+    void ocResolveUniqueMathematicianTitle(this.content.baseName, this.content.sessionResource, this.chatService, agentSessionsService, sessionsManagementService).then((previewTitle) => {
       if (!this.domNode.isConnected || this.domNode.classList.contains("is-accepted") || this.domNode.classList.contains("hidden")) {
         return;
       }
@@ -381,9 +396,14 @@ var ChatOcJsonRenameContentPart = class extends Disposable {
       busy = true;
       acceptBtn.disabled = true;
       try {
-        const finalTitle = await ocResolveUniqueMathematicianTitle(this.content.baseName, this.content.sessionResource, this.chatService, agentSessionsService);
+        const finalTitle = await ocResolveUniqueMathematicianTitle(this.content.baseName, this.content.sessionResource, this.chatService, agentSessionsService, sessionsManagementService);
         const sessionType = getChatSessionType(this.content.sessionResource);
-        if (sessionType === localChatSessionType || this.chatService.getSession(this.content.sessionResource)) {
+        const selfStr = this.content.sessionResource?.toString?.() ?? "";
+        const managedList = sessionsManagementService?.getSessions?.();
+        const targetManaged = Array.isArray(managedList) ? managedList.find((s) => s?.resource?.toString?.() === selfStr || (Array.isArray(s?.chats?.get?.()) && s.chats.get().some((c) => c?.resource?.toString?.() === selfStr))) : void 0;
+        if (targetManaged && typeof sessionsManagementService?.renameSession === "function") {
+          await sessionsManagementService.renameSession(targetManaged, finalTitle);
+        } else if (sessionType === localChatSessionType || this.chatService.getSession(this.content.sessionResource)) {
           await this.chatService.setChatSessionTitle(this.content.sessionResource, finalTitle);
         } else if (chatSessionsService?.renameChatSession) {
           await chatSessionsService.renameChatSession(this.content.sessionResource, finalTitle, CancellationToken.None);
@@ -850,6 +870,21 @@ function upvoteAnimationSettingToEnum(value2) {
 var OC_CHAT_BLOCK_TIME_CACHE = /* @__PURE__ */ new Map();
 var OC_CHAT_HOVER_DOCS = /* @__PURE__ */ new WeakSet();
 var OC_MD_BLOCK_TAGS = new Set(["P", "UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "H1", "H2", "H3", "H4", "H5", "H6", "HR", "DETAILS"]);
+function ocIsMarkdownBlockChild(ch) {
+  if (!ch || !ch.tagName) return false;
+  if (ch.style?.display === "none" || ch.hidden) return false;
+  if (OC_MD_BLOCK_TAGS.has(ch.tagName)) return true;
+  const cls = ch.classList;
+  if (!cls) return false;
+  return cls.contains("code") ||
+    cls.contains("interactive-result-code-block") ||
+    cls.contains("chat-codeblock") ||
+    cls.contains("chat-codeblock-pill-widget") ||
+    cls.contains("collapsed-code-block") ||
+    cls.contains("rendered-markdown-table-scroll-wrapper") ||
+    cls.contains("monaco-scrollable-element") ||
+    cls.contains("chat-extensions-content-part");
+}
 
 function ocPad2(n) {
   return n < 10 ? "0" + n : String(n);
@@ -889,25 +924,61 @@ function ocCacheBlockTime(key, fallbackTs) {
   return v;
 }
 
-function ocStampMarkdownBlocks(partRoot, ownerId, partIdx, blockTimes, partTs, isComplete) {
+function ocStampMarkdownBlocks(partRoot, ownerId, partIdx, blockTimes, partTs, isComplete, isRequest) {
   if (!partRoot) return;
+  const ownerKey = ownerId !== null && ownerId !== void 0
+    ? ownerId + ":" + partIdx
+    : (partRoot.dataset?.ocOwnerKey || "resp:0");
+  const resolvedPartTs = Number(partTs) > 0 ? Number(partTs) : (Number(partRoot.dataset?.ocPartTs) || Date.now());
+  const reqMode = Boolean(isRequest ?? (partRoot.dataset?.ocIsRequest === "1" || partRoot.closest?.(".interactive-request")));
+  if (partRoot.dataset) {
+    partRoot.dataset.ocOwnerKey = ownerKey;
+    partRoot.dataset.ocPartTs = String(resolvedPartTs);
+    partRoot.dataset.ocStreaming = isComplete ? "0" : "1";
+    partRoot.dataset.ocIsRequest = reqMode ? "1" : "0";
+    if (partRoot !== partRoot.querySelector?.(".rendered-markdown") && !partRoot.classList?.contains("rendered-markdown")) {
+      delete partRoot.dataset.ocAppearedAt;
+    }
+  }
+  if (Array.isArray(blockTimes)) {
+    partRoot._ocBlockTimes = blockTimes;
+  } else if (!blockTimes && Array.isArray(partRoot._ocBlockTimes)) {
+    blockTimes = partRoot._ocBlockTimes;
+  }
   const md = partRoot.classList?.contains("rendered-markdown") ? partRoot : partRoot.querySelector?.(".rendered-markdown");
   if (!md) return;
-  delete md.dataset.ocAppearedAt;
-  md.dataset.ocOwnerKey = ownerId + ":" + partIdx;
-  md.dataset.ocPartTs = String(partTs);
+  md.dataset.ocOwnerKey = ownerKey;
+  md.dataset.ocPartTs = String(resolvedPartTs);
   md.dataset.ocStreaming = isComplete ? "0" : "1";
+  if (reqMode) {
+    md.dataset.ocAppearedAt = String(resolvedPartTs);
+    const reqStamped = md.querySelectorAll?.("[data-oc-appeared-at]") ?? [];
+    for (let k = 0; k < reqStamped.length; k++) {
+      if (reqStamped[k] !== md) delete reqStamped[k].dataset.ocAppearedAt;
+    }
+    return;
+  }
+  delete md.dataset.ocAppearedAt;
   const kids = md.children;
   let stamped = 0;
   for (let b = 0; b < kids.length; b++) {
     const ch = kids[b];
-    if (!OC_MD_BLOCK_TAGS.has(ch.tagName) && !ch.classList?.contains("chat-codeblock")) continue;
+    if (!ocIsMarkdownBlockChild(ch)) {
+      if (ch?.dataset && ch.style?.display !== "none" && !ch.hidden && (ch.textContent || "").trim().length > 0) {
+        const fbKey = ownerKey + ":md:" + b;
+        ch.dataset.ocAppearedAt = String(ocCacheBlockTime(fbKey, isComplete ? resolvedPartTs : Date.now()));
+        stamped++;
+      }
+      continue;
+    }
     stamped++;
     const explicitTs = Array.isArray(blockTimes) && typeof blockTimes[b] === "number" && blockTimes[b] > 0 ? blockTimes[b] : 0;
-    const key = ownerId + ":" + partIdx + ":md:" + b;
-    const ts = explicitTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(key, explicitTs), explicitTs) : ocCacheBlockTime(key, isComplete ? partTs : Date.now());
+    const key = ownerKey + ":md:" + b;
+    const ts = explicitTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(key, explicitTs), explicitTs) : ocCacheBlockTime(key, isComplete ? resolvedPartTs : Date.now());
     if (ch.tagName === "UL" || ch.tagName === "OL") {
-      const lis = ch.querySelectorAll?.(":scope > li") ?? [];
+      const nestedLists = ch.querySelectorAll?.("ul, ol") ?? [];
+      for (let nl = 0; nl < nestedLists.length; nl++) delete nestedLists[nl].dataset.ocAppearedAt;
+      const lis = ch.querySelectorAll?.("li") ?? [];
       if (lis.length) {
         delete ch.dataset.ocAppearedAt;
         for (let liIdx = 0; liIdx < lis.length; liIdx++) {
@@ -928,17 +999,29 @@ function ocStampMarkdownBlocks(partRoot, ownerId, partIdx, blockTimes, partTs, i
   }
   if (stamped === 0 && kids.length > 0) {
     for (let b = 0; b < kids.length; b++) {
-      if (kids[b]?.dataset && !kids[b].dataset.ocAppearedAt) {
-        kids[b].dataset.ocAppearedAt = String(partTs);
+      if (kids[b]?.dataset && kids[b].style?.display !== "none" && !kids[b].hidden && !kids[b].dataset.ocAppearedAt) {
+        kids[b].dataset.ocAppearedAt = String(resolvedPartTs);
       }
     }
   }
 }
+globalThis.__ocRestampMarkdownDom = (domNode) => {
+  if (!domNode?.dataset?.ocOwnerKey) return;
+  ocStampMarkdownBlocks(
+    domNode,
+    null,
+    null,
+    domNode._ocBlockTimes,
+    Number(domNode.dataset.ocPartTs) || Date.now(),
+    domNode.dataset.ocStreaming !== "1",
+    domNode.dataset.ocIsRequest === "1"
+  );
+};
 
 var OC_SUB_ITEM_SELECTOR = "details.opencode-chat-activity, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-artifact-card, .oc-chat-artifact, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, details.oc-qa-receipt, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .chat-tool-invocation-part";
-var OC_HOVER_CONTAINER_EXCLUDE = ".interactive-item-container, .interactive-response, .interactive-request, .value, .header, .chat-markdown-part, .rendered-markdown, .chat-thinking-box, .chat-thinking-collapsible, .chat-used-context-list, .chat-thinking-tool-wrapper, .chat-collapsible-hover-container, .oc-reply-task-slot, .oc-reply-task-card.expanded, .oc-reply-task-body, .oc-turn-files, .oc-chat-changes, .oc-chat-changes-list, .oc-chat-artifacts, .oc-chat-web-sources, .oc-web-sources-list, .oc-chat-related, .oc-related-list, .opencode-chat-card-tool, .opencode-chat-activity-body, .oc-tool-batch-items, .oc-qa-receipt-body, details[open], details.opencode-chat-activity[open], details.completed-response-disclosure[open], details.oc-tool-batch-group[open], details.oc-qa-receipt[open]";
-var OC_HOVER_BOX_CARDS = ".chat-codeblock, pre, table, blockquote, hr, .oc-artifact-card, .oc-chat-artifact, .oc-vsc-file, .oc-art-frameless-media, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-activity-inline-visual, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-title-row, .oc-reply-task-item, .opencode-chat-activity-item, details.opencode-chat-activity > summary, summary.completed-response-summary, summary.oc-tool-batch-summary, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip";
-var OC_LAZY_STAMP_SELECTOR = ".chat-thinking-item:not(.chat-thinking-spinner-item), summary.completed-response-summary, summary.oc-tool-batch-summary, details.opencode-chat-activity > summary, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-chat-artifact, .oc-artifact-card, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-item, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip";
+var OC_HOVER_CONTAINER_EXCLUDE = ".interactive-item-container, .interactive-response, .interactive-request, .value, .header, .interactive-response .chat-markdown-part, .interactive-response .rendered-markdown, .chat-thinking-box, .chat-used-context, .chat-used-context-label, .chat-thinking-collapsible, .chat-used-context-list, .chat-thinking-tool-wrapper, .chat-collapsible-hover-container, .oc-reply-task-slot, .oc-reply-task-card.expanded, .oc-reply-task-body, .oc-turn-files, .oc-chat-changes, .oc-chat-changes-list, .oc-chat-artifacts, .oc-chat-web-sources, .oc-web-sources-list, .oc-chat-related, .oc-related-list, .opencode-chat-card-tool, .opencode-chat-activity-body, .oc-tool-batch-items, .oc-qa-receipt-body, details.completed-response-disclosure, details.oc-tool-batch-group, details.opencode-chat-activity, details.oc-qa-receipt[open], details[open]:not(.completed-response-disclosure):not(.oc-tool-batch-group):not(.opencode-chat-activity)";
+var OC_HOVER_BOX_CARDS = ".interactive-request .value .rendered-markdown, .chat-request-bubble, .rendered-markdown > .code, .interactive-result-code-block, .chat-codeblock, .chat-codeblock-pill-widget, .collapsed-code-block, .rendered-markdown-table-scroll-wrapper, pre, table, blockquote, hr, .oc-artifact-card, .oc-chat-artifact, .oc-vsc-file, .oc-art-frameless-media, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-activity-inline-visual, .oc-qa-receipt-header, .oc-qa-receipt-row, details.oc-qa-receipt:not([open]), .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-title-row, .oc-reply-task-item, .opencode-chat-activity-item, details.opencode-chat-activity > summary, summary.completed-response-summary, summary.oc-tool-batch-summary, .chat-used-context-label > .monaco-button, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .opencode-run-clock, .chat-response-timing, .opencode-usage-pill, .chat-request-timestamp";
+var OC_LAZY_STAMP_SELECTOR = ".interactive-request .value .rendered-markdown, .interactive-response .rendered-markdown > p, .interactive-response .rendered-markdown > h1, .interactive-response .rendered-markdown > h2, .interactive-response .rendered-markdown > h3, .interactive-response .rendered-markdown > h4, .interactive-response .rendered-markdown > h5, .interactive-response .rendered-markdown > h6, .interactive-response .rendered-markdown li, .interactive-response .rendered-markdown > pre, .interactive-response .rendered-markdown > blockquote, .interactive-response .rendered-markdown > table, .interactive-response .rendered-markdown > hr, .interactive-response .rendered-markdown > .code, .interactive-response .rendered-markdown > .interactive-result-code-block, .interactive-response .rendered-markdown > .chat-codeblock, .interactive-response .rendered-markdown > .chat-codeblock-pill-widget, .interactive-response .rendered-markdown > .collapsed-code-block, .interactive-response .rendered-markdown > .rendered-markdown-table-scroll-wrapper, .interactive-response .rendered-markdown > .monaco-scrollable-element, .interactive-response .rendered-markdown > details > summary, .chat-used-context-label > .monaco-button, .chat-thinking-item:not(.chat-thinking-spinner-item), summary.completed-response-summary, summary.oc-tool-batch-summary, details.opencode-chat-activity > summary, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-chat-artifact, .oc-artifact-card, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-item, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .opencode-run-clock, .chat-response-timing, .opencode-usage-pill, .chat-request-timestamp";
 
 function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
   if (!valueEl) return;
@@ -956,8 +1039,7 @@ function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
     const grpTs = minTs || ocCacheBlockTime(ownerId + ":batch:" + bIdx, fallbackTs);
     const bSum = grp.querySelector?.(":scope > summary.oc-tool-batch-summary, :scope > summary");
     if (bSum) bSum.dataset.ocAppearedAt = String(grpTs);
-    if (grp.open) delete grp.dataset.ocAppearedAt;
-    else grp.dataset.ocAppearedAt = String(grpTs);
+    delete grp.dataset.ocAppearedAt;
   }
   const discSum = disc.querySelector?.(":scope > summary.completed-response-summary, :scope > summary");
   let earliest = 0;
@@ -969,8 +1051,7 @@ function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
   }
   const discTs = earliest || ocCacheBlockTime(ownerId + ":disclosure", fallbackTs);
   if (discSum) discSum.dataset.ocAppearedAt = String(discTs);
-  if (disc.open) delete disc.dataset.ocAppearedAt;
-  else disc.dataset.ocAppearedAt = String(discTs);
+  delete disc.dataset.ocAppearedAt;
 }
 
 function ocStampChatResponseTimestamps(element, contentList, renderedParts, templateData) {
@@ -1016,28 +1097,38 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
     const isThinkingPart = cp?.kind === "thinking" || dom.classList?.contains("chat-thinking-box");
     if (isMdPart) {
       delete dom.dataset.ocAppearedAt;
-      ocStampMarkdownBlocks(dom, ownerId, i, cp?.ocBlockTimes, partTs, isDone);
+      ocStampMarkdownBlocks(dom, ownerId, i, cp?.ocBlockTimes, partTs, isDone, false);
       continue;
     }
     if (isThinkingPart) {
       delete dom.dataset.ocAppearedAt;
-      const hdrBtn = dom.querySelector?.(":scope > .chat-collapsible-hover-container > .monaco-button, :scope > .monaco-button");
+      dom.dataset.ocPartTs = String(partTs);
+      dom.dataset.ocStreaming = isDone ? "0" : "1";
+      const hdrBtn = dom.querySelector?.(":scope > .chat-used-context-label > .monaco-button, :scope > .chat-collapsible-hover-container > .monaco-button, :scope > .monaco-button");
       if (hdrBtn) hdrBtn.dataset.ocAppearedAt = String(partTs);
       const rows = dom.querySelectorAll?.(".chat-thinking-item:not(.chat-thinking-spinner-item)") ?? [];
       for (let r = 0; r < rows.length; r++) {
         const expTs = Array.isArray(cp?.ocBlockTimes) && cp.ocBlockTimes[r] > 0 ? cp.ocBlockTimes[r] : 0;
         const rKey = ownerId + ":" + i + ":th:" + r;
-        const rTs = expTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(rKey, expTs), expTs) : Number(rows[r].dataset.ocAppearedAt) || ocCacheBlockTime(rKey, isDone ? partTs : Date.now());
+        const rawRowTs = Number(rows[r].dataset.ocAppearedAt) || 0;
+        const validExisting = rawRowTs > 0 && (!isDone || rawRowTs <= doneTs + 2000) ? rawRowTs : 0;
+        const rTs = expTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(rKey, expTs), expTs) : validExisting || ocCacheBlockTime(rKey, isDone ? partTs : Date.now());
         rows[r].dataset.ocAppearedAt = String(rTs);
       }
       const nestedMds = dom.querySelectorAll?.(".rendered-markdown") ?? [];
       for (let mIdx = 0; mIdx < nestedMds.length; mIdx++) {
         if (!nestedMds[mIdx].closest(".chat-thinking-item")) {
           const mTs = ocCacheBlockTime(ownerId + ":" + i + ":thmd:" + mIdx, isDone ? partTs : Date.now());
-          ocStampMarkdownBlocks(nestedMds[mIdx], ownerId, i + "_th" + mIdx, void 0, mTs, isDone);
+          ocStampMarkdownBlocks(nestedMds[mIdx], ownerId, i + "_th" + mIdx, void 0, mTs, isDone, false);
         }
       }
       continue;
+    }
+    if (dom.classList?.contains("chat-used-context")) {
+      delete dom.dataset.ocAppearedAt;
+      dom.dataset.ocPartTs = String(partTs);
+      const ctxBtn = dom.querySelector?.(":scope > .chat-used-context-label > .monaco-button");
+      if (ctxBtn) ctxBtn.dataset.ocAppearedAt = String(partTs);
     }
     const subItems = dom.querySelectorAll?.(OC_SUB_ITEM_SELECTOR) ?? [];
     if (subItems.length > 0) {
@@ -1052,7 +1143,7 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
         if (sub.tagName === "DETAILS") {
           const sum = sub.querySelector?.(":scope > summary");
           if (sum && !sum.dataset.ocAppearedAt) sum.dataset.ocAppearedAt = String(subTs);
-          if (sub.open) delete sub.dataset.ocAppearedAt;
+          if (sub.matches?.(OC_HOVER_CONTAINER_EXCLUDE) || sub.open) delete sub.dataset.ocAppearedAt;
           else sub.dataset.ocAppearedAt = String(subTs);
         } else if (!sub.dataset.ocAppearedAt) {
           sub.dataset.ocAppearedAt = String(subTs);
@@ -1065,6 +1156,12 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
     } else {
       delete dom.dataset.ocAppearedAt;
     }
+  }
+  if (templateData.footerDetailsContainer) {
+    const fTiming = templateData.footerDetailsContainer.querySelector?.(".chat-response-timing");
+    if (fTiming) fTiming.dataset.ocAppearedAt = String(doneTs);
+    const fUsage = templateData.footerDetailsContainer.querySelector?.(".opencode-usage-pill");
+    if (fUsage) fUsage.dataset.ocAppearedAt = String(doneTs);
   }
   ocStampDisclosureAndBatches(templateData.value, ownerId, baseTs);
 }
@@ -1091,13 +1188,20 @@ function ocStampChatRequestTimestamps(element, templateData) {
       if (bubble?.dataset) bubble.dataset.ocAppearedAt = String(reqTs);
       if (ch.classList?.contains("chat-markdown-part") || ch.classList?.contains("rendered-markdown") || ch.querySelector?.(".rendered-markdown")) {
         if (ch !== bubble) delete ch.dataset.ocAppearedAt;
-        ocStampMarkdownBlocks(ch, ownerId, i, void 0, reqTs, true);
+        ocStampMarkdownBlocks(ch, ownerId, i, void 0, reqTs, true, true);
       } else if (ch.matches?.(OC_HOVER_CONTAINER_EXCLUDE)) {
         delete ch.dataset.ocAppearedAt;
       } else {
         ch.dataset.ocAppearedAt = String(reqTs);
       }
     }
+  }
+  const reqMds = templateData.value?.querySelectorAll?.(".rendered-markdown") ?? [];
+  for (let m = 0; m < reqMds.length; m++) {
+    reqMds[m].dataset.ocAppearedAt = String(reqTs);
+  }
+  if (templateData.requestTimestampContainer?.dataset && (templateData.requestTimestampContainer.textContent || "").trim()) {
+    templateData.requestTimestampContainer.dataset.ocAppearedAt = String(reqTs);
   }
   const atts = templateData.rowContainer.querySelectorAll?.(".chat-attached-context-attachment, .oc-pasted-chip") ?? [];
   for (let a = 0; a < atts.length; a++) {
@@ -1110,23 +1214,32 @@ function ocMeasureHoverTargetRect(doc, targetEl) {
   const box = targetEl.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return null;
   if (targetEl.matches?.(OC_HOVER_BOX_CARDS)) {
-    return box;
+    return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height, hitLeft: box.left };
   }
   try {
     const rng = doc.createRange();
-    rng.selectNodeContents(targetEl);
+    const subList = targetEl.tagName === "LI" ? targetEl.querySelector?.(":scope > ul, :scope > ol") : null;
+    if (subList) {
+      rng.setStart(targetEl, 0);
+      rng.setEndBefore(subList);
+    } else {
+      rng.selectNodeContents(targetEl);
+    }
     const tr = rng.getBoundingClientRect();
     if (tr.width > 0 && tr.height > 0) {
-      const left = Math.max(box.left, tr.left - 2);
-      const right = Math.min(box.right, tr.right + 2);
+      const isLi = targetEl.tagName === "LI";
+      const left = isLi ? Math.min(box.left, tr.left) - 18 : Math.max(box.left, tr.left - 2);
+      const hitLeft = isLi ? Math.min(box.left, tr.left) - 28 : left;
+      const right = Math.min(box.right, tr.right + 4);
       const top = Math.max(box.top, tr.top - 2);
       const bottom = Math.min(box.bottom, tr.bottom + 2);
       if (right > left && bottom > top) {
-        return { left, right, top, bottom, width: right - left, height: bottom - top };
+        return { left, right, top, bottom, width: right - left, height: bottom - top, hitLeft };
       }
     }
   } catch {}
-  return box;
+  const hitLeft = targetEl.tagName === "LI" ? box.left - 28 : box.left;
+  return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height, hitLeft };
 }
 
 function installOcChatHoverTime(doc) {
@@ -1135,14 +1248,15 @@ function installOcChatHoverTime(doc) {
   const st = doc.createElement("style");
   st.id = "oc-chat-hover-second-time-style";
   st.textContent = [
-    ".oc-chat-hover-time-badge { position: fixed; pointer-events: none; z-index: 10000; height: 20px; line-height: 18px; padding: 0 6px; border-radius: 4px; font-family: var(--monaco-monospace-font, Consolas, monospace); font-variant-numeric: tabular-nums; font-size: 11px; letter-spacing: 0.2px; white-space: nowrap; box-sizing: border-box; opacity: 0; transition: opacity 85ms ease; background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 94%, transparent); color: var(--vscode-descriptionForeground, #9da5b4); border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.32)); box-shadow: 0 2px 8px rgba(0,0,0,0.26); }",
-    ".oc-chat-hover-time-badge.visible { opacity: 1; }",
-    ".interactive-item-container .oc-chat-time-hovered { border-radius: 3px; box-shadow: -2px 0 0 0 color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 55%, transparent); }"
+    ".oc-chat-hover-time-badge { position: fixed; pointer-events: none !important; z-index: 2147483640; height: 20px; line-height: 18px; padding: 0 6px; border-radius: 4px; font-family: var(--monaco-monospace-font, Consolas, monospace); font-variant-numeric: tabular-nums; font-size: 11px; letter-spacing: 0.2px; white-space: nowrap; box-sizing: border-box; opacity: 0; visibility: hidden; transition: opacity 85ms ease; background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 95%, transparent); color: var(--vscode-descriptionForeground, #9da5b4); border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.35)); box-shadow: 0 2px 8px rgba(0,0,0,0.28); }",
+    ".oc-chat-hover-time-badge.visible { opacity: 1 !important; visibility: visible !important; }",
+    ".interactive-item-container .oc-chat-time-hovered { border-radius: 3px; box-shadow: -2px 0 0 0 color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 60%, transparent); }",
+    ".interactive-item-container.interactive-request .value .rendered-markdown.oc-chat-time-hovered { box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 50%, transparent); }"
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(st);
   const badge = doc.createElement("div");
   badge.className = "oc-chat-hover-time-badge";
-  (doc.body || doc.documentElement).appendChild(badge);
+  (doc.querySelector?.(".monaco-workbench") || doc.body || doc.documentElement).appendChild(badge);
   const win = doc.defaultView || globalThis;
   let currentEl = null;
 
@@ -1155,25 +1269,27 @@ function installOcChatHoverTime(doc) {
   };
 
   const resolveHoverItem = (rawTarget, clientX, clientY) => {
-    if (!rawTarget || typeof rawTarget.closest !== "function") return null;
-    if (rawTarget.matches?.(OC_HOVER_CONTAINER_EXCLUDE)) return null;
-    const row = rawTarget.closest(".interactive-item-container");
+    const targetEl = rawTarget?.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
+    if (!targetEl || typeof targetEl.closest !== "function") return null;
+    const row = targetEl.closest(".interactive-item-container");
     if (!row) return null;
+    if (row.getAttribute("aria-hidden") === "true" && row.parentElement?.classList?.contains("chat-transcript-progress")) return null;
     // Lazy-stamp any newly morphed markdown block under cursor during live streaming
-    const mdParent = rawTarget.closest(".rendered-markdown[data-oc-owner-key]");
-    if (mdParent && rawTarget !== mdParent) {
-      let cur = rawTarget;
+    const mdParent = targetEl.closest(".interactive-response .rendered-markdown");
+    if (mdParent && targetEl !== mdParent) {
+      let cur = targetEl;
       while (cur && cur.parentElement !== mdParent) cur = cur.parentElement;
-      if (cur && cur.parentElement === mdParent && !cur.dataset.ocAppearedAt && (OC_MD_BLOCK_TAGS.has(cur.tagName) || cur.classList.contains("chat-codeblock"))) {
+      if (cur && cur.parentElement === mdParent && !cur.dataset.ocAppearedAt && ocIsMarkdownBlockChild(cur)) {
         const idx = Array.prototype.indexOf.call(mdParent.children, cur);
-        const pTs = Number(mdParent.dataset.ocPartTs) || Date.now();
-        const streaming = mdParent.dataset.ocStreaming === "1";
-        const bTs = ocCacheBlockTime(mdParent.dataset.ocOwnerKey + ":md:" + idx, streaming ? Date.now() : pTs);
+        const ownerKey = mdParent.dataset.ocOwnerKey || mdParent.parentElement?.dataset?.ocOwnerKey || ((row.dataset.ocOwnerId || "resp") + ":md");
+        const pTs = Number(mdParent.dataset.ocPartTs || mdParent.parentElement?.dataset?.ocPartTs || row.dataset.ocRowTs) || Date.now();
+        const streaming = (mdParent.dataset.ocStreaming || mdParent.parentElement?.dataset?.ocStreaming) === "1";
+        const bTs = ocCacheBlockTime(ownerKey + ":md:" + idx, streaming ? Date.now() : pTs);
         if (cur.tagName === "UL" || cur.tagName === "OL") {
-          const lis = cur.querySelectorAll?.(":scope > li") ?? [];
+          const lis = cur.querySelectorAll?.("li") ?? [];
           if (lis.length) {
             for (let liIdx = 0; liIdx < lis.length; liIdx++) {
-              if (!lis[liIdx].dataset.ocAppearedAt) lis[liIdx].dataset.ocAppearedAt = String(ocCacheBlockTime(mdParent.dataset.ocOwnerKey + ":md:" + idx + ":li:" + liIdx, bTs));
+              if (!lis[liIdx].dataset.ocAppearedAt) lis[liIdx].dataset.ocAppearedAt = String(ocCacheBlockTime(ownerKey + ":md:" + idx + ":li:" + liIdx, bTs));
             }
           } else {
             cur.dataset.ocAppearedAt = String(bTs);
@@ -1187,25 +1303,37 @@ function installOcChatHoverTime(doc) {
         }
       }
     }
-    let hit = rawTarget.closest("[data-oc-appeared-at]");
+    let hit = targetEl.closest("[data-oc-appeared-at]");
     while (hit && row.contains(hit) && hit.matches?.(OC_HOVER_CONTAINER_EXCLUDE)) {
       hit = hit.parentElement?.closest?.("[data-oc-appeared-at]") || null;
     }
     if (!hit || !row.contains(hit)) {
-      const lazyHit = rawTarget.closest(OC_LAZY_STAMP_SELECTOR);
+      const lazyHit = targetEl.closest(OC_LAZY_STAMP_SELECTOR);
       if (lazyHit && row.contains(lazyHit) && !lazyHit.matches?.(OC_HOVER_CONTAINER_EXCLUDE)) {
-        const fallbackTs = Number(row.dataset.ocRowTs) || Date.now();
+        const partHost = lazyHit.closest("[data-oc-part-ts]");
+        const fallbackTs = Number(partHost?.dataset?.ocPartTs || row.dataset.ocRowTs) || Date.now();
         lazyHit.dataset.ocAppearedAt = String(fallbackTs);
         hit = lazyHit;
       }
     }
     if (!hit || !row.contains(hit)) return null;
-    if ((hit.textContent || "").trim().length === 0 && !hit.matches?.("hr, img, video, canvas, svg, .oc-artifact-card, .oc-chat-artifact, .oc-art-frameless-media, .oc-activity-inline-visual, .chat-attached-context-attachment")) return null;
+    if (hit.classList?.contains("chat-thinking-item")) {
+      const thBox = hit.closest(".chat-thinking-box");
+      if (thBox && thBox.dataset.ocStreaming === "0") {
+        const pTs = Number(thBox.dataset.ocPartTs) || Number(row.dataset.ocRowTs) || 0;
+        const curTs = Number(hit.dataset.ocAppearedAt) || 0;
+        if (pTs > 0 && curTs > pTs + 120000) {
+          hit.dataset.ocAppearedAt = String(pTs);
+        }
+      }
+    }
+    if ((hit.textContent || "").trim().length === 0 && !hit.matches?.("hr, img, video, canvas, svg, .rendered-markdown > .code, .interactive-result-code-block, .oc-artifact-card, .oc-chat-artifact, .oc-art-frameless-media, .oc-activity-inline-visual, .chat-attached-context-attachment")) return null;
     const rect = ocMeasureHoverTargetRect(doc, hit);
     if (!rect) return null;
     // Reject hovers over blank horizontal/vertical whitespace outside the actual rendered content bounds
     if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
-      if (clientX < rect.left - 8 || clientX > rect.right + 16 || clientY < rect.top - 4 || clientY > rect.bottom + 4) {
+      const minX = (typeof rect.hitLeft === "number" ? rect.hitLeft : rect.left) - 10;
+      if (clientX < minX || clientX > rect.right + 18 || clientY < rect.top - 6 || clientY > rect.bottom + 6) {
         return null;
       }
     }
@@ -1215,7 +1343,7 @@ function installOcChatHoverTime(doc) {
   };
 
   const updateAtEvent = (e) => {
-    if (e.buttons !== 0) {
+    if (typeof e.buttons === "number" && e.buttons !== 0) {
       hideBadge();
       return;
     }
@@ -1225,6 +1353,12 @@ function installOcChatHoverTime(doc) {
       return;
     }
     const { hit, row, ts, rect: r } = res;
+    if (badge.parentElement === doc.body) {
+      const wb = row.closest(".monaco-workbench");
+      if (wb && win.getComputedStyle?.(wb)?.transform === "none") {
+        wb.appendChild(badge);
+      }
+    }
     const label = ocFormatSecondTimestamp(ts, false);
     if (!label) {
       hideBadge();
@@ -1272,7 +1406,8 @@ function installOcChatHoverTime(doc) {
     badge.classList.add("visible");
   };
 
-  doc.addEventListener("mousemove", updateAtEvent, { passive: true });
+  doc.addEventListener("pointermove", updateAtEvent, { capture: true, passive: true });
+  doc.addEventListener("mousemove", updateAtEvent, { capture: true, passive: true });
   doc.addEventListener("scroll", hideBadge, { capture: true, passive: true });
   doc.addEventListener("mousedown", hideBadge, { capture: true, passive: true });
   doc.addEventListener("mouseleave", hideBadge, { passive: true });
@@ -3069,6 +3204,7 @@ var ChatListItemRenderer = class extends Disposable {
           return;
         } else if (alreadyRenderedPart instanceof ChatThinkingContentPart && this.shouldPinPart(partToRender, element)) {
           renderedParts[contentIndex] = alreadyRenderedPart;
+          ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData);
           return;
         }
         if (partToRender.kind === "markdownContent" && alreadyRenderedPart instanceof ChatMarkdownContentPart && this.configService.getValue("chat.experimental.incrementalRendering.enabled" /* IncrementalRendering */)) {
@@ -3114,6 +3250,7 @@ var ChatListItemRenderer = class extends Disposable {
           renderedParts[contentIndex] = newPart2;
           alreadyRenderedPart?.domNode?.remove();
         }
+        ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData);
         return;
       }
       const newPart = this.renderChatContentPart(partToRender, templateData, context2, batchedSubagentParts);
@@ -3202,6 +3339,7 @@ var ChatListItemRenderer = class extends Disposable {
           if (finalResponsePart instanceof ChatMarkdownContentPart && !finalResponsePart.isRenderComplete) {
             templateData.completedResponseDisclosureDisposables.add(Event2.once(finalResponsePart.onDidFinishRendering)(() => {
               this.updateCompletedResponseDisclosure(element, content, templateData, false);
+              ocStampChatResponseTimestamps(element, content, templateData.renderedParts, templateData);
             }));
           }
         }
@@ -3318,6 +3456,7 @@ var ChatListItemRenderer = class extends Disposable {
       updateExpansionState();
       templateData.completedResponseDisclosureDisposables.add(addDisposableListener(details, "toggle", () => {
         updateExpansionState();
+        ocStampDisclosureAndBatches(templateData.value, String(element.id || element.requestId || "resp"), startedAt);
         if (details._ocExpectedOpen === details.open) {
           details._ocExpectedOpen = void 0;
           return;
