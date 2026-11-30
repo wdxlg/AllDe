@@ -77,11 +77,15 @@ function looksArenaOngoing(raw) {
 
 function inferArenaToastKind(item) {
   const raw = item.message?.raw || "";
+  const parsedFraction = computeProgressFraction(item);
   if (item.hasProgress && !item.progress.state.done) {
     const st = item.progress.state;
-    const hasDeterminate = (typeof st.total === "number" && st.total > 0) || (typeof st.worked === "number" && st.worked > 0);
-    const hasStepDetail = raw.includes(": ") || raw.includes("：") || raw.includes(" · ") || raw.length > 44;
-    return hasDeterminate || hasStepDetail ? "progress" : "spinner";
+    const hasDeterminate = (typeof st.total === "number" && st.total > 0) || (typeof st.worked === "number" && st.worked > 0) || parsedFraction !== void 0;
+    const hasMultiLineStep = raw.includes("\n");
+    return hasDeterminate || hasMultiLineStep ? "progress" : "spinner";
+  }
+  if (!item.hasActions && parsedFraction !== void 0 && looksArenaOngoing(raw)) {
+    return "progress";
   }
   if (item.severity === Severity2.Error) {
     return "error";
@@ -267,16 +271,32 @@ function splitProgressMessage(item) {
 }
 
 function computeProgressFraction(item) {
-  if (!item.hasProgress) {
-    return void 0;
+  if (item.hasProgress) {
+    const st = item.progress.state;
+    if (st.done) {
+      return 1;
+    }
+    if (typeof st.total === "number" && st.total > 0) {
+      const worked = typeof st.worked === "number" ? st.worked : 0;
+      return Math.max(0, Math.min(1, worked / st.total));
+    }
   }
-  const st = item.progress.state;
-  if (st.done) {
-    return 1;
+  const raw = String(item.message?.raw || "");
+  const byteMatch = raw.match(/(\d+(?:\.\d+)?)\s*(B|KB|MB|GB)\s*\/\s*(\d+(?:\.\d+)?)\s*(B|KB|MB|GB)/i);
+  if (byteMatch) {
+    const unitScale = { B: 1, KB: 1024, MB: 1048576, GB: 1073741824 };
+    const cur = parseFloat(byteMatch[1]) * (unitScale[byteMatch[2].toUpperCase()] || 1);
+    const tot = parseFloat(byteMatch[3]) * (unitScale[byteMatch[4].toUpperCase()] || 1);
+    if (tot > 0 && Number.isFinite(cur)) {
+      return Math.max(0, Math.min(1, cur / tot));
+    }
   }
-  if (typeof st.total === "number" && st.total > 0) {
-    const worked = typeof st.worked === "number" ? st.worked : 0;
-    return Math.max(0, Math.min(1, worked / st.total));
+  const pctMatch = raw.match(/(?:^|[\s(（:：·—-])(100|[1-9]?\d(?:\.\d+)?)\s*%/);
+  if (pctMatch && (item.hasProgress || looksArenaOngoing(raw))) {
+    const p = parseFloat(pctMatch[1]);
+    if (Number.isFinite(p)) {
+      return Math.max(0, Math.min(1, p / 100));
+    }
   }
   return void 0;
 }
@@ -314,6 +334,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     this.copyAction = this._register(this.instantiationService.createInstance(CopyNotificationMessageAction, CopyNotificationMessageAction.ID, CopyNotificationMessageAction.LABEL));
     this.notificationsToastsVisibleContextKey = NotificationsToastsVisibleContext.bindTo(contextKeyService);
     this.notificationFocusedContextKey = NotificationFocusedContext.bindTo(contextKeyService);
+    this.notificationFocusedContextKey.set(false);
     this.pendingToasts = this._register(new PendingNotificationToasts(
       (item) => this.model.notifications.includes(item),
       (item, other) => item.equals(other),
@@ -420,8 +441,12 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         topOffset = DEFAULT_CUSTOM_TITLEBAR_HEIGHT + 10;
       }
       this.notificationsToastsContainer.style.setProperty("top", `${topOffset}px`, "important");
+      this.notificationsToastsContainer.style.removeProperty("bottom");
     } else {
       this.notificationsToastsContainer.style.removeProperty("top");
+      const statusbarVisible = this.layoutService.isVisible("workbench.parts.statusbar" /* STATUSBAR_PART */, mainWindow);
+      const bottomOffset = statusbarVisible ? 22 + ARENA_EDGE_MARGIN : ARENA_EDGE_MARGIN;
+      this.notificationsToastsContainer.style.setProperty("bottom", `${bottomOffset}px`, "important");
     }
   }
   onDidChangeNotification(e) {
@@ -601,8 +626,8 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     topRowEl.appendChild(metaRightEl);
 
     bodyEl.appendChild(topRowEl);
-    bodyEl.appendChild(barTrackEl);
     bodyEl.appendChild(detailWrapEl);
+    bodyEl.appendChild(barTrackEl);
 
     pillEl.appendChild(iconEl);
     pillEl.appendChild(bodyEl);
@@ -727,7 +752,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     itemDisposables.add(focusTracker.onDidBlur(() => {
       entry.focused = false;
       if (!this.hasSomeFocusedToast()) {
-        this.notificationFocusedContextKey.reset();
+        this.notificationFocusedContextKey.set(false);
       }
       if (!entry.leaving) {
         this.applyEntrySizing(entry);
@@ -985,7 +1010,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       entry.pillEl.classList.toggle("no-detail", !showDetail);
 
       if (typeof fraction === "number") {
-        const pct = Math.round(fraction * 100);
+        const pct = Math.floor(Math.max(0, Math.min(1, fraction)) * 100);
         entry.pctEl.textContent = `${pct}%`;
         entry.pctEl.style.display = "";
         entry.barFillEl.classList.remove("is-indeterminate");
@@ -1366,7 +1391,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     dispose(entry.itemDisposables);
 
     if (!this.hasSomeFocusedToast()) {
-      this.notificationFocusedContextKey.reset();
+      this.notificationFocusedContextKey.set(false);
     }
 
     this.syncStackOrder();
@@ -1402,7 +1427,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       if (this.summaryPillEl) {
         this.summaryPillEl.style.display = "none";
       }
-      this.notificationFocusedContextKey.reset();
+      this.notificationFocusedContextKey.set(false);
       this.setContainerVisible(false);
     }
   }
