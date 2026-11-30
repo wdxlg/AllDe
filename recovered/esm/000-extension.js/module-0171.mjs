@@ -3209,12 +3209,12 @@ function ocDutyEnsureServer() {
             }
             const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
             if (thinkingRem) {
-              const thStep = Math.max(36, Math.ceil(thinkingRem.length / 60));
+              const thStep = Math.max(80, Math.ceil(thinkingRem.length / 16));
               const thParts = sliceCodepoints(thinkingRem + "\n", thStep);
               for (let i = 0; i < thParts.length; i += 1) {
                 if (res.writableEnded || token.isCancellationRequested) break;
                 chunk({ ...takeRole(), reasoning_content: thParts[i] }, null);
-                if (i + 1 < thParts.length) await pacePause(8);
+                if (i + 1 < thParts.length) await pacePause(4);
               }
             }
             const streamContentSmoothly = async (fullText) => {
@@ -3222,12 +3222,12 @@ function ocDutyEnsureServer() {
                 chunk({ ...takeRole(), content: "" }, null);
                 return;
               }
-              const txStep = Math.max(32, Math.ceil(fullText.length / 90));
+              const txStep = Math.max(96, Math.ceil(fullText.length / 20));
               const txParts = sliceCodepoints(fullText, txStep);
               for (let i = 0; i < txParts.length; i += 1) {
                 if (res.writableEnded || token.isCancellationRequested) break;
                 chunk({ ...takeRole(), content: txParts[i] }, null);
-                if (i + 1 < txParts.length) await pacePause(8);
+                if (i + 1 < txParts.length) await pacePause(4);
               }
             };
             if (calls.length) {
@@ -3236,13 +3236,7 @@ function ocDutyEnsureServer() {
                 if (res.writableEnded || token.isCancellationRequested) break;
                 const c = calls[i];
                 const argStr = String(c?.function?.arguments ?? "{}");
-                chunk({ ...takeRole(), tool_calls: [{ index: i, id: c.id, type: "function", function: { name: c.function?.name || "", arguments: "" } }] }, null);
-                const argParts = sliceCodepoints(argStr, Math.max(64, Math.ceil(argStr.length / 8)));
-                for (let j = 0; j < argParts.length; j += 1) {
-                  if (res.writableEnded || token.isCancellationRequested) break;
-                  await pacePause(8);
-                  chunk({ tool_calls: [{ index: i, function: { arguments: argParts[j] } }] }, null);
-                }
+                chunk({ ...takeRole(), tool_calls: [{ index: i, id: c.id, type: "function", function: { name: c.function?.name || "", arguments: argStr } }] }, null);
               }
               chunk({}, "tool_calls");
             } else {
