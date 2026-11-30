@@ -481,8 +481,49 @@ var SEARCH_FILES_TOOL = {
   }
 };
 
+var WRITE_FILES_TOOL = {
+  name: "write_files",
+  title: "Write Files",
+  description: [
+    "Create or overwrite one or more UTF-8 text or base64-encoded binary files (images, archives, audio, PDFs, scripts, configs) atomically inside allowed workspace roots in a single call, without spawning shell/node commands.",
+    FILE_TOOL_SCOPE_DESCRIPTION,
+    "Missing parent directories inside allowed roots are created automatically. Set encoding='base64' (raw base64 or data:...;base64,... URI) for binary files, or encoding='utf8' (default) for text files."
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: {
+      files: {
+        type: "array",
+        minItems: 1,
+        maxItems: 32,
+        items: {
+          type: "object",
+          properties: {
+            path: { type: "string", minLength: 1, description: "Target file path inside allowed roots (workspace-relative or absolute)." },
+            content: { type: "string", description: "UTF-8 text content, or base64 / data-URI payload when encoding='base64'." },
+            encoding: { type: "string", enum: ["utf8", "base64"], description: "Content encoding: 'utf8' (default) or 'base64' for binary files." },
+            overwrite: { type: "boolean", description: "Whether to overwrite if the file already exists (default true)." }
+          },
+          required: ["path", "content"],
+          additionalProperties: false
+        }
+      }
+    },
+    required: ["files"],
+    additionalProperties: false
+  },
+  annotations: {
+    title: "Write Files",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false
+  }
+};
+
 var FILE_TOOL_DEFINITIONS = [
   APPLY_PATCH_TOOL,
+  WRITE_FILES_TOOL,
   FIND_FILES_TOOL,
   READ_FILES_TOOL,
   READ_IMAGE_TOOL,
@@ -490,4 +531,4 @@ var FILE_TOOL_DEFINITIONS = [
 ];
 
 var FILE_TOOL_NAMES = FILE_TOOL_DEFINITIONS.map((tool) => tool.name);
-export { APPLY_PATCH_TOOL, READ_FILES_TOOL, READ_IMAGE_TOOL, FIND_FILES_TOOL, SEARCH_FILES_TOOL, FILE_TOOL_DEFINITIONS, FILE_TOOL_NAMES };
+export { APPLY_PATCH_TOOL, WRITE_FILES_TOOL, READ_FILES_TOOL, READ_IMAGE_TOOL, FIND_FILES_TOOL, SEARCH_FILES_TOOL, FILE_TOOL_DEFINITIONS, FILE_TOOL_NAMES };

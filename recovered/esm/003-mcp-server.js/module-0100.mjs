@@ -7,6 +7,7 @@ import { applyPatch, formatApplyPatchForModel } from "./module-0089.mjs";
 import { findFiles, formatFindFilesForModel } from "./module-0094.mjs";
 import { formatReadFilesForModel, readFiles } from "./module-0096.mjs";
 import { formatReadImageForModel, readImage, resolveSafePath2 as resolvePresentPath } from "./module-0097.mjs";
+import { canonicalizeWorkspaceRoots as canonRootsForWrite } from "./module-0092.mjs";
 import { stat as presentStat } from "node:fs/promises";
 import { formatSearchFilesForModel, searchFiles } from "./module-0098.mjs";
 
@@ -567,8 +568,176 @@ function formatPresentFilesForModel(result) {
   return lines.join("\n");
 }
 
+
+var WRITE_FILES_TOOL = {
+  name: "write_files",
+  title: "Write Files",
+  description: [
+    "Create or overwrite one or more UTF-8 text or base64-encoded binary files (images, archives, audio, PDFs, scripts, configs) atomically inside allowed workspace roots in a single call, without spawning shell/node commands.",
+    FILE_TOOL_SCOPE_DESCRIPTION,
+    "Missing parent directories inside allowed roots are created automatically. Set encoding='base64' (raw base64 or data:...;base64,... URI) for binary files, or encoding='utf8' (default) for text files."
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: {
+      files: {
+        type: "array",
+        minItems: 1,
+        maxItems: 32,
+        items: {
+          type: "object",
+          properties: {
+            path: { type: "string", minLength: 1, description: "Target file path inside allowed roots (workspace-relative or absolute)." },
+            content: { type: "string", description: "UTF-8 text content, or base64 / data-URI payload when encoding='base64'." },
+            encoding: { type: "string", enum: ["utf8", "base64"], description: "Content encoding: 'utf8' (default) or 'base64' for binary files." },
+            overwrite: { type: "boolean", description: "Whether to overwrite if the file already exists (default true)." }
+          },
+          required: ["path", "content"],
+          additionalProperties: false
+        }
+      }
+    },
+    required: ["files"],
+    additionalProperties: false
+  },
+  annotations: {
+    title: "Write Files",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false
+  }
+};
+
+function parseWriteFilesInput(value) {
+  const row = asObjectRow(value);
+  if (!Array.isArray(row.files) || row.files.length === 0) {
+    throw new Error("INVALID_ARGUMENT: write_files.files must be a non-empty array.");
+  }
+  if (row.files.length > 32) {
+    throw new Error("INVALID_ARGUMENT: write_files accepts at most 32 files per call.");
+  }
+  return {
+    files: row.files.map((item, idx) => {
+      if (!item || typeof item !== "object") throw new Error(`INVALID_ARGUMENT: files[${idx}] must be an object.`);
+      if (typeof item.path !== "string" || !item.path.trim()) throw new Error(`INVALID_ARGUMENT: files[${idx}].path must be a non-empty string.`);
+      if (typeof item.content !== "string") throw new Error(`INVALID_ARGUMENT: files[${idx}].content must be a string.`);
+      const enc = item.encoding === void 0 ? "utf8" : item.encoding;
+      if (enc !== "utf8" && enc !== "base64") throw new Error(`INVALID_ARGUMENT: files[${idx}].encoding must be 'utf8' or 'base64'.`);
+      if (item.overwrite !== void 0 && typeof item.overwrite !== "boolean") throw new Error(`INVALID_ARGUMENT: files[${idx}].overwrite must be a boolean.`);
+      return { path: item.path.trim(), content: item.content, encoding: enc, overwrite: item.overwrite !== false };
+    })
+  };
+}
+
+async function resolveSafeWriteTarget(requestedPath, workspaceRoots, canonRootsFn) {
+  const fsp = await import("node:fs/promises");
+  const pathMod = await import("node:path");
+  const canonicalRoots = await canonRootsFn(
+    workspaceRoots,
+    (msg) => Object.assign(new Error(msg), { code: "PATH_OUTSIDE_WORKSPACE" })
+  );
+  if (!canonicalRoots.length) {
+    throw Object.assign(new Error("No allowed workspace roots are active."), { code: "PATH_OUTSIDE_WORKSPACE" });
+  }
+  const isInside = (root, target) => {
+    const rel = pathMod.relative(root, target);
+    return rel === "" || (!rel.startsWith(".." + pathMod.sep) && rel !== ".." && !pathMod.isAbsolute(rel));
+  };
+  const candidate = pathMod.isAbsolute(requestedPath)
+    ? pathMod.resolve(requestedPath)
+    : pathMod.resolve(canonicalRoots[0], requestedPath);
+
+  // Walk upward to deepest existing ancestor and verify realpath stays inside canonicalRoots
+  let probe = candidate;
+  const tailSegs = [];
+  while (true) {
+    try {
+      const realBase = await fsp.realpath(probe);
+      const rebuilt = tailSegs.length ? pathMod.join(realBase, ...tailSegs.reverse()) : realBase;
+      if (!canonicalRoots.some((r) => isInside(r, realBase) && isInside(r, rebuilt))) {
+        throw Object.assign(new Error("Target path resolves outside allowed workspace roots."), { code: "PATH_OUTSIDE_WORKSPACE" });
+      }
+      return rebuilt;
+    } catch (err) {
+      if (err && (err.code === "ENOENT" || err.code === "ENOTDIR")) {
+        const parent = pathMod.dirname(probe);
+        if (parent === probe) break;
+        tailSegs.push(pathMod.basename(probe));
+        probe = parent;
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw Object.assign(new Error("Target path resolves outside allowed workspace roots."), { code: "PATH_OUTSIDE_WORKSPACE" });
+}
+
+async function executeWriteFiles(input, context, canonRootsFn) {
+  const fsp = await import("node:fs/promises");
+  const pathMod = await import("node:path");
+  const cryptoMod = await import("node:crypto");
+  const written = [];
+  const failures = [];
+  for (const item of input.files) {
+    try {
+      const target = await resolveSafeWriteTarget(item.path, context.workspaceRoots, canonRootsFn);
+      let existed = false;
+      try {
+        const st = await fsp.lstat(target);
+        if (st.isDirectory()) throw Object.assign(new Error("Target is an existing directory."), { code: "IS_A_DIRECTORY" });
+        if (st.isSymbolicLink()) throw Object.assign(new Error("Refusing to overwrite symbolic link."), { code: "SYMLINK_BLOCKED" });
+        existed = true;
+      } catch (e) {
+        if (!e || e.code !== "ENOENT") throw e;
+      }
+      if (existed && !item.overwrite) {
+        throw Object.assign(new Error("File already exists and overwrite=false."), { code: "FILE_EXISTS" });
+      }
+      let buf;
+      if (item.encoding === "base64") {
+        const rawB64 = item.content.replace(/^data:[^;,]+;base64,/i, "").replace(/\s+/g, "");
+        buf = Buffer.from(rawB64, "base64");
+      } else {
+        buf = Buffer.from(item.content, "utf8");
+      }
+      if (buf.byteLength > 64 * 1024 * 1024) {
+        throw Object.assign(new Error("Single file exceeds 64 MB safety limit."), { code: "FILE_TOO_LARGE" });
+      }
+      await fsp.mkdir(pathMod.dirname(target), { recursive: true });
+      const tmp = `${target}.ocw.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`;
+      await fsp.writeFile(tmp, buf);
+      try {
+        await fsp.rename(tmp, target);
+      } catch {
+        await fsp.copyFile(tmp, target);
+        try { await fsp.unlink(tmp); } catch {}
+      }
+      const sha256 = "sha256:" + cryptoMod.createHash("sha256").update(buf).digest("hex");
+      written.push({ path: target, status: existed ? "updated" : "created", bytes_written: buf.byteLength, version: sha256 });
+    } catch (err) {
+      const code = typeof err?.code === "string" && err.code ? err.code : "IO_ERROR";
+      failures.push({ path: item.path, error_code: code, message: err instanceof Error ? err.message : String(err ?? "") });
+    }
+  }
+  return { status: written.length > 0 && failures.length === 0 ? "success" : (written.length > 0 ? "partial" : "error"), written, failures };
+}
+
+function formatWriteFilesForModel(result) {
+  const lines = ["=== WRITE_FILES BEGIN ===", `status: ${result.status}`, `written: ${result.written.length}`, `failed: ${result.failures.length}`];
+  for (const w of result.written) {
+    lines.push("--- FILE ---", `path: ${JSON.stringify(w.path)}`, `action: ${w.status}`, `bytes_written: ${w.bytes_written}`, `version: ${w.version}`);
+  }
+  for (const f of result.failures) {
+    lines.push("--- FAILED ---", `path: ${JSON.stringify(f.path)}`, `error_code: ${f.error_code}`, `message: ${String(f.message).replace(/[\r\n]+/g, " ")}`);
+  }
+  lines.push("=== WRITE_FILES END ===");
+  return lines.join("\n");
+}
+
 var FILE_TOOL_DEFINITIONS = [
   APPLY_PATCH_TOOL,
+  WRITE_FILES_TOOL,
   FIND_FILES_TOOL,
   READ_FILES_TOOL,
   READ_IMAGE_TOOL,
@@ -836,6 +1005,10 @@ async function dispatchFileTool(name, args, context) {
       signal: context.signal
     });
     return { text: formatSearchFilesForModel(result), structuredContent: result };
+  }
+  if (canonicalName === WRITE_FILES_TOOL.name) {
+    const result = await executeWriteFiles(parseWriteFilesInput(normalizedArgs), context, canonRootsForWrite);
+    return { text: formatWriteFilesForModel(result), structuredContent: result, isError: result.status === "error" || void 0 };
   }
   if (canonicalName === PRESENT_FILES_TOOL.name) {
     const result = await presentFiles(parsePresentFilesInput(normalizedArgs), { workspaceRoots: context.workspaceRoots });

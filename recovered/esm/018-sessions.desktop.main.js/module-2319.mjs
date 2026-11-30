@@ -64,6 +64,10 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const isComplete = IChatToolInvocation.isComplete(toolInvocation);
     const isError = data.isError === true;
     const state = isError ? "error" : isComplete ? "completed" : "running";
+    if (kind === "progress") {
+      this.domNode = this.renderLiveProgressWidget(toolInvocation, message, subtitle, data, state);
+      return;
+    }
     const activity = $("details.opencode-chat-activity");
     activity.open = OpenCodeChatToolProgressPart.expandedState.get(toolInvocation.toolCallId) ?? false;
     activity.classList.add(`state-${state}`, `kind-${kind}`);
@@ -235,6 +239,94 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     append(section, $("span.opencode-chat-activity-section-label", void 0, label3));
     const pre = append(section, $("pre"));
     pre.textContent = value2;
+  }
+  renderLiveProgressWidget(toolInvocation, message, subtitle, data, state) {
+    const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
+    const doc = win.document;
+    if (!doc.getElementById("oc-vsc-live-progress-style")) {
+      const st = doc.createElement("style");
+      st.id = "oc-vsc-live-progress-style";
+      st.textContent = [
+        ".oc-vsc-progress-widget { display: flex; flex-direction: column; gap: 6px; padding: 7px 11px 8px; margin: 3px 0; max-width: 620px; border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 84%, var(--vscode-foreground, #fff) 2%); }",
+        ".oc-vsc-prog-top { display: flex; align-items: center; gap: 7px; min-width: 0; }",
+        ".oc-vsc-prog-ico { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; color: var(--vscode-descriptionForeground); }",
+        ".oc-vsc-progress-widget.state-completed .oc-vsc-prog-ico { color: var(--vscode-testing-iconPassed, #3fb950); }",
+        ".oc-vsc-progress-widget.state-error .oc-vsc-prog-ico { color: var(--vscode-testing-iconFailed, #f85149); }",
+        ".oc-vsc-prog-title { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 500; color: var(--vscode-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+        ".oc-vsc-prog-stats { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
+        ".oc-vsc-prog-clock { display: inline-flex; align-items: center; gap: 3.5px; padding: 0 5px; height: 18px; border-radius: 4px; border: 1px solid rgba(128,128,128,0.18); background: rgba(128,128,128,0.06); }",
+        ".oc-vsc-prog-track { position: relative; width: 100%; height: 3px; border-radius: 99px; background: color-mix(in srgb, var(--vscode-foreground, #fff) 10%, transparent); overflow: hidden; }",
+        ".oc-vsc-prog-fill { height: 100%; border-radius: 99px; background: var(--vscode-progressBar-background, var(--vscode-focusBorder, #0078d4)); transition: width 220ms ease, background-color 160ms ease; }",
+        ".oc-vsc-progress-widget.state-completed .oc-vsc-prog-fill { background: var(--vscode-testing-iconPassed, #3fb950); }",
+        ".oc-vsc-progress-widget.state-error .oc-vsc-prog-fill { background: var(--vscode-testing-iconFailed, #f85149); }",
+        ".oc-vsc-prog-fill.is-indeterminate { width: 34% !important; animation: oc-vsc-prog-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite; }",
+        "@keyframes oc-vsc-prog-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(310%); } }",
+        ".oc-vsc-prog-msg { font-size: 11px; line-height: 1.35; color: var(--vscode-descriptionForeground); opacity: 0.88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }"
+      ].join("\n");
+      (doc.head || doc.documentElement).appendChild(st);
+    }
+
+    const metricMap = new Map((data.metrics || []).map((m) => [m.label, m.value]));
+    const pctRaw = metricMap.has("percent") ? Number(metricMap.get("percent")) : undefined;
+    const pct = pctRaw !== undefined && Number.isFinite(pctRaw) ? Math.min(100, Math.max(0, pctRaw)) : undefined;
+    const stepStr = metricMap.get("step") || "";
+    const startedAtRaw = Number(metricMap.get("startedAt"));
+    const startedAt = Number.isFinite(startedAtRaw) && startedAtRaw > 0 ? startedAtRaw : Date.now();
+
+    const root = $(`div.oc-vsc-progress-widget.state-${state}`);
+    const top = append(root, $(".oc-vsc-prog-top"));
+    const ico = append(top, $("span.oc-vsc-prog-ico"));
+    const icoTheme = state === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : state === "error" ? Codicon.error : Codicon.check;
+    ico.classList.add(...ThemeIcon.asClassNameArray(icoTheme));
+
+    const titleTxt = messageText(message) || "正在执行任务";
+    append(top, $("span.oc-vsc-prog-title", void 0, titleTxt));
+
+    const stats = append(top, $("span.oc-vsc-prog-stats"));
+    if (stepStr) append(stats, $("span", void 0, stepStr));
+    if (pct !== undefined) append(stats, $("span", void 0, `${pct}%`));
+    const clock = append(stats, $("span.oc-vsc-prog-clock"));
+    const clockIcon = append(clock, $("span"));
+    clockIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.watch));
+    clockIcon.style.fontSize = "11px";
+    const clockVal = append(clock, $("span"));
+
+    const fmtElapsed = (ms) => {
+      const s = Math.max(0, ms) / 1e3;
+      if (s < 60) return s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`;
+      const m = Math.floor(s / 60), r = Math.floor(s % 60);
+      return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+    };
+    const syncClock = () => {
+      const elapsed = state === "running" ? (Date.now() - startedAt) : (data.durationMs ?? (Date.now() - startedAt));
+      clockVal.textContent = fmtElapsed(elapsed);
+    };
+    syncClock();
+    if (state === "running") {
+      const tid = win.setInterval(() => {
+        if (!root.isConnected) return;
+        syncClock();
+      }, 200);
+      this._register(toDisposable(() => win.clearInterval(tid)));
+    }
+
+    const track = append(root, $(".oc-vsc-prog-track"));
+    const fill = append(track, $(".oc-vsc-prog-fill"));
+    if (pct !== undefined) {
+      fill.style.width = `${state === "completed" ? 100 : pct}%`;
+    } else if (state === "running") {
+      fill.classList.add("is-indeterminate");
+    } else {
+      fill.style.width = "100%";
+    }
+
+    const detailTxt = data.summary || messageText(subtitle);
+    if (detailTxt) {
+      const msgEl = append(root, $(".oc-vsc-prog-msg", void 0, detailTxt));
+      msgEl.title = detailTxt;
+    }
+
+    return root;
   }
   ensureInlineVisualStyle(doc) {
     if (!doc || doc.getElementById("oc-inline-process-visual-style")) return;

@@ -56,6 +56,9 @@ function presentationKind(toolName) {
       return "lsp";
     case "present_files":
       return "artifacts";
+    case "report_progress":
+    case "progress_widget":
+      return "progress";
     default:
       return "generic";
   }
@@ -906,6 +909,31 @@ function ocDescribeToolCall(toolName, input) {
   }
 }
 
+function reportProgressPresentation(args, durationMs, isComplete, isError) {
+  const a = args && typeof args === "object" ? args : {};
+  const title = String(a.title || a.phase || "正在执行任务").trim();
+  const msg = String(a.message || a.detail || "").trim();
+  const cur = Number(a.current), tot = Number(a.total);
+  let pct = typeof a.percent === "number" && Number.isFinite(a.percent) ? Math.min(100, Math.max(0, Math.round(a.percent))) : void 0;
+  if (pct === void 0 && tot > 0 && Number.isFinite(cur)) {
+    pct = Math.min(100, Math.max(0, Math.round((cur / tot) * 100)));
+  }
+  const mode = a.mode === "timer" || a.mode === "progress" ? a.mode : (pct !== void 0 ? "progress" : "timer");
+  const startedAt = typeof a.__startedAt === "number" && a.__startedAt > 0 ? a.__startedAt : Date.now();
+  const metrics = [
+    { label: "mode", value: mode },
+    { label: "startedAt", value: String(startedAt) }
+  ];
+  if (pct !== void 0) metrics.push({ label: "percent", value: String(pct) });
+  if (tot > 0 && Number.isFinite(cur)) metrics.push({ label: "step", value: `${cur}/${tot}` });
+  if (durationMs !== void 0) metrics.push({ label: "durationMs", value: String(durationMs) });
+  return {
+    title,
+    summary: msg || void 0,
+    metrics
+  };
+}
+
 function writeFilesPresentation(text2, durationMs, root, args) {
   const items = [];
   for (const block of String(text2 || "").split("--- FILE ---").slice(1)) {
@@ -1213,6 +1241,24 @@ function createToolPresentation(invocation, output2, options) {
     ? Object.fromEntries(Object.entries(invocation.args).filter(([k]) => !k.startsWith("__")))
     : invocation.args;
   const technicalInput = streamingRaw || boundedTechnicalText(cleanArgsForDisplay);
+  const isProgWidget = invocation.toolName === "report_progress" || invocation.toolName === "progress_widget";
+  if (isProgWidget) {
+    const p = reportProgressPresentation(invocation.args, options.durationMs, Boolean(options.isComplete), Boolean(options.isError));
+    return {
+      title: p.title,
+      data: {
+        input: "",
+        output: "",
+        presentationStyle: "opencode",
+        presentationKind: "progress",
+        isError: Boolean(options.isError),
+        durationMs: options.durationMs,
+        summary: p.summary,
+        detailsLabel: "Details",
+        metrics: p.metrics
+      }
+    };
+  }
   const isWebTool = !options.isError && isWebSearchOrFetchTool(invocation.toolName, invocation.args);
   const cleanCoordName = String(invocation.toolName || "").replace(/^host:/, "");
   const parsed = isWebTool ? webSearchPresentation(invocation.toolName, typeof output2 === "string" ? output2 : "", invocation.args, options.durationMs, Boolean(options.isComplete)) : OC_BRIDGE_COORD_TITLES[cleanCoordName] && !options.isError ? ocBridgeCoordPresentation(cleanCoordName, invocation.args, typeof output2 === "string" ? output2 : "", options.durationMs, Boolean(options.isComplete)) : options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : (invocation.toolName === "write_files" || invocation.toolName === "write_file") && !options.isError ? writeFilesPresentation(output2, options.durationMs, options.workspaceRoot, invocation.args) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : (invocation.toolName === "present_files" || invocation.toolName === "host:present_file" || invocation.toolName === "host:present_files") && !options.isError ? presentFilesPresentation(output2, options.durationMs, options.workspaceRoot, invocation.args) : !options.isError ? genericEditOrFilePresentation(invocation.toolName, invocation.args, output2, options.workspaceRoot, options.durationMs, true) : void 0 : void 0;

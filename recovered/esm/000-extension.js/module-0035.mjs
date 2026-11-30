@@ -146,8 +146,23 @@ function normalizeReadInput(input) {
   return output2;
 }
 
+function normalizeWriteInput(input) {
+  if (Array.isArray(input.files)) return input;
+  const p = input.path ?? input.file_path ?? input.filePath ?? input.file;
+  if (typeof p === "string") {
+    const entry = { path: p, content: typeof input.content === "string" ? input.content : String(input.data ?? "") };
+    if (input.encoding !== void 0) entry.encoding = input.encoding;
+    else if (typeof input.base64 === "string" && !input.content) { entry.content = input.base64; entry.encoding = "base64"; }
+    if (input.overwrite !== void 0) entry.overwrite = input.overwrite;
+    return { files: [entry] };
+  }
+  return input;
+}
+
 function normalizeFileToolName(name) {
-  return name === "read_file" ? "read_files" : name;
+  if (name === "read_file") return "read_files";
+  if (name === "write_file") return "write_files";
+  return name;
 }
 
 function isFileToolCompatibilityAlias(name) {
@@ -159,6 +174,7 @@ function normalizeFileToolInput(toolName, input) {
   const canonicalName = normalizeFileToolName(toolName);
   if (canonicalName === "search_files") return normalizeSearchInput(input);
   if (canonicalName === "read_files") return normalizeReadInput(input);
+  if (canonicalName === "write_files") return normalizeWriteInput(input);
   return input;
 }
 export { isObject, hasOwn, sameJsonValue, invalid, singleSearchScope, normalizeSearchInput, foldLineAliases, normalizeReadRequest, normalizeReadCollection, normalizeReadInput, normalizeFileToolName, isFileToolCompatibilityAlias, normalizeFileToolInput, READ_START_KEYS, READ_END_KEYS };

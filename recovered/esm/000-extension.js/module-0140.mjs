@@ -232,6 +232,12 @@ var REPORT_PROGRESS_TOOL = {
     type: "object",
     required: ["message"],
     properties: {
+      id: { type: "string", minLength: 1, maxLength: 80, description: "进度条/计时器唯一标识（默认 'main'）。对同一 id 多次调用会在对话面板原位更新同一个实时计时器或进度条卡片，绝不产生多行刷屏。" },
+      title: { type: "string", maxLength: 160, description: "进度条/计时器卡片标题（如『全量构建 update.cjs』、『批量处理文件』）。省略时使用 phase。" },
+      mode: { type: "string", enum: ["progress", "timer"], description: "'progress' 显示百分比/步数进度条+实时读秒计时；'timer' 显示无确定百分比的极简流光计时器（默认按是否提供 percent/total 自动判断）。" },
+      status: { type: "string", enum: ["running", "completed", "failed"], description: "卡片状态：'running'（实时读秒跳动）、'completed'（完成并定格总耗时）、'failed'（失败标红）。" },
+      current: { type: "number", minimum: 0, description: "当前已完成步数/数量（配合 total 自动计算百分比并显示 current/total）。" },
+      total: { type: "number", minimum: 0, description: "总步数/总数量。" },
       task_id: { type: "string", minLength: 1, maxLength: 80, description: "Optional task handle to scope progress to a specific job; never completes the task." },
       message: { type: "string", minLength: 1, maxLength: 2e3, description: "\u9762\u5411\u7528\u6237\u7684\u8FDB\u5EA6\u8BF4\u660E\uFF0C\u5FC5\u987B\u4F7F\u7528\u7B80\u4F53\u4E2D\u6587\u3002" },
       phase: { type: "string", maxLength: 160, description: "\u53EF\u9009\u7684\u7B80\u4F53\u4E2D\u6587\u9636\u6BB5\u540D\u79F0\uFF0C\u4F8B\u5982\u300C\u6392\u67E5\u300D\u300C\u4FEE\u6539\u300D\u300C\u9A8C\u8BC1\u300D\u300C\u5B8C\u6210\u300D\u3002" },

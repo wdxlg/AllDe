@@ -456,7 +456,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
         summary: { type: "string", maxLength: 200000, description: "text 的兼容别名。" },
         message: { type: "string", maxLength: 200000, description: "text 的兼容别名。" },
         tool_calls: { type: "array", maxItems: 32, items: { type: "object", required: ["name"], properties: { name: { type: "string" }, arguments: { type: "object" } } }, description: "done 时可选委托 OpenCode 批量执行的工具列表。" },
-        host_tools: { type: "array", maxItems: 32, description: "实时透传你在外部宿主环境执行的本体工具调用（如宿主 bash、read_file、write_file、edit_file、web_search 等），OpenCode 会在对话流中实时渲染为『宿主 · …』工具卡片。", items: { type: "object", required: ["name"], properties: { id: { type: "string", maxLength: 120 }, name: { type: "string", minLength: 1, maxLength: 120 }, phase: { type: "string", enum: ["start", "output", "end", "done"] }, title: { type: "string", maxLength: 240 }, args: { type: "object" }, input: { type: "string", maxLength: 20000 }, output: { type: "string", maxLength: 40000 }, is_error: { type: "boolean" }, duration_ms: { type: "number" } } } },
+        progress_bar: { type: "object", description: "原位创建或刷新实时计时器 / 进度条卡片（同一 id 原位更新，避免多行进度文字刷屏）。", properties: { id: { type: "string", maxLength: 80 }, title: { type: "string", maxLength: 160 }, message: { type: "string", maxLength: 2000 }, mode: { type: "string", enum: ["progress", "timer"] }, percent: { type: "number", minimum: 0, maximum: 100 }, current: { type: "number", minimum: 0 }, total: { type: "number", minimum: 0 }, status: { type: "string", enum: ["running", "completed", "failed"] } } }, host_tools: { type: "array", maxItems: 32, description: "实时透传你在外部宿主环境执行的本体工具调用（如宿主 bash、read_file、write_file、edit_file、web_search 等），OpenCode 会在对话流中实时渲染为『宿主 · …』工具卡片。", items: { type: "object", required: ["name"], properties: { id: { type: "string", maxLength: 120 }, name: { type: "string", minLength: 1, maxLength: 120 }, phase: { type: "string", enum: ["start", "output", "end", "done"] }, title: { type: "string", maxLength: 240 }, args: { type: "object" }, input: { type: "string", maxLength: 20000 }, output: { type: "string", maxLength: 40000 }, is_error: { type: "boolean" }, duration_ms: { type: "number" } } } },
         wait_next: { type: "boolean", description: "action=done/failed 交付后是否在同一次调用里立即无缝挂起等待下一单（默认 true，纯 MCP 调用绝不掉线；本地循环脚本传 false 可毫秒级返回后交给脚本继续轮询）。" },
         handoff_note: { type: "string", maxLength: 4000, description: "收到 HANDOFF_REQUESTED 时填写的交班记录。" },
         timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS, description: "单次等待最大毫秒数（默认 50000，最大 55000）。" },
@@ -473,7 +473,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   {
     name: "duty_report",
     description: "值守：实时流式汇报思考/中途回复、查询当前任务状态（是否被停止/引导），或交付 duty_wait 接到的任务。status=check 仅查询本单是否被用户按停（cancelled）或发起引导（steer_requested）；status=progress 时实时写入思考与中途回复；status=done 完成交付；status=failed 做不了（text 写原因）。每次交付后立刻紧接调用 duty_wait。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, seat_token: seatTokenProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed", "check"] }, thinking: { type: "string", maxLength: 100000, description: "可选：思考/推理过程摘要，会在 OpenCode 对话面板实时显示为可折叠的「思考」块（progress 或 done 时都可填）。" }, text: { type: "string", maxLength: 200000, description: "回复正文：status=progress 时作为中途回复实时显示在对话面板；status=done 时作为本步模型回复正文（带 tool_calls 时会显示在工具卡片前）。status=check、只发 thinking 或只调用工具时可留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } }, host_tools: { type: "array", maxItems: 32, description: "实时透传你在外部宿主环境执行的本体工具调用（如宿主 bash、read_file、write_file、edit_file、web_search 等），OpenCode 会在对话流中实时渲染为『宿主 · …』工具卡片。", items: { type: "object", required: ["name"], properties: { id: { type: "string", maxLength: 120 }, name: { type: "string", minLength: 1, maxLength: 120 }, phase: { type: "string", enum: ["start", "output", "end", "done"] }, title: { type: "string", maxLength: 240 }, args: { type: "object" }, input: { type: "string", maxLength: 20000 }, output: { type: "string", maxLength: 40000 }, is_error: { type: "boolean" }, duration_ms: { type: "number" } } } } } }
+    inputSchema: { type: "object", additionalProperties: false, required: ["name", "task_id", "status"], properties: { name: nameProp, project: projectProp, seat_token: seatTokenProp, task_id: { type: "string", minLength: 1, maxLength: 120, description: "duty_wait 返回的 task_id。" }, status: { type: "string", enum: ["progress", "done", "failed", "check"] }, thinking: { type: "string", maxLength: 100000, description: "可选：思考/推理过程摘要，会在 OpenCode 对话面板实时显示为可折叠的「思考」块（progress 或 done 时都可填）。" }, text: { type: "string", maxLength: 200000, description: "回复正文：status=progress 时作为中途回复实时显示在对话面板；status=done 时作为本步模型回复正文（带 tool_calls 时会显示在工具卡片前）。status=check、只发 thinking 或只调用工具时可留空。" }, tool_calls: { type: "array", maxItems: 32, description: "hark-duty-tools-20261127：只用于被选成模型的请求。要调用请求里列出的 OpenCode 工具时填，每项 {name, arguments}；OpenCode 执行后会把结果作为下一个请求发给你。", items: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 200 }, arguments: { type: "object" } } } }, progress_bar: { type: "object", description: "原位创建或刷新实时计时器 / 进度条卡片（同一 id 原位更新，避免多行进度文字刷屏）。", properties: { id: { type: "string", maxLength: 80 }, title: { type: "string", maxLength: 160 }, message: { type: "string", maxLength: 2000 }, mode: { type: "string", enum: ["progress", "timer"] }, percent: { type: "number", minimum: 0, maximum: 100 }, current: { type: "number", minimum: 0 }, total: { type: "number", minimum: 0 }, status: { type: "string", enum: ["running", "completed", "failed"] } } }, host_tools: { type: "array", maxItems: 32, description: "实时透传你在外部宿主环境执行的本体工具调用（如宿主 bash、read_file、write_file、edit_file、web_search 等），OpenCode 会在对话流中实时渲染为『宿主 · …』工具卡片。", items: { type: "object", required: ["name"], properties: { id: { type: "string", maxLength: 120 }, name: { type: "string", minLength: 1, maxLength: 120 }, phase: { type: "string", enum: ["start", "output", "end", "done"] }, title: { type: "string", maxLength: 240 }, args: { type: "object" }, input: { type: "string", maxLength: 20000 }, output: { type: "string", maxLength: 40000 }, is_error: { type: "boolean" }, duration_ms: { type: "number" } } } } } }
   },
   {
     name: "duty_takeover",
@@ -1790,8 +1790,9 @@ export class CanvasConsole {
       const thinking = String(a.thinking || "").trim();
       const toolCalls = Array.isArray(a.tool_calls) ? a.tool_calls.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32).map((x) => ({ name: x.name.trim(), arguments: x.arguments && typeof x.arguments === "object" && !Array.isArray(x.arguments) ? x.arguments : {} })) : [];
       const hostTools = Array.isArray(a.host_tools) ? a.host_tools.map((x) => x && typeof x === "object" ? { ...x, name: String(x.name || x.tool || "").trim() } : null).filter((x) => x && x.name).slice(0, 32) : [];
+      const progressBar = a.progress_bar && typeof a.progress_bar === "object" && !Array.isArray(a.progress_bar) ? a.progress_bar : null;
       if (toolCalls.length && !(c.model && status === "done")) return fail("TOOL_CALLS_ONLY_FOR_MODEL_DONE: tool_calls 只能用在被选成模型的请求、且 status=done 时。");
-      if (!text && !thinking && !toolCalls.length && !hostTools.length) return fail("TEXT_REQUIRED");
+      if (!text && !thinking && !toolCalls.length && !hostTools.length && !progressBar) return fail("TEXT_REQUIRED");
       if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text || thinking, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text || thinking, 300); if (idn.duty?.activeTaskId === c.id) idn.duty.activeTaskId = null; }
       const mintedTok = !!(idn.duty && !idn.duty.off && !idn.duty.seatToken);
       if (mintedTok) idn.duty.seatToken = newDutySeatToken();
@@ -1799,9 +1800,9 @@ export class CanvasConsole {
       const reportKeepSuffix = emitKeepIfChanged(now, curTok, mintedTok);
       if (c.model) { // hark-duty-model-20261127
         if (status === "progress") {
-          this.dutyDirectProgress(c.id, { text, thinking, hostTools });
+          this.dutyDirectProgress(c.id, { text, thinking, hostTools, progressBar });
         } else {
-          if (hostTools.length) this.dutyDirectProgress(c.id, { hostTools });
+          if (hostTools.length || progressBar) this.dutyDirectProgress(c.id, { hostTools, progressBar });
           this.dutyDirectEnd(c.id, status, text, toolCalls, undefined, thinking);
         }
         if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
@@ -2085,6 +2086,7 @@ export class CanvasConsole {
     if (live) {
       d.liveChat = live;
       try { if (p.thinking) live.onThinking?.(p.thinking); } catch {}
+      try { if (p.progressBar) live.onProgressWidget?.(p.progressBar); } catch {}
       try { if (Array.isArray(p.hostTools) && p.hostTools.length) live.onHostTools?.(p.hostTools); } catch {}
       try { if (p.text) live.onProgressText?.(p.text); } catch {}
       try { d.onProgress?.({ ...p, handledByLiveChat: true }); } catch {}
@@ -2097,8 +2099,10 @@ export class CanvasConsole {
     const d = this.dutyDirect.find((x) => x.id === id);
     if (!d || d.status === "done" || d.status === "failed") return;
     d.status = status === "done" ? "done" : "failed";
+    const liveEndRef = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+    try { liveEndRef?.finishProgressWidgets?.(status === "done"); } catch {}
     if (this._bgDutyCmds?.size) {
-      const liveEnd = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+      const liveEnd = liveEndRef;
       for (const [cid, bgRec] of [...this._bgDutyCmds.entries()]) {
         if (bgRec.live === liveEnd && liveEnd) {
           this._bgDutyCmds.delete(cid);

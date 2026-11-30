@@ -971,7 +971,10 @@ function pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, workspac
   const toolCallId = rawCallId;
   const toolName = typeof data.name === "string" && data.name ? data.name : void 0;
   if (!toolCallId || !toolName) return;
-  const presentationToolCallId = `opencode-card:${toolCallId}`;
+  const rawProgArgs = data.arguments && typeof data.arguments === "object" ? data.arguments : data.raw_input && typeof data.raw_input === "object" ? data.raw_input : null;
+  const presentationToolCallId = (toolName === "report_progress" || toolName === "progress_widget")
+    ? `opencode-card:progress:${String(rawProgArgs?.id || rawProgArgs?.todo_id || "main")}`
+    : `opencode-card:${toolCallId}`;
   if (item.type === "tool_call_delta") {
     const existing = toolInputs.get(toolCallId);
     if (existing && !existing.isStreamingArgs) return;
@@ -3649,9 +3652,11 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       let ocDutyAllThinking = "";
       const ocDutySeenThinking = /* @__PURE__ */ new Set();
       let ocDutyLastProgress = "";
+      let ocDutyLastPollPrefix = "";
       let ocDutyStreamAccum = "";
       let ocDutyPrefixResolved = false;
       const ocDutyDirectTools = /* @__PURE__ */ new Map();
+      const ocDutyProgressWidgets = /* @__PURE__ */ new Map();
       const closeOpenThinking = () => {
         if (!ocThinkingOpen) return;
         try { stream.push(new vscode19.ChatResponseThinkingProgressPart("", ocThinkingId, { vscodeReasoningDone: true })); } catch {}
@@ -3724,6 +3729,13 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           if (!t || token.isCancellationRequested) return;
           if (t === "正在执行宿主操作…" && ocDutyAllThinking.trim()) return;
           if (t === ocDutyLastThinking || ocDutySeenThinking.has(t)) return;
+          // Suppress repetitive polling-counter lines (e.g. "第 2..N 次轮询") from spamming thinking blocks
+          const pollThinkM = t.match(/^(.{2,40}?)（第\s*(\d+)\s*次(?:轮询|检查)[^）]*）/);
+          if (pollThinkM && Number(pollThinkM[2]) > 1) {
+            ocDutyLastThinking = t;
+            ocDutySeenThinking.add(t);
+            return;
+          }
           ocGroupOutputStarted = true;
           let delta = t + "\n";
           let splitNewThinkingBlock = false;
@@ -3754,10 +3766,104 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           ocDutyAllThinking += (splitNewThinkingBlock && ocDutyAllThinking && !ocDutyAllThinking.endsWith("\n\n") ? "\n" : "") + delta;
           ocDutyLiveEntry._enqueuePaced("think", delta, splitNewThinkingBlock);
         },
+        onProgressWidget: (spec) => {
+          if (!spec || typeof spec !== "object" || token.isCancellationRequested) return;
+          ocDutyLiveEntry.flushStream();
+          ocGroupOutputStarted = true;
+          closeOpenThinking();
+          const wid = String(spec.id || spec.todo_id || "main").trim() || "main";
+          const nowTs = Date.now();
+          let rec = ocDutyProgressWidgets.get(wid);
+          if (!rec) {
+            rec = { id: wid, startedAt: nowTs, title: "", message: "", mode: undefined, percent: undefined, current: undefined, total: undefined, done: false };
+            ocDutyProgressWidgets.set(wid, rec);
+          }
+          if (typeof spec.title === "string" && spec.title.trim()) rec.title = spec.title.trim();
+          else if (!rec.title && typeof spec.phase === "string" && spec.phase.trim()) rec.title = spec.phase.trim();
+          if (!rec.title) rec.title = "正在执行任务";
+          if (typeof spec.message === "string" && spec.message.trim()) rec.message = spec.message.trim();
+          if (spec.mode === "timer" || spec.mode === "progress") rec.mode = spec.mode;
+          if (typeof spec.current === "number" && Number.isFinite(spec.current)) rec.current = spec.current;
+          if (typeof spec.total === "number" && Number.isFinite(spec.total)) rec.total = spec.total;
+          if (typeof spec.percent === "number" && Number.isFinite(spec.percent)) {
+            rec.percent = Math.min(100, Math.max(0, Math.round(spec.percent)));
+          } else if (rec.total > 0 && rec.current !== undefined) {
+            rec.percent = Math.min(100, Math.max(0, Math.round((rec.current / rec.total) * 100)));
+          }
+          const st = String(spec.status || "").toLowerCase();
+          const isErr = st === "failed" || st === "error";
+          const isDone = isErr || st === "completed" || st === "done" || (st !== "running" && rec.percent === 100);
+          rec.done = isDone;
+          const durMs = isDone ? Math.max(0, nowTs - rec.startedAt) : void 0;
+          const widgetArgs = {
+            id: wid,
+            title: rec.title,
+            message: rec.message,
+            mode: rec.mode,
+            percent: rec.percent,
+            current: rec.current,
+            total: rec.total,
+            status: isErr ? "failed" : (isDone ? "completed" : "running"),
+            __startedAt: rec.startedAt
+          };
+          const pres = createToolPresentation({ toolName: "report_progress", args: widgetArgs }, "", {
+            isComplete: isDone,
+            isError: isErr,
+            durationMs: durMs,
+            useOpenCodeStyle: true
+          });
+          const part = new vscode19.ChatToolInvocationPart("report_progress", `opencode-card:progress:${wid}`);
+          part.enablePartialUpdate = true;
+          part.isComplete = isDone;
+          part.isError = isErr;
+          part.invocationMessage = pres.title;
+          part.pastTenseMessage = pres.title;
+          part.toolSpecificData = pres.data;
+          try { stream.push(part); } catch {}
+          markNextThinkingStart();
+        },
+        finishProgressWidgets: (succeeded = true) => {
+          for (const rec of ocDutyProgressWidgets.values()) {
+            if (!rec.done) {
+              try {
+                ocDutyLiveEntry.onProgressWidget({
+                  id: rec.id,
+                  title: rec.title,
+                  message: rec.message,
+                  percent: succeeded && rec.percent !== undefined ? 100 : rec.percent,
+                  status: succeeded ? "completed" : "failed"
+                });
+              } catch {}
+            }
+          }
+        },
         onProgressText: (midText) => {
           const t = String(midText || "").trim();
           if (!t || token.isCancellationRequested) return;
           if (t === ocDutyLastProgress) return;
+          // Auto-route single-line transient polling heartbeats into the in-place live timer/progress widget instead of stacking markdown spam!
+          const prefixM = t.match(/^([^（(\n]{3,28})[（(](.+)[）)][….]*$/);
+          const curPollPrefix = prefixM ? prefixM[1].trim() : "";
+          const looksLikePoll = !t.includes("\n") && t.length <= 200 && (
+            /进行中|轮询|构建中|打包中|编译中|等待.*释放|正在后台|\[poll\s*\d+/i.test(t) ||
+            (curPollPrefix && curPollPrefix === ocDutyLastPollPrefix)
+          );
+          if (curPollPrefix) ocDutyLastPollPrefix = curPollPrefix;
+          if (looksLikePoll) {
+            ocDutyLastProgress = t;
+            const pctM = t.match(/(\d{1,3})\s*%/);
+            const stepM = t.match(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/);
+            ocDutyLiveEntry.onProgressWidget({
+              id: "auto-poll",
+              title: curPollPrefix || "后台任务执行中",
+              message: prefixM ? prefixM[2].replace(/^`|`$/g, "").trim() : t,
+              percent: pctM ? Number(pctM[1]) : undefined,
+              current: stepM ? Number(stepM[1]) : undefined,
+              total: stepM ? Number(stepM[2]) : undefined,
+              status: "running"
+            });
+            return;
+          }
           ocGroupOutputStarted = true;
           let chunkMd = t + "\n\n";
           if (ocDutyLastProgress && t.startsWith(ocDutyLastProgress)) {
@@ -3964,6 +4070,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           const text2 = dataRecord(item).content;
           if (typeof text2 === "string" && text2) {
             ocDutyLiveEntry?.flushStream?.();
+            try { ocDutyLiveEntry?.finishProgressWidgets?.(true); } catch {}
             closeOpenThinking();
             if (ocDutyMidText && !ocDutyPrefixResolved) {
               ocDutyStreamAccum += text2;
@@ -4150,6 +4257,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           }
           ocDutyPrefixResolved = true;
         }
+        try { ocDutyLiveEntry?.finishProgressWidgets?.(!token.isCancellationRequested); } catch {}
         closeOpenThinking();
         if (ocDutyLiveEntry && ocDutyLiveMap.get(ocDutyAgentKey) === ocDutyLiveEntry) ocDutyLiveMap.delete(ocDutyAgentKey);
       }

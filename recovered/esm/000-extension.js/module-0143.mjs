@@ -1344,8 +1344,19 @@ var BridgeToolDispatcher = class {
           linkDutyTask(res?.structuredContent?.task_id);
           return res;
         }
-        const res = this.handleReportProgress(args, taskOwnerId);
-        linkDutyTask(args?.task_id);
+        const normProgArgs = { ...(args ?? {}) };
+        if (normProgArgs.percent === void 0 && Number(normProgArgs.total) > 0 && Number.isFinite(Number(normProgArgs.current))) {
+          normProgArgs.percent = Math.min(100, Math.max(0, Math.round((Number(normProgArgs.current) / Number(normProgArgs.total)) * 100)));
+        } else if (typeof normProgArgs.percent === "number") {
+          normProgArgs.percent = Math.min(100, Math.max(0, Math.round(normProgArgs.percent)));
+        }
+        const res = this.handleReportProgress(normProgArgs, taskOwnerId);
+        linkDutyTask(normProgArgs?.task_id);
+        try {
+          const actor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra);
+          const liveDutyChat = globalThis.__ocDuty?.activeChatFor?.(extra.commandOwnerId, actor, normProgArgs, extra.cardRef);
+          liveDutyChat?.onProgressWidget?.(normProgArgs);
+        } catch {}
         return res;
       } catch (error2) {
         return {
