@@ -61,7 +61,10 @@ var ChatSessionStore = class extends Disposable {
     // OpenCode unified-sessions: 所有窗口共用一个对话库（不再按工作区分开存）
     this.storageRoot = joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions");
     this.ocDeleted = new Set();
-    void this.storeQueue.queue(() => this.ocMergeLegacyStores());
+    void this.storeQueue.queue(async () => {
+      await this.ocMergeLegacyStores();
+      await this.ocRecoverOrphanSessions();
+    });
     this.previousEmptyWindowStorageRoot = isEmptyWindow ? joinPath(this.environmentService.workspaceStorageHome, "no-workspace", "chatSessions") : void 0;
     this.transferredSessionStorageRoot = joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "transferredChatSessions");
     this._register(this.workspaceEditingService.onDidEnterWorkspace((event) => {
@@ -69,11 +72,11 @@ var ChatSessionStore = class extends Disposable {
       event.join(transitionPromise);
     }));
     this._register(this.lifecycleService.onWillShutdown((e) => {
-      this.shuttingDown = true;
-      if (!this.storeTask) {
-        return;
-      }
-      e.join(this.storeTask, {
+      e.join((async () => {
+        try { await this.ocBeforeShutdownFlush?.(); } catch {}
+        try { if (this.storeTask) await this.storeTask; } catch {}
+        this.shuttingDown = true;
+      })(), {
         id: "join.chatSessionStore",
         label: localize(12997, null)
       });
@@ -429,6 +432,47 @@ var ChatSessionStore = class extends Disposable {
       this.reportError("ocMerge", "merge legacy chat stores failed", e);
     }
   }
+  // OpenCode chat-persist-guard: 自动找回会话目录中已落盘但索引未来得及刷入 state.vscdb 的孤立对话文件
+  async ocRecoverOrphanSessions() {
+    try {
+      if (!await this.fileService.exists(this.storageRoot)) return;
+      const st = await this.fileService.resolve(this.storageRoot);
+      const index2 = this.internalGetIndex();
+      this.ocMergeStoredIndex(index2);
+      const byId = new Map();
+      for (const c of st.children || []) {
+        const m = !c.isDirectory && /^([0-9a-fA-F-]{8,}|[A-Za-z0-9_-]{8,})\.(jsonl|json)$/.exec(c.name);
+        if (!m) continue;
+        const e = byId.get(m[1]) || {};
+        e[m[2]] = c.resource;
+        byId.set(m[1], e);
+      }
+      let recovered = 0;
+      for (const [id2, files] of byId) {
+        if (index2.entries[id2] || this.ocDeleted?.has(id2)) continue;
+        try {
+          const read = await this.readSessionFromLocation(files.json || joinPath(this.storageRoot, id2 + ".json"), files.jsonl, id2);
+          const data = read?.value;
+          if (!data || ((!Array.isArray(data.requests) || data.requests.length === 0) && !data.customTitle)) continue;
+          const meta = await getSessionMetadata(data);
+          meta.sessionId = id2;
+          if (!data.customTitle && Array.isArray(data.requests) && data.requests.length > 0) {
+            const first = String(data.requests[0]?.message?.text ?? "").replace(/\s+/g, " ").trim();
+            if (first) meta.title = first.slice(0, 60);
+          }
+          index2.entries[id2] = meta;
+          recovered++;
+        } catch {}
+      }
+      if (recovered > 0) {
+        this.logService.info(`ChatSessionStore: recovered ${recovered} unindexed session(s) from disk`);
+        await this.flushIndex();
+        try { await this.storageService.flush(); } catch {}
+      }
+    } catch (e) {
+      this.reportError("ocRecover", "recover orphan chat sessions failed", e);
+    }
+  }
   async trimEntries() {
     const index2 = this.internalGetIndex();
     const entries2 = Object.entries(index2.entries).filter(([_id, entry]) => !entry.isExternal).sort((a, b) => b[1].lastMessageDate - a[1].lastMessageDate).map(([id2]) => id2);
@@ -441,6 +485,7 @@ var ChatSessionStore = class extends Disposable {
     }
   }
   async internalDeleteSession(sessionId) {
+    this.ocDeleted?.add(sessionId);
     const index2 = this.internalGetIndex();
     if (!index2.entries[sessionId]) {
       return;

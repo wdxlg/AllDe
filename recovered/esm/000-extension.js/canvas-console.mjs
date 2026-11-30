@@ -600,17 +600,24 @@ export class CanvasConsole {
       cursors: Object.fromEntries([...this.cursors].slice(-500))
     };
   }
-  touch() {
+  touch(immediate = false) {
     this.revision += 1;
     this.dutyModelsCheck();
     if (!this.storeFile) return;
     if (!this._exitHookInstalled) {
       this._exitHookInstalled = true;
-      process.once("exit", () => { if (this._dirtyPersist) this.persistSync(); });
+      const flushOnExit = () => { if (this._dirtyPersist) this.persistSync(); };
+      globalThis.__ocFlushCanvasConsoleSync = flushOnExit;
+      process.once("exit", flushOnExit);
     }
     this._dirtyPersist = true;
+    if (immediate) {
+      if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
+      void this.persist();
+      return;
+    }
     if (this.saveTimer) return;
-    this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.persist(); }, 4000);
+    this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.persist(); }, 400);
     this.saveTimer.unref?.();
   }
   persistSync() {
@@ -1899,7 +1906,7 @@ export class CanvasConsole {
       }
     }
     try { if (d.status === "done") d.resolve(toolCalls?.length || thinking ? { text: String(text || ""), thinking: String(thinking || ""), toolCalls: toolCalls || [] } : String(text || "")); else d.reject(new Error(String(text || "值守 AI 没做成这次请求。"))); } catch {}
-    this.touch();
+    this.touch(true);
   }
   /** A model request to the on-duty AI called name: queued, one at a time; resolves with its duty_report(done) text. */
   dutyAsk(name, text, { token, onProgress, caller } = {}) {

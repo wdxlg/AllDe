@@ -226,6 +226,7 @@ var ChatService = class extends Disposable {
       return Iterable.some(models, (model) => model.requestInProgress.read(reader));
     });
     this.sharedChatSync();
+    this.ocSetupAutoPersist();
   }
   get transferredSessionResource() {
     return this._transferredSessionResource;
@@ -293,10 +294,146 @@ var ChatService = class extends Disposable {
     }
     return;
   }
+  ocSetupAutoPersist() {
+    this._ocDirtyLocal = /* @__PURE__ */ new Set();
+    this._ocDirtyExternal = /* @__PURE__ */ new Set();
+    this._ocUrgentSaveTimer = null;
+    this._ocStreamSaveTimer = null;
+    this._ocNeedStorageFlush = false;
+    this._ocLastStorageFlushAt = 0;
+    this._ocPersistingPromise = null;
+    const tracked = /* @__PURE__ */ new Map();
+    this._chatSessionStore.ocBeforeShutdownFlush = () => this.ocFlushAutoPersist(true);
+    const markDirty = (model, urgent) => {
+      if (!this._saveModelsEnabled || model.isDeleted) return;
+      if (this.shouldStoreSession(model)) {
+        if (model.getRequests().length === 0 && !model.customTitle) return;
+        this._ocDirtyLocal.add(model);
+      } else if (this.shouldStoreExternalSession(model)) {
+        if (model.getRequests().length === 0) return;
+        this._ocDirtyExternal.add(model);
+      } else {
+        return;
+      }
+      if (urgent) {
+        this._ocNeedStorageFlush = true;
+        if (this._ocUrgentSaveTimer === null) {
+          this._ocUrgentSaveTimer = setTimeout(() => {
+            this._ocUrgentSaveTimer = null;
+            void this.ocFlushAutoPersist(false);
+          }, 250);
+        }
+      } else if (this._ocUrgentSaveTimer === null && this._ocStreamSaveTimer === null) {
+        this._ocStreamSaveTimer = setTimeout(() => {
+          this._ocStreamSaveTimer = null;
+          void this.ocFlushAutoPersist(false);
+        }, 2500);
+      }
+    };
+    const attachResponses = (entry) => {
+      for (const req of entry.model.getRequests()) {
+        const resp = req.response;
+        if (!resp || entry.respIds.has(resp.id)) continue;
+        entry.respIds.add(resp.id);
+        let wasDone = Boolean(resp.isComplete || resp.isCanceled);
+        entry.store.add(resp.onDidChange(() => {
+          const nowDone = Boolean(resp.isComplete || resp.isCanceled);
+          const finishedNow = nowDone && !wasDone;
+          wasDone = nowDone;
+          markDirty(entry.model, finishedNow);
+        }));
+      }
+    };
+    this._register(autorun((reader) => {
+      const live = [...this.chatModels.read(reader)];
+      const liveKeys = new Set(live.map((m) => m.sessionResource.toString()));
+      for (const [k, entry] of tracked) {
+        if (!liveKeys.has(k)) {
+          entry.store.dispose();
+          tracked.delete(k);
+        }
+      }
+      for (const model of live) {
+        if (model.isReadOnly.get()) continue;
+        const k = model.sessionResource.toString();
+        if (tracked.has(k)) continue;
+        const entry = { model, store: new DisposableStore(), respIds: /* @__PURE__ */ new Set() };
+        tracked.set(k, entry);
+        attachResponses(entry);
+        entry.store.add(model.onDidChange(() => {
+          attachResponses(entry);
+          markDirty(model, true);
+        }));
+        if (model.getRequests().length > 0 || model.customTitle) {
+          markDirty(model, true);
+        }
+      }
+    }));
+    const onHideOrUnload = () => {
+      this.saveState();
+      try { void this.storageService.flush(); } catch {}
+    };
+    if (typeof globalThis.addEventListener === "function") {
+      const onVis = () => {
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") onHideOrUnload();
+      };
+      globalThis.addEventListener("visibilitychange", onVis);
+      globalThis.addEventListener("pagehide", onHideOrUnload);
+      globalThis.addEventListener("beforeunload", onHideOrUnload);
+      this._register(toDisposable(() => {
+        globalThis.removeEventListener("visibilitychange", onVis);
+        globalThis.removeEventListener("pagehide", onHideOrUnload);
+        globalThis.removeEventListener("beforeunload", onHideOrUnload);
+      }));
+    }
+    this._register(toDisposable(() => {
+      if (this._ocUrgentSaveTimer !== null) clearTimeout(this._ocUrgentSaveTimer);
+      if (this._ocStreamSaveTimer !== null) clearTimeout(this._ocStreamSaveTimer);
+      for (const entry of tracked.values()) entry.store.dispose();
+      tracked.clear();
+    }));
+  }
+  async ocFlushAutoPersist(forceAll = false) {
+    if (!this._saveModelsEnabled) return;
+    if (this._ocUrgentSaveTimer !== null) {
+      clearTimeout(this._ocUrgentSaveTimer);
+      this._ocUrgentSaveTimer = null;
+    }
+    if (forceAll && this._ocStreamSaveTimer !== null) {
+      clearTimeout(this._ocStreamSaveTimer);
+      this._ocStreamSaveTimer = null;
+    }
+    const localBatch = forceAll
+      ? Array.from(this._sessionModels.values()).filter((s) => this.shouldStoreSession(s) && (s.getRequests().length > 0 || s.customTitle))
+      : Array.from(this._ocDirtyLocal).filter((s) => !s.isDeleted && this.shouldStoreSession(s) && (s.getRequests().length > 0 || s.customTitle));
+    const extBatch = forceAll
+      ? Array.from(this._sessionModels.values()).filter((s) => this.shouldStoreExternalSession(s) && s.getRequests().length > 0)
+      : Array.from(this._ocDirtyExternal).filter((s) => !s.isDeleted && this.shouldStoreExternalSession(s) && s.getRequests().length > 0);
+    this._ocDirtyLocal.clear();
+    this._ocDirtyExternal.clear();
+    const shouldFlushDb = forceAll || this._ocNeedStorageFlush || (Date.now() - this._ocLastStorageFlushAt > 8e3);
+    this._ocNeedStorageFlush = false;
+    if (localBatch.length === 0 && extBatch.length === 0) return;
+    try {
+      this._chatSessionStore.updateAndFlushIndexSync(localBatch, extBatch);
+      const tasks = [];
+      if (localBatch.length > 0) tasks.push(this._chatSessionStore.storeSessions(localBatch));
+      if (extBatch.length > 0) tasks.push(this._chatSessionStore.storeSessionsMetadataOnly(extBatch));
+      await Promise.all(tasks);
+      if (shouldFlushDb) {
+        this._ocLastStorageFlushAt = Date.now();
+        await this.storageService.flush();
+      }
+    } catch (err) {
+      this.logService.error("ChatService#ocFlushAutoPersist failed", err);
+    }
+  }
   saveState() {
     if (!this._saveModelsEnabled) {
       return;
     }
+    if (this._ocDirtyLocal) this._ocDirtyLocal.clear();
+    if (this._ocDirtyExternal) this._ocDirtyExternal.clear();
     const liveLocalChats = Array.from(this._sessionModels.values()).filter((session) => this.shouldStoreSession(session));
     const liveNonLocalChats = Array.from(this._sessionModels.values()).filter((session) => this.shouldStoreExternalSession(session));
     this._chatSessionStore.updateAndFlushIndexSync(liveLocalChats, liveNonLocalChats);

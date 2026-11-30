@@ -46,7 +46,7 @@ var AbstractStorageService = class _AbstractStorageService extends Disposable {
     this.flushWhenIdleScheduler = this._register(new RunOnceScheduler(() => this.doFlushWhenIdle(), options3.flushInterval));
   }
   static {
-    this.DEFAULT_FLUSH_INTERVAL = 60 * 1e3;
+    this.DEFAULT_FLUSH_INTERVAL = 10 * 1e3;
   }
   onDidChangeValue(scope, key3, disposable) {
     return Event2.filter(this._onDidChangeValue.event, (e4) => e4.scope === scope && (key3 === void 0 || e4.key === key3), disposable);

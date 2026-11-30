@@ -2663,8 +2663,8 @@ function ocLearnedContextUpdate(context, baseUrl, model, data) {
       } catch {
       }
     };
-    if (Number.isInteger(data?.window)) write();
-    else ocLearnedContextWriteTimer = setTimeout(write, 2e3);
+    if (Number.isInteger(data?.window)) { globalThis.__ocFlushLearnedContext = null; write(); }
+    else { globalThis.__ocFlushLearnedContext = () => { clearTimeout(ocLearnedContextWriteTimer); ocLearnedContextWriteTimer = null; globalThis.__ocFlushLearnedContext = null; write(); }; ocLearnedContextWriteTimer = setTimeout(() => { globalThis.__ocFlushLearnedContext = null; write(); }, 300); }
   } catch {
   }
 }
@@ -3217,13 +3217,19 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       // 会一直显示「正在思考」、计时一直涨，看起来卡在思考不动；这时补一行进度（正在加载工具 / 正在调用 X），思考块随即收尾。
       let ocThinkingOpen = false;
       let ocThinkingId = "";
+      let ocThinkingWaitStartAt = Date.now();
+      const markNextThinkingStart = () => {
+        if (!ocThinkingOpen) ocThinkingWaitStartAt = Date.now();
+      };
       const pushThinkingDelta = (reasoningText) => {
         if (!reasoningText || token.isCancellationRequested) return;
+        let meta;
         if (!ocThinkingOpen) {
           ocThinkingId = `opencode-thinking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
           ocThinkingOpen = true;
+          meta = { ocStartedAt: ocThinkingWaitStartAt };
         }
-        try { stream.push(new vscode19.ChatResponseThinkingProgressPart(reasoningText, ocThinkingId)); } catch {}
+        try { stream.push(new vscode19.ChatResponseThinkingProgressPart(reasoningText, ocThinkingId, meta)); } catch {}
       };
       const ocLmToolNames = new Set((Array.isArray(requestTools?.tools) ? requestTools.tools : []).map((tool) => String(tool?.name ?? "")));
       if (effectiveRuntimeModel.groupId) stream.progress(`分组「${effectiveRuntimeModel.groupDisplayName}」${effectiveRuntimeModel.groupEffortLabel ? `（${effectiveRuntimeModel.groupEffortLabel}）` : ""}使用第 ${effectiveRuntimeModel.groupMemberRank} 名：${effectiveRuntimeModel.model}${effectiveRuntimeModel.groupName && effectiveRuntimeModel.groupName !== effectiveRuntimeModel.groupDisplayName ? `（${effectiveRuntimeModel.groupName}）` : ""}`);
@@ -3296,6 +3302,8 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       const ocDutyAgentKey = ocDutyModelTurn ? String(effectiveModel || "").trim().toLowerCase() : "";
       let ocDutyMidText = "";
       let ocDutyLastThinking = "";
+      let ocDutyAllThinking = "";
+      const ocDutySeenThinking = /* @__PURE__ */ new Set();
       let ocDutyLastProgress = "";
       let ocDutyStreamAccum = "";
       let ocDutyPrefixResolved = false;
@@ -3305,6 +3313,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         try { stream.push(new vscode19.ChatResponseThinkingProgressPart("", ocThinkingId, { vscodeReasoningDone: true })); } catch {}
         ocThinkingOpen = false;
         ocThinkingId = "";
+        ocThinkingWaitStartAt = Date.now();
       };
       const ocDutyLiveMap = globalThis.__ocDutyLiveChats || (globalThis.__ocDutyLiveChats = /* @__PURE__ */ new Map());
       try { if (subagentRuns && typeof subagentRuns === "object") subagentRuns.__dutyLeases = ocDutySubLeases; } catch {}
@@ -3327,6 +3336,8 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         isSteerRequested: () => chatContext?.yieldRequested === true,
         getChatTaskId: () => chatTaskBridge?.taskIdForOwner?.(chatTaskOwnerId) ?? chatTask?.id ?? "",
         getLastDutyThinking: () => ocDutyLastThinking,
+        getAllDutyThinking: () => ocDutyAllThinking,
+        hasSeenDutyThinking: (s) => ocDutySeenThinking.has(String(s || "").trim()),
         getStreamedMidText: () => ocDutyMidText,
         flushStream: () => {
           if (ocDutyLiveEntry._paceTimer) {
@@ -3337,7 +3348,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
             const seg = ocDutyLiveEntry._paceQueue.shift();
             if (token.isCancellationRequested) break;
             if (seg.kind === "think") pushThinkingDelta(seg.s);
-            else if (seg.kind === "md") { closeOpenThinking(); stream.markdown(seg.s); }
+            else if (seg.kind === "md") { closeOpenThinking(); stream.markdown(seg.s); markNextThinkingStart(); }
           }
         },
         _enqueuePaced: (kind, fullStr) => {
@@ -3353,7 +3364,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
             if (!q.length || token.isCancellationRequested) return;
             const seg = q.shift();
             if (seg.kind === "think") pushThinkingDelta(seg.s);
-            else if (seg.kind === "md") { closeOpenThinking(); stream.markdown(seg.s); }
+            else if (seg.kind === "md") { closeOpenThinking(); stream.markdown(seg.s); markNextThinkingStart(); }
             if (q.length) {
               ocDutyLiveEntry._paceTimer = setTimeout(pump, 14);
               ocDutyLiveEntry._paceTimer.unref?.();
@@ -3364,19 +3375,32 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         onThinking: (thText) => {
           const t = String(thText || "").trim();
           if (!t || token.isCancellationRequested) return;
-          if (t === ocDutyLastThinking) return;
+          if (t === ocDutyLastThinking || ocDutySeenThinking.has(t)) return;
           ocGroupOutputStarted = true;
           let delta = t + "\n";
           if (ocDutyLastThinking && t.startsWith(ocDutyLastThinking)) {
-            const suffix = t.slice(ocDutyLastThinking.length);
+            const suffix = t.slice(ocDutyLastThinking.length).replace(/^\r?\n+/, "");
             if (!suffix.trim()) {
               ocDutyLastThinking = t;
+              ocDutySeenThinking.add(t);
               return;
             }
             delta = suffix + "\n";
+          } else if (ocDutyAllThinking) {
+            const allTrim = ocDutyAllThinking.trim();
+            if (allTrim && t.startsWith(allTrim)) {
+              const suffix = t.slice(allTrim.length).replace(/^\r?\n+/, "");
+              if (!suffix.trim()) {
+                ocDutyLastThinking = t;
+                ocDutySeenThinking.add(t);
+                return;
+              }
+              delta = suffix + "\n";
+            }
           }
           ocDutyLastThinking = t;
-          ocDutyStreamAccum += delta;
+          ocDutySeenThinking.add(t);
+          ocDutyAllThinking += delta;
           ocDutyLiveEntry._enqueuePaced("think", delta);
         },
         onProgressText: (midText) => {
@@ -3427,6 +3451,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
             }
           }
           ocDutyLiveEntry._hostSeq = seq;
+          markNextThinkingStart();
         },
         onToolStart: (callId, toolName, toolArgs) => {
           if (token.isCancellationRequested) return;
@@ -3457,6 +3482,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
           const rec = ocDutyDirectTools.get(callId);
           if (rec) rec.output = String(outStr ?? "").slice(0, 8e3);
+          markNextThinkingStart();
           if (folder && !codeWorktree) {
             for (const relativePath of collectWorkspacePaths(item)) {
               if (referenced.has(relativePath)) continue;
@@ -3576,6 +3602,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           if (token.isCancellationRequested) return;
           const text2 = dataRecord(item).content;
           if (typeof text2 === "string" && text2) {
+            ocDutyLiveEntry?.flushStream?.();
             closeOpenThinking();
             if (ocDutyMidText && !ocDutyPrefixResolved) {
               ocDutyStreamAccum += text2;
@@ -3588,12 +3615,15 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
               if (midTrim && accTrim.startsWith(midTrim)) {
                 const rem = accTrim.slice(midTrim.length).replace(/^\r?\n+/, "");
                 if (rem) stream.markdown(rem);
+                markNextThinkingStart();
                 return;
               }
               stream.markdown(ocDutyStreamAccum);
+              markNextThinkingStart();
               return;
             }
             stream.markdown(text2);
+            markNextThinkingStart();
           }
           return;
         }
@@ -3601,6 +3631,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           if (token.isCancellationRequested) return;
           const reasoning = dataRecord(item).content;
           if (typeof reasoning === "string" && reasoning) {
+            ocDutyLiveEntry?.flushStream?.();
             pushThinkingDelta(reasoning);
           }
           return;
@@ -3643,6 +3674,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           const deltaToolName = String(deltaData.name ?? "");
           const deltaCallId = String(deltaData.id ?? "");
           if (item.type === "tool_call_delta") {
+            ocDutyLiveEntry?.flushStream?.();
             closeOpenThinking();
             if (ocLmToolNames.has(deltaToolName) && deltaCallId && !announcedLmStreamTools.has(deltaCallId)) {
               announcedLmStreamTools.add(deltaCallId);
@@ -3659,11 +3691,15 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         if (token.isCancellationRequested) return;
         const itemData = dataRecord(item);
         if (item.type === "tool_call") {
+          ocDutyLiveEntry?.flushStream?.();
           const ocToolName = String(itemData.name ?? "");
           if (ocThinkingOpen && !customPresentationToolNames.has(ocToolName) && !ocLmToolNames.has(ocToolName)) {
             stream.progress(ocToolName === "tool_search" ? "\u6B63\u5728\u52A0\u8F7D\u9700\u8981\u7684\u5DE5\u5177\u2026" : `\u6B63\u5728\u8C03\u7528 ${ocToolName || "\u5DE5\u5177"}\u2026`);
           }
           closeOpenThinking();
+        }
+        if (item.type === "tool_result") {
+          markNextThinkingStart();
         }
         if (customPresentationToolNames.has(String(itemData.name ?? "")) || OC_SUBAGENT_TOOL_CARD_NAMES.has(String(itemData.name ?? ""))) {
           pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
@@ -3747,6 +3783,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         }
       }
       } finally {
+        try { ocDutyLiveEntry?.flushStream?.(); } catch {}
         closeOpenThinking();
         if (ocDutyLiveEntry && ocDutyLiveMap.get(ocDutyAgentKey) === ocDutyLiveEntry) ocDutyLiveMap.delete(ocDutyAgentKey);
       }

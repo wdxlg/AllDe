@@ -1126,6 +1126,8 @@ process.once("exit", () => killChildProcessTreesSync("exit"));
 // Build the native helper early, off the critical path, so the exit sweep never has to fall back to PowerShell.
 if (process.platform === "win32") setTimeout(() => { ensureNativeHelper().catch(() => void 0); }, 3e3).unref?.();
 async function deactivate() {
+  try { globalThis.__ocFlushCanvasConsoleSync?.(); } catch {}
+  try { globalThis.__ocFlushLearnedContext?.(); } catch {}
   const hub = activeWorkspaceHub;
   activeWorkspaceHub = void 0;
   const bridge = activeBridge;

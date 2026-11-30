@@ -59,6 +59,8 @@ var ChatSessionStore = class extends Disposable {
     const isEmptyWindow = !workspace.configuration && workspace.folders.length === 0;
     const workspaceId = this.workspaceContextService.getWorkspace().id;
     this.storageRoot = isEmptyWindow ? joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "emptyWindowChatSessions") : joinPath(this.environmentService.workspaceStorageHome, workspaceId, "chatSessions");
+    this.ocDeleted = new Set();
+    void this.storeQueue.queue(() => this.ocRecoverOrphanSessions());
     this.previousEmptyWindowStorageRoot = isEmptyWindow ? joinPath(this.environmentService.workspaceStorageHome, "no-workspace", "chatSessions") : void 0;
     this.transferredSessionStorageRoot = joinPath(this.userDataProfilesService.defaultProfile.globalStorageHome, "transferredChatSessions");
     this._register(this.workspaceEditingService.onDidEnterWorkspace((event) => {
@@ -66,11 +68,11 @@ var ChatSessionStore = class extends Disposable {
       event.join(transitionPromise);
     }));
     this._register(this.lifecycleService.onWillShutdown((e4) => {
-      this.shuttingDown = true;
-      if (!this.storeTask) {
-        return;
-      }
-      e4.join(this.storeTask, {
+      e4.join((async () => {
+        try { await this.ocBeforeShutdownFlush?.(); } catch {}
+        try { if (this.storeTask) await this.storeTask; } catch {}
+        this.shuttingDown = true;
+      })(), {
         id: "join.chatSessionStore",
         label: localize(12997, null)
       });
@@ -339,6 +341,45 @@ var ChatSessionStore = class extends Disposable {
     const isEmptyWindow = !workspace.configuration && workspace.folders.length === 0;
     return isEmptyWindow ? -1 /* APPLICATION */ : 1 /* WORKSPACE */;
   }
+  async ocRecoverOrphanSessions() {
+    try {
+      if (!await this.fileService.exists(this.storageRoot)) return;
+      const st = await this.fileService.resolve(this.storageRoot);
+      const index2 = this.internalGetIndex();
+      const byId = new Map();
+      for (const c of st.children || []) {
+        const m = !c.isDirectory && /^([0-9a-fA-F-]{8,}|[A-Za-z0-9_-]{8,})\.(jsonl|json)$/.exec(c.name);
+        if (!m) continue;
+        const e = byId.get(m[1]) || {};
+        e[m[2]] = c.resource;
+        byId.set(m[1], e);
+      }
+      let recovered = 0;
+      for (const [id2, files] of byId) {
+        if (index2.entries[id2] || this.ocDeleted?.has(id2)) continue;
+        try {
+          const read = await this.readSessionFromLocation(files.json || joinPath(this.storageRoot, id2 + ".json"), files.jsonl, id2);
+          const data = read?.value;
+          if (!data || ((!Array.isArray(data.requests) || data.requests.length === 0) && !data.customTitle)) continue;
+          const meta = await getSessionMetadata(data);
+          meta.sessionId = id2;
+          if (!data.customTitle && Array.isArray(data.requests) && data.requests.length > 0) {
+            const first = String(data.requests[0]?.message?.text ?? "").replace(/\s+/g, " ").trim();
+            if (first) meta.title = first.slice(0, 60);
+          }
+          index2.entries[id2] = meta;
+          recovered++;
+        } catch {}
+      }
+      if (recovered > 0) {
+        this.logService.info(`ChatSessionStore: recovered ${recovered} unindexed session(s) from disk`);
+        await this.flushIndex();
+        try { await this.storageService.flush(); } catch {}
+      }
+    } catch (e4) {
+      this.reportError("ocRecover", "recover orphan chat sessions failed", e4);
+    }
+  }
   async trimEntries() {
     const index2 = this.internalGetIndex();
     const entries2 = Object.entries(index2.entries).filter(([_id, entry]) => !entry.isExternal).sort((a, b) => b[1].lastMessageDate - a[1].lastMessageDate).map(([id2]) => id2);
@@ -351,6 +392,7 @@ var ChatSessionStore = class extends Disposable {
     }
   }
   async internalDeleteSession(sessionId) {
+    this.ocDeleted?.add(sessionId);
     const index2 = this.internalGetIndex();
     if (!index2.entries[sessionId]) {
       return;

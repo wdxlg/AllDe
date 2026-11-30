@@ -525,7 +525,9 @@ var Response = class extends AbstractResponse {
       if (isEmpty(currText)) {
         this.finalizeReasoningDuration();
       } else if (!this._activeReasoning) {
-        this._activeReasoning = { part: progress, startedAt: Date.now() };
+        const metaStart = Number(progress.metadata?.ocStartedAt);
+        const startedAt = Number.isFinite(metaStart) && metaStart > 0 && metaStart <= ocNow ? metaStart : ocNow;
+        this._activeReasoning = { part: progress, startedAt };
       }
       if (!lastResponsePart || lastResponsePart.kind !== "thinking" || isEmpty(currText) || isEmpty(lastText) || !canMergeMarkdownStrings(new MarkdownString(lastText), new MarkdownString(currText))) {
         if (!isEmpty(currText) && !Array.isArray(progress.ocBlockTimes)) {

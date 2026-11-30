@@ -3212,11 +3212,17 @@ function ocDutyEnsureServer() {
             const liveDutyEntry = globalThis.__ocDutyLiveChats?.get?.(name.trim().toLowerCase());
             try { liveDutyEntry?.flushStream?.(); } catch {}
             const alreadyStreamedThinking = String(liveDutyEntry?.getLastDutyThinking?.() || "").trim();
+            const alreadyStreamedAllThinking = String(liveDutyEntry?.getAllDutyThinking?.() || "").trim();
             const thinking0 = typeof reply === "object" && reply ? String(reply.thinking || "").trim() : "";
             let thinkingRem = thinking0;
-            if (thinkingRem && alreadyStreamedThinking) {
-              if (thinkingRem === alreadyStreamedThinking) thinkingRem = "";
-              else if (thinkingRem.startsWith(alreadyStreamedThinking)) thinkingRem = thinkingRem.slice(alreadyStreamedThinking.length).trim();
+            if (thinkingRem) {
+              if (liveDutyEntry?.hasSeenDutyThinking?.(thinkingRem) || thinkingRem === alreadyStreamedThinking || thinkingRem === alreadyStreamedAllThinking) {
+                thinkingRem = "";
+              } else if (alreadyStreamedAllThinking && thinkingRem.startsWith(alreadyStreamedAllThinking)) {
+                thinkingRem = thinkingRem.slice(alreadyStreamedAllThinking.length).trim();
+              } else if (alreadyStreamedThinking && thinkingRem.startsWith(alreadyStreamedThinking)) {
+                thinkingRem = thinkingRem.slice(alreadyStreamedThinking.length).trim();
+              }
             }
             const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
             if (thinkingRem) {

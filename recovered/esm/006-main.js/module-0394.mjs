@@ -280,6 +280,17 @@ function ocMigrateCriticalFastSync(sourceEntry, targetHub, defaultRoot) {
     for (const [relS, relD] of fastPairs) {
       ocCopyFileIfNeeded(path.join(srcPath, ...relS.split("/")), path.join(targetHub, ...relD.split("/")), true);
     }
+    // Sync emptyWindowChatSessions directory before first window opens so unified chat history is immediately complete
+    const sChatDir = path.join(srcPath, "user-data", "User", "globalStorage", "emptyWindowChatSessions");
+    const dChatDir = path.join(targetHub, "user-data", "User", "globalStorage", "emptyWindowChatSessions");
+    if (fs.existsSync(sChatDir)) {
+      try {
+        fs.mkdirSync(dChatDir, { recursive: true });
+        for (const ent of fs.readdirSync(sChatDir, { withFileTypes: true })) {
+          if (ent.isFile()) ocCopyFileIfNeeded(path.join(sChatDir, ent.name), path.join(dChatDir, ent.name), true);
+        }
+      } catch {}
+    }
     ocRewriteMovedHubPaths(targetHub, srcPath, targetHub);
     return;
   }
@@ -298,6 +309,16 @@ function ocMigrateCriticalFastSync(sourceEntry, targetHub, defaultRoot) {
     ];
     for (const [relS, relD] of fastPairs) {
       ocCopyFileIfNeeded(path.join(srcPath, ...relS.split("/")), path.join(targetHub, ...relD.split("/")), true);
+    }
+    const sChatDir = path.join(srcPath, "User", "globalStorage", "emptyWindowChatSessions");
+    const dChatDir = path.join(targetHub, "user-data", "User", "globalStorage", "emptyWindowChatSessions");
+    if (fs.existsSync(sChatDir)) {
+      try {
+        fs.mkdirSync(dChatDir, { recursive: true });
+        for (const ent of fs.readdirSync(sChatDir, { withFileTypes: true })) {
+          if (ent.isFile()) ocCopyFileIfNeeded(path.join(sChatDir, ent.name), path.join(dChatDir, ent.name), true);
+        }
+      } catch {}
     }
     return;
   }
@@ -319,6 +340,7 @@ const os = require("node:os");
 const [pointerPath, activeRoot, defaultRoot] = process.argv.slice(2);
 if (!pointerPath || !activeRoot) process.exit(0);
 
+const workerStartMs = Date.now();
 const lockFile = path.join(activeRoot, ".migration-worker.lock");
 const logFile = path.join(activeRoot, "data-migration.log");
 
@@ -402,10 +424,17 @@ function writeJsonAtomic(file, obj) {
 
 function copyFileIfNeeded(s, d) {
   try {
+    const baseLower = path.basename(s).toLowerCase();
+    // Never overwrite live SQLite DBs already migrated in Phase 1 while Electron is actively writing to them
+    if (baseLower.endsWith(".vscdb") || baseLower.endsWith(".vscdb-wal") || baseLower.endsWith(".vscdb-shm") || baseLower.endsWith(".vscdb.backup")) {
+      if (fs.existsSync(d)) return { copied: 0, failed: 0 };
+    }
     let shouldCopy = !fs.existsSync(d);
     if (!shouldCopy) {
       try {
         const ss = fs.statSync(s), ds = fs.statSync(d);
+        // Never clobber a file modified by the live OpenCode session after worker launch
+        if (ds.mtimeMs >= workerStartMs - 1000) return { copied: 0, failed: 0 };
         if (ss.mtimeMs > ds.mtimeMs + 500) shouldCopy = true;
       } catch {}
     }
