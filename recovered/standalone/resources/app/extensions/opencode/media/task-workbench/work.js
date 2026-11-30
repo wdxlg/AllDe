@@ -1,31 +1,42 @@
 (() => {
 'use strict';
-// 「工作」看板 webview。只通过 postMessage 与扩展通信（协议不变：ready / action{id,action,input} ← state / result / error）；所有写入都带 expected_revision。
 const vscode = acquireVsCodeApi(), $ = id => document.getElementById(id), pending = new Map();
-let sequence = 0, revealSelected = false, data = null, selectedId = null, creating = false, createStatus = 'todo', drawer = null, editingProject = null, draftDirty = false, feedbackTimer = 0, escArmed = 0;
+let sequence = 0, revealSelected = false, data = null, selectedId = null, creating = false, createStatus = 'todo', drawer = null, editingProject = null, draftDirty = false, feedbackTimer = 0, escArmed = 0, draggingId = null;
 const saved = vscode.getState() || {};
-let projectFilter = saved.projectFilter || '', assigneeFilter = saved.assigneeFilter || '', showClosed = !!saved.showClosed;
+let projectFilter = saved.projectFilter || '', assigneeFilter = saved.assigneeFilter || '', showClosed = !!saved.showClosed, viewMode = saved.viewMode === 'list' ? 'list' : 'board';
+
 const STATUS_ORDER = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
 const STATUS_ICON = { backlog: 'circle-large-outline', todo: 'record', in_progress: 'play-circle', in_review: 'eye', blocked: 'warning', done: 'pass-filled', cancelled: 'circle-slash' };
 const CREATE_STATUSES = ['backlog', 'todo', 'in_progress'];
 const PRIORITY = { none: '无', low: '低', medium: '中', high: '高', urgent: '紧急' };
 const PRIORITY_RANK = ['urgent', 'high', 'medium', 'low', 'none'];
 const KIND = { user: '用户', session: '对话', agent: 'Bridge 代理', automation: '自动化' };
-const KIND_ICON = { user: 'person', session: 'comment-discussion', agent: 'robot', automation: 'history' };
+const SVG = {"work":"<rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\" rx=\"1.5\"/><path d=\"M5.2 8.2l2 2 3.8-4\"/>","automations":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8 5v3.3l2.3 1.4\"/>","add":"<path d=\"M8 3.2v9.6M3.2 8h9.6\"/>","search":"<circle cx=\"7\" cy=\"7\" r=\"4.2\"/><path d=\"M10.2 10.2l3 3\"/>","refresh":"<path d=\"M13 8a5 5 0 1 1-1.4-3.5M13 2.8v2.8h-2.8\"/>","close":"<path d=\"M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6\"/>","ellipsis":"<circle cx=\"3.5\" cy=\"8\" r=\".9\" fill=\"currentColor\"/><circle cx=\"8\" cy=\"8\" r=\".9\" fill=\"currentColor\"/><circle cx=\"12.5\" cy=\"8\" r=\".9\" fill=\"currentColor\"/>","play":"<path d=\"M5 3.5l7.5 4.5L5 12.5z\"/>","edit":"<path d=\"M11.3 2.7l2 2-7.6 7.6H3.7v-2zM2.5 13.8h11\"/>","trash":"<path d=\"M3.2 4.5h9.6M6 4.5V3h4v1.5M4.6 4.5l.6 8.8h5.6l.6-8.8\"/>","history":"<path d=\"M3.2 8a4.8 4.8 0 1 0 1.4-3.4M3.2 2.8v2.6h2.6M8 5.4v2.8l2 1.2\"/>","folder":"<path d=\"M2.2 4.2h4l1.4 1.6h6.2v6.6H2.2z\"/>","folder-opened":"<path d=\"M2.2 4.2h3.8l1.3 1.5h6.2v2M2.2 12.5l1.6-4.8h10l-1.6 4.8z\"/>","diff":"<path d=\"M5 3.5v5M2.5 6h5M9 11.5h4.5M9 6h4.5\"/>","comment":"<path d=\"M2.5 3.2h11v7.6H6.2L3.2 13.2v-2.4H2.5z\"/>","comment-discussion":"<path d=\"M2.2 3h8.8v6H5.2L2.8 11V9H2.2zM6.8 10.8h4.2l2.2 1.8v-1.8h.6V6h-1.6\"/>","check":"<path d=\"M3.2 8.3l3.1 3.1 6.5-6.6\"/>","warning":"<path d=\"M8 2.6l5.8 10.4H2.2zM8 6.6v3M8 11.4h.01\"/>","error":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4\"/>","chevron-right":"<path d=\"M6 3.8L10.2 8 6 12.2\"/>","calendar":"<rect x=\"2.5\" y=\"3.5\" width=\"11\" height=\"10\" rx=\"1.2\"/><path d=\"M5.2 2.2v2.4M10.8 2.2v2.4M2.5 6.6h11\"/>","pass-filled":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M5.4 8.1l1.8 1.8 3.5-3.6\"/>","pass":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M5.4 8.1l1.8 1.8 3.5-3.6\"/>","circle-slash":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M4.2 11.8l7.6-7.6\"/>","sync":"<path d=\"M12.8 7.5a4.8 4.8 0 0 0-8.4-2.8M3.8 2.8v2.5h2.5M3.2 8.5a4.8 4.8 0 0 0 8.4 2.8M12.2 13.2v-2.5H9.7\"/>","debug-stop":"<rect x=\"4.2\" y=\"4.2\" width=\"7.6\" height=\"7.6\" rx=\"1\"/>","checklist":"<path d=\"M3 4.5l1.4 1.4 2.4-2.4M8.5 4.8h4.5M3 9.8l1.4 1.4 2.4-2.4M8.5 10.1h4.5\"/>","link-external":"<path d=\"M9.2 3h3.8v3.8M13 3L7.5 8.5M6.8 4H3.5v8.5H12V9.2\"/>","output":"<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"10\" rx=\"1.2\"/><path d=\"M5 6.2l2 1.8-2 1.8M8.2 10h2.8\"/>","settings-gear":"<circle cx=\"8\" cy=\"8\" r=\"2.1\"/><path d=\"M8 2.3v1.5M8 12.2v1.5M2.3 8h1.5M12.2 8h1.5M4 4l1.1 1.1M10.9 10.9L12 12M12 4l-1.1 1.1M5.1 10.9L4 12\"/>","person":"<circle cx=\"8\" cy=\"5.3\" r=\"2.4\"/><path d=\"M3.4 13.2c.6-2.4 2.4-3.6 4.6-3.6s4 1.2 4.6 3.6\"/>","robot":"<rect x=\"3\" y=\"4.8\" width=\"10\" height=\"7.8\" rx=\"1.5\"/><path d=\"M8 2.4v2.4M5.8 8.2h.01M10.2 8.2h.01M6 10.6h4\"/>","eye":"<path d=\"M1.8 8s2.3-4 6.2-4 6.2 4 6.2 4-2.3 4-6.2 4-6.2-4-6.2-4z\"/><circle cx=\"8\" cy=\"8\" r=\"1.8\"/>","circle-large-outline":"<circle cx=\"8\" cy=\"8\" r=\"5.2\" stroke-dasharray=\"2.2 2\"/>","play-circle":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M6.6 5.6l4 2.4-4 2.4z\"/>","info":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8 7.2v3.6M8 5.1h.01\"/>","git-pull-request":"<circle cx=\"4.5\" cy=\"4.2\" r=\"1.5\"/><circle cx=\"4.5\" cy=\"11.8\" r=\"1.5\"/><circle cx=\"11.5\" cy=\"11.8\" r=\"1.5\"/><path d=\"M4.5 5.7v4.6M7.5 4.2h2.5a1.5 1.5 0 0 1 1.5 1.5v4.6\"/>","loading":"<path d=\"M8 2.5a5.5 5.5 0 1 1-4.8 2.8\"/>","circle-filled":"<circle cx=\"8\" cy=\"8\" r=\"3.5\" fill=\"currentColor\"/>","clock":"<circle cx=\"8\" cy=\"8\" r=\"5.5\"/><path d=\"M8 5v3.2l2.2 1.3\"/>","server-process":"<rect x=\"2.5\" y=\"3\" width=\"11\" height=\"4\" rx=\"1\"/><rect x=\"2.5\" y=\"9\" width=\"11\" height=\"4\" rx=\"1\"/><path d=\"M5 5h.01M5 11h.01\"/>","list-unordered":"<path d=\"M5.5 4.5h7.5M5.5 8h7.5M5.5 11.5h7.5M3 4.5h.01M3 8h.01M3 11.5h.01\"/>","board":"<rect x=\"2.3\" y=\"3\" width=\"3.2\" height=\"10\" rx=\".8\"/><rect x=\"6.4\" y=\"3\" width=\"3.2\" height=\"7\" rx=\".8\"/><rect x=\"10.5\" y=\"3\" width=\"3.2\" height=\"8.8\" rx=\".8\"/>","milestone":"<path d=\"M3 3.5h8.5l2 2.2-2 2.3H3zM4.5 2.2v11.6\"/>","tasklist":"<rect x=\"2.8\" y=\"2.5\" width=\"10.4\" height=\"11\" rx=\"1.2\"/><path d=\"M5.2 6h5.6M5.2 8.5h5.6M5.2 11h3.5\"/>","debug-pause":"<path d=\"M5.8 4v8M10.2 4v8\"/>","record":"<circle cx=\"8\" cy=\"8\" r=\"5.2\"/>","pulse":"<path d=\"M2 8h2.8l1.6-3.8 3.2 7.6 1.6-3.8H14\"/>"};
 
-// ---------- 通用 ----------
 function notice(text, error = false) {
   const box = $('feedback'); clearTimeout(feedbackTimer); box.replaceChildren(); box.classList.toggle('error', !!error);
   if (!text) return;
   box.append(icon(error ? 'error' : 'info'), el('span', text));
-  if (!error) feedbackTimer = setTimeout(() => box.replaceChildren(), 4000);
+  if (!error) feedbackTimer = setTimeout(() => box.replaceChildren(), 3600);
 }
 function api(action, input = {}) { return new Promise((resolve, reject) => { const id = 'work_' + (++sequence); pending.set(id, { resolve, reject }); vscode.postMessage({ type: 'action', id, action, input }); }); }
-async function act(action, input, button, ok = '已保存') { if (button) button.disabled = true; try { const v = await api(action, input); if (ok) notice(ok); return v; } catch (e) { notice(e.message, true); throw e; } finally { if (button) button.disabled = false; } }
+async function act(action, input, buttonEl, ok = '已保存') { if (buttonEl) buttonEl.disabled = true; try { const v = await api(action, input); if (ok) notice(ok); return v; } catch (e) { notice(e.message, true); throw e; } finally { if (buttonEl) buttonEl.disabled = false; } }
 function el(tag, text, className) { const n = document.createElement(tag); if (text !== undefined && text !== null) n.textContent = text; if (className) n.className = className; return n; }
-function icon(name, extra = '') { const i = el('span', undefined, `codicon codicon-${name}${extra ? ' ' + extra : ''}`); i.setAttribute('aria-hidden', 'true'); return i; }
+function icon(name, extra = '') {
+  const wrap = el('span', undefined, 'wk-vi' + (extra ? ' ' + extra : ''));
+  wrap.setAttribute('aria-hidden', 'true');
+  wrap.innerHTML = '<svg viewBox="0 0 16 16">' + (SVG[name] || SVG['circle-filled']) + '</svg>';
+  return wrap;
+}
 function opt(value, text, selected) { const o = el('option', text); o.value = value; if (selected) o.selected = true; return o; }
-function button(label, { cls = 'wk-btn', ic, title, onClick } = {}) { const b = el('button', undefined, cls); b.type = 'button'; if (ic) b.append(icon(ic)); if (label) b.append(document.createTextNode(label)); if (title) { b.title = title; if (!label) { b.setAttribute('aria-label', title); b.dataset.label = title; } } if (onClick) b.addEventListener('click', onClick); return b; }
+function button(label, { cls = 'wk-btn', ic, title, onClick } = {}) {
+  const b = el('button', undefined, cls); b.type = 'button';
+  if (ic) b.append(icon(ic));
+  if (label) b.append(el('span', label));
+  if (title) { b.title = title; if (!label) b.setAttribute('aria-label', title); }
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
 function iconButton(ic, title, onClick, cls = 'wk-icon-btn') { return button('', { cls, ic, title, onClick }); }
 const fmt = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('zh-CN', { hour12: false }); };
 function rel(iso) {
@@ -33,22 +44,22 @@ function rel(iso) {
   const now = Date.now(), diff = now - t, min = 60000, hour = 60 * min, day = 24 * hour, d = new Date(t), p = n => String(n).padStart(2, '0');
   if (diff < 0) return fmt(iso);
   if (diff < min) return '刚刚';
-  if (diff < hour) return `${Math.floor(diff / min)} 分钟前`;
+  if (diff < hour) return Math.floor(diff / min) + ' 分钟前';
   const today = new Date(now); today.setHours(0, 0, 0, 0);
-  if (t >= today.getTime()) return `${Math.floor(diff / hour)} 小时前`;
-  if (t >= today.getTime() - day) return `昨天 ${p(d.getHours())}:${p(d.getMinutes())}`;
-  if (diff < 7 * day) return `${Math.ceil((today.getTime() - t) / day)} 天前`;
-  return d.getFullYear() === today.getFullYear() ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+  if (t >= today.getTime()) return Math.floor(diff / hour) + ' 小时前';
+  if (t >= today.getTime() - day) return '昨天 ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  if (diff < 7 * day) return Math.ceil((today.getTime() - t) / day) + ' 天前';
+  return d.getFullYear() === today.getFullYear() ? (d.getMonth() + 1) + '月' + d.getDate() + '日' : d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
 }
 function timeEl(iso, cls = 'wk-time') { const t = el('time', rel(iso), cls); if (iso) { t.dateTime = iso; t.title = fmt(iso); } return t; }
 const statusName = id => data?.statuses.find(s => s.id === id)?.name || id;
 const projectName = id => data?.projects.find(p => p.id === id)?.name || '无项目';
-function persist() { vscode.setState({ projectFilter, assigneeFilter, showClosed }); }
+function persist() { vscode.setState({ projectFilter, assigneeFilter, showClosed, viewMode }); }
 const shortName = name => String(name || '').replace(/^(对话|Bridge 代理|自动化)\s*·\s*/, '').replace(/（用户）$/, '');
 function avatar(who) { const kind = who?.kind || 'none'; const a = el('span', who ? (shortName(who.name).trim()[0] || '?') : '', 'wk-avatar ' + kind); a.setAttribute('aria-hidden', 'true'); return a; }
 function assigneeChip(a) {
   const c = el('span', undefined, 'wk-chip' + (a ? '' : ' muted'));
-  if (a) { c.append(avatar(a), el('span', shortName(a.name), 'wk-ellipsis')); c.title = `负责人：${a.name}（${KIND[a.kind] || a.kind}）`; }
+  if (a) { c.append(avatar(a), el('span', shortName(a.name), 'wk-ellipsis')); c.title = '负责人：' + a.name + '（' + (KIND[a.kind] || a.kind) + '）'; }
   else { c.append(icon('person'), el('span', '未指派')); c.title = '未指派'; }
   return c;
 }
@@ -59,14 +70,28 @@ function parseDiffStat(s) {
 function diffStatEl(s) {
   const d = parseDiffStat(s), box = el('div', undefined, 'wk-diffstat');
   if (!d) { box.append(el('span', s, 'wk-muted')); return box; }
-  box.append(icon('diff'), el('span', `${d.files} 个文件`), el('span', `+${d.add}`, 'add'), el('span', `−${d.del}`, 'del'));
+  box.append(icon('diff', 'sm'), el('span', d.files + ' 个文件'), el('span', '+' + d.add, 'add'), el('span', '−' + d.del, 'del'));
   const bar = el('span', undefined, 'wk-diffbar'), total = d.add + d.del, a = total ? Math.round(5 * d.add / total) : 0, r = total ? Math.min(5 - a, Math.round(5 * d.del / total)) : 0;
   for (let i = 0; i < 5; i++) bar.append(el('i', undefined, i < a ? 'a' : i < a + r ? 'd' : ''));
   bar.setAttribute('aria-hidden', 'true'); box.append(bar); box.title = s;
   return box;
 }
+function emptyState(ic, title, sub, actionBtn) {
+  const e = el('div', undefined, 'wk-empty wk-flex1');
+  const box = el('span', undefined, 'wk-empty-ic'); box.append(icon(ic, 'lg'));
+  e.append(box, el('strong', title));
+  if (sub) e.append(el('span', sub));
+  if (actionBtn) e.append(actionBtn);
+  return e;
+}
 
-// ---------- 筛选 ----------
+function syncViewButtons() {
+  for (const b of $('view-mode').querySelectorAll('button[data-view]')) {
+    const on = b.dataset.view === viewMode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+}
 function renderFilters() {
   $('project-filter').replaceChildren(opt('', '全部项目', !projectFilter), ...data.projects.map(p => opt(p.id, p.name, p.id === projectFilter)), opt('__none', '无项目', projectFilter === '__none'));
   const seen = new Map();
@@ -76,6 +101,7 @@ function renderFilters() {
   if (assigneeFilter && !['__me', '__none'].includes(assigneeFilter) && !seen.has(assigneeFilter)) assigneeFilter = '';
   $('assignee-filter').replaceChildren(opt('', '全部负责人', !assigneeFilter), opt('__me', '我', assigneeFilter === '__me'), opt('__none', '未指派', assigneeFilter === '__none'), ...others.map(([k, a]) => opt(k, shortName(a.name), k === assigneeFilter)));
   $('show-closed').setAttribute('aria-pressed', String(showClosed));
+  syncViewButtons();
 }
 function visibleItems() {
   const q = $('search').value.trim().toLowerCase();
@@ -85,11 +111,25 @@ function visibleItems() {
     && (!q || (i.title + '\n' + i.description + '\n#' + i.number).toLowerCase().includes(q)));
 }
 
-// ---------- 看板 ----------
+async function dropToStatus(itemId, targetStatus) {
+  const item = data?.items.find(i => i.id === itemId);
+  if (!item || item.status === targetStatus) return;
+  if (targetStatus === 'done') { await act('markDone', { id: item.id, expected_revision: item.revision }, null, '已标记完成'); return; }
+  if (targetStatus === 'blocked' && !item.blockedReason) {
+    openItem(item.id);
+    const st = $('d-status'), bl = $('d-blocked');
+    if (st) { st.value = 'blocked'; st.dispatchEvent(new Event('change')); }
+    if (bl) bl.focus();
+    notice('请填写受阻原因后保存');
+    return;
+  }
+  await act('updateItem', { id: item.id, patch: { expected_revision: item.revision, status: targetStatus } }, null, '已移至「' + statusName(targetStatus) + '」');
+}
+
 function card(item) {
-  const c = el('button', undefined, 'wk-card'); c.type = 'button'; c.dataset.id = item.id;
+  const c = el('button', undefined, 'wk-card p-' + (item.priority || 'none')); c.type = 'button'; c.dataset.id = item.id; c.draggable = true;
   if (item.id === selectedId && drawer === 'item') c.setAttribute('aria-current', 'true');
-  c.setAttribute('aria-label', `#${item.number} ${item.title}，${statusName(item.status)}，优先级${PRIORITY[item.priority]}`);
+  c.setAttribute('aria-label', '#' + item.number + ' ' + item.title + '，' + statusName(item.status) + '，优先级' + PRIORITY[item.priority]);
   const top = el('div', undefined, 'wk-card-top');
   const dot = el('span', undefined, 'wk-dot ' + item.priority); dot.title = '优先级：' + PRIORITY[item.priority]; top.append(dot);
   top.append(el('span', '#' + item.number, 'wk-num'));
@@ -99,46 +139,77 @@ function card(item) {
   const meta = el('div', undefined, 'wk-card-meta');
   meta.append(assigneeChip(item.assignee));
   if (!projectFilter && item.projectId) { const p = el('span', undefined, 'wk-chip'); p.append(icon('folder'), el('span', projectName(item.projectId), 'wk-ellipsis')); p.title = '项目：' + projectName(item.projectId); meta.append(p); }
-  if (item.taskId) { const t = el('span', undefined, 'wk-chip muted'); t.append(icon('tasklist')); t.title = '关联任务卡：' + item.taskId; t.setAttribute('aria-label', '有关联任务卡'); meta.append(t); }
+  if (item.taskId) { const t = el('span', undefined, 'wk-chip muted'); t.append(icon('tasklist')); t.title = '关联任务卡：' + item.taskId; meta.append(t); }
   if (item.comments?.length) { const n = el('span', undefined, 'wk-chip muted'); n.append(icon('comment'), el('span', String(item.comments.length))); n.title = item.comments.length + ' 条评论'; meta.append(n); }
   c.append(meta);
   if (item.status === 'blocked' && item.blockedReason) { const b = el('div', undefined, 'wk-blocked'); b.append(icon('warning'), el('span', item.blockedReason)); c.append(b); }
   c.addEventListener('click', () => openItem(item.id));
+  c.addEventListener('dragstart', e => { draggingId = item.id; c.classList.add('is-dragging'); if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.id); } });
+  c.addEventListener('dragend', () => { draggingId = null; c.classList.remove('is-dragging'); document.querySelectorAll('.wk-col.is-drop').forEach(n => n.classList.remove('is-drop')); });
   return c;
 }
+
+function renderFlatList(board, items) {
+  board.classList.add('is-list');
+  if (!items.length) { board.append(emptyState('search', '没有匹配的工作项', '尝试清空搜索词或调整项目 / 负责人筛选条件')); return; }
+  const sorted = items.slice().sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || PRIORITY_RANK.indexOf(a.priority) - PRIORITY_RANK.indexOf(b.priority) || b.updatedAt.localeCompare(a.updatedAt));
+  const table = el('div', undefined, 'wk-flat-table'); table.setAttribute('role', 'table'); table.setAttribute('aria-label', '工作项列表');
+  const head = el('div', undefined, 'wk-trow wk-thead'); head.setAttribute('role', 'row');
+  for (const [label, hideMd] of [['编号', false], ['状态', false], ['标题', false], ['优先级', true], ['负责人', false], ['项目', true], ['更新', false]]) {
+    const h = el('span', label, hideMd ? 'wk-hide-md' : ''); h.setAttribute('role', 'columnheader'); head.append(h);
+  }
+  table.append(head);
+  for (const item of sorted) {
+    const row = el('button', undefined, 'wk-trow'); row.type = 'button'; row.dataset.id = item.id; row.setAttribute('role', 'row');
+    if (item.id === selectedId && drawer === 'item') row.setAttribute('aria-current', 'true');
+    const stChip = el('span', undefined, 'wk-status-chip s-' + item.status); stChip.append(icon(STATUS_ICON[item.status] || 'record', 'sm'), el('span', statusName(item.status), 'wk-ellipsis'));
+    const titleCell = el('div', undefined, 'wk-tcell-title');
+    titleCell.append(el('span', item.title, 'wk-ellipsis'));
+    if (item.comments?.length) { const cm = el('span', undefined, 'wk-chip muted'); cm.append(icon('comment'), el('span', String(item.comments.length))); titleCell.append(cm); }
+    const prio = el('span', undefined, 'wk-prio wk-hide-md'); prio.append(el('span', undefined, 'wk-dot ' + item.priority), el('span', PRIORITY[item.priority]));
+    const proj = el('span', item.projectId ? projectName(item.projectId) : '—', 'wk-ellipsis wk-muted wk-xs wk-hide-md');
+    row.append(el('span', '#' + item.number, 'wk-num wk-muted'), stChip, titleCell, prio, assigneeChip(item.assignee), proj, timeEl(item.updatedAt));
+    row.addEventListener('click', () => openItem(item.id));
+    table.append(row);
+  }
+  board.append(table);
+}
+
 function renderBoard() {
   const items = visibleItems(), board = $('board'), scroll = board.scrollLeft, colScroll = new Map([...board.querySelectorAll('.wk-col')].map(c => [c.dataset.status, c.querySelector('.wk-col-body')?.scrollTop || 0]));
   board.replaceChildren();
+  board.classList.remove('is-list');
   const open = data.items.filter(i => !['done', 'cancelled'].includes(i.status)).length;
-  $('summary').textContent = `${open} 项进行中的工作${items.length !== data.items.length ? ` · 显示 ${items.length} 项` : ''}`;
+  $('summary').textContent = open + ' 进行中' + (items.length !== data.items.length ? ' · 显示 ' + items.length : '');
+  if (!data.items.length) {
+    board.append(emptyState('work', '暂无工作项', '新建工作项，或由对话中的代理通过 work_create 创建并自动同步进展。', button('新建工作项', { cls: 'wk-btn primary', ic: 'add', onClick: () => startCreate('todo') })));
+    return;
+  }
+  if (viewMode === 'list') { renderFlatList(board, items); return; }
   for (const status of STATUS_ORDER) {
     if (!showClosed && ['done', 'cancelled'].includes(status)) continue;
     const list = items.filter(i => i.status === status).sort((a, b) => PRIORITY_RANK.indexOf(a.priority) - PRIORITY_RANK.indexOf(b.priority) || b.updatedAt.localeCompare(a.updatedAt));
-    const col = el('section', undefined, 'wk-col s-' + status); col.dataset.status = status; col.setAttribute('aria-label', `${statusName(status)}，${list.length} 项`);
+    const col = el('section', undefined, 'wk-col s-' + status); col.dataset.status = status; col.setAttribute('aria-label', statusName(status) + '，' + list.length + ' 项');
     const head = el('header', undefined, 'wk-col-head'), h = el('h2');
     h.append(icon(STATUS_ICON[status] || 'circle-large-outline'), el('span', statusName(status), 'wk-ellipsis'), el('span', String(list.length), 'wk-count'));
     head.append(h);
-    if (CREATE_STATUSES.includes(status)) head.append(iconButton('add', `在「${statusName(status)}」中新建`, () => startCreate(status), 'wk-icon-btn sm'));
+    if (CREATE_STATUSES.includes(status)) head.append(iconButton('add', '在「' + statusName(status) + '」中新建', () => startCreate(status), 'wk-icon-btn sm'));
     const body = el('div', undefined, 'wk-col-body'); body.setAttribute('role', 'list');
     for (const item of list) { const li = el('div'); li.setAttribute('role', 'listitem'); li.append(card(item)); body.append(li); }
-    if (!list.length) body.append(el('div', status === 'in_review' ? '代理交付后出现在这里' : status === 'blocked' ? '没有受阻的工作' : '暂无工作项', 'wk-col-empty'));
+    if (!list.length) body.append(el('div', status === 'in_review' ? '代理交付后归入此处' : status === 'blocked' ? '无受阻项' : '暂无工作项', 'wk-col-empty'));
+    col.addEventListener('dragover', e => { if (!draggingId) return; e.preventDefault(); col.classList.add('is-drop'); });
+    col.addEventListener('dragleave', e => { if (!col.contains(e.relatedTarget)) col.classList.remove('is-drop'); });
+    col.addEventListener('drop', e => { e.preventDefault(); col.classList.remove('is-drop'); const id = draggingId || e.dataTransfer?.getData('text/plain'); if (id) void dropToStatus(id, status); });
     col.append(head, body); board.append(col);
     body.scrollTop = colScroll.get(status) || 0;
-  }
-  if (!data.items.length) {
-    board.replaceChildren();
-    const e = el('div', undefined, 'wk-empty wk-flex1');
-    e.append(icon('checklist'), el('strong', '还没有工作项'), el('span', '新建一个工作项，或让对话里的代理用 work_create 创建。'), button('新建工作项', { cls: 'wk-btn primary', ic: 'add', onClick: () => startCreate('todo') }));
-    board.append(e);
   }
   board.scrollLeft = scroll;
 }
 
-// ---------- 抽屉 ----------
 function confirmDiscard() { if (draftDirty) notice('已放弃未保存的修改。'); draftDirty = false; }
 function openItem(id) { if (id !== selectedId || drawer !== 'item') confirmDiscard(); selectedId = id; creating = false; drawer = 'item'; revealSelected = true; render(true); }
 function startCreate(status = 'todo') { confirmDiscard(); creating = true; createStatus = status; selectedId = null; drawer = 'item'; render(true); $('d-title')?.focus(); }
-function closeDrawer() { confirmDiscard(); const id = selectedId; drawer = null; creating = false; render(true); if (id) document.querySelector(`.wk-card[data-id="${CSS.escape(id)}"]`)?.focus(); }
+function closeDrawer() { confirmDiscard(); const id = selectedId; drawer = null; creating = false; render(true); if (id) document.querySelector('[data-id="' + CSS.escape(id) + '"]')?.focus(); }
 function drawerHead(titleNodes, actions = []) {
   const head = el('header', undefined, 'wk-drawer-head'), g = el('div', undefined, 'wk-grow'); g.append(...titleNodes);
   head.append(g, ...actions, iconButton('close', '关闭（Esc）', closeDrawer)); return head;
@@ -149,8 +220,8 @@ function assigneeSelect(current) {
   const s = el('select', undefined, 'wk-select'); s.id = 'd-assignee';
   s.append(opt('', '未指派', !current));
   let found = false;
-  for (const a of data.assignees) { const v = a.kind + '|' + a.id; const sel = !!current && current.kind === a.kind && current.id === a.id; if (sel) found = true; s.append(opt(v, `${a.name}`, sel)); }
-  if (current && !found) s.append(opt(current.kind + '|' + current.id, `${current.name}（${KIND[current.kind] || current.kind}）`, true));
+  for (const a of data.assignees) { const v = a.kind + '|' + a.id; const sel = !!current && current.kind === a.kind && current.id === a.id; if (sel) found = true; s.append(opt(v, String(a.name), sel)); }
+  if (current && !found) s.append(opt(current.kind + '|' + current.id, current.name + '（' + (KIND[current.kind] || current.kind) + '）', true));
   return s;
 }
 function readAssignee(select) { if (!select.value) return null; const [kind, ...rest] = select.value.split('|'); const id = rest.join('|'); const hit = data.assignees.find(a => a.kind === kind && a.id === id) || (data.items.find(i => i.id === selectedId)?.assignee); return { kind, id, name: hit?.name || id }; }
@@ -160,74 +231,77 @@ function renderItemDrawer(box) {
   const item = creating ? null : data.items.find(i => i.id === selectedId);
   if (!creating && !item) { drawer = null; box.hidden = true; return; }
   const markDirty = () => { draftDirty = true; const d = $('d-dirty'); if (d) d.textContent = '有未保存的修改'; };
-  // head
   const titleNodes = [];
-  if (creating) titleNodes.push(el('h2', '新建工作项'));
-  else { const chip = el('span', undefined, 'wk-status-chip s-' + item.status); chip.append(icon(STATUS_ICON[item.status]), el('span', statusName(item.status))); titleNodes.push(el('span', '#' + item.number, 'wk-muted'), chip); }
+  if (creating) titleNodes.push(icon('add'), el('h2', '新建工作项'));
+  else {
+    const chip = el('span', undefined, 'wk-status-chip s-' + item.status); chip.append(icon(STATUS_ICON[item.status], 'sm'), el('span', statusName(item.status)));
+    titleNodes.push(el('span', '#' + item.number, 'wk-num wk-muted'), chip);
+  }
   const headActions = [];
-  if (!creating) headActions.push(iconButton('trash', '删除工作项', async e => { const r = await act('deleteItem', { id: item.id }, e.currentTarget, null); if (r) { selectedId = null; drawer = null; draftDirty = false; notice('已删除'); render(true); } }));
+  if (!creating) headActions.push(iconButton('trash', '删除工作项', async e => { const r = await act('deleteItem', { id: item.id }, e.currentTarget, null); if (r) { selectedId = null; drawer = null; draftDirty = false; notice('已删除'); render(true); } }, 'wk-icon-btn danger'));
   box.append(drawerHead(titleNodes, headActions));
-  // body
+
   const body = el('div', undefined, 'wk-drawer-body'); body.id = 'd-body';
-  const title = el('input', undefined, 'wk-title-input'); title.id = 'd-title'; title.maxLength = 300; title.value = item?.title || ''; title.placeholder = '工作项标题'; title.setAttribute('aria-label', '标题');
+  const title = el('input', undefined, 'wk-title-input'); title.id = 'd-title'; title.maxLength = 300; title.value = item?.title || ''; title.placeholder = '输入简明的工作项标题'; title.setAttribute('aria-label', '标题');
   const props = el('div', undefined, 'wk-props');
   const status = el('select', undefined, 'wk-select'); status.id = 'd-status';
   for (const s of data.statuses) if (!creating || CREATE_STATUSES.includes(s.id)) status.append(opt(s.id, s.name, (item?.status || createStatus) === s.id));
-  const blocked = el('input', undefined, 'wk-input'); blocked.id = 'd-blocked'; blocked.placeholder = '选择「受阻」时必填'; blocked.value = item?.blockedReason || '';
+  const blocked = el('input', undefined, 'wk-input'); blocked.id = 'd-blocked'; blocked.placeholder = '选择「受阻」时必填原因'; blocked.value = item?.blockedReason || '';
   const priority = el('select', undefined, 'wk-select'); priority.id = 'd-priority'; for (const p of data.priorities) priority.append(opt(p, PRIORITY[p], (item?.priority || 'none') === p));
   const assignee = assigneeSelect(item?.assignee);
   const project = el('select', undefined, 'wk-select'); project.id = 'd-project'; project.append(opt('', '无项目', !(item?.projectId || (creating && projectFilter && projectFilter !== '__none'))), ...data.projects.map(p => opt(p.id, p.name, item ? p.id === item.projectId : p.id === projectFilter)));
   prop(props, '状态', status);
   const blockedRow = prop(props, '受阻原因', blocked);
-  prop(props, '优先级', priority); prop(props, '负责人', assignee); prop(props, '项目', project);
+  prop(props, '优先级', priority); prop(props, '负责人', assignee); prop(props, '归属项目', project);
   const syncBlocked = () => { for (const n of blockedRow) n.classList.toggle('wk-hidden', status.value !== 'blocked'); }; syncBlocked();
   status.addEventListener('change', syncBlocked);
-  const desc = el('textarea', undefined, 'wk-textarea'); desc.id = 'd-desc'; desc.value = item?.description || ''; desc.placeholder = '目标、背景、验收标准'; desc.rows = 6;
+  const desc = el('textarea', undefined, 'wk-textarea'); desc.id = 'd-desc'; desc.value = item?.description || ''; desc.placeholder = '记录目标、上下文与验收标准…'; desc.rows = 5;
   for (const c of [title, desc, project, status, priority, assignee, blocked]) { c.addEventListener('input', markDirty); c.addEventListener('change', markDirty); }
-  body.append(title, props, field('描述', desc));
+  body.append(title, props, field('描述与验收标准', desc));
+
   if (!creating) {
     if (item.delivery) {
       const d = el('div', undefined, 'wk-delivery');
-      const who = el('div', undefined, 'wk-row wk-small'); who.append(icon('git-pull-request'), el('strong', item.delivery.by), el('span', '交付于', 'wk-muted'), timeEl(item.delivery.at, 'wk-muted'));
+      const who = el('div', undefined, 'wk-row wk-xs'); who.append(icon('git-pull-request', 'sm'), el('strong', item.delivery.by), el('span', '交付于', 'wk-muted'), timeEl(item.delivery.at, 'wk-muted'));
       d.append(who);
       if (item.delivery.summary) d.append(el('div', item.delivery.summary, 'wk-delivery-text'));
       if (item.delivery.diffStat) d.append(diffStatEl(item.delivery.diffStat));
-      body.append(section('交付摘要', d));
+      body.append(section([icon('git-pull-request', 'sm'), el('span', '交付摘要')], d));
     }
     const facts = el('dl', undefined, 'wk-facts');
     const fact = (k, v) => { const dd = el('dd'); if (v instanceof Node) dd.append(v); else dd.textContent = v; facts.append(el('dt', k), dd); };
-    const created = el('span'); created.append(timeEl(item.createdAt, ''), document.createTextNode(item.createdBy?.name ? ` · ${item.createdBy.name}` : '')); fact('创建', created);
+    const created = el('span'); created.append(timeEl(item.createdAt, ''), document.createTextNode(item.createdBy?.name ? ' · ' + item.createdBy.name : '')); fact('创建', created);
     fact('更新', timeEl(item.updatedAt, ''));
     if (item.taskId) fact('任务卡', el('code', item.taskId));
-    if (item.folder) fact('文件夹', el('span', item.folder, 'wk-mono'));
+    if (item.folder) fact('工作目录', el('span', item.folder, 'wk-mono'));
     if (item.git?.baseline) { const g = el('div'); g.append(el('code', item.git.baseline.slice(0, 12))); if (item.git.diffStat && !item.delivery?.diffStat) g.append(diffStatEl(item.git.diffStat)); fact('Git 基线', g); }
-    fact('版本', 'revision ' + item.revision);
-    const det = el('details', undefined, 'wk-collapse'); const sum = el('summary', undefined, 'wk-section-title'); sum.append(icon('chevron-right'), el('span', '详细信息')); det.append(sum, facts);
+    fact('修订号', 'rev ' + item.revision);
+    const det = el('details', undefined, 'wk-collapse'); const sum = el('summary', undefined, 'wk-section-title'); sum.append(icon('chevron-right', 'sm wk-chev'), el('span', '元数据与基线')); det.append(sum, facts);
     const detSection = el('section', undefined, 'wk-section'); detSection.append(det); body.append(detSection);
-    // comments
+
     const list = el('div', undefined, 'wk-comments');
     for (const c of item.comments) {
       const n = el('article', undefined, 'wk-comment' + (c.kind === 'delivery' ? ' delivery' : ''));
       const head = el('div', undefined, 'wk-comment-head'); head.append(el('strong', c.author)); if (c.kind === 'delivery') head.append(el('span', '交付摘要', 'wk-badge running')); head.append(timeEl(c.at, 'wk-muted'));
       n.append(avatar({ kind: c.authorKind || 'none', name: c.author }), head, el('div', c.body, 'wk-comment-body')); list.append(n);
     }
-    if (!item.comments.length) list.append(el('div', '还没有评论。代理的进展与交付也会出现在这里。', 'wk-muted wk-small'));
+    if (!item.comments.length) list.append(el('div', '暂无评论。代理执行进度与交付说明会自动汇总在此处。', 'wk-muted wk-xs'));
     const composer = el('div', undefined, 'wk-composer');
-    const comment = el('textarea', undefined, 'wk-textarea'); comment.placeholder = '写评论（不会改变状态）。Ctrl+Enter 发表'; comment.id = 'd-comment'; comment.setAttribute('aria-label', '评论');
+    const comment = el('textarea', undefined, 'wk-textarea'); comment.placeholder = '输入评论或补充说明（Ctrl+Enter 发表）'; comment.id = 'd-comment'; comment.setAttribute('aria-label', '评论');
     const send = button('发表评论', { ic: 'comment' });
     const post = async () => { if (!comment.value.trim()) return; await act('updateItem', { id: item.id, patch: { expected_revision: item.revision, comment: comment.value } }, send, '已发表'); comment.value = ''; };
     send.addEventListener('click', post);
     comment.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); post(); } });
     const row = el('div', undefined, 'wk-row'); row.append(send); composer.append(comment, row);
-    body.append(section([icon('comment-discussion'), el('span', `评论 · ${item.comments.length}`)], list, composer));
-    // activity
+    body.append(section([icon('comment-discussion', 'sm'), el('span', '评论 · ' + item.comments.length)], list, composer));
+
     const ul = el('ol', undefined, 'wk-timeline');
-    for (const a of item.activity.slice().reverse()) { const li = el('li'); li.append(el('b', a.actor), document.createTextNode(` ${a.action}${a.detail ? '：' + a.detail : ''} · `), timeEl(a.at, '')); ul.append(li); }
-    if (!item.activity.length) ul.append(el('li', '暂无活动'));
-    body.append(section([icon('history'), el('span', `活动 · ${item.activity.length}`)], ul));
+    for (const a of item.activity.slice().reverse()) { const li = el('li'); li.append(el('b', a.actor), document.createTextNode(' ' + a.action + (a.detail ? '：' + a.detail : '') + ' · '), timeEl(a.at, '')); ul.append(li); }
+    if (!item.activity.length) ul.append(el('li', '暂无活动记录'));
+    body.append(section([icon('history', 'sm'), el('span', '变更记录 · ' + item.activity.length)], ul));
   }
   box.append(body);
-  // foot
+
   const foot = el('footer', undefined, 'wk-drawer-foot');
   const save = button(creating ? '创建' : '保存修改', { cls: 'wk-btn primary', ic: creating ? 'add' : 'check' });
   save.addEventListener('click', async () => {
@@ -241,48 +315,54 @@ function renderItemDrawer(box) {
     if (JSON.stringify(input.assignee) !== JSON.stringify(item.assignee)) patch.assignee = input.assignee;
     if (input.status !== item.status) { patch.status = input.status; if (input.status === 'blocked') patch.blockedReason = input.blockedReason; }
     else if (item.status === 'blocked' && input.blockedReason !== item.blockedReason) patch.blockedReason = input.blockedReason;
-    try { await act('updateItem', { id: item.id, patch }, save); draftDirty = false; } catch (e) { if (/revision|已被修改/.test(e.message)) { notice('这个工作项刚被其他人（或代理）修改过，已刷新为最新内容；请重新编辑。', true); draftDirty = false; } }
+    try { await act('updateItem', { id: item.id, patch }, save); draftDirty = false; } catch (e) { if (/revision|已被修改/.test(e.message)) { notice('该工作项已被并发更新，已刷新为最新状态，请重新确认修改。', true); draftDirty = false; } }
   });
   foot.append(save);
   if (creating) foot.append(button('取消', { onClick: closeDrawer }));
-  else if (!['done', 'cancelled'].includes(item.status)) { const done = button('标记完成', { ic: 'pass', title: '只有你能把工作项标记为已完成' }); done.addEventListener('click', async () => { await act('markDone', { id: item.id, expected_revision: item.revision }, done, '已标记完成'); draftDirty = false; }); foot.append(done); }
-  const dirty = el('span', draftDirty ? '有未保存的修改' : creating ? '' : '', 'wk-dirty'); dirty.id = 'd-dirty'; foot.append(dirty);
+  else if (!['done', 'cancelled'].includes(item.status)) {
+    const done = button('标记完成', { ic: 'pass', title: '确认验收通过并标记为已完成' });
+    done.addEventListener('click', async () => { await act('markDone', { id: item.id, expected_revision: item.revision }, done, '已标记完成'); draftDirty = false; });
+    foot.append(done);
+  }
+  const dirty = el('span', draftDirty ? '有未保存的修改' : '', 'wk-dirty'); dirty.id = 'd-dirty'; foot.append(dirty);
   box.append(foot);
 }
+
 function renderProjectsDrawer(box) {
-  box.append(drawerHead([el('h2', '项目')]));
+  box.append(drawerHead([icon('folder'), el('h2', '项目与数据位置')]));
   const body = el('div', undefined, 'wk-drawer-body');
   const list = el('div', undefined, 'wk-list'); list.id = 'project-list';
   for (const p of data.projects) {
     const b = el('button', undefined, 'wk-list-item'); b.type = 'button'; if (editingProject === p.id) b.setAttribute('aria-current', 'true');
-    const g = el('span', undefined, 'wk-grow'); g.append(el('span', p.name, 'wk-ellipsis'), el('span', p.folder || '未设置文件夹', 'wk-xs wk-muted wk-ellipsis'));
+    const g = el('span', undefined, 'wk-grow'); g.append(el('span', p.name, 'wk-ellipsis'), el('span', p.folder || '未绑定本地文件夹', 'wk-xs wk-muted wk-ellipsis'));
     const count = data.items.filter(i => i.projectId === p.id && !['done', 'cancelled'].includes(i.status)).length;
-    b.append(icon('folder'), g, el('span', String(count), 'wk-count')); b.title = `${p.name}${p.folder ? '\n' + p.folder : ''}\n${count} 项未结束的工作`;
+    b.append(icon('folder'), g, el('span', String(count), 'wk-count')); b.title = p.name + (p.folder ? '\n' + p.folder : '') + '\n' + count + ' 项进行中的工作';
     b.addEventListener('click', () => { editingProject = p.id; render(true); $('project-name')?.focus(); });
     list.append(b);
   }
-  if (!data.projects.length) list.replaceChildren(el('div', '还没有项目。', 'wk-empty'));
+  if (!data.projects.length) list.replaceChildren(emptyState('folder', '暂无项目', '创建项目以按代码库组织工作项并自动记录 Git 基线'));
   const cur = data.projects.find(p => p.id === editingProject);
   const name = el('input', undefined, 'wk-input'); name.id = 'project-name'; name.placeholder = '项目名称'; name.value = cur?.name || '';
-  const folder = el('input', undefined, 'wk-input wk-grow'); folder.id = 'project-folder'; folder.placeholder = '绝对路径（可选）'; folder.value = cur?.folder || '';
+  const folder = el('input', undefined, 'wk-input wk-grow'); folder.id = 'project-folder'; folder.placeholder = '仓库绝对路径（可选）'; folder.value = cur?.folder || '';
   const pick = button('选择…', { ic: 'folder-opened' }); pick.id = 'pick-project-folder';
   pick.addEventListener('click', async () => { const p = await act('pickFolder', { title: '选择项目文件夹' }, pick, null); if (p) folder.value = p; });
   const folderRow = el('div', undefined, 'wk-row'); folderRow.append(folder, pick);
-  const fl = el('div', undefined, 'wk-field'); const fll = el('label', '项目文件夹'); fll.htmlFor = 'project-folder'; fl.append(fll, folderRow, el('div', '用于记录 Git 基线：工作项进入「进行中」时记下 HEAD，交付「待验收」时附上 git diff --shortstat。', 'wk-field-hint'));
+  const fl = el('div', undefined, 'wk-field'); const fll = el('label', '关联文件夹'); fll.htmlFor = 'project-folder'; fl.append(fll, folderRow, el('div', '开工时自动记录 Git HEAD 基线，交付待验收时附上 git diff --shortstat。', 'wk-field-hint'));
   const actions = el('div', undefined, 'wk-row');
   const saveP = button(cur ? '保存项目' : '创建项目', { cls: 'wk-btn primary', ic: 'check' }); saveP.id = 'save-project';
   saveP.addEventListener('click', async () => { const r = await act('saveProject', { id: editingProject || undefined, name: name.value, folder: folder.value }, saveP); if (r?.id) editingProject = r.id; });
-  const clear = button('新建', { ic: 'add' }); clear.id = 'clear-project'; clear.title = '清空表单，新建项目';
+  const clear = button('新建', { ic: 'add' }); clear.id = 'clear-project'; clear.title = '清空表单以创建新项目';
   clear.addEventListener('click', () => { editingProject = null; render(true); $('project-name')?.focus(); });
-  const del = button('删除项目', { cls: 'wk-btn danger', ic: 'trash' }); del.id = 'delete-project'; del.disabled = !editingProject;
+  const del = button('删除', { cls: 'wk-btn danger', ic: 'trash' }); del.id = 'delete-project'; del.disabled = !editingProject;
   del.addEventListener('click', async () => { if (!editingProject) return; const r = await act('deleteProject', { id: editingProject }, del, null); if (r) { notice('已删除项目'); editingProject = null; } });
   actions.append(saveP, clear, el('span', undefined, 'wk-spacer'), del);
-  const form = section(cur ? `编辑「${cur.name}」` : '新建项目', field('名称', name), fl, actions);
+  const form = section(cur ? '编辑「' + cur.name + '」' : '新建项目', field('项目名称', name), fl, actions);
   const storage = el('code', data.file, 'wk-wrap-any'); storage.id = 'storage-file';
-  body.append(section([icon('folder'), el('span', `全部项目 · ${data.projects.length}`)], list), form,
-    section([icon('server-process'), el('span', '数据位置')], storage, el('div', '与规则、记忆相同的共享存储目录，跨版本保留，不在安装目录里。', 'wk-field-hint')));
+  body.append(section([icon('folder', 'sm'), el('span', '项目列表 · ' + data.projects.length)], list), form,
+    section([icon('server-process', 'sm'), el('span', '存储位置')], storage, el('div', '与规则、记忆库共用持久化目录，升级应用版本不会丢失。', 'wk-field-hint')));
   box.append(body);
 }
+
 function renderDrawer(force) {
   const box = $('detail');
   if (!drawer) { box.hidden = true; box.replaceChildren(); return; }
@@ -297,15 +377,20 @@ function renderDrawer(force) {
   const b = box.querySelector('.wk-drawer-body'); if (b && !force) b.scrollTop = prevScroll;
   if (focusId && !force) $(focusId)?.focus();
 }
+
 function render(force = false) {
   if (!data) return;
   if (projectFilter && projectFilter !== '__none' && !data.projects.some(p => p.id === projectFilter)) projectFilter = '';
   if (editingProject && !data.projects.some(p => p.id === editingProject)) editingProject = null;
   renderFilters(); renderBoard(); renderDrawer(force);
-  if (revealSelected) { revealSelected = false; $('board').querySelector('.wk-card[aria-current=true]')?.closest('.wk-col')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  if (revealSelected) { revealSelected = false; $('board').querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 }
 
-// ---------- 事件 ----------
+$('view-mode').addEventListener('click', e => {
+  const b = e.target.closest('button[data-view]'); if (!b) return;
+  viewMode = b.dataset.view === 'list' ? 'list' : 'board';
+  persist(); syncViewButtons(); renderBoard();
+});
 $('project-filter').addEventListener('change', e => { projectFilter = e.target.value; persist(); renderBoard(); });
 $('assignee-filter').addEventListener('change', e => { assigneeFilter = e.target.value; persist(); renderBoard(); });
 $('search').addEventListener('input', renderBoard);
