@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 // Tools that wait on purpose, own their own deadline, or fan out to sub-calls that are guarded separately.
 const TIMEOUT_EXEMPT = new Set([
   'bridge_batch', 'run_command', 'get_command_output', 'cancel_command', 'send_command_input', 'wait',
-  'bridge_ask_user', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'see_now',
+  'bridge_ask_user', 'bridge_wait_messages', 'bridge_wait_team', 'chat_wait', 'duty', 'duty_wait', 'duty_report', 'duty_leave', 'duty_takeover', 'duty_script', 'see_now',
   // hark-winctl: 桌面工具自带超时（输入类最多等用户 60 秒，desktop_wait 最多 120 秒）
   'desktop_status', 'desktop_windows', 'desktop_inspect', 'desktop_wait', 'desktop_uia', 'desktop_click_text', 'desktop_send_text', 'desktop_click', 'desktop_type', 'desktop_scroll', 'desktop_move', 'desktop_shortcut', 'desktop_app', 'desktop_clipboard'
 ]);
@@ -204,8 +204,8 @@ export function spillLargeResult(toolName, result, owner, { env = process.env, n
 // Layout (built in module-0171 ocDutyPrompt / ocDutyText and canvas-console handleDutyTool):
 //   新任务（task_id=…）：<header>  [系统]…  [用户]/[你（助手）]/[工具结果] turns…
 //   [OpenCode 可用工具…]  "- name：desc" / "  参数：{json}" lines   <closing hints>
-const DUTY_TRIM_TOOLS = new Set(['duty', 'duty_wait']);
-const DUTY_TURN_RE = /(?:^|\n\n)\[(?:系统[^\]\n]*|用户|你（助手）|助手|工具结果)\](?=\n|（|$)/g;
+const DUTY_TRIM_TOOLS = new Set(['duty', 'duty_wait', 'duty_takeover']);
+const DUTY_TURN_RE = /(?:^|\n)\[(?:系统[^\]\n]*|用户|你（助手）|助手|工具结果)\](?=\n|（|$)/g;
 const DUTY_TOOLS_RE = /\n\n\[(?:OpenCode 可用工具[^\]\n]*|工具有新增或变化)\][^\n]*\n/g;
 
 function dutyFirstSentence(desc, max = 120) {
@@ -266,12 +266,12 @@ export function parseDutyTaskText(text) {
   }
   const marks = [];
   DUTY_TURN_RE.lastIndex = 0;
-  while ((m = DUTY_TURN_RE.exec(body))) marks.push(m.index + (m[0].startsWith('\n\n') ? 2 : 0));
+  while ((m = DUTY_TURN_RE.exec(body))) marks.push(m.index + (m[0].startsWith('\n') ? 1 : 0));
   if (!marks.length) return null;
   const header = body.slice(0, marks[0]);
   const turns = marks.map((at, k) => {
     const raw = body.slice(at, k + 1 < marks.length ? marks[k + 1] : body.length);
-    const t = k + 1 < marks.length ? raw.replace(/\n\n$/, '') : raw;
+    const t = k + 1 < marks.length ? raw.replace(/\n{1,2}$/, '') : raw;
     const label = t.match(/^\[([^\]]*)\]/)[1];
     return { label, role: label.startsWith('系统') ? 'system' : label === '用户' ? 'user' : 'other', text: t };
   });
@@ -295,7 +295,11 @@ export function fitDutyTaskText(text, budget, spillFile) {
   if (s.length <= budget) return s;
   const file = String(spillFile || '').replace(/\\/g, '/') || '（溢出文件）';
   const parsed = parseDutyTaskText(s);
-  if (!parsed) return s.slice(0, Math.max(0, budget - 200)) + `\n\n[SPILLED: 任务正文共 ${s.length} 字符，后面 ${s.length - Math.max(0, budget - 200)} 字符已省略，完整内容在 ${file}，用 read_files 分段读取。]`;
+  if (!parsed) {
+    const tailKeep = Math.min(8000, Math.floor(Math.max(0, budget - 260) * 0.45));
+    const headKeep = Math.max(0, budget - 260 - tailKeep);
+    return s.slice(0, headKeep) + `\n\n[SPILLED: 任务正文共 ${s.length} 字符，中间 ${Math.max(0, s.length - headKeep - tailKeep)} 字符已省略，完整无损内容在 ${file}，用 read_files 分段读取。]\n\n` + (tailKeep > 0 ? s.slice(-tailKeep) : '');
+  }
   const { header, tools, closing } = parsed;
   const turns = parsed.turns.map((t) => ({ ...t }));
   const note = `（duty-spill：这次任务原文 ${s.length} 字符，超出单次返回上限，已按“工具说明→系统规则→较早轮次”的顺序压缩；对话里的用户消息和最新一轮完整保留。原文在 ${file}，需要时用 read_files 分段读取。）\n`;

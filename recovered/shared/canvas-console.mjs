@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import os from "node:os";
 
 // duty-grace-20261128: 值守 AI 断线后保留值守的时间（默认 60 分钟，MCP 页高级设置可改）：期间留在模型列表、请求排队、手上的单保留
 // oc-duty-grace-20261128: 唯一的保留时间来源。设置 opencode.bridge.dutyGraceMinutes（package.json 默认值、MCP 页的输入框、
@@ -35,26 +36,31 @@ export function dutyKeepBrief(now = Date.now(), min = dutyGraceMinutes(), seatTo
 export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinutes()) {
   return [
     "#!/usr/bin/env python3",
-    "# OpenCode 标准值守脚本 mcp_duty.py（零依赖：HTTP Keep-Alive 极速复用、25s 防隧道断流轮询、长调用自动心跳、状态锁防改名、接班精确识别）",
+    "# OpenCode 标准值守脚本 mcp_duty.py v2.2（零依赖：HTTP Keep-Alive 复用、25s 防断流轮询、>15KB 防宿主截断无损落盘、瞬时错误自愈重试、同步去重计步、接班精确识别）",
     "import http.client, json, os, random, ssl, sys, threading, time, urllib.error, urllib.parse",
     "_DEF_DIR = '/home/user' if os.path.isdir('/home/user') else '.'",
     "STATE_FILE = os.environ.get('OPENCODE_DUTY_STATE', os.path.join(_DEF_DIR, '.opencode_duty_state.json'))",
     "PID_FILE = os.environ.get('OPENCODE_DUTY_PID', os.path.join(_DEF_DIR, '.opencode_duty.pid'))",
+    "TASK_FILE = os.environ.get('OPENCODE_DUTY_TASK_FILE', os.path.join(_DEF_DIR, '.opencode_duty_task.txt'))",
+    "LAST_JSON_FILE = os.environ.get('OPENCODE_DUTY_LAST_JSON', os.path.join(_DEF_DIR, '.opencode_duty_last.json'))",
     `INIT_NAME = ${JSON.stringify(String(name || ""))}`,
     `INIT_TOKEN = ${JSON.stringify(String(seatToken || ""))}`,
     "MODEL_HINT = os.environ.get('OPENCODE_DUTY_MODEL', '')",
     `GRACE_SEC = ${Math.max(60, Number(graceMin || 60) * 60)}`,
+    "STDOUT_SAFE_CHARS = int(os.environ.get('OPENCODE_DUTY_STDOUT_MAX', '15000'))",
     "_SSL_CTX = ssl.create_default_context()",
     "_CONN_LOCK = threading.Lock()",
     "_CONN = {'key': None, 'c': None}",
+    "def _atomic_write(p, content):",
+    "    os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)",
+    "    tmp = f'{p}.{os.getpid()}.tmp'",
+    "    with open(tmp, 'w', encoding='utf-8') as f: f.write(content)",
+    "    os.replace(tmp, p)",
     "def load_st():",
     "    try: return json.load(open(STATE_FILE, 'r', encoding='utf-8'))",
     "    except Exception: return {}",
     "def save_st(st):",
-    "    os.makedirs(os.path.dirname(os.path.abspath(STATE_FILE)), exist_ok=True)",
-    "    tmp = STATE_FILE + '.tmp'",
-    "    with open(tmp, 'w', encoding='utf-8') as f: json.dump(st, f, ensure_ascii=False, indent=2)",
-    "    os.replace(tmp, STATE_FILE)",
+    "    _atomic_write(STATE_FILE, json.dumps(st, ensure_ascii=False, indent=2))",
     "def next_rpc_id(st):",
     "    nid = max(int(st.get('req_id') or 10) + 1, int(time.time() * 1000) * 100 + random.randint(1, 99))",
     "    st['req_id'] = nid; save_st(st); return nid",
@@ -67,9 +73,7 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                if 'mcp_duty' in cmd or 'opencode_duty' in cmd:",
     "                    import signal; os.kill(opid, signal.SIGTERM); time.sleep(0.15)",
     "        except Exception: pass",
-    "    try:",
-    "        os.makedirs(os.path.dirname(os.path.abspath(PID_FILE)), exist_ok=True)",
-    "        open(PID_FILE, 'w').write(str(os.getpid()))",
+    "    try: _atomic_write(PID_FILE, str(os.getpid()))",
     "    except Exception: pass",
     "def release_poller():",
     "    try:",
@@ -98,7 +102,7 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "    u = urllib.parse.urlsplit(url)",
     "    scheme = u.scheme or 'https'; netloc = u.netloc; path = (u.path or '/') + (('?' + u.query) if u.query else '')",
     "    data = json.dumps(payload, ensure_ascii=False).encode('utf-8')",
-    "    hdrs = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'Mcp-Protocol-Version': '2025-03-26', 'User-Agent': 'opencode-duty/2.1', 'Connection': 'keep-alive', 'Content-Length': str(len(data))}",
+    "    hdrs = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'Mcp-Protocol-Version': '2025-03-26', 'User-Agent': 'opencode-duty/2.2', 'Connection': 'keep-alive', 'Content-Length': str(len(data))}",
     "    if sid: hdrs['Mcp-Session-Id'] = sid",
     "    exp_id = payload.get('id')",
     "    if not pooled:",
@@ -127,53 +131,56 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                if getattr(c, 'sock', None): c.sock.settimeout(read_to)",
     "                c.request('POST', path, body=data, headers=hdrs); r = c.getresponse()",
     "                rh = {k.lower(): v for k, v in r.getheaders()}; raw = r.read().decode('utf-8', errors='replace').strip()",
-    "                if rh.get('connection', '').lower() == 'close': _drop_conn()",
+    "                if r.headers.get('Connection', '').lower() == 'close': _drop_conn()",
     "                if r.status >= 400: raise urllib.error.HTTPError(url, r.status, raw[:300], rh, None)",
     "                return _parse_body(raw, rh.get('content-type', ''), exp_id), (rh.get('mcp-session-id') or sid)",
-    "            except (http.client.HTTPException, ConnectionError, BrokenPipeError, EOFError) as e:",
+    "            except urllib.error.HTTPError:",
+    "                _drop_conn(); raise",
+    "            except Exception:",
     "                _drop_conn()",
-    "                if attempt == 0 and reused: continue",
+    "                if reused and attempt == 0: continue",
     "                raise",
-    "            except urllib.error.HTTPError: raise",
-    "            except Exception: _drop_conn(); raise",
-    "def ensure_session(url, st):",
-    "    _drop_conn()",
-    "    nm = st.get('name') or 'opencode-duty'",
-    "    _, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'initialize','params':{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':nm,'version':'2.1'}}}, None, 8.0, 15.0)",
-    "    if not sid: raise RuntimeError('MCP initialize missing Mcp-Session-Id')",
-    "    try: post_json(url, {'jsonrpc':'2.0','method':'notifications/initialized'}, sid, 8.0, 8.0)",
-    "    except Exception: pass",
-    "    if st.get('name') and st.get('seat_token') and st.get('active_task_id'):",
-    "        try: post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':'duty','arguments':{'action':'check','name':st['name'],'seat_token':st['seat_token'],'task_id':st['active_task_id']}}}, sid, 6.0, 10.0)",
-    "        except Exception: pass",
-    "    st.update({'session_id': sid, 'last_ok': time.time()}); save_st(st); return st",
-    "def is_duty_terminated(r_obj, sc, txt):",
-    "    if isinstance(sc, dict) and sc.get('error_code') in ('DUTY_STOPPED', 'DUTY_REPLACED'): return True",
-    "    s = (txt or '').lstrip()",
-    "    if s.startswith('DUTY_STOPPED:') or s.startswith('DUTY_REPLACED:'): return True",
-    "    if isinstance(r_obj, dict) and r_obj.get('isError') and ('DUTY_STOPPED:' in s or 'DUTY_REPLACED:' in s): return True",
+    "def is_duty_terminated(res_obj, sc, txt):",
+    "    ec = (sc.get('error_code') or '') if isinstance(sc, dict) else ''",
+    "    na = (sc.get('next_action') or '') if isinstance(sc, dict) else ''",
+    "    if ec in ('DUTY_STOPPED', 'DUTY_REPLACED') or na == 'STOP_DUTY_IMMEDIATELY': return True",
+    "    if isinstance(res_obj, dict) and res_obj.get('isError'):",
+    "        stxt = (txt or '').lstrip()",
+    "        if stxt.startswith('DUTY_STOPPED:') or stxt.startswith('DUTY_REPLACED:'): return True",
     "    return False",
-    "def mcp_call(st, tool_name, tool_args, read_to=60.0):",
+    "def ensure_session(url, st):",
+    "    _, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'initialize','params':{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':'opencode-duty','version':'2.2'}}}, None, 8.0, 15.0)",
+    "    try: post_json(url, {'jsonrpc':'2.0','method':'notifications/initialized','params':{}}, sid, 8.0, 10.0)",
+    "    except Exception: pass",
+    "    try: post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':'start','arguments':{'workspace':'global'}}}, sid, 8.0, 15.0)",
+    "    except Exception: pass",
+    "    st['session_id'] = sid; st['last_ok'] = time.time(); save_st(st); return st",
+    "def mcp_call(st, tool_name, tool_args, read_to=45.0):",
     "    url = st['mcp_url']",
-    "    hb_stop = threading.Event(); hb_th = None",
-    "    if tool_name not in ('duty', 'duty_wait', 'duty_report', 'duty_leave') and read_to >= 25.0:",
+    "    is_wait = tool_name in ('duty_wait', 'chat_wait') or (tool_name == 'duty' and (tool_args or {}).get('action', 'wait') in ('wait', 'progress', 'check', 'script'))",
+    "    call_args = dict(tool_args or {})",
+    "    if not is_wait:",
+    "        if st.get('pending_server_step_reset'):",
+    "            call_args.setdefault('reset_step_counter', True); st['pending_server_step_reset'] = False; save_st(st)",
+    "        if int(st.get('turn_calls') or 0) >= 1 and 'host_step' not in call_args:",
+    "            call_args['host_step'] = int(st['turn_calls'])",
+    "    hb_stop = threading.Event()",
+    "    if read_to > 30.0 and st.get('active_task_id') and st.get('name') and not is_wait:",
     "        def _hb():",
-    "            while not hb_stop.wait(25.0):",
-    "                try:",
-    "                    cur = load_st()",
-    "                    if cur.get('name') and cur.get('seat_token') and cur.get('active_task_id') and cur.get('session_id'):",
-    "                        hid = int(time.time() * 1000) * 100 + random.randint(1, 99)",
-    "                        post_json(url, {'jsonrpc':'2.0','id':hid,'method':'tools/call','params':{'name':'duty','arguments':{'action':'check','name':cur['name'],'seat_token':cur['seat_token'],'task_id':cur['active_task_id']}}}, cur['session_id'], 6.0, 10.0, pooled=False)",
+    "            while not hb_stop.wait(20.0):",
+    "                try: post_json(url, {'jsonrpc':'2.0','id':int(time.time()*1000),'method':'tools/call','params':{'name':'duty','arguments':{'action':'progress','name':st.get('name',''),'seat_token':st.get('seat_token',''),'task_id':st['active_task_id'],'thinking':'正在执行宿主操作…'}}}, st.get('session_id'), 6.0, 12.0, pooled=False)",
     "                except Exception: pass",
-    "        hb_th = threading.Thread(target=_hb, daemon=True); hb_th.start()",
+    "        threading.Thread(target=_hb, daemon=True).start()",
     "    try:",
     "        for attempt in range(2):",
     "            if not st.get('session_id'): st = ensure_session(url, st)",
     "            try:",
-    "                res, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':tool_name,'arguments':tool_args}}, st.get('session_id'), 8.0, read_to)",
+    "                res, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':tool_name,'arguments':call_args}}, st.get('session_id'), 8.0, read_to)",
     "            except urllib.error.HTTPError as he:",
     "                if attempt == 0 and he.code in (400, 404, 409): st['session_id'] = None; save_st(st); continue",
     "                raise",
+    "            if attempt == 0 and isinstance(res, dict) and res.get('error') and 'session' in str(res.get('error')).lower():",
+    "                st['session_id'] = None; save_st(st); continue",
     "            st['session_id'] = sid; st['last_ok'] = time.time(); save_st(st)",
     "            txt = chr(10).join(c.get('text','') for c in ((res.get('result') or {}).get('content') or []) if isinstance(c, dict))",
     "            if attempt == 0 and ('Unknown or missing MCP session' in str(res)):",
@@ -186,30 +193,82 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "        return res, txt",
     "    finally:",
     "        hb_stop.set()",
+    "def emit_json(payload, task_txt=''):",
+    "    if task_txt:",
+    "        try: _atomic_write(TASK_FILE, task_txt); payload['full_task_file'] = TASK_FILE",
+    "        except Exception: pass",
+    "    s = json.dumps(payload, ensure_ascii=False)",
+    "    if len(s) <= STDOUT_SAFE_CHARS:",
+    "        print(s, flush=True); return",
+    "    try: _atomic_write(LAST_JSON_FILE, s)",
+    "    except Exception: pass",
+    "    slim = dict(payload); slim['stdout_spilled'] = True; slim['original_chars'] = len(s); slim['full_json_file'] = LAST_JSON_FILE",
+    "    resp = dict(slim.get('response') or {})",
+    "    robj = dict(resp.get('result') or {})",
+    "    if isinstance(robj.get('structuredContent'), dict) and 'runner_script_python' in robj['structuredContent']:",
+    "        sc2 = dict(robj['structuredContent']); sc2['runner_script_python'] = f'<omitted {len(str(sc2[\"runner_script_python\"]))} chars>'; robj['structuredContent'] = sc2",
+    "    s_mid = json.dumps({**slim, 'response': {**resp, 'result': robj}}, ensure_ascii=False)",
+    "    if len(s_mid) <= STDOUT_SAFE_CHARS:",
+    "        print(s_mid, flush=True); return",
+    "    if isinstance(robj.get('content'), list) and robj['content']:",
+    "        full_t = chr(10).join(c.get('text','') for c in robj['content'] if isinstance(c, dict))",
+    "        if task_txt == '' and full_t:",
+    "            try: _atomic_write(TASK_FILE, full_t); slim['full_task_file'] = TASK_FILE",
+    "            except Exception: pass",
+    "        keep_head, keep_tail = 2200, 8200",
+    "        if len(full_t) > keep_head + keep_tail + 200:",
+    "            notice = f'\\n\\n...[中间省略 {len(full_t) - keep_head - keep_tail} 字符以防宿主 bash 20KB 截断；完整无损全文已写入 {TASK_FILE}（及 {LAST_JSON_FILE}），请用 read_file 读取完整内容]...\\n\\n'",
+    "            robj['content'] = [{'type': 'text', 'text': full_t[:keep_head] + notice + full_t[-keep_tail:]}]",
+    "    resp['result'] = robj; slim['response'] = resp",
+    "    print(json.dumps(slim, ensure_ascii=False), flush=True)",
     "def step_meta(st):",
     "    tc = int(st.get('turn_calls') or 0)",
     "    m = {'turn_calls': tc}",
-    "    if tc >= 90: m['near_100_steps'] = True; m['host_chat_handoff_hint'] = '本轮宿主调用已接近 100 步上限：若未重置步数，请确保状态已落盘且切勿调用 duty_leave，直接回到你原本所在的云端宿主对话窗口（不要发往 OpenCode 值守对话内）说一句简短的值守续轮说明收尾本轮；下一轮同窗口传 --reset-turn 恢复原座位继续值守。'",
+    "    if tc >= 90:",
+    "        st['handoff_pending'] = True; st['handoff_ppid'] = os.getppid(); save_st(st)",
+    "        m['near_100_steps'] = True; m['host_chat_handoff_hint'] = '本轮宿主调用已接近 100 步上限：请确保状态已落盘且切勿调用 duty_leave / 宿主 ask_user，直接回到宿主对话窗口输出一句简短续轮说明结束本轮；下一轮恢复时传 --reset-turn 继续原座位值守。'",
     "    return m",
     "def main():",
-    "    argv = [a for a in sys.argv[1:] if a not in ('--reset-turn', '--new-seat')]",
-    "    reset_turn = '--reset-turn' in sys.argv[1:]",
-    "    force_new_seat = '--new-seat' in sys.argv[1:]",
+    "    raw_argv = sys.argv[1:]",
+    "    reset_turn = '--reset-turn' in raw_argv",
+    "    force_new_seat = '--new-seat' in raw_argv",
+    "    explicit_step = None",
+    "    argv = []; i = 0",
+    "    while i < len(raw_argv):",
+    "        a = raw_argv[i]",
+    "        if a in ('--reset-turn', '--new-seat'): i += 1; continue",
+    "        if a == '--host-step' and i + 1 < len(raw_argv):",
+    "            try: explicit_step = max(1, int(raw_argv[i + 1]))",
+    "            except Exception: pass",
+    "            i += 2; continue",
+    "        if a.startswith('--host-step='):",
+    "            try: explicit_step = max(1, int(a.split('=', 1)[1]))",
+    "            except Exception: pass",
+    "            i += 1; continue",
+    "        argv.append(a); i += 1",
     "    st = load_st()",
-    "    if reset_turn: st['turn_calls'] = 0",
-    "    st['turn_calls'] = int(st.get('turn_calls') or 0) + 1",
+    "    now_ts = time.time(); cur_ppid = os.getppid()",
+    "    op_peek = argv[0] if argv and argv[0] in ('poll', 'report', 'call', 'leave', 'status') else 'poll'",
+    "    if reset_turn or (st.get('handoff_pending') and op_peek == 'poll' and cur_ppid != st.get('handoff_ppid')):",
+    "        st['turn_calls'] = 0; st['handoff_pending'] = False; st['pending_server_step_reset'] = True; st['last_ppid'] = None",
+    "    if explicit_step is not None:",
+    "        st['turn_calls'] = explicit_step; st['last_ppid'] = cur_ppid; st['last_step_ts'] = now_ts",
+    "    elif op_peek != 'status':",
+    "        if st.get('last_ppid') != cur_ppid or now_ts - float(st.get('last_step_ts') or 0) > 120.0:",
+    "            st['turn_calls'] = int(st.get('turn_calls') or 0) + 1",
+    "            st['last_ppid'] = cur_ppid; st['last_step_ts'] = now_ts",
     "    if force_new_seat or st.get('replaced'):",
     "        st['name'] = ''; st['seat_token'] = ''; st['active_task_id'] = None; st['session_id'] = None; st['replaced'] = False",
     "    else:",
     "        if INIT_NAME and not st.get('name'): st['name'] = INIT_NAME",
     "        if INIT_TOKEN and not st.get('seat_token'): st['seat_token'] = INIT_TOKEN",
     "    save_st(st)",
-    "    op = argv[0] if argv and argv[0] in ('poll', 'report', 'call', 'leave', 'status') else 'poll'",
+    "    op = op_peek",
     "    rest = argv[1:] if argv and argv[0] == op else argv",
     "    if op == 'status':",
     "        safe = {k: v for k, v in st.items() if k != 'mcp_url'}; print(json.dumps(safe, ensure_ascii=False, indent=2)); return",
     "    url_arg = next((x for x in rest if x.startswith('http://') or x.startswith('https://')), '')",
-    "    url = (url_arg or os.environ.get('OPENCODE_MCP_URL') or st.get('mcp_url') or '').strip()",
+    "    url = (url_arg or os.environ.get('OPENCODE_MCP_URL') or os.environ.get('OPENCODE_地址') or st.get('mcp_url') or '').strip()",
     "    if not url: sys.exit('Missing MCP URL: pass https://... on first run or set OPENCODE_MCP_URL')",
     "    st['mcp_url'] = url; st.setdefault('last_ok', time.time()); save_st(st)",
     "    if op == 'report':",
@@ -231,18 +290,18 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "        save_st(st)",
     "        if is_duty_terminated(r_obj, sc, txt):",
     "            st.update({'replaced': True, 'name': '', 'seat_token': '', 'active_task_id': None, 'session_id': None}); save_st(st)",
-    "        print(json.dumps({'status': 'reported', 'name': st.get('name',''), **step_meta(st), 'response': res}, ensure_ascii=False)); return",
+    "        emit_json({'status': 'reported', 'name': st.get('name',''), **step_meta(st), 'response': res}); return",
     "    if op == 'leave':",
     "        a = {'action': 'leave'}",
     "        if st.get('name'): a['name'] = st['name']",
     "        if st.get('seat_token'): a['seat_token'] = st['seat_token']",
     "        res, _ = mcp_call(st, 'duty', a, 20.0)",
     "        st.update({'replaced': True, 'name': '', 'seat_token': '', 'active_task_id': None, 'session_id': None}); save_st(st)",
-    "        print(json.dumps({'status': 'left', 'stop': True, 'response': res}, ensure_ascii=False)); return",
+    "        emit_json({'status': 'left', 'stop': True, 'response': res}); return",
     "    if op == 'call':",
     "        tname = rest[0]; targs = json.loads(rest[1]) if len(rest) > 1 else {}; rto = float(rest[2]) if len(rest) > 2 else 90.0",
     "        res, _ = mcp_call(st, tname, targs, rto)",
-    "        print(json.dumps({'status': 'ok', **step_meta(st), 'response': res}, ensure_ascii=False)); return",
+    "        emit_json({'status': 'ok', **step_meta(st), 'response': res}); return",
     "    nums = [x for x in rest if x != url_arg]",
     "    max_sec = min(1500.0, float(nums[0])) if nums else 1480.0",
     "    claim_single_poller()",
@@ -250,14 +309,17 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "    try:",
     "        while True:",
     "            if time.time() - t0 >= max_sec - 5:",
-    "                print(json.dumps({'status': 'ROUND_ROTATE', 'window_elapsed_continue_immediately': True, 'name': st.get('name',''), 'seat_token': st.get('seat_token',''), **step_meta(st)}, ensure_ascii=False)); return",
+    "                emit_json({'status': 'ROUND_ROTATE', 'window_elapsed_continue_immediately': True, 'name': st.get('name',''), 'seat_token': st.get('seat_token',''), **step_meta(st)}); return",
     "            try:",
     "                args = {'action': 'wait', 'timeout_ms': 25000}",
     "                if st.get('name'): args['name'] = st['name']",
     "                elif MODEL_HINT: args['model'] = MODEL_HINT",
     "                if st.get('seat_token'): args['seat_token'] = st['seat_token']",
     "                res, txt = mcp_call(st, 'duty', args, 45.0)",
-    "                err_streak = 0",
+    "                if isinstance(res, dict) and res.get('error'):",
+    "                    err_streak += 1; st['session_id'] = None; save_st(st)",
+    "                    if time.time() - st.get('last_ok', t0) > GRACE_SEC: sys.exit('Grace period exceeded')",
+    "                    time.sleep(min(10.0, 1.5 * err_streak)); continue",
     "                r_obj = res.get('result') or {}",
     "                sc = r_obj.get('structuredContent') if isinstance(r_obj.get('structuredContent'), dict) else {}",
     "                if sc.get('seat_token'): st['seat_token'] = sc['seat_token']",
@@ -265,15 +327,19 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                st['replaced'] = False; save_st(st)",
     "                if is_duty_terminated(r_obj, sc, txt):",
     "                    st.update({'replaced': True, 'name': '', 'seat_token': '', 'active_task_id': None, 'session_id': None}); save_st(st)",
-    "                    print(json.dumps({'status': 'terminated', 'stop': True, 'seat_cleared_for_next_onboarding': True, 'response': res}, ensure_ascii=False)); return",
+    "                    emit_json({'status': 'terminated', 'stop': True, 'seat_cleared_for_next_onboarding': True, 'response': res}); return",
     "                if r_obj.get('isError'):",
     "                    if 'DUTY_NAME_TAKEN' in txt or sc.get('error_code') == 'DUTY_NAME_TAKEN':",
     "                        st['name'] = sc.get('suggested_name') or ''; st['seat_token'] = ''; save_st(st); continue",
-    "                    print(json.dumps({'status': 'error', **step_meta(st), 'response': res}, ensure_ascii=False)); return",
+    "                    err_streak += 1",
+    "                    if time.time() - st.get('last_ok', t0) > GRACE_SEC:",
+    "                        emit_json({'status': 'error', **step_meta(st), 'response': res}); return",
+    "                    time.sleep(min(10.0, 1.5 * err_streak)); continue",
+    "                err_streak = 0",
     "                if sc.get('task') or sc.get('handoff_requested'):",
     "                    tobj = sc.get('task') if isinstance(sc.get('task'), dict) else {}",
     "                    if tobj.get('task_id'): st['active_task_id'] = tobj['task_id']; save_st(st)",
-    "                    print(json.dumps({'status': 'task_received', 'name': st.get('name',''), 'seat_token': st.get('seat_token',''), **step_meta(st), 'response': res}, ensure_ascii=False)); return",
+    "                    emit_json({'status': 'task_received', 'name': st.get('name',''), 'seat_token': st.get('seat_token',''), **step_meta(st), 'response': res}, txt); return",
     "            except urllib.error.HTTPError as e:",
     "                err_streak += 1",
     "                if e.code in (400, 404, 409): st['session_id'] = None; save_st(st); time.sleep(1.0); continue",
@@ -1607,7 +1673,7 @@ export class CanvasConsole {
       const text = String(a.text || a.summary || a.message || "").trim();
       const thinking = String(a.thinking || "").trim();
       const toolCalls = Array.isArray(a.tool_calls) ? a.tool_calls.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32).map((x) => ({ name: x.name.trim(), arguments: x.arguments && typeof x.arguments === "object" && !Array.isArray(x.arguments) ? x.arguments : {} })) : [];
-      const hostTools = Array.isArray(a.host_tools) ? a.host_tools.filter((x) => x && typeof x.name === "string" && x.name.trim()).slice(0, 32) : [];
+      const hostTools = Array.isArray(a.host_tools) ? a.host_tools.map((x) => x && typeof x === "object" ? { ...x, name: String(x.name || x.tool || "").trim() } : null).filter((x) => x && x.name).slice(0, 32) : [];
       if (toolCalls.length && !(c.model && status === "done")) return fail("TOOL_CALLS_ONLY_FOR_MODEL_DONE: tool_calls 只能用在被选成模型的请求、且 status=done 时。");
       if (!text && !thinking && !toolCalls.length && !hostTools.length) return fail("TEXT_REQUIRED");
       if (status === "progress") { c.progressAt = now; (c.notes ||= []).push(oneLine(text || thinking, 600)); if (c.notes.length > 20) c.notes.shift(); } /* duty-takeover-20261128: 进度留给接班的人 */ else { c.status = status; c.doneAt = now; c.result = oneLine(text || thinking, 300); if (idn.duty?.activeTaskId === c.id) idn.duty.activeTaskId = null; }
@@ -1661,7 +1727,7 @@ export class CanvasConsole {
     const reconnectedByToken = seatChk.reason === "seat_token" && !!idn.duty && !idn.duty.off;
     const wasActiveSeat = !!this.dutyState(idn);
     // duty-reconnect-20261128: 没有会话 ID 的连接（无状态请求）认不出换了连接：超过 90 秒没来 duty_wait、手上也没单 → 说明断过线，当作新上岗
-    const gone = !sess && !!idn.duty && !idn.duty.off && now - (idn.duty.lastPollAt || 0) >= 90e3 && ![...this.dutyClaims.values()].some((c) => c.by === key && c.status === "claimed");
+    const gone = !reconnectedByToken && !sess && !!idn.duty && !idn.duty.off && now - (idn.duty.lastPollAt || 0) >= 90e3 && ![...this.dutyClaims.values()].some((c) => c.by === key && c.status === "claimed");
     const same = wasActiveSeat && idn.duty && !idn.duty.off && idn.duty.project === project.id && !gone && (reconnectedByToken || !sess || !idn.duty.mcpSession || idn.duty.mcpSession === sess);
     if (!same) setTimeout(() => { try { this.dutyModelsCheck(); } catch {} }, 0); // duty-list-20261128
     const keepExistingToken = wasActiveSeat && idn.duty && !idn.duty.off && idn.duty.seatToken && (same || reconnectedByToken || (sess && sess === idn.duty.mcpSession));
@@ -1703,11 +1769,11 @@ export class CanvasConsole {
         try { ctx.signal?.addEventListener?.("abort", onAbort, { once: true }); } catch {}
       });
     }
-    if (this.dutyStoppedFor(idn, sess)) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`); // duty-stop-20261130
+    if (this.dutyStoppedFor(idn, sess) || (idn.duty?.off && idn.duty.offReason === "user")) return fail(`DUTY_STOPPED: 用户已经在 OpenCode 里断开了「${name}」的值守。这不是断线：不要再调用 duty_wait / duty_report / duty_leave，也不要换名字重新上岗，直接结束这一轮。`, { error_code: "DUTY_STOPPED", next_action: "STOP_DUTY_IMMEDIATELY" }); // duty-stop-20261130
     const tokAfter = typeof a.seat_token === "string" ? a.seat_token.trim() : "";
     const isCurrentTokenHolder = Boolean(tokAfter && idn.duty?.seatToken && safeDutyTokenEq(tokAfter, idn.duty.seatToken));
     if (!isCurrentTokenHolder && (this.dutyReplaced(idn, sess) || (tokAfter && Array.isArray(idn.duty?.replacedTokens) && idn.duty.replacedTokens.some((oldTok) => safeDutyTokenEq(tokAfter, oldTok))))) {
-      return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`); // duty-takeover-20261128
+      return fail(`DUTY_REPLACED: 「${name}」已经由新的 AI 接班了（座位和模型名都已交给它）。这不是断线，不要按断线规则重连重试；你不用再值守：不要再调用 duty_wait / duty_report / duty_leave，也不要用这个名字重连，直接结束这一轮。`, { error_code: "DUTY_REPLACED", next_action: "STOP_DUTY_IMMEDIATELY" }); // duty-takeover-20261128
     }
     if (idn.duty?.pollSeq !== myPollSeq) {
       const tSup = this.now();
@@ -1719,7 +1785,8 @@ export class CanvasConsole {
     if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = this.now(); idn.duty.lastOwnerAt = this.now(); }
     const outTok = idn.duty?.seatToken || seatToken;
     const renameBanner = autoRenamedFrom ? `【提示：原名字「${autoRenamedFrom}」已被其他在岗值守占用，已自动为你分配专属唯一名字：「${name}」，后续请固定使用 name="${name}" 与最新 seat_token。】\n` : "";
-    const includeScript = isUnified && !same && !deliveredSummary;
+    const callerIsDutyRunner = /opencode-duty/i.test(String(ctx?.clientName || ""));
+    const includeScript = isUnified && !same && !deliveredSummary && !direct && !callerIsDutyRunner;
     const runnerObj = includeScript ? { runner_script_python: buildDutyRunnerScript(name, outTok, dutyGraceMinutes()) } : {};
     const deliveredPrefix = deliveredSummary ? `（上一单 ${deliveredSummary.delivered_task_id} 已成功交付给对话界面。）\n` : "";
     if (direct) { // hark-duty-model-20261127
@@ -1745,6 +1812,21 @@ export class CanvasConsole {
   }
 
   // ---------- hark-duty-model-20261127: 值守中的 AI 当作一个可选模型（并行 1：一次只做一个请求，其余排队） ----------
+  isDutyActor(ownerId, sessionId, clientName) {
+    if (/opencode-duty/i.test(String(clientName || ""))) return true;
+    const ownerKey = ownerId ? this.byOwner?.get?.(ownerId) : null;
+    if (ownerKey) {
+      const idn = this.ids?.get?.(ownerKey);
+      if (idn?.duty && !idn.duty.off) return true;
+    }
+    const sess = sessionId || (ownerId ? this.dutySessionOf(ownerId) : "");
+    if (sess && this.ids) {
+      for (const idn of this.ids.values()) {
+        if (idn?.duty && !idn.duty.off && idn.duty.mcpSession && idn.duty.mcpSession === sess) return true;
+      }
+    }
+    return false;
+  }
   dutyScheduleCheck() {
     if (this.dutyCheckSoonTimer) return;
     this.dutyCheckSoonTimer = setTimeout(() => {
@@ -1752,6 +1834,23 @@ export class CanvasConsole {
       this.dutyModelsCheck();
     }, 25);
     this.dutyCheckSoonTimer.unref?.();
+  }
+  // arena-duty-link-20261130: 把在岗的值守座位（名字 / 是否断线 / 是否在用）写到共享 workspace-hub/duty-seats/<pid>.json，
+  // 让 Arena 模型助手把正在值守的实例显示成紫色、改用值守名、自动过反问和自动 continue。只写名字和状态，不写 seat_token。
+  dutyPublishSeats() {
+    const now = Date.now();
+    if (this.dutySeatsPubAt && now - this.dutySeatsPubAt < 1000) return;
+    this.dutySeatsPubAt = now;
+    const seats = this.dutyModels().map((m) => ({ name: String(m.name || ""), away: !!m.away, inUse: !!m.inUse })).filter((m) => m.name);
+    const env = process.env;
+    const explicit = env.OPENCODE_SHARED_DATA_HOME?.trim(), portable = env.VSCODE_PORTABLE?.trim();
+    const hub = explicit ? path.join(path.resolve(explicit), "workspace-hub") : portable ? path.join(path.resolve(portable), "shared-data", "workspace-hub") : path.join(os.homedir(), ".opencode-shared", "workspace-hub");
+    const dir = path.join(hub, "duty-seats");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${process.pid}.json`), tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ protocol: 1, updated: now, pid: process.pid, seats }));
+    fs.renameSync(tmp, file);
+    if (!this.dutySeatsExitHooked) { this.dutySeatsExitHooked = true; process.once("exit", () => { try { fs.unlinkSync(file); } catch {} }); }
   }
   dutyOnChange(fn) {
     if (typeof fn !== "function") return () => {};
@@ -1847,6 +1946,7 @@ export class CanvasConsole {
   }
   dutyModelsCheck() {
     try { this.dutyReleaseStale(); } catch {} // duty-disc-20261128
+    try { this.dutyPublishSeats(); } catch {} // arena-duty-link-20261130
     let sig = "";
     try {
       sig = this.dutyModels().map((m) => [m.name, m.away ? "1" : "0", m.inUse ? "1" : "0", m.queued || 0, m.usingWhere || "", m.extraCount || 0].join("\x1f")).sort().join("|");

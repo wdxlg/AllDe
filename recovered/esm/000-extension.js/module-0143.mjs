@@ -88,10 +88,12 @@ var CONCURRENCY_EXEMPT_TOOLS = /* @__PURE__ */ new Set([
   "chat_join",
   "chat_send",
   "chat_read",
+  "duty",
   "duty_wait",
   "duty_report",
   "duty_leave",
   "duty_takeover",
+  "duty_script",
   "run_command",
   "cancel_command",
   "get_command_output",
@@ -430,7 +432,7 @@ var BridgeToolDispatcher = class {
    * for upload to the license server; the activity tracker keeps the local
    * statistics shown in the Bridge panel.
    */
-  beginStepBudgetTracking(commandOwnerId, args) {
+  beginStepBudgetTracking(commandOwnerId, args, extra) {
     if (!commandOwnerId || commandOwnerId === NATIVE_MANAGED_COMMAND_OWNER_ID) return null;
     const now = Date.now();
     let entry = this.stepBudgetByOwner.get(commandOwnerId);
@@ -458,7 +460,7 @@ var BridgeToolDispatcher = class {
       entry.estimatedHostSteps += 1;
     }
     entry.inFlight += 1;
-    return this.snapshotStepBudget(commandOwnerId);
+    return this.snapshotStepBudget(commandOwnerId, extra);
   }
   resetStepBudget(commandOwnerId) {
     const entry = commandOwnerId ? this.stepBudgetByOwner.get(commandOwnerId) : null;
@@ -474,7 +476,15 @@ var BridgeToolDispatcher = class {
     entry.inFlight = Math.max(0, entry.inFlight - 1);
     entry.lastCompletedAt = entry.segmentTopCalls === 0 ? 0 : Date.now();
   }
-  isStepResetRuleActive(commandOwnerId) {
+  isDutyCaller(commandOwnerId, extra) {
+    if (/opencode-duty/i.test(String(extra?.clientName || ""))) return true;
+    try {
+      if (this.deps.canvasConsole?.isDutyActor?.(commandOwnerId, extra?.sessionId, extra?.clientName)) return true;
+    } catch {}
+    return false;
+  }
+  isStepResetRuleActive(commandOwnerId, extra) {
+    if (this.isDutyCaller(commandOwnerId, extra)) return false;
     try {
       const auto = this.deps.automation?.forCaller?.(commandOwnerId) || this.deps.automation;
       const eff = auto?.getEffectiveRules?.() ?? auto?.effectiveRules?.();
@@ -485,12 +495,13 @@ var BridgeToolDispatcher = class {
       return true;
     }
   }
-  snapshotStepBudget(commandOwnerId) {
+  snapshotStepBudget(commandOwnerId, extra) {
     const entry = commandOwnerId ? this.stepBudgetByOwner.get(commandOwnerId) : null;
     if (!entry) return null;
     const step = entry.estimatedHostSteps;
     const status = step >= 90 ? "trigger_checkpoint_now" : step >= 80 ? "approaching_checkpoint" : "ok";
-    const resetRuleActive = step >= 80 ? this.isStepResetRuleActive(commandOwnerId) : true;
+    const dutyCaller = step >= 80 ? this.isDutyCaller(commandOwnerId, extra) : false;
+    const resetRuleActive = step >= 80 && !dutyCaller ? this.isStepResetRuleActive(commandOwnerId, extra) : !dutyCaller;
     let warning = null;
     if (step >= 90) {
       warning = resetRuleActive
@@ -517,7 +528,7 @@ var BridgeToolDispatcher = class {
     const dutyAct = rawToolName === "duty" ? String(args?.action || args?.status || (args?.task_id ? "done" : "wait")).toLowerCase() : "";
     const isWaitPoll = rawToolName === "duty_wait" || rawToolName === "chat_wait" || rawToolName === "bridge_wait_messages" || rawToolName === "bridge_wait_team" || (rawToolName === "duty_report" && (args?.status === "progress" || args?.status === "check")) || (rawToolName === "duty" && (dutyAct === "wait" || dutyAct === "progress" || dutyAct === "check" || dutyAct === "script")) || (rawToolName === "bridge_ask_user" && args?.mode === "check");
     const run = async () => {
-      const stepBudget = isTopLevelRemote && !isWaitPoll ? this.beginStepBudgetTracking(commandOwnerId, args) : null;
+      const stepBudget = isTopLevelRemote && !isWaitPoll ? this.beginStepBudgetTracking(commandOwnerId, args, extra) : null;
       let cleanArgs = args;
       if (isTopLevelRemote && args && typeof args === "object" && rawToolName !== BRIDGE_BATCH_TOOL.name && ("reset_step_counter" in args || "host_step" in args)) {
         const { reset_step_counter: _r, host_step: _h, ...rest } = args;
