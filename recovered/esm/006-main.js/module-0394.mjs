@@ -84,11 +84,14 @@ function enableASARSupport() {
 enableASARSupport();
 
 const os = require2("node:os");
-// OpenCode Data-Hub v2: 程序与数据彻底解耦 — 全局统一数据中心 + 安全增量迁移 + 旧位置残留彻底清理 + 跨版本轻量备份
+const cp = require2("node:child_process");
+// OpenCode Data-Hub v3: 毫秒级首窗启动 + 独立后台子进程增量迁移 + 空临时会话桶过滤 + 安全残留清理
 // 1. 指针文件固定在 %APPDATA%\OpenCode\data-location.json（跨版本、跨安装目录恒定可见）。
-// 2. 默认数据中心在 C 盘：%LOCALAPPDATA%\OpenCode\Data（用户可在「设置 -> opencode.data.storagePath」随时改到任意盘文件夹）。
-// 3. 当用户在设置中更改路径时，下次启动（或立即重启）在加载 userData / SecretStorage / 扩展前完成全量/增量迁移，校验无失败后删除旧目录残留。
-// 4. 除非显式放了 .portable-isolated 标记文件或传了 --isolated / OPENCODE_ISOLATED=1，否则绝不再因软件目录旁存在旧 data/ 而意外隔离丢失历史数据。
+// 2. 默认数据中心在 C 盘：%LOCALAPPDATA%\OpenCode\Data（用户可在「设置 -> opencode.data.storagePath」随时更改）。
+// 3. 主进程启动（configurePortable）严禁在首窗前同步递归遍历大目录：仅在 <50ms 内同步就位约 15 个核心小配置文件
+//    （settings.json、keybindings.json、Local State、state.vscdb、rules-and-collaboration.v1.json、argv.json 等），
+//    其余大体量目录（extensions、workspaceStorage、scratch-memory 等）及旧目录残留清理由分离后台 Node 子进程异步完成，
+//    并自动跳过无实质记录（STATE rev<=1）的空白 scratch-memory/sessions 临时桶，彻底杜绝双击无窗口卡死。
 const OC_MIGRATION_SKIP_NAMES = new Set([
   "cache", "cacheddata", "cachedconfigurations", "cachedextensions", "cachedprofilesdata",
   "code cache", "gpucache", "dawncache", "dawnwebgpucache", "dawngraphitecache",
@@ -164,10 +167,6 @@ function ocWriteJsonAtomic(file, obj) {
   }
 }
 
-function ocSleepBrief(ms) {
-  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch {}
-}
-
 function ocMergeSettingsJson(srcFile, dstFile, targetHub, defaultRoot) {
   try {
     const srcObj = ocReadJsoncSafe(srcFile);
@@ -203,6 +202,7 @@ function ocMergeSettingsJson(srcFile, dstFile, targetHub, defaultRoot) {
 
 function ocCopyFileIfNeeded(s, d, updateNewer = true) {
   try {
+    if (!fs.existsSync(s)) return { copied: 0, failed: 0 };
     let shouldCopy = !fs.existsSync(d);
     if (!shouldCopy && updateNewer) {
       try {
@@ -215,7 +215,9 @@ function ocCopyFileIfNeeded(s, d, updateNewer = true) {
     fs.copyFileSync(s, d);
     if (s.toLowerCase().endsWith(".vscdb")) {
       for (const suf of ["-wal", "-shm"]) {
-        if (!fs.existsSync(s + suf) && fs.existsSync(d + suf)) {
+        if (fs.existsSync(s + suf)) {
+          try { fs.copyFileSync(s + suf, d + suf); } catch {}
+        } else if (fs.existsSync(d + suf)) {
           try { fs.unlinkSync(d + suf); } catch {}
         }
       }
@@ -224,48 +226,6 @@ function ocCopyFileIfNeeded(s, d, updateNewer = true) {
   } catch {
     return { copied: 0, failed: 1 };
   }
-}
-
-function ocCopyTreeFiltered(src, dst, opts = {}) {
-  if (!fs.existsSync(src)) return { copied: 0, failed: 0 };
-  let st;
-  try { st = fs.lstatSync(src); } catch { return { copied: 0, failed: 1 }; }
-  if (st.isSymbolicLink()) return { copied: 0, failed: 0 };
-  if (st.isFile()) {
-    if (opts.mergeSettings && path.basename(src).toLowerCase() === "settings.json" && path.basename(path.dirname(src)).toLowerCase() === "user") {
-      const ok = ocMergeSettingsJson(src, dst, opts.targetHub, opts.defaultRoot);
-      return ok ? { copied: 1, failed: 0 } : { copied: 0, failed: 1 };
-    }
-    return ocCopyFileIfNeeded(src, dst, opts.updateNewer !== false);
-  }
-  if (!st.isDirectory()) return { copied: 0, failed: 0 };
-  try { fs.mkdirSync(dst, { recursive: true }); } catch { return { copied: 0, failed: 1 }; }
-  let entries;
-  try { entries = fs.readdirSync(src, { withFileTypes: true }); } catch { return { copied: 0, failed: 1 }; }
-  let copied = 0, failed = 0;
-  for (const ent of entries) {
-    const lower = ent.name.toLowerCase();
-    if (OC_MIGRATION_SKIP_NAMES.has(lower)) continue;
-    if (lower === "backups" || lower === ".portable-isolated" || lower === "lockfile" || lower === "parent.lock") continue;
-    if (ent.isSymbolicLink()) continue;
-    const s = path.join(src, ent.name);
-    const d = path.join(dst, ent.name);
-    if (ent.isDirectory()) {
-      const sub = ocCopyTreeFiltered(s, d, opts);
-      copied += sub.copied;
-      failed += sub.failed;
-    } else if (ent.isFile()) {
-      if (opts.mergeSettings && lower === "settings.json" && path.basename(src).toLowerCase() === "user") {
-        if (ocMergeSettingsJson(s, d, opts.targetHub, opts.defaultRoot)) copied += 1;
-        else failed += 1;
-      } else {
-        const r = ocCopyFileIfNeeded(s, d, opts.updateNewer !== false);
-        copied += r.copied;
-        failed += r.failed;
-      }
-    }
-  }
-  return { copied, failed };
 }
 
 function ocRewriteMovedHubPaths(targetHub, oldRoot, newRoot) {
@@ -289,10 +249,223 @@ function ocRewriteMovedHubPaths(targetHub, oldRoot, newRoot) {
   } catch {}
 }
 
-function ocCanSafelyRemoveResidue(dir, targetHub) {
+// Phase 1 (<50ms): 仅同步就位首窗启动必需的 ~15 个核心小文件，绝不递归扫描海量目录
+function ocMigrateCriticalFastSync(sourceEntry, targetHub, defaultRoot) {
+  const kind = typeof sourceEntry === "string" ? "hub" : (sourceEntry?.kind || "hub");
+  const srcPath = typeof sourceEntry === "string" ? sourceEntry : sourceEntry?.path;
+  if (!srcPath || !fs.existsSync(srcPath) || ocSamePath(srcPath, targetHub)) return;
+
+  if (kind === "hub") {
+    const sSettings = path.join(srcPath, "user-data", "User", "settings.json");
+    if (fs.existsSync(sSettings)) {
+      ocMergeSettingsJson(sSettings, path.join(targetHub, "user-data", "User", "settings.json"), targetHub, defaultRoot);
+    }
+    const fastPairs = [
+      ["argv.json", "argv.json"],
+      ["web-remote-tunnel.json", "web-remote-tunnel.json"],
+      ["web-access.json", "web-access.json"],
+      ["user-data/Local State", "user-data/Local State"],
+      ["user-data/machineid", "user-data/machineid"],
+      ["user-data/languagepacks.json", "user-data/languagepacks.json"],
+      ["user-data/floatball/config.json", "user-data/floatball/config.json"],
+      ["user-data/User/keybindings.json", "user-data/User/keybindings.json"],
+      ["user-data/User/chatLanguageModels.json", "user-data/User/chatLanguageModels.json"],
+      ["user-data/User/globalStorage/storage.json", "user-data/User/globalStorage/storage.json"],
+      ["user-data/User/globalStorage/state.vscdb", "user-data/User/globalStorage/state.vscdb"],
+      ["shared-data/sharedStorage/state.vscdb", "shared-data/sharedStorage/state.vscdb"],
+      ["extensions/extensions.json", "extensions/extensions.json"],
+      ["shared-automation/rules-and-collaboration.v1.json", "shared-automation/rules-and-collaboration.v1.json"],
+      ["shared-automation/caller-rule-acks.v1.json", "shared-automation/caller-rule-acks.v1.json"]
+    ];
+    for (const [relS, relD] of fastPairs) {
+      ocCopyFileIfNeeded(path.join(srcPath, ...relS.split("/")), path.join(targetHub, ...relD.split("/")), true);
+    }
+    ocRewriteMovedHubPaths(targetHub, srcPath, targetHub);
+    return;
+  }
+
+  if (kind === "appdata-roaming" || kind === "roamingAppData") {
+    const sSettings = path.join(srcPath, "User", "settings.json");
+    if (fs.existsSync(sSettings)) {
+      ocMergeSettingsJson(sSettings, path.join(targetHub, "user-data", "User", "settings.json"), targetHub, defaultRoot);
+    }
+    const fastPairs = [
+      ["Local State", "user-data/Local State"],
+      ["floatball/config.json", "user-data/floatball/config.json"],
+      ["User/keybindings.json", "user-data/User/keybindings.json"],
+      ["User/globalStorage/storage.json", "user-data/User/globalStorage/storage.json"],
+      ["User/globalStorage/state.vscdb", "user-data/User/globalStorage/state.vscdb"]
+    ];
+    for (const [relS, relD] of fastPairs) {
+      ocCopyFileIfNeeded(path.join(srcPath, ...relS.split("/")), path.join(targetHub, ...relD.split("/")), true);
+    }
+    return;
+  }
+
+  if (kind === "shared-automation" || kind === "sharedAutomation") {
+    for (const fn of ["rules-and-collaboration.v1.json", "caller-rule-acks.v1.json"]) {
+      ocCopyFileIfNeeded(path.join(srcPath, fn), path.join(targetHub, "shared-automation", fn), true);
+    }
+  }
+}
+
+// Phase 2: 分离后台 Node 子进程异步完成剩余目录增量复制（跳过空 scratch-memory 桶）与旧目录残留删除
+function ocBuildBackgroundWorkerScript() {
+  return `"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+
+const [pointerPath, activeRoot, defaultRoot] = process.argv.slice(2);
+if (!pointerPath || !activeRoot) process.exit(0);
+
+const lockFile = path.join(activeRoot, ".migration-worker.lock");
+const logFile = path.join(activeRoot, "data-migration.log");
+
+function log(msg) {
+  try {
+    fs.appendFileSync(logFile, new Date().toISOString() + " [pid=" + process.pid + "] " + msg + "\\n", "utf8");
+  } catch {}
+}
+
+function samePath(a, b) {
+  if (!a || !b) return false;
+  const ra = path.resolve(a), rb = path.resolve(b);
+  return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
+
+function isProcessAlive(pid) {
+  if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e && e.code === "EPERM"; }
+}
+
+const SKIP_NAMES = new Set([
+  "cache", "cacheddata", "cachedconfigurations", "cachedextensions", "cachedprofilesdata",
+  "code cache", "gpucache", "dawncache", "dawnwebgpucache", "dawngraphitecache",
+  "shadercache", "blob_storage", "crashpad", "logs", "tmp", "temp",
+  "service worker", "shared dictionary", "session storage", "webrtc_event_logs"
+]);
+
+function isEmptyScratchSessionBucket(bucketDir) {
+  let visited = 0;
+  const stack = [bucketDir];
+  while (stack.length) {
+    if (++visited > 80) return false;
+    const cur = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { return false; }
+    for (const ent of entries) {
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === "slots") {
+          try { if (fs.readdirSync(full).length > 0) return false; } catch { return false; }
+          continue;
+        }
+        if (ent.name === "archive") continue;
+        stack.push(full);
+      } else if (ent.isFile()) {
+        if (ent.name === "STATE.json") {
+          try {
+            const st = JSON.parse(fs.readFileSync(full, "utf8"));
+            if ((Number(st && st.revision) || 0) > 1) return false;
+            if (Array.isArray(st && st.writes) && st.writes.length > 0) return false;
+          } catch { return false; }
+        } else if (ent.name === "task-checkpoint.json" || ent.name === "HANDOFF.auto.json") {
+          return false;
+        } else if (ent.name.endsWith(".jsonl")) {
+          try { if (fs.statSync(full).size > 0) return false; } catch { return false; }
+        } else if (ent.name === "PINNED.md" || ent.name === "NOTES.md" || ent.name === "DECISIONS.md" || ent.name === "REQUIREMENTS.md" || ent.name === "WORKLOG.md") {
+          try {
+            const md = fs.readFileSync(full, "utf8");
+            if (md.startsWith("- [") || md.includes("\\n- [") || md.startsWith("## [") || md.includes("\\n## [")) return false;
+          } catch { return false; }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function readJsonSafe(f) {
+  try { return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null; } catch { return null; }
+}
+
+function writeJsonAtomic(file, obj) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + ".tmp-" + process.pid + "-" + Date.now();
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + "\\n", "utf8");
+  try { fs.renameSync(tmp, file); } catch {
+    fs.copyFileSync(tmp, file);
+    try { fs.unlinkSync(tmp); } catch {}
+  }
+}
+
+function copyFileIfNeeded(s, d) {
+  try {
+    let shouldCopy = !fs.existsSync(d);
+    if (!shouldCopy) {
+      try {
+        const ss = fs.statSync(s), ds = fs.statSync(d);
+        if (ss.mtimeMs > ds.mtimeMs + 500) shouldCopy = true;
+      } catch {}
+    }
+    if (!shouldCopy) return { copied: 0, failed: 0 };
+    fs.mkdirSync(path.dirname(d), { recursive: true });
+    fs.copyFileSync(s, d);
+    return { copied: 1, failed: 0 };
+  } catch {
+    return { copied: 0, failed: 1 };
+  }
+}
+
+function copyTree(src, dst, isScratchSessionsParent = false) {
+  if (!fs.existsSync(src)) return { copied: 0, failed: 0, skippedEmpty: 0 };
+  let st;
+  try { st = fs.lstatSync(src); } catch { return { copied: 0, failed: 1, skippedEmpty: 0 }; }
+  if (st.isSymbolicLink()) return { copied: 0, failed: 0, skippedEmpty: 0 };
+  if (st.isFile()) {
+    if (path.basename(src).toLowerCase() === "settings.json" && path.basename(path.dirname(src)).toLowerCase() === "user") {
+      return { copied: 0, failed: 0, skippedEmpty: 0 }; // already merged in fast-sync
+    }
+    const r = copyFileIfNeeded(src, dst);
+    return { copied: r.copied, failed: r.failed, skippedEmpty: 0 };
+  }
+  if (!st.isDirectory()) return { copied: 0, failed: 0, skippedEmpty: 0 };
+  try { fs.mkdirSync(dst, { recursive: true }); } catch { return { copied: 0, failed: 1, skippedEmpty: 0 }; }
+  let entries;
+  try { entries = fs.readdirSync(src, { withFileTypes: true }); } catch { return { copied: 0, failed: 1, skippedEmpty: 0 }; }
+  let copied = 0, failed = 0, skippedEmpty = 0;
+  for (const ent of entries) {
+    const lower = ent.name.toLowerCase();
+    if (SKIP_NAMES.has(lower)) continue;
+    if (lower === "backups" || lower === ".portable-isolated" || lower === "lockfile" || lower === "parent.lock") continue;
+    if (ent.isSymbolicLink()) continue;
+    const s = path.join(src, ent.name);
+    const d = path.join(dst, ent.name);
+    if (ent.isDirectory()) {
+      if (isScratchSessionsParent && isEmptyScratchSessionBucket(s)) {
+        skippedEmpty++;
+        continue;
+      }
+      const nextIsSessions = lower === "sessions" && path.basename(src).toLowerCase() === "scratch-memory";
+      const sub = copyTree(s, d, nextIsSessions);
+      copied += sub.copied;
+      failed += sub.failed;
+      skippedEmpty += sub.skippedEmpty;
+    } else if (ent.isFile()) {
+      if (lower === "settings.json" && path.basename(src).toLowerCase() === "user") continue;
+      const r = copyFileIfNeeded(s, d);
+      copied += r.copied;
+      failed += r.failed;
+    }
+  }
+  return { copied, failed, skippedEmpty };
+}
+
+function canSafelyRemoveResidue(dir, targetHub) {
   if (!dir || !fs.existsSync(dir)) return false;
   const resolved = path.resolve(dir);
-  if (ocSamePath(resolved, targetHub)) return false;
+  if (samePath(resolved, targetHub)) return false;
   if (path.parse(resolved).root === resolved) return false;
   const protectedDirs = [
     os.homedir(),
@@ -305,26 +478,138 @@ function ocCanSafelyRemoveResidue(dir, targetHub) {
     process.env["LOCALAPPDATA"] ? path.join(process.env["LOCALAPPDATA"], "OpenCode") : ""
   ].filter(Boolean);
   for (const p of protectedDirs) {
-    if (ocSamePath(resolved, p)) return false;
+    if (samePath(resolved, p)) return false;
   }
-  // Never delete an OpenCode program installation folder
   if (fs.existsSync(path.join(resolved, "OpenCode.exe")) || fs.existsSync(path.join(resolved, "resources", "app"))) {
     return false;
   }
   return true;
 }
 
-function ocRemoveOldResidue(dir, targetHub) {
+function removeOldResidue(dir, targetHub) {
   if (!dir || !fs.existsSync(dir)) return true;
-  if (!ocCanSafelyRemoveResidue(dir, targetHub)) return false;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      fs.rmSync(dir, { recursive: true, force: true });
-    } catch {}
-    if (!fs.existsSync(dir)) return true;
-    if (attempt === 0) ocSleepBrief(150);
-  }
+  if (!canSafelyRemoveResidue(dir, targetHub)) return false;
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
   return !fs.existsSync(dir);
+}
+
+setTimeout(() => {
+  try {
+    if (fs.existsSync(lockFile)) {
+      const lk = readJsonSafe(lockFile);
+      if (lk && lk.pid !== process.pid && isProcessAlive(lk.pid) && (Date.now() - Number(lk.startedAtMs || 0)) < 15 * 60 * 1000) {
+        process.exit(0);
+      }
+    }
+    writeJsonAtomic(lockFile, { pid: process.pid, startedAtMs: Date.now() });
+  } catch {}
+
+  try {
+    const ptr = readJsonSafe(pointerPath);
+    if (!ptr || !ptr.pendingMigration || !Array.isArray(ptr.pendingMigration.fromSources)) {
+      process.exit(0);
+    }
+    const cleanOld = ptr.pendingMigration.cleanOld !== false;
+    const retryCount = Number(ptr.pendingMigration.retryCount || 0);
+    const remaining = [];
+    log("background migration started: sources=" + ptr.pendingMigration.fromSources.length + " retry=" + retryCount);
+
+    for (const src of ptr.pendingMigration.fromSources) {
+      const kind = typeof src === "string" ? "hub" : (src && src.kind ? src.kind : "hub");
+      const srcPath = typeof src === "string" ? src : (src && src.path ? src.path : "");
+      if (!srcPath || !fs.existsSync(srcPath) || samePath(srcPath, activeRoot)) continue;
+
+      let copied = 0, failed = 0, skippedEmpty = 0, fullyClean = true;
+      if (kind === "hub") {
+        for (const sub of ["user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim", "seed"]) {
+          const s = path.join(srcPath, sub);
+          if (fs.existsSync(s)) {
+            const r = copyTree(s, path.join(activeRoot, sub), false);
+            copied += r.copied; failed += r.failed; skippedEmpty += r.skippedEmpty;
+          }
+        }
+        if (cleanOld) fullyClean = failed === 0 ? removeOldResidue(srcPath, activeRoot) : false;
+      } else if (kind === "appdata-roaming" || kind === "roamingAppData") {
+        for (const sub of ["User", "Local State", "DIPS", "SharedStorage", "Dictionaries", "Backups", "floatball"]) {
+          const s = path.join(srcPath, sub);
+          if (fs.existsSync(s)) {
+            const r = copyTree(s, path.join(activeRoot, "user-data", sub), false);
+            copied += r.copied; failed += r.failed;
+          }
+        }
+      } else if (kind === "shared-automation" || kind === "sharedAutomation") {
+        const r = copyTree(srcPath, path.join(activeRoot, "shared-automation"), false);
+        copied += r.copied; failed += r.failed; skippedEmpty += r.skippedEmpty;
+        if (cleanOld) fullyClean = failed === 0 ? removeOldResidue(srcPath, activeRoot) : false;
+      } else if (kind === "hark-asr" || kind === "harkAsr") {
+        const r = copyTree(srcPath, path.join(activeRoot, "hark-asr"), false);
+        copied += r.copied; failed += r.failed;
+        if (cleanOld) fullyClean = failed === 0 ? removeOldResidue(srcPath, activeRoot) : false;
+      }
+      log("source=" + srcPath + " kind=" + kind + " copied=" + copied + " skippedEmpty=" + skippedEmpty + " failed=" + failed + " clean=" + fullyClean);
+      if ((failed > 0 || !fullyClean) && retryCount < 4) {
+        remaining.push(src);
+      }
+    }
+
+    const latestPtr = readJsonSafe(pointerPath) || ptr;
+    if (samePath(latestPtr.dataRoot || activeRoot, activeRoot)) {
+      const nextPtr = {
+        ...latestPtr,
+        version: 1,
+        dataRoot: activeRoot,
+        defaultDataRoot: defaultRoot,
+        lastMigratedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      if (remaining.length > 0) {
+        nextPtr.pendingMigration = {
+          ...(latestPtr.pendingMigration || {}),
+          fromSources: remaining,
+          cleanOld,
+          retryCount: retryCount + 1
+        };
+      } else {
+        delete nextPtr.pendingMigration;
+      }
+      writeJsonAtomic(pointerPath, nextPtr);
+    }
+    log("background migration completed: remaining=" + remaining.length);
+  } catch (err) {
+    log("background migration error: " + (err && err.stack ? err.stack : String(err)));
+  } finally {
+    try { fs.unlinkSync(lockFile); } catch {}
+    process.exit(0);
+  }
+}, 1800);
+`;
+}
+
+function ocSpawnBackgroundMigration(pointerPath, activeRoot, defaultRoot) {
+  try {
+    const lockFile = path.join(activeRoot, ".migration-worker.lock");
+    if (fs.existsSync(lockFile)) {
+      const lk = ocReadJsonSafe(lockFile);
+      if (lk && lk.pid && (Date.now() - Number(lk.startedAtMs || 0)) < 15 * 60 * 1000) {
+        let alive = false;
+        try { process.kill(lk.pid, 0); alive = true; } catch (e) { alive = Boolean(e && e.code === "EPERM"); }
+        if (alive) return;
+      }
+    }
+    const tmpDir = path.join(activeRoot, "tmp");
+    fs.mkdirSync(tmpDir, { recursive: true });
+    const workerFile = path.join(tmpDir, "oc-datahub-migrate-worker.cjs");
+    fs.writeFileSync(workerFile, ocBuildBackgroundWorkerScript(), "utf8");
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
+    const child = cp.spawn(process.execPath, [workerFile, pointerPath, activeRoot, defaultRoot], {
+      env,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true
+    });
+    child.on("error", () => {});
+    child.unref?.();
+  } catch {}
 }
 
 function ocEnsureStoragePathInSettings(hubRoot, defaultRoot) {
@@ -345,9 +630,7 @@ function ocEnsureStoragePathInSettings(hubRoot, defaultRoot) {
       parsed["opencode.data.storagePath"] = desired;
     }
     ocWriteJsonAtomic(settingsFile, parsed);
-  } catch {
-    // keep user's settings.json untouched if custom syntax cannot be safely rewritten
-  }
+  } catch {}
 }
 
 function ocRunVersionBackup(hubRoot, currentVersion) {
@@ -389,89 +672,6 @@ function ocRunVersionBackup(hubRoot, currentVersion) {
   try {
     ocWriteJsonAtomic(markerFile, { version: currentVersion, updatedAt: new Date().toISOString() });
   } catch {}
-}
-
-function ocMigrateSingleSource(sourceEntry, targetHub, cleanOld, defaultRoot) {
-  const kind = typeof sourceEntry === "string" ? "hub" : (sourceEntry?.kind || "hub");
-  const srcPath = typeof sourceEntry === "string" ? sourceEntry : sourceEntry?.path;
-  if (!srcPath || !fs.existsSync(srcPath) || ocSamePath(srcPath, targetHub)) {
-    return { migrated: false, fullyClean: true, failed: 0 };
-  }
-  let copied = 0, failed = 0;
-  const opts = { mergeSettings: true, targetHub, defaultRoot, updateNewer: true };
-  if (kind === "hub") {
-    for (const sub of ["user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim", "seed"]) {
-      const s = path.join(srcPath, sub);
-      if (fs.existsSync(s)) {
-        const r = ocCopyTreeFiltered(s, path.join(targetHub, sub), opts);
-        copied += r.copied;
-        failed += r.failed;
-      }
-    }
-    let rootEntries = [];
-    try { rootEntries = fs.readdirSync(srcPath); } catch {}
-    for (const file of rootEntries) {
-      if (file === "argv.json" || file === "web-remote-tunnel.json" || file === "web-access.json" || /^web-access\..+\.json$/i.test(file)) {
-        const s = path.join(srcPath, file);
-        const d = path.join(targetHub, file);
-        const r = ocCopyFileIfNeeded(s, d, true);
-        copied += r.copied;
-        failed += r.failed;
-      }
-    }
-    ocRewriteMovedHubPaths(targetHub, srcPath, targetHub);
-    let fullyClean = true;
-    if (cleanOld) {
-      if (failed === 0) {
-        fullyClean = ocRemoveOldResidue(srcPath, targetHub);
-      } else {
-        fullyClean = false;
-      }
-    }
-    return { migrated: copied > 0, fullyClean, failed };
-  }
-  if (kind === "appdata-roaming" || kind === "roamingAppData") {
-    for (const sub of ["User", "Local State", "DIPS", "SharedStorage", "Dictionaries", "Backups", "floatball"]) {
-      const s = path.join(srcPath, sub);
-      if (fs.existsSync(s)) {
-        const r = ocCopyTreeFiltered(s, path.join(targetHub, "user-data", sub), opts);
-        copied += r.copied;
-        failed += r.failed;
-      }
-    }
-    return { migrated: copied > 0, fullyClean: true, failed };
-  }
-  if (kind === "shared-automation" || kind === "sharedAutomation") {
-    const dst = path.join(targetHub, "shared-automation");
-    const r = ocCopyTreeFiltered(srcPath, dst, opts);
-    copied += r.copied;
-    failed += r.failed;
-    let fullyClean = true;
-    if (cleanOld) {
-      if (failed === 0) {
-        fullyClean = ocRemoveOldResidue(srcPath, targetHub);
-      } else {
-        fullyClean = false;
-      }
-    }
-    return { migrated: copied > 0, fullyClean, failed };
-  }
-  if (kind === "hark-asr" || kind === "harkAsr") {
-    const dst = path.join(targetHub, "hark-asr");
-    const r = ocCopyTreeFiltered(srcPath, dst, opts);
-    copied += r.copied;
-    failed += r.failed;
-    let fullyClean = true;
-    if (cleanOld) {
-      if (failed === 0) {
-        fullyClean = ocRemoveOldResidue(srcPath, targetHub);
-      } else {
-        fullyClean = false;
-      }
-    }
-    return { migrated: copied > 0, fullyClean, failed };
-  }
-  return { migrated: false, fullyClean: true, failed: 0 };
 }
 
 function ocCollectAutoMigrationSources(applicationPath, targetHub) {
@@ -531,53 +731,44 @@ function ocResolveUnifiedDataHub(product3, applicationPath) {
     fs.mkdirSync(activeRoot, { recursive: true });
   }
 
+  for (const name of ["tmp", "user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim"]) {
+    fs.mkdirSync(path.join(activeRoot, name), { recursive: true });
+  }
+
   if (pointer && pointer.pendingMigration && Array.isArray(pointer.pendingMigration.fromSources)) {
-    const cleanOld = pointer.pendingMigration.cleanOld !== false;
-    const retryCount = Number(pointer.pendingMigration.retryCount || 0);
-    const remainingSources = [];
-    for (const src of pointer.pendingMigration.fromSources) {
-      const res = ocMigrateSingleSource(src, activeRoot, cleanOld, defaultRoot);
-      if ((res.failed > 0 || !res.fullyClean) && retryCount < 6) {
-        remainingSources.push(src);
-      }
+    const validSources = pointer.pendingMigration.fromSources.filter((src) => {
+      const p = typeof src === "string" ? src : src?.path;
+      return Boolean(p && fs.existsSync(p) && !ocSamePath(p, activeRoot));
+    });
+    for (const src of validSources) {
+      ocMigrateCriticalFastSync(src, activeRoot, defaultRoot);
     }
-    const nextPointer = {
-      ...pointer,
-      version: 1,
-      dataRoot: activeRoot,
-      defaultDataRoot: defaultRoot,
-      lastMigratedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-    if (remainingSources.length > 0) {
-      nextPointer.pendingMigration = {
-        ...pointer.pendingMigration,
-        fromSources: remainingSources,
-        cleanOld,
-        retryCount: retryCount + 1
-      };
+    if (validSources.length === 0) {
+      const cleanPtr = { ...pointer, version: 1, dataRoot: activeRoot, defaultDataRoot: defaultRoot, updatedAt: new Date().toISOString() };
+      delete cleanPtr.pendingMigration;
+      pointer = cleanPtr;
+      try { ocWriteJsonAtomic(pointerPath, pointer); } catch {}
     } else {
-      delete nextPointer.pendingMigration;
+      ocSpawnBackgroundMigration(pointerPath, activeRoot, defaultRoot);
     }
-    pointer = nextPointer;
-    try { ocWriteJsonAtomic(pointerPath, pointer); } catch {}
   } else if (!pointer || !pointer.dataRoot) {
     const hubHasUserData = fs.existsSync(path.join(activeRoot, "user-data", "User", "settings.json")) || fs.existsSync(path.join(activeRoot, "user-data", "User", "globalStorage"));
     if (!hubHasUserData) {
       const autoSources = ocCollectAutoMigrationSources(applicationPath, activeRoot);
-      const remainingSources = [];
       for (const src of autoSources) {
-        const shouldCleanOld = src.kind === "hub" || src.kind === "shared-automation" || src.kind === "hark-asr";
-        const res = ocMigrateSingleSource(src, activeRoot, shouldCleanOld, defaultRoot);
-        if (res.failed > 0 || !res.fullyClean) remainingSources.push(src);
+        ocMigrateCriticalFastSync(src, activeRoot, defaultRoot);
       }
       pointer = {
         version: 1,
         dataRoot: activeRoot,
         defaultDataRoot: defaultRoot,
         updatedAt: new Date().toISOString(),
-        ...(remainingSources.length ? { pendingMigration: { fromSources: remainingSources, cleanOld: true, retryCount: 1 } } : {})
+        ...(autoSources.length ? { pendingMigration: { fromSources: autoSources, cleanOld: true, retryCount: 0, requestedAt: new Date().toISOString() } } : {})
       };
+      try { ocWriteJsonAtomic(pointerPath, pointer); } catch {}
+      if (autoSources.length > 0) {
+        ocSpawnBackgroundMigration(pointerPath, activeRoot, defaultRoot);
+      }
     } else {
       pointer = {
         version: 1,
@@ -585,8 +776,8 @@ function ocResolveUnifiedDataHub(product3, applicationPath) {
         defaultDataRoot: defaultRoot,
         updatedAt: new Date().toISOString()
       };
+      try { ocWriteJsonAtomic(pointerPath, pointer); } catch {}
     }
-    try { ocWriteJsonAtomic(pointerPath, pointer); } catch {}
   } else {
     const distData = path.join(applicationPath, "data");
     if (fs.existsSync(distData) && !ocSamePath(distData, activeRoot)) {
@@ -599,11 +790,6 @@ function ocResolveUnifiedDataHub(product3, applicationPath) {
         } catch {}
       }
     }
-  }
-
-  for (const name of ["tmp", "user-data", "extensions", "shared-data", ".opencode", "skills", "shared-automation", "web-shim"]) {
-    const owned = path.join(activeRoot, name);
-    fs.mkdirSync(owned, { recursive: true });
   }
 
   ocEnsureStoragePathInSettings(activeRoot, defaultRoot);

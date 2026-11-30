@@ -518,6 +518,15 @@ export function getMemoryDir(workspaceRoot, scratchDirConfig = '') {
 /**
  * 确保记忆档案袋目录及标准文件存在（幂等，绝不覆盖已有内容）。
  */
+export function isUninitializedScratchSessionDir(memoryDir) {
+  if (!memoryDir) return false;
+  let resolved;
+  try { resolved = validateTargetPath(memoryDir); } catch { return false; }
+  const norm = resolved.replace(/\\/g, '/').toLowerCase();
+  if (!norm.includes('/scratch-memory/sessions/')) return false;
+  try { return !fs.existsSync(path.join(resolved, 'STATE.json')); } catch { return false; }
+}
+
 export function ensureMemoryDir(memoryDir) {
   const resolved = validateTargetPath(memoryDir);
   fs.mkdirSync(resolved, { recursive: true });
@@ -552,6 +561,17 @@ export function ensureMemoryDir(memoryDir) {
 }
 
 export function readState(memoryDir) {
+  if (isUninitializedScratchSessionDir(memoryDir)) {
+    return {
+      schema: 2,
+      engine: MEMORY_ENGINE_VERSION,
+      revision: 1,
+      updatedAt: nowIso(),
+      lastHandoffAt: null,
+      lastGoodHandoffRev: 0,
+      writes: []
+    };
+  }
   const resolved = ensureMemoryDir(memoryDir);
   try {
     const parsed = JSON.parse(fs.readFileSync(path.join(resolved, 'STATE.json'), 'utf8'));
@@ -581,6 +601,7 @@ export function readState(memoryDir) {
 }
 
 function bumpState(memoryDir, kind, summary, owner = 'unknown', extra = {}) {
+  ensureMemoryDir(memoryDir);
   const state = readState(memoryDir);
   state.schema = 2;
   state.engine = MEMORY_ENGINE_VERSION;
@@ -705,6 +726,9 @@ function formatWorkspaceHandoffs(entries) {
 }
 
 export function readPolicy(memoryDir) {
+  if (isUninitializedScratchSessionDir(memoryDir)) {
+    return { handoff_gate: 'warn', updatedAt: null };
+  }
   const resolved = ensureMemoryDir(memoryDir);
   const own = readPolicyFile(resolved);
   if (own?.explicit) return { handoff_gate: own.handoff_gate, updatedAt: own.updatedAt, source: resolved, inherited: false };
@@ -832,6 +856,9 @@ export function autocap(memoryDir) {
  * 检测 HANDOFF 是否落后于最新写入（>=3 条新记录且 HANDOFF 距今超过 30 分钟），并提取断层记录。
  */
 export function detectHandoffGap(memoryDir) {
+  if (isUninitializedScratchSessionDir(memoryDir)) {
+    return { stale: false, ageMinutes: 0, postEntries: [] };
+  }
   const resolved = ensureMemoryDir(memoryDir);
   const handoffPath = path.join(resolved, 'HANDOFF.md');
   let handoffMtimeMs = 0;
@@ -861,7 +888,16 @@ export function detectHandoffGap(memoryDir) {
 // A fresh observation of the memory files, not verification of their claims.
 // Do not use readState's compatibility fallback as evidence that a damaged file is valid.
 export function observeMemory(memoryDir, knownGap) {
-  const resolved = ensureMemoryDir(memoryDir), observedAt = nowIso();
+  const observedAt = nowIso();
+  if (isUninitializedScratchSessionDir(memoryDir)) {
+    return {
+      observed_at: observedAt, memory_revision: 1, state_updated_at: null,
+      state_readable: true, handoff_modified_at: null,
+      later_record_count: 0, handoff_stale_warning: false,
+      limitations: '只观察记忆文件与记录时间；当前临时会话尚未写入记忆（按需建桶）。'
+    };
+  }
+  const resolved = ensureMemoryDir(memoryDir);
   let revision = null, stateUpdatedAt = null, stateReadable = false, handoffModifiedAt = null;
   try {
     const state = JSON.parse(fs.readFileSync(path.join(resolved, 'STATE.json'), 'utf8'));
@@ -1037,7 +1073,8 @@ function renderBriefSections(sections, cap) {
 }
 
 export function brief(memoryDir, maxLines = 230, options = {}) {
-  const resolved = ensureMemoryDir(memoryDir);
+  const lazyScratch = isUninitializedScratchSessionDir(memoryDir);
+  const resolved = lazyScratch ? validateTargetPath(memoryDir) : ensureMemoryDir(memoryDir);
   const cap = Math.max(20, Math.min(1000, Number(maxLines) || 230));
   const nowMs = Date.now();
   const sections = [];
@@ -1077,7 +1114,7 @@ export function brief(memoryDir, maxLines = 230, options = {}) {
   if (!agentsDefault) add('AGENTS.md（项目铁律）', splitLines(agentsRaw).filter(l => l.trim()), 8, LIMITS['AGENTS.md']);
 
   // 2. HANDOFF：定位/阶段/下一步/未完成优先。
-  let hoRaw = readUtf8Safe(path.join(resolved, 'HANDOFF.md'));
+  let hoRaw = lazyScratch ? DEFAULT_TEMPLATES['HANDOFF.md'] : readUtf8Safe(path.join(resolved, 'HANDOFF.md'));
   let headerNote = '';
   if (!isGoodHandoff(hoRaw)) {
     const fallback = readUtf8Safe(path.join(resolved, 'archive', 'handoff-good.md'));
@@ -1369,6 +1406,9 @@ export function loadIndex(memoryDir) {
  * 倒排索引 + 同义词扩展 + 文件权重 + 时间衰减检索。
  */
 export function searchMemory(memoryDir, query, limit = 15, options = {}) {
+  if (isUninitializedScratchSessionDir(memoryDir)) {
+    return { query: normalizeText(query, 500), count: 0, confidence: 'low', items: [] };
+  }
   const resolved = ensureMemoryDir(memoryDir);
   const rawQuery = normalizeText(query, 500);
   const includeInactive = options?.includeInactive === true;
@@ -1651,6 +1691,9 @@ function saveVecCache(resolved, cache, keepHashes) {
  * { deadline, queryVecs, failed }，保证一次调用总耗时受同一个超时约束且查询只向量化一次。
  */
 export async function searchMemoryHybrid(memoryDir, query, limit = 15, options = {}) {
+  if (isUninitializedScratchSessionDir(memoryDir)) {
+    return { query: normalizeText(query, 500), count: 0, confidence: 'low', items: [], mode: 'lexical' };
+  }
   const resolved = ensureMemoryDir(memoryDir);
   const cap = Math.max(1, Math.min(50, Number(limit) || 15));
   const lexical = searchMemory(resolved, query, Math.max(cap * 3, 30), options);
@@ -3800,7 +3843,7 @@ export class SessionMemoryTracker {
   }
 
   resolveInjection(callerId, workspaceId, memoryDir, options = {}) {
-    const resolved = ensureMemoryDir(memoryDir);
+    const resolved = isUninitializedScratchSessionDir(memoryDir) ? validateTargetPath(memoryDir) : ensureMemoryDir(memoryDir);
     const state = readState(resolved);
     const maxLines = options.maxLines || 230;
     const renderFull = () => options.scratchRoot
