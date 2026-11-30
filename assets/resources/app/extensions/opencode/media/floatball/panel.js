@@ -8,6 +8,51 @@
   const fb = window.ocfb || null;
   const $ = (id) => document.getElementById(id);
   const IC = { add: "\uea60", folder: "\uea83", folderOpened: "\ueaf7", rootFolder: "\ueaf7", goToFile: "\uea94", files: "\ueaf0", selection: "\ueb85", terminal: "\uea85", symbol: "\ueb5b", symMethod: "\uea8c", check: "\ueab2", error: "\uea87", warning: "\uea6c", loading: "\ueb19", file: "\uea7b", media: "\ueaea", close: "\uea76", sparkle: "\uec4f", send: "\uec0f", stop: "\uead7", text: "\uea93", think: "\uec10", edit: "\uea73", chevron: "\ueab4" };
+  const VI = {
+    bot: '<span class="vi"><svg viewBox="0 0 18 18"><path d="M6.4 5.5L3 9l3.4 3.5M11.6 5.5L15 9l-3.4 3.5"/><path d="M10.1 4.6L7.9 13.4"/></svg></span>',
+    chevR: '<svg class="chev-s" viewBox="0 0 16 16"><path d="M6 4.2L9.8 8 6 11.8"/></svg>',
+    think: '<span class="vi"><svg viewBox="0 0 16 16"><circle cx="8" cy="6.6" r="4"/><path d="M6.3 12.2h3.4M6.9 14h2.2"/></svg></span>',
+    check: '<span class="vi ok"><svg viewBox="0 0 16 16"><path d="M3.3 8.4l3 3 6.4-6.6"/></svg></span>',
+    checkRaw: '<svg viewBox="0 0 16 16"><path d="M3.3 8.4l3 3 6.4-6.6"/></svg>',
+    error: '<span class="vi bad"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg></span>',
+    warn: '<span class="vi"><svg viewBox="0 0 16 16"><path d="M8 2.4l6 10.8H2z"/><path d="M8 6.4v3.1M8 11.5h.01"/></svg></span>',
+    spin: '<span class="vi"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" stroke-opacity=".26"/><path d="M8 2.4a5.6 5.6 0 0 1 5.6 5.6"/></svg></span>',
+    edit: '<span class="vi"><svg viewBox="0 0 16 16"><path d="M11.4 2.6l2 2-7.8 7.8-2.8.8.8-2.8z"/></svg></span>',
+    copy: '<svg viewBox="0 0 16 16"><rect x="5.2" y="5.2" width="8" height="8" rx="1.2"/><path d="M3.6 10.8H3a1.2 1.2 0 0 1-1.2-1.2V3A1.2 1.2 0 0 1 3 1.8h6.6A1.2 1.2 0 0 1 10.8 3v.6"/></svg><span>复制</span>',
+    copied: '<svg viewBox="0 0 16 16"><path d="M3.3 8.4l3 3 6.4-6.6"/></svg><span>已复制</span>',
+    close: '<svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+    send: '<svg viewBox="0 0 16 16"><path d="M8 12.6V3.6M4.3 7.2L8 3.5l3.7 3.7"/></svg>',
+    stop: '<svg viewBox="0 0 16 16"><rect x="4.3" y="4.3" width="7.4" height="7.4" rx="1.2" fill="currentColor" stroke="none"/></svg>',
+    sendSpin: '<svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" stroke-opacity=".26"/><path d="M8 2.4a5.6 5.6 0 0 1 5.6 5.6"/></svg>',
+    chat: '<svg class="m-ic" viewBox="0 0 16 16"><path d="M2.5 3.2h11a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H6.6L3.4 14v-2.4H2.5a1 1 0 0 1-1-1V4.2a1 1 0 0 1 1-1z"/></svg>',
+    search: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3"/><path d="M10.3 10.3l3.2 3.2"/></svg>',
+    sliders: '<svg viewBox="0 0 16 16"><path d="M2.4 4.5h11.2M2.4 8h11.2M2.4 11.5h11.2"/><circle cx="5.6" cy="4.5" r="1.35" fill="var(--surface)"/><circle cx="10.4" cy="8" r="1.35" fill="var(--surface)"/><circle cx="6.6" cy="11.5" r="1.35" fill="var(--surface)"/></svg>',
+    chevSub: '<svg viewBox="0 0 16 16"><path d="M6.2 4.2L10 8l-3.8 3.8"/></svg>'
+  };
+  const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function showPopEl(node) {
+    if (!node) return;
+    clearTimeout(node.__leaveT);
+    node.classList.remove("hidden", "pop-leave");
+  }
+  function hidePopEl(node) {
+    if (!node || node.classList.contains("hidden") || node.classList.contains("pop-leave")) return;
+    clearTimeout(node.__leaveT);
+    node.classList.add("pop-leave");
+    node.__leaveT = setTimeout(() => {
+      node.classList.remove("pop-leave");
+      node.classList.add("hidden");
+    }, reduceMotion() ? 0 : 125);
+  }
+  function isPopOpen(node) {
+    return !!node && !node.classList.contains("hidden") && !node.classList.contains("pop-leave");
+  }
+  function removePopEl(node) {
+    if (!node || node.__leaving) return;
+    node.__leaving = true;
+    node.classList.add("pop-leave");
+    setTimeout(() => { try { node.remove(); } catch {} }, reduceMotion() ? 0 : 125);
+  }
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
   const S = {
     key: localStorage.getItem("ocfb.key") || "",
@@ -39,13 +84,13 @@
   }
 
   // ---------- 提示 ----------
-  function __ocArenaToast(el,msg,forceErr){if(!el)return;const s=String(msg??"").trim();if(!s){clearTimeout(el.__atT);el.classList.remove("show","is-wrap");el.replaceChildren();el.hidden=true;el.classList.add("hidden");return;}const neg=/(?:无|零|没有|未发现|0\s*个?)\s*(?:错误|异常|失败|告警|警告)|\b(?:no|zero|0|without)\s+(?:errors?|failures?|exceptions?|warnings?)\b/gi;const cl=s.replace(neg," ");let k="info";if(forceErr)k="error";else if(!/成功|失败|已完成|错误|超时|出错|无法|未能|已取消|已停止|已结束|已保存|已复制|已删除|已恢复/.test(cl)&&(/^(?:正在|等待|请稍候|稍候|准备)/.test(s)||/加载中|下载中|处理中|登录中|验证中|同步中|扫描中|测试中|重试中|限流中|请稍候/.test(s)||/(?:\.\.\.|…)$/.test(s)))k="spinner";else if(/失败|错误|无法|不能|异常|出错|超时|被拒|无效|损坏|\b(?:failed|failure|error|exception|invalid|denied|timeout)\b/i.test(cl))k="error";else if(/成功|已完成|完成|已保存|已复制|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|已添加|已移除|已启用|已禁用|已开启|已关闭|已恢复|已发送|已清理|\b(?:saved|copied|completed|succeeded|updated|created|deleted|done)\b/i.test(s))k="success";else if(/注意|警告|限流|受限|跳过|未找到|未配置|缺少|先填|\b(?:warning|warn|skipped|deprecated|missing)\b/i.test(cl))k="warning";const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 16 16");const mk=(t,a)=>{const n=document.createElementNS(ns,t);for(const[x,y]of Object.entries(a))n.setAttribute(x,String(y));svg.appendChild(n);};if(k==="spinner"){svg.classList.add("is-spin");mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#40424a","stroke-width":2});mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#60aaff","stroke-width":2,"stroke-linecap":"round","stroke-dasharray":"10.2 40.84"});}else{mk("circle",{cx:8,cy:8,r:8,fill:k==="success"?"#54d686":k==="error"?"#ff636e":k==="warning"?"#ffbe3c":"#60aaff"});if(k==="success")mk("path",{d:"M4.5 8.3L7 10.85L11.65 5.45",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round","stroke-linejoin":"round"});else if(k==="error")mk("path",{d:"M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});else if(k==="warning"){mk("path",{d:"M8 4.35L8 8.75",fill:"none",stroke:"#242529","stroke-width":1.9,"stroke-linecap":"round"});mk("circle",{cx:8,cy:11.55,r:1.08,fill:"#242529"});}else{mk("circle",{cx:8,cy:4.65,r:1.08,fill:"#242529"});mk("path",{d:"M8 7.45L8 11.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});}}const ic=document.createElement("span");ic.className="oc-at-ic";ic.setAttribute("aria-hidden","true");ic.appendChild(svg);const tx=document.createElement("span");tx.className="oc-at-tx";tx.textContent=s;el.replaceChildren(ic,tx);el.classList.add("oc-at-pill");el.classList.remove("hidden","error","err","tc-out","is-wrap");el.hidden=false;void el.offsetWidth;el.classList.add("show");requestAnimationFrame(()=>{const ov=tx.scrollWidth>tx.clientWidth+1;tx.classList.toggle("is-faded",ov);el.classList.toggle("is-wrap",tx.scrollWidth>Math.min(780,window.innerWidth-76));});const life=k==="error"?6500:k==="warning"?5500:k==="spinner"?8000:3800;const hide=()=>{clearTimeout(el.__atT);el.classList.remove("show");el.__atT=setTimeout(()=>{if(!el.classList.contains("show")){el.replaceChildren();el.hidden=true;el.classList.add("hidden");}},180);};const arm=(ms)=>{clearTimeout(el.__atT);el.__atRem=ms;el.__atAt=Date.now();el.__atT=setTimeout(()=>{if(!el.__atHov)hide();},ms);};if(!el.__atBound){el.__atBound=true;el.addEventListener("mouseenter",()=>{el.__atHov=true;if(el.__atT){el.__atRem=Math.max(1200,(el.__atRem||1200)-(Date.now()-(el.__atAt||Date.now())));clearTimeout(el.__atT);}});el.addEventListener("mouseleave",()=>{el.__atHov=false;if(el.classList.contains("show"))arm(1200);});el.addEventListener("click",hide);}if(!el.__atHov)arm(life);}
+  function __ocArenaToast(el,msg,forceErr){if(!el)return;const s=String(msg??"").trim();if(!s){clearTimeout(el.__atT);el.classList.remove("show","is-wrap");el.replaceChildren();el.hidden=true;el.classList.add("hidden");return;}const neg=/(?:无|零|没有|未发现|0\s*个?)\s*(?:错误|异常|失败|告警|警告)|\b(?:no|zero|0|without)\s+(?:errors?|failures?|exceptions?|warnings?)\b/gi;const cl=s.replace(neg," ");let k="info";if(forceErr)k="error";else if(!/成功|失败|已完成|错误|超时|出错|无法|未能|已取消|已停止|已结束|已保存|已复制|已删除|已恢复/.test(cl)&&(/^(?:正在|等待|请稍候|稍候|准备)/.test(s)||/加载中|下载中|处理中|登录中|验证中|同步中|扫描中|测试中|重试中|限流中|请稍候/.test(s)||/(?:\.\.\.|…)$/.test(s)))k="spinner";else if(/失败|错误|无法|不能|异常|出错|超时|被拒|无效|损坏|\b(?:failed|failure|error|exception|invalid|denied|timeout)\b/i.test(cl))k="error";else if(/成功|已完成|完成|已保存|已复制|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|已添加|已移除|已启用|已禁用|已开启|已关闭|已恢复|已发送|已清理|\b(?:saved|copied|completed|succeeded|updated|created|deleted|done)\b/i.test(s))k="success";else if(/注意|警告|限流|受限|跳过|未找到|未配置|缺少|先填|\b(?:warning|warn|skipped|deprecated|missing)\b/i.test(cl))k="warning";const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 16 16");const mk=(t,a)=>{const n=document.createElementNS(ns,t);for(const[x,y]of Object.entries(a))n.setAttribute(x,String(y));svg.appendChild(n);};if(k==="spinner"){svg.classList.add("is-spin");mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#40424a","stroke-width":2});mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#60aaff","stroke-width":2,"stroke-linecap":"round","stroke-dasharray":"10.2 40.84"});}else{mk("circle",{cx:8,cy:8,r:8,fill:k==="success"?"#54d686":k==="error"?"#ff636e":k==="warning"?"#ffbe3c":"#60aaff"});if(k==="success")mk("path",{d:"M4.5 8.3L7 10.85L11.65 5.45",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round","stroke-linejoin":"round"});else if(k==="error")mk("path",{d:"M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});else if(k==="warning"){mk("path",{d:"M8 4.35L8 8.75",fill:"none",stroke:"#242529","stroke-width":1.9,"stroke-linecap":"round"});mk("circle",{cx:8,cy:11.55,r:1.08,fill:"#242529"});}else{mk("circle",{cx:8,cy:4.65,r:1.08,fill:"#242529"});mk("path",{d:"M8 7.45L8 11.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});}}const ic=document.createElement("span");ic.className="oc-at-ic";ic.setAttribute("aria-hidden","true");ic.appendChild(svg);const tx=document.createElement("span");tx.className="oc-at-tx";tx.textContent=s;el.replaceChildren(ic,tx);el.classList.add("oc-at-pill");el.classList.remove("hidden","error","err","tc-out","is-wrap");el.hidden=false;void el.offsetWidth;el.classList.add("show");requestAnimationFrame(()=>{const ov=tx.scrollWidth>tx.clientWidth+1;tx.classList.toggle("is-faded",ov);el.classList.toggle("is-wrap",tx.scrollWidth>Math.max(120,window.innerWidth-76));});const life=k==="error"?6500:k==="warning"?5500:k==="spinner"?8000:3800;const hide=()=>{clearTimeout(el.__atT);el.classList.remove("show");el.__atT=setTimeout(()=>{if(!el.classList.contains("show")){el.replaceChildren();el.hidden=true;el.classList.add("hidden");}},180);};const arm=(ms)=>{clearTimeout(el.__atT);el.__atRem=ms;el.__atAt=Date.now();el.__atT=setTimeout(()=>{if(!el.__atHov)hide();},ms);};if(!el.__atBound){el.__atBound=true;el.addEventListener("mouseenter",()=>{el.__atHov=true;if(el.__atT){el.__atRem=Math.max(1200,(el.__atRem||1200)-(Date.now()-(el.__atAt||Date.now())));clearTimeout(el.__atT);}});el.addEventListener("mouseleave",()=>{el.__atHov=false;if(el.classList.contains("show"))arm(1200);});el.addEventListener("click",hide);}if(!el.__atHov)arm(life);}
   function toast(msg, err) { __ocArenaToast($("toast"), msg, !!err); }
   function banner(kind, html, actions) {
     const b = $("banner");
     if (!kind) { b.className = "hidden"; b.innerHTML = ""; return; }
     b.className = "";
-    b.innerHTML = `<div class="note ${kind === "err" ? "err" : "warn"}"><span class="ci">${kind === "err" ? IC.error : IC.warning}</span><div style="flex:1"><div>${html}</div><div class="btns" style="display:flex;gap:6px;margin-top:4px"></div></div></div>`;
+    b.innerHTML = `<div class="note ${kind === "err" ? "err" : "warn"}">${kind === "err" ? VI.error : VI.warn}<div style="flex:1"><div>${html}</div><div class="btns" style="display:flex;gap:6px;margin-top:4px"></div></div></div>`;
     const bt = b.querySelector(".btns");
     for (const a of actions || []) { const x = el("button", "btn sec", esc(a.label)); x.onclick = a.run; bt.appendChild(x); }
     if (!(actions || []).length) bt.remove();
@@ -79,7 +124,7 @@
         i++;
         while (i < lines.length && !lines[i].trim().startsWith(f)) buf.push(lines[i++]);
         i++;
-        out.push(`<div class="code"><div class="code-h"><span>${esc(fence[2] || "")}</span><button data-copy="1">复制</button></div><pre><code>${esc(buf.join("\n"))}</code></pre></div>`);
+        out.push(`<div class="code"><div class="code-h"><span class="lang">${esc(fence[2] || "")}</span><button data-copy="1">${VI.copy}</button></div><pre><code>${esc(buf.join("\n"))}</code></pre></div>`);
         continue;
       }
       if (!l.trim()) { i++; continue; }
@@ -120,10 +165,10 @@
   const modelName = (id) => { const m = (S.st?.models || []).find((x) => x.identifier === id || x.id === id || `${x.vendor}/${x.id}` === id); return m ? m.name : (id ? String(id).split("/").pop() : ""); };
   function partHtml(p) {
     if (p.type === "md") return md(p.text);
-    if (p.type === "thinking") return `<details class="think"><summary><span class="ci">${IC.think}</span>思考过程</summary><div class="tx">${esc(p.text)}</div></details>`;
-    if (p.type === "tool") return `<div class="tool" title="${esc(p.tool)}"><span class="ci ${p.failed ? "bad" : p.done ? "ok" : "spin"}">${p.failed ? IC.error : p.done ? IC.check : IC.loading}</span><span class="tt">${esc(p.title)}</span></div>`;
-    if (p.type === "edit") return `<div class="tool"><span class="ci">${IC.edit}</span><span class="tt">已修改 ${esc(p.text)}</span></div>`;
-    if (p.type === "warning") return `<div class="note warn"><span class="ci">${IC.warning}</span><div>${esc(p.text)}</div></div>`;
+    if (p.type === "thinking") return `<details class="think"><summary>${VI.chevR}${VI.think}<span>思考过程</span></summary><div class="tx">${esc(p.text)}</div></details>`;
+    if (p.type === "tool") return `<div class="tool" title="${esc(p.tool)}">${p.failed ? VI.error : p.done ? VI.check : VI.spin}<span class="tt">${esc(p.title)}</span></div>`;
+    if (p.type === "edit") return `<div class="tool">${VI.edit}<span class="tt">已修改 ${esc(p.text)}</span></div>`;
+    if (p.type === "warning") return `<div class="note warn">${VI.warn}<div>${esc(p.text)}</div></div>`;
     if (p.type === "progress" || p.type === "confirm") return `<div class="prog">${esc(p.text)}</div>`;
     return "";
   }
@@ -151,10 +196,10 @@
     req.appendChild(b);
     d.appendChild(req);
     const res = el("div", "res");
-    res.appendChild(el("div", "who", `<span class="ci">${IC.sparkle}</span>OpenCode${t.model ? ` <span class="m">· ${esc(modelName(t.model))}</span>` : ""}`));
+    const doneTime = t.state !== "pending" && (t.completedAt || t.time) ? fmtTime(t.completedAt || t.time) : "";
+    res.appendChild(el("div", "who", `${VI.bot}<span>OpenCode</span>${t.model ? `<span class="m">· ${esc(modelName(t.model))}</span>` : ""}${doneTime ? `<span class="tm">${esc(doneTime)}</span>` : ""}`));
     const body = el("div", "md");
     const parts = t.parts || [];
-    // 和电脑上一样：思考 / 工具 / 进度这些步骤收进一个可展开的「N 个步骤」，正文照常显示
     const lastMd = parts.map((p) => p.type).lastIndexOf("md");
     const isStep = (p) => p.type === "thinking" || p.type === "tool" || p.type === "progress" || p.type === "edit";
     let stepsBox = null;
@@ -164,7 +209,7 @@
         const done = t.state !== "pending" || i < lastMd;
         const det = el("details", "steps");
         if (!done) det.open = true;
-        det.appendChild(el("summary", "", `<span class="ci"></span><span class="st"></span>`));
+        det.appendChild(el("summary", "", `${VI.chevR}<span class="st"></span>`));
         stepsBox = el("div", "in"); det.appendChild(stepsBox); body.appendChild(det);
         stepsBox._sum = det.querySelector(".st"); stepsBox._n = 0; stepsBox._done = done;
       }
@@ -177,12 +222,11 @@
       const box = target(p, i);
       box.insertAdjacentHTML("beforeend", partHtml(p));
     }
-    if (t.state === "pending") body.insertAdjacentHTML("beforeend", `<div class="gen"><span class="ci spin">${IC.loading}</span>正在生成…</div>`);
-    if (t.state === "failed") body.insertAdjacentHTML("beforeend", `<div class="note err"><span class="ci">${IC.error}</span><div>${esc(t.error || "这一轮回复失败了。")}</div></div>`);
+    if (t.state === "pending") body.insertAdjacentHTML("beforeend", `<div class="gen">${VI.spin}<span>正在生成…</span></div>`);
+    if (t.state === "failed") body.insertAdjacentHTML("beforeend", `<div class="note err">${VI.error}<div>${esc(t.error || "这一轮回复失败了。")}</div></div>`);
     if (t.state === "cancelled") body.insertAdjacentHTML("beforeend", `<div class="muted">已停止</div>`);
     if (t.state === "input") body.insertAdjacentHTML("beforeend", `<div class="muted">等待你的回答 / 确认…</div>`);
     res.appendChild(body);
-    if (t.state !== "pending" && (t.completedAt || t.time)) res.appendChild(el("div", "muted", esc(fmtTime(t.completedAt || t.time))));
     d.appendChild(res);
     return d;
   }
@@ -259,12 +303,18 @@
     const b = e.target.closest("button[data-copy]");
     if (!b) return;
     const code = b.closest(".code")?.querySelector("code")?.textContent || "";
-    navigator.clipboard.writeText(code).then(() => { b.textContent = "已复制"; setTimeout(() => { b.textContent = "复制"; }, 1200); }, () => toast("复制失败", true));
+    navigator.clipboard.writeText(code).then(() => {
+      b.classList.add("copied");
+      b.innerHTML = VI.copied;
+      setTimeout(() => { b.classList.remove("copied"); b.innerHTML = VI.copy; }, 1200);
+    }, () => toast("复制失败", true));
   });
 
   // ---------- 轮询 ----------
   function setRunning(v) {
     S.running = !!v;
+    const dot = $("runDot");
+    if (dot) dot.classList.toggle("on", S.running);
     if (fb) fb.setBusy(S.running);
     updateSend();
   }
@@ -301,7 +351,7 @@
       document.body.className = st.themeKind === 1 || st.themeKind === 4 ? "light" : "dark";
       const tc = st.themeColors;
       const s = document.body.style;
-      const map = [["--bg", tc?.page], ["--fg", tc?.fg], ["--muted", tc?.mu], ["--border", tc?.bd], ["--hover", tc?.hv], ["--input", tc?.inp], ["--input-border", tc?.inpBd], ["--btn", tc?.ac], ["--btn-fg", tc?.acFg], ["--focus", tc?.ac], ["--link", tc?.link], ["--menu", tc?.menu], ["--code-bg", tc?.code], ["--req-bg", tc?.req]];
+      const map = [["--bg", tc?.page], ["--surface", tc?.menu], ["--fg", tc?.fg], ["--muted", tc?.mu], ["--border", tc?.bd], ["--hover", tc?.hv], ["--input", tc?.inp], ["--input-bg", tc?.inp], ["--input-border", tc?.inpBd], ["--btn", tc?.ac], ["--btn-fg", tc?.acFg], ["--focus", tc?.ac], ["--link", tc?.link], ["--menu", tc?.menu], ["--code-bg", tc?.code], ["--req-bg", tc?.req]];
       for (const [k, v] of map) { if (typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v.trim())) s.setProperty(k, v.trim()); else s.removeProperty(k); }
     } catch (e) { if (!e.conn) banner("err", esc(e.message)); }
   }
@@ -315,7 +365,7 @@
       if (a.kind === "image" && a.thumb) { const im = el("img"); im.src = a.thumb; im.alt = ""; c.appendChild(im); }
       else c.appendChild(el("span", "ci k" + (a.cls ? " " + a.cls : ""), a.icon || (a.kind === "image" ? IC.media : a.kind === "text" ? IC.text : IC.file)));
       c.appendChild(el("span", "n", esc(a.name)));
-      const x = el("button", "x", `<span class="ci">${IC.close}</span>`); x.title = "移除";
+      const x = el("button", "x", VI.close); x.title = "移除";
       x.onclick = () => { S.atts.splice(i, 1); renderAtts(); };
       c.appendChild(x);
       box.appendChild(c);
@@ -482,13 +532,12 @@
     const box = $("cx");
     CX.open = true; CX.checked.clear(); CX.nav = false; CX.remote = { q: "", files: [], folders: [], symbols: [], pending: false };
     $("cxQ").value = ""; $("aAdd").classList.add("on"); $("aAdd").setAttribute("aria-expanded", "true");
-    $("hist").classList.add("hidden");
-    // 默认在 "+" 上方展开，左边与按钮对齐
-    const app = $("app").getBoundingClientRect(), r = $("aAdd").getBoundingClientRect();
-    box.style.left = Math.max(8, Math.min(r.left - app.left, app.width - Math.min(340, app.width - 24) - 8)) + "px";
-    box.style.bottom = (app.bottom - r.top + 4) + "px";
-    box.style.maxHeight = Math.max(160, Math.min(340, r.top - app.top - 50)) + "px";
-    box.classList.remove("hidden");
+    closeHist(); closeCtxm(); closeModelPicker();
+    const appRect = $("app").getBoundingClientRect(), r = $("aAdd").getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(r.left - appRect.left, appRect.width - Math.min(340, appRect.width - 20) - 8)) + "px";
+    box.style.bottom = (appRect.bottom - r.top + 5) + "px";
+    box.style.maxHeight = Math.max(160, Math.min(340, r.top - appRect.top - 48)) + "px";
+    showPopEl(box);
     CX.data = CX.data || {};
     cxRender(); $("cxQ").focus();
     try { CX.data = await api("/fb/api/ctx"); } catch (e) { cxFoot("读取上下文失败：" + e.message); return; }
@@ -497,7 +546,7 @@
   function closeCx() {
     if (!CX.open) return;
     CX.open = false; CX.seq++; clearTimeout(CX.timer);
-    $("cx").classList.add("hidden"); $("aAdd").classList.remove("on"); $("aAdd").setAttribute("aria-expanded", "false");
+    hidePopEl($("cx")); $("aAdd").classList.remove("on"); $("aAdd").setAttribute("aria-expanded", "false");
   }
   $("aAdd").onclick = (e) => { e.stopPropagation(); if (CX.open) closeCx(); else openCx(); };
   $("cxAdd").addEventListener("mousedown", (e) => e.preventDefault());
@@ -654,8 +703,8 @@
     } catch (e) { toast(e.message, true); loadCfg(); return false; }
   }
   function cfgMenu() {
-    if (document.querySelector(".ctxm.cfgm")) { closeCtxm(); return; }
-    closeCtxm(); closeCx(); closeModelPicker(); $("hist").classList.add("hidden");
+    if (document.querySelector(".ctxm.cfgm:not(.pop-leave)")) { closeCtxm(); return; }
+    closeCtxm(); closeCx(); closeModelPicker(); closeHist();
     const secs = (S.cfg && S.cfg.sections) || [];
     if (!secs.length) return;
     const items = [];
@@ -674,14 +723,19 @@
         for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => setCfg(s.key, o.value) });
       }
     }
-    const a = $("bCfg"), rect = a.getBoundingClientRect();
+    const a = $("bCfg"), rect = a.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
     const m = ctxmBuild(items, rect.left, rect.top, null);
     m.classList.add("cfgm");
-    m.style.top = Math.max(4, rect.top - m.offsetHeight - 4) + "px";
-    m.style.left = Math.max(4, Math.min(rect.left, innerWidth - m.offsetWidth - 4)) + "px";
+    m.style.top = Math.max(ab.top + 6, rect.top - m.offsetHeight - 5) + "px";
+    m.style.left = Math.max(ab.left + 6, Math.min(rect.left, ab.right - m.offsetWidth - 6)) + "px";
     a.classList.add("open"); a.setAttribute("aria-expanded", "true");
-    const obs = new MutationObserver(() => { if (!m.isConnected) { a.classList.remove("open"); a.setAttribute("aria-expanded", "false"); obs.disconnect(); } });
+    const obs = new MutationObserver(() => {
+      if (!m.isConnected || m.classList.contains("pop-leave")) {
+        a.classList.remove("open"); a.setAttribute("aria-expanded", "false"); obs.disconnect();
+      }
+    });
     obs.observe(document.body, { childList: true });
+    obs.observe(m, { attributes: true, attributeFilter: ["class"] });
   }
   $("bCfg").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); cfgMenu(); });
   $("bCfg").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); cfgMenu(); } });
@@ -691,16 +745,16 @@
   async function modelMenu(initialQuery) {
     const anchor = $("bModel");
     if (MP) { closeModelPicker(); return; }
-    closeCtxm(); closeCx(); $("hist").classList.add("hidden");
+    closeCtxm(); closeCx(); closeHist();
     const models = (S.st && S.st.models) || [];
     const cur = curModel();
     const groups = new Map();
     for (const m of models) { const g = m.group || m.vendor || "其他"; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
     const root = el("div", "oc-mp"); root.tabIndex = -1; root.setAttribute("role", "listbox");
-    const searchBox = el("div", "oc-mp-search");
-    const search = el("input"); search.type = "text"; search.placeholder = "搜索模型"; search.spellcheck = false; search.setAttribute("autocomplete", "off"); search.setAttribute("aria-label", "搜索模型"); search.value = initialQuery || "";
+    const searchBox = el("div", "oc-mp-search", VI.search);
+    const search = el("input"); search.type = "text"; search.placeholder = "搜索模型…"; search.spellcheck = false; search.setAttribute("autocomplete", "off"); search.setAttribute("aria-label", "搜索模型"); search.value = initialQuery || "";
     searchBox.appendChild(search);
-    const top = el("div", "oc-mp-top"), list = el("div", "oc-mp-list"), foot = el("div", "oc-mp-foot", `<span class="ci">\ueb51</span>配置供应商`);
+    const top = el("div", "oc-mp-top"), list = el("div", "oc-mp-list"), foot = el("div", "oc-mp-foot", `${VI.sliders}<span>配置供应商</span>`);
     root.append(searchBox, top, list, foot);
     const headers = [], rows = []; let visibleRows = rows, selectedRow;
     let focusIndex = -1;
@@ -710,7 +764,14 @@
       rows.forEach((r) => r.classList.toggle("focused", r === visibleRows[focusIndex]));
       if (reveal) visibleRows[focusIndex].scrollIntoView({ block: "nearest" });
     };
-    const close = () => { root.remove(); anchor.setAttribute("aria-expanded", "false"); anchor.classList.remove("open"); document.removeEventListener("mousedown", onDocDown, true); document.removeEventListener("keydown", onDocKey, true); removeEventListener("blur", onBlur); removeEventListener("resize", onBlur); };
+    const close = () => {
+      removePopEl(root);
+      anchor.setAttribute("aria-expanded", "false"); anchor.classList.remove("open");
+      document.removeEventListener("mousedown", onDocDown, true);
+      document.removeEventListener("keydown", onDocKey, true);
+      removeEventListener("blur", onBlur);
+      removeEventListener("resize", onBlur);
+    };
     const handle = { close };
     MP = handle;
     for (const [label, gm] of groups) {
@@ -721,7 +782,7 @@
         const isDuty = !!(m.duty || String(m.id || "").startsWith("oc-duty:"));
         const dutyStatus = isDuty ? String(m.dutyStatus || (String(m.detail || "").includes("断线") ? "断线等待中" : "值守中")).trim() : "";
         const dutyInUse = isDuty && (m.dutyInUse === true || dutyStatus.startsWith("使用中") || dutyStatus.startsWith("断线 · 使用中"));
-        const row = el("div", "oc-mp-row" + (selected ? " selected" : "") + (dutyInUse ? " oc-mp-in-use" : ""), `<span class="ci">${selected ? IC.check : ""}</span><span class="oc-mp-name"></span>`);
+        const row = el("div", "oc-mp-row" + (selected ? " selected" : "") + (dutyInUse ? " oc-mp-in-use" : ""), `<span class="ck-ic">${selected ? VI.checkRaw : ""}</span><span class="oc-mp-name"></span>`);
         row.querySelector(".oc-mp-name").textContent = m.name;
         if (isDuty && dutyStatus) {
           const cps = Array.from(dutyStatus);
@@ -783,13 +844,15 @@
     document.addEventListener("keydown", onDocKey, true);
     addEventListener("blur", onBlur); addEventListener("resize", onBlur);
     document.body.appendChild(root);
-    const rect = anchor.getBoundingClientRect();
-    const spaceAbove = rect.top - 8, spaceBelow = innerHeight - rect.bottom - 8;
+    const rect = anchor.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
+    const spaceAbove = rect.top - ab.top - 8, spaceBelow = ab.bottom - rect.bottom - 8;
     const above = spaceAbove >= 200 || spaceAbove >= spaceBelow;
-    root.style.maxHeight = Math.max(120, Math.min(440, above ? spaceAbove : spaceBelow)) + "px";
-    const width = Math.min(420, Math.max(240, root.offsetWidth));
-    root.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + "px";
-    if (above) root.style.bottom = innerHeight - rect.top + 4 + "px"; else root.style.top = rect.bottom + 4 + "px";
+    root.classList.toggle("below", !above);
+    root.style.maxWidth = Math.max(220, ab.width - 16) + "px";
+    root.style.maxHeight = Math.max(120, Math.min(420, above ? spaceAbove : spaceBelow)) + "px";
+    const width = Math.min(ab.width - 16, Math.max(250, root.offsetWidth));
+    root.style.left = Math.max(ab.left + 8, Math.min(rect.left, ab.right - width - 8)) + "px";
+    if (above) root.style.bottom = (innerHeight - rect.top + 5) + "px"; else root.style.top = (rect.bottom + 5) + "px";
     applyFilter();
     if (search.value.trim()) { list.scrollTop = 0; focusRow(0, false); }
     else if (selectedRow) { list.scrollTop = Math.max(0, selectedRow.offsetTop - (list.clientHeight - selectedRow.offsetHeight) / 2); focusRow(visibleRows.indexOf(selectedRow), false); }
@@ -799,7 +862,7 @@
   }
   $("bModel").addEventListener("mousedown", (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); void modelMenu(); });
   $("bModel").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void modelMenu(); } });
-  function closeCtxm() { document.querySelectorAll(".ctxm").forEach((m) => m.remove()); }
+  function closeCtxm() { document.querySelectorAll(".ctxm").forEach((m) => removePopEl(m)); }
   function ctxmBuild(items, x, y, parent) {
     const m = el("div", "ctxm"); m.setAttribute("role", "menu");
     for (const it of items) {
@@ -814,41 +877,42 @@
         let seq = 0;
         const flip = async (e) => { e.preventDefault(); e.stopPropagation(); const next = !sw.classList.contains("checked"); paint(next); const my = ++seq; const on = await it.toggle(next); if (my === seq && r.isConnected) paint(on); };
         r.addEventListener("mousedown", (e) => e.preventDefault());
-        r.addEventListener("mouseenter", () => m.querySelectorAll(":scope > .it.open").forEach((o) => { o.classList.remove("open"); o._sub?.remove(); o._sub = null; }));
+        r.addEventListener("mouseenter", () => m.querySelectorAll(":scope > .it.open").forEach((o) => { o.classList.remove("open"); if (o._sub) removePopEl(o._sub); o._sub = null; }));
         r.addEventListener("click", flip);
         sw.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") flip(e); });
         m.appendChild(r); continue;
       }
       const r = el("div", "it" + (it.sub ? " has-sub" : ""));
       r.setAttribute("role", "menuitem");
-      r.innerHTML = `<span class="ck ci">${it.checked ? IC.check : ""}</span><span class="lb">${esc(it.label)}</span>${it.sub ? `<span class="ar ci">\ueab6</span>` : ""}`;
+      r.innerHTML = `<span class="ck">${it.checked ? VI.checkRaw : ""}</span><span class="lb">${esc(it.label)}</span>${it.sub ? `<span class="ar">${VI.chevSub}</span>` : ""}`;
       if (it.sub) {
         const open = () => {
-          m.querySelectorAll(":scope > .it.open").forEach((o) => { if (o !== r) { o.classList.remove("open"); o._sub?.remove(); o._sub = null; } });
+          m.querySelectorAll(":scope > .it.open").forEach((o) => { if (o !== r) { o.classList.remove("open"); if (o._sub) removePopEl(o._sub); o._sub = null; } });
           if (r._sub) return;
           const rb = r.getBoundingClientRect();
           r.classList.add("open");
-          r._sub = ctxmBuild(it.sub, rb.right - 2, rb.top - 5, m);
+          r._sub = ctxmBuild(it.sub, rb.right - 2, rb.top - 4, m);
         };
         r.addEventListener("mouseenter", open);
         r.addEventListener("click", (e) => { e.stopPropagation(); open(); });
       } else {
-        r.addEventListener("mouseenter", () => m.querySelectorAll(":scope > .it.open").forEach((o) => { o.classList.remove("open"); o._sub?.remove(); o._sub = null; }));
+        r.addEventListener("mouseenter", () => m.querySelectorAll(":scope > .it.open").forEach((o) => { o.classList.remove("open"); if (o._sub) removePopEl(o._sub); o._sub = null; }));
         r.addEventListener("click", (e) => { e.stopPropagation(); closeCtxm(); it.run && it.run(); });
       }
       m.appendChild(r);
     }
     document.body.appendChild(m);
-    // 放进窗口里：右边放不下时子菜单翻到左边，下面放不下时往上挪
-    const w = m.offsetWidth, h = m.offsetHeight, W = innerWidth, H = innerHeight;
+    const ab = $("app").getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
     let left = x, top = y;
-    if (left + w > W - 4) left = parent ? Math.max(4, parent.getBoundingClientRect().left - w + 2) : Math.max(4, W - w - 4);
-    if (top + h > H - 4) top = Math.max(4, H - h - 4);
+    if (left + w > ab.right - 6) left = parent ? Math.max(ab.left + 6, parent.getBoundingClientRect().left - w + 2) : Math.max(ab.left + 6, ab.right - w - 6);
+    if (left < ab.left + 6) left = ab.left + 6;
+    if (top + h > ab.bottom - 6) top = Math.max(ab.top + 6, ab.bottom - h - 6);
+    if (top < ab.top + 6) top = ab.top + 6;
     m.style.left = left + "px"; m.style.top = top + "px";
     return m;
   }
   async function micMenu(x, y) {
-    closeCtxm(); closeCx(); $("hist").classList.add("hidden");
+    closeCtxm(); closeCx(); closeModelPicker(); closeHist();
     const [d, mics] = await Promise.all([loadDict(), listMics(true)]);
     const curLabel = d.micLabel || "";
     const micItems = [{ label: "系统默认", checked: !curLabel, run: () => setDict("mic", "") }].concat(mics.map((m, i) => ({ label: m.label || "麦克风 " + (i + 1), checked: !!curLabel && m.label === curLabel, run: () => setDict("mic", m.label || "") })));
@@ -864,7 +928,7 @@
   }
   $("bMic").addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); void micMenu(e.clientX, e.clientY); });
   document.addEventListener("mousedown", (e) => { if (!e.target.closest(".ctxm, #bModel, #bCfg")) closeCtxm(); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.querySelector(".ctxm")) { e.stopPropagation(); closeCtxm(); } }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.querySelector(".ctxm:not(.pop-leave)")) { e.stopPropagation(); closeCtxm(); } }, true);
   addEventListener("blur", () => closeCtxm());
 
   // ---------- 发送 ----------
@@ -880,8 +944,8 @@
     const want = S.running ? "stop" : (can && !S.sending ? "ready" : "") + (S.sending ? "sending" : "");
     if (b.dataset.st === want) return;
     b.dataset.st = want;
-    if (S.running) { b.className = "send stop"; b.title = "停止"; b.innerHTML = `<span class="ci">${IC.stop}</span>`; }
-    else { b.className = "send" + (can && !S.sending ? " ready" : ""); b.title = "发送（Enter）"; b.innerHTML = `<span class="ci${S.sending ? " spin" : ""}">${S.sending ? IC.loading : IC.send}</span>`; }
+    if (S.running) { b.className = "send stop"; b.title = "停止生成"; b.innerHTML = VI.stop; }
+    else { b.className = "send" + (can && !S.sending ? " ready" : ""); b.title = "发送（Enter）"; b.innerHTML = S.sending ? VI.sendSpin : VI.send; }
   }
   async function send() {
     if (S.running) return stop();
@@ -930,76 +994,113 @@
     t.addEventListener("lostpointercapture", end);
     addEventListener("blur", end);
   }
-  // ---------- 标题栏 / 历史 ----------
-  $("bNew").onclick = () => newChat();
+  // ---------- 标题栏 / 历史 / 空状态快捷操作 ----------
+  function closeHist() {
+    hidePopEl($("hist"));
+    $("bHist")?.classList.remove("on");
+    $("bHist")?.setAttribute("aria-expanded", "false");
+  }
+  $("bNew").onclick = () => { closeHist(); closeCx(); closeCtxm(); closeModelPicker(); newChat(); };
   $("bHide").onclick = () => collapse();
+  if ($("bMain")) {
+    $("bMain").onclick = () => {
+      if (S.key) api("/fb/api/open", { key: S.key }).catch(() => {});
+      if (fb && fb.openMain) fb.openMain();
+      else { if (fb && fb.showMain) fb.showMain(); collapse(); }
+    };
+  }
+  document.querySelectorAll("[data-empty-act]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const act = btn.dataset.emptyAct;
+      if (act === "ctx") openCx();
+      else if (act === "shot") doCapture();
+      else if (act === "hist") $("bHist").click();
+    });
+  });
   const ago = (t) => { if (!t) return ""; const s = (Date.now() - t) / 1000; if (s < 60) return "刚刚"; if (s < 3600) return Math.floor(s / 60) + " 分钟前"; if (s < 86400) return Math.floor(s / 3600) + " 小时前"; return Math.floor(s / 86400) + " 天前"; };
   $("bHist").onclick = async (e) => {
     e.stopPropagation();
     const m = $("hist");
-    if (!m.classList.contains("hidden")) { m.classList.add("hidden"); return; }
-    m.innerHTML = `<div class="none">正在读取…</div>`; m.classList.remove("hidden");
+    if (isPopOpen(m)) { closeHist(); return; }
+    closeCx(); closeCtxm(); closeModelPicker();
+    $("bHist").classList.add("on");
+    $("bHist").setAttribute("aria-expanded", "true");
+    m.innerHTML = `<div class="none">正在读取…</div>`;
+    showPopEl(m);
     try {
       const r = await api("/fb/api/sessions");
       m.innerHTML = "";
       if (!r.chats.length) m.innerHTML = `<div class="none">还没有对话。</div>`;
       for (const c of r.chats) {
-        const it = el("div", "mi" + (c.key === S.key ? " on" : ""));
-        it.innerHTML = `<span class="t">${esc(c.title)}</span>${c.running ? `<span class="ci spin">${IC.loading}</span>` : ""}<span class="d">${esc(ago(c.lastMessageAt))}</span>`;
-        it.onclick = () => { m.classList.add("hidden"); openChat(c.key); };
+        const it = el("button", "mi" + (c.key === S.key ? " on" : ""));
+        it.type = "button"; it.setAttribute("role", "menuitem");
+        it.innerHTML = `${VI.chat}<span class="t">${esc(c.title)}</span>${c.running ? VI.spin : ""}<span class="d">${esc(ago(c.lastMessageAt))}</span>`;
+        it.onclick = () => { closeHist(); openChat(c.key); };
         m.appendChild(it);
       }
     } catch (er) { m.innerHTML = `<div class="none">${esc(er.message)}</div>`; }
   };
-  document.addEventListener("click", (e) => { if (!e.target.closest("#hist") && !e.target.closest("#bHist")) $("hist").classList.add("hidden"); });
+  document.addEventListener("click", (e) => { if (!e.target.closest("#hist") && !e.target.closest("#bHist")) closeHist(); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (!$("cx").classList.contains("hidden")) { closeCx(); return; }
-    if (!$("hist").classList.contains("hidden")) { $("hist").classList.add("hidden"); return; }
+    if (CX.open || isPopOpen($("cx"))) { closeCx(); return; }
+    if (isPopOpen($("hist"))) { closeHist(); return; }
     collapse();
   });
 
-  // ---------- 展开 / 收起动画（球 ⇄ 面板，无闪烁预置帧） ----------
+  // ---------- 展开 / 收起动画（球 ⇄ 面板双向锚点形变，无闪烁预置帧） ----------
   const app = $("app");
-  let collapsing = false;
+  let phase = "closed", epoch = 0, closeFallback = 0;
   function resetClosed() {
-    collapsing = false;
-    app.style.transition = "none";
-    app.classList.add("closed");
-    void app.offsetWidth;
-    app.style.transition = "";
+    epoch++; phase = "closed"; clearTimeout(closeFallback);
+    app.inert = true; app.style.transition = "none"; app.classList.add("closed");
+    void app.offsetWidth; app.style.transition = "";
   }
+  function endCollapse(ticket) {
+    if (ticket !== epoch || phase !== "closing") return;
+    clearTimeout(closeFallback); phase = "closed"; S.visible = false;
+    fb?.hidePanel();
+  }
+  app.addEventListener("transitionend", e => {
+    if (e.target === app && e.propertyName === "clip-path") endCollapse(epoch);
+  });
   function collapse() {
-    if (collapsing) return;
-    collapsing = true;
-    $("hist").classList.add("hidden");
-    closeCtxm(); closeCx();
+    if (phase === "closing" || phase === "closed") return;
+    const ticket = ++epoch; phase = "closing";
+    fb?.panelClosing?.(); closeHist(); closeCtxm(); closeCx(); closeModelPicker();
     if (V.rec) { try { V.rec.stop(); } catch {} }
-    app.classList.add("closed");
-    setTimeout(() => { collapsing = false; if (fb) fb.hidePanel(); }, 135);
+    app.inert = true; app.classList.add("closed");
+    closeFallback = setTimeout(() => endCollapse(ticket), reduceMotion() ? 0 : 210);
   }
   function expand(o, sendAck) {
-    collapsing = false;
-    app.style.transition = "none";
-    app.classList.add("closed");
+    if (phase === "open" || phase === "opening") { if (sendAck) fb?.openStaged?.(); return; }
+    const reverse = phase === "closing", ticket = ++epoch;
+    clearTimeout(closeFallback); phase = "opening"; app.inert = false;
     if (o) {
       app.style.setProperty("--ox", o.ox + "px"); app.style.setProperty("--oy", o.oy + "px");
-      const g = $("grip"); g.className = (o.right ? "l" : "r") + (o.bottom ? " t" : " b");
+      app.style.setProperty("--r", (o.radius || 20) + "px");
+      $("grip").className = (o.right ? "l" : "r") + (o.bottom ? " t" : " b");
     }
-    void app.offsetWidth;
-    app.style.transition = "";
-    if (sendAck && fb && fb.openStaged) fb.openStaged();
-    requestAnimationFrame(() => requestAnimationFrame(() => app.classList.remove("closed")));
-    S.visible = true;
-    setTimeout(() => $("input").focus(), 40);
-    poll(true); loadState();
+    const reveal = () => {
+      if (ticket !== epoch) return;
+      app.classList.remove("closed"); phase = "open"; S.visible = true;
+      if (!app.contains(document.activeElement)) $("input").focus({ preventScroll: true });
+      poll(true); loadState();
+    };
+    if (reverse || reduceMotion()) { if (sendAck) fb?.openStaged?.(); app.style.transition = ""; reveal(); return; }
+    app.style.transition = "none"; app.classList.add("closed"); void app.offsetWidth;
+    requestAnimationFrame(() => {
+      if (ticket !== epoch) return;
+      app.style.transition = ""; if (sendAck) fb?.openStaged?.(); requestAnimationFrame(reveal);
+    });
   }
   if (fb) {
     fb.on("ocfb:prepare-open", (o) => expand(o, true));
     fb.on("ocfb:shown", (o) => expand(o, false));
     fb.on("ocfb:reset-closed", () => resetClosed());
     fb.on("ocfb:collapse", () => collapse());
-  } else app.classList.remove("closed");
+  } else { phase = "open"; app.classList.remove("closed"); }
   // 调整大小：拖面板展开方向那一角的小三角
   (() => {
     const g = $("grip"); let d = null;
