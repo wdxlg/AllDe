@@ -988,7 +988,7 @@ function extractWebSearchEntries(text2, args) {
   if (argResults) {
     for (const r of argResults) {
       if (r && typeof r === "object") {
-        addEntry(r.url ?? r.link ?? r.href, r.title ?? r.name ?? r.heading, r.snippet ?? r.description ?? r.summary ?? r.content);
+        addEntry(r.thumbnail_url ?? r.imageUrl ?? r.image_url ?? r.url ?? r.link ?? r.href, r.title ?? r.name ?? r.heading, r.snippet ?? r.description ?? r.summary ?? r.content);
       }
     }
   }

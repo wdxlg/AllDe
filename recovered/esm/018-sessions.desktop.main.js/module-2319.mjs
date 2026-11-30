@@ -12,6 +12,14 @@ import { URI, isUriComponents } from "./module-0032.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IOpenerService } from "./module-0272.mjs";
 import { ICommandService } from "./module-0087.mjs";
+import { IFileService } from "./module-0269.mjs";
+import { IWebviewService } from "./module-1043.mjs";
+import { asWebviewUri } from "./module-1888.mjs";
+import { FileAccess } from "./module-0033.mjs";
+import { getActiveWindow } from "./module-0075.mjs";
+import { mainWindow } from "./module-0002.mjs";
+import { toDisposable } from "./module-0012.mjs";
+import { ocCanPreviewFile, ocPreviewFile } from "./opencode-file-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts
@@ -45,10 +53,12 @@ function presentationIcon(kind) {
 }
 
 var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
-  constructor(toolInvocation, message, subtitle, data, openerService, commandService) {
+  constructor(toolInvocation, message, subtitle, data, openerService, commandService, fileService, webviewService) {
     super(toolInvocation);
     this.openerService = openerService;
     this.commandService = commandService;
+    this.fileService = fileService;
+    this.webviewService = webviewService;
     this.codeblocks = [];
     const kind = data.presentationKind ?? "generic";
     const isComplete = IChatToolInvocation.isComplete(toolInvocation);
@@ -92,7 +102,14 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       const hint = secondary || (state === "running" ? localize(12328, null) : title);
       if (hint) append(body, $(".opencode-chat-activity-metrics", void 0, hint));
     }
-    this.domNode = activity;
+    const inlineVisual = this.renderInlineProcessVisual(activity.ownerDocument, data, kind, state);
+    if (inlineVisual) {
+      const wrap = $(".opencode-chat-activity-wrap");
+      wrap.append(activity, inlineVisual);
+      this.domNode = wrap;
+    } else {
+      this.domNode = activity;
+    }
   }
   static {
     this.expandedState = /* @__PURE__ */ new Map();
@@ -219,10 +236,184 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const pre = append(section, $("pre"));
     pre.textContent = value2;
   }
+  ensureInlineVisualStyle(doc) {
+    if (!doc || doc.getElementById("oc-inline-process-visual-style")) return;
+    const st = doc.createElement("style");
+    st.id = "oc-inline-process-visual-style";
+    st.textContent = [
+      ".opencode-chat-activity-wrap { display: flex; flex-direction: column; gap: 5px; }",
+      ".oc-activity-inline-visual { margin: 0 0 4px 20px; display: flex; flex-direction: column; gap: 6px; }",
+      ".oc-inline-img-strip { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: thin; }",
+      ".oc-inline-img-thumb { flex: none; width: 84px; height: 58px; border-radius: 5px; overflow: hidden; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.25)); background: var(--vscode-editor-background, #18181b); cursor: zoom-in; padding: 0; transition: border-color 110ms ease, transform 100ms ease; }",
+      ".oc-inline-img-thumb:hover { border-color: var(--vscode-focusBorder, #0078d4); }",
+      ".oc-inline-img-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }",
+      ".oc-inline-domain-strip { display: flex; flex-wrap: wrap; gap: 5px; }",
+      ".oc-inline-domain-chip { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 7px; border-radius: 4px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.22)); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 82%, transparent); color: var(--vscode-descriptionForeground) !important; text-decoration: none !important; font-size: 11px; transition: border-color 100ms ease, color 100ms ease; }",
+      ".oc-inline-domain-chip:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 55%, transparent); color: var(--vscode-foreground) !important; }",
+      ".oc-inline-domain-chip img { width: 12px; height: 12px; border-radius: 2px; object-fit: contain; display: block; }",
+      ".oc-inline-live-html { border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.26)); background: var(--vscode-editor-background, #18181b); overflow: hidden; max-width: 640px; }",
+      ".oc-inline-live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 27px; padding: 0 8px 0 10px; border-bottom: 1px solid rgba(128,128,128,0.16); background: color-mix(in srgb, var(--vscode-sideBar-background, #1f1f23) 70%, transparent); font-size: 11.5px; color: var(--vscode-descriptionForeground); }",
+      ".oc-inline-live-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }",
+      ".oc-inline-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #3fb950; flex: none; }",
+      ".oc-inline-live-name { color: var(--vscode-foreground); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+      ".oc-inline-live-btns { display: inline-flex; align-items: center; gap: 2px; flex: none; }",
+      ".oc-inline-live-btn { width: 21px; height: 21px; border: none; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }",
+      ".oc-inline-live-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.22)); color: var(--vscode-foreground); }",
+      ".oc-inline-live-stage { position: relative; width: 100%; height: 210px; background: #fff; overflow: hidden; }"
+    ].join("\n");
+    (doc.head || doc.documentElement).appendChild(st);
+  }
+  renderInlineProcessVisual(doc, data, kind, state) {
+    if (!data || data.isError || !Array.isArray(data.items) || !data.items.length) return null;
+    const reviveRes = (r) => r ? (URI.isUri(r) ? r : isUriComponents(r) ? URI.revive(r) : r.uri ? URI.revive(r.uri) : void 0) : void 0;
+    const imgExtRe = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|ico)(?:[?#]|$)/i;
+    const htmlExtRe = /\.(?:html?|xhtml|svg)$/i;
+
+    const imgItems = [];
+    const webItems = [];
+    const htmlFileItems = [];
+
+    for (const it of data.items) {
+      const res = reviveRes(it?.resource);
+      if (!res) continue;
+      const uStr = res.toString();
+      if (res.scheme === "file") {
+        const p = res.path || "";
+        if ((kind === "edit" || kind === "artifacts") && state === "completed" && htmlExtRe.test(p)) {
+          htmlFileItems.push({ item: it, uri: res });
+        } else if (imgExtRe.test(p)) {
+          imgItems.push({ item: it, uri: res, isLocal: true });
+        }
+      } else if (res.scheme === "http" || res.scheme === "https") {
+        if (imgExtRe.test(uStr) || /imgs\.search|googleusercontent|dribbble|cdn\.21st\.dev/i.test(uStr)) {
+          imgItems.push({ item: it, uri: res, isLocal: false });
+        } else if (kind === "search") {
+          webItems.push({ item: it, uri: res });
+        }
+      }
+    }
+
+    if (!imgItems.length && !webItems.length && !htmlFileItems.length) return null;
+    this.ensureInlineVisualStyle(doc);
+    const box = $(".oc-activity-inline-visual");
+
+    // 1. Inline Image Thumbnail Filmstrip (like Arena "Searched images for ...")
+    if (imgItems.length) {
+      const strip = append(box, $(".oc-inline-img-strip"));
+      const localUris = imgItems.filter((x) => x.isLocal).map((x) => x.uri);
+      for (const entry of imgItems.slice(0, 6)) {
+        const btn = append(strip, $("button.oc-inline-img-thumb"));
+        btn.type = "button";
+        btn.title = entry.item.label || entry.uri.toString();
+        const img = doc.createElement("img");
+        img.alt = entry.item.label || "";
+        img.referrerPolicy = "no-referrer";
+        img.src = entry.isLocal ? FileAccess.asBrowserUri(entry.uri).toString(true) : entry.uri.toString();
+        img.onerror = () => btn.remove();
+        btn.appendChild(img);
+        this._register(addDisposableListener(btn, EventType.CLICK, (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (entry.isLocal && ocCanPreviewFile(entry.uri) && ocPreviewFile(entry.uri, localUris)) return;
+          void this.openerService.open(entry.uri, { fromUserGesture: true });
+        }));
+      }
+    }
+
+    // 2. Inline Minimalist Web Domain Chips during Search
+    if (webItems.length && !imgItems.length) {
+      const strip = append(box, $(".oc-inline-domain-strip"));
+      const seenHosts = /* @__PURE__ */ new Set();
+      for (const entry of webItems) {
+        const host = String(entry.uri.authority || "").replace(/^www\./i, "").split(":")[0];
+        if (!host || seenHosts.has(host)) continue;
+        seenHosts.add(host);
+        if (seenHosts.size > 5) break;
+        const chip = append(strip, $("a.oc-inline-domain-chip"));
+        chip.href = entry.uri.toString();
+        chip.title = `${entry.item.label}\n${entry.uri.toString()}`;
+        const img = doc.createElement("img");
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        img.onerror = () => img.remove();
+        img.src = `https://${host}/favicon.ico`;
+        chip.appendChild(img);
+        append(chip, $("span", void 0, host));
+        this._register(addDisposableListener(chip, EventType.CLICK, (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          void this.openerService.open(entry.uri, { fromUserGesture: true });
+        }));
+      }
+    }
+
+    // 3. Mid-Turn Live HTML / SVG Sandboxed Preview Stage
+    if (htmlFileItems.length && this.fileService && this.webviewService) {
+      const target = htmlFileItems[0];
+      const uri = target.uri;
+      const baseName = decodeURIComponent(uri.path.slice(uri.path.lastIndexOf("/") + 1)) || uri.path;
+      const dirUri = uri.with({ path: uri.path.slice(0, uri.path.lastIndexOf("/") + 1) || "/", query: "", fragment: "" });
+      const liveCard = append(box, $(".oc-inline-live-html"));
+      const head = append(liveCard, $(".oc-inline-live-head"));
+      const titleWrap = append(head, $(".oc-inline-live-title"));
+      append(titleWrap, $("span.oc-inline-live-dot"));
+      append(titleWrap, $("span.oc-inline-live-name", void 0, baseName));
+      append(titleWrap, $("span", void 0, "· 实时预览"));
+      const btns = append(head, $(".oc-inline-live-btns"));
+      const stage = append(liveCard, $(".oc-inline-live-stage"));
+
+      let wv = null;
+      const mountOrReload = () => {
+        this.fileService.readFile(uri).then((raw) => {
+          if (this._store.isDisposed) return;
+          let html = raw.value.toString();
+          const baseHref = asWebviewUri(dirUri).toString(true);
+          const baseTag = `<base href="${(baseHref.endsWith("/") ? baseHref : baseHref + "/").replace(/"/g, "&quot;")}">`;
+          if (/\.svg$/i.test(uri.path)) {
+            html = `<!doctype html><html><head>${baseTag}<style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:#141417}svg{max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
+          } else if (/<head[^>]*>/i.test(html)) {
+            html = html.replace(/<head[^>]*>/i, (m) => m + baseTag);
+          } else {
+            html = baseTag + html;
+          }
+          if (!wv) {
+            const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
+            wv = this.webviewService.createWebviewElement({
+              title: baseName,
+              providedViewType: "opencode.inlineHtmlPreview",
+              options: { enableFindWidget: false, tryRestoreScrollPosition: false, retainContextWhenHidden: false },
+              contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dirUri] },
+              extension: void 0
+            });
+            this._register(toDisposable(() => { try { wv?.dispose(); } catch {} }));
+            wv.mountTo(stage, win);
+          }
+          wv.setHtml(html);
+        }, () => liveCard.remove());
+      };
+
+      const addLiveBtn = (codicon, tip, fn) => {
+        const b = append(btns, $("button.oc-inline-live-btn"));
+        b.type = "button";
+        b.title = tip;
+        b.classList.add(...ThemeIcon.asClassNameArray(codicon));
+        this._register(addDisposableListener(b, EventType.CLICK, (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); }));
+      };
+      addLiveBtn(Codicon.refresh, "刷新预览", () => mountOrReload());
+      addLiveBtn(Codicon.screenFull, "全屏预览", () => { if (!ocPreviewFile(uri)) void this.commandService.executeCommand("vscode.open", uri); });
+      addLiveBtn(Codicon.goToFile, "在编辑器中打开", () => void this.commandService.executeCommand("vscode.open", uri));
+
+      mountOrReload();
+    }
+
+    return box.childElementCount > 0 ? box : null;
+  }
 };
 
 OpenCodeChatToolProgressPart = __decorateClass([
   __decorateParam(4, IOpenerService),
-  __decorateParam(5, ICommandService)
+  __decorateParam(5, ICommandService),
+  __decorateParam(6, IFileService),
+  __decorateParam(7, IWebviewService)
 ], OpenCodeChatToolProgressPart);
 export { messageText, formatDuration, presentationIcon, OpenCodeChatToolProgressPart };

@@ -2894,6 +2894,8 @@ var ChatListItemRenderer = class extends Disposable {
     }
     ocUnwrapToolBatchGroups(templateData.value);
     if (existingDisclosure) ocUnwrapToolBatchGroups(existingDisclosure);
+    ocUnwrapToolBatchGroups(templateData.value);
+    if (existingDisclosure) ocUnwrapToolBatchGroups(existingDisclosure);
     const allTopNodes = [];
     for (const child of Array.from(templateData.value.childNodes)) {
       if (child === existingDisclosure) {
@@ -2980,6 +2982,7 @@ var ChatListItemRenderer = class extends Disposable {
         existingDisclosure.appendChild(node);
       }
     }
+    ocGroupConsecutiveToolNodes(existingDisclosure, stateKey);
     ocGroupConsecutiveToolNodes(existingDisclosure, stateKey);
     let afterCursor = existingDisclosure.nextSibling;
     for (const node of nodesAfter) {
@@ -4501,6 +4504,91 @@ function findLastMeaningfulPart(parts) {
     }
   }
   return void 0;
+}
+
+var ocToolBatchGroupOpenState = /* @__PURE__ */ new Map();
+function ocEnsureToolBatchStyle(doc) {
+  if (!doc || doc.getElementById("oc-tool-batch-group-style")) return;
+  const st = doc.createElement("style");
+  st.id = "oc-tool-batch-group-style";
+  st.textContent = [
+    "details.oc-tool-batch-group { margin: 2px 0; }",
+    "details.oc-tool-batch-group > summary.oc-tool-batch-summary { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; border-radius: 5px; font-size: 12px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease, color 100ms ease; }",
+    "details.oc-tool-batch-group > summary.oc-tool-batch-summary::-webkit-details-marker { display: none; }",
+    "details.oc-tool-batch-group > summary.oc-tool-batch-summary:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+    "details.oc-tool-batch-group > summary .oc-batch-chev { font-size: 11px; transition: transform 120ms ease; }",
+    "details.oc-tool-batch-group[open] > summary .oc-batch-chev { transform: rotate(90deg); }",
+    "details.oc-tool-batch-group > summary .oc-batch-err { font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: rgba(248,81,73,0.16); color: #f85149; font-weight: 500; }",
+    "details.oc-tool-batch-group > .oc-tool-batch-items { padding-left: 14px; margin-top: 2px; border-left: 1px solid rgba(128,128,128,0.18); display: flex; flex-direction: column; gap: 2px; }"
+  ].join("\n");
+  (doc.head || doc.documentElement).appendChild(st);
+}
+function ocUnwrapToolBatchGroups(container) {
+  if (!container) return;
+  for (const grp of Array.from(container.querySelectorAll(":scope > details.oc-tool-batch-group"))) {
+    const itemsBox = grp.querySelector(":scope > .oc-tool-batch-items");
+    if (itemsBox) {
+      while (itemsBox.firstChild) container.insertBefore(itemsBox.firstChild, grp);
+    }
+    grp.remove();
+  }
+}
+function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
+  if (!existingDisclosure) return;
+  const doc = existingDisclosure.ownerDocument;
+  ocEnsureToolBatchStyle(doc);
+  ocUnwrapToolBatchGroups(existingDisclosure);
+  const children = Array.from(existingDisclosure.children).filter((el) => el.tagName !== "SUMMARY");
+  const classify = (el) => {
+    if (!el || !el.classList?.contains("opencode-chat-card-tool")) return "";
+    if (el.querySelector(".oc-activity-inline-visual")) return "";
+    const det = el.querySelector(":scope > details.opencode-chat-activity");
+    if (!det || det.open || det.classList.contains("state-running")) return "";
+    if (det.classList.contains("kind-terminal")) return "terminal";
+    if (det.classList.contains("kind-files")) return "files";
+    return "";
+  };
+  let i = 0, grpSeq = 0;
+  while (i < children.length) {
+    const k = classify(children[i]);
+    if (!k) { i++; continue; }
+    let j = i + 1;
+    while (j < children.length && classify(children[j]) === k) j++;
+    const count = j - i;
+    if (count >= 2) {
+      const batchNodes = children.slice(i, j);
+      let errCount = 0;
+      for (const n of batchNodes) {
+        if (n.querySelector("details.opencode-chat-activity.state-error")) errCount++;
+      }
+      const grpKey = `${stateKey}:batch:${k}:${grpSeq++}`;
+      const det = doc.createElement("details");
+      det.className = "oc-tool-batch-group";
+      det.open = ocToolBatchGroupOpenState.get(grpKey) === true;
+      det.addEventListener("toggle", () => ocToolBatchGroupOpenState.set(grpKey, det.open));
+      const sum = doc.createElement("summary");
+      sum.className = "oc-tool-batch-summary";
+      const chev = doc.createElement("span");
+      chev.className = "oc-batch-chev codicon codicon-chevron-right";
+      const ico = doc.createElement("span");
+      ico.className = "codicon " + (k === "terminal" ? "codicon-terminal" : "codicon-eye");
+      const lbl = doc.createElement("span");
+      lbl.textContent = k === "terminal" ? `已运行 ${count} 条命令` : `已探索 ${count} 个文件`;
+      sum.append(chev, ico, lbl);
+      if (errCount > 0) {
+        const errBadge = doc.createElement("span");
+        errBadge.className = "oc-batch-err";
+        errBadge.textContent = `${errCount} 条失败`;
+        sum.appendChild(errBadge);
+      }
+      const itemsWrap = doc.createElement("div");
+      itemsWrap.className = "oc-tool-batch-items";
+      existingDisclosure.insertBefore(det, batchNodes[0]);
+      for (const n of batchNodes) itemsWrap.appendChild(n);
+      det.append(sum, itemsWrap);
+    }
+    i = j;
+  }
 }
 
 var ocToolBatchGroupOpenState = /* @__PURE__ */ new Map();

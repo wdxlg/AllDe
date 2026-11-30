@@ -698,126 +698,95 @@ function installOcRichArtifactStyle(doc) {
   if (!doc || OC_RICH_ART_DOCS.has(doc)) return;
   OC_RICH_ART_DOCS.add(doc);
   const st = doc.createElement("style");
-  st.id = "oc-rich-artifacts-v5-style";
+  st.id = "oc-rich-artifacts-v6-vscode-vector";
   st.textContent = [
     ".oc-turn-files { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }",
     ".oc-turn-files:empty { display: none; }",
-    ".oc-chat-changes { border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.28))); border-radius: 8px; padding: 4px 6px 6px; }",
-    ".oc-chat-changes-header { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 8px; }",
-    ".oc-chat-changes-title { font-size: 13px; color: var(--vscode-descriptionForeground); }",
-    ".oc-chat-changes-review { padding: 2px 6px; border: none; border-radius: 4px; background: none; color: var(--vscode-descriptionForeground); font-size: 12.5px; cursor: pointer; }",
+    ".oc-chat-changes { border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))); border-radius: 6px; padding: 4px 6px 6px; }",
+    ".oc-chat-changes-header { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 8px; }",
+    ".oc-chat-changes-title { font-size: 12.5px; color: var(--vscode-descriptionForeground); }",
+    ".oc-chat-changes-review { padding: 2px 6px; border: none; border-radius: 4px; background: none; color: var(--vscode-descriptionForeground); font-size: 12px; cursor: pointer; }",
     ".oc-chat-changes-review:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); }",
-    ".oc-chat-changes-row, .oc-chat-changes-more { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; box-sizing: border-box; border-radius: 6px; cursor: pointer; outline: none; }",
-    ".oc-chat-changes-row:hover, .oc-chat-changes-row:focus-visible, .oc-chat-changes-more:hover { background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent); }",
+    ".oc-chat-changes-row, .oc-chat-changes-more { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; box-sizing: border-box; border-radius: 5px; cursor: pointer; outline: none; }",
+    ".oc-chat-changes-row:hover, .oc-chat-changes-row:focus-visible, .oc-chat-changes-more:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
     ".oc-chat-changes-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }",
     ".oc-chat-changes-row.is-deleted .label-name { text-decoration: line-through; opacity: 0.7; }",
-    ".oc-chat-changes-counts { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }",
+    ".oc-chat-changes-counts { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }",
     ".oc-chat-changes-counts .insertions { text-align: right; color: var(--vscode-chat-linesAddedForeground, var(--vscode-gitDecoration-addedResourceForeground, #3fb950)); }",
     ".oc-chat-changes-counts .deletions { text-align: right; color: var(--vscode-chat-linesRemovedForeground, var(--vscode-gitDecoration-deletedResourceForeground, #f85149)); }",
-    ".oc-chat-changes-more { border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12.5px; text-align: left; }",
-    ".oc-chat-artifacts-more { display: inline-flex; align-items: center; gap: 2px; margin-top: 6px; padding: 2px 0; border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12.5px; cursor: pointer; }",
+    ".oc-chat-changes-more { border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12px; text-align: left; }",
+    ".oc-chat-artifacts-more { display: inline-flex; align-items: center; gap: 2px; margin-top: 4px; padding: 2px 0; border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12px; cursor: pointer; }",
     ".oc-chat-artifacts-more:hover { color: var(--vscode-foreground); }",
-    ".oc-turn-files .oc-chat-artifacts-list { display: flex !important; flex-wrap: wrap !important; gap: 10px !important; align-items: flex-start !important; margin: 4px 0 !important; }",
-    /* ---- Frameless Pure Image & Video (No outer border, hover-only top-left ellipsis metadata + top-right glass actions) ---- */
-    ".oc-turn-files .oc-art-frameless-media { position: relative !important; display: inline-flex !important; flex-direction: column !important; width: fit-content !important; max-width: min(100%, 540px) !important; min-width: 140px !important; border-radius: 10px !important; overflow: hidden !important; border: none !important; padding: 0 !important; margin: 0 !important; background: transparent !important; box-shadow: 0 4px 18px rgba(0,0,0,0.22) !important; cursor: zoom-in !important; line-height: 0 !important; outline: none !important; transition: box-shadow 140ms ease !important; }",
+    ".oc-turn-files .oc-chat-artifacts-list { display: flex !important; flex-wrap: wrap !important; gap: 8px !important; align-items: flex-start !important; margin: 2px 0 !important; }",
+    /* ---- 1. Frameless Pure Image & Video (Kept intact per user feedback) ---- */
+    ".oc-turn-files .oc-art-frameless-media { position: relative !important; display: inline-flex !important; flex-direction: column !important; width: fit-content !important; max-width: min(100%, 540px) !important; min-width: 140px !important; border-radius: 8px !important; overflow: hidden !important; border: none !important; padding: 0 !important; margin: 0 !important; background: transparent !important; box-shadow: 0 4px 18px rgba(0,0,0,0.22) !important; cursor: zoom-in !important; line-height: 0 !important; outline: none !important; transition: box-shadow 140ms ease !important; }",
     ".oc-turn-files .oc-art-frameless-media:hover { box-shadow: 0 8px 26px rgba(0,0,0,0.34) !important; }",
-    ".oc-art-pure-img { display: block !important; max-width: 100% !important; max-height: 340px !important; width: auto !important; height: auto !important; border-radius: 10px !important; object-fit: contain !important; user-select: none !important; }",
-    ".oc-art-pure-video { display: block !important; max-width: 100% !important; max-height: 320px !important; width: auto !important; height: auto !important; border-radius: 10px !important; background: #0b0b0e !important; object-fit: contain !important; }",
-    ".oc-media-play-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 42px; height: 42px; border-radius: 50%; background: rgba(15,15,20,0.68); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: #fff; border: 1px solid rgba(255,255,255,0.26); display: flex; align-items: center; justify-content: center; font-size: 14px; pointer-events: none; transition: transform 130ms ease, background 130ms ease; line-height: 1; }",
-    ".oc-art-frameless-media:hover .oc-media-play-badge { transform: translate(-50%, -50%) scale(1.07); background: rgba(59,130,246,0.85); border-color: transparent; }",
+    ".oc-art-pure-img { display: block !important; max-width: 100% !important; max-height: 340px !important; width: auto !important; height: auto !important; border-radius: 8px !important; object-fit: contain !important; user-select: none !important; }",
+    ".oc-art-pure-video { display: block !important; max-width: 100% !important; max-height: 320px !important; width: auto !important; height: auto !important; border-radius: 8px !important; background: #0b0b0e !important; object-fit: contain !important; }",
+    ".oc-media-play-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 40px; height: 40px; border-radius: 50%; background: rgba(15,15,20,0.68); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: #fff; border: 1px solid rgba(255,255,255,0.26); display: flex; align-items: center; justify-content: center; font-size: 13px; pointer-events: none; transition: transform 130ms ease, background 130ms ease; line-height: 1; }",
+    ".oc-art-frameless-media:hover .oc-media-play-badge { transform: translate(-50%, -50%) scale(1.06); background: var(--vscode-focusBorder, #0078d4); border-color: transparent; }",
     ".oc-media-hover-top { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px 9px 22px 11px; background: linear-gradient(180deg, rgba(10,10,14,0.84) 0%, rgba(10,10,14,0.46) 58%, rgba(10,10,14,0) 100%); opacity: 0; transform: translateY(-3px); transition: opacity 140ms ease, transform 140ms ease; pointer-events: none; line-height: 1.32; }",
     ".oc-art-frameless-media:hover .oc-media-hover-top, .oc-art-frameless-media:focus-visible .oc-media-hover-top { opacity: 1; transform: translateY(0); }",
     ".oc-media-hover-info { flex: 1 1 0; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1.5px; pointer-events: none; }",
     ".oc-media-hover-name { font-size: 12px; font-weight: 600; color: #f8fafc; text-shadow: 0 1px 3px rgba(0,0,0,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
     ".oc-media-hover-meta { font-size: 10.5px; color: rgba(226,232,240,0.9); text-shadow: 0 1px 2px rgba(0,0,0,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }",
     ".oc-media-hover-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; pointer-events: auto; }",
-    ".oc-media-glass-btn { width: 25px; height: 25px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2); background: rgba(18,18,24,0.68); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #f8fafc !important; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-size: 12.5px; transition: background 120ms ease, border-color 120ms ease; }",
-    ".oc-media-glass-btn:hover { background: rgba(59,130,246,0.88); border-color: rgba(255,255,255,0.35); color: #fff !important; }",
-    /* ---- Modern Structured Cards (Code, Table, Doc, Audio, Zip, Compact File) ---- */
-    ".oc-turn-files .oc-chat-artifact.oc-rich-card { display: flex !important; flex-direction: column !important; width: min(100%, 440px) !important; flex: 1 1 300px !important; max-width: 560px !important; padding: 0 !important; margin: 0 !important; border-radius: 10px !important; overflow: hidden !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.25)) 78%, transparent) !important; background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1c1c20)) 92%, transparent) !important; box-shadow: 0 2px 10px rgba(0,0,0,0.14) !important; cursor: pointer !important; transition: border-color 130ms ease, box-shadow 130ms ease, background 130ms ease !important; }",
-    ".oc-turn-files .oc-chat-artifact.oc-rich-card.is-compact-pill { flex: 0 1 320px !important; width: auto !important; min-width: 220px !important; max-width: 420px !important; border-radius: 9px !important; }",
-    ".oc-turn-files .oc-chat-artifact.oc-rich-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #3b82f6) 62%, transparent) !important; box-shadow: 0 6px 18px rgba(0,0,0,0.24) !important; }",
-    ".oc-rich-card-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 10px; min-height: 34px; border-bottom: 1px solid rgba(128,128,128,0.12); background: color-mix(in srgb, var(--vscode-sideBar-background, #18181b) 48%, transparent); }",
-    ".oc-rich-card.no-body .oc-rich-card-head { border-bottom: none; padding: 8px 11px; min-height: 38px; }",
-    ".oc-rich-ext-badge { flex: none; font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px; padding: 2px 5.5px; border-radius: 4.5px; text-transform: uppercase; line-height: 1.25; }",
-    ".oc-rich-ext-badge.kind-media { background: rgba(56, 189, 248, 0.15); color: #38bdf8; }",
-    ".oc-rich-ext-badge.kind-web { background: rgba(251, 146, 60, 0.16); color: #fb923c; }",
-    ".oc-rich-ext-badge.kind-table { background: rgba(52, 211, 153, 0.15); color: #34d399; }",
-    ".oc-rich-ext-badge.kind-av { background: rgba(167, 139, 250, 0.17); color: #a78bfa; }",
-    ".oc-rich-ext-badge.kind-zip { background: rgba(251, 191, 36, 0.15); color: #fbbf24; }",
-    ".oc-rich-ext-badge.kind-doc { background: rgba(244, 114, 182, 0.15); color: #f472b6; }",
-    ".oc-rich-ext-badge.kind-code { background: rgba(96, 165, 250, 0.15); color: #60a5fa; }",
-    ".oc-rich-titles { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 7px; overflow: hidden; }",
-    ".oc-rich-card.no-body .oc-rich-titles { flex-direction: column; align-items: stretch; gap: 1px; }",
-    ".oc-rich-title-main { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }",
-    ".oc-rich-title-sub { font-size: 11px; color: var(--vscode-descriptionForeground); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; flex: 1 1 auto; min-width: 0; }",
-    ".oc-rich-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 120ms ease; margin-left: auto; }",
-    ".oc-rich-card:hover .oc-rich-actions, .oc-rich-card:focus-within .oc-rich-actions { opacity: 1; pointer-events: auto; }",
-    ".oc-rich-act-btn { width: 23px; height: 23px; border: none; border-radius: 5px; background: transparent; color: var(--vscode-descriptionForeground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background 100ms ease, color 100ms ease; }",
-    ".oc-rich-act-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.24)); color: var(--vscode-foreground); }",
-    ".oc-rich-table-wrap { overflow: hidden; max-height: 146px; position: relative; }",
-    ".oc-rich-mini-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }",
-    ".oc-rich-mini-table th { text-align: left; padding: 4.5px 9px; font-weight: 600; color: var(--vscode-foreground); background: rgba(128,128,128,0.09); border-bottom: 1px solid rgba(128,128,128,0.16); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }",
-    ".oc-rich-mini-table td { padding: 3.5px 9px; color: var(--vscode-descriptionForeground); border-bottom: 1px solid rgba(128,128,128,0.07); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }",
-    ".oc-rich-mini-table tr:nth-child(even) td { background: rgba(128,128,128,0.03); }",
-    ".oc-rich-doc-excerpt { padding: 9px 12px 11px; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; line-height: 1.5; color: var(--vscode-descriptionForeground); max-height: 132px; overflow: hidden; position: relative; }",
-    ".oc-rich-doc-h { font-size: 12.5px; font-weight: 600; color: var(--vscode-foreground); padding-left: 7px; border-left: 2.5px solid #f472b6; margin-bottom: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-rich-doc-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-rich-code-box { position: relative; display: grid; grid-template-columns: auto 1fr; margin: 0; padding: 7px 0; font-family: var(--vscode-editor-font-family, Consolas, monospace); font-size: 11px; line-height: 1.5; background: color-mix(in srgb, var(--vscode-editor-background, #141519) 92%, #000 8%); max-height: 146px; overflow: hidden; }",
-    ".oc-rich-code-gutter { padding: 0 8px 0 10px; text-align: right; color: rgba(140,148,160,0.48); user-select: none; border-right: 1px solid rgba(128,128,128,0.12); white-space: pre; }",
-    ".oc-rich-code-pre { margin: 0; padding: 0 10px; white-space: pre; overflow: hidden; color: var(--vscode-editor-foreground, #d4d4d8); }",
-    ".oc-rich-code-pre .oc-hl-kw { color: #c084fc; }",
-    ".oc-rich-code-pre .oc-hl-str { color: #86efac; }",
-    ".oc-rich-code-pre .oc-hl-cmt { color: #6b7280; font-style: italic; }",
-    ".oc-rich-code-pre .oc-hl-num { color: #38bdf8; }",
-    ".oc-rich-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background: linear-gradient(180deg, transparent, var(--vscode-editorWidget-background, #1c1c20)); pointer-events: none; }",
-    ".oc-rich-audio-bar { display: flex; align-items: center; gap: 10px; padding: 8px 11px 9px; }",
-    ".oc-rich-play-btn { flex: none; width: 28px; height: 28px; border-radius: 50%; border: none; background: var(--vscode-focusBorder, #3b82f6); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 11.5px; box-shadow: 0 2px 6px rgba(59,130,246,0.35); }",
-    ".oc-rich-wave { flex: 1 1 auto; display: flex; align-items: center; gap: 2px; height: 22px; cursor: pointer; }",
-    ".oc-rich-wave-bar { flex: 1; border-radius: 2px; background: rgba(128,128,128,0.3); transition: background-color 100ms ease; }",
-    ".oc-rich-wave-bar.played { background: var(--vscode-focusBorder, #38bdf8); }",
-    ".oc-rich-audio-time { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }",
-    ".oc-rich-zip-list { padding: 6px 11px 8px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--vscode-descriptionForeground); }",
-    ".oc-rich-zip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }",
-    ".oc-rich-zip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }",
-    ".oc-rich-zip-sz { flex: none; font-size: 10.5px; opacity: 0.72; font-variant-numeric: tabular-nums; }",
-    /* ---- Horizontal Row-by-Row Web Sources ---- */
-    ".oc-chat-web-sources { margin: 4px 0 2px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.24)) 80%, transparent); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1b1b20)) 75%, transparent); overflow: hidden; }",
-    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6.5px 11px; cursor: pointer; user-select: none; transition: background 120ms ease; }",
-    ".oc-web-sources-bar:hover { background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 75%, transparent); }",
-    ".oc-web-sources-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }",
+    ".oc-media-glass-btn { width: 24px; height: 24px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.2); background: rgba(18,18,24,0.68); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #f8fafc !important; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-size: 12px; transition: background 120ms ease, border-color 120ms ease; }",
+    ".oc-media-glass-btn:hover { background: var(--vscode-focusBorder, #0078d4); border-color: rgba(255,255,255,0.35); color: #fff !important; }",
+    /* ---- 2. Pure VS Code Minimalist Vector File Bar (All non-image/video files) ---- */
+    ".oc-turn-files .oc-chat-artifact.oc-vsc-file { position: relative !important; display: inline-flex !important; align-items: center !important; gap: 9px !important; height: 36px !important; min-width: 240px !important; max-width: 440px !important; flex: 1 1 280px !important; padding: 0 9px 0 11px !important; margin: 0 !important; border-radius: 6px !important; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))) !important; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 82%, var(--vscode-foreground, #fff) 2.5%) !important; box-shadow: none !important; cursor: pointer !important; outline: none !important; overflow: hidden !important; transition: background 110ms ease, border-color 110ms ease !important; }",
+    ".oc-turn-files .oc-chat-artifacts-list.is-single .oc-chat-artifact.oc-vsc-file { flex: 0 1 400px !important; }",
+    ".oc-turn-files .oc-chat-artifact.oc-vsc-file:hover, .oc-turn-files .oc-chat-artifact.oc-vsc-file:focus-visible { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 58%, transparent) !important; background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 78%, var(--vscode-editor-background, #18181b) 22%) !important; }",
+    ".oc-vsc-file-icon { flex: none; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground); transition: color 110ms ease; }",
+    ".oc-vsc-file:hover .oc-vsc-file-icon { color: var(--vscode-foreground); }",
+    ".oc-vsc-file-icon svg { width: 15px; height: 15px; display: block; stroke: currentColor; fill: none; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }",
+    ".oc-vsc-file-icon.is-audio-btn { width: 22px; height: 22px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--vscode-foreground) 16%, transparent); cursor: pointer; }",
+    ".oc-vsc-file-icon.is-audio-btn:hover { color: var(--vscode-focusBorder, #0078d4); border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 65%, transparent); background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 10%, transparent); }",
+    ".oc-vsc-file-texts { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }",
+    ".oc-vsc-file-name { font-size: 12.5px; font-weight: 500; color: var(--vscode-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }",
+    ".oc-vsc-file-spec { font-size: 11px; color: var(--vscode-descriptionForeground); opacity: 0.82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; flex: 1 1 auto; min-width: 0; }",
+    ".oc-vsc-file-actions { flex: none; display: inline-flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; transition: opacity 110ms ease; margin-left: auto; }",
+    ".oc-vsc-file:hover .oc-vsc-file-actions, .oc-vsc-file:focus-within .oc-vsc-file-actions { opacity: 1; pointer-events: auto; }",
+    ".oc-vsc-act-btn { width: 22px; height: 22px; border: none; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-size: 12.5px; transition: background 100ms ease, color 100ms ease; }",
+    ".oc-vsc-act-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.22)); color: var(--vscode-foreground); }",
+    ".oc-vsc-audio-progress { position: absolute; left: 0; bottom: 0; height: 2px; width: 0%; background: var(--vscode-focusBorder, #0078d4); pointer-events: none; transition: width 120ms linear; }",
+    /* ---- 3. Horizontal Row-by-Row Web Sources (Minimalist VS Code Border & Rows) ---- */
+    ".oc-chat-web-sources { margin: 2px 0; border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 84%, transparent); overflow: hidden; }",
+    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 30px; padding: 0 10px; cursor: pointer; user-select: none; transition: background 110ms ease; }",
+    ".oc-web-sources-bar:hover { background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
+    ".oc-web-sources-bar-left { display: flex; align-items: center; gap: 7px; min-width: 0; }",
     ".oc-web-favicon-stack { display: inline-flex; align-items: center; padding-left: 2px; }",
-    ".oc-web-favicon-chip { width: 17px; height: 17px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1.5px solid var(--vscode-editorWidget-background, #202024); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -4px; flex: none; box-shadow: 0 1px 3px rgba(0,0,0,0.22); font-size: 9px; font-weight: 700; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-favicon-chip { width: 16px; height: 16px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.3)); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -4px; flex: none; font-size: 9px; font-weight: 600; color: var(--vscode-descriptionForeground); }",
     ".oc-web-favicon-chip:first-child { margin-left: 0; }",
-    ".oc-web-favicon-chip img { width: 12px; height: 12px; border-radius: 2px; object-fit: contain; display: block; }",
-    ".oc-web-sources-label { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); }",
-    ".oc-web-sources-count { font-size: 11px; padding: 0.5px 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.2)) 55%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
-    ".oc-web-sources-chevron { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.8; }",
-    ".oc-web-sources-list { display: flex; flex-direction: column; gap: 3px; padding: 4px 10px 8px; border-top: 1px solid rgba(128,128,128,0.1); background: color-mix(in srgb, var(--vscode-editor-background, #151519) 62%, transparent); }",
-    ".oc-web-source-row { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 6px; text-decoration: none !important; color: inherit !important; background: rgba(128,128,128,0.035); border: 1px solid rgba(128,128,128,0.06); transition: background 110ms ease, border-color 110ms ease; cursor: pointer; min-width: 0; }",
-    ".oc-web-source-row:hover { background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.14)) 85%, transparent); border-color: color-mix(in srgb, var(--vscode-focusBorder, #3b82f6) 50%, transparent); }",
-    ".oc-web-source-icon { width: 16px; height: 16px; border-radius: 3.5px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; background: rgba(128,128,128,0.12); font-size: 9.5px; font-weight: 700; color: var(--vscode-descriptionForeground); }",
-    ".oc-web-source-icon img { width: 14px; height: 14px; border-radius: 2.5px; object-fit: contain; display: block; }",
-    ".oc-web-source-texts { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }",
-    ".oc-web-source-title { font-size: 12px; font-weight: 500; line-height: 1.32; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-web-source-sub { font-size: 11px; line-height: 1.3; color: var(--vscode-descriptionForeground); opacity: 0.88; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-web-source-idx { flex: none; font-size: 10.5px; color: var(--vscode-descriptionForeground); opacity: 0.6; font-variant-numeric: tabular-nums; padding-left: 4px; }",
-    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 20px); margin: 0 10px 8px; padding: 4px 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 75%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",
-    ".oc-web-sources-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 70%, transparent); }",
-    /* ---- Related Files Bar & Pills (preserved from 8c81) ---- */
-    ".oc-chat-related { border-radius: 8px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e22)) 62%, transparent); overflow: hidden; }",
-    ".oc-related-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 10px; cursor: pointer; user-select: none; }",
-    ".oc-related-bar:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
-    ".oc-related-bar-left { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--vscode-descriptionForeground); font-size: 12.5px; }",
+    ".oc-web-favicon-chip img { width: 11.5px; height: 11.5px; border-radius: 2px; object-fit: contain; display: block; }",
+    ".oc-web-sources-label { font-size: 12px; font-weight: 500; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-sources-count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.2)) 45%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
+    ".oc-web-sources-chevron { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.75; }",
+    ".oc-web-sources-list { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px 7px; border-top: 1px solid rgba(128,128,128,0.1); }",
+    ".oc-web-source-row { display: flex; align-items: center; gap: 8px; padding: 4.5px 7px; border-radius: 5px; text-decoration: none !important; color: inherit !important; background: transparent; transition: background 100ms ease; cursor: pointer; min-width: 0; }",
+    ".oc-web-source-row:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+    ".oc-web-source-icon { width: 15px; height: 15px; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; font-size: 9px; font-weight: 600; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-source-icon img { width: 13.5px; height: 13.5px; border-radius: 2px; object-fit: contain; display: block; }",
+    ".oc-web-source-texts { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }",
+    ".oc-web-source-title { font-size: 12px; font-weight: 500; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; max-width: 56%; }",
+    ".oc-web-source-sub { font-size: 11px; color: var(--vscode-descriptionForeground); opacity: 0.82; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }",
+    ".oc-web-source-idx { flex: none; font-size: 10.5px; color: var(--vscode-descriptionForeground); opacity: 0.55; font-variant-numeric: tabular-nums; }",
+    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 16px); margin: 0 8px 6px; padding: 3px 8px; border-radius: 5px; border: 1px dashed rgba(128,128,128,0.25); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",
+    ".oc-web-sources-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
+    /* ---- 4. Related Files Bar & Pills ---- */
+    ".oc-chat-related { border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 75%, transparent); overflow: hidden; }",
+    ".oc-related-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; padding: 0 10px; cursor: pointer; user-select: none; }",
+    ".oc-related-bar:hover { background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
+    ".oc-related-bar-left { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--vscode-descriptionForeground); font-size: 12px; }",
     ".oc-related-bar-icon.codicon { font-size: 13px !important; opacity: 0.85; }",
-    ".oc-related-count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.22)) 50%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
-    ".oc-related-pills { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 10px 9px; }",
-    ".oc-related-pill { display: inline-flex; align-items: center; gap: 5px; max-width: 280px; height: 25px; padding: 0 8px 0 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.25)) 75%, transparent); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 72%, transparent); cursor: pointer; outline: none; transition: border-color 120ms ease, background 120ms ease; }",
-    ".oc-related-pill:hover, .oc-related-pill:focus-visible { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 65%, transparent); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.14)) 82%, transparent); }",
+    ".oc-related-count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.2)) 45%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
+    ".oc-related-pills { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 10px 8px; }",
+    ".oc-related-pill { display: inline-flex; align-items: center; gap: 5px; max-width: 280px; height: 24px; padding: 0 7px 0 5px; border-radius: 5px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.22)); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 80%, transparent); cursor: pointer; outline: none; transition: border-color 110ms ease, background 110ms ease; }",
+    ".oc-related-pill:hover, .oc-related-pill:focus-visible { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 55%, transparent); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
     ".oc-related-pill-label { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; font-size: 12px; }",
-    ".oc-related-pill-dir { flex: none; font-size: 10.5px; color: var(--vscode-descriptionForeground); opacity: 0.72; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".oc-related-more { display: inline-flex; align-items: center; height: 25px; padding: 0 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 75%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",
-    ".oc-related-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+    ".oc-related-pill-dir { flex: none; font-size: 10.5px; color: var(--vscode-descriptionForeground); opacity: 0.7; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-related-more { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 5px; border: 1px dashed rgba(128,128,128,0.26); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11px; cursor: pointer; }",
+    ".oc-related-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
     ".interactive-session .opencode-chat-activity.kind-artifacts:not(.state-error) { display: none; }"
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(st);
@@ -1096,6 +1065,53 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       }));
     }
   }
+  _createMinimalVectorGlyph(doc, kind, playing = false) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = doc.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    const el = (tag, attrs) => {
+      const n = doc.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      svg.appendChild(n);
+      return n;
+    };
+    if (kind === "code") {
+      el("polyline", { points: "5.2 4.5 2 8 5.2 11.5" });
+      el("polyline", { points: "10.8 4.5 14 8 10.8 11.5" });
+      el("line", { x1: "9.1", y1: "3.2", x2: "6.9", y2: "12.8" });
+    } else if (kind === "table") {
+      el("rect", { x: "2", y: "2.5", width: "12", height: "11", rx: "1.5" });
+      el("line", { x1: "2", y1: "6.2", x2: "14", y2: "6.2" });
+      el("line", { x1: "2", y1: "9.8", x2: "14", y2: "9.8" });
+      el("line", { x1: "6.3", y1: "2.5", x2: "6.3", y2: "13.5" });
+    } else if (kind === "zip") {
+      el("rect", { x: "2.5", y: "2.2", width: "11", height: "11.6", rx: "1.5" });
+      el("line", { x1: "8", y1: "2.5", x2: "8", y2: "8.8", "stroke-dasharray": "1.4 1.4" });
+      el("rect", { x: "6.6", y: "9.2", width: "2.8", height: "2.3", rx: "0.5" });
+    } else if (kind === "web") {
+      el("rect", { x: "2", y: "2.5", width: "12", height: "11", rx: "1.5" });
+      el("line", { x1: "2", y1: "5.8", x2: "14", y2: "5.8" });
+      el("line", { x1: "4.2", y1: "4.15", x2: "4.25", y2: "4.15" });
+      el("line", { x1: "6.2", y1: "4.15", x2: "6.25", y2: "4.15" });
+    } else if (kind === "av") {
+      if (playing) {
+        el("line", { x1: "6", y1: "4.5", x2: "6", y2: "11.5" });
+        el("line", { x1: "10", y1: "4.5", x2: "10", y2: "11.5" });
+      } else {
+        el("polygon", { points: "5.6 4.2 12 8 5.6 11.8" });
+      }
+    } else if (kind === "doc") {
+      el("path", { d: "M3.5 2h6.2L13 5.3V13a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z" });
+      el("polyline", { points: "9.5 2 9.5 5.5 13 5.5" });
+      el("line", { x1: "5.2", y1: "8.3", x2: "10.8", y2: "8.3" });
+      el("line", { x1: "5.2", y1: "10.9", x2: "9.0", y2: "10.9" });
+    } else {
+      el("path", { d: "M3.5 2h6.2L13 5.3V13a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z" });
+      el("polyline", { points: "9.5 2 9.5 5.5 13 5.5" });
+    }
+    return svg;
+  }
   _bindCardOpenHandlers(el, openPreviewWithPlaylist, openInEditorOrOs) {
     this._register(addDisposableListener(el, "click", (ev) => {
       if (ocFpIsPlainOpen(ev)) { EventHelper.stop(ev, true); openPreviewWithPlaylist(); return; }
@@ -1119,7 +1135,6 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const isAudio = OC_ART_AUDIO_EXT.has(ext);
     const isVideo = OC_ART_VIDEO_EXT.has(ext);
     const isZip = ext === "zip" || ext === "vsix" || ext === "jar";
-    const isDoc = ext === "md" || ext === "markdown" || ext === "mdx";
     const isText = OC_ARTIFACT_TEXT_EXT.has(ext);
     const badgeKind = ocArtBadgeKind(ext);
     const sizeLabel = ocFormatArtifactSize(item.size);
@@ -1216,32 +1231,29 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       return;
     }
 
-    // ---- 2. Modern Structured / Compact Cards for Code, Table, Doc, Audio, Zip, PDF & Generic Files ----
-    const card = list2.appendChild($("div.oc-chat-artifact.oc-rich-card"));
-    card.style.setProperty("--oc-artifact-index", String(index2));
-    card.tabIndex = 0;
-    card.setAttribute("role", "button");
-    card.setAttribute("aria-label", item.title || item.name);
+    // ---- 2. Pure VS Code Minimalist Vector File Bar (All non-media deliverable files) ----
+    const row = list2.appendChild($("div.oc-chat-artifact.oc-vsc-file"));
+    row.style.setProperty("--oc-artifact-index", String(index2));
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    row.setAttribute("aria-label", item.title || item.name);
 
-    const head = card.appendChild($(".oc-rich-card-head"));
-    const badge = head.appendChild($("span.oc-rich-ext-badge.kind-" + badgeKind));
-    badge.textContent = (ext || "file").slice(0, 5);
+    const iconSlot = row.appendChild($("span.oc-vsc-file-icon"));
+    iconSlot.appendChild(this._createMinimalVectorGlyph(doc, badgeKind, false));
 
-    const titles = head.appendChild($(".oc-rich-titles"));
-    const mainTitle = titles.appendChild($("span.oc-rich-title-main"));
-    mainTitle.textContent = item.title || item.name;
-    const subTitle = titles.appendChild($("span.oc-rich-title-sub"));
-    subTitle.textContent = sizeLabel;
-    const updateMeta = (extra) => {
-      const parts = [];
-      if (extra) parts.push(extra);
-      if (sizeLabel) parts.push(sizeLabel);
-      subTitle.textContent = parts.join(" · ");
+    const texts = row.appendChild($(".oc-vsc-file-texts"));
+    const nameSpan = texts.appendChild($("span.oc-vsc-file-name"));
+    nameSpan.textContent = item.title || item.name;
+    const specSpan = texts.appendChild($("span.oc-vsc-file-spec"));
+    const extUpper = (OC_ART_LANG_NAMES[ext] || ext || "FILE").toUpperCase();
+    const setSpec = (detail) => {
+      specSpan.textContent = [extUpper, detail, sizeLabel].filter(Boolean).join(" · ");
     };
+    setSpec("");
 
-    const actions = head.appendChild($(".oc-rich-actions"));
+    const actions = row.appendChild($(".oc-vsc-file-actions"));
     const mkAct = (codicon, tip, fn) => {
-      const b = actions.appendChild($("button.oc-rich-act-btn"));
+      const b = actions.appendChild($("button.oc-vsc-act-btn"));
       b.type = "button";
       b.classList.add(...ThemeIcon.asClassNameArray(codicon));
       b.setAttribute("aria-label", tip);
@@ -1249,154 +1261,72 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       this._register(addDisposableListener(b, "click", (e) => { EventHelper.stop(e, true); fn(); }));
       return b;
     };
+    if (ocCanPreviewFile(item.uri)) {
+      mkAct(Codicon.eye, "快速预览", () => openPreviewWithPlaylist());
+    }
     mkAct(Codicon.copy, "复制文件路径", () => { void navigator.clipboard?.writeText(item.uri.fsPath); });
     mkAct(Codicon.folderOpened, "在资源管理器中显示", () => { void this.commandService.executeCommand("revealFileInOS", item.uri); });
     mkAct(Codicon.goToFile, "在编辑器中打开", () => openInEditorOrOs());
-    this._register(this.hoverService.setupDelayedHover(titles, () => ({ content: `${item.title || item.name}\n${item.uri.fsPath}` })));
+    this._register(this.hoverService.setupDelayedHover(texts, () => ({
+      content: [item.title && item.title !== item.name ? `${item.title} (${item.name})` : item.name, specSpan.textContent, item.uri.fsPath].filter(Boolean).join("\n")
+    })));
 
-    let hasBody = false;
-
-    if (isTable && item.size <= 5 * 1024 * 1024) {
-      hasBody = true;
-      const wrap = card.appendChild($(".oc-rich-table-wrap"));
-      this.fileService.readFile(item.uri, { length: 64 * 1024 }).then((data) => {
-        if (this._store.isDisposed) return;
-        const txt = data.value.toString();
-        const { rows, totalRows } = ocFpParseCsv(txt, ext === "tsv" ? "\t" : ",", 7);
-        if (!rows.length) { wrap.remove(); return; }
-        const totalCols = Math.max(...rows.map((r) => r.length));
-        const cols = Math.min(5, totalCols);
-        updateMeta(`${totalRows} 行 × ${totalCols} 列`);
-        const tbl = doc.createElement("table");
-        tbl.className = "oc-rich-mini-table";
-        const thead = doc.createElement("thead");
-        const htr = doc.createElement("tr");
-        for (let c = 0; c < cols; c++) {
-          const th = doc.createElement("th");
-          th.textContent = rows[0][c] || `列${c + 1}`;
-          htr.appendChild(th);
-        }
-        thead.appendChild(htr);
-        const tbody = doc.createElement("tbody");
-        rows.slice(1, 6).forEach((r) => {
-          const tr = doc.createElement("tr");
-          for (let c = 0; c < cols; c++) {
-            const td = doc.createElement("td");
-            td.textContent = r[c] ?? "";
-            tr.appendChild(td);
-          }
-          tbody.appendChild(tr);
-        });
-        tbl.append(thead, tbody);
-        wrap.appendChild(tbl);
-        if (totalRows > 5) wrap.appendChild($(".oc-rich-fade"));
-      }, () => wrap.remove());
-    } else if (isDoc && item.size <= 2 * 1024 * 1024) {
-      hasBody = true;
-      const box = card.appendChild($(".oc-rich-doc-excerpt"));
-      this.fileService.readFile(item.uri, { length: 24 * 1024 }).then((data) => {
-        if (this._store.isDisposed) return;
-        const raw = data.value.toString();
-        const allLines = raw.split(/\r?\n/);
-        updateMeta(`${allLines.length} 行`);
-        const clean = allLines.map((l) => l.trim()).filter((l) => l && !l.startsWith("```") && !/^[-=]{3,}$/.test(l));
-        let startIdx = 0;
-        if (clean[0]?.startsWith("#")) {
-          const h = box.appendChild($(".oc-rich-doc-h"));
-          h.textContent = clean[0].replace(/^#+\s*/, "");
-          startIdx = 1;
-        }
-        clean.slice(startIdx, startIdx + 4).forEach((ln) => {
-          const d = box.appendChild($(".oc-rich-doc-line"));
-          d.textContent = ln.replace(/^[-*+]\s+/, "• ").replace(/\*\*([^*]+)\*\*/g, "$1");
-        });
-        if (clean.length > startIdx + 4) box.appendChild($(".oc-rich-fade"));
-      }, () => box.remove());
-    } else if (isAudio && item.size <= 50 * 1024 * 1024) {
-      hasBody = true;
-      const bar = card.appendChild($(".oc-rich-audio-bar"));
-      const playBtn = bar.appendChild($("button.oc-rich-play-btn"));
-      playBtn.type = "button";
-      playBtn.textContent = "▶";
-      const wave = bar.appendChild($(".oc-rich-wave"));
-      const bars = [];
-      for (let i = 0; i < 28; i++) {
-        const b = wave.appendChild($(".oc-rich-wave-bar"));
-        const h = 24 + ((i * 37 + item.name.length * 13) % 68);
-        b.style.height = Math.round(h * 0.22) + "px";
-        bars.push(b);
-      }
-      const timeEl = bar.appendChild($("span.oc-rich-audio-time"));
-      timeEl.textContent = "点击试听";
+    // Enrich subtle vector metadata asynchronously (line count / dimensions / archive count / inline audio play)
+    if (isAudio && item.size <= 50 * 1024 * 1024) {
+      iconSlot.classList.add("is-audio-btn");
+      iconSlot.title = "点击试听 / 暂停";
+      const progLine = row.appendChild($(".oc-vsc-audio-progress"));
       let audioObj = null;
       const fmtSec = (s) => {
-        if (!Number.isFinite(s) || s < 0) return "00:00";
+        if (!Number.isFinite(s) || s < 0) return "";
         const m = Math.floor(s / 60), r = Math.floor(s % 60);
         return (m < 10 ? "0" + m : m) + ":" + (r < 10 ? "0" + r : r);
       };
-      this._register(addDisposableListener(playBtn, "click", async (e) => {
+      const setPlayGlyph = (playing) => {
+        clearNode(iconSlot);
+        iconSlot.appendChild(this._createMinimalVectorGlyph(doc, "av", playing));
+      };
+      this._register(addDisposableListener(iconSlot, "click", async (e) => {
         EventHelper.stop(e, true);
         try {
           if (!audioObj) {
-            const mediaUri = FileAccess.asBrowserUri(item.uri).toString(true);
-            audioObj = new Audio(mediaUri);
+            audioObj = new Audio(FileAccess.asBrowserUri(item.uri).toString(true));
             this._activeAudios.push(audioObj);
             audioObj.ontimeupdate = () => {
-              const ratio = audioObj.duration ? audioObj.currentTime / audioObj.duration : 0;
-              bars.forEach((b, bi) => b.classList.toggle("played", bi / bars.length <= ratio));
-              timeEl.textContent = `${fmtSec(audioObj.currentTime)} / ${fmtSec(audioObj.duration)}`;
+              const ratio = audioObj.duration ? (audioObj.currentTime / audioObj.duration) * 100 : 0;
+              progLine.style.width = `${Math.min(100, Math.max(0, ratio))}%`;
+              const cur = fmtSec(audioObj.currentTime), tot = fmtSec(audioObj.duration);
+              if (tot) setSpec(`${cur} / ${tot}`);
             };
-            audioObj.onended = () => { playBtn.textContent = "▶"; };
+            audioObj.onended = () => { setPlayGlyph(false); progLine.style.width = "0%"; };
           }
-          if (audioObj.paused) { await audioObj.play(); playBtn.textContent = "⏸"; }
-          else { audioObj.pause(); playBtn.textContent = "▶"; }
+          if (audioObj.paused) { await audioObj.play(); setPlayGlyph(true); }
+          else { audioObj.pause(); setPlayGlyph(false); }
         } catch {
           openPreviewWithPlaylist();
         }
       }));
-    } else if (isZip && item.size <= 30 * 1024 * 1024) {
-      hasBody = true;
-      const zbox = card.appendChild($(".oc-rich-zip-list"));
+    } else if (isTable && item.size > 0 && item.size <= 5 * 1024 * 1024) {
+      this.fileService.readFile(item.uri, { length: 48 * 1024 }).then((data) => {
+        if (this._store.isDisposed) return;
+        const { rows, totalRows } = ocFpParseCsv(data.value.toString(), ext === "tsv" ? "\t" : ",", 5);
+        if (rows.length) setSpec(`${totalRows}×${Math.max(...rows.map((r) => r.length))}`);
+      }, () => {});
+    } else if (isZip && item.size > 0 && item.size <= 30 * 1024 * 1024) {
       this.fileService.readFile(item.uri, { length: Math.min(item.size, 4 * 1024 * 1024) }).then((data) => {
         if (this._store.isDisposed) return;
         const parsed = ocFpParseZipEntries(data.value.buffer);
-        if (!parsed || !parsed.entries.length) { zbox.remove(); card.classList.add("no-body", "is-compact-pill"); return; }
-        updateMeta(`${parsed.totalEntries} 项`);
-        parsed.entries.slice(0, 4).forEach((en) => {
-          const r = zbox.appendChild($(".oc-rich-zip-row"));
-          r.appendChild($("span.oc-rich-zip-name")).textContent = (en.isDir ? "📁 " : "📄 ") + en.name;
-          if (!en.isDir) r.appendChild($("span.oc-rich-zip-sz")).textContent = ocFormatArtifactSize(en.uncompSize);
-        });
-      }, () => { zbox.remove(); card.classList.add("no-body", "is-compact-pill"); });
+        if (parsed?.totalEntries) setSpec(`${parsed.totalEntries} 项`);
+      }, () => {});
     } else if ((isText || isHtml) && item.size > 0 && item.size <= 2 * 1024 * 1024) {
-      hasBody = true;
-      const cbox = card.appendChild($(".oc-rich-code-box"));
-      this.fileService.readFile(item.uri, { length: 16 * 1024 }).then((data) => {
+      this.fileService.readFile(item.uri, { length: 32 * 1024 }).then((data) => {
         if (this._store.isDisposed) return;
-        const txt = data.value.toString();
-        const allLines = txt.split(/\r?\n/);
-        const lang = OC_ART_LANG_NAMES[ext] || ext.toUpperCase() || "TEXT";
-        if (isHtml) {
-          const titleM = txt.match(/<title[^>]*>([^<]{1,80})<\/title>/i);
-          updateMeta(titleM?.[1]?.trim() ? `HTML · ${titleM[1].trim()}` : `HTML · ${allLines.length} 行`);
-        } else {
-          updateMeta(`${lang} · ${allLines.length} 行`);
-        }
-        const slice = allLines.slice(0, 7);
-        const gutter = cbox.appendChild($(".oc-rich-code-gutter"));
-        gutter.textContent = slice.map((_, i) => String(i + 1)).join("\n");
-        const pre = cbox.appendChild($("pre.oc-rich-code-pre"));
-        ocFpAppendHighlightedCode(doc, pre, slice.join("\n"));
-        if (allLines.length > 7) cbox.appendChild($(".oc-rich-fade"));
-      }, () => cbox.remove());
+        const lines = data.value.toString().split(/\r?\n/).length;
+        setSpec(`${lines} 行`);
+      }, () => {});
     }
 
-    if (!hasBody) {
-      card.classList.add("no-body", "is-compact-pill");
-      if (ext === "pdf") updateMeta("PDF 文档 · 点击预览");
-    }
-
-    this._bindCardOpenHandlers(card, openPreviewWithPlaylist, openInEditorOrOs);
+    this._bindCardOpenHandlers(row, openPreviewWithPlaylist, openInEditorOrOs);
   }
   // ---- 改动（Cursor 式 N Files Changed）----
   _editingDiffs() {
