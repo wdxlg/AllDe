@@ -895,23 +895,23 @@ export class CanvasConsole {
       const byTask = allClaimed.find((d) => {
         const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase());
         const chatTid = String(live?.getChatTaskId?.() || "").toLowerCase();
-        return (chatTid && chatTid === taskRef) || (this.ids.get(d.to)?.taskIds || []).includes(taskRef);
+        return (chatTid && chatTid === taskRef) || (this.ids.get(d.to)?.taskIds || []).includes(taskRef) || (Array.isArray(d._boundTaskIds) && d._boundTaskIds.includes(taskRef));
       });
       if (byTask) return byTask;
     }
     const ovRef = String(ref?.overview_session_id || args?.overview_session_id || "").trim();
     if (ovRef) {
       const ovOwnerKey = this.bySession.get(ovRef);
-      if (ovOwnerKey) {
-        const byOv = allClaimed.find((d) => d.to === ovOwnerKey);
-        if (byOv) return byOv;
-      }
+      const byOv = allClaimed.find((d) => d._overviewSessionId === ovRef || (ovOwnerKey && d.to === ovOwnerKey));
+      if (byOv) return byOv;
     }
-    if (!String(key || "").startsWith("ai:")) {
+    const callerIdn = key ? this.ids.get(key) : null;
+    const isOtherSubagentOrDuty = Boolean(callerIdn?.subagent || (callerIdn?.duty && !callerIdn.duty.off && !allClaimed.some((d) => d.to === key)));
+    if (!isOtherSubagentOrDuty) {
       const cl = str(rawLabel, 40);
       const byClient = cl ? allClaimed.filter((d) => this.ids.get(d.to)?.client === cl) : [];
       if (byClient.length === 1) return byClient[0];
-      if (allClaimed.length === 1) return allClaimed[0];
+      if (allClaimed.length === 1 && (!String(key || "").startsWith("ai:") || ovRef || taskRef)) return allClaimed[0];
     }
     return null;
   }
@@ -1041,6 +1041,17 @@ export class CanvasConsole {
         if (d) {
           const c = this.dutyClaims.get(d.id);
           if (c) c.progressAt = at;
+          if (entry.task) {
+            if (!Array.isArray(d._boundTaskIds)) d._boundTaskIds = [];
+            if (!d._boundTaskIds.includes(entry.task)) d._boundTaskIds.push(entry.task);
+            const di = this.ids.get(d.to);
+            if (di) di.taskIds = [...new Set([...(di.taskIds || []), entry.task])].slice(-20);
+          }
+          const ovArg = String(ref?.overview_session_id || args?.overview_session_id || "").trim();
+          if (ovArg && !d._overviewSessionId) d._overviewSessionId = ovArg;
+          if (t === "set_todos" || t === "update_plan") {
+            entry._dutyDirectClaim = d;
+          }
           const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
           if (live) {
             d.liveChat = live;
@@ -1110,6 +1121,18 @@ export class CanvasConsole {
     entry.status = failed ? "error" : "ok";
     let outStr = "";
     try { outStr = failed ? (error ? (error.message || String(error)) : resultText(result)) : resultText(result); const io = this.io.get(id); if (io) io.output = outStr.length > 6000 ? outStr.slice(0, 6000) + "…" : outStr; } catch {}
+    if (entry._dutyDirectClaim && !failed) {
+      try {
+        const scTask = String(result?.structuredContent?.task_id || result?.structuredContent?.id || "").trim().toLowerCase();
+        if (scTask) {
+          const dc = entry._dutyDirectClaim;
+          if (!Array.isArray(dc._boundTaskIds)) dc._boundTaskIds = [];
+          if (!dc._boundTaskIds.includes(scTask)) dc._boundTaskIds.push(scTask);
+          const di = this.ids.get(dc.to);
+          if (di) di.taskIds = [...new Set([...(di.taskIds || []), scTask])].slice(-20);
+        }
+      } catch {}
+    }
     if (entry._dutyLiveChat) {
       const live = entry._dutyLiveChat;
       const bgMap = this._bgDutyCmds || (this._bgDutyCmds = new Map());

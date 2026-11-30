@@ -9,26 +9,41 @@ import { boundedTechnicalText } from "./module-0179.mjs";
 init_define_OPENCODE_BUILD_INFO();
 
 var vscode18 = __toESM(require("vscode"));
+var import_node_path_tp = __toESM(require("node:path"));
+var import_node_fs_tp = __toESM(require("node:fs"));
 
 var MAX_PREVIEW_ITEMS = 12;
 
 function presentationKind(toolName) {
   if (typeof toolName === "string" && toolName.startsWith("host:")) {
     const bare = toolName.slice(5).toLowerCase();
+    if (bare === "present_file" || bare === "present_files") return "artifacts";
     if (bare === "bash" || bare === "sh" || bare === "terminal" || bare === "run_command") return "terminal";
+    if (bare.includes("write") || bare.includes("edit") || bare.includes("patch") || bare.includes("replace") || bare === "create_file") return "edit";
+    if (bare === "glob" || bare === "ls" || bare === "list_dir" || bare === "list_directory" || bare.includes("read") || bare.includes("view") || bare === "cat") return "files";
     if (bare.includes("search") || bare.includes("grep") || bare.includes("find") || bare === "fetch_page" || bare === "webfetch" || bare === "web_fetch") return "search";
-    if (bare.includes("write") || bare.includes("edit") || bare.includes("patch")) return "edit";
-    if (bare.includes("read") || bare.includes("file")) return "files";
+    if (bare.includes("file")) return "files";
     return "generic";
   }
   switch (toolName) {
     case "find_files":
     case "read_files":
+    case "read_file":
+    case "view_file":
+    case "glob":
     case "list_directory":
       return "files";
     case "search_files":
+    case "grep":
       return "search";
     case "apply_patch":
+    case "write_file":
+    case "edit_file":
+    case "create_file":
+    case "multi_edit":
+    case "replace_in_file":
+    case "str_replace_based_edit_tool":
+    case "workspace_changes":
       return "edit";
     case "run_command":
     case "get_command_output":
@@ -77,9 +92,36 @@ function blockBetween2(text2, begin, end) {
 }
 
 function relativeResource(root, relativePath, line, column) {
-  if (!root || !relativePath || relativePath.startsWith("(") || relativePath.startsWith("\u2026")) return void 0;
-  const clean = relativePath.replace(/\\/g, "/").replace(/^\.\//, "");
-  const uri = vscode18.Uri.joinPath(root, ...clean.split("/").filter(Boolean));
+  if (!relativePath || typeof relativePath !== "string") return void 0;
+  let raw = relativePath.trim();
+  if (!raw || raw.startsWith("(") || raw.startsWith("\u2026")) return void 0;
+  if (/^https?:\/\//i.test(raw)) return void 0;
+  if (/^file:\/\//i.test(raw)) {
+    try { raw = vscode18.Uri.parse(raw).fsPath || raw; } catch {}
+  }
+  let uri;
+  if (/^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith("\\\\") || (raw.startsWith("/") && !raw.startsWith("//"))) {
+    uri = vscode18.Uri.file(raw);
+  } else {
+    if (!root) return void 0;
+    const clean = raw.replace(/\\/g, "/").replace(/^\.\//, "");
+    let segs = clean.split("/").filter(Boolean);
+    if (!segs.length) return void 0;
+    if (root.scheme === "file" && segs.length > 1) {
+      try {
+        const rootFs = root.fsPath;
+        const rootBase = import_node_path_tp.default.basename(rootFs);
+        if (rootBase && segs[0].toLowerCase() === rootBase.toLowerCase()) {
+          const candidateDirect = import_node_path_tp.default.join(rootFs, ...segs);
+          const candidateStripped = import_node_path_tp.default.join(rootFs, ...segs.slice(1));
+          if (!import_node_fs_tp.default.existsSync(candidateDirect) && import_node_fs_tp.default.existsSync(candidateStripped)) {
+            segs = segs.slice(1);
+          }
+        }
+      } catch {}
+    }
+    uri = vscode18.Uri.joinPath(root, ...segs);
+  }
   if (!line) return uri;
   const start = new vscode18.Position(Math.max(0, line - 1), Math.max(0, (column ?? 1) - 1));
   return new vscode18.Location(uri, new vscode18.Range(start, start));
@@ -190,7 +232,7 @@ function applyPatchPresentation(text2, root, durationMs) {
   return {
     title: filesChanged === 1 ? "Updated 1 file" : `Updated ${filesChanged} files`,
     summary: `${additions} line${additions === 1 ? "" : "s"} added and ${deletions} removed.`,
-    items: withOverflowItem(items, filesChanged),
+    items: items.slice(0, 100),
     metrics: [
       { label: "Files", value: String(filesChanged) },
       { label: "Added", value: `+${additions}` },
@@ -772,13 +814,24 @@ function ocDescribeToolCall(toolName, input) {
   }
 }
 
-function presentFilesPresentation(text2, durationMs) {
+function presentFilesPresentation(text2, durationMs, root, args) {
   const items = [];
-  for (const block of text2.split("--- FILE ---").slice(1)) {
+  for (const block of String(text2 || "").split("--- FILE ---").slice(1)) {
     const head = block.split("--- FAILED ---")[0];
     const filePath = parseJsonString(field2(head, "path"));
     if (!filePath) continue;
-    items.push({ label: filePath, description: parseJsonString(field2(head, "title")) ?? "", resource: vscode18.Uri.file(filePath) });
+    const resUri = relativeResource(root, filePath) ?? vscode18.Uri.file(filePath);
+    items.push({ label: filePath, description: parseJsonString(field2(head, "title")) ?? "", resource: resUri });
+  }
+  if (!items.length && args && typeof args === "object") {
+    const candidates = Array.isArray(args.files) ? args.files : (typeof args.path === "string" ? [args.path] : []);
+    for (const c of candidates) {
+      const fp = typeof c === "string" ? c.trim() : (c && typeof c.path === "string" ? c.path.trim() : "");
+      if (!fp) continue;
+      const title = c && typeof c === "object" && typeof c.title === "string" ? c.title : "";
+      const resUri = relativeResource(root, fp);
+      if (resUri) items.push({ label: fp, description: title, resource: resUri });
+    }
   }
   return {
     title: items.length === 1 ? "Presented 1 file" : `Presented ${items.length} files`,
@@ -927,6 +980,108 @@ function webSearchPresentation(toolName, text2, args, durationMs, isComplete) {
   };
 }
 
+function genericEditOrFilePresentation(toolName, args, text2, root, durationMs, isComplete) {
+  const kind = presentationKind(toolName);
+  const a = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+  if (toolName === "workspace_changes" && Array.isArray(a.__items) && a.__items.length) {
+    let totalAdd = 0;
+    let totalRem = 0;
+    const items = [];
+    for (const it of a.__items) {
+      if (!it || typeof it !== "object") continue;
+      const p = String(it.path || it.absolutePath || "").trim();
+      if (!p) continue;
+      const add = Number.isFinite(Number(it.added)) ? Number(it.added) : 0;
+      const rem = Number.isFinite(Number(it.removed)) ? Number(it.removed) : 0;
+      totalAdd += add;
+      totalRem += rem;
+      const res = typeof it.absolutePath === "string" && it.absolutePath ? vscode18.Uri.file(it.absolutePath) : relativeResource(root, p);
+      items.push({ label: p, description: String(it.action || "updated"), resource: res, added: add, removed: rem });
+    }
+    if (!items.length) return void 0;
+    return {
+      title: items.length === 1 ? `已更新 ${ocDescShort(items[0].label) || "1 个文件"}` : `已更新 ${items.length} 个工作区文件`,
+      summary: `检测到本轮新增 ${totalAdd} 行、删除 ${totalRem} 行。`,
+      items: items.slice(0, 100),
+      metrics: [
+        { label: "Files", value: String(items.length) },
+        { label: "Added", value: `+${totalAdd}` },
+        { label: "Removed", value: `\u2212${totalRem}` },
+        ...durationMetric(durationMs)
+      ]
+    };
+  }
+  if (kind === "edit") {
+    if (typeof a.patch === "string" && a.patch.trim()) {
+      const livePatch = parseCodexPatchPreview(a.patch);
+      if (livePatch.paths.length) {
+        const items = livePatch.paths.map((p) => {
+          const fEntry = livePatch.diffPreview.find((f) => f.path === p);
+          let fAdd = 0, fRem = 0;
+          for (const h of fEntry?.hunks || []) {
+            for (const ln of h.lines || []) {
+              if (ln.kind === "add") fAdd += 1;
+              else if (ln.kind === "delete") fRem += 1;
+            }
+          }
+          const action = a.patch.includes(`*** Add File: ${p}`) ? "added" : a.patch.includes(`*** Delete File: ${p}`) ? "deleted" : "updated";
+          return { label: p, description: action, resource: relativeResource(root, p), added: fAdd, removed: fRem };
+        });
+        return {
+          title: isComplete ? (items.length === 1 ? `Updated ${ocDescShort(items[0].label) || "1 file"}` : `Updated ${items.length} files`) : (items.length === 1 ? `Updating ${ocDescShort(items[0].label) || "1 file"}` : `Updating ${items.length} files`),
+          summary: `${livePatch.added} lines added and ${livePatch.removed} removed.`,
+          items: items.slice(0, 100),
+          diffPreview: livePatch.diffPreview.length ? livePatch.diffPreview : void 0,
+          metrics: isComplete ? [{ label: "Files", value: String(items.length) }, { label: "Added", value: `+${livePatch.added}` }, { label: "Removed", value: `\u2212${livePatch.removed}` }, ...durationMetric(durationMs)] : void 0
+        };
+      }
+    }
+    const fp = String(a.path ?? a.file_path ?? a.filePath ?? a.target_file ?? a.file ?? "").trim();
+    if (!fp) return void 0;
+    const countLines = (s) => (typeof s === "string" && s.length ? s.split(/\r?\n/).length : 0);
+    let added = 0, removed = 0, action = "updated";
+    const lowerName = String(toolName || "").toLowerCase();
+    if (typeof a.content === "string" && (lowerName.includes("write") || lowerName.includes("create"))) {
+      added = countLines(a.content);
+      action = lowerName.includes("create") ? "added" : "updated";
+    } else if (Array.isArray(a.edits) && a.edits.length) {
+      for (const ed of a.edits) {
+        added += countLines(ed?.new_text ?? ed?.new_string ?? ed?.newText ?? "");
+        removed += countLines(ed?.old_text ?? ed?.old_string ?? ed?.oldText ?? "");
+      }
+    } else {
+      added = countLines(a.new_text ?? a.new_string ?? a.newText ?? a.replacement ?? "");
+      removed = countLines(a.old_text ?? a.old_string ?? a.oldText ?? "");
+    }
+    const res = relativeResource(root, fp);
+    return {
+      title: isComplete ? `Updated ${ocDescShort(fp) || "1 file"}` : `Updating ${ocDescShort(fp) || "1 file"}`,
+      summary: added || removed ? `+${added} / \u2212${removed} lines` : void 0,
+      items: [{ label: fp, description: action, resource: res, added, removed }],
+      metrics: isComplete ? [{ label: "Files", value: "1" }, { label: "Added", value: `+${added}` }, { label: "Removed", value: `\u2212${removed}` }, ...durationMetric(durationMs)] : void 0
+    };
+  }
+  if (kind === "files" && !["find_files", "read_files", "list_directory"].includes(toolName)) {
+    const rawFiles = Array.isArray(a.files) ? a.files : (typeof (a.path ?? a.file_path ?? a.filePath ?? a.file) === "string" ? [a.path ?? a.file_path ?? a.filePath ?? a.file] : []);
+    const items = [];
+    for (const rf of rawFiles) {
+      const fp = typeof rf === "string" ? rf.trim() : (rf && typeof rf.path === "string" ? rf.path.trim() : "");
+      if (!fp) continue;
+      const startLine = Number.isFinite(Number(rf?.start_line ?? a.offset ?? a.start_line)) ? Number(rf?.start_line ?? a.offset ?? a.start_line) : void 0;
+      const res = relativeResource(root, fp, startLine);
+      if (res) items.push({ label: fp, description: startLine ? `Line ${startLine}` : "Read", resource: res });
+    }
+    if (items.length) {
+      return {
+        title: isComplete ? (items.length === 1 ? `Read ${ocDescShort(items[0].label) || "1 file"}` : `Read ${items.length} files`) : `Reading ${items.length} file${items.length === 1 ? "" : "s"}`,
+        items: withOverflowItem(items, items.length),
+        metrics: isComplete ? durationMetric(durationMs) : void 0
+      };
+    }
+  }
+  return void 0;
+}
+
 function createToolPresentation(invocation, output2, options) {
   const rawOutput = options.isComplete ? boundedTechnicalText(output2 ?? "") : "";
   const streamingRaw = !options.isComplete && typeof options.streamingArgsText === "string" && options.streamingArgsText ? boundedTechnicalText(options.streamingArgsText) : "";
@@ -935,8 +1090,8 @@ function createToolPresentation(invocation, output2, options) {
     : invocation.args;
   const technicalInput = streamingRaw || boundedTechnicalText(cleanArgsForDisplay);
   const isWebTool = !options.isError && isWebSearchOrFetchTool(invocation.toolName, invocation.args);
-  const parsed = isWebTool ? webSearchPresentation(invocation.toolName, typeof output2 === "string" ? output2 : "", invocation.args, options.durationMs, Boolean(options.isComplete)) : options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : invocation.toolName === "present_files" && !options.isError ? presentFilesPresentation(output2, options.durationMs) : void 0 : void 0;
-  const baseRunning = parsed ?? runningPresentation(invocation.toolName, invocation.args, options.workspaceRoot);
+  const parsed = isWebTool ? webSearchPresentation(invocation.toolName, typeof output2 === "string" ? output2 : "", invocation.args, options.durationMs, Boolean(options.isComplete)) : options.isComplete && typeof output2 === "string" ? invocation.toolName === "find_files" ? findFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "search_files" ? searchFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "read_files" ? readFilesPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "apply_patch" && !options.isError ? applyPatchPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "list_directory" ? listDirectoryPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : invocation.toolName === "get_diagnostics" ? diagnosticsPresentation(output2, options.workspaceRoot, options.durationMs) : invocation.toolName === "lsp" ? lspPresentation(output2, options.workspaceRoot, options.durationMs, invocation.args) : ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, options.durationMs, invocation.args, invocation.toolName) : invocation.toolName === "wait" ? waitPresentation(output2, options.durationMs) : (invocation.toolName === "present_files" || invocation.toolName === "host:present_file" || invocation.toolName === "host:present_files") && !options.isError ? presentFilesPresentation(output2, options.durationMs, options.workspaceRoot, invocation.args) : !options.isError ? genericEditOrFilePresentation(invocation.toolName, invocation.args, output2, options.workspaceRoot, options.durationMs, true) : void 0 : void 0;
+  const baseRunning = parsed ?? genericEditOrFilePresentation(invocation.toolName, invocation.args, "", options.workspaceRoot, options.durationMs, false) ?? runningPresentation(invocation.toolName, invocation.args, options.workspaceRoot);
   const liveTerminal = !options.isComplete && typeof output2 === "string" && output2 && ["run_command", "get_command_output", "send_command_input"].includes(invocation.toolName) ? terminalPresentation(output2, void 0, invocation.args, invocation.toolName) : void 0;
   const presentation = liveTerminal ? {
     ...baseRunning,

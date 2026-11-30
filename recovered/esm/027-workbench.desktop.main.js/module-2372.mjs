@@ -97,7 +97,7 @@ import { ChatQuestionCarouselPart } from "./module-2147.mjs";
 import { AccessibilitySignal, IAccessibilitySignalService } from "./module-0445.mjs";
 import { ChatPlanReviewData } from "./module-1191.mjs";
 import { ChatPlanReviewPart } from "./module-2145.mjs";
-import { ChatCheckpointFileChangesSummaryContentPart, ChatOcArtifactsContentPart, ocCollectTurnEdits, ocCollectTurnArtifacts, ocCollectTurnWebSources } from "./module-2259.mjs";
+import { ChatCheckpointFileChangesSummaryContentPart, ChatOcArtifactsContentPart, ocCollectTurnEdits, ocCollectTurnArtifacts, ocCollectTurnRelatedFiles, ocCollectTurnWebSources } from "./module-2259.mjs";
 import { ChatTurnPillsContentPart } from "./module-2266.mjs";
 import { ChatAttachmentsContentPart } from "./module-2034.mjs";
 import { ChatTextEditContentPart } from "./module-2321.mjs";
@@ -2653,10 +2653,11 @@ var ChatListItemRenderer = class extends Disposable {
     const edits = ocCollectTurnEdits(element);
     const artifacts = ocCollectTurnArtifacts(element);
     const webSources = ocCollectTurnWebSources(element);
-    if (!edits.length && !artifacts.length && !webSources.length) {
+    const related = ocCollectTurnRelatedFiles(element);
+    if (!edits.length && !artifacts.length && !webSources.length && !related.uris.length && !related.candidates.length) {
       return void 0;
     }
-    return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, artifacts, webSources };
+    return { kind: "ocArtifacts", requestId: element.requestId, sessionResource: element.sessionResource, text: "", edits, artifacts, webSources, relatedUris: related.uris, candidates: related.candidates, turnStartMs: related.turnStartMs };
   }
   getChatTurnPillsPart(element) {
     if (!this.shouldShowPillsSummary(element)) {

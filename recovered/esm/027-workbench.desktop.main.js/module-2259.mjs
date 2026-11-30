@@ -339,9 +339,11 @@ var CollapsibleChangesSummaryListRenderer = class _CollapsibleChangesSummaryList
 // hark-artifact-max: 产物卡片不设上限（以前 12、后来 40，超出的直接丢掉）
 var OC_ARTIFACT_COLLAPSED = 6;
 var OC_CHANGES_COLLAPSED = 4;
+var OC_RELATED_COLLAPSED = 6;
 var OC_ARTIFACT_IMAGE_EXT = /* @__PURE__ */ new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "avif"]);
 var OC_ARTIFACT_TEXT_EXT = /* @__PURE__ */ new Set(["txt", "md", "markdown", "json", "jsonc", "yaml", "yml", "toml", "ini", "cfg", "conf", "log", "csv", "tsv", "xml", "html", "htm", "css", "scss", "less", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "cs", "java", "go", "rs", "c", "h", "cpp", "hpp", "sh", "ps1", "bat", "cmd", "sql", "vue", "svelte", "lua", "rb", "php", "kt", "swift", "dart", "gradle", "env", "gitignore"]);
 var OC_ARTIFACT_ARCHIVE_EXT = /* @__PURE__ */ new Set(["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "vsix", "crx"]);
+var OC_DELIVERABLE_EXT_RE = /\.(?:html?|pdf|docx?|xlsx?|pptx?|csv|tsv|png|jpe?g|gif|webp|svg|avif|mp4|webm|mov|mp3|wav|ogg|flac|m4a|aac|opus|zip|7z|tar|gz|vsix|exe|apk)$/i;
 var OC_ARTIFACT_TRAILING = /[.,;:!?)\]}>'"`，。；：！？、）】》」』…]+$/u;
 var OC_ARTIFACT_TIME_SLACK = 2e3;
 function ocArtifactExt(name) {
@@ -422,29 +424,51 @@ function ocCollectTurnEdits(element) {
   }
   const map = /* @__PURE__ */ new Map();
   for (const part of parts) {
+    if (part?.kind === "textEditGroup" && part.uri) {
+      const u = ocReviveUri(part.uri);
+      if (u) {
+        const k = ocUriKey(u);
+        if (!map.has(k)) {
+          let add = 0, rem = 0;
+          for (const grp of Array.isArray(part.edits) ? part.edits : []) {
+            for (const ed of Array.isArray(grp) ? grp : [grp]) {
+              if (!ed) continue;
+              if (typeof ed.text === "string" && ed.text.length) add += ed.text.split(/\r?\n/).length;
+              if (ed.range && typeof ed.range.startLineNumber === "number" && typeof ed.range.endLineNumber === "number") {
+                rem += Math.max(0, ed.range.endLineNumber - ed.range.startLineNumber);
+              }
+            }
+          }
+          map.set(k, { uri: u, added: add, removed: rem, isNew: false, deleted: false });
+        }
+      }
+      continue;
+    }
     if (part?.kind !== "toolInvocation" && part?.kind !== "toolInvocationSerialized") continue;
     const data = part.toolSpecificData;
     if (!data || data.kind !== "simpleToolInvocation" || data.presentationKind !== "edit" || data.isError === true || !Array.isArray(data.items)) continue;
     for (const item of data.items) {
       const label3 = String(item?.label ?? "").trim();
       if (!label3 || label3.startsWith("\u2026") || label3.startsWith("(")) continue;
-      if (typeof item.added !== "number" && typeof item.removed !== "number") continue;
+      const addNum = typeof item.added === "number" && Number.isFinite(item.added) ? item.added : 0;
+      const remNum = typeof item.removed === "number" && Number.isFinite(item.removed) ? item.removed : 0;
       let uri5;
-      if (/^[a-z]:[\\/]/i.test(label3) || label3.startsWith("\\\\") || label3.startsWith("/")) {
-        uri5 = URI.file(label3);
-      } else if (item.resource) {
+      if (item.resource) {
         uri5 = ocReviveUri(item.resource);
+      }
+      if (!uri5 && (/^[a-z]:[\\/]/i.test(label3) || label3.startsWith("\\\\") || label3.startsWith("/"))) {
+        uri5 = URI.file(label3);
       }
       if (!uri5) continue;
       const key3 = ocUriKey(uri5);
       const action = String(item.description ?? "").toLowerCase();
       const prev = map.get(key3);
       if (prev) {
-        prev.added += item.added ?? 0;
-        prev.removed += item.removed ?? 0;
+        prev.added += addNum;
+        prev.removed += remNum;
         prev.deleted = /delete/.test(action);
       } else {
-        map.set(key3, { uri: uri5, added: item.added ?? 0, removed: item.removed ?? 0, isNew: /add|creat/.test(action), deleted: /delete/.test(action) });
+        map.set(key3, { uri: uri5, added: addNum, removed: remNum, isNew: /add|creat/.test(action), deleted: /delete/.test(action) });
       }
     }
   }
@@ -485,7 +509,7 @@ function ocCollectTurnArtifacts(element) {
       if (!e.isNew || e.deleted) continue;
       const p = String(e.uri?.path ?? "");
       if (/(?:^|\/)(?:tasks|node_modules|\.git)\//i.test(p)) continue;
-      if (!/\.(?:html?|pdf|docx?|xlsx?|pptx?|csv|png|jpe?g|gif|webp|svg|mp4|mp3|wav|zip|7z|exe|apk)$/i.test(p)) continue;
+      if (!OC_DELIVERABLE_EXT_RE.test(p)) continue;
       const key3 = ocUriKey(e.uri);
       if (seen.has(key3)) continue;
       seen.add(key3);
@@ -493,6 +517,65 @@ function ocCollectTurnArtifacts(element) {
     }
   }
   return out;
+}
+/** 收集本轮相关文件（读取/检查/搜索命中的文件、引用文件，以及正文中提及的候选文件路径）。 */
+function ocCollectTurnRelatedFiles(element) {
+  let parts = [];
+  try {
+    parts = element.model.entireResponse.value ?? [];
+  } catch {
+    parts = element.response?.value ?? [];
+  }
+  const uris = [];
+  const seen = /* @__PURE__ */ new Set();
+  const pushUri = (u) => {
+    if (!u || u.scheme !== "file") return;
+    const p = String(u.fsPath || u.path || "");
+    if (!p || /(?:^|[\\/])(?:\.git|node_modules|opencode\.next|\.build-lock)(?:[\\/]|$)/i.test(p)) return;
+    const k = ocUriKey(u);
+    if (seen.has(k)) return;
+    seen.add(k);
+    uris.push(u);
+  };
+  const refs = Array.isArray(element?.contentReferences) ? element.contentReferences : [];
+  for (const ref of refs) {
+    const u = ocReviveUri(ref?.reference ?? ref?.uri ?? ref);
+    if (u) pushUri(u);
+  }
+  for (const part of parts) {
+    if (part?.kind !== "toolInvocation" && part?.kind !== "toolInvocationSerialized") continue;
+    const data = part.toolSpecificData;
+    if (!data || data.kind !== "simpleToolInvocation" || data.isError === true || !Array.isArray(data.items)) continue;
+    const pk = data.presentationKind;
+    if (pk !== "files" && pk !== "lsp" && pk !== "diagnostics" && pk !== "search") continue;
+    const toolId = String(part.toolId ?? part.toolName ?? "").toLowerCase();
+    if (toolId === "list_directory" || toolId === "host:ls" || toolId === "host:list_dir") continue;
+    const isBroadSearch = pk === "search" || toolId === "find_files" || toolId === "glob" || toolId === "host:glob";
+    const limit = isBroadSearch ? 6 : 16;
+    let count = 0;
+    for (const item of data.items) {
+      if (String(item?.description ?? "") === "Folder") continue;
+      const label3 = String(item?.label ?? "").trim();
+      if (!label3 || label3.startsWith("\u2026") || label3.startsWith("(")) continue;
+      let u = item?.resource ? ocReviveUri(item.resource) : void 0;
+      if (!u && (/^[a-z]:[\\/]/i.test(label3) || label3.startsWith("\\\\") || (label3.startsWith("/") && !label3.startsWith("//")))) {
+        u = URI.file(label3);
+      }
+      if (!u || u.scheme !== "file") continue;
+      pushUri(u);
+      if (++count >= limit) break;
+    }
+  }
+  const mdChunks = [];
+  for (const part of parts) {
+    if (part?.kind === "markdownContent" && part.content?.value) {
+      mdChunks.push(String(part.content.value));
+    }
+  }
+  const replyText = mdChunks.join("\n");
+  const candidates = replyText ? ocExtractArtifactCandidates(replyText).slice(0, 24) : [];
+  const turnStartMs = Number(element?.request?.timestamp ?? element?.model?.request?.timestamp ?? 0) || 0;
+  return { uris: uris.slice(0, 24), candidates, turnStartMs };
 }
 /** 本轮联网搜索 / 网页抓取（web_search / fetch_page / MCP 搜索等）引用的网页来源（Cursor 风格底部带图标卡片）。 */
 var OC_WEB_SOURCES_COLLAPSED = 6;
@@ -619,8 +702,25 @@ function installOcRichArtifactStyle(doc) {
   if (!doc || OC_RICH_ART_DOCS.has(doc)) return;
   OC_RICH_ART_DOCS.add(doc);
   const st = doc.createElement("style");
-  st.id = "oc-rich-artifacts-v3-style";
+  st.id = "oc-rich-artifacts-v4-style";
   st.textContent = [
+    ".oc-turn-files { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }",
+    ".oc-turn-files:empty { display: none; }",
+    ".oc-chat-changes { border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.28))); border-radius: 8px; padding: 4px 6px 6px; }",
+    ".oc-chat-changes-header { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 8px; }",
+    ".oc-chat-changes-title { font-size: 13px; color: var(--vscode-descriptionForeground); }",
+    ".oc-chat-changes-review { padding: 2px 6px; border: none; border-radius: 4px; background: none; color: var(--vscode-descriptionForeground); font-size: 12.5px; cursor: pointer; }",
+    ".oc-chat-changes-review:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); }",
+    ".oc-chat-changes-row, .oc-chat-changes-more { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; box-sizing: border-box; border-radius: 6px; cursor: pointer; outline: none; }",
+    ".oc-chat-changes-row:hover, .oc-chat-changes-row:focus-visible, .oc-chat-changes-more:hover { background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent); }",
+    ".oc-chat-changes-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }",
+    ".oc-chat-changes-row.is-deleted .label-name { text-decoration: line-through; opacity: 0.7; }",
+    ".oc-chat-changes-counts { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }",
+    ".oc-chat-changes-counts .insertions { text-align: right; color: var(--vscode-chat-linesAddedForeground, var(--vscode-gitDecoration-addedResourceForeground, #3fb950)); }",
+    ".oc-chat-changes-counts .deletions { text-align: right; color: var(--vscode-chat-linesRemovedForeground, var(--vscode-gitDecoration-deletedResourceForeground, #f85149)); }",
+    ".oc-chat-changes-more { border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12.5px; text-align: left; }",
+    ".oc-chat-artifacts-more { display: inline-flex; align-items: center; gap: 2px; margin-top: 6px; padding: 2px 0; border: none; background: none; color: var(--vscode-descriptionForeground); font-size: 12.5px; cursor: pointer; }",
+    ".oc-chat-artifacts-more:hover { color: var(--vscode-foreground); }",
     ".oc-turn-files .oc-chat-artifacts-list { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important; gap: 10px !important; align-items: start !important; margin: 6px 0 !important; }",
     ".oc-turn-files .oc-chat-artifacts-list.is-single { grid-template-columns: minmax(260px, 560px) !important; }",
     ".oc-turn-files .oc-chat-artifact.oc-rich-card { display: flex !important; flex-direction: column !important; padding: 0 !important; margin: 0 !important; border-radius: 10px !important; overflow: hidden !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 85%, transparent) !important; background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1f1f22)) !important; box-shadow: 0 3px 12px rgba(0,0,0,0.18) !important; cursor: pointer !important; transition: border-color 130ms ease, box-shadow 130ms ease, transform 100ms ease !important; }",
@@ -674,29 +774,43 @@ function installOcRichArtifactStyle(doc) {
     ".oc-rich-zip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }",
     ".oc-rich-zip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
     ".oc-rich-zip-sz { flex: none; font-size: 10.5px; opacity: 0.75; font-variant-numeric: tabular-nums; }",
-    ".oc-chat-web-sources { margin: 8px 0 6px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.28)) 82%, transparent); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e22)) 78%, transparent); overflow: hidden; }",,
-    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 11px; cursor: pointer; user-select: none; transition: background 120ms ease; }",,
-    ".oc-web-sources-bar:hover { background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 75%, transparent); }",,
-    ".oc-web-sources-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }",,
-    ".oc-web-favicon-stack { display: inline-flex; align-items: center; padding-left: 2px; }",,
-    ".oc-web-favicon-chip { width: 18px; height: 18px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1.5px solid var(--vscode-editorWidget-background, #202024); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -5px; flex: none; box-shadow: 0 1px 3px rgba(0,0,0,0.25); font-size: 9.5px; font-weight: 600; color: var(--vscode-descriptionForeground); }",,
-    ".oc-web-favicon-chip:first-child { margin-left: 0; }",,
-    ".oc-web-favicon-chip img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",,
-    ".oc-web-sources-label { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); letter-spacing: 0.01em; }",,
-    ".oc-web-sources-count { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.22)) 55%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",,
-    ".oc-web-sources-chevron { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.8; }",,
-    ".oc-web-sources-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 7px; padding: 2px 10px 10px; }",,
-    ".oc-web-source-card { display: flex; flex-direction: column; gap: 4px; padding: 7px 9px; border-radius: 8px; text-decoration: none !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.24)) 72%, transparent); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 72%, transparent); transition: border-color 120ms ease, background 120ms ease, transform 90ms ease; cursor: pointer; min-width: 0; position: relative; }",,
-    ".oc-web-source-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 65%, transparent); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.14)) 82%, transparent); }",,
-    ".oc-web-source-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }",,
-    ".oc-web-source-icon { width: 15px; height: 15px; border-radius: 3.5px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.18)) 40%, transparent); font-size: 9.5px; font-weight: 700; color: var(--vscode-descriptionForeground); }",,
-    ".oc-web-source-icon img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",,
-    ".oc-web-source-domain { font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }",,
-    ".oc-web-source-idx { font-size: 10px; color: var(--vscode-descriptionForeground); opacity: 0.68; font-variant-numeric: tabular-nums; flex: none; }",,
-    ".oc-web-source-title { font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--vscode-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }",,
-    ".oc-web-source-snippet { font-size: 11px; line-height: 1.35; color: var(--vscode-descriptionForeground); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",,
-    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 20px); margin: 0 10px 9px; padding: 4px 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 75%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",,
-    ".oc-web-sources-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 70%, transparent); }"
+    ".oc-chat-web-sources { margin: 4px 0 2px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.28)) 82%, transparent); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e22)) 78%, transparent); overflow: hidden; }",
+    ".oc-web-sources-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 11px; cursor: pointer; user-select: none; transition: background 120ms ease; }",
+    ".oc-web-sources-bar:hover { background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 75%, transparent); }",
+    ".oc-web-sources-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }",
+    ".oc-web-favicon-stack { display: inline-flex; align-items: center; padding-left: 2px; }",
+    ".oc-web-favicon-chip { width: 18px; height: 18px; border-radius: 50%; background: var(--vscode-editor-background, #18181b); border: 1.5px solid var(--vscode-editorWidget-background, #202024); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; margin-left: -5px; flex: none; box-shadow: 0 1px 3px rgba(0,0,0,0.25); font-size: 9.5px; font-weight: 600; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-favicon-chip:first-child { margin-left: 0; }",
+    ".oc-web-favicon-chip img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",
+    ".oc-web-sources-label { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); letter-spacing: 0.01em; }",
+    ".oc-web-sources-count { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.22)) 55%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
+    ".oc-web-sources-chevron { font-size: 12px; color: var(--vscode-descriptionForeground); opacity: 0.8; }",
+    ".oc-web-sources-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 7px; padding: 2px 10px 10px; }",
+    ".oc-web-source-card { display: flex; flex-direction: column; gap: 4px; padding: 7px 9px; border-radius: 8px; text-decoration: none !important; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.24)) 72%, transparent); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 72%, transparent); transition: border-color 120ms ease, background 120ms ease, transform 90ms ease; cursor: pointer; min-width: 0; position: relative; }",
+    ".oc-web-source-card:hover { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 65%, transparent); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.14)) 82%, transparent); }",
+    ".oc-web-source-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }",
+    ".oc-web-source-icon { width: 15px; height: 15px; border-radius: 3.5px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; flex: none; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.18)) 40%, transparent); font-size: 9.5px; font-weight: 700; color: var(--vscode-descriptionForeground); }",
+    ".oc-web-source-icon img { width: 13px; height: 13px; border-radius: 2px; object-fit: contain; display: block; }",
+    ".oc-web-source-domain { font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }",
+    ".oc-web-source-idx { font-size: 10px; color: var(--vscode-descriptionForeground); opacity: 0.68; font-variant-numeric: tabular-nums; flex: none; }",
+    ".oc-web-source-title { font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--vscode-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }",
+    ".oc-web-source-snippet { font-size: 11px; line-height: 1.35; color: var(--vscode-descriptionForeground); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-web-sources-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: calc(100% - 20px); margin: 0 10px 9px; padding: 4px 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 75%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",
+    ".oc-web-sources-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.12)) 70%, transparent); }",
+    ".oc-chat-related { border-radius: 8px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))); background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #1e1e22)) 62%, transparent); overflow: hidden; }",
+    ".oc-related-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 10px; cursor: pointer; user-select: none; }",
+    ".oc-related-bar:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+    ".oc-related-bar-left { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--vscode-descriptionForeground); font-size: 12.5px; }",
+    ".oc-related-bar-icon.codicon { font-size: 13px !important; opacity: 0.85; }",
+    ".oc-related-count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-badge-background, rgba(128,128,128,0.22)) 50%, transparent); color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
+    ".oc-related-pills { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 10px 9px; }",
+    ".oc-related-pill { display: inline-flex; align-items: center; gap: 5px; max-width: 280px; height: 25px; padding: 0 8px 0 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.25)) 75%, transparent); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 72%, transparent); cursor: pointer; outline: none; transition: border-color 120ms ease, background 120ms ease; }",
+    ".oc-related-pill:hover, .oc-related-pill:focus-visible { border-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 65%, transparent); background: color-mix(in srgb, var(--vscode-list-hoverBackground, rgba(128,128,128,0.14)) 82%, transparent); }",
+    ".oc-related-pill-label { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; font-size: 12px; }",
+    ".oc-related-pill-dir { flex: none; font-size: 10.5px; color: var(--vscode-descriptionForeground); opacity: 0.72; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".oc-related-more { display: inline-flex; align-items: center; height: 25px; padding: 0 8px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.3)) 75%, transparent); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11.5px; cursor: pointer; }",
+    ".oc-related-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+    ".interactive-session .opencode-chat-activity.kind-artifacts:not(.state-error) { display: none; }"
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(st);
 }
@@ -717,10 +831,16 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._changesExpanded = false;
     this._webSourcesCollapsed = false;
     this._webSourcesShowAll = false;
+    this._relatedCollapsed = false;
+    this._relatedExpanded = false;
     this._artifacts = [];
+    this._relatedFiles = [];
     this._edits = Array.isArray(content2.edits) ? content2.edits : [];
     this._presented = Array.isArray(content2.artifacts) ? content2.artifacts : [];
     this._webSources = Array.isArray(content2.webSources) ? content2.webSources : [];
+    this._relatedUris = Array.isArray(content2.relatedUris) ? content2.relatedUris : [];
+    this._candidates = Array.isArray(content2.candidates) ? content2.candidates : [];
+    this._turnStartMs = typeof content2.turnStartMs === "number" ? content2.turnStartMs : 0;
     this._objectUrls = [];
     this._activeAudios = [];
     this.domNode = $(".oc-turn-files");
@@ -728,6 +848,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._webSourcesNode = this.domNode.appendChild($(".oc-chat-web-sources"));
     this._artifactsNode = this.domNode.appendChild($(".oc-chat-artifacts"));
     this._changesNode = this.domNode.appendChild($(".oc-chat-changes"));
+    this._relatedNode = this.domNode.appendChild($(".oc-chat-related"));
     this._register(createFileIconThemableTreeContainerScope(this.domNode, themeService));
     this._labels = this._register(instantiationService.createInstance(ResourceLabels, { onDidChangeVisibility: () => Disposable.None }));
     this._register(toDisposable(() => {
@@ -737,7 +858,34 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._renderWebSources();
     this._renderChanges();
     this._renderArtifacts();
-    void this._resolveArtifacts();
+    this._renderRelatedFiles();
+    this._syncWrapperVisibility();
+    void this._resolveAllFiles();
+  }
+  _syncWrapperVisibility() {
+    const hasAny = this._webSources.length > 0 || this._artifacts.length > 0 || this._edits.length > 0 || this._relatedFiles.length > 0;
+    this.domNode.style.display = hasAny ? "" : "none";
+  }
+  _candidateToUris(cand) {
+    if (!cand || typeof cand.path !== "string") return [];
+    const raw = cand.path.trim();
+    if (!raw) return [];
+    if (cand.absolute || /^[a-z]:[\\/]/i.test(raw) || raw.startsWith("\\\\") || (raw.startsWith("/") && !raw.startsWith("//"))) {
+      return [URI.file(raw)];
+    }
+    const out = [];
+    const folders = this.workspaceContextService?.getWorkspace?.()?.folders ?? [];
+    const segs = raw.replace(/\\/g, "/").replace(/^\.\//, "").split("/").filter(Boolean);
+    if (!segs.length) return out;
+    for (const f of folders) {
+      if (!f?.uri) continue;
+      out.push(URI.joinPath(f.uri, ...segs));
+      const base = ocArtifactBaseName(f.uri.fsPath || f.uri.path || "");
+      if (segs.length > 1 && base && segs[0].toLowerCase() === base.toLowerCase()) {
+        out.push(URI.joinPath(f.uri, ...segs.slice(1)));
+      }
+    }
+    return out;
   }
   _attachFaviconWithFallback(container, doc, domain) {
     const fallbackLetter = () => {
@@ -839,10 +987,10 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       }));
     }
   }
-  async _resolveArtifacts() {
+  async _resolveAllFiles() {
     const presented = this._presented;
-    if (!presented.length) return;
     const found = [];
+    const seenArt = /* @__PURE__ */ new Set();
     for (const a of presented) {
       if (this._store.isDisposed) break;
       let stat;
@@ -852,11 +1000,70 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         continue;
       }
       if (stat.isDirectory) continue;
+      seenArt.add(ocUriKey(stat.resource));
       found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath), title: a.title || "" });
     }
-    if (this._store.isDisposed || !found.length) return;
-    this._artifacts = found;
-    this._renderArtifacts();
+    if (!found.length && this._turnStartMs > 0 && this._candidates.length) {
+      for (const cand of this._candidates) {
+        if (this._store.isDisposed) break;
+        if (!OC_DELIVERABLE_EXT_RE.test(cand.path)) continue;
+        for (const u of this._candidateToUris(cand)) {
+          if (seenArt.has(ocUriKey(u))) break;
+          try {
+            const stat = await this.fileService.stat(u);
+            const mtime = Number(stat.mtime ?? stat.ctime ?? 0);
+            if (!stat.isDirectory && mtime >= this._turnStartMs - OC_ARTIFACT_TIME_SLACK) {
+              seenArt.add(ocUriKey(stat.resource));
+              found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath), title: "" });
+              break;
+            }
+          } catch {}
+        }
+      }
+    }
+    if (this._store.isDisposed) return;
+    if (found.length) {
+      this._artifacts = found;
+      this._renderArtifacts();
+    }
+    const excluded = /* @__PURE__ */ new Set([
+      ...this._edits.map((e) => ocUriKey(e.uri)),
+      ...this._artifacts.map((a) => ocUriKey(a.uri))
+    ]);
+    const relatedFound = [];
+    const tryAddRelated = async (u) => {
+      if (!u || u.scheme !== "file" || relatedFound.length >= 20) return false;
+      const k = ocUriKey(u);
+      if (excluded.has(k)) return false;
+      try {
+        const stat = await this.fileService.stat(u);
+        if (stat.isDirectory) return false;
+        const rk = ocUriKey(stat.resource);
+        if (excluded.has(rk)) return false;
+        excluded.add(rk);
+        const fsP = String(stat.resource.fsPath || "");
+        const segs = fsP.replace(/\\/g, "/").split("/").filter(Boolean);
+        const parentDir = segs.length >= 2 ? segs[segs.length - 2] : "";
+        relatedFound.push({ uri: stat.resource, name: ocArtifactBaseName(fsP), parentDir });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const u of this._relatedUris) {
+      if (this._store.isDisposed || relatedFound.length >= 20) break;
+      await tryAddRelated(u);
+    }
+    for (const cand of this._candidates) {
+      if (this._store.isDisposed || relatedFound.length >= 20) break;
+      for (const u of this._candidateToUris(cand)) {
+        if (await tryAddRelated(u)) break;
+      }
+    }
+    if (this._store.isDisposed) return;
+    this._relatedFiles = relatedFound;
+    this._renderRelatedFiles();
+    this._syncWrapperVisibility();
   }
   _renderArtifacts() {
     const node = this._artifactsNode;
@@ -1250,12 +1457,81 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         this._renderChanges();
       }));
     }
+    this._syncWrapperVisibility();
+  }
+  _renderRelatedFiles() {
+    const node = this._relatedNode;
+    clearNode(node);
+    const items = this._relatedFiles;
+    node.style.display = items.length ? "" : "none";
+    if (!items.length) return;
+    const bar = node.appendChild($(".oc-related-bar"));
+    const left = bar.appendChild($(".oc-related-bar-left"));
+    const icon = left.appendChild($("span.oc-related-bar-icon"));
+    icon.classList.add(...ThemeIcon.asClassNameArray(Codicon.references));
+    left.appendChild($("span")).textContent = "相关文件";
+    left.appendChild($("span.oc-related-count")).textContent = String(items.length);
+    const chev = bar.appendChild($("span.oc-web-sources-chevron"));
+    chev.classList.add(...ThemeIcon.asClassNameArray(this._relatedCollapsed ? Codicon.chevronRight : Codicon.chevronDown));
+    this._register(addDisposableListener(bar, "click", (e) => {
+      EventHelper.stop(e, true);
+      this._relatedCollapsed = !this._relatedCollapsed;
+      this._renderRelatedFiles();
+    }));
+    if (this._relatedCollapsed) return;
+    const listEl = node.appendChild($(".oc-related-pills"));
+    const nameCounts = /* @__PURE__ */ new Map();
+    for (const it of items) nameCounts.set(it.name, (nameCounts.get(it.name) || 0) + 1);
+    const shown = this._relatedExpanded ? items : items.slice(0, OC_RELATED_COLLAPSED);
+    const allUris = items.map((x) => x.uri);
+    for (const item of shown) {
+      const pill = listEl.appendChild($("div.oc-related-pill"));
+      pill.tabIndex = 0;
+      pill.setAttribute("role", "button");
+      const labelHost = pill.appendChild($(".oc-related-pill-label"));
+      const lbl = this._labels.create(labelHost, { supportIcons: true });
+      lbl.setFile(item.uri, { fileKind: 0, hidePath: true, title: item.uri.fsPath });
+      if (item.parentDir && (nameCounts.get(item.name) > 1 || items.length <= 4)) {
+        pill.appendChild($("span.oc-related-pill-dir")).textContent = item.parentDir;
+      }
+      this._register(this.hoverService.setupDelayedHover(pill, () => ({ content: item.uri.fsPath })));
+      const openEditor = () => {
+        void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: false } });
+      };
+      const openPreview = () => {
+        if (ocCanPreviewFile(item.uri) && ocPreviewFile(item.uri, allUris)) return;
+        openEditor();
+      };
+      this._register(addDisposableListener(pill, "click", (e) => {
+        if (ocFpIsPlainOpen(e)) { openPreview(); return; }
+        openEditor();
+      }));
+      this._register(addDisposableListener(pill, "mousedown", (e) => { if (e.button === 1) e.preventDefault(); }));
+      this._register(addDisposableListener(pill, "auxclick", (e) => {
+        if (e.button !== 1) return;
+        e.preventDefault(); e.stopPropagation(); openEditor();
+      }));
+      this._register(addDisposableListener(pill, "keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { EventHelper.stop(e, true); openPreview(); }
+      }));
+    }
+    if (items.length > OC_RELATED_COLLAPSED) {
+      const moreBtn = listEl.appendChild($("button.oc-related-more"));
+      moreBtn.type = "button";
+      moreBtn.textContent = this._relatedExpanded ? "收起" : `+${items.length - OC_RELATED_COLLAPSED} 个更多文件`;
+      this._register(addDisposableListener(moreBtn, "click", (e) => {
+        EventHelper.stop(e, true);
+        this._relatedExpanded = !this._relatedExpanded;
+        this._renderRelatedFiles();
+      }));
+    }
   }
   hasSameContent(other, followingContent, element) {
     const sig = (c) => (c.edits ?? []).map((x) => `${ocUriKey(x.uri)}:${x.added}:${x.removed}`).join("|");
     const sigA = (c) => (c.artifacts ?? []).map((x) => ocUriKey(x.uri)).join("|");
     const sigW = (c) => (c.webSources ?? []).map((x) => `${x.url}:${x.title}`).join("|");
-    return other.kind === "ocArtifacts" && other.requestId === this.content.requestId && sig(other) === sig(this.content) && sigA(other) === sigA(this.content) && sigW(other) === sigW(this.content);
+    const sigR = (c) => [(c.relatedUris ?? []).map((u) => ocUriKey(u)).join("|"), (c.candidates ?? []).map((x) => x.path).join("|")].join("#");
+    return other.kind === "ocArtifacts" && other.requestId === this.content.requestId && sig(other) === sig(this.content) && sigA(other) === sigA(this.content) && sigW(other) === sigW(this.content) && sigR(other) === sigR(this.content);
   }
   addDisposable(disposable) {
     this._register(disposable);
@@ -1273,4 +1549,4 @@ ChatOcArtifactsContentPart = __decorateClass([
   __decorateParam(10, IOpenerService)
 ], ChatOcArtifactsContentPart);
 
-export { ChatOcArtifactsContentPart, ocExtractArtifactCandidates, ocCollectTurnEdits, ocCollectTurnArtifacts, ocCollectTurnWebSources, renderChangesSummaryFileList, CHANGES_SUMMARY_ELEMENT_HEIGHT, CHANGES_SUMMARY_MAX_ITEMS_SHOWN, ChatCheckpointFileChangesSummaryContentPart, CollapsibleChangesSummaryListPool, CollapsibleChangesSummaryListDelegate, CollapsibleChangesSummaryListRenderer };
+export { ChatOcArtifactsContentPart, ocExtractArtifactCandidates, ocCollectTurnEdits, ocCollectTurnArtifacts, ocCollectTurnRelatedFiles, ocCollectTurnWebSources, renderChangesSummaryFileList, CHANGES_SUMMARY_ELEMENT_HEIGHT, CHANGES_SUMMARY_MAX_ITEMS_SHOWN, ChatCheckpointFileChangesSummaryContentPart, CollapsibleChangesSummaryListPool, CollapsibleChangesSummaryListDelegate, CollapsibleChangesSummaryListRenderer };

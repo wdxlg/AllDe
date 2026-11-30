@@ -8,7 +8,7 @@ import { OPENCODE_BRANCH_GROUP_METADATA_KEY, branchGroupMetadata } from "./modul
 import { buildMergePrompt, resolveMergeModelReference } from "./module-0181.mjs";
 import { CODE_STRUCTURE_GUIDANCE, TASK_PLANNING_PRIORITY } from "./module-0043.mjs";
 import { AgentCheckpointStore, OPENCODE_CHECKPOINT_ID_METADATA_KEY, OPENCODE_CHECKPOINT_REASON_METADATA_KEY, OPENCODE_CHECKPOINT_RECOVERABLE_METADATA_KEY } from "./module-0178.mjs";
-import { createToolPresentation, parseStreamingToolArgs } from "./module-0180.mjs";
+import { createToolPresentation, parseStreamingToolArgs, presentationKind, relativeResource } from "./module-0180.mjs";
 import { resolveMergeReasoningOverride } from "./module-0176.mjs";
 import { CHAT_ACTIVE_FOLDER_METADATA_KEY, chatWorkspaceScope, explicitFolderTargets, requestsOpenWorkspace, retainedFolderTarget } from "./module-0182.mjs";
 import { MEMORY_TOOL_NAMES, READ_ONLY_MEMORY_TOOL_NAMES } from "./project-memory.mjs";
@@ -696,28 +696,272 @@ function dataRecord(item) {
 }
 
 function collectWorkspacePaths(item) {
-  if (item.type !== "tool_call") return [];
+  if (item.type !== "tool_call" && item.type !== "tool_result") return [];
   const data = dataRecord(item);
-  const args = data.arguments && typeof data.arguments === "object" ? data.arguments : {};
+  const toolName = typeof data.name === "string" ? data.name.trim() : "";
+  const isDirScopedArg = toolName === "list_directory" || toolName === "find_files" || toolName === "search_files" || toolName === "host:glob" || toolName === "host:ls";
+  let args = {};
+  if (data.arguments && typeof data.arguments === "object" && !Array.isArray(data.arguments)) {
+    args = data.arguments;
+  } else if (data.raw_input && typeof data.raw_input === "object" && !Array.isArray(data.raw_input)) {
+    args = data.raw_input;
+  } else if (typeof data.arguments === "string" && data.arguments.trim()) {
+    try {
+      const parsed = JSON.parse(data.arguments);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
+    } catch {}
+  }
   const paths = /* @__PURE__ */ new Set();
-  if (typeof args.path === "string") paths.add(args.path);
+  const addCandidate = (p) => {
+    if (typeof p !== "string") return;
+    const s = p.trim().replace(/^"|"$/g, "");
+    if (!s || s.startsWith("(") || s.startsWith("\u2026") || /^https?:\/\//i.test(s)) return;
+    paths.add(s);
+  };
+  for (const fk of ["file_path", "filePath", "target_file", "file"]) {
+    if (typeof args[fk] === "string") addCandidate(args[fk]);
+  }
+  if (typeof args.path === "string") {
+    const rawP = args.path.trim();
+    if (!isDirScopedArg || /\.[A-Za-z0-9]{1,8}$/.test(rawP)) addCandidate(rawP);
+  }
   if (Array.isArray(args.files)) {
     for (const file of args.files) {
-      if (file && typeof file.path === "string") paths.add(file.path);
+      if (typeof file === "string") addCandidate(file);
+      else if (file && typeof file.path === "string") addCandidate(file.path);
+    }
+  }
+  if (Array.isArray(args.__items)) {
+    for (const it of args.__items) {
+      if (it && typeof it === "object") addCandidate(it.absolutePath || it.path);
     }
   }
   if (args.expected_versions && typeof args.expected_versions === "object") {
-    for (const path36 of Object.keys(args.expected_versions)) paths.add(path36);
+    for (const path36 of Object.keys(args.expected_versions)) addCandidate(path36);
   }
   if (typeof args.patch === "string") {
     for (const match of args.patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)) {
-      if (match[1]) paths.add(match[1].trim());
+      if (match[1]) addCandidate(match[1].trim());
     }
     for (const match of args.patch.matchAll(/^\*\*\* Move to: (.+)$/gm)) {
-      if (match[1]) paths.add(match[1].trim());
+      if (match[1]) addCandidate(match[1].trim());
+    }
+  }
+  if (item.type === "tool_result" && !data.isError && !data.is_error) {
+    const outText = typeof data.text === "string" ? data.text : typeof data.output === "string" ? data.output : "";
+    if (outText) {
+      if (outText.includes("=== FILE BEGIN ===")) {
+        for (const blk of outText.split("=== FILE BEGIN ===").slice(1, 20)) {
+          const m = blk.match(/^path:\s*(.+)$/m);
+          if (m?.[1]) addCandidate(m[1].trim());
+        }
+      }
+      if (outText.includes("--- FILE ---")) {
+        for (const blk of outText.split("--- FILE ---").slice(1, 40)) {
+          const absM = blk.match(/^absolute_path:\s*(.+)$/m);
+          const dstM = blk.match(/^destination_path:\s*(.+)$/m);
+          const pM = blk.match(/^path:\s*(.+)$/m);
+          addCandidate((absM?.[1] || dstM?.[1] || pM?.[1] || "").trim());
+        }
+      }
+      if (outText.includes("--- FILES ---")) {
+        const sec = outText.split("--- FILES ---", 2)[1] ?? "";
+        let addedCount = 0;
+        for (const ln of sec.split(/\r?\n/)) {
+          const s = ln.trim();
+          if (!s || s.startsWith("===") || s.startsWith("NOTE:") || s === "(no matching files)") continue;
+          addCandidate(s);
+          if (++addedCount >= 12) break;
+        }
+      } else if (outText.includes("=== SEARCH_FILES BEGIN ===")) {
+        let addedCount = 0;
+        for (const m of outText.matchAll(/^(.+?):(\d+):(\d+)$/gm)) {
+          if (m[1]) addCandidate(m[1].trim());
+          if (++addedCount >= 12) break;
+        }
+      }
     }
   }
   return [...paths];
+}
+
+var OC_NOISY_CHANGE_PATH_RE = /(?:^|\/|\\)(?:node_modules|\.git|opencode|opencode\.next|generated|dist|out|\.build-lock|\.update-stage|\.update-backup|Unselected files|reports[\\/]build)(?:\/|\\|$)|(?:^|\/|\\)(?:\.pending-update\.json|reports[\\/](?:source-build|standalone-build|build-verification|runtime-update)\.json)$|\.(?:bak|tmp|lock)(?:-[A-Za-z0-9_-]+)?$/i;
+
+function ocFindEnclosingGitRoot(candidatePath) {
+  try {
+    if (!candidatePath || typeof candidatePath !== "string") return "";
+    let raw = candidatePath.trim().replace(/^"|"$/g, "");
+    if (!raw || !import_node_path_mm.default.isAbsolute(raw)) return "";
+    let cur = raw;
+    try {
+      const st = import_node_fs_mm.default.statSync(cur);
+      if (!st.isDirectory()) cur = import_node_path_mm.default.dirname(cur);
+    } catch {
+      cur = import_node_path_mm.default.dirname(cur);
+    }
+    for (let depth = 0; depth < 14 && cur; depth++) {
+      if (import_node_fs_mm.default.existsSync(import_node_path_mm.default.join(cur, ".git"))) return cur;
+      const parent = import_node_path_mm.default.dirname(cur);
+      if (!parent || parent === cur) break;
+      cur = parent;
+    }
+  } catch {}
+  return "";
+}
+
+function ocGitExecLines(repoRoot, gitArgs, timeoutMs = 3000) {
+  try {
+    const out = (0, import_node_child_process_mm.execFileSync)("git", gitArgs, {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: timeoutMs,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    return String(out || "");
+  } catch {
+    return "";
+  }
+}
+
+function ocParseGitStatusPaths(porcelainText) {
+  const entries = /* @__PURE__ */ new Map();
+  for (const rawLine of String(porcelainText || "").split(/\r?\n/)) {
+    if (rawLine.length < 4) continue;
+    const xy = rawLine.slice(0, 2);
+    let rel = rawLine.slice(3).trim();
+    if (rel.includes(" -> ")) rel = rel.split(" -> ").pop().trim();
+    if (rel.startsWith('"') && rel.endsWith('"')) {
+      try { rel = JSON.parse(rel); } catch { rel = rel.slice(1, -1); }
+    }
+    if (!rel) continue;
+    entries.set(rel.replace(/\\/g, "/"), xy);
+  }
+  return entries;
+}
+
+function ocParseGitNumstat(numstatText) {
+  const stats = /* @__PURE__ */ new Map();
+  for (const ln of String(numstatText || "").split(/\r?\n/)) {
+    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(ln);
+    if (!m) continue;
+    let rel = m[3].trim();
+    if (rel.includes(" => ")) {
+      rel = rel.replace(/\{[^}]* => ([^}]*)\}/g, "$1").split(" => ").pop().trim();
+    }
+    stats.set(rel.replace(/\\/g, "/"), {
+      added: m[1] === "-" ? 0 : Number.parseInt(m[1], 10) || 0,
+      removed: m[2] === "-" ? 0 : Number.parseInt(m[2], 10) || 0
+    });
+  }
+  return stats;
+}
+
+function ocCreateTurnChangeTracker(output2) {
+  const baselines = /* @__PURE__ */ new Map();
+  const reportedFsPaths = /* @__PURE__ */ new Set();
+  const normKey = (fsP) => String(fsP || "").replace(/\\/g, "/").toLowerCase();
+  return {
+    ensureBaseline(candidatePath) {
+      const repoRoot = ocFindEnclosingGitRoot(candidatePath);
+      if (!repoRoot) return "";
+      const key = normKey(repoRoot);
+      if (baselines.has(key)) return repoRoot;
+      if (baselines.size >= 4) return repoRoot;
+      try {
+        const head = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000).trim();
+        const statusMap = ocParseGitStatusPaths(ocGitExecLines(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000));
+        const preMeta = /* @__PURE__ */ new Map();
+        let count = 0;
+        for (const [rel, xy] of statusMap.entries()) {
+          if (++count > 250) break;
+          const abs = import_node_path_mm.default.join(repoRoot, rel);
+          let mtimeMs = -1, size = -1;
+          try {
+            const st = import_node_fs_mm.default.statSync(abs);
+            mtimeMs = Math.round(st.mtimeMs);
+            size = st.size;
+          } catch {}
+          preMeta.set(rel, { xy, mtimeMs, size });
+        }
+        baselines.set(key, { repoRoot, head, preMeta });
+      } catch (e) {
+        output2?.appendLine?.(`[turn-changes] baseline failed for ${repoRoot}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return repoRoot;
+    },
+    noteReportedTool(item, rootUri) {
+      if (!item || item.type !== "tool_result") return;
+      const data = dataRecord(item);
+      if (data.isError || data.is_error) return;
+      const tName = String(data.name || "");
+      if (presentationKind(tName) !== "edit") return;
+      for (const p of collectWorkspacePaths(item)) {
+        const r = relativeResource(rootUri, p);
+        const u = r?.uri ?? r;
+        if (u?.scheme === "file" && u.fsPath) reportedFsPaths.add(normKey(u.fsPath));
+      }
+    },
+    collectUnreported() {
+      const found = /* @__PURE__ */ new Map();
+      for (const { repoRoot, head: beforeHead, preMeta } of baselines.values()) {
+        try {
+          const afterHead = ocGitExecLines(repoRoot, ["rev-parse", "--verify", "HEAD"], 2000).trim();
+          if (beforeHead && afterHead && beforeHead !== afterHead) {
+            const commitNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", beforeHead, afterHead], 3500));
+            const nameSt = ocGitExecLines(repoRoot, ["diff", "--name-status", beforeHead, afterHead], 3500);
+            for (const ln of nameSt.split(/\r?\n/)) {
+              const m = /^([AMDRTC])\d*\t(.+)$/.exec(ln.trim());
+              if (!m) continue;
+              const code = m[1];
+              const rel = m[2].split("\t").pop().trim().replace(/\\/g, "/");
+              if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+              const abs = import_node_path_mm.default.join(repoRoot, rel);
+              const k = normKey(abs);
+              if (reportedFsPaths.has(k)) continue;
+              const st = commitNum.get(rel) || { added: 0, removed: 0 };
+              const action = code === "A" ? "added" : code === "D" ? "deleted" : "updated";
+              found.set(k, { path: rel, absolutePath: abs, action, added: st.added, removed: st.removed });
+            }
+          }
+          const postStatus = ocParseGitStatusPaths(ocGitExecLines(repoRoot, ["status", "--porcelain=v1", "-uall"], 3000));
+          const wtNum = ocParseGitNumstat(ocGitExecLines(repoRoot, ["diff", "--numstat", "HEAD"], 3500));
+          for (const [rel, xy] of postStatus.entries()) {
+            if (!rel || OC_NOISY_CHANGE_PATH_RE.test(rel)) continue;
+            const abs = import_node_path_mm.default.join(repoRoot, rel);
+            const k = normKey(abs);
+            if (reportedFsPaths.has(k)) continue;
+            let mtimeMs = -1, size = -1;
+            try {
+              const st = import_node_fs_mm.default.statSync(abs);
+              if (st.isDirectory()) continue;
+              mtimeMs = Math.round(st.mtimeMs);
+              size = st.size;
+            } catch {}
+            const prev = preMeta.get(rel);
+            if (prev && prev.xy === xy && prev.mtimeMs === mtimeMs && prev.size === size) continue;
+            const isDeleted = xy.includes("D") || mtimeMs < 0;
+            const isAdded = xy === "??" || xy.includes("A");
+            let st = wtNum.get(rel);
+            if (!st && isAdded && !isDeleted && size >= 0 && size <= 524288) {
+              try {
+                const txt = import_node_fs_mm.default.readFileSync(abs, "utf8");
+                st = { added: txt.length ? txt.split(/\r?\n/).length : 0, removed: 0 };
+              } catch {}
+            }
+            const prevEntry = found.get(k);
+            const addVal = (prevEntry?.added ?? 0) + (st?.added ?? 0);
+            const remVal = (prevEntry?.removed ?? 0) + (st?.removed ?? 0);
+            const action = isDeleted ? "deleted" : (isAdded || prevEntry?.action === "added") ? "added" : "updated";
+            found.set(k, { path: rel, absolutePath: abs, action, added: addVal, removed: remVal });
+          }
+        } catch (e) {
+          output2?.appendLine?.(`[turn-changes] diff failed for ${repoRoot}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      return [...found.values()].slice(0, 80);
+    }
+  };
 }
 
 function pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, workspaceRoot3) {
@@ -3092,6 +3336,66 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
     ]);
     const referenced = /* @__PURE__ */ new Set();
     const toolInputs = /* @__PURE__ */ new Map();
+    let ocEffectiveRootPath = activeFolderRoot || workspaceRoot3 || folder?.uri?.fsPath || "";
+    const ocTurnChanges = ocCreateTurnChangeTracker(output2);
+    if (!codeWorktree && !backgroundRun && ocEffectiveRootPath) {
+      ocTurnChanges.ensureBaseline(ocEffectiveRootPath);
+    }
+    const ocEffectiveWorkspaceUri = () => {
+      if (ocEffectiveRootPath) {
+        try { return vscode19.Uri.file(ocEffectiveRootPath); } catch {}
+      }
+      return folder?.uri;
+    };
+    const ocAdoptRootFromArgs = (rawArgs) => {
+      if (!rawArgs || typeof rawArgs !== "object" || codeWorktree) return;
+      const candidates = [];
+      if (typeof rawArgs.cwd === "string" && rawArgs.cwd.trim()) candidates.push(rawArgs.cwd.trim());
+      for (const k of ["path", "file_path", "filePath", "target_file"]) {
+        if (typeof rawArgs[k] === "string" && import_node_path_mm.default.isAbsolute(rawArgs[k].trim())) candidates.push(rawArgs[k].trim());
+      }
+      if (Array.isArray(rawArgs.files)) {
+        for (const f of rawArgs.files.slice(0, 3)) {
+          const fp = typeof f === "string" ? f : f?.path;
+          if (typeof fp === "string" && import_node_path_mm.default.isAbsolute(fp.trim())) candidates.push(fp.trim());
+        }
+      }
+      for (const cand of candidates) {
+        const gitRoot = !backgroundRun ? ocTurnChanges.ensureBaseline(cand) : ocFindEnclosingGitRoot(cand);
+        if (!ocEffectiveRootPath) {
+          if (gitRoot) ocEffectiveRootPath = gitRoot;
+          else if (import_node_path_mm.default.isAbsolute(cand)) {
+            try {
+              const st = import_node_fs_mm.default.statSync(cand);
+              ocEffectiveRootPath = st.isDirectory() ? cand : import_node_path_mm.default.dirname(cand);
+            } catch {}
+          }
+        }
+      }
+    };
+    const ocEmitToolReferences = (item) => {
+      if (codeWorktree) return;
+      const rootUri = ocEffectiveWorkspaceUri();
+      const data = dataRecord(item);
+      const isPatch = data.name === "apply_patch" || data.name === "workspace_changes";
+      for (const candidatePath of collectWorkspacePaths(item)) {
+        const resolved = relativeResource(rootUri, candidatePath);
+        const uri = resolved?.uri ?? resolved;
+        if (!uri || uri.scheme !== "file" || !uri.fsPath) continue;
+        const refKey = uri.fsPath.replace(/\\/g, "/").toLowerCase();
+        if (referenced.has(refKey)) continue;
+        if (!isPatch) {
+          try {
+            const st = import_node_fs_mm.default.statSync(uri.fsPath);
+            if (!st.isFile()) continue;
+          } catch {
+            continue;
+          }
+        }
+        referenced.add(refKey);
+        try { stream.reference(uri); } catch {}
+      }
+    };
     const announcedLmStreamTools = /* @__PURE__ */ new Set();
     const ocSubagentRuns = /* @__PURE__ */ new Map();
     const useOpenCodeStyle = vscode19.workspace.getConfiguration("opencode").get("chat.bridgeStyleUI", true);
@@ -3435,20 +3739,30 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
             const baseArgs = ht.args && typeof ht.args === "object" && !Array.isArray(ht.args) ? { ...ht.args } : (typeof ht.input === "string" && ht.input ? { command: ht.input } : {});
             if (typeof ht.title === "string" && ht.title.trim()) baseArgs.__hostTitle = ht.title.trim();
             if (Array.isArray(ht.results) && ht.results.length) baseArgs.__results = ht.results;
+            ocAdoptRootFromArgs(baseArgs);
             const phase = String(ht.phase || "done").toLowerCase();
+            const wsUri = ocEffectiveWorkspaceUri();
             if (phase === "start") {
-              pushNativeToolCard(stream, { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } }, toolInputs, useOpenCodeStyle, folder?.uri);
+              const startItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
+              pushNativeToolCard(stream, startItem, toolInputs, useOpenCodeStyle, wsUri);
+              ocEmitToolReferences(startItem);
             } else if (phase === "output") {
-              pushNativeToolCard(stream, { type: "tool_output_delta", data: { id: cid, name: hName, text: String(ht.output || "") } }, toolInputs, useOpenCodeStyle, folder?.uri);
+              pushNativeToolCard(stream, { type: "tool_output_delta", data: { id: cid, name: hName, text: String(ht.output || "") } }, toolInputs, useOpenCodeStyle, wsUri);
             } else {
               if (!toolInputs.has(cid)) {
-                pushNativeToolCard(stream, { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } }, toolInputs, useOpenCodeStyle, folder?.uri);
+                const callItem = { type: "tool_call", data: { id: cid, call_id: cid, name: hName, arguments: baseArgs, raw_input: baseArgs } };
+                toolHistory.accept(callItem);
+                pushNativeToolCard(stream, callItem, toolInputs, useOpenCodeStyle, wsUri);
               }
               const outTxt = typeof ht.output === "string" ? ht.output : "";
               const fmtOut = (bare === "bash" || bare === "sh" || bare === "terminal") && outTxt && !outTxt.includes("--- OUTPUT BEGIN ---")
                 ? `status: ${ht.is_error ? "failed" : "completed"}\nexit_code: ${ht.is_error ? 1 : 0}\n--- OUTPUT BEGIN ---\n${outTxt}\n--- OUTPUT END ---`
                 : outTxt;
-              pushNativeToolCard(stream, { type: "tool_result", data: { id: cid, call_id: cid, name: hName, arguments: JSON.stringify(baseArgs), raw_input: baseArgs, text: fmtOut, output: fmtOut, isError: Boolean(ht.is_error), is_error: Boolean(ht.is_error), duration_ms: typeof ht.duration_ms === "number" ? ht.duration_ms : void 0 } }, toolInputs, useOpenCodeStyle, folder?.uri);
+              const doneItem = { type: "tool_result", data: { id: cid, call_id: cid, name: hName, arguments: JSON.stringify(baseArgs), raw_input: baseArgs, text: fmtOut, output: fmtOut, isError: Boolean(ht.is_error), is_error: Boolean(ht.is_error), duration_ms: typeof ht.duration_ms === "number" ? ht.duration_ms : void 0 } };
+              toolHistory.accept(doneItem);
+              pushNativeToolCard(stream, doneItem, toolInputs, useOpenCodeStyle, wsUri);
+              ocTurnChanges.noteReportedTool(doneItem, wsUri);
+              ocEmitToolReferences(doneItem);
             }
           }
           ocDutyLiveEntry._hostSeq = seq;
@@ -3460,37 +3774,36 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           ocGroupOutputStarted = true;
           closeOpenThinking();
           const safeArgs = toolArgs && typeof toolArgs === "object" && !Array.isArray(toolArgs) ? toolArgs : {};
+          ocAdoptRootFromArgs(safeArgs);
           const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();
           const item = { type: "tool_call", data: { id: callId, call_id: callId, name: toolName, arguments: safeArgs, raw_input: safeArgs } };
           toolHistory.accept(item);
-          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, ocEffectiveWorkspaceUri());
+          ocEmitToolReferences(item);
           ocDutyDirectTools.set(callId, { id: callId, name: toolName, arguments: argsJson });
         },
         onToolOutput: (callId, toolName, _toolArgs, liveOut) => {
           if (token.isCancellationRequested || !liveOut) return;
           const item = { type: "tool_output_delta", data: { id: callId, name: toolName, text: String(liveOut) } };
-          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, ocEffectiveWorkspaceUri());
         },
         onToolEnd: (callId, toolName, toolArgs, outStr, isErr, durationMs) => {
           if (token.isCancellationRequested) return;
           ocDutyLiveEntry.flushStream();
           closeOpenThinking();
           const safeArgs = toolArgs && typeof toolArgs === "object" && !Array.isArray(toolArgs) ? toolArgs : {};
+          ocAdoptRootFromArgs(safeArgs);
           const argsJson = (() => { try { return JSON.stringify(toolArgs ?? {}); } catch { return "{}"; } })();
           const textStr = String(outStr ?? "");
+          const wsUri = ocEffectiveWorkspaceUri();
           const item = { type: "tool_result", data: { id: callId, call_id: callId, name: toolName, arguments: argsJson, raw_input: safeArgs, text: textStr, output: textStr, isError: Boolean(isErr), is_error: Boolean(isErr), duration_ms: durationMs } };
           toolHistory.accept(item);
-          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, wsUri);
           const rec = ocDutyDirectTools.get(callId);
           if (rec) rec.output = String(outStr ?? "").slice(0, 8e3);
           markNextThinkingStart();
-          if (folder && !codeWorktree) {
-            for (const relativePath of collectWorkspacePaths(item)) {
-              if (referenced.has(relativePath)) continue;
-              referenced.add(relativePath);
-              stream.reference(vscode19.Uri.joinPath(folder.uri, ...relativePath.replace(/\\/g, "/").split("/").filter(Boolean)));
-            }
-          }
+          ocTurnChanges.noteReportedTool(item, wsUri);
+          ocEmitToolReferences(item);
         }
       } : null;
       if (ocDutyLiveEntry) ocDutyLiveMap.set(ocDutyAgentKey, ocDutyLiveEntry);
@@ -3683,7 +3996,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
             }
           }
           if (customPresentationToolNames.has(deltaToolName) || OC_SUBAGENT_TOOL_CARD_NAMES.has(deltaToolName)) {
-            pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+            pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, ocEffectiveWorkspaceUri());
           }
           return;
         }
@@ -3693,6 +4006,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         const itemData = dataRecord(item);
         if (item.type === "tool_call") {
           ocDutyLiveEntry?.flushStream?.();
+          ocAdoptRootFromArgs(itemData.arguments);
           const ocToolName = String(itemData.name ?? "");
           if (ocThinkingOpen && !customPresentationToolNames.has(ocToolName) && !ocLmToolNames.has(ocToolName)) {
             stream.progress(ocToolName === "tool_search" ? "\u6B63\u5728\u52A0\u8F7D\u9700\u8981\u7684\u5DE5\u5177\u2026" : `\u6B63\u5728\u8C03\u7528 ${ocToolName || "\u5DE5\u5177"}\u2026`);
@@ -3701,16 +4015,12 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         }
         if (item.type === "tool_result") {
           markNextThinkingStart();
+          ocTurnChanges.noteReportedTool(item, ocEffectiveWorkspaceUri());
         }
-        if (customPresentationToolNames.has(String(itemData.name ?? "")) || OC_SUBAGENT_TOOL_CARD_NAMES.has(String(itemData.name ?? ""))) {
-          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, folder?.uri);
+        if (customPresentationToolNames.has(String(itemData.name ?? "")) || OC_SUBAGENT_TOOL_CARD_NAMES.has(String(itemData.name ?? "")) || presentationKind(String(itemData.name ?? "")) !== "generic") {
+          pushNativeToolCard(stream, item, toolInputs, useOpenCodeStyle, ocEffectiveWorkspaceUri());
         }
-        if (!folder || codeWorktree) return;
-        for (const relativePath of collectWorkspacePaths(item)) {
-          if (referenced.has(relativePath)) continue;
-          referenced.add(relativePath);
-          stream.reference(vscode19.Uri.joinPath(folder.uri, ...relativePath.replace(/\\/g, "/").split("/").filter(Boolean)));
-        }
+        ocEmitToolReferences(item);
       }, persistCheckpoint, {
         toolInvocationToken: request.toolInvocationToken,
         cancellationToken: token,
@@ -3787,6 +4097,25 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         try { ocDutyLiveEntry?.flushStream?.(); } catch {}
         closeOpenThinking();
         if (ocDutyLiveEntry && ocDutyLiveMap.get(ocDutyAgentKey) === ocDutyLiveEntry) ocDutyLiveMap.delete(ocDutyAgentKey);
+      }
+      if (!token.isCancellationRequested && !codeWorktree && !backgroundRun && result?.status === "completed") {
+        try {
+          const ocExtraChanges = ocTurnChanges.collectUnreported();
+          if (ocExtraChanges.length) {
+            const synthId = `turn-ws-changes-${Date.now().toString(36)}`;
+            const synthArgs = { __items: ocExtraChanges };
+            const wsUri = ocEffectiveWorkspaceUri();
+            const callPart = { type: "tool_call", data: { id: synthId, call_id: synthId, name: "workspace_changes", arguments: synthArgs, raw_input: synthArgs } };
+            const resPart = { type: "tool_result", data: { id: synthId, call_id: synthId, name: "workspace_changes", arguments: JSON.stringify(synthArgs), raw_input: synthArgs, text: "", output: "", isError: false, is_error: false } };
+            toolHistory.accept(callPart);
+            toolHistory.accept(resPart);
+            pushNativeToolCard(stream, callPart, toolInputs, useOpenCodeStyle, wsUri);
+            pushNativeToolCard(stream, resPart, toolInputs, useOpenCodeStyle, wsUri);
+            ocEmitToolReferences(resPart);
+          }
+        } catch (errChg) {
+          output2.appendLine(`[turn-changes] emit failed: ${errChg instanceof Error ? errChg.message : String(errChg)}`);
+        }
       }
       if (result?.checkpoint && typeof result.checkpoint === "object") persistCheckpoint(result.checkpoint);
       await checkpointWrite;
