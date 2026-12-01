@@ -45,11 +45,32 @@ import * as fs9 from "fs";
 
 import { exec } from "child_process";
 
-import { app as app5, BrowserWindow as BrowserWindow3, clipboard, ClipboardItem, contentTracing, Menu as Menu2, nativeImage, Notification, powerMonitor, powerSaveBlocker, screen as screen2, shell, systemPreferences, webContents as webContents2 } from "electron";
+import { app as app5, BrowserWindow as BrowserWindow3, clipboard, ClipboardItem, contentTracing, dialog as ocProgramDialog, Menu as Menu2, nativeImage, Notification, powerMonitor, powerSaveBlocker, screen as screen2, shell, systemPreferences, webContents as webContents2 } from "electron";
 
 import { arch as arch2, cpus, freemem, loadavg, platform as platform3, release as release3, totalmem, type } from "os";
 
 import { promisify as promisify2 } from "util";
+
+// Chat artifact integrations are local desktop UI only. Never use a chat label as a command or URL.
+const ocArtifactIconExtensions = new Set("exe pdf doc docx xls xlsx ppt pptx odt ods odp txt md markdown csv tsv zip 7z rar gz tar json yaml yml html htm css js mjs ts py c h cpp cs java rs go ico png jpg jpeg gif webp bmp avif mp3 wav flac mp4 webm".split(" "));
+const ocIconMemo = new Map();
+const ocAppDialogs = new Set();
+async function ocRegularArtifact(raw, exeOnly) {
+  if (process.platform !== "win32" || typeof raw !== "string" || raw.length > 1024 || !/^[a-z]:[\\/]/i.test(raw)) return;
+  const p = raw.replace(/\//g, "\\"), parts = p.slice(3).split("\\");
+  // Excludes URLs, UNC/device names, alternate streams, relative components and ambiguous display names.
+  if (parts.some(s => !s || /[<>:"|?*\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(s) || /[. ]$/.test(s) || /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(s))) return;
+  const ext = win32.extname(p).slice(1).toLowerCase();
+  if (exeOnly ? ext !== "exe" : !ocArtifactIconExtensions.has(ext)) return;
+  try {
+    let real = await fs9.promises.realpath(p);
+    if (/^\\\\\?\\[a-z]:\\/i.test(real)) real = real.slice(4);
+    if (real.toLowerCase() !== p.toLowerCase()) return;
+    const s = await fs9.promises.lstat(real, {bigint:true});
+    if (!s.isFile() || s.isSymbolicLink()) return;
+    return {path:real, stamp:[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(":"), size:s.size};
+  } catch { return; }
+}
 
 async function collectZipFiles(root, relative3 = "") {
   const entries = await fs9.promises.readdir(join4(root, relative3), { withFileTypes: true });
@@ -560,6 +581,39 @@ var init_nativeHostMainService = __esm({
       }
       //#endregion
       //#region OS
+      async ocPresentedFileIcon(windowId, localPath) {
+        if (!this.windowById(windowId)?.win) return "";
+        const f = await ocRegularArtifact(localPath, false); if (!f) return "";
+        const key = f.path.toLowerCase()+"|"+f.stamp;
+        if (ocIconMemo.has(key)) return ocIconMemo.get(key);
+        const icon = app5.getFileIcon(f.path, {size:"normal"}).then(im => {
+          if (im.isEmpty()) return "";
+          const png = im.resize({width:32,height:32,quality:"good"}).toPNG();
+          return png.length && png.length < 48*1024 ? "data:image/png;base64,"+png.toString("base64") : "";
+        }).catch(()=>"");
+        ocIconMemo.set(key,icon); if(ocIconMemo.size>128)ocIconMemo.delete(ocIconMemo.keys().next().value);
+        return icon;
+      }
+      async ocConfirmPresentedProgram(windowId, localPath) {
+        // No command, arguments, working directory, elevated launch, remembered answer or external URI.
+        // The caller supplies no approval flag; the decision comes from the native modal dialog.
+        const win = this.codeWindowById(windowId)?.win;
+        if (!win || win.isDestroyed() || !win.isVisible() || !win.isFocused() || ocAppDialogs.has(windowId)) return "unavailable";
+        ocAppDialogs.add(windowId);
+        try {
+          const shown = await ocRegularArtifact(localPath,true);
+          if (!shown || win.isDestroyed() || !win.isFocused()) return "invalid";
+          // The general dialog service reorders Windows buttons and defaults to index 0 after sorting.
+          // Use a parented native dialog directly to keep Cancel the real default for this action.
+          const {response} = await ocProgramDialog.showMessageBox(win,{type:"warning", title:"打开本地程序", message:"要打开“"+win32.basename(shown.path)+"”吗？", detail:shown.path+"\n\n程序会在 Windows 中运行。请仅打开来源可信的文件。", buttons:["取消","打开程序","在文件夹中显示"], defaultId:0, cancelId:0, noLink:true});
+          if (win.isDestroyed() || (response!==1 && response!==2)) return "cancelled";
+          const actual = await ocRegularArtifact(localPath,true);
+          if (!actual || actual.path!==shown.path || actual.stamp!==shown.stamp) return "changed";
+          if (response===2) { shell.showItemInFolder(actual.path); return "revealed"; }
+          // Hand off to the normal Windows file association and its security prompts; do not spawn a shell.
+          const error = await shell.openPath(actual.path); return error ? "failed" : "opened";
+        } catch { return "failed"; } finally { ocAppDialogs.delete(windowId); }
+      }
       async showItemInFolder(windowId, path4) {
         shell.showItemInFolder(path4);
       }

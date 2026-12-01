@@ -157,7 +157,12 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 #ed input[hidden],#ed button[hidden]{display:none}
 #pParts{display:flex;flex-wrap:wrap;gap:4px;max-height:76px;overflow:auto}#pParts:empty{display:none}
 .af{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 4px;border:1px solid var(--inpBd);border-radius:4px}.af span{max-width:96px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.af button{background:transparent;color:var(--fg);border:0;cursor:pointer}.af-open{padding:0;min-width:18px;max-width:65px;font-size:10px}.af-open img{display:block;width:40px;height:30px;object-fit:contain}.af-open:disabled{opacity:.8;cursor:default}.af-remove{font-size:16px}.af-remove:hover{color:var(--ac)}
-#pTargets{display:none}#m.convert-mode #pTargets{display:flex;gap:4px}#m.convert-mode #pTitle,#m.convert-mode #bSave{display:none}
+#pTargets{display:none}#m.convert-mode #pTitle,#m.convert-mode #bSave{display:none}
+#m.convert-mode .ef{display:grid;grid-template-columns:1fr;gap:5px}
+#m.convert-mode #pTargets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+#m.convert-mode #pTargets button{justify-content:center;min-width:0}
+#m.convert-mode #pMsg{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;line-height:1.35}
+#m.convert-mode #pMsg:empty{display:none}
 #pLight{padding:5px;max-width:92%;max-height:88%;border:1px solid var(--bd);background:var(--bg);border-radius:5px}#pLight::backdrop{background:rgba(20,27,31,.55)}#pZoom{display:block;max-width:100%;max-height:265px;object-fit:contain}
 #lvMsg:not(:empty){padding:3px 8px;color:var(--fg);font-size:11px}#ed button:disabled{opacity:.55}
 #m.stage{transform:translate3d(var(--mdx),var(--mdy),0) scale(.9)!important;opacity:0!important;transition:none!important}
@@ -221,7 +226,7 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
   <div class="i" data-id="settings"><svg viewBox="0 0 16 16"><path d="M2.4 4.5h11.2M2.4 8h11.2M2.4 11.5h11.2"/><circle cx="5.6" cy="4.5" r="1.35" fill="var(--bg)"/><circle cx="10.4" cy="8" r="1.35" fill="var(--bg)"/><circle cx="6.6" cy="11.5" r="1.35" fill="var(--bg)"/></svg><span class="lb">悬浮球设置</span></div>
 </div>
 <div id="ed">
-  <div class="eh"><button id="bBack" class="ic-btn" type="button" title="返回列表 (Esc)"><svg viewBox="0 0 16 16"><path d="M9.8 4L5.8 8l4 4"/></svg></button><span class="et" id="pHeading">保存快捷提示词</span><button id="bPick" class="paste-btn" type="button">选文件</button><button id="bPaste" class="paste-btn" type="button"><svg viewBox="0 0 16 16"><rect x="4.5" y="3.2" width="8" height="10.3" rx="1.3"/><path d="M6.5 3.2V2.4h4v.8"/></svg>粘贴</button></div>
+  <div class="eh"><button id="bBack" class="ic-btn" type="button" title="返回列表 (Esc)"><svg viewBox="0 0 16 16"><path d="M9.8 4L5.8 8l4 4"/></svg></button><span class="et" id="pHeading">保存快捷提示词</span><button id="bPick" class="paste-btn" type="button" title="添加附件">选文件</button><button id="bPaste" class="paste-btn" type="button"><svg viewBox="0 0 16 16"><rect x="4.5" y="3.2" width="8" height="10.3" rx="1.3"/><path d="M6.5 3.2V2.4h4v.8"/></svg>粘贴</button></div>
   <input id="pTitle" type="text" maxlength="60" placeholder="标题（选填，留空取内容首行）" spellcheck="false">
   <textarea id="pBody" placeholder="输入或粘贴提示词内容…（Ctrl+Enter 保存）" spellcheck="false"></textarea>
   <div id="pParts" aria-label="已添加的附件"></div><dialog id="pLight" aria-label="图片预览"><img id="pZoom" alt=""></dialog>
@@ -283,9 +288,11 @@ window.ocfb.on("ocfb:menu-state",st=>{
   if(st.resetEditor||st.mode!==curMode)richEditor.reset(st.mode);
   curMode=st.mode;
   m.classList.toggle("convert-mode",curMode==="convert");
+  for(const id of ["bPaste","bCancel"])document.getElementById(id).hidden=curMode==="convert";
+  document.getElementById("bPick").textContent=curMode==="convert"?"附件":"选文件";
   document.getElementById("pHeading").textContent=curMode==="convert"?"转换并复制":"保存快捷提示词";
   document.getElementById("lvMsg").textContent="";
-  pBody.placeholder=curMode==="convert"?"粘贴或选文件，再点目标格式复制…":"输入文字，或粘贴、拖入图片和文件…";
+  pBody.placeholder=curMode==="convert"?"输入、直接粘贴或添加附件，再选择目标格式…":"输入文字，或粘贴、拖入图片和文件…";
   m.classList.toggle("save-mode",saveMode);
   if(Number.isFinite(st.anchorY))m.style.setProperty("--oy",Math.max(0,Math.min(m.offsetHeight,st.anchorY-m.offsetTop))+"px");
   const actions=Array.from(lv.querySelectorAll(".i"));

@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatChangesSummaryPart.ts
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocDecorateArtifactIcon, ocPresentedExeUri, ocAskToOpenPresentedExe, ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { FileAccess } from "./module-0033.mjs";
 import { Disposable, DisposableStore, combinedDisposable, toDisposable } from "./module-0012.mjs";
 import { getWindow } from "./module-0075.mjs";
@@ -489,19 +489,24 @@ function ocCollectTurnArtifacts(element) {
     if (part?.kind !== "toolInvocation" && part?.kind !== "toolInvocationSerialized") continue;
     const data = part.toolSpecificData;
     if (!data || data.kind !== "simpleToolInvocation" || data.presentationKind !== "artifacts" || data.isError === true || !Array.isArray(data.items)) continue;
+    const finished = part.kind === "toolInvocationSerialized"
+      ? part.isComplete === true && part.isConfirmed !== false && ![0,5].includes(part.isConfirmed?.type)
+      : part.state?.get?.()?.type === 4 /* IChatToolInvocation.StateKind.Completed */;
     for (const item of data.items) {
       const label3 = String(item?.label ?? "").trim();
       if (!label3 || label3.startsWith("\u2026")) continue;
       let uri5;
       const res = item.resource;
       if (res) uri5 = ocReviveUri(res);
+      // Old label-only records can still be displayed; never use a guessed program path for opening.
+      const presented = finished && !!uri5;
       if (!uri5 && (/^[a-z]:[\\/]/i.test(label3) || label3.startsWith("\\\\") || label3.startsWith("/"))) uri5 = URI.file(label3);
       if (!uri5) continue;
       const key3 = ocUriKey(uri5);
       if (seen.has(key3)) continue;
       seen.add(key3);
       const customTitle = String(item?.description || item?.title || "").trim();
-      out.push({ uri: uri5, ...(customTitle ? { title: customTitle } : {}) });
+      out.push({ uri: uri5, presented, ...(customTitle ? { title: customTitle } : {}) });
     }
   }
   // present-files fallback: 模型没调用 present_files 时，本轮新建的交付类文件也显示为产物
@@ -690,13 +695,14 @@ var OC_ART_LANG_NAMES = {
 };
 
 function ocArtBadgeKind(ext) {
+  if (ext === "exe") return "app";
   if (OC_ARTIFACT_IMAGE_EXT.has(ext)) return "media";
   if (OC_ART_HTML_EXT.has(ext)) return "web";
   if (OC_ART_TABLE_EXT.has(ext) || ext === "xlsx" || ext === "xls") return "table";
   if (OC_ART_AUDIO_EXT.has(ext) || OC_ART_VIDEO_EXT.has(ext)) return "av";
   if (OC_ARTIFACT_ARCHIVE_EXT.has(ext)) return "zip";
   if (ext === "pdf" || ext === "pptx" || ext === "docx" || ext === "md" || ext === "markdown") return "doc";
-  return "code";
+  return Object.hasOwn(OC_ART_LANG_NAMES,ext) ? "code" : "file";
 }
 
 function installOcRichArtifactStyle(doc) {
@@ -1021,11 +1027,17 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       try {
         stat = await this.fileService.stat(a.uri);
       } catch {
+        // A delivered path may have moved since the conversation was saved. Keep a passive record,
+        // not a guessed replacement or a runnable card for a file that could not be verified.
+        if (a.presented === true && a.uri?.scheme === "file" && !a.uri.authority) {
+          seenArt.add(ocUriKey(a.uri));
+          found.push({uri:a.uri,name:ocArtifactBaseName(a.uri.fsPath),title:a.title||"",unavailable:true});
+        }
         continue;
       }
       if (stat.isDirectory) continue;
       seenArt.add(ocUriKey(stat.resource));
-      found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath), title: a.title || "" });
+      found.push({ uri: stat.resource, size: stat.size, name: ocArtifactBaseName(stat.resource.fsPath), title: a.title || "", presented: a.presented === true });
     }
     if (!found.length && this._turnStartMs > 0 && this._candidates.length) {
       for (const cand of this._candidates) {
@@ -1094,6 +1106,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   }
   _renderArtifacts() {
     const node = this._artifactsNode;
+    this._mediaGeneration = (this._mediaGeneration || 0) + 1;
+    for (const a of this._activeAudios.splice(0)) {try{a.pause();a.src="";}catch{}}
+    for (const url of this._objectUrls.splice(0)) {try{URL.revokeObjectURL(url);}catch{}}
     this._htmlPreviewStore.clear();
     this._renderedHtmlCount = 0;
     clearNode(node);
@@ -1130,7 +1145,11 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       svg.appendChild(n);
       return n;
     };
-    if (kind === "code") {
+    if (kind === "app") {
+      el("rect", {x:"1.5",y:"2.5",width:"13",height:"11",rx:"1.8"});
+      el("line", {x1:"2",y1:"6.1",x2:"14",y2:"6.1"});
+      el("path", {d:"M4 4.4h.1m1.8 0H6"});
+    } else if (kind === "code") {
       el("polyline", { points: "5.2 4.5 2 8 5.2 11.5" });
       el("polyline", { points: "10.8 4.5 14 8 10.8 11.5" });
       el("line", { x1: "9.1", y1: "3.2", x2: "6.9", y2: "12.8" });
@@ -1168,8 +1187,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   }
   _bindCardOpenHandlers(el, openPreviewWithPlaylist, openInEditorOrOs) {
     this._register(addDisposableListener(el, "click", (ev) => {
-      if (ocFpIsPlainOpen(ev)) { EventHelper.stop(ev, true); openPreviewWithPlaylist(); return; }
-      openInEditorOrOs();
+      if (ev.target!==el && ev.target?.closest?.("button,a,input")) return;
+      if (ocFpIsPlainOpen(ev)) { EventHelper.stop(ev, true); openPreviewWithPlaylist(ev); return; }
+      openInEditorOrOs(ev);
     }));
     this._register(addDisposableListener(el, "mousedown", (ev) => { if (ev.button === 1) ev.preventDefault(); }));
     this._register(addDisposableListener(el, "auxclick", (ev) => {
@@ -1177,11 +1197,19 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       ev.preventDefault(); ev.stopPropagation(); openInEditorOrOs();
     }));
     this._register(addDisposableListener(el, "keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { EventHelper.stop(e, true); openPreviewWithPlaylist(); }
+      if (e.target===el && !e.repeat && (e.key === "Enter" || e.key === " ")) { EventHelper.stop(e, true); openPreviewWithPlaylist(e); }
     }));
   }
   _renderArtifactCard(list2, item, index2) {
-    const doc = list2.ownerDocument;
+    const doc = list2.ownerDocument, generation = this._mediaGeneration;
+    if (item.unavailable) {
+      const row=list2.appendChild($("div.oc-chat-artifact.oc-vsc-file"));row.title=item.uri.fsPath;
+      row.style.cursor="default";const icon=row.appendChild($("span.oc-vsc-file-icon"));
+      icon.classList.add(...ThemeIcon.asClassNameArray(Codicon.warning));
+      row.appendChild($("span.oc-vsc-file-name")).textContent=item.title||item.name;
+      row.appendChild($("span.oc-vsc-file-spec")).textContent="文件已移动或暂不可访问";
+      return;
+    }
     const ext = ocArtifactExt(item.name);
     const isImage = OC_ARTIFACT_IMAGE_EXT.has(ext);
     const isHtml = OC_ART_HTML_EXT.has(ext);
@@ -1194,6 +1222,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     const sizeLabel = ocFormatArtifactSize(item.size);
 
     const isOffice = ext === "xlsx" || ext === "docx" || ext === "pptx";
+    const deliveredApp = item.presented === true && ocPresentedExeUri(item.uri);
+    const reveal = () => { void this.commandService.executeCommand("revealFileInOS", item.uri); };
     const openInEditorOrOs = () => {
       if (!isImage && !isText && ext !== "pdf" && !isOffice) {
         void this.commandService.executeCommand("revealFileInOS", item.uri);
@@ -1203,7 +1233,8 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: false } });
       }
     };
-    const openPreviewWithPlaylist = () => {
+    const openPreviewWithPlaylist = (ev) => {
+      if (ext === "exe") { if (deliveredApp) void ocAskToOpenPresentedExe(ev,item.uri,this.instantiationService); else reveal(); return; }
       const allUris = this._artifacts.map((a) => a.uri);
       if (ocCanPreviewFile(item.uri) && ocPreviewFile(item.uri, allUris)) return;
       openInEditorOrOs();
@@ -1216,6 +1247,18 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       wrap.setAttribute("role", "button");
       wrap.setAttribute("aria-label", item.title || item.name);
 
+      const mediaFallback = (reason) => {
+        if (this._store.isDisposed || this._mediaGeneration!==generation || wrap.querySelector(".oc-media-fallback")) return;
+        wrap.querySelector("img.oc-art-pure-img,video.oc-art-pure-video")?.remove();
+        wrap.querySelector(".oc-media-play-badge")?.remove();
+        const info=doc.createElement("div");info.className="oc-media-fallback";
+        info.style.cssText="display:flex;align-items:center;gap:8px;padding:10px 12px;min-height:34px;color:var(--vscode-descriptionForeground);overflow-wrap:anywhere";
+        const icon=doc.createElement("span");icon.style.cssText="width:18px;height:18px;flex:none";
+        icon.classList.add(...ThemeIcon.asClassNameArray(Codicon.fileMedia));
+        const text=doc.createElement("span");text.textContent=(item.title||item.name)+" · "+reason;
+        info.append(icon,text);wrap.appendChild(info);wrap.setAttribute("aria-label",text.textContent);
+        this._notifyHeightChanged();
+      };
       const hoverTop = wrap.appendChild($(".oc-media-hover-top"));
       const infoBox = hoverTop.appendChild($(".oc-media-hover-info"));
       const nameEl = infoBox.appendChild($(".oc-media-hover-name"));
@@ -1244,14 +1287,15 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       this._register(this.hoverService.setupDelayedHover(wrap, () => ({ content: fullTip() })));
 
       if (isImage) {
-        this.fileService.readFile(item.uri).then((data) => {
-          if (this._store.isDisposed) return;
+        this.fileService.readFile(item.uri,{limits:{size:30*1024*1024}}).then((data) => {
+          if (this._store.isDisposed || this._mediaGeneration!==generation) return;
           const mime = ext === "svg" ? "image/svg+xml" : ext === "jpg" ? "image/jpeg" : ext === "ico" ? "image/x-icon" : `image/${ext}`;
           const url = URL.createObjectURL(new Blob([data.value.buffer], { type: mime }));
           this._objectUrls.push(url);
           const img = doc.createElement("img");
           img.className = ext === "svg" ? "oc-art-pure-img is-svg" : "oc-art-pure-img";
           img.alt = item.name;
+          img.onerror = () => mediaFallback("图片无法预览");
           img.onload = () => {
             this._notifyHeightChanged();
             if (img.naturalWidth && img.naturalHeight) {
@@ -1265,11 +1309,12 @@ var ChatOcArtifactsContentPart = class extends Disposable {
           };
           img.src = url;
           wrap.insertBefore(img, hoverTop);
-        }, () => wrap.remove());
+        }, () => mediaFallback("图片暂时无法读取"));
       } else {
         const vid = doc.createElement("video");
         vid.className = "oc-art-pure-video";
         vid.preload = "metadata";
+        vid.onerror = () => mediaFallback("视频无法预览");
         vid.muted = true;
         vid.playsInline = true;
         vid.onloadedmetadata = () => {
@@ -1280,7 +1325,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         };
         try {
           vid.src = FileAccess.asBrowserUri(item.uri).toString(true);
-        } catch {}
+        } catch { queueMicrotask(() => mediaFallback("视频暂时无法读取")); }
         const playBadge = wrap.appendChild($(".oc-media-play-badge"));
         playBadge.textContent = "▶";
         wrap.insertBefore(vid, hoverTop);
@@ -1308,6 +1353,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       head.appendChild($("span.oc-art-html-dot"));
       const iconSlot = head.appendChild($("span.oc-vsc-file-icon"));
       iconSlot.appendChild(this._createMinimalVectorGlyph(doc, "web", false));
+      void ocDecorateArtifactIcon(iconSlot,item.uri,this.instantiationService,()=>!cardStore.isDisposed);
 
       const texts = head.appendChild($(".oc-vsc-file-texts"));
       const nameSpan = texts.appendChild($("span.oc-vsc-file-name"));
@@ -1449,6 +1495,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
 
     const iconSlot = row.appendChild($("span.oc-vsc-file-icon"));
     iconSlot.appendChild(this._createMinimalVectorGlyph(doc, badgeKind, false));
+    if (!isAudio) void ocDecorateArtifactIcon(iconSlot,item.uri,this.instantiationService,()=>!this._store.isDisposed && this._mediaGeneration===generation);
 
     const texts = row.appendChild($(".oc-vsc-file-texts"));
     const nameSpan = texts.appendChild($("span.oc-vsc-file-name"));
@@ -1467,15 +1514,17 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       b.classList.add(...ThemeIcon.asClassNameArray(codicon));
       b.setAttribute("aria-label", tip);
       this._register(this.hoverService.setupDelayedHover(b, () => ({ content: tip })));
-      this._register(addDisposableListener(b, "click", (e) => { EventHelper.stop(e, true); fn(); }));
+      this._register(addDisposableListener(b, "click", (e) => { EventHelper.stop(e, true); fn(e); }));
       return b;
     };
-    if (ocCanPreviewFile(item.uri)) {
+    if (deliveredApp) {
+      mkAct(Codicon.run,"打开程序…（需要确认）",ev=>void ocAskToOpenPresentedExe(ev,item.uri,this.instantiationService));
+    } else if (ext !== "exe" && ocCanPreviewFile(item.uri)) {
       mkAct(Codicon.eye, "快速预览", () => openPreviewWithPlaylist());
     }
     mkAct(Codicon.copy, "复制文件路径", () => { void navigator.clipboard?.writeText(item.uri.fsPath); });
     mkAct(Codicon.folderOpened, "在资源管理器中显示", () => { void this.commandService.executeCommand("revealFileInOS", item.uri); });
-    mkAct(Codicon.goToFile, "在编辑器中打开", () => openInEditorOrOs());
+    if (ext !== "exe") mkAct(Codicon.goToFile, "在编辑器中打开", () => openInEditorOrOs());
     this._register(this.hoverService.setupDelayedHover(texts, () => ({
       content: [item.title && item.title !== item.name ? `${item.title} (${item.name})` : item.name, specSpan.textContent, item.uri.fsPath].filter(Boolean).join("\n")
     })));
@@ -1709,7 +1758,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
   }
   hasSameContent(other, followingContent, element) {
     const sig = (c) => (c.edits ?? []).map((x) => `${ocUriKey(x.uri)}:${x.added}:${x.removed}`).join("|");
-    const sigA = (c) => (c.artifacts ?? []).map((x) => ocUriKey(x.uri)).join("|");
+    const sigA = (c) => (c.artifacts ?? []).map((x) => `${ocUriKey(x.uri)}:${x.presented===true}:${x.title || ""}`).join("|");
     const sigW = (c) => (c.webSources ?? []).map((x) => `${x.url}:${x.title}`).join("|");
     const sigR = (c) => [(c.relatedUris ?? []).map((u) => ocUriKey(u)).join("|"), (c.candidates ?? []).map((x) => x.path).join("|")].join("#");
     return other.kind === "ocArtifacts" && other.requestId === this.content.requestId && sig(other) === sig(this.content) && sigA(other) === sigA(this.content) && sigW(other) === sigW(this.content) && sigR(other) === sigR(this.content);

@@ -8,6 +8,8 @@
 import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { IFileService } from "./module-0269.mjs";
 import { IDialogService } from "./module-0267.mjs";
+import { INativeHostService } from "./module-2591.mjs";
+import { IWorkspaceTrustManagementService } from "./module-0854.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
 import { IWebviewService } from "./module-1042.mjs";
 import { asWebviewUri } from "./module-1911.mjs";
@@ -23,6 +25,38 @@ import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IWebviewWorkbenchService } from "./module-1120.mjs";
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { Codicon } from "./module-0085.mjs";
+// Internal desktop UI helpers, deliberately not registered as commands, URL handlers or Bridge tools.
+function ocDriveArtifact(uri) {
+  return !!uri && uri.scheme === "file" && !uri.authority && !uri.query && !uri.fragment && /^[a-z]:[\\/]/i.test(uri.fsPath);
+}
+export function ocPresentedExeUri(uri) { return ocDriveArtifact(uri) && /\.exe$/i.test(uri.path); }
+export async function ocDecorateArtifactIcon(slot,uri,insta,alive) {
+  if (!ocDriveArtifact(uri)) return false;
+  try {
+    const native = insta.invokeFunction(a=>a.get(INativeHostService));
+    const data = await native.ocPresentedFileIcon(uri.fsPath);
+    if (!alive() || typeof data!=="string" || data.length>65570 || !data.startsWith("data:image/png;base64,iVBORw0KGgo")) return false;
+    const img=slot.ownerDocument.createElement("img"); img.alt=""; img.draggable=false;
+    img.style.cssText="display:block;width:100%;height:100%;object-fit:contain";
+    img.src=data; await img.decode(); if (!alive()) return false;
+    slot.replaceChildren(img);return true;
+  } catch { return false; }
+}
+export async function ocAskToOpenPresentedExe(ev,uri,insta) {
+  // This route is only called by the button/row on an explicitly delivered file.
+  const left = ev?.type==="click" && ev.button===0;
+  const keyboard = ev?.type==="keydown" && !ev.repeat && (ev.key==="Enter" || ev.key===" ");
+  if (ev?.isTrusted!==true || (!left && !keyboard) || !ocPresentedExeUri(uri)) return;
+  let notify;
+  try {
+    const {host,trust,notes}=insta.invokeFunction(a=>({host:a.get(INativeHostService),trust:a.get(IWorkspaceTrustManagementService),notes:a.get(INotificationService)}));notify=notes;
+    if (!trust.isWorkspaceTrusted()) {notify.warn("受限工作区不能从对话启动程序。可使用“在文件夹中显示”查看文件。");return;}
+    const result=await host.ocConfirmPresentedProgram(uri.fsPath);
+    const why={changed:"确认期间文件已变化，未打开。请重新检查文件。",invalid:"仅支持未重定向的本地 EXE 文件。",unavailable:"请在活动的桌面窗口中打开程序。",failed:"Windows 未能打开此程序。"};
+    if (why[result]) notify.warn(why[result]);
+  } catch {notify?.warn("无法打开程序。可使用“在文件夹中显示”查看文件。");}
+}
+
 var OC_FP_ID = "opencode.previewFile";
 var OC_FP_TEXT_LIMIT = 100 * 1024 * 1024;
 var OC_FP_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|apng)$/i;

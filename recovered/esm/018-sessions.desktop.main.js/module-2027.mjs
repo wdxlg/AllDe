@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/attachments/chatAttachmentWidgets.ts
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocDecorateArtifactIcon, ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
 import { Emitter, Event2 } from "./module-0017.mjs";
 import { $, EventHelper, EventType, addDisposableListener, addStandardDisposableListener, append, getWindow } from "./module-0075.mjs";
@@ -274,11 +274,41 @@ var FileAttachmentWidget = class extends AbstractChatAttachmentWidget {
     this.element.ariaLabel = this.appendDeletionHint(ariaLabel);
     if (attachment.kind === "file") {
       this.attachSaveButton(resource, fileBasename, options3.supportsDeletion);
+      if (resource.scheme === "file" && !resource.authority && !resource.query && !resource.fragment && !/^[\\/]{2}/.test(resource.fsPath)) {
+        void this.ocFileChipPreview(resource,fileBasename,range2,correspondingContentReference?.options?.status?.description,attachment.omittedState === 2);
+      }
     }
     this.instantiationService.invokeFunction((accessor) => {
       this._register(hookUpResourceAttachmentDragAndContextMenu(accessor, this.element, resource));
     });
     this.addResourceOpenHandlers(resource, range2);
+  }
+  async ocFileChipPreview(resource,name,range,title,keepWarning) {
+    const live=()=>!this._store.isDisposed, doc=this.element.ownerDocument;
+    const mount=(node)=>{
+      if(!live())return;
+      // Keep the omission/warning marker: a local visual preview never changes what the model receives.
+      if(!keepWarning)this.label.setFile(resource,{hidePath:true,hideIcon:true,fileKind:0,range,title});
+      this.element.prepend(node);
+      this._register(toDisposable(()=>node.remove()));
+    };
+    try {
+      if(!/\.(?:png|jpe?g|gif|webp|bmp|ico|avif|apng)$/i.test(name)) {
+        const slot=doc.createElement("span");slot.style.cssText="display:inline-flex;width:16px;height:16px;align-self:center;flex:none";
+        if(await ocDecorateArtifactIcon(slot,resource,this.instantiationService,live))mount(slot);
+        return;
+      }
+      const max=12*1024*1024, stat=await this.fileService.stat(resource);
+      if(!live()||stat.isDirectory||stat.isSymbolicLink||!stat.size||stat.size>max)return;
+      const read=await this.fileService.readFile(resource,{limits:{size:max}});
+      if(!live() || !read.value.byteLength || read.value.byteLength>max)return;
+      const img=doc.createElement("img");img.alt="";img.draggable=false;
+      img.style.cssText="width:32px;height:20px;object-fit:contain;border-radius:2px;align-self:center;flex:none";
+      const content=createImageHoverContent(resource,name,read.value.buffer,resource.toString()+":"+stat.mtime,void 0,void 0,(url)=>{
+        if(!live())return;img.onload=()=>{if(!live())return;mount(img);this._register(this.hoverService.setupDelayedHover(img,{content:content.element,style:1}));};img.src=url;
+      },name,true);
+      this._register(content.disposable);
+    } catch { /* Keep the filename, theme icon and existing open behavior on failure. */ }
   }
   attachSaveButton(resource, name, supportsDeletion) {
     if (supportsDeletion) {
