@@ -3114,7 +3114,9 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
     const selectedVendor = typeof request?.model?.vendor === "string" ? request.model.vendor : void 0;
     const selectedProvider = selectedVendor ? modelProviders[selectedVendor] : void 0;
     const selectedProviderModelId = selectedProvider && typeof request.model.id === "string" && request.model.id ? request.model.id : void 0;
-    if (request?.model?._ocMissingSelectedModelId) {
+    const retainedDuty = selectedVendor === "opencode" && typeof selectedProviderModelId === "string" && selectedProviderModelId.startsWith("oc-duty:") &&
+      (globalThis.__ocDuty?.models?.() || []).some((seat) => seat.name === selectedProviderModelId.slice(8));
+    if (request?.model?._ocMissingSelectedModelId && !retainedDuty) {
       const goneName = String(request.model._ocMissingModelName || request.model.name || request.model.id || request.model._ocMissingSelectedModelId).trim();
       return {
         errorDetails: { message: `模型「${goneName}」已不存在或已下线（未自动切换其他模型）。请在下方模型选择器中切换到其他可用模型后再发送。` },
@@ -3691,6 +3693,9 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         ocDutyUsageLabel = ocCleanTurnTitle(histFirst?.prompt) || ocCleanTurnTitle(request?.prompt) || "新对话";
       }
       const ocDutyLiveEntry = ocDutyAgentKey ? {
+        routeId: require("node:crypto").randomUUID(),
+        isCancelled: () => token.isCancellationRequested,
+        onCancel: (notify) => token.onCancellationRequested(notify),
         agentName: String(effectiveModel || "").trim(),
         usageLabel: ocDutyUsageLabel,
         chatTaskOwnerId,
@@ -3974,7 +3979,10 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           ocEmitToolReferences(item);
         }
       } : null;
-      if (ocDutyLiveEntry) ocDutyLiveMap.set(ocDutyAgentKey, ocDutyLiveEntry);
+      if (ocDutyLiveEntry) {
+        ocDutyLiveMap.set(ocDutyAgentKey, ocDutyLiveEntry); // seat-level UI presence, not message routing
+        (globalThis.__ocDutyChatTurns ??= new Map()).set(ocDutyLiveEntry.routeId, ocDutyLiveEntry);
+      }
       if (ocDutyLiveEntry) {
         ocDutyCleanupKey = ocDutyAgentKey;
         ocDutyCleanupEntry = ocDutyLiveEntry;
@@ -4035,6 +4043,9 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         reasoningEffort: effectiveRuntimeModel.reasoningEffort,
         serviceTier: effectiveRuntimeModel.codex ? effectiveRuntimeModel.serviceTier : effectiveRuntimeModel.ocExtraServiceTier,
         ...!effectiveRuntimeModel.codex && effectiveRuntimeModel.ocExtraBody ? { extraBody: effectiveRuntimeModel.ocExtraBody } : {},
+        ...(ocDutyLiveEntry && effectiveRuntimeModel.providerKey === "oc-duty" && /^http:\/\/127\.0\.0\.1:\d+\/v1\/?$/.test(effectiveRuntimeModel.baseUrl) ? {
+          extraBody: { ...effectiveRuntimeModel.ocExtraBody, oc_duty_turn: ocDutyLiveEntry.routeId }
+        } : {}),
         contextWindow: effectiveRuntimeModel.contextWindow,
         maxOutputTokens: effectiveRuntimeModel.maxOutputTokens,
         // dsh-context-align item4: 会变的权限说明、「MCP 工具已变」提示放到本轮用户消息末尾，系统提示保持不变
@@ -4453,6 +4464,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       try { ocDutyTurnUse?.dispose?.(); } catch {}
       for (const l of ocDutySubLeases) { try { l?.dispose?.(); } catch {} }
       try {
+        if (ocDutyCleanupEntry) globalThis.__ocDutyChatTurns?.delete(ocDutyCleanupEntry.routeId);
         if (ocDutyCleanupEntry && globalThis.__ocDutyLiveChats?.get?.(ocDutyCleanupKey) === ocDutyCleanupEntry) {
           globalThis.__ocDutyLiveChats.delete(ocDutyCleanupKey);
         }

@@ -373,6 +373,7 @@ var BridgeMcpTransport = class {
   async handlePost(request, response, body, sessionId) {
     const source=this.assistantBinding(request,response);if(!source.ok)return;
     const reqDutyCtx = {
+      dutyTaskId: extractDutyHeader(request.headers, "x-opencode-duty-task"),
       dutySeatToken: extractDutyHeader(request.headers, "x-opencode-duty-seat"),
       dutyName: extractDutyHeader(request.headers, "x-opencode-duty-name")
     };
@@ -686,6 +687,7 @@ var BridgeMcpTransport = class {
         commandOwnerId,
         taskOwnerId: resolvedTaskOwner,
         sessionId: effectiveSessionId,
+        dutyTaskId: reqCtx?.dutyTaskId,
         dutySeatToken: reqCtx?.dutySeatToken,
         dutyName: reqCtx?.dutyName,
         clientName: (() => { try { return (server.getClientVersion?.() ?? server.server?.getClientVersion?.())?.name; } catch { return void 0; } })(),

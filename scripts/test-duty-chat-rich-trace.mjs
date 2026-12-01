@@ -61,6 +61,7 @@ test('multi-seat concurrent duty sessions forward 100% of tool cards to the righ
   try {
     let now = 1_796_034_800_000;
     cc = new CanvasConsole({ now: () => now });
+    cc.dutyPublishSeats = () => {}; // never announce fixture seats in the real shared hub
     cc.configure({ storeDir: tmpDir, backend: makeBackend() });
     const liveMap = new Map();
     globalThis.__ocDutyLiveChats = liveMap;
@@ -104,8 +105,8 @@ test('multi-seat concurrent duty sessions forward 100% of tool cards to the righ
     liveMap.set('opencode-duty-8c81', liveA);
     liveMap.set('opencode-duty-f498', liveB);
 
-    const askPromiseA = cc.dutyAsk('opencode-duty-8c81', '请修复显示问题', {});
-    const askPromiseB = cc.dutyAsk('opencode-duty-f498', '另一个并行任务', {});
+    const askPromiseA = cc.dutyAsk('opencode-duty-8c81', '请修复显示问题', { liveChat: liveA });
+    const askPromiseB = cc.dutyAsk('opencode-duty-f498', '另一个并行任务', { liveChat: liveB });
 
     // Both seats claim their respective requests concurrently!
     const claimA = await cc.handleChatTool('duty', { action: 'wait', name: 'opencode-duty-8c81', seat_token: tokA, timeout_ms: 1000 }, {
@@ -137,7 +138,7 @@ test('multi-seat concurrent duty sessions forward 100% of tool cards to the righ
     });
     cc.end(recRead, { content: [{ type: 'text', text: '=== READ_FILES BEGIN ===' }] });
 
-    // Seat A also calls apply_patch on another stateless connection using ONLY the linked card reference (no token, no session)
+    // A card label/reference alone must never inject a tool or its output into another live chat.
     const ephemeralOwner2 = 'bridge:77777777-6666-4555-a444-333333333333';
     const recPatch = cc.begin(ephemeralOwner2, { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty' }, 'apply_patch', {
       patch: '*** Begin Patch\n*** Update File: OpenCode-Source/recovered/shared/canvas-console.mjs\n*** End Patch'
@@ -152,12 +153,12 @@ test('multi-seat concurrent duty sessions forward 100% of tool cards to the righ
 
     assert.deepEqual(
       eventsA.filter((e) => e.type === 'tool_start').map((e) => e.name),
-      ['set_todos', 'read_files', 'apply_patch'],
-      'All 3 tools from Seat A (stateful, header-token stateless, and cardRef stateless) must reach liveChat A'
+      ['set_todos', 'read_files'],
+      'Only authenticated seat A calls reach the originating liveChat A'
     );
     assert.deepEqual(
       eventsA.filter((e) => e.type === 'tool_end').map((e) => e.name),
-      ['set_todos', 'read_files', 'apply_patch']
+      ['set_todos', 'read_files']
     );
     assert.deepEqual(
       eventsB.filter((e) => e.type === 'tool_start').map((e) => e.name),

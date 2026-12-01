@@ -2411,6 +2411,15 @@ var OpenCodeLanguageModelProvider = class {
     };
   }
   async resolveRuntimeModel(modelId, modelConfiguration, options) {
+    const explicitDuty = this.providerMode === "api" && typeof modelId === "string" && /^(?:opencode\/)?oc-duty:(.+)$/.exec(modelId);
+    if (explicitDuty) {
+      // The picker cache is advisory. Never resolve a retained duty seat through the legacy API provider.
+      const name = explicitDuty[1];
+      if (!(globalThis.__ocDuty?.models?.() || []).some((d) => d.name === name)) return void 0;
+      const port = await ocDutyEnsureServer();
+      if (!port || !(globalThis.__ocDuty?.models?.() || []).some((d) => d.name === name)) return void 0;
+      return resolveRequestConfig(ocDutyRuntimeConfig(this, name, port), modelConfiguration);
+    }
     if (modelId && this.providerMode === "api") {
       const grouped = await this.resolveModelGroup(modelId, modelConfiguration, options);
       if (grouped !== void 0) return grouped ?? void 0;
@@ -3154,8 +3163,8 @@ function ocDutyItems(messages) {
     return { role: role === "developer" ? "system" : role, t: t.trim() };
   }).filter((x) => x.t);
 }
-var ocDutyAiSeen = new Map(); // duty-delta-20261127: 每个值守 AI 已经收到过的规则、工具、长内容（跨对话 / 协作任务去重）
-function ocDutyPrompt(name, messages, tools) {
+var ocDutyLastThread = new Map();
+function ocDutyPrompt(name, messages, tools, threadId = "", forceFull = false) {
   const who = { system: "系统", user: "用户", assistant: "你（助手）", tool: "工具结果" };
   const all = ocDutyItems(messages);
   const sys = all.filter((x) => x.role === "system").map((x) => x.t).join("\n\n");
@@ -3163,27 +3172,21 @@ function ocDutyPrompt(name, messages, tools) {
   const toolList = (Array.isArray(tools) ? tools : []).map((t) => t?.function || t).filter((f) => f && typeof f.name === "string");
   const toolSig = new Map(toolList.map((f) => [f.name, ocDutyHash([f.description || "", f.parameters || f.inputSchema || {}])]));
   let since = 0; try { since = (globalThis.__ocDuty?.models?.() || []).find((m) => m.name === name)?.since || 0; } catch {}
-  let seen = ocDutyAiSeen.get(name);
-  if (!seen || seen.since !== since) { seen = { since, lines: new Set(), tools: new Map(), items: new Set() }; ocDutyAiSeen.set(name, seen); }
-  const firstUser = conv.find((x) => x.role === "user")?.t || "";
-  const key = name + "|" + ocDutyHash(firstUser);
-  const st = ocDutySessions.get(key);
-  const prefixOk = st && st.since === since && conv.length >= st.sent && ocDutyHash(conv.slice(0, st.sent).map((x) => x.role + ":" + x.t)) === st.prefix;
+  const key = threadId ? JSON.stringify([name, threadId]) : null;
+  const st = key ? ocDutySessions.get(key) : null;
+  const prefixOk = !!(!forceFull && st && ocDutyLastThread.get(name)?.committed === key && st.since === since && conv.length > st.sent &&
+    conv.slice(st.sent).some((x) => x.role !== "assistant") && ocDutyHash(conv.slice(0, st.sent).map((x) => x.role + ":" + x.t)) === st.prefix);
+  // A cancelled/interleaved turn may still have reached the listener. Do not assume it remembers another chat.
+  const delivery = { committed: null };
+  ocDutyLastThread.delete(name); ocDutyLastThread.set(name, delivery);
+  while (ocDutyLastThread.size > 200) ocDutyLastThread.delete(ocDutyLastThread.keys().next().value);
+  const seen = prefixOk ? st.seen : { lines: new Set(), tools: new Map() };
   const sysHash = ocDutyHash(sys);
   const sysLines = sys.split("\n");
   const lineKey = (l) => ocDutyHash(l.trim());
-  const itemHash = (x) => ocDutyHash(x.role + ":" + x.t);
-  const fmt = (x) => "[" + (who[x.role] || x.role) + "]\n" + x.t.slice(0, 100000);
-  const fmtSeen = (x) => {
-    if (seen.items.has(itemHash(x)) && x.t.length > 300) return "[" + (who[x.role] || x.role) + "]（之前发给过你，省略；开头：" + x.t.replace(/\s+/g, " ").slice(0, 60) + "…）";
-    if (x.t.length < 400) return fmt(x); // duty-thr-20261128: 协作群聊一次只有一两千字，也要按行去重
-    // 长内容（比如协作群聊记录、规则、人设）按行去重：之前发过的行折成一句
-    const out = []; let run = 0;
-    const flush = () => { if (run) { out.push("（…之前发给过你的 " + run + " 行省略…）"); run = 0; } };
-    for (const l of x.t.split("\n")) { if (l.trim().length >= 20 && seen.lines.has(lineKey(l))) { run++; continue; } flush(); out.push(l); }
-    flush();
-    return "[" + (who[x.role] || x.role) + "]\n" + out.join("\n").slice(0, 100000);
-  };
+  const bound = (text, max) => text.length <= max ? text : text.slice(0, Math.floor(max / 2) - 35) + `\n（中间省略，原文共 ${text.length} 字符）\n` + text.slice(-Math.floor(max / 2));
+  const userText = (text) => text.length <= 100000 ? text : bound(text.replace(/<runtime_context>[\s\S]*?<\/runtime_context>/g, (block) => bound(block, 8000)), 100000);
+  const fmt = (x) => "[" + (who[x.role] || x.role) + "]\n" + (x.role === "user" ? userText(x.t) : x.t.slice(0, 100000));
   const toolsPart = (list, title) => {
     const fresh = list.filter((f) => seen.tools.get(f.name) !== toolSig.get(f.name));
     const same = list.length - fresh.length;
@@ -3203,12 +3206,21 @@ function ocDutyPrompt(name, messages, tools) {
   };
   let text;
   if (!prefixOk) {
-    // 新对话（或对不上）：发完整上下文，但这个值守 AI 已经收过的规则、工具和长内容只留一句提示
+    // Reserve room for the actual request before adding bounded historical context.
     const head = sysPart("系统");
-    const tail = []; let size = head.length;
-    for (let i = conv.length - 1; i >= 0; i--) { const s2 = fmtSeen(conv[i]); if (size + s2.length > 300000 && tail.length) break; tail.unshift(s2); size += s2.length; }
+    const tail = [];
+    const latestUser = conv.map((x) => x.role).lastIndexOf("user");
+    const current = latestUser < 0 ? "" : fmt(conv[latestUser]);
+    let budget = 300000 - head.length - current.length;
+    for (let i = conv.length - 1; i >= 0; i--) {
+      if (i === latestUser) { tail.unshift(current); continue; }
+      const item = conv[i];
+      const s2 = item.role === "user" ? "[历史用户消息]\n" + item.t.slice(0, 100000) : fmt(item);
+      if (s2.length > budget) continue;
+      tail.unshift(s2); budget -= s2.length;
+    }
     const skipped = conv.length - tail.length;
-    text = "（新的对话。之后同一对话只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + head + (skipped > 0 ? "（更早的 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "OpenCode 可用工具（可直接 MCP 调用，或在 duty(action=\"done\") / duty_report 里填 tool_calls=[{name, arguments}]）");
+    text = "（新的对话。之后同一对话只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + head + (skipped > 0 ? "（上下文中有 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "OpenCode 可用工具（可直接 MCP 调用，或在 duty(action=\"done\") / duty_report 里填 tool_calls=[{name, arguments}]）");
   } else {
     // 同一对话：只发新增。紧跟在上次请求后面的「助手」消息就是它自己上次的回复，不再发回去。
     let fresh = conv.slice(st.sent); while (fresh.length && fresh[0].role === "assistant") fresh = fresh.slice(1);
@@ -3227,20 +3239,31 @@ function ocDutyPrompt(name, messages, tools) {
       const rcBlock = x.t.slice(rcIdx, rcEnd + "</runtime_context>".length);
       const rcLines = rcBlock.split("\n").filter((l) => !(l.trim().length >= 20 && seen.lines.has(lineKey(l))));
       const innerChanged = rcLines.filter((l) => { const t = l.trim(); return t && t !== "<runtime_context>" && t !== "</runtime_context>"; });
-      return "[" + (who[x.role] || x.role) + "]\n" + (innerChanged.length ? userBody + "\n\n<runtime_context（仅列变化项）>\n" + innerChanged.join("\n") + "\n</runtime_context>" : userBody).slice(0, 100000);
+      const after = x.t.slice(rcEnd + "</runtime_context>".length);
+      return "[" + (who[x.role] || x.role) + "]\n" + userText(userBody + (innerChanged.length ? "\n\n<runtime_context（仅列变化项）>\n" + innerChanged.join("\n") + "\n</runtime_context>" : "") + after);
     };
     for (const x of fresh) parts.push(fmtDeltaItem(x));
     text = "（接着上次的对话，只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + (parts.join("\n\n") || "（没有新内容，接着做。）");
   }
+  // The outer duty envelope has a 400k limit. Put the actual user request first if history/tools overflow it.
+  if (text.length > 395000) {
+    const latest = conv.findLast((x) => x.role === "user");
+    const focus = latest ? "[本轮最近的用户消息]\n" + userText(latest.t) + "\n\n" : "";
+    text = focus + bound(text, 395000 - focus.length);
+  }
   const commit = () => {
+    if (!key || ocDutyLastThread.get(name) !== delivery) return;
+    delivery.committed = key;
     ocDutySessions.delete(key);
-    ocDutySessions.set(key, { since, sent: conv.length, prefix: ocDutyHash(conv.map((x) => x.role + ":" + x.t)), sys: sysHash, tools: toolSig });
+    ocDutySessions.set(key, { since, sent: conv.length, prefix: ocDutyHash(conv.map((x) => x.role + ":" + x.t)), sys: sysHash, tools: toolSig, seen });
     while (ocDutySessions.size > 200) ocDutySessions.delete(ocDutySessions.keys().next().value);
     for (const l of sysLines) if (l.trim().length >= 20) seen.lines.add(lineKey(l));
     for (const [n, sig] of toolSig) seen.tools.set(n, sig);
-    for (const x of conv) { if (x.t.length > 300) seen.items.add(itemHash(x)); if (x.t.length >= 400) for (const l of x.t.split("\n")) if (l.trim().length >= 20) seen.lines.add(lineKey(l)); }
+    for (const x of conv) if (x.role === "user") {
+      const rc = x.t.match(/<runtime_context>[\s\S]*?<\/runtime_context>/g)?.at(-1);
+      if (rc) for (const line of rc.split("\n")) if (line.trim().length >= 20) seen.lines.add(lineKey(line));
+    }
     if (seen.lines.size > 20000) seen.lines = new Set([...seen.lines].slice(-12000));
-    if (seen.items.size > 5000) seen.items = new Set([...seen.items].slice(-3000));
   };
   return { text, commit, full: !prefixOk };
 }
@@ -3259,8 +3282,14 @@ function ocDutyEnsureServer() {
       req.on("end", async () => {
         let body; try { body = JSON.parse(raw); } catch { return json(400, { error: { message: "bad json" } }); }
         const name = String(body?.model || "");
-        const cbs = [];
-        const token = { isCancellationRequested: false, onCancellationRequested: (f) => { cbs.push(f); return { dispose() {} }; } };
+        const route = body?.oc_duty_turn;
+        const liveChat = typeof route === "string" ? globalThis.__ocDutyChatTurns?.get(route) : null;
+        if (route !== undefined && (!liveChat || String(liveChat.agentName).toLowerCase() !== name.trim().toLowerCase() || liveChat.isCancelled?.())) {
+          return json(409, { error: { message: "此值守请求已结束或与当前模型不匹配。" } });
+        }
+        const threadId = liveChat?.chatSessionKey || "";
+        const cbs = new Set();
+        const token = { isCancellationRequested: false, onCancellationRequested: (f) => { cbs.add(f); return { dispose: () => cbs.delete(f) }; } };
         res.on("close", () => { if (!res.writableFinished) { token.isCancellationRequested = true; for (const f of cbs) { try { f(); } catch {} } } });
         const id = "chatcmpl-duty-" + Date.now().toString(36), created = Math.floor(Date.now() / 1e3);
         if (body?.stream) {
@@ -3285,8 +3314,8 @@ function ocDutyEnsureServer() {
               } catch {}
             };
             let dp = null; // duty-reconnect-20261128: 等值守 AI 真正接单时才生成请求（那时才知道它是不是重新上岗），断线期间排队的请求重连后也拿到完整上下文
-            const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token, onProgress, caller: ocDutyInferCaller(name, body.messages) });
-            dp?.commit();
+            const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, onProgress, caller: ocDutyInferCaller(body.messages, liveChat) });
+            if (!token.isCancellationRequested && !liveChat?.isCancelled?.()) dp?.commit();
             const sliceCodepoints = (str, stepChars) => {
               const cps = Array.from(String(str || ""));
               const out = [];
@@ -3294,7 +3323,7 @@ function ocDutyEnsureServer() {
               return out;
             };
             const pacePause = (ms) => new Promise((r) => setTimeout(r, ms));
-            const liveDutyEntry = (typeof reply === "object" && reply?._liveChat) || globalThis.__ocDutyLiveChats?.get?.(name.trim().toLowerCase());
+            const liveDutyEntry = (typeof reply === "object" && reply?._liveChat) || liveChat;
             try { liveDutyEntry?.flushStream?.(); } catch {}
             const alreadyStreamedThinking = String(liveDutyEntry?.getLastDutyThinking?.() || "").trim();
             const alreadyStreamedAllThinking = String(liveDutyEntry?.getAllDutyThinking?.() || "").trim();
@@ -3354,8 +3383,8 @@ function ocDutyEnsureServer() {
         try {
           if (!globalThis.__ocDuty?.ask) throw new Error("duty service not ready");
           let dp = null; // duty-reconnect-20261128
-          const reply = await globalThis.__ocDuty.ask(name, () => (dp = ocDutyPrompt(name, body.messages, body.tools)).text, { token, caller: ocDutyInferCaller(name, body.messages) });
-          dp?.commit();
+          const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, caller: ocDutyInferCaller(body.messages, liveChat) });
+          if (!token.isCancellationRequested && !liveChat?.isCancelled?.()) dp?.commit();
           const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
           json(200, { id, object: "chat.completion", created, model: name, choices: [{ index: 0, message: { role: "assistant", content: text0 || (calls.length ? null : ""), ...(calls.length ? { tool_calls: calls } : {}) }, finish_reason: calls.length ? "tool_calls" : "stop" }] });
         } catch (error) { json(502, { error: { message: String(error?.message || error) } }); }
@@ -3367,9 +3396,8 @@ function ocDutyEnsureServer() {
   });
   return ocDutyServerReady;
 }
-function ocDutyInferCaller(name, messages) {
+function ocDutyInferCaller(messages, live) {
   try {
-    const live = globalThis.__ocDutyLiveChats?.get?.(String(name || "").trim().toLowerCase());
     if (live?.usageLabel) return String(live.usageLabel);
     const msgs = Array.isArray(messages) ? messages : [];
     const flatText = (m) => {
@@ -3392,6 +3420,10 @@ function ocDutyInferCaller(name, messages) {
   } catch {}
   return "";
 }
+function ocDutyRuntimeConfig(provider, name, port) {
+  const base = provider.configuredRuntimeBase({ baseUrl: "http://127.0.0.1:" + port + "/v1", apiKey: ocDutySecret, protocol: "openai-chat-completions" });
+  return { ...base, model: name, providerKey: "oc-duty", ...(() => { const t = 9e7; /* duty-nolimit-20261128: 请求本身不设限（取运行时允许的最大值）；值守 AI 断线时由值守那边按保留时间退回请求 */ return { timeoutMs: t, firstTokenTimeoutMs: t, idleTimeoutMs: t, totalTimeoutMs: t }; })(), retries: 0, contextWindow: 2e5, imageInput: false, reasoningEffort: void 0, reasoningEfforts: [], description: "\u503C\u5B88 AI" };
+}
 var ocDutyInfoOriginal = OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation;
 OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation = async function(options, token) {
   const list = await ocDutyInfoOriginal.call(this, options, token);
@@ -3400,13 +3432,13 @@ OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation = as
   globalThis.__ocDutyRefresh = () => this.refresh();
   let duty = [];
   try { duty = globalThis.__ocDuty?.models?.() || []; } catch {}
-  for (const id of [...this.runtimeModels.keys()]) if (String(id).startsWith("oc-duty:")) this.runtimeModels.delete(id);
-  if (!duty.length) return list;
-  const port = await ocDutyEnsureServer();
-  if (!port) return list;
+  const port = duty.length ? await ocDutyEnsureServer() : 0;
+  duty = globalThis.__ocDuty?.models?.() || [];
+  const current = new Set(duty.map((d) => "oc-duty:" + d.name));
+  for (const id of this.runtimeModels.keys()) if (String(id).startsWith("oc-duty:") && !current.has(id)) this.runtimeModels.delete(id);
+  if (!port || !duty.length) return list;
   const extra = duty.map((d) => {
-    const base = this.configuredRuntimeBase({ baseUrl: "http://127.0.0.1:" + port + "/v1", apiKey: ocDutySecret, protocol: "openai-chat-completions" });
-    const config2 = { ...base, model: d.name, providerKey: "oc-duty", ...(() => { const t = 9e7; /* duty-nolimit-20261128: 请求本身不设限（取运行时允许的最大值）；值守 AI 断线时由值守那边按保留时间退回请求 */ return { timeoutMs: t, firstTokenTimeoutMs: t, idleTimeoutMs: t, totalTimeoutMs: t }; })(), retries: 0, contextWindow: 2e5, imageInput: false, reasoningEffort: void 0, reasoningEfforts: [], description: "\u503C\u5B88 AI" };
+    const config2 = ocDutyRuntimeConfig(this, d.name, port);
     const id = "oc-duty:" + d.name;
     this.runtimeModels.set(id, config2);
     const inUse = !!d.inUse;

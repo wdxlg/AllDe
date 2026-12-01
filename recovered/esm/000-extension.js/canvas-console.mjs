@@ -87,7 +87,9 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "        try: c.close()",
     "        except Exception: pass",
     "def _parse_body(raw, ct, exp_id):",
-    "    if not raw: return {}",
+    "    if not raw:",
+    "        if exp_id is not None: raise ValueError('Missing JSON-RPC response')",
+    "        return {}",
     "    if 'text/event-stream' in ct or raw.startswith('event:') or raw.startswith('data:'):",
     "        last_ev = None",
     "        for ln in raw.splitlines():",
@@ -98,15 +100,19 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                        obj = json.loads(s); last_ev = obj",
     "                        if exp_id is not None and obj.get('id') == exp_id: return obj",
     "                    except Exception: pass",
-    "        return last_ev if last_ev is not None else {'raw': raw}",
-    "    return json.loads(raw)",
-    "def post_json(url, payload, sid=None, connect_to=8.0, read_to=45.0, pooled=True, seat_tok='', duty_name=''):",
+    "        if exp_id is not None: raise ValueError('No matching JSON-RPC response id')",
+    "        return last_ev or {}",
+    "    obj = json.loads(raw)",
+    "    if exp_id is not None and (not isinstance(obj, dict) or obj.get('id') != exp_id): raise ValueError('Unrelated JSON-RPC response')",
+    "    return obj",
+    "def post_json(url, payload, sid=None, connect_to=8.0, read_to=45.0, pooled=True, seat_tok='', duty_name='', duty_task=''):",
     "    u = urllib.parse.urlsplit(url)",
     "    scheme = u.scheme or 'https'; netloc = u.netloc; path = (u.path or '/') + (('?' + u.query) if u.query else '')",
     "    data = json.dumps(payload, ensure_ascii=False).encode('utf-8')",
     "    hdrs = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'Mcp-Protocol-Version': '2025-03-26', 'User-Agent': 'opencode-duty/2.3', 'Connection': 'keep-alive', 'Content-Length': str(len(data))}",
     "    if sid: hdrs['Mcp-Session-Id'] = sid",
     "    if seat_tok: hdrs['X-Opencode-Duty-Seat'] = str(seat_tok)",
+    "    if duty_task: hdrs['X-Opencode-Duty-Task'] = str(duty_task)",
     "    if duty_name:",
     "        try: hdrs['X-Opencode-Duty-Name'] = str(duty_name).encode('ascii').decode('ascii')",
     "        except Exception: hdrs['X-Opencode-Duty-Name'] = urllib.parse.quote(str(duty_name))",
@@ -144,7 +150,9 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                _drop_conn(); raise",
     "            except Exception:",
     "                _drop_conn()",
-    "                if reused and attempt == 0: continue",
+    "                # With an unknown reply, never blindly repeat a mutating tool on a new connection.",
+    "                read_only = (payload.get('params') or {}).get('name') in ('duty_wait',) or ((payload.get('params') or {}).get('name') == 'duty' and ((payload.get('params') or {}).get('arguments') or {}).get('action') in ('wait', 'check'))",
+    "                if reused and attempt == 0 and read_only: continue",
     "                raise",
     "def is_duty_terminated(res_obj, sc, txt):",
     "    ec = (sc.get('error_code') or '') if isinstance(sc, dict) else ''",
@@ -186,21 +194,19 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "        for attempt in range(2):",
     "            if not st.get('session_id'): st = ensure_session(url, st)",
     "            try:",
-    "                res, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':tool_name,'arguments':call_args}}, st.get('session_id'), 8.0, read_to, seat_tok=st.get('seat_token',''), duty_name=st.get('name',''))",
+    "                res, sid = post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':tool_name,'arguments':call_args}}, st.get('session_id'), 8.0, read_to, seat_tok=st.get('seat_token',''), duty_name=st.get('name',''), duty_task=st.get('active_task_id',''))",
     "            except urllib.error.HTTPError as he:",
-    "                if attempt == 0 and he.code in (400, 404, 409): st['session_id'] = None; save_st(st); continue",
+    "                if attempt == 0 and he.code in (400, 404, 409) and ('session' in str(he.reason).lower()) and ('missing' in str(he.reason).lower() or 'invalid' in str(he.reason).lower() or 'not found' in str(he.reason).lower()): st['session_id'] = None; save_st(st); continue",
     "                raise",
-    "            if attempt == 0 and isinstance(res, dict) and res.get('error') and 'session' in str(res.get('error')).lower():",
+    "            if attempt == 0 and isinstance(res, dict) and res.get('error') and any(x in str(res['error']).lower() for x in ('missing mcp session', 'invalid session id', 'session not found')):",
     "                st['session_id'] = None; save_st(st); continue",
     "            st['session_id'] = sid; st['last_ok'] = time.time(); save_st(st)",
     "            txt = chr(10).join(c.get('text','') for c in ((res.get('result') or {}).get('content') or []) if isinstance(c, dict))",
-    "            if attempt == 0 and ('Unknown or missing MCP session' in str(res)):",
-    "                st['session_id'] = None; save_st(st); continue",
-    "            if attempt == 0 and ('RULES_ACK_REQUIRED' in txt or 'RULES_STALE' in txt):",
+    "            if attempt == 0 and (res.get('result') or {}).get('isError') and (txt.startswith('RULES_ACK_REQUIRED') or txt.startswith('RULES_STALE')):",
     "                try: post_json(url, {'jsonrpc':'2.0','id':next_rpc_id(st),'method':'tools/call','params':{'name':'start','arguments':{}}}, sid, 8.0, 15.0, seat_tok=st.get('seat_token',''), duty_name=st.get('name',''))",
     "                except Exception: pass",
     "                continue",
-    "            if tool_name == 'set_todos' and isinstance(res, dict):",
+    "            if tool_name == 'set_todos' and isinstance(res, dict) and not res.get('error') and not (res.get('result') or {}).get('isError'):",
     "                sc_td = ((res.get('result') or {}).get('structuredContent') or {})",
     "                if isinstance(sc_td, dict):",
     "                    cid = sc_td.get('task_id') or sc_td.get('card_id') or call_args.get('task_id')",
@@ -328,12 +334,12 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "        r_obj = (res.get('result') or {}) if isinstance(res, dict) else {}",
     "        sc = (r_obj.get('structuredContent') or {}) if isinstance(r_obj, dict) else {}",
     "        if isinstance(sc, dict) and sc.get('seat_token'): st['seat_token'] = sc['seat_token']",
-    "        if status_v in ('done', 'failed') and st.get('active_task_id') == tid: st['active_task_id'] = None; st['active_card_id'] = None; st['active_overview_session_id'] = None",
-    "        elif status_v == 'progress': st['active_task_id'] = tid",
+    "        if status_v in ('done', 'failed') and sc.get('task_id') == tid and sc.get('status') == status_v and not r_obj.get('isError') and st.get('active_task_id') == tid: st['active_task_id'] = None; st['active_card_id'] = None; st['active_overview_session_id'] = None",
+    "        elif status_v == 'progress' and sc.get('task_id') == tid and sc.get('status') == 'progress' and not r_obj.get('isError'): st['active_task_id'] = tid",
     "        save_st(st)",
     "        if is_duty_terminated(r_obj, sc, txt):",
     "            st.update({'replaced': True, 'name': '', 'seat_token': '', 'active_task_id': None, 'session_id': None}); save_st(st)",
-    "        emit_json({'status': 'reported', 'name': st.get('name',''), **step_meta(st), 'response': res}); return",
+    "        emit_json({'status': ('reported' if not r_obj.get('isError') and not res.get('error') else 'not_acknowledged'), 'name': st.get('name',''), **step_meta(st), 'response': res}); return",
     "    if op == 'leave':",
     "        a = {'action': 'leave'}",
     "        if st.get('name'): a['name'] = st['name']",
@@ -354,7 +360,7 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "            if time.time() - t0 >= max_sec - 5:",
     "                emit_json({'status': 'ROUND_ROTATE', 'window_elapsed_continue_immediately': True, 'name': st.get('name',''), 'seat_token': st.get('seat_token',''), **step_meta(st)}); return",
     "            try:",
-    "                args = {'action': 'wait', 'timeout_ms': 25000}",
+    "                args = {'action': 'wait', 'timeout_ms': 25000, 'fresh': True}",
     "                if st.get('name'): args['name'] = st['name']",
     "                elif MODEL_HINT: args['model'] = MODEL_HINT",
     "                if st.get('seat_token'): args['seat_token'] = st['seat_token']",
@@ -372,7 +378,7 @@ export function buildDutyRunnerScript(name, seatToken, graceMin = dutyGraceMinut
     "                    st.update({'replaced': True, 'name': '', 'seat_token': '', 'active_task_id': None, 'session_id': None}); save_st(st)",
     "                    emit_json({'status': 'terminated', 'stop': True, 'seat_cleared_for_next_onboarding': True, 'response': res}); return",
     "                if r_obj.get('isError'):",
-    "                    if 'DUTY_NAME_TAKEN' in txt or sc.get('error_code') == 'DUTY_NAME_TAKEN':",
+    "                    if not st.get('seat_token') and (txt.startswith('DUTY_NAME_TAKEN') or sc.get('error_code') == 'DUTY_NAME_TAKEN'):",
     "                        st['name'] = sc.get('suggested_name') or ''; st['seat_token'] = ''; save_st(st); continue",
     "                    err_streak += 1",
     "                    if time.time() - st.get('last_ok', t0) > GRACE_SEC:",
@@ -677,7 +683,8 @@ export class CanvasConsole {
         ask: (name, text, opts) => this.dutyAsk(name, text, opts),
         beginUse: (name, info) => this.dutyBeginUse(name, info),
         onChange: (fn) => this.dutyOnChange(fn),
-        activeChatFor: (owner, actor, args, ref) => this.findActiveDutyChat(owner, actor, args, ref)
+        activeChatFor: (owner, actor, args, ref) => this.findActiveDutyChat(owner, actor, args, ref),
+        requestFor: (owner, actor) => this.findActiveDutyDirect(owner, actor)
       };
       this.dutyModelTimer = setInterval(() => this.dutyModelsCheck(), 10e3); this.dutyModelTimer.unref?.();
     }
@@ -848,6 +855,7 @@ export class CanvasConsole {
         resolvedDutyByToken = Boolean(byTok && byTok.duty && !byTok.duty.off && safeDutyTokenEq(tokHint, byTok.duty.seatToken || ""));
         const curSess = this.dutySessionOf(owner, actor);
         if (resolvedDutyByToken && curSess && byDuty.duty && !sameDutySession(byDuty.duty.mcpSession, curSess)) {
+          byDuty.duty.needsFull = true;
           byDuty.duty.mcpSession = curSess;
         }
       }
@@ -948,76 +956,16 @@ export class CanvasConsole {
   // ---------- tool-call recording ----------
   findActiveDutyDirect(owner, actor, key, args, ref) {
     if (actor?.kind === "local" || String(owner || "").startsWith("native-chat")) return null;
-    const allClaimed = this.dutyDirect.filter((d) => d.status === "claimed");
-    if (!allClaimed.length) return null;
-    const tokHint = (typeof args?.seat_token === "string" && args.seat_token.trim()) ? args.seat_token.trim() : (typeof actor?.dutySeatToken === "string" ? actor.dutySeatToken.trim() : "");
-    if (tokHint) {
-      const tokIdn = this.findDutyIdentityByToken(tokHint);
-      if (tokIdn?.duty && !tokIdn.duty.off && safeDutyTokenEq(tokHint, tokIdn.duty.seatToken || "")) {
-        const byTok = allClaimed.find((d) => d.to === tokIdn.key);
-        if (byTok) return byTok;
-      }
-    }
-    const sess = this.dutySessionOf(owner, actor);
-    if (sess) {
-      const bySess = allClaimed.find((d) => { const di = this.ids.get(d.to); return di?.duty?.mcpSession && sameDutySession(di.duty.mcpSession, sess); });
-      if (bySess) return bySess;
-    }
-    if (key && String(key).startsWith("ai:")) {
-      const byKey = allClaimed.find((d) => d.to === key);
-      if (byKey) return byKey;
-    }
-    const rawDutyHeaderName = (() => {
-      if (typeof actor?.dutyName === "string" && actor.dutyName.trim()) {
-        try { return decodeURIComponent(actor.dutyName.trim()); } catch { return actor.dutyName.trim(); }
-      }
-      const cl = typeof actor?.client === "string" ? actor.client.trim() : "";
-      return /^opencode-duty[-_.]/i.test(cl) ? cl : "";
-    })();
-    if (rawDutyHeaderName) {
-      const hdrKey = "ai:" + rawDutyHeaderName.toLowerCase();
-      const byHdr = allClaimed.find((d) => d.to === hdrKey || String(d.name || "").toLowerCase() === rawDutyHeaderName.toLowerCase());
-      if (byHdr) return byHdr;
-    }
-    const rawLabel = typeof actor?.label === "string" ? actor.label.trim() : "";
-    if (rawLabel) {
-      const labelKey = "ai:" + rawLabel.toLowerCase();
-      const byLabel = allClaimed.find((d) => d.to === labelKey || String(d.name || "").toLowerCase() === rawLabel.toLowerCase());
-      if (byLabel) return byLabel;
-    }
-    const taskRef = String(ref?.task_id || args?.task_id || "").trim().toLowerCase();
-    if (taskRef) {
-      const byTask = allClaimed.find((d) => {
-        const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase());
-        const chatTid = String(live?.getChatTaskId?.() || "").toLowerCase();
-        return (chatTid && chatTid === taskRef) || (this.ids.get(d.to)?.taskIds || []).includes(taskRef) || (Array.isArray(d._boundTaskIds) && d._boundTaskIds.includes(taskRef));
-      });
-      if (byTask) return byTask;
-    }
-    const ovRef = String(ref?.overview_session_id || args?.overview_session_id || "").trim();
-    if (ovRef) {
-      const ovOwnerKey = this.bySession.get(ovRef);
-      const byOv = allClaimed.find((d) => d._overviewSessionId === ovRef || (ovOwnerKey && d.to === ovOwnerKey));
-      if (byOv) return byOv;
-    }
-    const callerIdn = key ? this.ids.get(key) : null;
-    const isOtherSubagentOrDuty = Boolean(callerIdn?.subagent || (callerIdn?.duty && !callerIdn.duty.off && !allClaimed.some((d) => d.to === key)));
-    if (!isOtherSubagentOrDuty) {
-      const cl = str(rawLabel, 40);
-      const byClient = cl ? allClaimed.filter((d) => this.ids.get(d.to)?.client === cl) : [];
-      if (byClient.length === 1) return byClient[0];
-      if (allClaimed.length === 1 && (!String(key || "").startsWith("ai:") || ovRef || taskRef)) return allClaimed[0];
-    }
-    return null;
+    // A name, a card label and the number of other users online are not routing credentials.
+    const tok = String(args?.seat_token || actor?.dutySeatToken || "").trim();
+    const seat = tok ? this.findDutyIdentityByToken(tok) : this.findDutyIdentityForSession(owner, actor);
+    if (!seat?.duty || seat.duty.off || (tok && !safeDutyTokenEq(tok, seat.duty.seatToken || ""))) return null;
+    if (actor?.dutyTaskId && actor.dutyTaskId !== seat.duty.activeTaskId) return null;
+    return this.dutyDirect.find((d) => d.to === seat.key && d.id === seat.duty.activeTaskId && d.status === "claimed") || null;
   }
   findActiveDutyChat(owner, actor, args, ref) {
     try {
-      const key = this.resolveIdentity(owner, actor, "bridge_ask_user", args, ref);
-      const d = this.findActiveDutyDirect(owner, actor, key, args, ref);
-      if (!d) return null;
-      const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
-      if (live) d.liveChat = live;
-      return live;
+      return this.findActiveDutyDirect(owner, actor, null, args, ref)?.liveChat || null;
     } catch { return null; }
   }
   /** duty-stop-steer-20261129: 查找当前外部 MCP 会话绑定的在岗值守身份。 */
@@ -1026,7 +974,7 @@ export class CanvasConsole {
     const tokHint = typeof actor?.dutySeatToken === "string" ? actor.dutySeatToken.trim() : "";
     if (tokHint) {
       const byTok = this.findDutyIdentityByToken(tokHint);
-      if (byTok?.duty && !byTok.duty.off && safeDutyTokenEq(tokHint, byTok.duty.seatToken || "")) return byTok;
+      return byTok?.duty && !byTok.duty.off && safeDutyTokenEq(tokHint, byTok.duty.seatToken || "") ? byTok : null;
     }
     const sess = this.dutySessionOf(owner, actor);
     if (!sess) return null;
@@ -1039,10 +987,13 @@ export class CanvasConsole {
   checkDutyPreCall(owner, actor, rawToolName, args) {
     try {
       const idn = this.findDutyIdentityForSession(owner, actor);
-      if (!idn?.duty?.activeTaskId) return null;
       const t = String(rawToolName || "").split("__").pop();
       const EXEMPT = new Set(["duty", "duty_wait", "duty_report", "duty_leave", "duty_takeover", "start", "list_skills", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command", "chat_read", "chat_wait"]);
       if (EXEMPT.has(t)) return null;
+      if (actor?.dutyTaskId && (!idn?.duty || actor.dutyTaskId !== idn.duty.activeTaskId)) {
+        return { abortError: { isError: true, content: [{ type: "text", text: "DUTY_TASK_STOPPED: 这次调用属于已结束或已被替换的请求。" }], structuredContent: { error_code: "DUTY_TASK_STOPPED", duty_stopped: true, task_id: actor.dutyTaskId } } };
+      }
+      if (!idn?.duty?.activeTaskId) return null;
       const c = this.dutyClaims.get(idn.duty.activeTaskId);
       if (!c) return null;
       if (c.status === "claimed") {
@@ -1089,7 +1040,7 @@ export class CanvasConsole {
       }
       if (c.status === "claimed") {
         const d = this.dutyDirect.find((x) => x.id === c.id);
-        const live = d?.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d?.name || idn.name || "").toLowerCase()) || null;
+        const live = d?.liveChat || null;
         if (live?.isSteerRequested?.() === true) {
           return {
             stopped: false,
@@ -1106,6 +1057,8 @@ export class CanvasConsole {
   begin(owner, actor, tool, args, ref) {
     try {
       const t = String(tool || "").split("__").pop();
+      // Inspect the old lease before recording this call as fresh activity.
+      if (t === "duty" || t.startsWith("duty_")) this.dutyReleaseStale();
       const key = this.resolveIdentity(owner, actor, t, args, ref);
       const idn = this.ids.get(key);
       const paths = argPaths(t, args);
@@ -1129,6 +1082,7 @@ export class CanvasConsole {
       const tokenMatchedDutyIdn = rawTokBegin ? [...this.ids.values()].find((x) => x?.duty && !x.duty.off && x.duty.seatToken && safeDutyTokenEq(rawTokBegin, x.duty.seatToken)) : null;
       const dutyOwnerIdn = tokenMatchedDutyIdn || this.findDutyIdentityForSession(owner, actor) || (idn?.duty && !idn.duty.off && (!idn.duty.mcpSession || (resolvedSess && sameDutySession(resolvedSess, idn.duty.mcpSession))) ? idn : null);
       if (dutyOwnerIdn?.duty && !dutyOwnerIdn.duty.off) {
+        if (this.dutyState(dutyOwnerIdn)?.away || (tokenMatchedDutyIdn && resolvedSess && !sameDutySession(dutyOwnerIdn.duty.mcpSession, resolvedSess))) dutyOwnerIdn.duty.needsFull = true;
         dutyOwnerIdn.duty.lastOwnerAt = at;
         if (tokenMatchedDutyIdn && resolvedSess && !sameDutySession(dutyOwnerIdn.duty.mcpSession, resolvedSess)) dutyOwnerIdn.duty.mcpSession = resolvedSess;
         entry.dutyAi = dutyOwnerIdn.key;
@@ -1153,7 +1107,7 @@ export class CanvasConsole {
           if (t === "set_todos" || t === "update_plan") {
             entry._dutyDirectClaim = d;
           }
-          const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+          const live = d.liveChat || null;
           if (live) {
             d.liveChat = live;
             if (t === "bridge_batch" && Array.isArray(args?.calls) && args.calls.length) {
@@ -1588,7 +1542,7 @@ export class CanvasConsole {
     const i = this.ids.get(String(aiKey || ""));
     if (!i || !i.duty || i.duty.off) throw Error("这个 AI 现在没有在值守。");
     const now = this.now(), key = i.key, name = i.name;
-    for (const c of [...this.dutyClaims.values()]) if (c.by === key && c.status === "claimed") { this.dutyClaims.delete(c.id); if (c.model) this.dutyDirectEnd(c.id, "failed", `值守 AI「${name}」已被断开，这次请求没做完。`); }
+    for (const c of [...this.dutyClaims.values()]) if (c.by === key && c.status === "claimed") { if (c.model) this.dutyDirectEnd(c.id, "failed", `值守 AI「${name}」已被断开，这次请求没做完。`, undefined, "cancelled"); else this.dutyClaims.delete(c.id); }
     for (const d of this.dutyDirect.filter((x) => x.to === key && x.status === "queued")) this.dutyDirectEnd(d.id, "failed", `值守 AI「${name}」已被断开。`);
     const stopped = [...(i.duty.stopped || []), i.duty.mcpSession].filter(Boolean).slice(-10);
     const replacedTokens = [...(i.duty.replacedTokens || []), i.duty.seatToken].filter(Boolean).slice(-10);
@@ -1666,14 +1620,13 @@ export class CanvasConsole {
       const i = this.ids.get(c.by); const d = i?.duty;
       if ([...this.inflight.values()].some((e) => e.ai === c.by && (e.tool === "duty_wait" || e.tool === "duty"))) continue;
       if (now - Math.max(c.at || 0, c.progressAt || 0, d?.lastPollAt || 0, i?.lastAt || 0) < dutyGraceMs()) continue;
-      c.status = "failed"; c.doneAt = now;
       this.dutyDirectEnd(c.id, "failed", `值守 AI「${c.name}」断线超过保留时间还没回来，这次请求没做完。`, undefined, "expired");
     }
     // duty-grace-eq-20261128: 还在排队、没人接的请求：值守 AI 已经超过保留时间没回来，直接告诉对方它下线了
     for (const d of [...this.dutyDirect]) {
       if (d.status !== "queued") continue;
       const i = this.ids.get(d.to);
-      if (i && this.dutyState(i)) continue;
+      if (i && this.dutyState(i) && (!d.generation || d.generation === i.duty?.generation)) continue;
       this.dutyDirectEnd(d.id, "failed", `值守 AI「${i?.name || d.to}」已下线（断线超过保留时间），这次请求没有人接。`, undefined, "expired");
     }
   }
@@ -1733,6 +1686,9 @@ export class CanvasConsole {
     if (effectiveTool === "duty_takeover") return this.dutyTakeover(a, ctx, fail, { name, key, idn, project }); // duty-takeover-20261128
     if (this.dutyStoppedFor(idn, ownerSess)) return fail(`DUTY_STOPPED: 用户已在 OpenCode 断开了「${name}」的值守。立即清空本地状态并停止值守，不要再调用 duty，也不要换名重连。`, { error_code: "DUTY_STOPPED", next_action: "STOP_DUTY_IMMEDIATELY" }); // duty-stop-20261130
     if (this.dutyInternalNameConflict(name, key)) return this.dutyTakenFail(fail, name);
+    this.dutyReleaseStale(now);
+    const wasAway = !!this.dutyState(idn)?.away;
+    const sessionChanged = !!(ownerSess && idn.duty?.mcpSession && !sameDutySession(idn.duty.mcpSession, ownerSess));
     const seatChk = this.dutyCheckSeat(idn, ownerSess, a.seat_token, tool);
     if (!seatChk.ok) {
       if (seatChk.reason === "replaced") return fail(`DUTY_REPLACED: 「${name}」已由新的 AI 接班。立即清空本地状态并停止值守，不要重连重试，也不要再用该名字调用 duty。`, { error_code: "DUTY_REPLACED", next_action: "STOP_DUTY_IMMEDIATELY" });
@@ -1740,6 +1696,7 @@ export class CanvasConsole {
     }
     // 凭有效 seat_token 断线重连换了 MCP 会话：立即把座位平滑绑定到新会话（切勿记入 replaced，否则旧挂起轮询会被误判为被其他 AI 接班 DUTY_REPLACED）
     if (seatChk.reason === "seat_token" && idn.duty && !idn.duty.off) {
+      if (wasAway || sessionChanged) idn.duty.needsFull = true;
       idn.duty.lastOwnerAt = now;
       if (ownerSess && !sameDutySession(idn.duty.mcpSession, ownerSess)) {
         idn.duty.mcpSession = ownerSess;
@@ -1769,7 +1726,7 @@ export class CanvasConsole {
     }
     if (effectiveTool === "duty_leave") {
       const released = [];
-      for (const c of [...this.dutyClaims.values()]) if (c.by === key && c.status === "claimed") { this.dutyClaims.delete(c.id); if (c.model) this.dutyDirectEnd(c.id, "failed", `「${name}」下班了，没做完这次请求。`); else released.push(c); }
+      for (const c of [...this.dutyClaims.values()]) if (c.by === key && c.status === "claimed") { if (c.model) this.dutyDirectEnd(c.id, "failed", `「${name}」下班了，没做完这次请求。`, undefined, "cancelled"); else { this.dutyClaims.delete(c.id); released.push(c); } }
       for (const d of this.dutyDirect.filter((x) => x.to === key && x.status === "queued")) this.dutyDirectEnd(d.id, "failed", `「${name}」下班了。`);
       if (idn.duty) idn.duty = { ...idn.duty, off: true, offAt: now, seatToken: "", activeTaskId: null, pollSeq: (idn.duty.pollSeq || 0) + 1 };
       for (const w of [...this.waiters]) if (w.aiKey === key) { try { w.wake("leave"); } catch {} }
@@ -1797,7 +1754,8 @@ export class CanvasConsole {
       if (c.by !== key) return fail(`DUTY_NOT_YOURS: 这个任务是「${c.name}」接的。`);
       const queuedNow = this.dutyDirect.filter((x) => x.to === key && x.status === "queued").length;
       const dLive = this.dutyDirect.find((x) => x.id === c.id);
-      const liveRef = dLive?.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(c.name || name || "").toLowerCase()) || null;
+      const liveRef = dLive?.liveChat || null;
+      if (a.status === "done" && ((dLive?.latestInlineQuestion && !dLive.latestInlineQuestion.read) || (dLive?.questionReceipt && !dLive.questionReceipt.read))) return fail("WAITING_FOR_USER_ANSWERS: 请先用 bridge_ask_user(mode=check) 领取当前问题的回答，再交付。");
       const steerNow = c.status === "claimed" && Boolean(liveRef?.isSteerRequested?.());
       if (a.status === "check") {
         if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
@@ -1820,6 +1778,9 @@ export class CanvasConsole {
       }
       if (c.status === "cancelled") return fail(`DUTY_CANCELLED: 用户已停止取消该请求（task_id=${c.id}）${queuedNow > 0 ? `，且有 ${queuedNow} 条新消息排队` : ""}，无需交付。请立即运行 poll 或调用 duty(action="wait")。`, { error_code: "DUTY_CANCELLED", duty_stopped: true, task_id: c.id, queued: queuedNow }); // duty-fix-20261128
       if (c.status !== "claimed" && c.endReason === "expired") return fail("DUTY_EXPIRED: 该请求已失效（重启或断线超保留期），无需交付。请立即运行 poll 或调用 duty(action=\"wait\") 接下一单。", { error_code: "DUTY_EXPIRED", duty_stopped: true, task_id: c.id });
+      if ((c.status === "done" || c.status === "failed") && c.status === a.status) {
+        return ok("该任务已经交付；这是原交付的回执，不会再次发送。", { task_id: c.id, status: c.status, replayed: true, ...this.dutyGraceInfo(now, idn.duty?.seatToken || "") });
+      }
       if (c.status !== "claimed") return fail("DUTY_CLOSED: 该任务已交付过。请立即运行 poll 或调用 duty(action=\"wait\") 接下一单。");
       const status = ["progress", "done", "failed"].includes(a.status) ? a.status : "progress";
       const text = String(a.text || a.summary || a.message || "").trim();
@@ -1875,6 +1836,7 @@ export class CanvasConsole {
       }
     }
     // duty_wait
+    if (ctx.signal?.aborted) return ok("当前轮询已断开，没有领取请求。", { task: null, interrupted: true });
     if (!this.dutyEpoch) this.dutyEpoch = now;
     const sess = ownerSess;
     const reconnectedByToken = seatChk.reason === "seat_token" && !!idn.duty && !idn.duty.off;
@@ -1891,7 +1853,9 @@ export class CanvasConsole {
     const seatToken = keepExistingToken ? idn.duty.seatToken : newDutySeatToken();
     const myPollSeq = ((idn.duty?.pollSeq) || 0) + 1;
     idn.duty = { ...(same ? idn.duty : { note: idn.duty?.note, rev: idn.duty?.rev }), replaced: nextReplaced, replacedTokens: nextReplacedTokens, project: project.id, since: same ? idn.duty.since : now, // duty-takeover-20261128: 保留接班相关字段
+      generation: keepExistingToken ? idn.duty.generation : crypto.randomUUID(), needsFull: !same || !!idn.duty?.needsFull || wasAway || sessionChanged,
       lastPollAt: now, lastOwnerAt: now, briefModel: same ? !!idn.duty.briefModel : false, mcpSession: sess || (same ? idn.duty.mcpSession : ""), seatToken, pollSeq: myPollSeq };
+    for (const old of [...this.dutyDirect]) if (old.to === key && old.generation && old.generation !== idn.duty.generation) this.dutyDirectEnd(old.id, "failed", "原值守座位的保留期已结束。", undefined, "expired");
     if (idn.duty.activeTaskId) {
       const prevClaim = this.dutyClaims.get(idn.duty.activeTaskId);
       if (!prevClaim || prevClaim.status !== "claimed") idn.duty.activeTaskId = null;
@@ -1907,8 +1871,19 @@ export class CanvasConsole {
     { const asked = askNote(); if (asked) return asked; }
     const mine = [...this.dutyClaims.values()].filter((c) => c.by === key && c.status === "claimed");
     const fullKeepOnWait = !same || !keepExistingToken || reconnectedByToken;
-    if (mine.length && (a.fresh === true || !same)) return ok(`你还有未交付的请求（task_id=${mine[0].id}）：${emitKeepIfChanged(now, seatToken, fullKeepOnWait)}\n${mine[0].text}\n\n请先完成并用 duty(action="done", task_id="${mine[0].id}", text=...) 交付，再接新单。`, { task: { task_id: mine[0].id }, pending: true, ...this.dutyGraceInfo(now, seatToken) });
-    if (mine.length) return ok(`你还有未交付的请求（task_id=${mine[0].id}，内容接单时已下发，需重取可传 fresh=true）。请先完成并用 duty(action="done", task_id="${mine[0].id}", text=...) 交付。${emitKeepIfChanged(now, seatToken, false)}`, { task: { task_id: mine[0].id }, pending: true, ...this.dutyGraceInfo(now, seatToken) }); // duty-pending-short-20261127: 不再把整单内容重发两遍
+    if (mine.length) {
+      const claim = mine[0];
+      idn.duty.activeTaskId = claim.id;
+      const original = this.dutyDirect.find((d) => d.id === claim.id);
+      if (idn.duty.needsFull && typeof original?.build === "function") {
+        const full = original.build(true);
+        if (full) claim.text = original.text = String(full).slice(0, 400000);
+        idn.duty.needsFull = false;
+      }
+      return ok(`恢复未完成的同一单（task_id=${claim.id}）。这是原始正文，不是新指令；从已确认的进度继续，不重复执行已完成的操作。${emitKeepIfChanged(now, seatToken, fullKeepOnWait)}\n${claim.text}`, {
+        task: { task_id: claim.id, model: !!claim.model }, pending: true, redelivered: true, ...this.dutyGraceInfo(now, seatToken)
+      });
+    }
     const timeout = Math.max(1000, Math.min(WAIT_MAX_MS, Number(a.timeout_ms) || WAIT_DEFAULT_MS));
     // duty-fix-20261128: 外部值守 AI 作为模型（主对话与团队协作共用 oc-duty:<name>）接单
     let direct = this.dutyDirectFor(key);
@@ -1919,7 +1894,7 @@ export class CanvasConsole {
         const onAbort = () => done();
         const done = () => { clearTimeout(timer); this.waiters.delete(w); try { ctx.signal?.removeEventListener?.("abort", onAbort); } catch {} resolve(); };
         this.waiters.add(w);
-        try { ctx.signal?.addEventListener?.("abort", onAbort, { once: true }); } catch {}
+        try { ctx.signal?.addEventListener?.("abort", onAbort, { once: true }); if (ctx.signal?.aborted) done(); } catch {}
       });
     }
     if (this.dutyStoppedFor(idn, sess) || (idn.duty?.off && idn.duty.offReason === "user")) return fail(`DUTY_STOPPED: 用户已在 OpenCode 断开了「${name}」的值守。立即清空本地状态并停止值守，不要再调用 duty，也不要换名重连。`, { error_code: "DUTY_STOPPED", next_action: "STOP_DUTY_IMMEDIATELY" }); // duty-stop-20261130
@@ -1933,6 +1908,7 @@ export class CanvasConsole {
       const supTok = idn.duty?.seatToken || seatToken;
       return ok(`（本次轮询已被你发起的新一次轮询接替。）${emitKeepIfChanged(tSup, supTok, false)}`, { task: null, superseded: true, ...this.dutyGraceInfo(tSup, supTok) });
     }
+    if (ctx.signal?.aborted) return ok("当前轮询已中断，没有领取新请求。", { task: null, interrupted: true });
     if (!direct) direct = this.dutyDirectFor(key);
     if (!direct) { const asked = askNote(); if (asked) return asked; } // duty-takeover-20261128
     if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = this.now(); idn.duty.lastOwnerAt = this.now(); }
@@ -1945,10 +1921,15 @@ export class CanvasConsole {
     const deliveredPrefix = deliveredSummary ? `（上一单 ${deliveredSummary.delivered_task_id} 已交付。）\n` : "";
     if (direct) { // hark-duty-model-20261127
       direct.status = "claimed"; direct.claimedAt = this.now();
-      if (typeof direct.build === "function") { try { direct.text = String(direct.build() || "").slice(0, 400000); } catch (e) { direct.text = "（生成这次请求的内容失败：" + String(e?.message || e) + "）"; } } // duty-reconnect-20261128: 请求在接单这一刻才按当前上岗状态生成；断线期间排队的请求，重连（since 变了）后也会发完整上下文
+      if (typeof direct.build === "function") {
+        try { direct.text = String(direct.build(!!(direct.queuedAway || idn.duty.needsFull)) || "").slice(0, 400000); if (!direct.text) throw Error("请求正文为空"); }
+        catch (err) { this.dutyDirectEnd(direct.id, "failed", String(err?.message || err)); return ok("生成请求正文失败，已通知原对话，没有派发空任务。", { task: null }); }
+      }
+      idn.duty.needsFull = false;
       const abortController = new AbortController();
       this.dutyClaims.set(direct.id, { id: direct.id, project: project.id, by: key, name, text: direct.text, time: new Date(direct.at).toISOString(), at: this.now(), status: "claimed", model: true, abortController });
       if (idn.duty) idn.duty.activeTaskId = direct.id;
+      if (direct.queuedAway) { try { direct.liveChat?.onProgressWidget?.({ id: "duty-queue:" + direct.id, title: "值守已重连，消息已派发", message: "如领取回执丢失，可按原任务编号恢复。", status: "completed" }); } catch {} }
       this.touch();
       const brief = !idn.duty?.briefModel; if (idn.duty) idn.duty.briefModel = true; // duty-brief-20261127: 交付方法这一轮值守只讲一次；请求正文只在 text 里出现一次，结构化结果不再重复
       const tClaim = this.now();
@@ -2120,7 +2101,7 @@ export class CanvasConsole {
     const d = this.dutyDirect.find((x) => x.id === id);
     if (!d) return;
     const p = typeof payload === "string" ? { text: payload, thinking: "" } : (payload || {});
-    const live = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+    const live = d.liveChat || null;
     if (live) {
       d.liveChat = live;
       try { if (p.thinking) live.onThinking?.(p.thinking); } catch {}
@@ -2137,7 +2118,11 @@ export class CanvasConsole {
     const d = this.dutyDirect.find((x) => x.id === id);
     if (!d || d.status === "done" || d.status === "failed") return;
     d.status = status === "done" ? "done" : "failed";
-    const liveEndRef = d.liveChat || globalThis.__ocDutyLiveChats?.get?.(String(d.name || "").toLowerCase()) || null;
+    try { d.httpCancel?.dispose?.(); } catch {}
+    try { d.chatCancel?.dispose?.(); } catch {}
+    for (const q of d.inlineQuestions?.values() || []) { try { q.controller.abort(); } catch {} }
+    if (d.status === "failed") { try { d.cancelQuestionReceipt?.(); } catch {} }
+    const liveEndRef = d.liveChat || null;
     try { liveEndRef?.finishProgressWidgets?.(status === "done"); } catch {}
     if (this._bgDutyCmds?.size) {
       const liveEnd = liveEndRef;
@@ -2166,17 +2151,68 @@ export class CanvasConsole {
     try { if (d.status === "done") d.resolve(toolCalls?.length || thinking || d.liveChat ? { text: String(text || ""), thinking: String(thinking || ""), toolCalls: toolCalls || [], ...(d.liveChat ? { _liveChat: d.liveChat } : {}) } : String(text || "")); else d.reject(new Error(String(text || "值守 AI 没做成这次请求。"))); } catch {}
     this.touch(true);
   }
+  /** A question belongs to the originating turn, not to one MCP long poll. Keep the actual
+   * chat widget alive across transport timeouts; finishing/stopping that turn closes it. */
+  async dutyInlineQuestion(d, input, signal, present) {
+    if (d.status !== "claimed") throw Error("这次值守请求已结束。");
+    const check = input.mode === "check";
+    const records = d.inlineQuestions ??= new Map();
+    const multi = Array.isArray(input.questions) && input.questions.length > 1;
+    const signature = JSON.stringify([input.question, input.options, input.questions, input.allow_custom, input.recommendation, input.recommended_option_id]);
+    let q;
+    if (check) {
+      if (input.question !== undefined || input.questions !== undefined || input.options !== undefined || (input.question_id && input.batch_id)) throw Error("查询回执时不要再次提交问题或混用编号。");
+      const id = input.question_id || input.batch_id;
+      q = id ? records.get(id) : d.latestInlineQuestion;
+      if (!q || (input.batch_id && !q.multi) || (input.question_id && q.multi) || (input.task_id && input.task_id !== q.card)) throw Error("该问题回执不属于当前值守请求。");
+    } else {
+      if (!input.question && !input.questions?.length) throw Error("请提供要向用户提出的问题。");
+      q = [...records.values()].findLast((p) => p.signature === signature && (!input.task_id || p.card === input.task_id));
+      if (!q) {
+        if (d.latestInlineQuestion && !d.latestInlineQuestion.result) throw Error("请先查询当前问题的回执，不要重复弹出问题。");
+        if (records.size >= 128) throw Error("本次请求的问题回执已达上限，请结束本轮后再提问。");
+        const id = crypto.randomUUID(), card = input.task_id || d.liveChat?.getChatTaskId?.() || d.id;
+        q = { id, card, signature, multi, waiters: new Set(), controller: new AbortController() };
+        records.set(id, q); d.latestInlineQuestion = q;
+        const finish = (res) => {
+          if (q.result) return;
+          const sc = res?.structuredContent || {}, status = sc.status || (res?.isError || !res ? "cancelled" : "answered");
+          q.result = { content: res?.content || [{ type: "text", text: String(res?.text || (status === "cancelled" ? "提问已结束。" : "")) }],
+            structuredContent: { ...sc, status }, ...(res?.isError ? { isError: true } : {}) };
+          for (const wake of [...q.waiters]) wake();
+        };
+        q.controller.signal.addEventListener("abort", () => finish({ isError: true, text: "原对话已结束，提问已取消。" }), { once: true });
+        // Use the native card (if any) in the originating chat, never a remote runner's unrelated card.
+        const { task_id: ignored, ...ask } = input;
+        Promise.resolve().then(() => !q.controller.signal.aborted && present(ask, q.controller.signal)).then(finish, (err) => finish({ isError: true, text: String(err?.message || err) }));
+      }
+    }
+    const ms = Math.max(0, Math.min(12, Number(input.wait_seconds ?? 12) || 0)) * 1000;
+    if (!q.result && ms && !signal?.aborted) await new Promise((resolve) => {
+      const wake = () => { clearTimeout(timer); q.waiters.delete(wake); signal?.removeEventListener("abort", wake); resolve(); };
+      const timer = setTimeout(wake, ms); q.waiters.add(wake); signal?.addEventListener("abort", wake, { once: true });
+      if (q.result || signal?.aborted) wake();
+    });
+    const ids = { task_id: q.card, duty_task_id: d.id, [q.multi ? "batch_id" : "question_id"]: q.id };
+    if (q.result) { q.read = true; return { ...q.result, structuredContent: { ...q.result.structuredContent, ...ids } }; }
+    return { structuredContent: { ...ids, status: "pending" }, content: [{ type: "text", text: `问题仍在原聊天里等回答。继续 bridge_ask_user(mode="check", task_id="${q.card}", ${q.multi ? "batch_id" : "question_id"}="${q.id}")，断线后用同一回执，不要重新提问。` }] };
+  }
   /** A model request to the on-duty AI called name: queued, one at a time; resolves with its duty_report(done) text. */
-  dutyAsk(name, text, { token, onProgress, caller } = {}) {
+  dutyAsk(name, text, { token, onProgress, caller, liveChat = null } = {}) {
     const m = this.dutyModels().find((x) => x.name === name);
     if (!m) return Promise.reject(new Error(`值守 AI「${name}」现在没在值守（它要先连上 MCP 并调用 duty_wait）。`));
     return new Promise((resolve, reject) => {
       const build = typeof text === "function" ? text : null; // duty-reconnect-20261128: text 可以是函数，接单时才生成
-      const liveChat = globalThis.__ocDutyLiveChats?.get?.(String(name || "").toLowerCase()) || null;
+      if (token?.isCancellationRequested || liveChat?.isCancelled?.()) { reject(new Error("此请求已取消。")); return; }
+      const seat = this.ids.get(m.key).duty;
+      const generation = seat.generation ||= crypto.randomUUID();
       const callerLabel = oneLine(caller || liveChat?.usageLabel || "", 160);
-      const d = { id: "mreq_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), to: m.key, name, text: build ? "" : String(text || "").slice(0, 400000), build, at: this.now(), status: "queued", resolve, reject, onProgress, liveChat, caller: callerLabel };
+      const d = { id: "mreq_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), to: m.key, generation, queuedAway: !!m.away, name, text: build ? "" : String(text || "").slice(0, 400000), build, at: this.now(), status: "queued", resolve, reject, onProgress, liveChat, caller: callerLabel };
       this.dutyDirect.push(d);
-      try { token?.onCancellationRequested?.(() => this.dutyDirectEnd(d.id, "failed", "已取消。", undefined, "cancelled")); } catch {}
+      if (d.queuedAway) { try { d.liveChat?.onProgressWidget?.({ id: "duty-queue:" + d.id, title: "值守暂时断线，消息已排队", message: "保留期内重连后会按顺序派发，不用重复发送。", mode: "timer", status: "running" }); } catch {} }
+      const cancel = () => this.dutyDirectEnd(d.id, "failed", "已取消。", undefined, "cancelled");
+      try { d.httpCancel = token?.onCancellationRequested?.(cancel); d.chatCancel = liveChat?.onCancel?.(cancel); } catch {}
+      if (token?.isCancellationRequested || liveChat?.isCancelled?.()) cancel();
       for (const w of [...this.waiters]) { try { w.wake("message"); } catch {} }
       this.touch();
     });

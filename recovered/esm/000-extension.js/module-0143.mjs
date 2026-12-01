@@ -79,7 +79,7 @@ function ocActorFromExtra(extra) {
   const sessId = typeof extra?.sessionId === "string" && extra.sessionId.trim() ? extra.sessionId.trim() : void 0;
   const dutySeatToken = typeof extra?.dutySeatToken === "string" && extra.dutySeatToken.trim() ? extra.dutySeatToken.trim() : void 0;
   const dutyName = typeof extra?.dutyName === "string" && extra.dutyName.trim() ? extra.dutyName.trim() : void 0;
-  return { kind: "remote", id: "remote:" + label.toLowerCase(), label, client: client || void 0, sessionId: sessId, mcpSession: sessId, ...(dutySeatToken ? { dutySeatToken } : {}), ...(dutyName ? { dutyName } : {}) }; // duty-delta-20261127: 换了 MCP 会话＝值守 AI 上下文可能是新的
+  return { kind: "remote", id: "remote:" + label.toLowerCase(), label, client: client || void 0, sessionId: sessId, mcpSession: sessId, ...(dutySeatToken ? { dutySeatToken } : {}), ...(dutyName ? { dutyName } : {}), ...(extra?.dutyTaskId ? { dutyTaskId: extra.dutyTaskId } : {}) }; // duty-delta-20261127: 换了 MCP 会话＝值守 AI 上下文可能是新的
 }
 
 
@@ -1264,7 +1264,10 @@ var BridgeToolDispatcher = class {
     // communicating wait status, reading rules and cancelling unsafe commands remain available.
     const waitingExceptions = new Set(["bridge_ask_user", "report_progress",
       "start", "bridge_get_effective_rules", "bridge_acknowledge_rules", "cancel_command"]);
-    if (waiting && !waitingExceptions.has(toolName)) {
+    // A pending task-board question must not lock out its owner's duty reconnect/check/leave.
+    const dutyControl = toolName === "duty" ? (args?.action || args?.status || (args?.task_id ? "check" : "wait"))
+      : toolName === "duty_report" ? args?.status : toolName === "duty_wait" ? "wait" : toolName === "duty_leave" ? "leave" : "";
+    if (waiting && !waitingExceptions.has(toolName) && !["wait", "check", "leave", "failed"].includes(dutyControl)) {
       const message = `WAITING_FOR_USER_ANSWERS: 本任务有 ${waiting.pending} 道未回答、${waiting.undelivered} 道尚未经 MCP 回传的决策。全部回答并通过 bridge_ask_user(mode=check, task_id=${waiting.taskId}, ${waiting.batchId ? `batch_id=${waiting.batchId}` : `question_id=${waiting.questionId}`}) 取得 status=answered 后才允许继续；当前工具 ${toolName} 已拒绝执行。`;
       return { isError: true, content: [{ type: "text", text: message }],
         structuredContent: { error: { code: "WAITING_FOR_USER_ANSWERS", message }, task_id: waiting.taskId,
@@ -1345,23 +1348,38 @@ var BridgeToolDispatcher = class {
         }
         if (toolName === "bridge_ask_user") {
           const input = { ...args ?? {} };
-          const existing = input.mode === "check";
-          if (!existing && !String(extra.commandOwnerId || "").startsWith("native-chat") && typeof globalThis.__ocAskInDutyChat === "function") {
-            const actor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra);
-            const liveDutyChat = globalThis.__ocDuty?.activeChatFor?.(extra.commandOwnerId, actor, input, extra.cardRef);
-            if (liveDutyChat) {
-              const rawRes = await globalThis.__ocAskInDutyChat(liveDutyChat, input, extra.signal);
-              const inlineRes = rawRes && Array.isArray(rawRes.content) ? rawRes : rawRes ? {
-                content: [{ type: "text", text: String(rawRes.text ?? "") }],
-                structuredContent: { status: rawRes.isError ? "cancelled" : "answered", text: String(rawRes.text ?? "") },
-                ...(rawRes.isError ? { isError: true } : {})
-              } : void 0;
-              if ((inlineRes?.structuredContent?.status === "answered" || inlineRes?.structuredContent?.status === "skipped") && extra.sessionId) {
-                if (typeof this.resetStepBudgetOnAskUser === "function") this.resetStepBudgetOnAskUser(extra.sessionId, extra._stepBudget); else this.resetStepBudget?.(extra.commandOwnerId);
-              }
-              return inlineRes;
-            }
+          let existing = input.mode === "check";
+          const actor = OC_ACTOR_STORE.getStore() || ocActorFromExtra(extra);
+          const direct = globalThis.__ocDuty?.requestFor?.(extra.commandOwnerId, actor);
+          if (direct?.liveChat && typeof globalThis.__ocAskInDutyChat === "function") {
+            const result = await canvasConsole.dutyInlineQuestion(direct, input, extra.signal,
+              (ask, turnSignal) => globalThis.__ocAskInDutyChat(direct.liveChat, ask, turnSignal));
+            if (["answered", "skipped"].includes(result.structuredContent.status) && extra.sessionId) this.resetStepBudgetOnAskUser?.(extra.sessionId, extra._stepBudget);
+            return result;
           }
+          let receiptOwner = taskOwnerId;
+          const signature = !existing && direct ? JSON.stringify([input.question, input.options, input.questions, input.allow_custom, input.recommendation, input.recommended_option_id]) : "";
+          const saved = (input.batch_id || input.question_id) ? direct?.questionReceipts?.get(input.batch_id || input.question_id) : direct?.questionReceipt;
+          if (direct) {
+            // Persist before waiting. A new HTTP connection can recover the same IDs, even if the first reply was lost.
+            if (existing || (saved && saved.signature === signature && (!input.task_id || saved.task_id === input.task_id))) {
+              if (!saved || (input.task_id && input.task_id !== saved.task_id) || (input.batch_id && input.batch_id !== saved.batch_id) || (input.question_id && input.question_id !== saved.question_id)) {
+                throw new Error("该回执不属于当前值守请求；不能从其他请求取回答。");
+              }
+              if (existing && (input.questions !== undefined || input.question !== undefined || input.options !== undefined)) throw new Error("check 不能再次提交问题。");
+              receiptOwner = saved.owner; // only reached after matching the authenticated claim and its exact receipt
+              existing = true; input.mode = "check"; input.task_id = saved.task_id;
+              if (saved.batch_id) input.batch_id = saved.batch_id; else input.question_id = saved.question_id;
+              delete input.question; delete input.options; delete input.questions;
+            }
+            input.wait_seconds = existing ? Math.min(input.wait_seconds ?? 12, 12) : 0;
+          }
+          const rememberReceipt = (task, ids) => {
+            if (!direct || existing) return;
+            direct.questionReceipt = { task_id: task.id, ...ids, signature, owner: task.owner };
+            (direct.questionReceipts ??= new Map()).set(ids.batch_id || ids.question_id, direct.questionReceipt);
+            direct.cancelQuestionReceipt = () => this.taskStore.cancelDutyReceipt(task.id, ids);
+          };
           if (existing && !input.batch_id && !input.question_id) {
             // A check without an id resolves to this owner's outstanding question or batch.
             const waitingAsk = this.taskStore.outstandingForOwner(taskOwnerId);
@@ -1387,10 +1405,11 @@ var BridgeToolDispatcher = class {
             throw new Error("ask 模式请提交 questions 数组或单题 question/options，不能混合两种形式或指定现有问题编号。");
           }
           if (input.questions !== void 0 || input.batch_id !== void 0) {
-            const submitted = existing ? { task: this.taskStore.resolve(taskOwnerId, input), batchId: input.batch_id }
-              : this.taskStore.askQuestions(taskOwnerId, input);
+            const submitted = existing ? { task: this.taskStore.resolve(receiptOwner, input), batchId: input.batch_id }
+              : this.taskStore.askQuestions(taskOwnerId, input, direct?.id);
             if (!submitted.task || !submitted.batchId) throw new Error("找不到当前会话的批量提问。");
             linkDutyTask(submitted.task.id);
+            rememberReceipt(submitted.task, { batch_id: submitted.batchId });
             if (!existing) this.revision_++;
             // Keep the original MCP request open and poll the saved answers every
             // 3 seconds. Do not return a premature pending result after 90 seconds:
@@ -1405,7 +1424,7 @@ var BridgeToolDispatcher = class {
                     ...input.wait_seconds !== void 0 ? { timeoutMs: input.wait_seconds * 1e3 } : {}
                   });
             } finally { stopBatchElicit?.(); }
-            if (result.status === "answered") { this.taskStore.markAnswersDelivered(taskOwnerId, submitted.task.id, result.questions.map((q) => q.question_id)); this.resetStepBudget(extra.commandOwnerId); }
+            if (result.status === "answered") { this.taskStore.markAnswersDelivered(receiptOwner, submitted.task.id, result.questions.map((q) => q.question_id)); if (direct?.questionReceipts?.has(submitted.batchId)) direct.questionReceipts.get(submitted.batchId).read = true; this.resetStepBudget(extra.commandOwnerId); }
             return { structuredContent: { task_id: submitted.task.id, ...result }, content: [{ type: "text",
               text: result.status === "answered"
                 ? `用户已经确认全部 ${result.total} 项需求：${result.questions.map((q, i) => `${i + 1}. ${q.question} → ${q.answer.text}`).join("；")}。请按照实际回答推进，勿将建议视为授权。`
@@ -1414,10 +1433,11 @@ var BridgeToolDispatcher = class {
                   : `批量提问 ${result.answered}/${result.total} 项已回答，尚未全部确定。batch_id=${result.batch_id}。使用 bridge_ask_user 的 check 模式查询，不能擅自代答或先实施依赖未决项的修改。` }] };
           }
           const { task, question } = existing
-            ? { task: this.taskStore.resolve(taskOwnerId, input), question: this.taskStore.resolve(taskOwnerId, input)?.questions?.find((item) => item.id === input.question_id) }
-            : this.taskStore.askQuestion(taskOwnerId, input);
+            ? { task: this.taskStore.resolve(receiptOwner, input), question: this.taskStore.resolve(receiptOwner, input)?.questions?.find((item) => item.id === input.question_id) }
+            : this.taskStore.askQuestion(taskOwnerId, input, direct?.id);
           if (!task || !question) throw new Error("找不到当前会话的提问，请使用有效的 task_id / question_id。");
           linkDutyTask(task.id);
+          rememberReceipt(task, { question_id: question.id });
           if (!existing) this.revision_++;
           const stopElicit = question.status !== "pending" || input.wait_seconds === 0 ? null : this.startElicitation(extra, task, [question]);
           let result;
@@ -1430,7 +1450,7 @@ var BridgeToolDispatcher = class {
                   ...input.wait_seconds !== void 0 ? { timeoutMs: input.wait_seconds * 1e3 } : {}
                 });
           } finally { stopElicit?.(); }
-          if (result.status === "answered") { this.taskStore.markAnswersDelivered(taskOwnerId, task.id, [question.id]); this.resetStepBudget(extra.commandOwnerId); }
+          if (result.status === "answered") { this.taskStore.markAnswersDelivered(receiptOwner, task.id, [question.id]); if (direct?.questionReceipts?.has(question.id)) direct.questionReceipts.get(question.id).read = true; this.resetStepBudget(extra.commandOwnerId); }
           return { structuredContent: { task_id: task.id, question_id: question.id, ...result },
             content: [{ type: "text", text: result.status === "answered"
               ? `用户已在任务板回答：${result.answer.text}。请继续按回答收敛需求；该回答不等于额外操作授权。`

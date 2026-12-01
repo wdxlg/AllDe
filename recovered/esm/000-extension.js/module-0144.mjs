@@ -880,6 +880,9 @@ var BridgeTaskStore = class {
     for (const task of this.tasks.values()) {
       if (task.owner !== owner || isTerminal(task.state)) continue;
       for (const question of task.questions ?? []) {
+        // An MCP session ending is not a decision to cancel a question in a still-running duty turn.
+        // Its claim owns cancellation/expiry; restoration after host restart has its own cleanup.
+        if (question.dutyRequestId) continue;
         if (question.status === "pending") question.status = "cancelled";
         if (question.requiresMcpAck === true && !question.deliveredAt) question.deliveredAt = at;
       }
@@ -919,14 +922,15 @@ var BridgeTaskStore = class {
       ...input.recommended_option_id ? { recommendedOptionId: input.recommended_option_id } : {},
       allowCustom: input.allow_custom !== false, status: "pending", requiresMcpAck: true, createdAt: this.now() };
   }
-  askQuestion(owner, input) {
+  askQuestion(owner, input, dutyRequestId) {
     const task = this.resolve(owner, input);
     if (!task || isTerminal(task.state)) throw new Error("请先创建正在进行的任务卡，再在任务中提问。");
     if (this.outstandingForOwner(owner)?.undelivered) throw new Error("请先通过 MCP 接收此前全部回答，再提出新问题。");
     const question = this.buildQuestion(input);
+    if (dutyRequestId) question.dutyRequestId = dutyRequestId;
     const previous = task.questions?.at(-1);
     if (previous?.status === "pending") {
-      if (previous.text === question.text && !previous.batchId) return { task, question: previous };
+      if (previous.dutyRequestId === dutyRequestId && previous.text === question.text && !previous.batchId) return { task, question: previous };
       throw new Error("前一个问题尚未得到用户回答；必须先处理，不能覆盖。");
     }
     task.questions = [...task.questions ?? [], question];
@@ -935,7 +939,7 @@ var BridgeTaskStore = class {
     this.persist();
     return { task, question };
   }
-  askQuestions(owner, input) {
+  askQuestions(owner, input, dutyRequestId) {
     const task = this.resolve(owner, input);
     if (!task || isTerminal(task.state)) throw new Error("请先创建正在进行的任务卡，再在任务中提问。");
     if (this.outstandingForOwner(owner)?.undelivered) throw new Error("请先通过 MCP 接收此前全部回答，再发起新批次。");
@@ -943,7 +947,7 @@ var BridgeTaskStore = class {
     const existingPending = (task.questions ?? []).filter((question) => question.status === "pending");
     if (existingPending.length > 0) {
       const sameBatchId = existingPending[0]?.batchId;
-      if (sameBatchId && existingPending.length === input.questions.length && existingPending.every((q, idx) => q.batchId === sameBatchId && q.text === String(input.questions[idx]?.question ?? "").trim())) {
+      if (sameBatchId && existingPending.length === input.questions.length && existingPending.every((q, idx) => q.dutyRequestId === dutyRequestId && q.batchId === sameBatchId && q.text === String(input.questions[idx]?.question ?? "").trim())) {
         return { task, batchId: sameBatchId, questions: existingPending };
       }
       throw new Error("当前任务仍有未回答的疑问，请先完成或通过 check 查询之前的批次。");
@@ -951,6 +955,7 @@ var BridgeTaskStore = class {
     const batchId = crypto.randomUUID();
     // Validate the entire batch before changing task state or writing to disk.
     const questions = input.questions.map((question) => this.buildQuestion(question, batchId));
+    if (dutyRequestId) for (const question of questions) question.dutyRequestId = dutyRequestId;
     task.questions = [...task.questions ?? [], ...questions];
     this.bindActiveTurnToTask(owner, task);
     task.updatedAt = this.now();
@@ -995,6 +1000,17 @@ var BridgeTaskStore = class {
       }
     }
     return question.answer;
+  }
+  // Called only for the specific request that was stopped, never for a lost polling connection.
+  cancelDutyReceipt(taskId, ids) {
+    const task = this.tasks.get(taskId);
+    if (!task) return;
+    let changed = false;
+    for (const q of task.questions ?? []) {
+      if (!(ids.batch_id ? q.batchId === ids.batch_id : q.id === ids.question_id)) continue;
+      if (q.status === "pending" || (q.status === "answered" && !q.deliveredAt)) { q.status = "cancelled"; changed = true; }
+    }
+    if (changed) { task.updatedAt = this.now(); this.persist(); globalThis.__ocRefreshBridgeTasksNow?.(); }
   }
   /** Hold the original MCP request open; check every three seconds and wake
    * immediately on the answer event. An explicit timeout remains optional for
