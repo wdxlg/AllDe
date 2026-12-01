@@ -271,8 +271,8 @@ const OC_P39_CSS = `
 .oc-p39 .opencode-bridge-task-card>summary .opencode-bridge-task-summary-detail{display:block!important;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 0 0 .5em!important;padding:0!important;color:inherit!important;font-size:.9em!important;line-height:22px!important;opacity:.7!important}
 .oc-p39 .opencode-bridge-task-card>summary .opencode-bridge-task-pill{flex:none;display:inline!important;margin:0 0 0 auto!important;padding:0 0 0 6px!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;opacity:.7;font-size:.9em!important;font-weight:400!important;font-variant-numeric:tabular-nums}
 .oc-p39 .opencode-bridge-task-card>summary:hover .opencode-bridge-task-pill,.oc-p39 .opencode-bridge-task-card>summary:focus-within .opencode-bridge-task-pill{display:none!important}
-.oc-p39 .oc-p39-inline-actions{display:none;flex:none;align-items:center;gap:2px;margin-left:auto}
-.oc-p39 .opencode-bridge-task-card>summary:hover .oc-p39-inline-actions,.oc-p39 .opencode-bridge-task-card>summary:focus-within .oc-p39-inline-actions{display:flex}
+.oc-p39 .oc-p39-inline-actions{display:inline-flex;flex:none;align-items:center;gap:2px;margin-left:auto}
+.oc-p39 .oc-p39-inline-actions:empty{display:none}
 .oc-p39 .oc-p39-action{flex:none;width:22px;height:22px;min-width:0;display:inline-flex!important;align-items:center;justify-content:center;padding:0!important;margin:0!important;border:0!important;border-radius:5px;background:transparent!important;color:var(--vscode-icon-foreground,var(--vscode-foreground))!important;cursor:pointer;font-size:16px;outline:0}
 .oc-p39 .oc-p39-action:hover{background:var(--vscode-toolbar-hoverBackground)!important}
 .oc-p39 .oc-p39-action:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}

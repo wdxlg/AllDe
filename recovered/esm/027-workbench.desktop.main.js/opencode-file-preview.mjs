@@ -42,19 +42,35 @@ export async function ocDecorateArtifactIcon(slot,uri,insta,alive) {
     slot.replaceChildren(img);return true;
   } catch { return false; }
 }
+const ocProgramReviews = new WeakSet();
 export async function ocAskToOpenPresentedExe(ev,uri,insta) {
   // This route is only called by the button/row on an explicitly delivered file.
   const left = ev?.type==="click" && ev.button===0;
   const keyboard = ev?.type==="keydown" && !ev.repeat && (ev.key==="Enter" || ev.key===" ");
   if (ev?.isTrusted!==true || (!left && !keyboard) || !ocPresentedExeUri(uri)) return;
+  const view = ev.currentTarget?.ownerDocument?.defaultView || getActiveWindow();
+  if (!view || ocProgramReviews.has(view)) return;
+  ocProgramReviews.add(view);
   let notify;
   try {
-    const {host,trust,notes}=insta.invokeFunction(a=>({host:a.get(INativeHostService),trust:a.get(IWorkspaceTrustManagementService),notes:a.get(INotificationService)}));notify=notes;
+    const {host,trust,notes,dialogs}=insta.invokeFunction(a=>({host:a.get(INativeHostService),trust:a.get(IWorkspaceTrustManagementService),notes:a.get(INotificationService),dialogs:a.get(IDialogService)}));notify=notes;
     if (!trust.isWorkspaceTrusted()) {notify.warn("受限工作区不能从对话启动程序。可使用“在文件夹中显示”查看文件。");return;}
-    const result=await host.ocConfirmPresentedProgram(uri.fsPath);
+    const file = uri.fsPath;
+    if (/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(file)) { notify.warn("不能打开含控制字符的文件路径。"); return; }
+    // Same in-workbench dialog service/style as shutdown. The default action only reveals the file.
+    const {result:choice} = await dialogs.prompt({
+      type:"warning", custom:true, message:"打开本地程序：" + file.split(/[\\/]/).pop(),
+      detail:file + "\n\n可先在文件夹中检查文件。若选择运行，仍需在本机安全提示中确认。",
+      buttons:[{label:"在文件夹中显示",run:()=>"reveal"},{label:"继续运行…",run:()=>"review"}],
+      cancelButton:{label:"取消",run:()=>"cancel"}
+    });
+    if (choice === "reveal") { await host.showItemInFolder(file); return; }
+    if (choice !== "review" || !trust.isWorkspaceTrusted() || view.closed) return;
+    const result=await host.ocConfirmPresentedProgram(file);
     const why={changed:"确认期间文件已变化，未打开。请重新检查文件。",invalid:"仅支持未重定向的本地 EXE 文件。",unavailable:"请在活动的桌面窗口中打开程序。",failed:"Windows 未能打开此程序。"};
     if (why[result]) notify.warn(why[result]);
   } catch {notify?.warn("无法打开程序。可使用“在文件夹中显示”查看文件。");}
+  finally { ocProgramReviews.delete(view); }
 }
 
 var OC_FP_ID = "opencode.previewFile";

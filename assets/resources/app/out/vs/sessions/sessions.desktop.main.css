@@ -12529,10 +12529,7 @@ div.preview.inline .monaco-editor .comment-range-glyph {
   color: var(--vscode-chat-avatarForeground) !important;
   font-size: var(--vscode-codiconFontSize);
 }
-.interactive-item-container:not(:hover):not(:focus-within) .header .monaco-toolbar,
-.interactive-item-container:not(:hover):not(:focus-within) .header .monaco-toolbar .action-label {
-  display: none;
-}
+/* Mounted chat header actions stay visible to pointer and keyboard users. */
 .interactive-item-container .header .monaco-toolbar .monaco-action-bar .actions-container {
   gap: 4px;
 }
@@ -12609,7 +12606,7 @@ div.preview.inline .monaco-editor .comment-range-glyph {
 .interactive-item-container.interactive-response:not(.chat-response-loading) .chat-footer-toolbar,
 .interactive-item-container.interactive-response:not(.chat-response-loading) .chat-footer-toolbar .chat-footer-details {
   display: block;
-  opacity: 0;
+  opacity: 1;
   padding-top: 6px;
   height: 22px;
   transition: opacity 0.1s ease-in-out;
@@ -13459,9 +13456,7 @@ div.preview.inline .monaco-editor .comment-range-glyph {
   padding-left: var(--vscode-spacing-size60);
   display: none;
 }
-.interactive-session .chat-editing-session .monaco-list-row:hover .chat-collapsible-list-action-bar:not(.has-no-actions),
-.interactive-session .chat-editing-session .monaco-list-row.focused .chat-collapsible-list-action-bar:not(.has-no-actions),
-.interactive-session .chat-editing-session .monaco-list-row.selected .chat-collapsible-list-action-bar:not(.has-no-actions) {
+.interactive-session .chat-editing-session .monaco-list-row .chat-collapsible-list-action-bar:not(.has-no-actions):not(.hidden):not([hidden]) {
   display: inherit;
 }
 .interactive-session .chat-editing-session .chat-editing-session-container.show-file-icons .monaco-scrollable-element .monaco-list-rows .monaco-list-row {
@@ -14542,8 +14537,7 @@ div.preview.inline .monaco-editor .comment-range-glyph {
 .chat-artifacts-widget .chat-artifacts-list-actions .monaco-action-bar .actions-container {
   gap: 4px;
 }
-.chat-artifacts-widget .chat-artifacts-list-row:hover .chat-artifacts-list-actions,
-.chat-artifacts-widget .chat-artifacts-list-row.force-hover .chat-artifacts-list-actions {
+.chat-artifacts-widget .chat-artifacts-list-row .chat-artifacts-list-actions:not(.hidden):not([hidden]):not(:empty) {
   display: flex;
 }
 .chat-artifacts-widget .chat-artifacts-list-actions .action-item .action-label {
@@ -15570,8 +15564,8 @@ div.preview.inline .monaco-editor .comment-range-glyph {
   }
   .interactive-item-container.interactive-request .value .chat-request-file-attachments .chat-attached-context-attachment .chat-attached-context-download-button {
     display: flex;
-    visibility: hidden;
-    opacity: 0;
+    visibility: visible;
+    opacity: 1;
     position: absolute;
     left: -22px;
     top: 50%;
@@ -15638,8 +15632,8 @@ div.preview.inline .monaco-editor .comment-range-glyph {
   }
   .interactive-item-container.interactive-request .value .chat-request-attachment-cards .chat-attached-context-attachment.image-attachment .chat-attached-context-download-button {
     display: flex !important;
-    visibility: hidden;
-    opacity: 0;
+    visibility: visible;
+    opacity: 1;
     position: absolute;
     right: 6px;
     top: 6px;
@@ -22014,8 +22008,8 @@ div.chat-welcome-view {
   position: relative;
 }
 .interactive-result-code-block .interactive-result-code-block-toolbar {
-  opacity: 0;
-  pointer-events: none;
+  opacity: 1;
+  pointer-events: auto;
 }
 .interactive-result-code-block .interactive-result-code-block-toolbar > .monaco-action-bar,
 .interactive-result-code-block .interactive-result-code-block-toolbar > .monaco-toolbar {
@@ -23706,9 +23700,7 @@ div.chat-welcome-view {
   .chat-collapsible-list-action-bar {
     display: none;
   }
-  .monaco-list-row:hover .chat-collapsible-list-action-bar:not(.has-no-actions),
-  .monaco-list-row.focused .chat-collapsible-list-action-bar:not(.has-no-actions),
-  .monaco-list-row.selected .chat-collapsible-list-action-bar:not(.has-no-actions) {
+  .monaco-list-row .chat-collapsible-list-action-bar:not(.has-no-actions):not(.hidden):not([hidden]) {
     display: inherit;
   }
 }
@@ -25038,8 +25030,8 @@ div.simple-find-part-wrapper div.button:hover:not(.disabled) {
 
 /* src/vs/workbench/contrib/chat/browser/widget/chatContentParts/media/chatTipContent.css */
 .chat-getting-started-tip-container .chat-tip-widget .chat-tip-toolbar {
-  opacity: 0;
-  pointer-events: none;
+  opacity: 1;
+  pointer-events: auto;
 }
 .chat-getting-started-tip-container .chat-tip-widget .chat-tip-toolbar > .monaco-toolbar {
   position: absolute;

@@ -43,7 +43,7 @@ import { CancellationToken, CancellationTokenSource, init_cancellation } from ".
 // src/vs/platform/native/electron-main/nativeHostMainService.ts
 import * as fs9 from "fs";
 
-import { exec } from "child_process";
+import { exec, spawn as ocSpawnIconReader } from "child_process";
 
 import { app as app5, BrowserWindow as BrowserWindow3, clipboard, ClipboardItem, contentTracing, dialog as ocProgramDialog, Menu as Menu2, nativeImage, Notification, powerMonitor, powerSaveBlocker, screen as screen2, shell, systemPreferences, webContents as webContents2 } from "electron";
 
@@ -53,6 +53,49 @@ import { promisify as promisify2 } from "util";
 
 // Chat artifact integrations are local desktop UI only. Never use a chat label as a command or URL.
 const ocArtifactIconExtensions = new Set("exe pdf doc docx xls xlsx ppt pptx odt ods odp txt md markdown csv tsv zip 7z rar gz tar json yaml yml html htm css js mjs ts py c h cpp cs java rs go ico png jpg jpeg gif webp bmp avif mp3 wav flac mp4 webm".split(" "));
+// A real executable can have a different icon from the shell's .exe type icon. Ask
+// Windows for the file resource, not the associated program, and never execute the file.
+const ocExeIconScript = String.raw`$ErrorActionPreference='Stop'
+[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Drawing
+$file=[Console]::In.ReadToEnd()
+$icon=[Drawing.Icon]::ExtractAssociatedIcon($file)
+if(!$icon){exit 1}
+$bitmap=$null;$stream=$null
+try {
+  $bitmap=$icon.ToBitmap();$stream=[IO.MemoryStream]::new()
+  $bitmap.Save($stream,[Drawing.Imaging.ImageFormat]::Png)
+  if($stream.Length -gt 49152){exit 1}
+  $stream.Position=0;$out=[Console]::OpenStandardOutput();$stream.CopyTo($out);$out.Flush()
+} finally {if($stream){$stream.Dispose()};if($bitmap){$bitmap.Dispose()};$icon.Dispose()}`;
+const ocIconLanes = [Promise.resolve(), Promise.resolve()];
+let ocIconLane = 0, ocQueuedIcons = 0;
+function ocReadExeArtwork(file) {
+  if (ocQueuedIcons >= 16) return Promise.resolve("");
+  const lane = ocIconLane++ % ocIconLanes.length;
+  ocQueuedIcons++;
+  const read = ocIconLanes[lane].then(() => new Promise(resolve => {
+    const system = win32.join(process.env.SystemRoot || "C:\\Windows", "System32");
+    const child = ocSpawnIconReader(win32.join(system,"WindowsPowerShell","v1.0","powershell.exe"),
+      ["-NoLogo","-NoProfile","-NonInteractive","-Command",ocExeIconScript],
+      {cwd:system,shell:false,windowsHide:true,stdio:["pipe","pipe","ignore"]});
+    let done = false, length = 0; const chunks = [];
+    const finish = value => { if (!done) { done = true; clearTimeout(timer); resolve(value); } };
+    const abort = () => { try { child.kill(); } catch {} finish(""); };
+    const timer = setTimeout(abort, 6000); timer.unref?.();
+    child.once("error", () => finish("")); child.stdin.on("error", () => {});
+    child.stdout.on("data", chunk => { if (done) return; if ((length += chunk.length) > 49152) abort(); else chunks.push(chunk); });
+    child.once("close", code => {
+      if (done || code !== 0 || length < 24) return finish("");
+      const png = Buffer.concat(chunks);
+      finish(png.readUInt32BE(0) === 0x89504e47 && png.readUInt32BE(4) === 0x0d0a1a0a ? "data:image/png;base64," + png.toString("base64") : "");
+    });
+    // User filenames travel on UTF-8 stdin only, never as PowerShell source or shell arguments.
+    child.stdin.end(file, "utf8");
+  })).catch(() => "").finally(() => { ocQueuedIcons--; });
+  ocIconLanes[lane] = read.then(() => {});
+  return read;
+}
 const ocIconMemo = new Map();
 const ocAppDialogs = new Set();
 async function ocRegularArtifact(raw, exeOnly) {
@@ -587,14 +630,24 @@ var init_nativeHostMainService = __esm({
         if (!this.windowById(windowId)?.win) return "";
         const f = await ocRegularArtifact(localPath, false); if (!f) return "";
         const key = f.path.toLowerCase()+"|"+f.stamp;
-        if (ocIconMemo.has(key)) return ocIconMemo.get(key);
-        const icon = app5.getFileIcon(f.path, {size:"normal"}).then(im => {
-          if (im.isEmpty()) return "";
-          const png = im.resize({width:32,height:32,quality:"good"}).toPNG();
-          return png.length && png.length < 48*1024 ? "data:image/png;base64,"+png.toString("base64") : "";
-        }).catch(()=>"");
-        ocIconMemo.set(key,icon); if(ocIconMemo.size>128)ocIconMemo.delete(ocIconMemo.keys().next().value);
-        return icon;
+        const cached = ocIconMemo.get(key);
+        if (cached && cached.until > Date.now()) return cached.promise;
+        const entry = {until:Infinity, promise:null};
+        entry.promise = (async () => {
+          if (win32.extname(f.path).toLowerCase() === ".exe") {
+            const actual = await ocReadExeArtwork(f.path);
+            if (actual) return actual;
+            entry.until = Date.now() + 30000; // a transient failure must not permanently pin a generic icon
+          }
+          const im = await app5.getFileIcon(f.path, {size:"normal"});
+          if (!im.isEmpty()) {
+            const png = im.resize({width:32,height:32,quality:"good"}).toPNG();
+            if (png.length && png.length < 48*1024) return "data:image/png;base64," + png.toString("base64");
+          }
+          entry.until = Date.now() + 30000; return "";
+        })().catch(() => { entry.until = Date.now() + 30000; return ""; });
+        ocIconMemo.set(key,entry); if (ocIconMemo.size > 128) ocIconMemo.delete(ocIconMemo.keys().next().value);
+        return entry.promise;
       }
       async ocConfirmPresentedProgram(windowId, localPath) {
         // No command, arguments, working directory, elevated launch, remembered answer or external URI.
