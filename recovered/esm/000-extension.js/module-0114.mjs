@@ -421,15 +421,15 @@ function cloudflaredEdgeFailureHint(output2, proxyRoute = false) {
 function bridgeWorkspaceScopeInstructions(scope) { // hark-ws-v2-20261127
   let d = "";
   try { d = String(globalThis.__ocBridgeWsDescribe?.() || ""); } catch {}
-  if (scope === "readonly") return "Operating scope: READ-ONLY. read_files, read_image, find_files, search_files and list_directory may read any local path on this Windows host, but apply_patch is disabled: do not modify any file. If a change is required, tell the user to switch the Bridge permission level in OpenCode (status bar MCP item). Relative paths resolve against the active workspace; use bridge_list_workspaces / bridge_use_workspace to see or switch it." + d;
-  if (scope === "workspace") return "Operating scope: WORKSPACE WRITE. read_files, read_image, find_files, search_files and list_directory may read any local path on this Windows host; apply_patch may only modify files inside the writable workspace folders listed below (and the global Skill directory). Relative paths resolve against the active workspace; use bridge_list_workspaces / bridge_use_workspace to see or switch it. To change files elsewhere, ask the user to add that folder as a workspace or switch to the entire-device level. run_command is not restricted by these folder rules, so keep shell writes inside the workspaces too." + d;
+  if (scope === "readonly") return "Operating scope: READ-ONLY (local Windows host). File read/search tools may inspect local paths, but apply_patch is disabled: do not modify any file (ask the user to switch Bridge permission in the status bar MCP item if edits are needed). Relative paths resolve against the active workspace; use bridge_list_workspaces / bridge_use_workspace to inspect or switch it, and avoid broad home/drive scans." + d;
+  if (scope === "workspace") return "Operating scope: WORKSPACE WRITE (local Windows host). File read/search tools may inspect local paths; apply_patch may only modify files inside the writable workspace folders below (and the global Skill directory). Keep shell writes inside those workspaces too. Relative paths resolve against the active workspace; use bridge_list_workspaces / bridge_use_workspace to inspect or switch it." + d;
   return ocBridgeWorkspaceScopeInstructionsBase(scope) + " Use bridge_list_workspaces / bridge_use_workspace to see or switch the active workspace." + d;
 }
 function ocBridgeWorkspaceScopeInstructionsBase(scope) {
   if (scope === "workspace") {
-    return "Default operating scope: project files in the folder(s) currently open in OpenCode on this local Windows host. That is the default target, not a hard ban: inspect another local path on this same PC only when the user explicitly identifies it, usually with run_command for read-only discovery first. Do not scan the whole device by default. In Project files mode, file tools remain inside opened workspaces and the global Skill directory. For another path, use an explicit absolute run_command cwd within the authorized task scope. To use file tools for an external directory, add it to the workspace or enable Entire device locally in Bridge settings.";
+    return "Operating scope: WORKSPACE WRITE (local Windows host). File tools modify only opened workspace folders and the global Skill directory; pass an explicit absolute cwd to run_command when inspecting an external path, and avoid broad root scans.";
   }
-  return "Default operating scope: this entire local Windows device. Bridge MCP file tools and apply_patch may use absolute local paths on available drive letters within task scope (no extra confirmation needed). Note: if Workspaces below is (none) or you are routed via native Chat tools in global mode, Chat file tools remain scoped to the conversation's active roots until switched via bridge_use_workspace — for an external project path, switch workspace first or pass an explicit absolute run_command cwd, and avoid broad root scans. lsp and get_diagnostics require an opened workspace folder.";
+  return "Operating scope: ENTIRE LOCAL WINDOWS DEVICE. Bridge file tools and apply_patch may use absolute local paths on available drive letters within task scope (no extra confirmation needed); pass an explicit absolute cwd to run_command when working outside the active workspace, and never scan broad home/drive roots with search_files or find_files. lsp and get_diagnostics require an opened workspace folder.";
 }
 function normalizeHttpsHostname(value, label) {
   const trimmed = value.trim();
@@ -657,6 +657,9 @@ var BridgeManager = class {
             ...(isError ? { isError: true } : {})
           };
         };
+        if (typeof liveChat?.askUser === "function") {
+          return toMcpCallResult(await liveChat.askUser(input, signal));
+        }
         if (this.isFullAutoPermissionMode(ownerId)) {
           return toMcpCallResult(this.answerWithRecommendedOptions(input));
         }

@@ -496,12 +496,12 @@ var BridgeToolDispatcher = class {
     if (this.isDutyCaller(commandOwnerId, extra)) return false;
     try {
       const auto = this.deps.automation?.forCaller?.(commandOwnerId) || this.deps.automation;
-      const eff = auto?.getEffectiveRules?.() ?? auto?.effectiveRules?.();
-      if (!eff) return true;
-      const s = typeof eff === "string" ? eff : JSON.stringify(eff);
+      const eff = auto?.effective?.(void 0, commandOwnerId) ?? auto?.getEffectiveRules?.() ?? auto?.effectiveRules?.();
+      if (!eff) return false;
+      const s = typeof eff === "string" ? eff : (typeof eff.text === "string" ? eff.text : JSON.stringify(eff));
       return s.includes("AUTO_STEP_RESET") || s.includes("opencode_step_reset_checkpoint");
     } catch {
-      return true;
+      return false;
     }
   }
   snapshotStepBudget(commandOwnerId, extra) {
@@ -1870,15 +1870,21 @@ var BridgeToolDispatcher = class {
     if (card?.isError) return card;
     const taken = card?.structuredContent ?? {};
     const memory = taken.memory ?? source.memory ?? {};
-    // hark-takeover-workspace: 接班自动切到任务所在工作区（规则、记忆、相对路径都按它）。
+    // hark-takeover-workspace: 接班自动切到任务所在工作区，并同步完成规则确认（单发 takeover 提示词也不撞 RULES_ACK_REQUIRED）。
     let workspace = null;
+    let rulesSync = null;
     try {
       const auto = this.deps.automation;
       let root = null;
       if (auto && typeof memory.scopeId === "string" && memory.scopeId.startsWith("ws_")) { try { root = auto.workspace(memory.scopeId).root; } catch {} }
       if (!root && memory.memoryRoot && pathAiReview.basename(memory.memoryRoot).toLowerCase() === ".opencode-project") root = pathAiReview.dirname(memory.memoryRoot);
       if (root && auto?.setTakeoverWorkspace) workspace = await auto.setTakeoverWorkspace([extra.commandOwnerId, taskOwnerId], root);
-    } catch (error) { workspace = { error: error?.message || String(error) }; }
+      if (auto?.start && extra.commandOwnerId) {
+        const st = auto.start(extra.commandOwnerId, workspace?.id ? { workspace_id: workspace.id } : {});
+        const freshRules = Array.isArray(st?.rules) ? st.rules.filter((r) => !r?.text_unchanged) : [];
+        rulesSync = { acknowledged: st?.acknowledged || [], ...(freshRules.length ? { rules: freshRules } : {}) };
+      }
+    } catch (error) { workspace = workspace ?? { error: error?.message || String(error) }; }
     const unwrap = (result) => {
       if (!result) return null;
       if (result.structuredContent) return result.structuredContent;
@@ -1902,13 +1908,12 @@ var BridgeToolDispatcher = class {
     }
     const todos = Array.isArray(taken.todos) ? taken.todos : [];
     const next = [
-      ...(workspace?.root ? [`工作区已切到 ${workspace.root}，文件路径用这个目录下的绝对路径。`] : []),
-      `之后每次进度都用 set_todos(task_id="${taskId}", mode="patch") 更新这张卡，不要用 new_task=true 另建卡。`,
-      "先核对工作区、分支、提交和未提交改动是否与交接卡一致；不一致先向用户说明。",
-      "从交接卡 next_steps 第一条（没有就从第一个未完成步骤）继续；not_verified 里的内容不能当成已完成。",
-      "规则/决定/踩坑随手 handoff(action=\"note\")；完成、受阻或上下文快满前 handoff(action=\"save\")，verified 与 not_verified 分开写。"
+      ...(workspace?.root ? [`工作区已切到 ${workspace.root}（规则已自动确认${rulesSync?.rules ? "，正文见 structuredContent.rules" : ""}），文件使用该目录下的路径。`] : (rulesSync ? [`当前作用域规则已自动确认${rulesSync.rules ? "（正文见 structuredContent.rules）" : ""}。`] : [])),
+      `全程复用任务卡 task_id="${taskId}"（不要传 new_task=true 另建新卡）：更新步骤用 set_todos(task_id="${taskId}", mode="patch")${taken.lifecycle === "completed" ? "；原卡已完成，续做新需求时传 lifecycle=\"running\" 并补充新步骤" : ""}。`,
+      "先核对工作区、分支、提交和未提交改动与交接卡一致（不一致先向用户说明），从交接卡 next_steps 第一条或首个未完成步骤继续；not_verified 不能当成已完成。",
+      "长期规则/决定/踩坑随手 handoff(action=\"note\")；完成、受阻或结束前调用 handoff(action=\"save\") 分列 verified 与 not_verified。"
     ];
-    const structured = { ok: true, action: "takeover", task_id: taskId, task_revision: taken.task_revision, lifecycle: taken.lifecycle, revision_retried: retried, memory, todos, ...(workspace ? { workspace } : {}), ...(scratch ? { scratch } : {}), handoff, next };
+    const structured = { ok: true, action: "takeover", task_id: taskId, task_revision: taken.task_revision, lifecycle: taken.lifecycle, revision_retried: retried, memory, todos, ...(workspace ? { workspace } : {}), ...(rulesSync ? { rules_sync: rulesSync } : {}), ...(scratch ? { scratch } : {}), handoff, next };
     const hc = handoff?.handoff && typeof handoff.handoff === "object" ? handoff.handoff : null;
     const pendingTodos = todos.filter((todo) => todo.status !== "completed" && todo.status !== "cancelled");
     const firstStep = Array.isArray(hc?.next_steps) && hc.next_steps.length ? hc.next_steps[0] : pendingTodos[0]?.title;
@@ -1918,7 +1923,7 @@ var BridgeToolDispatcher = class {
       ...(pendingTodos.length ? [`待办步骤（${pendingTodos.length}/${todos.length}）：${pendingTodos.slice(0, 8).map((t) => `[${t.status}] ${t.id}: ${t.title}`).join("；")}`] : []),
       ...(Array.isArray(hc?.not_verified) && hc.not_verified.length ? [`未验证项：${hc.not_verified.slice(0, 6).join("；")}`] : [])
     ];
-    const text = `已接班任务卡 ${taskId}（修订号 ${taken.task_revision ?? "?"}${retried ? "，修订冲突已自动重试" : ""}）。${hc ? "交接卡已读取（完整字段见 structuredContent）。" : "没有找到结构化交接卡，按任务卡步骤和记忆继续。"}${scratch && !scratch.ok ? "记忆桶绑定失败，见 scratch。" : ""}${firstStep ? `下一步：${String(firstStep).slice(0, 300)}。` : ""}${summaryLines.length ? "\n" + summaryLines.join("\n") : ""}\n${next.join("\n")}`;
+    const text = `已接班任务卡 ${taskId}（修订号 ${taken.task_revision ?? "?"}，状态 ${taken.lifecycle ?? "running"}${retried ? "，修订冲突已自动重试" : ""}）。${hc ? "交接卡已读取（见 structuredContent.handoff）。" : "未找到结构化交接卡，按任务卡步骤与记忆继续。"}${scratch && !scratch.ok ? "记忆桶绑定失败，见 scratch。" : ""}${firstStep ? `下一步：${String(firstStep).slice(0, 300)}。` : ""}${summaryLines.length ? "\n" + summaryLines.join("\n") : ""}\n${next.join("\n")}`;
     return { structuredContent: structured, content: [{ type: "text", text: cardAckPrefix(taskId) + text }] };
   }
   handleUpdatePlan(value, taskOwnerId) {

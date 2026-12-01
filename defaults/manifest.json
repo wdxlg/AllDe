@@ -27,13 +27,13 @@
     "web-design-guidelines",
     "webapp-testing"
   ],
-  "promptCharacters": 2493,
+  "promptCharacters": 65,
   "credentialsIncluded": false,
   "files": [
     {
       "path": "copy-prompt.txt",
-      "bytes": 5999,
-      "sha256": "a156fa2c2d8c11f7faca4785aaaf4e0365eec417e32020fe2f0ea5727d52c65e"
+      "bytes": 172,
+      "sha256": "f0dedc8707df9db0248c8fb4bcaee0233afa2c4600eeb3a2700800d5d519e094"
     },
     {
       "path": "rea-backend/catalog.json",

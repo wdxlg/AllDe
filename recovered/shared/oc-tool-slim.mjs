@@ -3,7 +3,7 @@
 // in tiers, until the whole list fits a token budget. Core tools keep the most text.
 
 const OC_SLIM_CORE_TOOLS = new Set([
-  "start", "set_todos", "update_plan", "run_command", "get_command_output", "send_command_input", "cancel_command", "wait",
+  "start", "handoff", "duty", "duty_takeover", "set_todos", "update_plan", "run_command", "get_command_output", "send_command_input", "cancel_command", "wait",
   "read_files", "apply_patch", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "bridge_ask_user", "present_files"
 ]);
 

@@ -4130,8 +4130,8 @@ export const MEMORY_TOOL_DEFINITIONS = [
   ),
   makeMemTool(
     'handoff',
-    '交接（start / save / note）',
-    '接班。takeover：按接班提示词接管任务卡及其记忆、进度和交接（传 id、revision；已完成的任务同样可接班）；start：读取交接卡；save：写交接，goal 和 next_steps 必填，verified 与 not_verified 分开写；note：记一条规则 / 决定 / 坑。',
+    '交接与接班（takeover / start / save / note）',
+    '任务卡接班与记忆交接。takeover：按接班提示词一步接管任务卡、工作区规则、记忆与进度（传 id、revision；已完成的任务卡同样可接班续做）；start：读取交接卡与精简记忆摘要；save：提交结构化交接（goal 与 next_steps 必填，verified 与 not_verified 如实分开填写）；note：随手记录长期规则 / 关键决定 / 踩坑。',
     objSchema({
       ...wsProp,
       ...casProp,

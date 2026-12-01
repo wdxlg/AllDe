@@ -1940,8 +1940,174 @@ export async function runCollabMemberTurn({
         ].filter(Boolean).join('\n');
 
         let result;
+        let collabDutyMidText = '';
         await withFallbackModel(modelRef, member, async (useRef, mark) => {
           const isDutyUseRef = useRef?.vendor === 'oc-duty' || String(useRef?.id || '').includes('oc-duty:');
+          const dutyNameRaw = isDutyUseRef ? String(useRef?.id || useRef?.name || '').replace(/^.*oc-duty:/i, '').trim() : '';
+          const dutyKey = dutyNameRaw.toLowerCase();
+          const dutyLiveMap = isDutyUseRef ? (globalThis.__ocDutyLiveChats || (globalThis.__ocDutyLiveChats = new Map())) : null;
+          let dutyLastThink = '', dutyAllThink = '', dutyLastProg = '', dutyLastPollPrefix = '', dutyHostSeq = 0;
+          const dutySeenThink = new Set();
+          const dutyLiveEntry = isDutyUseRef && dutyKey ? {
+            agentName: dutyNameRaw,
+            usageLabel: '协作 · ' + (member?.name || '成员'),
+            chatTaskOwnerId: owner,
+            isSteerRequested: () => Boolean(yieldState?.yieldRequested),
+            getChatTaskId: () => '',
+            getLastDutyThinking: () => dutyLastThink,
+            getAllDutyThinking: () => dutyAllThink,
+            hasSeenDutyThinking: (s) => dutySeenThink.has(String(s || '').trim()),
+            getStreamedMidText: () => collabDutyMidText,
+            flushStream: () => {},
+            askUser: (askInput) => interactionBroker.requestUserQuestions({ teamId, channel, member, rawInput: askInput, permMode, cts }),
+            onThinking: (thText) => {
+              const t = String(thText || '').trim();
+              if (!t || cts.token.isCancellationRequested || t === dutyLastThink || dutySeenThink.has(t)) return;
+              const pollM = t.match(/^(.{2,40}?)（第\s*(\d+)\s*次(?:轮询|检查)[^）]*）/);
+              if (pollM && Number(pollM[2]) > 1) { dutyLastThink = t; dutySeenThink.add(t); return; }
+              let delta = t + '\n', splitNew = false;
+              if (dutyLastThink && t.startsWith(dutyLastThink)) {
+                const suf = t.slice(dutyLastThink.length).replace(/^\r?\n+/, '');
+                if (!suf.trim()) { dutyLastThink = t; dutySeenThink.add(t); return; }
+                delta = suf + '\n';
+              } else if (dutyAllThink && t.startsWith(dutyAllThink.trim())) {
+                const suf = t.slice(dutyAllThink.trim().length).replace(/^\r?\n+/, '');
+                if (!suf.trim()) { dutyLastThink = t; dutySeenThink.add(t); return; }
+                delta = suf + '\n';
+              } else if (dutyLastThink) {
+                splitNew = true;
+              }
+              dutyLastThink = t;
+              dutySeenThink.add(t);
+              dutyAllThink += (splitNew && dutyAllThink && !dutyAllThink.endsWith('\n\n') ? '\n' : '') + delta;
+              if (splitNew) closeActiveThink();
+              let it = traceItems.at(-1);
+              if (!it || it.k !== 'think' || it.done) {
+                it = { k: 'think', text: '', start: Date.now(), from: lastOtherAt };
+                traceItems.push(it);
+              }
+              it.text += delta;
+              mark();
+              emitLive();
+            },
+            onProgressWidget: (spec) => {
+              if (!spec || typeof spec !== 'object' || cts.token.isCancellationRequested) return;
+              closeActiveThink();
+              const wid = 'duty-prog:' + (String(spec.id || spec.todo_id || 'main').trim() || 'main');
+              const st = String(spec.status || '').toLowerCase();
+              const isErr = st === 'failed' || st === 'error';
+              const isDone = isErr || st === 'completed' || st === 'done' || (st !== 'running' && spec.percent === 100);
+              let card = traceItems.find((x) => x.k === 'tool' && x.id === wid);
+              if (!card) {
+                card = { k: 'tool', id: wid, name: 'report_progress', input: '', running: !isDone, start: Date.now() };
+                traceItems.push(card);
+              }
+              card.input = clipText(spec.title || '执行进度', 240);
+              card.output = clipText([spec.percent != null ? `${Math.round(spec.percent)}%` : '', spec.message || ''].filter(Boolean).join(' · '), 2000);
+              card.running = !isDone;
+              if (isDone) card.ms = Date.now() - card.start;
+              if (isErr) card.error = true;
+              mark();
+              emitLive();
+            },
+            finishProgressWidgets: (succeeded = true) => {
+              for (const x of traceItems) {
+                if (x.k === 'tool' && String(x.id || '').startsWith('duty-prog:') && x.running) {
+                  x.running = false;
+                  x.ms = Date.now() - (x.start || Date.now());
+                  if (!succeeded) x.error = true;
+                }
+              }
+              emitLive();
+            },
+            onProgressText: (midText) => {
+              const t = String(midText || '').trim();
+              if (!t || cts.token.isCancellationRequested || t === dutyLastProg) return;
+              const prefixM = t.match(/^([^（(\n]{3,28})[（(](.+)[）)][….]*$/);
+              const curPrefix = prefixM ? prefixM[1].trim() : '';
+              const looksLikePoll = !t.includes('\n') && t.length <= 200 && (/进行中|轮询|构建中|打包中|编译中|等待.*释放|正在后台|\[poll\s*\d+/i.test(t) || (curPrefix && curPrefix === dutyLastPollPrefix));
+              if (curPrefix) dutyLastPollPrefix = curPrefix;
+              if (looksLikePoll) {
+                dutyLastProg = t;
+                dutyLiveEntry.onProgressWidget({ id: 'auto-poll', title: curPrefix || '后台任务执行中', message: prefixM ? prefixM[2].trim() : t, status: 'running' });
+                return;
+              }
+              closeActiveThink();
+              lastOtherAt = Date.now();
+              let chunkMd = t + '\n\n';
+              if (dutyLastProg && t.startsWith(dutyLastProg)) {
+                const suf = t.slice(dutyLastProg.length).replace(/^\r?\n+/, '');
+                if (!suf.trim()) { dutyLastProg = t; return; }
+                chunkMd = suf + '\n\n';
+              }
+              dutyLastProg = t;
+              collabDutyMidText += chunkMd;
+              streamedText += chunkMd;
+              mark();
+              emitLive();
+            },
+            onHostTools: (hostTools) => {
+              if (cts.token.isCancellationRequested || !Array.isArray(hostTools)) return;
+              closeActiveThink();
+              lastOtherAt = Date.now();
+              for (const ht of hostTools) {
+                if (!ht || typeof ht.name !== 'string' || !ht.name.trim()) continue;
+                const hName = 'host:' + ht.name.trim().replace(/^host:/i, '');
+                const cid = String(ht.id || ('duty-host-' + (++dutyHostSeq)));
+                const phase = String(ht.phase || 'done').toLowerCase();
+                const inArgs = ht.args && typeof ht.args === 'object' ? ht.args : (ht.input ? { command: ht.input } : {});
+                let card = traceItems.find((x) => x.k === 'tool' && x.id === cid);
+                if (!card) {
+                  card = { k: 'tool', id: cid, name: hName, input: clipText(inArgs, 2000), running: phase === 'start' || phase === 'output', start: Date.now() };
+                  traceItems.push(card);
+                }
+                if (phase === 'output') {
+                  card.output = clipText((card.output || '') + String(ht.output || ''), 4000);
+                } else if (phase !== 'start') {
+                  card.running = false;
+                  card.ms = typeof ht.duration_ms === 'number' ? ht.duration_ms : (Date.now() - card.start);
+                  card.output = clipText(ht.output ?? '', 4000);
+                  if (ht.is_error) card.error = true;
+                }
+              }
+              mark();
+              emitLive();
+            },
+            onToolStart: (callId, toolName, toolArgs) => {
+              if (cts.token.isCancellationRequested) return;
+              closeActiveThink();
+              lastOtherAt = Date.now();
+              if (toolArgs && typeof toolArgs === 'object') {
+                for (const p of extractTargetPaths(toolName, toolArgs, workspaceRoot)) diffTracker.captureBefore(p);
+              }
+              traceItems.push({ k: 'tool', id: String(callId || ''), name: String(toolName || ''), input: clipText(toolArgs ?? {}, 2000), running: true, start: Date.now() });
+              mark();
+              emitLive();
+            },
+            onToolOutput: (callId, _toolName, _toolArgs, liveOut) => {
+              if (cts.token.isCancellationRequested || !liveOut) return;
+              const hit = traceItems.find((x) => x.k === 'tool' && x.id === String(callId || ''));
+              if (hit) { hit.output = clipText(String(liveOut), 4000); emitLive(); }
+            },
+            onToolEnd: (callId, toolName, toolArgs, outStr, isErr, durationMs) => {
+              if (cts.token.isCancellationRequested) return;
+              lastOtherAt = Date.now();
+              if (!isErr && toolArgs && typeof toolArgs === 'object') {
+                for (const p of extractTargetPaths(toolName, toolArgs, workspaceRoot)) diffTracker.captureAfter(p);
+              }
+              const hit = traceItems.find((x) => x.k === 'tool' && x.id === String(callId || '')) || traceItems.find((x) => x.k === 'tool' && x.running && x.name === String(toolName || ''));
+              if (hit) {
+                hit.running = false;
+                hit.ms = typeof durationMs === 'number' ? durationMs : (Date.now() - hit.start);
+                hit.output = clipText(outStr ?? '', 4000);
+                if (isErr) hit.error = true;
+              }
+              mark();
+              emitLive();
+            }
+          } : null;
+          if (dutyLiveMap && dutyLiveEntry) dutyLiveMap.set(dutyKey, dutyLiveEntry);
+          try {
           result = await engine.run({
             model: { vendor: useRef.vendor, id: useRef.id, name: useRef.name || useRef.id },
             prompt: fullPrompt,
@@ -2066,6 +2232,9 @@ export async function runCollabMemberTurn({
               }
             }
           });
+          } finally {
+            if (dutyLiveMap && dutyLiveEntry && dutyLiveMap.get(dutyKey) === dutyLiveEntry) dutyLiveMap.delete(dutyKey);
+          }
         }, {
           resolve: async ref => ref,
           isCancelled: () => cts.token.isCancellationRequested,
@@ -2082,6 +2251,9 @@ export async function runCollabMemberTurn({
           interruptionInfo = result?.interruption || { kind: 'interrupted' };
         }
         finalAnswer = String(result?.answer ?? '').trim() || streamedText.trim();
+        if (collabDutyMidText.trim() && finalAnswer && !finalAnswer.startsWith(collabDutyMidText.trim())) {
+          finalAnswer = collabDutyMidText.trim() + '\n\n' + finalAnswer;
+        }
         if (compactOnly && !finalAnswer) {
           finalAnswer = '已完成当前对话上下文压缩。';
         }
