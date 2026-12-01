@@ -129,17 +129,31 @@ var ChatQueuePickerActionItem = class extends BaseActionViewItem {
     a.label = mode === "steer" ? localize(12513, null) : mode === "queue" ? localize(12506, null) : localize(12511, null);
     a.class = ThemeIcon.asClassName(mode === "steer" ? Codicon.newLine : mode === "queue" ? Codicon.add : Codicon.arrowUpCompact);
   }
+  _pickerOwner() {
+    const widgets = this.chatWidgetService.getAllWidgets();
+    const host = this._ocPickerHost;
+    const byDom = host && widgets.filter((w) => w.domNode?.contains(host));
+    const widget = byDom?.find((w) => !byDom.some((other) => other !== w && w.domNode.contains(other.domNode)))
+      ?? widgets.find((w) => w.scopedContextKeyService === this.contextKeyService);
+    const sessionResource = widget?.viewModel?.sessionResource;
+    return sessionResource ? { widget, sessionResource } : undefined;
+  }
+  _runForOwner(id, owner) {
+    if (!owner || this._pickerOwner()?.widget !== owner.widget || owner.widget.viewModel?.sessionResource?.toString() !== owner.sessionResource.toString()) return;
+    return this.commandService.executeCommand(id, owner);
+  }
   _runDefaultAction() {
     if (this._isStopOnly()) {
-      this.commandService.executeCommand("workbench.action.chat.cancel");
+      this._runForOwner("workbench.action.chat.cancel", this._pickerOwner());
       return;
     }
     const mode = this._effectiveMode();
     const actionId = mode === "steer" ? ChatSteerWithMessageAction.ID : mode === "queue" ? ChatQueueMessageAction.ID : ChatStopAndSendAction.ID;
-    this.commandService.executeCommand(actionId);
+    this._runForOwner(actionId, this._pickerOwner());
   }
   render(container3) {
     super.render(container3);
+    this._ocPickerHost = container3;
     container3.classList.add("monaco-dropdown-with-default", "oc-chat-send-menu");
     const primaryContainer = $(".action-container");
     this._primaryAction.render(append(container3, primaryContainer));
@@ -187,9 +201,8 @@ var ChatQueuePickerActionItem = class extends BaseActionViewItem {
       [ChatContextKeys.hasActiveRequest.key, true]
     ]);
     const lookup = (id) => this.keybindingService.lookupKeybinding(id, lookupContext, true);
-    const run = (id) => () => {
-      this.commandService.executeCommand(id);
-    };
+    const owner = this._pickerOwner();
+    const run = (id) => () => this._runForOwner(id, owner);
     const sendAction = {
       id: ChatStopAndSendAction.ID,
       label: localize(12511, null),
@@ -262,7 +275,7 @@ var ChatQueuePickerActionItem = class extends BaseActionViewItem {
    * current conversation can branch one.
    */
   _canAskInSideChat() {
-    const sessionResource = this.chatWidgetService.lastFocusedWidget?.viewModel?.model.sessionResource;
+    const sessionResource = this._pickerOwner()?.sessionResource;
     return !!sessionResource && this.chatSideChatService.canAskInSideChat(sessionResource);
   }
 };

@@ -88,7 +88,7 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       OpenCodeChatToolProgressPart.expandedState.set(toolInvocation.toolCallId, activity.open);
     };
     this._register(addDisposableListener(header2, EventType.CLICK, (event) => {
-      event.preventDefault();
+      event.preventDefault(); event.stopPropagation();
       activity.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
       activity.open = !activity.open;
       syncExpandedState();

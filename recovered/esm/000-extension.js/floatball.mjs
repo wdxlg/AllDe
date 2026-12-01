@@ -435,23 +435,24 @@ function ocRegisterFloatBall(context, output2) {
       let actual = "";
       const resource = String(r?.sessionResource || "");
       for (let i = 0; i < 25 && resource && !actual; i++) {
-        try { const k = await exec("opencode.workspaceHub.chatKey", resource); if (isKey(k)) { const rec = await exec("opencode.workspaceHub.readChat", k).catch(() => null); if (rec && !rec.deleted) actual = k; } } catch {}
+        try { const k = await exec("opencode.workspaceHub.chatKey", resource); if (isKey(k)) { const rec = await exec("opencode.workspaceHub.readChat", k).catch(() => null); if (rec && !rec.deleted && rec.sessionResource === resource) actual = k; } } catch {}
         if (!actual) await delay(i < 5 ? 200 : 400);
       }
       if (!actual) {
         bust();
         const snap = await snapshot().catch(() => void 0);
-        const fresh = (snap?.chats || []).filter((c) => c && !c.deleted && (c.status === "running" || (c.lastMessageAt || 0) >= t0 - 1000)).sort((a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0))[0];
-        actual = fresh?.key || key;
+        const exact = (snap?.chats || []).filter((c) => resource && c && !c.deleted && c.sessionResource === resource && c.workspace?.id === snap?.workspaceId);
+        actual = exact.length === 1 && isKey(exact[0].key) ? exact[0].key : "";
       }
-      markFloat(actual);
+      if (actual) markFloat(actual);
       log(`sent (${images.length} 图 / ${files.length} 文件) → ${String(actual).slice(0, 8)}`);
       return sendJson(res, 200, { ok: true, key: actual, images: r?.images ?? images.length, files: r?.files ?? files.length });
     }
     if (p === "/fb/api/stop") {
-      let resource = "";
-      if (isKey(body.key)) { try { resource = String((await exec("opencode.workspaceHub.readChat", body.key))?.sessionResource || ""); } catch {} }
-      await exec("opencode.chat.floatBall", { action: "stop", ...(resource ? { sessionResource: resource } : {}) });
+      if (!isKey(body.key)) throw new OcFbHttpError(400, "必须指定要停止的对话。");
+      const record = await exec("opencode.workspaceHub.readChat", body.key).catch(() => null);
+      if (!record?.sessionResource || record.deleted || record.readOnly || (record.key && record.key !== body.key)) throw new OcFbHttpError(409, "目标会话不可用，没有停止任何对话。");
+      await exec("opencode.chat.floatBall", { action: "stop", sessionResource: String(record.sessionResource) });
       bust();
       return sendJson(res, 200, { ok: true });
     }

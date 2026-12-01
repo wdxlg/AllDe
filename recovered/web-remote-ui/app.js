@@ -1819,7 +1819,7 @@
       if (!$("chat-list").classList.contains("hidden")) renderChatList();
       // webui-live-fix r5：当前对话暂时不在列表里（电脑上的索引还没落盘、刚换了标识）不等于被删了 —— 先问一下这个对话本身，只有真的不存在才退出
       if (S.chatKey && !S.chats.some((c) => c.key === S.chatKey)) verifyCurrentChat(S.chatKey);
-      if (!S.chatKey && S.newSince) { const nc = S.chats.filter((c) => c.own && (c.lastMessageAt || 0) >= S.newSince - 2000).sort((a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0))[0]; if (nc) { S.newSince = 0; openChat(nc.key, { keep: true }); } else if (Date.now() - S.newSince > 60000) S.newSince = 0; }
+      // Never auto-select the newest active desktop chat. Only a confirmed create response selects a session.
       if (!S.chatKey && !S.chatPicked) { const run = S.chats.find((c) => c.own && c.status === "running"); S.chatPicked = true; if (run) openChat(run.key); }
       if (!S.chatKey) renderChatList();
       refreshPending(true);
@@ -2008,7 +2008,7 @@
   function openChat(key, opt) {
     const keep = !!(opt && opt.keep && (S.chat || S.pendingNew) && $("chat-body").childElementCount);
     S.pendingNew = false;
-    stopStream(); S.chatKey = key; store.set("chatKey", key); if (!keep) S.chat = null; S.chatLive = null; pendingChat = null; stick = true; CONN.lastId = "";
+    stopStream(); S.newSince = 0; S.chatKey = key; store.set("chatKey", key); if (!keep || S.chat?.key !== key) S.chat = null; S.chatLive = null; pendingChat = null; stick = true; CONN.lastId = "";
     $("chat-view").classList.remove("oc-wr-list-mode"); $("chat-list").classList.add("hidden"); $("chat-list").classList.remove("oc-wr-inline"); $("chat-history").classList.remove("checked");
     $("chat-session").classList.remove("oc-wr-welcome-visible");
     // 跟随换了标识的同一个对话时保留已画好的轮次，不闪「加载中…」
@@ -2271,7 +2271,7 @@
     if (!(p.input || p.output)) { part.appendChild(progressRow(p.failed ? "error" : "check", p.title, { shimmer: running, md: true })); return part; }
     const cont = el("div", "chat-confirmation-widget-container");
     const w = el("div", "chat-confirmation-widget" + (isOpen ? "" : " collapsed") + (running ? " shimmer-progress" : ""));
-    const t = el("a", "monaco-button monaco-text-button chat-confirmation-widget-title expandable oc-wr-bare"); t.setAttribute("role", "button"); t.tabIndex = 0; t.setAttribute("aria-expanded", String(isOpen));
+    const t = el("button", "monaco-button monaco-text-button chat-confirmation-widget-title expandable oc-wr-bare"); t.type = "button"; t.setAttribute("role", "button"); t.tabIndex = 0; t.setAttribute("aria-expanded", String(isOpen));
     t.appendChild(el("span", "codicon " + (running ? "codicon-loading codicon-modifier-spin" : p.failed ? "codicon-error-compact" : "codicon-check")));
     const inner = el("div", "chat-confirmation-widget-title-inner"); const md = el("div", "rendered-markdown"); const pp = el("p"); pp.appendChild(mdInline(p.title)); md.appendChild(pp); inner.appendChild(md); t.appendChild(inner);
     const chev = el("span", "codicon codicon-chevron-right chat-collapsible-hover-chevron" + (isOpen ? " expanded" : "")); t.appendChild(chev);
@@ -2281,23 +2281,23 @@
     if (p.input) { io.appendChild(el("h3", "", "输入")); io.appendChild(codeBlock(p.input, /^\s*[{[]/.test(p.input) ? "json" : "sh")); }
     if (p.output) { io.appendChild(el("h3", "", "输出")); io.appendChild(codeBlock(p.output, "")); }
     msg.appendChild(io); w.appendChild(msg);
-    t.onclick = () => { const o = w.classList.toggle("collapsed") === false; chev.classList.toggle("expanded", o); t.setAttribute("aria-expanded", String(o)); part.classList.toggle("oc-wr-open", o); };
+    t.onclick = (event) => { event.stopPropagation(); const o = w.classList.toggle("collapsed") === false; chev.classList.toggle("expanded", o); t.setAttribute("aria-expanded", String(o)); part.classList.toggle("oc-wr-open", o); if (o) S.expanded.add(id); else S.expanded.delete(id); };
     if (isOpen) part.classList.add("oc-wr-open");
     cont.appendChild(w); part.appendChild(cont); return part;
   }
   function thinkingPart(p, id, isOpen, streaming) {
     const box = el("div", "chat-thinking-box chat-used-context" + (isOpen ? " oc-wr-open" : " chat-used-context-collapsed") + (streaming ? " chat-thinking-active" : "")); box.dataset.id = id;
     const lab = el("div", "chat-used-context-label");
-    const btn = el("a", "monaco-button monaco-text-button monaco-icon-button oc-wr-bare"); btn.setAttribute("role", "button"); btn.tabIndex = 0; btn.setAttribute("aria-expanded", String(isOpen));
+    const btn = el("button", "monaco-button monaco-text-button monaco-icon-button oc-wr-bare"); btn.type = "button"; btn.setAttribute("role", "button"); btn.tabIndex = 0; btn.setAttribute("aria-expanded", String(isOpen));
     btn.appendChild(el("span", "codicon codicon-circle-filled-compact"));
     const ml = el("span", "monaco-button-mdlabel"); ml.appendChild(el("span", "rendered-markdown collapsible-title-content" + (streaming ? " chat-thinking-title-shimmer" : ""), streaming ? "正在思考" : "已思考")); btn.appendChild(ml);
     lab.appendChild(btn);
-    const chev = el("span", "codicon codicon-chevron-right chat-collapsible-hover-chevron" + (isOpen ? " expanded" : "")); lab.appendChild(chev);
+    const chev = el("span", "codicon codicon-chevron-right chat-collapsible-hover-chevron" + (isOpen ? " expanded" : "")); btn.appendChild(chev);
     box.appendChild(lab);
     const lst = el("div", "chat-used-context-list chat-thinking-collapsible" + (streaming ? " chat-thinking-streaming" : ""));
     const item = el("div", "chat-thinking-item markdown-content"); const md = el("div", "rendered-markdown"); md.innerHTML = markdown(p.text); item.appendChild(md); lst.appendChild(item); box.appendChild(lst);
-    const toggle = () => { const o = !box.classList.contains("oc-wr-open"); box.classList.toggle("oc-wr-open", o); box.classList.toggle("chat-used-context-collapsed", !o); chev.classList.toggle("expanded", o); btn.setAttribute("aria-expanded", String(o)); };
-    btn.onclick = toggle; chev.onclick = toggle;
+    const toggle = (event) => { event.stopPropagation(); const o = !box.classList.contains("oc-wr-open"); box.classList.toggle("oc-wr-open", o); box.classList.toggle("chat-used-context-collapsed", !o); chev.classList.toggle("expanded", o); btn.setAttribute("aria-expanded", String(o)); if (o) S.expanded.add(id); else S.expanded.delete(id); };
+    btn.onclick = toggle;
     return box;
   }
   function footerToolbar(timing, copyText_, retryText, branch) {
@@ -2578,7 +2578,7 @@
   const secText = (ms) => !ms ? "" : ms < 1e3 ? Math.round(ms) + "毫秒" : dshRun(ms);
   // 聊天：原生结构 .interactive-item-container.interactive-request / .interactive-response > .header + .value > 各内容部分
   function renderChat(c) {
-    const prevSig = S.chat ? S.chat.revision + ":" + S.chat.active : "";
+    const prevSig = S.chat && S.chat.key === c.key ? S.chat.revision + ":" + S.chat.active : "";
     S.chat = c;
     $("chat-session").classList.remove("oc-wr-welcome-visible");
     $("chat-title").textContent = c.title;
@@ -2587,7 +2587,7 @@
     if (prevSig === c.revision + ":" + c.active && $("chat-body").childElementCount && !S.chatForce) { updateComposer(); return; }
     S.chatForce = false;
     if (!pendingChat) S.chatLive = c;
-    const open = new Set([...document.querySelectorAll("#chat-body [data-id].oc-wr-open")].map((d) => d.dataset.id));
+    const open = S.expanded;
     const body = $("chat-body");
     // webui-smooth-20261124：不再清空整个列表再逐个挂回去（每次流式更新都会让整列重排）；按顺序就地对齐，只换掉变了的节点
     const want = [];
@@ -2643,7 +2643,7 @@
       const value = el("div", "value");
       const edits = [], mdTexts = [];
       t.parts.forEach((p, pi) => {
-        const id = ti + ":" + pi;
+        const id = "part:" + JSON.stringify([S.chatKey, t.id || ti, p.type, pi]);
         const pTs = p.appearedAt || wrCacheTs(String(t.id || ti) + ":p:" + pi, loading ? Date.now() : respBaseTs);
         if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; Array.from(d.children).forEach((ch, bi) => { ch.dataset.ocAppearedAt = String(wrCacheTs(String(t.id || ti) + ":p:" + pi + ":b:" + bi, loading && pi === t.parts.length - 1 ? Date.now() : pTs)); }); value.appendChild(clampable(d, "m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
         else if (p.type === "tool") { const tp = toolPart(p, id, open.has(id)); const sm = tp.querySelector("summary"); if (sm) sm.dataset.ocAppearedAt = String(pTs); value.appendChild(tp); }
@@ -2922,20 +2922,21 @@
         if (fromComposer) { input.value = ""; autosize(); }
         let r;
         try { r = await api("sessions/" + key + "/send", { method: "POST", body: { text, model } }); }
-        catch (e) { if (fromComposer && !input.value) { input.value = text; autosize(); } throw e; }
-        stick = true; status("已发送到电脑");
+        catch (e) { if (fromComposer && S.chatKey === key && !input.value) { input.value = text; autosize(); } throw e; }
+        if (S.chatKey !== key) return;
+        stick = true; status(r?.key ? "已发送到电脑" : "已发送；目标会话标识尚未同步，未切换对话。");
         // 电脑上接着生成的是另一个会话（例如另起的「· 恢复」会话）：跟过去，停在聊天里
         if (r && r.key && r.key !== key && S.chatKey === key) { openChat(r.key, { keep: true }); loadChats(); }
       } else {
         status("正在电脑上新建对话…");
-        S.newSince = Date.now();
+        const intent = S.newSince = Date.now();
         if (fromComposer) { input.value = ""; autosize(); }
         showPendingNew(text);
         let r;
         try { r = await api("sessions/new", { method: "POST", body: { text, model } }); }
-        catch (e) { S.newSince = 0; if (!S.chatKey) renderChatEmpty(); if (fromComposer && !input.value) { input.value = text; autosize(); } throw e; }
+        catch (e) { if (S.newSince === intent && !S.chatKey) { S.newSince = 0; renderChatEmpty(); if (fromComposer && !input.value) { input.value = text; autosize(); } } throw e; }
         // 先进入新对话再刷新列表（列表里暂时没有它也不会退出）
-        if (r.key && !S.chatKey) { S.newSince = 0; openChat(r.key, { keep: true }); loadChats(); } else if (!S.chatKey) { status("已发送；新对话出现后自动打开。"); setTimeout(loadChats, 1500); }
+        if (S.newSince === intent && !S.chatKey) { S.newSince = 0; if (r.key) openChat(r.key, { keep: true }); else status("已发送；目标标识尚未同步，请稍后从列表选择。 "); loadChats(); }
       }
     } catch (e) { fail(e); } finally { S.sending = false; updateComposer(); }
   }
@@ -3040,7 +3041,12 @@
     // 代码块工具栏「复制」（事件委托，聊天列表和确认卡片通用）
     $("chat-session").addEventListener("click", (e) => { const b = e.target.closest(".oc-wr-copy-code"); if (!b) return; const code = b.closest(".interactive-result-code-block").querySelector(".interactive-result-editor code"); copyText(code ? code.textContent : ""); b.classList.replace("codicon-copy", "codicon-check"); setTimeout(() => b.classList.replace("codicon-check", "codicon-copy"), 1200); });
     $("composer-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); send(); } });
-    $("stop-btn").onclick = async () => { if (!S.chatKey) return; try { await api("sessions/" + S.chatKey + "/stop", { method: "POST" }); status("已请求停止"); } catch (e) { fail(e); } };
+    $("stop-btn").onclick = async () => {
+      const key = S.chatKey, chat = S.chat;
+      if (!key || !chat || chat.key !== key || !chat.own || !chat.active) return;
+      try { await api("sessions/" + key + "/stop", { method: "POST" }); if (S.chatKey === key) status("已请求停止当前对话"); }
+      catch (e) { if (S.chatKey === key) fail(e); }
+    };
     $("chat-scroll").addEventListener("scroll", updateJump, { passive: true });
     $("jump-bottom").onclick = () => { stick = true; $("chat-scroll").scrollTo({ top: $("chat-scroll").scrollHeight, behavior: motionOn() ? "smooth" : "auto" }); $("jump-bottom").style.display = "none"; };
     $("chat-history").onclick = () => toggleChatList();
@@ -3059,7 +3065,7 @@
     for (const b of document.querySelectorAll("#aux-tabs .action-item")) b.onclick = () => showAux(b.dataset.aux);
     setInterval(() => { if (!document.hidden && chatVisible()) loadChats(); }, 8000);
   }
-  function newChat() { if (S.aux !== "chat") showAux("chat"); stopStream(); S.chatKey = null; store.set("chatKey", null); renderChatEmpty(); loadChats(); if (isPhone()) setMobile("chat"); else toggleChat(true); setTimeout(() => $("composer-input").focus(), 50); }
+  function newChat() { S.newSince = 0; if (S.aux !== "chat") showAux("chat"); stopStream(); S.chatKey = null; store.set("chatKey", null); renderChatEmpty(); loadChats(); if (isPhone()) setMobile("chat"); else toggleChat(true); setTimeout(() => $("composer-input").focus(), 50); }
 
   // ---------- webui-live-fix-20261123：电脑上工作台的实时状态（/web/api/workbench） ----------
   // 打开的编辑器标签、Bridge 任务（任务面板）、状态栏（问题 / AI 队列 / MCP 模式）、当前对话模型、Bridge 状态。每 5 秒刷新一次（页面可见时）。

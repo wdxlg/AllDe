@@ -964,12 +964,12 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     }
   }
   shouldAllowExpansion() {
-    if (this.toolInvocationCount > 0 || this.lazyItems.length > 0) {
+    if (this.toolInvocationCount > 0 || this.lazyItems.length > 0 || this.containsReasoning || this.containsGroupedItems) {
       return true;
     }
     if (this.wrapper) {
       const meaningfulChildren = Array.from(this.wrapper.children).filter((child) => child !== this.workingSpinnerElement).length;
-      if (meaningfulChildren > 1) {
+      if (meaningfulChildren > 0 && (this.wrapper.textContent.trim() || this.wrapper.querySelector("button,details,canvas,img,svg"))) {
         return true;
       }
     }
@@ -982,13 +982,8 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     return !(!strippedContent || strippedContent === titleToCompare);
   }
   updateDropdownClickability(knownContentHeight) {
-    let allowExpansion = this.shouldAllowExpansion();
-    if (allowExpansion && this.fixedScrollingMode && !this.streamingCompleted && !this.element.isComplete && this.wrapper) {
-      const contentHeight = knownContentHeight ?? this.lastKnownContentHeight;
-      if (!contentHeight || contentHeight <= THINKING_SCROLL_MAX_HEIGHT) {
-        allowExpansion = false;
-      }
-    }
+    // A collapsed/virtual row may measure 0px. Availability is about real content, not layout.
+    const allowExpansion = this.shouldAllowExpansion();
     if (!allowExpansion && this.isExpanded() && (this.streamingCompleted || this.element.isComplete)) {
       this.setExpanded(false);
     }

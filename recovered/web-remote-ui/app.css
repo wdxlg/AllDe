@@ -356,6 +356,12 @@ body.oc-wr-sashing #main { cursor: inherit; }
 .interactive-session .oc-wr-note.oc-wr-note-error .codicon { color: var(--vscode-errorForeground) !important; }
 .interactive-session .oc-wr-note.oc-wr-note-warning .codicon { color: var(--vscode-editorWarning-foreground) !important; }
 .oc-wr .monaco-button.oc-wr-bare { color: inherit; text-decoration: none; }
+.oc-wr #chat-body button.oc-wr-bare { border: 0; background: transparent; font: inherit; text-align: start; cursor: pointer; }
+.oc-wr #chat-body .chat-used-context-label > button.oc-wr-bare { width: 100%; }
+.oc-wr #chat-body .chat-thinking-box:not(.oc-wr-open) > .chat-thinking-collapsible,
+.oc-wr #chat-body .chat-confirmation-widget.collapsed > .chat-confirmation-widget-message { display: none !important; }
+.oc-wr #chat-body .chat-thinking-box.oc-wr-open > .chat-thinking-collapsible,
+.oc-wr #chat-body .chat-tool-invocation-part.oc-wr-open .chat-confirmation-widget:not(.collapsed) > .chat-confirmation-widget-message { display: block; visibility: visible; max-height: none; }
 /* 闪光文字里的 `code` 不能有底色，否则遮住渐变（电脑上用的是 inline anchor，没有底色） */
 .interactive-session .shimmer-progress .progress-step code, .interactive-session .chat-confirmation-widget.shimmer-progress .chat-confirmation-widget-title code { background: none !important; }
 .interactive-session .chat-scroll-down { align-items: center; justify-content: center; box-sizing: border-box; padding: 0; z-index: 10; cursor: pointer; background-color: var(--vscode-chat-list-background, var(--vscode-button-secondaryBackground)); color: var(--vscode-button-secondaryForeground); border: 1px solid var(--vscode-button-border, var(--vscode-widget-border, transparent)); }

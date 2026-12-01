@@ -225,7 +225,7 @@ CommandsRegistry.registerCommand("opencode.chat.webChatControl", async (accessor
     await focused.input.applyNotificationModelConfiguration(info.model, { [info.key]: opt.value });
     return ocWrChatEffort(focused);
   }
-  const model = resource ? chatService.getSession(resource) : focused?.viewModel?.model;
+  const model = resource ? chatService.getSession(resource) : void 0;
   if (!model) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u6CA1\u6709\u5728\u7535\u8111\u4E0A\u6253\u5F00\u3002");
   const widget = widgetService.getWidgetBySessionResource(model.sessionResource);
   if (action === "restore") {
@@ -567,8 +567,12 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
     return ocFbModelConfig(w ?? widgetService.lastFocusedWidget, lms, id);
   }
   if (action === "stop") {
-    const res = typeof a.sessionResource === "string" && a.sessionResource ? URI.parse(a.sessionResource) : widgetService.lastFocusedWidget?.viewModel?.sessionResource;
-    if (res) await chatService.cancelCurrentRequestForSession(res, "floatBall");
+    if (typeof a.sessionResource !== "string" || !a.sessionResource) throw new Error("未指定目标会话，没有停止任何对话。");
+    const res = URI.parse(a.sessionResource);
+    const target = chatService.getSession(res);
+    if (!target || target.sessionResource.toString() !== res.toString()) throw new Error("目标会话未在本窗口加载。");
+    if (!target.requestInProgress?.get?.() && !target.hasActiveRequest?.get?.()) throw new Error("目标会话没有正在生成的请求。");
+    await chatService.cancelCurrentRequestForSession(target.sessionResource, "floatBall");
     return { ok: true };
   }
   if (action !== "send") throw new Error("Unknown float ball action.");

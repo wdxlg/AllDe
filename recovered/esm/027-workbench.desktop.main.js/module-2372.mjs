@@ -1525,6 +1525,7 @@ function installOcChatHoverTime(doc) {
   const resolveHoverItem = (rawTarget, clientX, clientY) => {
     const targetEl = rawTarget?.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
     if (!targetEl || typeof targetEl.closest !== "function") return null;
+    if (targetEl.closest("summary,button,a,input,textarea,select,[role=button],.chat-used-context-label,.opencode-chat-activity-header")) return null;
     const row = targetEl.closest(".interactive-item-container");
     if (!row) return null;
     if (row.getAttribute("aria-hidden") === "true" && row.parentElement?.classList?.contains("chat-transcript-progress")) return null;
@@ -1660,8 +1661,7 @@ function installOcChatHoverTime(doc) {
     badge.classList.add("visible");
   };
 
-  doc.addEventListener("pointermove", updateAtEvent, { capture: true, passive: true });
-  doc.addEventListener("mousemove", updateAtEvent, { capture: true, passive: true });
+  doc.addEventListener(win.PointerEvent ? "pointermove" : "mousemove", updateAtEvent, { capture: true, passive: true });
   doc.addEventListener("scroll", hideBadge, { capture: true, passive: true });
   doc.addEventListener("mousedown", hideBadge, { capture: true, passive: true });
   doc.addEventListener("mouseleave", hideBadge, { passive: true });
@@ -3880,6 +3880,7 @@ var ChatListItemRenderer = class extends Disposable {
     const findRootInValue = (node) => {
       let cur = node;
       while (cur && cur.parentElement && cur.parentElement !== templateData.value && cur.parentElement !== existingDisclosure) {
+        if (cur.parentElement.classList.contains("oc-tool-batch-items")) return cur;
         cur = cur.parentElement;
       }
       if (!cur || (cur.parentElement !== templateData.value && cur.parentElement !== existingDisclosure)) {
@@ -3909,25 +3910,36 @@ var ChatListItemRenderer = class extends Disposable {
         }
       }
     }
-    ocUnwrapToolBatchGroups(templateData.value);
-    if (existingDisclosure) ocUnwrapToolBatchGroups(existingDisclosure);
+    // Flatten logically first. Replacing live <summary> nodes during pointer down/up loses clicks.
     const allTopNodes = [];
-    for (const child of Array.from(templateData.value.childNodes)) {
-      if (child === existingDisclosure) {
-        for (const sub of Array.from(existingDisclosure.childNodes)) {
-          if (sub !== existingDisclosure.firstElementChild) {
-            allTopNodes.push(sub);
-          }
-        }
-      } else {
-        allTopNodes.push(child);
+    const collect = (child) => {
+      if (child.nodeType === 1 && child.matches("details.oc-tool-batch-group")) {
+        const items = child.querySelector(":scope > .oc-tool-batch-items");
+        if (items) { allTopNodes.push(...items.childNodes); return; }
       }
+      allTopNodes.push(child);
+    };
+    for (const child of templateData.value.childNodes) {
+      if (child === existingDisclosure) {
+        for (const nested of child.childNodes) if (nested !== child.firstElementChild) collect(nested);
+      } else collect(child);
     }
     for (const node of allTopNodes) {
       if (isHTMLElement(node) && (node.classList.contains("chat-question-carousel-container") || node.querySelector?.(".chat-question-carousel-container"))) {
         outsideRoots.add(node);
       }
     }
+    const layout = allTopNodes.map((node) => {
+      const tool = node.classList?.contains("opencode-chat-card-tool") ? node.querySelector(":scope > details.opencode-chat-activity") : null;
+      const group = tool && !tool.classList.contains("state-running") && !node.querySelector(".oc-activity-inline-visual")
+        ? (tool.classList.contains("kind-terminal") ? "terminal" : tool.classList.contains("kind-files") ? "files" : "") : "";
+      return { node, outside: outsideRoots.has(node), group, error: !!tool?.classList.contains("state-error") };
+    });
+    const prevLayout = existingDisclosure?._ocToolLayout;
+    const layoutChanged = !prevLayout || prevLayout.length !== layout.length || layout.some((n, i) => {
+      const p = prevLayout[i]; return p.node !== n.node || p.outside !== n.outside || p.group !== n.group || p.error !== n.error;
+    });
+    if (layoutChanged) { ocUnwrapToolBatchGroups(templateData.value); if (existingDisclosure) ocUnwrapToolBatchGroups(existingDisclosure); }
     const nodesToCollapse = [];
     const nodesAfter = [];
     for (const node of allTopNodes) {
@@ -3994,7 +4006,12 @@ var ChatListItemRenderer = class extends Disposable {
         }
         this.fireItemHeightChange(templateData);
       }));
-      templateData.completedResponseDisclosureDisposables.add(addDisposableListener(summary, EventType.CLICK, () => {
+      templateData.completedResponseDisclosureDisposables.add(addDisposableListener(summary, EventType.CLICK, (event) => {
+        event.preventDefault(); event.stopPropagation();
+        details._ocExpectedOpen = void 0;
+        details.open = !details.open;
+        updateExpansionState();
+        if (details._ocPhaseKey) rememberOcDisclosureOpen(details._ocPhaseKey, details.open);
         details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
       }));
       existingDisclosure = details;
@@ -4017,12 +4034,15 @@ var ChatListItemRenderer = class extends Disposable {
     } else if (anchorAfter && existingDisclosure.nextSibling !== anchorAfter && !existingDisclosure.contains(anchorAfter)) {
       templateData.value.insertBefore(existingDisclosure, anchorAfter);
     }
-    for (const node of nodesToCollapse) {
-      if (node.parentElement !== existingDisclosure || existingDisclosure.lastElementChild !== node) {
-        existingDisclosure.appendChild(node);
+    if (layoutChanged) {
+      let cursor = existingDisclosure.firstElementChild?.nextSibling ?? null;
+      for (const node of nodesToCollapse) {
+        if (node !== cursor) existingDisclosure.insertBefore(node, cursor);
+        cursor = node.nextSibling;
       }
+      ocGroupConsecutiveToolNodes(existingDisclosure, stateKey);
+      existingDisclosure._ocToolLayout = layout;
     }
-    ocGroupConsecutiveToolNodes(existingDisclosure, stateKey);
     ocStampDisclosureAndBatches(templateData.value, String(element.id || element.requestId || "resp"), typeof element.model?.timestamp === "number" && element.model.timestamp > 0 ? element.model.timestamp : Date.now());
     let afterCursor = existingDisclosure.nextSibling;
     for (const node of nodesAfter) {
@@ -5633,6 +5653,7 @@ function ocEnsureToolBatchStyle(doc) {
 function ocUnwrapToolBatchGroups(container) {
   if (!container) return;
   for (const grp of Array.from(container.querySelectorAll(":scope > details.oc-tool-batch-group"))) {
+    if (grp.dataset.ocBatchKey) ocToolBatchGroupOpenState.set(grp.dataset.ocBatchKey, grp.open);
     const itemsBox = grp.querySelector(":scope > .oc-tool-batch-items");
     if (itemsBox) {
       while (itemsBox.firstChild) container.insertBefore(itemsBox.firstChild, grp);
@@ -5671,10 +5692,16 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
       const grpKey = `${stateKey}:batch:${k}:${grpSeq++}`;
       const det = doc.createElement("details");
       det.className = "oc-tool-batch-group";
+      det.dataset.ocBatchKey = grpKey;
       det.open = ocToolBatchGroupOpenState.get(grpKey) === true;
       det.addEventListener("toggle", () => ocToolBatchGroupOpenState.set(grpKey, det.open));
       const sum = doc.createElement("summary");
       sum.className = "oc-tool-batch-summary";
+      sum.addEventListener("click", (event) => {
+        event.preventDefault(); event.stopPropagation(); det.open = !det.open;
+        ocToolBatchGroupOpenState.set(grpKey, det.open);
+        det.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
+      });
       const chev = doc.createElement("span");
       chev.className = "oc-batch-chev codicon codicon-chevron-right";
       const ico = doc.createElement("span");

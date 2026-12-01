@@ -986,22 +986,7 @@ function ocCreateWebRemoteCore(deps) {
     cands.sort((a, b) => ((b.workspace?.id === snap.workspaceId) - (a.workspace?.id === snap.workspaceId)) || ((b.lastMessageAt || 0) - (a.lastMessageAt || 0)));
     return cands[0]?.key;
   }
-  // 发送后电脑上实际接着生成的是哪个对话（openSharedSession 在「原会话还开着但不归本窗口」时会另起新会话）
-  async function keyAfterSend(key, record, t0) {
-    for (let i = 0; i < 12; i++) {
-      await new Promise((r) => setTimeout(r, i === 0 ? 300 : 400));
-      listCacheBust();
-      const snap = await deps.chat.list().catch(() => void 0);
-      if (!snap) continue;
-      const chats = (snap.chats || []).filter((c) => c && !c.deleted);
-      const same = chats.find((c) => c.key === key);
-      if (same && (same.status === "running" || (same.lastMessageAt || 0) >= t0 - 1e3)) return key;
-      const moved = chats.filter((c) => c.key !== key && c.workspace?.id === snap.workspaceId && (c.status === "running" || (c.lastMessageAt || 0) >= t0 - 1e3) && (c.sessionResource === record?.sessionResource || String(c.title || "").startsWith(String(record?.title || "\0"))));
-      moved.sort((a, b) => (b.lastMessageAt || 0) - (a.lastMessageAt || 0));
-      if (moved[0]) return moved[0].key;
-    }
-    return key;
-  }
+  // New/continued sessions are mapped from the exact resource returned by send, never from titles or clocks.
   const listCacheBust = () => { try { deps.chat.bust?.(); } catch {} };
   async function readChatRecord(key) {
     let record;
@@ -1489,15 +1474,18 @@ function ocCreateWebRemoteCore(deps) {
       const listed = (snap?.chats || []).find((c) => c.key === key);
       if (view.active || listed?.status === "running") throw new OcWrHttpError(409, "这个对话还在生成，等它结束后再发。");
       noteWebSend(text, key);
-      const t0 = now();
-      await deps.chat.send(key, text, cleanModel(body.model));
-      const actual = await keyAfterSend(key, record, t0).catch(() => key);
-      if (actual !== key) log(`chat continued as ${actual.slice(0, 8)} (was ${key.slice(0, 8)})`);
+      const sent = await deps.chat.send(key, text, cleanModel(body.model));
+      const actual = /^[a-f0-9]{64}$/.test(sent?.key || "") ? sent.key : sent?.sessionResource === record.sessionResource ? key : null;
+      if (actual && actual !== key) log(`chat continued as ${actual.slice(0, 8)} (was ${key.slice(0, 8)})`);
       return sendJson(response, 200, { ok: true, key: actual });
     }
     if (action === "stop" && method === "POST") {
       checkCsrf(request);
-      await deps.chat.stop(key);
+      const [record, snap] = await Promise.all([deps.chat.read(key), deps.chat.list()]);
+      const resource = typeof record?.sessionResource === "string" ? record.sessionResource : "";
+      if (!resource || record.deleted || (record.key && record.key !== key)) throw new OcWrHttpError(409, "目标会话尚未同步或已关闭；没有停止任何对话。");
+      if (record.readOnly || !normChat(record, snap?.workspaceId).own) throw new OcWrHttpError(409, "这个对话为只读，不能从这里停止。");
+      try { await deps.chat.stop(key, resource); } catch (e) { throw ctlError(e); }
       return sendJson(response, 200, { ok: true });
     }
     // webui-full r1：对话的归档 / 置顶 / 重命名 / 删除（电脑上对话列表的同一组操作）
@@ -1568,7 +1556,7 @@ function ocCreateWebRemoteCore(deps) {
         try { result = await deps.chat.checkpoint(key, String(record.sessionResource || ""), op, requestId); } catch (e) { throw ctlError(e); }
         log(`checkpoint ${op} ${requestId.slice(0, 16)} (${key.slice(0, 8)})`);
       } else {
-        try { result = await deps.chat.branch(key); } catch (e) { throw ctlError(e); }
+        try { result = await deps.chat.branch(key, String(record.sessionResource || "")); } catch (e) { throw ctlError(e); }
         log(`multi-model branch (${key.slice(0, 8)})`);
       }
       ctlBust();
@@ -3363,29 +3351,34 @@ function ocRegisterWebRemote(context, bridge, output2) {
     },
     // fb-redo-20261126：网页端发的消息在后台跑（027 opencode.chat.floatBall send = chatService.sendRequest），
     // 不切换电脑上聊天视图里的对话、不拉起主窗口；停止也只停这个对话。
+    async keyForSentResource(resource) {
+      if (!resource) return null;
+      for (let i = 0; i < 20; i++) {
+        try {
+          const k = await exec("opencode.workspaceHub.chatKey", resource);
+          if (/^[a-f0-9]{64}$/.test(String(k || ""))) {
+            const rec = await exec("opencode.workspaceHub.readChat", k);
+            if (rec && !rec.deleted && rec.sessionResource === resource) return k;
+          }
+        } catch {}
+        const snap = await exec("opencode.workspaceHub.snapshot").catch(() => null);
+        const exact = (snap?.chats || []).filter((c) => c && !c.deleted && c.sessionResource === resource && c.workspace?.id === snap.workspaceId);
+        if (exact.length === 1 && /^[a-f0-9]{64}$/.test(exact[0].key)) return exact[0].key;
+        if (i < 19) await delay(i < 5 ? 150 : 300);
+      }
+      return null;
+    },
     send: (key, text, model) => serial(async () => {
-      await exec("opencode.chat.floatBall", { action: "send", key, text, model: model || null });
+      const sent = await exec("opencode.chat.floatBall", { action: "send", key, text, model: model || null });
+      const resource = String(sent?.sessionResource || "");
+      return { sessionResource: resource, key: await chat.keyForSentResource(resource) };
     }),
     create: (text, model) => serial(async () => {
-      const t0 = Date.now();
-      const before = new Set(((await exec("opencode.workspaceHub.snapshot").catch(() => void 0))?.chats || []).map((c) => c.key));
-      const r = await exec("opencode.chat.floatBall", { action: "send", key: "", text, model: model || null });
-      const resource = String(r?.sessionResource || "");
-      for (let i = 0; i < 30; i++) {
-        if (resource) { try { const k = await exec("opencode.workspaceHub.chatKey", resource); if (/^[a-f0-9]{64}$/.test(String(k || ""))) return { key: k }; } catch {} }
-        if (i >= 4) {
-          const snap = await exec("opencode.workspaceHub.snapshot").catch(() => void 0);
-          const fresh = (snap?.chats || []).find((c) => c && !before.has(c.key) && c.workspace?.id === snap.workspaceId && (c.lastMessageAt || 0) >= t0 - 1000);
-          if (fresh) return { key: fresh.key };
-        }
-        await delay(i < 5 ? 200 : 400);
-      }
-      return {};
+      const sent = await exec("opencode.chat.floatBall", { action: "send", key: "", text, model: model || null });
+      return { key: await chat.keyForSentResource(String(sent?.sessionResource || "")) };
     }),
-    stop: async (key) => {
-      let resource = "";
-      if (/^[a-f0-9]{64}$/.test(String(key || ""))) { try { resource = String((await exec("opencode.workspaceHub.readChat", key))?.sessionResource || ""); } catch {} }
-      if (!resource) return exec("workbench.action.chat.cancel");
+    stop: async (key, resource) => {
+      if (!/^[a-f0-9]{64}$/.test(key) || !resource) throw new Error("没有可核对的目标会话。");
       return exec("opencode.chat.floatBall", { action: "stop", sessionResource: resource });
     },
     // webui-parity-20261124：电脑上「运行中，用时 … · N tok」那一行的实时用量（module-0177 opencode.liveTurnUsage）
@@ -3397,17 +3390,12 @@ function ocRegisterWebRemote(context, bridge, output2) {
     liveSessions: () => exec("opencode.chat.webSessionList"),
     menu: (args) => exec("opencode.chat.webMenu", args),
     checkpoint: (key, resource, op, requestId) => serial(async () => {
-      let st;
-      try { st = await exec("opencode.chat.webChatControl", { action: "state" }); } catch {}
-      const loaded = !!resource && (st?.sessions || []).some((x) => x && x.sessionResource === resource);
-      // 电脑上还没加载这个对话：先在聊天视图里打开它（和发送消息一样），再对当前对话执行
-      if (!loaded) { await exec("opencode.chat.openSharedSession", key); await delay(300); }
-      return exec("opencode.chat.webChatControl", { action: op, ...(loaded ? { sessionResource: resource } : {}), requestId });
+      if (!resource) throw new Error("目标会话尚未同步，未修改检查点。");
+      return exec("opencode.chat.webChatControl", { action: op, sessionResource: resource, requestId });
     }),
-    branch: (key) => serial(async () => {
-      await exec("opencode.chat.openSharedSession", key);
-      await delay(300);
-      return exec("opencode.chat.webChatControl", { action: "branch" });
+    branch: (key, resource) => serial(async () => {
+      if (!resource) throw new Error("目标会话尚未同步，未创建分支。");
+      return exec("opencode.chat.webChatControl", { action: "branch", sessionResource: resource });
     }),
     desk: async () => readDeskSessions(),
     readLocal: async (sessionId) => {
