@@ -2,19 +2,13 @@
 /**
  * sync-external-runtime.cjs — 无损增量同步 <repo>\opencode -> 外部运行目录（默认 E:\opencode）
  *
- * 关键特性：
- * 1. 极速预检（--dry-run）：基于双方 OPENCODE-RELEASE.json 清单内存比对，仅对差异项做磁盘校验（<50ms 打开弹窗）。
- * 2. 真正脱离 Electron Job Object（--detached-wmi）：Windows 下通过 WMI Win32_Process.Create 在独立系统会话启动后台更新器，
- *    彻底杜绝主窗口关闭时连带杀死更新进程的问题，并剥离 ELECTRON_RUN_AS_NODE / VSCODE_* 环境变量污染。
- * 3. 智能等待与残留清理：主窗口（MainWindowHandle != 0）未关闭前耐心等待用户确认关闭（最长 90s，取消则安全退出）；
- *    主窗口关闭后自动清理目标目录下残留的无界面后台子进程，防止文件句柄占用导致超时失败。
- * 4. 原子备份回滚与可靠 GUI 重启：更新后写入最新 OPENCODE-RELEASE.json，恢复临时关闭确认设置，并通过独立桌面会话自动重开 OpenCode.exe。
+ * Preparing an update records an immutable release ID outside the target. Only a separate,
+ * explicit offline activation copies application files. No quit, kill, relaunch or profile edits.
  */
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const cp = require('child_process');
 const readline = require('readline');
 
 const REPO = path.resolve(__dirname, '..');
@@ -29,17 +23,16 @@ function hasFlag(flag) {
   return args.includes(flag);
 }
 
-const srcDir = path.resolve(getArg('--source', path.join(REPO, 'opencode')));
+const pkg = require('./runtime-release.cjs');
+let srcDir;
 const dstDir = path.resolve(getArg('--target', process.env.OPENCODE_EXTERNAL_DIR || 'E:\\opencode'));
 const dryRun = hasFlag('--dry-run');
 const strictHash = hasFlag('--verify-all');
-const relaunch = hasFlag('--relaunch');
-const isWorker = hasFlag('--worker');
-const isDetachedWmi = hasFlag('--detached-wmi');
-const autoYes = hasFlag('--yes') || isWorker;
+const applyPinned = hasFlag('--apply-pending');
+const whenIdle = hasFlag('--apply-when-idle');
+const offline = !dryRun && (applyPinned || whenIdle);
+const autoYes = hasFlag('--yes') || applyPinned || whenIdle;
 const jsonOutput = hasFlag('--json');
-const restoreConfirmCloseB64 = getArg('--restore-confirm-close', '');
-const explicitSettingsPath = getArg('--settings-path', '');
 
 const WORKER_LOG_PATH = path.join(os.tmpdir(), 'opencode-sync-external.log');
 
@@ -79,30 +72,6 @@ function sha256File(filePath) {
   return hash.digest('hex');
 }
 
-function walkFiles(rootDir) {
-  const out = [];
-  function visit(curDir, relPrefix) {
-    const entries = fs.readdirSync(curDir, { withFileTypes: true });
-    for (const ent of entries) {
-      const rel = relPrefix ? relPrefix + '/' + ent.name : ent.name;
-      if (rel.toLowerCase() === 'opencode-release.json') continue;
-      const topSeg = rel.split('/')[0].toLowerCase();
-      if (PROTECTED_TOP_LEVEL.has(topSeg)) continue;
-      if (topSeg.startsWith('.sync-backup-') || topSeg.startsWith('.sync-stage-')) continue;
-      const abs = path.join(curDir, ent.name);
-      if (ent.isDirectory()) {
-        visit(abs, rel);
-      } else if (ent.isFile()) {
-        const st = fs.statSync(abs);
-        out.push({ rel, abs, bytes: st.size, mtimeMs: st.mtimeMs });
-      }
-    }
-  }
-  visit(rootDir, '');
-  out.sort((a, b) => a.rel.localeCompare(b.rel));
-  return out;
-}
-
 function readJsonSafe(filePath) {
   try {
     if (!fs.existsSync(filePath)) return null;
@@ -112,374 +81,8 @@ function readJsonSafe(filePath) {
   }
 }
 
-function restoreConfirmBeforeCloseIfNeeded() {
-  if (!restoreConfirmCloseB64) return;
-  let prevSpec;
-  try {
-    prevSpec = JSON.parse(Buffer.from(restoreConfirmCloseB64, 'base64').toString('utf8'));
-  } catch {
-    return;
-  }
-  const candidates = [];
-  if (explicitSettingsPath) candidates.push(explicitSettingsPath);
-  const dataRoot = process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || '';
-  if (dataRoot) {
-    candidates.push(path.join(dataRoot, 'user-data', 'User', 'settings.json'));
-  }
-  candidates.push(
-    'E:\\OpenCode-Data\\user-data\\User\\settings.json',
-    path.join(dstDir, 'data', 'user-data', 'User', 'settings.json'),
-    process.env.APPDATA ? path.join(process.env.APPDATA, 'OpenCode', 'User', 'settings.json') : ''
-  );
-  const seen = new Set();
-  for (const p of candidates) {
-    if (!p) continue;
-    const norm = path.resolve(p).toLowerCase();
-    if (seen.has(norm)) continue;
-    seen.add(norm);
-    if (!fs.existsSync(p)) continue;
-    try {
-      const raw = fs.readFileSync(p, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') continue;
-      if (parsed['window.confirmBeforeClose'] !== 'never') continue;
-      if (prevSpec && prevSpec.hadValue) {
-        parsed['window.confirmBeforeClose'] = prevSpec.value;
-      } else {
-        delete parsed['window.confirmBeforeClose'];
-      }
-      fs.writeFileSync(p, JSON.stringify(parsed, null, 4) + '\n', 'utf8');
-      logWorker('Restored window.confirmBeforeClose in ' + p);
-      if (explicitSettingsPath) break;
-    } catch (err) {
-      logWorker('Skip restoring settings in ' + p + ': ' + (err && err.message ? err.message : String(err)));
-    }
-  }
-}
-
-function buildCleanDesktopEnv() {
-  const cleanEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    const up = k.toUpperCase();
-    if (
-      up === 'ELECTRON_RUN_AS_NODE' ||
-      up === 'ELECTRON_NO_ATTACH_CONSOLE' ||
-      up.startsWith('VSCODE_')
-    ) {
-      continue;
-    }
-    cleanEnv[k] = v;
-  }
-  return cleanEnv;
-}
-
-function findExternalNodeExe() {
-  const dstNorm = path.resolve(dstDir).toLowerCase();
-  const candidates = [
-    process.execPath,
-    'C:\\Program Files\\nodejs\\node.exe',
-    'C:\\Program Files (x86)\\nodejs\\node.exe',
-    process.env.NVM_SYMLINK ? path.join(process.env.NVM_SYMLINK, 'node.exe') : '',
-  ];
-  for (const c of candidates) {
-    if (!c) continue;
-    try {
-      const resolved = path.resolve(c);
-      const low = resolved.toLowerCase();
-      if (low.endsWith('\\node.exe') && !low.startsWith(dstNorm + path.sep) && fs.existsSync(resolved)) {
-        return resolved;
-      }
-    } catch {}
-  }
-  return null;
-}
-
-function isInsideOpenCodeSession() {
-  const execNorm = path.resolve(process.execPath).toLowerCase();
-  const dstNorm = path.resolve(dstDir).toLowerCase();
-  if (execNorm.startsWith(dstNorm + path.sep) || execNorm === dstNorm) return true;
-  if (process.env.VSCODE_PID || process.env.VSCODE_IPC_HOOK || process.env.VSCODE_CWD) return true;
-  return false;
-}
-
-function spawnViaWmi(commandLine, cwd, showWindow) {
-  const escapedCmd = commandLine.replace(/'/g, "''");
-  const escapedCwd = (cwd || os.tmpdir()).replace(/'/g, "''");
-  const ps = [
-    "$si = New-CimInstance -ClientOnly -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]" + Number(showWindow || 0) + " }",
-    "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '" + escapedCmd + "'; CurrentDirectory = '" + escapedCwd + "'; ProcessStartupInformation = $si }",
-    'Write-Output "$($r.ReturnValue):$($r.ProcessId)"',
-  ].join('; ');
-  const out = cp.execFileSync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', ps],
-    { encoding: 'utf8', windowsHide: true, timeout: 15000 }
-  ).trim();
-  const m = out.match(/(\d+):(\d+)/);
-  if (!m || Number(m[1]) !== 0 || !Number(m[2])) {
-    throw new Error('WMI Win32_Process.Create failed: ' + out);
-  }
-  return Number(m[2]);
-}
-
-function spawnDetachedBreakawayWorker() {
-  const tmpScript = path.join(os.tmpdir(), 'opencode-sync-wmi-' + Date.now() + '-' + process.pid + '.cjs');
-  fs.copyFileSync(__filename, tmpScript);
-
-  const forwarded = [
-    '--source', srcDir,
-    '--target', dstDir,
-    '--worker',
-    '--detached-wmi',
-    '--yes',
-  ];
-  if (relaunch) forwarded.push('--relaunch');
-  if (strictHash) forwarded.push('--verify-all');
-  if (hasFlag('--wait-close')) forwarded.push('--wait-close');
-  if (restoreConfirmCloseB64) forwarded.push('--restore-confirm-close', restoreConfirmCloseB64);
-  if (explicitSettingsPath) forwarded.push('--settings-path', explicitSettingsPath);
-
-  const q = (s) => '"' + String(s).replace(/"/g, '\"') + '"';
-  const nodeExe = findExternalNodeExe();
-  const srcOpenCodeExe = path.join(srcDir, 'OpenCode.exe');
-
-  let cmdLine;
-  if (nodeExe) {
-    cmdLine = [q(nodeExe), q(tmpScript), ...forwarded.map(q)].join(' ');
-  } else if (fs.existsSync(srcOpenCodeExe)) {
-    const inner = [q(srcOpenCodeExe), q(tmpScript), ...forwarded.map(q)].join(' ');
-    cmdLine = 'cmd.exe /d /s /c "set ELECTRON_RUN_AS_NODE=1&& ' + inner + '"';
-  } else {
-    throw new Error('未找到独立 node.exe 或源码运行版 OpenCode.exe 以启动脱钩更新器');
-  }
-
-  try {
-    const wmiPid = spawnViaWmi(cmdLine, os.tmpdir(), 0);
-    logWorker('Spawned WMI breakaway worker pid=' + wmiPid + ' script=' + tmpScript);
-    return wmiPid;
-  } catch (err) {
-    logWorker('WMI spawn fallback triggered: ' + (err && err.message ? err.message : String(err)));
-    const cleanEnv = buildCleanDesktopEnv();
-    const runner = nodeExe || srcOpenCodeExe;
-    if (!nodeExe) cleanEnv.ELECTRON_RUN_AS_NODE = '1';
-    const child = cp.spawn(runner, [tmpScript, ...forwarded], {
-      cwd: os.tmpdir(),
-      env: cleanEnv,
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.unref();
-    return child.pid || 0;
-  }
-}
-
-function queryTargetProcesses() {
-  if (process.platform !== 'win32') return [];
-  const dstEsc = dstDir.replace(/'/g, "''");
-  const ps = [
-    "$dst = '" + dstEsc + "'",
-    "$list = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne " + process.pid + " -and $_.Path -and $_.Path.StartsWith($dst, [System.StringComparison]::OrdinalIgnoreCase) } | Select-Object Id, ProcessName, @{N='HasWindow';E={$_.MainWindowHandle -ne 0}})",
-    'if ($list.Count -eq 0) { Write-Output "[]" } else { $list | ConvertTo-Json -Compress }',
-  ].join('; ');
-  try {
-    const raw = cp.execFileSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', ps],
-      { encoding: 'utf8', windowsHide: true, timeout: 10000 }
-    ).trim();
-    if (!raw || raw === '[]') return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [parsed];
-  } catch {
-    return [];
-  }
-}
-
-function requestGracefulWindowClose() {
-  if (process.platform !== 'win32') return;
-  const dstEsc = dstDir.replace(/'/g, "''");
-  const ps = [
-    "$dst = '" + dstEsc + "'",
-    "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne " + process.pid + " -and $_.MainWindowHandle -ne 0 -and $_.Path -and $_.Path.StartsWith($dst, [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { try { [void]$_.CloseMainWindow() } catch {} }",
-  ].join('; ');
-  try {
-    cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-      stdio: 'ignore',
-      windowsHide: true,
-      timeout: 8000,
-    });
-  } catch {}
-}
-
-function forceStopHeadlessTargetProcesses() {
-  if (process.platform !== 'win32') return;
-  const dstEsc = dstDir.replace(/'/g, "''");
-  const ps = [
-    "$dst = '" + dstEsc + "'",
-    "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne " + process.pid + " -and $_.Path -and $_.Path.StartsWith($dst, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue",
-  ].join('; ');
-  try {
-    cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-      stdio: 'ignore',
-      windowsHide: true,
-      timeout: 10000,
-    });
-  } catch {}
-}
-
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-function ensureTargetProcessesClosed() {
-  if (process.platform !== 'win32') return true;
-
-  if (isWorker || hasFlag('--wait-close')) {
-    sleepSync(600);
-  } else {
-    requestGracefulWindowClose();
-  }
-
-  let procs = queryTargetProcesses();
-  if (procs.length === 0) return true;
-
-  log('[sync] 检测到目标目录进程正在运行，等待主窗口关闭…');
-  let sentCloseFallback = false;
-  const startWait = Date.now();
-  const windowCloseDeadline = startWait + 90000;
-
-  while (Date.now() < windowCloseDeadline) {
-    procs = queryTargetProcesses();
-    if (procs.length === 0) return true;
-    const guiProcs = procs.filter((p) => p && p.HasWindow);
-    if (guiProcs.length === 0) {
-      break;
-    }
-    if (!sentCloseFallback && Date.now() - startWait > 2500) {
-      sentCloseFallback = true;
-      requestGracefulWindowClose();
-    }
-    sleepSync(450);
-  }
-
-  procs = queryTargetProcesses();
-  if (procs.some((p) => p && p.HasWindow)) {
-    logWorker('Target GUI window still open after 90s; user likely cancelled close. Aborting safely.');
-    restoreConfirmBeforeCloseIfNeeded();
-    return false;
-  }
-
-  // 主窗口已关闭：给无窗口子进程（renderer / extensionHost）最多 3 秒自然退出时间，随后清理残留句柄进程
-  const childGraceDeadline = Date.now() + 3000;
-  while (Date.now() < childGraceDeadline) {
-    procs = queryTargetProcesses();
-    if (procs.length === 0) return true;
-    sleepSync(350);
-  }
-
-  procs = queryTargetProcesses();
-  if (procs.length > 0) {
-    logWorker('Stopping lingering headless processes under target: ' + JSON.stringify(procs));
-    forceStopHeadlessTargetProcesses();
-    sleepSync(500);
-  }
-  return true;
-}
-
-function relaunchOpenCodeGui() {
-  const exe = path.join(dstDir, 'OpenCode.exe');
-  if (!fs.existsSync(exe)) {
-    logWorker('Skip relaunch: missing ' + exe);
-    return false;
-  }
-  log('[sync] 正在重新启动 ' + exe + ' …');
-
-  if (process.platform === 'win32') {
-    try {
-      const cmdLine = '"' + exe.replace(/"/g, '\"') + '"';
-      const newPid = spawnViaWmi(cmdLine, dstDir, 1);
-      logWorker('Relaunched OpenCode.exe via WMI pid=' + newPid);
-      sleepSync(900);
-      const alive = queryTargetProcesses();
-      if (alive.length > 0) {
-        return true;
-      }
-      logWorker('WMI relaunched process exited early; trying Start-Process fallback');
-    } catch (err) {
-      logWorker('WMI relaunch error: ' + (err && err.message ? err.message : String(err)));
-    }
-
-    try {
-      const exeEsc = exe.replace(/'/g, "''");
-      const dstEsc = dstDir.replace(/'/g, "''");
-      const ps = [
-        'Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue',
-        'Remove-Item Env:ELECTRON_NO_ATTACH_CONSOLE -ErrorAction SilentlyContinue',
-        "Get-ChildItem Env:VSCODE_* -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue",
-        "Start-Process -FilePath '" + exeEsc + "' -WorkingDirectory '" + dstEsc + "'",
-      ].join('; ');
-      cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-        cwd: os.tmpdir(),
-        env: buildCleanDesktopEnv(),
-        stdio: 'ignore',
-        windowsHide: true,
-        timeout: 10000,
-      });
-      logWorker('Relaunched OpenCode.exe via Start-Process fallback');
-      return true;
-    } catch (err) {
-      logWorker('Start-Process relaunch error: ' + (err && err.message ? err.message : String(err)));
-    }
-  }
-
-  const child = cp.spawn(exe, [], {
-    cwd: dstDir,
-    env: buildCleanDesktopEnv(),
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: false,
-  });
-  child.unref();
-  logWorker('Relaunched OpenCode.exe via cp.spawn pid=' + (child.pid || 0));
-  return true;
-}
-
-function showWindowsNotificationDialog(message, title, isError) {
-  if (process.platform !== 'win32') return;
-  try {
-    const safeMsg = String(message).replace(/'/g, "''");
-    const safeTitle = String(title || 'OpenCode 更新').replace(/'/g, "''");
-    const icon = isError ? 'Error' : 'Information';
-    const ps = "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('" + safeMsg + "', '" + safeTitle + "', 'OK', '" + icon + "') | Out-Null";
-    cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-      stdio: 'ignore',
-      windowsHide: true,
-      timeout: 30000,
-    });
-  } catch {}
-}
-
-function copyOrRenameWithRetry(fn, retries = 6, delayMs = 300) {
-  let lastErr;
-  for (let i = 0; i < retries; i++) {
-    try {
-      return fn();
-    } catch (err) {
-      lastErr = err;
-      const code = err && err.code;
-      if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') {
-        if (i === 2) {
-          forceStopHeadlessTargetProcesses();
-        }
-        sleepSync(delayMs);
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw lastErr;
-}
+// A running GUI, extension host, MCP process, or an inconclusive check is a reason to defer — never a reason to stop it.
+function verifyOfflineTarget() { pkg.assertIdle(dstDir); }
 
 async function promptConfirm(question) {
   if (autoYes || !process.stdin.isTTY) return true;
@@ -493,26 +96,24 @@ async function promptConfirm(question) {
   });
 }
 
-async function main() {
-  if (!fs.existsSync(srcDir)) {
-    throw new Error('未找到源码构建产物目录: ' + srcDir + '（请先运行 npm run build）');
+async function main(forceDeferred = false) {
+  const norm=pkg.norm;
+  if(norm(dstDir)===norm(path.parse(dstDir).root) || norm(dstDir)===norm(REPO) || norm(dstDir).startsWith(norm(REPO)+path.sep)) throw Error('外部同步仅用于独立安装目录；源码运行版请使用 scripts/apply-pending-update.cjs。');
+  pkg.noLinks(dstDir);
+  if(!fs.existsSync(path.join(dstDir,pkg.receiptName)))throw Error('目标没有受管安装清单，拒绝写入：'+dstDir);
+  let release = (applyPinned || whenIdle) ? pkg.pending(REPO,dstDir) : null;
+  if(applyPinned&&!release) { log('[sync] 没有为此安装排队的新版。');return; }
+  release ||= pkg.latest(REPO); srcDir=release.dir;
+  const srcReceipt=release.receipt;
+  if(!dryRun && (!offline || !pkg.pending(REPO,dstDir))) pkg.queue(REPO,dstDir,release);
+  if(!dryRun && (!offline || forceDeferred || pkg.activity(dstDir)!=='idle')) {
+    const result={ok:true,deferred:true,sourceCommit:srcReceipt.sourceCommit,releaseId:release.id,stagedAt:srcDir,target:dstDir};
+    if(jsonOutput)console.log(JSON.stringify(result));else log('[sync] 新版已准备；未修改、关闭或启动目标。自然退出后再用 --apply-pending 应用。');return;
   }
-  const receiptPath = path.join(srcDir, 'OPENCODE-RELEASE.json');
-  if (!fs.existsSync(receiptPath)) {
-    throw new Error('缺少构建校验清单 ' + receiptPath + '（请先运行 npm run build 生成完整产物）');
-  }
-  const srcReceipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
-
-  // 关键保护：如果当前处于 worker 模式（包括旧版 E:\opencode 启动的子进程）但尚未通过 WMI 脱离 Job Object，
-  // 立即在 <100ms 内自举为 WMI 独立进程后退出当前进程，避免 E:\opencode 关闭时连带杀死更新器！
-  if (!dryRun && process.platform === 'win32' && !isDetachedWmi && isWorker) {
-    spawnDetachedBreakawayWorker();
-    return;
-  }
-
   const dstExists = fs.existsSync(dstDir);
   const dstReceiptPath = path.join(dstDir, 'OPENCODE-RELEASE.json');
   const dstReceipt = dstExists ? readJsonSafe(dstReceiptPath) : null;
+  if (!dstReceipt || !Array.isArray(dstReceipt.files)) throw Error('目标安装清单不完整，拒绝同步');
   const priorMap = new Map();
   if (dstReceipt && Array.isArray(dstReceipt.files)) {
     for (const f of dstReceipt.files) {
@@ -573,11 +174,13 @@ async function main() {
     }
   } else {
     log('[sync] 正在扫描并校验构建产物: ' + srcDir);
-    const sourceFiles = walkFiles(srcDir);
+    const sourceFiles=srcReceipt.files.map(f=>{const rel=pkg.checkRel(f.path),abs=path.join(srcDir,rel);pkg.noLinks(abs);const st=fs.statSync(abs);if(st.size!==f.bytes || sha256File(abs)!==f.sha256)throw Error('暂存包内容已变化：'+rel);return {rel,abs,bytes:f.bytes,mtimeMs:st.mtimeMs};});
     sourceCount = sourceFiles.length;
 
     for (const entry of sourceFiles) {
       const dstAbs = path.join(dstDir, ...entry.rel.split('/'));
+      pkg.noLinks(dstAbs);
+      if (fs.existsSync(dstAbs) && !priorMap.has(entry.rel)) throw Error('与现有非受管文件冲突：'+entry.rel);
       let dstStat = null;
       if (dstExists && fs.existsSync(dstAbs)) {
         const st = fs.statSync(dstAbs);
@@ -630,6 +233,7 @@ async function main() {
             targetMtimeMs: dstStat.mtimeMs,
           });
         } else {
+          if (!prev || dstSha!==prev.sha256) throw Error('目标受管文件已被本地修改，拒绝覆盖：'+entry.rel);
           updated.push({ ...entry, dstAbs, sha256: srcSha });
           totalChangedBytes += entry.bytes;
         }
@@ -672,41 +276,22 @@ async function main() {
 
   if (dryRun) return;
 
-  if (added.length === 0 && updated.length === 0) {
-    log('[sync] 目标目录已是最新，无需写入。');
-    restoreConfirmBeforeCloseIfNeeded();
-    if (relaunch) {
-      if (isWorker) ensureTargetProcessesClosed();
-      relaunchOpenCodeGui();
-    }
-    if (jsonOutput) process.stdout.write(JSON.stringify({ ...summary, synced: false }, null, 2) + '\n');
-    return;
+  if (!added.length && !updated.length && dstReceipt.packageId===release.id) {
+    pkg.clearApplied(REPO,dstDir,release.id);log('[sync] 目标已是所选版本；不执行任何进程操作。');
+    if(jsonOutput)console.log(JSON.stringify({...summary,synced:false}));return;
   }
 
   const confirmed = await promptConfirm('\n确认将上述 ' + (added.length + updated.length) + ' 个文件无损同步至 ' + dstDir + ' 吗？[Y/n] ');
   if (!confirmed) {
     log('[sync] 已取消同步。');
-    restoreConfirmBeforeCloseIfNeeded();
     return;
   }
 
-  // 若从 OpenCode 集成终端或自身宿主启动，脱离 Job Object 后台执行，防止关闭窗口杀死终端同步进程
-  if (process.platform === 'win32' && !isDetachedWmi && !isWorker && isInsideOpenCodeSession()) {
-    log('[sync] 检测到当前在 OpenCode 会话内运行，正在切换至独立系统后台进程完成关闭、无损同步与自动重启…');
-    spawnDetachedBreakawayWorker();
-    return;
-  }
-
-  const closedOk = ensureTargetProcessesClosed();
-  if (!closedOk) {
-    return;
-  }
-
-  fs.mkdirSync(dstDir, { recursive: true });
-  const stamp = Date.now();
-  const stageDir = path.join(dstDir, '.sync-stage-' + stamp);
-  const backupDir = path.join(dstDir, '.sync-backup-' + stamp);
-  const allChanges = [...added, ...updated];
+  verifyOfflineTarget();
+  // Stage next to (not inside) the live directory, on the same volume for renames.
+  const transaction=fs.mkdtempSync(path.join(path.dirname(dstDir),'.opencode-offline-'));
+  const stageDir=path.join(transaction,'new'),backupDir=path.join(transaction,'backup');
+  const allChanges=[...added,...updated];
 
   log('[sync] 正在暂存并校验 ' + allChanges.length + ' 个变更文件…');
   for (const item of allChanges) {
@@ -721,79 +306,41 @@ async function main() {
     item.stagedPath = stagedPath;
   }
 
-  const swapped = [];
+  const swapped=[];
   try {
-    for (const item of allChanges) {
-      fs.mkdirSync(path.dirname(item.dstAbs), { recursive: true });
-      let backupPath = null;
-      if (fs.existsSync(item.dstAbs)) {
-        backupPath = path.join(backupDir, ...item.rel.split('/'));
-        fs.mkdirSync(path.dirname(backupPath), { recursive: true });
-        copyOrRenameWithRetry(() => fs.renameSync(item.dstAbs, backupPath));
-      }
-      copyOrRenameWithRetry(() => fs.renameSync(item.stagedPath, item.dstAbs));
-      const finalStat = fs.statSync(item.dstAbs);
-      swapped.push({ item, backupPath });
-      nextReceiptFiles.push({
-        path: item.rel,
-        rel: item.rel,
-        bytes: item.bytes,
-        sha256: item.sha256,
-        sourceMtimeMs: item.mtimeMs,
-        targetMtimeMs: finalStat.mtimeMs,
-      });
+    for(const x of allChanges){const st=fs.statSync(x.stagedPath);nextReceiptFiles.push({path:x.rel,rel:x.rel,bytes:x.bytes,sha256:x.sha256,sourceMtimeMs:x.mtimeMs,targetMtimeMs:st.mtimeMs});}
+    nextReceiptFiles.sort((a,b)=>a.path.localeCompare(b.path));
+    const receiptStage=path.join(transaction,'release.json');
+    fs.writeFileSync(receiptStage,JSON.stringify({...srcReceipt,packageId:release.id,syncedToExternalAt:new Date().toISOString(),files:nextReceiptFiles},null,2));
+    verifyOfflineTarget();
+    for(const item of [...allChanges,{rel:pkg.receiptName,dstAbs:dstReceiptPath,stagedPath:receiptStage}]){
+      pkg.noLinks(item.dstAbs);fs.mkdirSync(path.dirname(item.dstAbs),{recursive:true});
+      const op={item,backup:null,installed:false};swapped.push(op);
+      if(fs.existsSync(item.dstAbs)){const b=path.join(backupDir,item.rel);fs.mkdirSync(path.dirname(b),{recursive:true});fs.renameSync(item.dstAbs,b);op.backup=b;}
+      fs.renameSync(item.stagedPath,item.dstAbs);op.installed=true;
     }
-  } catch (err) {
-    log('[sync] 替换阶段发生异常，正在从备份完整回滚: ' + (err && err.message ? err.message : String(err)));
-    for (let i = swapped.length - 1; i >= 0; i--) {
-      const { item, backupPath } = swapped[i];
-      try {
-        if (fs.existsSync(item.dstAbs)) fs.rmSync(item.dstAbs, { force: true });
-        if (backupPath && fs.existsSync(backupPath)) fs.renameSync(backupPath, item.dstAbs);
-      } catch {}
-    }
-    fs.rmSync(stageDir, { recursive: true, force: true });
-    fs.rmSync(backupDir, { recursive: true, force: true });
-    restoreConfirmBeforeCloseIfNeeded();
-    if (isWorker) {
-      showWindowsNotificationDialog(
-        '同步更新失败，已无损回滚全部已变更文件：\n' + (err && err.message ? err.message : String(err)),
-        'OpenCode 源码新版更新失败',
-        true
-      );
-      if (relaunch) relaunchOpenCodeGui();
-    }
-    throw err;
+  } catch(err) {
+    for(const op of swapped.reverse()){if(op.installed)fs.unlinkSync(op.item.dstAbs);if(op.backup)fs.renameSync(op.backup,op.item.dstAbs);}
+    throw err; // Keep the pinned package for a later attempt.
   }
-
-  nextReceiptFiles.sort((a, b) => a.rel.localeCompare(b.rel));
-  const mergedReceipt = {
-    ...srcReceipt,
-    syncedToExternalAt: new Date().toISOString(),
-    syncedFrom: srcDir,
-    files: nextReceiptFiles,
-  };
-  fs.writeFileSync(dstReceiptPath, JSON.stringify(mergedReceipt, null, 2) + '\n', 'utf8');
-
-  fs.rmSync(stageDir, { recursive: true, force: true });
-  fs.rmSync(backupDir, { recursive: true, force: true });
-
-  log('[sync] 同步成功！新增 ' + added.length + ' 个，更新 ' + updated.length + ' 个，用户数据目录保持原样未改动。');
-  restoreConfirmBeforeCloseIfNeeded();
-
-  if (relaunch) {
-    relaunchOpenCodeGui();
-  }
-
-  if (jsonOutput) {
-    process.stdout.write(JSON.stringify({ ...summary, synced: true }, null, 2) + '\n');
-  }
+  pkg.clearApplied(REPO,dstDir,release.id);fs.rmSync(transaction,{recursive:true,force:true});
+  log('[sync] 所选版本已在离线状态应用；未启动任何程序，也未改变用户配置或 MCP 开关。');
+  if(jsonOutput)console.log(JSON.stringify({...summary,synced:true,releaseId:release.id}));
 }
 
-main().catch((err) => {
+// Serialise offline activations for this target, including invocations from different source trees.
+async function run() {
+  if (!offline) return main();
+  pkg.noLinks(path.join(dstDir,pkg.receiptName));
+  if (!fs.existsSync(path.join(dstDir,pkg.receiptName)) || pkg.norm(dstDir)===pkg.norm(path.parse(dstDir).root) || pkg.norm(dstDir)===pkg.norm(REPO) || pkg.norm(dstDir).startsWith(pkg.norm(REPO)+path.sep)) throw Error('Not a managed external target');
+  if (pkg.activity(dstDir)!=='idle') return main(true); // Preparation does not require write access to the installation drive.
+  const key=pkg.sha(pkg.norm(dstDir)).slice(0,24), lock=path.join(path.dirname(dstDir),'.opencode-apply-'+key+'.lock');
+  pkg.noLinks(lock);fs.mkdirSync(lock);
+  try { return await main(); } finally { fs.rmdirSync(lock); }
+}
+run().catch((err) => {
   const msg = err && err.message ? err.message : String(err);
   logWorker('FATAL: ' + msg);
-  restoreConfirmBeforeCloseIfNeeded();
   if (jsonOutput) {
     process.stdout.write(JSON.stringify({ ok: false, error: msg }) + '\n');
   } else {

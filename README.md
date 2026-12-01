@@ -105,11 +105,13 @@ Chat / 协作 选它当模型 ──▶ 请求排队交给它 ──▶ duty_rep
 | `toolchain/node_modules/` | 在 `toolchain/` 下执行 `npm ci` |
 
 ```bat
-打包.cmd          :: 编译、校验并发布到 opencode\
-导出分发版.cmd    :: 导出可以发给别人的便携版
+打包.cmd                         :: 编译并校验，写入不可变软件包，不动运行实例
+node scripts\apply-pending-update.cjs  :: 源码运行目录离线后应用已准备的版本
+同步更新到运行版.cmd               :: 默认 E:\opencode，忙时只排队；空闲时再运行以应用
+导出分发版.cmd                    :: 单独导出便携版，不等于更新正在运行的程序
 ```
 
-也可以用 `npm run build`。OpenCode 正在运行时构建，新版本会先暂存，下次启动时自动替换。
+“更新到源码新版”只选择并排队经校验的包，不退出窗口、不热替换文件，也不启停 MCP。打包产物路径在 `reports/runtime-update.json` 的 `stagedAt`；相同包按内容复用，外部安装已选定的版本不会被后一次构建换掉（用户重新选择版本除外）。正常退出目标及使用该目录的服务后再应用；源码运行版也可使用 `opencode\Start-Isolated.cmd`。外部安装可指定 `node scripts/sync-external-runtime.cjs --apply-pending --target "目标目录"`。从旧版首次迁移时不要点击旧版的“更新并重启”按钮。
 
 <details>
 <summary><b>仓库结构</b></summary>

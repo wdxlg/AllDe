@@ -1461,57 +1461,6 @@ async function ocOpenLivePreviewBeside(accessor, rawArg) {
 CommandsRegistry.registerCommand(OC_FP_ID, (accessor, arg, listArg) => ocShowFilePreview(accessor, arg, listArg));
 CommandsRegistry.registerCommand("opencode.openLivePreviewBeside", (accessor, arg) => ocOpenLivePreviewBeside(accessor, arg));
 CommandsRegistry.registerCommand("opencode.closeFilePreview", () => ocFpClose());
-var ocRendererSyncCache = { dstUri: "", dstMap: null, dstCommit: null, srcUri: "", srcMtime: -1, srcSize: -1, info: null };
-async function ocRendererDiffReceipts(fileService, srcDirPath, dstDirPath) {
-  const srcUri = URI.file(srcDirPath.replace(/[\\/]+$/, "") + "/OPENCODE-RELEASE.json");
-  const dstUri = URI.file(dstDirPath.replace(/[\\/]+$/, "") + "/OPENCODE-RELEASE.json");
-  const dstKey = dstUri.toString();
-  if (!ocRendererSyncCache.dstMap || ocRendererSyncCache.dstUri !== dstKey) {
-    const dstRaw = (await fileService.readFile(dstUri)).value.toString();
-    const dstObj = JSON.parse(dstRaw);
-    if (!Array.isArray(dstObj?.files)) return null;
-    const m = new Map();
-    for (const f of dstObj.files) {
-      const k = String(f.path || f.rel || "").replaceAll("\\", "/");
-      if (k) m.set(k, f);
-    }
-    ocRendererSyncCache.dstUri = dstKey;
-    ocRendererSyncCache.dstMap = m;
-    ocRendererSyncCache.dstCommit = dstObj.sourceCommit || null;
-  }
-  const srcStat = await fileService.stat(srcUri);
-  const srcKey = srcUri.toString();
-  if (ocRendererSyncCache.srcUri === srcKey && ocRendererSyncCache.srcMtime === srcStat.mtime && ocRendererSyncCache.srcSize === srcStat.size && ocRendererSyncCache.info && ocRendererSyncCache.dstUri === dstKey) {
-    return ocRendererSyncCache.info;
-  }
-  const srcRaw = (await fileService.readFile(srcUri)).value.toString();
-  const srcObj = JSON.parse(srcRaw);
-  if (!Array.isArray(srcObj?.files)) return null;
-  let changedFiles = 0, unchangedFiles = 0, copyBytes = 0, totalManagedFiles = 0;
-  for (const meta of srcObj.files) {
-    const relKey = String(meta?.path || meta?.rel || "").replaceAll("\\", "/");
-    if (!relKey || relKey.toLowerCase() === "opencode-release.json") continue;
-    totalManagedFiles++;
-    const prev = ocRendererSyncCache.dstMap.get(relKey);
-    if (prev && prev.sha256 === meta.sha256 && prev.bytes === meta.bytes) unchangedFiles++;
-    else { changedFiles++; copyBytes += meta.bytes || 0; }
-  }
-  const info = {
-    ok: true,
-    sourceCommit: srcObj.sourceCommit || "unknown",
-    previousCommit: ocRendererSyncCache.dstCommit,
-    changedFiles,
-    removedFiles: 0,
-    unchangedFiles,
-    totalManagedFiles,
-    copyBytes
-  };
-  ocRendererSyncCache.srcUri = srcKey;
-  ocRendererSyncCache.srcMtime = srcStat.mtime;
-  ocRendererSyncCache.srcSize = srcStat.size;
-  ocRendererSyncCache.info = info;
-  return info;
-}
 
 registerAction2(class OpenCodeUpdateFromSourceAction extends Action2 {
   constructor() {
@@ -1527,74 +1476,7 @@ registerAction2(class OpenCodeUpdateFromSourceAction extends Action2 {
     });
   }
   async run(accessor) {
-    const commandService = accessor.get(ICommandService);
-    const dialogService = accessor.get(IDialogService);
-    const configService = accessor.get(IConfigurationService);
-    const fileService = accessor.get(IFileService);
-    // Warm up extension host in parallel without blocking modal display!
-    void commandService.executeCommand("opencode.warmupSyncExternal").catch(() => {});
-    try {
-      let targetUri = FileAccess.asFileUri("");
-      while (/[/\\](?:out|app|resources)$/i.test(targetUri.fsPath.replace(/[/\\]+$/, ""))) {
-        targetUri = URI.joinPath(targetUri, "..");
-      }
-      const targetDir = targetUri.fsPath.replace(/[\\/]+$/, "");
-      const defaultRepo = "E:\\OpenCode-Source";
-      const repoRoot = String(configService.getValue("opencode.update.sourceRepoPath") || defaultRepo).trim().replace(/[\\/]+$/, "");
-      const srcRuntimeDir = repoRoot + "\\opencode";
-      if (srcRuntimeDir.toLowerCase() === targetDir.toLowerCase()) {
-        let curCommit = "";
-        try {
-          const rj = JSON.parse((await fileService.readFile(URI.joinPath(targetUri, "OPENCODE-RELEASE.json"))).value.toString());
-          curCommit = rj?.sourceCommit ? String(rj.sourceCommit).slice(0, 8) : "";
-        } catch {}
-        await dialogService.prompt({
-          type: "info",
-          message: "\u5F53\u524D\u7A97\u53E3\u8FD0\u884C\u7684\u6B63\u662F\u6E90\u7801\u6784\u5EFA\u7248\u672C\u8EAB",
-          detail: `\u5F53\u524D\u8FDB\u7A0B\u76EE\u5F55\uFF1A${targetDir}${curCommit ? ` (commit ${curCommit})` : ""}\n\u65E0\u9700\u81EA\u6211\u540C\u6B65\u3002\u82E5\u9700\u5C06\u672C\u6E90\u7801\u65B0\u7248\u540C\u6B65\u5230\u5916\u90E8 E:\\opencode\uFF0C\u53EF\u5728 E:\\opencode \u7A97\u53E3\u4E2D\u70B9\u51FB\u672C\u6309\u94AE\u6216\u8FD0\u884C \u540C\u6B65\u66F4\u65B0\u5230\u8FD0\u884C\u7248.cmd\u3002`,
-          buttons: [{ label: "\u786E\u5B9A", run: () => "ok" }]
-        });
-        return;
-      }
-      const info = await ocRendererDiffReceipts(fileService, srcRuntimeDir, targetDir);
-      if (info) {
-        if (!info.changedFiles && !info.removedFiles) {
-          const resSame = await dialogService.prompt({
-            type: "info",
-            message: "\u5F53\u524D\u8FD0\u884C\u7248\u5DF2\u4E0E\u6E90\u7801\u65B0\u7248\u4E00\u81F4",
-            detail: `\u9ED8\u8BA4\u6E90\u7801\u8DEF\u5F84\uFF1A${srcRuntimeDir}${info.sourceCommit ? `\n\u6E90\u7801\u63D0\u4EA4\uFF1A${String(info.sourceCommit).slice(0, 8)}` : ""}\n\u5F53\u524D\u8FD0\u884C\u76EE\u5F55\uFF1A${targetDir}\n\u6838\u9A8C\u53D7\u7BA1\u6587\u4EF6\uFF1A${info.totalManagedFiles || info.unchangedFiles} \u4E2A\u5168\u90E8\u4E00\u81F4\uFF080 \u4E2A\u5F85\u66F4\u65B0\uFF09\u3002`,
-            buttons: [
-              { label: "\u786E\u5B9A", run: () => "ok" },
-              { label: "\u66F4\u6539\u6E90\u7801\u8DEF\u5F84\u2026", run: () => "change" }
-            ],
-            cancelButton: true
-          });
-          if (resSame.result === "change") {
-            const changed = await commandService.executeCommand("opencode.selectSourceRepoFolder");
-            if (changed) return this.run(accessor);
-          }
-          return;
-        }
-        const resUpd = await dialogService.prompt({
-          type: "info",
-          message: "\u786E\u8BA4\u4ECE\u6E90\u7801\u65B0\u7248\u66F4\u65B0 OpenCode \u5E76\u91CD\u542F\u5417\uFF1F",
-          detail: `\u6E90\u7801\u65B0\u7248\u8DEF\u5F84\uFF1A${srcRuntimeDir}${info.sourceCommit ? ` (commit ${String(info.sourceCommit).slice(0, 8)})` : ""}\n\u5F53\u524D\u8FD0\u884C\u76EE\u5F55\uFF1A${targetDir}\n\u672C\u6B21\u53D8\u66F4\u660E\u7EC6\uFF1A\u65B0\u589E/\u66F4\u65B0 ${info.changedFiles} \u4E2A\u6587\u4EF6\uff08\u5171 ${((info.copyBytes || 0) / 1024 / 1024).toFixed(1)} MB\uff09\n\u6570\u636E\u5B89\u5168\u4FDD\u969C\uFF1A\u5386\u53F2\u5BF9\u8BDD\u3001\u8BBE\u7F6E\u3001\u5BC6\u94A5\u4E0E MCP/Skill \u6570\u636E 100% \u539F\u6837\u4FDD\u7559\uff0c\u5931\u8D25\u81EA\u52A8\u56DE\u6EDA\u3002`,
-          buttons: [
-            { label: "\u786E\u8BA4\u66F4\u65B0\u5E76\u91CD\u542F", run: () => "confirm" },
-            { label: "\u66F4\u6539\u6E90\u7801\u8DEF\u5F84\u2026", run: () => "change" }
-          ],
-          cancelButton: true
-        });
-        if (resUpd.result === "change") {
-          const changed = await commandService.executeCommand("opencode.selectSourceRepoFolder");
-          if (changed) return this.run(accessor);
-          return;
-        }
-        if (resUpd.result !== "confirm") return;
-        return commandService.executeCommand("opencode.syncExternalRuntime", { skipConfirm: true, wsFolder: repoRoot });
-      }
-    } catch {}
-    return commandService.executeCommand("opencode.syncExternalRuntime");
+    return accessor.get(ICommandService).executeCommand("opencode.syncExternalRuntime");
   }
 });
 
@@ -1603,18 +1485,6 @@ var OcFilePreviewContribution = class {
   static { this.ID = "workbench.contrib.opencodeFilePreview"; }
   constructor(instantiationService) {
     ocFpInsta = instantiationService;
-    setTimeout(() => {
-      try {
-        instantiationService.invokeFunction((acc) => {
-          const fs2 = acc.get(IFileService), cfg2 = acc.get(IConfigurationService);
-          let tUri = FileAccess.asFileUri(""); while (/[/\\](?:out|app|resources)$/i.test(tUri.fsPath.replace(/[/\\]+$/, ""))) tUri = URI.joinPath(tUri, ".."); const tDir = tUri.fsPath.replace(/[\\/]+$/, "");
-          const rRoot = String(cfg2.getValue("opencode.update.sourceRepoPath") || "E:\\OpenCode-Source").trim().replace(/[\\/]+$/, "");
-          if ((rRoot + "\\opencode").toLowerCase() !== tDir.toLowerCase()) {
-            void ocRendererDiffReceipts(fs2, rRoot + "\\opencode", tDir).catch(() => {});
-          }
-        });
-      } catch {}
-    }, 500);
   }
 };
 OcFilePreviewContribution = __decorateClass([__decorateParam(0, IInstantiationService)], OcFilePreviewContribution);

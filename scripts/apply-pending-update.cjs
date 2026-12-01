@@ -1,6 +1,9 @@
-// Publishing is locked to <source>/opencode; staged updates (opencode.next) are no longer produced or applied.
-// Launchers still call this script: it only cleans up a leftover staging folder from older builds.
+// Called by an explicit launch or offline activation. Busy targets keep both their process tree and their queued package.
 const fs=require('fs'),path=require('path');const root=path.resolve(__dirname,'..');
-const next=path.join(root,'opencode.next'),marker=path.join(root,'.pending-update.json'),build=path.join(root,'generated','source-build');
-try{if(fs.existsSync(next)){if(!fs.existsSync(build)){fs.mkdirSync(path.dirname(build),{recursive:true});fs.renameSync(next,build);console.log('[pending] moved leftover opencode.next back to generated/source-build; run 打包.cmd to publish into opencode.');}else{fs.rmSync(next,{recursive:true,force:true});console.log('[pending] removed leftover opencode.next');}}fs.rmSync(marker,{force:true});}catch(e){console.warn('[pending] cleanup skipped: '+e.message);}
-process.exit(0);
+const dest=path.join(root,'opencode'), pkg=require('./runtime-release.cjs');
+if(fs.existsSync(pkg.pointerPath(root,dest))){
+  if(fs.existsSync(path.join(root,'.update-lock'))){ console.error('[pending] Update transaction already in progress. Try this launcher again later.'); process.exitCode=2; }
+  else {const activity=pkg.activity(dest);if(activity==='busy'){console.log('[pending] Running instance or MCP detected; continuing with the current version.');}
+  else if(activity!=='idle'){console.error('[pending] Cannot verify the target is idle; package retained.');process.exitCode=2;}
+  else {const r=require('node:child_process').spawnSync(process.execPath,[path.join(__dirname,'publish-runtime.cjs'),'--from-pending'],{cwd:root,stdio:'inherit'});process.exitCode=r.status??1;}}
+}

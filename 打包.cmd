@@ -1,16 +1,14 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-title OpenCode Build and Update
+title OpenCode - Prepare verified update
 pushd "%~dp0"
 if errorlevel 1 goto workdir_error
 
 echo ============================================================
-echo OpenCode - 编译并更新本源码目录下的 opencode 文件夹
-echo ============================================================
-echo 请先保存工作，退出本目录 opencode 下正在运行的程序及其服务。
-echo 本入口不会强杀进程、启动软件、运行测试或自动安装依赖。
-echo 不生成 ZIP，不清理用户数据，不写入其他 OpenCode 安装目录。
+echo OpenCode - 编译、校验并准备新版软件包
+echo 不关闭或重启当前窗口、终端和 MCP，不改现有安装或用户配置。
+echo 准确产物路径见构建回执；用户自行退出相关进程后方可应用。
 echo.
 
 where node >nul 2>&1
@@ -25,15 +23,14 @@ set "BUILD_EXIT=%ERRORLEVEL%"
 if not "%BUILD_EXIT%"=="0" goto build_failed
 
 echo.
-echo [成功] 编译、完整性校验和运行目录更新已完成。
-echo 输出目录："%CD%\opencode"
-echo 请手动启动该目录中的 OpenCode；旧进程不会自动加载更新。
+echo [成功] 新版已校验并暂存；当前对话和 MCP 未被打包脚本重启。
+echo 本源码运行目录：确认全部相关进程自然退出后，运行 node scripts\apply-pending-update.cjs。
 goto finish
 
 :build_failed
 echo.
 echo [未完成] 构建或发布失败，退出码：%BUILD_EXIT%
-echo 请查看上方错误。若提示程序正在运行，请退出后再双击本文件。
+echo 请查看上方错误；不要为了打包关闭正在进行的对话。
 echo 若提示存在构建锁或文件冲突，请保留现场，不要直接删除锁或强制覆盖。
 goto finish
 

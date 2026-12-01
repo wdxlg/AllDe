@@ -1,10 +1,10 @@
 @echo off
 setlocal
-rem OpenCode p36: apply a deferred update staged in ..\opencode.next (marker ..\.pending-update.json) before launching.
-rem The update may replace this very file, so after applying, re-run the fresh copy and exit inside the same block.
+rem User-initiated launch: an active instance is left alone. Apply the queued package only while offline.
 if not defined OPENCODE_PENDING_APPLIED if exist "%~dp0..\.pending-update.json" if exist "%~dp0..\scripts\apply-pending-update.cmd" (
   set "OPENCODE_PENDING_APPLIED=1"
   call "%~dp0..\scripts\apply-pending-update.cmd"
+  if errorlevel 1 exit /b 1
   call "%~f0" %*
   exit /b
 )
