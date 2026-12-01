@@ -150,7 +150,11 @@ function coerceImageBuffer(value2) {
   if (value2 instanceof ArrayBuffer) {
     return new Uint8Array(value2);
   }
-  if (!value2 || typeof value2 !== "object" || Array.isArray(value2)) {
+  if (ArrayBuffer.isView(value2)) return new Uint8Array(value2.buffer, value2.byteOffset, value2.byteLength);
+  if (value2?.buffer instanceof Uint8Array) return value2.buffer;
+  const bytes = Array.isArray(value2) ? value2 : value2?.type === "Buffer" && Array.isArray(value2.data) ? value2.data : void 0;
+  if (bytes) return bytes.length <= 32 * 1024 * 1024 && bytes.every(x => Number.isInteger(x) && x >= 0 && x <= 255) ? Uint8Array.from(bytes) : void 0;
+  if (!value2 || typeof value2 !== "object") {
     return void 0;
   }
   const record = value2;

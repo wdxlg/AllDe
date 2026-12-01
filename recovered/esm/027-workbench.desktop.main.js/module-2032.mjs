@@ -469,7 +469,7 @@ var ImageAttachmentWidget = class extends AbstractChatAttachmentWidget {
       ariaLabel = localize(9888, null, attachment.name);
     }
     const ref = attachment.references?.[0]?.reference;
-    resource = ref && URI.isUri(ref) ? ref : void 0;
+    resource = ref && URI.isUri(ref) ? ref : resource;
     const imageData = coerceImageBuffer(attachment.value);
     const clickHandler = async () => {
       if ((resource || imageData) && configurationService.getValue("imageCarousel.chat.enabled" /* ImageCarouselEnabled */)) {
@@ -486,7 +486,7 @@ var ImageAttachmentWidget = class extends AbstractChatAttachmentWidget {
       this.element.ariaLabel = this.appendDeletionHint(ariaLabel);
     };
     renderImageElements(imageData ?? new Uint8Array());
-    if (!imageData && resource && omittedState !== 2 /* Full */ && omittedState !== 3 /* ImageLimitExceeded */) {
+    if (!imageData && resource) {
       void this.loadImageBytes(resource, renderImageElements);
     }
     this.attachSaveButton(resource, imageData, attachment.name, options3.supportsDeletion);
@@ -595,7 +595,8 @@ function createImageHoverContent(resource, fullName, buffer, cacheKey2, onConten
   const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   const previewImageUrl = disposable.add(new MutableDisposable());
   const renderPreviewImage = async () => {
-    const thumbnail = await getOrCreateImageThumbnail(cacheKey2, data, CHAT_IMAGE_HOVER_THUMBNAIL_MAX_SIZE);
+    if (!data.byteLength) return;
+    const thumbnail = await getOrCreateImageThumbnail(cacheKey2, data, CHAT_IMAGE_HOVER_THUMBNAIL_MAX_SIZE).catch(() => void 0);
     if (disposable.isDisposed) {
       return;
     }
@@ -659,9 +660,10 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
       replacePill(pillIcon2);
     };
     const hoverFullName = omittedState === 1 /* Partial */ ? localize(9890, null) : fullName;
-    const hoverContent2 = createImageHoverContent(resource, hoverFullName, buffer, cacheKey2, void 0, resource ? clickHandler : void 0, (url, isThumbnail, hoverImage) => {
-      if (isThumbnail) {
+    const hoverContent2 = createImageHoverContent(resource, hoverFullName, buffer, cacheKey2, void 0, clickHandler, (url, isThumbnail, hoverImage) => {
+      if (url) {
         const pillImg = $("img.chat-attached-context-pill-image", { src: url, alt: "" });
+        pillImg.onerror = onImageFailed;
         const pill = $("div.chat-attached-context-pill", {}, pillImg);
         replacePill(pill);
       }
@@ -677,6 +679,16 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
     if (isAutoLanguageModel(currentLanguageModel)) {
       hoverElement2.appendChild($("div", void 0, localize(9866, null)));
     }
+  }
+  if (buffer?.byteLength && ((!supportsVision && currentLanguageModel) || omittedState === 2 || omittedState === 3)) {
+    const localPreview = createImageHoverContent(resource, fullName, buffer, cacheKey2, void 0, clickHandler, (url) => {
+      const img = $("img.chat-attached-context-pill-image", { src: url, alt: "" });
+      img.style.cssText = "max-width:30px;max-height:20px;object-fit:contain";
+      img.onerror = () => img.remove();
+      currentPill.prepend(img);
+    }, name, showImageInHover);
+    hoverElement.appendChild(localPreview.element);
+    disposable.add(localPreview.disposable);
   }
   disposable.add(toDisposable(() => {
     currentPill.remove();

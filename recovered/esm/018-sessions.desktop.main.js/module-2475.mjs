@@ -705,6 +705,8 @@ function getSessionMetadataSync(session) {
     lastResponseState = 2 /* Cancelled */;
   }
   const isExternal = !LocalChatSessionUri.parseLocalSessionId(session.sessionResource);
+  const selected = session.inputModel.state.get()?.selectedModel, last = session.lastRequest;
+  const ocModelLabel = selected?.metadata?.name || selected?.metadata?.id || selected?.identifier || last?.modelMetadata?.name || last?.modelId;
   const rawInputState = isExternal ? session.inputModel.toJSON() : void 0;
   const inputState = rawInputState ? { ...rawInputState, attachments: [] } : void 0;
   return {
@@ -717,6 +719,7 @@ function getSessionMetadataSync(session) {
     isEmpty: session.getRequests().length === 0,
     isExternal,
     lastResponseState,
+    ocModelLabel: typeof ocModelLabel === "string" ? ocModelLabel.slice(0, 220) : void 0,
     permissionLevel: session.inputModel.state.get()?.permissionLevel,
     inputState,
     workingDirectory: session.workingDirectory?.toString()

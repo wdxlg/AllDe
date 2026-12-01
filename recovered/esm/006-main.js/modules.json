@@ -23628,6 +23628,8 @@
       "file": "opencode-floatball.mjs",
       "modulePath": "maintained/opencode/opencode-floatball.mjs"
     },
+    { "file": "ocfb-menu-editor.mjs", "modulePath": "maintained/opencode/ocfb-menu-editor.mjs" },
+    { "file": "ocfb-clipboard.mjs", "modulePath": "maintained/opencode/ocfb-clipboard.mjs" },
     {
       "file": "oc-builtin-pelican.mjs",
       "modulePath": "maintained/shared/oc-builtin-pelican.mjs"

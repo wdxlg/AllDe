@@ -95,11 +95,12 @@ var PasteImageProvider = class {
     for (let appendValue = 2; attachedVariables.some((attachment) => attachment.name === tempDisplayName); appendValue++) {
       tempDisplayName = `${displayName} ${appendValue}`;
     }
-    const fileReference = await createFileForMedia(this.fileService, this.imagesFolder, currClipboard, mimeType);
-    if (token.isCancellationRequested || !fileReference) {
+    let fileReference;
+    try { fileReference = await createFileForMedia(this.fileService, this.imagesFolder, currClipboard, mimeType); } catch { /* Memory-only clipboard images can still be previewed and sent. */ }
+    if (token.isCancellationRequested) {
       return;
     }
-    const scaledImageData = await resizeImage(currClipboard);
+    const scaledImageData = await resizeImage(currClipboard, mimeType);
     if (token.isCancellationRequested || !scaledImageData) {
       return;
     }
@@ -135,7 +136,7 @@ async function getImageAttachContext(data, mimeType, token, displayName, resourc
     icon: Codicon.fileMedia,
     mimeType,
     isPasted: true,
-    references: [{ reference: resource, kind: "reference" }]
+    references: resource ? [{ reference: resource, kind: "reference" }] : []
   };
 }
 

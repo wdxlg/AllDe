@@ -186,6 +186,7 @@ var AgentSessionRenderer = class extends Disposable {
         h("div.agent-session-main-col", [
           h("div.agent-session-title-row", [
             h("div.agent-session-title@title"),
+            h("span.agent-session-model-label@modelLabel"),
             h("div.agent-session-pinned-indicator@pinnedIndicator"),
             h("div.agent-session-pending-voice-indicator@pendingVoiceIndicator"),
             h("div.agent-session-title-toolbar@titleToolbar")
@@ -224,6 +225,7 @@ var AgentSessionRenderer = class extends Disposable {
       icon: elements.icon,
       statusIcon: disposables.add(new AgentSessionStatusIcon(elements.icon, (session) => this.getIcon(session), this.accessibilityService)),
       title: disposables.add(new IconLabel(elements.title, { supportHighlights: true, supportIcons: true })),
+      modelLabel: elements.modelLabel,
       pinnedIndicator: elements.pinnedIndicator,
       pendingVoiceIndicator: elements.pendingVoiceIndicator,
       titleToolbar,
@@ -279,6 +281,12 @@ var AgentSessionRenderer = class extends Disposable {
       template2.statusIcon.setStatus(session.element);
       template2.detailsIcon.className = "agent-session-details-icon";
     }
+    const meta = session.element.metadata || {};
+    const modelLabel = [meta.ocModelLabel, meta.modelName, meta.modelId].find(s => typeof s === "string" && s.trim());
+    const chip = template2.modelLabel;
+    chip.style.cssText = "flex:0 1 auto;min-width:0;max-width:46%;margin-inline-start:5px;padding:0 4px;border-radius:3px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);font-size:10px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+    chip.textContent = modelLabel || "未记录模型";
+    chip.title = modelLabel ? "此对话的模型：" + modelLabel : "此对话没有记录模型";
     const markdownTitle = new MarkdownString(session.element.label);
     template2.title.setLabel(renderAsPlaintext(markdownTitle), void 0, { matches: createMatches(session.filterData) });
     ChatContextKeys.isArchivedAgentSession.bindTo(template2.contextKeyService).set(session.element.isArchived());

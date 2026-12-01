@@ -459,13 +459,17 @@ var ChatSessionStore = class extends Disposable {
           const cur = index.entries[sessionId];
           const desiredState = isRemoteStreaming ? 0 /* Pending */ : 1 /* Complete */;
           const resolvedTitle = rec.title || rec.data.customTitle || cur?.title || "New Chat";
+          const picked = rec.data.inputState?.selectedModel, last = Array.isArray(rec.data.requests) ? rec.data.requests.at(-1) : void 0;
+          const modelLabel = picked?.metadata?.name || picked?.metadata?.id || picked?.identifier || last?.modelMetadata?.name || last?.modelId;
+          const ocModelLabel = typeof modelLabel === "string" ? modelLabel.slice(0, 220) : cur?.ocModelLabel;
           const effectiveMsgDate = Math.max(lastMsgMs, updatedMs);
-          if (!cur || effectiveMsgDate > (cur.lastMessageDate || 0) || cur.lastResponseState !== desiredState || (resolvedTitle && cur.title !== resolvedTitle)) {
+          if (!cur || (ocModelLabel && ocModelLabel !== cur.ocModelLabel) || effectiveMsgDate > (cur.lastMessageDate || 0) || cur.lastResponseState !== desiredState || (resolvedTitle && cur.title !== resolvedTitle)) {
             const createdMs = cur?.timing?.created || rec.data.creationDate || effectiveMsgDate;
             index.entries[sessionId] = {
               ...cur,
               sessionId,
               title: resolvedTitle,
+              ocModelLabel,
               lastMessageDate: Math.max(effectiveMsgDate, cur?.lastMessageDate || 0),
               timing: {
                 created: createdMs,
@@ -1317,6 +1321,8 @@ function getSessionMetadataSync(session) {
     lastResponseState = 2 /* Cancelled */;
   }
   const isExternal = !LocalChatSessionUri.parseLocalSessionId(session.sessionResource);
+  const selected = session.inputModel.state.get()?.selectedModel, last = session.lastRequest;
+  const ocModelLabel = selected?.metadata?.name || selected?.metadata?.id || selected?.identifier || last?.modelMetadata?.name || last?.modelId;
   const rawInputState = isExternal ? session.inputModel.toJSON() : void 0;
   const inputState = rawInputState ? { ...rawInputState, attachments: [] } : void 0;
   return {
@@ -1329,6 +1335,7 @@ function getSessionMetadataSync(session) {
     isEmpty: session.getRequests().length === 0,
     isExternal,
     lastResponseState,
+    ocModelLabel: typeof ocModelLabel === "string" ? ocModelLabel.slice(0, 220) : void 0,
     permissionLevel: session.inputModel.state.get()?.permissionLevel,
     inputState,
     workingDirectory: session.workingDirectory?.toString()

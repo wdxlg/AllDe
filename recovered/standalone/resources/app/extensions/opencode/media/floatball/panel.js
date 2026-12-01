@@ -602,8 +602,17 @@
     for (const f of files) { const p = fb ? fb.pathForFile(f) : ""; if (p) await addPath(p, f.name); else toast("拿不到文件路径：" + f.name, true); }
   });
   $("input").addEventListener("paste", async (e) => {
-    const items = [...(e.clipboardData?.items || [])];
-    if (items.some((it) => it.kind === "file")) { e.preventDefault(); await doClipboard(); }
+    const dt=e.clipboardData;if(!dt||!fb)return;
+    const files=[...dt.files]; if(!files.length)for(const it of dt.items){const f=it.kind==="file"&&it.getAsFile();if(f)files.push(f);}
+    if(!files.length)return;e.preventDefault();const text=dt.getData("text/plain"),input=$("input");
+    if(text){input.setRangeText(text,input.selectionStart,input.selectionEnd,"end");input.dispatchEvent(new Event("input",{bubbles:true}));}
+    if(files.length>8){toast("一次最多粘贴 8 个文件",true);return;}
+    for(const f of files){try{const p=fb.pathForFile(f);if(p){await addPath(p,f.name);continue;}
+      if(!/^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type))throw Error("此剪贴板附件没有可用的文件路径，请用选择文件");
+      if(f.size>12*1024*1024)throw Error("图片超过 12 MiB");let png=f;
+      if(f.type!=="image/png"){const bm=await createImageBitmap(f);try{if(bm.width*bm.height>16e6)throw Error("图片尺寸过大");const c=document.createElement("canvas");c.width=bm.width;c.height=bm.height;c.getContext("2d").drawImage(bm,0,0);png=await new Promise(resolve=>c.toBlob(resolve,"image/png"));}finally{bm.close();}}
+      if(!png)throw Error("图片无法解码");const r=await fb.pasteImage(new Uint8Array(await png.arrayBuffer()));addImage({...r,name:f.name||"剪贴板图片.png"});
+    }catch(err){toast("粘贴失败："+(err?.message||err),true);}}
   });
 
   // ---------- 语音输入（录音后交给电脑上的语音识别服务） ----------

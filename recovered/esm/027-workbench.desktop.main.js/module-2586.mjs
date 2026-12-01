@@ -85,7 +85,9 @@ var LocalAgentsSessionsController = class extends Disposable {
       this.tryUpdateLiveSessionItem(model);
       const requestChangeListener = model.lastRequestObs.map((last) => last?.response && observableSignalFromEvent("chatSessions.modelRequestChangeListener", last.response.onDidChange));
       const modelChangeListener = observableSignalFromEvent("chatSessions.modelChangeListener", model.onDidChange);
+      const selectedModel = model.inputModel.state.map(s => s?.selectedModel?.identifier);
       this._modelListeners.set(model.sessionResource, autorun((reader) => {
+        selectedModel.read(reader);
         requestChangeListener.read(reader)?.read(reader);
         modelChangeListener.read(reader);
         this.tryUpdateLiveSessionItem(model);
@@ -222,10 +224,12 @@ var LocalChatSessionItem = class {
       files: chatDetail.stats.fileCount
     } : void 0;
     const workingDirectoryPath = chatDetail.workingDirectory?.scheme === Schemas.file ? chatDetail.workingDirectory.fsPath : void 0;
-    this.metadata = workingDirectoryPath ? { workingDirectoryPath } : void 0;
+    const selected = model?.inputModel.state.get()?.selectedModel || chatDetail.inputState?.selectedModel, last = model?.lastRequest;
+    const label = selected?.metadata?.name || selected?.metadata?.id || selected?.identifier || last?.modelMetadata?.name || last?.modelId || chatDetail.ocModelLabel;
+    this.metadata = { ...(workingDirectoryPath ? { workingDirectoryPath } : {}), ...(typeof label === "string" && label ? { ocModelLabel: label.slice(0, 220) } : {}) };
   }
   isEqual(other) {
-    return isEqual2(this.resource, other.resource) && this.label === other.label && this.description === other.description && this.status === other.status && this.timing.created === other.timing.created && this.timing.lastRequestStarted === other.timing.lastRequestStarted && this.timing.lastRequestEnded === other.timing.lastRequestEnded && this.timing.updated === other.timing.updated && equals4(this.changes, other.changes);
+    return isEqual2(this.resource, other.resource) && this.label === other.label && this.description === other.description && this.status === other.status && this.timing.created === other.timing.created && this.timing.lastRequestStarted === other.timing.lastRequestStarted && this.timing.lastRequestEnded === other.timing.lastRequestEnded && this.timing.updated === other.timing.updated && equals4(this.changes, other.changes) && equals4(this.metadata, other.metadata);
   }
 };
 export { LocalAgentsSessionsController, LocalChatSessionItem };

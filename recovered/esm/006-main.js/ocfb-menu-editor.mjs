@@ -1,0 +1,38 @@
+// Serialized into the local, sandboxed menu. Keep this closure free of module-scope dependencies.
+export function installRichEditor(api) {
+  const $=id=>document.getElementById(id),body=$('pBody'),title=$('pTitle'),tray=$('pParts'),msg=$('pMsg');
+  const max=12*1024*1024,all=24*1024*1024;
+  let mode='list',generation=0,busy=false,files=[];
+  const image=f=>/^image\/(png|jpeg|webp|gif|bmp)$/.test(f.type)||/\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
+  const textual=f=>/^text\/(plain|markdown)/.test(f.type)||/\.(md|markdown|txt)$/i.test(f.name);
+  const status=(s,ok=false)=>{msg.textContent=s;msg.title=s;msg.style.color=ok?'var(--ac)':'';};
+  const buttons=()=>[...document.querySelectorAll('#ed button:not(#bBack):not(#bCancel)')].forEach(b=>b.disabled=busy);
+  function reset(next){generation++;mode=next;busy=false;buttons();body.value='';title.value='';status('');$('pLight').close();for(const f of files)URL.revokeObjectURL(f.url);files=[];tray.replaceChildren();}
+  function insert(t){if(!t)return;const a=body.selectionStart??body.value.length,b=body.selectionEnd??a;body.setRangeText(t,a,b,'end');}
+  function draw(){tray.replaceChildren();for(const f of files){const cell=document.createElement('div');cell.className='af';const open=document.createElement('button');open.type='button';open.className='af-open';open.title=f.name+' · '+(f.size<1024?f.size+' B':Math.ceil(f.size/1024)+' KiB');
+    if(image(f)){const im=document.createElement('img');im.src=f.url;im.alt=f.name;im.onerror=()=>{im.replaceWith(document.createTextNode('图片'));};open.append(im);open.onclick=()=>{$('pZoom').src=f.url;$('pZoom').alt=f.name;$('pLight').showModal();};}else{open.textContent=(f.name.split('.').pop()||'文件').slice(0,5).toUpperCase();open.disabled=true;}
+    const name=document.createElement('span');name.textContent=f.name;name.title=open.title;const x=document.createElement('button');x.type='button';x.className='af-remove';x.textContent='×';x.setAttribute('aria-label','移除 '+f.name);x.disabled=busy;x.onclick=()=>{if(busy)return;files=files.filter(i=>i!==f);URL.revokeObjectURL(f.url);draw();};cell.append(open,name,x);tray.append(cell);}}
+  function add(blobs){if(!blobs.length)return;if(files.length+blobs.length>8)throw Error('最多 8 个附件');let n=files.reduce((s,f)=>s+f.size,0);for(const f of blobs){if(f.size>max||(n+=f.size)>all)throw Error('每个文件限 12 MiB，合计限 24 MiB');if(mode==='convert'&&!image(f)&&!textual(f))throw Error('转换支持文本、Markdown 和常见图片；其他文件可用“保存提示词”');}
+    for(const f of blobs)files.push({blob:f,name:f.name,type:f.type,size:f.size,url:URL.createObjectURL(f)});draw();status('');}
+  const fromParts=list=>(list||[]).map(p=>new File([p.data],p.name,{type:p.type}));
+  async function run(fn){if(busy||mode==='list')return;const g=generation;busy=true;buttons();try{await fn(()=>g===generation&&mode!=='list');}catch(e){if(g===generation)status(String(e?.message||e).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/,''));}finally{if(g===generation){busy=false;buttons();draw();}}}
+  $('bPaste').onclick=()=>run(async live=>{const r=await api.richPaste();if(!live())return;add(fromParts(r.parts));insert(r.text||'');if(!r.text&&!r.parts?.length)status('剪贴板为空');body.focus();});
+  $('bPick').onclick=()=>run(async live=>{const r=await api.richPick();if(live())add(fromParts(r));});
+  document.addEventListener('paste',e=>{if(mode==='list'||busy)return;const dt=e.clipboardData;if(!dt)return;const selected=[...dt.files];if(!selected.length)for(const i of dt.items)if(i.kind==='file'){const f=i.getAsFile();if(f)selected.push(f);}
+    if(!selected.length&&(e.target===body||e.target===title))return;e.preventDefault();try{add(selected);insert(dt.getData('text/plain'));body.focus();}catch(err){status(err.message);}},true);
+  $('ed').addEventListener('dragover',e=>{if(mode!=='list')e.preventDefault();});$('ed').addEventListener('drop',e=>{e.preventDefault();if(busy)return;try{add([...e.dataTransfer.files]);insert(e.dataTransfer.getData('text/plain'));}catch(err){status(err.message);}});
+  $('pLight').onclick=()=>$('pLight').close();$('pLight').onclose=()=>$('pZoom').removeAttribute('src');
+  function decode(bytes){let enc='utf-8';if(bytes[0]===255&&bytes[1]===254)enc='utf-16le';else if(bytes[0]===254&&bytes[1]===255)enc='utf-16be';try{return new TextDecoder(enc,{fatal:true}).decode(bytes);}catch{throw Error('无法解码文本，请使用 UTF-8 或带 BOM 的 UTF-16 文件');}}
+  const asPNG=canvas=>new Promise((resolve,reject)=>canvas.toBlob(b=>b&&b.size<=max?resolve(b):reject(Error('生成的图片过大，请分段转换')),'image/png'));
+  async function normalized(file){let bitmap;try{bitmap=await createImageBitmap(file);}catch{throw Error('图片无法解码，请使用 PNG、JPEG 或 WebP');}try{const {width:w,height:h}=bitmap;if(!w||!h||w*h>32e6)throw Error('图片过大，请缩小后转换');const s=Math.min(1,Math.sqrt(12e6/(w*h)),12000/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);return new Uint8Array(await (await asPNG(c)).arrayBuffer());}finally{bitmap.close();}}
+  async function textImage(text){const c=document.createElement('canvas'),font='20px "Segoe UI", "Microsoft YaHei UI", sans-serif',ctx=c.getContext('2d');ctx.font=font;const lines=[],width=1024,pad=28,leading=31,adv=new Map();let widest=0;
+    const push=(s,w)=>{lines.push(s);widest=Math.max(widest,w);if(lines.length>300)throw Error('内容过长，请分段生成图片，或选择 Markdown 文件');};const seg=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+    for(const para of text.replace(/\r\n?/g,'\n').replace(/\t/g,'    ').split('\n')){let line='',w=0;const chars=seg?seg.segment(para):para;for(const part of chars){const ch=typeof part==='string'?part:part.segment;let d=adv.get(ch);if(d===undefined){d=ctx.measureText(ch).width;adv.set(ch,d);}if(w+d>width&&line){push(line,w);line='';w=0;}line+=ch;w+=d;}push(line,w);}
+    c.width=Math.max(120,Math.ceil(widest)+2*pad);c.height=Math.max(64,lines.length*leading+2*pad);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#162431';g.font=font;g.textBaseline='top';lines.forEach((line,i)=>g.fillText(line,pad,pad+i*leading));return new Uint8Array(await (await asPNG(c)).arrayBuffer());}
+  async function content(live){const out=body.value?[body.value]:[];for(const f of files){if(!live())return '';if(textual(f))out.push(decode(new Uint8Array(await f.blob.arrayBuffer())));else if(image(f)){status('正在本机识别图片文字…',true);out.push(await api.richOCR(await normalized(f.blob)));}else throw Error('不支持此文件的格式转换：'+f.name);}
+    const s=out.join('\n\n');if(!s.trim())throw Error('请先输入、粘贴内容或选择文件');if(s.length>256*1024)throw Error('文本超过 256K 字符');return s;}
+  function save(){if(mode!=='save')return;return run(async live=>{if(!body.value.trim()&&!files.length)throw Error('请先输入文字或添加附件');const parts=[];for(const f of files)parts.push({name:f.name,type:f.type,data:new Uint8Array(await f.blob.arrayBuffer())});if(live()){const r=await api.menuSavePrompt({title:title.value.trim(),text:body.value,parts});if(!r?.ok)throw Error('保存失败');}});}
+  $('bSave').onclick=save;for(const b of document.querySelectorAll('[data-target]'))b.onclick=()=>run(async live=>{const target=b.dataset.target;let data,text='';if(target==='image'&&files.length===1&&!body.value&&image(files[0]))data=await normalized(files[0].blob);else{text=await content(live);if(!live())return;if(target==='image')data=await textImage(text);}
+    if(!live())return;await api.richCopy({target,text,data});if(live())status('已复制'+({text:'文字',md:' Markdown 文件',image:' PNG 图片'}[target]),true);});
+  return {reset,save,mode:()=>mode};
+}
