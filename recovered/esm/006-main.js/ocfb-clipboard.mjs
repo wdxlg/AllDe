@@ -38,11 +38,13 @@ $files=@([Windows.Forms.Clipboard]::GetFileDropList() | Select-Object -First 9)
 [Console]::Write((ConvertTo-Json -Compress -InputObject $files))`;
 const psWrite = `Add-Type -AssemblyName System.Windows.Forms;Add-Type -AssemblyName System.Drawing
 $d=[Windows.Forms.DataObject]::new();$files=[Collections.Specialized.StringCollection]::new()
-foreach($f in $j.paths){[void]$files.Add([string]$f)};if($files.Count){$d.SetFileDropList($files)}
+$effect=$null
+foreach($f in $j.paths){[void]$files.Add([string]$f)}
+if($files.Count){$d.SetFileDropList($files);$effect=[IO.MemoryStream]::new([byte[]](1,0,0,0));$d.SetData('Preferred DropEffect',$false,$effect)}
 if($j.text){$d.SetText([string]$j.text,[Windows.Forms.TextDataFormat]::UnicodeText)}
 if($j.html){$d.SetData([Windows.Forms.DataFormats]::Html,[string]$j.html)}
 $bmp=$null;$im=$null;$mem=$null
-try { if($j.png){$mem=[IO.MemoryStream]::new([Convert]::FromBase64String([string]$j.png));$im=[Drawing.Image]::FromStream($mem);$bmp=[Drawing.Bitmap]::new($im);$d.SetImage($bmp);$mem.Position=0;$d.SetData('PNG',$false,$mem)};[Windows.Forms.Clipboard]::SetDataObject($d,$true,6,60) } finally {if($bmp){$bmp.Dispose()};if($im){$im.Dispose()};if($mem){$mem.Dispose()}}`;
+try { if($j.png){$mem=[IO.MemoryStream]::new([Convert]::FromBase64String([string]$j.png));$im=[Drawing.Image]::FromStream($mem);$bmp=[Drawing.Bitmap]::new($im);$d.SetImage($bmp);$mem.Position=0;$d.SetData('PNG',$false,$mem)};[Windows.Forms.Clipboard]::SetDataObject($d,$true,6,60) } finally {if($bmp){$bmp.Dispose()};if($im){$im.Dispose()};if($mem){$mem.Dispose()};if($effect){$effect.Dispose()}}`;
 const psOCR = `Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime];$null=[Windows.Storage.Streams.IRandomAccessStream,Windows.Storage.Streams,ContentType=WindowsRuntime];$null=[Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime];$null=[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
 $asTask=[System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {$_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetGenericArguments().Length -eq 1 -and $_.GetParameters().Length -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'} | Select-Object -First 1
@@ -105,11 +107,22 @@ export function makeRichClipboard({dir,temp,clipboard,nativeImage}) {
     await windows(psWrite,{paths:entries.map(e=>e.path),text,html:cfHtml(html),png:first?first.toPNG().toString('base64'):''},'未能写入系统剪贴板，请重试');
   }
   async function copyPrompt(p){const files=refs(p.id,p.parts).map(x=>({...x,path:path.join(assets,p.id,x.name)}));await write(p.text||'',files);}
+  // Explorer consumes CF_HDROP; image editors consume Bitmap/PNG. Neither receives a path as UnicodeText.
+  async function copyExport(name, bytes, image) {
+    if(process.platform!=='win32')throw Error('复制文件或图片需要 Windows 系统剪贴板');
+    const dest=fs.mkdtempSync(path.join(scratch,'export-')), file=path.join(dest,name);
+    try {
+      fs.writeFileSync(file,bytes,{flag:'wx'});
+      await windows(psWrite,{paths:[file],text:'',html:'',png:image?bytes.toString('base64'):''},name+' 未能复制到剪贴板，请重试');
+    } catch(e) { try{fs.unlinkSync(file);}catch{} try{fs.rmdirSync(dest);}catch{} throw e; }
+  }
   async function copyResult(v){
     const text=checkedText(v.text??'');if(v.target==='text'){if(!text.trim())throw Error('没有可复制的文字');clipboard.writeText(text);return;}
-    if(v.target==='md'){if(!text.trim())throw Error('没有可写入 Markdown 的文字');const d=fs.mkdtempSync(path.join(scratch,'export-'));const f=path.join(d,'转换结果.md');fs.writeFileSync(f,text,{encoding:'utf8',flag:'wx'});await windows(psWrite,{paths:[f],text:'',html:'',png:''},'Markdown 文件未能复制到剪贴板');return;}
-    if(v.target!=='image')throw Error('未知目标格式');const im=pngSource(v.data);clipboard.writeImage(im);
-    if(text){knownText.set(bitmapKey(im),text);while(knownText.size>12)knownText.delete(knownText.keys().next().value);}
+    if(v.target==='md'){if(!text.trim())throw Error('没有可写入 Markdown 的文字');await copyExport('转换结果.md',Buffer.from(text,'utf8'),false);return;}
+    if(v.target!=='image')throw Error('未知目标格式');
+    const im=pngSource(v.data);
+    await copyExport('转换结果.png',Buffer.from(v.data),true);
+    if(text){try{knownText.set(bitmapKey(im),text);while(knownText.size>12)knownText.delete(knownText.keys().next().value);}catch{ /* Clipboard write has already succeeded. */ }}
   }
   async function imageText(data){const im=pngSource(data);const exact=knownText.get(bitmapKey(im));if(exact!==undefined)return exact;
     const s=im.getSize(),scale=Math.min(1,3000/Math.max(s.width,s.height)),ocrImage=scale<1?im.resize({width:Math.max(1,Math.round(s.width*scale)),height:Math.max(1,Math.round(s.height*scale))}):im;

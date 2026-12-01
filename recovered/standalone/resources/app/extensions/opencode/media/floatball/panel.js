@@ -347,6 +347,7 @@
   function openChat(key) {
     const old = S.key || "", input = $("input");
     if (old !== (key || "") || !key) {
+      cancelVoice();
       if (old && (input.value || S.atts.length)) panelDrafts.set(old, { text: input.value, atts: S.atts.slice() }); else panelDrafts.delete(old);
       if (panelDrafts.size > 50) panelDrafts.delete(panelDrafts.keys().next().value);
       const draft = key && panelDrafts.get(key); input.value = draft?.text || ""; S.atts = draft?.atts || [];
@@ -616,51 +617,95 @@
   });
 
   // ---------- 语音输入（录音后交给电脑上的语音识别服务） ----------
-  const V = { rec: null, stream: null, chunks: [], busy: false };
+  const V = { active: null };
   function micUi() {
-    const b = $("bMic");
-    b.classList.toggle("rec", !!V.rec);
-    b.classList.toggle("busy", V.busy);
-    b.title = V.busy ? "正在识别…" : V.rec ? "正在听，点一下结束" : "语音输入";
+    const phase = V.active?.phase || "idle", b = $("bMic");
+    b.classList.toggle("rec", phase === "starting" || phase === "recording");
+    b.classList.toggle("busy", phase === "stopping" || phase === "recognizing");
+    b.setAttribute("aria-pressed", String(phase === "recording"));
+    b.title = ({ idle:"语音输入", starting:"正在打开，点击取消", recording:"正在听，点击结束录音", stopping:"正在停止，点击取消", recognizing:"正在识别，点击取消" })[phase];
+  }
+  function stopTracks(stream) { for (const t of stream?.getTracks() || []) { try { t.stop(); } catch {} } }
+  async function loopAction(id, action) {
+    const url = "/fb/api/asr-loop?action=" + action + "&loop=" + encodeURIComponent(id);
+    const r = await fetch(url, {method:"POST", headers:{"x-ocfb-token":T}, cache:"no-store", keepalive:action === "cancel"});
+    if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || "无法停止系统录音");
+  }
+  function discardLoop(s) {
+    const id = s.loop; s.loop = "";
+    if (id) void loopAction(id, "cancel").catch(e => { if (!document.hidden) toast(e.message, true); });
+  }
+  function cancelVoice(s = V.active) {
+    if (!s) return;
+    if (V.active === s) V.active = null;
+    s.ctrl.abort(); clearTimeout(s.limit); clearTimeout(s.stopTimer);
+    if (s.rec) { s.rec.onstop = s.rec.ondataavailable = s.rec.onerror = null; try { if (s.rec.state !== "inactive") s.rec.stop(); } catch {} }
+    stopTracks(s.stream); s.stream = null; s.chunks.length = 0;
+    s.stopped?.(); s.stopped = null; discardLoop(s); micUi();
+  }
+  async function finishVoice(s) {
+    if (s !== V.active || s.phase !== "recording") return;
+    s.phase = "stopping"; clearTimeout(s.limit); micUi();
+    try {
+      const flushed = new Promise((resolve, reject) => {
+        if (!s.rec || s.rec.state === "inactive") return resolve();
+        s.stopped = resolve;
+        s.stopTimer = setTimeout(() => reject(Error("录音结束超时，请重试")), 2500);
+        s.rec.stop();
+      });
+      stopTracks(s.stream);  // do not wait for onstop, an upload or a model before releasing the microphone
+      await Promise.all([flushed, s.loop ? loopAction(s.loop, "stop") : Promise.resolve()]);
+      clearTimeout(s.stopTimer);
+      if (s !== V.active) return;
+      const type = s.rec?.mimeType || "audio/webm", blob = new Blob(s.chunks, {type}); s.chunks.length = 0;
+      if (s.src !== "system" && blob.size < 1200) return;
+      s.phase = "recognizing"; micUi();
+      const qs = new URLSearchParams({lang:s.lang}); if (s.loop) { qs.set("source", s.src); qs.set("loop", s.loop); }
+      const r = await fetch("/fb/api/asr?" + qs, {method:"POST", headers:{"x-ocfb-token":T,"content-type":type.split(";")[0]}, body:s.src === "system" ? null : blob, signal:s.ctrl.signal, cache:"no-store"});
+      const j = await r.json().catch(() => ({})); if (s !== V.active) return;
+      if (!r.ok) throw Error(j.error || ("识别失败（" + r.status + "）"));
+      const text = String(j.text || "").trim();
+      if (text) { const input = $("input"); input.setRangeText(text,input.selectionStart,input.selectionEnd,"end"); autosize(); input.focus(); }
+      else toast("没有听清，再说一次。");
+    } catch (e) { if (s === V.active) toast("语音输入：" + (e.message || e), true); }
+    finally { if (s === V.active) cancelVoice(s); }
   }
   async function micToggle() {
-    if (V.busy) return;
-    if (V.rec) { try { V.rec.stop(); } catch {} return; }
-    const md = navigator.mediaDevices;
-    if (!md || !md.getUserMedia || !window.MediaRecorder) return toast("用不了麦克风。", true);
-    const d = await loadDict();
-    const audio = { echoCancellation: true, noiseSuppression: true };
-    if (d.micLabel) { try { const m = (await listMics(false)).find((x) => x.label === d.micLabel); if (m) audio.deviceId = { exact: m.deviceId }; } catch {} }
-    try { V.stream = await md.getUserMedia({ audio }); }
-    catch (e) { return toast("打不开麦克风：" + (e.message || e.name || e), true); }
-    V.src = d.source === "mix" || d.source === "system" ? d.source : "mic"; V.lang = d.language || "zh"; V.loop = "";
-    if (V.src !== "mic") { try { const r = await api("/fb/api/asr-loop", {}); V.loop = r.id || ""; if (r.error) toast("录不到电脑声音：" + r.error, true); } catch (e) { toast("录不到电脑声音：" + e.message, true); } }
-    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
-    V.chunks = [];
-    V.rec = new MediaRecorder(V.stream, mime ? { mimeType: mime } : undefined);
-    V.rec.ondataavailable = (e) => { if (e.data && e.data.size) V.chunks.push(e.data); };
-    V.rec.onstop = async () => {
-      const type = V.rec?.mimeType || mime || "audio/webm";
-      try { V.stream?.getTracks().forEach((t) => t.stop()); } catch {}
-      V.rec = null; V.stream = null;
-      const blob = new Blob(V.chunks, { type }); V.chunks = [];
-      if (blob.size < 1200) { micUi(); return; }
-      V.busy = true; micUi();
-      try {
-        const qs = "?lang=" + encodeURIComponent(V.lang || "zh") + (V.loop ? "&source=" + V.src + "&loop=" + V.loop : "");
-        const r = await fetch("/fb/api/asr" + qs, { method: "POST", headers: { "x-ocfb-token": T, "content-type": type.split(";")[0] }, body: blob, cache: "no-store" });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || ("识别失败（" + r.status + "）"));
-        const text = String(j.text || "").trim();
-        if (text) { const t = $("input"); t.setRangeText(text, t.selectionStart, t.selectionEnd, "end"); autosize(); t.focus(); }
-        else toast("没有听清，再说一次。");
-      } catch (e) { toast("语音识别失败：" + (e.message || e), true); }
-      finally { V.busy = false; micUi(); }
-    };
-    V.rec.start();
-    micUi();
+    const old = V.active;
+    if (old) { if (old.phase === "recording") void finishVoice(old); else cancelVoice(old); return; }
+    const s = {phase:"starting", ctrl:new AbortController(), chunks:[], loop:"", rec:null, stream:null};
+    V.active = s; micUi(); // claim button ownership before the first await
+    try {
+      const d = await loadDict(); if (s !== V.active) return;
+      s.src = ["mix","system"].includes(d.source) ? d.source : "mic"; s.lang = d.language || "zh";
+      if (s.src !== "system") {
+        const md = navigator.mediaDevices; if (!md?.getUserMedia || !window.MediaRecorder) throw Error("用不了麦克风。");
+        const audio = {echoCancellation:true,noiseSuppression:true};
+        if (d.micLabel) { const m = (await listMics(false)).find(x => x.label === d.micLabel); if (m) audio.deviceId = {exact:m.deviceId}; }
+        if (s !== V.active) return;
+        const stream = await md.getUserMedia({audio}); if (s !== V.active) { stopTracks(stream); return; }
+        s.stream = stream;
+        for (const t of stream.getAudioTracks()) t.addEventListener("ended", () => { if (s === V.active && (s.phase === "starting" || s.phase === "recording")) cancelVoice(s); }, {once:true});
+      }
+      if (s.src !== "mic") {
+        const result = await api("/fb/api/asr-loop", {}); s.loop = result.id || "";
+        if (s !== V.active) { discardLoop(s); return; }
+        if (!s.loop || result.error) throw Error(result.error || "无法打开系统声音。");
+      }
+      if (s.stream) {
+        const mime = ["audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus"].find(t => MediaRecorder.isTypeSupported(t));
+        const rec = s.rec = new MediaRecorder(s.stream, mime ? {mimeType:mime} : undefined);
+        rec.ondataavailable = e => { if (s === V.active && e.data?.size) s.chunks.push(e.data); };
+        rec.onerror = () => { if (s === V.active) { toast("录音设备出错，录音已停止。", true); cancelVoice(s); } };
+        rec.onstop = () => { stopTracks(s.stream); if (s.stopped) s.stopped(); else if (s === V.active) cancelVoice(s); };
+        rec.start();
+      }
+      s.phase = "recording"; micUi();
+      if (s.loop) s.limit = setTimeout(() => { void finishVoice(s); }, 165000);
+    } catch (e) { if (s === V.active) { toast("无法开始语音输入：" + (e.message || e), true); cancelVoice(s); } }
   }
-  $("bMic").onclick = () => micToggle();
+  $("bMic").onclick = () => { void micToggle(); };
+  addEventListener("pagehide", () => cancelVoice());
   // ---------- 麦克风右键菜单（与聊天麦克风右键菜单相同：麦克风 / 识别声音 / 识别语言，设置共用） ----------
   const MIC_SRC = [["mic", "只识别麦克风"], ["mix", "麦克风 + 电脑声音"], ["system", "只识别电脑声音"]];
   const MIC_LANG = [["zh", "中文"], ["auto", "自动识别"], ["en", "英文"], ["ja", "日语"], ["ko", "韩语"]];
@@ -1103,6 +1148,7 @@
   const app = $("app");
   let phase = "closed", epoch = 0, closeFallback = 0;
   function resetClosed() {
+    cancelVoice();
     epoch++; phase = "closed"; clearTimeout(closeFallback);
     app.inert = true; app.style.transition = "none"; app.classList.add("closed");
     void app.offsetWidth; app.style.transition = "";
@@ -1119,7 +1165,7 @@
     if (phase === "closing" || phase === "closed") return;
     const ticket = ++epoch; phase = "closing";
     fb?.panelClosing?.(); closeHist(); closeCtxm(); closeCx(); closeModelPicker();
-    if (V.rec) { try { V.rec.stop(); } catch {} }
+    cancelVoice();
     app.inert = true; app.classList.add("closed");
     closeFallback = setTimeout(() => endCollapse(ticket), reduceMotion() ? 0 : 210);
   }
@@ -1160,7 +1206,7 @@
     g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
   })();
 
-  document.addEventListener("visibilitychange", () => { S.visible = document.visibilityState === "visible"; if (S.visible) poll(true); });
+  document.addEventListener("visibilitychange", () => { S.visible = document.visibilityState === "visible"; if (S.visible) poll(true); else cancelVoice(); });
   window.__ocfbPanel = { S, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand };
   openChat(S.key);
   autosize();

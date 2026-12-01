@@ -164,6 +164,26 @@ function ocRegisterFloatBall(context, output2) {
     return p;
   };
   const bust = () => { snapCache = { at: 0, p: null }; };
+  const panelLoops = new Map();
+  async function loopRequest(base, route) {
+    const target = new URL(base + "/loopback/" + route);
+    return new Promise((resolve, reject) => {
+      const mod = target.protocol === "https:" ? require("node:https") : http;
+      const rq = mod.request(target, { method: "POST", timeout: 15000, headers: { "content-length": "0" } }, reply => {
+        const chunks = []; reply.on("data", b => chunks.push(b)); reply.on("error", reject);
+        reply.on("end", () => {
+          if ((reply.statusCode || 500) >= 400) return reject(new OcFbHttpError(502, route === "start-cancellable" && reply.statusCode === 404 ? "语音服务不支持可停止录音，请使用新版 Hark ASR。" : "系统声音服务返回 " + reply.statusCode));
+          try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch { reject(new OcFbHttpError(502, "系统声音服务返回异常。")); }
+        });
+      });
+      rq.on("timeout", () => rq.destroy(new Error("系统声音服务超时"))); rq.on("error", reject); rq.end();
+    });
+  }
+  async function releasePanelLoop(id) {
+    const entry = panelLoops.get(id); if (!entry) return;
+    await loopRequest(entry.base, id + "/cancel");
+    clearTimeout(entry.timer); panelLoops.delete(id);
+  }
   const FLOAT_KEYS = "opencode.floatBall.chatKeys";
   const floatKeys = () => { const v = context.globalState.get(FLOAT_KEYS); return Array.isArray(v) ? v.filter((k) => typeof k === "string") : []; };
   const markFloat = (key) => { if (!key) return; const list = [key, ...floatKeys().filter((k) => k !== key)].slice(0, 300); void context.globalState.update(FLOAT_KEYS, list); };
@@ -343,20 +363,26 @@ function ocRegisterFloatBall(context, output2) {
     // fb-redo-20261126：面板的语音输入。录音原样转给电脑上的语音识别服务（与网页端同一个，OPENCODE_SEE_NOW_ASR_*）
     // 识别「电脑声音」时先让本地识别服务开始录系统声音（WASAPI loopback），停止录音时把 id 一起交上去混音
     if (p === "/fb/api/asr-loop") {
-      const env = process.env;
-      const base = String(env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
-      const target = new URL(base + "/loopback/start");
-      const r = await new Promise((resolve, reject) => {
-        const mod = target.protocol === "https:" ? require("node:https") : http;
-        const rq = mod.request(target, { method: "POST", timeout: 15000, headers: { "content-length": "0" } }, (res2) => {
-          const parts = []; res2.on("data", (c) => parts.push(c));
-          res2.on("end", () => { const raw = Buffer.concat(parts).toString("utf8"); if ((res2.statusCode || 500) >= 400) return reject(new OcFbHttpError(502, "语音识别服务出错（" + res2.statusCode + "）：" + raw.slice(0, 200))); try { resolve(JSON.parse(raw)); } catch { reject(new OcFbHttpError(502, "语音识别服务返回异常。")); } });
-        });
-        rq.on("timeout", () => rq.destroy(new Error("超时")));
-        rq.on("error", (e) => reject(new OcFbHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e))));
-        rq.end();
-      });
-      return sendJson(res, 200, { id: String(r.id || ""), device: r.device || null, error: r.error || null });
+      const action = url.searchParams.get("action") || "start";
+      if (action !== "start") {
+        const id = url.searchParams.get("loop") || "";
+        if (!/^[a-f0-9]{32}$/.test(id) || !["stop", "cancel"].includes(action)) throw new OcFbHttpError(400, "无效的录音请求。");
+        const entry = panelLoops.get(id);
+        if (action === "cancel") await releasePanelLoop(id);
+        else if (entry) await loopRequest(entry.base, id + "/stop");
+        else throw new OcFbHttpError(410, "系统录音已结束。");
+        return sendJson(res, 200, { ok: true });
+      }
+      const base = String(process.env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      // Never fall back to starting an older, uncancellable recorder.
+      const r = await loopRequest(base, "start-cancellable"), id = String(r.id || "");
+      if (!/^[a-f0-9]{32}$/.test(id)) throw new OcFbHttpError(502, "系统录音编号无效。");
+      const timer = setTimeout(() => panelLoops.delete(id), 185000); timer.unref?.();
+      panelLoops.set(id, { base, timer });
+      const discard = () => { void releasePanelLoop(id).catch(() => {}); };
+      if (res.destroyed || r.error) { discard(); if (res.destroyed) return; throw new OcFbHttpError(502, String(r.error)); }
+      res.once("close", () => { if (!res.writableFinished) discard(); });
+      return sendJson(res, 200, { id, device: r.device || null });
     }
     if (p === "/fb/api/asr") {
       const audio = await new Promise((resolve, reject) => {
@@ -365,9 +391,12 @@ function ocRegisterFloatBall(context, output2) {
         req.on("end", () => resolve(Buffer.concat(chunks)));
         req.on("error", reject);
       });
-      if (!audio.length) throw new OcFbHttpError(400, "没有收到录音。");
+      const source = url.searchParams.get("source"), loop = url.searchParams.get("loop") || "";
+      const hasLoop = source === "mix" || source === "system";
+      if (hasLoop && !panelLoops.has(loop)) throw new OcFbHttpError(410, "系统录音已结束。");
+      if (!audio.length && source !== "system") throw new OcFbHttpError(400, "没有收到录音。");
       const env = process.env;
-      const base = String(env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      const base = hasLoop ? panelLoops.get(loop).base : String(env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
       const ctype = String(req.headers["content-type"] || "audio/webm").split(";")[0].trim().toLowerCase();
       const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") ? "m4a" : ctype.includes("wav") ? "wav" : "webm";
       const boundary = "----ocfbasr" + crypto.randomBytes(12).toString("hex");
@@ -375,11 +404,9 @@ function ocRegisterFloatBall(context, output2) {
       const form = Buffer.concat([
         field("model", env.OPENCODE_SEE_NOW_ASR_MODEL || "whisper-1"),
         field("language", /^(zh|auto|en|ja|ko)$/.test(url.searchParams.get("lang") || "") ? url.searchParams.get("lang") : (env.OPENCODE_SEE_NOW_ASR_LANGUAGE || "zh")),
-        ...(/^(mix|system)$/.test(url.searchParams.get("source") || "") && /^[a-f0-9]{32}$/.test(url.searchParams.get("loop") || "") ? [field("source", url.searchParams.get("source")), field("loopback_id", url.searchParams.get("loop"))] : []),
-        field("response_format", "json"),
-        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"),
-        audio,
-        Buffer.from(`\r\n--${boundary}--\r\n`, "utf8")
+        ...(hasLoop ? [field("source", source), field("loopback_id", loop)] : []),
+        ...(audio.length ? [Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"), audio, Buffer.from("\r\n")] : []),
+        Buffer.from(`--${boundary}--\r\n`, "utf8")
       ]);
       const target = new URL(base + "/audio/transcriptions");
       const text = await new Promise((resolve, reject) => {
@@ -394,8 +421,9 @@ function ocRegisterFloatBall(context, output2) {
         });
         r.on("timeout", () => r.destroy(new Error("超时")));
         r.on("error", (e) => reject(new OcFbHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e) + "。请确认电脑上的语音识别服务在运行。")));
+        res.once("close", () => { if (!res.writableFinished) r.destroy(new Error("录音请求已取消")); });
         r.end(form);
-      });
+      }).finally(() => { if (hasLoop) void releasePanelLoop(loop).catch(() => {}); });
       log(`asr ${audio.length} bytes -> ${text.length} chars`);
       return sendJson(res, 200, { text: text.trim() });
     }
@@ -593,6 +621,7 @@ function ocRegisterFloatBall(context, output2) {
   return {
     dispose() {
       for (const d of disposables) { try { d.dispose(); } catch {} }
+      for (const id of panelLoops.keys()) void releasePanelLoop(id).catch(() => {});
       try { server.close(); } catch {}
       try { const cur = readJson(F.endpoint); if (cur && cur.pid === process.pid && cur.port === port) fs.unlinkSync(F.endpoint); } catch {}
     }

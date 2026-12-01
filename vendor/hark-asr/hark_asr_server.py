@@ -177,7 +177,7 @@ def models():
 
 @app.post("/v1/audio/transcriptions")
 async def transcriptions(
-    file: UploadFile = File(...),
+    file: UploadFile = File(None),
     model: str = Form(None),
     language: str = Form(None),
     prompt: str = Form(None),
@@ -187,8 +187,14 @@ async def transcriptions(
     loopback_id: str = Form(None),
 ):
     _touch_active()
-    data = await file.read()
-    if not data:
+    lb = LOOPS.pop(loopback_id, None) if loopback_id else None
+    if loopback_id and lb is None:
+        raise HTTPException(410, "system recording expired or cancelled")
+    if lb is not None:
+        lb.close()  # freeze audio before decoding, loading the model or waiting for inference
+    system_only = lb is not None and source == "system"
+    data = await file.read() if file is not None and not system_only else b""
+    if not data and not system_only:
         raise HTTPException(400, "empty audio")
     lang = (language or "").strip().lower() or None
     if lang in ("auto", "none"):
@@ -196,23 +202,23 @@ async def transcriptions(
     if lang and "-" in lang:
         lang = lang.split("-")[0]
     init_prompt = prompt or (ZH_PROMPT if lang in (None, "zh") else None)
-    suffix = os.path.splitext(file.filename or "")[1] or ".bin"
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
-        f.write(data)
-        path = f.name
+    path = None
     try:
-        m = _load()
         t0 = time.time()
-        audio_in = path
-        lb = LOOPS.pop(loopback_id, None) if loopback_id else None
-        if lb is not None:
-            try:
+        if system_only:
+            n = max(1, int(min(180.0, lb.t_closed - lb.t_open) * SR))
+            audio_in = lb.timeline(lb.t_open, n)
+        else:
+            suffix = os.path.splitext(file.filename or "")[1] or ".bin"
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
+                path = f.name
+                f.write(data)
+            audio_in = path
+            if lb is not None:
                 from faster_whisper.audio import decode_audio
                 mic = decode_audio(path, sampling_rate=16000)
-                sysa = lb.timeline(lb.t_open, len(mic))
-                audio_in = sysa if source == "system" else np.clip(mic + sysa, -1.0, 1.0)
-            finally:
-                lb.close()
+                audio_in = np.clip(mic + lb.timeline(lb.t_open, len(mic)), -1.0, 1.0)
+        m = _load()
         with _infer_lock:
             segs, info = m.transcribe(
                 audio_in, language=lang, initial_prompt=init_prompt, vad_filter=True,
@@ -223,10 +229,11 @@ async def transcriptions(
         dur = round(time.time() - t0, 2)
         log.info("transcribed %d bytes (%s, %.1fs audio) in %.2fs: %s", len(data), info.language, info.duration, dur, text[:80])
     finally:
-        try:
-            os.unlink(path)
-        except Exception:
-            pass
+        if path is not None:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     if response_format == "text":
         return PlainTextResponse(text)
     if response_format == "verbose_json":
@@ -258,6 +265,8 @@ class Loopback:
         self.lock = threading.Lock()
         self.err = None
         self.t_open = time.monotonic()
+        self.t_closed = None
+        self.close_lock = threading.Lock()  # not the callback/chunks lock
         try:
             import pyaudiowpatch as pa
             self.pa = pa.PyAudio()
@@ -303,14 +312,25 @@ class Loopback:
         return out
 
     def close(self):
-        try:
-            self.stream.stop_stream(); self.stream.close()
-        except Exception:
-            pass
-        try:
-            self.pa.terminate()
-        except Exception:
-            pass
+        with self.close_lock:
+            if self.t_closed is not None:
+                return
+            self.t_closed = time.monotonic()
+            stream = getattr(self, "stream", None)
+            if stream is not None:
+                try:
+                    stream.stop_stream()
+                except Exception:
+                    pass
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+            if getattr(self, "pa", None) is not None:
+                try:
+                    self.pa.terminate()
+                except Exception:
+                    pass
 
 
 def _clean_lang(lang):
@@ -531,6 +551,7 @@ LOOPS = {}
 
 
 @app.post("/v1/loopback/start")
+@app.post("/v1/loopback/start-cancellable")
 def loopback_start():
     lb = Loopback()
     lid = uuid.uuid4().hex
@@ -542,6 +563,24 @@ def loopback_start():
             x.close()
     threading.Thread(target=_expire, daemon=True).start()
     return {"id": lid, "device": getattr(lb, "name", None), "error": lb.err}
+
+
+@app.post("/v1/loopback/{lid}/stop")
+def loopback_stop(lid: str):
+    # Stop the device now; keep only the frozen samples for the following transcription.
+    lb = LOOPS.get(lid)
+    if lb is None:
+        raise HTTPException(410, "system recording expired or cancelled")
+    lb.close()
+    return {"ok": True}
+
+
+@app.post("/v1/loopback/{lid}/cancel")
+def loopback_cancel(lid: str):
+    lb = LOOPS.pop(lid, None)
+    if lb is not None:
+        lb.close()
+    return {"ok": True}
 # ---- end streaming ----
 
 
