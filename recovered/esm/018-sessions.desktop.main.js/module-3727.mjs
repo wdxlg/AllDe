@@ -7,7 +7,7 @@ import { autorunDelta } from "./module-0052.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { localize } from "./module-0001.mjs";
-import { getChatNotificationDedupeKey } from "./module-2764.mjs";
+import { getChatNotificationDedupeKey, usesWindowsChatReplyToasts } from "./module-2764.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ISessionsManagementService } from "./module-1766.mjs";
 import { ISessionsService } from "./module-1783.mjs";
@@ -29,6 +29,8 @@ var SessionsWindowNotifier = class extends Disposable {
     this._chatWidgetService = _chatWidgetService;
     this._statusListeners = this._register(new DisposableMap());
     this._activeNotifications = this._register(new DisposableResourceMap());
+    this._replyLifetime = new CancellationTokenSource();
+    this._register(toDisposable(() => this._replyLifetime.dispose(true)));
     for (const session of this._sessionsManagementService.getSessions()) {
       this._trackSession(session);
     }
@@ -70,7 +72,8 @@ var SessionsWindowNotifier = class extends Disposable {
       }
       this._clearNotification(session);
       if (newValue === 3 /* Completed */) {
-        completedNotificationScheduler.schedule();
+        if (usesWindowsChatReplyToasts) { void this._notify(session, newValue); }
+        else { completedNotificationScheduler.schedule(); }
       } else {
         completedNotificationScheduler.cancel();
       }
@@ -84,22 +87,25 @@ var SessionsWindowNotifier = class extends Disposable {
     if (session.status.get() !== status2) {
       return;
     }
-    if (this._chatService.getSession(session.resource) || this._chatWidgetService.getWidgetBySessionResource(session.resource)) {
+    const windowsReply = usesWindowsChatReplyToasts && status2 !== 2 /* NeedsInput */;
+    const handledByChat = () => this._chatService.getSession(session.resource) ||
+      (!windowsReply && this._chatWidgetService.getWidgetBySessionResource(session.resource));
+    if (handledByChat()) {
       return;
     }
     const setting = status2 === 2 /* NeedsInput */ ? "chat.notifyWindowOnConfirmation" /* NotifyWindowOnConfirmation */ : "chat.notifyWindowOnResponseReceived" /* NotifyWindowOnResponseReceived */;
     const mode = this._configurationService.getValue(setting);
-    if (mode === "off" /* Off */ || mode !== "always" /* Always */ && this._hostService.hasFocus) {
+    if (!windowsReply && (mode === "off" /* Off */ || mode !== "always" /* Always */ && this._hostService.hasFocus)) {
       return;
     }
-    const cts = new CancellationTokenSource();
-    this._activeNotifications.set(session.resource, toDisposable(() => cts.dispose(true)));
+    const cts = windowsReply ? this._replyLifetime : new CancellationTokenSource();
+    if (!windowsReply) { this._activeNotifications.set(session.resource, toDisposable(() => cts.dispose(true))); }
     try {
-      await timeout(this._getBackgroundNotificationDelay());
-      if (cts.token.isCancellationRequested || session.status.get() !== status2 || this._chatService.getSession(session.resource) || this._chatWidgetService.getWidgetBySessionResource(session.resource)) {
+      if (!windowsReply) { await timeout(this._getBackgroundNotificationDelay()); }
+      if (cts.token.isCancellationRequested || session.status.get() !== status2 || handledByChat()) {
         return;
       }
-      if (!this._hostService.hasFocus) {
+      if (!windowsReply && !this._hostService.hasFocus) {
         await this._hostService.focus(mainWindow, { mode: 1 /* Notify */ });
       }
       if (cts.token.isCancellationRequested) {
@@ -109,14 +115,17 @@ var SessionsWindowNotifier = class extends Disposable {
         title: this._sanitizeOSToastText(localize(5408, null, session.title.get())),
         body: this._sanitizeOSToastText(this._getNotificationBody(session, status2)),
         actions: [localize(5407, null)],
-        dedupeKey: getChatNotificationDedupeKey(session.resource, status2 === 2 /* NeedsInput */ ? "needsInput" /* NeedsInput */ : "idle" /* Idle */)
+        ...(windowsReply ? { chatCompletionSession: session.resource.toString(), keepAliveMs: 30 * 60 * 1000 } : {}),
+        dedupeKey: getChatNotificationDedupeKey(session.resource, windowsReply
+          ? `terminal:${status2}:${Number(session.updatedAt?.get?.()) || Date.now()}`
+          : status2 === 2 /* NeedsInput */ ? "needsInput" /* NeedsInput */ : "idle" /* Idle */)
       }, cts.token);
       if (result.clicked || typeof result.actionIndex === "number") {
         await this._hostService.focus(mainWindow, { mode: 2 /* Force */ });
         await this._sessionsService.openSession(session.resource, { source: "notification" });
       }
     } finally {
-      if (!cts.token.isCancellationRequested) {
+      if (!windowsReply && !cts.token.isCancellationRequested) {
         this._clearNotification(session);
       }
     }

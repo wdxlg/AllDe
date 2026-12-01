@@ -10,7 +10,7 @@ import { getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { localize } from "./module-0001.mjs";
 import { CancellationTokenSource } from "./module-0025.mjs";
-import { getChatNotificationDedupeKey } from "./module-2764.mjs";
+import { getChatNotificationDedupeKey, usesWindowsChatReplyToasts, WindowsChatReplyNotifier } from "./module-2764.mjs";
 import { IChatService, IChatToolInvocation } from "./module-0973.mjs";
 import { migrateLegacyTerminalToolSpecificData } from "./module-1188.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -42,6 +42,7 @@ var ChatWindowNotifier = class extends Disposable {
     this._hostService = _hostService;
     this._configurationService = _configurationService;
     this._activeNotifications = this._register(new DisposableResourceMap());
+    this.windowsReplies = usesWindowsChatReplyToasts ? this._register(new WindowsChatReplyNotifier(_chatWidgetService, _hostService)) : undefined;
     const modelTrackers = this._register(new DisposableResourceMap());
     this._register(autorunIterableDelta(
       (reader) => this._chatService.chatModels.read(reader),
@@ -60,8 +61,6 @@ var ChatWindowNotifier = class extends Disposable {
   }
   _trackModel(model) {
     const store = new DisposableStore();
-    const isIdle = observeIsIdle(model);
-    const idleScheduler = store.add(new RunOnceScheduler(() => void this._notifyIdleIfNeeded(model, isIdle), 500));
     store.add(autorunDelta(model.requestNeedsInput, ({ lastValue, newValue }) => {
       const currentNeedsInput = !!newValue;
       const previousNeedsInput = !!lastValue;
@@ -71,13 +70,19 @@ var ChatWindowNotifier = class extends Disposable {
         this._clearNotification(model.sessionResource);
       }
     }));
-    store.add(autorunDelta(isIdle, ({ lastValue, newValue }) => {
-      if (lastValue === false && newValue === true && model.lastRequest) {
-        idleScheduler.schedule();
-      } else if (!newValue) {
-        idleScheduler.cancel();
-      }
-    }));
+    if (this.windowsReplies) {
+      store.add(this.windowsReplies.track(model));
+    } else {
+      const isIdle = observeIsIdle(model);
+      const idleScheduler = store.add(new RunOnceScheduler(() => void this._notifyIdleIfNeeded(model, isIdle), 500));
+      store.add(autorunDelta(isIdle, ({ lastValue, newValue }) => {
+        if (lastValue === false && newValue === true && model.lastRequest) {
+          idleScheduler.schedule();
+        } else if (!newValue) {
+          idleScheduler.cancel();
+        }
+      }));
+    }
     return store;
   }
   async _notifyIfNeeded(sessionResource, info) {

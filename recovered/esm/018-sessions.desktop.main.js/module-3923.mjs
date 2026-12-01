@@ -59,7 +59,7 @@ var WorkbenchHostService = class extends Disposable {
   registerListeners() {
     this._register(this.onDidChangeFocus((focus) => {
       if (focus) {
-        this.clearToasts();
+        this.clearToasts(true);
       }
     }));
   }
@@ -190,8 +190,11 @@ var WorkbenchHostService = class extends Disposable {
       listener.dispose();
     }
   }
-  async clearToasts() {
-    await this.nativeHostService.clearToasts();
+  setVisibleChatSessions(rows) {
+    return this.nativeHostService.setVisibleChatSessions(rows);
+  }
+  async clearToasts(onWindowFocus = false) {
+    await this.nativeHostService.clearToasts(onWindowFocus);
     this.activeBrowserToasts.clearAndDisposeAll();
   }
   //#endregion

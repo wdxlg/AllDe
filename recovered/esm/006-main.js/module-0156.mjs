@@ -151,6 +151,8 @@ var init_nativeHostMainService = __esm({
         //#region Toast Notifications
         this.activeToasts = this._register(new DisposableMap());
         this.activeToastDedupeKeys = /* @__PURE__ */ new Map();
+        this.visibleChatSessions = new WeakMap();
+        this.chatReplyToastIds = new Set();
         {
           this.onDidOpenMainWindow = Event.map(this.windowsMainService.onDidOpenWindow, (window2) => window2.id);
           this.onDidTriggerWindowSystemContextMenu = Event.any(
@@ -1184,7 +1186,26 @@ Content-Type: ${contentType}\r
         const result = await profiler.inspect(duration);
         return result;
       }
+      async setVisibleChatSessions(windowId, rows) {
+        const owner = this.codeWindowById(windowId);
+        if (!isWindows2 || !owner?.win || !Array.isArray(rows)) { return; }
+        // Each renderer can report only its own window and its auxiliary editor windows.
+        const owned = [owner];
+        for (const aux of this.auxiliaryWindowsMainService.getWindows()) {
+          if (aux.parentId === windowId) { owned.push(aux); }
+        }
+        for (const w of owned) {
+          if (w.win) {
+            this.visibleChatSessions.set(w.win, new Set(rows.filter(r => Array.isArray(r) && r[0] === w.id && typeof r[1] === "string").map(r => r[1])));
+          }
+        }
+      }
       async showToast(windowId, options) {
+        const isChatReply = isWindows2 && typeof options.chatCompletionSession === "string";
+        const focused = isChatReply && BrowserWindow3.getFocusedWindow();
+        if (focused && !focused.isMinimized() && this.visibleChatSessions.get(focused)?.has(options.chatCompletionSession)) {
+          return { supported: true, suppressed: true, clicked: false };
+        }
         if (!Notification.isSupported()) {
           return { supported: false, clicked: false };
         }
@@ -1206,11 +1227,13 @@ Content-Type: ${contentType}\r
         });
         const disposables = new DisposableStore();
         this.activeToasts.set(options.id, disposables);
+        if (isChatReply) { this.chatReplyToastIds.add(options.id); }
         if (options.dedupeKey) {
           this.activeToastDedupeKeys.set(options.dedupeKey, options.id);
         }
         const cts = new CancellationTokenSource();
         disposables.add(toDisposable(() => {
+          this.chatReplyToastIds.delete(options.id);
           this.activeToasts.deleteAndDispose(options.id);
           if (options.dedupeKey && this.activeToastDedupeKeys.get(options.dedupeKey) === options.id) {
             this.activeToastDedupeKeys.delete(options.dedupeKey);
@@ -1252,7 +1275,14 @@ Content-Type: ${contentType}\r
       async clearToast(windowId, toastId) {
         this.activeToasts.deleteAndDispose(toastId);
       }
-      async clearToasts() {
+      async clearToasts(windowId, onWindowFocus = false) {
+        if (onWindowFocus) {
+          // Returning to an unrelated tab/window must not dismiss an unread reply toast.
+          for (const id of [...this.activeToasts.keys()]) {
+            if (!this.chatReplyToastIds.has(id)) { this.activeToasts.deleteAndDispose(id); }
+          }
+          return;
+        }
         this.activeToasts.clearAndDisposeAll();
       }
       //#endregion
