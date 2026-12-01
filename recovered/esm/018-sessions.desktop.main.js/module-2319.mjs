@@ -19,7 +19,7 @@ import { FileAccess } from "./module-0033.mjs";
 import { getActiveWindow, getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { toDisposable } from "./module-0012.mjs";
-import { ocCanPreviewFile, ocPreviewFile, ocInjectHtmlBase } from "./opencode-file-preview.mjs";
+import { ocCanPreviewFile, ocPreviewFile, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./opencode-file-preview.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts
@@ -53,8 +53,9 @@ function presentationIcon(kind) {
 }
 
 var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
-  constructor(toolInvocation, message, subtitle, data, openerService, commandService, fileService, webviewService) {
+  constructor(toolInvocation, message, subtitle, data, previewEvents, openerService, commandService, fileService, webviewService) {
     super(toolInvocation);
+    this._previewEvents = previewEvents;
     this.openerService = openerService;
     this.commandService = commandService;
     this.fileService = fileService;
@@ -351,6 +352,7 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       ".oc-inline-live-btns { display: inline-flex; align-items: center; gap: 2px; flex: none; }",
       ".oc-inline-live-btn { width: 21px; height: 21px; border: none; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }",
       ".oc-inline-live-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.22)); color: var(--vscode-foreground); }",
+      ".oc-inline-live-status { position:absolute; inset:0; z-index:2; align-items:center; justify-content:center; color:var(--vscode-descriptionForeground); background:var(--vscode-editor-background, #141417); font-size:12px; pointer-events:none; }",
       ".oc-inline-live-stage { position: relative; width: 100%; height: 210px; background: var(--vscode-editor-background, #141417); overflow: hidden; }",
       ".oc-inline-live-stage iframe, .oc-inline-live-stage .webview { display: block !important; width: 100% !important; height: 100% !important; border: 0 !important; }"
     ].join("\n");
@@ -455,67 +457,35 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       const btns = append(head, $(".oc-inline-live-btns"));
       const stage = append(liveCard, $(".oc-inline-live-stage"));
 
-      let wv = null;
-      const mountOrReload = () => {
-        this.fileService.readFile(uri).then((raw) => {
-          if (this._store.isDisposed) return;
-          let html = raw.value.toString();
-          const baseHref = asWebviewUri(dirUri).toString(true);
-          const cleanHref = baseHref.endsWith("/") ? baseHref : baseHref + "/";
+      const placeholder = append(stage, $(".oc-inline-live-status"));
+      const preview = this._register(ocCreateInlineHtmlPreview({
+        stage, placeholder,
+        read: async () => {
+          const raw = await this.fileService.readFile(uri);
+          let text = raw.value.toString();
           if (/\.svg$/i.test(uri.path)) {
-            html = `<!doctype html><html><head><meta charset="utf-8"><base href="${cleanHref.replace(/"/g, "&quot;")}"><style>html,body{margin:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#141417}svg{width:100%;height:100%;max-width:100%;max-height:100%}</style></head><body>${html}</body></html>`;
-          } else {
-            html = ocInjectHtmlBase(html, cleanHref);
+            text = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#141417}svg{width:100%;height:100%;max-width:100%;max-height:100%}</style></head><body>${text}</body></html>`;
           }
-          const applyWhenConnected = (attempt) => {
-            if (this._store.isDisposed) return;
-            if (!stage.isConnected) {
-              if (attempt < 50) mainWindow.requestAnimationFrame(() => applyWhenConnected(attempt + 1));
-              return;
-            }
-            const win = (() => { try { return getWindow(stage) || getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
-            if (!wv) {
-              wv = this.webviewService.createWebviewElement({
-                title: baseName,
-                providedViewType: "opencode.inlineHtmlPreview",
-                options: { purpose: "chatOutputItem", enableFindWidget: false, tryRestoreScrollPosition: false, disableServiceWorker: true, retainContextWhenHidden: true },
-                contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dirUri] },
-                extension: void 0
-              });
-              const curWv = wv;
-              this._register(toDisposable(() => { try { curWv.dispose(); } catch {} if (wv === curWv) wv = null; }));
-              wv.mountTo(stage, win);
-              if (curWv.element) {
-                this._register(addDisposableListener(curWv.element, "load", () => {
-                  if (wv !== curWv || this._store.isDisposed) return;
-                  if (curWv.element?.classList.contains("ready")) {
-                    wv = null;
-                    try { curWv.dispose(); } catch {}
-                    mountOrReload();
-                  }
-                }));
-              }
-            } else if (wv.element && !wv.element.isConnected) {
-              const staleWv = wv;
-              wv = null;
-              try { staleWv.dispose(); } catch {}
-              mountOrReload();
-              return;
-            }
-            wv.setHtml(html);
-          };
-          applyWhenConnected(0);
-        }, () => liveCard.remove());
-      };
+          return { html: ocInjectHtmlBase(text, asWebviewUri(dirUri).toString(true)) };
+        },
+        create: () => this.webviewService.createWebviewElement({
+          title: baseName, providedViewType: "opencode.inlineHtmlPreview",
+          options: { purpose: "chatOutputItem", enableFindWidget: false, tryRestoreScrollPosition: false },
+          contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dirUri] }, extension: void 0
+        })
+      }));
+      const mountOrReload = () => { void preview.reload(); };
+      if (this._previewEvents?.onRemount) this._register(this._previewEvents.onRemount(() => preview.remount()));
+      if (this._previewEvents?.onVisibility) this._register(this._previewEvents.onVisibility((visible) => { if (visible) preview.remount(); }));
 
       const addLiveBtn = (codicon, tip, fn) => {
         const b = append(btns, $("button.oc-inline-live-btn"));
         b.type = "button";
         b.title = tip;
         b.classList.add(...ThemeIcon.asClassNameArray(codicon));
-        this._register(addDisposableListener(b, EventType.CLICK, (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); }));
+        this._register(addDisposableListener(b, EventType.CLICK, (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(b); }));
       };
-      addLiveBtn(Codicon.refresh, "刷新预览", () => mountOrReload());
+      addLiveBtn(Codicon.refresh, "刷新预览", (button) => { preview.clickFeedback(button); mountOrReload(); });
       addLiveBtn(Codicon.splitHorizontal, "固定到右侧分栏实时预览画布", () => void this.commandService.executeCommand("opencode.openLivePreviewBeside", uri));
       addLiveBtn(Codicon.screenFull, "全屏预览", () => { if (!ocPreviewFile(uri)) void this.commandService.executeCommand("vscode.open", uri); });
       addLiveBtn(Codicon.goToFile, "在编辑器中打开", () => void this.commandService.executeCommand("vscode.open", uri));
@@ -539,9 +509,9 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
 };
 
 OpenCodeChatToolProgressPart = __decorateClass([
-  __decorateParam(4, IOpenerService),
-  __decorateParam(5, ICommandService),
-  __decorateParam(6, IFileService),
-  __decorateParam(7, IWebviewService)
+  __decorateParam(5, IOpenerService),
+  __decorateParam(6, ICommandService),
+  __decorateParam(7, IFileService),
+  __decorateParam(8, IWebviewService)
 ], OpenCodeChatToolProgressPart);
 export { messageText, formatDuration, presentationIcon, OpenCodeChatToolProgressPart };

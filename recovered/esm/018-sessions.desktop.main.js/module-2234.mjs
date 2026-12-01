@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatChangesSummaryPart.ts
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode, ocInjectHtmlBase } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./opencode-file-preview.mjs"; // hark-file-preview2
 import { FileAccess } from "./module-0033.mjs";
 import { Disposable, DisposableStore, combinedDisposable, toDisposable } from "./module-0012.mjs";
 import { getWindow } from "./module-0075.mjs";
@@ -751,7 +751,7 @@ function installOcRichArtifactStyle(doc) {
     ".oc-art-html-stage { position: relative; width: 100%; height: 320px; background: #141417; overflow: hidden; }",
     ".oc-art-html-card.is-collapsed .oc-art-html-stage { display: none !important; }",
     ".oc-art-html-stage iframe, .oc-art-html-stage .webview { position: relative !important; z-index: 1 !important; display: block !important; width: 100% !important; height: 100% !important; border: 0 !important; }",
-    ".oc-art-html-placeholder { position: absolute; inset: 0; z-index: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; color: var(--vscode-descriptionForeground); pointer-events: none; }",
+    ".oc-art-html-placeholder { position: absolute; inset: 0; z-index: 2; background: var(--vscode-editor-background, #141417); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; color: var(--vscode-descriptionForeground); pointer-events: none; }",
     ".oc-art-html-lazy-btn { pointer-events: auto; padding: 5px 12px; border-radius: 5px; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.32)); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 78%, var(--vscode-foreground, #fff) 6%); color: var(--vscode-foreground); font-size: 12px; cursor: pointer; }",
     ".oc-art-html-lazy-btn:hover { border-color: var(--vscode-focusBorder, #0078d4); }",
     ".oc-turn-files .oc-chat-artifact.oc-vsc-file { position: relative !important; display: inline-flex !important; align-items: center !important; gap: 9px !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; box-sizing: border-box !important; min-width: 240px !important; max-width: 440px !important; flex: 1 1 280px !important; padding: 0 9px 0 11px !important; margin: 0 !important; border-radius: 6px !important; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))) !important; background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 82%, var(--vscode-foreground, #fff) 2.5%) !important; box-shadow: none !important; cursor: pointer !important; outline: none !important; overflow: hidden !important; transition: background 110ms ease, border-color 110ms ease !important; }",
@@ -831,6 +831,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._heightRaf = 0;
     this._lastReportedHeight = -1;
     this._htmlPreviewStore = this._register(new DisposableStore());
+    this._htmlPreviewRemounts = new Set();
     this._htmlCollapsedKeys = /* @__PURE__ */ new Set();
     this._artifactsExpanded = false;
     this._changesExpanded = false;
@@ -1088,6 +1089,9 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     this._renderRelatedFiles();
     this._syncWrapperVisibility();
   }
+  onDidRemount() {
+    this._htmlPreviewRemounts.forEach((remount) => remount());
+  }
   _renderArtifacts() {
     const node = this._artifactsNode;
     this._htmlPreviewStore.clear();
@@ -1334,86 +1338,34 @@ var ChatOcArtifactsContentPart = class extends Disposable {
       const wsRoots = (this.workspaceContextService?.getWorkspace?.()?.folders ?? []).map((f) => f?.uri).filter(Boolean);
       const localRoots = [dirUri, ...wsRoots];
 
-      let wv = null;
-      let loadToken = 0;
       let lazyPending = htmlOrd > 3;
-
+      const preview = cardStore.add(ocCreateInlineHtmlPreview({
+        stage, placeholder,
+        read: async () => {
+          const raw = await this.fileService.readFile(item.uri);
+          const text = raw.value.toString();
+          return { html: ocInjectHtmlBase(text, asWebviewUri(dirUri).toString(true)),
+            lines: text ? text.split(/\r?\n/).length : 0, size: ocFormatArtifactSize(raw.value.byteLength || item.size) };
+        },
+        onRead: ({ lines, size }) => setHtmlSpec(lines ? `${lines} 行` : "", size),
+        onMounted: () => this._notifyHeightChanged(),
+        create: () => this.webviewService.createWebviewElement({
+          title: item.title || item.name, providedViewType: "opencode.artifactHtmlPreview",
+          options: { purpose: "chatOutputItem", enableFindWidget: false, tryRestoreScrollPosition: false },
+          contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: localRoots }, extension: void 0
+        })
+      }));
       const mountOrReloadHtml = () => {
-        if (collapsed || cardStore.isDisposed || this._store.isDisposed) return;
-        lazyPending = false;
-        const myToken = ++loadToken;
-        this.fileService.readFile(item.uri).then((raw) => {
-          if (cardStore.isDisposed || this._store.isDisposed || myToken !== loadToken) return;
-          const rawStr = raw.value.toString();
-          const lineCount = rawStr ? rawStr.split(/\r?\n/).length : 0;
-          const curSz = ocFormatArtifactSize(raw.value.byteLength || item.size);
-          setHtmlSpec(lineCount > 0 ? `${lineCount} 行` : "", curSz);
-          const baseHref = asWebviewUri(dirUri).toString(true);
-          const finalHtml = ocInjectHtmlBase(rawStr, baseHref);
-
-          const finishMount = (attempt) => {
-            if (cardStore.isDisposed || this._store.isDisposed || myToken !== loadToken || collapsed) return;
-            if (!stage.isConnected) {
-              if (attempt < 60) {
-                mainWindow.requestAnimationFrame(() => finishMount(attempt + 1));
-              }
-              return;
-            }
-            const targetWin = (() => { try { return getWindow(stage) || mainWindow; } catch { return mainWindow; } })();
-            if (!wv) {
-              wv = this.webviewService.createWebviewElement({
-                title: item.title || item.name,
-                providedViewType: "opencode.artifactHtmlPreview",
-                options: {
-                  purpose: "chatOutputItem",
-                  enableFindWidget: false,
-                  tryRestoreScrollPosition: false,
-                  disableServiceWorker: true,
-                  retainContextWhenHidden: true
-                },
-                contentOptions: {
-                  allowScripts: true,
-                  allowForms: true,
-                  localResourceRoots: localRoots
-                },
-                extension: void 0
-              });
-              const curWv = wv;
-              cardStore.add(toDisposable(() => {
-                try { curWv.dispose(); } catch {}
-                if (wv === curWv) wv = null;
-              }));
-              wv.mountTo(stage, targetWin);
-              if (curWv.element) {
-                cardStore.add(addDisposableListener(curWv.element, "load", () => {
-                  if (wv !== curWv || cardStore.isDisposed || this._store.isDisposed) return;
-                  if (curWv.element?.classList.contains("ready")) {
-                    wv = null;
-                    try { curWv.dispose(); } catch {}
-                    mountOrReloadHtml();
-                  }
-                }));
-              }
-            } else if (wv.element && !wv.element.isConnected) {
-              const staleWv = wv;
-              wv = null;
-              try { staleWv.dispose(); } catch {}
-              mountOrReloadHtml();
-              return;
-            }
-            placeholder.style.display = "none";
-            wv.setHtml(finalHtml);
-            this._notifyHeightChanged();
-          };
-          finishMount(0);
-        }, () => {
-          if (cardStore.isDisposed || this._store.isDisposed) return;
-          placeholder.style.display = "";
-          placeholder.textContent = "预览读取失败，点击右上角可在编辑器打开";
-        });
+        if (collapsed || cardStore.isDisposed) return;
+        lazyPending = false; void preview.reload();
       };
-
-      mkHtmlAct(Codicon.refresh, "刷新预览", () => mountOrReloadHtml());
+      const remount = () => { if (!collapsed && !lazyPending) preview.remount(); };
+      this._htmlPreviewRemounts.add(remount);
+      cardStore.add(toDisposable(() => this._htmlPreviewRemounts.delete(remount)));
+      mkHtmlAct(Codicon.refresh, "刷新预览", (button) => {
+        preview.clickFeedback(button);
+        if (collapsed) collapseBtn.click(); else mountOrReloadHtml();
+      });
       const collapseBtn = mkHtmlAct(collapsed ? Codicon.chevronDown : Codicon.chevronUp, collapsed ? "展开预览" : "收起预览", (btn) => {
         collapsed = !collapsed;
         if (collapsed) this._htmlCollapsedKeys.add(uriKey);
@@ -1423,7 +1375,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         btn.classList.add(...ThemeIcon.asClassNameArray(collapsed ? Codicon.chevronDown : Codicon.chevronUp));
         btn.dataset.ocTip = collapsed ? "展开预览" : "收起预览";
         btn.setAttribute("aria-label", btn.dataset.ocTip);
-        if (!collapsed && !wv) mountOrReloadHtml();
+        if (collapsed) preview.suspend(); else mountOrReloadHtml();
         this._notifyHeightChanged();
       });
       collapseBtn.dataset.ocTip = collapsed ? "展开预览" : "收起预览";
@@ -1447,16 +1399,11 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         ev.preventDefault(); ev.stopPropagation(); openInEditorOrOs();
       }));
       cardStore.add(addDisposableListener(head, "keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") { EventHelper.stop(e, true); openPreviewWithPlaylist(); }
+        if (e.target === head && (e.key === "Enter" || e.key === " ")) { EventHelper.stop(e, true); openPreviewWithPlaylist(); }
       }));
 
       if (typeof this._context?.onDidChangeVisibility === "function") {
-        cardStore.add(this._context.onDidChangeVisibility((visible) => {
-          if (!visible || collapsed || !wv?.element || !stage.isConnected) return;
-          if (!wv.element.contentWindow) {
-            try { wv.reinitializeAfterDismount(); } catch {}
-          }
-        }));
+        cardStore.add(this._context.onDidChangeVisibility((visible) => { if (visible) remount(); }));
       }
 
       if (typeof this.fileService.onDidFilesChange === "function") {

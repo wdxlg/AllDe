@@ -479,11 +479,21 @@ function ocFpEsc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+// A synthetic directory base can turn <use href="#wheel"> into an external SVG request.
+// Only omit it for static, in-document drawings; scripted pages and sibling assets keep their base.
+function ocStaticSvgUsesOnlyFragments(html) {
+  if (!/<svg\b/i.test(html) || /<(?:script|link|iframe|object|embed|img|image|audio|video|source|form|a|foreignObject)\b|\s(?:on[\w:-]+|src|srcset|poster|data|action|xml:base)\s*=|@import\b|image-set\s*\(|http-equiv\s*=|attributeName\s*=\s*["'](?:href|xlink:href|src)["']/i.test(html)) return false;
+  for (const ref of html.matchAll(/(?:\bhref\s*=\s*|\burl\(\s*)(?:"([^"]*)"|'([^']*)'|([^\s)>]+))/gi)) {
+    if (!(ref[1] ?? ref[2] ?? ref[3]).trim().startsWith("#")) return false;
+  }
+  return true;
+}
+
 function ocInjectHtmlBase(rawHtml, baseHref, extraHeadHtml = "") {
   const html = String(rawHtml ?? "");
   const cleanHref = baseHref ? (baseHref.endsWith("/") ? baseHref : baseHref + "/") : "";
   const hasBase = /<base\b[^>]*href\s*=/i.test(html);
-  const inject = (cleanHref && !hasBase ? `<base href="${ocFpEsc(cleanHref)}">` : "") + (extraHeadHtml || "");
+  const inject = (cleanHref && !hasBase && !ocStaticSvgUsesOnlyFragments(html) ? `<base href="${ocFpEsc(cleanHref)}">` : "") + (extraHeadHtml || "");
   if (!inject) return html;
   if (/<head\b[^>]*>/i.test(html)) {
     return html.replace(/<head\b[^>]*>/i, (m) => m + inject);
@@ -497,6 +507,92 @@ function ocInjectHtmlBase(rawHtml, baseHref, extraHeadHtml = "") {
   return `<!doctype html><html><head><meta charset="utf-8">${inject}</head><body>${html}</body></html>`;
 }
 
+
+// Both chat card types use the native WebviewElement, not a same-origin iframe.
+// Outer iframe 'load' is a normal part of boot, not a signal that the port died.
+export function ocCreateInlineHtmlPreview({ stage, placeholder, read, create, onRead, onMounted }) {
+  let generation = 0, disposed = false, started = false, remountQueued = false;
+  let view, attachObserver, readyObserver, fatalListener, bootTimer, spin;
+  const doc = stage.ownerDocument;
+  placeholder.setAttribute("role", "status");
+  const message = (text, busy) => {
+    placeholder.textContent = text;
+    placeholder.style.display = text ? "flex" : "none";
+    stage.setAttribute("aria-busy", String(busy));
+  };
+  const endAttach = () => { attachObserver?.disconnect(); attachObserver = undefined; };
+  const endReady = () => { clearTimeout(bootTimer); readyObserver?.disconnect(); readyObserver = undefined; };
+  const dropView = () => {
+    endReady(); fatalListener?.dispose(); fatalListener = undefined;
+    const old = view; view = undefined; old?.dispose();
+  };
+  const suspend = () => { ++generation; started = false; endAttach(); dropView(); };
+  const reload = async () => {
+    if (disposed) return;
+    started = true;
+    const id = ++generation;
+    const current = () => !disposed && id === generation;
+    endAttach();
+    message("正在加载预览…", true);
+    try {
+      const data = await read();
+      if (!current()) return;
+      onRead?.(data);
+      const mount = () => {
+        if (!current() || !stage.isConnected) return;
+        endAttach();
+        try {
+          // A remounted chat row can still have a contentWindow but a dead port.
+          // A user refresh / real remount always gets a fresh transport, even for unchanged HTML.
+          dropView();
+          const win = stage.ownerDocument.defaultView;
+          const next = view = create();
+          fatalListener = next.onFatalError?.(() => {
+            if (!current() || view !== next) return;
+            endReady(); message("预览加载失败，请点击刷新重试。", false);
+          });
+          const ready = () => {
+            if (!current() || view !== next || !next.element?.classList.contains("ready")) return;
+            endReady(); message("", false);
+          };
+          readyObserver = new win.MutationObserver(ready);
+          readyObserver.observe(next.element, { attributes: true, attributeFilter: ["class"] });
+          bootTimer = setTimeout(() => {
+            if (current() && view === next) message("预览尚未就绪，点击刷新可重试。", false);
+          }, 15000);
+          next.mountTo(stage, win);
+          next.setHtml(data.html);
+          ready(); onMounted?.();
+        } catch {
+          if (current()) { dropView(); message("预览无法启动，请点击刷新重试。", false); }
+        }
+      };
+      if (stage.isConnected) mount();
+      else {
+        // Virtual rows may stay detached for minutes. Observe only until connection or disposal.
+        attachObserver = new doc.defaultView.MutationObserver(mount);
+        attachObserver.observe(doc.documentElement, { childList: true, subtree: true });
+      }
+    } catch {
+      if (current()) { dropView(); message("预览文件读取失败，请刷新或在编辑器中打开。", false); }
+    }
+  };
+  return {
+    reload, suspend,
+    remount() {
+      if (!started || disposed || remountQueued) return;
+      remountQueued = true;
+      queueMicrotask(() => { remountQueued = false; if (started && !disposed) void reload(); });
+    },
+    clickFeedback(button) {
+      spin?.cancel();
+      if (button?.animate && !doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        spin = button.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], { duration: 480, easing: "ease-out" });
+      }
+    },
+    dispose() { disposed = true; spin?.cancel(); suspend(); }
+  };
+}
 
 function ocFpParseCsv(text, sep, maxRows = 400) {
   const rows = [];
