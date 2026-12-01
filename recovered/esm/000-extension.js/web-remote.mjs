@@ -983,8 +983,8 @@ function ocCreateWebRemoteCore(deps) {
     const res = record?.sessionResource;
     if (!snap || typeof res !== "string") return void 0;
     const cands = (snap.chats || []).filter((c) => c && !c.deleted && c.key !== key && c.sessionResource === res);
-    cands.sort((a, b) => ((b.workspace?.id === snap.workspaceId) - (a.workspace?.id === snap.workspaceId)) || ((b.lastMessageAt || 0) - (a.lastMessageAt || 0)));
-    return cands[0]?.key;
+    const own = cands.filter((c) => c.workspace?.id === snap.workspaceId);
+    return own.length === 1 ? own[0].key : cands.length === 1 ? cands[0].key : undefined;
   }
   // New/continued sessions are mapped from the exact resource returned by send, never from titles or clocks.
   const listCacheBust = () => { try { deps.chat.bust?.(); } catch {} };
@@ -1000,6 +1000,16 @@ function ocCreateWebRemoteCore(deps) {
     return { key, title: local.customTitle || d.title, revision: local.mtime || 0, updatedAt: local.mtime || 0, active: false, deleted: false, sessionResource: d.resource, workspace: { id: "~desk-local", name: d.workspace || "" }, lastMessageAt: d.lastMessageAt, data: local.data, readOnly: true, _own: own };
   }
   // webui-live-fix r6：电脑上聊天输入框的「思考强度」、对话的检查点（还原 / 恢复）、多模型分支（027 opencode.chat.webChatControl）
+  async function sessionTarget(key, writable = true) {
+    if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key)) throw new OcWrHttpError(400, "请指定目标对话。");
+    const [record, snap] = await Promise.all([deps.chat.read(key), deps.chat.list()]);
+    if (!record || record.deleted || record.key !== key || typeof record.sessionResource !== "string" || !record.sessionResource) throw new OcWrHttpError(409, "目标对话未同步或已改变。");
+    const listed = (snap?.chats || []).find((c) => c.key === key);
+    if (listed?.deleted || (listed?.sessionResource && listed.sessionResource !== record.sessionResource)) throw new OcWrHttpError(409, "对话标识已改变，请刷新。");
+    const view = normChat(record, snap?.workspaceId);
+    if (writable && (record.readOnly || !snap?.workspaceId || !view.own)) throw new OcWrHttpError(409, "这个对话为只读。");
+    return { resource: record.sessionResource, record, listed, view };
+  }
   let ctlCache = { at: 0, p: null };
   const ctlBust = () => { ctlCache = { at: 0, p: null }; };
   // webui-full r2：电脑上的对话列表要等 state.vscdb 落盘（约 60 秒）才反映归档 / 置顶 / 重命名 / 删除；
@@ -1021,11 +1031,11 @@ function ocCreateWebRemoteCore(deps) {
       if (o.title !== void 0 && ek) entries[ek] = { ...entries[ek], title: o.title };
     }
   }
-  const ctlState = () => {
+  const ctlState = (resource) => {
     const t = now();
-    if (ctlCache.p && t - ctlCache.at < 1200) return ctlCache.p;
-    const p = deps.chat.control({ action: "state" });
-    ctlCache = { at: t, p };
+    if (ctlCache.p && ctlCache.resource === resource && t - ctlCache.at < 1200) return ctlCache.p;
+    const p = deps.chat.control({ action: "state", sessionResource: resource });
+    ctlCache = { at: t, p, resource };
     p.catch(() => { if (ctlCache.p === p) ctlBust(); });
     return p;
   };
@@ -1042,11 +1052,11 @@ function ocCreateWebRemoteCore(deps) {
   };
   async function controlView(key) {
     if (!deps.chat?.control) return { supported: false };
-    let st;
-    try { st = await ctlState(); } catch (e) { return { supported: false, reason: ctlError(e).message }; }
-    if (!st || !st.supported) return { supported: false };
-    let resource = "";
-    if (key) { const rec = await readChatRecord(key).catch(() => void 0); resource = String(rec?.sessionResource || deskSessions.get(key)?.resource || ""); }
+    if (!key) return { supported: false };
+    let st, resource;
+    try { ({ resource } = await sessionTarget(key)); st = await ctlState(resource); }
+    catch (e) { return { supported: false, reason: ctlError(e).message }; }
+    if (!st?.supported) return { supported: false };
     const s = resource ? (Array.isArray(st.sessions) ? st.sessions : []).find((x) => x && x.sessionResource === resource) : void 0;
     const br = st.branch && typeof st.branch === "object" ? st.branch : null;
     const focused = !!(br && resource && br.sessionResource === resource);
@@ -1075,16 +1085,19 @@ function ocCreateWebRemoteCore(deps) {
   const resourceKeys = new Map();
   const normText = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 2e3);
   function noteWebSend(text, key) {
+    if (!key) return;
     webSends.push({ text: normText(text), at: now(), key });
     while (webSends.length > 50) webSends.shift();
   }
-  function originOf(item) {
-    if (item.requestId && webRequestIds.has(item.requestId)) return "web";
+  function originOf(item, key) {
+    if (!key || !item.sessionResource) return "pc";
+    const id = JSON.stringify([item.sessionResource, item.requestId]);
+    if (item.requestId && webRequestIds.has(id)) return "web";
     const text = normText(item.requestText);
     const at = typeof item.requestTime === "number" ? item.requestTime : 0;
-    if (text && webSends.some((s) => s.text === text && (!at || at >= s.at - 15e3 && at <= s.at + 15 * 60 * 1e3))) {
+    if (text && webSends.some((s) => s.key === key && s.text === text && (!at || at >= s.at - 15e3 && at <= s.at + 15 * 60 * 1e3))) {
       if (item.requestId) {
-        webRequestIds.add(item.requestId);
+        webRequestIds.add(id);
         if (webRequestIds.size > 500) webRequestIds.delete(webRequestIds.values().next().value);
       }
       return "web";
@@ -1108,12 +1121,13 @@ function ocCreateWebRemoteCore(deps) {
     try { raw = await deps.approvals.list(); } catch (e) {
       return { supported: false, items: [], error: e instanceof Error ? e.message : String(e) };
     }
+    const selectedResource = key ? (await sessionTarget(key, false).catch(() => null))?.resource : "";
     const items = [];
     for (const it of Array.isArray(raw?.items) ? raw.items : []) {
       if (!it || typeof it.sessionResource !== "string" || typeof it.id !== "string") continue;
-      const k = await keyOfResource(it.sessionResource);
+      const k = key && it.sessionResource === selectedResource ? key : key ? "" : await keyOfResource(it.sessionResource);
       if (key && k !== key) continue;
-      const origin = originOf(it);
+      const origin = originOf(it, k);
       items.push({
         id: it.id,
         key: k,
@@ -1422,8 +1436,8 @@ function ocCreateWebRemoteCore(deps) {
       const body = await readBody(request, 1024 * 1024);
       const text = String(body.text || "").trim();
       if (!text) throw new OcWrHttpError(400, "消息为空。");
-      noteWebSend(text);
       const result = await deps.chat.create(text, cleanModel(body.model));
+      noteWebSend(text, result?.key);
       return sendJson(response, 200, { ok: true, key: result?.key });
     }
     if (rest === "/control" && method === "GET") {
@@ -1437,8 +1451,9 @@ function ocCreateWebRemoteCore(deps) {
       const body = await readBody(request, 4096);
       const value = body.value;
       if (!(typeof value === "string" || typeof value === "number" || typeof value === "boolean")) throw new OcWrHttpError(400, "缺少思考强度。");
+      const { resource } = await sessionTarget(body.key);
       let effort;
-      try { effort = await deps.chat.control({ action: "effort", model: typeof body.model === "string" ? body.model.slice(0, 300) : "", value }); } catch (e) { throw ctlError(e); }
+      try { effort = await deps.chat.control({ action: "effort", sessionResource: resource, model: typeof body.model === "string" ? body.model.slice(0, 300) : "", value }); } catch (e) { throw ctlError(e); }
       ctlBust();
       log(`thinking effort -> ${String(value).slice(0, 40)}`);
       return sendJson(response, 200, { ok: true, effort: ctlEffort(effort) });
@@ -1462,29 +1477,17 @@ function ocCreateWebRemoteCore(deps) {
       const text = String(body.text || "").trim();
       if (!text) throw new OcWrHttpError(400, "消息为空。");
       if (text.length > 2e5) throw new OcWrHttpError(413, "消息太长。");
-      const [record, snap] = await Promise.all([deps.chat.read(key), deps.chat.list()]);
-      if (!record || record.deleted) {
-        if (deskSessions.has(key)) throw new OcWrHttpError(409, "这个对话还没有同步到共享记录，网页端只能查看。请在电脑上打开它后再从网页端继续。");
-        throw new OcWrHttpError(404, "对话不存在。");
-      }
-      const view = ocWrNormalizeChat(record, snap?.workspaceId);
-      // 电脑上聊天列表里的对话（统一对话库，任何窗口都能打开）可以继续；其它的仍只读
-      const inDesk = [...deskSessions.values()].some((d) => d.resource === record.sessionResource);
-      if (!view.own && !inDesk) throw new OcWrHttpError(409, "这个对话属于其它工作区，网页端只能查看。请在对应窗口里继续。");
-      const listed = (snap?.chats || []).find((c) => c.key === key);
+      const { record, resource, view, listed } = await sessionTarget(key);
       if (view.active || listed?.status === "running") throw new OcWrHttpError(409, "这个对话还在生成，等它结束后再发。");
-      noteWebSend(text, key);
-      const sent = await deps.chat.send(key, text, cleanModel(body.model));
+      const sent = await deps.chat.send(key, text, cleanModel(body.model), resource);
       const actual = /^[a-f0-9]{64}$/.test(sent?.key || "") ? sent.key : sent?.sessionResource === record.sessionResource ? key : null;
+      noteWebSend(text, actual);
       if (actual && actual !== key) log(`chat continued as ${actual.slice(0, 8)} (was ${key.slice(0, 8)})`);
       return sendJson(response, 200, { ok: true, key: actual });
     }
     if (action === "stop" && method === "POST") {
       checkCsrf(request);
-      const [record, snap] = await Promise.all([deps.chat.read(key), deps.chat.list()]);
-      const resource = typeof record?.sessionResource === "string" ? record.sessionResource : "";
-      if (!resource || record.deleted || (record.key && record.key !== key)) throw new OcWrHttpError(409, "目标会话尚未同步或已关闭；没有停止任何对话。");
-      if (record.readOnly || !normChat(record, snap?.workspaceId).own) throw new OcWrHttpError(409, "这个对话为只读，不能从这里停止。");
+      const { resource } = await sessionTarget(key);
       try { await deps.chat.stop(key, resource); } catch (e) { throw ctlError(e); }
       return sendJson(response, 200, { ok: true });
     }
@@ -1495,12 +1498,8 @@ function ocCreateWebRemoteCore(deps) {
       const body = await readBody(request, 8192);
       const op = String(body.op || "");
       if (!/^(rename|delete|archive|unarchive|pin|unpin|read|unread)$/.test(op)) throw new OcWrHttpError(400, "不支持的操作。");
-      const [record, snap] = await Promise.all([deps.chat.read(key), deps.chat.list().catch(() => void 0)]);
-      if (!record || record.deleted) throw new OcWrHttpError(404, "对话不存在。");
-      const listed = (snap?.chats || []).find((c) => c.key === key);
-      if (op === "delete" && (listed?.status === "running" || ocWrNormalizeChat(record, snap?.workspaceId).active)) throw new OcWrHttpError(409, "这个对话还在生成，等它结束后再删除。");
-      const resource = String(record.sessionResource || "");
-      if (!resource) throw new OcWrHttpError(409, "这个对话还没在电脑上建立。");
+      const { resource, listed, view } = await sessionTarget(key);
+      if (op === "delete" && (view.active || listed?.status === "running")) throw new OcWrHttpError(409, "这个对话还在生成，等它结束后再删除。");
       let r; try { r = await deps.chat.sessionOp({ sessionResource: resource, op, title: String(body.title || "").slice(0, 200) }); } catch (e) { throw ctlError(e); }
       const o = { ...(sessionOverrides.get(resource) || {}), at: now() };
       if (op === "archive" || op === "unarchive") { o.archived = op === "archive"; if (o.archived) o.pinned = false; }
@@ -1515,10 +1514,7 @@ function ocCreateWebRemoteCore(deps) {
     // webui-full r1：对话工作区（和电脑上标题行的工作区选择同一份存储）
     if (action === "workspace") {
       if (!deps.chat.workspace) throw new OcWrHttpError(503, "电脑上的命令接口不可用。");
-      const record = await deps.chat.read(key);
-      if (!record || record.deleted) throw new OcWrHttpError(404, "对话不存在。");
-      const resource = String(record.sessionResource || "");
-      if (!resource) throw new OcWrHttpError(409, "这个对话还没在电脑上建立。");
+      const { resource } = await sessionTarget(key, method === "POST");
       let args = { action: "list", sessionResource: resource };
       if (method === "POST") {
         checkCsrf(request);
@@ -1541,22 +1537,19 @@ function ocCreateWebRemoteCore(deps) {
       checkCsrf(request);
       if (!deps.chat.control) throw new OcWrHttpError(503, "电脑上的命令接口不可用。");
       const body = await readBody(request, 4096);
-      const [record, snap] = await Promise.all([deps.chat.read(key), deps.chat.list()]);
-      if (!record || record.deleted) throw new OcWrHttpError(404, "对话不存在。");
-      const view = ocWrNormalizeChat(record, snap?.workspaceId);
-      const inDesk = [...deskSessions.values()].some((d) => d.resource === record.sessionResource);
-      if (!view.own && !inDesk) throw new OcWrHttpError(409, "这个对话属于其它工作区，网页端只能查看。");
-      const listed = (snap?.chats || []).find((c) => c.key === key);
+      const { resource, view, listed } = await sessionTarget(key);
       if (view.active || listed?.status === "running") throw new OcWrHttpError(409, "这个对话还在生成，等它结束后再操作。");
       let result;
       if (action === "checkpoint") {
         const op = body.action === "redo" ? "redo" : "restore";
         const requestId = String(body.requestId || "");
         if (op === "restore" && !view.turns.some((t) => t.id === requestId)) throw new OcWrHttpError(404, "找不到这条请求。");
-        try { result = await deps.chat.checkpoint(key, String(record.sessionResource || ""), op, requestId); } catch (e) { throw ctlError(e); }
+        try { result = await deps.chat.checkpoint(key, resource, op, requestId); } catch (e) { throw ctlError(e); }
         log(`checkpoint ${op} ${requestId.slice(0, 16)} (${key.slice(0, 8)})`);
       } else {
-        try { result = await deps.chat.branch(key, String(record.sessionResource || "")); } catch (e) { throw ctlError(e); }
+        const requestId = String(body.requestId || "");
+        if (!requestId || view.turns.at(-1)?.id !== requestId) throw new OcWrHttpError(409, "目标回合已改变。");
+        try { result = await deps.chat.branch(key, resource, requestId); } catch (e) { throw ctlError(e); }
         log(`multi-model branch (${key.slice(0, 8)})`);
       }
       ctlBust();
@@ -1578,7 +1571,9 @@ function ocCreateWebRemoteCore(deps) {
       const body = await readBody(request, 64 * 1024);
       if (typeof body.id !== "string" || typeof body.sessionResource !== "string") throw new OcWrHttpError(400, "缺少确认标识。");
       if (body.decision !== "allow" && body.decision !== "deny" && body.decision !== "option" && body.decision !== "answer") throw new OcWrHttpError(400, "decision 无效。");
-      const view = await approvalsView();
+      const { resource } = await sessionTarget(body.key);
+      if (resource !== body.sessionResource) throw new OcWrHttpError(409, "确认卡片不属于当前会话。");
+      const view = await approvalsView(body.key);
       if (!view.supported) throw new OcWrHttpError(503, "电脑上的 OpenCode 版本不支持网页审批。");
       const item = view.items.find((i) => i.id === body.id && i.sessionResource === body.sessionResource);
       if (!item) throw new OcWrHttpError(404, "这个确认已经处理过了。", { gone: true });
@@ -2425,7 +2420,7 @@ function ocCreateWebRemoteCore(deps) {
         return sendJson(response, 200, st);
       }
       if (op === "prompts") return sendJson(response, 200, await wrap(() => ide.prompts(Number(q.get("since")) || 0, Number(q.get("notes")) || 0, Math.max(0, Math.min(25e3, Number(q.get("wait")) || 0)))));
-      if (op === "chatmenu") { if (!deps.chat || !deps.chat.menu) throw new OcWrHttpError(503, "电脑上的命令接口不可用。"); return sendJson(response, 200, await wrap(() => deps.chat.menu({ which: "permission" }))); }
+      if (op === "chatmenu") { if (!deps.chat || !deps.chat.menu) throw new OcWrHttpError(503, "电脑上的命令接口不可用。"); const { resource } = await sessionTarget(q.get("key")); return sendJson(response, 200, await wrap(() => deps.chat.menu({ which: "permission", sessionResource: resource }))); }
       if (op === "commands") return sendJson(response, 200, await wrap(() => ide.commands()));
       if (op === "debug/variables") return sendJson(response, 200, await wrap(() => ide.debugVariables(String(q.get("session") || ""), Number(q.get("ref")) || 0)));
       throw new OcWrHttpError(404, "未知接口。");
@@ -2433,7 +2428,7 @@ function ocCreateWebRemoteCore(deps) {
     if (method !== "POST") throw new OcWrHttpError(405, "不支持的方法。");
     checkCsrf(request);
     const body = await readBody(request, 256 * 1024);
-    if (op === "chatmenu") { if (!deps.chat || !deps.chat.menu) throw new OcWrHttpError(503, "电脑上的命令接口不可用。"); const r = await wrap(() => deps.chat.menu({ which: "permission", action: "run", id: String(body.id || "").slice(0, 300) })); ctlBust(); return sendJson(response, 200, r); }
+    if (op === "chatmenu") { if (!deps.chat || !deps.chat.menu) throw new OcWrHttpError(503, "电脑上的命令接口不可用。"); const { resource } = await sessionTarget(body.key); const r = await wrap(() => deps.chat.menu({ which: "permission", sessionResource: resource, action: "run", id: String(body.id || "").slice(0, 300) })); ctlBust(); return sendJson(response, 200, r); }
     if (op === "prompts/answer") return sendJson(response, 200, await wrap(() => ide.answerPrompt(String(body.id || ""), { cancel: body.cancel === true, picks: Array.isArray(body.picks) ? body.picks.slice(0, 500) : void 0, value: typeof body.value === "string" ? body.value.slice(0, 1e5) : void 0, button: body.button, typing: body.typing === true })));
     if (op === "command") { const id = String(body.id || ""); if (!/^[A-Za-z0-9_.\-:]{1,200}$/.test(id)) throw new OcWrHttpError(400, "命令名不对。"); return sendJson(response, 200, await wrap(() => ide.runCommand(id, OC_WR_DESK_COMMANDS.has(id)))); }
     if (op === "settings/set") {
@@ -3368,8 +3363,8 @@ function ocRegisterWebRemote(context, bridge, output2) {
       }
       return null;
     },
-    send: (key, text, model) => serial(async () => {
-      const sent = await exec("opencode.chat.floatBall", { action: "send", key, text, model: model || null });
+    send: (key, text, model, sessionResource) => serial(async () => {
+      const sent = await exec("opencode.chat.floatBall", { action: "send", key, sessionResource, text, model: model || null });
       const resource = String(sent?.sessionResource || "");
       return { sessionResource: resource, key: await chat.keyForSentResource(resource) };
     }),
@@ -3393,9 +3388,9 @@ function ocRegisterWebRemote(context, bridge, output2) {
       if (!resource) throw new Error("目标会话尚未同步，未修改检查点。");
       return exec("opencode.chat.webChatControl", { action: op, sessionResource: resource, requestId });
     }),
-    branch: (key, resource) => serial(async () => {
+    branch: (key, resource, requestId) => serial(async () => {
       if (!resource) throw new Error("目标会话尚未同步，未创建分支。");
-      return exec("opencode.chat.webChatControl", { action: "branch", sessionResource: resource });
+      return exec("opencode.chat.webChatControl", { action: "branch", sessionResource: resource, requestId });
     }),
     desk: async () => readDeskSessions(),
     readLocal: async (sessionId) => {

@@ -171,11 +171,21 @@ function ocRegisterFloatBall(context, output2) {
   const serial = (fn) => { const run = queue.then(fn, fn); queue = run.catch(() => void 0); return run; };
   const isKey = (k) => typeof k === "string" && /^[a-f0-9]{64}$/.test(k);
   let stateCache = { at: 0, p: null };
-  const fbState = (model) => {
+  async function fbResource(key, writable = false) {
+    if (!isKey(key)) throw new OcFbHttpError(400, "请指定目标对话。");
+    const record = await exec("opencode.workspaceHub.readChat", key);
+    if (record?.key !== key || record.deleted || typeof record.sessionResource !== "string" || !record.sessionResource) throw new OcFbHttpError(409, "目标对话未同步或已改变。");
+    if (writable) {
+      const snap = await snapshot();
+      if (record.readOnly || !snap?.workspaceId || record.workspace?.id !== snap.workspaceId) throw new OcFbHttpError(409, "这个对话为只读。");
+    }
+    return record.sessionResource;
+  }
+  const fbState = (model, resource) => {
     const t = Date.now(); const m = typeof model === "string" ? model.slice(0, 400) : "";
-    if (stateCache.p && stateCache.m === m && t - stateCache.at < 1000) return stateCache.p;
-    const p = exec("opencode.chat.floatBall", { action: "state", ...(m ? { model: m } : {}) }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
-    stateCache = { at: t, p, m };
+    if (stateCache.p && stateCache.m === m && stateCache.resource === resource && t - stateCache.at < 1000) return stateCache.p;
+    const p = exec("opencode.chat.floatBall", { action: "state", sessionResource: resource, ...(m ? { model: m } : {}) }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    stateCache = { at: t, p, m, resource };
     return p;
   };
 
@@ -205,16 +215,18 @@ function ocRegisterFloatBall(context, output2) {
     const p = url.pathname;
     if (p === "/fb/api/state" && method === "GET") {
       const s = settings();
-      const st = await fbState(url.searchParams.get("model") || "");
+      const key = url.searchParams.get("key") || "";
+      const resource = key ? await fbResource(key) : "";
+      const st = await fbState(url.searchParams.get("model") || "", resource);
       let workspace = null;
       if (s.show.workspace) {
-        const key = url.searchParams.get("key") || "";
-        let resource = "";
-        if (isKey(key)) { try { resource = String((await exec("opencode.workspaceHub.readChat", key))?.sessionResource || ""); } catch {} }
-        try { workspace = await exec("opencode.chat.webWorkspace", { action: "list", ...(resource ? { sessionResource: resource } : {}) }); } catch {}
+        try { workspace = await exec("opencode.chat.webWorkspace", { action: "list", sessionResource: resource }); } catch {}
       }
       let permission = "ask";
       try { permission = String(vscode.workspace.getConfiguration("opencode.chat").get("permissionMode", "ask") || "ask"); } catch {}
+      if (resource) {
+        try { const cfg = await exec("opencode.chat.sessionConfig", { op: "get", sessionResource: resource }); permission = String(cfg?.perm?.mode || permission); } catch {}
+      }
       let models = Array.isArray(st?.models) ? st.models : null;
       if (!models) {
         try {
@@ -296,7 +308,9 @@ function ocRegisterFloatBall(context, output2) {
     }
     // fix37：思考强度 / 额外配置下拉的数据（与聊天输入栏的模型配置下拉同源，档位来自模型自己声明的配置）
     if (p === "/fb/api/model-config" && method === "GET") {
-      const r = await exec("opencode.chat.floatBall", { action: "modelConfig", model: String(url.searchParams.get("model") || "").slice(0, 400) });
+      const key = url.searchParams.get("key") || "";
+      const resource = key ? await fbResource(key, true) : "";
+      const r = await exec("opencode.chat.floatBall", { action: "modelConfig", sessionResource: resource, model: String(url.searchParams.get("model") || "").slice(0, 400) });
       return sendJson(res, 200, r || { sections: [] });
     }
     if (p === "/fb/api/ctx" && method === "GET") {
@@ -391,7 +405,9 @@ function ocRegisterFloatBall(context, output2) {
       const text = String(body.text || "").trim();
       if (!text) throw new OcFbHttpError(400, "消息为空。");
       if (text.length > 2e5) throw new OcFbHttpError(413, "消息太长。");
-      const key = isKey(body.key) ? body.key : "";
+      if (body.key && !isKey(body.key)) throw new OcFbHttpError(400, "对话标识无效。");
+      const key = body.key || "";
+      const sessionResource = key ? await fbResource(key, true) : "";
       const images = [], files = [];
       for (const att of Array.isArray(body.attachments) ? body.attachments.slice(0, 24) : []) {
         const f = String(att?.path || "");
@@ -429,8 +445,8 @@ function ocRegisterFloatBall(context, output2) {
         contexts.push(o);
       }
       const model = body.model && typeof body.model === "object" ? { vendor: String(body.model.vendor || "").slice(0, 200), id: String(body.model.id || "").slice(0, 300) } : null;
-      const t0 = Date.now();
-      const r = await serial(() => exec("opencode.chat.floatBall", { action: "send", key, text, model, mode: typeof body.mode === "string" ? body.mode.slice(0, 100) : "", images, files, contexts, workspace }));
+      const draftConfig = !key && body.draftConfig && typeof body.draftConfig === "object" ? body.draftConfig : undefined;
+      const r = await serial(() => exec("opencode.chat.floatBall", { action: "send", key, sessionResource, text, model, draftConfig, mode: typeof body.mode === "string" ? body.mode.slice(0, 100) : "", images, files, contexts, workspace }));
       bust();
       let actual = "";
       const resource = String(r?.sessionResource || "");
@@ -463,6 +479,8 @@ function ocRegisterFloatBall(context, output2) {
     }
     if (p === "/fb/api/approve") {
       if (typeof body.sessionResource !== "string" || typeof body.id !== "string") throw new OcFbHttpError(400, "缺少审批信息。");
+      const resource = await fbResource(body.key, true);
+      if (resource !== body.sessionResource) throw new OcFbHttpError(409, "确认卡片不属于当前会话。");
       const ok = await exec("opencode.chat.resolveConfirmation", { sessionResource: body.sessionResource, id: body.id, allow: body.allow === true, ...(typeof body.option === "string" ? { option: body.option } : {}) });
       return sendJson(res, 200, { ok: ok === true });
     }
@@ -471,24 +489,23 @@ function ocRegisterFloatBall(context, output2) {
       if (what === "permission") {
         const v = String(body.value || "");
         if (!["ask", "auto", "fullAuto", "readonly"].includes(v)) throw new OcFbHttpError(400, "无效的权限模式。");
-        await vscode.workspace.getConfiguration("opencode.chat").update("permissionMode", v, vscode.ConfigurationTarget.Global);
+        const resource = await fbResource(body.chatKey || body.key, true);
+        await exec("opencode.chat.sessionConfig", { op: "set", sessionResource: resource, patch: { perm: { mode: v } } });
         return sendJson(res, 200, { ok: true });
       }
       if (what === "effort") {
-        const r = await exec("opencode.chat.floatBall", { action: "effort", model: typeof body.model === "string" ? body.model : "", value: body.value });
+        const r = await exec("opencode.chat.floatBall", { action: "effort", sessionResource: await fbResource(body.chatKey, true), model: typeof body.model === "string" ? body.model : "", value: body.value });
         stateCache = { at: 0, p: null };
         return sendJson(res, 200, { ok: true, effort: r || null });
       }
       if (what === "modelConfig") {
-        const r = await exec("opencode.chat.floatBall", { action: "modelConfig", model: typeof body.model === "string" ? body.model.slice(0, 400) : "", set: { key: String(body.key || "").slice(0, 200), value: body.value } });
+        const r = await exec("opencode.chat.floatBall", { action: "modelConfig", sessionResource: await fbResource(body.chatKey, true), model: typeof body.model === "string" ? body.model.slice(0, 400) : "", set: { key: String(body.key || "").slice(0, 200), value: body.value } });
         stateCache = { at: 0, p: null };
         return sendJson(res, 200, { ok: true, config: r || null });
       }
       if (what === "workspace") {
         if (!isKey(body.key)) throw new OcFbHttpError(400, "新对话的工作区在发送时设置。");
-        const rec = await exec("opencode.workspaceHub.readChat", body.key);
-        const resource = String(rec?.sessionResource || "");
-        if (!resource) throw new OcFbHttpError(409, "这个对话还没在电脑上建立。");
+        const resource = await fbResource(body.key, true);
         const e = body.value && typeof body.value === "object" ? body.value : {};
         const r = await exec("opencode.chat.webWorkspace", { action: "set", sessionResource: resource, entry: { kind: e.kind === "home" ? "home" : "folder", path: String(e.path || ""), name: String(e.name || "") } });
         return sendJson(res, 200, { ok: true, workspace: r || null });

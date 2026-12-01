@@ -27,14 +27,21 @@ import { URI } from "./module-0032.mjs";
 function getBranchRowContext(accessor, args2) {
   const element = args2[0];
   const widgetService = accessor.get(IChatWidgetService);
-  const widget = widgetService.lastFocusedWidget;
-  if (!widget?.viewModel) {
-    return void 0;
+  // Rows are scoped to their actual owner. Only a keyboard command with no row uses keyboard focus.
+  const resource = element?.sessionResource;
+  if (resource) {
+    const uri = typeof resource === "string" ? URI.parse(resource) : resource;
+    const widget = widgetService.getWidgetBySessionResource(uri);
+    if (widget?.viewModel?.sessionResource?.toString() !== uri.toString()) return undefined;
+    if (element.requestId && !element.id) {
+      const req = widget.viewModel.model.getRequests().at(-1);
+      return req?.id === element.requestId ? { widget, rowId: req.id } : undefined;
+    }
+    return widget.viewModel.getItems().some((i) => i === element || i.id === element.id) ? { widget, rowId: element.id } : undefined;
   }
-  const item = element && (isRequestVM(element) || isResponseVM(element)) ? element : widget.getFocus();
-  if (!item) {
-    return void 0;
-  }
+  const widget = element ? widgetService.getAllWidgets().find((w) => w.viewModel?.getItems().includes(element)) : widgetService.lastFocusedWidget;
+  const item = element || widget?.getFocus();
+  if (!widget?.viewModel || !item) return undefined;
   return { widget, rowId: item.id };
 }
 

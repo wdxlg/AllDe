@@ -554,31 +554,39 @@ function ocWebMenuFind(actions, id, depth = 0) {
   }
   return void 0;
 }
-async function ocWebMenuCapture(pane, which) {
-  let got = null;
-  pane.ocMenuCapture = (actions) => { got = actions; };
-  try {
-    const anchor = getWindow(pane.element ?? void 0)?.document?.createElement?.("div");
-    if (which === "permission") pane.ocShowPermissionMenu(anchor);
-    else throw new Error("unknown menu");
-  } finally { pane.ocMenuCapture = void 0; }
-  return got || [];
+function ocSetScopedPermission(storage, res, cfg, key, value) {
+  const perm = { ...cfg.perm, mcp: { ...cfg.perm.mcp } };
+  if (key === OC_PERMISSION_MODE_SETTING) perm.mode = value;
+  else if (key === OC_CATEGORY_PERMISSIONS_SETTING) perm.categories = value;
+  else if (key === OC_TOOL_PERMISSIONS_SETTING) perm.tools = value;
+  else if (key === OC_MCP_PERMISSIONS_SETTING) perm.mcp = value;
+  else if (key === OC_SANDBOX_SETTING) perm.sandbox = isAgentSandboxEnabledValue(value);
+  else throw new Error("未知的会话设置。");
+  const next = { ...cfg, perm: ocNormalizeSessionPerm(perm) };
+  ocStoreSessionCfg(storage, res, next);
+  ocNotifySessionCfg(res, next);
 }
-CommandsRegistry.registerCommand("opencode.chat.webMenu", async (_accessor, arg) => {
-  const pane = ocActiveChatViewPane ?? [...ocSessionControlHosts][0];
-  if (!pane) throw new Error("\u7535\u8111\u4e0a\u7684\u804a\u5929\u89c6\u56fe\u8fd8\u6ca1\u6709\u6253\u5f00\u3002");
-  const which = String(arg?.which || "permission");
-  if (arg?.action === "run") {
-    const act = ocWebMenuFind(await ocWebMenuCapture(pane, which), String(arg.id || ""));
-    if (!act) throw new Error("\u83dc\u5355\u9879\u5df2\u7ecf\u53d8\u4e86\uff0c\u8bf7\u91cd\u65b0\u6253\u5f00\u3002");
-    if (act.enabled === false) throw new Error("\u8fd9\u4e00\u9879\u73b0\u5728\u4e0d\u53ef\u7528\u3002");
+CommandsRegistry.registerCommand("opencode.chat.webMenu", async (accessor, arg) => {
+  if (!arg?.sessionResource || arg.which !== "permission") throw new Error("请选择要修改权限的对话。");
+  const res = URI.parse(arg.sessionResource);
+  ocCfgBindAccessor(accessor);
+  const storage = accessor.get(IStorageService), configuration = accessor.get(IConfigurationService);
+  // Reuse menu construction and tool names, never the pane's selected resource or global draft setter.
+  const host = ocActiveChatViewPane ?? [...ocSessionControlHosts][0];
+  if (!host) throw new Error("桌面尚未加载聊天控件。");
+  const menu = Object.create(host);
+  menu.ocSessionCfg = () => ocEnsureSessionCfg(storage, configuration, res, undefined);
+  menu.ocUpdatePermissionSetting = (key, value) => ocSetScopedPermission(storage, res, menu.ocSessionCfg(), key, value);
+  if (arg.action === "run") {
+    const act = ocWebMenuFind(menu.ocPermissionActions(), String(arg.id || ""));
+    if (!act || act.enabled === false) throw new Error("菜单项已改变，请重新打开。");
     await act.run();
-    await new Promise((r) => setTimeout(r, 60));
+    ocScheduleRefreshAllControls();
   }
-  return { which, items: ocWebMenuSerialize(await ocWebMenuCapture(pane, which)) };
+  return { which: "permission", items: ocWebMenuSerialize(menu.ocPermissionActions()) };
 });
 CommandsRegistry.registerCommand("opencode.chat.webSessionOp", async (accessor, arg) => {
-  const resource = ocToResource(String(arg?.sessionResource || "") || void 0);
+  const resource = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
   if (!resource) throw new Error("\u627e\u4e0d\u5230\u8fd9\u4e2a\u5bf9\u8bdd\u3002");
   const op = String(arg?.op || "");
   const chatService = accessor.get(IChatService);
@@ -618,8 +626,9 @@ CommandsRegistry.registerCommand("opencode.chat.webWorkspace", async (accessor, 
   const contextService = accessor.get(IWorkspaceContextService);
   let workspacesService;
   try { workspacesService = accessor.get(IWorkspacesService); } catch {}
-  const resource = ocToResource(arg?.sessionResource || void 0);
+  const resource = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
   if (arg?.action === "set" || arg?.action === "forget") {
+    if (!resource) throw new Error("未指定工作区所属的对话。");
     if (arg.action === "forget") {
       const k = String(arg.path || "").toLowerCase();
       storage.store(OC_RECENT_WS_KEY, JSON.stringify(ocRecentWorkspaces(storage).filter((r) => r.path.toLowerCase() !== k)), -1, 1);
@@ -628,14 +637,13 @@ CommandsRegistry.registerCommand("opencode.chat.webWorkspace", async (accessor, 
       const e = arg.entry || {};
       const entry = e.kind === "home" ? { kind: "home", path: "", name: "\u7528\u6237\u76ee\u5f55" } : { kind: "folder", path: String(e.path || ""), name: String(e.name || "") || ocWsBasename(String(e.path || "")) };
       if (entry.kind === "folder" && !entry.path) throw new Error("\u6587\u4ef6\u5939\u8def\u5f84\u4e3a\u7a7a\u3002");
-      if (ocSessionRequestCount(accessor.get(IChatService), resource) > 0) ocSetSessionWorkspace(storage, resource, entry);
-      else { ocSetDraftWorkspace(storage, entry); ocSetSessionWorkspace(storage, resource, void 0); }
+      ocSetSessionWorkspace(storage, resource, entry);
       ocActiveChatViewPane?.ocRefreshWorkspaceUi?.();
     }
   }
   ocCfgBindAccessor(accessor);
   const webStarted = !!resource && ocSessionRequestCount(accessor.get(IChatService), resource) > 0;
-  const stored = webStarted ? ocFreezeSessionWorkspace(storage, contextService, resource) : ocDraftWorkspaceIsSet(storage) ? ocDraftWorkspace(storage, contextService) : void 0;
+  const stored = resource ? ocGetSessionWorkspace(storage, resource) ?? (webStarted ? ocFreezeSessionWorkspace(storage, contextService, resource) : undefined) : undefined;
   const current = stored ?? ocDraftWorkspace(storage, contextService);
   const entries = [], seen = new Set(), open = new Set(), saved = new Set(ocRecentWorkspaces(storage).map((r) => r.path.toLowerCase()));
   const push = (entry, tag) => { if (!entry?.path) return; const k = entry.path.toLowerCase(); if (seen.has(k)) return; seen.add(k); entries.push({ kind: "folder", path: entry.path, name: entry.name || ocWsBasename(entry.path), open: open.has(k), saved: saved.has(k), tag: tag || "" }); };
@@ -1761,15 +1769,7 @@ var ChatViewPane = class extends ViewPane {
     if (res && this.ocSessionStarted(res)) {
       try {
         const cfg = ocFreezeSession(res, ocPersonaStateCache?.chat?.id);
-        const perm = { ...cfg.perm, mcp: { ...cfg.perm.mcp } };
-        if (key === OC_PERMISSION_MODE_SETTING) perm.mode = value2;
-        else if (key === OC_CATEGORY_PERMISSIONS_SETTING) perm.categories = value2;
-        else if (key === OC_TOOL_PERMISSIONS_SETTING) perm.tools = value2;
-        else if (key === OC_MCP_PERMISSIONS_SETTING) perm.mcp = value2;
-        else if (key === OC_SANDBOX_SETTING) perm.sandbox = isAgentSandboxEnabledValue(value2);
-        const next = { ...cfg, perm: ocNormalizeSessionPerm(perm) };
-        ocStoreSessionCfg(this.storageService, res, next);
-        ocNotifySessionCfg(res, next);
+        ocSetScopedPermission(this.storageService, res, cfg, key, value2);
       } catch (error2) {
         this.notificationService.error(`\u4fdd\u5b58\u6743\u9650\u8bbe\u7f6e\u5931\u8d25\uff1a${toErrorMessage(error2)}`);
       }
@@ -1920,7 +1920,7 @@ var ChatViewPane = class extends ViewPane {
       viewportWatcher = ocWatchMenuViewport(anchor.ownerDocument, "oc-permission-menu");
     } catch {}
   }
-  ocShowPermissionMenu(anchor) {
+  ocPermissionActions() {
     const mode = this.ocPermissionMode();
     const modeMeta = OC_PERMISSION_MODES.find((m) => m.id === mode) ?? OC_PERMISSION_MODES[0];
     const perms = this.ocMcpPermissions();
@@ -1986,8 +1986,12 @@ var ChatViewPane = class extends ViewPane {
       enabled: isWindows,
       run: () => this.ocToggleSandbox()
     }), new Separator(), new SubmenuAction("opencode.permission.more", "\u66f4\u591a", categoryItems));
+    return actions;
+  }
+  ocShowPermissionMenu(anchor) {
     let viewportWatcher;
-    if (this.ocMenuCapture) { this.ocMenuCapture(actions); return; }
+    const actions = this.ocPermissionActions();
+    const sandboxOn = isWindows && this.ocSandboxEnabled();
     this.contextMenuService.showContextMenu({
       getAnchor: () => anchor,
       getActions: () => actions,

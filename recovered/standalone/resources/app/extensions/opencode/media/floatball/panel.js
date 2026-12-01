@@ -231,6 +231,7 @@
     return d;
   }
   function renderApprovals() {
+    const owner = panelOwner();
     const box = el("div", "appr-box");
     box.dataset.k = ocHash(JSON.stringify(S.approvals));
     for (const a of S.approvals) {
@@ -241,7 +242,7 @@
       try { const j = JSON.parse(detail); if (j && typeof j === "object" && !Array.isArray(j)) detail = typeof j.detail === "string" ? j.detail : typeof j.command === "string" ? j.command : detail; } catch {}
       if (detail && !(a.message || "").includes(detail.trim().split("\n")[0])) c.appendChild(el("pre", "", esc(detail)));
       const bt = el("div", "btns");
-      const send = async (allow, option) => { try { const r = await api("/fb/api/approve", { sessionResource: a.sessionResource, id: a.id, allow, ...(option ? { option } : {}) }); if (!r.ok) toast("这条确认已经处理过了。"); } catch (e) { toast(e.message, true); } poll(true); };
+      const send = async (allow, option) => { if (!onPanel(owner) || !owner.key || a.sessionResource !== S.sessionResource || !S.approvals.some((it) => it.id === a.id && it.sessionResource === a.sessionResource)) return; try { const r = await api("/fb/api/approve", { key: owner.key, sessionResource: a.sessionResource, id: a.id, allow, ...(option ? { option } : {}) }); if (!r.ok) toast("这条确认已经处理过了。"); } catch (e) { toast(e.message, true); } poll(true); };
       if (a.customOptions && a.options && a.options.length) {
         for (const o of a.options) { const x = el("button", "btn" + (o.kind === "deny" ? " sec" : ""), esc(o.label)); x.onclick = () => send(o.kind !== "deny", o.id); bt.appendChild(x); }
       } else {
@@ -318,34 +319,53 @@
     if (fb) fb.setBusy(S.running);
     updateSend();
   }
+  let panelEpoch = 0, pollSeq = 0, stateSeq = 0;
+  const panelDrafts = new Map(), flights = new Set();
+  const panelOwner = () => ({ key: S.key || "", epoch: panelEpoch });
+  const onPanel = (owner) => owner.epoch === panelEpoch && owner.key === (S.key || "");
+  const panelFlight = () => S.key || "draft:" + panelEpoch;
+  let draftOptions = new Map();
   async function poll(now) {
+    const owner = panelOwner(), seq = ++pollSeq;
     clearTimeout(S.timer);
     if (S.key) {
       try {
         const j = await api("/fb/api/chat?key=" + S.key);
+        if (seq !== pollSeq || !onPanel(owner)) return;
+        if (j.chat?.key !== owner.key) throw new Error("会话标识暂未同步");
         S.chat = j.chat; S.approvals = j.approvals || []; S.sessionResource = j.sessionResource || "";
         setRunning(j.chat.running);
         renderChat(false);
       } catch (e) {
-        if (e.status === 404) { toast(e.message, true); newChat(); }
-        else if (e.status === 400) { S.key = ""; localStorage.removeItem("ocfb.key"); }
+        if (seq !== pollSeq || !onPanel(owner)) return;
+        if (e.status === 404 || e.status === 400) { toast(e.message, true); newChat(); return; }
       }
     } else setRunning(false);
     const wait = S.running ? 700 : (S.visible ? 3000 : 15000);
     S.timer = setTimeout(() => poll(), now ? 300 : wait);
   }
   function openChat(key) {
+    const old = S.key || "", input = $("input");
+    if (old !== (key || "") || !key) {
+      if (old && (input.value || S.atts.length)) panelDrafts.set(old, { text: input.value, atts: S.atts.slice() }); else panelDrafts.delete(old);
+      if (panelDrafts.size > 50) panelDrafts.delete(panelDrafts.keys().next().value);
+      const draft = key && panelDrafts.get(key); input.value = draft?.text || ""; S.atts = draft?.atts || [];
+      draftOptions = new Map(); renderAtts(); autosize();
+    }
+    panelEpoch++; ++cfgSeq; S.cfg = null; S.st = null; S.sessionResource = "";
     S.key = key || ""; S.chat = null; S.sig = ""; S.approvals = [];
     if (S.key) localStorage.setItem("ocfb.key", S.key); else localStorage.removeItem("ocfb.key");
-    renderChat(true);
-    poll(true);
+    S.sending = flights.has(panelFlight()); setRunning(false); renderCfg(); renderChat(true);
+    loadState(); poll(true);
   }
   function newChat() { openChat(""); $("input").focus(); }
 
   // ---------- 主题（跟随 OpenCode） ----------
   async function loadState() {
+    const owner = panelOwner(), seq = ++stateSeq;
     try {
-      const st = await api("/fb/api/state");
+      const st = await api("/fb/api/state" + (owner.key ? "?key=" + owner.key : ""));
+      if (!onPanel(owner) || seq !== stateSeq) return;
       S.st = st;
       renderModel();
       document.body.className = st.themeKind === 1 || st.themeKind === 4 ? "light" : "dark";
@@ -650,7 +670,7 @@
   // ---------- 模型选择（与聊天一样：输入框底部按钮 + 按提供方分组的列表，当前模型打勾） ----------
   function curModel() {
     const ms = (S.st && S.st.models) || [];
-    const want = localStorage.getItem("ocfb.model") || "";
+    const want = localStorage.getItem("ocfb.model:" + (S.key || "draft")) || "";
     return ms.find((m) => m.identifier === want) || ms.find((m) => m.identifier === (S.st && S.st.model)) || ms[0] || null;
   }
   function renderModel() {
@@ -664,12 +684,13 @@
   // ---------- 思考强度 / 额外配置（fix37：与聊天输入栏模型旁的配置按钮相同：档位来自模型自己声明的配置，改的是同一份设置，发送时随请求带上） ----------
   let cfgSeq = 0;
   async function loadCfg() {
-    const m = curModel(), seq = ++cfgSeq;
+    const m = curModel(), seq = ++cfgSeq, owner = panelOwner();
     if (!m) { S.cfg = null; renderCfg(); return; }
     try {
-      const r = await api("/fb/api/model-config?model=" + encodeURIComponent(m.identifier));
-      if (seq !== cfgSeq) return;
+      const r = await api("/fb/api/model-config?model=" + encodeURIComponent(m.identifier) + (owner.key ? "&key=" + owner.key : ""));
+      if (!onPanel(owner) || seq !== cfgSeq) return;
       S.cfg = r && r.model === m.identifier ? r : null;
+      if (!owner.key && S.cfg) applyDraftOptions(S.cfg);
     } catch { if (seq === cfgSeq) S.cfg = null; }
     renderCfg();
   }
@@ -694,10 +715,21 @@
     b.title = secs.map((s) => s.group === "ocToggle" ? s.title + "：" + ((s.toggles || []).filter((t) => t.value === "on").map((t) => t.title).join("、") || "无") : s.title + "：" + cfgLabel(s)).join("\n");
     b.style.display = "";
   }
-  async function setCfg(key, value) {
-    const m = curModel(); if (!m) return;
+  function applyDraftOptions(cfg) {
+    const values = draftOptions.get(cfg.model) || {};
+    for (const s of cfg.sections || []) for (const row of s.group === "ocToggle" ? s.toggles || [] : [s]) {
+      if (Object.hasOwn(values, row.key)) row.value = values[row.key];
+    }
+  }
+  async function setCfg(owner, model, key, value) {
+    const m = curModel(); if (!onPanel(owner) || !m || m.identifier !== model || S.cfg?.model !== model) return false;
+    if (!owner.key) {
+      const v = typeof value === "boolean" ? (value ? "on" : "off") : value;
+      draftOptions.set(model, { ...draftOptions.get(model), [key]: v }); applyDraftOptions(S.cfg); renderCfg(); return true;
+    }
     try {
-      const r = await api("/fb/api/setting", { what: "modelConfig", model: m.identifier, key, value });
+      const r = await api("/fb/api/setting", { what: "modelConfig", chatKey: owner.key, model, key, value });
+      if (!onPanel(owner)) return false;
       if (r.config && r.config.model === curModel()?.identifier) { S.cfg = r.config; renderCfg(); }
       return true;
     } catch (e) { toast(e.message, true); loadCfg(); return false; }
@@ -707,6 +739,7 @@
     closeCtxm(); closeCx(); closeModelPicker(); closeHist();
     const secs = (S.cfg && S.cfg.sections) || [];
     if (!secs.length) return;
+    const owner = panelOwner(), model = S.cfg.model;
     const items = [];
     for (const s of secs) {
       if (items.length) items.push("-");
@@ -714,13 +747,13 @@
       if (s.group === "ocToggle") {
         // fix37b：与聊天的模型下拉「额外配置」相同：每项一行，左边名称、右边滑动开关；点行或开关都切换，菜单不关
         for (const t of s.toggles || []) items.push({ label: t.title, desc: t.description || "", checked: t.value === "on", toggle: async (next) => {
-          if (!(await setCfg(t.key, next))) return !next;
+          if (!(await setCfg(owner, model, t.key, next))) return !next;
           const cur = (((S.cfg && S.cfg.sections) || []).find((x) => x.group === "ocToggle") || {}).toggles || [];
           const now = cur.find((x) => x.key === t.key);
           return now ? now.value === "on" : next;
         } });
       } else {
-        for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => setCfg(s.key, o.value) });
+        for (const o of s.options || []) items.push({ label: o.label + (String(o.value) === String(s.defaultValue) ? "（默认）" : ""), checked: String(o.value) === String(s.value), run: () => setCfg(owner, model, s.key, o.value) });
       }
     }
     const a = $("bCfg"), rect = a.getBoundingClientRect(), ab = $("app").getBoundingClientRect();
@@ -743,6 +776,7 @@
   let MP = null;
   function closeModelPicker() { if (MP) { const h = MP; MP = null; h.close(); } }
   async function modelMenu(initialQuery) {
+    const owner = panelOwner();
     const anchor = $("bModel");
     if (MP) { closeModelPicker(); return; }
     closeCtxm(); closeCx(); closeHist();
@@ -792,7 +826,7 @@
         }
         row.setAttribute("role", "option"); row.setAttribute("aria-selected", String(selected)); row.title = m.tooltip || (dutyStatus ? `${m.name} · ${dutyStatus}` : m.name);
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-        row.addEventListener("click", () => { closeModelPicker(); localStorage.setItem("ocfb.model", m.identifier); renderModel(); $("input").focus(); });
+        row.addEventListener("click", () => { closeModelPicker(); if (!onPanel(owner)) return; localStorage.setItem("ocfb.model:" + (owner.key || "draft"), m.identifier); renderModel(); $("input").focus(); });
         row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
         row._ocSearch = [m.name, m.id, m.identifier, dutyStatus].filter(Boolean).join("\n").toLowerCase();
         list.appendChild(row); rows.push(row); header.rows.push(row);
@@ -939,7 +973,7 @@
   }
   function updateSend() {
     const b = $("bSend");
-    const can = !!($("input").value.trim() || S.atts.length);
+    const can = (!S.key || S.chat?.key === S.key && S.chat.own) && !!($("input").value.trim() || S.atts.length);
     // fix37：轮询时每次都会调到这里；状态没变就不动按钮，免得按钮里的图标节点每 0.7 秒重建一次
     const want = S.running ? "stop" : (can && !S.sending ? "ready" : "") + (S.sending ? "sending" : "");
     if (b.dataset.st === want) return;
@@ -949,25 +983,32 @@
   }
   async function send() {
     if (S.running) return stop();
-    if (S.sending) return;
+    const owner = panelOwner(), flight = panelFlight();
+    if (flights.has(flight) || (owner.key && (S.chat?.key !== owner.key || !S.chat.own))) return;
     const text = composeText();
     if (!text.trim()) return;
     const mSel = curModel();
-    const body = { key: S.key || "", text, ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}), attachments: S.atts.filter((a) => a.kind === "image" || a.kind === "file").map((a) => ({ path: a.path, name: a.name, kind: a.kind })), contexts: S.atts.filter((a) => a.kind === "ctx").map((a) => a.ctx) };
-    S.sending = true; updateSend();
+    const body = { key: owner.key, text, ...(!owner.key && mSel ? { draftConfig: draftOptions.get(mSel.identifier) } : {}), ...(mSel ? { model: { vendor: mSel.vendor, id: mSel.id } } : {}), attachments: S.atts.filter((a) => a.kind === "image" || a.kind === "file").map((a) => ({ path: a.path, name: a.name, kind: a.kind })), contexts: S.atts.filter((a) => a.kind === "ctx").map((a) => a.ctx) };
+    flights.add(flight); S.sending = true; updateSend();
     const keepText = $("input").value, keepAtts = S.atts.slice();
     $("input").value = ""; S.atts = []; renderAtts(); autosize();
     try {
       const r = await api("/fb/api/send", body);
-      if (r.key && r.key !== S.key) { S.key = r.key; localStorage.setItem("ocfb.key", r.key); S.sig = ""; }
-      setRunning(true);
-      poll(true);
+      if (!onPanel(owner)) return;
+      if (r.key && r.key !== S.key) { openChat(r.key); return; }
+      if (r.key) { setRunning(true); poll(true); }
+      else toast("已发送；目标会话还未同步，请稍后从记录中选择。");
     } catch (e) {
-      $("input").value = keepText; S.atts = keepAtts; renderAtts(); autosize();
-      toast("发送失败：" + e.message, true);
-    } finally { S.sending = false; updateSend(); }
+      if (!onPanel(owner)) {
+        if (owner.key && !panelDrafts.has(owner.key)) panelDrafts.set(owner.key, { text: keepText, atts: keepAtts });
+        return;
+      }
+      if (!$("input").value) $("input").value = keepText;
+      S.atts = [...keepAtts, ...S.atts]; renderAtts(); autosize(); toast("发送失败：" + e.message, true);
+    } finally { flights.delete(flight); S.sending = flights.has(panelFlight()); updateSend(); }
   }
   async function stop() {
+    if (!S.key || S.chat?.key !== S.key || !S.chat.own || !S.running) return;
     try { await api("/fb/api/stop", { key: S.key }); } catch (e) { toast(e.message, true); }
     poll(true);
   }
@@ -1112,7 +1153,6 @@
 
   document.addEventListener("visibilitychange", () => { S.visible = document.visibilityState === "visible"; if (S.visible) poll(true); });
   window.__ocfbPanel = { S, md, send, loadState, poll, openChat, newChat, addImage, addPath, addText, renderAtts, collapse, expand };
-  loadState();
   openChat(S.key);
   autosize();
   if (fb) fb.panelReady();

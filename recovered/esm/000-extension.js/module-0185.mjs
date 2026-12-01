@@ -295,12 +295,13 @@ var WorkspaceHubStore = class {
       await owned.release();
     }
   }
-  async prepareContinuation(key) {
+  async prepareContinuation(key, expectedResource) {
     const release = await acquireBridgeTunnelLease([`chat-generation:${this.namespace}:${key}`], "\u804A\u5929\u4ECD\u5728\u751F\u6210\uFF0C\u4E0D\u80FD\u4ECE\u53E6\u4E00\u4E2A\u7A97\u53E3\u7EE7\u7EED\u3002");
     try {
       return await this.transaction(key, async () => {
         const value = await this.readChat(key);
         if (!value || value.deleted || value.workspace.id !== this.workspace.id) throw new Error("\u5FC5\u987B\u5728\u5BF9\u8BDD\u6240\u5C5E\u7684\u5DE5\u4F5C\u533A\u7EE7\u7EED\uFF0C\u4E0D\u80FD\u5728\u5F53\u524D\u9879\u76EE\u6267\u884C\u3002");
+        if (expectedResource !== undefined && expectedResource !== value.sessionResource) throw new Error("对话标识已改变，未接管会话。");
         const liveOwner = value.ownerWindowId !== this.windowId ? (await this.listWindows()).find((w) => w.windowId === value.ownerWindowId) : void 0;
         if (liveOwner?.activeChats?.includes(key)) throw new Error("聊天仍在另一个窗口生成，请等待完成后再继续。");
         if (value.ownerWindowId !== this.windowId) {

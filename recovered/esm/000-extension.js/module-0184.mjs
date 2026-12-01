@@ -95,11 +95,11 @@ var WorkspaceHubController = class {
       if (typeof resource !== "string") throw new Error("Invalid session resource.");
       await this.store.deleteChat(resource);
     });
-    register3("prepareContinuation", async (key) => {
+    register3("prepareContinuation", async (key, expectedResource) => {
       await this.ensure();
       if (typeof key !== "string") throw new Error("Invalid chat key.");
       const before = await this.store.readChat(key);
-      const chat4 = await this.store.prepareContinuation(key);
+      const chat4 = await this.store.prepareContinuation(key, expectedResource);
       return { key, wasOwner: before?.ownerWindowId === this.store.windowId, workspace: chat4.workspace, sessionResource: chat4.sessionResource, data: chat4.data };
     });
     register3("importedKeys", async () => {

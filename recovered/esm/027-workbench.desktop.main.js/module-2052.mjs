@@ -10,8 +10,10 @@ import { createModelConfigurationActions } from "./module-0967.mjs";
 
 // src/vs/workbench/contrib/chat/browser/widget/input/chatModelConfigurationStore.ts
 var ChatModelConfigurationStore = class extends Disposable {
-  constructor(getStorageKey, languageModelsService, storageService) {
+  constructor(getStorageKey, languageModelsService, storageService, sessionModel = () => undefined) {
     super();
+    this.sessionModel = sessionModel;
+    this.sessionOnly = new WeakMap();
     this.getStorageKey = getStorageKey;
     this.languageModelsService = languageModelsService;
     this.storageService = storageService;
@@ -44,6 +46,8 @@ var ChatModelConfigurationStore = class extends Disposable {
    * The merged result is cached so subsequent reads are O(1).
    */
   getModelConfiguration(modelId) {
+    const scoped = this.sessionOnly.get(this.sessionModel())?.get(modelId);
+    if (scoped) return scoped;
     let override = this._overrides.get(modelId);
     if (!override) {
       const bucketEntry = this._readBucket()[modelId];
@@ -53,6 +57,16 @@ var ChatModelConfigurationStore = class extends Disposable {
       this._overrides.set(modelId, override);
     }
     return Object.keys(override).length > 0 ? override : void 0;
+  }
+  setSessionOnly(modelId, values) {
+    const next = filterConfigurationToSchema(values, this.languageModelsService.lookupLanguageModel(modelId)?.configurationSchema);
+    const model = this.sessionModel();
+    if (!model) return false;
+    let map = this.sessionOnly.get(model);
+    if (!map) this.sessionOnly.set(model, map = new Map());
+    map.set(modelId, { ...this._schemaDefaults(modelId), ...next });
+    this._onDidChange.fire(modelId);
+    return true;
   }
   async setModelConfiguration(modelId, values) {
     const changed = this._applyLocalModelConfiguration(modelId, values);
@@ -71,7 +85,8 @@ var ChatModelConfigurationStore = class extends Disposable {
     const stored = computeStoredConfiguration(this.getModelConfiguration(modelId) ?? {}, values, schemaDefaults);
     const nextOverride = { ...schemaDefaults, ...stored };
     const bucket = this._readBucket();
-    if (equals4(this._overrides.get(modelId), nextOverride) && equals4(bucket[modelId], stored)) {
+    const wasScoped = this.sessionOnly.get(this.sessionModel())?.delete(modelId);
+    if (!wasScoped && equals4(this._overrides.get(modelId), nextOverride) && equals4(bucket[modelId], stored)) {
       return false;
     }
     this._overrides.set(modelId, nextOverride);

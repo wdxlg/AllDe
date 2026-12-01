@@ -449,7 +449,7 @@ var ChatInputPart = class extends Disposable {
     this._modelConfigStore = this._register(new ChatModelConfigurationStore(
       () => this.getModelConfigurationStorageKey(),
       this.languageModelsService,
-      this.storageService
+      this.storageService, () => this._widget?.viewModel?.model
     ));
     this._syncTextDebounced = this._register(new RunOnceScheduler(() => {
       logChangesToStateModel(this._inputModel, `[DEBOUNCE] _syncTextDebounced fired -> _syncInputStateToModel in ${this._currentSessionKey}`, void 0, this._inputModel?.state.get(), this.logService);
@@ -1001,6 +1001,10 @@ var ChatInputPart = class extends Disposable {
    * profile-global value. Delegates to {@link ChatModelConfigurationStore}.
    * See issue #320393.
    */
+  applyRemoteSessionModelConfiguration(modelId, values) {
+    if (this._pendingDelegationTarget) return false;
+    return this._modelConfigStore.setSessionOnly(modelId, values);
+  }
   getModelConfiguration(modelId) {
     return this._modelConfigStore.getModelConfiguration(modelId);
   }

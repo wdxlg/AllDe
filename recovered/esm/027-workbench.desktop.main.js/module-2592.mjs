@@ -169,25 +169,49 @@ function ocWrDescribeConfirmation(entry, sessionResource) {
 // 思考强度 = 聊天输入框「Thinking Effort」选单（模型配置里 group 为 navigation 的那一项，写入输入框的模型配置）；
 // 还原检查点 = 「还原检查点」（setCheckpoint + editingSession.restoreSnapshot；网页端已先让用户确认，这里不再弹电脑上的确认框）；
 // 恢复 = 「重做」（redoInteraction 直到不能重做并清掉检查点）；多模型分支 = 回复底部同一个按钮的命令。
-function ocWrChatEffort(widget) {
-  const input = widget?.input;
-  const sel = input?.selectedLanguageModel?.get?.();
-  if (!sel?.identifier) return null;
-  const out = { model: sel.identifier, modelName: String(sel.metadata?.name || ""), key: "", title: "", value: null, defaultValue: null, options: [] };
-  const props = sel.metadata?.configurationSchema?.properties;
-  if (!props || typeof props !== "object") return out;
-  let cfg = {};
-  try { cfg = input.getModelConfiguration?.(sel.identifier) ?? {}; } catch {}
-  for (const [key3, s] of Object.entries(props)) {
-    if (!s || s.group !== "navigation" || !Array.isArray(s.enum) || !s.enum.length) continue;
-    out.key = key3;
-    out.title = typeof s.title === "string" ? s.title : "";
-    out.value = cfg[key3] ?? s.default ?? null;
-    out.defaultValue = s.default ?? null;
-    out.options = s.enum.map((v, i) => ({ value: v, label: String(s.enumItemLabels?.[i] ?? v), description: typeof s.enumDescriptions?.[i] === "string" ? s.enumDescriptions[i] : "" }));
-    break;
+// A page/float client owns a resource, not the last desktop widget. A resource may be headless.
+// Background overrides live on the model instance; a closed session cannot seed a different one.
+const ocRemoteModelOptions = new WeakMap();
+function ocRemoteChatTarget(chats, widgets, lms, raw) {
+  const uri = typeof raw === "string" && raw ? URI.parse(raw) : raw || undefined;
+  const model = uri && chats.getSession(uri);
+  if (!model || model.sessionResource.toString() !== uri.toString()) return undefined;
+  const widgetFor = () => {
+    const w = widgets.getWidgetBySessionResource(uri);
+    return w?.viewModel?.model === model && w.viewModel.sessionResource.toString() === uri.toString() ? w : undefined;
+  };
+  const state = () => model.inputModel?.state?.get?.();
+  const picked = () => widgetFor()?.input?.selectedLanguageModel?.get?.()?.identifier || state()?.selectedModel?.identifier || model.getRequests().at(-1)?.modelId || "";
+  const read = (id) => {
+    const input = widgetFor()?.input, st = state();
+    return { ...lms.getModelConfiguration?.(id), ...ocRemoteModelOptions.get(model)?.get(id),
+      ...(st?.selectedModel?.identifier === id ? st.modelConfiguration : undefined), ...input?.getModelConfiguration?.(id) };
+  };
+  function set(id, patch) {
+    if (chats.getSession(uri) !== model) throw new Error("目标会话已关闭，请刷新后再试。");
+    const input = widgetFor()?.input;
+    const value = { ...read(id), ...patch };
+    if (input) {
+      // Do not update the profile-wide model preference or another editor's storage bucket.
+      if (!input.applyRemoteSessionModelConfiguration?.(id, value)) throw new Error("目标输入框正在切换，未修改设置。");
+    } else if (state()?.selectedModel?.identifier === id) {
+      model.inputModel.setState({ modelConfiguration: value });
+    }
+    let map = ocRemoteModelOptions.get(model);
+    if (!map) ocRemoteModelOptions.set(model, map = new Map());
+    map.set(id, value);
   }
-  return out;
+  return { model, widgetFor, picked, read, set, configView: { input: { getModelConfiguration: read } } };
+}
+function ocRemoteOption(lms, id, key, value) {
+  const props = lms.lookupLanguageModel(id)?.configurationSchema?.properties;
+  const s = props && Object.hasOwn(props, key) ? props[key] : undefined;
+  if (s?.group === "ocToggle" && [true, false, "on", "off"].includes(value)) return value === true || value === "on" ? "on" : "off";
+  if (s && ["navigation", "speed", "tokens"].includes(s.group) && Array.isArray(s.enum)) {
+    const item = s.enum.find((v) => String(v) === String(value));
+    if (item !== undefined) return item;
+  }
+  throw new Error("模型配置项或档位已改变，请刷新后再试。");
 }
 CommandsRegistry.registerCommand("opencode.chat.webChatControl", async (accessor, args) => {
   const a = args && typeof args === "object" ? args : {};
@@ -197,37 +221,33 @@ CommandsRegistry.registerCommand("opencode.chat.webChatControl", async (accessor
   const configuration = accessor.get(IConfigurationService);
   const action = String(a.action || "state");
   const resource = typeof a.sessionResource === "string" && a.sessionResource ? URI.parse(a.sessionResource) : void 0;
-  const focused = widgetService.lastFocusedWidget;
+  const lms = accessor.get(ILanguageModelsService);
+  const target = ocRemoteChatTarget(chatService, widgetService, lms, resource);
+  const widget = target?.widgetFor();
   const branchModels = () => { const v = configuration.getValue("opencode.multiModel.branchModels"); return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : []; };
   if (action === "state") {
-    const sessions = [];
-    for (const m of chatService.chatModels?.get?.() ?? []) {
-      if (!m?.sessionResource) continue;
-      let canRedo = false;
-      try { canRedo = !!m.editingSession?.canRedo?.get?.(); } catch {}
-      sessions.push({ sessionResource: m.sessionResource.toString(), checkpoint: String(m.checkpoint?.id || ""), canRedo, editing: !!m.editingSession, busy: !!m.requestInProgress?.get?.() });
-    }
+    const m = target?.model;
+    const sessions = m ? [{ sessionResource: m.sessionResource.toString(), checkpoint: String(m.checkpoint?.id || ""), canRedo: !!m.editingSession?.canRedo?.get?.(), editing: !!m.editingSession }] : [];
     let branch = null;
     try {
-      const vm = focused?.viewModel;
-      if (vm?.sessionResource) branch = { sessionResource: vm.sessionResource.toString(), eligible: !!focused.input?.isBranchEligible?.(), enabled: (configuration.getValue("opencode.multiModel.enabled") ?? true) !== false, models: branchModels().length };
+      const vm = widget?.viewModel;
+      if (vm?.sessionResource) branch = { sessionResource: vm.sessionResource.toString(), eligible: !!widget.input?.isBranchEligible?.(), enabled: (configuration.getValue("opencode.multiModel.enabled") ?? true) !== false, models: branchModels().length };
     } catch {}
     let effort = null;
-    try { effort = ocWrChatEffort(focused); } catch {}
+    try { effort = target ? ocFbEffort(target.configView, lms, target.picked()) : null; } catch {}
     return { supported: 1, checkpoints: configuration.getValue("chat.checkpoints.enabled") !== false, sessions, branch, effort };
   }
   if (action === "effort") {
-    const info = ocWrChatEffort(focused);
+    const info = target && ocFbEffort(target.configView, lms, target.picked());
     if (!info?.key) throw new Error("\u5F53\u524D\u6A21\u578B\u6CA1\u6709\u601D\u8003\u5F3A\u5EA6\u9009\u9879\u3002");
-    if (typeof a.model === "string" && a.model && a.model !== info.model) throw new Error("\u7535\u8111\u4E0A\u7684\u6A21\u578B\u5DF2\u7ECF\u6362\u4E86\uFF0C\u8BF7\u5237\u65B0\u540E\u518D\u9009\u3002");
+    if (!a.model || a.model !== info.model) throw new Error("\u7535\u8111\u4E0A\u7684\u6A21\u578B\u5DF2\u7ECF\u6362\u4E86\uFF0C\u8BF7\u5237\u65B0\u540E\u518D\u9009\u3002");
     const opt = info.options.find((o) => o.value === a.value);
     if (!opt) throw new Error("\u65E0\u6548\u7684\u601D\u8003\u5F3A\u5EA6\u3002");
-    await focused.input.applyNotificationModelConfiguration(info.model, { [info.key]: opt.value });
-    return ocWrChatEffort(focused);
+    target.set(info.model, { [info.key]: opt.value });
+    return ocFbEffort(target.configView, lms, info.model);
   }
-  const model = resource ? chatService.getSession(resource) : void 0;
+  const model = target?.model;
   if (!model) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u6CA1\u6709\u5728\u7535\u8111\u4E0A\u6253\u5F00\u3002");
-  const widget = widgetService.getWidgetBySessionResource(model.sessionResource);
   if (action === "restore") {
     if (configuration.getValue("chat.checkpoints.enabled") === false) throw new Error("\u7535\u8111\u4E0A\u5173\u95ED\u4E86\u68C0\u67E5\u70B9\u3002");
     const session = model.editingSession;
@@ -235,30 +255,31 @@ CommandsRegistry.registerCommand("opencode.chat.webChatControl", async (accessor
     const requests = model.getRequests();
     const index2 = requests.findIndex((r) => r.id === a.requestId);
     if (index2 < 0) throw new Error("\u627E\u4E0D\u5230\u8FD9\u6761\u8BF7\u6C42\u3002");
-    if (model.requestInProgress?.get?.()) await chatService.cancelCurrentRequestForSession(model.sessionResource, "restoreCheckpoint");
+    if (model.requestInProgress?.get?.() || model.hasActiveRequest?.get?.()) throw new Error("目标对话正在生成，未还原检查点。");
     model.setCheckpoint(requests[index2].id);
     await session.restoreSnapshot(requests[index2].id, void 0);
     // 和电脑上一样：输入框是空的就把这条请求的文字放回输入框
-    try { const input = widget?.inputPart ?? widget?.input; if (input && !input.inputEditor.getValue()) input.setValue(requests[index2].message.text, false); } catch {}
+    try { const current = target.widgetFor(); const input = current?.inputPart ?? current?.input; if (input && !input.inputEditor.getValue()) input.setValue(requests[index2].message.text, false); } catch {}
     return { ok: true, checkpoint: requests[index2].id };
   }
   if (action === "redo") {
     const session = model.editingSession;
     if (!session) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u6CA1\u6709\u53EF\u6062\u590D\u7684\u66F4\u6539\u3002");
     while (session.canRedo.get()) await session.redoInteraction();
-    try { const text = model.checkpoint?.message.text; if (widget && widget.inputEditor.getValue() === text) widget.input.setValue("", false); } catch {}
+    try { const text = model.checkpoint?.message.text; const current = target.widgetFor(); if (current && current.inputEditor.getValue() === text) current.input.setValue("", false); } catch {}
     model.setCheckpoint(void 0);
     return { ok: true };
   }
   if (action === "branch") {
-    if (!widget || widget !== focused) throw new Error("\u8BF7\u5148\u5728\u7535\u8111\u4E0A\u6253\u5F00\u8FD9\u4E2A\u5BF9\u8BDD\u3002");
+    if (!widget) throw new Error("\u8BF7\u5148\u5728\u7535\u8111\u4E0A\u6253\u5F00\u8FD9\u4E2A\u5BF9\u8BDD\u3002");
     if ((configuration.getValue("opencode.multiModel.enabled") ?? true) === false) throw new Error("\u591A\u6A21\u578B\u535A\u5F08\u5DF2\u5173\u95ED\u3002");
     if (model.requestInProgress?.get?.() || model.hasActiveRequest?.get?.()) throw new Error("\u6B63\u5728\u751F\u6210\uFF0C\u8BF7\u7B49\u8FD9\u4E00\u8F6E\u5B8C\u6210\u3002");
     if (!widget.input?.isBranchEligible?.()) throw new Error("\u591A\u6A21\u578B\u5206\u652F\u9700\u8981 Plan \u6A21\u5F0F\uFF0C\u6216\u5728 Git \u4ED3\u5E93\u91CC\u7528 Code \u6A21\u5F0F\u5B8C\u6210\u7684\u4E0A\u4E00\u8F6E\u56DE\u7B54\u3002");
     if (!branchModels().length) throw new Error("\u8FD8\u6CA1\u6709\u9009\u5206\u652F\u6A21\u578B\uFF1A\u8BF7\u5728\u7535\u8111\u4E0A\u300C\u591A\u6A21\u578B\u535A\u5F08\u300D\u8BBE\u7F6E\u91CC\u9009\u62E9\u3002");
     const last = model.getRequests().at(-1);
+    if (!last || !a.requestId || last.id !== a.requestId) throw new Error("目标回合已经改变，请刷新后再试。");
     // 回复底部「多模型分支」按钮的同一个命令；它会依次（或并行）让每个分支模型重答，这里不等它跑完
-    void commands.executeCommand("workbench.action.chat.opencode.branchRunAll", { message: last?.message ?? { text: "" }, id: String(last?.id || "") }).catch(() => void 0);
+    void commands.executeCommand("workbench.action.chat.opencode.branchRunAll", { sessionResource: resource.toString(), requestId: last.id }).catch(() => void 0);
     return { ok: true };
   }
   throw new Error("Unknown web chat action.");
@@ -511,8 +532,9 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
   }
   if (action === "ctxSearch") return await ocFbCtxSearch(accessor, a.q);
   if (action === "state") {
-    const w = widgetService.lastFocusedWidget;
-    const sel = w?.input?.selectedLanguageModel?.get?.();
+    const target = ocRemoteChatTarget(chatService, widgetService, lms, a.sessionResource);
+    const w = target?.widgetFor();
+    const picked = target?.picked() || "";
     let modes = [], mode = "";
     try {
       const ms = w?.input?.currentChatModesObs?.get?.();
@@ -521,8 +543,8 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
       mode = ocFbVal(w?.input?.currentModeObs?.get?.()?.name);
     } catch {}
     let effort = null;
-    try { effort = ocFbEffort(w, lms, typeof a.model === "string" && a.model ? a.model : String(sel?.identifier || "")); } catch {}
-    return { supported: 1, models: models(), model: String(sel?.identifier || ""), modes, mode, effort, sessionResource: String(w?.viewModel?.sessionResource?.toString?.() || "") };
+    try { effort = ocFbEffort(target?.configView, lms, a.model || picked); } catch {}
+    return { supported: 1, models: models(), model: picked, modes, mode, effort, sessionResource: String(target?.model.sessionResource || "") };
   }
   // 生成中的这一轮（共享记录约每轮结束才写盘）：直接取聊天模型里最后一轮的序列化数据，悬浮球据此显示流式回复
   if (action === "live") {
@@ -533,38 +555,18 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
     const reqs = Array.isArray(data?.requests) ? data.requests.slice(-1) : [];
     return { ok: true, busy: !!model.requestInProgress?.get?.(), requests: JSON.parse(JSON.stringify(reqs)) };
   }
-  if (action === "effort") {
-    const w = widgetService.lastFocusedWidget;
-    const id = typeof a.model === "string" && a.model ? a.model : String(w?.input?.selectedLanguageModel?.get?.()?.identifier || "");
-    const info = ocFbEffort(w, lms, id);
-    if (!info?.key) throw new Error("\u8FD9\u4E2A\u6A21\u578B\u6CA1\u6709\u601D\u8003\u5F3A\u5EA6\u9009\u9879\u3002");
-    const opt = info.options.find((o) => String(o.value) === String(a.value));
-    if (!opt) throw new Error("\u65E0\u6548\u7684\u601D\u8003\u5F3A\u5EA6\u3002");
-    const input = w?.input ?? (await widgetService.revealWidget(true))?.input;
-    if (!input?.applyNotificationModelConfiguration) throw new Error("\u7535\u8111\u4E0A\u7684\u804A\u5929\u89C6\u56FE\u6CA1\u6709\u6253\u5F00\u3002");
-    await input.applyNotificationModelConfiguration(id, { [info.key]: opt.value });
-    return ocFbEffort(w ?? widgetService.lastFocusedWidget, lms, id);
-  }
-  // fix37：悬浮球的模型配置下拉（与聊天同一套档位与存储）
-  if (action === "modelConfig") {
-    const w = widgetService.lastFocusedWidget;
-    const id = typeof a.model === "string" && a.model ? a.model : String(w?.input?.selectedLanguageModel?.get?.()?.identifier || "");
-    if (!id || !lms.lookupLanguageModel(id)) return { model: id, modelName: "", sections: [] };
-    if (a.set && typeof a.set === "object") {
-      const key = String(a.set.key || "");
-      const s = lms.lookupLanguageModel(id)?.configurationSchema?.properties?.[key];
-      if (!s) throw new Error("\u8FD9\u4E2A\u6A21\u578B\u6CA1\u6709\u8FD9\u4E2A\u914D\u7F6E\u9879\u3002");
-      let value;
-      if (s.group === "ocToggle") value = a.set.value === "on" || a.set.value === true ? "on" : "off";
-      else if (["navigation", "speed", "tokens"].includes(s.group) && Array.isArray(s.enum)) {
-        value = s.enum.find((v) => String(v) === String(a.set.value));
-        if (value === void 0) throw new Error("\u65E0\u6548\u7684\u914D\u7F6E\u503C\u3002");
-      } else throw new Error("\u8FD9\u4E2A\u914D\u7F6E\u9879\u4E0D\u80FD\u5728\u60AC\u6D6E\u7403\u91CC\u6539\u3002");
-      const input = w?.input ?? (await widgetService.revealWidget(true))?.input;
-      if (!input?.applyNotificationModelConfiguration) throw new Error("\u7535\u8111\u4E0A\u7684\u804A\u5929\u89C6\u56FE\u6CA1\u6709\u6253\u5F00\u3002");
-      await input.applyNotificationModelConfiguration(id, { [key]: value });
+  if (action === "effort" || action === "modelConfig") {
+    const target = ocRemoteChatTarget(chatService, widgetService, lms, a.sessionResource);
+    const id = typeof a.model === "string" && a.model ? a.model : target?.picked() || "";
+    const writing = action === "effort" || !!a.set;
+    if (writing && !target) throw new Error("目标会话不可用；没有修改其它输入框。");
+    if (a.sessionResource && !target && !writing) return { model: id, sections: [] };
+    if (writing) {
+      const key = action === "effort" ? ocFbEffort(target.configView, lms, id)?.key : a.set?.key;
+      if (!key) throw new Error("这个模型没有对应的配置项。");
+      target.set(id, { [key]: ocRemoteOption(lms, id, key, action === "effort" ? a.value : a.set.value) });
     }
-    return ocFbModelConfig(w ?? widgetService.lastFocusedWidget, lms, id);
+    return action === "effort" ? ocFbEffort(target.configView, lms, id) : ocFbModelConfig(target?.configView, lms, id);
   }
   if (action === "stop") {
     if (typeof a.sessionResource !== "string" || !a.sessionResource) throw new Error("未指定目标会话，没有停止任何对话。");
@@ -577,14 +579,16 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
   }
   if (action !== "send") throw new Error("Unknown float ball action.");
   // fb-redo-20261126：悬浮球 / 网页端的消息全部在后台发：直接交给聊天服务（chatService.sendRequest），
-  // 不切换电脑上聊天视图里的对话，不拉起、不聚焦主窗口。模型 / 模式 / 工具沿用电脑上聊天输入框当前的选择。
+  // 不切换桌面焦点。只读目标会话自己的模型、模式和工具；未挂载输入框时使用该会话或服务的默认值。
   const text = String(a.text || "");
   if (!text.trim()) throw new Error("\u6D88\u606F\u4E3A\u7A7A\u3002");
   let resource;
   if (typeof a.key === "string" && a.key) {
     if (!/^[a-f0-9]{64}$/.test(a.key)) throw new Error("Invalid shared chat key.");
-    const reply = await commands.executeCommand("opencode.workspaceHub.prepareContinuation", a.key);
+    if (!a.sessionResource) throw new Error("缺少目标会话。");
+    const reply = await commands.executeCommand("opencode.workspaceHub.prepareContinuation", a.key, a.sessionResource);
     if (!reply?.data || !Array.isArray(reply.data.requests)) throw new Error("Shared chat data is unavailable.");
+    if (!a.sessionResource || a.sessionResource !== reply.sessionResource) throw new Error("目标对话的标识已改变，未发送消息。");
     const res0 = URI.parse(reply.sessionResource);
     const existing = chatService.getSession(res0);
     if (existing?.requestInProgress.get()) throw new Error("\u8FD9\u4E2A\u5BF9\u8BDD\u8FD8\u5728\u751F\u6210\uFF0C\u7B49\u5B83\u7ED3\u675F\u540E\u518D\u53D1\u3002");
@@ -602,7 +606,7 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
     ocFbHold(ref);
     resource = ref.object.sessionResource;
     if (a.workspace && typeof a.workspace === "object" && a.workspace.path) {
-      try { await commands.executeCommand("opencode.chat.webWorkspace", { action: "set", sessionResource: resource.toString(), entry: { kind: "folder", path: String(a.workspace.path), name: String(a.workspace.name || "") } }); } catch {}
+      await commands.executeCommand("opencode.chat.webWorkspace", { action: "set", sessionResource: resource.toString(), entry: { kind: "folder", path: String(a.workspace.path), name: String(a.workspace.name || "") } });
     }
   }
   const attachedContext = [];
@@ -616,11 +620,12 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
   }
   const files = (Array.isArray(a.files) ? a.files : []).filter((p) => typeof p === "string" && p).slice(0, 20).map((p) => URI.file(p));
   for (const uri of files) attachedContext.push({ kind: "file", id: uri.toString(), name: uri.path.split("/").pop() || uri.fsPath, value: uri });
-  const w = widgetService.lastFocusedWidget;
+  const target = ocRemoteChatTarget(chatService, widgetService, lms, resource);
+  if (!target) throw new Error("目标会话已关闭，未发送消息。");
   let ctxFailed = 0;
   if (Array.isArray(a.contexts) && a.contexts.length) {
     const seen = new Set(attachedContext.map((e) => e.id));
-    const r = await ocFbCtxEntries(fbInsta, fbTerminals, a.contexts, w);
+    const r = await ocFbCtxEntries(fbInsta, fbTerminals, a.contexts, target.widgetFor());
     ctxFailed = r.failed;
     for (const e of r.entries) if (!seen.has(e.id)) { seen.add(e.id); attachedContext.push(e); }
   }
@@ -632,14 +637,22 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
       if (m && (!a.model.vendor || String(m.vendor) === String(a.model.vendor)) && (!a.model.id || String(m.id) === String(a.model.id))) { modelId = id; break; }
     }
   }
-  try {
-    if (modelId) { opts.userSelectedModelId = modelId; opts.userSelectedModelConfiguration = w?.input?.getModelConfiguration?.(modelId) ?? lms.getModelConfiguration?.(modelId); }
-    else if (w?.getSelectedModelRequestOptions) Object.assign(opts, w.getSelectedModelRequestOptions());
-  } catch {}
-  try { if (w?.getModeRequestOptions) Object.assign(opts, w.getModeRequestOptions()); } catch {}
+  if (a.model && (a.model.id || a.model.vendor) && !modelId) throw new Error("选定的模型已不可用，未发送消息。");
+  modelId ||= target.picked();
+  if (modelId) {
+    // A new floating-panel draft can carry its own model settings without borrowing a live widget.
+    if (!a.key && a.draftConfig && typeof a.draftConfig === "object") {
+      const patch = Object.fromEntries(Object.entries(a.draftConfig).slice(0, 40).map(([k, v]) => [k, ocRemoteOption(lms, modelId, k, v)]));
+      if (Object.keys(patch).length) target.set(modelId, patch);
+    }
+    opts.userSelectedModelId = modelId;
+    opts.userSelectedModelConfiguration = target.read(modelId);
+  }
+  if (chatService.getSession(resource) !== target.model) throw new Error("目标会话已关闭，未发送消息。");
+  Object.assign(opts, target.widgetFor()?.getModeRequestOptions?.() || {});
   const result = await chatService.sendRequest(resource, text, opts);
   if (result && result.kind === "rejected") throw new Error(String(result.reason || "\u53D1\u9001\u88AB\u62D2\u7EDD\u3002"));
-  return { ok: true, sessionResource: resource.toString(), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
+  return { ok: true, sessionResource: (result?.newSessionResource || resource).toString(), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
 });
 
 CommandsRegistry.registerCommand("opencode.chat.pendingConfirmations", (accessor) => {
@@ -656,7 +669,7 @@ CommandsRegistry.registerCommand("opencode.chat.resolveConfirmation", async (acc
   if (!args || typeof args.sessionResource !== "string" || typeof args.id !== "string") throw new Error("Invalid confirmation reference.");
   const chatService = accessor.get(IChatService);
   const model = chatService.getSession(URI.parse(args.sessionResource));
-  if (!model) return false;
+  if (!model || model.sessionResource.toString() !== args.sessionResource) return false;
   const entry = ocWrPendingConfirmations(model).find((e) => ocWrDescribeConfirmation(e, args.sessionResource).id === args.id);
   if (!entry) return false;
   const allow = args.allow === true;

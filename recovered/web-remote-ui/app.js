@@ -1835,7 +1835,7 @@
   function followOrDrop(key, replacedBy) {
     if (S.chatKey !== key) return;
     if (replacedBy && /^[a-f0-9]{64}$/.test(replacedBy)) { openChat(replacedBy, { keep: true }); return; }
-    toast("这个对话已被删除。", true); stopStream(); S.chatKey = null; store.set("chatKey", null); renderChatEmpty();
+    toast("这个对话已被删除。", true); switchComposer(null, true); stopStream(); S.chatKey = null; store.set("chatKey", null); renderChatEmpty();
   }
   function refreshPending(force) {
     api("approvals").then((v) => {
@@ -2005,16 +2005,37 @@
     if (CONN.es) { CONN.es.close(); CONN.es = null; }
     CONN.retry = 0; scheduleReconnect(S.chatKey, true);
   }
+  let chatViewEpoch = 0;
+  const composerDrafts = new Map(), sendsInFlight = new Set();
+  const viewToken = () => ({ key: S.chatKey || "", epoch: chatViewEpoch });
+  const sameView = (v) => !!v && v.key === (S.chatKey || "") && v.epoch === chatViewEpoch;
+  const actionView = (v) => sameView(v) && !!v.key && S.chat?.key === v.key && S.chat.own;
+  const flightKey = () => S.chatKey || "draft:" + chatViewEpoch;
+  function switchComposer(next, fresh = false) {
+    const prev = S.chatKey || "", key = next || "", input = $("composer-input");
+    if (key !== prev || fresh) {
+      if (input.value) composerDrafts.set(prev, input.value); else composerDrafts.delete(prev);
+      // Bound transient drafts to this page, never to shared local storage.
+      if (composerDrafts.size > 64) composerDrafts.delete(composerDrafts.keys().next().value);
+      input.value = fresh && !key ? "" : composerDrafts.get(key) || "";
+      autosize();
+    }
+    const selected = store.get("model:" + (key || "draft"), "");
+    const sel = $("model-select"); sel.value = [...sel.options].some((o) => o.value === selected) ? selected : "";
+    chatViewEpoch++; S.turnDom = null; S.chatForce = true; S.ctl = null; S.ctlSig = ""; S.ctlBusy = null;
+  }
   function openChat(key, opt) {
-    const keep = !!(opt && opt.keep && (S.chat || S.pendingNew) && $("chat-body").childElementCount);
+    const keep = !!(opt && opt.keep && (S.chat?.key === key || S.pendingNew) && $("chat-body").childElementCount);
+    switchComposer(key);
     S.pendingNew = false;
     stopStream(); S.newSince = 0; S.chatKey = key; store.set("chatKey", key); if (!keep || S.chat?.key !== key) S.chat = null; S.chatLive = null; pendingChat = null; stick = true; CONN.lastId = "";
     $("chat-view").classList.remove("oc-wr-list-mode"); $("chat-list").classList.add("hidden"); $("chat-list").classList.remove("oc-wr-inline"); $("chat-history").classList.remove("checked");
     $("chat-session").classList.remove("oc-wr-welcome-visible");
     // 跟随换了标识的同一个对话时保留已画好的轮次，不闪「加载中…」
     if (!keep) { $("chat-body").textContent = ""; $("chat-body").appendChild(el("div", "oc-wr-empty", "加载中…")); $("chat-title").textContent = (S.chats.find((c) => c.key === key) || {}).title || "对话"; $("chat-sub").textContent = ""; renderApprovals(null); }
-    updateComposer();
-    api("sessions/" + key).then((c) => { if (S.chatKey === key) { renderChat(c); if (c.approvals) renderApprovals(c.approvals); } }).catch((e) => { if (e.status === 404 && S.chatKey === key) { followOrDrop(key, e.data && e.data.replacedBy); return; } fail(e); });
+    updateComposer(); updateEffort(); updateModelStatus();
+    const owner = viewToken();
+    api("sessions/" + key).then((c) => { if (sameView(owner) && c?.key === key) { renderChat(c); if (c.approvals) renderApprovals(c.approvals); } }).catch((e) => { if (!sameView(owner)) return; if (e.status === 404) { followOrDrop(key, e.data && e.data.replacedBy); return; } fail(e); });
     connectStream(key);
     if (!S.ctl || S.ctl.key !== key) { S.ctlSig = ""; loadCtl(); }
   }
@@ -2037,9 +2058,10 @@
   }
   function startPolling(key) {
     if (S.poll) return;
+    const owner = viewToken();
     S.poll = setInterval(() => {
       if (S.chatKey !== key || document.hidden) return;
-      api("sessions/" + key).then((c) => { if (S.chatKey === key) { renderChat(c); if (c.approvals) renderApprovals(c.approvals); } }).catch(() => {});
+      api("sessions/" + key).then((c) => { if (sameView(owner) && c?.key === key) { renderChat(c); if (c.approvals) renderApprovals(c.approvals); } }).catch(() => {});
     }, 2500);
   }
   // 确认卡片：和电脑上同一套 .chat-tool-invocation-part > .chat-confirmation-widget-container > .chat-confirmation-widget2，
@@ -2047,7 +2069,7 @@
   function renderApprovals(view) {
     S.approvals = view;
     const box = $("approvals"); box.textContent = "";
-    const items = (view && view.items) || [];
+    const items = ((view && view.items) || []).filter((it) => it.key && it.key === S.chatKey);
     box.classList.toggle("hidden", !items.length);
     $("chat-session").classList.toggle("oc-wr-has-approvals", items.length > 0);
     if (!items.length) return;
@@ -2094,10 +2116,11 @@
     if (stick) scrollBottom();
   }
   const WEB_Q_DRAFTS = new Map();
+  const questionDraftKey = (it) => JSON.stringify([it.sessionResource, it.id]);
   function renderWebQuestionCard(it) {
     const part = el("div", "chat-tool-invocation-part oc-wr-approval oc-wr-qcard-wrap");
     const card = el("div", "oc-wr-qcard");
-    let draft = WEB_Q_DRAFTS.get(it.id);
+    let draft = WEB_Q_DRAFTS.get(questionDraftKey(it));
     if (!draft) {
       draft = { idx: 0, answers: {} };
       for (const q of it.questions) {
@@ -2106,7 +2129,7 @@
           if (defOpt) draft.answers[q.id] = { selectedValue: defOpt.value !== undefined ? defOpt.value : defOpt.label };
         }
       }
-      WEB_Q_DRAFTS.set(it.id, draft);
+      WEB_Q_DRAFTS.set(questionDraftKey(it), draft);
     }
     const qs = it.questions;
     const paint = () => {
@@ -2203,21 +2226,24 @@
     return part;
   }
   async function submitWebQuestions(it, decision, answers, card) {
+    const owner = viewToken(); if (!actionView(owner) || it.key !== owner.key || !card.isConnected) return;
     card.classList.add("submitting");
     try {
-      await api("approvals/resolve", { method: "POST", body: Object.assign({ id: it.id, sessionResource: it.sessionResource, decision }, answers ? { answers } : {}) });
-      WEB_Q_DRAFTS.delete(it.id);
+      await api("approvals/resolve", { method: "POST", body: Object.assign({ key: owner.key, id: it.id, sessionResource: it.sessionResource, decision }, answers ? { answers } : {}) });
+      WEB_Q_DRAFTS.delete(questionDraftKey(it));
+      if (!sameView(owner)) return;
       status(decision === "deny" ? "已跳过提问" : "已提交回答");
     } catch (e) {
-      fail(e);
+      if (!sameView(owner)) return; fail(e);
       card.classList.remove("submitting");
     }
     refreshApprovals();
   }
   async function resolveApproval(it, decision, card, option) {
+    const owner = viewToken(); if (!actionView(owner) || it.key !== owner.key || !card.isConnected) return;
     for (const b of card.querySelectorAll(".monaco-button")) b.classList.add("disabled");
-    try { await api("approvals/resolve", { method: "POST", body: Object.assign({ id: it.id, sessionResource: it.sessionResource, decision }, option !== void 0 ? { option } : {}) }); card.classList.add("done"); status(decision === "allow" ? "已允许" : decision === "deny" ? "已拒绝" : "已选择"); }
-    catch (e) { fail(e); if (!(e.data && e.data.gone)) for (const b of card.querySelectorAll(".monaco-button")) b.classList.toggle("disabled", b.textContent === "允许" && !!it.customOptions && !(it.options || []).length); }
+    try { await api("approvals/resolve", { method: "POST", body: Object.assign({ key: owner.key, id: it.id, sessionResource: it.sessionResource, decision }, option !== void 0 ? { option } : {}) }); if (!sameView(owner)) return; card.classList.add("done"); status(decision === "allow" ? "已允许" : decision === "deny" ? "已拒绝" : "已选择"); }
+    catch (e) { if (!sameView(owner)) return; fail(e); if (!(e.data && e.data.gone)) for (const b of card.querySelectorAll(".monaco-button")) b.classList.toggle("disabled", b.textContent === "允许" && !!it.customOptions && !(it.options || []).length); }
     refreshApprovals();
   }
   function refreshApprovals() { const key = S.chatKey; if (!key) return; api("approvals?key=" + key).then((v) => { if (S.chatKey === key) renderApprovals(v); }).catch(() => {}); }
@@ -2300,15 +2326,16 @@
     btn.onclick = toggle;
     return box;
   }
-  function footerToolbar(timing, copyText_, retryText, branch) {
+  function footerToolbar(timing, copyText_, retryText, branch, turnId) {
+    const owner = viewToken();
     const ft = el("div", "chat-footer-toolbar"), tb = el("div", "monaco-toolbar"), ab = el("div", "monaco-action-bar"), ul = el("ul", "actions-container"); ul.setAttribute("role", "toolbar");
-    if (retryText) { const lr = el("li", "action-item menu-entry"); const ar = el("a", "action-label codicon codicon-refresh"); ar.setAttribute("role", "button"); ar.tabIndex = 0; ar.title = "重试"; ar.setAttribute("aria-label", "重试"); ar.onclick = () => retryTurn(retryText); lr.appendChild(ar); ul.appendChild(lr); }
+    if (retryText) { const lr = el("li", "action-item menu-entry"); const ar = el("a", "action-label codicon codicon-refresh"); ar.setAttribute("role", "button"); ar.tabIndex = 0; ar.title = "重试"; ar.setAttribute("aria-label", "重试"); ar.onclick = () => retryTurn(owner, turnId, retryText); lr.appendChild(ar); ul.appendChild(lr); }
     // r6：复制按钮和电脑上一样是两层图标（复制 / 已复制对勾），.copied 时切换（应用的 CSS 负责动画）
     const li = el("li", "action-item menu-entry chat-copy-action"); const a = el("a", "action-label"); a.setAttribute("role", "button"); a.tabIndex = 0; a.title = "复制"; a.setAttribute("aria-label", "复制");
     const ics = el("div", "chat-copy-action-icons"); ics.appendChild(el("span", "chat-copy-action-icon chat-copy-action-icon-copy codicon codicon-copy")); ics.appendChild(el("span", "chat-copy-action-icon chat-copy-action-icon-copied codicon codicon-check")); a.appendChild(ics);
     a.onclick = () => { copyText(copyText_); li.classList.add("copied"); setTimeout(() => li.classList.remove("copied"), 1200); }; li.appendChild(a); ul.appendChild(li);
     // r6：第三个按钮 = 电脑上的「多模型分支」（用设置好的分支模型重答这个问题，可并行）
-    if (branch) { const lb = el("li", "action-item menu-entry"); const abr = el("a", "action-label codicon codicon-git-compare"); abr.setAttribute("role", "button"); abr.tabIndex = 0; abr.title = "用设置好的分支模型重答这个问题（可并行）"; abr.setAttribute("aria-label", "多模型分支"); abr.onclick = () => runBranch(); lb.appendChild(abr); ul.appendChild(lb); }
+    if (branch) { const lb = el("li", "action-item menu-entry"); const abr = el("a", "action-label codicon codicon-git-compare"); abr.setAttribute("role", "button"); abr.tabIndex = 0; abr.title = "用设置好的分支模型重答这个问题（可并行）"; abr.setAttribute("aria-label", "多模型分支"); abr.onclick = () => runBranch(owner, turnId); lb.appendChild(abr); ul.appendChild(lb); }
     ab.appendChild(ul); tb.appendChild(ab);
     if (timing && (timing.at || timing.alt || timing.details || timing.usage)) {
       // 和电脑上 renderChatResponseDetails 一样：一天内显示时刻，更早显示相对时间；悬停时刻时上下翻转成用时（更早的是「用时 • 完整日期」）
@@ -2628,7 +2655,7 @@
       const rv = el("div", "value");
       const userLong = t.user.length > 900 || t.user.split("\n").length > 14;
       const bubble = el("div", "chat-markdown-part rendered-markdown"); const ptxt = el("p", "chat-request-text"); ptxt.textContent = t.user; ptxt.dataset.ocAppearedAt = String(t.time || Date.now()); bubble.appendChild(ptxt);
-      rv.appendChild(clampable(bubble, "u:" + t.id, userLong));
+      rv.appendChild(clampable(bubble, S.chatKey + ":u:" + t.id, userLong));
       req.appendChild(rv);
       const tsc = el("div", "chat-request-timestamp-container"); const ts = el("span", "chat-request-timestamp", timeText(t.time)); ts.tabIndex = 0; tsc.appendChild(ts); req.appendChild(tsc);
       req.appendChild(requestHover(t, ti === lastTi));
@@ -2645,7 +2672,7 @@
       t.parts.forEach((p, pi) => {
         const id = "part:" + JSON.stringify([S.chatKey, t.id || ti, p.type, pi]);
         const pTs = p.appearedAt || wrCacheTs(String(t.id || ti) + ":p:" + pi, loading ? Date.now() : respBaseTs);
-        if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; Array.from(d.children).forEach((ch, bi) => { ch.dataset.ocAppearedAt = String(wrCacheTs(String(t.id || ti) + ":p:" + pi + ":b:" + bi, loading && pi === t.parts.length - 1 ? Date.now() : pTs)); }); value.appendChild(clampable(d, "m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
+        if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; Array.from(d.children).forEach((ch, bi) => { ch.dataset.ocAppearedAt = String(wrCacheTs(String(t.id || ti) + ":p:" + pi + ":b:" + bi, loading && pi === t.parts.length - 1 ? Date.now() : pTs)); }); value.appendChild(clampable(d, S.chatKey + ":m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
         else if (p.type === "tool") { const tp = toolPart(p, id, open.has(id)); const sm = tp.querySelector("summary"); if (sm) sm.dataset.ocAppearedAt = String(pTs); value.appendChild(tp); }
         else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); const thItem = box.querySelector(".chat-thinking-item"); if (thItem) thItem.dataset.ocAppearedAt = String(pTs); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; value.appendChild(box); }
         else if (p.type === "edit") edits.push(p.text);
@@ -2662,7 +2689,7 @@
       if (loading) { const rc = runClock(t); clockLabel = rc.label; resp.appendChild(rc.el); }
       const doneAt = t.completedAt || (t.time && t.elapsedMs ? t.time + t.elapsedMs : 0);
       const showBranch = ti === lastTi && !loading && ckIdx < 0 && canRetry() && branchVisible();
-      resp.appendChild(footerToolbar(loading ? null : { at: doneAt, alt: secText(t.elapsedMs), model: modelNameOf(t.model), details: t.details, usage: t.usage }, mdTexts.join("\n\n"), ti === lastTi && !loading && canRetry() && ckIdx < 0 ? t.user : null, showBranch));
+      resp.appendChild(footerToolbar(loading ? null : { at: doneAt, alt: secText(t.elapsedMs), model: modelNameOf(t.model), details: t.details, usage: t.usage }, mdTexts.join("\n\n"), ti === lastTi && !loading && canRetry() && ckIdx < 0 ? t.user : null, showBranch, t.id));
       if (ckIdx >= 0 && ti === lastTi) resp.appendChild(restoredBar(ctl));
       rsc.appendChild(resp); want.push(rs);
       if (fresh && motionOn()) { added = true; for (const r of [rq, rs]) { r.classList.add("chat-smooth-animate-rise", "oc-wr-enter"); r.addEventListener("animationend", () => r.classList.remove("chat-smooth-animate-rise", "oc-wr-enter"), { once: true }); } }
@@ -2725,38 +2752,39 @@
     if (!root.getAnimations) return;
     try { for (const a of root.getAnimations({ subtree: true })) { const t = a.effect && a.effect.getTiming && a.effect.getTiming(); if (t && t.iterations === Infinity && a.startTime !== 0) a.startTime = 0; } } catch {}
   }
-  const canRetry = () => !!(S.chat && S.chat.own && !S.chat.active && S.chatKey);
+  const canRetry = () => !!(S.chatKey && S.chat?.key === S.chatKey && S.chat.own && !S.chat.active);
   // ---------- r6：电脑上的检查点 / 多模型分支 / 思考强度（GET sessions/control，027 opencode.chat.webChatControl） ----------
   // 只对当前打开、本工作区、不在生成中的对话显示检查点；电脑上没加载这个对话时也显示（点了会先在电脑上打开它）
   function ctlFor(c) {
     const k = S.ctl;
     if (!k || !k.supported || k.key !== S.chatKey || !k.checkpoints || !c || !c.own || c.active) return null;
-    if (k.loaded && !k.editing) return null;
+    if (!k.loaded || !k.editing) return null;
     return k;
   }
   function branchVisible() {
     const b = S.ctl && S.ctl.supported && S.ctl.key === S.chatKey ? S.ctl.branch : null;
     if (!b || !b.enabled) return false;
-    return b.focused ? !!b.eligible : true;
+    return b.focused && !!b.eligible && b.models > 0;
   }
   const ctlSigOf = (r) => r && r.supported ? [r.key, r.checkpoints, r.checkpoint, r.canRedo, r.editing, r.loaded, r.branch ? [r.branch.enabled, r.branch.models, r.branch.focused, r.branch.eligible].join(",") : "-"].join("|") : "x";
   async function loadCtl() {
-    if (S.ctlBusy) return;
-    S.ctlBusy = true;
-    const key = S.chatKey || "";
+    const owner = viewToken(), key = owner.key;
+    if (!key || S.ctlBusy?.epoch === owner.epoch) return;
+    S.ctlBusy = owner;
     try {
       const r = await api("sessions/control" + (key ? "?key=" + key : ""));
-      if ((S.chatKey || "") !== key) return;
+      if (!sameView(owner) || S.ctlBusy !== owner) return;
       r.key = key;
       const sig = ctlSigOf(r), changed = sig !== S.ctlSig;
       S.ctl = r; S.ctlSig = sig;
-      updateEffort();
+      updateEffort(); updateModelStatus();
       if (changed && S.chat && S.chatKey) { S.chatForce = true; renderChat(S.chat); }
     } catch (e) { /* 旧版电脑端没有这个接口：不显示这些按钮 */ }
-    finally { S.ctlBusy = false; }
+    finally { if (S.ctlBusy === owner) S.ctlBusy = null; }
   }
   // 请求行上方的检查点条（电脑上 .checkpoint-container）：第一轮是「重新开始」，之后是「还原检查点」；点一次进入确认态（再点执行，× 取消）
   function checkpointBar(t, first) {
+    const owner = viewToken();
     const ck = el("div", "checkpoint-container" + (S.ckTap === t.id ? " group-hovered" : "")); ck.dataset.turn = t.id; ck.appendChild(el("div", "checkpoint-line-left"));
     const tb = el("div", "monaco-toolbar"), ab = el("div", "monaco-action-bar"), ul = el("ul", "actions-container"); ul.setAttribute("role", "toolbar");
     const li = el("li", "action-item menu-entry chat-restore-checkpoint-item");
@@ -2767,7 +2795,7 @@
     a.onclick = (e) => {
       e.stopPropagation();
       if (!li.classList.contains("confirming")) { li.classList.add("confirming"); x.classList.remove("hidden"); a.textContent = first ? "确认重新开始" : "确认还原"; a.insertBefore(el("span", "codicon codicon-discard"), a.firstChild); return; }
-      reset(); restoreCheckpoint(t);
+      reset(); restoreCheckpoint(owner, t);
     };
     x.onclick = (e) => { e.stopPropagation(); reset(); };
     li.append(a, x); ul.appendChild(li); ab.appendChild(ul); tb.appendChild(ab); ck.appendChild(tb);
@@ -2776,43 +2804,49 @@
   }
   // 还原后最后一轮回复下面的「已还原检查点 · 恢复」（电脑上 .checkpoint-restore-container，恢复 = 重做）
   function restoredBar(ctl) {
+    const owner = viewToken();
     const rc = el("div", "checkpoint-restore-container"); rc.appendChild(el("div", "checkpoint-line-left"));
     rc.appendChild(el("span", "checkpoint-label-text", "已还原检查点"));
     const dot = el("span", "checkpoint-dot-separator", "\u00B7"); dot.setAttribute("aria-hidden", "true"); rc.appendChild(dot);
     const tb = el("div", "monaco-toolbar"), ab = el("div", "monaco-action-bar"), ul = el("ul", "actions-container"); ul.setAttribute("role", "toolbar");
     const off = !ctl.canRedo;
     const li = el("li", "action-item menu-entry" + (off ? " disabled" : "")); const a = el("a", "action-label" + (off ? " disabled" : ""), "恢复"); a.setAttribute("role", "button"); a.tabIndex = 0; a.setAttribute("aria-label", "重新应用放弃的工作区更改和聊天"); a.title = "重新应用放弃的工作区更改和聊天"; if (off) a.setAttribute("aria-disabled", "true");
-    a.onclick = () => { if (!off) redoCheckpoint(); };
+    a.onclick = () => { if (!off) redoCheckpoint(owner); };
     li.appendChild(a); ul.appendChild(li); ab.appendChild(ul); tb.appendChild(ab); rc.appendChild(tb); rc.appendChild(el("div", "checkpoint-line-right"));
     return rc;
   }
-  async function restoreCheckpoint(t) {
-    const key = S.chatKey; if (!key) return;
+  async function restoreCheckpoint(owner, t) {
+    if (!actionView(owner) || !ctlFor(S.chat) || !S.chat.turns.some((x) => x.id === t.id)) return;
+    const key = owner.key;
     try {
       status("正在电脑上还原检查点…");
       await api("sessions/" + key + "/checkpoint", { method: "POST", body: { action: "restore", requestId: t.id } });
+      if (!sameView(owner)) return;
       // 和电脑上一样：输入框是空的就把这条请求的文字放回去
       const input = $("composer-input"); if (!input.value.trim()) { input.value = t.user; autosize(); updateComposer(); }
       status("已还原检查点"); S.ctlSig = ""; await loadCtl();
-    } catch (e) { fail(e); }
+    } catch (e) { if (sameView(owner)) fail(e); }
   }
-  async function redoCheckpoint() {
-    const key = S.chatKey; if (!key) return;
+  async function redoCheckpoint(owner) {
+    if (!actionView(owner) || !ctlFor(S.chat)?.canRedo) return;
+    const key = owner.key;
     try {
       await api("sessions/" + key + "/checkpoint", { method: "POST", body: { action: "redo" } });
+      if (!sameView(owner)) return;
       const ck = S.chat && S.ctl && S.chat.turns.find((x) => x.id === S.ctl.checkpoint), input = $("composer-input");
       if (ck && input.value === ck.user) { input.value = ""; autosize(); updateComposer(); }
       status("已恢复"); S.ctlSig = ""; await loadCtl();
-    } catch (e) { fail(e); }
+    } catch (e) { if (sameView(owner)) fail(e); }
   }
-  async function runBranch() {
-    const key = S.chatKey; if (!key) return;
-    try { status("正在电脑上用分支模型重答…"); await api("sessions/" + key + "/branch", { method: "POST", body: {} }); status("已在电脑上开始多模型分支"); setTimeout(loadCtl, 1500); }
-    catch (e) { fail(e); }
+  async function runBranch(owner, turnId) {
+    if (!actionView(owner) || !branchVisible() || S.chat.turns.at(-1)?.id !== turnId) return;
+    const key = owner.key;
+    try { status("正在电脑上用分支模型重答…"); await api("sessions/" + key + "/branch", { method: "POST", body: { requestId: turnId } }); if (!sameView(owner)) return; status("已在电脑上开始多模型分支"); setTimeout(loadCtl, 1500); }
+    catch (e) { if (sameView(owner)) fail(e); }
   }
   // 输入框里的「Thinking Effort」（电脑上 .model-picker-config）：显示电脑上当前模型的思考强度，点开切换（写回电脑上的输入框）
   function effortInfo() {
-    const e = S.ctl && S.ctl.supported ? S.ctl.effort : null;
+    const e = S.chatKey && S.ctl?.key === S.chatKey && S.ctl.supported ? S.ctl.effort : null;
     if (!e || !e.key || !e.options || !e.options.length) return null;
     const m = chosenModel();
     if (m && (m.vendor + "/" + m.id) !== e.model) return null; // 网页端另选了模型：电脑上那个模型的配置不适用
@@ -2830,33 +2864,35 @@
     a.setAttribute("aria-label", t); a.title = t;
   }
   function showEffortMenu() {
-    const e = effortInfo(), a = $("effort-picker"); if (!e) return;
+    const owner = viewToken(), e = effortInfo(), a = $("effort-picker"); if (!e) return;
     const r = a.getBoundingClientRect();
     const items = [{ label: e.title || "Thinking Effort", disabled: true, run: () => {} }];
-    for (const o of e.options) items.push({ label: o.label, checked: o.value === e.value, key: o.value === e.defaultValue ? "Default" : "", run: () => setEffort(o.value) });
+    for (const o of e.options) items.push({ label: o.label, checked: o.value === e.value, key: o.value === e.defaultValue ? "Default" : "", run: () => setEffort(owner, e.model, o.value) });
     a.setAttribute("aria-expanded", "true");
     showMenu(r.left, r.top, items, a);
     const m = $("ctxmenu"), h = m.getBoundingClientRect().height; m.style.top = Math.max(4, r.top - h - 4) + "px";
     m.classList.add("oc-wr-effort-menu");
   }
-  async function setEffort(v) {
-    const e = effortInfo(); if (!e) return;
+  async function setEffort(owner, model, v) {
+    const e = effortInfo(); if (!actionView(owner) || e?.model !== model) return;
     try {
-      const r = await api("sessions/control/effort", { method: "POST", body: { model: e.model, value: v } });
+      const r = await api("sessions/control/effort", { method: "POST", body: { key: owner.key, model, value: v } });
+      if (!sameView(owner) || effortInfo()?.model !== model) return;
       if (r && r.effort && S.ctl) { S.ctl.effort = r.effort; updateEffort(); }
       const o = (r && r.effort ? r.effort.options : e.options).find((x) => x.value === v);
       status("思考强度：" + (o ? o.label : v) + "（电脑上已同步）");
-    } catch (er) { fail(er); loadCtl(); }
+    } catch (er) { if (sameView(owner)) { fail(er); loadCtl(); } }
   }
   // VS Code 请求行的悬停工具栏 .request-hover（这里放「复制」和「重试」）
   function requestHover(t, last) {
+    const owner = viewToken();
     const h = el("div", "request-hover"), tb = el("div", "monaco-toolbar"), ab = el("div", "monaco-action-bar"), ul = el("ul", "actions-container"); ul.setAttribute("role", "toolbar");
     const add = (icon, title, fn) => { const li = el("li", "action-item"); const a = el("a", "action-label codicon codicon-" + icon); a.setAttribute("role", "button"); a.tabIndex = 0; a.title = title; a.setAttribute("aria-label", title); a.onclick = (e) => { e.stopPropagation(); fn(); }; li.appendChild(a); ul.appendChild(li); };
     add("copy", "复制", () => copyText(t.user));
-    if (last && canRetry()) add("refresh", "重新发送", () => retryTurn(t.user));
+    if (last && canRetry()) add("refresh", "重新发送", () => retryTurn(owner, t.id, t.user));
     ab.appendChild(ul); tb.appendChild(ab); h.appendChild(tb); return h;
   }
-  function retryTurn(text) { if (!text || !canRetry()) return; sendText(text, false); }
+  function retryTurn(owner, id, text) { if (!actionView(owner) || S.chat.turns.at(-1)?.id !== id || !text || !canRetry()) return; sendText(text, false); }
   // r5：失败的回复和电脑上一样是 .chat-notification-widget（红色错误图标 + 带边框的说明），不加「失败：」前缀
   function errorWidget(text) {
     const w = el("div", "chat-notification-widget"); const ic = el("div", "chat-error-codicon"); ic.appendChild(el("span", "codicon codicon-error")); w.appendChild(ic);
@@ -2899,7 +2935,7 @@
     else if (c && !c.own) { disabled = true; msg = "其它工作区的对话，只读"; }
     input.disabled = disabled;
     const working = !!(c && c.active);
-    const sendOff = disabled || S.sending || working || !input.value.trim();
+    const sendOff = disabled || sendsInFlight.has(flightKey()) || working || !input.value.trim();
     $("send-btn").disabled = sendOff;
     $("send-btn").classList.toggle("disabled", sendOff);
     $("send-btn").parentElement.classList.toggle("disabled", sendOff);
@@ -2913,8 +2949,9 @@
   async function send() { return sendText($("composer-input").value.trim(), true); }
   async function sendText(text, fromComposer) {
     const input = $("composer-input");
-    if (!text || S.sending) return;
-    S.sending = true; updateComposer();
+    const owner = viewToken(), flight = flightKey();
+    if (!text || sendsInFlight.has(flight) || (owner.key && (!actionView(owner) || S.chat.active))) return;
+    sendsInFlight.add(flight); updateComposer();
     const model = chosenModel();
     try {
       if (S.chatKey) {
@@ -2922,8 +2959,8 @@
         if (fromComposer) { input.value = ""; autosize(); }
         let r;
         try { r = await api("sessions/" + key + "/send", { method: "POST", body: { text, model } }); }
-        catch (e) { if (fromComposer && S.chatKey === key && !input.value) { input.value = text; autosize(); } throw e; }
-        if (S.chatKey !== key) return;
+        catch (e) { if (fromComposer && sameView(owner) && !input.value) { input.value = text; autosize(); } throw e; }
+        if (!sameView(owner)) return;
         stick = true; status(r?.key ? "已发送到电脑" : "已发送；目标会话标识尚未同步，未切换对话。");
         // 电脑上接着生成的是另一个会话（例如另起的「· 恢复」会话）：跟过去，停在聊天里
         if (r && r.key && r.key !== key && S.chatKey === key) { openChat(r.key, { keep: true }); loadChats(); }
@@ -2934,11 +2971,14 @@
         showPendingNew(text);
         let r;
         try { r = await api("sessions/new", { method: "POST", body: { text, model } }); }
-        catch (e) { if (S.newSince === intent && !S.chatKey) { S.newSince = 0; renderChatEmpty(); if (fromComposer && !input.value) { input.value = text; autosize(); } } throw e; }
+        catch (e) { if (sameView(owner) && S.newSince === intent && !S.chatKey) { S.newSince = 0; renderChatEmpty(); if (fromComposer && !input.value) { input.value = text; autosize(); } } throw e; }
         // 先进入新对话再刷新列表（列表里暂时没有它也不会退出）
-        if (S.newSince === intent && !S.chatKey) { S.newSince = 0; if (r.key) openChat(r.key, { keep: true }); else status("已发送；目标标识尚未同步，请稍后从列表选择。 "); loadChats(); }
+        if (sameView(owner) && S.newSince === intent && !S.chatKey) { S.newSince = 0; if (r.key) openChat(r.key, { keep: true }); else status("已发送；目标标识尚未同步，请稍后从列表选择。 "); loadChats(); }
       }
-    } catch (e) { fail(e); } finally { S.sending = false; updateComposer(); }
+    } catch (e) {
+      if (sameView(owner)) fail(e);
+      else if (fromComposer && owner.key && !composerDrafts.has(owner.key)) composerDrafts.set(owner.key, text);
+    } finally { sendsInFlight.delete(flight); updateComposer(); }
   }
   // r5：新对话发出去后马上进入对话视图（和电脑上一样先显示自己的消息 + 正在生成），不再停在列表上等电脑建好对话
   function showPendingNew(text) {
@@ -2957,8 +2997,8 @@
     try {
       const r = await api("models");
       S.models = r.models || [];
-      const sel = $("model-select"), saved = store.get("model", "");
-      sel.textContent = ""; const d = el("option", "", "自动（电脑上当前的模型）"); d.value = ""; sel.appendChild(d);
+      const sel = $("model-select"), saved = store.get("model:" + (S.chatKey || "draft"), "");
+      sel.textContent = ""; const d = el("option", "", "自动（本对话模型或默认模型）"); d.value = ""; sel.appendChild(d);
       const groups = new Map();
       for (const m of S.models) { if (!groups.has(m.vendor)) groups.set(m.vendor, []); groups.get(m.vendor).push(m); }
       for (const [vendor, list] of groups) {
@@ -2979,11 +3019,12 @@
     try { tail = decodeURIComponent(tail); } catch {}
     return tail;
   }
-  function desktopModelName() { const m = WB.data && WB.data.model; return m ? (m.name || m.id) : ""; }
+  function sessionModelName() { return S.ctl?.key === S.chatKey && S.ctl?.effort?.modelName || modelNameOf(S.chat?.turns?.at(-1)?.model) || ""; }
   function showModelMenu() {
-    const a = $("model-picker"), r = a.getBoundingClientRect(), cur = $("model-select").value, dm = desktopModelName();
-    const pick = (v) => { $("model-select").value = v; store.set("model", v); updateModelStatus(); updateEffort(); };
-    const items = [{ label: "自动（电脑上当前的模型" + (dm ? "：" + dm : "") + "）", checked: !cur, run: () => pick("") }];
+    const a = $("model-picker"), r = a.getBoundingClientRect(), cur = $("model-select").value, dm = sessionModelName();
+    const owner = viewToken();
+    const pick = (v) => { if (!sameView(owner)) return; $("model-select").value = v; store.set("model:" + (owner.key || "draft"), v); updateModelStatus(); updateEffort(); };
+    const items = [{ label: "自动（本对话模型或默认模型" + (dm ? "：" + dm : "") + "）", checked: !cur, run: () => pick("") }];
     const groups = new Map(); for (const m of S.models) { if (!groups.has(m.vendor)) groups.set(m.vendor, []); groups.get(m.vendor).push(m); }
     for (const [, list] of groups) { items.push("-"); for (const m of list) { const v = JSON.stringify({ vendor: m.vendor, id: m.id }); items.push({ label: m.name || m.id, checked: cur === v, run: () => pick(v) }); } }
     if (!S.models.length) items.push({ label: "电脑上没有可选的模型", disabled: true, run: () => {} });
@@ -2991,7 +3032,7 @@
     showMenu(r.left, r.top, items, a);
     const m = $("ctxmenu"), h = m.getBoundingClientRect().height; m.style.top = Math.max(4, r.top - h - 4) + "px";
   }
-  function updateModelStatus() { const o = $("model-select").selectedOptions[0]; $("model-label").textContent = o && o.value ? o.textContent : (desktopModelName() || "自动"); $("model-label").parentElement.title = "选择模型（" + (o && o.value ? o.textContent : "电脑上当前的模型") + "）"; $("sb-model").innerHTML = ICO.chat; $("sb-model").appendChild(el("span", "", o && o.value ? o.textContent : "默认模型")); }
+  function updateModelStatus() { const o = $("model-select").selectedOptions[0]; $("model-label").textContent = o && o.value ? o.textContent : (sessionModelName() || "自动"); $("model-label").parentElement.title = "选择模型（" + (o && o.value ? o.textContent : "本对话模型或默认模型") + "）"; $("sb-model").innerHTML = ICO.chat; $("sb-model").appendChild(el("span", "", o && o.value ? o.textContent : "默认模型")); }
   function showAux(which) {
     S.aux = which; store.set("aux", which);
     if (DOCK.shown) dockActivate(which, dockMovedAway(which)); else { $("bridge-page").classList.toggle("hidden", which !== "bridge"); $("chat-view").classList.toggle("hidden", which !== "chat"); }
@@ -3053,7 +3094,7 @@
     $("chat-title").onclick = () => toggleChatList();
     $("chat-back").onclick = () => newChat();
     $("new-chat").onclick = newChat;
-    $("model-select").onchange = () => { store.set("model", $("model-select").value); updateModelStatus(); };
+    $("model-select").onchange = () => { store.set("model:" + (S.chatKey || "draft"), $("model-select").value); updateModelStatus(); updateEffort(); };
     $("model-picker").onclick = (e) => { e.preventDefault(); e.stopPropagation(); showModelMenu(); };
     $("effort-picker").onclick = (e) => { e.preventDefault(); e.stopPropagation(); showEffortMenu(); };
     $("effort-picker").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showEffortMenu(); } };
@@ -3065,7 +3106,7 @@
     for (const b of document.querySelectorAll("#aux-tabs .action-item")) b.onclick = () => showAux(b.dataset.aux);
     setInterval(() => { if (!document.hidden && chatVisible()) loadChats(); }, 8000);
   }
-  function newChat() { S.newSince = 0; if (S.aux !== "chat") showAux("chat"); stopStream(); S.chatKey = null; store.set("chatKey", null); renderChatEmpty(); loadChats(); if (isPhone()) setMobile("chat"); else toggleChat(true); setTimeout(() => $("composer-input").focus(), 50); }
+  function newChat() { switchComposer(null, true); updateEffort(); updateModelStatus(); S.newSince = 0; if (S.aux !== "chat") showAux("chat"); stopStream(); S.chatKey = null; store.set("chatKey", null); renderChatEmpty(); loadChats(); if (isPhone()) setMobile("chat"); else toggleChat(true); setTimeout(() => $("composer-input").focus(), 50); }
 
   // ---------- webui-live-fix-20261123：电脑上工作台的实时状态（/web/api/workbench） ----------
   // 打开的编辑器标签、Bridge 任务（任务面板）、状态栏（问题 / AI 队列 / MCP 模式）、当前对话模型、Bridge 状态。每 5 秒刷新一次（页面可见时）。
@@ -3606,16 +3647,21 @@
     return out;
   }
   async function openPermMenu(anchor) {
-    let r; try { r = await api("ide/chatmenu"); } catch (e) { fail(e); return; }
+    const owner = viewToken();
+    if (!actionView(owner)) { menuAt(anchor, [{ label: "请先打开一个可编辑的对话", disabled: true, run: () => {} }], true); return; }
+    let r; try { r = await api("ide/chatmenu?key=" + owner.key); } catch (e) { if (sameView(owner)) fail(e); return; }
+    if (!actionView(owner)) return;
     menuAt(anchor, deskMenuItems(r.items, async (it) => {
-      try { await api("ide/chatmenu", { method: "POST", body: { id: it.id } }); status("已设置「" + it.label + "」"); loadWorkbench(); } catch (e) { fail(e); }
+      if (!actionView(owner)) return;
+      try { await api("ide/chatmenu", { method: "POST", body: { key: owner.key, id: it.id } }); if (!sameView(owner)) return; status("已设置「" + it.label + "」"); loadWorkbench(); } catch (e) { fail(e); }
     }), true);
   }
   async function openWsMenu(anchor) {
-    const key = S.chatKey;
+    const owner = viewToken(), key = owner.key;
     if (!key) { menuAt(anchor, [{ label: "先打开或新建一个对话，再选择它的工作区", disabled: true, run: () => {} }], true); return; }
     let r; try { r = await api("sessions/" + key + "/workspace"); } catch (e) { fail(e); return; }
-    const set = async (body, okText) => { try { await api("sessions/" + key + "/workspace", { method: "POST", body }); status(okText); loadWorkbench(); } catch (x) { fail(x); } };
+    if (!sameView(owner)) return;
+    const set = async (body, okText) => { if (!actionView(owner)) return; try { await api("sessions/" + key + "/workspace", { method: "POST", body }); if (!sameView(owner)) return; status(okText); loadWorkbench(); } catch (x) { if (sameView(owner)) fail(x); } };
     const cur = r.current, curKey = cur && cur.kind !== "home" ? String(cur.path || "").toLowerCase() : "";
     const items = [{ label: cur ? "当前：" + cur.name + (cur.path ? "（" + cur.path + "）" : "") + (r.isDefault ? "（默认）" : "") : "当前对话未选择工作区", disabled: true, run: () => {} }];
     if ((r.entries || []).length) { items.push("-"); for (const en of r.entries.slice(0, 12)) items.push({ label: en.name, title: [en.open ? "当前打开" : "", en.path].filter(Boolean).join(" · "), checked: en.path.toLowerCase() === curKey, run: () => set({ action: "set", entry: { kind: "folder", path: en.path, name: en.name } }, "对话工作区：" + en.name) }); }
@@ -4252,8 +4298,9 @@
       drawQuick("先打开一个文件");
     } else if (v.startsWith("@")) {
       const q = v.slice(1).trim();
-      const all = [{ label: "电脑上当前的模型", value: "" }].concat(S.models.map((m) => ({ label: m.name || m.id, desc: m.vendor, value: JSON.stringify({ vendor: m.vendor, id: m.id }) })));
-      QI.items = all.filter((m) => !q || fuzzy(q, m.label + " " + (m.desc || ""))).map((m) => ({ label: m.label, desc: m.desc, run: () => { $("model-select").value = m.value; store.set("model", m.value); updateModelStatus(); } }));
+      const owner = viewToken();
+      const all = [{ label: "本对话模型或默认模型", value: "" }].concat(S.models.map((m) => ({ label: m.name || m.id, desc: m.vendor, value: JSON.stringify({ vendor: m.vendor, id: m.id }) })));
+      QI.items = all.filter((m) => !q || fuzzy(q, m.label + " " + (m.desc || ""))).map((m) => ({ label: m.label, desc: m.desc, run: () => { if (!sameView(owner)) return; $("model-select").value = m.value; store.set("model:" + (owner.key || "draft"), m.value); updateModelStatus(); updateEffort(); } }));
       drawQuick(S.models.length ? "没有匹配的模型" : "电脑上没有可选的模型");
     } else {
       const q = v.trim(), seq = ++QI.seq;
