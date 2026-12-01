@@ -418,10 +418,24 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       if(sc.toggles?.length){const box=el('div',null,'tc-mtoggles');box.append(el('div','额外配置','tc-mtoggles-h'));for(const t of sc.toggles){const row=el('label',null,'tc-switch-row');row.title=t.description||'';const cb=el('input');cb.type='checkbox';cb.className='tc-switch';cb.checked=(mcfg[t.key]||(t.default?'on':'off'))==='on';cb.onchange=()=>{const v=cb.checked?'on':'off';if(v===(t.default?'on':'off'))delete mcfg[t.key];else mcfg[t.key]=v;};row.append(el('span',t.label,'tc-switch-label'),cb);box.append(row);}dyn.append(box);}};
     const num=(min,max,step,val)=>{const i=el('input');i.type='number';i.min=String(min);if(max!=null)i.max=String(max);i.step=String(step);i.placeholder='默认';i.value=val??'';return i;};
     const par=field(s3,'并行上限（节点数）',num(1,null,1,m?.maxParallel),'maxParallel');par.placeholder='不限';{const li=m?.id?data?.team?.limitInfo?.[m.id]:null;par.title='这位成员在画布上最多放几个节点，每个节点是一个同时独立工作的实例。留空 = 不限；只有模型真的拒绝并发（429/限流）时才会自动学到上限，生效的是你设的值和实测值中较小的那个。'+(li?.detected?`\n实测：模型 ${li.model} 只接受 ${li.detected} 个并发（${li.detectedAt||''}），超出的调用会排队重试。`:'');if(li?.detected&&!m?.maxParallel)par.placeholder=`不限（实测上限 ${li.detected}）`;}
-s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('子代理','subagents');subSettings.open=true;subSettings.append(subHost);setModel(m?.model||null);
+s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('子代理','subagents');subSettings.open=true;subSettings.append(subHost);
+    let readMemberSub=()=>undefined;
+    if(opts.memberForm){
+      const cfg=team().settings?.[m?.id]?.subagentOptions||team().draft?.subagents||{};
+      const depth=el('select');for(const n of [...new Set([1,2,3,...([4,5].includes(cfg.maxDepth)?[cfg.maxDepth]:[])])])depth.append(new Option(String(n),String(n)));
+      depth.value=String(cfg.maxDepth||1);field(subHost,'最大嵌套深度',depth,'subDepth');
+      const model=el('select');model.append(new Option('跟随当前成员模型',''));
+      for(const ref of catalogModels())model.append(new Option(ref.name||ref.id,modelValue(ref)));
+      const old=cfg.model&&typeof cfg.model==='object'?cfg.model:null;
+      if(old&&![...model.options].some(o=>o.value===modelValue(old)))model.append(new Option(old.name||old.id,modelValue(old)));
+      model.value=modelValue(old);field(subHost,'子代理模型',model,'subModel');
+      const choose=check(subHost,'choice','允许在已有许可范围内选择子模型',cfg.allowModelChoice===true);
+      readMemberSub=()=>({maxDepth:Number(depth.value),model:model.value?JSON.parse(model.value):null,allowModelChoice:choose.checked,allowedModels:Array.isArray(cfg.allowedModels)?cfg.allowedModels:[]});
+    }
+    setModel(m?.model||null);
     if(opts.open===false){s1.open=!!(m?.personaId||m?.goal||m?.backstory);s2.open=!!(m?.tools||m?.writeScope||m?.confirm);s3.open=true;}
-    const setKind=kind=>{s3.hidden=subSettings.hidden=kind==='mcp';};setKind(m?.kind||'api');
-    return {root,setKind,setModel,subHost,s3,read(){
+    const setKind=kind=>{s3.hidden=kind==='mcp';subSettings.hidden=s3.hidden||!opts.memberForm;};setKind(m?.kind||'api');
+    return {root,setKind,setModel,subHost,s3,readMemberSub,read(){
       const t=null,n=null;const mp=par.value.trim()===''?null:Number(par.value);if(mp!==null&&!(Number.isSafeInteger(mp)&&mp>=1))throw Error('并行上限必须是 ≥1 的整数；留空表示不限。');
       const on=toolBoxes.filter(b=>b.checked).map(b=>b.value),tools=cat.tools.every(x=>on.includes(x.id))&&!on.some(v=>v.startsWith('mcp:'))?null:on;
       const ws=scope.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),conf=confBoxes.filter(b=>b.checked).map(b=>b.value);
@@ -995,7 +1009,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     for(const s of list){const row=el('div',null,'tc-sub-row');row.append(el('span',s.name,'tc-sub-name'),el('span',subLabels[s.status]||s.status,'tc-pill'));const op=el('button','查看对话','tc-ghost');op.type='button';op.onclick=()=>openSub(s.id);row.append(op);const del=el('button','删除','tc-danger-link');del.type='button';del.onclick=()=>act('teamDeleteSubagent',{subId:s.id},del).catch(()=>{});row.append(del);box.append(row);}
     if(list.length>1){const all=el('button','全部删除','tc-danger-link');all.type='button';all.onclick=()=>act('teamDeleteSubagent',{parentId:editing.id},all).catch(()=>{});box.append(all);}}
   function openEditor(member){editing=member||null;deleteArmed=false;placeAfterSave=false;closeModelPop();$('tc-delete').textContent='删除成员';$('tc-form').hidden=false;$('tc-editor-empty').hidden=true;$('tc-delete').hidden=!member;$('tc-dm').hidden=!member||member.kind!=='api';$('tc-editor-title').textContent=member?'编辑成员':'新成员';$('tc-name').value=member?.name||'';fillRoles(member?.roleId);$('tc-kind').value=member?.kind||'api';fillModels(modelValue(member?.model));$('tc-enabled').checked=member?member.enabled:true;$('tc-paths').value=(member?.allowedPaths||['.']).join('\n');$('tc-shell').checked=member?.allowShell===true;$('tc-delete').hidden=!member;$('tc-dm').hidden=!member||member.kind!=='api';$('tc-delete').textContent='删除成员';$('tc-role-name').value='';$('tc-role-duty').value='';
-    const st=member?team().settings?.[member.id]||{}:{};$('tc-allow-sub').checked=st.allowSubagents===true;$('tc-sub-max').value=String(st.maxSubagents||3);const subBox=(window.__tcSubBox||=$('tc-sub-box'));memberCustom=customEditor(member,{open:false});$('tc-custom').replaceChildren(memberCustom.root);if(subBox)memberCustom.subHost.append(subBox);syncKind();drawSubList();pendingAvatar=undefined;syncEditorAvatar();setTimeout(()=>$('tc-name').focus(),0);}
+    const st=member?team().settings?.[member.id]||{}:{};$('tc-allow-sub').checked=st.allowSubagents===true;$('tc-sub-max').value=String(st.maxSubagents||3);const subBox=(window.__tcSubBox||=$('tc-sub-box'));memberCustom=customEditor(member,{open:false,memberForm:true});$('tc-custom').replaceChildren(memberCustom.root);if(subBox)memberCustom.subHost.prepend(subBox);syncKind();drawSubList();pendingAvatar=undefined;syncEditorAvatar();setTimeout(()=>$('tc-name').focus(),0);}
   function closeEditor(){editing=null;$('tc-form').hidden=true;$('tc-editor-empty').hidden=false;if(page==='members')drawMembers();}
   function editMember(member,place){if(member&&member.memberId)member=members().find(x=>x.id===member.memberId)||member;if(member?.temporary){notice('临时成员是正在连接的 MCP 对话，断开后自动消失，不能编辑或删除。');return;}showPage('members');openEditor(member);placeAfterSave=!member&&!!place;drawMembers();}
   $('tc-add').onclick=()=>{openEditor(null);drawMembers();};document.addEventListener('pointerdown',event=>{if(!$('tc-presetpop').hidden&&!event.target.closest('#tc-preset-btn,#tc-presetpop'))closePresetPop();if(!$('tc-model-pop').hidden&&!event.target.closest('.tc-mpick'))closeModelPop();});$('tc-dm').onclick=()=>{if(!editing)return;const id=editing.id;closeEditor();openChat(dmFor(id));};$('tc-cancel').onclick=closeEditor;
@@ -1010,7 +1024,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       const paths=$('tc-paths').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
       const savedMember=await api('saveEmployee',{id:editing?.id,expected_version:editing?.version,name:$('tc-name').value.trim(),kind,roleId,model,allowedPaths:paths.length?paths:['.'],allowShell:$('tc-shell').checked,canManage:false,enabled:$('tc-enabled').checked,...(memberCustom?memberCustom.read():{})});
       const memberId=savedMember?.id||editing?.id;const place=placeAfterSave&&!editing&&memberId;
-      if(memberId)await api('teamMemberSettings',{memberId,allowSubagents:kind==='api'&&$('tc-allow-sub').checked,maxSubagents:Number($('tc-sub-max').value)||3});
+      if(memberId)await api('teamMemberSettings',{memberId,allowSubagents:kind==='api'&&$('tc-allow-sub').checked,maxSubagents:Number($('tc-sub-max').value)||3,subagentOptions:kind==='api'?memberCustom?.readMemberSub():undefined});
       if(memberId&&!editing&&pendingAvatar){try{await api('teamMemberAvatar',{memberId,avatar:pendingAvatar});}catch(error){notice(error.message,true);}}pendingAvatar=undefined;
       notice('已保存');closeEditor();await api('refresh');if(place){await addToCanvas(memberId);showPage('canvas');}
     }catch(error){notice(error.message,true);}finally{button.disabled=false;}});
@@ -1255,24 +1269,6 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     items.push('-',{label:'分类精细权限（本对话）',disabled:true},catSub('write','文件写入与补丁'),catSub('command','运行终端命令'),catSub('desktop','桌面与键鼠控制'),catSub('other','MCP 与自定义工具'));
     items.push('-',{label:'隔离沙箱',checked:sb,title:sb?'已开启：AI 运行的终端命令只能写入工作区；点击关闭':'点击开启：AI 运行的终端命令只能写入工作区',run:()=>act('teamSandbox',{channel:ch}).catch(()=>{})},{label:'命令审批规则 (.opencode/approvals.json)…',run:()=>act('teamChatPermRule',{manage:true}).catch(()=>{})});
     tcMenu(anchor,items);}
-  function moreMenu(anchor){
-    const aiT=team().aiTitle!==false;
-    tcMenu(anchor,[
-      {label:'主题',run:()=>act('teamMoreCmd',{cmd:'manageThemes',channel}).catch(()=>{})},
-      {label:'工具',run:()=>openToolsModal()},
-      {label:'指令',run:()=>act('teamMoreCmd',{cmd:'manageCommands',channel}).catch(()=>{})},
-      {label:'Skill',run:()=>act('teamMoreCmd',{cmd:'manageSkills',channel}).catch(()=>{})},
-      {label:'插件',run:()=>act('teamMoreCmd',{cmd:'managePlugins',channel}).catch(()=>{})},
-      {label:'模型提供商',run:()=>act('teamMoreCmd',{cmd:'manageProviders',channel}).catch(()=>{})},
-      '-',
-      {label:'记忆库',run:()=>act('teamMoreCmd',{cmd:'openMemory',channel}).catch(()=>{})},
-      {label:'审批规则',run:()=>act('teamMoreCmd',{cmd:'manageApprovals',channel}).catch(()=>{})},
-      {label:'市场',run:()=>act('teamMoreCmd',{cmd:'openMarket',channel}).catch(()=>{})},
-      '-',
-      {label:'压缩上下文',hint:'/compact',run:()=>act('teamMoreCmd',{cmd:'compactNow',channel}).catch(()=>{})},
-      {label:'AI 命名对话',checked:aiT,run:()=>act('teamMoreCmd',{cmd:'toggleAiTitle',channel}).catch(()=>{})}
-    ]);
-  }
   async function openToolsModal(){
     const host=$('tc-tools-modal');if(!host)return;
     host.hidden=false;host.replaceChildren();
@@ -1913,7 +1909,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   let steerPref='steer';
   async function send(overrideSteer){
     const input=$('tc-input');const rawText=input.value.trim();if(!rawText&&!attachments.length)return;
-    if(/^\/tools\s*$/i.test(rawText)&&!attachments.length){input.value='';autoGrow();syncSendBtn();openToolsModal($('tc-gear-btn')||$('refresh'));return;}
+    if(/^\/tools\s*$/i.test(rawText)&&!attachments.length){input.value='';autoGrow();syncSendBtn();openToolsModal();return;}
     const sendAtts=attachments.map(a=>({
       id:a.id,name:a.name,path:a.path||'',mimeType:a.mimeType||'',kind:a.kind||(ocIsImg(a.path||a.name)||/^image\//i.test(a.mimeType||'')?'image':a.binary?'binary':'text'),
       size:a.size||0,binary:!!a.binary,text:a.text||'',dataUrl:a.dataUrl||''
@@ -2058,7 +2054,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   const BUILTIN_SLASH=[
     {id:'slash:compact',kind:'slash',insert:'/compact ',name:'/compact',desc:'整理压缩当前会话早期上下文'},
     {id:'slash:goal',kind:'slash',insert:'/goal ',name:'/goal',desc:'查看或设定本会话固定目标'},
-    {id:'slash:tools',kind:'slash',insert:'/tools',name:'/tools',desc:'打开本对话可用工具开关面板',runNow:()=>openToolsModal($('tc-gear-btn')||$('refresh'))},
+    {id:'slash:tools',kind:'slash',insert:'/tools',name:'/tools',desc:'打开本对话可用工具开关面板',runNow:()=>openToolsModal()},
     {id:'slash:clear',kind:'slash',insert:'/clear',name:'/clear',desc:'清空当前对话记录',runNow:()=>act('teamClearChat',{channel}).catch(()=>{})},
     {id:'slash:commands',kind:'slash',insert:'/commands',name:'/commands',desc:'查看项目自定义命令 (.opencode/commands)',runNow:()=>act('teamMoreCmd',{op:'commands',channel}).catch(()=>{})},
     {id:'slash:skills',kind:'slash',insert:'/skills',name:'/skills',desc:'查看已加载技能 (SKILL.md)',runNow:()=>act('teamMoreCmd',{op:'skills',channel}).catch(()=>{})},
@@ -2228,7 +2224,6 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&teamPop){closeTeamPop();e.stopPropagation();}},true);
    /* 预设已去掉 */const pw=document.querySelector('.cv-presetwrap');if(pw){const sep=pw.previousElementSibling;if(sep?.classList.contains('cv-sep'))sep.remove();pw.hidden=true;pw.style.display='none';}}
   {const head=document.querySelector('#page-chat .tc-convs-head');if(head&&!$('tc-conv-new')){head.replaceChildren(el('span','对话','tc-convs-title'));const nb=el('button',null,'tc-conv-newbtn');nb.id='tc-conv-new';nb.type='button';nb.title='新对话';nb.setAttribute('aria-label','新对话');nb.append(el('span',null,'tc-conv-newico'),el('span','新对话'));nb.onclick=()=>newConv(nb);head.append(nb);}}
-  {const mb=$('tc-more-btn');if(mb)mb.remove();const rf=$('refresh');if(rf&&!$('tc-gear-btn')){const gb=el('button',null,'tc-icon-btn');gb.id='tc-gear-btn';gb.type='button';gb.title='设置（工具、指令、Skill、插件）';gb.setAttribute('aria-label','设置');gb.setAttribute('aria-haspopup','menu');gb.innerHTML='<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M12.42 3.58l-1.06 1.06M4.64 11.36l-1.06 1.06"/></svg>';gb.onclick=e=>{e.stopPropagation();if(tcMenuRoot){tcMenuClose();return;}moreMenu(gb);};const hd=document.querySelector('header.tc-head');if(hd)hd.appendChild(gb);else rf.after(gb);}}
   $('refresh').onclick=()=>act('refresh',{},$('refresh')).catch(()=>{});
   let lastStateSig='';
   window.addEventListener('message',event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='state'){const sig=JSON.stringify(message.value);if(sig===lastStateSig)return;lastStateSig=sig;render(message.value);return;}if(message.type==='error'){notice(message.message,true);return;}if(message.type==='result'){const entry=pending.get(message.id);if(!entry)return;pending.delete(message.id);if(message.error)entry.reject(Error(message.error));else entry.resolve(message.value);}});
@@ -2298,7 +2293,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   const ago = (t) => { if (!t) return ''; const s = Math.max(0, Math.round(((snap?.now || Date.now()) - t) / 1000)); return s < 60 ? s + ' 秒前' : s < 3600 ? Math.round(s / 60) + ' 分钟前' : s < 86400 ? Math.round(s / 3600) + ' 小时前' : Math.round(s / 86400) + ' 天前'; };
   // collab-refresh: 子代理 / 子会话不上 AI 画布（扩展端带 subagent / parentId 等标记时生效）
   const isSubAi = (a) => !!a && (a.subagent === true || a.isSubagent === true || !!a.parentId || !!a.parentID || !!a.parent || !!a.parentSessionId || a.kind === 'subagent');
-  const ais = () => (snap?.ais || []).filter((a) => !isSubAi(a));
+  const ais = () => (snap?.ais || []).filter((a) => !isSubAi(a) && !a.duty);
   const aiByKey = (k) => ais().find((a) => a.key === k);
   const projName = (id) => snap?.projects?.find((p) => p.id === id)?.name || '没在项目里';
   const statusOf = (a) => a.needs > 0 ? { cls: 'needs', text: '等你 ' + a.needs } : a.stuck ? { cls: 'stuck', text: '可能卡住' } : a.duty && a.status !== 'working' ? { cls: 'waiting', text: '值守中' } : { cls: a.status, text: ST[a.status] || a.status }; // hark-duty-20261127

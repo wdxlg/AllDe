@@ -253,7 +253,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function teamAgentRelations(team,agent){return agent?.nodeId?teamNodeRelations(team,agent.nodeId):teamRelations(team,agent?.memberId||agent?.id);}
   /** 节点级关系（给画布 / 调试用）：这个节点的上级、下级、同级节点，可以是同一成员的其他节点 */
   function teamNodeRelations(team,nodeId){const up=[],down=[],peers=[];for(const e of team.edges){const f=teamEndKey(e,'from'),t=teamEndKey(e,'to');if(e.type==='manage'){if(t===nodeId)up.push(f);if(f===nodeId)down.push(t);}else if(f===nodeId)peers.push(t);else if(t===nodeId)peers.push(f);}return {up,down,peers};}
-  function subSettings(team,memberId){const s=team.settings[memberId]||team.settings[team.nodes?.[memberId]?.memberId]||{};return {allowSubagents:s.allowSubagents===true,maxSubagents:Math.max(1,Number.isInteger(s.maxSubagents)?s.maxSubagents:SUB_DEFAULT_MAX)};}
+  function subSettings(team,memberId){const s=team.settings[memberId]||team.settings[team.nodes?.[memberId]?.memberId]||{};return {subagentOptions:s.subagentOptions||null,allowSubagents:s.allowSubagents===true,maxSubagents:Math.max(1,Number.isInteger(s.maxSubagents)?s.maxSubagents:SUB_DEFAULT_MAX)};}
   function teamSnapshot(id){
     // collab-v4: 预设已去掉，新团队从空画布开始
     const value=teamLoad(id);
@@ -716,6 +716,12 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const m=team.chatSubagents||{};
     const pc=teamParentCh(team,channel);
     const raw=m[channel]||(pc?m[pc]:null)||team.draft?.subagents||null;
+    if(memberSub){
+      const saved=memberSub.subagentOptions, prior=normalizeCollabSubagentOptions(saved||raw||{});
+      return normalizeCollabSubagentOptions({...prior,
+        enabled:memberSub.allowSubagents===true && (saved!=null || raw==null || prior.enabled),
+        maxActive:saved||raw==null?memberSub.maxSubagents:Math.min(memberSub.maxSubagents,prior.maxActive)});
+    }
     if(raw)return normalizeCollabSubagentOptions(raw);
     return normalizeCollabSubagentOptions({enabled:memberSub?memberSub.allowSubagents!==false:true,maxActive:memberSub?.maxSubagents||4});
   }
@@ -1245,7 +1251,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       case 'teamDeleteMember':{const memberId=input.employeeId;await staff.store.mutate('staff-employees',data=>{const e=data.employees.find(x=>x.id===memberId);if(!e)throw Error('成员不存在。');if(e.pairedAgentId||[...staff.bindings.values()].some(b=>b.employeeId===e.id))throw Error('先解除该成员的 MCP 连接绑定。');if(data.tasks.some(t=>t.staff?.employeeId===e.id&&!['completed','cancelled'].includes(t.status)))throw Error('该成员还有未结束的团队任务。');data.employees=data.employees.filter(x=>x.id!==e.id);});
         const value=teamLoad(id);for(const k of teamMemberNodes(value,memberId))teamDropNode(value,k);delete value.settings[memberId];value.edges=value.edges.filter(e=>e.from!==memberId&&e.to!==memberId);value.feeds=value.feeds.filter(f=>teamBaseId(f.to)!==memberId&&teamBaseId(f.from)!==memberId);try{teamAvatarSet(memberId,null);}catch{}value.subagents=value.subagents.filter(s=>s.parentId!==memberId);teamSave(id,value);return {ok:true};}
       case 'teamMemberAvatar':{/* collab-employee: 成员头像（裁剪好的小图 data URL），按成员存，所有项目共用；null = 去掉头像 */const memberId=String(input.memberId||'');if(!teamMembers(id).some(m=>m.id===memberId&&!m.temporary))throw Error('成员不存在。');const url=input.avatar==null||input.avatar===''?null:String(input.avatar);if(url!==null&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url))throw Error('头像必须是 PNG/JPEG/WebP 图片。');if(url&&url.length>200000)throw Error('头像太大，请缩小裁剪区域后再试。');teamAvatarSet(memberId,url);postAll();return {ok:true};}
-      case 'teamMemberSettings':{const value=teamLoad(id);if(!teamMembers(id).some(m=>m.id===input.memberId))throw Error('成员不存在。');const max=Number(input.maxSubagents);value.settings[input.memberId]={...(value.settings[input.memberId]||{}),allowSubagents:input.allowSubagents===true,maxSubagents:Number.isInteger(max)?Math.max(1,max):SUB_DEFAULT_MAX};teamSave(id,value);return {ok:true};}
+      case 'teamMemberSettings':{const value=teamLoad(id);if(!teamMembers(id).some(m=>m.id===input.memberId))throw Error('成员不存在。');const max=Number(input.maxSubagents);value.settings[input.memberId]={...(value.settings[input.memberId]||{}),...(input.subagentOptions&&typeof input.subagentOptions==='object'?{subagentOptions:normalizeCollabSubagentOptions(input.subagentOptions)}:{}),allowSubagents:input.allowSubagents===true,maxSubagents:Number.isInteger(max)?Math.min(16,Math.max(1,max)):SUB_DEFAULT_MAX};teamSave(id,value);return {ok:true};}
       case 'teamSubView':{const s=teamLoad(id).subagents.find(x=>x.id===String(input.subId||''));if(!s)throw Error('子代理不存在（可能已删除）。');return {sub:{...s,history:s.history||[]}};}
       case 'teamSubSend':{/* 用户点进子代理对话直接给它发话：不经父成员，结果只留在子代理对话里 */
         const rawText=String(input.text||'').trim().slice(0,60000);

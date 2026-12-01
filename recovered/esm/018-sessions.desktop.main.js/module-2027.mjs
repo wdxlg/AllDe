@@ -514,6 +514,14 @@ var ImageAttachmentWidget = class extends AbstractChatAttachmentWidget {
     const imageElements = this._register(new MutableDisposable());
     const renderImageElements = (buffer) => {
       this.element.classList.toggle("oc-pasted-image", attachment.isPasted === true);
+      if (attachment.isPasted) {
+        const suffix = ({ "image/jpeg":"jpg", "image/gif":"gif", "image/bmp":"bmp", "image/webp":"webp", "image/tiff":"tiff" })[attachment.mimeType] || "png";
+        // Only the label gets this typed resource. A memory-only image is never opened or read at a fabricated path.
+        const iconResource = resource && /\.(png|jpe?g|gif|webp|bmp|tiff?|avif)$/i.test(resource.path) ? resource : URI.from({scheme:"untitled",path:"/clipboard."+suffix});
+        this.label.setResource({resource:iconResource,name:attachment.name || "粘贴的图像"}, {fileKind:0,hidePath:true,title:ariaLabel});
+        const caption=this.element.querySelector(".label-name");
+        if(caption)caption.style.color="var(--vscode-charts-yellow,#d6ae54)";
+      }
       imageElements.value = createImageElements(resource, attachment.name, fullName, this.element, buffer, attachment.id, this.hoverService, ariaLabel, currentLanguageModelName, clickHandler, this.currentLanguageModel, omittedState, options3.isCurrentInput === true, options3.showImageInHover ?? true);
       this.element.ariaLabel = this.appendDeletionHint(ariaLabel);
     };
@@ -653,6 +661,16 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
   if (resource) {
     element.style.cursor = "pointer";
   }
+  if (element.classList.contains("oc-pasted-image")) {
+    // The type icon belongs to the resource label; model omission still has a color, an accessible label and a hover explanation.
+    const warning = (!!currentLanguageModel && !modelSupportsVision(currentLanguageModel)) || omittedState === 2 || omittedState === 3;
+    element.classList.toggle("warning", warning);
+    const preview = createImageHoverContent(resource,fullName,buffer,cacheKey2,void 0,clickHandler,void 0,name,showImageInHover);
+    if(warning)preview.element.prepend($("div",{},ariaLabel));
+    disposable.add(preview.disposable);
+    disposable.add(hoverService.setupDelayedHover(element,{content:preview.element,style:1}));
+    return disposable;
+  }
   const createPillIcon = (icon2) => {
     const iconElement = $("span");
     iconElement.classList.add(...ThemeIcon.asClassNameArray(icon2));
@@ -660,15 +678,8 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
   };
   const supportsVision = modelSupportsVision(currentLanguageModel);
   const warningIcon3 = useCompactWarningIcon ? Codicon.warningCompact : Codicon.warning;
-  const pillIcon = createPillIcon(supportsVision || element.classList.contains("oc-pasted-image") ? Codicon.fileMediaCompact : warningIcon3);
-  if (element.classList.contains("oc-pasted-image") && ((!supportsVision && currentLanguageModel) || omittedState === 2 || omittedState === 3)) {
-    const badge = createPillIcon(warningIcon3);
-    badge.title = ariaLabel;
-    element.appendChild(badge);
-    disposable.add(toDisposable(() => badge.remove()));
-  }
+  const pillIcon = createPillIcon(supportsVision ? Codicon.fileMediaCompact : warningIcon3);
   const textLabel = $("span.chat-attached-context-custom-text", {}, name);
-  if (element.classList.contains("oc-pasted-image")) textLabel.style.color = "var(--vscode-charts-yellow,#d6ae54)";
   element.appendChild(pillIcon);
   element.appendChild(textLabel);
   let currentPill = pillIcon;
@@ -724,10 +735,7 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
       const img = $("img.chat-attached-context-pill-image", { src: url, alt: "" });
       img.style.cssText = "max-width:30px;max-height:20px;object-fit:contain";
       img.onerror = () => img.remove();
-      if (element.classList.contains("oc-pasted-image")) {
-        img.onerror = () => replacePill(createPillIcon(Codicon.fileMediaCompact));
-        replacePill($("div.chat-attached-context-pill", {}, img));
-      } else currentPill.prepend(img);
+      currentPill.prepend(img);
     }, name, showImageInHover);
     hoverElement.appendChild(localPreview.element);
     disposable.add(localPreview.disposable);
