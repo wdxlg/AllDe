@@ -94,6 +94,7 @@ var KEY_ELEMENT_HOVER_COMPUTED_STYLE_PROPERTIES = [
   "background-color"
 ];
 
+const ocPreviewAttachments = new WeakMap();
 var AbstractChatAttachmentWidget = class extends Disposable {
   constructor(attachment, options3, container2, contextResourceLabels, currentLanguageModel, commandService, openerService, configurationService, terminalService) {
     super();
@@ -124,14 +125,16 @@ var AbstractChatAttachmentWidget = class extends Disposable {
     const ocUri = () => {
       if (this.attachment.kind === "directory") return void 0;
       const v = this.attachment.value;
-      const u = ocFpToUri(v && (v.uri || v));
+      const u = ocFpToUri(this.attachment.kind === "image" ? this.attachment.references?.[0]?.reference : v && (v.uri || v));
       return u && ocCanPreviewFile(u) ? u : void 0;
     };
+    ocPreviewAttachments.set(this.element, ocUri);
+    const previewGroup = () => Array.from(container2.children, node => ocPreviewAttachments.get(node)?.()).filter(Boolean);
     this._register(addDisposableListener(this.element, EventType.CLICK, (ev) => {
       if (!ocFpIsPlainOpen(ev)) return;
       if (ev.target?.closest?.(".monaco-button")) return;
       const u = ocUri();
-      if (!u || !ocPreviewFile(u)) return;
+      if (!u || !ocPreviewFile(u, previewGroup())) return;
       ev.preventDefault();
       ev.stopImmediatePropagation();
     }, true));
@@ -510,6 +513,7 @@ var ImageAttachmentWidget = class extends AbstractChatAttachmentWidget {
     const fullName = resource ? this.labelService.getUriLabel(resource) : attachment.fullName || attachment.name;
     const imageElements = this._register(new MutableDisposable());
     const renderImageElements = (buffer) => {
+      this.element.classList.toggle("oc-pasted-image", attachment.isPasted === true);
       imageElements.value = createImageElements(resource, attachment.name, fullName, this.element, buffer, attachment.id, this.hoverService, ariaLabel, currentLanguageModelName, clickHandler, this.currentLanguageModel, omittedState, options3.isCurrentInput === true, options3.showImageInHover ?? true);
       this.element.ariaLabel = this.appendDeletionHint(ariaLabel);
     };
@@ -656,8 +660,15 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
   };
   const supportsVision = modelSupportsVision(currentLanguageModel);
   const warningIcon3 = useCompactWarningIcon ? Codicon.warningCompact : Codicon.warning;
-  const pillIcon = createPillIcon(supportsVision ? Codicon.fileMediaCompact : warningIcon3);
+  const pillIcon = createPillIcon(supportsVision || element.classList.contains("oc-pasted-image") ? Codicon.fileMediaCompact : warningIcon3);
+  if (element.classList.contains("oc-pasted-image") && ((!supportsVision && currentLanguageModel) || omittedState === 2 || omittedState === 3)) {
+    const badge = createPillIcon(warningIcon3);
+    badge.title = ariaLabel;
+    element.appendChild(badge);
+    disposable.add(toDisposable(() => badge.remove()));
+  }
   const textLabel = $("span.chat-attached-context-custom-text", {}, name);
+  if (element.classList.contains("oc-pasted-image")) textLabel.style.color = "var(--vscode-charts-yellow,#d6ae54)";
   element.appendChild(pillIcon);
   element.appendChild(textLabel);
   let currentPill = pillIcon;
@@ -713,7 +724,10 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
       const img = $("img.chat-attached-context-pill-image", { src: url, alt: "" });
       img.style.cssText = "max-width:30px;max-height:20px;object-fit:contain";
       img.onerror = () => img.remove();
-      currentPill.prepend(img);
+      if (element.classList.contains("oc-pasted-image")) {
+        img.onerror = () => replacePill(createPillIcon(Codicon.fileMediaCompact));
+        replacePill($("div.chat-attached-context-pill", {}, img));
+      } else currentPill.prepend(img);
     }, name, showImageInHover);
     hoverElement.appendChild(localPreview.element);
     disposable.add(localPreview.disposable);

@@ -22,53 +22,20 @@ var IChatImageCarouselService = createDecorator("chatImageCarouselService");
 
 async function collectCarouselSections(items, readFile, currentInput) {
   const sections = [];
-  const requestMap = /* @__PURE__ */ new Map();
+  const appendSection = (key, title, values) => {
+    const images = deduplicateConsecutiveImages(values).map(({ uri, name, mimeType, data, caption }) => ({
+      id: uri.toString(), name, mimeType, data: data.buffer, caption: toCaptionText(caption)
+    }));
+    if (images.length) sections.push({ key, title, images });
+  };
   for (const item of items) {
-    if (isRequestVM(item)) {
-      requestMap.set(item.id, item);
+    if (isRequestVM(item)) appendSection("request:" + item.id, item.messageText, extractImagesFromChatRequest(item));
+    else if (isResponseVM(item)) {
+      const result = await extractImagesFromChatResponse(item, async (uri) => VSBuffer.wrap(await readFile(uri)));
+      appendSection("response:" + item.id, result.title, result.images);
     }
   }
-  for (const item of items) {
-    if (!isResponseVM(item)) {
-      continue;
-    }
-    const { title: extractedTitle, images: responseImages } = await extractImagesFromChatResponse(item, async (uri4) => VSBuffer.wrap(await readFile(uri4)));
-    const request2 = requestMap.get(item.requestId);
-    const requestImages = request2 ? extractImagesFromChatRequest(request2) : [];
-    const allImages = [...requestImages, ...responseImages];
-    const dedupedImages = deduplicateConsecutiveImages(allImages);
-    if (dedupedImages.length > 0) {
-      sections.push({
-        title: request2?.messageText ?? extractedTitle,
-        images: dedupedImages.map(({ uri: uri4, name, mimeType, data, caption }) => ({ id: uri4.toString(), name, mimeType, data: data.buffer, caption: toCaptionText(caption) }))
-      });
-    }
-  }
-  const respondedRequestIds = new Set(
-    items.filter(isResponseVM).map((r2) => r2.requestId)
-  );
-  for (const item of items) {
-    if (!isRequestVM(item) || respondedRequestIds.has(item.id)) {
-      continue;
-    }
-    const requestImages = extractImagesFromChatRequest(item);
-    const dedupedImages = deduplicateConsecutiveImages(requestImages);
-    if (dedupedImages.length > 0) {
-      sections.push({
-        title: item.messageText,
-        images: dedupedImages.map(({ uri: uri4, name, mimeType, data, caption }) => ({ id: uri4.toString(), name, mimeType, data: data.buffer, caption: toCaptionText(caption) }))
-      });
-    }
-  }
-  if (currentInput) {
-    const inputImages = deduplicateConsecutiveImages(extractImagesFromChatVariables(currentInput.attachments));
-    if (inputImages.length > 0) {
-      sections.push({
-        title: currentInput.text.trim() || localize(10887, null),
-        images: inputImages.map(({ uri: uri4, name, mimeType, data, caption }) => ({ id: uri4.toString(), name, mimeType, data: data.buffer, caption: toCaptionText(caption) }))
-      });
-    }
-  }
+  if (currentInput) appendSection("draft", currentInput.text.trim() || localize(10887, null), extractImagesFromChatVariables(currentInput.attachments));
   return sections;
 }
 
@@ -144,7 +111,7 @@ function findImageInListByData(images, data) {
 }
 
 function buildCollectionArgs(sections, clickedGlobalIndex, sessionResource) {
-  const collectionId = sessionResource.toString() + "_carousel";
+  const collectionId = sessionResource.toString() + "_carousel_" + encodeURIComponent(sections[0]?.key || "images");
   const defaultTitle = localize(10886, null);
   return {
     collection: {
@@ -184,19 +151,19 @@ var ChatImageCarouselService = class {
       (item) => isRequestVM(item) || isResponseVM(item)
     );
     const readFile = async (uri4) => (await this.fileService.readFile(uri4)).value.buffer;
-    const sections = await collectCarouselSections(items, readFile);
-    const currentInputSections = await collectCarouselSections([], readFile, {
-      text: widget.getInput(),
-      attachments: widget.attachmentModel.attachments
-    });
-    const preferredSectionIndex = options3?.preferCurrentInput && currentInputSections.length > 0 ? sections.length : void 0;
-    sections.push(...currentInputSections);
-    const clickedGlobalIndex = findClickedImageIndex(sections, resource, data, preferredSectionIndex);
-    if (clickedGlobalIndex === -1 || sections.length === 0) {
-      await this.openSingleImage(resource, data);
-      return;
+    const sections = options3?.preferCurrentInput
+      ? await collectCarouselSections([], readFile, { text: widget.getInput(), attachments: widget.attachmentModel.attachments })
+      : await collectCarouselSections(items, readFile);
+    // Repeated files in different messages are ambiguous: show one rather than guessing a group.
+    const hits = sections.map(section => ({ section, index: findImageInListByUri(section.images, resource) })).filter(hit => hit.index >= 0);
+    if (!hits.length && data) {
+      for (const section of sections) {
+        const index = findImageInListByData(section.images, data);
+        if (index >= 0) hits.push({ section, index });
+      }
     }
-    const args2 = buildCollectionArgs(sections, clickedGlobalIndex, widget.viewModel.sessionResource);
+    if (hits.length !== 1) { await this.openSingleImage(resource, data); return; }
+    const args2 = buildCollectionArgs([hits[0].section], hits[0].index, widget.viewModel.sessionResource);
     await this.commandService.executeCommand(CAROUSEL_COMMAND, args2);
   }
   async openSingleImage(resource, data) {

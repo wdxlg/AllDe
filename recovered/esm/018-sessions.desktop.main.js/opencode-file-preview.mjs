@@ -875,24 +875,10 @@ function ocNormalizePlaylist(initialUri, rawList) {
   }
   const initKey = ocFpUriKey(initialUri);
   if (!seen.has(initKey)) {
-    out.unshift(initialUri);
+    return { list: [initialUri], idx: 0 };
   }
   const idx = Math.max(0, out.findIndex((u) => ocFpUriKey(u) === initKey));
   return { list: out, idx };
-}
-
-async function ocDiscoverSiblingFiles(fileService, uri) {
-  try {
-    const dirStat = await fileService.resolve(ocFpDir(uri));
-    if (!dirStat?.children?.length) return null;
-    const files = dirStat.children
-      .filter((ch) => !ch.isDirectory && ocCanPreviewFile(ch.resource) && !OC_FP_BINARY.test(ch.resource.path))
-      .map((ch) => ch.resource)
-      .sort((a, b) => ocFpCollator.compare(ocFpBase(a), ocFpBase(b)));
-    return files.length >= 2 ? files : null;
-  } catch {
-    return null;
-  }
 }
 
 async function ocShowFilePreview(accessor, arg, listArg) {
@@ -1021,8 +1007,10 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   const syncNavVisibility = () => {
     const multi = cur.list.length > 1;
     navGroup.classList.toggle("hidden", !multi);
-    prevSide.classList.toggle("hidden", !multi);
-    nextSide.classList.toggle("hidden", !multi);
+    for (const [button, available] of [[prevSide, cur.idx > 0], [prevHead, cur.idx > 0], [nextSide, cur.idx + 1 < cur.list.length], [nextHead, cur.idx + 1 < cur.list.length]]) {
+      button.disabled = !available;
+      button.style.display = available ? "" : "none";
+    }
     if (multi) {
       counterEl.textContent = `${cur.idx + 1} / ${cur.list.length}`;
       hint.textContent = "←/→ 或小键盘 4/6 切换";
@@ -1032,22 +1020,10 @@ async function ocShowFilePreview(accessor, arg, listArg) {
   };
   syncNavVisibility();
 
-  if (cur.list.length <= 1) {
-    ocDiscoverSiblingFiles(fileService, uri0).then((siblings) => {
-      if (ocFpCurrent !== cur || !siblings || siblings.length <= 1) return;
-      const k = ocFpUriKey(cur.list[cur.idx]);
-      const foundIdx = siblings.findIndex((u) => ocFpUriKey(u) === k);
-      if (foundIdx >= 0) {
-        cur.list = siblings;
-        cur.idx = foundIdx;
-        syncNavVisibility();
-      }
-    });
-  }
-
   const navigate = (delta) => {
-    if (cur.list.length <= 1) return;
-    cur.idx = (cur.idx + delta + cur.list.length) % cur.list.length;
+    const target = cur.idx + delta;
+    if (target < 0 || target >= cur.list.length) return;
+    cur.idx = target;
     syncNavVisibility();
     void renderActiveItem();
   };

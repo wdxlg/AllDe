@@ -194,7 +194,15 @@ var ChatMultiDiffContentPart = class extends Disposable {
         if (!e.element) {
           return;
         }
-        { const ocEl = e.element; const ocU = ocEl.diff ? (ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(ocEl.diff.modifiedURI) ?? ocEl.diff.modifiedURI) : (ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(ocEl.uri) ?? ocEl.uri); if (ocFpIsPlainOpen(e.browserEvent) && ocCanPreviewFile(ocU) && ocPreviewFile(ocU)) return; } // hark-file-preview2
+        const previewUri = (entry) => {
+          const resource = entry.diff?.modifiedURI ?? entry.uri;
+          return ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(resource) ?? resource;
+        };
+        if (ocFpIsPlainOpen(e.browserEvent)) {
+          const uri = previewUri(e.element);
+          const group = Array.from({ length: this.list.length }, (_, i) => previewUri(this.list.element(i)));
+          if (ocCanPreviewFile(uri) && ocPreviewFile(uri, group)) return;
+        }
         const altKey = (isMouseEvent(e.browserEvent) || isKeyboardEvent(e.browserEvent)) && e.browserEvent.altKey;
         const openInDiffEditorByDefault = this.configurationService.getValue("chat.editing.openChangedFileInDiffEditor" /* OpenChangedFileInDiffEditor */);
         const openInDiffEditor = altKey ? !openInDiffEditorByDefault : openInDiffEditorByDefault;

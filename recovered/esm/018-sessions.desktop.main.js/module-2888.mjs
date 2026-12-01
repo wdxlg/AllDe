@@ -303,6 +303,10 @@ var ImageCarouselEditor = class extends EditorPane {
       return;
     }
     const navigationIndex = this._currentIndex;
+    for (const [button, show] of [[this._elements.prevBtn, navigationIndex > 0], [this._elements.nextBtn, navigationIndex + 1 < this._flatImages.length]]) {
+      button.disabled = !show;
+      button.style.display = show ? "" : "none";
+    }
     const entry = this._flatImages[navigationIndex];
     const currentImage = entry.image;
     const isVideo = isVideoMimeType(currentImage.mimeType);
@@ -379,8 +383,6 @@ window.addEventListener("message",function(e){var m=e.data;if(m.type==="loadVide
     this._elements.counter.textContent = localize(16122, null, navigationIndex + 1, this._flatImages.length);
     const itemKind2 = isVideo ? localize(16124, null) : localize(16123, null);
     this._elements.ariaStatus.textContent = currentImage.caption ? localize(16128, null, itemKind2, navigationIndex + 1, this._flatImages.length, currentImage.caption) : localize(16129, null, itemKind2, navigationIndex + 1, this._flatImages.length, currentImage.name);
-    this._elements.prevBtn.disabled = navigationIndex === 0;
-    this._elements.nextBtn.disabled = navigationIndex === this._flatImages.length - 1;
     for (let i2 = 0; i2 < this._thumbnailElements.length; i2++) {
       const isActive2 = i2 === navigationIndex;
       const thumbnail = this._thumbnailElements[i2];

@@ -90,7 +90,7 @@ var PasteImageProvider = class {
       return;
     }
     const attachedVariables = target.attachments;
-    const displayName = localize(12542, null);
+    const displayName = /^zh/i.test(document.documentElement.lang || navigator.language) ? "粘贴的图像" : localize(12542, null);
     let tempDisplayName = displayName;
     for (let appendValue = 2; attachedVariables.some((attachment) => attachment.name === tempDisplayName); appendValue++) {
       tempDisplayName = `${displayName} ${appendValue}`;

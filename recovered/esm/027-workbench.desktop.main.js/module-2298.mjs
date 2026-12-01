@@ -114,7 +114,7 @@ var ChatMarkdownContentPart = class extends Disposable {
         else if (/^[a-zA-Z]:[\\/]/.test(href) || /^\\\\[^\\]/.test(href)) uri = URI.file(href.replace(/#.*$/, ""));
         if (!uri || /^L?\d+/i.test(uri.fragment || "")) return;
         if (uri.fragment) uri = uri.with({ fragment: "" });
-        const scopeEl = this.domNode.closest?.(".interactive-item-container") || this.domNode;
+        const scopeEl = this.domNode; // Only links in this rendered answer block, not reference lists or tool cards.
         const siblingUris = [];
         for (const elA of scopeEl.querySelectorAll?.("a[data-href]") ?? []) {
           const h2 = String(elA.dataset.href || "");
