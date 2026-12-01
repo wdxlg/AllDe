@@ -1891,8 +1891,10 @@ ${this.hookCount > 0 ? `EXAMPLES WITH BLOCKED CONTENT (from hooks):
       return;
     }
     const itemWrapper = $(".chat-thinking-tool-wrapper");
-    const ocWrapTs = toolInvocationOrMarkdown?.ocAppearedAt || Date.now();
-    itemWrapper.dataset.ocAppearedAt = String(ocWrapTs);
+    // Reopening history is not a new tool invocation. Untimed wrappers inherit
+    // their containing part's timestamp instead of acquiring the current time.
+    const ocWrapTs = Number(toolInvocationOrMarkdown?.ocAppearedAt);
+    if (Number.isFinite(ocWrapTs) && ocWrapTs > 0) itemWrapper.dataset.ocAppearedAt = String(ocWrapTs);
     const isMarkdownEdit = toolInvocationOrMarkdown?.kind === "markdownContent";
     const isExternalEdit = toolInvocationOrMarkdown?.kind === "externalEdit";
     const isTerminalTool = toolInvocationOrMarkdown && (toolInvocationOrMarkdown.kind === "toolInvocation" || toolInvocationOrMarkdown.kind === "toolInvocationSerialized") && toolInvocationOrMarkdown.toolSpecificData?.kind === "terminal";

@@ -2404,7 +2404,9 @@
     document.addEventListener("mousemove", (e) => {
       if (e.buttons !== 0 || !e.target || typeof e.target.closest !== "function") return hide();
       const row = e.target.closest(".interactive-item-container");
-      if (!row || e.target.matches?.(EXCL)) return hide();
+      if (!row) return hide();
+      const action = e.target.closest("button,a,input,textarea,select,[role=button],[contenteditable=true]");
+      if (action && !action.matches(".chat-confirmation-widget-title, .chat-used-context-label > .monaco-button, .opencode-chat-activity-item, .oc-chat-changes-row")) return hide();
       let hit = e.target.closest("[data-oc-appeared-at]");
       while (hit && row.contains(hit) && hit.matches?.(EXCL)) hit = hit.parentElement?.closest?.("[data-oc-appeared-at]") || null;
       if (!hit || !row.contains(hit)) {
@@ -2671,14 +2673,20 @@
       const edits = [], mdTexts = [];
       t.parts.forEach((p, pi) => {
         const id = "part:" + JSON.stringify([S.chatKey, t.id || ti, p.type, pi]);
-        const pTs = p.appearedAt || wrCacheTs(String(t.id || ti) + ":p:" + pi, loading ? Date.now() : respBaseTs);
-        if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; Array.from(d.children).forEach((ch, bi) => { ch.dataset.ocAppearedAt = String(wrCacheTs(String(t.id || ti) + ":p:" + pi + ":b:" + bi, loading && pi === t.parts.length - 1 ? Date.now() : pTs)); }); value.appendChild(clampable(d, S.chatKey + ":m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
-        else if (p.type === "tool") { const tp = toolPart(p, id, open.has(id)); const sm = tp.querySelector("summary"); if (sm) sm.dataset.ocAppearedAt = String(pTs); value.appendChild(tp); }
-        else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); const thItem = box.querySelector(".chat-thinking-item"); if (thItem) thItem.dataset.ocAppearedAt = String(pTs); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; value.appendChild(box); }
+        const pTs = p.appearedAt || wrCacheTs(id, loading ? Date.now() : respBaseTs);
+        if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; Array.from(d.children).forEach((ch, bi) => { ch.dataset.ocAppearedAt = String(wrCacheTs(id + ":b:" + bi, loading && pi === t.parts.length - 1 ? Date.now() : pTs)); }); value.appendChild(clampable(d, S.chatKey + ":m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
+        else if (p.type === "tool") {
+          const tp = toolPart(p, id, open.has(id));
+          for (const node of tp.querySelectorAll(".chat-confirmation-widget-title, .progress-container, .chat-collapsible-io-part > *")) node.dataset.ocAppearedAt = String(pTs);
+          value.appendChild(tp);
+        }
+        else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); for (const node of box.querySelectorAll(".chat-used-context-label > .monaco-button, .chat-thinking-item")) node.dataset.ocAppearedAt = String(pTs); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; value.appendChild(box); }
         else if (p.type === "edit") edits.push(p.text);
-        else if (p.type === "confirm") value.appendChild(noteRow("warning", "确认：" + p.text));
-        else if (p.type === "warning") value.appendChild(noteRow("warning", p.text));
-        else if (p.type === "progress") value.appendChild(noteRow("info", p.text));
+        else if (p.type === "confirm" || p.type === "warning" || p.type === "progress") {
+          const note = noteRow(p.type === "progress" ? "info" : "warning", p.type === "confirm" ? "确认：" + p.text : p.text);
+          note.dataset.ocAppearedAt = String(pTs);
+          value.appendChild(note);
+        }
       });
       if (loading && !t.parts.length) value.appendChild(progressRow("loading", "正在生成", { shimmer: true, cls: "oc-wr-working" }));
       if (t.state === "cancelled") value.appendChild(noteRow("debug-stop", "已停止"));

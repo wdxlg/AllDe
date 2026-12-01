@@ -1272,10 +1272,12 @@ globalThis.__ocRestampMarkdownDom = (domNode) => {
   );
 };
 
-var OC_SUB_ITEM_SELECTOR = "details.opencode-chat-activity, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-artifact-card, .oc-chat-artifact, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, details.oc-qa-receipt, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .chat-tool-invocation-part";
-var OC_HOVER_CONTAINER_EXCLUDE = ".interactive-item-container, .interactive-response, .interactive-request, .value, .header, .interactive-response .chat-markdown-part, .interactive-response .rendered-markdown, .chat-thinking-box, .chat-used-context, .chat-used-context-label, .chat-thinking-collapsible, .chat-used-context-list, .chat-thinking-tool-wrapper, .chat-collapsible-hover-container, .oc-reply-task-slot, .oc-reply-task-card.expanded, .oc-reply-task-body, .oc-turn-files, .oc-chat-changes, .oc-chat-changes-list, .oc-chat-artifacts, .oc-chat-web-sources, .oc-web-sources-list, .oc-chat-related, .oc-related-list, .opencode-chat-card-tool, .opencode-chat-activity-body, .oc-tool-batch-items, .oc-qa-receipt-body, details.completed-response-disclosure, details.oc-tool-batch-group, details.opencode-chat-activity, details.oc-qa-receipt[open], details[open]:not(.completed-response-disclosure):not(.oc-tool-batch-group):not(.opencode-chat-activity)";
+// Visible tool content, not the enclosing disclosure or its action toolbar.
+var OC_TOOL_TIME_LEAVES = ".chat-confirmation-widget-title, .chat-tool-invocation-part .progress-container, .chat-collapsible-io-part > *, .opencode-chat-activity-section, .opencode-chat-activity-metrics, .opencode-chat-mini-diff-header, .opencode-chat-mini-diff-code, .chat-collapsible-hover-container > .monaco-button";
+var OC_SUB_ITEM_SELECTOR = "details.opencode-chat-activity, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-artifact-card, .oc-chat-artifact, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, details.oc-qa-receipt, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .chat-tool-invocation-part, " + OC_TOOL_TIME_LEAVES;
+var OC_HOVER_CONTAINER_EXCLUDE = ".interactive-item-container, .interactive-response, .interactive-request, .value, .header, .interactive-response .chat-markdown-part, .interactive-response .rendered-markdown, .chat-thinking-box, .chat-used-context, .chat-used-context-label:not(summary), .chat-thinking-collapsible, .chat-used-context-list, .chat-thinking-tool-wrapper, .chat-collapsible-hover-container, .oc-reply-task-slot, .oc-reply-task-card.expanded, .oc-reply-task-body, .oc-turn-files, .oc-chat-changes, .oc-chat-changes-list, .oc-chat-artifacts, .oc-chat-web-sources, .oc-web-sources-list, .oc-chat-related, .oc-related-list, .opencode-chat-card-tool, .opencode-chat-activity-body, .oc-tool-batch-items, .oc-qa-receipt-body, details.completed-response-disclosure, details.oc-tool-batch-group, details.opencode-chat-activity, details.oc-qa-receipt[open], details[open]:not(.completed-response-disclosure):not(.oc-tool-batch-group):not(.opencode-chat-activity)";
 var OC_HOVER_BOX_CARDS = ".interactive-request .value .rendered-markdown, .chat-request-bubble, .rendered-markdown > .code, .interactive-result-code-block, .chat-codeblock, .chat-codeblock-pill-widget, .collapsed-code-block, .rendered-markdown-table-scroll-wrapper, pre, table, blockquote, hr, .oc-artifact-card, .oc-chat-artifact, .oc-vsc-file, .oc-art-frameless-media, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-activity-inline-visual, .oc-qa-receipt-header, .oc-qa-receipt-row, details.oc-qa-receipt:not([open]), .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-title-row, .oc-reply-task-item, .opencode-chat-activity-item, details.opencode-chat-activity > summary, summary.completed-response-summary, summary.oc-tool-batch-summary, .chat-used-context-label > .monaco-button, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .opencode-run-clock, .chat-response-timing, .opencode-usage-pill, .chat-request-timestamp";
-var OC_LAZY_STAMP_SELECTOR = ".interactive-request .value .rendered-markdown, .interactive-response .rendered-markdown > p, .interactive-response .rendered-markdown > h1, .interactive-response .rendered-markdown > h2, .interactive-response .rendered-markdown > h3, .interactive-response .rendered-markdown > h4, .interactive-response .rendered-markdown > h5, .interactive-response .rendered-markdown > h6, .interactive-response .rendered-markdown li, .interactive-response .rendered-markdown > pre, .interactive-response .rendered-markdown > blockquote, .interactive-response .rendered-markdown > table, .interactive-response .rendered-markdown > hr, .interactive-response .rendered-markdown > .code, .interactive-response .rendered-markdown > .interactive-result-code-block, .interactive-response .rendered-markdown > .chat-codeblock, .interactive-response .rendered-markdown > .chat-codeblock-pill-widget, .interactive-response .rendered-markdown > .collapsed-code-block, .interactive-response .rendered-markdown > .rendered-markdown-table-scroll-wrapper, .interactive-response .rendered-markdown > .monaco-scrollable-element, .interactive-response .rendered-markdown > details > summary, .chat-used-context-label > .monaco-button, .chat-thinking-item:not(.chat-thinking-spinner-item), summary.completed-response-summary, summary.oc-tool-batch-summary, details.opencode-chat-activity > summary, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-chat-artifact, .oc-artifact-card, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-item, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .opencode-run-clock, .chat-response-timing, .opencode-usage-pill, .chat-request-timestamp";
+var OC_LAZY_STAMP_SELECTOR = ".interactive-request .value .rendered-markdown, .interactive-response .rendered-markdown > p, .interactive-response .rendered-markdown > h1, .interactive-response .rendered-markdown > h2, .interactive-response .rendered-markdown > h3, .interactive-response .rendered-markdown > h4, .interactive-response .rendered-markdown > h5, .interactive-response .rendered-markdown > h6, .interactive-response .rendered-markdown li, .interactive-response .rendered-markdown > pre, .interactive-response .rendered-markdown > blockquote, .interactive-response .rendered-markdown > table, .interactive-response .rendered-markdown > hr, .interactive-response .rendered-markdown > .code, .interactive-response .rendered-markdown > .interactive-result-code-block, .interactive-response .rendered-markdown > .chat-codeblock, .interactive-response .rendered-markdown > .chat-codeblock-pill-widget, .interactive-response .rendered-markdown > .collapsed-code-block, .interactive-response .rendered-markdown > .rendered-markdown-table-scroll-wrapper, .interactive-response .rendered-markdown > .monaco-scrollable-element, .interactive-response .rendered-markdown > details > summary, .chat-used-context-label > .monaco-button, .chat-thinking-item:not(.chat-thinking-spinner-item), summary.completed-response-summary, summary.oc-tool-batch-summary, details.opencode-chat-activity > summary, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-chat-artifact, .oc-artifact-card, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-item, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .opencode-run-clock, .chat-response-timing, .opencode-usage-pill, .chat-request-timestamp, " + OC_TOOL_TIME_LEAVES;
 
 function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
   if (!valueEl) return;
@@ -1347,6 +1349,7 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
     const partTs = typeof cp?.ocAppearedAt === "number" && cp.ocAppearedAt > 0
       ? cp.ocAppearedAt
       : ocCacheBlockTime(ownerId + ":part:" + i + ":" + (cp?.kind || "u"), isOutcome ? doneTs : (isDone ? baseTs : Date.now()));
+    dom.dataset.ocPartTs = String(partTs);
     const isMdPart = cp?.kind === "markdownContent" || dom.classList?.contains("chat-markdown-part") || dom.classList?.contains("rendered-markdown");
     const isThinkingPart = cp?.kind === "thinking" || dom.classList?.contains("chat-thinking-box");
     if (isMdPart) {
@@ -1525,13 +1528,17 @@ function installOcChatHoverTime(doc) {
   const resolveHoverItem = (rawTarget, clientX, clientY) => {
     const targetEl = rawTarget?.nodeType === 1 ? rawTarget : rawTarget?.parentElement;
     if (!targetEl || typeof targetEl.closest !== "function") return null;
-    if (targetEl.closest("summary,button,a,input,textarea,select,[role=button],.chat-used-context-label,.opencode-chat-activity-header")) return null;
+    // A disclosure header is both a timestamp target and a control. The badge is
+    // pointer-transparent; suppress only independent actions such as Copy or Retry.
+    if (targetEl.closest("input,textarea,select,[contenteditable=true]")) return null;
+    const action = targetEl.closest("button,a,[role=button]");
+    if (action && !action.matches(OC_LAZY_STAMP_SELECTOR)) return null;
     const row = targetEl.closest(".interactive-item-container");
     if (!row) return null;
     if (row.getAttribute("aria-hidden") === "true" && row.parentElement?.classList?.contains("chat-transcript-progress")) return null;
     // Lazy-stamp any newly morphed markdown block under cursor during live streaming
     const mdParent = targetEl.closest(".interactive-response .rendered-markdown");
-    if (mdParent && targetEl !== mdParent) {
+    if (mdParent?.dataset.ocOwnerKey && targetEl !== mdParent) {
       let cur = targetEl;
       while (cur && cur.parentElement !== mdParent) cur = cur.parentElement;
       if (cur && cur.parentElement === mdParent && !cur.dataset.ocAppearedAt && ocIsMarkdownBlockChild(cur)) {
@@ -1562,26 +1569,18 @@ function installOcChatHoverTime(doc) {
     while (hit && row.contains(hit) && hit.matches?.(OC_HOVER_CONTAINER_EXCLUDE)) {
       hit = hit.parentElement?.closest?.("[data-oc-appeared-at]") || null;
     }
-    if (!hit || !row.contains(hit)) {
-      const lazyHit = targetEl.closest(OC_LAZY_STAMP_SELECTOR);
-      if (lazyHit && row.contains(lazyHit) && !lazyHit.matches?.(OC_HOVER_CONTAINER_EXCLUDE)) {
-        const partHost = lazyHit.closest("[data-oc-part-ts]");
-        const fallbackTs = Number(partHost?.dataset?.ocPartTs || row.dataset.ocRowTs) || Date.now();
-        lazyHit.dataset.ocAppearedAt = String(fallbackTs);
-        hit = lazyHit;
+    let inheritedTs = 0;
+    if (!hit || !row.contains(hit) || hit.matches(".chat-thinking-item, .chat-tool-invocation-part, .chat-question-carousel-container")) {
+      const leaf = targetEl.closest(OC_LAZY_STAMP_SELECTOR);
+      if (leaf && row.contains(leaf) && (!hit || !row.contains(hit) || hit.contains(leaf)) && !leaf.matches(OC_HOVER_CONTAINER_EXCLUDE)) {
+        // Late-mounted tool details inherit their nearest tool/step time, not the
+        // time of this mousemove. Do not persist a fallback over a later real stamp.
+        const source = leaf.closest("[data-oc-appeared-at], [data-oc-part-ts]");
+        inheritedTs = Number(source?.dataset.ocAppearedAt) || Number(source?.dataset.ocPartTs) || Number(row.dataset.ocRowTs);
+        hit = leaf;
       }
     }
     if (!hit || !row.contains(hit)) return null;
-    if (hit.classList?.contains("chat-thinking-item")) {
-      const thBox = hit.closest(".chat-thinking-box");
-      if (thBox && thBox.dataset.ocStreaming === "0") {
-        const pTs = Number(thBox.dataset.ocPartTs) || Number(row.dataset.ocRowTs) || 0;
-        const curTs = Number(hit.dataset.ocAppearedAt) || 0;
-        if (pTs > 0 && curTs > pTs + 120000) {
-          hit.dataset.ocAppearedAt = String(pTs);
-        }
-      }
-    }
     if ((hit.textContent || "").trim().length === 0 && !hit.matches?.("hr, img, video, canvas, svg, .rendered-markdown > .code, .interactive-result-code-block, .oc-artifact-card, .oc-chat-artifact, .oc-art-frameless-media, .oc-activity-inline-visual, .chat-attached-context-attachment")) return null;
     const rect = ocMeasureHoverTargetRect(doc, hit);
     if (!rect) return null;
@@ -1592,7 +1591,7 @@ function installOcChatHoverTime(doc) {
         return null;
       }
     }
-    const ts = Number(hit.dataset.ocAppearedAt);
+    const ts = inheritedTs || Number(hit.dataset.ocAppearedAt);
     if (!Number.isFinite(ts) || ts <= 0) return null;
     return { hit, row, ts, rect };
   };
