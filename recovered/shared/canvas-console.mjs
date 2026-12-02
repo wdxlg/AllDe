@@ -671,6 +671,8 @@ export class CanvasConsole {
     this.waiters = new Set();
     this.dutyDirect = []; // hark-duty-model-20261127: requests sent to an on-duty AI picked as a model (in memory only)
     this.dutyUses = new Map(); // duty-status-ui-20261130: active turn leases { id, name, nameLower, kind, label, sessionResource, at }
+    this.dutySessionSeats = new Map(); // arena-duty-model-sync: sessionResource -> { name, at }
+    this.dutySeatModels = new Map(); // arena-duty-model-sync: seatNameLower -> { model, title, updated }
     this.dutyUseSeq = 0;
     this.dutyListeners = new Set();
     this.dutyCheckSoonTimer = null;
@@ -1979,13 +1981,23 @@ export class CanvasConsole {
     }, 25);
     this.dutyCheckSoonTimer.unref?.();
   }
-  // arena-duty-link-20261130: 把在岗的值守座位（名字 / 是否断线 / 是否在用）写到共享 workspace-hub/duty-seats/<pid>.json，
-  // 让 Arena 模型助手把正在值守的实例显示成紫色、改用值守名、自动过反问和自动 continue。只写名字和状态，不写 seat_token。
-  dutyPublishSeats() {
+  // arena-duty-link-20261130: 把在岗的值守座位（名字 / 是否断线 / 是否在用 / 已设模型）写到共享 workspace-hub/duty-seats/<pid>.json，
+  // 让 Arena 模型助手把正在值守的实例显示成紫色、改用值守名、自动过反问、自动 continue，并同步模型名。只写名字、状态与模型名，不写 seat_token。
+  dutyPublishSeats(force = false) {
     const now = Date.now();
-    if (this.dutySeatsPubAt && now - this.dutySeatsPubAt < 1000) return;
+    if (!force && this.dutySeatsPubAt && now - this.dutySeatsPubAt < 1000) return;
     this.dutySeatsPubAt = now;
-    const seats = this.dutyModels().map((m) => ({ name: String(m.name || ""), away: !!m.away, inUse: !!m.inUse })).filter((m) => m.name);
+    const seats = this.dutyModels().map((m) => {
+      const name = String(m.name || "");
+      const rec = { name, away: !!m.away, inUse: !!m.inUse };
+      const meta = name ? this.dutySeatModels?.get(name.toLowerCase()) : null;
+      if (meta && meta.model) {
+        rec.model = String(meta.model);
+        if (meta.title) rec.modelTitle = String(meta.title);
+        rec.modelUpdated = Number(meta.updated) || now;
+      }
+      return rec;
+    }).filter((m) => m.name);
     const env = process.env;
     const explicit = env.OPENCODE_SHARED_DATA_HOME?.trim(), portable = env.VSCODE_PORTABLE?.trim();
     const hub = explicit ? path.join(path.resolve(explicit), "workspace-hub") : portable ? path.join(path.resolve(portable), "shared-data", "workspace-hub") : path.join(os.homedir(), ".opencode-shared", "workspace-hub");
@@ -1995,6 +2007,32 @@ export class CanvasConsole {
     fs.writeFileSync(tmp, JSON.stringify({ protocol: 1, updated: now, pid: process.pid, seats }));
     fs.renameSync(tmp, file);
     if (!this.dutySeatsExitHooked) { this.dutySeatsExitHooked = true; process.once("exit", () => { try { fs.unlinkSync(file); } catch {} }); }
+  }
+  dutySetSeatModel(payload = {}) {
+    const rawModel = String(payload?.model || "").trim();
+    if (!rawModel || rawModel.toLowerCase() === "null") return { ok: false, reason: "empty-model" };
+    const cleanModel = rawModel.slice(0, 120);
+    const cleanTitle = String(payload?.title || cleanModel).trim().slice(0, 120);
+    const sessionRes = String(payload?.sessionResource || "").trim();
+    let seatName = String(payload?.seatName || "").replace(/^.*oc-duty:/i, "").trim();
+    if (!seatName && sessionRes) {
+      for (const u of this.dutyUses.values()) {
+        if (u?.sessionResource && u.sessionResource === sessionRes && u.name) { seatName = u.name; break; }
+      }
+      if (!seatName && this.dutySessionSeats?.has(sessionRes)) {
+        seatName = String(this.dutySessionSeats.get(sessionRes)?.name || "").trim();
+      }
+    }
+    if (!seatName && payload?.allowSingleSeatFallback !== false) {
+      const active = this.dutyModels().filter((m) => m && !m.away && m.name);
+      if (active.length === 1) seatName = active[0].name;
+    }
+    if (!seatName) return { ok: false, reason: "no-duty-seat" };
+    const now = Date.now();
+    this.dutySeatModels.set(seatName.toLowerCase(), { model: cleanModel, title: cleanTitle, updated: now });
+    if (sessionRes) this.dutySessionSeats.set(sessionRes, { name: seatName, at: now });
+    try { this.dutyPublishSeats(true); } catch {}
+    return { ok: true, seatName, model: cleanModel, title: cleanTitle, updated: now };
   }
   dutyOnChange(fn) {
     if (typeof fn !== "function") return () => {};
@@ -2019,6 +2057,7 @@ export class CanvasConsole {
       at: this.now()
     };
     this.dutyUses.set(entry.id, entry);
+    if (entry.sessionResource) this.dutySessionSeats.set(entry.sessionResource, { name: rawName, at: entry.at });
     this.dutyScheduleCheck();
     return {
       id: entry.id,

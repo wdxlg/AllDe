@@ -498,6 +498,46 @@ registerAction2(class RenameSessionListChatAction extends Action2 {
   }
 });
 
+registerAction2(class SetModelSessionListChatAction extends Action2 {
+  constructor() {
+    super({
+      id: "sessions.list.setModel",
+      title: localize2("oc.sessions.list.setModel", "\u8bbe\u6a21\u578b\u2026"),
+      f1: false,
+      menu: {
+        id: Menus.SessionChatItemContext,
+        group: "1_chat",
+        order: 1.5,
+        when: ContextKeyExpr.and(SessionChatItemCanRenameContext, SessionChatItemIsUntitledContext.negate())
+      }
+    });
+  }
+  async run(accessor, context2) {
+    if (!context2 || !getChatCapabilities(context2.chat, context2.session, void 0).canRename || context2.chat.status.get() === 0 /* Untitled */) {
+      return;
+    }
+    const quickInputService = accessor.get(IQuickInputService);
+    const sessionsManagementService = accessor.get(ISessionsManagementService);
+    const commandService = accessor.get(ICommandService);
+    const modelName = await globalThis.__ocPickArenaModel?.(quickInputService);
+    if (!modelName) return;
+    let chatService;
+    try { if (globalThis.__ocIChatService) chatService = accessor.get(globalThis.__ocIChatService); } catch {}
+    const res = context2.chat.resource;
+    const finalTitle = (await globalThis.__ocUniqueSessionModelTitle?.(modelName, res, chatService, void 0, sessionsManagementService)) || modelName;
+    await sessionsManagementService.renameChat(context2.session, res, finalTitle);
+    try {
+      const seatName = globalThis.__ocExtractDutySeatForSession?.(res, chatService) || "";
+      await commandService.executeCommand("opencode.duty.setSeatModel", {
+        seatName,
+        sessionResource: res?.toString?.() ?? "",
+        model: modelName,
+        title: finalTitle
+      });
+    } catch {}
+  }
+});
+
 registerAction2(class OpenSessionListChatToSideAction extends Action2 {
   constructor() {
     super({

@@ -975,6 +975,47 @@ registerAction2(class RenameSessionAction extends Action2 {
   }
 });
 
+registerAction2(class SetModelSessionAction extends Action2 {
+  constructor() {
+    super({
+      id: "sessionsViewPane.setModel",
+      title: localize2("oc.sessions.setModel", "\u8bbe\u6a21\u578b\u2026"),
+      icon: Codicon.tag,
+      menu: [{
+        id: SessionItemContextMenuId,
+        group: "1_edit",
+        order: 1.5,
+        when: SessionSupportsRenameContext
+      }]
+    });
+  }
+  async run(accessor, context2) {
+    const session = getSessionActionTargets(accessor, context2)[0];
+    if (!session || !session.capabilities.get().supportsRename) {
+      return;
+    }
+    const quickInputService = accessor.get(IQuickInputService);
+    const sessionsManagementService = accessor.get(ISessionsManagementService);
+    const commandService = accessor.get(ICommandService);
+    const modelName = await globalThis.__ocPickArenaModel?.(quickInputService);
+    if (!modelName) return;
+    let chatService;
+    try { if (globalThis.__ocIChatService) chatService = accessor.get(globalThis.__ocIChatService); } catch {}
+    const res = session.resource ?? session.chats?.get?.()?.[0]?.resource;
+    const finalTitle = (await globalThis.__ocUniqueSessionModelTitle?.(modelName, res, chatService, void 0, sessionsManagementService)) || modelName;
+    await sessionsManagementService.renameSession(session, finalTitle);
+    try {
+      const seatName = globalThis.__ocExtractDutySeatForSession?.(res, chatService) || "";
+      await commandService.executeCommand("opencode.duty.setSeatModel", {
+        seatName,
+        sessionResource: res?.toString?.() ?? "",
+        model: modelName,
+        title: finalTitle
+      });
+    } catch {}
+  }
+});
+
 registerAction2(class DeleteSessionAction extends Action2 {
   constructor() {
     super({

@@ -1411,6 +1411,253 @@ var ChangeAgentSessionsWorkspaceAction = class extends BaseAgentSessionAction {
   }
 };
 
+var OC_ARENA_MODEL_PRESETS = [
+  ["Claude Opus 5.5", "claude-opus-5.5", "Anthropic"],
+  ["Claude Fable 5.2", "claude-fable-5.2", "Anthropic"],
+  ["Claude Fable 5.1", "claude-fable-5.1", "Anthropic"],
+  ["Claude Fable 5", "claude-fable-5", "Anthropic"],
+  ["Claude Sonnet 5.5", "claude-sonnet-5.5", "Anthropic"],
+  ["Claude Haiku 5.5", "claude-haiku-5.5", "Anthropic"],
+  ["Claude Opus 5", "claude-opus-5", "Anthropic"],
+  ["Claude Sonnet 5", "claude-sonnet-5", "Anthropic"],
+  ["Claude Opus 4.8", "claude-opus-4.8", "Anthropic"],
+  ["Claude Opus 4.7", "claude-opus-4.7", "Anthropic"],
+  ["Claude Opus 4.6", "claude-opus-4.6", "Anthropic"],
+  ["Claude Sonnet 4.6", "claude-sonnet-4.6", "Anthropic"],
+  ["Claude Haiku 4.5", "claude-haiku-4.5", "Anthropic"],
+  ["Gemini 4 Carbon", "gemini-4-carbon", "Google"],
+  ["Gemini 4 Argon", "gemini-4-argon", "Google"],
+  ["Gemini 4 Neon", "gemini-4-neon", "Google"],
+  ["Gemini 4 Hydrogen", "gemini-4-hydrogen", "Google"],
+  ["Gemini 3.8 Flash", "gemini-3.8-flash", "Google"],
+  ["Gemini 3.7 Flash", "gemini-3.7-flash", "Google"],
+  ["Gemini 3.6 Flash", "gemini-3.6-flash", "Google"],
+  ["Gemini 3.1 Pro Preview", "gemini-3.1-pro-preview", "Google"],
+  ["GPT-6.2 Astra", "gpt-6.2-astra", "OpenAI"],
+  ["GPT-6.2 Sol", "gpt-6.2-sol", "OpenAI"],
+  ["GPT-6 Astra", "gpt-6-astra", "OpenAI"],
+  ["GPT-6.1 Sol", "gpt-6.1-sol", "OpenAI"],
+  ["GPT-6.1 Terra", "gpt-6.1-terra", "OpenAI"],
+  ["GPT-6 Sol", "gpt-6-sol", "OpenAI"],
+  ["GPT-6 Luna", "gpt-6-luna", "OpenAI"],
+  ["GPT-5.6 Sol", "gpt-5.6-sol", "OpenAI"],
+  ["GPT-5.6 Terra", "gpt-5.6-terra", "OpenAI"],
+  ["GPT-5.6 Luna", "gpt-5.6-luna", "OpenAI"],
+  ["GPT-5.5", "gpt-5.5", "OpenAI"],
+  ["GPT-5.4", "gpt-5.4", "OpenAI"],
+  ["Grok 4.7", "grok-4.7", "xAI"],
+  ["Grok 4.6", "grok-4.6", "xAI"],
+  ["Grok 4.5", "grok-4.5", "xAI"],
+  ["DeepSeek V4.1 Flash", "deepseek-v4.1-flash", "DeepSeek"],
+  ["DeepSeek V4 Pro", "deepseek-v4-pro", "DeepSeek"],
+  ["DeepSeek V4 Flash", "deepseek-v4-flash", "DeepSeek"],
+  ["DeepSeek V3.2", "deepseek-v3.2", "DeepSeek"],
+  ["Kimi K3.1 Pro", "kimi-k3.1-pro", "Moonshot"],
+  ["Kimi K3", "kimi-k3", "Moonshot"],
+  ["Kimi K2.6", "kimi-k2.6", "Moonshot"],
+  ["GLM 5.3", "glm-5.3", "Zhipu"],
+  ["GLM 5.3 Flash", "glm-5.3-flash", "Zhipu"],
+  ["GLM 5.2", "glm-5.2", "Zhipu"],
+  ["GLM 5.1", "glm-5.1", "Zhipu"],
+  ["Qwen3.8 Max", "qwen3.8-max", "Alibaba"],
+  ["Qwen3.8 Flash Next", "qwen3.8-flash-next", "Alibaba"],
+  ["Qwen3.8 27B", "qwen3.8-27b", "Alibaba"],
+  ["Qwen3.7 Max", "qwen3.7-max", "Alibaba"],
+  ["Qwen3.7 Plus", "qwen3.7-plus", "Alibaba"],
+  ["Muse Wonder", "muse-wonder", "Meta"],
+  ["Muse Spark 1.3", "muse-spark-1.3", "Meta"],
+  ["Muse Spark 1.2", "muse-spark-1.2", "Meta"],
+  ["Muse Spark 1.1", "muse-spark-1.1", "Meta"],
+  ["Muse Spark Open", "muse-spark-open", "Meta"],
+  ["Muse Ember", "muse-ember", "Meta"],
+  ["MiMo V2.6 Pro", "mimo-v2.6-pro", "Xiaomi"],
+  ["MiMo V2.6 Flash", "mimo-v2.6-flash", "Xiaomi"],
+  ["MiMo V2.5 Pro", "mimo-v2.5-pro", "Xiaomi"],
+  ["MiniMax M3", "minimax-m3", "MiniMax"],
+  ["HY4", "hy4", "Tencent"],
+  ["HY4 Flash", "hy4-flash", "Tencent"],
+  ["HY4 Preview", "hy4-preview", "Tencent"],
+  ["HY3", "hy3", "Tencent"],
+  ["Mistral Large 4", "mistral-large-4", "Mistral"],
+  ["Mistral Medium 3.5", "mistral-medium-3.5", "Mistral"],
+  ["Step 5 Preview", "step-5-preview", "StepFun"],
+  ["Inkling", "inkling", "Inkling"],
+  ["Inkling 2 Small", "inkling-2-small", "Inkling"],
+  ["Inkling 2 Mini", "inkling-2-mini", "Inkling"],
+  ["Solar Pro 4", "solar-pro-4", "Upstage"]
+];
+
+function ocCanonicalMenuModelName(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const atCut = s.split("@")[0].trim();
+  const effortMatch = atCut.match(/^(.*?)\s*\((none|minimal|low|medium|high|xhigh|max|thinking)\)$/i);
+  const effortSuffix = effortMatch ? ` (${({ none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "xHigh", max: "Max", thinking: "Thinking" })[effortMatch[2].toLowerCase()] || effortMatch[2]})` : "";
+  const base = (effortMatch ? effortMatch[1] : atCut).trim();
+  let id = base.replace(/[\s_]+/g, "-").toLowerCase()
+    .replace(/^claude-haiku-4-5-20251001$/, "claude-haiku-4.5")
+    .replace(/^(claude-(?:haiku|sonnet|opus|fable)-)(\d+)-(\d+)$/, "$1$2.$3");
+  const brands = { gpt: "GPT", claude: "Claude", gemini: "Gemini", grok: "Grok", glm: "GLM", kimi: "Kimi", deepseek: "DeepSeek", minimax: "MiniMax", mimo: "MiMo", step: "Step", seed: "Seed", muse: "Muse", mistral: "Mistral", inkling: "Inkling", solar: "Solar", gemma: "Gemma", llama: "Llama", ernie: "ERNIE", hy3: "HY3", hy4: "HY4" };
+  let formatted;
+  if (id.startsWith("qwen")) {
+    formatted = id.replace(/^qwen/, "Qwen").replace(/-/g, " ").replace(/\b(max|flash|omni|plus|pro|next|coder|preview|instruct|thinking|vl)\b/gi, (w) => w.toLowerCase() === "vl" ? "VL" : w[0].toUpperCase() + w.slice(1).toLowerCase());
+  } else if (id.startsWith("hy4-")) {
+    formatted = "HY4 " + id.slice(4).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  } else {
+    const parts = id.split("-").filter(Boolean);
+    const brand = brands[parts[0]];
+    if (!brand) formatted = base;
+    else if (parts.length === 1) formatted = brand;
+    else {
+      const words = parts.slice(1).map((p) => /^(?:\d|[kvm]\d)/i.test(p) ? p.replace(/^[kvm]/i, (c) => c.toUpperCase()) : p[0].toUpperCase() + p.slice(1));
+      formatted = brand + (brand === "GPT" ? "-" : " ") + words.join(" ");
+    }
+  }
+  return formatted + effortSuffix;
+}
+
+async function ocPickArenaModel(quickInputService) {
+  const items = OC_ARENA_MODEL_PRESETS.map(([label, slug, vendor]) => ({
+    label,
+    description: `${slug} · ${vendor}`,
+    model: label
+  }));
+  items.push({
+    label: "$(edit) \u81ea\u5b9a\u4e49\u6a21\u578b\u540d\u2026",
+    description: "\u624b\u52a8\u8f93\u5165\u5176\u4ed6\u6a21\u578b\u540d",
+    model: "__custom__"
+  });
+  const picked = await quickInputService.pick(items, {
+    title: "\u8bbe\u6a21\u578b",
+    placeHolder: "\u9009\u62e9\u6a21\u578b\uff08\u5c06\u91cd\u547d\u540d\u5f53\u524d\u5bf9\u8bdd\u5e76\u540c\u6b65\u5230 Arena \u6a21\u578b\u52a9\u624b\uff09",
+    matchOnDescription: true
+  });
+  if (!picked) return void 0;
+  if (picked.model === "__custom__") {
+    const custom = await quickInputService.input({
+      title: "\u8bbe\u6a21\u578b",
+      prompt: "\u8f93\u5165\u6a21\u578b\u540d\uff08\u5982 Gemini 4 Carbon\u3001Claude Opus 5.5\u3001GPT-6 Astra\uff09"
+    });
+    const clean = ocCanonicalMenuModelName(custom);
+    return clean || void 0;
+  }
+  return picked.model;
+}
+
+function ocExtractDutySeatForSession(sessionResource, chatService) {
+  try {
+    const model = chatService?.getSession?.(sessionResource);
+    const pickSeat = (v) => {
+      const s = String(v || "").trim();
+      const idx = s.toLowerCase().indexOf("oc-duty:");
+      return idx >= 0 ? s.slice(idx + 8).trim() : "";
+    };
+    const sel = model?.inputModel?.state?.get?.()?.selectedModel;
+    for (const c of [sel?.identifier, sel?.metadata?.id, sel?.metadata?.name]) {
+      const hit = pickSeat(c);
+      if (hit) return hit;
+    }
+    const reqs = typeof model?.getRequests === "function" ? model.getRequests() : [];
+    for (let i = reqs.length - 1; i >= 0; i--) {
+      const r = reqs[i];
+      for (const c of [r?.modelId, r?.modelMetadata?.id, r?.modelMetadata?.identifier, r?.modelMetadata?.name]) {
+        const hit = pickSeat(c);
+        if (hit) return hit;
+      }
+    }
+  } catch {}
+  return "";
+}
+
+async function ocUniqueSessionModelTitle(baseName, sessionResource, chatService, agentSessionsService, sessionsManagementService) {
+  const existing = new Set();
+  const selfStr = sessionResource?.toString?.() ?? "";
+  try {
+    for (const item of (await chatService?.getLiveSessionItems?.()) || []) {
+      if (item?.sessionResource?.toString?.() === selfStr) continue;
+      const t = String(item?.title ?? "").trim();
+      if (t) existing.add(t);
+    }
+  } catch {}
+  try {
+    for (const item of (await chatService?.getHistorySessionItems?.()) || []) {
+      if (item?.sessionResource?.toString?.() === selfStr) continue;
+      const t = String(item?.title ?? "").trim();
+      if (t) existing.add(t);
+    }
+  } catch {}
+  try {
+    for (const s of agentSessionsService?.model?.sessions || []) {
+      if (s?.resource?.toString?.() === selfStr) continue;
+      const t = String(s?.label ?? "").trim();
+      if (t) existing.add(t);
+    }
+  } catch {}
+  try {
+    for (const s of sessionsManagementService?.getSessions?.() || []) {
+      if (s?.resource?.toString?.() === selfStr) continue;
+      const t = String(s?.title?.get?.() ?? "").trim();
+      if (t) existing.add(t);
+    }
+  } catch {}
+  if (!existing.has(baseName)) return baseName;
+  for (let n = 1; n < 1e4; n++) {
+    const cand = `${baseName}${n}`;
+    if (!existing.has(cand)) return cand;
+  }
+  return `${baseName}${Date.now()}`;
+}
+
+globalThis.__ocPickArenaModel = ocPickArenaModel;
+globalThis.__ocExtractDutySeatForSession = ocExtractDutySeatForSession;
+globalThis.__ocUniqueSessionModelTitle = ocUniqueSessionModelTitle;
+globalThis.__ocIChatService = IChatService;
+
+var SetModelAgentSessionAction = class extends BaseAgentSessionAction {
+  constructor() {
+    super({
+      id: "agentSession.setModel",
+      title: localize2("oc.agentSession.setModel", "\u8bbe\u6a21\u578b\u2026"),
+      icon: Codicon.tag,
+      menu: {
+        id: MenuId.AgentSessionsContext,
+        group: "1_edit",
+        order: 3.5,
+        when: ContextKeyExpr.and(
+          renameSupportedSessionTypes,
+          ChatContextKeys.hasMultipleAgentSessionsSelected.negate()
+        )
+      }
+    });
+  }
+  async runWithSessions(sessions, accessor) {
+    const session = sessions.at(0);
+    if (!session) return;
+    const quickInputService = accessor.get(IQuickInputService);
+    const chatService = accessor.get(IChatService);
+    const agentSessionsService = accessor.get(IAgentSessionsService);
+    const commandService = accessor.get(ICommandService);
+    const modelName = await ocPickArenaModel(quickInputService);
+    if (!modelName) return;
+    const finalTitle = await ocUniqueSessionModelTitle(modelName, session.resource, chatService, agentSessionsService);
+    const isContributed = isAgentHostAgentSessionItem(session);
+    if (isContributed) {
+      await accessor.get(IChatSessionsService).renameChatSession(session.resource, finalTitle, CancellationToken.None);
+    } else {
+      await chatService.setChatSessionTitle(session.resource, finalTitle);
+    }
+    try {
+      const seatName = ocExtractDutySeatForSession(session.resource, chatService);
+      await commandService.executeCommand("opencode.duty.setSeatModel", {
+        seatName,
+        sessionResource: session.resource?.toString?.() ?? "",
+        model: modelName,
+        title: finalTitle
+      });
+    } catch {}
+  }
+};
+
 function registerOpenCodeAgentSessionSectionActions(registerFn) {
   registerFn(NewChatInSectionWorkspaceAction);
   registerFn(RevealSectionWorkspaceFolderAction);
@@ -1422,5 +1669,6 @@ function registerOpenCodeAgentSessionSectionActions(registerFn) {
   registerFn(ExpandAllAgentSessionSectionsAction);
   registerFn(DeleteAgentSessionSectionAction);
   registerFn(ChangeAgentSessionsWorkspaceAction);
+  registerFn(SetModelAgentSessionAction);
 }
 export { registerOpenCodeAgentSessionSectionActions, getAgentSessionArchiveActionConstructors, AGENT_SESSIONS_CATEGORY, ToggleShowAgentSessionsAction, agentSessionsOrientationSubmenu, SetAgentSessionsOrientationStackedAction, SetAgentSessionsOrientationSideBySideAction, BaseArchiveAllAgentSessionsAction, ArchiveAllAgentSessionsAction, MarkAllAgentSessionsDoneAction, MarkAllAgentSessionsReadAction, ConfirmArchiveStorageKey, BaseArchiveAgentSessionSectionAction, ArchiveAgentSessionSectionAction, MarkAgentSessionSectionDoneAction, BaseUnarchiveAgentSessionSectionAction, UnarchiveAgentSessionSectionAction, RestoreAgentSessionSectionAction, MarkAgentSessionSectionReadAction, CollapseAllAgentSessionSectionsAction, BaseAgentSessionAction, MarkAgentSessionUnreadAction, MarkAgentSessionReadAction, BaseArchiveAgentSessionAction, ArchiveAgentSessionAction, MarkAgentSessionDoneAction, BaseUnarchiveAgentSessionAction, UnarchiveAgentSessionAction, RestoreAgentSessionAction, PinAgentSessionAction, UnpinAgentSessionAction, renameSupportedSessionTypes, renameFocusedChatSessionKeybindingWhen, RenameAgentSessionAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, BaseOpenAgentSessionAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RefreshAgentSessionsViewerAction, FindAgentSessionInViewerAction, UpdateChatViewWidthAction, ShowAgentSessionsSidebar, HideAgentSessionsSidebar, ToggleAgentSessionsSidebar, FocusAgentSessionsAction };

@@ -454,6 +454,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   // duty-stop-20261130: 模型提供商页「断开」值守（弹窗确认在页面所在的扩展端做）
   try{context.subscriptions.push(vscode.commands.registerCommand('opencode.duty.stop',async name=>{const n=String(name||'').trim();if(!n)return false;const ok=await vscode.window.showWarningMessage(`断开值守「${n}」？它手上没做完的单和排队的请求会退回给请求方，原来的 AI 会收到停止通知。`,{modal:true},'断开');if(ok!=='断开')return false;try{const r=canvasConsole.dutyStop('ai:'+n.toLowerCase());vscode.window.showInformationMessage(`已断开值守「${r.name}」。`);return true;}catch(e){vscode.window.showWarningMessage(String(e?.message||e));return false;}}));}catch{}
   try{context.subscriptions.push(vscode.commands.registerCommand('opencode.duty.handoff',async name=>{const n=String(name||'').trim();if(!n)return;return canvasAction('dutyHandoff',{ai:'ai:'+n.toLowerCase()});}));}catch{}
+  try{context.subscriptions.push(vscode.commands.registerCommand('opencode.duty.setSeatModel',async payload=>{try{return canvasConsole.dutySetSeatModel(payload||{});}catch{return {ok:false};}}));}catch{}
   async function canvasAction(action,input){
     switch(action){
       case 'snapshot':return canvasSnapshot();

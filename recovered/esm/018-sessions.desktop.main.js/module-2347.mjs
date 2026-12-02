@@ -218,6 +218,60 @@ function ocSetJsonAutoTitleEntry(storageService, stateKey, value) {
   }
 }
 
+function ocCanonicalDrawModelName(raw) {
+  const s = String(raw || "").trim();
+  if (!s || s.toLowerCase() === "null") return s;
+  const atCut = s.split("@")[0].trim();
+  const effortMatch = atCut.match(/^(.*?)\s*\((none|minimal|low|medium|high|xhigh|max|thinking)\)$/i);
+  const effortSuffix = effortMatch ? ` (${({ none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "xHigh", max: "Max", thinking: "Thinking" })[effortMatch[2].toLowerCase()] || effortMatch[2]})` : "";
+  const base = (effortMatch ? effortMatch[1] : atCut).trim();
+  let id = base.replace(/[\s_]+/g, "-").toLowerCase()
+    .replace(/^claude-haiku-4-5-20251001$/, "claude-haiku-4.5")
+    .replace(/^(claude-(?:haiku|sonnet|opus|fable)-)(\d+)-(\d+)$/, "$1$2.$3");
+  const brands = { gpt: "GPT", claude: "Claude", gemini: "Gemini", grok: "Grok", glm: "GLM", kimi: "Kimi", deepseek: "DeepSeek", minimax: "MiniMax", mimo: "MiMo", step: "Step", seed: "Seed", muse: "Muse", mistral: "Mistral", inkling: "Inkling", solar: "Solar", gemma: "Gemma", llama: "Llama", ernie: "ERNIE", hy3: "HY3", hy4: "HY4" };
+  let formatted;
+  if (id.startsWith("qwen")) {
+    formatted = id.replace(/^qwen/, "Qwen").replace(/-/g, " ").replace(/\b(max|flash|omni|plus|pro|next|coder|preview|instruct|thinking|vl)\b/gi, (w) => w.toLowerCase() === "vl" ? "VL" : w[0].toUpperCase() + w.slice(1).toLowerCase());
+  } else if (id.startsWith("hy4-")) {
+    formatted = "HY4 " + id.slice(4).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  } else {
+    const parts = id.split("-").filter(Boolean);
+    const brand = brands[parts[0]];
+    if (!brand) formatted = base;
+    else if (parts.length === 1) formatted = brand;
+    else {
+      const words = parts.slice(1).map((p) => /^(?:\d|[kvm]\d)/i.test(p) ? p.replace(/^[kvm]/i, (c) => c.toUpperCase()) : p[0].toUpperCase() + p.slice(1));
+      formatted = brand + (brand === "GPT" ? "-" : " ") + words.join(" ");
+    }
+  }
+  return formatted + effortSuffix;
+}
+
+function ocExtractDutySeatFromChat(sessionResource, chatService) {
+  try {
+    const model = chatService?.getSession?.(sessionResource);
+    const pickSeat = (v) => {
+      const s = String(v || "").trim();
+      const idx = s.toLowerCase().indexOf("oc-duty:");
+      return idx >= 0 ? s.slice(idx + 8).trim() : "";
+    };
+    const sel = model?.inputModel?.state?.get?.()?.selectedModel;
+    for (const c of [sel?.identifier, sel?.metadata?.id, sel?.metadata?.name]) {
+      const hit = pickSeat(c);
+      if (hit) return hit;
+    }
+    const reqs = typeof model?.getRequests === "function" ? model.getRequests() : [];
+    for (let i = reqs.length - 1; i >= 0; i--) {
+      const r = reqs[i];
+      for (const c of [r?.modelId, r?.modelMetadata?.id, r?.modelMetadata?.identifier, r?.modelMetadata?.name]) {
+        const hit = pickSeat(c);
+        if (hit) return hit;
+      }
+    }
+  } catch {}
+  return "";
+}
+
 function ocExtractMathematicianJsonReply(element) {
   if (!element || !element.isComplete || element.isCanceled) {
     return void 0;
@@ -268,7 +322,7 @@ function ocExtractMathematicianJsonReply(element) {
   if (!validProb || !validMath) {
     return void 0;
   }
-  const baseName = mathVal === null ? "null" : (mathVal.trim() || "null");
+  const baseName = mathVal === null ? "null" : (ocCanonicalDrawModelName(mathVal.trim()) || "null");
   return { baseName, rawMath: mathVal, rawProb: prob };
 }
 
@@ -343,21 +397,22 @@ var ChatOcJsonRenameContentPart = class extends Disposable {
     return other.kind === "ocJsonRename" && other.stateKey === this.content.stateKey && other.baseName === this.content.baseName;
   }
   _getServices() {
-    let storageService, chatSessionsService, agentSessionsService, sessionsManagementService;
+    let storageService, chatSessionsService, agentSessionsService, sessionsManagementService, commandService;
     try {
       this.instantiationService.invokeFunction((accessor) => {
         try { storageService = accessor.get(IStorageService); } catch {}
         try { chatSessionsService = accessor.get(IChatSessionsService); } catch {}
         try { agentSessionsService = accessor.get(IAgentSessionsService); } catch {}
         try { sessionsManagementService = accessor.get(ISessionsManagementService); } catch {}
+        try { commandService = accessor.get(ICommandService); } catch {}
       });
     } catch {
     }
-    return { storageService, chatSessionsService, agentSessionsService, sessionsManagementService };
+    return { storageService, chatSessionsService, agentSessionsService, sessionsManagementService, commandService };
   }
   _render() {
     clearNode(this.domNode);
-    const { storageService, chatSessionsService, agentSessionsService, sessionsManagementService } = this._getServices();
+    const { storageService, chatSessionsService, agentSessionsService, sessionsManagementService, commandService } = this._getServices();
     const saved = ocGetJsonAutoTitleEntry(storageService, this.content.stateKey);
     if (saved?.status === "dismissed") {
       this.domNode.classList.add("hidden");
@@ -413,6 +468,17 @@ var ChatOcJsonRenameContentPart = class extends Disposable {
         try {
           await agentSessionsService?.model?.resolve?.(sessionType);
         } catch {
+        }
+        if (this.content.baseName && this.content.baseName.toLowerCase() !== "null") {
+          try {
+            const seatName = ocExtractDutySeatFromChat(this.content.sessionResource, this.chatService);
+            await commandService?.executeCommand("opencode.duty.setSeatModel", {
+              seatName,
+              sessionResource: selfStr,
+              model: this.content.baseName,
+              title: finalTitle
+            });
+          } catch {}
         }
         ocSetJsonAutoTitleEntry(storageService, this.content.stateKey, { status: "accepted", title: finalTitle });
         this._render();
