@@ -26,6 +26,8 @@
     "onCommand:opencode.cloud.connect",
     "onCommand:opencode.cloud.disconnect",
     "onCommand:opencode.cloud.syncNow",
+    "onCommand:opencode.cloud.deploy",
+    "onCommand:opencode.cloud.logs",
     "onCommand:opencode.cloud.exportBundle"
   ],
   "contributes": {
@@ -59,6 +61,18 @@
         "title": "立即同步云端项目",
         "category": "OpenCode",
         "icon": "$(sync)"
+      },
+      {
+        "command": "opencode.cloud.deploy",
+        "title": "一键部署到云服务器",
+        "category": "OpenCode",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "opencode.cloud.logs",
+        "title": "查看云服务器日志",
+        "category": "OpenCode",
+        "icon": "$(output)"
       },
       {
         "command": "opencode.cloud.exportBundle",

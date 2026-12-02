@@ -71,16 +71,43 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		return st.profiles[key] || null;
 	}
 
-	function upsertProfile({ id = 'default', name = '默认云服务器', serverUrl, allowInsecureTls = false }) {
-		const norm = normalizeServerUrl(serverUrl);
-		if (!norm) throw new Error('云服务器地址无效，请输入 http:// 或 https:// 开头的地址');
+	function upsertProfile(input = {}) {
 		const st = load();
-		const key = String(id || 'default').replace(/[^A-Za-z0-9._-]+/g, '-') || 'default';
+		const key = String(input.id || 'default').replace(/[^A-Za-z0-9._-]+/g, '-') || 'default';
+		const prev = st.profiles[key] || {};
+		const transport = input.transport || prev.transport || (input.sshHost ? 'ssh-tunnel' : 'direct');
+		const sshHost = input.sshHost !== undefined ? String(input.sshHost).trim() : (prev.sshHost || '');
+		const sshPort = input.sshPort !== undefined ? (Math.max(1, Math.min(65535, Number(input.sshPort) || 22))) : (prev.sshPort || 22);
+		const sshUser = input.sshUser !== undefined ? (String(input.sshUser).trim() || 'root') : (prev.sshUser || 'root');
+		const sshAuthType = input.sshAuthType || prev.sshAuthType || 'password';
+		const sshKeyPath = input.sshKeyPath !== undefined ? String(input.sshKeyPath).trim() : (prev.sshKeyPath || '');
+		const remoteDir = input.remoteDir !== undefined ? (String(input.remoteDir).trim() || '/opt/opencode-cloud') : (prev.remoteDir || '/opt/opencode-cloud');
+		const remotePort = input.remotePort !== undefined ? (Math.max(1024, Math.min(65530, Number(input.remotePort) || 8760))) : (prev.remotePort || 8760);
+
+		let serverUrl = input.serverUrl !== undefined ? normalizeServerUrl(input.serverUrl) : (prev.serverUrl || '');
+		if (transport === 'direct' && !serverUrl && sshHost) {
+			serverUrl = normalizeServerUrl(`http://${sshHost}:${remotePort}`);
+		}
+		if (transport === 'direct' && !serverUrl) {
+			throw new Error('直连模式需要有效的云服务器地址（http:// 或 https:// 开头）');
+		}
+		if (transport === 'ssh-tunnel' && !sshHost) {
+			throw new Error('SSH 隧道模式需要填写云服务器 IP 或域名');
+		}
+
 		st.profiles[key] = {
 			id: key,
-			name: String(name || key),
-			serverUrl: norm,
-			allowInsecureTls: !!allowInsecureTls,
+			name: String(input.name || prev.name || '默认云服务器'),
+			transport,
+			serverUrl,
+			allowInsecureTls: input.allowInsecureTls !== undefined ? !!input.allowInsecureTls : !!prev.allowInsecureTls,
+			sshHost,
+			sshPort,
+			sshUser,
+			sshAuthType,
+			sshKeyPath,
+			remoteDir,
+			remotePort,
 			updatedAt: new Date().toISOString()
 		};
 		st.activeProfileId = key;
@@ -88,30 +115,49 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		return st.profiles[key];
 	}
 
-	async function setToken(profileId, token) {
-		const key = `opencode.cloud.token.${profileId || 'default'}`;
-		const val = String(token || '').trim();
+	async function setSecret(profileId, kind, value) {
+		const pid = profileId || 'default';
+		const storeKey = `opencode.cloud.${kind}.${pid}`;
+		const fileKey = kind === 'token' ? pid : `${pid}:${kind}`;
+		const val = String(value || '').trim();
 		if (secrets && typeof secrets.store === 'function') {
-			if (val) await secrets.store(key, val);
-			else await secrets.delete(key);
+			if (val) await secrets.store(storeKey, val);
+			else await secrets.delete(storeKey);
 		}
-		// Keep a mode-0600 local fallback so headless / cross-window resolver always finds it
 		const map = readJsonSafe(fallbackSecretsFile, {});
-		if (val) map[profileId || 'default'] = val;
-		else delete map[profileId || 'default'];
+		if (val) map[fileKey] = val;
+		else delete map[fileKey];
 		writeJsonAtomic(fallbackSecretsFile, map, 0o600);
 	}
 
-	async function getToken(profileId) {
-		const key = `opencode.cloud.token.${profileId || 'default'}`;
+	async function getSecret(profileId, kind) {
+		const pid = profileId || 'default';
+		const storeKey = `opencode.cloud.${kind}.${pid}`;
+		const fileKey = kind === 'token' ? pid : `${pid}:${kind}`;
 		if (secrets && typeof secrets.get === 'function') {
 			try {
-				const v = await secrets.get(key);
+				const v = await secrets.get(storeKey);
 				if (v) return v;
 			} catch { }
 		}
 		const map = readJsonSafe(fallbackSecretsFile, {});
-		return String(map[profileId || 'default'] || '');
+		return String(map[fileKey] || '');
+	}
+
+	async function setToken(profileId, token) {
+		return setSecret(profileId, 'token', token);
+	}
+
+	async function getToken(profileId) {
+		return getSecret(profileId, 'token');
+	}
+
+	async function setSshPassword(profileId, password) {
+		return setSecret(profileId, 'sshpass', password);
+	}
+
+	async function getSshPassword(profileId) {
+		return getSecret(profileId, 'sshpass');
 	}
 
 	function setMapping({ localPath, profileId, projectId, remotePath }) {
@@ -163,6 +209,8 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		upsertProfile,
 		setToken,
 		getToken,
+		setSshPassword,
+		getSshPassword,
 		setMapping,
 		findMappingByLocal,
 		findMappingByRemote,

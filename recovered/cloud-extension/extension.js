@@ -8,6 +8,13 @@ const { createProfileStore, normalizeServerUrl, deriveProjectId } = require('./l
 const { cloudJson, createLocalTunnelBridge } = require('./lib/tunnel-client.js');
 const { createSyncEngine } = require('./lib/sync-engine.js');
 const { createPanelController } = require('./lib/panel.js');
+const {
+	findLocalSshKeys,
+	deployCloudServerOverSsh,
+	controlRemoteService,
+	createSshTunnelManager,
+	createLocalTestServerManager
+} = require('./lib/ssh-manager.js');
 
 const AUTHORITY_PREFIX = 'opencode-cloud';
 
@@ -54,12 +61,11 @@ function getConfig() {
 
 function activate(context) {
 	const out = vscode.window.createOutputChannel('OpenCode Cloud');
-	const log = (msg) => {
-		const line = `${new Date().toISOString()} ${msg}`;
-		out.appendLine(line);
-	};
+	const log = (msg) => out.appendLine(`${new Date().toISOString()} ${msg}`);
 
 	const store = createProfileStore({ secrets: context.secrets });
+	const sshTunnel = createSshTunnelManager({ log });
+	const localTest = createLocalTestServerManager({ appRoot: vscode.env.appRoot, stateDir: store.stateDir, log });
 	const clientCommit = readClientCommit();
 
 	let activeBridge = null;
@@ -78,24 +84,38 @@ function activate(context) {
 		return store.load().activeProfileId || 'default';
 	}
 
-	async function effectiveConnection(profileId) {
+	/**
+	 * Resolve effective endpoint for a profile.
+	 * If profile uses built-in SSH encrypted tunnel (`transport === 'ssh-tunnel'`),
+	 * transparently ensures the local SSH port forward is alive and returns `http://127.0.0.1:<fwdPort>`.
+	 */
+	async function resolveEndpoint(profileId, { ensureTunnel = true } = {}) {
 		const pid = profileId || activeProfileId();
 		const profile = store.getProfile(pid);
 		const cfg = getConfig();
+		const token = await store.getToken(pid);
+		const sshPassword = await store.getSshPassword(pid);
+
+		if (profile && profile.transport === 'ssh-tunnel' && profile.sshHost) {
+			let serverUrl = '';
+			if (ensureTunnel) {
+				serverUrl = await sshTunnel.ensureTunnel(profile, sshPassword);
+			} else {
+				const st = sshTunnel.getStatus();
+				if (st.active) serverUrl = `http://127.0.0.1:${st.localPort}`;
+			}
+			return { profileId: pid, profile, serverUrl, token, sshPassword, allowInsecureTls: false };
+		}
+
 		const serverUrl = (profile && profile.serverUrl) || cfg.serverUrl;
 		const allowInsecureTls = profile ? !!profile.allowInsecureTls : cfg.allowInsecureTls;
-		const token = await store.getToken(pid);
-		return { profileId: pid, serverUrl, token, allowInsecureTls };
+		return { profileId: pid, profile, serverUrl, token, sshPassword, allowInsecureTls };
 	}
 
 	function resolveActiveMapping() {
 		const info = currentRemoteInfo();
-		if (info.isCloud) {
-			return store.findMappingByRemote(info.profileId, info.remotePath);
-		}
-		if (info.localPath) {
-			return store.findMappingByLocal(info.localPath);
-		}
+		if (info.isCloud) return store.findMappingByRemote(info.profileId, info.remotePath);
+		if (info.localPath) return store.findMappingByLocal(info.localPath);
 		return null;
 	}
 
@@ -103,37 +123,48 @@ function activate(context) {
 		const info = currentRemoteInfo();
 		if (!info.isCloud) {
 			statusItem.text = '$(device-desktop) 本地运行';
-			statusItem.tooltip = 'OpenCode 当前运行在本机；点击打开云服务器控制台或切换到云端运行';
+			statusItem.tooltip = 'OpenCode 当前运行在本机；点击打开云服务器控制台（支持一键部署与切换云端）';
 			statusItem.backgroundColor = undefined;
 			return;
 		}
 		const s = activeSync ? activeSync.getStatus() : null;
-		if (s && s.syncing) {
-			statusItem.text = '$(sync~spin) 云端运行 · 同步中';
-		} else if (s && s.lastError) {
-			statusItem.text = '$(warning) 云端运行 · 同步异常';
-		} else if (s && s.running) {
-			statusItem.text = '$(cloud) 云端运行 · 已同步';
-		} else {
-			statusItem.text = '$(cloud) 云端运行';
-		}
+		if (s && s.syncing) statusItem.text = '$(sync~spin) 云端运行 · 同步中';
+		else if (s && s.lastError) statusItem.text = '$(warning) 云端运行 · 同步异常';
+		else if (s && s.running) statusItem.text = '$(cloud) 云端运行 · 已同步';
+		else statusItem.text = '$(cloud) 云端运行';
+
 		const map = resolveActiveMapping();
 		statusItem.tooltip = map
 			? `OpenCode 与项目正在云端运行\n本地同步目录：${map.localPath}\n云端目录：${map.remotePath}\n点击打开云服务器控制台`
-			: 'OpenCode 与项目正在云端运行\n点击打开云服务器控制台或配置本地同步目录';
+			: 'OpenCode 与项目正在云端运行\n点击打开云服务器控制台';
 	}
 
 	async function buildUiState() {
 		const info = currentRemoteInfo();
-		const conn = await effectiveConnection();
+		const pid = activeProfileId();
+		const profile = store.getProfile(pid) || {};
 		const cfg = getConfig();
+		const token = await store.getToken(pid);
+		const sshPass = await store.getSshPassword(pid);
 		const mapping = resolveActiveMapping();
 		return {
 			isCloudMode: info.isCloud,
-			profileId: conn.profileId,
-			serverUrl: conn.serverUrl,
-			hasToken: !!conn.token,
-			allowInsecureTls: conn.allowInsecureTls,
+			profileId: pid,
+			transport: profile.transport || 'ssh-tunnel',
+			serverUrl: profile.serverUrl || cfg.serverUrl || '',
+			hasToken: !!token,
+			allowInsecureTls: profile.allowInsecureTls !== undefined ? !!profile.allowInsecureTls : cfg.allowInsecureTls,
+			sshHost: profile.sshHost || '',
+			sshPort: profile.sshPort || 22,
+			sshUser: profile.sshUser || 'root',
+			sshAuthType: profile.sshAuthType || 'password',
+			sshKeyPath: profile.sshKeyPath || '',
+			hasSshPassword: !!sshPass,
+			remoteDir: profile.remoteDir || '/opt/opencode-cloud',
+			remotePort: profile.remotePort || 8760,
+			detectedSshKeys: findLocalSshKeys(),
+			sshTunnelActive: sshTunnel.getStatus().active,
+			localTest: localTest.getStatus(),
 			syncMode: cfg.syncMode,
 			currentWorkspace: info.isCloud ? info.remotePath : info.localPath,
 			mapping,
@@ -149,18 +180,18 @@ function activate(context) {
 	}
 
 	async function refreshHealth(overrideConn) {
-		const conn = overrideConn || await effectiveConnection();
-		if (!conn.serverUrl) {
-			lastHealth = null;
-			lastHealthError = '尚未配置云服务器地址';
-			await pushPanelState();
-			return null;
-		}
 		try {
+			const conn = overrideConn || await resolveEndpoint(activeProfileId(), { ensureTunnel: true });
+			if (!conn.serverUrl) {
+				lastHealth = null;
+				lastHealthError = '尚未配置云服务器';
+				await pushPanelState();
+				return null;
+			}
 			lastHealth = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
 				token: conn.token,
 				allowInsecureTls: conn.allowInsecureTls,
-				timeoutMs: 8000
+				timeoutMs: 10000
 			});
 			lastHealthError = '';
 			await pushPanelState();
@@ -175,7 +206,7 @@ function activate(context) {
 
 	async function startSyncForMapping(mapping) {
 		if (!mapping || !mapping.localPath || !mapping.projectId) return;
-		const conn = await effectiveConnection(mapping.profileId);
+		const conn = await resolveEndpoint(mapping.profileId, { ensureTunnel: true });
 		if (!conn.serverUrl || !conn.token) return;
 		if (activeSync) {
 			activeSync.stop();
@@ -210,19 +241,24 @@ function activate(context) {
 			const plus = authority.indexOf('+');
 			const profileId = plus >= 0 ? authority.slice(plus + 1) : 'default';
 			log(`[resolver] resolving ${authority} (profile=${profileId})`);
-			const conn = await effectiveConnection(profileId);
+			let conn;
+			try {
+				conn = await resolveEndpoint(profileId, { ensureTunnel: true });
+			} catch (err) {
+				throw vscode.RemoteAuthorityResolverError.TemporarilyNotAvailable(`建立云服务器加密通道失败：${err.message}`);
+			}
 			if (!conn.serverUrl || !conn.token) {
-				throw vscode.RemoteAuthorityResolverError.NotAvailable('请先在「OpenCode：云服务器控制台」中配置服务器地址和 Token。');
+				throw vscode.RemoteAuthorityResolverError.NotAvailable('请先在「OpenCode：云服务器控制台」中一键部署或配置云服务器。');
 			}
 			let session;
 			try {
 				session = await cloudJson(conn.serverUrl, '/__oc_cloud/session', {
 					token: conn.token,
 					allowInsecureTls: conn.allowInsecureTls,
-					timeoutMs: 12000
+					timeoutMs: 15000
 				});
 			} catch (err) {
-				throw vscode.RemoteAuthorityResolverError.TemporarilyNotAvailable(`无法连接云服务器 ${conn.serverUrl}：${err.message}`);
+				throw vscode.RemoteAuthorityResolverError.TemporarilyNotAvailable(`无法连接云服务器：${err.message}`);
 			}
 
 			if (activeBridge) {
@@ -243,17 +279,19 @@ function activate(context) {
 	});
 	context.subscriptions.push(resolverDisposable);
 
-	// ---- 2. Local <-> Cloud switching commands ----
+	// ---- 2. Local <-> Cloud switching ----
 	async function switchToCloud() {
 		const info = currentRemoteInfo();
 		if (info.isCloud) {
 			void vscode.window.showInformationMessage('当前窗口已经在云服务器上运行。');
 			return;
 		}
-		const conn = await effectiveConnection();
-		if (!conn.serverUrl || !conn.token) {
+		const pid = activeProfileId();
+		const profile = store.getProfile(pid);
+		const token = await store.getToken(pid);
+		if (!profile || !token) {
 			panel.show();
-			panel.notify('err', '请先填写云服务器地址和 Token，保存后再切换到云端运行。');
+			panel.notify('err', '请先在下方填好服务器信息并点击「一键部署并连接」（或启动本机内置测试云端）。');
 			return;
 		}
 		let localDir = info.localPath;
@@ -262,7 +300,7 @@ function activate(context) {
 				canSelectFiles: false,
 				canSelectFolders: true,
 				canSelectMany: false,
-				openLabel: '选择要部署并同步到云端的本地项目文件夹'
+				openLabel: '选择要在云端运行的本地项目文件夹'
 			});
 			if (!picked || !picked.length) return;
 			localDir = picked[0].fsPath;
@@ -273,11 +311,12 @@ function activate(context) {
 			title: 'OpenCode：正在切换到云服务器运行...',
 			cancellable: false
 		}, async (progress) => {
-			progress.report({ message: '检查云服务器状态...' });
+			progress.report({ message: '建立云端连接并检查宿主状态...' });
+			const conn = await resolveEndpoint(pid, { ensureTunnel: true });
 			const health = await cloudJson(conn.serverUrl, '/__oc_cloud/health', {
 				token: conn.token,
 				allowInsecureTls: conn.allowInsecureTls,
-				timeoutMs: 10000
+				timeoutMs: 12000
 			});
 			if (!health.vscodeServer || !health.vscodeServer.enabled) {
 				throw new Error('云服务器的 VS Code Remote 宿主未启用');
@@ -353,6 +392,31 @@ function activate(context) {
 		await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(localDir), { forceReuseWindow: true });
 	}
 
+	async function persistSshFromMsg(msg) {
+		const pid = activeProfileId();
+		const profile = store.upsertProfile({
+			id: pid,
+			transport: msg.transport || 'ssh-tunnel',
+			sshHost: msg.sshHost,
+			sshPort: msg.sshPort,
+			sshUser: msg.sshUser,
+			sshAuthType: msg.sshAuthType,
+			sshKeyPath: msg.sshKeyPath,
+			remoteDir: msg.remoteDir,
+			remotePort: msg.remotePort,
+			serverUrl: msg.transport === 'direct' && msg.sshHost ? `http://${msg.sshHost}:${msg.remotePort || 8760}` : ''
+		});
+		if (msg.sshPassword) {
+			await store.setSshPassword(pid, msg.sshPassword);
+		}
+		if (msg.syncMode) {
+			await vscode.workspace.getConfiguration('opencode.cloud').update('syncMode', msg.syncMode, vscode.ConfigurationTarget.Global);
+			if (activeSync) activeSync.setMode(msg.syncMode);
+		}
+		const password = msg.sshPassword || await store.getSshPassword(pid);
+		return { pid, profile, password };
+	}
+
 	async function exportCloudBundle() {
 		const appDir = path.resolve(vscode.env.appRoot, '..', '..');
 		const candidates = [
@@ -361,9 +425,7 @@ function activate(context) {
 		];
 		const cloudDir = candidates.find((d) => fs.existsSync(path.join(d, 'server.cjs')));
 		const extDir = path.join(vscode.env.appRoot, 'extensions', 'opencode');
-		if (!cloudDir) {
-			throw new Error('未找到内置 cloud-server 文件，请先通过打包脚本重新构建。');
-		}
+		if (!cloudDir) throw new Error('未找到内置 cloud-server 文件');
 		const picked = await vscode.window.showOpenDialog({
 			canSelectFiles: false,
 			canSelectFolders: true,
@@ -384,28 +446,98 @@ function activate(context) {
 				else void vscode.env.openExternal(vscode.Uri.file(dest));
 			}
 		});
-		panel.notify('ok', `已导出独立云服务器部署包：${dest}`);
 	}
 
-	// ---- 3. Control Panel ----
+	// ---- 3. All-in-One Control Panel ----
 	const panel = createPanelController(vscode, {
 		pushState: async () => {
 			await pushPanelState();
-			const conn = await effectiveConnection();
-			if (conn.serverUrl && conn.token) {
-				void refreshHealth(conn);
+			const pid = activeProfileId();
+			const profile = store.getProfile(pid);
+			const token = await store.getToken(pid);
+			if (profile && token && (profile.serverUrl || profile.sshHost)) {
+				void refreshHealth();
 			}
 		},
-		saveConfig: async (msg) => {
+		deployCloud: async (msg) => {
+			try {
+				const { pid, profile, password } = await persistSshFromMsg(msg);
+				const result = await deployCloudServerOverSsh({
+					appRoot: vscode.env.appRoot,
+					cfg: profile,
+					password,
+					onProgress: (line) => {
+						log(`[deploy] ${line}`);
+						panel.deployLog(line);
+					}
+				});
+				await store.setToken(pid, result.token);
+				if (profile.transport === 'direct') {
+					store.upsertProfile({ id: pid, serverUrl: `http://${profile.sshHost}:${result.remotePort}` });
+				}
+				const health = await refreshHealth();
+				panel.deployDone();
+				if (health && health.ok) {
+					panel.deployLog('✔ 云服务器部署并连接成功！现在可以直接点击上方「切换到云服务器运行」。');
+					panel.notify('ok', `部署并连接成功（${health.platform}/${health.arch}，${profile.transport === 'ssh-tunnel' ? 'SSH 加密隧道' : '直连'}）！点击上方按钮即可切换到云端运行。`);
+				} else {
+					panel.deployLog(`⚠ 已部署到云端，但连接检查未通过：${lastHealthError}`);
+					panel.notify('err', `云端服务已启动，但连接检查失败：${lastHealthError}`);
+				}
+			} catch (err) {
+				panel.deployLog('✖ 部署失败：' + (err && err.message ? err.message : String(err)));
+				panel.deployDone();
+				throw err;
+			}
+		},
+		saveSshConfig: async (msg) => {
+			await persistSshFromMsg(msg);
+			panel.notify('ok', 'SSH 云服务器配置已保存。');
+			await pushPanelState();
+		},
+		testSshConnection: async (msg) => {
+			await persistSshFromMsg(msg);
+			const h = await refreshHealth();
+			if (h && h.ok) {
+				panel.notify('ok', `连接成功！服务器 ${h.platform}/${h.arch}，内存占用 ${h.memory?.usedPercent ?? '?'}%`);
+			} else {
+				panel.notify('err', `连接失败：${lastHealthError || '若尚未部署，请直接点击「一键部署并连接」'}`);
+			}
+		},
+		controlRemote: async (msg) => {
+			const { profile, password } = await persistSshFromMsg(msg);
+			const res = await controlRemoteService({ cfg: profile, password, action: msg.action });
+			if (msg.action === 'logs') {
+				panel.deployLog(res || '(暂无日志)', true);
+				panel.notify('ok', '已拉取云服务器最近日志。');
+			} else {
+				panel.deployLog(`[操作] ${res}`);
+				panel.notify('ok', res);
+				if (msg.action === 'stop') sshTunnel.stopTunnel();
+				await refreshHealth();
+			}
+		},
+		pickSshKey: async () => {
+			const picked = await vscode.window.showOpenDialog({
+				canSelectFiles: true,
+				canSelectFolders: false,
+				canSelectMany: false,
+				openLabel: '选择 SSH 私钥文件'
+			});
+			if (picked && picked.length) {
+				panel.post({ type: 'pickedKey', path: picked[0].fsPath });
+			}
+		},
+		saveDirectConfig: async (msg) => {
 			const pid = activeProfileId();
+			sshTunnel.stopTunnel();
 			const profile = store.upsertProfile({
 				id: pid,
+				transport: 'direct',
 				serverUrl: msg.serverUrl,
 				allowInsecureTls: !!msg.allowInsecureTls
 			});
-			if (msg.token) {
-				await store.setToken(pid, msg.token);
-			}
+			if (msg.token) await store.setToken(pid, msg.token);
 			const cfg = vscode.workspace.getConfiguration('opencode.cloud');
 			await cfg.update('serverUrl', profile.serverUrl, vscode.ConfigurationTarget.Global);
 			await cfg.update('allowInsecureTls', profile.allowInsecureTls, vscode.ConfigurationTarget.Global);
@@ -413,25 +545,37 @@ function activate(context) {
 				await cfg.update('syncMode', msg.syncMode, vscode.ConfigurationTarget.Global);
 				if (activeSync) activeSync.setMode(msg.syncMode);
 			}
-			panel.notify('ok', '云服务器配置已保存。');
+			panel.notify('ok', '直连配置已保存。');
 			await refreshHealth();
 		},
-		testConnection: async (msg) => {
+		testDirectConnection: async (msg) => {
 			const pid = activeProfileId();
-			const url = normalizeServerUrl(msg.serverUrl || (await effectiveConnection(pid)).serverUrl);
+			const url = normalizeServerUrl(msg.serverUrl || (store.getProfile(pid)?.serverUrl || ''));
 			const tok = msg.token || (await store.getToken(pid));
 			if (!url) throw new Error('请输入云服务器地址');
 			if (!tok) throw new Error('请输入连接令牌 Token');
 			const h = await refreshHealth({ profileId: pid, serverUrl: url, token: tok, allowInsecureTls: !!msg.allowInsecureTls });
-			if (h && h.ok) {
-				panel.notify('ok', `连接成功！服务器 ${h.platform}/${h.arch}，内存占用 ${h.memory?.usedPercent ?? '?'}%`);
-			} else {
-				panel.notify('err', `连接失败：${lastHealthError || '未知错误'}`);
-			}
+			if (h && h.ok) panel.notify('ok', `连接成功！服务器 ${h.platform}/${h.arch}`);
+			else panel.notify('err', `连接失败：${lastHealthError}`);
+		},
+		startLocalTest: async () => {
+			const pid = activeProfileId();
+			sshTunnel.stopTunnel();
+			const started = await localTest.start();
+			store.upsertProfile({ id: pid, transport: 'direct', serverUrl: started.serverUrl, allowInsecureTls: false });
+			await store.setToken(pid, started.token);
+			await refreshHealth();
+			panel.notify('ok', `本机内置测试云端已启动（${started.serverUrl}）并自动填好令牌！点击上方「切换到云服务器运行」即可体验。`);
+		},
+		stopLocalTest: async () => {
+			localTest.stop();
+			lastHealth = null;
+			lastHealthError = '内置测试云端已停止';
+			await pushPanelState();
+			panel.notify('ok', '本机内置测试云端已停止。');
 		},
 		toggleCloud: async () => {
-			const info = currentRemoteInfo();
-			if (info.isCloud) await switchToLocal();
+			if (currentRemoteInfo().isCloud) await switchToLocal();
 			else await switchToCloud();
 		},
 		syncAction: async (kind) => {
@@ -440,7 +584,7 @@ function activate(context) {
 				if (!mapping) throw new Error('当前工作区尚未建立云端项目映射');
 				await startSyncForMapping(mapping);
 			}
-			if (!activeSync) throw new Error('同步引擎未就绪，请检查服务器配置');
+			if (!activeSync) throw new Error('同步引擎未就绪，请检查服务器连接');
 			const res = kind === 'pushAll'
 				? await activeSync.pushAll()
 				: kind === 'pullAll'
@@ -448,8 +592,7 @@ function activate(context) {
 					: await activeSync.syncNow();
 			panel.notify('ok', `同步完成：推送 ${res.pushed || 0}，拉取 ${res.pulled || 0}，冲突 ${res.conflicts || 0}`);
 			await pushPanelState();
-		},
-		exportBundle: exportCloudBundle
+		}
 	});
 
 	// ---- 4. Commands ----
@@ -464,6 +607,8 @@ function activate(context) {
 	}));
 
 	reg('opencode.cloud.panel', () => panel.show());
+	reg('opencode.cloud.deploy', () => panel.show());
+	reg('opencode.cloud.logs', () => panel.show());
 	reg('opencode.cloud.toggle', async () => {
 		if (currentRemoteInfo().isCloud) await switchToLocal();
 		else await switchToCloud();
@@ -500,6 +645,7 @@ function activate(context) {
 		dispose() {
 			if (activeSync) { activeSync.stop(); activeSync = null; }
 			if (activeBridge) { void activeBridge.close(); activeBridge = null; }
+			sshTunnel.stopTunnel();
 			panel.dispose();
 		}
 	});
