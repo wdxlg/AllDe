@@ -515,16 +515,12 @@ var ImageAttachmentWidget = class extends AbstractChatAttachmentWidget {
     const fullName = resource ? this.labelService.getUriLabel(resource) : attachment.fullName || attachment.name;
     const imageElements = this._register(new MutableDisposable());
     const renderImageElements = (buffer) => {
-      this.element.classList.toggle("oc-pasted-image", attachment.isPasted === true);
-      if (attachment.isPasted) {
-        const suffix = ({ "image/jpeg":"jpg", "image/gif":"gif", "image/bmp":"bmp", "image/webp":"webp", "image/tiff":"tiff" })[attachment.mimeType] || "png";
-        // Only the label gets this typed resource. A memory-only image is never opened or read at a fabricated path.
-        const iconResource = resource && /\.(png|jpe?g|gif|webp|bmp|tiff?|avif)$/i.test(resource.path) ? resource : URI.from({scheme:"untitled",path:"/clipboard."+suffix});
-        this.label.setResource({resource:iconResource,name:attachment.name || "粘贴的图像"}, {fileKind:0,hidePath:true,title:ariaLabel});
-        const caption=this.element.querySelector(".label-name");
-        if(caption)caption.style.color="var(--vscode-charts-yellow,#d6ae54)";
-      }
-      imageElements.value = createImageElements(resource, attachment.name, fullName, this.element, buffer, attachment.id, this.hoverService, ariaLabel, currentLanguageModelName, clickHandler, this.currentLanguageModel, omittedState, options3.isCurrentInput === true, options3.showImageInHover ?? true);
+      this.element.classList.remove("oc-pasted-image");
+      this.element.style.display = "inline-flex";
+      this.element.style.alignItems = "center";
+      this.element.style.flexWrap = "nowrap";
+      const displayName = attachment.name || (attachment.isPasted ? "粘贴的图像" : "");
+      imageElements.value = createImageElements(resource, displayName, fullName, this.element, buffer, attachment.id, this.hoverService, ariaLabel, currentLanguageModelName, clickHandler, this.currentLanguageModel, omittedState, options3.isCurrentInput === true, options3.showImageInHover ?? true);
       this.element.ariaLabel = this.appendDeletionHint(ariaLabel);
     };
     renderImageElements(imageData ?? new Uint8Array());
@@ -573,6 +569,24 @@ var ImageAttachmentWidget = class extends AbstractChatAttachmentWidget {
     saveButton.element.classList.add("chat-attached-context-download-button");
     saveButton.element.tabIndex = -1;
     saveButton.icon = Codicon.cloudDownload;
+    Object.assign(saveButton.element.style, {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      width: "18px",
+      height: "18px",
+      minWidth: "18px",
+      padding: "0",
+      marginLeft: "4px",
+      flexShrink: "0",
+      border: "none",
+      borderRadius: "3px",
+      background: "transparent",
+      color: "var(--vscode-icon-foreground, inherit)",
+      opacity: "0.75"
+    });
+    saveButton.element.addEventListener("mouseenter", () => { saveButton.element.style.background = "var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.22))"; saveButton.element.style.opacity = "1"; });
+    saveButton.element.addEventListener("mouseleave", () => { saveButton.element.style.background = "transparent"; saveButton.element.style.opacity = "0.75"; });
     this._register(saveButton);
     this._register(saveButton.onDidClick(async (e) => {
       e.preventDefault();
@@ -662,16 +676,6 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
   element.style.position = "relative";
   if (resource) {
     element.style.cursor = "pointer";
-  }
-  if (element.classList.contains("oc-pasted-image")) {
-    // The type icon belongs to the resource label; model omission still has a color, an accessible label and a hover explanation.
-    const warning = (!!currentLanguageModel && !modelSupportsVision(currentLanguageModel)) || omittedState === 2 || omittedState === 3;
-    element.classList.toggle("warning", warning);
-    const preview = createImageHoverContent(resource,fullName,buffer,cacheKey2,void 0,clickHandler,void 0,name,showImageInHover);
-    if(warning)preview.element.prepend($("div",{},ariaLabel));
-    disposable.add(preview.disposable);
-    disposable.add(hoverService.setupDelayedHover(element,{content:preview.element,style:1}));
-    return disposable;
   }
   const createPillIcon = (icon2) => {
     const iconElement = $("span");
