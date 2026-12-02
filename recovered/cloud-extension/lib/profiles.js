@@ -71,6 +71,36 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		return st.profiles[key] || null;
 	}
 
+	function listProfiles() {
+		const st = load();
+		return Object.values(st.profiles || {})
+			.filter(Boolean)
+			.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+	}
+
+	function setActiveProfile(id) {
+		const st = load();
+		const key = String(id || 'default');
+		if (st.profiles[key] || key === 'default') {
+			st.activeProfileId = key;
+			save(st);
+		}
+		return st.profiles[key] || null;
+	}
+
+	function deleteProfile(id) {
+		const st = load();
+		const key = String(id || '');
+		if (!key || !st.profiles[key]) return false;
+		delete st.profiles[key];
+		const remaining = Object.keys(st.profiles);
+		if (st.activeProfileId === key) {
+			st.activeProfileId = remaining[0] || 'default';
+		}
+		save(st);
+		return true;
+	}
+
 	function upsertProfile(input = {}) {
 		const st = load();
 		const key = String(input.id || 'default').replace(/[^A-Za-z0-9._-]+/g, '-') || 'default';
@@ -206,6 +236,9 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		stateDir,
 		load,
 		getProfile,
+		listProfiles,
+		setActiveProfile,
+		deleteProfile,
 		upsertProfile,
 		setToken,
 		getToken,

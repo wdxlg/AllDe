@@ -8,6 +8,7 @@ const { createProfileStore, normalizeServerUrl, deriveProjectId } = require('./l
 const { cloudJson, createLocalTunnelBridge } = require('./lib/tunnel-client.js');
 const { createSyncEngine } = require('./lib/sync-engine.js');
 const { createPanelController } = require('./lib/panel.js');
+const { createGitHubCloudClient } = require('./lib/github-cloud.js');
 const {
 	findLocalSshKeys,
 	deployCloudServerOverSsh,
@@ -66,12 +67,15 @@ function activate(context) {
 	const store = createProfileStore({ secrets: context.secrets });
 	const sshTunnel = createSshTunnelManager({ log });
 	const localTest = createLocalTestServerManager({ appRoot: vscode.env.appRoot, stateDir: store.stateDir, log });
+	const githubClient = createGitHubCloudClient({ vscode, secrets: context.secrets, log });
 	const clientCommit = readClientCommit();
 
 	let activeBridge = null;
 	let activeSync = null;
 	let lastHealth = null;
 	let lastHealthError = '';
+	let lastGithub = null;
+	let lastGithubRepoOverride = '';
 
 	const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 95);
 	statusItem.command = 'opencode.cloud.panel';
@@ -122,7 +126,7 @@ function activate(context) {
 	function renderStatusBar() {
 		const info = currentRemoteInfo();
 		if (!info.isCloud) {
-			statusItem.text = '$(device-desktop) 本地运行';
+			statusItem.text = '$(cloud) 本地运行';
 			statusItem.tooltip = 'OpenCode 当前运行在本机；点击打开云服务器控制台（支持一键部署与切换云端）';
 			statusItem.backgroundColor = undefined;
 			return;
@@ -150,6 +154,8 @@ function activate(context) {
 		return {
 			isCloudMode: info.isCloud,
 			profileId: pid,
+			profileName: profile.name || '默认云服务器',
+			profiles: store.listProfiles(),
 			transport: profile.transport || 'ssh-tunnel',
 			serverUrl: profile.serverUrl || cfg.serverUrl || '',
 			hasToken: !!token,
@@ -170,13 +176,32 @@ function activate(context) {
 			mapping,
 			health: lastHealth,
 			healthError: lastHealthError,
-			sync: activeSync ? activeSync.getStatus() : null
+			sync: activeSync ? activeSync.getStatus() : null,
+			github: lastGithub
 		};
 	}
 
 	async function pushPanelState() {
 		renderStatusBar();
 		panel.updateState(await buildUiState());
+	}
+
+	async function refreshGithub(repoOverride) {
+		if (typeof repoOverride === 'string' && repoOverride.trim()) {
+			lastGithubRepoOverride = repoOverride.trim();
+		}
+		const info = currentRemoteInfo();
+		const wsDir = info.localPath || (vscode.workspace.workspaceFolders?.[0]?.uri?.fsPath || '');
+		try {
+			lastGithub = await githubClient.getStatus({
+				workspaceDir: wsDir,
+				repoOverride: lastGithubRepoOverride
+			});
+		} catch (err) {
+			lastGithub = { authenticated: false, authError: err && err.message ? err.message : String(err), codespaces: [], repos: [], runs: [] };
+		}
+		await pushPanelState();
+		return lastGithub;
 	}
 
 	async function refreshHealth(overrideConn) {
@@ -393,9 +418,10 @@ function activate(context) {
 	}
 
 	async function persistSshFromMsg(msg) {
-		const pid = activeProfileId();
+		const pid = msg.profileId || activeProfileId();
 		const profile = store.upsertProfile({
 			id: pid,
+			name: msg.profileName || undefined,
 			transport: msg.transport || 'ssh-tunnel',
 			sshHost: msg.sshHost,
 			sshPort: msg.sshPort,
@@ -458,6 +484,35 @@ function activate(context) {
 			if (profile && token && (profile.serverUrl || profile.sshHost)) {
 				void refreshHealth();
 			}
+			void refreshGithub();
+		},
+		selectProfile: async (msg) => {
+			if (!msg.profileId) return;
+			sshTunnel.stopTunnel();
+			store.setActiveProfile(msg.profileId);
+			lastHealth = null;
+			lastHealthError = '';
+			await pushPanelState();
+			void refreshHealth();
+		},
+		createProfile: async (msg) => {
+			const id = 'srv-' + Date.now().toString(36);
+			const name = String(msg.name || '').trim() || '新云服务器';
+			store.upsertProfile({
+				id,
+				name,
+				transport: 'ssh-tunnel',
+				sshHost: String(msg.sshHost || '0.0.0.0').trim() || '0.0.0.0',
+				sshUser: 'root',
+				sshPort: 22
+			});
+			await pushPanelState();
+		},
+		deleteProfile: async (msg) => {
+			if (!msg.profileId) return;
+			store.deleteProfile(msg.profileId);
+			lastHealth = null;
+			await pushPanelState();
 		},
 		deployCloud: async (msg) => {
 			try {
@@ -478,10 +533,10 @@ function activate(context) {
 				const health = await refreshHealth();
 				panel.deployDone();
 				if (health && health.ok) {
-					panel.deployLog('✔ 云服务器部署并连接成功！现在可以直接点击上方「切换到云服务器运行」。');
+					panel.deployLog('[OK] 云服务器部署并连接成功，现在可以点击右上角「切换到云端」。');
 					panel.notify('ok', `部署并连接成功（${health.platform}/${health.arch}，${profile.transport === 'ssh-tunnel' ? 'SSH 加密隧道' : '直连'}）！点击上方按钮即可切换到云端运行。`);
 				} else {
-					panel.deployLog(`⚠ 已部署到云端，但连接检查未通过：${lastHealthError}`);
+					panel.deployLog(`[WARN] 已部署到云端，但连接检查未通过：${lastHealthError}`);
 					panel.notify('err', `云端服务已启动，但连接检查失败：${lastHealthError}`);
 				}
 			} catch (err) {
@@ -529,10 +584,11 @@ function activate(context) {
 			}
 		},
 		saveDirectConfig: async (msg) => {
-			const pid = activeProfileId();
+			const pid = msg.profileId || activeProfileId();
 			sshTunnel.stopTunnel();
 			const profile = store.upsertProfile({
 				id: pid,
+				name: msg.profileName || undefined,
 				transport: 'direct',
 				serverUrl: msg.serverUrl,
 				allowInsecureTls: !!msg.allowInsecureTls
@@ -592,6 +648,88 @@ function activate(context) {
 					: await activeSync.syncNow();
 			panel.notify('ok', `同步完成：推送 ${res.pushed || 0}，拉取 ${res.pulled || 0}，冲突 ${res.conflicts || 0}`);
 			await pushPanelState();
+		},
+		ghRefresh: async (msg) => {
+			await refreshGithub(msg?.repo || '');
+		},
+		ghSignIn: async () => {
+			await githubClient.signIn();
+			await refreshGithub();
+			panel.notify('ok', 'GitHub 登录成功。');
+		},
+		ghSaveToken: async (msg) => {
+			await githubClient.saveToken(msg.token || '');
+			const st = await refreshGithub();
+			if (st && st.authenticated) panel.notify('ok', `已登录 GitHub：@${st.user?.login || ''}`);
+			else panel.notify('err', st?.authError || 'Token 校验失败');
+		},
+		ghClearToken: async () => {
+			await githubClient.saveToken('');
+			await refreshGithub();
+			panel.notify('ok', '已清除已保存的 GitHub Token。');
+		},
+		ghCreateCodespace: async (msg) => {
+			const created = await githubClient.createCodespace({
+				repo: msg.repo,
+				branch: msg.branch,
+				machine: msg.machine
+			});
+			await refreshGithub(msg.repo);
+			panel.notify('ok', `Codespace 已创建：${created?.name || ''}`);
+		},
+		ghStartCodespace: async (msg) => {
+			await githubClient.startCodespace(msg.name);
+			await refreshGithub();
+			panel.notify('ok', `已启动 Codespace：${msg.name}`);
+		},
+		ghStopCodespace: async (msg) => {
+			await githubClient.stopCodespace(msg.name);
+			await refreshGithub();
+			panel.notify('ok', `已停止 Codespace：${msg.name}`);
+		},
+		ghDeleteCodespace: async (msg) => {
+			const pick = await vscode.window.showWarningMessage(
+				`确定要永久删除 GitHub Codespace「${msg.name}」吗？未推送的更改将丢失。`,
+				{ modal: true },
+				'删除'
+			);
+			if (pick !== '删除') return;
+			await githubClient.deleteCodespace(msg.name);
+			await refreshGithub();
+			panel.notify('ok', `已删除 Codespace：${msg.name}`);
+		},
+		ghOpenCodespace: async (msg) => {
+			if (msg.webUrl) {
+				await vscode.env.openExternal(vscode.Uri.parse(msg.webUrl));
+			}
+		},
+		ghSshCodespace: async (msg) => {
+			if (!msg.name) return;
+			const term = vscode.window.createTerminal({ name: `Codespace · ${msg.name}` });
+			term.show(true);
+			term.sendText(`gh codespace ssh -c "${msg.name}"`);
+		},
+		ghDispatchAction: async (msg) => {
+			const res = await githubClient.dispatchAction({
+				repo: msg.repo,
+				branch: msg.branch,
+				task: msg.task,
+				model: msg.model
+			});
+			panel.notify('ok', `已派发 GitHub Actions 云端任务（run_id: ${res.runId}）`);
+			setTimeout(() => { void refreshGithub(msg.repo); }, 2500);
+		},
+		ghCancelAction: async (msg) => {
+			await githubClient.cancelAction({ repo: msg.repo, runId: msg.runId });
+			await refreshGithub(msg.repo);
+			panel.notify('ok', `已请求取消任务 #${msg.runId}`);
+		},
+		ghInstallWorkflow: async () => {
+			await vscode.commands.executeCommand('opencode.cloudAgent.installWorkflow');
+			setTimeout(() => { void refreshGithub(); }, 1500);
+		},
+		ghOpenUrl: async (msg) => {
+			if (msg.url) await vscode.env.openExternal(vscode.Uri.parse(msg.url));
 		}
 	});
 
