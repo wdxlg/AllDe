@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * apply-live-update.cjs — OpenCode 源码新版独立脱钩更新器（无外部依赖，可复制到 %TEMP% 独立运行）
+ * apply-live-update.cjs — OpenCode 源码 opencode 目录独立脱钩更新器（无外部依赖，可复制到 %TEMP% 独立运行）
+ * 源目录固定为 <源码>\opencode；绝不依赖或生成 .opencode-packages / .pending-update.json / .update-stage / .update-backup。
  * 流程：等待当前 OpenCode 优雅退出（保护对话与状态落盘）→ 清理残留锁文件子进程 →
  *       SHA-256 校验暂存 → 原子替换（失败自动回滚，绝不动用户数据/对话/配置）→
  *       恢复关闭确认设置 → 自动重开 OpenCode.exe（扩展启动后自动重连 MCP）。
@@ -12,7 +13,6 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const cp = require('node:child_process');
 
-const PROTOCOL = 'opencode-staged-v1';
 const RECEIPT_NAME = 'OPENCODE-RELEASE.json';
 const PROTECTED_TOP = new Set(['data', 'user-data', 'userdata', '.recovery-profile', '.opencode-data', 'extensions-user', 'logs', '.git']);
 const LOG_PATH = path.join(os.tmpdir(), 'opencode-live-update.log');
@@ -24,8 +24,7 @@ const getArg = (flag, def = '') => {
 };
 const hasFlag = (flag) => argv.includes(flag);
 
-const repoDir = path.resolve(getArg('--repo', path.resolve(__dirname, '..')));
-const releaseId = String(getArg('--release-id', '')).trim().toLowerCase();
+const sourceDir = path.resolve(getArg('--source', path.join(path.resolve(__dirname, '..'), 'opencode')));
 const targetDir = path.resolve(getArg('--target', ''));
 const relaunch = !hasFlag('--no-relaunch');
 const skipProcessWait = hasFlag('--skip-process-wait');
@@ -35,10 +34,6 @@ const settingsPathArg = getArg('--settings-path', '');
 function log(msg) {
   const line = `[${new Date().toISOString()}] [pid=${process.pid}] ${msg}\n`;
   try { fs.appendFileSync(LOG_PATH, line, 'utf8'); } catch {}
-}
-
-function sha256Buf(buf) {
-  return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 function sha256File(filePath) {
@@ -98,6 +93,11 @@ function renameWithRetry(from, to, retries = 10) {
       if (e && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES') && i + 1 < retries) {
         sleepSync(220);
         continue;
+      }
+      if (e && e.code === 'EXDEV') {
+        fs.copyFileSync(from, to);
+        fs.unlinkSync(from);
+        return;
       }
       throw e;
     }
@@ -229,23 +229,6 @@ function waitForTargetOffline() {
   }
 }
 
-function clearPendingPointer() {
-  try {
-    const isHere = normPath(targetDir) === normPath(path.join(repoDir, 'opencode'));
-    const pointer = isHere
-      ? path.join(repoDir, '.pending-update.json')
-      : path.join(repoDir, '.opencode-packages', 'targets', sha256Buf(Buffer.from(normPath(targetDir))) + '.json');
-    if (!fs.existsSync(pointer)) return;
-    const cur = JSON.parse(fs.readFileSync(pointer, 'utf8'));
-    if (cur && cur.releaseId === releaseId && normPath(cur.destination || '') === normPath(targetDir)) {
-      fs.unlinkSync(pointer);
-      log('cleared pending pointer ' + pointer);
-    }
-  } catch (e) {
-    log('clearPendingPointer warning: ' + (e.message || e));
-  }
-}
-
 function relaunchOpenCode() {
   if (!relaunch) return;
   const exe = path.join(targetDir, 'OpenCode.exe');
@@ -278,20 +261,20 @@ function relaunchOpenCode() {
 }
 
 function main() {
-  log(`START repo=${repoDir} target=${targetDir} release=${releaseId}`);
-  if (!/^[0-9a-f]{64}$/.test(releaseId)) throw new Error('无效的 releaseId');
+  log(`START source=${sourceDir} target=${targetDir}`);
   if (!targetDir || normPath(targetDir) === normPath(path.parse(targetDir).root)) throw new Error('无效的目标目录');
+  if (normPath(sourceDir) === normPath(targetDir)) {
+    log('source equals target; nothing to copy');
+    return;
+  }
+  noLinks(sourceDir);
   noLinks(targetDir);
 
-  const releaseDir = path.join(repoDir, '.opencode-packages', 'releases', releaseId);
-  const srcReceiptPath = path.join(releaseDir, RECEIPT_NAME);
+  const srcReceiptPath = path.join(sourceDir, RECEIPT_NAME);
   noLinks(srcReceiptPath);
-  const rawReceipt = fs.readFileSync(srcReceiptPath);
-  if (sha256Buf(rawReceipt) !== releaseId) throw new Error('源码软件包清单摘要校验失败');
-  const srcReceipt = JSON.parse(rawReceipt.toString('utf8'));
-  if (srcReceipt.protocol !== PROTOCOL || !Array.isArray(srcReceipt.files) || !srcReceipt.files.length) {
-    throw new Error('源码软件包清单不完整');
-  }
+  if (!fs.existsSync(srcReceiptPath)) throw new Error('源码 opencode 目录缺少 OPENCODE-RELEASE.json：' + sourceDir);
+  const srcReceipt = JSON.parse(fs.readFileSync(srcReceiptPath, 'utf8'));
+  if (!Array.isArray(srcReceipt?.files) || !srcReceipt.files.length) throw new Error('源码 OPENCODE-RELEASE.json 清单不完整');
 
   const dstReceiptPath = path.join(targetDir, RECEIPT_NAME);
   noLinks(dstReceiptPath);
@@ -311,29 +294,31 @@ function main() {
   const nextFiles = [];
 
   for (const entry of srcReceipt.files) {
-    const rel = checkRel(String(entry.path || '').replaceAll('\\', '/'));
+    const rel = checkRel(String(entry.path || entry.rel || '').replaceAll('\\', '/'));
     srcNames.add(rel);
-    const srcAbs = path.join(releaseDir, ...rel.split('/'));
+    const srcAbs = path.join(sourceDir, ...rel.split('/'));
     noLinks(srcAbs);
     const srcStat = fs.statSync(srcAbs);
-    if (srcStat.size !== entry.bytes || sha256File(srcAbs) !== entry.sha256) {
-      throw new Error('源码暂存包文件校验失败：' + rel);
+    const expectedSha = String(entry.sha256 || '');
+    if (srcStat.size !== entry.bytes || (expectedSha && sha256File(srcAbs) !== expectedSha)) {
+      throw new Error('源码目录文件校验失败：' + rel);
     }
+    const sha = expectedSha || sha256File(srcAbs);
     const dstAbs = path.join(targetDir, ...rel.split('/'));
     noLinks(dstAbs);
     const prev = priorMap.get(rel);
     if (!fs.existsSync(dstAbs)) {
-      added.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: entry.sha256, mtimeMs: srcStat.mtimeMs });
+      added.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: sha, mtimeMs: srcStat.mtimeMs });
       continue;
     }
     const dstStat = fs.statSync(dstAbs);
     if (dstStat.isDirectory()) throw new Error('目标路径存在同名目录冲突：' + rel);
-    const fastMatch = prev && prev.sha256 === entry.sha256 && dstStat.size === entry.bytes &&
+    const fastMatch = prev && prev.sha256 === sha && dstStat.size === entry.bytes &&
       (prev.targetMtimeMs == null || Math.abs(prev.targetMtimeMs - dstStat.mtimeMs) < 2500);
-    if (fastMatch || (dstStat.size === entry.bytes && sha256File(dstAbs) === entry.sha256)) {
-      nextFiles.push({ path: rel, rel, bytes: entry.bytes, sha256: entry.sha256, sourceMtimeMs: srcStat.mtimeMs, targetMtimeMs: dstStat.mtimeMs });
+    if (fastMatch || (dstStat.size === entry.bytes && sha256File(dstAbs) === sha)) {
+      nextFiles.push({ path: rel, rel, bytes: entry.bytes, sha256: sha, sourceMtimeMs: srcStat.mtimeMs, targetMtimeMs: dstStat.mtimeMs });
     } else {
-      updated.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: entry.sha256, mtimeMs: srcStat.mtimeMs });
+      updated.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: sha, mtimeMs: srcStat.mtimeMs });
     }
   }
 
@@ -349,7 +334,7 @@ function main() {
 
   log(`diff: added=${added.length} updated=${updated.length} removed=${removed.length} unchanged=${nextFiles.length}`);
 
-  const txDir = fs.mkdtempSync(path.join(path.dirname(targetDir), '.opencode-liveupd-'));
+  const txDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-liveupd-'));
   const stageDir = path.join(txDir, 'stage');
   const backupDir = path.join(txDir, 'backup');
   fs.mkdirSync(stageDir, { recursive: true });
@@ -377,7 +362,6 @@ function main() {
     const receiptStage = path.join(stageDir, RECEIPT_NAME);
     fs.writeFileSync(receiptStage, JSON.stringify({
       ...srcReceipt,
-      packageId: releaseId,
       updatedAt: new Date().toISOString(),
       files: nextFiles
     }, null, 2) + '\n', 'utf8');
@@ -405,8 +389,7 @@ function main() {
       }
     }
     committed = true;
-    clearPendingPointer();
-    log(`SUCCESS applied release=${releaseId.slice(0, 12)} changes=${allWrite.length} removed=${removed.length}`);
+    log(`SUCCESS synced from ${sourceDir} changes=${allWrite.length} removed=${removed.length}`);
   } catch (err) {
     log('ERROR applying update, rolling back: ' + (err && err.stack || err));
     if (!committed) {

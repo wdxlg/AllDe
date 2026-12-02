@@ -1,7 +1,9 @@
-// Only clean build-owned backups after a committed offline activation. User settings are never rewritten.
 'use strict';
-const fs=require('fs'),path=require('path');
-module.exports=function postPublish(root,tag='[update]'){
- const bd=path.join(root,'.update-backup');if(fs.existsSync(bd)){const keep=2;const dirs=fs.readdirSync(bd,{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>d.name).sort((x,y)=>(parseInt(x)||0)-(parseInt(y)||0));for(const d of dirs.slice(0,Math.max(0,dirs.length-keep)))fs.rmSync(path.join(bd,d),{recursive:true,force:true});}
-  // The owning transaction removes its own stage; never remove another transaction’s stage.
+// 清理任何历史残留的非 opencode 打包目录，保证源码下仅保留 <source>/opencode。
+const fs = require('node:fs');
+const path = require('node:path');
+module.exports = function postPublish(root) {
+  for (const extra of ['.opencode-packages', '.update-stage', '.update-backup', '.pending-update.json', 'opencode.next']) {
+    try { fs.rmSync(path.join(root, extra), { recursive: true, force: true }); } catch {}
+  }
 };
