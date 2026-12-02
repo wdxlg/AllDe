@@ -3966,8 +3966,10 @@ var ChatListItemRenderer = class extends Disposable {
     const outsideRoots = /* @__PURE__ */ new Set();
     for (let idx = 0; idx < content2.length; idx++) {
       const part = content2[idx];
+      // 只有真正需要外露的条目（正文 markdown、反问/确认卡片、产物/改动/相关文件、报错、MCP App、结果工具）留在外面；
+      // 不再因为 idx >= finalResponseStartIndex 把最后一段文字之后的工具步骤（Read/Edit/Terminal 等）错误甩到步骤折叠外。
       const isOutsideKind =
-        (isComplete && finalResponseStartIndex !== void 0 && idx >= finalResponseStartIndex) ||
+        isResponseOutcomeTool(part) ||
         part.kind === "questionCarousel" ||
         part.kind === "confirmation" ||
         part.kind === "elicitation" ||
