@@ -136,10 +136,13 @@ window.ocfb.on("ocfb:appear",v=>{
   b.style.setProperty("--bx",dx+"px");b.style.setProperty("--by",dy+"px");
   b.classList.remove("out");b.classList.add("stage");
   void b.offsetWidth;
+  let done=false;
+  const reveal=()=>{if(done)return;done=true;b.classList.remove("out","stage");};
   requestAnimationFrame(()=>{
     window.ocfb.ballStaged();
-    requestAnimationFrame(()=>b.classList.remove("stage"));
+    requestAnimationFrame(reveal);
   });
+  setTimeout(()=>{window.ocfb.ballStaged();reveal();},60);
 });
 </script></body></html>`;
 }
@@ -538,6 +541,12 @@ function ocfbStart() {
         ball.webContents.send("ocfb:theme", ocfbPalette(cfg.themeKind, cfg.themeColors));
       } catch {}
     });
+    ball.webContents.on("render-process-gone", () => {
+      const dead = ball;
+      ball = null;
+      try { if (alive(dead)) dead.destroy(); } catch {}
+      if (cfg.enabled && !st.hidden && !panelVisible()) setTimeout(() => showBall(), 200);
+    });
     ball.on("closed", () => { ball = null; });
     return ball;
   };
@@ -604,26 +613,31 @@ function ocfbStart() {
 
   const showBall = (vec) => {
     if (!cfg.enabled) return;
+    const seq = ++motionSeq;
     clearTimeout(ballHideTimer); ballHideTimer = 0;
     clearTimeout(ballShowTimer); ballShowTimer = 0;
     ballHiding = false;
+    if (!panelVisible()) { panelOpening = false; panelClosing = false; }
     const b = ensureBall();
     b.setBounds(ballPos());
     if (b.isVisible()) {
+      try { b.setAlwaysOnTop(true, "floating"); } catch {}
       b.setOpacity(cfg.opacity);
+      try { b.moveTop(); } catch {}
       try { b.webContents.send("ocfb:appear", vec || { dx: 0, dy: 0 }); } catch {}
       writeStatus();
       return;
     }
     clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
     b.setOpacity(0);
-    const seq = motionSeq;
     const revealBall = () => {
       if (seq !== motionSeq || !alive(b) || !cfg.enabled || st.hidden || panelVisible()) return;
       clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null;
       b.setBounds(ballPos());
+      try { b.setAlwaysOnTop(true, "floating"); } catch {}
       b.setOpacity(cfg.opacity);
       if (!b.isVisible()) b.showInactive();
+      try { b.moveTop(); } catch {}
       writeStatus();
     };
     if (b.webContents.isLoading()) {
@@ -657,7 +671,16 @@ function ocfbStart() {
     }, motionDelay(155));
   };
 
-  const userShow = () => { if (st.hidden) { st.hidden = false; saveState(); } showBall(); };
+  const userShow = () => {
+    if (st.hidden) { st.hidden = false; saveState(); }
+    if (panelOpening || panelClosing || panelVisible()) {
+      motionSeq++;
+      panelOpening = false; panelClosing = false; panelLoadCb = null;
+      clearMotionTimers();
+      if (alive(panel)) { panel.setOpacity(0); panel.hide(); try { panel.webContents.send("ocfb:reset-closed"); } catch {} }
+    }
+    showBall();
+  };
   const userHide = () => {
     if (!st.hidden) { st.hidden = true; saveState(); }
     if (panelOpening || panelClosing || panelVisible()) { hideAll(); return; }
@@ -789,7 +812,7 @@ function ocfbStart() {
       openStageTimer = setTimeout(() => {
         if (seq !== motionSeq || !panelOpening || !alive(p)) return;
         if (panelReady) { stage(); return; }
-        if (panelUrl === "wait") return;
+        if (panelUrl === "wait") { revealPanel(); return; }
         panelUrl = "wait";
         p.loadURL(ocfbDataUrl(ocfbWaitHtml(cfg.themeKind, "面板仍在加载，正在重新连接…", cfg.themeColors))).catch(() => {
           if (seq === motionSeq) { panelOpening = false; panelLoadCb = null; if (!st.hidden && !ballVisible()) showBall(); }
@@ -1295,6 +1318,13 @@ function ocfbStart() {
   ocfbFs.watchFile(F.config, { interval: 700 }, () => applyCfg());
   ocfbFs.watchFile(F.command, { interval: 300 }, () => applyCommand());
   ocfbFs.watchFile(F.endpoint, { interval: 1000 }, () => { if (cfg.enabled && alive(panel) && (panelUrl === "wait" || !panelUrl || wantUrl() !== panelUrl)) loadPanel(false); });
+  const keepBallOnScreen = () => {
+    if (!cfg.enabled || !alive(ball) || !ballVisible()) return;
+    const p = ballPos();
+    ball.setBounds(p);
+    try { ball.setAlwaysOnTop(true, "floating"); ball.moveTop(); } catch {}
+  };
+  try { screen.on("display-metrics-changed", keepBallOnScreen); screen.on("display-removed", keepBallOnScreen); } catch {}
 
   const watchMain = (w) => {
     if (!alive(w) || ours(w) || w.__ocfbWatched) return;

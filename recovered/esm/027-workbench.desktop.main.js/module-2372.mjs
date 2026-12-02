@@ -630,7 +630,7 @@ function formatResponseTokenStats(modelTotals, completedAt) {
 }
 
 function shouldCollapseCompletedResponsePart(part) {
-  if (part.kind === "questionCarousel") {
+  if (part.kind === "questionCarousel" || part.kind === "confirmation" || part.kind === "elicitation" || part.kind === "planReview") {
     return false;
   }
   return part.kind !== "toolInvocation" && part.kind !== "toolInvocationSerialized" || !toolInvocationHasMcpAppData(part);
@@ -1347,33 +1347,35 @@ var OC_LAZY_STAMP_SELECTOR = ".interactive-request .value .rendered-markdown, .i
 
 function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
   if (!valueEl) return;
-  const disc = valueEl.querySelector?.(":scope > details.completed-response-disclosure");
-  if (!disc) return;
-  const batches = disc.querySelectorAll?.(":scope > details.oc-tool-batch-group") ?? [];
-  for (let bIdx = 0; bIdx < batches.length; bIdx++) {
-    const grp = batches[bIdx];
-    let minTs = 0;
-    const innerStamped = grp.querySelectorAll?.(".oc-tool-batch-items [data-oc-appeared-at]") ?? [];
-    for (let k = 0; k < innerStamped.length; k++) {
-      const v = Number(innerStamped[k].dataset.ocAppearedAt);
-      if (v > 0 && (minTs === 0 || v < minTs)) minTs = v;
+  const discs = valueEl.querySelectorAll?.(":scope > details.completed-response-disclosure") ?? [];
+  for (let dIdx = 0; dIdx < discs.length; dIdx++) {
+    const disc = discs[dIdx];
+    const batches = disc.querySelectorAll?.(":scope > details.oc-tool-batch-group") ?? [];
+    for (let bIdx = 0; bIdx < batches.length; bIdx++) {
+      const grp = batches[bIdx];
+      let minTs = 0;
+      const innerStamped = grp.querySelectorAll?.(".oc-tool-batch-items [data-oc-appeared-at]") ?? [];
+      for (let k = 0; k < innerStamped.length; k++) {
+        const v = Number(innerStamped[k].dataset.ocAppearedAt);
+        if (v > 0 && (minTs === 0 || v < minTs)) minTs = v;
+      }
+      const grpTs = minTs || ocCacheBlockTime(ownerId + ":d" + dIdx + ":batch:" + bIdx, fallbackTs);
+      const bSum = grp.querySelector?.(":scope > summary.oc-tool-batch-summary, :scope > summary");
+      if (bSum) bSum.dataset.ocAppearedAt = String(grpTs);
+      delete grp.dataset.ocAppearedAt;
     }
-    const grpTs = minTs || ocCacheBlockTime(ownerId + ":batch:" + bIdx, fallbackTs);
-    const bSum = grp.querySelector?.(":scope > summary.oc-tool-batch-summary, :scope > summary");
-    if (bSum) bSum.dataset.ocAppearedAt = String(grpTs);
-    delete grp.dataset.ocAppearedAt;
+    const discSum = disc.querySelector?.(":scope > summary.completed-response-summary, :scope > summary");
+    let earliest = 0;
+    const allInner = disc.querySelectorAll?.("[data-oc-appeared-at]") ?? [];
+    for (let k = 0; k < allInner.length; k++) {
+      if (allInner[k] === discSum) continue;
+      const v = Number(allInner[k].dataset.ocAppearedAt);
+      if (v > 0 && (earliest === 0 || v < earliest)) earliest = v;
+    }
+    const discTs = earliest || ocCacheBlockTime(ownerId + ":disclosure:" + dIdx, fallbackTs);
+    if (discSum) discSum.dataset.ocAppearedAt = String(discTs);
+    delete disc.dataset.ocAppearedAt;
   }
-  const discSum = disc.querySelector?.(":scope > summary.completed-response-summary, :scope > summary");
-  let earliest = 0;
-  const allInner = disc.querySelectorAll?.("[data-oc-appeared-at]") ?? [];
-  for (let k = 0; k < allInner.length; k++) {
-    if (allInner[k] === discSum) continue;
-    const v = Number(allInner[k].dataset.ocAppearedAt);
-    if (v > 0 && (earliest === 0 || v < earliest)) earliest = v;
-  }
-  const discTs = earliest || ocCacheBlockTime(ownerId + ":disclosure", fallbackTs);
-  if (discSum) discSum.dataset.ocAppearedAt = String(discTs);
-  delete disc.dataset.ocAppearedAt;
 }
 
 function ocStampChatResponseTimestamps(element, contentList, renderedParts, templateData) {
@@ -3937,18 +3939,21 @@ var ChatListItemRenderer = class extends Disposable {
       }
     }
     const stateKey = String(element.requestId || element.id || "");
-    let existingDisclosure = templateData.completedResponseDisclosure;
-    if (existingDisclosure && existingDisclosure._ocStateKey !== stateKey) {
+    let existingDisclosures = Array.isArray(templateData.completedResponseDisclosures)
+      ? templateData.completedResponseDisclosures.filter((d) => d && d.parentElement === templateData.value)
+      : (templateData.completedResponseDisclosure ? [templateData.completedResponseDisclosure] : []);
+    if (existingDisclosures.some((d) => d._ocStateKey !== stateKey)) {
       this.removeCompletedResponseDisclosure(templateData);
-      existingDisclosure = void 0;
+      existingDisclosures = [];
     }
+    const existingSet = new Set(existingDisclosures);
     const findRootInValue = (node) => {
       let cur = node;
-      while (cur && cur.parentElement && cur.parentElement !== templateData.value && cur.parentElement !== existingDisclosure) {
+      while (cur && cur.parentElement && cur.parentElement !== templateData.value && !existingSet.has(cur.parentElement)) {
         if (cur.parentElement.classList.contains("oc-tool-batch-items")) return cur;
         cur = cur.parentElement;
       }
-      if (!cur || (cur.parentElement !== templateData.value && cur.parentElement !== existingDisclosure)) {
+      if (!cur || (cur.parentElement !== templateData.value && !existingSet.has(cur.parentElement))) {
         return void 0;
       }
       return cur;
@@ -3959,6 +3964,10 @@ var ChatListItemRenderer = class extends Disposable {
       const isOutsideKind =
         (isComplete && finalResponseStartIndex !== void 0 && idx >= finalResponseStartIndex) ||
         part.kind === "questionCarousel" ||
+        part.kind === "confirmation" ||
+        part.kind === "elicitation" ||
+        part.kind === "planReview" ||
+        (part.kind === "markdownContent" && String(part.content?.value || "").trim().length > 0) ||
         part.kind === "working" ||
         part.kind === "errorDetails" ||
         part.kind === "ocJsonRename" ||
@@ -3985,12 +3994,17 @@ var ChatListItemRenderer = class extends Disposable {
       allTopNodes.push(child);
     };
     for (const child of templateData.value.childNodes) {
-      if (child === existingDisclosure) {
+      if (existingSet.has(child)) {
         for (const nested of child.childNodes) if (nested !== child.firstElementChild) collect(nested);
       } else collect(child);
     }
     for (const node of allTopNodes) {
-      if (isHTMLElement(node) && (node.classList.contains("chat-question-carousel-container") || node.querySelector?.(".chat-question-carousel-container"))) {
+      if (isHTMLElement(node) && (
+        node.classList.contains("chat-question-carousel-container") ||
+        node.classList.contains("oc-qa-receipt") ||
+        node.classList.contains("chat-confirmation-widget") ||
+        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget")
+      )) {
         outsideRoots.add(node);
       }
     }
@@ -4000,155 +4014,185 @@ var ChatListItemRenderer = class extends Disposable {
         ? (tool.classList.contains("kind-terminal") ? "terminal" : tool.classList.contains("kind-files") ? "files" : "") : "";
       return { node, outside: outsideRoots.has(node), group, error: !!tool?.classList.contains("state-error") };
     });
-    const prevLayout = existingDisclosure?._ocToolLayout;
+    const prevLayout = templateData._ocChronoToolLayout;
     const layoutChanged = !prevLayout || prevLayout.length !== layout.length || layout.some((n, i) => {
       const p = prevLayout[i]; return p.node !== n.node || p.outside !== n.outside || p.group !== n.group || p.error !== n.error;
     });
-    if (layoutChanged) { ocUnwrapToolBatchGroups(templateData.value); if (existingDisclosure) ocUnwrapToolBatchGroups(existingDisclosure); }
-    const nodesToCollapse = [];
-    const nodesAfter = [];
+    if (layoutChanged) {
+      ocUnwrapToolBatchGroups(templateData.value);
+      for (const d of existingDisclosures) ocUnwrapToolBatchGroups(d);
+    }
+    // Preserve strict chronological order: each contiguous run of collapsible steps gets its own
+    // <details class="completed-response-disclosure">, while mid-turn questions/replies stay in place.
+    const segments = [];
+    let run = [];
+    const flushRun = () => {
+      if (!run.length) return;
+      const sc = getVisibleCompletedResponseItemCount(run);
+      if (sc >= 1) segments.push({ type: "disclosure", nodes: run, stepCount: sc });
+      else for (const n of run) segments.push({ type: "outside", node: n });
+      run = [];
+    };
     for (const node of allTopNodes) {
       if (outsideRoots.has(node)) {
-        nodesAfter.push(node);
+        flushRun();
+        segments.push({ type: "outside", node });
       } else {
-        nodesToCollapse.push(node);
+        run.push(node);
       }
     }
-    const stepCount = getVisibleCompletedResponseItemCount(nodesToCollapse);
-    if (stepCount < 1) {
+    flushRun();
+    const discSegs = segments.filter((s) => s.type === "disclosure");
+    if (discSegs.length < 1) {
       this.removeCompletedResponseDisclosure(templateData);
       return;
     }
     const startedAt = typeof element.model?.timestamp === "number" ? element.model.timestamp : Date.now();
-    const computeLabel = (count2) => {
-      if (element.isComplete) {
-        return formatCompletedResponseDisclosureLabel(count2, element.model.elapsedMs);
+    const computeLabel = (count2, segDone) => {
+      if (element.isComplete || segDone) {
+        return formatCompletedResponseDisclosureLabel(count2, element.isComplete ? element.model.elapsedMs : void 0);
       }
       const liveMs = Math.max(0, Date.now() - startedAt);
       return formatLiveResponseDisclosureLabel(count2, liveMs);
     };
-    const phaseKey = stateKey ? `${stateKey}:${isComplete ? "done" : "live"}` : "";
-    const savedPhaseOpen = phaseKey && ocResponseDisclosureOpenState.has(phaseKey) ? ocResponseDisclosureOpenState.get(phaseKey) : void 0;
-    const defaultPhaseOpen = !isComplete;
     let didAutoCollapseOnComplete = false;
-    if (!existingDisclosure) {
-      const details = document.createElement("details");
-      details.classList.add("completed-response-disclosure");
-      details._ocStateKey = stateKey;
-      details._ocPhaseKey = phaseKey;
-      const summary = details.appendChild(document.createElement("summary"));
-      summary.classList.add("completed-response-summary", "chat-used-context-label");
-      const button = summary.appendChild($55("span.monaco-button.monaco-text-button.monaco-icon-button"));
-      const label3 = button.appendChild($55("span.monaco-button-mdlabel"));
-      const chevron = button.appendChild($55("span.chat-collapsible-hover-chevron", { "aria-hidden": "true" }));
-      chevron.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
-      details._ocLabelEl = label3;
-      details._ocChevronEl = chevron;
-      details._ocSummaryEl = summary;
-      const initialOpen = savedPhaseOpen ?? defaultPhaseOpen;
-      templateData.completedResponseDisclosureOpen = initialOpen;
-      if (details.open !== initialOpen) {
-        details._ocExpectedOpen = initialOpen;
-        details.open = initialOpen;
+    const nextDisclosures = [];
+    let discIndex = 0;
+    const orderedTopElements = [];
+    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+      const seg = segments[sIdx];
+      if (seg.type === "outside") {
+        orderedTopElements.push(seg.node);
+        continue;
       }
-      const updateExpansionState = () => {
-        summary.setAttribute("aria-expanded", String(details.open));
-        chevron.classList.toggle("expanded", details.open);
-      };
-      details._ocUpdateExpansion = updateExpansionState;
-      updateExpansionState();
-      templateData.completedResponseDisclosureDisposables.add(addDisposableListener(details, "toggle", () => {
-        updateExpansionState();
-        ocStampDisclosureAndBatches(templateData.value, String(element.id || element.requestId || "resp"), startedAt);
-        if (details._ocExpectedOpen === details.open) {
-          details._ocExpectedOpen = void 0;
-          return;
+      const segIdx = discIndex++;
+      const segDone = isComplete || sIdx < segments.length - 1;
+      const phaseKey = stateKey ? `${stateKey}:${segIdx}:${segDone ? "done" : "live"}` : "";
+      const legacyKey = segIdx === 0 && stateKey ? `${stateKey}:${isComplete ? "done" : "live"}` : "";
+      const savedPhaseOpen = phaseKey && ocResponseDisclosureOpenState.has(phaseKey)
+        ? ocResponseDisclosureOpenState.get(phaseKey)
+        : (legacyKey && ocResponseDisclosureOpenState.has(legacyKey) ? ocResponseDisclosureOpenState.get(legacyKey) : void 0);
+      const defaultPhaseOpen = !segDone;
+      let details = existingDisclosures[segIdx];
+      if (!details) {
+        details = document.createElement("details");
+        details.classList.add("completed-response-disclosure");
+        details._ocStateKey = stateKey;
+        details._ocPhaseKey = phaseKey;
+        const summary = details.appendChild(document.createElement("summary"));
+        summary.classList.add("completed-response-summary", "chat-used-context-label");
+        const button = summary.appendChild($55("span.monaco-button.monaco-text-button.monaco-icon-button"));
+        const label3 = button.appendChild($55("span.monaco-button-mdlabel"));
+        const chevron = button.appendChild($55("span.chat-collapsible-hover-chevron", { "aria-hidden": "true" }));
+        chevron.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+        details._ocLabelEl = label3;
+        details._ocChevronEl = chevron;
+        details._ocSummaryEl = summary;
+        const initialOpen = savedPhaseOpen ?? defaultPhaseOpen;
+        if (segIdx === 0) templateData.completedResponseDisclosureOpen = initialOpen;
+        if (details.open !== initialOpen) {
+          details._ocExpectedOpen = initialOpen;
+          details.open = initialOpen;
         }
-        details._ocExpectedOpen = void 0;
-        templateData.completedResponseDisclosureOpen = details.open;
-        if (details._ocPhaseKey) {
-          rememberOcDisclosureOpen(details._ocPhaseKey, details.open);
-        }
-        this.fireItemHeightChange(templateData);
-      }));
-      templateData.completedResponseDisclosureDisposables.add(addDisposableListener(summary, EventType.CLICK, (event) => {
-        event.preventDefault(); event.stopPropagation();
-        details._ocExpectedOpen = void 0;
-        details.open = !details.open;
+        const updateExpansionState = () => {
+          summary.setAttribute("aria-expanded", String(details.open));
+          chevron.classList.toggle("expanded", details.open);
+        };
+        details._ocUpdateExpansion = updateExpansionState;
         updateExpansionState();
-        if (details._ocPhaseKey) rememberOcDisclosureOpen(details._ocPhaseKey, details.open);
-        details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
-      }));
-      existingDisclosure = details;
-      templateData.completedResponseDisclosure = details;
-    } else if (existingDisclosure._ocPhaseKey !== phaseKey) {
-      existingDisclosure._ocPhaseKey = phaseKey;
-      const nextOpen = savedPhaseOpen ?? defaultPhaseOpen;
-      templateData.completedResponseDisclosureOpen = nextOpen;
-      if (existingDisclosure.open !== nextOpen) {
-        existingDisclosure._ocExpectedOpen = nextOpen;
-        existingDisclosure.open = nextOpen;
-        existingDisclosure._ocUpdateExpansion?.();
-        didAutoCollapseOnComplete = true;
-      }
-    }
-    existingDisclosure._ocStepCount = stepCount;
-    const anchorAfter = nodesAfter[0] ?? null;
-    if (existingDisclosure.parentElement !== templateData.value) {
-      templateData.value.insertBefore(existingDisclosure, anchorAfter);
-    } else if (anchorAfter && existingDisclosure.nextSibling !== anchorAfter && !existingDisclosure.contains(anchorAfter)) {
-      templateData.value.insertBefore(existingDisclosure, anchorAfter);
-    }
-    if (layoutChanged) {
-      let cursor = existingDisclosure.firstElementChild?.nextSibling ?? null;
-      for (const node of nodesToCollapse) {
-        if (node !== cursor) existingDisclosure.insertBefore(node, cursor);
-        cursor = node.nextSibling;
-      }
-      ocGroupConsecutiveToolNodes(existingDisclosure, stateKey);
-      existingDisclosure._ocToolLayout = layout;
-    }
-    ocStampDisclosureAndBatches(templateData.value, String(element.id || element.requestId || "resp"), typeof element.model?.timestamp === "number" && element.model.timestamp > 0 ? element.model.timestamp : Date.now());
-    let afterCursor = existingDisclosure.nextSibling;
-    for (const node of nodesAfter) {
-      if (node.parentElement !== templateData.value || node !== afterCursor) {
-        templateData.value.insertBefore(node, afterCursor);
-      } else {
-        afterCursor = node.nextSibling;
-      }
-    }
-    const nextLabel = computeLabel(stepCount);
-    if (existingDisclosure._ocLabelEl && existingDisclosure._ocLabelEl.textContent !== nextLabel) {
-      existingDisclosure._ocLabelEl.textContent = nextLabel;
-    }
-    if (!isComplete && !existingDisclosure._ocStopTimer) {
-      const targetWin = getWindow(existingDisclosure);
-      const timerId = targetWin.setInterval(() => {
-        if (!existingDisclosure.isConnected || element.isComplete) {
-          if (existingDisclosure._ocStopTimer) {
-            existingDisclosure._ocStopTimer();
+        templateData.completedResponseDisclosureDisposables.add(addDisposableListener(details, "toggle", () => {
+          updateExpansionState();
+          ocStampDisclosureAndBatches(templateData.value, String(element.id || element.requestId || "resp"), startedAt);
+          if (details._ocExpectedOpen === details.open) {
+            details._ocExpectedOpen = void 0;
+            return;
           }
-          return;
+          details._ocExpectedOpen = void 0;
+          if (segIdx === 0) templateData.completedResponseDisclosureOpen = details.open;
+          if (details._ocPhaseKey) {
+            rememberOcDisclosureOpen(details._ocPhaseKey, details.open);
+          }
+          this.fireItemHeightChange(templateData);
+        }));
+        templateData.completedResponseDisclosureDisposables.add(addDisposableListener(summary, EventType.CLICK, (event) => {
+          event.preventDefault(); event.stopPropagation();
+          details._ocExpectedOpen = void 0;
+          details.open = !details.open;
+          updateExpansionState();
+          if (details._ocPhaseKey) rememberOcDisclosureOpen(details._ocPhaseKey, details.open);
+          details.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
+        }));
+      } else if (details._ocPhaseKey !== phaseKey) {
+        details._ocPhaseKey = phaseKey;
+        const nextOpen = savedPhaseOpen ?? defaultPhaseOpen;
+        if (segIdx === 0) templateData.completedResponseDisclosureOpen = nextOpen;
+        if (details.open !== nextOpen) {
+          details._ocExpectedOpen = nextOpen;
+          details.open = nextOpen;
+          details._ocUpdateExpansion?.();
+          didAutoCollapseOnComplete = true;
         }
-        const liveCount = existingDisclosure._ocStepCount || stepCount;
-        const lbl = computeLabel(liveCount);
-        if (existingDisclosure._ocLabelEl && existingDisclosure._ocLabelEl.textContent !== lbl) {
-          existingDisclosure._ocLabelEl.textContent = lbl;
+      }
+      details._ocStepCount = seg.stepCount;
+      details._ocSegDone = segDone;
+      if (layoutChanged) {
+        let cursor = details.firstElementChild?.nextSibling ?? null;
+        for (const node of seg.nodes) {
+          if (node !== cursor) details.insertBefore(node, cursor);
+          cursor = node.nextSibling;
         }
-      }, 1e3);
-      const stopTimer = () => {
-        targetWin.clearInterval(timerId);
-        existingDisclosure._ocStopTimer = null;
-      };
-      existingDisclosure._ocStopTimer = stopTimer;
-      templateData.completedResponseDisclosureDisposables.add(toDisposable(stopTimer));
-    } else if (isComplete && existingDisclosure._ocStopTimer) {
-      existingDisclosure._ocStopTimer();
+        ocGroupConsecutiveToolNodes(details, stateKey + ":" + segIdx);
+      }
+      const nextLabel = computeLabel(seg.stepCount, segDone);
+      if (details._ocLabelEl && details._ocLabelEl.textContent !== nextLabel) {
+        details._ocLabelEl.textContent = nextLabel;
+      }
+      if (!segDone && !details._ocStopTimer) {
+        const targetWin = getWindow(details);
+        const timerId = targetWin.setInterval(() => {
+          if (!details.isConnected || element.isComplete || details._ocSegDone) {
+            if (details._ocStopTimer) details._ocStopTimer();
+            return;
+          }
+          const liveCount = details._ocStepCount || seg.stepCount;
+          const lbl = computeLabel(liveCount, false);
+          if (details._ocLabelEl && details._ocLabelEl.textContent !== lbl) {
+            details._ocLabelEl.textContent = lbl;
+          }
+        }, 1e3);
+        const stopTimer = () => {
+          targetWin.clearInterval(timerId);
+          details._ocStopTimer = null;
+        };
+        details._ocStopTimer = stopTimer;
+        templateData.completedResponseDisclosureDisposables.add(toDisposable(stopTimer));
+      } else if (segDone && details._ocStopTimer) {
+        details._ocStopTimer();
+      }
+      nextDisclosures.push(details);
+      orderedTopElements.push(details);
     }
-    templateData.completedResponseCollapseEndIndex = nodesToCollapse.length;
+    for (let extra = discSegs.length; extra < existingDisclosures.length; extra++) {
+      const old = existingDisclosures[extra];
+      if (old._ocStopTimer) old._ocStopTimer();
+      old.remove();
+    }
+    let topCursor = templateData.value.firstChild;
+    for (const el of orderedTopElements) {
+      if (el.parentElement !== templateData.value || el !== topCursor) {
+        templateData.value.insertBefore(el, topCursor);
+      } else {
+        topCursor = el.nextSibling;
+      }
+    }
+    if (layoutChanged) templateData._ocChronoToolLayout = layout;
+    templateData.completedResponseDisclosures = nextDisclosures;
+    templateData.completedResponseDisclosure = nextDisclosures[0];
+    ocStampDisclosureAndBatches(templateData.value, String(element.id || element.requestId || "resp"), typeof element.model?.timestamp === "number" && element.model.timestamp > 0 ? element.model.timestamp : Date.now());
+    templateData.completedResponseCollapseEndIndex = discSegs.reduce((sum, s) => sum + s.nodes.length, 0);
     if (didAutoCollapseOnComplete) {
       this.fireItemHeightChange(templateData);
-      const targetWin2 = getWindow(existingDisclosure);
+      const targetWin2 = getWindow(nextDisclosures[0]);
       templateData.completedResponseDisclosureDisposables.add(scheduleAtNextAnimationFrame(targetWin2, () => {
         if (templateData.currentElement === element) {
           this.fireItemHeightChange(templateData);
@@ -4158,15 +4202,21 @@ var ChatListItemRenderer = class extends Disposable {
   }
   removeCompletedResponseDisclosure(templateData) {
     templateData.completedResponseDisclosureDisposables.clear();
-    const details = templateData.completedResponseDisclosure;
-    if (!details) {
-      return;
+    const list = Array.isArray(templateData.completedResponseDisclosures) ? [...templateData.completedResponseDisclosures] : [];
+    if (templateData.completedResponseDisclosure && !list.includes(templateData.completedResponseDisclosure)) {
+      list.push(templateData.completedResponseDisclosure);
     }
-    while (details.childNodes.length > 1) {
-      details.before(details.childNodes[1]);
+    for (const details of list) {
+      if (!details) continue;
+      if (details._ocStopTimer) details._ocStopTimer();
+      while (details.childNodes.length > 1) {
+        details.before(details.childNodes[1]);
+      }
+      details.remove();
     }
-    details.remove();
+    templateData.completedResponseDisclosures = void 0;
     templateData.completedResponseDisclosure = void 0;
+    templateData._ocChronoToolLayout = void 0;
     templateData.completedResponseCollapseEndIndex = void 0;
   }
   /**
