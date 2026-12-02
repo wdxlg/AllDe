@@ -1,0 +1,134 @@
+{
+  "name": "opencode-cloud",
+  "displayName": "OpenCode Cloud Mode",
+  "description": "在电脑端一键切换本地/云服务器运行 OpenCode，并负责项目更改的实时双向增量同步",
+  "version": "0.1.0",
+  "publisher": "opencode",
+  "private": true,
+  "engines": {
+    "vscode": "^1.132.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "enabledApiProposals": [
+    "resolvers"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onResolveRemoteAuthority:opencode-cloud",
+    "onCommand:opencode.cloud.panel",
+    "onCommand:opencode.cloud.toggle",
+    "onCommand:opencode.cloud.connect",
+    "onCommand:opencode.cloud.disconnect",
+    "onCommand:opencode.cloud.syncNow",
+    "onCommand:opencode.cloud.exportBundle"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "opencode.cloud.panel",
+        "title": "云服务器控制台",
+        "category": "OpenCode",
+        "icon": "$(cloud)"
+      },
+      {
+        "command": "opencode.cloud.toggle",
+        "title": "切换云端 / 本地运行",
+        "category": "OpenCode",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "opencode.cloud.connect",
+        "title": "切换到云服务器运行",
+        "category": "OpenCode",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "opencode.cloud.disconnect",
+        "title": "切回本地运行",
+        "category": "OpenCode",
+        "icon": "$(device-desktop)"
+      },
+      {
+        "command": "opencode.cloud.syncNow",
+        "title": "立即同步云端项目",
+        "category": "OpenCode",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "opencode.cloud.exportBundle",
+        "title": "导出云服务器部署包",
+        "category": "OpenCode",
+        "icon": "$(package)"
+      }
+    ],
+    "configuration": {
+      "title": "OpenCode 云服务器",
+      "properties": {
+        "opencode.cloud.serverUrl": {
+          "type": "string",
+          "default": "",
+          "description": "OpenCode 云服务器地址（例如 https://your-server.example.com 或 http://1.2.3.4:8760）"
+        },
+        "opencode.cloud.allowInsecureTls": {
+          "type": "boolean",
+          "default": false,
+          "description": "允许连接使用自签名 HTTPS 证书的云服务器"
+        },
+        "opencode.cloud.syncMode": {
+          "type": "string",
+          "enum": [
+            "bidirectional",
+            "pull-only",
+            "manual"
+          ],
+          "enumDescriptions": [
+            "实时双向增量同步（云端改动自动拉回本地，本地改动自动推到云端，冲突自动备份）",
+            "以云端为主（实时把云端改动拉回本地，本地修改手动推送）",
+            "手动同步（仅在点击同步或切换模式时同步）"
+          ],
+          "default": "bidirectional",
+          "description": "开启云端运行时的项目文件同步模式"
+        },
+        "opencode.cloud.syncIntervalMs": {
+          "type": "number",
+          "default": 15000,
+          "minimum": 3000,
+          "description": "兜底增量校对周期（毫秒），用于补漏文件系统监听事件"
+        },
+        "opencode.cloud.ignoreDirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".git",
+            "node_modules",
+            ".opencode-cloud-sync",
+            ".opencode-packages",
+            ".update-stage",
+            ".update-backup",
+            "dist",
+            "build",
+            "out",
+            ".next",
+            ".nuxt",
+            ".turbo",
+            "target",
+            "__pycache__",
+            ".venv",
+            "venv",
+            ".cache",
+            "generated"
+          ],
+          "description": "同步时忽略的目录名"
+        }
+      }
+    }
+  }
+}

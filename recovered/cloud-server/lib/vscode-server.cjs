@@ -1,0 +1,309 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const cp = require('node:child_process');
+const { readJsonSafe } = require('./config.cjs');
+
+/**
+ * Resolve official VS Code Server target slug for the current OS/arch.
+ * Uses the `-web` flavor because it is a strict superset that supports both
+ * native desktop Remote Extension Host connections AND browser access.
+ */
+function resolveServerTarget(platform = process.platform, arch = process.arch) {
+	if (platform === 'linux') {
+		if (arch === 'arm64') return { slug: 'server-linux-arm64-web', folder: 'vscode-server-linux-arm64-web', archive: 'tar.gz' };
+		return { slug: 'server-linux-x64-web', folder: 'vscode-server-linux-x64-web', archive: 'tar.gz' };
+	}
+	if (platform === 'win32') {
+		return { slug: 'server-win32-x64-web', folder: 'vscode-server-win32-x64-web', archive: 'zip' };
+	}
+	if (platform === 'darwin') {
+		if (arch === 'arm64') return { slug: 'server-darwin-arm64-web', folder: 'vscode-server-darwin-arm64-web', archive: 'tar.gz' };
+		return { slug: 'server-darwin-x64-web', folder: 'vscode-server-darwin-x64-web', archive: 'tar.gz' };
+	}
+	throw new Error(`Unsupported platform for VS Code Server: ${platform}/${arch}`);
+}
+
+function findBundledOpenCodeExtension(baseDir) {
+	const candidates = [
+		path.join(baseDir, 'extensions', 'opencode'),
+		path.join(baseDir, '..', 'resources', 'app', 'extensions', 'opencode'),
+		path.join(baseDir, '..', '..', 'opencode', 'resources', 'app', 'extensions', 'opencode')
+	];
+	for (const dir of candidates) {
+		if (fs.existsSync(path.join(dir, 'package.json'))) return path.resolve(dir);
+	}
+	return '';
+}
+
+function linkExtension(srcDir, extDir) {
+	const pkg = readJsonSafe(path.join(srcDir, 'package.json'), null);
+	if (!pkg || !pkg.publisher || !pkg.name || !pkg.version) return false;
+	const id = `${pkg.publisher}.${pkg.name}`.toLowerCase();
+	const targetName = `${pkg.publisher}.${pkg.name}-${pkg.version}`;
+	fs.mkdirSync(extDir, { recursive: true });
+	for (const entry of fs.readdirSync(extDir)) {
+		if (entry.toLowerCase().startsWith(id + '-') && entry !== targetName) {
+			const full = path.join(extDir, entry);
+			try { fs.rmSync(full, { recursive: true, force: true }); } catch { try { fs.unlinkSync(full); } catch { } }
+		}
+	}
+	const linkPath = path.join(extDir, targetName);
+	if (fs.existsSync(linkPath)) return false;
+	try {
+		fs.symlinkSync(srcDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+		return true;
+	} catch {
+		fs.cpSync(srcDir, linkPath, { recursive: true });
+		return true;
+	}
+}
+
+function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverTokenFile, log }) {
+	const target = resolveServerTarget();
+	const serverDir = path.resolve(cfg.vscodeServerDir || path.join(home, 'server', target.folder));
+	const extDir = path.join(home, 'server-ext');
+	const serverDataDir = path.join(home, 'server-data');
+	const pidFile = path.join(home, 'vscode-server.pid');
+	const serverLogFile = path.join(home, 'vscode-server.log');
+	const port = cfg.port > 0 ? cfg.port + 1 : 0;
+
+	let child = null;
+	let actualPort = port;
+	let stopping = false;
+	let ready = false;
+	let lastError = '';
+	let restarts = [];
+	let readyWaiters = [];
+
+	function resolveReady(val) {
+		ready = val;
+		const list = readyWaiters;
+		readyWaiters = [];
+		for (const r of list) r(val);
+	}
+
+	function waitForReady(timeoutMs = 30000) {
+		if (ready) return Promise.resolve(true);
+		if (cfg.disableVscodeServer) return Promise.resolve(false);
+		return new Promise((resolve) => {
+			let settled = false;
+			const timer = setTimeout(() => {
+				if (!settled) { settled = true; resolve(false); }
+			}, timeoutMs);
+			timer.unref?.();
+			readyWaiters.push((v) => {
+				if (!settled) { settled = true; clearTimeout(timer); resolve(v); }
+			});
+		});
+	}
+
+	function serverProduct() {
+		return readJsonSafe(path.join(serverDir, 'product.json'), {});
+	}
+
+	function linkBundledExtensions() {
+		fs.mkdirSync(extDir, { recursive: true });
+		const ocExt = findBundledOpenCodeExtension(baseDir);
+		if (ocExt) {
+			try {
+				linkExtension(ocExt, extDir);
+				log(`[vscode-server] linked OpenCode extension from ${ocExt}`);
+			} catch (e) {
+				log(`[vscode-server] failed to link OpenCode extension: ${e.message}`);
+			}
+		} else {
+			log('[vscode-server] warning: bundled OpenCode extension not found; remote will start without opencode extension');
+		}
+	}
+
+	async function ensureInstalled() {
+		if (cfg.disableVscodeServer) return false;
+		if (fs.existsSync(path.join(serverDir, 'out', 'server-main.js'))) return true;
+		if (cfg.vscodeServerDir || !cfg.autoDownloadServer) {
+			lastError = `VS Code Server not found at ${serverDir}`;
+			log(`[vscode-server] ${lastError}`);
+			return false;
+		}
+		const url = `https://update.code.visualstudio.com/commit:${cfg.vscodeServerCommit}/${target.slug}/stable`;
+		const parentDir = path.dirname(serverDir);
+		fs.mkdirSync(parentDir, { recursive: true });
+		const archiveFile = path.join(parentDir, `download-${cfg.vscodeServerCommit.slice(0, 8)}.${target.archive}`);
+		log(`[vscode-server] downloading ${target.slug} (${cfg.vscodeServerCommit.slice(0, 8)}) from ${url}`);
+		const resp = await fetch(url, { redirect: 'follow' });
+		if (!resp.ok) {
+			lastError = `Failed to download VS Code Server: HTTP ${resp.status}`;
+			throw new Error(lastError);
+		}
+		const buf = Buffer.from(await resp.arrayBuffer());
+		fs.writeFileSync(archiveFile, buf);
+		try {
+			if (target.archive === 'tar.gz') {
+				cp.execFileSync('tar', ['-xzf', archiveFile, '-C', parentDir], { windowsHide: true });
+			} else {
+				cp.execFileSync('tar', ['-xf', archiveFile, '-C', parentDir], { windowsHide: true });
+			}
+		} finally {
+			try { fs.rmSync(archiveFile, { force: true }); } catch { }
+		}
+		const ok = fs.existsSync(path.join(serverDir, 'out', 'server-main.js'));
+		if (!ok) {
+			lastError = `Extracted VS Code Server missing out/server-main.js in ${serverDir}`;
+			throw new Error(lastError);
+		}
+		const sp = serverProduct();
+		log(`[vscode-server] installed ${sp.version || '?'} (${String(sp.commit || '').slice(0, 8)}) at ${serverDir}`);
+		return true;
+	}
+
+	function pickFreePort() {
+		return new Promise((resolve, reject) => {
+			const s = net.createServer();
+			s.unref();
+			s.on('error', reject);
+			s.listen(0, '127.0.0.1', () => {
+				const p = s.address().port;
+				s.close(() => resolve(p));
+			});
+		});
+	}
+
+	function probeListening(me) {
+		const started = Date.now();
+		const tick = () => {
+			if (child !== me || stopping) return;
+			const sock = net.connect(actualPort, '127.0.0.1');
+			sock.once('connect', () => {
+				sock.destroy();
+				log(`[vscode-server] listening on 127.0.0.1:${actualPort} (${Date.now() - started} ms)`);
+				resolveReady(true);
+			});
+			sock.once('error', () => {
+				sock.destroy();
+				if (Date.now() - started > 60000) {
+					lastError = 'Timed out waiting for VS Code Server to listen';
+					resolveReady(false);
+					return;
+				}
+				const t = setTimeout(tick, 100);
+				t.unref?.();
+			});
+		};
+		tick();
+	}
+
+	async function start() {
+		if (cfg.disableVscodeServer) {
+			log('[vscode-server] disabled by configuration');
+			return;
+		}
+		try {
+			const installed = await ensureInstalled();
+			if (!installed) return;
+		} catch (e) {
+			lastError = e.message || String(e);
+			log(`[vscode-server] setup error: ${lastError}`);
+			return;
+		}
+		linkBundledExtensions();
+		actualPort = port || await pickFreePort();
+		fs.mkdirSync(serverDataDir, { recursive: true });
+
+		const env = { ...process.env };
+		for (const k of Object.keys(env)) {
+			if (/^(VSCODE_|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
+		}
+		env.OPENCODE_CLOUD_SERVER = '1';
+		env.OPENCODE_DATA_ROOT = env.OPENCODE_DATA_ROOT || path.join(home, 'opencode-data');
+		fs.mkdirSync(env.OPENCODE_DATA_ROOT, { recursive: true });
+
+		const bundledNode = fs.existsSync(path.join(serverDir, 'node.exe'))
+			? path.join(serverDir, 'node.exe')
+			: fs.existsSync(path.join(serverDir, 'node'))
+				? path.join(serverDir, 'node')
+				: process.execPath;
+
+		const args = [
+			path.join(serverDir, 'out', 'server-main.js'),
+			'--host', '127.0.0.1',
+			'--port', String(actualPort),
+			'--connection-token-file', serverTokenFile,
+			'--accept-server-license-terms',
+			'--telemetry-level', 'off',
+			'--server-data-dir', serverDataDir,
+			'--extensions-dir', extDir
+		];
+
+		const logFd = fs.openSync(serverLogFile, 'a');
+		ready = false;
+		lastError = '';
+		child = cp.spawn(bundledNode, args, { env, stdio: ['ignore', logFd, logFd], windowsHide: true });
+		try { fs.closeSync(logFd); } catch { }
+		fs.writeFileSync(pidFile, String(child.pid));
+		log(`[vscode-server] spawned pid=${child.pid} port=127.0.0.1:${actualPort}`);
+
+		const me = child;
+		probeListening(me);
+		child.on('exit', (code, signal) => {
+			log(`[vscode-server] exited code=${code} signal=${signal || ''}`);
+			if (child !== me || stopping) return;
+			child = null;
+			ready = false;
+			const now = Date.now();
+			restarts = restarts.filter((t) => now - t < 120000);
+			restarts.push(now);
+			if (restarts.length > 4) {
+				lastError = 'VS Code Server crashed repeatedly; see vscode-server.log';
+				log(`[vscode-server] ${lastError}`);
+				return;
+			}
+			const t = setTimeout(() => { if (!child && !stopping) void start(); }, 2000);
+			t.unref?.();
+		});
+	}
+
+	function stop() {
+		stopping = true;
+		ready = false;
+		if (child) {
+			try {
+				if (process.platform === 'win32') {
+					cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true });
+				} else {
+					child.kill('SIGTERM');
+				}
+			} catch { }
+			child = null;
+		}
+		try { fs.rmSync(pidFile, { force: true }); } catch { }
+	}
+
+	function status() {
+		const sp = serverProduct();
+		return {
+			enabled: !cfg.disableVscodeServer,
+			running: !!child,
+			ready,
+			port: actualPort,
+			commit: sp.commit || cfg.vscodeServerCommit,
+			quality: sp.quality || 'stable',
+			version: sp.version || '1.136.1',
+			serverDir,
+			lastError
+		};
+	}
+
+	return {
+		start,
+		stop,
+		status,
+		waitForReady,
+		getPort: () => actualPort,
+		getServerToken: () => serverToken,
+		getProduct: serverProduct
+	};
+}
+
+module.exports = { resolveServerTarget, findBundledOpenCodeExtension, createVscodeServerManager };

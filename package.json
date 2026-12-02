@@ -36,6 +36,8 @@
     "test:workflow": "node --test scripts/test-workflow.mjs",
     "test:r3": "node --test scripts/test-r3-fixes.mjs",
     "test:r5": "node --test scripts/test-r5-fixes.mjs",
-    "test:ui-regress": "node scripts/test-ui-regress.cjs"
+    "test:ui-regress": "node scripts/test-ui-regress.cjs",
+    "test:cloud": "node --test scripts/test-cloud-runtime.mjs",
+    "export:cloud": "node scripts/export-cloud-server.cjs"
   }
 }

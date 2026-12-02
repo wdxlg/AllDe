@@ -44,6 +44,7 @@
 | 💬 | **Chat** | 多渠道 API（Chat Completions / Responses 自动协商），模型选择器、上下文、任务卡、听写 |
 | 🎈 | **悬浮球** | 独立小窗随时发消息，支持麦克风或电脑声音语音输入，模型单独设置 |
 | 🛡️ | **工具守卫** | 调用超时、长输出落盘、重复调用提醒；终端不会卡在分页或密码提示上 |
+| ☁️ | **云服务器模式** | 把 OpenCode 与项目常驻部署在 Linux/Windows 云服务器，电脑端一键切换本地/云端运行，并实时双向增量同步项目改动 |
 
 ## 🧩 协作画布
 
@@ -109,6 +110,7 @@ Chat / 协作 选它当模型 ──▶ 请求排队交给它 ──▶ duty_rep
 node scripts\apply-pending-update.cjs  :: 源码运行目录离线后应用已准备的版本
 同步更新到运行版.cmd               :: 默认 E:\opencode，忙时只排队；空闲时再运行以应用
 导出分发版.cmd                    :: 单独导出便携版，不等于更新正在运行的程序
+导出云服务器部署包.cmd             :: 导出可上传到 Linux/Windows 云服务器的独立部署包（含 OpenCode 扩展）
 ```
 
 “更新到源码新版”只选择并排队经校验的包，不退出窗口、不热替换文件，也不启停 MCP。打包产物路径在 `reports/runtime-update.json` 的 `stagedAt`；相同包按内容复用，外部安装已选定的版本不会被后一次构建换掉（用户重新选择版本除外）。正常退出目标及使用该目录的服务后再应用；源码运行版也可使用 `opencode\Start-Isolated.cmd`。外部安装可指定 `node scripts/sync-external-runtime.cjs --apply-pending --target "目标目录"`。从旧版首次迁移时不要点击旧版的“更新并重启”按钮。

@@ -1,0 +1,16 @@
+services:
+  opencode-cloud:
+    build: .
+    container_name: opencode-cloud-server
+    restart: unless-stopped
+    ports:
+      - "${OPENCODE_CLOUD_PORT:-8760}:8760"
+    environment:
+      OPENCODE_CLOUD_HOST: "0.0.0.0"
+      OPENCODE_CLOUD_PORT: "8760"
+      OPENCODE_CLOUD_HOME: "/data/opencode-cloud"
+      OPENCODE_CLOUD_PROJECTS: "/data/projects"
+      # 可选：自定义固定连接 Token（留空则首次启动自动生成并打印在日志里）
+      # OPENCODE_CLOUD_TOKEN: "occ_your_secret_token_here"
+    volumes:
+      - ./data:/data

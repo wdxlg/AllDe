@@ -181,6 +181,9 @@
 			"chatPromptFiles",
 			"chatProvider",
 			"languageModelThinkingPart"
+		],
+		"opencode.opencode-cloud": [
+			"resolvers"
 		]
 	},
 	"opencodeBundledCopilot": false,
