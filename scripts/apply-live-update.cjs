@@ -218,7 +218,14 @@ function waitForTargetOffline() {
     }
     sleepSync(400);
   }
-  sleepSync(500);
+  // 窗口隐藏后给 Electron 主进程最多 4.5 秒把 state.vscdb 和对话 .jsonl 优雅写完，避免过早 /F 强杀
+  const flushDeadline = Date.now() + 4500;
+  while (Date.now() < flushDeadline) {
+    const procs = queryTargetProcesses();
+    if (!procs.length) return;
+    if (!procs.some((p) => /^OpenCode\.exe$/i.test(String(p?.Name || '')))) break;
+    sleepSync(350);
+  }
   const cleanupDeadline = Date.now() + 12000;
   while (Date.now() < cleanupDeadline) {
     const procs = queryTargetProcesses();
@@ -306,7 +313,8 @@ function main() {
     const dstAbs = path.join(targetDir, ...rel.split('/'));
     noLinks(dstAbs);
     const prev = priorMap.get(rel);
-    const srcMtimeMatch = entry.sourceMtimeMs == null || Math.abs(entry.sourceMtimeMs - srcStat.mtimeMs) < 2500;
+    const srcMtimeMatch = (entry.targetMtimeMs != null && Math.abs(entry.targetMtimeMs - srcStat.mtimeMs) < 2500) ||
+      (entry.sourceMtimeMs != null && Math.abs(entry.sourceMtimeMs - srcStat.mtimeMs) < 2500);
     if (fs.existsSync(dstAbs)) {
       const dstStat = fs.statSync(dstAbs);
       if (dstStat.isDirectory()) throw new Error('目标路径存在同名目录冲突：' + rel);

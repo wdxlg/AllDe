@@ -784,27 +784,54 @@ async function activate(context) {
         }
         if (pick !== btnUpdate) return;
 
-        // 落盘内存状态，记住 MCP 运行状态及正在执行的对话，以便更新重启后自动重连与续跑
+        // 落盘内存状态，记住 MCP 运行状态及正在执行的对话（同时同步落盘到 resume-after-update.json，绝不依赖异步 SQLite 刷盘）
         try { globalThis.__ocFlushCanvasConsoleSync?.(); } catch {}
         try { globalThis.__ocFlushLearnedContext?.(); } catch {}
+        let bridgeResumePayload = null;
         try {
           const st = bridge.getStatus();
           const wasRunning = st && (st.state === "running" || st.state === "starting" || st.state === "reconnecting");
           if (wasRunning) {
-            await context.globalState.update("opencode.bridge.resumeAfterUpdate", { wasRunning: true, domain: st.domain || "", savedAt: Date.now() });
+            bridgeResumePayload = { wasRunning: true, domain: st.domain || "", savedAt: Date.now() };
+            await context.globalState.update("opencode.bridge.resumeAfterUpdate", bridgeResumePayload);
           } else {
             await context.globalState.update("opencode.bridge.resumeAfterUpdate", void 0);
           }
         } catch {}
+        const mergedTurns = [];
+        const seenTurnRes = new Set();
         try {
           const activeTurns = await globalThis.__ocChatUpdateBridge?.prepareForUpdate?.();
-          if (Array.isArray(activeTurns) && activeTurns.length) {
-            await context.globalState.update("opencode.chat.resumeAfterUpdate", { turns: activeTurns, savedAt: Date.now() });
-          } else {
-            await context.globalState.update("opencode.chat.resumeAfterUpdate", void 0);
+          for (const t of Array.isArray(activeTurns) ? activeTurns : []) {
+            const sr = typeof t?.sessionResource === "string" ? t.sessionResource.trim() : "";
+            if (!sr || seenTurnRes.has(sr)) continue;
+            seenTurnRes.add(sr);
+            mergedTurns.push(t);
           }
         } catch {}
-        // 留出短暂窗口让 globalState 与检查点写入完成
+        try {
+          const wbActive = await vscode22.commands.executeCommand("opencode.chat.activeSessions");
+          for (const s of Array.isArray(wbActive) ? wbActive : []) {
+            const sr = typeof s?.sessionResource === "string" ? s.sessionResource.trim() : "";
+            if (!sr || seenTurnRes.has(sr)) continue;
+            seenTurnRes.add(sr);
+            mergedTurns.push({ sessionResource: sr, checkpointId: "", hasCheckpoint: false, vendor: "", modelId: "", providerModelId: "", savedAt: Date.now() });
+          }
+        } catch {}
+        const chatResumePayload = mergedTurns.length ? { turns: mergedTurns, savedAt: Date.now() } : null;
+        try {
+          await context.globalState.update("opencode.chat.resumeAfterUpdate", chatResumePayload || void 0);
+        } catch {}
+        try {
+          const resumeFile = pathSync.join(context.globalStorageUri.fsPath, "resume-after-update.json");
+          fsSync.mkdirSync(pathSync.dirname(resumeFile), { recursive: true });
+          if (bridgeResumePayload || chatResumePayload) {
+            fsSync.writeFileSync(resumeFile, JSON.stringify({ bridge: bridgeResumePayload, chat: chatResumePayload, savedAt: Date.now() }, null, 2), "utf8");
+          } else if (fsSync.existsSync(resumeFile)) {
+            fsSync.rmSync(resumeFile, { force: true });
+          }
+        } catch {}
+        output2.appendLine(`[extension] prepared for source update: bridge=${Boolean(bridgeResumePayload)} activeTurns=${mergedTurns.length}`);
         await new Promise((r) => setTimeout(r, 150));
 
         // 临时跳过关闭确认弹窗，由更新器在重启前自动恢复原配置
@@ -1269,7 +1296,17 @@ async function activate(context) {
       });
     }, 100);
   }
-  const resumeBridge = context.globalState.get("opencode.bridge.resumeAfterUpdate");
+  let diskResume = null;
+  try {
+    const fsR = require("node:fs");
+    const pathR = require("node:path");
+    const resumeFile = pathR.join(context.globalStorageUri.fsPath, "resume-after-update.json");
+    if (fsR.existsSync(resumeFile)) {
+      diskResume = JSON.parse(fsR.readFileSync(resumeFile, "utf8"));
+      try { fsR.rmSync(resumeFile, { force: true }); } catch {}
+    }
+  } catch {}
+  const resumeBridge = diskResume?.bridge || context.globalState.get("opencode.bridge.resumeAfterUpdate");
   let resumeBridgePromise = Promise.resolve();
   if (resumeBridge && resumeBridge.wasRunning === true) {
     void context.globalState.update("opencode.bridge.resumeAfterUpdate", void 0);
@@ -1297,7 +1334,7 @@ async function activate(context) {
       });
     }
   }
-  const resumeChat = context.globalState.get("opencode.chat.resumeAfterUpdate");
+  const resumeChat = (diskResume?.chat && Array.isArray(diskResume.chat.turns) && diskResume.chat.turns.length ? diskResume.chat : null) || context.globalState.get("opencode.chat.resumeAfterUpdate");
   if (resumeChat && Array.isArray(resumeChat.turns) && resumeChat.turns.length) {
     void context.globalState.update("opencode.chat.resumeAfterUpdate", void 0);
     if (Date.now() - Number(resumeChat.savedAt || 0) < 10 * 60 * 1e3) {
@@ -1327,7 +1364,7 @@ async function activate(context) {
             ? { vendor: String(turn.vendor || ""), id: String(turn.providerModelId || turn.modelId || "") }
             : void 0;
           let ok = false;
-          for (let attempt = 0; attempt < 4; attempt++) {
+          for (let attempt = 0; attempt < 6; attempt++) {
             try {
               const res = await vscode22.commands.executeCommand("opencode.chat.resumeAfterUpdate", {
                 sessionResource: sr,

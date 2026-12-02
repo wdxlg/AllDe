@@ -655,6 +655,22 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
   return { ok: true, sessionResource: (result?.newSessionResource || resource).toString(), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
 });
 
+// 查询当前所有正在生成的对话会话，用于源码更新前兜底采集
+CommandsRegistry.registerCommand("opencode.chat.activeSessions", (accessor) => {
+  const chatService = accessor.get(IChatService);
+  const out = [];
+  for (const model of chatService.chatModels?.get?.() ?? []) {
+    if (!model?.sessionResource) continue;
+    if (!model.requestInProgress?.get?.() && !model.hasActiveRequest?.get?.()) continue;
+    const lastReq = model.getRequests?.()?.at?.(-1);
+    out.push({
+      sessionResource: model.sessionResource.toString(),
+      modelId: String(lastReq?.modelId || model.inputModel?.state?.get?.()?.selectedModel?.identifier || "")
+    });
+  }
+  return out;
+});
+
 // 源码更新重启后，在原 sessionResource 上直接续跑被打断的对话（不新建副本、保持原对话上下文）
 CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (accessor, args) => {
   const a = args && typeof args === "object" ? args : {};
