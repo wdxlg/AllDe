@@ -3942,18 +3942,23 @@ var ChatListItemRenderer = class extends Disposable {
     let existingDisclosures = Array.isArray(templateData.completedResponseDisclosures)
       ? templateData.completedResponseDisclosures.filter((d) => d && d.parentElement === templateData.value)
       : (templateData.completedResponseDisclosure ? [templateData.completedResponseDisclosure] : []);
-    if (existingDisclosures.some((d) => d._ocStateKey !== stateKey)) {
+    let existingRunningGroups = Array.isArray(templateData.ocRunningTaskGroups)
+      ? templateData.ocRunningTaskGroups.filter((d) => d && d.parentElement === templateData.value)
+      : [];
+    if (existingDisclosures.some((d) => d._ocStateKey !== stateKey) || existingRunningGroups.some((d) => d._ocStateKey !== stateKey)) {
       this.removeCompletedResponseDisclosure(templateData);
       existingDisclosures = [];
+      existingRunningGroups = [];
     }
     const existingSet = new Set(existingDisclosures);
+    const existingRunningSet = new Set(existingRunningGroups);
     const findRootInValue = (node) => {
       let cur = node;
-      while (cur && cur.parentElement && cur.parentElement !== templateData.value && !existingSet.has(cur.parentElement)) {
-        if (cur.parentElement.classList.contains("oc-tool-batch-items")) return cur;
+      while (cur && cur.parentElement && cur.parentElement !== templateData.value && !existingSet.has(cur.parentElement) && !existingRunningSet.has(cur.parentElement)) {
+        if (cur.parentElement.classList.contains("oc-tool-batch-items") || cur.parentElement.classList.contains("oc-running-tasks-items")) return cur;
         cur = cur.parentElement;
       }
-      if (!cur || (cur.parentElement !== templateData.value && !existingSet.has(cur.parentElement))) {
+      if (!cur || (cur.parentElement !== templateData.value && !existingSet.has(cur.parentElement) && !existingRunningSet.has(cur.parentElement))) {
         return void 0;
       }
       return cur;
@@ -3991,6 +3996,10 @@ var ChatListItemRenderer = class extends Disposable {
         const items = child.querySelector(":scope > .oc-tool-batch-items");
         if (items) { allTopNodes.push(...items.childNodes); return; }
       }
+      if (child.nodeType === 1 && child.matches("details.oc-running-tasks-group")) {
+        const items = child.querySelector(":scope > .oc-running-tasks-items");
+        if (items) { allTopNodes.push(...items.childNodes); return; }
+      }
       allTopNodes.push(child);
     };
     for (const child of templateData.value.childNodes) {
@@ -4010,22 +4019,25 @@ var ChatListItemRenderer = class extends Disposable {
     }
     const layout = allTopNodes.map((node) => {
       const tool = node.classList?.contains("opencode-chat-card-tool") ? node.querySelector(":scope > details.opencode-chat-activity") : null;
+      const running = ocIsRunningTaskNode(node);
       const group = tool && !tool.classList.contains("state-running") && !node.querySelector(".oc-activity-inline-visual")
         ? (tool.classList.contains("kind-terminal") ? "terminal" : tool.classList.contains("kind-files") ? "files" : "") : "";
-      return { node, outside: outsideRoots.has(node), group, error: !!tool?.classList.contains("state-error") };
+      return { node, outside: outsideRoots.has(node), running, group, error: !!tool?.classList.contains("state-error") };
     });
     const prevLayout = templateData._ocChronoToolLayout;
     const layoutChanged = !prevLayout || prevLayout.length !== layout.length || layout.some((n, i) => {
-      const p = prevLayout[i]; return p.node !== n.node || p.outside !== n.outside || p.group !== n.group || p.error !== n.error;
+      const p = prevLayout[i]; return p.node !== n.node || p.outside !== n.outside || p.running !== n.running || p.group !== n.group || p.error !== n.error;
     });
     if (layoutChanged) {
       ocUnwrapToolBatchGroups(templateData.value);
       for (const d of existingDisclosures) ocUnwrapToolBatchGroups(d);
     }
     // Preserve strict chronological order: each contiguous run of collapsible steps gets its own
-    // <details class="completed-response-disclosure">, while mid-turn questions/replies stay in place.
+    // <details class="completed-response-disclosure">, contiguous running tasks collapse into
+    // Antigravity-style "N task(s) running" groups, while mid-turn questions/replies stay in place.
     const segments = [];
     let run = [];
+    let runningRun = [];
     const flushRun = () => {
       if (!run.length) return;
       const sc = getVisibleCompletedResponseItemCount(run);
@@ -4033,20 +4045,33 @@ var ChatListItemRenderer = class extends Disposable {
       else for (const n of run) segments.push({ type: "outside", node: n });
       run = [];
     };
+    const flushRunning = () => {
+      if (!runningRun.length) return;
+      segments.push({ type: "runningTasks", nodes: runningRun });
+      runningRun = [];
+    };
     for (const node of allTopNodes) {
-      if (outsideRoots.has(node)) {
+      if (ocIsRunningTaskNode(node)) {
         flushRun();
+        runningRun.push(node);
+      } else if (outsideRoots.has(node)) {
+        flushRun();
+        flushRunning();
         segments.push({ type: "outside", node });
       } else {
+        flushRunning();
         run.push(node);
       }
     }
     flushRun();
+    flushRunning();
     const discSegs = segments.filter((s) => s.type === "disclosure");
-    if (discSegs.length < 1) {
+    const runningSegs = segments.filter((s) => s.type === "runningTasks");
+    if (discSegs.length < 1 && runningSegs.length < 1) {
       this.removeCompletedResponseDisclosure(templateData);
       return;
     }
+    if (runningSegs.length > 0) ocEnsureRunningTasksStyle(templateData.value.ownerDocument);
     const startedAt = typeof element.model?.timestamp === "number" ? element.model.timestamp : Date.now();
     const computeLabel = (count2, segDone) => {
       if (element.isComplete || segDone) {
@@ -4057,12 +4082,71 @@ var ChatListItemRenderer = class extends Disposable {
     };
     let didAutoCollapseOnComplete = false;
     const nextDisclosures = [];
+    const nextRunningGroups = [];
     let discIndex = 0;
+    let runningIndex = 0;
     const orderedTopElements = [];
     for (let sIdx = 0; sIdx < segments.length; sIdx++) {
       const seg = segments[sIdx];
       if (seg.type === "outside") {
         orderedTopElements.push(seg.node);
+        continue;
+      }
+      if (seg.type === "runningTasks") {
+        const rtIdx = runningIndex++;
+        const rtKey = stateKey ? `${stateKey}:rt:${rtIdx}` : `rt:${rtIdx}`;
+        let rtDet = existingRunningGroups[rtIdx];
+        if (!rtDet) {
+          rtDet = document.createElement("details");
+          rtDet.className = "oc-running-tasks-group";
+          rtDet._ocStateKey = stateKey;
+          rtDet.dataset.ocRtKey = rtKey;
+          rtDet.open = ocRunningTasksOpenState.get(rtKey) === true;
+          const rtSum = document.createElement("summary");
+          rtSum.className = "oc-running-tasks-summary";
+          const rtSpin = document.createElement("span");
+          rtSpin.className = "codicon codicon-loading codicon-modifier-spin oc-rt-spin";
+          rtSpin.setAttribute("aria-hidden", "true");
+          const rtLabel = document.createElement("span");
+          rtLabel.className = "oc-rt-label";
+          const rtChev = document.createElement("span");
+          rtChev.className = "codicon codicon-chevron-right oc-rt-chev";
+          rtChev.setAttribute("aria-hidden", "true");
+          rtSum.append(rtSpin, rtLabel, rtChev);
+          const rtItems = document.createElement("div");
+          rtItems.className = "oc-running-tasks-items";
+          rtDet.append(rtSum, rtItems);
+          rtDet._ocRtLabel = rtLabel;
+          rtDet._ocRtItems = rtItems;
+          rtDet._ocRtSum = rtSum;
+          rtSum.setAttribute("aria-expanded", String(rtDet.open));
+          templateData.completedResponseDisclosureDisposables.add(addDisposableListener(rtSum, EventType.CLICK, (event) => {
+            event.preventDefault(); event.stopPropagation();
+            rtDet.open = !rtDet.open;
+            rtSum.setAttribute("aria-expanded", String(rtDet.open));
+            ocRunningTasksOpenState.set(rtDet.dataset.ocRtKey || rtKey, rtDet.open);
+            rtDet.dispatchEvent(new CustomEvent(ChatCollapsibleContentPart.userToggleEvent, { bubbles: true }));
+            this.fireItemHeightChange(templateData);
+          }));
+          templateData.completedResponseDisclosureDisposables.add(addDisposableListener(rtDet, "toggle", () => {
+            rtSum.setAttribute("aria-expanded", String(rtDet.open));
+            ocRunningTasksOpenState.set(rtDet.dataset.ocRtKey || rtKey, rtDet.open);
+          }));
+        } else {
+          rtDet.dataset.ocRtKey = rtKey;
+        }
+        const rtCount = seg.nodes.length;
+        const rtText = rtCount === 1 ? "1 task running" : `${rtCount} tasks running`;
+        if (rtDet._ocRtLabel && rtDet._ocRtLabel.textContent !== rtText) rtDet._ocRtLabel.textContent = rtText;
+        if (layoutChanged && rtDet._ocRtItems) {
+          let rCursor = rtDet._ocRtItems.firstChild;
+          for (const node of seg.nodes) {
+            if (node !== rCursor) rtDet._ocRtItems.insertBefore(node, rCursor);
+            else rCursor = node.nextSibling;
+          }
+        }
+        nextRunningGroups.push(rtDet);
+        orderedTopElements.push(rtDet);
         continue;
       }
       const segIdx = discIndex++;
@@ -4177,6 +4261,10 @@ var ChatListItemRenderer = class extends Disposable {
       if (old._ocStopTimer) old._ocStopTimer();
       old.remove();
     }
+    for (let extra = runningSegs.length; extra < existingRunningGroups.length; extra++) {
+      const old = existingRunningGroups[extra];
+      old.remove();
+    }
     let topCursor = templateData.value.firstChild;
     for (const el of orderedTopElements) {
       if (el.parentElement !== templateData.value || el !== topCursor) {
@@ -4188,11 +4276,13 @@ var ChatListItemRenderer = class extends Disposable {
     if (layoutChanged) templateData._ocChronoToolLayout = layout;
     templateData.completedResponseDisclosures = nextDisclosures;
     templateData.completedResponseDisclosure = nextDisclosures[0];
+    templateData.ocRunningTaskGroups = nextRunningGroups;
     ocStampDisclosureAndBatches(templateData.value, String(element.id || element.requestId || "resp"), typeof element.model?.timestamp === "number" && element.model.timestamp > 0 ? element.model.timestamp : Date.now());
     templateData.completedResponseCollapseEndIndex = discSegs.reduce((sum, s) => sum + s.nodes.length, 0);
     if (didAutoCollapseOnComplete) {
       this.fireItemHeightChange(templateData);
-      const targetWin2 = getWindow(nextDisclosures[0]);
+      const anchorEl = nextDisclosures[0] || nextRunningGroups[0] || templateData.value;
+      const targetWin2 = getWindow(anchorEl);
       templateData.completedResponseDisclosureDisposables.add(scheduleAtNextAnimationFrame(targetWin2, () => {
         if (templateData.currentElement === element) {
           this.fireItemHeightChange(templateData);
@@ -4214,6 +4304,16 @@ var ChatListItemRenderer = class extends Disposable {
       }
       details.remove();
     }
+    const rList = Array.isArray(templateData.ocRunningTaskGroups) ? [...templateData.ocRunningTaskGroups] : [];
+    for (const rt of rList) {
+      if (!rt) continue;
+      const box = rt.querySelector(":scope > .oc-running-tasks-items");
+      if (box) {
+        while (box.firstChild) rt.before(box.firstChild);
+      }
+      rt.remove();
+    }
+    templateData.ocRunningTaskGroups = void 0;
     templateData.completedResponseDisclosures = void 0;
     templateData.completedResponseDisclosure = void 0;
     templateData._ocChronoToolLayout = void 0;
@@ -5749,6 +5849,30 @@ function findLastMeaningfulPart(parts) {
 }
 
 var ocToolBatchGroupOpenState = /* @__PURE__ */ new Map();
+var ocRunningTasksOpenState = /* @__PURE__ */ new Map();
+function ocIsRunningTaskNode(node) {
+  if (!isHTMLElement(node)) return false;
+  if (node.querySelector(".chat-confirmation-widget, .chat-question-carousel-container, .oc-qa-receipt, .oc-activity-inline-visual")) return false;
+  if (node.matches("details.opencode-chat-activity.state-running")) return true;
+  return !!node.querySelector(":scope > details.opencode-chat-activity.state-running");
+}
+function ocEnsureRunningTasksStyle(doc) {
+  if (!doc || doc.getElementById("oc-running-tasks-group-style")) return;
+  const st = doc.createElement("style");
+  st.id = "oc-running-tasks-group-style";
+  st.textContent = [
+    "details.oc-running-tasks-group { margin: 6px 0 2px; }",
+    "details.oc-running-tasks-group > summary.oc-running-tasks-summary { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; margin-left: -6px; border-radius: 5px; font-size: 12.5px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease, color 100ms ease; }",
+    "details.oc-running-tasks-group > summary.oc-running-tasks-summary::-webkit-details-marker { display: none; }",
+    "details.oc-running-tasks-group > summary.oc-running-tasks-summary:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
+    "details.oc-running-tasks-group > summary .oc-rt-spin { font-size: 12px !important; opacity: 0.85; }",
+    "details.oc-running-tasks-group > summary .oc-rt-chev { font-size: 11px !important; opacity: 0.6; transition: transform 120ms ease, opacity 120ms ease; }",
+    "details.oc-running-tasks-group > summary:hover .oc-rt-chev { opacity: 1; }",
+    "details.oc-running-tasks-group[open] > summary .oc-rt-chev { transform: rotate(90deg); opacity: 0.9; }",
+    "details.oc-running-tasks-group > .oc-running-tasks-items { padding-left: 12px; margin-top: 4px; border-left: 1px solid rgba(128,128,128,0.22); display: flex; flex-direction: column; gap: 4px; }"
+  ].join("\n");
+  (doc.head || doc.documentElement).appendChild(st);
+}
 function ocEnsureToolBatchStyle(doc) {
   if (!doc || doc.getElementById("oc-tool-batch-group-style")) return;
   const st = doc.createElement("style");

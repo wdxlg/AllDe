@@ -2689,9 +2689,33 @@
       resp.appendChild(itemHeader(true));
       const value = el("div", "value");
       const edits = [], mdTexts = [];
+      let runningRun = [], rtSeq = 0;
+      const flushRunningTools = () => {
+        if (!runningRun.length) return;
+        const rtKey = "rt:" + S.chatKey + ":" + (t.id || ti) + ":" + (rtSeq++);
+        const det = el("details", "oc-running-tasks-group");
+        det.open = open.has(rtKey);
+        const sum = el("summary", "oc-running-tasks-summary");
+        sum.appendChild(el("span", "codicon codicon-loading codicon-modifier-spin oc-rt-spin"));
+        sum.appendChild(el("span", "oc-rt-label", runningRun.length === 1 ? "1 task running" : runningRun.length + " tasks running"));
+        sum.appendChild(el("span", "codicon codicon-chevron-right oc-rt-chev"));
+        sum.onclick = (e) => { e.preventDefault(); e.stopPropagation(); det.open = !det.open; if (det.open) S.expanded.add(rtKey); else S.expanded.delete(rtKey); };
+        const itemsBox = el("div", "oc-running-tasks-items");
+        for (const node of runningRun) itemsBox.appendChild(node);
+        det.append(sum, itemsBox);
+        value.appendChild(det);
+        runningRun = [];
+      };
       t.parts.forEach((p, pi) => {
         const id = "part:" + JSON.stringify([S.chatKey, t.id || ti, p.type, pi]);
         const pTs = p.appearedAt || wrCacheTs(id, loading ? Date.now() : respBaseTs);
+        if (p.type === "tool" && !p.done) {
+          const tp = toolPart(p, id, open.has(id));
+          for (const node of tp.querySelectorAll(".chat-confirmation-widget-title, .progress-container, .chat-collapsible-io-part > *")) node.dataset.ocAppearedAt = String(pTs);
+          runningRun.push(tp);
+          return;
+        }
+        flushRunningTools();
         if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; Array.from(d.children).forEach((ch, bi) => { ch.dataset.ocAppearedAt = String(wrCacheTs(id + ":b:" + bi, loading && pi === t.parts.length - 1 ? Date.now() : pTs)); }); value.appendChild(clampable(d, S.chatKey + ":m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
         else if (p.type === "tool") {
           const tp = toolPart(p, id, open.has(id));
@@ -2699,19 +2723,20 @@
           value.appendChild(tp);
         }
         else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); for (const node of box.querySelectorAll(".chat-used-context-label > .monaco-button, .chat-thinking-item")) node.dataset.ocAppearedAt = String(pTs); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; value.appendChild(box); }
-        else if (p.type === "edit") edits.push(p.text);
+        else if (p.type === "edit") edits.push(p);
         else if (p.type === "confirm" || p.type === "warning" || p.type === "progress") {
           const note = noteRow(p.type === "progress" ? "info" : "warning", p.type === "confirm" ? "确认：" + p.text : p.text);
           note.dataset.ocAppearedAt = String(pTs);
           value.appendChild(note);
         }
       });
+      flushRunningTools();
       if (loading && !t.parts.length) value.appendChild(progressRow("loading", "正在生成", { shimmer: true, cls: "oc-wr-working" }));
       if (t.state === "cancelled") value.appendChild(noteRow("debug-stop", "已停止"));
       if (t.state === "failed") value.appendChild(errorWidget(t.error || "未知错误"));
       if (t.state === "input") value.appendChild(noteRow("warning", "等待输入或确认"));
       resp.appendChild(value);
-      if (edits.length) { const tf = el("div", "oc-turn-files"); tf.appendChild(changesCard(edits)); resp.appendChild(tf); }
+      if (edits.length) { const tf = el("div", "oc-turn-files"); tf.appendChild(changesCard(edits, "chg:" + S.chatKey + ":" + (t.id || ti))); resp.appendChild(tf); }
       if (loading) { const rc = runClock(t); clockLabel = rc.label; resp.appendChild(rc.el); }
       const doneAt = t.completedAt || (t.time && t.elapsedMs ? t.time + t.elapsedMs : 0);
       const showBranch = ti === lastTi && !loading && ckIdx < 0 && canRetry() && branchVisible();
@@ -2925,12 +2950,39 @@
     const md = el("div", "rendered-markdown"); const p = el("p"); p.textContent = text; md.appendChild(p); w.appendChild(md); return w;
   }
   function noteRow(icon, text) { return progressRow(icon, text, { cls: "oc-wr-note oc-wr-note-" + icon }); }
-  // OpenCode「N Files Changed」卡片（.oc-turn-files > .oc-chat-changes，和电脑上同一套类名）
-  function changesCard(paths) {
-    const uniq = [...new Set(paths)];
-    const box = el("div", "oc-chat-changes");
-    const h = el("div", "oc-chat-changes-header"); h.appendChild(el("span", "oc-chat-changes-title", uniq.length + " 个文件已更改")); box.appendChild(h);
-    for (const abs of uniq) {
+  // OpenCode「N files changed」卡片（默认折叠 + 汇总 +/-，点击展开文件列表）
+  function changesCard(rawEdits, cardKey) {
+    const byPath = new Map();
+    for (const item of rawEdits) {
+      const abs = typeof item === "string" ? item : String(item && item.text || "");
+      if (!abs) continue;
+      const prev = byPath.get(abs) || { abs, added: 0, removed: 0 };
+      if (item && typeof item === "object") {
+        prev.added += Number(item.added) || 0;
+        prev.removed += Number(item.removed) || 0;
+      }
+      byPath.set(abs, prev);
+    }
+    const items = [...byPath.values()];
+    let totalAdded = 0, totalRemoved = 0;
+    for (const x of items) { totalAdded += x.added; totalRemoved += x.removed; }
+    let expanded = !!(cardKey && S.expanded.has(cardKey));
+    const box = el("div", "oc-chat-changes" + (expanded ? " is-expanded" : ""));
+    const h = el("div", "oc-chat-changes-header");
+    const toggle = el("button", "oc-chat-changes-toggle"); toggle.type = "button"; toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.appendChild(el("span", "oc-chat-changes-title", items.length === 1 ? "1 file changed" : items.length + " files changed"));
+    if (totalAdded > 0 || totalRemoved > 0) {
+      const tot = el("span", "oc-chat-changes-totals");
+      if (totalAdded > 0) tot.appendChild(el("span", "insertions", "+" + totalAdded));
+      if (totalRemoved > 0) tot.appendChild(el("span", "deletions", "-" + totalRemoved));
+      toggle.appendChild(tot);
+    }
+    toggle.appendChild(el("span", "codicon codicon-chevron-right oc-chat-changes-chev"));
+    h.appendChild(toggle);
+    box.appendChild(h);
+    const list = el("div", "oc-chat-changes-list" + (expanded ? "" : " hidden"));
+    for (const item of items) {
+      const abs = item.abs;
       const rel = relFromAbs(abs);
       const row = el("div", "oc-chat-changes-row"); row.tabIndex = 0;
       const nm = el("div", "oc-chat-changes-name"); const lab = el("div", "monaco-icon-label file-icon");
@@ -2938,9 +2990,24 @@
       const lc = el("div", "monaco-icon-label-container"), nc = el("span", "monaco-icon-name-container"); nc.appendChild(el("a", "label-name", baseName(rel || abs))); lc.appendChild(nc);
       const dc = el("span", "monaco-icon-description-container"); dc.appendChild(el("span", "label-description", dirName(rel || String(abs).replace(/\\/g, "/")))); lc.appendChild(dc);
       lab.appendChild(lc); nm.appendChild(lab); row.appendChild(nm);
+      if (item.added || item.removed) {
+        const cnt = el("div", "oc-chat-changes-counts");
+        if (item.added) cnt.appendChild(el("span", "insertions", "+" + item.added));
+        if (item.removed) cnt.appendChild(el("span", "deletions", "-" + item.removed));
+        row.appendChild(cnt);
+      }
       if (rel) row.onclick = () => { if (S.gitMap.has(rel)) openDiff(rel, false); else openFile(S.root, rel); };
-      box.appendChild(row);
+      list.appendChild(row);
     }
+    box.appendChild(list);
+    toggle.onclick = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      expanded = !expanded;
+      box.classList.toggle("is-expanded", expanded);
+      list.classList.toggle("hidden", !expanded);
+      toggle.setAttribute("aria-expanded", String(expanded));
+      if (cardKey) { if (expanded) S.expanded.add(cardKey); else S.expanded.delete(cardKey); }
+    };
     return box;
   }
   // 聊天里「修改了 <绝对路径>」→ 工作区内相对路径（按打开过的文件名尾部匹配，不猜绝对根）

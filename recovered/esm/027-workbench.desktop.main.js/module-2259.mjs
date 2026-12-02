@@ -718,11 +718,21 @@ function installOcRichArtifactStyle(doc) {
   st.textContent = [
     ".oc-turn-files { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }",
     ".oc-turn-files:empty { display: none; }",
-    ".oc-chat-changes { border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))); border-radius: 6px; padding: 4px 6px 6px; }",
-    ".oc-chat-changes-header { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 8px; }",
-    ".oc-chat-changes-title { font-size: 12.5px; color: var(--vscode-descriptionForeground); }",
-    ".oc-chat-changes-review { padding: 2px 6px; border: none; border-radius: 4px; background: none; color: var(--vscode-descriptionForeground); font-size: 12px; cursor: pointer; }",
-    ".oc-chat-changes-review:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); }",
+    ".oc-chat-changes { border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.26))); border-radius: 8px; padding: 3px 6px; background: color-mix(in srgb, var(--vscode-foreground) 2%, transparent); }",
+    ".oc-chat-changes.is-expanded { padding-bottom: 6px; }",
+    ".oc-chat-changes-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; padding: 0 4px 0 6px; }",
+    ".oc-chat-changes-toggle { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 4px; border: none; border-radius: 5px; background: none; color: inherit; cursor: pointer; text-align: left; outline: none; }",
+    ".oc-chat-changes-toggle:hover, .oc-chat-changes-toggle:focus-visible { background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
+    ".oc-chat-changes-title { font-size: 12.5px; color: var(--vscode-descriptionForeground); white-space: nowrap; }",
+    ".oc-chat-changes-toggle:hover .oc-chat-changes-title { color: var(--vscode-foreground); }",
+    ".oc-chat-changes-totals { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-variant-numeric: tabular-nums; }",
+    ".oc-chat-changes-totals .insertions { color: var(--vscode-chat-linesAddedForeground, var(--vscode-gitDecoration-addedResourceForeground, #3fb950)); }",
+    ".oc-chat-changes-totals .deletions { color: var(--vscode-chat-linesRemovedForeground, var(--vscode-gitDecoration-deletedResourceForeground, #f85149)); }",
+    ".oc-chat-changes-chev { font-size: 12px !important; color: var(--vscode-descriptionForeground); transition: transform 130ms ease; }",
+    ".oc-chat-changes.is-expanded .oc-chat-changes-chev { transform: rotate(90deg); }",
+    ".oc-chat-changes-review { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.3))); border-radius: 6px; background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent); color: var(--vscode-descriptionForeground); font-size: 12px; cursor: pointer; }",
+    ".oc-chat-changes-review:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent); }",
+    ".oc-chat-changes-list { margin-top: 4px; padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--vscode-widget-border, rgba(128,128,128,0.22)) 75%, transparent); }",
     ".oc-chat-changes-row, .oc-chat-changes-more { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; box-sizing: border-box; border-radius: 5px; cursor: pointer; outline: none; }",
     ".oc-chat-changes-row:hover, .oc-chat-changes-row:focus-visible, .oc-chat-changes-more:hover { background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
     ".oc-chat-changes-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }",
@@ -1615,12 +1625,36 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     clearNode(node);
     const edits = this._edits;
     node.style.display = edits.length ? "" : "none";
+    node.classList.toggle("is-expanded", !!this._changesExpanded);
     if (!edits.length) return;
+    let totalAdded = 0, totalRemoved = 0;
+    for (const x of edits) {
+      totalAdded += Number(x.added) || 0;
+      totalRemoved += Number(x.removed) || 0;
+    }
     const header2 = node.appendChild($(".oc-chat-changes-header"));
-    header2.appendChild($("span.oc-chat-changes-title")).textContent = edits.length === 1 ? "1 File Changed" : `${edits.length} Files Changed`;
+    const toggle = header2.appendChild($("button.oc-chat-changes-toggle"));
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", String(!!this._changesExpanded));
+    toggle.appendChild($("span.oc-chat-changes-title")).textContent = edits.length === 1 ? "1 file changed" : `${edits.length} files changed`;
+    if (totalAdded > 0 || totalRemoved > 0) {
+      const totals = toggle.appendChild($("span.oc-chat-changes-totals"));
+      if (totalAdded > 0) totals.appendChild($("span.insertions")).textContent = `+${totalAdded}`;
+      if (totalRemoved > 0) totals.appendChild($("span.deletions")).textContent = `-${totalRemoved}`;
+    }
+    const chev = toggle.appendChild($("span.oc-chat-changes-chev"));
+    chev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
+    this._register(addDisposableListener(toggle, "click", (e) => {
+      EventHelper.stop(e, true);
+      this._changesExpanded = !this._changesExpanded;
+      this._renderChanges();
+      this._notifyHeightChanged();
+    }));
     const review = header2.appendChild($("button.oc-chat-changes-review"));
     review.type = "button";
-    review.textContent = "Review";
+    const reviewIcon = review.appendChild($("span"));
+    reviewIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.diff));
+    review.appendChild($("span")).textContent = "Review";
     this._register(addDisposableListener(review, "click", (e) => {
       EventHelper.stop(e, true);
       const diffs = this._editingDiffs().filter((d) => edits.some((x) => this._diffFor(x.uri, [d])));
@@ -1634,62 +1668,51 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         }
       }
     }));
-    const list2 = node.appendChild($(".oc-chat-changes-list"));
-    const shown = this._changesExpanded ? edits : edits.slice(0, OC_CHANGES_COLLAPSED);
-    const width = Math.max(2, ...edits.map((x) => String(x.added).length + 1));
-    const widthDel = Math.max(2, ...edits.map((x) => String(x.removed).length + 1));
-    for (const item of shown) {
-      const row = list2.appendChild($("div.oc-chat-changes-row"));
-      row.tabIndex = 0;
-      row.setAttribute("role", "button");
-      if (item.deleted) row.classList.add("is-deleted");
-      const labelHost = row.appendChild($(".oc-chat-changes-name"));
-      const label3 = this._labels.create(labelHost, { supportIcons: true });
-      label3.setFile(item.uri, { fileKind: 0, hidePath: true, title: item.uri.scheme === "file" ? item.uri.fsPath : item.uri.path });
-      const counts = row.appendChild($(".oc-chat-changes-counts"));
-      if (item.added) {
-        const a = counts.appendChild($("span.insertions"));
-        a.textContent = `+${item.added}`;
-        a.style.minWidth = `${width}ch`;
-      }
-      if (item.removed) {
-        const d = counts.appendChild($("span.deletions"));
-        d.textContent = `\u2212${item.removed}`;
-        d.style.minWidth = `${widthDel}ch`;
-      }
-      const open = (altKey) => {
-        const diff4 = this._diffFor(item.uri, this._editingDiffs());
-        if (diff4 && !altKey) {
-          void this.editorService.openEditor({ original: { resource: diff4.originalURI }, modified: { resource: diff4.modifiedURI }, options: { preserveFocus: true } });
-        } else if (!item.deleted) {
-          void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: true } });
+    if (this._changesExpanded) {
+      const list2 = node.appendChild($(".oc-chat-changes-list"));
+      const width = Math.max(2, ...edits.map((x) => String(x.added).length + 1));
+      const widthDel = Math.max(2, ...edits.map((x) => String(x.removed).length + 1));
+      for (const item of edits) {
+        const row = list2.appendChild($("div.oc-chat-changes-row"));
+        row.tabIndex = 0;
+        row.setAttribute("role", "button");
+        if (item.deleted) row.classList.add("is-deleted");
+        const labelHost = row.appendChild($(".oc-chat-changes-name"));
+        const label3 = this._labels.create(labelHost, { supportIcons: true });
+        label3.setFile(item.uri, { fileKind: 0, hidePath: true, title: item.uri.scheme === "file" ? item.uri.fsPath : item.uri.path });
+        const counts = row.appendChild($(".oc-chat-changes-counts"));
+        if (item.added) {
+          const a = counts.appendChild($("span.insertions"));
+          a.textContent = `+${item.added}`;
+          a.style.minWidth = `${width}ch`;
         }
-      };
-      this._register(addDisposableListener(row, "click", (e) => {
-        if (!item.deleted && ocFpIsPlainOpen(e) && ocCanPreviewFile(item.uri)) {
-          const allEditUris = edits.filter((x2) => !x2.deleted).map((x2) => x2.uri);
-          if (ocPreviewFile(item.uri, allEditUris)) return;
+        if (item.removed) {
+          const d = counts.appendChild($("span.deletions"));
+          d.textContent = `-${item.removed}`;
+          d.style.minWidth = `${widthDel}ch`;
         }
-        open(e.altKey);
-      }));
-      this._register(addDisposableListener(row, "keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          EventHelper.stop(e, true);
+        const open = (altKey) => {
+          const diff4 = this._diffFor(item.uri, this._editingDiffs());
+          if (diff4 && !altKey) {
+            void this.editorService.openEditor({ original: { resource: diff4.originalURI }, modified: { resource: diff4.modifiedURI }, options: { preserveFocus: true } });
+          } else if (!item.deleted) {
+            void this.editorService.openEditor({ resource: item.uri, options: { preserveFocus: true } });
+          }
+        };
+        this._register(addDisposableListener(row, "click", (e) => {
+          if (!item.deleted && ocFpIsPlainOpen(e) && ocCanPreviewFile(item.uri)) {
+            const allEditUris = edits.filter((x2) => !x2.deleted).map((x2) => x2.uri);
+            if (ocPreviewFile(item.uri, allEditUris)) return;
+          }
           open(e.altKey);
-        }
-      }));
-    }
-    if (edits.length > OC_CHANGES_COLLAPSED) {
-      const more = list2.appendChild($("button.oc-chat-changes-more"));
-      more.type = "button";
-      const dots = more.appendChild($("span.oc-chat-changes-more-icon"));
-      dots.classList.add(...ThemeIcon.asClassNameArray(this._changesExpanded ? Codicon.chevronUp : Codicon.kebabHorizontal));
-      more.appendChild($("span")).textContent = this._changesExpanded ? "Show less" : `Show ${edits.length - OC_CHANGES_COLLAPSED} more`;
-      this._register(addDisposableListener(more, "click", (e) => {
-        EventHelper.stop(e, true);
-        this._changesExpanded = !this._changesExpanded;
-        this._renderChanges();
-      }));
+        }));
+        this._register(addDisposableListener(row, "keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            EventHelper.stop(e, true);
+            open(e.altKey);
+          }
+        }));
+      }
     }
     this._syncWrapperVisibility();
   }

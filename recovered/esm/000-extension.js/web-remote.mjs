@@ -406,7 +406,22 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
       } else if (kind === "textEditGroup" || kind === "notebookEditGroup") {
         flush();
         const uriPath = typeof p.uri?.path === "string" ? p.uri.path : typeof p.uri?.fsPath === "string" ? p.uri.fsPath : "";
-        if (uriPath) parts.push({ type: "edit", text: decodeURIComponent(uriPath).replace(/^\/([a-zA-Z]:)/, "$1") });
+        let added = 0, removed = 0;
+        const groups = Array.isArray(p.edits) ? p.edits : [];
+        for (const grp of groups) {
+          const list = Array.isArray(grp) ? grp : [grp];
+          for (const ed of list) {
+            if (!ed || typeof ed !== "object") continue;
+            const txt = typeof ed.text === "string" ? ed.text : "";
+            const rg = ed.range;
+            const span = rg && typeof rg.startLineNumber === "number" && typeof rg.endLineNumber === "number"
+              ? Math.max(0, rg.endLineNumber - rg.startLineNumber) : 0;
+            const nonEmptyRange = rg && (span > 0 || (typeof rg.endColumn === "number" && typeof rg.startColumn === "number" && rg.endColumn > rg.startColumn));
+            if (txt.length) added += txt.split("\n").length - (nonEmptyRange && span === 0 ? 0 : 0);
+            if (nonEmptyRange) removed += span > 0 ? span + (txt.length ? 0 : 1) : 1;
+          }
+        }
+        if (uriPath) parts.push({ type: "edit", text: decodeURIComponent(uriPath).replace(/^\/([a-zA-Z]:)/, "$1"), ...(added ? { added } : {}), ...(removed ? { removed } : {}) });
       }
     }
     flush();
