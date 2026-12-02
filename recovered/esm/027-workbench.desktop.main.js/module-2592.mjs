@@ -703,12 +703,22 @@ CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (acces
     await widgetService.openSession(existing.sessionResource, ChatViewPaneTarget);
   } catch {}
   const target = ocRemoteChatTarget(chatService, widgetService, lms, existing.sessionResource);
+  const lastReq = existing.getRequests?.()?.at?.(-1);
   const opts = {};
   let modelId = "";
-  if (a.model && typeof a.model === "object" && (a.model.vendor || a.model.id)) {
+  const reqModelId = typeof lastReq?.modelId === "string" ? lastReq.modelId.trim() : "";
+  if (reqModelId && lms.lookupLanguageModel?.(reqModelId)) {
+    modelId = reqModelId;
+  }
+  if (!modelId && a.model && typeof a.model === "object" && (a.model.vendor || a.model.id)) {
+    const wantId = String(a.model.id || "").trim();
+    const wantVendor = String(a.model.vendor || "").trim();
     for (const id of lms.getLanguageModelIds?.() ?? []) {
       const m = lms.lookupLanguageModel(id);
-      if (m && (!a.model.vendor || String(m.vendor) === String(a.model.vendor)) && (!a.model.id || String(m.id) === String(a.model.id))) {
+      const mid = String(m?.id || "");
+      const idMatch = !wantId || id === wantId || mid === wantId || id.endsWith("/" + wantId) || wantId.endsWith("/" + mid);
+      const vendorMatch = !wantVendor || String(m?.vendor || "") === wantVendor;
+      if (m && vendorMatch && idMatch) {
         modelId = id;
         break;
       }
@@ -720,7 +730,6 @@ CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (acces
     if (target) opts.userSelectedModelConfiguration = target.read(modelId);
   }
   Object.assign(opts, target?.widgetFor?.()?.getModeRequestOptions?.() || {});
-  const lastReq = existing.getRequests?.()?.at?.(-1);
   if (seamless && lastReq && typeof chatService.resendRequest === "function") {
     // 无缝续接：复用原用户消息与原回复气泡（preserveRequestId=true 会调用 response.reopen() 保留已输出内容，不插入新用户消息）
     const resendPromise = chatService.resendRequest(lastReq, opts, true);

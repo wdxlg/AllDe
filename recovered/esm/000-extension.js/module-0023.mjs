@@ -1320,6 +1320,8 @@ async function activate(context) {
           try {
             const cur = bridge.getStatus();
             if (cur && (cur.state === "running" || cur.state === "starting" || cur.state === "reconnecting")) return true;
+            // 更新重启后强制刷新免安装版 tailscaled，避免沿用旧僵死 DERP/Funnel 会话导致公网超时
+            if (i === 0) bridge.tailscaleForceRevive = true;
             const st = await bridge.start();
             if (st && st.state === "running") {
               output2.appendLine(`[extension] Bridge MCP reconnected after update: ${st?.publicUrl || st?.localUrl || st?.state || "ok"}`);
@@ -1343,10 +1345,21 @@ async function activate(context) {
       void (async () => {
         // 等待语言模型提供方注册完成（最多 15 秒），并给 Bridge 最多 4 秒先恢复
         await Promise.race([resumeBridgePromise, new Promise((r) => setTimeout(r, 4000))]);
+        const wantedModels = resumeChat.turns
+          .map((t) => String(t?.providerModelId || t?.modelId || (t?.dutyName ? `oc-duty:${t.dutyName}` : "") || "").trim())
+          .filter(Boolean);
         for (let i = 0; i < 35; i++) {
           try {
             const ms = await vscode22.lm.selectChatModels({});
-            if (Array.isArray(ms) && ms.length > 0) break;
+            if (Array.isArray(ms) && ms.length > 0) {
+              if (!wantedModels.length) break;
+              const matched = wantedModels.every((w) => ms.some((m) => {
+                const id = String(m?.id || "");
+                const full = m?.vendor ? `${m.vendor}/${id}` : id;
+                return id === w || full === w || w.endsWith(`/${id}`);
+              }));
+              if (matched || i >= 20) break;
+            }
           } catch {}
           await new Promise((r) => setTimeout(r, 400));
         }
@@ -1362,7 +1375,14 @@ async function activate(context) {
             globalThis.__ocPendingUpdateCheckpoints.set(sr, String(turn.checkpointId));
           }
           if (turn.dutyTaskId) {
-            globalThis.__ocPendingUpdateDutyTasks.set(sr, { taskId: String(turn.dutyTaskId), dutyName: String(turn.dutyName || "") });
+            const dutyEntry = { taskId: String(turn.dutyTaskId), dutyName: String(turn.dutyName || ""), createdAt: Date.now() };
+            globalThis.__ocPendingUpdateDutyTasks.set(sr, dutyEntry);
+            setTimeout(() => {
+              try {
+                const cur = globalThis.__ocPendingUpdateDutyTasks?.get(sr);
+                if (cur === dutyEntry) globalThis.__ocPendingUpdateDutyTasks.delete(sr);
+              } catch {}
+            }, 25000).unref?.();
           }
           const modelArg = (turn.vendor || turn.providerModelId || turn.modelId)
             ? { vendor: String(turn.vendor || ""), id: String(turn.providerModelId || turn.modelId || "") }

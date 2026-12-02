@@ -4037,7 +4037,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         ocDutyLiveEntry.sessionResource = sessResStr || "";
         if (sessResStr && globalThis.__ocPendingUpdateDutyTasks instanceof Map) {
           const pendingDuty = globalThis.__ocPendingUpdateDutyTasks.get(sessResStr);
-          if (pendingDuty?.taskId) {
+          if (pendingDuty?.taskId && (!pendingDuty.createdAt || Date.now() - Number(pendingDuty.createdAt) < 30000)) {
             globalThis.__ocPendingUpdateDutyTasks.delete(sessResStr);
             ocDutyLiveEntry.reattachTaskId = String(pendingDuty.taskId);
           }

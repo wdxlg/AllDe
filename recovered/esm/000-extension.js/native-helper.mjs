@@ -174,10 +174,11 @@ static class OcNativeHelper
             var pq = new Queue<int>();
             foreach (var x in all)
             {
-                if (x.Id != mainPid && StartsWithI(x.Exe, root) && string.Equals(x.Name, "OpenCode.exe", StringComparison.OrdinalIgnoreCase)
-                    && !ContainsI(x.Cmd, "--type=") && !ContainsI(x.Cmd, "--node-ipc") && !ContainsI(x.Cmd, "resources\\app") && !ContainsI(x.Cmd, "resources/app"))
+                if (x.Id != mainPid && StartsWithI(x.Exe, root) && string.Equals(x.Name, "OpenCode.exe", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (protect.Add(x.Id)) pq.Enqueue(x.Id);
+                    bool isNewMain = !ContainsI(x.Cmd, "--type=") && !ContainsI(x.Cmd, "--node-ipc");
+                    bool isNewer = x.Created > mainStart.AddSeconds(2);
+                    if (isNewMain || isNewer) { if (protect.Add(x.Id)) pq.Enqueue(x.Id); }
                 }
             }
             while (pq.Count > 0)
@@ -195,7 +196,11 @@ static class OcNativeHelper
                     foreach (var c in l)
                         if (c.Created >= mainStart.AddSeconds(-1) && c.Created <= exitAt && !protect.Contains(c.Id) && hit.Add(c.Id)) q.Enqueue(c.Id);
             }
-            foreach (var x in all) if (StartsWithI(x.Exe, root) && x.Created <= exitAt && !protect.Contains(x.Id)) hit.Add(x.Id);
+            // If a newer OpenCode window is already running, never do a broad root-wide OpenCode.exe sweep (prevents killing new shared-process/renderer).
+            if (protect.Count == 0)
+            {
+                foreach (var x in all) if (StartsWithI(x.Exe, root) && x.Created <= exitAt && !protect.Contains(x.Id)) hit.Add(x.Id);
+            }
             // hark-exit-cleanup-20261129: a helper whose executable lives outside the install (cloudflared, the conhost of a
             // PTY, python/uv of an MCP server) but inherited the install folder as its working directory keeps the folder
             // locked after quit. Once the extension host is gone its parent chain no longer leads to mainPid, so match it
@@ -230,7 +235,24 @@ static class OcNativeHelper
             Thread.Sleep(250);
         }
         int self = SelfId();
-        foreach (var x in Snapshot()) if (x.Id != pid && x.Id != self && StartsWithI(x.Exe, dir) && StartedBefore(x.Id, ocStarted)) Kill(x.Id);
+        var all = Snapshot();
+        var kids = Kids(all);
+        var protect = new HashSet<int>();
+        var pq = new Queue<int>();
+        foreach (var x in all)
+        {
+            if (x.Id != pid && StartsWithI(x.Exe, dir) && string.Equals(x.Name, "OpenCode.exe", StringComparison.OrdinalIgnoreCase)
+                && !ContainsI(x.Cmd, "--type=") && !ContainsI(x.Cmd, "--node-ipc"))
+            {
+                if (protect.Add(x.Id)) pq.Enqueue(x.Id);
+            }
+        }
+        while (pq.Count > 0)
+        {
+            List<P> l;
+            if (kids.TryGetValue(pq.Dequeue(), out l)) foreach (var c in l) if (protect.Add(c.Id)) pq.Enqueue(c.Id);
+        }
+        foreach (var x in all) if (x.Id != pid && x.Id != self && !protect.Contains(x.Id) && StartsWithI(x.Exe, dir) && StartedBefore(x.Id, ocStarted)) Kill(x.Id);
         return 0;
     }
 

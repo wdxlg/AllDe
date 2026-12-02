@@ -1896,7 +1896,24 @@ ${custom}` : builtIn;
     return seenPipe;
   }
   /** hark-ts-recover: 重连前确认 tailscaled 可用；不可用就重新拉起免安装版。 */
-  async reviveTailscaledForRecovery() {
+  async forceRestartPortableTailscaled(reason = "recovery") {
+    if (process.platform !== "win32" || !this.tailscaleSocket || !import_node_path27.default.isAbsolute(this.tailscaleExecutable ?? "")) return false;
+    const daemon = import_node_path27.default.join(import_node_path27.default.dirname(this.tailscaleExecutable), "tailscaled.exe");
+    if (!(0, import_node_fs21.existsSync)(daemon)) return false;
+    this.output.appendLine(`[bridge] force-restarting portable tailscaled (${reason}) to clear stale DERP/Funnel state.`);
+    const escaped = daemon.replace(/'/g, "''");
+    await execFileAsync2("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Get-CimInstance Win32_Process -Filter "Name='tailscaled.exe'" | Where-Object { $_.ExecutablePath -eq '${escaped}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { windowsHide: true, timeout: 15e3 }).catch((error2) => this.output.appendLine(`[bridge] could not stop portable tailscaled: ${error2 instanceof Error ? error2.message : String(error2)}`));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return this.startPortableTailscaled();
+  }
+  async reviveTailscaledForRecovery(force = false) {
+    if (force || this.tailscaleForceRevive) {
+      this.tailscaleForceRevive = false;
+      try {
+        const ok = await this.forceRestartPortableTailscaled("force-revive");
+        if (ok) return;
+      } catch {}
+    }
     try {
       await this.readTailscaleStatus();
       return;
@@ -1934,6 +1951,10 @@ ${custom}` : builtIn;
       return this.getStatus();
     }
     await this.restartPortableTailscaledIfProxyChanged();
+    if (this.tailscaleForceRevive) {
+      this.tailscaleForceRevive = false;
+      await this.forceRestartPortableTailscaled("post-update/stale-funnel");
+    }
     let status2;
     try {
       status2 = await this.readTailscaleStatus();
@@ -2978,11 +2999,18 @@ ${error2.message}`;
         try {
           const result = await this.requestPublicHealth(15e3);
           if (result.ok) { misses = 0; return; }
-          /* hark-funnel-flap: 公网探测超时多半是国际链路慢；本机 funnel 配置仍指向本端口时不重启——重启会让外部出现更多 502。 */
-          if (await this.tailscaleFunnelConfigured()) { misses = 0; this.output.appendLine(`[bridge] tailscale public health check failed (${result.failure?.reason ?? "unknown"}) but the local funnel config still proxies to this Bridge; slow route, not restarting.`); return; }
           misses += 1;
+          const localConfigured = await this.tailscaleFunnelConfigured();
+          if (localConfigured && misses < 2) {
+            this.output.appendLine(`[bridge] tailscale public health check failed (${misses}/2, ${result.failure?.reason ?? "unknown"}) while local funnel still points here; retrying before reviving tailscaled.`);
+            return;
+          }
           this.output.appendLine(`[bridge] tailscale public health check failed (${misses}/2): ${result.failure?.reason ?? "unknown"}`);
-          if (misses >= 2 && this.tunnelProcess === child && watchGen === this.tunnelGeneration && !this.stoppingResources) { clearInterval(timer); void restartOwnedTunnel(this, watchGen, "tailscale", `health check: ${result.failure?.reason ?? "unreachable"}`); }
+          if (misses >= 2 && this.tunnelProcess === child && watchGen === this.tunnelGeneration && !this.stoppingResources) {
+            clearInterval(timer);
+            this.tailscaleForceRevive = true;
+            void restartOwnedTunnel(this, watchGen, "tailscale", `health check: ${result.failure?.reason ?? "unreachable"}`);
+          }
         } finally { busy = false; }
       }, 45e3);
       timer.unref?.();
@@ -3532,7 +3560,7 @@ ${error2.message}`;
         try {
           this.output.appendLine(`[bridge] ${this.tunnelProvider} reconnect attempt ${attempt + 1}...`);
           // hark-ts-recover: tailscaled 本身挂了时只重启 funnel 永远连不上，先把免安装版 tailscaled 拉起来。
-          if (this.tunnelProvider === "tailscale") await this.reviveTailscaledForRecovery();
+          if (this.tunnelProvider === "tailscale") await this.reviveTailscaledForRecovery(Boolean(this.tailscaleForceRevive) || attempt >= 1);
           await this.startTunnelOnce();
           if (generation !== this.tunnelGeneration || this.stoppingResources) return;
           this.state = "running";
@@ -4268,6 +4296,7 @@ ${error2.message}`;
   async stop() {
     if (this.stopPromise) return this.stopPromise;
     this.lifecycleGeneration += 1;
+    if (this.tunnelProvider === "tailscale") this.tailscaleForceRevive = true;
     const pendingStart = this.startPromise;
     const run = (async () => {
       await this.stopResources(true);
