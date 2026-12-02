@@ -3066,6 +3066,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         try {
           await Promise.race([entry.flushCheckpoint?.(), new Promise((r) => setTimeout(r, 900))]);
         } catch {}
+        const dutyActive = globalThis.__ocDuty?.activeTaskForSession?.(entry.sessionResource) || null;
         snapshot.push({
           sessionResource: entry.sessionResource,
           checkpointId: entry.checkpointId,
@@ -3075,6 +3076,8 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
           modelId: entry.modelId || "",
           providerModelId: entry.providerModelId || "",
           workspaceRoot: entry.workspaceRoot || "",
+          dutyTaskId: dutyActive?.taskId || "",
+          dutyName: dutyActive?.dutyName || "",
           savedAt: Date.now()
         });
       }
@@ -4031,6 +4034,14 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         ocDutyCleanupKey = ocDutyAgentKey;
         ocDutyCleanupEntry = ocDutyLiveEntry;
         const sessResStr = ocSessionResourceString(request?.sessionResource);
+        ocDutyLiveEntry.sessionResource = sessResStr || "";
+        if (sessResStr && globalThis.__ocPendingUpdateDutyTasks instanceof Map) {
+          const pendingDuty = globalThis.__ocPendingUpdateDutyTasks.get(sessResStr);
+          if (pendingDuty?.taskId) {
+            globalThis.__ocPendingUpdateDutyTasks.delete(sessResStr);
+            ocDutyLiveEntry.reattachTaskId = String(pendingDuty.taskId);
+          }
+        }
         try {
           ocDutyTurnUse = globalThis.__ocDuty?.beginUse?.(String(effectiveModel || "").trim(), { kind: "chat", label: ocDutyUsageLabel, sessionResource: sessResStr });
         } catch {}

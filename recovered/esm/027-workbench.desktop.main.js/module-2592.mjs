@@ -676,7 +676,8 @@ CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (acces
   const a = args && typeof args === "object" ? args : {};
   const rawRes = typeof a.sessionResource === "string" ? a.sessionResource.trim() : "";
   const text = String(a.text || "").trim();
-  if (!rawRes || !text) return { ok: false, reason: "missing_args" };
+  const seamless = a.seamless !== false;
+  if (!rawRes || (!seamless && !text)) return { ok: false, reason: "missing_args" };
   const chatService = accessor.get(IChatService);
   const widgetService = accessor.get(IChatWidgetService);
   const lms = accessor.get(ILanguageModelsService);
@@ -719,6 +720,21 @@ CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (acces
     if (target) opts.userSelectedModelConfiguration = target.read(modelId);
   }
   Object.assign(opts, target?.widgetFor?.()?.getModeRequestOptions?.() || {});
+  const lastReq = existing.getRequests?.()?.at?.(-1);
+  if (seamless && lastReq && typeof chatService.resendRequest === "function") {
+    // 无缝续接：复用原用户消息与原回复气泡（preserveRequestId=true 会调用 response.reopen() 保留已输出内容，不插入新用户消息）
+    const resendPromise = chatService.resendRequest(lastReq, opts, true);
+    const early = await Promise.race([
+      resendPromise.then(() => ({ done: true }), (err) => ({ err })),
+      new Promise((r) => setTimeout(() => r({ started: true }), 180))
+    ]);
+    if (early?.err) {
+      return { ok: false, reason: early.err instanceof Error ? early.err.message : String(early.err) };
+    }
+    void resendPromise.catch(() => {});
+    return { ok: true, seamless: true, sessionResource: existing.sessionResource.toString() };
+  }
+  if (!text) return { ok: false, reason: "no_last_request" };
   const result = await chatService.sendRequest(existing.sessionResource, text, opts);
   if (result && result.kind === "rejected") {
     return { ok: false, reason: String(result.reason || "rejected") };

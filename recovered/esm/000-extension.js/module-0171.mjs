@@ -3314,7 +3314,9 @@ function ocDutyEnsureServer() {
               } catch {}
             };
             let dp = null; // duty-reconnect-20261128: 等值守 AI 真正接单时才生成请求（那时才知道它是不是重新上岗），断线期间排队的请求重连后也拿到完整上下文
-            const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, onProgress, caller: ocDutyInferCaller(body.messages, liveChat) });
+            const reattachTaskId = typeof liveChat?.reattachTaskId === "string" ? liveChat.reattachTaskId : "";
+            if (reattachTaskId && liveChat) liveChat.reattachTaskId = "";
+            const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, onProgress, caller: ocDutyInferCaller(body.messages, liveChat), reattachTaskId });
             if (!token.isCancellationRequested && !liveChat?.isCancelled?.()) dp?.commit();
             const sliceCodepoints = (str, stepChars) => {
               const cps = Array.from(String(str || ""));
@@ -3383,7 +3385,9 @@ function ocDutyEnsureServer() {
         try {
           if (!globalThis.__ocDuty?.ask) throw new Error("duty service not ready");
           let dp = null; // duty-reconnect-20261128
-          const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, caller: ocDutyInferCaller(body.messages, liveChat) });
+          const reattachTaskId = typeof liveChat?.reattachTaskId === "string" ? liveChat.reattachTaskId : "";
+          if (reattachTaskId && liveChat) liveChat.reattachTaskId = "";
+          const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, caller: ocDutyInferCaller(body.messages, liveChat), reattachTaskId });
           if (!token.isCancellationRequested && !liveChat?.isCancelled?.()) dp?.commit();
           const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
           json(200, { id, object: "chat.completion", created, model: name, choices: [{ index: 0, message: { role: "assistant", content: text0 || (calls.length ? null : ""), ...(calls.length ? { tool_calls: calls } : {}) }, finish_reason: calls.length ? "tool_calls" : "stop" }] });

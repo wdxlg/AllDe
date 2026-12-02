@@ -694,7 +694,9 @@ export class CanvasConsole {
         beginUse: (name, info) => this.dutyBeginUse(name, info),
         onChange: (fn) => this.dutyOnChange(fn),
         activeChatFor: (owner, actor, args, ref) => this.findActiveDutyChat(owner, actor, args, ref),
-        requestFor: (owner, actor) => this.findActiveDutyDirect(owner, actor)
+        requestFor: (owner, actor) => this.findActiveDutyDirect(owner, actor),
+        prepareForUpdate: () => this.dutyPrepareForUpdate(),
+        activeTaskForSession: (sessionResource) => this.dutyActiveTaskForSession(sessionResource)
       };
       this.dutyModelTimer = setInterval(() => this.dutyModelsCheck(), 10e3); this.dutyModelTimer.unref?.();
     }
@@ -712,7 +714,36 @@ export class CanvasConsole {
         for (const [k, val] of Object.entries(v.bySession || {})) if (!this.bySession.has(k)) this.bySession.set(k, val);
         this.needs = [...(Array.isArray(v.needs) ? v.needs : []), ...this.needs].slice(-MAX_NEEDS);
         for (const s of Array.isArray(v.seen) ? v.seen : []) this.seen.add(s);
-        for (const c of Array.isArray(v.dutyClaims) ? v.dutyClaims : []) if (c?.id && !this.dutyClaims.has(c.id)) this.dutyClaims.set(c.id, c.model && c.status === "claimed" ? { ...c, status: "failed", endReason: "expired", doneAt: Date.now() } : c); // hark-duty-20261127；duty-fix-20261128: 被选成模型的单只在内存里有请求方，重启后作废，不再让值守 AI 以为手上还有单
+        const nowLoad = Date.now();
+        for (const c of Array.isArray(v.dutyClaims) ? v.dutyClaims : []) {
+          if (!c?.id || this.dutyClaims.has(c.id)) continue;
+          if (c.model && c.status === "claimed" && c.preservedForUpdate && nowLoad - Number(c.preservedAt || c.at || 0) < 10 * 60e3) {
+            // Seamless source-update restart: keep in-flight duty claim alive and re-attachable
+            const kept = { ...c, preservedForUpdate: true, preservedAt: Number(c.preservedAt || nowLoad) };
+            this.dutyClaims.set(c.id, kept);
+            if (!this.dutyDirect.some((x) => x.id === c.id)) {
+              this.dutyDirect.push({
+                id: c.id,
+                to: c.by,
+                generation: this.ids.get(c.by)?.duty?.generation || "",
+                name: c.name,
+                text: c.text || "",
+                at: c.at || nowLoad,
+                status: "claimed",
+                detachedForUpdate: true,
+                bufferedProgress: [],
+                bufferedEnd: null,
+                resolve: null,
+                reject: null,
+                onProgress: null,
+                liveChat: null,
+                caller: c.caller || ""
+              });
+            }
+          } else {
+            this.dutyClaims.set(c.id, c.model && c.status === "claimed" ? { ...c, status: "failed", endReason: "expired", doneAt: nowLoad } : c); // hark-duty-20261127；duty-fix-20261128: 被选成模型的单只在内存里有请求方，重启后作废，不再让值守 AI 以为手上还有单
+          }
+        }
         if (!this.dutyEpoch && Number(v.dutyEpoch) > 0) this.dutyEpoch = Number(v.dutyEpoch);
         this.dutyHandoffs ??= new Map(); for (const [k, r] of Object.entries(v.dutyHandoffs || {})) if (r?.key && r.exp > Date.now() && !this.dutyHandoffs.has(k)) this.dutyHandoffs.set(k, r); // duty-takeover-20261128: 接班码重启后仍有效
         for (const [k, val] of Object.entries(v.cursors || {})) if (!this.cursors.has(k)) this.cursors.set(k, val);
@@ -2144,10 +2175,36 @@ export class CanvasConsole {
     try { globalThis.__ocDutyRefresh(); this.dutyModelSig = sig; } catch {}
   }
   dutyDirectFor(key) { return this.dutyDirect.find((d) => d.to === key && d.status === "queued") || null; }
+  dutyActiveTaskForSession(sessionResource) {
+    const sr = String(sessionResource || "").trim();
+    if (!sr) return null;
+    const d = this.dutyDirect.find((x) => x && (x.status === "claimed" || x.status === "queued") && String(x.liveChat?.sessionResource || "").trim() === sr);
+    return d ? { taskId: d.id, dutyName: d.name, status: d.status } : null;
+  }
+  dutyPrepareForUpdate() {
+    const now = this.now();
+    const preserved = [];
+    for (const d of this.dutyDirect) {
+      if (!d || d.status !== "claimed") continue;
+      const c = this.dutyClaims.get(d.id);
+      if (!c || c.status !== "claimed") continue;
+      c.preservedForUpdate = true;
+      c.preservedAt = now;
+      c.preservedSessionResource = String(d.liveChat?.sessionResource || "").trim();
+      preserved.push({ taskId: d.id, dutyName: d.name, sessionResource: c.preservedSessionResource });
+    }
+    if (preserved.length) this.persistSync();
+    return preserved;
+  }
   dutyDirectProgress(id, payload) {
     const d = this.dutyDirect.find((x) => x.id === id);
     if (!d) return;
     const p = typeof payload === "string" ? { text: payload, thinking: "" } : (payload || {});
+    if (d.detachedForUpdate) {
+      (d.bufferedProgress ||= []).push(p);
+      if (d.bufferedProgress.length > 64) d.bufferedProgress.shift();
+      return;
+    }
     const live = d.liveChat || null;
     if (live) {
       d.liveChat = live;
@@ -2164,6 +2221,29 @@ export class CanvasConsole {
   dutyDirectEnd(id, status, text, toolCalls, reason, thinking) {
     const d = this.dutyDirect.find((x) => x.id === id);
     if (!d || d.status === "done" || d.status === "failed") return;
+    if (globalThis.__ocUpdatingShutdown === true && reason === "cancelled" && this.dutyClaims.get(id)?.preservedForUpdate) {
+      // Updating shutdown: preserve claim on disk and do not mark cancelled.
+      try { d.httpCancel?.dispose?.(); } catch {}
+      try { d.chatCancel?.dispose?.(); } catch {}
+      d.detachedForUpdate = true;
+      d.liveChat = null;
+      d.onProgress = null;
+      return;
+    }
+    if (d.detachedForUpdate && reason !== "cancelled" && reason !== "expired") {
+      // Duty AI finished while Chat UI is still re-attaching after source update: buffer final reply.
+      d.status = status === "done" ? "done" : "failed";
+      d.bufferedEnd = { status: d.status, text: String(text || ""), toolCalls: toolCalls || [], thinking: String(thinking || "") };
+      const cDet = this.dutyClaims.get(id);
+      if (cDet && cDet.status === "claimed") {
+        cDet.status = d.status;
+        cDet.doneAt = this.now();
+        const ownerIdn = this.ids.get(cDet.by);
+        if (ownerIdn?.duty?.activeTaskId === id) ownerIdn.duty.activeTaskId = null;
+      }
+      this.touch(true);
+      return;
+    }
     d.status = status === "done" ? "done" : "failed";
     try { d.httpCancel?.dispose?.(); } catch {}
     try { d.chatCancel?.dispose?.(); } catch {}
@@ -2245,7 +2325,40 @@ export class CanvasConsole {
     return { structuredContent: { ...ids, status: "pending" }, content: [{ type: "text", text: `问题仍在原聊天里等回答。继续 bridge_ask_user(mode="check", task_id="${q.card}", ${q.multi ? "batch_id" : "question_id"}="${q.id}")，断线后用同一回执，不要重新提问。` }] };
   }
   /** A model request to the on-duty AI called name: queued, one at a time; resolves with its duty_report(done) text. */
-  dutyAsk(name, text, { token, onProgress, caller, liveChat = null } = {}) {
+  dutyAsk(name, text, { token, onProgress, caller, liveChat = null, reattachTaskId = "" } = {}) {
+    if (reattachTaskId) {
+      const existing = this.dutyDirect.find((x) => x.id === reattachTaskId && x.detachedForUpdate);
+      if (existing) {
+        return new Promise((resolve, reject) => {
+          if (token?.isCancellationRequested || liveChat?.isCancelled?.()) { reject(new Error("此请求已取消。")); return; }
+          existing.detachedForUpdate = false;
+          existing.liveChat = liveChat;
+          existing.onProgress = onProgress;
+          existing.resolve = resolve;
+          existing.reject = reject;
+          const cExist = this.dutyClaims.get(existing.id);
+          if (cExist) { cExist.preservedForUpdate = false; }
+          const bufferedProg = Array.isArray(existing.bufferedProgress) ? existing.bufferedProgress.splice(0) : [];
+          for (const bp of bufferedProg) {
+            try { this.dutyDirectProgress(existing.id, bp); } catch {}
+          }
+          if (existing.bufferedEnd) {
+            const fin = existing.bufferedEnd;
+            existing.bufferedEnd = null;
+            this.dutyDirect = this.dutyDirect.filter((x) => x.id !== existing.id);
+            try { liveChat?.finishProgressWidgets?.(fin.status === "done"); } catch {}
+            if (fin.status === "done") resolve(fin.toolCalls?.length || fin.thinking || liveChat ? { text: fin.text, thinking: fin.thinking, toolCalls: fin.toolCalls, ...(liveChat ? { _liveChat: liveChat } : {}) } : fin.text);
+            else reject(new Error(fin.text || "值守 AI 没做成这次请求。"));
+            this.touch(true);
+            return;
+          }
+          const cancel = () => this.dutyDirectEnd(existing.id, "failed", "已取消。", undefined, "cancelled");
+          try { existing.httpCancel = token?.onCancellationRequested?.(cancel); existing.chatCancel = liveChat?.onCancel?.(cancel); } catch {}
+          if (token?.isCancellationRequested || liveChat?.isCancelled?.()) cancel();
+          this.touch(true);
+        });
+      }
+    }
     const m = this.dutyModels().find((x) => x.name === name);
     if (!m) return Promise.reject(new Error(`值守 AI「${name}」现在没在值守（它要先连上 MCP 并调用 duty_wait）。`));
     return new Promise((resolve, reject) => {

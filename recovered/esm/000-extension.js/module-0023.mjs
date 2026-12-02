@@ -785,6 +785,7 @@ async function activate(context) {
         if (pick !== btnUpdate) return;
 
         // 落盘内存状态，记住 MCP 运行状态及正在执行的对话（同时同步落盘到 resume-after-update.json，绝不依赖异步 SQLite 刷盘）
+        try { globalThis.__ocDuty?.prepareForUpdate?.(); } catch {}
         try { globalThis.__ocFlushCanvasConsoleSync?.(); } catch {}
         try { globalThis.__ocFlushLearnedContext?.(); } catch {}
         let bridgeResumePayload = null;
@@ -1351,6 +1352,7 @@ async function activate(context) {
         }
         await new Promise((r) => setTimeout(r, 600));
         if (!(globalThis.__ocPendingUpdateCheckpoints instanceof Map)) globalThis.__ocPendingUpdateCheckpoints = /* @__PURE__ */ new Map();
+        if (!(globalThis.__ocPendingUpdateDutyTasks instanceof Map)) globalThis.__ocPendingUpdateDutyTasks = /* @__PURE__ */ new Map();
         const seen = new Set();
         for (const turn of resumeChat.turns) {
           const sr = typeof turn?.sessionResource === "string" ? turn.sessionResource.trim() : "";
@@ -1359,7 +1361,9 @@ async function activate(context) {
           if (turn.checkpointId && turn.hasCheckpoint) {
             globalThis.__ocPendingUpdateCheckpoints.set(sr, String(turn.checkpointId));
           }
-          const resumeText = "继续完成刚才因 OpenCode 源码更新重启而中断的任务，请直接接着之前的进度继续执行。";
+          if (turn.dutyTaskId) {
+            globalThis.__ocPendingUpdateDutyTasks.set(sr, { taskId: String(turn.dutyTaskId), dutyName: String(turn.dutyName || "") });
+          }
           const modelArg = (turn.vendor || turn.providerModelId || turn.modelId)
             ? { vendor: String(turn.vendor || ""), id: String(turn.providerModelId || turn.modelId || "") }
             : void 0;
@@ -1368,11 +1372,11 @@ async function activate(context) {
             try {
               const res = await vscode22.commands.executeCommand("opencode.chat.resumeAfterUpdate", {
                 sessionResource: sr,
-                text: resumeText,
+                seamless: true,
                 model: modelArg
               });
               if (res && res.ok) {
-                output2.appendLine(`[extension] resumed chat session after update: ${sr}`);
+                output2.appendLine(`[extension] seamlessly resumed chat session after update: ${sr} (seamless=${Boolean(res.seamless)} duty=${turn.dutyTaskId || "none"})`);
                 ok = true;
                 break;
               }
@@ -1384,6 +1388,9 @@ async function activate(context) {
           }
           if (!ok && turn.checkpointId) {
             globalThis.__ocPendingUpdateCheckpoints.delete(sr);
+          }
+          if (!ok && turn.dutyTaskId) {
+            globalThis.__ocPendingUpdateDutyTasks.delete(sr);
           }
         }
       })();
