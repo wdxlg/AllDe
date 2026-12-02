@@ -56,7 +56,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		dtCache = { at: t, v }; return v;
 	}
 	const pwTunnel = (t) => t || directTunnel();
-	function tunnelOf(req) { if (!req || !isTrustedProxy(req)) { return ''; } const t = String(req.headers['x-oc-tunnel'] || ''); return TUNNELS.has(t) ? t : ''; }
+	function tunnelOf(req) { if (!req || !isTrustedProxy(req) || isTrustedLocalProxy(req)) { return ''; } const t = String(req.headers['x-oc-tunnel'] || ''); return TUNNELS.has(t) ? t : ''; }
 	// hark-web-r4-20261129: { ok, v } — ok=false means the password could not be read (database locked / corrupt, no sqlite):
 	// that is not the same as "no password", and signed-in password sessions are then treated as invalid (fail closed).
 	function desktopPasswordRead(tunnel) {
@@ -109,13 +109,15 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		return { allowView: entry.allowView !== false, allowControl: entry.allowControl !== false };
 	}
 	function desktopPerms(req) {
+		// 本机直连（含经本机 Bridge 可信代理转发的本机直连）固定为完整权限，不受远程隧道开关或子账号限制
+		if (loopbackAutoLogin && isDirectLoopback(req)) { return { canView: true, canControl: true }; }
 		const s = sessionOf(req);
-		const t = s ? (s.tunnel || tunnelOf(req)) : tunnelOf(req);
+		if (!s) { return { canView: false, canControl: false }; }
+		const t = s.tunnel || tunnelOf(req);
 		const globalP = tunnelDesktopPerms(t);
-		if (!s && !(loopbackAutoLogin && isDirectLoopback(req))) { return { canView: false, canControl: false }; }
 		let canView = globalP.allowView;
 		let canControl = globalP.allowControl;
-		if (s && s.acct) {
+		if (s.acct) {
 			const a = accounts(t).find((x) => x.id === s.acct);
 			const ps = a && Array.isArray(a.perms) ? a.perms : [];
 			const hasFull = ps.includes('full');
@@ -151,9 +153,19 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		if (isTrustedProxy(req)) { const x = String(req.headers['x-oc-client-ip'] || '').trim(); if (x) { return x; } }
 		return req.socket.remoteAddress;
 	}
+	const PROXY_HEADERS = ['x-forwarded-for', 'forwarded', 'x-real-ip', 'x-forwarded-host', 'x-forwarded-proto', 'tailscale-user-login', 'tailscale-funnel-request', 'cf-connecting-ip', 'cf-ray', 'ngrok-trace-id', 'x-ngrok-trace-id', 'true-client-ip', 'via'];
+	function hasProxyHeaders(req) {
+		const h = req && req.headers || {};
+		for (const k of PROXY_HEADERS) { if (h[k]) { return true; } }
+		return false;
+	}
+	function isTrustedLocalProxy(req) {
+		return isTrustedProxy(req) && req.headers['x-oc-local'] === '1' && !hasProxyHeaders(req) && LOOP_HOSTS.has(hostName(req.headers.host));
+	}
 	function isDirectLoopback(req) {
+		if (isTrustedLocalProxy(req)) { return true; }
 		if (!isLoopbackAddr(req.socket.remoteAddress)) { return false; }
-		for (const h of ['x-forwarded-for', 'forwarded', 'x-real-ip', 'x-forwarded-host', 'tailscale-user-login', 'cf-connecting-ip']) { if (req.headers[h]) { return false; } }
+		if (hasProxyHeaders(req)) { return false; }
 		return LOOP_HOSTS.has(hostName(req.headers.host));
 	}
 	function sessionOf(req) {
@@ -161,6 +173,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		if (!sid) { return null; }
 		const k = sha(sid), s = sessions.get(k), t = Date.now();
 		if (!s) { return null; }
+		if (s.kind === 'loopback' && !isDirectLoopback(req)) { return null; }
 		if ((s.tunnel || '') !== tunnelOf(req)) { return null; }
 		const pw = passwordStillOk(s);
 		if (t - s.created > MAX_AGE_MS || t - s.last > IDLE_MS || !accountOk(s) || pw === false) { sessions.delete(k); save(); return null; }
@@ -188,13 +201,17 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	}
 	/** returns true when the request may proceed (authenticated); may set a cookie on res */
 	function check(req, res) {
+		if (loopbackAutoLogin && isDirectLoopback(req)) {
+			const cur = sessionOf(req);
+			if (res && (!cur || cur.kind !== 'loopback')) { issue(res, req, 'loopback'); }
+			return true;
+		}
 		if (sessionOf(req)) { return true; }
-		if (loopbackAutoLogin && isDirectLoopback(req)) { if (res) { issue(res, req, 'loopback'); } return true; }
 		return false;
 	}
 	// hark-web-r3-20261129: open WebSockets re-check their session periodically (server.cjs), so a password change or a
 	// revoked account ends live connections too, not just the next request.
-	function sessionKey(req) { const sid = parseCookies(req.headers.cookie)[COOKIE]; if (sid) { const k = sha(sid); if (sessions.has(k)) { return k; } } return loopbackAutoLogin && isDirectLoopback(req) ? 'loopback' : ''; }
+	function sessionKey(req) { if (loopbackAutoLogin && isDirectLoopback(req)) { return 'loopback'; } const sid = parseCookies(req.headers.cookie)[COOKIE]; if (sid) { const k = sha(sid); if (sessions.has(k)) { return k; } } return ''; }
 	function validKey(k) {
 		if (k === 'loopback') { return true; }
 		const s = k && sessions.get(k), t = Date.now();

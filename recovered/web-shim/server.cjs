@@ -180,19 +180,32 @@ const nls = createNls({ app: APP, opencodeRoot: OC_ROOT, cacheDir: path.join(HOM
 const customize = createCustomize({ file: path.join(SHIM, 'overlay', 'customize.json'), log });
 
 // ---------- product / window configuration ----------
-function serverProduct() { try { return readJson(path.join(SERVER, 'product.json')); } catch { return {}; } }
+const jsonCache = new Map();
+function readJsonCached(p) {
+	const st = fs.statSync(p);
+	const sig = st.size + ':' + st.mtimeMs;
+	const hit = jsonCache.get(p);
+	if (hit && hit.sig === sig) { return hit.val; }
+	const val = JSON.parse(fs.readFileSync(p, 'utf8'));
+	jsonCache.set(p, { sig, val });
+	return val;
+}
+function serverProduct() { try { return readJsonCached(path.join(SERVER, 'product.json')); } catch { return {}; } }
+let cachedMachineId = null;
 function machineId() {
+	if (cachedMachineId) { return cachedMachineId; }
 	const f = path.join(HOME, 'machineid');
 	if (!fs.existsSync(f)) { fs.writeFileSync(f, crypto.randomBytes(32).toString('hex')); }
-	return fs.readFileSync(f, 'utf8').trim();
+	cachedMachineId = fs.readFileSync(f, 'utf8').trim();
+	return cachedMachineId;
 }
 const fileUri = (p) => { let s = p.replace(/\\/g, '/'); if (!s.startsWith('/')) { s = '/' + s; } return { $mid: 1, scheme: 'file', authority: '', path: s }; };
 const join = (u, ...seg) => ({ ...u, path: [u.path.replace(/\/$/, ''), ...seg].join('/') });
 
 function windowConfig(query, proxied) {
-	// read on every page load, so a desktop rebuild (update.cjs) is picked up by a reload
-	const product = readJson(path.join(APP, 'product.json'));
-	const pkg = readJson(path.join(APP, 'package.json'));
+	// cached by mtime, so a desktop rebuild (update.cjs) is picked up immediately by a reload
+	const product = { ...readJsonCached(path.join(APP, 'product.json')) };
+	const pkg = readJsonCached(path.join(APP, 'package.json'));
 	const sp = serverProduct();
 	product.version = product.version || pkg.version;
 	// The window reports OpenCode's own commit/version. The official server checks the client commit in the
@@ -253,19 +266,21 @@ function windowConfig(query, proxied) {
 			platform: process.platform, arch: process.arch, node: process.versions.node,
 			commit: product.commit || '', serverCommit: sp.commit || '', serverToken: SERVER_TOKEN,
 			webviewPort: WVPORT, sameOriginWebviews: !!proxied, sigs: monitor.sigs(), folder,
-			customize: customize.load()
+			customize: customize.load(),
+			assetUrls: assetUrls()
 		}
 	};
 }
 
 // The UI message table (~23k strings, ~1 MB) is served once per language-pack/build version under its own
 // immutable URL; web/shim.js fetches it and puts it back into the configuration as nls.messages.
+const BR_TEXT_OPTS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT } };
 let nlsCache = null;
 function nlsPayload() {
 	const v = nls.resolve();
 	if (!nlsCache || nlsCache.v !== v) {
 		const body = Buffer.from(JSON.stringify(v.messages), 'utf8');
-		nlsCache = { v, body, id: md5(body).slice(0, 16), gz: zlib.gzipSync(body, { level: 6 }) };
+		nlsCache = { v, body, id: md5(body).slice(0, 16), gz: zlib.gzipSync(body, { level: 6 }), br: zlib.brotliCompressSync(body, BR_TEXT_OPTS) };
 	}
 	return nlsCache;
 }
@@ -280,6 +295,7 @@ const monitor = (() => {
 		build: () => ['out/vs/workbench/workbench.desktop.main.js', 'out/vs/workbench/workbench.desktop.main.css', 'product.json', 'out/nls.messages.json'].map(f => st(path.join(APP, f))).join(','),
 		extension: () => [st(path.join(OC_EXT, 'package.json')), st(extMain())].join(','),
 		overlay: () => { try { return fs.readdirSync(path.join(SHIM, 'overlay')).map(f => f + '=' + st(path.join(SHIM, 'overlay', f))).join(','); } catch { return '-'; } },
+		shim: () => st(path.join(SHIM, 'web', 'shim.js')),
 		customize: () => customize.load().hash
 	};
 	const hash = (s) => crypto.createHash('md5').update(s).digest('hex').slice(0, 12);
@@ -426,19 +442,92 @@ const asar = (() => {
 // ---------- static serving ----------
 const MIME = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.cjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.ttf': 'font/ttf', '.woff': 'font/woff', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.map': 'application/json', '.txt': 'text/plain', '.md': 'text/markdown', '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
 function within(root, p) { let r = path.resolve(root); let f = path.resolve(p); if (process.platform === 'win32') { r = r.toLowerCase(); f = f.toLowerCase(); } return f === r || f.startsWith(r + path.sep); }
+const acceptsGzip = (req) => /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+const acceptsBr = (req) => /\bbr\b/i.test(String(req.headers['accept-encoding'] || ''));
+const isCompressible = (ct) => /^(text\/|application\/json|image\/svg|application\/wasm)/.test(String(ct || ''));
+const isLongCacheExt = (ext) => ext === '.ttf' || ext === '.woff' || ext === '.woff2' || ext === '.ico';
+const shimCompCache = new Map();
+function cacheSetBounded(map, key, val, max = 240) {
+	map.delete(key);
+	map.set(key, val);
+	if (map.size > max) { map.delete(map.keys().next().value); }
+}
+function versionMatches(req, etag, extraSigs) {
+	try {
+		const qi = req.url.indexOf('?');
+		if (qi < 0) { return false; }
+		const v = new URLSearchParams(req.url.slice(qi + 1)).get('v');
+		if (!v) { return false; }
+		if (etag && v === etag.replace(/"/g, '')) { return true; }
+		if (extraSigs && extraSigs.includes(v)) { return true; }
+		const s = monitor.sigs();
+		return v === s.build || v === s.overlay || v === s.shim;
+	} catch { return false; }
+}
+function assetUrls() {
+	const s = monitor.sigs();
+	const wbFile = path.join(APP, 'out', 'vs', 'workbench', 'workbench.desktop.main.js');
+	const wbEntry = wbCache.get(wbFile);
+	const wbSig = wbEntry ? wbEntry.etag.replace(/"/g, '') : s.build;
+	return {
+		workbenchJs: '/__app/out/vs/workbench/workbench.desktop.main.js?v=' + encodeURIComponent(wbSig),
+		workbenchCss: '/__app/out/vs/workbench/workbench.desktop.main.css?v=' + encodeURIComponent(s.build),
+		shimJs: '/__shim/shim.js?v=' + encodeURIComponent(s.shim),
+		overlayCss: '/__overlay/web.css?v=' + encodeURIComponent(s.overlay),
+		overlayJs: '/__overlay/web.js?v=' + encodeURIComponent(s.overlay)
+	};
+}
+function sendCompressedBuffer(req, res, status, buf, headers) {
+	const h = { ...headers };
+	const ct = h['Content-Type'] || '';
+	if (buf.length > 1024 && isCompressible(ct)) {
+		h.Vary = 'Accept-Encoding';
+		if (acceptsBr(req)) {
+			const out = zlib.brotliCompressSync(buf, BR_TEXT_OPTS);
+			h['Content-Encoding'] = 'br';
+			h['Content-Length'] = out.length;
+			res.writeHead(status, h);
+			return res.end(req.method === 'HEAD' ? undefined : out);
+		}
+		if (acceptsGzip(req)) {
+			const out = zlib.gzipSync(buf, { level: 6 });
+			h['Content-Encoding'] = 'gzip';
+			h['Content-Length'] = out.length;
+			res.writeHead(status, h);
+			return res.end(req.method === 'HEAD' ? undefined : out);
+		}
+	}
+	h['Content-Length'] = buf.length;
+	res.writeHead(status, h);
+	return res.end(req.method === 'HEAD' ? undefined : buf);
+}
 function sendFile(req, res, file, extra = {}) {
 	fs.stat(file, (err, st) => {
 		if (err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
+		const ext = path.extname(file).toLowerCase();
 		const etag = '"' + st.size.toString(36) + '-' + Math.round(st.mtimeMs).toString(36) + '"';
-		const headers = { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'ETag': etag, ...extra };
+		const defaultCC = versionMatches(req, etag) ? 'private, max-age=31536000, immutable' : isLongCacheExt(ext) ? 'private, max-age=86400' : 'no-cache';
+		const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': defaultCC, 'ETag': etag, ...extra };
 		if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
-		// hark-shimgz: text assets go out gzip-compressed (the 2 MB workbench css was sent raw over the tunnel)
-		if (/^(text\/|application\/json|image\/svg)/.test(headers['Content-Type']) && st.size > 1024 && st.size < 64 * 1048576 && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
+		// hark-shimgz: text/css/js/json/svg/wasm assets go out brotli/gzip-compressed and cached
+		const enc = isCompressible(headers['Content-Type']) && st.size > 1024 && st.size < 64 * 1048576
+			? (acceptsBr(req) ? 'br' : acceptsGzip(req) ? 'gzip' : '')
+			: '';
+		if (enc) {
 			headers.Vary = 'Accept-Encoding';
-			const hit = shimGzCache.get(file);
-			const done = (gz) => { headers['Content-Encoding'] = 'gzip'; headers['Content-Length'] = gz.length; res.writeHead(200, headers); res.end(req.method === 'HEAD' ? undefined : gz); };
-			if (hit && hit.etag === etag) { return done(hit.gz); }
-			return fs.readFile(file, (e2, buf) => { if (e2) { res.writeHead(500); return res.end(); } zlib.gzip(buf, { level: 6 }, (e3, gz) => { if (e3) { headers['Content-Length'] = buf.length; res.writeHead(200, headers); return res.end(buf); } shimGzCache.set(file, { etag, gz }); done(gz); }); });
+			const ck = file + '|' + enc;
+			const hit = shimCompCache.get(ck);
+			const done = (out) => { headers['Content-Encoding'] = enc; headers['Content-Length'] = out.length; res.writeHead(200, headers); res.end(req.method === 'HEAD' ? undefined : out); };
+			if (hit && hit.etag === etag) { return done(hit.out); }
+			return fs.readFile(file, (e2, buf) => {
+				if (e2) { res.writeHead(500); return res.end(); }
+				const cb = (e3, out) => {
+					if (e3) { headers['Content-Length'] = buf.length; res.writeHead(200, headers); return res.end(req.method === 'HEAD' ? undefined : buf); }
+					cacheSetBounded(shimCompCache, ck, { etag, out });
+					done(out);
+				};
+				if (enc === 'br') { zlib.brotliCompress(buf, BR_TEXT_OPTS, cb); } else { zlib.gzip(buf, { level: 6 }, cb); }
+			});
 		}
 		headers['Content-Length'] = st.size;
 		res.writeHead(200, headers);
@@ -446,7 +535,6 @@ function sendFile(req, res, file, extra = {}) {
 		fs.createReadStream(file).pipe(res);
 	});
 }
-const shimGzCache = new Map();
 // The desktop workbench asks "connect directly to <host>:<port>?" for a non-loopback remote authority
 // (_resolveAuthority -> _confirmDirectRemoteConnection) and holds the extension-service lock ("_initialize")
 // until answered, so explorer/search stay empty. Here the remote is the same server the signed-in page came
@@ -515,16 +603,35 @@ function loadWorkbench(file, st) {
 		} catch (e) { log('workbench cache not written: ' + e.message); }
 		log(`workbench: ${name} patched in ${Date.now() - t0} ms`);
 	}
-	c = { key, buf, etag, gz: null };
+	c = { key, buf, etag, gz: null, br: null, gzPromise: null, brPromise: null };
 	try { c.gz = fs.readFileSync(base + '.js.gz'); } catch { }
+	try { c.br = fs.readFileSync(base + '.js.br'); } catch { }
 	if (!c.gz) {
 		const t0 = Date.now();
-		zlib.gzip(buf, { level: 6 }, (err, gz) => {
-			if (err || wbCache.get(file) !== c) { return; }
-			c.gz = gz;
-			try { fs.writeFileSync(base + '.js.gz.tmp', gz); fs.renameSync(base + '.js.gz.tmp', base + '.js.gz'); } catch { }
-			log(`workbench: ${name} compressed ${Math.round(buf.length / 1048576)} -> ${Math.round(gz.length / 1048576)} MB in ${Date.now() - t0} ms`);
+		c.gzPromise = new Promise((resolve) => {
+			zlib.gzip(buf, { level: 6 }, (err, gz) => {
+				if (err || wbCache.get(file) !== c) { return resolve(null); }
+				c.gz = gz;
+				try { fs.writeFileSync(base + '.js.gz.tmp', gz); fs.renameSync(base + '.js.gz.tmp', base + '.js.gz'); } catch { }
+				log(`workbench: ${name} gzip ${Math.round(buf.length / 1048576)} -> ${(gz.length / 1048576).toFixed(2)} MB in ${Date.now() - t0} ms`);
+				resolve(gz);
+			});
 		});
+	}
+	if (!c.br) {
+		const startBr = () => {
+			const t0 = Date.now();
+			c.brPromise = new Promise((resolve) => {
+				zlib.brotliCompress(buf, BR_TEXT_OPTS, (err, br) => {
+					if (err || wbCache.get(file) !== c) { return resolve(null); }
+					c.br = br;
+					try { fs.writeFileSync(base + '.js.br.tmp', br); fs.renameSync(base + '.js.br.tmp', base + '.js.br'); } catch { }
+					log(`workbench: ${name} brotli ${Math.round(buf.length / 1048576)} -> ${(br.length / 1048576).toFixed(2)} MB in ${Date.now() - t0} ms`);
+					resolve(br);
+				});
+			});
+		};
+		if (c.gzPromise) { c.gzPromise.then(startBr); } else { startBr(); }
 	}
 	wbCache.set(file, c);
 	return c;
@@ -533,21 +640,39 @@ function loadWorkbench(file, st) {
 function warmWorkbench() {
 	const f = path.join(APP, 'out', 'vs', 'workbench', 'workbench.desktop.main.js');
 	fs.stat(f, (err, st) => { if (!err && st.isFile()) { try { loadWorkbench(f, st); } catch (e) { log('workbench warm-up failed: ' + e.message); } } });
+	// pre-compress workbench.desktop.main.css (~2 MB) for both br & gzip
+	const cssFile = path.join(APP, 'out', 'vs', 'workbench', 'workbench.desktop.main.css');
+	fs.stat(cssFile, (err, st) => {
+		if (err || !st.isFile()) { return; }
+		const etag = '"' + st.size.toString(36) + '-' + Math.round(st.mtimeMs).toString(36) + '"';
+		fs.readFile(cssFile, (e2, buf) => {
+			if (e2) { return; }
+			zlib.brotliCompress(buf, BR_TEXT_OPTS, (e3, out) => { if (!e3) { cacheSetBounded(shimCompCache, cssFile + '|br', { etag, out }); } });
+			zlib.gzip(buf, { level: 6 }, (e3, out) => { if (!e3) { cacheSetBounded(shimCompCache, cssFile + '|gzip', { etag, out }); } });
+		});
+	});
 }
-const acceptsGzip = (req) => /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
 function sendWorkbench(req, res, file) {
-	fs.stat(file, (err, st) => {
+	fs.stat(file, async (err, st) => {
 		if (err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
 		let c;
 		try { c = loadWorkbench(file, st); } catch (e) { res.writeHead(500); return res.end(String(e && e.message || e)); }
-		const headers = { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', ETag: c.etag, Vary: 'Accept-Encoding' };
+		const cc = versionMatches(req, c.etag) ? 'private, max-age=31536000, immutable' : 'no-cache';
+		const headers = { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': cc, ETag: c.etag, Vary: 'Accept-Encoding' };
 		if (req.headers['if-none-match'] === c.etag) { res.writeHead(304, headers); return res.end(); }
-		const body = c.gz && acceptsGzip(req) ? c.gz : c.buf;
-		if (body === c.gz) { headers['Content-Encoding'] = 'gzip'; }
+		const wantBr = acceptsBr(req), wantGz = acceptsGzip(req);
+		// never accidentally send 38 MB raw over the wire when gzip compression (~0.6s) is still finishing
+		if ((wantBr || wantGz) && !c.br && !c.gz && c.gzPromise) {
+			try { await c.gzPromise; } catch { }
+		}
+		let body = c.buf;
+		if (wantBr && c.br) { body = c.br; headers['Content-Encoding'] = 'br'; }
+		else if (wantGz && c.gz) { body = c.gz; headers['Content-Encoding'] = 'gzip'; }
 		res.writeHead(200, { ...headers, 'Content-Length': body.length });
 		res.end(req.method === 'HEAD' ? undefined : body);
 	});
 }
+const asarCompCache = new Map();
 function safeDecodeUri(s) { try { return decodeURIComponent(s); } catch { return null; } }
 function serveApp(req, res, rel) {
 	const dec = safeDecodeUri(rel);
@@ -558,10 +683,36 @@ function serveApp(req, res, rel) {
 		const ent = asar.read(m[1]);
 		if (!ent) { const f = path.join(APP, 'node_modules', m[1]); if (within(APP, f) && fs.existsSync(f)) { return sendFile(req, res, f); } res.writeHead(404); return res.end(); }
 		if (ent.start === undefined) { return sendFile(req, res, ent.file); }
+		const ct = MIME[path.extname(m[1]).toLowerCase()] || 'application/octet-stream';
 		const etag = '"asar-' + crypto.createHash('md5').update(ent.sig + ':' + ent.start).digest('hex').slice(0, 10) + '-' + ent.size + '"';
-		const headers = { 'Content-Type': MIME[path.extname(m[1]).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', ETag: etag };
+		const headers = { 'Content-Type': ct, 'Cache-Control': 'private, max-age=86400', ETag: etag };
 		if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+		const enc = isCompressible(ct) && ent.size > 1024 && ent.size < 16 * 1048576
+			? (acceptsBr(req) ? 'br' : acceptsGzip(req) ? 'gzip' : '')
+			: '';
+		if (enc) {
+			headers.Vary = 'Accept-Encoding';
+			const ck = etag + '|' + enc;
+			const hit = asarCompCache.get(ck);
+			const done = (out) => { headers['Content-Encoding'] = enc; headers['Content-Length'] = out.length; res.writeHead(200, headers); res.end(req.method === 'HEAD' ? undefined : out); };
+			if (hit) { return done(hit); }
+			const chunks = [];
+			const rs = fs.createReadStream(ent.file, { start: ent.start, end: ent.start + ent.size - 1 });
+			rs.on('data', (d) => chunks.push(d));
+			rs.on('error', () => { if (!res.headersSent) { res.writeHead(500); res.end(); } });
+			rs.on('end', () => {
+				const raw = Buffer.concat(chunks);
+				const cb = (e3, out) => {
+					if (e3) { headers['Content-Length'] = raw.length; res.writeHead(200, headers); return res.end(req.method === 'HEAD' ? undefined : raw); }
+					cacheSetBounded(asarCompCache, ck, out, 160);
+					done(out);
+				};
+				if (enc === 'br') { zlib.brotliCompress(raw, BR_TEXT_OPTS, cb); } else { zlib.gzip(raw, { level: 6 }, cb); }
+			});
+			return;
+		}
 		res.writeHead(200, { ...headers, 'Content-Length': ent.size });
+		if (req.method === 'HEAD') { return res.end(); }
 		return fs.createReadStream(ent.file, { start: ent.start, end: ent.start + ent.size - 1 }).pipe(res);
 	}
 	const f = path.join(APP, rel);
@@ -656,6 +807,10 @@ function handle(req, res) {
 				return loginPage(res, r.status === 429 ? `尝试次数过多，请 ${Math.ceil(r.wait / 60)} 分钟后再试。` : r.status === 503 ? '暂时读不到电脑上的访问密码，请稍后再试。' : '访问密码不对。', r.status);
 			});
 		}
+		if (req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && auth.check(req, res)) {
+			res.writeHead(303, { Location: '/', 'Cache-Control': 'no-store' });
+			return res.end();
+		}
 		return loginPage(res, '');
 	}
 	// browser tab icon: OpenCode's own product icon from the desktop build (resources/win32/code.ico, the icon of
@@ -683,19 +838,44 @@ function handle(req, res) {
 	if (p === '/__shim/session') { res.writeHead(204, { 'Cache-Control': 'no-store' }); return res.end(); } // hark-web-r4-20261129: signed-in probe
 	if (p === '/' || p === '/index.html') {
 		firstPageAt = Date.now();
-		return sendFile(req, res, path.join(SHIM, 'web', 'index.html'), { 'Cache-Control': 'no-store', 'Content-Security-Policy': "frame-ancestors 'self'" });
+		lastConfig = windowConfig(u.searchParams, auth.isTrustedProxy(req));
+		const urls = (lastConfig._shim && lastConfig._shim.assetUrls) || assetUrls();
+		const tplPath = path.join(SHIM, 'web', 'index.html');
+		let tpl = '';
+		try { tpl = fs.readFileSync(tplPath, 'utf8'); } catch { res.writeHead(500); return res.end('index.html missing'); }
+		const nlsUrl = lastConfig.nls && lastConfig.nls.messagesUrl ? lastConfig.nls.messagesUrl : '';
+		const preloads = [
+			nlsUrl ? `<link rel="preload" href="${nlsUrl}" as="fetch" crossorigin>` : '',
+			`<link rel="stylesheet" href="${urls.overlayCss}" data-oc-overlay-css="1">`,
+			`<link rel="preload" href="${urls.overlayJs}" as="script">`
+		].filter(Boolean).join('\n\t\t');
+		const safeCfg = JSON.stringify(lastConfig).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+		const html = tpl
+			.replace('<!-- __OC_PRELOAD__ -->', () => preloads)
+			.replace('__WB_CSS_URL__', () => urls.workbenchCss)
+			.replace('__WB_JS_URL__', () => urls.workbenchJs)
+			.replace('__SHIM_JS_URL__', () => urls.shimJs)
+			.replace('<!-- __OC_BOOT_CONFIG__ -->', () => `<script>window.__OC_BOOT_CONFIG__=${safeCfg};</script>`);
+		return sendCompressedBuffer(req, res, 200, Buffer.from(html, 'utf8'), {
+			'Content-Type': 'text/html; charset=utf-8',
+			'Cache-Control': 'no-store',
+			'Content-Security-Policy': "frame-ancestors 'self'"
+		});
 	}
 	if (p === '/__shim/config.json') {
 		lastConfig = windowConfig(u.searchParams, auth.isTrustedProxy(req));
-		res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-		return res.end(JSON.stringify(lastConfig));
+		return sendCompressedBuffer(req, res, 200, Buffer.from(JSON.stringify(lastConfig), 'utf8'), {
+			'Content-Type': 'application/json; charset=utf-8',
+			'Cache-Control': 'no-store'
+		});
 	}
 	if (p.startsWith('/__shim/nls/')) {
 		const n = nlsPayload();
 		if (p !== '/__shim/nls/' + n.id + '.json') { res.writeHead(404, { 'Cache-Control': 'no-store' }); return res.end(); }
-		const gz = acceptsGzip(req);
-		res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=31536000, immutable', Vary: 'Accept-Encoding', ...(gz ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': (gz ? n.gz : n.body).length });
-		return res.end(req.method === 'HEAD' ? undefined : gz ? n.gz : n.body);
+		const enc = acceptsBr(req) && n.br ? 'br' : acceptsGzip(req) ? 'gzip' : '';
+		const body = enc === 'br' ? n.br : enc === 'gzip' ? n.gz : n.body;
+		res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=31536000, immutable', Vary: 'Accept-Encoding', ...(enc ? { 'Content-Encoding': enc } : {}), 'Content-Length': body.length });
+		return res.end(req.method === 'HEAD' ? undefined : body);
 	}
 	if (p === '/__shim/events') {
 		res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
@@ -781,7 +961,7 @@ function proxyHeaders(rawHeaders) {
 	for (let i = 0; i < rawHeaders.length; i += 2) {
 		const k = rawHeaders[i], v = rawHeaders[i + 1];
 		if (/^cookie$/i.test(k)) { cookie += (cookie ? '; ' : '') + v; continue; }
-		if (/^x-oc-(proxy|client-ip|tunnel)$/i.test(k)) { continue; }
+		if (/^x-oc-(proxy|client-ip|tunnel|local)$/i.test(k)) { continue; }
 		h[k] = v;
 	}
 	h.Cookie = (cookie ? cookie + '; ' : '') + 'vscode-tkn=' + SERVER_TOKEN;
@@ -803,9 +983,10 @@ function watchServerUp(me) {
 		probe();
 	});
 }
+const vscodeAgent = new http.Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
 function proxyHttp(req, res) { serverUp.then(() => proxyHttpNow(req, res)); }
 function proxyHttpNow(req, res) {
-	const pr = http.request({ host: '127.0.0.1', port: SPORT, method: req.method, path: proxyPath(req.url), headers: proxyHeaders(req.rawHeaders) }, (r) => {
+	const pr = http.request({ host: '127.0.0.1', port: SPORT, agent: vscodeAgent, method: req.method, path: proxyPath(req.url), headers: proxyHeaders(req.rawHeaders) }, (r) => {
 		res.writeHead(r.statusCode, r.headers); r.pipe(res);
 	});
 	pr.on('error', (e) => { res.writeHead(502); res.end('vscode server unavailable: ' + e.message); });

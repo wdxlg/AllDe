@@ -103,10 +103,11 @@ function ocWrAccess(file) {
   };
   return api;
 }
-// 会话属于主密码（acct 为空）= 全部权限；属于账号 = 账号当前勾选的权限（full 包含一切）
-// hark-web-desktop: 电脑画面查看 / 控制受全局（按隧道）开关与账号权限双重约束，任一关闭即拒绝。
+// 会话属于本机直连（s.local）或主密码（acct 为空）= 全部权限；属于账号 = 账号当前勾选的权限（full 包含一切）
+// hark-web-desktop: 远程访问的电脑画面查看 / 控制受全局（按隧道）开关与账号权限双重约束；本机直连一律拥有完整权限。
 function ocWrHasPerm(deps, s, perm) {
   if (!perm) return true;
+  if (s && s.local) return true;
   if (perm === "desktop.view" || perm === "desktop.control") {
     const dp = typeof deps.desktopPerms === "function" ? deps.desktopPerms() : null;
     if (dp) {
@@ -211,9 +212,10 @@ function ocWrIsDirectLocal(request) {
   for (const h of OC_WR_FORWARD_HEADERS) if (headers[h] !== void 0) return false;
   for (const k of Object.keys(headers)) if (/^(x-forwarded-|cf-|x-ngrok|ngrok-|tailscale-)/.test(k)) return false;
   if (!ocWrIsLoopbackHostname(headers.host)) return false;
-  // webui-live-fix r4：别的网站（跨站）或本机其它端口的页面（同站不同源）发来的请求不自动登录；浏览器直接打开（none）和本页自己的请求（same-origin）才算
+  // webui-live-fix r4：别的网站（跨站）或本机其它端口的页面发来的 API/写请求不自动登录；直接打开（none）、同源（same-origin）以及本机同站顶层 GET 导航才算
   const sfs = headers["sec-fetch-site"];
-  if (sfs !== void 0 && sfs !== "same-origin" && sfs !== "none") return false;
+  const isNavGet = (request.method === "GET" || request.method === "HEAD") && headers["sec-fetch-mode"] === "navigate";
+  if (sfs !== void 0 && sfs !== "same-origin" && sfs !== "none" && !(isNavGet && sfs === "same-site")) return false;
   if (typeof headers.origin === "string" && headers.origin !== "null") {
     try { if (!ocWrIsLoopbackHostname(new URL(headers.origin).host)) return false; } catch { return false; }
   }
@@ -1257,10 +1259,30 @@ function ocCreateWebRemoteCore(deps) {
     for (const [k, v] of Object.entries(extra)) response.setHeader(k, v);
   }
 
+  const ocWrZlib = require("node:zlib");
+  const OC_WR_BR_OPTS = { params: { [ocWrZlib.constants.BROTLI_PARAM_QUALITY]: 5, [ocWrZlib.constants.BROTLI_PARAM_MODE]: ocWrZlib.constants.BROTLI_MODE_TEXT } };
+  function ocWrPickEnc(acceptHeader) {
+    const ae = String(acceptHeader || "");
+    if (/\bbr\b/i.test(ae)) return "br";
+    if (/\bgzip\b/i.test(ae)) return "gzip";
+    return "";
+  }
+  function ocWrCompress(buf, enc) {
+    if (enc === "br") return ocWrZlib.brotliCompressSync(buf, OC_WR_BR_OPTS);
+    if (enc === "gzip") return ocWrZlib.gzipSync(buf, { level: 6 });
+    return buf;
+  }
   function sendJson(response, status, value, headers = {}) {
     if (response.headersSent) { try { response.end(); } catch {} return; }
-    const body = Buffer.from(JSON.stringify(value));
-    securityHeaders(response, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": String(body.length), ...headers });
+    let body = Buffer.from(JSON.stringify(value));
+    const extra = { ...headers };
+    if (body.length > 2048) {
+      const enc = ocWrPickEnc(response._ocAcceptEncoding);
+      if (enc) {
+        try { body = ocWrCompress(body, enc); extra["Content-Encoding"] = enc; extra.Vary = "Accept-Encoding"; } catch {}
+      }
+    }
+    securityHeaders(response, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": String(body.length), ...extra });
     response.writeHead(status);
     response.end(body);
   }
@@ -1293,7 +1315,7 @@ function ocCreateWebRemoteCore(deps) {
     }
   }
 
-  const ocWrStaticZip = new Map(); // hark-webgz：name -> { etag, gz }
+  const ocWrStaticZip = new Map(); // hark-webgz：name -> { src, etag, gz, br }
   function serveStatic(response, name, method, request) {
     const file = OC_WEB_REMOTE_UI[name];
     if (typeof file !== "string") return false;
@@ -1304,15 +1326,21 @@ function ocCreateWebRemoteCore(deps) {
     const extra = name === "sw.js" ? { "Service-Worker-Allowed": "/web/" } : {};
     // hark-webgz
     let z = ocWrStaticZip.get(name);
-    if (!z || z.src !== file) { z = { src: file, etag: '"' + ocWrCrypto.createHash("md5").update(body).digest("hex").slice(0, 20) + '"', gz: null }; ocWrStaticZip.set(name, z); }
+    if (!z || z.src !== file) { z = { src: file, etag: '"' + ocWrCrypto.createHash("md5").update(body).digest("hex").slice(0, 20) + '"', gz: null, br: null }; ocWrStaticZip.set(name, z); }
     extra.ETag = z.etag; extra.Vary = "Accept-Encoding";
     const reqH = request && request.headers || {};
     if (String(reqH["if-none-match"] || "").split(",").map((x) => x.trim().replace(/^W\//, "")).includes(z.etag)) {
       securityHeaders(response, { "Cache-Control": "no-cache", ETag: z.etag, Vary: "Accept-Encoding" }); response.writeHead(304); response.end(); return true;
     }
-    if (!png && body.length > 2048 && /\bgzip\b/.test(String(reqH["accept-encoding"] || ""))) {
-      if (!z.gz) z.gz = require("node:zlib").gzipSync(body, { level: 9 });
-      body = z.gz; extra["Content-Encoding"] = "gzip";
+    if (!png && body.length > 1024) {
+      const enc = ocWrPickEnc(reqH["accept-encoding"]);
+      if (enc === "br") {
+        if (!z.br) z.br = ocWrZlib.brotliCompressSync(body, OC_WR_BR_OPTS);
+        body = z.br; extra["Content-Encoding"] = "br";
+      } else if (enc === "gzip") {
+        if (!z.gz) z.gz = ocWrZlib.gzipSync(body, { level: 9 });
+        body = z.gz; extra["Content-Encoding"] = "gzip";
+      }
     }
     securityHeaders(response, {
       "Content-Type": type,
@@ -2208,7 +2236,7 @@ function ocCreateWebRemoteCore(deps) {
     return vendor && id ? { vendor, id } : void 0;
   }
 
-  // ---------------- webui-parity：应用自带的工作台样式（只读） ----------------
+  // ---------------- webui-parity：应用自带的工作台样式（只读 + 磁盘缓存，避免首次访问阻塞主线程扫描 40 MB） ----------------
   let wbCache = null;
   function workbenchStyle() {
     const appRoot = deps.appRoot?.();
@@ -2218,23 +2246,58 @@ function ocCreateWebRemoteCore(deps) {
     try { st = ocWrFs.statSync(js); } catch { return null; }
     const sig = st.mtimeMs + ":" + st.size;
     if (wbCache && wbCache.sig === sig) return wbCache;
+    const cacheDir = typeof deps.cacheDir === "function" ? deps.cacheDir() : "";
+    const cacheFile = cacheDir ? ocWrPath.join(cacheDir, "wb-style-" + ocWrCrypto.createHash("md5").update(js.toLowerCase() + "|" + sig).digest("hex").slice(0, 16) + ".json") : "";
+    if (cacheFile) {
+      try {
+        const d = JSON.parse(ocWrFs.readFileSync(cacheFile, "utf8"));
+        if (d && d.sig === sig && Array.isArray(d.colors)) {
+          wbCache = {
+            sig,
+            parsed: { colors: new Map(d.colors), varToColor: new Map(d.varToColor || []), sizes: new Map(d.sizes || []), codicons: new Map(d.codicons || []), iconAlias: new Map(d.iconAlias || []), injected: Array.isArray(d.injected) ? d.injected : [] },
+            runtimeCss: null
+          };
+          return wbCache;
+        }
+      } catch {}
+    }
     const parsed = ocWrParseWorkbenchBundle(ocWrFs.readFileSync(js, "utf8"));
     wbCache = { sig, parsed, runtimeCss: null };
+    if (cacheFile) {
+      try {
+        ocWrFs.mkdirSync(cacheDir, { recursive: true });
+        for (const n of ocWrFs.readdirSync(cacheDir)) if (n.startsWith("wb-style-") && n !== ocWrPath.basename(cacheFile)) { try { ocWrFs.rmSync(ocWrPath.join(cacheDir, n), { force: true }); } catch {} }
+        ocWrFs.writeFileSync(cacheFile, JSON.stringify({ sig, colors: [...parsed.colors], varToColor: [...parsed.varToColor], sizes: [...parsed.sizes], codicons: [...parsed.codicons], iconAlias: [...parsed.iconAlias], injected: parsed.injected }));
+      } catch {}
+    }
     log(`workbench style: ${parsed.colors.size} colors, ${parsed.sizes.size} sizes, ${parsed.codicons.size} codicons, ${parsed.injected.length} injected css`);
     return wbCache;
   }
   const vendorZip = new Map();
   function sendVendor(request, response, method, type, body, key, extraHeaders) {
-    let enc = "";
-    if (/^(text|application\/javascript)/.test(type) && body.length > 4096 && /\bgzip\b/.test(String(request.headers["accept-encoding"] || ""))) {
-      const hit = vendorZip.get(key);
-      if (hit && hit.src === body) body = hit.gz;
-      else { const gz = require("node:zlib").gzipSync(body, { level: 6 }); vendorZip.set(key, { src: body, gz }); body = gz; }
-      enc = "gzip";
+    let hit = vendorZip.get(key);
+    if (!hit || hit.src !== body) {
+      hit = { src: body, etag: '"' + ocWrCrypto.createHash("md5").update(body).digest("hex").slice(0, 16) + '"', gz: null, br: null };
+      vendorZip.set(key, hit);
     }
-    securityHeaders(response, { "Content-Type": type, "Cache-Control": "private, max-age=600", "Content-Length": String(body.length), "Content-Security-Policy": "default-src 'none'; sandbox", Vary: "Accept-Encoding", ...(extraHeaders || {}), ...(enc ? { "Content-Encoding": enc } : {}) });
+    const etag = (extraHeaders && extraHeaders.ETag) || hit.etag;
+    const baseHeaders = { "Content-Type": type, "Cache-Control": "private, max-age=86400", ETag: etag, "Content-Security-Policy": "default-src 'none'; sandbox", Vary: "Accept-Encoding", ...(extraHeaders || {}) };
+    if (String(request.headers["if-none-match"] || "").split(",").map((x) => x.trim().replace(/^W\//, "")).includes(etag)) {
+      securityHeaders(response, baseHeaders);
+      response.writeHead(304);
+      response.end();
+      return;
+    }
+    let out = body;
+    let enc = "";
+    if (/^(text|application\/javascript|application\/json|image\/svg)/.test(type) && body.length > 1024) {
+      enc = ocWrPickEnc(request.headers["accept-encoding"]);
+      if (enc === "br") { if (!hit.br) hit.br = ocWrZlib.brotliCompressSync(body, OC_WR_BR_OPTS); out = hit.br; }
+      else if (enc === "gzip") { if (!hit.gz) hit.gz = ocWrZlib.gzipSync(body, { level: 6 }); out = hit.gz; }
+    }
+    securityHeaders(response, { ...baseHeaders, "Content-Length": String(out.length), ...(enc ? { "Content-Encoding": enc } : {}) });
     response.writeHead(200);
-    response.end(method === "HEAD" ? void 0 : body);
+    response.end(method === "HEAD" ? void 0 : out);
   }
   const vendorFiles = new Map();
   function readVendor(abs, max) {
@@ -2643,9 +2706,9 @@ function ocCreateWebRemoteCore(deps) {
       return sendJson(response, 200, { ok: true }, { "Set-Cookie": `${OC_WR_COOKIE}=${sid}; Path=/web/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(OC_WR_ABSOLUTE_MS / 1e3)}${secure}` });
     }
     let session = sessionOf(request);
-    // webui-live-fix r3：本机直连免密码 —— 自动签发会话 cookie（和登录成功一样），远程 / 隧道访问不受影响
+    // webui-live-fix r3：本机直连免密码且固定拥有完整权限 —— 自动签发/升级为 local 会话 cookie，远程 / 隧道访问不受影响
     const direct = ocWrIsDirectLocal(request);
-    if (!session && direct && p !== "/web/api/logout") {
+    if (direct && (!session || !session.local) && p !== "/web/api/logout") {
       const sid = ocWrCrypto.randomBytes(32).toString("base64url");
       const t = now();
       sessions.set(sid, { created: t, last: t, pwVersion: deps.passwordVersion(), ip: "local", local: true, tunnel: deps.tunnel ? deps.tunnel() : "" });
@@ -2799,6 +2862,7 @@ function ocCreateWebRemoteCore(deps) {
     let enabled = false;
     try { enabled = deps.isEnabled() === true; } catch {}
     if (!enabled) return false;
+    response._ocAcceptEncoding = String(request.headers["accept-encoding"] || "");
     route(request, response, url2).catch((e) => {
       const status = e instanceof OcWrHttpError ? e.status : 500;
       if (status === 500) log(`error ${request.method} ${url2.pathname}: ${e instanceof Error ? e.stack || e.message : String(e)}`);
@@ -2813,7 +2877,7 @@ function ocCreateWebRemoteCore(deps) {
     invalidateSessions,
     invalidateTunnelSessions,
     tunnelSessionCount: (tunnel) => { let n = 0; for (const s of sessions.values()) if ((s.tunnel || "") === tunnel) n++; return n; },
-    liteOnly: (request) => { const s = sessionOf(request); return !!(s && s.acct && !ocWrHasPerm(deps, s, "full")); },
+    liteOnly: (request) => { if (ocWrIsDirectLocal(request)) return false; const s = sessionOf(request); return !!(s && s.acct && !ocWrHasPerm(deps, s, "full")); },
     sessionCount: () => sessions.size,
     terminalCount: () => terminals.size,
     close: invalidateSessions
@@ -3833,6 +3897,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
     pty,
     rgPath,
     appRoot: () => appRoot,
+    cacheDir: () => ocWrPath.join(ocWrDataDir, "web-cache"),
     extensionRoot: () => { try { return context.extensionPath || context.extensionUri?.fsPath || ""; } catch { return ""; } },
     fonts: () => {
       const ed = vscode.workspace.getConfiguration("editor"), wbc = vscode.workspace.getConfiguration("workbench"), ch = vscode.workspace.getConfiguration("chat");
@@ -3845,6 +3910,9 @@ function ocRegisterWebRemote(context, bridge, output2) {
   // web-ui-parity-20261125：电脑浏览器默认打开桌面同款网页端（web-shim，经本服务同源代理）；/web/ 留给手机和 ?lite=1。
   const fullWebEnabled = Object.assign(() => enabledFor(ocWrCur()), { forTunnel: (t) => enabledFor(t) }); // hark-web-r3-20261129
   const fullWeb = ocWrCreateFullWeb(vscode, output2, fullWebEnabled, () => ocWrCur());
+  // 网页端已开启时后台预热 web-shim，避免首次打开网页等待冷启动
+  const warmTimer = setTimeout(() => { try { if (enabledFor(ocWrMode())) fullWeb.warm(); } catch {} }, 1500);
+  warmTimer.unref?.();
   const handleRef = {
     handle: (request, response) => { const t = ocWrTunnelOf(request); if (!t) return false; response.ocTunnel = t; return ocWrAls.run(t, () => (!core.liteOnly(request) && fullWeb.redirectWeb(request, response)) || core.handle(request, response) || fullWeb.handle(request, response)); },
     upgrade: (request, socket, head) => { const t = ocWrTunnelOf(request); if (!t) return false; return ocWrAls.run(t, () => fullWeb.upgrade(request, socket, head)); }
@@ -3874,6 +3942,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
       const on = value === true, mode = ocWrMode();
       if (on) { try { accessFor(mode); } catch {} } // hark-web-r3-20261129: 账号文件随开启一起就位
       await context.globalState.update(keyEnabled(mode), on);
+      if (on) { try { fullWeb.warm(); } catch {} }
       if (!on) { core.invalidateTunnelSessions(mode); try { fullWeb.dropTunnel(mode); } catch {} } // hark-web-r3-20261129: 完整网页端已打开的连接也立即断开
       output2.appendLine(`[web-remote] ${mode}: ${on ? "enabled" : "disabled"}`);
       return state();
@@ -3962,6 +4031,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
   ];
   return {
     dispose() {
+      clearTimeout(warmTimer);
       if (globalThis.__ocWebRemote === handleRef) delete globalThis.__ocWebRemote;
       core.close();
       try { fullWeb.dispose(); } catch {}
@@ -4011,8 +4081,19 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   })();
   const cfgFile = ocShimDataRoot ? ocWrPath.join(ocShimDataRoot, "web-shim", "web-shim.json") : "";
   const available = () => !!shimJs && ocWrFs.existsSync(shimJs);
-  const readCfg = () => { try { return JSON.parse(ocWrStripJsonc(ocWrFs.readFileSync(cfgFile, "utf8"))) || {}; } catch { return {}; } };
+  let cfgCache = { sig: "", val: {} };
+  const readCfg = () => {
+    try {
+      const st = ocWrFs.statSync(cfgFile);
+      const sig = st.mtimeMs + ":" + st.size;
+      if (cfgCache.sig === sig) return cfgCache.val;
+      const val = JSON.parse(ocWrStripJsonc(ocWrFs.readFileSync(cfgFile, "utf8"))) || {};
+      cfgCache = { sig, val };
+      return val;
+    } catch { return {}; }
+  };
   const portOf = () => { const p = Number(readCfg().port); return p > 0 && p < 65536 ? p : 8750; };
+  const proxyAgent = new http.Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
   let ready = false, starting = null, child = null, lastFail = 0;
   const nodeCmd = (() => {
     let cached;
@@ -4052,8 +4133,8 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
         } catch (e) { log("start failed: " + (e && e.message || e)); lastFail = Date.now(); return false; }
       }
       // first start may download the VS Code server (~70 MB)
-      for (let i = 0; i < 360; i++) {
-        await new Promise((r) => setTimeout(r, 500));
+      for (let i = 0; i < 420; i++) {
+        await new Promise((r) => setTimeout(r, i < 30 ? 100 : 300));
         if (await probe(portOf())) { ready = true; return true; }
         if (child && child.exitCode !== null) break;
       }
@@ -4067,10 +4148,17 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   const enabled = () => { try { return isEnabled() === true && available(); } catch { return false; } };
   const pathOf = (request) => { try { return new URL(request.url ?? "/", "http://127.0.0.1").pathname; } catch { return null; } };
   const isPhone = (request) => /Mobi|Android|iPhone|iPad|iPod|HarmonyOS/i.test(String(request.headers["user-agent"] || ""));
+  const isDirectLocalReq = (request) => typeof ocWrIsDirectLocal === "function" && ocWrIsDirectLocal(request);
   function proxyHeaders(request) {
     const h = {};
-    for (const [k, v] of Object.entries(request.headers)) if (!/^x-oc-(proxy|client-ip|tunnel)$/i.test(k)) h[k] = v;
+    for (const [k, v] of Object.entries(request.headers)) if (!/^x-oc-(proxy|client-ip|tunnel|local)$/i.test(k)) h[k] = v;
     h["x-oc-proxy"] = String(readCfg().token || "");
+    if (isDirectLocalReq(request)) {
+      // 本机直连访问 Bridge 端口：标记为可信本机直连，免密码并拥有完整权限（不附带 x-forwarded-for / 远程隧道限制）
+      h["x-oc-local"] = "1";
+      h["x-oc-client-ip"] = "127.0.0.1";
+      return h;
+    }
     let curTunnel = "";
     try { curTunnel = typeof tunnelOf === "function" ? String(tunnelOf() || "") : ""; if (curTunnel) h["x-oc-tunnel"] = curTunnel; } catch {} // hark-web-per-tunnel-20261128
     h["x-oc-client-ip"] = ocWrClientIp(request, curTunnel);
@@ -4101,6 +4189,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   }
   function sweepOnce(now = Date.now()) {
     for (const [sock, e] of [...live]) {
+      if (e.local) continue;
       let disabled = false, gone = false;
       try { if (isEnabled.forTunnel && !isEnabled.forTunnel(e.tunnel)) disabled = true; } catch {}
       if (!disabled) {
@@ -4121,13 +4210,13 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   function track(sock, up, ws, meta) {
     if (!sock) return;
     let e = live.get(sock);
-    if (!e) { e = { tunnel: meta?.tunnel ?? tunnelNow(), host: meta?.host ?? hostNow, ups: new Set(), ws: !!ws, missSince: 0 }; live.set(sock, e); sock.once("close", () => { for (const u of e.ups) { try { u.destroy(); } catch {} } live.delete(sock); }); }
+    if (!e) { e = { tunnel: meta?.tunnel ?? tunnelNow(), host: meta?.host ?? hostNow, local: !!meta?.local, ups: new Set(), ws: !!ws, missSince: 0 }; live.set(sock, e); sock.once("close", () => { for (const u of e.ups) { try { u.destroy(); } catch {} } live.delete(sock); }); }
     if (ws) e.ws = true;
     if (up) { e.ups.add(up); up.once("close", () => e.ups.delete(up)); }
   }
   function dropTunnel(tunnel) {
     let n = 0;
-    for (const [sock, e] of [...live]) { if (e.tunnel !== tunnel) continue; closeLive(sock, e, true); n++; }
+    for (const [sock, e] of [...live]) { if (e.local || e.tunnel !== tunnel) continue; closeLive(sock, e, true); n++; }
     if (n) log(`${tunnel}: closed ${n} open full-web connection(s)`);
     return n;
   }
@@ -4143,11 +4232,12 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     return false;
   }
   function proxyHttp(request, response) {
-    const pr = http.request({ host: "127.0.0.1", port: portOf(), method: request.method, path: request.url, headers: proxyHeaders(request) }, (r) => {
+    const directLocal = isDirectLocalReq(request);
+    const pr = http.request({ host: "127.0.0.1", port: portOf(), agent: proxyAgent, method: request.method, path: request.url, headers: proxyHeaders(request) }, (r) => {
       response.writeHead(r.statusCode || 502, r.headers); r.pipe(response);
     });
     pr.on("error", (e) => { ready = false; if (!response.headersSent) { response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" }); } response.end("web-shim unavailable: " + e.message); });
-    const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(request.socket, pr, false, { host: reqHost, tunnel: tunnelNow() }); // the request itself, not its (possibly pooled) upstream socket
+    const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(request.socket, pr, false, { host: reqHost, tunnel: tunnelNow(), local: directLocal }); // the request itself, not its (possibly pooled) upstream socket
     request.pipe(pr);
   }
   return {
@@ -4199,13 +4289,15 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
       });
       up.setNoDelay(true); socket.setNoDelay?.(true);
       up.on("error", () => socket.destroy()); up.on("close", () => socket.destroy()); socket.on("close", () => up.destroy());
-      const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(socket, up, true, { host: reqHost, tunnel: tunnelNow() });
+      const reqHost = String(request.headers.host || ""); hostNow = reqHost; track(socket, up, true, { host: reqHost, tunnel: tunnelNow(), local: isDirectLocalReq(request) });
       return true;
     },
+    warm() { if (enabled() && !ready && !starting) void ensure(); },
     dropTunnel,
     __test: { track, sweepOnce, liveCount: () => live.size }, // hark-web-r4-20261129: unit tests only
     dispose() {
       // 只停自己启动的那一个（Start-OpenCode-Web.cmd 启动的不动）
+      try { proxyAgent.destroy(); } catch {}
       if (child && child.exitCode === null) {
         try { const n = nodeCmd(); cp.spawnSync(n.exe, [shimJs, "--stop"], { cwd: ocRoot, env: n.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env, stdio: "ignore", windowsHide: true, timeout: 15000 }); } catch {}
       }

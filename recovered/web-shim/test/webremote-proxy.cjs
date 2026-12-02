@@ -28,7 +28,8 @@ const text = fs.readFileSync(SRC, 'utf8');
 const pick = (name) => { const i = text.indexOf('function ' + name + '('); if (i < 0) { throw new Error(name + ' not found'); } let d = 0, j = text.indexOf('{', i); for (; j < text.length; j++) { if (text[j] === '{') { d++; } else if (text[j] === '}' && --d === 0) { break; } } return text.slice(i, j + 1); };
 // ocWrCreateFullWeb runs up to the module's export line; ocWrStripJsonc (regex-heavy) is replaced by JSON.parse
 const fw = text.slice(text.indexOf('function ocWrCreateFullWeb('), text.lastIndexOf('\nexport {'));
-const body = pick('ocWrClientIp') + '\nconst ocWrStripJsonc = (t) => t;\n' + fw + '\nreturn ocWrCreateFullWeb;';
+const body = 'const OC_WR_FORWARD_HEADERS = ["x-forwarded-for","x-forwarded-host","x-forwarded-proto","x-forwarded-port","x-forwarded-server","x-forwarded-ssl","x-real-ip","forwarded","via","cf-connecting-ip","cf-connecting-ipv6","cf-ray","cf-visitor","cf-ipcountry","cf-warp-tag-id","cdn-loop","true-client-ip","x-client-ip","x-cluster-client-ip","fastly-client-ip","ngrok-trace-id","x-ngrok-trace-id","tailscale-user-login","tailscale-user-name","tailscale-funnel-request","x-original-forwarded-for","x-envoy-external-address"];\n' +
+	pick('ocWrIsLoopbackAddress') + '\n' + pick('ocWrIsLoopbackHostname') + '\n' + pick('ocWrIsDirectLocal') + '\n' + pick('ocWrClientIp') + '\nconst ocWrStripJsonc = (t) => t;\n' + fw + '\nreturn ocWrCreateFullWeb;';
 const ocWrCreateFullWeb = new Function('require', 'ocWrPath', 'ocWrFs', body)(require, path, fs);
 const lines = [];
 const fullWeb = ocWrCreateFullWeb({ env: { appRoot: path.join(ROOT, 'resources', 'app') } }, { appendLine: (s) => { lines.push(s); console.log(s); } }, () => true);

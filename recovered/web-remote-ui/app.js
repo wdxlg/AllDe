@@ -6200,20 +6200,25 @@
       if (me.workspaceName) { $("explorer-root-name").textContent = me.workspaceName; document.title = me.workspaceName + " — OpenCode 网页端"; }
       S.temporary = me.temporary === true; S.platform = me.platform || "";
       $("main").classList.toggle("oc-wr-nofolder", S.temporary); S.local = me.local === true;
-      await Promise.race([loadVendorCss(), new Promise((r) => setTimeout(r, 6000))]);
+      // 并行启动样式、主题、工作区、工作台状态与对话列表加载，避免串行瀑布阻塞首屏
+      const vendorCssP = loadVendorCss();
+      const themeP = loadTheme().then(() => { renderTree(); renderTabs(); });
+      const rootsP = loadRoots().catch(permSkip);
+      const wbP = loadWorkbench(true);
+      await Promise.race([vendorCssP, new Promise((r) => setTimeout(r, 1500))]);
       showMain();
-      loadTheme().then(() => { renderTree(); renderTabs(); });
-      await loadRoots().catch(permSkip);
-      showView(permHas("files.read") || !permHas("ide.run") ? S.view : "run", true);
-      if (isPhone()) setMobile("explorer");
-      await Promise.resolve().then(() => refreshExplorer()).catch(permSkip);
-      restoreTabs();
-      await loadWorkbench(true);
-      refreshGit(); loadModels(); loadTerminals(); showPanel(DOCK.shown && DOCK.shown.parts.panel.length ? DOCK.shown.active.panel || DOCK.shown.parts.panel[0] : "terminal"); loadCtl(); pollDebug(true); promptLoop();
-      if (S.chatKey) openChat(S.chatKey); else renderChatEmpty();
-      renderTaskShelf();
       permLayout();
+      if (isPhone()) setMobile(permHas("files.read") ? "explorer" : permHas("chat.view") ? "chat" : "terminal");
+      renderTaskShelf();
+      if (S.chatKey) openChat(S.chatKey); else renderChatEmpty();
       if (chatVisible()) loadChats();
+      refreshGit(); loadModels(); loadTerminals(); loadCtl(); pollDebug(true); promptLoop();
+      showPanel(DOCK.shown && DOCK.shown.parts.panel.length ? DOCK.shown.active.panel || DOCK.shown.parts.panel[0] : "terminal");
+      await rootsP;
+      showView(permHas("files.read") || !permHas("ide.run") ? S.view : "run", true);
+      Promise.resolve().then(() => refreshExplorer()).catch(permSkip);
+      restoreTabs();
+      void themeP; void wbP;
     } catch (e) { if (e.status !== 401) { showLogin(); $("login-error").textContent = e.message; } }
   }
   $("login-form").addEventListener("submit", async (e) => {

@@ -27,7 +27,10 @@
 		if (u.startsWith(VF)) { return origin + '/__vscode-file/' + u.slice(VF.length); }
 		if (u.startsWith(VR)) { return location.protocol + '//' + u.slice(VR.length); }
 		const m = /^vscode-webview:\/\/([^/]+)\/(.*)$/.exec(u);
-		if (m) { return LOCAL ? `${location.protocol}//${m[1]}.localhost:${location.port}/__webview/${m[2]}` : `${wvOrigin()}/__webview/${m[1]}/${m[2]}`; }
+		if (m) {
+			if (shimCfg && shimCfg.sameOriginWebviews) { return `${location.origin}/__webview/${m[1]}/${m[2]}`; }
+			return LOCAL ? `${location.protocol}//${m[1]}.localhost:${location.port}/__webview/${m[2]}` : `${wvOrigin()}/__webview/${m[1]}/${m[2]}`;
+		}
 		return u;
 	};
 	// values may be TrustedScriptURL objects (AMD loader for xterm etc.), so compare their string form
@@ -87,15 +90,34 @@
 	};
 	window.Worker.prototype = NW.prototype;
 	// Catch-all for markup/attributes produced by other paths (innerHTML, markdown, ...)
+	const hasVsScheme = (s) => typeof s === 'string' && s.includes('vscode-');
 	const fixEl = (el) => {
-		for (const a of ['src', 'href']) { const v = el.getAttribute && el.getAttribute(a); if (v && (v.startsWith(VF) || v.startsWith(VR) || v.startsWith('vscode-webview://'))) { setAttr.call(el, a, rw(v)); } }
-		const st = el.getAttribute && el.getAttribute('style'); if (st && rwCss(st) !== st) { setAttr.call(el, 'style', rwCss(st)); }
-		if (el.tagName === 'STYLE' && el.textContent && rwCss(el.textContent) !== el.textContent) { el.textContent = el.textContent; }
+		if (!el || el.nodeType !== 1) { return; }
+		const src = el.getAttribute('src');
+		if (hasVsScheme(src) && (src.startsWith(VF) || src.startsWith(VR) || src.startsWith('vscode-webview://'))) { setAttr.call(el, 'src', rw(src)); }
+		const href = el.getAttribute('href');
+		if (hasVsScheme(href) && (href.startsWith(VF) || href.startsWith(VR) || href.startsWith('vscode-webview://'))) { setAttr.call(el, 'href', rw(href)); }
+		const st = el.getAttribute('style');
+		if (hasVsScheme(st)) { const r = rwCss(st); if (r !== st) { setAttr.call(el, 'style', r); } }
+		if (el.tagName === 'STYLE' && hasVsScheme(el.textContent)) { el.textContent = el.textContent; }
 	};
 	new MutationObserver((recs) => {
-		for (const r of recs) {
-			if (r.type === 'attributes') { fixEl(r.target); }
-			else { for (const n of r.addedNodes) { if (n.nodeType === 1) { fixEl(n); if (n.querySelectorAll) { n.querySelectorAll('[src],[href],[style],style').forEach(fixEl); } } else if (n.nodeType === 3 && n.parentNode && n.parentNode.tagName === 'STYLE') { fixEl(n.parentNode); } } }
+		for (let i = 0; i < recs.length; i++) {
+			const r = recs[i];
+			if (r.type === 'attributes') { fixEl(r.target); continue; }
+			const added = r.addedNodes;
+			for (let j = 0; j < added.length; j++) {
+				const n = added[j];
+				if (n.nodeType === 1) {
+					fixEl(n);
+					if (n.childElementCount > 0) {
+						const list = n.querySelectorAll('[src^="vscode-"],[href^="vscode-"],[style*="vscode-"],style');
+						for (let k = 0; k < list.length; k++) { fixEl(list[k]); }
+					}
+				} else if (n.nodeType === 3 && n.parentNode && n.parentNode.tagName === 'STYLE' && hasVsScheme(n.data)) {
+					fixEl(n.parentNode);
+				}
+			}
 		}
 	}).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'href', 'style'] });
 	const nf = window.fetch.bind(window);
@@ -109,7 +131,7 @@
 			const o = mo.get.call(this);
 			const m = /^https?:\/\/([a-z0-9]+)\.localhost(?::\d+)?$/.exec(o);
 			if (m) { return 'vscode-webview://' + m[1]; }
-			if (!LOCAL && o === wvOrigin() && this.source) {
+			if ((!LOCAL || (shimCfg && shimCfg.sameOriginWebviews)) && o === wvOrigin() && this.source) {
 				for (const f of document.querySelectorAll('iframe')) {
 					if (f.contentWindow === this.source) { const x = /\/__webview\/([a-z0-9]+)\//.exec(f.src); if (x) { return 'vscode-webview://' + x[1]; } }
 				}
@@ -486,16 +508,31 @@ function fakeExtHost(port) {
 		}
 	};
 
+	function hideSplash() {
+		const sp = document.getElementById('oc-boot-splash');
+		if (!sp) { return; }
+		sp.classList.add('done');
+		setTimeout(() => { try { sp.remove(); } catch { } }, 180);
+	}
 	async function boot() {
-		const res = await fetch('/__shim/config.json' + location.search, { cache: 'no-store' });
-		const cfg = JSON.parse((await res.text()).split('__AUTHORITY__').join(authority));
+		let cfgRaw = window.__OC_BOOT_CONFIG__;
+		if (cfgRaw !== undefined) {
+			try { delete window.__OC_BOOT_CONFIG__; } catch { window.__OC_BOOT_CONFIG__ = undefined; }
+		} else {
+			const res = await fetch('/__shim/config.json' + location.search, { cache: 'no-store' });
+			cfgRaw = await res.text();
+		}
+		const cfgText = typeof cfgRaw === 'string' ? cfgRaw : JSON.stringify(cfgRaw);
+		const cfg = JSON.parse(cfgText.split('__AUTHORITY__').join(authority));
+		const sh = cfg._shim || {};
+		const urls = sh.assetUrls || {};
+		const wbJsUrl = urls.workbenchJs || '/__app/out/vs/workbench/workbench.desktop.main.js';
 		if (cfg.nls && cfg.nls.messagesUrl) {
-			// served separately under an immutable URL (browser-cached); the configuration carries it like the desktop's
-			const r = await fetch(cfg.nls.messagesUrl);
+			// served separately under an immutable URL (browser-cached & preloaded in <head>); the configuration carries it like the desktop's
+			const r = await fetch(cfg.nls.messagesUrl, { credentials: 'same-origin' });
 			if (!r.ok) { throw new Error('UI messages: HTTP ' + r.status); }
 			cfg.nls = { messages: await r.json(), language: cfg.nls.language };
 		}
-		const sh = cfg._shim || {};
 		shimCfg = sh;
 		if (sh.webviewPort) { wvPort = sh.webviewPort; }
 		const env = {};
@@ -529,25 +566,29 @@ function fakeExtHost(port) {
 		installCustomize(sh.customize);
 
 		performance.mark('code/willLoadWorkbenchMain');
-		const wb = await import('/__app/out/vs/workbench/workbench.desktop.main.js');
+		const wb = await import(wbJsUrl);
 		performance.mark('code/didLoadWorkbenchMain');
 		window.__ocShim.tImported = performance.now() - T0;
 		wb.main(cfg);
 
 		// web-only overlay (customisation layer); never shipped to the desktop app
-		const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/__overlay/web.css';
-		document.head.appendChild(css);
-		const js = document.createElement('script'); js.src = '/__overlay/web.js'; document.body.appendChild(js);
+		let css = document.querySelector('link[data-oc-overlay-css]');
+		if (!css) {
+			css = document.createElement('link'); css.rel = 'stylesheet'; css.href = urls.overlayCss || '/__overlay/web.css';
+			document.head.appendChild(css);
+		}
+		const js = document.createElement('script'); js.src = urls.overlayJs || '/__overlay/web.js'; document.body.appendChild(js);
 		watchChanges(css, sh.sigs || {});
 
 		const t = setInterval(() => {
 			if (document.querySelector('.monaco-workbench .part.editor') && document.querySelector('.monaco-workbench .part.statusbar')) {
 				clearInterval(t);
+				hideSplash();
 				window.__ocShim.tFirstRender = performance.now() - T0;
 				report();
 			}
 		}, 20);
-		setTimeout(report, 15000);
+		setTimeout(() => { hideSplash(); report(); }, 15000);
 	}
 	// web-only customisation (overlay/customize.json, flattened by the server): window.__ocWebHide answers the hooks
 	// server.cjs puts into the served bundle (menus + command palette, status bar, views, Settings editor, OpenCode
