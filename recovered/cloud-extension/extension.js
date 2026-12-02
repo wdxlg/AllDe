@@ -127,7 +127,7 @@ function activate(context) {
 		const info = currentRemoteInfo();
 		if (!info.isCloud) {
 			statusItem.text = '$(cloud) 本地运行';
-			statusItem.tooltip = 'OpenCode 当前运行在本机；点击打开云服务器控制台（支持一键部署与切换云端）';
+			statusItem.tooltip = 'OpenCode 当前运行在本机；点击打开云服务器控制台（SSH 服务器 / GitHub Codespaces & Actions / 本机试跑）';
 			statusItem.backgroundColor = undefined;
 			return;
 		}
