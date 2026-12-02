@@ -1016,7 +1016,10 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
     }
   }
 
-  async function requestUserQuestions({ teamId, channel, member, rawInput, permMode, cts }) {
+  async function requestUserQuestions({ teamId, channel, member, rawInput, permMode, cts, signal }) {
+    if (cts?.token?.isCancellationRequested || signal?.aborted) {
+      return { isError: true, content: [{ type: 'text', text: '提问已取消。' }], structuredContent: { status: 'cancelled' } };
+    }
     const rawQuestions = Array.isArray(rawInput?.questions) && rawInput.questions.length
       ? rawInput.questions.slice(0, 4)
       : [{
@@ -1083,6 +1086,13 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
     const cancelSub = cts?.token?.onCancellationRequested?.(() => {
       respond(id, { cancelled: true });
     });
+    const onSignalAbort = () => {
+      respond(id, { cancelled: true });
+    };
+    signal?.addEventListener?.('abort', onSignalAbort, { once: true });
+    if (cts?.token?.isCancellationRequested || signal?.aborted) {
+      respond(id, { cancelled: true });
+    }
     onUpdate?.();
 
     if (typeof osNotify === 'function') {
@@ -1097,8 +1107,8 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
 
     try {
       const reply = await userPromise;
-      if (cts?.token?.isCancellationRequested || reply?.cancelled) {
-        return { isError: true, content: [{ type: 'text', text: '提问已取消。' }] };
+      if (cts?.token?.isCancellationRequested || signal?.aborted || reply?.cancelled) {
+        return { isError: true, content: [{ type: 'text', text: '提问已取消。' }], structuredContent: { status: 'cancelled' } };
       }
       if (reply?.skipped) {
         return {
@@ -1135,6 +1145,7 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
       };
     } finally {
       cancelSub?.dispose?.();
+      signal?.removeEventListener?.('abort', onSignalAbort);
       pending.delete(id);
     }
   }
@@ -1949,17 +1960,21 @@ export async function runCollabMemberTurn({
           let dutyLastThink = '', dutyAllThink = '', dutyLastProg = '', dutyLastPollPrefix = '', dutyHostSeq = 0;
           const dutySeenThink = new Set();
           const dutyLiveEntry = isDutyUseRef && dutyKey ? {
+            routeId: crypto.randomUUID(),
+            isCancelled: () => cts.token.isCancellationRequested,
+            onCancel: (notify) => cts.token.onCancellationRequested(notify),
             agentName: dutyNameRaw,
             usageLabel: '协作 · ' + (member?.name || '成员'),
             chatTaskOwnerId: owner,
+            chatSessionKey: `collab:${teamId}:${channel}:${member?.id || ''}`,
             isSteerRequested: () => Boolean(yieldState?.yieldRequested),
-            getChatTaskId: () => '',
+            getChatTaskId: () => chatTask?.id || '',
             getLastDutyThinking: () => dutyLastThink,
             getAllDutyThinking: () => dutyAllThink,
             hasSeenDutyThinking: (s) => dutySeenThink.has(String(s || '').trim()),
             getStreamedMidText: () => collabDutyMidText,
             flushStream: () => {},
-            askUser: (askInput) => interactionBroker.requestUserQuestions({ teamId, channel, member, rawInput: askInput, permMode, cts }),
+            askUser: (askInput, turnSignal) => interactionBroker.requestUserQuestions({ teamId, channel, member, rawInput: askInput, permMode, cts, signal: turnSignal }),
             onThinking: (thText) => {
               const t = String(thText || '').trim();
               if (!t || cts.token.isCancellationRequested || t === dutyLastThink || dutySeenThink.has(t)) return;
@@ -2107,9 +2122,20 @@ export async function runCollabMemberTurn({
             }
           } : null;
           if (dutyLiveMap && dutyLiveEntry) dutyLiveMap.set(dutyKey, dutyLiveEntry);
+          let dutyTurnUse = null;
+          if (dutyLiveEntry) {
+            try {
+              dutyTurnUse = globalThis.__ocDuty?.beginUse?.(dutyNameRaw, {
+                kind: 'collab',
+                label: dutyLiveEntry.usageLabel,
+                sessionResource: dutyLiveEntry.chatSessionKey
+              });
+            } catch {}
+          }
           try {
           result = await engine.run({
             model: { vendor: useRef.vendor, id: useRef.id, name: useRef.name || useRef.id },
+            ...(dutyLiveEntry ? { dutyLiveEntry } : {}),
             prompt: fullPrompt,
             images,
             history: conversationHistory,
@@ -2233,6 +2259,7 @@ export async function runCollabMemberTurn({
             }
           });
           } finally {
+            try { dutyTurnUse?.dispose?.(); } catch {}
             if (dutyLiveMap && dutyLiveEntry && dutyLiveMap.get(dutyKey) === dutyLiveEntry) dutyLiveMap.delete(dutyKey);
           }
         }, {

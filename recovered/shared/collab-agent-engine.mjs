@@ -3,6 +3,8 @@
 // 不共用的是配置层：人设与规则来自成员/协作对话自己的设定和岗位规则（persona / memberPersona / systemRules），
 // 不读 Chat 规则中心的人设；工具一律交回协作执行器，租约、写入范围、对话权限确认、回执都照旧。
 
+import crypto from 'node:crypto';
+
 function clip(text, max) {
   const value = String(text ?? '');
   return value.length <= max ? value : value.slice(0, max) + `…[${value.length - max} chars omitted]`;
@@ -151,8 +153,41 @@ export function createCollabAgentEngine(deps) {
       const effectiveCompaction = isDutyModel
         ? { auto: false }
         : (options.contextCompaction && typeof options.contextCompaction === 'object' ? options.contextCompaction : runtimeModel.contextCompaction);
-      const result = await deps.runtime.runAgent({
+      const isDutyLoopback = isDutyModel && runtimeModel.providerKey === 'oc-duty' && /^http:\/\/127\.0\.0\.1:\d+\/v1\/?$/.test(String(runtimeModel.baseUrl || ''));
+      let dutyTurnEntry = null;
+      if (isDutyLoopback) {
+        const provided = options.dutyLiveEntry && typeof options.dutyLiveEntry === 'object' ? options.dutyLiveEntry : null;
+        const routeId = String(provided?.routeId || '').trim() || crypto.randomUUID();
+        const agentName = String(runtimeModel.model || provided?.agentName || '').trim();
+        dutyTurnEntry = provided ? {
+          ...provided,
+          routeId,
+          agentName,
+          chatSessionKey: String(provided.chatSessionKey || options.chatSessionKey || options.chatTaskOwnerId || ''),
+          isCancelled: typeof provided.isCancelled === 'function' ? provided.isCancelled : () => Boolean(options.cancellationToken?.isCancellationRequested),
+          onCancel: typeof provided.onCancel === 'function' ? provided.onCancel : (notify) => options.cancellationToken?.onCancellationRequested?.(notify)
+        } : {
+          routeId,
+          agentName,
+          usageLabel: String(options.usageLabel || '协作任务'),
+          chatTaskOwnerId: String(options.chatTaskOwnerId || ''),
+          chatSessionKey: String(options.chatSessionKey || options.chatTaskOwnerId || ''),
+          isCancelled: () => Boolean(options.cancellationToken?.isCancellationRequested),
+          onCancel: (notify) => options.cancellationToken?.onCancellationRequested?.(notify),
+          isSteerRequested: () => Boolean(options.isYieldRequested?.())
+        };
+        (globalThis.__ocDutyChatTurns ??= new Map()).set(routeId, dutyTurnEntry);
+      }
+      let result;
+      try {
+      result = await deps.runtime.runAgent({
         ...runtimeModel,
+        ...(dutyTurnEntry ? {
+          extraBody: {
+            ...(runtimeModel.extraBody && typeof runtimeModel.extraBody === 'object' ? runtimeModel.extraBody : {}),
+            oc_duty_turn: dutyTurnEntry.routeId
+          }
+        } : {}),
         dutyModel: isDutyModel,
         prompt: options.prompt,
         ...(Array.isArray(options.images) && options.images.length ? { images: options.images } : {}),
@@ -184,6 +219,11 @@ export function createCollabAgentEngine(deps) {
         ...(options.chatTaskOwnerId ? { chatTaskOwnerId: options.chatTaskOwnerId } : {}),
         ...(hookEvents.length ? { onHook: (event, payload) => deps.runHook?.(hooks, event, payload, root) } : {})
       });
+      } finally {
+        if (dutyTurnEntry) {
+          try { globalThis.__ocDutyChatTurns?.delete(dutyTurnEntry.routeId); } catch {}
+        }
+      }
       return { ...(result && typeof result === 'object' ? result : {}), modelLabel: label };
     }
   };

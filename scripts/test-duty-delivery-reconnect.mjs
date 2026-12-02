@@ -7,7 +7,8 @@ import vm from 'node:vm';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
-import {CanvasConsole} from '../recovered/shared/canvas-console.mjs';
+import {CanvasConsole, buildDutyRunnerScript} from '../recovered/shared/canvas-console.mjs';
+import {createCollabAgentEngine} from '../recovered/shared/collab-agent-engine.mjs';
 const req = createRequire(import.meta.url);
 const providerSrc = fs.readFileSync(new URL('../recovered/esm/000-extension.js/module-0171.mjs', import.meta.url), 'utf8');
 const registered = 'fixture-seat';
@@ -171,4 +172,42 @@ test('a large automatic context block cannot hide what the user wrote after it',
   const {box}=provider(fixture());const history=[{role:'user',content:'first'}];box.ocDutyPrompt(registered,history,[],'A').commit();
   const user={role:'user',content:'<runtime_context>'+('very long injected line\n'.repeat(9000))+'</runtime_context>user wrote THIS after the context'};
   for(const full of [false,true]){const p=box.ocDutyPrompt(registered,[...history,{role:'assistant',content:'ok'},user],[],'A',full);assert.match(p.text,/user wrote THIS/);assert.ok(p.text.length<=395000);}
+});
+test('edit-lock release stays allowed after Stop even with stale dutyTaskId; runner script clears stopped active_task_id',async()=>{
+  const f=fixture();await f.register();const ui=live('c');const p=f.ask('edit lock turn',ui);p.catch(()=>{});
+  const claim=await f.rpc('wait');const staleId=task(claim);ui.stop();await assert.rejects(p);
+  // Poll clears activeTaskId on the server when no next task is queued
+  const idle=await f.rpc('wait',{timeout_ms:1000});assert.equal(task(idle),undefined);
+  const staleActor={...f.ctx().actor,dutyTaskId:staleId};
+  assert.equal(f.cc.checkDutyPreCall(f.ctx().owner,staleActor,'read_files',{}).abortError.structuredContent.error_code,'DUTY_TASK_STOPPED');
+  assert.equal(f.cc.checkDutyPreCall(f.ctx().owner,staleActor,'run_command',{command:'node scripts/edit-lock.cjs release --owner test'}),null);
+  const py=buildDutyRunnerScript(registered,'dseat_test',60);
+  assert.match(py,/DUTY_CANCELLED.*DUTY_EXPIRED/);
+  assert.match(py,/error_code.*DUTY_TASK_STOPPED/);
+  assert.match(py,/not sc\.get\('interrupted'\) and not sc\.get\('superseded'\)/);
+});
+test('collab agent engine registers and cleans up oc_duty_turn routing for duty loopback models',async()=>{
+  const seen=[];
+  const engine=createCollabAgentEngine({
+    runtime:{
+      async runAgent(params){
+        const route=params.extraBody?.oc_duty_turn;
+        const entry=route?globalThis.__ocDutyChatTurns?.get(route):null;
+        seen.push({route,entry,extraBody:params.extraBody,dutyModel:params.dutyModel});
+        return {status:'completed',answer:'ok'};
+      }
+    },
+    resolveModel:async()=>({label:'duty',providerKey:'oc-duty',baseUrl:'http://127.0.0.1:41234/v1',model:registered,dutyModel:true,extraBody:{keep:1}})
+  });
+  const customLive={routeId:'collab-route-1',agentName:registered,chatSessionKey:'collab:t1:general:m1',isCancelled:()=>false,onCancel:()=>({dispose(){}})};
+  await engine.run({model:{vendor:'opencode',id:'oc-duty:'+registered},dutyLiveEntry:customLive,prompt:'hi',workspaceRoot:process.cwd(),tools:[],executeTool:async()=>({})});
+  assert.equal(seen[0].route,'collab-route-1');
+  assert.equal(seen[0].entry.chatSessionKey,'collab:t1:general:m1');
+  assert.equal(seen[0].extraBody.keep,1);
+  assert.equal(globalThis.__ocDutyChatTurns?.has('collab-route-1'),false);
+  // Worker run without custom dutyLiveEntry still gets an auto-created oc_duty_turn entry and cleans it up
+  await engine.run({model:{vendor:'opencode',id:'oc-duty:'+registered},chatTaskOwnerId:'worker:1',prompt:'work',workspaceRoot:process.cwd(),tools:[],executeTool:async()=>({})});
+  assert.ok(seen[1].route);
+  assert.equal(seen[1].entry.agentName,registered);
+  assert.equal(globalThis.__ocDutyChatTurns?.has(seen[1].route),false);
 });
