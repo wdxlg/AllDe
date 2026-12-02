@@ -40,6 +40,12 @@ var OC_WEB_REMOTE_CSS = `
 .opencode-bridge .ocwr-link:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); text-decoration: underline; }
 .opencode-bridge .ocwr-flash-target { animation: ocwr-flash 1.6s ease-out 1; border-radius: 6px; }
 @keyframes ocwr-flash { 0% { box-shadow: 0 0 0 2px var(--vscode-focusBorder); } 100% { box-shadow: 0 0 0 2px transparent; } }
+.opencode-bridge .ocwr-perms { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--vscode-widget-border, rgba(128,128,128,.22)); }
+.opencode-bridge .ocwr-perms[hidden] { display: none !important; }
+.opencode-bridge .ocwr-perm-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.opencode-bridge .ocwr-perm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.opencode-bridge .ocwr-perm-title { font-size: 12px; font-weight: 500; color: var(--vscode-foreground); }
+.opencode-bridge .ocwr-perm-desc { font-size: 11px; color: var(--vscode-descriptionForeground); line-height: 1.4; }
 `;
 function ocWebRemoteEnsureStyle(doc) {
   if (!doc || doc.getElementById(OC_WEB_REMOTE_STYLE_ID)) return;
@@ -57,6 +63,8 @@ var OpenCodeWebRemoteSection = class {
     this.showPassword = false;
     this.confirmRegenerate = false;
     this.pendingEnabled = void 0;
+    this.pendingDesktopView = void 0;
+    this.pendingDesktopControl = void 0;
     this.pointerDown = false;
     this.locked = true;
     const doc = parent.ownerDocument;
@@ -141,6 +149,37 @@ var OpenCodeWebRemoteSection = class {
       if (!this.confirmRegenerate) return this.armRegenerate();
       this.disarmRegenerate();
       await this.run("opencode.webRemote.regeneratePassword");
+    });
+    // hark-web-desktop: 网页端电脑画面权限（是否允许查看电脑、是否允许控制电脑）
+    this.permsBox = mk("div", "ocwr-perms", void 0, body);
+    const permRow = (title, desc, onToggle) => {
+      const row = mk("div", "ocwr-perm-row", void 0, this.permsBox);
+      const txt = mk("div", "ocwr-perm-text", void 0, row);
+      mk("div", "ocwr-perm-title", title, txt);
+      mk("div", "ocwr-perm-desc", desc, txt);
+      const sw = mk("button", "opencode-bridge-switch", void 0, row);
+      sw.type = "button";
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", "true");
+      sw.setAttribute("aria-label", title);
+      mk("span", "opencode-bridge-switch-track", void 0, sw);
+      sw.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (sw.disabled || !this.state) return;
+        onToggle(sw.getAttribute("aria-checked") !== "true");
+      });
+      return sw;
+    };
+    this.viewDesktopSwitch = permRow("查看电脑", "允许网页端显示「电脑画面」按钮并实时查看屏幕", (next) => {
+      this.pendingDesktopView = next;
+      this.render();
+      void this.run("opencode.webRemote.setDesktopPermissions", { allowView: next }).finally(() => { this.pendingDesktopView = void 0; this.render(); });
+    });
+    this.controlDesktopSwitch = permRow("控制电脑", "允许网页端直接操控电脑，或叫 AI 操控电脑", (next) => {
+      this.pendingDesktopControl = next;
+      this.render();
+      void this.run("opencode.webRemote.setDesktopPermissions", { allowControl: next }).finally(() => { this.pendingDesktopControl = void 0; this.render(); });
     });
     // 只在用不了时显示一行：Bridge 未启动 / 需要先开启隧道（带跳转）/ 共享聊天记录关闭 / 操作失败
     this.hintRow = mk("div", "ocwr-hint ocwr-warn", void 0, body);
@@ -276,8 +315,17 @@ var OpenCodeWebRemoteSection = class {
     set(this.summaryDetail, "text", detail);
     set(this.summaryDetail, "title", detail);
     set(this.summaryDetail, "hidden", !detail);
-    // 展开内容：公网地址 / 本机地址 / 访问密码
+    // 展开内容：公网地址 / 本机地址 / 访问密码 / 电脑权限
     set(this.rows, "hidden", !enabled);
+    set(this.permsBox, "hidden", !enabled);
+    const allowView = this.pendingDesktopView ?? (s?.allowDesktopView !== false);
+    const allowControl = this.pendingDesktopControl ?? (s?.allowDesktopControl !== false);
+    set(this.viewDesktopSwitch, "aria-checked", String(allowView));
+    set(this.viewDesktopSwitch, "disabled", !s || !enabled || this.pendingDesktopView !== void 0);
+    set(this.viewDesktopSwitch, "title", allowView ? "关闭网页端查看电脑画面权限" : "开启网页端查看电脑画面权限");
+    set(this.controlDesktopSwitch, "aria-checked", String(allowControl));
+    set(this.controlDesktopSwitch, "disabled", !s || !enabled || this.pendingDesktopControl !== void 0);
+    set(this.controlDesktopSwitch, "title", allowControl ? "关闭网页端控制电脑权限" : "开启网页端控制电脑权限");
     const value = (el, text, empty, full, extra = "") => {
       set(el, "text", text || empty);
       set(el, "class", text ? `ocwr-value${extra}` : "ocwr-value ocwr-empty");

@@ -52,6 +52,8 @@ namespace OpenCode.WinCtl
                 case "desktop_app": return Acting(delegate { return App(a); });
                 case "desktop_clipboard": return Clipboard(a);
                 case "desktop_wait": return Wait(a);
+                case "desktop_capture": return Remote.Capture(a);
+                case "remote_input": return Remote.HandleInput(a);
             }
             throw new ToolError("UNKNOWN_COMMAND", "未知命令：" + cmd);
         }

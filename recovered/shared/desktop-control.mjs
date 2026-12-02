@@ -321,3 +321,23 @@ export async function setDesktopControlEnabled(enabled) {
 export function desktopControlEnabled() {
   return controlEnabled;
 }
+
+/** 网页端内部远程查看/操控接口（desktop_capture / remote_input / desktop_status / desktop_windows），不暴露给 AI 工具表。 */
+export async function invokeDesktopRemote(cmd, args = {}, context = {}) {
+  if (process.platform !== 'win32') return errorResult('UNSUPPORTED_PLATFORM', '远程电脑画面仅支持 Windows 10/11。');
+  const allowed = new Set(['desktop_capture', 'remote_input', 'desktop_status', 'desktop_windows', 'desktop_app']);
+  if (!allowed.has(cmd)) return errorResult('UNKNOWN_COMMAND', '不支持的远程桌面命令：' + cmd);
+  const timeoutMs = cmd === 'desktop_capture' ? 15000 : cmd === 'remote_input' ? 15000 : 20000;
+  let reply;
+  try {
+    const helper = getClient();
+    reply = await helper.call(cmd, args && typeof args === 'object' ? args : {}, timeoutMs, context.signal);
+  } catch (error) {
+    return errorResult(error?.code || 'WINCTL_FAILED', error?.message || String(error));
+  }
+  if (reply.ok) {
+    return { text: String(reply.text ?? ''), structuredContent: { status: 'ok', ...(reply.data ? { data: reply.data } : {}) }, data: reply.data };
+  }
+  const code = reply.code || 'FAILED';
+  return { text: String(reply.text || code), structuredContent: { status: 'error', error_code: code, message: String(reply.text || '') }, isError: true };
+}

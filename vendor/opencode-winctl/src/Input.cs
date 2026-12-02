@@ -10,7 +10,7 @@ namespace OpenCode.WinCtl
     {
         static readonly int Size = Marshal.SizeOf(typeof(N.INPUT));
 
-        static void Send(params N.INPUT[] items)
+        internal static void Send(params N.INPUT[] items)
         {
             if (items.Length == 0) return;
             uint n = N.SendInput((uint)items.Length, items, Size);
@@ -18,7 +18,7 @@ namespace OpenCode.WinCtl
                 throw new ToolError("INPUT_BLOCKED", "系统拒绝了模拟输入（错误 " + Marshal.GetLastWin32Error() + "）：可能是前台为管理员窗口或安全桌面（UAC/锁屏）。");
         }
 
-        static N.INPUT Mouse(uint flags, int dx, int dy, uint data)
+        internal static N.INPUT Mouse(uint flags, int dx, int dy, uint data)
         {
             var i = new N.INPUT();
             i.type = N.INPUT_MOUSE;
@@ -26,7 +26,7 @@ namespace OpenCode.WinCtl
             return i;
         }
 
-        static N.INPUT Key(ushort vk, bool up)
+        internal static N.INPUT Key(ushort vk, bool up)
         {
             var i = new N.INPUT();
             i.type = N.INPUT_KEYBOARD;
@@ -38,7 +38,7 @@ namespace OpenCode.WinCtl
             return i;
         }
 
-        static N.INPUT Unicode(char c, bool up)
+        internal static N.INPUT Unicode(char c, bool up)
         {
             var i = new N.INPUT();
             i.type = N.INPUT_KEYBOARD;
@@ -72,7 +72,7 @@ namespace OpenCode.WinCtl
             if (N.GetCursorPos(out p) && (p.X != x || p.Y != y)) { Guard.ExpectSelfMove(x, y); N.SetCursorPos(x, y); }
         }
 
-        static uint[] ButtonFlags(string button)
+        internal static uint[] ButtonFlags(string button)
         {
             switch ((button ?? "left").ToLowerInvariant())
             {

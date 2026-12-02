@@ -16,6 +16,7 @@
 // webui-parity-20261123：网页端直接用应用自带的 workbench.desktop.main.css、codicon 字体和 OpenCode 注入样式（只读、要登录），
 //  页面按 VS Code / OpenCode 真实的 DOM 结构和类名搭，颜色变量按应用自己的颜色注册表 + 当前主题算出（/web/api/theme 的 vars）。
 import { OC_WEB_REMOTE_UI } from "./web-remote-ui.mjs";
+import { invokeDesktopRemote, desktopControlEnabled, setDesktopControlEnabled } from "./desktop-control.mjs";
 
 var ocWrCrypto = require("node:crypto");
 var ocWrFs = require("node:fs");
@@ -76,7 +77,9 @@ var OC_WR_PERMS = [
   ["ide.settings", "修改设置和快捷键"],
   ["bridge", "Bridge / MCP（含 MCP 地址）"],
   ["voice", "语音输入"],
-  ["webviews", "扩展页面"]
+  ["webviews", "扩展页面"],
+  ["desktop.view", "查看电脑画面（实时显示电脑屏幕）"],
+  ["desktop.control", "控制电脑（直接操控键鼠或叫 AI 操控）"]
 ];
 var OC_WR_PERM_LABEL = Object.fromEntries(OC_WR_PERMS.map(([k, l]) => [k, l.replace(/（.*$/, "")]));
 function ocWrAccess(file) {
@@ -101,8 +104,17 @@ function ocWrAccess(file) {
   return api;
 }
 // 会话属于主密码（acct 为空）= 全部权限；属于账号 = 账号当前勾选的权限（full 包含一切）
+// hark-web-desktop: 电脑画面查看 / 控制受全局（按隧道）开关与账号权限双重约束，任一关闭即拒绝。
 function ocWrHasPerm(deps, s, perm) {
-  if (!perm || !s || !s.acct) return true;
+  if (!perm) return true;
+  if (perm === "desktop.view" || perm === "desktop.control") {
+    const dp = typeof deps.desktopPerms === "function" ? deps.desktopPerms() : null;
+    if (dp) {
+      if (perm === "desktop.view" && dp.allowView !== true) return false;
+      if (perm === "desktop.control" && dp.allowControl !== true) return false;
+    }
+  }
+  if (!s || !s.acct) return true;
   const a = deps.access && deps.access.get(s.acct);
   if (!a || !Array.isArray(a.perms)) return false;
   return a.perms.includes("full") || a.perms.includes(perm);
@@ -114,6 +126,10 @@ function ocWrNeedPerm(p, method) {
   if (!p.startsWith("/web/api/")) return "";
   const a = p.slice("/web/api/".length);
   if (a === "me" || a === "logout" || a === "theme" || a === "theme/asset" || a === "workbench" || a === "desk/dock") return "";
+  if (a === "desktop" || a.startsWith("desktop/")) {
+    if (a === "desktop/input" || a === "desktop/ai") return "desktop.control";
+    return r ? "desktop.view" : "desktop.control";
+  }
   if (a === "output") return "ide.run";
   if (a === "desk/command") return "ide.commands";
   if (a === "bridge" || a.startsWith("bridge/")) return "bridge";
@@ -2473,6 +2489,98 @@ function ocCreateWebRemoteCore(deps) {
     throw new OcWrHttpError(404, "未知接口。");
   }
 
+  // ---- hark-web-desktop：电脑画面查看与远程操控（直接操控 / 叫 AI 操控） ----
+  async function apiDesktop(request, response, url2, method, session) {
+    const sub = url2.pathname.slice("/web/api/desktop".length).replace(/^\/+/, "");
+    const desk = deps.desktop;
+    const canView = ocWrHasPerm(deps, session, "desktop.view");
+    const canControl = ocWrHasPerm(deps, session, "desktop.control");
+    if ((sub === "" || sub === "status") && method === "GET") {
+      if (!desk || !desk.status) return sendJson(response, 200, { ok: true, supported: false, canView, canControl, error: "当前环境不支持电脑画面。" });
+      const st = await desk.status();
+      return sendJson(response, 200, { ok: true, supported: st?.supported !== false, canView, canControl, ...(st || {}) });
+    }
+    if (sub === "screen" && method === "GET") {
+      if (!desk || !desk.capture) throw new OcWrHttpError(503, "电脑画面采集不可用。");
+      const monitor = String(url2.searchParams.get("monitor") || "primary").slice(0, 64);
+      const maxWidth = Math.max(320, Math.min(3840, Number(url2.searchParams.get("maxWidth") || url2.searchParams.get("max_width") || 1280) || 1280));
+      const quality = Math.max(25, Math.min(95, Number(url2.searchParams.get("quality") || 72) || 72));
+      const cursor = url2.searchParams.get("cursor") !== "0";
+      const frame = await desk.capture({ monitor, maxWidth, quality, cursor });
+      if (!frame || !frame.buffer) throw new OcWrHttpError(503, frame?.error || "获取电脑画面失败。");
+      const meta = {
+        monitor: frame.monitor || monitor,
+        x: Number(frame.x) || 0,
+        y: Number(frame.y) || 0,
+        width: Number(frame.width) || 0,
+        height: Number(frame.height) || 0,
+        imgW: Number(frame.imgW) || 0,
+        imgH: Number(frame.imgH) || 0,
+        cursorX: Number(frame.cursorX) || 0,
+        cursorY: Number(frame.cursorY) || 0,
+        foreground: String(frame.foreground || "").slice(0, 160),
+        monitors: Array.isArray(frame.monitors) ? frame.monitors : [],
+        canControl
+      };
+      securityHeaders(response, {
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(frame.buffer.length),
+        "Cache-Control": "no-store",
+        "X-OC-Screen-Meta": encodeURIComponent(JSON.stringify(meta))
+      });
+      response.writeHead(200);
+      response.end(frame.buffer);
+      return;
+    }
+    if (sub === "windows" && method === "GET") {
+      if (!desk || !desk.windows) return sendJson(response, 200, { ok: true, windows: [] });
+      const list = await desk.windows();
+      return sendJson(response, 200, { ok: true, windows: Array.isArray(list) ? list : [] });
+    }
+    if (sub === "input" && method === "POST") {
+      checkCsrf(request);
+      if (!desk || !desk.input) throw new OcWrHttpError(503, "电脑远程操控不可用。");
+      const body = await readBody(request, 65536);
+      const act = String(body.action || "").trim().toLowerCase();
+      const allowed = new Set(["move", "click", "down", "up", "drag", "scroll", "type", "shortcut", "key", "switch_window"]);
+      if (!allowed.has(act)) throw new OcWrHttpError(400, "不支持的操控动作：" + act);
+      const res = await desk.input({ ...body, action: act });
+      if (res && res.ok === false) throw new OcWrHttpError(500, res.error || "操控电脑失败。");
+      return sendJson(response, 200, { ok: true });
+    }
+    if (sub === "ai" && method === "POST") {
+      checkCsrf(request);
+      if (!deps.chat) throw new OcWrHttpError(503, "AI 对话接口不可用。");
+      const body = await readBody(request, 65536);
+      const prompt = String(body.prompt || "").trim();
+      if (!prompt) throw new OcWrHttpError(400, "请输入要让 AI 操控电脑执行的任务。");
+      if (desk && typeof desk.ensureAiEnabled === "function") {
+        try { await desk.ensureAiEnabled(); } catch {}
+      }
+      const fg = String(body.foreground || "").trim();
+      const mon = String(body.monitor || "").trim();
+      const ctxLines = [];
+      if (fg) ctxLines.push(`当前电脑前台窗口：${fg}`);
+      if (mon) ctxLines.push(`当前查看显示器：${mon}`);
+      const fullPrompt = `[来自网页端「电脑画面」的操控指令]\n请直接使用内置桌面控制工具（see_now / desktop_windows / desktop_inspect / desktop_uia / desktop_click / desktop_type / desktop_shortcut 等）帮助用户在电脑上完成以下操作；先查看当前屏幕/窗口状态再执行，并在完成后简洁汇报结果。${ctxLines.length ? "\n" + ctxLines.join("；") : ""}\n\n用户需求：${prompt}`;
+      const model = typeof body.model === "string" && body.model.trim() ? body.model.trim() : null;
+      const key = typeof body.key === "string" && /^[a-f0-9]{64}$/.test(body.key) ? body.key : "";
+      const sessionResource = typeof body.sessionResource === "string" ? body.sessionResource : "";
+      const useNew = body.newChat === true || !key;
+      let sent;
+      if (useNew && deps.chat.create) {
+        sent = await deps.chat.create(fullPrompt, model);
+      } else if (deps.chat.send) {
+        sent = await deps.chat.send(key, fullPrompt, model, sessionResource);
+      } else {
+        throw new OcWrHttpError(503, "当前版本不支持发送 AI 操控指令。");
+      }
+      log(`desktop ai control: ${prompt.slice(0, 80)}`);
+      return sendJson(response, 200, { ok: true, key: String(sent?.key || key || ""), sessionResource: String(sent?.sessionResource || sessionResource || ""), created: useNew });
+    }
+    throw new OcWrHttpError(404, "未知接口。");
+  }
+
   async function route(request, response, url2) {
     const method = request.method || "GET";
     const p = url2.pathname;
@@ -2614,8 +2722,9 @@ function ocCreateWebRemoteCore(deps) {
       const roots = await rootsList();
       let temporary = false;
       try { temporary = deps.temporary?.() === true; } catch {}
-      return sendJson(response, 200, { ok: true, perms: ocWrPermList(deps, session), account: session.acct ? String((deps.access.get(session.acct) || {}).name || "") : "", local: direct, workspaceName: deps.workspaceName?.() || roots[0]?.name || "", roots: roots.length, temporary, approvals: !!deps.approvals, workbench: 1, models: !!deps.models, terminal: (deps.shell?.() || ocWrDetectShell()).name, platform: process.platform });
+      return sendJson(response, 200, { ok: true, perms: ocWrPermList(deps, session), desktop: { canView: ocWrHasPerm(deps, session, "desktop.view"), canControl: ocWrHasPerm(deps, session, "desktop.control") }, account: session.acct ? String((deps.access.get(session.acct) || {}).name || "") : "", local: direct, workspaceName: deps.workspaceName?.() || roots[0]?.name || "", roots: roots.length, temporary, approvals: !!deps.approvals, workbench: 1, models: !!deps.models, terminal: (deps.shell?.() || ocWrDetectShell()).name, platform: process.platform });
     }
+    if (p === "/web/api/desktop" || p.startsWith("/web/api/desktop/")) return apiDesktop(request, response, url2, method, session);
     if (p === "/web/api/approvals" || p.startsWith("/web/api/approvals/")) return apiApprovals(request, response, url2, method);
     if (/^\/web\/api\/files\/(create|rename|delete)$/.test(p)) return apiFsOps(request, response, p.slice("/web/api/files/".length), method);
     if (p === "/web/api/files/find" && method === "GET") return apiFind(response, url2);
@@ -2632,11 +2741,12 @@ function ocCreateWebRemoteCore(deps) {
     }
     // webui-live-fix-20261123：电脑上工作台的实时状态（打开的编辑器标签、Bridge 任务、状态栏项、当前对话模型），网页端据此对齐界面
     if (p === "/web/api/workbench" && method === "GET") {
-      if (!deps.workbench) return sendJson(response, 200, { supported: false });
+      const livePerms = ocWrPermList(deps, session);
+      if (!deps.workbench) return sendJson(response, 200, { supported: false, perms: livePerms });
       let view;
       try { view = await deps.workbench(); } catch (e) { log(`workbench failed: ${e instanceof Error ? e.message : String(e)}`); view = { error: String(e instanceof Error ? e.message : e) }; }
       if (view && view.bridge && !ocWrHasPerm(deps, session, "bridge")) view = { ...view, bridge: { state: view.bridge.state } };
-      return sendJson(response, 200, { supported: true, ...(view || {}) });
+      return sendJson(response, 200, { supported: true, perms: livePerms, ...(view || {}) });
     }
     if (p === "/web/api/output" && method === "GET") {
       const since = Number(url2.searchParams.get("since") || 0) || 0;
@@ -3171,6 +3281,8 @@ function ocRegisterWebRemote(context, bridge, output2) {
   const vscode = require("vscode");
   const KEY_ENABLED = "opencode.webRemote.enabled";
   const KEY_PASSWORD = "opencode.webRemote.password";
+  const KEY_DESKTOP_VIEW = "opencode.webRemote.allowDesktopView";
+  const KEY_DESKTOP_CONTROL = "opencode.webRemote.allowDesktopControl";
   let passwordVersion = 1;
   // hark-webacl + Data-Hub: store web-access*.json & web-remote-tunnel.json inside unified Data Hub (never recreate <app>/data residue)
   let accessRoot = ""; try { accessRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
@@ -3210,6 +3322,18 @@ function ocRegisterWebRemote(context, bridge, output2) {
   };
   const ocWrCur = () => { const t = ocWrAls.getStore(); return typeof t === "string" ? t : ocWrMode(); };
   const keyEnabled = (t) => KEY_ENABLED + "." + t, keyPassword = (t) => KEY_PASSWORD + "." + t;
+  const keyDesktopView = (t) => KEY_DESKTOP_VIEW + "." + t, keyDesktopControl = (t) => KEY_DESKTOP_CONTROL + "." + t;
+  const desktopViewFor = (t) => !!t && context.globalState.get(keyDesktopView(t)) !== false;
+  const desktopControlFor = (t) => !!t && context.globalState.get(keyDesktopControl(t)) !== false;
+  const writeDesktopPermsFile = () => {
+    try {
+      ocWrFs.mkdirSync(ocWrDataDir, { recursive: true });
+      const tunnels = {};
+      for (const t of OC_WR_TUNNELS) tunnels[t] = { allowView: desktopViewFor(t), allowControl: desktopControlFor(t) };
+      ocWrFs.writeFileSync(ocWrPath.join(ocWrDataDir, "web-desktop-perms.json"), JSON.stringify({ version: 1, tunnels, at: Date.now() }, null, 2), { mode: 0o600 });
+    } catch {}
+  };
+  writeDesktopPermsFile();
   const ocWrPv = new Map();
   const ocWrAccessByTunnel = new Map();
   const accessFor = (t) => {
@@ -3627,6 +3751,54 @@ function ocRegisterWebRemote(context, bridge, output2) {
     inTunnel: (t, fn) => ocWrAls.run(t, fn), // hark-web-tunnel-fix-20261129
     tunnelEnabled: (t) => enabledFor(t), // hark-web-r3-20261129: 关掉某条隧道的网页端后，它已打开的流在下次巡检时结束
     access: accessProxy,
+    desktopPerms: () => ({ allowView: desktopViewFor(ocWrCur()), allowControl: desktopControlFor(ocWrCur()) }),
+    desktop: {
+      status: async () => {
+        if (process.platform !== "win32") return { supported: false, error: "仅支持 Windows 电脑画面。" };
+        const r = await invokeDesktopRemote("desktop_status", {});
+        if (r.isError) return { supported: true, error: r.structuredContent?.message || r.text || "读取状态失败", aiControlEnabled: desktopControlEnabled() };
+        const d = r.data || r.structuredContent?.data || {};
+        return { supported: true, aiControlEnabled: d.enabled !== false, monitors: Array.isArray(d.monitors) ? d.monitors : [], foreground: d.foreground || null, cursor: Array.isArray(d.cursor) ? d.cursor : null };
+      },
+      capture: async ({ monitor = "primary", maxWidth = 1280, quality = 72, cursor = true } = {}) => {
+        const r = await invokeDesktopRemote("desktop_capture", { monitor, max_width: maxWidth, quality, cursor });
+        if (r.isError) return { error: r.structuredContent?.message || r.text || "截取电脑画面失败。" };
+        const d = r.data || r.structuredContent?.data || {};
+        const b64 = typeof d.base64 === "string" ? d.base64 : "";
+        if (!b64) return { error: "未获取到电脑画面数据。" };
+        return {
+          buffer: Buffer.from(b64, "base64"),
+          monitor: d.monitor || monitor,
+          x: Number(d.x) || 0,
+          y: Number(d.y) || 0,
+          width: Number(d.width) || 0,
+          height: Number(d.height) || 0,
+          imgW: Number(d.img_w) || 0,
+          imgH: Number(d.img_h) || 0,
+          cursorX: Number(d.cursor_x) || 0,
+          cursorY: Number(d.cursor_y) || 0,
+          foreground: String(d.foreground || ""),
+          monitors: Array.isArray(d.monitors) ? d.monitors : []
+        };
+      },
+      windows: async () => {
+        const r = await invokeDesktopRemote("desktop_windows", { include_minimized: true });
+        if (r.isError) return [];
+        const d = r.data || r.structuredContent?.data || {};
+        return Array.isArray(d.windows) ? d.windows.slice(0, 60) : [];
+      },
+      input: async (body) => {
+        if (body.action === "switch_window" && body.window) {
+          const r = await invokeDesktopRemote("desktop_app", { mode: "switch", window: String(body.window), allow_self: true });
+          return r.isError ? { ok: false, error: r.structuredContent?.message || r.text } : { ok: true };
+        }
+        const r = await invokeDesktopRemote("remote_input", body);
+        return r.isError ? { ok: false, error: r.structuredContent?.message || r.text } : { ok: true };
+      },
+      ensureAiEnabled: async () => {
+        if (!desktopControlEnabled()) await setDesktopControlEnabled(true);
+      }
+    },
     log: (m) => output2.appendLine(m),
     roots,
     workspaceName: workspaceNameNow,
@@ -3670,6 +3842,8 @@ function ocRegisterWebRemote(context, bridge, output2) {
     return {
       tunnel: mode,
       enabled: enabledFor(mode),
+      allowDesktopView: desktopViewFor(mode),
+      allowDesktopControl: desktopControlFor(mode),
       password: String(passwordFor(mode) || ""),
       bridgeState: status.state,
       publicUrl: running && status.domain ? `https://${status.domain}/web/` : "",
@@ -3687,6 +3861,15 @@ function ocRegisterWebRemote(context, bridge, output2) {
       await context.globalState.update(keyEnabled(mode), on);
       if (!on) { core.invalidateTunnelSessions(mode); try { fullWeb.dropTunnel(mode); } catch {} } // hark-web-r3-20261129: 完整网页端已打开的连接也立即断开
       output2.appendLine(`[web-remote] ${mode}: ${on ? "enabled" : "disabled"}`);
+      return state();
+    }),
+    vscode.commands.registerCommand("opencode.webRemote.setDesktopPermissions", async (patch) => {
+      const mode = ocWrMode();
+      const p = patch && typeof patch === "object" ? patch : {};
+      if (typeof p.allowView === "boolean") await context.globalState.update(keyDesktopView(mode), p.allowView);
+      if (typeof p.allowControl === "boolean") await context.globalState.update(keyDesktopControl(mode), p.allowControl);
+      writeDesktopPermsFile();
+      output2.appendLine(`[web-remote] ${mode}: desktop perms view=${desktopViewFor(mode)} control=${desktopControlFor(mode)}`);
       return state();
     }),
     vscode.commands.registerCommand("opencode.webRemote.regeneratePassword", async () => {

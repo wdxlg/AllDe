@@ -30,7 +30,11 @@
 
   // ---------- hark-webacl-ui2：界面跟着访问账号的权限变（没权限的按钮、菜单项、面板直接不显示；服务端仍逐个接口检查） ----------
   const PERMS = { list: null };
-  function permHas(k) { return !PERMS.list || PERMS.list.includes("full") || PERMS.list.includes(k); }
+  function permHas(k) {
+    if (!PERMS.list) return true;
+    if (k === "desktop.view" || k === "desktop.control") return PERMS.list.includes(k);
+    return PERMS.list.includes("full") || PERMS.list.includes(k);
+  }
   const PERM_UI = {
     "chat.view": ['#aux-tabs [data-aux="chat"]', '#mobilebar [data-m="chat"]', "#chat-view", "#sb-model-item"],
     "chat.send": ["#composer-part", "#new-chat", "#stop-item"],
@@ -45,6 +49,8 @@
     "ide.commands": ["#command-center-host", "#page-toggles"],
     "ide.settings": ["#manage"],
     "bridge": ['#aux-tabs [data-aux="bridge"]', "#bridge-page", "#task-shelf-host", "#sb-ai-item"],
+    "desktop.view": ['#page-toggles [data-page-item="desktop"]'],
+    "desktop.control": [],
     // hark-webacl-ui4
     "files.read:2": ["#sb-problems-item", "#sb-pos-item", "#sb-indent-item", "#sb-enc-item", "#sb-eol-item", "#sb-lang-item"],
     "ide.settings:2": ["#sb-tabai-item"]
@@ -81,11 +87,15 @@
     while (out.length && out[out.length - 1] === "-") out.pop();
     return out;
   }
+  function syncChatOnlyClass() {
+    const hasDesktopTab = typeof S !== "undefined" && Array.isArray(S.tabs) && S.tabs.some((x) => x.id === "ide:desktop");
+    document.documentElement.classList.toggle("oc-perm-chatonly", !!PERMS.list && !permHas("files.read") && !permHas("terminal") && !permHas("ide.run") && !hasDesktopTab);
+  }
   function applyPerms(list) {
     PERMS.list = Array.isArray(list) ? list.slice() : null;
     const root = document.documentElement;
-    // hark-webacl-ui4：没有文件 / 终端 / 运行权限时中间编辑区是空的，聊天占满整个窗口
-    root.classList.toggle("oc-perm-chatonly", !!PERMS.list && !permHas("files.read") && !permHas("terminal") && !permHas("ide.run"));
+    // hark-webacl-ui4：没有文件 / 终端 / 运行权限时中间编辑区是空的，聊天占满整个窗口（打开电脑画面时临时展开中间区）
+    syncChatOnlyClass();
     let css = "";
     for (const [k, sels] of Object.entries(PERM_UI)) {
       const no = !permHas(k.split(":")[0]);
@@ -96,6 +106,11 @@
     void css; // hark-webacl-ui3：页面 CSP 不允许内联 <style>，规则写在 app.css 里，这里只切 class
     const mb = document.getElementById("menubar");
     if (mb) { const all = MENUS0(); [...mb.children].forEach((b, i) => { b.style.display = all[i] && !permFilter([all[i]]).length ? "none" : ""; }); }
+    try {
+      const dt = typeof S !== "undefined" && Array.isArray(S.tabs) ? S.tabs.find((x) => x.id === "ide:desktop") : null;
+      if (dt && typeof dt.onPermsChanged === "function") dt.onPermsChanged();
+      if (!permHas("desktop.view") && dt) closeTab(dt.id, true);
+    } catch {}
   }
   function permLayout() {
     if (!PERMS.list) return;
@@ -940,10 +955,13 @@
     // webui-live-fix r3：网页端关掉电脑上的页面标签：标题栏页面（MCP / 市场 …）和电脑上一样关掉；其它的只在网页端隐藏
     if (t.kind === "desk" && !force) { S.deskClosed.add(id); const pg = pageOf(String((t.desk && t.desk.label) || t.title)); if (pg) deskCommand("opencode.pageToggle." + pg.name, "已在电脑上关闭「" + pg.title + "」"); }
     if (t.wv) { t.wv.stopped = true; WV.byId.delete(t.wv.id); t.wv = null; }
+    if (typeof t.onClose === "function") { try { t.onClose(); } catch {} }
     if (t.el) t.el.remove();
     S.tabs.splice(i, 1);
     if (S.active === id) S.active = (S.tabs[i] || S.tabs[i - 1] || {}).id || null;
     activateTab(S.active);
+    syncChatOnlyClass();
+    syncPageToggles();
   }
   function makeEditorShell(t) {
     const ed = el("div", "ed"); t.el = ed; ed.classList.toggle("hidden", t.id !== S.active);
@@ -3129,6 +3147,7 @@
       const sig = JSON.stringify(d);
       if (!first && sig === WB.sig) return;
       WB.sig = sig;
+      if (d && Array.isArray(d.perms)) applyPerms(d.perms);
       if (d && d.supported !== false) {
         WB.data = d;
         renderWorkbenchStatus(); renderTaskShelf(); updateModelStatus(); renderComposerChips();
@@ -3686,6 +3705,460 @@
   }
 
   // ---------- webui-ide-20261124：设置 / 键盘快捷方式 / 任务 / 运行和调试，网页端直接操作 ----------
+  // ---------- hark-web-desktop：电脑画面（实时查看 + 直接操控 / 叫 AI 操控） ----------
+  function toggleDesktopPage() {
+    if (!permHas("desktop.view")) { toast("没有「查看电脑画面」权限。", true); return; }
+    const existing = S.tabs.find((x) => x.id === "ide:desktop");
+    if (existing) { closeTab(existing.id, true); return; }
+    openDesktopTab();
+  }
+  function openDesktopTab() {
+    if (!permHas("desktop.view")) { toast("没有「查看电脑画面」权限。", true); return null; }
+    if (isPhone()) setMobile("editor");
+    const id = "ide:desktop";
+    let t = S.tabs.find((x) => x.id === id);
+    if (!t) {
+      t = { id, kind: "ide", ide: "desktop", title: "电脑画面", path: "", icon: "vm", preview: false, dirty: false };
+      S.tabs.push(t); makeEditorShell(t);
+      buildDesktopView(t);
+    }
+    syncChatOnlyClass();
+    activateTab(id);
+    syncPageToggles();
+    return t;
+  }
+  function mapBrowserKeyToWinctl(e) {
+    const k = String(e.key || "");
+    const special = {
+      Enter: "enter", Tab: "tab", Escape: "esc", Backspace: "backspace", Delete: "delete", Insert: "insert",
+      Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+      ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", " ": "space",
+      PrintScreen: "printscreen", Pause: "pause", ContextMenu: "apps"
+    };
+    if (/^F([1-9]|1[0-9]|2[0-4])$/.test(k)) return k.toLowerCase();
+    if (special[k]) return special[k];
+    if (k.length === 1 && /^[a-zA-Z0-9]$/.test(k)) return k.toLowerCase();
+    return "";
+  }
+  function buildDesktopView(t) {
+    const st = {
+      monitor: store.get("desk.monitor", "primary"),
+      fps: Number(store.get("desk.fps", 2)) || 2,
+      quality: Number(store.get("desk.quality", 72)) || 72,
+      maxWidth: Number(store.get("desk.maxWidth", 1280)) || 1280,
+      fit: store.get("desk.fit", "fit"),
+      paused: false,
+      directOn: true,
+      kbdOn: false,
+      tapMode: "left",
+      busy: false,
+      disposed: false,
+      timer: null,
+      blobUrl: "",
+      meta: null,
+      monitorsSig: "",
+      aiNewChat: false
+    };
+    const root = el("div", "oc-desk-view");
+    const bar = el("div", "oc-desk-bar");
+    const gLeft = el("div", "oc-desk-bar-group");
+    const dot = el("span", "oc-desk-dot");
+    const stText = el("span", "oc-desk-status", "连接中…");
+    const metaText = el("span", "oc-desk-meta", "");
+    const permPill = el("span", "oc-desk-pill", "");
+    gLeft.append(dot, stText, metaText, permPill);
+
+    const gRight = el("div", "oc-desk-bar-group");
+    const monSel = el("select", "oc-desk-select"); monSel.title = "选择显示器";
+    monSel.append(new Option("主屏", "primary"), new Option("全部屏幕", "all"));
+    monSel.value = st.monitor;
+    monSel.onchange = () => { st.monitor = monSel.value; store.set("desk.monitor", st.monitor); pullFrame(true); };
+
+    const fpsSel = el("select", "oc-desk-select"); fpsSel.title = "刷新频率";
+    for (const [v, lbl] of [["4", "4 fps"], ["2", "2 fps"], ["1", "1 fps"], ["0.5", "0.5 fps"], ["0", "手动"]]) fpsSel.append(new Option(lbl, v));
+    fpsSel.value = String(st.fps);
+    fpsSel.onchange = () => { st.fps = Number(fpsSel.value) || 0; store.set("desk.fps", st.fps); scheduleNext(0); };
+
+    const qualSel = el("select", "oc-desk-select"); qualSel.title = "画质";
+    for (const [v, lbl] of [["960:60", "流畅"], ["1280:72", "均衡"], ["1920:82", "高清"]]) qualSel.append(new Option(lbl, v));
+    qualSel.value = `${st.maxWidth}:${st.quality}`;
+    if (!qualSel.value) qualSel.value = "1280:72";
+    qualSel.onchange = () => { const [w, q] = qualSel.value.split(":").map(Number); st.maxWidth = w || 1280; st.quality = q || 72; store.set("desk.maxWidth", st.maxWidth); store.set("desk.quality", st.quality); pullFrame(true); };
+
+    const mkBtn = (icon, label, title, onClick) => {
+      const b = el("button", "oc-desk-btn"); b.type = "button"; b.title = title || label;
+      b.innerHTML = CI(icon) + (label ? "<span>" + esc(label) + "</span>" : "");
+      b.onclick = onClick;
+      return b;
+    };
+    const pauseBtn = mkBtn("debug-pause", "暂停", "暂停 / 继续刷新", () => {
+      st.paused = !st.paused;
+      pauseBtn.innerHTML = CI(st.paused ? "play" : "debug-pause") + "<span>" + (st.paused ? "继续" : "暂停") + "</span>";
+      if (!st.paused) pullFrame(true); else { dot.className = "oc-desk-dot paused"; stText.textContent = "已暂停"; }
+    });
+    const refreshBtn = mkBtn("refresh", "", "立即刷新画面", () => pullFrame(true));
+    const fitBtn = mkBtn("screen-normal", st.fit === "actual" ? "原始" : "适应", "切换适应窗口 / 原始尺寸", () => {
+      st.fit = st.fit === "actual" ? "fit" : "actual";
+      store.set("desk.fit", st.fit);
+      stage.classList.toggle("fit-actual", st.fit === "actual");
+      fitBtn.innerHTML = CI(st.fit === "actual" ? "screen-normal" : "screen-full") + "<span>" + (st.fit === "actual" ? "原始" : "适应") + "</span>";
+    });
+    const shotBtn = mkBtn("device-camera", "", "保存当前画面截图", () => {
+      if (!st.blobUrl) return;
+      const a = document.createElement("a"); a.href = st.blobUrl; a.download = "desktop-" + new Date().toISOString().replace(/[:.]/g, "-") + ".jpg"; a.click();
+    });
+    const fullBtn = mkBtn("screen-full", "", "全屏查看", () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else root.requestFullscreen?.().catch(() => {});
+    });
+    const ctlBtn = mkBtn("remote", "直接操控", "开启后点击/拖动/滚轮画面可直接操作电脑", () => {
+      if (!permHas("desktop.control")) return;
+      st.directOn = !st.directOn;
+      syncCtlUI();
+    });
+    const kbdBtn = mkBtn("keyboard", "键盘直传", "聚焦画面时将键盘按键直接传到电脑", () => {
+      if (!permHas("desktop.control")) return;
+      st.kbdOn = !st.kbdOn;
+      syncCtlUI();
+      if (st.kbdOn) stage.focus();
+    });
+    gRight.append(monSel, fpsSel, qualSel, pauseBtn, refreshBtn, fitBtn, shotBtn, fullBtn, ctlBtn, kbdBtn);
+    bar.append(gLeft, el("div", "oc-desk-bar-spacer"), gRight);
+
+    // 快捷按键与触控辅助栏（仅拥有控制权限时显示）
+    const keysBar = el("div", "oc-desk-keys-bar");
+    const modeChips = [];
+    for (const [m, lbl] of [["left", "单击"], ["dbl", "双击"], ["right", "右键"]]) {
+      const b = el("button", "oc-desk-keychip" + (st.tapMode === m ? " on" : ""), lbl);
+      b.type = "button"; b.title = "点击画面时的鼠标模式：" + lbl;
+      b.onclick = () => { st.tapMode = m; for (const x of modeChips) x.btn.classList.toggle("on", x.m === m); };
+      modeChips.push({ m, btn: b }); keysBar.appendChild(b);
+    }
+    const quickKeys = [
+      ["Win", "win"], ["Alt+Tab", "alt+tab"], ["Win+D", "win+d"], ["Esc", "esc"], ["Enter", "enter"], ["Backspace", "backspace"],
+      ["Ctrl+C", "ctrl+c"], ["Ctrl+V", "ctrl+v"], ["Ctrl+Z", "ctrl+z"], ["Ctrl+A", "ctrl+a"], ["Ctrl+S", "ctrl+s"],
+      ["↑", "up"], ["↓", "down"], ["←", "left"], ["→", "right"], ["任务管理器", "ctrl+shift+esc"]
+    ];
+    for (const [lbl, seq] of quickKeys) {
+      const b = el("button", "oc-desk-keychip", lbl); b.type = "button"; b.title = "发送快捷键 " + seq;
+      b.onclick = () => sendInput({ action: "shortcut", keys: seq });
+      keysBar.appendChild(b);
+    }
+    const scUp = el("button", "oc-desk-keychip", "上滚"); scUp.type = "button"; scUp.onclick = () => sendInput({ action: "scroll", direction: "up", amount: 5 });
+    const scDn = el("button", "oc-desk-keychip", "下滚"); scDn.type = "button"; scDn.onclick = () => sendInput({ action: "scroll", direction: "down", amount: 5 });
+    keysBar.append(scUp, scDn);
+
+    // 主画面区域
+    const stage = el("div", "oc-desk-stage" + (st.fit === "actual" ? " fit-actual" : ""));
+    stage.tabIndex = 0;
+    const wrap = el("div", "oc-desk-wrap");
+    const img = el("img", "oc-desk-img"); img.alt = "电脑画面"; img.draggable = false;
+    wrap.appendChild(img);
+    const overlay = el("div", "oc-desk-overlay");
+    const ovMsg = el("div", "oc-desk-overlay-msg", "正在获取电脑画面…");
+    const ovRetry = mkBtn("refresh", "重试", "重新获取画面", () => pullFrame(true));
+    ovRetry.classList.add("primary", "hidden");
+    overlay.append(ovMsg, ovRetry);
+    stage.append(wrap, overlay);
+
+    // 底部操控区：直接输入文字 + 叫 AI 操控
+    const dock = el("div", "oc-desk-dock");
+    const typeRow = el("form", "oc-desk-dock-row");
+    const typeLbl = el("span", "oc-desk-dock-label"); typeLbl.innerHTML = CI("keyboard") + "<span>直接输入</span>";
+    const typeInput = el("input", "oc-desk-input"); typeInput.type = "text"; typeInput.placeholder = "向电脑当前焦点输入文字（支持中文 / 符号）…"; typeInput.autocomplete = "off";
+    const typeSend = mkBtn("send", "输入", "发送到电脑", () => submitType(false));
+    const typeEnter = mkBtn("newline", "输入+回车", "发送文字并按回车", () => submitType(true));
+    typeRow.append(typeLbl, typeInput, typeSend, typeEnter);
+    typeRow.onsubmit = (e) => { e.preventDefault(); submitType(true); };
+
+    const aiRow = el("form", "oc-desk-dock-row");
+    const aiLbl = el("span", "oc-desk-dock-label"); aiLbl.innerHTML = CI("sparkle") + "<span>AI 操控</span>";
+    const aiInput = el("input", "oc-desk-input"); aiInput.type = "text"; aiInput.placeholder = "让 AI 帮你操控电脑，例如：打开浏览器查一下天气 / 点一下确定…"; aiInput.autocomplete = "off";
+    const aiModeBtn = mkBtn("comment-discussion", "当前对话", "切换：在当前对话或新建对话里让 AI 操控", () => {
+      st.aiNewChat = !st.aiNewChat;
+      aiModeBtn.innerHTML = CI(st.aiNewChat ? "add" : "comment-discussion") + "<span>" + (st.aiNewChat ? "新对话" : "当前对话") + "</span>";
+      aiModeBtn.classList.toggle("on", st.aiNewChat);
+    });
+    const aiSendBtn = mkBtn("sparkle", "叫 AI 操控", "发送给 AI 操控电脑", () => submitAi());
+    aiSendBtn.classList.add("primary");
+    const aiChatBtn = mkBtn("chat-view-icon", "看聊天", "展开右侧聊天面板查看 AI 操作进度", () => {
+      if (isPhone()) setMobile("chat"); else { toggleChat(true); showAux("chat"); }
+    });
+    aiRow.append(aiLbl, aiInput, aiModeBtn, aiSendBtn, aiChatBtn);
+    aiRow.onsubmit = (e) => { e.preventDefault(); submitAi(); };
+    dock.append(typeRow, aiRow);
+
+    const roNote = el("div", "oc-desk-ro-note hidden");
+    roNote.innerHTML = CI("lock") + "<span>当前仅有「查看电脑」权限，未开启「控制电脑」权限（可在电脑端 Bridge → 网页端 中设置）。</span>";
+
+    root.append(bar, keysBar, stage, dock, roNote);
+    t.el.appendChild(root);
+
+    function syncCtlUI() {
+      const canCtl = permHas("desktop.control");
+      permPill.textContent = canCtl ? "可查看 · 可操控" : "仅查看";
+      permPill.classList.toggle("can-ctl", canCtl);
+      ctlBtn.classList.toggle("hidden", !canCtl);
+      kbdBtn.classList.toggle("hidden", !canCtl);
+      keysBar.classList.toggle("hidden", !canCtl || !st.directOn);
+      dock.classList.toggle("hidden", !canCtl);
+      roNote.classList.toggle("hidden", canCtl);
+      ctlBtn.classList.toggle("on", canCtl && st.directOn);
+      kbdBtn.classList.toggle("on", canCtl && st.directOn && st.kbdOn);
+      stage.classList.toggle("ctl-on", canCtl && st.directOn);
+    }
+    syncCtlUI();
+    t.onPermsChanged = () => syncCtlUI();
+
+    function mapCoords(clientX, clientY) {
+      if (!st.meta || !st.meta.width || !st.meta.height) return null;
+      const r = img.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const rx = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+      const ry = Math.max(0, Math.min(1, (clientY - r.top) / r.height));
+      return {
+        x: Math.round(st.meta.x + rx * st.meta.width),
+        y: Math.round(st.meta.y + ry * st.meta.height),
+        px: rx * r.width,
+        py: ry * r.height
+      };
+    }
+    function ripple(px, py, right) {
+      const dotEl = el("div", "oc-desk-ripple" + (right ? " right" : ""));
+      dotEl.style.left = px + "px"; dotEl.style.top = py + "px";
+      wrap.appendChild(dotEl);
+      setTimeout(() => dotEl.remove(), 480);
+    }
+    async function sendInput(payload) {
+      if (!permHas("desktop.control")) { toast("没有「控制电脑」权限。", true); return false; }
+      try {
+        await api("desktop/input", { method: "POST", body: payload });
+        setTimeout(() => { if (!st.disposed && !st.paused) pullFrame(true); }, 140);
+        return true;
+      } catch (e) { fail(e); return false; }
+    }
+    async function submitType(pressEnter) {
+      const text = typeInput.value;
+      if (!text && !pressEnter) return;
+      typeSend.disabled = typeEnter.disabled = true;
+      try {
+        const ok = await sendInput({ action: "type", text, press_enter: pressEnter });
+        if (ok) typeInput.value = "";
+      } finally { typeSend.disabled = typeEnter.disabled = false; }
+    }
+    async function submitAi() {
+      const prompt = aiInput.value.trim();
+      if (!prompt) { aiInput.focus(); return; }
+      if (!permHas("desktop.control")) { toast("没有「控制电脑」权限。", true); return; }
+      aiSendBtn.disabled = true;
+      try {
+        const res = await api("desktop/ai", {
+          method: "POST",
+          body: {
+            prompt,
+            key: st.aiNewChat ? "" : (S.chatKey || ""),
+            sessionResource: st.aiNewChat ? "" : (S.chatResource || ""),
+            newChat: st.aiNewChat || !S.chatKey,
+            model: S.model || "",
+            foreground: (st.meta && st.meta.foreground) || "",
+            monitor: st.monitor
+          }
+        });
+        aiInput.value = "";
+        status("已发送给 AI 操控电脑");
+        if (permHas("chat.view")) {
+          if (!isPhone()) { toggleChat(true); showAux("chat"); }
+          loadChats();
+          if (res && res.key) openChat(res.key);
+        }
+      } catch (e) { fail(e); }
+      finally { aiSendBtn.disabled = false; }
+    }
+
+    // 鼠标 / 触控直接操控
+    let dragStart = null;
+    img.addEventListener("pointerdown", (e) => {
+      if (!permHas("desktop.control") || !st.directOn) return;
+      if (e.button === 2) return;
+      const pt = mapCoords(e.clientX, e.clientY);
+      if (!pt) return;
+      e.preventDefault();
+      stage.focus({ preventScroll: true });
+      dragStart = { ...pt, clientX: e.clientX, clientY: e.clientY, button: e.button === 1 ? "middle" : "left", at: Date.now(), pointerId: e.pointerId };
+      try { img.setPointerCapture(e.pointerId); } catch {}
+    });
+    img.addEventListener("pointerup", (e) => {
+      if (!dragStart || dragStart.pointerId !== e.pointerId) return;
+      const s0 = dragStart; dragStart = null;
+      try { img.releasePointerCapture(e.pointerId); } catch {}
+      if (!permHas("desktop.control") || !st.directOn) return;
+      const pt = mapCoords(e.clientX, e.clientY) || s0;
+      const dist = Math.hypot(e.clientX - s0.clientX, e.clientY - s0.clientY);
+      if (dist > 8) {
+        ripple(pt.px, pt.py, false);
+        sendInput({ action: "drag", from: [s0.x, s0.y], to: [pt.x, pt.y], button: s0.button, duration_ms: Math.min(800, Math.max(120, Date.now() - s0.at)) });
+        return;
+      }
+      const mods = [];
+      if (e.ctrlKey) mods.push("ctrl");
+      if (e.shiftKey) mods.push("shift");
+      if (e.altKey) mods.push("alt");
+      const btn = s0.button !== "left" ? s0.button : (st.tapMode === "right" ? "right" : "left");
+      const clicks = st.tapMode === "dbl" ? 2 : 1;
+      ripple(pt.px, pt.py, btn === "right");
+      sendInput({ action: "click", x: pt.x, y: pt.y, button: btn, clicks, modifiers: mods });
+      if (st.tapMode !== "left" && e.pointerType === "touch") {
+        st.tapMode = "left"; for (const x of modeChips) x.btn.classList.toggle("on", x.m === "left");
+      }
+    });
+    img.addEventListener("pointercancel", () => { dragStart = null; });
+    img.addEventListener("dblclick", (e) => {
+      if (!permHas("desktop.control") || !st.directOn || st.tapMode === "dbl") return;
+      const pt = mapCoords(e.clientX, e.clientY);
+      if (!pt) return;
+      e.preventDefault();
+      ripple(pt.px, pt.py, false);
+      sendInput({ action: "click", x: pt.x, y: pt.y, button: "left", clicks: 2 });
+    });
+    img.addEventListener("contextmenu", (e) => {
+      if (!permHas("desktop.control") || !st.directOn) return;
+      const pt = mapCoords(e.clientX, e.clientY);
+      if (!pt) return;
+      e.preventDefault(); e.stopPropagation();
+      ripple(pt.px, pt.py, true);
+      sendInput({ action: "click", x: pt.x, y: pt.y, button: "right", clicks: 1 });
+    });
+    let wheelTimer = null, wheelAccY = 0, wheelAccX = 0, wheelPt = null;
+    img.addEventListener("wheel", (e) => {
+      if (!permHas("desktop.control") || !st.directOn) return;
+      const pt = mapCoords(e.clientX, e.clientY);
+      if (!pt) return;
+      e.preventDefault();
+      wheelPt = pt; wheelAccY += e.deltaY; wheelAccX += e.deltaX;
+      if (!wheelTimer) {
+        wheelTimer = setTimeout(() => {
+          wheelTimer = null;
+          const p0 = wheelPt, dy = wheelAccY, dx = wheelAccX;
+          wheelAccY = 0; wheelAccX = 0;
+          if (!p0) return;
+          if (Math.abs(dy) >= Math.abs(dx) && Math.abs(dy) > 1) {
+            sendInput({ action: "scroll", x: p0.x, y: p0.y, direction: dy > 0 ? "down" : "up", amount: Math.max(1, Math.min(12, Math.round(Math.abs(dy) / 80) || 3)) });
+          } else if (Math.abs(dx) > 1) {
+            sendInput({ action: "scroll", x: p0.x, y: p0.y, direction: dx > 0 ? "right" : "left", amount: Math.max(1, Math.min(12, Math.round(Math.abs(dx) / 80) || 3)) });
+          }
+        }, 90);
+      }
+    }, { passive: false });
+
+    // 键盘直传（当「键盘直传」开启且聚焦在画面上时）
+    stage.addEventListener("keydown", (e) => {
+      if (!permHas("desktop.control") || !st.directOn || !st.kbdOn) return;
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
+      if (e.key === "Control" || e.key === "Shift" || e.key === "Alt" || e.key === "Meta") return;
+      e.preventDefault(); e.stopPropagation();
+      const mods = [];
+      if (e.ctrlKey) mods.push("ctrl");
+      if (e.altKey) mods.push("alt");
+      if (e.shiftKey && (mods.length > 0 || e.key.length > 1)) mods.push("shift");
+      const mapped = mapBrowserKeyToWinctl(e);
+      if (mods.length > 0 && mapped) {
+        sendInput({ action: "shortcut", keys: mods.concat([mapped]).join("+") });
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        sendInput({ action: "type", text: e.key, press_enter: false });
+      } else if (mapped) {
+        sendInput({ action: "shortcut", keys: mapped });
+      }
+    });
+
+    function syncMonitors(mons) {
+      if (!Array.isArray(mons) || !mons.length) return;
+      const sig = mons.map((m) => `${m.index}:${m.width}x${m.height}:${m.primary}`).join("|");
+      if (sig === st.monitorsSig) return;
+      st.monitorsSig = sig;
+      const cur = st.monitor;
+      monSel.textContent = "";
+      monSel.append(new Option("主屏", "primary"));
+      if (mons.length > 1) monSel.append(new Option("全部屏幕", "all"));
+      for (const m of mons) {
+        const lbl = `显示器 ${Number(m.index) + 1}${m.primary ? " (主)" : ""} · ${m.width}×${m.height}`;
+        monSel.append(new Option(lbl, String(m.index)));
+      }
+      monSel.value = [...monSel.options].some((o) => o.value === cur) ? cur : "primary";
+    }
+
+    function scheduleNext(overrideMs) {
+      clearTimeout(st.timer); st.timer = null;
+      if (st.disposed || st.paused || st.fps <= 0) return;
+      const delay = typeof overrideMs === "number" ? overrideMs : Math.max(180, Math.round(1000 / st.fps));
+      st.timer = setTimeout(() => pullFrame(false), delay);
+    }
+
+    async function pullFrame(manual) {
+      if (st.disposed || st.busy) return;
+      if (!manual && (document.hidden || S.active !== t.id || st.paused)) { scheduleNext(600); return; }
+      if (!permHas("desktop.view")) {
+        dot.className = "oc-desk-dot err"; stText.textContent = "无查看权限";
+        ovMsg.textContent = "当前账号没有「查看电脑画面」权限。"; ovRetry.classList.add("hidden"); overlay.classList.remove("hidden");
+        return;
+      }
+      st.busy = true;
+      const t0 = Date.now();
+      try {
+        const q = new URLSearchParams({ monitor: st.monitor, maxWidth: String(st.maxWidth), quality: String(st.quality), cursor: "1", _: String(t0) });
+        const res = await fetch("api/desktop/screen?" + q.toString(), { credentials: "same-origin", headers: { "X-OC-Web": "1" }, cache: "no-store" });
+        if (res.status === 401) { showLogin(); return; }
+        if (!res.ok) {
+          let errMsg = "获取画面失败（HTTP " + res.status + "）";
+          try { const j = await res.json(); if (j && j.error) errMsg = j.error; } catch {}
+          dot.className = "oc-desk-dot err"; stText.textContent = "画面暂不可用";
+          ovMsg.textContent = errMsg; ovRetry.classList.remove("hidden"); overlay.classList.remove("hidden");
+          if (res.status === 403) { loadWorkbench(true); return; }
+          scheduleNext(2000);
+          return;
+        }
+        const metaHdr = res.headers.get("X-OC-Screen-Meta");
+        if (metaHdr) {
+          try {
+            st.meta = JSON.parse(decodeURIComponent(metaHdr));
+            syncMonitors(st.meta.monitors);
+            const parts = [];
+            if (st.meta.width && st.meta.height) parts.push(`${st.meta.width}×${st.meta.height}`);
+            if (st.meta.foreground) parts.push(st.meta.foreground);
+            metaText.textContent = parts.join(" · ");
+            metaText.title = metaText.textContent;
+          } catch {}
+        }
+        const blob = await res.blob();
+        if (st.disposed) return;
+        const nextUrl = URL.createObjectURL(blob);
+        const prevUrl = st.blobUrl;
+        st.blobUrl = nextUrl;
+        img.src = nextUrl;
+        if (prevUrl) setTimeout(() => { try { URL.revokeObjectURL(prevUrl); } catch {} }, 100);
+        overlay.classList.add("hidden");
+        dot.className = st.paused ? "oc-desk-dot paused" : "oc-desk-dot live";
+        stText.textContent = st.paused ? "已暂停" : (st.fps > 0 ? `实时 · ${Date.now() - t0}ms` : "手动刷新");
+        scheduleNext();
+      } catch (e) {
+        if (st.disposed) return;
+        dot.className = "oc-desk-dot err"; stText.textContent = "连接中断";
+        ovMsg.textContent = "无法连接电脑画面：" + (e && e.message || e);
+        ovRetry.classList.remove("hidden"); overlay.classList.remove("hidden");
+        scheduleNext(2500);
+      } finally {
+        st.busy = false;
+      }
+    }
+
+    t.onClose = () => {
+      st.disposed = true;
+      clearTimeout(st.timer);
+      clearTimeout(wheelTimer);
+      if (st.blobUrl) { try { URL.revokeObjectURL(st.blobUrl); } catch {} st.blobUrl = ""; }
+    };
+    pullFrame(true);
+  }
+
   function openIdeTab(kind) {
     if (isPhone()) setMobile("editor");
     const id = "ide:" + kind;
@@ -4420,6 +4893,7 @@
     { name: "market", title: "市场", icon: "cloud-download" }, { name: "memory", title: "记忆库", icon: "database" },
     { name: "rules", title: "规则中心", icon: "law" }, { name: "collaboration", title: "多智能体协作", icon: "organization", alt: ["团队协作"] },
     { name: "work", title: "工作", icon: "opencode-work" }, { name: "automations", title: "自动化", icon: "opencode-automations" },
+    { name: "desktop", title: "电脑画面", icon: "vm", local: true },
     { name: "tasks", title: "任务面板", icon: "checklist" }
   ];
   const PAGE_PENDING = new Set();
@@ -4477,12 +4951,17 @@
     try { await api("desk/command", { method: "POST", body: { id } }); if (okText) status(okText); setTimeout(() => loadWorkbench(), 700); return true; }
     catch (e) { fail(e); return false; }
   }
-  const pageOf = (label) => PAGE_TOGGLES.find((pg) => pg.name !== "tasks" && (label === pg.title || (pg.alt && pg.alt.includes(label))));
+  const pageOf = (label) => PAGE_TOGGLES.find((pg) => pg.name !== "tasks" && !pg.local && (label === pg.title || (pg.alt && pg.alt.includes(label))));
   function syncPageToggles() {
     const eds = (WB.data && WB.data.editors) || [];
     if (!isPhone()) loadDeskDock().then((d) => { if (d !== DESKDOCK.synced) { DESKDOCK.synced = d; syncPageToggles(); } });
     for (const a of document.querySelectorAll("#page-toggles .action-label[data-page]")) {
       const pg = PAGE_TOGGLES.find((x) => x.name === a.dataset.page); if (!pg || pg.name === "tasks" || PAGE_PENDING.has(pg.name)) continue;
+      if (pg.name === "desktop") {
+        const open = S.tabs.some((x) => x.id === "ide:desktop");
+        a.classList.toggle("checked", open); a.title = (open ? "关闭" : "") + pg.title; a.setAttribute("aria-pressed", open ? "true" : "false");
+        continue;
+      }
       const open = eds.some((e) => pageOf(String(e.label || "")) === pg) || deskPageDocked(pg);
       a.classList.toggle("checked", open); a.title = (open ? "关闭" : "") + pg.title; a.setAttribute("aria-pressed", open ? "true" : "false");
     }
@@ -5550,11 +6029,13 @@
     const ul = $("page-toggles"); ul.textContent = "";
     for (const pg of PAGE_TOGGLES) {
       // webui-live-fix r3：和电脑上同一个命令（opencode.pageToggle.<页面>）—— 点开 / 再点关；页面在电脑上打开，网页端同步出对应标签
+      // hark-web-desktop：电脑画面（desktop）在网页端本地打开，按钮与协作等同排同款，仅在有查看电脑权限时显示
       const li = actionItem(pg.icon, pg.name === "tasks" ? "隐藏任务面板" : pg.title, () => {
         if (pg.name === "tasks") { const hide = !$("task-shelf-host").classList.contains("hidden"); $("task-shelf-host").classList.toggle("hidden", hide); store.set("taskShelf", !hide); syncTaskToggle(); }
+        else if (pg.name === "desktop") toggleDesktopPage();
         else togglePage(pg);
       });
-      li.classList.add("menu-entry"); li.firstChild.dataset.page = pg.name; if (pg.name === "tasks") li.firstChild.id = "toggle-tasks";
+      li.classList.add("menu-entry"); li.dataset.pageItem = pg.name; li.firstChild.dataset.page = pg.name; if (pg.name === "tasks") li.firstChild.id = "toggle-tasks";
       ul.appendChild(li);
     }
     syncTaskToggle();
@@ -5645,8 +6126,8 @@
       applyPerms(me.perms);
       // hark-webacl: hide the parts this access account cannot use (the server checks every request anyway)
       if (Array.isArray(me.perms)) {
-        const has = (k) => me.perms.includes("full") || me.perms.includes(k);
-        for (const k of ["chat.view", "chat.send", "chat.manage", "chat.mode", "chat.approve", "files.read", "files.write", "terminal", "ide.run", "ide.commands", "ide.settings", "bridge", "voice", "webviews"]) document.documentElement.classList.toggle("oc-noperm-" + k.replace(".", "-"), !has(k));
+        const has = (k) => (k === "desktop.view" || k === "desktop.control") ? me.perms.includes(k) : (me.perms.includes("full") || me.perms.includes(k));
+        for (const k of ["chat.view", "chat.send", "chat.manage", "chat.mode", "chat.approve", "files.read", "files.write", "terminal", "ide.run", "ide.commands", "ide.settings", "bridge", "voice", "webviews", "desktop.view", "desktop.control"]) document.documentElement.classList.toggle("oc-noperm-" + k.replace(".", "-"), !has(k));
         if (me.account) document.title = me.account + " — " + document.title;
       }
       if (me.workspaceName) { $("explorer-root-name").textContent = me.workspaceName; document.title = me.workspaceName + " — OpenCode 网页端"; }

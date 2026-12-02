@@ -34,6 +34,7 @@ const { encode, decode } = require('./ipc-codec.cjs');
 const { createChannels } = require('./channels.cjs');
 const { createSecrets } = require('./lib/secrets.cjs');
 const { createAuth, isLoopbackAddr } = require('./lib/auth.cjs');
+const { createDesktop } = require('./lib/desktop.cjs');
 const { createNls, readJsonc } = require('./lib/nls.cjs');
 const { createCustomize, webviewIndex } = require('./lib/customize.cjs');
 
@@ -172,6 +173,8 @@ if (!/^[A-Za-z0-9]{20}$/.test(SERVER_TOKEN)) {
 	fs.writeFileSync(SERVER_TOKEN_FILE, SERVER_TOKEN, { mode: 0o600 });
 }
 const auth = createAuth({ home: HOME, token: cfg.token, opencodeRoot: OC_ROOT, loopbackAutoLogin: cfg.loopbackAutoLogin !== false, log });
+const desktop = createDesktop({ app: APP, opencodeRoot: OC_ROOT, log });
+process.on('exit', () => { try { desktop.close(); } catch { } });
 const nls = createNls({ app: APP, opencodeRoot: OC_ROOT, cacheDir: path.join(HOME, 'clp'), locale: cfg.locale, log });
 // web-only customisation point (what the web hides): overlay/customize.json
 const customize = createCustomize({ file: path.join(SHIM, 'overlay', 'customize.json'), log });
@@ -703,6 +706,49 @@ function handle(req, res) {
 	}
 	if (p === '/__shim/report' && req.method === 'POST') {
 		return readBody(req, 200000).then((b) => { fs.appendFileSync(path.join(HOME, 'browser-report.log'), new Date().toISOString() + ' ' + b + '\n'); res.end('ok'); });
+	}
+	// hark-web-desktop: computer screen viewer & direct remote control endpoints
+	if (p === '/__shim/desktop/me' && req.method === 'GET') {
+		const dp = auth.desktopPerms(req);
+		res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+		return res.end(JSON.stringify({ ok: true, supported: desktop.available(), canView: dp.canView, canControl: dp.canControl }));
+	}
+	if (p === '/__shim/desktop/screen' && req.method === 'GET') {
+		const dp = auth.desktopPerms(req);
+		if (!dp.canView) { res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ error: '没有「查看电脑」权限。' })); }
+		const monitor = String(u.searchParams.get('monitor') || 'primary').slice(0, 64);
+		const maxWidth = Math.max(320, Math.min(3840, Number(u.searchParams.get('maxWidth') || 1280) || 1280));
+		const quality = Math.max(25, Math.min(95, Number(u.searchParams.get('quality') || 72) || 72));
+		const cursor = u.searchParams.get('cursor') !== '0';
+		return desktop.capture({ monitor, maxWidth, quality, cursor }).then((frame) => {
+			if (!frame || !frame.buffer) {
+				res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+				return res.end(JSON.stringify({ error: (frame && frame.error) || '获取电脑画面失败。' }));
+			}
+			const meta = { monitor: frame.monitor, x: frame.x, y: frame.y, width: frame.width, height: frame.height, imgW: frame.imgW, imgH: frame.imgH, cursorX: frame.cursorX, cursorY: frame.cursorY, foreground: frame.foreground.slice(0, 160), monitors: frame.monitors, canControl: dp.canControl };
+			res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': String(frame.buffer.length), 'Cache-Control': 'no-store', 'X-OC-Screen-Meta': encodeURIComponent(JSON.stringify(meta)) });
+			return res.end(frame.buffer);
+		}).catch((e) => {
+			res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+			return res.end(JSON.stringify({ error: (e && e.message) || String(e) }));
+		});
+	}
+	if (p === '/__shim/desktop/input' && req.method === 'POST') {
+		if (!auth.sameOrigin(req)) { res.writeHead(403); return res.end(); }
+		const dp = auth.desktopPerms(req);
+		if (!dp.canControl) { res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ error: '没有「控制电脑」权限。' })); }
+		return readBody(req, 65536).then((raw) => {
+			let body = {};
+			try { body = JSON.parse(raw || '{}'); } catch { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'JSON 格式错误' })); }
+			return desktop.input(body).then((r) => {
+				if (!r || !r.ok) { res.writeHead(500, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: (r && r.error) || '操控电脑失败' })); }
+				res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+				return res.end(JSON.stringify({ ok: true }));
+			});
+		}).catch((e) => {
+			res.writeHead(500, { 'Content-Type': 'application/json' });
+			return res.end(JSON.stringify({ error: (e && e.message) || String(e) }));
+		});
 	}
 	if (p.startsWith('/__shim/')) { const f = path.join(SHIM, 'web', p.slice(8)); return within(path.join(SHIM, 'web'), f) ? sendFile(req, res, f) : (res.writeHead(403), res.end()); }
 	if (p.startsWith('/__overlay/')) { const f = path.join(SHIM, 'overlay', p.slice(11)); return within(path.join(SHIM, 'overlay'), f) ? sendFile(req, res, f) : (res.writeHead(403), res.end()); }

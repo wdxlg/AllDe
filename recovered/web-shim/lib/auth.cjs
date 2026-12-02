@@ -92,6 +92,38 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	}
 	function accountByPassword(given, tunnel) { const g = norm(given); if (!g) { return null; } return accounts(tunnel).find((a) => norm(a.password) && safeEqual(g, norm(a.password))) || null; }
 	const isFull = (a) => !!a && Array.isArray(a.perms) && a.perms.includes('full');
+	// hark-web-desktop: per-tunnel view/control desktop switches written by desktop web-remote.mjs to data/web-desktop-perms.json
+	let dpCache = null;
+	function tunnelDesktopPerms(tunnel) {
+		const f = path.join(dataRootOf(), 'web-desktop-perms.json');
+		let st = null; try { st = fs.statSync(f); } catch { }
+		if (!st) { return { allowView: true, allowControl: true }; }
+		if (!dpCache || dpCache.mt !== st.mtimeMs) {
+			let data = null;
+			try { data = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { }
+			dpCache = { mt: st.mtimeMs, data };
+		}
+		const t = pwTunnel(tunnel);
+		const entry = dpCache.data && dpCache.data.tunnels && dpCache.data.tunnels[t];
+		if (!entry || typeof entry !== 'object') { return { allowView: true, allowControl: true }; }
+		return { allowView: entry.allowView !== false, allowControl: entry.allowControl !== false };
+	}
+	function desktopPerms(req) {
+		const s = sessionOf(req);
+		const t = s ? (s.tunnel || tunnelOf(req)) : tunnelOf(req);
+		const globalP = tunnelDesktopPerms(t);
+		if (!s && !(loopbackAutoLogin && isDirectLoopback(req))) { return { canView: false, canControl: false }; }
+		let canView = globalP.allowView;
+		let canControl = globalP.allowControl;
+		if (s && s.acct) {
+			const a = accounts(t).find((x) => x.id === s.acct);
+			const ps = a && Array.isArray(a.perms) ? a.perms : [];
+			const hasFull = ps.includes('full');
+			canView = canView && (hasFull || ps.includes('desktop.view'));
+			canControl = canControl && (hasFull || ps.includes('desktop.control'));
+		}
+		return { canView, canControl };
+	}
 	// hark-web-tunnel-fix-20261129: a session signed in with a tunnel's access password ends when that tunnel's password changes
 	// (the desktop "regenerate password" button). pwh = hash of the password it signed in with; old sessions without pwh are kept.
 	const pwCache = new Map();
@@ -192,6 +224,6 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 		issue(res, req, acct ? 'account' : 'password', acct, acct ? '' : (safeEqual(g, norm(token)) ? 'token' : sha(g)));
 		return { status: 200 };
 	}
-	return { check, login, logout, sessionKey, validKey, touchKey, failureKeys: () => failures.size, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: (req) => !!desktopPassword(tunnelOf(req)), tunnelOf, COOKIE };
+	return { check, login, logout, sessionKey, validKey, touchKey, failureKeys: () => failures.size, sameOrigin, isDirectLoopback, isTrustedProxy, passwordOk, desktopPasswordAvailable: (req) => !!desktopPassword(tunnelOf(req)), tunnelOf, desktopPerms, COOKIE };
 }
 module.exports = { createAuth, isLoopbackAddr, hostName };
