@@ -784,7 +784,7 @@ async function activate(context) {
         }
         if (pick !== btnUpdate) return;
 
-        // 落盘内存状态，并记住 MCP 运行状态以便重启后自动重连
+        // 落盘内存状态，记住 MCP 运行状态及正在执行的对话，以便更新重启后自动重连与续跑
         try { globalThis.__ocFlushCanvasConsoleSync?.(); } catch {}
         try { globalThis.__ocFlushLearnedContext?.(); } catch {}
         try {
@@ -796,6 +796,16 @@ async function activate(context) {
             await context.globalState.update("opencode.bridge.resumeAfterUpdate", void 0);
           }
         } catch {}
+        try {
+          const activeTurns = await globalThis.__ocChatUpdateBridge?.prepareForUpdate?.();
+          if (Array.isArray(activeTurns) && activeTurns.length) {
+            await context.globalState.update("opencode.chat.resumeAfterUpdate", { turns: activeTurns, savedAt: Date.now() });
+          } else {
+            await context.globalState.update("opencode.chat.resumeAfterUpdate", void 0);
+          }
+        } catch {}
+        // 留出短暂窗口让 globalState 与检查点写入完成
+        await new Promise((r) => setTimeout(r, 150));
 
         // 临时跳过关闭确认弹窗，由更新器在重启前自动恢复原配置
         let restoreConfirmB64 = "";
@@ -1260,29 +1270,86 @@ async function activate(context) {
     }, 100);
   }
   const resumeBridge = context.globalState.get("opencode.bridge.resumeAfterUpdate");
+  let resumeBridgePromise = Promise.resolve();
   if (resumeBridge && resumeBridge.wasRunning === true) {
     void context.globalState.update("opencode.bridge.resumeAfterUpdate", void 0);
     if (Date.now() - Number(resumeBridge.savedAt || 0) < 10 * 60 * 1e3) {
       output2.appendLine("[extension] auto-reconnecting Bridge MCP after source update");
-      void bridgeReady.then(async () => {
-        const tryStart = async () => {
-          const cur = bridge.getStatus();
-          if (cur && (cur.state === "running" || cur.state === "starting" || cur.state === "reconnecting")) return true;
-          const st = await bridge.start();
-          output2.appendLine(`[extension] Bridge MCP reconnected after update: ${st?.publicUrl || st?.localUrl || st?.state || "ok"}`);
-          return true;
-        };
-        await new Promise((r) => setTimeout(r, 500));
-        try {
-          await tryStart();
-        } catch (error2) {
-          output2.appendLine(`[extension] Bridge MCP auto-reconnect retry in 2.5s: ${error2 instanceof Error ? error2.message : String(error2)}`);
-          await new Promise((r) => setTimeout(r, 2500));
-          try { await tryStart(); } catch (err3) {
-            output2.appendLine(`[extension] Bridge MCP auto-reconnect failed: ${err3 instanceof Error ? err3.message : String(err3)}`);
+      resumeBridgePromise = bridgeReady.then(async () => {
+        const waits = [800, 2000, 3500, 5000, 7000];
+        for (let i = 0; i < waits.length; i++) {
+          await new Promise((r) => setTimeout(r, waits[i]));
+          try {
+            const cur = bridge.getStatus();
+            if (cur && (cur.state === "running" || cur.state === "starting" || cur.state === "reconnecting")) return true;
+            const st = await bridge.start();
+            if (st && st.state === "running") {
+              output2.appendLine(`[extension] Bridge MCP reconnected after update: ${st?.publicUrl || st?.localUrl || st?.state || "ok"}`);
+              return true;
+            }
+            output2.appendLine(`[extension] Bridge MCP auto-reconnect attempt ${i + 1}/${waits.length} state=${st?.state || "unknown"} err=${st?.lastError || ""}`);
+          } catch (error2) {
+            output2.appendLine(`[extension] Bridge MCP auto-reconnect attempt ${i + 1}/${waits.length} failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
           }
         }
+        output2.appendLine("[extension] Bridge MCP auto-reconnect exhausted retries");
+        return false;
       });
+    }
+  }
+  const resumeChat = context.globalState.get("opencode.chat.resumeAfterUpdate");
+  if (resumeChat && Array.isArray(resumeChat.turns) && resumeChat.turns.length) {
+    void context.globalState.update("opencode.chat.resumeAfterUpdate", void 0);
+    if (Date.now() - Number(resumeChat.savedAt || 0) < 10 * 60 * 1e3) {
+      output2.appendLine(`[extension] auto-resuming ${resumeChat.turns.length} active chat turn(s) after source update`);
+      void (async () => {
+        // 等待语言模型提供方注册完成（最多 15 秒），并给 Bridge 最多 4 秒先恢复
+        await Promise.race([resumeBridgePromise, new Promise((r) => setTimeout(r, 4000))]);
+        for (let i = 0; i < 35; i++) {
+          try {
+            const ms = await vscode22.lm.selectChatModels({});
+            if (Array.isArray(ms) && ms.length > 0) break;
+          } catch {}
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        await new Promise((r) => setTimeout(r, 600));
+        if (!(globalThis.__ocPendingUpdateCheckpoints instanceof Map)) globalThis.__ocPendingUpdateCheckpoints = /* @__PURE__ */ new Map();
+        const seen = new Set();
+        for (const turn of resumeChat.turns) {
+          const sr = typeof turn?.sessionResource === "string" ? turn.sessionResource.trim() : "";
+          if (!sr || seen.has(sr)) continue;
+          seen.add(sr);
+          if (turn.checkpointId && turn.hasCheckpoint) {
+            globalThis.__ocPendingUpdateCheckpoints.set(sr, String(turn.checkpointId));
+          }
+          const resumeText = "继续完成刚才因 OpenCode 源码更新重启而中断的任务，请直接接着之前的进度继续执行。";
+          const modelArg = (turn.vendor || turn.providerModelId || turn.modelId)
+            ? { vendor: String(turn.vendor || ""), id: String(turn.providerModelId || turn.modelId || "") }
+            : void 0;
+          let ok = false;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              const res = await vscode22.commands.executeCommand("opencode.chat.resumeAfterUpdate", {
+                sessionResource: sr,
+                text: resumeText,
+                model: modelArg
+              });
+              if (res && res.ok) {
+                output2.appendLine(`[extension] resumed chat session after update: ${sr}`);
+                ok = true;
+                break;
+              }
+              output2.appendLine(`[extension] chat resume attempt ${attempt + 1} for ${sr}: ${res?.reason || "not_ok"}`);
+            } catch (err4) {
+              output2.appendLine(`[extension] chat resume attempt ${attempt + 1} error: ${err4 instanceof Error ? err4.message : String(err4)}`);
+            }
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+          if (!ok && turn.checkpointId) {
+            globalThis.__ocPendingUpdateCheckpoints.delete(sr);
+          }
+        }
+      })();
     }
   }
   if (process.env.OPENCODE_TERMINAL_SMOKE === "1") {

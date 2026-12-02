@@ -300,26 +300,36 @@ function main() {
     noLinks(srcAbs);
     const srcStat = fs.statSync(srcAbs);
     const expectedSha = String(entry.sha256 || '');
-    if (srcStat.size !== entry.bytes || (expectedSha && sha256File(srcAbs) !== expectedSha)) {
-      throw new Error('源码目录文件校验失败：' + rel);
+    if (srcStat.size !== entry.bytes) {
+      throw new Error('源码目录文件大小校验失败：' + rel);
     }
-    const sha = expectedSha || sha256File(srcAbs);
     const dstAbs = path.join(targetDir, ...rel.split('/'));
     noLinks(dstAbs);
     const prev = priorMap.get(rel);
-    if (!fs.existsSync(dstAbs)) {
-      added.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: sha, mtimeMs: srcStat.mtimeMs });
+    const srcMtimeMatch = entry.sourceMtimeMs == null || Math.abs(entry.sourceMtimeMs - srcStat.mtimeMs) < 2500;
+    if (fs.existsSync(dstAbs)) {
+      const dstStat = fs.statSync(dstAbs);
+      if (dstStat.isDirectory()) throw new Error('目标路径存在同名目录冲突：' + rel);
+      const fastMatch = expectedSha && srcMtimeMatch && prev && prev.sha256 === expectedSha && dstStat.size === entry.bytes &&
+        (prev.targetMtimeMs == null || Math.abs(prev.targetMtimeMs - dstStat.mtimeMs) < 2500);
+      if (fastMatch) {
+        nextFiles.push({ path: rel, rel, bytes: entry.bytes, sha256: expectedSha, sourceMtimeMs: srcStat.mtimeMs, targetMtimeMs: dstStat.mtimeMs });
+        continue;
+      }
+      const sha = expectedSha ? (srcMtimeMatch ? expectedSha : sha256File(srcAbs)) : sha256File(srcAbs);
+      if (expectedSha && sha !== expectedSha) throw new Error('源码目录文件校验失败：' + rel);
+      if (dstStat.size === entry.bytes && sha256File(dstAbs) === sha) {
+        nextFiles.push({ path: rel, rel, bytes: entry.bytes, sha256: sha, sourceMtimeMs: srcStat.mtimeMs, targetMtimeMs: dstStat.mtimeMs });
+      } else {
+        // 真正要写入更新的文件，强制对源文件做一次完整 SHA-256 校验
+        if (expectedSha && sha256File(srcAbs) !== expectedSha) throw new Error('源码目录文件校验失败：' + rel);
+        updated.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: sha, mtimeMs: srcStat.mtimeMs });
+      }
       continue;
     }
-    const dstStat = fs.statSync(dstAbs);
-    if (dstStat.isDirectory()) throw new Error('目标路径存在同名目录冲突：' + rel);
-    const fastMatch = prev && prev.sha256 === sha && dstStat.size === entry.bytes &&
-      (prev.targetMtimeMs == null || Math.abs(prev.targetMtimeMs - dstStat.mtimeMs) < 2500);
-    if (fastMatch || (dstStat.size === entry.bytes && sha256File(dstAbs) === sha)) {
-      nextFiles.push({ path: rel, rel, bytes: entry.bytes, sha256: sha, sourceMtimeMs: srcStat.mtimeMs, targetMtimeMs: dstStat.mtimeMs });
-    } else {
-      updated.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: sha, mtimeMs: srcStat.mtimeMs });
-    }
+    const sha = sha256File(srcAbs);
+    if (expectedSha && sha !== expectedSha) throw new Error('源码目录文件校验失败：' + rel);
+    added.push({ rel, srcAbs, dstAbs, bytes: entry.bytes, sha256: sha, mtimeMs: srcStat.mtimeMs });
   }
 
   const removed = [];

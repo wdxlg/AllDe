@@ -3055,6 +3055,33 @@ function usageProviderLabel(runtimeModel, vendor) {
 
 function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, branchStore, chatTaskBridge) {
   const checkpointStore = new AgentCheckpointStore(context, output2);
+  const ocActiveTurns = /* @__PURE__ */ new Map();
+  if (!(globalThis.__ocPendingUpdateCheckpoints instanceof Map)) globalThis.__ocPendingUpdateCheckpoints = /* @__PURE__ */ new Map();
+  globalThis.__ocChatUpdateBridge = {
+    async prepareForUpdate() {
+      globalThis.__ocUpdatingShutdown = true;
+      const snapshot = [];
+      for (const entry of ocActiveTurns.values()) {
+        if (!entry || !entry.sessionResource) continue;
+        try {
+          await Promise.race([entry.flushCheckpoint?.(), new Promise((r) => setTimeout(r, 900))]);
+        } catch {}
+        snapshot.push({
+          sessionResource: entry.sessionResource,
+          checkpointId: entry.checkpointId,
+          hasCheckpoint: Boolean(entry.hasCheckpoint?.()),
+          prompt: String(entry.prompt || "").slice(0, 2000),
+          vendor: entry.vendor || "",
+          modelId: entry.modelId || "",
+          providerModelId: entry.providerModelId || "",
+          workspaceRoot: entry.workspaceRoot || "",
+          savedAt: Date.now()
+        });
+      }
+      return snapshot;
+    },
+    activeCount: () => ocActiveTurns.size
+  };
   // collab-on-chat-engine: 协作成员借用 Chat 的同一个 runAgent 引擎（共用代码层：契约、工具目录、Skill 工具、钩子、AGENTS.md、上下文压缩；
   // 人设与规则由协作侧按成员自己的设定传入，不读 Chat 规则中心的人设）
   try {
@@ -3245,8 +3272,11 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
       workspaceRoots = [codeWorktree.workspacePath];
     }
     const textMerge = branchPlan?.kind === "merge" && !codeMergeRound;
-    const resumeRequested = !branchPlan && isCheckpointResumePrompt(prompt);
-    const historyCheckpointId = resumeRequested ? checkpointIdFromHistory(chatContext) : void 0;
+    const ocThisSessionRes = ocSessionResourceString(request?.sessionResource);
+    const pendingUpdateCpId = !branchPlan && ocThisSessionRes && globalThis.__ocPendingUpdateCheckpoints instanceof Map ? globalThis.__ocPendingUpdateCheckpoints.get(ocThisSessionRes) : void 0;
+    if (pendingUpdateCpId && ocThisSessionRes) globalThis.__ocPendingUpdateCheckpoints.delete(ocThisSessionRes);
+    const resumeRequested = !branchPlan && (Boolean(pendingUpdateCpId) || isCheckpointResumePrompt(prompt));
+    const historyCheckpointId = pendingUpdateCpId || (resumeRequested ? checkpointIdFromHistory(chatContext) : void 0);
     const loadedCheckpoint = historyCheckpointId ? await checkpointStore.load(historyCheckpointId, selectedModel, workspaceRoot3) : void 0;
     const readTools = ["find_files", "list_directory", "read_files", "read_image", "search_files", "get_diagnostics", "lsp"];
     // OpenCode: 以前未打开文件夹时 Code 模式只给 bridge_memory_*，而系统提示仍按 Code 模式描述文件/终端工具，
@@ -3468,6 +3498,20 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         output2.appendLine(`[checkpoint] failed to persist ${checkpointId}: ${error2 instanceof Error ? error2.message : String(error2)}`);
       });
     };
+    const ocActiveTurnKey = !backgroundRun && !branchPlan && ocThisSessionRes ? `${ocThisSessionRes}::${checkpointId}` : "";
+    if (ocActiveTurnKey) {
+      ocActiveTurns.set(ocActiveTurnKey, {
+        sessionResource: ocThisSessionRes,
+        checkpointId,
+        hasCheckpoint: () => checkpointPersisted,
+        flushCheckpoint: () => checkpointWrite,
+        prompt,
+        vendor: selectedVendor || "",
+        modelId: selectedModel || "",
+        providerModelId: selectedProviderModelId || "",
+        workspaceRoot: workspaceRoot3 || ""
+      });
+    }
     output2.appendLine(`[native-chat] request tools total=${requestTools.total} enabled=${requestTools.enabled} mcp=${requestTools.tools.length} names=${requestTools.tools.map((tool) => tool.name).join(",") || "none"}`);
     let ocToolsChangedNote = "";
     try {
@@ -4321,6 +4365,23 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         }
       }
       if (token.isCancellationRequested) {
+        if (globalThis.__ocUpdatingShutdown === true) {
+          output2.appendLine(`[native-chat] paused for source update restart; preserving checkpoint=${checkpointPersisted ? checkpointId : "none"}`);
+          return {
+            metadata: {
+              opencode: true,
+              [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId,
+              ...branchMetadata(),
+              ...autoBranchMetadata(),
+              ...checkpointPersisted ? {
+                [OPENCODE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
+                [OPENCODE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
+                [OPENCODE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
+              } : {},
+              ...serializedToolHistory()
+            }
+          };
+        }
         if (typeof request?.id === "string" && request.id) {
           try { chatTaskBridge?.dispatcher?.taskStore?.cancelTasksForChatRequest?.(request.id); } catch {}
         }
@@ -4431,7 +4492,24 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       await checkpointWrite;
       finishChatPlaceholder(false);
       if (codeWorktree) void removeBranchWorktree(codeWorktree);
-      if (token.isCancellationRequested) {
+      if (token.isCancellationRequested || globalThis.__ocUpdatingShutdown === true) {
+        if (globalThis.__ocUpdatingShutdown === true) {
+          output2.appendLine(`[native-chat] interrupted by source update restart; preserving checkpoint=${checkpointPersisted ? checkpointId : "none"}`);
+          return {
+            metadata: {
+              opencode: true,
+              [CHAT_TASK_OWNER_METADATA_KEY]: chatTaskOwnerId,
+              ...branchMetadata(),
+              ...autoBranchMetadata(),
+              ...checkpointPersisted ? {
+                [OPENCODE_CHECKPOINT_ID_METADATA_KEY]: checkpointId,
+                [OPENCODE_CHECKPOINT_RECOVERABLE_METADATA_KEY]: true,
+                [OPENCODE_CHECKPOINT_REASON_METADATA_KEY]: "update_restart"
+              } : {},
+              ...serializedToolHistory()
+            }
+          };
+        }
         await checkpointStore.delete(checkpointId);
         output2.appendLine("[native-chat] canceled by user");
         return {
@@ -4461,6 +4539,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         }
       };
     } finally {
+      if (ocActiveTurnKey) ocActiveTurns.delete(ocActiveTurnKey);
       try { ocDutyTurnUse?.dispose?.(); } catch {}
       for (const l of ocDutySubLeases) { try { l?.dispose?.(); } catch {} }
       try {

@@ -1881,15 +1881,19 @@ ${custom}` : builtIn;
       child.on("error", (error2) => this.output.appendLine(`[bridge] tailscaled failed to start: ${error2.message}`));
       child.unref();
     }
-    for (let i = 0; i < 20; i++) {
+    let seenPipe = false;
+    for (let i = 0; i < 30; i++) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       try {
-        await this.readTailscaleStatus();
-        return true;
+        const st = await this.readTailscaleStatus();
+        seenPipe = true;
+        const bs = String(st?.BackendState ?? "");
+        // tailscaled 刚拉起时会短暂处于 NoState / Starting，等它完成状态加载再返回
+        if (bs && bs !== "NoState" && bs !== "Starting") return true;
       } catch {
       }
     }
-    return false;
+    return seenPipe;
   }
   /** hark-ts-recover: 重连前确认 tailscaled 可用；不可用就重新拉起免安装版。 */
   async reviveTailscaledForRecovery() {
@@ -1949,7 +1953,22 @@ ${custom}` : builtIn;
       this.lastError = `Tailscale \u540E\u53F0\u670D\u52A1\u6CA1\u6709\u8FD0\u884C\uFF1A${lastError instanceof Error ? lastError.message : String(lastError ?? "")}`;
       return this.getStatus();
     }
-    const backendState = String(status2.BackendState ?? "");
+    let backendState = String(status2.BackendState ?? "");
+    if (!backendState || backendState === "NoState" || backendState === "Starting") {
+      // tailscaled 刚启动或刚恢复，短暂处于 NoState/Starting，最多等 12 秒过渡到 Running
+      for (let w = 0; w < 24; w++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        try {
+          const next = await this.readTailscaleStatus();
+          if (next) {
+            status2 = next;
+            backendState = String(status2.BackendState ?? "");
+            if (backendState && backendState !== "NoState" && backendState !== "Starting") break;
+          }
+        } catch {
+        }
+      }
+    }
     if (backendState !== "Running") {
       this.tunnelConfigValid = false;
       const authUrl = typeof status2.AuthURL === "string" && status2.AuthURL ? status2.AuthURL : "";

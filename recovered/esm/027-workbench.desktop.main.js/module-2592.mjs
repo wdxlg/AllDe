@@ -655,6 +655,61 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
   return { ok: true, sessionResource: (result?.newSessionResource || resource).toString(), images: n, files: files.length, contexts: attachedContext.length - n - files.length, contextFailed: ctxFailed };
 });
 
+// 源码更新重启后，在原 sessionResource 上直接续跑被打断的对话（不新建副本、保持原对话上下文）
+CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (accessor, args) => {
+  const a = args && typeof args === "object" ? args : {};
+  const rawRes = typeof a.sessionResource === "string" ? a.sessionResource.trim() : "";
+  const text = String(a.text || "").trim();
+  if (!rawRes || !text) return { ok: false, reason: "missing_args" };
+  const chatService = accessor.get(IChatService);
+  const widgetService = accessor.get(IChatWidgetService);
+  const lms = accessor.get(ILanguageModelsService);
+  const uri = URI.parse(rawRes);
+  let existing = chatService.getSession(uri);
+  if (!existing && typeof chatService.acquireOrLoadSession === "function") {
+    const cts = new CancellationTokenSource();
+    try {
+      const ref = await chatService.acquireOrLoadSession(uri, "panel" /* Chat */, cts.token, "OpenCode#updateResume");
+      if (ref) {
+        ocFbHold(ref);
+        existing = ref.object;
+      }
+    } finally {
+      cts.dispose();
+    }
+  }
+  if (!existing) return { ok: false, reason: "session_not_found" };
+  if (existing.requestInProgress?.get?.() || existing.hasActiveRequest?.get?.()) {
+    return { ok: true, alreadyRunning: true, sessionResource: existing.sessionResource.toString() };
+  }
+  try {
+    await widgetService.openSession(existing.sessionResource, ChatViewPaneTarget);
+  } catch {}
+  const target = ocRemoteChatTarget(chatService, widgetService, lms, existing.sessionResource);
+  const opts = {};
+  let modelId = "";
+  if (a.model && typeof a.model === "object" && (a.model.vendor || a.model.id)) {
+    for (const id of lms.getLanguageModelIds?.() ?? []) {
+      const m = lms.lookupLanguageModel(id);
+      if (m && (!a.model.vendor || String(m.vendor) === String(a.model.vendor)) && (!a.model.id || String(m.id) === String(a.model.id))) {
+        modelId = id;
+        break;
+      }
+    }
+  }
+  modelId ||= target?.picked?.() || "";
+  if (modelId) {
+    opts.userSelectedModelId = modelId;
+    if (target) opts.userSelectedModelConfiguration = target.read(modelId);
+  }
+  Object.assign(opts, target?.widgetFor?.()?.getModeRequestOptions?.() || {});
+  const result = await chatService.sendRequest(existing.sessionResource, text, opts);
+  if (result && result.kind === "rejected") {
+    return { ok: false, reason: String(result.reason || "rejected") };
+  }
+  return { ok: true, sessionResource: (result?.newSessionResource || existing.sessionResource).toString() };
+});
+
 CommandsRegistry.registerCommand("opencode.chat.pendingConfirmations", (accessor) => {
   const chatService = accessor.get(IChatService);
   const items = [];
