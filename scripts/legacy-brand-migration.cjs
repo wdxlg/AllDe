@@ -27,6 +27,34 @@ let failed = 0;
 const exists = p => { try { fs.lstatSync(p); return true; } catch { return false; } };
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
+// 持久化数据里的格式标识（"format": "opencode.xxx"）改为新名，否则规则/检查点读取报 RULES_SCHEMA_UNSUPPORTED。单独标记，老用户也会补跑一次。
+const fmtMarker = path.join(newRoaming, '.legacy-brand-formats.json');
+if (!exists(fmtMarker) || process.argv.includes('--force')) {
+  try {
+    const loc = readJson(path.join(newRoaming, 'data-location.json'));
+    const roots = [loc && loc.dataRoot, newRoaming].filter(r => typeof r === 'string' && exists(r));
+    const fmtRe = new RegExp('("format"\\s*:\\s*")' + LEGACY.lower + '\\.', 'g');
+    let n = 0;
+    const walk = (d, depth) => {
+      if (depth > 10) return;
+      let es; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+      for (const e of es) {
+        const f = path.join(d, e.name);
+        if (e.isDirectory()) { if (!/^(node_modules|\.git|CachedData|Cache|GPUCache|Code Cache)$/.test(e.name) && !e.name.includes('pre-allde-format')) walk(f, depth + 1); continue; }
+        if (!e.isFile() || !e.name.endsWith('.json')) continue;
+        try {
+          if (fs.statSync(f).size > 20 * 1024 * 1024) continue;
+          const t = fs.readFileSync(f, 'utf8'); const nt = t.replace(fmtRe, '$1' + NEW.lower + '.');
+          if (nt !== t) { const tmp = f + '.tmp-brand'; fs.writeFileSync(tmp, nt); fs.renameSync(tmp, f); n++; }
+        } catch {}
+      }
+    };
+    for (const r of roots) walk(r, 0);
+    fs.mkdirSync(newRoaming, { recursive: true });
+    fs.writeFileSync(fmtMarker, JSON.stringify({ files: n, roots, at: new Date().toISOString() }, null, 2));
+    log.push('formats: ' + n + ' files');
+  } catch (e) { log.push('formats failed: ' + (e && e.message)); }
+}
 if (exists(marker) && !process.argv.includes('--force')) process.exit(0);
 // 旧版还在运行时不迁移（目录被占用会迁一半），下次启动再试
 if (isWin && !process.argv.includes('--force')) {
