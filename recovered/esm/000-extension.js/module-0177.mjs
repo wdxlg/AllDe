@@ -4132,7 +4132,7 @@ function registerOpenCodeNativeChat(context, runtime, output2, modelProviders, b
         })(),
         // OpenCode: 「权限」中需询问的 agent-host 内工具（apply_patch 等）执行前先请求用户确认
         ...ocApproveTools.length ? { approveTools: ocApproveTools } : {},
-        hookEvents: ocHookConfig.events.filter((event) => event === "beforeToolUse" || event === "afterToolUse"),
+        hookEvents: ocHookConfig.events.filter((event) => event === "beforeToolUse" || event === "afterToolUse" || event === "stop" /* loop-hardening-20261204:extstop */),
         // dsh-subagents: 对话「子智能体」选项——关闭时不提供子智能体工具；深度/并行上限/子智能体模型/可选模型只在与默认不同时传
         ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel, ocSubagentChoices, { provider: selectedVendor ?? "opencode", model: selectedProviderModelId }),
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],
@@ -4466,7 +4466,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       const turnUsage = collectTurnUsageStats(result?.trace);
       ocAgentsView?.finish(ocLive.key, token.isCancellationRequested ? "cancelled" : "done");
       ocLiveTurnUsage.delete(ocLive.key);
-      if (ocHookConfig.events.includes("stop")) void runHooks(ocHookConfig, "stop", { status: token.isCancellationRequested ? "cancelled" : String(result?.status ?? "completed"), workspace: workspaceRoot3 }, workspaceRoot3, (line) => output2.appendLine(line)).catch(() => void 0);
+      if (ocHookConfig.events.includes("stop") && !result?.ocStopHookRan /* loop-hardening-20261204:extstopskip */) void runHooks(ocHookConfig, "stop", { status: token.isCancellationRequested ? "cancelled" : String(result?.status ?? "completed"), workspace: workspaceRoot3 }, workspaceRoot3, (line) => output2.appendLine(line)).catch(() => void 0);
       // usage-ledger-step01: 记入本机用量统计（只记 token 数和模型）。
       if (turnUsage && !ocDutyTurn) recordUsage({ source: backgroundRun ? "native-chat-background" : "native-chat", provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), models: turnUsage.models?.length ? turnUsage.models : [selectedModel], input: turnUsage.input, output: turnUsage.output, cacheRead: turnUsage.cacheRead, cacheWrite: turnUsage.cacheWrite, reasoning: turnUsage.reasoning, steps: turnUsage.steps, durationMs });
       let turnUsageMeta;

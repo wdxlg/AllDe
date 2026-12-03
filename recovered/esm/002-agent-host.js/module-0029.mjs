@@ -43,6 +43,9 @@ var unsupportedResponsesRoutes = /* @__PURE__ */ new Map();
 
 // split-0029-step01: 消息格式转换已移到 agent-message-formats.mjs
 var MAX_PARALLEL_TOOL_CALLS = 8;
+// loop-hardening-20261204:consts 同一工具同一参数连续失败：第 3 次提醒模型换做法，第 5 次结束本轮交还用户
+var OC_REPEAT_FAIL_WARN = 3;
+var OC_REPEAT_FAIL_STOP = 5;
 
 var MAX_GENERIC_HISTORY_ITEMS = 40;
 
@@ -535,6 +538,34 @@ async function mapWithConcurrency(values, concurrency, fn) {
   return results;
 }
 
+
+// loop-hardening-20261204:batches 同一步里的命令类工具按顺序逐个执行（两个构建、两条 git 同时跑会互相打架）；
+// 其余工具（读文件、搜索、apply_patch——它自带路径锁与版本校验）仍并行。结果保持原顺序。
+var OC_SERIAL_TOOLS = /* @__PURE__ */ new Set(["run_command", "cancel_command"]);
+function ocIsSerialTool(prepared) {
+  const name = String(prepared?.toolName ?? "");
+  if (!name || name.startsWith("mcp__")) return false;
+  return OC_SERIAL_TOOLS.has(name) || /(?:^|_)(?:command|terminal|shell)(?:_|$)/i.test(name);
+}
+async function ocRunToolBatches(values, concurrency, fn) {
+  const results = new Array(values.length);
+  let group = [];
+  const flush = async () => {
+    if (!group.length) return;
+    const batch = group;
+    group = [];
+    const out = await mapWithConcurrency(batch.map((item) => item.value), concurrency, (value, index) => fn(value, batch[index].index));
+    batch.forEach((item, index) => { results[item.index] = out[index]; });
+  };
+  for (let index = 0; index < values.length; index += 1) {
+    if (ocIsSerialTool(values[index])) {
+      await flush();
+      results[index] = await fn(values[index], index);
+    } else group.push({ value: values[index], index });
+  }
+  await flush();
+  return results;
+}
 
 var ocMcpClientPool = /* @__PURE__ */ new Map();
 var OC_MCP_IDLE_CLOSE_MS = 45000;
@@ -1486,6 +1517,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocDeliverableExt = /\.(?:html?|pdf|docx?|xlsx?|csv|pptx?|md|png|jpe?g|gif|webp|svg|mp4|mp3|wav|zip|7z|exe|apk)$/i;
     let promptToolMode = false;
     let overflowRetries = 0;
+    // loop-hardening-20261204:state
+    const ocRepeatFail = /* @__PURE__ */ new Map();
+    let ocStopHookBlocks = 0;
+    let ocStopRan = false;
     let ocLoadedInstructions;
     for (let step = firstStep; ; step += 1) {
       input2.signal?.throwIfAborted();
@@ -1829,6 +1864,26 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             continue;
           }
         }
+        // loop-hardening-20261204:stophook 项目 hooks 的 stop：回复结束前运行；拦截（exit 2 / decision deny）时把原因交给模型继续做，每轮最多 3 次
+        if (!input2.subagentNode && ocStopHookBlocks < 3 && typeof input2.runHook === "function" && Array.isArray(input2.hookEvents) && input2.hookEvents.includes("stop")) {
+          let ocStopVerdict;
+          try {
+            ocStopVerdict = await input2.runHook("stop", { status: "completed", answer: String(typeof message.content === "string" ? message.content : "").slice(0, 20000) });
+          } catch {
+          }
+          ocStopRan = true;
+          if (ocStopVerdict?.decision === "deny") {
+            ocStopHookBlocks += 1;
+            messages.push({
+              role: "assistant",
+              content: typeof message.content === "string" ? message.content : message.content ?? "",
+              ...deepSeekThinking ? { reasoning_content: typeof message.reasoning_content === "string" ? message.reasoning_content : "" } : {},
+              ...Array.isArray(message.anthropic_thinking) ? { anthropic_thinking: message.anthropic_thinking } : {}
+            });
+            messages.push({ role: "user", content: `<system-reminder>\nA project stop hook did not let this turn finish yet. Address this, then finish:\n${String(ocStopVerdict.reason ?? "").slice(0, 4000)}\n</system-reminder>` });
+            continue;
+          }
+        }
         // present-files: 参照 WorkBuddy（关键结果必须先 present_files 再结束）——新建了交付类文件却没交付时，提醒一次再继续
         console.error(`[present-files] end-of-turn deliverables=${ocCreatedDeliverables.size} presented=${ocPresentedFiles} reminded=${ocPresentReminded} sub=${!!input2.subagentNode} hasTool=${availableToolNames.has("present_files")}`);
         if (!ocPresentReminded && !ocPresentedFiles && !input2.subagentNode && ocCreatedDeliverables.size && availableToolNames.has("present_files")) {
@@ -1854,6 +1909,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           toolNames,
           answerStreamed: Boolean(completion.emittedContent && input2.onTrace),
           ...contextCheckpointResult(),
+          ...ocStopRan ? { ocStopHookRan: true } : {} /* loop-hardening-20261204:stopflag */,
           ...ocTurnReplayResult(input2, messages, cs, { ...message, ...deepSeekThinking ? {} : { reasoning_content: void 0 } })
         };
       }
@@ -1910,10 +1966,18 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         // tool-defer-step01: 直接调用了未加载的延迟工具时，把它的定义加进后续请求
         if (toolName !== TOOL_SEARCH_TOOL_NAME) loadDeferredTools([toolName]);
         let args;
+        // loop-hardening-20261204:badjson 参数不是合法 JSON 时不再静默变成 {} 去执行，而是报错让模型重发
         try {
-          args = typeof rawArgs === "string" ? JSON.parse(rawArgs) : rawArgs;
-        } catch {
-          args = {};
+          args = typeof rawArgs === "string" ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs;
+        } catch (ocJsonError) {
+          const ocDetail = ocJsonError instanceof Error ? ocJsonError.message : String(ocJsonError);
+          return {
+            call,
+            toolName,
+            args: {},
+            ocShortCircuitIsError: true,
+            ocShortCircuit: `INVALID_TOOL_ARGUMENTS: the arguments for ${toolName} were not valid JSON (${ocDetail}); nothing was executed. Resend the call with a complete, valid JSON object. Start of what was received: ${String(rawArgs).slice(0, 300)}`
+          };
         }
         // gemini-schema-20261125: 兼容 schema 把自由对象改成了 JSON 字符串，按原 schema 还原
         args = restoreToolArguments(toolName, args);
@@ -1930,8 +1994,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         return { call, toolName, args };
       });
       const batchStartedAt = Date.now();
-      const baseToolRunner = ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => prepared.ocShortCircuit !== void 0 ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: prepared.ocShortCircuit, toolImages: [], durationMs: 0 } : !prepared.unavailableReason && prepared.toolName === TOOL_SEARCH_TOOL_NAME ? /*meow:short*/ { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: searchDeferredTools(prepared.args), toolImages: [], durationMs: 0 } : executeToolCall(prepared));
-      const completedCalls = await mapWithConcurrency(
+      const baseToolRunner = ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => prepared.ocShortCircuit !== void 0 ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: prepared.ocShortCircuitIsError === true /* loop-hardening-20261204:shortcircuiterr */ }, toolText: prepared.ocShortCircuit, toolImages: [], durationMs: 0 } : !prepared.unavailableReason && prepared.toolName === TOOL_SEARCH_TOOL_NAME ? /*meow:short*/ { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: searchDeferredTools(prepared.args), toolImages: [], durationMs: 0 } : executeToolCall(prepared));
+      /* loop-hardening-20261204:usebatches */ const completedCalls = await ocRunToolBatches(
         preparedCalls,
         MAX_PARALLEL_TOOL_CALLS,
         async (prepared) => {
@@ -2042,6 +2106,34 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             toolImages
           )
         });
+      }
+      // loop-hardening-20261204:repeat 同一工具同一参数连续失败：到 3 次提醒换做法，到 5 次结束本轮交还用户
+      {
+        let ocStopText = "";
+        for (const ocDone of completedCalls) {
+          const ocFailed = Boolean(ocDone.toolResult && typeof ocDone.toolResult === "object" && ocDone.toolResult.isError === true);
+          let ocSig = String(ocDone.toolName ?? "");
+          try {
+            const a = ocDone.call?.function?.arguments;
+            ocSig += "\u0000" + (typeof a === "string" ? a : JSON.stringify(a ?? {}));
+          } catch {
+          }
+          if (!ocFailed) {
+            ocRepeatFail.delete(ocSig);
+            continue;
+          }
+          const ocCount = (ocRepeatFail.get(ocSig) ?? 0) + 1;
+          ocRepeatFail.set(ocSig, ocCount);
+          if (ocCount >= OC_REPEAT_FAIL_STOP) {
+            ocStopText = `已停止：${ocDone.toolName} 用完全相同的参数连续失败了 ${ocCount} 次，为避免空转浪费，本轮先停在这里。最后一次错误：${String(ocDone.toolText ?? "").slice(0, 600)}`;
+          } else if (ocCount >= OC_REPEAT_FAIL_WARN) {
+            messages.push({ role: "user", content: `<system-reminder>\n${ocDone.toolName} has now failed ${ocCount} times in a row with exactly the same arguments. Do not repeat it unchanged: read the error, change the arguments or the approach, or ask the user.\n</system-reminder>` });
+          }
+        }
+        if (ocStopText) {
+          emitTrace({ type: "model", step, data: { content: ocStopText, tool_calls: [], finish_reason: "repeat_failure_guard" } });
+          return { status: "completed", answer: ocStopText, trace, toolNames, ...contextCheckpointResult() };
+        }
       }
       // dsh-context-align item3: 访问到的子目录里还没发过的工作区指令文件
       try {

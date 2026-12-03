@@ -145,7 +145,7 @@ export function createCollabAgentEngine(deps) {
       }
       let hooks;
       try { if (root) hooks = deps.loadHookConfig?.(root); } catch (error) { log('hooks unavailable: ' + (error?.message || error)); }
-      const hookEvents = (hooks?.events || []).filter(event => event === 'beforeToolUse' || event === 'afterToolUse');
+      const hookEvents = (hooks?.events || []).filter(event => event === 'beforeToolUse' || event === 'afterToolUse' || event === 'stop' /* loop-hardening-20261204:collabstop */);
       const subagentBlock = options.subagentParams && typeof options.subagentParams === 'object'
         ? options.subagentParams
         : { subagents: false };

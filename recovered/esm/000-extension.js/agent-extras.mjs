@@ -265,7 +265,7 @@ export function loadHooks(hookFiles, trusted) {
         if (!entry || typeof entry.command !== "string" || !entry.command.trim()) continue;
         let matcher;
         try { matcher = typeof entry.matcher === "string" && entry.matcher ? new RegExp(`^(?:${entry.matcher})$`) : void 0; } catch { errors.push(`${file}：matcher 无效 ${entry.matcher}`); continue; }
-        hooks[event].push({ command: entry.command, matcher, timeoutMs: Math.min(600, Math.max(1, Number(entry.timeout) || 60)) * 1e3, cwd: pathX.dirname(pathX.dirname(file)), file });
+        hooks[event].push({ command: entry.command, matcher, timeoutMs: Math.min(600, Math.max(1, Number(entry.timeout) || 60)) * 1e3, cwd: pathX.dirname(pathX.dirname(file)), file, failClosed: entry.failClosed === true /* loop-hardening-20261204:failclosed */ });
       }
     }
   }
@@ -296,6 +296,10 @@ export async function runHooks(config, event, payload, cwd, log) {
     let parsed;
     try { parsed = JSON.parse(r.stdout.trim()); } catch { }
     log?.(`[hooks] ${event}${payload.tool ? ` ${payload.tool}` : ""} → ${hook.command.slice(0, 80)} exit=${r.code}`);
+    // loop-hardening-20261204:failclosedrun hook 写了 "failClosed": true 时，hook 自身出错/超时也按拦截处理（默认仍放行）
+    if (hook.failClosed && r.code !== 0 && r.code !== 2 && parsed?.decision !== "allow") {
+      return { decision: "deny", reason: clipX(`hook 运行失败（failClosed）：${hook.command} exit=${r.code} ${r.stderr.trim()}`, 2000) };
+    }
     if (r.code === 2 || parsed?.decision === "deny" || parsed?.permission === "deny") {
       return { decision: "deny", reason: clipX(parsed?.reason || r.stderr.trim() || r.stdout.trim() || `hook 拦截：${hook.command}`, 2000) };
     }
