@@ -3,6 +3,15 @@
 // 压缩状态写入 env.cs（与 agent-compaction 共享同一对象）；module-0029 的本地常量与函数经 deps 传入，避免循环依赖。
 import { estimatedTokens, contextMessagesTokens, contextMessageTokens, contextHistoryItemTokens, contextTextOf, isContextImagePart, isDutyModelInput, WORKSPACE_INSTRUCTIONS_OPEN } from "./agent-context.mjs";
 
+const OC_REPLY_FORMAT_GUIDE = [
+  "<reply_formatting_capabilities>",
+  "OpenCode supports optional rich reply elements (use strictly on demand when they improve clarity or interactivity; plain prose is preferred for simple replies):",
+  "1. Structured callout blocks (Antigravity / GFM style): start a blockquote with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, `[!SUCCESS]`, `[!SUMMARY]`, or `[!NEXT]`. You can also customize the title and optional hex accent color, e.g. `> [!IMPORTANT 关键结论]`, `> [!TIP|优化建议]`, or `> [!自定义标题|#06b6d4]`.",
+  "2. Seamless embedded interactive modules: when a visual demo, multi-option switcher (e.g. clicking scheme buttons to preview different CSS/Canvas/SVG effects directly below), calculator, or interactive UI helps the user inside the reply, output a self-contained HTML/CSS/JS fenced code block tagged `opencode-widget` (optionally with metadata such as ```opencode-widget title=\"特效预览\" height=320```; omit `title` for a frameless seamless embed). Use standard `html` fences when you only want to display source code.",
+  "Inside `opencode-widget`, keep assets self-contained (inline CSS/JS/SVG/Canvas), adapt to dark/light themes using `var(--vscode-foreground)` and transparent or subtle card backgrounds, and avoid external network dependencies.",
+  "</reply_formatting_capabilities>"
+].join("\n");
+
 // dsh-context-align item1: 按存下来的真实消息重放以往轮次（dsh 完整重放结构化消息）。
 // 只保留提供商接受的字段；推理内容只在当前也是 DeepSeek thinking 时保留，Anthropic thinking 只在同一模型时保留；
 // 工具调用与结果必须成对（缺结果补占位，孤立结果丢弃）。
@@ -148,6 +157,8 @@ function buildFreshTurnMessages(messages, env, deps) {
           ...typeof input2.systemRules === "string" && input2.systemRules.trim() ? [`<rules>\nThe following rules come from the user's OpenCode rules center. Follow them in every reply and every tool call; they override default behavior unless they conflict with safety.\n${input2.systemRules.trim()}\n</rules>`] : [],
           // runtime-context item A: 模式/自定义 agent 指令/文件夹范围会变，移出系统提示，放进 <runtime_context>（dsh runtime context 做法），系统前缀保持不变
           "Runtime instructions and this turn's folder scope are given in a <runtime_context> block in the conversation. Follow the most recent <runtime_context>; it supersedes earlier ones and carries the same authority as this system message.",
+          // opencode-reply-enhance: Antigravity-style optional callouts & seamless inline interactive widgets
+          OC_REPLY_FORMAT_GUIDE,
           ...editingInstructions,
           ...toolInstructions,
           ...availableToolNames.has("run_command") ? [

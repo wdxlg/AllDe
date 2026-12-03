@@ -54,6 +54,8 @@ import { IContextMenuService } from "./module-0488.mjs";
 import { IHoverService } from "./module-0520.mjs";
 import { IChatService } from "./module-0972.mjs";
 import { ITextModelService } from "./module-0081.mjs";
+import { IWebviewService } from "./module-1042.mjs";
+import { ocIsWidgetLanguage, ocEnsureReplyEnhanceStyles, ocHydrateCalloutColors, OcInlineWidgetPart } from "./opencode-reply-enhance.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.ts
@@ -161,11 +163,15 @@ var ChatMarkdownContentPart = class extends Disposable {
       }
       const previousRenderStore = renderStore.clearAndLeak();
       const reusableOutputCodeBlockRefs = /* @__PURE__ */ new Map();
+      const reusableWidgetRefs = /* @__PURE__ */ new Map();
       for (const ref of this.allRefs) {
         if (ref.object instanceof ChatOutputCodeBlockPart) {
           const outputRef = ref;
           previousRenderStore?.deleteAndLeak(outputRef);
           reusableOutputCodeBlockRefs.set(outputRef.object.reuseKey, outputRef);
+        } else if (ref.object instanceof OcInlineWidgetPart) {
+          previousRenderStore?.deleteAndLeak(ref);
+          reusableWidgetRefs.set(ref.object.reuseKey, ref);
         }
       }
       previousRenderStore?.dispose();
@@ -194,7 +200,8 @@ var ChatMarkdownContentPart = class extends Disposable {
         codeBlockRendererSync: (languageId, text2, raw) => {
           const isCodeBlockComplete = !isResponseVM(context2.element) || context2.element.isComplete || !raw || codeblockHasClosingBackticks(raw);
           const hasChatOutputRenderer = !!languageId && this.chatOutputRendererService.hasCodeBlockRenderer(languageId);
-          if ((!text2 || text2.startsWith("<vscode_codeblock_uri") && !text2.includes("\n")) && !isCodeBlockComplete && !hasChatOutputRenderer) {
+          const isOcInlineWidget = ocIsWidgetLanguage(languageId, raw);
+          if ((!text2 || text2.startsWith("<vscode_codeblock_uri") && !text2.includes("\n")) && !isCodeBlockComplete && !hasChatOutputRenderer && !isOcInlineWidget) {
             const hideEmptyCodeblock = $48("div");
             hideEmptyCodeblock.style.display = "none";
             return hideEmptyCodeblock;
@@ -260,6 +267,22 @@ var ChatMarkdownContentPart = class extends Disposable {
             editDeltaInfo: EditDeltaInfo.fromText(text2)
           };
           if (element.isCompleteAddedRequest || !codemapperUri || !isEdit) {
+            if (isOcInlineWidget) {
+              const refW = this.renderInlineWidgetCodeBlock(languageId, codeBlockText, raw, globalIndex, context2, isCodeBlockComplete, reusableWidgetRefs);
+              this._codeblocks.push({
+                ...baseCodeBlockInfo,
+                codemapperUri: codeBlockInfo.codemapperUri,
+                isStreamingEdit: false,
+                get uri() {
+                  return void 0;
+                },
+                focus() {
+                  refW.object.element?.focus?.();
+                }
+              });
+              store.add(refW);
+              return refW.object.element;
+            }
             if (hasChatOutputRenderer) {
               const ref3 = this.renderChatOutputCodeBlock(languageId, codeBlockText, globalIndex, context2, isCodeBlockComplete, reusableOutputCodeBlockRefs);
               this._codeblocks.push({
@@ -352,9 +375,12 @@ var ChatMarkdownContentPart = class extends Disposable {
         scrollable.scanDomNode();
       }
       store.add(wrapTablesWithScrollable(this.domNode, layoutParticipants));
+      ocEnsureReplyEnhanceStyles(this.domNode.ownerDocument);
+      ocHydrateCalloutColors(this.domNode);
       this.domNode.dataset.ocStreaming = (!isResponseVM(element) || element.isComplete) ? "0" : "1";
       globalThis.__ocRestampMarkdownDom?.(this.domNode);
       dispose(reusableOutputCodeBlockRefs.values());
+      dispose(reusableWidgetRefs.values());
     };
     doRenderMarkdown();
     this._incrementalMorpher?.seed(
@@ -418,6 +444,38 @@ var ChatMarkdownContentPart = class extends Disposable {
       object: codeBlock,
       isStale: () => false,
       dispose: () => codeBlock.dispose()
+    };
+    this.allRefs.push(ref);
+    return ref;
+  }
+  renderInlineWidgetCodeBlock(languageId, text2, raw, codeBlockIndex, context2, isComplete, reusableWidgetRefs) {
+    const reuseKey = OcInlineWidgetPart.makeReuseKey(context2.element.id, codeBlockIndex, languageId);
+    const reusableRef = reusableWidgetRefs.get(reuseKey);
+    if (reusableRef) {
+      reusableWidgetRefs.delete(reuseKey);
+      reusableRef.object.updateStreaming(text2, raw, isComplete);
+      this.allRefs.push(reusableRef);
+      return reusableRef;
+    }
+    let webviewService = null;
+    try {
+      webviewService = this.instantiationService.invokeFunction((accessor) => accessor.get(IWebviewService));
+    } catch {}
+    const widget = new OcInlineWidgetPart({
+      reuseKey,
+      webviewService,
+      doc: this.domNode.ownerDocument,
+      win: getWindow(this.domNode),
+      lang: languageId,
+      raw,
+      code: text2,
+      isComplete,
+      onDidChangeHeight: () => this._onDidChangeHeight.fire()
+    });
+    const ref = {
+      object: widget,
+      isStale: () => false,
+      dispose: () => widget.dispose()
     };
     this.allRefs.push(ref);
     return ref;
@@ -506,6 +564,8 @@ var ChatMarkdownContentPart = class extends Disposable {
         ref.object.layout(width2);
       } else if (ref.object instanceof ChatOutputCodeBlockPart) {
         ref.object.layout(width2);
+      } else if (ref.object instanceof OcInlineWidgetPart) {
+        ref.object.layout(width2);
       } else if (ref.object instanceof MarkdownDiffBlockPart) {
         ref.object.layout(width2);
       } else if (ref.object instanceof CollapsedCodeBlock) {
@@ -536,7 +596,7 @@ var ChatMarkdownContentPart = class extends Disposable {
   }
   onDidRemount() {
     for (const ref of this.allRefs) {
-      if (ref.object instanceof CodeBlockPart || ref.object instanceof ChatOutputCodeBlockPart) {
+      if (ref.object instanceof CodeBlockPart || ref.object instanceof ChatOutputCodeBlockPart || ref.object instanceof OcInlineWidgetPart) {
         ref.object.onDidRemount();
       }
     }

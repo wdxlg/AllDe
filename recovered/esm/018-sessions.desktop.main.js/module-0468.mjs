@@ -19,6 +19,7 @@ import { parse2 } from "./module-0265.mjs";
 import { cloneAndChange } from "./module-0098.mjs";
 import { basename2, dirname2, resolvePath } from "./module-0034.mjs";
 import { basename } from "./module-0026.mjs";
+import { parseOcCalloutHeader, ocEscapeHtml } from "./opencode-reply-enhance.mjs";
 
 
 // src/vs/base/browser/markdownRenderer.ts
@@ -95,27 +96,26 @@ function createAlertBlockquoteRenderer(fallbackRenderer) {
     if (firstTextToken?.type !== "text") {
       return fallbackRenderer.call(this, token);
     }
-    const pattern = /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*?\n*/i;
-    const match2 = firstTextToken.raw.match(pattern);
-    if (!match2) {
+    const callout = parseOcCalloutHeader(firstTextToken.raw);
+    if (!callout) {
       return fallbackRenderer.call(this, token);
     }
-    firstTextToken.raw = firstTextToken.raw.replace(pattern, "");
-    firstTextToken.text = firstTextToken.text.replace(pattern, "");
-    const alertIcons = {
-      "note": "info",
-      "tip": "light-bulb",
-      "important": "comment",
-      "warning": "alert",
-      "caution": "stop"
-    };
-    const type = match2[1];
-    const typeCapitalized = type.charAt(0).toUpperCase() + type.slice(1).toLowerCase();
-    const severity = type.toLowerCase();
-    const iconHtml = renderIcon({ id: alertIcons[severity] }).outerHTML;
+    firstTextToken.raw = firstTextToken.raw.slice(callout.matchLength);
+    firstTextToken.text = firstTextToken.text.slice(callout.matchLength);
+    const iconHtml = renderIcon({ id: callout.icon }).outerHTML;
+    const titleHtml = ocEscapeHtml(callout.title);
+    const colorAttr = callout.color ? ` data-callout-color="${ocEscapeHtml(callout.color)}"` : "";
+    const headerHtml = `<span data-oc-callout-title="1">${iconHtml}${titleHtml}</span>`;
+    const onlyEmptyFirstPara = paragraphTokens.length === 1 && !firstTextToken.raw.trim();
+    if (onlyEmptyFirstPara) {
+      const restHtml = tokens.length > 1 ? this.parser.parse(tokens.slice(1)) : "";
+      return `<blockquote data-severity="${callout.severity}"${colorAttr}><p>${headerHtml}</p>${restHtml}</blockquote>\n`;
+    }
     const content = this.parser.parse(tokens);
-    return `<blockquote data-severity="${severity}"><p><span>${iconHtml}${typeCapitalized}</span>${content.substring(3)}</blockquote>
-`;
+    if (content.startsWith("<p>")) {
+      return `<blockquote data-severity="${callout.severity}"${colorAttr}><p>${headerHtml}${content.substring(3)}</blockquote>\n`;
+    }
+    return `<blockquote data-severity="${callout.severity}"${colorAttr}><p>${headerHtml}</p>${content}</blockquote>\n`;
   };
 }
 
@@ -444,6 +444,8 @@ var allowedMarkdownHtmlAttributes = Object.freeze([
   "data-code",
   "data-href",
   "data-severity",
+  "data-callout-color",
+  "data-oc-callout-title",
   // Only allow very specific styles
   {
     attributeName: "style",

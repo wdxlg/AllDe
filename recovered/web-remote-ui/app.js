@@ -191,6 +191,83 @@
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => "<code>" + esc(codes[+i]) + "</code>");
   }
   // 代码块：原生 [data-code] > .interactive-result-code-block > .interactive-result-code-block-toolbar(.monaco-toolbar) + .interactive-result-editor
+  const OC_CALLOUT_PRESETS = {
+    note: { severity: "note", icon: "info", title: "NOTE" },
+    tip: { severity: "tip", icon: "light-bulb", title: "TIP" },
+    important: { severity: "important", icon: "comment", title: "IMPORTANT" },
+    warning: { severity: "warning", icon: "alert", title: "WARNING" },
+    caution: { severity: "caution", icon: "stop", title: "CAUTION" },
+    success: { severity: "success", icon: "pass", title: "SUCCESS" },
+    summary: { severity: "summary", icon: "checklist", title: "SUMMARY" },
+    next: { severity: "next", icon: "arrow-right", title: "NEXT" }
+  };
+  const OC_WIDGET_LANGS = new Set(["opencode-widget", "oc-widget", "widget", "interactive", "html-widget"]);
+  let ocWrWidgetSeq = 0;
+  function parseCalloutHeader(line) {
+    const m = String(line || "").match(/^\s*\[!([^\]\r\n]{1,80})\](?:[ \t]+([^\r\n]{1,80}))?[ \t]*$/);
+    if (!m) return null;
+    const rawTag = m[1].trim(), trailing = (m[2] || "").trim();
+    if (!rawTag) return null;
+    const parts = rawTag.split("|").map((s) => s.trim()).filter(Boolean);
+    let presetKey = "", customColor = "", title = "";
+    for (const part of parts) {
+      if (!customColor && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(part)) { customColor = part; continue; }
+      const lower = part.toLowerCase();
+      if (!presetKey && Object.prototype.hasOwnProperty.call(OC_CALLOUT_PRESETS, lower)) { presetKey = lower; continue; }
+      if (!presetKey) {
+        const sp = part.match(/^([a-zA-Z]+)[ \t]+(.+)$/);
+        if (sp && Object.prototype.hasOwnProperty.call(OC_CALLOUT_PRESETS, sp[1].toLowerCase())) {
+          presetKey = sp[1].toLowerCase(); if (!title) title = sp[2].trim(); continue;
+        }
+      }
+      if (!title) title = part;
+    }
+    if (!title && trailing) title = trailing;
+    const preset = presetKey ? OC_CALLOUT_PRESETS[presetKey] : null;
+    return { severity: preset ? preset.severity : "custom", icon: preset ? preset.icon : "sparkle", title: title || (preset ? preset.title : rawTag), color: customColor };
+  }
+  function buildWidgetSrcdoc(rawCode, wid) {
+    const code = String(rawCode || "").trim();
+    const baseCss = '<style data-oc-widget-base>:root{color-scheme:dark light;}*,*::before,*::after{box-sizing:border-box;}html{margin:0;padding:0;height:auto;background:transparent;overflow-x:auto;overflow-y:hidden;}body{margin:0;padding:12px 14px;min-height:0;background:transparent;color:#e5e7eb;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.5;overflow-x:auto;overflow-y:hidden;}button,input,select,textarea{font:inherit;color:inherit;}</style>';
+    const bridge = '<script data-oc-widget-bridge>(function(){var wid=' + JSON.stringify(wid) + ';function post(m){try{if(m&&typeof m==="object")m.widgetId=wid;window.parent&&window.parent!==window&&window.parent.postMessage(m,"*");}catch(_){}}var lastH=0,raf=0;function measure(){raf=0;try{var b=document.body;if(!b)return;var h=Math.ceil(Math.max(b.scrollHeight,b.offsetHeight));if(h>0&&Math.abs(h-lastH)>=2){lastH=h;post({type:"oc-widget-resize",height:h});}}catch(_){}}function sched(){if(!raf)raf=requestAnimationFrame(measure);}window.opencodeWidget={resize:function(h){var n=Math.ceil(Number(h)||0);if(n>=40){lastH=n;post({type:"oc-widget-resize",height:n});}else sched();},copy:function(t){post({type:"oc-widget-copy",text:String(t??"")});}};if(typeof ResizeObserver==="function"){var ro=new ResizeObserver(sched);window.addEventListener("DOMContentLoaded",function(){if(document.body)ro.observe(document.body);sched();});}if(typeof MutationObserver==="function"){window.addEventListener("DOMContentLoaded",function(){if(document.body)new MutationObserver(sched).observe(document.body,{childList:true,subtree:true,attributes:true});});}window.addEventListener("load",function(){sched();setTimeout(sched,120);setTimeout(sched,450);});setTimeout(sched,60);})();<\/script>';
+    const head = baseCss + bridge;
+    if (/<head\b[^>]*>/i.test(code)) return code.replace(/<head\b[^>]*>/i, (m) => m + "\n" + head + "\n");
+    if (/<html\b[^>]*>/i.test(code)) return code.replace(/<html\b[^>]*>/i, (m) => m + "\n<head><meta charset=\"utf-8\">" + head + "</head>\n");
+    return '<!doctype html><html><head><meta charset="utf-8">' + head + '</head><body>\n' + code + '\n</body></html>';
+  }
+  function widgetBlockHtml(code, infoStr) {
+    const info = String(infoStr || "");
+    let title = "", height = 260, maxHeight = 1200;
+    const tm = info.match(/title\s*=\s*(?:"([^"]{1,80})"|'([^']{1,80})'|([^\s]{1,60}))/i);
+    if (tm) title = (tm[1] || tm[2] || tm[3] || "").trim();
+    const hm = info.match(/(?:^|\s)height\s*=\s*"?(\d{2,4})"?/i);
+    if (hm) { const n = Number(hm[1]); if (n >= 64 && n <= 1200) height = n; }
+    const mhm = info.match(/max-height\s*=\s*"?(\d{2,4})"?/i);
+    if (mhm) { const n = Number(mhm[1]); if (n >= 120 && n <= 2400) maxHeight = n; }
+    if (!title) {
+      const hc = String(code || "").slice(0, 400).match(/<!--\s*oc-widget\s*:([\s\S]{1,200}?)-->/i);
+      if (hc) {
+        const t2 = hc[1].match(/title\s*=\s*(?:"([^"]{1,80})"|'([^']{1,80})'|([^\s]{1,60}))/i);
+        if (t2) title = (t2[1] || t2[2] || t2[3] || "").trim();
+      }
+      if (!title) {
+        const tt = String(code || "").slice(0, 600).match(/<title>([^<]{1,80})<\/title>/i);
+        if (tt) title = tt[1].trim();
+      }
+    }
+    const wid = "ocw_" + (++ocWrWidgetSeq) + "_" + Math.random().toString(36).slice(2, 7);
+    const srcdoc = buildWidgetSrcdoc(code, wid);
+    return '<div class="oc-inline-widget' + (title ? "" : " is-frameless") + '" data-oc-wid="' + esc(wid) + '" data-oc-max-h="' + maxHeight + '">' +
+      '<div class="oc-inline-widget-bar"><div class="oc-inline-widget-title"><span class="oc-inline-widget-dot"></span><span>' + esc(title || "交互模块") + '</span></div>' +
+      '<div class="oc-inline-widget-actions">' +
+      '<button type="button" class="oc-inline-widget-btn" data-oc-wact="source" title="切换查看源码 / 交互预览">源码</button>' +
+      '<button type="button" class="oc-inline-widget-btn" data-oc-wact="reload" title="重新加载交互模块">刷新</button>' +
+      '<button type="button" class="oc-inline-widget-btn" data-oc-wact="copy" title="复制模块源码">复制</button>' +
+      '<button type="button" class="oc-inline-widget-btn" data-oc-wact="collapse" title="收起或展开模块">收起</button>' +
+      '</div></div>' +
+      '<div class="oc-inline-widget-stage" style="height:' + height + 'px"><iframe sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" srcdoc="' + esc(srcdoc) + '"></iframe></div>' +
+      '<pre class="oc-inline-widget-source">' + esc(code) + '</pre></div>';
+  }
   function codeBlockHtml(text, lang) {
     return '<div data-code="" class="oc-wr-code-wrap"><div class="interactive-result-code-block' + (lang ? " lang-" + esc(lang) : "") + '">' +
       '<div class="interactive-result-code-block-toolbar"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" role="toolbar">' +
@@ -206,12 +283,14 @@
     const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
     while (i < lines.length) {
       const line = lines[i];
-      const fence = /^\s*(```+|~~~+)\s*([\w+#.-]*)/.exec(line);
+      const fence = /^\s*(```+|~~~+)\s*([^\n]*)/.exec(line);
       if (fence) {
         const buf = []; i++;
         while (i < lines.length && !lines[i].trim().startsWith(fence[1])) buf.push(lines[i++]);
         i++;
-        out += codeBlockHtml(buf.join("\n"), fence[2]);
+        const infoStr = (fence[2] || "").trim();
+        const lang = (infoStr.match(/^([\w+#.-]+)/) || [])[1] || "";
+        out += OC_WIDGET_LANGS.has(lang.toLowerCase()) ? widgetBlockHtml(buf.join("\n"), infoStr) : codeBlockHtml(buf.join("\n"), lang);
         continue;
       }
       if (/^\s*$/.test(line)) { i++; continue; }
@@ -227,6 +306,13 @@
       if (/^\s*>/.test(line)) {
         const buf = [];
         while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ""));
+        const callout = buf.length ? parseCalloutHeader(buf[0]) : null;
+        if (callout) {
+          const body = buf.slice(1).join("\n");
+          const styleAttr = callout.color ? ' style="--oc-callout-accent:' + esc(callout.color) + '"' : "";
+          out += '<blockquote data-severity="' + esc(callout.severity) + '"' + styleAttr + '><p><span data-oc-callout-title="1"><span class="codicon codicon-' + esc(callout.icon) + '"></span>' + esc(callout.title) + '</span></p>' + (body.trim() ? markdown(body) : "") + '</blockquote>';
+          continue;
+        }
         out += "<blockquote>" + markdown(buf.join("\n")) + "</blockquote>"; continue;
       }
       const li = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
@@ -3174,6 +3260,39 @@
     });
     // 代码块工具栏「复制」（事件委托，聊天列表和确认卡片通用）
     $("chat-session").addEventListener("click", (e) => { const b = e.target.closest(".oc-wr-copy-code"); if (!b) return; const code = b.closest(".interactive-result-code-block").querySelector(".interactive-result-editor code"); copyText(code ? code.textContent : ""); b.classList.replace("codicon-copy", "codicon-check"); setTimeout(() => b.classList.replace("codicon-check", "codicon-copy"), 1200); });
+    $("chat-session").addEventListener("click", (e) => {
+      const btn = e.target.closest(".oc-inline-widget-btn[data-oc-wact]"); if (!btn) return;
+      const box = btn.closest(".oc-inline-widget"); if (!box) return;
+      const act = btn.dataset.ocWact;
+      if (act === "source") {
+        const on = !box.classList.contains("is-source");
+        box.classList.remove("is-collapsed"); box.classList.toggle("is-source", on);
+        btn.textContent = on ? "预览" : "源码";
+        const cb = box.querySelector('[data-oc-wact="collapse"]'); if (cb) cb.textContent = "收起";
+      } else if (act === "reload") {
+        box.classList.remove("is-collapsed", "is-source");
+        const sb = box.querySelector('[data-oc-wact="source"]'); if (sb) sb.textContent = "源码";
+        const cb = box.querySelector('[data-oc-wact="collapse"]'); if (cb) cb.textContent = "收起";
+        const fr = box.querySelector("iframe"); if (fr) fr.srcdoc = fr.srcdoc;
+      } else if (act === "copy") {
+        const pre = box.querySelector(".oc-inline-widget-source");
+        copyText(pre ? pre.textContent : "");
+        btn.textContent = "已复制"; setTimeout(() => { btn.textContent = "复制"; }, 1200);
+      } else if (act === "collapse") {
+        const on = !box.classList.contains("is-collapsed");
+        box.classList.toggle("is-collapsed", on); btn.textContent = on ? "展开" : "收起";
+      }
+    });
+    window.addEventListener("message", (ev) => {
+      const m = ev && ev.data; if (!m || typeof m !== "object" || !m.widgetId) return;
+      const box = document.querySelector('.oc-inline-widget[data-oc-wid="' + CSS.escape(String(m.widgetId)) + '"]');
+      if (!box) return;
+      if (m.type === "oc-widget-resize") {
+        const maxH = Number(box.dataset.ocMaxH) || 1200;
+        const h = Math.max(64, Math.min(maxH, Math.ceil(Number(m.height) || 0)));
+        const st = box.querySelector(".oc-inline-widget-stage"); if (st && h >= 64) st.style.height = h + "px";
+      } else if (m.type === "oc-widget-copy" && typeof m.text === "string") { copyText(m.text); }
+    });
     $("composer-input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); send(); } });
     $("stop-btn").onclick = async () => {
       const key = S.chatKey, chat = S.chat;

@@ -354384,6 +354384,10 @@
     {
       "file": "oc-pelican-preview.mjs",
       "modulePath": "maintained/shared/oc-pelican-preview.mjs"
+    },
+    {
+      "file": "opencode-reply-enhance.mjs",
+      "modulePath": "maintained/shared/opencode-reply-enhance.mjs"
     }
   ],
   "publicExports": [
