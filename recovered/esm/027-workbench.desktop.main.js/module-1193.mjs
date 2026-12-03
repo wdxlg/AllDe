@@ -1087,11 +1087,16 @@ var ChatResponseModel = class extends Disposable {
   completeWithoutTimestamp() {
     this._complete(Date.now(), void 0);
   }
-  reopen() {
+  reopen(preserveContent = false) {
     if (!this.isComplete) {
       return;
     }
-    this._response.clear();
+    if (!preserveContent) {
+      this._response.clear();
+    }
+    this._finalizedResponse = void 0;
+    this._responseView = void 0;
+    this._isStale = false;
     if (this._result?.errorDetails) {
       const { errorDetails: _errorDetails, ...result } = this._result;
       this._result = result;
@@ -2015,6 +2020,19 @@ var ChatModel = class extends Disposable {
   updateRequest(request2, variableData) {
     request2.variableData = variableData;
     this._updatedAt = Date.now();
+    this._onDidChange.fire({ kind: "changedRequest", request: request2 });
+  }
+  notifyRequestReopened(request2) {
+    if (!request2) {
+      return;
+    }
+    this._updatedAt = Date.now();
+    if (request2.response && !request2._ocReopenListenerAttached) {
+      request2._ocReopenListenerAttached = true;
+      this._register(request2.response.onDidChange(() => {
+        this._updatedAt = Date.now();
+      }));
+    }
     this._onDidChange.fire({ kind: "changedRequest", request: request2 });
   }
   adoptRequest(request2) {

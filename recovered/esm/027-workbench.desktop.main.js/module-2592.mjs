@@ -731,7 +731,8 @@ CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (acces
   }
   Object.assign(opts, target?.widgetFor?.()?.getModeRequestOptions?.() || {});
   if (seamless && lastReq && typeof chatService.resendRequest === "function") {
-    // 无缝续接：复用原用户消息与原回复气泡（preserveRequestId=true 会调用 response.reopen() 保留已输出内容，不插入新用户消息）
+    // 无缝续接：复用原用户消息与原回复气泡（preserveResponseContent=true 保留重启前已输出内容，不插入新用户消息）
+    opts.preserveResponseContent = true;
     const resendPromise = chatService.resendRequest(lastReq, opts, true);
     const early = await Promise.race([
       resendPromise.then(() => ({ done: true }), (err) => ({ err })),
@@ -741,6 +742,10 @@ CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (acces
       return { ok: false, reason: early.err instanceof Error ? early.err.message : String(early.err) };
     }
     void resendPromise.catch(() => {});
+    try {
+      const activeWidget = widgetService.getWidgetBySessionResource?.(existing.sessionResource);
+      activeWidget?.onDidChangeItems?.();
+    } catch {}
     return { ok: true, seamless: true, sessionResource: existing.sessionResource.toString() };
   }
   if (!text) return { ok: false, reason: "no_last_request" };

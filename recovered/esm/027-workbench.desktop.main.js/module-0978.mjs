@@ -281,14 +281,27 @@ var ChatResponseViewModel = class extends Disposable {
     this.onDidChange = this._onDidChange.event;
     this.renderData = void 0;
     this._vulnerabilitiesListExpanded = false;
+    let wasComplete = _model.isComplete;
+    let wordCountScheduler;
+    const ensureLiveTracker = () => {
+      if (!this.liveUpdateTracker) {
+        this.liveUpdateTracker = this.instantiationService.createInstance(ChatStreamStatsTracker);
+        wordCountScheduler = this._register(new RunOnceScheduler(() => {
+          const wordCount = countWords(_model.entireResponse.getMarkdown());
+          this.liveUpdateTracker.update({ totalWordCount: wordCount });
+        }, 0));
+      }
+    };
     if (!_model.isComplete) {
-      this.liveUpdateTracker = this.instantiationService.createInstance(ChatStreamStatsTracker);
+      ensureLiveTracker();
     }
-    const wordCountScheduler = this.liveUpdateTracker ? this._register(new RunOnceScheduler(() => {
-      const wordCount = countWords(_model.entireResponse.getMarkdown());
-      this.liveUpdateTracker.update({ totalWordCount: wordCount });
-    }, 0)) : void 0;
     this._register(_model.onDidChange(() => {
+      const nowComplete = _model.isComplete;
+      if (wasComplete && !nowComplete) {
+        this.renderData = void 0;
+        ensureLiveTracker();
+      }
+      wasComplete = nowComplete;
       wordCountScheduler?.schedule();
       this._modelChangeCount++;
       this._onDidChange.fire();

@@ -2343,6 +2343,7 @@ export class CanvasConsole {
             try { this.dutyDirectProgress(existing.id, bp); } catch {}
           }
           if (existing.bufferedEnd) {
+            try { liveChat?.flushStream?.(); } catch {}
             const fin = existing.bufferedEnd;
             existing.bufferedEnd = null;
             this.dutyDirect = this.dutyDirect.filter((x) => x.id !== existing.id);
