@@ -1,12 +1,12 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/tool-presentation.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/tool-presentation.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { boundedTechnicalText } from "./module-0179.mjs";
 
 
-// extensions/opencode/src/tool-presentation.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/tool-presentation.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode18 = __toESM(require("vscode"));
 var import_node_path_tp = __toESM(require("node:path"));
@@ -695,7 +695,7 @@ function ocSubagentToolPresentation(toolName, args) {
   return { title: subject ? `${OC_SUBAGENT_TOOL_TITLES[toolName]} ${subject}` : OC_SUBAGENT_TOOL_TITLES[toolName], summary: summary || void 0, items: [] };
 }
 
-// OpenCode: 工具调用翻译——把 PowerShell / bash 命令和常见工具参数翻成一句短话（参考 Arena 命令翻译 v1.2.7 的读/改/搜索分类）
+// AllDe: 工具调用翻译——把 PowerShell / bash 命令和常见工具参数翻成一句短话（参考 Arena 命令翻译 v1.2.7 的读/改/搜索分类）
 function ocDescShort(p) {
   let s = String(p ?? "").trim().replace(/^["'`]+|["'`]+$/g, "");
   if (!s || /^\$|^\(|^@\(|^\{/.test(s)) return "";
@@ -1249,7 +1249,7 @@ function createToolPresentation(invocation, output2, options) {
       data: {
         input: "",
         output: "",
-        presentationStyle: "opencode",
+        presentationStyle: "allde",
         presentationKind: "progress",
         isError: Boolean(options.isError),
         durationMs: options.durationMs,
@@ -1276,7 +1276,7 @@ function createToolPresentation(invocation, output2, options) {
     ...baseRunning,
     output: boundedTechnicalText(output2)
   } : baseRunning;
-  // OpenCode: 命令和常见工具翻成一句短话（读 a.js · 搜索 “x” · git status），不再全是 Running/Ran 原命令
+  // AllDe: 命令和常见工具翻成一句短话（读 a.js · 搜索 “x” · git status），不再全是 Running/Ran 原命令
   const ocDesc = ocDescribeToolCall(invocation.toolName, invocation.args);
   const ocUseDesc = !!ocDesc && (String(invocation.toolName || "").startsWith("host:") || invocation.toolName === "run_command" || presentation.title === `${invocation.toolName} running` || /^(Ran|Running) /.test(presentation.title));
   const normalizedCompleteTitle = options.isComplete && presentation.title === `${invocation.toolName} running` ? `已完成 · ${invocation.toolName}` : presentation.title;
@@ -1292,7 +1292,7 @@ function createToolPresentation(invocation, output2, options) {
     data: {
       input: options.isError || fallbackShowDetails || Boolean(options.isStreamingArgs && streamingRaw) ? (technicalInput === "{}" ? "" : technicalInput) : "",
       output: options.isError ? rawOutput : presentation.output ?? (fallbackShowDetails ? rawOutput : ""),
-      presentationStyle: options.useOpenCodeStyle ? "opencode" : void 0,
+      presentationStyle: options.useAllDeStyle ? "allde" : void 0,
       presentationKind: kind,
       isError: Boolean(options.isError),
       durationMs: options.durationMs,

@@ -37,7 +37,7 @@ function buildPanelHtml(nonce) {
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OpenCode 云服务器</title>
+<title>AllDe 云服务器</title>
 <style>
   :root {
     --bg: var(--vscode-editor-background, #1e1e1e);
@@ -336,7 +336,7 @@ function buildPanelHtml(nonce) {
           <div class="grid3" style="margin-top:6px;">
             <div class="field">
               <label for="remoteDir">远端安装目录</label>
-              <input id="remoteDir" type="text" value="/opt/opencode-cloud">
+              <input id="remoteDir" type="text" value="/opt/allde-cloud">
             </div>
             <div class="field">
               <label for="syncMode">同步策略</label>
@@ -529,7 +529,7 @@ function buildPanelHtml(nonce) {
       </div>
       <div class="subpanel">
         <div class="muted" style="font-size:12px;margin-bottom:10px;">
-          无需购买 VPS，直接在本机后台启动内置 OpenCode Cloud Server 并自动写入连接令牌，可用于完整体验云端模式与文件双向同步。
+          无需购买 VPS，直接在本机后台启动内置 AllDe Cloud Server 并自动写入连接令牌，可用于完整体验云端模式与文件双向同步。
         </div>
         <div id="localTestStatus" class="mono muted" style="font-size:12px;margin-bottom:10px;">状态：未启动</div>
         <div class="row">
@@ -637,7 +637,7 @@ function buildPanelHtml(nonce) {
       sshAuthType: $('sshAuthType').value,
       sshPassword: $('sshPassword').value,
       sshKeyPath: $('sshKeyPath').value.trim(),
-      remoteDir: $('remoteDir').value.trim() || '/opt/opencode-cloud',
+      remoteDir: $('remoteDir').value.trim() || '/opt/allde-cloud',
       remotePort: Number($('remotePort').value) || 8760,
       syncMode: $('syncMode').value
     };
@@ -748,7 +748,7 @@ function buildPanelHtml(nonce) {
 
       csList.querySelectorAll('[data-cs-start]').forEach((b) => b.addEventListener('click', () => vscode.postMessage({ type: 'ghStartCodespace', name: b.dataset.csStart })));
       csList.querySelectorAll('[data-cs-stop]').forEach((b) => b.addEventListener('click', () => vscode.postMessage({ type: 'ghStopCodespace', name: b.dataset.csStop })));
-      csList.querySelectorAll('[data-cs-open]').forEach((b) => b.addEventListener('click', () => vscode.postMessage({ type: 'ghOpenCodespace', webUrl: b.dataset.csOpen })));
+      csList.querySelectorAll('[data-cs-open]').forEach((b) => b.addEventListener('click', () => vscode.postMessage({ type: 'ghAllDespace', webUrl: b.dataset.csOpen })));
       csList.querySelectorAll('[data-cs-ssh]').forEach((b) => b.addEventListener('click', () => vscode.postMessage({ type: 'ghSshCodespace', name: b.dataset.csSsh })));
       csList.querySelectorAll('[data-cs-del]').forEach((b) => b.addEventListener('click', () => vscode.postMessage({ type: 'ghDeleteCodespace', name: b.dataset.csDel })));
     }
@@ -760,7 +760,7 @@ function buildPanelHtml(nonce) {
     const runsEl = $('runsList');
     const runs = Array.isArray(gh.runs) ? gh.runs : [];
     if (!runs.length) {
-      runsEl.innerHTML = '<div class="empty">' + (gh.workflowMissing ? '该仓库尚未安装 opencode-agent.yml，点击右上角「安装工作流」即可一键配置' : '暂无 Actions 离线代理运行记录') + '</div>';
+      runsEl.innerHTML = '<div class="empty">' + (gh.workflowMissing ? '该仓库尚未安装 allde-agent.yml，点击右上角「安装工作流」即可一键配置' : '暂无 Actions 离线代理运行记录') + '</div>';
     } else {
       runsEl.innerHTML = runs.map((r) => {
         const done = r.status === 'completed';
@@ -809,7 +809,7 @@ function buildPanelHtml(nonce) {
     if (document.activeElement !== $('sshPort')) $('sshPort').value = state.sshPort || 22;
     if (document.activeElement !== $('sshAuthType')) $('sshAuthType').value = state.sshAuthType || 'password';
     if (document.activeElement !== $('sshKeyPath')) $('sshKeyPath').value = state.sshKeyPath || '';
-    if (document.activeElement !== $('remoteDir')) $('remoteDir').value = state.remoteDir || '/opt/opencode-cloud';
+    if (document.activeElement !== $('remoteDir')) $('remoteDir').value = state.remoteDir || '/opt/allde-cloud';
     if (document.activeElement !== $('remotePort')) $('remotePort').value = state.remotePort || 8760;
     if (document.activeElement !== $('sshTransport')) $('sshTransport').value = state.transport || 'ssh-tunnel';
     if (state.hasSshPassword && !$('sshPassword').value) $('sshPassword').placeholder = '已加密保存（留空保持不变）';
@@ -1019,8 +1019,8 @@ function createPanelController(vscode, handlers) {
 		}
 		const nonce = crypto.randomBytes(16).toString('base64');
 		panel = vscode.window.createWebviewPanel(
-			'opencodeCloudPanel',
-			'OpenCode 云服务器',
+			'alldeCloudPanel',
+			'AllDe 云服务器',
 			vscode.ViewColumn.Active,
 			{ enableScripts: true, retainContextWhenHidden: true }
 		);
@@ -1053,7 +1053,7 @@ function createPanelController(vscode, handlers) {
 				else if (msg.type === 'ghStartCodespace') await handlers.ghStartCodespace(msg);
 				else if (msg.type === 'ghStopCodespace') await handlers.ghStopCodespace(msg);
 				else if (msg.type === 'ghDeleteCodespace') await handlers.ghDeleteCodespace(msg);
-				else if (msg.type === 'ghOpenCodespace') await handlers.ghOpenCodespace(msg);
+				else if (msg.type === 'ghAllDespace') await handlers.ghAllDespace(msg);
 				else if (msg.type === 'ghSshCodespace') await handlers.ghSshCodespace(msg);
 				else if (msg.type === 'ghDispatchAction') await handlers.ghDispatchAction(msg);
 				else if (msg.type === 'ghCancelAction') await handlers.ghCancelAction(msg);

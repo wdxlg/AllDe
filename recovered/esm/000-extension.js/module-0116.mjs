@@ -1,25 +1,25 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-route-token-storage.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-route-token-storage.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { DurableBridgeRouteToken } from "./module-0117.mjs";
 import { acquireBridgeTunnelLease, isBridgeTunnelLeaseConflict } from "./module-0118.mjs";
 
 
-// extensions/opencode/src/bridge-route-token-storage.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-route-token-storage.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto16 = require("node:crypto");
 
 
-// extensions/opencode/src/bridge-route-token-storage.ts
-var ROUTE_TOKEN_SECRET = "opencode.bridge.routeToken";
+// extensions/allde/src/bridge-route-token-storage.ts
+var ROUTE_TOKEN_SECRET = "allde.bridge.routeToken";
 
-// hark-routekeep: every tunnel mode keeps its own /mcp/<token> in a file shared by all OpenCode copies,
+// hark-routekeep: every tunnel mode keeps its own /mcp/<token> in a file shared by all AllDe copies,
 // so switching versions or reopening never changes an address; only the refresh button (after a confirm) does.
 var OC_ROUTE_PROVIDERS = ["cloudflare", "cloudflare-named", "ngrok", "tailscale"];
 function ocRouteTokenFile() {
-  return require("node:path").join(require("node:os").homedir(), ".opencode", "bridge-route-tokens.json");
+  return require("node:path").join(require("node:os").homedir(), ".allde", "bridge-route-tokens.json");
 }
 // hark-routekeep2: 读失败（文件被另一个副本替换中、被占用、半截 JSON）绝不当成「没有地址」，重试后改读 .bak，仍失败就报错且不改写；
 // 读改写全程加跨进程文件锁，只改当前模式那一项；每次保存同时留一份 .bak。

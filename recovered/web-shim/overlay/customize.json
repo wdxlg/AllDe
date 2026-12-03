@@ -1,4 +1,4 @@
-// OpenCode web (web-shim): what the web version hides from the desktop workbench.
+// AllDe web (web-shim): what the web version hides from the desktop workbench.
 // Web only: the desktop app never reads this file. Edit it, then reload the page (the page offers a reload bar).
 //
 //   "hide":     ids of the feature groups below that are hidden in the web. Remove an id to show that feature again.
@@ -10,7 +10,7 @@
 //     statusbar status bar items by entry id or name
 //     views     views or view containers by id
 //     settings  setting keys, left out of the Settings editor (values still apply)
-//     sections  OpenCode settings editor (AI customization) section ids, e.g. mcpServers
+//     sections  AllDe settings editor (AI customization) section ids, e.g. mcpServers
 //     css       CSS selectors of workbench elements to hide
 //     webviews  { extension id: [CSS selectors] }: elements hidden inside that extension's webviews
 //     editorNames  { editor input type id: tab title }: renames an editor tab
@@ -27,70 +27,70 @@
 	// hark 2026-11-25: user asked to show only the Bridge view and the MCP 临时/工作区 status item (and its toggle) again in the web; everything else stays hidden
 	"hide": ["mcp-connection", "mcp-page"],
 	"features": {
-		// OpenCode's "MCP" page (the OpenCode settings editor, aiCustomization.openManagementEditor; in this build it
+		// AllDe's "MCP" page (the AllDe settings editor, aiCustomization.openManagementEditor; in this build it
 		// only holds the Bridge connection section) and every button / command that opens it: the "MCP" button at the
-		// top of the window (opencode.pageToggle.mcp), "Skill 与 MCP 管理页" (opencode.mcp.open), Help > "OpenCode：Bridge",
+		// top of the window (allde.pageToggle.mcp), "Skill 与 MCP 管理页" (allde.mcp.open), Help > "AllDe：Bridge",
 		// the page the extension opens on start, its tab restored from the last session. "打开 Skill 与 MCP 管理页"
-		// (opencode.skills.center) and Skill search / refresh open the Skill tab of the market page instead.
+		// (allde.skills.center) and Skill search / refresh open the Skill tab of the market page instead.
 		// VS Code's own MCP server views, the market's MCP 服务 tab, collaboration's MCP tools and MCP settings stay.
 		"mcp-page": {
 			"commands": [
 				"aiCustomization.openManagementEditor",
 				"aiCustomization.openMarketplace",
 				"aiCustomization.generateDebugReport",
-				"opencode.mcp.open",
-				"opencode.pageToggle.mcp",
+				"allde.mcp.open",
+				"allde.pageToggle.mcp",
 				"workbench.action.openWalkthrough"
 			],
 			"editors": ["workbench.input.aiCustomizationManagement"],
 			"redirects": {
-				"opencode.skills.center": ["opencode.openMarket", "skill"],
-				"opencode.skills.search": ["opencode.openMarket", "skill"],
-				"opencode.skills.refresh": ["opencode.openMarket", "skill"]
+				"allde.skills.center": ["allde.openMarket", "skill"],
+				"allde.skills.search": ["allde.openMarket", "skill"],
+				"allde.skills.refresh": ["allde.openMarket", "skill"]
 			},
 			"renames": {
-				"opencode.skills.center": "打开 Skill 页"
+				"allde.skills.center": "打开 Skill 页"
 			}
 		},
-		// OpenCode's own Bridge MCP endpoint, the one external MCP clients connect to: starting/stopping it, its tunnel
+		// AllDe's own Bridge MCP endpoint, the one external MCP clients connect to: starting/stopping it, its tunnel
 		// and address, its connected-clients page, its permission/memory mode and its walkthrough. Everything else that
 		// merely mentions MCP stays in the web (MCP servers, MCP settings, market / collaboration MCP UI, ...);
 		// the "MCP" page itself is the "mcp-page" group below.
 		"mcp-connection": {
 			"commands": [
-				"opencode.bridge.start",
-				"opencode.bridge.stop",
-				"opencode.bridge.openSession",
-				"opencode.bridge.cleanupProcesses",
-				"opencode.bridge.checkTunnel",
-				"opencode.bridge.showLog",
-				"opencode.bridge.checkHealth",
-				"opencode.bridge.clearActivityLog",
-				"opencode.bridge.installCloudflared",
-				"opencode.bridge.configureNamedTunnel",
-				"opencode.bridge.clearNamedTunnelToken",
-				"opencode.bridge.rotateEndpoint",
-				"workbench.action.chat.openOpenCodeBridgeSession"
+				"allde.bridge.start",
+				"allde.bridge.stop",
+				"allde.bridge.openSession",
+				"allde.bridge.cleanupProcesses",
+				"allde.bridge.checkTunnel",
+				"allde.bridge.showLog",
+				"allde.bridge.checkHealth",
+				"allde.bridge.clearActivityLog",
+				"allde.bridge.installCloudflared",
+				"allde.bridge.configureNamedTunnel",
+				"allde.bridge.clearNamedTunnelToken",
+				"allde.bridge.rotateEndpoint",
+				"workbench.action.chat.openAllDeBridgeSession"
 			],
-			"commandTitles": ["OpenCode：Bridge"],
+			"commandTitles": ["AllDe：Bridge"],
 			"statusbar": [],
 			"views": [],
 			"css": [
-				// OpenCode settings page ("MCP" tab): the Bridge endpoint cards (start/stop/copy address, tunnel settings)
-				".opencode-bridge-hero",
-				".opencode-bridge-connection-card",
+				// AllDe settings page ("MCP" tab): the Bridge endpoint cards (start/stop/copy address, tunnel settings)
+				".allde-bridge-hero",
+				".allde-bridge-connection-card",
 				// its "Advanced settings" card stays; only the endpoint parts inside it are hidden: transport, work scope
 				// (2nd child), connection diagnostics, security (reset MCP address), copy prompt text, exposed tools.
 				// Window restore, pinning and floating of the settings page stay.
-				".opencode-bridge-advanced-body > .opencode-bridge-static-row",
-				".opencode-bridge-advanced-body > .opencode-bridge-advanced-section:nth-child(2)",
-				".opencode-bridge-advanced-section:has(> .opencode-bridge-diagnostic-actions)",
-				".opencode-bridge-security-section",
-				".opencode-bridge-advanced-section:has(> .opencode-bridge-copy-prompt-input)",
-				".opencode-bridge-advanced-section:has(> .opencode-bridge-tools)"
+				".allde-bridge-advanced-body > .allde-bridge-static-row",
+				".allde-bridge-advanced-body > .allde-bridge-advanced-section:nth-child(2)",
+				".allde-bridge-advanced-section:has(> .allde-bridge-diagnostic-actions)",
+				".allde-bridge-security-section",
+				".allde-bridge-advanced-section:has(> .allde-bridge-copy-prompt-input)",
+				".allde-bridge-advanced-section:has(> .allde-bridge-tools)"
 			],
 			"webviews": {
-				"opencode.opencode": [
+				"allde.allde": [
 					".window-grid .address-row"
 				]
 			}

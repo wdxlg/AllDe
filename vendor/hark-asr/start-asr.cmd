@@ -1,11 +1,11 @@
 @echo off
-rem OpenCode bundled local speech recognition (faster-whisper), started hidden by hark-asr.vbs.
-rem Python and packages come from the uv bundled with OpenCode; the model downloads once into
-rem %LOCALAPPDATA%\OpenCode\hark-asr. Set HARK_ASR_DIR to use a separately installed service instead.
+rem AllDe bundled local speech recognition (faster-whisper), started hidden by hark-asr.vbs.
+rem Python and packages come from the uv bundled with AllDe; the model downloads once into
+rem %LOCALAPPDATA%\AllDe\hark-asr. Set HARK_ASR_DIR to use a separately installed service instead.
 setlocal
 chcp 65001 >nul
 set "HERE=%~dp0"
-if not defined HARK_ASR_HOME set "HARK_ASR_HOME=%LOCALAPPDATA%\OpenCode\hark-asr"
+if not defined HARK_ASR_HOME set "HARK_ASR_HOME=%LOCALAPPDATA%\AllDe\hark-asr"
 if not exist "%HARK_ASR_HOME%" mkdir "%HARK_ASR_HOME%"
 if not defined HARK_ASR_PORT set "HARK_ASR_PORT=8765"
 set "LOG=%HARK_ASR_HOME%\asr.log"

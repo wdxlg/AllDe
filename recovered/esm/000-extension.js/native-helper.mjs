@@ -1,9 +1,9 @@
-// native-helper.mjs — one small native helper for the Windows jobs OpenCode used to hand to hidden PowerShell
+// native-helper.mjs — one small native helper for the Windows jobs AllDe used to hand to hidden PowerShell
 // (taskbar overlay host, exit reaper and process sweeps, DPAPI, process lookup, global hotkey). Security suites such
 // as Huorong flag every hidden powershell.exe launch as a sensitive action and pop a dialog, so the work now runs
 // in a C# helper compiled once with the .NET Framework 4 csc.exe that ships with Windows (the same toolchain as the
-// sandbox launcher) and cached under %LOCALAPPDATA%\OpenCode\helper by source hash. Every caller keeps its old
-// PowerShell path as the fallback when the helper is missing or fails to build. OPENCODE_NO_NATIVE_HELPER=1 turns
+// sandbox launcher) and cached under %LOCALAPPDATA%\AllDe\helper by source hash. Every caller keeps its old
+// PowerShell path as the fallback when the helper is missing or fails to build. ALLDE_NO_NATIVE_HELPER=1 turns
 // the helper off. Shared by the main process and the extension host (same source => same cached exe).
 import fs from 'fs';
 import path from 'path';
@@ -11,9 +11,9 @@ import os from 'os';
 import crypto from 'crypto';
 import { execFile, execFileSync } from 'child_process';
 
-export const NATIVE_HELPER_SOURCE = String.raw`// OpenCode native helper: does the jobs OpenCode used to hand to hidden PowerShell (security suites such as
+export const NATIVE_HELPER_SOURCE = String.raw`// AllDe native helper: does the jobs AllDe used to hand to hidden PowerShell (security suites such as
 // Huorong flag "hidden PowerShell" as a sensitive action). Compiled once with the .NET Framework csc that ships
-// with Windows and cached under %LOCALAPPDATA%\OpenCode\helper. Commands:
+// with Windows and cached under %LOCALAPPDATA%\AllDe\helper. Commands:
 //   overlay                 taskbar overlay host (stdin lines: "S\t<hwnd>\t<b64 description>\t<frames>" / "C\t<hwnd>")
 //   reaper <pid> <root>     after <pid> exits: end what that launch left behind (see module-0242)
 //   cleanup <pid> <dir>     after <pid> exits (<= 20 s): end every process whose executable is under <dir>
@@ -47,7 +47,7 @@ static class OcNativeHelper
             string cmd = args.Length > 0 ? args[0] : "";
             switch (cmd)
             {
-                case "--version": Out.WriteLine("opencode-native-helper 1"); return 0;
+                case "--version": Out.WriteLine("allde-native-helper 1"); return 0;
                 case "overlay": return Overlay();
                 case "reaper": return Reaper(int.Parse(args[1]), args[2]);
                 case "cleanup": return Cleanup(int.Parse(args[1]), args[2]);
@@ -150,7 +150,7 @@ static class OcNativeHelper
     {
         try
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenCode", "helper");
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AllDe", "helper");
             Directory.CreateDirectory(dir);
             string logPath = Path.Combine(dir, "reaper.log");
             try { var fi = new FileInfo(logPath); if (fi.Exists && fi.Length > 65536) File.WriteAllText(logPath, "", Encoding.UTF8); } catch { }
@@ -199,12 +199,12 @@ static class OcNativeHelper
         {
             var all = Snapshot();
             var kids = Kids(all);
-            // A newer OpenCode window (relaunch, or the user opened it again) and everything under it is left alone.
+            // A newer AllDe window (relaunch, or the user opened it again) and everything under it is left alone.
             var protect = new HashSet<int>();
             var pq = new Queue<int>();
             foreach (var x in all)
             {
-                if (x.Id != mainPid && StartsWithI(x.Exe, root) && string.Equals(x.Name, "OpenCode.exe", StringComparison.OrdinalIgnoreCase))
+                if (x.Id != mainPid && StartsWithI(x.Exe, root) && string.Equals(x.Name, "AllDe.exe", StringComparison.OrdinalIgnoreCase))
                 {
                     bool isNewMain = !ContainsI(x.Cmd, "--type=") && !ContainsI(x.Cmd, "--node-ipc");
                     bool isNewer = x.Created > mainStart.AddSeconds(2);
@@ -231,7 +231,7 @@ static class OcNativeHelper
                     foreach (var c in l)
                         if (c.Created >= mainStart.AddSeconds(-1) && c.Created <= exitAt && !protect.Contains(c.Id) && hit.Add(c.Id)) q.Enqueue(c.Id);
             }
-            // If a newer OpenCode window is already running, never do a broad root-wide OpenCode.exe sweep (prevents killing new shared-process/renderer).
+            // If a newer AllDe window is already running, never do a broad root-wide AllDe.exe sweep (prevents killing new shared-process/renderer).
             if (protect.Count == 0)
             {
                 foreach (var x in all) if (StartsWithI(x.Exe, root) && x.Created <= exitAt && !protect.Contains(x.Id)) hit.Add(x.Id);
@@ -263,7 +263,7 @@ static class OcNativeHelper
 
     static int Cleanup(int pid, string dirArg)
     {
-        DateTime ocStarted = DateTime.Now.AddSeconds(-1); // hark-firstopen-20261127: spare an OpenCode launched after closing began
+        DateTime ocStarted = DateTime.Now.AddSeconds(-1); // hark-firstopen-20261127: spare an AllDe launched after closing began
         string dir = dirArg.TrimEnd('\\') + "\\";
         for (int i = 0; i < 80; i++)
         {
@@ -277,7 +277,7 @@ static class OcNativeHelper
         var pq = new Queue<int>();
         foreach (var x in all)
         {
-            if (x.Id != pid && StartsWithI(x.Exe, dir) && string.Equals(x.Name, "OpenCode.exe", StringComparison.OrdinalIgnoreCase)
+            if (x.Id != pid && StartsWithI(x.Exe, dir) && string.Equals(x.Name, "AllDe.exe", StringComparison.OrdinalIgnoreCase)
                 && !ContainsI(x.Cmd, "--type=") && !ContainsI(x.Cmd, "--node-ipc"))
             {
                 if (protect.Add(x.Id)) pq.Enqueue(x.Id);
@@ -320,7 +320,7 @@ static class OcNativeHelper
     }
 
     // A console host or helper whose parent already died can keep its working directory inside the install
-    // (an orphaned conhost.exe held E:\opencode open for a day); end those so the folder can be moved.
+    // (an orphaned conhost.exe held E:\allde open for a day); end those so the folder can be moved.
     static void OrphanSweep(string root)
     {
         try
@@ -333,7 +333,7 @@ static class OcNativeHelper
             var seen = new HashSet<int>();
             foreach (var x in all)
             {
-                if (x.Id == self || string.Equals(x.Name, "OpenCode.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(x.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase) || alive.Contains(x.Parent)) continue;
+                if (x.Id == self || string.Equals(x.Name, "AllDe.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(x.Name, "explorer.exe", StringComparison.OrdinalIgnoreCase) || alive.Contains(x.Parent)) continue;
                 string cwd = Cwd(x.Id);
                 if (StartsWithI(cwd, root) || StartsWithI(x.Exe, root)) KillTree(x.Id, kids, seen, self);
             }
@@ -368,10 +368,10 @@ static class OcNativeHelper
         finally { CloseHandle(h); }
     }
 
-    // hark-exit-cleanup2-20261129: start a long-lived detached daemon (portable tailscaled) without inheriting OpenCode's handles.
+    // hark-exit-cleanup2-20261129: start a long-lived detached daemon (portable tailscaled) without inheriting AllDe's handles.
     // Node's spawn always calls CreateProcess with bInheritHandles=TRUE, so a detached child inherited the
     // extension host's open log files (data\user-data\logs\<session>\window1\exthost\*.log, opened inheritable)
-    // and kept the install folder locked for as long as it ran - long after OpenCode itself was closed.
+    // and kept the install folder locked for as long as it ran - long after AllDe itself was closed.
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct OcSi { public int cb; public string lpReserved, lpDesktop, lpTitle; public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags; public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError; }
     [StructLayout(LayoutKind.Sequential)]
@@ -660,7 +660,7 @@ static class OcTaskbarOverlay
 }`;
 
 const helperHash = crypto.createHash('sha256').update(NATIVE_HELPER_SOURCE).digest('hex').slice(0, 12);
-const disabled = (env) => process.platform !== 'win32' || !!(env.OPENCODE_NO_NATIVE_HELPER || process.env.OPENCODE_NO_NATIVE_HELPER);
+const disabled = (env) => process.platform !== 'win32' || !!(env.ALLDE_NO_NATIVE_HELPER || process.env.ALLDE_NO_NATIVE_HELPER);
 let buildFailed = false;
 let pendingBuild = null;
 
@@ -669,7 +669,7 @@ function localAppData(env) {
 }
 
 export function nativeHelperPath(env = process.env) {
-  return path.join(localAppData(env), 'OpenCode', 'helper', `opencode-native-helper-${helperHash}.exe`);
+  return path.join(localAppData(env), 'AllDe', 'helper', `allde-native-helper-${helperHash}.exe`);
 }
 
 function findCsc(env) {
@@ -729,7 +729,7 @@ export function ensureNativeHelperSync(env = process.env) {
 }
 
 /** hark-exit-cleanup2-20261129: start a detached daemon without inheriting this process's handles (helper "spawn-clean"), so it cannot keep
- *  files under the install folder (the extension host's log files) open after OpenCode closes. Resolves to the new
+ *  files under the install folder (the extension host's log files) open after AllDe closes. Resolves to the new
  *  pid, or null when the helper is unavailable or the start failed (callers fall back to child_process.spawn). */
 export async function spawnDetachedClean(file, args = [], options = {}) {
   if (process.platform !== 'win32') return null;

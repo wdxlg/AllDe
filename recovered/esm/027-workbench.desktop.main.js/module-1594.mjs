@@ -93,12 +93,12 @@ var AuxiliaryWindow = class extends BaseWindow {
       this.handleVetoBeforeClose(e, veto);
       return;
     }
-    // OpenCode: the window is being closed by the workbench itself (its editors were moved back into the
+    // AllDe: the window is being closed by the workbench itself (its editors were moved back into the
     // main window, or the auxiliary window is being disposed) - never ask "close the window?" for that.
     if (this.closingFromWorkbench) {
       return;
     }
-    // OpenCode: the desktop default "always" is meant for quitting the main window. Closing a floating
+    // AllDe: the desktop default "always" is meant for quitting the main window. Closing a floating
     // (auxiliary) window only moves its editors back into the main window, so it confirms only when the
     // user set window.confirmBeforeClose themselves.
     let userSetting;

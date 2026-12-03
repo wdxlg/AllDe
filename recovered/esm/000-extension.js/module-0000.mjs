@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: <bundle-preamble>
 
 "use strict";
@@ -59,12 +59,12 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 
-// <define:__OPENCODE_BUILD_INFO__>
-var define_OPENCODE_BUILD_INFO_default;
+// <define:__ALLDE_BUILD_INFO__>
+var define_ALLDE_BUILD_INFO_default;
 
-var init_define_OPENCODE_BUILD_INFO = __esm({
-  "<define:__OPENCODE_BUILD_INFO__>"() {
-    define_OPENCODE_BUILD_INFO_default = { version: "0.8.2", gitSha: "nogit", builtAt: "2026-10-13T09:09:33Z", release: true };
+var init_define_ALLDE_BUILD_INFO = __esm({
+  "<define:__ALLDE_BUILD_INFO__>"() {
+    define_ALLDE_BUILD_INFO_default = { version: "0.8.2", gitSha: "nogit", builtAt: "2026-10-13T09:09:33Z", release: true };
   }
 });
-export { __create, __defProp, __getOwnPropDesc, __getOwnPropNames, __getProtoOf, __hasOwnProp, __esm, __commonJS, __export, __copyProps, __toESM, __toCommonJS, define_OPENCODE_BUILD_INFO_default, init_define_OPENCODE_BUILD_INFO };
+export { __create, __defProp, __getOwnPropDesc, __getOwnPropNames, __getProtoOf, __hasOwnProp, __esm, __commonJS, __export, __copyProps, __toESM, __toCommonJS, define_ALLDE_BUILD_INFO_default, init_define_ALLDE_BUILD_INFO };

@@ -1,20 +1,20 @@
-// OpenCode Web Remote (web-remote-20261122)：Bridge 自带 HTTP 服务上的 /web/ 网页端。
+// AllDe Web Remote (web-remote-20261122)：Bridge 自带 HTTP 服务上的 /web/ 网页端。
 // 手机/电脑浏览器经现有隧道（Cloudflare / Tailscale Funnel / ngrok）打开，用访问密码登录后：
 //  - 聊天：列出共享聊天记录（workspace hub），打开、实时查看回复与工具步骤，发送消息、新建对话（走原生 Chat）。
 //  - 文件：工作区目录树、查看（简单高亮）、编辑保存（按修改时间检测冲突），一律限制在工作区根目录内。
-// 默认关闭；开关、访问密码和地址在 Bridge 页「网页端」区块（027 opencode-web-remote-section.mjs）。
+// 默认关闭；开关、访问密码和地址在 Bridge 页「网页端」区块（027 allde-web-remote-section.mjs）。
 // 本模块只用 Node 内置库；ocCreateWebRemoteCore 不依赖 vscode，便于在 node 里单独测试。
 // web-remote-2-20261122（参考 rainfish-home/dsh-mobi-web 的思路，MIT，未复制代码）：
-//  - 审批：网页发起的回合里需要确认的工具调用 / MCP 请求在网页上「允许 / 拒绝」（走 027 opencode.chat.resolveConfirmation，
+//  - 审批：网页发起的回合里需要确认的工具调用 / MCP 请求在网页上「允许 / 拒绝」（走 027 allde.chat.resolveConfirmation，
 //    与电脑上确认卡片同一个 state.confirm）；电脑上发起的回合网页只读显示「等待在电脑上确认」。电脑上的卡片仍然在，先答先算。
 //  - SSE：事件带 id，断线后浏览器带 Last-Event-ID（或 ?since=）续上，没变化就不重发；每 15 秒 ping 事件供网页判断连接是否还活着；
 //    流里定期复查登录会话，失效时发 auth 事件并断开。
 //  - PWA：manifest、sw.js（只缓存静态外壳，不缓存 /web/api/）、PNG 图标；静态文件不需要登录，接口仍然需要。
-// web-remote-workbench-20261123（网页版重做）：/web/ 换成 OpenCode 式网页工作台 —— 资源管理器（新建/重命名/删除）、搜索、Git（状态/差异/暂存/提交）、
+// web-remote-workbench-20261123（网页版重做）：/web/ 换成 AllDe 式网页工作台 —— 资源管理器（新建/重命名/删除）、搜索、Git（状态/差异/暂存/提交）、
 //  多标签编辑器、终端（node-pty 伪终端，没有时退回子进程管道）、输出面板、右侧聊天（选模型、直接审批）、快速打开、命令面板、状态栏，
-//  颜色主题和文件图标主题读电脑上 OpenCode 当前的设置。所有新接口同样要登录；写操作同样要 X-OC-Web + 同源；路径同样 realpath 检查；终端和 Git 只在工作区根目录。
-// webui-parity-20261123：网页端直接用应用自带的 workbench.desktop.main.css、codicon 字体和 OpenCode 注入样式（只读、要登录），
-//  页面按 VS Code / OpenCode 真实的 DOM 结构和类名搭，颜色变量按应用自己的颜色注册表 + 当前主题算出（/web/api/theme 的 vars）。
+//  颜色主题和文件图标主题读电脑上 AllDe 当前的设置。所有新接口同样要登录；写操作同样要 X-OC-Web + 同源；路径同样 realpath 检查；终端和 Git 只在工作区根目录。
+// webui-parity-20261123：网页端直接用应用自带的 workbench.desktop.main.css、codicon 字体和 AllDe 注入样式（只读、要登录），
+//  页面按 VS Code / AllDe 真实的 DOM 结构和类名搭，颜色变量按应用自己的颜色注册表 + 当前主题算出（/web/api/theme 的 vars）。
 import { OC_WEB_REMOTE_UI } from "./web-remote-ui.mjs";
 import { invokeDesktopRemote, desktopControlEnabled, setDesktopControlEnabled } from "./desktop-control.mjs";
 
@@ -60,7 +60,7 @@ function ocWrNormalizePassword(value) {
 
 
 // ---- hark-webacl：网页端访问账号（每个账号一个访问密码 + 自选权限）。主访问密码 = 全部权限，和以前一样。
-// 账号存在 <OpenCode>/data/web-access.json（web-shim 也读它：只有勾了 full 的账号能进桌面同款完整网页端）。
+// 账号存在 <AllDe>/data/web-access.json（web-shim 也读它：只有勾了 full 的账号能进桌面同款完整网页端）。
 // 手写网页端（/web/）每个接口按下面的映射逐项检查；没勾的权限一律 403。改权限 / 停用 / 换密码即时生效。
 var OC_WR_PERMS = [
   ["full", "完整网页端（桌面同款工作台，可以做电脑上的一切，勾了就等于全部权限）"],
@@ -332,7 +332,7 @@ function ocWrClip(text, max) {
   return s.length > max ? s.slice(0, max) + `\n…（已截断，共 ${s.length} 字）` : s;
 }
 
-// webui-parity-20261124：回复底部的用量（result.metadata.opencodeTurnUsage，和电脑上 chatListRenderer 的用量胶囊 / 悬停清单同一份数据），只留数字和提供方 / 模型名
+// webui-parity-20261124：回复底部的用量（result.metadata.alldeTurnUsage，和电脑上 chatListRenderer 的用量胶囊 / 悬停清单同一份数据），只留数字和提供方 / 模型名
 var OC_WR_USAGE_NUM = ["steps", "reportedSteps", "input", "cacheRead", "cacheWrite", "output", "reasoning", "total", "llmMs", "toolMs", "durationMs", "ttftMs", "ttftCount", "tps", "estimatedOutput"];
 var OC_WR_SESSION_NUM = ["turns", "steps", "reportedSteps", "input", "cacheRead", "cacheWrite", "output", "total", "speedTokens", "speedMs", "ttftMsTotal", "ttftCount", "llmMs", "toolMs"];
 function ocWrUsage(u) {
@@ -440,7 +440,7 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
       state,
       error: errorMessage ? ocWrClip(errorMessage, 4e3) : void 0,
       details: typeof r.result?.details === "string" && r.result.details ? ocWrClip(r.result.details, 200) : void 0,
-      usage: (() => { const u = ocWrUsage(r.result?.metadata?.opencodeTurnUsage); return u && String(r.modelId || "").includes("oc-duty:") ? { duty: true, ...(typeof u.durationMs === "number" ? { durationMs: u.durationMs } : {}) } : u; })(),
+      usage: (() => { const u = ocWrUsage(r.result?.metadata?.alldeTurnUsage); return u && String(r.modelId || "").includes("oc-duty:") ? { duty: true, ...(typeof u.durationMs === "number" ? { durationMs: u.durationMs } : {}) } : u; })(),
       parts
     });
   }
@@ -461,14 +461,14 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
 
 // webui-live-fix r3：电脑上聊天视图的对话列表（Agent Sessions）——数据源和桌面完全一致：
 // 应用级 state.vscdb 里的统一对话索引 chat.ChatSessionStore.index（只算 panel、非空、非外部的会话），
-// 归档 / 置顶来自 agentSessions.state.cache，按 opencode.chat.sessionWorkspaces 分组（当前工作区最前、未指定工作区最后、已归档在最下），
+// 归档 / 置顶来自 agentSessions.state.cache，按 allde.chat.sessionWorkspaces 分组（当前工作区最前、未指定工作区最后、已归档在最下），
 // 排序同 AgentSessionsSorter（agentSessions.sorting：created 默认 / updated）。
 // 网页端可以转给电脑执行的命令（标题栏「页面」按钮和电脑上同一个命令；运行 / 调试 / 任务只能在电脑上跑）
 const OC_WR_DESK_COMMANDS = new Set([
-  "opencode.pageToggle.mcp", "opencode.pageToggle.market", "opencode.pageToggle.memory", "opencode.pageToggle.rules",
-  "opencode.pageToggle.collaboration", "opencode.pageToggle.work", "opencode.pageToggle.automations", "opencode.bridgePage.toggle",
-  "opencode.manageProviders", "opencode.manageTools", "opencode.manageCommands", "opencode.manageSkills",
-  "opencode.managePlugins", "opencode.manageThemes", "opencode.openMarket", "opencode.openMemory",
+  "allde.pageToggle.mcp", "allde.pageToggle.market", "allde.pageToggle.memory", "allde.pageToggle.rules",
+  "allde.pageToggle.collaboration", "allde.pageToggle.work", "allde.pageToggle.automations", "allde.bridgePage.toggle",
+  "allde.manageProviders", "allde.manageTools", "allde.manageCommands", "allde.manageSkills",
+  "allde.managePlugins", "allde.manageThemes", "allde.openMarket", "allde.openMemory",
   "workbench.action.debug.start", "workbench.action.debug.run", "workbench.action.debug.stop", "workbench.action.debug.restart",
   "workbench.action.tasks.runTask", "workbench.action.tasks.build", "workbench.action.openSettings", "workbench.action.openGlobalKeybindings",
   "workbench.action.showCommands", "workbench.view.extensions", "workbench.action.files.openFolder", "workbench.action.files.openFile",
@@ -519,7 +519,7 @@ function ocWrSessionIdOf(resource) {
 // 电脑上的聊天视图列表来自内存里的会话模型；state.vscdb 里的统一索引要等 onWillSaveState（约 60 秒一次）才落盘。
 // 刚新建 / 刚发过消息、还没进持久化索引的本工作区共享对话先按「最新」补进列表，否则网页端发完第一条消息后
 // 当前对话在列表里找不到，会被当成已删除而退出（r5 修复）。
-// webui-full r3：电脑上对话列表的内存模型（027 opencode.chat.webSessionList）才是真相；
+// webui-full r3：电脑上对话列表的内存模型（027 allde.chat.webSessionList）才是真相；
 // state.vscdb 索引可能还留着电脑上已经删掉 / 不显示的对话，归档时会报「电脑上的对话列表里没有这个对话」
 function ocWrApplyLiveSessions(desk, live) {
   const byId = new Map();
@@ -813,7 +813,7 @@ function ocWrReadJsonc(file) {
   return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
-// webui-parity-20261123：从应用自带的 workbench.desktop.main.js（只读）取出真实的颜色注册表、尺寸注册表、codicon 字符表和工作台注入的 OpenCode CSS，
+// webui-parity-20261123：从应用自带的 workbench.desktop.main.js（只读）取出真实的颜色注册表、尺寸注册表、codicon 字符表和工作台注入的 AllDe CSS，
 // 让网页端用应用自己的 workbench.desktop.main.css 时，CSS 变量和图标与电脑上一致。只解析字面量/简单表达式，不执行任何代码。
 function ocWrParseWorkbenchBundle(src) {
   const colors = new Map(), varToColor = new Map(), sizes = new Map(), codicons = new Map(), iconAlias = new Map();
@@ -872,13 +872,13 @@ function ocWrParseWorkbenchBundle(src) {
   for (let pass = 0; pass < 3; pass++) for (const [n, ref] of derived) if (!codicons.has(n) && codicons.has(ref)) codicons.set(n, codicons.get(ref));
   const reAlias = /\bregisterIcon\d*\(\s*"([a-z0-9-]+)",\s*Codicon\d*\.([\w$]+)/g;
   while ((m = reAlias.exec(src))) { const base = codiconByKey.get(m[2]); if (base && !iconAlias.has(m[1])) iconAlias.set(m[1], base); }
-  // 工作台运行时注入的 OpenCode CSS（style.textContent = "..." / += "..."，只取不含 ${} 的字面量）
+  // 工作台运行时注入的 AllDe CSS（style.textContent = "..." / += "..."，只取不含 ${} 的字面量）
   const injected = [], seen = new Set();
   const reCss = /\.textContent\s*\+?=\s*("(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\[\s\S]|\$(?!\{))*`)/g;
   while ((m = reCss.exec(src))) {
     let t;
     try { t = m[1][0] === '"' ? JSON.parse(m[1].replace(/\\x([0-9a-fA-F]{2})/g, "\\u00$1").replace(/\\'/g, "'")) : m[1].slice(1, -1).replace(/\\`/g, "`").replace(/\\\\/g, "\\"); } catch { continue; }
-    if (!/[{]/.test(t) || !/(monaco-workbench|\.oc-|opencode|interactive-|chat-)/.test(t) || /<\/?style/i.test(t) || seen.has(t)) continue;
+    if (!/[{]/.test(t) || !/(monaco-workbench|\.oc-|allde|interactive-|chat-)/.test(t) || /<\/?style/i.test(t) || seen.has(t)) continue;
     seen.add(t); injected.push(t);
   }
   return { colors, varToColor, sizes, codicons, iconAlias, injected };
@@ -992,7 +992,7 @@ function ocWrResolveColors(parsed, kind, themeColors) {
   return vars;
 }
 function ocWrRuntimeCss(parsed) {
-  const out = ["/* OpenCode 网页端：codicon 字符表与工作台注入样式，取自应用自带 workbench.desktop.main.js（只读） */"];
+  const out = ["/* AllDe 网页端：codicon 字符表与工作台注入样式，取自应用自带 workbench.desktop.main.js（只读） */"];
   const rule = (name, cp) => `.codicon-${name}:before { content: "\\${cp.toString(16)}"; }`;
   for (const [n, cp] of parsed.codicons) out.push(rule(n, cp));
   for (const [alias, base] of parsed.iconAlias) { const cp = parsed.codicons.get(base); if (cp !== void 0 && !parsed.codicons.has(alias)) out.push(rule(alias, cp)); }
@@ -1032,7 +1032,7 @@ function ocCreateWebRemoteCore(deps) {
     const own = (await deps.chat.list().catch(() => void 0))?.workspaceId;
     return { key, title: local.customTitle || d.title, revision: local.mtime || 0, updatedAt: local.mtime || 0, active: false, deleted: false, sessionResource: d.resource, workspace: { id: "~desk-local", name: d.workspace || "" }, lastMessageAt: d.lastMessageAt, data: local.data, readOnly: true, _own: own };
   }
-  // webui-live-fix r6：电脑上聊天输入框的「思考强度」、对话的检查点（还原 / 恢复）、多模型分支（027 opencode.chat.webChatControl）
+  // webui-live-fix r6：电脑上聊天输入框的「思考强度」、对话的检查点（还原 / 恢复）、多模型分支（027 allde.chat.webChatControl）
   async function sessionTarget(key, writable = true) {
     if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key)) throw new OcWrHttpError(400, "请指定目标对话。");
     const [record, snap] = await Promise.all([deps.chat.read(key), deps.chat.list()]);
@@ -1080,7 +1080,7 @@ function ocCreateWebRemoteCore(deps) {
   } : null;
   const ctlError = (e) => {
     const m = e instanceof Error ? e.message : String(e);
-    if (/command .*opencode\.chat\.webChatControl.* not found/i.test(m)) return new OcWrHttpError(503, "电脑上的 OpenCode 还是旧版本：重载窗口（或重启 OpenCode）后才能用。");
+    if (/command .*allde\.chat\.webChatControl.* not found/i.test(m)) return new OcWrHttpError(503, "电脑上的 AllDe 还是旧版本：重载窗口（或重启 AllDe）后才能用。");
     return new OcWrHttpError(409, m.slice(0, 500) || "电脑上执行失败。");
   };
   async function controlView(key) {
@@ -1633,7 +1633,7 @@ function ocCreateWebRemoteCore(deps) {
       const { resource } = await sessionTarget(body.key);
       if (resource !== body.sessionResource) throw new OcWrHttpError(409, "确认卡片不属于当前会话。");
       const view = await approvalsView(body.key);
-      if (!view.supported) throw new OcWrHttpError(503, "电脑上的 OpenCode 版本不支持网页审批。");
+      if (!view.supported) throw new OcWrHttpError(503, "电脑上的 AllDe 版本不支持网页审批。");
       const item = view.items.find((i) => i.id === body.id && i.sessionResource === body.sessionResource);
       if (!item) throw new OcWrHttpError(404, "这个确认已经处理过了。", { gone: true });
       let option;
@@ -2088,7 +2088,7 @@ function ocCreateWebRemoteCore(deps) {
     const t = { id, name: opts.name ? String(opts.name).slice(0, 80) : `${shell.name} ${++termSeq}`, shell: shell.name, cwd, chunks: [], seq: 0, size: 0, listeners: new Set(), exited: false, exitCode: void 0, pty: null, proc: null, created: now(), tunnel: deps.tunnel ? deps.tunnel() : "" };
     let ptyMod = null;
     if (body.pipes !== true) { try { ptyMod = deps.pty?.() || null; } catch (e) { log(`node-pty unavailable: ${e instanceof Error ? e.message : String(e)}`); } }
-    const env = { ...process.env, TERM: ptyMod ? "xterm-256color" : "dumb", COLORTERM: ptyMod ? "truecolor" : "", OPENCODE_WEB_TERMINAL: "1" };
+    const env = { ...process.env, TERM: ptyMod ? "xterm-256color" : "dumb", COLORTERM: ptyMod ? "truecolor" : "", ALLDE_WEB_TERMINAL: "1" };
     if (ptyMod) {
       try {
         t.pty = ptyMod.spawn(shell.file, shell.args, { name: "xterm-256color", cols, rows, cwd, env, useConpty: true });
@@ -2321,13 +2321,13 @@ function ocCreateWebRemoteCore(deps) {
       if (name === "oc-runtime.css") {
         const wb = workbenchStyle();
         if (!wb) throw new OcWrHttpError(404, "文件不存在。");
-        if (!wb.runtimeCss) wb.runtimeCss = Buffer.from(ocWrRuntimeCss(wb.parsed) + '\n@font-face { font-family: "opencode-icons"; font-display: block; src: url("oc-icons.woff") format("woff"); }\n.codicon.codicon-opencode-work:before { content: "\\e001"; font-family: "opencode-icons" !important; }\n.codicon.codicon-opencode-automations:before { content: "\\e002"; font-family: "opencode-icons" !important; }\n', "utf8");
+        if (!wb.runtimeCss) wb.runtimeCss = Buffer.from(ocWrRuntimeCss(wb.parsed) + '\n@font-face { font-family: "allde-icons"; font-display: block; src: url("oc-icons.woff") format("woff"); }\n.codicon.codicon-allde-work:before { content: "\\e001"; font-family: "allde-icons" !important; }\n.codicon.codicon-allde-automations:before { content: "\\e002"; font-family: "allde-icons" !important; }\n', "utf8");
         return sendVendor(request, response, method, "text/css; charset=utf-8", wb.runtimeCss, name);
       }
       if (name === "oc-icons.woff") {
         const ext = deps.extensionRoot?.();
         if (!ext) throw new OcWrHttpError(404, "文件不存在。");
-        return sendVendor(request, response, method, "font/woff", readVendor(ocWrPath.join(ext, "media", "task-workbench", "icons", "opencode-icons.woff"), 1024 * 1024), name);
+        return sendVendor(request, response, method, "font/woff", readVendor(ocWrPath.join(ext, "media", "task-workbench", "icons", "allde-icons.woff"), 1024 * 1024), name);
       }
     } catch (e) {
       if (e instanceof OcWrHttpError) throw e;
@@ -2446,7 +2446,7 @@ function ocCreateWebRemoteCore(deps) {
   }
 
   // ---------------- webui-live-fix r4：Bridge（MCP）页 —— 电脑上 Bridge 编辑器同一组扩展命令 ----------------
-  const OC_WR_BRIDGE_ACTIONS = { checkTunnel: "opencode.bridge.checkTunnel", checkHealth: "opencode.bridge.checkHealth", cleanupProcesses: "opencode.bridge.cleanupProcesses", setTunnelProvider: "opencode.bridge.setTunnelProvider", toggleWorkspaceScope: "opencode.bridge.toggleWorkspaceScope", newWindow: "opencode.openNewInstance", openFolder: "workbench.action.files.openFolder", showLog: "opencode.bridge.showLog", clearActivityLog: "opencode.bridge.clearActivityLog" };
+  const OC_WR_BRIDGE_ACTIONS = { checkTunnel: "allde.bridge.checkTunnel", checkHealth: "allde.bridge.checkHealth", cleanupProcesses: "allde.bridge.cleanupProcesses", setTunnelProvider: "allde.bridge.setTunnelProvider", toggleWorkspaceScope: "allde.bridge.toggleWorkspaceScope", newWindow: "allde.openNewInstance", openFolder: "workbench.action.files.openFolder", showLog: "allde.bridge.showLog", clearActivityLog: "allde.bridge.clearActivityLog" };
   const cleanOut = (v, depth = 0) => {
     if (v == null || typeof v === "boolean" || typeof v === "number") return v;
     if (typeof v === "string") return v.length > 2000 ? v.slice(0, 2000) + "\u2026" : v.replace(/\/mcp\/[a-f0-9]{32}/gi, "/mcp/\u2022\u2022\u2022\u2022");
@@ -2737,7 +2737,7 @@ function ocCreateWebRemoteCore(deps) {
     if (p === "/web/api/asr/loopback" && method === "POST") {
       checkCsrf(request);
       const ocLbHttp = process.getBuiltinModule ? process.getBuiltinModule("node:http") : require("node:http");
-      const lbBase = String(process.env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      const lbBase = String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
       const lb = await new Promise((resolve3, reject) => {
         const req = ocLbHttp.request(new URL(lbBase + "/loopback/start"), { method: "POST", timeout: 15000, headers: { "content-length": "0" } }, (res) => {
           const parts = []; res.on("data", (c) => parts.push(c));
@@ -2765,14 +2765,14 @@ function ocCreateWebRemoteCore(deps) {
       const qLang = qp("lang").replace(/[^a-zA-Z-]/g, "");
       const qSource = ["mic", "mix", "system"].includes(qp("source")) ? qp("source") : "mic";
       const qLoop = qp("loop").replace(/[^a-f0-9]/g, "");
-      const base = String(env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      const base = String(env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
       const ctype = String(request.headers["content-type"] || "audio/webm").split(";")[0].trim().toLowerCase();
       const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") || ctype.includes("m4a") ? "m4a" : ctype.includes("wav") ? "wav" : ctype.includes("mpeg") ? "mp3" : "webm";
       const boundary = "----ocasr" + ocWrCrypto.randomBytes(12).toString("hex");
       const field = (name, value) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, "utf8");
       const body = Buffer.concat([
-        field("model", env.OPENCODE_SEE_NOW_ASR_MODEL || "whisper-1"),
-        field("language", qLang || env.OPENCODE_SEE_NOW_ASR_LANGUAGE || "zh"),
+        field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "whisper-1"),
+        field("language", qLang || env.ALLDE_SEE_NOW_ASR_LANGUAGE || "zh"),
         field("response_format", "json"),
         ...(qLoop && qSource !== "mic" ? [field("source", qSource), field("loopback_id", qLoop)] : []),
         Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"),
@@ -2781,7 +2781,7 @@ function ocCreateWebRemoteCore(deps) {
       ]);
       const target = new URL(base + "/audio/transcriptions");
       const text = await new Promise((resolve3, reject) => {
-        const req = (target.protocol === "https:" ? ocAsrHttps : ocAsrHttp).request(target, { method: "POST", timeout: 180000, headers: { "content-type": `multipart/form-data; boundary=${boundary}`, "content-length": String(body.length), ...env.OPENCODE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${env.OPENCODE_SEE_NOW_ASR_KEY}` } : {} } }, (res) => {
+        const req = (target.protocol === "https:" ? ocAsrHttps : ocAsrHttp).request(target, { method: "POST", timeout: 180000, headers: { "content-type": `multipart/form-data; boundary=${boundary}`, "content-length": String(body.length), ...env.ALLDE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${env.ALLDE_SEE_NOW_ASR_KEY}` } : {} } }, (res) => {
           const parts = []; res.on("data", (c) => parts.push(c));
           res.on("end", () => {
             const raw = Buffer.concat(parts).toString("utf8");
@@ -2790,7 +2790,7 @@ function ocCreateWebRemoteCore(deps) {
           });
         });
         req.on("timeout", () => req.destroy(new Error("超时")));
-        req.on("error", (e) => reject(new OcWrHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e) + "。语音服务首次使用会自动准备（下载组件和模型），请稍后再试；日志在 %LOCALAPPDATA%\\OpenCode\\hark-asr\\asr.log。")));
+        req.on("error", (e) => reject(new OcWrHttpError(502, "连不上语音识别服务 " + base + "：" + (e && e.message || e) + "。语音服务首次使用会自动准备（下载组件和模型），请稍后再试；日志在 %LOCALAPPDATA%\\AllDe\\hark-asr\\asr.log。")));
         req.end(body);
       });
       log(`asr ${audio.length} bytes (${qSource}) -> ${text.length} chars`);
@@ -2841,7 +2841,7 @@ function ocCreateWebRemoteCore(deps) {
       const parts = dock?.parts && typeof dock.parts === "object" ? { parts: dock.parts.parts || {}, panel_position: dock.parts.panel_position ?? null, sidebar_position: dock.parts.sidebar_position ?? null } : null;
       return sendJson(response, 200, { supported: true, containers, parts });
     }
-    // webui-live-fix r3：网页端做不了的操作（标题栏页面按钮、运行和调试等）转给电脑上的 OpenCode 执行；只允许白名单里的命令
+    // webui-live-fix r3：网页端做不了的操作（标题栏页面按钮、运行和调试等）转给电脑上的 AllDe 执行；只允许白名单里的命令
     if (p === "/web/api/desk/command" && method === "POST") {
       checkCsrf(request);
       if (!deps.deskCommand) throw new OcWrHttpError(503, "电脑上的命令接口不可用。");
@@ -3056,7 +3056,7 @@ function ocWrHookPrompts(vscode) {
 }
 // webui-full r1：网页端能跑电脑上所有扩展命令（开关 Bridge、MCP 这类除外）
 // hark-routekeep: rotateProviderEndpoint blocked too
-const OC_WR_CMD_BLOCK = /^(opencode\.bridge\.(start|stop|cleanupProcesses|rotateEndpoint|rotateProviderEndpoint|installCloudflared|configureNamedTunnel|clearNamedTunnelToken|toggleWorkspaceScope)|opencode\.mcp\.|opencode\.webRemote\.|opencode\.bridgePage\.)/;
+const OC_WR_CMD_BLOCK = /^(allde\.bridge\.(start|stop|cleanupProcesses|rotateEndpoint|rotateProviderEndpoint|installCloudflared|configureNamedTunnel|clearNamedTunnelToken|toggleWorkspaceScope)|allde\.mcp\.|allde\.webRemote\.|allde\.bridgePage\.)/;
 function ocWrCommandList(vscode) {
   const out = [], seen = new Set();
   const loc = (ext, s) => { const m = /^%(.+)%$/.exec(String(s || "")); if (!m) return String(s || ""); try { const nls = ext.packageJSON && ext.packageJSON.__nls; return (nls && nls[m[1]]) || m[1]; } catch { return m[1]; } };
@@ -3071,7 +3071,7 @@ function ocWrCommandList(vscode) {
       const title = loc(ext, typeof x.title === "object" ? x.title.value : x.title), cat = loc(ext, typeof x.category === "object" ? x.category.value : x.category);
       if (!title) continue;
       seen.add(id);
-      out.push({ id, title: (cat ? cat + ": " : "") + title, ext: String(ext.packageJSON.displayName || ext.id), own: /opencode/i.test(ext.id) });
+      out.push({ id, title: (cat ? cat + ": " : "") + title, ext: String(ext.packageJSON.displayName || ext.id), own: /allde/i.test(ext.id) });
     }
   }
   out.sort((a, b) => (b.own - a.own) || a.title.localeCompare(b.title));
@@ -3358,15 +3358,15 @@ function ocWrMakeIde(vscode, ctx) {
 }
 function ocRegisterWebRemote(context, bridge, output2) {
   const vscode = require("vscode");
-  const KEY_ENABLED = "opencode.webRemote.enabled";
-  const KEY_PASSWORD = "opencode.webRemote.password";
-  const KEY_DESKTOP_VIEW = "opencode.webRemote.allowDesktopView";
-  const KEY_DESKTOP_CONTROL = "opencode.webRemote.allowDesktopControl";
+  const KEY_ENABLED = "allde.webRemote.enabled";
+  const KEY_PASSWORD = "allde.webRemote.password";
+  const KEY_DESKTOP_VIEW = "allde.webRemote.allowDesktopView";
+  const KEY_DESKTOP_CONTROL = "allde.webRemote.allowDesktopControl";
   let passwordVersion = 1;
   // hark-webacl + Data-Hub: store web-access*.json & web-remote-tunnel.json inside unified Data Hub (never recreate <app>/data residue)
   let accessRoot = ""; try { accessRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
   const ocWrDataDir = (() => {
-    const hub = (process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
+    const hub = (process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
     if (hub) {
       const resolvedHub = ocWrPath.resolve(hub);
       try { ocWrFs.mkdirSync(resolvedHub, { recursive: true }); } catch {}
@@ -3391,7 +3391,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
      请求从哪条隧道来按访问的域名判断；本机直连按当前模式。第一次运行时每条隧道沿用原来的开关和密码，之后各自修改互不影响。 */
   const OC_WR_TUNNELS = ["cloudflare", "cloudflare-named", "ngrok", "tailscale"];
   const ocWrAls = new (require("node:async_hooks").AsyncLocalStorage)();
-  const ocWrMode = () => { let t = ""; try { t = String(vscode.workspace.getConfiguration("opencode").get("bridge.tunnelProvider", "cloudflare") || ""); } catch {} return OC_WR_TUNNELS.includes(t) ? t : "cloudflare"; };
+  const ocWrMode = () => { let t = ""; try { t = String(vscode.workspace.getConfiguration("allde").get("bridge.tunnelProvider", "cloudflare") || ""); } catch {} return OC_WR_TUNNELS.includes(t) ? t : "cloudflare"; };
   /* hark-r5-web-20261129: 隧道重连期间（90 秒宽限内）域名暂时认不出时，按这个域名最后一次认出的隧道身份继续路由，不再直接 404；
      超过宽限期仍认不出才当作不属于任何隧道。 */
   const ocWrHostRoute = ocWrHostRouter(OC_WR_TUNNELS, 90000);
@@ -3433,7 +3433,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
   /* 直连 web-shim 时按“当前模式”这条隧道的密码/账号核对：把当前模式写给 web-shim 读 */
   const ocWrWriteMode = () => { try { const dir = ocWrDataDir; ocWrFs.mkdirSync(dir, { recursive: true }); const f = ocWrPath.join(dir, "web-remote-tunnel.json"), m = ocWrMode(); let cur = ""; try { cur = JSON.parse(ocWrFs.readFileSync(f, "utf8")).mode; } catch {} if (cur !== m) ocWrFs.writeFileSync(f, JSON.stringify({ mode: m, at: Date.now() })); } catch {} };
   ocWrWriteMode();
-  try { context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("opencode.bridge.tunnelProvider")) ocWrWriteMode(); })); } catch {}
+  try { context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.bridge.tunnelProvider")) ocWrWriteMode(); })); } catch {}
   const enabledFor = (t) => !!t && context.globalState.get(keyEnabled(t)) === true;
   const passwordFor = (t) => t ? context.globalState.get(keyPassword(t)) : "";
   for (const t of OC_WR_TUNNELS) {
@@ -3450,7 +3450,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
   };
   const exec = (id, ...args) => Promise.resolve(vscode.commands.executeCommand(id, ...args));
   // webui-live-fix r3：应用级存储（默认配置文件的 User/globalStorage/state.vscdb），只读。
-  // 电脑上的聊天列表、对话工作区（opencode.chat.sessionWorkspaces / recentWorkspaces）都存在这里。
+  // 电脑上的聊天列表、对话工作区（allde.chat.sessionWorkspaces / recentWorkspaces）都存在这里。
   const appStateDir = (() => {
     try {
       let d = context.globalStorageUri.fsPath;
@@ -3497,18 +3497,18 @@ function ocRegisterWebRemote(context, bridge, output2) {
     } finally { try { db?.close(); } catch {} }
   };
   const readDeskSessions = () => {
-    const v = readAppState(["chat.ChatSessionStore.index", "agentSessions.state.cache", "opencode.chat.sessionWorkspaces", "opencode.chat.recentWorkspaces", "agentSessions.sorting", "agentSessions.sectionCollapseState"]);
+    const v = readAppState(["chat.ChatSessionStore.index", "agentSessions.state.cache", "allde.chat.sessionWorkspaces", "allde.chat.recentWorkspaces", "agentSessions.sorting", "agentSessions.sectionCollapseState"]);
     const index = v["chat.ChatSessionStore.index"];
     if (!index || typeof index !== "object") return null;
     const folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === "file").map((f) => ({ name: f.name, path: f.uri.fsPath }));
-    return { index, states: v["agentSessions.state.cache"], wsMap: v["opencode.chat.sessionWorkspaces"], recent: v["opencode.chat.recentWorkspaces"], sorting: v["agentSessions.sorting"], collapse: v["agentSessions.sectionCollapseState"], folders };
+    return { index, states: v["agentSessions.state.cache"], wsMap: v["allde.chat.sessionWorkspaces"], recent: v["allde.chat.recentWorkspaces"], sorting: v["agentSessions.sorting"], collapse: v["agentSessions.sectionCollapseState"], folders };
   };
   // 电脑上聊天输入框下方「工作区」芯片显示的那个工作区：当前对话的工作区；没有就用默认（打开的文件夹，否则最近使用）
   const chatWorkspace = async () => {
-    // 不调用 opencode.chat.sessionWorkspace（它会给当前对话写入默认工作区，桌面芯片的「（默认）」就没了）；只读计算默认值
+    // 不调用 allde.chat.sessionWorkspace（它会给当前对话写入默认工作区，桌面芯片的「（默认）」就没了）；只读计算默认值
     const folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === "file");
     if (folders.length) return { kind: "folder", path: folders[0].uri.fsPath, name: folders[0].name, isDefault: true };
-    const recent = readAppState(["opencode.chat.recentWorkspaces"])["opencode.chat.recentWorkspaces"];
+    const recent = readAppState(["allde.chat.recentWorkspaces"])["allde.chat.recentWorkspaces"];
     const r = Array.isArray(recent) ? recent.find((x) => x && typeof x.path === "string" && x.path) : void 0;
     if (!r) return null;
     return { kind: "folder", path: r.path, name: String(r.name || ocWrPath.basename(r.path) || r.path), isDefault: true };
@@ -3517,9 +3517,9 @@ function ocRegisterWebRemote(context, bridge, output2) {
   // webui-live-fix r4：共享记录（workspace hub）—— 对话文件没变（mtime/size）就复用上次读到的记录；列表 1.5 秒内复用（同一轮里聊天流 / 列表 / 审批都要用）
   const hubRoot = (() => {
     const env = process.env;
-    if (env.OPENCODE_SHARED_DATA_HOME?.trim()) return ocWrPath.join(ocWrPath.resolve(env.OPENCODE_SHARED_DATA_HOME.trim()), "workspace-hub");
+    if (env.ALLDE_SHARED_DATA_HOME?.trim()) return ocWrPath.join(ocWrPath.resolve(env.ALLDE_SHARED_DATA_HOME.trim()), "workspace-hub");
     if (env.VSCODE_PORTABLE?.trim()) return ocWrPath.join(ocWrPath.resolve(env.VSCODE_PORTABLE.trim()), "shared-data", "workspace-hub");
-    return ocWrPath.join(ocWrOs.homedir(), ".opencode-shared", "workspace-hub");
+    return ocWrPath.join(ocWrOs.homedir(), ".allde-shared", "workspace-hub");
   })();
   const hubReadCache = new Map();
   let listCache = { at: 0, p: null };
@@ -3530,7 +3530,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
     list: () => {
       const t = Date.now();
       if (listCache.p && t - listCache.at < 1500) return listCache.p;
-      const p = exec("opencode.workspaceHub.snapshot");
+      const p = exec("allde.workspaceHub.snapshot");
       listCache = { at: t, p };
       p.catch(() => { if (listCache.p === p) listCache = { at: 0, p: null }; });
       return p;
@@ -3540,26 +3540,26 @@ function ocRegisterWebRemote(context, bridge, output2) {
       const sig = f ? fileSig(f) : "";
       const hit = sig ? hubReadCache.get(key) : void 0;
       if (hit && hit.sig === sig) return hit.value;
-      const value = await exec("opencode.workspaceHub.readChat", key);
+      const value = await exec("allde.workspaceHub.readChat", key);
       if (sig && value && typeof value === "object") {
         hubReadCache.set(key, { sig, value });
         while (hubReadCache.size > 12) hubReadCache.delete(hubReadCache.keys().next().value);
       }
       return value;
     },
-    // fb-redo-20261126：网页端发的消息在后台跑（027 opencode.chat.floatBall send = chatService.sendRequest），
+    // fb-redo-20261126：网页端发的消息在后台跑（027 allde.chat.floatBall send = chatService.sendRequest），
     // 不切换电脑上聊天视图里的对话、不拉起主窗口；停止也只停这个对话。
     async keyForSentResource(resource) {
       if (!resource) return null;
       for (let i = 0; i < 20; i++) {
         try {
-          const k = await exec("opencode.workspaceHub.chatKey", resource);
+          const k = await exec("allde.workspaceHub.chatKey", resource);
           if (/^[a-f0-9]{64}$/.test(String(k || ""))) {
-            const rec = await exec("opencode.workspaceHub.readChat", k);
+            const rec = await exec("allde.workspaceHub.readChat", k);
             if (rec && !rec.deleted && rec.sessionResource === resource) return k;
           }
         } catch {}
-        const snap = await exec("opencode.workspaceHub.snapshot").catch(() => null);
+        const snap = await exec("allde.workspaceHub.snapshot").catch(() => null);
         const exact = (snap?.chats || []).filter((c) => c && !c.deleted && c.sessionResource === resource && c.workspace?.id === snap.workspaceId);
         if (exact.length === 1 && /^[a-f0-9]{64}$/.test(exact[0].key)) return exact[0].key;
         if (i < 19) await delay(i < 5 ? 150 : 300);
@@ -3567,39 +3567,39 @@ function ocRegisterWebRemote(context, bridge, output2) {
       return null;
     },
     send: (key, text, model, sessionResource) => serial(async () => {
-      const sent = await exec("opencode.chat.floatBall", { action: "send", key, sessionResource, text, model: model || null });
+      const sent = await exec("allde.chat.floatBall", { action: "send", key, sessionResource, text, model: model || null });
       const resource = String(sent?.sessionResource || "");
       return { sessionResource: resource, key: await chat.keyForSentResource(resource) };
     }),
     create: (text, model) => serial(async () => {
-      const sent = await exec("opencode.chat.floatBall", { action: "send", key: "", text, model: model || null });
+      const sent = await exec("allde.chat.floatBall", { action: "send", key: "", text, model: model || null });
       return { key: await chat.keyForSentResource(String(sent?.sessionResource || "")) };
     }),
     stop: async (key, resource) => {
       if (!/^[a-f0-9]{64}$/.test(key) || !resource) throw new Error("没有可核对的目标会话。");
-      return exec("opencode.chat.floatBall", { action: "stop", sessionResource: resource });
+      return exec("allde.chat.floatBall", { action: "stop", sessionResource: resource });
     },
-    // webui-parity-20261124：电脑上「运行中，用时 … · N tok」那一行的实时用量（module-0177 opencode.liveTurnUsage）
-    liveUsage: (requestId) => exec("opencode.liveTurnUsage", requestId),
-    // webui-live-fix r6：027 opencode.chat.webChatControl（思考强度 / 检查点 / 多模型分支）
-    control: (args) => exec("opencode.chat.webChatControl", args),
-    workspace: (args) => exec("opencode.chat.webWorkspace", args),
-    sessionOp: (args) => exec("opencode.chat.webSessionOp", args),
-    liveSessions: () => exec("opencode.chat.webSessionList"),
-    menu: (args) => exec("opencode.chat.webMenu", args),
+    // webui-parity-20261124：电脑上「运行中，用时 … · N tok」那一行的实时用量（module-0177 allde.liveTurnUsage）
+    liveUsage: (requestId) => exec("allde.liveTurnUsage", requestId),
+    // webui-live-fix r6：027 allde.chat.webChatControl（思考强度 / 检查点 / 多模型分支）
+    control: (args) => exec("allde.chat.webChatControl", args),
+    workspace: (args) => exec("allde.chat.webWorkspace", args),
+    sessionOp: (args) => exec("allde.chat.webSessionOp", args),
+    liveSessions: () => exec("allde.chat.webSessionList"),
+    menu: (args) => exec("allde.chat.webMenu", args),
     checkpoint: (key, resource, op, requestId) => serial(async () => {
       if (!resource) throw new Error("目标会话尚未同步，未修改检查点。");
-      return exec("opencode.chat.webChatControl", { action: op, sessionResource: resource, requestId });
+      return exec("allde.chat.webChatControl", { action: op, sessionResource: resource, requestId });
     }),
     branch: (key, resource, requestId) => serial(async () => {
       if (!resource) throw new Error("目标会话尚未同步，未创建分支。");
-      return exec("opencode.chat.webChatControl", { action: "branch", sessionResource: resource, requestId });
+      return exec("allde.chat.webChatControl", { action: "branch", sessionResource: resource, requestId });
     }),
     desk: async () => readDeskSessions(),
     readLocal: async (sessionId) => {
-      const canonUd = String(process.env.OPENCODE_CANONICAL_USER_DATA_DIR || "").trim() ||
-        (String(process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim()
-          ? ocWrPath.join(String(process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE).trim(), "user-data")
+      const canonUd = String(process.env.ALLDE_CANONICAL_USER_DATA_DIR || "").trim() ||
+        (String(process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim()
+          ? ocWrPath.join(String(process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE).trim(), "user-data")
           : "");
       const canonGs = canonUd ? ocWrPath.join(canonUd, "User", "globalStorage") : appStateDir;
       const effGs = canonGs && ocWrFs.existsSync(ocWrPath.join(canonGs, "emptyWindowChatSessions")) ? canonGs : appStateDir;
@@ -3625,11 +3625,11 @@ function ocRegisterWebRemote(context, bridge, output2) {
       return void 0;
     }
   };
-  // 027 opencode.chat.pendingConfirmations / resolveConfirmation（web-remote-2）；老版本工作台没有这两个命令时网页端显示「不支持」
+  // 027 allde.chat.pendingConfirmations / resolveConfirmation（web-remote-2）；老版本工作台没有这两个命令时网页端显示「不支持」
   const approvals = {
-    list: () => exec("opencode.chat.pendingConfirmations"),
-    resolve: (args) => exec("opencode.chat.resolveConfirmation", args).then((r) => r === true),
-    keyOf: (resource) => exec("opencode.workspaceHub.chatKey", resource)
+    list: () => exec("allde.chat.pendingConfirmations"),
+    resolve: (args) => exec("allde.chat.resolveConfirmation", args).then((r) => r === true),
+    keyOf: (resource) => exec("allde.workspaceHub.chatKey", resource)
   };
   const roots = async () => {
     const folders = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === "file").map((f) => ({ name: f.name, path: f.uri.fsPath }));
@@ -3781,15 +3781,15 @@ function ocRegisterWebRemote(context, bridge, output2) {
     try { const c = bridge?.getConcurrencyStatus?.(); if (c) ai = { active: (c.active || 0) + (c.external?.active || 0), waiting: (c.waiting || 0) + (c.external?.waiting || 0), tooltip: `内置 ${c.active}/${c.limit}; 外部 ${c.external?.active}/${c.external?.limit}; 最近排队 ${c.lastTiming?.queueWaitMs || 0}ms / 执行 ${c.lastTiming?.executionMs || 0}ms` }; } catch {}
     let scope;
     try {
-      const sc = vscode.workspace.getConfiguration("opencode").get("bridge.workspaceScope", "device");
+      const sc = vscode.workspace.getConfiguration("allde").get("bridge.workspaceScope", "device");
       { const s2 = globalThis.__ocBridgeWs?.summary?.(); const act = s2?.list?.[0]; const nm = act ? " \u00B7 " + act.name : ""; scope = sc === "workspace" ? { icon: "folder", text: "MCP: \u5DE5\u4F5C\u533A" + nm, tooltip: "\u6574\u53F0\u7535\u8111\u53EF\u8BFB\uFF0C\u53EA\u80FD\u4FEE\u6539\u8D44\u6E90\u7BA1\u7406\u5668\u91CC\u7684\u6587\u4EF6\u5939" } : sc === "readonly" ? { icon: "eye", text: "MCP: \u53EA\u8BFB" + nm, tooltip: "\u53EA\u80FD\u67E5\u770B\uFF0C\u4E0D\u80FD\u4FEE\u6539\u4EFB\u4F55\u6587\u4EF6" } : { icon: "globe", text: "MCP: \u6574\u673A" + nm, tooltip: "\u6574\u53F0\u7535\u8111\u90FD\u80FD\u8BFB\u5199" }; } // hark-ws-multiroot-20261127
     } catch {}
     let nm = globalThis.__ocNativeChatModel;
-    // 本次启动还没发过对话：用上次对话的模型（inline-ai 记在 ~/.opencode/inline-ai.json 的 chatModel）
-    if (!nm) { try { nm = JSON.parse(ocWrFs.readFileSync(ocWrPath.join(ocWrOs.homedir(), ".opencode", "inline-ai.json"), "utf8")).chatModel; } catch {} }
+    // 本次启动还没发过对话：用上次对话的模型（inline-ai 记在 ~/.allde/inline-ai.json 的 chatModel）
+    if (!nm) { try { nm = JSON.parse(ocWrFs.readFileSync(ocWrPath.join(ocWrOs.homedir(), ".allde", "inline-ai.json"), "utf8")).chatModel; } catch {} }
     const model = nm && typeof nm.id === "string" ? { vendor: String(nm.vendor || ""), id: nm.id, name: String(nm.name || nm.id) } : null;
     let permission;
-    try { const pm = String(vscode.workspace.getConfiguration("opencode.chat").get("permissionMode") || "ask"); permission = ({ auto: "自动允许", fullAuto: "全自动", readonly: "只读" })[pm] || (vscode.workspace.getConfiguration("chat").get("tools.global.autoApprove") === true ? "全部允许" : "每次询问"); } catch {}
+    try { const pm = String(vscode.workspace.getConfiguration("allde.chat").get("permissionMode") || "ask"); permission = ({ auto: "自动允许", fullAuto: "全自动", readonly: "只读" })[pm] || (vscode.workspace.getConfiguration("chat").get("tools.global.autoApprove") === true ? "全部允许" : "每次询问"); } catch {}
     let chatWs = null;
     try { chatWs = await chatWorkspace(); } catch {}
     if (chatWs) lastWsName = chatWs.name;
@@ -3814,9 +3814,9 @@ function ocRegisterWebRemote(context, bridge, output2) {
     bridgePage: {
       status: async () => {
         let st = {};
-        try { st = (await exec("opencode.bridge.getStatus")) || {}; } catch { try { st = bridge?.getStatus?.() || {}; } catch {} }
+        try { st = (await exec("allde.bridge.getStatus")) || {}; } catch { try { st = bridge?.getStatus?.() || {}; } catch {} }
         let scope = "device";
-        try { scope = vscode.workspace.getConfiguration("opencode").get("bridge.workspaceScope", "device"); } catch {}
+        try { scope = vscode.workspace.getConfiguration("allde").get("bridge.workspaceScope", "device"); } catch {}
         const { tasks, activity, activityLog, ...rest } = st;
         return { ...rest, taskCount: Array.isArray(tasks) ? tasks.length : 0, workspaceScope: scope, folderOpen: (vscode.workspace.workspaceFolders || []).length > 0, workspaceName: vscode.workspace.name || lastWsName || "", hasPublicUrl: !!st.publicUrl };
       },
@@ -3883,9 +3883,9 @@ function ocRegisterWebRemote(context, bridge, output2) {
     workspaceName: workspaceNameNow,
     temporary: () => !(vscode.workspace.workspaceFolders || []).length,
     deskCommand: (id) => exec(id),
-    // webui-dock-20261124：电脑上的停靠状态（027 opencode-automation-commands.mjs 注册的工作台命令）
+    // webui-dock-20261124：电脑上的停靠状态（027 allde-automation-commands.mjs 注册的工作台命令）
     deskDock: async () => {
-      const [containers, parts] = await Promise.all([exec("opencode.automation.views.list", {}), exec("opencode.automation.parts.state", {}).catch(() => null)]);
+      const [containers, parts] = await Promise.all([exec("allde.automation.views.list", {}), exec("allde.automation.parts.state", {}).catch(() => null)]);
       return { containers, parts };
     },
     chat,
@@ -3931,14 +3931,14 @@ function ocRegisterWebRemote(context, bridge, output2) {
       bridgeState: status.state,
       publicUrl: running && status.domain ? `https://${status.domain}/web/` : "",
       localUrl: running && status.localPort ? `http://127.0.0.1:${status.localPort}/web/` : "",
-      sharedHistory: vscode.workspace.getConfiguration("opencode").get("chat.sharedHistory", true) !== false,
+      sharedHistory: vscode.workspace.getConfiguration("allde").get("chat.sharedHistory", true) !== false,
       activeSessions: core.tunnelSessionCount(mode),
       temporary: !(vscode.workspace.workspaceFolders || []).length
     };
   };
   const disposables = [
-    vscode.commands.registerCommand("opencode.webRemote.getState", () => state()),
-    vscode.commands.registerCommand("opencode.webRemote.setEnabled", async (value) => {
+    vscode.commands.registerCommand("allde.webRemote.getState", () => state()),
+    vscode.commands.registerCommand("allde.webRemote.setEnabled", async (value) => {
       const on = value === true, mode = ocWrMode();
       if (on) { try { accessFor(mode); } catch {} } // hark-web-r3-20261129: 账号文件随开启一起就位
       await context.globalState.update(keyEnabled(mode), on);
@@ -3947,7 +3947,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
       output2.appendLine(`[web-remote] ${mode}: ${on ? "enabled" : "disabled"}`);
       return state();
     }),
-    vscode.commands.registerCommand("opencode.webRemote.setDesktopPermissions", async (patch) => {
+    vscode.commands.registerCommand("allde.webRemote.setDesktopPermissions", async (patch) => {
       const mode = ocWrMode();
       const p = patch && typeof patch === "object" ? patch : {};
       if (typeof p.allowView === "boolean") await context.globalState.update(keyDesktopView(mode), p.allowView);
@@ -3956,7 +3956,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
       output2.appendLine(`[web-remote] ${mode}: desktop perms view=${desktopViewFor(mode)} control=${desktopControlFor(mode)}`);
       return state();
     }),
-    vscode.commands.registerCommand("opencode.webRemote.regeneratePassword", async () => {
+    vscode.commands.registerCommand("allde.webRemote.regeneratePassword", async () => {
       const mode = ocWrMode();
       await context.globalState.update(keyPassword(mode), ocWrGeneratePassword());
       ocWrPv.set(mode, (ocWrPv.get(mode) || passwordVersion) + 1);
@@ -3965,7 +3965,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
       output2.appendLine(`[web-remote] ${mode}: access password regenerated; that tunnel's web sessions signed out`);
       return state();
     }),
-    vscode.commands.registerCommand("opencode.webRemote.manageAccounts", async () => {
+    vscode.commands.registerCommand("allde.webRemote.manageAccounts", async () => {
       const W = vscode.window;
       const access = accessFor(ocWrMode()); // hark-web-per-tunnel-20261128: 管理的是当前模式这条隧道的访问账号
       const summary = (a) => { const p = Array.isArray(a.perms) ? a.perms : []; if (p.includes("full")) return "全部权限（含完整网页端）"; return p.length ? p.map((k) => OC_WR_PERM_LABEL[k] || k).join("、") : "没有任何权限"; };
@@ -4011,14 +4011,14 @@ function ocRegisterWebRemote(context, bridge, output2) {
         output2.appendLine(`[web-remote] access account ${a.name}: ${act.k}`);
       }
     }),
-    vscode.commands.registerCommand("opencode.webRemote.copy", async (kind) => {
+    vscode.commands.registerCommand("allde.webRemote.copy", async (kind) => {
       const s = state();
       const value = kind === "password" ? s.password : kind === "localUrl" ? s.localUrl : s.publicUrl;
       if (!value) return false;
       await vscode.env.clipboard.writeText(value);
       return true;
     }),
-    vscode.commands.registerCommand("opencode.webRemote.openInBrowser", async (kind) => {
+    vscode.commands.registerCommand("allde.webRemote.openInBrowser", async (kind) => {
       const s = state();
       const value = kind === "localUrl" ? s.localUrl : s.publicUrl || s.localUrl;
       if (!value) return false;
@@ -4041,7 +4041,7 @@ function ocRegisterWebRemote(context, bridge, output2) {
   };
 }
 // ---- web-ui-parity-20261125：桌面同款网页端（web-shim）经 Bridge 同源代理 -------------------------------
-// 网页端默认就是桌面同款：web-shim（opencode/web-shim/server.cjs，127.0.0.1:<port>，默认 8750）原样加载桌面 workbench。
+// 网页端默认就是桌面同款：web-shim（allde/web-shim/server.cjs，127.0.0.1:<port>，默认 8750）原样加载桌面 workbench。
 //  - 本服务上 /web/、/mcp/、/healthz/、/.well-known/ 以外的路径（含 WebSocket）全部转给 web-shim；需要时自动启动它。
 //  - 电脑浏览器打开 /web 或 /web/ → 302 到 /；手机（UA）或 /web/?lite=1（记 cookie）仍是原来的手写网页端。
 //  - 登录：web-shim 自己的登录页，密码就是这里的网页端访问密码（web-shim 只读同一处）。代理带 x-oc-proxy=web-shim 令牌，
@@ -4074,7 +4074,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
   try { ocRoot = ocWrPath.resolve(vscode.env.appRoot, "..", ".."); } catch {}
   const shimJs = ocRoot ? ocWrPath.join(ocRoot, "web-shim", "server.cjs") : "";
   const ocShimDataRoot = (() => {
-    const hub = (process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
+    const hub = (process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
     if (ocRoot && !hub && ocWrFs.existsSync(ocWrPath.join(ocRoot, "data", "web-shim"))) return ocWrPath.join(ocRoot, "data");
     if (hub) return ocWrPath.resolve(hub);
     return ocRoot ? ocWrPath.join(ocRoot, "data") : "";
@@ -4129,7 +4129,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
           child = cp.spawn(n.exe, [shimJs], { cwd: ocRoot, env, stdio: "ignore", windowsHide: true });
           child.on("error", (e) => log("start failed: " + e.message));
           child.on("exit", (c) => { log("web-shim exited " + c); ready = false; });
-          log(`started web-shim (${n.electron ? "OpenCode node" : "node"}) pid ${child.pid}`);
+          log(`started web-shim (${n.electron ? "AllDe node" : "node"}) pid ${child.pid}`);
         } catch (e) { log("start failed: " + (e && e.message || e)); lastFail = Date.now(); return false; }
       }
       // first start may download the VS Code server (~70 MB)
@@ -4167,9 +4167,9 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     return h;
   }
   function startingPage(response, failed) {
-    const body = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${failed ? "" : '<meta http-equiv="refresh" content="3">'}<title>OpenCode</title>
+    const body = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${failed ? "" : '<meta http-equiv="refresh" content="3">'}<title>AllDe</title>
 <style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1f1f1f;color:#ccc;font:14px system-ui,"Microsoft YaHei",sans-serif}a{color:#3794ff}</style></head>
-<body><p>${failed ? '网页端没能启动（需要 Node.js 22.5+ 或 OpenCode 自带运行时）。<a href="/">重试</a> · <a href="/web/?lite=1">打开简化网页端</a>' : "正在启动网页端…"}</p></body></html>`;
+<body><p>${failed ? '网页端没能启动（需要 Node.js 22.5+ 或 AllDe 自带运行时）。<a href="/">重试</a> · <a href="/web/?lite=1">打开简化网页端</a>' : "正在启动网页端…"}</p></body></html>`;
     response.writeHead(failed ? 502 : 503, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...(failed ? {} : { "Retry-After": "3" }) });
     response.end(body);
   }
@@ -4226,7 +4226,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     if (p === "/__shim/session") { response.writeHead(401, { "X-OC-Session": "revoked", "Cache-Control": "no-store" }); response.end(); return true; }
     if (p === "/__login" && (request.method === "GET" || request.method === "HEAD")) {
       response.writeHead(403, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-OC-Session": "revoked", "X-Content-Type-Options": "nosniff" });
-      response.end('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenCode</title><style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1f1f1f;color:#ccc;font:14px system-ui,"Microsoft YaHei",sans-serif}a{color:#3794ff}</style></head><body><p>这个地址的完整网页端已关闭（或登录已失效）。请在电脑上的 OpenCode 里重新开启网页端后再<a href="/">登录</a>，或<a href="/web/?lite=1">打开简化网页端</a>。</p></body></html>');
+      response.end('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AllDe</title><style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1f1f1f;color:#ccc;font:14px system-ui,"Microsoft YaHei",sans-serif}a{color:#3794ff}</style></head><body><p>这个地址的完整网页端已关闭（或登录已失效）。请在电脑上的 AllDe 里重新开启网页端后再<a href="/">登录</a>，或<a href="/web/?lite=1">打开简化网页端</a>。</p></body></html>');
       return true;
     }
     return false;
@@ -4296,7 +4296,7 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
     dropTunnel,
     __test: { track, sweepOnce, liveCount: () => live.size }, // hark-web-r4-20261129: unit tests only
     dispose() {
-      // 只停自己启动的那一个（Start-OpenCode-Web.cmd 启动的不动）
+      // 只停自己启动的那一个（Start-AllDe-Web.cmd 启动的不动）
       try { proxyAgent.destroy(); } catch {}
       if (child && child.exitCode === null) {
         try { const n = nodeCmd(); cp.spawnSync(n.exe, [shimJs, "--stop"], { cwd: ocRoot, env: n.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env, stdio: "ignore", windowsHide: true, timeout: 15000 }); } catch {}
@@ -4308,4 +4308,4 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
 
 export { ocCreateWebRemoteCore, ocRegisterWebRemote, ocWrNormalizeChat, ocWrGeneratePassword };
 
-;(function harkAsrAutostart(){try{if(globalThis.__harkAsrAutostart||process.env.HARK_ASR_AUTOSTART!=="1")return;globalThis.__harkAsrAutostart=1;const gb=(n)=>typeof process.getBuiltinModule==="function"?process.getBuiltinModule(n):require(n);const http=gb("node:http"),cp=gb("node:child_process");const u=new URL(String(process.env.OPENCODE_SEE_NOW_ASR_BASE_URL||"http://127.0.0.1:8765/v1"));const r=http.request({hostname:u.hostname,port:u.port||80,path:"/health",method:"GET",timeout:3000,agent:false},(res)=>res.resume());r.on("timeout",()=>r.destroy(new Error("timeout")));r.on("error",(e)=>{if(e&&e.message==="timeout")return;try{const pth=gb("node:path"),fs=gb("node:fs"),os=gb("node:os");const dir=process.env.HARK_ASR_DIR||pth.join(process.resourcesPath||"","app","extensions","opencode","runtime","hark-asr");/* bundled service: autostart only once its model is downloaded; first use is started by dictation itself */if(!process.env.HARK_ASR_DIR&&!fs.existsSync(pth.join(process.env.HARK_ASR_HOME||pth.join(process.env.LOCALAPPDATA||os.homedir(),"OpenCode","hark-asr"),"models","faster-whisper-large-v3-turbo","model.bin")))return;const c=cp.spawn("wscript.exe",["//B","//Nologo",pth.join(dir,"hark-asr.vbs")],{detached:true,stdio:"ignore",windowsHide:true});c.on("error",()=>{});c.unref()}catch{}});r.end()}catch{}})(); // HARK asr autostart
+;(function harkAsrAutostart(){try{if(globalThis.__harkAsrAutostart||process.env.HARK_ASR_AUTOSTART!=="1")return;globalThis.__harkAsrAutostart=1;const gb=(n)=>typeof process.getBuiltinModule==="function"?process.getBuiltinModule(n):require(n);const http=gb("node:http"),cp=gb("node:child_process");const u=new URL(String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL||"http://127.0.0.1:8765/v1"));const r=http.request({hostname:u.hostname,port:u.port||80,path:"/health",method:"GET",timeout:3000,agent:false},(res)=>res.resume());r.on("timeout",()=>r.destroy(new Error("timeout")));r.on("error",(e)=>{if(e&&e.message==="timeout")return;try{const pth=gb("node:path"),fs=gb("node:fs"),os=gb("node:os");const dir=process.env.HARK_ASR_DIR||pth.join(process.resourcesPath||"","app","extensions","allde","runtime","hark-asr");/* bundled service: autostart only once its model is downloaded; first use is started by dictation itself */if(!process.env.HARK_ASR_DIR&&!fs.existsSync(pth.join(process.env.HARK_ASR_HOME||pth.join(process.env.LOCALAPPDATA||os.homedir(),"AllDe","hark-asr"),"models","faster-whisper-large-v3-turbo","model.bin")))return;const c=cp.spawn("wscript.exe",["//B","//Nologo",pth.join(dir,"hark-asr.vbs")],{detached:true,stdio:"ignore",windowsHide:true});c.on("error",()=>{});c.unref()}catch{}});r.end()}catch{}})(); // HARK asr autostart

@@ -1,7 +1,7 @@
-// Test harness: the OpenCode web remote's full-web proxy (ocWrCreateFullWeb in
+// Test harness: the AllDe web remote's full-web proxy (ocWrCreateFullWeb in
 // recovered/esm/000-extension.js/web-remote.mjs) on its own port, in front of a running web-shim test instance.
 //   node recovered/web-shim/test/webremote-proxy.cjs --port 8795 [--host 127.0.0.2] --shim-home <home of the web-shim instance> --root <scratch dir>
-// <scratch dir> becomes a fake OpenCode root: web-shim/server.cjs = a stub (no auto-start in tests), data/web-shim -> the
+// <scratch dir> becomes a fake AllDe root: web-shim/server.cjs = a stub (no auto-start in tests), data/web-shim -> the
 // instance home (junction; its web-shim.json must carry the instance's port).
 // /web/ answers "LITE-UI" (stands in for the hand-written phone UI); everything else goes through the real proxy code.
 'use strict';

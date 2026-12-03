@@ -1,4 +1,4 @@
-/* OpenCode web-shim: stands in for Electron's preload (src/vs/base/parts/sandbox/electron-browser/preload.ts)
+/* AllDe web-shim: stands in for Electron's preload (src/vs/base/parts/sandbox/electron-browser/preload.ts)
  * and for workbench.js, then imports the desktop workbench bundle unchanged.
  * Classic script on purpose: it must install the import map and URL hooks before any module loads. */
 (function () {
@@ -18,7 +18,7 @@
 	// webview port of the same host, under /__webview/<id>/ (an origin separate from the workbench)
 	const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
 	let wvPort = Number(location.port || (location.protocol === 'https:' ? 443 : 80)) + 2;
-	// through the OpenCode web remote proxy (tunnel, one origin) webviews stay on this origin under /__webview/<id>/
+	// through the AllDe web remote proxy (tunnel, one origin) webviews stay on this origin under /__webview/<id>/
 	const wvOrigin = () => shimCfg && shimCfg.sameOriginWebviews ? location.origin : `${location.protocol}//${location.hostname}:${wvPort}`;
 	const VF = 'vscode-file://vscode-app/';
 	const VR = 'vscode-remote-resource://';
@@ -141,7 +141,7 @@
 	});
 
 	// ---- remote handshake: the official server runs with a connection token and checks the client commit.
-	// The workbench (no resolver) sends the placeholder token "000…0" and OpenCode's own commit; swap both in
+	// The workbench (no resolver) sends the placeholder token "000…0" and AllDe's own commit; swap both in
 	// place (same length) in the first messages of each remote socket. Nothing else is touched.
 	const TE = new TextEncoder(), TD = new TextDecoder();
 	function patchBytes(u8, from, to) {
@@ -343,7 +343,7 @@
 			if (v === undefined) { out.push(0); } else if (typeof v === 'string') { const b = te.encode(v); out.push(1); vqlW(out, b.length); for (const x of b) { out.push(x); } } else if (Array.isArray(v)) { out.push(4); vqlW(out, v.length); for (const e of v) { ser(out, e); } } else if (typeof v === 'number' && (v | 0) === v && v >= 0) { out.push(6); vqlW(out, v); } else { const b = te.encode(JSON.stringify(v === null ? null : v)); out.push(5); vqlW(out, b.length); for (const x of b) { out.push(x); } }
 		}
 		const msg = (hdr, body) => { const out = []; ser(out, hdr); ser(out, body); return new Uint8Array(out); };
-		const UNKNOWN = '与 OpenCode 的连接中断，这个操作的结果未知（没有自动重做，避免重复写入/删除/改名），请检查后再试。';
+		const UNKNOWN = '与 AllDe 的连接中断，这个操作的结果未知（没有自动重做，避免重复写入/删除/改名），请检查后再试。';
 		const errorReply = (id, text) => msg([202, id], { message: text || UNKNOWN, name: 'Error', stack: [] });
 		const streamEnd = (id) => [msg([204, id], { message: '连接中断，文件读取未完成', name: 'Unavailable (FileSystemError)', stack: '', code: 'Unavailable' }), msg([204, id], 'end')];
 		// st = { calls: Map(id -> {u8, ch, name}), listens: Map(id -> {u8, ch, name}), watches: Map(key -> {u8, id}) }
@@ -403,7 +403,7 @@
 		if (mainClosing || mainTimer) { return; }
 		const wait = Math.min(30000, 1000 * Math.pow(2, Math.min(mainRetry, 5)));
 		mainRetry++;
-		mainBanner('与 OpenCode 的连接中断，正在重连…');
+		mainBanner('与 AllDe 的连接中断，正在重连…');
 		mainTimer = setTimeout(async () => { mainTimer = 0; if (await sessionGone()) { toLogin(); return; } openMain(); }, wait);
 	}
 	function openMain() {
@@ -477,7 +477,7 @@
 	}
 	// The desktop workbench always starts a local (Node) extension host. In the browser there is none:
 	// this fake host completes the Ready/Initialized handshake and answers every RPC with an empty reply,
-	// so nothing waits on it. Real extensions (incl. OpenCode) run in the remote/server extension host.
+	// so nothing waits on it. Real extensions (incl. AllDe) run in the remote/server extension host.
 	// Calls the main thread makes on every extension host and whose reply it reads as an array
 // (e.g. ExtHostSaveParticipant: values.every(...)); everything else gets an empty reply.
 const FAKE_REPLIES = { $participateInSave: '[]' };
@@ -591,7 +591,7 @@ function fakeExtHost(port) {
 		setTimeout(() => { hideSplash(); report(); }, 15000);
 	}
 	// web-only customisation (overlay/customize.json, flattened by the server): window.__ocWebHide answers the hooks
-	// server.cjs puts into the served bundle (menus + command palette, status bar, views, Settings editor, OpenCode
+	// server.cjs puts into the served bundle (menus + command palette, status bar, views, Settings editor, AllDe
 	// settings sections, editors that never open, command redirects and renames); css selectors go into a constructed
 	// stylesheet before the workbench renders
 	function installCustomize(c) {
@@ -664,11 +664,11 @@ function fakeExtHost(port) {
 			document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 		}
 	}
-	// desktop build / OpenCode extension / overlay changed on disk (update.cjs publish): overlay CSS is
+	// desktop build / AllDe extension / overlay changed on disk (update.cjs publish): overlay CSS is
 	// swapped live; the rest needs a reload (which also starts a fresh remote extension host)
 	function watchChanges(css, sigs) {
 		let es;
-		const msg = { build: '桌面端已更新，刷新页面即可使用新版本。', extension: 'OpenCode 扩展已更新，刷新页面以重启扩展宿主。', overlay: '网页端定制层已更新，刷新页面生效。' };
+		const msg = { build: '桌面端已更新，刷新页面即可使用新版本。', extension: 'AllDe 扩展已更新，刷新页面以重启扩展宿主。', overlay: '网页端定制层已更新，刷新页面生效。' };
 		msg.customize = msg.overlay;
 		const show = (kind) => {
 			window.__ocShim.pendingReload = kind;

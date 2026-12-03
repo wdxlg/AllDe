@@ -5,10 +5,10 @@ import crypto from 'node:crypto';
 import { withResourceLocks } from './concurrency-runtime.mjs';
 
 /**
- * OpenCode 轻量档案袋记忆引擎 v2.0（严格对齐 CODEX v1.9.1 架构规范，独立隔离于 .opencode-project / scratch-memory）
+ * AllDe 轻量档案袋记忆引擎 v2.0（严格对齐 CODEX v1.9.1 架构规范，独立隔离于 .allde-project / scratch-memory）
  *
  * 核心原则：
- * 1. 严格双轨隔离：项目记忆仅使用 <workspaceRoot>/.opencode-project；临时/整机 MCP 记忆仅使用共享目录 scratch-memory。
+ * 1. 严格双轨隔离：项目记忆仅使用 <workspaceRoot>/.allde-project；临时/整机 MCP 记忆仅使用共享目录 scratch-memory。
  *    严禁读取、写入或混用 .codex-project。
  * 2. 开工上下文封顶：brief 输出严格 <= 230 行，支持 HANDOFF 损坏自动回退 archive/handoff-good.md，
  *    以及 HANDOFF 过期自动附带「断层补充」（<= 12 条新记录）。
@@ -328,14 +328,14 @@ const SECRET_PATTERNS = [
 ];
 
 const DEFAULT_TEMPLATES = {
-  'AGENTS.md': `# 项目铁律与记忆规范（.opencode-project）
+  'AGENTS.md': `# 项目铁律与记忆规范（.allde-project）
 - 记忆红线：每次开工只自动注入 \`AGENTS.md\` + \`INDEX.md\` + \`HANDOFF.md\` + 活跃随手记/需求（总计 <=230 行），严禁无故全量扫描历史日志。
 - 按需深挖：遇到具体历史模块、决策或上下文缺失时，优先调用 \`bridge_memory_recall\` 或 \`bridge_memory_search\` 按关键词精确召回。
 - 随手记更新：发现重要结论、新需求、架构变更或排障经验，及时用 \`bridge_memory_append\`（note/req/decide/log）写入；过时结论用 \`bridge_memory_forget\` 标记 \`[已作废]\`，不物理删改历史。
-- 严格隔离：项目记忆仅存于当前工作区 \`.opencode-project/\`，临时/整机 MCP 记忆存于 \`scratch-memory\`；严禁读写 \`.codex-project\`。
+- 严格隔离：项目记忆仅存于当前工作区 \`.allde-project/\`，临时/整机 MCP 记忆存于 \`scratch-memory\`；严禁读写 \`.codex-project\`。
 - 换班交接：任务完成、受阻或对话过长前，调用 \`bridge_memory_handoff\` 更新 \`HANDOFF.md\` 的「下一步（接班必看）」，确保零断层续接。
 - 固定在场：身份、硬约束、当前承诺用 \`bridge_memory_append\` kind=pin 钉入 PINNED.md（上限 25 条，每次开工随 brief 首段注入），过时用 kind=unpin 作废。
-- 检索范围：\`bridge_memory_search\` / \`bridge_memory_recall\` 默认 scope=workspace（只读合并本工作区项目记忆与其他执行者最新检查点/交接，逐条标注来源），scope=task 只查本槽位，scope=all 再加全部临时桶；配置 OPENCODE_MEMORY_EMBED_URL/MODEL（密钥仅用环境变量 OPENCODE_MEMORY_EMBED_KEY）后自动启用语义混合检索（mode=hybrid），未配置或超时回退 lexical。
+- 检索范围：\`bridge_memory_search\` / \`bridge_memory_recall\` 默认 scope=workspace（只读合并本工作区项目记忆与其他执行者最新检查点/交接，逐条标注来源），scope=task 只查本槽位，scope=all 再加全部临时桶；配置 ALLDE_MEMORY_EMBED_URL/MODEL（密钥仅用环境变量 ALLDE_MEMORY_EMBED_KEY）后自动启用语义混合检索（mode=hybrid），未配置或超时回退 lexical。
 - 自动待确认：交接与任务卡归档会把决策、约束、需求状态变化提取为 \`[自动·待确认]\` 随手记；核实后用 \`bridge_memory_append\` kind=confirm（text=关键词）确认，错误的用 \`bridge_memory_forget\` 作废。
 - 整理去重：\`bridge_memory_consolidate\` 合并重复/近似条目并标记被取代的旧结论（默认 dry-run 预览，apply=true 才写入并在 archive/ 留备份）；有时效的条目在 append 时附 valid_from/valid_until，过期后 brief 与检索默认跳过。
 `,
@@ -425,7 +425,7 @@ export function validateTargetPath(targetPath) {
   }
   const normalized = raw.replace(/\\/g, '/').toLowerCase();
   if (normalized.endsWith('/.codex-project') || normalized.includes('/.codex-project/')) {
-    throw new Error('MEMORY_CODEX_ISOLATION: OpenCode 记忆系统严格使用 .opencode-project，禁止读写 .codex-project。');
+    throw new Error('MEMORY_CODEX_ISOLATION: AllDe 记忆系统严格使用 .allde-project，禁止读写 .codex-project。');
   }
   return path.resolve(raw);
 }
@@ -474,7 +474,7 @@ function parseEntryTimestampMs(line) {
 /**
  * 解析记忆目录：
  * - workspaceRoot 为 'scratch' / 'global' / 空时，返回共享临时记忆目录 scratch-memory。
- * - 否则返回 <workspaceRoot>/.opencode-project（绝不访问 .codex-project）。
+ * - 否则返回 <workspaceRoot>/.allde-project（绝不访问 .codex-project）。
  */
 export function getMemoryDir(workspaceRoot, scratchDirConfig = '') {
   if (!workspaceRoot || workspaceRoot === 'global' || workspaceRoot === 'scratch') {
@@ -483,20 +483,20 @@ export function getMemoryDir(workspaceRoot, scratchDirConfig = '') {
       const checked = validateTargetPath(customScratch);
       if (path.isAbsolute(customScratch)) return checked;
     }
-    const automationHome = process.env.OPENCODE_AUTOMATION_HOME?.trim();
+    const automationHome = process.env.ALLDE_AUTOMATION_HOME?.trim();
     if (automationHome && path.isAbsolute(automationHome)) {
       return validateTargetPath(path.join(automationHome, 'scratch-memory'));
     }
-    const hubEnv = process.env.OPENCODE_DATA_ROOT?.trim();
+    const hubEnv = process.env.ALLDE_DATA_ROOT?.trim();
     if (hubEnv && path.isAbsolute(hubEnv)) {
       return validateTargetPath(path.join(hubEnv, 'shared-automation', 'scratch-memory'));
     }
     try {
       const ptrFile = process.platform === 'win32'
-        ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenCode', 'data-location.json')
+        ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'AllDe', 'data-location.json')
         : process.platform === 'darwin'
-          ? path.join(os.homedir(), 'Library', 'Application Support', 'OpenCode', 'data-location.json')
-          : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'OpenCode', 'data-location.json');
+          ? path.join(os.homedir(), 'Library', 'Application Support', 'AllDe', 'data-location.json')
+          : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'AllDe', 'data-location.json');
       if (fs.existsSync(ptrFile)) {
         const ptr = JSON.parse(fs.readFileSync(ptrFile, 'utf8'));
         if (ptr && typeof ptr.dataRoot === 'string' && ptr.dataRoot.trim() && path.isAbsolute(ptr.dataRoot.trim())) {
@@ -507,12 +507,12 @@ export function getMemoryDir(workspaceRoot, scratchDirConfig = '') {
     const userRoot = process.platform === 'win32'
       ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
       : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-    const legacy = path.join(userRoot, 'OpenCode', 'shared-automation', 'scratch-memory');
+    const legacy = path.join(userRoot, 'AllDe', 'shared-automation', 'scratch-memory');
     if (fs.existsSync(legacy)) return validateTargetPath(legacy);
-    return validateTargetPath(path.join(userRoot, 'OpenCode', 'Data', 'shared-automation', 'scratch-memory'));
+    return validateTargetPath(path.join(userRoot, 'AllDe', 'Data', 'shared-automation', 'scratch-memory'));
   }
   const checkedWorkspace = validateTargetPath(workspaceRoot);
-  return validateTargetPath(path.join(checkedWorkspace, '.opencode-project'));
+  return validateTargetPath(path.join(checkedWorkspace, '.allde-project'));
 }
 
 /**
@@ -1014,7 +1014,7 @@ function readLatestManualSlot(resolvedDir) {
  * 工作区汇总视图/断层补充 → 活跃需求 → 待确认 → 随手记 → HANDOFF 其余 → 相邻任务 → 日志 → 默认模板折叠。
  * 每节先保底再按顺序扩容，重要分节不会因前面的元信息被截断。options.extraSections 可插入调用方分节。
  */
-const AGENTS_TEMPLATE_V1 = "# 项目铁律与记忆规范（.opencode-project）\n- 记忆红线：每次开工只自动注入 `AGENTS.md` + `INDEX.md` + `HANDOFF.md` + 活跃随手记/需求（总计 <=230 行），严禁无故全量扫描历史日志。\n- 按需深挖：遇到具体历史模块、决策或上下文缺失时，优先调用 `bridge_memory_recall` 或 `bridge_memory_search` 按关键词精确召回。\n- 随手记更新：发现重要结论、新需求、架构变更或排障经验，及时用 `bridge_memory_append`（note/req/decide/log）写入；过时结论用 `bridge_memory_forget` 标记 `[已作废]`，不物理删改历史。\n- 严格隔离：项目记忆仅存于当前工作区 `.opencode-project/`，临时/整机 MCP 记忆存于 `scratch-memory`；严禁读写 `.codex-project`。\n- 换班交接：任务完成、受阻或对话过长前，调用 `bridge_memory_handoff` 更新 `HANDOFF.md` 的「下一步（接班必看）」，确保零断层续接。\n- 固定在场：身份、硬约束、当前承诺用 `bridge_memory_append` kind=pin 钉入 PINNED.md（上限 25 条，每次开工随 brief 首段注入），过时用 kind=unpin 作废。\n";
+const AGENTS_TEMPLATE_V1 = "# 项目铁律与记忆规范（.allde-project）\n- 记忆红线：每次开工只自动注入 `AGENTS.md` + `INDEX.md` + `HANDOFF.md` + 活跃随手记/需求（总计 <=230 行），严禁无故全量扫描历史日志。\n- 按需深挖：遇到具体历史模块、决策或上下文缺失时，优先调用 `bridge_memory_recall` 或 `bridge_memory_search` 按关键词精确召回。\n- 随手记更新：发现重要结论、新需求、架构变更或排障经验，及时用 `bridge_memory_append`（note/req/decide/log）写入；过时结论用 `bridge_memory_forget` 标记 `[已作废]`，不物理删改历史。\n- 严格隔离：项目记忆仅存于当前工作区 `.allde-project/`，临时/整机 MCP 记忆存于 `scratch-memory`；严禁读写 `.codex-project`。\n- 换班交接：任务完成、受阻或对话过长前，调用 `bridge_memory_handoff` 更新 `HANDOFF.md` 的「下一步（接班必看）」，确保零断层续接。\n- 固定在场：身份、硬约束、当前承诺用 `bridge_memory_append` kind=pin 钉入 PINNED.md（上限 25 条，每次开工随 brief 首段注入），过时用 kind=unpin 作废。\n";
 function isDefaultTemplateText(name, raw) {
   const norm = s => String(s || '').replace(/\r\n/g, '\n').trim();
   const r = norm(raw);
@@ -1525,8 +1525,8 @@ export function recall(memoryDir, query, limit = 5, budget = 800, options = {}) 
 }
 
 // ---- step03 可选语义向量混合检索（OpenAI 兼容 POST {baseUrl}/embeddings；零新依赖、不下载模型） ----
-// 配置：环境变量 OPENCODE_MEMORY_EMBED_URL / OPENCODE_MEMORY_EMBED_MODEL（或记忆根 embed.json 的 baseUrl/model），
-// 密钥只从环境变量 OPENCODE_MEMORY_EMBED_KEY 读取，embed.json 中的密钥字段一律忽略。
+// 配置：环境变量 ALLDE_MEMORY_EMBED_URL / ALLDE_MEMORY_EMBED_MODEL（或记忆根 embed.json 的 baseUrl/model），
+// 密钥只从环境变量 ALLDE_MEMORY_EMBED_KEY 读取，embed.json 中的密钥字段一律忽略。
 // 向量按条目文本哈希缓存于 search.vec.json（int8 量化、增量补齐）；与词法排名用倒数排名融合（RRF）。
 // 未配置、调用失败或超时（默认 8 秒）时静默回退词法检索，结果 mode 标注 "lexical" / "hybrid"。
 const EMBED_CONFIG_FILE = 'embed.json';
@@ -1559,14 +1559,14 @@ export function resolveEmbedConfig(memoryDir) {
   if (!fileCfg || typeof fileCfg !== 'object' || Array.isArray(fileCfg)) fileCfg = null;
   if (fileCfg) {
     for (const k of ['key', 'apiKey', 'api_key', 'authorization', 'token', 'secret']) {
-      if (k in fileCfg) warnings.push(`embed.json 中的 ${k} 字段已忽略：密钥只从环境变量 OPENCODE_MEMORY_EMBED_KEY 读取，不写入记忆目录。`);
+      if (k in fileCfg) warnings.push(`embed.json 中的 ${k} 字段已忽略：密钥只从环境变量 ALLDE_MEMORY_EMBED_KEY 读取，不写入记忆目录。`);
     }
   }
-  if (String(env.OPENCODE_MEMORY_EMBED || '').trim() === '0' || fileCfg?.enabled === false) {
+  if (String(env.ALLDE_MEMORY_EMBED || '').trim() === '0' || fileCfg?.enabled === false) {
     return { enabled: false, reason: 'disabled', warnings };
   }
-  const baseUrl = String(env.OPENCODE_MEMORY_EMBED_URL || fileCfg?.baseUrl || fileCfg?.base_url || fileCfg?.url || '').trim().replace(/\/+$/, '');
-  const model = String(env.OPENCODE_MEMORY_EMBED_MODEL || fileCfg?.model || '').trim();
+  const baseUrl = String(env.ALLDE_MEMORY_EMBED_URL || fileCfg?.baseUrl || fileCfg?.base_url || fileCfg?.url || '').trim().replace(/\/+$/, '');
+  const model = String(env.ALLDE_MEMORY_EMBED_MODEL || fileCfg?.model || '').trim();
   if (!baseUrl || !model) return { enabled: false, reason: 'not_configured', warnings };
   if (!/^https?:\/\//i.test(baseUrl)) return { enabled: false, reason: 'invalid_url', warnings };
   const num = (v, d, lo, hi) => {
@@ -1579,13 +1579,13 @@ export function resolveEmbedConfig(memoryDir) {
     baseUrl,
     model,
     endpoint: /\/embeddings$/i.test(baseUrl) ? baseUrl : `${baseUrl}/embeddings`,
-    key: String(env.OPENCODE_MEMORY_EMBED_KEY || '').trim(),
-    timeoutMs: num(env.OPENCODE_MEMORY_EMBED_TIMEOUT_MS || fileCfg?.timeout_ms, 8000, 1000, 30000),
+    key: String(env.ALLDE_MEMORY_EMBED_KEY || '').trim(),
+    timeoutMs: num(env.ALLDE_MEMORY_EMBED_TIMEOUT_MS || fileCfg?.timeout_ms, 8000, 1000, 30000),
     batchSize: num(fileCfg?.batch_size, 64, 1, 256),
     maxNewPerCall: num(fileCfg?.max_new_per_call, 256, 8, 4000),
     maxDocs: num(fileCfg?.max_docs, 3000, 50, 5000),
     ...(dimensions ? { dimensions } : {}),
-    source: env.OPENCODE_MEMORY_EMBED_URL ? 'env' : (fileSource || 'env'),
+    source: env.ALLDE_MEMORY_EMBED_URL ? 'env' : (fileSource || 'env'),
     warnings
   };
 }
@@ -1967,7 +1967,7 @@ function listActorTaskDirs(rootDir, limit = 12) {
 
 /**
  * 收集与工作区相关的只读记忆源（不含调用方自己的目录）：
- * - 每个工作区根的项目记忆 <root>/.opencode-project（以及调用方所在的项目记忆根）；
+ * - 每个工作区根的项目记忆 <root>/.allde-project（以及调用方所在的项目记忆根）；
  * - 这些项目记忆根下各执行者/任务的私有目录（按最近修改，最多 maxActorDirs 个）；
  * - workspace-handoffs 索引登记到该工作区的其他会话（含临时记忆桶）；
  * - includeAllScratch=true 时再加全部非空临时桶（scope=all）。
@@ -1995,7 +1995,7 @@ export function collectWorkspaceSources(ownDir, roots = [], { scratchRoot = '', 
   }
   if (ownDir) {
     const mr = resolveMemoryRootDir(ownDir);
-    if (path.basename(mr) === '.opencode-project' && hasMemoryState(mr) && !projectRoots.some(p => samePath(p, mr))) projectRoots.push(mr);
+    if (path.basename(mr) === '.allde-project' && hasMemoryState(mr) && !projectRoots.some(p => samePath(p, mr))) projectRoots.push(mr);
     // 临时桶（topics/<id> 或 sessions/<id>）内其他执行者的目录：共享主题由用户显式绑定，同桶只读可见。
     const bucketKind = path.basename(path.dirname(mr));
     if (!samePath(mr, path.resolve(ownDir)) && (bucketKind === 'topics' || bucketKind === 'sessions')) {
@@ -3367,7 +3367,7 @@ export function scoreMemory(memoryDir) {
 }
 
 /**
- * 将临时记忆（scratch-memory）中的有效需求、随手记、决策、日志幂等转正至指定项目 .opencode-project。
+ * 将临时记忆（scratch-memory）中的有效需求、随手记、决策、日志幂等转正至指定项目 .allde-project。
  */
 export function promoteMemory(scratchDir, projectDir, options = {}, owner = 'system') {
   const src = ensureMemoryDir(scratchDir);
@@ -3446,7 +3446,7 @@ export function exportProjectBundle(memoryDir) {
   bundleFiles['policy.json'] = readUtf8Safe(path.join(resolved, 'policy.json'));
   bundleFiles['synonyms.txt'] = readUtf8Safe(path.join(resolved, 'synonyms.txt'));
   return {
-    format: 'opencode-project-memory-bundle-v1',
+    format: 'allde-project-memory-bundle-v1',
     engine: MEMORY_ENGINE_VERSION,
     exportedAt: nowIso(),
     files: bundleFiles
@@ -3454,7 +3454,7 @@ export function exportProjectBundle(memoryDir) {
 }
 
 export function importProjectBundle(memoryDir, bundle, owner = 'system') {
-  if (!bundle || bundle.format !== 'opencode-project-memory-bundle-v1' || typeof bundle.files !== 'object') {
+  if (!bundle || bundle.format !== 'allde-project-memory-bundle-v1' || typeof bundle.files !== 'object') {
     throw new Error('MEMORY_BUNDLE_INVALID: 非法的记忆导出包格式。');
   }
   const resolved = ensureMemoryDir(memoryDir);
@@ -3874,7 +3874,7 @@ export class SessionMemoryTracker {
 
     const scopeKey = this._scopeKey(workspaceId, resolved);
     const prev = callerMap.get(scopeKey);
-    // OpenCode context-fixes step02: stableBrief（原生对话用）——每轮都返回同一份缓存的完整简报，保证 system 前缀稳定；
+    // AllDe context-fixes step02: stableBrief（原生对话用）——每轮都返回同一份缓存的完整简报，保证 system 前缀稳定；
     // 简报之后的新增条目单独放在 delta（调用方放进本轮用户消息）；累计增量超过 25 条或无法逐条列出时才重渲简报。
     if (options.stableBrief === true) return this._resolveStable(callerMap, scopeKey, prev, state, resolved, renderFull, callerId, options);
     if (!prev || options.forceBrief === true) {
@@ -3990,7 +3990,7 @@ export const globalMemoryTracker = new SessionMemoryTracker();
 
 const strProp = description => ({ type: 'string', minLength: 1, description });
 const wsProp = {
-  workspace_id: strProp('可选作用域 ID：传 "scratch"/"global" 指向临时记忆，传已登记工作区 ID 指向对应项目 .opencode-project；省略时按当前会话模式自动路由。'),
+  workspace_id: strProp('可选作用域 ID：传 "scratch"/"global" 指向临时记忆，传已登记工作区 ID 指向对应项目 .allde-project；省略时按当前会话模式自动路由。'),
   scratch_id: strProp('可选临时记忆桶 ID（如 sess-... 或 topic-...）：用于在临时模式下按需定向读取或操作指定桶。'),
   topic: strProp('可选共享临时主题名：多个临时模型传入相同 topic 可在独立主题桶内协同读写，不污染其他私人临时会话。'),
   memory_dir: strProp('可选记忆目录路径（或检查点文件路径）：支持直接传入项目记忆目录、临时记忆桶目录或具体任务的私有记忆目录路径，只要知道记忆位置就能直接无损读取或继续。'),
@@ -4037,7 +4037,7 @@ export const MEMORY_TOOL_DEFINITIONS = [
   makeMemTool(
     'bridge_memory_brief',
     '读取开工记忆',
-    '读取当前项目（.opencode-project）或指定临时记忆桶的开工必读简报（严格封顶 <=230 行，分节预算：PINNED → 交接下一步/未完成 → 工作区汇总视图 → 活跃需求 → 待确认 → 随手记 → 检查点 → 日志；支持损坏回退、断层补充及临时桶按需定向读取）。',
+    '读取当前项目（.allde-project）或指定临时记忆桶的开工必读简报（严格封顶 <=230 行，分节预算：PINNED → 交接下一步/未完成 → 工作区汇总视图 → 活跃需求 → 待确认 → 随手记 → 检查点 → 日志；支持损坏回退、断层补充及临时桶按需定向读取）。',
     objSchema({ ...wsProp, ...scopeProp, max_lines: { type: 'integer', minimum: 20, maximum: 1000, description: '返回最大行数（默认 230）。' }, workspace_root: { type: 'string', description: '可选：当前工作区路径。用于找回其他会话在同一工作区留下的交接，并生成工作区汇总视图（默认取宿主当前工作区）。' } }),
     true
   ),
@@ -4184,7 +4184,7 @@ export const MEMORY_TOOL_DEFINITIONS = [
   makeMemTool(
     'bridge_memory_promote',
     '临时记忆转正至项目记忆',
-    '互斥加锁将指定临时记忆桶（或当前会话临时桶）中的有效需求、随手记与架构决策幂等转正合并至目标工作区的 .opencode-project。',
+    '互斥加锁将指定临时记忆桶（或当前会话临时桶）中的有效需求、随手记与架构决策幂等转正合并至目标工作区的 .allde-project。',
     objSchema({
       ...casProp,
       scratch_id: strProp('可选来源临时记忆桶 ID（省略时使用当前会话活跃临时桶）。'),
@@ -4316,7 +4316,7 @@ export function readHandoffCard(memoryDir) {
   }
 }
 
-// handoff-compaction stage2: OpenCode 内置 agent 压缩时自动写的 HANDOFF.auto.json（未经 AI 校验的压缩摘要）。
+// handoff-compaction stage2: AllDe 内置 agent 压缩时自动写的 HANDOFF.auto.json（未经 AI 校验的压缩摘要）。
 // 只在它比 HANDOFF.json 新时返回，供 handoff start 提示“上次正式交接之后又发生过压缩”。
 export const HANDOFF_AUTO_FILE = 'HANDOFF.auto.json';
 export function readAutoHandoff(memoryDir, cardSavedAt) {
@@ -4343,7 +4343,7 @@ export function readAutoHandoff(memoryDir, cardSavedAt) {
 
 export function writeHandoffCard(memoryDir, card, meta = {}) {
   const record = {
-    format: 'opencode-handoff-v1',
+    format: 'allde-handoff-v1',
     saved_at: new Date().toISOString(),
     saved_at_local: nowHuman(),
     owner: meta.owner || 'unknown',
@@ -4727,7 +4727,7 @@ export async function executeMemoryTool(name, args = {}, context = {}) {
   if (name === 'handoff') {
     const action = typeof args.action === 'string' && args.action ? args.action : 'start';
     if (action === 'takeover') {
-      return { ok: false, error: 'HANDOFF_TAKEOVER_NEEDS_BRIDGE', message: 'action="takeover" 需要通过 OpenCode Bridge 调用（它要接管任务卡）；当前入口不支持。请用 set_todos(handoff=true) 接管后再调用 handoff(action="start")。' };
+      return { ok: false, error: 'HANDOFF_TAKEOVER_NEEDS_BRIDGE', message: 'action="takeover" 需要通过 AllDe Bridge 调用（它要接管任务卡）；当前入口不支持。请用 set_todos(handoff=true) 接管后再调用 handoff(action="start")。' };
     }
     const locate = {};
     for (const key of ['workspace_id', 'scratch_id', 'topic', 'memory_dir', 'task_id']) {
@@ -4916,7 +4916,7 @@ export async function executeMemoryTool(name, args = {}, context = {}) {
 // ---- 隔离临时目录完整自检（32 项基线断言 + step03 混合检索/有效期取代/自动待确认/consolidate/工作区范围/brief 分节顺序；不访问网络） ----
 
 export async function selftest(customTmpRoot) {
-  const base = customTmpRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-mem-selftest-'));
+  const base = customTmpRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'allde-mem-selftest-'));
   const assertions = [];
   const check = (name, cond, detail = '') => {
     assertions.push({ name, passed: Boolean(cond), ...(detail ? { detail } : {}) });
@@ -4931,7 +4931,7 @@ export async function selftest(customTmpRoot) {
     // 1-4. 严格目录隔离校验
     const projMem = getMemoryDir(projRoot, scratchRoot);
     const scratchMem = getMemoryDir('scratch', scratchRoot);
-    check('dir_strict_opencode_project', path.basename(projMem) === '.opencode-project', projMem);
+    check('dir_strict_allde_project', path.basename(projMem) === '.allde-project', projMem);
     check('dir_scratch_isolation', path.resolve(scratchMem) === path.resolve(scratchRoot), scratchMem);
     let driveTypoRejected = false;
     try { validateTargetPath('D:RelativeTypoDir'); } catch { driveTypoRejected = true; }

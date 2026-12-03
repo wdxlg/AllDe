@@ -6,7 +6,7 @@ const userRoot = process.platform === 'win32'
   ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
   : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
 
-const ruleFile = path.join(userRoot, 'OpenCode', 'shared-automation', 'rules-and-collaboration.v1.json');
+const ruleFile = path.join(userRoot, 'AllDe', 'shared-automation', 'rules-and-collaboration.v1.json');
 console.log('Target file:', ruleFile);
 
 if (!fs.existsSync(ruleFile)) {

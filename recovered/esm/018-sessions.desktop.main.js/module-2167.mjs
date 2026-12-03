@@ -16,7 +16,7 @@ import { StandardKeyboardEvent } from "./module-0022.mjs";
 import { URI } from "./module-0032.mjs";
 import { TelemetryTrustedValue } from "./module-0887.mjs";
 import { buildModelToProviderGroupMap, getProviderGroupForModel } from "./module-2163.mjs";
-import { buildModelPickerItems, createManageModelsAction, createOpenCodeModelSetupItems, getModelPickerAccessibilityProvider, getModelPickerControlModels, shouldShowManageModelsAction } from "./module-2165.mjs";
+import { buildModelPickerItems, createManageModelsAction, createAllDeModelSetupItems, getModelPickerAccessibilityProvider, getModelPickerControlModels, shouldShowManageModelsAction } from "./module-2165.mjs";
 import { GitHubPaths, IDefaultAccountService } from "./module-0741.mjs";
 import { readModelChannelOrder } from "./module-2160.mjs";
 import { AgentHostAllowSignedOutWhenUsableSettingId } from "./module-1108.mjs";
@@ -164,17 +164,17 @@ var ModelPickerWidget = class extends Disposable {
       requiresSetup: this._requiresSetup()
     });
   }
-  _usesOpenCodeProviders() {
-    const openCodeVendors = /* @__PURE__ */ new Set(["opencode", "opencode-codex"]);
-    return this._productService.applicationName === "opencode" || this._languageModelsService.getVendors().some((vendor) => openCodeVendors.has(vendor.vendor));
+  _usesAllDeProviders() {
+    const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+    return this._productService.applicationName === "allde" || this._languageModelsService.getVendors().some((vendor) => allDeVendors.has(vendor.vendor));
   }
   _getPickerModels() {
     const models = this._delegate.getModels();
-    const openCodeVendors = /* @__PURE__ */ new Set(["opencode", "opencode-codex"]);
-    return this._usesOpenCodeProviders() ? models.filter((model) => openCodeVendors.has(model.metadata.vendor)) : models;
+    const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+    return this._usesAllDeProviders() ? models.filter((model) => allDeVendors.has(model.metadata.vendor)) : models;
   }
   _requiresSetup() {
-    if (this._usesOpenCodeProviders()) {
+    if (this._usesAllDeProviders()) {
       return false;
     }
     return modelPickerRequiresSetup({
@@ -286,7 +286,7 @@ var ModelPickerWidget = class extends Disposable {
     const reason = this._unavailableReason();
     const empty = this._getPickerModels().length === 0;
     const activating = reason === void 0 && empty && this._activatingAfterTrust;
-    const genericNoModels = reason === void 0 && !activating && empty && (this._usesOpenCodeProviders() || !this._delegate.getPresentationOptions().showAutoModel);
+    const genericNoModels = reason === void 0 && !activating && empty && (this._usesAllDeProviders() || !this._delegate.getPresentationOptions().showAutoModel);
     return { reason, activating, genericNoModels, noModels: reason !== void 0 || activating || genericNoModels };
   }
   /** Thin wrapper over {@link computeShouldShowCacheBreakHint} that supplies this picker's live state. */
@@ -324,17 +324,17 @@ var ModelPickerWidget = class extends Disposable {
       this._actionWidgetService.hide();
       this._configuration.show(this._configButton, group2);
     };
-    const hasOpenCodeProvider = this._usesOpenCodeProviders();
+    const hasAllDeProvider = this._usesAllDeProviders();
     const baseModels = this._getPickerModels();
     const selectedGone = this._selectedModel && !baseModels.some((m) => m.identifier === this._selectedModel.identifier) ? this._selectedModel : void 0;
     const models = selectedGone ? [selectedGone, ...baseModels] : baseModels;
-    const currentModel = hasOpenCodeProvider ? models.find((model) => model.identifier === this._selectedModel?.identifier) : void 0;
+    const currentModel = hasAllDeProvider ? models.find((model) => model.identifier === this._selectedModel?.identifier) : void 0;
     const currentChannel = currentModel ? getProviderGroupForModel(currentModel, buildModelToProviderGroupMap(this._languageModelsService), this._languageModelsService).channelLabel : void 0;
     const delegatePresentation = this._delegate.getPresentationOptions();
-    const presentation2 = hasOpenCodeProvider ? {
+    const presentation2 = hasAllDeProvider ? {
       ...delegatePresentation,
       useGroupedModelPicker: false,
-      groupOpenCodeChannels: true,
+      groupAllDeChannels: true,
       showManageModelsAction: false,
       showUnavailableFeatured: false,
       showFeatured: false,
@@ -357,8 +357,8 @@ var ModelPickerWidget = class extends Disposable {
       this._actionWidgetService.hide();
       this.show(anchorElement);
     };
-    const showOpenCodeSetup = hasOpenCodeProvider && models.length === 0 && !this.isRestrictedMode();
-    const items = showOpenCodeSetup ? createOpenCodeModelSetupItems(this._commandService) : buildModelPickerItems({
+    const showAllDeSetup = hasAllDeProvider && models.length === 0 && !this.isRestrictedMode();
+    const items = showAllDeSetup ? createAllDeModelSetupItems(this._commandService) : buildModelPickerItems({
       models,
       selectedModelId: this._selectedModel?.identifier,
       recentModelIds: this._languageModelsService.getRecentlyUsedModelIds().filter((id2) => !this._languageModelsService.isModelHidden(id2)),
@@ -408,7 +408,7 @@ var ModelPickerWidget = class extends Disposable {
       headerIcon: showCacheBreakHint ? Codicon.info : void 0,
       headerLink: showCacheBreakHint ? this.getCacheBreakLearnMoreLink() : void 0,
       headerDismiss: showCacheBreakHint ? () => this.dismissCacheBreakHint() : void 0,
-      showFilter: !unavailable && !showOpenCodeSetup,
+      showFilter: !unavailable && !showAllDeSetup,
       secondaryHeading: currentChannel ? localize(12627, null, currentChannel) : void 0,
       filterPlaceholder: localize(12625, null),
       focusFilterOnOpen: true,
@@ -477,7 +477,7 @@ var ModelPickerWidget = class extends Disposable {
     }
     const name = this._selectedModel ? getLanguageModelDisplayNameWithSubscriptionSource(this._selectedModel) : void 0;
     const pickerModelsNow = this._getPickerModels();
-    const isSelectedGone = Boolean(this._selectedModel && !pickerModelsNow.some((m) => m.identifier === this._selectedModel.identifier) && (this._languageModelsService.hasResolvedVendor?.(this._selectedModel.metadata?.vendor ?? "opencode") !== false));
+    const isSelectedGone = Boolean(this._selectedModel && !pickerModelsNow.some((m) => m.identifier === this._selectedModel.identifier) && (this._languageModelsService.hasResolvedVendor?.(this._selectedModel.metadata?.vendor ?? "allde") !== false));
     const { reason, activating, genericNoModels, noModels: noModelsAvailable } = this._availability();
     const restrictedMode = reason === "restricted" /* Restricted */;
     const setupRequired = reason === "setupRequired" /* SetupRequired */;
@@ -488,7 +488,7 @@ var ModelPickerWidget = class extends Disposable {
     if (modelIcon && (!noModelsAvailable || isSelectedGone)) {
       nameChildren.push(renderIcon(modelIcon));
     }
-    const modelLabel = unavailable ? localize(12623, null) : activating ? localize(12616, null) : (genericNoModels && !name) ? (this._usesOpenCodeProviders() ? localize(12628, null) : localize(12624, null)) : name ?? localize(12620, null);
+    const modelLabel = unavailable ? localize(12623, null) : activating ? localize(12616, null) : (genericNoModels && !name) ? (this._usesAllDeProviders() ? localize(12628, null) : localize(12624, null)) : name ?? localize(12620, null);
     const showModelLabel = !compact2 || !modelIcon || noModelsAvailable;
     if (showModelLabel) {
       nameChildren.push($("span.chat-input-picker-label", void 0, modelLabel));

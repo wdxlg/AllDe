@@ -88,7 +88,7 @@ function minutesAgo(now, at) {
 }
 
 function defaultStoreDir() {
-  return path.join(os.tmpdir(), "opencode-workspace-activity");
+  return path.join(os.tmpdir(), "allde-workspace-activity");
 }
 
 /** Paths an apply_patch result reports as written, falling back to the patch directives. */
@@ -292,7 +292,7 @@ export class WorkspaceActivityLedger {
   packagingNotice(owner, describeOwner, uncommitted = null, dialogueKeys = []) {
     const now = this.now();
     const groups = this.othersSummary(owner, dialogueKeys);
-    const lines = ["[同工作区多对话提示 · OpenCode 自动附加]"];
+    const lines = ["[同工作区多对话提示 · AllDe 自动附加]"];
     let maybeMidEdit = false;
     if (groups.length) {
       lines.push(`当前工作区在近 2 小时内还有 ${groups.length} 个其他对话改过文件：`);
@@ -311,7 +311,7 @@ export class WorkspaceActivityLedger {
         lines.push(`- 对话「${title || "未命名"}」（${stateText}${where}，最近改动 ${minutesAgo(now, g.lastAt)}）：${names}${more}`);
       }
     } else {
-      lines.push("近 2 小时内没有其他对话经 OpenCode 文件工具改过这个工作区。");
+      lines.push("近 2 小时内没有其他对话经 AllDe 文件工具改过这个工作区。");
     }
     if (Array.isArray(uncommitted)) {
       const known = this.allKeys();

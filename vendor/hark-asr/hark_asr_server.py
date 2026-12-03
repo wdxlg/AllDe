@@ -27,10 +27,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("hark-asr")
 
 PORT = int(os.environ.get("HARK_ASR_PORT", "8765"))
-# OpenCode: with no HARK_ASR_MODEL the model lives in the user's profile and is
+# AllDe: with no HARK_ASR_MODEL the model lives in the user's profile and is
 # downloaded once (ModelScope mirror first, then Hugging Face), resumable.
 HOME_DIR = os.environ.get("HARK_ASR_HOME") or os.path.join(
-    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "OpenCode", "hark-asr")
+    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "AllDe", "hark-asr")
 DEFAULT_MODEL_DIR = os.path.join(HOME_DIR, "models", "faster-whisper-large-v3-turbo")
 MODEL_NAME = os.environ.get("HARK_ASR_MODEL") or DEFAULT_MODEL_DIR
 MODEL_FILES = ["config.json", "preprocessor_config.json", "tokenizer.json", "vocabulary.json", "model.bin"]
@@ -60,13 +60,13 @@ def _model_present(d):
 
 def _remote_size(url):
     import urllib.request
-    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "opencode-hark-asr"})
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "allde-hark-asr"})
     with urllib.request.urlopen(req, timeout=30) as r:
         n = int(r.headers.get("Content-Length") or 0)
     if n:
         return n
     # Some mirrors answer HEAD without a length; a one-byte range reveals the total.
-    req = urllib.request.Request(url, headers={"User-Agent": "opencode-hark-asr", "Range": "bytes=0-0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "allde-hark-asr", "Range": "bytes=0-0"})
     with urllib.request.urlopen(req, timeout=30) as r:
         total = (r.headers.get("Content-Range") or "").rpartition("/")[2]
         return int(total) if total.isdigit() else 0
@@ -92,7 +92,7 @@ def _ensure_model():
                     continue
                 part = final + ".part"
                 have = os.path.getsize(part) if os.path.isfile(part) else 0
-                headers = {"User-Agent": "opencode-hark-asr"}
+                headers = {"User-Agent": "allde-hark-asr"}
                 if have:
                     headers["Range"] = f"bytes={have}-"
                 req = urllib.request.Request(base + f, headers=headers)

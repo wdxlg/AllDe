@@ -31,7 +31,7 @@ import { IAgentSessionsService } from "./module-1464.mjs";
 import { IDialogService } from "./module-0267.mjs";
 import { IExtensionService } from "./module-0887.mjs";
 import { IChatEntitlementService } from "./module-0953.mjs";
-import { OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED } from "./module-0964.mjs";
+import { ALLDE_NATIVE_AGENTS_WINDOW_ENABLED } from "./module-0964.mjs";
 import { registerAction2 } from "./module-0092.mjs";
 import { AgentsHandoffInputTipContribution, OpenAgentsWindowAction, OpenChatSessionInAgentsWindowAction, OpenWorkspaceInAgentsContribution, OpenWorkspaceInAgentsWindowAction, OpenWorkspaceInAgentsWindowChatTitleAction, OpenWorkspaceInAgentsWindowTitleBarAction, ToggleOpenInAgentsWindowTitleBarAction } from "./module-4114.mjs";
 import { HoldToVoiceChatInChatViewAction, InlineVoiceChatAction, KeywordActivationContribution, QuickVoiceChatAction, ReadChatResponseAloud, StartVoiceChatAction, StopListeningAction, StopListeningAndSubmitAction, StopReadAloud, StopReadChatItemAloud, VoiceChatInChatViewAction } from "./module-4113.mjs";
@@ -214,7 +214,7 @@ ChatLifecycleHandler = __decorateClass([
   __decorateParam(9, IChatService)
 ], ChatLifecycleHandler);
 
-if (OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED) {
+if (ALLDE_NATIVE_AGENTS_WINDOW_ENABLED) {
   registerAction2(OpenWorkspaceInAgentsWindowAction);
   registerAction2(OpenWorkspaceInAgentsWindowChatTitleAction);
   registerAction2(OpenWorkspaceInAgentsWindowTitleBarAction);
@@ -261,7 +261,7 @@ registerWorkbenchContribution2(ChatSuspendThrottlingHandler.ID, ChatSuspendThrot
 
 registerWorkbenchContribution2(ChatLifecycleHandler.ID, ChatLifecycleHandler, WorkbenchPhase.AfterRestored);
 
-if (OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED) {
+if (ALLDE_NATIVE_AGENTS_WINDOW_ENABLED) {
   registerWorkbenchContribution2(OpenWorkspaceInAgentsContribution.ID, OpenWorkspaceInAgentsContribution, WorkbenchPhase.BlockRestore);
   registerWorkbenchContribution2(AgentsHandoffInputTipContribution.ID, AgentsHandoffInputTipContribution, WorkbenchPhase.Eventually);
 }

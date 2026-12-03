@@ -71,7 +71,7 @@ var TogglePanelAction = class _TogglePanelAction extends Action2 {
 
 registerAction2(TogglePanelAction);
 
-// OpenCode panel-unify: 底部面板与左右侧栏、外沿格子统一为「图标排 + 当前窗口标题与专属工具栏」，不再单独挂整块面板的 × 关闭按钮
+// AllDe panel-unify: 底部面板与左右侧栏、外沿格子统一为「图标排 + 当前窗口标题与专属工具栏」，不再单独挂整块面板的 × 关闭按钮
 false && MenuRegistry.appendMenuItem(MenuId.PanelTitle, {
   command: {
     id: TogglePanelAction.ID,
@@ -274,7 +274,7 @@ registerAction2(class extends Action2 {
         condition: PanelMaximizedContext,
         tooltip: localize(6882, null)
       },
-      // OpenCode ae-dock-step17: 去掉底部面板标题上的最大化按钮，改为 AE 式按 ` 键切换最大化
+      // AllDe ae-dock-step17: 去掉底部面板标题上的最大化按钮，改为 AE 式按 ` 键切换最大化
       menu: []
     });
   }

@@ -143,14 +143,14 @@ function buildFlatModelItems(options3) {
   })).size > 1;
   const sortedModels = options3.models.filter((model) => model !== autoModel).sort((left, right) => left.metadata.vendor.localeCompare(right.metadata.vendor) || left.metadata.name.localeCompare(right.metadata.name));
   for (const model of sortedModels) {
-    const channelLabel = showChannels && model.metadata.vendor === "opencode" ? getProviderGroupForModel(model, modelToGroup, options3.languageModelsService).channelLabel : void 0;
+    const channelLabel = showChannels && model.metadata.vendor === "allde" ? getProviderGroupForModel(model, modelToGroup, options3.languageModelsService).channelLabel : void 0;
     const { action, ariaDescription } = createModelAction(model, options3.selectedModelId, options3.actions.onSelect, void 0, showChannels, channelLabel);
     items.push(createModelItem(action, model, options3.openerService, void 0, options3.presentation.isUBB, ariaDescription, void 0, options3.actions.onConfigure));
   }
   return items;
 }
 
-function buildOpenCodeChannelItems(options3) {
+function buildAllDeChannelItems(options3) {
   const items = [];
   const groups = /* @__PURE__ */ new Map();
   const lookup = buildModelToProviderGroupMap(options3.languageModelsService);
@@ -266,7 +266,7 @@ function appendPinnedModels(context2) {
     items.push({ kind: "separator" /* Separator */, label: localize(12601, null) });
     for (const model of pinnedModels) {
       const channelLabel = context2.showGroupLabel ? getProviderGroupForModel(model, context2.modelToGroup, options3.languageModelsService).channelLabel : void 0;
-      const prefix = model.metadata.vendor === "opencode" ? channelLabel : void 0;
+      const prefix = model.metadata.vendor === "allde" ? channelLabel : void 0;
       const { action, ariaDescription } = createModelAction(model, options3.selectedModelId, options3.actions.onSelect, void 0, context2.showGroupLabel, prefix);
       items.push(createModelItem(action, model, options3.openerService, prefix ? void 0 : channelLabel, options3.presentation.isUBB, ariaDescription, context2.makePinAction(model), options3.actions.onConfigure));
     }
@@ -348,7 +348,7 @@ function appendPromotedModels(context2, autoModel, pinnedSet) {
   for (const item of promoted) {
     if (item.kind === "available") {
       const channelLabel = context2.showGroupLabel ? getProviderGroupForModel(item.model, context2.modelToGroup, options3.languageModelsService).channelLabel : void 0;
-      const prefix = item.model.metadata.vendor === "opencode" ? channelLabel : void 0;
+      const prefix = item.model.metadata.vendor === "allde" ? channelLabel : void 0;
       const { action, ariaDescription } = createModelAction(item.model, options3.selectedModelId, options3.actions.onSelect, void 0, context2.showGroupLabel, prefix);
       items.push(createModelItem(action, item.model, options3.openerService, prefix ? void 0 : channelLabel, options3.presentation.isUBB, ariaDescription, context2.makePinAction(item.model), options3.actions.onConfigure));
     } else {
@@ -413,7 +413,7 @@ function appendOtherModels(context2) {
       if (entry?.minVSCodeVersion && !isVersionAtLeast(options3.currentVSCodeVersion, entry.minVSCodeVersion)) {
         items.push(createUnavailableModelItem(model.metadata.id, entry, "update", options3.manageSettingsUrl, options3.updateStateType, options3.chatEntitlementService, ModelPickerSection.Other));
       } else {
-        const { action, ariaDescription } = createModelAction(model, options3.selectedModelId, options3.actions.onSelect, ModelPickerSection.Other, showHeaders, showHeaders && group2.vendor === "opencode" ? group2.channelLabel : void 0);
+        const { action, ariaDescription } = createModelAction(model, options3.selectedModelId, options3.actions.onSelect, ModelPickerSection.Other, showHeaders, showHeaders && group2.vendor === "allde" ? group2.channelLabel : void 0);
         items.push(createModelItem(action, model, options3.openerService, void 0, options3.presentation.isUBB, ariaDescription, context2.makePinAction(model), options3.actions.onConfigure));
       }
     }
@@ -440,4 +440,4 @@ function buildGroupedModelItems(options3) {
   }
   return context2.items;
 }
-export { createSyntheticAutoItem, buildUnavailableStateItems, buildFlatModelItems, buildOpenCodeChannelItems, createGroupedContext, appendLeadingModels, appendPinnedModels, appendPromotedModels, appendOtherModels, buildGroupedModelItems, ModelPickerSection, RESTRICTED_MODE_TRUST_ACTION_ID, SETUP_REQUIRED_SIGN_IN_ACTION_ID };
+export { createSyntheticAutoItem, buildUnavailableStateItems, buildFlatModelItems, buildAllDeChannelItems, createGroupedContext, appendLeadingModels, appendPinnedModels, appendPromotedModels, appendOtherModels, buildGroupedModelItems, ModelPickerSection, RESTRICTED_MODE_TRUST_ACTION_ID, SETUP_REQUIRED_SIGN_IN_ACTION_ID };

@@ -8,12 +8,12 @@ import { __esm } from "./module-0000.mjs";
 function installArenaFollowLatest(initialEnabled) {
   const host = window;
   if (location.protocol !== "https:" || !/^(www\.)?arena\.ai$/.test(location.hostname)) {
-    host.__opencodeArenaFollowLatest?.dispose();
-    delete host.__opencodeArenaFollowLatest;
+    host.__alldeArenaFollowLatest?.dispose();
+    delete host.__alldeArenaFollowLatest;
     return;
   }
-  if (host.__opencodeArenaFollowLatest) {
-    host.__opencodeArenaFollowLatest.setEnabled(initialEnabled);
+  if (host.__alldeArenaFollowLatest) {
+    host.__alldeArenaFollowLatest.setEnabled(initialEnabled);
     return;
   }
   const visible = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
@@ -186,7 +186,7 @@ function installArenaFollowLatest(initialEnabled) {
     window.removeEventListener("pagehide", suspend);
     window.removeEventListener("pageshow", start);
   };
-  host.__opencodeArenaFollowLatest = { version: "opencode-arena-turn-follow-v1", dispose: dispose3, snapshot, setEnabled(value) {
+  host.__alldeArenaFollowLatest = { version: "allde-arena-turn-follow-v1", dispose: dispose3, snapshot, setEnabled(value) {
     enabled = value;
     if (!value) {
       pause();

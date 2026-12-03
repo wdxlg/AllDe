@@ -6,7 +6,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 
 function defaultStateDir() {
-	return path.join(os.homedir(), '.opencode', 'cloud-mode');
+	return path.join(os.homedir(), '.allde', 'cloud-mode');
 }
 
 function readJsonSafe(file, fallback) {
@@ -111,7 +111,7 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 		const sshUser = input.sshUser !== undefined ? (String(input.sshUser).trim() || 'root') : (prev.sshUser || 'root');
 		const sshAuthType = input.sshAuthType || prev.sshAuthType || 'password';
 		const sshKeyPath = input.sshKeyPath !== undefined ? String(input.sshKeyPath).trim() : (prev.sshKeyPath || '');
-		const remoteDir = input.remoteDir !== undefined ? (String(input.remoteDir).trim() || '/opt/opencode-cloud') : (prev.remoteDir || '/opt/opencode-cloud');
+		const remoteDir = input.remoteDir !== undefined ? (String(input.remoteDir).trim() || '/opt/allde-cloud') : (prev.remoteDir || '/opt/allde-cloud');
 		const remotePort = input.remotePort !== undefined ? (Math.max(1024, Math.min(65530, Number(input.remotePort) || 8760))) : (prev.remotePort || 8760);
 
 		let serverUrl = input.serverUrl !== undefined ? normalizeServerUrl(input.serverUrl) : (prev.serverUrl || '');
@@ -147,7 +147,7 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 
 	async function setSecret(profileId, kind, value) {
 		const pid = profileId || 'default';
-		const storeKey = `opencode.cloud.${kind}.${pid}`;
+		const storeKey = `allde.cloud.${kind}.${pid}`;
 		const fileKey = kind === 'token' ? pid : `${pid}:${kind}`;
 		const val = String(value || '').trim();
 		if (secrets && typeof secrets.store === 'function') {
@@ -162,7 +162,7 @@ function createProfileStore({ stateDir = defaultStateDir(), secrets = null } = {
 
 	async function getSecret(profileId, kind) {
 		const pid = profileId || 'default';
-		const storeKey = `opencode.cloud.${kind}.${pid}`;
+		const storeKey = `allde.cloud.${kind}.${pid}`;
 		const fileKey = kind === 'token' ? pid : `${pid}:${kind}`;
 		if (secrets && typeof secrets.get === 'function') {
 			try {

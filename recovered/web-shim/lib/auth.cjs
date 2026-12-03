@@ -1,12 +1,12 @@
-// OpenCode web-shim: access control.
-// - Sign-in with the access token from <home>/web-shim.json, or with the desktop OpenCode "web remote"
-//   access password (read-only from opencode/data/user-data/User/globalStorage/state.vscdb), so the
+// AllDe web-shim: access control.
+// - Sign-in with the access token from <home>/web-shim.json, or with the desktop AllDe "web remote"
+//   access password (read-only from allde/data/user-data/User/globalStorage/state.vscdb), so the
 //   phone web UI and this page share one password.
 // - `?tkn=<token>` in a page URL signs in too (VS Code server style), then redirects without it.
 // - Direct loopback requests (no proxy headers, Host = localhost / 127.0.0.1 / ::1) are signed in
 //   automatically unless loopbackAutoLogin is false. Everything that arrives through another interface
 //   or a reverse proxy must sign in.
-// - The OpenCode web remote (bridge HTTP server, /web/ + tunnel) may proxy this page on its own origin. It
+// - The AllDe web remote (bridge HTTP server, /web/ + tunnel) may proxy this page on its own origin. It
 //   proves itself with header x-oc-proxy = access token over loopback; such requests are never treated as
 //   direct loopback (they carry x-forwarded-for) and the client address for rate limiting is its x-oc-client-ip.
 // Sessions: random 256-bit ids in an HttpOnly SameSite=Strict cookie; only their SHA-256 is kept on
@@ -27,7 +27,7 @@ const LOOP_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 function hostName(h) { h = String(h || '').toLowerCase(); if (h.startsWith('[')) { return h.slice(0, h.indexOf(']') + 1); } return h.split(':')[0]; }
 function isLoopbackAddr(a) { a = String(a || ''); return a === '::1' || a.startsWith('127.') || a.startsWith('::ffff:127.'); }
 
-function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
+function createAuth({ home, token, alldeRoot, loopbackAutoLogin, log }) {
 	const file = path.join(home, 'sessions.json');
 	let sessions = new Map();
 	try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) { sessions.set(k, v); } } catch { }
@@ -44,7 +44,7 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 	// hark-web-per-tunnel-20261128: requests proxied by the desktop web remote say which tunnel they came through
 	// (x-oc-tunnel, trusted only together with x-oc-proxy); password, accounts and sessions are kept per tunnel.
 	const { resolveDataRoot } = require('./data-root.cjs');
-	const dataRootOf = () => resolveDataRoot(opencodeRoot);
+	const dataRootOf = () => resolveDataRoot(alldeRoot);
 	const TUNNELS = new Set(['cloudflare', 'cloudflare-named', 'ngrok', 'tailscale']);
 	// hark-web-r3-20261129: a direct (not proxied) request uses the access password / accounts of the tunnel the desktop web
 	// remote is currently set to (written by the extension to data/web-remote-tunnel.json), never the legacy global password.
@@ -68,16 +68,16 @@ function createAuth({ home, token, opencodeRoot, loopbackAutoLogin, log }) {
 			let db;
 			try {
 				db = new sqlite.DatabaseSync(db0, { readOnly: true });
-				const row = db.prepare('SELECT value FROM ItemTable WHERE key = ?').get('opencode.opencode');
+				const row = db.prepare('SELECT value FROM ItemTable WHERE key = ?').get('allde.allde');
 				const v = row && JSON.parse(String(row.value));
 				const t = pwTunnel(tunnel);
-				return { ok: true, v: norm(v && v['opencode.webRemote.password.' + t] || '') };
+				return { ok: true, v: norm(v && v['allde.webRemote.password.' + t] || '') };
 			} catch { if (attempt < 2) { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * (attempt + 1)); } catch { } } } finally { try { db && db.close(); } catch { } }
 		}
 		return { ok: false, v: '' };
 	}
 	function desktopPassword(tunnel) { return desktopPasswordRead(tunnel).v; }
-	// hark-webacl: extra access accounts (<opencode>/data/web-access.json, managed in the desktop web remote settings).
+	// hark-webacl: extra access accounts (<allde>/data/web-access.json, managed in the desktop web remote settings).
 	// Only an enabled account with the "full" permission gets the full web; others are told to use the lite web.
 	const accCache = new Map();
 	function accounts(tunnel) {

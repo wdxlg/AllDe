@@ -2,12 +2,12 @@
 'use strict';
 
 /**
- * OpenCode Cloud Server
+ * AllDe Cloud Server
  *
- * Runs OpenCode's Remote Extension Host (VS Code Server 1.136.1 + OpenCode extension)
+ * Runs AllDe's Remote Extension Host (VS Code Server 1.136.1 + AllDe extension)
  * and the Real-Time Project Sync Gateway on any Linux / Windows / macOS cloud server.
  *
- * Local desktop OpenCode connects natively over a single HTTPS/WSS port (with Bearer token),
+ * Local desktop AllDe connects natively over a single HTTPS/WSS port (with Bearer token),
  * offloading all heavy compute (AI loops, MCP, collaboration, builds, terminals) to the server
  * while keeping local files synchronized in real time.
  */
@@ -84,7 +84,7 @@ function createCloudServer(options = {}) {
 		const freeMem = os.freemem();
 		return {
 			ok: true,
-			service: 'opencode-cloud-server',
+			service: 'allde-cloud-server',
 			version: '1.0.0',
 			platform: process.platform,
 			arch: process.arch,
@@ -112,7 +112,7 @@ function createCloudServer(options = {}) {
 
 		// Public liveness probe (no secrets leaked)
 		if (p === '/healthz' && req.method === 'GET') {
-			return sendJson(res, 200, { ok: true, service: 'opencode-cloud-server' });
+			return sendJson(res, 200, { ok: true, service: 'allde-cloud-server' });
 		}
 
 		// All /__oc_cloud/* endpoints require Bearer token authentication
@@ -285,9 +285,9 @@ if (require.main === module) {
 		try {
 			const pid = Number(fs.readFileSync(state.pidFile, 'utf8').trim());
 			if (pid) process.kill(pid, 'SIGTERM');
-			console.log(`Stopped OpenCode Cloud Server (pid ${pid}).`);
+			console.log(`Stopped AllDe Cloud Server (pid ${pid}).`);
 		} catch (e) {
-			console.log('OpenCode Cloud Server is not running.');
+			console.log('AllDe Cloud Server is not running.');
 		}
 		process.exit(0);
 	}
@@ -297,7 +297,7 @@ if (require.main === module) {
 		const displayHost = info.host === '0.0.0.0' || info.host === '::' ? os.hostname() : info.host;
 		console.log('');
 		console.log('============================================================');
-		console.log(' OpenCode Cloud Server is running');
+		console.log(' AllDe Cloud Server is running');
 		console.log(` URL:   ${info.proto}://${displayHost}:${info.port}`);
 		console.log(` Token: ${info.token}`);
 		console.log(` Home:  ${info.home}`);

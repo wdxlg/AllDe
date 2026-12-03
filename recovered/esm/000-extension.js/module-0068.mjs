@@ -1,17 +1,17 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-oauth.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-oauth.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { OAuthActionError, authorizeExternalMcp, decodeOAuthState, oauthRequired, refreshExternalMcpOAuth } from "./module-0069.mjs";
 
 
-// extensions/opencode/src/external-mcp-oauth.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-oauth.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto11 = require("node:crypto");
 
 
-// extensions/opencode/src/external-mcp-oauth.ts
+// extensions/allde/src/external-mcp-oauth.ts
 var stamp = (token) => (0, import_node_crypto11.createHash)("sha256").update(token).digest("hex");
 
 var ExternalMcpOAuth = class {

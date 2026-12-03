@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/tool-input-validation.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/tool-input-validation.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 function schemaObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : void 0;

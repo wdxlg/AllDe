@@ -9,7 +9,7 @@ var fsR = __toESM(require("node:fs"));
 var pathR = __toESM(require("node:path"));
 var cryptoR = __toESM(require("node:crypto"));
 
-const BASE_SCHEME = "opencode-ai-base";
+const BASE_SCHEME = "allde-ai-base";
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_TRACKED = 500;
 const WRITE_TOOLS = /^(?:apply_patch|write_file|edit_file|create_file)$/;
@@ -70,7 +70,7 @@ export class AiEditReview {
       }
     }));
     const rootPath = this.firstRoot();
-    this.scm = vscodeR.scm.createSourceControl("opencode.aiReview", "AI 改动", rootPath ? vscodeR.Uri.file(rootPath) : void 0);
+    this.scm = vscodeR.scm.createSourceControl("allde.aiReview", "AI 改动", rootPath ? vscodeR.Uri.file(rootPath) : void 0);
     this.scm.inputBox.visible = false;
     this.scm.quickDiffProvider = {
       provideOriginalResource: (uri) => {
@@ -79,16 +79,16 @@ export class AiEditReview {
         return e ? this.baseUri(e.path) : void 0;
       }
     };
-    this.group = this.scm.createResourceGroup("opencode.aiReview.pending", "待审查");
+    this.group = this.scm.createResourceGroup("allde.aiReview.pending", "待审查");
     this.group.hideWhenEmpty = true;
     context.subscriptions.push(this.scm, this.group, changed);
     const reg = (id, fn) => context.subscriptions.push(vscodeR.commands.registerCommand(id, fn));
-    reg("opencode.aiReview.review", () => this.reviewPick());
-    reg("opencode.aiReview.acceptAll", () => this.acceptAll());
-    reg("opencode.aiReview.revertAll", () => this.revertAll());
-    reg("opencode.aiReview.accept", (arg) => this.acceptFile(this.argPath(arg)));
-    reg("opencode.aiReview.revert", (arg) => this.revertFile(this.argPath(arg)));
-    reg("opencode.aiReview.openDiff", (arg) => this.openDiff(this.argPath(arg)));
+    reg("allde.aiReview.review", () => this.reviewPick());
+    reg("allde.aiReview.acceptAll", () => this.acceptAll());
+    reg("allde.aiReview.revertAll", () => this.revertAll());
+    reg("allde.aiReview.accept", (arg) => this.acceptFile(this.argPath(arg)));
+    reg("allde.aiReview.revert", (arg) => this.revertFile(this.argPath(arg)));
+    reg("allde.aiReview.openDiff", (arg) => this.openDiff(this.argPath(arg)));
     context.subscriptions.push(vscodeR.workspace.onDidSaveTextDocument((doc) => {
       if (doc.uri.scheme === "file" && this.entries.has(this.key(doc.uri.fsPath))) void this.recheck([doc.uri.fsPath]);
     }));
@@ -114,7 +114,7 @@ export class AiEditReview {
     }
     p = pathR.resolve(p);
     const norm = p.replace(/\\/g, "/").toLowerCase();
-    if (/\/\.opencode\/(?:shadow-git|checkpoint-forks|worktrees|multimodel-worktrees)\//.test(norm) || /\/\.git\//.test(norm)) return void 0;
+    if (/\/\.allde\/(?:shadow-git|checkpoint-forks|worktrees|multimodel-worktrees)\//.test(norm) || /\/\.git\//.test(norm)) return void 0;
     return p;
   }
   baseUri(p) {
@@ -213,16 +213,16 @@ export class AiEditReview {
       const state = this.stateOf(e);
       return {
         resourceUri: uri,
-        contextValue: "opencode.aiReview.file",
+        contextValue: "allde.aiReview.file",
         decorations: { strikeThrough: state === "删除", tooltip: `AI ${state}：${this.rel(e.path)}${e.labels.length ? "\n来源：" + e.labels.join("；") : ""}\n点开查看差异；行号旁的色块可逐块回退。` },
-        command: { command: "opencode.aiReview.openDiff", title: "查看 AI 改动", arguments: [e.path] }
+        command: { command: "allde.aiReview.openDiff", title: "查看 AI 改动", arguments: [e.path] }
       };
     });
     this.scm.count = list.length;
     this.scm.statusBarCommands = list.length ? [
-      { command: "opencode.aiReview.review", title: `$(checklist) AI 改动 ${list.length}`, tooltip: "审查 AI 改动：逐个文件查看、接受或回退" },
-      { command: "opencode.aiReview.acceptAll", title: "$(check-all) 全部接受", tooltip: "接受全部 AI 改动（只清除审查标记，不改文件）" },
-      { command: "opencode.aiReview.revertAll", title: "$(discard) 全部回退", tooltip: "把所有 AI 改过的文件恢复到改动前" }
+      { command: "allde.aiReview.review", title: `$(checklist) AI 改动 ${list.length}`, tooltip: "审查 AI 改动：逐个文件查看、接受或回退" },
+      { command: "allde.aiReview.acceptAll", title: "$(check-all) 全部接受", tooltip: "接受全部 AI 改动（只清除审查标记，不改文件）" },
+      { command: "allde.aiReview.revertAll", title: "$(discard) 全部回退", tooltip: "把所有 AI 改过的文件恢复到改动前" }
     ] : [];
   }
   load() {

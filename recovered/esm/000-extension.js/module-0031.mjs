@@ -1,15 +1,15 @@
 import { withResourceLocks } from './concurrency-runtime.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/apply-patch.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { canonicalizeWorkspaceRoots, literalFirstPathSpellings } from "./module-0034.mjs";
 import { PatchDirectoryTransaction, assertPatchParent, patchParentPaths, resolvePatchDestination } from "./module-0033.mjs";
 import { createCanonicalUnifiedDiff } from "./module-0032.mjs";
 
 
 // src/apply-patch.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto2 = require("node:crypto");
 
@@ -554,7 +554,7 @@ async function assertSourceUnchanged(plan) {
 function tempPathFor(targetPath) {
   return import_node_path4.default.join(
     import_node_path4.default.dirname(targetPath),
-    `.${import_node_path4.default.basename(targetPath)}.opencode-${process.pid}-${(0, import_node_crypto2.randomUUID)()}.tmp`
+    `.${import_node_path4.default.basename(targetPath)}.allde-${process.pid}-${(0, import_node_crypto2.randomUUID)()}.tmp`
   );
 }
 

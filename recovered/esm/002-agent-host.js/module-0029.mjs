@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: src/openai-agent.ts
-import { __opencodeImportMetaUrl, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __alldeImportMetaUrl, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { FILE_TOOL_DEFINITIONS } from "./module-0015.mjs";
 import { normalizeOpenAIBaseUrl, redactModelEndpointForLog } from "./module-0030.mjs";
 import { Client } from "./module-0031.mjs";
-import { OPENCODE_BEHAVIOR_VERSION } from "./module-0066.mjs";
+import { ALLDE_BEHAVIOR_VERSION } from "./module-0066.mjs";
 import { StdioClientTransport } from "./module-0063.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl } from "./module-0064.mjs";
 import { agentToolResultContent } from "./module-0065.mjs";
@@ -15,11 +15,11 @@ import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders,
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
 import { TOOL_SEARCH_TOOL_NAME, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK_TOOL_NAME, SEND_MESSAGE_TOOL_NAME, LIST_AGENTS_TOOL_NAME, WAIT_AGENT_TOOL_NAME, INTERRUPT_AGENT_TOOL_NAME, LIST_SUBAGENT_MODELS_TOOL_NAME, SUBAGENT_TOOL_NAMES, SUBAGENT_READ_TOOLS, SUBAGENT_INSTRUCTIONS, SUBAGENT_TOOL, subagentMaxDepthOf, subagentModelChoicesOf, buildAgentToolCatalog } from "./agent-tool-catalog.mjs";
 import { isToolSchemaRejection } from "./gemini-schema.mjs";
-import { extractRateLimitHeaders, recordOpenCodeModelUsage, recordOpenCodeRateLimits } from "./provider-insights.mjs";
+import { extractRateLimitHeaders, recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner } from "./oc-verify.mjs";
 import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
 import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
-// OpenCode context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
+// AllDe context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
 var DSH_COMPACTION_THRESHOLD_RATIO = 0.8;
 var DSH_COMPACTION_RETAIN_RATIO = 0.16;
 var DSH_COMPACTION_HEADROOM_TOKENS = 65536;
@@ -31,7 +31,7 @@ import { CHAT_FILE_INPUT_SCHEMAS, chatFileToolInputSchema, ANTHROPIC_API_VERSION
 
 
 // src/openai-agent.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto = require("node:crypto");
 
@@ -64,7 +64,7 @@ var MAX_MODEL_REQUEST_RETRIES = 5;
 var DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS = 18e4;
 
 // persona-step02: 自带系统提示词移到 shared/default-system-prompt.mjs，规则中心的人设页也读它做预填
-import { OPENCODE_CHAT_BEHAVIOR_CONTRACT } from "./default-system-prompt.mjs";
+import { ALLDE_CHAT_BEHAVIOR_CONTRACT } from "./default-system-prompt.mjs";
 
 function userMessageContent(text, images) {
   if (!images?.length) return text;
@@ -80,10 +80,10 @@ function userMessageContent(text, images) {
   return content;
 }
 
-// OpenCode context-fixes step05: 更接近 BPE 分词的估算——ASCII 字母数字约 0.27、空白 0.15、标点 0.55，
+// AllDe context-fixes step05: 更接近 BPE 分词的估算——ASCII 字母数字约 0.27、空白 0.15、标点 0.55，
 // 中日韩字符约 0.65、其他 BMP 非 ASCII 1、增补平面（emoji 等）1.5。运行中再乘以按提供商/模型学到的校准系数（见 tokenRatio）。
 // agent-context: 30 个定义已移出
-// OpenCode context-fixes step01: 从提供商的「上下文超长」报错里解析真实窗口上限（解析不到返回 undefined）。
+// AllDe context-fixes step01: 从提供商的「上下文超长」报错里解析真实窗口上限（解析不到返回 undefined）。
 function parseContextLimitFromError(error2) {
   const message = error2 instanceof Error ? error2.message : String(error2 ?? "");
   const num = (raw, k) => {
@@ -107,7 +107,7 @@ function parseContextLimitFromError(error2) {
   }
   return void 0;
 }
-// OpenCode context-fixes step04: 历史里以往轮次的 <opencode_prior_tool_context> 块按「头 + 尾」裁剪，注明省略量。
+// AllDe context-fixes step04: 历史里以往轮次的 <allde_prior_tool_context> 块按「头 + 尾」裁剪，注明省略量。
 
 function selectHistoryWithinTokenBudget(history, tokenBudget) {
   const selected = [];
@@ -126,7 +126,7 @@ function selectHistoryWithinTokenBudget(history, tokenBudget) {
 function summarizeEvictedHistory(evictedItems, availableToolNames, options = {}) {
   if (!Array.isArray(evictedItems) || evictedItems.length === 0) return "";
   const lines = [];
-  // OpenCode context-fixes step01: 兜底摘要不再只取 8 条×140 字——首尾消息保留更长原文，中间条目按预算均匀采样。
+  // AllDe context-fixes step01: 兜底摘要不再只取 8 条×140 字——首尾消息保留更长原文，中间条目按预算均匀采样。
   const budgetChars = Math.max(2e3, Math.min(6e4, Number.isFinite(options.budgetChars) ? Math.floor(options.budgetChars) : 6e3));
   const items = evictedItems.filter((item) => typeof item?.content === "string" && item.content.trim());
   if (items.length === 0) return "";
@@ -180,7 +180,7 @@ async function retryDelay(attempt, signal, delayMs) {
   signal?.throwIfAborted();
 }
 
-// OpenCode: 模型 HTTP 错误保留服务商原文；读取 Retry-After；额度/余额用完的 429 不重试；限流类 429 用更长的指数退避（带抖动）
+// AllDe: 模型 HTTP 错误保留服务商原文；读取 Retry-After；额度/余额用完的 429 不重试；限流类 429 用更长的指数退避（带抖动）
 var MODEL_RETRY_AFTER_CAP_MS = 2e4;
 function modelErrorDetail(payload, raw) {
   const pick = (v) => typeof v === "string" ? v : v && typeof v === "object" ? typeof v.message === "string" ? v.message : typeof v.detail === "string" ? v.detail : typeof v.msg === "string" ? v.msg : void 0 : void 0;
@@ -371,7 +371,7 @@ function isPromptCacheKeyRejected(error2) {
   const status = typeof error2 === "object" && error2 !== null && "status" in error2 ? Number(error2.status) : NaN;
   return (status === 400 || status === 422) && /unrecogni[sz]ed|unknown (field|param|parameter|argument|key)|extra (fields|inputs)|additional propert|not permitted/i.test(message);
 }
-// OpenCode: 能力探测——模型第一次带工具请求就报「不支持工具」时，改用提示词方式调用工具，并按「地址+模型」记住
+// AllDe: 能力探测——模型第一次带工具请求就报「不支持工具」时，改用提示词方式调用工具，并按「地址+模型」记住
 const promptToolRoutes = /* @__PURE__ */ new Set();
 // gemini-schema-20261125: 上游按 Gemini 规则拒收工具 schema 后改用兼容 schema 的「地址+模型」
 const geminiSchemaRoutes = /* @__PURE__ */ new Set();
@@ -420,7 +420,7 @@ async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl,
     const ocStartedAt = Date.now();
     try {
       const response = await fetchImpl(endpoint, { method: "POST", headers, body, signal: timers.signal });
-      recordOpenCodeRateLimits(input2.baseUrl || endpoint, response.headers);
+      recordAllDeRateLimits(input2.baseUrl || endpoint, response.headers);
       if (!response.ok) {
         timers.markFirstToken();
         const raw = await readResponseText(response, timers, false);
@@ -432,13 +432,13 @@ async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl,
         }
         const statusError = modelHttpError(response, raw, payload, "Model");
         if (!retryableHttpStatus(response.status) || statusError.quotaExhausted || statusError.gatewayRetried || attempt >= retries) {
-          recordOpenCodeModelUsage({ baseUrl: input2.baseUrl || endpoint, codex: !!input2.codex, model: input2.model, ok: false, latencyMs: Date.now() - ocStartedAt, rateLimits: extractRateLimitHeaders(response.headers) });
+          recordAllDeModelUsage({ baseUrl: input2.baseUrl || endpoint, codex: !!input2.codex, model: input2.model, ok: false, latencyMs: Date.now() - ocStartedAt, rateLimits: extractRateLimitHeaders(response.headers) });
           throw statusError;
         }
         lastError = statusError;
       } else {
         const parsed = await parseChatCompletionResponse(response, endpoint, timers, onContentDelta, onReasoningDelta);
-        recordOpenCodeModelUsage({
+        recordAllDeModelUsage({
           baseUrl: input2.baseUrl || endpoint,
           codex: !!input2.codex,
           model: input2.model,
@@ -477,7 +477,7 @@ async function requestModelStream(endpoint, headers, body, input2, fetchImpl, pa
     const ocStartedAt = Date.now();
     try {
       const response = await fetchImpl(endpoint, { method: "POST", headers, body, signal: timers.signal });
-      recordOpenCodeRateLimits(input2.baseUrl || endpoint, response.headers);
+      recordAllDeRateLimits(input2.baseUrl || endpoint, response.headers);
       if (!response.ok) {
         timers.markFirstToken();
         const raw = await readResponseText(response, timers, false);
@@ -489,13 +489,13 @@ async function requestModelStream(endpoint, headers, body, input2, fetchImpl, pa
         }
         const statusError = modelHttpError(response, raw, payload, label);
         if (!retryableHttpStatus(response.status) || statusError.quotaExhausted || statusError.gatewayRetried || attempt >= retries) {
-          recordOpenCodeModelUsage({ baseUrl: input2.baseUrl || endpoint, codex: !!input2.codex, model: input2.model, ok: false, latencyMs: Date.now() - ocStartedAt, rateLimits: extractRateLimitHeaders(response.headers) });
+          recordAllDeModelUsage({ baseUrl: input2.baseUrl || endpoint, codex: !!input2.codex, model: input2.model, ok: false, latencyMs: Date.now() - ocStartedAt, rateLimits: extractRateLimitHeaders(response.headers) });
           throw statusError;
         }
         lastError = statusError;
       } else {
         const parsed = await parseResponse(response, timers);
-        recordOpenCodeModelUsage({
+        recordAllDeModelUsage({
           baseUrl: input2.baseUrl || endpoint,
           codex: !!input2.codex,
           model: input2.model,
@@ -571,9 +571,9 @@ var ocMcpClientPool = /* @__PURE__ */ new Map();
 var OC_MCP_IDLE_CLOSE_MS = 45000;
 
 async function createRawMcpClient(workspaceRoots, requestOptions) {
-  const mcpServerScript = (0, import_node_url.fileURLToPath)(new URL("./mcp-server.js", __opencodeImportMetaUrl));
+  const mcpServerScript = (0, import_node_url.fileURLToPath)(new URL("./mcp-server.js", __alldeImportMetaUrl));
   const client = new Client(
-    { name: "opencode-file-tools-test-ui", version: OPENCODE_BEHAVIOR_VERSION },
+    { name: "allde-file-tools-test-ui", version: ALLDE_BEHAVIOR_VERSION },
     { versionNegotiation: { mode: "auto" } }
   );
   const transport = new StdioClientTransport({
@@ -688,17 +688,17 @@ function createAgentCheckpoint(input2, messages, nextStep, toolNames) {
 }
 
 
-// OpenCode: 上下文管理——按真实窗口取历史、轮内清理旧工具结果、结构化摘要压缩、超长自动恢复（参考 Claude Code / sst-opencode / pi / Codex）
-// OpenCode context-default-dsh: 扩展没传窗口时的内部回退，与 dsh pi-ai 回退一致（原 128K）
-// OpenCode: 「上下文用量」分项估算（系统提示词 / 工具及子智能体 / 对话消息 / 连接器及MCP / 技能），只用于输入框旁圆环的比例拆分
+// AllDe: 上下文管理——按真实窗口取历史、轮内清理旧工具结果、结构化摘要压缩、超长自动恢复（参考 Claude Code / sst-allde / pi / Codex）
+// AllDe context-default-dsh: 扩展没传窗口时的内部回退，与 dsh pi-ai 回退一致（原 128K）
+// AllDe: 「上下文用量」分项估算（系统提示词 / 工具及子智能体 / 对话消息 / 连接器及MCP / 技能），只用于输入框旁圆环的比例拆分
 function contextHistoryHash(items) {
   return (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(items.map((item) => [item?.role ?? "", String(item?.content ?? "").slice(0, 200)]))).digest("hex").slice(0, 32);
 }
-// OpenCode context-compaction-dsh: 压缩时裁剪保留部分的工具结果（> 8K 字符留头 4K + 尾 1K），并裁剪以往轮次的工具上下文块
+// AllDe context-compaction-dsh: 压缩时裁剪保留部分的工具结果（> 8K 字符留头 4K + 尾 1K），并裁剪以往轮次的工具上下文块
 
 // image-offload (after dsh-compaction-image-offload): screenshots from earlier turns and tools were re-sent
 // on every request until an overflow. Keep only the newest N images in the request (setting
-// opencode.context.maxImages via input2.contextMaxImages, env OPENCODE_CONTEXT_MAX_IMAGES, default 6;
+// allde.context.maxImages via input2.contextMaxImages, env ALLDE_CONTEXT_MAX_IMAGES, default 6;
 // 0 = no cap). Older ones become a one-line placeholder; the newest user message keeps all its images.
 
 // subagent-step01 / hooks-step01: 子 agent 工具与工具调用前后的项目 hooks
@@ -1087,7 +1087,7 @@ function ocSpillDir(workspaceRoot) {
   if (workspaceRoot) {
     try {
       // 放在工作区里，read_files / search_files 能直接按行读取（dsh spill-local + read 的对应做法）；目录自带 .gitignore。
-      dir = pathX.join(workspaceRoot, ".opencode", "tool-results");
+      dir = pathX.join(workspaceRoot, ".allde", "tool-results");
       fsX.mkdirSync(dir, { recursive: true, mode: 448 });
       const ignore = pathX.join(dir, ".gitignore");
       if (!fsX.existsSync(ignore)) fsX.writeFileSync(ignore, "*\n", "utf8");
@@ -1105,14 +1105,14 @@ function ocSpillDir(workspaceRoot) {
     }
   }
   if (!dir) {
-    ocSpillRoot ??= fsX.mkdtempSync(pathX.join(osX.tmpdir(), "opencode-spill-"));
+    ocSpillRoot ??= fsX.mkdtempSync(pathX.join(osX.tmpdir(), "allde-spill-"));
     dir = ocSpillRoot;
   }
   const entry = { dir, inWorkspace: dir !== ocSpillRoot };
   ocSpillDirs.set(key, entry);
   return entry;
 }
-// handoff-transcript item2: 压缩时把完整对话写进同一个目录（工作区 .opencode/tool-results，自带 .gitignore，7 天清理），文件名用内容哈希
+// handoff-transcript item2: 压缩时把完整对话写进同一个目录（工作区 .allde/tool-results，自带 .gitignore，7 天清理），文件名用内容哈希
 function ocWriteHistoryTranscript(text, workspaceRoot) {
   const fsX = require("node:fs");
   const pathX = require("node:path");
@@ -1187,7 +1187,7 @@ function ocSpillToolText(text, toolName, options = {}) {
 }
 // dsh-context-align item3: 工具访问到子目录时，补发该目录（直到项目根）下还没发过的 AGENTS.md / CLAUDE.md 及 .local 文件。
 var OC_INSTRUCTION_FILE_NAMES = ["AGENTS.md", "CLAUDE.md", "AGENTS.local.md", "CLAUDE.local.md"];
-var OC_INSTRUCTION_SKIP_DIR = /^(?:\.git|node_modules|\.opencode|\.opencode-project|\.update-backup|\.update-stage)$/i;
+var OC_INSTRUCTION_SKIP_DIR = /^(?:\.git|node_modules|\.allde|\.allde-project|\.update-backup|\.update-stage)$/i;
 var OC_INSTRUCTION_PATH_KEYS = /^(?:path|paths|file|files|file_path|filePath|target_path|targetPath|cwd|directory|dir|root)$/;
 function ocCollectToolPaths(value, out, depth = 0, keyed = false) {
   if (depth > 4 || out.length >= 64 || value == null) return out;
@@ -1328,7 +1328,7 @@ function ocTurnReplayResult(input2, messages, cs, finalMessage) {
     return {};
   }
 }
-// OpenCode model-tiers: 「额外配置」（Fast 等）——把选中项的参数并入请求体；service_tier 只在非 Codex 时由这里补（Codex 走原来的 codexServiceTier）
+// AllDe model-tiers: 「额外配置」（Fast 等）——把选中项的参数并入请求体；service_tier 只在非 Codex 时由这里补（Codex 走原来的 codexServiceTier）
 var OC_EXTRA_PROTECTED_KEYS = /* @__PURE__ */ new Set(["model", "messages", "input", "instructions", "system", "tools", "tool_choice", "stream", "stream_options", "background", "service_tier"]);
 function ocWithModelExtras(input2, codex, body) {
   if (!body || typeof body !== "object") return body;
@@ -1374,13 +1374,13 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   ) : 0;
   const anthropicThinkingEnabled = anthropicThinkingBudget >= ANTHROPIC_MIN_THINKING_BUDGET_TOKENS && anthropicThinkingBudget < anthropicMaxOutputTokens;
   const contextSettings = contextCompactionSettings(input2);
-  // OpenCode context-fixes step01: 曾从溢出报错学到的真实窗口（扩展按 提供商+模型 持久化后传回）小于配置值时以它为准。
+  // AllDe context-fixes step01: 曾从溢出报错学到的真实窗口（扩展按 提供商+模型 持久化后传回）小于配置值时以它为准。
   const learnedContextWindow = Number.isInteger(contextSettings.learnedWindow) && contextSettings.learnedWindow >= 1024 ? contextSettings.learnedWindow : 0;
   const withLearnedWindow = (value) => learnedContextWindow && learnedContextWindow < value ? learnedContextWindow : value;
   let contextWindow = deepSeek ? withLearnedWindow(boundedInteger(input2.contextWindow, DEEPSEEK_CONTEXT_WINDOW_TOKENS, 1024, 1e7)) : 0;
   const maxOutputTokens = deepSeek ? Math.min(contextWindow - 1, boundedInteger(input2.maxOutputTokens, DEEPSEEK_MAX_OUTPUT_TOKENS, 1, Number.MAX_SAFE_INTEGER)) : 0;
   let managedContextWindow = deepSeek ? contextWindow : withLearnedWindow(boundedInteger(input2.contextWindow, CONTEXT_FALLBACK_WINDOW, 1024, 1e7));
-  // OpenCode context-fixes step04 / context-compaction-dsh PART B: O 与 dsh 一致——扩展传来的预留（手动填写 / 接口返回 / DeepSeek 官方 256000），
+  // AllDe context-fixes step04 / context-compaction-dsh PART B: O 与 dsh 一致——扩展传来的预留（手动填写 / 接口返回 / DeepSeek 官方 256000），
   // 未传时 DeepSeek 官方用其输出上限，其余为 0。不再截断到 W−4096（dsh 不截断，W−O≤0 走下面的配置错误）。
   const contextOutputReserve = () => {
     const raw = contextSettings.outputReserve !== void 0 ? contextSettings.outputReserve : deepSeek ? maxOutputTokens : 0;
@@ -1423,7 +1423,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     console.warn(`[agent-host] step compaction failed: ${spec.error}; automatic compaction is skipped for this model, continuing the turn`);
     emitTrace({ type: "context_compaction", step, data: { phase: "config_error", reason: "threshold", error: spec.error, window: managedContextWindow } });
   };
-  // OpenCode context-fixes step05: 估算值 × 校准系数（提供商实测 input / 本地估算，按 提供商+模型 平滑学习）。
+  // AllDe context-fixes step05: 估算值 × 校准系数（提供商实测 input / 本地估算，按 提供商+模型 平滑学习）。
   // chat-gaps item2: 估算只会被调高——按 提供商+模型 学到的 实测 prompt / 本地估算（≥1，≤3）。估算偏高时保持 1，与 dsh 一致；
   // 偏低时（重复文本、代码等）开局的历史预算与压缩触发点不再晚到。轮内仍以提供商实测值为基线（measuredContext）。
   let tokenRatio = typeof contextSettings.tokenRatio === "number" && contextSettings.tokenRatio > 1 ? Math.min(3, contextSettings.tokenRatio) : 1;
@@ -1467,7 +1467,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       firstStep = restoredCheckpoint.nextStep;
     } else {
       messages = [];
-      buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { OPENCODE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
+      buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
       firstStep = 1;
       // meow-borrow-20261125 item5c: clear superseded read_files results of older turns (cache-friendly steps, see ocDropStaleToolResults) /*meow:stale*/
       if (ocTokenSettings.staleDrop && !input2.compactOnly && !isDutyModel) {
@@ -1544,7 +1544,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         if (cs.pendingEvictedHistory.length > 0) {
           await compactContext("history", { step });
         }
-        // OpenCode context-compaction-dsh PART B: dsh compactIfNeeded("pressure")（lib/index.js :914-961）——低于触发点不动；达到触发点先裁剪工具结果
+        // AllDe context-compaction-dsh PART B: dsh compactIfNeeded("pressure")（lib/index.js :914-961）——低于触发点不动；达到触发点先裁剪工具结果
         // （>8192 字符留开头 4096 + 结尾 1024）并重新估算，仍达到则按 retain 压缩，最多 2 次；还超过就警告并继续本步。没有 60% 工具结果清理。
         const spec = dshCompactSpec();
         if (spec.error) {
@@ -1742,7 +1742,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             unsupportedResponsesRoutes.set(autoRouteKey, Date.now() + 5 * 6e4);
           }
         } else if (!isDutyModel && contextSettings.auto && cs.baseSystemContent !== void 0 && !streamedOutput && !input2.signal?.aborted && isContextOverflowError(error2)) {
-          // OpenCode context-fixes step01: 先从报错里学习真实窗口（立即用于本次重试，并通知扩展持久化），最多重试 2 次、逐次加强压缩。
+          // AllDe context-fixes step01: 先从报错里学习真实窗口（立即用于本次重试，并通知扩展持久化），最多重试 2 次、逐次加强压缩。
           const reportedLimit = parseContextLimitFromError(error2);
           if (reportedLimit && reportedLimit < managedContextWindow) {
             const previousWindow = managedContextWindow;
@@ -1758,7 +1758,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
           overflowRetries += 1;
           console.error(`[agent-host] context overflow from provider; compacting and retrying (${overflowRetries}/2, window=${managedContextWindow}) (${error2 instanceof Error ? error2.message.slice(0, 200) : String(error2)})`);
-          // OpenCode context-compaction-dsh PART B: dsh 溢出恢复（:943-960）——第 1 次：工具结果裁剪 + 只留平衡的尾部（retain 0）压缩；
+          // AllDe context-compaction-dsh PART B: dsh 溢出恢复（:943-960）——第 1 次：工具结果裁剪 + 只留平衡的尾部（retain 0）压缩；
           // 第 2 次：再加原有的强力裁剪（清理旧工具结果、缩短历史工具上下文、限制单条工具结果长度）+ retain 0。最多 2 次，窗口学习保留在上面。
           trimContextToolResultsForCompaction(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length);
           if (overflowRetries >= 2) {
@@ -2159,4 +2159,4 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     await client?.close();
   }
 }
-export { chatFileToolInputSchema, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, userMessageContent, estimatedTokens, selectHistoryWithinTokenBudget, boundedInteger, retryableHttpStatus, retryDelay, modelTimeoutSettings, readResponseText, looksLikeEventStream, createChatEventStreamProcessor, parseChatCompletionResponse, requestChatCompletion, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse, requestModelStream, mapWithConcurrency, toolFailureText, createMcpClient, cloneMessages, usableCheckpoint, createAgentCheckpoint, runOpenAICompatibleAgent, import_node_crypto, import_node_url, unsupportedResponsesRoutes, CHAT_FILE_INPUT_SCHEMAS, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, MAX_PARALLEL_TOOL_CALLS, MAX_GENERIC_HISTORY_ITEMS, MAX_UNAVAILABLE_TOOL_ATTEMPTS, DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_MODEL_IDLE_TIMEOUT_MS, DEFAULT_MODEL_TOTAL_TIMEOUT_MS, MAX_MODEL_TIMEOUT_MS, MAX_MODEL_REQUEST_RETRIES, DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS, OPENCODE_CHAT_BEHAVIOR_CONTRACT, ModelStreamTimeoutError, ModelRequestTimeoutController };
+export { chatFileToolInputSchema, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, userMessageContent, estimatedTokens, selectHistoryWithinTokenBudget, boundedInteger, retryableHttpStatus, retryDelay, modelTimeoutSettings, readResponseText, looksLikeEventStream, createChatEventStreamProcessor, parseChatCompletionResponse, requestChatCompletion, codexOutputSnapshot, createCodexEventStreamProcessor, parseCodexResponse, anthropicStopReason, anthropicMessageSnapshot, createAnthropicEventStreamProcessor, parseAnthropicResponse, requestModelStream, mapWithConcurrency, toolFailureText, createMcpClient, cloneMessages, usableCheckpoint, createAgentCheckpoint, runOpenAICompatibleAgent, import_node_crypto, import_node_url, unsupportedResponsesRoutes, CHAT_FILE_INPUT_SCHEMAS, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, MAX_PARALLEL_TOOL_CALLS, MAX_GENERIC_HISTORY_ITEMS, MAX_UNAVAILABLE_TOOL_ATTEMPTS, DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_MODEL_IDLE_TIMEOUT_MS, DEFAULT_MODEL_TOTAL_TIMEOUT_MS, MAX_MODEL_TIMEOUT_MS, MAX_MODEL_REQUEST_RETRIES, DEFAULT_FILE_TOOL_REQUEST_TIMEOUT_MS, ALLDE_CHAT_BEHAVIOR_CONTRACT, ModelStreamTimeoutError, ModelRequestTimeoutController };

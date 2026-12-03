@@ -10,8 +10,8 @@ const { cloudRequest, cloudJson } = require('./tunnel-client.js');
 const DEFAULT_IGNORE_DIRS = [
 	'.git',
 	'node_modules',
-	'.opencode-cloud-sync',
-	'.opencode-packages',
+	'.allde-cloud-sync',
+	'.allde-packages',
 	'.update-stage',
 	'.update-backup',
 	'dist',
@@ -80,7 +80,7 @@ function conflictBackupName(absFile) {
 
 /**
  * Real-time bidirectional 3-way incremental project sync engine.
- * Runs on the local PC while OpenCode & the project execute on the cloud server.
+ * Runs on the local PC while AllDe & the project execute on the cloud server.
  */
 function createSyncEngine({
 	localDir,

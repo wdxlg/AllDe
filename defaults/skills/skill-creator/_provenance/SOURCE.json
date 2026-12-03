@@ -10,10 +10,10 @@
   "license": "Apache-2.0",
   "licenseBasis": "Bundled skill LICENSE.txt or preserved repository LICENSE",
   "historicalSnapshot": false,
-  "dependencyAndSafetyNotes": "写作部分可使用；自动评测依赖Claude CLI、子代理或特定宿主，非OpenCode自带能力。run_eval.py会写.claude临时命令并发起模型请求，select管道逻辑也有Windows兼容风险；不得直接运行。",
+  "dependencyAndSafetyNotes": "写作部分可使用；自动评测依赖Claude CLI、子代理或特定宿主，非AllDe自带能力。run_eval.py会写.claude临时命令并发起模型请求，select管道逻辑也有Windows兼容风险；不得直接运行。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

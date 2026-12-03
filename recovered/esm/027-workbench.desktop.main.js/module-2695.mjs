@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpAddForm.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpAddForm.ts
 import { Disposable } from "./module-0012.mjs";
 import { $, addDisposableListener, append, clearNode } from "./module-0075.mjs";
-import { OpenCodeMcpImportPanel, mcpSecretProblem } from "./module-2694.mjs";
+import { AllDeMcpImportPanel, mcpSecretProblem } from "./module-2694.mjs";
 import { buildMcpFormImport } from "./module-2693.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpAddForm.ts
-var OpenCodeMcpAddForm = class extends Disposable {
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpAddForm.ts
+var AllDeMcpAddForm = class extends Disposable {
   constructor(container3, commandService, host) {
     super();
     this.commandService = commandService;
@@ -37,7 +37,7 @@ var OpenCodeMcpAddForm = class extends Disposable {
     this.oauthClientSecret.type = "password";
     this.oauthClientSecret.autocomplete = "off";
     this.oauthScope = this.input(this.field(this.oauthGroup, "OAuth Scope\uFF08\u53EF\u9009\uFF09"), "skill-page-mcp-form-oauth-scope", "\u4EE5\u7A7A\u683C\u5206\u9694\uFF0C\u7559\u7A7A\u91C7\u7528\u670D\u52A1\u516C\u5E03\u7684\u6743\u9650");
-    append(this.oauthGroup, $("p.skill-page-muted", void 0, "\u624B\u52A8\u6CE8\u518C\u5BA2\u6237\u7AEF\u65F6\u767B\u8BB0\u56DE\u8C03\uFF1Ahttp://127.0.0.1:17947/opencode/mcp/oauth/callback\u3002\u6DFB\u52A0\u540E\u5728\u672C\u673A\u6D4F\u89C8\u5668\u6388\u6743\uFF1B\u4EE4\u724C\u4E0D\u9700\u8981\u590D\u5236\u7ED9\u667A\u80FD\u4F53\u3002\u5176\u4ED6\u56DE\u8C03\u7AEF\u53E3\u53EF\u5728\u670D\u52A1\u7684 OAuth \u8BBE\u7F6E\u4E2D\u914D\u7F6E\u3002"));
+    append(this.oauthGroup, $("p.skill-page-muted", void 0, "\u624B\u52A8\u6CE8\u518C\u5BA2\u6237\u7AEF\u65F6\u767B\u8BB0\u56DE\u8C03\uFF1Ahttp://127.0.0.1:17947/allde/mcp/oauth/callback\u3002\u6DFB\u52A0\u540E\u5728\u672C\u673A\u6D4F\u89C8\u5668\u6388\u6743\uFF1B\u4EE4\u724C\u4E0D\u9700\u8981\u590D\u5236\u7ED9\u667A\u80FD\u4F53\u3002\u5176\u4ED6\u56DE\u8C03\u7AEF\u53E3\u53EF\u5728\u670D\u52A1\u7684 OAuth \u8BBE\u7F6E\u4E2D\u914D\u7F6E\u3002"));
     this.headerField = this.field(this.httpGroup, "\u8BF7\u6C42\u5934\uFF08\u53EF\u9009\uFF0C\u53EF\u4E0E Bearer / OAuth \u540C\u65F6\u4F7F\u7528\uFF09");
     this.headerRows = append(this.headerField, $(".skill-page-mcp-form-pairs"));
     this.button(this.headerField, "\u6DFB\u52A0\u8BF7\u6C42\u5934", () => this.addPair(this.headerRows, this.headers, "X-API-Key"));
@@ -58,7 +58,7 @@ var OpenCodeMcpAddForm = class extends Disposable {
     this.timeoutInput.step = "any";
     append(form, $("p.skill-page-muted", void 0, "\u8D85\u65F6\u7528\u4E8E\u8FDE\u63A5\u3001\u53D1\u73B0\u5DE5\u5177\u548C\u8C03\u7528\u8BF7\u6C42\uFF1B\u81EA\u52A8\u4F20\u8F93\u5148\u5C1D\u8BD5 Streamable HTTP\uFF0C\u4EC5\u5728\u7AEF\u70B9\u4E0D\u517C\u5BB9\u65F6\u5C1D\u8BD5 SSE\u3002"));
     append(form, $("p.skill-page-muted", void 0, "\u4EE4\u724C\u3001\u8BF7\u6C42\u5934\u548C\u73AF\u5883\u53D8\u91CF\u7684\u503C\u53EA\u4FDD\u5B58\u5728\u7CFB\u7EDF\u51ED\u636E\u5E93\u4E2D\uFF0C\u5217\u8868\u91CC\u53EA\u663E\u793A\u540D\u79F0\uFF1B\u4FDD\u5B58\u540E\u53EF\u5728\u8BE5\u670D\u52A1\u7684\u300C\u5BC6\u94A5\u2026\u300D\u91CC\u4FEE\u6539\u3002"));
-    append(form, $("p.skill-page-muted", void 0, "\u4E0D\u60F3\u624B\u52A8\u586B\u4E5F\u53EF\u4EE5\u8BA9\u667A\u80FD\u4F53\u7528\u5185\u7F6E\u7684 configure_mcp \u5DE5\u5177\u914D\u7F6E\uFF1A\u7ED9\u5B83\u8FDC\u7A0B URL\u3001\u5BC6\u94A5\u6216\u670D\u52A1\u540D\uFF0C\u5B83\u4F1A\u81EA\u52A8\u5199\u5165\u8FD9\u91CC\uFF08\u7F16\u8F91\u5668\u4E0E Bridge \u7528\u7684\u540C\u4E00\u4EFD\u914D\u7F6E\uFF09\u3002OpenCode Bridge \u81EA\u8EAB\uFF08ngrok / Cloudflare \u96A7\u9053\u90A3\u4E2A\uFF09\u65E0\u9700\u5728\u6B64\u6DFB\u52A0\u3002"));
+    append(form, $("p.skill-page-muted", void 0, "\u4E0D\u60F3\u624B\u52A8\u586B\u4E5F\u53EF\u4EE5\u8BA9\u667A\u80FD\u4F53\u7528\u5185\u7F6E\u7684 configure_mcp \u5DE5\u5177\u914D\u7F6E\uFF1A\u7ED9\u5B83\u8FDC\u7A0B URL\u3001\u5BC6\u94A5\u6216\u670D\u52A1\u540D\uFF0C\u5B83\u4F1A\u81EA\u52A8\u5199\u5165\u8FD9\u91CC\uFF08\u7F16\u8F91\u5668\u4E0E Bridge \u7528\u7684\u540C\u4E00\u4EFD\u914D\u7F6E\uFF09\u3002AllDe Bridge \u81EA\u8EAB\uFF08ngrok / Cloudflare \u96A7\u9053\u90A3\u4E2A\uFF09\u65E0\u9700\u5728\u6B64\u6DFB\u52A0\u3002"));
     this.problem = append(form, $("p.skill-page-mcp-form-problem"));
     this.problem.setAttribute("role", "alert");
     const actions = append(form, $(".skill-page-actions"));
@@ -192,7 +192,7 @@ var OpenCodeMcpAddForm = class extends Disposable {
     this.host.showStatus("\u6B63\u5728\u6DFB\u52A0\u2026");
     const epoch = this.host.epoch();
     try {
-      const preview = await this.commandService.executeCommand("opencode.mcp.preview", built.raw);
+      const preview = await this.commandService.executeCommand("allde.mcp.preview", built.raw);
       if (this.disposed) {
         return;
       }
@@ -208,7 +208,7 @@ var OpenCodeMcpAddForm = class extends Disposable {
         return;
       }
       const result = await this.commandService.executeCommand(
-        "opencode.mcp.import",
+        "allde.mcp.import",
         built.raw,
         preview.token,
         [entry.id],
@@ -226,7 +226,7 @@ var OpenCodeMcpAddForm = class extends Disposable {
       this.reset();
       await this.host.refresh();
       if (kind === "http" && auth === "oauth") {
-        const authorization = await this.commandService.executeCommand("opencode.mcp.oauth.authorize", entry.id);
+        const authorization = await this.commandService.executeCommand("allde.mcp.oauth.authorize", entry.id);
         if (!this.disposed) {
           this.host.showStatus(authorization?.authorized ? "OAuth \u6388\u6743\u5B8C\u6210\uFF0C\u7F16\u8F91\u5668\u4E0E Bridge \u5C06\u4F7F\u7528\u540C\u4E00\u7EC4\u51ED\u636E\u3002" : "\u670D\u52A1\u5DF2\u4FDD\u5B58\uFF0COAuth \u5C1A\u672A\u5B8C\u6210\uFF1B\u53EF\u5728\u670D\u52A1\u5217\u8868\u7EE7\u7EED\u6388\u6743\u3002");
           await this.host.refresh();
@@ -294,9 +294,9 @@ function mountMcpImport(container3, commandService, host, register3) {
       }
     }));
   }
-  const form = register3(new OpenCodeMcpAddForm(formPane, commandService, host));
-  const panel = register3(new OpenCodeMcpImportPanel(jsonPane, commandService, { ...host, reveal: () => select(true) }));
+  const form = register3(new AllDeMcpAddForm(formPane, commandService, host));
+  const panel = register3(new AllDeMcpImportPanel(jsonPane, commandService, { ...host, reveal: () => select(true) }));
   select(false);
   return { form, panel, showJson: () => select(true) };
 }
-export { mountMcpImport, OpenCodeMcpAddForm };
+export { mountMcpImport, AllDeMcpAddForm };

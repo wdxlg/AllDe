@@ -1,20 +1,20 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-oauth-commands.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-oauth-commands.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { ExternalMcpOAuth } from "./module-0068.mjs";
 import { OAuthActionError } from "./module-0069.mjs";
 import { EXTERNAL_MCP_OAUTH_PATH, EXTERNAL_MCP_OAUTH_PORT, parseExternalMcpOAuth } from "./module-0061.mjs";
 import { validateSecretValue } from "./module-0063.mjs";
 
 
-// extensions/opencode/src/external-mcp-oauth-commands.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-oauth-commands.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode3 = __toESM(require("vscode"));
 
 
-// extensions/opencode/src/external-mcp-oauth-commands.ts
+// extensions/allde/src/external-mcp-oauth-commands.ts
 function createExternalMcpOAuth(catalog, changed) {
   const oauth = new ExternalMcpOAuth(catalog, {
     trusted: () => vscode3.workspace.isTrusted,
@@ -38,7 +38,7 @@ function createExternalMcpOAuth(catalog, changed) {
     if (typeof id !== "string") throw new Error("MCP \u670D\u52A1 ID \u65E0\u6548\u3002");
     return id;
   };
-  command("opencode.mcp.oauth.authorize", async (input) => {
+  command("allde.mcp.oauth.authorize", async (input) => {
     const id = idOf(input);
     return vscode3.window.withProgress({ location: vscode3.ProgressLocation.Notification, title: "MCP OAuth\uFF1A\u8BF7\u5728\u672C\u673A\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743", cancellable: true }, async (_progress, cancellation) => {
       const controller = new AbortController();
@@ -54,18 +54,18 @@ function createExternalMcpOAuth(catalog, changed) {
       }
     });
   });
-  command("opencode.mcp.oauth.cancel", (id) => {
+  command("allde.mcp.oauth.cancel", (id) => {
     oauth.cancel(idOf(id));
     return { cancelled: true };
   });
-  command("opencode.mcp.oauth.logout", async (input) => {
+  command("allde.mcp.oauth.logout", async (input) => {
     const id = idOf(input);
     const answer = await vscode3.window.showWarningMessage("\u9000\u51FA\u6B64 MCP \u7684\u672C\u673A OAuth \u6388\u6743\uFF1F", { modal: true, detail: "\u7F16\u8F91\u5668\u4E0E Bridge \u90FD\u5C06\u505C\u6B62\u4F7F\u7528\u672C\u673A\u4FDD\u5B58\u7684\u4EE4\u724C\uFF1B\u4E0D\u4F1A\u81EA\u52A8\u64A4\u9500\u8BA4\u8BC1\u670D\u52A1\u7AEF\u7684\u6388\u6743\u3002\u5982\u9700\u5F7B\u5E95\u64A4\u9500\uFF0C\u8BF7\u540C\u65F6\u524D\u5F80\u8BE5\u670D\u52A1\u7684\u8D26\u53F7\u8BBE\u7F6E\u3002" }, "\u9000\u51FA\u672C\u673A\u6388\u6743");
     if (answer !== "\u9000\u51FA\u672C\u673A\u6388\u6743") return { cancelled: true };
     await oauth.logout(id);
     return { signedOut: true };
   });
-  command("opencode.mcp.oauth.configure", async (input) => {
+  command("allde.mcp.oauth.configure", async (input) => {
     if (!vscode3.workspace.isTrusted) throw new Error("\u8BF7\u5148\u4FE1\u4EFB\u5DE5\u4F5C\u533A\u3002");
     const id = idOf(input), server = catalog.snapshot().servers.find((item) => item.id === id);
     if (!server || server.transport !== "http") throw new Error("\u8BF7\u9009\u62E9 HTTP/SSE MCP \u670D\u52A1\u3002");
@@ -85,7 +85,7 @@ function createExternalMcpOAuth(catalog, changed) {
     await oauth.configure(id, parsed.options, clientSecret);
     return { configured: true, needsAuthorization: true };
   });
-  command("_opencode.mcp.oauthToken", (handle, resource, staleStamp) => oauth.editorToken(handle, resource, staleStamp));
+  command("_allde.mcp.oauthToken", (handle, resource, staleStamp) => oauth.editorToken(handle, resource, staleStamp));
   return { oauth, disposables };
 }
 export { createExternalMcpOAuth, vscode3 };

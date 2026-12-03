@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/zod/v4/classic/schemas.js
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { $ZodEncodeError, $constructor } from "./module-0039.mjs";
 import { $ZodAny, $ZodArray, $ZodBase64, $ZodBase64URL, $ZodBigInt, $ZodBoolean, $ZodCIDRv4, $ZodCIDRv6, $ZodCUID, $ZodCUID2, $ZodCatch, $ZodCustom, $ZodDate, $ZodDefault, $ZodDiscriminatedUnion, $ZodE164, $ZodEmail, $ZodEmoji, $ZodEnum, $ZodExactOptional, $ZodGUID, $ZodIPv4, $ZodIPv6, $ZodIntersection, $ZodJWT, $ZodKSUID, $ZodLazy, $ZodLiteral, $ZodNanoID, $ZodNever, $ZodNonOptional, $ZodNull, $ZodNullable, $ZodNumber, $ZodNumberFormat, $ZodObjectJIT, $ZodOptional, $ZodPipe, $ZodPrefault, $ZodPreprocess, $ZodReadonly, $ZodRecord, $ZodString, $ZodStringFormat, $ZodTransform, $ZodType, $ZodULID, $ZodURL, $ZodUUID, $ZodUnion, $ZodUnknown, $ZodXID } from "./module-0043.mjs";
 import { createStandardJSONSchemaMethod, createToJSONSchemaMethod } from "./module-0051.mjs";
@@ -14,7 +14,7 @@ import { date2, datetime2, duration2, time2 } from "./module-0055.mjs";
 
 
 // node_modules/zod/v4/classic/schemas.js
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/zod/v4/classic/schemas.js

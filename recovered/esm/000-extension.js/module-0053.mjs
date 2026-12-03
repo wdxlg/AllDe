@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/custom-tools.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { loadGlobalSkills } from "./module-0027.mjs";
 import { CUSTOM_TOOLS_DIR_NAME } from "./module-0029.mjs";
 import { readManifest } from "./module-0054.mjs";
@@ -10,7 +10,7 @@ import { loadSkillTools } from "./module-0028.mjs";
 
 
 // src/custom-tools.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_fs16 = require("node:fs");
 

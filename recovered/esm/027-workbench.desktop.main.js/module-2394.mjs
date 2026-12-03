@@ -72,7 +72,7 @@ import { Progress } from "./module-0446.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ICodeEditorService } from "./module-0078.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
-import { isOpenCodeFullAutoMode } from "./module-0964.mjs";
+import { isAllDeFullAutoMode } from "./module-0964.mjs";
 import { IEditorService } from "./module-0934.mjs";
 import { IDialogService } from "./module-0267.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
@@ -1242,8 +1242,8 @@ var ChatWidget = class extends Disposable {
     }
     const handoffs = responseMode?.handOffs?.get();
     if (responseMode && handoffs && handoffs.length > 0) {
-      // OpenCode: 全自动模式下交接自动发送（原 Autopilot 逻辑）
-      if (isOpenCodeFullAutoMode(this.configurationService, this.viewModel?.sessionResource)) {
+      // AllDe: 全自动模式下交接自动发送（原 Autopilot 逻辑）
+      if (isAllDeFullAutoMode(this.configurationService, this.viewModel?.sessionResource)) {
         const autoSendHandoff = handoffs.find((h3) => h3.send);
         if (autoSendHandoff) {
           this.handleNextPromptSelection(autoSendHandoff);
@@ -2106,8 +2106,8 @@ var ChatWidget = class extends Disposable {
           this.inputPart?.clearTodoListWidget(this.viewModel?.sessionResource, true);
         }
         this.renderChatSuggestNextWidget();
-        // OpenCode: only count as read when the window is in front; otherwise stay green until the
-        // user brings the window forward on this conversation (opencode-chat-taskbar-badge.mjs).
+        // AllDe: only count as read when the window is in front; otherwise stay green until the
+        // user brings the window forward on this conversation (allde-chat-taskbar-badge.mjs).
         if (this.visible && this.viewModel?.sessionResource && getWindow(this.domNode).document.visibilityState !== "hidden") {
           if (getWindow(this.domNode).document.hasFocus()) {
             this.agentSessionsService.getSession(this.viewModel.sessionResource)?.setRead(true);
@@ -2239,21 +2239,21 @@ var ChatWidget = class extends Disposable {
     if (this.viewModel) {
       markChat(this.viewModel.sessionResource, ChatPerfMark.RequestStart);
     }
-    const branchQuery = this._computeOpenCodeBranchQuery(query, options3);
-    if (branchQuery === void 0 && query === void 0 && !options3?.openCodeBranchIntent && !this.getInput().trim() && this.input.isBranchEligible()) {
+    const branchQuery = this._computeAllDeBranchQuery(query, options3);
+    if (branchQuery === void 0 && query === void 0 && !options3?.allDeBranchIntent && !this.getInput().trim() && this.input.isBranchEligible()) {
       return void 0;
     }
-    const effectiveOptions = branchQuery !== void 0 ? { ...options3, openCodeBranchIntent: { kind: "branch", groupId: void 0 } } : options3;
+    const effectiveOptions = branchQuery !== void 0 ? { ...options3, allDeBranchIntent: { kind: "branch", groupId: void 0 } } : options3;
     return this._acceptInput(query !== void 0 ? { query } : branchQuery !== void 0 ? { query: branchQuery } : void 0, effectiveOptions);
   }
   /**
-   * OpenCode multi-model: an empty input send re-answers the
+   * AllDe multi-model: an empty input send re-answers the
    * previous question as a new branch variant of the same turn. Returns the
    * anchor question text so the variant row is visible and the round's
    * question stays discoverable in history.
    */
-  _computeOpenCodeBranchQuery(query, options3) {
-    if (options3?.openCodeBranchIntent || query !== void 0 || this.getInput().trim()) {
+  _computeAllDeBranchQuery(query, options3) {
+    if (options3?.allDeBranchIntent || query !== void 0 || this.getInput().trim()) {
       return void 0;
     }
     if (!this.input.isBranchEligible()) {
@@ -2500,8 +2500,8 @@ var ChatWidget = class extends Disposable {
     const autoAttachEnabled = contribution ? contribution.autoAttachReferences === true : true;
     const modeKind = resolveEditedRequestSelection(editedModeKind, this.input.currentModeKind);
     const modeInfo = resolveEditedRequestSelection(editedModeInfo, this.input.currentModeInfo);
-    const openCodeModelOverride = typeof options3?.openCodeModelOverride === "string" && options3.openCodeModelOverride ? options3.openCodeModelOverride : void 0;
-    const selectedModelRequestOptions = openCodeModelOverride ? { userSelectedModelId: openCodeModelOverride, userSelectedModelConfiguration: this.input.getModelConfiguration(openCodeModelOverride) } : resolveEditedRequestSelection(editedModelRequestOptions, this.getSelectedModelRequestOptions());
+    const allDeModelOverride = typeof options3?.allDeModelOverride === "string" && options3.allDeModelOverride ? options3.allDeModelOverride : void 0;
+    const selectedModelRequestOptions = allDeModelOverride ? { userSelectedModelId: allDeModelOverride, userSelectedModelConfiguration: this.input.getModelConfiguration(allDeModelOverride) } : resolveEditedRequestSelection(editedModelRequestOptions, this.getSelectedModelRequestOptions());
     const transcriptContext = this.transcriptContextValue;
     if (transcriptContext) {
       requestInputs.attachedContext.insertFirst(transcriptContext);
@@ -2513,7 +2513,7 @@ var ChatWidget = class extends Disposable {
         ...selectedModelRequestOptions,
         location: this.location,
         locationData: this._location.resolveData?.(),
-        openCodeBranchIntent: options3?.openCodeBranchIntent,
+        allDeBranchIntent: options3?.allDeBranchIntent,
         isSystemInitiated: options3?.isSystemInitiated,
         systemInitiatedLabel: options3?.systemInitiatedLabel,
         parserContext: { selectedAgent: this._lastSelectedAgent, mode: modeKind, attachmentCapabilities: this._lastSelectedAgent?.capabilities ?? this.attachmentCapabilities },

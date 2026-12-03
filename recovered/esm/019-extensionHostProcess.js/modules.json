@@ -5853,7 +5853,7 @@
         "ChatAgentLocation",
         "chatAlwaysUnsupportedFileSchemes",
         "chatInputSchemes",
-        "OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED",
+        "ALLDE_NATIVE_AGENTS_WINDOW_ENABLED",
         "OPEN_AGENTS_WINDOW_PRECONDITION",
         "CONTEXT_MODELS_EDITOR",
         "CONTEXT_MODELS_SEARCH_FOCUS"
@@ -15877,14 +15877,14 @@
       "sha256": "9f5ad67f93e89d0380c79816ed7cc091c4aa3731c791c1f5bbec0cbb0ea9e59b"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/mcp/common/openCodeMcpLaunchOptions.ts",
+      "modulePath": "src/vs/workbench/contrib/mcp/common/allDeMcpLaunchOptions.ts",
       "file": "module-0324.mjs",
       "exportedBindings": [
-        "openCodeMcpLaunchOptions",
-        "OPENCODE_MANAGED_HTTP_HEADER",
-        "OPENCODE_MCP_OAUTH_HEADER",
-        "OPENCODE_MCP_TIMEOUT_HEADER",
-        "OPENCODE_MCP_TIMEOUT_ENV"
+        "allDeMcpLaunchOptions",
+        "ALLDE_MANAGED_HTTP_HEADER",
+        "ALLDE_MCP_OAUTH_HEADER",
+        "ALLDE_MCP_TIMEOUT_HEADER",
+        "ALLDE_MCP_TIMEOUT_ENV"
       ],
       "imports": [],
       "sha256": "75b8860226b01a057d0582540b5b2e88a3730b83551f8ebc8a37535f8825f024"
@@ -16078,10 +16078,10 @@
         {
           "module": "module-0324",
           "bindings": [
-            "openCodeMcpLaunchOptions",
-            "OPENCODE_MANAGED_HTTP_HEADER",
-            "OPENCODE_MCP_TIMEOUT_HEADER",
-            "OPENCODE_MCP_OAUTH_HEADER"
+            "allDeMcpLaunchOptions",
+            "ALLDE_MANAGED_HTTP_HEADER",
+            "ALLDE_MCP_TIMEOUT_HEADER",
+            "ALLDE_MCP_OAUTH_HEADER"
           ]
         },
         {
@@ -27475,8 +27475,8 @@
         {
           "module": "module-0324",
           "bindings": [
-            "openCodeMcpLaunchOptions",
-            "OPENCODE_MCP_TIMEOUT_ENV"
+            "allDeMcpLaunchOptions",
+            "ALLDE_MCP_TIMEOUT_ENV"
           ]
         },
         {
@@ -27488,7 +27488,7 @@
         {
           "module": "module-0519",
           "bindings": [
-            "openCodeManagedMcpBaseEnvironment"
+            "allDeManagedMcpBaseEnvironment"
           ]
         },
         {
@@ -27599,10 +27599,10 @@
       "sha256": "a75178c7ed103c7afa3548e8dbb02fa3d2ebc8098b41e312157fc473ca07e719"
     },
     {
-      "modulePath": "src/vs/workbench/api/node/openCodeManagedMcpEnvironment.ts",
+      "modulePath": "src/vs/workbench/api/node/allDeManagedMcpEnvironment.ts",
       "file": "module-0519.mjs",
       "exportedBindings": [
-        "openCodeManagedMcpBaseEnvironment",
+        "allDeManagedMcpBaseEnvironment",
         "WINDOWS_BOOTSTRAP",
         "POSIX_BOOTSTRAP"
       ],

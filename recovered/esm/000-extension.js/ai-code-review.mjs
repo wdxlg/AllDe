@@ -1,6 +1,6 @@
 // ai-code-review-step01: AI 审查代码改动（像 Cursor 的 Bugbot / PR 审查，在本地跑）。
-// 命令「OpenCode：AI 审查改动」：选范围（未提交改动 / 当前分支相对某分支 / 最近一次提交），
-// 把 git diff 交给 OpenCode 已配置的模型（vscode.lm），结果作为「AI 审查」诊断标在对应行上（问题面板可见），
+// 命令「AllDe：AI 审查改动」：选范围（未提交改动 / 当前分支相对某分支 / 最近一次提交），
+// 把 git diff 交给 AllDe 已配置的模型（vscode.lm），结果作为「AI 审查」诊断标在对应行上（问题面板可见），
 // 并打开一份 Markdown 报告。只读，不改代码。
 import { __toESM } from "./module-0000.mjs";
 var vscodeR = __toESM(require("vscode"));
@@ -52,8 +52,8 @@ class AiCodeReview {
   constructor(options = {}) {
     this.log = options.log || (() => {});
     this.diagnostics = vscodeR.languages.createDiagnosticCollection("AI 审查");
-    vscodeR.commands.registerCommand("opencode.aiCodeReview.run", () => this.run());
-    vscodeR.commands.registerCommand("opencode.aiCodeReview.clear", () => this.diagnostics.clear());
+    vscodeR.commands.registerCommand("allde.aiCodeReview.run", () => this.run());
+    vscodeR.commands.registerCommand("allde.aiCodeReview.clear", () => this.diagnostics.clear());
   }
   root() {
     const editor = vscodeR.window.activeTextEditor;
@@ -62,8 +62,8 @@ class AiCodeReview {
   }
   async model() {
     let pref;
-    try { pref = JSON.parse(require("node:fs").readFileSync(pathR.join(require("node:os").homedir(), ".opencode", "inline-ai.json"), "utf8")).editModel; } catch {}
-    const groups = await Promise.allSettled(["opencode", "opencode-codex"].map((vendor) => vscodeR.lm.selectChatModels({ vendor })));
+    try { pref = JSON.parse(require("node:fs").readFileSync(pathR.join(require("node:os").homedir(), ".allde", "inline-ai.json"), "utf8")).editModel; } catch {}
+    const groups = await Promise.allSettled(["allde", "allde-codex"].map((vendor) => vscodeR.lm.selectChatModels({ vendor })));
     const all = groups.flatMap((g) => (g.status === "fulfilled" ? g.value : []));
     return all.find((m) => pref && (m.id === pref || m.name === pref)) || all[0];
   }
@@ -92,7 +92,7 @@ class AiCodeReview {
     try { diff = await git(root, args); } catch (error) { void vscodeR.window.showErrorMessage(`读取改动失败：${error.message}`); return; }
     if (!diff.trim()) { void vscodeR.window.showInformationMessage("没有需要审查的改动。"); return; }
     const model = await this.model();
-    if (!model) { void vscodeR.window.showWarningMessage("还没有可用的模型：先在 OpenCode 里配置模型。"); return; }
+    if (!model) { void vscodeR.window.showWarningMessage("还没有可用的模型：先在 AllDe 里配置模型。"); return; }
     const truncated = diff.length > MAX_DIFF;
     const prompt = [
       "You are a senior code reviewer. Review the git diff below and report only real problems in the CHANGED lines: bugs, crashes, wrong logic, security issues, data loss, race conditions, broken error handling, obvious performance traps. Skip style nits and praise.",
@@ -105,7 +105,7 @@ class AiCodeReview {
     let reply = "";
     const ok = await vscodeR.window.withProgress({ location: vscodeR.ProgressLocation.Notification, title: `AI 正在审查 ${scope.label}（${model.name || model.id}）…`, cancellable: true }, async (_p, token) => {
       try {
-        const res = await model.sendRequest([vscodeR.LanguageModelChatMessage.User(prompt)], { justification: "OpenCode AI 代码审查" }, token);
+        const res = await model.sendRequest([vscodeR.LanguageModelChatMessage.User(prompt)], { justification: "AllDe AI 代码审查" }, token);
         for await (const part of res.text) reply += part;
         return !token.isCancellationRequested;
       } catch (error) {
@@ -131,7 +131,7 @@ class AiCodeReview {
       `# AI 审查：${scope.label}`, "",
       `分支 ${branch} · 模型 ${model.name || model.id} · ${findings.length} 个问题${truncated ? " · 改动过长，只审查了前一部分" : ""}`, "",
       ...(findings.length ? findings.map((f, i) => `${i + 1}. **${label[f.severity]}** \`${f.file}:${f.line}\`${changed.get(f.file)?.has(f.line) ? "" : "（不在改动行上）"}\n   ${f.message}${f.suggestion ? `\n   建议：${f.suggestion}` : ""}`) : ["没有发现明显问题。"]),
-      "", "问题也标在了对应代码行上（「问题」面板里来源为「AI 审查」）；命令「OpenCode：清除 AI 审查标记」可清掉。"
+      "", "问题也标在了对应代码行上（「问题」面板里来源为「AI 审查」）；命令「AllDe：清除 AI 审查标记」可清掉。"
     ].join("\n");
     const doc = await vscodeR.workspace.openTextDocument({ language: "markdown", content: md });
     await vscodeR.commands.executeCommand("markdown.showPreview", doc.uri).then(void 0, () => vscodeR.window.showTextDocument(doc));

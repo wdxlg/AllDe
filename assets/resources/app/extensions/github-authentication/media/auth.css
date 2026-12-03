@@ -94,7 +94,7 @@ a:hover, a:focus {
 	}
 }
 
-/* OpenCode auth-page-icon-step01: 登录页用当前 OpenCode（mcp）图标，去掉蓝色光晕，改成淡灰阴影。 */
+/* AllDe auth-page-icon-step01: 登录页用当前 AllDe（mcp）图标，去掉蓝色光晕，改成淡灰阴影。 */
 .vscode-icon {
 	width: 128px;
 	height: 128px;

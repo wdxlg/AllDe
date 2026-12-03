@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/@modelcontextprotocol/client/dist/index.mjs
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { DEFAULT_REQUEST_TIMEOUT_MSEC, HEADER_MISMATCH_ERROR_CODE, MODERN_WIRE_REVISION, OAuthError, OAuthErrorCode, Protocol, ProtocolError, ProtocolErrorCode, SUPPORTED_MODERN_PROTOCOL_VERSIONS, SdkError, SdkErrorCode, SdkHttpError, UnsupportedProtocolVersionError, brandedHasInstance, buildMcpParamHeaders, checkResourceAllowed, codecForVersion, createFetchWithInit, encodeMcpParamValue, isInitializeRequest, isInitializedNotification, isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse, isModernProtocolVersion, isSpecType, legacyProtocolVersions, mediaTypeEssence, mergeCapabilities, modernProtocolVersions, normalizeHeaders, parseSchema, resolveInputRequiredDriverConfig, resourceUrlFromServerUrl, runInputRequiredFlow, scanXMcpHeaderDeclarations, stampErrorBrands } from "./module-0071.mjs";
 import { DiscoverResultSchema, JSONRPCMessageSchema, LATEST_PROTOCOL_VERSION, ListChangedOptionsBaseSchema, OAuthClientInformationFullSchema, OAuthErrorResponseSchema, OAuthMetadataSchema, OAuthProtectedResourceMetadataSchema, OAuthTokensSchema, OpenIdProviderDiscoveryMetadataSchema, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY } from "./module-0075.mjs";
 import { CORS_IS_POSSIBLE } from "./module-0099.mjs";
@@ -12,7 +12,7 @@ import { EventSourceParserStream } from "./module-0104.mjs";
 
 
 // node_modules/@modelcontextprotocol/client/dist/index.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/@modelcontextprotocol/client/dist/index.mjs

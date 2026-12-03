@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Export a self-contained, cross-platform OpenCode Cloud Server bundle ready to upload
+// Export a self-contained, cross-platform AllDe Cloud Server bundle ready to upload
 // to any Linux (Docker / systemd) or Windows cloud server.
 //
 // Usage: node scripts/export-cloud-server.cjs [--out <folder>]
@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const root = process.env.OPENCODE_RECOVERY_ROOT || path.resolve(__dirname, '..');
+const root = process.env.ALLDE_RECOVERY_ROOT || path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const opt = (flag) => {
 	const i = args.indexOf(flag);
@@ -16,7 +16,7 @@ const opt = (flag) => {
 };
 
 const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
-const outDir = path.resolve(opt('--out') || path.join(path.dirname(root), `OpenCode-Cloud-Server-${stamp}`));
+const outDir = path.resolve(opt('--out') || path.join(path.dirname(root), `AllDe-Cloud-Server-${stamp}`));
 
 const cloudSrc = path.join(root, 'recovered', 'cloud-server');
 if (!fs.existsSync(path.join(cloudSrc, 'server.cjs'))) {
@@ -24,17 +24,17 @@ if (!fs.existsSync(path.join(cloudSrc, 'server.cjs'))) {
 	process.exit(1);
 }
 
-// Find latest compiled opencode extension (prefer staged verified package, then <repo>/opencode, then generated/source-build)
+// Find latest compiled allde extension (prefer staged verified package, then <repo>/allde, then generated/source-build)
 function findCompiledExtension() {
 	try {
 		const receipt = JSON.parse(fs.readFileSync(path.join(root, 'reports', 'runtime-update.json'), 'utf8'));
 		if (receipt && receipt.stagedAt) {
-			const p = path.join(receipt.stagedAt, 'resources', 'app', 'extensions', 'opencode');
+			const p = path.join(receipt.stagedAt, 'resources', 'app', 'extensions', 'allde');
 			if (fs.existsSync(path.join(p, 'dist', 'extension.js'))) return p;
 		}
 	} catch { }
-	for (const base of [path.join(root, 'opencode'), path.join(root, 'generated', 'source-build')]) {
-		const p = path.join(base, 'resources', 'app', 'extensions', 'opencode');
+	for (const base of [path.join(root, 'allde'), path.join(root, 'generated', 'source-build')]) {
+		const p = path.join(base, 'resources', 'app', 'extensions', 'allde');
 		if (fs.existsSync(path.join(p, 'dist', 'extension.js'))) return p;
 	}
 	return '';
@@ -42,7 +42,7 @@ function findCompiledExtension() {
 
 const extSrc = findCompiledExtension();
 if (!extSrc) {
-	console.error('[export-cloud] compiled opencode extension not found; run 打包.cmd (node scripts/update.cjs) first.');
+	console.error('[export-cloud] compiled allde extension not found; run 打包.cmd (node scripts/update.cjs) first.');
 	process.exit(1);
 }
 
@@ -61,7 +61,7 @@ const filter = (s) => {
 };
 
 fs.cpSync(cloudSrc, outDir, { recursive: true, filter });
-fs.cpSync(extSrc, path.join(outDir, 'extensions', 'opencode'), {
+fs.cpSync(extSrc, path.join(outDir, 'extensions', 'allde'), {
 	recursive: true,
 	filter: (s) => {
 		const rel = path.relative(extSrc, s).replace(/\\/g, '/');
@@ -82,5 +82,5 @@ const summary = {
 	files
 };
 fs.writeFileSync(path.join(outDir, 'CLOUD-BUNDLE.json'), JSON.stringify(summary, null, 2) + '\n');
-console.log('[export-cloud] exported standalone OpenCode Cloud Server bundle:');
+console.log('[export-cloud] exported standalone AllDe Cloud Server bundle:');
 console.log(JSON.stringify(summary, null, 2));

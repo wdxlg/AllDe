@@ -41,7 +41,7 @@ var oldConfigurationKey = "workbench.welcome.enabled";
 
 var telemetryOptOutStorageKey = "workbench.telemetryOptOutShown";
 
-var BRIDGE_STARTUP_PIN_PAGE_SETTING2 = "opencode.bridge.startupPinPage";
+var BRIDGE_STARTUP_PIN_PAGE_SETTING2 = "allde.bridge.startupPinPage";
 
 var StartupPageEditorResolverContribution = class extends Disposable {
   constructor(instantiationService, editorResolverService) {

@@ -13,9 +13,9 @@
       "file": "capture.js",
       "upstream": "src/capture.js",
       "upstreamSha256": "0a66945dbf57bed2e7bbc902066041c8b25881825c50105bef871e837ecce43d",
-      "sha256": "cc3d55fee0d6f3853dd145716cb7413be03a0ca5013522f76d4f4a2c1248e012",
+      "sha256": "184fc75a39e6522727de85c6736d30f950f714757640d0c16d51a7f429c55c13",
       "modified": true,
-      "changes": "CAPTURE_HINTS['dependency-missing'] 文案：DSH_FFMPEG_PATH 改为 OPENCODE_SEE_NOW_FFMPEG；文件头加修改声明（Apache-2.0 §4(b)）"
+      "changes": "CAPTURE_HINTS['dependency-missing'] 文案：DSH_FFMPEG_PATH 改为 ALLDE_SEE_NOW_FFMPEG；文件头加修改声明（Apache-2.0 §4(b)）"
     },
     {
       "file": "pipeline.js",
@@ -84,17 +84,17 @@
       "file": "binaries.js",
       "upstream": "src/binaries.js",
       "upstreamSha256": "e2e3842d5bfb476baf8e4bf1b09a43721f3668d0e55b82a4677332794903259e",
-      "sha256": "66f48104af6a247cc84782ddcdf9c80e658f6ce79868c401874262eaf774ba6c",
+      "sha256": "e8819b3dd1866e68cfec11d32bef3bb907edb0fb43ee68bb503ed1d42002ca24",
       "modified": true,
-      "changes": "重写 resolveFfmpeg：去掉 DSH_FFMPEG_PATH/DSH_FFMPEG_DIR/$DSH_HOME 路径，改读 OPENCODE_SEE_NOW_FFMPEG、FFMPEG_PATH、OPENCODE_SEE_NOW_FFMPEG_DIR，否则走 PATH；文件头加修改声明"
+      "changes": "重写 resolveFfmpeg：去掉 DSH_FFMPEG_PATH/DSH_FFMPEG_DIR/$DSH_HOME 路径，改读 ALLDE_SEE_NOW_FFMPEG、FFMPEG_PATH、ALLDE_SEE_NOW_FFMPEG_DIR，否则走 PATH；文件头加修改声明"
     },
     {
       "file": "asr.js",
       "upstream": "src/listen.js（节选）",
       "upstreamSha256": "92c916dc39b7be24cad0871ad67d6fd5dfd5c7bc202796736632a3b97a36e24a",
-      "sha256": "0f3881933499e199698df10e08662afbbb98111c64062f56663282c242ab9b6f",
+      "sha256": "1e316940b8434a2ad4eed33853a3d0b2d921f5099edadb819efab8bb29ff2f3b",
       "modified": true,
-      "changes": "只取 canonicalizeWav、send、buildMultipart、httpTranscriber、postOpenAiAudio、postChatAudio、chatAudioText 原文；asrConfig 改为只读 OPENCODE_SEE_NOW_ASR_* 环境变量；去掉 hostTranscriber（DSH speechToText）、listen.py 麦克风/回环监听、服务自启 ensureService、~/.dsh 配置与 tuning.js 依赖；文件头加修改声明"
+      "changes": "只取 canonicalizeWav、send、buildMultipart、httpTranscriber、postOpenAiAudio、postChatAudio、chatAudioText 原文；asrConfig 改为只读 ALLDE_SEE_NOW_ASR_* 环境变量；去掉 hostTranscriber（DSH speechToText）、listen.py 麦克风/回环监听、服务自启 ensureService、~/.dsh 配置与 tuning.js 依赖；文件头加修改声明"
     },
     {
       "file": "LICENSE",
@@ -111,15 +111,15 @@
       "modified": false
     }
   ],
-  "opencodeAdditions": [
+  "alldeAdditions": [
     {
-      "file": "opencode-see-now.mjs",
-      "sha256": "0e8d681f40fa2d47d775ab12d403133063ad575f07398b899909ff093ad8bb2f",
-      "note": "OpenCode 自写胶水：see_now 工具动作 watch/peek/start/stop/status/region/help，复用上游 capture/pipeline/png/layout；非上游代码"
+      "file": "allde-see-now.mjs",
+      "sha256": "a28fe7070844517193aab979c4faf6ad7fef4719ff782303353d1158e2d5625f",
+      "note": "AllDe 自写胶水：see_now 工具动作 watch/peek/start/stop/status/region/help，复用上游 capture/pipeline/png/layout；非上游代码"
     },
     {
       "file": "README.md",
-      "note": "OpenCode 接入说明"
+      "note": "AllDe 接入说明"
     }
   ],
   "excluded": {

@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "社区技能；需要实际站点或用户提供材料；分析平台账号、爬取及外部服务未配置，不伪造指标。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

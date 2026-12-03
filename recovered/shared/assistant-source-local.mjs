@@ -10,13 +10,13 @@ import { execFile } from 'node:child_process';
 import { ensureNativeHelper } from './native-helper.mjs';
 
 const hash = value => crypto.createHash('sha256').update(String(value)).digest('hex');
-const discoveryRoot = () => path.join(process.env.OPENCODE_SHARED_LOCALAPPDATA || process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'OpenCodeAssistantSources', 'v1');
+const discoveryRoot = () => path.join(process.env.ALLDE_SHARED_LOCALAPPDATA || process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AllDeAssistantSources', 'v1');
 const clean = (value, max) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) throw Error('Invalid native source metadata');
   return value.trim();
 };
 async function protectForCurrentUser(secret) {
-  // OpenCode: native helper (same DPAPI call) instead of hidden PowerShell; PowerShell only as the fallback.
+  // AllDe: native helper (same DPAPI call) instead of hidden PowerShell; PowerShell only as the fallback.
   const helper = await ensureNativeHelper();
   if (helper) {
     const viaHelper = await new Promise((resolve) => {
@@ -105,9 +105,9 @@ export function createLocalAssistantSourceLink(context, { bridge, workspaceHub, 
       if (!after || after.address !== current.address || after.windowId !== current.windowId || !binding) { reply(response, 409, { error: 'NATIVE_SOURCE_NOT_READY' }); return; }
       if(request.url==='/v1/reconnect-status') {
        const freshHistory=bridge.assistantConnectionHistory({workspaceId:String(current.workspace.id),instanceId,conversationId});
-       reply(response,200,{protocol:2,workspaceId:String(current.workspace.id),workspaceName:String(current.workspace.name||'OpenCode'),windowId:current.windowId,instanceId,conversationId,generation:current.generation,previousGeneration:previous.generation,confirmedAt:previous.confirmedAt,evidence:'authenticated-mcp-transport-v1',hasHistory:true,remind:!freshHistory.some(item=>item.generation===current.generation),address:binding.address,baseAddress:current.address});return;
+       reply(response,200,{protocol:2,workspaceId:String(current.workspace.id),workspaceName:String(current.workspace.name||'AllDe'),windowId:current.windowId,instanceId,conversationId,generation:current.generation,previousGeneration:previous.generation,confirmedAt:previous.confirmedAt,evidence:'authenticated-mcp-transport-v1',hasHistory:true,remind:!freshHistory.some(item=>item.generation===current.generation),address:binding.address,baseAddress:current.address});return;
       }
-      reply(response, 200, { protocol: 1, kind: 'arena-model-assistant', workspaceId: String(current.workspace.id), workspaceName: String(current.workspace.name || 'OpenCode'), windowId: current.windowId, instanceId, conversationId, instanceName, conversationName, bindingId: binding.bindingId, baseAddress: current.address, address: binding.address, aiIdentityVerified: false });
+      reply(response, 200, { protocol: 1, kind: 'arena-model-assistant', workspaceId: String(current.workspace.id), workspaceName: String(current.workspace.name || 'AllDe'), windowId: current.windowId, instanceId, conversationId, instanceName, conversationName, bindingId: binding.bindingId, baseAddress: current.address, address: binding.address, aiIdentityVerified: false });
     } catch { reply(response, 503, { error: 'NATIVE_SOURCE_UNAVAILABLE' }); }
   }
   async function tick() {
@@ -133,7 +133,7 @@ export function createLocalAssistantSourceLink(context, { bridge, workspaceHub, 
       }
       const fresh = state();
       if (!fresh || fresh.windowId !== live.windowId) { await close(); return; }
-      const value = { schema: 1, pid: process.pid, windowId: fresh.windowId, workspaceId: String(fresh.workspace.id), workspaceName: String(fresh.workspace.name || 'OpenCode'), origin: live.origin, protectedKey: live.protectedKey, generation: fresh.generation, updated: Date.now(), expires: Date.now() + 30000 };
+      const value = { schema: 1, pid: process.pid, windowId: fresh.windowId, workspaceId: String(fresh.workspace.id), workspaceName: String(fresh.workspace.name || 'AllDe'), origin: live.origin, protectedKey: live.protectedKey, generation: fresh.generation, updated: Date.now(), expires: Date.now() + 30000 };
       const temporary = live.file + '.' + crypto.randomUUID() + '.tmp';
       try {
         if (fs.existsSync(live.file) && fs.lstatSync(live.file).isSymbolicLink()) throw Error('Native source descriptor cannot be a link');
@@ -153,7 +153,7 @@ export function createLocalAssistantSourceLink(context, { bridge, workspaceHub, 
 // Separate, read-only workspace address handoff. It does not register a model
 // source, enable collaboration, start a bridge, or grant business-tool access.
 function createLocalWorkspaceMcpLink({ bridge, workspaceHub, trusted, log }) {
-  const folder = path.join(process.env.OPENCODE_SHARED_LOCALAPPDATA || process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'OpenCodeWorkspaceMcp', 'v1');
+  const folder = path.join(process.env.ALLDE_SHARED_LOCALAPPDATA || process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AllDeWorkspaceMcp', 'v1');
   let disposed = false, busy = false, live = null, warned = false;
   const state = () => {
     const status = bridge?.getStatus?.(), workspace = workspaceHub?.store?.workspace, windowId = workspaceHub?.store?.windowId;

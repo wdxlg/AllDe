@@ -1432,12 +1432,12 @@ var ExtensionsWorkbenchService = class extends Disposable {
     await this.editorService.openEditor(this.instantiationService.createInstance(ExtensionsInput, extension), options3, options3?.sideByside ? SIDE_GROUP : useModal ? MODAL_GROUP : ACTIVE_GROUP);
   }
   async openSearch(searchValue, preserveFocus) {
-    // OpenCode market-ext-step01: 扩展视图已从侧边栏去掉，搜索/筛选（@installed、@updates、@recommended…）改到「市场」窗口
+    // AllDe market-ext-step01: 扩展视图已从侧边栏去掉，搜索/筛选（@installed、@updates、@recommended…）改到「市场」窗口
     try {
-      await this.instantiationService.invokeFunction((accessor) => accessor.get(OcMarketCommandService)).executeCommand("opencode.openMarket", "ext", { q: String(searchValue ?? "") });
+      await this.instantiationService.invokeFunction((accessor) => accessor.get(OcMarketCommandService)).executeCommand("allde.openMarket", "ext", { q: String(searchValue ?? "") });
       return;
     } catch (e) {
-      this.logService.trace("ExtensionsWorkbenchService#openSearch: opencode.openMarket failed", e);
+      this.logService.trace("ExtensionsWorkbenchService#openSearch: allde.openMarket failed", e);
     }
     const viewPaneContainer = (await this.viewsService.openViewContainer(VIEWLET_ID2, true))?.getViewPaneContainer();
     if (!viewPaneContainer) {

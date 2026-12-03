@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "默认只静态分析；复现、测试、性能测量需明确授权。find-polluter.sh会逐项运行npm test，并非只读查看脚本。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

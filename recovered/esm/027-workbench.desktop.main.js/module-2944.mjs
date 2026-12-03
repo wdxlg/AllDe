@@ -658,7 +658,7 @@ var ExtensionsContributions = class extends Disposable {
       order: 3,
       when: IsSessionsWindowContext.negate()
     }));
-    // OpenCode: 设置（齿轮）菜单里不再显示「扩展」（用户要求 2026-11-25）；文件>首选项里的仍保留
+    // AllDe: 设置（齿轮）菜单里不再显示「扩展」（用户要求 2026-11-25）；文件>首选项里的仍保留
     this.registerExtensionAction({
       id: "workbench.extensions.action.focusExtensionsView",
       title: localize2(15132, "Focus on Extensions View"),
@@ -2089,7 +2089,7 @@ Registry.as(Extensions14.ConfigurationMigration).registerConfigurationMigrations
   }
 }]);
 
-// OpenCode market-ext-step01: 侧边栏不再有自带的「扩展」按钮，所有编辑器扩展都在「市场」窗口里管理。
+// AllDe market-ext-step01: 侧边栏不再有自带的「扩展」按钮，所有编辑器扩展都在「市场」窗口里管理。
 // 这里给扩展宿主（市场窗口）提供已安装扩展的完整状态与管理操作，并把打开扩展视图的入口转到市场。
 var OC_EXT_STATE_NAMES = { 0: "installing", 1: "installed", 2: "uninstalling", 3: "uninstalled" };
 function ocExtFind(service, id2) {
@@ -2121,7 +2121,7 @@ function ocExtSerialize(e, service, enablement) {
     hasConfig, hasKeys, url: String(e.url ?? ""), repository: String(e.repository ?? "")
   };
 }
-CommandsRegistry.registerCommand("_opencode.extensions.state", async (accessor, opts) => {
+CommandsRegistry.registerCommand("_allde.extensions.state", async (accessor, opts) => {
   const service = accessor.get(IExtensionsWorkbenchService);
   const enablement = accessor.get(IWorkbenchExtensionEnablementService);
   if (opts?.refresh) { try { await service.queryLocal(); } catch {} }
@@ -2137,7 +2137,7 @@ CommandsRegistry.registerCommand("_opencode.extensions.state", async (accessor, 
   const needsReload = local.some((x) => x.runtime && x.runtime.action === "reloadWindow");
   return { local, recommendations, autoUpdateAll, needsRestart, needsReload };
 });
-CommandsRegistry.registerCommand("_opencode.extensions.run", async (accessor, action, id2, arg) => {
+CommandsRegistry.registerCommand("_allde.extensions.run", async (accessor, action, id2, arg) => {
   const service = accessor.get(IExtensionsWorkbenchService);
   const commands = accessor.get(ICommandService);
   const instantiationService = accessor.get(IInstantiationService);
@@ -2158,7 +2158,7 @@ CommandsRegistry.registerCommand("_opencode.extensions.run", async (accessor, ac
     case "settings": return commands.executeCommand("workbench.extensions.action.configure", need().identifier.id);
     case "keybindings": return commands.executeCommand("workbench.extensions.action.configureKeybindings", need().identifier.id);
     case "copyId": await accessor.get(IClipboardService).writeText(need().identifier.id); return true;
-    case "checkUpdates": await service.checkForUpdates("opencode-market"); return true;
+    case "checkUpdates": await service.checkForUpdates("allde-market"); return true;
     case "updateAll": await service.updateAll(); return true;
     case "restart": await service.updateRunningExtensions(); return true;
     case "reload": return commands.executeCommand("workbench.action.reloadWindow");
@@ -2172,7 +2172,7 @@ CommandsRegistry.registerCommand("_opencode.extensions.run", async (accessor, ac
 // 打开「扩展」视图（快捷键 Ctrl+Shift+X、菜单、管理按钮等）时关掉它，改为打开市场的扩展页。
 var OcExtensionsViewRedirect = class extends Disposable {
   static {
-    this.ID = "workbench.contrib.opencodeExtensionsViewRedirect";
+    this.ID = "workbench.contrib.alldeExtensionsViewRedirect";
   }
   constructor(viewsService, commandService) {
     super();
@@ -2181,7 +2181,7 @@ var OcExtensionsViewRedirect = class extends Disposable {
     const redirect = () => {
       viewsService.closeViewContainer(VIEWLET_ID2);
       if (last && last !== VIEWLET_ID2) viewsService.openViewContainer(last, false);
-      if (Date.now() - born > 4e3) commandService.executeCommand("opencode.openMarket", "ext", { view: "installed" }).then(void 0, onUnexpectedError);
+      if (Date.now() - born > 4e3) commandService.executeCommand("allde.openMarket", "ext", { view: "installed" }).then(void 0, onUnexpectedError);
     };
     this._register(viewsService.onDidChangeViewContainerVisibility((e) => {
       if (!e?.visible || e.location !== 0) return;

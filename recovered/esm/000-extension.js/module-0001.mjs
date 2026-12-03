@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/ms/index.js
-import { __commonJS, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __commonJS, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // node_modules/ms/index.js
 var require_ms = __commonJS({
   "node_modules/ms/index.js"(exports2, module2) {
-    init_define_OPENCODE_BUILD_INFO();
+    init_define_ALLDE_BUILD_INFO();
     var s = 1e3;
     var m = s * 60;
     var h = m * 60;

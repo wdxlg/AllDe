@@ -591,7 +591,7 @@ var LanguageModelsService = class {
           continue;
         }
         const configuration2 = await this._resolveConfiguration(group2, vendor.configuration);
-        // OpenCode: 只保存了模型设置、缺少必填连接配置（如 baseUrl）的分组不再重复拉取同一批模型（否则模型列表翻倍）；其设置作用到默认模型上
+        // AllDe: 只保存了模型设置、缺少必填连接配置（如 baseUrl）的分组不再重复拉取同一批模型（否则模型列表翻倍）；其设置作用到默认模型上
         const ocRequired = Array.isArray(vendor.configuration?.required) ? vendor.configuration.required : [];
         if (allModels.length > 0 && ocRequired.length > 0 && ocRequired.some((key) => configuration2?.[key] === void 0 || configuration2?.[key] === null || String(configuration2?.[key]).trim() === "")) {
           if (group2.settings) {
@@ -900,8 +900,8 @@ var LanguageModelsService = class {
       return;
     }
     const languageModelProviderGroups = this._languageModelsConfigurationService.getLanguageModelsProviderGroups();
-    const existing = providerGroupName ? languageModelProviderGroups.find((g) => g.vendor === vendorId && g.name === providerGroupName) : languageModelProviderGroups.find((g) => g.vendor === vendorId && vendorId === "opencode");
-    const name = existing?.name ?? (providerGroupName ?? (vendorId === "opencode" ? vendor.displayName : await this.promptForName(languageModelProviderGroups, vendor, existing)));
+    const existing = providerGroupName ? languageModelProviderGroups.find((g) => g.vendor === vendorId && g.name === providerGroupName) : languageModelProviderGroups.find((g) => g.vendor === vendorId && vendorId === "allde");
+    const name = existing?.name ?? (providerGroupName ?? (vendorId === "allde" ? vendor.displayName : await this.promptForName(languageModelProviderGroups, vendor, existing)));
     if (!name) {
       return;
     }
@@ -949,7 +949,7 @@ var LanguageModelsService = class {
     return { values, configuredSecretKeys };
   }
   async testLanguageModelsProviderConnection(vendorId, baseUrl, apiKey, providerGroupName, protocol) {
-    if (vendorId !== "opencode") {
+    if (vendorId !== "allde") {
       return { ok: false, error: "Unsupported API provider." };
     }
     let testKey = apiKey.trim();
@@ -978,7 +978,7 @@ var LanguageModelsService = class {
     if (!this._commandService) {
       return { ok: false, error: "API connection test is unavailable." };
     }
-    return await this._commandService.executeCommand("opencode.testApiEndpoint", { baseUrl, apiKey: testKey, protocol }) ?? { ok: false, error: "API connection test did not return a result." };
+    return await this._commandService.executeCommand("allde.testApiEndpoint", { baseUrl, apiKey: testKey, protocol }) ?? { ok: false, error: "API connection test did not return a result." };
   }
   async setLanguageModelsProviderConfiguration(vendorId, values, providerGroupName) {
     const vendor = this.getVendors().find((candidate) => candidate.vendor === vendorId);

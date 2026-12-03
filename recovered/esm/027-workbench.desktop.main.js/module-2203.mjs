@@ -98,9 +98,9 @@ var SkipToolConfirmation = class extends ToolConfirmationAction {
   }
 };
 
-// OpenCode gear-menu-unify: 删除 Chat 输入框「⋯」按钮，将工具 / 指令 / Skill / 插件 / 模型提供商统一放入全局齿轮菜单（与主题同组）
-var OcChatInputMoreMenu = new MenuId("OpenCodeChatInputMore");
-var OcPageToggleRetiredMenu = new MenuId("OpenCodePageToggleRetired");
+// AllDe gear-menu-unify: 删除 Chat 输入框「⋯」按钮，将工具 / 指令 / Skill / 插件 / 模型提供商统一放入全局齿轮菜单（与主题同组）
+var OcChatInputMoreMenu = new MenuId("AllDeChatInputMore");
+var OcPageToggleRetiredMenu = new MenuId("AllDePageToggleRetired");
 var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
   static {
     this.ID = "workbench.action.chat.configureTools";
@@ -119,8 +119,8 @@ var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
     });
   }
   async run(accessor, ...args2) {
-    // OpenCode: 工具配置改为独立窗口（不再使用顶部快速选择框）
-    return accessor.get(OcCommandService).executeCommand("opencode.manageTools");
+    // AllDe: 工具配置改为独立窗口（不再使用顶部快速选择框）
+    return accessor.get(OcCommandService).executeCommand("allde.manageTools");
   }
   async runLegacyQuickPick(accessor, ...args2) {
     const instaService = accessor.get(IInstantiationService);
@@ -201,7 +201,7 @@ var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
   }
 };
 
-// OpenCode gear-menu-unify: 齿轮菜单「指令」，打开自定义指令窗口（opencode.manageCommands）
+// AllDe gear-menu-unify: 齿轮菜单「指令」，打开自定义指令窗口（allde.manageCommands）
 var ConfigureCommandsAction = class _ConfigureCommandsAction extends Action2 {
   static {
     this.ID = "workbench.action.chat.configureCommands";
@@ -220,14 +220,14 @@ var ConfigureCommandsAction = class _ConfigureCommandsAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.manageCommands");
+    return accessor.get(OcCommandService).executeCommand("allde.manageCommands");
   }
 };
 
-// OpenCode gear-menu-unify: 齿轮菜单「Skill」，打开 opencode.manageSkills
+// AllDe gear-menu-unify: 齿轮菜单「Skill」，打开 allde.manageSkills
 var ConfigureSkillsAction = class _ConfigureSkillsAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodeSkills";
+    this.ID = "workbench.action.chat.alldeSkills";
   }
   constructor() {
     super({
@@ -243,13 +243,13 @@ var ConfigureSkillsAction = class _ConfigureSkillsAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.manageSkills");
+    return accessor.get(OcCommandService).executeCommand("allde.manageSkills");
   }
 };
-// OpenCode market-step01: 「市场…」按钮，打开 opencode.openMarket（在线下载 Skill、插件、MCP、扩展、主题）
+// AllDe market-step01: 「市场…」按钮，打开 allde.openMarket（在线下载 Skill、插件、MCP、扩展、主题）
 var ConfigureMarketAction = class _ConfigureMarketAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodeMarket";
+    this.ID = "workbench.action.chat.alldeMarket";
   }
   constructor() {
     super({
@@ -258,10 +258,10 @@ var ConfigureMarketAction = class _ConfigureMarketAction extends Action2 {
       icon: Codicon.cloudDownload ?? Codicon.package ?? Codicon.extensions,
       f1: true,
       category: CHAT_CATEGORY,
-      // OpenCode titlebar-step01: 放到对话视图右上角的按钮行
+      // AllDe titlebar-step01: 放到对话视图右上角的按钮行
       menu: [{
         when: ContextKeyExpr.equals("view", OcMarketChatViewId),
-        // OpenCode page-toggle: 标题栏按钮改由 opencode.pageToggle.* 提供
+        // AllDe page-toggle: 标题栏按钮改由 allde.pageToggle.* 提供
         id: OcPageToggleRetiredMenu,
         group: "navigation",
         order: 8
@@ -269,13 +269,13 @@ var ConfigureMarketAction = class _ConfigureMarketAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.openMarket");
+    return accessor.get(OcCommandService).executeCommand("allde.openMarket");
   }
 };
-// OpenCode memory-step01: 对话视图右上角「记忆库」按钮，打开 opencode.openMemory（管理记忆、复制接班提示词）
+// AllDe memory-step01: 对话视图右上角「记忆库」按钮，打开 allde.openMemory（管理记忆、复制接班提示词）
 var OpenMemoryLibraryAction = class _OpenMemoryLibraryAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodeMemory";
+    this.ID = "workbench.action.chat.alldeMemory";
   }
   constructor() {
     super({
@@ -286,7 +286,7 @@ var OpenMemoryLibraryAction = class _OpenMemoryLibraryAction extends Action2 {
       category: CHAT_CATEGORY,
       menu: [{
         when: ContextKeyExpr.equals("view", OcMarketChatViewId),
-        // OpenCode page-toggle: 标题栏按钮改由 opencode.pageToggle.* 提供
+        // AllDe page-toggle: 标题栏按钮改由 allde.pageToggle.* 提供
         id: OcPageToggleRetiredMenu,
         group: "navigation",
         order: 9
@@ -294,13 +294,13 @@ var OpenMemoryLibraryAction = class _OpenMemoryLibraryAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.openMemory");
+    return accessor.get(OcCommandService).executeCommand("allde.openMemory");
   }
 };
-// OpenCode gear-menu-unify: 齿轮菜单「插件」，打开 opencode.managePlugins
+// AllDe gear-menu-unify: 齿轮菜单「插件」，打开 allde.managePlugins
 var ConfigurePluginsAction = class _ConfigurePluginsAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodePlugins";
+    this.ID = "workbench.action.chat.alldePlugins";
   }
   constructor() {
     super({
@@ -316,13 +316,13 @@ var ConfigurePluginsAction = class _ConfigurePluginsAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.managePlugins");
+    return accessor.get(OcCommandService).executeCommand("allde.managePlugins");
   }
 };
-// OpenCode gear-menu-unify: 齿轮菜单「模型提供商」，打开 opencode.manageProviders
+// AllDe gear-menu-unify: 齿轮菜单「模型提供商」，打开 allde.manageProviders
 var ConfigureProvidersAction = class _ConfigureProvidersAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodeProviders";
+    this.ID = "workbench.action.chat.alldeProviders";
   }
   constructor() {
     super({
@@ -338,13 +338,13 @@ var ConfigureProvidersAction = class _ConfigureProvidersAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.manageProviders");
+    return accessor.get(OcCommandService).executeCommand("allde.manageProviders");
   }
 };
-// OpenCode theme-selector-v1: 「主题」（齿轮菜单已由 SelectColorThemeCommandId order 7 提供，此处仅保留命令面板入口避免重复）
+// AllDe theme-selector-v1: 「主题」（齿轮菜单已由 SelectColorThemeCommandId order 7 提供，此处仅保留命令面板入口避免重复）
 var ConfigureThemesAction = class _ConfigureThemesAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodeThemes";
+    this.ID = "workbench.action.chat.alldeThemes";
   }
   constructor() {
     super({
@@ -357,12 +357,12 @@ var ConfigureThemesAction = class _ConfigureThemesAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.manageThemes");
+    return accessor.get(OcCommandService).executeCommand("allde.manageThemes");
   }
 };
 
-// OpenCode: 「AI 命名」开关，放在「对话」列表工具栏（刷新/搜索/筛选一行）；开启时图标变实心并显示蓝色；开启时按钮高亮（toggled），对话名由 AI 生成
-// OpenCode ai-title-smooth: 不再用 toggled/context key（每次切换都会让工具栏重建按钮 DOM，连点时点击被吞、看起来有延迟）。
+// AllDe: 「AI 命名」开关，放在「对话」列表工具栏（刷新/搜索/筛选一行）；开启时图标变实心并显示蓝色；开启时按钮高亮（toggled），对话名由 AI 生成
+// AllDe ai-title-smooth: 不再用 toggled/context key（每次切换都会让工具栏重建按钮 DOM，连点时点击被吞、看起来有延迟）。
 // 状态放在 globalThis.__ocAiTitleState，点击当下直接改按钮的 class（与标题栏页面按钮同一种蓝色高亮），设置写盘延后合并。
 // 工具栏重建时由 module-2765 的 MutationObserver 调 globalThis.__ocAiTitleApplyDom 重新套用。
 var ocAiTitleWriteTimer;
@@ -404,12 +404,12 @@ var ToggleAiTitleAction = class _ToggleAiTitleAction extends Action2 {
       ocAiTitleListening = true;
       // 外部改设置（设置页、另一个窗口）时同步；自己还有没写盘的切换时不覆盖
       configurationService.onDidChangeConfiguration((e) => {
-        if (!e.affectsConfiguration("opencode.chat.aiTitle") || ocAiTitleWriteTimer) return;
-        globalThis.__ocAiTitleState = configurationService.getValue("opencode.chat.aiTitle") === true;
+        if (!e.affectsConfiguration("allde.chat.aiTitle") || ocAiTitleWriteTimer) return;
+        globalThis.__ocAiTitleState = configurationService.getValue("allde.chat.aiTitle") === true;
         ocAiTitleSetDom(globalThis.__ocAiTitleState);
       });
     }
-    const current = typeof globalThis.__ocAiTitleState === "boolean" ? globalThis.__ocAiTitleState : configurationService.getValue("opencode.chat.aiTitle") === true;
+    const current = typeof globalThis.__ocAiTitleState === "boolean" ? globalThis.__ocAiTitleState : configurationService.getValue("allde.chat.aiTitle") === true;
     const next = !current;
     globalThis.__ocAiTitleState = next;
     ocAiTitleSetDom(next);
@@ -417,22 +417,22 @@ var ToggleAiTitleAction = class _ToggleAiTitleAction extends Action2 {
     clearTimeout(ocAiTitleWriteTimer);
     ocAiTitleWriteTimer = setTimeout(() => {
       const value = globalThis.__ocAiTitleState === true;
-      configurationService.updateValue("opencode.chat.aiTitle", value, 2).then(void 0, () => {
-        globalThis.__ocAiTitleState = configurationService.getValue("opencode.chat.aiTitle") === true;
+      configurationService.updateValue("allde.chat.aiTitle", value, 2).then(void 0, () => {
+        globalThis.__ocAiTitleState = configurationService.getValue("allde.chat.aiTitle") === true;
         ocAiTitleSetDom(globalThis.__ocAiTitleState);
       }).finally(() => { ocAiTitleWriteTimer = void 0; });
     }, 400);
   }
 };
 
-// OpenCode dsh-subagents（原 chat-subagent-opts）: 对话输入区「子智能体」选项（按对话保存），选项与 DeepSeek Harness「子智能体」设置一致：
+// AllDe dsh-subagents（原 chat-subagent-opts）: 对话输入区「子智能体」选项（按对话保存），选项与 DeepSeek Harness「子智能体」设置一致：
 // 运行限制：最大递归深度（dsh 默认 1 = 仅允许主 Agent 创建子智能体）、子智能体并行数量上限（同一主 Agent 下所有层级同时运行的总数；不限 = 默认）；
 // 模型选择：子智能体模型（默认 = 与当前对话模型相同）、允许 Agent 为子智能体选择模型 + Agent 可选择的模型；另有用户要的总开关「允许创建子智能体」。
-// 应用级存储 opencode.chat.subagentOptions = { [sessionResource]: { enabled, maxDepth, maxActive, model, allowModelChoice, allowedModels, updated } }；
-// opencode.chat.subagentOptionsDefault = 上次改动的选项，作为新对话的默认值（与模型选择记住上次所选一致）。
-// 扩展每次请求开始时调用 opencode.chat.sessionSubagentOptions 读取并在 agent-host 里执行。
-const OC_SUBAGENT_OPTS_KEY = "opencode.chat.subagentOptions";
-const OC_SUBAGENT_DEFAULT_KEY = "opencode.chat.subagentOptionsDefault";
+// 应用级存储 allde.chat.subagentOptions = { [sessionResource]: { enabled, maxDepth, maxActive, model, allowModelChoice, allowedModels, updated } }；
+// allde.chat.subagentOptionsDefault = 上次改动的选项，作为新对话的默认值（与模型选择记住上次所选一致）。
+// 扩展每次请求开始时调用 allde.chat.sessionSubagentOptions 读取并在 agent-host 里执行。
+const OC_SUBAGENT_OPTS_KEY = "allde.chat.subagentOptions";
+const OC_SUBAGENT_DEFAULT_KEY = "allde.chat.subagentOptionsDefault";
 const OC_SUBAGENT_DEPTH_CHOICES = [1, 2, 3, 4, 5];
 const OC_SUBAGENT_MAX_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10, 16];
 // dsh ui-settings-subagent locales.ts（zh）原文
@@ -540,7 +540,7 @@ function ocDropLegacySubagentEntry(storage, resource) {
   ocSubagentMapCache = next;
   storage.store(OC_SUBAGENT_OPTS_KEY, JSON.stringify(next), -1 /* APPLICATION */, 1 /* MACHINE */);
 }
-OcCommandsRegistry.registerCommand("opencode.chat.sessionSubagentOptions", (accessor, arg) => {
+OcCommandsRegistry.registerCommand("allde.chat.sessionSubagentOptions", (accessor, arg) => {
   const storage = accessor.get(IStorageService);
   const resource = arg ? typeof arg === "string" ? arg : arg.sessionResource ?? arg : accessor.get(IChatWidgetService).lastFocusedWidget?.viewModel?.sessionResource;
   const current = ocGetSubagentOptions(storage, resource);
@@ -656,43 +656,43 @@ var OcSubagentOptionsViewItem = class extends BaseActionViewItem {
     const models = this.listModels();
     const header = (id, label) => toAction({ id, label, enabled: false, run: () => void 0 });
     // 运行限制
-    const depthItems = OC_SUBAGENT_DEPTH_CHOICES.map((n) => toAction({ id: `opencode.subagents.depth.${n}`, label: ocSubagentDepthLabel(n), tooltip: OC_SUBAGENT_TEXT.depthHelp, checked: o.maxDepth === n, run: () => set({ maxDepth: n }) }));
-    if (!OC_SUBAGENT_DEPTH_CHOICES.includes(o.maxDepth)) depthItems.push(toAction({ id: "opencode.subagents.depth.current", label: String(o.maxDepth), checked: true, run: () => void 0 }));
-    depthItems.push(new Separator(), toAction({ id: "opencode.subagents.depth.custom", label: "\u81ea\u5b9a\u4e49\u2026", run: async () => {
+    const depthItems = OC_SUBAGENT_DEPTH_CHOICES.map((n) => toAction({ id: `allde.subagents.depth.${n}`, label: ocSubagentDepthLabel(n), tooltip: OC_SUBAGENT_TEXT.depthHelp, checked: o.maxDepth === n, run: () => set({ maxDepth: n }) }));
+    if (!OC_SUBAGENT_DEPTH_CHOICES.includes(o.maxDepth)) depthItems.push(toAction({ id: "allde.subagents.depth.current", label: String(o.maxDepth), checked: true, run: () => void 0 }));
+    depthItems.push(new Separator(), toAction({ id: "allde.subagents.depth.custom", label: "\u81ea\u5b9a\u4e49\u2026", run: async () => {
       const n = await this.askNumber(`${OC_SUBAGENT_TEXT.depth}\uff08${OC_SUBAGENT_TEXT.depthHelp}1 = ${OC_SUBAGENT_TEXT.depthOne}\uff1b\u7559\u7a7a = 1\uff09`, o.maxDepth, 1);
       if (n !== void 0) set({ maxDepth: n || 1 });
     } }));
     const maxItems = [
-      toAction({ id: "opencode.subagents.max.none", label: "\u4e0d\u9650", tooltip: OC_SUBAGENT_TEXT.capacityHelp, checked: !o.maxActive, run: () => set({ maxActive: 0 }) }),
-      ...OC_SUBAGENT_MAX_CHOICES.map((n) => toAction({ id: `opencode.subagents.max.${n}`, label: `${n} \u4e2a`, tooltip: OC_SUBAGENT_TEXT.capacityHelp, checked: o.maxActive === n, run: () => set({ maxActive: n }) }))
+      toAction({ id: "allde.subagents.max.none", label: "\u4e0d\u9650", tooltip: OC_SUBAGENT_TEXT.capacityHelp, checked: !o.maxActive, run: () => set({ maxActive: 0 }) }),
+      ...OC_SUBAGENT_MAX_CHOICES.map((n) => toAction({ id: `allde.subagents.max.${n}`, label: `${n} \u4e2a`, tooltip: OC_SUBAGENT_TEXT.capacityHelp, checked: o.maxActive === n, run: () => set({ maxActive: n }) }))
     ];
-    if (o.maxActive && !OC_SUBAGENT_MAX_CHOICES.includes(o.maxActive)) maxItems.push(toAction({ id: "opencode.subagents.max.current", label: `${o.maxActive} \u4e2a`, checked: true, run: () => void 0 }));
-    maxItems.push(new Separator(), toAction({ id: "opencode.subagents.max.custom", label: "\u81ea\u5b9a\u4e49\u2026", run: async () => {
+    if (o.maxActive && !OC_SUBAGENT_MAX_CHOICES.includes(o.maxActive)) maxItems.push(toAction({ id: "allde.subagents.max.current", label: `${o.maxActive} \u4e2a`, checked: true, run: () => void 0 }));
+    maxItems.push(new Separator(), toAction({ id: "allde.subagents.max.custom", label: "\u81ea\u5b9a\u4e49\u2026", run: async () => {
       const n = await this.askNumber(`${OC_SUBAGENT_TEXT.maxActive}\uff08${OC_SUBAGENT_TEXT.capacityHelp}\u7559\u7a7a = \u4e0d\u9650\uff09`, o.maxActive, 1);
       if (n !== void 0) set({ maxActive: n });
     } }));
     // 模型选择
     const sameModel = (a, b) => !!a && !!b && a.vendor === b.vendor && a.id === b.id;
-    const modelItems = [toAction({ id: "opencode.subagents.model.default", label: "\u9ed8\u8ba4\uff08\u4e0e\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b\u76f8\u540c\uff09", checked: !o.model, run: () => set({ model: null }) })];
-    if (o.model && !models.some((m) => sameModel(m, o.model))) modelItems.push(toAction({ id: "opencode.subagents.model.missing", label: `${ocSubagentModelName(o.model)}\uff08${OC_SUBAGENT_TEXT.unavailable}\uff09`, checked: true, run: () => void 0 }));
-    if (models.length) modelItems.push(new Separator(), ...models.map((m, i) => toAction({ id: `opencode.subagents.model.${i}`, label: m.name, tooltip: `${m.vendor} \u00b7 ${m.id}`, checked: sameModel(m, o.model), run: () => set({ model: { vendor: m.vendor, id: m.id, name: m.name } }) })));
+    const modelItems = [toAction({ id: "allde.subagents.model.default", label: "\u9ed8\u8ba4\uff08\u4e0e\u5f53\u524d\u5bf9\u8bdd\u6a21\u578b\u76f8\u540c\uff09", checked: !o.model, run: () => set({ model: null }) })];
+    if (o.model && !models.some((m) => sameModel(m, o.model))) modelItems.push(toAction({ id: "allde.subagents.model.missing", label: `${ocSubagentModelName(o.model)}\uff08${OC_SUBAGENT_TEXT.unavailable}\uff09`, checked: true, run: () => void 0 }));
+    if (models.length) modelItems.push(new Separator(), ...models.map((m, i) => toAction({ id: `allde.subagents.model.${i}`, label: m.name, tooltip: `${m.vendor} \u00b7 ${m.id}`, checked: sameModel(m, o.model), run: () => set({ model: { vendor: m.vendor, id: m.id, name: m.name } }) })));
     const isAllowed = (m) => o.allowedModels.some((x) => sameModel(x, m));
     const toggleAllowed = (m) => set({ allowedModels: isAllowed(m) ? o.allowedModels.filter((x) => !sameModel(x, m)) : [...o.allowedModels, { vendor: m.vendor, id: m.id, name: m.name }] });
-    const allowedItems = models.length ? models.map((m, i) => toAction({ id: `opencode.subagents.allowed.${i}`, label: m.name, tooltip: `${m.vendor} \u00b7 ${m.id}`, checked: isAllowed(m), run: () => toggleAllowed(m) })) : [header("opencode.subagents.allowed.empty", OC_SUBAGENT_TEXT.empty)];
+    const allowedItems = models.length ? models.map((m, i) => toAction({ id: `allde.subagents.allowed.${i}`, label: m.name, tooltip: `${m.vendor} \u00b7 ${m.id}`, checked: isAllowed(m), run: () => toggleAllowed(m) })) : [header("allde.subagents.allowed.empty", OC_SUBAGENT_TEXT.empty)];
     const gone = o.allowedModels.filter((x) => !models.some((m) => sameModel(m, x)));
-    if (gone.length) allowedItems.push(new Separator(), header("opencode.subagents.allowed.goneHeader", OC_SUBAGENT_TEXT.unavailableGroup), ...gone.map((x, i) => toAction({ id: `opencode.subagents.allowed.gone.${i}`, label: `${ocSubagentModelName(x)}\uff08${OC_SUBAGENT_TEXT.unavailable}\uff09`, checked: true, run: () => set({ allowedModels: o.allowedModels.filter((y) => !sameModel(y, x)) }) })));
+    if (gone.length) allowedItems.push(new Separator(), header("allde.subagents.allowed.goneHeader", OC_SUBAGENT_TEXT.unavailableGroup), ...gone.map((x, i) => toAction({ id: `allde.subagents.allowed.gone.${i}`, label: `${ocSubagentModelName(x)}\uff08${OC_SUBAGENT_TEXT.unavailable}\uff09`, checked: true, run: () => set({ allowedModels: o.allowedModels.filter((y) => !sameModel(y, x)) }) })));
     const allowedLabel = !o.allowModelChoice ? OC_SUBAGENT_TEXT.allowed : o.allowedModels.length ? `${OC_SUBAGENT_TEXT.allowed}\uff1a${o.allowedModels.length} \u4e2a` : `${OC_SUBAGENT_TEXT.allowed}\uff1a${OC_SUBAGENT_TEXT.required}`;
     const actions = [
-      toAction({ id: "opencode.subagents.enabled", label: "\u5141\u8bb8\u521b\u5efa\u5b50\u667a\u80fd\u4f53", tooltip: `\u5173\u95ed = ${OC_SUBAGENT_TEXT.depthZero}\uff08\u672c\u5bf9\u8bdd\u4e0d\u518d\u5411 Agent \u63d0\u4f9b\u521b\u5efa\u5b50\u667a\u80fd\u4f53\u7684\u5de5\u5177\uff09`, checked: o.enabled, run: () => set({ enabled: !o.enabled }) }),
+      toAction({ id: "allde.subagents.enabled", label: "\u5141\u8bb8\u521b\u5efa\u5b50\u667a\u80fd\u4f53", tooltip: `\u5173\u95ed = ${OC_SUBAGENT_TEXT.depthZero}\uff08\u672c\u5bf9\u8bdd\u4e0d\u518d\u5411 Agent \u63d0\u4f9b\u521b\u5efa\u5b50\u667a\u80fd\u4f53\u7684\u5de5\u5177\uff09`, checked: o.enabled, run: () => set({ enabled: !o.enabled }) }),
       new Separator(),
-      header("opencode.subagents.limitsHeader", OC_SUBAGENT_TEXT.limitsTitle),
-      new SubmenuAction("opencode.subagents.depth", `${OC_SUBAGENT_TEXT.depth}\uff1a${o.maxDepth}`, depthItems),
-      new SubmenuAction("opencode.subagents.max", `${OC_SUBAGENT_TEXT.maxActive}\uff1a${o.maxActive ? o.maxActive : "\u4e0d\u9650"}`, maxItems),
+      header("allde.subagents.limitsHeader", OC_SUBAGENT_TEXT.limitsTitle),
+      new SubmenuAction("allde.subagents.depth", `${OC_SUBAGENT_TEXT.depth}\uff1a${o.maxDepth}`, depthItems),
+      new SubmenuAction("allde.subagents.max", `${OC_SUBAGENT_TEXT.maxActive}\uff1a${o.maxActive ? o.maxActive : "\u4e0d\u9650"}`, maxItems),
       new Separator(),
-      header("opencode.subagents.modelHeader", OC_SUBAGENT_TEXT.modelTitle),
-      new SubmenuAction("opencode.subagents.model", `\u5b50\u667a\u80fd\u4f53\u6a21\u578b\uff1a${o.model ? ocSubagentModelName(o.model) : "\u9ed8\u8ba4"}`, modelItems),
-      toAction({ id: "opencode.subagents.allowModelChoice", label: OC_SUBAGENT_TEXT.toggle, tooltip: o.allowModelChoice ? OC_SUBAGENT_TEXT.choose : OC_SUBAGENT_TEXT.off, checked: o.allowModelChoice, run: () => set({ allowModelChoice: !o.allowModelChoice }) }),
-      new SubmenuAction("opencode.subagents.allowed", allowedLabel, allowedItems)
+      header("allde.subagents.modelHeader", OC_SUBAGENT_TEXT.modelTitle),
+      new SubmenuAction("allde.subagents.model", `\u5b50\u667a\u80fd\u4f53\u6a21\u578b\uff1a${o.model ? ocSubagentModelName(o.model) : "\u9ed8\u8ba4"}`, modelItems),
+      toAction({ id: "allde.subagents.allowModelChoice", label: OC_SUBAGENT_TEXT.toggle, tooltip: o.allowModelChoice ? OC_SUBAGENT_TEXT.choose : OC_SUBAGENT_TEXT.off, checked: o.allowModelChoice, run: () => set({ allowModelChoice: !o.allowModelChoice }) }),
+      new SubmenuAction("allde.subagents.allowed", allowedLabel, allowedItems)
     ];
     anchor.setAttribute?.("aria-expanded", "true");
     this.contextMenuService.showContextMenu({
@@ -713,7 +713,7 @@ OcSubagentOptionsViewItem = __decorateClass([
 ], OcSubagentOptionsViewItem);
 var OcSubagentOptionsAction = class _OcSubagentOptionsAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodeSubagents";
+    this.ID = "workbench.action.chat.alldeSubagents";
   }
   constructor() {
     super({

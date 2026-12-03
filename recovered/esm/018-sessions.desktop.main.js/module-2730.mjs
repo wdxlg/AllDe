@@ -588,7 +588,7 @@ function ensureOcAgentSessionsSelectionStyles(doc) {
   const style = doc.createElement("style");
   style.id = OC_SELECTION_STYLE_ID;
   style.textContent = `
-/* OpenCode: 悬停态与选中态清晰区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行） */
+/* AllDe: 悬停态与选中态清晰区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行） */
 .agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected) > .monaco-tl-row {
   background-color: transparent !important;
   outline: none !important;

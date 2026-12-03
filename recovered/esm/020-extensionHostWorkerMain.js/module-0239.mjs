@@ -3146,7 +3146,7 @@ var ChatToolInvocationPart2;
         kind: "simpleToolInvocation",
         input: typeof data2.input === "string" ? data2.input : "",
         output: typeof data2.output === "string" ? data2.output : "",
-        presentationStyle: data2.presentationStyle === "opencode" ? "opencode" : void 0,
+        presentationStyle: data2.presentationStyle === "allde" ? "allde" : void 0,
         presentationKind: ["files", "search", "edit", "terminal", "diagnostics", "lsp", "artifacts", "generic"].includes(data2.presentationKind) ? data2.presentationKind : void 0,
         isError: typeof data2.isError === "boolean" ? data2.isError : void 0,
         durationMs: typeof data2.durationMs === "number" ? data2.durationMs : void 0,
@@ -3611,7 +3611,7 @@ var ChatAgentRequest;
       hasHooksEnabled: request.hasHooksEnabled ?? false,
       hooks: request.hooks ? ChatRequestHooksConverter.to(request.hooks) : void 0,
       isSystemInitiated: request.isSystemInitiated,
-      openCodeBranchIntent: request.openCodeBranchIntent
+      allDeBranchIntent: request.allDeBranchIntent
     };
     if (!isProposedApiEnabled(extension, "chatParticipantPrivate")) {
       delete requestWithAllProps.id;
@@ -3628,7 +3628,7 @@ var ChatAgentRequest;
       delete requestWithAllProps.parentRequestId;
       delete requestWithAllProps.hasHooksEnabled;
       delete requestWithAllProps.hooks;
-      delete requestWithAllProps.openCodeBranchIntent;
+      delete requestWithAllProps.allDeBranchIntent;
     }
     if (!isProposedApiEnabled(extension, "chatParticipantAdditions")) {
       delete requestWithAllProps.acceptedConfirmationData;

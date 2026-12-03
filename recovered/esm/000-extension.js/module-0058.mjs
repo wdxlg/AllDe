@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-center.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-center.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { ExternalMcpCatalog } from "./module-0059.mjs";
 import { createExternalMcpOAuth } from "./module-0067.mjs";
 import { forgetNativeConfig, recallNativeConfig, redactedNativeView, rememberNativeConfig } from "./module-0064.mjs";
@@ -13,8 +13,8 @@ import { bridgeStatusOf, editorStateOf, legacyEditorStatus } from "./module-0112
 import { registerWindowsMcpIntegration } from "./windows-mcp-integration.mjs";
 
 
-// extensions/opencode/src/external-mcp-center.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-center.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode6 = __toESM(require("vscode"));
 
@@ -23,11 +23,11 @@ var import_node_crypto13 = require("node:crypto");
 var import_node_fs20 = require("node:fs");
 
 
-// extensions/opencode/src/external-mcp-center.ts
-var PROVIDER_ID = "opencode.external-mcp";
+// extensions/allde/src/external-mcp-center.ts
+var PROVIDER_ID = "allde.external-mcp";
 
 function providerLabel(server) {
-  return `OpenCode \xB7 ${server.label} [${server.id}]`;
+  return `AllDe \xB7 ${server.label} [${server.id}]`;
 }
 
 function providerId(definition) {
@@ -67,10 +67,10 @@ var ExternalMcpCenter = class {
     }));
     (0, import_node_fs20.watchFile)(this.catalog.filePath, { interval: 2e3 }, this.fileListener);
     const command = (id, run) => this.disposables.push(vscode6.commands.registerCommand(id, run));
-    command("opencode.mcp.open", () => vscode6.commands.executeCommand("aiCustomization.openManagementEditor", "skillCenter"));
-    command("opencode.mcp.getCatalog", () => this.getCatalog());
+    command("allde.mcp.open", () => vscode6.commands.executeCommand("aiCustomization.openManagementEditor", "skillCenter"));
+    command("allde.mcp.getCatalog", () => this.getCatalog());
     this.disposables.push(registerWindowsMcpIntegration({vscode:vscode6,catalog:this.catalog,ready:()=>this.ready,getBridge:()=>this.bridge,extensionPath:context.extensionPath}));
-    command("opencode.mcp.preview", (raw, options) => {
+    command("allde.mcp.preview", (raw, options) => {
       const native = options?.native;
       if (native !== void 0) {
         if (!native || typeof native !== "object" || Array.isArray(native)) throw new Error("\u539F\u751F MCP \u914D\u7F6E\u65E0\u6548\u3002");
@@ -81,7 +81,7 @@ var ExternalMcpCenter = class {
       if (typeof raw !== "string") throw new Error("\u8BF7\u7C98\u8D34 MCP URL\u3001\u547D\u4EE4\u6216 JSON\u3002");
       return this.catalog.preview(raw);
     });
-    command("opencode.mcp.import", async (source, token, selectedIds, target = "both", secrets) => {
+    command("allde.mcp.import", async (source, token, selectedIds, target = "both", secrets) => {
       await this.ready;
       const nativeRef = source && typeof source === "object" ? source.nativeRef : void 0;
       const raw = nativeRef !== void 0 ? recallNativeConfig(nativeRef) : source;
@@ -97,13 +97,13 @@ var ExternalMcpCenter = class {
       if (vscode6.workspace.isTrusted) this.refreshBridge();
       return result;
     });
-    command("opencode.mcp.setEnabled", async (id, enabled, target) => {
+    command("allde.mcp.setEnabled", async (id, enabled, target) => {
       if (typeof id !== "string" || typeof enabled !== "boolean" || !["both", "editor", "bridge"].includes(String(target))) throw new Error("MCP \u542F\u505C\u53C2\u6570\u65E0\u6548\u3002");
       await this.catalog.setEnabled(id, enabled, target);
       this.oauth.cancelUnavailable();
       if (vscode6.workspace.isTrusted) this.refreshBridge();
     });
-    command("opencode.mcp.remove", async (id) => {
+    command("allde.mcp.remove", async (id) => {
       if (typeof id !== "string") throw new Error("MCP \u670D\u52A1 ID \u65E0\u6548\u3002");
       const server = this.catalog.snapshot().servers.find((item) => item.id === id);
       if (!server) throw new Error("MCP \u670D\u52A1\u5DF2\u79FB\u9664\uFF0C\u8BF7\u5237\u65B0\u3002");
@@ -113,7 +113,7 @@ var ExternalMcpCenter = class {
       await this.catalog.remove(id);
       return { removed: id };
     });
-    command("opencode.mcp.retry", async (serverId) => {
+    command("allde.mcp.retry", async (serverId) => {
       if (serverId !== void 0 && typeof serverId !== "string") throw new Error("MCP \u670D\u52A1 ID \u65E0\u6548\u3002");
       await this.bridge?.refreshExternalMcp();
       return { retried: serverId ?? "global" };
@@ -192,7 +192,7 @@ var ExternalMcpCenter = class {
     return servers.map((server) => {
       const label = providerLabel(server);
       if (server.transport === "stdio") return new vscode6.McpStdioServerDefinition(label, server.command ?? "", [], {}, this.definitionVersion(server));
-      return new vscode6.McpHttpServerDefinition(label, vscode6.Uri.parse(`https://opencode.invalid/${server.id}`), {}, this.definitionVersion(server));
+      return new vscode6.McpHttpServerDefinition(label, vscode6.Uri.parse(`https://allde.invalid/${server.id}`), {}, this.definitionVersion(server));
     });
   }
   async resolveDefinition(definition) {
@@ -220,7 +220,7 @@ var ExternalMcpCenter = class {
       const resolved = new vscode6.McpStdioServerDefinition(definition.label, runtime.command, runtime.args, {
         ...runtime.env,
         ...windowsMcpDirectEnvironment(runtime.command, runtime.args, runtime.env, this.bundledBinDir),
-        ...timeout ? { OPENCODE_MCP_TIMEOUT_MS: timeout } : {}
+        ...timeout ? { ALLDE_MCP_TIMEOUT_MS: timeout } : {}
       }, version2);
       if (runtime.cwd) resolved.cwd = vscode6.Uri.file(runtime.cwd);
       return resolved;
@@ -229,9 +229,9 @@ var ExternalMcpCenter = class {
     if (!current()) return void 0;
     return new vscode6.McpHttpServerDefinition(definition.label, vscode6.Uri.parse(runtime.url), {
       ...runtime.headers,
-      "X-OpenCode-Managed-Streamable-HTTP": runtime.httpTransport ?? "1",
-      ...oauthHandle ? { "X-OpenCode-MCP-OAuth": oauthHandle } : {},
-      ...timeout ? { "X-OpenCode-MCP-Timeout-MS": timeout } : {}
+      "X-AllDe-Managed-Streamable-HTTP": runtime.httpTransport ?? "1",
+      ...oauthHandle ? { "X-AllDe-MCP-OAuth": oauthHandle } : {},
+      ...timeout ? { "X-AllDe-MCP-Timeout-MS": timeout } : {}
     }, version2);
   }
   definitionVersion(server) {
@@ -268,7 +268,7 @@ var ExternalMcpCenter = class {
         return {
           id: server.id,
           label: server.label,
-          source: "OpenCode \u7528\u6237\u76EE\u5F55",
+          source: "AllDe \u7528\u6237\u76EE\u5F55",
           transport: server.transport,
           authType: server.authType,
           oauthState,

@@ -8,9 +8,9 @@ import { ocRegisterWebRemote } from './web-remote.mjs';
 import { ocRegisterFloatBall } from './floatball.mjs';
 import { globalSkillsDirectory as bundledSkillsDirectory } from './module-0025.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/extension.ts
-import { __export, __toCommonJS, __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/extension.ts
+import { __export, __toCommonJS, __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { registerSkillCenter } from "./module-0024.mjs";
 import { ExternalMcpCenter } from "./module-0058.mjs";
 import { IdeToolBroker } from "./module-0165.mjs";
@@ -18,17 +18,17 @@ import { BridgeManager } from "./module-0114.mjs";
 import { BRIDGE_TASK_CLEANUP_BATCH_LIMIT } from "./module-0144.mjs";
 import { WorkspaceHubController } from "./module-0184.mjs";
 import { RuntimeClient } from "./module-0183.mjs";
-import { OpenCodeLanguageModelProvider } from "./module-0171.mjs";
+import { AllDeLanguageModelProvider } from "./module-0171.mjs";
 import { BranchStateStore } from "./module-0163.mjs";
-import { registerOpenCodeNativeChat, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand, cancelParallelBranchesCommand, manageParallelBranchesCommand } from "./module-0177.mjs";
+import { registerAllDeNativeChat, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand, cancelParallelBranchesCommand, manageParallelBranchesCommand } from "./module-0177.mjs";
 import { codexAuthManager, onCodexAuthChange } from "./module-0162.mjs";
-import { configureOpenCodeModel, setOpenCodeApiKey, manageOpenCodeProviders, getOpenCodeProvidersInsightsSummary, manageOpenCodeTools, manageOpenCodeCommands, manageOpenCodeSkills, manageOpenCodePlugins, manageOpenCodeThemes, manageOpenCodeMarket, manageOpenCodeMemory, openCodeAttachContext, initOpenCodeToolFilter } from "./module-0161.mjs";
+import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
 import { testOpenAIModelsEndpoint } from "./module-0172.mjs";
 import { bridgeNoticeText } from "./module-0113.mjs";
 import { nativeHelperIfReady, ensureNativeHelper } from "./native-helper.mjs";
 
 
-// extensions/opencode/src/extension.ts
+// extensions/allde/src/extension.ts
 var extension_exports = {};
 
 __export(extension_exports, {
@@ -38,14 +38,14 @@ __export(extension_exports, {
 
 module.exports = __toCommonJS(extension_exports);
 
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
-// extensions/opencode/src/extension.ts
+// extensions/allde/src/extension.ts
 var vscode22 = __toESM(require("vscode"));
 
 
-// extensions/opencode/src/extension.ts
+// extensions/allde/src/extension.ts
 var activeBridge;
 
 var activeWorkspaceHub;
@@ -84,7 +84,7 @@ function bridgeDiffSnippet(diff, filePath) {
   return { before: before.join("\n"), after: after.join("\n") };
 }
 
-// OpenCode ae-fix27: 页面（网页类）放进侧栏等窄窗口时自动换行、去掉大边距。所有扩展网页统一注入一段窄宽样式。
+// AllDe ae-fix27: 页面（网页类）放进侧栏等窄窗口时自动换行、去掉大边距。所有扩展网页统一注入一段窄宽样式。
 var OC_NARROW_CSS = "@media (max-width: 600px) { html, body { overflow-x: hidden !important; } body { padding: 12px 10px 32px !important; } .hd-ic { display: none !important; } .search { margin: 0 !important; } pre, code { white-space: pre-wrap !important; word-break: break-word; } table { display: block; overflow-x: auto; max-width: 100%; } img, video, canvas, iframe { max-width: 100%; } input, select, textarea { max-width: 100% !important; box-sizing: border-box; } .hd { flex-wrap: wrap !important; gap: 8px; } .tabs { flex-wrap: wrap !important; overflow: visible !important; row-gap: 2px; } .tabs > button, .tabs > .tab { padding: 4px 8px !important; white-space: nowrap; } .search, .search input { width: 100% !important; box-sizing: border-box; } .toolbar { flex-wrap: wrap !important; } .toolbar > .search, .toolbar > select, .toolbar > label { flex: 1 1 100% !important; } .toolbar > select { width: 100% !important; } .bar, .row { flex-wrap: wrap !important; row-gap: 6px; } .item { flex-wrap: wrap !important; row-gap: 6px; } .item > .grow { flex: 1 1 100% !important; min-width: 0; } .item > .acts { margin-left: auto; } .name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; word-break: break-word; } .tag { white-space: normal !important; word-break: break-all; margin-left: 0 !important; } } @media (max-width: 600px) { .rv-bar { flex-wrap: wrap !important; row-gap: 4px; } .rv-tabs { flex: 1 1 100% !important; flex-wrap: wrap !important; overflow: visible !important; } .rv-ws { flex: 1 1 auto !important; width: auto !important; min-width: 0; } .rv-view { flex-direction: column !important; } .rv-side { width: auto !important; max-width: none !important; max-height: 35vh; border-right: 0 !important; border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,.25)); } .rv-editor { min-width: 0 !important; flex: 1 1 auto !important; } .rv-editor-head, .rv-subtabs { flex-wrap: wrap !important; row-gap: 4px; } .rv-name { min-width: 0 !important; flex: 1 1 100% !important; } .wk-tabs { flex-wrap: wrap !important; row-gap: 2px; } .wk-tab, .wk-tabs > button { flex: 0 0 auto !important; white-space: nowrap !important; } .wk-search { min-width: 0 !important; flex: 1 1 100% !important; } .tc-head { flex-wrap: wrap !important; row-gap: 4px; } .tc-head > h1 { white-space: nowrap !important; flex: 0 0 auto !important; } .tc-tabs { order: 5; flex: 1 1 100% !important; flex-wrap: wrap !important; overflow: visible !important; } .tc-tabs > button { white-space: nowrap; } }";
 function ocInjectNarrowCss(html) {
   if (typeof html !== "string" || html.includes("oc-narrow-css")) return html;
@@ -111,7 +111,7 @@ function ocInstallNarrowWebviewCss(vs) {
   try { Object.defineProperty(w, "__ocNarrowInstalled", { value: true }); } catch {}
 }
 
-// OpenCode Data-Hub Settings Manager v2: 在设置中管理全局统一数据存储路径，安全确认防误触，切换路径自动搬迁全部数据并删除旧目录残留
+// AllDe Data-Hub Settings Manager v2: 在设置中管理全局统一数据存储路径，安全确认防误触，切换路径自动搬迁全部数据并删除旧目录残留
 function ocRegisterDataStorageManager(context, vs, output) {
   const fsMod = require("node:fs");
   const pathMod = require("node:path");
@@ -128,24 +128,24 @@ function ocRegisterDataStorageManager(context, vs, output) {
     return !!rel && !rel.startsWith("..") && !pathMod.isAbsolute(rel);
   };
   const getPointerFile = () => {
-    if (process.env.OPENCODE_DATA_POINTER_FILE) return process.env.OPENCODE_DATA_POINTER_FILE;
+    if (process.env.ALLDE_DATA_POINTER_FILE) return process.env.ALLDE_DATA_POINTER_FILE;
     if (process.platform === "win32") {
-      return pathMod.join(process.env.APPDATA || pathMod.join(osMod.homedir(), "AppData", "Roaming"), "OpenCode", "data-location.json");
+      return pathMod.join(process.env.APPDATA || pathMod.join(osMod.homedir(), "AppData", "Roaming"), "AllDe", "data-location.json");
     }
     if (process.platform === "darwin") {
-      return pathMod.join(osMod.homedir(), "Library", "Application Support", "OpenCode", "data-location.json");
+      return pathMod.join(osMod.homedir(), "Library", "Application Support", "AllDe", "data-location.json");
     }
-    return pathMod.join(process.env.XDG_CONFIG_HOME || pathMod.join(osMod.homedir(), ".config"), "OpenCode", "data-location.json");
+    return pathMod.join(process.env.XDG_CONFIG_HOME || pathMod.join(osMod.homedir(), ".config"), "AllDe", "data-location.json");
   };
   const getDefaultRoot = () => {
-    if (process.env.OPENCODE_DEFAULT_DATA_ROOT) return process.env.OPENCODE_DEFAULT_DATA_ROOT;
+    if (process.env.ALLDE_DEFAULT_DATA_ROOT) return process.env.ALLDE_DEFAULT_DATA_ROOT;
     if (process.platform === "win32") {
-      return pathMod.join(process.env.LOCALAPPDATA || pathMod.join(osMod.homedir(), "AppData", "Local"), "OpenCode", "Data");
+      return pathMod.join(process.env.LOCALAPPDATA || pathMod.join(osMod.homedir(), "AppData", "Local"), "AllDe", "Data");
     }
     if (process.platform === "darwin") {
-      return pathMod.join(osMod.homedir(), "Library", "Application Support", "OpenCode", "Data");
+      return pathMod.join(osMod.homedir(), "Library", "Application Support", "AllDe", "Data");
     }
-    return pathMod.join(process.env.XDG_DATA_HOME || pathMod.join(osMod.homedir(), ".local", "share"), "OpenCode", "Data");
+    return pathMod.join(process.env.XDG_DATA_HOME || pathMod.join(osMod.homedir(), ".local", "share"), "AllDe", "Data");
   };
   const readPointer = () => {
     try {
@@ -163,8 +163,8 @@ function ocRegisterDataStorageManager(context, vs, output) {
   };
 
   const defaultRoot = pathMod.resolve(getDefaultRoot());
-  // activeAtBoot is the TRUE live Data Hub mounted by this running OpenCode instance.
-  const activeAtBoot = pathMod.resolve(process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || defaultRoot);
+  // activeAtBoot is the TRUE live Data Hub mounted by this running AllDe instance.
+  const activeAtBoot = pathMod.resolve(process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || defaultRoot);
 
   const getStagedRoot = () => {
     const ptr = readPointer();
@@ -180,11 +180,11 @@ function ocRegisterDataStorageManager(context, vs, output) {
 
   const updateSettingSilently = async (rootDir) => {
     const desired = settingValueForRoot(rootDir);
-    const current = String(vs.workspace.getConfiguration("opencode").get("data.storagePath", "") || "").trim();
+    const current = String(vs.workspace.getConfiguration("allde").get("data.storagePath", "") || "").trim();
     if ((desired === "" && current === "") || (desired && current && samePath(desired, current))) return;
     syncingSetting = true;
     try {
-      await vs.workspace.getConfiguration("opencode").update(
+      await vs.workspace.getConfiguration("allde").update(
         "data.storagePath",
         desired || undefined,
         vs.ConfigurationTarget.Global
@@ -201,12 +201,12 @@ function ocRegisterDataStorageManager(context, vs, output) {
     const trimmed = String(rawInput ?? "").trim();
     if (!trimmed) return { ok: true, targetRoot: defaultRoot };
     if (!pathMod.isAbsolute(trimmed)) {
-      return { ok: false, reason: "请输入完整的绝对文件夹路径（例如 D:\\OpenCode-Data），或留空以使用默认 C 盘目录。" };
+      return { ok: false, reason: "请输入完整的绝对文件夹路径（例如 D:\\AllDe-Data），或留空以使用默认 C 盘目录。" };
     }
     const resolved = pathMod.resolve(trimmed);
     const parsed = pathMod.parse(resolved);
     if (parsed.root === resolved) {
-      return { ok: false, reason: `不能直接将磁盘根目录（${resolved}）设为数据目录，请指定具体子文件夹（例如 ${pathMod.join(resolved, "OpenCode-Data")}）。` };
+      return { ok: false, reason: `不能直接将磁盘根目录（${resolved}）设为数据目录，请指定具体子文件夹（例如 ${pathMod.join(resolved, "AllDe-Data")}）。` };
     }
     if (process.platform === "win32" && !fsMod.existsSync(parsed.root)) {
       return { ok: false, reason: `磁盘盘符「${parsed.root}」不存在，请检查路径。` };
@@ -218,16 +218,16 @@ function ocRegisterDataStorageManager(context, vs, output) {
       process.env.SystemRoot,
       process.env.ProgramFiles,
       process.env["ProgramFiles(x86)"],
-      process.env.APPDATA ? pathMod.join(process.env.APPDATA, "OpenCode") : "",
-      process.env.LOCALAPPDATA ? pathMod.join(process.env.LOCALAPPDATA, "OpenCode") : ""
+      process.env.APPDATA ? pathMod.join(process.env.APPDATA, "AllDe") : "",
+      process.env.LOCALAPPDATA ? pathMod.join(process.env.LOCALAPPDATA, "AllDe") : ""
     ].filter(Boolean);
     for (const dir of forbidden) {
       if (samePath(resolved, dir)) {
-        return { ok: false, reason: `不能将系统目录（${resolved}）直接设为 OpenCode 数据目录，请选择专门的新建文件夹。` };
+        return { ok: false, reason: `不能将系统目录（${resolved}）直接设为 AllDe 数据目录，请选择专门的新建文件夹。` };
       }
     }
-    if (fsMod.existsSync(pathMod.join(resolved, "OpenCode.exe")) || fsMod.existsSync(pathMod.join(resolved, "resources", "app"))) {
-      return { ok: false, reason: `不能将 OpenCode 程序安装目录（${resolved}）设为数据目录，请选择独立的数据文件夹。` };
+    if (fsMod.existsSync(pathMod.join(resolved, "AllDe.exe")) || fsMod.existsSync(pathMod.join(resolved, "resources", "app"))) {
+      return { ok: false, reason: `不能将 AllDe 程序安装目录（${resolved}）设为数据目录，请选择独立的数据文件夹。` };
     }
     if (!samePath(resolved, activeAtBoot) && (isSubPath(activeAtBoot, resolved) || isSubPath(resolved, activeAtBoot))) {
       return { ok: false, reason: "新数据存储路径不能嵌套在当前数据目录内部或直接包含当前数据目录，请选择同级或其他盘的独立文件夹。" };
@@ -239,7 +239,7 @@ function ocRegisterDataStorageManager(context, vs, output) {
     try {
       const exe = process.execPath;
       const pid = process.ppid || process.pid;
-      const waitScript = `const cp=require("child_process");const exe=${JSON.stringify(exe)};const pid=${Number(pid)};let n=0;const t=setInterval(()=>{n++;let alive=false;try{process.kill(pid,0);alive=true;}catch{}if(!alive||n>=30){clearInterval(t);const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.OPENCODE_DATA_ROOT;delete env.VSCODE_PORTABLE;delete env.OPENCODE_AUTOMATION_HOME;delete env.OPENCODE_MULTICA_HOME;delete env.HARK_ASR_HOME;const c=cp.spawn(exe,[],{env,detached:true,stdio:"ignore",windowsHide:false});c.unref();process.exit(0);}},400);`;
+      const waitScript = `const cp=require("child_process");const exe=${JSON.stringify(exe)};const pid=${Number(pid)};let n=0;const t=setInterval(()=>{n++;let alive=false;try{process.kill(pid,0);alive=true;}catch{}if(!alive||n>=30){clearInterval(t);const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.ALLDE_DATA_ROOT;delete env.VSCODE_PORTABLE;delete env.ALLDE_AUTOMATION_HOME;delete env.ALLDE_MULTICA_HOME;delete env.HARK_ASR_HOME;const c=cp.spawn(exe,[],{env,detached:true,stdio:"ignore",windowsHide:false});c.unref();process.exit(0);}},400);`;
       const launcher = cpMod.spawn(exe, ["-e", waitScript], {
         env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
         detached: true,
@@ -258,7 +258,7 @@ function ocRegisterDataStorageManager(context, vs, output) {
     const check = validateCandidatePath(rawInput);
     if (!check.ok) {
       await updateSettingSilently(prevStaged);
-      void vs.window.showErrorMessage(`OpenCode 数据存储路径无效：${check.reason}`);
+      void vs.window.showErrorMessage(`AllDe 数据存储路径无效：${check.reason}`);
       return;
     }
     const targetRoot = check.targetRoot;
@@ -272,7 +272,7 @@ function ocRegisterDataStorageManager(context, vs, output) {
       promptingUser = true;
       try {
         const pick = await vs.window.showWarningMessage(
-          `确认将 OpenCode 数据存储路径更改为「${targetRoot}」吗？重启后将自动把「${activeAtBoot}」中的全部对话、设置、密钥与规则搬迁至新目录，并彻底删除旧位置残留。`,
+          `确认将 AllDe 数据存储路径更改为「${targetRoot}」吗？重启后将自动把「${activeAtBoot}」中的全部对话、设置、密钥与规则搬迁至新目录，并彻底删除旧位置残留。`,
           "确认并立即重启",
           "确认（稍后手动重启）",
           "取消"
@@ -350,7 +350,7 @@ function ocRegisterDataStorageManager(context, vs, output) {
     }
 
     const action = await vs.window.showInformationMessage(
-      `OpenCode 数据存储目录已设为「${targetRoot}」。重启后将自动把全部对话、设置、密钥与规则搬迁过去，并彻底删除旧目录「${activeAtBoot}」残留。`,
+      `AllDe 数据存储目录已设为「${targetRoot}」。重启后将自动把全部对话、设置、密钥与规则搬迁过去，并彻底删除旧目录「${activeAtBoot}」残留。`,
       "立即重启并完成迁移",
       "稍后手动重启"
     );
@@ -361,7 +361,7 @@ function ocRegisterDataStorageManager(context, vs, output) {
 
   let debounceTimer = null;
   context.subscriptions.push(
-    vs.commands.registerCommand("opencode.selectDataStoragePath", async () => {
+    vs.commands.registerCommand("allde.selectDataStoragePath", async () => {
       const current = getStagedRoot();
       let defaultUri;
       try { defaultUri = vs.Uri.file(current); } catch {}
@@ -370,8 +370,8 @@ function ocRegisterDataStorageManager(context, vs, output) {
         canSelectFolders: true,
         canSelectMany: false,
         defaultUri,
-        openLabel: "设为 OpenCode 数据目录并迁移",
-        title: "选择 OpenCode 全局数据存储文件夹（自动迁移现有数据并删除旧位置残留）"
+        openLabel: "设为 AllDe 数据目录并迁移",
+        title: "选择 AllDe 全局数据存储文件夹（自动迁移现有数据并删除旧位置残留）"
       });
       if (!picked || !picked[0]) return;
       if (debounceTimer) {
@@ -380,7 +380,7 @@ function ocRegisterDataStorageManager(context, vs, output) {
       }
       await applyNewStoragePath(picked[0].fsPath, { viaPicker: true });
     }),
-    vs.commands.registerCommand("opencode.openDataStorageFolder", async () => {
+    vs.commands.registerCommand("allde.openDataStorageFolder", async () => {
       const target = fsMod.existsSync(getStagedRoot()) ? getStagedRoot() : activeAtBoot;
       try {
         await vs.env.openExternal(vs.Uri.file(target));
@@ -388,12 +388,12 @@ function ocRegisterDataStorageManager(context, vs, output) {
     }),
     vs.workspace.onDidChangeConfiguration((event) => {
       if (syncingSetting || promptingUser) return;
-      if (!event.affectsConfiguration("opencode.data.storagePath")) return;
+      if (!event.affectsConfiguration("allde.data.storagePath")) return;
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         debounceTimer = null;
         if (syncingSetting || promptingUser) return;
-        const val = vs.workspace.getConfiguration("opencode").get("data.storagePath", "");
+        const val = vs.workspace.getConfiguration("allde").get("data.storagePath", "");
         void applyNewStoragePath(val, { viaPicker: false });
       }, 1500);
     }),
@@ -402,17 +402,17 @@ function ocRegisterDataStorageManager(context, vs, output) {
 }
 
 async function activate(context) {
-  try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[OpenCode] narrow css install failed", e); }
-  const output2 = vscode22.window.createOutputChannel("OpenCode");
+  try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
+  const output2 = vscode22.window.createOutputChannel("AllDe");
   try { ocRegisterDataStorageManager(context, vscode22, output2); } catch (e) { output2.appendLine("[data-hub] init failed: " + (e?.message || e)); }
-  // OpenCode: 模型供应商先于耗时的初始化注册，否则启动后模型选择器会长时间显示 0 个模型
-  const apiModelProvider = new OpenCodeLanguageModelProvider(context, "api");
-  const codexModelProvider = new OpenCodeLanguageModelProvider(context, "codex");
+  // AllDe: 模型供应商先于耗时的初始化注册，否则启动后模型选择器会长时间显示 0 个模型
+  const apiModelProvider = new AllDeLanguageModelProvider(context, "api");
+  const codexModelProvider = new AllDeLanguageModelProvider(context, "codex");
   context.subscriptions.push(
     apiModelProvider,
     codexModelProvider,
-    vscode22.lm.registerLanguageModelChatProvider("opencode", apiModelProvider),
-    vscode22.lm.registerLanguageModelChatProvider("opencode-codex", codexModelProvider)
+    vscode22.lm.registerLanguageModelChatProvider("allde", apiModelProvider),
+    vscode22.lm.registerLanguageModelChatProvider("allde-codex", codexModelProvider)
   );
   registerSkillCenter(context, output2);
   const externalMcp = new ExternalMcpCenter(context, output2);
@@ -421,7 +421,7 @@ async function activate(context) {
   await initializeBundledDefaults(context,externalMcp.catalog,bundledSkillsDirectory,message=>output2.appendLine(message)).catch(error => {
     const detail = error instanceof Error ? error.message : String(error);
     output2.appendLine('[defaults] initialization failed; continuing Bridge activation: ' + detail);
-    void vscode22.window.showWarningMessage('OpenCode 默认组件初始化失败：' + detail + '。Bridge 将继续初始化；请在输出面板查看详情。');
+    void vscode22.window.showWarningMessage('AllDe 默认组件初始化失败：' + detail + '。Bridge 将继续初始化；请在输出面板查看详情。');
   });
   const ideToolBroker = new IdeToolBroker();
   const automation = createAutomationService(context, vscode22);
@@ -436,16 +436,16 @@ async function activate(context) {
   externalMcp.attachBridge(bridge);
   activeBridge = bridge;
   const performanceItem=vscode22.window.createStatusBarItem(vscode22.StatusBarAlignment.Left,10);
-  performanceItem.name='OpenCode AI scheduling';performanceItem.command='opencode.bridge.showConcurrency';
+  performanceItem.name='AllDe AI scheduling';performanceItem.command='allde.bridge.showConcurrency';
   const updatePerformance=()=>{const c=bridge.getConcurrencyStatus();const text=`$(pulse) AI ${c.active+c.external.active} | 队列 ${c.waiting+c.external.waiting}`;if(performanceItem.text!==text)performanceItem.text=text;performanceItem.tooltip=`内置 ${c.active}/${c.limit}; 外部 ${c.external.active}/${c.external.limit}; 最近排队 ${c.lastTiming.queueWaitMs||0}ms / 执行 ${c.lastTiming.executionMs||0}ms`;};
   updatePerformance();performanceItem.show();const performanceTimer=setInterval(updatePerformance,2000);performanceTimer.unref?.();
-  context.subscriptions.push(performanceItem,{dispose(){clearInterval(performanceTimer);}},vscode22.commands.registerCommand('opencode.bridge.showConcurrency',()=>{const c=bridge.getConcurrencyStatus();output2.appendLine('[scheduler] '+JSON.stringify(c));output2.show(true);return c;}));
+  context.subscriptions.push(performanceItem,{dispose(){clearInterval(performanceTimer);}},vscode22.commands.registerCommand('allde.bridge.showConcurrency',()=>{const c=bridge.getConcurrencyStatus();output2.appendLine('[scheduler] '+JSON.stringify(c));output2.show(true);return c;}));
   const bridgeReady = bridge.initialize();
   const workspaceHub = new WorkspaceHubController(context, bridge, output2);
   activeWorkspaceHub = workspaceHub;
-  // OpenCode web-remote-20261122: /web/ 网页端（默认关闭；开关、地址、访问密码在 Bridge 页「网页端」）
+  // AllDe web-remote-20261122: /web/ 网页端（默认关闭；开关、地址、访问密码在 Bridge 页「网页端」）
   try { context.subscriptions.push(ocRegisterWebRemote(context, bridge, output2)); } catch (error) { output2.appendLine("[web-remote] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
-  // floatball-20261125：悬浮球对话面板（窗口在主进程 opencode-floatball.mjs，页面 / 接口在 floatball.mjs）
+  // floatball-20261125：悬浮球对话面板（窗口在主进程 allde-floatball.mjs，页面 / 接口在 floatball.mjs）
   try { context.subscriptions.push(ocRegisterFloatBall(context, output2)); } catch (error) { output2.appendLine("[floatball] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
   context.subscriptions.push(createLocalAssistantSourceLink(context, { bridge, workspaceHub, trusted: () => vscode22.workspace.isTrusted, log: message => output2.appendLine(message) }));
   const runtime = new RuntimeClient(
@@ -456,9 +456,9 @@ async function activate(context) {
     automation
   );
   const branchStore = new BranchStateStore(context, output2);
-  const participant = registerOpenCodeNativeChat(context, runtime, output2, {
-    opencode: apiModelProvider,
-    "opencode-codex": codexModelProvider
+  const participant = registerAllDeNativeChat(context, runtime, output2, {
+    allde: apiModelProvider,
+    "allde-codex": codexModelProvider
   }, branchStore, bridge);
   const customAgentDiscoveryCts = new vscode22.CancellationTokenSource();
   context.subscriptions.push(
@@ -473,64 +473,64 @@ async function activate(context) {
     participant,
     customAgentDiscoveryCts,
     vscode22.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("opencode.model")) apiModelProvider.refresh();
+      if (event.affectsConfiguration("allde.model")) apiModelProvider.refresh();
     }),
     onCodexAuthChange(() => codexModelProvider.refresh()),
-    // OpenCode: 提供商列表或密钥变化时刷新模型选择器
-    vscode22.commands.registerCommand("opencode.providers.refreshModels", () => apiModelProvider.refresh()),
+    // AllDe: 提供商列表或密钥变化时刷新模型选择器
+    vscode22.commands.registerCommand("allde.providers.refreshModels", () => apiModelProvider.refresh()),
     context.secrets.onDidChange((event) => {
-      if (String(event?.key || "").startsWith("opencode.provider.")) apiModelProvider.refresh();
+      if (String(event?.key || "").startsWith("allde.provider.")) apiModelProvider.refresh();
     }),
-    vscode22.commands.registerCommand("opencode.codex.openView", async () => {
+    vscode22.commands.registerCommand("allde.codex.openView", async () => {
       await vscode22.commands.executeCommand("aiCustomization.openManagementEditor", "codex");
     }),
-    vscode22.commands.registerCommand("opencode.configureModel", async () => {
-      const changed = await configureOpenCodeModel(context);
+    vscode22.commands.registerCommand("allde.configureModel", async () => {
+      const changed = await configureAllDeModel(context);
       if (changed) {
         apiModelProvider.refresh();
-        await vscode22.window.showInformationMessage("OpenCode model configuration saved.");
+        await vscode22.window.showInformationMessage("AllDe model configuration saved.");
       }
     }),
-    vscode22.commands.registerCommand("opencode.setApiKey", () => setOpenCodeApiKey(context)),
-    (initOpenCodeToolFilter(context), vscode22.commands.registerCommand("opencode.manageTools", () => manageOpenCodeTools(context))),
-    vscode22.commands.registerCommand("opencode.manageCommands", () => manageOpenCodeCommands(context)),
-    vscode22.commands.registerCommand("opencode.manageSkills", () => manageOpenCodeSkills(context)),
-    vscode22.commands.registerCommand("opencode.managePlugins", () => manageOpenCodePlugins(context)),
-    vscode22.commands.registerCommand("opencode.manageThemes", (tab) => manageOpenCodeThemes(context, typeof tab === "string" ? tab : void 0)),
-    vscode22.commands.registerCommand("opencode.openMarket", (tab, opts) => manageOpenCodeMarket(context, typeof tab === "string" ? tab : void 0, opts && typeof opts === "object" ? opts : void 0)),
-    // OpenCode memory-step01: 记忆库窗口
-    vscode22.commands.registerCommand("opencode.openMemory", () => manageOpenCodeMemory(context)),
-    vscode22.commands.registerCommand("opencode.attachContext", () => openCodeAttachContext(context)),
-    vscode22.commands.registerCommand("opencode.manageProviders", async () => {
-      await manageOpenCodeProviders(context, () => apiModelProvider.refresh());
+    vscode22.commands.registerCommand("allde.setApiKey", () => setAllDeApiKey(context)),
+    (initAllDeToolFilter(context), vscode22.commands.registerCommand("allde.manageTools", () => manageAllDeTools(context))),
+    vscode22.commands.registerCommand("allde.manageCommands", () => manageAllDeCommands(context)),
+    vscode22.commands.registerCommand("allde.manageSkills", () => manageAllDeSkills(context)),
+    vscode22.commands.registerCommand("allde.managePlugins", () => manageAllDePlugins(context)),
+    vscode22.commands.registerCommand("allde.manageThemes", (tab) => manageAllDeThemes(context, typeof tab === "string" ? tab : void 0)),
+    vscode22.commands.registerCommand("allde.openMarket", (tab, opts) => manageAllDeMarket(context, typeof tab === "string" ? tab : void 0, opts && typeof opts === "object" ? opts : void 0)),
+    // AllDe memory-step01: 记忆库窗口
+    vscode22.commands.registerCommand("allde.openMemory", () => manageAllDeMemory(context)),
+    vscode22.commands.registerCommand("allde.attachContext", () => allDeAttachContext(context)),
+    vscode22.commands.registerCommand("allde.manageProviders", async () => {
+      await manageAllDeProviders(context, () => apiModelProvider.refresh());
     }),
-    vscode22.commands.registerCommand("opencode.providers.insightsSummary", async (force) => {
-      return getOpenCodeProvidersInsightsSummary(context, !!force);
+    vscode22.commands.registerCommand("allde.providers.insightsSummary", async (force) => {
+      return getAllDeProvidersInsightsSummary(context, !!force);
     }),
-    vscode22.commands.registerCommand("opencode.branch.getGroupState", async (groupId) => {
+    vscode22.commands.registerCommand("allde.branch.getGroupState", async (groupId) => {
       if (typeof groupId !== "string" || !groupId) return void 0;
       await branchStore.ensureLoaded();
       return branchStore.getState(groupId);
     }),
-    vscode22.commands.registerCommand("opencode.branch.adoptVariant", async (groupId, variantId) => {
+    vscode22.commands.registerCommand("allde.branch.adoptVariant", async (groupId, variantId) => {
       if (typeof groupId !== "string" || typeof variantId !== "string" || !groupId || !variantId) return;
       await branchStore.ensureLoaded();
       branchStore.adopt(groupId, variantId);
     }),
-    vscode22.commands.registerCommand("opencode.branch.setActiveVariant", async (groupId, variantId) => {
+    vscode22.commands.registerCommand("allde.branch.setActiveVariant", async (groupId, variantId) => {
       if (typeof groupId !== "string" || typeof variantId !== "string" || !groupId || !variantId) return;
       await branchStore.ensureLoaded();
       branchStore.setActiveVariant(groupId, variantId);
     }),
-    vscode22.commands.registerCommand("opencode.pickMergeModel", async () => {
-      const models = await vscode22.lm.selectChatModels({ vendor: "opencode" });
-      const codexModels = await vscode22.lm.selectChatModels({ vendor: "opencode-codex" });
+    vscode22.commands.registerCommand("allde.pickMergeModel", async () => {
+      const models = await vscode22.lm.selectChatModels({ vendor: "allde" });
+      const codexModels = await vscode22.lm.selectChatModels({ vendor: "allde-codex" });
       const all = [...models, ...codexModels];
       if (all.length === 0) {
-        await vscode22.window.showWarningMessage("No OpenCode models available to pick as the merge model.");
+        await vscode22.window.showWarningMessage("No AllDe models available to pick as the merge model.");
         return;
       }
-      const current = vscode22.workspace.getConfiguration("opencode").get("multiModel.mergeModel", "");
+      const current = vscode22.workspace.getConfiguration("allde").get("multiModel.mergeModel", "");
       const picked = await vscode22.window.showQuickPick(
         all.map((model) => ({
           label: model.name,
@@ -542,22 +542,22 @@ async function activate(context) {
         { title: "Multi-Model Rounds \xB7 Select Merge Model", placeHolder: "Select the model that verifies and summarizes the branch plans" }
       );
       if (!picked) return;
-      await vscode22.workspace.getConfiguration("opencode").update(
+      await vscode22.workspace.getConfiguration("allde").update(
         "multiModel.mergeModel",
         `${picked.vendor}/${picked.id}`,
         vscode22.ConfigurationTarget.Global
       );
       await vscode22.window.showInformationMessage(`Merge model set to ${picked.label} (${picked.vendor}/${picked.id})`);
     }),
-    vscode22.commands.registerCommand("opencode.pickBranchModels", async () => {
-      const models = await vscode22.lm.selectChatModels({ vendor: "opencode" });
-      const codexModels = await vscode22.lm.selectChatModels({ vendor: "opencode-codex" });
+    vscode22.commands.registerCommand("allde.pickBranchModels", async () => {
+      const models = await vscode22.lm.selectChatModels({ vendor: "allde" });
+      const codexModels = await vscode22.lm.selectChatModels({ vendor: "allde-codex" });
       const all = [...models, ...codexModels];
       if (all.length === 0) {
-        await vscode22.window.showWarningMessage("\u6CA1\u6709\u53EF\u7528\u7684 OpenCode \u6A21\u578B\uFF0C\u65E0\u6CD5\u8BBE\u7F6E\u591A\u6A21\u578B\u5206\u652F\u3002");
+        await vscode22.window.showWarningMessage("\u6CA1\u6709\u53EF\u7528\u7684 AllDe \u6A21\u578B\uFF0C\u65E0\u6CD5\u8BBE\u7F6E\u591A\u6A21\u578B\u5206\u652F\u3002");
         return;
       }
-      const configuration = vscode22.workspace.getConfiguration("opencode");
+      const configuration = vscode22.workspace.getConfiguration("allde");
       const current = configuration.get("multiModel.branchModels", []);
       const currentList = Array.isArray(current) ? current.filter((item) => typeof item === "string") : [];
       const picked = await vscode22.window.showQuickPick(
@@ -574,18 +574,18 @@ async function activate(context) {
       const added = chosen.filter((identifier) => !kept.includes(identifier)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
       await configuration.update("multiModel.branchModels", [...kept, ...added], vscode22.ConfigurationTarget.Global);
     }),
-    vscode22.commands.registerCommand("opencode.multiModel.applyBranch", async (info) => applyBranchWorktreeCommand(info, output2)),
-    vscode22.commands.registerCommand("opencode.multiModel.discardBranch", async (info) => discardBranchWorktreeCommand(info)),
-    vscode22.commands.registerCommand("opencode.multiModel.cleanupWorktrees", async () => cleanupBranchWorktreesCommand(context)),
-    vscode22.commands.registerCommand("opencode.multiModel.cancelParallelBranches", async (batchId, abandon) => cancelParallelBranchesCommand(typeof batchId === "string" ? batchId : void 0, abandon === true, output2)),
-    vscode22.commands.registerCommand("opencode.multiModel.manageParallelBranches", async () => manageParallelBranchesCommand(output2)),
-    vscode22.commands.registerCommand("opencode.testApiEndpoint", async (input = {}) => {
+    vscode22.commands.registerCommand("allde.multiModel.applyBranch", async (info) => applyBranchWorktreeCommand(info, output2)),
+    vscode22.commands.registerCommand("allde.multiModel.discardBranch", async (info) => discardBranchWorktreeCommand(info)),
+    vscode22.commands.registerCommand("allde.multiModel.cleanupWorktrees", async () => cleanupBranchWorktreesCommand(context)),
+    vscode22.commands.registerCommand("allde.multiModel.cancelParallelBranches", async (batchId, abandon) => cancelParallelBranchesCommand(typeof batchId === "string" ? batchId : void 0, abandon === true, output2)),
+    vscode22.commands.registerCommand("allde.multiModel.manageParallelBranches", async () => manageParallelBranchesCommand(output2)),
+    vscode22.commands.registerCommand("allde.testApiEndpoint", async (input = {}) => {
       const baseUrl = typeof input?.baseUrl === "string" ? input.baseUrl.trim() : "";
       const apiKey = typeof input?.apiKey === "string" ? input.apiKey.trim() : "";
       if (!baseUrl) return { ok: false, error: "Missing API endpoint URL." };
       return testOpenAIModelsEndpoint(baseUrl, apiKey, input.protocol, (diagnostic) => output2.appendLine(diagnostic));
     }),
-    vscode22.commands.registerCommand("opencode.codex.login", async () => {
+    vscode22.commands.registerCommand("allde.codex.login", async () => {
       const status = await codexAuthManager.getStatus();
       if (status.signedIn) {
         void vscode22.window.showWarningMessage(
@@ -614,7 +614,7 @@ async function activate(context) {
         void vscode22.window.showErrorMessage(`Codex sign-in failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
     }),
-    vscode22.commands.registerCommand("opencode.codex.logout", async () => {
+    vscode22.commands.registerCommand("allde.codex.logout", async () => {
       const status = await codexAuthManager.getStatus();
       if (!status.signedIn) {
         void vscode22.window.showInformationMessage("Not signed in to Codex.");
@@ -634,7 +634,7 @@ async function activate(context) {
         void vscode22.window.showErrorMessage(`Failed to sign out of Codex: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
     }),
-    vscode22.commands.registerCommand("opencode.codex.relogin", async () => {
+    vscode22.commands.registerCommand("allde.codex.relogin", async () => {
       const status = await codexAuthManager.getStatus();
       if (status.signedIn) {
         const choice = await vscode22.window.showWarningMessage(
@@ -650,33 +650,33 @@ async function activate(context) {
           return;
         }
       }
-      await vscode22.commands.executeCommand("opencode.codex.login");
+      await vscode22.commands.executeCommand("allde.codex.login");
     }),
-    vscode22.commands.registerCommand("opencode.selectSourceRepoFolder", async () => {
-      const picked = await vscode22.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: "设为 OpenCode 源码仓目录", title: "选择包含 opencode/ 构建产物的 OpenCode-Source 源码根目录" });
+    vscode22.commands.registerCommand("allde.selectSourceRepoFolder", async () => {
+      const picked = await vscode22.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: "设为 AllDe 源码仓目录", title: "选择包含 allde/ 构建产物的 AllDe-Source 源码根目录" });
       const chosen = picked?.[0]?.fsPath;
       if (!chosen) return;
-      await vscode22.workspace.getConfiguration("opencode.update").update("sourceRepoPath", chosen, vscode22.ConfigurationTarget.Global);
-      await context.globalState.update("opencode.lastKnownSourceRepoRoot", chosen);
-      void vscode22.window.showInformationMessage(`已记住 OpenCode 源码仓目录：${chosen}`);
+      await vscode22.workspace.getConfiguration("allde.update").update("sourceRepoPath", chosen, vscode22.ConfigurationTarget.Global);
+      await context.globalState.update("allde.lastKnownSourceRepoRoot", chosen);
+      void vscode22.window.showInformationMessage(`已记住 AllDe 源码仓目录：${chosen}`);
       return chosen;
     }),
-    vscode22.commands.registerCommand("opencode.warmupSyncExternal", () => true),
-    vscode22.commands.registerCommand("opencode.syncExternalRuntime", async (opts) => {
+    vscode22.commands.registerCommand("allde.warmupSyncExternal", () => true),
+    vscode22.commands.registerCommand("allde.syncExternalRuntime", async (opts) => {
       const fsSync = require("node:fs"), pathSync = require("node:path"), osSync = require("node:os"), cryptoSync = require("node:crypto"), cpSync = require("node:child_process");
       const targetDir = pathSync.dirname(process.execPath);
       const isValidRepo = (dir) => {
         if (!dir || typeof dir !== "string") return false;
         try {
           const r = pathSync.resolve(dir.trim());
-          return fsSync.existsSync(pathSync.join(r, "opencode", "OPENCODE-RELEASE.json"));
+          return fsSync.existsSync(pathSync.join(r, "allde", "ALLDE-RELEASE.json"));
         } catch { return false; }
       };
       const discoverRepoRoot = () => {
-        const DEFAULT_SOURCE_REPO = "E:\\OpenCode-Source";
-        const cfgPath = String(vscode22.workspace.getConfiguration("opencode.update").get("sourceRepoPath", DEFAULT_SOURCE_REPO) || DEFAULT_SOURCE_REPO).trim();
+        const DEFAULT_SOURCE_REPO = "E:\\AllDe-Source";
+        const cfgPath = String(vscode22.workspace.getConfiguration("allde.update").get("sourceRepoPath", DEFAULT_SOURCE_REPO) || DEFAULT_SOURCE_REPO).trim();
         if (isValidRepo(cfgPath)) return pathSync.resolve(cfgPath);
-        const lastKnown = context.globalState.get("opencode.lastKnownSourceRepoRoot");
+        const lastKnown = context.globalState.get("allde.lastKnownSourceRepoRoot");
         if (isValidRepo(lastKnown)) return pathSync.resolve(String(lastKnown));
         if (isValidRepo(DEFAULT_SOURCE_REPO)) return pathSync.resolve(DEFAULT_SOURCE_REPO);
         const candidates = new Set();
@@ -685,14 +685,14 @@ async function activate(context) {
           let cur = wf?.uri?.fsPath;
           for (let d = 0; d < 4 && cur; d++) { addCand(cur); const par = pathSync.dirname(cur); if (par === cur) break; cur = par; }
         }
-        addCand(pathSync.resolve(targetDir, "..", "OpenCode-Source"));
+        addCand(pathSync.resolve(targetDir, "..", "AllDe-Source"));
         addCand(pathSync.resolve(targetDir, ".."));
         const home = osSync.homedir();
-        for (const sub of ["OpenCode-Source", "Desktop/OpenCode-Source", "Documents/OpenCode-Source", "source/OpenCode-Source", "code/OpenCode-Source"]) addCand(pathSync.join(home, sub));
+        for (const sub of ["AllDe-Source", "Desktop/AllDe-Source", "Documents/AllDe-Source", "source/AllDe-Source", "code/AllDe-Source"]) addCand(pathSync.join(home, sub));
         if (process.platform === "win32") {
           for (const ch of "DEFGHIJKLMNOPQRSTUVWXYZC") {
             if (!fsSync.existsSync(ch + ":\\")) continue;
-            for (const sub of ["OpenCode-Source", "opencode-source", "code\\OpenCode-Source", "Projects\\OpenCode-Source", "dev\\OpenCode-Source", "src\\OpenCode-Source"]) {
+            for (const sub of ["AllDe-Source", "allde-source", "code\\AllDe-Source", "Projects\\AllDe-Source", "dev\\AllDe-Source", "src\\AllDe-Source"]) {
               addCand(`${ch}:\\${sub}`);
             }
           }
@@ -702,7 +702,7 @@ async function activate(context) {
           if (!isValidRepo(c)) continue;
           let ts = 0;
           try {
-            ts = fsSync.statSync(pathSync.join(c, "opencode", "OPENCODE-RELEASE.json")).mtimeMs;
+            ts = fsSync.statSync(pathSync.join(c, "allde", "ALLDE-RELEASE.json")).mtimeMs;
           } catch {}
           if (ts > bestTs) { bestTs = ts; best = c; }
         }
@@ -710,29 +710,29 @@ async function activate(context) {
       };
       let wsFolder = (opts && typeof opts.wsFolder === "string" && isValidRepo(opts.wsFolder)) ? pathSync.resolve(opts.wsFolder) : discoverRepoRoot();
       if (!wsFolder) {
-        const pickBtn = await vscode22.window.showWarningMessage("未找到包含 opencode 打包产物的源码目录（需先运行 打包.cmd）。是否手动选择源码目录？", { modal: true }, "选择源码仓目录…");
+        const pickBtn = await vscode22.window.showWarningMessage("未找到包含 allde 打包产物的源码目录（需先运行 打包.cmd）。是否手动选择源码目录？", { modal: true }, "选择源码仓目录…");
         if (pickBtn !== "选择源码仓目录…") return;
-        const manual = await vscode22.commands.executeCommand("opencode.selectSourceRepoFolder");
+        const manual = await vscode22.commands.executeCommand("allde.selectSourceRepoFolder");
         if (!manual || !isValidRepo(String(manual))) {
-          if (manual) void vscode22.window.showErrorMessage(`目录 ${manual} 下缺少 opencode\\OPENCODE-RELEASE.json，请先运行 打包.cmd。`);
+          if (manual) void vscode22.window.showErrorMessage(`目录 ${manual} 下缺少 allde\\ALLDE-RELEASE.json，请先运行 打包.cmd。`);
           return;
         }
         wsFolder = pathSync.resolve(String(manual));
       }
-      void context.globalState.update("opencode.lastKnownSourceRepoRoot", wsFolder);
+      void context.globalState.update("allde.lastKnownSourceRepoRoot", wsFolder);
       try {
         const fsp = fsSync.promises;
         const norm = (p) => process.platform === "win32" ? pathSync.resolve(p).toLowerCase() : pathSync.resolve(p);
         const notLinked = async (file) => { const parent = pathSync.dirname(file); if (parent !== file) await notLinked(parent); try { if ((await fsp.lstat(file)).isSymbolicLink()) throw Error("更新路径不能是链接：" + file); } catch (e) { if (e.code !== "ENOENT") throw e; } };
-        const sourceDir = pathSync.join(wsFolder, "opencode");
+        const sourceDir = pathSync.join(wsFolder, "allde");
         if (norm(targetDir) === norm(sourceDir)) {
-          void vscode22.window.showInformationMessage("已是最新（当前运行目录即源码 opencode 目录）");
+          void vscode22.window.showInformationMessage("已是最新（当前运行目录即源码 allde 目录）");
           return;
         }
-        const receiptFile = pathSync.join(sourceDir, "OPENCODE-RELEASE.json"); await notLinked(receiptFile);
+        const receiptFile = pathSync.join(sourceDir, "ALLDE-RELEASE.json"); await notLinked(receiptFile);
         const release = JSON.parse(await fsp.readFile(receiptFile, "utf8"));
-        if (!Array.isArray(release?.files) || !release.files.length) throw Error("源码 opencode\\OPENCODE-RELEASE.json 清单不完整。");
-        const installed = JSON.parse(await fsp.readFile(pathSync.join(targetDir, "OPENCODE-RELEASE.json"), "utf8"));
+        if (!Array.isArray(release?.files) || !release.files.length) throw Error("源码 allde\\ALLDE-RELEASE.json 清单不完整。");
+        const installed = JSON.parse(await fsp.readFile(pathSync.join(targetDir, "ALLDE-RELEASE.json"), "utf8"));
 
         // 内存比对精确差异（新增 / 更新 / 移除 / 变更体积）
         const priorMap = new Map();
@@ -744,14 +744,14 @@ async function activate(context) {
         let addedCount = 0, updatedCount = 0, removedCount = 0, changedBytes = 0;
         for (const f of release.files) {
           const k = String(f?.path || f?.rel || "").replaceAll("\\", "/");
-          if (!k || k.toLowerCase() === "opencode-release.json") continue;
+          if (!k || k.toLowerCase() === "allde-release.json") continue;
           srcNames.add(k);
           const prev = priorMap.get(k);
           if (!prev) { addedCount++; changedBytes += Number(f.bytes) || 0; }
           else if (prev.sha256 !== f.sha256 || prev.bytes !== f.bytes) { updatedCount++; changedBytes += Number(f.bytes) || 0; }
         }
         for (const k of priorMap.keys()) {
-          if (!srcNames.has(k) && k.toLowerCase() !== "opencode-release.json") removedCount++;
+          if (!srcNames.has(k) && k.toLowerCase() !== "allde-release.json") removedCount++;
         }
 
         if ((release.packageId && installed.packageId === release.packageId) || (addedCount === 0 && updatedCount === 0 && removedCount === 0)) {
@@ -778,8 +778,8 @@ async function activate(context) {
           ? btnUpdate
           : await vscode22.window.showInformationMessage("更新到源码新版", { modal: true, detail }, btnUpdate, "更改源码路径…");
         if (pick === "更改源码路径…") {
-          const chosen = await vscode22.commands.executeCommand("opencode.selectSourceRepoFolder");
-          if (chosen) return vscode22.commands.executeCommand("opencode.syncExternalRuntime", { wsFolder: chosen });
+          const chosen = await vscode22.commands.executeCommand("allde.selectSourceRepoFolder");
+          if (chosen) return vscode22.commands.executeCommand("allde.syncExternalRuntime", { wsFolder: chosen });
           return;
         }
         if (pick !== btnUpdate) return;
@@ -794,9 +794,9 @@ async function activate(context) {
           const wasRunning = st && (st.state === "running" || st.state === "starting" || st.state === "reconnecting");
           if (wasRunning) {
             bridgeResumePayload = { wasRunning: true, domain: st.domain || "", savedAt: Date.now() };
-            await context.globalState.update("opencode.bridge.resumeAfterUpdate", bridgeResumePayload);
+            await context.globalState.update("allde.bridge.resumeAfterUpdate", bridgeResumePayload);
           } else {
-            await context.globalState.update("opencode.bridge.resumeAfterUpdate", void 0);
+            await context.globalState.update("allde.bridge.resumeAfterUpdate", void 0);
           }
         } catch {}
         const mergedTurns = [];
@@ -811,7 +811,7 @@ async function activate(context) {
           }
         } catch {}
         try {
-          const wbActive = await vscode22.commands.executeCommand("opencode.chat.activeSessions");
+          const wbActive = await vscode22.commands.executeCommand("allde.chat.activeSessions");
           for (const s of Array.isArray(wbActive) ? wbActive : []) {
             const sr = typeof s?.sessionResource === "string" ? s.sessionResource.trim() : "";
             if (!sr || seenTurnRes.has(sr)) continue;
@@ -821,7 +821,7 @@ async function activate(context) {
         } catch {}
         const chatResumePayload = mergedTurns.length ? { turns: mergedTurns, savedAt: Date.now() } : null;
         try {
-          await context.globalState.update("opencode.chat.resumeAfterUpdate", chatResumePayload || void 0);
+          await context.globalState.update("allde.chat.resumeAfterUpdate", chatResumePayload || void 0);
         } catch {}
         try {
           const resumeFile = pathSync.join(context.globalStorageUri.fsPath, "resume-after-update.json");
@@ -857,7 +857,7 @@ async function activate(context) {
 
         const updaterSrc = pathSync.join(wsFolder, "scripts", "apply-live-update.cjs");
         if (!fsSync.existsSync(updaterSrc)) throw Error("缺少更新脚本 scripts/apply-live-update.cjs，请先更新源码仓。");
-        const tmpWorker = pathSync.join(osSync.tmpdir(), `opencode-live-updater-${Date.now()}-${process.pid}.cjs`);
+        const tmpWorker = pathSync.join(osSync.tmpdir(), `allde-live-updater-${Date.now()}-${process.pid}.cjs`);
         await fsp.copyFile(updaterSrc, tmpWorker);
 
         const targetNorm = norm(targetDir);
@@ -876,9 +876,9 @@ async function activate(context) {
               if (fsSync.existsSync(r) && !norm(r).startsWith(targetNorm + pathSync.sep)) return { exe: r, isElectron: false };
             } catch {}
           }
-          const relExe = pathSync.join(sourceDir, "OpenCode.exe");
+          const relExe = pathSync.join(sourceDir, "AllDe.exe");
           if (fsSync.existsSync(relExe)) return { exe: relExe, isElectron: true };
-          return { exe: process.execPath, isElectron: /OpenCode\.exe$/i.test(process.execPath) };
+          return { exe: process.execPath, isElectron: /AllDe\.exe$/i.test(process.execPath) };
         };
         const runner = findRunner();
         const workerArgs = [tmpWorker, "--source", sourceDir, "--target", targetDir];
@@ -919,11 +919,11 @@ async function activate(context) {
         void vscode22.window.showErrorMessage("更新失败：" + (error?.message || String(error)));
       }
     }),
-    vscode22.commands.registerCommand("opencode.codex.getStatus", () => codexAuthManager.getStatus()),
-    vscode22.commands.registerCommand("opencode.codex.status", async () => {
+    vscode22.commands.registerCommand("allde.codex.getStatus", () => codexAuthManager.getStatus()),
+    vscode22.commands.registerCommand("allde.codex.status", async () => {
       const status = await codexAuthManager.getStatus();
       if (!status.signedIn) {
-        await vscode22.window.showInformationMessage("Not signed in to Codex. Run 'OpenCode: Sign in with Codex' to use ChatGPT subscription models.");
+        await vscode22.window.showInformationMessage("Not signed in to Codex. Run 'AllDe: Sign in with Codex' to use ChatGPT subscription models.");
         return;
       }
       const account = status.account;
@@ -932,39 +932,39 @@ async function activate(context) {
         `Signed in to Codex as ${account?.email ?? account?.accountId}${account?.planType ? ` \xB7 ${account.planType}` : ""}${expiry ? ` \xB7 access token expires ${expiry}` : ""}.`
       );
     }),
-    vscode22.commands.registerCommand("opencode.restartRuntime", async () => {
+    vscode22.commands.registerCommand("allde.restartRuntime", async () => {
       try {
         const hello = await runtime.restart();
         await vscode22.window.showInformationMessage(
-          `OpenCode Runtime restarted \xB7 pid ${hello.pid} \xB7 protocol ${hello.protocolVersion} \xB7 ${hello.tools.length} tools`
+          `AllDe Runtime restarted \xB7 pid ${hello.pid} \xB7 protocol ${hello.protocolVersion} \xB7 ${hello.tools.length} tools`
         );
       } catch (error2) {
-        await vscode22.window.showErrorMessage(`Failed to restart OpenCode Runtime: ${error2 instanceof Error ? error2.message : String(error2)}`);
+        await vscode22.window.showErrorMessage(`Failed to restart AllDe Runtime: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
     }),
-    vscode22.commands.registerCommand("opencode.showRuntimeStatus", async () => {
+    vscode22.commands.registerCommand("allde.showRuntimeStatus", async () => {
       try {
         const hello = await runtime.hello();
         await vscode22.window.showInformationMessage(
-          `OpenCode Runtime connected \xB7 pid ${hello.pid} \xB7 protocol ${hello.protocolVersion} \xB7 ${hello.tools.length} tools`
+          `AllDe Runtime connected \xB7 pid ${hello.pid} \xB7 protocol ${hello.protocolVersion} \xB7 ${hello.tools.length} tools`
         );
       } catch (error2) {
-        await vscode22.window.showErrorMessage(`OpenCode Runtime unavailable: ${error2 instanceof Error ? error2.message : String(error2)}`);
+        await vscode22.window.showErrorMessage(`AllDe Runtime unavailable: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
     }),
-    vscode22.commands.registerCommand("opencode.openChat", async () => {
+    vscode22.commands.registerCommand("allde.openChat", async () => {
       await vscode22.commands.executeCommand("workbench.action.chat.open");
-      await vscode22.commands.executeCommand("_opencode.bridge.showChat");
+      await vscode22.commands.executeCommand("_allde.bridge.showChat");
     }),
-    vscode22.commands.registerCommand("opencode.bridge.openSession", async () => {
+    vscode22.commands.registerCommand("allde.bridge.openSession", async () => {
       await vscode22.commands.executeCommand("workbench.action.chat.open");
-      await vscode22.commands.executeCommand("_opencode.bridge.showSession");
+      await vscode22.commands.executeCommand("_allde.bridge.showSession");
     }),
-    vscode22.commands.registerCommand("opencode.bridge.getStatus", async () => {
+    vscode22.commands.registerCommand("allde.bridge.getStatus", async () => {
       await bridgeReady;
       return bridge.getStatus();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.openResource", async (value) => {
+    vscode22.commands.registerCommand("allde.bridge.openResource", async (value) => {
       const input = value && typeof value === "object" ? value : {};
       if (typeof input.path !== "string") throw new Error("Bridge resource path is required.");
       const uri = bridgeWorkspaceUri(input.path);
@@ -977,7 +977,7 @@ async function activate(context) {
       const position = new vscode22.Position(line - 1, column - 1);
       await vscode22.window.showTextDocument(uri, { preview: true, selection: new vscode22.Range(position, position) });
     }),
-    vscode22.commands.registerCommand("opencode.bridge.openDiff", async (value) => {
+    vscode22.commands.registerCommand("allde.bridge.openDiff", async (value) => {
       const input = value && typeof value === "object" ? value : {};
       if (typeof input.diff !== "string" || !input.diff.trim()) throw new Error("Bridge diff content is required.");
       const filePath = typeof input.path === "string" ? input.path : void 0;
@@ -986,18 +986,18 @@ async function activate(context) {
       const after = await vscode22.workspace.openTextDocument({ content: snippet.after });
       await vscode22.commands.executeCommand("vscode.diff", before.uri, after.uri, `${filePath ?? "Bridge edit"} \xB7 Before \u2194 After`, { preview: true });
     }),
-    vscode22.commands.registerCommand("opencode.bridge.openTerminal", async (terminalId) => {
+    vscode22.commands.registerCommand("allde.bridge.openTerminal", async (terminalId) => {
       if (typeof terminalId !== "string" || !terminalId) throw new Error("Bridge terminal id is required.");
       if (!ideToolBroker.revealTerminal(terminalId)) {
-        await vscode22.window.showInformationMessage("That OpenCode terminal is no longer available.");
+        await vscode22.window.showInformationMessage("That AllDe terminal is no longer available.");
       }
     }),
-    vscode22.commands.registerCommand("opencode.bridge.configure", async (domain) => {
+    vscode22.commands.registerCommand("allde.bridge.configure", async (domain) => {
       await bridgeReady;
       if (typeof domain !== "string") throw new Error("Bridge ngrok domain must be a string.");
       return bridge.configure(domain);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.configureNamedTunnel", async (value) => {
+    vscode22.commands.registerCommand("allde.bridge.configureNamedTunnel", async (value) => {
       await bridgeReady;
       const input = value && typeof value === "object" ? value : {};
       if (typeof input.domain !== "string") throw new Error("Cloudflare Named Tunnel hostname must be a string.");
@@ -1009,33 +1009,33 @@ async function activate(context) {
         localPort: input.localPort
       });
     }),
-    vscode22.commands.registerCommand("opencode.bridge.clearNamedTunnelToken", async () => {
+    vscode22.commands.registerCommand("allde.bridge.clearNamedTunnelToken", async () => {
       await bridgeReady;
       return bridge.clearNamedTunnelToken();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.setTunnelProvider", async (provider) => {
+    vscode22.commands.registerCommand("allde.bridge.setTunnelProvider", async (provider) => {
       await bridgeReady;
       if (typeof provider !== "string") throw new Error("Bridge tunnel provider must be a string.");
       return bridge.setTunnelProvider(provider);
     }),
     // tunnel-proxy-step01: Bridge 页「隧道代理」。
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.getState", async () => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.getState", async () => {
       await bridgeReady;
       return bridge.tunnelProxy.getState();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.setMode", async (mode, node) => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.setMode", async (mode, node) => {
       await bridgeReady;
       if (typeof mode !== "string") throw new Error("Tunnel proxy mode must be a string.");
       return bridge.tunnelProxy.setMode(mode, typeof node === "string" ? node : void 0);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.import", async (text, name) => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.import", async (text, name) => {
       await bridgeReady;
       // tunnel-proxy-import-step01: 对象形式按导入方式（订阅 / 分享链接文本 / HTTP / HTTPS / SOCKS5 / Clash 目录 / v2rayN 目录）导入。
       if (text && typeof text === "object") return bridge.tunnelProxy.importSpec(text);
       if (typeof text !== "string") throw new Error("Import content must be a string.");
       return bridge.tunnelProxy.importSource(text, typeof name === "string" ? name : void 0);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.pickDirectory", async (kind) => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.pickDirectory", async (kind) => {
       const picked = await vscode22.window.showOpenDialog({
         canSelectFiles: false,
         canSelectFolders: true,
@@ -1045,60 +1045,60 @@ async function activate(context) {
       });
       return picked?.[0]?.fsPath ?? "";
     }),
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.updateSource", async (id) => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.updateSource", async (id) => {
       await bridgeReady;
       if (typeof id !== "string") throw new Error("Source id must be a string.");
       return bridge.tunnelProxy.updateSource(id);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.removeSource", async (id) => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.removeSource", async (id) => {
       await bridgeReady;
       if (typeof id !== "string") throw new Error("Source id must be a string.");
       return bridge.tunnelProxy.removeSource(id);
     }),
     // hark-node-delete: 节点表「删除」与「清理全超时节点」。
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.removeNodes", async (names) => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.removeNodes", async (names) => {
       await bridgeReady;
       return bridge.tunnelProxy.removeNodes(names);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.removeTimedOut", async () => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.removeTimedOut", async () => {
       await bridgeReady;
       return bridge.tunnelProxy.removeTimedOutNodes();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.tunnelProxy.test", async () => {
+    vscode22.commands.registerCommand("allde.bridge.tunnelProxy.test", async () => {
       await bridgeReady;
       return bridge.tunnelProxy.testLatency();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.start", async (domain) => {
+    vscode22.commands.registerCommand("allde.bridge.start", async (domain) => {
       await bridgeReady;
       if (domain !== void 0 && typeof domain !== "string") throw new Error("Bridge domain must be a string.");
       const status = await bridge.start(domain);
       await vscode22.commands.executeCommand("workbench.action.chat.open");
-      await vscode22.commands.executeCommand("_opencode.bridge.showSession");
+      await vscode22.commands.executeCommand("_allde.bridge.showSession");
       return status;
     }),
-    vscode22.commands.registerCommand("opencode.bridge.stop", async () => {
+    vscode22.commands.registerCommand("allde.bridge.stop", async () => {
       await bridgeReady;
       return bridge.stop();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.cleanupProcesses", async () => {
+    vscode22.commands.registerCommand("allde.bridge.cleanupProcesses", async () => {
       await bridgeReady;
       return bridge.cleanupOrphanTunnel();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.checkNgrok", async () => {
+    vscode22.commands.registerCommand("allde.bridge.checkNgrok", async () => {
       await bridgeReady;
       return bridge.checkNgrok();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.checkTunnel", async () => {
+    vscode22.commands.registerCommand("allde.bridge.checkTunnel", async () => {
       await bridgeReady;
       return bridge.checkTunnel();
     }),
-    // Bridge 页启动失败提示里的「查看日志」：显示 OpenCode 输出通道。
-    vscode22.commands.registerCommand("opencode.bridge.showLog", () => output2.show(true)),
-    vscode22.commands.registerCommand("opencode.bridge.checkHealth", async () => {
+    // Bridge 页启动失败提示里的「查看日志」：显示 AllDe 输出通道。
+    vscode22.commands.registerCommand("allde.bridge.showLog", () => output2.show(true)),
+    vscode22.commands.registerCommand("allde.bridge.checkHealth", async () => {
       await bridgeReady;
       return bridge.checkHealth();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.answerTaskQuestion", async (input) => {
+    vscode22.commands.registerCommand("allde.bridge.answerTaskQuestion", async (input) => {
       await bridgeReady;
       const args = input && typeof input === "object" && !Array.isArray(input) ? input : {};
       if (typeof args.taskId !== "string" || typeof args.questionId !== "string" ||
@@ -1112,11 +1112,11 @@ async function activate(context) {
       }
       return bridge.answerTaskQuestion(args.taskId, args.questionId, args.optionId, args.customText);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.clearActivityLog", async () => {
+    vscode22.commands.registerCommand("allde.bridge.clearActivityLog", async () => {
       await bridgeReady;
       return bridge.clearActivityLog();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.copyTaskPrompt", async (input) => {
+    vscode22.commands.registerCommand("allde.bridge.copyTaskPrompt", async (input) => {
       await bridgeReady;
       if (!input || typeof input.taskId !== "string" || typeof input.includeMcp !== "boolean") throw new Error("无效的任务提示词复制请求。");
       let status = bridge.getStatus();
@@ -1135,7 +1135,7 @@ async function activate(context) {
       let text = handoff;
       if (input.includeMcp) {
         if (status.state !== "running" || !status.publicUrl) throw new Error("Bridge 未运行，无法复制有效连接地址；可复制不含地址的接班提示词。");
-        const custom = vscode22.workspace.getConfiguration("opencode").get("bridge.copyPromptText", "");
+        const custom = vscode22.workspace.getConfiguration("allde").get("bridge.copyPromptText", "");
         text = buildMcpConnectionPrompt(String(status.publicUrl).trim(), typeof custom === "string" && custom.trim() ? custom.trim() : void 0) + "\n\n" + handoff;
       }
       await vscode22.env.clipboard.writeText(text);
@@ -1145,7 +1145,7 @@ async function activate(context) {
       }
       return { copied: true, sourceTaskId: task.id, checkpointPath: task.memory?.checkpointPath ?? null };
     }),
-    vscode22.commands.registerCommand("opencode.bridge.deleteTaskDisplay", async (input) => {
+    vscode22.commands.registerCommand("allde.bridge.deleteTaskDisplay", async (input) => {
       await bridgeReady;
       const args = input && typeof input === "object" && !Array.isArray(input) ? input : {};
       const taskId = typeof args.taskId === "string" ? args.taskId : typeof input === "string" ? input : "";
@@ -1153,13 +1153,13 @@ async function activate(context) {
       return bridge.deleteTaskDisplay(taskId);
     }),
     // task-calls: tool calls of one task for the 任务 detail view.
-    vscode22.commands.registerCommand("opencode.bridge.taskCalls", async (input) => {
+    vscode22.commands.registerCommand("allde.bridge.taskCalls", async (input) => {
       await bridgeReady;
       const taskId = input && typeof input === "object" && typeof input.taskId === "string" ? input.taskId : "";
       if (!taskId) return { taskId, calls: [] };
       return bridge.dispatcher?.taskCallHistory?.(taskId) ?? { taskId, calls: [] };
     }),
-    vscode22.commands.registerCommand("opencode.bridge.clearTasksConfirmed", async (input) => {
+    vscode22.commands.registerCommand("allde.bridge.clearTasksConfirmed", async (input) => {
       await bridgeReady;
       const args = input && typeof input === "object" && !Array.isArray(input) ? input : {};
       const requests = args.requests;
@@ -1187,7 +1187,7 @@ async function activate(context) {
       if (choice !== confirmLabel) return bridge.getStatus();
       return bridge.clearTasks(requests, allowAttention);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.interruptStaleTasksConfirmed", async (input) => {
+    vscode22.commands.registerCommand("allde.bridge.interruptStaleTasksConfirmed", async (input) => {
       await bridgeReady;
       const args = input && typeof input === "object" && !Array.isArray(input) ? input : {};
       const requests = args.requests;
@@ -1208,7 +1208,7 @@ async function activate(context) {
         zh ? `\u5C06 ${requests.length} \u9879\u7B49\u5F85\u540C\u6B65\u7684\u4EFB\u52A1\u6807\u8BB0\u4E3A\u201C\u5DF2\u4E2D\u65AD\u201D\uFF1F` : `Mark ${requests.length} waiting-for-sync task(s) interrupted?`,
         {
           modal: true,
-          detail: zh ? "\u8FD9\u53EA\u4F1A\u7ED3\u675F OpenCode \u672C\u673A\u4EFB\u52A1\u8DDF\u8E2A\u5E76\u4FDD\u7559\u5386\u53F2\u8BB0\u5F55\uFF1B\u4E0D\u4F1A\u505C\u6B62\u3001\u53D6\u6D88\u6216\u63A7\u5236\u5916\u90E8 AI/MCP \u5BA2\u6237\u7AEF\u6B63\u5728\u8FDB\u884C\u7684\u5DE5\u4F5C\u3002\u5916\u90E8\u6267\u884C\u53EF\u80FD\u7EE7\u7EED\uFF0C\u8BF7\u5230\u76F8\u5E94\u5916\u90E8\u5BA2\u6237\u7AEF\u6838\u5B9E\u3002" : "This only ends OpenCode local task tracking and preserves its history. It does not stop, cancel, or control work running in the external AI/MCP client. That execution may continue; verify it in the external client."
+          detail: zh ? "\u8FD9\u53EA\u4F1A\u7ED3\u675F AllDe \u672C\u673A\u4EFB\u52A1\u8DDF\u8E2A\u5E76\u4FDD\u7559\u5386\u53F2\u8BB0\u5F55\uFF1B\u4E0D\u4F1A\u505C\u6B62\u3001\u53D6\u6D88\u6216\u63A7\u5236\u5916\u90E8 AI/MCP \u5BA2\u6237\u7AEF\u6B63\u5728\u8FDB\u884C\u7684\u5DE5\u4F5C\u3002\u5916\u90E8\u6267\u884C\u53EF\u80FD\u7EE7\u7EED\uFF0C\u8BF7\u5230\u76F8\u5E94\u5916\u90E8\u5BA2\u6237\u7AEF\u6838\u5B9E\u3002" : "This only ends AllDe local task tracking and preserves its history. It does not stop, cancel, or control work running in the external AI/MCP client. That execution may continue; verify it in the external client."
         },
         confirmLabel
       );
@@ -1216,19 +1216,19 @@ async function activate(context) {
       return bridge.interruptStaleTasks(requests);
     }),
     // hark-oneclick: 所有隧道模式的一键连接（Tailscale 仍走 connectTailscale）。
-    vscode22.commands.registerCommand("opencode.bridge.connectTunnel", async () => {
+    vscode22.commands.registerCommand("allde.bridge.connectTunnel", async () => {
       await bridgeReady;
       return bridge.connectTunnel();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.cancelConnect", async () => { // hark-oneclick-cancel
+    vscode22.commands.registerCommand("allde.bridge.cancelConnect", async () => { // hark-oneclick-cancel
       await bridgeReady;
       return bridge.cancelOneClick();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.connectTailscale", async () => {
+    vscode22.commands.registerCommand("allde.bridge.connectTailscale", async () => {
       await bridgeReady;
       return bridge.connectTailscale();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.installCloudflared", async () => {
+    vscode22.commands.registerCommand("allde.bridge.installCloudflared", async () => {
       await bridgeReady;
       const status = await vscode22.window.withProgress({
         location: vscode22.ProgressLocation.Notification,
@@ -1239,57 +1239,57 @@ async function activate(context) {
       return status;
     }),
     // hark-multi-exit-20261126
-    vscode22.commands.registerCommand("opencode.bridge.extraExit.setEnabled", async (provider, enabled) => {
+    vscode22.commands.registerCommand("allde.bridge.extraExit.setEnabled", async (provider, enabled) => {
       await bridgeReady;
       return bridge.ocExtraExitSetEnabled(String(provider ?? ""), enabled === true);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.primaryTunnel.setEnabled", async (_provider, enabled) => { // hark-indep-tunnels-20261127
+    vscode22.commands.registerCommand("allde.bridge.primaryTunnel.setEnabled", async (_provider, enabled) => { // hark-indep-tunnels-20261127
       await bridgeReady;
       return bridge.ocPrimaryTunnelSet(enabled === true);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.extraExit.reset", async (provider) => {
+    vscode22.commands.registerCommand("allde.bridge.extraExit.reset", async (provider) => {
       await bridgeReady;
       return bridge.ocExtraExitReset(String(provider ?? ""));
     }),
-    vscode22.commands.registerCommand("opencode.bridge.rotateEndpoint", async () => {
+    vscode22.commands.registerCommand("allde.bridge.rotateEndpoint", async () => {
       await bridgeReady;
       return bridge.rotateEndpoint();
     }),
     // hark-routekeep
-    vscode22.commands.registerCommand("opencode.bridge.rotateProviderEndpoint", async (provider) => {
+    vscode22.commands.registerCommand("allde.bridge.rotateProviderEndpoint", async (provider) => {
       await bridgeReady;
       return bridge.rotateProviderEndpoint(typeof provider === "string" ? provider : "");
     }),
-    vscode22.commands.registerCommand("opencode.bridge.customTools.toggle", async (name) => {
+    vscode22.commands.registerCommand("allde.bridge.customTools.toggle", async (name) => {
       await bridgeReady;
       return bridge.toggleCustomTool(typeof name === "string" && name.trim() ? name.trim() : void 0);
     }),
-    vscode22.commands.registerCommand("opencode.bridge.customTools.delete", async (name) => {
+    vscode22.commands.registerCommand("allde.bridge.customTools.delete", async (name) => {
       await bridgeReady;
       return bridge.deleteCustomTool(typeof name === "string" && name.trim() ? name.trim() : void 0);
     }),
-    // Deprecated since 0.7.7: kept for old callers, Skill folders or supported archives, same pipeline as opencode.skills.import.
-    vscode22.commands.registerCommand("opencode.bridge.skills.import", async (source) => {
+    // Deprecated since 0.7.7: kept for old callers, Skill folders or supported archives, same pipeline as allde.skills.import.
+    vscode22.commands.registerCommand("allde.bridge.skills.import", async (source) => {
       await bridgeReady;
       if (typeof source !== "string" || !source.trim()) throw new Error("Skill source must be a non-empty path.");
-      output2.appendLine("[skills] opencode.bridge.skills.import is deprecated; use opencode.skills.import (Skill folders or supported archives).");
+      output2.appendLine("[skills] allde.bridge.skills.import is deprecated; use allde.skills.import (Skill folders or supported archives).");
       return bridge.importSkill(source.trim());
     }),
-    vscode22.commands.registerCommand("opencode.bridge.skills.diagnose", async () => {
+    vscode22.commands.registerCommand("allde.bridge.skills.diagnose", async () => {
       await bridgeReady;
       return bridge.diagnoseSkills();
     }),
-    vscode22.commands.registerCommand("opencode.bridge.skills.generateRunner", async (name) => {
+    vscode22.commands.registerCommand("allde.bridge.skills.generateRunner", async (name) => {
       await bridgeReady;
       if (typeof name !== "string" || !name.trim()) throw new Error("Skill name must be a non-empty string.");
       return bridge.generateSkillRunner(name.trim());
     })
   );
-  output2.appendLine("[extension] native Chat participant registered: opencode.agent");
-  output2.appendLine("[extension] native Language Model provider registered: opencode");
+  output2.appendLine("[extension] native Chat participant registered: allde.agent");
+  output2.appendLine("[extension] native Language Model provider registered: allde");
   output2.appendLine("[extension] IDE tool broker registered: list_directory, run_command, get_command_output, cancel_command, send_command_input, get_diagnostics, lsp");
   output2.appendLine("[extension] Bridge registered: Streamable HTTP MCP + Cloudflare Quick/Named Tunnel + ngrok + report_progress");
-  if (vscode22.workspace.getConfiguration("opencode.bridge").get("persistentMode", false)) {
+  if (vscode22.workspace.getConfiguration("allde.bridge").get("persistentMode", false)) {
     output2.appendLine("[extension] persistent Bridge mode enabled; opening Chat and waiting for the rendered view to start Bridge");
     setTimeout(() => {
       void vscode22.commands.executeCommand("workbench.action.chat.open").then(void 0, (error2) => {
@@ -1307,10 +1307,10 @@ async function activate(context) {
       try { fsR.rmSync(resumeFile, { force: true }); } catch {}
     }
   } catch {}
-  const resumeBridge = diskResume?.bridge || context.globalState.get("opencode.bridge.resumeAfterUpdate");
+  const resumeBridge = diskResume?.bridge || context.globalState.get("allde.bridge.resumeAfterUpdate");
   let resumeBridgePromise = Promise.resolve();
   if (resumeBridge && resumeBridge.wasRunning === true) {
-    void context.globalState.update("opencode.bridge.resumeAfterUpdate", void 0);
+    void context.globalState.update("allde.bridge.resumeAfterUpdate", void 0);
     if (Date.now() - Number(resumeBridge.savedAt || 0) < 10 * 60 * 1e3) {
       output2.appendLine("[extension] auto-reconnecting Bridge MCP after source update");
       resumeBridgePromise = bridgeReady.then(async () => {
@@ -1337,9 +1337,9 @@ async function activate(context) {
       });
     }
   }
-  const resumeChat = (diskResume?.chat && Array.isArray(diskResume.chat.turns) && diskResume.chat.turns.length ? diskResume.chat : null) || context.globalState.get("opencode.chat.resumeAfterUpdate");
+  const resumeChat = (diskResume?.chat && Array.isArray(diskResume.chat.turns) && diskResume.chat.turns.length ? diskResume.chat : null) || context.globalState.get("allde.chat.resumeAfterUpdate");
   if (resumeChat && Array.isArray(resumeChat.turns) && resumeChat.turns.length) {
-    void context.globalState.update("opencode.chat.resumeAfterUpdate", void 0);
+    void context.globalState.update("allde.chat.resumeAfterUpdate", void 0);
     if (Date.now() - Number(resumeChat.savedAt || 0) < 10 * 60 * 1e3) {
       output2.appendLine(`[extension] auto-resuming ${resumeChat.turns.length} active chat turn(s) after source update`);
       void (async () => {
@@ -1390,7 +1390,7 @@ async function activate(context) {
           let ok = false;
           for (let attempt = 0; attempt < 6; attempt++) {
             try {
-              const res = await vscode22.commands.executeCommand("opencode.chat.resumeAfterUpdate", {
+              const res = await vscode22.commands.executeCommand("allde.chat.resumeAfterUpdate", {
                 sessionResource: sr,
                 seamless: true,
                 model: modelArg
@@ -1416,22 +1416,22 @@ async function activate(context) {
       })();
     }
   }
-  if (process.env.OPENCODE_TERMINAL_SMOKE === "1") {
+  if (process.env.ALLDE_TERMINAL_SMOKE === "1") {
     void ideToolBroker.runTerminalSmokeTest().then(
       (result) => output2.appendLine(`[terminal-smoke] PASS
 ${result}`),
       (error2) => output2.appendLine(`[terminal-smoke] FAIL ${error2 instanceof Error ? error2.stack ?? error2.message : String(error2)}`)
     );
   }
-  if (process.env.OPENCODE_LSP_SMOKE === "1") {
+  if (process.env.ALLDE_LSP_SMOKE === "1") {
     void ideToolBroker.runLspSmokeTest().then(
       (result) => output2.appendLine(`[lsp-smoke] PASS
 ${result}`),
       (error2) => output2.appendLine(`[lsp-smoke] FAIL ${error2 instanceof Error ? error2.stack ?? error2.message : String(error2)}`)
     );
   }
-  const bridgeSmokeDomain = process.env.OPENCODE_BRIDGE_SMOKE_DOMAIN?.trim();
-  const bridgeLocalSmoke = process.env.OPENCODE_BRIDGE_SMOKE_LOCAL === "1";
+  const bridgeSmokeDomain = process.env.ALLDE_BRIDGE_SMOKE_DOMAIN?.trim();
+  const bridgeLocalSmoke = process.env.ALLDE_BRIDGE_SMOKE_LOCAL === "1";
   if (bridgeSmokeDomain || bridgeLocalSmoke) {
     void bridgeReady.then(() => bridgeLocalSmoke ? bridge.startLocalSmoke() : bridge.start(bridgeSmokeDomain)).then(
       (status) => output2.appendLine(`[bridge-smoke] READY local=${status.localUrl ?? "missing"} public=${status.publicUrl ?? "missing"}`),
@@ -1446,13 +1446,13 @@ ${result}`),
 
 // Kill every process this extension host started (tunnels, the bundled proxy core, portable
 // tailscaled, stdio MCP servers such as windows-mcp, PTY shells and what they launched), so no
-// survivor keeps files in the install folder locked after OpenCode quits. Synchronous so it
+// survivor keeps files in the install folder locked after AllDe quits. Synchronous so it
 // also works from the process "exit" handler; best effort and idempotent.
 var childProcessSweepDone = false;
 function killChildProcessTreesSync(reason) {
   if (childProcessSweepDone || process.platform !== "win32") return;
   childProcessSweepDone = true;
-  // OpenCode: both sweeps run in the native helper (native-helper.mjs) when it is built, so quitting starts no
+  // AllDe: both sweeps run in the native helper (native-helper.mjs) when it is built, so quitting starts no
   // hidden PowerShell; the PowerShell versions below are the fallback.
   try {
     const helper = nativeHelperIfReady();
@@ -1472,10 +1472,10 @@ function killChildProcessTreesSync(reason) {
   }
   try {
     // ocOrphanSweep: a console host or helper whose parent already died can keep its working directory inside the
-    // install (an orphaned conhost.exe held E:\\opencode open for a day); end those so the folder can be moved.
+    // install (an orphaned conhost.exe held E:\\allde open for a day); end those so the folder can be moved.
     const cp = require("child_process"), os = require("os"), fs = require("fs"), path = require("path");
     const root = path.dirname(process.execPath).replace(/'/g, "''");
-    const ps1 = path.join(os.tmpdir(), "opencode-orphan-sweep.ps1");
+    const ps1 = path.join(os.tmpdir(), "allde-orphan-sweep.ps1");
     fs.writeFileSync(ps1, [
       "param([string]$Root)",
       "$ErrorActionPreference='SilentlyContinue'",
@@ -1502,7 +1502,7 @@ function killChildProcessTreesSync(reason) {
       "}",
       "'@",
       "$alive = @{}; Get-Process | ForEach-Object { $alive[$_.Id] = 1 }",
-      "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -notin 'OpenCode.exe','explorer.exe' -and -not $alive.ContainsKey([int]$_.ParentProcessId) } | ForEach-Object {",
+      "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -notin 'AllDe.exe','explorer.exe' -and -not $alive.ContainsKey([int]$_.ParentProcessId) } | ForEach-Object {",
       "  $c = [OcCwd]::Get([int]$_.ProcessId); $x = [string]$_.ExecutablePath; if (($c -and $c.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase)) -or ($x -and $x.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase))) { & taskkill.exe /PID $_.ProcessId /T /F *> $null }",
       "}"
     ].join("\r\n"), "utf8");

@@ -110,12 +110,12 @@ function doFindGroup(input, preferredGroup, editorGroupService, configurationSer
   }
   if (!group2) {
     let candidateGroup = editorGroupService.activeGroup;
-    /* OpenCode-preferUsedEditorGroup: the active group is resolved from the focused window, so opening a file
+    /* AllDe-preferUsedEditorGroup: the active group is resolved from the focused window, so opening a file
        from chat always landed in the main (often empty/collapsed) editor area. When focus is
        not inside an editor group (chat, side bars, panel), reuse the most recently used group
        that already shows editors, including groups in auxiliary editor windows.
-       Disable with "opencode.editor.openInLastUsedGroup": false. */
-    if ((preferredGroup === void 0 || preferredGroup === -1) && candidateGroup && configurationService.getValue("opencode.editor.openInLastUsedGroup") !== false) {
+       Disable with "allde.editor.openInLastUsedGroup": false. */
+    if ((preferredGroup === void 0 || preferredGroup === -1) && candidateGroup && configurationService.getValue("allde.editor.openInLastUsedGroup") !== false) {
       let focusInEditorGroup = false;
       try {
         const activeElement = candidateGroup.element?.ownerDocument?.activeElement;

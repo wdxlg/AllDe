@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/debug/src/common.js
-import { __commonJS, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __commonJS, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { require_ms } from "./module-0001.mjs";
 
 
 // node_modules/debug/src/common.js
 var require_common = __commonJS({
   "node_modules/debug/src/common.js"(exports2, module2) {
-    init_define_OPENCODE_BUILD_INFO();
+    init_define_ALLDE_BUILD_INFO();
     function setup(env10) {
       createDebug.debug = createDebug;
       createDebug.default = createDebug;

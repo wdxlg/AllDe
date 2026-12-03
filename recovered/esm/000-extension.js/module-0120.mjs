@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/@modelcontextprotocol/server/dist/index.mjs
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { DEFAULT_MAX_SUBSCRIPTIONS, DEFAULT_SSE_KEEP_ALIVE_MS, InMemoryServerEventBus, McpServer, armSseKeepAlive, createListenRouter, createServerNotifier, installModernOnlyHandlers, seedClientIdentityFromEnvelope, serverIdentityOf } from "./module-0121.mjs";
 import { LADDER_ERROR_HTTP_STATUS2, MissingRequiredClientCapabilityError2, ProtocolErrorCode2, SUPPORTED_MODERN_PROTOCOL_VERSIONS2, SdkError2, SdkErrorCode2, UnsupportedProtocolVersionError2, classifyInboundRequest, httpStatusForErrorCode, isInitializeRequest2, isJSONRPCErrorResponse2, isJSONRPCRequest2, isJSONRPCResultResponse2, isJsonContentType2, mediaTypeEssence2, missingClientCapabilities, modernOnlyStrictRejection, requestMetaOf, requiredClientCapabilitiesForRequest, scanXMcpHeaderDeclarations2, setNegotiatedProtocolVersion, validateMcpParamHeaders, validateStandardRequestHeaders } from "./module-0122.mjs";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, DEFAULT_NEGOTIATED_PROTOCOL_VERSION, JSONRPCMessageSchema, SUPPORTED_PROTOCOL_VERSIONS } from "./module-0075.mjs";
 
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/@modelcontextprotocol/server/dist/index.mjs

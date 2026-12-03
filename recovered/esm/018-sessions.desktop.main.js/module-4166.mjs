@@ -194,7 +194,7 @@ var WebContentsViewRendererFeature = class extends BrowserEditorContribution {
     if (!this._model.visible) {
       return;
     }
-    // OpenCode p25: 截图失败（窗口最小化/被遮挡时常见）不再每秒刷 error，改为 trace 并退避到 5 秒
+    // AllDe p25: 截图失败（窗口最小化/被遮挡时常见）不再每秒刷 error，改为 trace 并退避到 5 秒
     let ocShotFailed = false;
     try {
       const screenshot = await this._model.captureScreenshot({ quality: 80 });

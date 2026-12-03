@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/workspace-hub-store.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/workspace-hub-store.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { HUB_MAX_CHAT_BYTES, HUB_REQUEST_TTL_MS, HUB_WINDOW_TTL_MS } from "./module-0186.mjs";
 import { acquireBridgeTunnelLease } from "./module-0118.mjs";
 
 
-// extensions/opencode/src/workspace-hub-store.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/workspace-hub-store.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto26 = require("node:crypto");
 
@@ -16,14 +16,14 @@ var fs3 = __toESM(require("node:fs/promises"));
 var import_node_path33 = __toESM(require("node:path"));
 
 
-// extensions/opencode/src/workspace-hub-store.ts
+// extensions/allde/src/workspace-hub-store.ts
 var digest = (value) => (0, import_node_crypto26.createHash)("sha256").update(value).digest("hex");
 
 var safeKey = (value) => /^[a-f0-9]{64}$/.test(value);
 
 var safeWindowId = (value) => /^[a-f0-9-]{36}$/.test(value);
 
-var busy = "OPENCODE_CHAT_WRITE_BUSY";
+var busy = "ALLDE_CHAT_WRITE_BUSY";
 
 var missing = (error2) => error2?.code === "ENOENT";
 

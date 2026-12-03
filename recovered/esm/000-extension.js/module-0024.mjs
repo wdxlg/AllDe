@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/skill-center.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/skill-center.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { detectMigratableSkills, migrateGlobalSkills } from "./module-0052.mjs";
 import { commitGlobalSkillImport, discardGlobalSkillImport, prepareGlobalSkillImport } from "./module-0044.mjs";
 import { recoverSkillImports } from "./module-0051.mjs";
@@ -15,8 +15,8 @@ import { configureSkillArchiveWorker } from "./module-0046.mjs";
 import { deleteCustomTool, toggleCustomTool } from "./module-0057.mjs";
 
 
-// extensions/opencode/src/skill-center.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/skill-center.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode = __toESM(require("vscode"));
 
@@ -27,7 +27,7 @@ var import_node_os3 = __toESM(require("node:os"));
 var import_node_path23 = __toESM(require("node:path"));
 
 
-// extensions/opencode/src/skill-center.ts
+// extensions/allde/src/skill-center.ts
 var settings;
 
 var output;
@@ -176,11 +176,11 @@ var SKILLS_DISABLED_REASON = "Skill \u603B\u5F00\u5173\u5DF2\u5173\u95ED\u3002";
 var SHADOWED_REASON = "\u540C\u540D\u5168\u5C40 Skill / \u66F4\u9AD8\u4F18\u5148\u7EA7\u5DE5\u5177\u5DF2\u5360\u7528\u540D\u79F0";
 
 function readSkillsEnabled() {
-  return vscode.workspace.getConfiguration("opencode").get(SKILLS_ENABLED_SETTING, true);
+  return vscode.workspace.getConfiguration("allde").get(SKILLS_ENABLED_SETTING, true);
 }
 
 function skillAvailability() {
-  const inspected = vscode.workspace.getConfiguration("opencode").inspect(SKILLS_ENABLED_SETTING);
+  const inspected = vscode.workspace.getConfiguration("allde").inspect(SKILLS_ENABLED_SETTING);
   const userValue = typeof inspected?.globalValue === "boolean" ? inspected.globalValue : void 0;
   const workspaceValue = typeof inspected?.workspaceValue === "boolean" ? inspected.workspaceValue : void 0;
   const source = workspaceValue !== void 0 ? "workspace" : userValue !== void 0 ? "user" : "default";
@@ -197,14 +197,14 @@ async function setSkillsEnabled(enabled, target) {
   if (requested !== "effective" && requested !== "user" && requested !== "workspace" && requested !== "all-projects") throw new Error("Skill \u5F00\u5173\u7684\u5199\u5165\u4F4D\u7F6E\u53EA\u80FD\u662F effective\u3001user\u3001workspace \u6216 all-projects\u3002");
   const current = skillAvailability();
   if (requested === "all-projects") {
-    const config2 = vscode.workspace.getConfiguration("opencode");
+    const config2 = vscode.workspace.getConfiguration("allde");
     await config2.update(SKILLS_ENABLED_SETTING, enabled, vscode.ConfigurationTarget.Global);
     if (current.workspaceValue !== void 0) await config2.update(SKILLS_ENABLED_SETTING, void 0, vscode.ConfigurationTarget.Workspace);
     return skillAvailability();
   }
   const layer = requested === "effective" ? current.effectiveTarget : requested;
   if (layer === "workspace" && !current.hasWorkspace) throw new Error("\u6CA1\u6709\u6253\u5F00\u9879\u76EE\uFF0C\u65E0\u6CD5\u5199\u5165\u9879\u76EE\u8BBE\u7F6E\u3002");
-  await vscode.workspace.getConfiguration("opencode").update(SKILLS_ENABLED_SETTING, enabled, layer === "workspace" ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+  await vscode.workspace.getConfiguration("allde").update(SKILLS_ENABLED_SETTING, enabled, layer === "workspace" ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
   return skillAvailability();
 }
 
@@ -303,7 +303,7 @@ function generateRunnerFor(entry) {
     if (!directory || !resolved || import_node_path23.default.resolve(resolved) !== import_node_path23.default.resolve(entry.directory) || !isGlobalSkillDirectory(resolved)) throw new Error("\u5168\u5C40 Skill \u8DEF\u5F84\u4E0D\u5B89\u5168\uFF0C\u5DF2\u62D2\u7EDD\u5199\u5165\u3002");
     return generateSkillRunner(directory, dirName, log, directory);
   }
-  const root = roots().find((candidate) => import_node_path23.default.resolve(candidate, ".opencode/mcp-tools", dirName) === import_node_path23.default.resolve(entry.directory));
+  const root = roots().find((candidate) => import_node_path23.default.resolve(candidate, ".allde/mcp-tools", dirName) === import_node_path23.default.resolve(entry.directory));
   if (!root) throw new Error("Skill \u6765\u6E90\u5DF2\u6539\u53D8\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
   return generateSkillRunner(root, dirName, log);
 }
@@ -317,7 +317,7 @@ function entryById(id) {
 
 function registerSkillCenter(context, channel) {
   output = channel;
-  settings = new GlobalSkillSettings(import_node_path23.default.join(process.env.VSCODE_PORTABLE || import_node_os3.default.homedir(), ".opencode", "global-skills.json"), defaultGlobalSkillsDirectory(vscode.env.appRoot, import_node_os3.default.userInfo().username, process.platform, process.env.APPIMAGE));
+  settings = new GlobalSkillSettings(import_node_path23.default.join(process.env.VSCODE_PORTABLE || import_node_os3.default.homedir(), ".allde", "global-skills.json"), defaultGlobalSkillsDirectory(vscode.env.appRoot, import_node_os3.default.userInfo().username, process.platform, process.env.APPIMAGE));
   configureGlobalSkills(() => settings.getDirectory());
   configureSkillArchiveWorker(context.extensionPath ? import_node_path23.default.join(context.extensionPath, "dist", "skill-archive-worker.js") : void 0);
   output.appendLine(`[skills] ${GLOBAL_SKILLS_VERSION}; skill-settings-page-v1`);
@@ -337,10 +337,10 @@ function registerSkillCenter(context, channel) {
       configureSkillArchiveWorker(void 0);
       lastImported = void 0;
     } },
-    register3("opencode.skills.center", openPage),
-    register3("opencode.skills.search", openPage),
-    register3("opencode.skills.refresh", openPage),
-    register3("opencode.skills.getCatalog", () => {
+    register3("allde.skills.center", openPage),
+    register3("allde.skills.search", openPage),
+    register3("allde.skills.refresh", openPage),
+    register3("allde.skills.getCatalog", () => {
       const availability = skillAvailability();
       return {
         version: "skill-settings-page-v1",
@@ -353,13 +353,13 @@ function registerSkillCenter(context, channel) {
         highlightedDirectory: lastImported && Date.now() - lastImported.at < 7e3 ? lastImported.directory : void 0
       };
     }),
-    register3("opencode.skills.setEnabled", async (enabled, target) => setSkillsEnabled(enabled, target)),
-    register3("opencode.skills.changeLocation", async () => chooseLocation()),
-    register3("opencode.skills.openDirectory", async () => {
+    register3("allde.skills.setEnabled", async (enabled, target) => setSkillsEnabled(enabled, target)),
+    register3("allde.skills.changeLocation", async () => chooseLocation()),
+    register3("allde.skills.openDirectory", async () => {
       const directory = await writableDirectory();
       await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(directory));
     }),
-    register3("opencode.skills.import", async (source, options) => {
+    register3("allde.skills.import", async (source, options) => {
       if (source !== void 0 && source !== null && (typeof source !== "string" || !source.trim())) throw new Error("Skill \u6765\u6E90\u5FC5\u987B\u662F\u672C\u5730\u8DEF\u5F84\u3002");
       const origin = importOrigin(options, typeof source === "string" ? "legacy" : "dialog");
       const kind = typeof options === "object" && options !== null ? options.kind : void 0;
@@ -379,13 +379,13 @@ function registerSkillCenter(context, channel) {
       await openPage();
       return { result };
     }),
-    register3("opencode.skills.openSkill", async (name) => {
+    register3("allde.skills.openSkill", async (name) => {
       if (typeof name !== "string") throw new Error("Skill \u540D\u79F0\u65E0\u6548\u3002");
       const entry = catalogEntries().find((item) => item.scope === "global" && (item.name === name || import_node_path23.default.basename(item.directory) === name));
       if (!entry) throw new Error("\u672A\u627E\u5230\u5168\u5C40 Skill\uFF0C\u8BF7\u5237\u65B0\u3002");
       await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(entry.directory));
     }),
-    register3("opencode.skills.action", async (id, action) => {
+    register3("allde.skills.action", async (id, action) => {
       const entry = entryById(id);
       if (action === "folder") {
         await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(entry.directory));

@@ -16,7 +16,7 @@ import { agentIcon, automationIcon, hookIcon, instructionsIcon, pluginIcon, prom
 import { Codicon } from "./module-0085.mjs";
 import { localizeBridge } from "./module-2646.mjs";
 import { aiCustomizationManagementSectionRegistry } from "./module-2648.mjs";
-import { OPENCODE_HIDDEN_CUSTOMIZATION_SECTIONS, defaultOpenCodeCustomizationSection } from "./module-2645.mjs";
+import { ALLDE_HIDDEN_CUSTOMIZATION_SECTIONS, defaultAllDeCustomizationSection } from "./module-2645.mjs";
 import { Sizing, SplitView } from "./module-0625.mjs";
 import { Event2 } from "./module-0017.mjs";
 import { CUSTOMIZATION_NAVIGATION_BAR_HEIGHT, CustomizationNavigationToggle } from "./module-2644.mjs";
@@ -224,7 +224,7 @@ var AICustomizationManagementEditor = class extends EditorPane {
     if (savedSection && this.sections.some((s) => s.id === savedSection)) {
       this.selectedSection = savedSection;
     } else {
-      this.selectedSection = defaultOpenCodeCustomizationSection(this.sections);
+      this.selectedSection = defaultAllDeCustomizationSection(this.sections);
     }
   }
   static {
@@ -307,13 +307,13 @@ var AICustomizationManagementEditor = class extends EditorPane {
         }
       }
     }, Sizing.Distribute, void 0, true);
-    // OpenCode bridge-only-step01: 只剩 Bridge 一个页面，去掉左侧导航和「展开导航」栏
+    // AllDe bridge-only-step01: 只剩 Bridge 一个页面，去掉左侧导航和「展开导航」栏
     this.splitView.setViewVisible(0, false);
     this.sidebarContainer.hidden = true;
     this.sidebarContainer.inert = true;
     if (false) this.editorDisposables.add(new CustomizationNavigationToggle(this.container, this.sidebarContainer, {
-      expand: localizeBridge("opencodeBridge.expandNavigation", "Expand navigation"),
-      collapse: localizeBridge("opencodeBridge.collapseNavigation", "Collapse navigation")
+      expand: localizeBridge("alldeBridge.expandNavigation", "Expand navigation"),
+      collapse: localizeBridge("alldeBridge.collapseNavigation", "Collapse navigation")
     }, (visible) => {
       this.splitView.setViewVisible(0, visible);
       if (this.dimension) {
@@ -348,7 +348,7 @@ var AICustomizationManagementEditor = class extends EditorPane {
   rebuildVisibleSections() {
     const activeId = this.harnessService.activeHarness.get();
     const descriptor = this.harnessService.findHarnessById(activeId);
-    const hidden = /* @__PURE__ */ new Set([...descriptor?.hiddenSections ?? [], ...OPENCODE_HIDDEN_CUSTOMIZATION_SECTIONS]);
+    const hidden = /* @__PURE__ */ new Set([...descriptor?.hiddenSections ?? [], ...ALLDE_HIDDEN_CUSTOMIZATION_SECTIONS]);
     if (this.allSections.some((section) => section.id === AICustomizationManagementSection.SkillCenter) && !hidden.has(AICustomizationManagementSection.SkillCenter)) {
       hidden.add(AICustomizationManagementSection.McpServers);
     }
@@ -359,7 +359,7 @@ var AICustomizationManagementEditor = class extends EditorPane {
     for (const s of this.allSections) {
       const contribution = aiCustomizationManagementSectionRegistry.get(s.id, activeId);
       const contributed = aiCustomizationManagementSectionRegistry.has(s.id);
-      // OpenCode bridge-only-step01: MCP 页只保留 Bridge 页面，其余分区一律不显示
+      // AllDe bridge-only-step01: MCP 页只保留 Bridge 页面，其余分区一律不显示
       if (s.id === AICustomizationManagementSection.Bridge && !hidden.has(s.id) && (!contributed || !!contribution)) {
         this.sections.push(contribution ? { ...s, label: contribution.label, icon: contribution.icon, description: contribution.description } : s);
       }
@@ -660,7 +660,7 @@ var AICustomizationManagementEditor = class extends EditorPane {
       this.modelsContentContainer = append(contentInner, $96(".models-content-container"));
       const modelsBackBar = append(this.modelsContentContainer, $96(".section-back-bar"));
       modelsBackBar.appendChild(this.createBackArrowButton());
-      this.modelsWidget = this.editorDisposables.add(this.instantiationService.createInstance(ChatModelsWidget, { vendor: "opencode", presentation: "api" }));
+      this.modelsWidget = this.editorDisposables.add(this.instantiationService.createInstance(ChatModelsWidget, { vendor: "allde", presentation: "api" }));
       this.modelsContentContainer.appendChild(this.modelsWidget.element);
       const modelsFooterElement = append(this.modelsContentContainer, $96(".section-footer"));
       const modelsDescription = append(modelsFooterElement, $96("p.section-footer-description"));
@@ -670,7 +670,7 @@ var AICustomizationManagementEditor = class extends EditorPane {
       this.codexContentContainer = append(contentInner, $96(".codex-content-container"));
       const codexBackBar = append(this.codexContentContainer, $96(".section-back-bar"));
       codexBackBar.appendChild(this.createBackArrowButton());
-      this.codexModelsWidget = this.editorDisposables.add(this.instantiationService.createInstance(ChatModelsWidget, { vendor: "opencode-codex", presentation: "codex" }));
+      this.codexModelsWidget = this.editorDisposables.add(this.instantiationService.createInstance(ChatModelsWidget, { vendor: "allde-codex", presentation: "codex" }));
       this.codexContentContainer.appendChild(this.codexModelsWidget.element);
       const codexFooterElement = append(this.codexContentContainer, $96(".section-footer"));
       const codexDescription = append(codexFooterElement, $96("p.section-footer-description"));
@@ -1217,7 +1217,7 @@ var AICustomizationManagementEditor = class extends EditorPane {
    * Navigates to the welcome page (no section selected).
    */
   showWelcomePage() {
-    const fallback2 = defaultOpenCodeCustomizationSection(this.sections);
+    const fallback2 = defaultAllDeCustomizationSection(this.sections);
     if (fallback2) {
       this.selectSectionById(fallback2);
       return;
@@ -1638,8 +1638,8 @@ var AICustomizationManagementEditor = class extends EditorPane {
   selectSectionById(sectionId, options3) {
     const wasNativeMcp = sectionId === AICustomizationManagementSection.McpServers && this.sections.some((section) => section.id === AICustomizationManagementSection.SkillCenter);
     if (wasNativeMcp) sectionId = AICustomizationManagementSection.SkillCenter;
-    if (OPENCODE_HIDDEN_CUSTOMIZATION_SECTIONS.has(sectionId)) {
-      sectionId = defaultOpenCodeCustomizationSection(this.sections) ?? sectionId;
+    if (ALLDE_HIDDEN_CUSTOMIZATION_SECTIONS.has(sectionId)) {
+      sectionId = defaultAllDeCustomizationSection(this.sections) ?? sectionId;
     }
     const index2 = this.sections.findIndex((s) => s.id === sectionId);
     if (index2 >= 0) {

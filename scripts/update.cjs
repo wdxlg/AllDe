@@ -1,12 +1,12 @@
 'use strict';
-// 唯一打包目标：<source>/opencode；构建结束后清理 generated 临时目录，不产生任何其它打包目录。
+// 唯一打包目标：<source>/allde；构建结束后清理 generated 临时目录，不产生任何其它打包目录。
 const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
 const os = require('node:os');
 
 const root = path.resolve(__dirname, '..');
-const lock = path.join(os.tmpdir(), 'opencode-build-lock');
+const lock = path.join(os.tmpdir(), 'allde-build-lock');
 const sourceOnly = process.argv.slice(2).includes('--source-only');
 
 {
@@ -32,6 +32,9 @@ fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pi
 fs.rmSync(path.join(root, 'generated'), { recursive: true, force: true });
 try {
   const steps = [
+    'rebrand.cjs',
+    'brand-icons.cjs',
+    'embed-legacy-migration.cjs',
     'sync-shared.cjs',
     'prepare-rea.cjs',
     'build-recovered.cjs',

@@ -55084,17 +55084,17 @@
         "CHAT_SUBAGENT_RESOURCE_QUERY_PARAM",
         "OPEN_WORKSPACE_IN_AGENTS_WINDOW_COMMAND_ID",
         "OPEN_AGENTS_WINDOW_COMMAND_ID",
-        "OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED",
+        "ALLDE_NATIVE_AGENTS_WINDOW_ENABLED",
         "OPEN_AGENTS_WINDOW_PRECONDITION",
         "ChatEditorTitleMaxLength",
         "CONTEXT_MODELS_EDITOR",
         "CONTEXT_MODELS_SEARCH_FOCUS",
-        "OPENCODE_PERMISSION_MODE_SETTING",
-        "OPENCODE_PERMISSION_MODES",
-        "normalizeOpenCodePermissionMode",
-        "getOpenCodePermissionMode",
-        "isOpenCodeAutoApproveMode",
-        "isOpenCodeFullAutoMode"
+        "ALLDE_PERMISSION_MODE_SETTING",
+        "ALLDE_PERMISSION_MODES",
+        "normalizeAllDePermissionMode",
+        "getAllDePermissionMode",
+        "isAllDeAutoApproveMode",
+        "isAllDeFullAutoMode"
       ],
       "imports": [
         {
@@ -56295,14 +56295,14 @@
       "exportedBindings": [
         "isIChatViewViewContext",
         "isIChatResourceViewContext",
-        "isOpenCodeChatWidget",
+        "isAllDeChatWidget",
         "setModelPreservingInputTypedWhileLoading",
         "IChatWidgetService",
         "ChatViewPaneTarget",
         "IQuickChatService",
         "IChatAccessibilityService",
         "CHAT_WIDGET_VIEW_STATE_CACHE_LIMIT",
-        "OPENCODE_CHAT_PARTICIPANT_ID",
+        "ALLDE_CHAT_PARTICIPANT_ID",
         "IChatCodeBlockContextProviderService",
         "ChatViewId",
         "ChatViewContainerId",
@@ -105734,7 +105734,7 @@
       "exportedBindings": [
         "shouldShowCodexAccount",
         "createCodexAccountMenuActions",
-        "openCodexAuthUrl",
+        "allDexAuthUrl",
         "readCodexProfileImageDataUri",
         "isMatchingProfileImageContentType",
         "getProfileImageKey",
@@ -146077,7 +146077,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "isOpenCodeFullAutoMode"
+            "isAllDeFullAutoMode"
           ]
         }
       ],
@@ -155229,7 +155229,7 @@
         {
           "module": "module-0981",
           "bindings": [
-            "isOpenCodeChatWidget"
+            "isAllDeChatWidget"
           ]
         },
         {
@@ -156826,7 +156826,7 @@
         "createSyntheticAutoItem",
         "buildUnavailableStateItems",
         "buildFlatModelItems",
-        "buildOpenCodeChannelItems",
+        "buildAllDeChannelItems",
         "createGroupedContext",
         "appendLeadingModels",
         "appendPinnedModels",
@@ -156912,11 +156912,11 @@
         "getModelPickerControlModels",
         "shouldShowManageModelsAction",
         "createManageModelsAction",
-        "createOpenCodeModelSetupItems",
+        "createAllDeModelSetupItems",
         "buildModelPickerItems",
         "getModelPickerAccessibilityProvider",
-        "OPENCODE_API_SETUP_ACTION_ID",
-        "OPENCODE_CODEX_SETUP_ACTION_ID",
+        "ALLDE_API_SETUP_ACTION_ID",
+        "ALLDE_CODEX_SETUP_ACTION_ID",
         "PICKER_COMMAND_ACTION_IDS"
       ],
       "imports": [
@@ -156926,7 +156926,7 @@
             "RESTRICTED_MODE_TRUST_ACTION_ID",
             "SETUP_REQUIRED_SIGN_IN_ACTION_ID",
             "buildUnavailableStateItems",
-            "buildOpenCodeChannelItems",
+            "buildAllDeChannelItems",
             "buildGroupedModelItems",
             "buildFlatModelItems"
           ]
@@ -157163,7 +157163,7 @@
             "getModelPickerControlModels",
             "shouldShowManageModelsAction",
             "createManageModelsAction",
-            "createOpenCodeModelSetupItems",
+            "createAllDeModelSetupItems",
             "buildModelPickerItems",
             "getModelPickerAccessibilityProvider"
           ]
@@ -169985,13 +169985,13 @@
       "sha256": "295dcb9addc070103d868d9da8beb0d47284204183b4adf8a796365521cb0f0e"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/allDeChatToolProgressPart.ts",
       "file": "module-2344.mjs",
       "exportedBindings": [
         "messageText",
         "formatDuration",
         "presentationIcon",
-        "OpenCodeChatToolProgressPart"
+        "AllDeChatToolProgressPart"
       ],
       "imports": [
         {
@@ -172437,7 +172437,7 @@
         {
           "module": "module-2344",
           "bindings": [
-            "OpenCodeChatToolProgressPart"
+            "AllDeChatToolProgressPart"
           ]
         },
         {
@@ -175990,7 +175990,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "isOpenCodeFullAutoMode"
+            "isAllDeFullAutoMode"
           ]
         },
         {
@@ -188265,11 +188265,11 @@
       "sha256": "700de925001c3b69ccec26af9429d24ea8cfe5c7171084dee5d4fd1beeb6299b"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/common/chatService/openCodeSharedChat.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts",
       "file": "module-2502.mjs",
       "exportedBindings": [
-        "OPENCODE_SHARED_CHAT_SETTING",
-        "OpenCodeSharedChat"
+        "ALLDE_SHARED_CHAT_SETTING",
+        "AllDeSharedChat"
       ],
       "imports": [
         {
@@ -188688,8 +188688,8 @@
         {
           "module": "module-2502",
           "bindings": [
-            "OPENCODE_SHARED_CHAT_SETTING",
-            "OpenCodeSharedChat"
+            "ALLDE_SHARED_CHAT_SETTING",
+            "AllDeSharedChat"
           ]
         },
         {
@@ -190978,7 +190978,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED"
+            "ALLDE_NATIVE_AGENTS_WINDOW_ENABLED"
           ]
         },
         {
@@ -193649,7 +193649,7 @@
           "module": "module-0981",
           "bindings": [
             "IChatWidgetService",
-            "isOpenCodeChatWidget",
+            "isAllDeChatWidget",
             "IQuickChatService"
           ]
         },
@@ -197115,7 +197115,7 @@
       "sha256": "de231b962226b6662b0c274db451befc9f4661a5bf84730c34099b2652463b26"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts",
       "file": "module-2592.mjs",
       "exportedBindings": [],
       "imports": [
@@ -201734,11 +201734,11 @@
       "sha256": "a8c77b9eb8c399145781e1313bf8c4dd6028b3c7d14b9cc21629846e881fb940"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeCustomizationSections.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeCustomizationSections.ts",
       "file": "module-2645.mjs",
       "exportedBindings": [
-        "defaultOpenCodeCustomizationSection",
-        "OPENCODE_HIDDEN_CUSTOMIZATION_SECTIONS"
+        "defaultAllDeCustomizationSection",
+        "ALLDE_HIDDEN_CUSTOMIZATION_SECTIONS"
       ],
       "imports": [
         {
@@ -201751,7 +201751,7 @@
       "sha256": "8052921d996fd2357d3c049522f384aff2172667839c833aae6176d2bf605f75"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeLocalization.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeLocalization.ts",
       "file": "module-2646.mjs",
       "exportedBindings": [
         "isSimplifiedChinese",
@@ -204648,7 +204648,7 @@
       "sha256": "2ad6a84c86ae8e9fba87a5382a7bef09398eaff5db187c2b881bc8a7101be91b"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMultiModelLocalization.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMultiModelLocalization.ts",
       "file": "module-2674.mjs",
       "exportedBindings": [
         "isSimplifiedChinese2",
@@ -204976,8 +204976,8 @@
         {
           "module": "module-2645",
           "bindings": [
-            "defaultOpenCodeCustomizationSection",
-            "OPENCODE_HIDDEN_CUSTOMIZATION_SECTIONS"
+            "defaultAllDeCustomizationSection",
+            "ALLDE_HIDDEN_CUSTOMIZATION_SECTIONS"
           ]
         },
         {
@@ -205395,7 +205395,7 @@
       "sha256": "c47a30bcea9613139f53b4ef0cfff0660cf955e025978ab3be1d4596cd41b5af"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSettingTarget.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSettingTarget.ts",
       "file": "module-2680.mjs",
       "exportedBindings": [
         "bridgeSettingWriteTarget",
@@ -205405,10 +205405,10 @@
       "sha256": "49b48608f2d99834e4a6afa7fe5017cb308b8c9ae5d09ccd801153e63525e703"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeContact.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeContact.ts",
       "file": "module-2681.mjs",
       "exportedBindings": [
-        "OpenCodeBridgeContactStrip"
+        "AllDeBridgeContactStrip"
       ],
       "imports": [
         {
@@ -205452,7 +205452,7 @@
       "sha256": "051b3bdf3b4153f3a3131d317679340bd5c02e0557882d6d412ddbda8d83d5e3"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeOpenFolder.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeOpenFolder.ts",
       "file": "module-2682.mjs",
       "exportedBindings": [
         "openFolderShortcutHint",
@@ -205473,7 +205473,7 @@
       "sha256": "b2328b5146f360a5f9519ceda8a5e35be239636f8420743900bcf938d83e651f"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeQuickLinks.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeQuickLinks.ts",
       "file": "module-2683.mjs",
       "exportedBindings": [
         "defaultQuickLinks",
@@ -205491,12 +205491,12 @@
       "sha256": "e9cba4549dbf06fde01013182cab3ec6b040e3fa384a80444d46a52739a52177"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePublicUrlField.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePublicUrlField.ts",
       "file": "module-2685.mjs",
       "exportedBindings": [
         "encodeMcpAddressForDisplay",
-        "OPENCODE_BRIDGE_HIDDEN_URL_MASK",
-        "OpenCodeBridgePublicUrlField"
+        "ALLDE_BRIDGE_HIDDEN_URL_MASK",
+        "AllDeBridgePublicUrlField"
       ],
       "imports": [
         {
@@ -205535,16 +205535,16 @@
       "sha256": "e66c691dc76b43ab1fa43f6ec3052886e8148009e0460eb42c124ab2f7c37185"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSelectOptions.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSelectOptions.ts",
       "file": "module-2686.mjs",
       "exportedBindings": [
-        "syncOpenCodeBridgeSelectOptions"
+        "syncAllDeBridgeSelectOptions"
       ],
       "imports": [],
       "sha256": "87efdd00b9ebcdba9da1f7618737a1168f9e8ae7c37925a38f9f7982c54abd1a"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCatalog.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCatalog.ts",
       "file": "module-2687.mjs",
       "exportedBindings": [
         "isBridgeStartupFailureCode",
@@ -205570,13 +205570,13 @@
       "sha256": "0372b012565331d783b07fb11cc3a85a53b30354240be65b07912b32b13ff155"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCard.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCard.ts",
       "file": "module-2688.mjs",
       "exportedBindings": [
         "MAX_ACTIONS",
         "SEVERITY_ICON",
         "cardIdPool",
-        "OpenCodeBridgeStartupFailureCard"
+        "AllDeBridgeStartupFailureCard"
       ],
       "imports": [
         {
@@ -205618,13 +205618,13 @@
       "sha256": "085697237160e409e267181e8412df226c90854bae597a66c41690acd016f951"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStatusMessage.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStatusMessage.ts",
       "file": "module-2689.mjs",
       "exportedBindings": [
-        "redactOpenCodeBridgeMcpAddresses",
+        "redactAllDeBridgeMcpAddresses",
         "privateMcpAddressPattern",
         "statusMessageIdPool",
-        "OpenCodeBridgeStatusMessage"
+        "AllDeBridgeStatusMessage"
       ],
       "imports": [
         {
@@ -205651,7 +205651,7 @@
         {
           "module": "module-2688",
           "bindings": [
-            "OpenCodeBridgeStartupFailureCard"
+            "AllDeBridgeStartupFailureCard"
           ]
         },
         {
@@ -205670,7 +205670,7 @@
       "sha256": "759c2789e5850dca11303bc64e171a7bb3ee143149c354782b27615fe2ca914e"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailure.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailure.ts",
       "file": "module-2690.mjs",
       "exportedBindings": [
         "describeBridgeStartupFailure",
@@ -205696,7 +205696,7 @@
       "sha256": "374d6622441bb10114c8a83458579b79d35a162ed18da68b5e64d5d7ca52e866"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureActions.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureActions.ts",
       "file": "module-2691.mjs",
       "exportedBindings": [
         "runBridgeStartupFailureAction",
@@ -205718,7 +205718,7 @@
       "sha256": "68d3d6e6bf939d91582be5850ead630c89a6fde5edda69effb3d4c68fda7b185"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeWidget.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeWidget.ts",
       "file": "module-2692.mjs",
       "exportedBindings": [
         "BRIDGE_GET_STATUS",
@@ -205740,7 +205740,7 @@
         "BRIDGE_WORKSPACE_SCOPE_SETTING",
         "BRIDGE_STARTUP_PIN_PAGE_SETTING",
         "BRIDGE_SETTINGS_PAGE_FLOATING_SETTING",
-        "OpenCodeBridgeWidget"
+        "AllDeBridgeWidget"
       ],
       "imports": [
         {
@@ -205807,13 +205807,13 @@
         {
           "module": "module-2689",
           "bindings": [
-            "OpenCodeBridgeStatusMessage"
+            "AllDeBridgeStatusMessage"
           ]
         },
         {
           "module": "module-2685",
           "bindings": [
-            "OpenCodeBridgePublicUrlField",
+            "AllDeBridgePublicUrlField",
             "encodeMcpAddressForDisplay"
           ]
         },
@@ -205912,7 +205912,7 @@
       "sha256": "7a4bc12fdb4b7c7219c63e33f36aec6c60b1b44d3020bc2346c72729ff86d80c"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpFormModel.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpFormModel.ts",
       "file": "module-2693.mjs",
       "exportedBindings": [
         "mcpFormServerKey",
@@ -205924,14 +205924,14 @@
       "sha256": "e56912a05a99b2d1fcb19f175377e7d76d19b46ac088ef3234767e5d2e686184"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpImportPanel.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpImportPanel.ts",
       "file": "module-2694.mjs",
       "exportedBindings": [
         "mcpSecretProblem",
         "CONFIRM_BOTH",
         "CONFIRM_BRIDGE",
         "RESERVED_HEADERS",
-        "OpenCodeMcpImportPanel"
+        "AllDeMcpImportPanel"
       ],
       "imports": [
         {
@@ -205955,11 +205955,11 @@
       "sha256": "a5b1c694fb2afb5f9ecf24dd1930faac4117538681f4a07de8d4a7379de63cc1"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpAddForm.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpAddForm.ts",
       "file": "module-2695.mjs",
       "exportedBindings": [
         "mountMcpImport",
-        "OpenCodeMcpAddForm"
+        "AllDeMcpAddForm"
       ],
       "imports": [
         {
@@ -205981,7 +205981,7 @@
           "module": "module-2694",
           "bindings": [
             "mcpSecretProblem",
-            "OpenCodeMcpImportPanel"
+            "AllDeMcpImportPanel"
           ]
         },
         {
@@ -205994,7 +205994,7 @@
       "sha256": "2af93200ed992202c12270bc2b7afd39d4e2855149f9664a869b1cb6a8cd6f2c"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpSecretsMenu.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpSecretsMenu.ts",
       "file": "module-2696.mjs",
       "exportedBindings": [
         "manageMcpSecrets",
@@ -206011,7 +206011,7 @@
       "sha256": "a34542db1d14b27adaad94477fbf73d1b01ee0b98a2a35f5f585d8605c954d9f"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpStatus.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpStatus.ts",
       "file": "module-2697.mjs",
       "exportedBindings": [
         "failure",
@@ -206023,13 +206023,13 @@
       "sha256": "22eb344b41e0e5d8ff720686fde98fca351fc73c41f07e2ab4e8faf985a4e4e8"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeSkillWidget.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeSkillWidget.ts",
       "file": "module-2698.mjs",
       "exportedBindings": [
         "skillDiagnosisGuidance",
         "skillDirectoryName",
         "skillEntryGuidance",
-        "OpenCodeSkillWidget"
+        "AllDeSkillWidget"
       ],
       "imports": [
         {
@@ -206154,7 +206154,7 @@
       "sha256": "29caf6c6b4b799f9066c86291c1e70a65f88298e9a8c91af37b9fbad00ed7fee"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMultiModelWidget.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMultiModelWidget.ts",
       "file": "module-2699.mjs",
       "exportedBindings": [
         "mergeReasoningOptionLabel",
@@ -206165,7 +206165,7 @@
         "SETTING_MERGE_REASONING",
         "PICK_MERGE_MODEL_COMMAND",
         "MERGE_REASONING_OPTIONS",
-        "OpenCodeMultiModelWidget"
+        "AllDeMultiModelWidget"
       ],
       "imports": [
         {
@@ -212996,7 +212996,7 @@
       "sha256": "3fa8437154e702ee53fa8e013bbe77b1e3eb831aa5ccf36a79ba4f75ce690007"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureNotification.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureNotification.ts",
       "file": "module-2761.mjs",
       "exportedBindings": [
         "openBridgePage",
@@ -213082,7 +213082,7 @@
       "sha256": "9c29509bd178f0127d004dec0c0d7cb0c48a97edc0111c3859a50b98eefe63c4"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/openCodeBridgeSessionView.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/allDeBridgeSessionView.ts",
       "file": "module-2764.mjs",
       "exportedBindings": [
         "formatDuration4",
@@ -213097,7 +213097,7 @@
         "BRIDGE_OPEN_RESOURCE",
         "BRIDGE_OPEN_DIFF",
         "BRIDGE_OPEN_TERMINAL",
-        "OpenCodeBridgeSessionView"
+        "AllDeBridgeSessionView"
       ],
       "imports": [
         {
@@ -213230,7 +213230,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "normalizeOpenCodePermissionMode",
+            "normalizeAllDePermissionMode",
             "getDefaultNewChatSessionType",
             "getDefaultNewChatSessionTypeAndReasonFromServices",
             "getLocalFallbackSessionTypeSelectionReason"
@@ -213499,7 +213499,7 @@
         {
           "module": "module-2764",
           "bindings": [
-            "OpenCodeBridgeSessionView"
+            "AllDeBridgeSessionView"
           ]
         },
         {
@@ -218639,14 +218639,14 @@
       "modulePath": "src/vs/workbench/contrib/chat/browser/tools/languageModelToolsService.ts",
       "file": "module-2812.mjs",
       "exportedBindings": [
-        "isOpenCodeTerminalTool",
-        "extractOpenCodeOutputBlock",
-        "parseOpenCodeExitCode",
+        "isAllDeTerminalTool",
+        "extractAllDeOutputBlock",
+        "parseAllDeExitCode",
         "getToolFullReferenceName",
         "getToolSetFullReferenceName",
         "jsonSchemaRegistry",
         "toolIdsThatCannotBeAutoApproved",
-        "OPENCODE_TERMINAL_TOOL_IDS",
+        "ALLDE_TERMINAL_TOOL_IDS",
         "LanguageModelToolsService"
       ],
       "imports": [
@@ -218833,7 +218833,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "normalizeOpenCodePermissionMode"
+            "normalizeAllDePermissionMode"
           ]
         },
         {
@@ -235903,13 +235903,13 @@
       "sha256": "e4a928afbb28e52b98e2582229b95b6c4b25355932d322b6a0b2eb9af7b2eef9"
     },
     {
-      "modulePath": "src/vs/workbench/contrib/mcp/common/openCodeMcpLaunchOptions.ts",
+      "modulePath": "src/vs/workbench/contrib/mcp/common/allDeMcpLaunchOptions.ts",
       "file": "module-2974.mjs",
       "exportedBindings": [
-        "openCodeMcpLaunchOptions",
-        "OPENCODE_MANAGED_HTTP_HEADER",
-        "OPENCODE_MCP_TIMEOUT_HEADER",
-        "OPENCODE_MCP_TIMEOUT_ENV"
+        "allDeMcpLaunchOptions",
+        "ALLDE_MANAGED_HTTP_HEADER",
+        "ALLDE_MCP_TIMEOUT_HEADER",
+        "ALLDE_MCP_TIMEOUT_ENV"
       ],
       "imports": [],
       "sha256": "1920088f9730b012dca398cd7580f807655d4288c8f2f0574d93e9489fe4065c"
@@ -236161,7 +236161,7 @@
         {
           "module": "module-2974",
           "bindings": [
-            "openCodeMcpLaunchOptions"
+            "allDeMcpLaunchOptions"
           ]
         },
         {
@@ -236720,7 +236720,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "isOpenCodeAutoApproveMode"
+            "isAllDeAutoApproveMode"
           ]
         }
       ],
@@ -277214,7 +277214,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "isOpenCodeAutoApproveMode"
+            "isAllDeAutoApproveMode"
           ]
         }
       ],
@@ -277672,7 +277672,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "isOpenCodeAutoApproveMode"
+            "isAllDeAutoApproveMode"
           ]
         },
         {
@@ -338268,7 +338268,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "isOpenCodeFullAutoMode"
+            "isAllDeFullAutoMode"
           ]
         },
         {
@@ -343906,7 +343906,7 @@
         {
           "module": "module-0964",
           "bindings": [
-            "OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED"
+            "ALLDE_NATIVE_AGENTS_WINDOW_ENABLED"
           ]
         },
         {
@@ -345349,24 +345349,24 @@
       "modulePath": "maintained/shared/task-handoff-prompts.mjs"
     },
     {
-      "file": "opencode-tunnel-proxy-section.mjs",
-      "modulePath": "maintained/opencode/opencode-tunnel-proxy-section.mjs"
+      "file": "allde-tunnel-proxy-section.mjs",
+      "modulePath": "maintained/allde/allde-tunnel-proxy-section.mjs"
     },
     {
-      "file": "opencode-web-remote-section.mjs",
-      "modulePath": "maintained/opencode/opencode-web-remote-section.mjs"
+      "file": "allde-web-remote-section.mjs",
+      "modulePath": "maintained/allde/allde-web-remote-section.mjs"
     },
     {
-      "file": "opencode-chat-taskbar-badge.mjs",
-      "modulePath": "maintained/workbench/opencode-chat-taskbar-badge.mjs"
+      "file": "allde-chat-taskbar-badge.mjs",
+      "modulePath": "maintained/workbench/allde-chat-taskbar-badge.mjs"
     },
     {
-      "file": "opencode-automation-commands.mjs",
-      "modulePath": "maintained/workbench/opencode-automation-commands.mjs"
+      "file": "allde-automation-commands.mjs",
+      "modulePath": "maintained/workbench/allde-automation-commands.mjs"
     },
     {
-      "file": "opencode-file-preview.mjs",
-      "modulePath": "maintained/workbench/opencode-file-preview.mjs"
+      "file": "allde-file-preview.mjs",
+      "modulePath": "maintained/workbench/allde-file-preview.mjs"
     },
     {
       "file": "provider-catalog.mjs",
@@ -345381,8 +345381,8 @@
       "modulePath": "maintained/shared/oc-pelican-preview.mjs"
     },
     {
-      "file": "opencode-reply-enhance.mjs",
-      "modulePath": "maintained/shared/opencode-reply-enhance.mjs"
+      "file": "allde-reply-enhance.mjs",
+      "modulePath": "maintained/shared/allde-reply-enhance.mjs"
     }
   ],
   "publicExports": [

@@ -1,9 +1,9 @@
 // auto-update-step06: 检查更新（默认关闭，不联网）。
-// 设置 opencode.update.source：
+// 设置 allde.update.source：
 //   "owner/name"        → GitHub 公开仓库 releases/latest
 //   本地或 UNC 文件夹路径 → 读其中的 latest.json {version, notes, url 或 path}
 //   空（默认）           → 不检查、不联网
-// 启动时最多每天检查一次；命令「OpenCode：检查更新」随时手动检查。发现新版本只弹通知，
+// 启动时最多每天检查一次；命令「AllDe：检查更新」随时手动检查。发现新版本只弹通知，
 // 「下载并安装」把安装包下载/复制到临时目录后由用户确认再启动或在资源管理器里显示，绝不静默安装。
 import { __toESM } from "./module-0000.mjs";
 var vscodeA = __toESM(require("vscode"));
@@ -12,7 +12,7 @@ var pathA = __toESM(require("node:path"));
 var osA = __toESM(require("node:os"));
 var cpA = __toESM(require("node:child_process"));
 
-export const UPDATE_STATE_FILE = pathA.join(osA.homedir(), ".opencode", "update", "state.json");
+export const UPDATE_STATE_FILE = pathA.join(osA.homedir(), ".allde", "update", "state.json");
 export const ROLLBACK_HINT = "如更新后有问题，可在源码仓库运行 npm run rollback（scripts/rollback-runtime.cjs）回到上一个版本。";
 const VERSION_RE = /^v?(\d+(?:\.\d+){0,3})(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 
@@ -89,7 +89,7 @@ export async function fetchLatest(source, options = {}) {
   if (src.kind === "none") return null;
   if (src.kind === "github") {
     const fetchImpl = options.fetch || globalThis.fetch;
-    const res = await fetchImpl(`https://api.github.com/repos/${src.repo}/releases/latest`, { headers: { "User-Agent": "OpenCode-Update-Check", Accept: "application/vnd.github+json" } });
+    const res = await fetchImpl(`https://api.github.com/repos/${src.repo}/releases/latest`, { headers: { "User-Agent": "AllDe-Update-Check", Accept: "application/vnd.github+json" } });
     if (!res.ok) throw new Error(`GitHub releases 请求失败：HTTP ${res.status}`);
     return { ...parseGithubRelease(await res.json()), source: src };
   }
@@ -103,7 +103,7 @@ function writeState(patch) { try { fsA.mkdirSync(pathA.dirname(UPDATE_STATE_FILE
 
 function runningVersion() {
   try {
-    const ext = vscodeA.extensions?.getExtension?.("opencode.opencode") || (vscodeA.extensions?.all || []).find((e) => e?.packageJSON?.name === "opencode");
+    const ext = vscodeA.extensions?.getExtension?.("allde.allde") || (vscodeA.extensions?.all || []).find((e) => e?.packageJSON?.name === "allde");
     return ext?.packageJSON?.version || "";
   } catch { return ""; }
 }
@@ -113,11 +113,11 @@ let checking = null;
 export async function checkForUpdates({ manual = false } = {}) {
   if (checking) return checking;
   checking = (async () => {
-    const source = String(vscodeA.workspace.getConfiguration("opencode").get("update.source") || "").trim();
+    const source = String(vscodeA.workspace.getConfiguration("allde").get("update.source") || "").trim();
     if (!source) {
       if (manual) {
-        const pick = await vscodeA.window.showInformationMessage("未设置更新来源（opencode.update.source）：可填 GitHub 仓库 owner/name，或包含 latest.json 的本地/共享文件夹。", "打开设置");
-        if (pick === "打开设置") await vscodeA.commands.executeCommand("workbench.action.openSettings", "opencode.update.source");
+        const pick = await vscodeA.window.showInformationMessage("未设置更新来源（allde.update.source）：可填 GitHub 仓库 owner/name，或包含 latest.json 的本地/共享文件夹。", "打开设置");
+        if (pick === "打开设置") await vscodeA.commands.executeCommand("workbench.action.openSettings", "allde.update.source");
       }
       return null;
     }
@@ -130,7 +130,7 @@ export async function checkForUpdates({ manual = false } = {}) {
       return null;
     } finally { writeState({ lastCheck: new Date().toISOString() }); }
     if (!latest || compareVersions(latest.version, current) <= 0) {
-      if (manual) vscodeA.window.showInformationMessage(`OpenCode 已是最新版本（${current || "未知"}）。`);
+      if (manual) vscodeA.window.showInformationMessage(`AllDe 已是最新版本（${current || "未知"}）。`);
       return latest;
     }
     void promptUpdate(latest, current);
@@ -140,12 +140,12 @@ export async function checkForUpdates({ manual = false } = {}) {
 }
 
 export function releaseNotesMarkdown(latest, current) {
-  return [`# OpenCode ${latest.version}`, "", `当前版本：${current || "未知"}`, "", latest.notes ? latest.notes.trim() : "（发布方没有提供更新说明）", "", "---", "", ROLLBACK_HINT, "", latest.url ? `下载地址：${latest.url}` : latest.path ? `安装包：${latest.path}` : ""].join("\n");
+  return [`# AllDe ${latest.version}`, "", `当前版本：${current || "未知"}`, "", latest.notes ? latest.notes.trim() : "（发布方没有提供更新说明）", "", "---", "", ROLLBACK_HINT, "", latest.url ? `下载地址：${latest.url}` : latest.path ? `安装包：${latest.path}` : ""].join("\n");
 }
 
 async function promptUpdate(latest, current) {
   for (;;) {
-    const pick = await vscodeA.window.showInformationMessage(`OpenCode 有新版本 ${latest.version}（当前 ${current || "未知"}）。`, "查看更新说明", "下载并安装", "稍后");
+    const pick = await vscodeA.window.showInformationMessage(`AllDe 有新版本 ${latest.version}（当前 ${current || "未知"}）。`, "查看更新说明", "下载并安装", "稍后");
     if (pick === "查看更新说明") {
       const doc = await vscodeA.workspace.openTextDocument({ language: "markdown", content: releaseNotesMarkdown(latest, current) });
       await vscodeA.window.showTextDocument(doc, { preview: true });
@@ -157,15 +157,15 @@ async function promptUpdate(latest, current) {
 }
 
 async function downloadAndInstall(latest) {
-  const dir = pathA.join(osA.tmpdir(), `opencode-update-${latest.version}`);
+  const dir = pathA.join(osA.tmpdir(), `allde-update-${latest.version}`);
   fsA.mkdirSync(dir, { recursive: true });
   let file = "";
   try {
-    await vscodeA.window.withProgress({ location: vscodeA.ProgressLocation.Notification, title: `正在获取 OpenCode ${latest.version}…` }, async () => {
+    await vscodeA.window.withProgress({ location: vscodeA.ProgressLocation.Notification, title: `正在获取 AllDe ${latest.version}…` }, async () => {
       if (latest.url) {
-        const name = decodeURIComponent(new URL(latest.url).pathname.split("/").pop() || "") || `opencode-${latest.version}.bin`;
+        const name = decodeURIComponent(new URL(latest.url).pathname.split("/").pop() || "") || `allde-${latest.version}.bin`;
         file = pathA.join(dir, name.replace(/[<>:"/\\|?*]/g, "_"));
-        const res = await globalThis.fetch(latest.url, { headers: { "User-Agent": "OpenCode-Update-Check" }, redirect: "follow" });
+        const res = await globalThis.fetch(latest.url, { headers: { "User-Agent": "AllDe-Update-Check" }, redirect: "follow" });
         if (!res.ok) throw new Error(`下载失败：HTTP ${res.status}`);
         fsA.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
       } else {
@@ -193,8 +193,8 @@ let activated = false;
 export function activateAutoUpdate(deps = {}) {
   if (activated) return; activated = true;
   log = (m) => { try { deps.log?.(m); } catch {} };
-  vscodeA.commands.registerCommand("opencode.update.check", () => checkForUpdates({ manual: true }));
-  const source = String(vscodeA.workspace.getConfiguration("opencode").get("update.source") || "").trim();
+  vscodeA.commands.registerCommand("allde.update.check", () => checkForUpdates({ manual: true }));
+  const source = String(vscodeA.workspace.getConfiguration("allde").get("update.source") || "").trim();
   if (!source || !shouldAutoCheck(readState().lastCheck)) return;
   const t = setTimeout(() => { void checkForUpdates({ manual: false }).catch(() => {}); }, 20000);
   t.unref?.();

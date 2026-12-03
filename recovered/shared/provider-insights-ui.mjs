@@ -1,5 +1,5 @@
-// OpenCode provider-insights-ui-20261130:
-// 提供商管理面板（opencode.providers）内置的「额度、免费配额、模型助手号池与 SVG 用量图表」前端样式与渲染脚本。
+// AllDe provider-insights-ui-20261130:
+// 提供商管理面板（allde.providers）内置的「额度、免费配额、模型助手号池与 SVG 用量图表」前端样式与渲染脚本。
 // 严格遵循 Webview Nonce CSP：不使用任何内联 style="" 或 on*="" 属性；所有进度条与统计图均采用原生 SVG 属性绘制。
 
 const OC_INSIGHTS_CSS = `
@@ -360,7 +360,7 @@ function ocRenderInsightsPanel(){
   }
   if(activeTab!=="all"&&activeTab!=="arena"&&!provs.some(p=>p.id===activeTab))activeTab="all";
 
-  let viewUsage=agg,viewTitle="OpenCode 本地汇总";
+  let viewUsage=agg,viewTitle="AllDe 本地汇总";
   if(activeTab==="arena"&&ov&&ov.gateway){
     const g=ov.gateway;
     viewUsage={

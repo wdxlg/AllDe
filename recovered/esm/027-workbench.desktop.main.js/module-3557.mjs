@@ -324,7 +324,7 @@ var GettingStartedPage = class extends EditorPane {
     });
   }
   /**
-   * OpenCode: a walkthrough can advertise its own documentation through docsUrl. Links that
+   * AllDe: a walkthrough can advertise its own documentation through docsUrl. Links that
    * point at that site belong inside the app, so they open in the built-in browser:
    * `simpleBrowser.show` forwards to the integrated browser when that command exists and
    * otherwise opens the Simple Browser panel.

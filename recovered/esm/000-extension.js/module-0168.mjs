@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/managed-terminal-lifecycle.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/managed-terminal-lifecycle.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var MANAGED_TERMINAL_IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1e3;
 

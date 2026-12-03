@@ -1,7 +1,7 @@
 // crash-report-step05: 本地崩溃记录 + 诊断导出（只写本机，不联网）。
-// 扩展宿主里的 uncaughtException / unhandledRejection，以及 opencode.* 命令抛出的错误，
-// 脱敏后（家目录换成 ~，疑似 token/key 的串替换掉）追加到 ~/.opencode/crash/YYYY-MM-DD.jsonl。
-// 命令「OpenCode：导出诊断信息」把最近的崩溃记录、扩展版本、系统、VS Code 版本和最近一次构建日志尾部
+// 扩展宿主里的 uncaughtException / unhandledRejection，以及 allde.* 命令抛出的错误，
+// 脱敏后（家目录换成 ~，疑似 token/key 的串替换掉）追加到 ~/.allde/crash/YYYY-MM-DD.jsonl。
+// 命令「AllDe：导出诊断信息」把最近的崩溃记录、扩展版本、系统、VS Code 版本和最近一次构建日志尾部
 // 写成一个 .txt，保存位置由用户在保存对话框里选。
 import { __toESM } from "./module-0000.mjs";
 var vscodeC = __toESM(require("vscode"));
@@ -9,7 +9,7 @@ var fsC = __toESM(require("node:fs"));
 var pathC = __toESM(require("node:path"));
 var osC = __toESM(require("node:os"));
 
-export const CRASH_DIR = pathC.join(osC.homedir(), ".opencode", "crash");
+export const CRASH_DIR = pathC.join(osC.homedir(), ".allde", "crash");
 const MAX_PER_DAY = 200;
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -74,15 +74,15 @@ export function readRecentCrashes(days = 7, options = {}) {
 
 export function buildDiagnosticsText(info = {}) {
   const lines = [];
-  lines.push("OpenCode 诊断信息（本地生成，已脱敏：家目录显示为 ~，疑似 token/key 已替换）");
+  lines.push("AllDe 诊断信息（本地生成，已脱敏：家目录显示为 ~，疑似 token/key 已替换）");
   lines.push(`生成时间: ${(info.now || new Date()).toISOString()}`);
-  lines.push(`OpenCode 扩展版本: ${info.extensionVersion || "未知"}`);
+  lines.push(`AllDe 扩展版本: ${info.extensionVersion || "未知"}`);
   lines.push(`VS Code 版本: ${info.vscodeVersion || "未知"}`);
   lines.push(`系统: ${info.os || "未知"}`);
   if (info.appRoot) lines.push(`程序目录: ${info.appRoot}`);
   lines.push("");
   const entries = info.entries || [];
-  lines.push(`== 最近崩溃/错误记录（${entries.length} 条，来自 ~/.opencode/crash） ==`);
+  lines.push(`== 最近崩溃/错误记录（${entries.length} 条，来自 ~/.allde/crash） ==`);
   if (!entries.length) lines.push("（无）");
   for (const e of entries) {
     lines.push(`[${e.at}] ${e.kind}${e.command ? " " + e.command : ""}: ${e.name || ""} ${e.message || ""}`.trimEnd());
@@ -94,7 +94,7 @@ export function buildDiagnosticsText(info = {}) {
   return redact(lines.join("\n"), info.home) + "\n";
 }
 
-// 最近一次构建日志：程序目录在 <仓库>/opencode/resources/app，往上找仓库根里的 reports/ 和构建日志。
+// 最近一次构建日志：程序目录在 <仓库>/allde/resources/app，往上找仓库根里的 reports/ 和构建日志。
 export function findBuildLog(appRoot, maxLines = 60) {
   try {
     const cands = [];
@@ -124,14 +124,14 @@ export function findBuildLog(appRoot, maxLines = 60) {
 
 function extensionVersion() {
   try {
-    const ext = vscodeC.extensions?.getExtension?.("opencode.opencode") || (vscodeC.extensions?.all || []).find((e) => e?.packageJSON?.name === "opencode");
+    const ext = vscodeC.extensions?.getExtension?.("allde.allde") || (vscodeC.extensions?.all || []).find((e) => e?.packageJSON?.name === "allde");
     return ext?.packageJSON?.version || "";
   } catch { return ""; }
 }
 
-// opencode.* 命令抛出的错误：包一层 registerCommand，记下后照常抛出（不改变命令行为）。
+// allde.* 命令抛出的错误：包一层 registerCommand，记下后照常抛出（不改变命令行为）。
 function wrapCommand(id, fn) {
-  if (typeof fn !== "function" || !String(id).startsWith("opencode.")) return fn;
+  if (typeof fn !== "function" || !String(id).startsWith("allde.")) return fn;
   return function (...args) {
     try {
       const r = fn.apply(this, args);
@@ -158,12 +158,12 @@ let installed = false;
 export function activateCrashReporting(deps = {}) {
   if (installed) return; installed = true;
   patchCommandRegistration();
-  const ours = (e) => /extensions[\\/]opencode[\\/]/i.test(String(e?.stack || ""));
+  const ours = (e) => /extensions[\\/]allde[\\/]/i.test(String(e?.stack || ""));
   try {
     process.on("uncaughtException", (e) => { recordCrash("uncaughtException", e, { ours: ours(e) }); });
     process.on("unhandledRejection", (reason) => { recordCrash("unhandledRejection", reason, { ours: ours(reason) }); });
   } catch (error) { deps.log?.(`[crash-report] 无法挂接进程错误事件：${error?.message ?? error}`); }
-  vscodeC.commands.registerCommand("opencode.diagnostics.export", () => exportDiagnostics());
+  vscodeC.commands.registerCommand("allde.diagnostics.export", () => exportDiagnostics());
 }
 
 export async function exportDiagnostics() {
@@ -174,7 +174,7 @@ export async function exportDiagnostics() {
     os: `${osC.type()} ${osC.release()} ${osC.arch()} (${process.platform}), Node ${process.versions.node}, Electron ${process.versions.electron || "-"}`,
     appRoot, buildLog: findBuildLog(appRoot)
   });
-  const name = `opencode-diagnostics-${dayStamp(now)}-${pad2(now.getHours())}${pad2(now.getMinutes())}.txt`;
+  const name = `allde-diagnostics-${dayStamp(now)}-${pad2(now.getHours())}${pad2(now.getMinutes())}.txt`;
   const desktop = pathC.join(osC.homedir(), "Desktop");
   const target = await vscodeC.window.showSaveDialog({ defaultUri: vscodeC.Uri.file(pathC.join(fsC.existsSync(desktop) ? desktop : osC.homedir(), name)), filters: { "文本": ["txt"] }, saveLabel: "导出诊断信息" });
   if (!target) return null;

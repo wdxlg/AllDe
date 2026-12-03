@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "Apache许可历史快照，已从上游主分支移除。编辑需python-docx；渲染可选LibreOffice、Poppler、pdf2image；Windows需另行适配路径。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

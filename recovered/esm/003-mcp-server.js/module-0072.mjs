@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: node_modules/zod/v4/core/json-schema-generator.js
 import { extractDefs, finalize, initializeContext, process2 } from "./module-0070.mjs";
 import { allProcessors } from "./module-0071.mjs";

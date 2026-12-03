@@ -17,7 +17,7 @@ configurationRegistry12.registerConfiguration({
   properties: {
     [PROMPT_TIMELINE_STICKY_SCROLL_SETTING]: {
       type: "boolean",
-      // opencode chat-timeline-rail: 默认不再把上一条提问固定在对话顶部。
+      // allde chat-timeline-rail: 默认不再把上一条提问固定在对话顶部。
       default: false,
       description: localize(11572, null),
       experiment: { mode: "startup" }

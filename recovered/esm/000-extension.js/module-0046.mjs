@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/skill-archive.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { skillMarkdownName } from "./module-0028.mjs";
 import { SKILL_ARCHIVE_MAX_BYTES, SKILL_ARCHIVE_MAX_WINDOWS_PATH, SKILL_ARCHIVE_TIMEOUT_MS, SKILL_ARCHIVE_TOO_LARGE_HINT, SkillArchiveError, isJunkArchiveEntry, windowsPathTooLong } from "./module-0048.mjs";
 import { archiveKindFromName, unsupportedArchiveMessage } from "./module-0047.mjs";
@@ -9,7 +9,7 @@ import { assertSafeSkillTreeAsync } from "./module-0025.mjs";
 
 
 // src/skill-archive.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto5 = require("node:crypto");
 
@@ -51,7 +51,7 @@ function admitSkillArchive(file) {
 async function extractSkillArchive(file, destination, options = {}) {
   admitSkillArchive(file);
   const script = workerFile;
-  if (!script || !(0, import_node_fs7.existsSync)(script)) throw new SkillArchiveError("worker", "Skill \u89E3\u538B\u7EC4\u4EF6\u7F3A\u5931\uFF0C\u8BF7\u91CD\u65B0\u5B89\u88C5 OpenCode \u540E\u518D\u5BFC\u5165\u3002");
+  if (!script || !(0, import_node_fs7.existsSync)(script)) throw new SkillArchiveError("worker", "Skill \u89E3\u538B\u7EC4\u4EF6\u7F3A\u5931\uFF0C\u8BF7\u91CD\u65B0\u5B89\u88C5 AllDe \u540E\u518D\u5BFC\u5165\u3002");
   const timeoutMs = options.timeoutMs ?? Math.max(SKILL_ARCHIVE_TIMEOUT_MS, SKILL_ARCHIVE_TIMEOUT_MS + Math.ceil((0, import_node_fs7.lstatSync)(file).size / (4 * 1024 * 1024)) * 1e3);
   const job = { file, destination };
   const worker = new import_node_worker_threads.Worker(script, { workerData: job, resourceLimits: { maxOldGenerationSizeMb: 256 } });

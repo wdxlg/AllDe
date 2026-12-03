@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeQuickLinks.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeQuickLinks.ts
 
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeQuickLinks.ts
-var BRIDGE_QUICK_LINKS_SETTING = "opencode.bridge.quickLinks";
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeQuickLinks.ts
+var BRIDGE_QUICK_LINKS_SETTING = "allde.bridge.quickLinks";
 
 var QUICK_LINK_MAX_NAME_LENGTH = 40;
 

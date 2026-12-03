@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/global-skill-migration.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { IMPORTING_MARKER } from "./module-0050.mjs";
 import { globalSkillsDirectory } from "./module-0025.mjs";
 import { commitGlobalSkillImport, discardGlobalSkillImport, prepareGlobalSkillImport } from "./module-0044.mjs";
 
 
 // src/global-skill-migration.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_fs12 = require("node:fs");
 

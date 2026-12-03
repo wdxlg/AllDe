@@ -537,11 +537,11 @@ var AICustomizationManagementActionsContribution = class extends Disposable {
     this.extensionManagementService = extensionManagementService;
     this.configurationService = configurationService;
     const syncModalPresentation = () => AICustomizationManagementEditorInput.setModalPresentation(
-      this.configurationService.getValue("opencode.bridge.settingsPageFloating") === true
+      this.configurationService.getValue("allde.bridge.settingsPageFloating") === true
     );
     syncModalPresentation();
     this._register(this.configurationService.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("opencode.bridge.settingsPageFloating")) {
+      if (e.affectsConfiguration("allde.bridge.settingsPageFloating")) {
         syncModalPresentation();
       }
     }));

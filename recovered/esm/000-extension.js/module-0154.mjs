@@ -1,20 +1,20 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-registry.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-registry.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { classifyExternalMcpError, externalMcpErrorLogLine } from "./module-0109.mjs";
 import { validateExternalMcpId } from "./module-0060.mjs";
 import { connectExternalMcp, externalMcpTimeoutMs } from "./module-0155.mjs";
 import { MAX_EXTERNAL_MCP_SERVERS } from "./module-0059.mjs";
 
 
-// extensions/opencode/src/external-mcp-registry.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-registry.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto21 = require("node:crypto");
 
 
-// extensions/opencode/src/external-mcp-registry.ts
+// extensions/allde/src/external-mcp-registry.ts
 // unlimit-2: no cap on how many tools a server lists, on a tool definition's size, or on result size
 // (MAX_TOOLS / MAX_TOOL_BYTES / MAX_RESULT_BYTES / MAX_IMAGE_RESULT_BYTES were removed).
 

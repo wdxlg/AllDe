@@ -40,7 +40,7 @@ import { IContextKeyService } from "./module-0089.mjs";
 
 
 // src/vs/workbench/contrib/mcp/browser/mcpWorkbenchService.ts
-// OpenCode (port of VS Code 1.145.3, GHSA-crhv-2887-p3xr): install links may only carry plain
+// AllDe (port of VS Code 1.145.3, GHSA-crhv-2887-p3xr): install links may only carry plain
 // prompt/pick inputs, and nothing in them may reference a ${command:...} variable.
 var OC_COMMAND_VARIABLE_RE = /\$\{\s*command\s*:/i;
 function ocContainsCommandVariable(value2) {
@@ -825,7 +825,7 @@ var McpWorkbenchService = class extends Disposable {
   async handleMcpInstallUri(uri5) {
     const parsed = parseMcpInstallUriPayload(uri5.query);
     if (!parsed) {
-      this.logService.warn("[OpenCode] Rejected an MCP install link that is invalid or contains unsupported options (inputs or ${command:} variables).");
+      this.logService.warn("[AllDe] Rejected an MCP install link that is invalid or contains unsupported options (inputs or ${command:} variables).");
       return true;
     }
     try {

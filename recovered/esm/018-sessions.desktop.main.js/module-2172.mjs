@@ -21,7 +21,7 @@ var $40 = $;
 
 var COMPACT_AGENT_HOST_CONVERSATION_ACTION_ID = "workbench.action.chat.compactAgentHostConversation";
 
-// OpenCode: 「上下文用量」弹窗外框改为圆角矩形卡片（只作用于含 .oc-context-usage 的悬浮框，不影响其他 hover）
+// AllDe: 「上下文用量」弹窗外框改为圆角矩形卡片（只作用于含 .oc-context-usage 的悬浮框，不影响其他 hover）
 var OC_CONTEXT_USAGE_STYLE_ID = "oc-context-usage-style";
 function ocEnsureContextUsageStyle() {
   if (typeof document === "undefined" || document.getElementById(OC_CONTEXT_USAGE_STYLE_ID)) return;
@@ -123,7 +123,7 @@ var ChatContextUsageDetails = class extends Disposable {
     this._ocRenderUsage(data);
     this.warningMessage.style.display = percentage >= 75 ? "" : "none";
   }
-  // OpenCode: 「上下文用量」弹窗：标题 + 关闭、总占比、已使用/上限、彩色分段条、分项圆点列表
+  // AllDe: 「上下文用量」弹窗：标题 + 关闭、总占比、已使用/上限、彩色分段条、分项圆点列表
   _ocRenderUsage(data) {
     const { percentage, usedTokens, completionTokens, totalContextWindow, promptTokenDetails } = data;
     if (!this._ocRoot) {

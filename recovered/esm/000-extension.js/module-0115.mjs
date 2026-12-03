@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/bridge-ngrok-failure.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/bridge-ngrok-failure.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 // src/bridge-ngrok-failure.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 function isNgrokEndpointBusy(error2) {
   const message2 = typeof error2 === "string" ? error2 : error2 && typeof error2 === "object" && "message" in error2 ? String(error2.message) : "";
   return /ERR_NGROK_334\b/i.test(message2) || /\bendpoint\b[^\r\n]{0,2048}\bis already online\b/i.test(message2);

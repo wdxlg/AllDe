@@ -80,7 +80,7 @@ var init_browserArenaFollowLatest = __esm({
             return;
           }
           const value = await this.contents.executeJavaScriptInIsolatedWorld(browserViewIsolatedWorldId, [{
-            code: `(${installArenaFollowLatest.toString()})(${this.enabled}); window.__opencodeArenaFollowLatest?.snapshot();`
+            code: `(${installArenaFollowLatest.toString()})(${this.enabled}); window.__alldeArenaFollowLatest?.snapshot();`
           }]);
           if (!this.stopped) {
             this.update(value);
@@ -98,7 +98,7 @@ var init_browserArenaFollowLatest = __esm({
           if (!this.available()) {
             return;
           }
-          const state = await this.contents.executeJavaScriptInIsolatedWorld(browserViewIsolatedWorldId, [{ code: "window.__opencodeArenaFollowLatest?.snapshot();" }]);
+          const state = await this.contents.executeJavaScriptInIsolatedWorld(browserViewIsolatedWorldId, [{ code: "window.__alldeArenaFollowLatest?.snapshot();" }]);
           if (!this.stopped && revision === this.revision) {
             this.update(state);
           }
@@ -113,7 +113,7 @@ var init_browserArenaFollowLatest = __esm({
         this.stopped = true;
         this.sampler.cancel();
         if (!this.contents.isDestroyed() && !this.contents.isLoadingMainFrame()) {
-          void this.contents.executeJavaScriptInIsolatedWorld(browserViewIsolatedWorldId, [{ code: "window.__opencodeArenaFollowLatest?.dispose(); delete window.__opencodeArenaFollowLatest;" }]).catch(() => {
+          void this.contents.executeJavaScriptInIsolatedWorld(browserViewIsolatedWorldId, [{ code: "window.__alldeArenaFollowLatest?.dispose(); delete window.__alldeArenaFollowLatest;" }]).catch(() => {
           });
         }
         super.dispose();

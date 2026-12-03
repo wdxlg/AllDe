@@ -137,7 +137,7 @@ var init_browserView2 = __esm({
         this._view.webContents.setUserAgent(toStandardChromiumUserAgent(this._view.webContents.getUserAgent()));
         this._view.setBounds({ x: 0, y: 0, width: 1024, height: 768 });
         this._view.setBackgroundColor("#FFFFFF");
-        // OpenCode: 新开的浏览器视图等页面画出来再显示，避免切到预览时先闪一下白底。
+        // AllDe: 新开的浏览器视图等页面画出来再显示，避免切到预览时先闪一下白底。
         this._ocPainted = !!options?.webContents;
         const ocReveal = () => {
           if (this._ocPainted) return;

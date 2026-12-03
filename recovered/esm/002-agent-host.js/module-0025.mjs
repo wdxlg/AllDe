@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: src/search-files.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/search-files.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var DEFAULT_SEARCH_FILES_CONFIG = {
   defaultContextLines: 1,

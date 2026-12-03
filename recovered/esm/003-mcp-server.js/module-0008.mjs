@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: node_modules/zod/v4/core/errors.js
 import { jsonStringifyReplacer } from "./module-0007.mjs";
 import { $constructor } from "./module-0006.mjs";

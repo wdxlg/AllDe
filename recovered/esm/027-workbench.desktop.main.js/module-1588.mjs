@@ -748,7 +748,7 @@ var EditorPart = class extends Part {
   //#region Part
   // TODO @sbatten @joao find something better to prevent editor taking over #79897
   get minimumWidth() {
-    // OpenCode ae-fix19: 编辑区可被任意侧栏拖到完全盖住（左右侧栏一致）
+    // AllDe ae-fix19: 编辑区可被任意侧栏拖到完全盖住（左右侧栏一致）
     return 0;
     return Math.min(this.centeredLayoutWidget.minimumWidth, this.layoutService.getMaximumEditorDimensions(this.layoutService.getContainer(getWindow(this.container))).width);
   }

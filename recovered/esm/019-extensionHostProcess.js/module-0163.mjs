@@ -62,9 +62,9 @@ var chatAlwaysUnsupportedFileSchemes = /* @__PURE__ */ new Set([
 
 var chatInputSchemes = [Schemas.vscodeChatInput, Schemas.sessionsChatInput];
 
-var OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED = product_default.opencodeAgentsWindowEnabled !== false;
+var ALLDE_NATIVE_AGENTS_WINDOW_ENABLED = product_default.alldeAgentsWindowEnabled !== false;
 
-var OPEN_AGENTS_WINDOW_PRECONDITION = OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED ? ContextKeyExpr.and(
+var OPEN_AGENTS_WINDOW_PRECONDITION = ALLDE_NATIVE_AGENTS_WINDOW_ENABLED ? ContextKeyExpr.and(
   ChatEntitlementContextKeys.Setup.hidden.negate(),
   ChatEntitlementContextKeys.Setup.disabledInWorkspace.negate(),
   IsSessionsWindowContext.negate(),
@@ -75,4 +75,4 @@ var OPEN_AGENTS_WINDOW_PRECONDITION = OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED ? Co
 var CONTEXT_MODELS_EDITOR = new RawContextKey("inModelsEditor", false);
 
 var CONTEXT_MODELS_SEARCH_FOCUS = new RawContextKey("inModelsSearch", false);
-export { ChatPermissionLevel, chatPermissionLevels, ChatAgentLocation, chatAlwaysUnsupportedFileSchemes, chatInputSchemes, OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED, OPEN_AGENTS_WINDOW_PRECONDITION, CONTEXT_MODELS_EDITOR, CONTEXT_MODELS_SEARCH_FOCUS };
+export { ChatPermissionLevel, chatPermissionLevels, ChatAgentLocation, chatAlwaysUnsupportedFileSchemes, chatInputSchemes, ALLDE_NATIVE_AGENTS_WINDOW_ENABLED, OPEN_AGENTS_WINDOW_PRECONDITION, CONTEXT_MODELS_EDITOR, CONTEXT_MODELS_SEARCH_FOCUS };

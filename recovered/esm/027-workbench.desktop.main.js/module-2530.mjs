@@ -61,7 +61,7 @@ var PromptTimelineWidgetContrib = class extends Disposable {
   _update() {
     this._enablement.clear();
     const configuredRail = this.configurationService.getValue(PROMPT_TIMELINE_DISPLAY_SETTING);
-    // opencode chat-timeline-rail: 主窗口 Chat 也显示右侧对话刻度条（DeepSeek Harness 式），只有显式设为 off 才关闭。
+    // allde chat-timeline-rail: 主窗口 Chat 也显示右侧对话刻度条（DeepSeek Harness 式），只有显式设为 off 才关闭。
     const railStyle = this.environmentService.isSessionsWindow ? configuredRail : configuredRail === "off" ? "off" : "ruler";
     const stickyEnabled = isStickyPromptHeaderShown(this.widget, this.configurationService);
     if (railStyle !== "off" || stickyEnabled) {
@@ -111,7 +111,7 @@ var PromptTimelineWidgetContrib = class extends Disposable {
     this._enablement.add(autorun((reader) => {
       rail.domNode.style.setProperty("--prompt-timeline-bottom", `${inputPart.height.read(reader)}px`);
     }));
-    // opencode chat-timeline-rail: 刻度条也逐条列出每一次提问（不再按时间分桶合并），当前位置跟随正在看的那一条。
+    // allde chat-timeline-rail: 刻度条也逐条列出每一次提问（不再按时间分桶合并），当前位置跟随正在看的那一条。
     const ticksObs = model.promptTicks;
     const activeObs = railStyle === "gutter" ? model.activePromptId : { read: (reader) => model.activePromptId.read(reader) ?? model.activeRequestId.read(reader) };
     this._enablement.add(autorun((reader) => {

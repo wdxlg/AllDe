@@ -5,7 +5,7 @@ import { DisposableStore, toDisposable } from "./module-0012.mjs";
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { registerCreatePluginAction } from "./module-2527.mjs";
 import { registerPromptActions } from "./module-2526.mjs";
-import { IChatWidgetService, IQuickChatService, isOpenCodeChatWidget } from "./module-0982.mjs";
+import { IChatWidgetService, IQuickChatService, isAllDeChatWidget } from "./module-0982.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IEditorService } from "./module-0935.mjs";
 import { EditorResourceAccessor, isEditorCommandsContext, isEditorInput } from "./module-0926.mjs";
@@ -431,7 +431,7 @@ var AttachContextAction = class extends Action2 {
       },
       menu: [{
         when: ContextKeyExpr.and(
-          // OpenCode: 隐藏聊天输入栏的 "+" (Add Context...) 按钮，仅从菜单渲染中移除，
+          // AllDe: 隐藏聊天输入栏的 "+" (Add Context...) 按钮，仅从菜单渲染中移除，
           // 保留命令本身（⌘/ 快捷键仍可用）。恢复时删除下面这一行即可。
           ContextKeyExpr.false(),
           ChatContextKeys.inQuickChat.negate(),
@@ -482,10 +482,10 @@ var AttachContextAction = class extends Action2 {
     if (!widget) {
       return;
     }
-    const openCodeContextOnly = isOpenCodeChatWidget(widget);
+    const allDeContextOnly = isAllDeChatWidget(widget);
     const quickPickItems = [];
     for (const item of contextPickService.items) {
-      if (openCodeContextOnly && item.id !== CHAT_CONTEXT_FILES_AND_FOLDERS_ID && item.id !== CHAT_CONTEXT_TERMINAL_ID) {
+      if (allDeContextOnly && item.id !== CHAT_CONTEXT_FILES_AND_FOLDERS_ID && item.id !== CHAT_CONTEXT_TERMINAL_ID) {
         continue;
       }
       if (item.isEnabled && !await item.isEnabled(widget)) {
@@ -499,16 +499,16 @@ var AttachContextAction = class extends Action2 {
         keybinding: item.commandId ? keybindingService.lookupKeybinding(item.commandId, contextKeyService) : void 0
       });
     }
-    instantiationService.invokeFunction(this._show.bind(this), widget, quickPickItems, context2?.placeholder, void 0, openCodeContextOnly);
+    instantiationService.invokeFunction(this._show.bind(this), widget, quickPickItems, context2?.placeholder, void 0, allDeContextOnly);
   }
-  _show(accessor, widget, additionPicks, placeholder, quickInputServiceOverride, openCodeContextOnly = false) {
+  _show(accessor, widget, additionPicks, placeholder, quickInputServiceOverride, allDeContextOnly = false) {
     const quickInputService = quickInputServiceOverride ?? accessor.get(IQuickInputService);
     const quickChatService = accessor.get(IQuickChatService);
     const instantiationService = accessor.get(IInstantiationService);
     const commandService = accessor.get(ICommandService);
     const providerOptions = {
       filter: (pick) => {
-        if (openCodeContextOnly) {
+        if (allDeContextOnly) {
           return false;
         }
         if (isIQuickPickItemWithResource(pick) && pick.resource) {
@@ -526,7 +526,7 @@ var AttachContextAction = class extends Action2 {
             isDone = await this._handleContextPickerItem(quickInputService, commandService, item.item, widget);
           }
           if (!isDone) {
-            instantiationService.invokeFunction(this._show.bind(this), widget, additionPicks, placeholder, quickInputServiceOverride, openCodeContextOnly);
+            instantiationService.invokeFunction(this._show.bind(this), widget, additionPicks, placeholder, quickInputServiceOverride, allDeContextOnly);
             return;
           }
         } else {
@@ -538,12 +538,12 @@ var AttachContextAction = class extends Action2 {
       }
     };
     quickInputService.quickAccess.show("", {
-      enabledProviderPrefixes: openCodeContextOnly ? [AnythingQuickAccessProvider.PREFIX] : [
+      enabledProviderPrefixes: allDeContextOnly ? [AnythingQuickAccessProvider.PREFIX] : [
         AnythingQuickAccessProvider.PREFIX,
         SymbolsQuickAccessProvider.PREFIX,
         AbstractGotoSymbolQuickAccessProvider.PREFIX
       ],
-      placeholder: placeholder ?? (openCodeContextOnly ? localize(8608, null) : localize(8607, null)),
+      placeholder: placeholder ?? (allDeContextOnly ? localize(8608, null) : localize(8607, null)),
       providerOptions
     });
   }
@@ -558,7 +558,7 @@ var AttachContextAction = class extends Action2 {
         toAttach.push(entry);
       }
     } else if (isIQuickPickItemWithResource(pick) && pick.resource) {
-      if (!isOpenCodeChatWidget(widget) && /\.(png|jpg|jpeg|bmp|gif|tiff)$/i.test(pick.resource.path)) {
+      if (!isAllDeChatWidget(widget) && /\.(png|jpg|jpeg|bmp|gif|tiff)$/i.test(pick.resource.path)) {
         if (URI.isUri(pick.resource)) {
           const readFile = await fileService.readFile(pick.resource);
           const resizedImage = await resizeImage(readFile.value.buffer);

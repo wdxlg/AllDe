@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/find-files.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { canonicalizeWorkspaceRoots, literalFirstPathSpellings } from "./module-0034.mjs";
 import { attributeGlobFailure, classifyRipgrepStderr, formatGlobFailureLocation } from "./module-0037.mjs";
 
 
 // src/find-files.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_child_process = require("node:child_process");
 
@@ -16,8 +16,8 @@ var import_promises5 = require("node:fs/promises");
 var import_node_path5 = __toESM(require("node:path"), 1);
 
 
-// opencode-packaged-ripgrep-..-runtime-bin:opencode-packaged-ripgrep-..-runtime-bin
-init_define_OPENCODE_BUILD_INFO();
+// allde-packaged-ripgrep-..-runtime-bin:allde-packaged-ripgrep-..-runtime-bin
+init_define_ALLDE_BUILD_INFO();
 
 var rgPath = require("node:path").join(__dirname, "..", "runtime", "bin", "rg.exe");
 

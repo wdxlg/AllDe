@@ -1,10 +1,10 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpStatus.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpStatus.ts
 
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpStatus.ts
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpStatus.ts
 var MCP_ACTION_LABELS = { enable: "\u542F\u7528", secrets: "\u8BBE\u7F6E\u5BC6\u94A5", diagnose: "\u7F51\u7EDC\u8BCA\u65AD", retry: "\u91CD\u8BD5" };
 
 function failure(status2, reason) {

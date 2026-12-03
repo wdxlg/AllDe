@@ -557,18 +557,18 @@
     },
     {
       "path": "resources/app/extensions/github-authentication/media/auth.css",
-      "bytes": 3049,
-      "sha256": "7a323f91522a5690d3ec2051b898e4e5be1acf9ac71ede0fd270931d7d542abb"
+      "bytes": 3158,
+      "sha256": "99ee052465b68d4fcbbca1e70435fc52d05e6471e45e316267235c763f155852"
     },
     {
       "path": "resources/app/extensions/github-authentication/media/code-icon.svg",
-      "bytes": 13112,
-      "sha256": "9b07873e93c3e88fa1b413c37d894909e837ac2088acee75bf797198ea2ce4da"
+      "bytes": 900,
+      "sha256": "e46ac5e7f559ac17b23bb808d3f77a3107ef5afef2d513bc04c7fad0cf607846"
     },
     {
       "path": "resources/app/extensions/github-authentication/media/favicon.ico",
-      "bytes": 34494,
-      "sha256": "652913cf174473ac8c2a301430617d59ffc973fe74da136368a76c1e68c3f8fd"
+      "bytes": 11351,
+      "sha256": "8cce9def9463f2e693f8a60b00cd3ab0e73cb5ea2c8553ff81d6a33e9aedced8"
     },
     {
       "path": "resources/app/extensions/github-authentication/media/icon.png",
@@ -577,8 +577,8 @@
     },
     {
       "path": "resources/app/extensions/github-authentication/media/index.html",
-      "bytes": 3038,
-      "sha256": "f643bb1cac781806824984d2c19c672d6496802d8f06d8c136bde70d11c9a5bf"
+      "bytes": 3029,
+      "sha256": "76aaf4bab90d2a3ef516540a8b0b1d87b1dfcc36c677223f73ee98d2fe7d6500"
     },
     {
       "path": "resources/app/extensions/github-authentication/package.json",
@@ -1327,8 +1327,8 @@
     },
     {
       "path": "resources/app/extensions/microsoft-authentication/media/index.html",
-      "bytes": 925,
-      "sha256": "b37fe3ae5ae1caecaa5057e1ba5d9a2614ffe7ac1aba50c569fd03fa9e172dd7"
+      "bytes": 922,
+      "sha256": "82d29ee9db769756e7066ba506bbe97ed3b5e802c24059bf82fbdbe432057705"
     },
     {
       "path": "resources/app/extensions/microsoft-authentication/package.json",
@@ -1736,57 +1736,57 @@
       "sha256": "722bc6345135548108132c014dbebdb4a8a8f664cfcac30d172eee28738693f1"
     },
     {
-      "path": "resources/app/extensions/opencode/media/opencode.svg",
-      "bytes": 903,
-      "sha256": "d479b5652477ec05324563055219608b75dda8868e67845f5957230665ff5e66"
+      "path": "resources/app/extensions/allde/media/allde.svg",
+      "bytes": 900,
+      "sha256": "e46ac5e7f559ac17b23bb808d3f77a3107ef5afef2d513bc04c7fad0cf607846"
     },
     {
-      "path": "resources/app/extensions/opencode/media/skills.svg",
+      "path": "resources/app/extensions/allde/media/skills.svg",
       "bytes": 248,
       "sha256": "59e78076ff21dbec0b1e12123bfed7c7a764c7a38c63cf19739dfb31ea462493"
     },
     {
-      "path": "resources/app/extensions/opencode/media/workspace-hub.css",
-      "bytes": 8756,
-      "sha256": "f9b453c93536421d465d4329bc259b01f31aaa036cbd0b2badaa8c37b00a6a82"
+      "path": "resources/app/extensions/allde/media/workspace-hub.css",
+      "bytes": 19778,
+      "sha256": "3b22e7b4c0ca0bf7bd2a4c2611bdb932e9e45a16d3b09034289ff72469dcac69"
     },
     {
-      "path": "resources/app/extensions/opencode/media/workspace-hub.html",
-      "bytes": 3024,
-      "sha256": "f9041d31359729d50c5e3402005aba12544a69fa0cc24feb0f310ad575f0db40"
+      "path": "resources/app/extensions/allde/media/workspace-hub.html",
+      "bytes": 3615,
+      "sha256": "6d45ce06d6a283ec17495c257b4be42dd4786dc5f8e20737de48ba34b0fd726a"
     },
     {
-      "path": "resources/app/extensions/opencode/package.json",
-      "bytes": 45740,
-      "sha256": "9389df74e1fbcf14f632b78e6779a7a2d08264037f8d2732438723aa8151af05"
+      "path": "resources/app/extensions/allde/package.json",
+      "bytes": 79691,
+      "sha256": "4abd8bf8f41e965d8740633b57d7df74e6185a4c765fad88e08546f84e93fe38"
     },
     {
-      "path": "resources/app/extensions/opencode/runtime/git/etc/gitconfig",
-      "bytes": 443,
-      "sha256": "e840a56e5ae8906af013b59f917be4dd8e528b4a20ddb0d31c1819cc37fb16aa"
+      "path": "resources/app/extensions/allde/runtime/git/etc/gitconfig",
+      "bytes": 437,
+      "sha256": "dac93031d5da695050c8daf05f426bee24d859a0d89b92492d3da55e03b3f5a6"
     },
     {
-      "path": "resources/app/extensions/opencode/tsconfig.json",
+      "path": "resources/app/extensions/allde/tsconfig.json",
       "bytes": 1469,
       "sha256": "9f3326cbad5fc0f72c35deb3aefbc71941183f214d58432f930e34f9f1764ee8"
     },
     {
-      "path": "resources/app/extensions/opencode/vendor/PSReadLine/Changes.txt",
+      "path": "resources/app/extensions/allde/vendor/PSReadLine/Changes.txt",
       "bytes": 35962,
       "sha256": "df48e4472c1848607aab98e6042840f59282a59d257971d5535f59bdb3e84c34"
     },
     {
-      "path": "resources/app/extensions/opencode/vendor/PSReadLine/License.txt",
+      "path": "resources/app/extensions/allde/vendor/PSReadLine/License.txt",
       "bytes": 1324,
       "sha256": "25c2fdfcdc653f65629233f5ef217a83287733d3c0299c207b0bca865508c463"
     },
     {
-      "path": "resources/app/extensions/opencode/vendor/PSReadLine/_manifest/spdx_2.2/bsi.json",
+      "path": "resources/app/extensions/allde/vendor/PSReadLine/_manifest/spdx_2.2/bsi.json",
       "bytes": 762,
       "sha256": "46a499237391d9f481fccf74a7fd79a1875ff1f77449456c34c59a6f767754c4"
     },
     {
-      "path": "resources/app/extensions/opencode/vendor/PSReadLine/_manifest/spdx_2.2/manifest.spdx.json",
+      "path": "resources/app/extensions/allde/vendor/PSReadLine/_manifest/spdx_2.2/manifest.spdx.json",
       "bytes": 69181,
       "sha256": "106c4cdb9301b4a240edccceea5905cda77528f3f252b986dff89d370a0d4801"
     },
@@ -2012,8 +2012,8 @@
     },
     {
       "path": "resources/app/extensions/references-view/README.md",
-      "bytes": 1961,
-      "sha256": "2a5f86073ba6eb4e1c5157869b6ac37ce971ed957e370785d13afc01c8d1bcee"
+      "bytes": 1955,
+      "sha256": "50864f2bd0c982e08f9aceecae6419d2e9667c03fc5682b20a2524ce68ee687a"
     },
     {
       "path": "resources/app/extensions/restructuredtext/language-configuration.json",
@@ -3876,14 +3876,14 @@
       "sha256": "f4a19bbc7cf4c2e35c081e6a18a3d11d21c54c2f3cc25bfe48142742a781b71d"
     },
     {
-      "path": "resources/app/OPENCODE_CHANGELOG.md",
-      "bytes": 102207,
-      "sha256": "ff63b3b4af68e3b0bc2260f366c746c94b78755208a0132e47dcd7410cfea411"
+      "path": "resources/app/ALLDE_CHANGELOG.md",
+      "bytes": 80140,
+      "sha256": "c9e77df40596062d9ee0f632bf8341b1e32b6a2c0439f602dcd25194f4eced50"
     },
     {
-      "path": "resources/app/OPENCODE_CHANGELOG_SHORT.md",
-      "bytes": 10242,
-      "sha256": "986be8bbeb5fb7b37182db1793731fa3fcf6a4456438a3016df6d3b9ee4f0e2b"
+      "path": "resources/app/ALLDE_CHANGELOG_SHORT.md",
+      "bytes": 6220,
+      "sha256": "08c135790ac55ca2a7cd3a3461a3928b511f13bcd3b8571c2b1dd66b31f886fc"
     },
     {
       "path": "resources/app/out/media/apple-dark.svg",
@@ -3987,18 +3987,18 @@
     },
     {
       "path": "resources/app/out/nls.keys.json",
-      "bytes": 984402,
-      "sha256": "e17ec7c0fcfa2c29f7bec85a492c2716374ab090343f2e82dc5e6651d88ef66a"
+      "bytes": 984180,
+      "sha256": "373652520e48377be8328422bf9071477074579a356d95fab2341e5932d09a8a"
     },
     {
       "path": "resources/app/out/nls.messages.json",
-      "bytes": 1230945,
-      "sha256": "f62f279ea36ad0c460976e30b7e135d9fdb58a1f488e796284c33f07055bd178"
+      "bytes": 1230879,
+      "sha256": "6756ac1a24a9253da33fd2de8e73fe416a340eb5f78e81860b066a47a3ecc3c2"
     },
     {
       "path": "resources/app/out/nls.metadata.json",
-      "bytes": 2534676,
-      "sha256": "9644489c84ad68b100b917ef6a2853283a3ec3c9c6e7cca57312d84b28767271"
+      "bytes": 2534385,
+      "sha256": "b757bbb2cd79edb15f6c76e467a89b426d5c47cc50fedd0013dd5b5bdcea5e8b"
     },
     {
       "path": "resources/app/out/vs/code/electron-browser/workbench/workbench.html",
@@ -4022,8 +4022,8 @@
     },
     {
       "path": "resources/app/out/vs/sessions/sessions.desktop.main.css",
-      "bytes": 2068398,
-      "sha256": "6d54e457c6a6d23d9fe46c2c10e53eda161bc5eec9a06c71b534bf56f9779375"
+      "bytes": 2184536,
+      "sha256": "23622e1baba54b44a3b030078ed31ff07eb8c946c1610c6db8df01108d353c32"
     },
     {
       "path": "resources/app/out/vs/sessions/skills/act-on-feedback/SKILL.md",
@@ -4872,18 +4872,18 @@
     },
     {
       "path": "resources/app/out/vs/workbench/workbench.desktop.main.css",
-      "bytes": 1891899,
-      "sha256": "527ab64e64b3d2a44670a3812fa2f2e55896be22b3edb9e1cb91d4e9210d5aaf"
+      "bytes": 2020179,
+      "sha256": "1b8bb2b43a523b012a5fff4efcd85f79ac8b704a6b93e3fe1a47309010803df2"
     },
     {
       "path": "resources/app/package.json",
-      "bytes": 15023,
-      "sha256": "0689a8df48aa0f97e750f4c6634a5bbb76931b75b6cf758d50bd4025c640e969"
+      "bytes": 15020,
+      "sha256": "1b236dcb1013c256b2a7de940b9b4a310402801ad6e17b98c3d91f56bbc80b8e"
     },
     {
       "path": "resources/app/product.json",
-      "bytes": 7620,
-      "sha256": "399bee17d756b9020a0a86695f854e07c219e7b116f2004c70cfc4310dfa849b"
+      "bytes": 7514,
+      "sha256": "30e07d2386c3a844fe3c1e05114338ccffdad71a4b83bb453fa644079115cf6c"
     },
     {
       "path": "resources/app/resources/win32/bower.ico",
@@ -4976,9 +4976,9 @@
       "sha256": "1c7179c664ccf9498e73825a898bc301726cc93c2ec3c31aac52d540902dd84f"
     },
     {
-      "path": "resources/app/resources/win32/opencode.svg",
-      "bytes": 903,
-      "sha256": "d479b5652477ec05324563055219608b75dda8868e67845f5957230665ff5e66"
+      "path": "resources/app/resources/win32/allde.svg",
+      "bytes": 900,
+      "sha256": "e46ac5e7f559ac17b23bb808d3f77a3107ef5afef2d513bc04c7fad0cf607846"
     },
     {
       "path": "resources/app/resources/win32/php.ico",
@@ -5047,51 +5047,174 @@
     },
     {
       "path": "Start-Isolated.cmd",
-      "bytes": 1032,
-      "sha256": "01b271400138ac008bc10eee74cf1e20d9ec4260ede006aa253793c98b219331"
+      "bytes": 2256,
+      "sha256": "3ff299b318c6e8df70f20466976550a7f5a0345d1f4103370011890c69440090"
     }
   ],
   "retiredArtifacts": [
-    { "path": "resources/app/extensions/opencode/media/task-workbench/automation.html", "sha256": "fca6bd4b89e71a7a9bf563e9820b940dd5325ab0da251bc8694c222e66cad46a" },
-    { "path": "resources/app/extensions/opencode/media/task-workbench/automation.js", "sha256": "32a18fb52bfa93714a8757d6b1961a492d83405fcc70c4dbd263d3d131847eed" },
-    { "path": "resources/app/extensions/opencode/media/task-workbench/automation.js.map", "sha256": "eca58b2ee5ce75409bdef2d5cc0c7d4c2ec28ac6552d043ee81362319a31abd5" },
-    { "path": "resources/app/extensions/opencode/GUIDE.md", "sha256": "ebf673a199aae5dbb44b6a8ee7da355b4bede63e66e1ce980d20610d24ccb0e9" },
-    { "path": "独立版说明.md", "sha256": "ebf673a199aae5dbb44b6a8ee7da355b4bede63e66e1ce980d20610d24ccb0e9" },
-    { "path": "开始使用.md", "sha256": "3f90edaaa8677bdb22c8766e32b90547e1a0067fa6f7cbfe0aeb2296dc54aeb8" },
-    { "path": "standalone-tools/import-settings.cjs", "sha256": "93aedd2758c2a90860f5d7fd83c9d0c10459ed1bd9fef613ab70bbddbf0c8e85" },
-    { "path": "导入旧版普通设置.cmd", "sha256": "925cd5bb1415e508ac620be9388c8eaf9cc0f0b4d7e037b962c2000fbb1acb35" },
-    { "path": "resources/app/out/vs/workbench/workbench.desktop.main.js.copy-prompt-backup-20261007", "sha256": "20e1ae49c80facb387f2b9020937813d52afa12e22b779da3bec5fbf7eff1aa2" },
-    { "path": "resources/app/out/vs/sessions/sessions.desktop.main.js.copy-prompt-backup-20261007", "sha256": "d04861a6d0e6762fb805cca207c01891fa4b1bde7c9972e5bda0c73eee2f3dfb" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/break.mp3", "sha256": "6b46c048860efaaed016d72e28351d54999726de9f6a193e9451c1870e157690" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/chatEditModifiedFile.mp3", "sha256": "57b9b5bd24229e837e0340ab4e9495dec2b5e529f5d8d47858859cc8af0fbbbd" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/chatUserActionRequired.mp3", "sha256": "7d8ae66c7ca962634860dcf901a69494dd6c7a425a8f11fd6f2775d3cafd3ed7" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/clear.mp3", "sha256": "134b49619eb26f6ef902c02253a32b6030d13588eadf9a73b2e61d98872e62b2" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/codeActionApplied.mp3", "sha256": "766d5d81d2d9f2705f8c93216d9b3871ee7929df2e30ce08795119ab498d1ff6" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/codeActionTriggered.mp3", "sha256": "fc0da6feba31c9a4b5f5ad53ef3eba2432ee79a8b195218db0ae4d7c93986cd3" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/diffLineDeleted.mp3", "sha256": "576ba12fc3585b212b0f747cfa53e43926fceb222d68ab5b6b0f64e1ae47305b" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/diffLineInserted.mp3", "sha256": "a5aae8f03ec4a78cb368c2e8160debccb6aea1a0c670000c031444f26b3a7218" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/diffLineModified.mp3", "sha256": "314716c394a0050ef2f7e73d0231e8e47ef769c9bb5d54823374ff086c3b9551" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/editsKept.mp3", "sha256": "54c8ba932793c38ab168aee99cb2fd4ac0e4a29020c4f8ea441b200f80f74853" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/editsUndone.mp3", "sha256": "8c5d43a3787cfc93e772a06f6f3b8ca6119f248230a1d9b051c866c1caaa5ee9" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/error.mp3", "sha256": "b93c2a7618d0838c5e8a633d64d79f516c60bc48d9a0ae0b10cfc1bace9e7103" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/foldedAreas.mp3", "sha256": "27a6cd7e3362314c2a628bf004e212cd08d9a4996e6067a7a3f2403166f7a9ef" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/format.mp3", "sha256": "9aa11a9659e85b5402be0b643c3708afed24f1d7a8753836fe459748035c61b2" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/nextEditSuggestion.mp3", "sha256": "2e44ed96618d89f613502f28401dda4364dd8f22b93d8b71d2a03cb506144498" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/progress.mp3", "sha256": "82dcf8185fc7449c408d31144a28dd9bc9ca8f6b0f38ac0369f251b761024908" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/quickFixes.mp3", "sha256": "2647366e90d16cf6c5d83c05ae734c3674590e8067505c5a4e14fb41dea1412b" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/requestSent.mp3", "sha256": "c2af78e9fddebe58e89944868b93e92f0c4a0382cd91d69dee9f53f2b9311c8b" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/responseReceived1.mp3", "sha256": "d50764960a4c913e8c1f7215e963e4117da7478daff70e7ae3427a99aa4928c7" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/responseReceived2.mp3", "sha256": "3bbbf1e4aa80004bb96d99b60c6ee079f99997b5ef87b2e7b90f4ba6ef56d4ec" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/responseReceived3.mp3", "sha256": "dae8868f8a8159354c9fa9c39d089aebb5af57d5d5221ce0cee30c81111c16e2" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/responseReceived4.mp3", "sha256": "2e6b5f5206b679b4d2c11bcaf971d906be24d3ee9b7877bb75d9f28d6fd4acac" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/save.mp3", "sha256": "5b250eb34b3edcd2763e02cd8dd9f76c4328d64a7240ed4a517c4a0e1b78aa80" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/success.mp3", "sha256": "4f9dcfca6f51aecbc13aa7df71ab324612a21c8365f7fa26e57411dc748ac5c9" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/taskCompleted.mp3", "sha256": "f0dd8e180f1cc7ede5605147070ede6b6a9f34abaa691fb5ece9672ab2a664ce" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/taskFailed.mp3", "sha256": "5494702a01c88491e015a5f3c6d5fbf3002ce80d46ebd64af77a38427d329ec3" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/terminalBell.mp3", "sha256": "19cf9ca5c5ccc752728ebae2071ced94d2d72e4a74d224d232df0f657d70093b" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/terminalCommandSucceeded.mp3", "sha256": "a6419c8cd6576073d35c557655923fbe202ec6488a8c86e468e517b64949cb41" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/voiceRecordingStarted.mp3", "sha256": "f4cf29c4537469dcb5bd28d70dd2b01905755645a35180c546fd1295418bd6d6" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/voiceRecordingStopped.mp3", "sha256": "22160219d388759a75ebaa3b24587824d0d14d08f5b47c8b5e160804c5ac6404" },
-    { "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/warning.mp3", "sha256": "2687e2e7a28d78630f2ce47ae673223118545adb1d759cacc84f3fb8beab1f1a" }
+    {
+      "path": "resources/app/extensions/allde/media/task-workbench/automation.html",
+      "sha256": "fca6bd4b89e71a7a9bf563e9820b940dd5325ab0da251bc8694c222e66cad46a"
+    },
+    {
+      "path": "resources/app/extensions/allde/media/task-workbench/automation.js",
+      "sha256": "32a18fb52bfa93714a8757d6b1961a492d83405fcc70c4dbd263d3d131847eed"
+    },
+    {
+      "path": "resources/app/extensions/allde/media/task-workbench/automation.js.map",
+      "sha256": "eca58b2ee5ce75409bdef2d5cc0c7d4c2ec28ac6552d043ee81362319a31abd5"
+    },
+    {
+      "path": "resources/app/extensions/allde/GUIDE.md",
+      "sha256": "ebf673a199aae5dbb44b6a8ee7da355b4bede63e66e1ce980d20610d24ccb0e9"
+    },
+    {
+      "path": "独立版说明.md",
+      "sha256": "ebf673a199aae5dbb44b6a8ee7da355b4bede63e66e1ce980d20610d24ccb0e9"
+    },
+    {
+      "path": "开始使用.md",
+      "sha256": "3f90edaaa8677bdb22c8766e32b90547e1a0067fa6f7cbfe0aeb2296dc54aeb8"
+    },
+    {
+      "path": "standalone-tools/import-settings.cjs",
+      "sha256": "93aedd2758c2a90860f5d7fd83c9d0c10459ed1bd9fef613ab70bbddbf0c8e85"
+    },
+    {
+      "path": "导入旧版普通设置.cmd",
+      "sha256": "925cd5bb1415e508ac620be9388c8eaf9cc0f0b4d7e037b962c2000fbb1acb35"
+    },
+    {
+      "path": "resources/app/out/vs/workbench/workbench.desktop.main.js.copy-prompt-backup-20261007",
+      "sha256": "20e1ae49c80facb387f2b9020937813d52afa12e22b779da3bec5fbf7eff1aa2"
+    },
+    {
+      "path": "resources/app/out/vs/sessions/sessions.desktop.main.js.copy-prompt-backup-20261007",
+      "sha256": "d04861a6d0e6762fb805cca207c01891fa4b1bde7c9972e5bda0c73eee2f3dfb"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/break.mp3",
+      "sha256": "6b46c048860efaaed016d72e28351d54999726de9f6a193e9451c1870e157690"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/chatEditModifiedFile.mp3",
+      "sha256": "57b9b5bd24229e837e0340ab4e9495dec2b5e529f5d8d47858859cc8af0fbbbd"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/chatUserActionRequired.mp3",
+      "sha256": "7d8ae66c7ca962634860dcf901a69494dd6c7a425a8f11fd6f2775d3cafd3ed7"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/clear.mp3",
+      "sha256": "134b49619eb26f6ef902c02253a32b6030d13588eadf9a73b2e61d98872e62b2"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/codeActionApplied.mp3",
+      "sha256": "766d5d81d2d9f2705f8c93216d9b3871ee7929df2e30ce08795119ab498d1ff6"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/codeActionTriggered.mp3",
+      "sha256": "fc0da6feba31c9a4b5f5ad53ef3eba2432ee79a8b195218db0ae4d7c93986cd3"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/diffLineDeleted.mp3",
+      "sha256": "576ba12fc3585b212b0f747cfa53e43926fceb222d68ab5b6b0f64e1ae47305b"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/diffLineInserted.mp3",
+      "sha256": "a5aae8f03ec4a78cb368c2e8160debccb6aea1a0c670000c031444f26b3a7218"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/diffLineModified.mp3",
+      "sha256": "314716c394a0050ef2f7e73d0231e8e47ef769c9bb5d54823374ff086c3b9551"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/editsKept.mp3",
+      "sha256": "54c8ba932793c38ab168aee99cb2fd4ac0e4a29020c4f8ea441b200f80f74853"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/editsUndone.mp3",
+      "sha256": "8c5d43a3787cfc93e772a06f6f3b8ca6119f248230a1d9b051c866c1caaa5ee9"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/error.mp3",
+      "sha256": "b93c2a7618d0838c5e8a633d64d79f516c60bc48d9a0ae0b10cfc1bace9e7103"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/foldedAreas.mp3",
+      "sha256": "27a6cd7e3362314c2a628bf004e212cd08d9a4996e6067a7a3f2403166f7a9ef"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/format.mp3",
+      "sha256": "9aa11a9659e85b5402be0b643c3708afed24f1d7a8753836fe459748035c61b2"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/nextEditSuggestion.mp3",
+      "sha256": "2e44ed96618d89f613502f28401dda4364dd8f22b93d8b71d2a03cb506144498"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/progress.mp3",
+      "sha256": "82dcf8185fc7449c408d31144a28dd9bc9ca8f6b0f38ac0369f251b761024908"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/quickFixes.mp3",
+      "sha256": "2647366e90d16cf6c5d83c05ae734c3674590e8067505c5a4e14fb41dea1412b"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/requestSent.mp3",
+      "sha256": "c2af78e9fddebe58e89944868b93e92f0c4a0382cd91d69dee9f53f2b9311c8b"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/responseReceived1.mp3",
+      "sha256": "d50764960a4c913e8c1f7215e963e4117da7478daff70e7ae3427a99aa4928c7"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/responseReceived2.mp3",
+      "sha256": "3bbbf1e4aa80004bb96d99b60c6ee079f99997b5ef87b2e7b90f4ba6ef56d4ec"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/responseReceived3.mp3",
+      "sha256": "dae8868f8a8159354c9fa9c39d089aebb5af57d5d5221ce0cee30c81111c16e2"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/responseReceived4.mp3",
+      "sha256": "2e6b5f5206b679b4d2c11bcaf971d906be24d3ee9b7877bb75d9f28d6fd4acac"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/save.mp3",
+      "sha256": "5b250eb34b3edcd2763e02cd8dd9f76c4328d64a7240ed4a517c4a0e1b78aa80"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/success.mp3",
+      "sha256": "4f9dcfca6f51aecbc13aa7df71ab324612a21c8365f7fa26e57411dc748ac5c9"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/taskCompleted.mp3",
+      "sha256": "f0dd8e180f1cc7ede5605147070ede6b6a9f34abaa691fb5ece9672ab2a664ce"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/taskFailed.mp3",
+      "sha256": "5494702a01c88491e015a5f3c6d5fbf3002ce80d46ebd64af77a38427d329ec3"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/terminalBell.mp3",
+      "sha256": "19cf9ca5c5ccc752728ebae2071ced94d2d72e4a74d224d232df0f657d70093b"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/terminalCommandSucceeded.mp3",
+      "sha256": "a6419c8cd6576073d35c557655923fbe202ec6488a8c86e468e517b64949cb41"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/voiceRecordingStarted.mp3",
+      "sha256": "f4cf29c4537469dcb5bd28d70dd2b01905755645a35180c546fd1295418bd6d6"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/voiceRecordingStopped.mp3",
+      "sha256": "22160219d388759a75ebaa3b24587824d0d14d08f5b47c8b5e160804c5ac6404"
+    },
+    {
+      "path": "resources/app/out/vs/platform/accessibilitySignal/browser/media/warning.mp3",
+      "sha256": "2687e2e7a28d78630f2ce47ae673223118545adb1d759cacc84f3fb8beab1f1a"
+    }
   ]
 }

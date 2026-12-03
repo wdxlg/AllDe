@@ -1,6 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeSkillWidget.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeSkillWidget.ts
 import { localizeBridge } from "./module-2621.mjs";
 import { Disposable, DisposableStore, toDisposable } from "./module-0012.mjs";
 import { $, addDisposableListener, append, clearNode, getWindow } from "./module-0075.mjs";
@@ -21,8 +21,8 @@ import { AICustomizationManagementSection } from "./module-0996.mjs";
 import { Codicon } from "./module-0085.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeCatalogRefresh.ts
-var OpenCodeCatalogRefresh = class {
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeCatalogRefresh.ts
+var AllDeCatalogRefresh = class {
   constructor() {
     this.generation = 0;
     this.disposed = false;
@@ -54,33 +54,33 @@ var OpenCodeCatalogRefresh = class {
   }
 };
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeSkillWidget.ts
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeSkillWidget.ts
 function skillDiagnosisGuidance(reasonCode) {
   switch (reasonCode) {
     case "invalid-frontmatter":
-      return localizeBridge("opencodeBridge.skillGuideFrontmatter", "The --- frontmatter block at the top of SKILL.md is unfinished or missing its closing ---.");
+      return localizeBridge("alldeBridge.skillGuideFrontmatter", "The --- frontmatter block at the top of SKILL.md is unfinished or missing its closing ---.");
     case "description-too-short":
-      return localizeBridge("opencodeBridge.skillGuideDescription", "The skill description is under 80 characters: add a description in the SKILL.md frontmatter or extend the body text.");
+      return localizeBridge("alldeBridge.skillGuideDescription", "The skill description is under 80 characters: add a description in the SKILL.md frontmatter or extend the body text.");
     case "skill-md-too-large":
-      return localizeBridge("opencodeBridge.skillGuideTooLarge", "SKILL.md exceeds the 64KB limit; trim it down.");
+      return localizeBridge("alldeBridge.skillGuideTooLarge", "SKILL.md exceeds the 64KB limit; trim it down.");
     case "entry-configured-missing":
-      return localizeBridge("opencodeBridge.skillGuideEntryConfigured", "The entry file declared in the SKILL.md frontmatter does not exist; fix the entry or remove that line so an entry can be generated.");
+      return localizeBridge("alldeBridge.skillGuideEntryConfigured", "The entry file declared in the SKILL.md frontmatter does not exist; fix the entry or remove that line so an entry can be generated.");
     case "entry-escapes-workspace":
-      return localizeBridge("opencodeBridge.skillGuideEntryEscapes", "The entry points outside the workspace, which is not allowed; use a relative path inside the skill folder.");
+      return localizeBridge("alldeBridge.skillGuideEntryEscapes", "The entry points outside the workspace, which is not allowed; use a relative path inside the skill folder.");
     case "entry-unsupported":
-      return localizeBridge("opencodeBridge.skillGuideEntryUnsupported", "The entry script extension is not supported; use .mjs/.js/.cjs/.sh/.py.");
+      return localizeBridge("alldeBridge.skillGuideEntryUnsupported", "The entry script extension is not supported; use .mjs/.js/.cjs/.sh/.py.");
     case "no-skill-md":
-      return localizeBridge("opencodeBridge.skillGuideNoSkillMd", "There is no SKILL.md in the folder.");
+      return localizeBridge("alldeBridge.skillGuideNoSkillMd", "There is no SKILL.md in the folder.");
     case "invalid-name":
-      return localizeBridge("opencodeBridge.skillGuideName", "The skill name is invalid: start with a lowercase letter, then lowercase letters/digits/_/- (max 64 chars), via the folder name or the frontmatter name.");
+      return localizeBridge("alldeBridge.skillGuideName", "The skill name is invalid: start with a lowercase letter, then lowercase letters/digits/_/- (max 64 chars), via the folder name or the frontmatter name.");
     case "reserved-name":
-      return localizeBridge("opencodeBridge.skillGuideReserved", "The skill name collides with a built-in tool; rename it.");
+      return localizeBridge("alldeBridge.skillGuideReserved", "The skill name collides with a built-in tool; rename it.");
     case "over-cap":
-      return localizeBridge("opencodeBridge.skillGuideOverCap", "Only 32 skills load per workspace; extras are skipped.");
+      return localizeBridge("alldeBridge.skillGuideOverCap", "Only 32 skills load per workspace; extras are skipped.");
     case "duplicate-name":
-      return localizeBridge("opencodeBridge.skillGuideDuplicate", "A JSON tool in the same folder already uses this name; rename one of them.");
+      return localizeBridge("alldeBridge.skillGuideDuplicate", "A JSON tool in the same folder already uses this name; rename one of them.");
     default:
-      return localizeBridge("opencodeBridge.skillGuideUnknown", "It did not pass the loader checks.");
+      return localizeBridge("alldeBridge.skillGuideUnknown", "It did not pass the loader checks.");
   }
 }
 function skillDirectoryName(directory) {
@@ -89,14 +89,14 @@ function skillDirectoryName(directory) {
 function skillEntryGuidance(entry) {
   const dirName = skillDirectoryName(entry.directory);
   if (entry.reasonCode === "skills-disabled") {
-    return localizeBridge("opencodeBridge.skillFixToggleTitle", "Skills are switched off, so '{0}' is not loaded.", dirName);
+    return localizeBridge("alldeBridge.skillFixToggleTitle", "Skills are switched off, so '{0}' is not loaded.", dirName);
   }
   if (entry.reasonCode === "entry-missing") {
-    return localizeBridge("opencodeBridge.skillFixEntryTitle", "Skill '{0}' is copied but has no executable entry.", dirName);
+    return localizeBridge("alldeBridge.skillFixEntryTitle", "Skill '{0}' is copied but has no executable entry.", dirName);
   }
   return skillDiagnosisGuidance(entry.reasonCode);
 }
-var OpenCodeSkillWidget = class extends Disposable {
+var AllDeSkillWidget = class extends Disposable {
   constructor(container3, commandService, configurationService, nativeMcpService, quickInputService, dialogService, fileService, workspaceContextService) {
     super();
     this.commandService = commandService;
@@ -106,7 +106,7 @@ var OpenCodeSkillWidget = class extends Disposable {
     this.dialogService = dialogService;
     this.fileService = fileService;
     this.workspaceContextService = workspaceContextService;
-    this.instanceId = `opencode-skill-${OpenCodeSkillWidget.nextInstanceId++}`;
+    this.instanceId = `allde-skill-${AllDeSkillWidget.nextInstanceId++}`;
     this.controlBlocked = /* @__PURE__ */ new WeakMap();
     this.rowDisposables = this._register(new DisposableStore());
     this.summaryDisposables = this._register(new DisposableStore());
@@ -119,11 +119,11 @@ var OpenCodeSkillWidget = class extends Disposable {
     this.workspaceEpoch = 0;
     this.fingerprint = "";
     this.busy = false;
-    this.skillRefresh = new OpenCodeCatalogRefresh();
-    this.mcpRefresh = new OpenCodeCatalogRefresh();
+    this.skillRefresh = new AllDeCatalogRefresh();
+    this.mcpRefresh = new AllDeCatalogRefresh();
     this.disposed = false;
     clearNode(container3);
-    this.root = append(container3, $(".opencode-skill-page"));
+    this.root = append(container3, $(".allde-skill-page"));
     this.root.dataset.version = "skill-mcp-unified-v1";
     this.root.dataset.managementContract = "skill-actions-visible-v2";
     const pageHeading = append(this.root, $(".skill-page-heading.skill-page-page-heading"));
@@ -159,7 +159,7 @@ var OpenCodeSkillWidget = class extends Disposable {
     this.enabled.type = "checkbox";
     this._register(addDisposableListener(this.enabled, "click", (event) => event.stopPropagation()));
     this._register(addDisposableListener(this.enabled, "change", () => void this.run(async () => {
-      await this.commandService.executeCommand("opencode.skills.setEnabled", this.enabled.checked, "effective");
+      await this.commandService.executeCommand("allde.skills.setEnabled", this.enabled.checked, "effective");
     })));
     this.availabilityLabel = append(toggle, $("span", void 0, "\u52A0\u8F7D\uFF1A\u5F00\u542F"));
     append(toggle, $("span.skill-page-caret", void 0, "\u25BE"));
@@ -176,8 +176,8 @@ var OpenCodeSkillWidget = class extends Disposable {
     append(locationRow, $("span.skill-page-muted", void 0, "\u5168\u5C40\u5E93\u76EE\u5F55"));
     this.location = append(locationRow, $("code.skill-page-path", void 0, "\u6B63\u5728\u8BFB\u53D6\u2026"));
     const locationActions = append(locationRow, $(".skill-page-actions.skill-page-location-actions"));
-    this.button(locationActions, "\u6253\u5F00\u76EE\u5F55", () => this.run(() => this.commandService.executeCommand("opencode.skills.openDirectory")));
-    this.button(locationActions, "\u66F4\u6539\u4F4D\u7F6E\u2026", () => this.run(() => this.commandService.executeCommand("opencode.skills.changeLocation")));
+    this.button(locationActions, "\u6253\u5F00\u76EE\u5F55", () => this.run(() => this.commandService.executeCommand("allde.skills.openDirectory")));
+    this.button(locationActions, "\u66F4\u6539\u4F4D\u7F6E\u2026", () => this.run(() => this.commandService.executeCommand("allde.skills.changeLocation")));
     append(installed, $("p.skill-page-muted", void 0, "\u65B0\u5BFC\u5165\u548C\u201C\u590D\u5236\u5230\u5168\u5C40\u201D\u90FD\u4F1A\u5199\u5165\u6B64\u76EE\u5F55\u3002\u9ED8\u8BA4\u4F4D\u4E8E\u5B89\u88C5\u76EE\u5F55\u65C1\u7684\u72EC\u7ACB\u4F4D\u7F6E\uFF1B\u4E0D\u53EF\u5199\u65F6\u9700\u53E6\u9009\u5168\u5C40\u76EE\u5F55\uFF0C\u4E0D\u4F1A\u56DE\u9000\u5230\u9879\u76EE\u3002"));
     this.dropZone = append(installed, $("button.skill-page-drop"));
     this.dropZone.type = "button";
@@ -251,7 +251,7 @@ var OpenCodeSkillWidget = class extends Disposable {
     const jsonSection = append(this.paneSkill, $("section.skill-page-section.skill-page-json-tools"));
     const jsonDetails = append(jsonSection, $("details.skill-page-card.skill-page-json-card"));
     this.jsonToolsSummary = append(jsonDetails, $("summary", void 0, "\u73B0\u6709\u81EA\u5B9A\u4E49\u5DE5\u5177\uFF08JSON\uFF09"));
-    append(jsonDetails, $("p.skill-page-muted", void 0, "\u9879\u76EE\u4E2D .opencode/mcp-tools/*.json \u5B9A\u4E49\u7684\u5DE5\u5177\uFF1A\u4E0E Skill \u5206\u5F00\u7BA1\u7406\uFF0C\u53EA\u4F5C\u7528\u4E8E\u6240\u5C5E\u9879\u76EE\uFF1B\u5B83\u4EEC\u4E0D\u662F MCP \u670D\u52A1\uFF0C\u4E5F\u4E0D\u662F\u538B\u7F29\u5305 Skill\u3002"));
+    append(jsonDetails, $("p.skill-page-muted", void 0, "\u9879\u76EE\u4E2D .allde/mcp-tools/*.json \u5B9A\u4E49\u7684\u5DE5\u5177\uFF1A\u4E0E Skill \u5206\u5F00\u7BA1\u7406\uFF0C\u53EA\u4F5C\u7528\u4E8E\u6240\u5C5E\u9879\u76EE\uFF1B\u5B83\u4EEC\u4E0D\u662F MCP \u670D\u52A1\uFF0C\u4E5F\u4E0D\u662F\u538B\u7F29\u5305 Skill\u3002"));
     this.jsonToolsList = append(jsonDetails, $(".skill-page-json-list"));
     this.jsonToolsList.setAttribute("aria-label", "\u73B0\u6709\u81EA\u5B9A\u4E49\u5DE5\u5177\uFF08JSON\uFF09");
     this.mcpSection = append(this.paneMcp, $("section.skill-page-section.skill-page-mcp"));
@@ -279,7 +279,7 @@ var OpenCodeSkillWidget = class extends Disposable {
     this.mcpList = append(this.mcpSection, $(".skill-page-list"));
     this.mcpList.setAttribute("aria-label", "\u5171\u4EAB MCP \u670D\u52A1");
     this._register(this.configurationService.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("opencode.bridge.skillsEnabled")) {
+      if (event.affectsConfiguration("allde.bridge.skillsEnabled")) {
         void this.refresh(true);
       }
     }));
@@ -495,7 +495,7 @@ var OpenCodeSkillWidget = class extends Disposable {
     let importedName = "";
     let generatedRunner = false;
     await this.run(async () => {
-      const outcome = await this.commandService.executeCommand("opencode.skills.import", source, { origin, ...kind ? { kind } : {} });
+      const outcome = await this.commandService.executeCommand("allde.skills.import", source, { origin, ...kind ? { kind } : {} });
       const result = outcome?.result;
       if (result && !this.disposed) {
         this.search.value = "";
@@ -509,7 +509,7 @@ var OpenCodeSkillWidget = class extends Disposable {
       return;
     }
     if (generatedRunner) {
-      this.showStatus(localizeBridge("opencodeBridge.skillImportedRunner", "Imported Skill '{0}': no entry script was present, so OpenCode generated scripts/run.mjs that returns the skill instructions when called.", importedName));
+      this.showStatus(localizeBridge("alldeBridge.skillImportedRunner", "Imported Skill '{0}': no entry script was present, so AllDe generated scripts/run.mjs that returns the skill instructions when called.", importedName));
     }
     this.activateTab("skill");
     this.locateSkillRow(importedDirectory);
@@ -530,7 +530,7 @@ var OpenCodeSkillWidget = class extends Disposable {
   }
   refreshSkills(force) {
     return this.skillRefresh.run(async () => {
-      const catalog = await this.commandService.executeCommand("opencode.skills.getCatalog");
+      const catalog = await this.commandService.executeCommand("allde.skills.getCatalog");
       if (!catalog) {
         throw new Error("\u672A\u80FD\u8BFB\u53D6 Skill \u76EE\u5F55\uFF0C\u8BF7\u70B9\u51FB\u5237\u65B0\u91CD\u8BD5\u3002");
       }
@@ -554,7 +554,7 @@ var OpenCodeSkillWidget = class extends Disposable {
   }
   refreshMcp(force) {
     return this.mcpRefresh.run(async () => {
-      const mcp = await this.commandService.executeCommand("opencode.mcp.getCatalog");
+      const mcp = await this.commandService.executeCommand("allde.mcp.getCatalog");
       if (!mcp) {
         throw new Error("\u672A\u80FD\u8BFB\u53D6 MCP \u76EE\u5F55\uFF0C\u8BF7\u70B9\u51FB\u5237\u65B0\u91CD\u8BD5\u3002");
       }
@@ -613,7 +613,7 @@ var OpenCodeSkillWidget = class extends Disposable {
       append(top2, $("span.skill-page-source", void 0, entry.scope === "global" ? "\u5168\u5C40" : "\u5F53\u524D\u9879\u76EE"));
       append(top2, $("p.skill-page-description.skill-page-row-desc", void 0, entry.description || entry.reason || "\u6682\u65E0\u63CF\u8FF0"));
       append(top2, $(".skill-page-row-grow"));
-      const action = (name) => this.run(() => this.commandService.executeCommand("opencode.skills.action", entry.id, name));
+      const action = (name) => this.run(() => this.commandService.executeCommand("allde.skills.action", entry.id, name));
       if (entry.loaded && entry.managed) {
         this.button(top2, entry.enabled ? "\u505C\u7528" : "\u542F\u7528", () => action("toggle"), true);
       }
@@ -621,7 +621,7 @@ var OpenCodeSkillWidget = class extends Disposable {
         this.button(top2, "\u590D\u5236\u5230\u5168\u5C40", () => action("promote"), true);
       }
       if (entry.fix === "generate-runner") {
-        this.button(top2, localizeBridge("opencodeBridge.skillFixEntryAction", "Generate entry and refresh"), () => this.generateRunner(entry), true);
+        this.button(top2, localizeBridge("alldeBridge.skillFixEntryAction", "Generate entry and refresh"), () => this.generateRunner(entry), true);
       }
       const deleteReason = !entry.loaded ? "\u6B64 Skill \u672A\u901A\u8FC7\u52A0\u8F7D\u68C0\u67E5\uFF0C\u6682\u4E0D\u53EF\u5220\u9664\uFF1B\u8BF7\u901A\u8FC7\u66F4\u591A\u64CD\u4F5C\u8BCA\u65AD\u6216\u6253\u5F00\u76EE\u5F55\u3002" : !entry.managed ? "\u6B64\u76EE\u5F55\u4E0D\u662F\u5F53\u524D\u751F\u6548\u7684\u540C\u540D Skill\uFF0C\u6682\u4E0D\u53EF\u5220\u9664\uFF1B\u8BF7\u6253\u5F00\u76EE\u5F55\u6838\u5BF9\uFF0C\u907F\u514D\u8BEF\u5220\u5176\u4ED6\u526F\u672C\u3002" : !entry.name ? "Skill \u6807\u8BC6\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u5237\u65B0\u6216\u6253\u5F00\u76EE\u5F55\u68C0\u67E5\u3002" : void 0;
       const remove2 = this.button(
@@ -639,8 +639,8 @@ var OpenCodeSkillWidget = class extends Disposable {
       const menu = this.moreMenu(top2, this.rowDisposables);
       this.menuButton(menu, "\u67E5\u770B SKILL.md", () => action("document"), this.rowDisposables);
       this.menuButton(menu, "\u6253\u5F00\u76EE\u5F55", () => action("folder"), this.rowDisposables);
-      this.menuButton(menu, localizeBridge("opencodeBridge.diagnoseSkillRow", "Diagnose"), () => this.diagnoseEntry(entry), this.rowDisposables, false).title = localizeBridge("opencodeBridge.diagnoseSkillRowTitle", "Diagnose why this skill does or does not load");
-      this.menuButton(menu, localizeBridge("opencodeBridge.regenerateSkillEntry", "Rebuild entry"), () => this.generateRunner(entry), this.rowDisposables).title = localizeBridge("opencodeBridge.regenerateSkillEntryTitle", "Generate scripts/run.mjs when the skill has no entry script");
+      this.menuButton(menu, localizeBridge("alldeBridge.diagnoseSkillRow", "Diagnose"), () => this.diagnoseEntry(entry), this.rowDisposables, false).title = localizeBridge("alldeBridge.diagnoseSkillRowTitle", "Diagnose why this skill does or does not load");
+      this.menuButton(menu, localizeBridge("alldeBridge.regenerateSkillEntry", "Rebuild entry"), () => this.generateRunner(entry), this.rowDisposables).title = localizeBridge("alldeBridge.regenerateSkillEntryTitle", "Generate scripts/run.mjs when the skill has no entry script");
       append(row, $("p.skill-page-muted", void 0, entry.reason || (entry.enabled ? "\u5DF2\u542F\u7528" : "\u5DF2\u505C\u7528")));
       if (entry.reasonCode) {
         append(row, $("p.skill-page-guidance", void 0, skillEntryGuidance(entry)));
@@ -678,7 +678,7 @@ var OpenCodeSkillWidget = class extends Disposable {
     append(this.diagnosisSummary, $("span", void 0, switchedOff ? `Skill \u603B\u5F00\u5173\u5DF2\u5173\u95ED\uFF0C${pending.length} \u4E2A\u6280\u80FD\u90FD\u6CA1\u6709\u52A0\u8F7D\u3002` : `${pending.length} \u4E2A\u6280\u80FD\u6CA1\u6709\u52A0\u8F7D\uFF0C\u539F\u56E0\u548C\u4FEE\u590D\u529E\u6CD5\u5199\u5728\u5404\u9879\u4E0B\u65B9\u3002`));
     const actions = append(this.diagnosisSummary, $(".skill-page-actions"));
     if (switchedOff) {
-      this.button(actions, localizeBridge("opencodeBridge.skillFixToggleAction", "Enable Skills and refresh"), () => this.enableSkills(), this.summaryDisposables);
+      this.button(actions, localizeBridge("alldeBridge.skillFixToggleAction", "Enable Skills and refresh"), () => this.enableSkills(), this.summaryDisposables);
     }
     const missing = pending.filter((entry) => entry.fix === "generate-runner");
     if (missing.length) {
@@ -712,22 +712,22 @@ var OpenCodeSkillWidget = class extends Disposable {
       const file = append(row, $("code.skill-page-path", void 0, tool.sourcePath));
       file.title = tool.sourcePath;
       const actions = append(row, $(".skill-page-actions"));
-      this.button(actions, tool.enabled ? "\u505C\u7528" : "\u542F\u7528", () => this.run(() => this.commandService.executeCommand("opencode.bridge.customTools.toggle", tool.name)), this.jsonRowDisposables);
+      this.button(actions, tool.enabled ? "\u505C\u7528" : "\u542F\u7528", () => this.run(() => this.commandService.executeCommand("allde.bridge.customTools.toggle", tool.name)), this.jsonRowDisposables);
       this.button(actions, "\u5220\u9664", () => this.deleteJsonTool(tool), this.jsonRowDisposables);
     }
   }
   async useForAllProjects() {
     const effective = this.catalog?.availability?.effective ?? this.enabled.checked;
-    await this.run(() => this.commandService.executeCommand("opencode.skills.setEnabled", effective, "all-projects"));
+    await this.run(() => this.commandService.executeCommand("allde.skills.setEnabled", effective, "all-projects"));
     if (!this.disposed && this.catalog?.availability?.source === "user") {
       this.showStatus(`\u5DF2\u6539\u4E3A\u6240\u6709\u9879\u76EE\u9ED8\u8BA4\uFF1ASkill ${effective ? "\u5F00\u542F" : "\u5173\u95ED"}\uFF0C\u6B64\u9879\u76EE\u4E0D\u518D\u5355\u72EC\u8BBE\u7F6E\u3002`);
     }
   }
   async enableSkills() {
-    await this.run(() => this.commandService.executeCommand("opencode.skills.setEnabled", true, "effective"));
+    await this.run(() => this.commandService.executeCommand("allde.skills.setEnabled", true, "effective"));
     const enabled = !this.disposed && this.catalog?.skillsEnabled === true;
     if (enabled) {
-      this.showStatus(localizeBridge("opencodeBridge.skillsOn", "Skills enabled"));
+      this.showStatus(localizeBridge("alldeBridge.skillsOn", "Skills enabled"));
     }
     return enabled;
   }
@@ -741,12 +741,12 @@ var OpenCodeSkillWidget = class extends Disposable {
       return;
     }
     if (!entries2.length) {
-      this.showStatus("\u6CA1\u6709\u627E\u5230 Skill\uFF1A\u53EF\u4EE5\u5728\u5BFC\u5165\u533A\u6DFB\u52A0\uFF0C\u6216\u5728\u9879\u76EE\u7684 .opencode/mcp-tools \u4E0B\u653E\u7F6E Skill \u6587\u4EF6\u5939\u3002");
+      this.showStatus("\u6CA1\u6709\u627E\u5230 Skill\uFF1A\u53EF\u4EE5\u5728\u5BFC\u5165\u533A\u6DFB\u52A0\uFF0C\u6216\u5728\u9879\u76EE\u7684 .allde/mcp-tools \u4E0B\u653E\u7F6E Skill \u6587\u4EF6\u5939\u3002");
       return;
     }
     const pending = entries2.filter((entry) => !!entry.reasonCode);
     if (!pending.length) {
-      this.showStatus(localizeBridge("opencodeBridge.skillsDiagnoseAllLoaded", "Diagnosis complete: all {0} skills loaded.", entries2.length));
+      this.showStatus(localizeBridge("alldeBridge.skillsDiagnoseAllLoaded", "Diagnosis complete: all {0} skills loaded.", entries2.length));
       return;
     }
     this.search.value = "";
@@ -757,19 +757,19 @@ var OpenCodeSkillWidget = class extends Disposable {
       await this.diagnoseEntry(pending[0]);
       return;
     }
-    this.showStatus(localizeBridge("opencodeBridge.skillsDiagnoseMultiTitle", "{0} skills are not loaded.", pending.length));
+    this.showStatus(localizeBridge("alldeBridge.skillsDiagnoseMultiTitle", "{0} skills are not loaded.", pending.length));
   }
   async diagnoseEntry(entry) {
     let diagnosis = void 0;
     await this.run(async () => {
-      const outcome = await this.commandService.executeCommand("opencode.skills.action", entry.id, "diagnose");
+      const outcome = await this.commandService.executeCommand("allde.skills.action", entry.id, "diagnose");
       diagnosis = outcome?.diagnosis;
     });
     if (this.disposed || !diagnosis) {
       return;
     }
     if (diagnosis.loaded) {
-      this.showStatus(localizeBridge("opencodeBridge.skillRowInstructionsReady", "Skill '{0}' is installed. Read its instruction files; it is not an MCP tool.", diagnosis.dirName));
+      this.showStatus(localizeBridge("alldeBridge.skillRowInstructionsReady", "Skill '{0}' is installed. Read its instruction files; it is not an MCP tool.", diagnosis.dirName));
       return;
     }
     await this.showDiagnosis(entry, diagnosis);
@@ -781,9 +781,9 @@ var OpenCodeSkillWidget = class extends Disposable {
     if (fix === "generate-runner") {
       const result2 = await this.dialogService.confirm({
         type: "warning",
-        message: localizeBridge("opencodeBridge.skillFixEntryTitle", "Skill '{0}' is copied but has no executable entry.", diagnosis.dirName),
-        detail: localizeBridge("opencodeBridge.skillFixEntryDetail", "No entry script (scripts/run.* or run.*) was found in the skill folder. Generate scripts/run.mjs in one click: calling the tool will then return the SKILL.md instructions, and the list refreshes automatically afterwards."),
-        primaryButton: localizeBridge("opencodeBridge.skillFixEntryAction", "Generate entry and refresh")
+        message: localizeBridge("alldeBridge.skillFixEntryTitle", "Skill '{0}' is copied but has no executable entry.", diagnosis.dirName),
+        detail: localizeBridge("alldeBridge.skillFixEntryDetail", "No entry script (scripts/run.* or run.*) was found in the skill folder. Generate scripts/run.mjs in one click: calling the tool will then return the SKILL.md instructions, and the list refreshes automatically afterwards."),
+        primaryButton: localizeBridge("alldeBridge.skillFixEntryAction", "Generate entry and refresh")
       });
       if (result2.confirmed) {
         await this.generateRunner(entry);
@@ -793,48 +793,48 @@ var OpenCodeSkillWidget = class extends Disposable {
     if (fix === "enable-skills") {
       const result2 = await this.dialogService.confirm({
         type: "warning",
-        message: localizeBridge("opencodeBridge.skillFixToggleTitle", "Skills are switched off, so '{0}' is not loaded.", diagnosis.dirName),
-        detail: localizeBridge("opencodeBridge.skillFixToggleDetail", "JSON manifests are unaffected. Turn the Skill switch on and the list refreshes automatically."),
-        primaryButton: localizeBridge("opencodeBridge.skillFixToggleAction", "Enable Skills and refresh")
+        message: localizeBridge("alldeBridge.skillFixToggleTitle", "Skills are switched off, so '{0}' is not loaded.", diagnosis.dirName),
+        detail: localizeBridge("alldeBridge.skillFixToggleDetail", "JSON manifests are unaffected. Turn the Skill switch on and the list refreshes automatically."),
+        primaryButton: localizeBridge("alldeBridge.skillFixToggleAction", "Enable Skills and refresh")
       });
       if (!result2.confirmed || !await this.enableSkills()) {
         return;
       }
       const after2 = this.catalog?.entries.find((item) => item.directory === entry.directory);
       if (after2 && !after2.reasonCode) {
-        this.showStatus(localizeBridge("opencodeBridge.skillFixToggleDone", "'{0}' is now loaded.", diagnosis.dirName));
+        this.showStatus(localizeBridge("alldeBridge.skillFixToggleDone", "'{0}' is now loaded.", diagnosis.dirName));
         return;
       }
       if (after2) {
         await this.showDiagnosis(after2, { dirName: diagnosis.dirName, loaded: false, reasonCode: after2.reasonCode, reason: after2.reason, fix: after2.fix });
         return;
       }
-      this.showStatus(localizeBridge("opencodeBridge.skillFixToggleStillFailing", "Still not loaded; press Diagnose Skills to see why."), true);
+      this.showStatus(localizeBridge("alldeBridge.skillFixToggleStillFailing", "Still not loaded; press Diagnose Skills to see why."), true);
       return;
     }
     const openSkillMd = fix === "open-skill-md";
     const guidance = skillDiagnosisGuidance(diagnosis.reasonCode);
     const result = await this.dialogService.confirm({
       type: "warning",
-      message: localizeBridge("opencodeBridge.skillFixManualTitle", "Skill '{0}' failed the load check: {1}", diagnosis.dirName, reason),
-      detail: openSkillMd ? `${guidance} ${localizeBridge("opencodeBridge.skillFixManualMdHint", "Open SKILL.md, fix it, then press Refresh.")}` : `${guidance} ${localizeBridge("opencodeBridge.skillFixManualFolderHint", "Open the skill folder, fix it, then press Refresh.")}`,
-      primaryButton: openSkillMd ? localizeBridge("opencodeBridge.skillFixOpenMd", "Open SKILL.md") : localizeBridge("opencodeBridge.skillFixOpenFolder", "Open skill folder")
+      message: localizeBridge("alldeBridge.skillFixManualTitle", "Skill '{0}' failed the load check: {1}", diagnosis.dirName, reason),
+      detail: openSkillMd ? `${guidance} ${localizeBridge("alldeBridge.skillFixManualMdHint", "Open SKILL.md, fix it, then press Refresh.")}` : `${guidance} ${localizeBridge("alldeBridge.skillFixManualFolderHint", "Open the skill folder, fix it, then press Refresh.")}`,
+      primaryButton: openSkillMd ? localizeBridge("alldeBridge.skillFixOpenMd", "Open SKILL.md") : localizeBridge("alldeBridge.skillFixOpenFolder", "Open skill folder")
     });
     if (!result.confirmed) {
       return;
     }
-    await this.run(() => this.commandService.executeCommand("opencode.skills.action", entry.id, openSkillMd ? "document" : "folder"));
+    await this.run(() => this.commandService.executeCommand("allde.skills.action", entry.id, openSkillMd ? "document" : "folder"));
   }
   /** Row "rebuild entry": never overwrites an existing entry (skill-center refuses too); rechecks and explains afterwards. */
   async generateRunner(entry) {
     const dirName = skillDirectoryName(entry.directory);
     if (entry.loaded && !entry.reasonCode) {
-      this.showStatus(localizeBridge("opencodeBridge.skillRowEntryExists", "Skill '{0}' already has an entry script; nothing was changed.", dirName));
+      this.showStatus(localizeBridge("alldeBridge.skillRowEntryExists", "Skill '{0}' already has an entry script; nothing was changed.", dirName));
       return;
     }
     let result = void 0;
     await this.run(async () => {
-      const outcome = await this.commandService.executeCommand("opencode.skills.action", entry.id, "generate-runner");
+      const outcome = await this.commandService.executeCommand("allde.skills.action", entry.id, "generate-runner");
       result = outcome?.result;
     });
     if (this.disposed || !result) {
@@ -842,10 +842,10 @@ var OpenCodeSkillWidget = class extends Disposable {
     }
     const after2 = this.catalog?.entries.find((item) => item.directory === entry.directory);
     if (after2 && !after2.reasonCode) {
-      this.showStatus(localizeBridge("opencodeBridge.skillFixEntryDone", "Entry script ready: '{0}' is now loaded.", dirName));
+      this.showStatus(localizeBridge("alldeBridge.skillFixEntryDone", "Entry script ready: '{0}' is now loaded.", dirName));
       return;
     }
-    this.showStatus(localizeBridge("opencodeBridge.skillFixEntryStillFailing", "Still not loaded after generating the entry; press Diagnose Skills to see why."), true);
+    this.showStatus(localizeBridge("alldeBridge.skillFixEntryStillFailing", "Still not loaded after generating the entry; press Diagnose Skills to see why."), true);
     if (after2?.reasonCode) {
       await this.showDiagnosis(after2, { dirName, loaded: false, reasonCode: after2.reasonCode, reason: after2.reason, fix: after2.fix });
     }
@@ -857,15 +857,15 @@ var OpenCodeSkillWidget = class extends Disposable {
     }
     const names = targets.slice(0, 8).map((entry) => `\u2022 ${entry.title}`);
     if (targets.length > 8) {
-      names.push(`\u2022 ${localizeBridge("opencodeBridge.skillsDiagnoseMore", "{0} more\u2026", targets.length - 8)}`);
+      names.push(`\u2022 ${localizeBridge("alldeBridge.skillsDiagnoseMore", "{0} more\u2026", targets.length - 8)}`);
     }
     const confirmation = await this.dialogService.confirm({
       type: "warning",
       message: `\u4E3A ${targets.length} \u4E2A\u7F3A\u5C11\u5165\u53E3\u7684\u6280\u80FD\u751F\u6210 scripts/run.mjs\uFF1F`,
       detail: `${names.join("\n")}
 
-${localizeBridge("opencodeBridge.skillFixEntryDetail", "No entry script (scripts/run.* or run.*) was found in the skill folder. Generate scripts/run.mjs in one click: calling the tool will then return the SKILL.md instructions, and the list refreshes automatically afterwards.")}`,
-      primaryButton: localizeBridge("opencodeBridge.skillFixAllEntriesAction", "Generate all entries and refresh")
+${localizeBridge("alldeBridge.skillFixEntryDetail", "No entry script (scripts/run.* or run.*) was found in the skill folder. Generate scripts/run.mjs in one click: calling the tool will then return the SKILL.md instructions, and the list refreshes automatically afterwards.")}`,
+      primaryButton: localizeBridge("alldeBridge.skillFixAllEntriesAction", "Generate all entries and refresh")
     });
     if (!confirmation.confirmed) {
       return;
@@ -879,7 +879,7 @@ ${localizeBridge("opencodeBridge.skillFixEntryDetail", "No entry script (scripts
           return;
         }
         try {
-          const outcome = await this.commandService.executeCommand("opencode.skills.action", entry.id, "generate-runner");
+          const outcome = await this.commandService.executeCommand("allde.skills.action", entry.id, "generate-runner");
           if (outcome?.result?.generated === false) {
             results.push(`${entry.title}\uFF1A\u5DF2\u6709\u5165\u53E3\uFF0C\u672A\u6539\u52A8`);
           } else {
@@ -904,15 +904,15 @@ ${localizeBridge("opencodeBridge.skillFixEntryDetail", "No entry script (scripts
   async deleteJsonTool(tool) {
     const result = await this.dialogService.confirm({
       type: "warning",
-      message: localizeBridge("opencodeBridge.deleteCustomToolConfirm", "Delete custom tool '{0}'?", tool.name),
-      detail: `${localizeBridge("opencodeBridge.deleteCustomToolDetail", "Its manifest file will be removed. This cannot be undone.")}
+      message: localizeBridge("alldeBridge.deleteCustomToolConfirm", "Delete custom tool '{0}'?", tool.name),
+      detail: `${localizeBridge("alldeBridge.deleteCustomToolDetail", "Its manifest file will be removed. This cannot be undone.")}
 ${tool.sourcePath}`,
-      primaryButton: localizeBridge("opencodeBridge.deleteTool", "Delete")
+      primaryButton: localizeBridge("alldeBridge.deleteTool", "Delete")
     });
     if (!result.confirmed) {
       return;
     }
-    await this.run(() => this.commandService.executeCommand("opencode.bridge.customTools.delete", tool.name));
+    await this.run(() => this.commandService.executeCommand("allde.bridge.customTools.delete", tool.name));
   }
   showMcpStatus(text2, error = false) {
     this.mcpStatus.textContent = text2;
@@ -945,7 +945,7 @@ ${tool.sourcePath}`,
     }
   }
   nativeConnection(entry) {
-    const label3 = `OpenCode \xB7 ${entry.label} [${entry.id}]`;
+    const label3 = `AllDe \xB7 ${entry.label} [${entry.id}]`;
     const server = this.nativeMcpService.servers.get().find((item) => item.definition.label === label3);
     if (!server) return "undiscovered";
     switch (server.connectionState.get().state) {
@@ -999,18 +999,18 @@ ${tool.sourcePath}`,
       const secrets = () => manageMcpSecrets(entry, this.commandService, this.quickInputService, this.dialogService);
       if (entry.authType === "oauth") {
         append(top2, $("span.skill-page-source", void 0, entry.oauthState === "authorized" ? "OAuth \xB7 \u5DF2\u6388\u6743" : entry.oauthState === "authorizing" ? "OAuth \xB7 \u7B49\u5F85\u6D4F\u89C8\u5668" : "OAuth \xB7 \u5F85\u6388\u6743"));
-        if (entry.enabled && this.mcpCatalog?.trusted && entry.oauthState !== "authorizing") button(entry.oauthState === "authorized" ? "\u91CD\u65B0\u6388\u6743" : "OAuth \u6388\u6743", "oauth", () => this.commandService.executeCommand("opencode.mcp.oauth.authorize", entry.id));
-        menuAction("\u9000\u51FA\u672C\u673A OAuth \u6388\u6743", "oauth-logout", () => this.commandService.executeCommand("opencode.mcp.oauth.logout", entry.id), true);
+        if (entry.enabled && this.mcpCatalog?.trusted && entry.oauthState !== "authorizing") button(entry.oauthState === "authorized" ? "\u91CD\u65B0\u6388\u6743" : "OAuth \u6388\u6743", "oauth", () => this.commandService.executeCommand("allde.mcp.oauth.authorize", entry.id));
+        menuAction("\u9000\u51FA\u672C\u673A OAuth \u6388\u6743", "oauth-logout", () => this.commandService.executeCommand("allde.mcp.oauth.logout", entry.id), true);
       }
-      if (entry.transport === "http") menuAction("OAuth \u8BBE\u7F6E\u2026", "oauth-settings", () => this.commandService.executeCommand("opencode.mcp.oauth.configure", entry.id));
+      if (entry.transport === "http") menuAction("OAuth \u8BBE\u7F6E\u2026", "oauth-settings", () => this.commandService.executeCommand("allde.mcp.oauth.configure", entry.id));
       if (entry.authType !== "oauth" && (bridge.action === "secrets" || editor.action === "secrets")) button(MCP_ACTION_LABELS.secrets, "secrets", secrets);
-      if (entry.transport === "http") button(MCP_ACTION_LABELS.diagnose, "diagnose", () => this.commandService.executeCommand("opencode.mcp.diagnose", entry.id));
+      if (entry.transport === "http") button(MCP_ACTION_LABELS.diagnose, "diagnose", () => this.commandService.executeCommand("allde.mcp.diagnose", entry.id));
       button("\u5BC6\u94A5\u2026", "secrets", secrets);
-      menuAction(entry.enabled ? "\u505C\u7528\u4E24\u7AEF" : "\u542F\u7528\u4E24\u7AEF", "enabled", () => this.commandService.executeCommand("opencode.mcp.setEnabled", entry.id, !entry.enabled, "both"));
-      menuAction(entry.editorEnabled ? "\u5173\u95ED\u7F16\u8F91\u5668" : "\u5F00\u653E\u7F16\u8F91\u5668", "editor", () => this.commandService.executeCommand("opencode.mcp.setEnabled", entry.id, !entry.editorEnabled, "editor"));
-      menuAction(entry.bridgeEnabled ? "\u5173\u95ED Bridge" : "\u5F00\u653E Bridge", "bridge", () => this.commandService.executeCommand("opencode.mcp.setEnabled", entry.id, !entry.bridgeEnabled, "bridge"));
-      menuAction("\u91CD\u8BD5", "retry", () => this.commandService.executeCommand("opencode.mcp.retry", entry.id));
-      menuAction("\u5220\u9664", "remove", () => this.commandService.executeCommand("opencode.mcp.remove", entry.id), true);
+      menuAction(entry.enabled ? "\u505C\u7528\u4E24\u7AEF" : "\u542F\u7528\u4E24\u7AEF", "enabled", () => this.commandService.executeCommand("allde.mcp.setEnabled", entry.id, !entry.enabled, "both"));
+      menuAction(entry.editorEnabled ? "\u5173\u95ED\u7F16\u8F91\u5668" : "\u5F00\u653E\u7F16\u8F91\u5668", "editor", () => this.commandService.executeCommand("allde.mcp.setEnabled", entry.id, !entry.editorEnabled, "editor"));
+      menuAction(entry.bridgeEnabled ? "\u5173\u95ED Bridge" : "\u5F00\u653E Bridge", "bridge", () => this.commandService.executeCommand("allde.mcp.setEnabled", entry.id, !entry.bridgeEnabled, "bridge"));
+      menuAction("\u91CD\u8BD5", "retry", () => this.commandService.executeCommand("allde.mcp.retry", entry.id));
+      menuAction("\u5220\u9664", "remove", () => this.commandService.executeCommand("allde.mcp.remove", entry.id), true);
       append(card, $("p.skill-page-mcp-status-line", void 0, `\u7F16\u8F91\u5668\uFF1A${editor.text} \xB7 Bridge\uFF1A${bridge.text}`));
       append(card, $("p.skill-page-muted.skill-page-row-desc", void 0, entry.detail));
       if (entry.proxyNotice) append(card, $("p.skill-page-muted.skill-page-mcp-proxy-notice", void 0, entry.proxyNotice));
@@ -1037,7 +1037,7 @@ ${tool.sourcePath}`,
     super.dispose();
   }
 };
-OpenCodeSkillWidget = __decorateClass([
+AllDeSkillWidget = __decorateClass([
   __decorateParam(1, ICommandService),
   __decorateParam(2, IConfigurationService),
   __decorateParam(3, IMcpService),
@@ -1045,13 +1045,13 @@ OpenCodeSkillWidget = __decorateClass([
   __decorateParam(5, IDialogService),
   __decorateParam(6, IFileService),
   __decorateParam(7, IWorkspaceContextService)
-], OpenCodeSkillWidget);
+], AllDeSkillWidget);
 aiCustomizationManagementSectionRegistry.register({
   id: AICustomizationManagementSection.SkillCenter,
   label: "Skill \u4E0E MCP",
   icon: Codicon.tools,
   description: "Skill \u5BFC\u5165\u4E0E stdio / HTTP MCP \u5171\u4EAB\u670D\u52A1\u7BA1\u7406",
   supportsHarness: () => true,
-  create: (instantiationService, container3) => instantiationService.createInstance(OpenCodeSkillWidget, container3)
+  create: (instantiationService, container3) => instantiationService.createInstance(AllDeSkillWidget, container3)
 });
-export { skillDiagnosisGuidance, skillDirectoryName, skillEntryGuidance, OpenCodeSkillWidget };
+export { skillDiagnosisGuidance, skillDirectoryName, skillEntryGuidance, AllDeSkillWidget };

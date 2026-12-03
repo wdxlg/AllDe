@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/attachments/chatAttachmentWidgets.ts
-import { ocDecorateArtifactIcon, ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocDecorateArtifactIcon, ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./allde-file-preview.mjs"; // hark-file-preview2
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
 import { Emitter, Event2 } from "./module-0017.mjs";
 import { $, EventHelper, EventType, addDisposableListener, addStandardDisposableListener, append, getWindow } from "./module-0075.mjs";

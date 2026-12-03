@@ -1,9 +1,9 @@
-// OpenCode 网页端 —— 工作台（web-remote-workbench-20261123，网页版重做）。无外部依赖；所有接口在 /web/api/ 下，登录后用 HttpOnly Cookie。
+// AllDe 网页端 —— 工作台（web-remote-workbench-20261123，网页版重做）。无外部依赖；所有接口在 /web/api/ 下，登录后用 HttpOnly Cookie。
 // 活动栏 + 资源管理器 / 搜索 / 源代码管理、多标签编辑器、终端 + 输出面板、右侧聊天（选模型、直接审批）、Ctrl+P 快速打开、Ctrl+Shift+P 命令面板、状态栏；
-// 颜色和文件图标来自电脑上 OpenCode 当前的颜色主题 / 文件图标主题；手机上单列 + 底部标签。
+// 颜色和文件图标来自电脑上 AllDe 当前的颜色主题 / 文件图标主题；手机上单列 + 底部标签。
 // 聊天部分沿用 web-remote-2-20261122：审批卡片、SSE 断线自动重连（指数退避 + 事件 id 续传 + 心跳看门狗 + 复查登录）。
-// webui-parity-20261123：外观和动效对齐电脑上的 OpenCode —— 登录后加载应用自带的 workbench.desktop.main.css + codicon（/web/vendor/），
-// DOM 用 VS Code / OpenCode 的真实结构和类名（.monaco-workbench / .part.* / .composite-bar / .monaco-list-row / .tabs-container .tab /
+// webui-parity-20261123：外观和动效对齐电脑上的 AllDe —— 登录后加载应用自带的 workbench.desktop.main.css + codicon（/web/vendor/），
+// DOM 用 VS Code / AllDe 的真实结构和类名（.monaco-workbench / .part.* / .composite-bar / .monaco-list-row / .tabs-container .tab /
 // .quick-input-widget / .monaco-menu / .interactive-session …），颜色变量由服务端按应用自己的颜色注册表 + 当前主题算出。
 // 重连与审批归属的思路参考 rainfish-home/dsh-mobi-web（MIT License, Copyright (c) 2026 rainfish-home），代码为重写，未复制。
 (function () {
@@ -201,7 +201,7 @@
     summary: { severity: "summary", icon: "checklist", title: "SUMMARY" },
     next: { severity: "next", icon: "arrow-right", title: "NEXT" }
   };
-  const OC_WIDGET_LANGS = new Set(["opencode-widget", "oc-widget", "widget", "interactive", "html-widget"]);
+  const OC_WIDGET_LANGS = new Set(["allde-widget", "oc-widget", "widget", "interactive", "html-widget"]);
   let ocWrWidgetSeq = 0;
   function parseCalloutHeader(line) {
     const m = String(line || "").match(/^\s*\[!([^\]\r\n]{1,80})\](?:[ \t]+([^\r\n]{1,80}))?[ \t]*$/);
@@ -229,7 +229,7 @@
   function buildWidgetSrcdoc(rawCode, wid) {
     const code = String(rawCode || "").trim();
     const baseCss = '<style data-oc-widget-base>:root{color-scheme:dark light;}*,*::before,*::after{box-sizing:border-box;}html{margin:0;padding:0;height:auto;background:transparent;overflow-x:auto;overflow-y:hidden;}body{margin:0;padding:12px 14px;min-height:0;background:transparent;color:#e5e7eb;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.5;overflow-x:auto;overflow-y:hidden;}button,input,select,textarea{font:inherit;color:inherit;}</style>';
-    const bridge = '<script data-oc-widget-bridge>(function(){var wid=' + JSON.stringify(wid) + ';function post(m){try{if(m&&typeof m==="object")m.widgetId=wid;window.parent&&window.parent!==window&&window.parent.postMessage(m,"*");}catch(_){}}var lastH=0,raf=0;function measure(){raf=0;try{var b=document.body;if(!b)return;var h=Math.ceil(Math.max(b.scrollHeight,b.offsetHeight));if(h>0&&Math.abs(h-lastH)>=2){lastH=h;post({type:"oc-widget-resize",height:h});}}catch(_){}}function sched(){if(!raf)raf=requestAnimationFrame(measure);}window.opencodeWidget={resize:function(h){var n=Math.ceil(Number(h)||0);if(n>=40){lastH=n;post({type:"oc-widget-resize",height:n});}else sched();},copy:function(t){post({type:"oc-widget-copy",text:String(t??"")});}};if(typeof ResizeObserver==="function"){var ro=new ResizeObserver(sched);window.addEventListener("DOMContentLoaded",function(){if(document.body)ro.observe(document.body);sched();});}if(typeof MutationObserver==="function"){window.addEventListener("DOMContentLoaded",function(){if(document.body)new MutationObserver(sched).observe(document.body,{childList:true,subtree:true,attributes:true});});}window.addEventListener("load",function(){sched();setTimeout(sched,120);setTimeout(sched,450);});setTimeout(sched,60);})();<\/script>';
+    const bridge = '<script data-oc-widget-bridge>(function(){var wid=' + JSON.stringify(wid) + ';function post(m){try{if(m&&typeof m==="object")m.widgetId=wid;window.parent&&window.parent!==window&&window.parent.postMessage(m,"*");}catch(_){}}var lastH=0,raf=0;function measure(){raf=0;try{var b=document.body;if(!b)return;var h=Math.ceil(Math.max(b.scrollHeight,b.offsetHeight));if(h>0&&Math.abs(h-lastH)>=2){lastH=h;post({type:"oc-widget-resize",height:h});}}catch(_){}}function sched(){if(!raf)raf=requestAnimationFrame(measure);}window.alldeWidget={resize:function(h){var n=Math.ceil(Number(h)||0);if(n>=40){lastH=n;post({type:"oc-widget-resize",height:n});}else sched();},copy:function(t){post({type:"oc-widget-copy",text:String(t??"")});}};if(typeof ResizeObserver==="function"){var ro=new ResizeObserver(sched);window.addEventListener("DOMContentLoaded",function(){if(document.body)ro.observe(document.body);sched();});}if(typeof MutationObserver==="function"){window.addEventListener("DOMContentLoaded",function(){if(document.body)new MutationObserver(sched).observe(document.body,{childList:true,subtree:true,attributes:true});});}window.addEventListener("load",function(){sched();setTimeout(sched,120);setTimeout(sched,450);});setTimeout(sched,60);})();<\/script>';
     const head = baseCss + bridge;
     if (/<head\b[^>]*>/i.test(code)) return code.replace(/<head\b[^>]*>/i, (m) => m + "\n" + head + "\n");
     if (/<html\b[^>]*>/i.test(code)) return code.replace(/<html\b[^>]*>/i, (m) => m + "\n<head><meta charset=\"utf-8\">" + head + "</head>\n");
@@ -349,7 +349,7 @@
   const LANG_NAME = { js: "JavaScript", mjs: "JavaScript", cjs: "JavaScript", jsx: "JavaScript React", ts: "TypeScript", tsx: "TypeScript React", json: "JSON", jsonc: "JSON with Comments", md: "Markdown", py: "Python", sh: "Shell Script", bash: "Shell Script", ps1: "PowerShell", bat: "Batch", cmd: "Batch", html: "HTML", htm: "HTML", css: "CSS", scss: "SCSS", less: "Less", xml: "XML", svg: "XML", yml: "YAML", yaml: "YAML", toml: "TOML", ini: "Ini", go: "Go", rs: "Rust", java: "Java", c: "C", h: "C", cpp: "C++", cc: "C++", hpp: "C++", cs: "C#", php: "PHP", rb: "Ruby", lua: "Lua", sql: "SQL", vue: "Vue", txt: "纯文本", log: "Log" };
   const langName = (p) => { const n = baseName(p).toLowerCase(); const e = n.includes(".") ? n.split(".").pop() : ""; return LANG_NAME[e] || (n === "dockerfile" ? "Dockerfile" : n === "makefile" ? "Makefile" : "纯文本"); };
 
-  // ---------- theme: colors + file icons from the PC's OpenCode settings ----------
+  // ---------- theme: colors + file icons from the PC's AllDe settings ----------
   // 颜色：服务端按应用自己的颜色注册表（workbench.desktop.main.js 里的 registerColor 默认值）+ 电脑上当前主题算好的 --vscode-* 变量，
   // 和桌面版一样写在 .monaco-workbench 上；登录页只用其中几项。
   const IT = { theme: null, fontsLoaded: new Set() };
@@ -379,7 +379,7 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", vars["--vscode-titleBar-activeBackground"] || vars["--vscode-editor-background"] || (root.dataset.kind === "light" ? "#f8f8f8" : "#191a1b"));
   }
-  // 应用自带的 CSS（要登录才给）：workbench.desktop.main.css + codicon 字符表/OpenCode 注入样式。插在 app.css 前面，app.css 只补运行时样式。
+  // 应用自带的 CSS（要登录才给）：workbench.desktop.main.css + codicon 字符表/AllDe 注入样式。插在 app.css 前面，app.css 只补运行时样式。
   let vendorCss = null;
   function loadVendorCss() {
     if (vendorCss) return vendorCss;
@@ -389,7 +389,7 @@
       l.onload = () => resolve(true); l.onerror = () => resolve(false);
       document.head.insertBefore(l, anchor);
     });
-    vendorCss = Promise.all([add("vendor/wb/vs/workbench/workbench.desktop.main.css"), add("vendor/oc-runtime.css")]).then((r) => { if (!r.every(Boolean)) outputLocal("应用自带样式没有加载成功（电脑上的 OpenCode 安装目录里找不到 workbench.desktop.main.css？），先用简化外观。"); document.getElementById("main").classList.toggle("oc-wr-novendor", !r[0]); return r; });
+    vendorCss = Promise.all([add("vendor/wb/vs/workbench/workbench.desktop.main.css"), add("vendor/oc-runtime.css")]).then((r) => { if (!r.every(Boolean)) outputLocal("应用自带样式没有加载成功（电脑上的 AllDe 安装目录里找不到 workbench.desktop.main.css？），先用简化外观。"); document.getElementById("main").classList.toggle("oc-wr-novendor", !r[0]); return r; });
     return vendorCss;
   }
   function applyIconTheme(icons) {
@@ -602,7 +602,7 @@
     const save = () => store.set("sizes", sizes);
     const reset = (k, v) => { delete sizes[k]; setVar(v, null); save(); if (k === "panel") requestAnimationFrame(() => TERM.fitAll()); };
     // 编辑器至少留 220px 宽 / 70px 高（VS Code 编辑器部件的最小尺寸）
-    // webui-snap-20261124：和电脑上 OpenCode（VS Code SplitView snap + OpenCode-p13 edgeSnapping）一样 ——
+    // webui-snap-20261124：和电脑上 AllDe（VS Code SplitView snap + AllDe-p13 edgeSnapping）一样 ——
     // 往里拖到最小尺寸后停住，过了最小尺寸的一半（floor(min/2)）就吸附隐藏（和 Ctrl+B / Ctrl+J 隐藏是同一个状态），同一次拖动拖回来又出现；
     // 隐藏后记住开始拖时的尺寸（再打开回到这个尺寸）。隐藏的区域的 sash 留在窗口边缘（.minimum / .maximum），
     // 从边缘往外拖过一半最小尺寸，区域以最小尺寸出现并跟手；不到一半松手仍隐藏。边上紧挨着外沿格子时，往外拖这条 sash 改格子大小。
@@ -738,7 +738,7 @@
       sel.value = String(S.root);
       $("root-row").classList.toggle("hidden", S.roots.length < 2);
       // webui-live-fix r3：电脑上没打开文件夹时，资源管理器显示聊天的默认工作区（和桌面工作区芯片同一个）
-      if (S.roots.length === 1 && S.roots[0].name) { $("explorer-root-name").textContent = S.roots[0].name; if (!document.title.includes(S.roots[0].name)) document.title = S.roots[0].name + " — OpenCode 网页端"; }
+      if (S.roots.length === 1 && S.roots[0].name) { $("explorer-root-name").textContent = S.roots[0].name; if (!document.title.includes(S.roots[0].name)) document.title = S.roots[0].name + " — AllDe 网页端"; }
     } catch (e) { fail(e); }
   }
   async function loadDir(rel) {
@@ -750,7 +750,7 @@
     const tree = $("tree");
     if (!S.roots.length) {
       tree.textContent = "";
-      tree.appendChild(el("div", "oc-wr-empty", S.temporary ? "临时模式：电脑上的 OpenCode 没有打开工作区文件夹，这里没有文件。聊天照常可用。" : "电脑上的 OpenCode 没有打开工作区文件夹。"));
+      tree.appendChild(el("div", "oc-wr-empty", S.temporary ? "临时模式：电脑上的 AllDe 没有打开工作区文件夹，这里没有文件。聊天照常可用。" : "电脑上的 AllDe 没有打开工作区文件夹。"));
       return;
     }
     const dirs = ["", ...(keepOpen ? [...S.ex.open] : [])];
@@ -1018,7 +1018,7 @@
     if (t.kind === "dock") { dockGoHome(t.item); return; } // 关掉页面 = 窗口放回原处
     if (!force && t.dirty && !confirm("「" + t.title + "」有未保存的修改，确定放弃？")) return;
     // webui-live-fix r3：网页端关掉电脑上的页面标签：标题栏页面（MCP / 市场 …）和电脑上一样关掉；其它的只在网页端隐藏
-    if (t.kind === "desk" && !force) { S.deskClosed.add(id); const pg = pageOf(String((t.desk && t.desk.label) || t.title)); if (pg) deskCommand("opencode.pageToggle." + pg.name, "已在电脑上关闭「" + pg.title + "」"); }
+    if (t.kind === "desk" && !force) { S.deskClosed.add(id); const pg = pageOf(String((t.desk && t.desk.label) || t.title)); if (pg) deskCommand("allde.pageToggle." + pg.name, "已在电脑上关闭「" + pg.title + "」"); }
     if (t.wv) { t.wv.stopped = true; WV.byId.delete(t.wv.id); t.wv = null; }
     if (typeof t.onClose === "function") { try { t.onClose(); } catch {} }
     if (t.el) t.el.remove();
@@ -1948,7 +1948,7 @@
       const close = el("a", "action-label codicon codicon-close"); close.setAttribute("role", "button"); close.title = "关闭"; close.onclick = () => toggleChatList(false);
       head.appendChild(close); list.appendChild(head);
     }
-    if (S.chatSync === false && S.chatSource !== "desktop") list.appendChild(el("div", "oc-wr-empty", "电脑上关闭了「共享聊天记录」（opencode.chat.sharedHistory），网页端看不到对话。打开它后重载窗口即可。"));
+    if (S.chatSync === false && S.chatSource !== "desktop") list.appendChild(el("div", "oc-wr-empty", "电脑上关闭了「共享聊天记录」（allde.chat.sharedHistory），网页端看不到对话。打开它后重载窗口即可。"));
     const fq = (S.chatFilter || "").trim().toLowerCase();
     const sortedChats = [...S.chats].sort((a, b) => ((b.updatedAt || b.lastMessageAt || 0) - (a.updatedAt || a.lastMessageAt || 0)));
     const shown = fq ? sortedChats.filter((c) => String(c.title || "").toLowerCase().includes(fq)) : sortedChats;
@@ -2186,7 +2186,7 @@
           // webui-full r1：多选项确认 —— 和电脑上一样逐个按钮
           for (const o of it.options) { const b = el("a", "monaco-button monaco-text-button" + (o.kind === "deny" ? " secondary" : ""), o.label); b.setAttribute("role", "button"); b.tabIndex = 0; b.onclick = () => resolveApproval(it, "option", card, o.id); bs.appendChild(b); }
         } else {
-          if (it.customOptions) { allow.classList.add("disabled"); allow.title = "电脑上的 OpenCode 需要更新后才能在网页端选择"; }
+          if (it.customOptions) { allow.classList.add("disabled"); allow.title = "电脑上的 AllDe 需要更新后才能在网页端选择"; }
           allow.onclick = () => { if (!allow.classList.contains("disabled")) resolveApproval(it, "allow", card); };
           deny.onclick = () => resolveApproval(it, "deny", card);
           bs.append(allow, deny);
@@ -2345,7 +2345,7 @@
     const w = el("div", "chat-welcome-view-container oc-wr-chat-welcome");
     const v = el("div", "chat-welcome-view");
     const ic = el("div", "chat-welcome-view-icon"); ic.appendChild(el("span", "codicon codicon-chat-sparkle")); v.appendChild(ic);
-    v.appendChild(el("div", "chat-welcome-view-title", "使用 OpenCode 构建"));
+    v.appendChild(el("div", "chat-welcome-view-title", "使用 AllDe 构建"));
     w.appendChild(v); return w;
   }
   const mdInline = (t) => { const d = el("span"); d.innerHTML = inline(esc(t)); return d; };
@@ -2357,12 +2357,12 @@
     r.addEventListener("mouseleave", () => r.querySelector(".interactive-item-container")?.classList.remove("group-hovered"));
     return [r, tc];
   }
-  // .header > .user(.avatar-container + h3.username) + .detail-container：OpenCode 的 CSS 隐藏头像和名字，这里保持同样的结构
+  // .header > .user(.avatar-container + h3.username) + .detail-container：AllDe 的 CSS 隐藏头像和名字，这里保持同样的结构
   function itemHeader(isResponse, detail) {
     const h = el("div", "header" + (isResponse ? "" : " header-disabled"));
     const u = el("div", "user"), ac = el("div", "avatar-container"), av = el("div", "avatar codicon-avatar");
-    av.appendChild(el("span", "codicon " + (isResponse ? "codicon-opencode-work" : "codicon-account"))); ac.appendChild(av); u.appendChild(ac);
-    u.appendChild(el("h3", "username", isResponse ? "OpenCode" : "你"));
+    av.appendChild(el("span", "codicon " + (isResponse ? "codicon-allde-work" : "codicon-account"))); ac.appendChild(av); u.appendChild(ac);
+    u.appendChild(el("h3", "username", isResponse ? "AllDe" : "你"));
     const dc = el("span", "detail-container"); dc.appendChild(el("span", "detail", detail || "")); dc.appendChild(el("span", "chat-animated-ellipsis")); u.appendChild(dc);
     h.appendChild(u); return h;
   }
@@ -2481,15 +2481,15 @@
     const badge = el("div", "oc-chat-hover-time-badge");
     document.body.appendChild(badge);
     let curEl = null;
-    const EXCL = ".interactive-item-container,.interactive-response,.interactive-request,.value,.header,.chat-markdown-part,.rendered-markdown,.chat-thinking-box,.chat-thinking-collapsible,.oc-turn-files,.oc-chat-changes,.oc-chat-changes-list,.opencode-chat-card-tool,.opencode-chat-activity-body,details[open]";
-    const LEAF = "p,h1,h2,h3,h4,h5,h6,li,pre,table,blockquote,hr,.chat-codeblock,.chat-request-text,.chat-thinking-item,details.opencode-chat-activity > summary,.opencode-chat-activity-item,.oc-chat-changes-header,.oc-chat-changes-row,.chat-notification-widget";
+    const EXCL = ".interactive-item-container,.interactive-response,.interactive-request,.value,.header,.chat-markdown-part,.rendered-markdown,.chat-thinking-box,.chat-thinking-collapsible,.oc-turn-files,.oc-chat-changes,.oc-chat-changes-list,.allde-chat-card-tool,.allde-chat-activity-body,details[open]";
+    const LEAF = "p,h1,h2,h3,h4,h5,h6,li,pre,table,blockquote,hr,.chat-codeblock,.chat-request-text,.chat-thinking-item,details.allde-chat-activity > summary,.allde-chat-activity-item,.oc-chat-changes-header,.oc-chat-changes-row,.chat-notification-widget";
     const hide = () => { if (curEl) { curEl.classList.remove("oc-chat-time-hovered"); curEl = null; } badge.classList.remove("visible"); };
     document.addEventListener("mousemove", (e) => {
       if (e.buttons !== 0 || !e.target || typeof e.target.closest !== "function") return hide();
       const row = e.target.closest(".interactive-item-container");
       if (!row) return hide();
       const action = e.target.closest("button,a,input,textarea,select,[role=button],[contenteditable=true]");
-      if (action && !action.matches(".chat-confirmation-widget-title, .chat-used-context-label > .monaco-button, .opencode-chat-activity-item, .oc-chat-changes-row")) return hide();
+      if (action && !action.matches(".chat-confirmation-widget-title, .chat-used-context-label > .monaco-button, .allde-chat-activity-item, .oc-chat-changes-row")) return hide();
       let hit = e.target.closest("[data-oc-appeared-at]");
       while (hit && row.contains(hit) && hit.matches?.(EXCL)) hit = hit.parentElement?.closest?.("[data-oc-appeared-at]") || null;
       if (!hit || !row.contains(hit)) {
@@ -2584,26 +2584,26 @@
   }
   const uHasTokens = (u) => !!u && typeof u === "object" && !u.duty && uNum(u.reportedSteps) > 0 && uNum(u.total) > 0;
   function usagePanel(u) {
-    const panel = el("div", "opencode-usage-panel"), reported = uHasTokens(u);
-    const rows = (list) => { const dl = el("dl", "opencode-usage-panel-details"); for (const [k, v, x] of list) { if (v === void 0 || v === "") continue; dl.appendChild(el("dt", "", k)); const dd = el("dd", "", v); if (x) dd.appendChild(el("span", "opencode-usage-panel-sub", x)); dl.appendChild(dd); } return dl; };
+    const panel = el("div", "allde-usage-panel"), reported = uHasTokens(u);
+    const rows = (list) => { const dl = el("dl", "allde-usage-panel-details"); for (const [k, v, x] of list) { if (v === void 0 || v === "") continue; dl.appendChild(el("dt", "", k)); const dd = el("dd", "", v); if (x) dd.appendChild(el("span", "allde-usage-panel-sub", x)); dl.appendChild(dd); } return dl; };
     const models = Array.isArray(u.models) ? u.models.join(", ") : "";
     const route = models ? (u.provider ? u.provider + " / " + models : models) : u.provider;
     if (reported) {
-      const title = el("div", "opencode-usage-panel-title"), tl = el("span", "opencode-usage-panel-title-label");
+      const title = el("div", "allde-usage-panel-title"), tl = el("span", "allde-usage-panel-title-label");
       tl.appendChild(el("span", "codicon codicon-database")); tl.appendChild(el("span", "", "本轮用量")); title.appendChild(tl);
-      title.appendChild(el("span", "opencode-usage-panel-title-value", uExact(u.total))); panel.appendChild(title);
-      panel.appendChild(el("div", "opencode-usage-panel-rule"));
+      title.appendChild(el("span", "allde-usage-panel-title-value", uExact(u.total))); panel.appendChild(title);
+      panel.appendChild(el("div", "allde-usage-panel-rule"));
       panel.appendChild(rows([["提供方 / 模型", route], ["缓存命中", uCacheHit(u, 1)], ["未缓存输入", uNum(u.input) ? uExact(u.input) : void 0], ["缓存读取", uNum(u.cacheRead) ? uExact(u.cacheRead) : void 0], ["缓存写入", uNum(u.cacheWrite) ? uExact(u.cacheWrite) : void 0], ["输出", uNum(u.output) ? uExact(u.output) : void 0, uNum(u.reasoning) ? "（其中推理 " + uExact(u.reasoning) + "）" : void 0]]));
     }
     const perfRows = [["输出速度", reported && typeof u.tps === "number" && u.tps > 0 ? uTps(u.tps) + " tok/s" : void 0], ["首 token", u.ttftMs != null && uNum(u.ttftMs) ? dshStats(u.ttftMs) + (uNum(u.ttftCount) > 1 ? "（平均）" : "") : void 0], ["模型用时", uNum(u.llmMs) ? dshStats(u.llmMs) : void 0], ["工具调用用时", uNum(u.toolMs) ? dshStats(u.toolMs) : void 0], ["本轮用时", uNum(u.durationMs) ? dshTurn(u.durationMs) : void 0], ["步数", uNum(u.steps) ? String(u.steps) : void 0]];
     if (perfRows.some(([, v]) => v !== void 0 && v !== "")) {
-      panel.appendChild(el("div", "opencode-usage-panel-section", "性能"));
+      panel.appendChild(el("div", "allde-usage-panel-section", "性能"));
       panel.appendChild(rows(perfRows));
     }
     const ss = !u.duty ? u.session : null;
     if (ss && uNum(ss.turns)) {
       const rep = uNum(ss.reportedSteps) > 0 && uNum(ss.total) > 0;
-      panel.appendChild(el("div", "opencode-usage-panel-section", "会话统计"));
+      panel.appendChild(el("div", "allde-usage-panel-section", "会话统计"));
       panel.appendChild(rows([["轮次", uNum(ss.steps) ? ss.turns + " 轮 · " + uNum(ss.steps) + " 步" : ss.turns + " 轮"], ["Token 用量", rep ? uExact(ss.total) : void 0], ["缓存命中", rep ? uCacheHit(ss, 0) : void 0], ["输出", rep && uNum(ss.output) ? uExact(ss.output) : void 0], ["输出速度", rep && uNum(ss.speedMs) && uNum(ss.speedTokens) ? uTps(uNum(ss.speedTokens) / (ss.speedMs / 1e3)) + " tok/s" : void 0], ["首 token", uNum(ss.ttftCount) && uNum(ss.ttftMsTotal) ? dshStats(uNum(ss.ttftMsTotal) / ss.ttftCount) + "（平均）" : void 0], ["模型用时", uNum(ss.llmMs) ? dshStats(ss.llmMs) : void 0], ["工具调用用时", uNum(ss.toolMs) ? dshStats(ss.toolMs) : void 0]]));
     }
     return panel;
@@ -2634,27 +2634,27 @@
     if (!u || typeof u !== "object") return;
     const reported = uHasTokens(u);
     if (!reported) {
-      if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-alternate")) { sep(); fd.appendChild(el("span", "opencode-usage-meta", dshTurn(u.durationMs))); }
+      if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-alternate")) { sep(); fd.appendChild(el("span", "allde-usage-meta", dshTurn(u.durationMs))); }
       return;
     }
     sep();
-    const pill = el("span", "opencode-usage-pill"); pill.tabIndex = 0; pill.setAttribute("role", "button");
-    pill.appendChild(el("span", "codicon codicon-database")); pill.appendChild(el("span", "opencode-usage-pill-label", "用量 " + uCompact(u.total) + " tok"));
+    const pill = el("span", "allde-usage-pill"); pill.tabIndex = 0; pill.setAttribute("role", "button");
+    pill.appendChild(el("span", "codicon codicon-database")); pill.appendChild(el("span", "allde-usage-pill-label", "用量 " + uCompact(u.total) + " tok"));
     pill.setAttribute("aria-label", "本轮用量 " + uExact(u.total));
     fd.appendChild(pill);
     const meta = [];
     if (typeof u.tps === "number" && u.tps > 0) meta.push(uTps(u.tps) + " tok/s");
     if (uNum(u.durationMs)) meta.push(dshTurn(u.durationMs));
-    if (meta.length) fd.appendChild(el("span", "opencode-usage-meta", meta.join(" \u00b7 ")));
+    if (meta.length) fd.appendChild(el("span", "allde-usage-meta", meta.join(" \u00b7 ")));
     attachUsageHover(pill, () => u);
   }
   // 运行中那一行：只有拿到真实 token 用量时才显示「· 1.2K tok」及悬停清单，未返回/值守时不显示 0 tok
   const RC = { label: null, tok: null, pill: null, showTok: false, start: 0, id: "", raf: 0, last: "" };
   function runClock(t) {
-    const c = el("div", "opencode-run-clock active"); c.appendChild(el("span", "opencode-run-clock-dot")).setAttribute("aria-hidden", "true");
-    const label = el("span", "opencode-run-clock-label"); c.appendChild(label);
-    const tok = el("span", "opencode-usage-pill opencode-run-clock-tokens"); tok.tabIndex = 0; tok.setAttribute("role", "button");
-    const tl = el("span", "opencode-usage-pill-label"); tok.appendChild(tl); c.appendChild(tok);
+    const c = el("div", "allde-run-clock active"); c.appendChild(el("span", "allde-run-clock-dot")).setAttribute("aria-hidden", "true");
+    const label = el("span", "allde-run-clock-label"); c.appendChild(label);
+    const tok = el("span", "allde-usage-pill allde-run-clock-tokens"); tok.tabIndex = 0; tok.setAttribute("role", "button");
+    const tl = el("span", "allde-usage-pill-label"); tok.appendChild(tl); c.appendChild(tok);
     const isDutyTurn = String(t.model || "").includes("oc-duty:");
     const lu = !isDutyTurn && S.live && S.live.id === t.id ? S.live.usage : null;
     const showTok = uHasTokens(lu);
@@ -2869,7 +2869,7 @@
     try { for (const a of root.getAnimations({ subtree: true })) { const t = a.effect && a.effect.getTiming && a.effect.getTiming(); if (t && t.iterations === Infinity && a.startTime !== 0) a.startTime = 0; } } catch {}
   }
   const canRetry = () => !!(S.chatKey && S.chat?.key === S.chatKey && S.chat.own && !S.chat.active);
-  // ---------- r6：电脑上的检查点 / 多模型分支 / 思考强度（GET sessions/control，027 opencode.chat.webChatControl） ----------
+  // ---------- r6：电脑上的检查点 / 多模型分支 / 思考强度（GET sessions/control，027 allde.chat.webChatControl） ----------
   // 只对当前打开、本工作区、不在生成中的对话显示检查点；电脑上没加载这个对话时也显示（点了会先在电脑上打开它）
   function ctlFor(c) {
     const k = S.ctl;
@@ -3015,7 +3015,7 @@
     const md = el("div", "rendered-markdown"); const p = el("p"); p.textContent = text; md.appendChild(p); w.appendChild(md); return w;
   }
   function noteRow(icon, text) { return progressRow(icon, text, { cls: "oc-wr-note oc-wr-note-" + icon }); }
-  // OpenCode「N files changed」卡片（默认折叠 + 汇总 +/-，点击展开文件列表）
+  // AllDe「N files changed」卡片（默认折叠 + 汇总 +/-，点击展开文件列表）
   function changesCard(rawEdits, cardKey) {
     const byPath = new Map();
     for (const item of rawEdits) {
@@ -3186,7 +3186,7 @@
     const groups = new Map(); for (const m of S.models) { if (!groups.has(m.vendor)) groups.set(m.vendor, []); groups.get(m.vendor).push(m); }
     for (const [, list] of groups) { items.push("-"); for (const m of list) { const v = JSON.stringify({ vendor: m.vendor, id: m.id }); items.push({ label: m.name || m.id, checked: cur === v, run: () => pick(v) }); } }
     if (!S.models.length) items.push({ label: "电脑上没有可选的模型", disabled: true, run: () => {} });
-    items.push("-", { label: "模型提供商", run: () => openManagePanel("opencode.manageProviders", "opencode.providers", "模型提供商", "server") });
+    items.push("-", { label: "模型提供商", run: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") });
     showMenu(r.left, r.top, items, a);
     const m = $("ctxmenu"), h = m.getBoundingClientRect().height; m.style.top = Math.max(4, r.top - h - 4) + "px";
   }
@@ -3197,25 +3197,25 @@
     if (which === "bridge") renderBridgePage();
     if (which === "chat") onChatShown();
   }
-  // Bridge 视图（辅助侧边栏第二个图标）：和电脑上同一套 .opencode-bridge-session-view 结构 —— 工具活动时间线 + 底部连接状态 / 统计
+  // Bridge 视图（辅助侧边栏第二个图标）：和电脑上同一套 .allde-bridge-session-view 结构 —— 工具活动时间线 + 底部连接状态 / 统计
   function renderBridgePage() {
     const host = $("bridge-page"); host.textContent = "";
     const d = WB.data || {}, b = d.bridge || {}, running = b.state === "running";
-    const root = el("div", "opencode-bridge-mode oc-bridge-page"); const main = el("div", "oc-bridge-page-main");
-    const view = el("div", "opencode-bridge-session-view oc-p39 " + (running ? "oc-p41-running" : "oc-p41-stopped"));
-    const scroll = el("div", "opencode-bridge-session-scroll"), tl = el("div", "opencode-bridge-session-timeline oc-conv-list-page");
-    const empty = el("div", "opencode-bridge-session-empty"); empty.appendChild(el("span", "codicon codicon-radio-tower")); empty.appendChild(el("strong", "", "暂无工具活动")); empty.appendChild(el("span", "", "收到工具活动后将在这里显示。"));
+    const root = el("div", "allde-bridge-mode oc-bridge-page"); const main = el("div", "oc-bridge-page-main");
+    const view = el("div", "allde-bridge-session-view oc-p39 " + (running ? "oc-p41-running" : "oc-p41-stopped"));
+    const scroll = el("div", "allde-bridge-session-scroll"), tl = el("div", "allde-bridge-session-timeline oc-conv-list-page");
+    const empty = el("div", "allde-bridge-session-empty"); empty.appendChild(el("span", "codicon codicon-radio-tower")); empty.appendChild(el("strong", "", "暂无工具活动")); empty.appendChild(el("span", "", "收到工具活动后将在这里显示。"));
     tl.appendChild(empty); scroll.appendChild(tl); view.appendChild(scroll);
-    const foot = el("div", "opencode-bridge-session-footer");
-    const row = el("div", "opencode-bridge-session-connection-row"), hdr = el("div", "opencode-bridge-session-connection-header"), info = el("div", "opencode-bridge-session-connection-info"), hd = el("div", "opencode-bridge-session-connection-heading");
+    const foot = el("div", "allde-bridge-session-footer");
+    const row = el("div", "allde-bridge-session-connection-row"), hdr = el("div", "allde-bridge-session-connection-header"), info = el("div", "allde-bridge-session-connection-info"), hd = el("div", "allde-bridge-session-connection-heading");
     const stateText = running ? "Bridge 运行中" : b.state === "starting" ? "Bridge 正在启动" : "Bridge 未运行";
-    hd.appendChild(el("span", "opencode-bridge-session-dot state-" + (running ? "running" : b.state === "starting" ? "starting" : "stopped"))); hd.appendChild(el("strong", "", stateText));
-    info.appendChild(hd); info.appendChild(el("span", "opencode-bridge-session-connection-description", running ? (b.activeRequests || 0) + " 个活动请求 · " + (b.toolCount || 0) + " 个工具" : stateText));
+    hd.appendChild(el("span", "allde-bridge-session-dot state-" + (running ? "running" : b.state === "starting" ? "starting" : "stopped"))); hd.appendChild(el("strong", "", stateText));
+    info.appendChild(hd); info.appendChild(el("span", "allde-bridge-session-connection-description", running ? (b.activeRequests || 0) + " 个活动请求 · " + (b.toolCount || 0) + " 个工具" : stateText));
     hdr.appendChild(info); row.appendChild(hdr); foot.appendChild(row);
-    const det = el("div", "opencode-bridge-session-footer-details"), stats = el("div", "opencode-bridge-session-stats"), st = b.stats || {};
+    const det = el("div", "allde-bridge-session-footer-details"), stats = el("div", "allde-bridge-session-stats"), st = b.stats || {};
     const calls = Number(st.toolCalls ?? st.total ?? st.calls ?? 0) || 0, okRate = st.successRate !== undefined && st.successRate !== null ? Math.round(Number(st.successRate) || 0) : 100, avg = Math.round(Number(st.averageDurationMs ?? st.averageMs ?? 0) || 0);
     const line = el("div", "oc-stats-line"); line.appendChild(el("span", "", calls + " 次调用 · 成功率 " + okRate + "% · 平均 " + avg + " ms")); stats.appendChild(line); det.appendChild(stats);
-    det.appendChild(el("div", "opencode-bridge-session-meta", "Streamable HTTP · 启动 / 停止 Bridge 只在电脑上操作（网页端经 Bridge 连接）"));
+    det.appendChild(el("div", "allde-bridge-session-meta", "Streamable HTTP · 启动 / 停止 Bridge 只在电脑上操作（网页端经 Bridge 连接）"));
     foot.appendChild(det); view.appendChild(foot);
     main.appendChild(view); root.appendChild(main); host.appendChild(root);
   }
@@ -3472,7 +3472,7 @@
     const pg = pageOf(String(e.label || t.title));
     if (pg) {
       const btn = el("a", "monaco-button monaco-text-button oc-wr-desk-open", "在电脑上重新打开「" + pg.title + "」"); btn.setAttribute("role", "button"); btn.tabIndex = 0;
-      btn.onclick = async () => { btn.classList.add("disabled"); await deskCommand("opencode.pageToggle." + pg.name); await wvSleep(900); await deskCommand("opencode.pageToggle." + pg.name); for (const ms of [600, 1200, 2000]) { await wvSleep(ms); await loadWorkbench(); if (await mountWebview(t)) return; } btn.classList.remove("disabled"); };
+      btn.onclick = async () => { btn.classList.add("disabled"); await deskCommand("allde.pageToggle." + pg.name); await wvSleep(900); await deskCommand("allde.pageToggle." + pg.name); for (const ms of [600, 1200, 2000]) { await wvSleep(ms); await loadWorkbench(); if (await mountWebview(t)) return; } btn.classList.remove("disabled"); };
       box.appendChild(btn);
     }
     return box;
@@ -3503,7 +3503,7 @@
     const page = el("div", "oc-wr-bridge-mcp oc-wr-bridge-editor");
     if (!BRIDGE.data) { page.appendChild(el("div", "oc-wr-empty", "正在读取 Bridge 状态…")); loadBridge(true); return page; }
     const card = el("div", "oc-wr-bridge-card");
-    const top = el("div", "oc-wr-bridge-card-top"); top.appendChild(el("h2", "", "OpenCode Bridge"));
+    const top = el("div", "oc-wr-bridge-card-top"); top.appendChild(el("h2", "", "AllDe Bridge"));
     const acts = el("div", "oc-wr-bridge-top-actions");
     acts.appendChild(bridgeBtn("empty-window", "新建窗口", () => bridgeAction("newWindow", null, "已在电脑上打开新窗口")));
     acts.appendChild(bridgeBtn("folder-opened", "打开文件夹", () => bridgeAction("openFolder", null, "已在电脑上弹出「打开文件夹」")));
@@ -3556,7 +3556,7 @@
     scopeRow.appendChild(el("span", "oc-wr-muted", d.folderOpen ? (d.workspaceScope === "workspace" ? "MCP：项目模式（" + (d.workspaceName || "") + "）—— 工具限于工作区目录" : "MCP：临时模式（整机设备）") : "未打开工作区：Bridge 固定使用临时 MCP 模式（整机设备）"));
     scopeRow.appendChild(el("span", "oc-wr-flex"));
     if (d.folderOpen) scopeRow.appendChild(bridgeBtn("arrow-swap", "切换模式", () => bridgeAction("toggleWorkspaceScope", null, "已切换 MCP 模式")));
-    scopeRow.appendChild(bridgeBtn("output", "查看日志", () => bridgeAction("showLog", null, "已在电脑上打开 OpenCode 日志")));
+    scopeRow.appendChild(bridgeBtn("output", "查看日志", () => bridgeAction("showLog", null, "已在电脑上打开 AllDe 日志")));
     c3.appendChild(scopeRow);
     const stv = d.stats || wb.stats || {};
     c3.appendChild(el("p", "oc-wr-muted", "任务 " + (d.taskCount ?? (WB.data && WB.data.tasks || []).length) + " 个 · " + (stv.toolCalls ?? stv.total ?? 0) + " 次调用" + (stv.successRate != null ? " · 成功率 " + stv.successRate + "%" : "") + (stv.averageDurationMs != null ? " · 平均 " + stv.averageDurationMs + " ms" : "") + " · 已连接客户端 " + (d.connected || 0)));
@@ -3567,7 +3567,7 @@
     const d = WB.data || {}, b = d.bridge || {}, running = b.state === "running";
     const wrap = el("div", "oc-wr-bridge-editor");
     const card = el("div", "oc-wr-bridge-card");
-    const top = el("div", "oc-wr-bridge-card-top"); top.appendChild(el("h2", "", "OpenCode Bridge"));
+    const top = el("div", "oc-wr-bridge-card-top"); top.appendChild(el("h2", "", "AllDe Bridge"));
     const pill = el("span", "oc-wr-bridge-state " + (running ? "running" : "stopped")); pill.appendChild(el("i")); pill.appendChild(el("span", "", running ? "运行中" : b.state === "starting" ? "正在启动" : "已停止")); top.appendChild(pill);
     card.appendChild(top);
     card.appendChild(el("p", "oc-wr-muted", "将当前工作区工具连接到 ChatGPT 或其他远程 MCP 客户端。"));
@@ -3583,7 +3583,7 @@
     wrap.appendChild(c2);
     return wrap;
   }
-  // ---------- 任务面板（和电脑上 Bridge / 聊天视图顶部同一套 DOM：.opencode-bridge-task-shelf.oc-p39.oc-p44-seg-mode） ----------
+  // ---------- 任务面板（和电脑上 Bridge / 聊天视图顶部同一套 DOM：.allde-bridge-task-shelf.oc-p39.oc-p44-seg-mode） ----------
   const TASK_STATE = { running: "进行中", completed: "已完成", blocked: "已阻塞", cancelled: "已取消", awaiting_sync: "已停滞", interrupted: "已中断", waiting_plan: "规划中", awaiting_user: "等待用户确认" };
   function syncTaskToggle() { const a = $("toggle-tasks"); if (!a) return; const on = !$("task-shelf-host").classList.contains("hidden"); a.classList.toggle("checked", on); a.title = on ? "隐藏任务面板" : "显示任务面板"; a.setAttribute("aria-pressed", on ? "true" : "false"); }
   function taskTitle(t) { const x = (t.title || "").trim(); if (x && x !== "当前任务" && x !== "任务进度") return x.slice(0, 80); const st = (t.todos.find((d) => d.status === "in_progress") || t.todos[0] || {}).title; return (st || x || "当前任务").slice(0, 80); }
@@ -3594,14 +3594,14 @@
     for (const t of tasks) { if (t.state === "completed") lists.completed.push(t); else if (["running", "waiting_plan", "awaiting_user"].includes(t.state) && !t.executionUnverified) lists.running.push(t); else lists.unfinished.push(t); }
     const seg = WB.seg === "" ? null : WB.seg || (lists.running.length ? null : lists.unfinished.length ? null : lists.completed.length ? "completed" : null);
     host.textContent = "";
-    const shelf = el("div", "opencode-bridge-task-shelf oc-p39 oc-p44-seg-mode");
-    const head = el("div", "opencode-bridge-task-shelf-heading"); head.appendChild(el("strong", "", "任务"));
-    const tog = el("button", "opencode-bridge-task-shelf-toggle codicon codicon-chevron-" + (WB.shelfOpen ? "down" : "right")); tog.type = "button"; tog.setAttribute("aria-label", WB.shelfOpen ? "收起任务" : "展开任务"); tog.setAttribute("aria-expanded", WB.shelfOpen ? "true" : "false");
+    const shelf = el("div", "allde-bridge-task-shelf oc-p39 oc-p44-seg-mode");
+    const head = el("div", "allde-bridge-task-shelf-heading"); head.appendChild(el("strong", "", "任务"));
+    const tog = el("button", "allde-bridge-task-shelf-toggle codicon codicon-chevron-" + (WB.shelfOpen ? "down" : "right")); tog.type = "button"; tog.setAttribute("aria-label", WB.shelfOpen ? "收起任务" : "展开任务"); tog.setAttribute("aria-expanded", WB.shelfOpen ? "true" : "false");
     head.appendChild(tog); head.appendChild(el("span", "oc-p39-badge", String(tasks.length)));
     head.onclick = () => { WB.shelfOpen = !WB.shelfOpen; store.set("shelfOpen", WB.shelfOpen); renderTaskShelf(); };
     shelf.appendChild(head);
-    const body = el("div", "opencode-bridge-task-shelf-body"); body.hidden = !WB.shelfOpen;
-    const region = el("div", "opencode-bridge-session-todos-region");
+    const body = el("div", "allde-bridge-task-shelf-body"); body.hidden = !WB.shelfOpen;
+    const region = el("div", "allde-bridge-session-todos-region");
     const bar = el("div", "oc-p44-seg"); bar.setAttribute("role", "radiogroup"); bar.setAttribute("aria-label", "按任务状态筛选");
     const defs = [["running", "进行中", lists.running.length ? "sync codicon-modifier-spin" : "sync"], ["unfinished", "未完成", "circle-large-outline"], ["completed", "已完成", "pass"]];
     for (const [key, label, icon] of defs) {
@@ -3615,10 +3615,10 @@
     region.appendChild(bar);
     const colors = { running: "var(--vscode-charts-yellow,#d7ba7d)", unfinished: "var(--vscode-errorForeground,#f48771)", completed: "var(--vscode-charts-green,#89d185)" };
     for (const [key, label, icon] of defs) {
-      const g = el("details", "opencode-bridge-task-group" + (lists[key].length ? "" : " oc-p42-empty") + (seg && seg !== key ? " oc-p44-seg-hidden" : "")); g.dataset.taskGroup = key; g.open = true;
-      const sm = el("summary", "opencode-task-group-heading"); sm.style.setProperty("--opencode-task-group-color", colors[key]);
-      sm.appendChild(el("span", "oc-p39-twistie codicon codicon-chevron-right")); sm.appendChild(el("span", "oc-p39-icon codicon codicon-" + icon)); sm.appendChild(el("span", "opencode-task-group-dot"));
-      sm.appendChild(el("span", "opencode-task-group-label", label)); sm.appendChild(el("span", "opencode-task-group-count", String(lists[key].length))); sm.appendChild(el("span", "oc-p39-badge", String(lists[key].length)));
+      const g = el("details", "allde-bridge-task-group" + (lists[key].length ? "" : " oc-p42-empty") + (seg && seg !== key ? " oc-p44-seg-hidden" : "")); g.dataset.taskGroup = key; g.open = true;
+      const sm = el("summary", "allde-task-group-heading"); sm.style.setProperty("--allde-task-group-color", colors[key]);
+      sm.appendChild(el("span", "oc-p39-twistie codicon codicon-chevron-right")); sm.appendChild(el("span", "oc-p39-icon codicon codicon-" + icon)); sm.appendChild(el("span", "allde-task-group-dot"));
+      sm.appendChild(el("span", "allde-task-group-label", label)); sm.appendChild(el("span", "allde-task-group-count", String(lists[key].length))); sm.appendChild(el("span", "oc-p39-badge", String(lists[key].length)));
       g.appendChild(sm);
       for (const t of lists[key]) g.appendChild(taskCard(t));
       region.appendChild(g);
@@ -3629,31 +3629,31 @@
   function taskCard(t) {
     const todos = t.todos || [];
     const completedCount = todos.filter((d) => d.status === "completed").length, cur = todos.find((d) => d.status === "in_progress"), curIdx = cur ? todos.indexOf(cur) : completedCount, remaining = todos.filter((d) => d.status !== "completed").length;
-    const card = el("details", "opencode-bridge-todos opencode-bridge-task-card"); card.dataset.taskShortCode = t.id.slice(0, 8); card.dataset.taskId = t.id; card.open = WB.cardOpen.has(t.id);
+    const card = el("details", "allde-bridge-todos allde-bridge-task-card"); card.dataset.taskShortCode = t.id.slice(0, 8); card.dataset.taskId = t.id; card.open = WB.cardOpen.has(t.id);
     card.addEventListener("toggle", () => { if (card.open) WB.cardOpen.add(t.id); else WB.cardOpen.delete(t.id); });
-    const sm = el("summary", "opencode-bridge-todos-summary");
-    sm.appendChild(el("span", "oc-p39-twistie codicon codicon-chevron-right")); sm.appendChild(el("span", "opencode-bridge-todos-icon codicon codicon-checklist"));
-    const labs = el("div", "opencode-bridge-task-summary-labels"); const st = el("strong", "opencode-bridge-task-title", taskTitle(t));
-    if (t.state !== "running") st.appendChild(el("span", "opencode-bridge-task-state-pill", TASK_STATE[t.state] || "已清除"));
+    const sm = el("summary", "allde-bridge-todos-summary");
+    sm.appendChild(el("span", "oc-p39-twistie codicon codicon-chevron-right")); sm.appendChild(el("span", "allde-bridge-todos-icon codicon codicon-checklist"));
+    const labs = el("div", "allde-bridge-task-summary-labels"); const st = el("strong", "allde-bridge-task-title", taskTitle(t));
+    if (t.state !== "running") st.appendChild(el("span", "allde-bridge-task-state-pill", TASK_STATE[t.state] || "已清除"));
     labs.appendChild(st); sm.appendChild(labs);
     const detail = cur ? "第 " + (curIdx + 1) + " / " + todos.length + " 步 · " + cur.title : remaining ? "已完成 " + completedCount + " / " + todos.length + " 步 · 待处理 " + remaining + " 步" : "已完成 " + completedCount + " / " + todos.length + " 步" + (t.title ? " · " + t.title : "");
-    const det = el("span", "opencode-bridge-task-summary-detail", cur ? cur.title : detail); det.title = detail; sm.appendChild(det);
-    sm.appendChild(el("span", "opencode-bridge-task-pill", !todos.length ? "无计划" : cur ? "第 " + (curIdx + 1) + "/" + todos.length + " 步" : remaining ? "待处理 " + remaining + " 步" : "已完成 " + completedCount + "/" + todos.length));
+    const det = el("span", "allde-bridge-task-summary-detail", cur ? cur.title : detail); det.title = detail; sm.appendChild(det);
+    sm.appendChild(el("span", "allde-bridge-task-pill", !todos.length ? "无计划" : cur ? "第 " + (curIdx + 1) + "/" + todos.length + " 步" : remaining ? "待处理 " + remaining + " 步" : "已完成 " + completedCount + "/" + todos.length));
     card.appendChild(sm);
-    const body = el("div", "opencode-bridge-todos-body");
-    const c = el("div", "opencode-bridge-task-current");
-    c.appendChild(el("span", "opencode-bridge-task-current-icon codicon codicon-" + (cur && t.state === "running" ? "loading codicon-modifier-spin" : remaining ? "circle-large-outline" : "check-all")));
-    const cb = el("div", "opencode-bridge-task-current-body");
+    const body = el("div", "allde-bridge-todos-body");
+    const c = el("div", "allde-bridge-task-current");
+    c.appendChild(el("span", "allde-bridge-task-current-icon codicon codicon-" + (cur && t.state === "running" ? "loading codicon-modifier-spin" : remaining ? "circle-large-outline" : "check-all")));
+    const cb = el("div", "allde-bridge-task-current-body");
     const eyebrow = cur && t.state !== "running" ? TASK_STATE[t.state] || "" : cur ? "当前步骤" : remaining ? (t.state === "blocked" ? "已阻塞 · 待处理步骤" : "待处理步骤") : "任务完成";
     const title = cur ? cur.title : remaining ? ((todos.find((d) => d.status === "pending") || {}).title || "仍有未完成步骤") : "全部步骤已完成";
     const meta = cur ? (t.state === "running" ? "等待步骤更新" : TASK_STATE[t.state] || "") : remaining ? "尚有 " + remaining + " 步未完成" : "所有计划步骤均已完成";
-    cb.appendChild(el("span", "opencode-bridge-task-current-eyebrow", eyebrow)); cb.appendChild(el("strong", "opencode-bridge-task-current-title", title)); cb.appendChild(el("span", "opencode-bridge-task-current-meta", meta));
+    cb.appendChild(el("span", "allde-bridge-task-current-eyebrow", eyebrow)); cb.appendChild(el("strong", "allde-bridge-task-current-title", title)); cb.appendChild(el("span", "allde-bridge-task-current-meta", meta));
     c.appendChild(cb); body.appendChild(c);
     todos.forEach((d, i) => {
-      const r = el("div", "opencode-bridge-todo " + String(d.status || "pending").replace("_", "-"));
-      r.appendChild(el("span", "opencode-bridge-todo-step-index", String(i + 1)));
-      r.appendChild(el("span", "opencode-bridge-todo-icon codicon codicon-" + (d.status === "completed" ? "check" : d.status === "in_progress" && t.state === "running" ? "loading codicon-modifier-spin" : "circle-large-outline")));
-      const l = el("div", "opencode-bridge-todo-labels"); l.appendChild(el("span", "opencode-bridge-todo-title", d.title)); r.appendChild(l);
+      const r = el("div", "allde-bridge-todo " + String(d.status || "pending").replace("_", "-"));
+      r.appendChild(el("span", "allde-bridge-todo-step-index", String(i + 1)));
+      r.appendChild(el("span", "allde-bridge-todo-icon codicon codicon-" + (d.status === "completed" ? "check" : d.status === "in_progress" && t.state === "running" ? "loading codicon-modifier-spin" : "circle-large-outline")));
+      const l = el("div", "allde-bridge-todo-labels"); l.appendChild(el("span", "allde-bridge-todo-title", d.title)); r.appendChild(l);
       body.appendChild(r);
     });
     card.appendChild(body);
@@ -4334,7 +4334,7 @@
       await loadWorkbench().catch(() => {});
       const de = ((WB.data && WB.data.editors) || []).find((x) => x.viewType === deskVt);
       if (de) { S.deskClosed.delete(deskTabId(de)); closeTab(id, true); openDeskTab(de, true); return; }
-      if (await mountWebview(t)) { if (cmd === "opencode.manageThemes") setTimeout(() => loadTheme().catch(() => {}), 1200); return t; }
+      if (await mountWebview(t)) { if (cmd === "allde.manageThemes") setTimeout(() => loadTheme().catch(() => {}), 1200); return t; }
     }
     renderDeskTab(t);
     return t;
@@ -4852,12 +4852,12 @@
     { label: "Git: 打开当前文件的更改", run: () => { const t = activeTab(); if (t && S.gitMap.has(t.path)) openDiff(t.path, false); } },
     { label: "首选项: 打开设置", key: K("Ctrl+,"), run: () => openIdeTab("settings") },
     { label: "首选项: 打开键盘快捷方式", key: K("Ctrl+K Ctrl+S"), run: () => openIdeTab("keybindings") },
-    { label: "主题", run: () => openManagePanel("opencode.manageThemes", "opencode.themes", "主题", "symbol-color") },
-    { label: "工具", run: () => openManagePanel("opencode.manageTools", "opencode.tools", "工具", "tools") },
-    { label: "指令", run: () => openManagePanel("opencode.manageCommands", "opencode.commands", "指令", "symbol-keyword") },
-    { label: "Skill", run: () => openManagePanel("opencode.manageSkills", "opencode.skills", "Skill", "book") },
-    { label: "插件", run: () => openManagePanel("opencode.managePlugins", "opencode.plugins", "插件", "extensions") },
-    { label: "模型提供商", run: () => openManagePanel("opencode.manageProviders", "opencode.providers", "模型提供商", "server") },
+    { label: "主题", run: () => openManagePanel("allde.manageThemes", "allde.themes", "主题", "symbol-color") },
+    { label: "工具", run: () => openManagePanel("allde.manageTools", "allde.tools", "工具", "tools") },
+    { label: "指令", run: () => openManagePanel("allde.manageCommands", "allde.commands", "指令", "symbol-keyword") },
+    { label: "Skill", run: () => openManagePanel("allde.manageSkills", "allde.skills", "Skill", "book") },
+    { label: "插件", run: () => openManagePanel("allde.managePlugins", "allde.plugins", "插件", "extensions") },
+    { label: "模型提供商", run: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") },
     { label: "任务: 运行任务", run: () => pickTask("") },
     { label: "任务: 运行生成任务", key: K("Ctrl+Shift+B"), run: () => pickTask("build") },
     { label: "任务: 运行测试任务", run: () => pickTask("test") },
@@ -5034,7 +5034,7 @@
   const PAGE_TOGGLES = [
     { name: "market", title: "市场", icon: "cloud-download" }, { name: "memory", title: "记忆库", icon: "database" },
     { name: "rules", title: "规则中心", icon: "law" }, { name: "collaboration", title: "多智能体协作", icon: "organization", alt: ["团队协作"] },
-    { name: "work", title: "工作", icon: "opencode-work" }, { name: "automations", title: "自动化", icon: "opencode-automations" },
+    { name: "work", title: "工作", icon: "allde-work" }, { name: "automations", title: "自动化", icon: "allde-automations" },
     { name: "desktop", title: "电脑画面", icon: "vm", local: true },
     { name: "tasks", title: "任务面板", icon: "checklist" }
   ];
@@ -5085,7 +5085,7 @@
         { label: "运行任务...", run: () => pickTask("") }, { label: "运行生成任务...", key: K("Ctrl+Shift+B"), run: () => pickTask("build") }, { label: "运行测试任务...", run: () => pickTask("test") }] },
       { label: "帮助(H)", items: [
         { label: "显示所有命令", key: K("Ctrl+Shift+P"), run: commandPalette }, { label: "键盘快捷方式", run: () => openIdeTab("keybindings") }, sep,
-        { label: "关于 OpenCode 网页端", run: () => toast("OpenCode 网页端：经 Bridge 访问电脑上的工作区与聊天。" + (S.local ? "当前为本机访问（免密码）。" : "")) }] }
+        { label: "关于 AllDe 网页端", run: () => toast("AllDe 网页端：经 Bridge 访问电脑上的工作区与聊天。" + (S.local ? "当前为本机访问（免密码）。" : "")) }] }
     ];
   };
   // ---------- webui-live-fix r3：转给电脑执行 / 标题栏页面按钮 / 电脑上的页面标签同步 ----------
@@ -5120,7 +5120,7 @@
     PAGE_PENDING.add(pg.name);
     try {
       let ok = true;
-      try { await api("desk/command", { method: "POST", body: { id: "opencode.pageToggle." + pg.name } }); } catch (e) { ok = false; fail(e); }
+      try { await api("desk/command", { method: "POST", body: { id: "allde.pageToggle." + pg.name } }); } catch (e) { ok = false; fail(e); }
       if (!ok) { syncPageToggles(); return; }
       for (const ms of [120, 250, 400, 700, 1200]) {
         await new Promise((r) => setTimeout(r, ms));
@@ -5186,7 +5186,7 @@
     else if (op === "down" && le < v.length) { let ne = v.indexOf("\n", le + 1); if (ne < 0) ne = v.length; const next = v.slice(le + 1, ne); ta.setRangeText(next + "\n" + block, ls, ne, "preserve"); ta.setSelectionRange(s0 + next.length + 1, s1 + next.length + 1); }
     ta.focus(); ta.dispatchEvent(new Event("input", { bubbles: true }));
   }
-  // ---------- webui-live-fix r3：OpenCode 风格右键菜单（替代浏览器菜单） ----------
+  // ---------- webui-live-fix r3：AllDe 风格右键菜单（替代浏览器菜单） ----------
   const editItems = (t) => { const ro = !t || t.readOnly || t.disabled, has = t ? t.selectionStart !== t.selectionEnd : !!String(window.getSelection() || ""); return [{ label: "剪切", key: K("Ctrl+X"), disabled: ro || !has, run: () => editOp("cut", t) }, { label: "复制", key: K("Ctrl+C"), disabled: !has, run: () => editOp("copy", t) }, { label: "粘贴", key: K("Ctrl+V"), disabled: ro, run: () => editOp("paste", t) }, sep, { label: "全选", key: K("Ctrl+A"), run: () => editOp("selectAll", t) }]; };
   function sessionMenu(x, y, c) {
     showMenu(x, y, [{ label: "打开", run: () => { openChat(c.key); } }, { label: "复制标题", run: () => copyText(c.title || "") }, sep, { label: "新建聊天", run: newChat }, { label: "刷新", run: () => loadChats() },
@@ -5245,7 +5245,7 @@
     if (tg.closest("#editor-area .editor-group-watermark-wrapper, #tabs")) { showMenu(x, y, [{ label: "转到文件...", key: K("Ctrl+P"), run: quickOpen }, { label: "命令面板...", key: K("Ctrl+Shift+P"), run: commandPalette }, sep, { label: "关闭所有编辑器", disabled: !S.tabs.length, run: () => [...S.tabs].forEach((t) => closeTab(t.id)) }]); return; }
     // 其它地方和电脑上一样没有菜单
   }
-  // ---------- webui-dock-20261124：拖动停靠 —— 和电脑上 OpenCode 的 ae-dock / dock-unify（module-1476 OpenCodeAeDockGuide）同一套规则、同样的样式类 ----------
+  // ---------- webui-dock-20261124：拖动停靠 —— 和电脑上 AllDe 的 ae-dock / dock-unify（module-1476 AllDeAeDockGuide）同一套规则、同样的样式类 ----------
   // 拖源：侧栏 / 面板 / 辅助侧边栏的图标（标签）、外沿格子的图标排和标题行、浮窗标签、编辑器标签（停靠成页面的窗口按窗口拖，其余只在标签栏里换位置）。
   // 判定顺序（ocDockResolveTarget）：0 中央方块（中 = 浮动窗口，上下左右 = 外沿）→ 1 窗口最外沿（收起区域的白线 / 新开一列或一行）→ 2 外沿格子
   // → 3 编辑器标签栏（插入为标签）→ 4 图标排（插入到这一排标签）→ 5 编辑区（放进这个区域 = 页面）→ 6 区域内容（作为单独一个图标放进这块区域）。
@@ -5261,7 +5261,7 @@
     terminal: { home: "panel", el: "panel-terminal", title: "终端", icon: "terminal", desk: "terminal", show: () => { showPanel("terminal"); ensureTerminal(); } },
     ports: { home: "panel", el: "panel-ports", title: "端口", icon: "plug", desk: "~remote.forwardedPortsContainer", show: () => showPanel("ports") },
     chat: { home: "aux", el: "chat-view", title: "聊天", icon: "chat-view-icon", desk: "workbench.panel.chat", show: () => showAux("chat") },
-    bridge: { home: "aux", el: "bridge-page", title: "Bridge", icon: "radio-tower", desk: "opencode.bridgePage", show: () => showAux("bridge") }
+    bridge: { home: "aux", el: "bridge-page", title: "Bridge", icon: "radio-tower", desk: "allde.bridgePage", show: () => showAux("bridge") }
   };
   const DOCK_IDS = Object.keys(DOCK_ITEMS);
   const DOCK_PARTS = {
@@ -6055,7 +6055,7 @@
       DOCK.dropped = true;
       dockClearLiveStrip(true);
       dockClearLiveSplit(true);
-      try { dockApply(real); } catch (err) { console.error("[OpenCode] web dock apply failed", err); }
+      try { dockApply(real); } catch (err) { console.error("[AllDe] web dock apply failed", err); }
     } else {
       DOCK.dropped = false;
       dockClearLiveStrip(false);
@@ -6116,7 +6116,7 @@
     DOCK_ITEMS[id].show();
   }
   function dockReset() { store.set("dock", null); try { localStorage.removeItem("ocwb.dock"); } catch {} }
-  // ---- 电脑上的停靠状态（opencode.automation.views.list / parts.state，经 /web/api/desk/dock）
+  // ---- 电脑上的停靠状态（allde.automation.views.list / parts.state，经 /web/api/desk/dock）
   const DESKDOCK = { data: null, at: 0, busy: false };
   async function loadDeskDock(force) {
     if (DESKDOCK.busy || (!force && Date.now() - DESKDOCK.at < 4000)) return DESKDOCK.data;
@@ -6128,7 +6128,7 @@
   function deskPageDocked(pg) {
     const d = DESKDOCK.data; if (!d || !Array.isArray(d.containers)) return false;
     const partOn = (loc) => { const k = loc === "sidebar" ? "sidebar" : loc === "panel" ? "panel" : loc === "auxiliarybar" ? "auxiliarybar" : null; const pt = d.parts && d.parts.parts && k ? d.parts.parts[k] : null; return !pt || pt.visible !== false; };
-    for (const c of d.containers) for (const v of c.views || []) if (/^opencode\.pageDock\.\d+$/.test(v.id) && (v.name === pg.title || (pg.alt && pg.alt.includes(v.name))) && v.visible && partOn(c.location)) return true;
+    for (const c of d.containers) for (const v of c.views || []) if (/^allde\.pageDock\.\d+$/.test(v.id) && (v.name === pg.title || (pg.alt && pg.alt.includes(v.name))) && v.visible && partOn(c.location)) return true;
     return false;
   }
   // 按电脑上的布局排列：侧栏 / 面板 / 右侧栏里各放哪些窗口、顺序，跟电脑上 views.list 的容器位置一致
@@ -6170,7 +6170,7 @@
     });
     const ul = $("page-toggles"); ul.textContent = "";
     for (const pg of PAGE_TOGGLES) {
-      // webui-live-fix r3：和电脑上同一个命令（opencode.pageToggle.<页面>）—— 点开 / 再点关；页面在电脑上打开，网页端同步出对应标签
+      // webui-live-fix r3：和电脑上同一个命令（allde.pageToggle.<页面>）—— 点开 / 再点关；页面在电脑上打开，网页端同步出对应标签
       // hark-web-desktop：电脑画面（desktop）在网页端本地打开，按钮与协作等同排同款，仅在有查看电脑权限时显示
       const li = actionItem(pg.icon, pg.name === "tasks" ? "隐藏任务面板" : pg.title, () => {
         if (pg.name === "tasks") { const hide = !$("task-shelf-host").classList.contains("hidden"); $("task-shelf-host").classList.toggle("hidden", hide); store.set("taskShelf", !hide); syncTaskToggle(); }
@@ -6185,16 +6185,16 @@
       { label: "命令面板...", key: K("Ctrl+Shift+P"), run: commandPalette }, "-",
       { label: "设置", key: K("Ctrl+,"), run: () => openIdeTab("settings") },
       { label: "键盘快捷方式", key: K("Ctrl+K Ctrl+S"), run: () => openIdeTab("keybindings") }, "-",
-      { label: "主题", run: () => openManagePanel("opencode.manageThemes", "opencode.themes", "主题", "symbol-color") },
-      { label: "工具", run: () => openManagePanel("opencode.manageTools", "opencode.tools", "工具", "tools") },
-      { label: "指令", run: () => openManagePanel("opencode.manageCommands", "opencode.commands", "指令", "symbol-keyword") },
-      { label: "Skill", run: () => openManagePanel("opencode.manageSkills", "opencode.skills", "Skill", "book") },
-      { label: "插件", run: () => openManagePanel("opencode.managePlugins", "opencode.plugins", "插件", "extensions") },
-      { label: "模型提供商", run: () => openManagePanel("opencode.manageProviders", "opencode.providers", "模型提供商", "server") }, "-",
+      { label: "主题", run: () => openManagePanel("allde.manageThemes", "allde.themes", "主题", "symbol-color") },
+      { label: "工具", run: () => openManagePanel("allde.manageTools", "allde.tools", "工具", "tools") },
+      { label: "指令", run: () => openManagePanel("allde.manageCommands", "allde.commands", "指令", "symbol-keyword") },
+      { label: "Skill", run: () => openManagePanel("allde.manageSkills", "allde.skills", "Skill", "book") },
+      { label: "插件", run: () => openManagePanel("allde.managePlugins", "allde.plugins", "插件", "extensions") },
+      { label: "模型提供商", run: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") }, "-",
       { label: "主侧边栏", key: K("Ctrl+B"), checked: !$("workbench").classList.contains("no-sidebar"), run: () => toggleSidebar() },
       { label: "面板", key: K("Ctrl+J"), checked: !$("center").classList.contains("no-panel"), run: () => togglePanel() },
       { label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }], e.currentTarget); };
-    $("ws-icon").onclick = () => toast("OpenCode 网页端");
+    $("ws-icon").onclick = () => toast("AllDe 网页端");
     const wl = $("watermark-list"); wl.textContent = "";
     for (const [label, keys] of [["显示所有命令", "Ctrl+Shift+P"], ["转到文件", "Ctrl+P"], ["在文件中查找", "Ctrl+Shift+F"], ["切换终端", "Ctrl+`"], ["切换聊天", "Ctrl+Alt+B"]]) {
       const entry = el("dl"); const dt = el("dt", "", label); const dd = el("dd");
@@ -6242,7 +6242,7 @@
     $("sb-problems").onclick = () => { togglePanel(true); showPanel("problems"); };
     $("sb-ai").onclick = () => toast("请在电脑上查看 AI 调度详情");
 
-    $("sb-tabai").onclick = () => runDeskCmd({ id: "opencode.inlineAi.toggleTab", title: "开关 AI Tab 补全" });
+    $("sb-tabai").onclick = () => runDeskCmd({ id: "allde.inlineAi.toggleTab", title: "开关 AI Tab 补全" });
     $("sb-bell").onclick = () => { togglePanel(true); showPanel("output"); };
     if (store.get("taskShelf", true) === false) $("task-shelf-host").classList.add("hidden");
     showAux(store.get("aux", "chat") === "bridge" ? "bridge" : "chat");
@@ -6272,7 +6272,7 @@
         for (const k of ["chat.view", "chat.send", "chat.manage", "chat.mode", "chat.approve", "files.read", "files.write", "terminal", "ide.run", "ide.commands", "ide.settings", "bridge", "voice", "webviews", "desktop.view", "desktop.control"]) document.documentElement.classList.toggle("oc-noperm-" + k.replace(".", "-"), !has(k));
         if (me.account) document.title = me.account + " — " + document.title;
       }
-      if (me.workspaceName) { $("explorer-root-name").textContent = me.workspaceName; document.title = me.workspaceName + " — OpenCode 网页端"; }
+      if (me.workspaceName) { $("explorer-root-name").textContent = me.workspaceName; document.title = me.workspaceName + " — AllDe 网页端"; }
       S.temporary = me.temporary === true; S.platform = me.platform || "";
       $("main").classList.toggle("oc-wr-nofolder", S.temporary); S.local = me.local === true;
       // 并行启动样式、主题、工作区、工作台状态与对话列表加载，避免串行瀑布阻塞首屏

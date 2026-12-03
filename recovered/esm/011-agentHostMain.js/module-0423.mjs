@@ -25,7 +25,7 @@ function doGetUserDataPath(cliArgs, productName) {
   if (process.env["VSCODE_DEV"]) {
     productName = "code-oss-dev";
   }
-  const runtimeUd = process.env["OPENCODE_RUNTIME_USER_DATA_DIR"]?.trim();
+  const runtimeUd = process.env["ALLDE_RUNTIME_USER_DATA_DIR"]?.trim();
   if (runtimeUd) {
     return runtimeUd;
   }

@@ -1,14 +1,14 @@
-// 自动化（Automations）：定时让 OpenCode 执行一段提示词，可选地为每次运行建一个「工作」工作项。
+// 自动化（Automations）：定时让 AllDe 执行一段提示词，可选地为每次运行建一个「工作」工作项。
 // 设计借鉴 Multica autopilot（cron + create_issue / run_only 模式、运行历史、连续失败自动暂停），代码自行实现。
 //
-// 关闭 OpenCode 时也能跑，但不常驻：
+// 关闭 AllDe 时也能跑，但不常驻：
 //   - 没有守护进程。只在存在 ≥1 个已启用的自动化时，为当前用户登记一个 Windows 计划任务（一次性触发器，
 //     触发时间 = 最近一次到期时间；每次运行/修改后重新登记；没有已启用的自动化时删除该任务）。
-//   - 计划任务启动 %LOCALAPPDATA%\OpenCode\automation-launcher 下的小启动器（vbs → 隐藏的 PowerShell），它读取
-//     pointer.json（安装路径，OpenCode 每次启动时刷新）：OpenCode 已在运行 → 退出，交给应用内调度器；
-//     安装目录不存在 → 记录「skipped: install_moved」并退出；否则以 OPENCODE_AUTOMATION_RUN=1 启动 OpenCode，
+//   - 计划任务启动 %LOCALAPPDATA%\AllDe\automation-launcher 下的小启动器（vbs → 隐藏的 PowerShell），它读取
+//     pointer.json（安装路径，AllDe 每次启动时刷新）：AllDe 已在运行 → 退出，交给应用内调度器；
+//     安装目录不存在 → 记录「skipped: install_moved」并退出；否则以 ALLDE_AUTOMATION_RUN=1 启动 AllDe，
 //     由扩展执行到期运行后自行退出。启动器自身几秒内退出，不占用安装目录。
-//   - 应用内调度器与启动器共用：调度锁（同一时刻只有一个 OpenCode 窗口调度）+ 每次运行的幂等键
+//   - 应用内调度器与启动器共用：调度锁（同一时刻只有一个 AllDe 窗口调度）+ 每次运行的幂等键
 //     （automationId@plannedAt，独占创建 claim 文件），保证一次计划运行不会执行两次。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -206,7 +206,7 @@ export class AutopilotStore {
     const missedPolicy = input.missedPolicy || 'run_latest'; if (!MISSED_POLICIES[missedPolicy]) fail('AUTOMATION_POLICY_INVALID', '错过运行策略无效。');
     const endAt = input.endAt ? new Date(Date.parse(input.endAt)) : null; if (input.endAt && !Number.isFinite(endAt?.getTime())) fail('AUTOMATION_END_INVALID', '结束时间无效。');
     const timeoutMinutes = Math.min(180, Math.max(1, Math.round(Number(input.timeoutMinutes) || 20)));
-    const model = input.model && typeof input.model === 'object' && input.model.id ? { vendor: text(input.model.vendor, 80) || 'opencode', id: text(input.model.id, 200), name: text(input.model.name, 200) } : null;
+    const model = input.model && typeof input.model === 'object' && input.model.id ? { vendor: text(input.model.vendor, 80) || 'allde', id: text(input.model.id, 200), name: text(input.model.name, 200) } : null;
     // hark-r5-wf-inputs-20261129: 只有 run_workflow 模式保存工作流输入；切换到别的模式时清掉，切回来时不会把提示词当输入。
     const workflowInputs = mode !== 'run_workflow' ? null : input.workflowInputs !== undefined && input.workflowInputs !== null ? parseWorkflowInputs(input.workflowInputs) : existing ? (existing.mode === 'run_workflow' ? automationWorkflowInputs(existing) : {}) : input.workflowInputs === null ? {} : parseWorkflowInputs(prompt);
     return { name, prompt, mode, workflowId, workflowInputs, folder, missedPolicy, endAt: endAt ? endAt.toISOString() : null, timeoutMinutes, model, schedule: validateSchedule(input.schedule || existing?.schedule), projectId: text(input.projectId, 200) || null, enabled: input.enabled === undefined ? (existing ? existing.enabled : true) : input.enabled === true };
@@ -359,9 +359,9 @@ export class AutopilotStore {
     catch (error) { if (error.code === 'EEXIST') return false; throw error; }
   }
   pruneClaims(maxAgeMs = 45 * DAY) { try { for (const f of fs.readdirSync(this.claimsDir)) { const p = path.join(this.claimsDir, f); if (this.now() - fs.statSync(p).mtimeMs > maxAgeMs) fs.rmSync(p, { force: true }); } } catch {} }
-  /** Runs left "running" by a closed/crashed OpenCode become failed: interrupted. */
+  /** Runs left "running" by a closed/crashed AllDe become failed: interrupted. */
   recoverInterrupted(isAliveRun = () => false) {
-    for (const r of this.runs({ limit: 500 })) if (r.status === 'running' && !isAliveRun(r)) this.appendRun({ id: r.id, automationId: r.automationId, key: r.key, plannedAt: r.plannedAt, status: 'failed', reason: 'interrupted', detail: 'OpenCode 在运行结束前关闭或崩溃；未知副作用不会自动重放。', endedAt: nowIso(this.now()) });
+    for (const r of this.runs({ limit: 500 })) if (r.status === 'running' && !isAliveRun(r)) this.appendRun({ id: r.id, automationId: r.automationId, key: r.key, plannedAt: r.plannedAt, status: 'failed', reason: 'interrupted', detail: 'AllDe 在运行结束前关闭或崩溃；未知副作用不会自动重放。', endedAt: nowIso(this.now()) });
   }
   saveTranscript(runId, value) { try { writeJsonAtomic(path.join(this.transcriptsDir, runId.replace(/[^a-zA-Z0-9_-]/g, '_') + '.json'), value); } catch {} }
   readTranscript(runId) { return readJson(path.join(this.transcriptsDir, String(runId).replace(/[^a-zA-Z0-9_-]/g, '_') + '.json'), null); }
@@ -385,11 +385,11 @@ export function pidAlive(pid) { if (!Number.isInteger(pid) || pid <= 0) return f
 // ======================= Windows launcher + Task Scheduler =======================
 export function defaultLauncherDirectory(env = process.env) {
   const base = process.platform === 'win32' ? (env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : (env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-  return path.join(base, 'OpenCode', 'automation-launcher');
+  return path.join(base, 'AllDe', 'automation-launcher');
 }
 export function defaultTaskName(env = process.env) {
   const user = String(env.USERNAME || os.userInfo().username || 'user').replace(/[\\/:*?"<>|]/g, '_');
-  return `OpenCode Automations (${user})`;
+  return `AllDe Automations (${user})`;
 }
 const xmlEscape = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Local wall time "YYYY-MM-DDTHH:mm:ss" for the machine (Task Scheduler's StartBoundary without offset = local time). */
@@ -397,7 +397,7 @@ export function localBoundary(ms) { const d = new Date(ms); const p = n => Strin
 export function taskXml({ taskName, launcherVbs, startMs, userId }) {
   return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Author>OpenCode</Author><Description>OpenCode 自动化：到期时启动一次性启动器（数秒内退出），由它启动 OpenCode 执行到期的自动化后自动退出。没有已启用的自动化时此任务会被删除。</Description><URI>\\${xmlEscape(taskName)}</URI></RegistrationInfo>
+  <RegistrationInfo><Author>AllDe</Author><Description>AllDe 自动化：到期时启动一次性启动器（数秒内退出），由它启动 AllDe 执行到期的自动化后自动退出。没有已启用的自动化时此任务会被删除。</Description><URI>\\${xmlEscape(taskName)}</URI></RegistrationInfo>
   <Triggers><TimeTrigger><StartBoundary>${localBoundary(startMs)}</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
   <Principals><Principal id="Author">${userId ? `<UserId>${xmlEscape(userId)}</UserId>` : ''}<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>
@@ -424,7 +424,7 @@ export function taskXml({ taskName, launcherVbs, startMs, userId }) {
 export const LAUNCHER_VERSION = 1;
 export function launcherVbsSource() {
   return [
-    "' OpenCode automation launcher (generated). Starts launcher.ps1 hidden and returns at once.",
+    "' AllDe automation launcher (generated). Starts launcher.ps1 hidden and returns at once.",
     'Option Explicit',
     'Dim fso, sh, here',
     'Set fso = CreateObject("Scripting.FileSystemObject")',
@@ -436,8 +436,8 @@ export function launcherVbsSource() {
 }
 /** PowerShell 5.1 launcher. ASCII only (written with BOM anyway). Exits within seconds in every branch. */
 export function launcherPs1Source() {
-  return String.raw`# OpenCode automation launcher v${LAUNCHER_VERSION} (generated by OpenCode; safe to delete together with the scheduled task).
-# Never stays resident: defers to a running OpenCode, records install_moved, or starts OpenCode once and exits.
+  return String.raw`# AllDe automation launcher v${LAUNCHER_VERSION} (generated by AllDe; safe to delete together with the scheduled task).
+# Never stays resident: defers to a running AllDe, records install_moved, or starts AllDe once and exits.
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $log = Join-Path $here 'launcher.log'
@@ -458,19 +458,19 @@ try {
       try { $at = (Utc $future[0].plannedAt).ToLocalTime(); Set-ScheduledTask -TaskName $ptr.taskName -Trigger (New-ScheduledTaskTrigger -Once -At $at) | Out-Null; Log ("re-armed for " + $at.ToString('o')) } catch { Log ("re-arm failed: " + $_.Exception.Message) }
     }
   }
-  # 1) OpenCode already running (in-app scheduler holds a fresh lock, or the exe is running): defer.
+  # 1) AllDe already running (in-app scheduler holds a fresh lock, or the exe is running): defer.
   $lock = ReadJson (Join-Path $auto 'scheduler.lock.json')
   if ($lock) {
     $age = ($now - (Utc $lock.heartbeatAt)).TotalSeconds
     if ($age -lt 180 -and (Get-Process -Id ([int]$lock.pid) -ErrorAction SilentlyContinue)) { Log ("deferred: in-app scheduler pid=" + $lock.pid); exit 0 }
   }
   $running = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($ptr.exe)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $ptr.exe) })
-  if ($running.Count -gt 0) { Log 'deferred: OpenCode is running (scheduler will pick up due runs)'; exit 0 }
+  if ($running.Count -gt 0) { Log 'deferred: AllDe is running (scheduler will pick up due runs)'; exit 0 }
   if ($due.Count -eq 0) { Log 'nothing due'; Rearm; exit 0 }
   # 2) Install folder moved/deleted: record skipped runs, re-arm, exit.
   if (-not (Test-Path -LiteralPath $ptr.exe)) {
     foreach ($d in $due) {
-      $rec = [ordered]@{ id = ('run_launcher_' + [Guid]::NewGuid().ToString('N').Substring(0, 12)); automationId = $d.automationId; key = $d.key; plannedAt = $d.plannedAt; status = 'skipped'; reason = 'install_moved'; detail = ('OpenCode not found at ' + $ptr.exe + '; start OpenCode from its new folder once to refresh the pointer.'); source = 'launcher'; endedAt = $now.ToString('o'); recordedAt = $now.ToString('o') }
+      $rec = [ordered]@{ id = ('run_launcher_' + [Guid]::NewGuid().ToString('N').Substring(0, 12)); automationId = $d.automationId; key = $d.key; plannedAt = $d.plannedAt; status = 'skipped'; reason = 'install_moved'; detail = ('AllDe not found at ' + $ptr.exe + '; start AllDe from its new folder once to refresh the pointer.'); source = 'launcher'; endedAt = $now.ToString('o'); recordedAt = $now.ToString('o') }
       $lk = Join-Path $auto '.automations.lock-runs'; $got = $false
       for ($i = 0; $i -lt 100 -and -not $got; $i++) { try { New-Item -ItemType Directory -Path $lk -ErrorAction Stop | Out-Null; $got = $true } catch { Start-Sleep -Milliseconds 30 } }
       try { Add-Content -LiteralPath (Join-Path $auto 'runs.jsonl') -Value ($rec | ConvertTo-Json -Compress) -Encoding UTF8 } finally { if ($got) { Remove-Item -LiteralPath $lk -Recurse -Force -ErrorAction SilentlyContinue } }
@@ -478,12 +478,12 @@ try {
     Log ("skipped " + $due.Count + " run(s): install moved (" + $ptr.exe + ")")
     Rearm; exit 0
   }
-  # 3) Start OpenCode once for the due runs; the extension executes them and quits.
+  # 3) Start AllDe once for the due runs; the extension executes them and quits.
   $folder = $null; foreach ($d in $due) { if ($d.folder -and (Test-Path -LiteralPath $d.folder)) { $folder = $d.folder; break } }
-  $env:OPENCODE_AUTOMATION_RUN = '1'
+  $env:ALLDE_AUTOMATION_RUN = '1'
   $argList = @('--new-window'); if ($folder) { $argList += ('"' + $folder + '"') }
   Start-Process -FilePath $ptr.exe -ArgumentList $argList -WorkingDirectory (Split-Path -Parent $ptr.exe) | Out-Null
-  Log ("launched OpenCode for " + $due.Count + " due run(s)" + $(if ($folder) { " folder=" + $folder } else { "" }))
+  Log ("launched AllDe for " + $due.Count + " due run(s)" + $(if ($folder) { " folder=" + $folder } else { "" }))
   exit 0
 } catch { Log ("error: " + $_.Exception.Message); exit 1 }
 `;
@@ -503,7 +503,7 @@ export class WindowsTaskScheduler {
   }
   get launcherDir() { return this.store.launcherDirectory; }
   pointerFile() { return path.join(this.launcherDir, 'pointer.json'); }
-  /** Refreshed on every OpenCode start: where the install is now, where the data is. */
+  /** Refreshed on every AllDe start: where the install is now, where the data is. */
   writePointer({ exe, installDir }) {
     const value = { version: 1, exe, installDir, dataDir: this.store.root, taskName: this.taskName, updatedAt: nowIso(this.store.now()), pid: process.pid };
     writeJsonAtomic(this.pointerFile(), value);
@@ -525,7 +525,7 @@ export class WindowsTaskScheduler {
     const { vbs } = this.writeLauncher();
     const userId = this.env.USERDOMAIN && this.env.USERNAME ? `${this.env.USERDOMAIN}\\${this.env.USERNAME}` : null;
     const xml = taskXml({ taskName: this.taskName, launcherVbs: vbs, startMs, userId });
-    const file = path.join(os.tmpdir(), `opencode-autopilot-${process.pid}-${crypto.randomBytes(3).toString('hex')}.xml`);
+    const file = path.join(os.tmpdir(), `allde-autopilot-${process.pid}-${crypto.randomBytes(3).toString('hex')}.xml`);
     fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, 'utf16le')]));
     try {
       const r = await this.exec('schtasks.exe', ['/Create', '/TN', this.taskName, '/XML', file, '/F']);
@@ -559,7 +559,7 @@ export class WindowsTaskScheduler {
     if (!next) { if (!reg && !force) return { action: 'none' }; return { action: 'removed', ...(await this.unregister()) }; }
     let startMs = next.at;
     if (startMs <= nowMs + MINUTE) {
-      // Already due: the running OpenCode handles it now. Keep a pending future trigger, else arm a near one as a safety net.
+      // Already due: the running AllDe handles it now. Keep a pending future trigger, else arm a near one as a safety net.
       if (!force && reg?.taskName === this.taskName && Date.parse(reg.at) > nowMs) return { action: 'unchanged', at: reg.at };
       startMs = nowMs + 2 * MINUTE;
     }
@@ -571,6 +571,6 @@ export class WindowsTaskScheduler {
 // ---------------- Bridge MCP tools (optional, compact) ----------------
 export const AUTOPILOT_TOOL_DEFINITIONS = [
   { name: 'automation_list', title: '列出自动化', description: '列出「自动化」定时任务：名称、计划、模式、下次运行时间、最近状态（只读）。', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '列出自动化', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-  { name: 'automation_run_now', title: '立即运行自动化', description: '在当前 OpenCode 窗口排队立即运行一个已配置的自动化（用户已配置的提示词与目标文件夹），结果写入运行历史。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'automation_list 返回的 ID。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '立即运行自动化', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } }
+  { name: 'automation_run_now', title: '立即运行自动化', description: '在当前 AllDe 窗口排队立即运行一个已配置的自动化（用户已配置的提示词与目标文件夹），结果写入运行历史。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'automation_list 返回的 ID。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '立即运行自动化', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } }
 ];
 export const AUTOPILOT_TOOL_NAMES = new Set(AUTOPILOT_TOOL_DEFINITIONS.map(t => t.name));

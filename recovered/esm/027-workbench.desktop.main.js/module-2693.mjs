@@ -1,10 +1,10 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpFormModel.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpFormModel.ts
 
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpFormModel.ts
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpFormModel.ts
 var fail = (field, problem) => ({ ok: false, field, problem });
 
 function mcpFormServerKey(name, kind, url, command4, args2) {

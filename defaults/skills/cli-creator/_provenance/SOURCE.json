@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "根据项目选Rust、Node或Python；原文PATH安装、外部API验证和测试都需要相应授权。原文Codex安装路径不是本机Skill目录。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

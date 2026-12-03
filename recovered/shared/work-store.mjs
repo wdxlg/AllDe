@@ -1,5 +1,5 @@
 // 工作（Work board）：项目 + 工作项 + 评论/活动记录。
-// 设计借鉴 Multica 的 issue 语义（只借概念，代码为 OpenCode 自行实现）：
+// 设计借鉴 Multica 的 issue 语义（只借概念，代码为 AllDe 自行实现）：
 //   - 代理开工前置 in_progress，交付进 in_review 并附摘要（可附 Git diff 统计）；
 //   - done 只由用户在界面上设置；纯问答不改状态；blocked 必须写原因；
 //   - 每个工作项带 revision，所有修改按 expected_revision 做乐观并发校验。
@@ -22,19 +22,19 @@ export class WorkError extends Error {
 }
 const fail = (code, message, details) => { throw new WorkError(code, message, details); };
 
-/** Same root rule as AutomationService: OPENCODE_AUTOMATION_HOME, else %LOCALAPPDATA%/OpenCode/shared-automation. */
+/** Same root rule as AutomationService: ALLDE_AUTOMATION_HOME, else %LOCALAPPDATA%/AllDe/shared-automation. */
 function ocSharedResolveHubAutomation(env) {
-  const explicit = env.OPENCODE_AUTOMATION_HOME?.trim();
+  const explicit = env.ALLDE_AUTOMATION_HOME?.trim();
   if (explicit) return path.resolve(explicit);
-  const hubEnv = env.OPENCODE_DATA_ROOT?.trim();
+  const hubEnv = env.ALLDE_DATA_ROOT?.trim();
   if (hubEnv) return path.join(path.resolve(hubEnv), 'shared-automation');
   if (env === process.env) {
     try {
       const ptrFile = process.platform === 'win32'
-        ? path.join(env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenCode', 'data-location.json')
+        ? path.join(env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'AllDe', 'data-location.json')
         : process.platform === 'darwin'
-          ? path.join(os.homedir(), 'Library', 'Application Support', 'OpenCode', 'data-location.json')
-          : path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'OpenCode', 'data-location.json');
+          ? path.join(os.homedir(), 'Library', 'Application Support', 'AllDe', 'data-location.json')
+          : path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'AllDe', 'data-location.json');
       if (fs.existsSync(ptrFile)) {
         const ptr = JSON.parse(fs.readFileSync(ptrFile, 'utf8'));
         if (ptr && typeof ptr.dataRoot === 'string' && ptr.dataRoot.trim()) {
@@ -44,9 +44,9 @@ function ocSharedResolveHubAutomation(env) {
     } catch {}
   }
   const userRoot = process.platform === 'win32' ? (env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : (env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-  const legacy = path.join(userRoot, 'OpenCode', 'shared-automation');
+  const legacy = path.join(userRoot, 'AllDe', 'shared-automation');
   if (env !== process.env || fs.existsSync(legacy)) return legacy;
-  return path.join(userRoot, 'OpenCode', 'Data', 'shared-automation');
+  return path.join(userRoot, 'AllDe', 'Data', 'shared-automation');
 }
 
 export function sharedAutomationRoot(env = process.env) {
@@ -424,10 +424,10 @@ export function handleWorkTool(store, name, args = {}, ctx = {}) {
   fail('TOOL_UNKNOWN', `未知工作工具：${name}`);
 }
 
-/** MCP caller identity → assignee. native-chat owners are OpenCode chat sessions; everything else is a Bridge agent. */
+/** MCP caller identity → assignee. native-chat owners are AllDe chat sessions; everything else is a Bridge agent. */
 export function actorForOwner(owner, displayName) {
   const id = String(owner || '');
   if (id.startsWith('native-chat:autopilot:')) return { kind: 'automation', id, name: displayName || '自动化运行' };
-  if (id.startsWith('native-chat:')) return { kind: 'session', id, name: displayName || 'OpenCode 对话 ' + id.slice(-6) };
+  if (id.startsWith('native-chat:')) return { kind: 'session', id, name: displayName || 'AllDe 对话 ' + id.slice(-6) };
   return { kind: 'agent', id, name: displayName || 'Bridge 代理 ' + crypto.createHash('sha256').update(id).digest('hex').slice(0, 6) };
 }

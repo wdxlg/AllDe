@@ -9,7 +9,7 @@ import { isLinuxSnap } from "./module-0014.mjs";
 
 // src/vs/platform/dialogs/electron-browser/dialog.ts
 function createNativeAboutDialogDetails(productService, osProps) {
-  let version2 = productService.opencodeVersion ?? productService.version;
+  let version2 = productService.alldeVersion ?? productService.version;
   if (productService.target) {
     version2 = `${version2} (${productService.target} setup)`;
   } else if (productService.darwinUniversalAssetId) {

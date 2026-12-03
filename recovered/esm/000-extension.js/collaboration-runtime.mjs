@@ -250,7 +250,7 @@ export class CollaborationRuntime {
       const state = this.service.read(), hasMessages = this.peekInbox(state, input, owner), changed = this.changedWatched(state, watch);
       if (hasMessages || changed.length || Date.now() >= deadline || signal?.aborted) {
         const page = hasMessages ? await this.listMessages({ workspace_id: input.workspace_id, task_id: input.task_id, after_sequence: input.after_sequence || 0, limit: input.limit || 30 }, owner) : { messages: [], next_sequence: input.after_sequence || 0, has_more: false, delivered_is_not_processed: true };
-        return { ...page, changed_tasks: changed, timed_out: !hasMessages && !changed.length, aborted: signal?.aborted === true, waited_ms: Date.now() - started, wakeups, delivery: 'event-driven long-poll; stateful MCP sessions additionally receive notifications/message (logger opencode.bridge.inbox) on new messages' };
+        return { ...page, changed_tasks: changed, timed_out: !hasMessages && !changed.length, aborted: signal?.aborted === true, waited_ms: Date.now() - started, wakeups, delivery: 'event-driven long-poll; stateful MCP sessions additionally receive notifications/message (logger allde.bridge.inbox) on new messages' };
       }
       wakeups++;
       await waitForChange({ subscribe: listener => this.service.onDidChange(listener), files: [this.service.file], timeoutMs: Math.max(0, deadline - Date.now()), fallbackMs: 5000, signal });
@@ -382,7 +382,7 @@ export class CollaborationRuntime {
   }
   async saveCheckpoint(id, owner, lease, value, expectedRevision) {
     const task = this.task(this.service.read(), id); this.assertLease(task, owner, lease); if (expectedRevision !== undefined && task.revision !== expectedRevision) fail('TASK_VERSION_CONFLICT', '检查点版本已变化。'); const attempt = this.attempt(task);
-    const reference = await this.storePrivate(task, attempt, 'checkpoint_' + crypto.randomUUID() + '.json', { format: 'opencode.execution-checkpoint.v1', taskId: id, attemptId: attempt.id, payload: value });
+    const reference = await this.storePrivate(task, attempt, 'checkpoint_' + crypto.randomUUID() + '.json', { format: 'allde.execution-checkpoint.v1', taskId: id, attemptId: attempt.id, payload: value });
     let taskRevision;
     await this.editAttempt(id, owner, lease, (current, activeTask) => { if (expectedRevision !== undefined && activeTask.revision !== expectedRevision) fail('TASK_VERSION_CONFLICT', '检查点写入期间任务已变化，保留原检查点。'); current.checkpoint = reference; current.checkpointSequence++; current.privateBytes += reference.bytes; current.phase = value.pendingCalls?.length ? 'tools' : 'model-ready'; if (expectedRevision !== undefined) { activeTask.revision++; activeTask.updatedAt = now(); } taskRevision = activeTask.revision; });
     return { attempt_id: attempt.id, sequence: attempt.checkpointSequence + 1, task_revision: taskRevision, checkpoint_saved: true };
@@ -449,7 +449,7 @@ export class CollaborationRuntime {
   async finishTool(record, result) {
     if (!record) return result;
     const state = this.service.read(), task = this.task(state, record.taskId), attempt = this.attempt(task, record.attemptId);
-    const reference = await this.storePrivate(task, attempt, record.receiptId + '.json', { format: 'opencode.execution-receipt.v1', taskId: task.id, attemptId: attempt.id, receiptId: record.receiptId, result });
+    const reference = await this.storePrivate(task, attempt, record.receiptId + '.json', { format: 'allde.execution-receipt.v1', taskId: task.id, attemptId: attempt.id, receiptId: record.receiptId, result });
     let receipt;
     await this.editAttempt(task.id, record.owner, record.lease, current => {
       const operation = current.operations.find(item => item.id === record.receiptId); if (!operation) fail('TASK_RECEIPT_UNKNOWN', '执行回执不存在。');
@@ -464,7 +464,7 @@ export class CollaborationRuntime {
       }
       current.privateBytes += reference.bytes; current.phase = operation.state === 'unknown' ? 'outcome-unknown' : 'tool-returned'; receipt = structuredClone(operation);
     });
-    return { ...result, content: [...(result.content || []), { type: 'text', text: 'OpenCode 执行回执：' + JSON.stringify({ attempt_id: record.attemptId, receipt_id: receipt.id, state: receipt.state, purpose: receipt.purpose, command_state: receipt.commandState, exit_code: receipt.exitCode }) }], _meta: { ...(result._meta || {}), opencodeExecution: { attempt_id: record.attemptId, receipt_id: receipt.id, state: receipt.state } } };
+    return { ...result, content: [...(result.content || []), { type: 'text', text: 'AllDe 执行回执：' + JSON.stringify({ attempt_id: record.attemptId, receipt_id: receipt.id, state: receipt.state, purpose: receipt.purpose, command_state: receipt.commandState, exit_code: receipt.exitCode }) }], _meta: { ...(result._meta || {}), alldeExecution: { attempt_id: record.attemptId, receipt_id: receipt.id, state: receipt.state } } };
   }
   async toolOutcomeUnknown(record, message) {
     if (!record) return;
@@ -477,7 +477,7 @@ export class CollaborationRuntime {
     if (operation.resultRef) {
       const record = await this.readPrivate(attempt.id, operation.resultRef);
       if (record.receiptId !== operation.id || record.attemptId !== attempt.id) fail('TASK_CHECKPOINT_CHANGED', '回执归属不一致。');
-      return { ...record.result, content: [...(record.result.content || []), { type: 'text', text: '恢复自已持久化回执，未重发工具：' + operation.id }], _meta: { ...(record.result._meta || {}), opencodeExecution: { attempt_id: attempt.id, receipt_id: operation.id, state: operation.state, recovered: true } } };
+      return { ...record.result, content: [...(record.result.content || []), { type: 'text', text: '恢复自已持久化回执，未重发工具：' + operation.id }], _meta: { ...(record.result._meta || {}), alldeExecution: { attempt_id: attempt.id, receipt_id: operation.id, state: operation.state, recovered: true } } };
     }
     if (operation.mutating) fail('TASK_OUTCOME_UNKNOWN', '该副作用调用没有可恢复回执，不能自动重发。');
     return null; // Re-reading is permitted; a new receipt will record its actual outcome.

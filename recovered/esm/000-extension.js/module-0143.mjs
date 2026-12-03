@@ -20,9 +20,9 @@ import fsTakeover from 'node:fs';
 import { SPEC_MODE_TOOL, SPEC_STAGES, SPEC_STAGE_LABELS, SpecModeStore, isSpecGatedTool } from './spec-mode.mjs';
 import { toolTimeoutMs, runWithToolTimeout, spillLargeResult, RepeatCallGuard, SESSION_SEARCH_TOOL, searchSessions } from './tool-guards.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-tool-dispatcher.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-tool-dispatcher.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CONFIGURE_MCP_TOOL, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_ACTIVITY, MAX_BRIDGE_TOOL_CONCURRENCY, MAX_TODOS, REPORT_PROGRESS_TOOL, SET_TODOS_TOOL, UPDATE_PLAN_TOOL } from "./module-0140.mjs";
 // codebase-index-step01: 代码库检索工具加入 Bridge 工具表（module-0140 不动，运行时追加）。
 if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === CODEBASE_SEARCH_TOOL.name)) BRIDGE_TOOL_DEFINITIONS.push(CODEBASE_SEARCH_TOOL);
@@ -55,10 +55,10 @@ const ocEditLockRequire = ocCreateEditLockRequire(
     ? __filename
     : pathAiReview.join(process.cwd(), "package.json")
 );
-// Bridge 侧栏「发起方」：每次工具调用记录是谁发起的（本机 OpenCode 智能体 / 外部 MCP 客户端）。
+// Bridge 侧栏「发起方」：每次工具调用记录是谁发起的（本机 AllDe 智能体 / 外部 MCP 客户端）。
 const OC_ACTOR_STORE = new OcActorStorage();
 const OC_CLIENT_NAMES = [[/^openai|chatgpt/i, "ChatGPT"], [/claude/i, "Claude"], [/cursor/i, "Cursor"], [/^hark/i, "Hark"], [/codex/i, "Codex"], [/gemini/i, "Gemini"], [/copilot|vscode/i, "VS Code Copilot"], [/windsurf|codeium/i, "Windsurf"], [/cline/i, "Cline"], [/inspector/i, "MCP Inspector"]];
-// native-subagent: Bridge calls from an OpenCode native subagent carry extra.ocSession = { sessionId, parentID }.
+// native-subagent: Bridge calls from an AllDe native subagent carry extra.ocSession = { sessionId, parentID }.
 // Calls whose extra is rebuilt further down (handleExecutionToolCall, batch sub-calls) inherit it from OC_ACTOR_STORE.
 function ocNativeSessionOf(extra) {
   const ok = (v) => typeof v === "string" && v.trim() ? v.trim().slice(0, 120) : "";
@@ -71,7 +71,7 @@ function ocActorFromExtra(extra) {
   const owner = String(extra?.commandOwnerId ?? NATIVE_MANAGED_COMMAND_OWNER_ID);
   if (owner === NATIVE_MANAGED_COMMAND_OWNER_ID || owner.startsWith(NATIVE_MANAGED_COMMAND_OWNER_ID + ":")) {
     const session = ocNativeSessionOf(extra);
-    return { kind: "local", id: "local", label: "OpenCode 智能体", ...(session ? { sessionId: session.sessionId, parentID: session.parentID } : {}) };
+    return { kind: "local", id: "local", label: "AllDe 智能体", ...(session ? { sessionId: session.sessionId, parentID: session.parentID } : {}) };
   }
   const client = typeof extra?.clientName === "string" ? extra.clientName.trim().slice(0, 60) : "";
   const known = client ? OC_CLIENT_NAMES.find(([re]) => re.test(client)) : void 0;
@@ -83,11 +83,11 @@ function ocActorFromExtra(extra) {
 }
 
 
-// extensions/opencode/src/bridge-tool-dispatcher.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-tool-dispatcher.ts
+init_define_ALLDE_BUILD_INFO();
 
 
-// extensions/opencode/src/bridge-tool-dispatcher.ts
+// extensions/allde/src/bridge-tool-dispatcher.ts
 var CONCURRENCY_EXEMPT_TOOLS = /* @__PURE__ */ new Set([
   "bridge_batch",
   "bridge_ask_user",
@@ -180,11 +180,11 @@ function attachNormalized(result, notes) {
 var BridgeToolDispatcher = class {
   constructor(deps, concurrency = DEFAULT_BRIDGE_TOOL_CONCURRENCY) {
     this.deps = deps;
-    // ai-review-step01: 「源代码管理 › AI 改动」。基线存在 ~/.opencode/ai-review/<工作区哈希>，不写进项目目录。
+    // ai-review-step01: 「源代码管理 › AI 改动」。基线存在 ~/.allde/ai-review/<工作区哈希>，不写进项目目录。
     try {
       let root = "";
       try { const r = deps?.workspaceRoots?.() || []; root = (Array.isArray(r) ? r[0] : r) || ""; } catch {}
-      const storeDir = pathAiReview.join(osAiReview.homedir(), ".opencode", "ai-review", cryptoAiReview.createHash("sha256").update(String(root).toLowerCase()).digest("hex").slice(0, 16));
+      const storeDir = pathAiReview.join(osAiReview.homedir(), ".allde", "ai-review", cryptoAiReview.createHash("sha256").update(String(root).toLowerCase()).digest("hex").slice(0, 16));
       this.aiReview_ = new AiEditReview({ subscriptions: [] }, { roots: () => deps?.workspaceRoots?.() || [], log: (m) => deps?.log?.(m), storeDir });
       if (!deps.aiReview) deps.aiReview = () => this.aiReview_;
     } catch (error) {
@@ -192,9 +192,9 @@ var BridgeToolDispatcher = class {
     }
     // inline-ai-step01: 编辑器内 Tab 补全与 Ctrl+I 行内修改（只启动一次）。
     try { activateInlineAi({ log: (m) => deps?.log?.(m) }); } catch (error) { try { deps?.log?.(`[inline-ai] 初始化失败：${error?.message ?? error}`); } catch {} }
-    // crash-report-step05: 本地崩溃记录（~/.opencode/crash）+ 命令 opencode.diagnostics.export。
+    // crash-report-step05: 本地崩溃记录（~/.allde/crash）+ 命令 allde.diagnostics.export。
     try { activateCrashReporting({ log: (m) => deps?.log?.(m) }); } catch (error) { try { deps?.log?.(`[crash-report] 初始化失败：${error?.message ?? error}`); } catch {} }
-    // auto-update-step06: 检查更新（opencode.update.source，默认关闭）+ 命令 opencode.update.check。
+    // auto-update-step06: 检查更新（allde.update.source，默认关闭）+ 命令 allde.update.check。
     try { activateAutoUpdate({ log: (m) => deps?.log?.(m) }); } catch (error) { try { deps?.log?.(`[auto-update] 初始化失败：${error?.message ?? error}`); } catch {} }
     // ai-code-review-step01 / usage-ledger-step01
     try { activateAiCodeReview({ log: (m) => deps?.log?.(m) }); registerUsageCommand(); } catch (error) { try { deps?.log?.(`[ai-code-review] 初始化失败：${error?.message ?? error}`); } catch {} }
@@ -221,8 +221,8 @@ var BridgeToolDispatcher = class {
   taskStore = new BridgeTaskStore(MAX_TODOS);
   /** Same-workspace multi-dialogue edits, so build/package results can describe other dialogues' changes. */
   workspaceActivity = new WorkspaceActivityLedger({ rootsReader: () => this.deps?.workspaceRoots?.() || [] });
-  // 建议7：影子 git 检查点（默认关闭，opencode.bridge.checkpoints）。
-  // 建议12：Spec 模式（默认关闭，opencode.bridge.specMode）。
+  // 建议7：影子 git 检查点（默认关闭，allde.bridge.checkpoints）。
+  // 建议12：Spec 模式（默认关闭，allde.bridge.specMode）。
   specMode = new SpecModeStore({ enabled: () => this.deps?.specModeEnabled?.() === true, log: (message) => this.deps?.log?.(message) });
   shadowCheckpoints = new ShadowCheckpointStore({ enabled: () => this.deps?.checkpointsEnabled?.() === true, log: (message) => this.deps?.log?.(message) });
   /** task owner -> command owner seen with it, so a vanished MCP session can still interrupt its job. */
@@ -372,8 +372,8 @@ var BridgeToolDispatcher = class {
       else required.push(key);
     });
     const message = questions.length === 1
-      ? String(questions[0].text) + "\n（也可在 OpenCode 任务板作答。）"
-      : `请回答以下 ${questions.length} 个问题（也可在 OpenCode 任务板作答）。`;
+      ? String(questions[0].text) + "\n（也可在 AllDe 任务板作答。）"
+      : `请回答以下 ${questions.length} 个问题（也可在 AllDe 任务板作答）。`;
     let stopped = false;
     Promise.resolve()
       .then(() => extra.elicit({ message, requestedSchema: { type: "object", properties, ...required.length ? { required } : {} } }, signal))
@@ -486,7 +486,7 @@ var BridgeToolDispatcher = class {
     entry.lastCompletedAt = entry.segmentTopCalls === 0 ? 0 : Date.now();
   }
   isDutyCaller(commandOwnerId, extra) {
-    if (/opencode-duty/i.test(String(extra?.clientName || ""))) return true;
+    if (/allde-duty/i.test(String(extra?.clientName || ""))) return true;
     try {
       if (this.deps.canvasConsole?.isDutyActor?.(commandOwnerId, extra?.sessionId, extra?.clientName)) return true;
     } catch {}
@@ -499,7 +499,7 @@ var BridgeToolDispatcher = class {
       const eff = auto?.effective?.(void 0, commandOwnerId) ?? auto?.getEffectiveRules?.() ?? auto?.effectiveRules?.();
       if (!eff) return false;
       const s = typeof eff === "string" ? eff : (typeof eff.text === "string" ? eff.text : JSON.stringify(eff));
-      return s.includes("AUTO_STEP_RESET") || s.includes("opencode_step_reset_checkpoint");
+      return s.includes("AUTO_STEP_RESET") || s.includes("allde_step_reset_checkpoint");
     } catch {
       return false;
     }
@@ -514,7 +514,7 @@ var BridgeToolDispatcher = class {
     let warning = null;
     if (step >= 90) {
       warning = resetRuleActive
-        ? `[⚠️ AUTO_STEP_RESET 90-99步防截断告警 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段（自本轮对话开始或上次 ask 答复重置起算）宿主工具步数已达第 ${step} 步（90-99 步安全窗口）！若本轮仍有未完工作，必须立即调用宿主原生 ask_user（严禁调 bridge_ask_user）：id="opencode_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤，allowCustomResponse=false，options 至少 2 项=[{id:"continue",label:"继续",description:"立即重置 100 步计数器并无缝继续剩余任务"},{id:"pause",label:"暂停",description:"暂停自动续接并先汇报当前阶段进展"}]；严禁拖到第 100 步硬截断！每次 ask 答复恢复后首次调用请传 reset_step_counter=true 与 host_step=1 重置步数。`
+        ? `[⚠️ AUTO_STEP_RESET 90-99步防截断告警 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段（自本轮对话开始或上次 ask 答复重置起算）宿主工具步数已达第 ${step} 步（90-99 步安全窗口）！若本轮仍有未完工作，必须立即调用宿主原生 ask_user（严禁调 bridge_ask_user）：id="allde_step_reset_checkpoint"，question 以 "[AUTO_STEP_RESET]" 开头简述进度与剩余步骤，allowCustomResponse=false，options 至少 2 项=[{id:"continue",label:"继续",description:"立即重置 100 步计数器并无缝继续剩余任务"},{id:"pause",label:"暂停",description:"暂停自动续接并先汇报当前阶段进展"}]；严禁拖到第 100 步硬截断！每次 ask 答复恢复后首次调用请传 reset_step_counter=true 与 host_step=1 重置步数。`
         : `[⚠️ 单轮百步上限预警 · 估算宿主步 #${step}/100 (MCP顶层调用 #${entry.segmentTopCalls})] 当前段宿主工具调用已达第 ${step} 步，接近百步硬上限！若仍有后续长流程或处于值守中，请先确保本地状态已落盘（值守切勿调 duty_leave），直接回到你原本所在的宿主对话窗口输出简短状态收尾本轮，严禁拖到第 100 步硬截断。`;
     } else if (step >= 80) {
       warning = resetRuleActive
@@ -696,7 +696,7 @@ var BridgeToolDispatcher = class {
     const d = error?.details || {};
     const deny = (reason, more = {}) => { automation?.policy?.record?.({ owner: extra.commandOwnerId, tool: toolName, effect: 'deny', rule: d.rule, reason: d.reason + ' / ' + reason }); throw Object.assign(new Error(`POLICY_DENIED: 工具 ${toolName} 需要用户批准（规则 ${d.rule}：${d.reason}），${reason}`), { code: 'POLICY_DENIED', details: { code: 'POLICY_DENIED', rule: d.rule, reason: d.reason, tool: toolName, approval: reason, ...more } }); };
     if (!d.fingerprint || !automation?.approveToolGate) deny('没有可用的审批通道，按拒绝处理。');
-    // meow-borrow-20261125 item4: a learned project rule (.opencode/approvals.json) approves the same operation again without asking /*meow:askrule*/
+    // meow-borrow-20261125 item4: a learned project rule (.allde/approvals.json) approves the same operation again without asking /*meow:askrule*/
     let ocRuleRoot, ocLearnable = false;
     try {
       ocRuleRoot = ocApprovalEnabled() ? this.shadowCheckpointRoot() : null;
@@ -740,7 +740,7 @@ var BridgeToolDispatcher = class {
     if (lockIntercept) return lockIntercept;
     const stale = this.staleByOtherDialogue(rawToolName, args, activeOwnerId, extra);
     if (stale) return stale;
-    try { // hark-ws-v2-20261127: 只读档位 / 工作区档位 / 受保护路径（.git、OpenCode 程序目录、只读工作区）
+    try { // hark-ws-v2-20261127: 只读档位 / 工作区档位 / 受保护路径（.git、AllDe 程序目录、只读工作区）
       if (!String(activeOwnerId || "").startsWith("native-chat:") && globalThis.__ocBridgeWs?.guard && this.workspaceToolName(rawToolName) === "apply_patch") {
         const why = globalThis.__ocBridgeWs.guard(patchTargetPaths(args), this.isIsolatedFileCall("apply_patch", extra));
         if (why) return { isError: true, content: [{ type: "text", text: "WRITE_BLOCKED: " + why + " 补丁未执行。" }], structuredContent: { error: { code: "WRITE_BLOCKED", message: why } } };
@@ -799,7 +799,7 @@ var BridgeToolDispatcher = class {
         if (ds.aborted) {
           const stoppedRes = canvasConsole.checkDutyPreCall?.(activeOwnerId, canvasActor || ocActorFromExtra(extra), String(rawToolName || ""), args)?.abortError ?? {
             isError: true,
-            content: [{ type: "text", text: "DUTY_TASK_STOPPED: 用户已在 OpenCode 中停止了当前任务，请立即调用 duty_wait。" }],
+            content: [{ type: "text", text: "DUTY_TASK_STOPPED: 用户已在 AllDe 中停止了当前任务，请立即调用 duty_wait。" }],
             structuredContent: { error_code: "DUTY_TASK_STOPPED", duty_stopped: true }
           };
           canvasResult = stoppedRes;
@@ -1056,7 +1056,7 @@ var BridgeToolDispatcher = class {
       return result;
     }
   }
-  /** meow-borrow-20261125 item3: after a successful write, run .opencode/verify.json (debounced per batch) and append the summary. Never throws. */ /*meow:verifym*/
+  /** meow-borrow-20261125 item3: after a successful write, run .allde/verify.json (debounced per batch) and append the summary. Never throws. */ /*meow:verifym*/
   async ocVerifyAfterWrite(rawToolName, args, result, owner, extra) {
     try {
       if (!result || result.isError) return result;
@@ -1154,7 +1154,7 @@ var BridgeToolDispatcher = class {
   async handleSpecModeTool(args, extra) {
     const fail = (code, message, more = {}) => ({ isError: true, content: [{ type: "text", text: message }], structuredContent: { error: { code, message }, ...more } });
     const ok = (data, text) => ({ content: [{ type: "text", text }], structuredContent: data });
-    if (!this.specMode.enabled()) return fail("SPEC_MODE_DISABLED", "Spec 模式未开启，需本地用户在设置中开启 opencode.bridge.specMode。");
+    if (!this.specMode.enabled()) return fail("SPEC_MODE_DISABLED", "Spec 模式未开启，需本地用户在设置中开启 allde.bridge.specMode。");
     try { validateToolInput(SPEC_MODE_TOOL.name, SPEC_MODE_TOOL.inputSchema, args ?? {}); }
     catch (error) { return fail("INVALID_ARGUMENTS", error instanceof Error ? error.message : String(error)); }
     const root = this.shadowCheckpointRoot();
@@ -1207,7 +1207,7 @@ var BridgeToolDispatcher = class {
   async handleShadowCheckpointTool(args, extra) {
     const fail = (code, message) => ({ isError: true, content: [{ type: "text", text: message }], structuredContent: { error: { code, message } } });
     const ok = (data, text) => ({ content: [{ type: "text", text }], structuredContent: data });
-    if (!this.shadowCheckpoints.enabled()) return fail("CHECKPOINTS_DISABLED", "工作区检查点未开启，需本地用户在设置中开启 opencode.bridge.checkpoints。");
+    if (!this.shadowCheckpoints.enabled()) return fail("CHECKPOINTS_DISABLED", "工作区检查点未开启，需本地用户在设置中开启 allde.bridge.checkpoints。");
     try { validateToolInput(SHADOW_CHECKPOINT_TOOL.name, SHADOW_CHECKPOINT_TOOL.inputSchema, args ?? {}); }
     catch (error) { return fail("INVALID_ARGUMENTS", error instanceof Error ? error.message : String(error)); }
     const root = this.shadowCheckpointRoot();
@@ -1845,7 +1845,7 @@ var BridgeToolDispatcher = class {
       todoTitle: linkedTodo?.title
     });
     this.deps.log(`[bridge-progress]${linkedTodo ? ` [${linkedTodo.id}]` : ""}${phase ? ` ${phase}:` : ""} ${message2}${percent !== void 0 ? ` (${percent}%)` : ""}`);
-    return { structuredContent: { message: message2, ...phase !== void 0 ? { phase } : {}, ...percent !== void 0 ? { percent } : {}, ...linkedTodo ? { todo_id: linkedTodo.id } : {} }, content: [{ type: "text", text: linkedTodo ? `\u5DF2\u5411 OpenCode \u4E0A\u62A5\u6B65\u9AA4 ${linkedTodo.id} \u7684\u8FDB\u5EA6\u3002` : "\u5DF2\u5411 OpenCode \u4E0A\u62A5\u8FDB\u5EA6\u3002" }] };
+    return { structuredContent: { message: message2, ...phase !== void 0 ? { phase } : {}, ...percent !== void 0 ? { percent } : {}, ...linkedTodo ? { todo_id: linkedTodo.id } : {} }, content: [{ type: "text", text: linkedTodo ? `\u5DF2\u5411 AllDe \u4E0A\u62A5\u6B65\u9AA4 ${linkedTodo.id} \u7684\u8FDB\u5EA6\u3002` : "\u5DF2\u5411 AllDe \u4E0A\u62A5\u8FDB\u5EA6\u3002" }] };
   }
   handleSetTodos(value, taskOwnerId) {
     return this.storeTodos(parseBridgeTodos(value, MAX_TODOS), taskOwnerId, SET_TODOS_TOOL.name, value);
@@ -1897,7 +1897,7 @@ var BridgeToolDispatcher = class {
       const auto = this.deps.automation;
       let root = null;
       if (auto && typeof memory.scopeId === "string" && memory.scopeId.startsWith("ws_")) { try { root = auto.workspace(memory.scopeId).root; } catch {} }
-      if (!root && memory.memoryRoot && pathAiReview.basename(memory.memoryRoot).toLowerCase() === ".opencode-project") root = pathAiReview.dirname(memory.memoryRoot);
+      if (!root && memory.memoryRoot && pathAiReview.basename(memory.memoryRoot).toLowerCase() === ".allde-project") root = pathAiReview.dirname(memory.memoryRoot);
       if (root && auto?.setTakeoverWorkspace) workspace = await auto.setTakeoverWorkspace([extra.commandOwnerId, taskOwnerId], root);
       if (auto?.start && extra.commandOwnerId) {
         const st = auto.start(extra.commandOwnerId, workspace?.id ? { workspace_id: workspace.id } : {});
@@ -1983,9 +1983,9 @@ var BridgeToolDispatcher = class {
     const rulesChangedWarn = ackState && !ackState.acknowledged ? "（注意：规则哈希已变更，请先重新调用 start 确认最新规则。）" : "";
     const briefTodoText = task
       ? (firstForCard
-        ? `\u5DF2\u901A\u8FC7 ${sourceTool} \u66F4\u65B0 OpenCode \u4EFB\u52A1\u5361\uFF1A\u5DF2\u5B8C\u6210 ${completed}/${todos.length} \u6B65${current ? `\uFF1B\u5F53\u524D\u6B65\u9AA4 ${current.id}\uFF1A${current.title}` : ""}\u3002\u4EFB\u52A1\u7F16\u53F7\uFF1A${task.id}\uFF1B\u4FEE\u8BA2\u53F7\uFF1A${task.revision}\u3002\u4E0B\u6B21\u66F4\u65B0\u8BF7\u5E26 task_id \u4E0E expected_revision\uFF1B\u65B0\u4EFB\u52A1\u4F7F\u7528 new_task=true\u3002\u6700\u7EC8\u56DE\u590D\u524D\u987B\u63D0\u4EA4\u5E76\u786E\u8BA4\u7EC8\u6001\u4EFB\u52A1\u5361\uFF1B\u7A7A\u95F2\u4E0D\u7B49\u4E8E\u5B8C\u6210\u3002`
+        ? `\u5DF2\u901A\u8FC7 ${sourceTool} \u66F4\u65B0 AllDe \u4EFB\u52A1\u5361\uFF1A\u5DF2\u5B8C\u6210 ${completed}/${todos.length} \u6B65${current ? `\uFF1B\u5F53\u524D\u6B65\u9AA4 ${current.id}\uFF1A${current.title}` : ""}\u3002\u4EFB\u52A1\u7F16\u53F7\uFF1A${task.id}\uFF1B\u4FEE\u8BA2\u53F7\uFF1A${task.revision}\u3002\u4E0B\u6B21\u66F4\u65B0\u8BF7\u5E26 task_id \u4E0E expected_revision\uFF1B\u65B0\u4EFB\u52A1\u4F7F\u7528 new_task=true\u3002\u6700\u7EC8\u56DE\u590D\u524D\u987B\u63D0\u4EA4\u5E76\u786E\u8BA4\u7EC8\u6001\u4EFB\u52A1\u5361\uFF1B\u7A7A\u95F2\u4E0D\u7B49\u4E8E\u5B8C\u6210\u3002`
         : `\u5DF2\u66F4\u65B0\u4EFB\u52A1\u5361 ${task.id}\uFF08rev=${task.revision}\uFF0C\u8FDB\u5EA6 ${completed}/${todos.length}${current ? `\uFF0C\u5F53\u524D ${current.id}\uFF1A${current.title}` : ""}\uFF0C\u72B6\u6001\uFF1A${task.state}\uFF09\u3002${rulesChangedWarn}`)
-      : "\u5DF2\u6E05\u7A7A OpenCode \u4EFB\u52A1\u5361\u3002";
+      : "\u5DF2\u6E05\u7A7A AllDe \u4EFB\u52A1\u5361\u3002";
     const result = {
       structuredContent: sourceTool === UPDATE_PLAN_TOOL.name ? { plan: todos.map(({ title, status }) => ({ step: title, status })), ...taskContract } : { todos: todos.map((todo) => ({ ...todo })), ...taskContract },
       content: [{ type: "text", text: briefTodoText }]

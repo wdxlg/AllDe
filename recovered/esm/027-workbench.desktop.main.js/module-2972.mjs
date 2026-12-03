@@ -163,7 +163,7 @@ McpLanguageModelToolContribution = __decorateClass([
   __decorateParam(4, ILifecycleService)
 ], McpLanguageModelToolContribution);
 
-// OpenCode: 工具调用翻译——把 PowerShell / bash 命令和常见工具参数翻成一句短话（参考 Arena 命令翻译 v1.2.7 的读/改/搜索分类）
+// AllDe: 工具调用翻译——把 PowerShell / bash 命令和常见工具参数翻成一句短话（参考 Arena 命令翻译 v1.2.7 的读/改/搜索分类）
 function ocDescShort(p) {
   let s = String(p ?? "").trim().replace(/^["'`]+|["'`]+$/g, "");
   if (!s || /^\$|^\(|^@\(|^\{/.test(s)) return "";
@@ -397,7 +397,7 @@ var McpToolImplementation = class {
       }
     }
     const mcpUiEnabled = this._configurationService.getValue(mcpAppsEnabledConfig);
-    // OpenCode: MCP 工具（如 Windows-MCP 的 PowerShell / FileSystem）按参数翻成一句短话，不再全是「正在运行 PowerShell」
+    // AllDe: MCP 工具（如 Windows-MCP 的 PowerShell / FileSystem）按参数翻成一句短话，不再全是「正在运行 PowerShell」
     const ocDesc = ocDescribeToolCall(tool.definition.name, context2.parameters);
     return {
       confirmationMessages: confirm,

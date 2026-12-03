@@ -47,11 +47,11 @@ function getRepositoryName2(workspaceContextService, repository) {
   return folder?.uri.toString() === repository.provider.rootUri.toString() ? folder.name : basename2(repository.provider.rootUri);
 }
 
-// OpenCode: extra repositories offered in Source Control, from the user setting
-// "opencode.scm.externalProjects": [{ "name": "...", "path": "D:/repo" }] (nothing built in).
+// AllDe: extra repositories offered in Source Control, from the user setting
+// "allde.scm.externalProjects": [{ "name": "...", "path": "D:/repo" }] (nothing built in).
 function ocExternalScmProjects(configurationService) {
   try {
-    const v = configurationService?.getValue("opencode.scm.externalProjects");
+    const v = configurationService?.getValue("allde.scm.externalProjects");
     if (!Array.isArray(v)) return [];
     return v.filter((p) => p && typeof p.path === "string" && p.path.trim()).map((p) => {
       const path = p.path.trim().replace(/\\/g, "/");

@@ -37,7 +37,7 @@ var ChatAgentService = class extends Disposable {
     this._hasDefaultAgent = ChatContextKeys.enabled.bindTo(this.contextKeyService);
     this._extensionAgentRegistered = ChatContextKeys.extensionParticipantRegistered.bindTo(this.contextKeyService);
     this._defaultAgentRegistered = ChatContextKeys.panelParticipantRegistered.bindTo(this.contextKeyService);
-    // startup-ui-v2: OpenCode 自带默认 Agent，聊天栏和本体按钮从服务创建起就可用，不等扩展扫描/激活（发消息时会先激活扩展）
+    // startup-ui-v2: AllDe 自带默认 Agent，聊天栏和本体按钮从服务创建起就可用，不等扩展扫描/激活（发消息时会先激活扩展）
     this._hasDefaultAgent.set(true);
     this._defaultAgentRegistered.set(true);
     this._register(contextKeyService.onDidChangeContext((e) => {
@@ -64,8 +64,8 @@ var ChatAgentService = class extends Disposable {
     };
     const entry = { data };
     this._agents.set(id2, entry);
-    // startup-ui-20261126: OpenCode 自带的默认 Agent 一登记（读清单时，早于扩展激活）就当作已启用，聊天栏和本体按钮一启动就显示；发消息时会先激活扩展再处理
-    if (data.isDefault && id2 === "opencode.agent") this._hasDefaultAgent.set(true);
+    // startup-ui-20261126: AllDe 自带的默认 Agent 一登记（读清单时，早于扩展激活）就当作已启用，聊天栏和本体按钮一启动就显示；发消息时会先激活扩展再处理
+    if (data.isDefault && id2 === "allde.agent") this._hasDefaultAgent.set(true);
     this._updateAgentsContextKeys();
     this._updateContextKeys();
     this._onDidChangeAgents.fire(void 0);

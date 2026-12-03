@@ -10,7 +10,7 @@ import { withResourceLocks } from './concurrency-runtime.mjs';
 import { fail, now } from './collaboration-contracts.mjs';
 
 export const TOOL_GATES_FILE = 'tool-gates.v1.json';
-export const WORKSPACE_TOOL_GATES_FILE = '.opencode-project/tool-gates.json';
+export const WORKSPACE_TOOL_GATES_FILE = '.allde-project/tool-gates.json';
 export const LIMITS_FILE = 'collaboration-limits.v1.json';
 export const LIMIT_EXTENSIONS_FILE = 'collaboration-limit-extensions.v1.json';
 export const CALLER_ACKS_FILE = 'caller-rule-acks.v1.json';
@@ -67,7 +67,7 @@ export function waitForChange({ subscribe, files = [], timeoutMs = 25000, fallba
 // no-limits: request cap is no longer enforced; integration sizes default to the old maxima x16.
 export const LIMIT_DEFAULTS = Object.freeze({ modelRequestsPerAttempt: 1000000, nativeExecutorSlots: 2, managerSlots: 1, integrationMaxFiles: 4800, integrationMaxFileKiB: 65536, integrationMaxTotalKiB: 262144 });
 export const LIMIT_MAXIMA = Object.freeze({ modelRequestsPerAttempt: 1000000, nativeExecutorSlots: 8, managerSlots: 4, integrationMaxFiles: 4800, integrationMaxFileKiB: 65536, integrationMaxTotalKiB: 262144 });
-export const LIMIT_ENV = Object.freeze({ modelRequestsPerAttempt: 'OPENCODE_COLLAB_MAX_MODEL_REQUESTS', nativeExecutorSlots: 'OPENCODE_COLLAB_NATIVE_SLOTS', managerSlots: 'OPENCODE_COLLAB_MANAGER_SLOTS', integrationMaxFiles: 'OPENCODE_COLLAB_INTEGRATION_MAX_FILES', integrationMaxFileKiB: 'OPENCODE_COLLAB_INTEGRATION_MAX_FILE_KIB', integrationMaxTotalKiB: 'OPENCODE_COLLAB_INTEGRATION_MAX_TOTAL_KIB' });
+export const LIMIT_ENV = Object.freeze({ modelRequestsPerAttempt: 'ALLDE_COLLAB_MAX_MODEL_REQUESTS', nativeExecutorSlots: 'ALLDE_COLLAB_NATIVE_SLOTS', managerSlots: 'ALLDE_COLLAB_MANAGER_SLOTS', integrationMaxFiles: 'ALLDE_COLLAB_INTEGRATION_MAX_FILES', integrationMaxFileKiB: 'ALLDE_COLLAB_INTEGRATION_MAX_FILE_KIB', integrationMaxTotalKiB: 'ALLDE_COLLAB_INTEGRATION_MAX_TOTAL_KIB' });
 const clampLimit = (key, value) => { const n = typeof value === 'string' && value.trim() ? Number(value) : value; return Number.isSafeInteger(n) && n >= 1 ? Math.min(n, LIMIT_MAXIMA[key]) : undefined; };
 let activeLimitSource = null;
 /** Current effective limits for code paths that have no service handle (integration helpers, worker slots). */
@@ -89,21 +89,21 @@ const COMMAND_TOOLS = ['run_command', 'send_command_input', 'ext__*__powershell'
 const WRITE_TOOLS = ['apply_patch', 'write_file', 'edit_file', 'create_file', 'delete_file', 'move_file', 'ext__*__filesystem', 'ext__*__write_file', 'ext__*__edit_file'];
 const PROCESS_TOOLS = ['ext__*__process', 'ext__*__app'];
 const WINDOW_TOOLS = ['ext__*__app', 'ext__*__click', 'ext__*__type', 'ext__*__shortcut', 'ext__*__move', 'ext__*__scroll', 'ext__*__multiselect', 'ext__*__multiedit'];
-// OpenCode's own install folder (the one this copy runs from), protected from AI writes by default.
-function openCodeInstallDir() {
+// AllDe's own install folder (the one this copy runs from), protected from AI writes by default.
+function allDeInstallDir() {
   try {
-    if (process.env.OPENCODE_INSTALL_DIR) return String(process.env.OPENCODE_INSTALL_DIR).replace(/\\/g, '/');
+    if (process.env.ALLDE_INSTALL_DIR) return String(process.env.ALLDE_INSTALL_DIR).replace(/\\/g, '/');
     if (process.resourcesPath) return path.dirname(process.resourcesPath).replace(/\\/g, '/');
     const exe = process.execPath || '';
-    if (/^opencode(\.exe)?$/i.test(path.basename(exe))) return path.dirname(exe).replace(/\\/g, '/');
-  } catch { /* not in OpenCode */ }
+    if (/^allde(\.exe)?$/i.test(path.basename(exe))) return path.dirname(exe).replace(/\\/g, '/');
+  } catch { /* not in AllDe */ }
   return null;
 }
 export const DEFAULT_TOOL_GATES = Object.freeze({
-  format: 'opencode.tool-gates', version: 1,
-  protected: { paths: [openCodeInstallDir()].filter(Boolean), process_names: [], pids: [], window_titles: [] },
+  format: 'allde.tool-gates', version: 1,
+  protected: { paths: [allDeInstallDir()].filter(Boolean), process_names: [], pids: [], window_titles: [] },
   rules: [
-    { id: 'default.deny-official-install-write', effect: 'deny', tools: WRITE_TOOLS, use_protected_paths: true, reason: '默认策略禁止写入 OpenCode 安装目录等受保护路径。' },
+    { id: 'default.deny-official-install-write', effect: 'deny', tools: WRITE_TOOLS, use_protected_paths: true, reason: '默认策略禁止写入 AllDe 安装目录等受保护路径。' },
     { id: 'default.deny-policy-file-edit', effect: 'deny', tools: WRITE_TOOLS, path_suffixes: ['/' + TOOL_GATES_FILE, '/' + WORKSPACE_TOOL_GATES_FILE, '/' + LIMITS_FILE, '/' + LIMIT_EXTENSIONS_FILE], reason: '工具门禁、协作限额文件只能由本地用户编辑，不能通过模型工具修改。' },
     { id: 'default.deny-policy-file-command', effect: 'deny', tools: COMMAND_TOOLS, command_regex: '(?:tool-gates(?:\\.v1)?\\.json|collaboration-limit(?:s|-extensions)\\.v1\\.json)', command_flags: 'i', reason: '工具门禁、协作限额文件只能由本地用户编辑，命令不能读写替换它们。' },
     { id: 'default.deny-protected-window', effect: 'deny', tools: WINDOW_TOOLS, window_protected: true, reason: '目标窗口在受保护窗口标题列表中。' }
@@ -220,7 +220,7 @@ export class CollaborationPolicy {
   }
   publicPolicy(workspaceRoot) {
     const policy = this.effectivePolicy(workspaceRoot);
-    return { format: 'opencode.tool-gates.effective', version: 1, rules: policy.rules.map(({ toolRegexes, commandRegex, windowRegexes, ...rule }) => rule), protected: policy.protected, host_protected_pids: this.hostPids(), completion_gate: policy.completion_gate, sources: policy.sources, warnings: policy.warnings, global_file: policy.global_file, workspace_file: policy.workspace_file, editable_by_model: false, note: '只读。全局策略文件与工作区附加文件由本地用户编辑；工作区文件只能追加 deny/ask 规则或受保护对象，不能放宽。门禁不是操作系统沙箱，不覆盖 Shell 自行脱离的后代进程。' };
+    return { format: 'allde.tool-gates.effective', version: 1, rules: policy.rules.map(({ toolRegexes, commandRegex, windowRegexes, ...rule }) => rule), protected: policy.protected, host_protected_pids: this.hostPids(), completion_gate: policy.completion_gate, sources: policy.sources, warnings: policy.warnings, global_file: policy.global_file, workspace_file: policy.workspace_file, editable_by_model: false, note: '只读。全局策略文件与工作区附加文件由本地用户编辑；工作区文件只能追加 deny/ask 规则或受保护对象，不能放宽。门禁不是操作系统沙箱，不覆盖 Shell 自行脱离的后代进程。' };
   }
   hostPids() { return [...new Set([process.pid, process.ppid].filter(n => Number.isSafeInteger(n) && n > 0))]; }
 
@@ -309,7 +309,7 @@ export class CollaborationPolicy {
     const file = this.file(CALLER_ACKS_FILE);
     void withResourceLocks([file], async () => {
       let data; try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { data = null; }
-      if (!data || data.format !== 'opencode.caller-rule-acks' || typeof data.acks !== 'object') data = { format: 'opencode.caller-rule-acks', version: 1, acks: {} };
+      if (!data || data.format !== 'allde.caller-rule-acks' || typeof data.acks !== 'object') data = { format: 'allde.caller-rule-acks', version: 1, acks: {} };
       const key = this.ackKey(identity), item = data.acks[key] || {};
       item[workspaceId] = { hash, at: now() }; delete data.acks[key]; data.acks[key] = item;
       const keys = Object.keys(data.acks); for (const old of keys.slice(0, Math.max(0, keys.length - 512))) delete data.acks[old];
@@ -333,7 +333,7 @@ export class CollaborationPolicy {
     const file = this.file(LIMIT_EXTENSIONS_FILE);
     const value = await withResourceLocks([file], async () => {
       let data; try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') fail('LIMIT_EXTENSIONS_INVALID', '限额扩展文件无法解析，未改动：' + error.message); data = null; }
-      if (!data || data.format !== 'opencode.collaboration-limit-extensions') data = { format: 'opencode.collaboration-limit-extensions', version: 1, attempts: {}, runs: {}, integration: {} };
+      if (!data || data.format !== 'allde.collaboration-limit-extensions') data = { format: 'allde.collaboration-limit-extensions', version: 1, attempts: {}, runs: {}, integration: {} };
       data[bucket] ||= {};
       const item = data[bucket][id] || {};
       for (const [key, add] of Object.entries(patch)) if (add) item[key] = Math.min((item[key] || 0) + add, key === 'by' ? 10000 : key === 'files' ? 1000 : 65536);

@@ -1,18 +1,18 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/explicit-folder-target.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/explicit-folder-target.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 // src/explicit-folder-target.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 var import_promises13 = require("node:fs/promises");
 var import_node_fs25 = require("node:fs");
 var import_node_os10 = require("node:os");
 var import_node_path31 = __toESM(require("node:path"), 1);
-var CHAT_ACTIVE_FOLDER_METADATA_KEY = "opencodeActiveFolderRoot";
+var CHAT_ACTIVE_FOLDER_METADATA_KEY = "alldeActiveFolderRoot";
 function chatWorkspaceScope(selectedFolder, openedFolders, currentTurnTargets = []) {
   if (!openedFolders.length) throw new Error("No workspace folder is open.");
   const canonical2 = (folder) => {
@@ -53,7 +53,7 @@ async function retainedFolderTarget(history, ownerId) {
   for (let index = history.length - 1; index >= 0; index--) {
     const entry = history[index];
     const metadata = entry?.result?.metadata;
-    if (metadata?.opencode !== true || metadata.opencodeChatTaskOwnerId !== ownerId) continue;
+    if (metadata?.allde !== true || metadata.alldeChatTaskOwnerId !== ownerId) continue;
     const candidate = metadata[CHAT_ACTIVE_FOLDER_METADATA_KEY];
     if (typeof candidate !== "string" || !import_node_path31.default.isAbsolute(candidate)) continue;
     try {

@@ -1,6 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/openCodeBridgeSessionView.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/allDeBridgeSessionView.ts
 import { Codicon } from "./module-0085.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { Disposable, toDisposable } from "./module-0012.mjs";
@@ -20,19 +20,19 @@ import { ICommandService } from "./module-0087.mjs";
 import { IContextMenuService } from "./module-0488.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/openCodeBridgeSessionView.ts
-var BRIDGE_GET_STATUS3 = "opencode.bridge.getStatus";
-var BRIDGE_START2 = "opencode.bridge.start";
-var BRIDGE_STOP2 = "opencode.bridge.stop";
-var BRIDGE_CHECK_HEALTH = "opencode.bridge.checkHealth";
-var BRIDGE_CLEAR_ACTIVITY_LOG = "opencode.bridge.clearActivityLog";
-var BRIDGE_CLEAR_TASKS_CONFIRMED = "opencode.bridge.clearTasksConfirmed";
-var BRIDGE_COPY_TASK_PROMPT = "opencode.bridge.copyTaskPrompt";
-var BRIDGE_DELETE_TASK_DISPLAY = "opencode.bridge.deleteTaskDisplay";
-var BRIDGE_INTERRUPT_STALE_TASKS_CONFIRMED = "opencode.bridge.interruptStaleTasksConfirmed";
-var BRIDGE_OPEN_RESOURCE = "opencode.bridge.openResource";
-var BRIDGE_OPEN_DIFF = "opencode.bridge.openDiff";
-var BRIDGE_OPEN_TERMINAL = "opencode.bridge.openTerminal";
+// src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/allDeBridgeSessionView.ts
+var BRIDGE_GET_STATUS3 = "allde.bridge.getStatus";
+var BRIDGE_START2 = "allde.bridge.start";
+var BRIDGE_STOP2 = "allde.bridge.stop";
+var BRIDGE_CHECK_HEALTH = "allde.bridge.checkHealth";
+var BRIDGE_CLEAR_ACTIVITY_LOG = "allde.bridge.clearActivityLog";
+var BRIDGE_CLEAR_TASKS_CONFIRMED = "allde.bridge.clearTasksConfirmed";
+var BRIDGE_COPY_TASK_PROMPT = "allde.bridge.copyTaskPrompt";
+var BRIDGE_DELETE_TASK_DISPLAY = "allde.bridge.deleteTaskDisplay";
+var BRIDGE_INTERRUPT_STALE_TASKS_CONFIRMED = "allde.bridge.interruptStaleTasksConfirmed";
+var BRIDGE_OPEN_RESOURCE = "allde.bridge.openResource";
+var BRIDGE_OPEN_DIFF = "allde.bridge.openDiff";
+var BRIDGE_OPEN_TERMINAL = "allde.bridge.openTerminal";
 function formatDuration4(durationMs) {
   if (durationMs === void 0) {
     return "";
@@ -141,7 +141,7 @@ function ocHumanizeActivity(activity, presentation2) {
     const { folder, segs } = ocSplitCommand(raw);
     const main = segs.length ? ocDescribeSegment(segs[0]) : folder ? "切换目录" : "运行命令";
     const title = segs.length > 1 && main !== "批量执行" ? `${main} 等 ${segs.length} 步` : main;
-    const sub = presentation2.subtitle ? String(presentation2.subtitle).split(" \xB7 ").filter((p) => !/^OpenCode(\s*·.*)?$/i.test(p) && !/^\d+$/.test(p) && p !== "running") : [];
+    const sub = presentation2.subtitle ? String(presentation2.subtitle).split(" \xB7 ").filter((p) => !/^AllDe(\s*·.*)?$/i.test(p) && !/^\d+$/.test(p) && p !== "running") : [];
     const parts = [folder, ...sub.filter((p) => !/^[A-Za-z]:[\\/]|^\//.test(p)).map((p) => p.replace(/^exit (\d+)$/, (_, c) => c === "0" ? "" : `退出码 ${c}`).replace(/^failed$/, "失败"))].filter(Boolean);
     return { title, subtitle: [...new Set(parts)].join(" \xB7 ") || void 0, command: raw };
   }
@@ -156,54 +156,54 @@ function ocActorOf(activity) {
   return { kind: "unknown", id: "unknown", label: "来源未记录" };
 }
 function ocActorHue(id) { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
-const OC_BRIDGE_FILTER_KEY = "opencode.bridge.activityFilter";
+const OC_BRIDGE_FILTER_KEY = "allde.bridge.activityFilter";
 function ocLoadFilter() { try { const v = JSON.parse(globalThis.localStorage?.getItem(OC_BRIDGE_FILTER_KEY) || "{}"); return { actor: typeof v.actor === "string" ? v.actor : "all", failedOnly: v.failedOnly === true }; } catch { return { actor: "all", failedOnly: false }; } }
 function ocSaveFilter(f) { try { globalThis.localStorage?.setItem(OC_BRIDGE_FILTER_KEY, JSON.stringify(f)); } catch { } }
 const OC_BRIDGE_CSS = `
-.opencode-bridge-session-view .oc-bridge-filter{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:4px;padding:6px 2px 8px;background:var(--vscode-sideBar-background);border-bottom:1px solid var(--vscode-widget-border,transparent);margin-bottom:6px}
-.opencode-bridge-session-view .oc-bridge-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:11px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.35));background:transparent;color:var(--vscode-foreground);font-size:11px;cursor:pointer;transition:background-color .12s ease,border-color .12s ease,color .12s ease}
-.opencode-bridge-session-view .oc-bridge-chip:hover{background:var(--vscode-toolbar-hoverBackground)}
-.opencode-bridge-session-view .oc-bridge-chip.active{background:var(--vscode-button-background);border-color:var(--vscode-button-background);color:var(--vscode-button-foreground)}
-.opencode-bridge-session-view .oc-bridge-chip .oc-count{opacity:.75;font-variant-numeric:tabular-nums}
-.opencode-bridge-session-view .oc-bridge-chip.failed:not(.active){color:var(--vscode-errorForeground)}
-.opencode-bridge-session-view .oc-actor-dot{width:7px;height:7px;border-radius:50%;flex:none;background:hsl(var(--oc-hue,210) 60% 58%)}
-.opencode-bridge-session-view .oc-actor-tag{display:inline-flex;align-items:center;gap:4px;font-size:10px;line-height:16px;padding:0 6px;border-radius:8px;margin-right:6px;white-space:nowrap;color:hsl(var(--oc-hue,210) 55% 70%);background:hsla(var(--oc-hue,210),60%,55%,.14);vertical-align:1px}
-.opencode-bridge-session-view .oc-actor-tag.kind-local{--oc-hue:205}
-.opencode-bridge-session-view .oc-actor-tag.kind-unknown{--oc-hue:0;filter:grayscale(1);opacity:.75}
-.opencode-bridge-session-view .opencode-bridge-tool-card{border-left:2px solid transparent;transition:background-color .12s ease,border-color .12s ease}
-.opencode-bridge-session-view .opencode-bridge-tool-card.state-error{border-left-color:var(--vscode-errorForeground)}
-.opencode-bridge-session-view .opencode-bridge-tool-card.state-running{border-left-color:var(--vscode-progressBar-background)}
-.opencode-bridge-session-view .oc-repeat{font-size:10px;padding:0 5px;border-radius:7px;margin-left:6px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}
-.opencode-bridge-session-view .oc-cmd{position:relative;margin:4px 0 6px;padding:6px 52px 6px 8px;border-radius:4px;background:var(--vscode-textCodeBlock-background);font-family:var(--vscode-editor-font-family);font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto}
-.opencode-bridge-session-view .oc-cmd-copy{position:absolute;top:4px;right:4px;font-size:10px;padding:1px 6px;border-radius:3px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.35));background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);cursor:pointer}
-.opencode-bridge-session-view .oc-stats-line{font-size:11px;opacity:.85;font-variant-numeric:tabular-nums;padding:2px 0}
-.opencode-bridge-session-view .oc-stats-line .oc-bad{color:var(--vscode-errorForeground)}
-.opencode-bridge-session-view .oc-bridge-empty-filter{padding:16px 8px;opacity:.7;font-size:12px;text-align:center}
-/* OpenCode chat-split: 对话列表页 / 独立对话页（黄=回复中，绿=已完成，红=出错） */
-.opencode-bridge-session-view .oc-conv-list{display:flex;flex-direction:column;gap:6px;padding:4px 2px 8px}
-.opencode-bridge-session-view .oc-conv-list-heading{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.8;padding:2px 2px 4px;font-variant-numeric:tabular-nums}
-.opencode-bridge-session-view .oc-conv-list-heading .oc-conv-sum{display:inline-flex;align-items:center;gap:3px}
-.opencode-bridge-session-view .oc-conv-row{position:relative;display:flex;flex-direction:column;gap:3px;padding:7px 10px 7px 12px;border-radius:6px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.25));border-left:3px solid var(--oc-conv-color);background:color-mix(in srgb,var(--oc-conv-color) 10%,transparent);cursor:pointer;outline:none;transition:background-color .12s ease}
-.opencode-bridge-session-view .oc-conv-row:hover{background:color-mix(in srgb,var(--oc-conv-color) 18%,transparent)}
-.opencode-bridge-session-view .oc-conv-row:focus-visible{box-shadow:0 0 0 1px var(--vscode-focusBorder)}
-.opencode-bridge-session-view .oc-conv-line{display:flex;align-items:center;gap:6px;min-width:0}
-.opencode-bridge-session-view .oc-conv-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--oc-conv-color)}
-.opencode-bridge-session-view .oc-conv-running .oc-conv-dot{animation:oc-conv-pulse 1.2s ease-in-out infinite}
+.allde-bridge-session-view .oc-bridge-filter{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:4px;padding:6px 2px 8px;background:var(--vscode-sideBar-background);border-bottom:1px solid var(--vscode-widget-border,transparent);margin-bottom:6px}
+.allde-bridge-session-view .oc-bridge-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:11px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.35));background:transparent;color:var(--vscode-foreground);font-size:11px;cursor:pointer;transition:background-color .12s ease,border-color .12s ease,color .12s ease}
+.allde-bridge-session-view .oc-bridge-chip:hover{background:var(--vscode-toolbar-hoverBackground)}
+.allde-bridge-session-view .oc-bridge-chip.active{background:var(--vscode-button-background);border-color:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+.allde-bridge-session-view .oc-bridge-chip .oc-count{opacity:.75;font-variant-numeric:tabular-nums}
+.allde-bridge-session-view .oc-bridge-chip.failed:not(.active){color:var(--vscode-errorForeground)}
+.allde-bridge-session-view .oc-actor-dot{width:7px;height:7px;border-radius:50%;flex:none;background:hsl(var(--oc-hue,210) 60% 58%)}
+.allde-bridge-session-view .oc-actor-tag{display:inline-flex;align-items:center;gap:4px;font-size:10px;line-height:16px;padding:0 6px;border-radius:8px;margin-right:6px;white-space:nowrap;color:hsl(var(--oc-hue,210) 55% 70%);background:hsla(var(--oc-hue,210),60%,55%,.14);vertical-align:1px}
+.allde-bridge-session-view .oc-actor-tag.kind-local{--oc-hue:205}
+.allde-bridge-session-view .oc-actor-tag.kind-unknown{--oc-hue:0;filter:grayscale(1);opacity:.75}
+.allde-bridge-session-view .allde-bridge-tool-card{border-left:2px solid transparent;transition:background-color .12s ease,border-color .12s ease}
+.allde-bridge-session-view .allde-bridge-tool-card.state-error{border-left-color:var(--vscode-errorForeground)}
+.allde-bridge-session-view .allde-bridge-tool-card.state-running{border-left-color:var(--vscode-progressBar-background)}
+.allde-bridge-session-view .oc-repeat{font-size:10px;padding:0 5px;border-radius:7px;margin-left:6px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}
+.allde-bridge-session-view .oc-cmd{position:relative;margin:4px 0 6px;padding:6px 52px 6px 8px;border-radius:4px;background:var(--vscode-textCodeBlock-background);font-family:var(--vscode-editor-font-family);font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto}
+.allde-bridge-session-view .oc-cmd-copy{position:absolute;top:4px;right:4px;font-size:10px;padding:1px 6px;border-radius:3px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.35));background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);cursor:pointer}
+.allde-bridge-session-view .oc-stats-line{font-size:11px;opacity:.85;font-variant-numeric:tabular-nums;padding:2px 0}
+.allde-bridge-session-view .oc-stats-line .oc-bad{color:var(--vscode-errorForeground)}
+.allde-bridge-session-view .oc-bridge-empty-filter{padding:16px 8px;opacity:.7;font-size:12px;text-align:center}
+/* AllDe chat-split: 对话列表页 / 独立对话页（黄=回复中，绿=已完成，红=出错） */
+.allde-bridge-session-view .oc-conv-list{display:flex;flex-direction:column;gap:6px;padding:4px 2px 8px}
+.allde-bridge-session-view .oc-conv-list-heading{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.8;padding:2px 2px 4px;font-variant-numeric:tabular-nums}
+.allde-bridge-session-view .oc-conv-list-heading .oc-conv-sum{display:inline-flex;align-items:center;gap:3px}
+.allde-bridge-session-view .oc-conv-row{position:relative;display:flex;flex-direction:column;gap:3px;padding:7px 10px 7px 12px;border-radius:6px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.25));border-left:3px solid var(--oc-conv-color);background:color-mix(in srgb,var(--oc-conv-color) 10%,transparent);cursor:pointer;outline:none;transition:background-color .12s ease}
+.allde-bridge-session-view .oc-conv-row:hover{background:color-mix(in srgb,var(--oc-conv-color) 18%,transparent)}
+.allde-bridge-session-view .oc-conv-row:focus-visible{box-shadow:0 0 0 1px var(--vscode-focusBorder)}
+.allde-bridge-session-view .oc-conv-line{display:flex;align-items:center;gap:6px;min-width:0}
+.allde-bridge-session-view .oc-conv-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--oc-conv-color)}
+.allde-bridge-session-view .oc-conv-running .oc-conv-dot{animation:oc-conv-pulse 1.2s ease-in-out infinite}
 @keyframes oc-conv-pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.opencode-bridge-session-view .oc-conv-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:12px}
-.opencode-bridge-session-view .oc-conv-pill{flex:none;font-size:10px;line-height:16px;padding:0 6px;border-radius:8px;color:var(--oc-conv-color);background:color-mix(in srgb,var(--oc-conv-color) 18%,transparent);border:1px solid color-mix(in srgb,var(--oc-conv-color) 45%,transparent)}
-.opencode-bridge-session-view .oc-conv-time{flex:none;font-size:10px;opacity:.65;font-variant-numeric:tabular-nums}
-.opencode-bridge-session-view .oc-conv-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:11px;opacity:.85;min-width:0}
-.opencode-bridge-session-view .oc-conv-meta .oc-bad{color:var(--vscode-errorForeground)}
-.opencode-bridge-session-view .oc-conv-step{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}
-.opencode-bridge-session-view .oc-conv-chevron{position:absolute;right:8px;top:50%;transform:translateY(-50%);opacity:.45}
-.opencode-bridge-session-view .oc-conv-row{padding-right:26px}
-.opencode-bridge-session-view .oc-conv-header{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 2px;margin:0 0 6px;background:linear-gradient(color-mix(in srgb,var(--oc-conv-color) 12%,transparent),color-mix(in srgb,var(--oc-conv-color) 12%,transparent)),var(--vscode-sideBar-background);border-bottom:2px solid var(--oc-conv-color)}
-.opencode-bridge-session-view .oc-conv-back{flex:none;display:inline-flex;align-items:center;gap:2px;height:22px;padding:0 8px 0 4px;border-radius:4px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.35));background:var(--vscode-button-secondaryBackground,transparent);color:var(--vscode-button-secondaryForeground,var(--vscode-foreground));font-size:11px;cursor:pointer}
-.opencode-bridge-session-view .oc-conv-back:hover{background:var(--vscode-button-secondaryHoverBackground,var(--vscode-toolbar-hoverBackground))}
-.opencode-bridge-session-view .oc-conv-header .oc-conv-title{font-size:12px}
-.opencode-bridge-session-view .oc-conv-page .oc-bridge-filter{position:static}
-.opencode-bridge-session-view .oc-conv-page-meta{font-size:11px;opacity:.85;padding:0 2px 6px}
+.allde-bridge-session-view .oc-conv-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:12px}
+.allde-bridge-session-view .oc-conv-pill{flex:none;font-size:10px;line-height:16px;padding:0 6px;border-radius:8px;color:var(--oc-conv-color);background:color-mix(in srgb,var(--oc-conv-color) 18%,transparent);border:1px solid color-mix(in srgb,var(--oc-conv-color) 45%,transparent)}
+.allde-bridge-session-view .oc-conv-time{flex:none;font-size:10px;opacity:.65;font-variant-numeric:tabular-nums}
+.allde-bridge-session-view .oc-conv-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:11px;opacity:.85;min-width:0}
+.allde-bridge-session-view .oc-conv-meta .oc-bad{color:var(--vscode-errorForeground)}
+.allde-bridge-session-view .oc-conv-step{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}
+.allde-bridge-session-view .oc-conv-chevron{position:absolute;right:8px;top:50%;transform:translateY(-50%);opacity:.45}
+.allde-bridge-session-view .oc-conv-row{padding-right:26px}
+.allde-bridge-session-view .oc-conv-header{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 2px;margin:0 0 6px;background:linear-gradient(color-mix(in srgb,var(--oc-conv-color) 12%,transparent),color-mix(in srgb,var(--oc-conv-color) 12%,transparent)),var(--vscode-sideBar-background);border-bottom:2px solid var(--oc-conv-color)}
+.allde-bridge-session-view .oc-conv-back{flex:none;display:inline-flex;align-items:center;gap:2px;height:22px;padding:0 8px 0 4px;border-radius:4px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.35));background:var(--vscode-button-secondaryBackground,transparent);color:var(--vscode-button-secondaryForeground,var(--vscode-foreground));font-size:11px;cursor:pointer}
+.allde-bridge-session-view .oc-conv-back:hover{background:var(--vscode-button-secondaryHoverBackground,var(--vscode-toolbar-hoverBackground))}
+.allde-bridge-session-view .oc-conv-header .oc-conv-title{font-size:12px}
+.allde-bridge-session-view .oc-conv-page .oc-bridge-filter{position:static}
+.allde-bridge-session-view .oc-conv-page-meta{font-size:11px;opacity:.85;padding:0 2px 6px}
 `;
 function ocEnsureBridgeStyle(doc) {
   if (!doc) return;
@@ -213,14 +213,14 @@ function ocEnsureBridgeStyle(doc) {
     style.textContent = OC_BRIDGE_CSS;
     doc.head.appendChild(style);
   }
-  // OpenCode p39: VS Code 原生视图样式（任务架 / 活动 / 底部状态），排在后面以覆盖旧样式。
+  // AllDe p39: VS Code 原生视图样式（任务架 / 活动 / 底部状态），排在后面以覆盖旧样式。
   if (!doc.getElementById("oc-p39-native-css")) {
     const style = doc.createElement("style");
     style.id = "oc-p39-native-css";
     style.textContent = OC_P39_CSS;
     doc.head.appendChild(style);
   }
-  // OpenCode p44: 任务面板改进样式（状态色、分组、分段筛选、停止按钮红色、悬停稳定）。
+  // AllDe p44: 任务面板改进样式（状态色、分组、分段筛选、停止按钮红色、悬停稳定）。
   if (!doc.getElementById("oc-p44-css")) {
     const style = doc.createElement("style");
     style.id = "oc-p44-css";
@@ -229,8 +229,8 @@ function ocEnsureBridgeStyle(doc) {
   }
 }
 const OC_P39_CSS = `
-/* OpenCode p39-p41: 任务架 / Bridge 活动 / 底部状态 —— VS Code 原生视图样式（仅主题变量，无圆角卡片/阴影/彩色胶囊） */
-.opencode-bridge-task-shelf.oc-p39,.opencode-bridge-session-view.oc-p39{font-family:var(--vscode-font-family);font-size:var(--vscode-font-size,13px);color:var(--vscode-foreground)}
+/* AllDe p39-p41: 任务架 / Bridge 活动 / 底部状态 —— VS Code 原生视图样式（仅主题变量，无圆角卡片/阴影/彩色胶囊） */
+.allde-bridge-task-shelf.oc-p39,.allde-bridge-session-view.oc-p39{font-family:var(--vscode-font-family);font-size:var(--vscode-font-size,13px);color:var(--vscode-foreground)}
 .oc-p39 [hidden]{display:none!important}
 /* p43: 辅助栏视图标题被右侧图标挤成约 3px 的一条缝；页签已显示名称，隐藏重复标题 */
 .monaco-workbench .part.auxiliarybar.pane-composite-part > .composite.title > .title-label{display:none!important}
@@ -238,60 +238,60 @@ const OC_P39_CSS = `
 .oc-p39 .oc-p39-icon{flex:none;width:16px;display:inline-flex!important;align-items:center;justify-content:center;font-size:16px}
 .oc-p39 .oc-p39-badge{flex:none;display:inline-block;box-sizing:border-box;min-width:18px;height:18px;line-height:18px;padding:0 5px;border-radius:11px;font-size:11px;font-weight:400;text-align:center;text-transform:none;font-variant-numeric:tabular-nums;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}
 /* ---- p39 任务架：窗格标题 + 树行 ---- */
-.opencode-bridge-task-shelf.oc-p39{border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;margin:0!important;padding:0!important;gap:0!important;overflow:hidden}
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading{display:flex!important;align-items:center;gap:2px;height:22px;min-height:22px;box-sizing:border-box;padding:0 8px 0 2px!important;margin:0!important;border:0!important;border-top:1px solid var(--vscode-sideBarSectionHeader-border,transparent)!important;border-radius:0!important;background:var(--vscode-sideBarSectionHeader-background,transparent)!important;color:var(--vscode-sideBarSectionHeader-foreground,var(--vscode-foreground));cursor:pointer!important;user-select:none;box-shadow:none!important}
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading:focus-within{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading>strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:700;line-height:22px;text-transform:uppercase;color:inherit}
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-toggle{order:-1;flex:none;width:20px!important;height:22px!important;min-width:0!important;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;box-shadow:none!important;display:inline-flex;align-items:center;justify-content:center;font-size:16px!important;outline:0}
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-body{padding:0!important;margin:0!important;border:0!important;background:transparent!important}
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-session-todos-region{padding:0!important;margin:0!important;gap:0!important;border:0!important;background:transparent!important}
-.oc-p39 details.opencode-bridge-task-group{margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
-.oc-p39 summary.opencode-task-group-heading{list-style:none;display:flex!important;align-items:center;gap:6px;height:22px;min-height:22px;line-height:22px;box-sizing:border-box;padding:0 8px 0 10px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:var(--vscode-foreground)!important;font-size:inherit!important;font-weight:400!important;cursor:pointer;outline:0;user-select:none}
-.oc-p39 summary.opencode-task-group-heading::-webkit-details-marker,.oc-p39 .opencode-bridge-task-card>summary::-webkit-details-marker{display:none}
-.oc-p39 summary.opencode-task-group-heading::after,.oc-p39 summary.opencode-task-group-heading::before{display:none!important;content:none!important}
-.oc-p39 summary.opencode-task-group-heading:hover,.oc-p39 .opencode-bridge-task-card>summary:hover{background:var(--vscode-list-hoverBackground)!important}
-.oc-p39 summary.opencode-task-group-heading:focus-visible,.oc-p39 .opencode-bridge-task-card>summary:focus-visible{outline:1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder));outline-offset:-1px}
+.allde-bridge-task-shelf.oc-p39{border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;margin:0!important;padding:0!important;gap:0!important;overflow:hidden}
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-heading{display:flex!important;align-items:center;gap:2px;height:22px;min-height:22px;box-sizing:border-box;padding:0 8px 0 2px!important;margin:0!important;border:0!important;border-top:1px solid var(--vscode-sideBarSectionHeader-border,transparent)!important;border-radius:0!important;background:var(--vscode-sideBarSectionHeader-background,transparent)!important;color:var(--vscode-sideBarSectionHeader-foreground,var(--vscode-foreground));cursor:pointer!important;user-select:none;box-shadow:none!important}
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-heading:focus-within{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-heading>strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:700;line-height:22px;text-transform:uppercase;color:inherit}
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-toggle{order:-1;flex:none;width:20px!important;height:22px!important;min-width:0!important;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;box-shadow:none!important;display:inline-flex;align-items:center;justify-content:center;font-size:16px!important;outline:0}
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-body{padding:0!important;margin:0!important;border:0!important;background:transparent!important}
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-session-todos-region{padding:0!important;margin:0!important;gap:0!important;border:0!important;background:transparent!important}
+.oc-p39 details.allde-bridge-task-group{margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+.oc-p39 summary.allde-task-group-heading{list-style:none;display:flex!important;align-items:center;gap:6px;height:22px;min-height:22px;line-height:22px;box-sizing:border-box;padding:0 8px 0 10px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:var(--vscode-foreground)!important;font-size:inherit!important;font-weight:400!important;cursor:pointer;outline:0;user-select:none}
+.oc-p39 summary.allde-task-group-heading::-webkit-details-marker,.oc-p39 .allde-bridge-task-card>summary::-webkit-details-marker{display:none}
+.oc-p39 summary.allde-task-group-heading::after,.oc-p39 summary.allde-task-group-heading::before{display:none!important;content:none!important}
+.oc-p39 summary.allde-task-group-heading:hover,.oc-p39 .allde-bridge-task-card>summary:hover{background:var(--vscode-list-hoverBackground)!important}
+.oc-p39 summary.allde-task-group-heading:focus-visible,.oc-p39 .allde-bridge-task-card>summary:focus-visible{outline:1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder));outline-offset:-1px}
 .oc-p39 details[open]>summary>.oc-p39-twistie{transform:rotate(90deg)}
-.oc-p39 .opencode-task-group-dot{display:none!important}
-.oc-p39 .opencode-task-group-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit!important;font-weight:400!important}
-.oc-p39 .opencode-task-group-count{display:none!important}
+.oc-p39 .allde-task-group-dot{display:none!important}
+.oc-p39 .allde-task-group-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit!important;font-weight:400!important}
+.oc-p39 .allde-task-group-count{display:none!important}
 .oc-p39 [data-task-group="running"]>summary .oc-p39-icon{color:var(--vscode-charts-yellow)}
 .oc-p39 [data-task-group="unfinished"]>summary .oc-p39-icon{color:var(--vscode-errorForeground)}
 .oc-p39 [data-task-group="completed"]>summary .oc-p39-icon{color:var(--vscode-testing-iconPassed)}
-/* OpenCode p42: 空分组隐藏折叠箭头，计数徽标变淡 */
+/* AllDe p42: 空分组隐藏折叠箭头，计数徽标变淡 */
 .oc-p39 details.oc-p42-empty>summary>.oc-p39-twistie{visibility:hidden}
 .oc-p39 details.oc-p42-empty>summary .oc-p39-badge{opacity:.6}
 .oc-p39 .oc-p39-group-empty{height:22px;line-height:22px;padding-left:48px;color:var(--vscode-descriptionForeground);font-style:italic}
-.oc-p39 details.opencode-bridge-task-card{margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
-.oc-p39 .opencode-bridge-task-card>summary{list-style:none;position:relative;display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:6px;height:22px!important;min-height:22px!important;line-height:22px;box-sizing:border-box;padding:0 8px 0 26px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;cursor:pointer;overflow:hidden;outline:0}
-.oc-p39 .opencode-bridge-task-card>summary .opencode-bridge-todos-icon{display:none!important}
-.oc-p39 .opencode-bridge-task-card>summary .opencode-bridge-task-summary-labels{display:flex!important;flex:0 1 auto;min-width:0;overflow:hidden;align-items:center;gap:0;margin:0!important;padding:0!important}
-.oc-p39 .opencode-bridge-task-card>summary .opencode-bridge-task-title{display:block!important;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400!important;font-size:inherit!important;color:var(--vscode-foreground)!important;line-height:22px!important;margin:0!important}
-.oc-p39 .opencode-bridge-task-card>summary .opencode-bridge-task-state-pill{display:inline!important;margin:0 0 0 .5em!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;opacity:.7;font-size:.9em!important;font-weight:400!important}
-.oc-p39 .opencode-bridge-task-card>summary .opencode-bridge-task-summary-detail{display:block!important;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 0 0 .5em!important;padding:0!important;color:inherit!important;font-size:.9em!important;line-height:22px!important;opacity:.7!important}
-.oc-p39 .opencode-bridge-task-card>summary .opencode-bridge-task-pill{flex:none;display:inline!important;margin:0 0 0 auto!important;padding:0 0 0 6px!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;opacity:.7;font-size:.9em!important;font-weight:400!important;font-variant-numeric:tabular-nums}
-.oc-p39 .opencode-bridge-task-card>summary:hover .opencode-bridge-task-pill,.oc-p39 .opencode-bridge-task-card>summary:focus-within .opencode-bridge-task-pill{display:none!important}
+.oc-p39 details.allde-bridge-task-card{margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+.oc-p39 .allde-bridge-task-card>summary{list-style:none;position:relative;display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:6px;height:22px!important;min-height:22px!important;line-height:22px;box-sizing:border-box;padding:0 8px 0 26px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;cursor:pointer;overflow:hidden;outline:0}
+.oc-p39 .allde-bridge-task-card>summary .allde-bridge-todos-icon{display:none!important}
+.oc-p39 .allde-bridge-task-card>summary .allde-bridge-task-summary-labels{display:flex!important;flex:0 1 auto;min-width:0;overflow:hidden;align-items:center;gap:0;margin:0!important;padding:0!important}
+.oc-p39 .allde-bridge-task-card>summary .allde-bridge-task-title{display:block!important;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400!important;font-size:inherit!important;color:var(--vscode-foreground)!important;line-height:22px!important;margin:0!important}
+.oc-p39 .allde-bridge-task-card>summary .allde-bridge-task-state-pill{display:inline!important;margin:0 0 0 .5em!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;opacity:.7;font-size:.9em!important;font-weight:400!important}
+.oc-p39 .allde-bridge-task-card>summary .allde-bridge-task-summary-detail{display:block!important;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 0 0 .5em!important;padding:0!important;color:inherit!important;font-size:.9em!important;line-height:22px!important;opacity:.7!important}
+.oc-p39 .allde-bridge-task-card>summary .allde-bridge-task-pill{flex:none;display:inline!important;margin:0 0 0 auto!important;padding:0 0 0 6px!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;opacity:.7;font-size:.9em!important;font-weight:400!important;font-variant-numeric:tabular-nums}
+.oc-p39 .allde-bridge-task-card>summary:hover .allde-bridge-task-pill,.oc-p39 .allde-bridge-task-card>summary:focus-within .allde-bridge-task-pill{display:none!important}
 .oc-p39 .oc-p39-inline-actions{display:inline-flex;flex:none;align-items:center;gap:2px;margin-left:auto}
 .oc-p39 .oc-p39-inline-actions:empty{display:none}
 .oc-p39 .oc-p39-action{flex:none;width:22px;height:22px;min-width:0;display:inline-flex!important;align-items:center;justify-content:center;padding:0!important;margin:0!important;border:0!important;border-radius:5px;background:transparent!important;color:var(--vscode-icon-foreground,var(--vscode-foreground))!important;cursor:pointer;font-size:16px;outline:0}
 .oc-p39 .oc-p39-action:hover{background:var(--vscode-toolbar-hoverBackground)!important}
 .oc-p39 .oc-p39-action:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todos-body{padding:0!important;margin:0!important;border:0!important;background:transparent!important;gap:0!important;display:block!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current{display:none!important;align-items:center;gap:6px;height:22px;min-height:22px;box-sizing:border-box;padding:0 8px 0 42px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;overflow:hidden}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-body{display:flex!important;flex-direction:row!important;align-items:baseline;gap:.5em;min-width:0;overflow:hidden;white-space:nowrap}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-eyebrow{display:none!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-title{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:400!important;font-size:inherit!important;color:var(--vscode-foreground)!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-meta{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--vscode-descriptionForeground)!important;font-size:.9em!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo{display:flex!important;align-items:center;gap:6px;height:22px;min-height:22px;box-sizing:border-box;padding:0 8px 0 42px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo:hover{background:var(--vscode-list-hoverBackground)!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-step-index{display:none!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-icon,.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-icon{flex:none;width:16px;font-size:16px;display:inline-flex!important;justify-content:center}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo.completed .opencode-bridge-todo-icon{color:var(--vscode-testing-iconPassed)!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-labels{min-width:0;overflow:hidden}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:inherit!important}
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo.completed .opencode-bridge-todo-title{color:var(--vscode-descriptionForeground)!important;text-decoration:none!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todos-body{padding:0!important;margin:0!important;border:0!important;background:transparent!important;gap:0!important;display:block!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current{display:none!important;align-items:center;gap:6px;height:22px;min-height:22px;box-sizing:border-box;padding:0 8px 0 42px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;overflow:hidden}
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-body{display:flex!important;flex-direction:row!important;align-items:baseline;gap:.5em;min-width:0;overflow:hidden;white-space:nowrap}
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-eyebrow{display:none!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-title{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:400!important;font-size:inherit!important;color:var(--vscode-foreground)!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-meta{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--vscode-descriptionForeground)!important;font-size:.9em!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo{display:flex!important;align-items:center;gap:6px;height:22px;min-height:22px;box-sizing:border-box;padding:0 8px 0 42px!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo:hover{background:var(--vscode-list-hoverBackground)!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo-step-index{display:none!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo-icon,.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-icon{flex:none;width:16px;font-size:16px;display:inline-flex!important;justify-content:center}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo.completed .allde-bridge-todo-icon{color:var(--vscode-testing-iconPassed)!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo-labels{min-width:0;overflow:hidden}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:inherit!important}
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo.completed .allde-bridge-todo-title{color:var(--vscode-descriptionForeground)!important;text-decoration:none!important}
 /* ---- p40 活动区：筛选框 + 分区 + 22px 行 ---- */
-.opencode-bridge-session-view.oc-p39 .oc-p40-filter{flex:none;display:flex;align-items:center;padding:4px 8px 4px 8px;border:0;background:transparent}
+.allde-bridge-session-view.oc-p39 .oc-p40-filter{flex:none;display:flex;align-items:center;padding:4px 8px 4px 8px;border:0;background:transparent}
 .oc-p39 .oc-p40-filter-box{flex:1;min-width:0;display:flex;align-items:center;height:24px;box-sizing:border-box;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);border-radius:2px}
 .oc-p39 .oc-p40-filter-box:focus-within{border-color:var(--vscode-focusBorder)}
 .oc-p39 .oc-p40-filter-input{flex:1;min-width:0;height:22px;box-sizing:border-box;padding:0 6px;border:0;outline:0;background:transparent;color:inherit;font-family:inherit;font-size:var(--vscode-font-size,13px)}
@@ -300,7 +300,7 @@ const OC_P39_CSS = `
 .oc-p39 .oc-p40-filter-select option{background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground)}
 .oc-p39 .oc-p40-filter-icon{flex:none;width:22px;display:inline-flex!important;align-items:center;justify-content:center;font-size:16px;color:var(--vscode-descriptionForeground)}
 .oc-p39 .oc-p40-filter-box.active .oc-p40-filter-icon{color:var(--vscode-inputOption-activeForeground,var(--vscode-foreground))}
-.opencode-bridge-session-view.oc-p39 .opencode-bridge-session-timeline{padding:0!important;gap:0!important;display:block!important}
+.allde-bridge-session-view.oc-p39 .allde-bridge-session-timeline{padding:0!important;gap:0!important;display:block!important}
 .oc-p39 .oc-p40-section-head{display:flex;align-items:center;gap:2px;height:22px;line-height:22px;box-sizing:border-box;padding:0 8px 0 2px;cursor:pointer;user-select:none;outline:0;font-size:11px;font-weight:700;text-transform:uppercase;color:var(--vscode-foreground)}
 .oc-p39 .oc-p40-section-head:hover{background:var(--vscode-list-hoverBackground)}
 .oc-p39 .oc-p40-section-head:focus{outline:1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder));outline-offset:-1px}
@@ -317,7 +317,7 @@ const OC_P39_CSS = `
 .oc-p39 .oc-p40-row.state-progress .oc-p39-icon{color:var(--vscode-descriptionForeground)}
 .oc-p39 .oc-p40-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .oc-p39 .oc-p40-target{margin-left:.6em}
-/* OpenCode p42: 说明列至少留 3.5em，避免被挤成「O..」；客户端下拉加左内边距 */
+/* AllDe p42: 说明列至少留 3.5em，避免被挤成「O..」；客户端下拉加左内边距 */
 .oc-p39 .oc-p40-desc{flex:1 1 0;min-width:3.5em;overflow:hidden;text-overflow:ellipsis;margin-left:.2em;font-size:.9em;opacity:.7}
 .oc-p39 .oc-p40-dur{flex:none;margin-left:auto;padding-left:6px;font-size:.9em;font-variant-numeric:tabular-nums;opacity:.7}
 .oc-p39 .oc-p40-detail{margin:0 0 4px 0;padding:4px 8px 6px 46px;border:0;background:transparent;font-size:12px;color:var(--vscode-foreground);cursor:auto}
@@ -328,24 +328,24 @@ const OC_P39_CSS = `
 .oc-p39 .oc-p40-detail-actions{display:flex;gap:12px;margin-top:4px}
 .oc-p39 .oc-p40-link{padding:0;border:0;background:transparent;color:var(--vscode-textLink-foreground);font:inherit;cursor:pointer}
 .oc-p39 .oc-p40-link:hover{color:var(--vscode-textLink-activeForeground);text-decoration:underline}
-.oc-p39 .oc-p40-detail .opencode-bridge-tool-items,.oc-p39 .oc-p40-detail .opencode-bridge-mini-diff{margin-top:4px}
+.oc-p39 .oc-p40-detail .allde-bridge-tool-items,.oc-p39 .oc-p40-detail .allde-bridge-mini-diff{margin-top:4px}
 .oc-p39 .oc-p40-conv-head{display:flex;white-space:nowrap;overflow:hidden;align-items:center;gap:4px;height:24px;padding:0 8px 0 4px;border-bottom:1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-widget-border,transparent))}
 .oc-p39 .oc-p40-conv-head .oc-p40-label{font-weight:600}
 .oc-p39 .oc-p40-empty{padding:8px 20px;line-height:18px;color:var(--vscode-descriptionForeground)}
 /* ---- p41 底部紧凑状态 ---- */
-.opencode-bridge-session-view.oc-p39 .opencode-bridge-session-footer{display:block!important;flex:none;margin:0!important;padding:3px 8px 5px 10px!important;border:0!important;border-top:1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-panel-border,transparent))!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font-size:12px}
-.oc-p39 .opencode-bridge-session-connection-row{display:block!important;margin:0!important;padding:0!important;gap:0!important;border:0!important;background:transparent!important}
-.oc-p39 .opencode-bridge-session-connection-header{display:flex!important;align-items:center;gap:6px;height:22px;min-height:22px;margin:0!important;padding:0!important}
-.oc-p39 .opencode-bridge-session-connection-info{display:flex!important;flex-direction:row!important;align-items:center;flex:1;min-width:0;gap:8px;margin:0!important}
-.oc-p39 .opencode-bridge-session-connection-heading{display:flex!important;align-items:center;gap:6px;min-width:0;flex:0 1 auto;overflow:hidden}
-.oc-p39 .opencode-bridge-session-connection-heading>strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400!important;font-size:12px!important;color:var(--vscode-foreground)}
-.oc-p39 .opencode-bridge-session-connection-description{display:none!important}
-.oc-p39 .opencode-bridge-session-failure-link{flex:none;padding:0!important;border:0!important;background:transparent!important;color:var(--vscode-textLink-foreground)!important;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
-.oc-p39 .opencode-bridge-session-collapse-button{display:none!important}
-.oc-p39 .opencode-bridge-session-dot{flex:none;width:8px!important;height:8px!important;border-radius:50%;margin:0!important;box-shadow:none!important;animation:none!important;background:var(--vscode-descriptionForeground)!important}
-.oc-p39 .opencode-bridge-session-dot.state-connected{background:var(--vscode-testing-iconPassed)!important}
-.oc-p39 .opencode-bridge-session-dot.state-running,.oc-p39 .opencode-bridge-session-dot.state-starting{background:var(--vscode-charts-yellow)!important}
-.oc-p39 .opencode-bridge-session-dot.state-error,.oc-p39 .opencode-bridge-session-dot.oc-p41-failed{background:var(--vscode-errorForeground)!important}
+.allde-bridge-session-view.oc-p39 .allde-bridge-session-footer{display:block!important;flex:none;margin:0!important;padding:3px 8px 5px 10px!important;border:0!important;border-top:1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-panel-border,transparent))!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font-size:12px}
+.oc-p39 .allde-bridge-session-connection-row{display:block!important;margin:0!important;padding:0!important;gap:0!important;border:0!important;background:transparent!important}
+.oc-p39 .allde-bridge-session-connection-header{display:flex!important;align-items:center;gap:6px;height:22px;min-height:22px;margin:0!important;padding:0!important}
+.oc-p39 .allde-bridge-session-connection-info{display:flex!important;flex-direction:row!important;align-items:center;flex:1;min-width:0;gap:8px;margin:0!important}
+.oc-p39 .allde-bridge-session-connection-heading{display:flex!important;align-items:center;gap:6px;min-width:0;flex:0 1 auto;overflow:hidden}
+.oc-p39 .allde-bridge-session-connection-heading>strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400!important;font-size:12px!important;color:var(--vscode-foreground)}
+.oc-p39 .allde-bridge-session-connection-description{display:none!important}
+.oc-p39 .allde-bridge-session-failure-link{flex:none;padding:0!important;border:0!important;background:transparent!important;color:var(--vscode-textLink-foreground)!important;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.oc-p39 .allde-bridge-session-collapse-button{display:none!important}
+.oc-p39 .allde-bridge-session-dot{flex:none;width:8px!important;height:8px!important;border-radius:50%;margin:0!important;box-shadow:none!important;animation:none!important;background:var(--vscode-descriptionForeground)!important}
+.oc-p39 .allde-bridge-session-dot.state-connected{background:var(--vscode-testing-iconPassed)!important}
+.oc-p39 .allde-bridge-session-dot.state-running,.oc-p39 .allde-bridge-session-dot.state-starting{background:var(--vscode-charts-yellow)!important}
+.oc-p39 .allde-bridge-session-dot.state-error,.oc-p39 .allde-bridge-session-dot.oc-p41-failed{background:var(--vscode-errorForeground)!important}
 .oc-p39 .oc-p41-actionbar{display:flex!important;flex:none;align-items:center;gap:2px;margin:0 0 0 auto!important;padding:0!important;border:0!important;background:transparent!important;flex-wrap:nowrap!important}
 .oc-p39 .oc-p41-actionbar .monaco-button{flex:none!important;width:22px!important;min-width:0!important;height:22px!important;padding:0!important;margin:0!important;border:0!important;border-radius:5px!important;background:transparent!important;color:var(--vscode-icon-foreground,var(--vscode-foreground))!important;display:inline-flex!important;align-items:center;justify-content:center;box-shadow:none!important;outline-offset:-1px}
 .oc-p39 .oc-p41-actionbar .monaco-button[hidden]{display:none!important}
@@ -354,17 +354,17 @@ const OC_P39_CSS = `
 .oc-p39 .oc-p41-actionbar .monaco-button .codicon{font-size:16px!important;margin:0!important}
 .oc-p39 .oc-p41-start-row{padding:6px 0 4px}
 .oc-p39 .oc-p41-start-row .monaco-button{width:100%;max-width:300px;box-sizing:border-box;margin:0 auto}
-.oc-p39 .opencode-bridge-session-footer-details{display:block!important;margin:0!important;padding:0!important;gap:0!important;border:0!important;background:transparent!important}
-.oc-p39 .opencode-bridge-session-stats{display:block!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;grid-template-columns:none!important}
+.oc-p39 .allde-bridge-session-footer-details{display:block!important;margin:0!important;padding:0!important;gap:0!important;border:0!important;background:transparent!important}
+.oc-p39 .allde-bridge-session-stats{display:block!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;grid-template-columns:none!important}
 .oc-p39 .oc-stats-line{padding:0 0 0 14px!important;line-height:18px;font-size:12px;opacity:1!important;color:var(--vscode-descriptionForeground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .oc-p39 .oc-stats-line .oc-bad{color:var(--vscode-errorForeground)}
-.oc-p39 .opencode-bridge-session-health{display:flex;align-items:center;gap:6px;line-height:18px;padding:0 0 0 0!important;margin:0!important;font-size:12px;color:var(--vscode-descriptionForeground);overflow:hidden;white-space:nowrap}
-.oc-p39 .opencode-bridge-session-health .opencode-bridge-session-dot{width:8px!important;height:8px!important}
-.oc-p39 .opencode-bridge-session-health-text{overflow:hidden;text-overflow:ellipsis}
-.oc-p39 .opencode-bridge-session-meta,.oc-p39 .opencode-bridge-session-hint{display:none!important}
-.opencode-bridge-session-view.oc-p39.oc-p41-stopped .opencode-bridge-session-stats{display:none!important}
+.oc-p39 .allde-bridge-session-health{display:flex;align-items:center;gap:6px;line-height:18px;padding:0 0 0 0!important;margin:0!important;font-size:12px;color:var(--vscode-descriptionForeground);overflow:hidden;white-space:nowrap}
+.oc-p39 .allde-bridge-session-health .allde-bridge-session-dot{width:8px!important;height:8px!important}
+.oc-p39 .allde-bridge-session-health-text{overflow:hidden;text-overflow:ellipsis}
+.oc-p39 .allde-bridge-session-meta,.oc-p39 .allde-bridge-session-hint{display:none!important}
+.allde-bridge-session-view.oc-p39.oc-p41-stopped .allde-bridge-session-stats{display:none!important}
 `;
-// ---- OpenCode p44: 任务面板改进（状态按实际结果、命令轮询合并、批量摘要、heredoc 标题、按任务分组） ----
+// ---- AllDe p44: 任务面板改进（状态按实际结果、命令轮询合并、批量摘要、heredoc 标题、按任务分组） ----
 // heredoc：`cmd <<'TAG'` 之后到 TAG 行为脚本正文，不应按换行拆成「步」。
 function ocP44SplitHeredoc(cmd) {
   const lines = String(cmd || "").split(/\r?\n/);
@@ -504,12 +504,12 @@ function ocP44CountStates(activities) {
   }
   return { running, failed, failedTool };
 }
-const OC_P44_TASK_SEG_KEY = "opencode.bridge.p44.taskSegment";
-const OC_P44_GROUPS_KEY = "opencode.bridge.p44.groups";
+const OC_P44_TASK_SEG_KEY = "allde.bridge.p44.taskSegment";
+const OC_P44_GROUPS_KEY = "allde.bridge.p44.groups";
 function ocP44LoadJson(key, fallback) { try { const v = JSON.parse(globalThis.localStorage?.getItem(key) || "null"); return v ?? fallback; } catch { return fallback; } }
 function ocP44SaveJson(key, value2) { try { globalThis.localStorage?.setItem(key, JSON.stringify(value2)); } catch { } }
 const OC_P44_CSS = `
-/* OpenCode p44: 任务面板改进 */
+/* AllDe p44: 任务面板改进 */
 .oc-p39 .oc-p40-row{border-left:2px solid transparent}
 .oc-p39 .oc-p40-row.state-completed .oc-p39-icon{color:var(--vscode-testing-iconPassed,var(--vscode-charts-green))}
 .oc-p39 .oc-p40-row.state-error{border-left-color:color-mix(in srgb,var(--vscode-errorForeground) 55%,transparent);background:color-mix(in srgb,var(--vscode-errorForeground) 6%,transparent)}
@@ -558,27 +558,27 @@ const OC_P44_CSS = `
 .oc-p39 .oc-p44-seg button[data-seg="completed"]:not(.active) .codicon{color:var(--vscode-testing-iconPassed)}
 .oc-p39 .oc-p44-seg .oc-p44-seg-n{font-variant-numeric:tabular-nums;opacity:.85}
 .oc-p39 .oc-p44-seg .oc-p44-seg-calls{font-size:10px;opacity:.85}
-.oc-p39.oc-p44-seg-mode summary.opencode-task-group-heading{display:none!important}
-.oc-p39.oc-p44-seg-mode details.opencode-bridge-task-group.oc-p44-seg-hidden{display:none!important}
-.oc-p39.oc-p44-seg-mode .opencode-bridge-task-card>summary{padding-left:10px!important}
+.oc-p39.oc-p44-seg-mode summary.allde-task-group-heading{display:none!important}
+.oc-p39.oc-p44-seg-mode details.allde-bridge-task-group.oc-p44-seg-hidden{display:none!important}
+.oc-p39.oc-p44-seg-mode .allde-bridge-task-card>summary{padding-left:10px!important}
 /* 底部：统计行「失败 N」可点击筛选；停止按钮红色；悬停稳定 */
 .oc-p39 .oc-stats-line .oc-p44-fail{cursor:pointer;border-radius:3px;padding:0 2px}
 .oc-p39 .oc-stats-line .oc-p44-fail:hover{text-decoration:underline}
 .oc-p39 .oc-stats-line .oc-p44-fail.active{background:color-mix(in srgb,var(--vscode-errorForeground) 18%,transparent);text-decoration:none}
-.oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button,.oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button .codicon{color:var(--vscode-errorForeground,#f14c4c)!important}
-.oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button:hover:not(.disabled){background:color-mix(in srgb,var(--vscode-errorForeground,#f14c4c) 18%,transparent)!important}
+.oc-p39 .oc-p41-actionbar .monaco-button.allde-bridge-session-start-stop-button,.oc-p39 .oc-p41-actionbar .monaco-button.allde-bridge-session-start-stop-button .codicon{color:var(--vscode-errorForeground,#f14c4c)!important}
+.oc-p39 .oc-p41-actionbar .monaco-button.allde-bridge-session-start-stop-button:hover:not(.disabled){background:color-mix(in srgb,var(--vscode-errorForeground,#f14c4c) 18%,transparent)!important}
 .oc-p39 .oc-p41-actionbar .monaco-button,.oc-p39 .oc-p41-actionbar .monaco-button *{transition:none!important}
 /* bridge-ui-20261128b: 侧栏底部未运行时：状态文字占左侧（超长省略，悬停看全文），图标靠右，不再挤出「打开 Bridge 页面」链接 */
-.oc-p39 .opencode-bridge-session-connection-header{overflow:hidden}
-.oc-p39 .opencode-bridge-session-connection-info{flex:1 1 auto!important;min-width:0!important;overflow:hidden}
-.oc-p39 .opencode-bridge-session-connection-heading{flex:1 1 auto!important;min-width:0!important}
-.oc-p39 .opencode-bridge-session-dot{flex:none!important}
-.oc-p39 .opencode-bridge-session-failure-link{display:none!important}
-.oc-p39 .opencode-bridge-session-dot.oc-p41-failed+strong{cursor:pointer;color:var(--vscode-errorForeground)!important}
+.oc-p39 .allde-bridge-session-connection-header{overflow:hidden}
+.oc-p39 .allde-bridge-session-connection-info{flex:1 1 auto!important;min-width:0!important;overflow:hidden}
+.oc-p39 .allde-bridge-session-connection-heading{flex:1 1 auto!important;min-width:0!important}
+.oc-p39 .allde-bridge-session-dot{flex:none!important}
+.oc-p39 .allde-bridge-session-failure-link{display:none!important}
+.oc-p39 .allde-bridge-session-dot.oc-p41-failed+strong{cursor:pointer;color:var(--vscode-errorForeground)!important}
 .oc-p39 .oc-p41-actionbar{flex:0 0 auto!important;margin-left:auto!important}
 .oc-p39 .oc-p41-start-row .monaco-button{width:auto!important;min-width:96px;max-width:none;padding:0 18px!important;height:26px;display:flex;margin:0 auto}
 /* p44b: 任务架适配任意宿主（侧栏 / 面板 / 编辑区页面 / 浮窗）。宽度按任务区自身计算，不依赖侧栏容器 */
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-session-todos-region{container-type:inline-size;container-name:ocp44tasks}
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-session-todos-region{container-type:inline-size;container-name:ocp44tasks}
 .oc-p39 .oc-p44-seg{max-width:420px;box-sizing:border-box}
 .oc-p39 .oc-p44-seg .oc-p44-seg-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
 @container ocp44tasks (max-width:340px){.oc-p39 .oc-p44-seg .oc-p44-seg-calls{display:none}}
@@ -591,17 +591,17 @@ const OC_P44_CSS = `
 .oc-p39 .oc-p44-shelf-empty .oc-p40-link{padding:0;border:0;background:transparent;color:var(--vscode-textLink-foreground);font:inherit;cursor:pointer}
 .oc-p39 .oc-p44-shelf-empty .oc-p40-link:hover{text-decoration:underline}
 /* 停靠出去（data-oc-docked）：只有任务区搬走，标题由页签/视图标题显示，这里补足内边距与空状态说明 */
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-task-shelf-body{container-type:inline-size;container-name:ocp44dock;box-sizing:border-box}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-session-todos-region{padding:4px 0 8px!important;box-sizing:border-box}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-seg{margin:4px 12px 6px 12px}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty{display:block;height:auto;line-height:1.5;white-space:normal;padding:16px 12px 8px 12px;max-width:560px}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty>.codicon{display:block;width:auto;text-align:left;font-size:24px;margin:0 0 8px 0}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-title{display:block;color:var(--vscode-foreground);font-weight:600}
-.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-hint,.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-more{display:block;margin-top:4px}
-@container ocp44dock (min-width:560px){.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-session-todos-region{padding:8px 12px 16px!important;max-width:1040px}}
-@container ocp44dock (min-width:900px){.opencode-bridge-task-shelf.oc-p39[data-oc-docked="1"] .opencode-bridge-session-todos-region{padding:12px 20px 20px!important}}
+.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .allde-bridge-task-shelf-body{container-type:inline-size;container-name:ocp44dock;box-sizing:border-box}
+.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .allde-bridge-session-todos-region{padding:4px 0 8px!important;box-sizing:border-box}
+.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-seg{margin:4px 12px 6px 12px}
+.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty{display:block;height:auto;line-height:1.5;white-space:normal;padding:16px 12px 8px 12px;max-width:560px}
+.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty>.codicon{display:block;width:auto;text-align:left;font-size:24px;margin:0 0 8px 0}
+.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-title{display:block;color:var(--vscode-foreground);font-weight:600}
+.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-hint,.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .oc-p44-shelf-empty .oc-p44-empty-more{display:block;margin-top:4px}
+@container ocp44dock (min-width:560px){.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .allde-bridge-session-todos-region{padding:8px 12px 16px!important;max-width:1040px}}
+@container ocp44dock (min-width:900px){.allde-bridge-task-shelf.oc-p39[data-oc-docked="1"] .allde-bridge-session-todos-region{padding:12px 20px 20px!important}}
 `;
-// OpenCode p40: 活动行的人话标签：动词 + 主要对象（命令/路径），其余进描述与悬停提示。
+// AllDe p40: 活动行的人话标签：动词 + 主要对象（命令/路径），其余进描述与悬停提示。
 function ocP40Describe(activity) {
   const p = activity.presentation ?? { kind: "generic", title: activity.tool };
   const human = ocHumanizeActivity(activity, p);
@@ -624,7 +624,7 @@ function ocP40Describe(activity) {
       verb = d.split(" · ")[0];
     }
     target = seg.replace(/\s+/g, " ").slice(0, 200) || folder || "";
-    // OpenCode p44: 原「+N 步」实为 &&、||、; 或换行串起的后续命令条数（不含开头 cd）；heredoc 正文不再计入。
+    // AllDe p44: 原「+N 步」实为 &&、||、; 或换行串起的后续命令条数（不含开头 cd）；heredoc 正文不再计入。
     if (segs.length > 1) {
       extra = `另 ${segs.length - 1} 条命令`;
       extraTitle = `后续命令：\n${segs.slice(1, 8).map((x) => `· ${x.slice(0, 160)}`).join("\n")}${segs.length > 8 ? `\n… 共 ${segs.length - 1} 条` : ""}`;
@@ -672,12 +672,12 @@ function ocP40Head(text2, max = 20) {
   const lines = String(text2 ?? "").replace(/\s+$/, "").split(/\r?\n/);
   return lines.length > max ? `${lines.slice(0, max).join("\n")}\n… 另有 ${lines.length - max} 行` : lines.join("\n");
 }
-const OC_P40_SECTIONS_KEY = "opencode.bridge.p40.sections";
+const OC_P40_SECTIONS_KEY = "allde.bridge.p40.sections";
 function ocP40LoadSections() { try { const v = JSON.parse(globalThis.localStorage?.getItem(OC_P40_SECTIONS_KEY) || "{}"); return { running: v.running === true, failed: v.failed === true, recent: v.recent === true }; } catch { return { running: false, failed: false, recent: false }; } }
-// OpenCode p39: 仅开发/截图用的示例数据：localStorage "opencode.bridge.uiSeed" = "1" 或环境变量 OC_BRIDGE_UI_SEED=1 时才生效。
+// AllDe p39: 仅开发/截图用的示例数据：localStorage "allde.bridge.uiSeed" = "1" 或环境变量 OC_BRIDGE_UI_SEED=1 时才生效。
 function ocP39SeedEnabled() {
   try {
-    if (globalThis.localStorage?.getItem("opencode.bridge.uiSeed") === "1") return true;
+    if (globalThis.localStorage?.getItem("allde.bridge.uiSeed") === "1") return true;
     return globalThis.vscode?.process?.env?.OC_BRIDGE_UI_SEED === "1";
   } catch { return false; }
 }
@@ -717,9 +717,9 @@ function ocP39Seed(status2) {
   return { ...status2, state: "running", connected: true, activeRequests: 2, revision: 777777, taskId: "seed-task-1", activities: seed.activities, tasks: seed.tasks, todos: [], stats: seed.stats, startFailure: void 0, lastError: void 0 };
 }
 function ocTaskShelfUserHidden() {
-  try { return globalThis.localStorage?.getItem("opencode.chat.taskShelfHidden") === "1"; } catch { return false; }
+  try { return globalThis.localStorage?.getItem("allde.chat.taskShelfHidden") === "1"; } catch { return false; }
 }
-// OpenCode chat-split: 对话（= Bridge 任务，工具调用按 activity.taskId 归属）的状态与配色。
+// AllDe chat-split: 对话（= Bridge 任务，工具调用按 activity.taskId 归属）的状态与配色。
 const OC_CONV_COLORS = { running: "var(--vscode-charts-yellow,#d7ba7d)", done: "var(--vscode-charts-green,#89d185)", error: "var(--vscode-errorForeground,#f48771)" };
 // task-calls: 任务详情 = 实时调用 + 扩展侧按任务归属的历史调用；同一工具、开始时间相差 3 秒内算同一次（实时行优先）。
 function ocMergeTaskCalls(live, history) {
@@ -762,7 +762,7 @@ function ocConvTime(ms) {
   return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { month: "2-digit", day: "2-digit" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 const OC_CONV_UNLINKED_ID = "__oc_unlinked__";
-var OpenCodeBridgeSessionView = class extends Disposable {
+var AllDeBridgeSessionView = class extends Disposable {
   constructor(parent, taskShelfParent, onShelfLayout, commandService, contextMenuService) {
     super();
     this.onShelfLayout = onShelfLayout;
@@ -793,7 +793,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.statusRefresher = new BridgeStatusRefresher(
       () => this.commandService.executeCommand(BRIDGE_GET_STATUS3),
       (status2, force) => {
-        status2 = ocP39Seed(status2); // OpenCode p39: 截图用示例数据（默认关闭）
+        status2 = ocP39Seed(status2); // AllDe p39: 截图用示例数据（默认关闭）
         this.lastStatus = status2;
         this.render(status2, force);
       },
@@ -809,22 +809,22 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.suppressScrollTracking = false;
     this.userScrollActiveUntil = 0;
     this.taskShelfParent = taskShelfParent;
-    taskShelfParent.classList.add("opencode-unified-tasks");
-    this.taskShelf = append(taskShelfParent, $(".opencode-bridge-task-shelf"));
+    taskShelfParent.classList.add("allde-unified-tasks");
+    this.taskShelf = append(taskShelfParent, $(".allde-bridge-task-shelf"));
     taskShelfParent.insertBefore(this.taskShelf, taskShelfParent.firstChild);
     this.taskShelf.hidden = true;
-    // OpenCode: 标题栏「任务」开关（opencode.chat.toggleTaskShelf）改变时同步显示状态。
-    this._register(addDisposableListener(globalThis, "opencode-task-shelf-visibility", () => {
+    // AllDe: 标题栏「任务」开关（allde.chat.toggleTaskShelf）改变时同步显示状态。
+    this._register(addDisposableListener(globalThis, "allde-task-shelf-visibility", () => {
       this.setVisible(this.visible, this.taskShelfBridgeMode);
       this.onShelfLayout();
     }));
-    void Promise.resolve(this.commandService.executeCommand("opencode.chat.syncTaskShelfContext")).catch(() => void 0);
-    const shelfHeading = append(this.taskShelf, $(".opencode-bridge-task-shelf-heading"));
-    this.taskShelfTitle = append(shelfHeading, $("strong", void 0, localizeBridge("opencodeBridgeSession.unifiedTasks", "\u4EFB\u52A1")));
-    this.taskShelfToggle = append(shelfHeading, $("button.opencode-bridge-task-shelf-toggle"));
+    void Promise.resolve(this.commandService.executeCommand("allde.chat.syncTaskShelfContext")).catch(() => void 0);
+    const shelfHeading = append(this.taskShelf, $(".allde-bridge-task-shelf-heading"));
+    this.taskShelfTitle = append(shelfHeading, $("strong", void 0, localizeBridge("alldeBridgeSession.unifiedTasks", "\u4EFB\u52A1")));
+    this.taskShelfToggle = append(shelfHeading, $("button.allde-bridge-task-shelf-toggle"));
     this.taskShelfToggle.type = "button";
     this.taskShelfToggle.textContent = "\u2304";
-    this.taskShelfToggle.setAttribute("aria-label", localizeBridge("opencodeBridgeSession.collapseTasks", "\u6536\u8D77\u4EFB\u52A1"));
+    this.taskShelfToggle.setAttribute("aria-label", localizeBridge("alldeBridgeSession.collapseTasks", "\u6536\u8D77\u4EFB\u52A1"));
     this.taskShelfToggle.setAttribute("aria-expanded", "true");
     this._register(addDisposableListener(this.taskShelfToggle, "click", () => {
       this.taskShelfCollapsed = !this.taskShelfCollapsed;
@@ -834,7 +834,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       this.applyTaskShelfHeight();
       this.onShelfLayout();
     }));
-    // OpenCode p39: 任务架标题改为 VS Code 窗格标题：折叠箭头 + 大写「任务」+ 计数徽标；点击整行折叠/展开。
+    // AllDe p39: 任务架标题改为 VS Code 窗格标题：折叠箭头 + 大写「任务」+ 计数徽标；点击整行折叠/展开。
     this.taskShelf.classList.add("oc-p39");
     this.taskShelfToggle.textContent = "";
     this.taskShelfToggle.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronDown));
@@ -848,7 +848,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       if (event.target?.closest?.("button")) return;
       this.taskShelfToggle.click();
     }));
-    // OpenCode ae-dock-step07: 按住「任务」标题拖动，可停靠到侧栏/面板/页面/独立窗口
+    // AllDe ae-dock-step07: 按住「任务」标题拖动，可停靠到侧栏/面板/页面/独立窗口
     shelfHeading.draggable = true;
     shelfHeading.style.cursor = "grab";
     this._register(addDisposableListener(shelfHeading, "dragstart", (e) => {
@@ -870,13 +870,13 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         globalThis.__ocDomDockDrag = void 0;
       }, 0);
     }));
-    this.taskShelfBody = append(this.taskShelf, $(".opencode-bridge-task-shelf-body"));
-    // OpenCode: 用户要求去掉任务标题右上角「···」按钮；菜单节点保留但不挂到界面，供原有渲染逻辑写入。
-    const taskMenu = $("details.opencode-bridge-task-menu");
+    this.taskShelfBody = append(this.taskShelf, $(".allde-bridge-task-shelf-body"));
+    // AllDe: 用户要求去掉任务标题右上角「···」按钮；菜单节点保留但不挂到界面，供原有渲染逻辑写入。
+    const taskMenu = $("details.allde-bridge-task-menu");
     const menuSummary = append(taskMenu, $("summary", void 0, "\xB7\xB7\xB7"));
     menuSummary.setAttribute("aria-label", "\u4EFB\u52A1\u64CD\u4F5C");
-    this.taskMenuBody = append(taskMenu, $(".opencode-bridge-task-menu-body"));
-    this.taskShelfResizeHandle = append(this.taskShelf, $(".opencode-bridge-task-shelf-resize"));
+    this.taskMenuBody = append(taskMenu, $(".allde-bridge-task-menu-body"));
+    this.taskShelfResizeHandle = append(this.taskShelf, $(".allde-bridge-task-shelf-resize"));
     this.taskShelfResizeHandle.setAttribute("role", "separator");
     this.taskShelfResizeHandle.setAttribute("aria-orientation", "horizontal");
     this.taskShelfResizeHandle.setAttribute("aria-label", "\u62D6\u52A8\u8C03\u6574\u4EFB\u52A1\u533A\u9AD8\u5EA6\uFF1B\u65B9\u5411\u952E\u5FAE\u8C03\uFF0CHome \u6062\u590D\u9ED8\u8BA4");
@@ -884,7 +884,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.taskShelfResizeHandle.hidden = true;
     this.installTaskShelfResize();
     if (typeof ResizeObserver !== "undefined") {
-      // OpenCode chat-narrow-resize-20261124: this observer used to call onShelfLayout() (a full chat view relayout) on every width change too,
+      // AllDe chat-narrow-resize-20261124: this observer used to call onShelfLayout() (a full chat view relayout) on every width change too,
       // i.e. the whole chat was laid out twice per frame of a sash drag. Only a height change moves the chat.
       const ocShelfHeights = new WeakMap();
       const observer = new ResizeObserver((entries) => {
@@ -903,24 +903,24 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       this._register(toDisposable(() => observer.disconnect()));
     }
     this._register(addDisposableListener(this.taskShelf, "wheel", (event) => event.stopPropagation()));
-    this.root = append(parent, $(".opencode-bridge-session-view"));
+    this.root = append(parent, $(".allde-bridge-session-view"));
     ocEnsureBridgeStyle(parent.ownerDocument);
     this.ocFilter = ocLoadFilter();
-    // OpenCode p40: 「仅失败」芯片已由「失败」分区取代；文字筛选不跨会话保留。
+    // AllDe p40: 「仅失败」芯片已由「失败」分区取代；文字筛选不跨会话保留。
     this.root.classList.add("oc-p39");
     this.ocFilter.failedOnly = false;
     this.ocFilter.text = "";
     this.root.style.display = "none";
-    this.multiTaskTabs = append(this.root, $(".opencode-bridge-session-tabs"));
+    this.multiTaskTabs = append(this.root, $(".allde-bridge-session-tabs"));
     this.multiTaskTabs.setAttribute("role", "tablist");
-    this.multiTaskTabs.setAttribute("aria-label", localizeBridge("opencodeBridgeSession.navigation", "Bridge views"));
-    this.tasksTab = append(this.multiTaskTabs, $("button.opencode-bridge-session-tab"));
+    this.multiTaskTabs.setAttribute("aria-label", localizeBridge("alldeBridgeSession.navigation", "Bridge views"));
+    this.tasksTab = append(this.multiTaskTabs, $("button.allde-bridge-session-tab"));
     this.tasksTab.type = "button";
     this.tasksTab.setAttribute("role", "tab");
-    this.activityTab = append(this.multiTaskTabs, $("button.opencode-bridge-session-tab"));
+    this.activityTab = append(this.multiTaskTabs, $("button.allde-bridge-session-tab"));
     this.activityTab.type = "button";
     this.activityTab.setAttribute("role", "tab");
-    this.activityTab.textContent = localizeBridge("opencodeBridgeSession.activityTab", "Activity");
+    this.activityTab.textContent = localizeBridge("alldeBridgeSession.activityTab", "Activity");
     this.multiTaskTabs.hidden = true;
     this._register(addDisposableListener(this.tasksTab, "click", () => this.selectMultiTaskTab("tasks")));
     this._register(addDisposableListener(this.activityTab, "click", () => this.selectMultiTaskTab("activities")));
@@ -933,70 +933,70 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       this.selectMultiTaskTab(tab);
       (tab === "tasks" ? this.tasksTab : this.activityTab).focus();
     }));
-    this.localTaskEditor = append(this.taskShelfBody, $("form.opencode-bridge-task-local-editor"));
+    this.localTaskEditor = append(this.taskShelfBody, $("form.allde-bridge-task-local-editor"));
     this.localTaskEditor.hidden = true;
-    const nameLabel = append(this.localTaskEditor, $("label.opencode-bridge-task-local-field"));
-    append(nameLabel, $("span", void 0, localizeBridge("opencodeBridgeSession.localName", "\u4EFB\u52A1\u663E\u793A\u540D\uFF08\u4EC5\u672C\u7A97\u53E3\uFF09")));
-    this.localNameInput = append(nameLabel, $("input.opencode-bridge-task-local-name"));
+    const nameLabel = append(this.localTaskEditor, $("label.allde-bridge-task-local-field"));
+    append(nameLabel, $("span", void 0, localizeBridge("alldeBridgeSession.localName", "\u4EFB\u52A1\u663E\u793A\u540D\uFF08\u4EC5\u672C\u7A97\u53E3\uFF09")));
+    this.localNameInput = append(nameLabel, $("input.allde-bridge-task-local-name"));
     this.localNameInput.type = "text";
     this.localNameInput.maxLength = 80;
-    const sourceLabel = append(this.localTaskEditor, $("label.opencode-bridge-task-local-field"));
-    append(sourceLabel, $("span", void 0, localizeBridge("opencodeBridgeSession.localSource", "\u6211\u7ED9\u6B64\u4EFB\u52A1\u53D6\u7684\u4F1A\u8BDD\uFF0F\u6765\u6E90\u522B\u540D\uFF08\u672A\u9A8C\u8BC1\uFF0C\u4EC5\u672C\u7A97\u53E3\uFF09")));
-    this.localSourceInput = append(sourceLabel, $("input.opencode-bridge-task-local-source"));
+    const sourceLabel = append(this.localTaskEditor, $("label.allde-bridge-task-local-field"));
+    append(sourceLabel, $("span", void 0, localizeBridge("alldeBridgeSession.localSource", "\u6211\u7ED9\u6B64\u4EFB\u52A1\u53D6\u7684\u4F1A\u8BDD\uFF0F\u6765\u6E90\u522B\u540D\uFF08\u672A\u9A8C\u8BC1\uFF0C\u4EC5\u672C\u7A97\u53E3\uFF09")));
+    this.localSourceInput = append(sourceLabel, $("input.allde-bridge-task-local-source"));
     this.localSourceInput.type = "text";
     this.localSourceInput.maxLength = 80;
     append(this.localTaskEditor, $(
-      "span.opencode-bridge-task-local-warning",
+      "span.allde-bridge-task-local-warning",
       void 0,
-      localizeBridge("opencodeBridgeSession.localOnly", "\u53EA\u7ED9\u5F53\u524D\u4EFB\u52A1\u5361\u8D34\u6807\u7B7E\uFF1B\u4E0D\u4F1A\u81EA\u52A8\u5173\u8054\u5176\u4ED6\u4EFB\u52A1\uFF0C\u4E0D\u8BC1\u660E\u5BA2\u6237\u7AEF\uFF0F\u804A\u5929\u4F1A\u8BDD\u8EAB\u4EFD\uFF0C\u4E5F\u4E0D\u6539\u53D8\u4EFB\u52A1\u6743\u9650\u3002\u5173\u95ED\u7A97\u53E3\u540E\u4E0D\u4FDD\u8BC1\u4FDD\u7559\u3002")
+      localizeBridge("alldeBridgeSession.localOnly", "\u53EA\u7ED9\u5F53\u524D\u4EFB\u52A1\u5361\u8D34\u6807\u7B7E\uFF1B\u4E0D\u4F1A\u81EA\u52A8\u5173\u8054\u5176\u4ED6\u4EFB\u52A1\uFF0C\u4E0D\u8BC1\u660E\u5BA2\u6237\u7AEF\uFF0F\u804A\u5929\u4F1A\u8BDD\u8EAB\u4EFD\uFF0C\u4E5F\u4E0D\u6539\u53D8\u4EFB\u52A1\u6743\u9650\u3002\u5173\u95ED\u7A97\u53E3\u540E\u4E0D\u4FDD\u8BC1\u4FDD\u7559\u3002")
     ));
-    const localActions = append(this.localTaskEditor, $(".opencode-bridge-task-local-editor-actions"));
-    const saveLocal = append(localActions, $("button.opencode-bridge-task-local-save"));
+    const localActions = append(this.localTaskEditor, $(".allde-bridge-task-local-editor-actions"));
+    const saveLocal = append(localActions, $("button.allde-bridge-task-local-save"));
     saveLocal.type = "submit";
-    saveLocal.textContent = localizeBridge("opencodeBridgeSession.localSave", "\u4FDD\u5B58\u672C\u7A97\u53E3\u540D\u79F0\u4E0E\u522B\u540D");
-    const cancelLocal = append(localActions, $("button.opencode-bridge-task-local-cancel"));
+    saveLocal.textContent = localizeBridge("alldeBridgeSession.localSave", "\u4FDD\u5B58\u672C\u7A97\u53E3\u540D\u79F0\u4E0E\u522B\u540D");
+    const cancelLocal = append(localActions, $("button.allde-bridge-task-local-cancel"));
     cancelLocal.type = "button";
-    cancelLocal.textContent = localizeBridge("opencodeBridgeSession.localCancel", "Cancel");
+    cancelLocal.textContent = localizeBridge("alldeBridgeSession.localCancel", "Cancel");
     this._register(addDisposableListener(cancelLocal, "click", () => this.closeLocalTaskEditor(true)));
     this._register(addDisposableListener(this.localTaskEditor, "submit", (event) => {
       event.preventDefault();
       this.saveLocalTaskInfo();
     }));
-    this.todosRegion = append(this.taskShelfBody, $(".opencode-bridge-session-todos-region"));
-    this.timelineScroll = append(this.root, $(".opencode-bridge-session-scroll"));
-    this.timeline = append(this.timelineScroll, $(".opencode-bridge-session-timeline"));
+    this.todosRegion = append(this.taskShelfBody, $(".allde-bridge-session-todos-region"));
+    this.timelineScroll = append(this.root, $(".allde-bridge-session-scroll"));
+    this.timeline = append(this.timelineScroll, $(".allde-bridge-session-timeline"));
     this._register(addDisposableListener(this.timelineScroll, "scroll", () => this.onTimelineScroll()));
     this._register(addDisposableListener(this.root, "wheel", (event) => {
       event.stopPropagation();
     }));
-    const footer = append(this.root, $(".opencode-bridge-session-footer"));
-    const connectionRow = append(footer, $(".opencode-bridge-session-connection-row"));
-    const connectionHeader = append(connectionRow, $(".opencode-bridge-session-connection-header"));
-    const connectionInfo = append(connectionHeader, $(".opencode-bridge-session-connection-info"));
-    const connectionHeading = append(connectionInfo, $(".opencode-bridge-session-connection-heading"));
-    this.connectionDot = append(connectionHeading, $("span.opencode-bridge-session-dot"));
+    const footer = append(this.root, $(".allde-bridge-session-footer"));
+    const connectionRow = append(footer, $(".allde-bridge-session-connection-row"));
+    const connectionHeader = append(connectionRow, $(".allde-bridge-session-connection-header"));
+    const connectionInfo = append(connectionHeader, $(".allde-bridge-session-connection-info"));
+    const connectionHeading = append(connectionInfo, $(".allde-bridge-session-connection-heading"));
+    this.connectionDot = append(connectionHeading, $("span.allde-bridge-session-dot"));
     this.connectionTitle = append(connectionHeading, $("strong"));
-    this.connectionDescription = append(connectionInfo, $("span.opencode-bridge-session-connection-description"));
-    this.failureLink = append(connectionInfo, $("button.opencode-bridge-session-failure-link"));
+    this.connectionDescription = append(connectionInfo, $("span.allde-bridge-session-connection-description"));
+    this.failureLink = append(connectionInfo, $("button.allde-bridge-session-failure-link"));
     this.failureLink.type = "button";
     this.failureLink.hidden = true;
     this.failureLink.textContent = bridgeStartupFailureCopy(BRIDGE_STARTUP_FAILURE_CHROME.openBridgePage);
     this._register(addDisposableListener(this.failureLink, "click", () => void openBridgePage(this.commandService)));
     this._register(addDisposableListener(connectionHeading, "click", () => { if (this.connectionDot.classList.contains("oc-p41-failed")) void openBridgePage(this.commandService); })); // bridge-ui-20261128b: 出错时点状态文字打开 Bridge 页面
     this.collapseButton = this._register(new Button(connectionHeader, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
-    this.collapseButton.element.classList.add("opencode-bridge-session-collapse-button");
+    this.collapseButton.element.classList.add("allde-bridge-session-collapse-button");
     this._register(this.collapseButton.onDidClick(() => this.toggleFooterCollapsed()));
-    const connectionActions = append(connectionRow, $(".opencode-bridge-session-connection-actions"));
+    const connectionActions = append(connectionRow, $(".allde-bridge-session-connection-actions"));
     this.startStopButton = this._register(new Button(connectionActions, { ...defaultButtonStyles, supportIcons: true }));
-    this.startStopButton.element.classList.add("opencode-bridge-session-start-stop-button");
+    this.startStopButton.element.classList.add("allde-bridge-session-start-stop-button");
     this._register(this.startStopButton.onDidClick(() => void this.toggleBridge()));
     this.clearLogButton = this._register(new Button(connectionActions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
-    this.clearLogButton.element.classList.add("opencode-bridge-session-action-button", "opencode-bridge-session-clear-button");
+    this.clearLogButton.element.classList.add("allde-bridge-session-action-button", "allde-bridge-session-clear-button");
     this._register(this.clearLogButton.onDidClick(() => void this.clearActivityLog()));
     this.healthButton = this._register(new Button(connectionActions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
-    this.healthButton.element.classList.add("opencode-bridge-session-action-button", "opencode-bridge-session-health-button");
+    this.healthButton.element.classList.add("allde-bridge-session-action-button", "allde-bridge-session-health-button");
     this._register(this.healthButton.onDidClick(() => void this.checkHealth()));
-    // OpenCode p41: 底部改为紧凑状态栏：停止 / 清除记录 / 健康检查移到状态行右侧（VS Code 操作栏图标 + 悬停提示）；
+    // AllDe p41: 底部改为紧凑状态栏：停止 / 清除记录 / 健康检查移到状态行右侧（VS Code 操作栏图标 + 悬停提示）；
     //   Bridge 未运行时只显示一个主按钮「启动 Bridge」。
     connectionHeader.appendChild(connectionActions);
     connectionActions.classList.add("oc-p41-actionbar");
@@ -1006,14 +1006,14 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.ocStartButton = this._register(new Button(this.ocStartRow, { ...defaultButtonStyles, supportIcons: true }));
     this.ocStartButton.element.classList.add("oc-p41-start-button");
     this._register(this.ocStartButton.onDidClick(() => void this.toggleBridge()));
-    this.footerDetails = append(footer, $(".opencode-bridge-session-footer-details"));
-    this.statsContainer = append(this.footerDetails, $(".opencode-bridge-session-stats"));
-    this.healthRow = append(this.footerDetails, $(".opencode-bridge-session-health"));
-    this.healthDot = append(this.healthRow, $("span.opencode-bridge-session-dot"));
-    this.healthText = append(this.healthRow, $("span.opencode-bridge-session-health-text"));
+    this.footerDetails = append(footer, $(".allde-bridge-session-footer-details"));
+    this.statsContainer = append(this.footerDetails, $(".allde-bridge-session-stats"));
+    this.healthRow = append(this.footerDetails, $(".allde-bridge-session-health"));
+    this.healthDot = append(this.healthRow, $("span.allde-bridge-session-dot"));
+    this.healthText = append(this.healthRow, $("span.allde-bridge-session-health-text"));
     setVisibility(false, this.healthRow);
-    this.footerMeta = append(this.footerDetails, $(".opencode-bridge-session-meta"));
-    this.footerHint = append(this.footerDetails, $(".opencode-bridge-session-hint"));
+    this.footerMeta = append(this.footerDetails, $(".allde-bridge-session-meta"));
+    this.footerHint = append(this.footerDetails, $(".allde-bridge-session-hint"));
     this.renderFooterCollapsedState();
     const timer = setInterval(() => void this.refresh(), 350);
     this._register(toDisposable(() => clearInterval(timer)));
@@ -1195,7 +1195,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.root.classList.toggle("footer-collapsed", this.footerCollapsed);
     setVisibility(!this.footerCollapsed, this.footerDetails);
     this.collapseButton.label = `$(${this.footerCollapsed ? Codicon.chevronUp.id : Codicon.chevronDown.id})`;
-    const title = this.footerCollapsed ? localizeBridge("opencodeBridgeSession.expandStatus", "Expand Bridge status") : localizeBridge("opencodeBridgeSession.collapseStatus", "Collapse Bridge status");
+    const title = this.footerCollapsed ? localizeBridge("alldeBridgeSession.expandStatus", "Expand Bridge status") : localizeBridge("alldeBridgeSession.collapseStatus", "Collapse Bridge status");
     this.ocP44SetTitle(this.collapseButton, title);
     this.collapseButton.element.setAttribute("aria-expanded", String(!this.footerCollapsed));
   }
@@ -1203,9 +1203,9 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     await this.statusRefresher.refresh(force);
   }
   renderRefreshError(error) {
-    this.connectionTitle.textContent = localizeBridge("opencodeBridgeSession.unavailable", "Bridge unavailable");
+    this.connectionTitle.textContent = localizeBridge("alldeBridgeSession.unavailable", "Bridge unavailable");
     this.connectionDescription.textContent = error instanceof Error ? error.message : String(error);
-    this.connectionDot.className = "opencode-bridge-session-dot state-error";
+    this.connectionDot.className = "allde-bridge-session-dot state-error";
   }
   render(status2, force) {
     const tasks2 = (status2.tasks ?? []).filter((task) => !isBridgeTaskDisplayExpired(task));
@@ -1237,7 +1237,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.multiTaskLayout = false;
     this.multiTaskTabs.hidden = true;
     this.taskShelf.hidden = ocTaskShelfUserHidden() || !this.visible;
-    this.taskShelfTitle.textContent = localizeBridge("opencodeBridgeSession.unifiedTasks", "\u4EFB\u52A1");
+    this.taskShelfTitle.textContent = localizeBridge("alldeBridgeSession.unifiedTasks", "\u4EFB\u52A1");
     const selected = visibleTasks.find((task) => task.id === status2.taskId);
     const active = [...visibleTasks].filter((task) => !isBridgeTaskDisplayInactive(task.state)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
     this.taskSnapshot = selected && (!isBridgeTaskDisplayInactive(selected.state) || !active || selected.updatedAt >= active.updatedAt) ? selected : active ?? selected ?? visibleTasks[0];
@@ -1256,7 +1256,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
   }
   updateMultiTaskView(count2) {
     this.multiTaskTabs.hidden = !this.multiTaskLayout;
-    this.tasksTab.textContent = localizeBridge("opencodeBridgeSession.tasksCount", "Tasks ({0})", count2);
+    this.tasksTab.textContent = localizeBridge("alldeBridgeSession.tasksCount", "Tasks ({0})", count2);
     this.todosRegion.hidden = this.multiTaskLayout && this.multiTaskTab !== "tasks";
     this.timeline.hidden = this.multiTaskLayout && this.multiTaskTab !== "activities";
     this.tasksTab.setAttribute("aria-selected", String(this.multiTaskTab === "tasks"));
@@ -1277,12 +1277,12 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.editingTaskId = void 0;
     this.localTaskEditor.hidden = true;
     if (restoreFocus) {
-      this.focusLocalTaskAction(".opencode-bridge-task-local-edit");
+      this.focusLocalTaskAction(".allde-bridge-task-local-edit");
     }
   }
   focusLocalTaskAction(selector) {
     const button = this.todosRegion.querySelector(selector);
-    const summary = this.todosRegion.querySelector(".opencode-bridge-todos-summary");
+    const summary = this.todosRegion.querySelector(".allde-bridge-todos-summary");
     const target = button?.closest("details")?.open && !button.closest("[hidden]") ? button : summary;
     target?.focus({ preventScroll: true });
   }
@@ -1301,7 +1301,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     }
     this.closeLocalTaskEditor(false);
     this.render(this.lastStatus, true);
-    this.focusLocalTaskAction(".opencode-bridge-task-local-edit");
+    this.focusLocalTaskAction(".allde-bridge-task-local-edit");
   }
   hideLocalTask(taskId) {
     const task = this.lastStatus?.tasks?.find((candidate) => candidate.id === taskId);
@@ -1313,7 +1313,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       this.closeLocalTaskEditor(false);
     }
     this.render(this.lastStatus, true);
-    this.todosRegion.querySelector(".opencode-bridge-task-show-hidden")?.focus({ preventScroll: true });
+    this.todosRegion.querySelector(".allde-bridge-task-show-hidden")?.focus({ preventScroll: true });
   }
   restoreHiddenTasks() {
     if (!this.hiddenTaskIds.size || !this.lastStatus) {
@@ -1321,19 +1321,19 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     }
     this.hiddenTaskIds.clear();
     this.render(this.lastStatus, true);
-    (this.todosRegion.querySelector(".opencode-bridge-task-index-heading") ?? this.todosRegion.querySelector(".opencode-bridge-todos-summary"))?.focus({ preventScroll: true });
+    (this.todosRegion.querySelector(".allde-bridge-task-index-heading") ?? this.todosRegion.querySelector(".allde-bridge-todos-summary"))?.focus({ preventScroll: true });
   }
   renderHiddenTaskControl(tasks2) {
     if (!this.hiddenTaskIds.size) {
       return;
     }
-    const control = append(this.taskMenuBody, $(".opencode-bridge-task-hidden-control"));
+    const control = append(this.taskMenuBody, $(".allde-bridge-task-hidden-control"));
     if (!tasks2.length) {
-      append(control, $("span", void 0, localizeBridge("opencodeBridgeSession.noVisibleTasks", "No visible tasks in this window.")));
+      append(control, $("span", void 0, localizeBridge("alldeBridgeSession.noVisibleTasks", "No visible tasks in this window.")));
     }
-    const show3 = append(control, $("button.opencode-bridge-task-show-hidden"));
+    const show3 = append(control, $("button.allde-bridge-task-show-hidden"));
     show3.type = "button";
-    show3.textContent = localizeBridge("opencodeBridgeSession.showHiddenTasks", "Show hidden tasks ({0})", this.hiddenTaskIds.size);
+    show3.textContent = localizeBridge("alldeBridgeSession.showHiddenTasks", "Show hidden tasks ({0})", this.hiddenTaskIds.size);
     show3.addEventListener("click", () => this.restoreHiddenTasks());
   }
   /** Deletion is not a preference: the extension shows its own modal and rechecks revisions. */
@@ -1348,7 +1348,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       if (status2) {
         this.lastStatus = status2;
         this.render(status2, true);
-        (this.todosRegion.querySelector(".opencode-bridge-task-index-heading") ?? this.todosRegion.querySelector(".opencode-bridge-todos-summary") ?? (this.multiTaskTabs?.hidden ? this.startStopButton.element : this.tasksTab))?.focus({ preventScroll: true });
+        (this.todosRegion.querySelector(".allde-bridge-task-index-heading") ?? this.todosRegion.querySelector(".allde-bridge-todos-summary") ?? (this.multiTaskTabs?.hidden ? this.startStopButton.element : this.tasksTab))?.focus({ preventScroll: true });
       }
     } catch (error) {
       this.taskCleanupError = error instanceof Error ? error.message : String(error);
@@ -1357,9 +1357,9 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       }
     } finally {
       this.taskCleanupBusy = false;
-      this.todosRegion.querySelectorAll(".opencode-bridge-task-clear-finished, .opencode-bridge-task-local-clear, .opencode-bridge-task-interrupt-action").forEach((button) => button.disabled = false);
+      this.todosRegion.querySelectorAll(".allde-bridge-task-clear-finished, .allde-bridge-task-local-clear, .allde-bridge-task-interrupt-action").forEach((button) => button.disabled = false);
       if (this.taskCleanupError) {
-        (this.todosRegion.querySelector(allowAttention ? ".opencode-bridge-task-local-clear" : ".opencode-bridge-task-clear-finished") ?? this.todosRegion.querySelector(".opencode-bridge-todos-summary") ?? (this.multiTaskTabs?.hidden ? this.startStopButton.element : this.tasksTab))?.focus({ preventScroll: true });
+        (this.todosRegion.querySelector(allowAttention ? ".allde-bridge-task-local-clear" : ".allde-bridge-task-clear-finished") ?? this.todosRegion.querySelector(".allde-bridge-todos-summary") ?? (this.multiTaskTabs?.hidden ? this.startStopButton.element : this.tasksTab))?.focus({ preventScroll: true });
       }
     }
   }
@@ -1368,7 +1368,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       return;
     }
     this.taskCleanupBusy = true;
-    this.todosRegion.querySelectorAll(".opencode-bridge-task-interrupt-action, .opencode-bridge-task-clear-finished, .opencode-bridge-task-local-clear").forEach((button) => button.disabled = true);
+    this.todosRegion.querySelectorAll(".allde-bridge-task-interrupt-action, .allde-bridge-task-clear-finished, .allde-bridge-task-local-clear").forEach((button) => button.disabled = true);
     this.taskCleanupError = void 0;
     let restoreInterruptFocus = true;
     try {
@@ -1385,10 +1385,10 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       }
     } finally {
       this.taskCleanupBusy = false;
-      this.todosRegion.querySelectorAll(".opencode-bridge-task-interrupt-action, .opencode-bridge-task-clear-finished, .opencode-bridge-task-local-clear").forEach((button) => button.disabled = false);
-      const card = [...this.todosRegion.querySelectorAll(".opencode-bridge-task-card")].find((candidate) => candidate.dataset.taskId === request2.id);
-      const target = restoreInterruptFocus ? card?.querySelector(".opencode-bridge-task-interrupt-action") : card?.querySelector(".opencode-bridge-todos-summary");
-      (target ?? this.todosRegion.querySelector(".opencode-bridge-todos-summary") ?? (this.multiTaskTabs?.hidden ? this.startStopButton.element : this.tasksTab))?.focus({ preventScroll: true });
+      this.todosRegion.querySelectorAll(".allde-bridge-task-interrupt-action, .allde-bridge-task-clear-finished, .allde-bridge-task-local-clear").forEach((button) => button.disabled = false);
+      const card = [...this.todosRegion.querySelectorAll(".allde-bridge-task-card")].find((candidate) => candidate.dataset.taskId === request2.id);
+      const target = restoreInterruptFocus ? card?.querySelector(".allde-bridge-task-interrupt-action") : card?.querySelector(".allde-bridge-todos-summary");
+      (target ?? this.todosRegion.querySelector(".allde-bridge-todos-summary") ?? (this.multiTaskTabs?.hidden ? this.startStopButton.element : this.tasksTab))?.focus({ preventScroll: true });
     }
   }
   renderTaskManagementControls(tasks2) {
@@ -1396,21 +1396,21 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     if (!finished.length && !this.taskCleanupError) {
       return;
     }
-    const control = append(this.taskMenuBody, $(".opencode-bridge-task-management"));
+    const control = append(this.taskMenuBody, $(".allde-bridge-task-management"));
     if (finished.length) {
-      const clear = append(control, $("button.opencode-bridge-task-clear-finished"));
+      const clear = append(control, $("button.allde-bridge-task-clear-finished"));
       clear.type = "button";
       clear.disabled = this.taskCleanupBusy;
-      clear.textContent = localizeBridge("opencodeBridgeSession.clearFinishedTasks", "Clear completed tasks ({0})", finished.length);
+      clear.textContent = localizeBridge("alldeBridgeSession.clearFinishedTasks", "Clear completed tasks ({0})", finished.length);
       clear.addEventListener("click", () => void this.clearTaskRecords(finished.map((task) => ({ id: task.id, revision: task.revision }))));
       append(control, $(
-        "span.opencode-bridge-task-retention-note",
+        "span.allde-bridge-task-retention-note",
         void 0,
         "任务与记忆持久保存，不按时间清除；删除仅移除任务显示。自己的下一个任务只移除同一记忆中自己的前一个已完成任务显示。"
       ));
     }
     if (this.taskCleanupError) {
-      const error = append(control, $("span.opencode-bridge-task-cleanup-error", void 0, this.taskCleanupError));
+      const error = append(control, $("span.allde-bridge-task-cleanup-error", void 0, this.taskCleanupError));
       error.setAttribute("role", "alert");
     }
   }
@@ -1418,48 +1418,48 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     if (task.state !== "awaiting_sync") {
       return;
     }
-    const control = append(card, $(".opencode-bridge-task-interrupt-control"));
-    const button = append(control, $("button.opencode-bridge-task-interrupt-action"));
+    const control = append(card, $(".allde-bridge-task-interrupt-control"));
+    const button = append(control, $("button.allde-bridge-task-interrupt-action"));
     button.type = "button";
     button.disabled = this.taskCleanupBusy;
     button.dataset.taskId = task.id;
-    const hint = localizeBridge("opencodeBridgeSession.interruptStaleLocallyHint", "Only changes OpenCode local tracking; the local record remains available until explicitly hidden or removed. It does not stop, cancel, or control external AI/MCP execution.");
+    const hint = localizeBridge("alldeBridgeSession.interruptStaleLocallyHint", "Only changes AllDe local tracking; the local record remains available until explicitly hidden or removed. It does not stop, cancel, or control external AI/MCP execution.");
     button.title = hint;
     button.setAttribute("aria-label", hint);
-    const icon2 = append(button, $("span.opencode-bridge-task-interrupt-icon.codicon.codicon-warning"));
+    const icon2 = append(button, $("span.allde-bridge-task-interrupt-icon.codicon.codicon-warning"));
     icon2.setAttribute("aria-hidden", "true");
     append(button, $(
-      "span.opencode-bridge-task-interrupt-label",
+      "span.allde-bridge-task-interrupt-label",
       void 0,
-      localizeBridge("opencodeBridgeSession.interruptStaleLocally", "Mark interrupted locally")
+      localizeBridge("alldeBridgeSession.interruptStaleLocally", "Mark interrupted locally")
     ));
     button.addEventListener("click", () => void this.markStaleTaskInterrupted({ id: task.id, revision: task.revision }));
     if (this.taskCleanupError) {
-      const error = append(control, $("span.opencode-bridge-task-interrupt-error", void 0, this.taskCleanupError));
+      const error = append(control, $("span.allde-bridge-task-interrupt-error", void 0, this.taskCleanupError));
       error.setAttribute("role", "alert");
     }
   }
   renderTaskLocalControls(card, task) {
-    const controls = append(card, $(".opencode-bridge-task-local-controls"));
+    const controls = append(card, $(".allde-bridge-task-local-controls"));
     const action = (button, icon2, label3, description) => {
       button.type = "button";
       button.title = description;
       button.setAttribute("aria-label", description);
-      const glyph = append(button, $(`span.opencode-bridge-task-action-icon.codicon.codicon-${icon2}`));
+      const glyph = append(button, $(`span.allde-bridge-task-action-icon.codicon.codicon-${icon2}`));
       glyph.setAttribute("aria-hidden", "true");
-      append(button, $("span.opencode-bridge-task-action-text", void 0, label3));
+      append(button, $("span.allde-bridge-task-action-text", void 0, label3));
     };
-    const edit3 = append(controls, $("button.opencode-bridge-task-local-edit"));
+    const edit3 = append(controls, $("button.allde-bridge-task-local-edit"));
     action(
       edit3,
       "edit",
-      localizeBridge("opencodeBridgeSession.localEditShort", "\u6539\u540D"),
-      localizeBridge("opencodeBridgeSession.localEditHint", "\u7F16\u8F91\u4EFB\u52A1\u540D\u79F0\u548C\u672C\u673A\u5907\u6CE8")
+      localizeBridge("alldeBridgeSession.localEditShort", "\u6539\u540D"),
+      localizeBridge("alldeBridgeSession.localEditHint", "\u7F16\u8F91\u4EFB\u52A1\u540D\u79F0\u548C\u672C\u673A\u5907\u6CE8")
     );
     edit3.addEventListener("click", () => this.openLocalTaskEditor(task.id));
     const pinned = this.pinnedTaskIds.has(task.id);
-    const pin = append(controls, $("button.opencode-bridge-task-local-pin"));
-    action(pin, pinned ? "pinned" : "pin", pinned ? localizeBridge("opencodeBridgeSession.localUnpinShort", "\u53D6\u6D88\u7F6E\u9876") : localizeBridge("opencodeBridgeSession.localPinShort", "\u7F6E\u9876"), pinned ? localizeBridge("opencodeBridgeSession.localUnpinHint", "\u53D6\u6D88\u5728\u672C\u7A97\u53E3\u7F6E\u9876\u4EFB\u52A1") : localizeBridge("opencodeBridgeSession.localPinHint", "\u5728\u672C\u7A97\u53E3\u7F6E\u9876\u4EFB\u52A1"));
+    const pin = append(controls, $("button.allde-bridge-task-local-pin"));
+    action(pin, pinned ? "pinned" : "pin", pinned ? localizeBridge("alldeBridgeSession.localUnpinShort", "\u53D6\u6D88\u7F6E\u9876") : localizeBridge("alldeBridgeSession.localPinShort", "\u7F6E\u9876"), pinned ? localizeBridge("alldeBridgeSession.localUnpinHint", "\u53D6\u6D88\u5728\u672C\u7A97\u53E3\u7F6E\u9876\u4EFB\u52A1") : localizeBridge("alldeBridgeSession.localPinHint", "\u5728\u672C\u7A97\u53E3\u7F6E\u9876\u4EFB\u52A1"));
     pin.setAttribute("aria-pressed", String(pinned));
     pin.addEventListener("click", () => {
       if (this.pinnedTaskIds.has(task.id)) {
@@ -1469,32 +1469,32 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       }
       if (this.lastStatus) {
         this.render(this.lastStatus, true);
-        this.focusLocalTaskAction(".opencode-bridge-task-local-pin");
+        this.focusLocalTaskAction(".allde-bridge-task-local-pin");
       }
     });
     {
-      const hide4 = append(controls, $("button.opencode-bridge-task-local-hide"));
+      const hide4 = append(controls, $("button.allde-bridge-task-local-hide"));
       action(
         hide4,
         "eye-closed",
-        localizeBridge("opencodeBridgeSession.hideLocalTaskShort", "\u9690\u85CF"),
-        localizeBridge("opencodeBridgeSession.hideAnyTaskHint", "\u5728\u672C\u7A97\u53E3\u9690\u85CF\u4EFB\u52A1\uFF08\u53EF\u6062\u590D\uFF09")
+        localizeBridge("alldeBridgeSession.hideLocalTaskShort", "\u9690\u85CF"),
+        localizeBridge("alldeBridgeSession.hideAnyTaskHint", "\u5728\u672C\u7A97\u53E3\u9690\u85CF\u4EFB\u52A1\uFF08\u53EF\u6062\u590D\uFF09")
       );
       hide4.addEventListener("click", () => this.hideLocalTask(task.id));
     }
     if (task.state === "blocked" || task.state === "interrupted") {
-      const danger = append(card, $(".opencode-bridge-task-local-danger"));
-      const clear = append(danger, $("button.opencode-bridge-task-local-clear"));
+      const danger = append(card, $(".allde-bridge-task-local-danger"));
+      const clear = append(danger, $("button.allde-bridge-task-local-clear"));
       action(
         clear,
         "trash",
-        localizeBridge("opencodeBridgeSession.clearAttentionShort", "\u6E05\u9664"),
-        localizeBridge("opencodeBridgeSession.clearAttentionHint", "\u6C38\u4E45\u6E05\u9664\u672A\u5B8C\u6210\u4EFB\u52A1\uFF08\u9700\u786E\u8BA4\uFF09")
+        localizeBridge("alldeBridgeSession.clearAttentionShort", "\u6E05\u9664"),
+        localizeBridge("alldeBridgeSession.clearAttentionHint", "\u6C38\u4E45\u6E05\u9664\u672A\u5B8C\u6210\u4EFB\u52A1\uFF08\u9700\u786E\u8BA4\uFF09")
       );
       clear.disabled = this.taskCleanupBusy;
       clear.addEventListener("click", () => void this.clearTaskRecords([{ id: task.id, revision: task.revision }], true));
     }
-    const info = append(card, $("details.opencode-bridge-task-diagnostics"));
+    const info = append(card, $("details.allde-bridge-task-diagnostics"));
     info.open = this.taskInfoExpanded;
     info.addEventListener("click", (event) => {
       if (event.target === info.querySelector("summary")) {
@@ -1509,46 +1509,46 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     append(info, $(
       "summary",
       void 0,
-      task.originKind === "chat" ? "\u4EFB\u52A1\u4FE1\u606F\uFF08\u672C\u673A Chat\uFF09" : localizeBridge("opencodeBridgeSession.taskDiagnostics", "\u4EFB\u52A1\u4FE1\u606F\uFF08\u6765\u6E90\u672A\u9A8C\u8BC1\uFF09")
+      task.originKind === "chat" ? "\u4EFB\u52A1\u4FE1\u606F\uFF08\u672C\u673A Chat\uFF09" : localizeBridge("alldeBridgeSession.taskDiagnostics", "\u4EFB\u52A1\u4FE1\u606F\uFF08\u6765\u6E90\u672A\u9A8C\u8BC1\uFF09")
     ));
-    const infoBody = append(info, $(".opencode-bridge-task-diagnostics-content"));
+    const infoBody = append(info, $(".allde-bridge-task-diagnostics-content"));
     const source = this.taskDisplayInfo.get(task.id)?.source;
     if (source) {
       append(infoBody, $(
-        "span.opencode-bridge-task-local-source",
+        "span.allde-bridge-task-local-source",
         void 0,
-        localizeBridge("opencodeBridgeSession.localSourceValue", "\u6211\u6807\u6CE8\u7684\u4F1A\u8BDD\uFF0F\u6765\u6E90\uFF08\u672A\u9A8C\u8BC1\uFF09\uFF1A{0}", source)
+        localizeBridge("alldeBridgeSession.localSourceValue", "\u6211\u6807\u6CE8\u7684\u4F1A\u8BDD\uFF0F\u6765\u6E90\uFF08\u672A\u9A8C\u8BC1\uFF09\uFF1A{0}", source)
       ));
     }
     append(infoBody, $(
-      "span.opencode-bridge-task-source-confidence",
+      "span.allde-bridge-task-source-confidence",
       void 0,
-      task.originKind === "chat" ? "\u672C\u673A Chat \u4F1A\u8BDD\uFF1B\u6A21\u578B\u54C1\u724C\u672A\u7ECF\u9A8C\u8BC1" : task.source?.label ? localizeBridge("opencodeBridgeSession.selfReportedSource", "Client self-reported (unverified): {0}", task.source.label) : localizeBridge("opencodeBridgeSession.unknownSource", "Client source unknown (unverified)")
+      task.originKind === "chat" ? "\u672C\u673A Chat \u4F1A\u8BDD\uFF1B\u6A21\u578B\u54C1\u724C\u672A\u7ECF\u9A8C\u8BC1" : task.source?.label ? localizeBridge("alldeBridgeSession.selfReportedSource", "Client self-reported (unverified): {0}", task.source.label) : localizeBridge("alldeBridgeSession.unknownSource", "Client source unknown (unverified)")
     ));
     if (task.attribution?.ownerBound) {
       append(infoBody, $(
-        "span.opencode-bridge-task-attribution",
+        "span.allde-bridge-task-attribution",
         void 0,
-        task.originKind === "chat" ? "\u672C\u673A Chat \u4EFB\u52A1\u5F52\u5C5E\u5DF2\u6821\u9A8C\uFF1B\u6A21\u578B\u8EAB\u4EFD\u672A\u9A8C\u8BC1" : localizeBridge("opencodeBridgeSession.ownerBoundOnly", "Bridge \u4EFB\u52A1\u5F52\u5C5E\u5DF2\u6821\u9A8C\uFF1B\u5BA2\u6237\u7AEF\u8EAB\u4EFD\u672A\u9A8C\u8BC1\uFF1B\u804A\u5929\u4F1A\u8BDD\u672A\u77E5")
+        task.originKind === "chat" ? "\u672C\u673A Chat \u4EFB\u52A1\u5F52\u5C5E\u5DF2\u6821\u9A8C\uFF1B\u6A21\u578B\u8EAB\u4EFD\u672A\u9A8C\u8BC1" : localizeBridge("alldeBridgeSession.ownerBoundOnly", "Bridge \u4EFB\u52A1\u5F52\u5C5E\u5DF2\u6821\u9A8C\uFF1B\u5BA2\u6237\u7AEF\u8EAB\u4EFD\u672A\u9A8C\u8BC1\uFF1B\u804A\u5929\u4F1A\u8BDD\u672A\u77E5")
       ));
     }
     if (task.progress && !task.progress.todoId && task.state === "running") {
       append(infoBody, $(
-        "span.opencode-bridge-task-level-progress",
+        "span.allde-bridge-task-level-progress",
         void 0,
-        localizeBridge("opencodeBridgeSession.taskLevelReport", "\u4EFB\u52A1\u7EA7\u4E0A\u62A5\uFF08\u975E\u6B65\u9AA4\u8FDB\u5EA6\uFF09\uFF1A{0}", task.progress.message ?? task.progress.phase ?? "\u2014")
+        localizeBridge("alldeBridgeSession.taskLevelReport", "\u4EFB\u52A1\u7EA7\u4E0A\u62A5\uFF08\u975E\u6B65\u9AA4\u8FDB\u5EA6\uFF09\uFF1A{0}", task.progress.message ?? task.progress.phase ?? "\u2014")
       ));
     }
-    append(infoBody, $("span.opencode-bridge-task-created-at", void 0, task.createdAt !== void 0 && Number.isFinite(task.createdAt) && task.createdAt > 0 && Number.isFinite(new Date(task.createdAt).getTime()) ? localizeBridge("opencodeBridgeSession.createdAt", "Created: {0}", new Date(task.createdAt).toLocaleString()) : localizeBridge("opencodeBridgeSession.createdAtUnknown", "Created: unknown")));
+    append(infoBody, $("span.allde-bridge-task-created-at", void 0, task.createdAt !== void 0 && Number.isFinite(task.createdAt) && task.createdAt > 0 && Number.isFinite(new Date(task.createdAt).getTime()) ? localizeBridge("alldeBridgeSession.createdAt", "Created: {0}", new Date(task.createdAt).toLocaleString()) : localizeBridge("alldeBridgeSession.createdAtUnknown", "Created: unknown")));
     append(infoBody, $(
-      "span.opencode-bridge-task-updated-at",
+      "span.allde-bridge-task-updated-at",
       void 0,
-      Number.isFinite(task.updatedAt) && task.updatedAt > 0 && Number.isFinite(new Date(task.updatedAt).getTime()) ? localizeBridge("opencodeBridgeSession.lastUpdated", "\u6700\u8FD1\u66F4\u65B0\uFF1A{0}", new Date(task.updatedAt).toLocaleString()) : localizeBridge("opencodeBridgeSession.lastUpdatedUnknown", "\u6700\u8FD1\u66F4\u65B0\uFF1A\u672A\u77E5")
+      Number.isFinite(task.updatedAt) && task.updatedAt > 0 && Number.isFinite(new Date(task.updatedAt).getTime()) ? localizeBridge("alldeBridgeSession.lastUpdated", "\u6700\u8FD1\u66F4\u65B0\uFF1A{0}", new Date(task.updatedAt).toLocaleString()) : localizeBridge("alldeBridgeSession.lastUpdatedUnknown", "\u6700\u8FD1\u66F4\u65B0\uFF1A\u672A\u77E5")
     ));
     append(infoBody, $(
-      "span.opencode-bridge-task-short-code",
+      "span.allde-bridge-task-short-code",
       void 0,
-      localizeBridge("opencodeBridgeSession.taskShortCode", "\u4EFB\u52A1\u77ED\u7801\uFF1A{0}\uFF08\u4E0D\u53EF\u7528\u4E8E\u7EED\u5199\uFF09", task.id.slice(0, 8))
+      localizeBridge("alldeBridgeSession.taskShortCode", "\u4EFB\u52A1\u77ED\u7801\uFF1A{0}\uFF08\u4E0D\u53EF\u7528\u4E8E\u7EED\u5199\uFF09", task.id.slice(0, 8))
     ));
   }
   selectMultiTaskTab(tab) {
@@ -1566,7 +1566,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     } else {
       this.timelineScroll.scrollTop = this.tabScrollTop[tab];
       const distance = this.timelineScroll.scrollHeight - this.timelineScroll.scrollTop - this.timelineScroll.clientHeight;
-      this.followTimeline = tab === "activities" && distance < OpenCodeBridgeSessionView.NEAR_BOTTOM_SCROLL_THRESHOLD_PX;
+      this.followTimeline = tab === "activities" && distance < AllDeBridgeSessionView.NEAR_BOTTOM_SCROLL_THRESHOLD_PX;
     }
     setTimeout(() => {
       this.suppressScrollTracking = false;
@@ -1576,15 +1576,15 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     const viewport = this.captureTimelineViewport();
     const taskScrollTop = this.todosRegion.scrollTop;
     const focused = this.todosRegion.contains(this.todosRegion.ownerDocument.activeElement) ? this.todosRegion.ownerDocument.activeElement : void 0;
-    const focusKey = focused?.closest(".opencode-bridge-task-card")?.dataset.taskShortCode;
+    const focusKey = focused?.closest(".allde-bridge-task-card")?.dataset.taskShortCode;
     const focusSelector = [
-      ".opencode-bridge-todos-summary",
-      ".opencode-bridge-task-local-edit",
-      ".opencode-bridge-task-local-pin",
-      ".opencode-bridge-task-local-hide",
-      ".opencode-bridge-task-show-hidden",
-      ".opencode-bridge-task-clear-finished",
-      ".opencode-bridge-task-interrupt-action"
+      ".allde-bridge-todos-summary",
+      ".allde-bridge-task-local-edit",
+      ".allde-bridge-task-local-pin",
+      ".allde-bridge-task-local-hide",
+      ".allde-bridge-task-show-hidden",
+      ".allde-bridge-task-clear-finished",
+      ".allde-bridge-task-interrupt-action"
     ].find((selector) => focused?.matches(selector));
     this.closeTaskContextMenu?.();
     {
@@ -1601,15 +1601,15 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       ["unfinished", "未完成", "var(--vscode-errorForeground,#f48771)", unfinished],
       ["completed", "已完成", "var(--vscode-charts-green,#89d185)", history]
     ]) {
-      const group = append(this.todosRegion, $("details.opencode-bridge-task-group"));
+      const group = append(this.todosRegion, $("details.allde-bridge-task-group"));
       group.dataset.taskGroup = key;
       group.open = this.taskGroupExpanded[key];
-      const heading = append(group, $("summary.opencode-task-group-heading"));
-      heading.style.setProperty("--opencode-task-group-color", color);
-      append(heading, $("span.opencode-task-group-dot", { "aria-hidden": "true" }));
-      append(heading, $("span.opencode-task-group-label", void 0, label));
-      append(heading, $("span.opencode-task-group-count", void 0, String(tasks.length)));
-      // OpenCode p39: 分组行 = 折叠箭头 + codicon（进行中 sync~spin / 未完成 circle-large-outline / 已完成 pass）+ 名称 + 计数徽标。
+      const heading = append(group, $("summary.allde-task-group-heading"));
+      heading.style.setProperty("--allde-task-group-color", color);
+      append(heading, $("span.allde-task-group-dot", { "aria-hidden": "true" }));
+      append(heading, $("span.allde-task-group-label", void 0, label));
+      append(heading, $("span.allde-task-group-count", void 0, String(tasks.length)));
+      // AllDe p39: 分组行 = 折叠箭头 + codicon（进行中 sync~spin / 未完成 circle-large-outline / 已完成 pass）+ 名称 + 计数徽标。
       const ocTw = $("span.oc-p39-twistie", { "aria-hidden": "true" });
       ocTw.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
       heading.insertBefore(ocTw, heading.firstChild);
@@ -1617,7 +1617,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       ocIcon.classList.add(...ThemeIcon.asClassNameArray(key === "running" ? tasks.length ? ThemeIcon.modify(Codicon.sync, "spin") : Codicon.sync : key === "unfinished" ? Codicon.circleLargeOutline : Codicon.pass));
       ocTw.after(ocIcon);
       append(heading, $("span.oc-p39-badge", void 0, String(tasks.length)));
-      group.classList.toggle("oc-p42-empty", !tasks.length); // OpenCode p42: 空分组不显示折叠箭头（展开后什么都没有，箭头是误导）
+      group.classList.toggle("oc-p42-empty", !tasks.length); // AllDe p42: 空分组不显示折叠箭头（展开后什么都没有，箭头是误导）
       group.addEventListener("toggle", () => { if (group.isConnected) this.taskGroupExpanded[key] = group.open; });
       for (const task of [...tasks].sort((a,b) => Number(this.pinnedTaskIds.has(b.id))-Number(this.pinnedTaskIds.has(a.id)))) {
         this.taskSnapshot = task;
@@ -1626,14 +1626,14 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         if (card && card !== group) {
           group.appendChild(card);
           this.installTaskContextMenu(card, task);
-          this.ocP39DecorateTaskRow(card, task); // OpenCode p39
+          this.ocP39DecorateTaskRow(card, task); // AllDe p39
         }
       }
     }
     this.taskSnapshot = originalTask;
     this.ocLastTasks = tasks2;
     this.ocP44RenderTaskSegments({ slots, unfinished, history }, activities);
-    // OpenCode p39: 任务架标题上的总数徽标。
+    // AllDe p39: 任务架标题上的总数徽标。
     if (this.ocP39ShelfBadge) {
       this.ocP39ShelfBadge.textContent = String(tasks2.length);
       this.ocP39ShelfBadge.hidden = !tasks2.length;
@@ -1642,13 +1642,13 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.renderTaskManagementControls((this.lastStatus?.tasks ?? tasks2).filter((task) => !isBridgeTaskDisplayExpired(task)));
     this.todosRegion.scrollTop = taskScrollTop;
     if (focusSelector) {
-      const card = focusKey ? [...this.todosRegion.querySelectorAll(".opencode-bridge-task-card")].find((element) => element.dataset.taskShortCode === focusKey) : this.todosRegion;
+      const card = focusKey ? [...this.todosRegion.querySelectorAll(".allde-bridge-task-card")].find((element) => element.dataset.taskShortCode === focusKey) : this.todosRegion;
       const target = card?.querySelector(focusSelector);
       if (target && !target.closest("[hidden]")) {
         target.focus({ preventScroll: true });
       }
     }
-    // OpenCode p40: 不再先显示对话列表；直接按「正在运行 / 失败 / 最近」分区列出调用（每次调用一行，VS Code 树视图样式，新的在上）。
+    // AllDe p40: 不再先显示对话列表；直接按「正在运行 / 失败 / 最近」分区列出调用（每次调用一行，VS Code 树视图样式，新的在上）。
     //   某个任务的调用：任务架中任务行的行内按钮或双击打开；Esc 或左上角箭头返回。
     const convs = this.ocBuildConversations(activities, tasks2);
     let conv = this.ocConvId ? convs.find((c) => c.id === this.ocConvId) : void 0;
@@ -1674,11 +1674,11 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       return;
     }
     if (!activities.length) {
-      const empty = append(this.timeline, $(".opencode-bridge-session-empty"));
+      const empty = append(this.timeline, $(".allde-bridge-session-empty"));
       const icon2 = append(empty, $("span"));
       icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.radioTower));
-      append(empty, $("strong", void 0, tasks2.length || this.hiddenTaskIds.size ? localizeBridge("opencodeBridgeSession.noActivity", "No tool activity yet") : localizeBridge("opencodeBridgeSession.waiting", "Waiting for MCP client connection")));
-      append(empty, $("span", void 0, tasks2.length || this.hiddenTaskIds.size ? localizeBridge("opencodeBridgeSession.noActivityDetail", "Tool activity will appear here when it is reported.") : localizeBridge("opencodeBridgeSession.waitingDetail", "Tool calls from the MCP client connected to Bridge appear here. By default, operations target the workspace folder(s) currently open in OpenCode on this Windows PC. Conversation input remains in the external client.")));
+      append(empty, $("strong", void 0, tasks2.length || this.hiddenTaskIds.size ? localizeBridge("alldeBridgeSession.noActivity", "No tool activity yet") : localizeBridge("alldeBridgeSession.waiting", "Waiting for MCP client connection")));
+      append(empty, $("span", void 0, tasks2.length || this.hiddenTaskIds.size ? localizeBridge("alldeBridgeSession.noActivityDetail", "Tool activity will appear here when it is reported.") : localizeBridge("alldeBridgeSession.waitingDetail", "Tool calls from the MCP client connected to Bridge appear here. By default, operations target the workspace folder(s) currently open in AllDe on this Windows PC. Conversation input remains in the external client.")));
       this.restoreTimelineViewport(viewport);
       return;
     }
@@ -1686,7 +1686,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.restoreTimelineViewport(viewport);
     this.ocRestoreConvFocus();
   }
-  // OpenCode p44: 「进行中 / 未完成 / 已完成」改为一行分段筛选（取代三行分组标题）。
+  // AllDe p44: 「进行中 / 未完成 / 已完成」改为一行分段筛选（取代三行分组标题）。
   //   未选中：显示进行中 + 未完成；点某段只看该段（同时筛选下方调用列表）；再点一次取消。
   //   「进行中」段另标正在运行的调用数（这些调用可能不属于进行中的任务，如未归属或已结束任务的后台命令）。
   ocP44RenderTaskSegments(parts, activities) {
@@ -1725,7 +1725,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         this.onShelfLayout();
       });
     }
-    for (const group of this.todosRegion.querySelectorAll(":scope > details.opencode-bridge-task-group")) {
+    for (const group of this.todosRegion.querySelectorAll(":scope > details.allde-bridge-task-group")) {
       const key = group.dataset.taskGroup;
       const visible = sel ? key === sel : key !== "completed";
       group.classList.toggle("oc-p44-seg-hidden", !visible);
@@ -1734,11 +1734,11 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     }
     this.ocP44RenderShelfEmpty(lists, sel, bar);
   }
-  // OpenCode p44b: 任务区空状态。侧栏里一行；停靠到页面/面板/浮窗时多一句说明：
+  // AllDe p44b: 任务区空状态。侧栏里一行；停靠到页面/面板/浮窗时多一句说明：
   //   停靠的只是任务区，工具调用列表、筛选、统计与停止按钮仍在 Chat 视图的 Bridge 模式里。
   ocP44RenderShelfEmpty(lists, sel, bar) {
     for (const old of this.todosRegion.querySelectorAll(":scope > .oc-p44-shelf-empty")) old.remove();
-    // OpenCode fix32: 用户要求删除任务区空状态里的说明文字（图标、暂无任务、set_todos 提示、Bridge 说明和链接）
+    // AllDe fix32: 用户要求删除任务区空状态里的说明文字（图标、暂无任务、set_todos 提示、Bridge 说明和链接）
     return;
     if (sel) return; // 选中某段时由该段的「没有任务」提示
     const total = lists.running.length + lists.unfinished.length + lists.completed.length;
@@ -1755,10 +1755,10 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     link.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      void Promise.resolve(this.commandService.executeCommand("opencode.bridge.openSession")).catch(() => void 0);
+      void Promise.resolve(this.commandService.executeCommand("allde.bridge.openSession")).catch(() => void 0);
     });
   }
-  // ---- OpenCode p40: VS Code 原生树视图样式的活动区 ----
+  // ---- AllDe p40: VS Code 原生树视图样式的活动区 ----
   ocP40EnsureFilter() {
     if (this.ocP40Filter) return;
     const bar = $(".oc-p40-filter");
@@ -1766,7 +1766,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     const box = append(bar, $(".oc-p40-filter-box"));
     const input = append(box, $("input.oc-p40-filter-input"));
     input.type = "text";
-    input.placeholder = "筛选"; // OpenCode p42: 窄侧栏里长占位符会被截成「客户端」半截；完整说明保留在 aria-label / title。
+    input.placeholder = "筛选"; // AllDe p42: 窄侧栏里长占位符会被截成「客户端」半截；完整说明保留在 aria-label / title。
     input.title = "筛选工具调用（工具、路径、客户端）";
     input.setAttribute("aria-label", "筛选工具调用（工具、路径、客户端）");
     input.value = this.ocFilter.text || "";
@@ -1838,7 +1838,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     return multi;
   }
   ocP40RenderSections(activities, multiClient) {
-    // OpenCode p44: 按任务卡分组（每组可折叠：标题 · 进度 · 总耗时 · 失败数），无任务的调用归「未归属」；
+    // AllDe p44: 按任务卡分组（每组可折叠：标题 · 进度 · 总耗时 · 失败数），无任务的调用归「未归属」；
     //   命令轮询（get_command_output）并入其 run_command；bridge_batch 的子调用收进批量行；状态按实际结果。
     const f = this.ocFilter;
     const q = String(f.text || "").trim().toLowerCase();
@@ -2063,7 +2063,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     if (this.lastStatus) this.renderStatus(this.lastStatus);
     if (this.ocLastTimelineArgs) this.renderTimeline(...this.ocLastTimelineArgs);
   }
-  // OpenCode p44: 运行中的耗时每秒原地更新文字（不重建 DOM）。
+  // AllDe p44: 运行中的耗时每秒原地更新文字（不重建 DOM）。
   ocP44Tick() {
     const now = Date.now();
     if (this.ocP44LastTick && now - this.ocP44LastTick < 900) return;
@@ -2092,7 +2092,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       const icon3 = append(row, $("span.oc-p39-icon", { "aria-hidden": "true" }));
       icon3.classList.add(...ThemeIcon.asClassNameArray(Codicon.info));
       const label4 = append(row, $("span.oc-p40-label"));
-      append(label4, $("span.oc-p40-verb", void 0, a.phase || a.message || localizeBridge("opencodeBridgeSession.progress", "处理中…")));
+      append(label4, $("span.oc-p40-verb", void 0, a.phase || a.message || localizeBridge("alldeBridgeSession.progress", "处理中…")));
       append(row, $("span.oc-p40-desc", void 0, [a.todoTitle, a.phase ? a.message : ""].filter(Boolean).join(" \xB7 ")));
       append(row, $("span.oc-p40-dur", void 0, a.percent !== void 0 ? `${a.percent}%` : formatTime(a.at)));
       row.title = [a.todoTitle && `任务 · ${a.todoTitle}`, a.phase, a.message, formatTime(a.at)].filter(Boolean).join("\n");
@@ -2115,7 +2115,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     const icon2 = append(row, $("span.oc-p39-icon", { "aria-hidden": "true" }));
     icon2.classList.add(...ThemeIcon.asClassNameArray(eff === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : eff === "error" ? Codicon.error : eff === "cancelled" ? Codicon.circleSlash ?? Codicon.stopCircle ?? Codicon.close : Codicon.pass));
     const label3 = append(row, $("span.oc-p40-label"));
-    // OpenCode p44: 常见动词（读取 / 搜索 / 运行 / 列出 / 修改 / Git）改为小图标，节省宽度；完整动词在悬停提示里。
+    // AllDe p44: 常见动词（读取 / 搜索 / 运行 / 列出 / 修改 / Git）改为小图标，节省宽度；完整动词在悬停提示里。
     const isBatch = a.tool === "bridge_batch";
     const cat = isBatch ? { icon: "layers", label: "批量调用" } : v.target ? ocP44Category(v.verb) : void 0;
     if (cat) {
@@ -2211,7 +2211,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       const pre = append(d, $(`pre.oc-p40-pre${cls}`));
       pre.textContent = text2;
     };
-    // OpenCode p44: 批量调用展开为子调用行。
+    // AllDe p44: 批量调用展开为子调用行。
     const kids = it?.children ?? [];
     if (a.tool === "bridge_batch" && kids.length) {
       append(d, $(".oc-p40-detail-label", void 0, `子调用（${kids.length}）`));
@@ -2224,7 +2224,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     if (p.kind === "edit") this.renderMiniDiff(d, p);
     else this.renderToolItems(d, p);
     if (p.kind === "edit" && !p.diffPreview?.length) this.renderToolItems(d, p);
-    // OpenCode p44: 并入的「读取命令输出」轮询：逐次列出，输出取最新一次。
+    // AllDe p44: 并入的「读取命令输出」轮询：逐次列出，输出取最新一次。
     const polls = it?.polls ?? [];
     if (polls.length) {
       append(d, $(".oc-p40-detail-label", void 0, `轮询输出（${polls.length} 次）`));
@@ -2248,7 +2248,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       copy.addEventListener("click", () => void globalThis.navigator?.clipboard?.writeText(args).then(() => { copy.textContent = "已复制"; setTimeout(() => { copy.textContent = p.kind === "terminal" ? "复制命令" : "复制参数"; }, 1200); }, () => void 0));
     }
     if (p.terminalId) {
-      const open = append(actions, $("button.oc-p40-link", void 0, localizeBridge("opencodeBridgeSession.openTerminal", "打开终端")));
+      const open = append(actions, $("button.oc-p40-link", void 0, localizeBridge("alldeBridgeSession.openTerminal", "打开终端")));
       open.type = "button";
       open.addEventListener("click", () => void this.commandService.executeCommand(BRIDGE_OPEN_TERMINAL, p.terminalId));
     }
@@ -2269,7 +2269,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     const failed = tools.filter((x) => x.status === "error").length;
     append(head, $("span.oc-p40-desc", void 0, [conv.label, `${tools.length} 次调用`, failed ? `${failed} 次失败` : ""].filter(Boolean).join(" \xB7 ")));
   }
-  // OpenCode p39: 任务行（任务架分组下的子行）：折叠箭头 + 行内操作「查看此任务的工具调用」；双击行同样打开。
+  // AllDe p39: 任务行（任务架分组下的子行）：折叠箭头 + 行内操作「查看此任务的工具调用」；双击行同样打开。
   ocP39DecorateTaskRow(card, task) {
     const summary = card.querySelector(":scope > summary");
     if (!summary || summary.querySelector(":scope > .oc-p39-twistie")) return;
@@ -2294,7 +2294,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       this.ocOpenConversation(task.id);
     });
   }
-  // ---- OpenCode chat-split: 对话列表 / 对话页 ----
+  // ---- AllDe chat-split: 对话列表 / 对话页 ----
   ocBuildConversations(activities, tasks2) {
     this.ocAllActivities = activities;
     const byTask = new Map();
@@ -2399,7 +2399,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.ocFocusAfterRender = "back";
     this.followTimeline = true;
     this.renderTimeline(...this.ocLastTimelineArgs);
-    this.timelineScroll.scrollTop = 0; // OpenCode p40: 列表改为新的在上
+    this.timelineScroll.scrollTop = 0; // AllDe p40: 列表改为新的在上
   }
   ocCloseConversation() {
     const id2 = this.ocConvId;
@@ -2409,7 +2409,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.ocFocusAfterRender = id2 ? "row:" + id2 : void 0;
     if (this.ocLastTimelineArgs) this.renderTimeline(...this.ocLastTimelineArgs);
   }
-  // task-calls: 该任务的历史调用（opencode.bridge.taskCalls），每次打开任务取一次，任务卡修订变化时再取。
+  // task-calls: 该任务的历史调用（allde.bridge.taskCalls），每次打开任务取一次，任务卡修订变化时再取。
   ocTaskCallsFor(conv) {
     const map = this.ocTaskCalls ??= new Map();
     let entry = map.get(conv.id);
@@ -2426,7 +2426,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
   }
   ocFetchTaskCalls(id2, entry) {
     entry.pending = true;
-    Promise.resolve(this.commandService.executeCommand("opencode.bridge.taskCalls", { taskId: id2 })).then((res) => {
+    Promise.resolve(this.commandService.executeCommand("allde.bridge.taskCalls", { taskId: id2 })).then((res) => {
       if (Array.isArray(res?.calls)) entry.calls = res.calls;
     }, () => void 0).finally(() => {
       entry.pending = false;
@@ -2458,23 +2458,23 @@ var OpenCodeBridgeSessionView = class extends Disposable {
   }
   captureTimelineViewport() {
     const focused = this.root.contains(this.root.ownerDocument.activeElement) ? this.root.ownerDocument.activeElement : void 0;
-    const focusedRow = focused?.closest(".opencode-bridge-task-index-row");
-    const focusedActivity = focused?.closest(".opencode-bridge-tool-card, .oc-p40-row"); // OpenCode p40
+    const focusedRow = focused?.closest(".allde-bridge-task-index-row");
+    const focusedActivity = focused?.closest(".allde-bridge-tool-card, .oc-p40-row"); // AllDe p40
     let focusKind;
     let focusId;
     if (focusedRow) {
       focusKind = "row";
       focusId = focusedRow.dataset.taskId;
-    } else if (focused?.closest(".opencode-bridge-task-index-heading")) {
+    } else if (focused?.closest(".allde-bridge-task-index-heading")) {
       focusKind = "index";
-    } else if (focused?.closest(".opencode-bridge-todos-summary")) {
+    } else if (focused?.closest(".allde-bridge-todos-summary")) {
       focusKind = "task";
     } else if (focusedActivity) {
       focusKind = "activity";
       focusId = focusedActivity.dataset.activityId;
     }
     const bounds = this.timelineScroll.getBoundingClientRect();
-    const anchor = this.multiTaskLayout && this.multiTaskTab === "tasks" ? [...this.todosRegion.querySelectorAll(".opencode-bridge-task-index-row")].find((row) => row.getBoundingClientRect().bottom > bounds.top && row.getBoundingClientRect().top < bounds.bottom) : void 0;
+    const anchor = this.multiTaskLayout && this.multiTaskTab === "tasks" ? [...this.todosRegion.querySelectorAll(".allde-bridge-task-index-row")].find((row) => row.getBoundingClientRect().bottom > bounds.top && row.getBoundingClientRect().top < bounds.bottom) : void 0;
     return {
       scrollTop: this.timelineScroll.scrollTop,
       focusKind,
@@ -2485,7 +2485,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
   }
   restoreTimelineViewport(viewport) {
     this.timelineScroll.scrollTop = viewport.scrollTop;
-    const taskRow = (id2) => id2 ? [...this.todosRegion.querySelectorAll(".opencode-bridge-task-index-row")].find((row) => row.dataset.taskId === id2) : void 0;
+    const taskRow = (id2) => id2 ? [...this.todosRegion.querySelectorAll(".allde-bridge-task-index-row")].find((row) => row.dataset.taskId === id2) : void 0;
     const anchor = taskRow(viewport.anchorId);
     if (anchor && viewport.anchorOffset !== void 0) {
       this.timelineScroll.scrollTop += anchor.getBoundingClientRect().top - this.timelineScroll.getBoundingClientRect().top - viewport.anchorOffset;
@@ -2494,12 +2494,12 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     if (viewport.focusKind === "row") {
       focus = taskRow(viewport.focusId);
     } else if (viewport.focusKind === "index") {
-      focus = this.todosRegion.querySelector(".opencode-bridge-task-index-heading") ?? void 0;
+      focus = this.todosRegion.querySelector(".allde-bridge-task-index-heading") ?? void 0;
     } else if (viewport.focusKind === "task") {
-      focus = this.todosRegion.querySelector(".opencode-bridge-todos-summary") ?? void 0;
+      focus = this.todosRegion.querySelector(".allde-bridge-todos-summary") ?? void 0;
     } else if (viewport.focusKind === "activity") {
-      const card = [...this.timeline.querySelectorAll(".opencode-bridge-tool-card, .oc-p40-row")].find((element) => element.dataset.activityId === viewport.focusId);
-      focus = (card?.classList.contains("oc-p40-row") ? card : card?.querySelector(".opencode-bridge-tool-summary")) ?? void 0; // OpenCode p40
+      const card = [...this.timeline.querySelectorAll(".allde-bridge-tool-card, .oc-p40-row")].find((element) => element.dataset.activityId === viewport.focusId);
+      focus = (card?.classList.contains("oc-p40-row") ? card : card?.querySelector(".allde-bridge-tool-summary")) ?? void 0; // AllDe p40
     }
     if (focus && !focus.closest("[hidden]")) {
       focus.focus({ preventScroll: true });
@@ -2514,12 +2514,12 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     if (this.suppressScrollTracking) {
       return;
     }
-    this.userScrollActiveUntil = Date.now() + OpenCodeBridgeSessionView.USER_SCROLL_RENDER_COOLDOWN_MS;
+    this.userScrollActiveUntil = Date.now() + AllDeBridgeSessionView.USER_SCROLL_RENDER_COOLDOWN_MS;
     const distanceFromBottom = this.timelineScroll.scrollHeight - this.timelineScroll.scrollTop - this.timelineScroll.clientHeight;
     if (this.multiTaskLayout) {
       this.tabScrollTop[this.multiTaskTab] = this.timelineScroll.scrollTop;
     }
-    this.followTimeline = (!this.multiTaskLayout || this.multiTaskTab === "activities") && distanceFromBottom < OpenCodeBridgeSessionView.NEAR_BOTTOM_SCROLL_THRESHOLD_PX;
+    this.followTimeline = (!this.multiTaskLayout || this.multiTaskTab === "activities") && distanceFromBottom < AllDeBridgeSessionView.NEAR_BOTTOM_SCROLL_THRESHOLD_PX;
   }
   scrollTimelineToBottom() {
     queueMicrotask(() => {
@@ -2553,7 +2553,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     return explicitTitle || "当前任务";
   }
   installTaskContextMenu(card, task) {
-    // OpenCode fg-cpu-fix 2026-11-24: 监听器挂在卡片自身，随卡片一起回收。旧写法每次重绘都把卡片监听登记进视图的 _register，
+    // AllDe fg-cpu-fix 2026-11-24: 监听器挂在卡片自身，随卡片一起回收。旧写法每次重绘都把卡片监听登记进视图的 _register，
     // 被替换掉的整棵旧任务卡 DOM 永远释放不了（数日累积上千万节点、十几 GB），前台时 GC 跑满 CPU。
     card.addEventListener(EventType.CONTEXT_MENU, (event) => {
       EventHelper.stop(event, true);
@@ -2574,12 +2574,12 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         }
       };
       const actions = [
-        new Action("opencode.bridge.copyTaskMcpPrompt", "复制mcp提示词", void 0, true, () => runTaskMenuCommand(BRIDGE_COPY_TASK_PROMPT, { taskId: task.id, includeMcp: true })),
-        new Action("opencode.bridge.copyTaskHandoffPrompt", "复制接班提示词", void 0, true, () => runTaskMenuCommand(BRIDGE_COPY_TASK_PROMPT, { taskId: task.id, includeMcp: false })),
-        new Action("opencode.bridge.copyTaskForkMcpPrompt", "复制记忆后接班（含mcp）", void 0, true, () => runTaskMenuCommand(BRIDGE_COPY_TASK_PROMPT, { taskId: task.id, includeMcp: true, copyMemory: true })),
-        new Action("opencode.bridge.copyTaskForkPrompt", "复制记忆后接班", void 0, true, () => runTaskMenuCommand(BRIDGE_COPY_TASK_PROMPT, { taskId: task.id, includeMcp: false, copyMemory: true })),
+        new Action("allde.bridge.copyTaskMcpPrompt", "复制mcp提示词", void 0, true, () => runTaskMenuCommand(BRIDGE_COPY_TASK_PROMPT, { taskId: task.id, includeMcp: true })),
+        new Action("allde.bridge.copyTaskHandoffPrompt", "复制接班提示词", void 0, true, () => runTaskMenuCommand(BRIDGE_COPY_TASK_PROMPT, { taskId: task.id, includeMcp: false })),
+        new Action("allde.bridge.copyTaskForkMcpPrompt", "复制记忆后接班（含mcp）", void 0, true, () => runTaskMenuCommand(BRIDGE_COPY_TASK_PROMPT, { taskId: task.id, includeMcp: true, copyMemory: true })),
+        new Action("allde.bridge.copyTaskForkPrompt", "复制记忆后接班", void 0, true, () => runTaskMenuCommand(BRIDGE_COPY_TASK_PROMPT, { taskId: task.id, includeMcp: false, copyMemory: true })),
         new Separator(),
-        new Action("opencode.bridge.deleteTaskDisplay", "删除任务显示（保留记忆）", void 0, true, () => runTaskMenuCommand(BRIDGE_DELETE_TASK_DISPLAY, { taskId: task.id, revision: task.revision }))
+        new Action("allde.bridge.deleteTaskDisplay", "删除任务显示（保留记忆）", void 0, true, () => runTaskMenuCommand(BRIDGE_DELETE_TASK_DISPLAY, { taskId: task.id, revision: task.revision }))
       ];
       if (this.contextMenuService?.showContextMenu) {
         this.contextMenuService.showContextMenu({
@@ -2594,7 +2594,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         return;
       }
       const host = card.closest(".monaco-workbench") ?? this.taskShelf ?? card.ownerDocument.body;
-      const menu = append(host, $("div.opencode-task-context-menu.monaco-menu-container"));
+      const menu = append(host, $("div.allde-task-context-menu.monaco-menu-container"));
       this.taskContextMenu = menu;
       menu.setAttribute("role", "menu");
       menu.style.cssText = `position:fixed;z-index:10000;left:${Math.max(0,Math.min(event.clientX,innerWidth-220))}px;top:${Math.max(0,Math.min(event.clientY,innerHeight-160))}px;min-width:196px;padding:4px;background:var(--vscode-menu-background,#252526);color:var(--vscode-menu-foreground,#cccccc);border:1px solid var(--vscode-menu-border,var(--vscode-contrastBorder,#454545));box-shadow:0 2px 8px var(--vscode-widget-shadow,rgba(0,0,0,0.45));border-radius:5px;font-size:13px;line-height:1.4`;
@@ -2661,15 +2661,15 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     const current = active?.batchId ? questions.filter((q) => q.batchId === active.batchId) : active ? [active] : [];
     const historical = questions.filter((q) => !current.includes(q) && q.status === "answered");
     const here = this.isTaskQuestionHere(task);
-    const wrapper = append(card, $("section.opencode-bridge-task-questions.opencode-question"));
+    const wrapper = append(card, $("section.allde-bridge-task-questions.allde-question"));
     if (pending.length && !here) {
-      const away = append(wrapper, $("div.opencode-question-away"));
+      const away = append(wrapper, $("div.allde-question-away"));
       append(away, $("span.codicon.codicon-comment-discussion", { "aria-hidden": "true" }));
       append(away, $("span", void 0, `\u6709 ${pending.length} \u4E2A\u95EE\u9898\u7B49\u4F60\u56DE\u7B54\uFF0C\u5728\u53D1\u8D77\u5B83\u7684\u5BF9\u8BDD\u91CC\u56DE\u7B54`));
       return;
     }
     if (!pending.length && questions.some((q) => q.requiresMcpAck === true && !q.deliveredAt)) {
-      append(wrapper, $("div.opencode-question-note", void 0, "\u56DE\u7B54\u5DF2\u63D0\u4EA4\uFF0C\u7B49\u5F85\u9001\u56DE AI\uFF1B\u9001\u8FBE\u524D\u4EFB\u52A1\u6682\u505C\u3002"));
+      append(wrapper, $("div.allde-question-note", void 0, "\u56DE\u7B54\u5DF2\u63D0\u4EA4\uFF0C\u7B49\u5F85\u9001\u56DE AI\uFF1B\u9001\u8FBE\u524D\u4EFB\u52A1\u6682\u505C\u3002"));
     }
     if (current.length) {
       const viewKey = task.id + ":" + (active?.batchId ?? active?.id ?? "");
@@ -2678,39 +2678,39 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       if (typeof index !== "number" || index < 0 || index >= current.length) index = firstPending;
       const q = current[index];
       const answeredCount = current.filter((item) => item.status === "answered").length;
-      const box = append(wrapper, $("div.opencode-question-card"));
-      const header = append(box, $("div.opencode-question-header"));
-      const heading = append(header, $("div.opencode-question-heading"));
-      append(heading, $("div.opencode-question-eyebrow", void 0, current.length > 1 ? `\u9700\u8981\u4F60\u786E\u8BA4 \xB7 \u5DF2\u56DE\u7B54 ${answeredCount}/${current.length}` : "\u9700\u8981\u4F60\u786E\u8BA4"));
-      const title = append(heading, $("div.opencode-question-title", void 0, q.text));
+      const box = append(wrapper, $("div.allde-question-card"));
+      const header = append(box, $("div.allde-question-header"));
+      const heading = append(header, $("div.allde-question-heading"));
+      append(heading, $("div.allde-question-eyebrow", void 0, current.length > 1 ? `\u9700\u8981\u4F60\u786E\u8BA4 \xB7 \u5DF2\u56DE\u7B54 ${answeredCount}/${current.length}` : "\u9700\u8981\u4F60\u786E\u8BA4"));
+      const title = append(heading, $("div.allde-question-title", void 0, q.text));
       title.title = q.text;
       if (current.length > 1) {
-        const pager = append(header, $("div.opencode-question-pager"));
+        const pager = append(header, $("div.allde-question-pager"));
         const go = (next) => { this.questionView.set(viewKey, next); if (this.lastStatus) this.render(this.lastStatus, true); };
-        const prev = append(pager, $("button.opencode-question-icon", { type: "button", "aria-label": "\u4E0A\u4E00\u9898", title: "\u4E0A\u4E00\u9898" }));
+        const prev = append(pager, $("button.allde-question-icon", { type: "button", "aria-label": "\u4E0A\u4E00\u9898", title: "\u4E0A\u4E00\u9898" }));
         prev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronLeft));
         prev.disabled = index === 0;
         prev.addEventListener("click", () => go(index - 1));
-        append(pager, $("span.opencode-question-progress", void 0, `${index + 1} / ${current.length}`));
-        const next = append(pager, $("button.opencode-question-icon", { type: "button", "aria-label": "\u4E0B\u4E00\u9898", title: "\u4E0B\u4E00\u9898" }));
+        append(pager, $("span.allde-question-progress", void 0, `${index + 1} / ${current.length}`));
+        const next = append(pager, $("button.allde-question-icon", { type: "button", "aria-label": "\u4E0B\u4E00\u9898", title: "\u4E0B\u4E00\u9898" }));
         next.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronRight));
         next.disabled = index >= current.length - 1;
         next.addEventListener("click", () => go(index + 1));
       }
       if (q.recommendation) {
-        append(box, $("div.opencode-question-detail", void 0, `\u5EFA\u8BAE\uFF1A${q.recommendation}`));
+        append(box, $("div.allde-question-detail", void 0, `\u5EFA\u8BAE\uFF1A${q.recommendation}`));
       }
       if (q.status === "answered") {
-        append(box, $("div.opencode-question-answered", void 0, `\u5DF2\u56DE\u7B54\uFF1A${q.answer?.text ?? "\u5DF2\u56DE\u7B54"}`));
+        append(box, $("div.allde-question-answered", void 0, `\u5DF2\u56DE\u7B54\uFF1A${q.answer?.text ?? "\u5DF2\u56DE\u7B54"}`));
       } else {
         const draft = this.questionDrafts.get(q.id) ?? { selected: "", text: "" };
-        const options = append(box, $("div.opencode-question-options", { role: "radiogroup", "aria-label": q.text }));
-        const footer = $("div.opencode-question-footer");
-        const feedback = append(footer, $("div.opencode-question-feedback", { role: "status" }));
-        const submit = append(footer, $("button.opencode-question-submit", { type: "button" }, pending.length > 1 ? "\u63D0\u4EA4\uFF0C\u4E0B\u4E00\u9898" : "\u63D0\u4EA4"));
+        const options = append(box, $("div.allde-question-options", { role: "radiogroup", "aria-label": q.text }));
+        const footer = $("div.allde-question-footer");
+        const feedback = append(footer, $("div.allde-question-feedback", { role: "status" }));
+        const submit = append(footer, $("button.allde-question-submit", { type: "button" }, pending.length > 1 ? "\u63D0\u4EA4\uFF0C\u4E0B\u4E00\u9898" : "\u63D0\u4EA4"));
         let custom;
         const refreshState = () => {
-          for (const element of options.querySelectorAll(".opencode-question-option")) {
+          for (const element of options.querySelectorAll(".allde-question-option")) {
             const on = element.dataset.optionId === draft.selected;
             element.classList.toggle("selected", on);
             element.setAttribute("aria-checked", String(on));
@@ -2718,14 +2718,14 @@ var OpenCodeBridgeSessionView = class extends Disposable {
           submit.disabled = !draft.selected && !draft.text.trim();
         };
         for (const [optionIndex, option] of q.options.entries()) {
-          const row = append(options, $("button.opencode-question-option", { type: "button", role: "radio" }));
+          const row = append(options, $("button.allde-question-option", { type: "button", role: "radio" }));
           row.dataset.optionId = option.id;
-          append(row, $("span.opencode-question-number", void 0, String(optionIndex + 1)));
-          const copy = append(row, $("span.opencode-question-copy"));
-          const line = append(copy, $("span.opencode-question-line"));
-          append(line, $("span.opencode-question-label", void 0, option.label));
-          if (q.recommendedOptionId === option.id) append(line, $("span.opencode-question-badge", void 0, "\u63A8\u8350"));
-          if (option.description) append(copy, $("span.opencode-question-description", void 0, option.description));
+          append(row, $("span.allde-question-number", void 0, String(optionIndex + 1)));
+          const copy = append(row, $("span.allde-question-copy"));
+          const line = append(copy, $("span.allde-question-line"));
+          append(line, $("span.allde-question-label", void 0, option.label));
+          if (q.recommendedOptionId === option.id) append(line, $("span.allde-question-badge", void 0, "\u63A8\u8350"));
+          if (option.description) append(copy, $("span.allde-question-description", void 0, option.description));
           row.addEventListener("click", () => {
             draft.selected = draft.selected === option.id ? "" : option.id;
             this.questionDrafts.set(q.id, draft);
@@ -2733,9 +2733,9 @@ var OpenCodeBridgeSessionView = class extends Disposable {
           });
         }
         if (q.allowCustom) {
-          const customRow = append(options, $("label.opencode-question-custom"));
-          append(customRow, $("span.opencode-question-number", void 0, String(q.options.length + 1)));
-          custom = append(customRow, $("textarea.opencode-question-input"));
+          const customRow = append(options, $("label.allde-question-custom"));
+          append(customRow, $("span.allde-question-number", void 0, String(q.options.length + 1)));
+          custom = append(customRow, $("textarea.allde-question-input"));
           custom.placeholder = "\u8F93\u5165\u4F60\u7684\u7B54\u6848\uFF08\u53EF\u9009\uFF0C\u53EF\u4E0E\u9009\u9879\u4E00\u8D77\u63D0\u4EA4\uFF09";
           custom.setAttribute("aria-label", "\u81EA\u5B9A\u4E49\u56DE\u7B54");
           custom.rows = 1;
@@ -2752,7 +2752,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
           feedback.classList.remove("error");
           feedback.textContent = "\u6B63\u5728\u63D0\u4EA4\u2026";
           try {
-            const status = await this.commandService.executeCommand("opencode.bridge.answerTaskQuestion", {
+            const status = await this.commandService.executeCommand("allde.bridge.answerTaskQuestion", {
               taskId: task.id, questionId: q.id, optionId: draft.selected || void 0, customText: custom?.value || ""
             });
             this.questionDrafts.delete(q.id);
@@ -2766,74 +2766,74 @@ var OpenCodeBridgeSessionView = class extends Disposable {
           }
         });
       }
-      append(box, $("div.opencode-question-hint", void 0, "\u53EA\u6709\u4F60\u7684\u9009\u62E9\u4F1A\u4EA4\u7ED9 AI\uFF0C\u63A8\u8350\u9879\u4E0D\u4F1A\u81EA\u52A8\u9009\u4E2D\u3002"));
+      append(box, $("div.allde-question-hint", void 0, "\u53EA\u6709\u4F60\u7684\u9009\u62E9\u4F1A\u4EA4\u7ED9 AI\uFF0C\u63A8\u8350\u9879\u4E0D\u4F1A\u81EA\u52A8\u9009\u4E2D\u3002"));
     }
     if (historical.length && here) {
-      const archive = append(wrapper, $("details.opencode-question-history"));
+      const archive = append(wrapper, $("details.allde-question-history"));
       append(archive, $("summary", void 0, `\u5386\u53F2\u95EE\u7B54 (${historical.length})`));
       for (const q of historical) {
-        const row = append(archive, $("div.opencode-question-history-row"));
-        append(row, $("div.opencode-question-history-q", void 0, q.text));
-        append(row, $("div.opencode-question-history-a", void 0, q.answer?.text ?? "\u5DF2\u56DE\u7B54"));
+        const row = append(archive, $("div.allde-question-history-row"));
+        append(row, $("div.allde-question-history-q", void 0, q.text));
+        append(row, $("div.allde-question-history-a", void 0, q.answer?.text ?? "\u5DF2\u56DE\u7B54"));
       }
     }
   }
   renderOrigin(_summary, _task) { /* Source information remains in diagnostics, not a blue Bridge badge. */ }
   /** Task-level states render even before a plan exists, so an empty card never looks like "nothing happened". */
   renderTaskPlaceholder(task) {
-    const card = append(this.todosRegion, $("details.opencode-bridge-todos.opencode-bridge-task-card.opencode-bridge-task-placeholder"));
+    const card = append(this.todosRegion, $("details.allde-bridge-todos.allde-bridge-task-card.allde-bridge-task-placeholder"));
     card.dataset.taskShortCode = task.id.slice(0, 8);
     card.dataset.taskId = task.id;
     const state = this.getCardState(task);
     card.open = state.expanded;
-    const summary = append(card, $("summary.opencode-bridge-todos-summary"));
+    const summary = append(card, $("summary.allde-bridge-todos-summary"));
     this.bindDetailsToggle(card, summary, (expanded2) => state.expanded = expanded2);
-    const icon2 = append(summary, $("span.opencode-bridge-todos-icon"));
+    const icon2 = append(summary, $("span.allde-bridge-todos-icon"));
     icon2.classList.add(...ThemeIcon.asClassNameArray(task.state === "awaiting_sync" || task.state === "interrupted" ? Codicon.warning : Codicon.checklist));
-    const labels2 = append(summary, $(".opencode-bridge-task-summary-labels"));
+    const labels2 = append(summary, $(".allde-bridge-task-summary-labels"));
     this.renderOrigin(labels2, task);
-    const taskTitle = append(labels2, $("strong.opencode-bridge-task-title", void 0, this.taskDisplayTitle(task)));
-    const detail = append(summary, $("span.opencode-bridge-task-summary-detail", void 0, localizeBridge("opencodeBridgeSession.noPlanYet", "\u5C1A\u672A\u4E0A\u62A5\u4EFB\u52A1\u8BA1\u5212")));
+    const taskTitle = append(labels2, $("strong.allde-bridge-task-title", void 0, this.taskDisplayTitle(task)));
+    const detail = append(summary, $("span.allde-bridge-task-summary-detail", void 0, localizeBridge("alldeBridgeSession.noPlanYet", "\u5C1A\u672A\u4E0A\u62A5\u4EFB\u52A1\u8BA1\u5212")));
     detail.title = detail.textContent ?? "";
-    append(summary, $("span.opencode-bridge-task-pill", void 0, localizeBridge("opencodeBridgeSession.noPlanBadge", "\u65E0\u8BA1\u5212")));
-    append(taskTitle, $("span.opencode-bridge-task-state-pill", void 0, this.taskStateLabel(task.state)));
+    append(summary, $("span.allde-bridge-task-pill", void 0, localizeBridge("alldeBridgeSession.noPlanBadge", "\u65E0\u8BA1\u5212")));
+    append(taskTitle, $("span.allde-bridge-task-state-pill", void 0, this.taskStateLabel(task.state)));
     this.renderTaskLocalControls(this.taskMenuBody, task);
     this.renderStaleTaskInterruptControl(card, task);
     if (task.state === "cleared") {
-      const detail2 = card.querySelector(".opencode-bridge-task-summary-detail");
+      const detail2 = card.querySelector(".allde-bridge-task-summary-detail");
       if (detail2) {
-        detail2.textContent = localizeBridge("opencodeBridgeSession.clearedTaskDetail", "Task plan was cleared");
+        detail2.textContent = localizeBridge("alldeBridgeSession.clearedTaskDetail", "Task plan was cleared");
         detail2.title = detail2.textContent ?? "";
       }
-      const pill = card.querySelector(".opencode-bridge-task-pill");
+      const pill = card.querySelector(".allde-bridge-task-pill");
       if (pill) {
         pill.textContent = this.taskStateLabel(task.state);
       }
     }
-    this.todosRegion.classList.toggle("opencode-bridge-task-pending", task.state === "awaiting_sync" || task.state === "waiting_plan");
+    this.todosRegion.classList.toggle("allde-bridge-task-pending", task.state === "awaiting_sync" || task.state === "waiting_plan");
     this.renderTaskQuestions(card, task);
   }
   /** Lifecycle wording is deliberately explicit: interrupted or stale is never shown as complete. */
   taskStateLabel(state) {
     switch (state) {
       case "running":
-        return localizeBridge("opencodeBridgeSession.stateRunning", "\u8FDB\u884C\u4E2D");
+        return localizeBridge("alldeBridgeSession.stateRunning", "\u8FDB\u884C\u4E2D");
       case "completed":
-        return localizeBridge("opencodeBridgeSession.stateCompleted", "\u5DF2\u5B8C\u6210");
+        return localizeBridge("alldeBridgeSession.stateCompleted", "\u5DF2\u5B8C\u6210");
       case "blocked":
-        return localizeBridge("opencodeBridgeSession.stateBlocked", "\u5DF2\u963B\u585E");
+        return localizeBridge("alldeBridgeSession.stateBlocked", "\u5DF2\u963B\u585E");
       case "cancelled":
-        return localizeBridge("opencodeBridgeSession.stateCancelled", "\u5DF2\u53D6\u6D88");
+        return localizeBridge("alldeBridgeSession.stateCancelled", "\u5DF2\u53D6\u6D88");
       case "awaiting_sync":
-        return localizeBridge("opencodeBridgeSession.stateAwaitingSync", "\u5DF2\u505C\u6EDE");
+        return localizeBridge("alldeBridgeSession.stateAwaitingSync", "\u5DF2\u505C\u6EDE");
       case "interrupted":
-        return localizeBridge("opencodeBridgeSession.stateInterrupted", "\u5DF2\u4E2D\u65AD");
+        return localizeBridge("alldeBridgeSession.stateInterrupted", "\u5DF2\u4E2D\u65AD");
       case "waiting_plan":
-        return localizeBridge("opencodeBridgeSession.stateWaitingPlan", "\u89C4\u5212\u4E2D");
+        return localizeBridge("alldeBridgeSession.stateWaitingPlan", "\u89C4\u5212\u4E2D");
       case "awaiting_user":
         return "等待用户确认";
       default:
-        return localizeBridge("opencodeBridgeSession.stateCleared", "\u5DF2\u6E05\u9664");
+        return localizeBridge("alldeBridgeSession.stateCleared", "\u5DF2\u6E05\u9664");
     }
   }
   currentTaskPresentation(todos, currentTodo, state) {
@@ -2843,25 +2843,25 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     }
     if (currentTodo) {
       return {
-        eyebrow: localizeBridge("opencodeBridgeSession.currentStep", "\u5F53\u524D\u6B65\u9AA4"),
+        eyebrow: localizeBridge("alldeBridgeSession.currentStep", "\u5F53\u524D\u6B65\u9AA4"),
         title: currentTodo.title,
-        detail: localizeBridge("opencodeBridgeSession.waitingForStepUpdate", "\u7B49\u5F85\u6B65\u9AA4\u66F4\u65B0"),
+        detail: localizeBridge("alldeBridgeSession.waitingForStepUpdate", "\u7B49\u5F85\u6B65\u9AA4\u66F4\u65B0"),
         remaining
       };
     }
     if (remaining) {
       const next = todos.find((todo) => todo.status === "pending");
       return {
-        eyebrow: state === "blocked" ? localizeBridge("opencodeBridgeSession.blockedPendingStep", "\u5DF2\u963B\u585E \xB7 \u5F85\u5904\u7406\u6B65\u9AA4") : localizeBridge("opencodeBridgeSession.pendingStep", "\u5F85\u5904\u7406\u6B65\u9AA4"),
-        title: next?.title ?? localizeBridge("opencodeBridgeSession.incompleteSteps", "\u4ECD\u6709\u672A\u5B8C\u6210\u6B65\u9AA4"),
-        detail: state === "blocked" ? localizeBridge("opencodeBridgeSession.blockedRemaining", "\u5C1A\u6709 {0} \u6B65\u672A\u5B8C\u6210\uFF1B\u4EFB\u52A1\u5DF2\u963B\u585E", remaining) : localizeBridge("opencodeBridgeSession.remainingSteps", "\u5C1A\u6709 {0} \u6B65\u672A\u5B8C\u6210\uFF1B\u5F53\u524D\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u6B65\u9AA4", remaining),
+        eyebrow: state === "blocked" ? localizeBridge("alldeBridgeSession.blockedPendingStep", "\u5DF2\u963B\u585E \xB7 \u5F85\u5904\u7406\u6B65\u9AA4") : localizeBridge("alldeBridgeSession.pendingStep", "\u5F85\u5904\u7406\u6B65\u9AA4"),
+        title: next?.title ?? localizeBridge("alldeBridgeSession.incompleteSteps", "\u4ECD\u6709\u672A\u5B8C\u6210\u6B65\u9AA4"),
+        detail: state === "blocked" ? localizeBridge("alldeBridgeSession.blockedRemaining", "\u5C1A\u6709 {0} \u6B65\u672A\u5B8C\u6210\uFF1B\u4EFB\u52A1\u5DF2\u963B\u585E", remaining) : localizeBridge("alldeBridgeSession.remainingSteps", "\u5C1A\u6709 {0} \u6B65\u672A\u5B8C\u6210\uFF1B\u5F53\u524D\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u6B65\u9AA4", remaining),
         remaining
       };
     }
     return {
-      eyebrow: localizeBridge("opencodeBridgeSession.taskComplete", "\u4EFB\u52A1\u5B8C\u6210"),
-      title: localizeBridge("opencodeBridgeSession.allStepsCompleted", "\u5168\u90E8\u6B65\u9AA4\u5DF2\u5B8C\u6210"),
-      detail: localizeBridge("opencodeBridgeSession.allStepsCompletedDetail", "\u6240\u6709\u8BA1\u5212\u6B65\u9AA4\u5747\u5DF2\u5B8C\u6210"),
+      eyebrow: localizeBridge("alldeBridgeSession.taskComplete", "\u4EFB\u52A1\u5B8C\u6210"),
+      title: localizeBridge("alldeBridgeSession.allStepsCompleted", "\u5168\u90E8\u6B65\u9AA4\u5DF2\u5B8C\u6210"),
+      detail: localizeBridge("alldeBridgeSession.allStepsCompletedDetail", "\u6240\u6709\u8BA1\u5212\u6B65\u9AA4\u5747\u5DF2\u5B8C\u6210"),
       remaining
     };
   }
@@ -2903,63 +2903,63 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       this.getCardState(task).update(task.id, isFullyComplete, isBridgeTaskDisplayInactive(task.state));
     }
     const state = task ? this.getCardState(task) : this.taskViewState;
-    const card = append(this.todosRegion, $("details.opencode-bridge-todos.opencode-bridge-task-card"));
+    const card = append(this.todosRegion, $("details.allde-bridge-todos.allde-bridge-task-card"));
     if (task) {
       card.dataset.taskShortCode = task.id.slice(0, 8);
       card.dataset.taskId = task.id;
     }
     card.open = state.expanded;
-    const summary = append(card, $("summary.opencode-bridge-todos-summary"));
+    const summary = append(card, $("summary.allde-bridge-todos-summary"));
     this.bindDetailsToggle(card, summary, (expanded2) => {
       state.expanded = expanded2;
     });
-    const icon2 = append(summary, $("span.opencode-bridge-todos-icon"));
+    const icon2 = append(summary, $("span.allde-bridge-todos-icon"));
     icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.checklist));
-    const summaryLabels = append(summary, $(".opencode-bridge-task-summary-labels"));
+    const summaryLabels = append(summary, $(".allde-bridge-task-summary-labels"));
     if (task) {
       this.renderOrigin(summaryLabels, task);
     }
     const taskTitle = append(summaryLabels, $(
-      "strong.opencode-bridge-task-title",
+      "strong.allde-bridge-task-title",
       void 0,
-      task ? this.taskDisplayTitle(task) : localizeBridge("opencodeBridgeSession.taskProgress", "\u4EFB\u52A1\u8FDB\u5EA6")
+      task ? this.taskDisplayTitle(task) : localizeBridge("alldeBridgeSession.taskProgress", "\u4EFB\u52A1\u8FDB\u5EA6")
     ));
-    const summaryDetail = taskSummary.currentTodo ? localizeBridge("opencodeBridgeSession.currentTaskSummary", "\u7B2C {0} / {1} \u6B65 \xB7 {2}", taskSummary.currentIndex + 1, taskSummary.totalCount, taskSummary.currentTodo.title) : presentation2.remaining ? localizeBridge("opencodeBridgeSession.pendingTaskSummary", "\u5DF2\u5B8C\u6210 {0} / {1} \u6B65 \xB7 \u5F85\u5904\u7406 {2} \u6B65", taskSummary.completedCount, taskSummary.totalCount, presentation2.remaining) : localizeBridge("opencodeBridgeSession.completedTaskSummary", "\u5DF2\u5B8C\u6210 {0} / {1} \u6B65", taskSummary.completedCount, taskSummary.totalCount) + (task?.title ? ` · ${task.title}` : "");
-    // OpenCode p42: 紧凑行右侧已有「第 x/y 步」，说明列只显示当前步骤标题，避免「第 1 / 2 步」重复且被截成「第.」；完整内容仍在悬停提示里。
-    const detail = append(summary, $("span.opencode-bridge-task-summary-detail", void 0, taskSummary.currentTodo && this.root?.classList.contains("oc-p39") ? taskSummary.currentTodo.title : summaryDetail));
+    const summaryDetail = taskSummary.currentTodo ? localizeBridge("alldeBridgeSession.currentTaskSummary", "\u7B2C {0} / {1} \u6B65 \xB7 {2}", taskSummary.currentIndex + 1, taskSummary.totalCount, taskSummary.currentTodo.title) : presentation2.remaining ? localizeBridge("alldeBridgeSession.pendingTaskSummary", "\u5DF2\u5B8C\u6210 {0} / {1} \u6B65 \xB7 \u5F85\u5904\u7406 {2} \u6B65", taskSummary.completedCount, taskSummary.totalCount, presentation2.remaining) : localizeBridge("alldeBridgeSession.completedTaskSummary", "\u5DF2\u5B8C\u6210 {0} / {1} \u6B65", taskSummary.completedCount, taskSummary.totalCount) + (task?.title ? ` · ${task.title}` : "");
+    // AllDe p42: 紧凑行右侧已有「第 x/y 步」，说明列只显示当前步骤标题，避免「第 1 / 2 步」重复且被截成「第.」；完整内容仍在悬停提示里。
+    const detail = append(summary, $("span.allde-bridge-task-summary-detail", void 0, taskSummary.currentTodo && this.root?.classList.contains("oc-p39") ? taskSummary.currentTodo.title : summaryDetail));
     detail.title = summaryDetail;
-    append(summary, $("span.opencode-bridge-task-pill", void 0, taskSummary.currentTodo ? localizeBridge("opencodeBridgeSession.stepBadge", "\u7B2C {0}/{1} \u6B65", taskSummary.currentIndex + 1, taskSummary.totalCount) : presentation2.remaining ? localizeBridge("opencodeBridgeSession.remainingStepsBadge", "\u5F85\u5904\u7406 {0} \u6B65", presentation2.remaining) : localizeBridge("opencodeBridgeSession.doneBadge", "\u5DF2\u5B8C\u6210 {0}/{1}", taskSummary.completedCount, taskSummary.totalCount)));
+    append(summary, $("span.allde-bridge-task-pill", void 0, taskSummary.currentTodo ? localizeBridge("alldeBridgeSession.stepBadge", "\u7B2C {0}/{1} \u6B65", taskSummary.currentIndex + 1, taskSummary.totalCount) : presentation2.remaining ? localizeBridge("alldeBridgeSession.remainingStepsBadge", "\u5F85\u5904\u7406 {0} \u6B65", presentation2.remaining) : localizeBridge("alldeBridgeSession.doneBadge", "\u5DF2\u5B8C\u6210 {0}/{1}", taskSummary.completedCount, taskSummary.totalCount)));
     if (task) {
-      // OpenCode p42: 「进行中」分组里不再重复显示「进行中」状态字样（分组标题已说明）；其他状态（等你回答等）照常显示。
-      if (task.state !== "running" || !this.root?.classList.contains("oc-p39")) append(taskTitle, $("span.opencode-bridge-task-state-pill", void 0, this.taskStateLabel(task.state)));
+      // AllDe p42: 「进行中」分组里不再重复显示「进行中」状态字样（分组标题已说明）；其他状态（等你回答等）照常显示。
+      if (task.state !== "running" || !this.root?.classList.contains("oc-p39")) append(taskTitle, $("span.allde-bridge-task-state-pill", void 0, this.taskStateLabel(task.state)));
       this.renderTaskLocalControls(this.taskMenuBody, task);
       this.renderStaleTaskInterruptControl(card, task);
     }
-    const body = append(card, $(".opencode-bridge-todos-body"));
-    const current = append(body, $(".opencode-bridge-task-current"));
-    const currentIcon = append(current, $("span.opencode-bridge-task-current-icon"));
+    const body = append(card, $(".allde-bridge-todos-body"));
+    const current = append(body, $(".allde-bridge-task-current"));
+    const currentIcon = append(current, $("span.allde-bridge-task-current-icon"));
     currentIcon.classList.add(...ThemeIcon.asClassNameArray(taskSummary.currentTodo && (!task || task.state === "running") ? ThemeIcon.modify(Codicon.loading, "spin") : presentation2.remaining ? Codicon.circleLargeOutline : Codicon.checkAll));
-    const currentBody = append(current, $(".opencode-bridge-task-current-body"));
-    append(currentBody, $("span.opencode-bridge-task-current-eyebrow", void 0, presentation2.eyebrow));
+    const currentBody = append(current, $(".allde-bridge-task-current-body"));
+    append(currentBody, $("span.allde-bridge-task-current-eyebrow", void 0, presentation2.eyebrow));
     append(currentBody, $(
-      "strong.opencode-bridge-task-current-title",
+      "strong.allde-bridge-task-current-title",
       void 0,
       presentation2.title
     ));
     const currentMetaParts = [taskSummary.latestProgress?.phase, taskSummary.latestProgress?.message].filter(Boolean);
     append(currentBody, $(
-      "span.opencode-bridge-task-current-meta",
+      "span.allde-bridge-task-current-meta",
       void 0,
       currentMetaParts.length ? currentMetaParts.join(" \xB7 ") : presentation2.detail
     ));
     for (const todo of todos) {
-      const row = append(body, $(`div.opencode-bridge-todo.${todo.status.replace("_", "-")}`));
-      append(row, $("span.opencode-bridge-todo-step-index", void 0, String(todos.indexOf(todo) + 1)));
-      const statusIcon = append(row, $("span.opencode-bridge-todo-icon"));
+      const row = append(body, $(`div.allde-bridge-todo.${todo.status.replace("_", "-")}`));
+      append(row, $("span.allde-bridge-todo-step-index", void 0, String(todos.indexOf(todo) + 1)));
+      const statusIcon = append(row, $("span.allde-bridge-todo-icon"));
       const todoIcon = todo.status === "completed" ? Codicon.check : todo.status === "in_progress" && (!task || task.state === "running") ? ThemeIcon.modify(Codicon.loading, "spin") : Codicon.circleLargeOutline;
       statusIcon.classList.add(...ThemeIcon.asClassNameArray(todoIcon));
-      const labels2 = append(row, $(".opencode-bridge-todo-labels"));
-      append(labels2, $("span.opencode-bridge-todo-title", void 0, todo.title));
+      const labels2 = append(row, $(".allde-bridge-todo-labels"));
+      append(labels2, $("span.allde-bridge-todo-title", void 0, todo.title));
     }
     this.renderTaskQuestions(card, task);
   }
@@ -2996,7 +2996,7 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         const dot = append(b, $("span.oc-actor-dot"));
         dot.style.setProperty("--oc-hue", String(actor.kind === "local" ? 205 : ocActorHue(actor.id)));
         if (actor.kind === "unknown") dot.style.filter = "grayscale(1)";
-        b.title = actor.kind === "local" ? "\u672C\u673A OpenCode \u81EA\u5DF1\u7684\u667A\u80FD\u4F53\u53D1\u8D77" : actor.kind === "unknown" ? "\u66F4\u65B0\u524D\u7684\u8BB0\u5F55\uFF0C\u6CA1\u6709\u53D1\u8D77\u65B9\u4FE1\u606F" : `\u5916\u90E8 MCP \u5BA2\u6237\u7AEF\u53D1\u8D77${actor.client ? `\uFF08clientInfo: ${actor.client}\uFF0C\u5BA2\u6237\u7AEF\u81EA\u62A5\uFF09` : ""}`;
+        b.title = actor.kind === "local" ? "\u672C\u673A AllDe \u81EA\u5DF1\u7684\u667A\u80FD\u4F53\u53D1\u8D77" : actor.kind === "unknown" ? "\u66F4\u65B0\u524D\u7684\u8BB0\u5F55\uFF0C\u6CA1\u6709\u53D1\u8D77\u65B9\u4FE1\u606F" : `\u5916\u90E8 MCP \u5BA2\u6237\u7AEF\u53D1\u8D77${actor.client ? `\uFF08clientInfo: ${actor.client}\uFF0C\u5BA2\u6237\u7AEF\u81EA\u62A5\uFF09` : ""}`;
       }
       append(b, $("span", void 0, label));
       append(b, $("span.oc-count", void 0, String(count)));
@@ -3013,28 +3013,28 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     }
   }
   renderProgress(activity) {
-    const row = append(this.timeline, $(".opencode-bridge-progress-row"));
-    const icon2 = append(row, $("span.opencode-bridge-progress-icon"));
+    const row = append(this.timeline, $(".allde-bridge-progress-row"));
+    const icon2 = append(row, $("span.allde-bridge-progress-icon"));
     icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.info));
-    const body = append(row, $(".opencode-bridge-progress-body"));
+    const body = append(row, $(".allde-bridge-progress-body"));
     if (activity.todoTitle) {
-      append(body, $("span.opencode-bridge-progress-task", void 0, localizeBridge("opencodeBridgeSession.progressTask", "\u4EFB\u52A1 \xB7 {0}", activity.todoTitle)));
+      append(body, $("span.allde-bridge-progress-task", void 0, localizeBridge("alldeBridgeSession.progressTask", "\u4EFB\u52A1 \xB7 {0}", activity.todoTitle)));
     }
     if (activity.phase) {
       append(body, $("strong", void 0, activity.phase));
     }
-    append(body, $("span", void 0, activity.message ?? localizeBridge("opencodeBridgeSession.progress", "\u5904\u7406\u4E2D\u2026")));
+    append(body, $("span", void 0, activity.message ?? localizeBridge("alldeBridgeSession.progress", "\u5904\u7406\u4E2D\u2026")));
     if (activity.percent !== void 0) {
-      append(row, $("span.opencode-bridge-progress-percent", void 0, `${activity.percent}%`));
+      append(row, $("span.allde-bridge-progress-percent", void 0, `${activity.percent}%`));
     }
   }
   renderToolCard(activity) {
     const presentation2 = activity.presentation ?? { kind: "generic", title: activity.tool };
-    const card = append(this.timeline, $("details.opencode-bridge-tool-card"));
+    const card = append(this.timeline, $("details.allde-bridge-tool-card"));
     card.dataset.activityId = String(activity.id);
     card.open = this.expandedToolActivities.has(activity.id);
     card.classList.add(`state-${activity.status}`, `kind-${presentation2.kind}`);
-    const summary = append(card, $("summary.opencode-bridge-tool-summary"));
+    const summary = append(card, $("summary.allde-bridge-tool-summary"));
     this.bindDetailsToggle(card, summary, (expanded2) => {
       if (expanded2) {
         this.expandedToolActivities.add(activity.id);
@@ -3042,24 +3042,24 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         this.expandedToolActivities.delete(activity.id);
       }
     });
-    const icon2 = append(summary, $("span.opencode-bridge-tool-icon"));
+    const icon2 = append(summary, $("span.allde-bridge-tool-icon"));
     icon2.classList.add(...ThemeIcon.asClassNameArray(activityIcon(activity)));
-    const labels2 = append(summary, $(".opencode-bridge-tool-labels"));
+    const labels2 = append(summary, $(".allde-bridge-tool-labels"));
     const human = ocHumanizeActivity(activity, presentation2);
-    const titleEl = append(labels2, $("span.opencode-bridge-tool-title", void 0, human.title));
+    const titleEl = append(labels2, $("span.allde-bridge-tool-title", void 0, human.title));
     append(titleEl, $("span.oc-repeat", { hidden: "" }));
     if (human.command) titleEl.title = human.command;
     const actor = ocActorOf(activity);
-    const subRow = append(labels2, $("span.opencode-bridge-tool-subtitle"));
+    const subRow = append(labels2, $("span.allde-bridge-tool-subtitle"));
     const tag = append(subRow, $(`span.oc-actor-tag.kind-${actor.kind}`, void 0, actor.label));
     if (actor.kind === "remote") tag.style.setProperty("--oc-hue", String(ocActorHue(actor.id)));
     if (human.subtitle) append(subRow, $("span", void 0, human.subtitle));
-    const meta = append(summary, $("span.opencode-bridge-tool-meta"));
-    meta.textContent = activity.status === "running" ? localizeBridge("opencodeBridgeSession.running", "Running\u2026") : activity.status === "error" ? localizeBridge("opencodeBridgeSession.failed", "Failed") : formatDuration4(activity.durationMs) || localizeBridge("opencodeBridgeSession.completed", "Completed");
+    const meta = append(summary, $("span.allde-bridge-tool-meta"));
+    meta.textContent = activity.status === "running" ? localizeBridge("alldeBridgeSession.running", "Running\u2026") : activity.status === "error" ? localizeBridge("alldeBridgeSession.failed", "Failed") : formatDuration4(activity.durationMs) || localizeBridge("alldeBridgeSession.completed", "Completed");
     if (presentation2.kind === "edit") {
       this.renderEditSummaryItems(summary, presentation2);
     }
-    const body = append(card, $(".opencode-bridge-tool-body"));
+    const body = append(card, $(".allde-bridge-tool-body"));
     if (presentation2.kind !== "edit") {
       this.renderToolItems(body, presentation2);
     }
@@ -3073,18 +3073,18 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       copy.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); void globalThis.navigator?.clipboard?.writeText(human.command).then(() => { copy.textContent = "\u5DF2\u590D\u5236"; setTimeout(() => { copy.textContent = "\u590D\u5236"; }, 1200); }, () => void 0); });
     }
     if (presentation2.terminalId) {
-      const actions = append(body, $(".opencode-bridge-tool-actions"));
-      const openTerminal = append(actions, $("button.opencode-bridge-tool-action"));
+      const actions = append(body, $(".allde-bridge-tool-actions"));
+      const openTerminal = append(actions, $("button.allde-bridge-tool-action"));
       const terminalIcon = append(openTerminal, $("span"));
       terminalIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.terminal));
-      append(openTerminal, $("span", void 0, localizeBridge("opencodeBridgeSession.openTerminal", "Open Terminal")));
+      append(openTerminal, $("span", void 0, localizeBridge("alldeBridgeSession.openTerminal", "Open Terminal")));
       openTerminal.addEventListener("click", () => void this.commandService.executeCommand(BRIDGE_OPEN_TERMINAL, presentation2.terminalId));
     }
     const showRawInput = presentation2.kind === "generic" || activity.tool === "send_command_input";
-    this.renderCodeSection(body, localizeBridge("opencodeBridgeSession.input", "Input"), showRawInput ? presentation2.input : void 0);
-    this.renderCodeSection(body, localizeBridge("opencodeBridgeSession.output", "Output"), presentation2.output);
+    this.renderCodeSection(body, localizeBridge("alldeBridgeSession.input", "Input"), showRawInput ? presentation2.input : void 0);
+    this.renderCodeSection(body, localizeBridge("alldeBridgeSession.output", "Output"), presentation2.output);
     if (activity.message && activity.status === "error" && activity.message !== presentation2.output) {
-      const error = append(body, $(".opencode-bridge-tool-error"));
+      const error = append(body, $(".allde-bridge-tool-error"));
       error.textContent = activity.message;
     }
     return card;
@@ -3107,15 +3107,15 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     if (!items.length) {
       return;
     }
-    const list2 = append(parent, $(".opencode-bridge-edit-summary-files"));
+    const list2 = append(parent, $(".allde-bridge-edit-summary-files"));
     for (const item of items.slice(0, 8)) {
-      const row = append(list2, $("button.opencode-bridge-edit-summary-file"));
+      const row = append(list2, $("button.allde-bridge-edit-summary-file"));
       row.type = "button";
-      const icon2 = append(row, $("span.opencode-bridge-edit-summary-file-icon"));
+      const icon2 = append(row, $("span.allde-bridge-edit-summary-file-icon"));
       icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.file));
-      append(row, $("span.opencode-bridge-edit-summary-file-path", void 0, item.path));
+      append(row, $("span.allde-bridge-edit-summary-file-path", void 0, item.path));
       if (item.additions !== void 0 || item.deletions !== void 0) {
-        const stats = append(row, $("span.opencode-bridge-edit-summary-file-stats"));
+        const stats = append(row, $("span.allde-bridge-edit-summary-file-stats"));
         append(stats, $("span.additions", void 0, `+${item.additions ?? 0}`));
         append(stats, $("span.deletions", void 0, `\u2212${item.deletions ?? 0}`));
       }
@@ -3126,71 +3126,71 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       });
     }
     if (items.length > 8) {
-      append(list2, $("span.opencode-bridge-edit-summary-more", void 0, localizeBridge("opencodeBridgeSession.moreEditedFiles", "{0} more files", items.length - 8)));
+      append(list2, $("span.allde-bridge-edit-summary-more", void 0, localizeBridge("alldeBridgeSession.moreEditedFiles", "{0} more files", items.length - 8)));
     }
   }
   renderMiniDiff(parent, presentation2) {
     if (!presentation2.diffPreview?.length || !presentation2.diff) {
       return;
     }
-    const preview = append(parent, $(".opencode-bridge-mini-diff"));
+    const preview = append(parent, $(".allde-bridge-mini-diff"));
     for (const file of presentation2.diffPreview) {
-      const fileBlock = append(preview, $(".opencode-bridge-mini-diff-file"));
-      const header2 = append(fileBlock, $(".opencode-bridge-mini-diff-header"));
-      const fileButton = append(header2, $("button.opencode-bridge-mini-diff-file-button"));
+      const fileBlock = append(preview, $(".allde-bridge-mini-diff-file"));
+      const header2 = append(fileBlock, $(".allde-bridge-mini-diff-header"));
+      const fileButton = append(header2, $("button.allde-bridge-mini-diff-file-button"));
       fileButton.type = "button";
       const fileIcon = append(fileButton, $("span"));
       fileIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.file));
-      append(fileButton, $("span.opencode-bridge-mini-diff-path", void 0, file.path));
+      append(fileButton, $("span.allde-bridge-mini-diff-path", void 0, file.path));
       fileButton.addEventListener("click", () => void this.commandService.executeCommand(BRIDGE_OPEN_RESOURCE, { path: file.path }));
-      const openDiff = append(header2, $("button.opencode-bridge-mini-diff-open"));
+      const openDiff = append(header2, $("button.allde-bridge-mini-diff-open"));
       openDiff.type = "button";
-      openDiff.setAttribute("title", localizeBridge("opencodeBridgeSession.openFullDiff", "Open full diff"));
+      openDiff.setAttribute("title", localizeBridge("alldeBridgeSession.openFullDiff", "Open full diff"));
       const diffIcon = append(openDiff, $("span"));
       diffIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.diff));
       openDiff.addEventListener("click", () => void this.commandService.executeCommand(BRIDGE_OPEN_DIFF, { diff: presentation2.diff, path: file.path }));
       for (let hunkIndex = 0; hunkIndex < file.hunks.length; hunkIndex += 1) {
         if (hunkIndex > 0) {
-          append(fileBlock, $("div.opencode-bridge-mini-diff-gap", void 0, "\xB7\xB7\xB7"));
+          append(fileBlock, $("div.allde-bridge-mini-diff-gap", void 0, "\xB7\xB7\xB7"));
         }
         const hunk = file.hunks[hunkIndex];
-        const code = append(fileBlock, $(".opencode-bridge-mini-diff-code"));
+        const code = append(fileBlock, $(".allde-bridge-mini-diff-code"));
         for (const line of hunk.lines) {
-          const row = append(code, $(`div.opencode-bridge-mini-diff-line.${line.kind}`));
+          const row = append(code, $(`div.allde-bridge-mini-diff-line.${line.kind}`));
           const lineNumber = line.kind === "delete" ? line.oldLine : line.newLine;
-          append(row, $("span.opencode-bridge-mini-diff-line-number", void 0, lineNumber === void 0 ? "" : String(lineNumber)));
-          append(row, $("span.opencode-bridge-mini-diff-marker", void 0, line.kind === "add" ? "+" : line.kind === "delete" ? "\u2212" : ""));
-          const text2 = append(row, $("span.opencode-bridge-mini-diff-text", void 0, line.text || " "));
+          append(row, $("span.allde-bridge-mini-diff-line-number", void 0, lineNumber === void 0 ? "" : String(lineNumber)));
+          append(row, $("span.allde-bridge-mini-diff-marker", void 0, line.kind === "add" ? "+" : line.kind === "delete" ? "\u2212" : ""));
+          const text2 = append(row, $("span.allde-bridge-mini-diff-text", void 0, line.text || " "));
           text2.setAttribute("title", line.text);
         }
         if (hunk.truncated) {
-          append(code, $("div.opencode-bridge-mini-diff-truncated", void 0, localizeBridge("opencodeBridgeSession.diffMoreLines", "More changed lines\u2026")));
+          append(code, $("div.allde-bridge-mini-diff-truncated", void 0, localizeBridge("alldeBridgeSession.diffMoreLines", "More changed lines\u2026")));
         }
       }
       if (file.truncated) {
-        append(fileBlock, $("div.opencode-bridge-mini-diff-truncated", void 0, localizeBridge("opencodeBridgeSession.diffMoreHunks", "More changes in this file\u2026")));
+        append(fileBlock, $("div.allde-bridge-mini-diff-truncated", void 0, localizeBridge("alldeBridgeSession.diffMoreHunks", "More changes in this file\u2026")));
       }
     }
   }
   renderToolItems(parent, presentation2) {
     const items = presentation2.items ?? (presentation2.files ?? []).map((path) => ({ kind: "file", path }));
     if (!items.length) return;
-    const container3 = append(parent, $(".opencode-bridge-tool-items"));
+    const container3 = append(parent, $(".allde-bridge-tool-items"));
     for (const item of items.slice(0, 40)) {
-      const row = append(container3, $("div.opencode-bridge-tool-item"));
+      const row = append(container3, $("div.allde-bridge-tool-item"));
       if (item.severity) row.classList.add(`severity-${item.severity}`);
       row.tabIndex = 0;
       row.setAttribute("role", "button");
       row.setAttribute("title", item.line ? `${item.path}:${item.line}:${item.column ?? 1}` : item.path);
-      const icon2 = append(row, $("span.opencode-bridge-tool-item-icon"));
+      const icon2 = append(row, $("span.allde-bridge-tool-item-icon"));
       const itemIcon = item.kind === "folder" ? Codicon.folder : item.kind === "match" ? Codicon.search : item.kind === "diagnostic" ? item.severity === "error" ? Codicon.error : item.severity === "warning" ? Codicon.warning : Codicon.info : item.kind === "symbol" ? Codicon.symbolMethod : Codicon.file;
       icon2.classList.add(...ThemeIcon.asClassNameArray(itemIcon));
-      const labels2 = append(row, $(".opencode-bridge-tool-item-labels"));
-      append(labels2, $("span.opencode-bridge-tool-item-primary", void 0, item.label || item.path));
+      const labels2 = append(row, $(".allde-bridge-tool-item-labels"));
+      append(labels2, $("span.allde-bridge-tool-item-primary", void 0, item.label || item.path));
       const location2 = item.line ? `${item.path}:${item.line}${item.column ? `:${item.column}` : ""}` : item.label ? item.path : void 0;
       const change = item.additions !== void 0 || item.deletions !== void 0 ? `+${item.additions ?? 0} -${item.deletions ?? 0}` : void 0;
       const secondary = [location2, item.description, change].filter(Boolean).join(" \xB7 ");
-      if (secondary) append(labels2, $("span.opencode-bridge-tool-item-secondary", void 0, secondary));
+      if (secondary) append(labels2, $("span.allde-bridge-tool-item-secondary", void 0, secondary));
       const openResource = () => void this.commandService.executeCommand(BRIDGE_OPEN_RESOURCE, { path: item.path, line: item.line, column: item.column, folder: item.kind === "folder" });
       row.addEventListener("click", openResource);
       row.addEventListener("keydown", (event) => {
@@ -3200,9 +3200,9 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         }
       });
       if (presentation2.kind === "edit" && presentation2.diff && item.kind === "file") {
-        const diffButton = append(row, $("button.opencode-bridge-tool-item-action"));
+        const diffButton = append(row, $("button.allde-bridge-tool-item-action"));
         diffButton.type = "button";
-        diffButton.setAttribute("title", localizeBridge("opencodeBridgeSession.openFileDiff", "Open file diff"));
+        diffButton.setAttribute("title", localizeBridge("alldeBridgeSession.openFileDiff", "Open file diff"));
         const diffIcon = append(diffButton, $("span"));
         diffIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.diff));
         diffButton.addEventListener("click", (event) => {
@@ -3211,14 +3211,14 @@ var OpenCodeBridgeSessionView = class extends Disposable {
         });
       }
     }
-    if (items.length > 40) append(container3, $("span.opencode-bridge-tool-more", void 0, localizeBridge("opencodeBridgeSession.moreItems", "{0} more items", items.length - 40)));
+    if (items.length > 40) append(container3, $("span.allde-bridge-tool-more", void 0, localizeBridge("alldeBridgeSession.moreItems", "{0} more items", items.length - 40)));
   }
   renderCodeSection(parent, label3, value2) {
     if (!value2) {
       return;
     }
-    const section = append(parent, $(".opencode-bridge-tool-section"));
-    append(section, $("span.opencode-bridge-tool-section-label", void 0, label3));
+    const section = append(parent, $(".allde-bridge-tool-section"));
+    append(section, $("span.allde-bridge-tool-section-label", void 0, label3));
     const pre = append(section, $("pre"));
     pre.textContent = value2;
   }
@@ -3230,47 +3230,47 @@ var OpenCodeBridgeSessionView = class extends Disposable {
   renderStatus(status2) {
     const failure2 = status2.connected || status2.state === "running" ? void 0 : this.startupFailureOf(status2);
     this.failureLink.hidden = this.footerCollapsed || failure2?.severity !== "error";
-    this.connectionDot.className = `opencode-bridge-session-dot state-${status2.connected ? "connected" : status2.state}`;
-    // OpenCode p41: 状态行「● 已连接 · Streamable HTTP · n 个活动请求」；长说明移到悬停提示。
+    this.connectionDot.className = `allde-bridge-session-dot state-${status2.connected ? "connected" : status2.state}`;
+    // AllDe p41: 状态行「● 已连接 · Streamable HTTP · n 个活动请求」；长说明移到悬停提示。
     {
       const live = status2.connected ? "已连接" : status2.state === "running" ? "等待客户端连接" : status2.state === "starting" ? "正在启动…" : failure2?.title ? failure2.title : "Bridge 未运行";
       const parts = [live];
-      if (status2.connected || status2.state === "running") parts.push(localizeBridge("opencodeBridgeSession.transport", "Streamable HTTP"));
+      if (status2.connected || status2.state === "running") parts.push(localizeBridge("alldeBridgeSession.transport", "Streamable HTTP"));
       if (status2.activeRequests > 0) parts.push(`${status2.activeRequests} 个活动请求`);
       this.connectionTitle.textContent = parts.join(" \xB7 "); this.connectionTitle.title = failure2?.detail || failure2?.message || this.connectionTitle.textContent; // bridge-ui-20261128b
       this.connectionDot.classList.toggle("oc-p41-failed", !status2.connected && status2.state !== "running" && failure2?.severity === "error");
     }
     if (this.footerCollapsed) {
-      const compact2 = [status2.connected ? localizeBridge("opencodeBridgeSession.connectedCompact", "Connected") : status2.state === "running" ? localizeBridge("opencodeBridgeSession.waitingCompact", "Waiting for MCP") : localizeBridge("opencodeBridgeSession.disconnectedCompact", "Not connected")];
-      compact2.push(localizeBridge("opencodeBridgeSession.toolCallsCompact", "{0} tool calls", status2.stats.toolCalls));
+      const compact2 = [status2.connected ? localizeBridge("alldeBridgeSession.connectedCompact", "Connected") : status2.state === "running" ? localizeBridge("alldeBridgeSession.waitingCompact", "Waiting for MCP") : localizeBridge("alldeBridgeSession.disconnectedCompact", "Not connected")];
+      compact2.push(localizeBridge("alldeBridgeSession.toolCallsCompact", "{0} tool calls", status2.stats.toolCalls));
       if (status2.stats.completedToolCalls > 0) {
         compact2.push(formatDuration4(status2.stats.averageDurationMs));
       }
       compact2.push(`${status2.stats.successRate.toFixed(status2.stats.successRate === 100 ? 0 : 1)}%`);
       this.connectionDescription.textContent = compact2.join(" \xB7 ");
     } else {
-      this.connectionDescription.textContent = status2.connected ? localizeBridge("opencodeBridgeSession.connected", "Connected \xB7 OpenCode tools are available to the external Agent for the workspace currently open in OpenCode on this Windows PC") : status2.state === "running" ? localizeBridge("opencodeBridgeSession.waitingConnection", "Bridge is running and awaiting an external MCP client connection for the workspace currently open in OpenCode on this Windows PC") : failure2?.title ?? localizeBridge("opencodeBridgeSession.notRunning", "Bridge is not running");
+      this.connectionDescription.textContent = status2.connected ? localizeBridge("alldeBridgeSession.connected", "Connected \xB7 AllDe tools are available to the external Agent for the workspace currently open in AllDe on this Windows PC") : status2.state === "running" ? localizeBridge("alldeBridgeSession.waitingConnection", "Bridge is running and awaiting an external MCP client connection for the workspace currently open in AllDe on this Windows PC") : failure2?.title ?? localizeBridge("alldeBridgeSession.notRunning", "Bridge is not running");
     }
-    // OpenCode p44: 统计行只在文字变化时更新（不再每 350 ms 清空重建，悬停/点击稳定）；「失败 N」可点击筛选失败调用。
+    // AllDe p44: 统计行只在文字变化时更新（不再每 350 ms 清空重建，悬停/点击稳定）；「失败 N」可点击筛选失败调用。
     this.ocP44RenderStats(status2);
     this.renderHealth(status2.health);
-    const pieces = [localizeBridge("opencodeBridgeSession.transport", "Streamable HTTP")];
+    const pieces = [localizeBridge("alldeBridgeSession.transport", "Streamable HTTP")];
     if (status2.activeRequests > 0) {
-      pieces.push(localizeBridge("opencodeBridgeSession.activeRequests", "{0} active", status2.activeRequests));
+      pieces.push(localizeBridge("alldeBridgeSession.activeRequests", "{0} active", status2.activeRequests));
     }
     if (status2.stats.lastTool) {
-      pieces.push(localizeBridge("opencodeBridgeSession.lastTool", "Last tool: {0}", status2.stats.lastTool));
+      pieces.push(localizeBridge("alldeBridgeSession.lastTool", "Last tool: {0}", status2.stats.lastTool));
     }
     const lastTime = formatTime(status2.stats.lastToolAt);
     if (lastTime) {
       pieces.push(lastTime);
     }
     this.footerMeta.textContent = pieces.join(" \xB7 ");
-    this.footerHint.textContent = status2.connected ? localizeBridge("opencodeBridgeSession.outputOnlyHint", "The Bridge view in the OpenCode sidebar displays output. By default, operations target the workspace folder(s) currently open in OpenCode on this Windows PC. Conversation interaction continues in the external client.") : localizeBridge("opencodeBridgeSession.connectHint", "Start Bridge here, then connect from the external client using the configured MCP URL. By default, tool operations target the workspace folder(s) currently open in OpenCode on this Windows PC.");
+    this.footerHint.textContent = status2.connected ? localizeBridge("alldeBridgeSession.outputOnlyHint", "The Bridge view in the AllDe sidebar displays output. By default, operations target the workspace folder(s) currently open in AllDe on this Windows PC. Conversation interaction continues in the external client.") : localizeBridge("alldeBridgeSession.connectHint", "Start Bridge here, then connect from the external client using the configured MCP URL. By default, tool operations target the workspace folder(s) currently open in AllDe on this Windows PC.");
     this.footerMeta.title = this.footerHint.textContent;
     this.connectionTitle.title = this.footerHint.textContent;
     this.footerHint.hidden = true;
-    // OpenCode p41: 状态行悬停显示完整说明。
+    // AllDe p41: 状态行悬停显示完整说明。
     this.connectionTitle.title = [this.connectionDescription.textContent, this.footerHint.textContent].filter(Boolean).join("\n\n");
     this.connectionDot.title = this.connectionTitle.title;
   }
@@ -3306,28 +3306,28 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     fail.setAttribute("aria-pressed", String(!!this.ocP44FailedOnly));
     const failTitle = this.ocP44FailedOnly ? "\u6B63\u5728\u53EA\u663E\u793A\u5931\u8D25\u7684\u8C03\u7528\uFF1B\u70B9\u51FB\u53D6\u6D88" : `\u70B9\u51FB\u53EA\u663E\u793A\u5931\u8D25\u7684\u8C03\u7528\uFF08\u5DE5\u5177\u62A5\u9519 ${st.failedToolCalls}\uFF1B\u5217\u8868\u4E2D\u9000\u51FA\u7801\u975E 0 \u7684\u547D\u4EE4 ${cmdFailed}\uFF09`;
     if (fail.title !== failTitle) fail.title = failTitle;
-    // OpenCode p41: 最近工具与时间并入同一条暗色统计行。
+    // AllDe p41: 最近工具与时间并入同一条暗色统计行。
     setText(last, st.lastTool ? ` \xB7 最近 ${st.lastTool}${formatTime(st.lastToolAt) ? ` ${formatTime(st.lastToolAt)}` : ""}` : "");
     const title = line.textContent;
     if (line.title !== title) line.title = title;
   }
   appendStat(label3, value2) {
-    const stat = append(this.statsContainer, $(".opencode-bridge-session-stat"));
+    const stat = append(this.statsContainer, $(".allde-bridge-session-stat"));
     append(stat, $("span", void 0, label3));
     append(stat, $("strong", void 0, value2 || "\u2014"));
   }
   renderHealth(health) {
     if (this.checkingHealth) {
       setVisibility(true, this.healthRow);
-      this.healthDot.className = "opencode-bridge-session-dot state-starting";
-      this.healthText.textContent = localizeBridge("opencodeBridgeSession.healthChecking", "Checking Bridge health\u2026");
+      this.healthDot.className = "allde-bridge-session-dot state-starting";
+      this.healthText.textContent = localizeBridge("alldeBridgeSession.healthChecking", "Checking Bridge health\u2026");
       this.healthRow.title = "";
       return;
     }
     if (this.healthError) {
       setVisibility(true, this.healthRow);
-      this.healthDot.className = "opencode-bridge-session-dot state-error";
-      this.healthText.textContent = localizeBridge("opencodeBridgeSession.healthFailed", "Health check failed: {0}", this.healthError);
+      this.healthDot.className = "allde-bridge-session-dot state-error";
+      this.healthText.textContent = localizeBridge("alldeBridgeSession.healthFailed", "Health check failed: {0}", this.healthError);
       this.healthRow.title = this.healthError;
       return;
     }
@@ -3336,24 +3336,24 @@ var OpenCodeBridgeSessionView = class extends Disposable {
       return;
     }
     setVisibility(true, this.healthRow);
-    this.healthDot.className = `opencode-bridge-session-dot ${health.ok ? "state-connected" : "state-error"}`;
+    this.healthDot.className = `allde-bridge-session-dot ${health.ok ? "state-connected" : "state-error"}`;
     const parts = [];
     if (health.ok) {
-      parts.push(localizeBridge("opencodeBridgeSession.healthOk", "Healthy"));
+      parts.push(localizeBridge("alldeBridgeSession.healthOk", "Healthy"));
       parts.push(formatDuration4((health.public ?? health.local).latencyMs ?? 0));
     } else {
-      parts.push(localizeBridge("opencodeBridgeSession.healthUnhealthy", "Unhealthy"));
+      parts.push(localizeBridge("alldeBridgeSession.healthUnhealthy", "Unhealthy"));
       if (health.state !== "running") {
-        parts.push(localizeBridge("opencodeBridgeSession.healthNotRunning", "Bridge is {0}", health.state));
+        parts.push(localizeBridge("alldeBridgeSession.healthNotRunning", "Bridge is {0}", health.state));
       }
       if (!health.local.ok) {
-        parts.push(localizeBridge("opencodeBridgeSession.healthLocalFailed", "local: {0}", health.local.error ?? "failed"));
+        parts.push(localizeBridge("alldeBridgeSession.healthLocalFailed", "local: {0}", health.local.error ?? "failed"));
       }
       if (health.public && !health.public.ok) {
-        parts.push(localizeBridge("opencodeBridgeSession.healthPublicFailed", "public: {0}", health.public.error ?? "failed"));
+        parts.push(localizeBridge("alldeBridgeSession.healthPublicFailed", "public: {0}", health.public.error ?? "failed"));
       }
       if (health.state === "running" && !health.tunnelProcessAlive) {
-        parts.push(localizeBridge("opencodeBridgeSession.healthTunnelDown", "tunnel process not running"));
+        parts.push(localizeBridge("alldeBridgeSession.healthTunnelDown", "tunnel process not running"));
       }
     }
     const checkedAt = formatTime(health.at);
@@ -3363,22 +3363,22 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     this.healthText.textContent = parts.join(" \xB7 ");
     const tooltip = [health.summary];
     if (health.local.url) {
-      tooltip.push(localizeBridge("opencodeBridgeSession.healthTooltipLocal", "Local: {0} ({1})", health.local.url, formatDuration4(health.local.latencyMs ?? 0)));
+      tooltip.push(localizeBridge("alldeBridgeSession.healthTooltipLocal", "Local: {0} ({1})", health.local.url, formatDuration4(health.local.latencyMs ?? 0)));
     }
     if (health.public?.url) {
-      tooltip.push(localizeBridge("opencodeBridgeSession.healthTooltipPublic", "Public: {0} ({1})", health.public.url, formatDuration4(health.public.latencyMs ?? 0)));
+      tooltip.push(localizeBridge("alldeBridgeSession.healthTooltipPublic", "Public: {0} ({1})", health.public.url, formatDuration4(health.public.latencyMs ?? 0)));
     }
-    tooltip.push(localizeBridge("opencodeBridgeSession.healthTooltipSessions", "MCP sessions: {0} \xB7 active requests: {1}", health.sessions, health.activeRequests));
+    tooltip.push(localizeBridge("alldeBridgeSession.healthTooltipSessions", "MCP sessions: {0} \xB7 active requests: {1}", health.sessions, health.activeRequests));
     if (health.lastSessionActivityAt) {
-      tooltip.push(localizeBridge("opencodeBridgeSession.healthLastActivity", "Last MCP activity: {0}", formatTime(health.lastSessionActivityAt)));
+      tooltip.push(localizeBridge("alldeBridgeSession.healthLastActivity", "Last MCP activity: {0}", formatTime(health.lastSessionActivityAt)));
     }
     this.healthRow.title = tooltip.join("\n");
   }
   renderControls() {
-    // OpenCode p41: 操作按钮为图标（debug-stop / clear-all / pulse，悬停提示）；Bridge 未运行时只显示一个主按钮「启动 Bridge」。
+    // AllDe p41: 操作按钮为图标（debug-stop / clear-all / pulse，悬停提示）；Bridge 未运行时只显示一个主按钮「启动 Bridge」。
     const running = this.lastStatus?.state === "running";
     const starting = this.lastStatus?.state === "starting";
-    // OpenCode p44: 悬停闪烁修复——render() 每 350 ms 调一次这里；Button.setTitle → 托管悬停 update()
+    // AllDe p44: 悬停闪烁修复——render() 每 350 ms 调一次这里；Button.setTitle → 托管悬停 update()
     //   会销毁并重建正在显示的悬停框（module-1756 show(): oldHoverWidget.dispose()），按钮因此一闪一闪。
     //   现在只有文字真的变了才调用 setTitle / 写属性。
     const setIcon = (button, icon2, title, enabled) => {
@@ -3407,8 +3407,8 @@ var OpenCodeBridgeSessionView = class extends Disposable {
     if (aria) button.element.setAttribute("aria-label", title);
   }
 };
-OpenCodeBridgeSessionView = __decorateClass([
+AllDeBridgeSessionView = __decorateClass([
   __decorateParam(3, ICommandService),
   __decorateParam(4, IContextMenuService)
-], OpenCodeBridgeSessionView);
-export { formatDuration4, formatTime, activityIcon, BRIDGE_GET_STATUS3, BRIDGE_START2, BRIDGE_STOP2, BRIDGE_CHECK_HEALTH, BRIDGE_CLEAR_ACTIVITY_LOG, BRIDGE_CLEAR_TASKS_CONFIRMED, BRIDGE_OPEN_RESOURCE, BRIDGE_OPEN_DIFF, BRIDGE_OPEN_TERMINAL, OpenCodeBridgeSessionView };
+], AllDeBridgeSessionView);
+export { formatDuration4, formatTime, activityIcon, BRIDGE_GET_STATUS3, BRIDGE_START2, BRIDGE_STOP2, BRIDGE_CHECK_HEALTH, BRIDGE_CLEAR_ACTIVITY_LOG, BRIDGE_CLEAR_TASKS_CONFIRMED, BRIDGE_OPEN_RESOURCE, BRIDGE_OPEN_DIFF, BRIDGE_OPEN_TERMINAL, AllDeBridgeSessionView };

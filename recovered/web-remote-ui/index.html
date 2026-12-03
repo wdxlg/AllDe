@@ -8,23 +8,23 @@
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="OpenCode">
+<meta name="apple-mobile-web-app-title" content="AllDe">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>OpenCode 网页端</title>
+<title>AllDe 网页端</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="app.css">
 </head>
-<!-- webui-parity-20261123：DOM 按 VS Code / OpenCode 工作台的真实结构和类名搭，登录后加载应用自带的 workbench.desktop.main.css（/web/vendor/），
+<!-- webui-parity-20261123：DOM 按 VS Code / AllDe 工作台的真实结构和类名搭，登录后加载应用自带的 workbench.desktop.main.css（/web/vendor/），
      app.css 只补 VS Code 在运行时用 JS 写的那部分样式（各区域背景、列表悬停/选中、尺寸）和网页端自己的布局。 -->
 <body class="oc-wr">
 <div id="app" class="booting">
   <section id="login" class="login hidden">
     <form id="login-form" class="login-card" autocomplete="off">
       <img src="icon.svg" alt="" class="login-logo">
-      <h1>OpenCode 网页端</h1>
+      <h1>AllDe 网页端</h1>
       <p class="muted">输入电脑上 Bridge 页「网页端」里显示的访问密码。</p>
       <input id="login-password" type="password" placeholder="访问密码" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
       <button type="submit" class="primary" id="login-submit">登录</button>
@@ -38,7 +38,7 @@
       <div class="titlebar-container has-center">
         <div class="titlebar-drag-region"></div>
         <div class="titlebar-left">
-          <a class="window-appicon" id="ws-icon" title="OpenCode"></a>
+          <a class="window-appicon" id="ws-icon" title="AllDe"></a>
           <div class="menubar" id="menubar" role="menubar"></div>
         </div>
         <div class="titlebar-center">
@@ -226,7 +226,7 @@
         </div>
         <div class="content oc-wr-aux-content">
           <!-- 任务（和电脑上的聊天 / Bridge 两个视图顶部同一块 .oc-bridge-page-shelf） -->
-          <div class="opencode-bridge-mode oc-wr-shelf-host" id="task-shelf-host"><div class="oc-bridge-page-shelf opencode-unified-tasks" id="task-shelf"></div></div>
+          <div class="allde-bridge-mode oc-wr-shelf-host" id="task-shelf-host"><div class="oc-bridge-page-shelf allde-unified-tasks" id="task-shelf"></div></div>
           <div class="composite oc-wr-bridge-page hidden" id="bridge-page"></div>
           <div class="composite chat-viewpane" id="chat-view">
             <!-- 对话标题行（打开某个对话时显示；没打开时下面是对话列表，和电脑上一样） -->
@@ -258,7 +258,7 @@
                       <div class="monaco-toolbar responsive chat-input-toolbar"><div class="monaco-action-bar"><ul class="actions-container" role="toolbar">
                         <li class="action-item menu-entry"><a class="action-label codicon codicon-add-compact" id="composer-add" role="button" tabindex="0" title="添加上下文... (Ctrl+/)" aria-label="添加上下文..."></a></li>
                         <li class="action-item chat-input-picker-item compact-picker"><div class="action-label model-picker-split compact" role="group"><a class="model-picker-section model-picker-name oc-wr-model-picker" id="model-picker" role="button" tabindex="0" aria-haspopup="true" title="选择模型"><span class="codicon codicon-chat-model-provider-generic-compact"></span><span class="chat-input-picker-label" id="model-label">自动</span></a><a class="model-picker-section model-picker-config hidden" id="effort-picker" role="button" tabindex="0" aria-haspopup="true" aria-label="Thinking Effort" title="Thinking Effort"><span class="chat-input-picker-label" id="effort-label"></span></a></div><select id="model-select" class="hidden" aria-label="模型" tabindex="-1"></select></li>
-                        <li class="action-item chat-input-picker-item"><a class="oc-subagent-chip" id="subagent-chip" role="button" tabindex="0" aria-haspopup="menu" title="子智能体（在电脑上的 OpenCode 里设置）" aria-label="子智能体"><span class="codicon codicon-type-hierarchy-sub"></span><span class="oc-subagent-chip-label">子智能体</span><span class="codicon codicon-chevron-down"></span></a></li>
+                        <li class="action-item chat-input-picker-item"><a class="oc-subagent-chip" id="subagent-chip" role="button" tabindex="0" aria-haspopup="menu" title="子智能体（在电脑上的 AllDe 里设置）" aria-label="子智能体"><span class="codicon codicon-type-hierarchy-sub"></span><span class="oc-subagent-chip-label">子智能体</span><span class="codicon codicon-chevron-down"></span></a></li>
                       </ul></div></div>
                       <div class="chat-execute-toolbar"><div class="monaco-toolbar"><div class="monaco-action-bar"><ul class="actions-container" role="toolbar">
                         <li class="action-item menu-entry" id="mic-item"><a class="action-label codicon codicon-mic-compact" id="mic-btn" role="button" tabindex="0" title="听写（语音转文字）" aria-label="听写"></a></li>

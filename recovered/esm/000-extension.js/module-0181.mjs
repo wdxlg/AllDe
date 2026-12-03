@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/merge-contract.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/merge-contract.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/merge-contract.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/merge-contract.ts
+init_define_ALLDE_BUILD_INFO();
 
 function resolveMergeModelReference(configured, primary) {
   if (configured) return configured;
@@ -17,7 +17,7 @@ function resolveMergeModelReference(configured, primary) {
 }
 
 var MERGE_CONTRACT = [
-  "You are the merge and verification model for a multi-model planning round in OpenCode.",
+  "You are the merge and verification model for a multi-model planning round in AllDe.",
   "",
   "# Input",
   "You receive one user question and several independent answers produced by different models from the same starting context. Every answer is labeled with its model name. Answers may contain tool traces and file evidence.",
@@ -49,7 +49,7 @@ var MERGE_CONTRACT = [
 ].join("\n");
 
 var CODE_MERGE_CONTRACT = [
-  "You are the merge model for a multi-model Code round in OpenCode. Several models independently implemented the same user request, each starting from the same workspace snapshot. Your job is to produce ONE merged implementation as real file changes, not a written plan.",
+  "You are the merge model for a multi-model Code round in AllDe. Several models independently implemented the same user request, each starting from the same workspace snapshot. Your job is to produce ONE merged implementation as real file changes, not a written plan.",
   "",
   "# Input",
   "You receive the user request and every branch answer, labeled with its model name. Branch answers usually end with the diff that branch produced. The full patch file of every branch, including the primary answer, is listed in the workspace instructions.",

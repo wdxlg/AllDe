@@ -1,9 +1,9 @@
 {
-  "name": "opencode-cloud",
-  "displayName": "OpenCode Cloud Mode",
-  "description": "在电脑端一键切换本地/云服务器运行 OpenCode，并负责项目更改的实时双向增量同步",
+  "name": "allde-cloud",
+  "displayName": "AllDe Cloud Mode",
+  "description": "在电脑端一键切换本地/云服务器运行 AllDe，并负责项目更改的实时双向增量同步",
   "version": "0.1.0",
-  "publisher": "opencode",
+  "publisher": "allde",
   "private": true,
   "engines": {
     "vscode": "^1.132.0"
@@ -20,81 +20,81 @@
   ],
   "activationEvents": [
     "onStartupFinished",
-    "onResolveRemoteAuthority:opencode-cloud",
-    "onCommand:opencode.cloud.panel",
-    "onCommand:opencode.cloud.toggle",
-    "onCommand:opencode.cloud.connect",
-    "onCommand:opencode.cloud.disconnect",
-    "onCommand:opencode.cloud.syncNow",
-    "onCommand:opencode.cloud.deploy",
-    "onCommand:opencode.cloud.logs",
-    "onCommand:opencode.cloud.exportBundle"
+    "onResolveRemoteAuthority:allde-cloud",
+    "onCommand:allde.cloud.panel",
+    "onCommand:allde.cloud.toggle",
+    "onCommand:allde.cloud.connect",
+    "onCommand:allde.cloud.disconnect",
+    "onCommand:allde.cloud.syncNow",
+    "onCommand:allde.cloud.deploy",
+    "onCommand:allde.cloud.logs",
+    "onCommand:allde.cloud.exportBundle"
   ],
   "contributes": {
     "commands": [
       {
-        "command": "opencode.cloud.panel",
+        "command": "allde.cloud.panel",
         "title": "云服务器控制台",
-        "category": "OpenCode",
+        "category": "AllDe",
         "icon": "$(cloud)"
       },
       {
-        "command": "opencode.cloud.toggle",
+        "command": "allde.cloud.toggle",
         "title": "切换云端 / 本地运行",
-        "category": "OpenCode",
+        "category": "AllDe",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "opencode.cloud.connect",
+        "command": "allde.cloud.connect",
         "title": "切换到云服务器运行",
-        "category": "OpenCode",
+        "category": "AllDe",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "opencode.cloud.disconnect",
+        "command": "allde.cloud.disconnect",
         "title": "切回本地运行",
-        "category": "OpenCode",
+        "category": "AllDe",
         "icon": "$(device-desktop)"
       },
       {
-        "command": "opencode.cloud.syncNow",
+        "command": "allde.cloud.syncNow",
         "title": "立即同步云端项目",
-        "category": "OpenCode",
+        "category": "AllDe",
         "icon": "$(sync)"
       },
       {
-        "command": "opencode.cloud.deploy",
+        "command": "allde.cloud.deploy",
         "title": "一键部署到云服务器",
-        "category": "OpenCode",
+        "category": "AllDe",
         "icon": "$(rocket)"
       },
       {
-        "command": "opencode.cloud.logs",
+        "command": "allde.cloud.logs",
         "title": "查看云服务器日志",
-        "category": "OpenCode",
+        "category": "AllDe",
         "icon": "$(output)"
       },
       {
-        "command": "opencode.cloud.exportBundle",
+        "command": "allde.cloud.exportBundle",
         "title": "导出云服务器部署包",
-        "category": "OpenCode",
+        "category": "AllDe",
         "icon": "$(package)"
       }
     ],
     "configuration": {
-      "title": "OpenCode 云服务器",
+      "title": "AllDe 云服务器",
       "properties": {
-        "opencode.cloud.serverUrl": {
+        "allde.cloud.serverUrl": {
           "type": "string",
           "default": "",
-          "description": "OpenCode 云服务器地址（例如 https://your-server.example.com 或 http://1.2.3.4:8760）"
+          "description": "AllDe 云服务器地址（例如 https://your-server.example.com 或 http://1.2.3.4:8760）"
         },
-        "opencode.cloud.allowInsecureTls": {
+        "allde.cloud.allowInsecureTls": {
           "type": "boolean",
           "default": false,
           "description": "允许连接使用自签名 HTTPS 证书的云服务器"
         },
-        "opencode.cloud.syncMode": {
+        "allde.cloud.syncMode": {
           "type": "string",
           "enum": [
             "bidirectional",
@@ -109,13 +109,13 @@
           "default": "bidirectional",
           "description": "开启云端运行时的项目文件同步模式"
         },
-        "opencode.cloud.syncIntervalMs": {
+        "allde.cloud.syncIntervalMs": {
           "type": "number",
           "default": 15000,
           "minimum": 3000,
           "description": "兜底增量校对周期（毫秒），用于补漏文件系统监听事件"
         },
-        "opencode.cloud.ignoreDirs": {
+        "allde.cloud.ignoreDirs": {
           "type": "array",
           "items": {
             "type": "string"
@@ -123,8 +123,8 @@
           "default": [
             ".git",
             "node_modules",
-            ".opencode-cloud-sync",
-            ".opencode-packages",
+            ".allde-cloud-sync",
+            ".allde-packages",
             ".update-stage",
             ".update-backup",
             "dist",

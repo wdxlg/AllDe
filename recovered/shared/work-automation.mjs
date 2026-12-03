@@ -1,9 +1,9 @@
 // 「工作」看板与「自动化」：扩展侧集成（webview 面板、Bridge 工具接线、应用内调度器、无界面运行器）。
-// 设计借鉴 Multica（Work / Autopilot 的语义），代码与界面为 OpenCode 自行实现。
+// 设计借鉴 Multica（Work / Autopilot 的语义），代码与界面为 AllDe 自行实现。
 //
 // 运行器选择（详见 docs/work-and-automations.md）：模型密钥保存在 VS Code SecretStorage（Electron safeStorage 加密），
 // 只有扩展宿主能读取；ELECTRON_RUN_AS_NODE 的独立 node 进程拿不到密钥，也拿不到 Bridge 工具。因此「关闭时运行」
-// 采用：计划任务 → 启动器以 OPENCODE_AUTOMATION_RUN=1 启动 OpenCode.exe → 本模块在扩展宿主中用 vscode.lm
+// 采用：计划任务 → 启动器以 ALLDE_AUTOMATION_RUN=1 启动 AllDe.exe → 本模块在扩展宿主中用 vscode.lm
 // （与协作原生执行器相同的模型通道）+ Bridge 调度器执行提示词 → 写运行记录 → 自行退出。每次运行只有用户设定的超时，不限轮次。
 const vscode = require('vscode');
 import fs from 'node:fs';
@@ -29,7 +29,7 @@ class RunError extends Error { constructor(code, message) { super(message); this
 function installInfo() {
   try {
     const installDir = path.resolve(vscode.env.appRoot, '..', '..');
-    let exe = path.join(installDir, 'OpenCode.exe');
+    let exe = path.join(installDir, 'AllDe.exe');
     if (!fs.existsSync(exe)) { const name = fs.readdirSync(installDir).find(n => /\.exe$/i.test(n) && !/unins|update|helper/i.test(n)); exe = name ? path.join(installDir, name) : null; }
     return exe ? { exe, installDir } : null;
   } catch { return null; }
@@ -51,7 +51,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   const approvals = new Map();   // workflow runId → { stepId, resolve, reject, message }
   const scheduler = new WindowsTaskScheduler(store);
   const instanceId = crypto.randomUUID();
-  const headless = process.env.OPENCODE_AUTOMATION_RUN === '1';
+  const headless = process.env.ALLDE_AUTOMATION_RUN === '1';
   const startedAt = Date.now();
   const runnerOwners = new Map(); // native-chat owner → { automation, runId }
   const activeRuns = new Map();   // runId → { cts, automationId }
@@ -232,10 +232,10 @@ export function registerWorkAndAutomations(context, bridge, output) {
 
   // ---------------- runner ----------------
   async function pickModel(a) {
-    const groups = await Promise.allSettled(['opencode', 'opencode-codex'].map(vendor => vscode.lm.selectChatModels({ vendor })));
+    const groups = await Promise.allSettled(['allde', 'allde-codex'].map(vendor => vscode.lm.selectChatModels({ vendor })));
     const models = groups.flatMap(g => g.status === 'fulfilled' ? g.value : []);
     if (a.model?.id) { const hit = models.find(m => m.id === a.model.id && (!a.model.vendor || m.vendor === a.model.vendor)); if (hit) return hit; throw new RunError('model_unavailable', `指定模型不可用：${a.model.vendor}/${a.model.id}`); }
-    if (!models.length) throw new RunError('no_model', '没有可用的 OpenCode 模型（未配置提供商或密钥）。');
+    if (!models.length) throw new RunError('no_model', '没有可用的 AllDe 模型（未配置提供商或密钥）。');
     return models[0];
   }
   function toolAllowed(name) {
@@ -309,7 +309,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   }
   function buildPrompt(a, run, rules, chatTask, item) {
     return [
-      '【OpenCode 自动化运行（无人值守）】',
+      '【AllDe 自动化运行（无人值守）】',
       `自动化：${a.name}（ID ${a.id}）；计划时间：${shanghai(Date.parse(run.plannedAt))}（${DEFAULT_TIMEZONE}）；触发方式：${run.trigger}。`,
       `目标工作区：${a.folder}`,
       rules?.instructions ? '\n' + rules.instructions + '\n' : '',
@@ -408,7 +408,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   }
   function workflowRunPrompt(w, step, prompt, rules, chatTask, run) {
     return [
-      '【OpenCode 工作流步骤】',
+      '【AllDe 工作流步骤】',
       `工作流：${w.name}（ID ${w.id}）；运行 ${run.id}；当前步骤：${step.name}（${step.id}）。`,
       `目标工作区：${w.folder}`,
       rules?.instructions ? '\n' + rules.instructions + '\n' : '',
@@ -432,7 +432,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   let statusApprove = null;
   function updateApprovalStatus() {
     try {
-      if (!statusApprove) { statusApprove = vscode.window.createStatusBarItem('opencode.workflows.approvals', vscode.StatusBarAlignment.Left, 41); statusApprove.name = 'OpenCode 工作流待确认'; statusApprove.command = 'opencode.workflows.approvals'; context.subscriptions.push(statusApprove); }
+      if (!statusApprove) { statusApprove = vscode.window.createStatusBarItem('allde.workflows.approvals', vscode.StatusBarAlignment.Left, 41); statusApprove.name = 'AllDe 工作流待确认'; statusApprove.command = 'allde.workflows.approvals'; context.subscriptions.push(statusApprove); }
       const n = approvals.size;
       if (!n) { statusApprove.hide(); return; }
       statusApprove.text = `$(bell-dot) 工作流待确认 ${n}`; statusApprove.tooltip = '点这里批准、拒绝或取消等待中的工作流';
@@ -543,7 +543,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
         return { output: resultText(result), result: result?.structuredContent, isError: !!result?.isError };
       },
       approval: (step, message, ctx, { signal }) => new Promise((resolve, reject) => {
-        if (headless) { resolve({ approved: false, comment: '无人值守运行（OpenCode 关闭时由计划任务启动）不能人工确认。' }); return; }
+        if (headless) { resolve({ approved: false, comment: '无人值守运行（AllDe 关闭时由计划任务启动）不能人工确认。' }); return; }
         /* hark-approval-r3-20261129: 正式的审批流程——一次通知（批准 / 拒绝 / 取消运行 / 查看）+ 状态栏「工作流待确认」入口 + 「工作流」页顶部的审批条；
            通知关掉后仍可从状态栏或页面处理（取代之前反复弹窗的做法）；超过步骤设置的等待时长（默认 24 小时）自动拒绝并写明原因。 */
         const hours = Number.isFinite(Number(step.approvalTimeoutHours)) && Number(step.approvalTimeoutHours) > 0 ? Number(step.approvalTimeoutHours) : 24;
@@ -583,7 +583,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     return { run, done };
   }
   /* hark-r5-resume-20261129: 续跑入口。createRun 早就支持 resumeFrom，但没有任何调用方传它——中断/失败后的「可从中断的步骤续跑」无处可点。
-     现在：workflow_run 的 resume_run_id / from_step，命令「OpenCode: 续跑工作流」（opencode.workflows.resume），启动时发现中断的运行会提示。 */
+     现在：workflow_run 的 resume_run_id / from_step，命令「AllDe: 续跑工作流」（allde.workflows.resume），启动时发现中断的运行会提示。 */
   function resumeTarget(runId, stepId) {
     if (!runId) return null;
     const prev = flows.readRunState(String(runId)); if (!prev) fail2('WORKFLOW_RUN_UNKNOWN', `运行 ${runId} 不存在。`);
@@ -714,7 +714,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const info = installInfo();
     if (info && process.platform === 'win32') { try { scheduler.writePointer(info); } catch (error) { log('pointer.json 写入失败：' + error.message); } }
     heartbeatInstance();
-    try { const n = flows.recoverInterrupted(r => activeFlows.has(r.id) || instanceStillAlive(r.instanceId, r.pid, r.startedAt)); if (n > 0 && !headless) void vscode.window.showInformationMessage(`有 ${n} 个工作流运行因 OpenCode 关闭而中断，可以从中断的步骤续跑。`, '续跑…').then(a => { if (a) void pickResume(true); }); } catch (error) { log('工作流中断恢复失败：' + error.message); }
+    try { const n = flows.recoverInterrupted(r => activeFlows.has(r.id) || instanceStillAlive(r.instanceId, r.pid, r.startedAt)); if (n > 0 && !headless) void vscode.window.showInformationMessage(`有 ${n} 个工作流运行因 AllDe 关闭而中断，可以从中断的步骤续跑。`, '续跑…').then(a => { if (a) void pickResume(true); }); } catch (error) { log('工作流中断恢复失败：' + error.message); }
     holder = store.acquireLock(instanceId, { headless, version: vscode.version });
     if (holder) {
       store.recoverInterrupted(r => activeRuns.has(r.id) || (instanceStillAlive(r.instanceId, r.pid, r.startedAt) && Date.now() - Date.parse(r.startedAt) < ((r.timeoutMinutes || 20) + 10) * 60000));
@@ -724,17 +724,17 @@ export function registerWorkAndAutomations(context, bridge, output) {
     if (headless) return runHeadless();
     await ensureTask(true); await tick();
   }
-  async function waitForModels(ms) { const end = Date.now() + ms; while (Date.now() < end) { try { const m = await vscode.lm.selectChatModels({ vendor: 'opencode' }); const c = await vscode.lm.selectChatModels({ vendor: 'opencode-codex' }); if (m.length + c.length) return true; } catch {} await new Promise(r => setTimeout(r, 2000)); } return false; }
+  async function waitForModels(ms) { const end = Date.now() + ms; while (Date.now() < end) { try { const m = await vscode.lm.selectChatModels({ vendor: 'allde' }); const c = await vscode.lm.selectChatModels({ vendor: 'allde-codex' }); if (m.length + c.length) return true; } catch {} await new Promise(r => setTimeout(r, 2000)); } return false; }
   async function runHeadless() {
-    log('以自动化模式启动（OPENCODE_AUTOMATION_RUN=1）：执行到期运行后自动退出。');
+    log('以自动化模式启动（ALLDE_AUTOMATION_RUN=1）：执行到期运行后自动退出。');
     const plansPreview = store.plan(Date.now()).filter(p => p.run !== null);
     const budgetMs = plansPreview.reduce((s, p) => s + p.automation.timeoutMinutes * 60000, 0) + 10 * 60000; // unlimit-2: no 3-hour ceiling
     const watchdog = setTimeout(() => { log('自动化模式总时长超限，强制结束。'); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } void quitIfAlone(true); }, budgetMs);
-    void vscode.window.setStatusBarMessage(`$(opencode-automations) OpenCode 正在执行 ${plansPreview.length} 个到期自动化，完成后自动退出`, budgetMs);
+    void vscode.window.setStatusBarMessage(`$(allde-automations) AllDe 正在执行 ${plansPreview.length} 个到期自动化，完成后自动退出`, budgetMs);
     try {
       await waitForModels(60000);
       for (let i = 0; i < 20 && !holder; i++) { await new Promise(r => setTimeout(r, 3000)); holder = store.acquireLock(instanceId, { headless, version: vscode.version }); }
-      if (holder) await (processing = processDue()); else log('另一个 OpenCode 实例持有调度锁，本实例不执行。');
+      if (holder) await (processing = processDue()); else log('另一个 AllDe 实例持有调度锁，本实例不执行。');
       await queue;
       await ensureTask();
     } catch (error) { log('自动化模式出错：' + (error?.message || error)); }
@@ -743,14 +743,14 @@ export function registerWorkAndAutomations(context, bridge, output) {
   }
   async function quitIfAlone(force) {
     const others = otherUserInstances();
-    if (others.length && !force) { log(`有 ${others.length} 个用户打开的窗口，自动化完成后不退出。`); void vscode.window.showInformationMessage('OpenCode 自动化已完成；检测到你打开了其他窗口，所以没有自动退出。'); return; }
+    if (others.length && !force) { log(`有 ${others.length} 个用户打开的窗口，自动化完成后不退出。`); void vscode.window.showInformationMessage('AllDe 自动化已完成；检测到你打开了其他窗口，所以没有自动退出。'); return; }
     store.releaseLock(instanceId); holder = false;
-    log('自动化模式完成，退出 OpenCode。');
+    log('自动化模式完成，退出 AllDe。');
     setTimeout(() => { void vscode.commands.executeCommand('workbench.action.quit'); }, 1500);
   }
 
   // ---------------- 运行图（rungraph-20261126：替代原「工作流」编辑画布） ----------------
-  // 只读、自动生成：对话 = 共享对话记录（opencode.workspaceHub.readChat，和网页端 / 悬浮球同一份）里每一轮的工具调用；
+  // 只读、自动生成：对话 = 共享对话记录（allde.workspaceHub.readChat，和网页端 / 悬浮球同一份）里每一轮的工具调用；
   // 协作 AI = canvasConsole 记下的真实 Bridge 工具调用。没有记录就不显示，不编造。
   let rgFocus = null; // { kind: 'chat' | 'ai', key, at }
   const rgChatCache = new Map();
@@ -832,7 +832,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       const ms = r.modelState && typeof r.modelState === 'object' ? r.modelState.value : undefined;
       const err = r.result?.errorDetails?.message;
       const state = ms === 0 ? 'running' : ms === 2 ? 'cancelled' : ms === 3 || err ? 'error' : ms === 4 ? 'waiting' : 'ok';
-      const u = r.result?.metadata?.opencodeTurnUsage;
+      const u = r.result?.metadata?.alldeTurnUsage;
       const hasTok = !!(u && typeof u === 'object' && !u.duty && u.reportedSteps > 0 && u.total > 0);
       const usageEntries = u && typeof u === 'object' ? (hasTok ? ['input', 'output', 'cacheRead', 'reasoning', 'total', 'llmMs', 'toolMs', 'steps'] : ['llmMs', 'toolMs', 'steps']).filter(k => typeof u[k] === 'number' && Number.isFinite(u[k]) && u[k] > 0).map(k => [k, u[k]]) : [];
       const usage = usageEntries.length ? Object.fromEntries(usageEntries) : null;
@@ -845,7 +845,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   }
   async function rgChatGraph(key) {
     if (!RG_KEY_RE.test(str(key))) fail2('RUNGRAPH_BAD_KEY', '不是有效的对话。');
-    const rec = await rgExec('opencode.workspaceHub.readChat', key);
+    const rec = await rgExec('allde.workspaceHub.readChat', key);
     if (!rec || rec.deleted) fail2('RUNGRAPH_CHAT_GONE', '这个对话已经不存在。');
     const sig = str(rec.revision) + ':' + str(rec.lastMessageAt) + ':' + (rec.active ? 1 : 0);
     const hit = rgChatCache.get(key);
@@ -916,7 +916,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   }
   async function rgSources() {
     let snap = null;
-    try { snap = await rgExec('opencode.workspaceHub.snapshot'); } catch {}
+    try { snap = await rgExec('allde.workspaceHub.snapshot'); } catch {}
     const own = snap?.workspaceId;
     const chats = (Array.isArray(snap?.chats) ? snap.chats : []).filter(c => c && !c.deleted && RG_KEY_RE.test(str(c.key)))
       .map(c => ({ key: c.key, title: rgClip(str(c.title || '新对话'), 120), running: c.status === 'running', at: Number(c.lastMessageAt || c.updatedAt) || 0, own: !!own && c.workspace?.id === own, workspace: str(c.workspace?.name || '') }))
@@ -941,15 +941,15 @@ export function registerWorkAndAutomations(context, bridge, output) {
     return { chats, ais, current };
   }
   async function rgCurrentChatKey() {
-    const st = await rgExec('opencode.chat.webChatControl', { action: 'state' });
+    const st = await rgExec('allde.chat.webChatControl', { action: 'state' });
     const res = str(st?.branch?.sessionResource);
     if (!res) return null;
-    const k = await rgExec('opencode.workspaceHub.chatKey', res);
+    const k = await rgExec('allde.workspaceHub.chatKey', res);
     return typeof k === 'string' && RG_KEY_RE.test(k) ? k : null;
   }
   async function rgOpen(target) {
     let t = target && typeof target === 'object' ? target : null;
-    if (t && t.sessionResource && !t.key) { try { const k = await rgExec('opencode.workspaceHub.chatKey', str(t.sessionResource)); if (typeof k === 'string' && RG_KEY_RE.test(k)) t = { kind: 'chat', key: k }; } catch {} }
+    if (t && t.sessionResource && !t.key) { try { const k = await rgExec('allde.workspaceHub.chatKey', str(t.sessionResource)); if (typeof k === 'string' && RG_KEY_RE.test(k)) t = { kind: 'chat', key: k }; } catch {} }
     if (!t || !t.key) { const k = await rgCurrentChatKey().catch(() => null); t = k ? { kind: 'chat', key: k } : null; }
     if (t && t.key) rgFocus = { kind: t.kind === 'ai' ? 'ai' : 'chat', key: str(t.key), at: Date.now() };
     await open('workflows');
@@ -958,13 +958,13 @@ export function registerWorkAndAutomations(context, bridge, output) {
 
   // ---------------- webview panels ----------------
   const screens = {
-    work: { viewType: 'opencode.work', title: '工作', html: 'work.html', script: 'work.js' },
-    automations: { viewType: 'opencode.automations', title: '自动化', html: 'automations.html', script: 'automations.js' },
-    workflows: { viewType: 'opencode.workflows', title: '运行图', html: 'workflows.html', script: 'workflows.js' }
+    work: { viewType: 'allde.work', title: '工作', html: 'work.html', script: 'work.js' },
+    automations: { viewType: 'allde.automations', title: '自动化', html: 'automations.html', script: 'automations.js' },
+    workflows: { viewType: 'allde.workflows', title: '运行图', html: 'workflows.html', script: 'workflows.js' }
   };
   let toolCache = [];
   async function toolOptions() { try { return (await Promise.race([bridge.nativeWorkerToolDefinitions(), new Promise((_, reject) => { const t = setTimeout(() => reject(new Error('timeout')), 8000); t.unref?.(); })])).filter(t => toolAllowed(t.name) && !WORKFLOW_TOOL_NAMES.has(t.name)).map(t => ({ name: t.name, description: str(t.description).slice(0, 200) })).sort((x, y) => x.name.localeCompare(y.name)); } catch { return []; } }
-  async function modelOptions() { try { const groups = await Promise.allSettled(['opencode', 'opencode-codex'].map(vendor => vscode.lm.selectChatModels({ vendor }))); return groups.flatMap(g => g.status === 'fulfilled' ? g.value : []).map(m => ({ vendor: m.vendor, id: m.id, name: m.name })); } catch { return []; } }
+  async function modelOptions() { try { const groups = await Promise.allSettled(['allde', 'allde-codex'].map(vendor => vscode.lm.selectChatModels({ vendor }))); return groups.flatMap(g => g.status === 'fulfilled' ? g.value : []).map(m => ({ vendor: m.vendor, id: m.id, name: m.name })); } catch { return []; } }
   let modelCache = [];
   function snapshot(page) {
     if (page === 'work') return { ...work.snapshot(), assignees: assigneeOptions(), automations: store.list().map(a => ({ id: a.id, name: a.name })) };
@@ -989,7 +989,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       case 'updateItem': return work.update(input.id, input.patch || {}, userActor, { baselineFor });
       case 'markDone': { const cur = work.get(input.id); return work.update(input.id, { expected_revision: input.expected_revision ?? cur.revision, status: 'done', ...(input.comment ? { comment: input.comment } : {}) }, userActor); }
       case 'deleteItem': { const ok = await vscode.window.showWarningMessage('永久删除这个工作项及其评论？', { modal: true }, '删除'); return ok === '删除' ? work.remove(input.id) : null; }
-      case 'openTask': { try { await vscode.commands.executeCommand('opencode.bridge.getStatus'); } catch {} return null; }
+      case 'openTask': { try { await vscode.commands.executeCommand('allde.bridge.getStatus'); } catch {} return null; }
     }
     if (page === 'automations') switch (action) {
       case 'save': { if (input?.mode === 'run_workflow' && input.workflowId) { let wf = null; try { wf = flows.get(String(input.workflowId)); } catch {} const missing = wf ? missingWorkflowInputs(wf, automationWorkflowInputs(input)) : []; if (missing.length) fail2('AUTOMATION_WORKFLOW_INPUTS_REQUIRED', `工作流「${wf.name}」有必填输入：${missing.map(i => i.label || i.name).join('、')}。在「工作流输入」里按「名称=值」每行一个填写后再保存。`); } const saved = store.save(input); await ensureTask(); return saved; }
@@ -1007,8 +1007,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
       case 'cancelFlow': { const r = decideApproval(str(input.runId), 'cancel'); if (!r.ok) fail2('WORKFLOW_RUN_GONE', r.error); return r; }
       case 'graph': { const g = input.kind === 'ai' ? rgAiGraph(input.key) : await rgChatGraph(str(input.key)); if (input.sig && g?.sig === input.sig) return { sig: g.sig, same: true }; const pnl = panels.get('workflows'); if (pnl && g?.title) { const t = '运行图 · ' + str(g.title).slice(0, 40); if (pnl.title !== t) pnl.title = t; } return g; }
       case 'current': return { key: await rgCurrentChatKey().catch(() => null) };
-      case 'openChat': { if (!RG_KEY_RE.test(str(input.key))) fail2('RUNGRAPH_BAD_KEY', '不是有效的对话。'); await rgExec('opencode.chat.openSharedSession', str(input.key)); return { ok: true }; }
-      case 'openCollab': { await rgExec('opencode.collaboration.open'); return { ok: true }; }
+      case 'openChat': { if (!RG_KEY_RE.test(str(input.key))) fail2('RUNGRAPH_BAD_KEY', '不是有效的对话。'); await rgExec('allde.chat.openSharedSession', str(input.key)); return { ok: true }; }
+      case 'openCollab': { await rgExec('allde.collaboration.open'); return { ok: true }; }
       case 'openFile': { const fp = str(input.path); if (!fp || !path.isAbsolute(fp)) fail2('RUNGRAPH_BAD_PATH', '只能打开绝对路径的文件。'); if (!fs.existsSync(fp)) fail2('RUNGRAPH_NO_FILE', '文件不存在：' + fp); await vscode.window.showTextDocument(vscode.Uri.file(fp), { preview: true, viewColumn: vscode.ViewColumn.Beside }); return { ok: true }; }
       case 'copy': { await vscode.env.clipboard.writeText(str(input.text)); return { ok: true }; }
       case 'openUrl': { const u = str(input.url); if (!/^https?:\/\/[^\s]+$/i.test(u)) fail2('RUNGRAPH_BAD_URL', '只能打开 http(s) 链接。'); await vscode.env.openExternal(vscode.Uri.parse(u)); return { ok: true }; }
@@ -1049,24 +1049,24 @@ export function registerWorkAndAutomations(context, bridge, output) {
 
   // ---------------- status bar entries ----------------
   // 让「工作」「自动化」不依赖对话视图也能找到；右键状态栏可单独隐藏。
-  const statusWork = vscode.window.createStatusBarItem('opencode.work.status', vscode.StatusBarAlignment.Left, 40);
-  statusWork.name = 'OpenCode 工作'; statusWork.command = 'opencode.work.open';
-  const statusAuto = vscode.window.createStatusBarItem('opencode.automations.status', vscode.StatusBarAlignment.Left, 39);
-  statusAuto.name = 'OpenCode 自动化'; statusAuto.command = 'opencode.automations.open';
+  const statusWork = vscode.window.createStatusBarItem('allde.work.status', vscode.StatusBarAlignment.Left, 40);
+  statusWork.name = 'AllDe 工作'; statusWork.command = 'allde.work.open';
+  const statusAuto = vscode.window.createStatusBarItem('allde.automations.status', vscode.StatusBarAlignment.Left, 39);
+  statusAuto.name = 'AllDe 自动化'; statusAuto.command = 'allde.automations.open';
   let statusRunning = -1;
   function updateWorkStatus() {
     try {
       const items = work.snapshot().items, review = items.filter(i => i.status === 'in_review').length, blocked = items.filter(i => i.status === 'blocked').length, open = items.filter(i => !['done', 'cancelled'].includes(i.status)).length;
-      statusWork.text = '$(opencode-work) 工作' + (review ? ' ' + review : '');
+      statusWork.text = '$(allde-work) 工作' + (review ? ' ' + review : '');
       statusWork.tooltip = `打开「工作」看板 · ${open} 项未结束${review ? `，${review} 项待验收` : ''}${blocked ? `，${blocked} 项受阻` : ''}`;
-    } catch { statusWork.text = '$(opencode-work) 工作'; statusWork.tooltip = '打开「工作」看板'; }
+    } catch { statusWork.text = '$(allde-work) 工作'; statusWork.tooltip = '打开「工作」看板'; }
     // 左下角不再显示：入口只留在对话视图右上角（view/title）。
   }
   function updateAutoStatus(force = false) {
     const running = activeRuns.size;
     if (!force && running === statusRunning) return;
     statusRunning = running;
-    statusAuto.text = running ? '$(sync~spin) 自动化' : '$(opencode-automations) 自动化';
+    statusAuto.text = running ? '$(sync~spin) 自动化' : '$(allde-automations) 自动化';
     try { const enabled = store.list().filter(a => a.enabled).length; statusAuto.tooltip = running ? `${running} 个自动化正在运行 · 打开「自动化」` : `打开「自动化」 · ${enabled} 个已启用`; } catch { statusAuto.tooltip = '打开「自动化」'; }
     // 同上：不在状态栏显示「自动化」。
   }
@@ -1081,12 +1081,12 @@ export function registerWorkAndAutomations(context, bridge, output) {
   const uiTimer = setInterval(() => { if (panels.size) postAll(); }, 15000); uiTimer.unref?.();
   setTimeout(() => { void startup().catch(error => log('启动失败：' + (error?.message || error))); }, headless ? 4000 : 8000);
   context.subscriptions.push(
-    vscode.commands.registerCommand('opencode.work.open', () => open('work')),
-    vscode.commands.registerCommand('opencode.automations.open', () => open('automations')),
-    vscode.commands.registerCommand('opencode.workflows.open', (arg) => rgOpen(arg)),
-    vscode.commands.registerCommand('opencode.runGraph.open', (arg) => rgOpen(arg)),
-    vscode.commands.registerCommand('opencode.workflows.approvals', () => pickApproval()),
-    vscode.commands.registerCommand('opencode.workflows.resume', () => pickResume(false)),
+    vscode.commands.registerCommand('allde.work.open', () => open('work')),
+    vscode.commands.registerCommand('allde.automations.open', () => open('automations')),
+    vscode.commands.registerCommand('allde.workflows.open', (arg) => rgOpen(arg)),
+    vscode.commands.registerCommand('allde.runGraph.open', (arg) => rgOpen(arg)),
+    vscode.commands.registerCommand('allde.workflows.approvals', () => pickApproval()),
+    vscode.commands.registerCommand('allde.workflows.resume', () => pickResume(false)),
     statusWork, statusAuto,
     { dispose() { disposed = true; clearInterval(timer); clearInterval(uiTimer); clearInterval(statusTimer); for (const u of unsubscribe) u(); for (const r of activeRuns.values()) { r.controller.abort(); r.cts.cancel(); } for (const r of activeFlows.values()) r.controller.abort(); if (pendingScheduled.size) log(`窗口关闭：${pendingScheduled.size} 个排队中的定时运行未开始，已保留在排队记录里，下次启动（或其他窗口接手调度时）继续执行。`); pendingScheduled.clear(); store.releaseLock(instanceId); try { fs.rmSync(path.join(instancesDir, instanceId + '.json'), { force: true }); } catch {} for (const p of panels.values()) p.dispose(); panels.clear(); if (service.workBoard) service.workBoard = null; } }
   );

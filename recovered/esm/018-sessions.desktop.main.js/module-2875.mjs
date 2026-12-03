@@ -27,7 +27,7 @@ import { IOpenerService } from "./module-0272.mjs";
 // src/vs/workbench/contrib/mcp/browser/mcpElicitationService.ts
 var noneItem = { id: void 0, label: localize(16924, null), description: localize(16925, null), alwaysShow: true };
 
-// OpenCode (port of VS Code 1.145.3, GHSA-66hq-jw93-462h): show server-supplied elicitation text literally.
+// AllDe (port of VS Code 1.145.3, GHSA-66hq-jw93-462h): show server-supplied elicitation text literally.
 // Notifications turn "[text](command:...)" into clickable command links; a zero-width space after "]" stops that.
 function ocLiteralNotificationText(text) {
   return String(text).replace(/\](?=\()/g, "]\u200B");

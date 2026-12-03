@@ -68,11 +68,11 @@ if (args["sandbox"] && !args["disable-chromium-sandbox"] && !argvConfig["disable
 }
 
 
-// OpenCode Multi-Version Shared Data-Hub Runtime:
-// 不同目录/版本的 OpenCode.exe 同时启动时无需弹窗、不转发回旧进程、也不隔离 OPENCODE_DATA_ROOT：
-// - 若主 user-data 未被占用，或占用者就是本目录 OpenCode.exe：直接使用主 user-data（同目录二次启动走原实例唤起）；
-// - 若主 user-data 已被另一目录 OpenCode.exe 占用：当前进程在首窗前自动挂载 <DataHub>/.runtime-profiles/<exeHash>/user-data
-//   仅隔离 Chromium 独占缓存/句柄锁，同时保持 OPENCODE_DATA_ROOT / VSCODE_PORTABLE 指向同一数据中心并实时双向镜像配置与状态。
+// AllDe Multi-Version Shared Data-Hub Runtime:
+// 不同目录/版本的 AllDe.exe 同时启动时无需弹窗、不转发回旧进程、也不隔离 ALLDE_DATA_ROOT：
+// - 若主 user-data 未被占用，或占用者就是本目录 AllDe.exe：直接使用主 user-data（同目录二次启动走原实例唤起）；
+// - 若主 user-data 已被另一目录 AllDe.exe 占用：当前进程在首窗前自动挂载 <DataHub>/.runtime-profiles/<exeHash>/user-data
+//   仅隔离 Chromium 独占缓存/句柄锁，同时保持 ALLDE_DATA_ROOT / VSCODE_PORTABLE 指向同一数据中心并实时双向镜像配置与状态。
 var ocCanonicalUserDataDir = "";
 var ocStopUserDataMirror = null;
 
@@ -88,7 +88,7 @@ function ocSameResolvedPath(a, b) {
 }
 
 function ocComputeExeRuntimeId(execPath) {
-  return createHashOc("sha256").update("opencode-runtime-v1::" + ocNormPathKey(execPath)).digest("hex").slice(0, 12);
+  return createHashOc("sha256").update("allde-runtime-v1::" + ocNormPathKey(execPath)).digest("hex").slice(0, 12);
 }
 
 function ocIsPidAliveFast(pid) {
@@ -152,8 +152,8 @@ var OC_SHARED_MIRROR_FILES = [
   "User/keybindings.json",
   "User/chatLanguageModels.json",
   "User/globalStorage/agent-host-config.json",
-  "User/globalStorage/opencode.opencode/automation-state.v1.json",
-  "User/globalStorage/opencode.opencode/learned-model-context.json",
+  "User/globalStorage/allde.allde/automation-state.v1.json",
+  "User/globalStorage/allde.allde/learned-model-context.json",
   "floatball/prompts.json",
   "floatball/config.json"
 ];
@@ -227,7 +227,7 @@ function ocSyncSqliteStateFromCanonical(canonDb, targetDb) {
         if (!row || typeof row.key !== "string") continue;
         if (!targetExists ||
             row.key.startsWith("secret://") ||
-            row.key.startsWith("opencode.") ||
+            row.key.startsWith("allde.") ||
             row.key === "chat.ChatSessionStore.index" ||
             row.key === "agentSessions.state.cache" ||
             row.key === "agentSessions.sorting" ||
@@ -454,13 +454,13 @@ function ocStartLiveUserDataMirror(activeUd, canonicalUd) {
 function ocPrepareMultiVersionSharedRuntime(portableInfo, cliArgs) {
   try {
     if (cliArgs["version"] || cliArgs["help"] || cliArgs["status"] || cliArgs["locate-shell-integration-path"]) return;
-    const hubRoot = (process.env["OPENCODE_DATA_ROOT"] || (portableInfo && portableInfo.isPortable ? portableInfo.portableDataPath : "") || "").trim();
+    const hubRoot = (process.env["ALLDE_DATA_ROOT"] || (portableInfo && portableInfo.isPortable ? portableInfo.portableDataPath : "") || "").trim();
     if (!hubRoot) return;
     const canonicalUd = path3.resolve(hubRoot, "user-data");
     ocCanonicalUserDataDir = canonicalUd;
-    process.env["OPENCODE_CANONICAL_USER_DATA_DIR"] = canonicalUd;
+    process.env["ALLDE_CANONICAL_USER_DATA_DIR"] = canonicalUd;
 
-    const explicitRuntime = (process.env["OPENCODE_RUNTIME_USER_DATA_DIR"] || cliArgs["user-data-dir"] || "").trim();
+    const explicitRuntime = (process.env["ALLDE_RUNTIME_USER_DATA_DIR"] || cliArgs["user-data-dir"] || "").trim();
     if (explicitRuntime) {
       const resolvedExplicit = path3.resolve(explicitRuntime);
       if (!ocSameResolvedPath(resolvedExplicit, canonicalUd)) {
@@ -476,28 +476,28 @@ function ocPrepareMultiVersionSharedRuntime(portableInfo, cliArgs) {
     const canonOwner = ocInspectUserDataOwner(canonicalUd);
     if (canonOwner.alive && ocSameResolvedPath(canonOwner.execPath, process.execPath)) {
       // 本版本的实例已持有主 user-data：沿用原单实例唤起窗口
-      delete process.env["OPENCODE_RUNTIME_USER_DATA_DIR"];
+      delete process.env["ALLDE_RUNTIME_USER_DATA_DIR"];
       return;
     }
 
     const rtOwner = ocInspectUserDataOwner(runtimeUd);
     if (rtOwner.alive && ocSameResolvedPath(rtOwner.execPath, process.execPath)) {
       // 本版本的实例已在独立 runtime-profile 中运行：直接连回本版本实例
-      process.env["OPENCODE_RUNTIME_USER_DATA_DIR"] = runtimeUd;
+      process.env["ALLDE_RUNTIME_USER_DATA_DIR"] = runtimeUd;
       return;
     }
 
     if (!canonOwner.alive) {
       // 主 user-data 空闲：合并上次并排运行可能更新过的配置文件后直接接管主 user-data
       ocMergeBackRuntimeToCanonical(runtimeUd, canonicalUd);
-      delete process.env["OPENCODE_RUNTIME_USER_DATA_DIR"];
+      delete process.env["ALLDE_RUNTIME_USER_DATA_DIR"];
       return;
     }
 
-    // 主 user-data 正在被另一目录/版本的 OpenCode.exe 占用：
+    // 主 user-data 正在被另一目录/版本的 AllDe.exe 占用：
     // 当前版本零弹窗直接挂载专属 Chromium 外壳目录，并全量接入同一数据中心实时同步
     ocSeedOrRefreshRuntimeUserData(canonicalUd, runtimeUd);
-    process.env["OPENCODE_RUNTIME_USER_DATA_DIR"] = runtimeUd;
+    process.env["ALLDE_RUNTIME_USER_DATA_DIR"] = runtimeUd;
   } catch {}
 }
 
@@ -927,8 +927,8 @@ function registerListeners() {
   };
 }
 
-function getOpenCodeCacheIdentity() {
-  const buildIdentity = product.opencodeBuildId ?? product.date?.replace(/[^a-zA-Z0-9]/g, "") ?? product.commit;
+function getAllDeCacheIdentity() {
+  const buildIdentity = product.alldeBuildId ?? product.date?.replace(/[^a-zA-Z0-9]/g, "") ?? product.commit;
   if (!buildIdentity) {
     return void 0;
   }
@@ -942,7 +942,7 @@ function getOpenCodeCacheIdentity() {
 }
 
 function getNLSBuildKey() {
-  return product.opencodeBuildId ?? product.commit;
+  return product.alldeBuildId ?? product.commit;
 }
 
 function getCodeCacheKey() {
@@ -950,7 +950,7 @@ function getCodeCacheKey() {
   if (!commit) {
     return void 0;
   }
-  const identity2 = getOpenCodeCacheIdentity();
+  const identity2 = getAllDeCacheIdentity();
   return identity2 ? `${commit}-${identity2}` : commit;
 }
 
@@ -966,11 +966,11 @@ function getCodeCachePath() {
 }
 
 function clearStaleBuildCaches(userDataPath2) {
-  const buildIdentity = getOpenCodeCacheIdentity();
+  const buildIdentity = getAllDeCacheIdentity();
   if (!buildIdentity) {
     return;
   }
-  const markerPath = path3.join(userDataPath2, "opencode-cache-build");
+  const markerPath = path3.join(userDataPath2, "allde-cache-build");
   let lastBuild;
   try {
     lastBuild = fs14.readFileSync(markerPath, "utf8");
@@ -1062,16 +1062,16 @@ function applyGpuCrashFallback(userDataPath2) {
 }
 
 function migrateBrokenPaintWatchdogFallback(userDataPath2) {
-  const migrationMarker = path3.join(userDataPath2, "opencode-gpu-watchdog-ready-to-show");
+  const migrationMarker = path3.join(userDataPath2, "allde-gpu-watchdog-ready-to-show");
   if (fs14.existsSync(migrationMarker)) {
     return;
   }
   try {
-    const startupLog = fs14.readFileSync(path3.join(userDataPath2, "opencode-startup.log"), "utf8");
+    const startupLog = fs14.readFileSync(path3.join(userDataPath2, "allde-startup.log"), "utf8");
     const escalations = [...startupLog.matchAll(/escalating gpu fallback to stage \d+ \(cause=([^)]+)\)/g)];
     const lastCause = escalations.length ? escalations[escalations.length - 1][1] : void 0;
     if (lastCause === "no-first-paint") {
-      fs14.rmSync(path3.join(userDataPath2, "opencode-gpu-fallback"), { force: true });
+      fs14.rmSync(path3.join(userDataPath2, "allde-gpu-fallback"), { force: true });
       appendStartupDiag(userDataPath2, "cleared false GPU fallback from legacy paint watchdog");
     }
   } catch {
@@ -1153,11 +1153,11 @@ function registerFirstFrameWatchdog(userDataPath2) {
         appendStartupDiag(userDataPath2, "workbench did not initialize within 30s after ready-to-show (splash-only black screen)");
         const { dialog: dialog2 } = __require("electron");
         dialog2.showErrorBox(
-          "OpenCode",
+          "AllDe",
           `The application window failed to initialize. This may be caused by a corrupted installation or extension conflict.
 
 Try launching with extensions disabled:
-  OpenCode.exe --disable-extensions
+  AllDe.exe --disable-extensions
 
 If the problem persists, delete the cache:
   ${userDataPath2}\\CachedData
@@ -1186,10 +1186,10 @@ var firstWindowPainted = false;
 
 var gpuFallbackRecorded = false;
 
-var OPENCODE_AUTO_RELAUNCH_LIMIT_PER_DAY = 3;
+var ALLDE_AUTO_RELAUNCH_LIMIT_PER_DAY = 3;
 
 function recordNoPaintHit(userDataPath2, stage) {
-  const markerPath = path3.join(userDataPath2, "opencode-gpu-fallback-hits");
+  const markerPath = path3.join(userDataPath2, "allde-gpu-fallback-hits");
   let state = { stage, hits: 0 };
   try {
     const parsed = JSON.parse(fs14.readFileSync(markerPath, "utf8"));
@@ -1212,14 +1212,14 @@ function recordNoPaintHit(userDataPath2, stage) {
 
 function clearNoPaintHits(userDataPath2) {
   try {
-    fs14.rmSync(path3.join(userDataPath2, "opencode-gpu-fallback-hits"), { force: true });
+    fs14.rmSync(path3.join(userDataPath2, "allde-gpu-fallback-hits"), { force: true });
   } catch {
   }
 }
 
 function tryAutoRelaunchAfterGpuFailure(userDataPath2, cause, fallbackStage) {
   const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const markerPath = path3.join(userDataPath2, "opencode-auto-relaunch");
+  const markerPath = path3.join(userDataPath2, "allde-auto-relaunch");
   let day2 = "";
   let count = 0;
   try {
@@ -1232,7 +1232,7 @@ function tryAutoRelaunchAfterGpuFailure(userDataPath2, cause, fallbackStage) {
     day2 = today;
     count = 0;
   }
-  if (count >= OPENCODE_AUTO_RELAUNCH_LIMIT_PER_DAY) {
+  if (count >= ALLDE_AUTO_RELAUNCH_LIMIT_PER_DAY) {
     appendStartupDiag(userDataPath2, `auto relaunch budget exhausted for ${today} (cause=${cause}, stage=${fallbackStage})`);
     return;
   }
@@ -1271,7 +1271,7 @@ function recordGpuFallback(userDataPath2, cause) {
   const nextStage = stage + 1;
   try {
     fs14.mkdirSync(userDataPath2, { recursive: true });
-    fs14.writeFileSync(path3.join(userDataPath2, "opencode-gpu-fallback"), String(nextStage));
+    fs14.writeFileSync(path3.join(userDataPath2, "allde-gpu-fallback"), String(nextStage));
   } catch {
     return;
   }
@@ -1283,7 +1283,7 @@ function recordGpuFallback(userDataPath2, cause) {
 function appendStartupDiag(userDataPath2, line) {
   try {
     fs14.mkdirSync(userDataPath2, { recursive: true });
-    fs14.appendFileSync(path3.join(userDataPath2, "opencode-startup.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${line}
+    fs14.appendFileSync(path3.join(userDataPath2, "allde-startup.log"), `${(/* @__PURE__ */ new Date()).toISOString()} ${line}
 `);
   } catch {
   }
@@ -1291,7 +1291,7 @@ function appendStartupDiag(userDataPath2, line) {
 
 function getGpuFallbackStage(userDataPath2) {
   try {
-    return Number(fs14.readFileSync(path3.join(userDataPath2, "opencode-gpu-fallback"), "utf8")) || 0;
+    return Number(fs14.readFileSync(path3.join(userDataPath2, "allde-gpu-fallback"), "utf8")) || 0;
   } catch {
     return 0;
   }
@@ -1353,4 +1353,4 @@ function getUserDefinedLocale(argvConfig2) {
   }
   return typeof argvConfig2?.locale === "string" ? argvConfig2.locale.toLowerCase() : void 0;
 }
-export { onReady, startup, configureCommandlineSwitchesSync, readArgvConfigSync, createDefaultArgvConfigSync, getArgvConfigPath, configureCrashReporter, getJSFlags, parseCLIArgs, registerListeners, getOpenCodeCacheIdentity, getNLSBuildKey, getCodeCacheKey, getCodeCachePath, clearStaleBuildCaches, sweepStaleCachedData, applyGpuCrashFallback, migrateBrokenPaintWatchdogFallback, registerGpuCrashFallbackListeners, registerFirstFrameWatchdog, recordNoPaintHit, clearNoPaintHits, tryAutoRelaunchAfterGpuFailure, recordGpuFallback, appendStartupDiag, getGpuFallbackStage, mkdirpIgnoreError, processZhLocale, resolveNlsConfiguration, getUserDefinedLocale, path3, fs14, os5, performance2, import_minimist2, app15, protocol3, crashReporter, Menu5, contentTracing2, portable, args, argvConfig, userDataPath, codeCachePath, nlsConfigurationPromise, osLocale, userLocale, firstWindowPainted, gpuFallbackRecorded, OPENCODE_AUTO_RELAUNCH_LIMIT_PER_DAY };
+export { onReady, startup, configureCommandlineSwitchesSync, readArgvConfigSync, createDefaultArgvConfigSync, getArgvConfigPath, configureCrashReporter, getJSFlags, parseCLIArgs, registerListeners, getAllDeCacheIdentity, getNLSBuildKey, getCodeCacheKey, getCodeCachePath, clearStaleBuildCaches, sweepStaleCachedData, applyGpuCrashFallback, migrateBrokenPaintWatchdogFallback, registerGpuCrashFallbackListeners, registerFirstFrameWatchdog, recordNoPaintHit, clearNoPaintHits, tryAutoRelaunchAfterGpuFailure, recordGpuFallback, appendStartupDiag, getGpuFallbackStage, mkdirpIgnoreError, processZhLocale, resolveNlsConfiguration, getUserDefinedLocale, path3, fs14, os5, performance2, import_minimist2, app15, protocol3, crashReporter, Menu5, contentTracing2, portable, args, argvConfig, userDataPath, codeCachePath, nlsConfigurationPromise, osLocale, userLocale, firstWindowPainted, gpuFallbackRecorded, ALLDE_AUTO_RELAUNCH_LIMIT_PER_DAY };

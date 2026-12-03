@@ -1,10 +1,10 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailure.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailure.ts
 import { BRIDGE_STARTUP_FAILURE_CATALOG, BRIDGE_STARTUP_FAILURE_CHROME, bridgeStartupFailureCopy, isBridgeStartupFailureCode } from "./module-2687.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailure.ts
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailure.ts
 var MAX_DETAIL_CHARS = 4e3;
 
 var FALLBACK_RULES = [
@@ -68,7 +68,7 @@ function redactBridgeStartupDetail(raw) {
 
 function bridgeStartupFailureDiagnostics(failure2, context2) {
   return [
-    "OpenCode Bridge startup diagnostics",
+    "AllDe Bridge startup diagnostics",
     `code: ${failure2.code}`,
     `stage: ${failure2.stage ?? "unknown"}`,
     `time: ${new Date(failure2.at ?? Date.now()).toISOString()}`,

@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/zod/v4/core/checks.js
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { $constructor } from "./module-0078.mjs";
 import { NUMBER_FORMAT_RANGES, escapeRegex, floatSafeRemainder, getLengthableOrigin, nullish } from "./module-0081.mjs";
 import { integer, lowercase, uppercase } from "./module-0084.mjs";
 
 
 // node_modules/zod/v4/core/checks.js
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/zod/v4/core/checks.js

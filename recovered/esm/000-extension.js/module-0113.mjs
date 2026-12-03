@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-notices.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-notices.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/bridge-notices.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-notices.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode7 = __toESM(require("vscode"));
 
@@ -24,12 +24,12 @@ var TEXT = {
   ],
   openBridgePage: ["\u6253\u5F00 Bridge \u9875\u9762", "Open Bridge Page"],
   showLog: ["\u67E5\u770B\u65E5\u5FD7", "Show Log"],
-  installingCloudflared: ["\u6B63\u5728\u7528 Winget \u4E3A OpenCode Bridge \u5B89\u88C5 cloudflared\u2026", "Installing cloudflared for OpenCode Bridge\u2026"],
+  installingCloudflared: ["\u6B63\u5728\u7528 Winget \u4E3A AllDe Bridge \u5B89\u88C5 cloudflared\u2026", "Installing cloudflared for AllDe Bridge\u2026"],
   cloudflaredReady: ["cloudflared \u5DF2\u5C31\u7EEA\uFF1A{0}", "cloudflared is ready: {0}"],
   installed: ["\u5DF2\u5B89\u88C5", "installed"],
   providerFallback: [
-    "\u53E6\u4E00\u4E2A OpenCode \u7A97\u53E3\u6B63\u5728\u4F7F\u7528\u300C{0}\u300D\u96A7\u9053\uFF0C\u672C\u7A97\u53E3\u8FD9\u6B21\u6539\u7528 Cloudflare \u5FEB\u901F\u96A7\u9053\uFF08\u4E34\u65F6\u5730\u5740\uFF09\u3002\u8BBE\u7F6E\u91CC\u7684\u96A7\u9053\u65B9\u5F0F\u6CA1\u6709\u6539\u53D8\uFF0C\u90A3\u4E2A\u7A97\u53E3\u505C\u6B62\u540E\u518D\u542F\u52A8\u5373\u53EF\u6062\u590D\u3002",
-    'Another OpenCode window is using the "{0}" tunnel, so this window uses a Cloudflare Quick Tunnel (temporary address) this time. The tunnel setting is unchanged; start again after that window stops to use it.'
+    "\u53E6\u4E00\u4E2A AllDe \u7A97\u53E3\u6B63\u5728\u4F7F\u7528\u300C{0}\u300D\u96A7\u9053\uFF0C\u672C\u7A97\u53E3\u8FD9\u6B21\u6539\u7528 Cloudflare \u5FEB\u901F\u96A7\u9053\uFF08\u4E34\u65F6\u5730\u5740\uFF09\u3002\u8BBE\u7F6E\u91CC\u7684\u96A7\u9053\u65B9\u5F0F\u6CA1\u6709\u6539\u53D8\uFF0C\u90A3\u4E2A\u7A97\u53E3\u505C\u6B62\u540E\u518D\u542F\u52A8\u5373\u53EF\u6062\u590D\u3002",
+    'Another AllDe window is using the "{0}" tunnel, so this window uses a Cloudflare Quick Tunnel (temporary address) this time. The tunnel setting is unchanged; start again after that window stops to use it.'
   ]
 };
 

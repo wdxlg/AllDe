@@ -5,7 +5,7 @@
 //   writeScope              project-relative write paths/globs (null = unchanged)
 //   confirm                 actions that need the user's approval before they run
 //   reasoningEffort / temperature / maxOutputTokens   passed as the request `configuration`
-//                           (the existing VS Code LM -> OpenCode provider path: options.configuration
+//                           (the existing VS Code LM -> AllDe provider path: options.configuration
 //                           is merged over the per-model settings and read as modelConfiguration)
 //   fallbackModel           {vendor,id}; on a provider error / rate limit before any output, retry once with it
 //   maxParallel             collab-instances: how many canvas nodes (independent instances) this member may have.

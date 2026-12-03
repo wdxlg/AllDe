@@ -183,7 +183,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   const allTools = [...workspaceTools, ...externalTools];
   const allowedToolNames = input2.allowedTools === void 0 ? void 0 : new Set(input2.allowedTools);
   const availableTools = allowedToolNames ? allTools.filter((tool) => allowedToolNames.has(tool.name)) : allTools;
-  // OpenCode: 工具太多时裁剪到 API 上限（内置工具优先，其次 MCP 工具按原顺序），并在运行日志写明裁掉了哪些
+  // AllDe: 工具太多时裁剪到 API 上限（内置工具优先，其次 MCP 工具按原顺序），并在运行日志写明裁掉了哪些
   if (availableTools.length > MAX_API_TOOLS) {
     const dropped = availableTools.splice(MAX_API_TOOLS);
     console.error(`[agent-host] tools trimmed to ${MAX_API_TOOLS}; dropped ${dropped.length}: ${dropped.map((tool) => tool.name).join(",")}`);
@@ -248,11 +248,11 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     "Focused in-scope creates and ordinary updates may proceed. Small obviously disposable deletions such as test artifacts or scratch text records may proceed when they are genuinely low-risk. Other delete, move, or whole-file replacement operations require the exact target paths to be listed and explicit confirmation for that operation. An ordinary update also requires confirmation when it makes a threshold-crossing destructive rewrite; those thresholds are additional triggers, not the only ones. General edit/write permission is not blanket deletion permission. Do not split patches to evade that review or replace an expressible patch with shell editing.",
     "After a patch, use read_files to verify the changed ranges when verification is useful. Do not use shell commands to edit files when apply_patch can express the change."
   ] : [
-    // OpenCode: 这里只陈述“本轮没有 apply_patch”，不再自称“只读聊天模式”——模式只由 modeInstructions 决定，
+    // AllDe: 这里只陈述“本轮没有 apply_patch”，不再自称“只读聊天模式”——模式只由 modeInstructions 决定，
     // 否则 Code 模式 + 缺少 apply_patch 时系统提示会同时出现 Code 模式与只读模式两种说法。
     "No file editing tool (apply_patch) is available in this request, so do not modify files or claim that you modified them."
   ];
-  // OpenCode: 工具说明只保留所提到的工具本轮确实发送了的条目，避免描述模型看不到参数定义的工具
+  // AllDe: 工具说明只保留所提到的工具本轮确实发送了的条目，避免描述模型看不到参数定义的工具
   const describedToolNames = ["list_directory", "find_files", "search_files", "read_files", "get_diagnostics", "lsp"];
   const toolInstructions = (availableTools.length > 0 ? [
     "Only the tools provided in this request are available; never claim capabilities or tool results that are not present in this turn.",
@@ -263,7 +263,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     "After find_files identifies likely files, prefer search_files on those specific files instead of widening the search back to their parent directory unless cross-file search is actually needed.",
     "Choose navigation by what you are locating: use find_files for file/path shapes, search_files for raw text/content, and lsp for code symbols and semantic relationships. After any of them locates the relevant implementation, use read_files for the actual source details.",
     "Use lsp workspace_symbols/document_symbols when navigating named code symbols, definition/references/implementation for semantic relationships, and hover for type/signature/JSDoc information. Prefer lsp over grep when the question is about which symbol a use site actually resolves to.",
-    "LSP results depend on language providers and their currently active/open projects. Inspect lsp provider_state/project_anchor/project_anchor_source/warmup_performed/semantic_result_inconclusive metadata before interpreting an empty result. provider_state=ready means this call returned semantic data; provider_state=unknown means the public VS Code API could not distinguish no provider from no semantic result. project_anchor_source=explicit means the anchor came from the requested path; project_anchor_source=warmup_candidate means OpenCode selected a heuristic file only to activate a likely language project and it must not be treated as a semantic hit. An empty workspace_symbols result is inconclusive and must never be treated as proof that a symbol does not exist. Retry with a useful path anchor when known, or fall back to search_files for exact symbol text.",
+    "LSP results depend on language providers and their currently active/open projects. Inspect lsp provider_state/project_anchor/project_anchor_source/warmup_performed/semantic_result_inconclusive metadata before interpreting an empty result. provider_state=ready means this call returned semantic data; provider_state=unknown means the public VS Code API could not distinguish no provider from no semantic result. project_anchor_source=explicit means the anchor came from the requested path; project_anchor_source=warmup_candidate means AllDe selected a heuristic file only to activate a likely language project and it must not be treated as a semantic hit. An empty workspace_symbols result is inconclusive and must never be treated as proof that a symbol does not exist. Retry with a useful path anchor when known, or fall back to search_files for exact symbol text.",
     "Never use find_files to prove that a code symbol does or does not exist: find_files searches path names only, not declarations or file contents.",
     "Use search_files when you need to locate code by file contents, strings, configuration, error text, or regex patterns, then use read_files to inspect the relevant ranges; do not pretend you searched or read files without calling tools.",
     "search_files is literal by default. Use is_regex=true only when regex semantics are actually needed, and narrow broad searches with path/include/exclude.",

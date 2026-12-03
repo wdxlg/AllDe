@@ -8,5 +8,5 @@
     "README.md": "f4e1cb71d5f051182f9046544ad1ba81e812183311c081b57d33afa0d740b84a",
     "LICENSE": "f126681f66a89b4f610999a64f1a1fc6da98d221a39f65799a6d6bb6e051d922"
   },
-  "localAdaptation": "Preserved upstream skill text; prepended OpenCode authorization, Windows, deletion and network boundaries. Benchmark scripts are not runtime dependencies and are not installed."
+  "localAdaptation": "Preserved upstream skill text; prepended AllDe authorization, Windows, deletion and network boundaries. Benchmark scripts are not runtime dependencies and are not installed."
 }

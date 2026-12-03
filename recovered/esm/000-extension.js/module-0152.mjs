@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/mcp-runtime-provision.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/mcp-runtime-provision.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var WRAPPERS = /* @__PURE__ */ new Set(["cmd", "cmd.exe", "sh", "bash", "zsh", "powershell", "powershell.exe", "pwsh"]);
 
@@ -38,11 +38,11 @@ function planRuntime(command, args = [], platform = process.platform) {
     };
   }
   if (executable === "uvx" || executable === "uv") {
-    return { kind: "python", probeCommand: executable, label: "uv / uvx\uFF08OpenCode \u5DF2\u5185\u7F6E\uFF09" };
+    return { kind: "python", probeCommand: executable, label: "uv / uvx\uFF08AllDe \u5DF2\u5185\u7F6E\uFF09" };
   }
   if (executable === "python" || executable === "python3" || executable === "pipx") {
     const install = platform === "win32" ? { command: "winget", args: ["install", "--id", "Python.Python.3.12", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements"], describe: "winget install Python.Python.3.12" } : platform === "darwin" ? { command: "brew", args: ["install", "python"], describe: "brew install python" } : { command: "sudo", args: ["-n", "apt-get", "install", "-y", "python3", "python3-pip"], describe: "sudo apt-get install -y python3 python3-pip", needsSudo: true };
-    return { kind: "python", probeCommand: executable, label: "Python 3", install, manualHint: "\u591A\u6570 Python MCP \u670D\u52A1\u5668\u4E5F\u53EF\u6539\u7528 OpenCode \u5185\u7F6E\u7684 uvx \u542F\u52A8\u3002" };
+    return { kind: "python", probeCommand: executable, label: "Python 3", install, manualHint: "\u591A\u6570 Python MCP \u670D\u52A1\u5668\u4E5F\u53EF\u6539\u7528 AllDe \u5185\u7F6E\u7684 uvx \u542F\u52A8\u3002" };
   }
   if (!executable) return { kind: "none", probeCommand: "", label: "" };
   return { kind: "unknown", probeCommand: executable, label: executable, manualHint: `\u8BF7\u786E\u8BA4 ${executable} \u5DF2\u5B89\u88C5\u5E76\u5728 PATH \u4E2D\u3002` };

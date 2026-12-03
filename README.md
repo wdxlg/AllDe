@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/readme/hero.svg" alt="OpenCode" width="960">
+  <img src="docs/readme/hero.svg" alt="AllDe" width="960">
 </p>
 
 <p align="center">
-  <a href="https://github.com/wdxlg/Opencode-mcp/releases/latest"><img alt="下载" src="https://img.shields.io/github/v/release/wdxlg/Opencode-mcp?label=%E4%B8%8B%E8%BD%BD&style=for-the-badge&color=3794ff"></a>
+  <a href="https://github.com/wdxlg/AllDe/releases/latest"><img alt="下载" src="https://img.shields.io/github/v/release/wdxlg/AllDe?label=%E4%B8%8B%E8%BD%BD&style=for-the-badge&color=3794ff"></a>
   <img alt="平台" src="https://img.shields.io/badge/Windows-x64-4ec9b0?style=for-the-badge&logo=windows&logoColor=white">
   <img alt="基于" src="https://img.shields.io/badge/Code--OSS-1.136.1-6f7f95?style=for-the-badge&logo=visualstudiocode&logoColor=white">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-Bridge-d7ba7d?style=for-the-badge">
@@ -26,8 +26,8 @@
 
 ## 🚀 快速开始
 
-1. 从 [Releases](https://github.com/wdxlg/Opencode-mcp/releases/latest) 下载 `OpenCode-*-win-x64.zip`
-2. 解压到任意目录，运行 `OpenCode.exe`
+1. 从 [Releases](https://github.com/wdxlg/AllDe/releases/latest) 下载 `AllDe-*-win-x64.zip`
+2. 解压到任意目录，运行 `AllDe.exe`
 3. 想和已有配置完全隔开时，用 `Start-Isolated.cmd` 启动
 
 > 便携版，不需要安装。压缩包里不含账号、密钥和聊天记录。
@@ -38,13 +38,13 @@
 | :---: | --- | --- |
 | 📐 | **规则中心** | 多套规则组，每条可单独启用、排序；工作区用通用组或绑定指定组；规则放在共享目录，升级不丢 |
 | 🔌 | **MCP Bridge** | 外部 AI 客户端接入后先读规则、确认，再动工作区；文件、终端、搜索、任务卡、协作工具开箱即用 |
-| 🖥️ | **桌面控制** | 内置 opencode-winctl：键鼠、窗口、控件识别，AI 可以直接操作 Windows 程序 |
+| 🖥️ | **桌面控制** | 内置 allde-winctl：键鼠、窗口、控件识别，AI 可以直接操作 Windows 程序 |
 | 🧩 | **协作画布** | 像 ComfyUI 一样搭团队，成员、模型、权限、工具包、工作区都是可以接线的节点 |
 | 🛎️ | **值守 AI** | 值守中的外部 AI 出现在模型列表里，一次接一单，断线保留、取消会通知 |
 | 💬 | **Chat** | 多渠道 API（Chat Completions / Responses 自动协商），模型选择器、上下文、任务卡、听写 |
 | 🎈 | **悬浮球** | 独立小窗随时发消息，支持麦克风或电脑声音语音输入，模型单独设置 |
 | 🛡️ | **工具守卫** | 调用超时、长输出落盘、重复调用提醒；终端不会卡在分页或密码提示上 |
-| ☁️ | **云服务器模式** | 把 OpenCode 与项目常驻部署在 Linux/Windows 云服务器，电脑端一键切换本地/云端运行，并实时双向增量同步项目改动 |
+| ☁️ | **云服务器模式** | 把 AllDe 与项目常驻部署在 Linux/Windows 云服务器，电脑端一键切换本地/云端运行，并实时双向增量同步项目改动 |
 
 ## 🧩 协作画布
 
@@ -83,10 +83,10 @@
 
 ## 🛎️ 值守 AI
 
-把任何支持 MCP 的外部 AI 变成 OpenCode 里的一个模型：
+把任何支持 MCP 的外部 AI 变成 AllDe 里的一个模型：
 
 ```text
-外部 AI ──duty_wait──▶ OpenCode 模型列表出现「值守 AI」
+外部 AI ──duty_wait──▶ AllDe 模型列表出现「值守 AI」
 Chat / 协作 选它当模型 ──▶ 请求排队交给它 ──▶ duty_report 交付结果
 ```
 
@@ -108,12 +108,12 @@ Chat / 协作 选它当模型 ──▶ 请求排队交给它 ──▶ duty_rep
 ```bat
 打包.cmd                         :: 编译并校验，写入不可变软件包，不动运行实例
 node scripts\apply-pending-update.cjs  :: 源码运行目录离线后应用已准备的版本
-同步更新到运行版.cmd               :: 默认 E:\opencode，忙时只排队；空闲时再运行以应用
+同步更新到运行版.cmd               :: 默认 E:\allde，忙时只排队；空闲时再运行以应用
 导出分发版.cmd                    :: 单独导出便携版，不等于更新正在运行的程序
-导出云服务器部署包.cmd             :: 导出可上传到 Linux/Windows 云服务器的独立部署包（含 OpenCode 扩展）
+导出云服务器部署包.cmd             :: 导出可上传到 Linux/Windows 云服务器的独立部署包（含 AllDe 扩展）
 ```
 
-“更新到源码新版”只选择并排队经校验的包，不退出窗口、不热替换文件，也不启停 MCP。打包产物路径在 `reports/runtime-update.json` 的 `stagedAt`；相同包按内容复用，外部安装已选定的版本不会被后一次构建换掉（用户重新选择版本除外）。正常退出目标及使用该目录的服务后再应用；源码运行版也可使用 `opencode\Start-Isolated.cmd`。外部安装可指定 `node scripts/sync-external-runtime.cjs --apply-pending --target "目标目录"`。从旧版首次迁移时不要点击旧版的“更新并重启”按钮。
+“更新到源码新版”只选择并排队经校验的包，不退出窗口、不热替换文件，也不启停 MCP。打包产物路径在 `reports/runtime-update.json` 的 `stagedAt`；相同包按内容复用，外部安装已选定的版本不会被后一次构建换掉（用户重新选择版本除外）。正常退出目标及使用该目录的服务后再应用；源码运行版也可使用 `allde\Start-Isolated.cmd`。外部安装可指定 `node scripts/sync-external-runtime.cjs --apply-pending --target "目标目录"`。从旧版首次迁移时不要点击旧版的“更新并重启”按钮。
 
 <details>
 <summary><b>仓库结构</b></summary>
@@ -123,8 +123,8 @@ node scripts\apply-pending-update.cjs  :: 源码运行目录离线后应用已�
 | `recovered/` | 源码：扩展、工作台、共享模块、独立页面、web-shim |
 | `assets/` | 打包资源 |
 | `defaults/` | 自带的 skill 和 rea-backend |
-| `OpenCode-Skills/` | 自带 skill 的源文件 |
-| `vendor/` | 内置工具：桌面控制（opencode-winctl）、语音识别（hark-asr） |
+| `AllDe-Skills/` | 自带 skill 的源文件 |
+| `vendor/` | 内置工具：桌面控制（allde-winctl）、语音识别（hark-asr） |
 | `scripts/` | 构建、校验、发布、回滚脚本 |
 | `toolchain/` | 构建工具链（esbuild） |
 | `reports/` | 构建清单 |

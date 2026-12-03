@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { withResourceLocks } from './concurrency-runtime.mjs';
 import { digest, fail, now, requiredText } from './collaboration-contracts.mjs';
 
-const FORMAT = 'opencode-local-review-notes', SCHEMA = 1;
+const FORMAT = 'allde-local-review-notes', SCHEMA = 1;
 const MAX_BYTES = 8 * 1024 * 1024, MAX_THREADS = 1200, MAX_REPLIES = 32;
 const empty = () => ({ format: FORMAT, schemaVersion: SCHEMA, revision: 1, threads: [] });
 const safe = thread => { const { clientKey, bodyHash, ...visible } = structuredClone(thread); for (const message of visible.messages) { delete message.clientKey; delete message.bodyHash; } return visible; };

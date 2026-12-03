@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/cross-spawn/index.js
-import { __commonJS, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __commonJS, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { require_parse } from "./module-0020.mjs";
 import { require_enoent } from "./module-0021.mjs";
 
@@ -10,7 +10,7 @@ import { require_enoent } from "./module-0021.mjs";
 var require_cross_spawn = __commonJS({
   "node_modules/cross-spawn/index.js"(exports2, module2) {
     "use strict";
-    init_define_OPENCODE_BUILD_INFO();
+    init_define_ALLDE_BUILD_INFO();
     var cp2 = require("child_process");
     var parse3 = require_parse();
     var enoent = require_enoent();

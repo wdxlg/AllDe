@@ -1,26 +1,26 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/model-defaults.mts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/model-defaults.mts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { stripArenaModelPrefix } from "./provider-catalog.mjs";
 
 
-// extensions/opencode/src/model-defaults.mts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/model-defaults.mts
+init_define_ALLDE_BUILD_INFO();
 
-// OpenCode context-default-dsh: 上下文窗口默认值与 dsh（DeepSeek Harness）一致。
+// AllDe context-default-dsh: 上下文窗口默认值与 dsh（DeepSeek Harness）一致。
 // dsh 证据（E:\Dsh\resources\app.asar 内）：
 //   @deepseek-ai/dsh-llm-pi-ai/lib/index.js:959 DEFAULT_CONTEXT_WINDOW = 262144（配置与内置目录都没给出时的回退），:693 取值顺序 entry.contextWindow ?? 目录 ?? defaultContextWindow
 //   @deepseek-ai/dsh-llm-deepseek/lib/index.js:17 OFFICIAL_CONTEXT_WINDOW = 1048576（deepseek-flash / deepseek-v4-pro），:38/:451 官方端点未知模型回退 1e6，:525 取值顺序
 //   内置目录 = @earendil-works/pi-ai/dist/providers/data/<provider>.json（按 provider + 模型 id 精确匹配，pi-ai catalogModels :387）
-// 取值顺序（OpenCode）：用户按模型填写 > 从报错学到的窗口（只会更小）> /models 发现值 > 下面的 dsh 目录 > 回退值。
+// 取值顺序（AllDe）：用户按模型填写 > 从报错学到的窗口（只会更小）> /models 发现值 > 下面的 dsh 目录 > 回退值。
 var DSH_FALLBACK_CONTEXT_WINDOW = 262144;
 var DSH_DEEPSEEK_OFFICIAL_CONTEXT_WINDOW = 1048576;
 var DSH_DEEPSEEK_FALLBACK_CONTEXT_WINDOW = 1e6;
 // 未知/新加的 API 模型：与 dsh pi-ai 适配器一致按 256K（262144）计算（context-fixes step01 曾为 128K）
 var DEFAULT_API_CONTEXT_WINDOW = DSH_FALLBACK_CONTEXT_WINDOW;
 
-// OpenCode context-compaction-dsh: 与 dsh pi-ai DEFAULT_MAX_TOKENS 一致（原 384e3）
+// AllDe context-compaction-dsh: 与 dsh pi-ai DEFAULT_MAX_TOKENS 一致（原 384e3）
 var DEFAULT_API_MAX_OUTPUT_TOKENS = 32768;
 
 // Codex（ChatGPT 登录）：目录里有的模型用目录值（多数 272000），目录外的模型与 dsh 一样回退 262144
@@ -126,7 +126,7 @@ function dshFallbackContextWindow(baseUrl) {
 function dshDefaultContextWindow(modelId, baseUrl) {
   return dshCatalogContextWindow(modelId, baseUrl) ?? dshFallbackContextWindow(baseUrl);
 }
-// OpenCode context-compaction-dsh PART A: 输出上限默认值与 dsh 一致。
+// AllDe context-compaction-dsh PART A: 输出上限默认值与 dsh 一致。
 // dsh 证据：dsh-llm-pi-ai/lib/index.js:961 DEFAULT_MAX_TOKENS = 32768，:695 取值顺序 配置 ?? 内置目录 ?? 32768；
 //   dsh-llm-deepseek/lib/index.js:40/:450 官方端点 256000，:2645 /models 列出的值取 min(256000, 列出值)。
 // 目录 = pi-ai providers/data/<provider>.json 的 maxTokens（按端点主机归并；Codex/chatgpt.com 不在此表，Codex 逻辑不变）。

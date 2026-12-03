@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "社区技能；部分交叉引用Skill未安装，不假装可调用；检索、分析平台只在有访问权限时使用。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

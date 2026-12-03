@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/@modelcontextprotocol/client/dist/stdio.mjs
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { require_cross_spawn } from "./module-0022.mjs";
 import { ReadBuffer, SdkError, SdkErrorCode, serializeMessage } from "./module-0071.mjs";
 
 
 // node_modules/@modelcontextprotocol/client/dist/stdio.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_process = __toESM(require("node:process"), 1);
 
@@ -222,6 +222,6 @@ var StdioClientTransport = class {
   }
 };
 // Windows does not end child processes with their parent: track spawned helper trees and end them when the extension host exits,
-// so nothing keeps files under the portable install (e.g. data\tmp) open after OpenCode closes.
-var __ocChildTree = globalThis.__opencodeChildTree ??= (() => { const pids = new Set(); const killTree = (pid) => { if (!pid) return false; try { if (process.platform === "win32") { const r = require("node:child_process").spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3, stdio: "ignore" }); return r.status === 0; } process.kill(pid, "SIGKILL"); return true; } catch { return false; } }; process.once("exit", () => { for (const pid of pids) killTree(pid); pids.clear(); }); return { add: (pid) => { if (pid) pids.add(pid); }, delete: (pid) => { pids.delete(pid); }, killTree }; })();
+// so nothing keeps files under the portable install (e.g. data\tmp) open after AllDe closes.
+var __ocChildTree = globalThis.__alldeChildTree ??= (() => { const pids = new Set(); const killTree = (pid) => { if (!pid) return false; try { if (process.platform === "win32") { const r = require("node:child_process").spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3, stdio: "ignore" }); return r.status === 0; } process.kill(pid, "SIGKILL"); return true; } catch { return false; } }; process.once("exit", () => { for (const pid of pids) killTree(pid); pids.clear(); }); return { add: (pid) => { if (pid) pids.add(pid); }, delete: (pid) => { pids.delete(pid); }, killTree }; })();
 export { getDefaultEnvironment, import_node_process, import_node_stream2, import_cross_spawn, DEFAULT_INHERITED_ENV_VARS, StdioClientTransport };

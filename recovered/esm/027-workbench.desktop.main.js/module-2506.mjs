@@ -16,7 +16,7 @@ import { ChatSessionStore } from "./module-2501.mjs";
 import { derived } from "./module-0054.mjs";
 import { Iterable } from "./module-0011.mjs";
 import { BugIndicatingError, ErrorNoTelemetry } from "./module-0004.mjs";
-import { OPENCODE_SHARED_CHAT_SETTING, OpenCodeSharedChat } from "./module-2502.mjs";
+import { ALLDE_SHARED_CHAT_SETTING, AllDeSharedChat } from "./module-2502.mjs";
 import { isDefined } from "./module-0010.mjs";
 import { revive } from "./module-0265.mjs";
 import { MarkdownString, createMarkdownCommandLink } from "./module-0462.mjs";
@@ -269,10 +269,10 @@ var ChatService = class extends Disposable {
     return !workspace.configuration && workspace.folders.length === 0;
   }
   sharedChatSync() {
-    if (!this._openCodeSharedChat && this.configurationService.getValue(OPENCODE_SHARED_CHAT_SETTING) === true) {
-      this._openCodeSharedChat = this._register(this.instantiationService.createInstance(OpenCodeSharedChat, this.chatModels, this._chatSessionStore));
+    if (!this._allDeSharedChat && this.configurationService.getValue(ALLDE_SHARED_CHAT_SETTING) === true) {
+      this._allDeSharedChat = this._register(this.instantiationService.createInstance(AllDeSharedChat, this.chatModels, this._chatSessionStore));
     }
-    return this._openCodeSharedChat;
+    return this._allDeSharedChat;
   }
   get editingSessions() {
     return [...this._sessionModels.values()].map((v2) => v2.editingSession).filter(isDefined);
@@ -1121,7 +1121,7 @@ var ChatService = class extends Disposable {
       // the extension treats it as a brand new question and opens a new
       // branch group (the question appears twice instead of one question
       // with several answers in a mergeable container).
-      openCodeBranchIntent: options3?.openCodeBranchIntent ?? request2.openCodeBranchIntent,
+      allDeBranchIntent: options3?.allDeBranchIntent ?? request2.allDeBranchIntent,
       locationData: request2.locationData,
       attachedContext: request2.attachedContext
     };
@@ -1144,7 +1144,7 @@ var ChatService = class extends Disposable {
       isHiddenFromTranscript: options3.hideFromTranscript,
       systemInitiatedLabel: options3.systemInitiatedLabel,
       terminalExecutionId: options3.terminalExecutionId,
-      openCodeBranchIntent: options3.openCodeBranchIntent
+      allDeBranchIntent: options3.allDeBranchIntent
     });
     const deferred = new DeferredPromise();
     this._queuedRequestDeferreds.set(requestModel.id, deferred);
@@ -1158,7 +1158,7 @@ var ChatService = class extends Disposable {
   async sendRequest(sessionResource, request2, options3) {
     this.trace("sendRequest", `sessionResource: ${sessionResource.toString()}, message: ${request2.substring(0, 20)}${request2.length > 20 ? "[...]" : ""}}`);
     const hasExplicitFileOrImageAttachment = [...options3?.attachedContext ?? [], ...options3?.resolvedVariables ?? []].some(isExplicitFileOrImageVariableEntry);
-    if (!request2.trim() && !hasExplicitFileOrImageAttachment && !options3?.slashCommand && !options3?.agentId && !options3?.agentIdSilent && !options3?.openCodeBranchIntent) {
+    if (!request2.trim() && !hasExplicitFileOrImageAttachment && !options3?.slashCommand && !options3?.agentId && !options3?.agentIdSilent && !options3?.allDeBranchIntent) {
       this.trace("sendRequest", "Rejected empty message");
       return { kind: "rejected", reason: "Empty message" };
     }
@@ -1513,7 +1513,7 @@ var ChatService = class extends Disposable {
           const initialAgent = agentPart?.agent ?? defaultAgent;
           const initialCommand = agentSlashCommandPart?.command;
           const initVariableData = { variables: [] };
-          request2 = preservedRequest ?? model.addRequest(parsedRequest, initVariableData, attempt, options3?.modeInfo, initialAgent, initialCommand, options3?.confirmation, options3?.locationData, options3?.attachedContext, void 0, options3?.userSelectedModelId, options3?.userSelectedTools?.get(), requestId, options3?.isSystemInitiated, options3?.systemInitiatedLabel, options3?.terminalExecutionId, isTerminalCommand, void 0, options3?.hideFromTranscript, void 0, options3?.openCodeBranchIntent);
+          request2 = preservedRequest ?? model.addRequest(parsedRequest, initVariableData, attempt, options3?.modeInfo, initialAgent, initialCommand, options3?.confirmation, options3?.locationData, options3?.attachedContext, void 0, options3?.userSelectedModelId, options3?.userSelectedTools?.get(), requestId, options3?.isSystemInitiated, options3?.systemInitiatedLabel, options3?.terminalExecutionId, isTerminalCommand, void 0, options3?.hideFromTranscript, void 0, options3?.allDeBranchIntent);
           if (preservedRequest) {
             preservedRequest.response?.reopen(Boolean(options3?.preserveResponseContent));
             model.notifyRequestReopened?.(preservedRequest);
@@ -1569,7 +1569,7 @@ var ChatService = class extends Disposable {
               isVoiceModeInput: options3?.isVoiceModeInput,
               isSystemInitiated: options3?.isSystemInitiated,
               hideFromTranscript: options3?.hideFromTranscript,
-              openCodeBranchIntent: options3?.openCodeBranchIntent,
+              allDeBranchIntent: options3?.allDeBranchIntent,
               workingDirectory: model.workingDirectory
             };
             let isInitialTools = true;
@@ -1653,7 +1653,7 @@ var ChatService = class extends Disposable {
               progressCallback([autostartResult]);
               await autostartResult.wait();
             }
-            // OpenCode: 发送前门槛——MCP 守护里正在启动的服务器最多再等几秒；没连上也照常发送，并提示哪一个未连接
+            // AllDe: 发送前门槛——MCP 守护里正在启动的服务器最多再等几秒；没连上也照常发送，并提示哪一个未连接
             try {
               const ready = await this.mcpService.ensureReady?.(token);
               if (ready?.enabled && ready.notReady?.length && !token.isCancellationRequested) {
@@ -1748,9 +1748,9 @@ var ChatService = class extends Disposable {
       } finally {
         if (sharedGeneration) {
           try {
-            await this._openCodeSharedChat?.finish(model, sharedGeneration);
+            await this._allDeSharedChat?.finish(model, sharedGeneration);
           } catch (error) {
-            this.logService.warn("[OpenCode shared chat] final save failed", error);
+            this.logService.warn("[AllDe shared chat] final save failed", error);
           }
         }
         store.dispose();
@@ -1932,7 +1932,7 @@ var ChatService = class extends Disposable {
         location: "panel" /* Chat */,
         editedFileEvents: request2.editedFileEvents,
         modeInstructions: request2.modeInfo?.modeInstructions,
-        openCodeBranchIntent: request2.openCodeBranchIntent
+        allDeBranchIntent: request2.allDeBranchIntent
       };
       history.push({ request: historyRequest, response: toChatHistoryContent(request2.response.response.value), result: request2.response.result ?? {} });
     }

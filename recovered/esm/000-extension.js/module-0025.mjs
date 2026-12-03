@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/global-skill-paths.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/global-skill-paths.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_path = __toESM(require("node:path"), 1);
 
@@ -28,7 +28,7 @@ function globalSkillsDirectory() {
 }
 
 function defaultGlobalSkillsDirectory(appRoot, user, platform = process.platform, appImage) {
-  return import_node_path.default.join(require('node:os').homedir(), '.opencode', 'skills');
+  return import_node_path.default.join(require('node:os').homedir(), '.allde', 'skills');
 }
 
 var LINK_MESSAGE = "Skill \u4E0D\u5141\u8BB8\u7B26\u53F7\u94FE\u63A5\u3001\u76EE\u5F55\u8054\u63A5\u6216\u8D8A\u754C\u8DEF\u5F84\u3002";

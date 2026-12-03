@@ -1,6 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts
 import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { IChatService } from "./module-0973.mjs";
 import { ChatViewPaneTarget, IChatWidgetService } from "./module-0982.mjs";
@@ -12,15 +12,15 @@ import { generateUuid } from "./module-0190.mjs";
 import { mainWindow } from "./module-0002.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts
-CommandsRegistry.registerCommand("opencode.chat.openSharedSession", async (accessor, key3) => {
+// src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts
+CommandsRegistry.registerCommand("allde.chat.openSharedSession", async (accessor, key3) => {
   if (typeof key3 !== "string" || !/^[a-f0-9]{64}$/.test(key3)) throw new Error("Invalid shared chat key.");
   const commands = accessor.get(ICommandService);
   const chatService = accessor.get(IChatService);
   const widgetService = accessor.get(IChatWidgetService);
   const host = accessor.get(IHostService);
   const notifications = accessor.get(INotificationService);
-  const reply = await commands.executeCommand("opencode.workspaceHub.prepareContinuation", key3);
+  const reply = await commands.executeCommand("allde.workspaceHub.prepareContinuation", key3);
   if (!reply?.data || !Array.isArray(reply.data.requests)) throw new Error("Shared chat data is unavailable.");
   const resource = URI.parse(reply.sessionResource);
   const existing = chatService.getSession(resource);
@@ -30,7 +30,7 @@ CommandsRegistry.registerCommand("opencode.chat.openSharedSession", async (acces
   } else {
     const data = revive(reply.data);
     const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: void 0, pendingRequests: void 0 } : { ...data, inputState: void 0, pendingRequests: void 0 };
-    const ref = chatService.loadSessionFromData(recovered, "OpenCode#sharedChatContinue");
+    const ref = chatService.loadSessionFromData(recovered, "AllDe#sharedChatContinue");
     try {
       await widgetService.openSession(ref.object.sessionResource, ChatViewPaneTarget);
     } finally {
@@ -41,11 +41,11 @@ CommandsRegistry.registerCommand("opencode.chat.openSharedSession", async (acces
   await host.focus(mainWindow, { mode: 2 /* Force */ });
 });
 
-CommandsRegistry.registerCommand("opencode.chat.focusWindow", async (accessor) => {
+CommandsRegistry.registerCommand("allde.chat.focusWindow", async (accessor) => {
   await accessor.get(IHostService).focus(mainWindow, { mode: 2 /* Force */ });
 });
 
-CommandsRegistry.registerCommand("opencode.chat.ensureSharedSync", (accessor) => {
+CommandsRegistry.registerCommand("allde.chat.ensureSharedSync", (accessor) => {
   accessor.get(IChatService);
   return true;
 });
@@ -140,7 +140,7 @@ function ocWrDescribeConfirmation(entry, sessionResource) {
     customOptions
   };
 }
-CommandsRegistry.registerCommand("opencode.chat.pendingConfirmations", (accessor) => {
+CommandsRegistry.registerCommand("allde.chat.pendingConfirmations", (accessor) => {
   const chatService = accessor.get(IChatService);
   const items = [];
   for (const model of chatService.chatModels?.get?.() ?? []) {
@@ -150,7 +150,7 @@ CommandsRegistry.registerCommand("opencode.chat.pendingConfirmations", (accessor
   }
   return { supported: true, items };
 });
-CommandsRegistry.registerCommand("opencode.chat.resolveConfirmation", async (accessor, args) => {
+CommandsRegistry.registerCommand("allde.chat.resolveConfirmation", async (accessor, args) => {
   if (!args || typeof args.sessionResource !== "string" || typeof args.id !== "string") throw new Error("Invalid confirmation reference.");
   const chatService = accessor.get(IChatService);
   const model = chatService.getSession(URI.parse(args.sessionResource));

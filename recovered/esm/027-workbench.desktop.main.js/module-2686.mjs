@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSelectOptions.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSelectOptions.ts
 
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSelectOptions.ts
-function syncOpenCodeBridgeSelectOptions(select, desiredOptions) {
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSelectOptions.ts
+function syncAllDeBridgeSelectOptions(select, desiredOptions) {
   const unchanged2 = select.options.length === desiredOptions.length && desiredOptions.every((desired, index2) => {
     const current = select.options.item(index2);
     return current?.value === desired.value && current.text === desired.label && current.disabled === Boolean(desired.disabled);
@@ -35,4 +35,4 @@ function syncOpenCodeBridgeSelectOptions(select, desiredOptions) {
     select.selectedIndex = desiredOptions.length ? 0 : -1;
   }
 }
-export { syncOpenCodeBridgeSelectOptions };
+export { syncAllDeBridgeSelectOptions };

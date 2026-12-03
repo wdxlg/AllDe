@@ -1,15 +1,15 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/deepseek-compat.mts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/deepseek-compat.mts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/deepseek-compat.mts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/deepseek-compat.mts
+init_define_ALLDE_BUILD_INFO();
 
 var DEEPSEEK_CONTEXT_WINDOW_TOKENS = 1e6;
 
-// OpenCode context-compaction-dsh: 与 dsh DeepSeek 官方 maxTokens 一致（原 384e3）
+// AllDe context-compaction-dsh: 与 dsh DeepSeek 官方 maxTokens 一致（原 384e3）
 var DEEPSEEK_MAX_OUTPUT_TOKENS = 256e3;
 
 var DEEPSEEK_REASONING_EFFORTS = ["low", "high", "max"];

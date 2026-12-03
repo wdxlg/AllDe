@@ -2,7 +2,7 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
 // Hash of the immediately preceding, checked-in defaults manifest. Any future
 // retirement must explicitly add the prior trusted manifest hash here.
-const TRUSTED_RETIREMENTS = new Set(['3f9d48bca9afc2435be6166095ae148d66c6d8bcec4382297a56919bae3ef208','5294ce600e930a5e7bd9a3404d0c15c961aa80065e87a850b4f131d5118f64cf','959d7e5e80d2c05bb1a1c689dbfb0807c29123273f360fe710f76bcc5c92604d']);
+const TRUSTED_RETIREMENTS = new Set(['9846e40ba483652e80bb42d346abb658a59c29d4dea7c7761e0c20c2dd7259ef','3f9d48bca9afc2435be6166095ae148d66c6d8bcec4382297a56919bae3ef208','5294ce600e930a5e7bd9a3404d0c15c961aa80065e87a850b4f131d5118f64cf','959d7e5e80d2c05bb1a1c689dbfb0807c29123273f360fe710f76bcc5c92604d']);
 function resolveInside(base, rel) {
   if (typeof rel !== 'string' || !rel || rel.includes('\\') || path.isAbsolute(rel) || rel.split('/').some(part => !part || part === '.' || part === '..')) throw Error('Unsafe default manifest path: ' + rel);
   const file = path.resolve(base, ...rel.split('/'));
@@ -26,7 +26,7 @@ function validateEntry(item, seen) {
 function copyDefaults(root, trustedRetirements = TRUSTED_RETIREMENTS) {
   root = path.resolve(root);
   const src = path.join(root, 'defaults');
-  const dest = path.join(root, 'generated', 'source-build', 'resources', 'app', 'extensions', 'opencode', 'defaults');
+  const dest = path.join(root, 'generated', 'source-build', 'resources', 'app', 'extensions', 'allde', 'defaults');
   const sourceManifest = path.join(src, 'manifest.json');
   safeExisting(sourceManifest, src);
   const manifestBytes = fs.readFileSync(sourceManifest);
@@ -94,7 +94,7 @@ function copyDefaults(root, trustedRetirements = TRUSTED_RETIREMENTS) {
   return { skills: manifest.skills.length, files: manifest.files.length, changed, removed: removals.length };
 }
 if (require.main === module) {
-  const root = path.resolve(process.env.OPENCODE_RECOVERY_ROOT || path.resolve(__dirname, '..'));
+  const root = path.resolve(process.env.ALLDE_RECOVERY_ROOT || path.resolve(__dirname, '..'));
   console.log('DEFAULTS ' + JSON.stringify(copyDefaults(root)));
 }
 module.exports = { copyDefaults };

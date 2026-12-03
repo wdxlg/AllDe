@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/zod/v4/core/util.js
-import { __export, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __export, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { globalConfig } from "./module-0039.mjs";
 
 
@@ -74,7 +74,7 @@ __export(util_exports, {
   unwrapMessage: () => unwrapMessage
 });
 
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 function assertEqual(val) {
   return val;

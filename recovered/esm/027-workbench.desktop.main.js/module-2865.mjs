@@ -909,15 +909,15 @@ configurationRegistry13.registerConfiguration({
     "chat.checkpoints.showFileChanges": {
       type: "boolean",
       description: localize(10025, null),
-      // opencode chat-artifacts v2: 原生改动列表保持默认关闭，OpenCode 回复底部改用自己的「N Files Changed」卡片
+      // allde chat-artifacts v2: 原生改动列表保持默认关闭，AllDe 回复底部改用自己的「N Files Changed」卡片
       default: false
     },
-    "opencode.chat.showArtifacts": {
+    "allde.chat.showArtifacts": {
       type: "boolean",
       description: "在回复底部显示本轮改动的文件（N Files Changed）和本轮生成的产物卡片。",
       default: true
     },
-    "opencode.chat.fileChangesExpanded": {
+    "allde.chat.fileChangesExpanded": {
       type: "boolean",
       description: "\u56de\u590d\u5e95\u90e8\u7684\u6539\u52a8\u6587\u4ef6\u5217\u8868\u9ed8\u8ba4\u5c55\u5f00\u3002",
       default: true
@@ -1116,7 +1116,7 @@ configurationRegistry13.registerConfiguration({
       ],
       tags: ["experimental"]
     },
-    // OpenCode: MCP 守护参数
+    // AllDe: MCP 守护参数
     "chat.mcp.autostartWaitSeconds": {
       type: "number",
       description: "自动连接 MCP 开启时，发送消息前最多等待正在启动的 MCP 服务器多少秒；超时后照常发送已连接服务器的工具。",
@@ -1749,7 +1749,7 @@ configurationRegistry13.registerConfiguration({
         localize(12512, null)
       ],
       description: localize(10180, null),
-      // OpenCode chat-send-menu-20261124: Enter while a reply is in progress = Stop and Send
+      // AllDe chat-send-menu-20261124: Enter while a reply is in progress = Stop and Send
       default: "stopAndSend"
     },
     ["chat.math.enabled" /* EnableMath */]: {
@@ -2388,7 +2388,7 @@ function isStringKeyedObject(value2) {
   return !!value2 && typeof value2 === "object" && !Array.isArray(value2);
 }
 
-// OpenCode: 旧审批体系（approvals：manual / assisted / allowAll，以及 Autopilot 模式）已删除，迁移时去掉这些值
+// AllDe: 旧审批体系（approvals：manual / assisted / allowAll，以及 Autopilot 模式）已删除，迁移时去掉这些值
 function migrateChatDefaultConfiguration(value2) {
   if (!isStringKeyedObject(value2)) {
     return void 0;
@@ -3045,7 +3045,7 @@ registerWorkbenchContribution2(HasByokModelsContribution.ID, HasByokModelsContri
 
 registerWorkbenchContribution2(ChatTeardownContribution.ID, ChatTeardownContribution, WorkbenchPhase.AfterRestored);
 
-// OpenCode deliberately omits the bundled Copilot status-bar icon and dashboard.
+// AllDe deliberately omits the bundled Copilot status-bar icon and dashboard.
 
 registerWorkbenchContribution2(BuiltinToolsContribution.ID, BuiltinToolsContribution, WorkbenchPhase.Eventually);
 

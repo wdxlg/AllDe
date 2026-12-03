@@ -51,7 +51,7 @@ Full tables, the context-overhead runs and caveats: [bench/BENCHMARK.md](bench/B
 npx skills add aicodeking/leanrea
 ```
 
-This uses the [skills CLI](https://skills.sh). It finds the `leanrea` skill and asks which agents to install it for: Claude Code, Codex, Cursor, Gemini CLI, OpenCode and the others it supports.
+This uses the [skills CLI](https://skills.sh). It finds the `leanrea` skill and asks which agents to install it for: Claude Code, Codex, Cursor, Gemini CLI, AllDe and the others it supports.
 
 Common variants:
 ```sh

@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: src/find-files.ts
 import { __toESM } from "./module-0000.mjs";
 import { canonicalizeWorkspaceRoots, literalFirstPathSpellings } from "./module-0092.mjs";
@@ -14,7 +14,7 @@ var import_promises4 = require("node:fs/promises");
 var import_node_path3 = __toESM(require("node:path"), 1);
 
 
-// opencode-packaged-ripgrep-bin:opencode-packaged-ripgrep-bin
+// allde-packaged-ripgrep-bin:allde-packaged-ripgrep-bin
 var rgPath = require("node:path").join(__dirname, "bin", "rg.exe");
 
 

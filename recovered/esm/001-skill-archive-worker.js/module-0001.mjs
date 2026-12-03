@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/skill-archive-worker.js
+// Artifact: resources/app/extensions/allde/dist/skill-archive-worker.js
 // Original module marker: src/skill-archive-worker.ts
 import { __export, __toCommonJS } from "./module-0000.mjs";
 import { SKILL_ARCHIVE_MAX_BYTES, SkillArchiveError } from "./module-0003.mjs";

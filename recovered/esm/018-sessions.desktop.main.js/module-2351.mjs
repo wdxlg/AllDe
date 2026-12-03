@@ -572,11 +572,11 @@ var ChatListWidget = class extends Disposable {
     this._renderer.updateViewModel(viewModel);
   }
   /**
-   * OpenCode multi-model: mirror the extension's branch group metadata into
+   * AllDe multi-model: mirror the extension's branch group metadata into
    * the branch service so variant switching works even for rows the container
    * filter hides (registration no longer depends on row rendering).
    */
-  _syncOpenCodeBranchVariants() {
+  _syncAllDeBranchVariants() {
     const viewModel = this._viewModel;
     if (!viewModel) {
       return;
@@ -585,11 +585,11 @@ var ChatListWidget = class extends Disposable {
     for (const request2 of viewModel.model.getRequests()) {
       const response = request2.response;
       const metadata = response?.result?.metadata;
-      const group2 = metadata?.["opencodeBranchGroup"];
+      const group2 = metadata?.["alldeBranchGroup"];
       if (!group2 || typeof group2.groupId !== "string" || !group2.groupId || !response) {
         continue;
       }
-      const branchModel = metadata?.["opencodeBranchModel"];
+      const branchModel = metadata?.["alldeBranchModel"];
       variants.push({
         groupId: group2.groupId,
         requestId: request2.id,
@@ -597,18 +597,18 @@ var ChatListWidget = class extends Disposable {
         kind: group2.kind === "merge" ? "merge" : "branch",
         modelId: typeof branchModel?.modelId === "string" ? branchModel.modelId : void 0,
         modelIdentifier: typeof branchModel?.vendor === "string" && typeof branchModel?.catalogModelId === "string" && branchModel.catalogModelId ? `${branchModel.vendor}/${branchModel.catalogModelId}` : void 0,
-        role: typeof metadata?.["opencodeBranchRole"] === "string" ? metadata["opencodeBranchRole"] : void 0,
+        role: typeof metadata?.["alldeBranchRole"] === "string" ? metadata["alldeBranchRole"] : void 0,
         canceled: metadata?.["canceled"] === true
       });
     }
     this.chatBranchService.synchronize(viewModel.sessionResource, variants);
   }
   /**
-   * OpenCode multi-model: each branch group renders as a single question row
+   * AllDe multi-model: each branch group renders as a single question row
    * plus a variant container that shows exactly one answer at a time. Variant
    * re-ask request rows and non-active responses are hidden here.
    */
-  _applyOpenCodeBranchFilter(items) {
+  _applyAllDeBranchFilter(items) {
     const viewModel = this._viewModel;
     if (!viewModel) {
       return items;
@@ -622,9 +622,9 @@ var ChatListWidget = class extends Disposable {
     let inFlightRequestId;
     let inFlightGroupId;
     for (const request2 of requests) {
-      if (request2.openCodeBranchIntent && request2.response?.isComplete !== true) {
+      if (request2.allDeBranchIntent && request2.response?.isComplete !== true) {
         inFlightRequestId = request2.id;
-        inFlightGroupId = request2.openCodeBranchIntent.groupId;
+        inFlightGroupId = request2.allDeBranchIntent.groupId;
       }
     }
     const hiddenRequestIds = /* @__PURE__ */ new Set();
@@ -650,7 +650,7 @@ var ChatListWidget = class extends Disposable {
     }
     const groupBaseIds = new Set(groups.map((g) => g.baseRequestId));
     for (const request2 of requests) {
-      if (request2.openCodeBranchIntent && !groupBaseIds.has(request2.id)) {
+      if (request2.allDeBranchIntent && !groupBaseIds.has(request2.id)) {
         hiddenRequestIds.add(request2.id);
       }
     }
@@ -675,8 +675,8 @@ var ChatListWidget = class extends Disposable {
       this._lastItemIdContextKey.set([]);
       return;
     }
-    this._syncOpenCodeBranchVariants();
-    const items = this._applyOpenCodeBranchFilter(this._viewModel.getItems());
+    this._syncAllDeBranchVariants();
+    const items = this._applyAllDeBranchFilter(this._viewModel.getItems());
     this._lastItem = items.at(-1);
     this._lastItemIdContextKey.set(this._lastItem ? [this._lastItem.id] : []);
     const treeItems = this._useTreeHierarchy ? this.createRequestTreeItems(items) : items.map((item) => ({ element: item, collapsed: false, collapsible: false }));

@@ -5,7 +5,7 @@ import { buildCommandDisplayText, extractCdPrefix, isFish, isPowerShell, isWindo
 import { IInstantiationService } from "./module-0077.mjs";
 import { ITerminalSandboxService } from "./module-3336.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
-import { isOpenCodeAutoApproveMode } from "./module-0964.mjs";
+import { isAllDeAutoApproveMode } from "./module-0964.mjs";
 import { localize } from "./module-0001.mjs";
 import { ILanguageModelToolsService, ToolDataSource } from "./module-0990.mjs";
 import { Codicon } from "./module-0085.mjs";
@@ -329,7 +329,7 @@ async function createRunInTerminalToolData(accessor) {
   const configurationService = accessor.get(IConfigurationService);
   const allowToRunUnsandboxedCommands = configurationService.getValue("chat.agent.sandbox.allowUnsandboxedCommands" /* AgentSandboxAllowUnsandboxedCommands */) === true;
   const retryWithAllowNetworkRequestsSetting = configurationService.getValue("chat.agent.sandbox.retryWithAllowNetworkRequests" /* AgentSandboxRetryWithAllowNetworkRequests */) === true;
-  const includeElevationGuidance = configurationService.getValue("chat.tools.terminal.enableAutoApprove" /* EnableAutoApprove */) === true || isOpenCodeAutoApproveMode(configurationService);
+  const includeElevationGuidance = configurationService.getValue("chat.tools.terminal.enableAutoApprove" /* EnableAutoApprove */) === true || isAllDeAutoApproveMode(configurationService);
   const profileFetcher = instantiationService.createInstance(TerminalProfileFetcher);
   const [shell, os, isSandboxEnabled, isSandboxAllowNetworkEnabled] = await Promise.all([
     profileFetcher.getCopilotShell(),
@@ -1351,7 +1351,7 @@ var RunInTerminalTool = class extends Disposable {
     }
     const args2 = invocation.parameters;
     const allowUnsandboxedCommands = this._getAllowToRunUnsandboxedCommands(args2);
-    // OpenCode: 沙盒是否生效只看「隔离沙箱」开关，不再因自动允许 / 全自动而关闭
+    // AllDe: 沙盒是否生效只看「隔离沙箱」开关，不再因自动允许 / 全自动而关闭
     const isSandboxEnabled = await this._terminalSandboxService.isEnabled();
     if (this._shouldRejectUnsandboxedExecutionRequest(isSandboxEnabled, allowUnsandboxedCommands, args2)) {
       const message = this._getUnsandboxedExecutionDisabledMessage();

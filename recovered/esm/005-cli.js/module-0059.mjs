@@ -1,10 +1,10 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/cli.js
-// Original module marker: src/vs/base/node/openCodeLanguagePackBootstrap.ts
+// Original module marker: src/vs/base/node/allDeLanguagePackBootstrap.ts
 
 
 
-// src/vs/base/node/openCodeLanguagePackBootstrap.ts
+// src/vs/base/node/allDeLanguagePackBootstrap.ts
 import { createHash } from "node:crypto";
 
 import { promises as fs4 } from "node:fs";

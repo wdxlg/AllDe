@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/zod/v4/classic/iso.js
-import { __export, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __export, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { $constructor } from "./module-0078.mjs";
 import { $ZodISODate, $ZodISODateTime, $ZodISODuration, $ZodISOTime } from "./module-0082.mjs";
 import { ZodStringFormat } from "./module-0092.mjs";
@@ -22,7 +22,7 @@ __export(iso_exports, {
   time: () => time2
 });
 
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
   $ZodISODateTime.init(inst, def);

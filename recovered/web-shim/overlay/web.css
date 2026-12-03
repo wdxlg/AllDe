@@ -1,4 +1,4 @@
-/* OpenCode web-shim overlay: web-only customisation layer.
+/* AllDe web-shim overlay: web-only customisation layer.
  * Everything here is scoped under .oc-web (set on <html> and <body> by the shim), so the desktop
  * app never sees it. Keep rules small and selector-based; the bundle itself stays untouched. */
 

@@ -1,22 +1,22 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-network.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-network.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { resolveExtensionHostProxy } from "./module-0106.mjs";
 import { stdioProxyEnvironment } from "./module-0110.mjs";
 import { diagnosisRoute } from "./module-0108.mjs";
 
 
-// extensions/opencode/src/external-mcp-network.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-network.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode4 = __toESM(require("vscode"));
 
 var import_node_crypto12 = require("node:crypto");
 
 
-// extensions/opencode/src/external-mcp-network.ts
-var WATCHED = ["http.proxy", "http.noProxy", "http.proxySupport", "http.proxyStrictSSL", "opencode.mcp.extraCaCertificates"];
+// extensions/allde/src/external-mcp-network.ts
+var WATCHED = ["http.proxy", "http.noProxy", "http.proxySupport", "http.proxyStrictSSL", "allde.mcp.extraCaCertificates"];
 
 var RELOAD = ["http.systemCertificates"];
 
@@ -57,7 +57,7 @@ var ExternalMcpNetwork = class {
     const configured = http3.get("proxy") || void 0;
     const proxy = proxySupport === "off" ? void 0 : resolveExtensionHostProxy(PROBE, configured)?.replace(/\/$/, "");
     const noProxy = (http3.get("noProxy") ?? []).filter((entry) => typeof entry === "string");
-    const extra = vscode4.workspace.getConfiguration("opencode").get("mcp.extraCaCertificates")?.trim() || void 0;
+    const extra = vscode4.workspace.getConfiguration("allde").get("mcp.extraCaCertificates")?.trim() || void 0;
     return { proxySupport, proxy, noProxy, strictSsl: http3.get("proxyStrictSSL") !== false, extraCaCertificates: extra };
   }
   /** Stable across windows; carries no credential (only whether the proxy has one). */

@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/cross-spawn/lib/parse.js
-import { __commonJS, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __commonJS, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { require_resolveCommand } from "./module-0006.mjs";
 import { require_escape } from "./module-0007.mjs";
 import { require_readShebang } from "./module-0010.mjs";
@@ -11,7 +11,7 @@ import { require_readShebang } from "./module-0010.mjs";
 var require_parse = __commonJS({
   "node_modules/cross-spawn/lib/parse.js"(exports2, module2) {
     "use strict";
-    init_define_OPENCODE_BUILD_INFO();
+    init_define_ALLDE_BUILD_INFO();
     var path2 = require("path");
     var resolveCommand = require_resolveCommand();
     var escape2 = require_escape();

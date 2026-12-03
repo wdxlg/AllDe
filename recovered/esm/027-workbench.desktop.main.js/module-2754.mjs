@@ -323,7 +323,7 @@ var AgentSessionsFilter = class extends Disposable {
     if (this.excludes.states.includes(session.status)) {
       return true;
     }
-    // OpenCode: 归档对话不隐藏，放进可展开的「已归档」分组，右键可取消归档
+    // AllDe: 归档对话不隐藏，放进可展开的「已归档」分组，右键可取消归档
     return false;
   }
   notifyResults(count2) {

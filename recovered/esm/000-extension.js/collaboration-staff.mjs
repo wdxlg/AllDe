@@ -130,7 +130,7 @@ export class StaffService {
   activationFingerprint(run,data) { const rules=this.parent.read(); return digest({ run:this.publicRun(run,data), employees:[run.managerId,...run.memberIds].map(id=>publicEmployee(this.employee(data,id))), roles:rules.roles.filter(role=>[run.managerId,...run.memberIds].some(id=>this.employee(data,id).roleId===role.id)), rules:this.parent.effective(run.workspaceId).rules_hash, globalRules:this.parent.effective('global').rules_hash, collaborationVersion:rules.collaborationVersion }); }
   async activate(id, version, fingerprint) {
     const preview = this.previewActivation(id); if (preview.version !== version || preview.fingerprint !== fingerprint) fail('STAFF_VERSION_CONFLICT', '团队已变化，请重新确认。');
-    const release = await acquireResources(['opencode-staff-run:' + id], { timeoutMs: 1000 });
+    const release = await acquireResources(['allde-staff-run:' + id], { timeoutMs: 1000 });
     try {
       await this.store.mutate('staff-authorization', data => {
         const run = this.run(data, id); if (run.version !== version || this.activationFingerprint(run,data)!==fingerprint) fail('STAFF_VERSION_CONFLICT', '授权期间团队、规则、职位或员工配置已变化。');

@@ -27,7 +27,7 @@ function envInt(name, env) {
 
 /**
  * Deadline in ms for one tool call; 0 means no guard.
- * Overrides: OPENCODE_TOOL_TIMEOUT_MS_<TOOL_NAME_UPPER> > OPENCODE_TOOL_TIMEOUT_MS_<CATEGORY> > OPENCODE_TOOL_TIMEOUT_MS > defaults.
+ * Overrides: ALLDE_TOOL_TIMEOUT_MS_<TOOL_NAME_UPPER> > ALLDE_TOOL_TIMEOUT_MS_<CATEGORY> > ALLDE_TOOL_TIMEOUT_MS > defaults.
  * External MCP tools default to 0 because the MCP fallback layer already applies its own 120 s limit.
  */
 export function toolTimeoutMs(toolName, category, env = process.env) {
@@ -35,12 +35,12 @@ export function toolTimeoutMs(toolName, category, env = process.env) {
   if (TIMEOUT_EXEMPT.has(name)) return 0;
   const key = name.replace(/[^A-Za-z0-9]/g, '_').toUpperCase();
   const cat = String(category || 'other');
-  const specific = envInt('OPENCODE_TOOL_TIMEOUT_MS_' + key, env);
+  const specific = envInt('ALLDE_TOOL_TIMEOUT_MS_' + key, env);
   if (specific !== undefined) return specific;
-  const byCategory = envInt('OPENCODE_TOOL_TIMEOUT_MS_' + cat.toUpperCase(), env);
+  const byCategory = envInt('ALLDE_TOOL_TIMEOUT_MS_' + cat.toUpperCase(), env);
   if (byCategory !== undefined) return byCategory;
   if (cat === 'external') return TIMEOUT_DEFAULTS.external;
-  const global = envInt('OPENCODE_TOOL_TIMEOUT_MS', env);
+  const global = envInt('ALLDE_TOOL_TIMEOUT_MS', env);
   if (global !== undefined) return global;
   return TIMEOUT_DEFAULTS[cat] ?? TIMEOUT_DEFAULTS.other;
 }
@@ -48,7 +48,7 @@ export function toolTimeoutMs(toolName, category, env = process.env) {
 export function toolTimeoutResult(toolName, ms) {
   const message = `TOOL_TIMEOUT: ${toolName} 在 ${Math.round(ms / 1000)} 秒内没有返回，已停止等待并发出取消信号。` +
     `只读工具可缩小范围（更少文件、更具体的路径或模式）后重试；写入类工具请先用 read_files 核对目标文件是否已被改动，再决定是否重试，不要盲目重复。` +
-    `可用环境变量 OPENCODE_TOOL_TIMEOUT_MS_${String(toolName).replace(/[^A-Za-z0-9]/g, '_').toUpperCase()} 调整（0 表示不限）。`;
+    `可用环境变量 ALLDE_TOOL_TIMEOUT_MS_${String(toolName).replace(/[^A-Za-z0-9]/g, '_').toUpperCase()} 调整（0 表示不限）。`;
   return { isError: true, content: [{ type: 'text', text: message }], structuredContent: { error: { code: 'TOOL_TIMEOUT', message, tool: toolName, timeout_ms: ms } } };
 }
 
@@ -84,18 +84,18 @@ const SPILL_RETENTION_MS = 3 * 24 * 3600 * 1000;
 let lastSpillSweep = 0;
 
 export function spillSettings(env = process.env) {
-  const threshold = envInt('OPENCODE_SPILL_THRESHOLD_CHARS', env) ?? 30000;
-  const head = Math.max(500, Math.min(envInt('OPENCODE_SPILL_HEAD_CHARS', env) ?? 6000, Math.floor(threshold / 2)));
-  const tail = Math.max(500, Math.min(envInt('OPENCODE_SPILL_TAIL_CHARS', env) ?? 6000, Math.floor(threshold / 2)));
+  const threshold = envInt('ALLDE_SPILL_THRESHOLD_CHARS', env) ?? 30000;
+  const head = Math.max(500, Math.min(envInt('ALLDE_SPILL_HEAD_CHARS', env) ?? 6000, Math.floor(threshold / 2)));
+  const tail = Math.max(500, Math.min(envInt('ALLDE_SPILL_TAIL_CHARS', env) ?? 6000, Math.floor(threshold / 2)));
   return { threshold, head, tail };
 }
 
 export function spillRoot(env = process.env) {
-  if (env.OPENCODE_SPILL_DIR) return env.OPENCODE_SPILL_DIR;
-  if (env.OPENCODE_AUTOMATION_HOME?.trim()) return path.join(path.resolve(env.OPENCODE_AUTOMATION_HOME.trim()), 'spill');
-  if (env.OPENCODE_DATA_ROOT?.trim()) return path.join(path.resolve(env.OPENCODE_DATA_ROOT.trim()), 'shared-automation', 'spill');
+  if (env.ALLDE_SPILL_DIR) return env.ALLDE_SPILL_DIR;
+  if (env.ALLDE_AUTOMATION_HOME?.trim()) return path.join(path.resolve(env.ALLDE_AUTOMATION_HOME.trim()), 'spill');
+  if (env.ALLDE_DATA_ROOT?.trim()) return path.join(path.resolve(env.ALLDE_DATA_ROOT.trim()), 'shared-automation', 'spill');
   const base = process.platform === 'win32' ? (env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : path.join(os.homedir(), '.local', 'share');
-  return path.join(base, 'OpenCode', 'Data', 'shared-automation', 'spill');
+  return path.join(base, 'AllDe', 'Data', 'shared-automation', 'spill');
 }
 
 let spillSweepInFlight = false;
@@ -203,10 +203,10 @@ export function spillLargeResult(toolName, result, owner, { env = process.env, n
 // ---------------------------------------------------------------------------
 // Layout (built in module-0171 ocDutyPrompt / ocDutyText and canvas-console handleDutyTool):
 //   新任务（task_id=…）：<header>  [系统]…  [用户]/[你（助手）]/[工具结果] turns…
-//   [OpenCode 可用工具…]  "- name：desc" / "  参数：{json}" lines   <closing hints>
+//   [AllDe 可用工具…]  "- name：desc" / "  参数：{json}" lines   <closing hints>
 const DUTY_TRIM_TOOLS = new Set(['duty', 'duty_wait', 'duty_takeover']);
 const DUTY_TURN_RE = /(?:^|\n)\[(?:系统[^\]\n]*|用户|你（助手）|助手|工具结果)\](?=\n|（|$)/g;
-const DUTY_TOOLS_RE = /\n\n\[(?:OpenCode 可用工具[^\]\n]*|工具有新增或变化)\][^\n]*\n/g;
+const DUTY_TOOLS_RE = /\n\n\[(?:AllDe 可用工具[^\]\n]*|工具有新增或变化)\][^\n]*\n/g;
 
 function dutyFirstSentence(desc, max = 120) {
   const s = String(desc || '').replace(/\s+/g, ' ').trim();
@@ -395,7 +395,7 @@ function stable(value) {
 
 export class RepeatCallGuard {
   constructor({ threshold = 3, maxOwners = 500, env = process.env } = {}) {
-    this.threshold = envInt('OPENCODE_REPEAT_TOOL_THRESHOLD', env) ?? threshold;
+    this.threshold = envInt('ALLDE_REPEAT_TOOL_THRESHOLD', env) ?? threshold;
     this.maxOwners = maxOwners;
     this.byOwner = new Map();
   }

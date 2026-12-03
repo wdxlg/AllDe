@@ -261,7 +261,7 @@ var McpServerRequestHandler = class _McpServerRequestHandler extends Disposable 
           result = this._createMessageRequestHandler(request2.params, token);
         }
       } else if (request2.method === "elicitation/create" && this._elicitationRequestHandler) {
-        // OpenCode (port of VS Code 1.145.3): reject non-string elicitation messages up front.
+        // AllDe (port of VS Code 1.145.3): reject non-string elicitation messages up front.
         if (typeof request2.params?.message !== "string") {
           throw new McpError(MCP.INVALID_PARAMS, "Elicitation message must be a string");
         }

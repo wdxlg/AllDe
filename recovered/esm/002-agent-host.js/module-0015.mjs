@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: src/file-tool-registry.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/file-tool-registry.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // src/file-tool-registry.ts
@@ -91,7 +91,7 @@ var READ_FILES_TOOL = {
   name: "read_files",
   title: "Read Files",
   description: [
-    "Read one or more UTF-8 text files from the allowed roots on this OpenCode host.",
+    "Read one or more UTF-8 text files from the allowed roots on this AllDe host.",
     FILE_TOOL_SCOPE_DESCRIPTION,
     "Batch independent files together in one call.",
     "For small files, omit start_line/end_line to read the complete file.",
@@ -115,7 +115,7 @@ var READ_FILES_TOOL = {
           properties: {
             path: {
               type: "string",
-              description: "File path inside allowed roots on this OpenCode host. Workspace-relative is preferred for opened projects; use an absolute path for an allowed external target."
+              description: "File path inside allowed roots on this AllDe host. Workspace-relative is preferred for opened projects; use an absolute path for an allowed external target."
             },
             start_line: {
               type: "integer",
@@ -197,7 +197,7 @@ var READ_IMAGE_TOOL = {
   name: "read_image",
   title: "Read Image",
   description: [
-    "Read an image file from the allowed roots on this OpenCode host and inspect its visual metadata and content.",
+    "Read an image file from the allowed roots on this AllDe host and inspect its visual metadata and content.",
     FILE_TOOL_SCOPE_DESCRIPTION,
     "Supported image formats include PNG, JPEG, GIF, WebP, BMP, SVG, and ICO.",
     "Returns image dimensions (width, height), aspect ratio, format, MIME type, file size, and base64 data URI.",
@@ -209,7 +209,7 @@ var READ_IMAGE_TOOL = {
       path: {
         type: "string",
         minLength: 1,
-        description: "Image path inside allowed roots on this OpenCode host. Workspace-relative is preferred for opened projects; use an absolute path for an allowed external target."
+        description: "Image path inside allowed roots on this AllDe host. Workspace-relative is preferred for opened projects; use an absolute path for an allowed external target."
       },
       include_data_uri: {
         type: "boolean",
@@ -262,7 +262,7 @@ var FIND_FILES_TOOL = {
     "Find files by path/name glob patterns inside the current workspace; this does not search file contents.",
     "Use find_files for glob-based filename and path discovery inside the workspace. It does not perform typo-tolerant fuzzy matching. If no files match, try broader glob patterns. Use search_files to search file contents.",
     "Batch independent file patterns together in the patterns array instead of making separate calls.",
-    "Patterns are evaluated relative to path, which defaults to the current local workspace root opened in OpenCode. Basename-only patterns such as '*.ts' match recursively within that scope. Results are files only, never directories.",
+    "Patterns are evaluated relative to path, which defaults to the current local workspace root opened in AllDe. Basename-only patterns such as '*.ts' match recursively within that scope. Results are files only, never directories.",
     "Returned file paths and the reported scope are normalized to workspace-relative paths even when path was supplied as an absolute in-workspace directory.",
     "By default matching is case-insensitive, ignored/common generated directories and hidden paths are skipped, and results are sorted by modification time newest first.",
     "Use exclude for additional path globs, include_hidden/no_ignore only when those files are intentionally needed, and sort='path_asc' when deterministic path order matters.",
@@ -281,7 +281,7 @@ var FIND_FILES_TOOL = {
       },
       path: {
         type: "string",
-        description: "Optional directory scope inside allowed roots on this OpenCode host. Use an absolute path for an allowed external target. Defaults to '.' in the open workspace."
+        description: "Optional directory scope inside allowed roots on this AllDe host. Use an absolute path for an allowed external target. Defaults to '.' in the open workspace."
       },
       exclude: {
         type: "array",
@@ -385,7 +385,7 @@ var SEARCH_FILES_TOOL = {
       },
       path: {
         type: "string",
-        description: "Optional file or directory scope inside allowed roots on this OpenCode host. Use an absolute path for an allowed external target. Defaults to '.' in the open workspace."
+        description: "Optional file or directory scope inside allowed roots on this AllDe host. Use an absolute path for an allowed external target. Defaults to '.' in the open workspace."
       },
       is_regex: {
         type: "boolean",

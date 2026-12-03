@@ -9,8 +9,8 @@ const OFFICIAL_SERVER_COMMIT = 'a44adf7f53e00964ab890f9f8758a334f1fc15bc'; // VS
 const DEFAULT_IGNORE_DIRS = [
 	'.git',
 	'node_modules',
-	'.opencode-cloud-sync',
-	'.opencode-packages',
+	'.allde-cloud-sync',
+	'.allde-packages',
 	'.update-stage',
 	'.update-backup',
 	'dist',
@@ -87,9 +87,9 @@ function safeEqual(a, b) {
 function loadConfig(argv = process.argv.slice(2), env = process.env) {
 	const { flags, opts } = parseArgs(argv);
 	const baseDir = path.resolve(__dirname, '..');
-	const defaultHome = env.OPENCODE_CLOUD_HOME
-		? path.resolve(env.OPENCODE_CLOUD_HOME)
-		: path.join(os.homedir(), '.opencode-cloud-server');
+	const defaultHome = env.ALLDE_CLOUD_HOME
+		? path.resolve(env.ALLDE_CLOUD_HOME)
+		: path.join(os.homedir(), '.allde-cloud-server');
 	const home = path.resolve(opts.home || defaultHome);
 	fs.mkdirSync(home, { recursive: true });
 
@@ -117,20 +117,20 @@ function loadConfig(argv = process.argv.slice(2), env = process.env) {
 
 	let dirty = !fs.existsSync(cfgFile);
 	if (!cfg.token || flags.has('rotate-token')) {
-		cfg.token = env.OPENCODE_CLOUD_TOKEN || generateToken();
+		cfg.token = env.ALLDE_CLOUD_TOKEN || generateToken();
 		dirty = true;
 	}
-	if (env.OPENCODE_CLOUD_HOST) cfg.host = env.OPENCODE_CLOUD_HOST;
-	if (env.OPENCODE_CLOUD_PORT !== undefined && env.OPENCODE_CLOUD_PORT !== '') {
-		const ep = Number(env.OPENCODE_CLOUD_PORT);
+	if (env.ALLDE_CLOUD_HOST) cfg.host = env.ALLDE_CLOUD_HOST;
+	if (env.ALLDE_CLOUD_PORT !== undefined && env.ALLDE_CLOUD_PORT !== '') {
+		const ep = Number(env.ALLDE_CLOUD_PORT);
 		if (Number.isFinite(ep)) cfg.port = ep;
 	}
-	if (env.OPENCODE_CLOUD_PROJECTS) cfg.projectsRoot = path.resolve(env.OPENCODE_CLOUD_PROJECTS);
-	if (env.OPENCODE_CLOUD_TOKEN && !existing.token) cfg.token = env.OPENCODE_CLOUD_TOKEN;
-	if (env.OPENCODE_CLOUD_HTTPS_CERT) cfg.https.cert = env.OPENCODE_CLOUD_HTTPS_CERT;
-	if (env.OPENCODE_CLOUD_HTTPS_KEY) cfg.https.key = env.OPENCODE_CLOUD_HTTPS_KEY;
-	if (env.OPENCODE_CLOUD_VSCODE_SERVER) cfg.vscodeServerDir = env.OPENCODE_CLOUD_VSCODE_SERVER;
-	if (env.OPENCODE_CLOUD_DISABLE_VSCODE === '1') cfg.disableVscodeServer = true;
+	if (env.ALLDE_CLOUD_PROJECTS) cfg.projectsRoot = path.resolve(env.ALLDE_CLOUD_PROJECTS);
+	if (env.ALLDE_CLOUD_TOKEN && !existing.token) cfg.token = env.ALLDE_CLOUD_TOKEN;
+	if (env.ALLDE_CLOUD_HTTPS_CERT) cfg.https.cert = env.ALLDE_CLOUD_HTTPS_CERT;
+	if (env.ALLDE_CLOUD_HTTPS_KEY) cfg.https.key = env.ALLDE_CLOUD_HTTPS_KEY;
+	if (env.ALLDE_CLOUD_VSCODE_SERVER) cfg.vscodeServerDir = env.ALLDE_CLOUD_VSCODE_SERVER;
+	if (env.ALLDE_CLOUD_DISABLE_VSCODE === '1') cfg.disableVscodeServer = true;
 
 	if (opts.host) cfg.host = opts.host;
 	if (opts.port !== undefined) {

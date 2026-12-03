@@ -25,7 +25,7 @@ function toStandardChromiumUserAgent(userAgent2) {
   if (!/\bChrome\/[^\s]+/i.test(userAgent2)) {
     return userAgent2;
   }
-  return userAgent2.replace(/\s+(?:Electron|OpenCode|Code(?:-OSS)?|VSCode|VSCodium)\/[^\s]+/gi, "").replace(/\s{2,}/g, " ").trim();
+  return userAgent2.replace(/\s+(?:Electron|AllDe|Code(?:-OSS)?|VSCode|VSCodium)\/[^\s]+/gi, "").replace(/\s{2,}/g, " ").trim();
 }
 
 var BrowserSession;

@@ -2,7 +2,7 @@
 import { cleanText, requiredText, modelReference, fail } from './collaboration-contracts.mjs';
 import { memberCustomInput, publicMemberCustom } from './member-custom.mjs';
 
-export const STAFF_FORMAT = 'opencode.employees-and-teams';
+export const STAFF_FORMAT = 'allde.employees-and-teams';
 export const STAFF_SCHEMA = 1;
 export const STAFF_TASK_PREFIX = 'staffjob_';
 export const STAFF_READ_TOOLS = new Set(['bridge_list_employees', 'bridge_get_team', 'bridge_read_task_result', 'bridge_read_artifact', 'bridge_wait_team']);

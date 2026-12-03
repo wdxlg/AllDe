@@ -28,7 +28,7 @@ import { StopWatch } from "./module-0016.mjs";
 import { MarkdownString, createMarkdownCommandLink } from "./module-0462.mjs";
 import { renderAsPlaintext } from "./module-0468.mjs";
 import { chatSessionResourceToId } from "./module-0962.mjs";
-import { normalizeOpenCodePermissionMode } from "./module-0965.mjs";
+import { normalizeAllDePermissionMode } from "./module-0965.mjs";
 import { AccessibilitySignal, IAccessibilitySignalService } from "./module-0445.mjs";
 import { getToolConfirmationAlert } from "./module-2184.mjs";
 import { URI } from "./module-0032.mjs";
@@ -60,17 +60,17 @@ var toolIdsThatCannotBeAutoApproved = /* @__PURE__ */ new Set([
   "vscode_get_modified_files_confirmation"
 ]);
 
-var OPENCODE_TERMINAL_TOOL_IDS = /* @__PURE__ */ new Set([
-  "opencode_run_command",
-  "opencode_get_command_output",
-  "opencode_send_command_input"
+var ALLDE_TERMINAL_TOOL_IDS = /* @__PURE__ */ new Set([
+  "allde_run_command",
+  "allde_get_command_output",
+  "allde_send_command_input"
 ]);
 
-function isOpenCodeTerminalTool(toolId) {
-  return OPENCODE_TERMINAL_TOOL_IDS.has(toolId);
+function isAllDeTerminalTool(toolId) {
+  return ALLDE_TERMINAL_TOOL_IDS.has(toolId);
 }
 
-// OpenCode: 对话面板「权限」按钮（opencode.chat.permissionMode / categoryPermissions / toolPermissions / mcpPermissions）。
+// AllDe: 对话面板「权限」按钮（allde.chat.permissionMode / categoryPermissions / toolPermissions / mcpPermissions）。
 // 只作用于 Chat 会话中的工具调用（dto.context.sessionResource）；Bridge 远程调用走扩展的 invokeDirect，不经过这里。
 // 决策以 preToolUse 结果并入现有审批流程：deny → 拒绝并告知模型；ask → 强制确认；allow → 免确认。与真实 hook 结果取更严格者。
 // 优先级：单个工具 > MCP 服务器 > 类别（「权限」›「更多」）> 模式。类别表与扩展 module-0140 保持一致。
@@ -101,7 +101,7 @@ function ocPermissionMap(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : {};
 }
 function ocChatPermissionMode(configurationService) {
-  return normalizeOpenCodePermissionMode(configurationService.getValue("opencode.chat.permissionMode"));
+  return normalizeAllDePermissionMode(configurationService.getValue("allde.chat.permissionMode"));
 }
 
 // auto-review-step01: 「每次询问」模式下，只读命令和用户白名单里的命令自动放行，其余照常确认。
@@ -138,11 +138,11 @@ function ocSegmentReadOnly(words) {
 function ocCommandAutoApproval(configurationService, parameters) {
   const command = typeof parameters?.command === "string" ? parameters.command.trim() : "";
   if (!command || command.length > 2000 || /[\r\n]/.test(command)) return void 0;
-  const allowlist = configurationService.getValue("opencode.chat.commandAllowlist");
+  const allowlist = configurationService.getValue("allde.chat.commandAllowlist");
   const allowed = Array.isArray(allowlist) ? allowlist.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim().toLowerCase()) : [];
-  const readOnly = configurationService.getValue("opencode.chat.autoApproveReadOnlyCommands") !== false;
+  const readOnly = configurationService.getValue("allde.chat.autoApproveReadOnlyCommands") !== false;
   if (!allowed.length && !readOnly) return void 0;
-  if (allowed.some((item) => item === command.toLowerCase())) return "OpenCode \u547d\u4ee4\u767d\u540d\u5355\uff1a\u81ea\u52a8\u5141\u8bb8";
+  if (allowed.some((item) => item === command.toLowerCase())) return "AllDe \u547d\u4ee4\u767d\u540d\u5355\uff1a\u81ea\u52a8\u5141\u8bb8";
   const segments = ocSplitCommand(command);
   if (!segments) return void 0;
   let viaAllowlist = false;
@@ -152,38 +152,38 @@ function ocCommandAutoApproval(configurationService, parameters) {
     if (readOnly && ocSegmentReadOnly(words)) continue;
     return void 0;
   }
-  return viaAllowlist ? "OpenCode \u547d\u4ee4\u767d\u540d\u5355\uff1a\u81ea\u52a8\u5141\u8bb8" : "OpenCode \u53ea\u8bfb\u547d\u4ee4\uff1a\u81ea\u52a8\u5141\u8bb8";
+  return viaAllowlist ? "AllDe \u547d\u4ee4\u767d\u540d\u5355\uff1a\u81ea\u52a8\u5141\u8bb8" : "AllDe \u53ea\u8bfb\u547d\u4ee4\uff1a\u81ea\u52a8\u5141\u8bb8";
 }
 function ocToolPermissionDecision(configurationService, toolData, parameters) {
   if (!toolData) return void 0;
   const mode = ocChatPermissionMode(configurationService);
   const defaults = OC_PERMISSION_MODE_DEFAULTS[mode];
-  const modeReason = mode === "auto" ? "OpenCode \u6743\u9650\u6a21\u5f0f\uff1a\u81ea\u52a8\u5141\u8bb8" : mode === "fullAuto" ? "OpenCode \u6743\u9650\u6a21\u5f0f\uff1a\u5168\u81ea\u52a8" : mode === "readonly" ? "OpenCode \u6743\u9650\u6a21\u5f0f\uff1a\u53ea\u8bfb\uff08\u4e0d\u5141\u8bb8\u4fee\u6539\u6587\u4ef6\u3001\u8fd0\u884c\u547d\u4ee4\u6216\u672a\u5355\u72ec\u5141\u8bb8\u7684\u5de5\u5177\uff1b\u4e0d\u8981\u91cd\u8bd5\uff0c\u8bf4\u660e\u4f60\u672c\u6765\u8981\u505a\u7684\u4e8b\uff09" : "OpenCode \u6743\u9650\u6a21\u5f0f\uff1a\u6bcf\u6b21\u8be2\u95ee";
+  const modeReason = mode === "auto" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u81ea\u52a8\u5141\u8bb8" : mode === "fullAuto" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u5168\u81ea\u52a8" : mode === "readonly" ? "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u53ea\u8bfb\uff08\u4e0d\u5141\u8bb8\u4fee\u6539\u6587\u4ef6\u3001\u8fd0\u884c\u547d\u4ee4\u6216\u672a\u5355\u72ec\u5141\u8bb8\u7684\u5de5\u5177\uff1b\u4e0d\u8981\u91cd\u8bd5\uff0c\u8bf4\u660e\u4f60\u672c\u6765\u8981\u505a\u7684\u4e8b\uff09" : "AllDe \u6743\u9650\u6a21\u5f0f\uff1a\u6bcf\u6b21\u8be2\u95ee";
   // 模式默认为允许且当前是「每次询问」时不干预，保留工作台原有的确认行为（与上一版一致）
   const fromMode = (category) => {
     const decision = defaults[category] ?? defaults.other;
     return mode === "ask" && decision === "allow" ? void 0 : { decision, reason: modeReason };
   };
-  const categories = ocPermissionMap(configurationService.getValue("opencode.chat.categoryPermissions"));
+  const categories = ocPermissionMap(configurationService.getValue("allde.chat.categoryPermissions"));
   const fromCategory = (category) => {
     const rule = ocNormalizePermission(categories[category]);
-    return rule ? { decision: rule, reason: `OpenCode \u6743\u9650\uff1a${OC_PERMISSION_CATEGORY_LABEL[category] ?? category} \u8bbe\u4e3a${OC_PERMISSION_LABEL[rule]}` } : fromMode(category);
+    return rule ? { decision: rule, reason: `AllDe \u6743\u9650\uff1a${OC_PERMISSION_CATEGORY_LABEL[category] ?? category} \u8bbe\u4e3a${OC_PERMISSION_LABEL[rule]}` } : fromMode(category);
   };
   if (toolData.source?.type === "mcp") {
-    const rules = ocPermissionMap(configurationService.getValue("opencode.chat.mcpPermissions"));
+    const rules = ocPermissionMap(configurationService.getValue("allde.chat.mcpPermissions"));
     const toolRule = ocNormalizePermission(ocPermissionMap(rules.tools)[toolData.id]);
     const server = String(toolData.source.serverLabel || toolData.source.label || "");
     const serverRule = ocNormalizePermission(ocPermissionMap(rules.servers)[server]);
-    if (toolRule) return { decision: toolRule, reason: `OpenCode MCP \u5de5\u5177\u6743\u9650\uff1a${toolData.displayName || toolData.id} \u8bbe\u4e3a${OC_PERMISSION_LABEL[toolRule]}` };
-    if (serverRule) return { decision: serverRule, reason: `OpenCode MCP \u5de5\u5177\u6743\u9650\uff1a\u670d\u52a1\u5668 ${server} \u8bbe\u4e3a${OC_PERMISSION_LABEL[serverRule]}` };
+    if (toolRule) return { decision: toolRule, reason: `AllDe MCP \u5de5\u5177\u6743\u9650\uff1a${toolData.displayName || toolData.id} \u8bbe\u4e3a${OC_PERMISSION_LABEL[toolRule]}` };
+    if (serverRule) return { decision: serverRule, reason: `AllDe MCP \u5de5\u5177\u6743\u9650\uff1a\u670d\u52a1\u5668 ${server} \u8bbe\u4e3a${OC_PERMISSION_LABEL[serverRule]}` };
     return fromCategory("mcp");
   }
   const id = String(toolData.id || "");
-  if (id.startsWith("opencode_")) {
-    const name = id.slice("opencode_".length);
+  if (id.startsWith("allde_")) {
+    const name = id.slice("allde_".length);
     if (OC_PERMISSION_ALWAYS_NAMES.has(name)) return mode === "ask" ? void 0 : { decision: "allow", reason: modeReason };
-    const toolRule = ocNormalizePermission(ocPermissionMap(configurationService.getValue("opencode.chat.toolPermissions"))[name]);
-    if (toolRule) return { decision: toolRule, reason: `OpenCode \u6743\u9650\uff1a\u5de5\u5177 ${name} \u8bbe\u4e3a${OC_PERMISSION_LABEL[toolRule]}` };
+    const toolRule = ocNormalizePermission(ocPermissionMap(configurationService.getValue("allde.chat.toolPermissions"))[name]);
+    if (toolRule) return { decision: toolRule, reason: `AllDe \u6743\u9650\uff1a\u5de5\u5177 ${name} \u8bbe\u4e3a${OC_PERMISSION_LABEL[toolRule]}` };
     const category = OC_PERMISSION_CATEGORY_OF.get(name);
     const ocBase = category ? fromCategory(category) : fromMode("other");
     if (name === "run_command" && parameters && ocBase?.decision === "ask") {
@@ -202,7 +202,7 @@ function ocMergePermissionHookResult(hookResult, ocDecision) {
   return { ...hookResult ?? {}, permissionDecision: ocDecision.decision, permissionDecisionReason: ocDecision.reason };
 }
 
-function extractOpenCodeOutputBlock(text2) {
+function extractAllDeOutputBlock(text2) {
   const match2 = text2.match(/--- OUTPUT BEGIN ---\r?\n([\s\S]*?)\r?\n--- OUTPUT END ---/);
   if (!match2) {
     return void 0;
@@ -211,7 +211,7 @@ function extractOpenCodeOutputBlock(text2) {
   return output || void 0;
 }
 
-function parseOpenCodeExitCode(text2) {
+function parseAllDeExitCode(text2) {
   const match2 = text2.match(/^exit_code: (-?\d+|null)$/m);
   if (!match2) {
     return void 0;
@@ -584,11 +584,11 @@ var LanguageModelToolsService = class extends Disposable {
       token = source.token;
     }
     let preToolUseHookResult = dto.context?.sessionResource ? ocMergePermissionHookResult(dto.preToolUseResult, ocToolPermissionDecision(this._configurationService, toolData, dto.parameters)) : dto.preToolUseResult;
-    // meow-borrow-20261125 item4: a terminal command the user approved before (.opencode/approvals.json, rule still valid) is not asked again /*meow:wbrule*/
-    if (dto.context?.sessionResource && (dto.toolId === "opencode_run_command" || dto.toolId === "opencode_send_command_input") && preToolUseHookResult?.permissionDecision !== "deny" && preToolUseHookResult?.permissionDecision !== "allow") {
+    // meow-borrow-20261125 item4: a terminal command the user approved before (.allde/approvals.json, rule still valid) is not asked again /*meow:wbrule*/
+    if (dto.context?.sessionResource && (dto.toolId === "allde_run_command" || dto.toolId === "allde_send_command_input") && preToolUseHookResult?.permissionDecision !== "deny" && preToolUseHookResult?.permissionDecision !== "allow") {
       try {
-        const ocRule = await Promise.race([this._commandService.executeCommand("opencode.approvals.check", { tool: dto.toolId.slice(9), args: dto.parameters }), new Promise((settle) => setTimeout(() => settle(void 0), 1500))]);
-        if (ocRule?.allowed === true) preToolUseHookResult = { ...preToolUseHookResult ?? {}, permissionDecision: "allow", permissionDecisionReason: "OpenCode\\uFF1A\\u5DF2\\u8BB0\\u4F4F\\u7684\\u5BA1\\u6279\\u89C4\\u5219" };
+        const ocRule = await Promise.race([this._commandService.executeCommand("allde.approvals.check", { tool: dto.toolId.slice(9), args: dto.parameters }), new Promise((settle) => setTimeout(() => settle(void 0), 1500))]);
+        if (ocRule?.allowed === true) preToolUseHookResult = { ...preToolUseHookResult ?? {}, permissionDecision: "allow", permissionDecisionReason: "AllDe\\uFF1A\\u5DF2\\u8BB0\\u4F4F\\u7684\\u5BA1\\u6279\\u89C4\\u5219" };
       } catch {
       }
     }
@@ -1031,7 +1031,7 @@ ${msgText}`),
   }
   ensureToolDetails(dto, toolResult, toolData, toolInvocation) {
     if (!toolResult.toolResultDetails) {
-      const terminalDetails = this.getOpenCodeTerminalDetails(dto, toolResult);
+      const terminalDetails = this.getAllDeTerminalDetails(dto, toolResult);
       if (terminalDetails) {
         toolResult.toolResultDetails = terminalDetails;
         return;
@@ -1045,23 +1045,23 @@ ${msgText}`),
     }
   }
   /**
-   * OpenCode terminal tools (`opencode_run_command`, `opencode_get_command_output`,
-   * `opencode_send_command_input`) return the full terminal transcript as plain text.
+   * AllDe terminal tools (`allde_run_command`, `allde_get_command_output`,
+   * `allde_send_command_input`) return the full terminal transcript as plain text.
    * Shape it as structured input/output details so the Chat UI renders a compact,
    * collapsible terminal step: the command as the input block (shell syntax), the captured
    * output as the output block, and a failure state derived from the exit code. Without
    * this the raw transcript would otherwise surface as unstructured text and break the
    * step-list layout.
    */
-  getOpenCodeTerminalDetails(dto, toolResult) {
-    if (!isOpenCodeTerminalTool(dto.toolId)) {
+  getAllDeTerminalDetails(dto, toolResult) {
+    if (!isAllDeTerminalTool(dto.toolId)) {
       return void 0;
     }
     const text2 = toolResult.content.map((part) => part.kind === "text" ? part.value : "").join("\n");
     const parameters = dto.parameters;
-    const input = dto.toolId === "opencode_run_command" ? typeof parameters.command === "string" ? parameters.command : "" : dto.toolId === "opencode_send_command_input" ? typeof parameters.input === "string" ? parameters.input : "" : typeof parameters.command_id === "string" ? parameters.command_id : "";
-    const output = extractOpenCodeOutputBlock(text2) ?? text2;
-    const exitCode = parseOpenCodeExitCode(text2);
+    const input = dto.toolId === "allde_run_command" ? typeof parameters.command === "string" ? parameters.command : "" : dto.toolId === "allde_send_command_input" ? typeof parameters.input === "string" ? parameters.input : "" : typeof parameters.command_id === "string" ? parameters.command_id : "";
+    const output = extractAllDeOutputBlock(text2) ?? text2;
+    const exitCode = parseAllDeExitCode(text2);
     return {
       input,
       inputLanguage: "shell",
@@ -1163,7 +1163,7 @@ ${msgText}`),
     return void 0;
   }
   async shouldAutoConfirmPostExecution(toolId, runsInWorkspace, source, parameters, chatSessionResource, chatRequestId, workingDirectory) {
-    // OpenCode: 「权限」按钮允许的工具（自动允许 / 全自动，或单独设为允许）执行后也不再要求确认结果；询问 / 禁止的照常
+    // AllDe: 「权限」按钮允许的工具（自动允许 / 全自动，或单独设为允许）执行后也不再要求确认结果；询问 / 禁止的照常
     if (chatSessionResource && !toolIdsThatCannotBeAutoApproved.has(toolId)) {
       const ocDecision = ocToolPermissionDecision(this._configurationService, this._tools.get(toolId)?.data, parameters);
       if (ocDecision?.decision === "allow") {
@@ -1514,4 +1514,4 @@ function getToolSetFullReferenceName(toolSet) {
   }
   return toolSet.referenceName;
 }
-export { isOpenCodeTerminalTool, extractOpenCodeOutputBlock, parseOpenCodeExitCode, getToolFullReferenceName, getToolSetFullReferenceName, jsonSchemaRegistry, toolIdsThatCannotBeAutoApproved, OPENCODE_TERMINAL_TOOL_IDS, LanguageModelToolsService };
+export { isAllDeTerminalTool, extractAllDeOutputBlock, parseAllDeExitCode, getToolFullReferenceName, getToolSetFullReferenceName, jsonSchemaRegistry, toolIdsThatCannotBeAutoApproved, ALLDE_TERMINAL_TOOL_IDS, LanguageModelToolsService };

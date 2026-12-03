@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/search-files.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { canonicalizeWorkspaceRoots, literalFirstPathSpellings } from "./module-0034.mjs";
 import { rgPath } from "./module-0036.mjs";
 import { attributeGlobFailure, classifyRipgrepStderr, formatGlobFailureLocation } from "./module-0037.mjs";
 
 
 // src/search-files.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_child_process2 = require("node:child_process");
 

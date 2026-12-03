@@ -71,7 +71,7 @@ function waitPortOpen(port, timeoutMs = 15000, isAlive = () => true) {
 }
 
 /**
- * Create an ephemeral SSH_ASKPASS helper script that prints process.env.OPENCODE_SSH_PASS
+ * Create an ephemeral SSH_ASKPASS helper script that prints process.env.ALLDE_SSH_PASS
  * using Node.js — handles every special character cleanly and never writes the password to disk.
  */
 function createAskpassHelper(nodeExe = process.execPath) {
@@ -79,10 +79,10 @@ function createAskpassHelper(nodeExe = process.execPath) {
 	const isWin = process.platform === 'win32';
 	const file = path.join(dir, isWin ? 'askpass.cmd' : 'askpass.sh');
 	if (isWin) {
-		const script = `@echo off\r\n"${nodeExe}" -e "process.stdout.write((process.env.OPENCODE_SSH_PASS||'')+'\\n')"\r\n`;
+		const script = `@echo off\r\n"${nodeExe}" -e "process.stdout.write((process.env.ALLDE_SSH_PASS||'')+'\\n')"\r\n`;
 		fs.writeFileSync(file, script, { mode: 0o700 });
 	} else {
-		const script = `#!/bin/sh\nexec "${nodeExe}" -e "process.stdout.write((process.env.OPENCODE_SSH_PASS||'')+'\\n')"\n`;
+		const script = `#!/bin/sh\nexec "${nodeExe}" -e "process.stdout.write((process.env.ALLDE_SSH_PASS||'')+'\\n')"\n`;
 		fs.writeFileSync(file, script, { mode: 0o700 });
 	}
 	return {
@@ -126,8 +126,8 @@ function buildSshEnv(cfg, password, askpassFile) {
 	if (cfg.sshAuthType !== 'key' && password && askpassFile) {
 		env.SSH_ASKPASS = askpassFile;
 		env.SSH_ASKPASS_REQUIRE = 'force';
-		env.DISPLAY = env.DISPLAY || 'opencode:0';
-		env.OPENCODE_SSH_PASS = password;
+		env.DISPLAY = env.DISPLAY || 'allde:0';
+		env.ALLDE_SSH_PASS = password;
 	}
 	return env;
 }
@@ -199,7 +199,7 @@ function locateLocalCloudAssets(appRoot) {
 		path.join(installRoot, '..', 'recovered', 'cloud-server')
 	];
 	const cloudDir = cloudCandidates.find((d) => fs.existsSync(path.join(d, 'server.cjs'))) || '';
-	const extDir = path.join(appRoot, 'extensions', 'opencode');
+	const extDir = path.join(appRoot, 'extensions', 'allde');
 	return {
 		cloudDir,
 		extDir: fs.existsSync(path.join(extDir, 'dist', 'extension.js')) ? extDir : ''
@@ -207,12 +207,12 @@ function locateLocalCloudAssets(appRoot) {
 }
 
 /**
- * Create a clean temporary staging directory combining cloud-server + compiled opencode extension
+ * Create a clean temporary staging directory combining cloud-server + compiled allde extension
  * (excluding Windows-only runtime/git & temporary files) ready to stream as .tar.gz over SSH.
  */
 function buildTempDeployBundle({ appRoot, onLog = () => {} }) {
 	const { cloudDir, extDir } = locateLocalCloudAssets(appRoot);
-	if (!cloudDir) throw new Error('未找到内置 cloud-server 组件，请先重新打包 OpenCode');
+	if (!cloudDir) throw new Error('未找到内置 cloud-server 组件，请先重新打包 AllDe');
 	const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-cloud-stage-'));
 	let count = 0;
 	const filterBase = (s) => {
@@ -223,7 +223,7 @@ function buildTempDeployBundle({ appRoot, onLog = () => {} }) {
 	};
 	fs.cpSync(cloudDir, stageDir, { recursive: true, filter: filterBase });
 	if (extDir) {
-		fs.cpSync(extDir, path.join(stageDir, 'extensions', 'opencode'), {
+		fs.cpSync(extDir, path.join(stageDir, 'extensions', 'allde'), {
 			recursive: true,
 			filter: (s) => {
 				const rel = path.relative(extDir, s).replace(/\\/g, '/');
@@ -250,14 +250,14 @@ function shQuote(s) {
 }
 
 /**
- * One-click fully automated cloud server deployment over SSH — all inside OpenCode.
+ * One-click fully automated cloud server deployment over SSH — all inside AllDe.
  * 1) Checks remote OS/arch and auto-installs Node.js 22 LTS on Linux if Node 20+ is missing.
- * 2) Streams cloud-server + compiled opencode extension as tar.gz directly over SSH.
+ * 2) Streams cloud-server + compiled allde extension as tar.gz directly over SSH.
  * 3) Installs/starts systemd service (or background nohup fallback for non-root/container).
  * 4) Reads back the generated Bearer token and verifies /healthz on remote 127.0.0.1:<port>.
  */
 async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = () => {} }) {
-	const remoteDir = String(cfg.remoteDir || '/opt/opencode-cloud').trim() || '/opt/opencode-cloud';
+	const remoteDir = String(cfg.remoteDir || '/opt/allde-cloud').trim() || '/opt/allde-cloud';
 	const remoteDataDir = String(cfg.remoteDataDir || `${remoteDir}/data`).trim();
 	const remotePort = Math.max(1024, Math.min(65530, Number(cfg.remotePort) || 8760));
 	const bindHost = cfg.transport === 'ssh-tunnel' ? '127.0.0.1' : '0.0.0.0';
@@ -307,7 +307,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		nodeBinExpr = `${remoteDir}/node-runtime/bin/node`;
 	}
 
-	onProgress('[2/5] 正在打包本机最新版云端服务与 OpenCode 扩展...');
+	onProgress('[2/5] 正在打包本机最新版云端服务与 AllDe 扩展...');
 	const bundle = buildTempDeployBundle({ appRoot, onLog: (msg) => onProgress(`  ${msg}`) });
 
 	try {
@@ -320,7 +320,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		let tarErr = '';
 		tarProc.stderr.on('data', (c) => { tarErr += c.toString('utf8'); });
 
-		const extractCmd = `set -e; mkdir -p ${shQuote(remoteDir)} ${shQuote(remoteDataDir)}; rm -rf ${shQuote(remoteDir + '/extensions/opencode')} ${shQuote(remoteDir + '/lib')}; tar -xzf - -C ${shQuote(remoteDir)}; echo OC_UPLOAD_OK`;
+		const extractCmd = `set -e; mkdir -p ${shQuote(remoteDir)} ${shQuote(remoteDataDir)}; rm -rf ${shQuote(remoteDir + '/extensions/allde')} ${shQuote(remoteDir + '/lib')}; tar -xzf - -C ${shQuote(remoteDir)}; echo OC_UPLOAD_OK`;
 		const uploadRes = await runSshCommand(cfg, password, extractCmd, {
 			stdinStream: tarProc.stdout,
 			timeoutMs: 300000
@@ -344,18 +344,18 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		`NODE_BIN=${nodeBinExpr === 'node' ? '$(command -v node)' : shQuote(nodeBinExpr)}`,
 		'mkdir -p "$DATA" "$PROJ"',
 		'if command -v systemctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ -d /run/systemd/system ]; then',
-		'  cat >/etc/systemd/system/opencode-cloud.service <<EOF',
+		'  cat >/etc/systemd/system/allde-cloud.service <<EOF',
 		'[Unit]',
-		'Description=OpenCode Cloud Server',
+		'Description=AllDe Cloud Server',
 		'After=network-online.target',
 		'Wants=network-online.target',
 		'[Service]',
 		'Type=simple',
 		'WorkingDirectory=$DIR',
-		'Environment=OPENCODE_CLOUD_HOME=$DATA',
-		'Environment=OPENCODE_CLOUD_PROJECTS=$PROJ',
-		'Environment=OPENCODE_CLOUD_HOST=$BIND',
-		'Environment=OPENCODE_CLOUD_PORT=$PORT',
+		'Environment=ALLDE_CLOUD_HOME=$DATA',
+		'Environment=ALLDE_CLOUD_PROJECTS=$PROJ',
+		'Environment=ALLDE_CLOUD_HOST=$BIND',
+		'Environment=ALLDE_CLOUD_PORT=$PORT',
 		'ExecStart=$NODE_BIN $DIR/server.cjs',
 		'Restart=always',
 		'RestartSec=3',
@@ -363,20 +363,20 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 		'WantedBy=multi-user.target',
 		'EOF',
 		'  systemctl daemon-reload',
-		'  systemctl enable opencode-cloud.service >/dev/null 2>&1 || true',
-		'  systemctl restart opencode-cloud.service',
+		'  systemctl enable allde-cloud.service >/dev/null 2>&1 || true',
+		'  systemctl restart allde-cloud.service',
 		'  MODE=systemd',
 		'else',
-		'  OPENCODE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --stop >/dev/null 2>&1 || true',
+		'  ALLDE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --stop >/dev/null 2>&1 || true',
 		'  sleep 1',
-		'  nohup env OPENCODE_CLOUD_HOME="$DATA" OPENCODE_CLOUD_PROJECTS="$PROJ" OPENCODE_CLOUD_HOST="$BIND" OPENCODE_CLOUD_PORT="$PORT" "$NODE_BIN" "$DIR/server.cjs" >"$DATA/stdout.log" 2>&1 </dev/null &',
+		'  nohup env ALLDE_CLOUD_HOME="$DATA" ALLDE_CLOUD_PROJECTS="$PROJ" ALLDE_CLOUD_HOST="$BIND" ALLDE_CLOUD_PORT="$PORT" "$NODE_BIN" "$DIR/server.cjs" >"$DATA/stdout.log" 2>&1 </dev/null &',
 		'  MODE=nohup',
 		'fi',
 		'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do',
 		'  if "$NODE_BIN" -e "fetch(\'http://127.0.0.1:\'+process.argv[1]+\'/healthz\').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" "$PORT"; then break; fi',
 		'  sleep 1',
 		'done',
-		'TOKEN=$(OPENCODE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --print-token)',
+		'TOKEN=$(ALLDE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --print-token)',
 		'echo "OC_DEPLOY_RESULT MODE=$MODE PORT=$PORT TOKEN=$TOKEN"'
 	].join('\n');
 
@@ -401,7 +401,7 @@ async function deployCloudServerOverSsh({ appRoot, cfg, password, onProgress = (
 }
 
 async function controlRemoteService({ cfg, password, action }) {
-	const remoteDir = String(cfg.remoteDir || '/opt/opencode-cloud').trim() || '/opt/opencode-cloud';
+	const remoteDir = String(cfg.remoteDir || '/opt/allde-cloud').trim() || '/opt/allde-cloud';
 	const remoteDataDir = String(cfg.remoteDataDir || `${remoteDir}/data`).trim();
 	const remotePort = Math.max(1024, Math.min(65530, Number(cfg.remotePort) || 8760));
 	const bindHost = cfg.transport === 'ssh-tunnel' ? '127.0.0.1' : '0.0.0.0';
@@ -413,9 +413,9 @@ async function controlRemoteService({ cfg, password, action }) {
 	}
 	if (action === 'stop') {
 		const cmd = [
-			'if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files opencode-cloud.service >/dev/null 2>&1; then systemctl stop opencode-cloud.service || true; fi',
+			'if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files allde-cloud.service >/dev/null 2>&1; then systemctl stop allde-cloud.service || true; fi',
 			`NODE_BIN=$( [ -x ${shQuote(remoteDir + '/node-runtime/bin/node')} ] && echo ${shQuote(remoteDir + '/node-runtime/bin/node')} || command -v node || true )`,
-			`if [ -n "$NODE_BIN" ] && [ -f ${shQuote(remoteDir + '/server.cjs')} ]; then OPENCODE_CLOUD_HOME=${shQuote(remoteDataDir)} "$NODE_BIN" ${shQuote(remoteDir + '/server.cjs')} --stop || true; fi`,
+			`if [ -n "$NODE_BIN" ] && [ -f ${shQuote(remoteDir + '/server.cjs')} ]; then ALLDE_CLOUD_HOME=${shQuote(remoteDataDir)} "$NODE_BIN" ${shQuote(remoteDir + '/server.cjs')} --stop || true; fi`,
 			'echo STOPPED'
 		].join('\n');
 		await runSshCommand(cfg, password, cmd, { timeoutMs: 25000 });
@@ -427,13 +427,13 @@ async function controlRemoteService({ cfg, password, action }) {
 			`DIR=${shQuote(remoteDir)}`,
 			`DATA=${shQuote(remoteDataDir)}`,
 			`PROJ=${shQuote(remoteDataDir + '/projects')}`,
-			'if command -v systemctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ -f /etc/systemd/system/opencode-cloud.service ]; then',
-			'  systemctl restart opencode-cloud.service',
+			'if command -v systemctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ] && [ -f /etc/systemd/system/allde-cloud.service ]; then',
+			'  systemctl restart allde-cloud.service',
 			'else',
 			`  NODE_BIN=$( [ -x "$DIR/node-runtime/bin/node" ] && echo "$DIR/node-runtime/bin/node" || command -v node )`,
-			'  OPENCODE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --stop >/dev/null 2>&1 || true',
+			'  ALLDE_CLOUD_HOME="$DATA" "$NODE_BIN" "$DIR/server.cjs" --stop >/dev/null 2>&1 || true',
 			'  sleep 1',
-			`  nohup env OPENCODE_CLOUD_HOME="$DATA" OPENCODE_CLOUD_PROJECTS="$PROJ" OPENCODE_CLOUD_HOST=${shQuote(bindHost)} OPENCODE_CLOUD_PORT=${remotePort} "$NODE_BIN" "$DIR/server.cjs" >"$DATA/stdout.log" 2>&1 </dev/null &`,
+			`  nohup env ALLDE_CLOUD_HOME="$DATA" ALLDE_CLOUD_PROJECTS="$PROJ" ALLDE_CLOUD_HOST=${shQuote(bindHost)} ALLDE_CLOUD_PORT=${remotePort} "$NODE_BIN" "$DIR/server.cjs" >"$DATA/stdout.log" 2>&1 </dev/null &`,
 			'fi',
 			'echo RESTARTED'
 		].join('\n');
@@ -525,7 +525,7 @@ function createSshTunnelManager({ log = () => {} } = {}) {
 
 /**
  * Built-in local sandbox cloud server so users can experience & test Cloud Mode in 1 click
- * directly inside OpenCode without even provisioning a remote VPS first.
+ * directly inside AllDe without even provisioning a remote VPS first.
  * Runs detached so it survives VS Code's window reload when switching Local -> Cloud!
  */
 function createLocalTestServerManager({ appRoot, stateDir, log = () => {} }) {

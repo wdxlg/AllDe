@@ -8,7 +8,7 @@ var pathWait = __toESM(require("node:path"));
 var childWait = __toESM(require("node:child_process"));
 
 export const WAIT_FOR_EVENT_TOOL_NAME = "wait_for_event";
-export const WAIT_FOR_EVENT_FIRE_COMMAND = "opencode.waitForEvent.fire";
+export const WAIT_FOR_EVENT_FIRE_COMMAND = "allde.waitForEvent.fire";
 const DEFAULT_TIMEOUT_S = 1800;
 const MAX_TIMEOUT_S = 4 * 3600;
 const MAX_COUNT = 50;
@@ -20,7 +20,7 @@ export const WAIT_FOR_EVENT_DEFINITION = {
   name: WAIT_FOR_EVENT_TOOL_NAME,
   description: "Pause this turn without using tokens until an external event happens, then return what was recorded so you can continue. " +
     "Use it when the user wants to set up a monitor and act later, e.g. 'when I press the hotkey, record X and continue'. " +
-    "Triggers: hotkey = the user presses Ctrl+Alt+M inside OpenCode (asks for an optional note); " +
+    "Triggers: hotkey = the user presses Ctrl+Alt+M inside AllDe (asks for an optional note); " +
     "global_hotkey = a system-wide hotkey that works while another app is focused (Windows only, default ctrl+alt+m, no note prompt); " +
     "file = a file is created or modified (any outside script can signal by writing it; its text is recorded); " +
     "process_exit = a process id exits; timer = after `seconds`. " +
@@ -122,7 +122,7 @@ public static class OcHotkey {
 "@
 [OcHotkey]::Run(${mods}, ${vk})
 `;
-  // OpenCode: native helper (same READY/FAIL/HOTKEY lines) instead of hidden PowerShell; PowerShell as the fallback.
+  // AllDe: native helper (same READY/FAIL/HOTKEY lines) instead of hidden PowerShell; PowerShell as the fallback.
   let helper = null;
   if (helperPath !== undefined) helper = helperPath; else { try { helper = ensureNativeHelperSync(); } catch { helper = null; } }
   let child = null, stopped = false, failed = false;
@@ -154,7 +154,7 @@ public static class OcHotkey {
   function onSpawnError(useHelper, error) {
     if (stopped || failed) return;
     if (useHelper) { child = null; launch(false); return; } // helper 不可用：退回 PowerShell
-    failOnce(`无法启动全局快捷键监听（${error?.code || error?.message || error}）：本机找不到可用的 OpenCode 原生助手或 PowerShell。可以改用 trigger=hotkey（在 OpenCode 里按 Ctrl+Alt+M）。`);
+    failOnce(`无法启动全局快捷键监听（${error?.code || error?.message || error}）：本机找不到可用的 AllDe 原生助手或 PowerShell。可以改用 trigger=hotkey（在 AllDe 里按 Ctrl+Alt+M）。`);
   }
   launch(!!helper);
   return () => { stopped = true; try { child?.kill(); } catch { } };
@@ -211,7 +211,7 @@ export async function runWaitForEvent(args, cancellationToken, options = {}) {
     } else {
       return { text: `未知的 trigger：${trigger}。可用 hotkey、global_hotkey、file、process_exit、timer。`, isError: true };
     }
-    const label = trigger === "hotkey" ? "在 OpenCode 里按 Ctrl+Alt+M" : trigger === "global_hotkey" ? `在任意程序里按 ${args?.hotkey || "Ctrl+Alt+M"}` : trigger === "file" ? `等文件变化：${args?.path}` : trigger === "process_exit" ? `等进程 ${args?.pid} 退出` : `等 ${args?.seconds} 秒`;
+    const label = trigger === "hotkey" ? "在 AllDe 里按 Ctrl+Alt+M" : trigger === "global_hotkey" ? `在任意程序里按 ${args?.hotkey || "Ctrl+Alt+M"}` : trigger === "file" ? `等文件变化：${args?.path}` : trigger === "process_exit" ? `等进程 ${args?.pid} 退出` : `等 ${args?.seconds} 秒`;
     try { options.stream?.progress?.(`⏸ 等待事件：${label}${prompt ? `（${prompt}）` : ""}${count > 1 ? `，共 ${count} 次` : ""}。点停止可结束等待。`); } catch { }
     const timeout = setTimeout(() => finish("timeout"), timeoutS * 1000);
     cleanups.push(() => clearTimeout(timeout));

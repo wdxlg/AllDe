@@ -41,7 +41,7 @@ export function createLocalWebhookChannel({ host = "127.0.0.1", port = 0, token,
     start(onMessage) {
       if (server) return Promise.resolve(info);
       server = http.createServer((req, res) => {
-        const got = Buffer.from(String(req.headers["x-opencode-token"] ?? ""));
+        const got = Buffer.from(String(req.headers["x-allde-token"] ?? ""));
         if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) return send(res, 401, { error: "UNAUTHORIZED" });
         if (req.method !== "POST" || req.url !== "/v1/message") return send(res, 404, { error: "NOT_FOUND", hint: "POST /v1/message" });
         let size = 0; const chunks = [];

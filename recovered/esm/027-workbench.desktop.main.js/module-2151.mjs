@@ -778,7 +778,7 @@ var FilesRenderer = class {
     templateData.label.element.classList.toggle("oc-root-pad", show);
     btn.classList.toggle("on", show);
   }
-  /* hark-ai-hidden-render-20261127: 对 AI 隐藏的文件在绘制行时直接变暗（选中、展开时也不会闪回原色）。隐藏列表来自扩展设置的上下文键 opencode.aiHiddenPaths。 */
+  /* hark-ai-hidden-render-20261127: 对 AI 隐藏的文件在绘制行时直接变暗（选中、展开时也不会闪回原色）。隐藏列表来自扩展设置的上下文键 allde.aiHiddenPaths。 */
   ocApplyAiHidden(stat, templateData) {
     const doc = templateData.container.ownerDocument || globalThis.document;
     if (doc && !doc.getElementById("oc-ai-hidden-css")) {
@@ -791,14 +791,14 @@ var FilesRenderer = class {
       this.ocHidCks = this.instantiationService.invokeFunction((accessor) => accessor.get(IContextKeyService));
       this.ocHidTemplates = new Set();
       this.ocHidSub = this.ocHidCks.onDidChangeContext((e) => {
-        if (!e.affectsSome(new Set(["opencode.aiHiddenPaths"]))) return;
+        if (!e.affectsSome(new Set(["allde.aiHiddenPaths"]))) return;
         this.ocHidList = void 0;
         for (const td of this.ocHidTemplates) { try { this.ocApplyAiHidden(td.currentContext, td); } catch {} }
       });
     }
     this.ocHidTemplates.add(templateData);
     if (!this.ocHidList) {
-      const m = this.ocHidCks.getContextKeyValue("opencode.aiHiddenPaths") || {};
+      const m = this.ocHidCks.getContextKeyValue("allde.aiHiddenPaths") || {};
       this.ocHidList = Object.keys(m).map((k) => k.replace(/[\\/]+$/, "").toLowerCase());
     }
     const p = String(stat?.resource?.scheme === "file" ? stat.resource.fsPath : "").toLowerCase();

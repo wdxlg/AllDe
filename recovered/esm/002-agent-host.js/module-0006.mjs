@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/cross-spawn/lib/util/resolveCommand.js
-import { __commonJS, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __commonJS, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { require_which } from "./module-0004.mjs";
 import { require_path_key } from "./module-0005.mjs";
 
@@ -10,7 +10,7 @@ import { require_path_key } from "./module-0005.mjs";
 var require_resolveCommand = __commonJS({
   "node_modules/cross-spawn/lib/util/resolveCommand.js"(exports2, module2) {
     "use strict";
-    init_define_OPENCODE_BUILD_INFO();
+    init_define_ALLDE_BUILD_INFO();
     var path2 = require("path");
     var which = require_which();
     var getPathKey = require_path_key();

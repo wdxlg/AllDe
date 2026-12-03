@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-secret-fields.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-secret-fields.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/external-mcp-secret-fields.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-secret-fields.ts
+init_define_ALLDE_BUILD_INFO();
 
 var EXTERNAL_MCP_MAX_SECRET_FIELDS = 40;
 
@@ -19,9 +19,9 @@ var EXTERNAL_MCP_RESERVED_HEADERS = [
   "Mcp-Session-Id",
   "MCP-Protocol-Version",
   "Proxy-Authorization",
-  "X-OpenCode-Managed-Streamable-HTTP",
-  "X-OpenCode-MCP-Timeout-MS",
-  "X-OpenCode-MCP-OAuth"
+  "X-AllDe-Managed-Streamable-HTTP",
+  "X-AllDe-MCP-Timeout-MS",
+  "X-AllDe-MCP-OAuth"
 ];
 
 var RESERVED = new Set(EXTERNAL_MCP_RESERVED_HEADERS.map((name) => name.toLowerCase()));
@@ -39,7 +39,7 @@ function validateSecretName(kind, name) {
     if (RESERVED.has(name.toLowerCase())) throw new Error(`Header\u300C${name}\u300D\u7531\u8FDE\u63A5\u672C\u8EAB\u4F7F\u7528\uFF0C\u4E0D\u80FD\u8BBE\u7F6E\u4E3A\u5BC6\u94A5\u3002`);
   } else {
     if (!ENV_NAME.test(name)) throw new Error(`\u73AF\u5883\u53D8\u91CF\u540D\u300C${name.slice(0, 40)}\u300D\u53EA\u80FD\u5305\u542B\u5B57\u6BCD\u3001\u6570\u5B57\u548C _\uFF0C\u4E14\u4E0D\u80FD\u4EE5\u6570\u5B57\u5F00\u5934\u3002`);
-    if (["OPENCODE_MCP_MANAGED", "OPENCODE_MCP_TIMEOUT_MS"].includes(name.toUpperCase())) throw new Error("\u8BE5\u73AF\u5883\u53D8\u91CF\u7531 OpenCode \u5185\u90E8\u4F7F\u7528\u3002");
+    if (["ALLDE_MCP_MANAGED", "ALLDE_MCP_TIMEOUT_MS"].includes(name.toUpperCase())) throw new Error("\u8BE5\u73AF\u5883\u53D8\u91CF\u7531 AllDe \u5185\u90E8\u4F7F\u7528\u3002");
   }
   return name;
 }

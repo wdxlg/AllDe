@@ -1,20 +1,20 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-connection.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-connection.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { externalMcpTimeout } from "./module-0060.mjs";
 import { Client, SSEClientTransport, StreamableHTTPClientTransport } from "./module-0070.mjs";
 import { StdioClientTransport } from "./module-0156.mjs";
 import { managedStdioEnvironment, windowsMcpDirectEnvironment } from "./module-0110.mjs";
 
 
-// extensions/opencode/src/external-mcp-connection.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-connection.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_os6 = __toESM(require("node:os"));
 
 
-// extensions/opencode/src/external-mcp-connection.ts
+// extensions/allde/src/external-mcp-connection.ts
 var DEFAULT_TIMEOUTS = { connect: 5e3, list: 3e3, call: 2e4 };
 
 function externalMcpTimeoutMs(config2, phase) {
@@ -37,7 +37,7 @@ async function connectExternalMcp(config2, onChanged, onClosed, bundledBinDir, f
   const mode = config2.httpTransport ?? "streamable-http";
   const attempts = config2.transport === "stdio" ? ["stdio"] : mode === "auto" ? ["streamable-http", "sse"] : [mode];
   for (const attempt of attempts) {
-    const client = new Client({ name: "opencode-bridge-upstream", version: "1.0.0" }, {
+    const client = new Client({ name: "allde-bridge-upstream", version: "1.0.0" }, {
       capabilities: {},
       listChanged: { tools: { onChanged: () => onChanged() } }
     });

@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title OpenCode - 导出云服务器部署包
+title AllDe - 导出云服务器部署包
 pushd "%~dp0"
 
 where node >nul 2>&1

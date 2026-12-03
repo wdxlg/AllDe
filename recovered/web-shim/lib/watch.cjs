@@ -1,4 +1,4 @@
-// OpenCode web-shim: file watching for the desktop workbench's local file system
+// AllDe web-shim: file watching for the desktop workbench's local file system
 // (universal watcher channel `watcher` and DiskFileSystemProvider `fileChange` events).
 // Node fs.watch (recursive on Windows/macOS), coalesced into IFileChange batches:
 // { type: 0 UPDATED | 1 ADDED | 2 DELETED, resource: UriComponents, cId? }.

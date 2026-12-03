@@ -1,4 +1,4 @@
-// OpenCode provider-catalog-20261130: 跨进程/跨渲染器共享的提供商识别、模型助手分类映射与快捷预设目录（纯 JS，无 Node 依赖）。
+// AllDe provider-catalog-20261130: 跨进程/跨渲染器共享的提供商识别、模型助手分类映射与快捷预设目录（纯 JS，无 Node 依赖）。
 
 const OC_ARENA_CATEGORY_META = {
   all: { label: "全部模型（总密钥）", short: "全局 API", keyPrefix: "sk-arena-" },
@@ -162,7 +162,7 @@ const OC_PROVIDER_CATALOG = [
     isOfficial: true,
     recommendedProtocol: "openai-chat-completions",
     quotaMode: "headers-ledger",
-    quotaLabel: "限流响应头 + OpenCode 本地用量图表",
+    quotaLabel: "限流响应头 + AllDe 本地用量图表",
     freeQuotaNote: "GLM-4-Flash 等免费模型可直接调用；自动统计本地请求与 Token 趋势",
     envKeys: ["ZHIPU_API_KEY", "ZAI_API_KEY"]
   },
@@ -177,7 +177,7 @@ const OC_PROVIDER_CATALOG = [
     isOfficial: true,
     recommendedProtocol: "openai-chat-completions",
     quotaMode: "headers-ledger",
-    quotaLabel: "限流响应头 + OpenCode 本地 Token 与缓存统计",
+    quotaLabel: "限流响应头 + AllDe 本地 Token 与缓存统计",
     freeQuotaNote: "新开通模型含百万级免费体验额度包，本地实时记录每次消耗与缓存命中",
     envKeys: ["DASHSCOPE_API_KEY"]
   },
@@ -366,7 +366,7 @@ const OC_PROVIDER_CATALOG = [
     recommendedProtocol: "openai-chat-completions",
     quotaMode: "headers-ledger",
     quotaLabel: "实时剩余请求/Token 配额（x-ratelimit-*）+ 趋势图表",
-    freeQuotaNote: "Groq Free Tier 每次响应返回剩余请求与剩余 Token，OpenCode 自动采集展示",
+    freeQuotaNote: "Groq Free Tier 每次响应返回剩余请求与剩余 Token，AllDe 自动采集展示",
     envKeys: ["GROQ_API_KEY"]
   },
   {

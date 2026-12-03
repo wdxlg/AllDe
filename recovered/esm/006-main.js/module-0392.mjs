@@ -302,15 +302,15 @@ var init_main = __esm({
         const instanceEnvironment = {
           VSCODE_IPC_HOOK: environmentMainService.mainIPCHandle
         };
-        ["VSCODE_NLS_CONFIG", "VSCODE_PORTABLE", "OPENCODE_DATA_ROOT", "OPENCODE_CANONICAL_USER_DATA_DIR", "OPENCODE_RUNTIME_USER_DATA_DIR"].forEach((key) => {
+        ["VSCODE_NLS_CONFIG", "VSCODE_PORTABLE", "ALLDE_DATA_ROOT", "ALLDE_CANONICAL_USER_DATA_DIR", "ALLDE_RUNTIME_USER_DATA_DIR"].forEach((key) => {
           const value = process.env[key];
           if (typeof value === "string") {
             instanceEnvironment[key] = value;
           }
         });
-        const opencodeSharedDataHome = environmentMainService.appSharedDataHome?.fsPath;
-        if (typeof opencodeSharedDataHome === "string" && opencodeSharedDataHome) {
-          instanceEnvironment["OPENCODE_SHARED_DATA_HOME"] = opencodeSharedDataHome;
+        const alldeSharedDataHome = environmentMainService.appSharedDataHome?.fsPath;
+        if (typeof alldeSharedDataHome === "string" && alldeSharedDataHome) {
+          instanceEnvironment["ALLDE_SHARED_DATA_HOME"] = alldeSharedDataHome;
         }
         Object.assign(process.env, instanceEnvironment);
         return instanceEnvironment;
@@ -427,17 +427,17 @@ var init_main = __esm({
                     startupWarningDialogHandle = void 0;
                   }
                   client.dispose();
-                  const hubRoot = (process.env["OPENCODE_DATA_ROOT"] || process.env["VSCODE_PORTABLE"] || pathOc.dirname(environmentMainService.userDataPath)).trim();
-                  const canonicalUd = (process.env["OPENCODE_CANONICAL_USER_DATA_DIR"] || pathOc.join(hubRoot, "user-data")).trim();
-                  const exeKey = createHashOc2("sha256").update("opencode-runtime-v1::" + pathOc.resolve(process.execPath).toLowerCase()).digest("hex").slice(0, 12);
+                  const hubRoot = (process.env["ALLDE_DATA_ROOT"] || process.env["VSCODE_PORTABLE"] || pathOc.dirname(environmentMainService.userDataPath)).trim();
+                  const canonicalUd = (process.env["ALLDE_CANONICAL_USER_DATA_DIR"] || pathOc.join(hubRoot, "user-data")).trim();
+                  const exeKey = createHashOc2("sha256").update("allde-runtime-v1::" + pathOc.resolve(process.execPath).toLowerCase()).digest("hex").slice(0, 12);
                   const runtimeUd = pathOc.join(pathOc.resolve(hubRoot), ".runtime-profiles", exeKey, "user-data");
                   try { fsOc.mkdirSync(runtimeUd, { recursive: true }); } catch {}
                   const childEnv = {
                     ...process.env,
-                    OPENCODE_DATA_ROOT: pathOc.resolve(hubRoot),
+                    ALLDE_DATA_ROOT: pathOc.resolve(hubRoot),
                     VSCODE_PORTABLE: pathOc.resolve(hubRoot),
-                    OPENCODE_CANONICAL_USER_DATA_DIR: pathOc.resolve(canonicalUd),
-                    OPENCODE_RUNTIME_USER_DATA_DIR: runtimeUd
+                    ALLDE_CANONICAL_USER_DATA_DIR: pathOc.resolve(canonicalUd),
+                    ALLDE_RUNTIME_USER_DATA_DIR: runtimeUd
                   };
                   cpOc.spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: "ignore", env: childEnv, windowsHide: false }).unref();
                   throw new ExpectedError("Spawned independent version instance on shared Data Hub. Terminating...");

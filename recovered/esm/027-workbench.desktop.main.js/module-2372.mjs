@@ -175,7 +175,7 @@ function shouldScheduleInitialHeightChange(normalizedHeight, allocatedHeight) {
 }
 
 
-var OC_JSON_AUTO_TITLE_STORAGE_KEY = "opencode.chat.jsonAutoTitleState.v1";
+var OC_JSON_AUTO_TITLE_STORAGE_KEY = "allde.chat.jsonAutoTitleState.v1";
 var OC_JSON_AUTO_TITLE_MEM = /* @__PURE__ */ new Map();
 
 function ocReadJsonAutoTitleMap(storageService) {
@@ -452,7 +452,7 @@ var ChatOcJsonRenameContentPart = class extends Disposable {
         if (this.content.baseName && this.content.baseName.toLowerCase() !== "null") {
           try {
             const seatName = ocExtractDutySeatFromChat(this.content.sessionResource, this.chatService);
-            await commandService?.executeCommand("opencode.duty.setSeatModel", {
+            await commandService?.executeCommand("allde.duty.setSeatModel", {
               seatName,
               sessionResource: this.content.sessionResource?.toString?.() ?? "",
               model: this.content.baseName,
@@ -698,36 +698,36 @@ function renderChatResponseDetails(container3, details, completedAt, elapsedMs, 
 
 }
 
-// OpenCode turn usage (dsh TurnUsagePanel / RunningStatus style): compact pill in the footer details,
-// full breakdown in a hover panel; values come from result.metadata.opencodeTurnUsage written by the extension.
-function openCodeUsageNumber(value) {
+// AllDe turn usage (dsh TurnUsagePanel / RunningStatus style): compact pill in the footer details,
+// full breakdown in a hover panel; values come from result.metadata.alldeTurnUsage written by the extension.
+function allDeUsageNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
-// OpenCode dsh-metrics: dsh formatTokens (517 / 12.2K / 517K / 1.2M)
-function formatOpenCodeCompactTokens(value) {
-  const n = Math.round(openCodeUsageNumber(value));
+// AllDe dsh-metrics: dsh formatTokens (517 / 12.2K / 517K / 1.2M)
+function formatAllDeCompactTokens(value) {
+  const n = Math.round(allDeUsageNumber(value));
   const scaled = (c) => c >= 100 ? String(Math.round(c)) : String(Math.round(c * 10) / 10);
   if (n < 1e3) return String(n);
   if (n < 1e6) return `${scaled(n / 1e3)}K`;
   return `${scaled(n / 1e6)}M`;
 }
-// OpenCode dsh-metrics: dsh formatTokensPerSecond (>=10 whole, else one decimal)
-function formatOpenCodeTps(value) {
+// AllDe dsh-metrics: dsh formatTokensPerSecond (>=10 whole, else one decimal)
+function formatAllDeTps(value) {
   const c = Math.max(0, typeof value === "number" && Number.isFinite(value) ? value : 0);
   return c >= 10 ? String(Math.round(c)) : String(Math.round(c * 10) / 10);
 }
-function formatOpenCodeExactTokens(value) {
-  return `${Math.round(openCodeUsageNumber(value)).toLocaleString("en-US")} tok`;
+function formatAllDeExactTokens(value) {
+  return `${Math.round(allDeUsageNumber(value)).toLocaleString("en-US")} tok`;
 }
 // dsh-timing-ui: 本轮用时 = dsh formatRunDuration（至少 1 秒，同 dsh TurnProcessNodeView）
-function formatOpenCodeDuration(ms) {
-  return formatDshTurnDuration(openCodeUsageNumber(ms));
+function formatAllDeDuration(ms) {
+  return formatDshTurnDuration(allDeUsageNumber(ms));
 }
-// OpenCode dsh-metrics: dsh formatDuration (<60s -> one decimal seconds, else rounded m/s)
-function formatOpenCodeShortDuration(ms) {
-  return formatDshStatsDuration(openCodeUsageNumber(ms));
+// AllDe dsh-metrics: dsh formatDuration (<60s -> one decimal seconds, else rounded m/s)
+function formatAllDeShortDuration(ms) {
+  return formatDshStatsDuration(allDeUsageNumber(ms));
 }
-// OpenCode dsh-metrics: verbatim port of dsh-client-ui-chat formatCacheHitPercent (CHAT:6719-6773)
+// AllDe dsh-metrics: verbatim port of dsh-client-ui-chat formatCacheHitPercent (CHAT:6719-6773)
 function ocRoundedPercentUnits(cacheReadTokens, denominator, decimalPlaces) {
   const scale = (decimalPlaces === 0 ? 1 : 10) * 100;
   const doubledScale = scale * 2;
@@ -774,68 +774,68 @@ function ocFormatCacheHitPercent(cacheReadTokens, promptTokens, decimalPlaces = 
   }
   return `99.${"9".repeat(distinguishingPlaces - 1)}${10 - roundedLoss}`;
 }
-function openCodeCacheHit(usage, places = 1) {
-  const prompt = openCodeUsageNumber(usage?.input) + openCodeUsageNumber(usage?.cacheRead) + openCodeUsageNumber(usage?.cacheWrite);
-  const p = ocFormatCacheHitPercent(Math.round(openCodeUsageNumber(usage?.cacheRead)), Math.round(prompt), places);
+function allDeCacheHit(usage, places = 1) {
+  const prompt = allDeUsageNumber(usage?.input) + allDeUsageNumber(usage?.cacheRead) + allDeUsageNumber(usage?.cacheWrite);
+  const p = ocFormatCacheHitPercent(Math.round(allDeUsageNumber(usage?.cacheRead)), Math.round(prompt), places);
   return p === null ? void 0 : `${p}%`;
 }
-function openCodeUsageRows(dl, rows) {
+function allDeUsageRows(dl, rows) {
   for (const [label, value, extra] of rows) {
     if (value === void 0 || value === "") continue;
     append(dl, $55("dt", void 0, label));
     const dd = append(dl, $55("dd", void 0, value));
-    if (extra) append(dd, $55("span.opencode-usage-panel-sub", void 0, extra));
+    if (extra) append(dd, $55("span.allde-usage-panel-sub", void 0, extra));
   }
 }
-function openCodeHasReportedTokens(usage) {
-  return !!usage && typeof usage === "object" && !usage.duty && openCodeUsageNumber(usage.reportedSteps) > 0 && openCodeUsageNumber(usage.total) > 0;
+function allDeHasReportedTokens(usage) {
+  return !!usage && typeof usage === "object" && !usage.duty && allDeUsageNumber(usage.reportedSteps) > 0 && allDeUsageNumber(usage.total) > 0;
 }
-function buildOpenCodeUsagePanel(usage) {
-  const panel = $55(".opencode-usage-panel");
-  const reported = openCodeHasReportedTokens(usage);
+function buildAllDeUsagePanel(usage) {
+  const panel = $55(".allde-usage-panel");
+  const reported = allDeHasReportedTokens(usage);
   const models = Array.isArray(usage.models) ? usage.models.filter((model) => typeof model === "string" && model).join(", ") : "";
   const route = models ? usage.provider ? `${usage.provider} / ${models}` : models : usage.provider;
   if (reported) {
-    const title = append(panel, $55(".opencode-usage-panel-title"));
-    const titleLabel = append(title, $55("span.opencode-usage-panel-title-label"));
+    const title = append(panel, $55(".allde-usage-panel-title"));
+    const titleLabel = append(title, $55("span.allde-usage-panel-title-label"));
     append(titleLabel, $55("span.codicon.codicon-database"));
     append(titleLabel, $55("span", void 0, "\u672C\u8F6E\u7528\u91CF"));
-    append(title, $55("span.opencode-usage-panel-title-value", void 0, formatOpenCodeExactTokens(usage.total)));
-    append(panel, $55(".opencode-usage-panel-rule"));
-    openCodeUsageRows(append(panel, $55("dl.opencode-usage-panel-details")), [
+    append(title, $55("span.allde-usage-panel-title-value", void 0, formatAllDeExactTokens(usage.total)));
+    append(panel, $55(".allde-usage-panel-rule"));
+    allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), [
       ["\u63D0\u4F9B\u65B9 / \u6A21\u578B", route],
-      ["\u7F13\u5B58\u547D\u4E2D", openCodeCacheHit(usage)],
-      ["\u672A\u7F13\u5B58\u8F93\u5165", openCodeUsageNumber(usage.input) > 0 ? formatOpenCodeExactTokens(usage.input) : void 0],
-      ["\u7F13\u5B58\u8BFB\u53D6", openCodeUsageNumber(usage.cacheRead) > 0 ? formatOpenCodeExactTokens(usage.cacheRead) : void 0],
-      ["\u7F13\u5B58\u5199\u5165", openCodeUsageNumber(usage.cacheWrite) > 0 ? formatOpenCodeExactTokens(usage.cacheWrite) : void 0],
-      ["\u8F93\u51FA", openCodeUsageNumber(usage.output) > 0 ? formatOpenCodeExactTokens(usage.output) : void 0, openCodeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatOpenCodeExactTokens(usage.reasoning)}\uFF09` : void 0]
+      ["\u7F13\u5B58\u547D\u4E2D", allDeCacheHit(usage)],
+      ["\u672A\u7F13\u5B58\u8F93\u5165", allDeUsageNumber(usage.input) > 0 ? formatAllDeExactTokens(usage.input) : void 0],
+      ["\u7F13\u5B58\u8BFB\u53D6", allDeUsageNumber(usage.cacheRead) > 0 ? formatAllDeExactTokens(usage.cacheRead) : void 0],
+      ["\u7F13\u5B58\u5199\u5165", allDeUsageNumber(usage.cacheWrite) > 0 ? formatAllDeExactTokens(usage.cacheWrite) : void 0],
+      ["\u8F93\u51FA", allDeUsageNumber(usage.output) > 0 ? formatAllDeExactTokens(usage.output) : void 0, allDeUsageNumber(usage.reasoning) > 0 ? `\uFF08\u5176\u4E2D\u63A8\u7406 ${formatAllDeExactTokens(usage.reasoning)}\uFF09` : void 0]
     ]);
   }
   const perfRows = [
-    ["\u8F93\u51FA\u901F\u5EA6", reported && typeof usage.tps === "number" && usage.tps > 0 ? `${formatOpenCodeTps(usage.tps)} tok/s` : void 0],
-    ["\u9996 token", usage.ttftMs !== void 0 && usage.ttftMs !== null && openCodeUsageNumber(usage.ttftMs) > 0 ? `${formatOpenCodeShortDuration(usage.ttftMs)}${openCodeUsageNumber(usage.ttftCount) > 1 ? "\uFF08\u5E73\u5747\uFF09" : ""}` : void 0],
-    ["\u6A21\u578B\u7528\u65F6", openCodeUsageNumber(usage.llmMs) > 0 ? formatOpenCodeShortDuration(usage.llmMs) : void 0],
-    ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", openCodeUsageNumber(usage.toolMs) > 0 ? formatOpenCodeShortDuration(usage.toolMs) : void 0],
-    ["\u672C\u8F6E\u7528\u65F6", openCodeUsageNumber(usage.durationMs) > 0 ? formatOpenCodeDuration(usage.durationMs) : void 0],
-    ["\u6B65\u6570", openCodeUsageNumber(usage.steps) > 0 ? String(usage.steps) : void 0]
+    ["\u8F93\u51FA\u901F\u5EA6", reported && typeof usage.tps === "number" && usage.tps > 0 ? `${formatAllDeTps(usage.tps)} tok/s` : void 0],
+    ["\u9996 token", usage.ttftMs !== void 0 && usage.ttftMs !== null && allDeUsageNumber(usage.ttftMs) > 0 ? `${formatAllDeShortDuration(usage.ttftMs)}${allDeUsageNumber(usage.ttftCount) > 1 ? "\uFF08\u5E73\u5747\uFF09" : ""}` : void 0],
+    ["\u6A21\u578B\u7528\u65F6", allDeUsageNumber(usage.llmMs) > 0 ? formatAllDeShortDuration(usage.llmMs) : void 0],
+    ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", allDeUsageNumber(usage.toolMs) > 0 ? formatAllDeShortDuration(usage.toolMs) : void 0],
+    ["\u672C\u8F6E\u7528\u65F6", allDeUsageNumber(usage.durationMs) > 0 ? formatAllDeDuration(usage.durationMs) : void 0],
+    ["\u6B65\u6570", allDeUsageNumber(usage.steps) > 0 ? String(usage.steps) : void 0]
   ];
   if (perfRows.some(([, v]) => v !== void 0 && v !== "")) {
-    append(panel, $55(".opencode-usage-panel-section", void 0, "\u6027\u80FD"));
-    openCodeUsageRows(append(panel, $55("dl.opencode-usage-panel-details")), perfRows);
+    append(panel, $55(".allde-usage-panel-section", void 0, "\u6027\u80FD"));
+    allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), perfRows);
   }
   const session = !usage.duty && usage.session && typeof usage.session === "object" ? usage.session : void 0;
-  if (session && openCodeUsageNumber(session.turns) > 0) {
-    const sessionReported = openCodeUsageNumber(session.reportedSteps) > 0 && openCodeUsageNumber(session.total) > 0;
-    append(panel, $55(".opencode-usage-panel-section", void 0, "\u4F1A\u8BDD\u7EDF\u8BA1"));
-    openCodeUsageRows(append(panel, $55("dl.opencode-usage-panel-details")), [
-      ["\u8F6E\u6B21", openCodeUsageNumber(session.steps) > 0 ? `${session.turns} \u8F6E \xB7 ${openCodeUsageNumber(session.steps)} \u6B65` : `${session.turns} \u8F6E`],
-      ["Token \u7528\u91CF", sessionReported ? formatOpenCodeExactTokens(session.total) : void 0],
-      ["\u7F13\u5B58\u547D\u4E2D", sessionReported ? openCodeCacheHit(session, 0) : void 0],
-      ["\u8F93\u51FA", sessionReported && openCodeUsageNumber(session.output) > 0 ? formatOpenCodeExactTokens(session.output) : void 0],
-      ["\u8F93\u51FA\u901F\u5EA6", sessionReported && openCodeUsageNumber(session.speedMs) > 0 && openCodeUsageNumber(session.speedTokens) > 0 ? `${formatOpenCodeTps(openCodeUsageNumber(session.speedTokens) / (session.speedMs / 1e3))} tok/s` : void 0],
-      ["\u9996 token", openCodeUsageNumber(session.ttftCount) > 0 && openCodeUsageNumber(session.ttftMsTotal) > 0 ? `${formatOpenCodeShortDuration(openCodeUsageNumber(session.ttftMsTotal) / session.ttftCount)}\uFF08\u5E73\u5747\uFF09` : void 0],
-      ["\u6A21\u578B\u7528\u65F6", openCodeUsageNumber(session.llmMs) > 0 ? formatOpenCodeShortDuration(session.llmMs) : void 0],
-      ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", openCodeUsageNumber(session.toolMs) > 0 ? formatOpenCodeShortDuration(session.toolMs) : void 0]
+  if (session && allDeUsageNumber(session.turns) > 0) {
+    const sessionReported = allDeUsageNumber(session.reportedSteps) > 0 && allDeUsageNumber(session.total) > 0;
+    append(panel, $55(".allde-usage-panel-section", void 0, "\u4F1A\u8BDD\u7EDF\u8BA1"));
+    allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), [
+      ["\u8F6E\u6B21", allDeUsageNumber(session.steps) > 0 ? `${session.turns} \u8F6E \xB7 ${allDeUsageNumber(session.steps)} \u6B65` : `${session.turns} \u8F6E`],
+      ["Token \u7528\u91CF", sessionReported ? formatAllDeExactTokens(session.total) : void 0],
+      ["\u7F13\u5B58\u547D\u4E2D", sessionReported ? allDeCacheHit(session, 0) : void 0],
+      ["\u8F93\u51FA", sessionReported && allDeUsageNumber(session.output) > 0 ? formatAllDeExactTokens(session.output) : void 0],
+      ["\u8F93\u51FA\u901F\u5EA6", sessionReported && allDeUsageNumber(session.speedMs) > 0 && allDeUsageNumber(session.speedTokens) > 0 ? `${formatAllDeTps(allDeUsageNumber(session.speedTokens) / (session.speedMs / 1e3))} tok/s` : void 0],
+      ["\u9996 token", allDeUsageNumber(session.ttftCount) > 0 && allDeUsageNumber(session.ttftMsTotal) > 0 ? `${formatAllDeShortDuration(allDeUsageNumber(session.ttftMsTotal) / session.ttftCount)}\uFF08\u5E73\u5747\uFF09` : void 0],
+      ["\u6A21\u578B\u7528\u65F6", allDeUsageNumber(session.llmMs) > 0 ? formatAllDeShortDuration(session.llmMs) : void 0],
+      ["\u5DE5\u5177\u8C03\u7528\u7528\u65F6", allDeUsageNumber(session.toolMs) > 0 ? formatAllDeShortDuration(session.toolMs) : void 0]
     ]);
   }
   return panel;
@@ -844,7 +844,7 @@ function buildOpenCodeUsagePanel(usage) {
 function ocWatchIsDutyResponse(element) {
   try {
     if (element?.requestId && globalThis.__ocWatchDutyRequests?.has(element.requestId)) return true;
-    if (element?.result?.metadata?.opencodeTurnUsage?.duty) return true;
+    if (element?.result?.metadata?.alldeTurnUsage?.duty) return true;
     const req = element?.model?.request;
     const sel = !element?.isComplete ? element?.model?.session?.inputModel?.state?.get?.()?.selectedModel : void 0;
     return [req?.modelId, req?.modelMetadata?.id, req?.modelMetadata?.identifier, sel?.identifier, sel?.metadata?.id].some((id) => String(id || "").includes("oc-duty:"));
@@ -860,23 +860,23 @@ function ocWatchMarkDuty(requestId) {
 }
 function ocWatchFooterUsage(element, usage) {
   if (!ocWatchIsDutyResponse(element)) return usage;
-  const ms = openCodeUsageNumber(usage?.durationMs);
+  const ms = allDeUsageNumber(usage?.durationMs);
   return { duty: true, ...(ms > 0 ? { durationMs: ms } : {}) };
 }
-function renderOpenCodeTurnUsage(container3, usage, hoverRef, hoverService) {
+function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
   if (!usage || typeof usage !== "object") {
     hoverRef.clear();
     return;
   }
   const hasElapsed = !!container3.querySelector?.(".chat-response-elapsed");
-  const reported = openCodeHasReportedTokens(usage);
+  const reported = allDeHasReportedTokens(usage);
   // no-unreported-tok-20261129: 值守或未返回 token 的回复一律不显示「用量未返回」胶囊及未返回悬停信息，仅保留真实用时
   if (!reported) {
     hoverRef.clear();
-    const ms = openCodeUsageNumber(usage.durationMs);
+    const ms = allDeUsageNumber(usage.durationMs);
     if (ms > 0 && !hasElapsed) {
       if (container3.childElementCount > 0) append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
-      append(container3, $55("span.opencode-usage-meta", void 0, formatOpenCodeDuration(ms)));
+      append(container3, $55("span.allde-usage-meta", void 0, formatAllDeDuration(ms)));
       container3.classList.remove("hidden");
     }
     return;
@@ -884,15 +884,15 @@ function renderOpenCodeTurnUsage(container3, usage, hoverRef, hoverService) {
   if (container3.childElementCount > 0) {
     append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
   }
-  const pill = append(container3, $55("span.opencode-usage-pill", { tabindex: "0", role: "button" }));
+  const pill = append(container3, $55("span.allde-usage-pill", { tabindex: "0", role: "button" }));
   append(pill, $55("span.codicon.codicon-database"));
-  append(pill, $55("span.opencode-usage-pill-label", void 0, `\u7528\u91CF ${formatOpenCodeCompactTokens(usage.total)} tok`));
+  append(pill, $55("span.allde-usage-pill-label", void 0, `\u7528\u91CF ${formatAllDeCompactTokens(usage.total)} tok`));
   const meta = [];
-  if (typeof usage.tps === "number" && usage.tps > 0) meta.push(`${formatOpenCodeTps(usage.tps)} tok/s`);
-  if (openCodeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatOpenCodeDuration(usage.durationMs));
-  if (meta.length) append(container3, $55("span.opencode-usage-meta", void 0, meta.join(" \xB7 ")));
-  pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatOpenCodeExactTokens(usage.total)}`;
-  hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildOpenCodeUsagePanel(usage) });
+  if (typeof usage.tps === "number" && usage.tps > 0) meta.push(`${formatAllDeTps(usage.tps)} tok/s`);
+  if (allDeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatAllDeDuration(usage.durationMs));
+  if (meta.length) append(container3, $55("span.allde-usage-meta", void 0, meta.join(" \xB7 ")));
+  pill.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(usage.total)}`;
+  hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), pill, { element: () => buildAllDeUsagePanel(usage) });
   container3.classList.remove("hidden");
 }
 
@@ -1115,36 +1115,36 @@ var OC_REPLY_TASK_BAR_CSS = `
   word-break: break-word;
 }
 /* 工具调用行：压缩行高和行间距 */
-.interactive-item-container .value .chat-tool-invocation-part.opencode-chat-card-tool {
+.interactive-item-container .value .chat-tool-invocation-part.allde-chat-card-tool {
   margin: 0 !important;
   padding: 0 !important;
 }
-.interactive-item-container .value .opencode-chat-activity {
+.interactive-item-container .value .allde-chat-activity {
   margin: 0 !important;
 }
-.interactive-item-container .value .opencode-chat-activity[open] {
+.interactive-item-container .value .allde-chat-activity[open] {
   margin: 2px 0 !important;
 }
-.interactive-item-container .value .opencode-chat-activity-header {
+.interactive-item-container .value .allde-chat-activity-header {
   min-height: 22px;
   padding: 2px 6px;
   gap: 6px;
   line-height: 18px;
 }
-.interactive-item-container .value .opencode-chat-activity-labels {
+.interactive-item-container .value .allde-chat-activity-labels {
   flex-direction: row;
   align-items: baseline;
   gap: 6px;
 }
-.interactive-item-container .value .opencode-chat-activity-title {
+.interactive-item-container .value .allde-chat-activity-title {
   flex: 0 1 auto;
   min-width: 0;
 }
-.interactive-item-container .value .opencode-chat-activity-subtitle {
+.interactive-item-container .value .allde-chat-activity-subtitle {
   flex: 1 1 0;
   min-width: 0;
 }
-.interactive-item-container .value .opencode-chat-activity-body {
+.interactive-item-container .value .allde-chat-activity-body {
   gap: 6px;
   padding: 2px 8px 6px 30px;
 }
@@ -1186,7 +1186,7 @@ function upvoteAnimationSettingToEnum(value2) {
 }
 
 
-// OpenCode chat-hover-second-time: 悬停在任意思考块、工具调用、中途回复段落、消息气泡、任务栏或状态行上时，在侧边显示精确到秒的出现时间
+// AllDe chat-hover-second-time: 悬停在任意思考块、工具调用、中途回复段落、消息气泡、任务栏或状态行上时，在侧边显示精确到秒的出现时间
 var OC_CHAT_BLOCK_TIME_CACHE = /* @__PURE__ */ new Map();
 var OC_CHAT_HOVER_DOCS = /* @__PURE__ */ new WeakSet();
 var OC_MD_BLOCK_TAGS = new Set(["P", "UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "H1", "H2", "H3", "H4", "H5", "H6", "HR", "DETAILS"]);
@@ -1339,11 +1339,11 @@ globalThis.__ocRestampMarkdownDom = (domNode) => {
 };
 
 // Visible tool content, not the enclosing disclosure or its action toolbar.
-var OC_TOOL_TIME_LEAVES = ".chat-confirmation-widget-title, .chat-tool-invocation-part .progress-container, .chat-collapsible-io-part > *, .opencode-chat-activity-section, .opencode-chat-activity-metrics, .opencode-chat-mini-diff-header, .opencode-chat-mini-diff-code, .chat-collapsible-hover-container > .monaco-button";
-var OC_SUB_ITEM_SELECTOR = "details.opencode-chat-activity, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-artifact-card, .oc-chat-artifact, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, details.oc-qa-receipt, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .chat-tool-invocation-part, " + OC_TOOL_TIME_LEAVES;
-var OC_HOVER_CONTAINER_EXCLUDE = ".interactive-item-container, .interactive-response, .interactive-request, .value, .header, .interactive-response .chat-markdown-part, .interactive-response .rendered-markdown, .chat-thinking-box, .chat-used-context, .chat-used-context-label:not(summary), .chat-thinking-collapsible, .chat-used-context-list, .chat-thinking-tool-wrapper, .chat-collapsible-hover-container, .oc-reply-task-slot, .oc-reply-task-card.expanded, .oc-reply-task-body, .oc-turn-files, .oc-chat-changes, .oc-chat-changes-list, .oc-chat-artifacts, .oc-chat-web-sources, .oc-web-sources-list, .oc-chat-related, .oc-related-list, .opencode-chat-card-tool, .opencode-chat-activity-body, .oc-tool-batch-items, .oc-qa-receipt-body, details.completed-response-disclosure, details.oc-tool-batch-group, details.opencode-chat-activity, details.oc-qa-receipt[open], details[open]:not(.completed-response-disclosure):not(.oc-tool-batch-group):not(.opencode-chat-activity)";
-var OC_HOVER_BOX_CARDS = ".interactive-request .value .rendered-markdown, .chat-request-bubble, .rendered-markdown > .code, .interactive-result-code-block, .chat-codeblock, .chat-codeblock-pill-widget, .collapsed-code-block, .rendered-markdown-table-scroll-wrapper, pre, table, blockquote, hr, .oc-artifact-card, .oc-chat-artifact, .oc-vsc-file, .oc-art-frameless-media, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-activity-inline-visual, .oc-qa-receipt-header, .oc-qa-receipt-row, details.oc-qa-receipt:not([open]), .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-title-row, .oc-reply-task-item, .opencode-chat-activity-item, details.opencode-chat-activity > summary, summary.completed-response-summary, summary.oc-tool-batch-summary, .chat-used-context-label > .monaco-button, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .opencode-run-clock, .chat-response-timing, .opencode-usage-pill, .chat-request-timestamp";
-var OC_LAZY_STAMP_SELECTOR = ".interactive-request .value .rendered-markdown, .interactive-response .rendered-markdown > p, .interactive-response .rendered-markdown > h1, .interactive-response .rendered-markdown > h2, .interactive-response .rendered-markdown > h3, .interactive-response .rendered-markdown > h4, .interactive-response .rendered-markdown > h5, .interactive-response .rendered-markdown > h6, .interactive-response .rendered-markdown li, .interactive-response .rendered-markdown > pre, .interactive-response .rendered-markdown > blockquote, .interactive-response .rendered-markdown > table, .interactive-response .rendered-markdown > hr, .interactive-response .rendered-markdown > .code, .interactive-response .rendered-markdown > .interactive-result-code-block, .interactive-response .rendered-markdown > .chat-codeblock, .interactive-response .rendered-markdown > .chat-codeblock-pill-widget, .interactive-response .rendered-markdown > .collapsed-code-block, .interactive-response .rendered-markdown > .rendered-markdown-table-scroll-wrapper, .interactive-response .rendered-markdown > .monaco-scrollable-element, .interactive-response .rendered-markdown > details > summary, .chat-used-context-label > .monaco-button, .chat-thinking-item:not(.chat-thinking-spinner-item), summary.completed-response-summary, summary.oc-tool-batch-summary, details.opencode-chat-activity > summary, .opencode-chat-activity-item, .oc-activity-inline-visual, .oc-chat-artifact, .oc-artifact-card, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-item, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .opencode-run-clock, .chat-response-timing, .opencode-usage-pill, .chat-request-timestamp, " + OC_TOOL_TIME_LEAVES;
+var OC_TOOL_TIME_LEAVES = ".chat-confirmation-widget-title, .chat-tool-invocation-part .progress-container, .chat-collapsible-io-part > *, .allde-chat-activity-section, .allde-chat-activity-metrics, .allde-chat-mini-diff-header, .allde-chat-mini-diff-code, .chat-collapsible-hover-container > .monaco-button";
+var OC_SUB_ITEM_SELECTOR = "details.allde-chat-activity, .allde-chat-activity-item, .oc-activity-inline-visual, .oc-artifact-card, .oc-chat-artifact, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, details.oc-qa-receipt, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .chat-tool-invocation-part, " + OC_TOOL_TIME_LEAVES;
+var OC_HOVER_CONTAINER_EXCLUDE = ".interactive-item-container, .interactive-response, .interactive-request, .value, .header, .interactive-response .chat-markdown-part, .interactive-response .rendered-markdown, .chat-thinking-box, .chat-used-context, .chat-used-context-label:not(summary), .chat-thinking-collapsible, .chat-used-context-list, .chat-thinking-tool-wrapper, .chat-collapsible-hover-container, .oc-reply-task-slot, .oc-reply-task-card.expanded, .oc-reply-task-body, .oc-turn-files, .oc-chat-changes, .oc-chat-changes-list, .oc-chat-artifacts, .oc-chat-web-sources, .oc-web-sources-list, .oc-chat-related, .oc-related-list, .allde-chat-card-tool, .allde-chat-activity-body, .oc-tool-batch-items, .oc-qa-receipt-body, details.completed-response-disclosure, details.oc-tool-batch-group, details.allde-chat-activity, details.oc-qa-receipt[open], details[open]:not(.completed-response-disclosure):not(.oc-tool-batch-group):not(.allde-chat-activity)";
+var OC_HOVER_BOX_CARDS = ".interactive-request .value .rendered-markdown, .chat-request-bubble, .rendered-markdown > .code, .interactive-result-code-block, .chat-codeblock, .chat-codeblock-pill-widget, .collapsed-code-block, .rendered-markdown-table-scroll-wrapper, pre, table, blockquote, hr, .oc-artifact-card, .oc-chat-artifact, .oc-vsc-file, .oc-art-frameless-media, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-activity-inline-visual, .oc-qa-receipt-header, .oc-qa-receipt-row, details.oc-qa-receipt:not([open]), .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-title-row, .oc-reply-task-item, .allde-chat-activity-item, details.allde-chat-activity > summary, summary.completed-response-summary, summary.oc-tool-batch-summary, .chat-used-context-label > .monaco-button, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .allde-run-clock, .chat-response-timing, .allde-usage-pill, .chat-request-timestamp";
+var OC_LAZY_STAMP_SELECTOR = ".interactive-request .value .rendered-markdown, .interactive-response .rendered-markdown > p, .interactive-response .rendered-markdown > h1, .interactive-response .rendered-markdown > h2, .interactive-response .rendered-markdown > h3, .interactive-response .rendered-markdown > h4, .interactive-response .rendered-markdown > h5, .interactive-response .rendered-markdown > h6, .interactive-response .rendered-markdown li, .interactive-response .rendered-markdown > pre, .interactive-response .rendered-markdown > blockquote, .interactive-response .rendered-markdown > table, .interactive-response .rendered-markdown > hr, .interactive-response .rendered-markdown > .code, .interactive-response .rendered-markdown > .interactive-result-code-block, .interactive-response .rendered-markdown > .chat-codeblock, .interactive-response .rendered-markdown > .chat-codeblock-pill-widget, .interactive-response .rendered-markdown > .collapsed-code-block, .interactive-response .rendered-markdown > .rendered-markdown-table-scroll-wrapper, .interactive-response .rendered-markdown > .monaco-scrollable-element, .interactive-response .rendered-markdown > details > summary, .chat-used-context-label > .monaco-button, .chat-thinking-item:not(.chat-thinking-spinner-item), summary.completed-response-summary, summary.oc-tool-batch-summary, details.allde-chat-activity > summary, .allde-chat-activity-item, .oc-activity-inline-visual, .oc-chat-artifact, .oc-artifact-card, .oc-chat-changes-header, .oc-chat-changes-row, .oc-web-sources-bar, .oc-web-source-row, .oc-related-bar, .oc-related-pill, .oc-vsc-progress-widget, .oc-qa-receipt-header, .oc-qa-receipt-row, .chat-question-carousel-container, .oc-reply-task-head, .oc-reply-task-item, .chat-request-bubble, .chat-attached-context-attachment, .oc-pasted-chip, .oc-json-rename-card, .chat-notification-widget, .allde-run-clock, .chat-response-timing, .allde-usage-pill, .chat-request-timestamp, " + OC_TOOL_TIME_LEAVES;
 
 function ocStampDisclosureAndBatches(valueEl, ownerId, fallbackTs) {
   if (!valueEl) return;
@@ -1393,15 +1393,15 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
     const headerUser = templateData.header.querySelector?.(".user") || null;
     if (headerUser) headerUser.dataset.ocAppearedAt = String(baseTs);
   }
-  if (templateData.openCodeRunClock) templateData.openCodeRunClock.dataset.ocAppearedAt = String(baseTs);
-  if (templateData.openCodeReplyTaskSlot && !templateData.openCodeReplyTaskSlot.classList.contains("hidden")) {
+  if (templateData.allDeRunClock) templateData.allDeRunClock.dataset.ocAppearedAt = String(baseTs);
+  if (templateData.allDeReplyTaskSlot && !templateData.allDeReplyTaskSlot.classList.contains("hidden")) {
     const slotTs = ocCacheBlockTime(ownerId + ":taskSlot", isDone ? baseTs : Date.now());
-    delete templateData.openCodeReplyTaskSlot.dataset.ocAppearedAt;
-    const taskCard = templateData.openCodeReplyTaskSlot.querySelector?.(".oc-reply-task-card");
+    delete templateData.allDeReplyTaskSlot.dataset.ocAppearedAt;
+    const taskCard = templateData.allDeReplyTaskSlot.querySelector?.(".oc-reply-task-card");
     if (taskCard) delete taskCard.dataset.ocAppearedAt;
-    const slotHdr = templateData.openCodeReplyTaskSlot.querySelector?.(".oc-reply-task-head, :scope > .oc-reply-task-header, :scope > .oc-reply-task-summary, :scope > .monaco-button");
+    const slotHdr = templateData.allDeReplyTaskSlot.querySelector?.(".oc-reply-task-head, :scope > .oc-reply-task-header, :scope > .oc-reply-task-summary, :scope > .monaco-button");
     if (slotHdr) slotHdr.dataset.ocAppearedAt = String(slotTs);
-    const items = templateData.openCodeReplyTaskSlot.querySelectorAll?.(".oc-reply-task-item") ?? [];
+    const items = templateData.allDeReplyTaskSlot.querySelectorAll?.(".oc-reply-task-item") ?? [];
     for (let i = 0; i < items.length; i++) {
       items[i].dataset.ocAppearedAt = String(ocCacheBlockTime(ownerId + ":taskItem:" + i, isDone ? slotTs : Date.now()));
     }
@@ -1485,7 +1485,7 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
   if (templateData.footerDetailsContainer) {
     const fTiming = templateData.footerDetailsContainer.querySelector?.(".chat-response-timing");
     if (fTiming) fTiming.dataset.ocAppearedAt = String(doneTs);
-    const fUsage = templateData.footerDetailsContainer.querySelector?.(".opencode-usage-pill");
+    const fUsage = templateData.footerDetailsContainer.querySelector?.(".allde-usage-pill");
     if (fUsage) fUsage.dataset.ocAppearedAt = String(doneTs);
   }
   ocStampDisclosureAndBatches(templateData.value, ownerId, baseTs);
@@ -1830,16 +1830,16 @@ var ChatListItemRenderer = class extends Disposable {
     this._ocActiveTaskTemplates = /* @__PURE__ */ new Set();
     this._ocExpandedTaskIds = /* @__PURE__ */ new Set();
     if (typeof this.delegate?.onDidScroll === "function") {
-      this._register(this.delegate.onDidScroll(() => this.syncOpenCodePinnedTaskBars()));
+      this._register(this.delegate.onDidScroll(() => this.syncAllDePinnedTaskBars()));
     }
     if (this.delegate?.container) {
-      this._register(addDisposableListener(this.delegate.container, "scroll", () => this.syncOpenCodePinnedTaskBars(), true));
+      this._register(addDisposableListener(this.delegate.container, "scroll", () => this.syncAllDePinnedTaskBars(), true));
     }
     const ocBridgeListeners = globalThis.__ocBridgeTasksListeners ??= /* @__PURE__ */ new Set();
     const ocOnBridgeTasks = () => {
       for (const tpl of [...this._ocActiveTaskTemplates]) {
         if (tpl.currentElement && isResponseVM(tpl.currentElement)) {
-          this.updateOpenCodeReplyTaskBar(tpl.currentElement, tpl);
+          this.updateAllDeReplyTaskBar(tpl.currentElement, tpl);
         }
       }
     };
@@ -2129,16 +2129,16 @@ var ChatListItemRenderer = class extends Disposable {
     const detailContainer = append(detailContainerParent ?? user, $55("span.detail-container"));
     const detail2 = append(detailContainer, $55("span.detail"));
     append(detailContainer, $55("span.chat-animated-ellipsis"));
-    const openCodeReplyTaskSlot = append(valueParent, $55(".oc-reply-task-slot.hidden"));
+    const allDeReplyTaskSlot = append(valueParent, $55(".oc-reply-task-slot.hidden"));
     const value2 = append(valueParent, $55(".value"));
     const requestTimestampContainer = append(valueParent, $55(".chat-request-timestamp-container"));
     const elementDisposables = templateDisposables.add(new DisposableStore());
     const completedResponseDisclosureDisposables = templateDisposables.add(new DisposableStore());
     const responseTokenStatsHover = templateDisposables.add(new MutableDisposable());
-    const openCodeUsageHover = templateDisposables.add(new MutableDisposable());
-    const openCodeRunClockTimer = templateDisposables.add(new MutableDisposable());
-    const openCodeReplyTaskDisposables = templateDisposables.add(new DisposableStore());
-    const openCodeRunClock = append(rowContainer, $55(".opencode-run-clock"));
+    const allDeUsageHover = templateDisposables.add(new MutableDisposable());
+    const allDeRunClockTimer = templateDisposables.add(new MutableDisposable());
+    const allDeReplyTaskDisposables = templateDisposables.add(new DisposableStore());
+    const allDeRunClock = append(rowContainer, $55(".allde-run-clock"));
     const footerToolbarContainer = append(rowContainer, $55(".chat-footer-toolbar"));
     if (this.rendererOptions.noFooter) {
       footerToolbarContainer.classList.add("hidden");
@@ -2204,7 +2204,7 @@ var ChatListItemRenderer = class extends Disposable {
     }));
     const connectionObserver = document.createElement("connection-observer");
     append(container3, connectionObserver);
-    const template2 = { header: header2, avatarContainer, requestHover, username, detail: detail2, openCodeReplyTaskSlot, openCodeReplyTaskDisposables, value: value2, requestTimestampContainer, rowContainer, elementDisposables, templateDisposables, contextKeyService, instantiationService: scopedInstantiationService, agentHover, titleToolbar, footerToolbar, footerToolbarContainer, footerDetailsContainer, disabledOverlay, checkpointToolbar, checkpointRestoreToolbar, checkpointContainer, checkpointRestoreContainer, completedResponseDisclosureDisposables, responseTokenStatsHover, feedbackSurveyWidget, openCodeUsageHover, openCodeRunClockTimer, openCodeRunClock };
+    const template2 = { header: header2, avatarContainer, requestHover, username, detail: detail2, allDeReplyTaskSlot, allDeReplyTaskDisposables, value: value2, requestTimestampContainer, rowContainer, elementDisposables, templateDisposables, contextKeyService, instantiationService: scopedInstantiationService, agentHover, titleToolbar, footerToolbar, footerToolbarContainer, footerDetailsContainer, disabledOverlay, checkpointToolbar, checkpointRestoreToolbar, checkpointContainer, checkpointRestoreContainer, completedResponseDisclosureDisposables, responseTokenStatsHover, feedbackSurveyWidget, allDeUsageHover, allDeRunClockTimer, allDeRunClock };
     this.templateDataByRow.set(rowContainer, template2);
     templateDisposables.add(this._onDidUpdateViewModel.event(() => {
       if (!template2.currentElement || !this.viewModel?.sessionResource || !isEqual2(template2.currentElement.sessionResource, this.viewModel.sessionResource)) {
@@ -2278,12 +2278,12 @@ var ChatListItemRenderer = class extends Disposable {
    * Live elapsed clock under a response that is still running (dsh RunningStatus):
    * ticks once a second from the response start and hides itself on completion.
    */
-  updateOpenCodeRunClock(element, templateData, onComplete) {
-    const clock = templateData.openCodeRunClock;
+  updateAllDeRunClock(element, templateData, onComplete) {
+    const clock = templateData.allDeRunClock;
     if (!clock) {
       return;
     }
-    templateData.openCodeRunClockTimer.clear();
+    templateData.allDeRunClockTimer.clear();
     clearNode(clock);
     clock.classList.remove("active");
     const isClockFinished = () => {
@@ -2301,20 +2301,20 @@ var ChatListItemRenderer = class extends Disposable {
       return;
     }
     const startedAt = typeof element.model.timestamp === "number" ? element.model.timestamp : Date.now();
-    append(clock, $55("span.opencode-run-clock-dot", { "aria-hidden": "true" }));
-    const label3 = append(clock, $55("span.opencode-run-clock-label"));
-    // OpenCode: 只有拿到真实 token 用量时才在「运行中，用时」后面显示实时 token 与悬停清单；值守或未返回 token 时绝不显示「0 tok」或「未返回」悬停框
-    const ocTok = append(clock, $55("span.opencode-usage-pill.opencode-run-clock-tokens", { tabindex: "0", role: "button" }));
-    const ocLiveCache = globalThis.__openCodeLiveUsageCache ??= /* @__PURE__ */ new Map();
+    append(clock, $55("span.allde-run-clock-dot", { "aria-hidden": "true" }));
+    const label3 = append(clock, $55("span.allde-run-clock-label"));
+    // AllDe: 只有拿到真实 token 用量时才在「运行中，用时」后面显示实时 token 与悬停清单；值守或未返回 token 时绝不显示「0 tok」或「未返回」悬停框
+    const ocTok = append(clock, $55("span.allde-usage-pill.allde-run-clock-tokens", { tabindex: "0", role: "button" }));
+    const ocLiveCache = globalThis.__allDeLiveUsageCache ??= /* @__PURE__ */ new Map();
     let ocLiveUsage = ocLiveCache.get(element.requestId);
     const ocWatchDuty = ocWatchIsDutyResponse(element);
     const ocIsDuty = (u) => !!u?.duty || ocWatchIsDutyResponse(element);
-    let ocShowTok = !ocWatchDuty && !ocIsDuty(ocLiveUsage) && openCodeHasReportedTokens(ocLiveUsage);
-    const ocTokLabel = append(ocTok, $55("span.opencode-usage-pill-label", void 0, ocShowTok ? `${openCodeUsageNumber(ocLiveUsage.estimatedOutput) > 0 ? "\u2248" : ""}${formatOpenCodeCompactTokens(ocLiveUsage.total)} tok` : ""));
+    let ocShowTok = !ocWatchDuty && !ocIsDuty(ocLiveUsage) && allDeHasReportedTokens(ocLiveUsage);
+    const ocTokLabel = append(ocTok, $55("span.allde-usage-pill-label", void 0, ocShowTok ? `${allDeUsageNumber(ocLiveUsage.estimatedOutput) > 0 ? "\u2248" : ""}${formatAllDeCompactTokens(ocLiveUsage.total)} tok` : ""));
     ocTok.style.display = ocShowTok ? "" : "none";
-    if (ocShowTok) ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatOpenCodeExactTokens(ocLiveUsage.total)}`;
+    if (ocShowTok) ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(ocLiveUsage.total)}`;
     let ocLivePending = false;
-    const ocHover = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocTok, { element: () => ocShowTok && openCodeHasReportedTokens(ocLiveUsage) ? buildOpenCodeUsagePanel({ ...ocLiveUsage, durationMs: Math.max(openCodeUsageNumber(ocLiveUsage.durationMs), Date.now() - startedAt) }) : $55("span") });
+    const ocHover = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocTok, { element: () => ocShowTok && allDeHasReportedTokens(ocLiveUsage) ? buildAllDeUsagePanel({ ...ocLiveUsage, durationMs: Math.max(allDeUsageNumber(ocLiveUsage.durationMs), Date.now() - startedAt) }) : $55("span") });
     templateData.elementDisposables.add(ocHover);
     const ocPaintClock = () => {
       const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)}${ocShowTok ? " \xB7" : ""}`;
@@ -2323,7 +2323,7 @@ var ChatListItemRenderer = class extends Disposable {
     const ocFetchLive = () => {
       if (ocLivePending || element.isComplete) return;
       ocLivePending = true;
-      Promise.resolve(this.commandService.executeCommand("opencode.liveTurnUsage", element.requestId)).then((usage) => {
+      Promise.resolve(this.commandService.executeCommand("allde.liveTurnUsage", element.requestId)).then((usage) => {
         if (usage && typeof usage === "object") {
           ocLiveUsage = usage;
           if (ocWatchDuty || ocIsDuty(usage)) {
@@ -2337,11 +2337,11 @@ var ChatListItemRenderer = class extends Disposable {
           ocLiveCache.delete(element.requestId);
           ocLiveCache.set(element.requestId, usage);
           if (ocLiveCache.size > 50) ocLiveCache.delete(ocLiveCache.keys().next().value);
-          if (openCodeHasReportedTokens(usage)) {
+          if (allDeHasReportedTokens(usage)) {
             ocShowTok = true;
             ocTok.style.display = "";
-            ocTokLabel.textContent = `${openCodeUsageNumber(usage.estimatedOutput) > 0 ? "\u2248" : ""}${formatOpenCodeCompactTokens(usage.total)} tok`;
-            ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatOpenCodeExactTokens(usage.total)}`;
+            ocTokLabel.textContent = `${allDeUsageNumber(usage.estimatedOutput) > 0 ? "\u2248" : ""}${formatAllDeCompactTokens(usage.total)} tok`;
+            ocTok.ariaLabel = `\u672C\u8F6E\u7528\u91CF ${formatAllDeExactTokens(usage.total)}`;
           } else {
             ocShowTok = false;
             ocTok.style.display = "none";
@@ -2400,28 +2400,28 @@ var ChatListItemRenderer = class extends Disposable {
       handle = targetWindow.setTimeout(tick, focused ? 250 : 1000);
     };
     tick();
-    templateData.openCodeRunClockTimer.value = toDisposable(stop);
-    templateData.elementDisposables.add(toDisposable(() => templateData.openCodeRunClockTimer.clear()));
+    templateData.allDeRunClockTimer.value = toDisposable(stop);
+    templateData.elementDisposables.add(toDisposable(() => templateData.allDeRunClockTimer.clear()));
   }
-  syncOpenCodePinnedTaskBarOne(templateData) {
+  syncAllDePinnedTaskBarOne(templateData) {
     // 任务条只放在这次回复的最上面，跟着回复一起滚动，不固定在窗口顶部。
-    const card = templateData?.openCodeReplyTaskSlot?.firstElementChild;
+    const card = templateData?.allDeReplyTaskSlot?.firstElementChild;
     if (card) {
       if (card.style.transform) card.style.transform = "";
       card.classList.remove("is-pinned");
     }
     templateData?.rowContainer?.classList?.remove("oc-has-pinned-task");
   }
-  syncOpenCodePinnedTaskBars() {
+  syncAllDePinnedTaskBars() {
     for (const tpl of this._ocActiveTaskTemplates) {
-      this.syncOpenCodePinnedTaskBarOne(tpl);
+      this.syncAllDePinnedTaskBarOne(tpl);
     }
   }
-  hideOpenCodeReplyTaskBar(templateData, notifyHeight = false) {
-    const slot = templateData?.openCodeReplyTaskSlot;
+  hideAllDeReplyTaskBar(templateData, notifyHeight = false) {
+    const slot = templateData?.allDeReplyTaskSlot;
     if (!slot) return;
     const wasVisible = !slot.classList.contains("hidden");
-    templateData.openCodeReplyTaskDisposables?.clear();
+    templateData.allDeReplyTaskDisposables?.clear();
     templateData.rowContainer?.classList?.remove("oc-has-pinned-task");
     slot.classList.add("hidden");
     delete slot.dataset.ocTaskRenderKey;
@@ -2430,13 +2430,13 @@ var ChatListItemRenderer = class extends Disposable {
       this.fireItemHeightChange(templateData);
     }
   }
-  updateOpenCodeReplyTaskBar(element, templateData) {
-    const slot = templateData?.openCodeReplyTaskSlot;
+  updateAllDeReplyTaskBar(element, templateData) {
+    const slot = templateData?.allDeReplyTaskSlot;
     if (!slot) return;
     const isStickyRow = !!findParentWithClass(templateData.rowContainer, "monaco-tree-sticky-row");
     if (!isResponseVM(element) || isStickyRow) {
       this._ocActiveTaskTemplates.delete(templateData);
-      this.hideOpenCodeReplyTaskBar(templateData, false);
+      this.hideAllDeReplyTaskBar(templateData, false);
       return;
     }
     if (!this._ocActiveTaskTemplates.has(templateData)) {
@@ -2464,7 +2464,7 @@ var ChatListItemRenderer = class extends Disposable {
     const isAwaiting = Boolean(task?.state === "awaiting_user" || pendingQuestion);
     const showBar = Boolean(task && todos.length > 0);
     if (!showBar) {
-      this.hideOpenCodeReplyTaskBar(templateData, true);
+      this.hideAllDeReplyTaskBar(templateData, true);
       return;
     }
     if (element.isComplete && element.requestId && !isAwaiting && (task.state === "running" || hasActiveTodo)) {
@@ -2487,11 +2487,11 @@ var ChatListItemRenderer = class extends Disposable {
     const renderKey = `${task.id}:${task.revision ?? 0}:${task.state}:${isStopped ? 1 : 0}:${expanded ? 1 : 0}:${isAwaiting ? 1 : 0}:${headline}:${todos.map((t) => `${t.id}:${t.status}:${t.title}`).join("|")}`;
     const wasHidden = slot.classList.contains("hidden");
     if (!wasHidden && slot.dataset.ocTaskRenderKey === renderKey) {
-      this.syncOpenCodePinnedTaskBarOne(templateData);
+      this.syncAllDePinnedTaskBarOne(templateData);
       return;
     }
     slot.dataset.ocTaskRenderKey = renderKey;
-    templateData.openCodeReplyTaskDisposables.clear();
+    templateData.allDeReplyTaskDisposables.clear();
     clearNode(slot);
     slot.classList.remove("hidden");
     const card = append(slot, $55(".oc-reply-task-card"));
@@ -2530,14 +2530,14 @@ var ChatListItemRenderer = class extends Disposable {
       e.stopPropagation();
       if (this._ocExpandedTaskIds.has(task.id)) this._ocExpandedTaskIds.delete(task.id);
       else this._ocExpandedTaskIds.add(task.id);
-      this.updateOpenCodeReplyTaskBar(element, templateData);
+      this.updateAllDeReplyTaskBar(element, templateData);
       this.fireItemHeightChange(templateData);
     };
-    templateData.openCodeReplyTaskDisposables.add(addDisposableListener(head, EventType.CLICK, toggleExpand));
-    templateData.openCodeReplyTaskDisposables.add(addDisposableListener(head, EventType.KEY_DOWN, (e) => {
+    templateData.allDeReplyTaskDisposables.add(addDisposableListener(head, EventType.CLICK, toggleExpand));
+    templateData.allDeReplyTaskDisposables.add(addDisposableListener(head, EventType.KEY_DOWN, (e) => {
       if (e.key === "Enter" || e.key === " ") toggleExpand(e);
     }));
-    this.syncOpenCodePinnedTaskBarOne(templateData);
+    this.syncAllDePinnedTaskBarOne(templateData);
     if (wasHidden) {
       this.fireItemHeightChange(templateData);
     }
@@ -2547,7 +2547,7 @@ var ChatListItemRenderer = class extends Disposable {
    * footer details line. Called after `renderChatResponseDetails` so the badge
    * is re-created whenever the details line is refreshed.
    */
-  renderOpenCodeBranchVariantBadge(container3, rowInfo, isResponse) {
+  renderAllDeBranchVariantBadge(container3, rowInfo, isResponse) {
     if (!rowInfo || !isResponse || rowInfo.variantCount <= 1) {
       return;
     }
@@ -2555,9 +2555,9 @@ var ChatListItemRenderer = class extends Disposable {
     if (rowInfo.modelId) {
       parts.push(rowInfo.modelId);
     }
-    const openCodeRoleLabel = { critic: "\u5BA1\u67E5\u8005", alternative: "\u66FF\u4EE3\u65B9\u6848", minimal: "\u6700\u5C0F\u6539\u52A8", verifier: "\u9A8C\u8BC1\u4F18\u5148" }[rowInfo.role ?? ""];
-    if (openCodeRoleLabel) {
-      parts.push(openCodeRoleLabel);
+    const allDeRoleLabel = { critic: "\u5BA1\u67E5\u8005", alternative: "\u66FF\u4EE3\u65B9\u6848", minimal: "\u6700\u5C0F\u6539\u52A8", verifier: "\u9A8C\u8BC1\u4F18\u5148" }[rowInfo.role ?? ""];
+    if (allDeRoleLabel) {
+      parts.push(allDeRoleLabel);
     }
     parts.push(rowInfo.variantKind === "merge" ? localize(12406, null) : localize(12407, null, rowInfo.variantIndex + 1, rowInfo.variantCount));
     if (rowInfo.isCanonical) {
@@ -2566,7 +2566,7 @@ var ChatListItemRenderer = class extends Disposable {
     if (container3.childElementCount > 0) {
       append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
     }
-    append(container3, $55("span.opencode-branch-badge", void 0, parts.join(" \xB7 ")));
+    append(container3, $55("span.allde-branch-badge", void 0, parts.join(" \xB7 ")));
     container3.classList.remove("hidden");
   }
   /**
@@ -2575,11 +2575,11 @@ var ChatListItemRenderer = class extends Disposable {
    */
   clearRenderedParts(templateData) {
     this.removeCompletedResponseDisclosure(templateData);
-    this.hideOpenCodeReplyTaskBar(templateData, false);
-    templateData.openCodeRunClockTimer?.clear();
-    if (templateData.openCodeRunClock) {
-      templateData.openCodeRunClock.classList.remove("active");
-      clearNode(templateData.openCodeRunClock);
+    this.hideAllDeReplyTaskBar(templateData, false);
+    templateData.allDeRunClockTimer?.clear();
+    if (templateData.allDeRunClock) {
+      templateData.allDeRunClock.classList.remove("active");
+      clearNode(templateData.allDeRunClock);
     }
     if (templateData.renderedParts) {
       dispose(coalesce(templateData.renderedParts));
@@ -2622,11 +2622,11 @@ var ChatListItemRenderer = class extends Disposable {
     delete templateData.rowContainer.dataset.pendingRequestId;
     delete templateData.rowContainer.dataset.pendingKind;
     if (isPendingDividerVM(element)) {
-      this.hideOpenCodeReplyTaskBar(templateData, false);
-      templateData.openCodeRunClockTimer?.clear();
-      if (templateData.openCodeRunClock) {
-        templateData.openCodeRunClock.classList.remove("active");
-        clearNode(templateData.openCodeRunClock);
+      this.hideAllDeReplyTaskBar(templateData, false);
+      templateData.allDeRunClockTimer?.clear();
+      if (templateData.allDeRunClock) {
+        templateData.allDeRunClock.classList.remove("active");
+        clearNode(templateData.allDeRunClock);
       }
       this.renderPendingDivider(element, templateData);
       return;
@@ -2639,16 +2639,16 @@ var ChatListItemRenderer = class extends Disposable {
     ChatContextKeys.isFirstRequest.bindTo(templateData.contextKeyService).set(isRequestVM(element) && this.viewModel?.model.getRequests()[0]?.id === element.id);
     ChatContextKeys.isPendingRequest.bindTo(templateData.contextKeyService).set(isRequestVM(element) && !!element.pendingKind);
     ChatContextKeys.responseDetectedAgentCommand.bindTo(templateData.contextKeyService).set(isResponseVM(element) && element.agentOrSlashCommandDetected);
-    const openCodeBranchRowInfo = this.viewModel ? this.chatBranchService.getRowInfo(this.viewModel.sessionResource, element.id) : void 0;
-    ChatContextKeys.openCodeBranchVariant.bindTo(templateData.contextKeyService).set(!!openCodeBranchRowInfo);
-    ChatContextKeys.openCodeBranchCanMerge.bindTo(templateData.contextKeyService).set(openCodeBranchRowInfo?.canMerge ?? false);
-    ChatContextKeys.openCodeBranchCanAdopt.bindTo(templateData.contextKeyService).set(openCodeBranchRowInfo?.canAdopt ?? false);
-    ChatContextKeys.openCodeBranchCanDelete.bindTo(templateData.contextKeyService).set(openCodeBranchRowInfo?.canDelete ?? false);
-    ChatContextKeys.openCodeBranchHasPrev.bindTo(templateData.contextKeyService).set(openCodeBranchRowInfo?.hasPrev ?? false);
-    ChatContextKeys.openCodeBranchHasNext.bindTo(templateData.contextKeyService).set(openCodeBranchRowInfo?.hasNext ?? false);
-    const openCodeLastResponse = this.viewModel && isResponseVM(element) ? this.viewModel.getItems().filter(isResponseVM).at(-1) : void 0;
-    ChatContextKeys.openCodeBranchCanRunAll.bindTo(templateData.contextKeyService).set(!!openCodeLastResponse && openCodeLastResponse.id === element.id && !openCodeBranchRowInfo?.group.mergedRequestId);
-    ChatContextKeys.openCodeBranchCanCompare.bindTo(templateData.contextKeyService).set(isResponseVM(element) && (openCodeBranchRowInfo?.group.variants.filter((variant) => !variant.canceled).length ?? 0) >= 2);
+    const allDeBranchRowInfo = this.viewModel ? this.chatBranchService.getRowInfo(this.viewModel.sessionResource, element.id) : void 0;
+    ChatContextKeys.allDeBranchVariant.bindTo(templateData.contextKeyService).set(!!allDeBranchRowInfo);
+    ChatContextKeys.allDeBranchCanMerge.bindTo(templateData.contextKeyService).set(allDeBranchRowInfo?.canMerge ?? false);
+    ChatContextKeys.allDeBranchCanAdopt.bindTo(templateData.contextKeyService).set(allDeBranchRowInfo?.canAdopt ?? false);
+    ChatContextKeys.allDeBranchCanDelete.bindTo(templateData.contextKeyService).set(allDeBranchRowInfo?.canDelete ?? false);
+    ChatContextKeys.allDeBranchHasPrev.bindTo(templateData.contextKeyService).set(allDeBranchRowInfo?.hasPrev ?? false);
+    ChatContextKeys.allDeBranchHasNext.bindTo(templateData.contextKeyService).set(allDeBranchRowInfo?.hasNext ?? false);
+    const allDeLastResponse = this.viewModel && isResponseVM(element) ? this.viewModel.getItems().filter(isResponseVM).at(-1) : void 0;
+    ChatContextKeys.allDeBranchCanRunAll.bindTo(templateData.contextKeyService).set(!!allDeLastResponse && allDeLastResponse.id === element.id && !allDeBranchRowInfo?.group.mergedRequestId);
+    ChatContextKeys.allDeBranchCanCompare.bindTo(templateData.contextKeyService).set(isResponseVM(element) && (allDeBranchRowInfo?.group.variants.filter((variant) => !variant.canceled).length ?? 0) >= 2);
     if (isResponseVM(element)) {
       ChatContextKeys.responseSupportsIssueReporting.bindTo(templateData.contextKeyService).set(!!element.agent?.metadata.supportIssueReporting);
       ChatContextKeys.responseVote.bindTo(templateData.contextKeyService).set(element.vote === 1 /* Up */ ? "up" : element.vote === 0 /* Down */ ? "down" : "");
@@ -2681,8 +2681,8 @@ var ChatListItemRenderer = class extends Disposable {
       } else {
         tokenStatsHover.value = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), templateData.footerDetailsContainer, tokenStats);
       }
-      this.renderOpenCodeBranchVariantBadge(templateData.footerDetailsContainer, openCodeBranchRowInfo, isResponseVM(element));
-      renderOpenCodeTurnUsage(templateData.footerDetailsContainer, isResponseVM(element) && element.isComplete ? ocWatchFooterUsage(element, element.result?.metadata?.opencodeTurnUsage) : void 0, templateData.openCodeUsageHover, this.hoverService);
+      this.renderAllDeBranchVariantBadge(templateData.footerDetailsContainer, allDeBranchRowInfo, isResponseVM(element));
+      renderAllDeTurnUsage(templateData.footerDetailsContainer, isResponseVM(element) && element.isComplete ? ocWatchFooterUsage(element, element.result?.metadata?.alldeTurnUsage) : void 0, templateData.allDeUsageHover, this.hoverService);
       if (!completedAtElement) {
         responseTimingListeners.clear();
         return;
@@ -2716,10 +2716,10 @@ var ChatListItemRenderer = class extends Disposable {
       }));
     };
     updateResponseDetails();
-    this.updateOpenCodeReplyTaskBar(element, templateData);
-    this.updateOpenCodeRunClock(element, templateData, () => {
+    this.updateAllDeReplyTaskBar(element, templateData);
+    this.updateAllDeRunClock(element, templateData, () => {
       updateResponseDetails();
-      this.updateOpenCodeReplyTaskBar(element, templateData);
+      this.updateAllDeReplyTaskBar(element, templateData);
     });
     ChatContextKeys.responseHasError.bindTo(templateData.contextKeyService).set(isResponseVM(element) && !!element.errorDetails);
     const isFiltered = !!(isResponseVM(element) && element.errorDetails?.responseIsFiltered);
@@ -2879,7 +2879,7 @@ var ChatListItemRenderer = class extends Disposable {
     if (templateData.titleToolbar) {
       templateData.titleToolbar.getElement().classList.add("hidden");
     }
-    this.hideOpenCodeReplyTaskBar(templateData, false);
+    this.hideAllDeReplyTaskBar(templateData, false);
     clearNode(templateData.value);
     clearNode(templateData.detail);
     clearNode(templateData.requestTimestampContainer);
@@ -2939,7 +2939,7 @@ var ChatListItemRenderer = class extends Disposable {
     if (icon2 instanceof URI) {
       const avatarIcon = $("img.icon");
       const ocSrc = FileAccess.uriToBrowserUri(icon2).toString(true);
-      // OpenCode p21: 头像图片偶尔加载失败（扩展资源尚未就绪等）会显示破图：先重试两次，仍失败就换成默认图标
+      // AllDe p21: 头像图片偶尔加载失败（扩展资源尚未就绪等）会显示破图：先重试两次，仍失败就换成默认图标
       let ocTries = 0;
       avatarIcon.onerror = () => {
         if (ocTries++ < 2) {
@@ -3055,8 +3055,8 @@ var ChatListItemRenderer = class extends Disposable {
     if (isWaitingForMcpServers(partsToRender)) {
       return void 0;
     }
-    // OpenCode: 「正在工作」之类的提示去掉，只留底部「运行中，用时 · token」一行（待确认的工具仍会提示）
-    if (templateData?.openCodeRunClock) {
+    // AllDe: 「正在工作」之类的提示去掉，只留底部「运行中，用时 · token」一行（待确认的工具仍会提示）
+    if (templateData?.allDeRunClock) {
       return void 0;
     }
     const workingParts = getWorkingProgressRelevantParts(partsToRender);
@@ -3216,7 +3216,7 @@ var ChatListItemRenderer = class extends Disposable {
     }
     return { kind: "changesSummary", requestId: element.requestId, sessionResource: element.sessionResource };
   }
-  /** opencode chat-artifacts v2: 回复完成后，在底部显示本轮改动的文件（Cursor 式）与本轮生成的产物（WorkBuddy 式）。 */
+  /** allde chat-artifacts v2: 回复完成后，在底部显示本轮改动的文件（Cursor 式）与本轮生成的产物（WorkBuddy 式）。 */
   getChatOcJsonRenamePart(element) {
     const parsed = ocExtractMathematicianJsonReply(element);
     if (!parsed) {
@@ -3232,7 +3232,7 @@ var ChatListItemRenderer = class extends Disposable {
     };
   }
   getChatOcArtifactsPart(element) {
-    if (!element.isComplete || element.isCanceled || this.configService.getValue("opencode.chat.showArtifacts") === false) {
+    if (!element.isComplete || element.isCanceled || this.configService.getValue("allde.chat.showArtifacts") === false) {
       return void 0;
     }
     const edits = ocCollectTurnEdits(element);
@@ -4024,7 +4024,7 @@ var ChatListItemRenderer = class extends Disposable {
       }
     }
     const layout = allTopNodes.map((node) => {
-      const tool = node.classList?.contains("opencode-chat-card-tool") ? node.querySelector(":scope > details.opencode-chat-activity") : null;
+      const tool = node.classList?.contains("allde-chat-card-tool") ? node.querySelector(":scope > details.allde-chat-activity") : null;
       const running = ocIsRunningTaskNode(node);
       const group = tool && !tool.classList.contains("state-running") && !node.querySelector(".oc-activity-inline-visual")
         ? (tool.classList.contains("kind-terminal") ? "terminal" : tool.classList.contains("kind-files") ? "files" : "") : "";
@@ -4458,10 +4458,10 @@ var ChatListItemRenderer = class extends Disposable {
   // todo @justschen initially split up each of the checks to easily see what should be pinned/not pinned, we can probably consolidate this down by a lot once we're more confident in the logic.
   shouldPinPart(part, element) {
     const collapsedToolsMode = this.configService.getValue("chat.agent.thinking.collapsedTools");
-    if ((part.kind === "toolInvocation" || part.kind === "toolInvocationSerialized") && part.toolSpecificData?.kind === "simpleToolInvocation" && part.toolSpecificData.presentationStyle === "opencode") {
+    if ((part.kind === "toolInvocation" || part.kind === "toolInvocationSerialized") && part.toolSpecificData?.kind === "simpleToolInvocation" && part.toolSpecificData.presentationStyle === "allde") {
       return false;
     }
-    if ((part.kind === "toolInvocation" || part.kind === "toolInvocationSerialized") && part.toolId.startsWith("opencode_") && this.configService.getValue("opencode.chat.bridgeStyleUI") !== false) {
+    if ((part.kind === "toolInvocation" || part.kind === "toolInvocationSerialized") && part.toolId.startsWith("allde_") && this.configService.getValue("allde.chat.bridgeStyleUI") !== false) {
       return false;
     }
     if (part.kind === "thinking" || part.kind === "working") {
@@ -4928,7 +4928,7 @@ var ChatListItemRenderer = class extends Disposable {
     });
   }
   renderToolInvocation(toolInvocation, context2, templateData, batchedSubagentParts) {
-    if ((toolInvocation.toolId === "workspace_changes" || String(toolInvocation.toolCallId ?? "").startsWith("opencode-card:turn-ws-changes-")) && !toolInvocation.isError && !toolInvocation.toolSpecificData?.isError) {
+    if ((toolInvocation.toolId === "workspace_changes" || String(toolInvocation.toolCallId ?? "").startsWith("allde-card:turn-ws-changes-")) && !toolInvocation.isError && !toolInvocation.toolSpecificData?.isError) {
       return this.renderNoContent((other) => (other.kind === "toolInvocation" || other.kind === "toolInvocationSerialized") && other.toolCallId === toolInvocation.toolCallId);
     }
     if (IChatToolInvocation.isComplete(toolInvocation) && IChatToolInvocation.isEffectivelyHidden(toolInvocation)) {
@@ -5693,7 +5693,7 @@ var ChatListItemRenderer = class extends Disposable {
   disposeElement(node, index2, templateData, details) {
     this.traceLayout("disposeElement", `Disposing element, index=${index2}`);
     this._ocActiveTaskTemplates.delete(templateData);
-    this.hideOpenCodeReplyTaskBar(templateData, false);
+    this.hideAllDeReplyTaskBar(templateData, false);
     templateData.elementDisposables.clear();
     const ownsElementMappings = this.templateDataByRequestId.get(node.element.id) === templateData;
     if (templateData.currentElement && !this.viewModel?.editing) {
@@ -5859,8 +5859,8 @@ var ocRunningTasksOpenState = /* @__PURE__ */ new Map();
 function ocIsRunningTaskNode(node) {
   if (!isHTMLElement(node)) return false;
   if (node.querySelector(".chat-confirmation-widget, .chat-question-carousel-container, .oc-qa-receipt, .oc-activity-inline-visual")) return false;
-  if (node.matches("details.opencode-chat-activity.state-running")) return true;
-  return !!node.querySelector(":scope > details.opencode-chat-activity.state-running");
+  if (node.matches("details.allde-chat-activity.state-running")) return true;
+  return !!node.querySelector(":scope > details.allde-chat-activity.state-running");
 }
 function ocEnsureRunningTasksStyle(doc) {
   if (!doc || doc.getElementById("oc-running-tasks-group-style")) return;
@@ -5913,9 +5913,9 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
   ocUnwrapToolBatchGroups(existingDisclosure);
   const children = Array.from(existingDisclosure.children).filter((el) => el.tagName !== "SUMMARY");
   const classify = (el) => {
-    if (!el || !el.classList?.contains("opencode-chat-card-tool")) return "";
+    if (!el || !el.classList?.contains("allde-chat-card-tool")) return "";
     if (el.querySelector(".oc-activity-inline-visual")) return "";
-    const det = el.querySelector(":scope > details.opencode-chat-activity");
+    const det = el.querySelector(":scope > details.allde-chat-activity");
     if (!det || det.open || det.classList.contains("state-running")) return "";
     if (det.classList.contains("kind-terminal")) return "terminal";
     if (det.classList.contains("kind-files")) return "files";
@@ -5932,7 +5932,7 @@ function ocGroupConsecutiveToolNodes(existingDisclosure, stateKey) {
       const batchNodes = children.slice(i, j);
       let errCount = 0;
       for (const n of batchNodes) {
-        if (n.querySelector("details.opencode-chat-activity.state-error")) errCount++;
+        if (n.querySelector("details.allde-chat-activity.state-error")) errCount++;
       }
       const grpKey = `${stateKey}:batch:${k}:${grpSeq++}`;
       const det = doc.createElement("details");

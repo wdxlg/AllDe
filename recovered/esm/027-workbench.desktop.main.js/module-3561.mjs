@@ -17,17 +17,17 @@ import { workbenchConfigurationNodeBase } from "./module-1112.mjs";
 import { WorkbenchPhase, registerWorkbenchContribution2 } from "./module-0870.mjs";
 import { StartupPageRunnerContribution } from "./module-3554.mjs";
 
-var category8 = "OpenCode";
+var category8 = "AllDe";
 
 // Keep the command ID for existing links, without exposing the retired welcome page.
 registerAction2(class extends Action2 {
   constructor() {
     super({
       id: "workbench.action.openWalkthrough",
-      title: { value: "OpenCode：Bridge", original: "OpenCode: Bridge" },
+      title: { value: "AllDe：Bridge", original: "AllDe: Bridge" },
       category: Categories.Help,
       f1: true,
-      menu: { id: MenuId.MenubarHelpMenu, group: "1_opencode_bridge", order: 1 }
+      menu: { id: MenuId.MenubarHelpMenu, group: "1_allde_bridge", order: 1 }
     });
   }
   run(accessor) {

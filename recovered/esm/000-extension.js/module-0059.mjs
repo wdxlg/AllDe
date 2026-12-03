@@ -1,15 +1,15 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-catalog.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-catalog.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { globalSkillsDirectory } from "./module-0025.mjs";
 import { externalMcpTimeout, previewExternalMcpImport, validateExternalMcpId, validateExternalMcpUrl } from "./module-0060.mjs";
 import { externalMcpPreviewToken } from "./module-0062.mjs";
 import { mergeSecretFields, normalizeImportSecrets } from "./module-0063.mjs";
 
 
-// extensions/opencode/src/external-mcp-catalog.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-catalog.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto8 = require("node:crypto");
 
@@ -20,8 +20,8 @@ var import_node_os4 = __toESM(require("node:os"));
 var import_node_path24 = __toESM(require("node:path"));
 
 
-// extensions/opencode/src/external-mcp-catalog.ts
-var LEGACY_EXTERNAL_MCP_CONFIG_PATH = import_node_path24.default.join(import_node_os4.default.homedir(), ".opencode", "external-mcp.json");
+// extensions/allde/src/external-mcp-catalog.ts
+var LEGACY_EXTERNAL_MCP_CONFIG_PATH = import_node_path24.default.join(import_node_os4.default.homedir(), ".allde", "external-mcp.json");
 
 import { localProfilePath, assertMcpRuntimePaths } from './version-paths.mjs';
 var EXTERNAL_MCP_CONFIG_FILENAME = "external-mcp.json";
@@ -42,14 +42,14 @@ function defaultExternalMcpConfigPath() {
   if (process.env.VSCODE_PORTABLE) {
     const legacy = localProfilePath(import_node_path24.default.join(process.env.VSCODE_PORTABLE, "skills", EXTERNAL_MCP_CONFIG_FILENAME));
     if ((0, import_node_fs19.existsSync)(legacy)) return legacy;
-    return localProfilePath(import_node_path24.default.join(process.env.VSCODE_PORTABLE, ".opencode", EXTERNAL_MCP_CONFIG_FILENAME));
+    return localProfilePath(import_node_path24.default.join(process.env.VSCODE_PORTABLE, ".allde", EXTERNAL_MCP_CONFIG_FILENAME));
   }
   return LEGACY_EXTERNAL_MCP_CONFIG_PATH;
 }
 
 var MAX_EXTERNAL_MCP_SERVERS = Number.POSITIVE_INFINITY; // unlimit-2: no cap on shared MCP servers (was 100)
 
-var SECRET_REF = /^opencode\.externalMcp\.[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+var SECRET_REF = /^allde\.externalMcp\.[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function secretKeys(server) {
   return [server.oauthRef, server.urlRef, server.argsRef, server.proxyRef, ...Object.values(server.envRefs ?? {}), ...Object.values(server.headerRefs ?? {})].filter((key) => !!key);
@@ -230,7 +230,7 @@ var ExternalMcpCatalog = class {
             throw new Error("\u5386\u53F2 MCP \u547D\u4EE4\u53C2\u6570\u65E0\u6548\uFF1B\u672A\u542F\u52A8\u4E0A\u6E38\u3002");
           }
           if (server.args.length && !server.argsRef) {
-            const key = `opencode.externalMcp.${(0, import_node_crypto8.randomUUID)()}`;
+            const key = `allde.externalMcp.${(0, import_node_crypto8.randomUUID)()}`;
             await this.secrets.store(key, JSON.stringify(server.args));
             written.push(key);
             server.argsRef = key;
@@ -278,7 +278,7 @@ var ExternalMcpCatalog = class {
       if (current.servers.length + drafts.length > MAX_EXTERNAL_MCP_SERVERS) throw new Error(`\u6700\u591A\u4FDD\u5B58 ${MAX_EXTERNAL_MCP_SERVERS} \u4E2A\u5171\u4EAB MCP \u670D\u52A1\uFF1B\u8BF7\u5148\u5220\u9664\u4E0D\u518D\u4F7F\u7528\u7684\u670D\u52A1\u3002`);
       const written = [];
       const storeSecret = async (value) => {
-        const key = `opencode.externalMcp.${(0, import_node_crypto8.randomUUID)()}`;
+        const key = `allde.externalMcp.${(0, import_node_crypto8.randomUUID)()}`;
         await this.secrets.store(key, value);
         written.push(key);
         return key;
@@ -351,7 +351,7 @@ var ExternalMcpCatalog = class {
       let obsolete;
       try {
         obsolete = await update(server, async (value) => {
-          const key = `opencode.externalMcp.${(0, import_node_crypto8.randomUUID)()}`;
+          const key = `allde.externalMcp.${(0, import_node_crypto8.randomUUID)()}`;
           await this.secrets.store(key, value);
           written.push(key);
           return key;
@@ -398,7 +398,7 @@ var ExternalMcpCatalog = class {
       resolved.url = validateExternalMcpUrl(await get(server.urlRef)).toString();
       const headers = /* @__PURE__ */ Object.create(null);
       for (const [key, ref] of Object.entries(server.headerRefs ?? {})) {
-        if (["x-opencode-managed-streamable-http", "x-opencode-mcp-timeout-ms", "x-opencode-mcp-oauth"].includes(key.toLowerCase())) throw new Error(`MCP ${server.id} \u4F7F\u7528\u4E86\u4FDD\u7559\u7684 HTTP \u6807\u8BB0\u3002`);
+        if (["x-allde-managed-streamable-http", "x-allde-mcp-timeout-ms", "x-allde-mcp-oauth"].includes(key.toLowerCase())) throw new Error(`MCP ${server.id} \u4F7F\u7528\u4E86\u4FDD\u7559\u7684 HTTP \u6807\u8BB0\u3002`);
         headers[key] = await get(ref);
       }
       if (server.authType === "oauth") {
@@ -423,7 +423,7 @@ var ExternalMcpCatalog = class {
       else resolved.args = [];
       const env10 = /* @__PURE__ */ Object.create(null);
       for (const [key, ref] of Object.entries(server.envRefs ?? {})) {
-        if (["OPENCODE_MCP_MANAGED", "OPENCODE_MCP_TIMEOUT_MS"].includes(key.toUpperCase())) throw new Error(`MCP ${server.id} \u4F7F\u7528\u4E86\u4FDD\u7559\u7684\u73AF\u5883\u53D8\u91CF\u3002`);
+        if (["ALLDE_MCP_MANAGED", "ALLDE_MCP_TIMEOUT_MS"].includes(key.toUpperCase())) throw new Error(`MCP ${server.id} \u4F7F\u7528\u4E86\u4FDD\u7559\u7684\u73AF\u5883\u53D8\u91CF\u3002`);
         env10[key] = await get(ref);
       }
       if (this.network) {
@@ -452,7 +452,7 @@ var ExternalMcpCatalog = class {
           await this.secrets.store(oldRef, next);
           return;
         }
-        const ref = `opencode.externalMcp.${(0, import_node_crypto8.randomUUID)()}`;
+        const ref = `allde.externalMcp.${(0, import_node_crypto8.randomUUID)()}`;
         await this.secrets.store(ref, next);
         server.oauthRef = ref;
         try {

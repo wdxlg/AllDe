@@ -474,7 +474,7 @@ var OpenDelegationPickerAction = class _OpenDelegationPickerAction extends Actio
           id: MenuId.ChatInputSecondary,
           order: 0.5,
           when: ContextKeyExpr.and(
-            ContextKeyExpr.false(), // OpenCode: 移除输入框下方「本地」(委托会话 / 继续于) 按钮；新对话用面板顶部「新对话」
+            ContextKeyExpr.false(), // AllDe: 移除输入框下方「本地」(委托会话 / 继续于) 按钮；新对话用面板顶部「新对话」
             ChatContextKeys.enabled,
             ChatContextKeys.location.isEqualTo("panel" /* Chat */),
             ChatContextKeys.inQuickChat.negate(),
@@ -799,7 +799,7 @@ var CancelAction = class _CancelAction extends Action2 {
             ChatContextKeys.hasActiveRequest,
             ChatContextKeys.remoteJobCreating.negate(),
             ChatContextKeys.currentlyEditing.negate(),
-            // OpenCode chat-send-menu-20261124 /* ocsm:cancel-when */: hidden while the queue picker (send menu) is shown - Stop is in its dropdown
+            // AllDe chat-send-menu-20261124 /* ocsm:cancel-when */: hidden while the queue picker (send menu) is shown - Stop is in its dropdown
             ContextKeyExpr.or(
               ContextKeyExpr.and(
                 ChatContextKeys.requestInProgress.negate(),

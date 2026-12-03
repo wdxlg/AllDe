@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/actions/chatActions.ts
-import { OpenCodeBridgeSessionView as OcBridgeSessionView } from "./module-2764.mjs";
+import { AllDeBridgeSessionView as OcBridgeSessionView } from "./module-2764.mjs";
 import { Disposable } from "./module-0012.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { registerWorkbenchContribution2, WorkbenchPhase } from "./module-0870.mjs";
@@ -1348,46 +1348,46 @@ function registerChatActions() {
       preferencesService.openSettings({ query: "@feature:chat " });
     }
   });
-  registerAction2(class EnterOpenCodeBridgeModeAction extends Action2 {
+  registerAction2(class EnterAllDeBridgeModeAction extends Action2 {
     constructor() {
       super({
-        id: "workbench.action.chat.openOpenCodeBridgeSession",
+        id: "workbench.action.chat.openAllDeBridgeSession",
         title: localize2(8564, "Switch to Bridge"),
         shortTitle: localize(8565, null),
         category: CHAT_CATEGORY,
         icon: Codicon.radioTower,
         f1: true
-        // OpenCode: 视图标题栏不再单独显示 Chat/Bridge 切换按钮，改为点击左侧标题切换
+        // AllDe: 视图标题栏不再单独显示 Chat/Bridge 切换按钮，改为点击左侧标题切换
       });
     }
     async run(accessor) {
-      await accessor.get(ICommandService).executeCommand("opencode.bridge.openSession");
+      await accessor.get(ICommandService).executeCommand("allde.bridge.openSession");
     }
   });
-  registerAction2(class ReturnToOpenCodeChatModeAction extends Action2 {
+  registerAction2(class ReturnToAllDeChatModeAction extends Action2 {
     constructor() {
       super({
-        id: "workbench.action.chat.returnFromOpenCodeBridgeSession",
+        id: "workbench.action.chat.returnFromAllDeBridgeSession",
         title: localize2(8569, "Switch to Chat"),
         shortTitle: localize(8570, null),
         category: CHAT_CATEGORY,
         icon: Codicon.commentDiscussion,
         f1: true
-        // OpenCode: 视图标题栏不再单独显示 Chat/Bridge 切换按钮，改为点击左侧标题切换
+        // AllDe: 视图标题栏不再单独显示 Chat/Bridge 切换按钮，改为点击左侧标题切换
       });
     }
     async run(accessor) {
-      await accessor.get(ICommandService).executeCommand("_opencode.bridge.showChat");
+      await accessor.get(ICommandService).executeCommand("_allde.bridge.showChat");
     }
   });
-  // OpenCode page-toggle: 「MCP」按钮改由 opencode.pageToggle.mcp 提供（点开/再点关、打开时蓝色）
+  // AllDe page-toggle: 「MCP」按钮改由 allde.pageToggle.mcp 提供（点开/再点关、打开时蓝色）
   false && MenuRegistry.appendMenuItem(MenuId.ViewTitle, {
     command: {
       id: AICustomizationManagementCommands2.OpenEditor,
-      // OpenCode: 对话视图右上角齿轮按钮直接叫「MCP」（打开 Bridge / MCP 设置页）
+      // AllDe: 对话视图右上角齿轮按钮直接叫「MCP」（打开 Bridge / MCP 设置页）
       title: { value: "MCP", original: "MCP" },
       category: CHAT_CATEGORY,
-      // OpenCode p19: MCP 按钮用 codicon「mcp」图标，不再用齿轮
+      // AllDe p19: MCP 按钮用 codicon「mcp」图标，不再用齿轮
       icon: Codicon.mcp ?? Codicon.server
     },
     group: "navigation",
@@ -1397,8 +1397,8 @@ function registerChatActions() {
     ),
     order: 6
   });
-  // OpenCode: 标题栏「任务」面板开关（状态存 localStorage，按钮按下=面板显示）。
-  registerAction2(class OpenCodeToggleTaskShelfAction extends Action2 {
+  // AllDe: 标题栏「任务」面板开关（状态存 localStorage，按钮按下=面板显示）。
+  registerAction2(class AllDeToggleTaskShelfAction extends Action2 {
     constructor() {
       super({
         id: OC_TOGGLE_TASK_SHELF_COMMAND,
@@ -1414,21 +1414,21 @@ function registerChatActions() {
       const next = !ocReadTaskShelfHidden();
       try { globalThis.localStorage?.setItem(OC_TASK_SHELF_HIDDEN_STORAGE_KEY, next ? "1" : "0"); } catch {}
       OC_TASK_SHELF_HIDDEN_CONTEXT.bindTo(accessor.get(IContextKeyService)).set(next);
-      try { globalThis.dispatchEvent(new CustomEvent("opencode-task-shelf-visibility", { detail: { hidden: next } })); } catch {}
+      try { globalThis.dispatchEvent(new CustomEvent("allde-task-shelf-visibility", { detail: { hidden: next } })); } catch {}
     }
   });
-  registerAction2(class OpenCodeSyncTaskShelfContextAction extends Action2 {
+  registerAction2(class AllDeSyncTaskShelfContextAction extends Action2 {
     constructor() {
-      super({ id: "opencode.chat.syncTaskShelfContext", title: { value: "Sync Tasks Panel State", original: "Sync Tasks Panel State" }, f1: false });
+      super({ id: "allde.chat.syncTaskShelfContext", title: { value: "Sync Tasks Panel State", original: "Sync Tasks Panel State" }, f1: false });
     }
     run(accessor) {
       OC_TASK_SHELF_HIDDEN_CONTEXT.bindTo(accessor.get(IContextKeyService)).set(ocReadTaskShelfHidden());
     }
   });
-  // OpenCode p38: 命令面板入口「浮出侧栏」，把当前侧栏/右侧栏的视图容器浮成窗内浮窗（也供 UI 回归测试用）
-  registerAction2(class OpenCodeFloatSideBarAction extends Action2 {
+  // AllDe p38: 命令面板入口「浮出侧栏」，把当前侧栏/右侧栏的视图容器浮成窗内浮窗（也供 UI 回归测试用）
+  registerAction2(class AllDeFloatSideBarAction extends Action2 {
     constructor() {
-      super({ id: "opencode.layout.floatSideBar", title: { value: "\u6D6E\u51FA\u4FA7\u680F\uFF08\u7A97\u5185\u6D6E\u7A97\uFF09", original: "Float Side Bar In Window" }, f1: true });
+      super({ id: "allde.layout.floatSideBar", title: { value: "\u6D6E\u51FA\u4FA7\u680F\uFF08\u7A97\u5185\u6D6E\u7A97\uFF09", original: "Float Side Bar In Window" }, f1: true });
     }
     async run(accessor, location) {
       const g = OC_PAGE_DOCK_GUIDE;
@@ -1444,9 +1444,9 @@ function registerChatActions() {
   });
 }
 
-var OC_TOGGLE_TASK_SHELF_COMMAND = "opencode.chat.toggleTaskShelf";
-var OC_TASK_SHELF_HIDDEN_STORAGE_KEY = "opencode.chat.taskShelfHidden";
-var OC_TASK_SHELF_HIDDEN_CONTEXT = new RawContextKey("opencodeTaskShelfHidden", false);
+var OC_TOGGLE_TASK_SHELF_COMMAND = "allde.chat.toggleTaskShelf";
+var OC_TASK_SHELF_HIDDEN_STORAGE_KEY = "allde.chat.taskShelfHidden";
+var OC_TASK_SHELF_HIDDEN_CONTEXT = new RawContextKey("alldeTaskShelfHidden", false);
 function ocReadTaskShelfHidden() {
   try { return globalThis.localStorage?.getItem(OC_TASK_SHELF_HIDDEN_STORAGE_KEY) === "1"; } catch { return false; }
 }
@@ -1675,7 +1675,7 @@ registerAction2(class EditToolApproval extends Action2 {
   }
 });
 
-// OpenCode ae-dock-step01: AE 式停靠引导——拖动任意视图/面板标题（或活动栏图标）时，窗口中央出现上/下/左/右停靠罗盘，
+// AllDe ae-dock-step01: AE 式停靠引导——拖动任意视图/面板标题（或活动栏图标）时，窗口中央出现上/下/左/右停靠罗盘，
 // 悬停预览目标区域，松手即把该视图（或整个视图容器）移到对应位置。原有拖放目标保持不变。
 // dock-unify D（2026-11-22）：停靠系统只有一份状态（globalThis.__ocDockState），替代原来分散的
 // __ocAe6Saved / __ocAe4TopDock / __ocAe7BottomDock / __ocAe6Center / __ocAe6PanelH / __ocAe5SideW（外沿并入旧逻辑，已删除）
@@ -1721,18 +1721,18 @@ var OC_DOCK_CSS = `
 .oc-ae-dock-tile.active .oc-ae-dock-glyph{opacity:1}
 `;
 var OC_PART_IDS = ["workbench.parts.sidebar", "workbench.parts.panel", "workbench.parts.auxiliarybar"];
-var OpenCodeAeDockGuide = class extends Disposable {
-  // OpenCode ae-dock-step08: 去掉罗盘按钮，改成 AE 式——拖到哪个区域（编辑区分组、侧栏、右侧栏、底部面板），
+var AllDeAeDockGuide = class extends Disposable {
+  // AllDe ae-dock-step08: 去掉罗盘按钮，改成 AE 式——拖到哪个区域（编辑区分组、侧栏、右侧栏、底部面板），
   // 哪里就自动出现蓝色预览框；靠近分组边缘=在那一侧拆分，中间=放进去；拖出窗口=独立窗口。所有可拖的东西同一套规则。
   static {
-    this.ID = "workbench.contrib.opencodeAeDockGuide";
+    this.ID = "workbench.contrib.alldeAeDockGuide";
   }
   constructor(viewDescriptorService, layoutService, logService, commandService, notificationService, editorGroupsService, editorService, viewsService, instantiationService) {
     super();
     this.viewsService = viewsService;
     this.instantiationService = instantiationService;
     OC_PAGE_DOCK_GUIDE = this;
-    // OpenCode ae-fix25: 切到/切离停靠页面时重新排版（停靠页面没有标题行，高度要跟着变）
+    // AllDe ae-fix25: 切到/切离停靠页面时重新排版（停靠页面没有标题行，高度要跟着变）
     try {
       this._register(viewsService.onDidChangeViewContainerVisibility(() => {
         const w = globalThis;
@@ -1759,7 +1759,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     try {
       this.install();
     } catch (error) {
-      this.logService?.warn?.("[OpenCode] AE dock guide failed to install", error);
+      this.logService?.warn?.("[AllDe] AE dock guide failed to install", error);
     }
     try {
       this.ocInstallAutoHide();
@@ -1784,10 +1784,10 @@ var OpenCodeAeDockGuide = class extends Disposable {
     try {
       ocTextDockRestore(this);
     } catch (error) {
-      this.logService?.warn?.("[OpenCode] text dock restore failed", error);
+      this.logService?.warn?.("[AllDe] text dock restore failed", error);
     }
   }
-  // OpenCode free-size: 侧栏/右侧栏 170px、底部面板 300px 的最小宽度改为 80px（仍可抓住），最大值本来就不限
+  // AllDe free-size: 侧栏/右侧栏 170px、底部面板 300px 的最小宽度改为 80px（仍可抓住），最大值本来就不限
   ocRelaxPartSizes() {
     const ls = this.layoutService;
     const MIN = 80;
@@ -1812,7 +1812,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
       }
     }
   }
-  // OpenCode watermark-gate: 空编辑区的大 logo + 快捷键提示，只在所有区域都隐藏时显示
+  // AllDe watermark-gate: 空编辑区的大 logo + 快捷键提示，只在所有区域都隐藏时显示
   // （没有打开的编辑器/页面、侧栏、底部面板、右侧栏都收起、也没有浮窗）
   ocInstallWatermarkGate() {
     const doc = this.doc ?? document;
@@ -1882,7 +1882,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
       try {
         this.ocToggleMaximize(region);
       } catch (error) {
-        this.logService?.warn?.("[OpenCode] tilde maximize failed", error);
+        this.logService?.warn?.("[AllDe] tilde maximize failed", error);
       }
     };
     doc.addEventListener("keydown", onKey, true);
@@ -1961,7 +1961,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     const doc = this.doc ?? document;
     const sels = [".part.sidebar", ".part.panel", ".part.auxiliarybar"];
     let pending = false;
-    // ae-fix6: 窗口关闭（含发布脚本关闭 OpenCode）时视图逐个注销，侧栏/面板会短暂变空；这时不能把它们收起，否则下次启动布局只剩编辑区
+    // ae-fix6: 窗口关闭（含发布脚本关闭 AllDe）时视图逐个注销，侧栏/面板会短暂变空；这时不能把它们收起，否则下次启动布局只剩编辑区
     try {
       const win = doc.defaultView ?? globalThis;
       if (!win.__ocAe6UnloadHook) {
@@ -2056,7 +2056,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
       const data = e?.dragAndDropData?.getData?.();
       if (data && (data.type === "view" || data.type === "composite")) {
         this.show(data.type, data.id);
-        // OpenCode bar-item-drag: 拖的是图标栏里的单个图标（资源管理器、搜索…）时只搬这一个容器；拖标题/空白处仍搬整块区域
+        // AllDe bar-item-drag: 拖的是图标栏里的单个图标（资源管理器、搜索…）时只搬这一个容器；拖标题/空白处仍搬整块区域
         try {
           const src0 = e?.eventData?.target;
           this.ocBarItemDrag = data.type === "composite" && !!src0?.closest?.(".composite-bar .action-item, .activitybar .action-item");
@@ -2066,7 +2066,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
         }
       }
     }));
-    // OpenCode empty-slot-reclaim: 网格每次重排后检查搬进编辑区的区域是否又被显示成空槽位（右侧大块暗色空白），是就收回
+    // AllDe empty-slot-reclaim: 网格每次重排后检查搬进编辑区的区域是否又被显示成空槽位（右侧大块暗色空白），是就收回
     try {
       const ls0 = this.layoutService;
       for (const ev of [ls0.onDidLayoutMainContainer, ls0.onDidChangePartVisibility]) {
@@ -2075,7 +2075,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     } catch {
     }
     const onDragStart = (ev) => {
-      // OpenCode ae-model-v3: 记下真正按住拖动的那个标签（名字、是否属于多选），放下时只搬它，不会把当前选中的另一个页面搬走
+      // AllDe ae-model-v3: 记下真正按住拖动的那个标签（名字、是否属于多选），放下时只搬它，不会把当前选中的另一个页面搬走
       try {
         const tab = ev?.target?.closest?.(".tab");
         this.ocDragTabName = tab ? (tab.querySelector(".label-name")?.textContent ?? "").trim() || void 0 : void 0;
@@ -2099,14 +2099,14 @@ var OpenCodeAeDockGuide = class extends Disposable {
       }
     };
     const onOver = (e) => {
-      // OpenCode ae-dock-p20: 记录最近一次拖拽事件时间，供“卡住罗盘”检测判断拖动是否真的已结束
+      // AllDe ae-dock-p20: 记录最近一次拖拽事件时间，供“卡住罗盘”检测判断拖动是否真的已结束
       this.ocLastDragEvt = Date.now();
       if (!this.dragKind && globalThis.__ocDomDockDrag && e.type === "dragenter") {
         this.show("dom", globalThis.__ocDomDockDrag.id);
         ocRecordDragOrigin(this, { target: globalThis.__ocDomDockDrag.element });
       }
       if (!this.dragKind) return;
-      // OpenCode shift-native-drop: 按住 Shift 时让出给编辑区自带的分屏放置，不显示也不接管蓝框
+      // AllDe shift-native-drop: 按住 Shift 时让出给编辑区自带的分屏放置，不显示也不接管蓝框
       // 只有编辑器标签能用自带分屏放置；视图/面板（聊天等）原生编辑区不接收，Shift 下仍用蓝框
       const ocNative = !!e.shiftKey && this.dragKind === "editor";
       this.root?.classList.toggle("oc-ae-native", ocNative);
@@ -2118,7 +2118,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
       // 改为每帧最多算一次（requestAnimationFrame，鼠标没动就不算），预览框只在目标变化时才改样式；这次事件按上一帧算好的目标决定能否放下
       const target = ocAe9OverTarget(this, e);
       if (!target) {
-        // OpenCode unified-dnd: 标签拖到自己所在分组的中间（无效位置）时也不让编辑区自带的放置遮罩出现，两种拖动看到的反馈一致
+        // AllDe unified-dnd: 标签拖到自己所在分组的中间（无效位置）时也不让编辑区自带的放置遮罩出现，两种拖动看到的反馈一致
         if (e.target?.closest?.(".oc-ae-dock-tile") || this.ocAe9Swallow) {
           e.preventDefault();
           e.stopPropagation();
@@ -2154,11 +2154,11 @@ var OpenCodeAeDockGuide = class extends Disposable {
         return;
       }
       ocClearLiveDragVisuals(this, true);
-      this.logService?.info?.("[OpenCode] ae drop " + this.dragKind + " -> " + target.type + (target.zone ? "/" + target.zone : "") + (target.location !== void 0 ? " loc" + target.location : "") + (target.side ? " " + target.side : "") + (this.dragKind === "editor" && this.ocDragTabName ? " tab=" + this.ocDragTabName : ""));
+      this.logService?.info?.("[AllDe] ae drop " + this.dragKind + " -> " + target.type + (target.zone ? "/" + target.zone : "") + (target.location !== void 0 ? " loc" + target.location : "") + (target.side ? " " + target.side : "") + (this.dragKind === "editor" && this.ocDragTabName ? " tab=" + this.ocDragTabName : ""));
       try {
         this.apply(target);
       } catch (error) {
-        this.logService?.warn?.("[OpenCode] AE dock failed", error);
+        this.logService?.warn?.("[AllDe] AE dock failed", error);
       }
       this.hide();
     };
@@ -2168,7 +2168,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
           this.apply({ type: "float" });
           this.dropped = true;
         } catch (error) {
-          this.logService?.warn?.("[OpenCode] AE float failed", error);
+          this.logService?.warn?.("[AllDe] AE float failed", error);
         }
       }
       // 拖拽被取消（Esc 或松手在无效位置）：把拖动时临时收起的侧栏放回来
@@ -2191,14 +2191,14 @@ var OpenCodeAeDockGuide = class extends Disposable {
     doc.addEventListener("dragover", onOver, true);
     doc.addEventListener("drop", onDrop, true);
     doc.addEventListener("dragend", onEnd, true);
-    // OpenCode ae-float-p17: 拖动源在放下时被移走（任务放回聊天等）收不到 dragend，罗盘会卡住：松手后鼠标一动就收起
+    // AllDe ae-float-p17: 拖动源在放下时被移走（任务放回聊天等）收不到 dragend，罗盘会卡住：松手后鼠标一动就收起
     const onStale = (e) => {
       // ae-dock-p20: Windows 上拖动刚开始时会冒出一个 buttons=0 的 mousemove，旧逻辑会把正在进行的拖动当成结束，
       // 导致罗盘方块和停靠区失效。只有拖动开始超过 400ms、且 300ms 内没有任何 dragover 时才认定拖动已卡住。
       if (!this.dragKind || e.buttons) return;
       const now = Date.now();
       if (now - (this.ocShowAt ?? 0) < 400 || now - (this.ocLastDragEvt ?? 0) < 300) return;
-      this.logService?.info?.("[OpenCode] ae stale drag reset " + this.dragKind);
+      this.logService?.info?.("[AllDe] ae stale drag reset " + this.dragKind);
       onEnd(e);
     };
     doc.addEventListener("mousemove", onStale, true);
@@ -2233,7 +2233,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     try {
       ocDockCompassShow(this);
     } catch (error) {
-      this.logService?.warn?.("[OpenCode] dock compass failed", error);
+      this.logService?.warn?.("[AllDe] dock compass failed", error);
     }
   }
   hide() {
@@ -2270,7 +2270,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
   partElement(location) {
     const sel = location === 0 ? ".part.sidebar" : location === 1 ? ".part.panel" : ".part.auxiliarybar";
     const el = this.doc.querySelector(`.monaco-workbench ${sel}`);
-    // OpenCode empty-slot-drop: 区域被搬进编辑区当页面时，它在原位置其实是空的；不能再当成「原位置有区域」，否则窗口右边缘停靠失效
+    // AllDe empty-slot-drop: 区域被搬进编辑区当页面时，它在原位置其实是空的；不能再当成「原位置有区域」，否则窗口右边缘停靠失效
     if (el && OC_PART_PAGES.has(OC_PART_IDS[location]) && el.closest(".part.editor")) return void 0;
     return el && el.offsetWidth > 0 && el.offsetHeight > 0 ? el : void 0;
   }
@@ -2349,7 +2349,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     try {
       t = ocDockResolveTarget(this, e, hit, wb);
     } catch (error) {
-      this.logService?.warn?.("[OpenCode] dock target failed", error);
+      this.logService?.warn?.("[AllDe] dock target failed", error);
     }
     return t && t !== "native" ? t : void 0;
   }
@@ -2495,7 +2495,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
             if (kind === "editor") d = this.draggedEditor();
           } catch {
           }
-          ocAe9EdgeDrop(this, { side: cell.side, size: 0, into: cell }, kind, id, d).catch((error) => this.logService?.warn?.("[OpenCode] cell drop failed", error));
+          ocAe9EdgeDrop(this, { side: cell.side, size: 0, into: cell }, kind, id, d).catch((error) => this.logService?.warn?.("[AllDe] cell drop failed", error));
           return;
         }
         case "ae9-edge-col": {
@@ -2508,7 +2508,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
             if (kind === "editor") d = this.draggedEditor();
           } catch {
           }
-          ocAe9EdgeDrop(this, target, kind, id, d).catch((error) => this.logService?.warn?.("[OpenCode] edge drop failed", error));
+          ocAe9EdgeDrop(this, target, kind, id, d).catch((error) => this.logService?.warn?.("[AllDe] edge drop failed", error));
           return;
         }
         case "ae11-part":
@@ -2527,7 +2527,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
         try {
           ocAe9Undock(this, id);
         } catch (error) {
-          this.logService?.warn?.("[OpenCode] host release failed", error);
+          this.logService?.warn?.("[AllDe] host release failed", error);
         }
       }
       this.ocApplyPlaced(target);
@@ -2541,7 +2541,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     const info = globalThis.__ocDomDockDrag;
     globalThis.__ocDomDockDrag = void 0;
     if (!info) return;
-    ocDomDock(this, info, { edge }).catch((error) => this.logService?.warn?.("[OpenCode] dom edge dock failed", error));
+    ocDomDock(this, info, { edge }).catch((error) => this.logService?.warn?.("[AllDe] dom edge dock failed", error));
   }
   ocApplyPlaced(target) {
     try {
@@ -2580,7 +2580,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
           for (const ident of ids) {
             const src = this.editorGroupsService.getGroup(ident.groupId);
             if (!src) continue;
-            if (ident.editor instanceof OpenCodeViewEditorInput && src.windowId !== group.windowId) {
+            if (ident.editor instanceof AllDeViewEditorInput && src.windowId !== group.windowId) {
               ocReopenViewPage(this, ident.editor, group);
               continue;
             }
@@ -2615,14 +2615,14 @@ var OpenCodeAeDockGuide = class extends Disposable {
               else ocDockBarPlace(this, target.location, vc.id, target.beforeId, target.afterId);
             }
             ocAe3Relayout(this);
-          }).catch((error) => this.logService?.warn?.("[OpenCode] dom strip dock failed", error));
+          }).catch((error) => this.logService?.warn?.("[AllDe] dom strip dock failed", error));
           return;
         }
         if (kind === "view" || kind === "composite") {
           try {
             ocDockStripDock(this, target, kind, id);
           } catch (error) {
-            this.logService?.warn?.("[OpenCode] strip dock failed", error);
+            this.logService?.warn?.("[AllDe] strip dock failed", error);
           }
           return;
         }
@@ -2636,11 +2636,11 @@ var OpenCodeAeDockGuide = class extends Disposable {
             // 变回窗口后和拖窗口进图标排走同一个放下
             ocDockStripDock(this, target, w.kind, w.id);
             ocAe3Relayout(this);
-          }).catch((error) => this.logService?.warn?.("[OpenCode] ae7 page strip failed", error));
+          }).catch((error) => this.logService?.warn?.("[AllDe] ae7 page strip failed", error));
           return;
         }
         OC_DOCK_STATE.reqIndex = target.index;
-        if (d.editor instanceof OpenCodeViewEditorInput && d.editor.containerId) {
+        if (d.editor instanceof AllDeViewEditorInput && d.editor.containerId) {
           const vc = this.viewDescriptorService.getViewContainerById(d.editor.containerId);
           if (vc && this.viewDescriptorService.getViewContainerLocation(vc) !== target.location) this.viewDescriptorService.moveViewContainerToLocation(vc, target.location, ocAeTakeReqIndex(), "dnd");
         }
@@ -2667,7 +2667,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
           ocDomDock(this, info, { location }).then(() => {
             ocAe2MoveViewToSection(this, ocDomDockViewId(info.id), containerId, beforeViewId);
             ocAe3Relayout(this);
-          }).catch((error) => this.logService?.warn?.("[OpenCode] dom section dock failed", error));
+          }).catch((error) => this.logService?.warn?.("[AllDe] dom section dock failed", error));
           return;
         }
         if (kind === "view") {
@@ -2694,7 +2694,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
               for (const v of views) ocAe2MoveViewToSection(this, v.id, containerId, beforeViewId);
             }
             ocAe3Relayout(this);
-          }).catch((error) => this.logService?.warn?.("[OpenCode] ae2 page section failed", error));
+          }).catch((error) => this.logService?.warn?.("[AllDe] ae2 page section failed", error));
         }
         return;
       }
@@ -2712,7 +2712,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
       globalThis.__ocDomDockDrag = void 0;
       if (!info) return;
       const place = target.type === "float" ? { float: true } : target.type === "part" ? { location: target.location } : { group: this.groupFor(target) };
-      ocDomDock(this, info, place).catch((error) => this.logService?.warn?.("[OpenCode] dom dock failed", error));
+      ocDomDock(this, info, place).catch((error) => this.logService?.warn?.("[AllDe] dom dock failed", error));
       return;
     }
     if (kind === "editor") {
@@ -2720,24 +2720,24 @@ var OpenCodeAeDockGuide = class extends Disposable {
       if (!d) return;
       const { source, editor } = d;
       if (target.type === "float") {
-        if (editor instanceof OpenCodeViewEditorInput) {
-          // OpenCode p26: 视图页拖到浮窗时也用窗内浮动面板，不再弹独立窗口；拿不到容器时才退回独立窗口
+        if (editor instanceof AllDeViewEditorInput) {
+          // AllDe p26: 视图页拖到浮窗时也用窗内浮动面板，不再弹独立窗口；拿不到容器时才退回独立窗口
           const ocCid = editor.hostCid ?? editor.containerId ?? (editor.viewId && !String(editor.viewId).startsWith("part:") ? this.viewDescriptorService.getViewContainerByViewId(editor.viewId)?.id : void 0);
           if (editor.hostCid) ocAe9Undock(this, editor.hostCid, { keepPage: true });
           if (ocCid && typeof ocAeFloatContainer === "function") {
             Promise.resolve(source.closeEditor(editor)).then(() => ocAeFloatContainer(this, ocCid)).then((ok) => ok || ocReopenViewPage(this, editor, AUX_WINDOW_GROUP)).catch((error) => {
-              this.logService?.warn?.("[OpenCode] page in-window float failed", error);
+              this.logService?.warn?.("[AllDe] page in-window float failed", error);
               ocReopenViewPage(this, editor, AUX_WINDOW_GROUP);
             });
           } else {
             ocReopenViewPage(this, editor, AUX_WINDOW_GROUP);
           }
         } else {
-          Promise.resolve(source.openEditor(editor)).then(() => this.commandService.executeCommand("workbench.action.moveEditorToNewWindow")).catch((error) => this.logService?.warn?.("[OpenCode] page float failed", error));
+          Promise.resolve(source.openEditor(editor)).then(() => this.commandService.executeCommand("workbench.action.moveEditorToNewWindow")).catch((error) => this.logService?.warn?.("[AllDe] page float failed", error));
         }
         return;
       }
-      if (target.type === "group" && editor instanceof OpenCodeViewEditorInput && target.group.id !== source.id) {
+      if (target.type === "group" && editor instanceof AllDeViewEditorInput && target.group.id !== source.id) {
         const dest0 = this.groupFor(target);
         if (dest0.windowId === source.windowId) {
           source.moveEditor(editor, dest0);
@@ -2760,7 +2760,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
           if (w.kind === "composite") this.moveContainerToLocationAndOpen(w.id, target.location);
           else this.moveViewToLocationAndOpen(w.id, target.location);
           ocAe3Relayout(this);
-        }).catch((error) => this.logService?.warn?.("[OpenCode] ae7 page dock failed", error));
+        }).catch((error) => this.logService?.warn?.("[AllDe] ae7 page dock failed", error));
       }
       return;
     }
@@ -2770,7 +2770,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     const isWebPage = pageViewId && OC_PAGE_DOCK.has(pageViewId);
     if (target.type === "float") {
       if (isWebPage) {
-        // OpenCode ae-float-p16: 网页类页面也浮成窗内面板
+        // AllDe ae-float-p16: 网页类页面也浮成窗内面板
         const pc = this.viewDescriptorService.getViewContainerByViewId(pageViewId)?.id;
         (pc ? ocAeFloatContainer(this, pc) : Promise.resolve(false)).then((ok) => ok || ocUndockPage(this, pageViewId, AUX_WINDOW_GROUP)).catch(() => ocUndockPage(this, pageViewId, AUX_WINDOW_GROUP).catch(() => void 0));
       }
@@ -2780,7 +2780,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     if (target.type === "group") {
       const dest = this.groupFor(target);
       if (isWebPage) {
-        ocUndockPage(this, pageViewId, dest).catch((error) => this.logService?.warn?.("[OpenCode] page undock failed", error));
+        ocUndockPage(this, pageViewId, dest).catch((error) => this.logService?.warn?.("[AllDe] page undock failed", error));
       } else if (!this.openViewAsPage(id, kind, dest)) {
         if (dest !== target.group && dest.isEmpty) this.editorGroupsService.removeGroup(dest);
         this.notificationService?.info?.("\u8FD9\u4E2A\u9762\u677F\u5305\u542B\u591A\u4E2A\u89C6\u56FE\uFF0C\u8BF7\u62D6\u52A8\u5176\u4E2D\u5355\u4E2A\u89C6\u56FE\u7684\u6807\u9898\u3002");
@@ -2835,14 +2835,14 @@ var OpenCodeAeDockGuide = class extends Disposable {
     ocSetViewVisibleInContainer(this.viewDescriptorService, viewId, true);
     this.viewsService.openView(viewId, true).catch(() => void 0);
   }
-  // OpenCode ae-dock-step09: 侧栏/右侧栏/底部面板里没有任何视图了就自动收起，不留空白
+  // AllDe ae-dock-step09: 侧栏/右侧栏/底部面板里没有任何视图了就自动收起，不留空白
   ocInstallAutoHide() {
     const check = () => {
       if (this.ocAutoHideTimer) clearTimeout(this.ocAutoHideTimer);
       this.ocAutoHideTimer = setTimeout(() => {
         this.ocAutoHideTimer = 0;
         this.hideEmptyParts();
-        // OpenCode ae-dock-step10: 布局动画/延迟注册结束后再查一次，空出来的位置立刻收掉
+        // AllDe ae-dock-step10: 布局动画/延迟注册结束后再查一次，空出来的位置立刻收掉
         setTimeout(() => this.hideEmptyParts(), 600);
       }, 120);
     };
@@ -2899,7 +2899,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     }
   }
   floatOut(id, kind) {
-    // OpenCode ae-float-p14: AE 式浮动面板——视图整组搬进一个只带标签头的小浮窗（同一窗口内）；做不成就变成当前分组里的页面
+    // AllDe ae-float-p14: AE 式浮动面板——视图整组搬进一个只带标签头的小浮窗（同一窗口内）；做不成就变成当前分组里的页面
     if (!id) return;
     const vcId = kind === "view" ? this.viewDescriptorService.getViewContainerByViewId(id)?.id : id;
     const fallback = () => this.openViewAsPage(id, kind);
@@ -2910,7 +2910,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     ocAeFloatContainer(this, vcId).then((ok) => {
       if (!ok) fallback();
     }, (error) => {
-      this.logService?.warn?.("[OpenCode] ae float panel failed", error);
+      this.logService?.warn?.("[AllDe] ae float panel failed", error);
       fallback();
     });
   }
@@ -2927,7 +2927,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     ocDockOpenHostPage(this, cid, group2);
     return true;
   }
-  // OpenCode empty-slot-drop: 鼠标在窗口里、却不在任何编辑器分组或侧栏/面板上（例如右边原来右侧栏留下的空白），
+  // AllDe empty-slot-drop: 鼠标在窗口里、却不在任何编辑器分组或侧栏/面板上（例如右边原来右侧栏留下的空白），
   // 按它在编辑区的哪一侧决定：停靠到那一侧的侧栏/面板，普通编辑器标签则在编辑区那一侧拆分。蓝框画在这块空白上。
   ocEmptySlotTarget(x, y, hit, wb) {
     if (!hit || !wb) return void 0;
@@ -2973,7 +2973,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     if (gt) gt.rect = rect;
     return gt;
   }
-  // OpenCode empty-slot-reclaim: 页面打开期间它原来的网格槽位被重新显示出来（边缘吸附拖出、恢复布局等）就立即收回给编辑区
+  // AllDe empty-slot-reclaim: 页面打开期间它原来的网格槽位被重新显示出来（边缘吸附拖出、恢复布局等）就立即收回给编辑区
   ocReclaimEmptySlots() {
     if (this.dragKind) return;
     for (const rec of OC_PART_PAGES.values()) {
@@ -2988,7 +2988,7 @@ var OpenCodeAeDockGuide = class extends Disposable {
     return zone === "left" ? (sideBarLeft ? 0 : 2) : zone === "right" ? (sideBarLeft ? 2 : 0) : 1;
   }
 };
-OpenCodeAeDockGuide = __decorateClass([
+AllDeAeDockGuide = __decorateClass([
   __decorateParam(0, IViewDescriptorService),
   __decorateParam(1, IWorkbenchLayoutService),
   __decorateParam(2, ILogService),
@@ -2998,8 +2998,8 @@ OpenCodeAeDockGuide = __decorateClass([
   __decorateParam(6, IEditorService),
   __decorateParam(7, IViewsService),
   __decorateParam(8, IInstantiationService)
-], OpenCodeAeDockGuide);
-// OpenCode ae-model-v2: AE 式统一停靠（页面=编辑器标签、窗口=视图 用同一套判定/外观/结果）。
+], AllDeAeDockGuide);
+// AllDe ae-model-v2: AE 式统一停靠（页面=编辑器标签、窗口=视图 用同一套判定/外观/结果）。
 //  白条 = 插入：标签栏（编辑器标签栏、侧栏/面板/右侧栏图标栏）精确插到两个标签之间；窗口最外沿、区域之间的缝隙插成一整条新区域。
 //  蓝框 = 拆分/叠放：鼠标在某个区域（编辑器分组、侧栏/面板里的某个视图）上，中间=叠成标签，上下左右=把这块一分为二。
 //  不再有罗盘。拖出窗口 = 浮动（不变）。
@@ -3172,9 +3172,9 @@ function ocAe2InsertGroup(guide, spec) {
     collect(ser.root);
     if (order.some((v) => !v) || order.length !== part.count) throw new Error("group map mismatch");
     part.doApplyGridState(ser, g.id, order);
-    guide.logService?.info?.("[OpenCode] ae2 insert group " + (spec.rootSide ? "root-" + spec.rootSide : "gap " + spec.path.join(".") + "@" + spec.index));
+    guide.logService?.info?.("[AllDe] ae2 insert group " + (spec.rootSide ? "root-" + spec.rootSide : "gap " + spec.path.join(".") + "@" + spec.index));
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] ae2 insert group fell back to plain split", error);
+    guide.logService?.warn?.("[AllDe] ae2 insert group fell back to plain split", error);
   }
   return g;
 }
@@ -3187,7 +3187,7 @@ function ocAe2PaneView(hit, partEl) {
   const pv = hit?.closest?.(".monaco-pane-view") ?? partEl?.querySelector?.(":scope > .content .monaco-pane-view");
   if (!pv || !partEl.contains(pv)) return void 0;
   const sv = pv.querySelector(":scope > .monaco-split-view2");
-  // OpenCode ae-fix31b: 这一版 split-view 外面包了一层滚动容器，以前找不到分区，多分区时也只能整块拆分
+  // AllDe ae-fix31b: 这一版 split-view 外面包了一层滚动容器，以前找不到分区，多分区时也只能整块拆分
   const cont = sv?.querySelector(":scope > .split-view-container, :scope > .monaco-scrollable-element > .split-view-container");
   if (!cont) return void 0;
   const views = [...cont.children].filter((c) => c.classList.contains("split-view-view") && (ocAe2Visible(c) || OC_PAGE_DOCK_GUIDE?.ocBoxCache?.has(c)));
@@ -3210,8 +3210,8 @@ function ocAe2CanSection(guide, containerId) {
     return d.canMoveView !== false;
   }
   if (kind === "composite") return guide.dragId !== containerId;
-  // OpenCode ae-fix31c: 任务这类 DOM 面板也能直接插进别的窗口的分区之间（白条）
-  if (kind === "dom") return !!globalThis.__ocDomDockDrag && !String(containerId).startsWith("opencode.domDockC.");
+  // AllDe ae-fix31c: 任务这类 DOM 面板也能直接插进别的窗口的分区之间（白条）
+  if (kind === "dom") return !!globalThis.__ocDomDockDrag && !String(containerId).startsWith("allde.domDockC.");
   if (kind === "editor") {
     const d = guide.draggedEditor();
     if (!d) return false;
@@ -3252,10 +3252,10 @@ function ocAe2MoveViewToSection(guide, viewId, containerId, beforeViewId) {
     vds.moveViewsToContainer([desc], vc, void 0, "dnd");
   }
   ocSetViewVisibleInContainer(vds, viewId, true);
-  // OpenCode ae-model-v3: 搬进别的容器后视图要过一会儿才出现在新容器的列表里；以前立刻排序会找不到它而跳过，
+  // AllDe ae-model-v3: 搬进别的容器后视图要过一会儿才出现在新容器的列表里；以前立刻排序会找不到它而跳过，
   // 结果总是排在最后（拖到左/上半边却出现在右/下边）。现在等它出现再排到正确位置。
   let tries = 0;
-  // OpenCode ae-fix31: 按面板真实顺序排（以前只改了视图模型的顺序，面板没跟着动，结果“上方拆分”跑到下面、“下方拆分”跑到上面）
+  // AllDe ae-fix31: 按面板真实顺序排（以前只改了视图模型的顺序，面板没跟着动，结果“上方拆分”跑到下面、“下方拆分”跑到上面）
   const reorder = () => {
     try {
       if (beforeViewId === viewId) return;
@@ -3284,7 +3284,7 @@ function ocAe2MoveViewToSection(guide, viewId, containerId, beforeViewId) {
       }
       pvc.updateTitleArea?.();
     } catch (error) {
-      guide.logService?.warn?.("[OpenCode] ae2 section reorder failed", error);
+      guide.logService?.warn?.("[AllDe] ae2 section reorder failed", error);
     }
   };
   reorder();
@@ -3352,7 +3352,7 @@ function ocDockResolveTarget(guide, e, hit, wb) {
 function ocDockEdgeTarget(guide, a, x, y, inStrip) {
   const kind = guide.dragKind;
   if (!(x >= a.l && x <= a.r && y >= a.t && y <= a.b)) return false;
-  // OpenCode ae-fix3: 拖的是窗口（视图/整块视图组）时，外沿判定区加宽（左右下 32px、上 20px，上沿避开编辑器标签行），
+  // AllDe ae-fix3: 拖的是窗口（视图/整块视图组）时，外沿判定区加宽（左右下 32px、上 20px，上沿避开编辑器标签行），
   // 并直接停靠进那一侧真正的区域（左=主侧栏、右=右侧栏、上/下=面板放到上/下并通栏），绝不变成编辑区页面、也不会弹回
   // ae-fix7: 页面（编辑区标签）能变成窗口时，和视图完全同一套外沿判定区、同一个整高/整宽停靠目标
   const winDrag = kind === "view" || kind === "composite" || kind === "dom" || kind === "editor" && !!ocAe7Win(guide);
@@ -3460,7 +3460,7 @@ function ocDockResolveInner(guide, e, hit, wb, a) {
     const vc = ocAe2ContainerOf(guide, location);
     let info = ocAe2PaneView(hit, partEl);
     const partRect = ocAe2Rect(partEl);
-    // OpenCode ae-model-v3: 只有一个窗口的区域（终端、对话等）没有视图分区结构时，也把整块内容当成一个窗口来判定四边
+    // AllDe ae-model-v3: 只有一个窗口的区域（终端、对话等）没有视图分区结构时，也把整块内容当成一个窗口来判定四边
     if (vc && (!info || !info.views.length)) {
       const content = partEl.querySelector(":scope > .content") ?? partEl;
       const cBase = ocPaneBaseRect(guide, content);
@@ -3549,7 +3549,7 @@ function ocAe2InsertGroupPreview(guide, location) {
   const liveSplit = edContent && ocAe2Visible(editorPart) ? { kind: "group", existingEl: edContent, hostEl: editorPart, baseRect: ocPaneBaseRect(guide, edContent), side, label: lbl } : void 0;
   return { type: "ae-gap-editor", rootSide: side, rect, label: lbl, liveSplit };
 }
-// OpenCode ae-fix8（2026-11-22）：标签栏/图标栏 = 纯插入目标（白线）；窗口放进去变成图标按钮
+// AllDe ae-fix8（2026-11-22）：标签栏/图标栏 = 纯插入目标（白线）；窗口放进去变成图标按钮
 var OC_AE8_LINE = 3;
 var OC_AE8_PART_TITLE_SEL = ".part.activitybar, .part.sidebar > .title, .part.panel > .title, .part.auxiliarybar > .title, .part.sidebar > .header-or-footer, .part.panel > .header-or-footer, .part.auxiliarybar > .header-or-footer";
 // dock-fix2: 外沿格子的图标排/标题行和侧栏/面板/右侧栏的图标排/标题行是同一种东西（同一个判定、同一个白线、同一个放下）
@@ -3668,7 +3668,7 @@ function ocDockBarPlace(guide, loc, cid, beforeId, afterId) {
         if (beforeId && beforeId !== cid && ids.includes(beforeId)) cb.move(cid, beforeId, true);
         else if (afterId && afterId !== cid && ids.includes(afterId)) cb.move(cid, afterId, false);
       } catch (error) {
-        guide.logService?.warn?.("[OpenCode] strip reorder failed " + cid, error);
+        guide.logService?.warn?.("[AllDe] strip reorder failed " + cid, error);
       }
     }
     if (!seen && ++tries < 20) setTimeout(run, 60);
@@ -3686,7 +3686,7 @@ function ocDockHostMoveItem(guide, host, rec, index) {
     host.items.splice(to, 0, rec);
   }
   ocDockHostActivate(guide, host, rec);
-  guide.logService?.info?.("[OpenCode] strip reorder cell " + host.id + " " + rec.containerId + " " + from + "->" + to);
+  guide.logService?.info?.("[AllDe] strip reorder cell " + host.id + " " + rec.containerId + " " + from + "->" + to);
 }
 // 放进图标排：格子和区域同一个入口
 function ocDockStripDock(guide, target, kind, id) {
@@ -3710,8 +3710,8 @@ function ocDockStripDock(guide, target, kind, id) {
       if (kind === "editor") d = guide.draggedEditor();
     } catch {
     }
-    ocAe9EdgeDrop(guide, edge, kind, id, d).catch((error) => guide.logService?.warn?.("[OpenCode] cell strip drop failed", error));
-    guide.logService?.info?.("[OpenCode] strip dock " + kind + " " + id + " -> cell " + cell.id + "@" + target.index);
+    ocAe9EdgeDrop(guide, edge, kind, id, d).catch((error) => guide.logService?.warn?.("[AllDe] cell strip drop failed", error));
+    guide.logService?.info?.("[AllDe] strip dock " + kind + " " + id + " -> cell " + cell.id + "@" + target.index);
     return;
   }
   const loc = target.location, idx = target.index;
@@ -3735,7 +3735,7 @@ function ocDockStripDock(guide, target, kind, id) {
     cid = ocDockViewToOwnTab(guide, id, loc);
   }
   ocDockBarPlace(guide, loc, cid, target.beforeId, target.afterId);
-  guide.logService?.info?.("[OpenCode] strip dock " + kind + " " + id + " -> " + (cid ?? "?") + " loc" + loc + "@" + idx);
+  guide.logService?.info?.("[AllDe] strip dock " + kind + " " + id + " -> " + (cid ?? "?") + " loc" + loc + "@" + idx);
 }
 // 视图单独成为这块区域里的一个图标（它所在的组里还有别的视图时把它拆出来，同一块区域里也一样）
 function ocDockViewToOwnTab(guide, viewId, loc) {
@@ -3759,7 +3759,7 @@ function ocDockViewToOwnTab(guide, viewId, loc) {
     if (def && def.id !== own?.id && vds.getViewContainerLocation(def) === loc && !(vds.getViewContainerModel(def)?.visibleViewDescriptors?.length)) vds.moveViewsToContainer([desc], def, void 0, "dnd");
     else vds.moveViewToLocation(desc, loc, "dnd");
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] view to own tab failed " + viewId, error);
+    guide.logService?.warn?.("[AllDe] view to own tab failed " + viewId, error);
   }
   ocSetViewVisibleInContainer(vds, viewId, true);
   const cid = vds.getViewContainerByViewId(viewId)?.id;
@@ -3767,7 +3767,7 @@ function ocDockViewToOwnTab(guide, viewId, loc) {
   guide.viewsService.openView(viewId, true).catch(() => void 0);
   return cid;
 }
-// OpenCode ae-fix4: 面板放到上/下并两端通栏。底层布局在面板已在顶部时再改「两端对齐」会把面板挤到编辑区右边，
+// AllDe ae-fix4: 面板放到上/下并两端通栏。底层布局在面板已在顶部时再改「两端对齐」会把面板挤到编辑区右边，
 // 所以先在底部设好两端对齐，再移到目标位置（实测：两端对齐状态下移到顶部是整宽的）
 // ae-fix5: 去最下方时，面板若已在底部/顶部而对齐不是两端对齐，直接改对齐会让面板跑到右边竖排；
 // 改为「改两端对齐 → 移到顶部 → 移回底部」重新摆放，并记下原来的面板高度、移完后还原
@@ -3908,28 +3908,28 @@ function ocAe3EnsureCloseWatch(guide) {
       const ed = e?.editor;
       // 整块区域做成的页面被关掉：一定放回原处（不依赖输入对象的销毁事件）
       try {
-        if (ed instanceof OpenCodeViewEditorInput && ed.partId) {
+        if (ed instanceof AllDeViewEditorInput && ed.partId) {
           const rec = OC_PART_PAGES.get(ed.partId);
           const still = guide.editorGroupsService.getGroups(1).some((g) => g.contains?.(ed));
           if (rec && !still) {
             ocRestorePartRec(rec);
-            guide.logService?.info?.("[OpenCode] ae3 part page closed, restored " + ed.partId);
+            guide.logService?.info?.("[AllDe] ae3 part page closed, restored " + ed.partId);
           }
         }
       } catch (error) {
-        guide.logService?.warn?.("[OpenCode] ae3 restore on close failed", error);
+        guide.logService?.warn?.("[AllDe] ae3 restore on close failed", error);
       }
       // 宿主页面（搬进页面的窗口）被关掉：窗口放回原处（同一个实例）
       try {
-        if (ed instanceof OpenCodeViewEditorInput && ed.hostCid) {
+        if (ed instanceof AllDeViewEditorInput && ed.hostCid) {
           const rec = OC_AE9_EDGES.get(ed.hostCid);
           if (rec && rec.page && rec.input === ed && !ocAe12EditorOpen(guide, ed)) ocDockReturnHome(guide, ed.hostCid);
         }
       } catch (error) {
-        guide.logService?.warn?.("[OpenCode] page host return failed", error);
+        guide.logService?.warn?.("[AllDe] page host return failed", error);
       }
       const swept = ocAe3SweepGroups(guide);
-      if (swept || ed instanceof OpenCodeViewEditorInput) ocAe3Relayout(guide);
+      if (swept || ed instanceof AllDeViewEditorInput) ocAe3Relayout(guide);
     }, 30);
   }));
 }
@@ -3941,10 +3941,10 @@ function ocAe7Win(guide) {
   try {
     const d = guide.draggedEditor();
     w = d ? ocAe7WinOf(guide, d.editor) ?? null : null;
-    if (w || !guide.ocAe7Logged) guide.logService?.info?.("[OpenCode] ae7 drag page " + (d?.editor?.typeId ?? "?") + " -> " + (w ? w.how + " " + w.id : "none"));
+    if (w || !guide.ocAe7Logged) guide.logService?.info?.("[AllDe] ae7 drag page " + (d?.editor?.typeId ?? "?") + " -> " + (w ? w.how + " " + w.id : "none"));
     guide.ocAe7Logged = true;
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] ae7 win failed", error);
+    guide.logService?.warn?.("[AllDe] ae7 win failed", error);
     w = null;
   }
   // 只缓存成功结果：拖动刚开始时拖动数据可能还没准备好，下一次 dragover 再判断
@@ -3954,7 +3954,7 @@ function ocAe7Win(guide) {
 function ocAe7WinOf(guide, editor) {
   if (!editor) return void 0;
   const vds = guide.viewDescriptorService;
-  if (editor instanceof OpenCodeViewEditorInput) {
+  if (editor instanceof AllDeViewEditorInput) {
     if (editor.hostCid) return { how: "host", kind: "composite", id: editor.hostCid };
     if (editor.partId) {
       const loc = OC_PART_IDS.indexOf(editor.partId);
@@ -3977,9 +3977,9 @@ function ocAe7WinOf(guide, editor) {
   }
   if (editor instanceof ChatEditorInput) return { how: "chat", kind: "view", id: ChatViewId };
   if (editor.typeId === "workbench.editors.terminal") return { how: "terminal", kind: "view", id: "terminal" };
-  if (editor instanceof WebviewInput && editor.webview) return { how: "webview", kind: "view", id: "opencode.pageDock.__new" };
-  if (ocIsTextDockable(editor)) return { how: "text", kind: "view", id: "opencode.pageDock.__new" };
-  if (ocPaneDockable(editor)) return { how: "pane", kind: "view", id: "opencode.pageDock.__new" };
+  if (editor instanceof WebviewInput && editor.webview) return { how: "webview", kind: "view", id: "allde.pageDock.__new" };
+  if (ocIsTextDockable(editor)) return { how: "text", kind: "view", id: "allde.pageDock.__new" };
+  if (ocPaneDockable(editor)) return { how: "pane", kind: "view", id: "allde.pageDock.__new" };
   return void 0;
 }
 async function ocAe7ToWindow(guide, d, location, reqIndex) {
@@ -3987,7 +3987,7 @@ async function ocAe7ToWindow(guide, d, location, reqIndex) {
   const w = ocAe7WinOf(guide, editor);
   if (!w) return void 0;
   const settle = (ms) => new Promise((r) => setTimeout(r, ms));
-  guide.logService?.info?.("[OpenCode] ae7 page -> window " + w.how + " " + w.id + " loc" + location);
+  guide.logService?.info?.("[AllDe] ae7 page -> window " + w.how + " " + w.id + " loc" + location);
   switch (w.how) {
     case "host": {
       // 宿主页面：先把窗口从页面里拿出来（不回原处），再关掉页面，按落点重新放
@@ -4049,20 +4049,20 @@ async function ocAe7ToWindow(guide, d, location, reqIndex) {
 // 其他页面（MCP、设置等普通编辑器页面）：停靠窗口里直接放这个页面本身的编辑器（同一个页面对象，状态不丢）；拖回编辑区就重新作为页面打开
 function ocPaneDockable(editor) {
   try {
-    if (!editor || editor instanceof WebviewInput || editor instanceof OpenCodeViewEditorInput || editor instanceof ChatEditorInput) return false;
+    if (!editor || editor instanceof WebviewInput || editor instanceof AllDeViewEditorInput || editor instanceof ChatEditorInput) return false;
     if (editor.primary || editor.secondary || editor.modified || editor.original) return false;
     if (editor.typeId === "workbench.editors.terminal") return false;
     return !!Registry.as(EditorExtensions.EditorPane).getEditorPane(editor);
   } catch (error) {
-    OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[OpenCode] ae7 pane check failed", error);
+    OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[AllDe] ae7 pane check failed", error);
     return false;
   }
 }
 var OC_PANE_DOCK_VIEW_CLASS;
-var OC_PANE_DOCK_MIN_W = 0; // OpenCode ae-fix23: 按实际宽度排版，不再按 560 排版后截掉
+var OC_PANE_DOCK_MIN_W = 0; // AllDe ae-fix23: 按实际宽度排版，不再按 560 排版后截掉
 function ocPaneDockViewClass() {
   if (OC_PANE_DOCK_VIEW_CLASS) return OC_PANE_DOCK_VIEW_CLASS;
-  OC_PANE_DOCK_VIEW_CLASS = class OpenCodePaneDockView extends ViewPane {
+  OC_PANE_DOCK_VIEW_CLASS = class AllDePaneDockView extends ViewPane {
     renderBody(container) {
       super.renderBody(container);
       const host = container.ownerDocument.createElement("div");
@@ -4088,10 +4088,10 @@ function ocPaneDockViewClass() {
         }
         pane.setVisible(true);
         Promise.resolve(pane.setInput(entry.input, void 0, {}, OcCancellationToken.None)).then(() => this.ocLayout(), (error) => {
-          OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[OpenCode] pane dock setInput failed", error);
+          OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[AllDe] pane dock setInput failed", error);
         });
       } catch (error) {
-        OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[OpenCode] pane dock mount failed", error);
+        OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[AllDe] pane dock mount failed", error);
         this.ocHost.textContent = "\u8FD9\u4E2A\u9875\u9762\u65E0\u6CD5\u5728\u8FD9\u91CC\u663E\u793A\uFF1A" + (error?.message ?? error);
       }
     }
@@ -4136,7 +4136,7 @@ function ocPaneDockViewClass() {
 }
 async function ocDockPaneToLocation(guide, source, editor, location) {
   const n = "p" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
-  const viewId = "opencode.pageDock." + n, containerId = "opencode.pageDockC." + n;
+  const viewId = "allde.pageDock." + n, containerId = "allde.pageDockC." + n;
   const name = editor.getName() || "\u9875\u9762";
   // 关掉标签但保住页面对象（停靠窗口继续用同一个对象）
   const disp = editor.dispose;
@@ -4171,7 +4171,7 @@ async function ocDockPaneToLocation(guide, source, editor, location) {
     weight: 100,
     order: 1
   }], container);
-  guide.logService?.info?.("[OpenCode] pane dock " + (editor.typeId ?? "") + " -> loc" + location);
+  guide.logService?.info?.("[AllDe] pane dock " + (editor.typeId ?? "") + " -> loc" + location);
   await guide.viewsService.openView(viewId, true);
 }
 async function ocUndockPane(guide, viewId, entry, group2) {
@@ -4182,18 +4182,18 @@ async function ocUndockPane(guide, viewId, entry, group2) {
     if (descriptor && container) Registry.as(Extensions13.ViewsRegistry).deregisterViews([descriptor], container);
     if (container) containers.deregisterViewContainer(container);
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] pane undock cleanup failed", error);
+    guide.logService?.warn?.("[AllDe] pane undock cleanup failed", error);
   }
-  guide.logService?.info?.("[OpenCode] pane undock " + (entry.input?.typeId ?? ""));
+  guide.logService?.info?.("[AllDe] pane undock " + (entry.input?.typeId ?? ""));
   if (entry.input?.isDisposed?.()) return false;
   await guide.editorService.openEditor(entry.input, { pinned: true }, group2);
   return true;
 }
-registerWorkbenchContribution2(OpenCodeAeDockGuide.ID, OpenCodeAeDockGuide, WorkbenchPhase.AfterRestored);
+registerWorkbenchContribution2(AllDeAeDockGuide.ID, AllDeAeDockGuide, WorkbenchPhase.AfterRestored);
 
-// OpenCode ae-dock-step05: 网页类页面（任务、MCP、模型提供商等扩展页面）可停靠进侧栏、右侧栏或底部面板。
+// AllDe ae-dock-step05: 网页类页面（任务、MCP、模型提供商等扩展页面）可停靠进侧栏、右侧栏或底部面板。
 var OC_PAGE_DOCK = /* @__PURE__ */ new Map();
-// OpenCode ae-fix23: 页面停靠/取消停靠时，顶部页面按钮跟着更新
+// AllDe ae-fix23: 页面停靠/取消停靠时，顶部页面按钮跟着更新
 {
   const ocSet = OC_PAGE_DOCK.set.bind(OC_PAGE_DOCK), ocDel = OC_PAGE_DOCK.delete.bind(OC_PAGE_DOCK);
   const ocRefresh = () => setTimeout(() => { try { ocPageToggleController?.update(); } catch {} }, 0);
@@ -4225,7 +4225,7 @@ function ocPageDockClose(viewId) {
     if (descriptor && container) Registry.as(Extensions13.ViewsRegistry).deregisterViews([descriptor], container);
     if (container && !guide?.viewDescriptorService?.getViewContainerModel(container)?.allViewDescriptors.length) containers.deregisterViewContainer(container);
   } catch (error) {
-    guide?.logService?.warn?.("[OpenCode] page dock close failed", error);
+    guide?.logService?.warn?.("[AllDe] page dock close failed", error);
   }
   try { entry.ref?.dispose?.(); } catch {}
   try { if (!entry.input?.isDisposed?.()) entry.input?.dispose?.(); } catch {}
@@ -4233,7 +4233,7 @@ function ocPageDockClose(viewId) {
 var OC_PAGE_DOCK_VIEW_CLASS;
 function ocPageDockViewClass() {
   if (OC_PAGE_DOCK_VIEW_CLASS) return OC_PAGE_DOCK_VIEW_CLASS;
-  OC_PAGE_DOCK_VIEW_CLASS = class OpenCodePageDockView extends ViewPane {
+  OC_PAGE_DOCK_VIEW_CLASS = class AllDePageDockView extends ViewPane {
     renderBody(container) {
       super.renderBody(container);
       const anchor = container.ownerDocument.createElement("div");
@@ -4292,8 +4292,8 @@ async function ocDockPageToLocation(guide, source, editor, location) {
     return;
   }
   const n = Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
-  const viewId = `opencode.pageDock.${n}`;
-  const containerId = `opencode.pageDockC.${n}`;
+  const viewId = `allde.pageDock.${n}`;
+  const containerId = `allde.pageDockC.${n}`;
   const name = editor.getName() || "\u9875\u9762";
   // 关闭编辑器标签但保住网页本体（扩展那边的面板不会被销毁）
   editor.dispose = () => {
@@ -4346,19 +4346,19 @@ async function ocUndockPage(guide, viewId, group2) {
     if (descriptor && container) Registry.as(Extensions13.ViewsRegistry).deregisterViews([descriptor], container);
     if (container) containers.deregisterViewContainer(container);
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] page undock cleanup failed", error);
+    guide.logService?.warn?.("[AllDe] page undock cleanup failed", error);
   }
   await guide.editorService.openEditor(entry.input, { pinned: true }, group2);
   return true;
 }
-// OpenCode text-dock: 普通代码/文本编辑器标签也能停靠进侧栏、底部面板、右侧栏：变成一个视图，里面是绑定同一文本模型的完整编辑器
+// AllDe text-dock: 普通代码/文本编辑器标签也能停靠进侧栏、底部面板、右侧栏：变成一个视图，里面是绑定同一文本模型的完整编辑器
 // （同一个模型，编辑/未保存状态/语言功能都共用）；把这个视图拖回编辑区就重新打开原文件。停靠状态写入 localStorage，重载后恢复。
-var OC_TEXT_DOCK_KEY = "opencode.textDock.v1";
+var OC_TEXT_DOCK_KEY = "allde.textDock.v1";
 var OC_TEXT_DOCK_VIEW_CLASS;
 var OC_TEXT_DOCK_TYPES = /^workbench\.editors\.(files\.fileEditorInput|untitledEditorInput|resourceEditorInput)$/;
 function ocIsTextDockable(editor) {
   try {
-    if (!editor || editor instanceof WebviewInput || editor instanceof OpenCodeViewEditorInput || editor instanceof ChatEditorInput) return false;
+    if (!editor || editor instanceof WebviewInput || editor instanceof AllDeViewEditorInput || editor instanceof ChatEditorInput) return false;
     if (editor.primary || editor.secondary || editor.modified || editor.original) return false;
     if (!OC_TEXT_DOCK_TYPES.test(String(editor.typeId ?? ""))) return false;
     if (editor.forceOpenAs === 2) return false;
@@ -4370,7 +4370,7 @@ function ocIsTextDockable(editor) {
 }
 function ocTextDockViewClass() {
   if (OC_TEXT_DOCK_VIEW_CLASS) return OC_TEXT_DOCK_VIEW_CLASS;
-  OC_TEXT_DOCK_VIEW_CLASS = class OpenCodeTextDockView extends ViewPane {
+  OC_TEXT_DOCK_VIEW_CLASS = class AllDeTextDockView extends ViewPane {
     renderBody(container) {
       super.renderBody(container);
       const doc = container.ownerDocument;
@@ -4547,7 +4547,7 @@ async function ocDockTextToLocation(guide, source, editor, location) {
   try {
     closed = await source.closeEditor(editor, { preserveFocus: true });
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] text dock close failed", error);
+    guide.logService?.warn?.("[AllDe] text dock close failed", error);
   } finally {
     try {
       if (had) editor.closeHandler = prev;
@@ -4560,12 +4560,12 @@ async function ocDockTextToLocation(guide, source, editor, location) {
     return;
   }
   const n = "t" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
-  const viewId = "opencode.pageDock." + n;
-  const entry = { kind: "text", resource, ref, name, viewState, location, containerId: "opencode.pageDockC." + n };
+  const viewId = "allde.pageDock." + n;
+  const entry = { kind: "text", resource, ref, name, viewState, location, containerId: "allde.pageDockC." + n };
   OC_PAGE_DOCK.set(viewId, entry);
   ocRegisterTextDock(viewId, entry, location);
   ocTextDockSave(guide);
-  guide.logService?.info?.("[OpenCode] text dock " + resource.toString() + " -> loc" + location);
+  guide.logService?.info?.("[AllDe] text dock " + resource.toString() + " -> loc" + location);
   await guide.viewsService.openView(viewId, true);
 }
 async function ocUndockText(guide, viewId, entry, group2) {
@@ -4576,10 +4576,10 @@ async function ocUndockText(guide, viewId, entry, group2) {
     if (descriptor && container) Registry.as(Extensions13.ViewsRegistry).deregisterViews([descriptor], container);
     if (container) containers.deregisterViewContainer(container);
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] text undock cleanup failed", error);
+    guide.logService?.warn?.("[AllDe] text undock cleanup failed", error);
   }
   ocTextDockSave(guide);
-  guide.logService?.info?.("[OpenCode] text undock " + entry.resource?.toString?.());
+  guide.logService?.info?.("[AllDe] text undock " + entry.resource?.toString?.());
   try {
     await guide.editorService.openEditor({ resource: entry.resource, options: { pinned: true, viewState: entry.viewState } }, group2);
   } finally {
@@ -4628,7 +4628,7 @@ function ocTextDockRestore(guide) {
       entry.ref = r;
     }, (error) => {
       entry.failed = true;
-      guide.logService?.warn?.("[OpenCode] text dock restore failed " + rec.resource, error);
+      guide.logService?.warn?.("[AllDe] text dock restore failed " + rec.resource, error);
     }) : Promise.resolve();
     OC_PAGE_DOCK.set(rec.viewId, entry);
     try {
@@ -4636,10 +4636,10 @@ function ocTextDockRestore(guide) {
       n++;
     } catch (error) {
       OC_PAGE_DOCK.delete(rec.viewId);
-      guide.logService?.warn?.("[OpenCode] text dock re-register failed", error);
+      guide.logService?.warn?.("[AllDe] text dock re-register failed", error);
     }
   }
-  if (n) guide.logService?.info?.("[OpenCode] text dock restored " + n);
+  if (n) guide.logService?.info?.("[AllDe] text dock restored " + n);
   const vds = guide.viewDescriptorService;
   for (const ev of [vds.onDidChangeContainerLocation, vds.onDidChangeLocation]) {
     try {
@@ -4650,8 +4650,8 @@ function ocTextDockRestore(guide) {
 }
 function ocPageDockViewIdFrom(id) {
   if (!id) return void 0;
-  if (id.startsWith("opencode.pageDock.")) return id;
-  if (id.startsWith("opencode.pageDockC.")) return "opencode.pageDock." + id.slice("opencode.pageDockC.".length);
+  if (id.startsWith("allde.pageDock.")) return id;
+  if (id.startsWith("allde.pageDockC.")) return "allde.pageDock." + id.slice("allde.pageDockC.".length);
   for (const viewId of OC_PAGE_DOCK.keys()) {
     try {
       const c = OC_PAGE_DOCK_GUIDE?.viewDescriptorService.getViewContainerByViewId(viewId);
@@ -4663,9 +4663,9 @@ function ocPageDockViewIdFrom(id) {
 }
 var OC_PAGE_DOCK_GUIDE;
 
-// OpenCode ae-dock-step04: 侧栏/面板视图可变成「页面」——放进编辑区、拆分停靠或弹出为独立窗口；
+// AllDe ae-dock-step04: 侧栏/面板视图可变成「页面」——放进编辑区、拆分停靠或弹出为独立窗口；
 // 页面化的视图再拖到罗盘四边即可还原为侧栏/面板视图。
-var OC_VIEW_PAGE_HIDDEN_KEY = "opencode.viewPage.hiddenViews";
+var OC_VIEW_PAGE_HIDDEN_KEY = "allde.viewPage.hiddenViews";
 function ocReadViewPageHidden() {
   try {
     const v = JSON.parse(globalThis.localStorage?.getItem(OC_VIEW_PAGE_HIDDEN_KEY) ?? "[]");
@@ -4691,19 +4691,19 @@ function ocSetViewVisibleInContainer(viewDescriptorService, viewId, visible) {
     return false;
   }
 }
-var OpenCodeViewEditorInput = class _OpenCodeViewEditorInput extends EditorInput {
+var AllDeViewEditorInput = class _AllDeViewEditorInput extends EditorInput {
   static {
-    this.ID = "workbench.input.opencodeViewPage";
+    this.ID = "workbench.input.alldeViewPage";
   }
   static {
     this.instances = /* @__PURE__ */ new Map();
   }
   static getOrCreate(viewId, name, containerId) {
-    let input = _OpenCodeViewEditorInput.instances.get(viewId);
+    let input = _AllDeViewEditorInput.instances.get(viewId);
     if (!input || input.isDisposed()) {
-      input = new _OpenCodeViewEditorInput(viewId, name);
+      input = new _AllDeViewEditorInput(viewId, name);
       input.containerId = containerId;
-      _OpenCodeViewEditorInput.instances.set(viewId, input);
+      _AllDeViewEditorInput.instances.set(viewId, input);
     }
     return input;
   }
@@ -4714,7 +4714,7 @@ var OpenCodeViewEditorInput = class _OpenCodeViewEditorInput extends EditorInput
     this.resource = void 0;
   }
   get typeId() {
-    return _OpenCodeViewEditorInput.ID;
+    return _AllDeViewEditorInput.ID;
   }
   get capabilities() {
     return super.capabilities | 8 /* Singleton */;
@@ -4723,10 +4723,10 @@ var OpenCodeViewEditorInput = class _OpenCodeViewEditorInput extends EditorInput
     return this.viewName;
   }
   matches(other) {
-    return other instanceof _OpenCodeViewEditorInput && other.viewId === this.viewId;
+    return other instanceof _AllDeViewEditorInput && other.viewId === this.viewId;
   }
 };
-// OpenCode p44b: 单个视图做成页面时的窗格标题样式（等同侧栏里的 22px 小标题；页面里不能折叠，隐藏折叠箭头与容器图标）。
+// AllDe p44b: 单个视图做成页面时的窗格标题样式（等同侧栏里的 22px 小标题；页面里不能折叠，隐藏折叠箭头与容器图标）。
 var OC_VIEW_PAGE_CSS = `
 .oc-view-page-host>.pane.oc-view-page-pane{display:flex;flex-direction:column;overflow:hidden}
 .oc-view-page-host>.pane.oc-view-page-pane>.pane-header{flex:none;display:flex;align-items:center;height:22px;min-height:22px;box-sizing:border-box;padding:0 8px 0 12px;overflow:hidden;font-size:11px;font-weight:700;cursor:default;color:var(--vscode-sideBarSectionHeader-foreground,var(--vscode-foreground));background:var(--vscode-sideBarSectionHeader-background,transparent);border-top:1px solid var(--vscode-sideBarSectionHeader-border,transparent)}
@@ -4754,12 +4754,12 @@ function ocViewPageStyle(doc) {
   style.textContent = OC_VIEW_PAGE_CSS;
   doc.head.appendChild(style);
 }
-var OpenCodeViewEditorPane = class _OpenCodeViewEditorPane extends EditorPane {
+var AllDeViewEditorPane = class _AllDeViewEditorPane extends EditorPane {
   static {
-    this.ID = "workbench.editor.opencodeViewPage";
+    this.ID = "workbench.editor.alldeViewPage";
   }
   constructor(group2, telemetryService, themeService, storageService, instantiationService, viewDescriptorService, logService, viewsService, notificationService) {
-    super(_OpenCodeViewEditorPane.ID, group2, telemetryService, themeService, storageService);
+    super(_AllDeViewEditorPane.ID, group2, telemetryService, themeService, storageService);
     this.viewsService = viewsService;
     this.notificationService = notificationService;
     this.instantiationService = instantiationService;
@@ -4773,7 +4773,7 @@ var OpenCodeViewEditorPane = class _OpenCodeViewEditorPane extends EditorPane {
     ocViewPageStyle(parent.ownerDocument);
     this.host.style.cssText = "width:100%;height:100%;overflow:hidden;display:flex;flex-direction:column";
     parent.appendChild(this.host);
-    // OpenCode part-page-relayout: 页面区域大小一变（拖分隔条、侧栏收起、窗口缩放）就按真实宽高重排搬进来的区域，避免空白/挤在左边/右侧留空
+    // AllDe part-page-relayout: 页面区域大小一变（拖分隔条、侧栏收起、窗口缩放）就按真实宽高重排搬进来的区域，避免空白/挤在左边/右侧留空
     try {
       const win = parent.ownerDocument.defaultView ?? globalThis;
       this.ocHostRO = new win.ResizeObserver(() => {
@@ -4783,7 +4783,7 @@ var OpenCodeViewEditorPane = class _OpenCodeViewEditorPane extends EditorPane {
     } catch {
     }
   }
-  // OpenCode free-size: 页面类编辑器（含搬进来的侧栏/聊天）不再要求 220px 最小宽度，只保留能抓住的 80px
+  // AllDe free-size: 页面类编辑器（含搬进来的侧栏/聊天）不再要求 220px 最小宽度，只保留能抓住的 80px
   get minimumWidth() {
     return 80;
   }
@@ -4846,7 +4846,7 @@ var OpenCodeViewEditorPane = class _OpenCodeViewEditorPane extends EditorPane {
       return;
     }
     if (!borrow) {
-      guide.logService?.warn?.("[OpenCode] page host: cannot take " + cid);
+      guide.logService?.warn?.("[AllDe] page host: cannot take " + cid);
       this.ocAbandonPage(input, void 0);
       guide.viewsService.openViewContainer(cid, true)?.catch?.(() => void 0);
       return;
@@ -4861,7 +4861,7 @@ var OpenCodeViewEditorPane = class _OpenCodeViewEditorPane extends EditorPane {
     this.host.appendChild(rec.host.el);
     if (this.dimension) this.layout(this.dimension);
     ocDockHostActivate(guide, rec.host, rec);
-    guide.logService?.info?.("[OpenCode] page host open " + cid);
+    guide.logService?.info?.("[AllDe] page host open " + cid);
   }
   // 页面建不起来时：关掉空白标签，视图回到原来的位置
   ocAbandonPage(input, viewId) {
@@ -4933,7 +4933,7 @@ var OpenCodeViewEditorPane = class _OpenCodeViewEditorPane extends EditorPane {
     super.dispose();
   }
 };
-OpenCodeViewEditorPane = __decorateClass([
+AllDeViewEditorPane = __decorateClass([
   __decorateParam(1, ITelemetryService),
   __decorateParam(2, IThemeService),
   __decorateParam(3, IStorageService),
@@ -4942,7 +4942,7 @@ OpenCodeViewEditorPane = __decorateClass([
   __decorateParam(6, ILogService),
   __decorateParam(7, IViewsService),
   __decorateParam(8, INotificationService)
-], OpenCodeViewEditorPane);
+], AllDeViewEditorPane);
 // ae-dock-step15: 页面重开到别处前先关掉旧的，避免同一视图在两个窗口里各有一份（弹出窗口报错的原因之一）
 var OC_PART_PAGES = OC_DOCK_STATE.partPages;
 function ocPartGridView(ls, partId) {
@@ -4958,7 +4958,7 @@ function ocPartGridVisible(rec, visible) {
     rec.view.setVisible = sv;
   }
 }
-// OpenCode ae-fix13: 视图容器显示名按容器模型取（自动生成的容器描述里只有占位名「User View Container / 用户视图容器」，
+// AllDe ae-fix13: 视图容器显示名按容器模型取（自动生成的容器描述里只有占位名「User View Container / 用户视图容器」，
 // 真正显示的是里面视图的名字），页面标题、浮窗、外沿格子都用它；不再把占位名当名字
 function ocAeVcTitle(vc) {
   if (!vc) return "";
@@ -5031,7 +5031,7 @@ function ocLayoutPartRec(rec, dimension, force) {
   try {
     rec.layoutDirect(w, h + extra);
   } catch (error) {
-    OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[OpenCode] part page relayout failed", error);
+    OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[AllDe] part page relayout failed", error);
   }
 }
 function ocReclaimPartSlot(rec) {
@@ -5066,7 +5066,7 @@ function ocAe9PartSolo(rec) {
   if (!title) {
     if (el && !rec.ocAe9NoTitle) {
       rec.ocAe9NoTitle = true;
-      OC_PAGE_DOCK_GUIDE?.logService?.info?.("[OpenCode] ae9 part page: no title in " + el.className + " children=" + [...el.children].map((c) => c.className).join(","));
+      OC_PAGE_DOCK_GUIDE?.logService?.info?.("[AllDe] ae9 part page: no title in " + el.className + " children=" + [...el.children].map((c) => c.className).join(","));
     }
     return 0;
   }
@@ -5094,7 +5094,7 @@ function ocAe9PartSolo(rec) {
   const solo = n <= 1 || dom >= 0 && dom <= 1;
   if (rec.ocAe9Log !== solo + "|" + n + "|" + dom) {
     rec.ocAe9Log = solo + "|" + n + "|" + dom;
-    OC_PAGE_DOCK_GUIDE?.logService?.info?.("[OpenCode] ae9 part page solo=" + solo + " containers=" + n + " icons=" + dom + " title=" + title.className + " kids=" + [...host.children].map((c) => c.className).join(","));
+    OC_PAGE_DOCK_GUIDE?.logService?.info?.("[AllDe] ae9 part page solo=" + solo + " containers=" + n + " icons=" + dom + " title=" + title.className + " kids=" + [...host.children].map((c) => c.className).join(","));
   }
   // ae-fix12: 标题行（工具栏）不再隐藏，只补回被隐藏的单独图标行的高度
   if (solo && !el.classList.contains("oc-ae9-solo")) {
@@ -5140,7 +5140,7 @@ function ocRestorePartRec(rec) {
     ocPartGridVisible(rec, true);
     rec.ls.layout?.();
   } catch (error) {
-    OC_PAGE_DOCK_GUIDE?.logService?.error?.("[OpenCode] part page restore failed", error);
+    OC_PAGE_DOCK_GUIDE?.logService?.error?.("[AllDe] part page restore failed", error);
   }
   ocAe12Schedule();
 }
@@ -5148,13 +5148,13 @@ function ocClosePartPage(guide, partId) {
   const rec = OC_PART_PAGES.get(partId);
   if (!rec) return;
   ocRestorePartRec(rec);
-  const input = OpenCodeViewEditorInput.instances.get("part:" + partId);
+  const input = AllDeViewEditorInput.instances.get("part:" + partId);
   try {
     for (const g of guide.editorGroupsService.getGroups(1)) if (input && g.contains?.(input)) g.closeEditor(input, { preserveFocus: true });
   } catch {
   }
 }
-// OpenCode stale-drop-overlay: 拖放被我们的蓝框接管后，编辑区自带的灰色放置遮罩收不到 drop/dragleave，会一直盖着（鼠标移上去才消失）。
+// AllDe stale-drop-overlay: 拖放被我们的蓝框接管后，编辑区自带的灰色放置遮罩收不到 drop/dragleave，会一直盖着（鼠标移上去才消失）。
 // 拖动结束时给残留的遮罩发一个 mouseover，让它按自己的逻辑销毁。
 function ocClearStaleDropOverlays(doc) {
   const run = () => {
@@ -5201,7 +5201,7 @@ try {
 }
 function ocReopenViewPage(guide, input, dest) {
   const open = () => guide.editorService.openEditor(input, { pinned: true }, dest).catch((error) => {
-    guide.logService?.warn?.("[OpenCode] view page open failed", error);
+    guide.logService?.warn?.("[AllDe] view page open failed", error);
     guide.notificationService?.error?.(`\u9875\u9762\u6253\u5F00\u5931\u8D25\uFF1A${error?.message ?? error}`);
   });
   const closing = [];
@@ -5229,23 +5229,23 @@ function ocSetContainerPaged(containerId, paged, _viewsService) {
   ocAe12Schedule();
 }
 Registry.as(EditorExtensions.EditorPane).registerEditorPane(
-  EditorPaneDescriptor.create(OpenCodeViewEditorPane, OpenCodeViewEditorPane.ID, "\u89C6\u56FE\u9875\u9762"),
-  [new SyncDescriptor(OpenCodeViewEditorInput)]
+  EditorPaneDescriptor.create(AllDeViewEditorPane, AllDeViewEditorPane.ID, "\u89C6\u56FE\u9875\u9762"),
+  [new SyncDescriptor(AllDeViewEditorInput)]
 );
 export { waitForDefaultAgent, getPendingConfirmationInfo, getOpenChatActionIdForMode, registerChatActions, stringifyItem, computeToolEnablementMap, handleCurrentEditingSession, handleModeSwitch, clearChatSessionPreservingType, CHAT_CATEGORY, COPILOT_CLI_AGENT_HOST_PROVIDER_ID, ACTION_ID_NEW_CHAT, ACTION_ID_NEW_EDIT_SESSION, ACTION_ID_OPEN_CHAT, CHAT_OPEN_ACTION_ID, CHAT_SETUP_ACTION_ID, CHAT_SETUP_SUPPORT_ANONYMOUS_ACTION_ID, TOGGLE_CHAT_ACTION_ID, GENERATE_AGENT_INSTRUCTIONS_COMMAND_ID, GENERATE_ON_DEMAND_INSTRUCTIONS_COMMAND_ID, GENERATE_PROMPT_COMMAND_ID, GENERATE_SKILL_COMMAND_ID, GENERATE_AGENT_COMMAND_ID, GENERATE_HOOK_COMMAND_ID, INSERT_FORK_CONVERSATION_COMMAND_ID, INSERT_TROUBLESHOOT_COMMAND_ID, defaultChat, OPEN_CHAT_QUOTA_EXCEEDED_DIALOG, OpenChatGlobalAction, PrimaryOpenChatGlobalAction, ModeOpenChatGlobalAction };
 
-// OpenCode ae-dock-step08: 聊天里的「任务」区和其他面板同一套拖放规则：拖到侧栏/面板/编辑区/窗口外即可；拖回聊天即还原。
+// AllDe ae-dock-step08: 聊天里的「任务」区和其他面板同一套拖放规则：拖到侧栏/面板/编辑区/窗口外即可；拖回聊天即还原。
 var OC_DOM_DOCK = /* @__PURE__ */ new Map();
 var OC_DOM_DOCK_VIEW_CLASS;
 var OC_DOM_DOCK_CSS = `
 .oc-dom-dock-host{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
 .oc-dom-dock-host [data-oc-docked="1"],.oc-dom-dock-host [data-oc-docked="1"][hidden]{display:flex !important;flex-direction:column;flex:1 1 auto;min-height:0;height:auto !important;max-height:none !important;margin:0 !important;border:none !important;border-radius:0 !important;box-shadow:none !important}
-.oc-dom-dock-host [data-oc-docked="1"] > .opencode-bridge-task-shelf-heading{display:none !important}
-.oc-dom-dock-host [data-oc-docked="1"] .opencode-bridge-task-shelf-body{display:block !important;flex:1 1 auto;min-height:0;max-height:none !important;overflow:auto}
-.oc-dom-dock-host [data-oc-docked="1"] .opencode-bridge-task-shelf-resize{display:none !important}
+.oc-dom-dock-host [data-oc-docked="1"] > .allde-bridge-task-shelf-heading{display:none !important}
+.oc-dom-dock-host [data-oc-docked="1"] .allde-bridge-task-shelf-body{display:block !important;flex:1 1 auto;min-height:0;max-height:none !important;overflow:auto}
+.oc-dom-dock-host [data-oc-docked="1"] .allde-bridge-task-shelf-resize{display:none !important}
 `;
 function ocDomDockViewId(id) {
-  return `opencode.domDock.${id}`;
+  return `allde.domDock.${id}`;
 }
 // ae-fix29: 任务做成的页面标签拖回聊天 = 放回聊天
 function ocDomDockEntryForEditor(guide) {
@@ -5273,13 +5273,13 @@ function ocDomDockEntryInContainer(guide, kind, id) {
 }
 function ocDomDockEntryFor(id) {
   if (!id) return void 0;
-  const viewId = id.startsWith("opencode.domDockC.") ? "opencode.domDock." + id.slice("opencode.domDockC.".length) : id;
+  const viewId = id.startsWith("allde.domDockC.") ? "allde.domDock." + id.slice("allde.domDockC.".length) : id;
   const entry = OC_DOM_DOCK.get(viewId);
   return entry ? { ...entry, viewId } : void 0;
 }
 function ocDomDockViewClass() {
   if (OC_DOM_DOCK_VIEW_CLASS) return OC_DOM_DOCK_VIEW_CLASS;
-  OC_DOM_DOCK_VIEW_CLASS = class OpenCodeDomDockView extends ViewPane {
+  OC_DOM_DOCK_VIEW_CLASS = class AllDeDomDockView extends ViewPane {
     renderBody(container) {
       super.renderBody(container);
       const doc = container.ownerDocument;
@@ -5336,7 +5336,7 @@ function ocDomUndock(guide, viewId, restoreHome) {
     }
     for (const key of [viewId, "host:" + entry.containerId, curCid && "host:" + curCid]) {
       if (!key) continue;
-      const page = OpenCodeViewEditorInput.instances?.get?.(key);
+      const page = AllDeViewEditorInput.instances?.get?.(key);
       if (page && !page.isDisposed()) {
         for (const group2 of guide.editorGroupsService.getGroups(1)) if (group2.contains(page)) group2.closeEditor(page);
       }
@@ -5354,7 +5354,7 @@ function ocDomUndock(guide, viewId, restoreHome) {
     if (descriptor && container) Registry.as(Extensions13.ViewsRegistry).deregisterViews([descriptor], container);
     if (container) containers.deregisterViewContainer(container);
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] dom undock cleanup failed", error);
+    guide.logService?.warn?.("[AllDe] dom undock cleanup failed", error);
   }
   if (restoreHome) {
     try {
@@ -5366,7 +5366,7 @@ function ocDomUndock(guide, viewId, restoreHome) {
 async function ocDomDock(guide, info, place) {
   const previousParts = place.edge ? ocAe9PrevState(guide) : undefined;
   const viewId = ocDomDockViewId(info.id);
-  const containerId = `opencode.domDockC.${info.id}`;
+  const containerId = `allde.domDockC.${info.id}`;
   if (OC_DOM_DOCK.has(viewId)) ocDomUndock(guide, viewId, false);
   OC_DOM_DOCK.set(viewId, { ...info, containerId });
   // ae-fix29: 放进编辑区/浮出时先登记在任务原来所在的那一侧，不再登记到底部面板（以前会把终端面板弹出来并占满编辑区）
@@ -5378,7 +5378,7 @@ async function ocDomDock(guide, info, place) {
   }
   const location = place.location ?? homeLoc ?? 2;
   const title = { value: info.title, original: info.title };
-  // OpenCode ae-fix31: 停靠出来的任务等 DOM 面板用自己的图标，不再是空白方框
+  // AllDe ae-fix31: 停靠出来的任务等 DOM 面板用自己的图标，不再是空白方框
   const ocIcon = info.icon ?? (String(info.id).startsWith("bridgeTasks") ? (Codicon.checklist ?? Codicon.tasklist ?? defaultViewIcon) : defaultViewIcon);
   const containers = Registry.as(Extensions13.ViewContainersRegistry);
   const container = containers.registerViewContainer({
@@ -5406,15 +5406,15 @@ async function ocDomDock(guide, info, place) {
     const want = place.edge ? void 0 : place.location ?? 1;
     if (want !== void 0 && !place.float && !place.group && vds.getViewContainerLocation(container) !== want) vds.moveViewContainerToLocation(container, want, void 0, "dnd");
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] dom dock relocate failed", error);
+    guide.logService?.warn?.("[AllDe] dom dock relocate failed", error);
   }
   if (place.float) {
-    // OpenCode ae-float-p16: 任务这类 DOM 面板浮出 = 窗内浮窗，不再开独立窗口
+    // AllDe ae-float-p16: 任务这类 DOM 面板浮出 = 窗内浮窗，不再开独立窗口
     try {
       await guide.viewsService.openView(viewId, false);
       if (await ocAeFloatContainer(guide, containerId)) return;
     } catch (error) {
-      guide.logService?.warn?.("[OpenCode] dom float failed", error);
+      guide.logService?.warn?.("[AllDe] dom float failed", error);
     }
     guide.openViewAsPage(viewId, "view", AUX_WINDOW_GROUP);
     return;
@@ -5426,34 +5426,34 @@ async function ocDomDock(guide, info, place) {
   if (place.edge) await ocAe9EdgeDrop(guide, place.edge, "composite", containerId, undefined, previousParts);
   else await guide.viewsService.openView(viewId, true);
 }
-// OpenCode bridge-switch-step09: Chat/Bridge 切换做成视图自己的标题按钮，不管 Chat 停在哪里都是同一个按钮
-false && MenuRegistry.appendMenuItem(MenuId.CommandCenter, { command: { id: "opencode.bridge.openSession", title: "\u5207\u6362\u5230 Bridge", icon: { id: "radio-tower" } }, when: ContextKeyExpr.not("opencodeBridgeMode"), group: "navigation", order: -1000 });
-false && MenuRegistry.appendMenuItem(MenuId.CommandCenter, { command: { id: "_opencode.bridge.showChat", title: "\u5207\u6362\u5230 Chat", icon: { id: "comment-discussion" } }, when: ContextKeyExpr.has("opencodeBridgeMode"), group: "navigation", order: -1000 });
+// AllDe bridge-switch-step09: Chat/Bridge 切换做成视图自己的标题按钮，不管 Chat 停在哪里都是同一个按钮
+false && MenuRegistry.appendMenuItem(MenuId.CommandCenter, { command: { id: "allde.bridge.openSession", title: "\u5207\u6362\u5230 Bridge", icon: { id: "radio-tower" } }, when: ContextKeyExpr.not("alldeBridgeMode"), group: "navigation", order: -1000 });
+false && MenuRegistry.appendMenuItem(MenuId.CommandCenter, { command: { id: "_allde.bridge.showChat", title: "\u5207\u6362\u5230 Chat", icon: { id: "comment-discussion" } }, when: ContextKeyExpr.has("alldeBridgeMode"), group: "navigation", order: -1000 });
 
 
-// OpenCode page-toggle: 对话视图标题栏的「页面」按钮统一做成开关：未打开→打开；已打开→关闭；
+// AllDe page-toggle: 对话视图标题栏的「页面」按钮统一做成开关：未打开→打开；已打开→关闭；
 // 打开时按钮高亮为蓝色（toggled），状态跟随真实的编辑器标签（关掉标签按钮也会恢复）。
 // 每个按钮第一次打开时记住它打开的是哪个编辑器（typeId|viewType|resource），存到应用级存储，重启后照样识别。
-var OC_PAGE_TOGGLE_STORAGE_KEY = "opencode.pageToggle.editorKeys";
+var OC_PAGE_TOGGLE_STORAGE_KEY = "allde.pageToggle.editorKeys";
 var OC_PAGE_TOGGLES = [
   { name: "mcp", command: AICustomizationManagementCommands2.OpenEditor, title: "MCP", icon: Codicon.mcp ?? Codicon.server, order: 6 },
-  { name: "market", command: "opencode.openMarket", title: "\u5E02\u573A", icon: Codicon.cloudDownload ?? Codicon.package ?? Codicon.extensions, order: 8 },
-  { name: "memory", command: "opencode.openMemory", title: "\u8BB0\u5FC6\u5E93", icon: Codicon.database ?? Codicon.archive ?? Codicon.book, order: 9 },
-  { name: "rules", command: "opencode.rules.open", title: "\u89C4\u5219\u4E2D\u5FC3", icon: Codicon.law, order: 9.2 },
-  { name: "collaboration", command: "opencode.collaboration.open", title: "\u591A\u667A\u80FD\u4F53\u534F\u4F5C", icon: Codicon.organization, order: 9.5 },
-  { name: "work", command: "opencode.work.open", title: "\u5DE5\u4F5C", icon: { id: "opencode-work" }, order: 10 },
-  { name: "automations", command: "opencode.automations.open", title: "\u81EA\u52A8\u5316", icon: { id: "opencode-automations" }, order: 11 },
-  { name: "workflows", command: "opencode.workflows.open", title: "\u8FD0\u884C\u56FE", icon: { id: "opencode-workflows" }, order: 11.5 } /* rungraph-20261126：工作流页换成运行图 */
+  { name: "market", command: "allde.openMarket", title: "\u5E02\u573A", icon: Codicon.cloudDownload ?? Codicon.package ?? Codicon.extensions, order: 8 },
+  { name: "memory", command: "allde.openMemory", title: "\u8BB0\u5FC6\u5E93", icon: Codicon.database ?? Codicon.archive ?? Codicon.book, order: 9 },
+  { name: "rules", command: "allde.rules.open", title: "\u89C4\u5219\u4E2D\u5FC3", icon: Codicon.law, order: 9.2 },
+  { name: "collaboration", command: "allde.collaboration.open", title: "\u591A\u667A\u80FD\u4F53\u534F\u4F5C", icon: Codicon.organization, order: 9.5 },
+  { name: "work", command: "allde.work.open", title: "\u5DE5\u4F5C", icon: { id: "allde-work" }, order: 10 },
+  { name: "automations", command: "allde.automations.open", title: "\u81EA\u52A8\u5316", icon: { id: "allde-automations" }, order: 11 },
+  { name: "workflows", command: "allde.workflows.open", title: "\u8FD0\u884C\u56FE", icon: { id: "allde-workflows" }, order: 11.5 } /* rungraph-20261126：工作流页换成运行图 */
 ];
 var ocPageToggleController;
-// OpenCode ae-fix23: Bridge 是独立页面（自己的窗口和图标），和 Chat 分开；顶部按钮开/关
-var OC_BRIDGE_PAGE_VIEW = "opencode.bridgePage.view", OC_BRIDGE_PAGE_CONTAINER = "opencode.bridgePage";
+// AllDe ae-fix23: Bridge 是独立页面（自己的窗口和图标），和 Chat 分开；顶部按钮开/关
+var OC_BRIDGE_PAGE_VIEW = "allde.bridgePage.view", OC_BRIDGE_PAGE_CONTAINER = "allde.bridgePage";
 class OcBridgePageView extends ViewPane {
   renderBody(container) {
     super.renderBody(container);
     const doc = container.ownerDocument;
     const root = doc.createElement("div");
-    root.className = "opencode-bridge-mode oc-bridge-page";
+    root.className = "allde-bridge-mode oc-bridge-page";
     root.style.cssText = "width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;";
     const shelf = doc.createElement("div");
     shelf.className = "oc-bridge-page-shelf";
@@ -5496,7 +5496,7 @@ class OcBridgePageView extends ViewPane {
 }
 registerAction2(class OcBridgePageToggleAction extends Action2 {
   constructor() {
-    super({ id: "opencode.bridgePage.toggle", title: { value: "Bridge", original: "Bridge" }, icon: Codicon.radioTower, f1: true, toggled: { condition: ContextKeyExpr.has(`view.${OC_BRIDGE_PAGE_VIEW}.visible`) } /* ae-fix28: 顶部不再放 Bridge 按钮，Bridge 和 Chat 同在右侧栏 */ });
+    super({ id: "allde.bridgePage.toggle", title: { value: "Bridge", original: "Bridge" }, icon: Codicon.radioTower, f1: true, toggled: { condition: ContextKeyExpr.has(`view.${OC_BRIDGE_PAGE_VIEW}.visible`) } /* ae-fix28: 顶部不再放 Bridge 按钮，Bridge 和 Chat 同在右侧栏 */ });
   }
   async run(accessor) {
     const vs = accessor.get(IViewsService);
@@ -5506,13 +5506,13 @@ registerAction2(class OcBridgePageToggleAction extends Action2 {
 });
 registerAction2(class OcBridgePageOpenAction extends Action2 {
   constructor() {
-    super({ id: "opencode.bridgePage.open", title: { value: "\u6253\u5F00 Bridge", original: "Open Bridge" }, f1: false });
+    super({ id: "allde.bridgePage.open", title: { value: "\u6253\u5F00 Bridge", original: "Open Bridge" }, f1: false });
   }
   async run(accessor) {
     await accessor.get(IViewsService).openView(OC_BRIDGE_PAGE_VIEW, true);
   }
 });
-// OpenCode ae-fix21: 页面放进侧栏等地方时用它自己的图标（和顶部页面按钮同一个图标）
+// AllDe ae-fix21: 页面放进侧栏等地方时用它自己的图标（和顶部页面按钮同一个图标）
 function ocPageDockIcon(editor, name) {
   try {
     const key = ocPageEditorKey(editor);
@@ -5534,9 +5534,9 @@ function ocPageEditorKey(editor) {
   return `${editor.typeId ?? ""}|${viewType}|${resource}`;
 }
 function ocPageOpenContextKey(name) {
-  return `opencodePageOpen.${name}`;
+  return `alldePageOpen.${name}`;
 }
-var OpenCodePageToggleController = class extends Disposable {
+var AllDePageToggleController = class extends Disposable {
   constructor(editorService, storageService, contextKeyService) {
     super();
     this.editorService = editorService;
@@ -5549,7 +5549,7 @@ var OpenCodePageToggleController = class extends Disposable {
     this._register(editorService.onDidEditorsChange(update));
     this._register(editorService.onDidActiveEditorChange(update));
     this._register(editorService.onDidVisibleEditorsChange(update));
-    // OpenCode ae-fix13b: 停靠窗口被手动收起/关掉（区域收起、浮窗关闭、视图隐藏）时按钮也跟着变；兜底每 800ms 重新算一次
+    // AllDe ae-fix13b: 停靠窗口被手动收起/关掉（区域收起、浮窗关闭、视图隐藏）时按钮也跟着变；兜底每 800ms 重新算一次
     this.ocHooked = false;
     const ocTimer = setInterval(update, 800);
     this._register({ dispose: () => clearInterval(ocTimer) });
@@ -5557,7 +5557,7 @@ var OpenCodePageToggleController = class extends Disposable {
     ocPageToggleEnsureStyles();
   }
   static {
-    this.ID = "workbench.contrib.opencodePageToggle";
+    this.ID = "workbench.contrib.alldePageToggle";
   }
   matching(name) {
     const key = this.keys[name];
@@ -5568,7 +5568,7 @@ var OpenCodePageToggleController = class extends Disposable {
     if (!t) return [];
     return all.filter((id2) => { try { return id2.editor?.getName?.() === t.title; } catch { return false; } });
   }
-  // OpenCode ae-fix23: 已经停靠成窗口的页面也算打开
+  // AllDe ae-fix23: 已经停靠成窗口的页面也算打开
   docked(name) {
     const key = this.keys[name];
     const out = [];
@@ -5578,7 +5578,7 @@ var OpenCodePageToggleController = class extends Disposable {
     }
     return out;
   }
-  // OpenCode ae-fix13b: 停靠窗口是否真的显示着（所在区域没收起、浮窗没关、视图本身可见）
+  // AllDe ae-fix13b: 停靠窗口是否真的显示着（所在区域没收起、浮窗没关、视图本身可见）
   ocShown(viewId) {
     const vs = OC_PAGE_DOCK_GUIDE?.viewsService;
     if (!vs) return true;
@@ -5626,7 +5626,7 @@ var OpenCodePageToggleController = class extends Disposable {
     this.update();
   }
   async toggle(page, commandService) {
-    // OpenCode ae-fix13b: 按点击这一刻的真实状态决定：显示着（标签或停靠窗口）→ 全部关掉；只剩收起的停靠窗口 → 把它显示出来；都没有 → 打开
+    // AllDe ae-fix13b: 按点击这一刻的真实状态决定：显示着（标签或停靠窗口）→ 全部关掉；只剩收起的停靠窗口 → 把它显示出来；都没有 → 打开
     const docked = this.docked(page.name);
     const shown = docked.filter((v) => this.ocShown(v));
     const open = this.matching(page.name);
@@ -5672,12 +5672,12 @@ var OpenCodePageToggleController = class extends Disposable {
     this.update();
   }
 };
-OpenCodePageToggleController = __decorateClass([
+AllDePageToggleController = __decorateClass([
   __decorateParam(0, IEditorService),
   __decorateParam(1, IStorageService),
   __decorateParam(2, IContextKeyService)
-], OpenCodePageToggleController);
-registerWorkbenchContribution2(OpenCodePageToggleController.ID, OpenCodePageToggleController, WorkbenchPhase.AfterRestored);
+], AllDePageToggleController);
+registerWorkbenchContribution2(AllDePageToggleController.ID, AllDePageToggleController, WorkbenchPhase.AfterRestored);
 function ocPageToggleEnsureStyles() {
   const doc = globalThis.document;
   if (!doc || doc.getElementById("oc-page-toggle-style")) return;
@@ -5685,15 +5685,15 @@ function ocPageToggleEnsureStyles() {
   style.id = "oc-page-toggle-style";
   // 打开中的页面按钮（toggled = .checked）显示为蓝色
   style.textContent = ".monaco-workbench .pane-header .actions .action-label.checked, .monaco-workbench .composite.title .title-actions .action-label.checked, .monaco-workbench .title-actions .action-label.checked, .monaco-workbench .agent-sessions-toolbar .action-label.checked, .monaco-workbench .part.titlebar .command-center .action-label.checked { color: var(--vscode-textLink-foreground, #3794ff) !important; background-color: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 18%, transparent) !important; border-color: transparent !important; outline: none !important; box-shadow: none !important; border-radius: 4px; }";
-  // OpenCode ae-fix20: 顶部中间的页面按钮和原来聊天标题栏里一样大小、悬停底色，打开中的显示蓝色
+  // AllDe ae-fix20: 顶部中间的页面按钮和原来聊天标题栏里一样大小、悬停底色，打开中的显示蓝色
   style.textContent += " .monaco-workbench .part:has(> .content .composite#workbench\\.panel\\.chat:not([style*=\"display: none\"])) > .composite.title .title-actions .action-item:has(.codicon-toolbar-more, .codicon-more), .monaco-workbench .pane:has(> .pane-body .chat-widget) > .pane-header .actions .action-item:has(.codicon-toolbar-more, .codicon-more){display:none!important}";
-  // OpenCode ae-fix22: 停靠到侧栏/面板/格子里的页面按宽度自适应
-  style.textContent += " .oc-pane-dock-host{container-type:inline-size} .oc-pane-dock-host .management-content{min-width:0!important;max-width:100%} @container (max-width: 640px){.oc-pane-dock-host [class*=opencode-bridge]{max-width:100%!important;min-width:0!important;box-sizing:border-box} .oc-pane-dock-host .opencode-bridge-card-header,.oc-pane-dock-host .opencode-bridge-hero-header-right,.oc-pane-dock-host .opencode-bridge-hero-actions,.oc-pane-dock-host [class*=opencode-bridge][class*=actions],.oc-pane-dock-host [class*=opencode-bridge][class*=header]{flex-wrap:wrap!important;justify-content:flex-start!important} .oc-pane-dock-host .opencode-bridge-card,.oc-pane-dock-host .opencode-bridge-hero{padding:12px!important} .oc-pane-dock-host .opencode-bridge-cleanup-button,.oc-pane-dock-host .opencode-bridge-state{margin-left:0!important} .oc-pane-dock-host .management-content>*{margin-left:8px!important;margin-right:8px!important;padding-left:0!important;padding-right:0!important}}";
-  // OpenCode ae-fix23: 页面放进侧栏/右侧栏/面板后不再多出一行页面名字
-  style.textContent += " .monaco-workbench .part:has(> .content > .composite[id^=\"opencode.pageDockC.\"]:not([style*=\"display: none\"])) > .composite.title{display:none!important}";
-  // OpenCode ae-fix25: 聊天不管在哪个容器都不显示“…”；停靠页面窄宽度下去掉层层内边距、标题行能换行
+  // AllDe ae-fix22: 停靠到侧栏/面板/格子里的页面按宽度自适应
+  style.textContent += " .oc-pane-dock-host{container-type:inline-size} .oc-pane-dock-host .management-content{min-width:0!important;max-width:100%} @container (max-width: 640px){.oc-pane-dock-host [class*=allde-bridge]{max-width:100%!important;min-width:0!important;box-sizing:border-box} .oc-pane-dock-host .allde-bridge-card-header,.oc-pane-dock-host .allde-bridge-hero-header-right,.oc-pane-dock-host .allde-bridge-hero-actions,.oc-pane-dock-host [class*=allde-bridge][class*=actions],.oc-pane-dock-host [class*=allde-bridge][class*=header]{flex-wrap:wrap!important;justify-content:flex-start!important} .oc-pane-dock-host .allde-bridge-card,.oc-pane-dock-host .allde-bridge-hero{padding:12px!important} .oc-pane-dock-host .allde-bridge-cleanup-button,.oc-pane-dock-host .allde-bridge-state{margin-left:0!important} .oc-pane-dock-host .management-content>*{margin-left:8px!important;margin-right:8px!important;padding-left:0!important;padding-right:0!important}}";
+  // AllDe ae-fix23: 页面放进侧栏/右侧栏/面板后不再多出一行页面名字
+  style.textContent += " .monaco-workbench .part:has(> .content > .composite[id^=\"allde.pageDockC.\"]:not([style*=\"display: none\"])) > .composite.title{display:none!important}";
+  // AllDe ae-fix25: 聊天不管在哪个容器都不显示“…”；停靠页面窄宽度下去掉层层内边距、标题行能换行
   style.textContent += " .monaco-workbench .part:has(> .content > .composite:not([style*=\"display: none\"]) .interactive-session) > .composite.title .title-actions .action-item:has(.codicon-toolbar-more,.codicon-more){display:none!important}";
-  style.textContent += " @container (max-width: 640px){.oc-pane-dock-host .management-content>*{margin-left:0!important;margin-right:0!important}.oc-pane-dock-host .contributed-section-container{padding:6px 0 12px!important}.oc-pane-dock-host .opencode-bridge{padding:6px 8px 24px!important;max-width:none!important;gap:10px!important}/* ae-fix26 */.oc-pane-dock-host .opencode-bridge details.opencode-bridge-card>summary{display:grid!important;grid-template-columns:auto 1fr auto;column-gap:10px;row-gap:6px;align-items:center}.oc-pane-dock-host .opencode-bridge details.opencode-bridge-card>summary>*{grid-column:2/4;min-width:0}.oc-pane-dock-host .opencode-bridge details.opencode-bridge-card>summary>.opencode-bridge-state{grid-column:2;justify-self:start;margin-left:0!important}.oc-pane-dock-host .opencode-bridge details.opencode-bridge-card>summary>.opencode-bridge-switch{grid-column:3}.oc-pane-dock-host .opencode-bridge details.opencode-bridge-card>summary>.opencode-bridge-state:last-child{grid-column:2/4}.oc-pane-dock-host .opencode-bridge-connection-details{white-space:normal!important}}";
+  style.textContent += " @container (max-width: 640px){.oc-pane-dock-host .management-content>*{margin-left:0!important;margin-right:0!important}.oc-pane-dock-host .contributed-section-container{padding:6px 0 12px!important}.oc-pane-dock-host .allde-bridge{padding:6px 8px 24px!important;max-width:none!important;gap:10px!important}/* ae-fix26 */.oc-pane-dock-host .allde-bridge details.allde-bridge-card>summary{display:grid!important;grid-template-columns:auto 1fr auto;column-gap:10px;row-gap:6px;align-items:center}.oc-pane-dock-host .allde-bridge details.allde-bridge-card>summary>*{grid-column:2/4;min-width:0}.oc-pane-dock-host .allde-bridge details.allde-bridge-card>summary>.allde-bridge-state{grid-column:2;justify-self:start;margin-left:0!important}.oc-pane-dock-host .allde-bridge details.allde-bridge-card>summary>.allde-bridge-switch{grid-column:3}.oc-pane-dock-host .allde-bridge details.allde-bridge-card>summary>.allde-bridge-state:last-child{grid-column:2/4}.oc-pane-dock-host .allde-bridge-connection-details{white-space:normal!important}}";
   style.textContent += " .monaco-workbench .part.titlebar .command-center .monaco-toolbar .action-item .action-label{width:16px;height:16px;padding:3px;border-radius:5px;opacity:1;color:var(--vscode-icon-foreground,var(--vscode-foreground))} .monaco-workbench .part.titlebar .command-center .monaco-toolbar .action-item:hover .action-label:not(.checked){background-color:var(--vscode-toolbar-hoverBackground)} .monaco-workbench .part.titlebar .command-center .monaco-toolbar .actions-container{gap:2px}";
   doc.head.appendChild(style);
 }
@@ -5701,13 +5701,13 @@ for (const page of OC_PAGE_TOGGLES) {
   registerAction2(class extends Action2 {
     constructor() {
       super({
-        id: `opencode.pageToggle.${page.name}`,
+        id: `allde.pageToggle.${page.name}`,
         title: { value: page.title, original: page.title },
         category: CHAT_CATEGORY,
         icon: page.icon,
         f1: false,
         toggled: { condition: ContextKeyExpr.equals(ocPageOpenContextKey(page.name), true), title: `\u5173\u95ED${page.title}` },
-        // OpenCode ae-fix18: 页面按钮从聊天标题栏移到窗口最上面中间（命令中心），和聊天无关，侧栏全收起也能点
+        // AllDe ae-fix18: 页面按钮从聊天标题栏移到窗口最上面中间（命令中心），和聊天无关，侧栏全收起也能点
         menu: [{ id: MenuId.CommandCenter, group: "navigation", order: page.order }]
       });
     }
@@ -5719,7 +5719,7 @@ for (const page of OC_PAGE_TOGGLES) {
   });
 }
 
-// OpenCode ae-float-p14: AE 式浮动面板实现
+// AllDe ae-float-p14: AE 式浮动面板实现
 var OC_AE_FLOAT_PART_CLASS = { 0: "sidebar", 1: "panel", 2: "auxiliarybar" };
 function ocAeFloatStyle(doc) {
   if (doc.getElementById("oc-ae-float-style")) return;
@@ -5783,12 +5783,12 @@ async function ocAeFloatContainer(guide, cid) {
   ocAeFloatStyle(doc);
   const title = (ocAeVcTitle(vc)) || cid;
   const r0 = host.getBoundingClientRect();
-  // OpenCode free-size: 浮窗沿用原来的大小（只限制在窗口内），不再卡 320~520 × 260~560
+  // AllDe free-size: 浮窗沿用原来的大小（只限制在窗口内），不再卡 320~520 × 260~560
   const w = Math.round(Math.max(80, Math.min(r0.width >= 80 ? r0.width : 360, win.innerWidth - 16)));
   const h = Math.round(Math.max(80, Math.min(r0.height >= 80 ? r0.height : 420, win.innerHeight - 16)));
   const frame = doc.createElement("div");
   frame.className = "oc-ae-float";
-  // OpenCode ae-float-p18: 新外形 + 动效（从原位置飞出、淡入、拖动阴影、边角缩放、关闭淡出）
+  // AllDe ae-float-p18: 新外形 + 动效（从原位置飞出、淡入、拖动阴影、边角缩放、关闭淡出）
   const goal = { width: w + "px", height: h + "px", left: Math.round((win.innerWidth - w) / 2) + "px", top: Math.round((win.innerHeight - h) / 3) + "px" };
   const canFly = r0.width > 40 && r0.height > 40;
   Object.assign(frame.style, canFly ? { width: r0.width + "px", height: r0.height + "px", left: r0.left + "px", top: r0.top + "px" } : goal);
@@ -5925,7 +5925,7 @@ async function ocAeFloatContainer(guide, cid) {
     }, 0);
   };
   // 有人从活动栏/命令重新打开这个视图组：自动停靠回去
-  // OpenCode ae-float-p16: 浮窗期间原位置不保留副本：活动栏图标隐藏；点开只把浮窗提到最前
+  // AllDe ae-float-p16: 浮窗期间原位置不保留副本：活动栏图标隐藏；点开只把浮窗提到最前
   const reShow = async () => {
     try {
       const curLoc = vds.getViewContainerLocation(vc);
@@ -5940,7 +5940,7 @@ async function ocAeFloatContainer(guide, cid) {
     }
     relayout();
   };
-  // OpenCode ae-float-p17: 视图组被注销（比如任务放回聊天）就把浮窗一起关掉
+  // AllDe ae-float-p17: 视图组被注销（比如任务放回聊天）就把浮窗一起关掉
   state.close = () => {
     if (state.disposed) return;
     state.disposed = true;
@@ -6053,7 +6053,7 @@ async function ocAeFloatContainer(guide, cid) {
   try {
     state.dnd = CompositeDragAndDropObserver.INSTANCE.registerDraggable(tab, () => ({ type: "composite", id: cid }), {});
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] float tab drag failed", error);
+    guide.logService?.warn?.("[AllDe] float tab drag failed", error);
   }
   tab.addEventListener("dragstart", () => {
     state.dragUntil = Infinity;
@@ -6074,7 +6074,7 @@ async function ocAeFloatContainer(guide, cid) {
   return true;
 }
 
-// OpenCode ae-float-p16: 浮出的视图组不在活动栏/面板标签上留图标
+// AllDe ae-float-p16: 浮出的视图组不在活动栏/面板标签上留图标
 function ocAeFloatHideIcons(doc, title, on) {
   for (const el of doc.querySelectorAll(".composite-bar .action-item, .activitybar .action-item")) {
     const lab = el.querySelector(".action-label");
@@ -6092,7 +6092,7 @@ function ocAeFloatHideIcons(doc, title, on) {
   }
 }
 
-// OpenCode ae-float-p18: 浮窗关闭淡出；停靠罗盘、预览框、方块的过渡动效
+// AllDe ae-float-p18: 浮窗关闭淡出；停靠罗盘、预览框、方块的过渡动效
 function ocAeFloatLeave(frame) {
   ocDockHoverDispose(frame);
   ocDockCleanupSoon(void 0, "float closed");
@@ -6114,7 +6114,7 @@ function ocAeMotionStyle(doc) {
 `;
   doc.head.appendChild(st);
 }
-// OpenCode chat-preview-step08: 对话里点开的资源都在中间编辑区预览；编辑区本身不能预览的（HTML 运行、PDF、字体）用预览页，Markdown 用内置预览，本地网页用内置浏览器。
+// AllDe chat-preview-step08: 对话里点开的资源都在中间编辑区预览；编辑区本身不能预览的（HTML 运行、PDF、字体）用预览页，Markdown 用内置预览，本地网页用内置浏览器。
 var OC_PREVIEW_PAGE_KINDS = new Set(["html", "pdf", "font", "markdown", "web"]);
 var OC_PREVIEW_EXT = {
   image: { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", jfif: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", ico: "image/x-icon", svg: "image/svg+xml", avif: "image/avif", apng: "image/apng" },
@@ -6129,7 +6129,7 @@ var OC_PREVIEW_EXT = {
   font: { ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2" }
 };
 var OC_PREVIEW_STATE = { bypass: 0, lastChatInput: 0 };
-var OC_PREVIEW_CHAT_SELECTOR = ".interactive-session, .chat-widget, .interactive-item-container, [class*='opencode-bridge'], [class*='opencode-chat']";
+var OC_PREVIEW_CHAT_SELECTOR = ".interactive-session, .chat-widget, .interactive-item-container, [class*='allde-bridge'], [class*='allde-chat']";
 function ocPreviewExt(uri) {
   const p = (uri?.path || "").toLowerCase();
   const slash = p.lastIndexOf("/");
@@ -6265,7 +6265,7 @@ catch(err){var i=document.getElementById("info");i.className="oc-err";i.textCont
 }
 async function ocPreviewPdfLib(fileService) {
   if (OC_PREVIEW_STATE.pdfjs) return OC_PREVIEW_STATE.pdfjs;
-  const base = URI.joinPath(FileAccess.asFileUri(""), "..", "extensions", "opencode", "media", "pdfjs");
+  const base = URI.joinPath(FileAccess.asFileUri(""), "..", "extensions", "allde", "media", "pdfjs");
   const dec = new TextDecoder("utf-8");
   const [lib, worker] = await Promise.all([
     fileService.readFile(URI.joinPath(base, "pdf.lib.txt")),
@@ -6317,13 +6317,13 @@ function ocPreviewGetPageInput(item, instantiationService) {
   const title = item.name || "";
   input = instantiationService.invokeFunction((a) => {
     const webview = a.get(OcWebviewService).createWebviewOverlay({
-      providedViewType: "opencode.preview",
+      providedViewType: "allde.preview",
       title,
       options: { retainContextWhenHidden: true, enableFindWidget: true },
       contentOptions: { allowScripts: true, localResourceRoots: [] },
       extension: void 0
     });
-    return a.get(IInstantiationService).createInstance(WebviewInput, { viewType: "opencode.preview", name: title, providedId: "opencode.preview", iconPath: void 0 }, webview);
+    return a.get(IInstantiationService).createInstance(WebviewInput, { viewType: "allde.preview", name: title, providedId: "allde.preview", iconPath: void 0 }, webview);
   });
   OC_PREVIEW_PAGES.set(key, input);
   OC_PREVIEW_PAGE_URIS.set(input, item.uri);
@@ -6339,9 +6339,9 @@ async function ocPreviewOpenPage(item, instantiationService, group) {
   await instantiationService.invokeFunction((a) => a.get(IEditorService).openEditor(input, { pinned: true }, group ?? ACTIVE_GROUP));
   return input;
 }
-var OpenCodeChatPreview = class extends Disposable {
+var AllDeChatPreview = class extends Disposable {
   static {
-    this.ID = "workbench.contrib.openCodeChatPreview";
+    this.ID = "workbench.contrib.allDeChatPreview";
   }
   constructor(openerService, fileService, commandService, instantiationService, logService) {
     super();
@@ -6362,7 +6362,7 @@ var OpenCodeChatPreview = class extends Disposable {
         }
         await ocPreviewOpenPage(item, instantiationService);
       } catch (error) {
-        logService?.warn?.("[OpenCode] preview failed", error);
+        logService?.warn?.("[AllDe] preview failed", error);
       }
     };
     // 对话里点开的链接：图片/音视频/文本类交给默认编辑器（中间区本身就能预览）；
@@ -6387,14 +6387,14 @@ var OpenCodeChatPreview = class extends Disposable {
     }));
   }
 };
-OpenCodeChatPreview = __decorateClass([
+AllDeChatPreview = __decorateClass([
   __decorateParam(0, IOpenerService),
   __decorateParam(1, IFileService),
   __decorateParam(2, ICommandService),
   __decorateParam(3, IInstantiationService),
   __decorateParam(4, ILogService)
-], OpenCodeChatPreview);
-registerWorkbenchContribution2(OpenCodeChatPreview.ID, OpenCodeChatPreview, WorkbenchPhase.BlockRestore);
+], AllDeChatPreview);
+registerWorkbenchContribution2(AllDeChatPreview.ID, AllDeChatPreview, WorkbenchPhase.BlockRestore);
 
 // 编辑器标题栏右上角只有一个「预览/源码」切换按钮（HTML、SVG、Markdown、PDF、字体），固定在最右侧。
 // 点一下切换的是默认模式：所有这类标签一起切，之后打开的也按这个模式打开（记住选择）。
@@ -6402,12 +6402,12 @@ registerWorkbenchContribution2(OpenCodeChatPreview.ID, OpenCodeChatPreview, Work
 // 打开时由编辑器解析器直接选对编辑器，切换时原位替换标签，不会先显示另一种再闪一下。
 var OC_PREVIEW_EXTS = ["html", "htm", "xhtml", "svg", "md", "markdown", "mdown", "mkd", "pdf", "ttf", "otf", "woff", "woff2"];
 var OC_PREVIEW_EXT_RE = /^\.(html?|xhtml|svg|md|markdown|mdown|mkd|pdf|ttf|otf|woff2?)$/i;
-var OC_PREVIEW_ACTIVE = ContextKeyExpr.equals("activeWebviewPanelId", "opencode.preview");
-var OC_PREVIEW_EDITOR_ID = "opencode.preview";
+var OC_PREVIEW_ACTIVE = ContextKeyExpr.equals("activeWebviewPanelId", "allde.preview");
+var OC_PREVIEW_EDITOR_ID = "allde.preview";
 var OC_BROWSER_EDITOR_ID = "workbench.editor.browser";
 var OC_BROWSER_INPUT_TYPE = "workbench.editorinputs.browser";
-var OC_PREVIEW_MODE_KEY = new RawContextKey("opencode.previewMode", true);
-var OC_PREVIEW_MODE_STORAGE = "opencode.preview.mode";
+var OC_PREVIEW_MODE_KEY = new RawContextKey("allde.previewMode", true);
+var OC_PREVIEW_MODE_STORAGE = "allde.preview.mode";
 OC_PREVIEW_STATE.mode = true;
 globalThis.__ocPreviewMode = true;
 function ocPreviewMatches(uri) {
@@ -6454,9 +6454,9 @@ async function ocPreviewApplyMode(accessor) {
     }
   }
 }
-var OpenCodePreviewMode = class extends Disposable {
+var AllDePreviewMode = class extends Disposable {
   static {
-    this.ID = "workbench.contrib.openCodePreviewMode";
+    this.ID = "workbench.contrib.allDePreviewMode";
   }
   constructor(storageService, contextKeyService, editorResolverService, instantiationService, fileService) {
     super();
@@ -6483,18 +6483,18 @@ var OpenCodePreviewMode = class extends Disposable {
     }
   }
 };
-OpenCodePreviewMode = __decorateClass([
+AllDePreviewMode = __decorateClass([
   __decorateParam(0, IStorageService),
   __decorateParam(1, IContextKeyService),
   __decorateParam(2, OcEditorResolverService),
   __decorateParam(3, IInstantiationService),
   __decorateParam(4, IFileService)
-], OpenCodePreviewMode);
-registerWorkbenchContribution2(OpenCodePreviewMode.ID, OpenCodePreviewMode, WorkbenchPhase.BlockStartup);
-registerAction2(class OpenCodeTogglePreviewAction extends Action2 {
+], AllDePreviewMode);
+registerWorkbenchContribution2(AllDePreviewMode.ID, AllDePreviewMode, WorkbenchPhase.BlockStartup);
+registerAction2(class AllDeTogglePreviewAction extends Action2 {
   constructor() {
     super({
-      id: "opencode.preview.toggle",
+      id: "allde.preview.toggle",
       title: { value: "\u9884\u89C8 / \u6E90\u7801", original: "Toggle Preview / Source" },
       icon: Codicon.openPreview,
       toggled: { condition: OC_PREVIEW_MODE_KEY, icon: Codicon.code, title: "\u5207\u6362\u5230\u6E90\u7801" },
@@ -6517,7 +6517,7 @@ registerAction2(class OpenCodeTogglePreviewAction extends Action2 {
   }
 });
 
-// OpenCode ae-fix9: 外沿 = 在整个工作台最外侧新开一列（左/右）或一行（上/下），绝不并进那一侧已有的侧栏/右侧栏/面板。
+// AllDe ae-fix9: 外沿 = 在整个工作台最外侧新开一列（左/右）或一行（上/下），绝不并进那一侧已有的侧栏/右侧栏/面板。
 // 做法：在工作台网格里插入一个真正的新格子（OcAe9Edge），里面单独渲染被拖的视图组（与页面同一套渲染：视图组在原位置标记为「已移出」、图标隐藏）。
 // 标题行可以拖：拖到哪里就按同一套规则放（侧栏/面板标签栏 = 按钮，编辑区 = 页面，外沿 = 另一条新列）；× 关闭 = 放回它登记的位置。
 // 格子移除后网格把空间还给相邻区域，不留空白；面板高度在插入/移除前后按原值还原。
@@ -6554,7 +6554,7 @@ function ocAe9ResetDrag(guide) {
 function ocAe9EndDrag(guide) {
   const p = guide.ocAe9Perf;
   if (p && p.n) {
-    const msg = "[OpenCode] ae9 drag perf events=" + p.ev + " computes=" + p.n + " avg=" + (p.sum / p.n).toFixed(2) + "ms max=" + p.max.toFixed(2) + "ms";
+    const msg = "[AllDe] ae9 drag perf events=" + p.ev + " computes=" + p.n + " avg=" + (p.sum / p.n).toFixed(2) + "ms max=" + p.max.toFixed(2) + "ms";
     OC_DOCK_STATE.lastPerf = msg;
     guide.logService?.info?.(msg);
   }
@@ -6572,7 +6572,7 @@ function ocAe9Compute(guide, pt) {
   try {
     t = guide.computeTarget(pt);
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] ae9 target failed", error);
+    guide.logService?.warn?.("[AllDe] ae9 target failed", error);
   }
   let sw = false;
   if (!t) {
@@ -6587,7 +6587,7 @@ function ocAe9Compute(guide, pt) {
   try {
     ocUpdateLiveDragVisuals(guide, t, pt);
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] live drag preview failed", error);
+    guide.logService?.warn?.("[AllDe] live drag preview failed", error);
   }
   const dt = performance.now() - t0;
   perf.n++;
@@ -6730,7 +6730,7 @@ function ocAe9ResolveContainer(guide, kind, id) {
   vds.moveViewToLocation(desc, vds.getViewLocationById(id) ?? 0, "dnd");
   return vds.getViewContainerByViewId(id)?.id;
 }
-// OpenCode ae-fix14（2026-11-22）：外沿格子 = 一块小区域
+// AllDe ae-fix14（2026-11-22）：外沿格子 = 一块小区域
 //  1. 标题行和原区域一样：图标按钮（点它切到这个窗口）、名字、这个窗口自己的工具栏按钮（新建、历史、筛选…）和「…」更多菜单、×。
 //  2. 一个格子可以放几个窗口：别的窗口/视图拖进格子 = 多一个图标按钮（单独一份，可切换），不再被 VS Code 合并进格子里那个窗口。
 //  3. 原生区域（侧栏/右侧栏/面板）里正显示聊天/终端这类单例时，把别的窗口拖到它的内容上 = 放进这块区域（单独一个图标），不合并进聊天/终端。
@@ -6822,7 +6822,7 @@ function ocAe9Dock(guide, containerId, side, size, borrow, sideW0, into, at, anc
   const m = ocAe9GridIndex(ls);
   if (into && !into.items?.length) into = void 0;
   if (!vc || !borrow || !into && m === void 0) {
-    guide.logService?.warn?.("[OpenCode] ae9 edge dock: no container/grid " + containerId + " m=" + m);
+    guide.logService?.warn?.("[AllDe] ae9 edge dock: no container/grid " + containerId + " m=" + m);
     ocSetContainerPaged(containerId, false, guide.viewsService);
     return false;
   }
@@ -6859,7 +6859,7 @@ function ocAe9Dock(guide, containerId, side, size, borrow, sideW0, into, at, anc
         grid.addViewAt(cell.view, initSize, path);
       }
     } catch (error) {
-      guide.logService?.error?.("[OpenCode] ae9 grid add failed", error);
+      guide.logService?.error?.("[AllDe] ae9 grid add failed", error);
       ocDockHostDispose(cell);
       ocSetContainerPaged(containerId, false, guide.viewsService);
       return false;
@@ -6887,7 +6887,7 @@ function ocAe9Dock(guide, containerId, side, size, borrow, sideW0, into, at, anc
     ocAe9FixSizes(guide, sideW, rec, horiz ? size : void 0, horiz ? void 0 : size);
   }
   setTimeout(() => rec.layoutPane(), 0);
-  guide.logService?.info?.("[OpenCode] ae9 edge dock " + containerId + " " + side + (into ? " into cell " + cell.id + " (" + cell.items.length + " items)" : " size " + size) + " (moved, not copied)");
+  guide.logService?.info?.("[AllDe] ae9 edge dock " + containerId + " " + side + (into ? " into cell " + cell.id + " (" + cell.items.length + " items)" : " size " + size) + " (moved, not copied)");
   return true;
 }
 // ---- ae-fix14: 拖到格子上 = 放进格子（单独一个图标）；拖到正显示聊天/终端的原生区域内容上 = 放进这块区域（单独一个图标）
@@ -7030,9 +7030,9 @@ function ocAe9FixSizes(guide, sideW, rec, w, h) {
         if (w && Math.abs(cur.width - w) > 2) ls.workbenchGrid.resizeView(rec.view, { width: w, height: cur.height });
         if (h && Math.abs(cur.height - h) > 2) ls.workbenchGrid.resizeView(rec.view, { width: cur.width, height: h });
         const now = ls.workbenchGrid.getViewSize(rec.view);
-        if (++rec.fixN <= 3) guide.logService?.info?.("[OpenCode] ae9 edge size " + cur.width + "x" + cur.height + " -> " + now.width + "x" + now.height + " want " + (w ?? "-") + "/" + (h ?? "-"));
+        if (++rec.fixN <= 3) guide.logService?.info?.("[AllDe] ae9 edge size " + cur.width + "x" + cur.height + " -> " + now.width + "x" + now.height + " want " + (w ?? "-") + "/" + (h ?? "-"));
       } catch (error) {
-        guide.logService?.warn?.("[OpenCode] ae9 edge resize failed", error);
+        guide.logService?.warn?.("[AllDe] ae9 edge resize failed", error);
       }
     }
   };
@@ -7084,7 +7084,7 @@ function ocAe9Undock(guide, containerId, opts) {
         }
       }, 0);
     }
-    guide.logService?.info?.("[OpenCode] page host release " + containerId);
+    guide.logService?.info?.("[AllDe] page host release " + containerId);
     return true;
   }
   const ls = guide.layoutService;
@@ -7104,7 +7104,7 @@ function ocAe9Undock(guide, containerId, opts) {
     try {
       ls.workbenchGrid.removeView(cell.view);
     } catch (error) {
-      guide.logService?.warn?.("[OpenCode] ae9 grid remove failed", error);
+      guide.logService?.warn?.("[AllDe] ae9 grid remove failed", error);
     }
     ocDockHostDispose(cell);
     try {
@@ -7125,7 +7125,7 @@ function ocAe9Undock(guide, containerId, opts) {
   }
   if (ph) ocAe5RestoreHeight(ls, ph);
   ocAe9FixSizes(guide, sideW);
-  guide.logService?.info?.("[OpenCode] ae9 edge undock " + containerId);
+  guide.logService?.info?.("[AllDe] ae9 edge undock " + containerId);
   return true;
 }
 // 搬进外沿格子的聊天/终端算「可见」（终端服务据此决定是否渲染终端、快捷键据此判断），否则终端格子是空的
@@ -7245,7 +7245,7 @@ function ocAe10GoHome(guide, home) {
     guide.viewsService.openViewContainer(home.containerId, true)?.catch?.(() => void 0);
     return true;
   } catch (error) {
-    guide.logService?.warn?.("[OpenCode] ae10 go home failed", error);
+    guide.logService?.warn?.("[AllDe] ae10 go home failed", error);
     return false;
   }
 }
@@ -7361,7 +7361,7 @@ function ocDockHostToolbar(host) {
     getKeyBinding: (action) => kb?.lookupKeybinding?.(action.id),
     anchorAlignmentProvider: () => 1,
     toggleMenuTitle: "\u66F4\u591A\u64CD\u4F5C",
-    telemetrySource: "opencodeDockHost",
+    telemetrySource: "alldeDockHost",
     hoverDelegate: host.hoverDelegate,
     responsiveBehavior: {
       enabled: true,
@@ -7397,13 +7397,13 @@ function ocDockHostRefresh(host) {
     ids = comp.getMenuIds?.();
   } catch {
   }
-  const back = ocToAction({ id: "opencode.dock.returnHome", label: "\u653E\u56DE\u539F\u5904", run: () => ocDockReturnHome(g, it.containerId) });
+  const back = ocToAction({ id: "allde.dock.returnHome", label: "\u653E\u56DE\u539F\u5904", run: () => ocDockReturnHome(g, it.containerId) });
   s = s.length ? [...s, new OcSeparator(), back] : [back];
   try {
     tb.context = comp.getActionsContext?.();
     tb.setActions(ocPrepareActions(p), ocPrepareActions(s), ids);
   } catch (error) {
-    g.logService?.warn?.("[OpenCode] dock host toolbar failed " + it.containerId, error);
+    g.logService?.warn?.("[AllDe] dock host toolbar failed " + it.containerId, error);
   }
   let t = "";
   try {
@@ -7570,7 +7570,7 @@ function ocDockHostAdopt(guide, cid, borrow, o) {
     box.style.position = "relative";
     borrow.comp.setVisible(true);
   } catch (error) {
-    guide.logService?.error?.("[OpenCode] dock host adopt failed " + cid, error);
+    guide.logService?.error?.("[AllDe] dock host adopt failed " + cid, error);
     try {
       body.remove();
     } catch {
@@ -7609,7 +7609,7 @@ function ocDockHostAdopt(guide, cid, borrow, o) {
       }
       rec.layoutPane();
     }
-    guide.logService?.info?.("[OpenCode] dock host re-took " + cid + " from its part");
+    guide.logService?.info?.("[AllDe] dock host re-took " + cid + " from its part");
   };
   try {
     rec.mo = new (doc.defaultView ?? globalThis).MutationObserver(() => setTimeout(heal, 0));
@@ -7621,7 +7621,7 @@ function ocDockHostAdopt(guide, cid, borrow, o) {
   try {
     rec.onOpen = guide.viewsService.paneCompositeService.onDidPaneCompositeOpen((e) => {
       if (e?.composite?.getId?.() === cid && OC_AE9_EDGES.get(cid) === rec) {
-        guide.logService?.info?.("[OpenCode] dock host reclaimed by part " + cid);
+        guide.logService?.info?.("[AllDe] dock host reclaimed by part " + cid);
         ocAe9Undock(guide, cid);
       }
     });
@@ -7633,7 +7633,7 @@ function ocDockHostAdopt(guide, cid, borrow, o) {
 // 页面宿主：打开（或切到）只放这个窗口的页面
 function ocDockOpenHostPage(guide, cid, group) {
   const vc = guide.viewDescriptorService.getViewContainerById(cid);
-  const input = OpenCodeViewEditorInput.getOrCreate("host:" + cid, ocAeVcTitle(vc) || cid);
+  const input = AllDeViewEditorInput.getOrCreate("host:" + cid, ocAeVcTitle(vc) || cid);
   input.hostCid = cid;
   ocPartPageTitle(input, vc);
   ocReopenViewPage(guide, input, group);
@@ -7642,9 +7642,9 @@ function ocDockOpenHostPage(guide, cid, group) {
 // 放回原处：从宿主（页面或格子）拿出来，回到原视图组/原区域并打开（同一个实例）
 function ocDockReturnHome(guide, cid) {
   if (OC_AE9_EDGES.has(cid)) ocAe9Undock(guide, cid);
-  const pv = cid.startsWith("opencode.pageDockC.") ? "opencode.pageDock." + cid.slice("opencode.pageDockC.".length) : void 0;
+  const pv = cid.startsWith("allde.pageDockC.") ? "allde.pageDock." + cid.slice("allde.pageDockC.".length) : void 0;
   if (pv && OC_PAGE_DOCK.has(pv)) {
-    ocUndockPage(guide, pv, guide.editorGroupsService.activeGroup).catch((error) => guide.logService?.warn?.("[OpenCode] dock return -> page failed", error));
+    ocUndockPage(guide, pv, guide.editorGroupsService.activeGroup).catch((error) => guide.logService?.warn?.("[AllDe] dock return -> page failed", error));
     return;
   }
   const home = OC_DOCK_HOMES.get(cid);
@@ -7667,12 +7667,12 @@ async function ocAe9EdgeDrop(guide, target, kind, id, d, prev = ocAe9PrevState(g
   // dock-unify: 所有窗口都整体搬（原区域里那一份），不再给非单例另建一份
   const cid = ocDockResolveContainer(guide, kind, id);
   if (!cid) {
-    guide.logService?.warn?.("[OpenCode] ae9 edge drop: no container for " + kind + " " + id);
+    guide.logService?.warn?.("[AllDe] ae9 edge drop: no container for " + kind + " " + id);
     return;
   }
   const borrow = await ocDockTake(guide, cid, prev);
   if (!borrow) {
-    guide.logService?.warn?.("[OpenCode] ae9 edge drop: cannot take " + cid);
+    guide.logService?.warn?.("[AllDe] ae9 edge drop: cannot take " + cid);
     guide.viewsService.openViewContainer(cid, true)?.catch?.(() => void 0);
     return;
   }
@@ -7787,7 +7787,7 @@ function ocAe11PartDrop(guide, target, kind, id, place) {
     try {
       ocAe9Undock(guide, cid);
     } catch (error) {
-      guide.logService?.warn?.("[OpenCode] ae11 undock failed", error);
+      guide.logService?.warn?.("[AllDe] ae11 undock failed", error);
     }
   }
   let done = false;
@@ -7803,7 +7803,7 @@ function ocAe11PartDrop(guide, target, kind, id, place) {
     try {
       place({ type: "part", location: loc, rect: target.rect, label: target.label });
     } catch (error) {
-      guide.logService?.warn?.("[OpenCode] ae11 part drop failed", error);
+      guide.logService?.warn?.("[AllDe] ae11 part drop failed", error);
     }
   }
   const reveal = () => {
@@ -7820,9 +7820,9 @@ function ocAe11PartDrop(guide, target, kind, id, place) {
     } catch {
     }
   }, 300);
-  guide.logService?.info?.("[OpenCode] ae11 drop " + kind + " " + id + " -> " + partId + (rec ? " (from edge cell" + (rec.borrow ? ", moved" : "") + ")" : ""));
+  guide.logService?.info?.("[AllDe] ae11 drop " + kind + " " + id + " -> " + partId + (rec ? " (from edge cell" + (rec.borrow ? ", moved" : "") + ")" : ""));
 }
-// OpenCode ae-fix12（2026-11-22）：
+// AllDe ae-fix12（2026-11-22）：
 //  1. 区域/视图组变成页面期间，别处不再多出一个「打开它」的按钮（面板标签栏、活动栏、图标栏里的重复入口统一隐藏）；页面关掉后恢复。
 //     页面里自己的标题行工具栏（新建、搜索、筛选…）保留，只隐藏切换图标（见 OC_VIEW_PAGE_CSS / ocAe9PartSolo）。
 //  2. 拖动开始、放下/结束、以及每次停靠/拆出/搬动 DOM 之后，统一收掉残留的悬停提示（工作台悬停服务、托管悬停、
@@ -7836,7 +7836,7 @@ function ocAe12Schedule() {
     try {
       ocAe12SyncOpeners(OC_PAGE_DOCK_GUIDE);
     } catch (error) {
-      OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[OpenCode] ae12 opener sync failed", error);
+      OC_PAGE_DOCK_GUIDE?.logService?.warn?.("[AllDe] ae12 opener sync failed", error);
     }
   }, 30);
 }
@@ -7966,7 +7966,7 @@ function ocAe12SyncOpeners(guide) {
   OC_DOCK_STATE.openers = next;
   const changed = [...next].filter((id) => !prev.has(id)).concat([...prev].filter((id) => !next.has(id)));
   if (!changed.length) return;
-  guide.logService?.info?.("[OpenCode] ae12 openers hidden=[" + [...next].join(",") + "]");
+  guide.logService?.info?.("[AllDe] ae12 openers hidden=[" + [...next].join(",") + "]");
   for (const bar of bars) {
     for (const id of changed) {
       try {
@@ -8037,7 +8037,7 @@ function ocAe12StripTitles(doc, strip) {
   } catch {
   }
 }
-// OpenCode dock-unify A（2026-11-22）：停靠相关的悬停/高亮/预览只有一个清理入口 ocDockCleanup。
+// AllDe dock-unify A（2026-11-22）：停靠相关的悬停/高亮/预览只有一个清理入口 ocDockCleanup。
 // 清掉：工作台悬停服务（含托管悬停、延迟中的悬停）、残留的 .workbench-hover-container / .monaco-hover / 装悬停的 .context-view、
 // 外沿格子的「…」菜单、AE 覆盖层（蓝框、白线、提示文字、罗盘）、原生拖放反馈（编辑区灰色遮罩、视图分区遮罩、
 // 图标栏插入线 dragged-over* / top|bottom|left|right）、拖动期间临时拿掉的 title。
@@ -8232,7 +8232,7 @@ function ocDockCleanup(guide, why) {
   }
   if (why && g && OC_DOCK_CLEANUP_LOG.last !== why) {
     OC_DOCK_CLEANUP_LOG.last = why;
-    g.logService?.trace?.("[OpenCode] dock cleanup (" + why + ")");
+    g.logService?.trace?.("[AllDe] dock cleanup (" + why + ")");
   }
 }
 var OC_DOCK_CLEANUP_LOG = { last: "" };
@@ -8320,7 +8320,7 @@ function ocDockWatchDoc(guide, doc) {
   const win = doc.defaultView ?? globalThis;
   const end = (why) => {
     if (guide.dragKind) {
-      guide.logService?.info?.("[OpenCode] dock drag reset (" + why + ") " + guide.dragKind);
+      guide.logService?.info?.("[AllDe] dock drag reset (" + why + ") " + guide.dragKind);
       try {
         if (!guide.dropped) {
           for (const part of guide.ocTempHidden ?? []) {
@@ -8369,7 +8369,7 @@ function ocDockWatchDoc(guide, doc) {
   } catch {
   }
 }
-// ---- OpenCode live-strip-and-split-20261127: 浏览器式条带实时入位让位动画 + 无损实时分屏预览
+// ---- AllDe live-strip-and-split-20261127: 浏览器式条带实时入位让位动画 + 无损实时分屏预览
 function ocAeLiveDragStyle(doc) {
   if (!doc?.head || doc.getElementById("oc-ae-live-drag-style")) return;
   const st = doc.createElement("style");

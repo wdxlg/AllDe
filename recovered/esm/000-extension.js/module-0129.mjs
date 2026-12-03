@@ -1,17 +1,17 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-mcp-modern.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-mcp-modern.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { MODERN_COMMAND_OWNER_PREFIX, MODERN_TASK_OWNER_PREFIX, bridgeOwnerFromIdentity } from "./module-0130.mjs";
 import { createMcpHandler, isLegacyRequest } from "./module-0120.mjs";
 import { toNodeHandler } from "./module-0127.mjs";
 
 
-// extensions/opencode/src/bridge-mcp-modern.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-mcp-modern.ts
+init_define_ALLDE_BUILD_INFO();
 
 
-// extensions/opencode/src/bridge-mcp-modern.ts
+// extensions/allde/src/bridge-mcp-modern.ts
 var MODERN_CLIENT_INFO_KEY = "io.modelcontextprotocol/clientInfo";
 
 function asRecord(value) {
@@ -37,9 +37,9 @@ function modernClientIdentity(request, body) {
   const meta2 = modernMeta(body);
   const clientInfo = asRecord(meta2[MODERN_CLIENT_INFO_KEY]);
   return {
-    clientId: headerValue(request, "x-opencode-client-id"),
-    account: headerValue(request, "x-opencode-account"),
-    workspace: headerValue(request, "x-opencode-workspace"),
+    clientId: headerValue(request, "x-allde-client-id"),
+    account: headerValue(request, "x-allde-account"),
+    workspace: headerValue(request, "x-allde-workspace"),
     authorization: headerValue(request, "authorization"),
     clientName: typeof clientInfo?.name === "string" ? clientInfo.name : "",
     clientVersion: typeof clientInfo?.version === "string" ? clientInfo.version : ""

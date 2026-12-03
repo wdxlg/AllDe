@@ -166,7 +166,7 @@ export async function inspectMerge(service, root, source) {
   if (source.kind === 'task') sourceInfo = await verifyTaskWorktree(service, source, target);
   else if (source.kind === 'branch') {
     const list = await listLocalBranches(service, root), branch = list.branches.find(item => item.ref === source.ref);
-    if (!branch || branch.ref.startsWith('refs/heads/opencode/')) fail('MERGE_BRANCH_UNKNOWN', '请选择实际存在的普通本地分支；协作任务分支请从任务入口合并。');
+    if (!branch || branch.ref.startsWith('refs/heads/allde/')) fail('MERGE_BRANCH_UNKNOWN', '请选择实际存在的普通本地分支；协作任务分支请从任务入口合并。');
     sourceInfo = { branch: branch.name, head: branch.head, entries: [], hashes: [], raw: '' };
   } else fail('MERGE_SOURCE_INVALID', '合并来源无效。');
   if (sourceInfo.branch === target.branch) fail('MERGE_SAME_BRANCH', '来源与目标是同一分支。');
@@ -189,14 +189,14 @@ export async function executeMerge(service, root, source, preview, guard = {}) {
     let sourceCommit = current.source.head, tempDir;
     try {
       if (source.kind === 'task' && current.source.uncommittedCount) {
-        tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'opencode-git-merge-'));
+        tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'allde-git-merge-'));
         const env = { GIT_INDEX_FILE: path.join(tempDir, 'index') };
         await run(service, source.plan.root, ['read-tree', sourceCommit], { env });
         await run(service, source.plan.root, ['add', '-A', '--', '.'], { env, timeout: 120000 });
         const tree = (await run(service, source.plan.root, ['write-tree'], { env })).trim();
         const headTree = (await run(service, source.plan.root, ['rev-parse', sourceCommit + '^{tree}'])).trim();
         if (!OID.test(tree) || !OID.test(headTree)) fail('MERGE_TREE_INVALID', '无法建立受控 Git 树。');
-        if (tree !== headTree) sourceCommit = (await run(service, source.plan.root, ['commit-tree', tree, '-p', sourceCommit, '-m', 'OpenCode: snapshot confirmed task worktree'], { env: { ...env, GIT_AUTHOR_NAME: 'OpenCode Local Review', GIT_AUTHOR_EMAIL: 'opencode@localhost', GIT_COMMITTER_NAME: 'OpenCode Local Review', GIT_COMMITTER_EMAIL: 'opencode@localhost' } })).trim();
+        if (tree !== headTree) sourceCommit = (await run(service, source.plan.root, ['commit-tree', tree, '-p', sourceCommit, '-m', 'AllDe: snapshot confirmed task worktree'], { env: { ...env, GIT_AUTHOR_NAME: 'AllDe Local Review', GIT_AUTHOR_EMAIL: 'allde@localhost', GIT_COMMITTER_NAME: 'AllDe Local Review', GIT_COMMITTER_EMAIL: 'allde@localhost' } })).trim();
         if (!OID.test(sourceCommit)) fail('MERGE_COMMIT_INVALID', '无法建立任务工作副本的本地快照提交。');
         // Re-read actual files after staging; the private index never changes the user's index.
         current = await inspectMerge(service, root, source);
@@ -216,7 +216,7 @@ export async function executeMerge(service, root, source, preview, guard = {}) {
       if (!OID.test(tree)) fail('MERGE_TREE_INVALID', '预合并未产生有效 Git 树；目标未更新。');
       const targetTree = (await run(service, root, ['rev-parse', current.target.head + '^{tree}'])).trim();
       if (tree === targetTree) return { merged: false, reason: '合并结果与目标内容相同；没有更新分支或工作区。' };
-      const commit = (await run(service, root, ['commit-tree', tree, '-p', current.target.head, '-p', sourceCommit, '-m', 'OpenCode: merge reviewed local changes'], { env: { GIT_AUTHOR_NAME: 'OpenCode Local Review', GIT_AUTHOR_EMAIL: 'opencode@localhost', GIT_COMMITTER_NAME: 'OpenCode Local Review', GIT_COMMITTER_EMAIL: 'opencode@localhost' } })).trim();
+      const commit = (await run(service, root, ['commit-tree', tree, '-p', current.target.head, '-p', sourceCommit, '-m', 'AllDe: merge reviewed local changes'], { env: { GIT_AUTHOR_NAME: 'AllDe Local Review', GIT_AUTHOR_EMAIL: 'allde@localhost', GIT_COMMITTER_NAME: 'AllDe Local Review', GIT_COMMITTER_EMAIL: 'allde@localhost' } })).trim();
       if (!OID.test(commit)) fail('MERGE_COMMIT_INVALID', '无法建立合并提交；目标未更新。');
       const final = await inspectMerge(service, root, source);
       if (final.fingerprint !== preview.fingerprint) fail('MERGE_PREVIEW_STALE', '更新目标前状态发生变化；未执行合并。');

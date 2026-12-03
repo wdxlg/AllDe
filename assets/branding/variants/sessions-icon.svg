@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512"><title>AllDe</title>
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1F2B47"/><stop offset="1" stop-color="#0A101D"/></linearGradient></defs>
+<rect width="512" height="512" rx="112" fill="url(#g)"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="36">
+<path d="M306 112 C 202 96, 114 156, 112 252 C 110 332, 156 370, 193 362" stroke="#6C9BFF"/><path d="M306 112 L 172 400 M306 112 L 306 400 M228 280 L 306 280" stroke="#FFFFFF"/><path d="M306 112 L 412 112 M306 280 L 390 280 M306 400 L 420 400" stroke="#FFFFFF"/></g></svg>

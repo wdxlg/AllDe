@@ -998,7 +998,7 @@ var MultiEditorTabsControl = class extends EditorTabsControl {
       newTarget.leftElement?.classList.remove(dropClassLeft);
       newTarget.rightElement?.classList.remove(dropClassRight);
     }
-    // OpenCode AeDockGuide 正在接管非 Shift 内部拖拽时，禁止原生标签栏再叠加第二套插入条或预览
+    // AllDe AeDockGuide 正在接管非 Shift 内部拖拽时，禁止原生标签栏再叠加第二套插入条或预览
     const tc0 = this.tabsContainer;
     if (tc0?.ownerDocument?.body?.classList?.contains("oc-ae-dragging")) {
       this.dropTarget = void 0;

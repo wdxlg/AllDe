@@ -26,11 +26,11 @@ function resolveServerTarget(platform = process.platform, arch = process.arch) {
 	throw new Error(`Unsupported platform for VS Code Server: ${platform}/${arch}`);
 }
 
-function findBundledOpenCodeExtension(baseDir) {
+function findBundledAllDeExtension(baseDir) {
 	const candidates = [
-		path.join(baseDir, 'extensions', 'opencode'),
-		path.join(baseDir, '..', 'resources', 'app', 'extensions', 'opencode'),
-		path.join(baseDir, '..', '..', 'opencode', 'resources', 'app', 'extensions', 'opencode')
+		path.join(baseDir, 'extensions', 'allde'),
+		path.join(baseDir, '..', 'resources', 'app', 'extensions', 'allde'),
+		path.join(baseDir, '..', '..', 'allde', 'resources', 'app', 'extensions', 'allde')
 	];
 	for (const dir of candidates) {
 		if (fs.existsSync(path.join(dir, 'package.json'))) return path.resolve(dir);
@@ -106,16 +106,16 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 
 	function linkBundledExtensions() {
 		fs.mkdirSync(extDir, { recursive: true });
-		const ocExt = findBundledOpenCodeExtension(baseDir);
+		const ocExt = findBundledAllDeExtension(baseDir);
 		if (ocExt) {
 			try {
 				linkExtension(ocExt, extDir);
-				log(`[vscode-server] linked OpenCode extension from ${ocExt}`);
+				log(`[vscode-server] linked AllDe extension from ${ocExt}`);
 			} catch (e) {
-				log(`[vscode-server] failed to link OpenCode extension: ${e.message}`);
+				log(`[vscode-server] failed to link AllDe extension: ${e.message}`);
 			}
 		} else {
-			log('[vscode-server] warning: bundled OpenCode extension not found; remote will start without opencode extension');
+			log('[vscode-server] warning: bundled AllDe extension not found; remote will start without allde extension');
 		}
 	}
 
@@ -215,9 +215,9 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 		for (const k of Object.keys(env)) {
 			if (/^(VSCODE_|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
 		}
-		env.OPENCODE_CLOUD_SERVER = '1';
-		env.OPENCODE_DATA_ROOT = env.OPENCODE_DATA_ROOT || path.join(home, 'opencode-data');
-		fs.mkdirSync(env.OPENCODE_DATA_ROOT, { recursive: true });
+		env.ALLDE_CLOUD_SERVER = '1';
+		env.ALLDE_DATA_ROOT = env.ALLDE_DATA_ROOT || path.join(home, 'allde-data');
+		fs.mkdirSync(env.ALLDE_DATA_ROOT, { recursive: true });
 
 		const bundledNode = fs.existsSync(path.join(serverDir, 'node.exe'))
 			? path.join(serverDir, 'node.exe')
@@ -306,4 +306,4 @@ function createVscodeServerManager({ baseDir, home, cfg, serverToken, serverToke
 	};
 }
 
-module.exports = { resolveServerTarget, findBundledOpenCodeExtension, createVscodeServerManager };
+module.exports = { resolveServerTarget, findBundledAllDeExtension, createVscodeServerManager };

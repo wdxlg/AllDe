@@ -195,7 +195,7 @@ ${button}`;
 
 var walkthroughs = [
   {
-    id: "OpenCodeLinux",
+    id: "AllDeLinux",
     title: localize(22148, null),
     description: localize(22146, null),
     isFeatured: true,
@@ -206,14 +206,14 @@ var walkthroughs = [
       type: "steps",
       steps: [
         {
-          id: "opencodeLinuxOpenProject",
+          id: "alldeLinuxOpenProject",
           title: localize(22145, null),
           description: localize(22139, null, Button2(localize(22140, null), "command:workbench.action.files.openFolder")),
           completionEvents: ["onContext:workbenchState != empty"],
           media: { type: "svg", path: "openFolder.svg", altText: localize(22138, null) }
         },
         {
-          id: "opencodeLinuxRevealProject",
+          id: "alldeLinuxRevealProject",
           title: localize(22144, null),
           description: localize(22142, null, Button2(localize(22143, null), "command:workbench.action.files.revealActiveFileInWindows")),
           // The Welcome editor has no file resource, so this upstream action reveals the first workspace folder.
@@ -222,21 +222,21 @@ var walkthroughs = [
           media: { type: "svg", path: "openFolder.svg", altText: localize(22141, null) }
         },
         {
-          id: "opencodeLinuxWorkspaceTrust",
+          id: "alldeLinuxWorkspaceTrust",
           title: localize(22152, null),
           description: localize(22150, null, Button2(localize(22151, null), "command:workbench.trust.manage")),
           completionEvents: ["onContext:isWorkspaceTrusted"],
           media: { type: "svg", path: "workspaceTrust.svg", altText: localize(22149, null) }
         },
         {
-          id: "opencodeLinuxConfigureModels",
+          id: "alldeLinuxConfigureModels",
           title: localize(22137, null),
           description: localize(22136, null, Button2(localize(22134, null), "command:aiCustomization.openManagementEditor?%5B%22models%22%5D"), Button2(localize(22135, null), "command:aiCustomization.openManagementEditor?%5B%22codex%22%5D")),
           completionEvents: ["onContext:chatSessionHasModels"],
           media: { type: "svg", path: "settings.svg", altText: localize(22133, null) }
         },
         {
-          id: "opencodeLinuxStartChat",
+          id: "alldeLinuxStartChat",
           title: localize(22132, null),
           description: localize(22130, null, Button2(localize(22131, null), "command:workbench.action.chat.open")),
           completionEvents: ["onCommand:workbench.action.chat.open"],

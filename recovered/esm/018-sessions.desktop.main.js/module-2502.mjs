@@ -29,7 +29,7 @@ var PILL_LAYOUT = "even";
 
 var EVEN_PILL_SPACING = 12;
 
-/* opencode chat-timeline-rail: 新出现的刻度做一次入场动效（参照 DeepSeek Harness TurnNavigator）。 */
+/* allde chat-timeline-rail: 新出现的刻度做一次入场动效（参照 DeepSeek Harness TurnNavigator）。 */
 var ENTER_ANIMATION_CLASS = "oc-entering";
 
 function ensureOcPromptTimelineMathStyles(doc) {

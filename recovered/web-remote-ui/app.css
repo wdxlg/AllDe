@@ -1,5 +1,5 @@
-/* OpenCode 网页端（webui-parity-20261123）。登录后页面会在本文件前面插入应用自带的 workbench.desktop.main.css 与 oc-runtime.css，
-   DOM 用 VS Code / OpenCode 的真实类名，所以外观、悬停/选中/动效都来自应用自己的 CSS。本文件只补三类东西：
+/* AllDe 网页端（webui-parity-20261123）。登录后页面会在本文件前面插入应用自带的 workbench.desktop.main.css 与 oc-runtime.css，
+   DOM 用 VS Code / AllDe 的真实类名，所以外观、悬停/选中/动效都来自应用自己的 CSS。本文件只补三类东西：
    1) VS Code 在运行时用 JS 写的样式（各区域背景/边框、列表悬停与选中、缩进线、页签高度、菜单、滚动条、尺寸变量）；
    2) 网页端自己的布局（flex 代替 VS Code 的 grid 视图、侧栏/面板/聊天的显隐、手机单栏）；
    3) 编辑器（textarea）、终端渲染器、差异视图等网页端自带部件。
@@ -319,7 +319,7 @@ body.oc-wr-sashing #main { cursor: inherit; }
 .oc-wr-chat-title:empty, .oc-wr-chat-sub:empty { display: none; }
 .oc-wr-chat-sub { flex: none; opacity: .75; font-weight: normal; }
 .oc-wr-status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: none; background: var(--vscode-textLink-foreground); }
-.oc-wr-status-dot.running { display: block; animation: opencode-run-clock-pulse 1.2s ease-in-out infinite; }
+.oc-wr-status-dot.running { display: block; animation: allde-run-clock-pulse 1.2s ease-in-out infinite; }
 #chat-history.checked { background-color: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)); }
 /* 列表：.interactive-list 不滚动（放 .chat-scroll-down），里面的 .monaco-scrollable-element 滚动 */
 .interactive-session .interactive-list { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
@@ -591,239 +591,239 @@ html[data-kind="light"] .tk-n { color: #098658; } html[data-kind="light"] .tk-f 
 
 /* ---- webui-live-fix-20261123 ---- */
 /* 任务面板：电脑上运行时的 .oc-p39 / .oc-p44-seg 样式（从隔离实例的 document.styleSheets 原样复制） */
-.opencode-bridge-session-tabs[hidden], .opencode-bridge-session-todos-region[hidden], .opencode-bridge-session-timeline[hidden] { display: none; }
-.opencode-bridge-session-todos-region { box-sizing: border-box; width: 100%; max-width: 950px; flex: 0 0 auto; margin: 0px auto; padding: 14px 12px 0px; }
-.opencode-bridge-session-todos-region:empty { display: none; }
-.opencode-bridge-session-todos-region .opencode-bridge-todos { margin-bottom: 0px; }
-.opencode-bridge-task-index { margin-bottom: 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; min-width: 0px; }
-.opencode-bridge-task-index-heading { padding: 7px 9px; cursor: pointer; font-weight: 600; }
-.opencode-bridge-task-index-list { min-width: 0px; }
-.opencode-bridge-task-index-counts { display: block; padding: 2px 9px 7px; font-size: 11px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
-.opencode-bridge-task-index-row { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; min-width: 0px; padding: 7px 9px; border-right: 0px; border-bottom: 0px; border-left: 0px; border-image: none; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: transparent; color: var(--vscode-foreground); text-align: left; cursor: pointer; }
-.opencode-bridge-task-index-row:hover, .opencode-bridge-task-index-row.selected { background: var(--vscode-list-hoverBackground); }
-.opencode-bridge-task-index-row:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
-.opencode-bridge-task-index-heading-line { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0px; }
-.opencode-bridge-task-index-title { flex: 1 1 auto; min-width: 0px; }
-.opencode-bridge-task-index-user-alias { flex: 0 1 auto; max-width: 52%; min-width: 0px; padding: 1px 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 10px; }
-.opencode-bridge-task-index-title, .opencode-bridge-task-index-user-alias, .opencode-bridge-task-index-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opencode-bridge-task-index-meta { color: var(--vscode-descriptionForeground); font-size: 11px; }
-.opencode-bridge-task-local-editor[hidden] { display: none; }
-.opencode-bridge-task-local-editor { display: flex; flex: 0 0 auto; flex-direction: column; gap: 6px; min-width: 0px; margin: 8px 12px; padding: 9px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; }
-.opencode-bridge-task-local-field { display: flex; flex-direction: column; gap: 3px; min-width: 0px; }
-.opencode-bridge-task-local-field input { box-sizing: border-box; width: 100%; min-width: 0px; padding: 4px 6px; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); background: var(--vscode-input-background); color: var(--vscode-input-foreground); font: inherit; }
-.opencode-bridge-task-local-field input:focus-visible, .opencode-bridge-task-local-controls button:focus-visible, .opencode-bridge-task-clear-finished:focus-visible, .opencode-bridge-task-interrupt-action:focus-visible, .opencode-bridge-task-show-hidden:focus-visible, .opencode-bridge-task-local-editor-actions button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-.opencode-bridge-task-hidden-control, .opencode-bridge-task-management { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0px; padding: 5px 12px; color: var(--vscode-descriptionForeground); }
-.opencode-bridge-task-archive-card { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; min-width: 0px; padding: 12px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 8px; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); color: var(--vscode-foreground); }
-.opencode-bridge-task-archive-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0px; }
-.opencode-bridge-task-archive-title { font-size: 13px; font-weight: 600; }
-.opencode-bridge-task-archive-status { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 11px; }
-.opencode-bridge-task-archive-description { margin: 0px; color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.opencode-bridge-task-archive-toggle, .opencode-bridge-task-archive-clear { max-width: 100%; min-height: 30px; padding: 5px 10px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
-.opencode-bridge-task-archive-toggle:hover { background: var(--vscode-button-hoverBackground); }
-.opencode-bridge-task-archive-toggle[aria-pressed="true"], .opencode-bridge-task-archive-clear { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-.opencode-bridge-task-archive-toggle[aria-pressed="true"]:hover, .opencode-bridge-task-archive-clear:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.opencode-bridge-task-archive-toggle:focus-visible, .opencode-bridge-task-archive-clear:focus-visible, .opencode-bridge-task-archive-history summary:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
-.opencode-bridge-task-archive-history { box-sizing: border-box; width: 100%; min-width: 0px; padding-top: 8px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); color: var(--vscode-descriptionForeground); font-size: 12px; overflow-wrap: anywhere; }
-.opencode-bridge-task-archive-history summary { color: var(--vscode-foreground); cursor: pointer; }
-.opencode-bridge-task-archive-history div { margin-top: 6px; line-height: 1.5; }
-.opencode-bridge-task-show-hidden, .opencode-bridge-task-clear-finished { min-height: 25px; max-width: 100%; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); cursor: pointer; overflow-wrap: anywhere; }
-.opencode-bridge-task-local-controls, .opencode-bridge-task-local-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 7px; }
-.opencode-bridge-task-local-controls button, .opencode-bridge-task-clear-finished, .opencode-bridge-task-local-editor-actions button { min-height: 25px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); cursor: pointer; }
-.opencode-bridge-task-local-controls { box-sizing: border-box; width: 100%; min-width: 0px; padding: 6px 7px 8px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); flex-wrap: nowrap; align-items: stretch; }
-.opencode-bridge-task-local-controls button { box-sizing: border-box; display: inline-flex; flex: 1 1 0px; align-items: center; justify-content: center; gap: 5px; min-width: 0px; min-height: 28px; padding: 3px 6px; border-radius: 5px; font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; white-space: nowrap; }
-.opencode-bridge-task-local-controls button:hover, .opencode-bridge-task-local-danger button:hover, .opencode-bridge-task-interrupt-action:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
-.opencode-bridge-task-action-icon { flex: 0 0 auto; font-size: 14px; }
-.opencode-bridge-task-action-text { min-width: 0px; overflow: hidden; text-overflow: ellipsis; }
-.opencode-bridge-task-local-danger { padding: 5px 7px 0px; }
-.opencode-bridge-task-local-danger button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; cursor: pointer; }
-.opencode-bridge-task-interrupt-control { display: flex; min-width: 0px; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 7px; }
-.opencode-bridge-task-interrupt-action { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; cursor: pointer; }
-.opencode-bridge-task-interrupt-action:disabled { opacity: 0.65; cursor: default; }
-.opencode-bridge-task-interrupt-error { width: 100%; min-width: 0px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); font-size: 11px; }
-.opencode-bridge-task-interrupt-icon { flex: 0 0 auto; font-size: 14px; }
-.opencode-bridge-task-diagnostics { min-width: 0px; margin: 0px 7px 6px; color: var(--vscode-descriptionForeground); font-size: 11px; }
-.opencode-bridge-task-diagnostics > summary { width: fit-content; max-width: 100%; padding: 5px 2px; cursor: pointer; overflow-wrap: anywhere; }
-.opencode-bridge-task-diagnostics > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
-.opencode-bridge-task-diagnostics-content { display: flex; min-width: 0px; flex-direction: column; gap: 4px; padding: 5px 7px 9px; border-radius: 5px; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); }
-.opencode-bridge-task-diagnostics:not([open]) > .opencode-bridge-task-diagnostics-content { display: none; }
-@container (max-width: 340px) { .opencode-bridge-task-local-controls .opencode-bridge-task-action-text { display: none; } }
-.opencode-bridge-task-local-source, .opencode-bridge-task-retention-note, .opencode-bridge-task-source-confidence, .opencode-bridge-task-created-at, .opencode-bridge-task-updated-at, .opencode-bridge-task-short-code, .opencode-bridge-task-attribution, .opencode-bridge-task-level-progress, .opencode-bridge-task-cleanup-error, .opencode-bridge-task-local-warning { width: 100%; min-width: 0px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); font-size: 11px; }
-.opencode-bridge-todos { box-sizing: border-box; margin: 0px 0px 12px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background)) 78%, transparent); }
-.opencode-bridge-todos-summary { display: grid; grid-template-columns: 18px minmax(0px, 1fr) auto; grid-template-rows: auto auto; align-items: start; gap: 2px 7px; min-height: 30px; padding: 4px 7px; list-style: none; cursor: pointer; }
-.opencode-bridge-todos-summary::-webkit-details-marker { display: none; }
-.opencode-bridge-todos-summary:hover { background: var(--vscode-list-hoverBackground); }
-.opencode-bridge-todos:not([open]) > .opencode-bridge-todos-body { display: none; }
-.opencode-bridge-todos-icon, .opencode-bridge-todos-count { color: var(--vscode-descriptionForeground); }
-.opencode-bridge-todos-summary strong { font-size: 12px; font-weight: 600; }
-.opencode-bridge-todos-summary > .opencode-bridge-todos-icon { grid-area: 1 / 1; align-self: center; }
-.opencode-bridge-task-summary-labels { display: flex; min-width: 0px; grid-area: 1 / 2; flex-flow: wrap; align-items: center; gap: 2px 6px; }
-.opencode-bridge-task-summary-detail { grid-area: 2 / 2 / auto / -1; min-width: 0px; overflow: hidden; color: var(--vscode-descriptionForeground); text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
-.opencode-bridge-task-pill { grid-area: 1 / 3; align-self: start; white-space: nowrap; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-button-background) 22%, transparent); color: var(--vscode-button-background); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.opencode-bridge-todos-count { font-size: 11px; font-variant-numeric: tabular-nums; }
-.opencode-bridge-todos-body { display: flex; flex-direction: column; gap: 6px; padding: 0px 7px 9px; }
-.opencode-bridge-task-current { display: grid; grid-template-columns: 18px minmax(0px, 1fr) auto; align-items: center; gap: 8px; padding: 10px 10px 9px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground) 22%, transparent); }
-.opencode-bridge-task-current-icon { color: var(--vscode-progressBar-background, var(--vscode-button-background)); }
-.opencode-bridge-task-current-body { display: flex; min-width: 0px; flex-direction: column; gap: 3px; }
-.opencode-bridge-task-current-eyebrow, .opencode-bridge-task-current-meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
-.opencode-bridge-task-current-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--vscode-foreground); }
-.opencode-bridge-task-current-percent { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--vscode-button-background); }
-.opencode-bridge-todo { display: grid; grid-template-columns: auto 18px minmax(0px, 1fr) auto; align-items: center; gap: 6px; min-height: 24px; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
-.opencode-bridge-todo-step-index { display: inline-flex; min-width: 18px; justify-content: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }
-.opencode-bridge-todo.in-progress { background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground) 35%, transparent); color: var(--vscode-foreground); }
-.opencode-bridge-todo-icon { color: var(--vscode-descriptionForeground); }
-.opencode-bridge-todo.in-progress .opencode-bridge-todo-icon { color: var(--vscode-progressBar-background); }
-.opencode-bridge-todo.completed .opencode-bridge-todo-icon { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-testing-iconPassed)); }
-.opencode-bridge-todo.completed .opencode-bridge-todo-title { color: var(--vscode-descriptionForeground); text-decoration-line: line-through; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: color-mix(in srgb, var(--vscode-descriptionForeground) 55%, transparent); }
-.opencode-bridge-todo-labels { display: flex; min-width: 0px; flex-direction: column; gap: 1px; }
-.opencode-bridge-todo-title, .opencode-bridge-todo-progress { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opencode-bridge-todo-progress { font-size: 10px; color: var(--vscode-descriptionForeground); }
-.opencode-bridge-todo-percent { font-size: 10px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
-.opencode-bridge-task-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0px; }
-.opencode-bridge-task-state-pill { border: 0px; border-radius: 0px; background: transparent; color: var(--vscode-descriptionForeground); font-size: 10px; font-weight: 400; line-height: 16px; margin: 0px; padding: 0px; text-transform: none; white-space: nowrap; }
-.opencode-bridge-task-placeholder .opencode-bridge-todos-icon { opacity: 0.7; }
-.opencode-bridge-task-history { margin: 4px 12px 8px; }
-.opencode-bridge-task-progress-history { min-width: 0px; margin: 4px 12px 8px; font-size: 11px; }
-.opencode-bridge-task-progress-history-row { padding: 2px 0px 2px 12px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }
-.opencode-bridge-task-overall-progress { color: var(--vscode-descriptionForeground); font-size: 11px; font-variant-numeric: tabular-nums; }
-.opencode-bridge-task-history-summary { color: var(--vscode-descriptionForeground); cursor: pointer; font-size: 11px; }
-.opencode-bridge-task-history-row { display: flex; gap: 6px; padding: 2px 0px 2px 12px; }
-.opencode-bridge-task-history-step { color: var(--vscode-descriptionForeground); flex: 0 0 auto; }
-.opencode-bridge-task-history-title { opacity: 0.85; text-decoration: line-through; }
-.opencode-unified-tasks > .voice-agent-main-row > .chat-controls-container { height: auto; }
-.opencode-bridge-task-shelf { container-type: inline-size; display: flex; flex: 0 0 auto; flex-direction: column; min-width: 0px; max-height: min(340px, 43vh); margin: 7px 12px 0px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 7px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); overflow: hidden; }
-.opencode-bridge-task-shelf[hidden] { display: none; }
-.opencode-bridge-task-shelf-heading { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 44px; padding: 0px 10px; font-size: 12px; }
-.opencode-bridge-task-shelf-heading strong { flex: 1 1 0%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.opencode-bridge-task-shelf-toggle { border: 0px; background: transparent; color: var(--vscode-foreground); padding: 5px 9px; cursor: pointer; }
-.opencode-bridge-task-shelf-toggle:focus-visible, .opencode-bridge-task-filter:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-.opencode-bridge-task-shelf.collapsed .opencode-bridge-task-shelf-body { display: none; }
-.opencode-bridge-task-shelf.collapsed .opencode-bridge-task-shelf-toggle { transform: rotate(-90deg); }
-.opencode-bridge-task-shelf.collapsed .opencode-bridge-task-shelf-resize { display: none; }
-.opencode-bridge-task-shelf-body { display: flex; flex-direction: column; min-height: 0px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); }
-.opencode-bridge-task-shelf.resized .opencode-bridge-task-shelf-body { flex: 1 1 0%; }
-.opencode-bridge-task-shelf-resize { position: relative; flex: 0 0 auto; height: 10px; cursor: row-resize; touch-action: none; user-select: none; }
-.opencode-bridge-task-shelf-resize::after { content: ""; position: absolute; left: calc(50% - 18px); bottom: 3px; width: 36px; height: 3px; border-radius: 3px; background: var(--vscode-descriptionForeground); opacity: 0.6; }
-.opencode-bridge-task-shelf-resize:hover::after, .opencode-bridge-task-shelf-resize:focus-visible::after { opacity: 1; background: var(--vscode-focusBorder); }
-.opencode-bridge-task-shelf-resize:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
-.opencode-bridge-task-filters { display: flex; flex: 0 0 auto; gap: 4px; padding: 7px 10px 0px; }
-.opencode-bridge-task-filter { border: 0px; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); padding: 4px 8px; cursor: pointer; }
-.opencode-bridge-task-filter[aria-pressed="true"] { color: var(--vscode-foreground); background: var(--vscode-list-activeSelectionBackground); }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region { flex: 1 1 0%; min-height: 0px; overflow: auto; overscroll-behavior: contain; max-width: none; padding: 6px 9px 8px; }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region { scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent; }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-track, .opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-corner { background: transparent; }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-button { display: none; width: 0px; height: 0px; }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); border-radius: 5px; }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)); }
-.opencode-bridge-task-shelf .opencode-bridge-todos { margin: 0px 0px 7px; }
-.opencode-bridge-task-origin { flex: 0 0 auto; align-self: center; padding: 2px 5px; border-radius: 4px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 10px; }
-.opencode-bridge-task-finished { border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); margin-top: 6px; padding-top: 6px; }
-.opencode-bridge-task-finished > summary { cursor: pointer; font-size: 11px; color: var(--vscode-descriptionForeground); padding: 5px; }
-.opencode-bridge-task-empty { display: block; padding: 12px; font-size: 11px; color: var(--vscode-descriptionForeground); }
-.opencode-bridge-task-shelf .opencode-bridge-task-summary-labels { display: grid; grid-template-columns: auto minmax(0px, 1fr); align-items: center; gap: 2px 6px; }
-.opencode-bridge-task-shelf .opencode-bridge-task-summary-detail { grid-column: 1 / -1; }
-@container (max-width: 380px) { .opencode-bridge-task-action-text { display: none; } }
-.opencode-bridge-task-shelf { max-height: min(340px, 43vh); }
-.opencode-bridge-task-shelf-heading { min-height: 28px; padding: 0px 8px; gap: 6px; }
-.opencode-bridge-task-shelf-heading strong { flex: 0 0 auto; font-size: 11px; }
-.opencode-bridge-task-shelf-toggle, .opencode-bridge-task-shelf-resize, .opencode-bridge-task-filters { display: none; }
-.opencode-bridge-task-menu > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-.opencode-bridge-task-menu { position: relative; z-index: 5; margin-left: auto; flex: 0 0 auto; font-size: 11px; }
-.opencode-bridge-task-menu > summary { list-style: none; cursor: pointer; padding: 3px 8px; color: var(--vscode-descriptionForeground); }
-.opencode-bridge-task-menu > summary::-webkit-details-marker { display: none; }
-.opencode-bridge-task-menu-body { position: absolute; right: 0px; top: 100%; width: min(244px, 70vw); max-height: min(270px, 34vh); overflow: auto; box-sizing: border-box; padding: 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background)); box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0,0,0,.28)); }
-.opencode-bridge-task-menu:not([open]) .opencode-bridge-task-menu-body { display: none; }
-.opencode-bridge-task-menu-body .opencode-bridge-task-local-controls { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
-.opencode-bridge-task-menu-body .opencode-bridge-task-local-controls button { width: 100%; justify-content: flex-start; }
-.opencode-bridge-task-menu-body .opencode-bridge-task-local-controls, .opencode-bridge-task-menu-body .opencode-bridge-task-local-danger, .opencode-bridge-task-menu-body .opencode-bridge-task-clear-finished { display: none; }
-.opencode-bridge-task-shelf .opencode-bridge-session-todos-region { padding: 0px; }
-.opencode-bridge-task-shelf .opencode-bridge-todos { border: 0px; background: transparent; margin: 0px; }
-.opencode-bridge-task-shelf .opencode-bridge-todos-summary { min-height: 48px; padding: 5px 9px; }
-.opencode-bridge-task-shelf .opencode-bridge-task-summary-labels { display: flex; flex-flow: wrap; gap: 2px 6px; }
-.opencode-bridge-task-shelf .opencode-bridge-task-summary-detail { flex-basis: 100%; }
-.opencode-bridge-task-shelf .opencode-bridge-task-current { border-radius: 4px; }
-.opencode-bridge-task-shelf .opencode-bridge-todo.completed .opencode-bridge-todo-title { text-decoration: none; }
-.opencode-bridge-task-shelf:has(.opencode-bridge-task-menu[open]) { position: relative; z-index: 10; overflow: visible; }
-.opencode-bridge-task-shelf { border-color: color-mix(in srgb, var(--vscode-widget-border, var(--vscode-editorWidget-border)) 70%, transparent); border-radius: 12px; background: var(--vscode-input-background, var(--vscode-sideBar-background)); box-shadow: 0 2px 10px color-mix(in srgb, var(--vscode-widget-shadow, #0000004d) 60%, transparent); }
-.opencode-bridge-task-shelf-heading { min-height: 30px; padding: 0px 12px; }
-.opencode-bridge-task-shelf-heading strong { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
-.opencode-task-group-heading { display: flex; align-items: center; gap: 6px; padding: 6px 12px 4px; font-size: 11px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; }
-.opencode-task-group-heading::-webkit-details-marker { display: none; }
-.opencode-task-group-heading::after { content: ""; width: 5px; height: 5px; margin-left: 2px; border-right: 1px solid; border-bottom: 1px solid; transform: rotate(-45deg); opacity: 0.7; transition: transform 0.12s; }
-details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); }
-.opencode-task-group-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--opencode-task-group-color, currentColor); }
-.opencode-task-group-label { font-weight: 600; color: var(--vscode-foreground); }
-.opencode-task-group-count { min-width: 16px; padding: 0px 5px; border-radius: 8px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); font-variant-numeric: tabular-nums; text-align: center; line-height: 16px; }
-.opencode-bridge-task-shelf .opencode-bridge-todos { margin: 2px 6px 6px; border-radius: 10px; }
-.opencode-bridge-task-shelf .opencode-bridge-todos-summary { min-height: 40px; padding: 6px 8px; border-radius: 8px; }
-.opencode-bridge-task-shelf .opencode-bridge-todos-summary:hover { background: var(--vscode-toolbar-hoverBackground); }
-.opencode-bridge-task-shelf .opencode-bridge-task-title { font-size: 13px; font-weight: 500; }
-.opencode-bridge-task-shelf .opencode-bridge-task-state-pill { margin-left: 6px; padding: 0px 6px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); color: var(--vscode-descriptionForeground); font-size: 11px; font-weight: 400; line-height: 18px; }
-.opencode-bridge-task-shelf .opencode-bridge-task-summary-detail { color: var(--vscode-descriptionForeground); font-size: 12px; }
-.opencode-bridge-task-shelf .opencode-bridge-todos-body { gap: 2px; padding: 2px 6px 8px; }
-.opencode-bridge-task-shelf .opencode-bridge-task-current { margin-bottom: 4px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--vscode-textLink-foreground) 8%, transparent); }
-.opencode-bridge-task-shelf .opencode-bridge-todo { min-height: 26px; padding: 2px 8px; border-radius: 6px; font-size: 12px; }
-.opencode-bridge-task-shelf .opencode-bridge-todo.in-progress { background: color-mix(in srgb, var(--vscode-textLink-foreground) 10%, transparent); font-weight: 500; }
-.opencode-bridge-task-shelf .opencode-bridge-todo.completed .opencode-bridge-todo-title { color: var(--vscode-descriptionForeground); }
-.opencode-bridge-task-shelf .opencode-bridge-todo.pending .opencode-bridge-todo-title { color: var(--vscode-foreground); opacity: 0.85; }
-.opencode-bridge-task-shelf.oc-p39, .opencode-bridge-session-view.oc-p39 { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size,13px); color: var(--vscode-foreground); }
+.allde-bridge-session-tabs[hidden], .allde-bridge-session-todos-region[hidden], .allde-bridge-session-timeline[hidden] { display: none; }
+.allde-bridge-session-todos-region { box-sizing: border-box; width: 100%; max-width: 950px; flex: 0 0 auto; margin: 0px auto; padding: 14px 12px 0px; }
+.allde-bridge-session-todos-region:empty { display: none; }
+.allde-bridge-session-todos-region .allde-bridge-todos { margin-bottom: 0px; }
+.allde-bridge-task-index { margin-bottom: 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; min-width: 0px; }
+.allde-bridge-task-index-heading { padding: 7px 9px; cursor: pointer; font-weight: 600; }
+.allde-bridge-task-index-list { min-width: 0px; }
+.allde-bridge-task-index-counts { display: block; padding: 2px 9px 7px; font-size: 11px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+.allde-bridge-task-index-row { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; min-width: 0px; padding: 7px 9px; border-right: 0px; border-bottom: 0px; border-left: 0px; border-image: none; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: transparent; color: var(--vscode-foreground); text-align: left; cursor: pointer; }
+.allde-bridge-task-index-row:hover, .allde-bridge-task-index-row.selected { background: var(--vscode-list-hoverBackground); }
+.allde-bridge-task-index-row:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.allde-bridge-task-index-heading-line { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0px; }
+.allde-bridge-task-index-title { flex: 1 1 auto; min-width: 0px; }
+.allde-bridge-task-index-user-alias { flex: 0 1 auto; max-width: 52%; min-width: 0px; padding: 1px 4px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 10px; }
+.allde-bridge-task-index-title, .allde-bridge-task-index-user-alias, .allde-bridge-task-index-meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.allde-bridge-task-index-meta { color: var(--vscode-descriptionForeground); font-size: 11px; }
+.allde-bridge-task-local-editor[hidden] { display: none; }
+.allde-bridge-task-local-editor { display: flex; flex: 0 0 auto; flex-direction: column; gap: 6px; min-width: 0px; margin: 8px 12px; padding: 9px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; }
+.allde-bridge-task-local-field { display: flex; flex-direction: column; gap: 3px; min-width: 0px; }
+.allde-bridge-task-local-field input { box-sizing: border-box; width: 100%; min-width: 0px; padding: 4px 6px; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); background: var(--vscode-input-background); color: var(--vscode-input-foreground); font: inherit; }
+.allde-bridge-task-local-field input:focus-visible, .allde-bridge-task-local-controls button:focus-visible, .allde-bridge-task-clear-finished:focus-visible, .allde-bridge-task-interrupt-action:focus-visible, .allde-bridge-task-show-hidden:focus-visible, .allde-bridge-task-local-editor-actions button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.allde-bridge-task-hidden-control, .allde-bridge-task-management { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0px; padding: 5px 12px; color: var(--vscode-descriptionForeground); }
+.allde-bridge-task-archive-card { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; min-width: 0px; padding: 12px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 8px; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); color: var(--vscode-foreground); }
+.allde-bridge-task-archive-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0px; }
+.allde-bridge-task-archive-title { font-size: 13px; font-weight: 600; }
+.allde-bridge-task-archive-status { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 11px; }
+.allde-bridge-task-archive-description { margin: 0px; color: var(--vscode-descriptionForeground); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.allde-bridge-task-archive-toggle, .allde-bridge-task-archive-clear { max-width: 100%; min-height: 30px; padding: 5px 10px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 5px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.allde-bridge-task-archive-toggle:hover { background: var(--vscode-button-hoverBackground); }
+.allde-bridge-task-archive-toggle[aria-pressed="true"], .allde-bridge-task-archive-clear { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.allde-bridge-task-archive-toggle[aria-pressed="true"]:hover, .allde-bridge-task-archive-clear:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.allde-bridge-task-archive-toggle:focus-visible, .allde-bridge-task-archive-clear:focus-visible, .allde-bridge-task-archive-history summary:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.allde-bridge-task-archive-history { box-sizing: border-box; width: 100%; min-width: 0px; padding-top: 8px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); color: var(--vscode-descriptionForeground); font-size: 12px; overflow-wrap: anywhere; }
+.allde-bridge-task-archive-history summary { color: var(--vscode-foreground); cursor: pointer; }
+.allde-bridge-task-archive-history div { margin-top: 6px; line-height: 1.5; }
+.allde-bridge-task-show-hidden, .allde-bridge-task-clear-finished { min-height: 25px; max-width: 100%; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); cursor: pointer; overflow-wrap: anywhere; }
+.allde-bridge-task-local-controls, .allde-bridge-task-local-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 7px; }
+.allde-bridge-task-local-controls button, .allde-bridge-task-clear-finished, .allde-bridge-task-local-editor-actions button { min-height: 25px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); cursor: pointer; }
+.allde-bridge-task-local-controls { box-sizing: border-box; width: 100%; min-width: 0px; padding: 6px 7px 8px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); flex-wrap: nowrap; align-items: stretch; }
+.allde-bridge-task-local-controls button { box-sizing: border-box; display: inline-flex; flex: 1 1 0px; align-items: center; justify-content: center; gap: 5px; min-width: 0px; min-height: 28px; padding: 3px 6px; border-radius: 5px; font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; white-space: nowrap; }
+.allde-bridge-task-local-controls button:hover, .allde-bridge-task-local-danger button:hover, .allde-bridge-task-interrupt-action:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+.allde-bridge-task-action-icon { flex: 0 0 auto; font-size: 14px; }
+.allde-bridge-task-action-text { min-width: 0px; overflow: hidden; text-overflow: ellipsis; }
+.allde-bridge-task-local-danger { padding: 5px 7px 0px; }
+.allde-bridge-task-local-danger button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; cursor: pointer; }
+.allde-bridge-task-interrupt-control { display: flex; min-width: 0px; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 7px; }
+.allde-bridge-task-interrupt-action { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 11px; cursor: pointer; }
+.allde-bridge-task-interrupt-action:disabled { opacity: 0.65; cursor: default; }
+.allde-bridge-task-interrupt-error { width: 100%; min-width: 0px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.allde-bridge-task-interrupt-icon { flex: 0 0 auto; font-size: 14px; }
+.allde-bridge-task-diagnostics { min-width: 0px; margin: 0px 7px 6px; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.allde-bridge-task-diagnostics > summary { width: fit-content; max-width: 100%; padding: 5px 2px; cursor: pointer; overflow-wrap: anywhere; }
+.allde-bridge-task-diagnostics > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.allde-bridge-task-diagnostics-content { display: flex; min-width: 0px; flex-direction: column; gap: 4px; padding: 5px 7px 9px; border-radius: 5px; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); }
+.allde-bridge-task-diagnostics:not([open]) > .allde-bridge-task-diagnostics-content { display: none; }
+@container (max-width: 340px) { .allde-bridge-task-local-controls .allde-bridge-task-action-text { display: none; } }
+.allde-bridge-task-local-source, .allde-bridge-task-retention-note, .allde-bridge-task-source-confidence, .allde-bridge-task-created-at, .allde-bridge-task-updated-at, .allde-bridge-task-short-code, .allde-bridge-task-attribution, .allde-bridge-task-level-progress, .allde-bridge-task-cleanup-error, .allde-bridge-task-local-warning { width: 100%; min-width: 0px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.allde-bridge-todos { box-sizing: border-box; margin: 0px 0px 12px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 6px; background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--vscode-sideBar-background)) 78%, transparent); }
+.allde-bridge-todos-summary { display: grid; grid-template-columns: 18px minmax(0px, 1fr) auto; grid-template-rows: auto auto; align-items: start; gap: 2px 7px; min-height: 30px; padding: 4px 7px; list-style: none; cursor: pointer; }
+.allde-bridge-todos-summary::-webkit-details-marker { display: none; }
+.allde-bridge-todos-summary:hover { background: var(--vscode-list-hoverBackground); }
+.allde-bridge-todos:not([open]) > .allde-bridge-todos-body { display: none; }
+.allde-bridge-todos-icon, .allde-bridge-todos-count { color: var(--vscode-descriptionForeground); }
+.allde-bridge-todos-summary strong { font-size: 12px; font-weight: 600; }
+.allde-bridge-todos-summary > .allde-bridge-todos-icon { grid-area: 1 / 1; align-self: center; }
+.allde-bridge-task-summary-labels { display: flex; min-width: 0px; grid-area: 1 / 2; flex-flow: wrap; align-items: center; gap: 2px 6px; }
+.allde-bridge-task-summary-detail { grid-area: 2 / 2 / auto / -1; min-width: 0px; overflow: hidden; color: var(--vscode-descriptionForeground); text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.allde-bridge-task-pill { grid-area: 1 / 3; align-self: start; white-space: nowrap; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-button-background) 22%, transparent); color: var(--vscode-button-background); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.allde-bridge-todos-count { font-size: 11px; font-variant-numeric: tabular-nums; }
+.allde-bridge-todos-body { display: flex; flex-direction: column; gap: 6px; padding: 0px 7px 9px; }
+.allde-bridge-task-current { display: grid; grid-template-columns: 18px minmax(0px, 1fr) auto; align-items: center; gap: 8px; padding: 10px 10px 9px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground) 22%, transparent); }
+.allde-bridge-task-current-icon { color: var(--vscode-progressBar-background, var(--vscode-button-background)); }
+.allde-bridge-task-current-body { display: flex; min-width: 0px; flex-direction: column; gap: 3px; }
+.allde-bridge-task-current-eyebrow, .allde-bridge-task-current-meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
+.allde-bridge-task-current-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--vscode-foreground); }
+.allde-bridge-task-current-percent { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--vscode-button-background); }
+.allde-bridge-todo { display: grid; grid-template-columns: auto 18px minmax(0px, 1fr) auto; align-items: center; gap: 6px; min-height: 24px; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+.allde-bridge-todo-step-index { display: inline-flex; min-width: 18px; justify-content: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--vscode-descriptionForeground); }
+.allde-bridge-todo.in-progress { background: color-mix(in srgb, var(--vscode-list-activeSelectionBackground) 35%, transparent); color: var(--vscode-foreground); }
+.allde-bridge-todo-icon { color: var(--vscode-descriptionForeground); }
+.allde-bridge-todo.in-progress .allde-bridge-todo-icon { color: var(--vscode-progressBar-background); }
+.allde-bridge-todo.completed .allde-bridge-todo-icon { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-testing-iconPassed)); }
+.allde-bridge-todo.completed .allde-bridge-todo-title { color: var(--vscode-descriptionForeground); text-decoration-line: line-through; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: color-mix(in srgb, var(--vscode-descriptionForeground) 55%, transparent); }
+.allde-bridge-todo-labels { display: flex; min-width: 0px; flex-direction: column; gap: 1px; }
+.allde-bridge-todo-title, .allde-bridge-todo-progress { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.allde-bridge-todo-progress { font-size: 10px; color: var(--vscode-descriptionForeground); }
+.allde-bridge-todo-percent { font-size: 10px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+.allde-bridge-task-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0px; }
+.allde-bridge-task-state-pill { border: 0px; border-radius: 0px; background: transparent; color: var(--vscode-descriptionForeground); font-size: 10px; font-weight: 400; line-height: 16px; margin: 0px; padding: 0px; text-transform: none; white-space: nowrap; }
+.allde-bridge-task-placeholder .allde-bridge-todos-icon { opacity: 0.7; }
+.allde-bridge-task-history { margin: 4px 12px 8px; }
+.allde-bridge-task-progress-history { min-width: 0px; margin: 4px 12px 8px; font-size: 11px; }
+.allde-bridge-task-progress-history-row { padding: 2px 0px 2px 12px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }
+.allde-bridge-task-overall-progress { color: var(--vscode-descriptionForeground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.allde-bridge-task-history-summary { color: var(--vscode-descriptionForeground); cursor: pointer; font-size: 11px; }
+.allde-bridge-task-history-row { display: flex; gap: 6px; padding: 2px 0px 2px 12px; }
+.allde-bridge-task-history-step { color: var(--vscode-descriptionForeground); flex: 0 0 auto; }
+.allde-bridge-task-history-title { opacity: 0.85; text-decoration: line-through; }
+.allde-unified-tasks > .voice-agent-main-row > .chat-controls-container { height: auto; }
+.allde-bridge-task-shelf { container-type: inline-size; display: flex; flex: 0 0 auto; flex-direction: column; min-width: 0px; max-height: min(340px, 43vh); margin: 7px 12px 0px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 7px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); overflow: hidden; }
+.allde-bridge-task-shelf[hidden] { display: none; }
+.allde-bridge-task-shelf-heading { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 44px; padding: 0px 10px; font-size: 12px; }
+.allde-bridge-task-shelf-heading strong { flex: 1 1 0%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.allde-bridge-task-shelf-toggle { border: 0px; background: transparent; color: var(--vscode-foreground); padding: 5px 9px; cursor: pointer; }
+.allde-bridge-task-shelf-toggle:focus-visible, .allde-bridge-task-filter:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.allde-bridge-task-shelf.collapsed .allde-bridge-task-shelf-body { display: none; }
+.allde-bridge-task-shelf.collapsed .allde-bridge-task-shelf-toggle { transform: rotate(-90deg); }
+.allde-bridge-task-shelf.collapsed .allde-bridge-task-shelf-resize { display: none; }
+.allde-bridge-task-shelf-body { display: flex; flex-direction: column; min-height: 0px; border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); }
+.allde-bridge-task-shelf.resized .allde-bridge-task-shelf-body { flex: 1 1 0%; }
+.allde-bridge-task-shelf-resize { position: relative; flex: 0 0 auto; height: 10px; cursor: row-resize; touch-action: none; user-select: none; }
+.allde-bridge-task-shelf-resize::after { content: ""; position: absolute; left: calc(50% - 18px); bottom: 3px; width: 36px; height: 3px; border-radius: 3px; background: var(--vscode-descriptionForeground); opacity: 0.6; }
+.allde-bridge-task-shelf-resize:hover::after, .allde-bridge-task-shelf-resize:focus-visible::after { opacity: 1; background: var(--vscode-focusBorder); }
+.allde-bridge-task-shelf-resize:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.allde-bridge-task-filters { display: flex; flex: 0 0 auto; gap: 4px; padding: 7px 10px 0px; }
+.allde-bridge-task-filter { border: 0px; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); padding: 4px 8px; cursor: pointer; }
+.allde-bridge-task-filter[aria-pressed="true"] { color: var(--vscode-foreground); background: var(--vscode-list-activeSelectionBackground); }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region { flex: 1 1 0%; min-height: 0px; overflow: auto; overscroll-behavior: contain; max-width: none; padding: 6px 9px 8px; }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region { scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)) transparent; }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-track, .allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-corner { background: transparent; }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-button { display: none; width: 0px; height: 0px; }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background, rgba(121, 121, 121, 0.4)); border-radius: 5px; }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground, rgba(100, 100, 100, 0.7)); }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground, rgba(191, 191, 191, 0.4)); }
+.allde-bridge-task-shelf .allde-bridge-todos { margin: 0px 0px 7px; }
+.allde-bridge-task-origin { flex: 0 0 auto; align-self: center; padding: 2px 5px; border-radius: 4px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 10px; }
+.allde-bridge-task-finished { border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); margin-top: 6px; padding-top: 6px; }
+.allde-bridge-task-finished > summary { cursor: pointer; font-size: 11px; color: var(--vscode-descriptionForeground); padding: 5px; }
+.allde-bridge-task-empty { display: block; padding: 12px; font-size: 11px; color: var(--vscode-descriptionForeground); }
+.allde-bridge-task-shelf .allde-bridge-task-summary-labels { display: grid; grid-template-columns: auto minmax(0px, 1fr); align-items: center; gap: 2px 6px; }
+.allde-bridge-task-shelf .allde-bridge-task-summary-detail { grid-column: 1 / -1; }
+@container (max-width: 380px) { .allde-bridge-task-action-text { display: none; } }
+.allde-bridge-task-shelf { max-height: min(340px, 43vh); }
+.allde-bridge-task-shelf-heading { min-height: 28px; padding: 0px 8px; gap: 6px; }
+.allde-bridge-task-shelf-heading strong { flex: 0 0 auto; font-size: 11px; }
+.allde-bridge-task-shelf-toggle, .allde-bridge-task-shelf-resize, .allde-bridge-task-filters { display: none; }
+.allde-bridge-task-menu > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.allde-bridge-task-menu { position: relative; z-index: 5; margin-left: auto; flex: 0 0 auto; font-size: 11px; }
+.allde-bridge-task-menu > summary { list-style: none; cursor: pointer; padding: 3px 8px; color: var(--vscode-descriptionForeground); }
+.allde-bridge-task-menu > summary::-webkit-details-marker { display: none; }
+.allde-bridge-task-menu-body { position: absolute; right: 0px; top: 100%; width: min(244px, 70vw); max-height: min(270px, 34vh); overflow: auto; box-sizing: border-box; padding: 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-editorWidget-border)); border-radius: 5px; background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background)); box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0,0,0,.28)); }
+.allde-bridge-task-menu:not([open]) .allde-bridge-task-menu-body { display: none; }
+.allde-bridge-task-menu-body .allde-bridge-task-local-controls { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+.allde-bridge-task-menu-body .allde-bridge-task-local-controls button { width: 100%; justify-content: flex-start; }
+.allde-bridge-task-menu-body .allde-bridge-task-local-controls, .allde-bridge-task-menu-body .allde-bridge-task-local-danger, .allde-bridge-task-menu-body .allde-bridge-task-clear-finished { display: none; }
+.allde-bridge-task-shelf .allde-bridge-session-todos-region { padding: 0px; }
+.allde-bridge-task-shelf .allde-bridge-todos { border: 0px; background: transparent; margin: 0px; }
+.allde-bridge-task-shelf .allde-bridge-todos-summary { min-height: 48px; padding: 5px 9px; }
+.allde-bridge-task-shelf .allde-bridge-task-summary-labels { display: flex; flex-flow: wrap; gap: 2px 6px; }
+.allde-bridge-task-shelf .allde-bridge-task-summary-detail { flex-basis: 100%; }
+.allde-bridge-task-shelf .allde-bridge-task-current { border-radius: 4px; }
+.allde-bridge-task-shelf .allde-bridge-todo.completed .allde-bridge-todo-title { text-decoration: none; }
+.allde-bridge-task-shelf:has(.allde-bridge-task-menu[open]) { position: relative; z-index: 10; overflow: visible; }
+.allde-bridge-task-shelf { border-color: color-mix(in srgb, var(--vscode-widget-border, var(--vscode-editorWidget-border)) 70%, transparent); border-radius: 12px; background: var(--vscode-input-background, var(--vscode-sideBar-background)); box-shadow: 0 2px 10px color-mix(in srgb, var(--vscode-widget-shadow, #0000004d) 60%, transparent); }
+.allde-bridge-task-shelf-heading { min-height: 30px; padding: 0px 12px; }
+.allde-bridge-task-shelf-heading strong { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+.allde-task-group-heading { display: flex; align-items: center; gap: 6px; padding: 6px 12px 4px; font-size: 11px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; }
+.allde-task-group-heading::-webkit-details-marker { display: none; }
+.allde-task-group-heading::after { content: ""; width: 5px; height: 5px; margin-left: 2px; border-right: 1px solid; border-bottom: 1px solid; transform: rotate(-45deg); opacity: 0.7; transition: transform 0.12s; }
+details[open] > .allde-task-group-heading::after { transform: rotate(45deg); }
+.allde-task-group-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--allde-task-group-color, currentColor); }
+.allde-task-group-label { font-weight: 600; color: var(--vscode-foreground); }
+.allde-task-group-count { min-width: 16px; padding: 0px 5px; border-radius: 8px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); font-variant-numeric: tabular-nums; text-align: center; line-height: 16px; }
+.allde-bridge-task-shelf .allde-bridge-todos { margin: 2px 6px 6px; border-radius: 10px; }
+.allde-bridge-task-shelf .allde-bridge-todos-summary { min-height: 40px; padding: 6px 8px; border-radius: 8px; }
+.allde-bridge-task-shelf .allde-bridge-todos-summary:hover { background: var(--vscode-toolbar-hoverBackground); }
+.allde-bridge-task-shelf .allde-bridge-task-title { font-size: 13px; font-weight: 500; }
+.allde-bridge-task-shelf .allde-bridge-task-state-pill { margin-left: 6px; padding: 0px 6px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); color: var(--vscode-descriptionForeground); font-size: 11px; font-weight: 400; line-height: 18px; }
+.allde-bridge-task-shelf .allde-bridge-task-summary-detail { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.allde-bridge-task-shelf .allde-bridge-todos-body { gap: 2px; padding: 2px 6px 8px; }
+.allde-bridge-task-shelf .allde-bridge-task-current { margin-bottom: 4px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--vscode-textLink-foreground) 8%, transparent); }
+.allde-bridge-task-shelf .allde-bridge-todo { min-height: 26px; padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+.allde-bridge-task-shelf .allde-bridge-todo.in-progress { background: color-mix(in srgb, var(--vscode-textLink-foreground) 10%, transparent); font-weight: 500; }
+.allde-bridge-task-shelf .allde-bridge-todo.completed .allde-bridge-todo-title { color: var(--vscode-descriptionForeground); }
+.allde-bridge-task-shelf .allde-bridge-todo.pending .allde-bridge-todo-title { color: var(--vscode-foreground); opacity: 0.85; }
+.allde-bridge-task-shelf.oc-p39, .allde-bridge-session-view.oc-p39 { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size,13px); color: var(--vscode-foreground); }
 .oc-p39 [hidden] { display: none !important; }
 .oc-p39 .oc-p39-twistie { flex: 0 0 auto; width: 16px; height: 22px; align-items: center; justify-content: center; font-size: 16px; color: var(--vscode-icon-foreground,var(--vscode-foreground)); transition: transform 0.1s; display: inline-flex !important; }
 .oc-p39 .oc-p39-icon { flex: 0 0 auto; width: 16px; align-items: center; justify-content: center; font-size: 16px; display: inline-flex !important; }
 .oc-p39 .oc-p39-badge { flex: 0 0 auto; display: inline-block; box-sizing: border-box; min-width: 18px; height: 18px; line-height: 18px; padding: 0px 5px; border-radius: 11px; font-size: 11px; font-weight: 400; text-align: center; text-transform: none; font-variant-numeric: tabular-nums; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-.opencode-bridge-task-shelf.oc-p39 { overflow: hidden; border: 0px !important; border-radius: 0px !important; box-shadow: none !important; background: transparent !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; }
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading { align-items: center; gap: 2px; height: 22px; min-height: 22px; box-sizing: border-box; color: var(--vscode-sideBarSectionHeader-foreground,var(--vscode-foreground)); user-select: none; display: flex !important; padding: 0px 8px 0px 2px !important; margin: 0px !important; border-right: 0px !important; border-bottom: 0px !important; border-left: 0px !important; border-image: none !important; border-top: 1px solid var(--vscode-sideBarSectionHeader-border,transparent) !important; border-radius: 0px !important; background: var(--vscode-sideBarSectionHeader-background,transparent) !important; cursor: pointer !important; box-shadow: none !important; }
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading:focus-within { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-heading > strong { flex: 1 1 0%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; line-height: 22px; text-transform: uppercase; color: inherit; }
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-toggle { order: -1; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; outline: 0px; width: 20px !important; height: 22px !important; min-width: 0px !important; padding: 0px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; box-shadow: none !important; font-size: 16px !important; }
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-task-shelf-body { padding: 0px !important; margin: 0px !important; border: 0px !important; background: transparent !important; }
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-session-todos-region { padding: 0px !important; margin: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
-.oc-p39 details.opencode-bridge-task-group { margin: 0px !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
-.oc-p39 summary.opencode-task-group-heading { list-style: none; align-items: center; gap: 6px; height: 22px; min-height: 22px; line-height: 22px; box-sizing: border-box; cursor: pointer; outline: 0px; user-select: none; display: flex !important; padding: 0px 8px 0px 10px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: var(--vscode-foreground) !important; font-size: inherit !important; font-weight: 400 !important; }
-.oc-p39 summary.opencode-task-group-heading::-webkit-details-marker, .oc-p39 .opencode-bridge-task-card > summary::-webkit-details-marker { display: none; }
-.oc-p39 summary.opencode-task-group-heading::after, .oc-p39 summary.opencode-task-group-heading::before { display: none !important; content: none !important; }
-.oc-p39 summary.opencode-task-group-heading:hover, .oc-p39 .opencode-bridge-task-card > summary:hover { background: var(--vscode-list-hoverBackground) !important; }
-.oc-p39 summary.opencode-task-group-heading:focus-visible, .oc-p39 .opencode-bridge-task-card > summary:focus-visible { outline: 1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder)); outline-offset: -1px; }
+.allde-bridge-task-shelf.oc-p39 { overflow: hidden; border: 0px !important; border-radius: 0px !important; box-shadow: none !important; background: transparent !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; }
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-heading { align-items: center; gap: 2px; height: 22px; min-height: 22px; box-sizing: border-box; color: var(--vscode-sideBarSectionHeader-foreground,var(--vscode-foreground)); user-select: none; display: flex !important; padding: 0px 8px 0px 2px !important; margin: 0px !important; border-right: 0px !important; border-bottom: 0px !important; border-left: 0px !important; border-image: none !important; border-top: 1px solid var(--vscode-sideBarSectionHeader-border,transparent) !important; border-radius: 0px !important; background: var(--vscode-sideBarSectionHeader-background,transparent) !important; cursor: pointer !important; box-shadow: none !important; }
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-heading:focus-within { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-heading > strong { flex: 1 1 0%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; line-height: 22px; text-transform: uppercase; color: inherit; }
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-toggle { order: -1; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; outline: 0px; width: 20px !important; height: 22px !important; min-width: 0px !important; padding: 0px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; box-shadow: none !important; font-size: 16px !important; }
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-task-shelf-body { padding: 0px !important; margin: 0px !important; border: 0px !important; background: transparent !important; }
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-session-todos-region { padding: 0px !important; margin: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
+.oc-p39 details.allde-bridge-task-group { margin: 0px !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
+.oc-p39 summary.allde-task-group-heading { list-style: none; align-items: center; gap: 6px; height: 22px; min-height: 22px; line-height: 22px; box-sizing: border-box; cursor: pointer; outline: 0px; user-select: none; display: flex !important; padding: 0px 8px 0px 10px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: var(--vscode-foreground) !important; font-size: inherit !important; font-weight: 400 !important; }
+.oc-p39 summary.allde-task-group-heading::-webkit-details-marker, .oc-p39 .allde-bridge-task-card > summary::-webkit-details-marker { display: none; }
+.oc-p39 summary.allde-task-group-heading::after, .oc-p39 summary.allde-task-group-heading::before { display: none !important; content: none !important; }
+.oc-p39 summary.allde-task-group-heading:hover, .oc-p39 .allde-bridge-task-card > summary:hover { background: var(--vscode-list-hoverBackground) !important; }
+.oc-p39 summary.allde-task-group-heading:focus-visible, .oc-p39 .allde-bridge-task-card > summary:focus-visible { outline: 1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder)); outline-offset: -1px; }
 .oc-p39 details[open] > summary > .oc-p39-twistie { transform: rotate(90deg); }
-.oc-p39 .opencode-task-group-dot { display: none !important; }
-.oc-p39 .opencode-task-group-label { flex: 1 1 0%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit !important; font-weight: 400 !important; }
-.oc-p39 .opencode-task-group-count { display: none !important; }
+.oc-p39 .allde-task-group-dot { display: none !important; }
+.oc-p39 .allde-task-group-label { flex: 1 1 0%; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit !important; font-weight: 400 !important; }
+.oc-p39 .allde-task-group-count { display: none !important; }
 .oc-p39 [data-task-group="running"] > summary .oc-p39-icon { color: var(--vscode-charts-yellow); }
 .oc-p39 [data-task-group="unfinished"] > summary .oc-p39-icon { color: var(--vscode-errorForeground); }
 .oc-p39 [data-task-group="completed"] > summary .oc-p39-icon { color: var(--vscode-testing-iconPassed); }
 .oc-p39 details.oc-p42-empty > summary > .oc-p39-twistie { visibility: hidden; }
 .oc-p39 details.oc-p42-empty > summary .oc-p39-badge { opacity: 0.6; }
 .oc-p39 .oc-p39-group-empty { height: 22px; line-height: 22px; padding-left: 48px; color: var(--vscode-descriptionForeground); font-style: italic; }
-.oc-p39 details.opencode-bridge-task-card { margin: 0px !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
-.oc-p39 .opencode-bridge-task-card > summary { list-style: none; position: relative; align-items: center; gap: 6px; line-height: 22px; box-sizing: border-box; cursor: pointer; overflow: hidden; outline: 0px; display: flex !important; flex-wrap: nowrap !important; height: 22px !important; min-height: 22px !important; padding: 0px 8px 0px 26px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
-.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-todos-icon { display: none !important; }
-.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-summary-labels { flex: 0 1 auto; min-width: 0px; overflow: hidden; align-items: center; gap: 0px; display: flex !important; margin: 0px !important; padding: 0px !important; }
-.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-title { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; font-weight: 400 !important; font-size: inherit !important; color: var(--vscode-foreground) !important; line-height: 22px !important; margin: 0px !important; }
-.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-state-pill { opacity: 0.7; display: inline !important; margin: 0px 0px 0px 0.5em !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; font-size: 0.9em !important; font-weight: 400 !important; }
-.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-summary-detail { flex: 1 1 0px; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; margin: 0px 0px 0px 0.5em !important; padding: 0px !important; color: inherit !important; font-size: 0.9em !important; line-height: 22px !important; opacity: 0.7 !important; }
-.oc-p39 .opencode-bridge-task-card > summary .opencode-bridge-task-pill { flex: 0 0 auto; opacity: 0.7; font-variant-numeric: tabular-nums; display: inline !important; margin: 0px 0px 0px auto !important; padding: 0px 0px 0px 6px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; font-size: 0.9em !important; font-weight: 400 !important; }
-.oc-p39 .opencode-bridge-task-card > summary:hover .opencode-bridge-task-pill, .oc-p39 .opencode-bridge-task-card > summary:focus-within .opencode-bridge-task-pill { display: none !important; }
+.oc-p39 details.allde-bridge-task-card { margin: 0px !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
+.oc-p39 .allde-bridge-task-card > summary { list-style: none; position: relative; align-items: center; gap: 6px; line-height: 22px; box-sizing: border-box; cursor: pointer; overflow: hidden; outline: 0px; display: flex !important; flex-wrap: nowrap !important; height: 22px !important; min-height: 22px !important; padding: 0px 8px 0px 26px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
+.oc-p39 .allde-bridge-task-card > summary .allde-bridge-todos-icon { display: none !important; }
+.oc-p39 .allde-bridge-task-card > summary .allde-bridge-task-summary-labels { flex: 0 1 auto; min-width: 0px; overflow: hidden; align-items: center; gap: 0px; display: flex !important; margin: 0px !important; padding: 0px !important; }
+.oc-p39 .allde-bridge-task-card > summary .allde-bridge-task-title { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; font-weight: 400 !important; font-size: inherit !important; color: var(--vscode-foreground) !important; line-height: 22px !important; margin: 0px !important; }
+.oc-p39 .allde-bridge-task-card > summary .allde-bridge-task-state-pill { opacity: 0.7; display: inline !important; margin: 0px 0px 0px 0.5em !important; padding: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; font-size: 0.9em !important; font-weight: 400 !important; }
+.oc-p39 .allde-bridge-task-card > summary .allde-bridge-task-summary-detail { flex: 1 1 0px; min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; margin: 0px 0px 0px 0.5em !important; padding: 0px !important; color: inherit !important; font-size: 0.9em !important; line-height: 22px !important; opacity: 0.7 !important; }
+.oc-p39 .allde-bridge-task-card > summary .allde-bridge-task-pill { flex: 0 0 auto; opacity: 0.7; font-variant-numeric: tabular-nums; display: inline !important; margin: 0px 0px 0px auto !important; padding: 0px 0px 0px 6px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; color: inherit !important; font-size: 0.9em !important; font-weight: 400 !important; }
+.oc-p39 .allde-bridge-task-card > summary:hover .allde-bridge-task-pill, .oc-p39 .allde-bridge-task-card > summary:focus-within .allde-bridge-task-pill { display: none !important; }
 .oc-p39 .oc-p39-inline-actions { display: none; flex: 0 0 auto; align-items: center; gap: 2px; margin-left: auto; }
-.oc-p39 .opencode-bridge-task-card > summary:hover .oc-p39-inline-actions, .oc-p39 .opencode-bridge-task-card > summary:focus-within .oc-p39-inline-actions { display: flex; }
+.oc-p39 .allde-bridge-task-card > summary:hover .oc-p39-inline-actions, .oc-p39 .allde-bridge-task-card > summary:focus-within .oc-p39-inline-actions { display: flex; }
 .oc-p39 .oc-p39-action { flex: 0 0 auto; width: 22px; height: 22px; min-width: 0px; align-items: center; justify-content: center; border-radius: 5px; cursor: pointer; font-size: 16px; outline: 0px; display: inline-flex !important; padding: 0px !important; margin: 0px !important; border: 0px !important; background: transparent !important; color: var(--vscode-icon-foreground,var(--vscode-foreground)) !important; }
 .oc-p39 .oc-p39-action:hover { background: var(--vscode-toolbar-hoverBackground) !important; }
 .oc-p39 .oc-p39-action:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todos-body { padding: 0px !important; margin: 0px !important; border: 0px !important; background: transparent !important; gap: 0px !important; display: block !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current { align-items: center; gap: 6px; height: 22px; min-height: 22px; box-sizing: border-box; overflow: hidden; display: none !important; padding: 0px 8px 0px 42px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-body { align-items: baseline; gap: 0.5em; min-width: 0px; overflow: hidden; white-space: nowrap; display: flex !important; flex-direction: row !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-eyebrow { display: none !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-title { flex: 0 1 auto; min-width: 0px; overflow: hidden; text-overflow: ellipsis; font-weight: 400 !important; font-size: inherit !important; color: var(--vscode-foreground) !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-meta { flex: 1 1 0px; min-width: 0px; overflow: hidden; text-overflow: ellipsis; color: var(--vscode-descriptionForeground) !important; font-size: 0.9em !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo { align-items: center; gap: 6px; height: 22px; min-height: 22px; box-sizing: border-box; display: flex !important; padding: 0px 8px 0px 42px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo:hover { background: var(--vscode-list-hoverBackground) !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-step-index { display: none !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-icon, .oc-p39 .opencode-bridge-task-card .opencode-bridge-task-current-icon { flex: 0 0 auto; width: 16px; font-size: 16px; justify-content: center; display: inline-flex !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo.completed .opencode-bridge-todo-icon { color: var(--vscode-testing-iconPassed) !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-labels { min-width: 0px; overflow: hidden; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit !important; }
-.oc-p39 .opencode-bridge-task-card .opencode-bridge-todo.completed .opencode-bridge-todo-title { color: var(--vscode-descriptionForeground) !important; text-decoration: none !important; }
-.opencode-bridge-session-view.oc-p39 .oc-p40-filter { flex: 0 0 auto; display: flex; align-items: center; padding: 4px 8px; border: 0px; background: transparent; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todos-body { padding: 0px !important; margin: 0px !important; border: 0px !important; background: transparent !important; gap: 0px !important; display: block !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current { align-items: center; gap: 6px; height: 22px; min-height: 22px; box-sizing: border-box; overflow: hidden; display: none !important; padding: 0px 8px 0px 42px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-body { align-items: baseline; gap: 0.5em; min-width: 0px; overflow: hidden; white-space: nowrap; display: flex !important; flex-direction: row !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-eyebrow { display: none !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-title { flex: 0 1 auto; min-width: 0px; overflow: hidden; text-overflow: ellipsis; font-weight: 400 !important; font-size: inherit !important; color: var(--vscode-foreground) !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-task-current-meta { flex: 1 1 0px; min-width: 0px; overflow: hidden; text-overflow: ellipsis; color: var(--vscode-descriptionForeground) !important; font-size: 0.9em !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo { align-items: center; gap: 6px; height: 22px; min-height: 22px; box-sizing: border-box; display: flex !important; padding: 0px 8px 0px 42px !important; margin: 0px !important; border: 0px !important; border-radius: 0px !important; background: transparent !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo:hover { background: var(--vscode-list-hoverBackground) !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo-step-index { display: none !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo-icon, .oc-p39 .allde-bridge-task-card .allde-bridge-task-current-icon { flex: 0 0 auto; width: 16px; font-size: 16px; justify-content: center; display: inline-flex !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo.completed .allde-bridge-todo-icon { color: var(--vscode-testing-iconPassed) !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo-labels { min-width: 0px; overflow: hidden; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit !important; }
+.oc-p39 .allde-bridge-task-card .allde-bridge-todo.completed .allde-bridge-todo-title { color: var(--vscode-descriptionForeground) !important; text-decoration: none !important; }
+.allde-bridge-session-view.oc-p39 .oc-p40-filter { flex: 0 0 auto; display: flex; align-items: center; padding: 4px 8px; border: 0px; background: transparent; }
 .oc-p39 .oc-p40-filter-box { flex: 1 1 0%; min-width: 0px; display: flex; align-items: center; height: 24px; box-sizing: border-box; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border,transparent); border-radius: 2px; }
 .oc-p39 .oc-p40-filter-box:focus-within { border-color: var(--vscode-focusBorder); }
 .oc-p39 .oc-p40-filter-input { flex: 1 1 0%; min-width: 0px; height: 22px; box-sizing: border-box; padding: 0px 6px; border: 0px; outline: 0px; background: transparent; color: inherit; font-family: inherit; font-size: var(--vscode-font-size,13px); }
@@ -832,7 +832,7 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .oc-p39 .oc-p40-filter-select option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
 .oc-p39 .oc-p40-filter-icon { flex: 0 0 auto; width: 22px; align-items: center; justify-content: center; font-size: 16px; color: var(--vscode-descriptionForeground); display: inline-flex !important; }
 .oc-p39 .oc-p40-filter-box.active .oc-p40-filter-icon { color: var(--vscode-inputOption-activeForeground,var(--vscode-foreground)); }
-.opencode-bridge-session-view.oc-p39 .opencode-bridge-session-timeline { padding: 0px !important; gap: 0px !important; display: block !important; }
+.allde-bridge-session-view.oc-p39 .allde-bridge-session-timeline { padding: 0px !important; gap: 0px !important; display: block !important; }
 .oc-p39 .oc-p40-section-head { display: flex; align-items: center; gap: 2px; height: 22px; line-height: 22px; box-sizing: border-box; padding: 0px 8px 0px 2px; cursor: pointer; user-select: none; outline: 0px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--vscode-foreground); }
 .oc-p39 .oc-p40-section-head:hover { background: var(--vscode-list-hoverBackground); }
 .oc-p39 .oc-p40-section-head:focus { outline: 1px solid var(--vscode-list-focusOutline,var(--vscode-focusBorder)); outline-offset: -1px; }
@@ -859,23 +859,23 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .oc-p39 .oc-p40-detail-actions { display: flex; gap: 12px; margin-top: 4px; }
 .oc-p39 .oc-p40-link { padding: 0px; border: 0px; background: transparent; color: var(--vscode-textLink-foreground); font: inherit; cursor: pointer; }
 .oc-p39 .oc-p40-link:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
-.oc-p39 .oc-p40-detail .opencode-bridge-tool-items, .oc-p39 .oc-p40-detail .opencode-bridge-mini-diff { margin-top: 4px; }
+.oc-p39 .oc-p40-detail .allde-bridge-tool-items, .oc-p39 .oc-p40-detail .allde-bridge-mini-diff { margin-top: 4px; }
 .oc-p39 .oc-p40-conv-head { display: flex; white-space: nowrap; overflow: hidden; align-items: center; gap: 4px; height: 24px; padding: 0px 8px 0px 4px; border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-widget-border,transparent)); }
 .oc-p39 .oc-p40-conv-head .oc-p40-label { font-weight: 600; }
 .oc-p39 .oc-p40-empty { padding: 8px 20px; line-height: 18px; color: var(--vscode-descriptionForeground); }
-.opencode-bridge-session-view.oc-p39 .opencode-bridge-session-footer { flex: 0 0 auto; font-size: 12px; display: block !important; margin: 0px !important; padding: 3px 8px 5px 10px !important; border-right: 0px !important; border-bottom: 0px !important; border-left: 0px !important; border-image: none !important; border-top: 1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-panel-border,transparent)) !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
-.oc-p39 .opencode-bridge-session-connection-row { display: block !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
-.oc-p39 .opencode-bridge-session-connection-header { align-items: center; gap: 6px; height: 22px; min-height: 22px; display: flex !important; margin: 0px !important; padding: 0px !important; }
-.oc-p39 .opencode-bridge-session-connection-info { align-items: center; flex: 1 1 0%; min-width: 0px; gap: 8px; display: flex !important; flex-direction: row !important; margin: 0px !important; }
-.oc-p39 .opencode-bridge-session-connection-heading { align-items: center; gap: 6px; min-width: 0px; flex: 0 1 auto; overflow: hidden; display: flex !important; }
-.oc-p39 .opencode-bridge-session-connection-heading > strong { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-foreground); font-weight: 400 !important; font-size: 12px !important; }
-.oc-p39 .opencode-bridge-session-connection-description { display: none !important; }
-.oc-p39 .opencode-bridge-session-failure-link { flex: 0 0 auto; font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; padding: 0px !important; border: 0px !important; background: transparent !important; color: var(--vscode-textLink-foreground) !important; }
-.oc-p39 .opencode-bridge-session-collapse-button { display: none !important; }
-.oc-p39 .opencode-bridge-session-dot { flex: 0 0 auto; border-radius: 50%; width: 8px !important; height: 8px !important; margin: 0px !important; box-shadow: none !important; animation: auto ease 0s 1 normal none running none !important; background: var(--vscode-descriptionForeground) !important; }
-.oc-p39 .opencode-bridge-session-dot.state-connected { background: var(--vscode-testing-iconPassed) !important; }
-.oc-p39 .opencode-bridge-session-dot.state-running, .oc-p39 .opencode-bridge-session-dot.state-starting { background: var(--vscode-charts-yellow) !important; }
-.oc-p39 .opencode-bridge-session-dot.state-error, .oc-p39 .opencode-bridge-session-dot.oc-p41-failed { background: var(--vscode-errorForeground) !important; }
+.allde-bridge-session-view.oc-p39 .allde-bridge-session-footer { flex: 0 0 auto; font-size: 12px; display: block !important; margin: 0px !important; padding: 3px 8px 5px 10px !important; border-right: 0px !important; border-bottom: 0px !important; border-left: 0px !important; border-image: none !important; border-top: 1px solid var(--vscode-sideBarSectionHeader-border,var(--vscode-panel-border,transparent)) !important; border-radius: 0px !important; background: transparent !important; box-shadow: none !important; }
+.oc-p39 .allde-bridge-session-connection-row { display: block !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
+.oc-p39 .allde-bridge-session-connection-header { align-items: center; gap: 6px; height: 22px; min-height: 22px; display: flex !important; margin: 0px !important; padding: 0px !important; }
+.oc-p39 .allde-bridge-session-connection-info { align-items: center; flex: 1 1 0%; min-width: 0px; gap: 8px; display: flex !important; flex-direction: row !important; margin: 0px !important; }
+.oc-p39 .allde-bridge-session-connection-heading { align-items: center; gap: 6px; min-width: 0px; flex: 0 1 auto; overflow: hidden; display: flex !important; }
+.oc-p39 .allde-bridge-session-connection-heading > strong { min-width: 0px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-foreground); font-weight: 400 !important; font-size: 12px !important; }
+.oc-p39 .allde-bridge-session-connection-description { display: none !important; }
+.oc-p39 .allde-bridge-session-failure-link { flex: 0 0 auto; font-style: inherit; font-variant: inherit; font-weight: inherit; font-stretch: inherit; line-height: inherit; font-family: inherit; font-optical-sizing: inherit; font-size-adjust: inherit; font-kerning: inherit; font-feature-settings: inherit; font-variation-settings: inherit; font-language-override: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; padding: 0px !important; border: 0px !important; background: transparent !important; color: var(--vscode-textLink-foreground) !important; }
+.oc-p39 .allde-bridge-session-collapse-button { display: none !important; }
+.oc-p39 .allde-bridge-session-dot { flex: 0 0 auto; border-radius: 50%; width: 8px !important; height: 8px !important; margin: 0px !important; box-shadow: none !important; animation: auto ease 0s 1 normal none running none !important; background: var(--vscode-descriptionForeground) !important; }
+.oc-p39 .allde-bridge-session-dot.state-connected { background: var(--vscode-testing-iconPassed) !important; }
+.oc-p39 .allde-bridge-session-dot.state-running, .oc-p39 .allde-bridge-session-dot.state-starting { background: var(--vscode-charts-yellow) !important; }
+.oc-p39 .allde-bridge-session-dot.state-error, .oc-p39 .allde-bridge-session-dot.oc-p41-failed { background: var(--vscode-errorForeground) !important; }
 .oc-p39 .oc-p41-actionbar { flex: 0 0 auto; align-items: center; gap: 2px; display: flex !important; margin: 0px 0px 0px auto !important; padding: 0px !important; border: 0px !important; background: transparent !important; flex-wrap: nowrap !important; }
 .oc-p39 .oc-p41-actionbar .monaco-button { align-items: center; justify-content: center; outline-offset: -1px; flex: 0 0 auto !important; width: 22px !important; min-width: 0px !important; height: 22px !important; padding: 0px !important; margin: 0px !important; border: 0px !important; border-radius: 5px !important; background: transparent !important; color: var(--vscode-icon-foreground,var(--vscode-foreground)) !important; display: inline-flex !important; box-shadow: none !important; }
 .oc-p39 .oc-p41-actionbar .monaco-button[hidden] { display: none !important; }
@@ -884,15 +884,15 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .oc-p39 .oc-p41-actionbar .monaco-button .codicon { font-size: 16px !important; margin: 0px !important; }
 .oc-p39 .oc-p41-start-row { padding: 6px 0px 4px; }
 .oc-p39 .oc-p41-start-row .monaco-button { width: 100%; max-width: 300px; box-sizing: border-box; margin: 0px auto; }
-.oc-p39 .opencode-bridge-session-footer-details { display: block !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
-.oc-p39 .opencode-bridge-session-stats { display: block !important; margin: 0px !important; padding: 0px !important; border: 0px !important; background: transparent !important; grid-template-columns: none !important; }
+.oc-p39 .allde-bridge-session-footer-details { display: block !important; margin: 0px !important; padding: 0px !important; gap: 0px !important; border: 0px !important; background: transparent !important; }
+.oc-p39 .allde-bridge-session-stats { display: block !important; margin: 0px !important; padding: 0px !important; border: 0px !important; background: transparent !important; grid-template-columns: none !important; }
 .oc-p39 .oc-stats-line { line-height: 18px; font-size: 12px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0px 0px 0px 14px !important; opacity: 1 !important; }
 .oc-p39 .oc-stats-line .oc-bad { color: var(--vscode-errorForeground); }
-.oc-p39 .opencode-bridge-session-health { display: flex; align-items: center; gap: 6px; line-height: 18px; font-size: 12px; color: var(--vscode-descriptionForeground); overflow: hidden; white-space: nowrap; padding: 0px !important; margin: 0px !important; }
-.oc-p39 .opencode-bridge-session-health .opencode-bridge-session-dot { width: 8px !important; height: 8px !important; }
-.oc-p39 .opencode-bridge-session-health-text { overflow: hidden; text-overflow: ellipsis; }
-.oc-p39 .opencode-bridge-session-meta, .oc-p39 .opencode-bridge-session-hint { display: none !important; }
-.opencode-bridge-session-view.oc-p39.oc-p41-stopped .opencode-bridge-session-stats { display: none !important; }
+.oc-p39 .allde-bridge-session-health { display: flex; align-items: center; gap: 6px; line-height: 18px; font-size: 12px; color: var(--vscode-descriptionForeground); overflow: hidden; white-space: nowrap; padding: 0px !important; margin: 0px !important; }
+.oc-p39 .allde-bridge-session-health .allde-bridge-session-dot { width: 8px !important; height: 8px !important; }
+.oc-p39 .allde-bridge-session-health-text { overflow: hidden; text-overflow: ellipsis; }
+.oc-p39 .allde-bridge-session-meta, .oc-p39 .allde-bridge-session-hint { display: none !important; }
+.allde-bridge-session-view.oc-p39.oc-p41-stopped .allde-bridge-session-stats { display: none !important; }
 .oc-p39 .oc-p40-row { border-left: 2px solid transparent; }
 .oc-p39 .oc-p40-row.state-completed .oc-p39-icon { color: var(--vscode-testing-iconPassed,var(--vscode-charts-green)); }
 .oc-p39 .oc-p40-row.state-error { border-left-color: transparent; background: transparent; }
@@ -939,16 +939,16 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .oc-p39 .oc-p44-seg button[data-seg="completed"]:not(.active) .codicon { color: var(--vscode-testing-iconPassed); }
 .oc-p39 .oc-p44-seg .oc-p44-seg-n { font-variant-numeric: tabular-nums; opacity: 0.85; }
 .oc-p39 .oc-p44-seg .oc-p44-seg-calls { font-size: 10px; opacity: 0.85; }
-.oc-p39.oc-p44-seg-mode summary.opencode-task-group-heading { display: none !important; }
-.oc-p39.oc-p44-seg-mode details.opencode-bridge-task-group.oc-p44-seg-hidden { display: none !important; }
-.oc-p39.oc-p44-seg-mode .opencode-bridge-task-card > summary { padding-left: 10px !important; }
+.oc-p39.oc-p44-seg-mode summary.allde-task-group-heading { display: none !important; }
+.oc-p39.oc-p44-seg-mode details.allde-bridge-task-group.oc-p44-seg-hidden { display: none !important; }
+.oc-p39.oc-p44-seg-mode .allde-bridge-task-card > summary { padding-left: 10px !important; }
 .oc-p39 .oc-stats-line .oc-p44-fail { cursor: pointer; border-radius: 3px; padding: 0px 2px; }
 .oc-p39 .oc-stats-line .oc-p44-fail:hover { text-decoration: underline; }
 .oc-p39 .oc-stats-line .oc-p44-fail.active { background: color-mix(in srgb,var(--vscode-errorForeground) 18%,transparent); text-decoration: none; }
-.oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button, .oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button .codicon { color: var(--vscode-errorForeground,#f14c4c) !important; }
-.oc-p39 .oc-p41-actionbar .monaco-button.opencode-bridge-session-start-stop-button:hover:not(.disabled) { background: color-mix(in srgb,var(--vscode-errorForeground,#f14c4c) 18%,transparent) !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button.allde-bridge-session-start-stop-button, .oc-p39 .oc-p41-actionbar .monaco-button.allde-bridge-session-start-stop-button .codicon { color: var(--vscode-errorForeground,#f14c4c) !important; }
+.oc-p39 .oc-p41-actionbar .monaco-button.allde-bridge-session-start-stop-button:hover:not(.disabled) { background: color-mix(in srgb,var(--vscode-errorForeground,#f14c4c) 18%,transparent) !important; }
 .oc-p39 .oc-p41-actionbar .monaco-button, .oc-p39 .oc-p41-actionbar .monaco-button * { transition: none !important; }
-.opencode-bridge-task-shelf.oc-p39 .opencode-bridge-session-todos-region { container: ocp44tasks / inline-size; }
+.allde-bridge-task-shelf.oc-p39 .allde-bridge-session-todos-region { container: ocp44tasks / inline-size; }
 .oc-p39 .oc-p44-seg { max-width: 420px; box-sizing: border-box; }
 .oc-p39 .oc-p44-seg .oc-p44-seg-label { min-width: 0px; overflow: hidden; text-overflow: ellipsis; }
 @container ocp44tasks (max-width: 340px) { .oc-p39 .oc-p44-seg .oc-p44-seg-calls { display: none; } }
@@ -968,8 +968,8 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .monaco-workbench .part.auxiliarybar > .content.oc-wr-aux-content > .composite.hidden { display: none; }
 .oc-wr-shelf-host { flex: none; max-height: 45%; overflow: auto; }
 .oc-wr-shelf-host.hidden { display: none; }
-.oc-wr-shelf-host .opencode-bridge-task-shelf-heading { cursor: pointer; user-select: none; }
-.oc-wr-shelf-host .opencode-bridge-task-shelf-body[hidden] { display: none; }
+.oc-wr-shelf-host .allde-bridge-task-shelf-heading { cursor: pointer; user-select: none; }
+.oc-wr-shelf-host .allde-bridge-task-shelf-body[hidden] { display: none; }
 .oc-wr-shelf-host .oc-p44-seg-hidden, .oc-wr-shelf-host .oc-p42-empty { display: none; }
 .oc-wr-task-empty { padding: 6px 12px 8px; font-size: 12px; }
 /* 对话标题行（只在打开某个对话时显示） */
@@ -1057,10 +1057,10 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .oc-wr-bridge-warn .codicon { color: var(--vscode-editorWarning-foreground); }
 .oc-wr-bridge-err { color: var(--vscode-errorForeground); }
 /* Bridge 视图（辅助侧边栏） */
-.oc-wr-bridge-page .opencode-bridge-session-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.oc-wr-bridge-page .allde-bridge-session-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .oc-wr-bridge-page .oc-bridge-page-main { align-items: stretch; justify-content: stretch; }
-.oc-wr-bridge-page .opencode-bridge-session-scroll { flex: 1; min-height: 0; overflow: auto; }
-.oc-wr-bridge-page .opencode-bridge-session-footer { flex: none; }
+.oc-wr-bridge-page .allde-bridge-session-scroll { flex: 1; min-height: 0; overflow: auto; }
+.oc-wr-bridge-page .allde-bridge-session-footer { flex: none; }
 /* 输入框：工作区 / 权限行在输入框下面（应用把 .interactive-input-and-side-toolbar 设成横向 flex） */
 .interactive-session #composer.interactive-input-and-side-toolbar { flex-direction: column; align-items: stretch; }
 .interactive-session #composer > .chat-input-container { width: auto; flex: none; }
@@ -1132,8 +1132,8 @@ details[open] > .opencode-task-group-heading::after { transform: rotate(45deg); 
 .oc-wr-usage-hover { position: fixed; z-index: 2600; padding: 6px 10px; border-radius: 6px; max-width: min(440px, calc(100vw - 12px));
   background: var(--vscode-editorHoverWidget-background); color: var(--vscode-editorHoverWidget-foreground);
   border: 1px solid var(--vscode-editorHoverWidget-border); box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0,0,0,.36)); }
-.oc-wr-usage-hover .opencode-usage-panel { min-width: 240px; }
-.chat-footer-details .opencode-usage-pill { cursor: pointer; }
+.oc-wr-usage-hover .allde-usage-panel { min-width: 240px; }
+.chat-footer-details .allde-usage-pill { cursor: pointer; }
 
 /* ---------- webui-ide-20261124：设置 / 键盘快捷方式 / 运行和调试 / 调试控制台 ---------- */
 .oc-ide { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 13px; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
@@ -1470,7 +1470,7 @@ html.oc-noperm-ide-settings #sb-tabai-item { display: none !important; }
   html.oc-perm-chatonly #workbench.no-chat > #chatbar, html.oc-perm-chatonly #chatbar { display: flex !important; flex: 1 1 auto !important; width: auto !important; max-width: none !important; min-width: 0 !important; border-left: none !important; }
 }
 
-/* OpenCode web-question-card: 网页端对话反问卡片 */
+/* AllDe web-question-card: 网页端对话反问卡片 */
 .oc-wr-qcard { border-radius: 10px; border: 1px solid color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 36%, var(--vscode-widget-border, rgba(128,128,128,0.28))); background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background)); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.22); }
 .oc-wr-qcard.submitting { opacity: 0.6; pointer-events: none; }
 .oc-wr-qcard-head { display: flex; align-items: center; justify-content: space-between; }

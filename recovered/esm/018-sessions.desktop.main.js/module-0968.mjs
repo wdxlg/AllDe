@@ -886,8 +886,8 @@ var LanguageModelsService = class {
       return;
     }
     const languageModelProviderGroups = this._languageModelsConfigurationService.getLanguageModelsProviderGroups();
-    const existing = providerGroupName ? languageModelProviderGroups.find((g) => g.vendor === vendorId && g.name === providerGroupName) : languageModelProviderGroups.find((g) => g.vendor === vendorId && vendorId === "opencode");
-    const name = existing?.name ?? (providerGroupName ?? (vendorId === "opencode" ? vendor.displayName : await this.promptForName(languageModelProviderGroups, vendor, existing)));
+    const existing = providerGroupName ? languageModelProviderGroups.find((g) => g.vendor === vendorId && g.name === providerGroupName) : languageModelProviderGroups.find((g) => g.vendor === vendorId && vendorId === "allde");
+    const name = existing?.name ?? (providerGroupName ?? (vendorId === "allde" ? vendor.displayName : await this.promptForName(languageModelProviderGroups, vendor, existing)));
     if (!name) {
       return;
     }
@@ -935,7 +935,7 @@ var LanguageModelsService = class {
     return { values, configuredSecretKeys };
   }
   async testLanguageModelsProviderConnection(vendorId, baseUrl, apiKey, providerGroupName, protocol) {
-    if (vendorId !== "opencode") {
+    if (vendorId !== "allde") {
       return { ok: false, error: "Unsupported API provider." };
     }
     let testKey = apiKey.trim();
@@ -964,7 +964,7 @@ var LanguageModelsService = class {
     if (!this._commandService) {
       return { ok: false, error: "API connection test is unavailable." };
     }
-    return await this._commandService.executeCommand("opencode.testApiEndpoint", { baseUrl, apiKey: testKey, protocol }) ?? { ok: false, error: "API connection test did not return a result." };
+    return await this._commandService.executeCommand("allde.testApiEndpoint", { baseUrl, apiKey: testKey, protocol }) ?? { ok: false, error: "API connection test did not return a result." };
   }
   async setLanguageModelsProviderConfiguration(vendorId, values, providerGroupName) {
     const vendor = this.getVendors().find((candidate) => candidate.vendor === vendorId);

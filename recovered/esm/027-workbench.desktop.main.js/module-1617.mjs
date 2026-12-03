@@ -48,7 +48,7 @@ function createCodexAccountMenuActions(service, visible = true) {
   return [];
 }
 
-function openCodexAuthUrl(openerService, authUrl) {
+function allDexAuthUrl(openerService, authUrl) {
   return openerService.open(authUrl, { openExternal: true, skipValidation: true });
 }
 
@@ -104,7 +104,7 @@ var CodexAccountService = class extends Disposable {
     this._onDidChangeAccount.fire(this._account);
     this._updateProfileImage(account.profileImage);
     if (account.authUrlNonce && this._pendingSignInRequests.delete(account.authUrlNonce) && account.authUrl) {
-      void openCodexAuthUrl(this._openerService, account.authUrl);
+      void allDexAuthUrl(this._openerService, account.authUrl);
     }
   }
   _updateProfileImage(reference) {
@@ -153,4 +153,4 @@ function getBase64DecodedSize(value2) {
 }
 
 registerSingleton(ICodexAccountService, CodexAccountService, 1 /* Delayed */);
-export { shouldShowCodexAccount, createCodexAccountMenuActions, openCodexAuthUrl, readCodexProfileImageDataUri, isMatchingProfileImageContentType, getProfileImageKey, isBase64, getBase64DecodedSize, ICodexAccountService, CodexAccountService };
+export { shouldShowCodexAccount, createCodexAccountMenuActions, allDexAuthUrl, readCodexProfileImageDataUri, isMatchingProfileImageContentType, getProfileImageKey, isBase64, getBase64DecodedSize, ICodexAccountService, CodexAccountService };

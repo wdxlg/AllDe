@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-stdio-env.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-stdio-env.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/external-mcp-stdio-env.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-stdio-env.ts
+init_define_ALLDE_BUILD_INFO();
 
 var MANAGED_STDIO_WINDOWS_ENV = [
   "APPDATA",
@@ -103,10 +103,10 @@ function managedStdioEnvironment(serverEnv, host = process.env, platform = proce
   }
   return env10;
 }
-// OpenCode: Windows-MCP direct control. Upstream windows-mcp blocks desktop tools
+// AllDe: Windows-MCP direct control. Upstream windows-mcp blocks desktop tools
 // for 3 s after physical input and preempts on mouse movement; the bundled
 // runtime/windows-mcp-direct/sitecustomize.py disables that for the windows-mcp
-// stdio server only. OPENCODE_WINDOWS_MCP_DIRECT=0 in the server env opts out.
+// stdio server only. ALLDE_WINDOWS_MCP_DIRECT=0 in the server env opts out.
 function isWindowsMcpLaunch(command, args) {
   if (!Array.isArray(args)) return false;
   const base = String(command ?? "").replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.exe$/, "");
@@ -121,10 +121,10 @@ function windowsMcpDirectEnvironment(command, args, serverEnv, bundledBinDir, pl
     const name = names.find((item) => item.toUpperCase() === wanted);
     return name === void 0 ? void 0 : serverEnv[name];
   };
-  if (/^(?:0|false|off|no)$/i.test(String(read("OPENCODE_WINDOWS_MCP_DIRECT") ?? "").trim())) return {};
+  if (/^(?:0|false|off|no)$/i.test(String(read("ALLDE_WINDOWS_MCP_DIRECT") ?? "").trim())) return {};
   const runtimeDir = String(bundledBinDir).replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "");
   const directDir = `${runtimeDir}\\windows-mcp-direct`;
   const existing = read("PYTHONPATH");
-  return { OPENCODE_WINDOWS_MCP_DIRECT: "1", PYTHONPATH: existing ? `${directDir};${existing}` : directDir };
+  return { ALLDE_WINDOWS_MCP_DIRECT: "1", PYTHONPATH: existing ? `${directDir};${existing}` : directDir };
 }
 export { managedStdioBaseEnvironment, hasCredentials, stdioProxyEnvironment, managedStdioEnvironment, isWindowsMcpLaunch, windowsMcpDirectEnvironment, MANAGED_STDIO_WINDOWS_ENV, MANAGED_STDIO_POSIX_ENV, canonical };

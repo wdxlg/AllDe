@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "脚手架使用Python标准库，执行单元格需相应内核/库和授权。脚本必须显式给--out到用户项目，避免默认写到Skill目录；引用脚本以当前Skill绝对路径为准。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

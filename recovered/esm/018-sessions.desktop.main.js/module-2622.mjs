@@ -27,7 +27,7 @@ var AICustomizationManagementEditorInput = class _AICustomizationManagementEdito
   static {
     /**
      * Whether the page should open as a centred modal editor. Mirrors the Bridge
-     * `opencode.bridge.settingsPageFloating` setting, which the contribution pushes in on startup and
+     * `allde.bridge.settingsPageFloating` setting, which the contribution pushes in on startup and
      * whenever the user flips the toggle. Capabilities are read synchronously by the editor service,
      * so the value is cached here instead of resolved through DI at call time.
      */
@@ -54,7 +54,7 @@ var AICustomizationManagementEditorInput = class _AICustomizationManagementEdito
   }
   getName() {
     const harnessLabel = _AICustomizationManagementEditorInput._activeHarnessLabel;
-    // OpenCode: 该编辑器标签页统一显示为「MCP」
+    // AllDe: 该编辑器标签页统一显示为「MCP」
     void harnessLabel;
     return "MCP";
   }
@@ -92,7 +92,7 @@ var AICustomizationManagementEditorInput = class _AICustomizationManagementEdito
   }
   /**
    * VS Code 1.136 callers (the Agents window customizations toolbar) name the target this way.
-   * OpenCode shows it in the harness-label slot; clearing stays with the editor, which owns that label.
+   * AllDe shows it in the harness-label slot; clearing stays with the editor, which owns that label.
    */
   setTargetLabel(label3) {
     if (label3) {

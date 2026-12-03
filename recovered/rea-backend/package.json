@@ -1,7 +1,7 @@
 {
   "private": true,
   "type": "module",
-  "description": "OpenCode embedded REA backend source port; no executable or service entry",
+  "description": "AllDe embedded REA backend source port; no executable or service entry",
   "license": "MIT",
   "imports": {
     "#javascript-analysis-worker": "./vendor/dist/composition/javascriptAnalysisWorkerProcess.js",

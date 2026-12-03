@@ -1,7 +1,7 @@
 {
   "generatorVersion": 2,
   "bundle": "001-skill-archive-worker.js",
-  "artifactPath": "resources/app/extensions/opencode/dist/skill-archive-worker.js",
+  "artifactPath": "resources/app/extensions/allde/dist/skill-archive-worker.js",
   "status": "generated-not-validated",
   "modules": [
     {

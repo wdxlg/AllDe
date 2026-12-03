@@ -45,7 +45,7 @@ import { EditorContextKeys } from "./module-0154.mjs";
 import { ICodeEditorService } from "./module-0078.mjs";
 import { DefinitionAction } from "./module-0647.mjs";
 import { ICommandService } from "./module-0087.mjs";
-import { ocCanPreviewFile } from "./opencode-file-preview.mjs"; // hark-file-preview
+import { ocCanPreviewFile } from "./allde-file-preview.mjs"; // hark-file-preview
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatInlineAnchorWidget.ts
@@ -240,7 +240,7 @@ var InlineAnchorWidget = class extends Disposable {
     this._register(addDisposableListener(element, "click", async (e) => {
       if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && this.data.kind !== "symbol" && ocCanPreviewFile(location2.uri)) {
         EventHelper.stop(e, true);
-        instantiationService.invokeFunction((accessor) => accessor.get(ICommandService).executeCommand("opencode.previewFile", location2.uri));
+        instantiationService.invokeFunction((accessor) => accessor.get(ICommandService).executeCommand("allde.previewFile", location2.uri));
         return;
       }
       await ocOpenAnchor(e);

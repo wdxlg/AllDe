@@ -61,7 +61,7 @@ import { IAgentHostActiveClientService } from "./module-1759.mjs";
 import { IStorageService } from "./module-0512.mjs";
 import { IDialogService } from "./module-0267.mjs";
 import { IWorkspaceTrustManagementService } from "./module-0854.mjs";
-// OpenCode: old approval policy removed; autoApprove is never policy-restricted
+// AllDe: old approval policy removed; autoApprove is never policy-restricted
 function isAutoApprovePolicyRestricted(_configurationService) {
   return false;
 }

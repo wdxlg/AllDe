@@ -18,7 +18,7 @@ var ChatInputPickerResponsiveLayout = class extends Disposable {
     this._element = _element;
     this._delegate = _delegate2;
     this._isLayouting = false;
-    // OpenCode chat-narrow-resize-20261124: layout() clones and measures the toolbar (6+ forced style recalcs). It is called from the chat widget layout
+    // AllDe chat-narrow-resize-20261124: layout() clones and measures the toolbar (6+ forced style recalcs). It is called from the chat widget layout
     // AND from this ResizeObserver every frame of a sash drag. Remember the last width and only redo the work when the
     // width changed or the toolbar DOM mutated; during a sash drag run it at most every 120 ms and once more at the end.
     this._ocDirty = true;

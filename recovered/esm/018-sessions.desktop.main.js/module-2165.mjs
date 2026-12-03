@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerItems.ts
-import { RESTRICTED_MODE_TRUST_ACTION_ID, SETUP_REQUIRED_SIGN_IN_ACTION_ID, buildFlatModelItems, buildGroupedModelItems, buildOpenCodeChannelItems, buildUnavailableStateItems } from "./module-2164.mjs";
+import { RESTRICTED_MODE_TRUST_ACTION_ID, SETUP_REQUIRED_SIGN_IN_ACTION_ID, buildFlatModelItems, buildGroupedModelItems, buildAllDeChannelItems, buildUnavailableStateItems } from "./module-2164.mjs";
 import { isProUser } from "./module-0954.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { Codicon } from "./module-0085.mjs";
@@ -10,11 +10,11 @@ import { MANAGE_CHAT_COMMAND_ID } from "./module-0965.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerItems.ts
-var OPENCODE_API_SETUP_ACTION_ID = "opencodeConfigureApiProvider";
+var ALLDE_API_SETUP_ACTION_ID = "alldeConfigureApiProvider";
 
-var OPENCODE_CODEX_SETUP_ACTION_ID = "opencodeOpenCodexAccount";
+var ALLDE_CODEX_SETUP_ACTION_ID = "alldeAllDexAccount";
 
-var PICKER_COMMAND_ACTION_IDS = /* @__PURE__ */ new Set([RESTRICTED_MODE_TRUST_ACTION_ID, SETUP_REQUIRED_SIGN_IN_ACTION_ID, OPENCODE_API_SETUP_ACTION_ID, OPENCODE_CODEX_SETUP_ACTION_ID]);
+var PICKER_COMMAND_ACTION_IDS = /* @__PURE__ */ new Set([RESTRICTED_MODE_TRUST_ACTION_ID, SETUP_REQUIRED_SIGN_IN_ACTION_ID, ALLDE_API_SETUP_ACTION_ID, ALLDE_CODEX_SETUP_ACTION_ID]);
 
 function getControlModelsForEntitlement(manifest, entitlement) {
   return isProUser(entitlement) && entitlement !== 10 /* EDU */ ? manifest.paid : manifest.free;
@@ -54,10 +54,10 @@ function createManageModelsAction(commandService) {
   };
 }
 
-function createOpenCodeModelSetupItems(commandService) {
+function createAllDeModelSetupItems(commandService) {
   const entries2 = [
-    { id: OPENCODE_API_SETUP_ACTION_ID, label: localize(12595, null), section: "models", icon: Codicon.gear },
-    { id: OPENCODE_CODEX_SETUP_ACTION_ID, label: localize(12596, null), section: "codex", icon: Codicon.account }
+    { id: ALLDE_API_SETUP_ACTION_ID, label: localize(12595, null), section: "models", icon: Codicon.gear },
+    { id: ALLDE_CODEX_SETUP_ACTION_ID, label: localize(12596, null), section: "codex", icon: Codicon.account }
   ];
   return [
     { kind: "header" /* Header */, label: localize(12597, null) },
@@ -86,8 +86,8 @@ function buildModelPickerItems(options3) {
   if (unavailableItems) {
     return unavailableItems;
   }
-  if (options3.presentation.groupOpenCodeChannels) {
-    return buildOpenCodeChannelItems(options3);
+  if (options3.presentation.groupAllDeChannels) {
+    return buildAllDeChannelItems(options3);
   }
   return options3.presentation.useGroupedModelPicker ? buildGroupedModelItems(options3) : buildFlatModelItems(options3);
 }
@@ -125,4 +125,4 @@ function getModelPickerAccessibilityProvider() {
     getWidgetRole: () => "menu"
   };
 }
-export { getControlModelsForEntitlement, getModelPickerControlModels, shouldShowManageModelsAction, createManageModelsAction, createOpenCodeModelSetupItems, buildModelPickerItems, getModelPickerAccessibilityProvider, OPENCODE_API_SETUP_ACTION_ID, OPENCODE_CODEX_SETUP_ACTION_ID, PICKER_COMMAND_ACTION_IDS };
+export { getControlModelsForEntitlement, getModelPickerControlModels, shouldShowManageModelsAction, createManageModelsAction, createAllDeModelSetupItems, buildModelPickerItems, getModelPickerAccessibilityProvider, ALLDE_API_SETUP_ACTION_ID, ALLDE_CODEX_SETUP_ACTION_ID, PICKER_COMMAND_ACTION_IDS };

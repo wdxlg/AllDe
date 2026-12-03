@@ -2,9 +2,9 @@ import { createAssistantSourceRegistry } from "./assistant-source-registry.mjs";
 import { SHADOW_CHECKPOINT_TOOL } from "./shadow-checkpoints.mjs";
 import { SPEC_MODE_TOOL } from "./spec-mode.mjs";
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-server.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-server.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { createWindowsBridgeRouteIdentity, rotateBridgeRouteTokenForProvider, readBridgeRouteTokenForProvider } from "./module-0116.mjs"; /* hark-routekeep */
 import { ExternalMcpRegistry } from "./module-0154.mjs";
 import { BridgeToolDispatcher } from "./module-0143.mjs";
@@ -32,11 +32,11 @@ import { spawnDetachedClean } from "./native-helper.mjs"; /* hark-exit-cleanup2-
 import { isNgrokEndpointBusy, isNonRetryableNgrokFailure, mayRetryNgrokReplacement, ngrokSessionStatusLine, ngrokStartFailure } from "./module-0115.mjs";
 
 
-// extensions/opencode/src/bridge-server.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-server.ts
+init_define_ALLDE_BUILD_INFO();
 
 
-// extensions/opencode/src/bridge-server.ts
+// extensions/allde/src/bridge-server.ts
 var import_node_child_process7 = require("node:child_process");
 
 var import_node_path27 = __toESM(require("node:path"));
@@ -46,13 +46,13 @@ var import_node_util2 = require("node:util");
 var vscode9 = __toESM(require("vscode"));
 
 
-// extensions/opencode/src/bridge-server.ts
+// extensions/allde/src/bridge-server.ts
 var import_promises12 = require("node:fs/promises");
 
 var import_node_os7 = __toESM(require("node:os"));
 
 
-// extensions/opencode/src/bridge-server.ts
+// extensions/allde/src/bridge-server.ts
 // src/bridge-cloudflare-connection.ts
 
 function cloudflaredTunnelConnectionRegistered(output2) {
@@ -89,7 +89,7 @@ function cloudflareConnectionEvent(line) {
   }
   return void 0;
 }
-// extensions/opencode/src/bridge-cloudflare-recovery.ts
+// extensions/allde/src/bridge-cloudflare-recovery.ts
 // Waiting for cloudflared to re-register is only useful while its tunnel still exists. "gone" restarts at once; a
 // disconnect with no registration within CLOUDFLARE_RECOVERY_DEADLINE_MS also restarts (options.restart/schedule).
 var CLOUDFLARE_RECOVERY_DEADLINE_MS = 9e4;
@@ -143,7 +143,7 @@ function createCloudflareRecoveryObserver(options) {
     }
   };
 }
-// extensions/opencode/src/bridge-ngrok-recovery.ts
+// extensions/allde/src/bridge-ngrok-recovery.ts
 
 var NGROK_RECOVERY_DEADLINE_MS = 6e4;
 var NGROK_RECOVERY_STABLE_MS = 3e4;
@@ -271,7 +271,7 @@ function createNgrokRecoveryObserver(options) {
     dispose
   };
 }
-// extensions/opencode/src/bridge-tunnel-recovery.ts
+// extensions/allde/src/bridge-tunnel-recovery.ts
 // Recovery shared by every Bridge tunnel mode (cloudflare = Quick Tunnel, cloudflare-named = token Named Tunnel,
 // ngrok = reserved domain): fatal error -> restart now; no re-register before a deadline -> restart; restart = stop
 // only the owned tunnel process and re-enter beginTunnelRecovery (capped backoff); the local MCP server and its
@@ -357,16 +357,16 @@ function deviceFileRoots(platform = process.platform, rootExists = import_node_f
 
 var execFileAsync2 = (0, import_node_util2.promisify)(import_node_child_process7.execFile);
 var NGROK_DOMAIN_SETTING = "bridge.ngrokDomain";
-var NGROK_DOMAIN_STATE_KEY = "opencode.bridge.ngrokDomain";
+var NGROK_DOMAIN_STATE_KEY = "allde.bridge.ngrokDomain";
 var CLOUDFLARE_NAMED_DOMAIN_SETTING = "bridge.cloudflareNamedDomain";
-var CLOUDFLARE_NAMED_DOMAIN_STATE_KEY = "opencode.bridge.cloudflareNamedDomain";
-var CLOUDFLARE_NAMED_TOKEN_SECRET = "opencode.bridge.cloudflareNamedTunnelToken";
+var CLOUDFLARE_NAMED_DOMAIN_STATE_KEY = "allde.bridge.cloudflareNamedDomain";
+var CLOUDFLARE_NAMED_TOKEN_SECRET = "allde.bridge.cloudflareNamedTunnelToken";
 var CLOUDFLARE_NAMED_LOCAL_PORT_SETTING = "bridge.cloudflareNamedLocalPort";
-var CLOUDFLARE_NAMED_LOCAL_INGRESS_KEY = "opencode.bridge.cloudflareNamedLocalIngress"; // hark-oneclick: 一键建的隧道没有后台 Service URL，运行时用 --url 指向本机端口
+var CLOUDFLARE_NAMED_LOCAL_INGRESS_KEY = "allde.bridge.cloudflareNamedLocalIngress"; // hark-oneclick: 一键建的隧道没有后台 Service URL，运行时用 --url 指向本机端口
 var TUNNEL_PROVIDER_SETTING = "bridge.tunnelProvider";
 var TAILSCALE_PATH_SETTING = "bridge.tailscalePath";
 var TAILSCALE_SOCKET_SETTING = "bridge.tailscaleSocket";
-var TAILSCALE_DOMAIN_STATE_KEY = "opencode.bridge.tailscaleDomain";
+var TAILSCALE_DOMAIN_STATE_KEY = "allde.bridge.tailscaleDomain";
 var TAILSCALE_PORTABLE_SOCKET = "\\\\.\\pipe\\tailscale-ai";
 var CUSTOM_INSTRUCTIONS_SETTING = "bridge.customInstructions";
 var BRIDGE_SKILLS_ENABLED_SETTING = "bridge.skillsEnabled";
@@ -473,7 +473,7 @@ function cancellationFromAbortSignal(signal) {
     }
   };
 }
-var TAILSCALED_PROXY_STATE_KEY = "opencode.bridge.tailscaledProxySignature";
+var TAILSCALED_PROXY_STATE_KEY = "allde.bridge.tailscaledProxySignature";
 var BridgeManager = class {
   constructor(context, output2, ideToolBroker, externalCatalog, automation) {
     this.context = context;
@@ -589,8 +589,8 @@ var BridgeManager = class {
         health: () => this.externalRegistry?.snapshot() ?? []
       } : void 0,
       log: (message2) => this.output.appendLine(message2)
-    }, resolveBridgeToolConcurrency(vscode9.workspace.getConfiguration("opencode").get(BRIDGE_TOOL_CONCURRENCY_SETTING)));
-    // Tasks are scoped to the current OpenCode session; startup clears legacy persisted task files.
+    }, resolveBridgeToolConcurrency(vscode9.workspace.getConfiguration("allde").get(BRIDGE_TOOL_CONCURRENCY_SETTING)));
+    // Tasks are scoped to the current AllDe session; startup clears legacy persisted task files.
     try {
       this.dispatcher.taskStore.configurePersistence(
         context.globalStorageUri.fsPath,
@@ -606,14 +606,14 @@ var BridgeManager = class {
       bindAssistantSource: (owner,binding) => this.assistantSources.bindOwner(owner,binding),
       dispatchToolCall: (name, args, extra) => this.ocWsToolCall(name, args) ?? this.dispatcher.dispatch(name, args, extra), // hark-ws-v2-20261127
       // 建议11：bridge_ask_user 同时走 MCP elicitation（默认关闭）。
-      elicitationEnabled: () => vscode9.workspace.getConfiguration("opencode").get("bridge.elicitation", false) === true,
+      elicitationEnabled: () => vscode9.workspace.getConfiguration("allde").get("bridge.elicitation", false) === true,
       beginRemoteConversation: (ownerId) => this.dispatcher.beginRemoteConversation(ownerId),
       endRemoteConversation: (ownerId) => this.dispatcher.endRemoteConversation(ownerId),
       releaseCommandOwner: (ownerId) => { this.ideToolBroker.releaseCommandOwner(ownerId); void this.nativeRea.closeOwner(ownerId).catch(()=>this.output.appendLine('[rea-native] caller cleanup incomplete; ownership retained')); },
       serverInstructions: (ownerId, opts) => this.composeServerInstructions(ownerId, opts),
-      jsonResponse: () => vscode9.workspace.getConfiguration("opencode").get("bridge.jsonResponse", true) !== false,
-      compactToolList: () => vscode9.workspace.getConfiguration("opencode").get("bridge.compactToolList", true) !== false,
-      slimToolSchemas: () => { /*meow:slimdep*/ const c = vscode9.workspace.getConfiguration("opencode"); const budget = Number(c.get("bridge.slimToolSchemasBudget", 8e3)); return { enabled: c.get("bridge.slimToolSchemas", true) !== false, budgetTokens: Number.isFinite(budget) && budget >= 1e3 ? budget : 8e3 }; },
+      jsonResponse: () => vscode9.workspace.getConfiguration("allde").get("bridge.jsonResponse", true) !== false,
+      compactToolList: () => vscode9.workspace.getConfiguration("allde").get("bridge.compactToolList", true) !== false,
+      slimToolSchemas: () => { /*meow:slimdep*/ const c = vscode9.workspace.getConfiguration("allde"); const budget = Number(c.get("bridge.slimToolSchemasBudget", 8e3)); return { enabled: c.get("bridge.slimToolSchemas", true) !== false, budgetTokens: Number.isFinite(budget) && budget >= 1e3 ? budget : 8e3 }; },
       log: (message2) => this.output.appendLine(message2),
       diag: (message2) => this.output.appendLine("[bridge-mcp] " + message2),
       listCustomTools: () => {
@@ -631,9 +631,9 @@ var BridgeManager = class {
       globalThis.__ocActiveRootPath = () => { try { return this.ocWsList()[0]?.path || ""; } catch { return ""; } }; // hark-ws-multiroot-20261127
       globalThis.__ocActiveFolder = () => { try { const fs2 = vscode9.workspace.workspaceFolders ?? []; const act = this.ocWsList()[0]; return (act && fs2.find((x) => this.ocWsKey(x.uri.fsPath) === act.key)) || fs2[0]; } catch { return vscode9.workspace.workspaceFolders?.[0]; } }; // hark-ws-multiroot-20261127: 多文件夹工作区里「当前项目」= Bridge 当前工作区
       globalThis.__ocBridgeWs = { summary: () => ({ mode: this.readWorkspaceScope(), list: this.ocWsList() }), guard: (paths, isolated) => this.ocWsWriteGuard(paths, isolated), manage: () => this.ocWsManage() };
-      context.subscriptions.push(vscode9.commands.registerCommand("opencode.bridge.workspace.manage", () => this.ocWsManage()));
-      context.subscriptions.push(vscode9.commands.registerCommand("opencode.bridge.workspace.action", (action, value) => this.ocWsAction(action, value))); // hark-ws-ui-20261127
-      context.subscriptions.push(vscode9.commands.registerCommand("opencode.bridge.settleChatTurn", (input) => this.dispatcher?.taskStore?.settleChatRequestTasks?.(input?.requestId, { succeeded: input?.succeeded !== false, cancelled: input?.cancelled === true })));
+      context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.workspace.manage", () => this.ocWsManage()));
+      context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.workspace.action", (action, value) => this.ocWsAction(action, value))); // hark-ws-ui-20261127
+      context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.settleChatTurn", (input) => this.dispatcher?.taskStore?.settleChatRequestTasks?.(input?.requestId, { succeeded: input?.succeeded !== false, cancelled: input?.cancelled === true })));
       context.subscriptions.push(vscode9.workspace.onDidChangeWorkspaceFolders(() => { this.revision += 1; try { globalThis.__ocBridgeWsChanged?.(); } catch {} }));
       setTimeout(() => { try { globalThis.__ocBridgeWsChanged?.(); } catch {} }, 1500);
       globalThis.__ocAskInDutyChat = async (liveChat, args, signal) => {
@@ -679,7 +679,7 @@ var BridgeManager = class {
         return toMcpCallResult(await this.askInNativeChat(normalized, ownerId, signal));
       };
     try { // hark-ai-hidden-20261127: 资源管理器右键「对 AI 隐藏 / 取消隐藏」，被隐藏的文件和文件夹变灰，AI 的文件工具看不到也改不了
-      const HKEY = "opencode.ai.hiddenPaths";
+      const HKEY = "allde.ai.hiddenPaths";
       const norm = (p) => import_node_path27.default.resolve(String(p || "")).replace(/[\\/]+$/, "").toLowerCase();
       let hidden = (context.globalState.get(HKEY) || []).filter((p) => typeof p === "string" && p);
       let keys = hidden.map(norm);
@@ -688,7 +688,7 @@ var BridgeManager = class {
       const isHidden = (p) => { if (!keys.length || !p) return false; const k = norm(p); return keys.some((h) => k === h || k.startsWith(h + sepH)); };
       globalThis.__ocAiHidden = isHidden;
       globalThis.__ocAiHiddenList = () => hidden.slice();
-      const syncCtx = () => { const m = {}; for (const p of hidden) { m[p] = true; try { m[vscode9.Uri.file(p).fsPath] = true; } catch {} } void vscode9.commands.executeCommand("setContext", "opencode.aiHiddenPaths", m); };
+      const syncCtx = () => { const m = {}; for (const p of hidden) { m[p] = true; try { m[vscode9.Uri.file(p).fsPath] = true; } catch {} } void vscode9.commands.executeCommand("setContext", "allde.aiHiddenPaths", m); };
       const seenH = new Set(); // hark-ai-hidden3: 资源管理器问过装饰的路径（只在内存里），刷新时只找这些子项，不再扫磁盘
       const withKids = (list) => { const ks = list.map(norm); const out = [...list]; for (const p of seenH) { const k = norm(p); if (ks.some((h) => k !== h && k.startsWith(h + sepH))) out.push(p); } return out; };
       const save = async (next, changed) => { hidden = next; keys = hidden.map(norm); emitter.fire(withKids(changed || []).map((p) => vscode9.Uri.file(p))); syncCtx(); this.revision += 1; void context.globalState.update(HKEY, hidden); }; // hark-ai-hidden3: 先刷新界面，再后台保存 // hark-ai-hidden2: 只刷新改动的路径（及其子项），避免所有隐藏项闪一下
@@ -703,14 +703,14 @@ var BridgeManager = class {
         }
       }));
       const pickH = (uri, uris) => (Array.isArray(uris) && uris.length ? uris : uri ? [uri] : []).filter((u) => u && u.scheme === "file").map((u) => u.fsPath);
-      context.subscriptions.push(vscode9.commands.registerCommand("opencode.ai.hide", async (uri, uris) => {
+      context.subscriptions.push(vscode9.commands.registerCommand("allde.ai.hide", async (uri, uris) => {
         const ps = pickH(uri, uris);
         if (!ps.length) return;
         const next = hidden.slice();
         for (const p of ps) if (!next.some((h) => norm(h) === norm(p))) next.push(p);
         await save(next, ps);
       }));
-      context.subscriptions.push(vscode9.commands.registerCommand("opencode.ai.unhide", async (uri, uris) => {
+      context.subscriptions.push(vscode9.commands.registerCommand("allde.ai.unhide", async (uri, uris) => {
         const ps = pickH(uri, uris).map(norm);
         if (!ps.length) return;
         const removed = hidden.filter((h) => ps.includes(norm(h)));
@@ -762,7 +762,7 @@ var BridgeManager = class {
   edgeRelay;
   edgeRelayProxy;
   ngrokExecutable = "ngrok";
-  // OpenCode: Tailscale Funnel 隧道（固定 ts.net 地址）
+  // AllDe: Tailscale Funnel 隧道（固定 ts.net 地址）
   tailscaleExecutable = "";
   tailscaleSocket = "";
   tailscaleDomain = "";
@@ -801,7 +801,7 @@ var BridgeManager = class {
       return { text: `Chat control tool unavailable: ${name}`, isError: true };
     }
     if (name === "bridge_ask_user" && args && typeof args === "object" && args.mode !== "check") {
-      // OpenCode: 原生对话优先在对话内部用内置问题卡片（vscode_askQuestions）提问，不依赖任务卡、不弹顶部输入框
+      // AllDe: 原生对话优先在对话内部用内置问题卡片（vscode_askQuestions）提问，不依赖任务卡、不弹顶部输入框
       // 全自动模式下内置问题卡片由工作台直接以推荐项作答（module-2067）；卡片不可用时在这里直接作答，不挂起等待
       if (toolInvocationToken) {
         const inline = await this.askInNativeChatInline(args, toolInvocationToken, signal, {
@@ -831,7 +831,7 @@ var BridgeManager = class {
   }
   isFullAutoPermissionMode(ownerId) {
     try {
-      return readOcChatPermissionSettings((key, fallback) => vscode9.workspace.getConfiguration("opencode").get(key, fallback), ownerId).mode === "fullAuto"; // session-cfg-20261127
+      return readOcChatPermissionSettings((key, fallback) => vscode9.workspace.getConfiguration("allde").get(key, fallback), ownerId).mode === "fullAuto"; // session-cfg-20261127
     } catch {
       return false;
     }
@@ -853,7 +853,7 @@ var BridgeManager = class {
     });
     const record = `全自动：已自动采用推荐项作答 ${source.length} 题`;
     this.output.appendLine(`[native-chat] ${record}\n${lines.join("\n")}`);
-    void vscode9.window.showInformationMessage(`OpenCode ${record}（${structured.map((item) => item.custom ?? item.labels.join("、")).join("；").slice(0, 160)}）`);
+    void vscode9.window.showInformationMessage(`AllDe ${record}（${structured.map((item) => item.custom ?? item.labels.join("、")).join("；").slice(0, 160)}）`);
     return { text: `${record}（用户开启了「全自动」，不等待用户作答；用户之后会查看）：\n${lines.join("\n")}\n\nanswers_json: ${JSON.stringify(structured)}\n\n继续执行，不要就同一问题再次提问。`, isError: false, status: "answered", structured };
   }
   /** Native Chat: ask inside the conversation with the built-in question carousel. Returns
@@ -1070,7 +1070,7 @@ var BridgeManager = class {
       const onAbort = () => { picker.hide(); finish(void 0); };
       const picker = vscode9.window.createQuickPick();
       disposables.push(picker);
-      picker.title = `OpenCode 需要你决定（${index}/${total}）`;
+      picker.title = `AllDe 需要你决定（${index}/${total}）`;
       picker.placeholder = question.text.replace(/\s+/g, " ").slice(0, 300);
       picker.ignoreFocusOut = true;
       picker.matchOnDescription = true;
@@ -1148,13 +1148,13 @@ var BridgeManager = class {
   setAssistantPublisherContext(value) { this.assistantPublisherContext={windowId:value.windowId,workspaceId:value.workspaceId}; }
   assistantConnectionHistory(value) { return this.assistantSources.connectionHistory(value); }
   checkpointsEnabled() {
-    try { return vscode9.workspace.getConfiguration("opencode").get("bridge.checkpoints", false) === true; } catch { return false; }
+    try { return vscode9.workspace.getConfiguration("allde").get("bridge.checkpoints", false) === true; } catch { return false; }
   }
   specModeEnabled() {
-    try { return vscode9.workspace.getConfiguration("opencode").get("bridge.specMode", false) === true; } catch { return false; }
+    try { return vscode9.workspace.getConfiguration("allde").get("bridge.specMode", false) === true; } catch { return false; }
   }
   availableBuiltinToolDefinitions() {
-    // 建议7：检查点工具只在 opencode.bridge.checkpoints 开启时出现。
+    // 建议7：检查点工具只在 allde.bridge.checkpoints 开启时出现。
     const tools = [...BRIDGE_TOOL_DEFINITIONS, ...this.checkpointsEnabled() ? [SHADOW_CHECKPOINT_TOOL] : [], ...this.specModeEnabled() ? [SPEC_MODE_TOOL] : [], ...this.nativeRea.definitionsForHost()];
     try { return this.automation ? this.automation.filterAvailableTools(tools) : tools; }
     catch { return tools.filter(tool => !this.automation?.hasTool(tool.name) || ['start','bridge_get_effective_rules','bridge_acknowledge_rules'].includes(tool.name)); }
@@ -1341,13 +1341,13 @@ var BridgeManager = class {
     return pick2?.pickedTool;
   }
   readConfiguredDomain() {
-    return vscode9.workspace.getConfiguration("opencode").get(NGROK_DOMAIN_SETTING, "").trim();
+    return vscode9.workspace.getConfiguration("allde").get(NGROK_DOMAIN_SETTING, "").trim();
   }
   readConfiguredNamedDomain() {
-    return vscode9.workspace.getConfiguration("opencode").get(CLOUDFLARE_NAMED_DOMAIN_SETTING, "").trim();
+    return vscode9.workspace.getConfiguration("allde").get(CLOUDFLARE_NAMED_DOMAIN_SETTING, "").trim();
   }
   readNamedTunnelLocalPort() {
-    const value = vscode9.workspace.getConfiguration("opencode").get(CLOUDFLARE_NAMED_LOCAL_PORT_SETTING, DEFAULT_CLOUDFLARE_NAMED_LOCAL_PORT);
+    const value = vscode9.workspace.getConfiguration("allde").get(CLOUDFLARE_NAMED_LOCAL_PORT_SETTING, DEFAULT_CLOUDFLARE_NAMED_LOCAL_PORT);
     try {
       return normalizeNamedTunnelLocalPort(value);
     } catch {
@@ -1358,26 +1358,26 @@ var BridgeManager = class {
     return provider === "ngrok" ? this.configuredDomain : provider === "cloudflare-named" ? this.configuredNamedDomain : provider === "tailscale" ? (this.tailscaleDomain || this.context.globalState.get(TAILSCALE_DOMAIN_STATE_KEY, "")) : "";
   }
   readTunnelProvider() {
-    const provider = vscode9.workspace.getConfiguration("opencode").get(TUNNEL_PROVIDER_SETTING, "cloudflare");
+    const provider = vscode9.workspace.getConfiguration("allde").get(TUNNEL_PROVIDER_SETTING, "cloudflare");
     return provider === "ngrok" || provider === "cloudflare-named" || provider === "tailscale" ? provider : "cloudflare";
   }
   readCustomInstructions() {
-    return this.automation ? this.automation.effective().text : vscode9.workspace.getConfiguration("opencode").get(CUSTOM_INSTRUCTIONS_SETTING, "").trim();
+    return this.automation ? this.automation.effective().text : vscode9.workspace.getConfiguration("allde").get(CUSTOM_INSTRUCTIONS_SETTING, "").trim();
   }
   readWorkspaceScope() {
     // hark-ws-v2-20261127: 三档权限 device(整机/临时) / workspace(整机可读，只改工作区) / readonly；没打开文件夹也不再强制整机
-    const v = vscode9.workspace.getConfiguration("opencode").get(BRIDGE_WORKSPACE_SCOPE_SETTING, "device");
+    const v = vscode9.workspace.getConfiguration("allde").get(BRIDGE_WORKSPACE_SCOPE_SETTING, "device");
     return v === "workspace" || v === "readonly" ? v : "device";
   }
   /**
    * Built-in Bridge instructions plus the optional user-defined text configured through
-   * opencode.bridge.customInstructions. Custom text is appended (never replacing the
+   * allde.bridge.customInstructions. Custom text is appended (never replacing the
    * built-in tool and task-coordination rules) and composed per session, so edits apply
    * to the next remote connection without restarting the Bridge.
    */
   composeServerInstructions(ownerId, opts) {
     // perf-unify T2: the MCP initialize handshake carries the short form (about 28K chars before); prompts/get keeps the full text.
-    const compact = Boolean(opts?.compact) && vscode9.workspace.getConfiguration("opencode").get("bridge.compactHandshake", true) !== false;
+    const compact = Boolean(opts?.compact) && vscode9.workspace.getConfiguration("allde").get("bridge.compactHandshake", true) !== false;
     const custom = this.automation ? this.automation.describe(ownerId, { compact }) : this.readCustomInstructions();
     const builtIn = `${compact ? BRIDGE_SERVER_INSTRUCTIONS_COMPACT : BRIDGE_SERVER_INSTRUCTIONS}
 
@@ -1409,7 +1409,7 @@ ${custom}` : builtIn;
     }
     if (configured !== this.configuredDomain) {
       try {
-        await vscode9.workspace.getConfiguration("opencode").update(NGROK_DOMAIN_SETTING, this.configuredDomain, vscode9.ConfigurationTarget.Global);
+        await vscode9.workspace.getConfiguration("allde").update(NGROK_DOMAIN_SETTING, this.configuredDomain, vscode9.ConfigurationTarget.Global);
       } catch (error2) {
         this.output.appendLine(`[bridge] could not repair ngrok domain setting: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
@@ -1429,7 +1429,7 @@ ${custom}` : builtIn;
     if (this.tunnelProvider === "ngrok") this.domain = this.configuredDomain;
     await this.context.globalState.update(NGROK_DOMAIN_STATE_KEY, this.configuredDomain);
     try {
-      await vscode9.workspace.getConfiguration("opencode").update(NGROK_DOMAIN_SETTING, this.configuredDomain, vscode9.ConfigurationTarget.Global);
+      await vscode9.workspace.getConfiguration("allde").update(NGROK_DOMAIN_SETTING, this.configuredDomain, vscode9.ConfigurationTarget.Global);
     } catch (error2) {
       this.output.appendLine(`[bridge] ngrok domain saved to extension state, but settings.json update failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
     }
@@ -1453,7 +1453,7 @@ ${custom}` : builtIn;
     }
     if (configured !== this.configuredNamedDomain) {
       try {
-        await vscode9.workspace.getConfiguration("opencode").update(CLOUDFLARE_NAMED_DOMAIN_SETTING, this.configuredNamedDomain, vscode9.ConfigurationTarget.Global);
+        await vscode9.workspace.getConfiguration("allde").update(CLOUDFLARE_NAMED_DOMAIN_SETTING, this.configuredNamedDomain, vscode9.ConfigurationTarget.Global);
       } catch (error2) {
         this.output.appendLine(`[bridge] could not repair Cloudflare Named Tunnel hostname setting: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
@@ -1478,8 +1478,8 @@ ${custom}` : builtIn;
     this.configuredNamedDomain = domain;
     this.namedTunnelLocalPort = localPort;
     await this.context.globalState.update(CLOUDFLARE_NAMED_DOMAIN_STATE_KEY, domain);
-    await vscode9.workspace.getConfiguration("opencode").update(CLOUDFLARE_NAMED_DOMAIN_SETTING, domain, vscode9.ConfigurationTarget.Global);
-    await vscode9.workspace.getConfiguration("opencode").update(CLOUDFLARE_NAMED_LOCAL_PORT_SETTING, localPort, vscode9.ConfigurationTarget.Global);
+    await vscode9.workspace.getConfiguration("allde").update(CLOUDFLARE_NAMED_DOMAIN_SETTING, domain, vscode9.ConfigurationTarget.Global);
+    await vscode9.workspace.getConfiguration("allde").update(CLOUDFLARE_NAMED_LOCAL_PORT_SETTING, localPort, vscode9.ConfigurationTarget.Global);
     if (token !== void 0) {
       this.namedTunnelToken = token;
       await this.context.secrets.store(CLOUDFLARE_NAMED_TOKEN_SECRET, token);
@@ -1515,7 +1515,7 @@ ${custom}` : builtIn;
     this.tunnelVersion = void 0;
     this.tunnelConfigValid = void 0;
     this.clearStartFailure();
-    await vscode9.workspace.getConfiguration("opencode").update(TUNNEL_PROVIDER_SETTING, provider, vscode9.ConfigurationTarget.Global);
+    await vscode9.workspace.getConfiguration("allde").update(TUNNEL_PROVIDER_SETTING, provider, vscode9.ConfigurationTarget.Global);
     await this.routeIdentity.initialize(); // hark-routekeep: this mode's own saved address
     return this.getStatus();
   }
@@ -1762,10 +1762,10 @@ ${custom}` : builtIn;
     this.lastError = void 0;
     return this.getStatus();
   }
-  // OpenCode: Tailscale Funnel。找 tailscale.exe（设置 > Program Files > E:\ai工作区\tailscale\bin），
+  // AllDe: Tailscale Funnel。找 tailscale.exe（设置 > Program Files > E:\ai工作区\tailscale\bin），
   // 免安装版（同目录有 tailscaled.exe）自动用 \\.\pipe\tailscale-ai 并在需要时以用户态拉起 tailscaled。
   tailscaleExecutableCandidates() {
-    const configured = String(vscode9.workspace.getConfiguration("opencode").get(TAILSCALE_PATH_SETTING, "") || "").trim();
+    const configured = String(vscode9.workspace.getConfiguration("allde").get(TAILSCALE_PATH_SETTING, "") || "").trim();
     const candidates = [configured, this.tailscaleExecutable];
     if (process.platform === "win32") {
       if (process.env.ProgramFiles) candidates.push(import_node_path27.default.join(process.env.ProgramFiles, "Tailscale", "tailscale.exe"));
@@ -1775,7 +1775,7 @@ ${custom}` : builtIn;
     return [...new Set(candidates.filter(Boolean))];
   }
   tailscaleSocketFor(executable) {
-    const configured = String(vscode9.workspace.getConfiguration("opencode").get(TAILSCALE_SOCKET_SETTING, "") || "").trim();
+    const configured = String(vscode9.workspace.getConfiguration("allde").get(TAILSCALE_SOCKET_SETTING, "") || "").trim();
     if (configured) return configured;
     if (process.platform !== "win32" || !import_node_path27.default.isAbsolute(executable)) return "";
     const portable = (0, import_node_fs21.existsSync)(import_node_path27.default.join(import_node_path27.default.dirname(executable), "tailscaled.exe"));
@@ -1870,8 +1870,8 @@ ${custom}` : builtIn;
     const tailscaledEnv = this.tailscaledProcessEnvironment();
     await this.context.globalState.update(TAILSCALED_PROXY_STATE_KEY, this.tailscaledProxySignature(tailscaledEnv));
     const tailscaledArgs = ["--tun=userspace-networking", `--statedir=${stateDir}`, `--socket=${this.tailscaleSocket}`, "--port=0", "--windows-mode=dev"];
-    /* hark-exit-cleanup2-20261129: tailscaled outlives OpenCode on purpose. Spawned by Node it inherited the extension host's open log
-       files (data\\user-data\\logs\\...\\exthost.log) and kept the install folder locked after OpenCode was closed, so
+    /* hark-exit-cleanup2-20261129: tailscaled outlives AllDe on purpose. Spawned by Node it inherited the extension host's open log
+       files (data\\user-data\\logs\\...\\exthost.log) and kept the install folder locked after AllDe was closed, so
        start it through the native helper without handle inheritance; plain spawn stays as the fallback. */
     let cleanPid = null;
     try { cleanPid = await spawnDetachedClean(daemon, tailscaledArgs, { cwd: import_node_path27.default.dirname(bin), env: tailscaledEnv }); } catch { cleanPid = null; }
@@ -1947,7 +1947,7 @@ ${custom}` : builtIn;
     if (!this.tunnelInstalled) {
       this.tunnelConfigValid = false;
       this.tunnelVersion = void 0;
-      this.lastError = `\u672A\u627E\u5230 tailscale.exe\uFF1A${lastError instanceof Error ? lastError.message : String(lastError ?? "not installed")}\u3002\u53EF\u5728\u8BBE\u7F6E opencode.bridge.tailscalePath \u91CC\u6307\u5B9A\u8DEF\u5F84\u3002`;
+      this.lastError = `\u672A\u627E\u5230 tailscale.exe\uFF1A${lastError instanceof Error ? lastError.message : String(lastError ?? "not installed")}\u3002\u53EF\u5728\u8BBE\u7F6E allde.bridge.tailscalePath \u91CC\u6307\u5B9A\u8DEF\u5F84\u3002`;
       return this.getStatus();
     }
     await this.restartPortableTailscaledIfProxyChanged();
@@ -2005,7 +2005,7 @@ ${custom}` : builtIn;
     this.tailscaleDomain = domain;
     if (this.tunnelProvider === "tailscale") this.domain = domain;
     await this.context.globalState.update(TAILSCALE_DOMAIN_STATE_KEY, domain);
-    // OpenCode: Funnel 要求 tailnet 已开 HTTPS 证书且本机有 funnel 能力；缺了就给出官方的开启链接。
+    // AllDe: Funnel 要求 tailnet 已开 HTTPS 证书且本机有 funnel 能力；缺了就给出官方的开启链接。
     const selfCaps = [...Object.keys(status2.Self?.CapMap ?? {}), ...(Array.isArray(status2.Self?.Capabilities) ? status2.Self.Capabilities : [])].map((cap) => String(cap).toLowerCase());
     const hasFunnel = selfCaps.some((cap) => cap.includes("tailscale.com/cap/funnel"));
     const hasHttps = (Array.isArray(status2.CertDomains) && status2.CertDomains.length > 0) || selfCaps.some((cap) => cap.includes("tailscale.com/cap/https"));
@@ -2022,7 +2022,7 @@ ${custom}` : builtIn;
     return this.getStatus();
   }
   /**
-   * OpenCode: Bridge 页「一键连接」。未登录时走 tailscale login（或 Stopped 时 tailscale up），
+   * AllDe: Bridge 页「一键连接」。未登录时走 tailscale login（或 Stopped 时 tailscale up），
    * 拿到登录链接就在浏览器打开，然后每 2 秒查一次状态，直到 Running（最多 5 分钟）。
    */
   async connectTailscale() {
@@ -2314,7 +2314,7 @@ ${error2.message}`;
     });
   }
   /** Cloudflare 命名隧道：下载 cloudflared → 浏览器里授权一个域名（cloudflared tunnel login）→ 自动建隧道、取 Token、
-   *  建 DNS 记录（opencode-<电脑名>.<域名>），本机直接指向固定端口，不用再去后台配 Service URL。 */
+   *  建 DNS 记录（allde-<电脑名>.<域名>），本机直接指向固定端口，不用再去后台配 Service URL。 */
   async connectCloudflareNamed() {
     await this.ensureTunnelTool("cloudflared");
     this.namedTunnelToken = await this.context.secrets.get(CLOUDFLARE_NAMED_TOKEN_SECRET) ?? "";
@@ -2336,12 +2336,12 @@ ${error2.message}`;
       this.output.appendLine(`[bridge] one-click: could not read the authorized Cloudflare domain (${error2 instanceof Error ? error2.message : String(error2)}).`);
     }
     const machine = (import_node_os7.default.hostname() || "pc").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "pc";
-    let hostname = zoneName ? `opencode-${machine}.${zoneName}` : "";
+    let hostname = zoneName ? `allde-${machine}.${zoneName}` : "";
     if (!hostname) {
-      hostname = (await vscode9.window.showInputBox({ title: "Cloudflare \u547D\u540D\u96A7\u9053", prompt: "\u6CA1\u8BFB\u5230\u521A\u6388\u6743\u7684\u57DF\u540D\uFF0C\u8BF7\u586B\u4E00\u4E2A\u8BE5\u57DF\u540D\u4E0B\u7684\u5730\u5740", placeHolder: `opencode-${machine}.example.com`, ignoreFocusOut: true }))?.trim().toLowerCase() ?? "";
+      hostname = (await vscode9.window.showInputBox({ title: "Cloudflare \u547D\u540D\u96A7\u9053", prompt: "\u6CA1\u8BFB\u5230\u521A\u6388\u6743\u7684\u57DF\u540D\uFF0C\u8BF7\u586B\u4E00\u4E2A\u8BE5\u57DF\u540D\u4E0B\u7684\u5730\u5740", placeHolder: `allde-${machine}.example.com`, ignoreFocusOut: true }))?.trim().toLowerCase() ?? "";
       if (!hostname) throw new Error("\u6CA1\u6709\u4E3B\u673A\u540D\uFF0C\u4E00\u952E\u8FDE\u63A5\u5DF2\u53D6\u6D88\u3002");
     }
-    const name = `opencode-bridge-${machine}`;
+    const name = `allde-bridge-${machine}`;
     const run = (args) => execFileAsync2(exe, args, { windowsHide: true, timeout: 6e4, env: env10, maxBuffer: 4 * 1024 * 1024 });
     let exists = false;
     try {
@@ -2483,7 +2483,7 @@ ${error2.message}`;
     }
     const installed = await this.checkCloudflared();
     if (!installed.tunnelInstalled) {
-      this.lastError = "cloudflared installation completed, but OpenCode could not locate the executable. Restart OpenCode and check the tunnel again.";
+      this.lastError = "cloudflared installation completed, but AllDe could not locate the executable. Restart AllDe and check the tunnel again.";
       throw this.recordStartFailure(new BridgeStartError("cloudflared-install-failed", this.lastError), "tunnel-client");
     }
     this.output.appendLine(`[bridge] cloudflared installation verified: ${installed.tunnelVersion ?? "installed"}`);
@@ -2492,8 +2492,8 @@ ${error2.message}`;
   /** Development-only transport smoke: opens the exact local Streamable HTTP MCP server without a public tunnel. */
   async startLocalSmoke() {
     if (this.disposed) throw new Error("Bridge has been disposed; reopen the workspace before starting it again.");
-    if (this.context.extensionMode !== vscode9.ExtensionMode.Development || process.env.OPENCODE_BRIDGE_SMOKE_LOCAL !== "1") {
-      throw new Error("Local Bridge smoke mode is available only in an Extension Development Host with OPENCODE_BRIDGE_SMOKE_LOCAL=1.");
+    if (this.context.extensionMode !== vscode9.ExtensionMode.Development || process.env.ALLDE_BRIDGE_SMOKE_LOCAL !== "1") {
+      throw new Error("Local Bridge smoke mode is available only in an Extension Development Host with ALLDE_BRIDGE_SMOKE_LOCAL=1.");
     }
     if (this.state === "running") return this.getStatus();
     await this.initialize();
@@ -2532,7 +2532,7 @@ ${error2.message}`;
     }
   }
   /**
-   * Reserve this window's tunnel endpoint across OpenCode windows/instances.
+   * Reserve this window's tunnel endpoint across AllDe windows/instances.
    * ngrok is singleton per machine and a fixed domain/named credential cannot
    * be shared; when the configured provider is already held by another window,
    * a second window automatically falls back to provider #1 (cloudflare quick
@@ -2549,7 +2549,7 @@ ${error2.message}`;
       if (this.tunnelProvider === "cloudflare" || !isBridgeTunnelLeaseConflict(error2)) throw error2;
     }
     const configured = this.tunnelProvider;
-    this.output.appendLine(`[bridge] ${configured} is already in use by another OpenCode window; this window falls back to cloudflare.`);
+    this.output.appendLine(`[bridge] ${configured} is already in use by another AllDe window; this window falls back to cloudflare.`);
     showBridgeProviderFallbackNotice(configured, this.output);
     this.tunnelProvider = "cloudflare";
     this.domain = "";
@@ -2625,7 +2625,7 @@ ${error2.message}`;
    * On-demand orphan sweep behind the "clean up processes" action: terminate
    * the stale tunnel child of a crashed previous holder WITHOUT stopping this
    * Bridge. Safety mirrors the startup reclaim, plus a live-holder probe: when
-   * this window owns the endpoint, or another live OpenCode window still holds
+   * this window owns the endpoint, or another live AllDe window still holds
    * the lease, that tunnel is owned and running — never an orphan — so nothing
    * is terminated. Quick tunnels have no fixed endpoint and leave no
    * reclaimable orphans.
@@ -2649,7 +2649,7 @@ ${error2.message}`;
       releaseProbe = await acquireBridgeTunnelLease(resources);
     } catch (error2) {
       if (isBridgeTunnelLeaseConflict(error2)) {
-        this.output.appendLine("[bridge] cleanup skipped: another live OpenCode window owns this endpoint and its tunnel is not an orphan.");
+        this.output.appendLine("[bridge] cleanup skipped: another live AllDe window owns this endpoint and its tunnel is not an orphan.");
         return this.getStatus();
       }
       throw error2;
@@ -2831,7 +2831,7 @@ ${error2.message}`;
    * ERR_NGROK_9009, so the ngrok process runs in direct mode by default and
    * inherited proxy variables are stripped (both case variants). Users with
    * an ngrok Pay-as-you-go plan can opt into the resolved proxy explicitly
-   * via opencode.bridge.ngrokUseHttpProxy.
+   * via allde.bridge.ngrokUseHttpProxy.
    */
   ngrokProcessEnvironment(env10) {
     if (this.ngrokUseHttpProxyEnabled()) {
@@ -2841,9 +2841,9 @@ ${error2.message}`;
       if (proxyUrl) {
         env10.HTTPS_PROXY = proxyUrl;
         env10.HTTP_PROXY = proxyUrl;
-        this.output.appendLine("[bridge] ngrok process will use the resolved HTTP proxy (opencode.bridge.ngrokUseHttpProxy); this requires an ngrok Pay-as-you-go plan.");
+        this.output.appendLine("[bridge] ngrok process will use the resolved HTTP proxy (allde.bridge.ngrokUseHttpProxy); this requires an ngrok Pay-as-you-go plan.");
       } else {
-        this.output.appendLine("[bridge] opencode.bridge.ngrokUseHttpProxy is enabled, but no HTTP proxy was resolved; the ngrok process will connect directly.");
+        this.output.appendLine("[bridge] allde.bridge.ngrokUseHttpProxy is enabled, but no HTTP proxy was resolved; the ngrok process will connect directly.");
       }
       return env10;
     }
@@ -2854,7 +2854,7 @@ ${error2.message}`;
     return env10;
   }
   ngrokUseHttpProxyEnabled() {
-    return vscode9.workspace.getConfiguration("opencode").get(NGROK_USE_HTTP_PROXY_SETTING, false) === true;
+    return vscode9.workspace.getConfiguration("allde").get(NGROK_USE_HTTP_PROXY_SETTING, false) === true;
   }
   /** HTTP proxy for the Cloudflare edge: http.proxy, else the system proxy; none when proxy support is off. */
   cloudflareEdgeProxyUrl() {
@@ -2864,13 +2864,13 @@ ${error2.message}`;
   async prepareQuickTunnelAttempt() {
     await this.tunnelProxy?.ensureForTunnels();
     const tunnelProxyMode = this.tunnelProxy?.tunnelProxyMode() ?? "system";
-    const setting = tunnelProxyMode === "node" ? "proxy" : tunnelProxyMode === "direct" ? "direct" : normalizeEdgeRouteSetting(vscode9.workspace.getConfiguration("opencode").get(CLOUDFLARE_EDGE_ROUTE_SETTING));
+    const setting = tunnelProxyMode === "node" ? "proxy" : tunnelProxyMode === "direct" ? "direct" : normalizeEdgeRouteSetting(vscode9.workspace.getConfiguration("allde").get(CLOUDFLARE_EDGE_ROUTE_SETTING));
     const proxyUrl = this.cloudflareEdgeProxyUrl();
     this.quickTunnelRoute = chooseQuickTunnelRoute({ setting, proxyAvailable: Boolean(proxyUrl), directFailed: this.quickTunnelDirectFailed, proxyWorked: this.quickTunnelProxyWorked });
     const deadline2 = quickTunnelEdgeTimeoutMs({ setting, route: this.quickTunnelRoute, proxyAvailable: Boolean(proxyUrl) });
     this.quickTunnelProbeMs = deadline2 < QUICK_TUNNEL_EDGE_TIMEOUT_MS ? deadline2 : 0;
     this.quickTunnelProxyFallback = setting === "auto" && Boolean(proxyUrl) && this.quickTunnelRoute === "direct";
-    const configFile = import_node_path27.default.join(this.ocQuickTunnelDir || import_node_path27.default.join(import_node_os7.default.homedir(), ".opencode"), QUICK_TUNNEL_CONFIG_NAME); // hark-multi-exit-20261126: extra exits use their own config/credentials dir
+    const configFile = import_node_path27.default.join(this.ocQuickTunnelDir || import_node_path27.default.join(import_node_os7.default.homedir(), ".allde"), QUICK_TUNNEL_CONFIG_NAME); // hark-multi-exit-20261126: extra exits use their own config/credentials dir
     await (0, import_promises12.mkdir)(import_node_path27.default.dirname(configFile), { recursive: true });
     if (await (0, import_promises12.readFile)(configFile, "utf8").catch(() => "") !== QUICK_TUNNEL_CONFIG_TEXT) await (0, import_promises12.writeFile)(configFile, QUICK_TUNNEL_CONFIG_TEXT, "utf8");
     this.quickTunnelConfigFile = configFile;
@@ -2881,7 +2881,7 @@ ${error2.message}`;
       this.output.appendLine(`[bridge] quick tunnel: own cloudflared config, direct route (QUIC, falling back to HTTP/2)${this.quickTunnelProxyFallback ? `; the HTTP proxy route follows if no edge connection registers within ${Math.round(this.quickTunnelProbeMs / 1e3)} seconds` : ""}.`);
       return;
     }
-    if (!proxyUrl) throw new Error("The Cloudflare edge route is set to proxy, but no HTTP proxy is configured (http.proxy or the system proxy), so OpenCode could not reach the Cloudflare edge through a proxy.");
+    if (!proxyUrl) throw new Error("The Cloudflare edge route is set to proxy, but no HTTP proxy is configured (http.proxy or the system proxy), so AllDe could not reach the Cloudflare edge through a proxy.");
     if (!this.edgeRelay || this.edgeRelayProxy !== proxyUrl) {
       await this.closeEdgeRelay();
       this.edgeRelay = await startEdgeRelay({ proxyUrl, log: (line) => this.output.appendLine(line) });
@@ -3296,7 +3296,7 @@ ${error2.message}`;
           return;
         }
         if (lower.includes("err_ngrok_9009") || lower.includes("pay-as-you-go")) {
-          finish(new Error(`ngrok cannot run through an HTTP/S proxy on the Free plan (ERR_NGROK_9009). Bridge starts ngrok with proxy variables removed, so check the ngrok config file (for example %LOCALAPPDATA%\\ngrok\\ngrok.yml) for a proxy_url entry and remove it, switch the proxy client to TUN mode with the system proxy off, or upgrade ngrok to a Pay-as-you-go plan and set opencode.bridge.ngrokUseHttpProxy to reuse this proxy. ${output2.trim().slice(-2e3)}`));
+          finish(new Error(`ngrok cannot run through an HTTP/S proxy on the Free plan (ERR_NGROK_9009). Bridge starts ngrok with proxy variables removed, so check the ngrok config file (for example %LOCALAPPDATA%\\ngrok\\ngrok.yml) for a proxy_url entry and remove it, switch the proxy client to TUN mode with the system proxy off, or upgrade ngrok to a Pay-as-you-go plan and set allde.bridge.ngrokUseHttpProxy to reuse this proxy. ${output2.trim().slice(-2e3)}`));
           return;
         }
         if (lower.includes("err_ngrok_") || lower.includes("endpoint is already online") || lower.includes("failed to start tunnel")) {
@@ -3365,7 +3365,7 @@ ${error2.message}`;
     }
   }
   async waitForPublicHealth(child) {
-    const configuredTimeout = vscode9.workspace.getConfiguration("opencode").get(PUBLIC_HEALTH_STARTUP_TIMEOUT_SETTING, DEFAULT_PUBLIC_HEALTH_STARTUP_TIMEOUT_MS);
+    const configuredTimeout = vscode9.workspace.getConfiguration("allde").get(PUBLIC_HEALTH_STARTUP_TIMEOUT_SETTING, DEFAULT_PUBLIC_HEALTH_STARTUP_TIMEOUT_MS);
     const timeoutMs = typeof configuredTimeout === "number" && Number.isFinite(configuredTimeout) ? Math.min(Math.max(configuredTimeout, 5e3), 12e4) : DEFAULT_PUBLIC_HEALTH_STARTUP_TIMEOUT_MS;
     const deadline2 = Date.now() + timeoutMs;
     let consecutiveDeterministicFailures = 0;
@@ -3606,7 +3606,7 @@ ${error2.message}`;
   }
   /** Master switch for Agent Skills; JSON manifests are never affected. */
   skillsEnabled() {
-    return vscode9.workspace.getConfiguration("opencode").get(BRIDGE_SKILLS_ENABLED_SETTING, true);
+    return vscode9.workspace.getConfiguration("allde").get(BRIDGE_SKILLS_ENABLED_SETTING, true);
   }
   customToolRoots() {
     return vscode9.workspace.workspaceFolders?.map((folder) => folder.uri.fsPath) ?? [];
@@ -3628,7 +3628,7 @@ ${error2.message}`;
     if (ocWrite && ocMode !== "device") {
       const ocList = ocMode === "readonly" ? [] : this.ocWsList().filter((w) => !w.readOnly).map((w) => w.path);
       if (ocMode !== "readonly") { try { const sk = globalSkillsDirectory(); if (sk && !ocList.some((r) => import_node_path27.default.resolve(r).toLowerCase() === import_node_path27.default.resolve(sk).toLowerCase())) ocList.push(sk); } catch {} }
-      if (!ocList.length) throw new Error(ocMode === "readonly" ? "READ_ONLY_MODE: Bridge 当前是「只读」档位，不能修改任何文件。请让用户在 OpenCode 状态栏的 MCP 权限里切换。" : "NO_WRITABLE_WORKSPACE: Bridge 当前是「工作区」档位，但没有可写的工作区文件夹。请让用户在 OpenCode 里添加工作区。");
+      if (!ocList.length) throw new Error(ocMode === "readonly" ? "READ_ONLY_MODE: Bridge 当前是「只读」档位，不能修改任何文件。请让用户在 AllDe 状态栏的 MCP 权限里切换。" : "NO_WRITABLE_WORKSPACE: Bridge 当前是「工作区」档位，但没有可写的工作区文件夹。请让用户在 AllDe 里添加工作区。");
       return ocList;
     }
     const roots2 = this.ocWsList().map((w) => w.path);
@@ -3657,13 +3657,13 @@ ${error2.message}`;
   /* hark-ws-v2-20261127: Bridge 工作区列表 = 当前窗口打开的文件夹（自动）+ 固定的文件夹 + 默认工作区（没打开文件夹时）。
      状态存在 globalState，跨窗口共用；每个文件夹可单独设为只读；第一个是「当前」工作区。 */
   ocWsState() {
-    const v = this.context.globalState.get("opencode.bridge.workspaces.v2");
+    const v = this.context.globalState.get("allde.bridge.workspaces.v2");
     const s = v && typeof v === "object" ? v : {};
     const strs = (a) => Array.isArray(a) ? a.filter((p) => typeof p === "string" && p) : [];
     return { pinned: strs(s.pinned), readOnly: strs(s.readOnly), active: typeof s.active === "string" ? s.active : "", defaultPath: typeof s.defaultPath === "string" ? s.defaultPath : "" };
   }
   async ocWsSave(next) {
-    await this.context.globalState.update("opencode.bridge.workspaces.v2", next);
+    await this.context.globalState.update("allde.bridge.workspaces.v2", next);
     this.revision += 1;
     try { globalThis.__ocBridgeWsChanged?.(); } catch {}
   }
@@ -3694,11 +3694,11 @@ ${error2.message}`;
     const mode = this.readWorkspaceScope();
     const label = mode === "workspace" ? "workspace — read anywhere, modify only the writable workspaces" : mode === "readonly" ? "read-only — no file may be modified" : "entire device — read and modify anywhere on this PC";
     const list = this.ocWsList();
-    return `\nBridge permission level: ${label}.\nWorkspaces (active first):\n` + (list.length ? list.map((w) => `- ${w.name} — ${w.path}${w.active ? " [active]" : ""}${w.readOnly ? " [read-only]" : ""}${w.auto ? " [open in OpenCode]" : ""}${w.isDefault ? " [default]" : ""}`).join("\n") : "- (none)") + "\nProtected at every level (apply_patch never writes there): .git directories, the OpenCode program directory, and folders marked read-only.";
+    return `\nBridge permission level: ${label}.\nWorkspaces (active first):\n` + (list.length ? list.map((w) => `- ${w.name} — ${w.path}${w.active ? " [active]" : ""}${w.readOnly ? " [read-only]" : ""}${w.auto ? " [open in AllDe]" : ""}${w.isDefault ? " [default]" : ""}`).join("\n") : "- (none)") + "\nProtected at every level (apply_patch never writes there): .git directories, the AllDe program directory, and folders marked read-only.";
   }
   ocWsWriteGuard(paths, isolated) {
     const mode = this.readWorkspaceScope();
-    if (mode === "readonly") return "Bridge 当前是「只读」档位，不能修改任何文件。请让用户在 OpenCode 状态栏的 MCP 权限里切换档位。";
+    if (mode === "readonly") return "Bridge 当前是「只读」档位，不能修改任何文件。请让用户在 AllDe 状态栏的 MCP 权限里切换档位。";
     const sep = import_node_path27.default.sep;
     const under = (k, root) => k === root || k.startsWith(root + sep);
     const list = this.ocWsList();
@@ -3714,7 +3714,7 @@ ${error2.message}`;
       if (!abs) continue;
       const k = this.ocWsKey(abs);
       if (k.split(/[\\/]/).includes(".git")) return `受保护路径：${abs}（.git 目录不允许直接修改，请用 git 命令）。`;
-      if (under(k, install) && !under(k, data)) return `受保护路径：${abs}（OpenCode 程序目录不允许修改）。`;
+      if (under(k, install) && !under(k, data)) return `受保护路径：${abs}（AllDe 程序目录不允许修改）。`;
       const roHit = list.find((w) => w.readOnly && under(k, w.key));
       if (roHit) return `「${roHit.name}」被设为只读工作区，不能修改 ${abs}。`;
       if (mode === "workspace" && !isolated && !(skills && under(k, skills)) && !list.some((w) => !w.readOnly && under(k, w.key))) return `Bridge 当前是「工作区」档位：只能修改工作区里的文件，${abs} 不在可写工作区里。可以让用户把它加入工作区，或切换到「整机」档位。`;
@@ -3736,7 +3736,7 @@ ${error2.message}`;
         const list = this.ocWsList();
         const ql = q.toLowerCase();
         const hit = (q && list.find((w) => w.key === this.ocWsKey(q))) || list.find((w) => w.name.toLowerCase() === ql) || list.find((w) => ql && w.name.toLowerCase().includes(ql));
-        if (!hit) return { isError: true, content: [{ type: "text", text: `没有找到工作区「${q}」。可用的工作区：${list.map((w) => w.name).join("、") || "（无）"}。新的文件夹需要用户在 OpenCode 里添加。` }] };
+        if (!hit) return { isError: true, content: [{ type: "text", text: `没有找到工作区「${q}」。可用的工作区：${list.map((w) => w.name).join("、") || "（无）"}。新的文件夹需要用户在 AllDe 里添加。` }] };
         const st = this.ocWsState();
         st.active = hit.path;
         await this.ocWsSave(st);
@@ -3746,7 +3746,7 @@ ${error2.message}`;
     })();
   }
   async ocWsSetMode(value) {
-    const cfg = vscode9.workspace.getConfiguration("opencode");
+    const cfg = vscode9.workspace.getConfiguration("allde");
     const info = cfg.inspect(BRIDGE_WORKSPACE_SCOPE_SETTING);
     const target = info?.workspaceFolderValue !== void 0 ? vscode9.ConfigurationTarget.WorkspaceFolder : info?.workspaceValue !== void 0 ? vscode9.ConfigurationTarget.Workspace : vscode9.ConfigurationTarget.Global;
     await cfg.update(BRIDGE_WORKSPACE_SCOPE_SETTING, value, target);
@@ -3851,7 +3851,7 @@ ${error2.message}`;
      每个额外出口是 BridgeManager 的影子对象（原型继承）：复用同一套启动 / 掉线重连代码，
      但进程、地址、秘密路径、租约都是它自己的（写到影子自身属性上，不影响主隧道）。 */
   ocExtraExitProviders() { return ["cloudflare", "cloudflare-named", "ngrok", "tailscale"]; }
-  ocExtraExitSaved() { const v = this.context.globalState.get("opencode.bridge.extraExits"); return Array.isArray(v) ? v.filter((p) => this.ocExtraExitProviders().includes(p)) : []; }
+  ocExtraExitSaved() { const v = this.context.globalState.get("allde.bridge.extraExits"); return Array.isArray(v) ? v.filter((p) => this.ocExtraExitProviders().includes(p)) : []; }
   ocExtraExitRoutes() { return globalThis.__ocBridgeExtraRoutes ??= new Set(); }
   ocCurrentModeActive() {
     return this.state === "starting" || (this.state === "running" && (!this.ocPrimaryOff || this.ocPrimaryStarting === true));
@@ -3899,7 +3899,7 @@ ${error2.message}`;
   }
   async ocExtraExitToken(provider, rotate = false) {
     try { const durable = rotate ? rotateBridgeRouteTokenForProvider(provider) : readBridgeRouteTokenForProvider(provider); if (typeof durable === "string" && durable) return durable; } catch {} // hark-indep-tunnels-20261127
-    const key = `opencode.bridge.extraExitToken.${provider}`;
+    const key = `allde.bridge.extraExitToken.${provider}`;
     let token = rotate ? "" : this.context.globalState.get(key);
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{24,}$/.test(token)) {
       token = require("node:crypto").randomBytes(24).toString("base64url");
@@ -3928,13 +3928,13 @@ ${error2.message}`;
   ocExtraExitAutoStart() {
     // hark-indep-tunnels-20261127: 每条隧道独立开关——启动 Bridge 只开当前点的那一条，不再把以前开过的一起拉起来。
     if (this.ocIsExtraExit) return;
-    if (this.ocExtraExitSaved().length) void this.context.globalState.update("opencode.bridge.extraExits", []);
+    if (this.ocExtraExitSaved().length) void this.context.globalState.update("allde.bridge.extraExits", []);
   }
   async ocExtraExitSetEnabled(provider, enabled) {
     if (!this.ocExtraExitProviders().includes(provider)) throw new Error(`未知的隧道类型：${provider}`);
     const saved = this.ocExtraExitSaved().filter((p) => p !== provider);
     if (enabled) saved.push(provider);
-    await this.context.globalState.update("opencode.bridge.extraExits", saved);
+    await this.context.globalState.update("allde.bridge.extraExits", saved);
     this.ocExtraExitErrors?.delete(provider);
     if (enabled) void this.ocExtraExitStart(provider);
     else { await this.ocExtraExitStop(provider); if (!this.ocIsExtraExit && this.ocPrimaryOff && !(this.ocExtraExits?.size)) return await this.stop(); } // hark-indep-tunnels-20261127
@@ -3966,7 +3966,7 @@ ${error2.message}`;
       edgeRelay: void 0, edgeRelayProxy: void 0, releaseTunnelLease: void 0, tunnelOwnerResources: void 0,
       cancelCloudflareRecoveryObserver: void 0, cancelNgrokRecoveryProbe: void 0, ngrokSessionOffline: false, cloudflareSessionOffline: false,
       cloudflareConnectionObservers: new Map(), tunnelInstalled: void 0, tunnelVersion: void 0, tunnelConfigValid: void 0, lastHealth: void 0,
-      ocNamedPortProxy: void 0, ocQuickTunnelDir: import_node_path27.default.join(import_node_os7.default.homedir(), ".opencode", `extra-exit-${provider}`)
+      ocNamedPortProxy: void 0, ocQuickTunnelDir: import_node_path27.default.join(import_node_os7.default.homedir(), ".allde", `extra-exit-${provider}`)
     });
     this.ocExtraExits.set(provider, s);
     this.ocExtraExitErrors.delete(provider);
@@ -4001,7 +4001,7 @@ ${error2.message}`;
       try {
         s.releaseTunnelLease = await acquireBridgeTunnelLease(s.currentTunnelLeaseResources());
       } catch (error2) {
-        if (isBridgeTunnelLeaseConflict(error2)) throw new Error(`${provider} 已被另一个 OpenCode 窗口占用。`);
+        if (isBridgeTunnelLeaseConflict(error2)) throw new Error(`${provider} 已被另一个 AllDe 窗口占用。`);
         throw error2;
       }
       if (cancelled()) return;
@@ -4137,7 +4137,7 @@ ${error2.message}`;
       try {
         this.releaseTunnelLease = await acquireBridgeTunnelLease(this.currentTunnelLeaseResources());
       } catch (error2) {
-        if (isBridgeTunnelLeaseConflict(error2)) throw new Error(`${this.tunnelProvider} 已被另一个 OpenCode 窗口占用。`);
+        if (isBridgeTunnelLeaseConflict(error2)) throw new Error(`${this.tunnelProvider} 已被另一个 AllDe 窗口占用。`);
         throw error2;
       }
       await this.reclaimPreviousTunnelOwner();
@@ -4213,7 +4213,7 @@ ${error2.message}`;
           configuredDomain: this.configuredDomain, configuredNamedDomain: this.configuredNamedDomain, namedTunnelToken: this.namedTunnelToken, namedTunnelLocalPort: this.namedTunnelLocalPort,
           tailscaleExecutable: this.tailscaleExecutable, tailscaleSocket: this.tailscaleSocket, tailscaleDomain: this.tailscaleDomain,
           ngrokExecutable: this.ngrokExecutable, cloudflaredExecutable: this.cloudflaredExecutable,
-          ocQuickTunnelDir: import_node_path27.default.join(import_node_os7.default.homedir(), ".opencode", `extra-exit-${prev}`)
+          ocQuickTunnelDir: import_node_path27.default.join(import_node_os7.default.homedir(), ".allde", `extra-exit-${prev}`)
         });
         for (const key of fields) moved[key] = this[key];
         Object.defineProperty(moved, "routeToken", { value: routeToken, writable: true, configurable: true, enumerable: true });
@@ -4243,7 +4243,7 @@ ${error2.message}`;
       this.tunnelConfigValid = void 0;
       this.lastError = void 0;
       this.startFailure = void 0;
-      await vscode9.workspace.getConfiguration("opencode").update(TUNNEL_PROVIDER_SETTING, next, vscode9.ConfigurationTarget.Global);
+      await vscode9.workspace.getConfiguration("allde").update(TUNNEL_PROVIDER_SETTING, next, vscode9.ConfigurationTarget.Global);
       await this.routeIdentity.initialize();
       // 3. 新模式：已作为额外出口开着就整体接回（不重启），否则保持关闭
       if (incoming && this.ocExtraExits.get(next) === incoming && incoming.tunnelProcess && incoming.tunnelProcess.exitCode === null && incoming.tunnelProcess.signalCode === null) {
@@ -4316,7 +4316,7 @@ ${error2.message}`;
   }
   logDuringShutdown(message2) {
     try {
-      globalThis.__opencodeBridgeLog ??= (m) => { try { this.output.appendLine(m); } catch {} };
+      globalThis.__alldeBridgeLog ??= (m) => { try { this.output.appendLine(m); } catch {} };
       this.output.appendLine(message2);
     } catch {
     }
@@ -4398,18 +4398,18 @@ ${error2.message}`;
   }
 };
 /* bridge-stop-fix: 停止 Bridge 的每一步都有时限，超时就记一笔继续往下走（不再无限等某个子进程/连接） */
-function __ocDeadline(promise, ms, label) { let timer; return Promise.race([Promise.resolve(promise).catch((error2) => { throw error2; }), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`[bridge] ${label} 停止超时 ${ms / 1e3}s，已跳过`)), ms); timer.unref?.(); })]).finally(() => clearTimeout(timer)).catch((error2) => { try { globalThis.__opencodeBridgeLog?.(String(error2?.message ?? error2)); } catch {} }); }
-// opencode-reaper: 扩展宿主退出（关 OpenCode / 重载窗口 / 崩溃）时，由一个独立的小进程结束本宿主启动的全部子孙进程（含孤儿），
-// 不再出现「OpenCode 关了但文件夹被占用、显示正在运行」。只在 Windows 上；每个扩展宿主一次。
-(() => { try { if (process.platform !== "win32" || globalThis.__opencodeReaperStarted) return; globalThis.__opencodeReaperStarted = true;
+function __ocDeadline(promise, ms, label) { let timer; return Promise.race([Promise.resolve(promise).catch((error2) => { throw error2; }), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`[bridge] ${label} 停止超时 ${ms / 1e3}s，已跳过`)), ms); timer.unref?.(); })]).finally(() => clearTimeout(timer)).catch((error2) => { try { globalThis.__alldeBridgeLog?.(String(error2?.message ?? error2)); } catch {} }); }
+// allde-reaper: 扩展宿主退出（关 AllDe / 重载窗口 / 崩溃）时，由一个独立的小进程结束本宿主启动的全部子孙进程（含孤儿），
+// 不再出现「AllDe 关了但文件夹被占用、显示正在运行」。只在 Windows 上；每个扩展宿主一次。
+(() => { try { if (process.platform !== "win32" || globalThis.__alldeReaperStarted) return; globalThis.__alldeReaperStarted = true;
   const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), cp = require("node:child_process");
-  const file = path.join(os.tmpdir(), "opencode-reaper-v2.ps1"); const body = "\ufeffparam([int]$eh,[int]$main,[string]$app)\n# hark-reaper-safe-20261127\n# opencode-reaper: Windows \u4e0d\u4f1a\u968f\u7236\u8fdb\u7a0b\u7ed3\u675f\u5b50\u8fdb\u7a0b\u3002\u628a\u6269\u5c55\u5bbf\u4e3b\u653e\u8fdb Job\uff1a\u6269\u5c55\u5bbf\u4e3b\u9000\u51fa\uff08\u5173\u7a97\u53e3/\u91cd\u8f7d/\u5d29\u6e83\uff09\u5c31\u7ed3\u675f\u5b83\u542f\u52a8\u7684\u5168\u90e8\u5b50\u5b59\u8fdb\u7a0b\n# \uff08\u96a7\u9053\u3001tailscaled\u3001MCP \u670d\u52a1\u5668\u3001worker\u2026\uff0c\u5b64\u513f\u4e5f\u7b97\uff09\uff1bOpenCode \u4e3b\u8fdb\u7a0b\u4e5f\u9000\u51fa\u540e\uff0c\u518d\u6e05\u6389\u5b89\u88c5\u76ee\u5f55\u91cc\u6b8b\u7559\u7684 OpenCode.exe \u8fdb\u7a0b\u3002\n$ErrorActionPreference='SilentlyContinue'\nAdd-Type -TypeDefinition @\"\nusing System;using System.Runtime.InteropServices;\npublic static class OcJob{\n [DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode,SetLastError=true)] public static extern IntPtr CreateJobObject(IntPtr a,string n);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool AssignProcessToJobObject(IntPtr j,IntPtr p);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool TerminateJobObject(IntPtr j,uint c);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern IntPtr OpenProcess(uint a,bool i,int pid);\n [DllImport(\"kernel32.dll\")] public static extern uint WaitForSingleObject(IntPtr h,uint ms);\n [DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h);\n}\n\"@\n$acc=0x0100 -bor 0x0001 -bor 0x00100000 -bor 0x1000\n$hEh=[OcJob]::OpenProcess($acc,$false,$eh); $hMain=[OcJob]::OpenProcess($acc,$false,$main)\nif($hEh -eq [IntPtr]::Zero){exit}\n$je=[OcJob]::CreateJobObject([IntPtr]::Zero,$null)\nfunction Put($job,[int]$p){ if($p -eq $PID){return}; $h=[OcJob]::OpenProcess($acc,$false,$p); if($h -ne [IntPtr]::Zero){ [void][OcJob]::AssignProcessToJobObject($job,$h); [void][OcJob]::CloseHandle($h) } }\n[void][OcJob]::AssignProcessToJobObject($je,$hEh)\n# \u5df2\u7ecf\u5728\u8dd1\u7684\u5b50\u5b59\u8fdb\u7a0b\uff08\u672c\u811a\u672c\u4e4b\u524d\u542f\u52a8\u7684\uff09\u4e5f\u653e\u8fdb\u53bb\uff1b\u8df3\u8fc7\u522b\u7684 reaper\n$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine\nfunction Desc([int]$root){ $out=@(); $q=@($root); while($q.Count){ $c=$q[0]; $q=@($q|Select-Object -Skip 1); foreach($x in $all){ if($x.ParentProcessId -eq $c -and $x.ProcessId -ne $root -and $out -notcontains $x.ProcessId){ if(\"$($x.CommandLine)\" -like '*opencode-reaper*'){continue}; $out+=$x.ProcessId; $q+=$x.ProcessId } } }; $out }\n$ehKids=Desc $eh\nforeach($p in $ehKids){ Put $je $p }\n[void][OcJob]::WaitForSingleObject($hEh,[uint32]::MaxValue); $ehExit=Get-Date\nStart-Sleep -Milliseconds 1500\n[void][OcJob]::TerminateJobObject($je,0)\nif($hMain -ne [IntPtr]::Zero){\n  if([OcJob]::WaitForSingleObject($hMain,20000) -eq 0 -and $app){ Start-Sleep -Milliseconds 2500\n    $pre=($app.TrimEnd('\\')+'\\').ToLower()\n    $liveMain=Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $main -and $_.Name -eq 'OpenCode.exe' -and $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($pre) -and $_.CommandLine -notlike '*--type=*' -and $_.CommandLine -notlike '*--node-ipc*' }\n    if(-not $liveMain){ Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($pre) -and $_.CreationDate -lt $ehExit -and ($_.ParentProcessId -eq $main -or $_.ParentProcessId -eq $eh -or $ehKids -contains $_.ProcessId) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } } }\n}\n";
+  const file = path.join(os.tmpdir(), "allde-reaper-v2.ps1"); const body = "\ufeffparam([int]$eh,[int]$main,[string]$app)\n# hark-reaper-safe-20261127\n# allde-reaper: Windows \u4e0d\u4f1a\u968f\u7236\u8fdb\u7a0b\u7ed3\u675f\u5b50\u8fdb\u7a0b\u3002\u628a\u6269\u5c55\u5bbf\u4e3b\u653e\u8fdb Job\uff1a\u6269\u5c55\u5bbf\u4e3b\u9000\u51fa\uff08\u5173\u7a97\u53e3/\u91cd\u8f7d/\u5d29\u6e83\uff09\u5c31\u7ed3\u675f\u5b83\u542f\u52a8\u7684\u5168\u90e8\u5b50\u5b59\u8fdb\u7a0b\n# \uff08\u96a7\u9053\u3001tailscaled\u3001MCP \u670d\u52a1\u5668\u3001worker\u2026\uff0c\u5b64\u513f\u4e5f\u7b97\uff09\uff1bAllDe \u4e3b\u8fdb\u7a0b\u4e5f\u9000\u51fa\u540e\uff0c\u518d\u6e05\u6389\u5b89\u88c5\u76ee\u5f55\u91cc\u6b8b\u7559\u7684 AllDe.exe \u8fdb\u7a0b\u3002\n$ErrorActionPreference='SilentlyContinue'\nAdd-Type -TypeDefinition @\"\nusing System;using System.Runtime.InteropServices;\npublic static class OcJob{\n [DllImport(\"kernel32.dll\",CharSet=CharSet.Unicode,SetLastError=true)] public static extern IntPtr CreateJobObject(IntPtr a,string n);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool AssignProcessToJobObject(IntPtr j,IntPtr p);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool TerminateJobObject(IntPtr j,uint c);\n [DllImport(\"kernel32.dll\",SetLastError=true)] public static extern IntPtr OpenProcess(uint a,bool i,int pid);\n [DllImport(\"kernel32.dll\")] public static extern uint WaitForSingleObject(IntPtr h,uint ms);\n [DllImport(\"kernel32.dll\")] public static extern bool CloseHandle(IntPtr h);\n}\n\"@\n$acc=0x0100 -bor 0x0001 -bor 0x00100000 -bor 0x1000\n$hEh=[OcJob]::OpenProcess($acc,$false,$eh); $hMain=[OcJob]::OpenProcess($acc,$false,$main)\nif($hEh -eq [IntPtr]::Zero){exit}\n$je=[OcJob]::CreateJobObject([IntPtr]::Zero,$null)\nfunction Put($job,[int]$p){ if($p -eq $PID){return}; $h=[OcJob]::OpenProcess($acc,$false,$p); if($h -ne [IntPtr]::Zero){ [void][OcJob]::AssignProcessToJobObject($job,$h); [void][OcJob]::CloseHandle($h) } }\n[void][OcJob]::AssignProcessToJobObject($je,$hEh)\n# \u5df2\u7ecf\u5728\u8dd1\u7684\u5b50\u5b59\u8fdb\u7a0b\uff08\u672c\u811a\u672c\u4e4b\u524d\u542f\u52a8\u7684\uff09\u4e5f\u653e\u8fdb\u53bb\uff1b\u8df3\u8fc7\u522b\u7684 reaper\n$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine\nfunction Desc([int]$root){ $out=@(); $q=@($root); while($q.Count){ $c=$q[0]; $q=@($q|Select-Object -Skip 1); foreach($x in $all){ if($x.ParentProcessId -eq $c -and $x.ProcessId -ne $root -and $out -notcontains $x.ProcessId){ if(\"$($x.CommandLine)\" -like '*allde-reaper*'){continue}; $out+=$x.ProcessId; $q+=$x.ProcessId } } }; $out }\n$ehKids=Desc $eh\nforeach($p in $ehKids){ Put $je $p }\n[void][OcJob]::WaitForSingleObject($hEh,[uint32]::MaxValue); $ehExit=Get-Date\nStart-Sleep -Milliseconds 1500\n[void][OcJob]::TerminateJobObject($je,0)\nif($hMain -ne [IntPtr]::Zero){\n  if([OcJob]::WaitForSingleObject($hMain,20000) -eq 0 -and $app){ Start-Sleep -Milliseconds 2500\n    $pre=($app.TrimEnd('\\')+'\\').ToLower()\n    $liveMain=Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $main -and $_.Name -eq 'AllDe.exe' -and $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($pre) -and $_.CommandLine -notlike '*--type=*' -and $_.CommandLine -notlike '*--node-ipc*' }\n    if(-not $liveMain){ Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($pre) -and $_.CreationDate -lt $ehExit -and ($_.ParentProcessId -eq $main -or $_.ParentProcessId -eq $eh -or $ehKids -contains $_.ProcessId) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } } }\n}\n";
   try { if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== body) fs.writeFileSync(file, body, "utf8"); } catch {}
   const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const child = cp.spawn(ps, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", file, "-eh", String(process.pid), "-main", String(process.ppid || 0), "-app", path.dirname(process.execPath)], { detached: true, windowsHide: true, stdio: "ignore", cwd: process.env.SystemRoot || os.homedir() });
   child.on("error", () => {}); child.unref();
 } catch {} })();
 // Windows does not end child processes with their parent: track spawned helper trees and end them when the extension host exits,
-// so nothing keeps files under the portable install (e.g. data\tmp) open after OpenCode closes.
-var __ocChildTree = globalThis.__opencodeChildTree ??= (() => { const pids = new Set(); const killTree = (pid) => { if (!pid) return false; try { if (process.platform === "win32") { const r = require("node:child_process").spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3, stdio: "ignore" }); return r.status === 0; } process.kill(pid, "SIGKILL"); return true; } catch { return false; } }; process.once("exit", () => { for (const pid of pids) killTree(pid); pids.clear(); }); return { add: (pid) => { if (pid) pids.add(pid); }, delete: (pid) => { pids.delete(pid); }, killTree }; })();
+// so nothing keeps files under the portable install (e.g. data\tmp) open after AllDe closes.
+var __ocChildTree = globalThis.__alldeChildTree ??= (() => { const pids = new Set(); const killTree = (pid) => { if (!pid) return false; try { if (process.platform === "win32") { const r = require("node:child_process").spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3, stdio: "ignore" }); return r.status === 0; } process.kill(pid, "SIGKILL"); return true; } catch { return false; } }; process.once("exit", () => { for (const pid of pids) killTree(pid); pids.clear(); }); return { add: (pid) => { if (pid) pids.add(pid); }, delete: (pid) => { pids.delete(pid); }, killTree }; })();
 export { publicHealthFailure, cloudflaredEdgeFailureHint, bridgeWorkspaceScopeInstructions, normalizeHttpsHostname, normalizeNgrokDomain, normalizeCloudflareNamedDomain, normalizeNamedTunnelLocalPort, cancellationFromAbortSignal, import_node_child_process7, import_node_path27, import_node_util2, vscode9, import_promises12, import_node_os7, execFileAsync2, NGROK_DOMAIN_SETTING, NGROK_DOMAIN_STATE_KEY, CLOUDFLARE_NAMED_DOMAIN_SETTING, CLOUDFLARE_NAMED_DOMAIN_STATE_KEY, CLOUDFLARE_NAMED_TOKEN_SECRET, CLOUDFLARE_NAMED_LOCAL_PORT_SETTING, TUNNEL_PROVIDER_SETTING, CUSTOM_INSTRUCTIONS_SETTING, BRIDGE_SKILLS_ENABLED_SETTING, BRIDGE_WORKSPACE_SCOPE_SETTING, NGROK_USE_HTTP_PROXY_SETTING, DEFAULT_PUBLIC_HEALTH_STARTUP_TIMEOUT_MS, PUBLIC_HEALTH_STARTUP_TIMEOUT_SETTING, PUBLIC_HEALTH_REQUEST_TIMEOUT_MS, PUBLIC_HEALTH_POLL_INTERVAL_MS, PUBLIC_HEALTH_DETERMINISTIC_FAILURE_LIMIT, TUNNEL_RESTART_BACKOFF_MS, TUNNEL_TERMINATE_GRACE_MS, TUNNEL_KILL_GRACE_MS, NGROK_AGENT_API_BASE_URL, NGROK_AGENT_API_TIMEOUT_MS, CLOUDFLARED_WINGET_PACKAGE, DEFAULT_CLOUDFLARE_NAMED_LOCAL_PORT, BridgeManager };

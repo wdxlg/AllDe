@@ -1,5 +1,5 @@
-// handoff-compaction stage2: 上下文压缩与 handoff 交接卡的自动衔接（只用于 OpenCode 内置 agent 的压缩流程）。
-// - 压缩前/时：把本次压缩摘要自动存为 .opencode-project/HANDOFF.auto.json（不覆盖 AI 亲手写的 HANDOFF.json，
+// handoff-compaction stage2: 上下文压缩与 handoff 交接卡的自动衔接（只用于 AllDe 内置 agent 的压缩流程）。
+// - 压缩前/时：把本次压缩摘要自动存为 .allde-project/HANDOFF.auto.json（不覆盖 AI 亲手写的 HANDOFF.json，
 //   因为自动摘要没有经过 verified/not_verified 校验）；
 // - 压缩后：把 HANDOFF.json 交接卡渲染成短文本，随压缩摘要一起注入新上下文，等同于自动执行一次 handoff(action="start")。
 // 全部失败安全：任何读写错误都只记日志并返回空，绝不阻塞或打断压缩。
@@ -8,7 +8,7 @@ import path from "node:path";
 
 const HANDOFF_CARD_FILE = "HANDOFF.json";
 const HANDOFF_AUTO_FILE = "HANDOFF.auto.json";
-const HANDOFF_AUTO_FORMAT = "opencode-handoff-auto-v1";
+const HANDOFF_AUTO_FORMAT = "allde-handoff-auto-v1";
 const HANDOFF_INJECT_MAX_CHARS = 6000;
 const HANDOFF_AUTO_SUMMARY_MAX_CHARS = 60000;
 const HANDOFF_INJECT_MARK = "【交接卡（压缩后自动注入，等同 handoff start）】";
@@ -19,7 +19,7 @@ function handoffMemoryDirOf(workspaceRoot) {
   const root = workspaceRoot.trim();
   if (root === "scratch" || root === "global" || root === "subagent") return void 0;
   try {
-    const dir = path.join(root, ".opencode-project");
+    const dir = path.join(root, ".allde-project");
     return fs.statSync(dir).isDirectory() ? dir : void 0;
   } catch {
     return void 0;

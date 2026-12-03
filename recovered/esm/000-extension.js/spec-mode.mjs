@@ -1,11 +1,11 @@
-// 建议12：可选 Spec 模式（默认关闭，opencode.bridge.specMode）。
+// 建议12：可选 Spec 模式（默认关闭，allde.bridge.specMode）。
 // 开启后，新建的任务卡在动手前先按 需求 → 设计 → 任务 三段写规格，每段由本地用户在任务卡上评审通过；
 // 三段全部通过（或用户选择本任务跳过）之前，写文件与执行命令类工具一律拒绝。
-// 规格文件写在 <工作区>/.opencode/specs/<任务号前 8 位>/，不碰项目代码。
+// 规格文件写在 <工作区>/.allde/specs/<任务号前 8 位>/，不碰项目代码。
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 
-export const SPEC_DIR = ".opencode/specs";
+export const SPEC_DIR = ".allde/specs";
 export const SPEC_STAGES = ["requirements", "design", "tasks"];
 export const SPEC_STAGE_LABELS = { requirements: "需求", design: "设计", tasks: "任务" };
 const ENABLED_FILE = ".enabled-since.json";
@@ -19,7 +19,7 @@ export const SPEC_MODE_TOOL = {
   description: "Spec 模式开启时，新任务在改代码或执行命令前，必须依次提交三段规格并由本地用户在任务卡上评审通过："
     + "requirements（需求：目标、范围、验收标准）→ design（设计：方案、改动文件、风险）→ tasks（任务：可执行的步骤清单）。"
     + "mode=status 查看当前任务卡各段状态与文件路径；mode=submit 提交（或修订后重新提交）一段 stage 的 markdown 正文，"
-    + "服务端写入 .opencode/specs/<任务号>/<stage>.md 并在任务卡上请用户评审，直到用户回答才返回。"
+    + "服务端写入 .allde/specs/<任务号>/<stage>.md 并在任务卡上请用户评审，直到用户回答才返回。"
     + "用户选“需要修改”时会附带意见，请按意见修订后重新 submit 同一段；重新提交已通过的前序段会让后续段重新评审。"
     + "三段全部通过前，apply_patch / 写文件 / run_command 等会被拒绝（SPEC_APPROVAL_REQUIRED）。用户也可在需求评审时选择本任务跳过 Spec。",
   inputSchema: {

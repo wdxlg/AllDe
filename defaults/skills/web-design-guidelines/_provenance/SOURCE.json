@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "已附MIT许可的固定版本规则，默认离线读取；只有明确要求更新时才联网重新审阅。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance.",
     "Replaced live main-branch rule fetch with bundled, pinned MIT-licensed rule snapshot."
   ],

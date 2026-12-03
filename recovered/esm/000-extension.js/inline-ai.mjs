@@ -1,6 +1,6 @@
 // inline-ai-step01: 编辑器内的 AI，像 Cursor 的 Tab 补全和 Ctrl+K 行内修改。
-// · Tab 补全：停止输入片刻后，用 OpenCode 已接入的模型（vscode.lm，vendor opencode / opencode-codex）预测光标处要写的代码，
-//   以灰色幽灵文本显示，按 Tab 接受。状态栏「Tab AI」可开关；偏好的模型、开关存在 ~/.opencode/inline-ai.json。
+// · Tab 补全：停止输入片刻后，用 AllDe 已接入的模型（vscode.lm，vendor allde / allde-codex）预测光标处要写的代码，
+//   以灰色幽灵文本显示，按 Tab 接受。状态栏「Tab AI」可开关；偏好的模型、开关存在 ~/.allde/inline-ai.json。
 // · 行内修改（Ctrl+I）：选中代码后描述要怎么改，AI 直接改写选区并高亮；不选中时在光标处生成。改完弹出「接受 / 撤销」。
 import { __toESM } from "./module-0000.mjs";
 var vscodeI = __toESM(require("vscode"));
@@ -8,14 +8,14 @@ var fsI = __toESM(require("node:fs"));
 var pathI = __toESM(require("node:path"));
 var osI = __toESM(require("node:os"));
 
-const SETTINGS_FILE = pathI.join(osI.homedir(), ".opencode", "inline-ai.json");
-const VENDORS = ["opencode", "opencode-codex"];
+const SETTINGS_FILE = pathI.join(osI.homedir(), ".allde", "inline-ai.json");
+const VENDORS = ["allde", "allde-codex"];
 const FAST_MODEL = /mini|flash|haiku|lite|fast|nano|small|turbo/i;
 // inline-ai-follow-chat: no stored pick (tabModel/editModel unset) = follow the native Chat model.
 const AUTO_MODEL = "__auto__";
 
-/** Model for Tab / Ctrl+I. An explicit pick made with opencode.inlineAi.pickModel wins; otherwise follow the model
- * the native OpenCode Chat last used (vendor + id, reported by module-0177 on every turn); if that model is not
+/** Model for Tab / Ctrl+I. An explicit pick made with allde.inlineAi.pickModel wins; otherwise follow the model
+ * the native AllDe Chat last used (vendor + id, reported by module-0177 on every turn); if that model is not
  * available (or Chat was never used), fall back to the old automatic choice (fast model for Tab). */
 export function resolveInlineModel(all, kind, settings = {}, chatModel) {
   if (!Array.isArray(all) || !all.length) return void 0;
@@ -70,20 +70,20 @@ class InlineAi {
     this.subscriptions = [];
     this.pendingDecoration = vscodeI.window.createTextEditorDecorationType({ backgroundColor: new vscodeI.ThemeColor("diffEditor.insertedTextBackground"), isWholeLine: false });
     this.status = vscodeI.window.createStatusBarItem(vscodeI.StatusBarAlignment.Right, 101);
-    this.status.command = "opencode.inlineAi.toggleTab";
+    this.status.command = "allde.inlineAi.toggleTab";
     this.renderStatus();
     this.status.show();
     const reg = (id, fn) => this.subscriptions.push(vscodeI.commands.registerCommand(id, fn));
-    reg("opencode.inlineAi.toggleTab", () => this.toggleTab());
-    reg("opencode.inlineAi.pickModel", () => this.pickModelSetting());
-    reg("opencode.inlineEdit", () => this.inlineEdit());
+    reg("allde.inlineAi.toggleTab", () => this.toggleTab());
+    reg("allde.inlineAi.pickModel", () => this.pickModelSetting());
+    reg("allde.inlineEdit", () => this.inlineEdit());
     this.subscriptions.push(vscodeI.languages.registerInlineCompletionItemProvider({ pattern: "**" }, { provideInlineCompletionItems: (doc, pos, ctx, token) => this.complete(doc, pos, ctx, token) }));
   }
   renderStatus() {
     this.status.text = this.settings.tab ? "$(keyboard-tab) Tab AI" : "$(circle-slash) Tab AI";
     const chat = this.settings.chatModel;
     const label = (pref) => pref === AUTO_MODEL ? "自动" : pref || `跟随对话模型（${chat ? chat.name || chat.id : "尚未使用对话"}）`;
-    this.status.tooltip = `AI 代码补全：${this.settings.tab ? "已开启" : "已关闭"}（点击切换）\n行内修改：选中代码后按 Ctrl+I\n模型：补全 ${label(this.settings.tabModel)} · 修改 ${label(this.settings.editModel)}\n换模型：命令 opencode.inlineAi.pickModel`;
+    this.status.tooltip = `AI 代码补全：${this.settings.tab ? "已开启" : "已关闭"}（点击切换）\n行内修改：选中代码后按 Ctrl+I\n模型：补全 ${label(this.settings.tabModel)} · 修改 ${label(this.settings.editModel)}\n换模型：命令 allde.inlineAi.pickModel`;
   }
   toggleTab() {
     this.settings.tab = !this.settings.tab;
@@ -109,7 +109,7 @@ class InlineAi {
   }
   async pickModelSetting() {
     const all = await this.models();
-    if (!all.length) { void vscodeI.window.showWarningMessage("还没有可用的模型：先在 OpenCode 里配置模型。"); return; }
+    if (!all.length) { void vscodeI.window.showWarningMessage("还没有可用的模型：先在 AllDe 里配置模型。"); return; }
     const kind = await vscodeI.window.showQuickPick([{ label: "Tab 补全用的模型", kind: "tab" }, { label: "行内修改（Ctrl+I）用的模型", kind: "edit" }], { title: "选择要设置的功能" });
     if (!kind) return;
     const chat = globalThis.__ocNativeChatModel || this.settings.chatModel;
@@ -120,7 +120,7 @@ class InlineAi {
     this.renderStatus();
   }
   async ask(model, prompt, token) {
-    const res = await model.sendRequest([vscodeI.LanguageModelChatMessage.User(prompt)], { justification: "OpenCode 编辑器内 AI" }, token);
+    const res = await model.sendRequest([vscodeI.LanguageModelChatMessage.User(prompt)], { justification: "AllDe 编辑器内 AI" }, token);
     let out = "";
     for await (const part of res.text) { out += part; if (token?.isCancellationRequested) break; }
     return out;
@@ -183,7 +183,7 @@ class InlineAi {
     });
     if (!instruction?.trim()) return;
     const model = await this.pickModel("edit");
-    if (!model) { void vscodeI.window.showWarningMessage("还没有可用的模型：先在 OpenCode 里配置模型。"); return; }
+    if (!model) { void vscodeI.window.showWarningMessage("还没有可用的模型：先在 AllDe 里配置模型。"); return; }
     const range = generating ? new vscodeI.Range(sel.active, sel.active) : new vscodeI.Range(sel.start, sel.end);
     const original = doc.getText(range);
     const before = doc.getText(new vscodeI.Range(new vscodeI.Position(Math.max(0, range.start.line - 80), 0), range.start));

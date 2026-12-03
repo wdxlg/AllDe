@@ -660,7 +660,7 @@ var registry2 = Registry.as(Extensions4.Configuration);
       ["workbench.activityBar.location" /* ACTIVITY_BAR_LOCATION */]: {
         "type": "string",
         "enum": ["default", "top", "bottom", "hidden"],
-        // OpenCode activitybar-top-step01: 活动栏默认放在侧栏顶部（图标一排显示在侧栏标题上）
+        // AllDe activitybar-top-step01: 活动栏默认放在侧栏顶部（图标一排显示在侧栏标题上）
         "default": "top",
         "markdownDescription": localize(7024, null),
         "enumDescriptions": [
@@ -786,7 +786,7 @@ var registry2 = Registry.as(Extensions4.Configuration);
       },
       ["workbench.layoutControl.enabled" /* LAYOUT_ACTIONS */]: {
         "type": "boolean",
-        "default": false /* OpenCode-p13 */,
+        "default": false /* AllDe-p13 */,
         "markdownDescription": isWeb ? localize(7065, null) : localize(7064, null, "`#window.customTitleBarVisibility#`", "`never`"),
         agentsWindow: { default: true, readOnly: true }
       },

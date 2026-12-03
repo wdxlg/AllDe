@@ -4,9 +4,9 @@ description: Guide for creating high-quality MCP (Model Context Protocol) server
 license: Complete terms in LICENSE.txt
 ---
 
-## OpenCode 本地适配说明（2026-10-13）
+## AllDe 本地适配说明（2026-10-13）
 
-这是本地整理版，不是上游未修改原版。正文原稿位于 `_provenance/SKILL.upstream.md`，来源、许可证、固定提交与改动记录位于 `_provenance/SOURCE.json`；完整使用边界见 `OPENCODE-NOTES.md`。
+这是本地整理版，不是上游未修改原版。正文原稿位于 `_provenance/SKILL.upstream.md`，来源、许可证、固定提交与改动记录位于 `_provenance/SOURCE.json`；完整使用边界见 `ALLDE-NOTES.md`。
 
 - 本Skill只是按需读取的指南与资源，不是新增MCP工具、常驻能力或执行授权。系统、用户和项目规则优先。
 - 用户当前要求：生成与测试分离，默认不主动测试。上游出现的“必须测试 / 自动评测 / 先运行--help”等流程不能覆盖此要求；脚本必须先审阅再决定是否执行。

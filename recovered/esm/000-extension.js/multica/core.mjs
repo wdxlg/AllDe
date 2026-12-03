@@ -1,7 +1,7 @@
-// OpenCode × Multica-inspired operations layer — shared core.
-// Design borrowed from multica-ai/multica (ideas only; no Multica code is copied). Self-implemented for OpenCode.
-// State lives outside the repository: OPENCODE_MULTICA_HOME, else %LOCALAPPDATA%/OpenCode/shared-automation/multica,
-// else ~/.opencode-multica. Every feature reads one JSON config (multica.config.json in that directory).
+// AllDe × Multica-inspired operations layer — shared core.
+// Design borrowed from multica-ai/multica (ideas only; no Multica code is copied). Self-implemented for AllDe.
+// State lives outside the repository: ALLDE_MULTICA_HOME, else %LOCALAPPDATA%/AllDe/shared-automation/multica,
+// else ~/.allde-multica. Every feature reads one JSON config (multica.config.json in that directory).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,12 +26,12 @@ export const DEFAULT_CONFIG = Object.freeze({
 });
 
 export function multicaHome(env = process.env) {
-  if (env.OPENCODE_MULTICA_HOME) return path.resolve(env.OPENCODE_MULTICA_HOME);
-  if (env.OPENCODE_AUTOMATION_HOME) return path.join(path.resolve(env.OPENCODE_AUTOMATION_HOME), "multica");
-  if (env.OPENCODE_DATA_ROOT) return path.join(path.resolve(env.OPENCODE_DATA_ROOT), "shared-automation", "multica");
+  if (env.ALLDE_MULTICA_HOME) return path.resolve(env.ALLDE_MULTICA_HOME);
+  if (env.ALLDE_AUTOMATION_HOME) return path.join(path.resolve(env.ALLDE_AUTOMATION_HOME), "multica");
+  if (env.ALLDE_DATA_ROOT) return path.join(path.resolve(env.ALLDE_DATA_ROOT), "shared-automation", "multica");
   if (env === process.env && process.platform === "win32") {
     try {
-      const pf = path.join(env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "OpenCode", "data-location.json");
+      const pf = path.join(env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "AllDe", "data-location.json");
       if (fs.existsSync(pf)) {
         const ptr = JSON.parse(fs.readFileSync(pf, "utf8"));
         if (ptr && typeof ptr.dataRoot === "string" && ptr.dataRoot.trim()) {
@@ -41,11 +41,11 @@ export function multicaHome(env = process.env) {
     } catch {}
   }
   if (env.LOCALAPPDATA) {
-    const legacy = path.join(env.LOCALAPPDATA, "OpenCode", "shared-automation", "multica");
+    const legacy = path.join(env.LOCALAPPDATA, "AllDe", "shared-automation", "multica");
     if (env !== process.env || fs.existsSync(legacy)) return legacy;
-    return path.join(env.LOCALAPPDATA, "OpenCode", "Data", "shared-automation", "multica");
+    return path.join(env.LOCALAPPDATA, "AllDe", "Data", "shared-automation", "multica");
   }
-  return path.join(os.homedir(), ".opencode-multica");
+  return path.join(os.homedir(), ".allde-multica");
 }
 
 export function ensureDir(dir) { fs.mkdirSync(dir, { recursive: true }); return dir; }

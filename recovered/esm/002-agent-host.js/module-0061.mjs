@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/@modelcontextprotocol/client/dist/ajvProvider-97rDpkRx.mjs
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { __commonJSMin, __toESM2 } from "./module-0033.mjs";
 import { declaredDialect } from "./module-0034.mjs";
 
 
 // node_modules/@modelcontextprotocol/client/dist/ajvProvider-97rDpkRx.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports2) => {
   Object.defineProperty(exports2, "__esModule", { value: true });

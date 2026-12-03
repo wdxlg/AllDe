@@ -1,1 +1,1 @@
-{"name":"opencode-recovery-toolchain","version":"0.1.0","private":true,"dependencies":{"esbuild":"0.25.10"}}
+{"name":"allde-recovery-toolchain","version":"0.1.0","private":true,"dependencies":{"esbuild":"0.25.10"},"devDependencies":{"@resvg/resvg-js":"^2.6.2","rcedit":"^4.0.1"}}

@@ -217,6 +217,6 @@ CommandCenterCenterViewItem = __decorateClass([
   __decorateParam(7, IConfigurationService)
 ], CommandCenterCenterViewItem);
 
-// OpenCode ae-fix18: 去掉最上面中间的搜索框（快速打开仍可用 Ctrl+P），那里改放页面按钮
+// AllDe ae-fix18: 去掉最上面中间的搜索框（快速打开仍可用 Ctrl+P），那里改放页面按钮
 void MenuId.CommandCenterCenter;
 export { AGENT_STATUS_ENABLED_SETTING, CommandCenterControl, CommandCenterCenterViewItem };

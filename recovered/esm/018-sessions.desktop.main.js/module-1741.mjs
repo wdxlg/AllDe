@@ -589,7 +589,7 @@ var clientOwnedApprovalRootConfigKeys = /* @__PURE__ */ new Set([
   AgentHostEditAutoApprovePatternsConfigKey,
   AgentHostAutoReplyEnabledConfigKey
 ]);
-// OpenCode 018 compat: legacy autopilot config migration kept for sessions providers
+// AllDe 018 compat: legacy autopilot config migration kept for sessions providers
 function migrateLegacyAutopilotConfig(config) {
   if (!config || config["autoApprove"] !== "autopilot") {
     return config;

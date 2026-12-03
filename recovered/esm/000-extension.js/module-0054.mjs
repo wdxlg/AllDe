@@ -1,12 +1,12 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/custom-tool-manifest.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { DEFAULT_TIMEOUT_MS, MAX_DESCRIPTION_LENGTH, MAX_TIMEOUT_MS, MIN_DESCRIPTION_LENGTH, MIN_TIMEOUT_MS, RESERVED_TOOL_NAMES, TOOL_NAME_PATTERN, isRecord } from "./module-0029.mjs";
 
 
 // src/custom-tool-manifest.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_fs13 = require("node:fs");
 

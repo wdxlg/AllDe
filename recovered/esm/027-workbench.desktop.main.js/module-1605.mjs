@@ -203,7 +203,7 @@ var PanelPart = class extends AbstractPaneCompositePart {
     return true;
   }
   getCompositeBarPosition() {
-    // OpenCode panel-unify: 和左右侧栏、外沿格子完全一致——顶部独立图标排，下方一行当前窗口名字与专属工具栏
+    // AllDe panel-unify: 和左右侧栏、外沿格子完全一致——顶部独立图标排，下方一行当前窗口名字与专属工具栏
     if (this.ocUseUnifiedIconHeader()) return 0 /* TOP */;
     return 1 /* TITLE */;
   }

@@ -537,7 +537,7 @@ var ChatInputPart = class extends Disposable {
       this._updateInputContentContextKeys();
     }));
     this._register(this.configurationService.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("opencode.multiModel.enabled")) {
+      if (event.affectsConfiguration("allde.multiModel.enabled")) {
         this._updateInputContentContextKeys();
       }
     }));
@@ -1785,20 +1785,20 @@ var ChatInputPart = class extends Disposable {
     const inputHasText = !!this._inputEditor?.getModel()?.getValue().trim();
     this.inputEditorHasText.set(inputHasText);
     const hasSendableContent = inputHasText || this._attachmentModel.attachments.some(isExplicitFileOrImageVariableEntry);
-    // OpenCode enter-send-fix: never disable plain Enter or Send button on model-picker state (matches Ctrl+Shift+Enter)
+    // AllDe enter-send-fix: never disable plain Enter or Send button on model-picker state (matches Ctrl+Shift+Enter)
     this.inputEditorHasSendableContent.set(hasSendableContent);
     this.inputHasBranch.set(!inputHasText && !hasSendableContent && !this.hasNoAvailableModel() && !this.hasPendingProgrammaticModelSelection && this.isBranchEligible());
   }
   /**
-   * OpenCode multi-model: whether an empty send should re-answer the previous
+   * AllDe multi-model: whether an empty send should re-answer the previous
    * question as a new branch variant. Requires codeBranches, a Code snapshot, an existing turn,
-   * no request in progress and the opencode.multiModel.enabled setting.
+   * no request in progress and the allde.multiModel.enabled setting.
    */
   isBranchEligible() {
-    if (!(this.configurationService.getValue("opencode.multiModel.enabled") ?? true)) {
+    if (!(this.configurationService.getValue("allde.multiModel.enabled") ?? true)) {
       return false;
     }
-    if (!(this.configurationService.getValue("opencode.multiModel.codeBranches") ?? true)) {
+    if (!(this.configurationService.getValue("allde.multiModel.codeBranches") ?? true)) {
       return false;
     }
     const model = this._widget?.viewModel?.model;
@@ -1812,7 +1812,7 @@ var ChatInputPart = class extends Disposable {
     if (!lastResponse?.isComplete || lastResponse.isCanceled) {
       return false;
     }
-    return !!lastResponse.result?.metadata?.["opencodeBranchBase"];
+    return !!lastResponse.result?.metadata?.["alldeBranchBase"];
   }
   getOrCreateOptionEmitter(optionGroupId) {
     let emitter = this._chatSessionOptionEmitters.get(optionGroupId);
@@ -2511,7 +2511,7 @@ var ChatInputPart = class extends Disposable {
     this._inputEditor = this._register(scopedInstantiationService.createInstance(CodeEditorWidget, this._inputEditorElement, options3, editorOptions));
     this.updateInputEditorFontFamily();
     this._register(addDisposableListener(this._inputEditorElement, EventType.PASTE, (e4) => this.handleTerminalCommandPaste(e4), true));
-    // OpenCode fix: bind the dictation context keys to this input's own scoped
+    // AllDe fix: bind the dictation context keys to this input's own scoped
     // context key service. Binding them to the inherited (pane/root) service made
     // the recording/preparing state visible to every chat input sharing that scope,
     // so starting dictation in the Chat view also turned the voice UI on in the
@@ -2540,7 +2540,7 @@ var ChatInputPart = class extends Disposable {
         if (e4.browserEvent?.isComposing || e4.browserEvent?.keyCode === 229) {
           return;
         }
-        // OpenCode enter-send-fix: plain Enter in chat input always submits unless IME is composing or suggest widget is open
+        // AllDe enter-send-fix: plain Enter in chat input always submits unless IME is composing or suggest widget is open
         const suggestVisible = Boolean(inputScopedContextKeyService.getContextKeyValue("suggestWidgetVisible"));
         e4.preventDefault();
         if (suggestVisible) {

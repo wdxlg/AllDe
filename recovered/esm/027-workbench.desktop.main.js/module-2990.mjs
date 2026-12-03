@@ -88,7 +88,7 @@ var ListMcpServerCommand = class extends Action2 {
       precondition: ContextKeyExpr.and(ChatContextKeys.Setup.hidden.negate(), ChatContextKeys.Setup.disabledInWorkspace.negate()),
       menu: [{
         when: ContextKeyExpr.and(ContextKeyExpr.false() /* hark-nomcpbtn: 聊天/协作输入框不显示 MCP 服务器按钮 */, 
-          // OpenCode: 「自动连接 MCP」按钮常驻：以前只在 autostart=never 且有未知工具（或出错）时显示，
+          // AllDe: 「自动连接 MCP」按钮常驻：以前只在 autostart=never 且有未知工具（或出错）时显示，
           // 一开启自动连接就满足不了条件，按钮直接消失。现在始终显示，开/关由 toggled 与蓝色样式表示。
           ChatContextKeys.lockedToCodingAgent.negate(),
           ContextKeyExpr.and(ChatContextKeys.Setup.hidden.negate(), ChatContextKeys.Setup.disabledInWorkspace.negate())
@@ -774,7 +774,7 @@ var MCPServerActionRendering = class extends Disposable {
           super.render(container3);
           container3.classList.add("chat-mcp");
           container3.style.position = "relative";
-          // OpenCode: 自动连接 MCP 开关样式——开启为蓝色（主题 inputOption 激活色，带实色回退），关闭为普通按钮
+          // AllDe: 自动连接 MCP 开关样式——开启为蓝色（主题 inputOption 激活色，带实色回退），关闭为普通按钮
           this._register(autorun((r2) => {
             const on = config.read(r2) !== "never" /* Never */;
             const label = container3.querySelector(".action-label") || this.label;
@@ -789,7 +789,7 @@ var MCPServerActionRendering = class extends Disposable {
             }
             this.updateTooltip();
           }));
-          // OpenCode: 守护状态点——绿：全部就绪；黄：启动中/重连中/需授权；红：有服务器失败（仅自动连接开启时显示）
+          // AllDe: 守护状态点——绿：全部就绪；黄：启动中/重连中/需授权；红：有服务器失败（仅自动连接开启时显示）
           const guardDot = container3.appendChild($("span.oc-mcp-guard-dot"));
           guardDot.style.cssText = "position:absolute;right:1px;bottom:1px;width:7px;height:7px;border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px var(--vscode-editor-background, #1e1e1e);display:none";
           this._register(autorun((r2) => {
@@ -826,7 +826,7 @@ var MCPServerActionRendering = class extends Disposable {
           }));
         }
         async onClick(e) {
-          // OpenCode: 按钮就是「自动连接 MCP」开关：点一下开启（并立即启动未连接的服务器），再点关闭。
+          // AllDe: 按钮就是「自动连接 MCP」开关：点一下开启（并立即启动未连接的服务器），再点关闭。
           e.preventDefault();
           e.stopPropagation();
           const wasOn = config.get() !== "never" /* Never */;
@@ -886,7 +886,7 @@ var MCPServerActionRendering = class extends Disposable {
               single ? localize(16821, null, names) : localize(16820, null, names)
             );
           } else if (mcpService.guardianStatus?.get()?.enabled && mcpService.guardianStatus.get().servers.length) {
-            // OpenCode: 自动连接开启时，悬停列出每个服务器的状态、工具数和最后错误；点名字打开该服务器的操作（重启、查看输出等）
+            // AllDe: 自动连接开启时，悬停列出每个服务器的状态、工具数和最后错误；点名字打开该服务器的操作（重启、查看输出等）
             const names2 = { running: "🟢 已连接", starting: "🟡 启动中", retrying: "🟡 重连中", auth: "🟡 需要授权", failed: "🔴 失败（每 5 分钟重试）", error: "🔴 出错", stopped: "⚪ 未启动" };
             const rows = mcpService.guardianStatus.get().servers.map((s) => {
               const lk = createMarkdownCommandLink({ text: s.label, id: "workbench.mcp.serverOptions" /* ServerOptions */, arguments: [s.id], tooltip: "重启、停止或查看输出" });

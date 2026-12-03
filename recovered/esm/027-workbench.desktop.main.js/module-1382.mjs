@@ -608,7 +608,7 @@ var ViewPaneContainer = class extends Component {
   onDidRemoveViewDescriptors(removed) {
     removed = removed.sort((a, b) => b.index - a.index);
     const panesToRemove = [];
-    // OpenCode ae-fix30: 按视图 id 找要移除的面板，不按序号（序号和面板顺序对不上时会删掉别的视图，比如资源管理器/时间线，留下空白任务）
+    // AllDe ae-fix30: 按视图 id 找要移除的面板，不按序号（序号和面板顺序对不上时会删掉别的视图，比如资源管理器/时间线，留下空白任务）
     for (const { index: index2, viewDescriptor: vd } of removed) {
       const byId = vd ? this.paneItems.find((p) => p.pane.id === vd.id) : void 0;
       const paneItem = byId ?? this.paneItems[index2];

@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "指南适用于PostgreSQL，不要求开通Supabase；执行SQL、迁移、连接数据库、EXPLAIN ANALYZE需按实际影响取得授权。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

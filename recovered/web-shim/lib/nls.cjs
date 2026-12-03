@@ -1,6 +1,6 @@
-// OpenCode web-shim: UI language. Resolves the same language the desktop app uses (argv.json `locale`,
+// AllDe web-shim: UI language. Resolves the same language the desktop app uses (argv.json `locale`,
 // else the OS UI language) and builds the workbench message table from the matching language pack
-// (built-in `vscode-language-pack-*` or one installed in opencode/data/extensions), the way the desktop
+// (built-in `vscode-language-pack-*` or one installed in allde/data/extensions), the way the desktop
 // main process does (nls.keys.json + nls.messages.json + translations/main.i18n.json). Cached by mtimes.
 'use strict';
 const fs = require('fs');
@@ -26,9 +26,9 @@ function osLocale() {
 	try { return Intl.DateTimeFormat().resolvedOptions().locale || 'en'; } catch { return 'en'; }
 }
 
-function desktopLocale(opencodeRoot, override) {
+function desktopLocale(alldeRoot, override) {
 	if (override) { return override.toLowerCase(); }
-	try { const a = readJsonc(path.join(require('./data-root.cjs').resolveDataRoot(opencodeRoot), 'argv.json')); if (a.locale) { return String(a.locale).toLowerCase(); } } catch { }
+	try { const a = readJsonc(path.join(require('./data-root.cjs').resolveDataRoot(alldeRoot), 'argv.json')); if (a.locale) { return String(a.locale).toLowerCase(); } } catch { }
 	return osLocale().toLowerCase();
 }
 
@@ -67,15 +67,15 @@ function scanPacks(dirs, locale) {
 	return best;
 }
 
-function createNls({ app, opencodeRoot, cacheDir, locale: override, log }) {
+function createNls({ app, alldeRoot, cacheDir, locale: override, log }) {
 	let memo = null;
 	return {
-		packDir() { const l = desktopLocale(opencodeRoot, override); const p = findPack([path.join(app, 'extensions'), path.join(require('./data-root.cjs').resolveDataRoot(opencodeRoot), 'extensions')], l); return p && p.dir; },
+		packDir() { const l = desktopLocale(alldeRoot, override); const p = findPack([path.join(app, 'extensions'), path.join(require('./data-root.cjs').resolveDataRoot(alldeRoot), 'extensions')], l); return p && p.dir; },
 		resolve() {
 			const keysFile = path.join(app, 'out', 'nls.keys.json');
 			const msgFile = path.join(app, 'out', 'nls.messages.json');
-			const locale = desktopLocale(opencodeRoot, override);
-			const pack = locale === 'en' || locale.startsWith('en-') ? null : findPack([path.join(app, 'extensions'), path.join(require('./data-root.cjs').resolveDataRoot(opencodeRoot), 'extensions')], locale);
+			const locale = desktopLocale(alldeRoot, override);
+			const pack = locale === 'en' || locale.startsWith('en-') ? null : findPack([path.join(app, 'extensions'), path.join(require('./data-root.cjs').resolveDataRoot(alldeRoot), 'extensions')], locale);
 			const sig = [locale, ...[keysFile, msgFile, pack && pack.main].map(f => { try { const s = fs.statSync(f); return f + ':' + s.size + ':' + s.mtimeMs; } catch { return '-'; } })].join('|');
 			if (memo && memo.sig === sig) { return memo.value; }
 			let defaults = [];

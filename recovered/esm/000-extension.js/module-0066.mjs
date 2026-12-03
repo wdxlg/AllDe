@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-secret-admin.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-secret-admin.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { EXTERNAL_MCP_MAX_SECRET_FIELDS, validateSecretName, validateSecretValue } from "./module-0063.mjs";
 import { validateExternalMcpUrl } from "./module-0060.mjs";
 
 
-// extensions/opencode/src/external-mcp-secret-admin.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-secret-admin.ts
+init_define_ALLDE_BUILD_INFO();
 
 function find(catalog, id) {
   const server = typeof id === "string" ? catalog.snapshot().servers.find((item) => item.id === id) : void 0;
@@ -112,7 +112,7 @@ async function setProxyMode(catalog, id, mode, proxy) {
     }
   }
   await catalog.updateServer(find(catalog, id).id, async (server, store) => {
-    if (server.transport !== "stdio") throw new Error("\u53EA\u6709 stdio \u670D\u52A1\u53EF\u4EE5\u5355\u72EC\u8BBE\u7F6E\u7F51\u7EDC\u4EE3\u7406\uFF1BHTTP \u670D\u52A1\u4F7F\u7528 OpenCode \u7684\u7F51\u7EDC\u8BBE\u7F6E\u3002");
+    if (server.transport !== "stdio") throw new Error("\u53EA\u6709 stdio \u670D\u52A1\u53EF\u4EE5\u5355\u72EC\u8BBE\u7F6E\u7F51\u7EDC\u4EE3\u7406\uFF1BHTTP \u670D\u52A1\u4F7F\u7528 AllDe \u7684\u7F51\u7EDC\u8BBE\u7F6E\u3002");
     const obsolete = server.proxyRef ? [server.proxyRef] : [];
     if (mode === "inherit") delete server.proxyMode;
     else server.proxyMode = mode;

@@ -1,8 +1,8 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: <bundle-preamble>
 
-const __opencodeImportMetaUrl = require("node:url").pathToFileURL(__filename).href;
+const __alldeImportMetaUrl = require("node:url").pathToFileURL(__filename).href;
 
 "use strict";
 
@@ -59,9 +59,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 
 
-// <define:__OPENCODE_BUILD_INFO__>
-var init_define_OPENCODE_BUILD_INFO = __esm({
-  "<define:__OPENCODE_BUILD_INFO__>"() {
+// <define:__ALLDE_BUILD_INFO__>
+var init_define_ALLDE_BUILD_INFO = __esm({
+  "<define:__ALLDE_BUILD_INFO__>"() {
   }
 });
-export { __opencodeImportMetaUrl, __create, __defProp, __getOwnPropDesc, __getOwnPropNames, __getProtoOf, __hasOwnProp, __esm, __commonJS, __export, __copyProps, __toESM, init_define_OPENCODE_BUILD_INFO };
+export { __alldeImportMetaUrl, __create, __defProp, __getOwnPropDesc, __getOwnPropNames, __getProtoOf, __hasOwnProp, __esm, __commonJS, __export, __copyProps, __toESM, init_define_ALLDE_BUILD_INFO };

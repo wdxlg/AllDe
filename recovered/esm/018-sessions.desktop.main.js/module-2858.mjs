@@ -10,7 +10,7 @@ import { CancellationTokenSource } from "./module-0025.mjs";
 import { log } from "./module-0095.mjs";
 import { autorun } from "./module-0052.mjs";
 import { McpServerRequestHandler } from "./module-2857.mjs";
-import { openCodeMcpLaunchOptions } from "./module-2855.mjs";
+import { allDeMcpLaunchOptions } from "./module-2855.mjs";
 import { CancellationError } from "./module-0004.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
@@ -88,7 +88,7 @@ var McpServerConnection = class extends Disposable {
           logger: this._logger,
           requestLogLevel: this.definition.devMode ? 3 /* Info */ : 2 /* Debug */,
           taskManager: this._taskManager,
-          requestTimeoutMs: openCodeMcpLaunchOptions(this.launchDefinition).timeoutMs
+          requestTimeoutMs: allDeMcpLaunchOptions(this.launchDefinition).timeoutMs
         }, cts.token).then(
           (handler) => {
             if (!store.isDisposed) {

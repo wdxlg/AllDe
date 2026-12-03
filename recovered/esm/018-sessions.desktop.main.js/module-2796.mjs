@@ -4,7 +4,7 @@
 
 
 // src/vs/workbench/contrib/chat/browser/agentHostCompletionAction.ts
-// OpenCode: 旧「默认审批」体系（autoApprove / autopilot 级别与提权确认框）已删除。
+// AllDe: 旧「默认审批」体系（autoApprove / autopilot 级别与提权确认框）已删除。
 // agent-host 补全项若会把会话提升到自动批准或 Autopilot（如 /yolo、/allow-all、/autopilot），工作台不再提供也不再应用。
 function isElevatedApprovalConfig(config) {
   if (!config) {

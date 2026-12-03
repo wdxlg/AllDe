@@ -8,7 +8,7 @@
   },
   "modules": [
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/ms/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -21,7 +21,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/debug/src/common.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -34,7 +34,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/debug/src/browser.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -47,7 +47,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/debug/src/node.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -60,7 +60,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/debug/src/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -73,7 +73,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/agent-base/dist/helpers.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -86,7 +86,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/agent-base/dist/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -99,7 +99,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/https-proxy-agent/dist/parse-proxy-response.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -112,7 +112,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/https-proxy-agent/dist/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -125,7 +125,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/isexe/windows.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -142,7 +142,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/isexe/mode.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -159,7 +159,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/isexe/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -176,7 +176,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/which/which.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -193,7 +193,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/path-key/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -210,7 +210,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/cross-spawn/lib/util/resolveCommand.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -227,7 +227,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/cross-spawn/lib/util/escape.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -244,7 +244,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/shebang-regex/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -261,7 +261,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/shebang-command/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -278,7 +278,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/cross-spawn/lib/util/readShebang.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -295,7 +295,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/cross-spawn/lib/parse.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -312,7 +312,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/cross-spawn/lib/enoent.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -329,7 +329,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/cross-spawn/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -346,10 +346,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/extension.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/extension.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/extension.ts",
+      "preservedSource": "resources/app/extensions/allde/src/extension.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -367,10 +367,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/skill-center.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/skill-center.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/skill-center.ts",
+      "preservedSource": "resources/app/extensions/allde/src/skill-center.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -384,7 +384,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/global-skill-paths.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -397,7 +397,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/global-skill-settings.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -410,7 +410,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/global-skill-catalog.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -427,7 +427,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/custom-tool-skill.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -444,7 +444,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/custom-tool-contract.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -461,7 +461,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/file-tool-registry.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -490,7 +490,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/apply-patch.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -523,7 +523,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/canonical-diff.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -544,7 +544,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/apply-patch-directories.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -565,7 +565,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/workspace-paths.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -586,7 +586,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/file-tool-input-compat.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -607,7 +607,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/find-files.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -636,7 +636,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/ripgrep-diagnostics.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -657,7 +657,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/read-files.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -678,7 +678,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/read-image.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -699,7 +699,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/search-files.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -720,7 +720,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/tool-input-validation.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -741,7 +741,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/ide-tool-definitions.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -766,7 +766,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-agent-instructions.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -783,7 +783,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/global-skill-import.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -800,7 +800,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/custom-tool-skill-import.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -813,7 +813,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-archive.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -830,7 +830,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-archive-detect.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -855,7 +855,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-archive-limits.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -872,7 +872,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-fs-retry.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -885,7 +885,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-import-journal.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -898,7 +898,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-import-recovery.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -911,7 +911,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/global-skill-migration.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -924,7 +924,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/custom-tools.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -941,7 +941,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/custom-tool-manifest.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -954,7 +954,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/custom-tool-migration.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -967,7 +967,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/custom-tool-sandbox.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -980,7 +980,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/custom-tool-admin.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -993,10 +993,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-center.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-center.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-center.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-center.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1010,10 +1010,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-catalog.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-catalog.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-catalog.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-catalog.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1027,7 +1027,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/external-mcp-import.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -1044,7 +1044,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/external-mcp-oauth-config.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -1057,10 +1057,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-preview-token.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-preview-token.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-preview-token.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-preview-token.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1070,10 +1070,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-secret-fields.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-secret-fields.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-secret-fields.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-secret-fields.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1083,10 +1083,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-native-refs.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-native-refs.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-native-refs.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-native-refs.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1096,10 +1096,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-secret-commands.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-secret-commands.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-secret-commands.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-secret-commands.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1113,10 +1113,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-secret-admin.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-secret-admin.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-secret-admin.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-secret-admin.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1126,10 +1126,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-oauth-commands.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-oauth-commands.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-oauth-commands.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-oauth-commands.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1143,10 +1143,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-oauth.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-oauth.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-oauth.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-oauth.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1160,10 +1160,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-oauth-flow.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-oauth-flow.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-oauth-flow.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-oauth-flow.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1177,7 +1177,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/client/dist/index.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1202,7 +1202,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/client/dist/src-D_zzAWoS.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1227,7 +1227,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/client/dist/chunk-Br0eD_fh.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1244,7 +1244,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/client/dist/dialects-BOhdv1Fc.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1261,7 +1261,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/core/dist/internal.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1278,7 +1278,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/core/dist/auth-CUe6YdwF.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1307,7 +1307,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/external.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1340,7 +1340,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1361,7 +1361,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/core.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1382,7 +1382,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/parse.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1411,7 +1411,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/errors.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1440,7 +1440,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/util.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1461,7 +1461,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/schemas.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1490,7 +1490,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/checks.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1519,7 +1519,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/regexes.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1540,7 +1540,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/doc.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1561,7 +1561,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/versions.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1582,7 +1582,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/en.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1603,7 +1603,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/registries.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1624,7 +1624,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/api.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1645,7 +1645,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/to-json-schema.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1666,7 +1666,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/json-schema-processors.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1687,7 +1687,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/schemas.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1720,7 +1720,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/checks.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1741,7 +1741,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/iso.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1762,7 +1762,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/parse.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1791,7 +1791,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/errors.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1812,7 +1812,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/compat.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1833,7 +1833,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/coerce.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1854,7 +1854,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/client/dist/shimsNode.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1875,7 +1875,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/client/dist/ajvProvider-97rDpkRx.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1892,7 +1892,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/pkce-challenge/dist/index.node.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1909,7 +1909,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/eventsource/dist/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1926,7 +1926,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/eventsource-parser/dist/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1939,7 +1939,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/eventsource-parser/dist/stream.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -1952,10 +1952,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-network.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-network.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-network.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-network.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1969,10 +1969,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/extension-host-proxy.mts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/extension-host-proxy.mts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/extension-host-proxy.mts",
+      "preservedSource": "resources/app/extensions/allde/src/extension-host-proxy.mts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -1990,10 +1990,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/proxy-bypass.mts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/proxy-bypass.mts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/proxy-bypass.mts",
+      "preservedSource": "resources/app/extensions/allde/src/proxy-bypass.mts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2003,10 +2003,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-diagnose.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-diagnose.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-diagnose.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-diagnose.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2020,7 +2020,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/external-mcp-network-errors.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2033,10 +2033,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-stdio-env.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-stdio-env.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-stdio-env.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-stdio-env.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2046,10 +2046,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-network-commands.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-network-commands.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-network-commands.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-network-commands.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2059,10 +2059,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-status.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-status.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-status.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-status.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2072,10 +2072,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-notices.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-notices.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-notices.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-notices.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2085,10 +2085,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-server.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-server.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-server.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-server.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2110,7 +2110,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-ngrok-failure.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2123,10 +2123,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-route-token-storage.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-route-token-storage.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-route-token-storage.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-route-token-storage.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2140,10 +2140,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-route-token.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-route-token.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-route-token.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-route-token.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2153,10 +2153,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-tunnel-lease.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-tunnel-lease.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-tunnel-lease.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-tunnel-lease.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2166,10 +2166,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-mcp-transport.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-mcp-transport.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-mcp-transport.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-mcp-transport.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2183,7 +2183,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/server/dist/index.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2204,7 +2204,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/server/dist/mcp-DXXb3Vv3.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2225,7 +2225,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/server/dist/src-CX2iR2pK.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2246,7 +2246,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/server/dist/chunk-Br0eD_fh.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2263,7 +2263,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/server/dist/dialects-DoSzNhcb.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2280,7 +2280,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/server/dist/shimsNode.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2297,7 +2297,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/server/dist/ajvProvider-CEoC__sr.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2314,7 +2314,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/node/dist/index.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2331,7 +2331,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/node/node_modules/@hono/node-server/dist/index.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2344,10 +2344,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-mcp-modern.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-mcp-modern.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-mcp-modern.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-mcp-modern.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2361,7 +2361,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-task-owner.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2374,7 +2374,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-event-store.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2387,7 +2387,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-http-router.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2404,7 +2404,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/build-info.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2421,7 +2421,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/version.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2442,7 +2442,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/mcp-protocol.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2459,7 +2459,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/jsonrpc-request-id-registry.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2472,7 +2472,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-session-registry.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2485,7 +2485,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/managed-command-cancellation.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2502,7 +2502,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/managed-command-risk.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2515,10 +2515,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-constants.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-constants.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-constants.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-constants.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2532,10 +2532,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-conversation-overview-prompt.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-conversation-overview-prompt.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-conversation-overview-prompt.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-conversation-overview-prompt.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2545,10 +2545,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/skill-list-tool.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/skill-list-tool.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/skill-list-tool.ts",
+      "preservedSource": "resources/app/extensions/allde/src/skill-list-tool.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2558,10 +2558,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-tool-dispatcher.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-tool-dispatcher.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-tool-dispatcher.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-tool-dispatcher.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2575,7 +2575,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-task-store.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2592,7 +2592,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-coordination-validation.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2605,7 +2605,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/ide-tool-output.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2618,7 +2618,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-activity-tracker.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2631,7 +2631,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/bridge-tool-name.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2644,7 +2644,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/concurrency.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2661,7 +2661,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/adaptive-concurrency.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2674,7 +2674,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/configure-mcp.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2691,7 +2691,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/mcp-runtime-provision.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2704,10 +2704,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-utils.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-utils.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-utils.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-utils.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2717,10 +2717,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-registry.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-registry.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-registry.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-registry.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2734,10 +2734,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/external-mcp-connection.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/external-mcp-connection.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/external-mcp-connection.ts",
+      "preservedSource": "resources/app/extensions/allde/src/external-mcp-connection.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2751,7 +2751,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/client/dist/stdio.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -2768,10 +2768,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-start-failure.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-start-failure.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-start-failure.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-start-failure.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2781,10 +2781,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/bridge-quick-tunnel.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/bridge-quick-tunnel.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/bridge-quick-tunnel.ts",
+      "preservedSource": "resources/app/extensions/allde/src/bridge-quick-tunnel.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2794,10 +2794,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/cloudflare-edge-relay.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/cloudflare-edge-relay.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/cloudflare-edge-relay.ts",
+      "preservedSource": "resources/app/extensions/allde/src/cloudflare-edge-relay.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2807,10 +2807,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/mcp-runtime-host.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/mcp-runtime-host.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/mcp-runtime-host.ts",
+      "preservedSource": "resources/app/extensions/allde/src/mcp-runtime-host.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2820,10 +2820,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/config.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/config.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/config.ts",
+      "preservedSource": "resources/app/extensions/allde/src/config.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2833,10 +2833,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/codex-auth.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/codex-auth.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/codex-auth.ts",
+      "preservedSource": "resources/app/extensions/allde/src/codex-auth.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2846,10 +2846,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/branch-state.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/branch-state.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/branch-state.ts",
+      "preservedSource": "resources/app/extensions/allde/src/branch-state.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2859,10 +2859,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/custom-agents.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/custom-agents.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/custom-agents.ts",
+      "preservedSource": "resources/app/extensions/allde/src/custom-agents.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2872,10 +2872,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/ide-tool-broker.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/ide-tool-broker.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/ide-tool-broker.ts",
+      "preservedSource": "resources/app/extensions/allde/src/ide-tool-broker.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2889,7 +2889,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/managed-command-id.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2902,7 +2902,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/managed-command-retention.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2915,7 +2915,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/managed-terminal-lifecycle.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -2928,10 +2928,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/managed-bash-protocol.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/managed-bash-protocol.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/managed-bash-protocol.ts",
+      "preservedSource": "resources/app/extensions/allde/src/managed-bash-protocol.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2941,10 +2941,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/lsp-tool.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/lsp-tool.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/lsp-tool.ts",
+      "preservedSource": "resources/app/extensions/allde/src/lsp-tool.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2954,10 +2954,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/model-provider.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/model-provider.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/model-provider.ts",
+      "preservedSource": "resources/app/extensions/allde/src/model-provider.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2971,10 +2971,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/model-endpoint-url.mts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/model-endpoint-url.mts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/model-endpoint-url.mts",
+      "preservedSource": "resources/app/extensions/allde/src/model-endpoint-url.mts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -2988,10 +2988,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/deepseek-compat.mts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/deepseek-compat.mts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/deepseek-compat.mts",
+      "preservedSource": "resources/app/extensions/allde/src/deepseek-compat.mts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3001,10 +3001,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/model-defaults.mts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/model-defaults.mts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/model-defaults.mts",
+      "preservedSource": "resources/app/extensions/allde/src/model-defaults.mts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3014,10 +3014,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/model-provider-identifiers.mts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/model-provider-identifiers.mts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/model-provider-identifiers.mts",
+      "preservedSource": "resources/app/extensions/allde/src/model-provider-identifiers.mts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3027,10 +3027,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/model-reasoning.mts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/model-reasoning.mts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/model-reasoning.mts",
+      "preservedSource": "resources/app/extensions/allde/src/model-reasoning.mts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3040,10 +3040,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/native-chat.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/native-chat.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/native-chat.ts",
+      "preservedSource": "resources/app/extensions/allde/src/native-chat.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3057,10 +3057,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/agent-checkpoint-store.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/agent-checkpoint-store.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/agent-checkpoint-store.ts",
+      "preservedSource": "resources/app/extensions/allde/src/agent-checkpoint-store.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3070,10 +3070,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/chat-history.mts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/chat-history.mts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/chat-history.mts",
+      "preservedSource": "resources/app/extensions/allde/src/chat-history.mts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3083,10 +3083,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/tool-presentation.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/tool-presentation.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/tool-presentation.ts",
+      "preservedSource": "resources/app/extensions/allde/src/tool-presentation.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3096,10 +3096,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/merge-contract.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/merge-contract.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/merge-contract.ts",
+      "preservedSource": "resources/app/extensions/allde/src/merge-contract.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3109,7 +3109,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/explicit-folder-target.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3122,10 +3122,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/runtime-client.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/runtime-client.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/runtime-client.ts",
+      "preservedSource": "resources/app/extensions/allde/src/runtime-client.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3135,10 +3135,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/workspace-hub.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/workspace-hub.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/workspace-hub.ts",
+      "preservedSource": "resources/app/extensions/allde/src/workspace-hub.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3152,10 +3152,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/workspace-hub-store.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/workspace-hub-store.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/workspace-hub-store.ts",
+      "preservedSource": "resources/app/extensions/allde/src/workspace-hub-store.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3169,10 +3169,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/workspace-hub-types.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/workspace-hub-types.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/workspace-hub-types.ts",
+      "preservedSource": "resources/app/extensions/allde/src/workspace-hub-types.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3182,10 +3182,10 @@
       ]
     },
     {
-      "family": "opencode-extension",
-      "modulePath": "extensions/opencode/src/instance-launcher.ts",
+      "family": "allde-extension",
+      "modulePath": "extensions/allde/src/instance-launcher.ts",
       "classification": "preserved-source",
-      "preservedSource": "resources/app/extensions/opencode/src/instance-launcher.ts",
+      "preservedSource": "resources/app/extensions/allde/src/instance-launcher.ts",
       "upstreamBlob": null,
       "occurrences": [
         {
@@ -3195,7 +3195,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-archive-worker.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3212,7 +3212,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-safe-zip.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3225,7 +3225,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/skill-safe-targz.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3238,7 +3238,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/agent-host.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3255,7 +3255,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/openai-agent.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3272,7 +3272,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/deepseek-compat.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3285,7 +3285,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/agent-tool-content.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3298,7 +3298,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "src/mcp-server.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
@@ -3315,7 +3315,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/index.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3328,7 +3328,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ar.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3341,7 +3341,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/az.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3354,7 +3354,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/be.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3367,7 +3367,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/bg.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3380,7 +3380,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ca.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3393,7 +3393,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/cs.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3406,7 +3406,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/da.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3419,7 +3419,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/de.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3432,7 +3432,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/el.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3445,7 +3445,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/eo.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3458,7 +3458,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/es.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3471,7 +3471,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/fa.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3484,7 +3484,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/fi.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3497,7 +3497,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/fr.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3510,7 +3510,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/fr-CA.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3523,7 +3523,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/he.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3536,7 +3536,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/hr.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3549,7 +3549,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/hu.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3562,7 +3562,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/hy.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3575,7 +3575,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/id.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3588,7 +3588,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/is.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3601,7 +3601,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/it.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3614,7 +3614,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ja.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3627,7 +3627,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ka.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3640,7 +3640,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/km.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3653,7 +3653,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/kh.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3666,7 +3666,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ko.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3679,7 +3679,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/lt.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3692,7 +3692,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/mk.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3705,7 +3705,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ms.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3718,7 +3718,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/nl.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3731,7 +3731,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/no.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3744,7 +3744,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ota.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3757,7 +3757,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ps.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3770,7 +3770,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/pl.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3783,7 +3783,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/pt.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3796,7 +3796,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ro.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3809,7 +3809,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ru.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3822,7 +3822,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/sl.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3835,7 +3835,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/sv.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3848,7 +3848,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ta.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3861,7 +3861,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/th.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3874,7 +3874,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/tr.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3887,7 +3887,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/uk.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3900,7 +3900,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ua.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3913,7 +3913,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/ur.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3926,7 +3926,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/uz.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3939,7 +3939,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/vi.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3952,7 +3952,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/zh-CN.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3965,7 +3965,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/zh-TW.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3978,7 +3978,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/locales/yo.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -3991,7 +3991,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/json-schema-generator.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -4004,7 +4004,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/core/json-schema.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -4017,7 +4017,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/zod/v4/classic/from-json-schema.js",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -4030,7 +4030,7 @@
       ]
     },
     {
-      "family": "opencode-extension",
+      "family": "allde-extension",
       "modulePath": "node_modules/@modelcontextprotocol/server/dist/stdio.mjs",
       "classification": "bundled-dependency",
       "preservedSource": null,
@@ -7502,17 +7502,17 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/base/node/openCodeLanguagePackBootstrap.ts",
+      "modulePath": "src/vs/base/node/allDeLanguagePackBootstrap.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "005-cli.js",
-          "fragment": "recovered/bundles/005-cli.js/00060-openCodeLanguagePackBootstrap.ts.fragment.js"
+          "fragment": "recovered/bundles/005-cli.js/00060-allDeLanguagePackBootstrap.ts.fragment.js"
         },
         {
           "bundle": "006-main.js",
-          "fragment": "recovered/bundles/006-main.js/00400-openCodeLanguagePackBootstrap.ts.fragment.js"
+          "fragment": "recovered/bundles/006-main.js/00400-allDeLanguagePackBootstrap.ts.fragment.js"
         }
       ]
     },
@@ -63149,17 +63149,17 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/allDeChatToolProgressPart.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02319-openCodeChatToolProgressPart.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02319-allDeChatToolProgressPart.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02344-openCodeChatToolProgressPart.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02344-allDeChatToolProgressPart.ts.fragment.js"
         }
       ]
     },
@@ -65715,17 +65715,17 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/common/chatService/openCodeSharedChat.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02476-openCodeSharedChat.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02476-allDeSharedChat.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02502-openCodeSharedChat.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02502-allDeSharedChat.ts.fragment.js"
         }
       ]
     },
@@ -67331,17 +67331,17 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02567-openCodeSharedChatActions.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02567-allDeSharedChatActions.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02592-openCodeSharedChatActions.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02592-allDeSharedChatActions.ts.fragment.js"
         }
       ]
     },
@@ -68213,33 +68213,33 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeCustomizationSections.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeCustomizationSections.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02620-openCodeCustomizationSections.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02620-allDeCustomizationSections.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02645-openCodeCustomizationSections.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02645-allDeCustomizationSections.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeLocalization.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeLocalization.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02621-openCodeBridgeLocalization.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02621-allDeBridgeLocalization.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02646-openCodeBridgeLocalization.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02646-allDeBridgeLocalization.ts.fragment.js"
         }
       ]
     },
@@ -68702,17 +68702,17 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMultiModelLocalization.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMultiModelLocalization.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02649-openCodeMultiModelLocalization.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02649-allDeMultiModelLocalization.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02674-openCodeMultiModelLocalization.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02674-allDeMultiModelLocalization.ts.fragment.js"
         }
       ]
     },
@@ -68785,337 +68785,337 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePaymentPresentation.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePaymentPresentation.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02654-openCodeBridgePaymentPresentation.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02654-allDeBridgePaymentPresentation.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02679-openCodeBridgePaymentPresentation.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02679-allDeBridgePaymentPresentation.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSettingTarget.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSettingTarget.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02655-openCodeBridgeSettingTarget.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02655-allDeBridgeSettingTarget.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02680-openCodeBridgeSettingTarget.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02680-allDeBridgeSettingTarget.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeContact.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeContact.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02656-openCodeBridgeContact.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02656-allDeBridgeContact.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02681-openCodeBridgeContact.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02681-allDeBridgeContact.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeOpenFolder.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeOpenFolder.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02657-openCodeBridgeOpenFolder.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02657-allDeBridgeOpenFolder.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02682-openCodeBridgeOpenFolder.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02682-allDeBridgeOpenFolder.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeQuickLinks.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeQuickLinks.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02658-openCodeBridgeQuickLinks.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02658-allDeBridgeQuickLinks.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02683-openCodeBridgeQuickLinks.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02683-allDeBridgeQuickLinks.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePurchasePresentation.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePurchasePresentation.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02659-openCodeBridgePurchasePresentation.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02659-allDeBridgePurchasePresentation.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02684-openCodeBridgePurchasePresentation.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02684-allDeBridgePurchasePresentation.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePublicUrlField.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePublicUrlField.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02660-openCodeBridgePublicUrlField.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02660-allDeBridgePublicUrlField.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02685-openCodeBridgePublicUrlField.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02685-allDeBridgePublicUrlField.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSelectOptions.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSelectOptions.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02661-openCodeBridgeSelectOptions.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02661-allDeBridgeSelectOptions.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02686-openCodeBridgeSelectOptions.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02686-allDeBridgeSelectOptions.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCatalog.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCatalog.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02662-openCodeBridgeStartupFailureCatalog.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02662-allDeBridgeStartupFailureCatalog.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02687-openCodeBridgeStartupFailureCatalog.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02687-allDeBridgeStartupFailureCatalog.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCard.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCard.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02663-openCodeBridgeStartupFailureCard.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02663-allDeBridgeStartupFailureCard.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02688-openCodeBridgeStartupFailureCard.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02688-allDeBridgeStartupFailureCard.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStatusMessage.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStatusMessage.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02664-openCodeBridgeStatusMessage.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02664-allDeBridgeStatusMessage.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02689-openCodeBridgeStatusMessage.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02689-allDeBridgeStatusMessage.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailure.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailure.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02665-openCodeBridgeStartupFailure.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02665-allDeBridgeStartupFailure.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02690-openCodeBridgeStartupFailure.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02690-allDeBridgeStartupFailure.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureActions.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureActions.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02666-openCodeBridgeStartupFailureActions.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02666-allDeBridgeStartupFailureActions.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02691-openCodeBridgeStartupFailureActions.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02691-allDeBridgeStartupFailureActions.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeWidget.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeWidget.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02667-openCodeBridgeWidget.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02667-allDeBridgeWidget.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02692-openCodeBridgeWidget.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02692-allDeBridgeWidget.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpFormModel.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpFormModel.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02668-openCodeMcpFormModel.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02668-allDeMcpFormModel.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02693-openCodeMcpFormModel.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02693-allDeMcpFormModel.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpImportPanel.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpImportPanel.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02669-openCodeMcpImportPanel.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02669-allDeMcpImportPanel.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02694-openCodeMcpImportPanel.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02694-allDeMcpImportPanel.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpAddForm.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpAddForm.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02670-openCodeMcpAddForm.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02670-allDeMcpAddForm.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02695-openCodeMcpAddForm.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02695-allDeMcpAddForm.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpSecretsMenu.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpSecretsMenu.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02671-openCodeMcpSecretsMenu.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02671-allDeMcpSecretsMenu.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02696-openCodeMcpSecretsMenu.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02696-allDeMcpSecretsMenu.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpStatus.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpStatus.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02672-openCodeMcpStatus.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02672-allDeMcpStatus.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02697-openCodeMcpStatus.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02697-allDeMcpStatus.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeSkillWidget.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeSkillWidget.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02673-openCodeSkillWidget.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02673-allDeSkillWidget.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02698-openCodeSkillWidget.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02698-allDeSkillWidget.ts.fragment.js"
         }
       ]
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMultiModelWidget.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMultiModelWidget.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02674-openCodeMultiModelWidget.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02674-allDeMultiModelWidget.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02699-openCodeMultiModelWidget.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02699-allDeMultiModelWidget.ts.fragment.js"
         }
       ]
     },
@@ -70158,17 +70158,17 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureNotification.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureNotification.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02736-openCodeBridgeStartupFailureNotification.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02736-allDeBridgeStartupFailureNotification.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02761-openCodeBridgeStartupFailureNotification.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02761-allDeBridgeStartupFailureNotification.ts.fragment.js"
         }
       ]
     },
@@ -70206,17 +70206,17 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/openCodeBridgeSessionView.ts",
+      "modulePath": "src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/allDeBridgeSessionView.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02739-openCodeBridgeSessionView.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02739-allDeBridgeSessionView.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02764-openCodeBridgeSessionView.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02764-allDeBridgeSessionView.ts.fragment.js"
         }
       ]
     },
@@ -72159,25 +72159,25 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/contrib/mcp/common/openCodeMcpLaunchOptions.ts",
+      "modulePath": "src/vs/workbench/contrib/mcp/common/allDeMcpLaunchOptions.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "018-sessions.desktop.main.js",
-          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02855-openCodeMcpLaunchOptions.ts.fragment.js"
+          "fragment": "recovered/bundles/018-sessions.desktop.main.js/02855-allDeMcpLaunchOptions.ts.fragment.js"
         },
         {
           "bundle": "019-extensionHostProcess.js",
-          "fragment": "recovered/bundles/019-extensionHostProcess.js/00326-openCodeMcpLaunchOptions.ts.fragment.js"
+          "fragment": "recovered/bundles/019-extensionHostProcess.js/00326-allDeMcpLaunchOptions.ts.fragment.js"
         },
         {
           "bundle": "020-extensionHostWorkerMain.js",
-          "fragment": "recovered/bundles/020-extensionHostWorkerMain.js/00317-openCodeMcpLaunchOptions.ts.fragment.js"
+          "fragment": "recovered/bundles/020-extensionHostWorkerMain.js/00317-allDeMcpLaunchOptions.ts.fragment.js"
         },
         {
           "bundle": "027-workbench.desktop.main.js",
-          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02974-openCodeMcpLaunchOptions.ts.fragment.js"
+          "fragment": "recovered/bundles/027-workbench.desktop.main.js/02974-allDeMcpLaunchOptions.ts.fragment.js"
         }
       ]
     },
@@ -96066,13 +96066,13 @@
     },
     {
       "family": "core",
-      "modulePath": "src/vs/workbench/api/node/openCodeManagedMcpEnvironment.ts",
+      "modulePath": "src/vs/workbench/api/node/allDeManagedMcpEnvironment.ts",
       "classification": "missing-original-source",
       "preservedSource": null,
       "occurrences": [
         {
           "bundle": "019-extensionHostProcess.js",
-          "fragment": "recovered/bundles/019-extensionHostProcess.js/00534-openCodeManagedMcpEnvironment.ts.fragment.js"
+          "fragment": "recovered/bundles/019-extensionHostProcess.js/00534-allDeManagedMcpEnvironment.ts.fragment.js"
         }
       ]
     },

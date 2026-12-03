@@ -123,7 +123,7 @@ var ChatBranchService = class extends Disposable {
   hydrateCanonical(sessionResource, group2) {
     void (async () => {
       try {
-        const state = await this.commandService.executeCommand("opencode.branch.getGroupState", group2.id);
+        const state = await this.commandService.executeCommand("allde.branch.getGroupState", group2.id);
         const canonical = state?.canonicalVariantId;
         if (typeof canonical === "string" && canonical) {
           group2.pendingCanonicalRequestId = canonical;
@@ -228,7 +228,7 @@ var ChatBranchService = class extends Disposable {
     group2.activeRequestId = requestId;
     group2.pendingActiveRequestId = void 0;
     this._onDidChange.fire(sessionResource);
-    void this.commandService.executeCommand("opencode.branch.setActiveVariant", groupId, requestId).catch(() => {
+    void this.commandService.executeCommand("allde.branch.setActiveVariant", groupId, requestId).catch(() => {
     });
   }
   getRowInfo(sessionResource, rowId) {

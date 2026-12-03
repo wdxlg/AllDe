@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// OpenCode: export a copy of the published runtime (<源码>/opencode) that can be handed to
-// someone else. It contains exactly the files listed in OPENCODE-RELEASE.json (no data/),
+// AllDe: export a copy of the published runtime (<源码>/allde) that can be handed to
+// someone else. It contains exactly the files listed in ALLDE-RELEASE.json (no data/),
 // plus the owner's settings as first-run defaults:
 //   data/user-data/User/settings.json, keybindings.json, snippets/  (UI and Bridge settings)
 //   data/user-data/floatball/config.json                            (floating ball)
@@ -14,12 +14,12 @@
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 
 const root = path.resolve(__dirname, '..');
-const runtime = path.join(root, 'opencode');
+const runtime = path.join(root, 'allde');
 const args = process.argv.slice(2);
 const flag = name => args.includes(name);
 const option = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
-const out = path.resolve(option('--out') || path.join(path.dirname(root), 'OpenCode-分发版-' + stamp));
+const out = path.resolve(option('--out') || path.join(path.dirname(root), 'AllDe-分发版-' + stamp));
 const verify = flag('--verify');
 
 function fail(message) { console.error('[export] ' + message); process.exit(1); }
@@ -41,7 +41,7 @@ const hasMachinePath = value => machinePath(value) || (!!value && typeof value =
 const secretKey = key => /(token|secret|password|passwd|apikey|api_key|api-key|credential|cookie|authorization|private.?key)/i.test(key);
 
 // ---------------------------------------------------------------- checks
-const receiptFile = path.join(runtime, 'OPENCODE-RELEASE.json');
+const receiptFile = path.join(runtime, 'ALLDE-RELEASE.json');
 if (!fs.existsSync(receiptFile)) fail('No published runtime at ' + runtime + '; run 打包.cmd first.');
 const receipt = JSON.parse(fs.readFileSync(receiptFile, 'utf8'));
 if (!Array.isArray(receipt.files) || !receipt.files.length) fail('Release receipt has no files.');
@@ -63,18 +63,18 @@ for (const entry of receipt.files) {
   fs.copyFileSync(from, to);
   bytes += st.size; copied++;
 }
-fs.copyFileSync(receiptFile, path.join(out, 'OPENCODE-RELEASE.json'));
+fs.copyFileSync(receiptFile, path.join(out, 'ALLDE-RELEASE.json'));
 
 // ---------------------------------------------------------------- owner's settings as defaults
 const resolveOwnerDataHub = () => {
-  const envHub = (process.env.OPENCODE_DATA_ROOT || '').trim();
+  const envHub = (process.env.ALLDE_DATA_ROOT || '').trim();
   if (envHub && fs.existsSync(envHub)) return path.resolve(envHub);
   try {
     const ptrFile = process.platform === 'win32'
-      ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenCode', 'data-location.json')
+      ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'AllDe', 'data-location.json')
       : process.platform === 'darwin'
-        ? path.join(os.homedir(), 'Library', 'Application Support', 'OpenCode', 'data-location.json')
-        : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'OpenCode', 'data-location.json');
+        ? path.join(os.homedir(), 'Library', 'Application Support', 'AllDe', 'data-location.json')
+        : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'AllDe', 'data-location.json');
     if (fs.existsSync(ptrFile)) {
       const ptr = JSON.parse(fs.readFileSync(ptrFile, 'utf8'));
       if (ptr && typeof ptr.dataRoot === 'string' && ptr.dataRoot.trim() && fs.existsSync(ptr.dataRoot.trim())) {
@@ -83,8 +83,8 @@ const resolveOwnerDataHub = () => {
     }
   } catch {}
   const defHub = process.platform === 'win32'
-    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'OpenCode', 'Data')
-    : path.join(os.homedir(), '.local', 'share', 'OpenCode', 'Data');
+    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'AllDe', 'Data')
+    : path.join(os.homedir(), '.local', 'share', 'AllDe', 'Data');
   if (fs.existsSync(defHub)) return defHub;
   return path.join(runtime, 'data');
 };
@@ -127,15 +127,15 @@ if (fs.existsSync(argv)) {
 }
 
 // Rules, presets, roles: the shared store lives outside the program folder.
-const custom = process.env.OPENCODE_AUTOMATION_HOME?.trim();
+const custom = process.env.ALLDE_AUTOMATION_HOME?.trim();
 const userRoot = process.platform === 'win32' ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
 const hubRulesCandidate = path.join(srcData, 'shared-automation', 'rules-and-collaboration.v1.json');
 const store = custom
   ? path.join(custom, 'rules-and-collaboration.v1.json')
-  : (fs.existsSync(hubRulesCandidate) ? hubRulesCandidate : path.join(userRoot, 'OpenCode', 'shared-automation', 'rules-and-collaboration.v1.json'));
+  : (fs.existsSync(hubRulesCandidate) ? hubRulesCandidate : path.join(userRoot, 'AllDe', 'shared-automation', 'rules-and-collaboration.v1.json'));
 if (fs.existsSync(store)) {
   const state = JSON.parse(fs.readFileSync(store, 'utf8'));
-  if (state.format !== 'opencode.rules-and-collaboration') fail('Unknown rules store format: ' + store);
+  if (state.format !== 'allde.rules-and-collaboration') fail('Unknown rules store format: ' + store);
   // Runtime and per-machine records start empty on the new PC; everything else is configuration.
   const empty = { bindings: {}, workspaces: {}, agents: {}, tasks: [], events: [], messages: [], messageSequence: 0 };
   const seed = { ...state, ...Object.fromEntries(Object.keys(empty).filter(k => k in state).map(k => [k, empty[k]])), revision: 1 };
@@ -151,9 +151,9 @@ if (fs.existsSync(store)) {
 }
 
 fs.writeFileSync(path.join(out, '分发说明.txt'), [
-  'OpenCode 分发版（' + (receipt.sourceCommit ? '源码提交 ' + String(receipt.sourceCommit).slice(0, 8) + '，' : '') + '导出于 ' + new Date().toLocaleString('zh-CN') + '）',
+  'AllDe 分发版（' + (receipt.sourceCommit ? '源码提交 ' + String(receipt.sourceCommit).slice(0, 8) + '，' : '') + '导出于 ' + new Date().toLocaleString('zh-CN') + '）',
   '',
-  '使用：把整个文件夹放到任意位置（可含中文路径），双击 OpenCode.exe。',
+  '使用：把整个文件夹放到任意位置（可含中文路径），双击 AllDe.exe。',
   '首次启动会套用导出者的设置、规则、预设和角色；本机已有规则时不会覆盖。',
   '不包含：导出者的账号、API 密钥、聊天记录、历史、日志、缓存、工作区和任务。模型与账号需自行登录配置。',
   'Windows-MCP（桌面操作）首次连接会自动下载 Python 3.14 与依赖（约 300MB），需要联网。',

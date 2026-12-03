@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// OpenCode web: the desktop workbench in a browser tab.
+// AllDe web: the desktop workbench in a browser tab.
 //
 //   node web-shim/server.cjs [--port 8750] [--host 127.0.0.1] [--allow-remote] [--https-cert f --https-key f |
 //        --https-pfx f [--https-passphrase p] | --https self-signed] [--server <vscode-server-web dir>] [--home <dir>]
@@ -9,12 +9,12 @@
 // Settings live in <home>/web-shim.json (created on first start, CLI flags win). One origin serves:
 //   /                    the page: Electron-preload stand-in (web/shim.js), then the desktop bundle unchanged
 //   /__login /__logout   sign-in (access token from web-shim.json, or the desktop web-remote password)
-//   /__app/...           the desktop build (opencode/resources/app, read-only, incl. node_modules.asar)
+//   /__app/...           the desktop build (allde/resources/app, read-only, incl. node_modules.asar)
 //   /__shim/... /__overlay/...   shim files and the web-only customisation layer
 //   /__shim/events       server-sent events: desktop build / extension / overlay changed
 //   /__webview/...       webview pre/ (on <id>.localhost:<port> locally, or on <host>:<webview port> remotely)
 //   /__ipc  (ws)         Electron main/shared-process IPC emulation
-//   (also reachable through the OpenCode web remote on the bridge origin, which proxies everything outside
+//   (also reachable through the AllDe web remote on the bridge origin, which proxies everything outside
 //    /web/, /mcp/, /healthz/ here with x-oc-proxy; there webviews use /__webview/<id>/ on this same origin)
 //   everything else      proxied (http + ws) to an official VS Code server (remote extension host, file system,
 //                        terminals, search) on 127.0.0.1:<port+1>, protected by a connection token only this
@@ -43,10 +43,10 @@ const argv = process.argv.slice(2);
 const has = (k) => argv.includes('--' + k);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 && argv[i + 1] !== undefined && !argv[i + 1].startsWith('--') ? argv[i + 1] : d; };
 const SHIM = __dirname;
-// published layout: opencode/web-shim next to opencode/resources/app; source layout: recovered/web-shim
+// published layout: allde/web-shim next to allde/resources/app; source layout: recovered/web-shim
 const APP = path.resolve(arg('app', fs.existsSync(path.join(SHIM, '..', 'resources', 'app', 'product.json'))
 	? path.join(SHIM, '..', 'resources', 'app')
-	: path.join(SHIM, '..', '..', 'opencode', 'resources', 'app')));
+	: path.join(SHIM, '..', '..', 'allde', 'resources', 'app')));
 const OC_ROOT = path.resolve(APP, '..', '..');
 const { resolveDataRoot } = require('./lib/data-root.cjs');
 const OC_DATA_ROOT = resolveDataRoot(OC_ROOT);
@@ -151,7 +151,7 @@ function prepareSettings() {
 	const desk = path.join(OC_DATA_ROOT, 'user-data', 'User');
 	let cur = null;
 	if (!fs.existsSync(file)) {
-		cur = { 'security.workspace.trust.enabled': false, 'opencode.bridge.persistentMode': false };
+		cur = { 'security.workspace.trust.enabled': false, 'allde.bridge.persistentMode': false };
 		try { cur = { ...readJsonc(path.join(desk, 'settings.json')), ...cur }; log('web settings seeded from the desktop user settings'); } catch { }
 		for (const f of ['keybindings.json']) { try { if (!fs.existsSync(path.join(userDir, f))) { fs.copyFileSync(path.join(desk, f), path.join(userDir, f)); } } catch { } }
 	} else { try { cur = readJsonc(file); } catch { log('web settings.json is not valid JSON; required web keys not enforced'); return; } }
@@ -172,10 +172,10 @@ if (!/^[A-Za-z0-9]{20}$/.test(SERVER_TOKEN)) {
 	SERVER_TOKEN = [...crypto.randomBytes(20)].map(b => abc[b % abc.length]).join('');
 	fs.writeFileSync(SERVER_TOKEN_FILE, SERVER_TOKEN, { mode: 0o600 });
 }
-const auth = createAuth({ home: HOME, token: cfg.token, opencodeRoot: OC_ROOT, loopbackAutoLogin: cfg.loopbackAutoLogin !== false, log });
-const desktop = createDesktop({ app: APP, opencodeRoot: OC_ROOT, log });
+const auth = createAuth({ home: HOME, token: cfg.token, alldeRoot: OC_ROOT, loopbackAutoLogin: cfg.loopbackAutoLogin !== false, log });
+const desktop = createDesktop({ app: APP, alldeRoot: OC_ROOT, log });
 process.on('exit', () => { try { desktop.close(); } catch { } });
-const nls = createNls({ app: APP, opencodeRoot: OC_ROOT, cacheDir: path.join(HOME, 'clp'), locale: cfg.locale, log });
+const nls = createNls({ app: APP, alldeRoot: OC_ROOT, cacheDir: path.join(HOME, 'clp'), locale: cfg.locale, log });
 // web-only customisation point (what the web hides): overlay/customize.json
 const customize = createCustomize({ file: path.join(SHIM, 'overlay', 'customize.json'), log });
 
@@ -208,7 +208,7 @@ function windowConfig(query, proxied) {
 	const pkg = readJsonCached(path.join(APP, 'package.json'));
 	const sp = serverProduct();
 	product.version = product.version || pkg.version;
-	// The window reports OpenCode's own commit/version. The official server checks the client commit in the
+	// The window reports AllDe's own commit/version. The official server checks the client commit in the
 	// remote handshake and serves resources under /<quality>-<commit>/; web/shim.js swaps the commit in the
 	// handshake and proxyHttp() maps the path prefix, so nothing else needs the server's commit.
 	product.updateUrl = undefined; // never look for desktop updates from a browser tab
@@ -286,8 +286,8 @@ function nlsPayload() {
 }
 function nlsRef() { const n = nlsPayload(); return { language: n.v.language, messagesUrl: '/__shim/nls/' + n.id + '.json' }; }
 
-// ---------- change monitor: desktop build, OpenCode extension, overlay ----------
-const OC_EXT = path.join(APP, 'extensions', 'opencode');
+// ---------- change monitor: desktop build, AllDe extension, overlay ----------
+const OC_EXT = path.join(APP, 'extensions', 'allde');
 const monitor = (() => {
 	const st = (f) => { try { const s = fs.statSync(f); return s.size + ':' + Math.round(s.mtimeMs); } catch { return '-'; } };
 	const extMain = () => { try { const p = readJson(path.join(OC_EXT, 'package.json')); return path.join(OC_EXT, p.main || 'extension.js'); } catch { return ''; } };
@@ -562,9 +562,9 @@ const WB_HOOKS = [
 	// Settings editor (DefaultSettings.getRegisteredGroups)
 	['settings', /(getRegisteredGroups\(\) \{\s*const (\w+) = Registry\.as\(\w+\.Configuration\);\s*const (\w+) = \{ \.\.\.\2\.getConfigurationProperties\(\) \};)/,
 		`$1 if (${H}) { ${H}.settings($3); }`],
-	// OpenCode settings editor sections (AICustomizationWorkspaceService)
+	// AllDe settings editor sections (AICustomizationWorkspaceService)
 	['sections', /(this\.managementSections = )(\[\s*AICustomizationManagementSection\.[\s\S]*?\]);/, `$1${H} ? ${H}.sections($2) : $2;`],
-	// tab title of the OpenCode settings editor (AICustomizationManagementEditorInput, desktop: "MCP")
+	// tab title of the AllDe settings editor (AICustomizationManagementEditorInput, desktop: "MCP")
 	['editorNames', /(getName\(\) \{[^{}]{0,200}?)return "MCP";/, `$1return ${H} ? ${H}.editorName(this.typeId, "MCP") : "MCP";`],
 	// editors that never open in the web (EditorGroupView.doOpenEditor: every open route ends there)
 	['editors', /(async doOpenEditor\((\w+), \w+, \w+\) \{\s*if \(!\2 \|\| \2\.isDisposed\(\))\)/, `$1 || ${H} && ${H}.blockEditor($2))`],
@@ -762,12 +762,12 @@ function serveWebview(req, res, rel, remote) {
 
 // ---------- sign-in page ----------
 function loginPage(res, msg, status = 200) {
-	const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenCode 登录</title><link rel="icon" href="/favicon.ico" type="image/x-icon">
+	const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AllDe 登录</title><link rel="icon" href="/favicon.ico" type="image/x-icon">
 <style>html,body{height:100%;margin:0;background:#1f1f1f;color:#ccc;font:14px system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
 form{max-width:320px;margin:18vh auto 0;padding:24px;background:#252526;border:1px solid #333;border-radius:8px}
 h1{font-size:16px;font-weight:600;margin:0 0 16px;color:#eee}input{box-sizing:border-box;width:100%;padding:8px 10px;margin:0 0 12px;background:#1f1f1f;color:#eee;border:1px solid #3c3c3c;border-radius:4px;font-size:14px}
 button{width:100%;padding:8px;background:#0e639c;color:#fff;border:0;border-radius:4px;font-size:14px;cursor:pointer}p{color:#f48771;margin:0 0 12px;min-height:1em}</style></head>
-<body><form method="post" action="/__login"><h1>OpenCode</h1><p>${msg || ''}</p><input type="password" name="password" autocomplete="current-password" placeholder="访问密码" autofocus><button type="submit">登录</button></form>
+<body><form method="post" action="/__login"><h1>AllDe</h1><p>${msg || ''}</p><input type="password" name="password" autocomplete="current-password" placeholder="访问密码" autofocus><button type="submit">登录</button></form>
 <script>/* hark-webacl */(function(){var f=document.querySelector('form'),m=document.querySelector('p');f.addEventListener('submit',function(e){e.preventDefault();var pw=f.password.value;m.textContent='';fetch('/__login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({password:pw})}).then(function(r){return r.json().catch(function(){return {};}).then(function(d){if(d.ok){location.href='/';return;}if(d.lite){return fetch('/web/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-OC-Web':'1'},body:JSON.stringify({password:pw})}).then(function(r2){if(r2.ok){location.href='/web/?lite=1';}else{m.textContent='登录简化网页端失败。';}});}m.textContent=d.error||'登录失败。';});}).catch(function(){m.textContent='连不上电脑。';});});})();</script></body></html>`;
 	res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' });
 	res.end(html);
@@ -813,8 +813,8 @@ function handle(req, res) {
 		}
 		return loginPage(res, '');
 	}
-	// browser tab icon: OpenCode's own product icon from the desktop build (resources/win32/code.ico, the icon of
-	// OpenCode.exe); no session needed, so the sign-in page has it too
+	// browser tab icon: AllDe's own product icon from the desktop build (resources/win32/code.ico, the icon of
+	// AllDe.exe); no session needed, so the sign-in page has it too
 	if (p === '/favicon.ico') { return sendFile(req, res, path.join(APP, 'resources', 'win32', 'code.ico'), { 'Cache-Control': 'no-cache' }); }
 	if (p === '/__logout') { auth.logout(req); res.writeHead(303, { Location: '/__login', 'Set-Cookie': `${auth.COOKIE}=; Path=/; Max-Age=0` }); return res.end(); }
 	const tkn = u.searchParams.get('tkn');
@@ -1037,7 +1037,7 @@ function tlsOptions() {
 			const pw = crypto.randomBytes(18).toString('base64url');
 			const names = [...new Set([os.hostname(), 'localhost', ...Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4').map(i => i.address)])];
 			const san = names.map(n => (/^\d+\.\d+\.\d+\.\d+$/.test(n) ? 'IPAddress=' : 'DNS=') + n).join('&');
-			const ps = `$ErrorActionPreference='Stop';$c=New-SelfSignedCertificate -Subject 'CN=OpenCode web' -TextExtension @('2.5.29.17={text}${san}') -CertStoreLocation Cert:\\CurrentUser\\My -NotAfter (Get-Date).AddYears(3) -KeyExportPolicy Exportable -KeyAlgorithm RSA -KeyLength 2048 -FriendlyName 'OpenCode web-shim';` +
+			const ps = `$ErrorActionPreference='Stop';$c=New-SelfSignedCertificate -Subject 'CN=AllDe web' -TextExtension @('2.5.29.17={text}${san}') -CertStoreLocation Cert:\\CurrentUser\\My -NotAfter (Get-Date).AddYears(3) -KeyExportPolicy Exportable -KeyAlgorithm RSA -KeyLength 2048 -FriendlyName 'AllDe web-shim';` +
 				`$p=ConvertTo-SecureString -String '${pw}' -Force -AsPlainText;try{Export-PfxCertificate -Cert $c -FilePath '${pfx}' -Password $p -CryptoAlgorithmOption AES256_SHA256 | Out-Null}catch{Export-PfxCertificate -Cert $c -FilePath '${pfx}' -Password $p | Out-Null};Remove-Item ('Cert:\\CurrentUser\\My\\'+$c.Thumbprint)`;
 			cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, stdio: 'pipe', timeout: 60000 });
 			fs.writeFileSync(pwf, pw, { mode: 0o600 });
@@ -1066,8 +1066,8 @@ function linkExtensions() {
 	const extDir = path.join(HOME, 'server-ext');
 	fs.mkdirSync(extDir, { recursive: true });
 	let changed = false;
-	// the repo's OpenCode extension and the UI language pack, visible to the remote extension host (junctions, no copy)
-	try { changed = linkExtension(OC_EXT, extDir) || changed; } catch (e) { log('opencode extension link failed: ' + e.message); }
+	// the repo's AllDe extension and the UI language pack, visible to the remote extension host (junctions, no copy)
+	try { changed = linkExtension(OC_EXT, extDir) || changed; } catch (e) { log('allde extension link failed: ' + e.message); }
 	try { const lp = nls.packDir(); if (lp) { changed = linkExtension(lp, extDir) || changed; } } catch (e) { log('language pack link failed: ' + e.message); }
 	return { extDir, changed };
 }
@@ -1097,9 +1097,9 @@ function startServer() {
 	const prof = path.join(HOME, 'profile');
 	const env = { ...process.env };
 	for (const k of Object.keys(env)) { if (/^(VSCODE_|ELECTRON_RUN_AS_NODE)/.test(k)) { delete env[k]; } }
-	// same isolation as opencode/Start-Isolated.cmd
-	env.OPENCODE_SHARED_LOCALAPPDATA = env.OPENCODE_SHARED_LOCALAPPDATA || env.LOCALAPPDATA || '';
-	env.OPENCODE_AUTOMATION_HOME = env.OPENCODE_AUTOMATION_HOME || path.join(env.OPENCODE_SHARED_LOCALAPPDATA, 'OpenCode', 'shared-automation');
+	// same isolation as allde/Start-Isolated.cmd
+	env.ALLDE_SHARED_LOCALAPPDATA = env.ALLDE_SHARED_LOCALAPPDATA || env.LOCALAPPDATA || '';
+	env.ALLDE_AUTOMATION_HOME = env.ALLDE_AUTOMATION_HOME || path.join(env.ALLDE_SHARED_LOCALAPPDATA, 'AllDe', 'shared-automation');
 	env.USERPROFILE = path.join(prof, 'home'); env.HOME = env.USERPROFILE;
 	env.APPDATA = path.join(prof, 'roaming'); env.LOCALAPPDATA = path.join(prof, 'local');
 	for (const d of [env.USERPROFILE, env.APPDATA, env.LOCALAPPDATA]) { fs.mkdirSync(d, { recursive: true }); }
@@ -1132,7 +1132,7 @@ function restartServer(reason) {
 function onExtensionChanged() {
 	// a new extension version needs a new link and a server restart (the server only scans its extensions at
 	// start); same version: a page reload starts a fresh remote extension host that loads the new code
-	try { if (linkExtensions().changed) { restartServer('OpenCode extension version changed'); } } catch (e) { log('relink failed: ' + e.message); }
+	try { if (linkExtensions().changed) { restartServer('AllDe extension version changed'); } } catch (e) { log('relink failed: ' + e.message); }
 }
 function stop() { stopping = true; try { if (child) { if (process.platform === 'win32') { cp.spawnSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true }); } else { child.kill(); } } } catch { } dumpStubs(); try { fs.rmSync(PID_FILE, { force: true }); } catch { } process.exit(0); }
 process.on('SIGINT', stop); process.on('SIGTERM', stop); process.on('SIGHUP', stop);
@@ -1182,7 +1182,7 @@ function alreadyRunning() {
 		fs.writeFileSync(PID_FILE, String(process.pid));
 		const proto = tls ? 'https' : 'http';
 		const shown = cfg.host === '127.0.0.1' || cfg.host === '::1' ? 'localhost' : cfg.host === '0.0.0.0' || cfg.host === '::' ? os.hostname() : cfg.host;
-		log(`OpenCode web on ${proto}://${shown}:${PORT}/  (bound ${cfg.host}; app=${APP}; home=${HOME})`);
+		log(`AllDe web on ${proto}://${shown}:${PORT}/  (bound ${cfg.host}; app=${APP}; home=${HOME})`);
 		if (has('open')) { openBrowser(pageUrl()); }
 		warmWorkbench();
 		setImmediate(() => { try { nlsPayload(); } catch (e) { log('nls warm-up failed: ' + e.message); } });

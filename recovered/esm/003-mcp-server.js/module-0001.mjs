@@ -1,10 +1,10 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: src/mcp-server.ts
-import { __export, __opencodeImportMetaUrl, __toCommonJS, __toESM } from "./module-0000.mjs";
+import { __export, __alldeImportMetaUrl, __toCommonJS, __toESM } from "./module-0000.mjs";
 import { DEFAULT_MCP_CONCURRENCY, mcpConcurrencyLimiter, parallelLimit } from "./module-0102.mjs";
 import { McpServer } from "./module-0086.mjs";
-import { OPENCODE_BEHAVIOR_VERSION } from "./module-0101.mjs";
+import { ALLDE_BEHAVIOR_VERSION } from "./module-0101.mjs";
 import { NEGOTIABLE_LATEST_PROTOCOL_VERSION, PROTOCOL_TRANSPORT_MODE, classifyProtocolEra } from "./module-0103.mjs";
 import { FILE_TOOL_DEFINITIONS, invokeFileTool } from "./module-0100.mjs";
 import { external_exports } from "./module-0004.mjs";
@@ -47,7 +47,7 @@ var BATCH_TOOLS_TOOL = {
   name: "batch_file_tools",
   title: "Batch File Tools",
   description: [
-    "Execute multiple OpenCode file tools in parallel with concurrency control.",
+    "Execute multiple AllDe file tools in parallel with concurrency control.",
     "Each entry is {name, arguments}. Supports read_files, find_files, search_files, apply_patch, etc.",
     "Results preserve input order and include per-tool success/error.",
     "Use this to read many files or run searches concurrently, reducing round-trips.",
@@ -121,23 +121,23 @@ function createFileToolsServer(dependencies = {}) {
   let bootMemoryInstructions;
   try {
     const roots = resolveWorkspaceRoots()();
-    const scratchConfig = process.env.OPENCODE_SCRATCH_MEMORY_DIR || "";
+    const scratchConfig = process.env.ALLDE_SCRATCH_MEMORY_DIR || "";
     const scope = process.env.MCP_MEMORY_SCOPE === "scratch" ? "scratch" : (roots[0] || "scratch");
     if (scope === "scratch") {
       const scratchRoot = getMemoryDir("scratch", scratchConfig);
       const bucket = resolveScratchBucketDir(scratchRoot, { owner: fileServerOwner });
-      bootMemoryInstructions = `===== OpenCode 临时记忆 scratch-memory [隔离桶: ${bucket.bucketId}] =====\n${briefWithScratchCatalog(bucket.dir, scratchRoot, bucket.bucketId, 230)}`;
+      bootMemoryInstructions = `===== AllDe 临时记忆 scratch-memory [隔离桶: ${bucket.bucketId}] =====\n${briefWithScratchCatalog(bucket.dir, scratchRoot, bucket.bucketId, 230)}`;
     } else {
       const memDir = getMemoryDir(scope, scratchConfig);
-      bootMemoryInstructions = `===== OpenCode 轻量档案袋记忆 (.opencode-project) =====\n${brief(memDir, 230)}`;
+      bootMemoryInstructions = `===== AllDe 轻量档案袋记忆 (.allde-project) =====\n${brief(memDir, 230)}`;
     }
     if (bootMemoryInstructions) bootMemoryInstructions = `【交接】新会话先调用 handoff(action="start") 读取结构化交接卡；完成、受阻或上下文快满前调用 handoff(action="save")（verified 与 not_verified 分开写）。\n${bootMemoryInstructions}`;
   } catch {}
   const server = new McpServer(
     {
-      name: "opencode-file-tools",
-      version: OPENCODE_BEHAVIOR_VERSION,
-      title: `OpenCode File Tools (MCP ${NEGOTIABLE_LATEST_PROTOCOL_VERSION}, ${PROTOCOL_TRANSPORT_MODE})`
+      name: "allde-file-tools",
+      version: ALLDE_BEHAVIOR_VERSION,
+      title: `AllDe File Tools (MCP ${NEGOTIABLE_LATEST_PROTOCOL_VERSION}, ${PROTOCOL_TRANSPORT_MODE})`
     },
     {
       capabilities: { tools: {} },
@@ -153,7 +153,7 @@ function createFileToolsServer(dependencies = {}) {
     return async (toolName, toolArgs, toolCtx) => {
       if (MEMORY_TOOL_NAMES.has(toolName)) {
         const roots = Array.isArray(toolCtx?.workspaceRoots) ? toolCtx.workspaceRoots : resolveWorkspaceRoots()();
-        const scratchDir = process.env.OPENCODE_SCRATCH_MEMORY_DIR || "";
+        const scratchDir = process.env.ALLDE_SCRATCH_MEMORY_DIR || "";
         const defaultScope = process.env.MCP_MEMORY_SCOPE === "scratch" ? "scratch" : (roots[0] || "scratch");
         const payload = await executeMemoryTool(toolName, toolArgs || {}, {
           owner: fileServerOwner,
@@ -325,7 +325,7 @@ async function main() {
   await server.connect(transport);
 }
 
-if (process.argv[1] && import_node_path7.default.resolve(process.argv[1]) === (0, import_node_url.fileURLToPath)(__opencodeImportMetaUrl)) {
+if (process.argv[1] && import_node_path7.default.resolve(process.argv[1]) === (0, import_node_url.fileURLToPath)(__alldeImportMetaUrl)) {
   void main().catch((error51) => {
     console.error(error51);
     process.exitCode = 1;

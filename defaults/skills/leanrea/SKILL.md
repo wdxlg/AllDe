@@ -3,7 +3,7 @@ name: leanrea
 description: Reverse engineer shipped software with plain local CLI tools, no MCP needed. Covers Electron/JS bundles, native Mach-O/ELF/PE, Go/Rust/.NET/Flutter/WASM binaries, APKs, SQLite, pcaps, firmware and websites. Use to explain how a feature works, extract versions/deps, compare builds, or rebuild a feature.
 ---
 
-## OpenCode 本地适配与授权边界
+## AllDe 本地适配与授权边界
 
 - 此文件是 LeanREA 指南，不是 MCP 工具、分析引擎或执行授权；旧 REA 的结构化入口不再作为本产品默认组件。
 - 系统、用户及项目规则优先。仅按具体任务许可读取、复制、分析或运行；静态证据与动态观察必须区分。

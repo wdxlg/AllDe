@@ -1,8 +1,8 @@
 // acp-step01: Agent Client Protocol (ACP) stdio 入口。
-// 用法：<OpenCode.exe（ELECTRON_RUN_AS_NODE=1）或 node> runtime/agent-host.js --acp [--config 文件]
-// 让 Zed 等 ACP 客户端直接驱动 OpenCode 的 agent 循环（与对话面板同一个 runOpenAICompatibleAgent）。
-// 模型配置：环境变量 OPENCODE_ACP_BASE_URL / OPENCODE_ACP_API_KEY / OPENCODE_ACP_MODEL / OPENCODE_ACP_PROTOCOL，
-// 或 JSON 文件（默认 ~/.opencode/acp.json）：{ "baseUrl", "apiKey", "model", "protocol", "approve": "ask"|"auto", ... }。
+// 用法：<AllDe.exe（ELECTRON_RUN_AS_NODE=1）或 node> runtime/agent-host.js --acp [--config 文件]
+// 让 Zed 等 ACP 客户端直接驱动 AllDe 的 agent 循环（与对话面板同一个 runOpenAICompatibleAgent）。
+// 模型配置：环境变量 ALLDE_ACP_BASE_URL / ALLDE_ACP_API_KEY / ALLDE_ACP_MODEL / ALLDE_ACP_PROTOCOL，
+// 或 JSON 文件（默认 ~/.allde/acp.json）：{ "baseUrl", "apiKey", "model", "protocol", "approve": "ask"|"auto", ... }。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -36,7 +36,7 @@ function intOr(value, fallback) {
 
 export function loadAcpConfig(argv = process.argv, env = process.env) {
   const at = argv.indexOf("--config");
-  const file = at > 0 && argv[at + 1] ? argv[at + 1] : env.OPENCODE_ACP_CONFIG || path.join(os.homedir(), ".opencode", "acp.json");
+  const file = at > 0 && argv[at + 1] ? argv[at + 1] : env.ALLDE_ACP_CONFIG || path.join(os.homedir(), ".allde", "acp.json");
   let saved = {};
   try {
     saved = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")) || {};
@@ -46,19 +46,19 @@ export function loadAcpConfig(argv = process.argv, env = process.env) {
     for (const name of names) if (typeof env[name] === "string" && env[name].trim()) return env[name].trim();
     return saved[key];
   };
-  const protocol = String(pick("protocol", "OPENCODE_ACP_PROTOCOL") || "chat-completions");
+  const protocol = String(pick("protocol", "ALLDE_ACP_PROTOCOL") || "chat-completions");
   return {
     file,
-    baseUrl: pick("baseUrl", "OPENCODE_ACP_BASE_URL", "OPENCODE_API_BASE"),
-    apiKey: pick("apiKey", "OPENCODE_ACP_API_KEY", "OPENCODE_API_KEY"),
-    model: pick("model", "OPENCODE_ACP_MODEL", "OPENCODE_MODEL"),
+    baseUrl: pick("baseUrl", "ALLDE_ACP_BASE_URL", "ALLDE_API_BASE"),
+    apiKey: pick("apiKey", "ALLDE_ACP_API_KEY", "ALLDE_API_KEY"),
+    model: pick("model", "ALLDE_ACP_MODEL", "ALLDE_MODEL"),
     protocol: PROTOCOLS.has(protocol) ? protocol : "chat-completions",
-    approve: String(pick("approve", "OPENCODE_ACP_APPROVE") || "ask") === "auto" ? "auto" : "ask",
-    contextWindow: intOr(pick("contextWindow", "OPENCODE_ACP_CONTEXT_WINDOW"), void 0),
-    maxOutputTokens: intOr(pick("maxOutputTokens", "OPENCODE_ACP_MAX_OUTPUT_TOKENS"), void 0),
-    reasoningEffort: pick("reasoningEffort", "OPENCODE_ACP_REASONING_EFFORT") || void 0,
-    thinking: pick("thinking", "OPENCODE_ACP_THINKING") || void 0,
-    shell: pick("shell", "OPENCODE_ACP_SHELL") || void 0
+    approve: String(pick("approve", "ALLDE_ACP_APPROVE") || "ask") === "auto" ? "auto" : "ask",
+    contextWindow: intOr(pick("contextWindow", "ALLDE_ACP_CONTEXT_WINDOW"), void 0),
+    maxOutputTokens: intOr(pick("maxOutputTokens", "ALLDE_ACP_MAX_OUTPUT_TOKENS"), void 0),
+    reasoningEffort: pick("reasoningEffort", "ALLDE_ACP_REASONING_EFFORT") || void 0,
+    thinking: pick("thinking", "ALLDE_ACP_THINKING") || void 0,
+    shell: pick("shell", "ALLDE_ACP_SHELL") || void 0
   };
 }
 
@@ -319,13 +319,13 @@ export function startAcpServer(options = {}) {
           protocolVersion: ACP_PROTOCOL_VERSION,
           agentCapabilities: { loadSession: false, promptCapabilities: { image: true, audio: false, embeddedContext: true } },
           authMethods: [],
-          agentInfo: { name: "opencode", title: "OpenCode", version: "acp-step01" }
+          agentInfo: { name: "allde", title: "AllDe", version: "acp-step01" }
         };
       case "authenticate":
         return {};
       case "session/new": {
         if (!config.baseUrl || !config.model) {
-          throw Object.assign(new Error(`OpenCode ACP 缺少模型配置：请设置 OPENCODE_ACP_BASE_URL / OPENCODE_ACP_MODEL（以及 OPENCODE_ACP_API_KEY），或写入 ${config.file}`), { rpcCode: -32000 });
+          throw Object.assign(new Error(`AllDe ACP 缺少模型配置：请设置 ALLDE_ACP_BASE_URL / ALLDE_ACP_MODEL（以及 ALLDE_ACP_API_KEY），或写入 ${config.file}`), { rpcCode: -32000 });
         }
         const cwd = typeof params?.cwd === "string" && path.isAbsolute(params.cwd) ? params.cwd : process.cwd();
         const id = `oc-acp-${randomUUID()}`;

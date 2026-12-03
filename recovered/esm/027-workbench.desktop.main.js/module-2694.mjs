@@ -1,16 +1,16 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpImportPanel.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpImportPanel.ts
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { $, addDisposableListener, append, clearNode, getWindow } from "./module-0075.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpImportPanel.ts
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpImportPanel.ts
 var CONFIRM_BOTH = "\u5BFC\u5165\u5E76\u542F\u7528\uFF08\u7F16\u8F91\u5668 + \u8FDC\u7A0B Bridge\uFF09";
 
 var CONFIRM_BRIDGE = "\u590D\u5236\u914D\u7F6E\u5E76\u5F00\u653E\u7ED9 Bridge\uFF08\u539F\u751F\u4E0D\u53D8\uFF09";
 
-var RESERVED_HEADERS = /* @__PURE__ */ new Set(["host", "content-length", "transfer-encoding", "connection", "mcp-session-id", "mcp-protocol-version", "proxy-authorization", "x-opencode-managed-streamable-http", "x-opencode-mcp-timeout-ms", "x-opencode-mcp-oauth"]);
+var RESERVED_HEADERS = /* @__PURE__ */ new Set(["host", "content-length", "transfer-encoding", "connection", "mcp-session-id", "mcp-protocol-version", "proxy-authorization", "x-allde-managed-streamable-http", "x-allde-mcp-timeout-ms", "x-allde-mcp-oauth"]);
 
 function mcpSecretProblem(kind, name, value2) {
   if (!value2) return void 0;
@@ -23,10 +23,10 @@ function mcpSecretProblem(kind, name, value2) {
     return /[\r\n\0]/.test(value2) ? "\u5BC6\u94A5\u503C\u5305\u542B\u6362\u884C\u3002" : void 0;
   }
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name)) return "\u73AF\u5883\u53D8\u91CF\u540D\u53EA\u80FD\u5305\u542B\u5B57\u6BCD\u3001\u6570\u5B57\u548C _\uFF0C\u4E14\u4E0D\u80FD\u4EE5\u6570\u5B57\u5F00\u5934\u3002";
-  return ["OPENCODE_MCP_MANAGED", "OPENCODE_MCP_TIMEOUT_MS"].includes(name.toUpperCase()) ? "\u8BE5\u73AF\u5883\u53D8\u91CF\u7531 OpenCode \u5185\u90E8\u4F7F\u7528\u3002" : void 0;
+  return ["ALLDE_MCP_MANAGED", "ALLDE_MCP_TIMEOUT_MS"].includes(name.toUpperCase()) ? "\u8BE5\u73AF\u5883\u53D8\u91CF\u7531 AllDe \u5185\u90E8\u4F7F\u7528\u3002" : void 0;
 }
 
-var OpenCodeMcpImportPanel = class extends Disposable {
+var AllDeMcpImportPanel = class extends Disposable {
   constructor(container3, commandService, host) {
     super();
     this.commandService = commandService;
@@ -68,7 +68,7 @@ var OpenCodeMcpImportPanel = class extends Disposable {
     this.reset();
     this.host.reveal?.();
     const generation = ++this.generation, epoch = this.host.epoch();
-    const preview = await this.commandService.executeCommand("opencode.mcp.preview", void 0, { native: { [name]: importable } });
+    const preview = await this.commandService.executeCommand("allde.mcp.preview", void 0, { native: { [name]: importable } });
     if (this.disposed || generation !== this.generation || epoch !== this.host.epoch() || !preview) return;
     this.nativeRef = preview.nativeRef;
     this.target = "bridge";
@@ -94,7 +94,7 @@ var OpenCodeMcpImportPanel = class extends Disposable {
     if (!raw.trim()) return;
     const generation = ++this.generation, epoch = this.host.epoch();
     this.timer = window2.setTimeout(() => {
-      void this.commandService.executeCommand("opencode.mcp.preview", raw).then((preview) => {
+      void this.commandService.executeCommand("allde.mcp.preview", raw).then((preview) => {
         if (this.disposed || generation !== this.generation || epoch !== this.host.epoch() || this.input.value !== raw || !preview) return;
         this.accept(preview);
       }, (error) => {
@@ -272,7 +272,7 @@ var OpenCodeMcpImportPanel = class extends Disposable {
     const selected = [...this.selected];
     try {
       const result = await this.commandService.executeCommand(
-        "opencode.mcp.import",
+        "allde.mcp.import",
         this.nativeRef ? { nativeRef: this.nativeRef } : this.input.value,
         preview.token,
         selected,
@@ -364,4 +364,4 @@ var OpenCodeMcpImportPanel = class extends Disposable {
     super.dispose();
   }
 };
-export { mcpSecretProblem, CONFIRM_BOTH, CONFIRM_BRIDGE, RESERVED_HEADERS, OpenCodeMcpImportPanel };
+export { mcpSecretProblem, CONFIRM_BOTH, CONFIRM_BRIDGE, RESERVED_HEADERS, AllDeMcpImportPanel };

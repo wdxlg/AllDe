@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatTreeContentPart.ts
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./allde-file-preview.mjs"; // hark-file-preview2
 import { $ } from "./module-0075.mjs";
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";

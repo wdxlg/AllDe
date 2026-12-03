@@ -3,7 +3,7 @@
   "bundles": [
     {
       "id": "000-extension.js",
-      "artifactPath": "resources/app/extensions/opencode/dist/extension.js",
+      "artifactPath": "resources/app/extensions/allde/dist/extension.js",
       "bytes": 2715085,
       "sha256": "1b083dd967825dd213cc02d5f4fc66d05d24dfd0d99746b93f4faae8613f87c4",
       "sections": [
@@ -170,14 +170,14 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00023-extension.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/extension.ts",
+          "modulePath": "extensions/allde/src/extension.ts",
           "bytes": 247,
           "sha256": "8902500d861eaa063dfde40b631990d8bd90d09c95afc3001f5ffbfaa54f7393",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00024-skill-center.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/skill-center.ts",
+          "modulePath": "extensions/allde/src/skill-center.ts",
           "bytes": 270,
           "sha256": "c8909dc62f9aa29d7c5668499c979e68b89a417131346e8055eacf4d6417d069",
           "kind": "compiled-fragment"
@@ -492,21 +492,21 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00069-skill-center.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/skill-center.ts",
+          "modulePath": "extensions/allde/src/skill-center.ts",
           "bytes": 22448,
           "sha256": "e13ac6dffa1d7dfa413e8926ab1646c515bdab74786441d905e0e3802f90119d",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00070-external-mcp-center.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-center.ts",
+          "modulePath": "extensions/allde/src/external-mcp-center.ts",
           "bytes": 222,
           "sha256": "ddc88f16fa571cc9786b2586c31d384bb35bf059a07f2222e6f088689a12f2b4",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00071-external-mcp-catalog.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-catalog.ts",
+          "modulePath": "extensions/allde/src/external-mcp-catalog.ts",
           "bytes": 287,
           "sha256": "32ac5201ec38945712351996d4643cfced4461aec34b845503ee7f5a671a6c27",
           "kind": "compiled-fragment"
@@ -534,70 +534,70 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00075-external-mcp-preview-token.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-preview-token.ts",
+          "modulePath": "extensions/allde/src/external-mcp-preview-token.ts",
           "bytes": 368,
           "sha256": "f9cef8137c6a75508f426896b50f7fbb5fc9a7e6d44a2ce1c24b087c578c4585",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00076-external-mcp-secret-fields.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-secret-fields.ts",
+          "modulePath": "extensions/allde/src/external-mcp-secret-fields.ts",
           "bytes": 6710,
           "sha256": "3037eabfb7e25e7d396cafb49ed1b673eab7df1d178166237f559bced2dabf2b",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00077-external-mcp-catalog.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-catalog.ts",
+          "modulePath": "extensions/allde/src/external-mcp-catalog.ts",
           "bytes": 24475,
           "sha256": "e0f69b2e431e0615d5c6d703bdc94af358354f96e9e660907741c24e2f07d667",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00078-external-mcp-native-refs.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-native-refs.ts",
+          "modulePath": "extensions/allde/src/external-mcp-native-refs.ts",
           "bytes": 2263,
           "sha256": "49d7a5d6e315500e2ef2a8d02d6dc489066ee67bfd448911aab60c8d8faca348",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00079-external-mcp-secret-commands.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-secret-commands.ts",
+          "modulePath": "extensions/allde/src/external-mcp-secret-commands.ts",
           "bytes": 137,
           "sha256": "4d5f1f3d277df7bf1cf6e132a8452881c364ed4a1481b9773442b8348e53b63d",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00080-external-mcp-secret-admin.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-secret-admin.ts",
+          "modulePath": "extensions/allde/src/external-mcp-secret-admin.ts",
           "bytes": 7286,
           "sha256": "a3bb832d70a7ad9e90b92c56a44cea2861533cb1f98332d32821163559a8b4f3",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00081-external-mcp-secret-commands.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-secret-commands.ts",
+          "modulePath": "extensions/allde/src/external-mcp-secret-commands.ts",
           "bytes": 1147,
           "sha256": "41fdaaa8f481c30a22d87e101e2db92affcb4bf8ebc67481ac4c62ab536c23d2",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00082-external-mcp-oauth-commands.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-oauth-commands.ts",
+          "modulePath": "extensions/allde/src/external-mcp-oauth-commands.ts",
           "bytes": 136,
           "sha256": "b7507779d332c60edd85e1aad3e451c33cf0eb52cd569330c030d945f22ff1f6",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00083-external-mcp-oauth.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-oauth.ts",
+          "modulePath": "extensions/allde/src/external-mcp-oauth.ts",
           "bytes": 136,
           "sha256": "d2c3ca2a331e13717b28132be3d05cf472c054eaf5ee70d7606322798dc21ef1",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00084-external-mcp-oauth-flow.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-oauth-flow.ts",
+          "modulePath": "extensions/allde/src/external-mcp-oauth-flow.ts",
           "bytes": 186,
           "sha256": "99e9ec2e0bbf96b378a94d016a1aa6bc0ee2b8d172b80be300fc79f1cb7df83f",
           "kind": "compiled-fragment"
@@ -933,63 +933,63 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00132-external-mcp-oauth-flow.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-oauth-flow.ts",
+          "modulePath": "extensions/allde/src/external-mcp-oauth-flow.ts",
           "bytes": 16251,
           "sha256": "d61df3afd01930b4235d47df5a95131dc4ba7bef000196e3399e3766bc2703e4",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00133-external-mcp-oauth.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-oauth.ts",
+          "modulePath": "extensions/allde/src/external-mcp-oauth.ts",
           "bytes": 8917,
           "sha256": "3de4f0dad5e73e34d79483b5c137722bdd2135c1d46486caa5d4d356c8005f0d",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00134-external-mcp-oauth-commands.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-oauth-commands.ts",
+          "modulePath": "extensions/allde/src/external-mcp-oauth-commands.ts",
           "bytes": 5879,
           "sha256": "96e15917d47f5d8a6c4328684ca1c29d71fce0fcfae4c9a4c5c7dab008820b97",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00135-external-mcp-network.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-network.ts",
+          "modulePath": "extensions/allde/src/external-mcp-network.ts",
           "bytes": 180,
           "sha256": "9d56a6840c0187cfa747b77b55edfabe523b2b3cb2e6ebeecb35f39fc60cd7d9",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00136-extension-host-proxy.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/extension-host-proxy.mts",
+          "modulePath": "extensions/allde/src/extension-host-proxy.mts",
           "bytes": 88,
           "sha256": "5596989f742dfae97b0b7204c9ff01a92d465546f8d2b0ef92b4d8646227f76d",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00137-extension-host-proxy.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/extension-host-proxy.mts",
+          "modulePath": "extensions/allde/src/extension-host-proxy.mts",
           "bytes": 454,
           "sha256": "701d581735c8aa711bc1f1519605f5ec1b0ca37ff6b60d8a933780f6656b4e21",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00138-proxy-bypass.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/proxy-bypass.mts",
+          "modulePath": "extensions/allde/src/proxy-bypass.mts",
           "bytes": 3513,
           "sha256": "334b07ecb2f708b6e46299ea603b41347a8b7316962af31d61cdae7daefe571b",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00139-extension-host-proxy.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/extension-host-proxy.mts",
+          "modulePath": "extensions/allde/src/extension-host-proxy.mts",
           "bytes": 37270,
           "sha256": "e1f19bd2e4b893f7959cdffb61e247ec24078454d7621feae114c4fba5bb502b",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00140-external-mcp-diagnose.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-diagnose.ts",
+          "modulePath": "extensions/allde/src/external-mcp-diagnose.ts",
           "bytes": 248,
           "sha256": "820ad3f3d72070848db89a2d796abf351da5c98a5889d530a1cbcb0ddc83977c",
           "kind": "compiled-fragment"
@@ -1003,63 +1003,63 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00142-external-mcp-diagnose.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-diagnose.ts",
+          "modulePath": "extensions/allde/src/external-mcp-diagnose.ts",
           "bytes": 6119,
           "sha256": "1831c3af1179f071032892775846180d24b44a6b537230bdb2790392e2487dc0",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00143-external-mcp-stdio-env.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-stdio-env.ts",
+          "modulePath": "extensions/allde/src/external-mcp-stdio-env.ts",
           "bytes": 4231,
           "sha256": "e44eb02c64dd7b1c986f18d87529a5a077a0fb63a9c22925a7637b3e0c45020f",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00144-external-mcp-network.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-network.ts",
+          "modulePath": "extensions/allde/src/external-mcp-network.ts",
           "bytes": 3411,
           "sha256": "2e4ad923bb6e598125e1614e7510c3b2312147dab062e38810156d5eaa31b698",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00145-external-mcp-network-commands.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-network-commands.ts",
+          "modulePath": "extensions/allde/src/external-mcp-network-commands.ts",
           "bytes": 2189,
           "sha256": "5184443c1e7625d403885f77306cabc65320b7edc505596dba2180795db70bb6",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00146-external-mcp-status.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-status.ts",
+          "modulePath": "extensions/allde/src/external-mcp-status.ts",
           "bytes": 1896,
           "sha256": "dfa7940cc0c36ec3cbe21431909c253b8dad80c6b1aad505971ed668a8f2021f",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00147-external-mcp-center.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-center.ts",
+          "modulePath": "extensions/allde/src/external-mcp-center.ts",
           "bytes": 15319,
           "sha256": "977085f7bde713b79744d1aedaff0aa4c6e24edfc928dc9e600cdf6394c82399",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00148-extension.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/extension.ts",
+          "modulePath": "extensions/allde/src/extension.ts",
           "bytes": 84,
           "sha256": "8cb0b66562d8fff096acf91c0ed83f2bd3f976c92898275a71c5a32078c3a675",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00149-bridge-notices.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-notices.ts",
+          "modulePath": "extensions/allde/src/bridge-notices.ts",
           "bytes": 3454,
           "sha256": "1dc21d0c834cf16272d8563819f2d973f12ae4c3c70f997b2bc3931ad2cb7b93",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00150-bridge-server.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-server.ts",
+          "modulePath": "extensions/allde/src/bridge-server.ts",
           "bytes": 80,
           "sha256": "d4c9a50b47098e83e6e7520ea5763ef29bfe434e92ea8bde1553012a71dbf9d7",
           "kind": "compiled-fragment"
@@ -1073,35 +1073,35 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00152-bridge-route-token-storage.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-route-token-storage.ts",
+          "modulePath": "extensions/allde/src/bridge-route-token-storage.ts",
           "bytes": 144,
           "sha256": "fa54106ebd4f735a54e9b3d4e601217854f8e5919830ae3f4a03f34008b1582b",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00153-bridge-route-token.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-route-token.ts",
+          "modulePath": "extensions/allde/src/bridge-route-token.ts",
           "bytes": 909,
           "sha256": "49361136f6752d54caad9c1194b8d7b9637f2bc9cac28c2ad28c2391824d10df",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00154-bridge-tunnel-lease.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-tunnel-lease.ts",
+          "modulePath": "extensions/allde/src/bridge-tunnel-lease.ts",
           "bytes": 15993,
           "sha256": "3542389a57e3ad788914a610e83bf74831f93a4689f82aff58b16306caf406ed",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00155-bridge-route-token-storage.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-route-token-storage.ts",
+          "modulePath": "extensions/allde/src/bridge-route-token-storage.ts",
           "bytes": 1037,
           "sha256": "b8151433c4985f01d9e00f163309c7f40a601c4d518dc722060a094dec30dd66",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00156-bridge-mcp-transport.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-mcp-transport.ts",
+          "modulePath": "extensions/allde/src/bridge-mcp-transport.ts",
           "bytes": 184,
           "sha256": "d9460e537cd9271c30fb76162df3d9087738940cd754cc1d2ebdcfb39b206c93",
           "kind": "compiled-fragment"
@@ -1199,7 +1199,7 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00170-bridge-mcp-modern.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-mcp-modern.ts",
+          "modulePath": "extensions/allde/src/bridge-mcp-modern.ts",
           "bytes": 84,
           "sha256": "cadf7ee68933f4f96fd122865ec77fd61d0bb134eaf5970ca2368b3742495008",
           "kind": "compiled-fragment"
@@ -1213,7 +1213,7 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00172-bridge-mcp-modern.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-mcp-modern.ts",
+          "modulePath": "extensions/allde/src/bridge-mcp-modern.ts",
           "bytes": 2774,
           "sha256": "d90d38f75e3719cc95b8f44e47a06b61bd62514bd5be1feae68d960364a51d9f",
           "kind": "compiled-fragment"
@@ -1304,42 +1304,42 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00185-bridge-constants.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-constants.ts",
+          "modulePath": "extensions/allde/src/bridge-constants.ts",
           "bytes": 83,
           "sha256": "163a27d45ad8fff2756471946146c8de09c3cc2002d6c981f2b7ff1c45256d97",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00186-bridge-conversation-overview-prompt.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-conversation-overview-prompt.ts",
+          "modulePath": "extensions/allde/src/bridge-conversation-overview-prompt.ts",
           "bytes": 1077,
           "sha256": "ca310149e766e3fab2a636311d45ac30278c74e988e0df8529d0c59241e1de83",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00187-skill-list-tool.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/skill-list-tool.ts",
+          "modulePath": "extensions/allde/src/skill-list-tool.ts",
           "bytes": 3627,
           "sha256": "078cdb47c18d9f607f2c5a02594a2016bd71770cc66df2b15c8e518fd74ad7b7",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00188-bridge-constants.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-constants.ts",
+          "modulePath": "extensions/allde/src/bridge-constants.ts",
           "bytes": 23392,
           "sha256": "3440b982c37ccfb15ad5169adae8f46de4e95edf5049d5efd34d34936b6bca89",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00189-bridge-mcp-transport.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-mcp-transport.ts",
+          "modulePath": "extensions/allde/src/bridge-mcp-transport.ts",
           "bytes": 19260,
           "sha256": "061cce519b628a8f9cf0a9b37985d634983bf493fd624f1277d9b0c184207518",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00190-bridge-tool-dispatcher.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-tool-dispatcher.ts",
+          "modulePath": "extensions/allde/src/bridge-tool-dispatcher.ts",
           "bytes": 89,
           "sha256": "92d24f4e6af8e2ebfb2913d50a0162382035647665b44b807791e8952dd91e83",
           "kind": "compiled-fragment"
@@ -1423,28 +1423,28 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00202-bridge-utils.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-utils.ts",
+          "modulePath": "extensions/allde/src/bridge-utils.ts",
           "bytes": 15107,
           "sha256": "459e803277aa6c4938dc552113fa1d49b8e38684fb650e505dfbc45586a48cd2",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00203-bridge-tool-dispatcher.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-tool-dispatcher.ts",
+          "modulePath": "extensions/allde/src/bridge-tool-dispatcher.ts",
           "bytes": 19876,
           "sha256": "4b88d0edb7fc7956cd9679704266e017b72aeab38339e4d4796803d3348d92f0",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00204-external-mcp-registry.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-registry.ts",
+          "modulePath": "extensions/allde/src/external-mcp-registry.ts",
           "bytes": 139,
           "sha256": "a9b1f17fff657b35798ed41c79c7a75e307fad8371ab89831eee5853abcf420b",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00205-external-mcp-connection.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-connection.ts",
+          "modulePath": "extensions/allde/src/external-mcp-connection.ts",
           "bytes": 141,
           "sha256": "1188755c93a61647dc96ac286f9c298ec35712f39b9a2bbd2d5412f739b92077",
           "kind": "compiled-fragment"
@@ -1458,98 +1458,98 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00207-external-mcp-connection.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-connection.ts",
+          "modulePath": "extensions/allde/src/external-mcp-connection.ts",
           "bytes": 4175,
           "sha256": "ae9ca1a6f908e76f9f54827887011f448d750ac0d4d36a9c4b535dd3d738bd67",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00208-external-mcp-registry.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/external-mcp-registry.ts",
+          "modulePath": "extensions/allde/src/external-mcp-registry.ts",
           "bytes": 11072,
           "sha256": "119b3bc75e4eb03cf907e6c0b69357e94c7564b27c9a8066cec31b13571bd15c",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00209-bridge-server.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-server.ts",
+          "modulePath": "extensions/allde/src/bridge-server.ts",
           "bytes": 253,
           "sha256": "e921c287605c9883f145fb761c3efcdc3ea1fedd72cdcb74c180310b7652d176",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00210-bridge-start-failure.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-start-failure.ts",
+          "modulePath": "extensions/allde/src/bridge-start-failure.ts",
           "bytes": 7492,
           "sha256": "52e87d8060f3e982e28c88b524a02dc36953d59cddf13fdd47416de7e0d99f17",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00211-bridge-quick-tunnel.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-quick-tunnel.ts",
+          "modulePath": "extensions/allde/src/bridge-quick-tunnel.ts",
           "bytes": 1729,
           "sha256": "16b65caeb047c417115ad25fd04eab80a769a4158a10103a336d5187548ac045",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00212-cloudflare-edge-relay.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/cloudflare-edge-relay.ts",
+          "modulePath": "extensions/allde/src/cloudflare-edge-relay.ts",
           "bytes": 6273,
           "sha256": "9bbf1d32a533b6c79a4ede12feb763bafdd9b68bb36007e809d0c6eaf880f60e",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00213-bridge-server.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-server.ts",
+          "modulePath": "extensions/allde/src/bridge-server.ts",
           "bytes": 149,
           "sha256": "44d810d47317cb060b2f2d0f3feaf24efd214c004bbba976e729db9c95b4926c",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00214-mcp-runtime-host.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/mcp-runtime-host.ts",
+          "modulePath": "extensions/allde/src/mcp-runtime-host.ts",
           "bytes": 1886,
           "sha256": "66be66c5a8741456f62edad268355d3ffcdabd7c95e352eff84268bbe47525bd",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00215-bridge-server.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/bridge-server.ts",
+          "modulePath": "extensions/allde/src/bridge-server.ts",
           "bytes": 90226,
           "sha256": "773043529f136804900d5131d0f85b81106194def8ad363da02a44aec56a6170",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00216-config.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/config.ts",
+          "modulePath": "extensions/allde/src/config.ts",
           "bytes": 2425,
           "sha256": "eb543483bdc02ed122645490c12cc9f616fa6d312d27fe6592a7b57be281b7e3",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00217-codex-auth.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/codex-auth.ts",
+          "modulePath": "extensions/allde/src/codex-auth.ts",
           "bytes": 16552,
           "sha256": "71e44ad2b9ac45be39730ada9f1f31ceb22a7da985f241c3c18dac4e8aecfc9b",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00218-branch-state.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/branch-state.ts",
+          "modulePath": "extensions/allde/src/branch-state.ts",
           "bytes": 3492,
           "sha256": "65aa83d4a95134ef6e2f6b9160b0f4ff175ad36569d759f5f98c2e720d53ed86",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00219-custom-agents.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/custom-agents.ts",
+          "modulePath": "extensions/allde/src/custom-agents.ts",
           "bytes": 637,
           "sha256": "976ec82f64d46a6871e9b98038e103151ca1d04e0bc2d898e9ef5ac7367461df",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00220-ide-tool-broker.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/ide-tool-broker.ts",
+          "modulePath": "extensions/allde/src/ide-tool-broker.ts",
           "bytes": 409,
           "sha256": "49b62a1bb9c63e9a019a22f143e4190854d8d5f30889c80843513ab4e66a0939",
           "kind": "compiled-fragment"
@@ -1577,105 +1577,105 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00224-managed-bash-protocol.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/managed-bash-protocol.ts",
+          "modulePath": "extensions/allde/src/managed-bash-protocol.ts",
           "bytes": 2981,
           "sha256": "bfee80609362de99a06258d8ed1d8f9152b9b8a19a2763862c0a2e3c1a783fd1",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00225-lsp-tool.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/lsp-tool.ts",
+          "modulePath": "extensions/allde/src/lsp-tool.ts",
           "bytes": 18743,
           "sha256": "3ea65cce79948e91256ed3c2b3c0bd5ca291663fbaefa7f00c10e597a240c8bf",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00226-ide-tool-broker.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/ide-tool-broker.ts",
+          "modulePath": "extensions/allde/src/ide-tool-broker.ts",
           "bytes": 78180,
           "sha256": "5acebea4486e578104f3576b7434e918e7da4facf7c0fb108059a54f817629cf",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00227-model-provider.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/model-provider.ts",
+          "modulePath": "extensions/allde/src/model-provider.ts",
           "bytes": 175,
           "sha256": "e8d4077d98ba51e8c9e9c70082217aa9cb4049a27fbe69cdf063ac0842d897f0",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00228-model-endpoint-url.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/model-endpoint-url.mts",
+          "modulePath": "extensions/allde/src/model-endpoint-url.mts",
           "bytes": 2785,
           "sha256": "86a035a2101e973e63bbb91655aeade62ee4f1aee08ccd739974bf4d9e853236",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00229-deepseek-compat.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/deepseek-compat.mts",
+          "modulePath": "extensions/allde/src/deepseek-compat.mts",
           "bytes": 1288,
           "sha256": "2c39d7281fac14de235a9b907fe2e6e772756a044936b7ec56ede4d0d4bfad07",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00230-model-defaults.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/model-defaults.mts",
+          "modulePath": "extensions/allde/src/model-defaults.mts",
           "bytes": 203,
           "sha256": "c08f546830e4c46ba6878042611c7760c953722c8224936c511cff0d7a87c00a",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00231-model-provider-identifiers.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/model-provider-identifiers.mts",
+          "modulePath": "extensions/allde/src/model-provider-identifiers.mts",
           "bytes": 891,
           "sha256": "98bb9551c44718f1ddd20019086417ecb85c95272dd26d6f54dd02fb3b20ac54",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00232-model-reasoning.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/model-reasoning.mts",
+          "modulePath": "extensions/allde/src/model-reasoning.mts",
           "bytes": 1761,
           "sha256": "8292d5d5b9fa975a6e1eeeb5a831740455a19db6be9905050c7c007d125d38b3",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00233-model-provider.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/model-provider.ts",
+          "modulePath": "extensions/allde/src/model-provider.ts",
           "bytes": 68999,
           "sha256": "da44762e04389b42673218afc6016a7a87348040a68823e756b64f99165610a7",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00234-native-chat.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/native-chat.ts",
+          "modulePath": "extensions/allde/src/native-chat.ts",
           "bytes": 172,
           "sha256": "03fefb4fe656c58c25ec27d20b249d6de6cf0a7da16e9c01dc5e2acec3979d96",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00235-agent-checkpoint-store.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/agent-checkpoint-store.ts",
+          "modulePath": "extensions/allde/src/agent-checkpoint-store.ts",
           "bytes": 5987,
           "sha256": "34483e307cd403d3f8a334dad9456fdbc3e6331bb96af328bc7d06a629816d5e",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00236-chat-history.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/chat-history.mts",
+          "modulePath": "extensions/allde/src/chat-history.mts",
           "bytes": 8396,
           "sha256": "8ef3f9c089f9ecf23b6d0ebad540b8f20d1530a30708f1c4b52e25d28603544f",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00237-tool-presentation.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/tool-presentation.ts",
+          "modulePath": "extensions/allde/src/tool-presentation.ts",
           "bytes": 20668,
           "sha256": "ae58f5c10a6ec8e30582a1c1acf2517593d19960fa653d7a99e48efe58382e0f",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00238-merge-contract.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/merge-contract.ts",
+          "modulePath": "extensions/allde/src/merge-contract.ts",
           "bytes": 3761,
           "sha256": "8cd2d973b647ed93e2f1ca4d4137acce958aadb3121cd6abe97b669a1ba974a1",
           "kind": "compiled-fragment"
@@ -1689,63 +1689,63 @@
         },
         {
           "file": "recovered/bundles/000-extension.js/00240-native-chat.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/native-chat.ts",
+          "modulePath": "extensions/allde/src/native-chat.ts",
           "bytes": 42702,
           "sha256": "c39c42209f1970eeba88bd00eaf92076a26731df7eea6061d484201fb7a0d160",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00241-runtime-client.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/runtime-client.ts",
+          "modulePath": "extensions/allde/src/runtime-client.ts",
           "bytes": 14748,
           "sha256": "7b507fcb20d0961d6f4b6708837eb96926af89273d47c3c9a225206830a4a659",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00242-workspace-hub.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/workspace-hub.ts",
+          "modulePath": "extensions/allde/src/workspace-hub.ts",
           "bytes": 335,
           "sha256": "1ba9f9fda9f55e49468fc112ab29c1dd1166d053bdc453fcbdc01a0bad70ad8c",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00243-workspace-hub-store.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/workspace-hub-store.ts",
+          "modulePath": "extensions/allde/src/workspace-hub-store.ts",
           "bytes": 241,
           "sha256": "0e48f16135d870cfbbfa6caef6f9590e5efa3620e3eded858b912d90b8ad868e",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00244-workspace-hub-types.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/workspace-hub-types.ts",
+          "modulePath": "extensions/allde/src/workspace-hub-types.ts",
           "bytes": 189,
           "sha256": "389d93ebf4bdd228380afa649e3b02e513c42d0c1f1b2d78d5cd34cd35e222db",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00245-workspace-hub-store.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/workspace-hub-store.ts",
+          "modulePath": "extensions/allde/src/workspace-hub-store.ts",
           "bytes": 20781,
           "sha256": "3d1fdabb0247c5515df15a9cab26ee6162a2ae6b9ae3c29171a46bc467d7d55a",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00246-instance-launcher.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/instance-launcher.ts",
+          "modulePath": "extensions/allde/src/instance-launcher.ts",
           "bytes": 6150,
           "sha256": "3c7edd2b1d7a386886afcb6ffaf484ec075654cebeb76859e0d30a8fd0fc0925",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00247-workspace-hub.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/workspace-hub.ts",
+          "modulePath": "extensions/allde/src/workspace-hub.ts",
           "bytes": 22420,
           "sha256": "ac7de2be8dae45981d4ece8330bdd0d3a07142b09fc6178c1af30373b28f47d5",
           "kind": "compiled-fragment"
         },
         {
           "file": "recovered/bundles/000-extension.js/00248-extension.ts.fragment.js",
-          "modulePath": "extensions/opencode/src/extension.ts",
+          "modulePath": "extensions/allde/src/extension.ts",
           "bytes": 25932,
           "sha256": "352f1102ef4821cb17cc7f9325ad0e9bcfaa2619b04b15c0ef8a8877e3a742ad",
           "kind": "compiled-fragment"
@@ -1757,7 +1757,7 @@
     },
     {
       "id": "001-skill-archive-worker.js",
-      "artifactPath": "resources/app/extensions/opencode/dist/skill-archive-worker.js",
+      "artifactPath": "resources/app/extensions/allde/dist/skill-archive-worker.js",
       "bytes": 23319,
       "sha256": "8f2adc006d4f253db5014447eabeee0b3736f246a9af9af4f1b33a3bd5e16c0e",
       "sections": [
@@ -1824,7 +1824,7 @@
     },
     {
       "id": "002-agent-host.js",
-      "artifactPath": "resources/app/extensions/opencode/runtime/agent-host.js",
+      "artifactPath": "resources/app/extensions/allde/runtime/agent-host.js",
       "bytes": 961243,
       "sha256": "5d778ca893071f02367d89ed0f87cdc3606220299ccefd8a3d55db69f4e4656b",
       "sections": [
@@ -2061,7 +2061,7 @@
         },
         {
           "file": "recovered/bundles/002-agent-host.js/00033-model-endpoint-url.mts.fragment.js",
-          "modulePath": "extensions/opencode/src/model-endpoint-url.mts",
+          "modulePath": "extensions/allde/src/model-endpoint-url.mts",
           "bytes": 1235,
           "sha256": "8bf182ecc8f2ee4d495277f2c7d86e196ccaf3bb83f364810d5e0c8486260520",
           "kind": "compiled-fragment"
@@ -2409,7 +2409,7 @@
     },
     {
       "id": "003-mcp-server.js",
-      "artifactPath": "resources/app/extensions/opencode/runtime/mcp-server.js",
+      "artifactPath": "resources/app/extensions/allde/runtime/mcp-server.js",
       "bytes": 1294738,
       "sha256": "80ab78a2e570e15a6702332cd7b5f6c2dbfdc4e28189f16d1d0499ed20cb6e4d",
       "sections": [
@@ -3668,8 +3668,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/005-cli.js/00060-openCodeLanguagePackBootstrap.ts.fragment.js",
-          "modulePath": "src/vs/base/node/openCodeLanguagePackBootstrap.ts",
+          "file": "recovered/bundles/005-cli.js/00060-allDeLanguagePackBootstrap.ts.fragment.js",
+          "modulePath": "src/vs/base/node/allDeLanguagePackBootstrap.ts",
           "bytes": 3770,
           "sha256": "7c18104c9f689c6a8923712bcf23ef75ac3b8ce52d8848fd73d9db0838c20896",
           "kind": "compiled-fragment"
@@ -6500,8 +6500,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/006-main.js/00400-openCodeLanguagePackBootstrap.ts.fragment.js",
-          "modulePath": "src/vs/base/node/openCodeLanguagePackBootstrap.ts",
+          "file": "recovered/bundles/006-main.js/00400-allDeLanguagePackBootstrap.ts.fragment.js",
+          "modulePath": "src/vs/base/node/allDeLanguagePackBootstrap.ts",
           "bytes": 3772,
           "sha256": "77b6d2a39ab12f4bd6d56753590acdecda4ef07d1fd482cbeadd02d0ac7e9d9d",
           "kind": "compiled-fragment"
@@ -33491,8 +33491,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02319-openCodeChatToolProgressPart.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02319-allDeChatToolProgressPart.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/allDeChatToolProgressPart.ts",
           "bytes": 9808,
           "sha256": "a86f7c21267bb213fc3c88afaaaea777b4943f5cc123817d39c603b8cc51c7e8",
           "kind": "compiled-fragment"
@@ -34590,8 +34590,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02476-openCodeSharedChat.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/common/chatService/openCodeSharedChat.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02476-allDeSharedChat.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts",
           "bytes": 6095,
           "sha256": "e5057417f274c9294fa812908f523c3ffb086f0f4afe6342a26c976b851b93e5",
           "kind": "compiled-fragment"
@@ -35227,8 +35227,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02567-openCodeSharedChatActions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02567-allDeSharedChatActions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts",
           "bytes": 2208,
           "sha256": "62f74d72989b6fb9699c5dbca55efb39d0c6ad205761c4291a3cddd3daebaa1a",
           "kind": "compiled-fragment"
@@ -35598,15 +35598,15 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02620-openCodeCustomizationSections.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeCustomizationSections.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02620-allDeCustomizationSections.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeCustomizationSections.ts",
           "bytes": 605,
           "sha256": "2031557eaed33a33ceb7254cc7489bee023fb6cce451f1c41ae4a450c53a5d03",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02621-openCodeBridgeLocalization.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeLocalization.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02621-allDeBridgeLocalization.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeLocalization.ts",
           "bytes": 56338,
           "sha256": "0740f8a395ee54aa1adcdb7c4bb449fe95e25dfe7a72ff291ada98faf60261cc",
           "kind": "compiled-fragment"
@@ -35801,8 +35801,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02649-openCodeMultiModelLocalization.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMultiModelLocalization.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02649-allDeMultiModelLocalization.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMultiModelLocalization.ts",
           "bytes": 5933,
           "sha256": "30c604cdb8ddad72c90e7995be75bac3d929b59d99df6438d28906ef1190bec8",
           "kind": "compiled-fragment"
@@ -35836,148 +35836,148 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02654-openCodeBridgePaymentPresentation.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePaymentPresentation.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02654-allDeBridgePaymentPresentation.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePaymentPresentation.ts",
           "bytes": 1130,
           "sha256": "e6856da5ed42c2fab74a27d8c72d7f91ae4c63ecc780fe489c5756cbc3c07cf9",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02655-openCodeBridgeSettingTarget.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSettingTarget.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02655-allDeBridgeSettingTarget.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSettingTarget.ts",
           "bytes": 327,
           "sha256": "695e1f7121763bf8dbc0bff95ae552c7ae05980ce3e20bccdf5d451eb09ba786",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02656-openCodeBridgeContact.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeContact.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02656-allDeBridgeContact.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeContact.ts",
           "bytes": 2596,
           "sha256": "80f7dad68703051c8d4c045ab2be5e7e063b8c4fd5beebcfb6dd6aa3a6bf415d",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02657-openCodeBridgeOpenFolder.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeOpenFolder.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02657-allDeBridgeOpenFolder.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeOpenFolder.ts",
           "bytes": 624,
           "sha256": "14472a8a1d14618b09ed18fc90658930bbfd8b9fe8c019e2c4c149ae016a595b",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02658-openCodeBridgeQuickLinks.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeQuickLinks.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02658-allDeBridgeQuickLinks.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeQuickLinks.ts",
           "bytes": 1766,
           "sha256": "0603b04fa8f8034d48731ce7b952c66a9a5076143b0b32bda35f5336ba74b419",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02659-openCodeBridgePurchasePresentation.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePurchasePresentation.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02659-allDeBridgePurchasePresentation.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePurchasePresentation.ts",
           "bytes": 505,
           "sha256": "cc2062a4c408ab006c23e8722cb1a24b1f4502fa8623268bea6c924ae22f71e2",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02660-openCodeBridgePublicUrlField.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePublicUrlField.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02660-allDeBridgePublicUrlField.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePublicUrlField.ts",
           "bytes": 3555,
           "sha256": "78db6b80f110d5a1a938a7cab33b0afa0136f244e9c7410918f2ee05dbd04ad8",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02661-openCodeBridgeSelectOptions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSelectOptions.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02661-allDeBridgeSelectOptions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSelectOptions.ts",
           "bytes": 1711,
           "sha256": "5df4422f25810d7622b4be0f8dbc4f7b70b8d6fc08cf80c1c3b5aaa8c12c7c0d",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02662-openCodeBridgeStartupFailureCatalog.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCatalog.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02662-allDeBridgeStartupFailureCatalog.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCatalog.ts",
           "bytes": 27135,
           "sha256": "e8b93df1c8adb0005d9a9cdbcabba525ebb1026c2a1c1f5bf58fb49b78acfe7e",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02663-openCodeBridgeStartupFailureCard.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCard.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02663-allDeBridgeStartupFailureCard.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCard.ts",
           "bytes": 3804,
           "sha256": "cf795a0cc16c21354faf74e9dbbba9c002432253810b5236b9580a477912539b",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02664-openCodeBridgeStatusMessage.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStatusMessage.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02664-allDeBridgeStatusMessage.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStatusMessage.ts",
           "bytes": 4705,
           "sha256": "4a06555e33c7c7c4da0beb2032acae959bed2f66870d807ac050cfe54cb3216b",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02665-openCodeBridgeStartupFailure.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailure.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02665-allDeBridgeStartupFailure.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailure.ts",
           "bytes": 5190,
           "sha256": "998c5b6243b1d340557581016bde10d8b1b2e1cd39461c60689ea82847a94583",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02666-openCodeBridgeStartupFailureActions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureActions.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02666-allDeBridgeStartupFailureActions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureActions.ts",
           "bytes": 2682,
           "sha256": "d438f4dc415dae66303e4d9cff3a9de0340128f0efa052869347ce5a84823df0",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02667-openCodeBridgeWidget.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeWidget.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02667-allDeBridgeWidget.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeWidget.ts",
           "bytes": 90469,
           "sha256": "ae2eea455e9c1fe0145d0f7b56b3166d8c01864f283ad338be956a1d7f38e717",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02668-openCodeMcpFormModel.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpFormModel.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02668-allDeMcpFormModel.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpFormModel.ts",
           "bytes": 6704,
           "sha256": "b4aa2b49b4437ee205df60e5635e855999b3769c93f56b3a1154366fe2a43f06",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02669-openCodeMcpImportPanel.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpImportPanel.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02669-allDeMcpImportPanel.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpImportPanel.ts",
           "bytes": 19256,
           "sha256": "1ae16552ea35dc320c9dce16e39b57b99caa3698e327ce9387cbb6c8c1cbdfc6",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02670-openCodeMcpAddForm.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpAddForm.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02670-allDeMcpAddForm.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpAddForm.ts",
           "bytes": 16510,
           "sha256": "ff07409157890c0c55f3ce6e68944576a6b983831f919846d8e740e611627638",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02671-openCodeMcpSecretsMenu.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpSecretsMenu.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02671-allDeMcpSecretsMenu.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpSecretsMenu.ts",
           "bytes": 6764,
           "sha256": "a3efd4dd23b3b98666462b8d6e4c2c0e82fef7d6b3c65733674eb5eb15c8a25b",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02672-openCodeMcpStatus.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpStatus.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02672-allDeMcpStatus.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpStatus.ts",
           "bytes": 2745,
           "sha256": "1becc7f2270466a979e4a27c972716264df9eacfe6346796640a27fbedc5715f",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02673-openCodeSkillWidget.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeSkillWidget.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02673-allDeSkillWidget.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeSkillWidget.ts",
           "bytes": 58866,
           "sha256": "f0392a08f1de0febdd98abcb28b2feebac58ce4b97993de5000d4f4919aa5a13",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02674-openCodeMultiModelWidget.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMultiModelWidget.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02674-allDeMultiModelWidget.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMultiModelWidget.ts",
           "bytes": 13616,
           "sha256": "690effd896b4f8488f3850328d66b4e35b12e964090c193c3bb44d58467ac2b1",
           "kind": "compiled-fragment"
@@ -36410,8 +36410,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02736-openCodeBridgeStartupFailureNotification.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureNotification.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02736-allDeBridgeStartupFailureNotification.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureNotification.ts",
           "bytes": 1416,
           "sha256": "aa8ea17e112fbdc01ff9d7feb986b48d396ab3e858c6242cb104e08d23e2c62b",
           "kind": "compiled-fragment"
@@ -36431,8 +36431,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02739-openCodeBridgeSessionView.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/openCodeBridgeSessionView.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02739-allDeBridgeSessionView.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/allDeBridgeSessionView.ts",
           "bytes": 78071,
           "sha256": "72c38d2085c1d79bbb7c776cc757a768e9647a594d32c735af63bf5ae6f0f4a9",
           "kind": "compiled-fragment"
@@ -37243,8 +37243,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/018-sessions.desktop.main.js/02855-openCodeMcpLaunchOptions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/mcp/common/openCodeMcpLaunchOptions.ts",
+          "file": "recovered/bundles/018-sessions.desktop.main.js/02855-allDeMcpLaunchOptions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/mcp/common/allDeMcpLaunchOptions.ts",
           "bytes": 1045,
           "sha256": "27f0088c6abffe88f80dd502f505ec3ec30f4d0070594e26c55e2b0f08b71792",
           "kind": "compiled-fragment"
@@ -49959,8 +49959,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/019-extensionHostProcess.js/00326-openCodeMcpLaunchOptions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/mcp/common/openCodeMcpLaunchOptions.ts",
+          "file": "recovered/bundles/019-extensionHostProcess.js/00326-allDeMcpLaunchOptions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/mcp/common/allDeMcpLaunchOptions.ts",
           "bytes": 1096,
           "sha256": "bcd473913ff76022eff9ea55890fd28064661a326eeba771b37bbfe23c9488f2",
           "kind": "compiled-fragment"
@@ -51415,8 +51415,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/019-extensionHostProcess.js/00534-openCodeManagedMcpEnvironment.ts.fragment.js",
-          "modulePath": "src/vs/workbench/api/node/openCodeManagedMcpEnvironment.ts",
+          "file": "recovered/bundles/019-extensionHostProcess.js/00534-allDeManagedMcpEnvironment.ts.fragment.js",
+          "modulePath": "src/vs/workbench/api/node/allDeManagedMcpEnvironment.ts",
           "bytes": 986,
           "sha256": "3a1652679bd56b7d57431fb346ef62e5164225b45829930d296b1dc97f6f55e6",
           "kind": "compiled-fragment"
@@ -53729,8 +53729,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/020-extensionHostWorkerMain.js/00317-openCodeMcpLaunchOptions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/mcp/common/openCodeMcpLaunchOptions.ts",
+          "file": "recovered/bundles/020-extensionHostWorkerMain.js/00317-allDeMcpLaunchOptions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/mcp/common/allDeMcpLaunchOptions.ts",
           "bytes": 1100,
           "sha256": "67e9b244511ebc9e48283c4e9c1d811bcf76e5f408864e63eef776efbbd30ca0",
           "kind": "compiled-fragment"
@@ -73385,8 +73385,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02344-openCodeChatToolProgressPart.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02344-allDeChatToolProgressPart.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/allDeChatToolProgressPart.ts",
           "bytes": 9814,
           "sha256": "79d04a826dcce09101b2062bfc3e6e85f4364b5e89d871ef8f9f9f0f80846e2d",
           "kind": "compiled-fragment"
@@ -74491,8 +74491,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02502-openCodeSharedChat.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/common/chatService/openCodeSharedChat.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02502-allDeSharedChat.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts",
           "bytes": 6089,
           "sha256": "8889e88dacc760917d30ccedd4f78eb042d65eaaa0f0533d83a40e2faee4f55b",
           "kind": "compiled-fragment"
@@ -75121,8 +75121,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02592-openCodeSharedChatActions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02592-allDeSharedChatActions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts",
           "bytes": 2208,
           "sha256": "62f74d72989b6fb9699c5dbca55efb39d0c6ad205761c4291a3cddd3daebaa1a",
           "kind": "compiled-fragment"
@@ -75492,15 +75492,15 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02645-openCodeCustomizationSections.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeCustomizationSections.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02645-allDeCustomizationSections.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeCustomizationSections.ts",
           "bytes": 605,
           "sha256": "2031557eaed33a33ceb7254cc7489bee023fb6cce451f1c41ae4a450c53a5d03",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02646-openCodeBridgeLocalization.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeLocalization.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02646-allDeBridgeLocalization.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeLocalization.ts",
           "bytes": 56338,
           "sha256": "0740f8a395ee54aa1adcdb7c4bb449fe95e25dfe7a72ff291ada98faf60261cc",
           "kind": "compiled-fragment"
@@ -75695,8 +75695,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02674-openCodeMultiModelLocalization.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMultiModelLocalization.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02674-allDeMultiModelLocalization.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMultiModelLocalization.ts",
           "bytes": 5933,
           "sha256": "30c604cdb8ddad72c90e7995be75bac3d929b59d99df6438d28906ef1190bec8",
           "kind": "compiled-fragment"
@@ -75730,148 +75730,148 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02679-openCodeBridgePaymentPresentation.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePaymentPresentation.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02679-allDeBridgePaymentPresentation.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePaymentPresentation.ts",
           "bytes": 1130,
           "sha256": "e6856da5ed42c2fab74a27d8c72d7f91ae4c63ecc780fe489c5756cbc3c07cf9",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02680-openCodeBridgeSettingTarget.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSettingTarget.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02680-allDeBridgeSettingTarget.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSettingTarget.ts",
           "bytes": 327,
           "sha256": "695e1f7121763bf8dbc0bff95ae552c7ae05980ce3e20bccdf5d451eb09ba786",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02681-openCodeBridgeContact.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeContact.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02681-allDeBridgeContact.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeContact.ts",
           "bytes": 2596,
           "sha256": "80f7dad68703051c8d4c045ab2be5e7e063b8c4fd5beebcfb6dd6aa3a6bf415d",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02682-openCodeBridgeOpenFolder.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeOpenFolder.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02682-allDeBridgeOpenFolder.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeOpenFolder.ts",
           "bytes": 624,
           "sha256": "14472a8a1d14618b09ed18fc90658930bbfd8b9fe8c019e2c4c149ae016a595b",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02683-openCodeBridgeQuickLinks.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeQuickLinks.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02683-allDeBridgeQuickLinks.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeQuickLinks.ts",
           "bytes": 1766,
           "sha256": "0603b04fa8f8034d48731ce7b952c66a9a5076143b0b32bda35f5336ba74b419",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02684-openCodeBridgePurchasePresentation.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePurchasePresentation.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02684-allDeBridgePurchasePresentation.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePurchasePresentation.ts",
           "bytes": 505,
           "sha256": "cc2062a4c408ab006c23e8722cb1a24b1f4502fa8623268bea6c924ae22f71e2",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02685-openCodeBridgePublicUrlField.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgePublicUrlField.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02685-allDeBridgePublicUrlField.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgePublicUrlField.ts",
           "bytes": 3555,
           "sha256": "3bb9bc96fc668edffc90450eae4ee540bb18df9fb1c3ec0f87cccf9bb141712a",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02686-openCodeBridgeSelectOptions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeSelectOptions.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02686-allDeBridgeSelectOptions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeSelectOptions.ts",
           "bytes": 1711,
           "sha256": "5df4422f25810d7622b4be0f8dbc4f7b70b8d6fc08cf80c1c3b5aaa8c12c7c0d",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02687-openCodeBridgeStartupFailureCatalog.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCatalog.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02687-allDeBridgeStartupFailureCatalog.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCatalog.ts",
           "bytes": 27135,
           "sha256": "e8b93df1c8adb0005d9a9cdbcabba525ebb1026c2a1c1f5bf58fb49b78acfe7e",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02688-openCodeBridgeStartupFailureCard.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCard.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02688-allDeBridgeStartupFailureCard.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCard.ts",
           "bytes": 3804,
           "sha256": "519ee9bd2fab10b86f169346c3b6b3ae26aafeaa631ef0440c5f3f23d59256e1",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02689-openCodeBridgeStatusMessage.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStatusMessage.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02689-allDeBridgeStatusMessage.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStatusMessage.ts",
           "bytes": 4705,
           "sha256": "5ee455c32ffe3b962413b434079d65de870810cd0d28e603716da607bafe909b",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02690-openCodeBridgeStartupFailure.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailure.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02690-allDeBridgeStartupFailure.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailure.ts",
           "bytes": 5190,
           "sha256": "998c5b6243b1d340557581016bde10d8b1b2e1cd39461c60689ea82847a94583",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02691-openCodeBridgeStartupFailureActions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureActions.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02691-allDeBridgeStartupFailureActions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureActions.ts",
           "bytes": 2682,
           "sha256": "d438f4dc415dae66303e4d9cff3a9de0340128f0efa052869347ce5a84823df0",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02692-openCodeBridgeWidget.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeWidget.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02692-allDeBridgeWidget.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeWidget.ts",
           "bytes": 90469,
           "sha256": "2a3abf60a7ed2c29808c9debcbbb89a212ac253d90c8d2876dd96523a4089a6b",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02693-openCodeMcpFormModel.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpFormModel.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02693-allDeMcpFormModel.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpFormModel.ts",
           "bytes": 6704,
           "sha256": "b4aa2b49b4437ee205df60e5635e855999b3769c93f56b3a1154366fe2a43f06",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02694-openCodeMcpImportPanel.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpImportPanel.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02694-allDeMcpImportPanel.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpImportPanel.ts",
           "bytes": 19256,
           "sha256": "da21b862f286c9aacb94f24796dc7294f2ccd79d168ed721bc970d9b0822e5dd",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02695-openCodeMcpAddForm.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpAddForm.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02695-allDeMcpAddForm.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpAddForm.ts",
           "bytes": 16510,
           "sha256": "1661b6394317119b44ef4dfab9bbcb09f15fc8799f432f750a160aef861bb009",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02696-openCodeMcpSecretsMenu.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpSecretsMenu.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02696-allDeMcpSecretsMenu.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpSecretsMenu.ts",
           "bytes": 6764,
           "sha256": "a3efd4dd23b3b98666462b8d6e4c2c0e82fef7d6b3c65733674eb5eb15c8a25b",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02697-openCodeMcpStatus.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMcpStatus.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02697-allDeMcpStatus.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMcpStatus.ts",
           "bytes": 2745,
           "sha256": "1becc7f2270466a979e4a27c972716264df9eacfe6346796640a27fbedc5715f",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02698-openCodeSkillWidget.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeSkillWidget.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02698-allDeSkillWidget.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeSkillWidget.ts",
           "bytes": 58866,
           "sha256": "a7d0b31cca09f743252d5e2406b8790f67aabbd92649014f8e14f0c68a672a9d",
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02699-openCodeMultiModelWidget.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeMultiModelWidget.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02699-allDeMultiModelWidget.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeMultiModelWidget.ts",
           "bytes": 13616,
           "sha256": "42f970a5239bdc790919e3096ca36d926bf1117e7d18bda2155693b8e8d28637",
           "kind": "compiled-fragment"
@@ -76304,8 +76304,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02761-openCodeBridgeStartupFailureNotification.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureNotification.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02761-allDeBridgeStartupFailureNotification.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureNotification.ts",
           "bytes": 1416,
           "sha256": "aa8ea17e112fbdc01ff9d7feb986b48d396ab3e858c6242cb104e08d23e2c62b",
           "kind": "compiled-fragment"
@@ -76325,8 +76325,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02764-openCodeBridgeSessionView.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/openCodeBridgeSessionView.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02764-allDeBridgeSessionView.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/allDeBridgeSessionView.ts",
           "bytes": 78083,
           "sha256": "161b3e4fd69bbca4f64732a0672226edaab778c5dedce1196dd25384fea9eb2c",
           "kind": "compiled-fragment"
@@ -77795,8 +77795,8 @@
           "kind": "compiled-fragment"
         },
         {
-          "file": "recovered/bundles/027-workbench.desktop.main.js/02974-openCodeMcpLaunchOptions.ts.fragment.js",
-          "modulePath": "src/vs/workbench/contrib/mcp/common/openCodeMcpLaunchOptions.ts",
+          "file": "recovered/bundles/027-workbench.desktop.main.js/02974-allDeMcpLaunchOptions.ts.fragment.js",
+          "modulePath": "src/vs/workbench/contrib/mcp/common/allDeMcpLaunchOptions.ts",
           "bytes": 1045,
           "sha256": "27f0088c6abffe88f80dd502f505ec3ec30f4d0070594e26c55e2b0f08b71792",
           "kind": "compiled-fragment"

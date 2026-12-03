@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/@modelcontextprotocol/server/dist/mcp-DXXb3Vv3.mjs
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { CLIENT_CAPABILITIES_META_KEY, LATEST_PROTOCOL_VERSION, LOG_LEVEL_META_KEY, LoggingLevelSchema, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY } from "./module-0075.mjs";
 import { MODERN_WIRE_REVISION2, MissingRequiredClientCapabilityError2, Protocol2, ProtocolError3, ProtocolErrorCode2, REQUEST_STATE_ONLY_LEG_PACING_MS2, ResourceNotFoundError2, SdkError2, SdkErrorCode2, assertCompleteRequestPrompt2, assertCompleteRequestResourceTemplate2, assertValidCacheHint, attachCacheHintFallback, codecForVersion2, inputRequiredRoundsExceededMessage2, isInputRequiredResult2, isModernProtocolVersion2, legacyProtocolVersions2, linkedRoundAbort2, mergeCapabilities2, missingClientCapabilities, modernProtocolVersions2, normalizeContentlessToolResult2, normalizeRawShapeSchema, parseSchema2, promptArgumentsFromStandardSchema, requestStateAccessor2, requiredClientCapabilitiesForInputRequest, scanXMcpHeaderDeclarations2, sleep2, standardSchemaToJsonSchema2, validateAndWarnToolName, validateStandardSchema2, withRequestStateValue } from "./module-0122.mjs";
 import { AjvJsonSchemaValidator2 } from "./module-0126.mjs";
 
 
 // node_modules/@modelcontextprotocol/server/dist/mcp-DXXb3Vv3.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/@modelcontextprotocol/server/dist/mcp-DXXb3Vv3.mjs

@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: node_modules/zod/v4/classic/checks.js
 import { __export } from "./module-0000.mjs";
 import { _endsWith, _gt, _gte, _includes, _length, _lowercase, _lt, _lte, _maxLength, _maxSize, _mime, _minLength, _minSize, _multipleOf, _negative, _nonnegative, _nonpositive, _normalize, _overwrite, _positive, _property, _regex, _size, _slugify, _startsWith, _toLowerCase, _toUpperCase, _trim, _uppercase } from "./module-0069.mjs";

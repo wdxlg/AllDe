@@ -20,8 +20,8 @@ function sdkMessages(messages) {
   });
 }
 const userText = value => ({ role: 'user', parts: [{ kind: 'text', value }] });
-// collab-on-chat-engine: 默认让协作成员走 Chat 的 runAgent 引擎；opencode.collaboration.chatEngine=false 时退回旧的 vscode.lm 循环。
-function chatEngineEnabled() { try { return vscode.workspace.getConfiguration('opencode.collaboration').get('chatEngine', true) !== false; } catch { return true; } }
+// collab-on-chat-engine: 默认让协作成员走 Chat 的 runAgent 引擎；allde.collaboration.chatEngine=false 时退回旧的 vscode.lm 循环。
+function chatEngineEnabled() { try { return vscode.workspace.getConfiguration('allde.collaboration').get('chatEngine', true) !== false; } catch { return true; } }
 const ENGINE_FORMAT = 'agent-host-v1';
 function pinRoute(route, model) { const { hash, ...fields } = route; const value = { ...fields, model: { vendor: model.vendor, id: model.id } }; return { ...value, hash: digest(value) }; }
 function wait(ms, signal) { return new Promise((resolve, reject) => { if (signal.aborted) return reject(Error('已取消')); const timer = setTimeout(done, ms); function done() { signal.removeEventListener('abort', abort); resolve(); } function abort() { clearTimeout(timer); signal.removeEventListener('abort', abort); reject(Error('已取消')); } signal.addEventListener('abort', abort, { once: true }); }); }
@@ -126,7 +126,7 @@ export class NativeTaskWorkers {
     } catch (error) { this.stopAll(); this.output.appendLine('[automation] 队列暂停：' + error.message); }
   }
   snapshot() { return { active: [...this.active.keys()], queued: [...this.queued.keys()], limit: this.gate.max, managerLimit: this.service.isStaffService ? this.managerGate.max : 0 }; }
-  async models() { const vendors=['opencode','opencode-codex'],groups=await Promise.allSettled(vendors.map(vendor=>vscode.lm.selectChatModels({vendor})));this.modelDiscoveryNotice=groups.map((group,index)=>group.status==='rejected'?vendors[index]+'目录读取失败':null).filter(Boolean).join('；')||null;return groups.flatMap(group=>group.status==='fulfilled'?group.value:[]); }
+  async models() { const vendors=['allde','allde-codex'],groups=await Promise.allSettled(vendors.map(vendor=>vscode.lm.selectChatModels({vendor})));this.modelDiscoveryNotice=groups.map((group,index)=>group.status==='rejected'?vendors[index]+'目录读取失败':null).filter(Boolean).join('；')||null;return groups.flatMap(group=>group.status==='fulfilled'?group.value:[]); }
   async refreshCatalog() {
     let models = [], listing = { isError: true }, modelDiscoveryError = null;
     try { models = await this.models(); modelDiscoveryError=this.modelDiscoveryNotice; } catch (error) { modelDiscoveryError = '模型目录读取失败：' + error.message; }
@@ -138,7 +138,7 @@ export class NativeTaskWorkers {
     this.catalog = catalogObj;
     return this.catalog;
   }
-  async chooseModel(models) { if (!models.length) throw Error('没有可用的 OpenCode 模型；不会自动安装、登录或配置账号。'); return vscode.window.showQuickPick(models.map(model => ({ label: model.name, description: model.vendor + '/' + model.id, model })), { title: '选择未配置任务的默认模型', placeHolder: '任务覆盖优先，其次类别配置，最后才使用这个批次默认值' }).then(item => item?.model); }
+  async chooseModel(models) { if (!models.length) throw Error('没有可用的 AllDe 模型；不会自动安装、登录或配置账号。'); return vscode.window.showQuickPick(models.map(model => ({ label: model.name, description: model.vendor + '/' + model.id, model })), { title: '选择未配置任务的默认模型', placeHolder: '任务覆盖优先，其次类别配置，最后才使用这个批次默认值' }).then(item => item?.model); }
   async authorize(ids, resume = false) {
     this.service.requireCollaboration(); if (!Array.isArray(ids) || !ids.length) return { confirmed: false, queued: 0 };
     const state = this.service.read(), version = state.collaborationVersion || 0, models = await this.models(), entries = [];
@@ -163,9 +163,9 @@ export class NativeTaskWorkers {
     if (!entries.length) return { confirmed: false, queued: 0 };
     const summary = entries.map(entry => { const task = this.service.task(state, entry.id), prior = task.attempts.find(attempt => attempt.id === task.activeAttemptId); return `${task.title}：${entry.route.model.vendor}/${entry.route.model.id}，${entry.route.maxTurns} 轮上限${resume ? '（已用 ' + (prior.requests || 0) + ' 轮，不重置）' : ''}，Skills ${entry.route.skills.join('、') || '无'}`; }).join('\n');
     const preauthorized = this.service.authorizeWorkerEntries ? await this.service.authorizeWorkerEntries(entries, resume) : false;
-    // OpenCode: 原生协作的开始与恢复默认都不弹确认、不发提示，等同点了「开始协作」/「确认恢复」；安全行为（worktree／单写者、不自动合并清理、启动前版本复核、不静默换模型）不变。
-    // 需要确认框时设置 "opencode.collaboration.confirmNativeStart": true（同时作用于开始与恢复）。
-    let confirmNative = false; try { confirmNative = vscode.workspace.getConfiguration('opencode').get('collaboration.confirmNativeStart', false) === true; } catch { confirmNative = false; }
+    // AllDe: 原生协作的开始与恢复默认都不弹确认、不发提示，等同点了「开始协作」/「确认恢复」；安全行为（worktree／单写者、不自动合并清理、启动前版本复核、不静默换模型）不变。
+    // 需要确认框时设置 "allde.collaboration.confirmNativeStart": true（同时作用于开始与恢复）。
+    let confirmNative = false; try { confirmNative = vscode.workspace.getConfiguration('allde').get('collaboration.confirmNativeStart', false) === true; } catch { confirmNative = false; }
     const answer = preauthorized || !confirmNative ? (resume ? '确认恢复' : '开始协作') : await vscode.window.showWarningMessage(`${resume ? '恢复' : '开始'} ${entries.length} 个任务的原生协作？\n${summary}\n可能产生模型费用；提供方内部重试依原配置。会在本机受保护目录保存执行上下文与回执，并按配置创建 worktree／分支或使用源目录单写者；不自动合并或清理。仅启动选择的任务，不自动测试、安装、提交或启停已有实例。重启后不自动恢复收费请求，未知副作用不会重放。`, { modal: true }, resume ? '确认恢复' : '开始协作');
     if (answer !== (resume ? '确认恢复' : '开始协作')) return { confirmed: false, queued: 0 };
     const current = this.service.read(); this.service.requireCollaboration(current);
@@ -191,7 +191,7 @@ export class NativeTaskWorkers {
         if (activeCount >= (manager ? 1 : 2)) continue;
         if (this.service.queueBlocked?.(task, entry, state)) continue;
         this.queued.delete(id); const cts = new vscode.CancellationTokenSource(); this.active.set(id, { cts, manager });
-        void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); if (this.service.isCollaborationEnabled()) /* hark-os-toast-20261129 */ Promise.resolve(vscode.commands.executeCommand('opencode.notify.os', { title: '协作任务受阻', body: String(error.message || ''), kind: 'warning', open: 'opencode.collaboration.open' })).catch(() => vscode.window.showWarningMessage('协作任务受阻：' + error.message)); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
+        void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); if (this.service.isCollaborationEnabled()) /* hark-os-toast-20261129 */ Promise.resolve(vscode.commands.executeCommand('allde.notify.os', { title: '协作任务受阻', body: String(error.message || ''), kind: 'warning', open: 'allde.collaboration.open' })).catch(() => vscode.window.showWarningMessage('协作任务受阻：' + error.message)); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
       }
     } catch (error) { this.output.appendLine('[automation] 队列：' + error.message); } finally { this.pumping = false; }
   }

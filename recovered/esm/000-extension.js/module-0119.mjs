@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-mcp-transport.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-mcp-transport.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { BridgeSessionRegistry } from "./module-0137.mjs";
 import { bridgeManagedCommandOwnerId } from "./module-0138.mjs";
 import { createBridgeHttpRoutes, handleBridgeHttpRequest, writeBridgeJsonError, writeBridgeJsonRpcError } from "./module-0132.mjs";
@@ -13,18 +13,18 @@ import { handleModernPost, isModernRequest } from "./module-0129.mjs";
 import { JsonRpcRequestIdRegistry, requestIdsOfRequest } from "./module-0136.mjs";
 import { BoundedInMemoryEventStore } from "./module-0131.mjs";
 import { NodeStreamableHTTPServerTransport } from "./module-0127.mjs";
-import { OPENCODE_BEHAVIOR_VERSION } from "./module-0134.mjs";
+import { ALLDE_BEHAVIOR_VERSION } from "./module-0134.mjs";
 import { Server } from "./module-0121.mjs";
 import { CUSTOM_TOOL_OUTPUT_SCHEMA } from "./module-0029.mjs";
 // Multica-inspired ops layer (design borrowed from multica-ai/multica, code self-implemented): wraps every
-// tools/call (task-card sync, run records, steer, …) and adds the opencode_ops tool. See docs/multica-borrow.md.
+// tools/call (task-card sync, run records, steer, …) and adds the allde_ops tool. See docs/multica-borrow.md.
 import { multicaRuntime } from "./multica/hooks.mjs";
 // workbench-control: 让外部 AI 通过 MCP 直接操控工作台（命令/布局/标签/设置/终端），不必屏幕控制。
 import { WORKBENCH_CONTROL_TOOL_NAME, workbenchControlToolDefinition, workbenchControlEnabled, callWorkbenchControl } from "./workbench-control.mjs";
 
 
-// extensions/opencode/src/bridge-mcp-transport.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-mcp-transport.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto19 = require("node:crypto");
 
@@ -39,7 +39,7 @@ function extractDutyHeader(headers, key) {
 }
 
 
-// extensions/opencode/src/bridge-mcp-transport.ts
+// extensions/allde/src/bridge-mcp-transport.ts
 function bridgeMethodOf(body) {
   const list = Array.isArray(body) ? body : [body];
   return list.map((message2) => {
@@ -247,7 +247,7 @@ var BridgeMcpTransport = class {
           }
         }
       }
-      if (globalThis.__ocWebRemote?.handle(request, response)) return; // OpenCode web-remote-20261122: /web/ 网页端，未启用时不接管
+      if (globalThis.__ocWebRemote?.handle(request, response)) return; // AllDe web-remote-20261122: /web/ 网页端，未启用时不接管
       void handleBridgeHttpRequest(
         {
           routes: activeRoutes,
@@ -277,7 +277,7 @@ var BridgeMcpTransport = class {
     this.httpServer = server;
     // web-ui-parity-20261125：网页端（桌面同款 web-shim）经同一隧道走 WebSocket；未启用 / 不归网页端的升级请求照旧关掉
     server.on("upgrade", (request, socket, head) => { try { if (globalThis.__ocWebRemote?.upgrade?.(request, socket, head)) return; } catch {} socket.destroy(); });
-    server.keepAliveTimeout = 75e3; server.headersTimeout = 76e3; // OpenCode: Tailscale Funnel/Cloudflare reuse idle upstream connections longer than Node default 5s; a socket closed mid-reuse shows as intermittent 502 Bad Gateway
+    server.keepAliveTimeout = 75e3; server.headersTimeout = 76e3; // AllDe: Tailscale Funnel/Cloudflare reuse idle upstream connections longer than Node default 5s; a socket closed mid-reuse shows as intermittent 502 Bad Gateway
     await new Promise((resolve, reject) => {
       const onError = (error2) => {
         server.off("listening", onListening);
@@ -373,9 +373,9 @@ var BridgeMcpTransport = class {
   async handlePost(request, response, body, sessionId) {
     const source=this.assistantBinding(request,response);if(!source.ok)return;
     const reqDutyCtx = {
-      dutyTaskId: extractDutyHeader(request.headers, "x-opencode-duty-task"),
-      dutySeatToken: extractDutyHeader(request.headers, "x-opencode-duty-seat"),
-      dutyName: extractDutyHeader(request.headers, "x-opencode-duty-name")
+      dutyTaskId: extractDutyHeader(request.headers, "x-allde-duty-task"),
+      dutySeatToken: extractDutyHeader(request.headers, "x-allde-duty-seat"),
+      dutyName: extractDutyHeader(request.headers, "x-allde-duty-name")
     };
     if (!sessionId && !isInitializeRequest2(body) && await isModernRequest(request, body, this.deps.diag)) {
       this.deps.diag(`POST modern-era method=${bridgeMethodOf(body)}`);
@@ -514,7 +514,7 @@ var BridgeMcpTransport = class {
     let transport;
     const options = {
       sessionIdGenerator: () => initialSessionId,
-      // perf-unify T1: plain JSON responses for every tunnel provider (Tailscale Funnel, Cloudflare named and ngrok stalled or buffered SSE); opencode.bridge.jsonResponse=false restores SSE.
+      // perf-unify T1: plain JSON responses for every tunnel provider (Tailscale Funnel, Cloudflare named and ngrok stalled or buffered SSE); allde.bridge.jsonResponse=false restores SSE.
       enableJsonResponse: this.jsonResponseMode(),
       eventStore: new BoundedInMemoryEventStore(SESSION_EVENT_STORE_LIMIT),
       keepAliveMs: SESSION_KEEPALIVE_INTERVAL_MS,
@@ -554,7 +554,7 @@ var BridgeMcpTransport = class {
    * Shared by both protocol eras so the two paths can never drift apart.
    */
   instantiateMcpServer(ownerId) {
-    const serverInfo = { name: "opencode-bridge", version: OPENCODE_BEHAVIOR_VERSION };
+    const serverInfo = { name: "allde-bridge", version: ALLDE_BEHAVIOR_VERSION };
     const serverOptions = {
       capabilities: { tools: { listChanged: true }, logging: {}, prompts: {}, resources: {} },
       // Upstream tools can disappear immediately after stop/trust revocation;
@@ -616,7 +616,7 @@ var BridgeMcpTransport = class {
     };
     server.setRequestHandler("tools/list", async () => observe(async () => {
       const builtin = (this.deps.listBuiltinTools?.() ?? BRIDGE_TOOL_DEFINITIONS).filter((tool) => !EXTERNAL_HIDDEN_TOOLS.has(tool.name)); // hark-trim
-      // perf-unify T2: no outputSchema on tools/list (about 170 KB before); descriptions are always sent in full. opencode.bridge.compactToolList=false restores outputSchema.
+      // perf-unify T2: no outputSchema on tools/list (about 170 KB before); descriptions are always sent in full. allde.bridge.compactToolList=false restores outputSchema.
       const compactList = this.compactToolListMode();
       const shortDescription = (text) => {
         const value = String(text ?? "");
@@ -657,21 +657,21 @@ var BridgeMcpTransport = class {
         })),
         ...external.map(({ serverId: _source, upstreamName: _upstream, ...tool }) => compactList ? { ...tool, description: shortDescription(tool.description), outputSchema: void 0 } : tool),
         ...(workbenchControlEnabled() && !reserved.has(WORKBENCH_CONTROL_TOOL_NAME) && !builtin.some((tool) => tool.name === WORKBENCH_CONTROL_TOOL_NAME) ? [workbenchControlToolDefinition()] : []),
-        ...(multicaRuntime().opsToolVisible() && !reserved.has("opencode_ops") ? [multicaRuntime().opsTool()] : [])
+        ...(multicaRuntime().opsToolVisible() && !reserved.has("allde_ops") ? [multicaRuntime().opsTool()] : [])
       ];
       return { tools: this.ocSlimTools(ocAllTools) }; /*meow:slimend*/
     }));
     // Clients that ignore initialize instructions can still discover onboarding through prompts/resources.
-    server.setRequestHandler("prompts/list", async () => ({ prompts: [{ name: "opencode-start", title: "开始使用 OpenCode", description: "接入说明：先调用 start，再按返回的 next_steps 建立任务卡、读取 Skills。" }] }));
+    server.setRequestHandler("prompts/list", async () => ({ prompts: [{ name: "allde-start", title: "开始使用 AllDe", description: "接入说明：先调用 start，再按返回的 next_steps 建立任务卡、读取 Skills。" }] }));
     server.setRequestHandler("prompts/get", async (request) => observe(async (commandOwnerId) => {
-      if (request.params?.name !== "opencode-start") throw new Error(`Unknown prompt: ${request.params?.name}`);
+      if (request.params?.name !== "allde-start") throw new Error(`Unknown prompt: ${request.params?.name}`);
       const text = `${this.deps.serverInstructions?.(commandOwnerId) ?? BRIDGE_SERVER_INSTRUCTIONS}\n\n现在先调用 start，再按其返回的 next_steps 继续。`;
-      return { description: "OpenCode 接入说明", messages: [{ role: "user", content: { type: "text", text } }] };
+      return { description: "AllDe 接入说明", messages: [{ role: "user", content: { type: "text", text } }] };
     }));
-    server.setRequestHandler("resources/list", async () => ({ resources: [{ uri: "opencode://rules/effective", name: "effective-rules", title: "当前有效规则", description: "当前工作区的完整有效规则（JSON）。读取不等于确认；确认请调用 start。", mimeType: "application/json" }] }));
+    server.setRequestHandler("resources/list", async () => ({ resources: [{ uri: "allde://rules/effective", name: "effective-rules", title: "当前有效规则", description: "当前工作区的完整有效规则（JSON）。读取不等于确认；确认请调用 start。", mimeType: "application/json" }] }));
     server.setRequestHandler("resources/read", async (request, extra) => observe(async (commandOwnerId, resolvedTaskOwner) => {
       const uri = request.params?.uri;
-      if (uri !== "opencode://rules/effective") throw new Error(`Unknown resource: ${uri}`);
+      if (uri !== "allde://rules/effective") throw new Error(`Unknown resource: ${uri}`);
       const result = await this.deps.dispatchToolCall("bridge_get_effective_rules", {}, { signal: extra?.signal, commandOwnerId, taskOwnerId: resolvedTaskOwner });
       const text = (result?.content || []).filter((item) => item?.type === "text").map((item) => item.text).join("\n");
       return { contents: [{ uri, mimeType: "application/json", text }] };
@@ -709,7 +709,7 @@ var BridgeMcpTransport = class {
     }));
   }
   /**
-   * 建议11：bridge_ask_user 的 MCP elicitation 通道。默认关闭，设置 opencode.bridge.elicitation=true 才启用。
+   * 建议11：bridge_ask_user 的 MCP elicitation 通道。默认关闭，设置 allde.bridge.elicitation=true 才启用。
    * 仅当客户端在 initialize 声明了 elicitation（form，或旧版空对象）时返回发问函数，否则 undefined，
    * 调用方照常只走任务板提问。表单回答来自远端客户端界面，不等同于本地任务板，故默认关闭。
    */
@@ -717,7 +717,7 @@ var BridgeMcpTransport = class {
     try { const value = this.deps.jsonResponse?.(); if (typeof value === "boolean") return value; } catch {}
     return true;
   }
-  /** meow-borrow-20261125 item2: keep the advertised tool list near opencode.bridge.slimToolSchemasBudget tokens (default 8000): every name and required parameter stays, prose goes first. */ /*meow:slimm*/
+  /** meow-borrow-20261125 item2: keep the advertised tool list near allde.bridge.slimToolSchemasBudget tokens (default 8000): every name and required parameter stays, prose goes first. */ /*meow:slimm*/
   ocSlimTools(tools) {
     try {
       const cfg = this.deps.slimToolSchemas?.() ?? { enabled: true, budgetTokens: 8e3 };
@@ -773,7 +773,7 @@ var BridgeMcpTransport = class {
   /** Notify all legacy sessions; modern per-request sessions rely on private, zero-TTL list hints. */
   /**
    * recovered.33 push delivery: stateful (legacy Streamable HTTP) sessions whose owner is the message
-   * recipient get an MCP `notifications/message` (logger opencode.bridge.inbox). The modern per-request
+   * recipient get an MCP `notifications/message` (logger allde.bridge.inbox). The modern per-request
    * path has no server→client channel, so those clients use bridge_wait_messages long-polling instead.
    * Metadata only; the text is read through bridge_list_messages / bridge_wait_messages. Never throws.
    */
@@ -785,7 +785,7 @@ var BridgeMcpTransport = class {
       try { id = agentIdFor(session.owner); } catch { continue; }
       if (!session.owner || id !== message.recipient || session.superseded) continue;
       sent++;
-      void session.server.notification?.({ method: "notifications/message", params: { level: "info", logger: "opencode.bridge.inbox", data: { type: "bridge_inbox_message", message_id: message.id, sequence: message.sequence, task_id: message.taskId, workspace_id: message.workspaceId, kind: message.kind, sender: message.sender, hint: "新协作消息：调用 bridge_wait_messages 或 bridge_list_messages(after_sequence) 读取；通知不等于已读或已处理。" } } })?.catch?.(() => void 0);
+      void session.server.notification?.({ method: "notifications/message", params: { level: "info", logger: "allde.bridge.inbox", data: { type: "bridge_inbox_message", message_id: message.id, sequence: message.sequence, task_id: message.taskId, workspace_id: message.workspaceId, kind: message.kind, sender: message.sender, hint: "新协作消息：调用 bridge_wait_messages 或 bridge_list_messages(after_sequence) 读取；通知不等于已读或已处理。" } } })?.catch?.(() => void 0);
     }
     return sent;
   }

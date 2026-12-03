@@ -1,0 +1,101 @@
+{
+  "_说明": "图标统一控制：主图标看 branding.json 的 icon；这里写每个图标文件发到哪些位置。换主图标后 update 会自动重新渲染 renders 里的文件。",
+  "masterHash": "8d2585e365d40d732f675d014776538067ebcc81957dd1c64ea06e53fb901c86",
+  "exeIcon": "AllDe.ico",
+  "renders": [
+    {
+      "out": "AllDe.ico",
+      "ico": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256
+      ]
+    },
+    {
+      "out": "png/code_150x150.png",
+      "size": 150
+    },
+    {
+      "out": "png/code_70x70.png",
+      "size": 70
+    },
+    {
+      "out": "png/icon-192.png",
+      "size": 192
+    },
+    {
+      "out": "png/icon-512.png",
+      "size": 512
+    },
+    {
+      "out": "png/apple-touch-icon.png",
+      "size": 180
+    }
+  ],
+  "targets": {
+    "variants/app-mark.svg": [
+      "assets/resources/app/extensions/allde/media/allde.svg",
+      "assets/resources/app/resources/win32/allde.svg",
+      "recovered/web-remote-ui/icon.svg"
+    ],
+    "AllDe.ico": [
+      "assets/resources/app/resources/win32/code.ico"
+    ],
+    "png/code_150x150.png": [
+      "assets/resources/app/resources/win32/code_150x150.png"
+    ],
+    "png/code_70x70.png": [
+      "assets/resources/app/resources/win32/code_70x70.png"
+    ],
+    "png/icon-192.png": [
+      "recovered/web-remote-ui/icon-192.png"
+    ],
+    "png/icon-512.png": [
+      "recovered/web-remote-ui/icon-512.png"
+    ],
+    "png/apple-touch-icon.png": [
+      "recovered/web-remote-ui/apple-touch-icon.png"
+    ],
+    "variants/code-icon.svg": [
+      "assets/resources/app/extensions/github-authentication/media/code-icon.svg",
+      "assets/resources/app/out/media/code-icon.svg",
+      "assets/resources/app/out/vs/workbench/browser/media/code-icon.svg"
+    ],
+    "variants/sessions-logo-dark.svg": [
+      "assets/resources/app/out/media/sessions-logo-dark.svg"
+    ],
+    "variants/sessions-logo-light.svg": [
+      "assets/resources/app/out/media/sessions-logo-light.svg",
+      "assets/resources/app/out/vs/sessions/contrib/chat/browser/media/letterpress-sessions-light.svg"
+    ],
+    "variants/letterpress-sessions-dark.svg": [
+      "assets/resources/app/out/vs/sessions/contrib/chat/browser/media/letterpress-sessions-dark.svg"
+    ],
+    "variants/sessions-icon.svg": [
+      "assets/resources/app/out/media/sessions-icon.svg"
+    ],
+    "variants/vscode-icon.svg": [
+      "assets/resources/app/out/media/vscode-icon.svg"
+    ],
+    "variants/letterpress-light.svg": [
+      "assets/resources/app/out/media/letterpress-light.svg",
+      "assets/resources/app/out/vs/workbench/browser/parts/editor/media/letterpress-light.svg"
+    ],
+    "variants/letterpress-dark.svg": [
+      "assets/resources/app/out/media/letterpress-dark.svg",
+      "assets/resources/app/out/vs/workbench/browser/parts/editor/media/letterpress-dark.svg"
+    ],
+    "variants/letterpress-hcDark.svg": [
+      "assets/resources/app/out/media/letterpress-hcDark.svg",
+      "assets/resources/app/out/vs/workbench/browser/parts/editor/media/letterpress-hcDark.svg"
+    ],
+    "variants/letterpress-hcLight.svg": [
+      "assets/resources/app/out/media/letterpress-hcLight.svg",
+      "assets/resources/app/out/vs/workbench/browser/parts/editor/media/letterpress-hcLight.svg"
+    ]
+  }
+}

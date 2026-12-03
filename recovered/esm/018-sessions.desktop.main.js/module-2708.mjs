@@ -30,7 +30,7 @@ var ModelsManagementEditor = class extends EditorPane {
   createEditor(parent) {
     this.editorDisposables.clear();
     this.bodyContainer = append(parent, $96(".ai-models-management-editor"));
-    this.modelsWidget = this.editorDisposables.add(this.instantiationService.createInstance(ChatModelsWidget, { vendor: "opencode", presentation: "api" }));
+    this.modelsWidget = this.editorDisposables.add(this.instantiationService.createInstance(ChatModelsWidget, { vendor: "allde", presentation: "api" }));
     this.bodyContainer.appendChild(this.modelsWidget.element);
   }
   async setInput(input, options3, context2, token) {

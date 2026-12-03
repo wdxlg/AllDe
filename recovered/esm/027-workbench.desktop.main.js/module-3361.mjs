@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/terminalContrib/chatAgentTools/browser/tools/terminalToolAutoApprove.ts
-import { isOpenCodeAutoApproveMode } from "./module-0964.mjs";
+import { isAllDeAutoApproveMode } from "./module-0964.mjs";
 
 
 // src/vs/workbench/contrib/terminalContrib/chatAgentTools/browser/tools/terminalToolAutoApprove.ts
-// OpenCode: 旧的会话审批级别（自动批准 / Autopilot）已删除；「整个会话自动允许」改由对话「权限」按钮的模式决定（自动允许 / 全自动）
+// AllDe: 旧的会话审批级别（自动批准 / Autopilot）已删除；「整个会话自动允许」改由对话「权限」按钮的模式决定（自动允许 / 全自动）
 function isSessionAutoApproveLevel(chatSessionResource, configurationService) {
-  return !!chatSessionResource && isOpenCodeAutoApproveMode(configurationService);
+  return !!chatSessionResource && isAllDeAutoApproveMode(configurationService);
 }
 
 function isToolEligibleForTerminalAutoApproval(toolReferenceName, configurationService, legacyToolReferenceFullNames) {

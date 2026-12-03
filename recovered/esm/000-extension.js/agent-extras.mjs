@@ -49,7 +49,7 @@ function globToRegExp(glob) {
 }
 
 /**
- * 规则：<root>/.opencode/rules/*.md（以及用户目录 ~/.opencode/rules）。frontmatter：
+ * 规则：<root>/.allde/rules/*.md（以及用户目录 ~/.allde/rules）。frontmatter：
  *   alwaysApply: true —— 每轮都带上；globs: ["src/**\/*.ts"] —— 本轮涉及的文件匹配时带上；
  *   其余只列出名字和 description，模型需要时自己用 read_files 读取。
  */
@@ -86,13 +86,13 @@ export function buildRulesInstructions(ruleDirs, workspaceRoot, candidatePaths) 
 }
 
 /**
- * OpenCode context-fixes step03：工作区 AGENTS.md / CLAUDE.md（参考 dsh-agent-instructions 与 Cursor 嵌套 AGENTS.md）。
+ * AllDe context-fixes step03：工作区 AGENTS.md / CLAUDE.md（参考 dsh-agent-instructions 与 Cursor 嵌套 AGENTS.md）。
  * 从工作区根到本轮涉及文件（附件、可见编辑器）所在目录逐级收集，越具体的越靠后（优先级更高）；
  * 总字节预算默认 32KB，超出时优先保留更具体的文件，较浅的截断或省略并注明；与规则中心正文、彼此内容相同的文件去重。
- * 跳过 .git / node_modules / .opencode / .opencode-project 等目录；只读文件，不写入任何东西。
+ * 跳过 .git / node_modules / .allde / .allde-project 等目录；只读文件，不写入任何东西。
  */
 const AGENTS_FILE_NAMES = ["AGENTS.md", "CLAUDE.md"];
-const AGENTS_SKIP_DIR = /^(?:\.git|node_modules|\.opencode|\.opencode-project|\.update-backup|\.update-stage|dist|out|build)$/i;
+const AGENTS_SKIP_DIR = /^(?:\.git|node_modules|\.allde|\.allde-project|\.update-backup|\.update-stage|dist|out|build)$/i;
 export function buildAgentsInstructions(workspaceRoot, candidatePaths, options = {}) {
   if (!workspaceRoot) return "";
   const root = pathX.resolve(workspaceRoot);
@@ -161,7 +161,7 @@ export function buildAgentsInstructions(workspaceRoot, candidatePaths, options =
 
 /**
  * dsh-context-align item3：与 dsh-agent-instructions 对齐的工作区指令。
- * - 全局：~/.opencode/AGENTS.md、~/.agents/AGENTS.md（dsh 的 harness home 与共享 agents home）
+ * - 全局：~/.allde/AGENTS.md、~/.agents/AGENTS.md（dsh 的 harness home 与共享 agents home）
  * - 项目：从工作区向上找到含 .git 的目录作为项目根，从项目根到工作区逐级读取 AGENTS.md、CLAUDE.md，再读 AGENTS.local.md、CLAUDE.local.md
  * - 总上限 64KB（超出时先省略/截断较浅的文件，保留更具体的）；内容相同的文件、已在规则中心正文里的文件去重
  * 返回 { text, files（已发出的绝对路径，agent-host 用来避免重复补发）, projectRoot }；没有任何文件时 text 为空但仍返回 projectRoot，供子目录补发使用。
@@ -191,7 +191,7 @@ export function buildDshAgentsInstructions(workspaceRoot, options = {}) {
   const dedupeAgainst = norm(options.dedupeAgainst);
   const candidates = [];
   const home = osX.homedir();
-  for (const [dir, label] of [[pathX.join(home, ".opencode"), "~/.opencode/AGENTS.md"], [pathX.join(home, ".agents"), "~/.agents/AGENTS.md"]]) {
+  for (const [dir, label] of [[pathX.join(home, ".allde"), "~/.allde/AGENTS.md"], [pathX.join(home, ".agents"), "~/.agents/AGENTS.md"]]) {
     candidates.push({ file: pathX.join(dir, "AGENTS.md"), display: label, depth: -1 });
   }
   const chain = [];
@@ -245,7 +245,7 @@ export function buildDshAgentsInstructions(workspaceRoot, options = {}) {
 }
 
 /**
- * Hooks：<root>/.opencode/hooks.json
+ * Hooks：<root>/.allde/hooks.json
  * { "hooks": { "beforeSubmitPrompt": [{ "command": "..." }], "beforeToolUse": [{ "matcher": "run_command|apply_patch", "command": "..." }],
  *              "afterToolUse": [...], "stop": [...] } }
  * 命令从 stdin 收到 JSON（event、tool、args、prompt…）；退出码 2 或输出 {"decision":"deny","reason":"…"} 表示拦截；
@@ -274,7 +274,7 @@ export function loadHooks(hookFiles, trusted) {
 
 function runHookCommand(hook, payload, cwd) {
   return new Promise((resolve) => {
-    const child = childX.spawn(hook.command, { shell: true, cwd: cwd || hook.cwd, windowsHide: true, env: { ...process.env, OPENCODE_HOOK_EVENT: payload.event, OPENCODE_PROJECT_DIR: cwd || hook.cwd } });
+    const child = childX.spawn(hook.command, { shell: true, cwd: cwd || hook.cwd, windowsHide: true, env: { ...process.env, ALLDE_HOOK_EVENT: payload.event, ALLDE_PROJECT_DIR: cwd || hook.cwd } });
     let stdout = ""; let stderr = "";
     const timer = setTimeout(() => { try { child.kill(); } catch { } resolve({ code: -1, stdout, stderr: `${stderr}\n超时 ${hook.timeoutMs / 1e3} 秒` }); }, hook.timeoutMs);
     child.stdout.on("data", (d) => { if (stdout.length < 2e5) stdout += d; });
@@ -317,7 +317,7 @@ export async function runHooks(config, event, payload, cwd, log) {
  */
 export async function runWorktreeSetup(repoRoot, worktreeDir, log) {
   let spec; let file;
-  for (const candidate of [pathX.join(repoRoot, ".opencode", "worktrees.json"), pathX.join(repoRoot, ".cursor", "worktrees.json")]) {
+  for (const candidate of [pathX.join(repoRoot, ".allde", "worktrees.json"), pathX.join(repoRoot, ".cursor", "worktrees.json")]) {
     try { spec = JSON.parse(fsX.readFileSync(candidate, "utf8").replace(/^\uFEFF/, "")); file = candidate; break; } catch { }
   }
   if (!spec) return void 0;

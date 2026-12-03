@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: node_modules/@modelcontextprotocol/core/dist/auth-CUe6YdwF.mjs
 import { _enum2, _null3, any, array, boolean2, discriminatedUnion, intersection, lazy, literal, looseObject, number2, object, optional, preprocess, record, string2, union, unknown, url } from "./module-0074.mjs";
 import { iso_exports } from "./module-0076.mjs";

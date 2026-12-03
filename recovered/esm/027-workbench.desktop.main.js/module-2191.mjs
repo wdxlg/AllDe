@@ -122,7 +122,7 @@ var ModelPickerConfiguration = class {
       }
     }
   }
-  // OpenCode model-tiers: 额外配置开关（每项一个滑块，可同时开多个）
+  // AllDe model-tiers: 额外配置开关（每项一个滑块，可同时开多个）
   _ocToggleProperties() {
     const model = this._host.getSelectedModel();
     const props = model?.metadata.configurationSchema?.properties;

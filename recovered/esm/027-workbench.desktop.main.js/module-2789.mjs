@@ -61,7 +61,7 @@ class WindowsChatReplyNotifier extends Disposable {
     });
     return autorunDelta(pending, ({ lastValue: request }) => {
       if (request?.response?.isComplete) {
-        void this.notify(model, request).catch(error => console.warn("[OpenCode] chat completion toast failed", error));
+        void this.notify(model, request).catch(error => console.warn("[AllDe] chat completion toast failed", error));
       }
     });
   }

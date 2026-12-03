@@ -1,8 +1,8 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: <bundle-preamble>
 
-const __opencodeImportMetaUrl = require("node:url").pathToFileURL(__filename).href;
+const __alldeImportMetaUrl = require("node:url").pathToFileURL(__filename).href;
 
 "use strict";
 
@@ -42,4 +42,4 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-export { __opencodeImportMetaUrl, __create, __defProp, __getOwnPropDesc, __getOwnPropNames, __getProtoOf, __hasOwnProp, __export, __copyProps, __toESM, __toCommonJS };
+export { __alldeImportMetaUrl, __create, __defProp, __getOwnPropDesc, __getOwnPropNames, __getProtoOf, __hasOwnProp, __export, __copyProps, __toESM, __toCommonJS };

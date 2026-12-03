@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/managed-bash-protocol.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/managed-bash-protocol.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/managed-bash-protocol.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/managed-bash-protocol.ts
+init_define_ALLDE_BUILD_INFO();
 
 function windowsManagedBashProtocol(protocolToken) {
   if (!/^[a-zA-Z0-9_-]+$/.test(protocolToken)) {
@@ -14,16 +14,16 @@ function windowsManagedBashProtocol(protocolToken) {
   const bootstrap = [
     // Preserve ISIG and ECHO. Only disable the extra canonical input buffering:
     // with it, MSYS timed read can report EOF and leave input for the next prompt.
-    "stty -icanon min 1 time 0 || { printf '%s\\n' 'OpenCode Bash input initialization failed.' >&2; exit 1; }",
+    "stty -icanon min 1 time 0 || { printf '%s\\n' 'AllDe Bash input initialization failed.' >&2; exit 1; }",
     // Noninteractive Bash clears PS1, so carry it under a private name until exec.
-    'export PS1="$OPENCODE_MANAGED_PS1"',
-    "unset OPENCODE_MANAGED_PS1",
+    'export PS1="$ALLDE_MANAGED_PS1"',
+    "unset ALLDE_MANAGED_PS1",
     // Agent commands are literal scripts, not interactive history references.
     'exec "$BASH" --noprofile --norc +H -i'
   ].join("; ");
   const prompt = [
-    `\\[\\e]633;OpenCode;${protocolToken};W2;`,
-    "$((__opencode_seq=${__opencode_seq:-0}+1));$?;",
+    `\\[\\e]633;AllDe;${protocolToken};W2;`,
+    "$((__allde_seq=${__allde_seq:-0}+1));$?;",
     // Read the parent-shell array before any command substitution. @A supplies
     // an unambiguous, IFS-independent numeric array declaration, never code to eval.
     "${PIPESTATUS[*]@A};",
@@ -32,7 +32,7 @@ function windowsManagedBashProtocol(protocolToken) {
   ].join("");
   return {
     args: ["--noprofile", "--norc", "-c", bootstrap],
-    env: { PROMPT_COMMAND: "", OPENCODE_MANAGED_PS1: prompt }
+    env: { PROMPT_COMMAND: "", ALLDE_MANAGED_PS1: prompt }
   };
 }
 

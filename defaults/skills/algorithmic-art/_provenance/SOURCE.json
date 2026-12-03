@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "p5.js模板默认引用CDN，离线或受限预览需嵌入/本地提供资源；不保证任意宿主可直接预览。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

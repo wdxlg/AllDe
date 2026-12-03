@@ -517,7 +517,7 @@ var ViewPane = class extends Pane {
       if (this.shouldShowFilterInHeader()) {
         primaryActions.unshift(VIEWPANE_FILTER_ACTION);
       }
-      // OpenCode ae-fix23: 聊天视图不要“…”按钮
+      // AllDe ae-fix23: 聊天视图不要“…”按钮
       this.toolbar.setActions(prepareActions(primaryActions), prepareActions(String(this.id).startsWith("workbench.panel.chat.view") ? [] : this.menuActions.getSecondaryActions()));
       this.toolbar.context = this.getActionsContext();
     }

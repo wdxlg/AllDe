@@ -1,4 +1,4 @@
-// OpenCode-owned native toolset. No REA process, listener, SDK client/server or private Node.
+// AllDe-owned native toolset. No REA process, listener, SDK client/server or private Node.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -8,7 +8,7 @@ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Obje
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 export const REA_RELEASE=Object.freeze({version:'6.8.0',architecture:'embedded-native-backend',license:'MIT',repository:'https://github.com/morluto/rea'});
 const WORKFLOW={name:'rea_workflow',title:'REA guided workflows',description:'List/render backend workflow templates or complete their arguments in this caller\'s analysis session. REA tool references use backend names: call those tools with the rea_ prefix.',inputSchema:{type:'object',required:['operation'],properties:{operation:{type:'string',enum:['list','render','complete']},name:{type:'string'},kind:{type:'string',enum:['document','procedure','provider','evidence','capture','manifest','occurrence','unknown']},value:{type:'string'},arguments:{type:'object',additionalProperties:{type:'string'}}},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
-// OpenCode: compact tool surface. The full catalog (230 tools, ~4.6MB of schemas) is no longer listed by default;
+// AllDe: compact tool surface. The full catalog (230 tools, ~4.6MB of schemas) is no longer listed by default;
 // rea_catalog lists/describes tools and rea_call invokes any of them. Direct rea_<name> calls still work.
 // Set "toolSurface": "full" in <storage>/rea-backend/config.json to list every tool again.
 const CATALOG={name:'rea_catalog',title:'REA tool catalog',description:'List the embedded REA reverse-engineering tools (operation=list, optional query filter) or get one tool\'s full description and input schema (operation=describe, name). Then run it with rea_call, or call rea_<name> directly.',inputSchema:{type:'object',required:['operation'],properties:{operation:{type:'string',enum:['list','describe']},name:{type:'string',description:'Tool name, with or without the rea_ prefix (describe).'},query:{type:'string',description:'Case-insensitive filter on name/description (list).'}},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}};
@@ -21,7 +21,7 @@ export class ReaBackendTools {
   this.base=path.join(extensionPath,'defaults','rea-backend');this.storage=path.join(storagePath,'rea-backend');this.trusted=trusted;this.log=log;
   const catalog=read(path.join(this.base,'catalog.json'));if(catalog.version!=='6.8.0'||catalog.tools.length!==229)throw Error('REA_CATALOG_INVALID');
   this.names=catalog.tools.map(t=>t.name);
-  this.definitions=catalog.tools.map(t=>({...t,name:'rea_'+t.name,description:t.description+'\nEmbedded OpenCode backend. Tool references returned by REA use backend names; call them with rea_ prefix. External engines are user supplied.'}));
+  this.definitions=catalog.tools.map(t=>({...t,name:'rea_'+t.name,description:t.description+'\nEmbedded AllDe backend. Tool references returned by REA use backend names; call them with rea_ prefix. External engines are user supplied.'}));
   this.definitions.push(WORKFLOW);this.byName=new Map(this.definitions.map(t=>[t.name,t]));if(this.byName.size!==230)throw Error('REA_TOOL_NAME_COLLISION');
   this.byName.set(CATALOG.name,CATALOG);this.byName.set(CALL.name,CALL);this.compactDefinitions=[WORKFLOW,CATALOG,CALL];
  }
@@ -47,7 +47,7 @@ export class ReaBackendTools {
    fs.mkdirSync(root,{recursive:true,mode:0o700});
    let config={};const configPath=path.join(this.storage,'config.json');if(fs.existsSync(configPath))config=read(configPath);
    const overrides=config.environment??{};if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||Object.entries(overrides).some(([k,v])=>!/^REA_[A-Z0-9_]+$|^(?:GHIDRA_INSTALL_DIR|JAVA_HOME|HOPPER_LAUNCHER_PATH)$/.test(k)||typeof v!=='string'))throw Error('REA_CONFIG_INVALID: environment must contain supported string-valued engine settings');
-   const environment={...process.env,...overrides,HOME:root,USERPROFILE:root,APPDATA:path.join(root,'config'),LOCALAPPDATA:path.join(root,'local'),XDG_CONFIG_HOME:path.join(root,'config'),XDG_DATA_HOME:path.join(root,'data'),XDG_STATE_HOME:path.join(root,'state'),TMPDIR:root,TMP:root,TEMP:root,XDG_CACHE_HOME:path.join(root,'cache'),ELECTRON_RUN_AS_NODE:'1',OPENCODE_REA_PROFILE_ROOT:root};
+   const environment={...process.env,...overrides,HOME:root,USERPROFILE:root,APPDATA:path.join(root,'config'),LOCALAPPDATA:path.join(root,'local'),XDG_CONFIG_HOME:path.join(root,'config'),XDG_DATA_HOME:path.join(root,'data'),XDG_STATE_HOME:path.join(root,'state'),TMPDIR:root,TMP:root,TEMP:root,XDG_CACHE_HOME:path.join(root,'cache'),ELECTRON_RUN_AS_NODE:'1',ALLDE_REA_PROFILE_ROOT:root};
    const {createEmbeddedBackend}=await import(pathToFileURL(path.join(this.base,'native','entry.mjs')).href);
    entry.backend=await createEmbeddedBackend({root,environment,catalogNames:this.names,fridaModule:config.fridaModule});
    return entry.backend;
@@ -92,8 +92,8 @@ export async function initializeBundledRea(context,catalog,log=()=>{}){
  await catalog.exclusive(async()=>{
   const current=catalog.snapshot(),server=current.servers.find(s=>s.id==='rea'),marker=context.globalState.get('bundledReaNativeOwnerV1');
   if(!server||!marker||marker.version!==1||!same(server,marker.server))return;
-  if(!server.argsRef||Object.keys(server.envRefs??{}).join(',')!=='OPENCODE_REA_STATE_ROOT')return;
-  let args,stateRoot;try{[args,stateRoot]=await Promise.all([context.secrets.get(server.argsRef),context.secrets.get(server.envRefs.OPENCODE_REA_STATE_ROOT)]);}catch{return;}
+  if(!server.argsRef||Object.keys(server.envRefs??{}).join(',')!=='ALLDE_REA_STATE_ROOT')return;
+  let args,stateRoot;try{[args,stateRoot]=await Promise.all([context.secrets.get(server.argsRef),context.secrets.get(server.envRefs.ALLDE_REA_STATE_ROOT)]);}catch{return;}
   if(args!==marker.args||stateRoot!==marker.stateRoot)return;
   const key='retiredBundledReaNativeV1',backup=context.globalState.get(key);
   if(backup&&!same(backup,{version:1,server,marker}))return;

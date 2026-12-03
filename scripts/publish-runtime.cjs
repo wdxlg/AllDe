@@ -1,5 +1,5 @@
 'use strict';
-// LOCKED: 唯一打包产物目录为 <source>/opencode。不生成 .opencode-packages / .pending-update.json / .update-stage / .update-backup / opencode.next。
+// LOCKED: 唯一打包产物目录为 <source>/allde。不生成 .allde-packages / .pending-update.json / .update-stage / .update-backup / allde.next。
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -7,13 +7,13 @@ const crypto = require('node:crypto');
 const cp = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const dest = path.join(root, 'opencode');
+const dest = path.join(root, 'allde');
 const source = path.join(root, 'generated', 'source-build');
-const RECEIPT_NAME = 'OPENCODE-RELEASE.json';
-const PROTECTED_TOP = new Set(['data', 'user-data', 'userdata', '.recovery-profile', '.opencode-data', 'extensions-user', 'logs', '.git']);
+const RECEIPT_NAME = 'ALLDE-RELEASE.json';
+const PROTECTED_TOP = new Set(['data', 'user-data', 'userdata', '.recovery-profile', '.allde-data', 'extensions-user', 'logs', '.git']);
 
-if (process.platform === 'win32' && path.resolve(dest).toLowerCase() === 'e:\\opencode') {
-  throw new Error('Refusing to publish directly into external installation E:\\opencode');
+if (process.platform === 'win32' && path.resolve(dest).toLowerCase() === 'e:\\allde') {
+  throw new Error('Refusing to publish directly into external installation E:\\allde');
 }
 
 const verification = JSON.parse(fs.readFileSync(path.join(root, 'reports', 'build-verification.json'), 'utf8'));
@@ -106,14 +106,14 @@ function renameWithRetry(from, to, retries = 8) {
 }
 
 function cleanupExtraPackaging() {
-  for (const extra of ['.opencode-packages', '.update-stage', '.update-backup', '.pending-update.json', 'opencode.next']) {
+  for (const extra of ['.allde-packages', '.update-stage', '.update-backup', '.pending-update.json', 'allde.next']) {
     try { fs.rmSync(path.join(root, extra), { recursive: true, force: true }); } catch {}
   }
 }
 
 const startedAt = Date.now();
 const strict = process.argv.includes('--verify-all');
-const lock = path.join(os.tmpdir(), 'opencode-publish-' + crypto.createHash('sha256').update(dest.toLowerCase()).digest('hex').slice(0, 16) + '.lock');
+const lock = path.join(os.tmpdir(), 'allde-publish-' + crypto.createHash('sha256').update(dest.toLowerCase()).digest('hex').slice(0, 16) + '.lock');
 
 try {
   if (fs.existsSync(lock)) {
@@ -133,7 +133,7 @@ try {
 fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
 
 // 临时暂存与备份放系统临时目录（绝不在源码仓库下残留额外打包文件夹）
-const txDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-pub-'));
+const txDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-pub-'));
 const stageDir = path.join(txDir, 'stage');
 const backupDir = path.join(txDir, 'backup');
 const ops = [];
@@ -157,7 +157,7 @@ try {
   const names = new Set(files.map((f) => f.path));
   const defaultsManifest = JSON.parse(fs.readFileSync(path.join(root, 'defaults', 'manifest.json'), 'utf8'));
   for (const f of defaultsManifest.files) {
-    if (!names.has('resources/app/extensions/opencode/defaults/' + f.path)) {
+    if (!names.has('resources/app/extensions/allde/defaults/' + f.path)) {
       throw new Error('Missing default asset ' + f.path);
     }
   }
@@ -205,7 +205,7 @@ try {
   const dirty = gitDirty();
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
   const releaseObj = {
-    protocol: 'opencode-dir-v1',
+    protocol: 'allde-dir-v1',
     version,
     sourceCommit: git,
     sourceDirty: dirty,

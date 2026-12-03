@@ -18,11 +18,11 @@ import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ITelemetryService } from "./module-0093.mjs";
 import { ILogService } from "./module-0095.mjs";
 import { IConfigurationService } from "./module-0132.mjs";
-import { isOpenCodeFullAutoMode } from "./module-0965.mjs";
+import { isAllDeFullAutoMode } from "./module-0965.mjs";
 
 
 // src/vs/workbench/contrib/chat/common/tools/builtinTools/askQuestionsTool.ts
-// OpenCode: 全自动模式（opencode.chat.permissionMode = fullAuto）或 chat.autoReply 下，提问不等待用户，直接采用推荐项。
+// AllDe: 全自动模式（allde.chat.permissionMode = fullAuto）或 chat.autoReply 下，提问不等待用户，直接采用推荐项。
 // 选项题：模型标了 recommended 的选项（单选取第一个、多选取全部）；没标时回退为第一个选项。
 // 自由回答题：recommendedAnswer；没有时回答 AUTO_ANSWER_FREE_TEXT。
 var AUTO_ANSWER_FREE_TEXT = "\u8bf7\u6309\u4f60\u63a8\u8350\u7684\u65b9\u6848\u7ee7\u7eed";
@@ -204,7 +204,7 @@ var AskQuestionsTool = class extends Disposable {
       return await inflightTurnAsk;
     }
     const resolveId = invocation.chatStreamToolCallId ?? invocation.callId;
-    const fullAuto = isOpenCodeFullAutoMode(this.configService);
+    const fullAuto = isAllDeFullAutoMode(this.configService);
     if (fullAuto || this.configService.getValue("chat.autoReply" /* AutoReply */)) {
       this.logService.info(`[AskQuestionsTool] ${fullAuto ? "Full-auto mode" : "Auto-reply enabled"}: answering with recommended options`);
       const { carousel: carousel2, idToHeaderMap: idToHeaderMap2 } = this.toQuestionCarousel(questions, resolveId);

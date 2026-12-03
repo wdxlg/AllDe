@@ -391,7 +391,7 @@ var init_nativeHostMainService = __esm({
         const window2 = this.windowById(options?.targetWindowId, windowId);
         window2?.win?.minimize();
       }
-      // OpenCode: hide the window as soon as closing is confirmed (shutdown then finishes in the background),
+      // AllDe: hide the window as soon as closing is confirmed (shutdown then finishes in the background),
       // and show it again when the close is vetoed or a dialog needs the user.
       async ocSetWindowHidden(windowId, hidden, options) {
         const window2 = this.windowById(options?.targetWindowId, windowId);

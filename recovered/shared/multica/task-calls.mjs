@@ -106,7 +106,7 @@ const isErrorStatus = (s) => s === "error" || s === "exception" || s === "denied
 export function taskCallHistory(taskId, tasks, records, { now = Date.now(), present, actor } = {}) {
   const task = tasks.find((t) => t?.id === taskId);
   if (!task) return [];
-  const who = actor ?? (String(task.owner || "").startsWith("native-chat:") ? { kind: "local", id: "local", label: "OpenCode 智能体" } : { kind: "remote", id: "remote:" + String(task.clientLabel || "外部 MCP 客户端").toLowerCase(), label: task.clientLabel || "外部 MCP 客户端" });
+  const who = actor ?? (String(task.owner || "").startsWith("native-chat:") ? { kind: "local", id: "local", label: "AllDe 智能体" } : { kind: "remote", id: "remote:" + String(task.clientLabel || "外部 MCP 客户端").toLowerCase(), label: task.clientLabel || "外部 MCP 客户端" });
   const assigned = attributeRecords(tasks, records, now);
   const rows = [];
   let seq = 0;

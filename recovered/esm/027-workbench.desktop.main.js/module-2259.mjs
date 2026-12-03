@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatChangesSummaryPart.ts
-import { ocDecorateArtifactIcon, ocPresentedExeUri, ocAskToOpenPresentedExe, ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocDecorateArtifactIcon, ocPresentedExeUri, ocAskToOpenPresentedExe, ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri, ocFpParseCsv, ocFpParseZipEntries, ocFpAppendHighlightedCode, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./allde-file-preview.mjs"; // hark-file-preview2
 import { FileAccess } from "./module-0033.mjs";
 import { Disposable, DisposableStore, combinedDisposable, toDisposable } from "./module-0012.mjs";
 import { getWindow } from "./module-0075.mjs";
@@ -114,8 +114,8 @@ var ChatCheckpointFileChangesSummaryContentPart = class extends Disposable {
     this.domNode = $(".checkpoint-file-changes-summary.checkpoint-file-changes-compact");
     this.detailsElement = document.createElement("details");
     this.detailsElement.classList.add("checkpoint-file-changes-disclosure");
-    // opencode chat-artifacts: 像 Cursor 一样默认展开改动文件列表
-    this.detailsElement.open = configurationService.getValue("opencode.chat.fileChangesExpanded") !== false;
+    // allde chat-artifacts: 像 Cursor 一样默认展开改动文件列表
+    this.detailsElement.open = configurationService.getValue("allde.chat.fileChangesExpanded") !== false;
     this.domNode.appendChild(this.detailsElement);
     const headerDomNode = this.detailsElement.appendChild(document.createElement("summary"));
     headerDomNode.classList.add("checkpoint-file-changes-summary-header");
@@ -313,7 +313,7 @@ var CollapsibleChangesSummaryListRenderer = class _CollapsibleChangesSummaryList
   }
   renderElement(data, index2, templateData) {
     const label3 = templateData.label;
-    // opencode chat-artifacts: 悬停显示真实文件的完整路径（不是快照 URI）
+    // allde chat-artifacts: 悬停显示真实文件的完整路径（不是快照 URI）
     const ocOriginal = ChatEditingSnapshotTextModelContentProvider.getOriginalFileURI(data.modifiedURI) ?? data.modifiedURI;
     label3.setFile(data.modifiedURI, {
       fileKind: 0 /* FILE */,
@@ -339,7 +339,7 @@ var CollapsibleChangesSummaryListRenderer = class _CollapsibleChangesSummaryList
     templateData.dispose();
   }
 };
-// opencode chat-artifacts v2: 回复底部两块（参照 WorkBuddy 的产物卡 + Cursor 的「N Files Changed」）。
+// allde chat-artifacts v2: 回复底部两块（参照 WorkBuddy 的产物卡 + Cursor 的「N Files Changed」）。
 // 改动：取本轮 apply_patch 工具卡里的文件与增删行数（不依赖编辑会话，后台 / 非本地会话也有）；
 // 产物：回复里提到、且确实在本轮时间段内生成或更新的文件（不含文件夹、不含已在改动列表里的文件），比如打包出的 zip。
 // hark-artifact-max: 产物卡片不设上限（以前 12、后来 40，超出的直接丢掉）
@@ -409,7 +409,7 @@ function ocExtractArtifactCandidates(text) {
   }
   return out;
 }
-/** 本轮 apply_patch（OpenCode 工具卡 presentationKind = edit）改了哪些文件、各增删多少行。 */
+/** 本轮 apply_patch（AllDe 工具卡 presentationKind = edit）改了哪些文件、各增删多少行。 */
 function ocReviveUri(r) {
   if (!r) return void 0;
   if (URI.isUri(r)) return r;
@@ -542,7 +542,7 @@ function ocCollectTurnRelatedFiles(element) {
   const pushUri = (u) => {
     if (!u || u.scheme !== "file") return;
     const p = String(u.fsPath || u.path || "");
-    if (!p || /(?:^|[\\/])(?:\.git|node_modules|opencode\.next|\.build-lock)(?:[\\/]|$)/i.test(p)) return;
+    if (!p || /(?:^|[\\/])(?:\.git|node_modules|allde\.next|\.build-lock)(?:[\\/]|$)/i.test(p)) return;
     const k = ocUriKey(u);
     if (seen.has(k)) return;
     seen.add(k);
@@ -827,7 +827,7 @@ function installOcRichArtifactStyle(doc) {
     ".oc-related-pill-dir { flex: none; font-size: 10.5px; color: var(--vscode-descriptionForeground); opacity: 0.7; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
     ".oc-related-more { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 5px; border: 1px dashed rgba(128,128,128,0.26); background: transparent; color: var(--vscode-descriptionForeground); font-size: 11px; cursor: pointer; }",
     ".oc-related-more:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }",
-    ".interactive-session .opencode-chat-activity.kind-artifacts:not(.state-error) { display: none; }"
+    ".interactive-session .allde-chat-activity.kind-artifacts:not(.state-error) { display: none; }"
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(st);
 }
@@ -1410,7 +1410,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         onRead: ({ lines, size }) => setHtmlSpec(lines ? `${lines} 行` : "", size),
         onMounted: () => this._notifyHeightChanged(),
         create: () => this.webviewService.createWebviewElement({
-          title: item.title || item.name, providedViewType: "opencode.artifactHtmlPreview",
+          title: item.title || item.name, providedViewType: "allde.artifactHtmlPreview",
           options: { purpose: "chatOutputItem", enableFindWidget: false, tryRestoreScrollPosition: false },
           contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: localRoots }, extension: void 0
         })
@@ -1439,7 +1439,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
         this._notifyHeightChanged();
       });
       collapseBtn.dataset.ocTip = collapsed ? "展开预览" : "收起预览";
-      mkHtmlAct(Codicon.splitHorizontal, "在右侧分栏打开实时画布", () => { void this.commandService.executeCommand("opencode.openLivePreviewBeside", item.uri); });
+      mkHtmlAct(Codicon.splitHorizontal, "在右侧分栏打开实时画布", () => { void this.commandService.executeCommand("allde.openLivePreviewBeside", item.uri); });
       mkHtmlAct(Codicon.screenFull, "大窗全屏预览", () => openPreviewWithPlaylist());
       mkHtmlAct(Codicon.copy, "复制文件路径", () => { void navigator.clipboard?.writeText(item.uri.fsPath); });
       mkHtmlAct(Codicon.folderOpened, "在资源管理器中显示", () => { void this.commandService.executeCommand("revealFileInOS", item.uri); });

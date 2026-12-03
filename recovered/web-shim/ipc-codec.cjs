@@ -1,4 +1,4 @@
-// OpenCode web-shim: VS Code IPC wire codec (src/vs/base/parts/ipc/common/ipc.ts, 1.136.1).
+// AllDe web-shim: VS Code IPC wire codec (src/vs/base/parts/ipc/common/ipc.ts, 1.136.1).
 // Re-implemented from the documented format (MIT-licensed VS Code); idea from netsnek/cursor-web (MIT).
 'use strict';
 

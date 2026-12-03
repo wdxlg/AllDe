@@ -1,0 +1,9 @@
+{
+  "name": "AllDe",
+  "id": "allde",
+  "icon": "assets/branding/allde-icon.svg",
+  "tileBackground": "#0F172A",
+  "replace": {
+    "wdxlg/Opencode-mcp": "wdxlg/AllDe"
+  }
+}

@@ -3,9 +3,9 @@
 // Original module marker: src/vs/workbench/api/node/extHostMcpNode.ts
 import { ExtHostMcpService, McpHTTPHandle } from "./module-0327.mjs";
 import { DisposableMap } from "./module-0011.mjs";
-import { OPENCODE_MCP_TIMEOUT_ENV, openCodeMcpLaunchOptions } from "./module-0324.mjs";
+import { ALLDE_MCP_TIMEOUT_ENV, allDeMcpLaunchOptions } from "./module-0324.mjs";
 import { McpConnectionState } from "./module-0220.mjs";
-import { openCodeManagedMcpBaseEnvironment } from "./module-0519.mjs";
+import { allDeManagedMcpBaseEnvironment } from "./module-0519.mjs";
 import { parseEnvFile } from "./module-0516.mjs";
 import { delimiter, isAbsolute, join } from "./module-0019.mjs";
 import { untildify } from "./module-0198.mjs";
@@ -31,15 +31,15 @@ var NodeExtHostMpcService = class extends ExtHostMcpService {
     this.nodeServers = this._register(new DisposableMap());
   }
   _startMcp(id2, launch, defaultCwd, errorOnUserInteraction) {
-    const managed = openCodeMcpLaunchOptions(launch).managed;
+    const managed = allDeMcpLaunchOptions(launch).managed;
     if (managed && !this._workspaceService.trusted) {
-      this._proxy.$onDidChangeState(id2, { state: McpConnectionState.Kind.Error, message: "\u53D7\u9650\u5DE5\u4F5C\u533A\u4E0D\u4F1A\u542F\u52A8 OpenCode \u5916\u90E8 MCP\u3002" });
+      this._proxy.$onDidChangeState(id2, { state: McpConnectionState.Kind.Error, message: "\u53D7\u9650\u5DE5\u4F5C\u533A\u4E0D\u4F1A\u542F\u52A8 AllDe \u5916\u90E8 MCP\u3002" });
       return;
     }
     if (launch.type === 1 /* Stdio */) {
       this.startNodeMpc(id2, launch, defaultCwd);
     } else if (launch.type === 2 /* HTTP */) {
-      this._sseEventSources.set(id2, new McpHTTPHandleNode(id2, launch, this._proxy, this._logService, errorOnUserInteraction, this._readOpenCodeOAuthToken));
+      this._sseEventSources.set(id2, new McpHTTPHandleNode(id2, launch, this._proxy, this._logService, errorOnUserInteraction, this._readAllDeOAuthToken));
     } else {
       super._startMcp(id2, launch, defaultCwd, errorOnUserInteraction);
     }
@@ -61,18 +61,18 @@ var NodeExtHostMpcService = class extends ExtHostMcpService {
     }
   }
   async startNodeMpc(id2, launch, defaultCwd) {
-    const openCodeManaged = launch.env["OPENCODE_MCP_MANAGED"] === "1";
+    const allDeManaged = launch.env["ALLDE_MCP_MANAGED"] === "1";
     const onError = (err) => this._proxy.$onDidChangeState(id2, {
       state: McpConnectionState.Kind.Error,
       // eslint-disable-next-line local/code-no-any-casts
       code: err.hasOwnProperty("code") ? String(err.code) : void 0,
-      message: openCodeManaged ? "OpenCode MCP \u8FDB\u7A0B\u542F\u52A8\u6216\u901A\u4FE1\u5931\u8D25\uFF1B\u8BF7\u68C0\u67E5\u670D\u52A1\u914D\u7F6E\u3002" : typeof err === "string" ? err : err.message
+      message: allDeManaged ? "AllDe MCP \u8FDB\u7A0B\u542F\u52A8\u6216\u901A\u4FE1\u5931\u8D25\uFF1B\u8BF7\u68C0\u67E5\u670D\u52A1\u914D\u7F6E\u3002" : typeof err === "string" ? err : err.message
     });
-    if (openCodeManaged && launch.envFile) {
-      onError("OpenCode \u53D7\u7BA1 MCP \u4E0D\u652F\u6301 envFile\uFF0C\u8BF7\u4ECE\u53EF\u4FE1\u539F\u59CB\u914D\u7F6E\u5BFC\u5165\u663E\u5F0F\u73AF\u5883\u53D8\u91CF\u3002");
+    if (allDeManaged && launch.envFile) {
+      onError("AllDe \u53D7\u7BA1 MCP \u4E0D\u652F\u6301 envFile\uFF0C\u8BF7\u4ECE\u53EF\u4FE1\u539F\u59CB\u914D\u7F6E\u5BFC\u5165\u663E\u5F0F\u73AF\u5883\u53D8\u91CF\u3002");
       return;
     }
-    const env2 = openCodeManaged ? openCodeManagedMcpBaseEnvironment(process.env, process.platform) : { ...process.env };
+    const env2 = allDeManaged ? allDeManagedMcpBaseEnvironment(process.env, process.platform) : { ...process.env };
     if (launch.envFile) {
       try {
         for (const [key, value] of parseEnvFile(await readFile(launch.envFile, "utf-8"))) {
@@ -84,9 +84,9 @@ var NodeExtHostMpcService = class extends ExtHostMcpService {
       }
     }
     for (const [key, value] of Object.entries(launch.env)) {
-      if (openCodeManaged && ["OPENCODE_MCP_MANAGED", OPENCODE_MCP_TIMEOUT_ENV].includes(key.toUpperCase())) continue;
-      const targetKey = openCodeManaged && process.platform === "win32" ? key.toUpperCase() : key;
-      if (!openCodeManaged && key.toUpperCase() === "PATH" && value !== null) {
+      if (allDeManaged && ["ALLDE_MCP_MANAGED", ALLDE_MCP_TIMEOUT_ENV].includes(key.toUpperCase())) continue;
+      const targetKey = allDeManaged && process.platform === "win32" ? key.toUpperCase() : key;
+      if (!allDeManaged && key.toUpperCase() === "PATH" && value !== null) {
         env2[targetKey] = env2[targetKey] ? `${env2[targetKey]}${delimiter}${String(value)}` : String(value);
         continue;
       }
@@ -95,9 +95,9 @@ var NodeExtHostMpcService = class extends ExtHostMcpService {
     let child;
     try {
       const home = homedir4();
-      let cwd2 = launch.cwd ? untildify(launch.cwd, home) : openCodeManaged ? home : defaultCwd?.fsPath || home;
+      let cwd2 = launch.cwd ? untildify(launch.cwd, home) : allDeManaged ? home : defaultCwd?.fsPath || home;
       if (!isAbsolute(cwd2)) {
-        cwd2 = !openCodeManaged && defaultCwd ? join(defaultCwd.fsPath, cwd2) : join(home, cwd2);
+        cwd2 = !allDeManaged && defaultCwd ? join(defaultCwd.fsPath, cwd2) : join(home, cwd2);
       }
       const { executable, args: args2, shell } = await formatSubprocessArguments(
         untildify(launch.command, home),
@@ -105,9 +105,9 @@ var NodeExtHostMpcService = class extends ExtHostMcpService {
         cwd2,
         env2
       );
-      this._proxy.$onDidPublishLog(id2, 2 /* Debug */, openCodeManaged ? "OpenCode-managed MCP stdio process starting (arguments hidden)" : `Server command line: ${executable} ${args2.join(" ")}`);
-      if (openCodeManaged && !this._workspaceService.trusted) {
-        onError("\u53D7\u9650\u5DE5\u4F5C\u533A\u4E0D\u4F1A\u542F\u52A8 OpenCode \u5916\u90E8 MCP\u3002");
+      this._proxy.$onDidPublishLog(id2, 2 /* Debug */, allDeManaged ? "AllDe-managed MCP stdio process starting (arguments hidden)" : `Server command line: ${executable} ${args2.join(" ")}`);
+      if (allDeManaged && !this._workspaceService.trusted) {
+        onError("\u53D7\u9650\u5DE5\u4F5C\u533A\u4E0D\u4F1A\u542F\u52A8 AllDe \u5916\u90E8 MCP\u3002");
         return;
       }
       child = spawn9(executable, args2, {
@@ -125,7 +125,7 @@ var NodeExtHostMpcService = class extends ExtHostMcpService {
     child.stdout.pipe(new StreamSplitter("\n")).on("data", (line) => this._proxy.$onDidReceiveMessage(id2, line.toString()));
     child.stdin.on("error", onError);
     child.stdout.on("error", onError);
-    if (openCodeManaged) child.stderr.resume();
+    if (allDeManaged) child.stderr.resume();
     else child.stderr.pipe(new StreamSplitter("\n")).on("data", (line) => this._proxy.$onDidPublishLog(id2, 4 /* Warning */, `[server stderr] ${line.toString().trimEnd()}`));
     child.on("spawn", () => this._proxy.$onDidChangeState(id2, { state: McpConnectionState.Kind.Running }));
     child.on("error", (e) => {

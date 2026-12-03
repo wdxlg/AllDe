@@ -112,7 +112,7 @@ var ChatRequestModel = class {
     this.terminalExecutionId = params.terminalExecutionId;
     this.isTerminalCommand = params.isTerminalCommand ?? false;
     this.origin = params.origin;
-    this.openCodeBranchIntent = params.openCodeBranchIntent;
+    this.allDeBranchIntent = params.allDeBranchIntent;
   }
   get shouldBeBlocked() {
     return this._shouldBeBlocked;
@@ -1824,7 +1824,7 @@ var ChatModel = class extends Disposable {
     });
     this._onDidChange.fire({ kind: "setHidden" });
   }
-  addRequest(message, variableData, attempt, modeInfo, chatAgent, slashCommand, confirmation, locationData, attachments, isCompleteAddedRequest, modelId, userSelectedTools, id2, isSystemInitiated, systemInitiatedLabel, terminalExecutionId, isTerminalCommand, timestamp, hideFromTranscript, origin, openCodeBranchIntent) {
+  addRequest(message, variableData, attempt, modeInfo, chatAgent, slashCommand, confirmation, locationData, attachments, isCompleteAddedRequest, modelId, userSelectedTools, id2, isSystemInitiated, systemInitiatedLabel, terminalExecutionId, isTerminalCommand, timestamp, hideFromTranscript, origin, allDeBranchIntent) {
     const editedFileEvents = [...this.currentEditedFileEvents.values()];
     this.currentEditedFileEvents.clear();
     const requestTimestamp = timestamp === void 0 ? Date.now() : typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp > 0 ? timestamp : void 0;
@@ -1850,7 +1850,7 @@ var ChatModel = class extends Disposable {
       terminalExecutionId,
       isTerminalCommand,
       origin,
-      openCodeBranchIntent
+      allDeBranchIntent
     });
     request2.response = new ChatResponseModel({
       responseContent: [],

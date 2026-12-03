@@ -106,7 +106,7 @@ var ConfigureToolsAction = class _ConfigureToolsAction extends Action2 {
     });
   }
   async run(accessor, ...args2) {
-    return accessor.get(OcCommandService).executeCommand("opencode.manageTools");
+    return accessor.get(OcCommandService).executeCommand("allde.manageTools");
   }
   async runLegacyQuickPick(accessor, ...args2) {
     const instaService = accessor.get(IInstantiationService);
@@ -205,13 +205,13 @@ var ConfigureCommandsAction = class _ConfigureCommandsAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.manageCommands");
+    return accessor.get(OcCommandService).executeCommand("allde.manageCommands");
   }
 };
 
 var ConfigureSkillsAction = class _ConfigureSkillsAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodeSkills";
+    this.ID = "workbench.action.chat.alldeSkills";
   }
   constructor() {
     super({
@@ -227,13 +227,13 @@ var ConfigureSkillsAction = class _ConfigureSkillsAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.manageSkills");
+    return accessor.get(OcCommandService).executeCommand("allde.manageSkills");
   }
 };
 
 var ConfigurePluginsAction = class _ConfigurePluginsAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodePlugins";
+    this.ID = "workbench.action.chat.alldePlugins";
   }
   constructor() {
     super({
@@ -249,13 +249,13 @@ var ConfigurePluginsAction = class _ConfigurePluginsAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.managePlugins");
+    return accessor.get(OcCommandService).executeCommand("allde.managePlugins");
   }
 };
 
 var ConfigureProvidersAction = class _ConfigureProvidersAction extends Action2 {
   static {
-    this.ID = "workbench.action.chat.opencodeProviders";
+    this.ID = "workbench.action.chat.alldeProviders";
   }
   constructor() {
     super({
@@ -271,7 +271,7 @@ var ConfigureProvidersAction = class _ConfigureProvidersAction extends Action2 {
     });
   }
   async run(accessor) {
-    return accessor.get(OcCommandService).executeCommand("opencode.manageProviders");
+    return accessor.get(OcCommandService).executeCommand("allde.manageProviders");
   }
 };
 

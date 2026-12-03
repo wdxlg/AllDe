@@ -5,7 +5,7 @@ import { DisposableStore, toDisposable } from "./module-0012.mjs";
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { registerCreatePluginAction } from "./module-2553.mjs";
 import { registerPromptActions } from "./module-2552.mjs";
-import { IChatWidgetService, IQuickChatService, isOpenCodeChatWidget } from "./module-0981.mjs";
+import { IChatWidgetService, IQuickChatService, isAllDeChatWidget } from "./module-0981.mjs";
 import { IInstantiationService } from "./module-0077.mjs";
 import { IEditorService } from "./module-0934.mjs";
 import { EditorResourceAccessor, isEditorCommandsContext, isEditorInput } from "./module-0925.mjs";
@@ -48,10 +48,10 @@ import { DeferredPromise, isThenable } from "./module-0036.mjs";
 import { observableValue } from "./module-0048.mjs";
 import { autorun } from "./module-0052.mjs";
 import { asArray } from "./module-0007.mjs";
-// OpenCode ctxui1808: 添加上下文窗口用的终端上下文（复用聊天自带的 TerminalContext）
+// AllDe ctxui1808: 添加上下文窗口用的终端上下文（复用聊天自带的 TerminalContext）
 import { TerminalContext } from "./module-2167.mjs";
 import { ITerminalService } from "./module-1149.mjs";
-// OpenCode ctxdrop1850: 「添加上下文」下拉（挂在 "+" 按钮上）用到的工作台服务
+// AllDe ctxdrop1850: 「添加上下文」下拉（挂在 "+" 按钮上）用到的工作台服务
 import { renderIcon } from "./module-0467.mjs";
 import { addDisposableListener, getWindow } from "./module-0075.mjs";
 import { IMarkerService } from "./module-0560.mjs";
@@ -73,9 +73,9 @@ function registerChatContextActions() {
   store.add(registerAction2(AttachSelectionToChatAction));
   store.add(registerAction2(AttachSearchResultAction));
   store.add(registerAction2(AttachPinnedEditorsToChatAction));
-  store.add(registerAction2(OpenCodeAttachContextItemsAction));
-  store.add(registerAction2(OpenCodeListChatTerminalsAction));
-  store.add(registerAction2(OpenCodeOpenAttachContextDropdownAction));
+  store.add(registerAction2(AllDeAttachContextItemsAction));
+  store.add(registerAction2(AllDeListChatTerminalsAction));
+  store.add(registerAction2(AllDeOpenAttachContextDropdownAction));
   store.add(registerCreatePluginAction());
   registerPromptActions();
   return store;
@@ -369,13 +369,13 @@ var AttachSelectionToChatAction = class _AttachSelectionToChatAction extends Act
   }
 };
 
-// OpenCode ctxui1808: 给扩展里的「添加上下文」窗口用的两个内部命令（不进命令面板）。
-// opencode.chat.attachContextItems(items)：items 里每项 {type:"file",uri,range?:[起始行,起始列,结束行,结束列](1 起),name?}
+// AllDe ctxui1808: 给扩展里的「添加上下文」窗口用的两个内部命令（不进命令面板）。
+// allde.chat.attachContextItems(items)：items 里每项 {type:"file",uri,range?:[起始行,起始列,结束行,结束列](1 起),name?}
 //   | {type:"folder",uri} | {type:"terminal",id}；都走聊天自带的 attachmentModel / TerminalContext，返回 {added, failed}。
-// opencode.chat.listChatTerminals()：列出终端 {id,title,hasSelection,lastCommand}。
-var OpenCodeAttachContextItemsAction = class extends Action2 {
+// allde.chat.listChatTerminals()：列出终端 {id,title,hasSelection,lastCommand}。
+var AllDeAttachContextItemsAction = class extends Action2 {
   constructor() {
-    super({ id: "opencode.chat.attachContextItems", title: { value: "OpenCode: Attach Context Items", original: "OpenCode: Attach Context Items" }, f1: false });
+    super({ id: "allde.chat.attachContextItems", title: { value: "AllDe: Attach Context Items", original: "AllDe: Attach Context Items" }, f1: false });
   }
   async run(accessor, items) {
     const instaService = accessor.get(IInstantiationService);
@@ -385,7 +385,7 @@ var OpenCodeAttachContextItemsAction = class extends Action2 {
     if (!widget) {
       return { added: 0, failed: list.length, reason: "no-chat-widget" };
     }
-    // OpenCode ctxdrop1850: 附加逻辑移到 ocCtxAttachItems，下拉和旧窗口共用
+    // AllDe ctxdrop1850: 附加逻辑移到 ocCtxAttachItems，下拉和旧窗口共用
     const res = await ocCtxAttachItems(instaService, terminalService, widget, list);
     if (res.added) {
       widget.focusInput();
@@ -394,21 +394,21 @@ var OpenCodeAttachContextItemsAction = class extends Action2 {
   }
 };
 
-var OpenCodeListChatTerminalsAction = class extends Action2 {
+var AllDeListChatTerminalsAction = class extends Action2 {
   constructor() {
-    super({ id: "opencode.chat.listChatTerminals", title: { value: "OpenCode: List Chat Terminals", original: "OpenCode: List Chat Terminals" }, f1: false });
+    super({ id: "allde.chat.listChatTerminals", title: { value: "AllDe: List Chat Terminals", original: "AllDe: List Chat Terminals" }, f1: false });
   }
   run(accessor) {
     return ocCtxListTerminals(accessor.get(ITerminalService));
   }
 };
 
-// OpenCode ctxdrop1850: 「添加上下文」改为挂在聊天输入栏 "+" 按钮上的下拉框（与「配置模型」下拉同一种实现：
+// AllDe ctxdrop1850: 「添加上下文」改为挂在聊天输入栏 "+" 按钮上的下拉框（与「配置模型」下拉同一种实现：
 // 工作台容器内的 position:fixed DOM 弹层，默认在按钮上方展开，样式变量与模型下拉一致）。
 // 分组：文件（当前文件 / 当前选区 / 已打开的编辑器 / 搜索结果 / 文件夹 / 选择文件… / 选择文件夹…）、
 // 符号（输入 2 个字符以上）、问题（错误和警告）、终端。可多选：↑↓ 移动、空格勾选、Enter 添加、Esc 关闭。
 // 附加统一走 ocCtxAttachItems（聊天自带的 attachmentModel / TerminalContext）。
-// 下拉打不开时（找不到聊天输入等）返回 false，由调用方退回到扩展里的旧窗口（opencode.attachContext）。
+// 下拉打不开时（找不到聊天输入等）返回 false，由调用方退回到扩展里的旧窗口（allde.attachContext）。
 var ocCtxDropdownHandle;
 var ocCtxDropdownFailedAt = 0;
 var OC_CTX_FILE_SCHEMES = /* @__PURE__ */ new Set([Schemas.file, Schemas.vscodeRemote, Schemas.untitled]);
@@ -554,7 +554,7 @@ async function ocCtxOpenDropdown(accessor, widgetHint) {
   } catch (err) {
     ocCtxDropdownFailedAt = Date.now();
     try { ocCtxDropdownHandle?.dispose(); } catch {}
-    logService.error("[OpenCode] attach context dropdown failed", err);
+    logService.error("[AllDe] attach context dropdown failed", err);
     return false;
   }
 }
@@ -820,12 +820,12 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
     busy = true;
     updateFoot("\u6B63\u5728\u6DFB\u52A0\u2026");
     let res = { added: 0, failed: items.length };
-    try { res = await ocCtxAttachItems(svc.instaService, svc.terminalService, widget, await resolveItems(items)); } catch (err) { svc.logService.error("[OpenCode] attach context items failed", err); }
+    try { res = await ocCtxAttachItems(svc.instaService, svc.terminalService, widget, await resolveItems(items)); } catch (err) { svc.logService.error("[AllDe] attach context items failed", err); }
     busy = false;
     if (res.added) {
       close();
       try { widget.focusInput(); } catch {}
-      if (res.failed) svc.logService.warn("[OpenCode] attach context: " + res.failed + " item(s) failed");
+      if (res.failed) svc.logService.warn("[AllDe] attach context: " + res.failed + " item(s) failed");
     } else {
       updateFoot("\u6CA1\u80FD\u6DFB\u52A0\uFF08" + res.failed + " \u9879\u5931\u8D25\uFF09");
     }
@@ -843,12 +843,12 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
     let picked;
     try {
       picked = await svc.fileDialogService.showOpenDialog({ canSelectFiles: !folder, canSelectFolders: folder, canSelectMany: true, title: folder ? "\u9009\u62E9\u6587\u4EF6\u5939" : "\u9009\u62E9\u6587\u4EF6", openLabel: "\u6DFB\u52A0\u5230\u5BF9\u8BDD", defaultUri: roots[0]?.uri });
-    } catch (err) { svc.logService.error("[OpenCode] attach context pick failed", err); }
+    } catch (err) { svc.logService.error("[AllDe] attach context pick failed", err); }
     const items = [...keep, ...(picked ?? []).map((u) => ({ type: folder ? "folder" : "file", uri: u.toString() }))];
     if (!items.length) { try { widget.focusInput(); } catch {} return; }
     const res = await ocCtxAttachItems(svc.instaService, svc.terminalService, widget, await resolveItems(items)).catch(() => ({ added: 0 }));
     try { widget.focusInput(); } catch {}
-    if (!res.added) svc.logService.warn("[OpenCode] attach context: picked items not added");
+    if (!res.added) svc.logService.warn("[AllDe] attach context: picked items not added");
   };
   // ---- 打开/关闭 ----
   const disposables = new DisposableStore();
@@ -914,9 +914,9 @@ function ocCtxBuildDropdown(svc, widget, anchor) {
   search.focus();
 }
 
-var OpenCodeOpenAttachContextDropdownAction = class extends Action2 {
+var AllDeOpenAttachContextDropdownAction = class extends Action2 {
   constructor() {
-    super({ id: "opencode.chat.openAttachContextDropdown", title: { value: "OpenCode: Attach Context Dropdown", original: "OpenCode: Attach Context Dropdown" }, f1: false });
+    super({ id: "allde.chat.openAttachContextDropdown", title: { value: "AllDe: Attach Context Dropdown", original: "AllDe: Attach Context Dropdown" }, f1: false });
   }
   // 返回 true 表示下拉已打开（或已收起）；false 表示打不开，调用方自行退回旧窗口。
   run(accessor, context2) {
@@ -1003,9 +1003,9 @@ var AttachContextAction = class extends Action2 {
       },
       menu: [{
         when: ContextKeyExpr.and(
-          // OpenCode: 隐藏聊天输入栏的 "+" (Add Context...) 按钮，仅从菜单渲染中移除，
+          // AllDe: 隐藏聊天输入栏的 "+" (Add Context...) 按钮，仅从菜单渲染中移除，
           // 保留命令本身（⌘/ 快捷键仍可用）。恢复时删除下面这一行即可。
-          ChatContextKeys.inQuickChat.negate(), // OpenCode: "+" 已改为打开独立窗口，恢复显示
+          ChatContextKeys.inQuickChat.negate(), // AllDe: "+" 已改为打开独立窗口，恢复显示
           ChatContextKeys.location.isEqualTo("panel" /* Chat */),
           ContextKeyExpr.or(
             ChatContextKeys.lockedToCodingAgent.negate(),
@@ -1043,8 +1043,8 @@ var AttachContextAction = class extends Action2 {
     });
   }
   async run(accessor, ...args2) {
-    // OpenCode ctxdrop1850: 添加上下文改为挂在 "+" 按钮上的下拉框（同「配置模型」下拉）；
-    // 下拉打不开时才退回扩展里的独立窗口（opencode.attachContext，扩展那边会因失败标记直接开窗口）。
+    // AllDe ctxdrop1850: 添加上下文改为挂在 "+" 按钮上的下拉框（同「配置模型」下拉）；
+    // 下拉打不开时才退回扩展里的独立窗口（allde.attachContext，扩展那边会因失败标记直接开窗口）。
     const instaService = accessor.get(IInstantiationService);
     const commandService = accessor.get(ICommandService);
     const context2 = args2[0];
@@ -1057,7 +1057,7 @@ var AttachContextAction = class extends Action2 {
     if (opened) {
       return;
     }
-    return commandService.executeCommand("opencode.attachContext");
+    return commandService.executeCommand("allde.attachContext");
   }
   async runLegacyQuickPick(accessor, ...args2) {
     const instantiationService = accessor.get(IInstantiationService);
@@ -1070,10 +1070,10 @@ var AttachContextAction = class extends Action2 {
     if (!widget) {
       return;
     }
-    const openCodeContextOnly = isOpenCodeChatWidget(widget);
+    const allDeContextOnly = isAllDeChatWidget(widget);
     const quickPickItems = [];
     for (const item of contextPickService.items) {
-      if (openCodeContextOnly && item.id !== CHAT_CONTEXT_FILES_AND_FOLDERS_ID && item.id !== CHAT_CONTEXT_TERMINAL_ID) {
+      if (allDeContextOnly && item.id !== CHAT_CONTEXT_FILES_AND_FOLDERS_ID && item.id !== CHAT_CONTEXT_TERMINAL_ID) {
         continue;
       }
       if (item.isEnabled && !await item.isEnabled(widget)) {
@@ -1087,16 +1087,16 @@ var AttachContextAction = class extends Action2 {
         keybinding: item.commandId ? keybindingService.lookupKeybinding(item.commandId, contextKeyService) : void 0
       });
     }
-    instantiationService.invokeFunction(this._show.bind(this), widget, quickPickItems, context2?.placeholder, void 0, openCodeContextOnly);
+    instantiationService.invokeFunction(this._show.bind(this), widget, quickPickItems, context2?.placeholder, void 0, allDeContextOnly);
   }
-  _show(accessor, widget, additionPicks, placeholder, quickInputServiceOverride, openCodeContextOnly = false) {
+  _show(accessor, widget, additionPicks, placeholder, quickInputServiceOverride, allDeContextOnly = false) {
     const quickInputService = quickInputServiceOverride ?? accessor.get(IQuickInputService);
     const quickChatService = accessor.get(IQuickChatService);
     const instantiationService = accessor.get(IInstantiationService);
     const commandService = accessor.get(ICommandService);
     const providerOptions = {
       filter: (pick) => {
-        if (openCodeContextOnly) {
+        if (allDeContextOnly) {
           return false;
         }
         if (isIQuickPickItemWithResource(pick) && pick.resource) {
@@ -1114,7 +1114,7 @@ var AttachContextAction = class extends Action2 {
             isDone = await this._handleContextPickerItem(quickInputService, commandService, item.item, widget);
           }
           if (!isDone) {
-            instantiationService.invokeFunction(this._show.bind(this), widget, additionPicks, placeholder, quickInputServiceOverride, openCodeContextOnly);
+            instantiationService.invokeFunction(this._show.bind(this), widget, additionPicks, placeholder, quickInputServiceOverride, allDeContextOnly);
             return;
           }
         } else {
@@ -1126,12 +1126,12 @@ var AttachContextAction = class extends Action2 {
       }
     };
     quickInputService.quickAccess.show("", {
-      enabledProviderPrefixes: openCodeContextOnly ? [AnythingQuickAccessProvider.PREFIX] : [
+      enabledProviderPrefixes: allDeContextOnly ? [AnythingQuickAccessProvider.PREFIX] : [
         AnythingQuickAccessProvider.PREFIX,
         SymbolsQuickAccessProvider.PREFIX,
         AbstractGotoSymbolQuickAccessProvider.PREFIX
       ],
-      placeholder: placeholder ?? (openCodeContextOnly ? localize(8608, null) : localize(8607, null)),
+      placeholder: placeholder ?? (allDeContextOnly ? localize(8608, null) : localize(8607, null)),
       providerOptions
     });
   }
@@ -1146,7 +1146,7 @@ var AttachContextAction = class extends Action2 {
         toAttach.push(entry);
       }
     } else if (isIQuickPickItemWithResource(pick) && pick.resource) {
-      if (!isOpenCodeChatWidget(widget) && /\.(png|jpg|jpeg|bmp|gif|tiff)$/i.test(pick.resource.path)) {
+      if (!isAllDeChatWidget(widget) && /\.(png|jpg|jpeg|bmp|gif|tiff)$/i.test(pick.resource.path)) {
         if (URI.isUri(pick.resource)) {
           const readFile = await fileService.readFile(pick.resource);
           const resizedImage = await resizeImage(readFile.value.buffer);

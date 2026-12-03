@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/@modelcontextprotocol/client/dist/src-D_zzAWoS.mjs
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { _enum, _null3, array, boolean2, discriminatedUnion, email2, intersection, lazy, literal, looseObject, number2, object, optional, preprocess, record, string2, union, unknown, url } from "./module-0053.mjs";
 import { iso_exports } from "./module-0055.mjs";
 import { declares2019Dialect } from "./module-0034.mjs";
@@ -12,7 +12,7 @@ import { toJSONSchema } from "./module-0052.mjs";
 
 
 // node_modules/@modelcontextprotocol/client/dist/src-D_zzAWoS.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/@modelcontextprotocol/client/dist/src-D_zzAWoS.mjs

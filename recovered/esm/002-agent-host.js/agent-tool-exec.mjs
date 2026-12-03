@@ -4,6 +4,33 @@ import { agentToolResultContent } from "./module-0065.mjs";
 
 var MAX_UNAVAILABLE_TOOL_ATTEMPTS = 5;
 
+// loop-hardening-20261204:dangerfn 识别高危命令，返回原因（空字符串表示不是）
+var OC_DANGEROUS_COMMANDS = [
+  [/\brm\s+(?:-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\b/i, "rm -rf"],
+  [/\bRemove-Item\b(?=[^\n|;]*-Recurse)(?=[^\n|;]*-Force)/i, "Remove-Item -Recurse -Force"],
+  [/\b(?:rd|rmdir)\s+(?:\/s\s+\/q|\/q\s+\/s)\b/i, "rd /s /q"],
+  [/\bdel\s+(?:\/[a-z]\s+)*\/s\b/i, "del /s"],
+  [/\bgit\s+reset\s+(?:[^\n;&|]*\s)?--hard\b/i, "git reset --hard"],
+  [/\bgit\s+clean\s+(?:[^\n;&|]*\s)?-[a-z]*f/i, "git clean -f"],
+  [/\bgit\s+push\b[^\n;&|]*(?:--force(?!-with-lease)\b|\s-f\b|\s\+\S)/i, "git push --force"],
+  [/\bgit\s+(?:checkout|restore)\s+(?:--\s+)?\.(?:\s|$)/i, "discard all working-tree changes"],
+  [/\bgit\s+branch\s+(?:[^\n;&|]*\s)?-D\b/, "git branch -D"],
+  [/\bgit\s+stash\s+(?:drop|clear)\b/i, "git stash drop/clear"],
+  [/\bgit\s+filter-(?:branch|repo)\b/i, "git history rewrite"],
+  [/\bformat(?:\.com)?\s+[a-z]:/i, "format drive"],
+  [/\b(?:diskpart|mkfs(?:\.\w+)?|Format-Volume|Clear-Disk|Initialize-Disk)\b/i, "disk formatting"],
+  [/\bdd\s+[^\n]*\bof=\/dev\//i, "dd to a device"],
+  [/\b(?:shutdown(?:\.exe)?\s+[\/-][srp]|Stop-Computer|Restart-Computer)\b/i, "shutdown / restart"],
+  [/\breg(?:\.exe)?\s+delete\b/i, "reg delete"],
+  [/\b(?:DROP\s+(?:DATABASE|TABLE|SCHEMA)|TRUNCATE\s+TABLE)\b/i, "drop / truncate data"]
+];
+function ocDangerousCommand(command) {
+  const text = String(command ?? "");
+  if (!text.trim()) return "";
+  for (const [pattern, label] of OC_DANGEROUS_COMMANDS) if (pattern.test(text)) return label;
+  return "";
+}
+
 // checkpoint-step01: 从 Codex 风格补丁里取出要改动的文件路径（Add / Update / Delete / Move to）
 function patchTargetPaths(patch) {
   if (typeof patch !== "string") return [];
@@ -62,7 +89,22 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
         };
       }
       if (!client) throw new Error(`Workspace tool client is unavailable for ${toolName}.`);
-      // OpenCode: 对话面板「权限」为每次询问时，先请求用户确认；未允许则不执行
+      // loop-hardening-20261204:danger 高危命令（删目录、强推、硬重置、格式化、关机等）：有确认通道时总是先问用户，即使 run_command 设为自动允许
+
+      const ocDanger = toolName === "run_command" ? ocDangerousCommand(args?.command) : "";
+
+      if (ocDanger && typeof input2.approveTool === "function" && !(Array.isArray(input2.approveTools) && input2.approveTools.includes(toolName))) {
+
+        const ocVerdict = await input2.approveTool(toolName, { ...args, _danger: ocDanger });
+
+        if (ocVerdict?.allowed !== true) {
+
+          return { call, toolName, toolResult: { isError: true }, toolText: `PERMISSION_DENIED: this command looks destructive (${ocDanger}) and the user did not approve it (${String(ocVerdict?.reason || "denied")}). Nothing was run. Do not retry it as-is; explain what you wanted to do and ask the user.`, toolImages: [], durationMs: Date.now() - startedAt };
+
+        }
+
+      }
+      // AllDe: 对话面板「权限」为每次询问时，先请求用户确认；未允许则不执行
       if (typeof input2.approveTool === "function" && Array.isArray(input2.approveTools) && input2.approveTools.includes(toolName)) {
         const verdict = await input2.approveTool(toolName, args);
         if (verdict?.allowed !== true) {
@@ -111,4 +153,4 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
   };
 }
 
-export { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor };
+export { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor, ocDangerousCommand /* loop-hardening-20261204:dangerexport */ };

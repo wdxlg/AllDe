@@ -22,7 +22,7 @@ import electron4 from "electron";
 import { spawn as ocCloseSpawn } from "child_process";
 import * as ocClosePath from "path";
 import { nativeHelperIfReady as ocNativeHelperIfReady } from "./native-helper.mjs";
-// OpenCode: after a confirmed (or forced) quit, stop every leftover process started from the app folder
+// AllDe: after a confirmed (or forced) quit, stop every leftover process started from the app folder
 // (terminals, bash, OpenConsole, helper services) once the main process has exited.
 var ocFullCloseCleanupStarted = false;
 function ocScheduleFullCloseCleanup() {
@@ -31,7 +31,7 @@ function ocScheduleFullCloseCleanup() {
   }
   ocFullCloseCleanupStarted = true;
   try {
-    // OpenCode: native helper first (no hidden PowerShell); the PowerShell one-liner is the fallback.
+    // AllDe: native helper first (no hidden PowerShell); the PowerShell one-liner is the fallback.
     const helper = ocNativeHelperIfReady();
     if (helper) {
       /* hark-exit-cleanup-20261129: run the cleanup helper outside the install folder so it never holds it itself */ ocCloseSpawn(helper, ["cleanup", String(process.pid), ocClosePath.dirname(process.execPath)], { detached: true, stdio: "ignore", windowsHide: true, cwd: process.env.SystemRoot || "C:\\Windows" }).unref();
@@ -47,8 +47,8 @@ function ocScheduleFullCloseCleanup() {
   }
 }
 
-// OpenCode: if the normal shutdown hangs (an extension host, terminal or MCP server never answers),
-// still end the app instead of leaving a windowless OpenCode running in the background.
+// AllDe: if the normal shutdown hangs (an extension host, terminal or MCP server never answers),
+// still end the app instead of leaving a windowless AllDe running in the background.
 var ocForceExitTimer;
 function ocArmForceExit(delayMs) {
   if (ocForceExitTimer || isMacintosh) {
@@ -64,12 +64,12 @@ function ocArmForceExit(delayMs) {
   }, delayMs);
 }
 
-// OpenCode: every way of closing takes the same road: the window disappears at once and shutdown continues
+// AllDe: every way of closing takes the same road: the window disappears at once and shutdown continues
 // in the background; the renderer shows it again only when a dialog needs the user or the close is vetoed.
 var ocCloseStartedAt = 0;
 function ocCloseLog(logService, msg) {
   try {
-    logService.info(`[OpenCode close] +${ocCloseStartedAt ? Date.now() - ocCloseStartedAt : 0}ms ${msg}`);
+    logService.info(`[AllDe close] +${ocCloseStartedAt ? Date.now() - ocCloseStartedAt : 0}ms ${msg}`);
   } catch {
   }
 }
@@ -265,7 +265,7 @@ var init_lifecycleMainService = __esm({
             return;
           }
           if (this.mapWindowIdToPendingUnload.has(windowId) && !this.ocForceCloseRequested && this.windowCounter <= 1) {
-            // OpenCode: closing again while the close confirmation is pending quits completely.
+            // AllDe: closing again while the close confirmation is pending quits completely.
             this.ocForceCloseRequested = true;
             e.preventDefault();
             ocSetCloseWindowVisible(window2, false);
@@ -284,7 +284,7 @@ var init_lifecycleMainService = __esm({
           }
           ocSetCloseWindowVisible(window2, false);
           ocCloseLog(this.logService, `close requested, window ${windowId} hidden`);
-          // OpenCode: a hidden window whose unload never answers (hung renderer or extension host) must not stay
+          // AllDe: a hidden window whose unload never answers (hung renderer or extension host) must not stay
           // alive forever; it keeps windowCounter above 0, so the app never quits and keeps the install folder locked.
           // Only force it while the window is still hidden: if the renderer showed it again (a save dialog), wait.
           clearTimeout(this.ocUnloadTimers?.get(windowId));
@@ -327,7 +327,7 @@ var init_lifecycleMainService = __esm({
           this.windowCounter--;
           windowListeners.dispose();
           if (this.windowCounter === 0 && (!isMacintosh || this._quitRequested)) {
-            // OpenCode: the last window is gone, so the app must end even if shutdown participants hang.
+            // AllDe: the last window is gone, so the app must end even if shutdown participants hang.
             ocArmForceExit(1e4);
             this.fireOnWillShutdown(1 /* QUIT */);
           }
@@ -376,7 +376,7 @@ var init_lifecycleMainService = __esm({
           this.trace(`Lifecycle#unload() - veto in renderer (window ID ${window2.id})`);
           return this.handleWindowUnloadVeto(veto);
         }
-        // OpenCode: nothing vetoed the close, so hide the window right away; extension/terminal shutdown
+        // AllDe: nothing vetoed the close, so hide the window right away; extension/terminal shutdown
         // continues in the background instead of leaving a frozen window on screen for several seconds.
         // On quit only the last window is hidden early, so a later veto never leaves a hidden window behind.
         if (windowUnloadReason === 1 /* CLOSE */ || windowUnloadReason === 2 /* QUIT */ && this.windowCounter <= 1) {

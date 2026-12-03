@@ -1,6 +1,6 @@
 import { withResourceLocks } from './concurrency-runtime.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: src/apply-patch.ts
 import { __toESM } from "./module-0000.mjs";
 import { canonicalizeWorkspaceRoots, literalFirstPathSpellings } from "./module-0092.mjs";
@@ -552,7 +552,7 @@ async function assertSourceUnchanged(plan) {
 function tempPathFor(targetPath) {
   return import_node_path2.default.join(
     import_node_path2.default.dirname(targetPath),
-    `.${import_node_path2.default.basename(targetPath)}.opencode-${process.pid}-${(0, import_node_crypto.randomUUID)()}.tmp`
+    `.${import_node_path2.default.basename(targetPath)}.allde-${process.pid}-${(0, import_node_crypto.randomUUID)()}.tmp`
   );
 }
 

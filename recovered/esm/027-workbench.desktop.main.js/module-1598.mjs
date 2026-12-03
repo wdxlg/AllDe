@@ -28,7 +28,7 @@ import { IEditorGroupsService } from "./module-0933.mjs";
 
 
 // src/vs/workbench/browser/parts/editor/editorParts.ts
-// OpenCode: does a saved editor part (its serializedGrid) hold at least one editor? Unknown shapes count as "yes".
+// AllDe: does a saved editor part (its serializedGrid) hold at least one editor? Unknown shapes count as "yes".
 function ocSerializedGridHasEditors(partState) {
   const root = partState?.serializedGrid?.root;
   if (!root) {
@@ -325,7 +325,7 @@ var EditorParts = class extends MultiWindowParts {
     this._isReady = true;
     this.whenReadyPromise.complete();
     await Promise.allSettled(this.parts.map((part) => part.whenRestored));
-    // OpenCode: a floating window whose editors could not come back (a webview with no serializer, an editor that
+    // AllDe: a floating window whose editors could not come back (a webview with no serializer, an editor that
     // failed to restore) would otherwise stay open as an empty window on every start; close it now.
     for (const part of [...this.parts]) {
       if (part === this.mainPart || part === this.modalEditorPart || !this.auxiliaryWindowService.getWindow(part.windowId)) {
@@ -375,7 +375,7 @@ var EditorParts = class extends MultiWindowParts {
     }
   }
   createState() {
-    // OpenCode: an empty floating window is not saved, so it never comes back as an empty window on the next start.
+    // AllDe: an empty floating window is not saved, so it never comes back as an empty window on the next start.
     // mru indexes the parts as they will exist after a restore: the main part, then the saved floating windows in order.
     const kept = [this.mainPart];
     const auxiliary = [];
@@ -397,7 +397,7 @@ var EditorParts = class extends MultiWindowParts {
     };
   }
   async restoreState(state) {
-    // OpenCode: states saved by older builds can still hold empty floating windows; skip those.
+    // AllDe: states saved by older builds can still hold empty floating windows; skip those.
     const savedAuxiliary = Array.isArray(state.auxiliary) ? state.auxiliary : [];
     const auxiliaryStates = savedAuxiliary.filter((auxiliaryEditorPartState) => ocSerializedGridHasEditors(auxiliaryEditorPartState?.state));
     if (auxiliaryStates.length !== savedAuxiliary.length) {

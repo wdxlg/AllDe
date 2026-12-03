@@ -1,6 +1,6 @@
 // Multica-inspired operations runtime: one observer/wrapper around every Bridge tools/call (module-0119) plus one
-// native tool, opencode_ops, that exposes each feature's actions. Design borrowed from multica-ai/multica; code is
-// OpenCode's own. Any failure inside this layer is swallowed: the original tool call always proceeds.
+// native tool, allde_ops, that exposes each feature's actions. Design borrowed from multica-ai/multica; code is
+// AllDe's own. Any failure inside this layer is swallowed: the original tool call always proceeds.
 import { loadConfig, redact } from "./core.mjs";
 import { taskSyncFeature } from "./task-sync.mjs";
 import { runRecordsFeature } from "./run-records.mjs";
@@ -17,7 +17,7 @@ import { channelsFeature } from "./channels.mjs";
 // Feature registry — order matters: before() runs in order (first deny wins), after() runs in order.
 export const FEATURES = [permissionsFeature, taskSyncFeature, runRecordsFeature, usageFeature, inboxFeature, skillsLockFeature, steerFeature, reviewGateFeature, squadFeature, retryFeature, channelsFeature];
 
-export const MULTICA_OPS_TOOL_NAME = "opencode_ops";
+export const MULTICA_OPS_TOOL_NAME = "allde_ops";
 
 function actionIndex() {
   const map = new Map();
@@ -30,10 +30,10 @@ export function multicaOpsTool() {
   const actions = [...actionIndex().keys()];
   return {
     name: MULTICA_OPS_TOOL_NAME,
-    title: "OpenCode Ops",
+    title: "AllDe Ops",
     description: [
-      "OpenCode 运行管理（借鉴 Multica 设计，自行实现）：任务卡同步/恢复、运行记录查询与回放、插话、评审闸门、小队路由、重试策略、Inbox、用量、定时任务、Skills 锁、权限范围、渠道。",
-      "action 决定操作，其余参数按 action 传入；action=ops_status 查看已启用功能与配置。新功能默认关闭或只做被动记录，配置文件 multica.config.json 位于 OPENCODE_MULTICA_HOME。",
+      "AllDe 运行管理（借鉴 Multica 设计，自行实现）：任务卡同步/恢复、运行记录查询与回放、插话、评审闸门、小队路由、重试策略、Inbox、用量、定时任务、Skills 锁、权限范围、渠道。",
+      "action 决定操作，其余参数按 action 传入；action=ops_status 查看已启用功能与配置。新功能默认关闭或只做被动记录，配置文件 multica.config.json 位于 ALLDE_MULTICA_HOME。",
       `可用 action：${actions.join(", ")}。`
     ].join(" "),
     inputSchema: {
@@ -42,7 +42,7 @@ export function multicaOpsTool() {
       properties: { action: { type: "string", enum: actions, description: "要执行的操作。" } },
       additionalProperties: true
     },
-    annotations: { title: "OpenCode Ops", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+    annotations: { title: "AllDe Ops", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   };
 }
 

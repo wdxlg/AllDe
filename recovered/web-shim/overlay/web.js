@@ -1,4 +1,4 @@
-/* OpenCode web-shim overlay: web-only behaviour. Runs after the workbench has been started.
+/* AllDe web-shim overlay: web-only behaviour. Runs after the workbench has been started.
  * Keep it to DOM-level tweaks; anything deeper belongs in the desktop source so both stay in sync. */
 (function () {
 	'use strict';
@@ -9,7 +9,7 @@
 			const b = document.createElement('div');
 			b.className = 'statusbar-item oc-web-badge';
 			b.textContent = 'WEB';
-			b.title = 'OpenCode desktop workbench running in the browser (web-shim)';
+			b.title = 'AllDe desktop workbench running in the browser (web-shim)';
 			right.appendChild(b);
 		}
 		return true;

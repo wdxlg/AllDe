@@ -1,4 +1,4 @@
-// OpenCode 网页端 service worker（web-remote-2-20261122）：作用域 /web/，只缓存静态外壳，接口（/web/api/）一律不经过缓存。
+// AllDe 网页端 service worker（web-remote-2-20261122）：作用域 /web/，只缓存静态外壳，接口（/web/api/）一律不经过缓存。
 // 外壳用「网络优先、离线时用缓存」，所以电脑上更新网页后手机刷新即可拿到新版本。版本号由 gen-web-remote-ui.cjs 写入。
 "use strict";
 const VERSION = "__OC_SHELL_VERSION__";

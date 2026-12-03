@@ -1,7 +1,7 @@
-// OpenCode provider-insights-20261130:
+// AllDe provider-insights-20261130:
 // 1. 识别并直连官方/兼容接口查询剩余余额、赠送免费额度、代金券与套餐配额（DeepSeek / 硅基流动 / OpenRouter / Kimi / NewAPI·OneAPI / Codex）
 // 2. 深度适配 Arena 模型助手：自动发现运行端口与版本、只读聚合账号池剩余额度/免费积分（WorkBuddy / Qoder / 灵犀 / 豆包 / 官方反代 / 反重力 / 调用方预算）及 14 天 gateway-stats 图表
-// 3. OpenCode 本地调用账本与 HTTP 速率限制响应头（x-ratelimit-* / anthropic-ratelimit-*）实时采集
+// 3. AllDe 本地调用账本与 HTTP 速率限制响应头（x-ratelimit-* / anthropic-ratelimit-*）实时采集
 
 import fs from "node:fs";
 import path from "node:path";
@@ -60,10 +60,10 @@ function last24HoursKeys(now = Date.now()) {
 function usageLedgerFilePath() {
   const portable = String(process.env.VSCODE_PORTABLE || "").trim();
   if (portable) {
-    return path.join(portable, "opencode-usage", "provider-usage-v1.json");
+    return path.join(portable, "allde-usage", "provider-usage-v1.json");
   }
-  const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), ".opencode");
-  return path.join(localApp, "OpenCode", "usage", "provider-usage-v1.json");
+  const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), ".allde");
+  return path.join(localApp, "AllDe", "usage", "provider-usage-v1.json");
 }
 
 function urlSignature(baseUrl) {
@@ -213,7 +213,7 @@ function extractRateLimitHeaders(headers) {
   };
 }
 
-function recordOpenCodeModelUsage(event = {}) {
+function recordAllDeModelUsage(event = {}) {
   try {
     const ledger = loadUsageLedger(false);
     const sig = urlSignature(event.baseUrl || (event.codex ? "https://chatgpt.com/backend-api/codex" : ""));
@@ -286,7 +286,7 @@ function recordOpenCodeModelUsage(event = {}) {
   }
 }
 
-function recordOpenCodeRateLimits(baseUrl, headers) {
+function recordAllDeRateLimits(baseUrl, headers) {
   try {
     const rl = extractRateLimitHeaders(headers);
     if (!rl) return;
@@ -1238,7 +1238,7 @@ function sanitizeArenaOverviewForUi(ov) {
   return clean;
 }
 
-function clearOpenCodeUsageLedger(baseUrl) {
+function clearAllDeUsageLedger(baseUrl) {
   const ledger = loadUsageLedger(true);
   if (baseUrl) {
     const sig = urlSignature(baseUrl);
@@ -1255,13 +1255,13 @@ export {
   OC_ARENA_CATEGORY_META,
   OC_QUICK_PROVIDER_PRESETS,
   extractRateLimitHeaders,
-  recordOpenCodeModelUsage,
-  recordOpenCodeRateLimits,
+  recordAllDeModelUsage,
+  recordAllDeRateLimits,
   buildUsageViewForSignature,
   fetchArenaOverview,
   sanitizeArenaOverviewForUi,
   fetchProviderQuota,
   getCachedProviderInsight,
-  clearOpenCodeUsageLedger,
+  clearAllDeUsageLedger,
   recognizeProvider
 };

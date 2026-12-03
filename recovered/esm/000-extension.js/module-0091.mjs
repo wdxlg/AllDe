@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/zod/v4/core/json-schema-processors.js
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { getEnumValues } from "./module-0081.mjs";
 import { extractDefs, finalize, initializeContext, process2 } from "./module-0090.mjs";
 
 
 // node_modules/zod/v4/core/json-schema-processors.js
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var formatMap = {
   guid: "uuid",

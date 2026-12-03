@@ -26,8 +26,8 @@ function runtimeRoot(value) {
     tail.unshift(path.basename(cursor));cursor=parent;
   }
   for (;;) {
-    if(fs.existsSync(path.join(cursor,'OPENCODE-RELEASE.json'))) return cursor;
-    try { const product=JSON.parse(fs.readFileSync(path.join(cursor,'resources','app','product.json'),'utf8')); if(product.applicationName==='opencode') return cursor; } catch {}
+    if(fs.existsSync(path.join(cursor,'ALLDE-RELEASE.json'))) return cursor;
+    try { const product=JSON.parse(fs.readFileSync(path.join(cursor,'resources','app','product.json'),'utf8')); if(product.applicationName==='allde') return cursor; } catch {}
     const parent=path.dirname(cursor); if(parent===cursor) return null; cursor=parent;
   }
 }
@@ -41,7 +41,7 @@ export function assertMcpRuntimePaths(runtime, executable=process.execPath) {
     const candidate=value.startsWith('--')&&value.includes('=')?value.slice(value.indexOf('=')+1):value;
     if(!path.isAbsolute(candidate)) continue;
     const other=runtimeRoot(candidate);
-    if(other&&!equal(path.resolve(other),path.resolve(own))) throw Error('MCP_CROSS_VERSION_PATH：MCP 配置引用另一个 OpenCode 运行版。请核对启动命令、参数或工作目录；原配置保留，不自动改写或调用旧版。');
+    if(other&&!equal(path.resolve(other),path.resolve(own))) throw Error('MCP_CROSS_VERSION_PATH：MCP 配置引用另一个 AllDe 运行版。请核对启动命令、参数或工作目录；原配置保留，不自动改写或调用旧版。');
   }
   return runtime;
 }

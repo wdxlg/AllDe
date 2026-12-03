@@ -1,13 +1,13 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
-const root=process.env.OPENCODE_RECOVERY_ROOT||path.resolve(__dirname,'..');
+const root=process.env.ALLDE_RECOVERY_ROOT||path.resolve(__dirname,'..');
 const target=root+'/generated/source-build';
 if(!fs.existsSync(target+'/RECOVERY-OUTPUT.json'))throw Error('Run build-recovered first');
 const manifest=JSON.parse(fs.readFileSync(root+'/reports/static-assets.json'));
 const extraFile=root+'/recovered/workbench-assets.json';const extras=fs.existsSync(extraFile)?JSON.parse(fs.readFileSync(extraFile)):{static:[],scripts:[]};
 if(!Array.isArray(extras.static)||!Array.isArray(extras.scripts))throw Error('Invalid maintained asset manifest');
-for(const rel of extras.static){if(typeof rel!=='string'||rel.includes('..')||rel.includes('\\')||!(rel.startsWith('resources/app/extensions/opencode/media/task-workbench/')||rel.startsWith('resources/app/extensions/opencode/media/floatball/')||rel.startsWith('resources/app/extensions/opencode/themes/'))||/\.(?:c|m)?js$/i.test(rel))throw Error('Invalid maintained static asset');if(!manifest.files.some(f=>f.path===rel))manifest.files.push({path:rel});}
-// Bundled tunnel-proxy core (mihomo): ship every file in assets/.../opencode/proxy-core; the binary must match its pinned ARTIFACT.json hash.
-{const rel='resources/app/extensions/opencode/proxy-core',dir=path.resolve(root,'assets',rel);
+for(const rel of extras.static){if(typeof rel!=='string'||rel.includes('..')||rel.includes('\\')||!(rel.startsWith('resources/app/extensions/allde/media/task-workbench/')||rel.startsWith('resources/app/extensions/allde/media/floatball/')||rel.startsWith('resources/app/extensions/allde/themes/'))||/\.(?:c|m)?js$/i.test(rel))throw Error('Invalid maintained static asset');if(!manifest.files.some(f=>f.path===rel))manifest.files.push({path:rel});}
+// Bundled tunnel-proxy core (mihomo): ship every file in assets/.../allde/proxy-core; the binary must match its pinned ARTIFACT.json hash.
+{const rel='resources/app/extensions/allde/proxy-core',dir=path.resolve(root,'assets',rel);
  if(fs.existsSync(dir)){
   const artifact=JSON.parse(fs.readFileSync(path.join(dir,'ARTIFACT.json'),'utf8'));
   for(const name of fs.readdirSync(dir).sort()){
@@ -17,8 +17,8 @@ for(const rel of extras.static){if(typeof rel!=='string'||rel.includes('..')||re
   }
  }
 }
-// OpenCode chat-preview: bundled pdf.js for the side-bar Preview (stored as .txt; read as text and run inside the preview webview).
-{const rel='resources/app/extensions/opencode/media/pdfjs',dir=path.resolve(root,'assets',rel);
+// AllDe chat-preview: bundled pdf.js for the side-bar Preview (stored as .txt; read as text and run inside the preview webview).
+{const rel='resources/app/extensions/allde/media/pdfjs',dir=path.resolve(root,'assets',rel);
  if(fs.existsSync(dir))for(const name of fs.readdirSync(dir).sort()){const file=path.join(dir,name);if(!fs.statSync(file).isFile()||/\.(?:c|m)?js$/i.test(name))continue;const p=rel+'/'+name;if(!manifest.files.some(f=>f.path===p))manifest.files.push({path:p});}}
 
 let changed=0,removed=0;

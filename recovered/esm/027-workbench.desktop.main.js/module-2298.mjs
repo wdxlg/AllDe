@@ -10,7 +10,7 @@ import { isRequestVM, isResponseVM } from "./module-0978.mjs";
 import { IncrementalDOMMorpher } from "./module-2296.mjs";
 import { MarkdownString } from "./module-0462.mjs";
 import { URI } from "./module-0032.mjs";
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen } from "./opencode-file-preview.mjs"; // hark-file-preview3
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen } from "./allde-file-preview.mjs"; // hark-file-preview3
 import { ChatMarkdownDecorationsRenderer } from "./module-2275.mjs";
 import { coalesce } from "./module-0007.mjs";
 import { MarkedKatexSupport } from "./module-2270.mjs";
@@ -55,7 +55,7 @@ import { IHoverService } from "./module-0520.mjs";
 import { IChatService } from "./module-0972.mjs";
 import { ITextModelService } from "./module-0081.mjs";
 import { IWebviewService } from "./module-1042.mjs";
-import { ocIsWidgetLanguage, ocEnsureReplyEnhanceStyles, ocHydrateCalloutColors, OcInlineWidgetPart } from "./opencode-reply-enhance.mjs";
+import { ocIsWidgetLanguage, ocEnsureReplyEnhanceStyles, ocHydrateCalloutColors, OcInlineWidgetPart } from "./allde-reply-enhance.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.ts
@@ -577,7 +577,7 @@ var ChatMarkdownContentPart = class extends Disposable {
     });
     this.ocRunMathLayout();
   }
-  // OpenCode chat-narrow-resize-20261124: table/math scrollables re-scan (forced layout per table) on every resize; while a sash is dragged
+  // AllDe chat-narrow-resize-20261124: table/math scrollables re-scan (forced layout per table) on every resize; while a sash is dragged
   // wait for the drag end and scan once.
   ocRunMathLayout() {
     if (globalThis.__ocSashDragging > 0) {

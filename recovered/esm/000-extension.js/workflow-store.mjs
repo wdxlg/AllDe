@@ -1,5 +1,5 @@
-// 工作流（Workflows）：把一个固定流程拆成有序步骤，让 OpenCode 按顺序执行（AI 步骤 / 命令 / Bridge 工具 / 人工确认 / 条件跳转）。
-// 设计参考 Dify / n8n / LangGraph 的「节点 + 上下文变量 + 检查点」语义，代码为 OpenCode 自行实现。
+// 工作流（Workflows）：把一个固定流程拆成有序步骤，让 AllDe 按顺序执行（AI 步骤 / 命令 / Bridge 工具 / 人工确认 / 条件跳转）。
+// 设计参考 Dify / n8n / LangGraph 的「节点 + 上下文变量 + 检查点」语义，代码为 AllDe 自行实现。
 //
 // 本模块是纯 Node 数据层与执行引擎，不依赖 vscode：
 //   - WorkflowStore：工作流定义（revision 乐观并发、原子写、跨进程锁）、运行状态快照（每步结束落盘，可从失败步骤续跑）、运行历史 JSONL。
@@ -148,7 +148,7 @@ export function normalizeWorkflow(input = {}) {
     } else step.next = normalizeTarget(s.next, ids, `步骤 ${id} 的「之后」`);
     return step;
   });
-  const model = input.model && typeof input.model === 'object' && input.model.id ? { vendor: text(input.model.vendor, 80) || 'opencode', id: text(input.model.id, 200), name: text(input.model.name, 200) } : null;
+  const model = input.model && typeof input.model === 'object' && input.model.id ? { vendor: text(input.model.vendor, 80) || 'allde', id: text(input.model.id, 200), name: text(input.model.name, 200) } : null;
   return { name, description: text(input.description, 4000), folder, inputs, steps, model };
 }
 
@@ -239,8 +239,8 @@ export class WorkflowStore {
       if (!['running', 'waiting'].includes(r.status) || isAlive(r)) continue;
       const state = this.readRunState(r.id);
       if (state && ['running', 'waiting'].includes(state.status)) {
-        for (const s of Object.values(state.steps || {})) if (['running', 'waiting'].includes(s.status)) Object.assign(s, { status: 'failed', error: 'OpenCode 在步骤结束前关闭或崩溃。', endedAt: nowIso(this.now()) });
-        Object.assign(state, { status: 'failed', reason: 'interrupted', detail: 'OpenCode 在运行结束前关闭或崩溃；可从中断的步骤续跑（命令「OpenCode: 续跑工作流」，或 workflow_run 传 resume_run_id），已执行的副作用不会自动回滚。', endedAt: nowIso(this.now()) });
+        for (const s of Object.values(state.steps || {})) if (['running', 'waiting'].includes(s.status)) Object.assign(s, { status: 'failed', error: 'AllDe 在步骤结束前关闭或崩溃。', endedAt: nowIso(this.now()) });
+        Object.assign(state, { status: 'failed', reason: 'interrupted', detail: 'AllDe 在运行结束前关闭或崩溃；可从中断的步骤续跑（命令「AllDe: 续跑工作流」，或 workflow_run 传 resume_run_id），已执行的副作用不会自动回滚。', endedAt: nowIso(this.now()) });
         this.saveRunState(state);
       }
       this.appendRun({ id: r.id, workflowId: r.workflowId, status: 'failed', reason: 'interrupted', endedAt: nowIso(this.now()) });
@@ -382,7 +382,7 @@ export const WORKFLOW_TOOL_DEFINITIONS = [
     expected_revision: { type: 'integer', description: '修改时可传 workflow_get 返回的 revision，防止覆盖别人的修改。' }
   }, required: ['name', 'folder', 'steps'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '保存工作流', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
   { name: 'workflow_delete', title: '删除工作流', description: '删除一个工作流（运行历史保留）。只在用户明确要求删除时调用。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: '工作流 ID 或名称。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '删除工作流', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
-  { name: 'workflow_run', title: '运行工作流', description: '在当前 OpenCode 窗口排队运行一个已保存的工作流（按其步骤执行，包含人工确认步骤时会等待用户在「工作流」页确认）。返回 run_id，用 workflow_status 查看进度。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'workflow_list 返回的 ID 或工作流名称。' }, inputs: { type: 'object', description: '输入参数，键为工作流定义的输入名。', additionalProperties: { type: 'string' } }, resume_run_id: { type: 'string', description: '续跑：失败、取消或中断的运行 ID（workflow_status 可查）；从它中断的步骤（或 from_step）继续，之前已成功的步骤结果沿用，输入默认沿用原运行。' }, from_step: { type: 'string', description: '续跑时从哪个步骤 ID 开始；省略为原运行停下的步骤。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '运行工作流', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
+  { name: 'workflow_run', title: '运行工作流', description: '在当前 AllDe 窗口排队运行一个已保存的工作流（按其步骤执行，包含人工确认步骤时会等待用户在「工作流」页确认）。返回 run_id，用 workflow_status 查看进度。', inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'workflow_list 返回的 ID 或工作流名称。' }, inputs: { type: 'object', description: '输入参数，键为工作流定义的输入名。', additionalProperties: { type: 'string' } }, resume_run_id: { type: 'string', description: '续跑：失败、取消或中断的运行 ID（workflow_status 可查）；从它中断的步骤（或 from_step）继续，之前已成功的步骤结果沿用，输入默认沿用原运行。' }, from_step: { type: 'string', description: '续跑时从哪个步骤 ID 开始；省略为原运行停下的步骤。' } }, required: ['id'], additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '运行工作流', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
   { name: 'workflow_status', title: '工作流运行状态', description: '读取一次工作流运行的状态、当前步骤、每一步的结果摘要；省略 run_id 时返回最近 10 次运行（只读）。', inputSchema: { type: 'object', properties: { run_id: { type: 'string', description: 'workflow_run 返回的 run_id。' } }, additionalProperties: false }, outputSchema: { type: 'object', additionalProperties: true }, annotations: { title: '工作流运行状态', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }
 ];
 export const WORKFLOW_TOOL_NAMES = new Set(WORKFLOW_TOOL_DEFINITIONS.map(t => t.name));

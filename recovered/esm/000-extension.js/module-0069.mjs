@@ -1,20 +1,20 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-oauth-flow.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-oauth-flow.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { EXTERNAL_MCP_OAUTH_PATH, EXTERNAL_MCP_OAUTH_PORT } from "./module-0061.mjs";
 import { auth, extractWWWAuthenticateParams, refreshAuthorization } from "./module-0070.mjs";
 
 
-// extensions/opencode/src/external-mcp-oauth-flow.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-oauth-flow.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_http = require("node:http");
 
 var import_node_crypto10 = require("node:crypto");
 
 
-// extensions/opencode/src/external-mcp-oauth-flow.ts
+// extensions/allde/src/external-mcp-oauth-flow.ts
 var OAuthActionError = class extends Error {
   constructor(message2, status = 401, code = "OAUTH_REQUIRED") {
     super(message2);
@@ -112,7 +112,7 @@ async function openOAuthCallback(port, state, signal, timeoutMs = 3e5) {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
     const reply = (status, text2) => {
       response.writeHead(status);
-      response.end(`<!doctype html><meta charset="utf-8"><title>OpenCode OAuth</title><p>${text2}</p>`);
+      response.end(`<!doctype html><meta charset="utf-8"><title>AllDe OAuth</title><p>${text2}</p>`);
     };
     let url2;
     try {
@@ -128,7 +128,7 @@ async function openOAuthCallback(port, state, signal, timeoutMs = 3e5) {
     }
     const supplied = url2.searchParams.getAll("state");
     if (supplied.length !== 1 || Buffer.byteLength(supplied[0]) !== Buffer.byteLength(state) || !(0, import_node_crypto10.timingSafeEqual)(Buffer.from(supplied[0]), Buffer.from(state))) {
-      reply(400, "\u6388\u6743\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u8FD4\u56DE OpenCode \u91CD\u8BD5\u3002");
+      reply(400, "\u6388\u6743\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u8FD4\u56DE AllDe \u91CD\u8BD5\u3002");
       return;
     }
     if (settled) {
@@ -142,7 +142,7 @@ async function openOAuthCallback(port, state, signal, timeoutMs = 3e5) {
     }
     if (errors.length) {
       settled = true;
-      reply(200, "\u6388\u6743\u672A\u5B8C\u6210\uFF0C\u53EF\u4EE5\u5173\u95ED\u6B64\u9875\u9762\u5E76\u8FD4\u56DE OpenCode\u3002");
+      reply(200, "\u6388\u6743\u672A\u5B8C\u6210\uFF0C\u53EF\u4EE5\u5173\u95ED\u6B64\u9875\u9762\u5E76\u8FD4\u56DE AllDe\u3002");
       fail2(new OAuthActionError("\u7528\u6237\u672A\u6388\u4E88 OAuth \u6743\u9650\uFF0C\u914D\u7F6E\u5DF2\u4FDD\u7559\uFF0C\u53EF\u7A0D\u540E\u91CD\u8BD5\u3002", 401, "OAUTH_CANCELLED"));
       return;
     }
@@ -151,7 +151,7 @@ async function openOAuthCallback(port, state, signal, timeoutMs = 3e5) {
       return;
     }
     settled = true;
-    reply(200, "\u6388\u6743\u56DE\u8C03\u5DF2\u6536\u5230\uFF0C\u8BF7\u8FD4\u56DE OpenCode \u67E5\u770B\u7ED3\u679C\u3002");
+    reply(200, "\u6388\u6743\u56DE\u8C03\u5DF2\u6536\u5230\uFF0C\u8BF7\u8FD4\u56DE AllDe \u67E5\u770B\u7ED3\u679C\u3002");
     complete({ code: codes2[0], ...issuers.length ? { iss: issuers[0] } : {} });
   });
   server.requestTimeout = 1e4;
@@ -197,7 +197,7 @@ function providerFor(record4, options, redirectUri, state, redirect, now) {
   let verifier;
   return {
     redirectUrl: redirectUri,
-    clientMetadata: { client_name: "OpenCode", redirect_uris: [redirectUri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], application_type: "native", token_endpoint_auth_method: record4.clientSecret ? "client_secret_basic" : "none", ...options.scope ? { scope: options.scope } : {} },
+    clientMetadata: { client_name: "AllDe", redirect_uris: [redirectUri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], application_type: "native", token_endpoint_auth_method: record4.clientSecret ? "client_secret_basic" : "none", ...options.scope ? { scope: options.scope } : {} },
     state: () => state,
     clientInformation: (ctx) => options.clientId ? { client_id: options.clientId, ...record4.clientSecret ? { client_secret: record4.clientSecret } : {}, ...ctx?.issuer ? { issuer: ctx.issuer } : {} } : record4.client && (!ctx || record4.client.issuer === ctx.issuer) ? record4.client : void 0,
     saveClientInformation: (client) => {
@@ -258,7 +258,7 @@ async function authorizeExternalMcp(record4, options, resource, headers, deps) {
       redirect: "error",
       signal: AbortSignal.any([AbortSignal.timeout(15e3), ...deps.signal ? [deps.signal] : []]),
       headers: { ...headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" },
-      ...method === "POST" ? { body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "OpenCode OAuth", version: "1" } } }) } : {}
+      ...method === "POST" ? { body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "AllDe OAuth", version: "1" } } }) } : {}
     });
     let challenge = await probe(deps.httpTransport === "sse" ? "GET" : "POST");
     if (deps.httpTransport === "auto" && [400, 404, 405, 406, 415].includes(challenge.status)) {

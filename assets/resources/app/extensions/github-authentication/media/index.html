@@ -52,12 +52,12 @@
 			document.querySelector('.success-message > .subtitle').textContent = 'You have successfully signed in.';
 			document.querySelector('.success-message > .detail').textContent = 'You can now close this window.';
 		} else {
-			// 登录已完成。自定义协议（opencode://）跳转在部分浏览器/系统上不可用，
-			// 不再尝试自动跳转，改为提醒用户返回 OpenCode 后点击「刷新登录状态」。
+			// 登录已完成。自定义协议（allde://）跳转在部分浏览器/系统上不可用，
+			// 不再尝试自动跳转，改为提醒用户返回 AllDe 后点击「刷新登录状态」。
 			// 授权 code 在此之前已通过本地回环服务器送达应用，去掉跳转不影响登录完成。
 			document.querySelector('.title').textContent = appName;
 			document.querySelector('.success-message > .subtitle').textContent = 'GitHub 登录已完成';
-			document.querySelector('.success-message > .detail').textContent = '请返回 OpenCode，在 Bridge 面板「账号与授权」点击「刷新登录状态」完成登录。此页面可以关闭。';
+			document.querySelector('.success-message > .detail').textContent = '请返回 AllDe，在 Bridge 面板「账号与授权」点击「刷新登录状态」完成登录。此页面可以关闭。';
 		}
 	</script>
 </body>

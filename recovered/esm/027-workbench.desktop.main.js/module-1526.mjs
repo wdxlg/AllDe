@@ -86,7 +86,7 @@ var PaneComposite = class extends Composite {
     if (!this.viewPaneContainer?.menuActions) {
       return [];
     }
-    // OpenCode ae-fix24: 聊天不管放在哪个容器里都不要“…”按钮
+    // AllDe ae-fix24: 聊天不管放在哪个容器里都不要“…”按钮
     if ((this.viewPaneContainer.panes ?? []).some((p) => String(p?.id ?? "").startsWith("workbench.panel.chat.view"))) return [];
     const viewPaneActions = this.viewPaneContainer.isViewMergedWithContainer() ? this.viewPaneContainer.panes[0].menuActions.getSecondaryActions() : [];
     let menuActions = this.viewPaneContainer.menuActions.getSecondaryActions();

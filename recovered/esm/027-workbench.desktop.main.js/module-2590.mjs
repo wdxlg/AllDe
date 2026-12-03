@@ -2,7 +2,7 @@
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/agentSessions/agentSessions.contribution.ts
 import { MenuId, MenuRegistry, registerAction2 } from "./module-0092.mjs";
-import { CollapseAllAgentSessionSectionsAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, FindAgentSessionInViewerAction, FocusAgentSessionsAction, HideAgentSessionsSidebar, MarkAgentSessionReadAction, MarkAgentSessionSectionReadAction, MarkAgentSessionUnreadAction, MarkAllAgentSessionsReadAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, PinAgentSessionAction, RefreshAgentSessionsViewerAction, RenameAgentSessionAction, SetAgentSessionsOrientationSideBySideAction, SetAgentSessionsOrientationStackedAction, ShowAgentSessionsSidebar, ToggleAgentSessionsSidebar, ToggleShowAgentSessionsAction, UnpinAgentSessionAction, getAgentSessionArchiveActionConstructors, registerOpenCodeAgentSessionSectionActions } from "./module-2531.mjs";
+import { CollapseAllAgentSessionSectionsAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, FindAgentSessionInViewerAction, FocusAgentSessionsAction, HideAgentSessionsSidebar, MarkAgentSessionReadAction, MarkAgentSessionSectionReadAction, MarkAgentSessionUnreadAction, MarkAllAgentSessionsReadAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, PinAgentSessionAction, RefreshAgentSessionsViewerAction, RenameAgentSessionAction, SetAgentSessionsOrientationSideBySideAction, SetAgentSessionsOrientationStackedAction, ShowAgentSessionsSidebar, ToggleAgentSessionsSidebar, ToggleShowAgentSessionsAction, UnpinAgentSessionAction, getAgentSessionArchiveActionConstructors, registerAllDeAgentSessionSectionActions } from "./module-2531.mjs";
 import { registerExternalSessionsFilterMenu } from "./module-2588.mjs";
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { ChatSessionArchiveActionWordingSettingId, getChatSessionArchiveActionWording } from "./module-2494.mjs";
@@ -17,8 +17,8 @@ import { LocalAgentsSessionsController } from "./module-2586.mjs";
 import { AgentHostPermissionUiContribution } from "./module-2587.mjs";
 import { registerSingleton } from "./module-0135.mjs";
 import { AgentSessionsService, IAgentSessionsService } from "./module-1464.mjs";
-import "./opencode-chat-taskbar-badge.mjs";
-import "./opencode-automation-commands.mjs";
+import "./allde-chat-taskbar-badge.mjs";
+import "./allde-automation-commands.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/agentSessions/agentSessions.contribution.ts
@@ -60,7 +60,7 @@ registerAction2(ShowAgentSessionsSidebar);
 
 registerAction2(HideAgentSessionsSidebar);
 
-registerOpenCodeAgentSessionSectionActions(registerAction2);
+registerAllDeAgentSessionSectionActions(registerAction2);
 
 var AgentSessionArchiveActionsContribution = class extends Disposable {
   constructor(configurationService) {

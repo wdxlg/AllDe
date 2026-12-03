@@ -42,7 +42,7 @@ import { ILogService } from "./module-0095.mjs";
 
 
 // src/vs/platform/agentHost/browser/agentHostProtocolClient.ts
-// OpenCode p30: 连接类错误（ConnectError / HTTP2 GOAWAY / 流重连失败）去重：同一条错误每分钟只记一次 warn，并附带被省略的次数；重连本身沿用 reconnectPolicy 的指数退避 1s,2s,4s…封顶 30s
+// AllDe p30: 连接类错误（ConnectError / HTTP2 GOAWAY / 流重连失败）去重：同一条错误每分钟只记一次 warn，并附带被省略的次数；重连本身沿用 reconnectPolicy 的指数退避 1s,2s,4s…封顶 30s
 var ocP30LastLog = /* @__PURE__ */ new Map();
 function ocP30WarnOnce(logService, message, err) {
   const detail = err === void 0 ? "" : err instanceof Error ? `${err.name && err.name !== "Error" ? err.name + ": " : ""}${err.message}` : String(err);
@@ -526,7 +526,7 @@ var AgentHostProtocolClient = class extends Disposable {
       gate.complete();
       this._logService.info(`[RemoteAgentHostProtocol] Reconnected to ${this._address}.`);
     } catch (err) {
-      ocP30WarnOnce(this._logService, `[RemoteAgentHostProtocol] Reconnect attempt failed for ${this._address}`, err); // OpenCode p30: 去重
+      ocP30WarnOnce(this._logService, `[RemoteAgentHostProtocol] Reconnect attempt failed for ${this._address}`, err); // AllDe p30: 去重
       transport?.dispose();
       if (this._state.kind !== "reconnecting" /* Reconnecting */) {
         return;

@@ -1,6 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCard.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCard.ts
 import { Codicon } from "./module-0085.mjs";
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { $, addDisposableListener, append } from "./module-0075.mjs";
@@ -8,32 +8,32 @@ import { BRIDGE_STARTUP_FAILURE_ACTION_LABELS, BRIDGE_STARTUP_FAILURE_CHROME, br
 import { ThemeIcon } from "./module-0086.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureCard.ts
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureCard.ts
 var MAX_ACTIONS = 3;
 
 var SEVERITY_ICON = { error: Codicon.error, warning: Codicon.warning, info: Codicon.info };
 
 var cardIdPool = 0;
 
-var OpenCodeBridgeStartupFailureCard = class extends Disposable {
+var AllDeBridgeStartupFailureCard = class extends Disposable {
   constructor(container3, onAction) {
     super();
     this.onAction = onAction;
     this.actionListeners = this._register(new DisposableStore());
-    this.element = append(container3, $(".opencode-bridge-startup-failure"));
-    this.element.id = "opencode-bridge-startup-failure-" + String(++cardIdPool);
+    this.element = append(container3, $(".allde-bridge-startup-failure"));
+    this.element.id = "allde-bridge-startup-failure-" + String(++cardIdPool);
     this.element.hidden = true;
-    const header2 = append(this.element, $(".opencode-bridge-startup-failure-header"));
+    const header2 = append(this.element, $(".allde-bridge-startup-failure-header"));
     this.icon = append(header2, $("span"));
     this.icon.setAttribute("aria-hidden", "true");
-    this.heading = append(header2, $("strong.opencode-bridge-startup-failure-heading"));
-    this.body = append(this.element, $(".opencode-bridge-startup-failure-body"));
-    this.cause = append(this.body, $("p.opencode-bridge-startup-failure-cause"));
-    this.actions = append(this.body, $(".opencode-bridge-startup-failure-actions"));
-    this.details = append(this.body, $("details.opencode-bridge-startup-failure-details"));
+    this.heading = append(header2, $("strong.allde-bridge-startup-failure-heading"));
+    this.body = append(this.element, $(".allde-bridge-startup-failure-body"));
+    this.cause = append(this.body, $("p.allde-bridge-startup-failure-cause"));
+    this.actions = append(this.body, $(".allde-bridge-startup-failure-actions"));
+    this.details = append(this.body, $("details.allde-bridge-startup-failure-details"));
     append(this.details, $("summary", void 0, bridgeStartupFailureCopy(BRIDGE_STARTUP_FAILURE_CHROME.details)));
     this.detail = append(this.details, $("pre"));
-    const copy = append(this.details, $("button.opencode-bridge-startup-failure-copy"));
+    const copy = append(this.details, $("button.allde-bridge-startup-failure-copy"));
     copy.type = "button";
     copy.textContent = bridgeStartupFailureCopy(BRIDGE_STARTUP_FAILURE_ACTION_LABELS["copy-diagnostics"]);
     this._register(addDisposableListener(copy, "click", () => this.report("copy-diagnostics")));
@@ -62,7 +62,7 @@ var OpenCodeBridgeStartupFailureCard = class extends Disposable {
       return false;
     }
     this.current = failure2;
-    this.element.className = `opencode-bridge-startup-failure severity-${failure2.severity}`;
+    this.element.className = `allde-bridge-startup-failure severity-${failure2.severity}`;
     this.icon.className = ThemeIcon.asClassName(SEVERITY_ICON[failure2.severity]);
     this.heading.textContent = failure2.heading;
     this.cause.textContent = failure2.cause;
@@ -94,4 +94,4 @@ var OpenCodeBridgeStartupFailureCard = class extends Disposable {
     }
   }
 };
-export { MAX_ACTIONS, SEVERITY_ICON, cardIdPool, OpenCodeBridgeStartupFailureCard };
+export { MAX_ACTIONS, SEVERITY_ICON, cardIdPool, AllDeBridgeStartupFailureCard };

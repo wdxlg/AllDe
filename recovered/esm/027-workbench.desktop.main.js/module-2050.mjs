@@ -40,7 +40,7 @@ var ChatInputModelSelectionController = class extends Disposable {
     return !!modelId && !this._pool().some((model) => model.identifier === modelId);
   }
   hasPendingProgrammaticSelection() {
-    // OpenCode enter-send-fix: never let an unresolved programmatic model request block Enter once a model is active or timeout elapses
+    // AllDe enter-send-fix: never let an unresolved programmatic model request block Enter once a model is active or timeout elapses
     if (!this._pendingProgrammaticSelection || this._currentModel.get()) {
       return false;
     }
@@ -149,7 +149,7 @@ var ChatInputModelSelectionController = class extends Disposable {
     const currentModel = this._currentModel.get();
     const sessionType = this._runtime.getCurrentSessionType();
     const models = this._pool(sessionType);
-    // OpenCode keep-gone-model: 模型消失/下线时不自动切走当前对话已选定的模型，保留原显示直到用户主动切换
+    // AllDe keep-gone-model: 模型消失/下线时不自动切走当前对话已选定的模型，保留原显示直到用户主动切换
     if (currentModel && !models.some((m) => m.identifier === currentModel.identifier)) {
       const wrongTarget = Boolean(currentModel.metadata?.targetChatSessionType && currentModel.metadata.targetChatSessionType !== sessionType);
       if (!wrongTarget) {
@@ -229,7 +229,7 @@ var ChatInputModelSelectionController = class extends Disposable {
       if (liveExact && liveExact !== currentModel) {
         this._currentModel.set(liveExact, void 0);
       }
-      // OpenCode keep-gone-model: 当前对话已持有某个模型时，即使该模型从可用列表中消失也绝不自动切换到其它模型
+      // AllDe keep-gone-model: 当前对话已持有某个模型时，即使该模型从可用列表中消失也绝不自动切换到其它模型
       return;
     }
     if (!shouldResetOnModelListChange(currentModel?.identifier, [...models])) {

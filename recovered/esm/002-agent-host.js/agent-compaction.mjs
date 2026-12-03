@@ -155,7 +155,7 @@ function createContextCompactor(env, deps) {
     if (isDutyModelInput(input2)) return void 0;
     const before = currentContextTokens() + contextMessagesTokens(cs.pendingEvictedHistory);
     const aggressiveLevel = options.aggressive === true ? 1 : Number.isInteger(options.aggressive) ? options.aggressive : 0;
-    // OpenCode context-compaction-dsh PART B: 调用方给了 retain（自动压缩 = dsh retain，溢出 = 0）就按它保留尾部
+    // AllDe context-compaction-dsh PART B: 调用方给了 retain（自动压缩 = dsh retain，溢出 = 0）就按它保留尾部
     const keepBase = Number.isInteger(options.retain) && options.retain >= 0 ? options.retain : keepRecentContextTokens();
     const keep = aggressiveLevel >= 2 ? Math.floor(keepBase / 4) : aggressiveLevel ? Math.floor(keepBase / 2) : keepBase;
     // dsh-context-align item3: 系统提示和常驻工作区指令（下标 < prefixEnd）不参与压缩

@@ -627,7 +627,7 @@ function createProviderGroupActions(viewModel, vendor, groupName, languageModels
   }
   const actions = [];
   const configurationProperties = configuration2.properties;
-  if (vendor.vendor === "opencode") {
+  if (vendor.vendor === "allde") {
     actions.push(toAction({
       id: "editProviderAction",
       label: localizeModels("models.editProvider", "Edit API"),
@@ -857,7 +857,7 @@ var ChatModelsWidget = class extends Disposable {
       if (this.options.presentation === "codex") {
         await Promise.all([this.refreshCodexModels(false), this.loadCodexAccountStatus()]);
       } else {
-        await Promise.all([this.viewModel.refresh(), this.loadOpenCodeProviderConfiguration()]);
+        await Promise.all([this.viewModel.refresh(), this.loadAllDeProviderConfiguration()]);
       }
     });
     this.editorProgressService.showWhile(loadingPromise, 300);
@@ -958,7 +958,7 @@ var ChatModelsWidget = class extends Disposable {
       this.addButtonContainer.style.display = "none";
     } else {
       this.updateAddModelsButton();
-      this._register(this.addButton.onDidClick(() => this.configureOpenCodeProvider()));
+      this._register(this.addButton.onDidClick(() => this.configureAllDeProvider()));
     }
     this.tableContainer = append(container2, $89(".models-table-container"));
     this.createTable();
@@ -1015,7 +1015,7 @@ var ChatModelsWidget = class extends Disposable {
     const protocolLabel = append(protocolField, $89("label.models-provider-configuration-label"));
     protocolLabel.textContent = localizeModels("models.apiProtocol", "Request protocol");
     this.protocolSelect = append(protocolField, $89("select.models-provider-configuration-protocol"));
-    this.protocolSelect.id = "opencode-provider-protocol";
+    this.protocolSelect.id = "allde-provider-protocol";
     protocolLabel.htmlFor = this.protocolSelect.id;
     for (const [value2, label3] of [
       ["openai-chat-completions", localizeModels("models.protocolChat", "Chat Completions")],
@@ -1061,26 +1061,26 @@ var ChatModelsWidget = class extends Disposable {
     this.openQuotaChartsButton.label = `$(${Codicon.graph.id}) 额度与用量图表`;
     this.openQuotaChartsButton.element.title = "打开提供商管理中心：查看实时余额、赠送免费额度、Arena 模型助手号池与 14 天趋势图";
     this._register(this.openQuotaChartsButton.onDidClick(() => {
-      void this.commandService.executeCommand("opencode.manageProviders");
+      void this.commandService.executeCommand("allde.manageProviders");
     }));
     this.refreshQuotasButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
     this.refreshQuotasButton.label = `$(${Codicon.sync.id}) 查余额/配额`;
     this._register(this.refreshQuotasButton.onDidClick(() => {
-      void this.loadOpenCodeInsightsSummary(true);
+      void this.loadAllDeInsightsSummary(true);
     }));
     this.testProviderButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
     this.testProviderButton.label = `$(${Codicon.debugStart.id}) ${localizeModels("models.testProvider", "Test")}`;
     this._register(this.testProviderButton.onDidClick(() => this.testProviderConnection()));
     this.addProviderButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
     this.addProviderButton.label = `$(${Codicon.add.id}) ${localizeModels("models.addApiProvider", "Add API")}`;
-    this._register(this.addProviderButton.onDidClick(() => this.addOpenCodeProvider()));
-    void this.loadOpenCodeInsightsSummary(false);
+    this._register(this.addProviderButton.onDidClick(() => this.addAllDeProvider()));
+    void this.loadAllDeInsightsSummary(false);
   }
-  async loadOpenCodeInsightsSummary(force = false) {
+  async loadAllDeInsightsSummary(force = false) {
     if (!this.providerInsightsSummaryElement) return;
     try {
       if (force) this.providerInsightsSummaryElement.textContent = "正在查询各提供商余额、赠送免费额度与 Arena 模型助手状态…";
-      const summary = await this.commandService.executeCommand("opencode.providers.insightsSummary", !!force);
+      const summary = await this.commandService.executeCommand("allde.providers.insightsSummary", !!force);
       if (!summary || typeof summary !== "object") return;
       const segments = [];
       if (summary.arena?.installed) {
@@ -1121,13 +1121,13 @@ var ChatModelsWidget = class extends Disposable {
     this._register(this.refreshProviderButton.onDidClick(() => this.refreshCodexModels(true)));
     this.codexReloginButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
     this.codexReloginButton.label = `$(${Codicon.sync.id}) ${localizeModels("models.codexSignInAgain", "Sign In Again")}`;
-    this._register(this.codexReloginButton.onDidClick(() => this.runCodexAccountCommand("opencode.codex.relogin")));
+    this._register(this.codexReloginButton.onDidClick(() => this.runCodexAccountCommand("allde.codex.relogin")));
     this.codexSignOutButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
     this.codexSignOutButton.label = `$(${Codicon.signOut.id}) ${localizeModels("models.codexSignOut", "Sign Out")}`;
-    this._register(this.codexSignOutButton.onDidClick(() => this.runCodexAccountCommand("opencode.codex.logout")));
+    this._register(this.codexSignOutButton.onDidClick(() => this.runCodexAccountCommand("allde.codex.logout")));
     this.codexSignInButton = this._register(new Button(actions, { ...defaultButtonStyles, supportIcons: true }));
     this.codexSignInButton.label = `$(${Codicon.account.id}) ${localizeModels("models.codexSignIn", "Sign In")}`;
-    this._register(this.codexSignInButton.onDidClick(() => this.runCodexAccountCommand("opencode.codex.login")));
+    this._register(this.codexSignInButton.onDidClick(() => this.runCodexAccountCommand("allde.codex.login")));
   }
   createTable() {
     this.tableDisposables.clear();
@@ -1300,7 +1300,7 @@ var ChatModelsWidget = class extends Disposable {
       let configureGroup;
       let configureVendor;
       if (selectedModelEntries.length) {
-        if (selectedModelEntries.length === 1 && selectedModelEntries[0].model.provider.group.vendor === "opencode") {
+        if (selectedModelEntries.length === 1 && selectedModelEntries[0].model.provider.group.vendor === "allde") {
           const model = selectedModelEntries[0];
           for (const [id2, label3, step] of [
             ["modelUp", localizeModels("models.moveModelUp", "Move model up"), -1],
@@ -1354,7 +1354,7 @@ var ChatModelsWidget = class extends Disposable {
         if (isLanguageModelProviderEntry(entry)) {
           configureGroup = entry.vendorEntry.group.name;
           configureVendor = entry.vendorEntry.vendor;
-          if (entry.vendorEntry.group.vendor === "opencode") {
+          if (entry.vendorEntry.group.vendor === "allde") {
             for (const [id2, label3, step] of [
               ["channelUp", localizeModels("models.moveChannelUp", "Move channel up"), -1],
               ["channelDown", localizeModels("models.moveChannelDown", "Move channel down"), 1],
@@ -1480,7 +1480,7 @@ var ChatModelsWidget = class extends Disposable {
     }
     const request2 = ++this.codexStatusRequest;
     try {
-      const status2 = await this.commandService.executeCommand("opencode.codex.getStatus");
+      const status2 = await this.commandService.executeCommand("allde.codex.getStatus");
       if (request2 !== this.codexStatusRequest) return;
       const signedIn = status2?.signedIn === true;
       this.codexSignInButton?.element.classList.toggle("hidden", signedIn);
@@ -1571,7 +1571,7 @@ var ChatModelsWidget = class extends Disposable {
       }
     }
   }
-  async loadOpenCodeProviderConfiguration() {
+  async loadAllDeProviderConfiguration() {
     const getConfiguration = this.languageModelsService.getLanguageModelsProviderConfiguration;
     if (!getConfiguration) {
       this.setProviderStatus(localizeModels("models.inlineConfigurationUnavailable", "Use Configure API to edit this provider."));
@@ -1633,7 +1633,7 @@ var ChatModelsWidget = class extends Disposable {
       this.viewModel.filter(this.searchWidget.getValue());
     });
   }
-  configureOpenCodeProvider() {
+  configureAllDeProvider() {
     this.editingGroupName = void 0;
     this.updateProviderFormHeader();
     this.endpointInput.value = "";
@@ -1666,7 +1666,7 @@ var ChatModelsWidget = class extends Disposable {
     }
     return name;
   }
-  async addOpenCodeProvider() {
+  async addAllDeProvider() {
     const endpoint = this.endpointInput.value.trim();
     const apiKey = this.apiKeyInput.value.trim();
     if (!endpoint) {
@@ -1723,7 +1723,7 @@ var ChatModelsWidget = class extends Disposable {
       this.editingGroupName = void 0;
       this.updateProviderFormHeader();
       this.setProviderStatus(localizeModels("models.providerAddedWithCount", "Added {0}. {1} models loaded.", name, models.length), "success");
-      void this.loadOpenCodeInsightsSummary(true);
+      void this.loadAllDeInsightsSummary(true);
     } catch (error) {
       const message = getErrorMessage(error);
       this.setProviderStatus(message, "error");

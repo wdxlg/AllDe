@@ -21,7 +21,7 @@ var OVERLAY_DEFINITIONS = [
   { className: "notification-toast-container", type: "notification" /* Notification */ },
   // Context view is very generic, so treat the content as unknown
   { className: "context-view", type: "unknown" /* Unknown */ },
-  // OpenCode browser-overlay-dock: 拖动窗口时的蓝框/方块整层盖住全窗口，内置浏览器要让位（它是原生视图，z-index 盖不住）
+  // AllDe browser-overlay-dock: 拖动窗口时的蓝框/方块整层盖住全窗口，内置浏览器要让位（它是原生视图，z-index 盖不住）
   { className: "oc-ae-dock", type: "ocDrag" },
   // 浮动面板
   { className: "oc-ae-float", type: "unknown" /* Unknown */ }

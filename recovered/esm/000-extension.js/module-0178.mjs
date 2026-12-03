@@ -1,15 +1,15 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/agent-checkpoint-store.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/agent-checkpoint-store.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/agent-checkpoint-store.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/agent-checkpoint-store.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode17 = __toESM(require("vscode"));
 
-var CHECKPOINT_INDEX_KEY = "opencode.agentCheckpoints.v1";
+var CHECKPOINT_INDEX_KEY = "allde.agentCheckpoints.v1";
 
 var CHECKPOINT_DIRECTORY = "agent-checkpoints";
 
@@ -19,11 +19,11 @@ var MAX_CHECKPOINT_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
 
 var MAX_CHECKPOINT_BYTES = 16 * 1024 * 1024;
 
-var OPENCODE_CHECKPOINT_ID_METADATA_KEY = "agentCheckpointId";
+var ALLDE_CHECKPOINT_ID_METADATA_KEY = "agentCheckpointId";
 
-var OPENCODE_CHECKPOINT_RECOVERABLE_METADATA_KEY = "agentCheckpointRecoverable";
+var ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY = "agentCheckpointRecoverable";
 
-var OPENCODE_CHECKPOINT_REASON_METADATA_KEY = "agentCheckpointReason";
+var ALLDE_CHECKPOINT_REASON_METADATA_KEY = "agentCheckpointReason";
 
 function validId(id) {
   return /^[A-Za-z0-9_-]{8,128}$/.test(id);
@@ -50,7 +50,7 @@ var AgentCheckpointStore = class {
   context;
   output;
   async save(id, checkpoint) {
-    if (!validId(id) || !validCheckpoint(checkpoint)) throw new Error("Invalid OpenCode agent checkpoint.");
+    if (!validId(id) || !validCheckpoint(checkpoint)) throw new Error("Invalid AllDe agent checkpoint.");
     const savedAt = Date.now();
     const envelope = {
       version: 1,
@@ -141,4 +141,4 @@ var AgentCheckpointStore = class {
     }
   }
 };
-export { validId, asIndex, validCheckpoint, vscode17, CHECKPOINT_INDEX_KEY, CHECKPOINT_DIRECTORY, MAX_CHECKPOINTS, MAX_CHECKPOINT_AGE_MS, MAX_CHECKPOINT_BYTES, OPENCODE_CHECKPOINT_ID_METADATA_KEY, OPENCODE_CHECKPOINT_RECOVERABLE_METADATA_KEY, OPENCODE_CHECKPOINT_REASON_METADATA_KEY, AgentCheckpointStore };
+export { validId, asIndex, validCheckpoint, vscode17, CHECKPOINT_INDEX_KEY, CHECKPOINT_DIRECTORY, MAX_CHECKPOINTS, MAX_CHECKPOINT_AGE_MS, MAX_CHECKPOINT_BYTES, ALLDE_CHECKPOINT_ID_METADATA_KEY, ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY, ALLDE_CHECKPOINT_REASON_METADATA_KEY, AgentCheckpointStore };

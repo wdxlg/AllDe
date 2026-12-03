@@ -149,7 +149,7 @@ export async function expandCollabMentions(prompt, root, { bridge, owner, log } 
     } catch {}
   }
 
-  return parts.length ? `<opencode_mentions>\n用户在消息中通过 @ 引用了以下上下文：\n${parts.join('\n\n')}\n</opencode_mentions>` : '';
+  return parts.length ? `<allde_mentions>\n用户在消息中通过 @ 引用了以下上下文：\n${parts.join('\n\n')}\n</allde_mentions>` : '';
 }
 
 const IMAGE_EXT_MIME = {
@@ -508,14 +508,14 @@ export function createCollabAttachmentStore(teamDir) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Custom Commands (.opencode/commands/*.md), Project Rules (.opencode/rules/*.md), Custom Tools (.opencode/tools/*.json)
+// 2. Custom Commands (.allde/commands/*.md), Project Rules (.allde/rules/*.md), Custom Tools (.allde/tools/*.json)
 // ---------------------------------------------------------------------------
-function customOpenCodeDirs(workspaceRoot) {
+function customAllDeDirs(workspaceRoot) {
   const dirs = [];
   if (workspaceRoot && fs.existsSync(workspaceRoot)) {
-    dirs.push({ scope: 'workspace', dir: path.join(workspaceRoot, '.opencode') });
+    dirs.push({ scope: 'workspace', dir: path.join(workspaceRoot, '.allde') });
   }
-  const homeDir = path.join(os.homedir(), '.opencode');
+  const homeDir = path.join(os.homedir(), '.allde');
   if (fs.existsSync(homeDir)) {
     dirs.push({ scope: 'user', dir: homeDir });
   }
@@ -545,13 +545,13 @@ export function listCollabSlashCommands(workspaceRoot) {
     { name: 'goal', label: '/goal', hint: '<目标> [--check 命令] [--max N]', description: '目标循环：每轮自动运行验收检查，未通过自动继续直到达成', builtin: true },
     { name: 'clear', label: '/clear', hint: '', description: '清空当前对话消息与上下文摘要', builtin: true },
     { name: 'tools', label: '/tools', hint: '', description: '打开工具管理与开关面板', builtin: true },
-    { name: 'commands', label: '/commands', hint: '', description: '管理自定义斜杠命令（.opencode/commands）', builtin: true },
+    { name: 'commands', label: '/commands', hint: '', description: '管理自定义斜杠命令（.allde/commands）', builtin: true },
     { name: 'skills', label: '/skills', hint: '', description: '查看或管理已安装的 Skills', builtin: true },
     { name: 'memory', label: '/memory', hint: '', description: '打开或查看当前项目记忆', builtin: true }
   ];
   const custom = [];
   const seen = new Set(builtins.map(b => b.name));
-  for (const { scope, dir } of customOpenCodeDirs(workspaceRoot)) {
+  for (const { scope, dir } of customAllDeDirs(workspaceRoot)) {
     const cmdDir = path.join(dir, 'commands');
     if (!fs.existsSync(cmdDir)) continue;
     let entries = [];
@@ -586,7 +586,7 @@ export function expandCustomSlashCommand(text, workspaceRoot) {
   if (!m) return null;
   const cmdName = m[1];
   const rawArgs = (m[2] || '').trim();
-  for (const { dir } of customOpenCodeDirs(workspaceRoot)) {
+  for (const { dir } of customAllDeDirs(workspaceRoot)) {
     const file = path.join(dir, 'commands', cmdName + '.md');
     if (!fs.existsSync(file)) continue;
     try {
@@ -692,7 +692,7 @@ export function loadCollabProjectRules(workspaceRoot, candidatePaths = []) {
     .filter(r => r && !r.startsWith('..'));
 
   const sections = [];
-  for (const { scope, dir } of customOpenCodeDirs(workspaceRoot)) {
+  for (const { scope, dir } of customAllDeDirs(workspaceRoot)) {
     if (scope === 'workspace' && vscode.workspace.isTrusted === false) continue;
     const rulesDir = path.join(dir, 'rules');
     if (!fs.existsSync(rulesDir)) continue;
@@ -722,7 +722,7 @@ export function loadCollabCustomTools(workspaceRoot) {
   if (vscode.workspace.isTrusted === false) return [];
   const list = [];
   const seen = new Set();
-  for (const { scope, dir } of customOpenCodeDirs(workspaceRoot)) {
+  for (const { scope, dir } of customAllDeDirs(workspaceRoot)) {
     const toolsDir = path.join(dir, 'tools');
     if (!fs.existsSync(toolsDir)) continue;
     let files = [];
@@ -791,7 +791,7 @@ async function executeCollabCustomTool(tool, args, workspaceRoot, signal, onArti
         if (ir.ok) imgBuf = Buffer.from(await ir.arrayBuffer());
       }
       if (imgBuf && imgBuf.length) {
-        const outDir = path.resolve(workspaceRoot || os.tmpdir(), run.result.saveTo || '.opencode/images');
+        const outDir = path.resolve(workspaceRoot || os.tmpdir(), run.result.saveTo || '.allde/images');
         fs.mkdirSync(outDir, { recursive: true });
         const ext = imgBuf[0] === 0xff && imgBuf[1] === 0xd8 ? 'jpg' : imgBuf[0] === 0x52 && imgBuf[1] === 0x49 ? 'webp' : 'png';
         const outFile = path.join(outDir, `${tool.displayName}-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`);
@@ -822,7 +822,7 @@ async function executeCollabCustomTool(tool, args, workspaceRoot, signal, onArti
       cwd: workspaceRoot || process.cwd(),
       shell: true,
       windowsHide: true,
-      env: { ...process.env, OPENCODE_TOOL_ARGS: JSON.stringify(args || {}) }
+      env: { ...process.env, ALLDE_TOOL_ARGS: JSON.stringify(args || {}) }
     });
     let stdout = '', stderr = '';
     const timer = setTimeout(() => { try { child.kill(); } catch {} }, tool.timeoutMs);
@@ -919,7 +919,7 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
     if (!item) return { ok: false, reason: '该交互请求已处理或已过期。' };
     pending.delete(item.entry.id);
     if (item.entry.cancelKey) {
-      try { Promise.resolve(vscode.commands.executeCommand('opencode.notify.os.clear', { cancelKey: item.entry.cancelKey })).catch(() => {}); } catch {}
+      try { Promise.resolve(vscode.commands.executeCommand('allde.notify.os.clear', { cancelKey: item.entry.cancelKey })).catch(() => {}); } catch {}
     }
     try { item.resolve(payload || {}); } catch {}
     onUpdate?.();
@@ -979,7 +979,7 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
         `团队协作 · ${entry.memberName} 请求确认`,
         `${entry.title}${entry.dangerReason ? '（高风险：' + entry.dangerReason + '）' : ''}`,
         'warning',
-        'opencode.collaboration.open',
+        'allde.collaboration.open',
         { actions: toastChoices, cancelKey, keepAliveMs: 20 * 60 * 1000 }
       )).then(res => {
         if (!pending.has(id)) return;
@@ -1100,7 +1100,7 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
         `团队协作 · ${entry.memberName} 向你提问`,
         questions[0]?.question || '请在协作对话中查看并选择',
         'info',
-        'opencode.collaboration.open',
+        'allde.collaboration.open',
         { cancelKey, keepAliveMs: 30 * 60 * 1000 }
       )).catch(() => {});
     }
@@ -1306,7 +1306,7 @@ export async function openCollabTurnDiff({ msgId, filePath, workspaceRoot }) {
   const map = msgId ? recentTurnDiffs.get(msgId) : null;
   if (filePath && map?.has(filePath)) {
     const entry = map.get(filePath);
-    const tmpDir = path.join(os.tmpdir(), 'opencode-collab-diff');
+    const tmpDir = path.join(os.tmpdir(), 'allde-collab-diff');
     fs.mkdirSync(tmpDir, { recursive: true });
     const baseName = path.basename(filePath);
     const beforeFile = path.join(tmpDir, `before-${msgId.slice(0, 8)}-${baseName}`);
@@ -1412,7 +1412,7 @@ export async function collectCollabChatTools({ bridge, workspaceRoot, team, memb
     add(WAIT_FOR_EVENT_DEFINITION, { via: 'parity-wait-event' });
   }
 
-  // 3. Workspace/User custom tools (.opencode/tools/*.json)
+  // 3. Workspace/User custom tools (.allde/tools/*.json)
   for (const ct of loadCollabCustomTools(workspaceRoot)) {
     add(
       { name: ct.toolName, description: ct.description, inputSchema: ct.inputSchema },
@@ -1427,8 +1427,8 @@ export async function collectCollabChatTools({ bridge, workspaceRoot, team, memb
 
   // 5. Any VS Code LM MCP tools not already in bridge
   for (const t of vscode.lm?.tools || []) {
-    if (!t?.name || seen.has(t.name) || t.name === 'opencode_confirm') continue;
-    if (mcpServerOf(t.name) || /^mcp_/.test(t.name) || t.name === 'opencode_github') {
+    if (!t?.name || seen.has(t.name) || t.name === 'allde_confirm') continue;
+    if (mcpServerOf(t.name) || /^mcp_/.test(t.name) || t.name === 'allde_github') {
       add({ name: t.name, description: t.description, inputSchema: t.inputSchema }, { via: 'lm' });
     }
   }
@@ -1445,7 +1445,7 @@ export async function buildCollabToolGroups({ bridge, workspaceRoot, team }) {
     command: '终端与命令（内置）',
     control: '计划、提问与记忆（内置）',
     desktop: '屏幕与桌面控制（内置）',
-    custom: '项目自定义工具（.opencode/tools）',
+    custom: '项目自定义工具（.allde/tools）',
     other: '其他工具'
   };
   const groups = new Map();
@@ -1467,12 +1467,12 @@ export async function buildCollabToolGroups({ bridge, workspaceRoot, team }) {
 // 6. AI Auto-Title & Context Compaction Helpers
 // ---------------------------------------------------------------------------
 export function isAiTitleEnabled() {
-  try { return vscode.workspace.getConfiguration('opencode.chat').get('aiTitle', false) === true; }
+  try { return vscode.workspace.getConfiguration('allde.chat').get('aiTitle', false) === true; }
   catch { return false; }
 }
 
 export async function toggleAiTitleSetting() {
-  const cfg = vscode.workspace.getConfiguration('opencode.chat');
+  const cfg = vscode.workspace.getConfiguration('allde.chat');
   const next = cfg.get('aiTitle', false) !== true;
   await cfg.update('aiTitle', next, vscode.ConfigurationTarget.Global);
   return next;
@@ -1486,7 +1486,7 @@ export async function generateCollabAiTitle(modelRef, userPrompt) {
     let models = [];
     if (modelRef?.vendor) models = await vscode.lm.selectChatModels({ vendor: modelRef.vendor });
     let lm = models.find(m => m.id === modelRef?.id) || models[0];
-    if (!lm) lm = (await vscode.lm.selectChatModels({ vendor: 'opencode' }))[0];
+    if (!lm) lm = (await vscode.lm.selectChatModels({ vendor: 'allde' }))[0];
     if (!lm) return '';
     const cts = new vscode.CancellationTokenSource();
     const timer = setTimeout(() => cts.cancel(), 18000);
@@ -1523,11 +1523,11 @@ export function normalizeCollabSubagentOptions(raw) {
     maxDepth: Number.isInteger(obj.maxDepth) ? Math.min(5, Math.max(1, obj.maxDepth)) : 1,
     maxActive: Number.isInteger(obj.maxActive) ? Math.min(16, Math.max(1, obj.maxActive)) : 3,
     model: obj.model && typeof obj.model === 'object' && obj.model.id
-      ? { vendor: String(obj.model.vendor || 'opencode'), id: String(obj.model.id), name: String(obj.model.name || obj.model.id) }
+      ? { vendor: String(obj.model.vendor || 'allde'), id: String(obj.model.id), name: String(obj.model.name || obj.model.id) }
       : null,
     allowModelChoice: obj.allowModelChoice === true,
     allowedModels: Array.isArray(obj.allowedModels)
-      ? obj.allowedModels.filter(m => m && typeof m === 'object' && m.id).map(m => ({ vendor: String(m.vendor || 'opencode'), id: String(m.id), name: String(m.name || m.id) })).slice(0, 24)
+      ? obj.allowedModels.filter(m => m && typeof m === 'object' && m.id).map(m => ({ vendor: String(m.vendor || 'allde'), id: String(m.id), name: String(m.name || m.id) })).slice(0, 24)
       : []
   };
 }
@@ -1555,7 +1555,7 @@ export async function buildEngineSubagentParams(engine, rawOpts, parentModelRef)
     ...(opts.maxDepth !== 1 ? { subagentMaxDepth: opts.maxDepth } : {}),
     ...(opts.maxActive ? { subagentMaxActive: opts.maxActive } : {}),
     ...(subagentModel ? { subagentModel } : {}),
-    ...(choices.length ? { subagentModelChoices: choices, subagentParentRoute: { provider: parentModelRef?.vendor || 'opencode', model: parentModelRef?.id || '' } } : {})
+    ...(choices.length ? { subagentModelChoices: choices, subagentParentRoute: { provider: parentModelRef?.vendor || 'allde', model: parentModelRef?.id || '' } } : {})
   };
 }
 
@@ -1627,7 +1627,7 @@ export async function runCollabMemberTurn({
     } catch {}
   }
 
-  // 3. Build attachments, @mentions, .opencode/rules/*.md, memory_delta, background_jobs
+  // 3. Build attachments, @mentions, .allde/rules/*.md, memory_delta, background_jobs
   const { images, promptBlock: attBlock } = attachmentStore
     ? attachmentStore.buildTurnAttachmentsPayload(attachments)
     : { images: [], promptBlock: '' };
@@ -1668,7 +1668,7 @@ export async function runCollabMemberTurn({
     extraContext += `\n\n<permission_mode>\n当前对话权限模式为「只读（READ-ONLY）」：本轮仅提供只读查看与分析工具，请勿尝试修改文件或运行写操作命令，直接给出分析或改动方案即可。\n</permission_mode>`;
   }
 
-  // 4. Run beforeSubmitPrompt hook if configured in .opencode/hooks.json
+  // 4. Run beforeSubmitPrompt hook if configured in .allde/hooks.json
   const engine = bridge.collabAgentEngine;
   if (!compactOnly && workspaceRoot && engine?.runBeforeSubmitHook) {
     const hookVerdict = await engine.runBeforeSubmitHook(workspaceRoot, userPrompt);
@@ -1909,7 +1909,7 @@ export async function runCollabMemberTurn({
   try {
     // Prefer collabAgentEngine (same runtime.runAgent as Main Chat!) when enabled & model is supported
     const engineWanted = (() => {
-      try { return vscode.workspace.getConfiguration('opencode.collaboration').get('chatEngine', true) !== false; }
+      try { return vscode.workspace.getConfiguration('allde.collaboration').get('chatEngine', true) !== false; }
       catch { return true; }
     })();
 
@@ -1927,13 +1927,13 @@ export async function runCollabMemberTurn({
           ? { subagents: false }
           : await buildEngineSubagentParams(engine, subagentOpts, modelRef);
 
-        const ocContextConfig = vscode.workspace.getConfiguration('opencode.context');
+        const ocContextConfig = vscode.workspace.getConfiguration('allde.context');
         const contextCompaction = {
           auto: ocContextConfig.get('autoCompact', true) !== false
         };
         const tokenOpt = (() => {
           try {
-            const c = vscode.workspace.getConfiguration('opencode.chat.tokenOptimization');
+            const c = vscode.workspace.getConfiguration('allde.chat.tokenOptimization');
             return {
               readDedup: c.get('readDedup', true) !== false,
               changedFiles: c.get('changedFiles', true) !== false,
@@ -1943,7 +1943,7 @@ export async function runCollabMemberTurn({
         })();
 
         const modeInstructions = [
-          `Permission mode: ${permMode === 'readonly' ? 'Read-Only (inspect only; file edits and terminal commands disabled)' : permMode} (OpenCode Team Collaboration Chat).`,
+          `Permission mode: ${permMode === 'readonly' ? 'Read-Only (inspect only; file edits and terminal commands disabled)' : permMode} (AllDe Team Collaboration Chat).`,
           `You are speaking and acting directly inside the Team Collaboration conversation as member "${member?.name || '协作成员'}" (${member?.roleName || 'member'}).`,
           workspaceRoot ? `Active conversation workspace directory: ${workspaceRoot}. Use absolute paths inside this workspace or relative paths resolved against it.` : '',
           `You have direct access to the full Main Chat toolset (file read/edit/patch, terminal commands, search, diagnostics, LSP, skills, memory, subagents, custom tools, MCP tools, present_files, bridge_ask_user) subject to this conversation's permission mode (${permMode})${sandboxEnabled ? ' and isolated sandbox' : ''}.`,

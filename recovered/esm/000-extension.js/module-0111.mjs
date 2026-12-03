@@ -1,17 +1,17 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-network-commands.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-network-commands.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { diagnoseExternalMcp, formatDiagnosis } from "./module-0108.mjs";
 
 
-// extensions/opencode/src/external-mcp-network-commands.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-network-commands.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode5 = __toESM(require("vscode"));
 
 function registerExternalMcpNetworkCommands(catalog, network, output2) {
-  return [vscode5.commands.registerCommand("opencode.mcp.diagnose", async (id) => {
+  return [vscode5.commands.registerCommand("allde.mcp.diagnose", async (id) => {
     const server = typeof id === "string" ? catalog.snapshot().servers.find((item) => item.id === id) : void 0;
     if (!server) throw new Error("MCP \u670D\u52A1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u3002");
     if (server.transport !== "http") {

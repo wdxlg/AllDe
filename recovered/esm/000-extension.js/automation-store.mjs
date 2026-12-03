@@ -11,14 +11,14 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { withResourceLocks } from './concurrency-runtime.mjs';
-import { OPENCODE_CHAT_BEHAVIOR_CONTRACT } from './default-system-prompt.mjs';
+import { ALLDE_CHAT_BEHAVIOR_CONTRACT } from './default-system-prompt.mjs';
 import { now, digest, publicAgentId, fail, cleanText, requiredText, TASK_OPTION_FIELDS, RESULT_SCHEMA, EXECUTION_SCOPED_TOOLS } from './collaboration-contracts.mjs';
 import { CollaborationRuntime, initializeCollaborationState, validateCollaborationState, capCollaborationState } from './collaboration-runtime.mjs';
 import { StaffService } from './collaboration-staff.mjs';
 import { CollaborationPolicy } from './collaboration-policy.mjs';
 import { STAFF_TOOL_DEFINITIONS, STAFF_TOOL_NAMES, STAFF_READ_TOOLS, STAFF_MANAGER_TOOLS, isStaffTask } from './collaboration-staff-contracts.mjs';
 
-const FORMAT = 'opencode.rules-and-collaboration';
+const FORMAT = 'allde.rules-and-collaboration';
 // unlimit-2: no length cap on personas, rule text or the combined effective rules (were 32000 / 32000 / 96000).
 const MAX_PERSONA_CHARS = Infinity;
 const MAX_PERSONA_LIBRARY = 64;
@@ -46,10 +46,10 @@ const BUNDLED_LEANREA_RULE = DEFAULT_RULE_LIBRARY.find(rule => rule.id === 'lib_
 DEFAULT_RULE_LIBRARY.splice(DEFAULT_RULE_LIBRARY.indexOf(BUNDLED_LEANREA_RULE), 1);
 DEFAULT_RULE_LIBRARY.push(CLARIFICATION_RULE,BRIDGE_ASK_RULE);
 // Git location facts for automatic lifecycle archives. Only project memory under
-// `<workspace>/.opencode-project` maps to a workspace; scratch memory has no repository.
+// `<workspace>/.allde-project` maps to a workspace; scratch memory has no repository.
 function workspaceRootFromMemoryDir(memoryDir){
   const parts=path.resolve(String(memoryDir||'')).split(path.sep);
-  const i=parts.lastIndexOf('.opencode-project');
+  const i=parts.lastIndexOf('.allde-project');
   return i>0?parts.slice(0,i).join(path.sep):'';
 }
 function collectGitFacts(workspaceRoot){
@@ -77,44 +77,44 @@ function changedFilesSince(workspaceRoot,baseCommit){
   }catch{return null;}
 }
 const PROGRESS_SECRET_RE=/\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b/g;
-const LEGACY_CODEX_MEMORY_V1_TEXT = '【轻量档案袋记忆与无感交接】项目级长期记忆统一存放在当前工作区 `.opencode-project/`，整机/临时 MCP 记忆存放在独立隔离的 `scratch-memory`（严禁读写或复用 `.codex-project`）。每次会话启动时服务端已按真实会话自动注入精简记忆摘要（封顶 <=230 行），开工优先参考该摘要，禁止无故全量扫描历史日志；需要追查特定历史背景、决策或旧记录时，优先调用 `bridge_memory_recall` 或 `bridge_memory_search` 按关键词精准召回。执行过程中产生关键架构决策、长期经验约束、新增或状态变更的需求时，使用 `bridge_memory_append`（`decide`/`note`/`req`/`req_status`/`log`）增量写入；过时随手记调用 `bridge_memory_forget` 标记 `[已作废]`，不物理删改历史。任务完成、受阻或对话即将交接前，调用 `bridge_memory_handoff` 更新交接单与「下一步（接班必看）」，确保下一轮会话零断层续接。';
+const LEGACY_CODEX_MEMORY_V1_TEXT = '【轻量档案袋记忆与无感交接】项目级长期记忆统一存放在当前工作区 `.allde-project/`，整机/临时 MCP 记忆存放在独立隔离的 `scratch-memory`（严禁读写或复用 `.codex-project`）。每次会话启动时服务端已按真实会话自动注入精简记忆摘要（封顶 <=230 行），开工优先参考该摘要，禁止无故全量扫描历史日志；需要追查特定历史背景、决策或旧记录时，优先调用 `bridge_memory_recall` 或 `bridge_memory_search` 按关键词精准召回。执行过程中产生关键架构决策、长期经验约束、新增或状态变更的需求时，使用 `bridge_memory_append`（`decide`/`note`/`req`/`req_status`/`log`）增量写入；过时随手记调用 `bridge_memory_forget` 标记 `[已作废]`，不物理删改历史。任务完成、受阻或对话即将交接前，调用 `bridge_memory_handoff` 更新交接单与「下一步（接班必看）」，确保下一轮会话零断层续接。';
 const CODEX_MEMORY_RULE = {
   id: 'lib_codex_memory_workflow', name: '轻量记忆与无感交接（CODEX 规范）', version: 3, updatedAt: null, origin: 'bundled-copy-prompt',
-  text: '【记忆与交接（handoff 工具）】项目级长期记忆在当前工作区 `.opencode-project/`，整机/无文件夹临时记忆在 `scratch-memory`（严禁读写或复用 `.codex-project`）。\n1. 开工：新会话先调用 `handoff(action="start")`，一次拿到交接卡（目标、已完成、进行中、下一步、规则、未决问题、关键文件、已验证/未验证）和精简记忆摘要；先核对工作区/分支/提交与交接一致，再从 next_steps 第一条继续。不要全量扫历史；需要更早的背景再用 `bridge_memory_recall` / `bridge_memory_search` 按关键词召回。not_verified 里的内容不能当成已完成。\n2. 过程中：遇到要长期遵守的规则、关键决定、踩过的坑，随手调用 `handoff(action="note", kind="rule"|"decision"|"pitfall", text=...)`。\n3. 交接：任务完成、受阻、上下文快满或准备结束前，必须调用 `handoff(action="save")`，填写 goal、done、in_progress、next_steps、rules、open_questions、files，并把 verified（真正运行/测试/构建并看到结果的）和 not_verified（只写了代码、没运行或只是推断的）分开写；不完整或把未验证写成已验证会被拒收，按返回的 problems 补全后重交。长内容写进文件，交接里只放路径。\n4. 多模型与临时模式：并行时 save 默认按槽位写入、不覆盖同伴进度；临时对话默认隔离在各自的桶里，仅当用户明确要求延续其他对话或共研同一专题时，才用 `bridge_memory_scratch(action="list"|"bind"|"merge_from")` 或 `bridge_memory_recall(cross_scratch=true)` 跨桶取用。\n5. 旧的 `bridge_memory_brief` / `bridge_memory_append` / `bridge_memory_handoff` 仍可用作兜底，但开工与交接优先用 `handoff`。'
+  text: '【记忆与交接（handoff 工具）】项目级长期记忆在当前工作区 `.allde-project/`，整机/无文件夹临时记忆在 `scratch-memory`（严禁读写或复用 `.codex-project`）。\n1. 开工：新会话先调用 `handoff(action="start")`，一次拿到交接卡（目标、已完成、进行中、下一步、规则、未决问题、关键文件、已验证/未验证）和精简记忆摘要；先核对工作区/分支/提交与交接一致，再从 next_steps 第一条继续。不要全量扫历史；需要更早的背景再用 `bridge_memory_recall` / `bridge_memory_search` 按关键词召回。not_verified 里的内容不能当成已完成。\n2. 过程中：遇到要长期遵守的规则、关键决定、踩过的坑，随手调用 `handoff(action="note", kind="rule"|"decision"|"pitfall", text=...)`。\n3. 交接：任务完成、受阻、上下文快满或准备结束前，必须调用 `handoff(action="save")`，填写 goal、done、in_progress、next_steps、rules、open_questions、files，并把 verified（真正运行/测试/构建并看到结果的）和 not_verified（只写了代码、没运行或只是推断的）分开写；不完整或把未验证写成已验证会被拒收，按返回的 problems 补全后重交。长内容写进文件，交接里只放路径。\n4. 多模型与临时模式：并行时 save 默认按槽位写入、不覆盖同伴进度；临时对话默认隔离在各自的桶里，仅当用户明确要求延续其他对话或共研同一专题时，才用 `bridge_memory_scratch(action="list"|"bind"|"merge_from")` 或 `bridge_memory_recall(cross_scratch=true)` 跨桶取用。\n5. 旧的 `bridge_memory_brief` / `bridge_memory_append` / `bridge_memory_handoff` 仍可用作兜底，但开工与交接优先用 `handoff`。'
 };
 // 之前版本随包下发的原文：只有与这些原文完全一致（用户没改过）时才自动升级。
-const LEGACY_CODEX_MEMORY_V2_TEXT = '【轻量档案袋记忆、多模型并发保护与临时模式按需取用】项目级长期记忆存放在当前工作区 `.opencode-project/`，整机/无文件夹临时记忆存放在 `scratch-memory`（严禁读写或复用 `.codex-project`）。每次会话启动自动注入精简摘要（<=230 行），优先参考摘要并按需用 `bridge_memory_recall` / `bridge_memory_search` 精准召回，禁止无故全量扫盘。\n1. 多模型协作防冲突：所有记忆写入已由服务端跨进程互斥锁串行保护并自动标注来源槽位；多模型并行推进同一项目时，交接默认使用 `bridge_memory_handoff(handoff_mode="slot_merge")` 写入各自槽位并自动合成总交接单，不覆盖同伴模型的待办；总负责收口时可用 `handoff_mode="consolidate"` 归并全槽位；关键状态流转可传 `expected_revision` 开启乐观并发校验，留意增量推送中的 `[协作模型新增]`。\n2. 临时模式防串味与按需取用：临时模式下每个独立对话默认隔离在各自的私有会话桶中，绝不自动混入其他临时对话正文；仅当用户明确要求延续/参考其他临时对话或多模型共研同一临时专题时，按需调用 `bridge_memory_recall(cross_scratch=true, text=...)`、`bridge_memory_brief(scratch_id=...)` 或 `bridge_memory_scratch(action="list"|"bind"|"merge_from")`（如绑定共享 `topic`）精确取用。';
+const LEGACY_CODEX_MEMORY_V2_TEXT = '【轻量档案袋记忆、多模型并发保护与临时模式按需取用】项目级长期记忆存放在当前工作区 `.allde-project/`，整机/无文件夹临时记忆存放在 `scratch-memory`（严禁读写或复用 `.codex-project`）。每次会话启动自动注入精简摘要（<=230 行），优先参考摘要并按需用 `bridge_memory_recall` / `bridge_memory_search` 精准召回，禁止无故全量扫盘。\n1. 多模型协作防冲突：所有记忆写入已由服务端跨进程互斥锁串行保护并自动标注来源槽位；多模型并行推进同一项目时，交接默认使用 `bridge_memory_handoff(handoff_mode="slot_merge")` 写入各自槽位并自动合成总交接单，不覆盖同伴模型的待办；总负责收口时可用 `handoff_mode="consolidate"` 归并全槽位；关键状态流转可传 `expected_revision` 开启乐观并发校验，留意增量推送中的 `[协作模型新增]`。\n2. 临时模式防串味与按需取用：临时模式下每个独立对话默认隔离在各自的私有会话桶中，绝不自动混入其他临时对话正文；仅当用户明确要求延续/参考其他临时对话或多模型共研同一临时专题时，按需调用 `bridge_memory_recall(cross_scratch=true, text=...)`、`bridge_memory_brief(scratch_id=...)` 或 `bridge_memory_scratch(action="list"|"bind"|"merge_from")`（如绑定共享 `topic`）精确取用。';
 const LEGACY_CODEX_MEMORY_TEXTS = [LEGACY_CODEX_MEMORY_V1_TEXT, LEGACY_CODEX_MEMORY_V2_TEXT];
 DEFAULT_RULE_LIBRARY.push(CODEX_MEMORY_RULE);
 const LEGACY_ARENA_STEP_BUDGET_V1_TEXT = '在具有单回复工具步数上限的宿主（如 Arena Agent Mode 固定 100 步上限）执行长任务时，必须同时启用「单步最大吞吐」与「固定检查点自动续接」：\n'
-  + '1. 单步最大吞吐：同一步内无依赖的宿主工具调用优先并行发出；读取多文件统一合并为单次 read_files 数组；多条终端只读检查合并为单次脚本执行；调用 OpenCode MCP 时优先使用 bridge_batch（或单次脚本内连续发送多条 MCP JSON-RPC 请求）将最多 20 项规则确认、搜索、读取、补丁或命令合并进 1 个宿主工具步。\n'
+  + '1. 单步最大吞吐：同一步内无依赖的宿主工具调用优先并行发出；读取多文件统一合并为单次 read_files 数组；多条终端只读检查合并为单次脚本执行；调用 AllDe MCP 时优先使用 bridge_batch（或单次脚本内连续发送多条 MCP JSON-RPC 请求）将最多 20 项规则确认、搜索、读取、补丁或命令合并进 1 个宿主工具步。\n'
   + '2. 步数预算与固定反问续接：跟踪当前流式段的累计宿主工具步数；当累计步数达到 75～85 步且任务仍未完成时，主动调用宿主原生 ask_user 工具发起固定防截断检查点（将 100 步计数器重置回 0/100），固定参数格式为：\n'
-  + '   - question id："opencode_step_reset_checkpoint"\n'
+  + '   - question id："allde_step_reset_checkpoint"\n'
   + '   - question 正文必须以 "[AUTO_STEP_RESET]" 开头，例如："[AUTO_STEP_RESET] 当前单段工具步数即将接近 Arena 100 步上限，请选择「继续」重置步数计数器并无缝继续剩余任务。"\n'
   + '   - allowCustomResponse：false\n'
   + '   - options 必须包含「继续」选项：[{ "id": "continue", "label": "继续", "description": "立即重置 100 步计数器并无缝继续剩余任务" }, { "id": "pause", "label": "暂停", "description": "暂停自动续接并先汇报当前阶段进展" }]\n'
-  + '3. 严格边界：严禁在真实业务澄清、方案二选一或风险确认问题中携带 "[AUTO_STEP_RESET]" 或 "opencode_step_reset_checkpoint"，真实业务反问必须等待人工决策；收到固定检查点返回的「继续」（continue）后，立即将本段步数归零并继续未完成步骤，禁止重复已执行操作。';
+  + '3. 严格边界：严禁在真实业务澄清、方案二选一或风险确认问题中携带 "[AUTO_STEP_RESET]" 或 "allde_step_reset_checkpoint"，真实业务反问必须等待人工决策；收到固定检查点返回的「继续」（continue）后，立即将本段步数归零并继续未完成步骤，禁止重复已执行操作。';
 const LEGACY_ARENA_STEP_BUDGET_V2_TEXT = '在具有单回复工具步数上限的宿主（如 Arena Agent Mode 固定 100 步上限）执行长任务时，必须同时启用「单步最大吞吐」与「固定检查点自动续接」：\n'
-  + '1. 单步最大吞吐：同一步内无依赖的宿主工具调用优先并行发出；读取多文件统一合并为单次 read_files 数组；多条终端只读检查合并为单次脚本执行；调用 OpenCode MCP 时优先使用 bridge_batch（或单次脚本内连续发送多条 MCP JSON-RPC 请求）将最多 20 项规则确认、搜索、读取、补丁或命令合并进 1 个宿主工具步。\n'
+  + '1. 单步最大吞吐：同一步内无依赖的宿主工具调用优先并行发出；读取多文件统一合并为单次 read_files 数组；多条终端只读检查合并为单次脚本执行；调用 AllDe MCP 时优先使用 bridge_batch（或单次脚本内连续发送多条 MCP JSON-RPC 请求）将最多 20 项规则确认、搜索、读取、补丁或命令合并进 1 个宿主工具步。\n'
   + '2. 步数预算与固定反问续接：跟踪当前流式段的累计宿主工具步数；固定在累计步数达到第 90-99 步之间（严禁早于第 90 步提前反问，也严禁拖到第 100 步触发硬截断）且任务仍未完成时，主动调用宿主原生 ask_user 工具发起固定防截断检查点（将 100 步计数器重置回 0/100），固定参数格式为：\n'
-  + '   - question id："opencode_step_reset_checkpoint"\n'
+  + '   - question id："allde_step_reset_checkpoint"\n'
   + '   - question 正文必须以 "[AUTO_STEP_RESET]" 开头，例如："[AUTO_STEP_RESET] 当前单段工具步数已达第 90-99 步区间，请选择「继续」重置步数计数器并无缝继续剩余任务。"\n'
   + '   - allowCustomResponse：false\n'
   + '   - options 必须包含「继续」选项：[{ "id": "continue", "label": "继续", "description": "立即重置 100 步计数器并无缝继续剩余任务" }, { "id": "pause", "label": "暂停", "description": "暂停自动续接并先汇报当前阶段进展" }]\n'
-  + '3. 严格边界：严禁在真实业务澄清、方案二选一或风险确认问题中携带 "[AUTO_STEP_RESET]" 或 "opencode_step_reset_checkpoint"，真实业务反问必须等待人工决策；收到固定检查点返回的「继续」（continue）后，立即将本段步数归零并继续未完成步骤，禁止重复已执行操作。';
+  + '3. 严格边界：严禁在真实业务澄清、方案二选一或风险确认问题中携带 "[AUTO_STEP_RESET]" 或 "allde_step_reset_checkpoint"，真实业务反问必须等待人工决策；收到固定检查点返回的「继续」（continue）后，立即将本段步数归零并继续未完成步骤，禁止重复已执行操作。';
 const LEGACY_ARENA_STEP_BUDGET_V3_TEXT = '在具有单回复工具步数上限的宿主（如 Arena Agent Mode 固定 100 步上限）执行长任务时，必须同时启用「单步最大吞吐」、「精确步数统计」与「固定检查点自动续接」：\n'
   + '1. 单步最大吞吐与精确计数口径：当前流式段内每次宿主工具调用（bash、read_file、write_file、edit_file、web_search、ask_user 等）均计 1 个宿主工具步；单次 bridge_batch 内合并的最多 20 项子调用共享该 1 个宿主步，JSON-RPC 请求 id 与计划步骤号均不等于宿主步数。同一步内无依赖操作优先并行或用 bridge_batch 合并执行以将常态消耗控制在 80 步以内；若本回合中途曾发起普通业务 ask_user，仍须保守双轨跟踪当前段步数与整轮累计宿主步数，严禁让宿主步数触及第 100 步。\n'
   + '2. 步数预算与固定反问续接：固定在宿主工具步数达到第 90-99 步之间（严禁早于第 90 步提前反问，也严禁拖到第 100 步触发硬截断）且任务仍有未完工作时，立即调用宿主原生 ask_user 工具（严禁调 bridge_ask_user）发起固定防截断检查点（若任务已全部完成则直接收尾回复，禁止多余追问），固定参数格式为：\n'
-  + '   - question id："opencode_step_reset_checkpoint"\n'
+  + '   - question id："allde_step_reset_checkpoint"\n'
   + '   - question 正文必须以 "[AUTO_STEP_RESET]" 开头，例如："[AUTO_STEP_RESET] 当前单段工具步数已达第 90-99 步区间，请选择「继续」重置步数计数器并无缝继续剩余任务。"\n'
   + '   - allowCustomResponse：false\n'
   + '   - options 必须包含「继续」选项：[{ "id": "continue", "label": "继续", "description": "立即重置 100 步计数器并无缝继续剩余任务" }, { "id": "pause", "label": "暂停", "description": "暂停自动续接并先汇报当前阶段进展" }]\n'
-  + '3. 严格边界与服务端同步重置：严禁在真实业务澄清、方案二选一或风险确认问题中携带 "[AUTO_STEP_RESET]" 或 "opencode_step_reset_checkpoint"，真实业务反问必须等待人工决策；收到固定检查点返回的「继续」（continue）后，立即将当前段步数归零，并在恢复执行的首个 bridge_batch 调用中传入 reset_step_counter=true 重置服务端段计数，紧接断点继续执行且禁止重复已完成步骤。';
-const LEGACY_ARENA_STEP_BUDGET_V5_TEXT = "在具有单回复工具步数上限的宿主（如 Arena Agent Mode 固定 100 步上限）执行长任务时，启用「单步最大吞吐」、「每轮回复与每次 ask 答复后步数归零」及「有条件的 90 步固定检查点」：\n1. 每轮回复与每次 ask 答复后归零及精确计数口径：每次开始一轮新的助手回复时，当前段步数从 0 开始。每次调用任何 ask 后，只有在收到用户真实答复并恢复执行时，才立即将当前段步数重置为 0（包括普通业务 ask_user 与自动检查点 ask_user）；不得把 ask 发出、等待中或未答复视为已重置，严禁跨 ask 累加。当前段内每次宿主工具调用（bash、read_file、write_file、edit_file、web_search、ask_user 等）均计 1 个宿主工具步；单次 bridge_batch 内合并的最多 20 项子调用共享该 1 个宿主步，JSON-RPC 请求 id 与计划步骤号均不等于宿主步数。同一步内无依赖操作优先并行或用 bridge_batch 合并执行。\n2. 条件式自动检查点：只有在宿主原生 ask 提问工具（如 ask_user）存在且当前可用时，才在当前段达到第 90 步后（第 90-99 步窗口；严禁未达 90 步提前触发，也严禁拖到第 100 步触发硬截断）、且任务仍有未完成工作时，调用宿主原生 ask 工具发起固定防截断检查点。若任务已全部完成则直接收尾，禁止多余追问。若宿主原生 ask 工具不存在或当前不可用，本自动检查点规则不适用，不强制要求或尝试发起检查点，且绝不得调用 bridge_ask_user 或其他 Bridge ask 代替。一般业务澄清仍依「需求澄清与交互式决策」等原规则执行；仅一般业务澄清按原规则允许使用 Bridge 后备提问，不得与自动检查点混用。固定检查点参数格式为：\n   - question id：\"opencode_step_reset_checkpoint\"\n   - question 正文必须以 \"[AUTO_STEP_RESET]\" 开头，例如：\"[AUTO_STEP_RESET] 当前单段工具步数已达第 90-99 步区间，请选择「继续」重置步数计数器并无缝继续剩余任务。\"\n   - allowCustomResponse：false\n   - options 必须包含「继续」选项：[{ \"id\": \"continue\", \"label\": \"继续\", \"description\": \"立即重置 100 步计数器并无缝继续剩余任务\" }, { \"id\": \"pause\", \"label\": \"暂停\", \"description\": \"暂停自动续接并先汇报当前阶段进展\" }]\n3. 严格边界与服务端同步重置：严禁在真实业务澄清、方案二选一或风险确认问题中携带 \"[AUTO_STEP_RESET]\" 或 \"opencode_step_reset_checkpoint\"，真实业务反问必须等待人工决策；每次 ask（含普通业务 ask 与固定检查点 ask）收到答复恢复执行后，立即将当前段步数重置为 0，并在恢复执行的首个 bridge_batch（或 MCP 工具）调用中传入 reset_step_counter=true 重置服务端步数（下一次对话轮次开头调用 set_todos(new_task=true) 时服务端也会自动重置步数为 0），紧接断点继续执行且禁止重复已完成步骤。";
+  + '3. 严格边界与服务端同步重置：严禁在真实业务澄清、方案二选一或风险确认问题中携带 "[AUTO_STEP_RESET]" 或 "allde_step_reset_checkpoint"，真实业务反问必须等待人工决策；收到固定检查点返回的「继续」（continue）后，立即将当前段步数归零，并在恢复执行的首个 bridge_batch 调用中传入 reset_step_counter=true 重置服务端段计数，紧接断点继续执行且禁止重复已完成步骤。';
+const LEGACY_ARENA_STEP_BUDGET_V5_TEXT = "在具有单回复工具步数上限的宿主（如 Arena Agent Mode 固定 100 步上限）执行长任务时，启用「单步最大吞吐」、「每轮回复与每次 ask 答复后步数归零」及「有条件的 90 步固定检查点」：\n1. 每轮回复与每次 ask 答复后归零及精确计数口径：每次开始一轮新的助手回复时，当前段步数从 0 开始。每次调用任何 ask 后，只有在收到用户真实答复并恢复执行时，才立即将当前段步数重置为 0（包括普通业务 ask_user 与自动检查点 ask_user）；不得把 ask 发出、等待中或未答复视为已重置，严禁跨 ask 累加。当前段内每次宿主工具调用（bash、read_file、write_file、edit_file、web_search、ask_user 等）均计 1 个宿主工具步；单次 bridge_batch 内合并的最多 20 项子调用共享该 1 个宿主步，JSON-RPC 请求 id 与计划步骤号均不等于宿主步数。同一步内无依赖操作优先并行或用 bridge_batch 合并执行。\n2. 条件式自动检查点：只有在宿主原生 ask 提问工具（如 ask_user）存在且当前可用时，才在当前段达到第 90 步后（第 90-99 步窗口；严禁未达 90 步提前触发，也严禁拖到第 100 步触发硬截断）、且任务仍有未完成工作时，调用宿主原生 ask 工具发起固定防截断检查点。若任务已全部完成则直接收尾，禁止多余追问。若宿主原生 ask 工具不存在或当前不可用，本自动检查点规则不适用，不强制要求或尝试发起检查点，且绝不得调用 bridge_ask_user 或其他 Bridge ask 代替。一般业务澄清仍依「需求澄清与交互式决策」等原规则执行；仅一般业务澄清按原规则允许使用 Bridge 后备提问，不得与自动检查点混用。固定检查点参数格式为：\n   - question id：\"allde_step_reset_checkpoint\"\n   - question 正文必须以 \"[AUTO_STEP_RESET]\" 开头，例如：\"[AUTO_STEP_RESET] 当前单段工具步数已达第 90-99 步区间，请选择「继续」重置步数计数器并无缝继续剩余任务。\"\n   - allowCustomResponse：false\n   - options 必须包含「继续」选项：[{ \"id\": \"continue\", \"label\": \"继续\", \"description\": \"立即重置 100 步计数器并无缝继续剩余任务\" }, { \"id\": \"pause\", \"label\": \"暂停\", \"description\": \"暂停自动续接并先汇报当前阶段进展\" }]\n3. 严格边界与服务端同步重置：严禁在真实业务澄清、方案二选一或风险确认问题中携带 \"[AUTO_STEP_RESET]\" 或 \"allde_step_reset_checkpoint\"，真实业务反问必须等待人工决策；每次 ask（含普通业务 ask 与固定检查点 ask）收到答复恢复执行后，立即将当前段步数重置为 0，并在恢复执行的首个 bridge_batch（或 MCP 工具）调用中传入 reset_step_counter=true 重置服务端步数（下一次对话轮次开头调用 set_todos(new_task=true) 时服务端也会自动重置步数为 0），紧接断点继续执行且禁止重复已完成步骤。";
 const ARENA_STEP_BUDGET_RULE = {
   id: 'lib_arena_step_budget_guard',
   name: '执行 · Arena 百步防截断与批量吞吐',
-  text: "在具有单回复工具步数上限的宿主（如 Arena Agent Mode 固定 100 步上限）执行长任务时，启用「单步最大吞吐」、「每轮回复与每次 ask 答复后步数归零」、「真实宿主步数同步」及「有条件的 90 步固定检查点」：\n1. 每轮回复与每次 ask 答复后归零及精确计数口径：每次开始一轮新的助手回复时，当前段步数从 0 开始。每次调用任何 ask 后，只有在收到用户真实答复并恢复执行时，才立即将当前段步数重置为 0（包括普通业务 ask_user 与自动检查点 ask_user）；不得把 ask 发出、等待中或未答复视为已重置，严禁跨 ask 累加。当前段内每次宿主工具调用（bash、read_file、write_file、edit_file、web_search、ask_user 等）均计 1 个宿主工具步；单次 bridge_batch 内合并的最多 20 项子调用共享该 1 个宿主步，JSON-RPC 请求 id、后台轮询心跳与计划步骤号均不等于宿主步数。同一步内无依赖操作优先并行或用 bridge_batch 合并执行；调用 bridge_batch（或任意 OpenCode MCP 工具）时请附带 host_step=<当前段真实宿主步数（从1起算）>，确保即使穿插了本地非 MCP 工具调用或本机 OpenCode 重启过，服务端步数预算仍与宿主真实步数严格对齐。\n2. 条件式自动检查点：只有在宿主原生 ask 提问工具（如 ask_user）存在且当前可用时，才在当前段达到第 90 步后（第 90-99 步窗口；严禁未达 90 步提前触发，也严禁拖到第 100 步触发硬截断）、且任务仍有未完成工作时，调用宿主原生 ask 工具发起固定防截断检查点。若任务已全部完成则直接收尾，禁止多余追问。若宿主原生 ask 工具不存在或当前不可用，本自动检查点规则不适用，不强制要求或尝试发起检查点，且绝不得调用 bridge_ask_user 或其他 Bridge ask 代替。一般业务澄清仍依「需求澄清与交互式决策」等原规则执行；仅一般业务澄清按原规则允许使用 Bridge 后备提问，不得与自动检查点混用。固定检查点参数格式为：\n   - question id：\"opencode_step_reset_checkpoint\"\n   - question 正文必须以 \"[AUTO_STEP_RESET]\" 开头，例如：\"[AUTO_STEP_RESET] 当前单段工具步数已达第 90-99 步区间，请选择「继续」重置步数计数器并无缝继续剩余任务。\"\n   - allowCustomResponse：false\n   - options 必须至少包含 2 个选项（满足 Arena 等宿主 options 最少 2 项校验）：[{ \"id\": \"continue\", \"label\": \"继续\", \"description\": \"立即重置 100 步计数器并无缝继续剩余任务\" }, { \"id\": \"pause\", \"label\": \"暂停\", \"description\": \"暂停自动续接并先汇报当前阶段进展\" }]\n3. 严格边界与服务端同步重置：严禁在真实业务澄清、方案二选一或风险确认问题中携带 \"[AUTO_STEP_RESET]\" 或 \"opencode_step_reset_checkpoint\"，真实业务反问必须等待人工决策；每次 ask（含普通业务 ask 与固定检查点 ask）收到答复恢复执行后，立即将当前段步数重置为 0，并在恢复执行的首个 bridge_batch（或 MCP 工具）调用中传入 reset_step_counter=true 与 host_step=1 重置服务端步数（下一次对话轮次开头调用 set_todos(new_task=true) 时服务端也会自动重置步数为 0），紧接断点继续执行且禁止重复已完成步骤。",
+  text: "在具有单回复工具步数上限的宿主（如 Arena Agent Mode 固定 100 步上限）执行长任务时，启用「单步最大吞吐」、「每轮回复与每次 ask 答复后步数归零」、「真实宿主步数同步」及「有条件的 90 步固定检查点」：\n1. 每轮回复与每次 ask 答复后归零及精确计数口径：每次开始一轮新的助手回复时，当前段步数从 0 开始。每次调用任何 ask 后，只有在收到用户真实答复并恢复执行时，才立即将当前段步数重置为 0（包括普通业务 ask_user 与自动检查点 ask_user）；不得把 ask 发出、等待中或未答复视为已重置，严禁跨 ask 累加。当前段内每次宿主工具调用（bash、read_file、write_file、edit_file、web_search、ask_user 等）均计 1 个宿主工具步；单次 bridge_batch 内合并的最多 20 项子调用共享该 1 个宿主步，JSON-RPC 请求 id、后台轮询心跳与计划步骤号均不等于宿主步数。同一步内无依赖操作优先并行或用 bridge_batch 合并执行；调用 bridge_batch（或任意 AllDe MCP 工具）时请附带 host_step=<当前段真实宿主步数（从1起算）>，确保即使穿插了本地非 MCP 工具调用或本机 AllDe 重启过，服务端步数预算仍与宿主真实步数严格对齐。\n2. 条件式自动检查点：只有在宿主原生 ask 提问工具（如 ask_user）存在且当前可用时，才在当前段达到第 90 步后（第 90-99 步窗口；严禁未达 90 步提前触发，也严禁拖到第 100 步触发硬截断）、且任务仍有未完成工作时，调用宿主原生 ask 工具发起固定防截断检查点。若任务已全部完成则直接收尾，禁止多余追问。若宿主原生 ask 工具不存在或当前不可用，本自动检查点规则不适用，不强制要求或尝试发起检查点，且绝不得调用 bridge_ask_user 或其他 Bridge ask 代替。一般业务澄清仍依「需求澄清与交互式决策」等原规则执行；仅一般业务澄清按原规则允许使用 Bridge 后备提问，不得与自动检查点混用。固定检查点参数格式为：\n   - question id：\"allde_step_reset_checkpoint\"\n   - question 正文必须以 \"[AUTO_STEP_RESET]\" 开头，例如：\"[AUTO_STEP_RESET] 当前单段工具步数已达第 90-99 步区间，请选择「继续」重置步数计数器并无缝继续剩余任务。\"\n   - allowCustomResponse：false\n   - options 必须至少包含 2 个选项（满足 Arena 等宿主 options 最少 2 项校验）：[{ \"id\": \"continue\", \"label\": \"继续\", \"description\": \"立即重置 100 步计数器并无缝继续剩余任务\" }, { \"id\": \"pause\", \"label\": \"暂停\", \"description\": \"暂停自动续接并先汇报当前阶段进展\" }]\n3. 严格边界与服务端同步重置：严禁在真实业务澄清、方案二选一或风险确认问题中携带 \"[AUTO_STEP_RESET]\" 或 \"allde_step_reset_checkpoint\"，真实业务反问必须等待人工决策；每次 ask（含普通业务 ask 与固定检查点 ask）收到答复恢复执行后，立即将当前段步数重置为 0，并在恢复执行的首个 bridge_batch（或 MCP 工具）调用中传入 reset_step_counter=true 与 host_step=1 重置服务端步数（下一次对话轮次开头调用 set_todos(new_task=true) 时服务端也会自动重置步数为 0），紧接断点继续执行且禁止重复已完成步骤。",
   version: 6,
   updatedAt: null,
   origin: 'bundled-copy-prompt'
@@ -151,11 +151,11 @@ const REFACTORED_DEFAULT_RULE_LIBRARY = [
   { id: 'lib_skills_read', name: 'Skills 按需发现与阶段区分', version: 2, updatedAt: null, origin: 'bundled-copy-prompt',
     text: '通过 list_skills 发现本机可用技能（接口缺失或失败如实说明，不猜测默认目录、不扫描无关磁盘）；每次收到具体任务时重新判断相关项，先按实际返回的 skillFile 路径读取正文与必要引用后再执行，无关技能不盲目加载（无相关项时采用 0 项属正常）。Skill 是操作指南而非 MCP 工具或额外运行授权；汇报时严格区分「发现清单（loaded=true）→ 已读正文 → 任务采用 → 执行脚本 → 功能验证」，不混同冒称。' },
   { id: 'lib_codex_memory_workflow', name: '轻量记忆与无感交接（CODEX 规范）', version: 4, updatedAt: null, origin: 'bundled-copy-prompt',
-    text: '项目级长期记忆存于当前工作区 .opencode-project/，整机/无工作区临时记忆存于独立隔离桶 scratch-memory（严禁读写 .codex-project）。新会话按需调用 handoff(action="start") 获取交接卡与精简记忆摘要，先核对工作区、分支、提交状态再从 next_steps 继续，not_verified 中的事项必须亲自验证后才算完成；更多历史按需用 bridge_memory_recall / bridge_memory_search 召回。过程中发现长期规则、关键决定或踩坑随手 handoff(action="note")；任务完成、受阻或上下文快满前调用 handoff(action="save") 如实分列 verified 与 not_verified。临时对话桶默认隔离，仅用户明确要求时才跨桶取用。' },
+    text: '项目级长期记忆存于当前工作区 .allde-project/，整机/无工作区临时记忆存于独立隔离桶 scratch-memory（严禁读写 .codex-project）。新会话按需调用 handoff(action="start") 获取交接卡与精简记忆摘要，先核对工作区、分支、提交状态再从 next_steps 继续，not_verified 中的事项必须亲自验证后才算完成；更多历史按需用 bridge_memory_recall / bridge_memory_search 召回。过程中发现长期规则、关键决定或踩坑随手 handoff(action="note")；任务完成、受阻或上下文快满前调用 handoff(action="save") 如实分列 verified 与 not_verified。临时对话桶默认隔离，仅用户明确要求时才跨桶取用。' },
   { id: 'lib_bash', name: 'Bash 终端约定', version: 2, updatedAt: null, origin: 'bundled-copy-prompt',
     text: '终端命令统一按内置 PortableGit Bash 语法编写并显式指定 cwd，不按操作系统猜测 PowerShell 或 CMD。' },
   { id: 'lib_arena_step_budget_guard', name: '执行 · Arena 百步防截断与批量吞吐', version: 7, updatedAt: null, origin: 'bundled-copy-prompt',
-    text: '在具有单回复工具步数上限的宿主（如 Arena 固定 100 步上限）执行长任务时：无依赖操作优先并行或用 bridge_batch（单次最多 20 项计 1 个宿主步）合并；每轮回复起点及每次收到交互式 ask 真实答复恢复执行后，当前段步数归零重计；仅当当前段宿主工具步数达第 90–99 步且任务仍未完成时，调用宿主原生 ask_user（严禁调 bridge_ask_user，严禁在普通业务提问中使用该标记）发起固定续接检查点：id="opencode_step_reset_checkpoint"，question 正文以 "[AUTO_STEP_RESET]" 开头，allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"立即重置 100 步计数器并无缝继续剩余任务"},{"id":"pause","label":"暂停","description":"暂停自动续接并汇报当前进展"}]；收到 continue 后段步数归零，并在恢复后首个 bridge_batch 传 reset_step_counter=true 无缝继续。' }
+    text: '在具有单回复工具步数上限的宿主（如 Arena 固定 100 步上限）执行长任务时：无依赖操作优先并行或用 bridge_batch（单次最多 20 项计 1 个宿主步）合并；每轮回复起点及每次收到交互式 ask 真实答复恢复执行后，当前段步数归零重计；仅当当前段宿主工具步数达第 90–99 步且任务仍未完成时，调用宿主原生 ask_user（严禁调 bridge_ask_user，严禁在普通业务提问中使用该标记）发起固定续接检查点：id="allde_step_reset_checkpoint"，question 正文以 "[AUTO_STEP_RESET]" 开头，allowCustomResponse=false，options=[{"id":"continue","label":"继续","description":"立即重置 100 步计数器并无缝继续剩余任务"},{"id":"pause","label":"暂停","description":"暂停自动续接并汇报当前进展"}]；收到 continue 后段步数归零，并在恢复后首个 bridge_batch 传 reset_step_counter=true 无缝继续。' }
 ];
 const RETIRED_BUNDLED_RULE_IDS = new Set([
   'lib_bridge_ask_user', 'lib_skills_tasks', 'lib_reporting', 'lib_continuous_execution', 'lib_rea',
@@ -171,7 +171,7 @@ const EXECUTION_META_TOOLS = new Set(['bridge_get_execution','bridge_wait_messag
 const SAFE_TOOLS = new Set(['work_list','work_get','work_create','work_update','work_claim','automation_list','automation_run_now','workflow_list','workflow_get','workflow_run','workflow_status','bridge_batch',...READ_ONLY_MEMORY_TOOL_NAMES,'set_todos','update_plan','report_progress','list_skills','get_command_output','cancel_command','start','bridge_get_effective_rules','bridge_acknowledge_rules','bridge_join_collaboration','bridge_leave_collaboration','bridge_get_tool_gates']);
 const META_TASK_TOOLS = new Set([...STAFF_READ_TOOLS, ...[...STAFF_MANAGER_TOOLS].filter(name=>!['bridge_integrate_task','bridge_publish_team'].includes(name)), 'bridge_create_task','bridge_claim_task','bridge_update_task','bridge_get_collaboration',...EXECUTION_META_TOOLS]);
 const COLLABORATION_TOOLS = new Set(['bridge_join_collaboration',...META_TASK_TOOLS,...STAFF_TOOL_NAMES]);
-/* hark-trim: 「工作」看板与多模型协作 / 员工团队工具只对外部连进来的 AI 隐藏；OpenCode 内协作页派给模型的任务照常用。 */
+/* hark-trim: 「工作」看板与多模型协作 / 员工团队工具只对外部连进来的 AI 隐藏；AllDe 内协作页派给模型的任务照常用。 */
 export const EXTERNAL_HIDDEN_TOOLS = new Set([...WORK_TOOL_NAMES, ...COLLABORATION_TOOLS, 'bridge_leave_collaboration', 'bridge_join_collaboration']);
 const COLLABORATION_MUTATIONS = new Set(['roles','agents','tasks','native-review-policy','executions','messages','task-categories']);
 const LEGACY_DEFAULT_SEED_TEXTS = new Set([
@@ -260,11 +260,11 @@ function compileRules(rules,library=[]){return resolveRules(rules,library).map(r
 const MODEL_FAMILIES=[['claude','Claude',/claude|anthropic|opus|sonnet|haiku/],['gpt','GPT / OpenAI',/gpt|codex|openai|(^|[^a-z0-9])o[1-9]([^a-z0-9]|$)/],['gemini','Gemini',/gemini|gemma/],['deepseek','DeepSeek',/deepseek/],['qwen','Qwen',/qwen|qwq/],['glm','GLM',/glm|zhipu/],['grok','Grok',/grok/],['kimi','Kimi',/kimi|moonshot/],['doubao','豆包',/doubao/],['minimax','MiniMax',/minimax|abab/],['llama','Llama',/llama/],['mistral','Mistral',/mistral|mixtral|codestral|devstral/]];
 export function modelFamiliesOf(model){const v=String(model||'').toLowerCase();return MODEL_FAMILIES.filter(([,,re])=>re.test(v)).map(([id])=>id);}
 function checkLayers(){}
-// rules-ws-persona: 人设按入口选择：chat=OpenCode 自带对话，mcp=外部 MCP 连接，collab=协作员工（员工可单独指定）
+// rules-ws-persona: 人设按入口选择：chat=AllDe 自带对话，mcp=外部 MCP 连接，collab=协作员工（员工可单独指定）
 export const PERSONA_SURFACES=['chat','mcp','collab'];
 const PERSONA_SURFACE_NAMES={chat:'Chat',mcp:'外部 MCP',collab:'协作'};
 /* persona-none-20261127: 人设可选「无」——Chat/协作连自带行为契约也不加（传标记给 agent-turn），外部 MCP 不下发人设 */
-export const PERSONA_NONE='__none__',PERSONA_NONE_TEXT='<<opencode:no-persona>>';
+export const PERSONA_NONE='__none__',PERSONA_NONE_TEXT='<<allde:no-persona>>';
 export const MCP_TUNNELS=['cloudflare','cloudflare-named','tailscale','ngrok'];
 export const MCP_TUNNEL_NAMES={cloudflare:'Cloudflare 快速隧道','cloudflare-named':'Cloudflare 命名隧道',tailscale:'Tailscale',ngrok:'ngrok'};
 function normalizeRulesShape(state){
@@ -655,7 +655,7 @@ const definition = (name,title,description,schema,readOnly=false) => ({name,titl
 export const AUTOMATION_TOOL_DEFINITIONS = [
   ...MEMORY_TOOL_DEFINITIONS,
 
-  definition('start','开始连接（第一步）','本对话首次使用 OpenCode 时调用一次：一步读取并确认 global 与目标工作区（默认优先取本对话接班绑定的工作区，否则取 OpenCode 当前活动工作区；也可传 workspace_id 或 target_arguments 指定）的完整有效规则与记忆简报，对同一来源后续重连持续有效直到规则变化。操作其他工作区路径时传 target_arguments；规则变化或收到 RULES_ACK_REQUIRED／RULES_STALE 时重新调用。',properties({...workspaceProperty,target_arguments:rulesTargetArguments,full:{type:'boolean',description:'true 时总是返回完整规则正文与记忆简报；默认只有同一个 overview_session_id 已拿过当前哈希时才省略正文（断线重连用）。'},overview_session_id:{type:'string',description:'本对话的 overview_session_id（自行生成的 UUID v4，与 set_todos 传的相同）。重连时传入可省略本对话已收到的规则正文；不传则总是返回正文。'}})),
+  definition('start','开始连接（第一步）','本对话首次使用 AllDe 时调用一次：一步读取并确认 global 与目标工作区（默认优先取本对话接班绑定的工作区，否则取 AllDe 当前活动工作区；也可传 workspace_id 或 target_arguments 指定）的完整有效规则与记忆简报，对同一来源后续重连持续有效直到规则变化。操作其他工作区路径时传 target_arguments；规则变化或收到 RULES_ACK_REQUIRED／RULES_STALE 时重新调用。',properties({...workspaceProperty,target_arguments:rulesTargetArguments,full:{type:'boolean',description:'true 时总是返回完整规则正文与记忆简报；默认只有同一个 overview_session_id 已拿过当前哈希时才省略正文（断线重连用）。'},overview_session_id:{type:'string',description:'本对话的 overview_session_id（自行生成的 UUID v4，与 set_todos 传的相同）。重连时传入可省略本对话已收到的规则正文；不传则总是返回正文。'}})),
   definition('bridge_get_effective_rules','读取有效规则','读取指定作用域的有效规则、工作区、职位和 rules_hash（省略参数读当前工作区；target_arguments 按拟调用工具路径定位）。通常直接调用 start 即可一步完成读取与确认。',properties({...workspaceProperty,target_arguments:rulesTargetArguments}),true),
   definition('bridge_acknowledge_rules','确认规则版本','按 workspace_id 与 rules_hash 确认已读取的规则版本。通常直接调用 start 即可。',{...properties({...workspaceProperty,rules_hash:string('bridge_get_effective_rules 返回的完整 rules_hash。')}),required:['rules_hash']}),
   definition('bridge_join_collaboration','加入协作','内部多模型协作登记当前连接（外部 MCP 连接无需调用，直接按普通对话使用）。本地用户未分配职位时默认使用“开发”职位。',properties({name:string('成员显示名称（不是身份或权限证明）。')})),
@@ -680,18 +680,18 @@ const definitionMap = new Map(AUTOMATION_TOOL_DEFINITIONS.map(item=>[item.name,i
 export class AutomationService {
   constructor(options){
     this.options=options;
-    const custom=process.env.OPENCODE_AUTOMATION_HOME?.trim()||options.directory?.trim();
+    const custom=process.env.ALLDE_AUTOMATION_HOME?.trim()||options.directory?.trim();
     if(custom&&!path.isAbsolute(custom)) fail('RULES_DIRECTORY_INVALID','规则目录必须是绝对路径，不能依赖安装版本目录。');
     const resolveDefaultAutoDir=()=>{
-      const hubEnv=process.env.OPENCODE_DATA_ROOT?.trim();
+      const hubEnv=process.env.ALLDE_DATA_ROOT?.trim();
       if(hubEnv) return path.join(path.resolve(hubEnv),'shared-automation');
       try{
-        const ptrFile=process.platform==='win32'?path.join(process.env.APPDATA||path.join(os.homedir(),'AppData','Roaming'),'OpenCode','data-location.json'):process.platform==='darwin'?path.join(os.homedir(),'Library','Application Support','OpenCode','data-location.json'):path.join(process.env.XDG_CONFIG_HOME||path.join(os.homedir(),'.config'),'OpenCode','data-location.json');
+        const ptrFile=process.platform==='win32'?path.join(process.env.APPDATA||path.join(os.homedir(),'AppData','Roaming'),'AllDe','data-location.json'):process.platform==='darwin'?path.join(os.homedir(),'Library','Application Support','AllDe','data-location.json'):path.join(process.env.XDG_CONFIG_HOME||path.join(os.homedir(),'.config'),'AllDe','data-location.json');
         if(fs.existsSync(ptrFile)){const ptr=JSON.parse(fs.readFileSync(ptrFile,'utf8'));if(ptr&&typeof ptr.dataRoot==='string'&&ptr.dataRoot.trim())return path.join(path.resolve(ptr.dataRoot.trim()),'shared-automation');}
       }catch{}
       const userRoot=process.platform==='win32'?(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local')):(process.env.XDG_DATA_HOME||path.join(os.homedir(),'.local','share'));
-      const legacy=path.join(userRoot,'OpenCode','shared-automation');
-      return fs.existsSync(legacy)?legacy:path.join(userRoot,'OpenCode','Data','shared-automation');
+      const legacy=path.join(userRoot,'AllDe','shared-automation');
+      return fs.existsSync(legacy)?legacy:path.join(userRoot,'AllDe','Data','shared-automation');
     };
     this.directory=custom||resolveDefaultAutoDir();
     this.file=path.join(this.directory,'rules-and-collaboration.v1.json');
@@ -1112,7 +1112,7 @@ export class AutomationService {
   }
   // rules-ws-persona: 人设按入口取：owner 是 native-chat: 开头的是 Chat，其余调用者（外部 MCP）用 mcp；协作员工另走 personaFor('collab',成员指定)
   surfaceOf(owner){return typeof owner==='string'&&owner.startsWith('native-chat:')?'chat':'mcp';}
-  /* session-cfg-20261127: 每个 Chat 对话自己的人设快照（工作台 opencode.chat.sessionConfig 保存；扩展每轮请求前写进来）。owner → 人设 id（'' = OpenCode 默认）。没有快照的 owner 跟随外部（personaSelection.chat）。 */
+  /* session-cfg-20261127: 每个 Chat 对话自己的人设快照（工作台 allde.chat.sessionConfig 保存；扩展每轮请求前写进来）。owner → 人设 id（'' = AllDe 默认）。没有快照的 owner 跟随外部（personaSelection.chat）。 */
   setOwnerPersona(owner,personaId){if(!this.ownerPersona)this.ownerPersona=new Map();if(typeof owner!=='string'||!owner)return;if(typeof personaId==='string')this.ownerPersona.set(owner,personaId);else this.ownerPersona.delete(owner);if(this.ownerPersona.size>500){const first=this.ownerPersona.keys().next().value;this.ownerPersona.delete(first);}}
   ownerPersonaPick(owner,state=this.read()){const id=this.ownerPersona?.get(owner);if(typeof id!=='string')return null;if(!id||id===PERSONA_NONE)return {id:'',name:'无',text:'',from:''};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const hit=lib.find(item=>item.id===id);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:'本对话「'+hit.name+'」'}:{id:'',name:'无',text:'',from:''};}
   personaFor(surface,overrideId,state=this.read(),tunnelArg){if(overrideId===PERSONA_NONE)return {id:'',name:'无',text:'',from:''};const lib=Array.isArray(state.personaLibrary)?state.personaLibrary:[];const pick=id=>typeof id==='string'&&id&&id!==PERSONA_NONE?lib.find(item=>item.id===id):null;const own=pick(overrideId);if(own)return {id:own.id,name:own.name,text:own.text.trim(),from:'员工指定「'+own.name+'」'};const sel=state.personaSelection&&typeof state.personaSelection==='object'?state.personaSelection:{};let hit,label=PERSONA_SURFACE_NAMES[surface]||surface;if(surface==='mcp'){const t=MCP_TUNNELS.includes(tunnelArg)?tunnelArg:this.mcpTunnel();hit=pick(sel.mcpTunnels?.[t]);label='外部 MCP（'+(MCP_TUNNEL_NAMES[t]||t)+'）';}else hit=pick(sel[surface]);return hit?{id:hit.id,name:hit.name,text:hit.text.trim(),from:label+'「'+hit.name+'」'}:{id:'',name:'无',text:'',from:''};}
@@ -1170,7 +1170,7 @@ export class AutomationService {
   // effective rules bridge_get_effective_rules returns, for global plus every requested scope. Not proof of understanding.
   start(owner,args={}){
     if(args.target_arguments!==undefined&&args.workspace_id!==undefined)fail('RULES_TARGET_AMBIGUOUS','workspace_id 与 target_arguments 不能同时提供；请指定单一规则作用域或按工具目标定位。');
-    // One-call connect: external MCP callers get global + OpenCode's current active workspace, the same as native chats
+    // One-call connect: external MCP callers get global + AllDe's current active workspace, the same as native chats
     // (native chats use their assigned workspace). workspace_id / target_arguments still select a different scope.
     const scoped=args.target_arguments!==undefined?this.targetIds(args.target_arguments,owner):[args.workspace_id||this.ownerWorkspaceId(owner)||this.currentWorkspaceId()];
     /* hark-handshake-slim: start 默认下发规则正文（新对话从没看过正文，按来源去重会漏发）；客户端明确传 full=false 才省略 *//* hark-start-sid: 只有同一对话(overview_session_id)重连且已拿过当前哈希才省略正文 */const full=args.full===true;const ocSid=typeof args.overview_session_id==='string'&&/^[0-9a-fA-F-]{36}$/.test(args.overview_session_id)?args.overview_session_id.toLowerCase():'';const dedupKey=ocSid||(typeof owner==='string'&&owner?'owner:'+owner:'');const ocSeen=this.__ocStartSeen||(this.__ocStartSeen=new Map());if(ocSeen.size>5000)ocSeen.clear();const rules=[...new Set(['global',...scoped])].map(id=>{let known=false;if(!full&&dedupKey){try{const pre=this.effective(id,owner);known=ocSeen.get(dedupKey+'|'+pre.workspace_id)===pre.rules_hash;}catch{known=false;}}const value=this.getRules(owner,id,{forceBrief:!known||!!dedupKey});if(value.memory_sync&&Number(value.memory_sync.revision||0)<=1&&!value.memory_sync.peer_update_count)delete value.memory_sync;if(!full&&dedupKey&&value.memory_sync&&value.memory_sync.revision!=null){const ocMk=dedupKey+'|mem|'+value.workspace_id,ocMr=value.memory_sync.revision;if(ocSeen.get(ocMk)===ocMr){value.memory_sync={...value.memory_sync,action:'none',note:'本会话已收到过 rev='+ocMr+' 的记忆简报，记忆未变化，不再重复下发；需要全文传 full=true'};delete value.memory_sync.text;}else ocSeen.set(ocMk,ocMr);}else if(dedupKey&&value.memory_sync&&value.memory_sync.revision!=null){ocSeen.set(dedupKey+'|mem|'+value.workspace_id,value.memory_sync.revision);}if(known)Object.defineProperty(value,'__known',{value:true,enumerable:false});if(dedupKey)ocSeen.set(dedupKey+'|'+value.workspace_id,value.rules_hash);this.acknowledged.set(this.key(owner,value.workspace_id),value.rules_hash);this.policy.persistAck(this.ackIdentity(owner),value.workspace_id,value.rules_hash);return value;});
@@ -1197,7 +1197,7 @@ export class AutomationService {
       scratchRoot: target.isScratch ? target.scratchRoot : null,
       scratchBucketId: target.bucketId
     });
-    const trackTitle = target.isScratch ? `临时/整机记忆 scratch-memory [隔离桶: ${target.bucketId}]` : '项目记忆 .opencode-project';
+    const trackTitle = target.isScratch ? `临时/整机记忆 scratch-memory [隔离桶: ${target.bucketId}]` : '项目记忆 .allde-project';
     let injText = typeof injection.text === 'string' ? injection.text : '';
     if (/其后 0 条记录/.test(injText) && injText.includes('- 初始阶段（记忆档案袋已就绪）') && /## 未完成\n- （暂无记录）/.test(injText) && /## 已完成\n- （暂无记录）/.test(injText) && /## 最近改动文件\n- 无/.test(injText)) {
       const head = (injText.match(/^- (?:.*读取：)?STATE .*$/m) || [''])[0];
@@ -1205,7 +1205,7 @@ export class AutomationService {
       injText = [head, '交接单为初始空白：无进度、无未完成项、无风险、无改动文件。', agents].filter(Boolean).join('\n');
     }
     const memorySection = `\n\n===== ${trackTitle} (${injection.note || injection.action}) =====\n${injText}`;
-    // OpenCode context-fixes step02: stableBrief 时把增量交给调用方（放进本轮用户消息），不改 system 文本
+    // AllDe context-fixes step02: stableBrief 时把增量交给调用方（放进本轮用户消息），不改 system 文本
     if (opts.out && typeof opts.out === 'object') opts.out.memoryDelta = typeof injection.delta === 'string' ? injection.delta : '';
     return `${rules.persona_surface==='mcp'&&rules.persona?'===== 人设（'+(rules.persona_from||'外部 MCP')+'）=====\n'+rules.persona+'\n===== 人设结束 =====\n\n':''}${rules.source_identity?"本地来源（模型助手绑定，非 AI 身份认证）："+rules.source_identity.displayName+"\n":""}工作区：${rules.workspace.name}\n有效规则版本：${rules.rules_hash}\n规则组：${rules.preset_name}；启用 ${rules.active_rules.length} 条\n${rules.role?`职位：${rules.role.name}\n职责：${rules.role.instructions}\n允许工具：${rules.role.allowedTools.join(', ')}\n`:''}${rules.text}${memorySection}\n\n规则文本不扩大工具权限或当前任务授权。`;}
   describe(callerId,opts){
@@ -1391,7 +1391,7 @@ export class AutomationService {
     });
     else{
       if(args.message_id){const message=this.read().messages.find(item=>item.id===args.message_id);if(!message)fail('MESSAGE_UNKNOWN','消息必须来自收件箱。');await this.guard(name,{workspace_id:message.workspaceId},owner);}else if(args.task_id&&!MEMORY_TOOL_NAMES.has(name)){const task=this.task(this.read(),args.task_id);await this.guard(name,{...args,workspace_id:task.workspaceId,path:task.workspaceId==='global'?undefined:this.workspace(task.workspaceId).root},owner);}else await this.guard(name,args,owner);
-      if(WORK_TOOL_NAMES.has(name)||AUTOPILOT_TOOL_NAMES.has(name)||WORKFLOW_TOOL_NAMES.has(name)){if(!this.workBoard)fail('WORK_UNAVAILABLE','「工作」看板尚未初始化（OpenCode 扩展仍在启动），稍后重试。');result=await this.workBoard.handleTool(name,args,owner);}
+      if(WORK_TOOL_NAMES.has(name)||AUTOPILOT_TOOL_NAMES.has(name)||WORKFLOW_TOOL_NAMES.has(name)){if(!this.workBoard)fail('WORK_UNAVAILABLE','「工作」看板尚未初始化（AllDe 扩展仍在启动），稍后重试。');result=await this.workBoard.handleTool(name,args,owner);}
       else if(name==='bridge_get_collaboration'){const value=this.snapshot(args.workspace_id||this.currentWorkspaceId());result={workspace_id:value.workspaceId,roles:value.roles,agents:value.agents,tasks:value.tasks,task_categories:value.taskCategories};this.collaboration.noteRead(owner,value.tasks.map(task=>task.id));}
       else if(name==='bridge_create_task')result=await this.createTask(args,owner);
       else if(name==='bridge_claim_task')result=await this.claimTask(args.task_id,args.expected_revision,owner);
@@ -1439,7 +1439,7 @@ export class AutomationService {
 }
 
 export function createAutomationService(context,vscode){
-  const config=()=>vscode.workspace.getConfiguration('opencode');
+  const config=()=>vscode.workspace.getConfiguration('allde');
   return new AutomationService({
     directory:config().get('rules.dataDirectory',''),
     scratchDirectory:()=>config().get('memory.scratchDirectory',''),
@@ -1448,7 +1448,7 @@ export function createAutomationService(context,vscode){
     allowLegacyMigration:config().get('rules.allowLegacyMigration',false) === true,
     snapshot:path.join(context.globalStorageUri.fsPath,'automation-state.v1.json'),
     initialText:()=>{const prior=config().inspect('bridge.customInstructions');return typeof prior?.globalValue==='string'?prior.globalValue:prior?.defaultValue||DEFAULT_TEXT;},
-    workspaceLegacy:root=>{const prior=vscode.workspace.getConfiguration('opencode',vscode.Uri.file(root)).inspect('bridge.customInstructions');return prior?.workspaceFolderValue??prior?.workspaceValue;},
+    workspaceLegacy:root=>{const prior=vscode.workspace.getConfiguration('allde',vscode.Uri.file(root)).inspect('bridge.customInstructions');return prior?.workspaceFolderValue??prior?.workspaceValue;},
     workspaces:()=>vscode.workspace.workspaceFolders?.map(folder=>({root:folder.uri.fsPath,name:folder.name}))||[],
     currentRoot:()=>(globalThis.__ocActiveFolder?.() ?? vscode.workspace.workspaceFolders?.[0])?.uri.fsPath,
     trusted:()=>vscode.workspace.isTrusted,

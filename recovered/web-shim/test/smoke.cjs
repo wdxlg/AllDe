@@ -1,10 +1,10 @@
-// OpenCode web-shim headless smoke test (headless Chromium via playwright-core; no UI automation on the user's screen).
+// AllDe web-shim headless smoke test (headless Chromium via playwright-core; no UI automation on the user's screen).
 //   node recovered/web-shim/test/smoke.cjs --url http://localhost:8770/ --home <web-shim home> --folder <sample dir> --out <dir>
 //        [--url2 http://127.0.0.2:8780/ --home2 <home of that instance>] [--chrome <exe>] [--pw <playwright-core dir>]
 // --url  : an instance on 127.0.0.1 (loopback auto sign-in, webviews on <id>.localhost)
 // --url2 : optional instance bound to another loopback address (sign-in required, "remote" webview mode)
 // --read-only-app: skip the auto-follow checks that touch the build's file times
-// --proxy: optional test/webremote-proxy.cjs in front of the --url instance (the OpenCode web remote's full-web proxy:
+// --proxy: optional test/webremote-proxy.cjs in front of the --url instance (the AllDe web remote's full-web proxy:
 //          /web/ redirect rules, sign-in through the proxy, SCM view, same-origin webviews); --only proxy runs just that
 'use strict';
 const path = require('path');
@@ -21,7 +21,7 @@ const HOME2 = arg('home2');
 const OUT = path.resolve(arg('out', '.'));
 const FOLDER = arg('folder');
 const SHIM = path.resolve(__dirname, '..');
-const APP = path.resolve(arg('app', fs.existsSync(path.join(SHIM, '..', 'resources', 'app')) ? path.join(SHIM, '..', 'resources', 'app') : path.join(SHIM, '..', '..', 'opencode', 'resources', 'app')));
+const APP = path.resolve(arg('app', fs.existsSync(path.join(SHIM, '..', 'resources', 'app')) ? path.join(SHIM, '..', 'resources', 'app') : path.join(SHIM, '..', '..', 'allde', 'resources', 'app')));
 const PW = arg('pw', path.join(os.homedir(), 'hark-pw', 'node_modules', 'playwright-core'));
 const { chromium } = require(PW);
 fs.mkdirSync(OUT, { recursive: true });
@@ -80,7 +80,7 @@ async function previewImage(p, quick) {
 	}
 	return null;
 }
-// Source Control view: OpenCode's "AI 改动" provider (ai-review) and, for a git folder, the git changes
+// Source Control view: AllDe's "AI 改动" provider (ai-review) and, for a git folder, the git changes
 async function scmCheck(p, label) {
 	await p.keyboard.press('Control+Shift+G').catch(() => { });
 	const isGit = !!FOLDER && fs.existsSync(path.join(FOLDER, '.git'));
@@ -91,7 +91,7 @@ async function scmCheck(p, label) {
 		if (!v || !/AI 改动/.test(t) || (git && !/changed\.txt|untracked\.txt/.test(t))) { return false; }
 		return { text: t.replace(/\s+/g, ' ').slice(0, 400), commitBox: !!document.querySelector('.scm-editor, .scm-input'), rows: document.querySelectorAll('.part.sidebar .monaco-list-row').length };
 	}, 60000, isGit);
-	ok(`${label}: Source Control shows OpenCode "AI 改动" provider${isGit ? ' and git changes' : ''}`, !!r, JSON.stringify(r));
+	ok(`${label}: Source Control shows AllDe "AI 改动" provider${isGit ? ' and git changes' : ''}`, !!r, JSON.stringify(r));
 	await p.screenshot({ path: path.join(OUT, `shot-scm-${label}.png`) }).catch(() => { });
 	return r;
 }
@@ -140,7 +140,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR
 				const sp = Number(new URL(URL_).port) + 1;
 				const r7 = await req(`http://127.0.0.1:${sp}/vscode-remote-resource?path=${encodeURIComponent(FOLDER ? path.join(FOLDER, 'hello.ts') : 'c:/windows/win.ini')}`);
 				ok('auth: VS Code server needs its connection token (direct access refused)', r7.status === 403 || r7.status === 401, String(r7.status));
-				ok('commit: window reports OpenCode\'s own commit/version', c.product.commit === desktopProduct.commit && c.product.version === desktopProduct.version, `${c.product.commit} ${c.product.version} (server ${c._shim.serverCommit})`);
+				ok('commit: window reports AllDe\'s own commit/version', c.product.commit === desktopProduct.commit && c.product.version === desktopProduct.version, `${c.product.commit} ${c.product.version} (server ${c._shim.serverCommit})`);
 				ok('update: no update URL in the web window', !c.product.updateUrl, String(c.product.updateUrl));
 				const rn = c.nls.messagesUrl ? await req(origin + c.nls.messagesUrl, { headers: { ...far, Cookie: cookie } }) : { status: 0, body: '[]', headers: {} };
 				const msgs = rn.status === 200 ? JSON.parse(rn.body) : [];
@@ -221,16 +221,16 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR
 
 	// ---------- 2 remote extension host runs (no version-mismatch exits) ----------
 	await step('exthost', async () => {
-		// OpenCode's extension puts its status bar items up (AI n | 队列) on start: proof that the remote extension host runs it
+		// AllDe's extension puts its status bar items up (AI n | 队列) on start: proof that the remote extension host runs it
 		// (its settings page "MCP", which it also opens on start, never opens in the web: overlay/customize.json "mcp-page")
 		const ocView = await waitFor(page, () => [...document.querySelectorAll('.part.statusbar .statusbar-item')].some(e => /AI \d+ \| 队列/.test(e.innerText || '')), 20000);
 		const notes = await page.evaluate(() => [...document.querySelectorAll('.notification-toast, .notifications-center .notification-list-item')].map(n => n.innerText.replace(/\s+/g, ' ')).join(' | '));
 		let exits = -1;
 		try { exits = fs.readFileSync(path.join(HOME, 'vscode-server.log'), 'utf8').slice(serverLogStart).split('\n').filter(l => /Extension Host Process exited with code: 55/.test(l)).length; } catch { }
-		ok('remote extension host runs OpenCode (no version-mismatch exits)', ocView && exits === 0 && !/意外终止|terminated unexpectedly/.test(notes), `exits=${exits} ${notes.slice(0, 200)}`);
+		ok('remote extension host runs AllDe (no version-mismatch exits)', ocView && exits === 0 && !/意外终止|terminated unexpectedly/.test(notes), `exits=${exits} ${notes.slice(0, 200)}`);
 	});
 
-	// ---------- web-only customisation (overlay/customize.json): Bridge MCP connection + OpenCode's MCP page hidden, other MCP UI stays ----------
+	// ---------- web-only customisation (overlay/customize.json): Bridge MCP connection + AllDe's MCP page hidden, other MCP UI stays ----------
 	await step('mcpconn', () => mcpConnectionChecks(page, command, origin), 180000);
 	await step('mcppage', () => mcpPageChecks(page, origin), 180000);
 	await step('favicon', () => faviconChecks(page, origin), 60000);
@@ -255,7 +255,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR
 	});
 	await step('title', async () => {
 		const want = FOLDER ? path.basename(FOLDER) : 'sample';
-		const t = await waitFor(page, (w) => document.title.includes(w) && /OpenCode/.test(document.title) ? document.title : '', 5000, want);
+		const t = await waitFor(page, (w) => document.title.includes(w) && /AllDe/.test(document.title) ? document.title : '', 5000, want);
 		ok('window title shown on the browser tab', !!t, t || (await page.title()));
 	});
 	await step('dialogs', async () => {
@@ -346,13 +346,13 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR
 		const bar = await waitFor(page, () => { const b = document.querySelector('.oc-web-update'); return b && b.textContent; }, 12000);
 		fs.utimesSync(pj, st.atime, st.mtime);
 		ok('auto-follow: desktop build change shows the one-click reload bar', !!bar, String(bar));
-		const ep = path.join(APP, 'extensions', 'opencode', 'package.json');
+		const ep = path.join(APP, 'extensions', 'allde', 'package.json');
 		const st2 = fs.statSync(ep);
 		await page.evaluate(() => { const b = document.querySelector('.oc-web-update'); if (b) { b.remove(); } });
 		fs.utimesSync(ep, st2.atime, new Date());
 		const bar2 = await waitFor(page, () => { const b = document.querySelector('.oc-web-update'); return b && /扩展/.test(b.textContent) && b.textContent; }, 12000);
 		fs.utimesSync(ep, st2.atime, st2.mtime);
-		ok('auto-follow: OpenCode extension change shows the reload bar', !!bar2, String(bar2));
+		ok('auto-follow: AllDe extension change shows the reload bar', !!bar2, String(bar2));
 		await sleep(4000); // let the restored signatures settle
 		const etag0 = (await page.request.get(origin + '/__app/out/vs/workbench/workbench.desktop.main.css')).headers().etag;
 		await page.click('.oc-web-update button').catch(() => page.reload());
@@ -437,13 +437,13 @@ async function mcpConnectionChecks(page, command, origin) {
 	// hidden: Bridge MCP endpoint (connection) UI
 	const sb = await visible('.part.statusbar .statusbar-item', 'MCP: ');
 	const sbAi = await page.evaluate(() => [...document.querySelectorAll('.part.statusbar .statusbar-item')].some(e => /AI \d+ \| 队列/.test(e.innerText || '')));
-	ok('connection hidden: status bar has no Bridge MCP mode item (other OpenCode items stay)', !sb.length && sbAi, JSON.stringify(sb));
+	ok('connection hidden: status bar has no Bridge MCP mode item (other AllDe items stay)', !sb.length && sbAi, JSON.stringify(sb));
 	const bridgeBars = await visible('.part.titlebar .action-item, .composite-bar .action-item, .part.auxiliarybar .action-item, .part.sidebar .pane-header, .part.panel .action-item', '^Bridge\\b|\\bBridge$');
 	ok('connection hidden: no Bridge (MCP clients) page in title bar / activity bars / view headers', !bridgeBars.length, JSON.stringify(bridgeBars));
 	// palette: Bridge connection commands gone, MCP commands (MCP servers) stay
 	const palette = async (q) => { await page.keyboard.press('Escape'); await page.keyboard.press('F1'); await sleep(500); await page.keyboard.type('>' + q); await sleep(1500); const r = await page.evaluate(() => [...document.querySelectorAll('.quick-input-list .monaco-list-row')].map(e => (e.getAttribute('aria-label') || e.innerText).replace(/\s+/g, ' '))); await page.keyboard.press('Escape'); return r; };
 	const real = (t) => !/在聊天中提问|>/.test(t);
-	const palBridge = (await palette('Bridge')).filter(real).filter(t => /Start Bridge|Stop Bridge|Bridge Tunnel|Bridge Health|Bridge Endpoint|Bridge Session|Switch to Bridge|切换 Bridge|OpenCode：Bridge/i.test(t));
+	const palBridge = (await palette('Bridge')).filter(real).filter(t => /Start Bridge|Stop Bridge|Bridge Tunnel|Bridge Health|Bridge Endpoint|Bridge Session|Switch to Bridge|切换 Bridge|AllDe：Bridge/i.test(t));
 	const palScope = (await palette('切换 MCP 模式')).filter(real).filter(t => /切换 MCP 模式（/.test(t));
 	ok('connection hidden: command palette has no Bridge start/stop/tunnel/endpoint/mode command', !palBridge.length && !palScope.length, JSON.stringify(palBridge.concat(palScope)));
 	const palMcp = await palette('MCP');
@@ -454,7 +454,7 @@ async function mcpConnectionChecks(page, command, origin) {
 	ok('MCP visible: Settings editor lists MCP settings', st.length > 0, JSON.stringify(st.slice(0, 5)));
 	// the MCP page's own commands: see mcpPageChecks
 	ok('MCP page hidden: palette has no "Skill 与 MCP 管理页" / Open Customizations command', !palMcp.some(t => /Skill 与 MCP 管理页|Open Customizations|打开自定义/.test(t)), JSON.stringify(palMcp.filter(t => /Skill|Customiz|自定义/.test(t))));
-	// webviews of the OpenCode extension: market MCP tab, collaboration MCP tools button
+	// webviews of the AllDe extension: market MCP tab, collaboration MCP tools button
 	const inFrames = async (fn, ms) => { for (let i = 0; i < ms / 500; i++) { await sleep(500); for (const f of page.frames()) { if (f === page.mainFrame()) { continue; } try { const v = await f.evaluate(fn); if (v) { return v; } } catch { } } } return null; };
 	await page.keyboard.press('Control+Shift+X'); await sleep(1500);
 	const market = await inFrames(() => { const t = document.querySelector("#tabs .tab[data-t='mcp']"); return t && { mcpTab: getComputedStyle(t).display, sheets: document.adoptedStyleSheets.length, tabs: [...document.querySelectorAll('#tabs .tab')].filter(x => x.offsetParent).map(x => x.innerText) }; }, 20000);
@@ -465,44 +465,44 @@ async function mcpConnectionChecks(page, command, origin) {
 	const hidden = await page.evaluate(() => { const h = window.__ocShim.hidden || {}; return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, [...v]])); });
 	const hc = hidden.commands || [];
 	ok('filter: Bridge endpoint + MCP page commands/view/status item hidden; VS Code MCP commands, Skill commands, settings and sections not',
-		['opencode.bridge.start', 'opencode.bridge.stop', 'opencode.bridge.checkTunnel', 'workbench.action.chat.openOpenCodeBridgeSession', 'opencode.pageToggle.mcp', 'opencode.mcp.open'].every(c => hc.includes(c)) && (hidden.views || []).includes('opencode.bridgePage.view') && (hidden.statusbar || []).length > 0
-		&& !hc.some(c => /^(workbench\.mcp\.|opencode\.skills\.)/.test(c)) && !(hidden.settings || []).length && !(hidden.sections || []).length && !(hidden.views || []).some(v => /^workbench\.views\.mcp\./.test(v)),
+		['allde.bridge.start', 'allde.bridge.stop', 'allde.bridge.checkTunnel', 'workbench.action.chat.openAllDeBridgeSession', 'allde.pageToggle.mcp', 'allde.mcp.open'].every(c => hc.includes(c)) && (hidden.views || []).includes('allde.bridgePage.view') && (hidden.statusbar || []).length > 0
+		&& !hc.some(c => /^(workbench\.mcp\.|allde\.skills\.)/.test(c)) && !(hidden.settings || []).length && !(hidden.sections || []).length && !(hidden.views || []).some(v => /^workbench\.views\.mcp\./.test(v)),
 		Object.entries(hidden).map(([k, v]) => k + ' ' + v.length + (k === 'commands' ? '' : ' ' + v.join('|'))).join(', '));
 	await page.screenshot({ path: path.join(OUT, 'shot-mcp-connection.png') }).catch(() => { });
 	await page.keyboard.press('Control+Shift+E').catch(() => { });
 }
 
-// ---------- OpenCode's "MCP" page (settings editor) never opens in the web and nothing shows a button for it (feature "mcp-page") ----------
+// ---------- AllDe's "MCP" page (settings editor) never opens in the web and nothing shows a button for it (feature "mcp-page") ----------
 async function mcpPageChecks(page, origin) {
 	const PAGE = 'workbench.input.aiCustomizationManagement';
 	const cfg = await (await page.request.get(origin + '/__shim/config.json')).json();
 	const cz = cfg._shim && cfg._shim.customize || {};
 	const served = await (await page.request.get(origin + '/__app/out/vs/workbench/workbench.desktop.main.js')).text();
 	ok('MCP page: config blocks the page editor + its commands, Skill commands redirect to the market Skill tab',
-		(cz.editors || []).includes(PAGE) && ['aiCustomization.openManagementEditor', 'opencode.mcp.open', 'opencode.pageToggle.mcp'].every(c => (cz.commands || []).includes(c))
-		&& JSON.stringify((cz.redirects || {})['opencode.skills.center']) === '["opencode.openMarket","skill"]', JSON.stringify({ editors: cz.editors, redirects: cz.redirects, renames: cz.renames }));
+		(cz.editors || []).includes(PAGE) && ['aiCustomization.openManagementEditor', 'allde.mcp.open', 'allde.pageToggle.mcp'].every(c => (cz.commands || []).includes(c))
+		&& JSON.stringify((cz.redirects || {})['allde.skills.center']) === '["allde.openMarket","skill"]', JSON.stringify({ editors: cz.editors, redirects: cz.redirects, renames: cz.renames }));
 	ok('MCP page: open / restore / redirect hooks are in the served bundle',
 		/isDisposed\(\) \|\| globalThis\.__ocWebHide && globalThis\.__ocWebHide\.blockEditor\(\w+\)\)/.test(served) && /globalThis\.__ocWebHide\.blockEditor\(\w+\.id\) \? void 0 : \w+\.getEditorSerializer\(/.test(served) && /globalThis\.__ocWebHide\.redirect\(\w+\)/.test(served),
 		`${served.length} B`);
-	const pageOpen = () => page.evaluate(() => ({ tabs: [...document.querySelectorAll('.tabs-container .tab')].map(e => e.getAttribute('aria-label') || '').filter(t => /^MCP\b/.test(t)), bridge: !!document.querySelector('.opencode-bridge, .ai-customization-management-editor') }));
+	const pageOpen = () => page.evaluate(() => ({ tabs: [...document.querySelectorAll('.tabs-container .tab')].map(e => e.getAttribute('aria-label') || '').filter(t => /^MCP\b/.test(t)), bridge: !!document.querySelector('.allde-bridge, .ai-customization-management-editor') }));
 	// the extension / startup page runner open it on start: refused (recorded), no tab, no page in the DOM
 	const tried = await waitFor(page, () => [...((window.__ocShim.hidden || {}).editors || [])].length > 0, 20000);
 	const p1 = await pageOpen();
-	ok('MCP page: not open after start although OpenCode opened it (open refused)', tried && !p1.tabs.length && !p1.bridge, JSON.stringify({ refused: await page.evaluate(() => [...((window.__ocShim.hidden || {}).editors || [])]), ...p1 }));
+	ok('MCP page: not open after start although AllDe opened it (open refused)', tried && !p1.tabs.length && !p1.bridge, JSON.stringify({ refused: await page.evaluate(() => [...((window.__ocShim.hidden || {}).editors || [])]), ...p1 }));
 	// no button for it anywhere: title bar, activity bars, view / panel toolbars, editor toolbars, status bar
 	const buttons = await page.evaluate(() => [...document.querySelectorAll('.part.titlebar .action-item, .composite-bar .action-item, .title-actions .action-item, .pane-header .actions .action-item, .editor-actions .action-item, .part.statusbar .statusbar-item, .agent-sessions-toolbar .action-item')]
 		.filter(e => e.offsetParent || e.getClientRects().length)
 		.map(e => { const l = e.querySelector('.action-label, a') || e; return { t: ((l.getAttribute('aria-label') || '') + ' ' + (l.getAttribute('title') || '') + ' ' + (e.innerText || '')).replace(/\s+/g, ' ').trim(), mcpIcon: !!e.querySelector('.codicon-mcp') || e.classList.contains('codicon-mcp') || /\bcodicon-mcp\b/.test(l.className || '') }; })
 		.filter(x => x.mcpIcon || /^MCP\b|关闭MCP|Skill 与 MCP|Open Customizations/.test(x.t)));
 	ok('MCP page: no MCP button in title bar / activity bars / toolbars / status bar', !buttons.length, JSON.stringify(buttons));
-	// "打开 Skill 页" (opencode.skills.center, renamed) opens the market page on its Skill tab
+	// "打开 Skill 页" (allde.skills.center, renamed) opens the market page on its Skill tab
 	const inFrames = async (fn, ms) => { for (let i = 0; i < ms / 500; i++) { await sleep(500); for (const f of page.frames()) { if (f === page.mainFrame()) { continue; } try { const v = await f.evaluate(fn); if (v) { return v; } } catch { } } } return null; };
 	await page.keyboard.press('Escape'); await page.keyboard.press('F1'); await sleep(500); await page.keyboard.type('>打开 Skill 页'); await sleep(1500);
 	const rows = await page.evaluate(() => [...document.querySelectorAll('.quick-input-list .monaco-list-row')].map(e => (e.getAttribute('aria-label') || e.innerText).replace(/\s+/g, ' ')));
 	await page.keyboard.press('Enter'); await sleep(1500);
 	const skillTab = await inFrames(() => { const t = document.querySelector('#tabs .tab.on'); return t && t.getAttribute('data-t') === 'skill' && { on: t.getAttribute('data-t'), text: t.innerText }; }, 20000);
 	const p2 = await pageOpen();
-	ok('MCP page: "打开 Skill 页" (opencode.skills.center) opens the market Skill tab, not the MCP page', rows.some(t => /打开 Skill 页/.test(t)) && !!skillTab && !p2.tabs.length && !p2.bridge && await page.evaluate(() => [...((window.__ocShim.hidden || {}).redirects || [])].includes('opencode.skills.center')), JSON.stringify({ rows: rows.slice(0, 3), skillTab, ...p2 }));
+	ok('MCP page: "打开 Skill 页" (allde.skills.center) opens the market Skill tab, not the MCP page', rows.some(t => /打开 Skill 页/.test(t)) && !!skillTab && !p2.tabs.length && !p2.bridge && await page.evaluate(() => [...((window.__ocShim.hidden || {}).redirects || [])].includes('allde.skills.center')), JSON.stringify({ rows: rows.slice(0, 3), skillTab, ...p2 }));
 	// a reload (last session's tabs restored) brings no MCP page back
 	await page.reload({ waitUntil: 'domcontentloaded' });
 	await waitFor(page, () => !!(document.querySelector('.monaco-workbench .part.editor') && document.querySelector('.monaco-workbench .part.statusbar')), 60000);
@@ -513,16 +513,16 @@ async function mcpPageChecks(page, origin) {
 	await page.screenshot({ path: path.join(OUT, 'shot-mcp-page.png') }).catch(() => { });
 }
 
-// ---------- browser tab icon: OpenCode's product icon (desktop build resources/win32/code.ico = OpenCode.exe's icon) ----------
+// ---------- browser tab icon: AllDe's product icon (desktop build resources/win32/code.ico = AllDe.exe's icon) ----------
 async function faviconChecks(page, origin) {
 	const md5f = (f) => { try { return crypto.createHash('md5').update(fs.readFileSync(f)).digest('hex'); } catch { return null; } };
 	const src = md5f(path.join(APP, 'resources', 'win32', 'code.ico'));
-	const exe = md5f(path.join(APP, '..', '..', 'OpenCode.ico'));
+	const exe = md5f(path.join(APP, '..', '..', 'AllDe.ico'));
 	const repo = md5f(path.join(SHIM, '..', '..', 'assets', 'resources', 'app', 'resources', 'win32', 'code.ico'));
 	const r = await req(origin + '/favicon.ico');
 	const got = r.buf ? crypto.createHash('md5').update(r.buf).digest('hex') : null;
 	ok('favicon: /favicon.ico served (no session needed) as image/x-icon', r.status === 200 && /image\/x-icon/.test(r.headers['content-type'] || ''), r.status + ' ' + r.headers['content-type']);
-	ok('favicon: is the OpenCode icon (md5 = build resources/win32/code.ico' + (exe ? ' = OpenCode.ico' : '') + (repo ? ' = repo assets code.ico' : '') + ')', got && got === src && (!exe || exe === src) && (!repo || repo === src), JSON.stringify({ got, src, exe, repo }));
+	ok('favicon: is the AllDe icon (md5 = build resources/win32/code.ico' + (exe ? ' = AllDe.ico' : '') + (repo ? ' = repo assets code.ico' : '') + ')', got && got === src && (!exe || exe === src) && (!repo || repo === src), JSON.stringify({ got, src, exe, repo }));
 	const link = await page.evaluate(() => { const l = document.querySelector('link[rel~="icon"]'); return l && l.href; });
 	ok('favicon: web page links it (link rel=icon)', link && new URL(link).pathname === '/favicon.ico', String(link));
 	const lp = await req(origin + '/__login');
@@ -567,7 +567,7 @@ async function proxyChecks(P) {
 		await scmCheck(p, 'proxy');
 		const sb = await p.evaluate(() => [...document.querySelectorAll('.part.statusbar .statusbar-item')].filter(e => e.offsetParent).map(e => (e.innerText || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()).filter(Boolean));
 		fs.writeFileSync(path.join(OUT, 'proxy-statusbar.json'), JSON.stringify(sb, null, 1));
-		ok('proxy: status bar has the OpenCode items (AI | 队列) and no Bridge MCP mode item (web hides the MCP connection)', sb.some(t => /AI \d+ \| 队列/.test(t)) && !sb.some(t => /MCP: /.test(t)), sb.join(' · ').slice(0, 300));
+		ok('proxy: status bar has the AllDe items (AI | 队列) and no Bridge MCP mode item (web hides the MCP connection)', sb.some(t => /AI \d+ \| 队列/.test(t)) && !sb.some(t => /MCP: /.test(t)), sb.join(' · ').slice(0, 300));
 		await p.keyboard.press('Control+Shift+E').catch(() => { });
 		if (FOLDER) {
 			const info = await previewImage(p, async (t) => { await p.keyboard.press('Control+P'); await sleep(600); await p.keyboard.type(t); await sleep(1200); await p.keyboard.press('Enter'); await sleep(1500); });

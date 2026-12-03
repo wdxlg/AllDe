@@ -1306,10 +1306,10 @@ function registerChatActions() {
       preferencesService.openSettings({ query: "@feature:chat " });
     }
   });
-  registerAction2(class EnterOpenCodeBridgeModeAction extends Action2 {
+  registerAction2(class EnterAllDeBridgeModeAction extends Action2 {
     constructor() {
       super({
-        id: "workbench.action.chat.openOpenCodeBridgeSession",
+        id: "workbench.action.chat.openAllDeBridgeSession",
         title: localize2(8564, "Switch to Bridge"),
         shortTitle: localize(8565, null),
         category: CHAT_CATEGORY,
@@ -1317,20 +1317,20 @@ function registerChatActions() {
         f1: true,
         menu: [{
           id: MenuId.ViewTitle,
-          when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals("view", ChatViewId), ChatContextKeys.openCodeBridgeMode.negate()),
+          when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals("view", ChatViewId), ChatContextKeys.allDeBridgeMode.negate()),
           group: "navigation",
           order: 5
         }]
       });
     }
     async run(accessor) {
-      await accessor.get(ICommandService).executeCommand("opencode.bridge.openSession");
+      await accessor.get(ICommandService).executeCommand("allde.bridge.openSession");
     }
   });
-  registerAction2(class ReturnToOpenCodeChatModeAction extends Action2 {
+  registerAction2(class ReturnToAllDeChatModeAction extends Action2 {
     constructor() {
       super({
-        id: "workbench.action.chat.returnFromOpenCodeBridgeSession",
+        id: "workbench.action.chat.returnFromAllDeBridgeSession",
         title: localize2(8569, "Switch to Chat"),
         shortTitle: localize(8570, null),
         category: CHAT_CATEGORY,
@@ -1338,20 +1338,20 @@ function registerChatActions() {
         f1: true,
         menu: [{
           id: MenuId.ViewTitle,
-          when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals("view", ChatViewId), ChatContextKeys.openCodeBridgeMode),
+          when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals("view", ChatViewId), ChatContextKeys.allDeBridgeMode),
           group: "navigation",
           order: 5
         }]
       });
     }
     async run(accessor) {
-      await accessor.get(ICommandService).executeCommand("_opencode.bridge.showChat");
+      await accessor.get(ICommandService).executeCommand("_allde.bridge.showChat");
     }
   });
   MenuRegistry.appendMenuItem(MenuId.ViewTitle, {
     command: {
       id: AICustomizationManagementCommands2.OpenEditor,
-      // OpenCode: 对话视图右上角齿轮按钮直接叫「MCP」（打开 Bridge / MCP 设置页）
+      // AllDe: 对话视图右上角齿轮按钮直接叫「MCP」（打开 Bridge / MCP 设置页）
       title: { value: "MCP", original: "MCP" },
       category: CHAT_CATEGORY,
       icon: Codicon.gear

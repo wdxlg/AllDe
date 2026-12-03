@@ -79,7 +79,7 @@ var AgentSessionStatusIcon = class _AgentSessionStatusIcon extends Disposable {
     if ((session.status === 2 /* InProgress */ || session.status === 3 /* NeedsInput */) && !this.accessibilityService.isMotionReduced()) {
       const isNeedsInput = session.status === 3 /* NeedsInput */;
       const cacheKey3 = isNeedsInput ? _AgentSessionStatusIcon.PIXEL_SPINNER_RING_KEY : _AgentSessionStatusIcon.PIXEL_SPINNER_GRID_KEY;
-      const color3 = isNeedsInput ? asCssVariable("list.warningForeground") : asCssVariable("charts.yellow"); // OpenCode sessions-click-1717: 进行中 = 黄色
+      const color3 = isNeedsInput ? asCssVariable("list.warningForeground") : asCssVariable("charts.yellow"); // AllDe sessions-click-1717: 进行中 = 黄色
       if (this._currentCacheKey === cacheKey3) {
         this.updateActiveIconColor(color3);
         return;
@@ -117,7 +117,7 @@ var AgentSessionStatusIcon = class _AgentSessionStatusIcon extends Disposable {
 
 function getAgentSessionStatusIcon(session) {
   if (session.status === 2 /* InProgress */) {
-    return { ...Codicon.sessionInProgress, color: themeColorFromId("charts.yellow") }; // OpenCode sessions-click-1717: 进行中 = 黄色
+    return { ...Codicon.sessionInProgress, color: themeColorFromId("charts.yellow") }; // AllDe sessions-click-1717: 进行中 = 黄色
   }
   if (session.status === 3 /* NeedsInput */) {
     return { ...Codicon.circleFilled, color: themeColorFromId("list.warningForeground") };
@@ -128,7 +128,7 @@ function getAgentSessionStatusIcon(session) {
   if (session.isArchived()) {
     return { ...Codicon.passFilled, color: themeColorFromId("agentSessionReadIndicator.foreground") };
   }
-  // OpenCode sessions-click-1717: 已完成 = 绿色（未读仍用实心大圆点区分）
+  // AllDe sessions-click-1717: 已完成 = 绿色（未读仍用实心大圆点区分）
   const ocDone = session.status === 1 /* Completed */;
   if (!session.isRead()) {
     return { ...Codicon.circleFilled, color: themeColorFromId(ocDone ? "charts.green" : "textLink.foreground") };
@@ -254,7 +254,7 @@ var AgentSessionRenderer = class extends Disposable {
     template2.badge.textContent = "";
     template2.description.textContent = "";
     template2.element.classList.toggle("archived", session.element.isArchived());
-    // OpenCode: 按对话状态叠加颜色（红=失败/等待输入，黄=回复中，绿=已完成未查看；与任务栏圆点一致）
+    // AllDe: 按对话状态叠加颜色（红=失败/等待输入，黄=回复中，绿=已完成未查看；与任务栏圆点一致）
     const ocStateColor = globalThis.__ocSessionStateColor?.(session.element, template2.element);
     for (const ocColor of ["red", "amber", "yellow", "green"]) {
       template2.element.classList.toggle(`oc-session-state-${ocColor}`, ocStateColor === ocColor);
@@ -332,7 +332,7 @@ var AgentSessionRenderer = class extends Disposable {
     template2.separator.classList.toggle("has-separator", !hideDetails && hasBadge && hasDiff);
     template2.description.classList.toggle("has-separator", hasDescription && !hideDetails && (hasBadge || hasDiff));
     template2.statusContainer.classList.toggle("has-separator", hasStatus && (hasDescription || (!hideDetails && (hasBadge || hasDiff))));
-    // OpenCode: 列表项显示该对话的工作区名称
+    // AllDe: 列表项显示该对话的工作区名称
     const ocWsName = !hideDetails && !hasBadge && (session.element.isArchived() || session.element.isPinned()) ? globalThis.__ocSessionWorkspaceLabel?.(session.element.resource) : "";
     if (ocWsName) {
       template2.badge.textContent = ocWsName;
@@ -603,7 +603,7 @@ function ensureOcAgentSessionsSelectionStyles(doc) {
   const style = doc.createElement("style");
   style.id = OC_SELECTION_STYLE_ID;
   style.textContent = `
-/* OpenCode: 悬停态与选中态清晰区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行） */
+/* AllDe: 悬停态与选中态清晰区分（适配 .modern-ui > .monaco-tl-row 圆角卡片与普通行） */
 .agent-sessions-viewer .monaco-list-row:is(.agent-session-item-row, :has(.agent-session-item)):not(.selected) > .monaco-tl-row {
   background-color: transparent !important;
   outline: none !important;
@@ -973,7 +973,7 @@ var AgentSessionsDataSource = class _AgentSessionsDataSource extends Disposable 
       return this.ocGroupSessionsByWorkspace(sortedSessions);
     }
   }
-  // OpenCode ws-groups: 按对话所属工作区分组（当前工作区最前，其余按最近使用），置顶在最上，已归档在最下
+  // AllDe ws-groups: 按对话所属工作区分组（当前工作区最前，其余按最近使用），置顶在最上，已归档在最下
   ocGroupSessionsByWorkspace(sortedSessions) {
     const getWs = globalThis.__ocSessionWorkspace;
     let cur; try { cur = globalThis.__ocCurrentWorkspace?.(); } catch {}

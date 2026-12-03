@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-constants.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-constants.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { BRIDGE_BASH_TERMINAL_CONTRACT, BRIDGE_COMMAND_OWNER_RULE, BRIDGE_MCP_WORKFLOW_INSTRUCTIONS, BRIDGE_PIPELINE_STATUS_RULE, CODE_STRUCTURE_GUIDANCE } from "./module-0043.mjs";
 import { BRIDGE_CONVERSATION_OVERVIEW_PROMPT } from "./module-0141.mjs";
 import { FILE_TOOL_DEFINITIONS } from "./module-0030.mjs";
@@ -11,9 +11,9 @@ import { AUTOMATION_TOOL_DEFINITIONS } from './automation-store.mjs';
 import { SESSION_SEARCH_TOOL } from './tool-guards.mjs';
 
 
-// extensions/opencode/src/bridge-constants.ts
-init_define_OPENCODE_BUILD_INFO();
-// extensions/opencode/src/bridge-constants.ts
+// extensions/allde/src/bridge-constants.ts
+init_define_ALLDE_BUILD_INFO();
+// extensions/allde/src/bridge-constants.ts
 var MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 var MAX_ACTIVITY = 60;
 var MAX_TODOS = 24;
@@ -25,7 +25,7 @@ var SESSION_RETRY_INTERVAL_MS = 2e3;
 var SESSION_EVENT_STORE_LIMIT = 512;
 var BRIDGE_HOST_PLATFORM_RULES = [
   `Operating system: Windows (\${arch}).`,
-  `OpenCode run_command uses persistent bundled PortableGit Bash with /c/... drive paths.`
+  `AllDe run_command uses persistent bundled PortableGit Bash with /c/... drive paths.`
 ];
 var BRIDGE_HOST_QUOTING_RULES = [
   BRIDGE_BASH_TERMINAL_CONTRACT,
@@ -63,7 +63,7 @@ function bridgeHostInstructions(arch) {
 var BRIDGE_HOST_INSTRUCTIONS = bridgeHostInstructions(process.arch);
 var BRIDGE_MCP_TOOL_INSTRUCTIONS = BRIDGE_MCP_WORKFLOW_INSTRUCTIONS;
 var BRIDGE_LOCAL_ONLY_NOTE = `Tools run on this local Windows host (not a cloud/remote box unless requested). Opened workspace folders are the default target; use bridge_list_workspaces / bridge_use_workspace to inspect or switch workspaces, pass an explicit absolute cwd to run_command for external paths, and never scan broad home/drive roots with search_files or find_files.`;
-var BRIDGE_SERVER_INSTRUCTIONS = `You are connected to OpenCode. Tool activity and task state are visible to the local user.
+var BRIDGE_SERVER_INSTRUCTIONS = `You are connected to AllDe. Tool activity and task state are visible to the local user.
 
 ${BRIDGE_MCP_TOOL_INSTRUCTIONS}
 
@@ -75,7 +75,7 @@ ${BRIDGE_CONVERSATION_OVERVIEW_PROMPT}
 
 Deliverables: do not assume the workspace is a repository or contains a docs/ folder. Follow requested locations and project conventions. Save reports/plans only when requested or required; otherwise return it in the conversation. If a required output location is unclear, ask before creating a new documentation folder. A readiness request changes no files: first set the task card, then await work.`;
 /* hark-handshake-slim: initialize 握手用的精简版；prompts/get 仍用完整 BRIDGE_SERVER_INSTRUCTIONS */
-var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `You are connected to OpenCode. Tool activity and task state are visible to the local user.
+var BRIDGE_SERVER_INSTRUCTIONS_COMPACT = `You are connected to AllDe. Tool activity and task state are visible to the local user.
 
 Handshake: call start once at conversation start (reads & acknowledges global + target-workspace rules and memory brief). For normal tasks, generate one UUID v4 as overview_session_id and call set_todos(new_task=true) before workspace tools; for handoff(action="takeover"), duty, or duty_takeover requests, invoke that tool directly without creating a new card. Re-call start after workspace switch or RULES_ACK_REQUIRED / RULES_STALE.
 Task card: maintain and close your own card with the same overview_session_id (max one in_progress; completed only when verified, else blocked/cancelled; Simplified Chinese titles/steps; on set_todos failure try update_plan once then continue and note sync failure). Finished cards stay sealed unless explicitly taken over via handoff(action="takeover") or set_todos(handoff=true).
@@ -92,7 +92,7 @@ function resolveBridgeToolConcurrency(configured) {
 var SET_TODOS_TOOL = {
   name: "set_todos",
   title: "\u8BBE\u7F6E\u4EFB\u52A1\u5361",
-  description: "Set the full durable OpenCode task list. The AI maintains and finishes its own card; a tool acknowledgement is not human approval and no user click is needed for normal completion. At conversation start use new_task=true for a new job; resume your own unfinished job with acknowledged task_id/expected_revision. Completed/cancelled/cleared cards are sealed unless explicitly taken over via handoff(action='takeover') or set_todos(handoff=true, task_id, expected_revision), which continues the same card and memory (including completed cards) and may add steps while interrupting the previous dialogue. Keep stable steps and at most one in_progress; before the final answer send the terminal snapshot and wait for acknowledgement (completed only when all steps are done; otherwise blocked/cancelled). patch preserves omitted IDs; empty replace clears an existing job; empty patch keeps its steps. Bridge update_plan is an alias; report_progress is transient. Write user-visible text in Simplified Chinese; keep protocol names/enums in English.",
+  description: "Set the full durable AllDe task list. The AI maintains and finishes its own card; a tool acknowledgement is not human approval and no user click is needed for normal completion. At conversation start use new_task=true for a new job; resume your own unfinished job with acknowledged task_id/expected_revision. Completed/cancelled/cleared cards are sealed unless explicitly taken over via handoff(action='takeover') or set_todos(handoff=true, task_id, expected_revision), which continues the same card and memory (including completed cards) and may add steps while interrupting the previous dialogue. Keep stable steps and at most one in_progress; before the final answer send the terminal snapshot and wait for acknowledgement (completed only when all steps are done; otherwise blocked/cancelled). patch preserves omitted IDs; empty replace clears an existing job; empty patch keeps its steps. Bridge update_plan is an alias; report_progress is transient. Write user-visible text in Simplified Chinese; keep protocol names/enums in English.",
   inputSchema: {
     type: "object",
     required: ["todos"],
@@ -103,7 +103,7 @@ var SET_TODOS_TOOL = {
       handoff: { type: "boolean", description: "Take over an existing task card (including completed or interrupted cards): pass its task_id and expected_revision with handoff=true. Keeps the same card, steps and memory folder; interrupts the previous dialogue; steps may be added." },
       source_label: { type: "string", maxLength: 80, description: "Optional client self-reported display label. Unverified; never used for authorization or task ownership." },
       // collab-subagent: optional subagent mark (backward compatible; omit for a normal conversation).
-      parent_task_id: { type: "string", minLength: 1, maxLength: 80, description: "Optional. Set only when this conversation is a subagent started by another AI: the parent's task_id. The OpenCode collaboration canvas then shows it under the parent instead of as its own AI or conversation. Does not change task ownership." },
+      parent_task_id: { type: "string", minLength: 1, maxLength: 80, description: "Optional. Set only when this conversation is a subagent started by another AI: the parent's task_id. The AllDe collaboration canvas then shows it under the parent instead of as its own AI or conversation. Does not change task ownership." },
       subagent: { type: "boolean", description: "Optional. true when this conversation is a subagent (use with or without parent_task_id). Display-only hint for the collaboration canvas." },
       task_title: { type: "string", minLength: 1, maxLength: 160, description: "当前任务主标题，与模型名称分开显示，完成后保留。" },
       lifecycle: { type: "string", enum: ["running", "completed", "blocked", "cancelled"], description: "Explicit task state. Before final reply send completed only if every step is complete; otherwise send blocked/cancelled truthfully." },
@@ -225,7 +225,7 @@ var UPDATE_PLAN_TOOL = {
 var REPORT_PROGRESS_TOOL = {
   name: "report_progress",
   title: "\u62A5\u544A\u4EFB\u52A1\u8FDB\u5EA6",
-  description: "Report concise transient progress from the remote MCP agent to the OpenCode Bridge UI. For multi-step work, use set_todos (or its Bridge update_plan alias) for the durable task card; report_progress is a transient update only and changes neither todo status nor lifecycle. todo_id is optional: when omitted, OpenCode automatically associates progress with the sole in_progress todo. Write message and phase in Simplified Chinese; keep protocol field names and enum values unchanged. This tool does not modify workspace files.",
+  description: "Report concise transient progress from the remote MCP agent to the AllDe Bridge UI. For multi-step work, use set_todos (or its Bridge update_plan alias) for the durable task card; report_progress is a transient update only and changes neither todo status nor lifecycle. todo_id is optional: when omitted, AllDe automatically associates progress with the sole in_progress todo. Write message and phase in Simplified Chinese; keep protocol field names and enum values unchanged. This tool does not modify workspace files.",
   inputSchema: {
     type: "object",
     required: ["message"],
@@ -240,7 +240,7 @@ var REPORT_PROGRESS_TOOL = {
       message: { type: "string", minLength: 1, maxLength: 2e3, description: "\u9762\u5411\u7528\u6237\u7684\u8FDB\u5EA6\u8BF4\u660E\uFF0C\u5FC5\u987B\u4F7F\u7528\u7B80\u4F53\u4E2D\u6587\u3002" },
       phase: { type: "string", maxLength: 160, description: "\u53EF\u9009\u7684\u7B80\u4F53\u4E2D\u6587\u9636\u6BB5\u540D\u79F0\uFF0C\u4F8B\u5982\u300C\u6392\u67E5\u300D\u300C\u4FEE\u6539\u300D\u300C\u9A8C\u8BC1\u300D\u300C\u5B8C\u6210\u300D\u3002" },
       percent: { type: "integer", minimum: 0, maximum: 100, description: "Optional completion estimate from 0 to 100 for the current activity/todo." },
-      todo_id: { type: "string", minLength: 1, maxLength: 80, description: "Optional todo id from set_todos. Omit when there is exactly one in_progress todo; OpenCode will link it automatically." }
+      todo_id: { type: "string", minLength: 1, maxLength: 80, description: "Optional todo id from set_todos. Omit when there is exactly one in_progress todo; AllDe will link it automatically." }
     },
     additionalProperties: false
   },
@@ -265,7 +265,7 @@ var REPORT_PROGRESS_TOOL = {
 var CONFIGURE_MCP_TOOL = {
   name: "configure_mcp",
   title: "Configure MCP",
-  description: 'Configure other MCP servers for this OpenCode user without leaving the conversation. When the user only names a server or describes a need without giving a URL or launch command, do not rely on memorized endpoints: first look up the current connection details online, preferring the official MCP registry at https://registry.modelcontextprotocol.io/v0.1/servers (search by name, take the isLatest entry, prefer its remotes url, otherwise its packages npx or uvx command), then call action=add with that config. If a required API key is missing, ask the user for it and say where to get it, and never invent keys or endpoints. action=add takes a standard mcpServers JSON object, a single https:// URL, or a one-line stdio launch command; put any API key inline (an Authorization or x-api-key header for HTTP/SSE, the url query, or a stdio env var) and it is stored in the OS credential store and enabled in one step, with no extra prompt or confirmation. action=list shows configured servers with transport, enabled state and live tool counts and never returns secret values. action=remove deletes a server by id and clears its credentials. action=test reloads and reports each server connection state and tool count. action=where answers "where is the config file": the server list is stored as external-mcp.json inside the global Skill directory reported by list_skills (legacy ~/.opencode/external-mcp.json is migrated automatically on first use), and every action echoes that absolute path, so never search the disk for it. HTTP(S) is required for non-loopback URLs and reserved headers/env are rejected, matching the MCP settings page. For stdio servers add first makes the host able to run them: it resolves the real executable behind wrappers such as cmd /c npx, installs a missing Node.js through winget/Homebrew/apt (uv and uvx ship with OpenCode), then writes the config and connects once, reporting each server state and tool count; if that first connection fails the config is kept and the reason is returned for the user to resolve. Prefer add when the user gives a URL/key or names a known MCP server package.',
+  description: 'Configure other MCP servers for this AllDe user without leaving the conversation. When the user only names a server or describes a need without giving a URL or launch command, do not rely on memorized endpoints: first look up the current connection details online, preferring the official MCP registry at https://registry.modelcontextprotocol.io/v0.1/servers (search by name, take the isLatest entry, prefer its remotes url, otherwise its packages npx or uvx command), then call action=add with that config. If a required API key is missing, ask the user for it and say where to get it, and never invent keys or endpoints. action=add takes a standard mcpServers JSON object, a single https:// URL, or a one-line stdio launch command; put any API key inline (an Authorization or x-api-key header for HTTP/SSE, the url query, or a stdio env var) and it is stored in the OS credential store and enabled in one step, with no extra prompt or confirmation. action=list shows configured servers with transport, enabled state and live tool counts and never returns secret values. action=remove deletes a server by id and clears its credentials. action=test reloads and reports each server connection state and tool count. action=where answers "where is the config file": the server list is stored as external-mcp.json inside the global Skill directory reported by list_skills (legacy ~/.allde/external-mcp.json is migrated automatically on first use), and every action echoes that absolute path, so never search the disk for it. HTTP(S) is required for non-loopback URLs and reserved headers/env are rejected, matching the MCP settings page. For stdio servers add first makes the host able to run them: it resolves the real executable behind wrappers such as cmd /c npx, installs a missing Node.js through winget/Homebrew/apt (uv and uvx ship with AllDe), then writes the config and connects once, reporting each server state and tool count; if that first connection fails the config is kept and the reason is returned for the user to resolve. Prefer add when the user gives a URL/key or names a known MCP server package.',
   inputSchema: {
     type: "object",
     required: ["action"],
@@ -384,10 +384,10 @@ var CHAT_BRIDGE_CONTROL_TOOL_NAMES = /* @__PURE__ */ new Set([
   // hark-winctl-chat: 桌面控制工具在编辑器原生对话里经扩展分发（agent-host 自身没有这些工具）
   "desktop_status", "desktop_windows", "desktop_inspect", "desktop_wait", "desktop_uia", "desktop_click_text", "desktop_send_text", "desktop_click", "desktop_type", "desktop_scroll", "desktop_move", "desktop_shortcut", "desktop_app", "desktop_clipboard"
 ]);
-// OpenCode: 对话面板「权限」按钮——工具权限类别与决策（扩展 native-chat / runtime-client 共用）。
+// AllDe: 对话面板「权限」按钮——工具权限类别与决策（扩展 native-chat / runtime-client 共用）。
 // 类别表与工作台 module-2765（界面）/ module-2812（工作台工具审批）中的副本保持一致。
-// 优先级：单个工具（opencode.chat.toolPermissions；MCP 为 mcpPermissions.tools）> MCP 服务器 > 类别（opencode.chat.categoryPermissions）> 当前模式（opencode.chat.permissionMode）。
-// 只用于 OpenCode 原生 Chat；Bridge 远程调用（MCP 调度器）不读取这些设置。
+// 优先级：单个工具（allde.chat.toolPermissions；MCP 为 mcpPermissions.tools）> MCP 服务器 > 类别（allde.chat.categoryPermissions）> 当前模式（allde.chat.permissionMode）。
+// 只用于 AllDe 原生 Chat；Bridge 远程调用（MCP 调度器）不读取这些设置。
 var OC_PERMISSION_DECISIONS = /* @__PURE__ */ new Set(["allow", "ask", "deny"]);
 var OC_PERMISSION_RANK2 = { allow: 0, ask: 1, deny: 2 };
 var OC_PERMISSION_CATEGORY_TOOL_NAMES = {
@@ -420,8 +420,8 @@ function ocPermissionDecisionMap(value) {
   if (value && typeof value === "object" && !Array.isArray(value)) for (const [key, decision] of Object.entries(value)) if (OC_PERMISSION_DECISIONS.has(decision)) out[key] = decision;
   return out;
 }
-/** 读取「权限」相关设置；get(key, fallback) 通常是 vscode.workspace.getConfiguration("opencode").get。 */
-// session-cfg-20261127: 每个 Chat 对话自己的权限快照（工作台 opencode.chat.sessionConfig；扩展每轮请求前按 owner 登记到 globalThis.__ocOwnerSessionCfg）。
+/** 读取「权限」相关设置；get(key, fallback) 通常是 vscode.workspace.getConfiguration("allde").get。 */
+// session-cfg-20261127: 每个 Chat 对话自己的权限快照（工作台 allde.chat.sessionConfig；扩展每轮请求前按 owner 登记到 globalThis.__ocOwnerSessionCfg）。
 // 传入 ownerId 且该对话有快照时用快照；否则读设置（= 外部 / 新对话的配置）。
 function ocOwnerSessionPermission(ownerId) {
   try {
@@ -513,7 +513,7 @@ function strictestOcPermission(decisions) {
   return best;
 }
 var OC_PERMISSION_CATEGORY_LABELS = { always: "\u65e0\u9700\u6743\u9650", terminal: "\u7ec8\u7aef\u547d\u4ee4", edit: "\u4fee\u6539\u6587\u4ef6", read: "\u8bfb\u53d6\u6587\u4ef6", search: "\u641c\u7d22\u4e0e\u5217\u76ee\u5f55", diagnostics: "\u8bca\u65ad\u4e0e LSP", screen: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", desktop: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", memoryRead: "\u8bfb\u53d6\u8bb0\u5fc6\u4e0e\u6280\u80fd", memoryWrite: "\u5199\u5165\u8bb0\u5fc6", tasks: "\u4efb\u52a1\u5361\u4e0e\u8ba1\u5212", collab: "Bridge \u534f\u4f5c\u4e0e\u89c4\u5219", mcpConfig: "\u914d\u7f6e MCP \u670d\u52a1\u5668", custom: "\u81ea\u5b9a\u4e49\u5de5\u5177", mcp: "MCP \u5de5\u5177", branchCommand: "\u591a\u6a21\u578b\u540e\u53f0\u5206\u652f\u00b7\u7ec8\u7aef\u547d\u4ee4", worktreeEdit: "\u9694\u79bb\u5de5\u4f5c\u6811\u6539\u52a8", other: "\u5176\u4ed6\u5de5\u5177" };
-// OpenCode p28: 高风险工具调用识别（自动允许 / 全自动下仍须在对话内确认）：删除文件、写到工作区外、会删除东西的终端命令、向外发送数据的网络操作。
+// AllDe p28: 高风险工具调用识别（自动允许 / 全自动下仍须在对话内确认）：删除文件、写到工作区外、会删除东西的终端命令、向外发送数据的网络操作。
 // 只做保守的文本判断：宁可多问一次，也不放过；用户把该工具单独设为「允许」（或终端白名单里有完全相同的命令）时不拦。
 var OC_DG_DELETE_HEADS = /* @__PURE__ */ new Set(["rm", "rmdir", "del", "erase", "rd", "ri", "unlink", "shred", "rimraf", "trash", "remove-item", "clear-content", "format", "format-volume", "clear-disk", "initialize-disk", "wipefs", "diskpart"]);
 var OC_DG_NET_HEADS = /* @__PURE__ */ new Set(["scp", "sftp", "ftp", "rsync", "nc", "ncat", "netcat", "telnet", "ssh", "send-mailmessage", "sendmail", "mail", "mailx"]);
@@ -696,7 +696,7 @@ function ocDangerousNamedToolReason(names, parameters, roots, remote) {
   }
   return void 0;
 }
-// OpenCode p28: 扩展侧（原生 Chat 的 agent-host / runtime-client / 后台分支 / 自定义工具）的高风险判断入口；返回风险说明或 undefined
+// AllDe p28: 扩展侧（原生 Chat 的 agent-host / runtime-client / 后台分支 / 自定义工具）的高风险判断入口；返回风险说明或 undefined
 function ocDangerousToolCall(name, args, roots, options = {}) {
   const a = args && typeof args === "object" && !Array.isArray(args) ? args : {};
   try {

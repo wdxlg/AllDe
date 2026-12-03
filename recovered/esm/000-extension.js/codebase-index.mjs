@@ -20,7 +20,7 @@ export const CODEBASE_SEARCH_TOOL = {
     properties: {
       query: { type: "string", minLength: 1, maxLength: 500, description: "要找的东西：自然语言描述、标识符或关键词。" },
       limit: { type: "integer", minimum: 1, maximum: 30, default: 10, description: "最多返回多少个代码块。" },
-      path: { type: "string", maxLength: 300, description: "只在这个相对目录或文件路径前缀下检索，例如 src/ 或 extensions/opencode。" },
+      path: { type: "string", maxLength: 300, description: "只在这个相对目录或文件路径前缀下检索，例如 src/ 或 extensions/allde。" },
       ext: { type: "array", items: { type: "string", maxLength: 12 }, maxItems: 20, description: "只看这些扩展名，例如 [\"ts\", \"mjs\"]。" }
     },
     additionalProperties: false
@@ -32,7 +32,7 @@ const CHUNK_LINES = 60;
 const CHUNK_OVERLAP = 15;
 const MAX_FILE_BYTES = 400 * 1024;
 const MAX_FILES = 25000;
-const SKIP_DIRS = /(?:^|\/)(?:node_modules|\.git|\.hg|\.svn|dist|out|build|\.next|\.nuxt|coverage|target|bin|obj|vendor|__pycache__|\.venv|venv|\.opencode|\.update-backup|\.update-stage)(?:\/|$)/i;
+const SKIP_DIRS = /(?:^|\/)(?:node_modules|\.git|\.hg|\.svn|dist|out|build|\.next|\.nuxt|coverage|target|bin|obj|vendor|__pycache__|\.venv|venv|\.allde|\.update-backup|\.update-stage)(?:\/|$)/i;
 const TEXT_EXT = /\.(?:[cm]?[jt]sx?|json|md|mdx|txt|py|rb|go|rs|java|kt|kts|swift|c|cc|cpp|cxx|h|hh|hpp|cs|fs|php|lua|sh|bash|zsh|ps1|psm1|bat|cmd|sql|graphql|gql|proto|ya?ml|toml|ini|cfg|conf|xml|html?|vue|svelte|astro|css|scss|sass|less|dart|scala|clj|ex|exs|erl|hs|ml|r|jl|zig|nim|gradle|cmake|make|mk|dockerfile|tf|hcl|gd|glsl|hlsl|shader|wgsl)$/i;
 const NAME_FILES = /(?:^|\/)(?:Makefile|Dockerfile|CMakeLists\.txt|README[^/]*|AGENTS\.md|package\.json)$/i;
 const DEF_LINE = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|interface|type|enum|struct|trait|impl|def|fn|func|module|namespace|const|let|var|public|private|protected|static)\b/;

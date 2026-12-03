@@ -25,10 +25,10 @@ function isIChatResourceViewContext(context2) {
 
 var CHAT_WIDGET_VIEW_STATE_CACHE_LIMIT = 100;
 
-var OPENCODE_CHAT_PARTICIPANT_ID = "opencode.agent";
+var ALLDE_CHAT_PARTICIPANT_ID = "allde.agent";
 
-function isOpenCodeChatWidget(widget) {
-  return widget.lockedAgentId === OPENCODE_CHAT_PARTICIPANT_ID || widget.lastSelectedAgent?.id === OPENCODE_CHAT_PARTICIPANT_ID;
+function isAllDeChatWidget(widget) {
+  return widget.lockedAgentId === ALLDE_CHAT_PARTICIPANT_ID || widget.lastSelectedAgent?.id === ALLDE_CHAT_PARTICIPANT_ID;
 }
 
 function setModelPreservingInputTypedWhileLoading(widget, inputBeforeLoad, setModel) {
@@ -56,4 +56,4 @@ var UpdateAgentPluginsCommandId = "workbench.agentPlugins.checkForUpdates";
 var ForceUpdateAgentPluginsCommandId = "workbench.agentPlugins.forceUpdate";
 
 var UpdatingAgentPluginsContext = new RawContextKey("agentPluginsUpdating", false);
-export { isIChatViewViewContext, isIChatResourceViewContext, isOpenCodeChatWidget, setModelPreservingInputTypedWhileLoading, IChatWidgetService, ChatViewPaneTarget, IQuickChatService, IChatAccessibilityService, CHAT_WIDGET_VIEW_STATE_CACHE_LIMIT, OPENCODE_CHAT_PARTICIPANT_ID, IChatCodeBlockContextProviderService, ChatViewId, ChatViewContainerId, HasInstalledAgentPluginsContext, InstalledAgentPluginsViewId, IChatPasteTargetService, UpdateAgentPluginsCommandId, ForceUpdateAgentPluginsCommandId, UpdatingAgentPluginsContext };
+export { isIChatViewViewContext, isIChatResourceViewContext, isAllDeChatWidget, setModelPreservingInputTypedWhileLoading, IChatWidgetService, ChatViewPaneTarget, IQuickChatService, IChatAccessibilityService, CHAT_WIDGET_VIEW_STATE_CACHE_LIMIT, ALLDE_CHAT_PARTICIPANT_ID, IChatCodeBlockContextProviderService, ChatViewId, ChatViewContainerId, HasInstalledAgentPluginsContext, InstalledAgentPluginsViewId, IChatPasteTargetService, UpdateAgentPluginsCommandId, ForceUpdateAgentPluginsCommandId, UpdatingAgentPluginsContext };

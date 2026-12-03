@@ -774,7 +774,7 @@ var ExtHostChatAgents2 = class _ExtHostChatAgents2 extends Disposable {
       if (!model) {
         const rawId = String(request.userSelectedModelId);
         const slashIdx = rawId.indexOf("/");
-        const vendor = slashIdx > 0 ? rawId.slice(0, slashIdx) : "opencode";
+        const vendor = slashIdx > 0 ? rawId.slice(0, slashIdx) : "allde";
         const restId = slashIdx > 0 ? rawId.slice(slashIdx + 1) : rawId;
         const display = restId.startsWith("oc-duty:") ? restId.slice("oc-duty:".length) : restId.includes("::") ? restId.split("::").pop() : restId;
         return {
@@ -960,7 +960,7 @@ var ExtHostChatAgents2 = class _ExtHostChatAgents2 extends Disposable {
       }
       const editedFileEvents = isProposedApiEnabled(extension, "chatParticipantPrivate") ? h.request.editedFileEvents : void 0;
       const modeInstructions2 = isProposedApiEnabled(extension, "chatParticipantPrivate") && h.request.modeInstructions ? ChatRequestModeInstructions.to(h.request.modeInstructions) : void 0;
-      const turn = new ChatRequestTurn(h.request.message, h.request.command, varsWithoutTools, h.request.agentId, toolReferences, editedFileEvents, h.request.requestId, void 0, modeInstructions2, h.request.openCodeBranchIntent);
+      const turn = new ChatRequestTurn(h.request.message, h.request.command, varsWithoutTools, h.request.agentId, toolReferences, editedFileEvents, h.request.requestId, void 0, modeInstructions2, h.request.allDeBranchIntent);
       res.push(turn);
       const parts = coalesce(h.response.map((r2) => ChatResponsePart.toContent(r2, this._commands.converter)));
       res.push(new ChatResponseTurn(parts, result, h.request.agentId, h.request.command));

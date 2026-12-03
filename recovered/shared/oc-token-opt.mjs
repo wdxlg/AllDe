@@ -67,7 +67,7 @@ function ocTurnAt(messages, index) {
     const message = messages[i];
     if (message?.role !== "user") continue;
     const text = ocContentText(message.content);
-    if (/^Visual content returned by tool/.test(text) || /^<(?:workspace_instructions|opencode_checkpoint|summary)/.test(text.trim())) continue;
+    if (/^Visual content returned by tool/.test(text) || /^<(?:workspace_instructions|allde_checkpoint|summary)/.test(text.trim())) continue;
     turn += 1;
   }
   return Math.max(1, turn);

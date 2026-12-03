@@ -2948,7 +2948,7 @@ var ChatToolInvocationPart = class {
 };
 
 var ChatRequestTurn = class {
-  constructor(prompt, command, references, participant, toolReferences, editedFileEvents, id2, modelId, modeInstructions2, openCodeBranchIntent) {
+  constructor(prompt, command, references, participant, toolReferences, editedFileEvents, id2, modelId, modeInstructions2, allDeBranchIntent) {
     this.prompt = prompt;
     this.command = command;
     this.references = references;
@@ -2958,7 +2958,7 @@ var ChatRequestTurn = class {
     this.id = id2;
     this.modelId = modelId;
     this.modeInstructions2 = modeInstructions2;
-    this.openCodeBranchIntent = openCodeBranchIntent;
+    this.allDeBranchIntent = allDeBranchIntent;
   }
 };
 

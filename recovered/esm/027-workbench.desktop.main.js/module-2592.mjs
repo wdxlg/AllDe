@@ -1,6 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts
 import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { IChatSpeechToTextService } from "./module-1348.mjs";
 import { getDictationContextMenuActions } from "./module-2081.mjs";
@@ -34,15 +34,15 @@ import { localize } from "./module-0001.mjs";
 import { formatTokenCount } from "./module-0040.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/actions/openCodeSharedChatActions.ts
-CommandsRegistry.registerCommand("opencode.chat.openSharedSession", async (accessor, key3) => {
+// src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts
+CommandsRegistry.registerCommand("allde.chat.openSharedSession", async (accessor, key3) => {
   if (typeof key3 !== "string" || !/^[a-f0-9]{64}$/.test(key3)) throw new Error("Invalid shared chat key.");
   const commands = accessor.get(ICommandService);
   const chatService = accessor.get(IChatService);
   const widgetService = accessor.get(IChatWidgetService);
   const host = accessor.get(IHostService);
   const notifications = accessor.get(INotificationService);
-  const reply = await commands.executeCommand("opencode.workspaceHub.prepareContinuation", key3);
+  const reply = await commands.executeCommand("allde.workspaceHub.prepareContinuation", key3);
   if (!reply?.data || !Array.isArray(reply.data.requests)) throw new Error("Shared chat data is unavailable.");
   const resource = URI.parse(reply.sessionResource);
   const existing = chatService.getSession(resource);
@@ -52,7 +52,7 @@ CommandsRegistry.registerCommand("opencode.chat.openSharedSession", async (acces
   } else {
     const data = revive(reply.data);
     const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: void 0, pendingRequests: void 0 } : { ...data, inputState: void 0, pendingRequests: void 0 };
-    const ref = chatService.loadSessionFromData(recovered, "OpenCode#sharedChatContinue");
+    const ref = chatService.loadSessionFromData(recovered, "AllDe#sharedChatContinue");
     try {
       await widgetService.openSession(ref.object.sessionResource, ChatViewPaneTarget);
     } finally {
@@ -63,11 +63,11 @@ CommandsRegistry.registerCommand("opencode.chat.openSharedSession", async (acces
   await host.focus(mainWindow, { mode: 2 /* Force */ });
 });
 
-CommandsRegistry.registerCommand("opencode.chat.focusWindow", async (accessor) => {
+CommandsRegistry.registerCommand("allde.chat.focusWindow", async (accessor) => {
   await accessor.get(IHostService).focus(mainWindow, { mode: 2 /* Force */ });
 });
 
-CommandsRegistry.registerCommand("opencode.chat.ensureSharedSync", (accessor) => {
+CommandsRegistry.registerCommand("allde.chat.ensureSharedSync", (accessor) => {
   accessor.get(IChatService);
   return true;
 });
@@ -213,7 +213,7 @@ function ocRemoteOption(lms, id, key, value) {
   }
   throw new Error("模型配置项或档位已改变，请刷新后再试。");
 }
-CommandsRegistry.registerCommand("opencode.chat.webChatControl", async (accessor, args) => {
+CommandsRegistry.registerCommand("allde.chat.webChatControl", async (accessor, args) => {
   const a = args && typeof args === "object" ? args : {};
   const chatService = accessor.get(IChatService);
   const widgetService = accessor.get(IChatWidgetService);
@@ -224,14 +224,14 @@ CommandsRegistry.registerCommand("opencode.chat.webChatControl", async (accessor
   const lms = accessor.get(ILanguageModelsService);
   const target = ocRemoteChatTarget(chatService, widgetService, lms, resource);
   const widget = target?.widgetFor();
-  const branchModels = () => { const v = configuration.getValue("opencode.multiModel.branchModels"); return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : []; };
+  const branchModels = () => { const v = configuration.getValue("allde.multiModel.branchModels"); return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : []; };
   if (action === "state") {
     const m = target?.model;
     const sessions = m ? [{ sessionResource: m.sessionResource.toString(), checkpoint: String(m.checkpoint?.id || ""), canRedo: !!m.editingSession?.canRedo?.get?.(), editing: !!m.editingSession }] : [];
     let branch = null;
     try {
       const vm = widget?.viewModel;
-      if (vm?.sessionResource) branch = { sessionResource: vm.sessionResource.toString(), eligible: !!widget.input?.isBranchEligible?.(), enabled: (configuration.getValue("opencode.multiModel.enabled") ?? true) !== false, models: branchModels().length };
+      if (vm?.sessionResource) branch = { sessionResource: vm.sessionResource.toString(), eligible: !!widget.input?.isBranchEligible?.(), enabled: (configuration.getValue("allde.multiModel.enabled") ?? true) !== false, models: branchModels().length };
     } catch {}
     let effort = null;
     try { effort = target ? ocFbEffort(target.configView, lms, target.picked()) : null; } catch {}
@@ -272,20 +272,20 @@ CommandsRegistry.registerCommand("opencode.chat.webChatControl", async (accessor
   }
   if (action === "branch") {
     if (!widget) throw new Error("\u8BF7\u5148\u5728\u7535\u8111\u4E0A\u6253\u5F00\u8FD9\u4E2A\u5BF9\u8BDD\u3002");
-    if ((configuration.getValue("opencode.multiModel.enabled") ?? true) === false) throw new Error("\u591A\u6A21\u578B\u535A\u5F08\u5DF2\u5173\u95ED\u3002");
+    if ((configuration.getValue("allde.multiModel.enabled") ?? true) === false) throw new Error("\u591A\u6A21\u578B\u535A\u5F08\u5DF2\u5173\u95ED\u3002");
     if (model.requestInProgress?.get?.() || model.hasActiveRequest?.get?.()) throw new Error("\u6B63\u5728\u751F\u6210\uFF0C\u8BF7\u7B49\u8FD9\u4E00\u8F6E\u5B8C\u6210\u3002");
     if (!widget.input?.isBranchEligible?.()) throw new Error("\u591A\u6A21\u578B\u5206\u652F\u9700\u8981 Plan \u6A21\u5F0F\uFF0C\u6216\u5728 Git \u4ED3\u5E93\u91CC\u7528 Code \u6A21\u5F0F\u5B8C\u6210\u7684\u4E0A\u4E00\u8F6E\u56DE\u7B54\u3002");
     if (!branchModels().length) throw new Error("\u8FD8\u6CA1\u6709\u9009\u5206\u652F\u6A21\u578B\uFF1A\u8BF7\u5728\u7535\u8111\u4E0A\u300C\u591A\u6A21\u578B\u535A\u5F08\u300D\u8BBE\u7F6E\u91CC\u9009\u62E9\u3002");
     const last = model.getRequests().at(-1);
     if (!last || !a.requestId || last.id !== a.requestId) throw new Error("目标回合已经改变，请刷新后再试。");
     // 回复底部「多模型分支」按钮的同一个命令；它会依次（或并行）让每个分支模型重答，这里不等它跑完
-    void commands.executeCommand("workbench.action.chat.opencode.branchRunAll", { sessionResource: resource.toString(), requestId: last.id }).catch(() => void 0);
+    void commands.executeCommand("workbench.action.chat.allde.branchRunAll", { sessionResource: resource.toString(), requestId: last.id }).catch(() => void 0);
     return { ok: true };
   }
   throw new Error("Unknown web chat action.");
 });
 // floatball-20261125：悬浮球对话面板（扩展 floatball.mjs）经这个命令驱动电脑上的聊天视图，不另起后端：
-// send  = 打开共享对话（同 opencode.chat.openSharedSession，但不把主窗口拉到前台）或新建对话 → 新对话按悬浮球设置的工作区 →
+// send  = 打开共享对话（同 allde.chat.openSharedSession，但不把主窗口拉到前台）或新建对话 → 新对话按悬浮球设置的工作区 →
 //         附上截图 / 剪贴板图片（与粘贴图片相同的 image 附件，模型能看到图）→ 与 workbench.action.chat.open 同样发送；
 // state = 可选模型（含是否支持图片）、聊天输入框当前的模型 / 模式、悬浮球所选模型的思考强度；effort = 改该模型的思考强度；stop = 停止该对话正在生成的回复。
 function ocFbVal(v) {
@@ -477,7 +477,7 @@ function ocFbHold(ref) {
     for (const [kk, r] of ocFbRefs) { if (ocFbRefs.size <= 30) break; if (r.object?.requestInProgress?.get?.()) continue; ocFbRefs.delete(kk); try { r.dispose(); } catch {} }
   }
 }
-CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, args) => {
+CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) => {
   const a = args && typeof args === "object" ? args : {};
   const action = String(a.action || "state");
   const chatService = accessor.get(IChatService);
@@ -486,13 +486,13 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
   const lms = accessor.get(ILanguageModelsService);
   const fbInsta = accessor.get(IInstantiationService);
   const fbTerminals = accessor.get(ITerminalService);
-  // 与聊天模型选择（modelPickerWidget._showOpenCodePicker）同样的取数与分组：只列 OpenCode 供应商的模型，按供应商分组名分组
+  // 与聊天模型选择（modelPickerWidget._showAllDePicker）同样的取数与分组：只列 AllDe 供应商的模型，按供应商分组名分组
   const models = () => {
     const out = [];
     let groupMap = new Map(), vendorNames = new Map();
     try { groupMap = buildModelToProviderGroupMap(lms); } catch {}
     try { vendorNames = new Map(lms.getVendors().map((v) => [v.vendor, v.displayName])); } catch {}
-    const ocVendors = new Set(["opencode", "opencode-codex"]);
+    const ocVendors = new Set(["allde", "allde-codex"]);
     let usesOc = false;
     try { usesOc = lms.getVendors().some((v) => ocVendors.has(v.vendor)); } catch {}
     for (const id of lms.getLanguageModelIds?.() ?? []) {
@@ -508,7 +508,7 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
     }
     return out;
   };
-  if (action === "manageProviders") { await commands.executeCommand("opencode.manageProviders"); return { ok: true }; }
+  if (action === "manageProviders") { await commands.executeCommand("allde.manageProviders"); return { ok: true }; }
   if (action === "ctx") return ocFbCtxList(accessor);
   // fb-mic-20261126：悬浮球麦克风右键菜单与聊天麦克风右键菜单共用设置（工作台 localStorage 的 hark.dictation.*）
   if (action === "dictation") {
@@ -586,7 +586,7 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
   if (typeof a.key === "string" && a.key) {
     if (!/^[a-f0-9]{64}$/.test(a.key)) throw new Error("Invalid shared chat key.");
     if (!a.sessionResource) throw new Error("缺少目标会话。");
-    const reply = await commands.executeCommand("opencode.workspaceHub.prepareContinuation", a.key, a.sessionResource);
+    const reply = await commands.executeCommand("allde.workspaceHub.prepareContinuation", a.key, a.sessionResource);
     if (!reply?.data || !Array.isArray(reply.data.requests)) throw new Error("Shared chat data is unavailable.");
     if (!a.sessionResource || a.sessionResource !== reply.sessionResource) throw new Error("目标对话的标识已改变，未发送消息。");
     const res0 = URI.parse(reply.sessionResource);
@@ -597,16 +597,16 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
     } else {
       const data = revive(reply.data);
       const recovered = existing ? { ...data, sessionId: generateUuid(), creationDate: Date.now(), customTitle: `${data.customTitle || "\u5171\u4EAB\u804A\u5929"} \xB7 \u6062\u590D`, inputState: void 0, pendingRequests: void 0 } : { ...data, inputState: void 0, pendingRequests: void 0 };
-      const ref = chatService.loadSessionFromData(recovered, "OpenCode#floatBallContinue");
+      const ref = chatService.loadSessionFromData(recovered, "AllDe#floatBallContinue");
       ocFbHold(ref);
       resource = ref.object.sessionResource;
     }
   } else {
-    const ref = chatService.startNewLocalSession("panel" /* Chat */, { canUseTools: true, debugOwner: "OpenCode#floatBall" });
+    const ref = chatService.startNewLocalSession("panel" /* Chat */, { canUseTools: true, debugOwner: "AllDe#floatBall" });
     ocFbHold(ref);
     resource = ref.object.sessionResource;
     if (a.workspace && typeof a.workspace === "object" && a.workspace.path) {
-      await commands.executeCommand("opencode.chat.webWorkspace", { action: "set", sessionResource: resource.toString(), entry: { kind: "folder", path: String(a.workspace.path), name: String(a.workspace.name || "") } });
+      await commands.executeCommand("allde.chat.webWorkspace", { action: "set", sessionResource: resource.toString(), entry: { kind: "folder", path: String(a.workspace.path), name: String(a.workspace.name || "") } });
     }
   }
   const attachedContext = [];
@@ -656,7 +656,7 @@ CommandsRegistry.registerCommand("opencode.chat.floatBall", async (accessor, arg
 });
 
 // 查询当前所有正在生成的对话会话，用于源码更新前兜底采集
-CommandsRegistry.registerCommand("opencode.chat.activeSessions", (accessor) => {
+CommandsRegistry.registerCommand("allde.chat.activeSessions", (accessor) => {
   const chatService = accessor.get(IChatService);
   const out = [];
   for (const model of chatService.chatModels?.get?.() ?? []) {
@@ -672,7 +672,7 @@ CommandsRegistry.registerCommand("opencode.chat.activeSessions", (accessor) => {
 });
 
 // 源码更新重启后，在原 sessionResource 上直接续跑被打断的对话（不新建副本、保持原对话上下文）
-CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (accessor, args) => {
+CommandsRegistry.registerCommand("allde.chat.resumeAfterUpdate", async (accessor, args) => {
   const a = args && typeof args === "object" ? args : {};
   const rawRes = typeof a.sessionResource === "string" ? a.sessionResource.trim() : "";
   const text = String(a.text || "").trim();
@@ -686,7 +686,7 @@ CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (acces
   if (!existing && typeof chatService.acquireOrLoadSession === "function") {
     const cts = new CancellationTokenSource();
     try {
-      const ref = await chatService.acquireOrLoadSession(uri, "panel" /* Chat */, cts.token, "OpenCode#updateResume");
+      const ref = await chatService.acquireOrLoadSession(uri, "panel" /* Chat */, cts.token, "AllDe#updateResume");
       if (ref) {
         ocFbHold(ref);
         existing = ref.object;
@@ -756,7 +756,7 @@ CommandsRegistry.registerCommand("opencode.chat.resumeAfterUpdate", async (acces
   return { ok: true, sessionResource: (result?.newSessionResource || existing.sessionResource).toString() };
 });
 
-CommandsRegistry.registerCommand("opencode.chat.pendingConfirmations", (accessor) => {
+CommandsRegistry.registerCommand("allde.chat.pendingConfirmations", (accessor) => {
   const chatService = accessor.get(IChatService);
   const items = [];
   for (const model of chatService.chatModels?.get?.() ?? []) {
@@ -766,7 +766,7 @@ CommandsRegistry.registerCommand("opencode.chat.pendingConfirmations", (accessor
   }
   return { supported: true, items };
 });
-CommandsRegistry.registerCommand("opencode.chat.resolveConfirmation", async (accessor, args) => {
+CommandsRegistry.registerCommand("allde.chat.resolveConfirmation", async (accessor, args) => {
   if (!args || typeof args.sessionResource !== "string" || typeof args.id !== "string") throw new Error("Invalid confirmation reference.");
   const chatService = accessor.get(IChatService);
   const model = chatService.getSession(URI.parse(args.sessionResource));
@@ -820,11 +820,11 @@ CommandsRegistry.registerCommand("opencode.chat.resolveConfirmation", async (acc
   return true;
 });
 // collab-voice-20261127：团队协作页的语音输入 = Chat 的听写（同一个 IChatSpeechToTextService、同一套 hark.dictation.* 麦克风/识别声音/语言设置），右键菜单与 Chat 麦克风相同
-CommandsRegistry.registerCommand("opencode.chat.dictation", async (accessor, args) => {
+CommandsRegistry.registerCommand("allde.chat.dictation", async (accessor, args) => {
   const a = args && typeof args === "object" ? args : {};
   const action = String(a.action || "state");
   const speech = accessor.get(IChatSpeechToTextService);
-  const surface = "opencode-collab";
+  const surface = "allde-collab";
   if (action === "start") {
     if (speech.state === "recording" && speech.currentSurface === surface) return { recording: true, state: String(speech.state) };
     if (speech.state !== "idle") { try { await speech.cancel(); } catch {} }

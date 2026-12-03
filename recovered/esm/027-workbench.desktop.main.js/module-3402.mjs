@@ -182,7 +182,7 @@ TerminalInitialHintContribution = __decorateClass([
   __decorateParam(4, ITerminalConfigurationService)
 ], TerminalInitialHintContribution);
 
-// OpenCode: terminal initial hint (type copilot ...) removed per user request
+// AllDe: terminal initial hint (type copilot ...) removed per user request
 // registerTerminalContribution(TerminalInitialHintContribution.ID, TerminalInitialHintContribution, false);
 
 var TerminalInitialHintWidget = class extends Disposable {

@@ -2561,7 +2561,7 @@
       "sha256": "fb1d4995e4bfe178a4f4b4917a4eb35e202fbfc72cd863e97f2c7c9e067862ed"
     },
     {
-      "modulePath": "src/vs/base/node/openCodeLanguagePackBootstrap.ts",
+      "modulePath": "src/vs/base/node/allDeLanguagePackBootstrap.ts",
       "file": "module-0059.mjs",
       "exportedBindings": [
         "syncBuiltInLanguagePacks",

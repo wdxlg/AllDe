@@ -66,10 +66,10 @@ export async function planWorkspace(root, isolation, readOnly, worktreeHome, tas
     return { mode: 'single-writer', root, sourceRoot: root, baseRef, hooksPath, reason: '当前工作区不是 Git 仓库根目录，auto 使用协作单写者。' };
   }
   const suffix = attemptId.replace(/[^a-zA-Z0-9_-]/g, '');
-  return { mode: 'worktree', sourceRoot: root, root: path.join(worktreeHome, suffix), baseRef, hooksPath, branch: 'opencode/' + taskId.replace(/[^a-zA-Z0-9_-]/g, '') + '/' + suffix, reason: (dirtyNote || '干净 Git 仓库；') + '使用独立任务分支与工作副本。' };
+  return { mode: 'worktree', sourceRoot: root, root: path.join(worktreeHome, suffix), baseRef, hooksPath, branch: 'allde/' + taskId.replace(/[^a-zA-Z0-9_-]/g, '') + '/' + suffix, reason: (dirtyNote || '干净 Git 仓库；') + '使用独立任务分支与工作副本。' };
 }
 // 与 Claude Code / Conductor / Cursor 相同：worktree 只含已提交文件；被 .gitignore 忽略的文件按 .worktreeinclude 清单复制，
-// 依赖等由 .opencode/worktrees.json（兼容 .cursor/worktrees.json）里的准备命令在新副本里安装。
+// 依赖等由 .allde/worktrees.json（兼容 .cursor/worktrees.json）里的准备命令在新副本里安装。
 async function copyWorktreeInclude(plan, executable) {
   const list = path.join(plan.sourceRoot, '.worktreeinclude');
   if (!fs.existsSync(list)) return '';
@@ -93,7 +93,7 @@ async function copyWorktreeInclude(plan, executable) {
   return '按 .worktreeinclude 复制 ' + copied + ' 个被忽略的文件' + (skipped ? '（跳过 ' + skipped + ' 个）' : '') + '。';
 }
 function worktreeSetupConfig(plan) {
-  for (const base of [plan.root, plan.sourceRoot]) for (const dir of ['.opencode', '.cursor']) {
+  for (const base of [plan.root, plan.sourceRoot]) for (const dir of ['.allde', '.cursor']) {
     const file = path.join(base, dir, 'worktrees.json');
     if (!fs.existsSync(file)) continue;
     let value; try { value = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) { fail('TASK_WORKTREE_SETUP_INVALID', file + ' 不是有效 JSON：' + error.message); }
@@ -106,7 +106,7 @@ function worktreeSetupConfig(plan) {
 }
 function runSetupStep(command, plan, script) {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, ROOT_WORKTREE_PATH: plan.sourceRoot, OPENCODE_ROOT_WORKTREE_PATH: plan.sourceRoot, OPENCODE_WORKTREE_PATH: plan.root };
+    const env = { ...process.env, ROOT_WORKTREE_PATH: plan.sourceRoot, ALLDE_ROOT_WORKTREE_PATH: plan.sourceRoot, ALLDE_WORKTREE_PATH: plan.root };
     let file, args;
     if (script) {
       const ext = path.extname(script).toLowerCase();

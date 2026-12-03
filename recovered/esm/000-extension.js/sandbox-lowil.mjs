@@ -14,8 +14,8 @@
 // resizes between the two. Pipes (non-console callers) keep the direct path.
 //
 // Enable: the 「隔离沙箱」 toggle in the chat 「权限」 menu (setting chat.agent.sandbox.enabledWindows = "on").
-// That toggle is the single switch; the old opencode.sandbox.mode setting is no longer read. The env var
-// OPENCODE_SANDBOX_MODE (off | workspace-write) still overrides it for diagnostics. Managed terminals are
+// That toggle is the single switch; the old allde.sandbox.mode setting is no longer read. The env var
+// ALLDE_SANDBOX_MODE (off | workspace-write) still overrides it for diagnostics. Managed terminals are
 // restarted when the toggle changes. Each writable folder must carry the Low label once:
 //   icacls "<folder>" /setintegritylevel (OI)(CI)low
 // The extension only runs that command after the local user clicks 「为工作区启用沙箱写入」 (labelFolderForLowWrites).
@@ -80,7 +80,7 @@ static class OcLowIl {
     foreach (char c in a) { if (c == '\\') { bs++; continue; } if (c == '"') { sb.Append('\\', bs * 2 + 1); } else { sb.Append('\\', bs); } bs = 0; sb.Append(c); }
     sb.Append('\\', bs * 2); sb.Append('"'); return sb.ToString();
   }
-  static int Fail(string what) { Console.Error.WriteLine("opencode-sandbox: " + what + " failed (win32 error " + Marshal.GetLastWin32Error() + ")"); return 125; }
+  static int Fail(string what) { Console.Error.WriteLine("allde-sandbox: " + what + " failed (win32 error " + Marshal.GetLastWin32Error() + ")"); return 125; }
   static bool IsConsole(IntPtr h) { uint m; return h != IntPtr.Zero && h != new IntPtr(-1) && GetConsoleMode(h, out m); }
   static COORD WindowSize(IntPtr hout) {
     CSBI i; var c = new COORD(); c.X = 120; c.Y = 30;
@@ -99,7 +99,7 @@ static class OcLowIl {
     if (!CreatePipe(out outR, out outW, IntPtr.Zero, 0)) return Fail("CreatePipe");
     COORD size = WindowSize(hout); IntPtr hpc;
     int hr = CreatePseudoConsole(size, inR, outW, 0, out hpc);
-    if (hr != 0) { Console.Error.WriteLine("opencode-sandbox: CreatePseudoConsole failed (hresult " + hr + ")"); return 125; }
+    if (hr != 0) { Console.Error.WriteLine("allde-sandbox: CreatePseudoConsole failed (hresult " + hr + ")"); return 125; }
     CloseHandle(inR); CloseHandle(outW);
     IntPtr attrSize = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref attrSize);
     IntPtr attrs = Marshal.AllocHGlobal(attrSize);
@@ -147,13 +147,13 @@ static class OcLowIl {
     return (int)code;
   }
   static int Main(string[] args) {
-    if (args.Length == 1 && args[0] == "--version") { Console.WriteLine("opencode-lowil 2"); return 0; }
-    if (args.Length >= 2 && args[0] == "--opencode-relay") {
+    if (args.Length == 1 && args[0] == "--version") { Console.WriteLine("allde-lowil 2"); return 0; }
+    if (args.Length >= 2 && args[0] == "--allde-relay") {
       var rc = new StringBuilder();
       for (int i = 1; i < args.Length; i++) { if (i > 1) rc.Append(' '); rc.Append(Quote(args[i])); }
       return Relay(rc.ToString());
     }
-    if (args.Length < 1) { Console.Error.WriteLine("usage: opencode-lowil <program> [args...]"); return 2; }
+    if (args.Length < 1) { Console.Error.WriteLine("usage: allde-lowil <program> [args...]"); return 2; }
     IntPtr token, low, sid;
     if (!OpenProcessToken(GetCurrentProcess(), 0x0001 | 0x0002 | 0x0008 | 0x0080 | 0x0100, out token)) return Fail("OpenProcessToken");
     if (!DuplicateTokenEx(token, 0x02000000, IntPtr.Zero, 2, 1, out low)) return Fail("DuplicateTokenEx");
@@ -161,8 +161,8 @@ static class OcLowIl {
     var tml = new TML(); tml.Label.Sid = sid; tml.Label.Attributes = 0x20;
     if (!SetTokenInformation(low, 25, ref tml, Marshal.SizeOf(typeof(TML)) + GetLengthSid(sid))) return Fail("SetTokenInformation(Low)");
     var cmd = new StringBuilder();
-    bool relay = IsConsole(GetStdHandle(-10)) && IsConsole(GetStdHandle(-11)) && Environment.GetEnvironmentVariable("OPENCODE_SANDBOX_NO_RELAY") == null;
-    if (relay) { cmd.Append(Quote(System.Reflection.Assembly.GetExecutingAssembly().Location)); cmd.Append(" --opencode-relay"); }
+    bool relay = IsConsole(GetStdHandle(-10)) && IsConsole(GetStdHandle(-11)) && Environment.GetEnvironmentVariable("ALLDE_SANDBOX_NO_RELAY") == null;
+    if (relay) { cmd.Append(Quote(System.Reflection.Assembly.GetExecutingAssembly().Location)); cmd.Append(" --allde-relay"); }
     for (int i = 0; i < args.Length; i++) { if (i > 0 || relay) cmd.Append(' '); cmd.Append(Quote(args[i])); }
     IntPtr job = CreateJobObject(IntPtr.Zero, null);
     if (job != IntPtr.Zero) { var info = new JELI(); info.Basic.LimitFlags = 0x2000; SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(JELI))); }
@@ -179,7 +179,7 @@ static class OcLowIl {
 `;
 
 export function sandboxMode(configured, env = process.env) {
-  const raw = String(env.OPENCODE_SANDBOX_MODE || configured || 'off').trim().toLowerCase();
+  const raw = String(env.ALLDE_SANDBOX_MODE || configured || 'off').trim().toLowerCase();
   return SANDBOX_MODES.includes(raw) ? raw : 'off';
 }
 
@@ -190,9 +190,9 @@ export function isSandboxToggleOn(value) {
   return String(value).trim().toLowerCase() !== 'off';
 }
 
-/** Mode for the managed terminals: the 「隔离沙箱」 toggle (chat.agent.sandbox.enabledWindows); OPENCODE_SANDBOX_MODE overrides. */
+/** Mode for the managed terminals: the 「隔离沙箱」 toggle (chat.agent.sandbox.enabledWindows); ALLDE_SANDBOX_MODE overrides. */
 export function sandboxModeFromToggle(toggleValue, env = process.env) {
-  if (env.OPENCODE_SANDBOX_MODE) return sandboxMode(void 0, env);
+  if (env.ALLDE_SANDBOX_MODE) return sandboxMode(void 0, env);
   return isSandboxToggleOn(toggleValue) ? 'workspace-write' : 'off';
 }
 
@@ -202,7 +202,7 @@ function localAppData(env) {
 
 /** Writable scratch inside LocalLow so tools that need TMP keep working at Low integrity. */
 export function lowTempDir(env = process.env) {
-  const dir = path.join(path.dirname(localAppData(env)), 'LocalLow', 'OpenCode', 'tmp');
+  const dir = path.join(path.dirname(localAppData(env)), 'LocalLow', 'AllDe', 'tmp');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -216,18 +216,18 @@ function findCsc(env) {
 }
 
 let cachedLauncher = null;
-/** Compiles the launcher once per source hash into %LOCALAPPDATA%\OpenCode\sandbox and returns its path. */
+/** Compiles the launcher once per source hash into %LOCALAPPDATA%\AllDe\sandbox and returns its path. */
 export function ensureLowIlLauncher(env = process.env) {
   if (process.platform !== 'win32') throw new Error('SANDBOX_UNSUPPORTED: 低完整性沙箱只支持 Windows。');
   if (cachedLauncher && fs.existsSync(cachedLauncher)) return cachedLauncher;
   const hash = crypto.createHash('sha256').update(LAUNCHER_SOURCE).digest('hex').slice(0, 12);
-  const dir = path.join(localAppData(env), 'OpenCode', 'sandbox');
-  const exe = path.join(dir, `opencode-lowil-${hash}.exe`);
+  const dir = path.join(localAppData(env), 'AllDe', 'sandbox');
+  const exe = path.join(dir, `allde-lowil-${hash}.exe`);
   if (!fs.existsSync(exe)) {
     const csc = findCsc(env);
-    if (!csc) throw new Error('SANDBOX_UNAVAILABLE: 找不到 .NET Framework 4 的 csc.exe，无法生成沙箱启动器。请关闭 opencode.sandbox.mode 或安装 .NET Framework 4.x。');
+    if (!csc) throw new Error('SANDBOX_UNAVAILABLE: 找不到 .NET Framework 4 的 csc.exe，无法生成沙箱启动器。请关闭 allde.sandbox.mode 或安装 .NET Framework 4.x。');
     fs.mkdirSync(dir, { recursive: true });
-    const src = path.join(dir, `opencode-lowil-${hash}.cs`);
+    const src = path.join(dir, `allde-lowil-${hash}.cs`);
     fs.writeFileSync(src, LAUNCHER_SOURCE, 'utf8');
     const tmp = exe + '.' + process.pid + '.tmp.exe';
     try {
@@ -275,7 +275,7 @@ export function ensureLowIlMsysRuntime(gitRoot, env = process.env) {
   if (!fs.existsSync(dll)) return null;
   const st = fs.statSync(dll);
   const key = crypto.createHash('sha256').update(`${path.resolve(gitRoot).toLowerCase()}|${st.size}|${Math.round(st.mtimeMs)}`).digest('hex').slice(0, 12);
-  const root = path.join(localAppData(env), 'OpenCode', 'sandbox', `msys-${key}`);
+  const root = path.join(localAppData(env), 'AllDe', 'sandbox', `msys-${key}`);
   if (msysRuntimeCache.get(key) === root || fs.existsSync(path.join(root, '.complete'))) { msysRuntimeCache.set(key, root); return root; }
   const tmpRoot = `${root}.${process.pid}.tmp`;
   removeTree(tmpRoot);
@@ -367,7 +367,7 @@ export function labelFolderForLowWrites(folder, env = process.env) {
       }
     }
     if (second) {
-      // OpenCode: 目录属主是 Administrators（例如在管理员权限下创建）时普通用户改不了标签——弹一次 UAC，以管理员身份只执行这一条 icacls。
+      // AllDe: 目录属主是 Administrators（例如在管理员权限下创建）时普通用户改不了标签——弹一次 UAC，以管理员身份只执行这一条 icacls。
       const q = (v) => `'${String(v).replace(/'/g, "''")}'`;
       const script = `$p = Start-Process -FilePath 'icacls.exe' -ArgumentList @(${q('"' + folder + '"')}, '/setintegritylevel', '(OI)(CI)low') -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode`;
       try {
@@ -390,7 +390,7 @@ export function applyLowIlSandbox(spec, { mode, writableRoots = [], env = proces
   const missing = foldersMissingLowLabel(writableRoots);
   if (missing.length) {
     const error = new Error('SANDBOX_LABEL_REQUIRED: 「隔离沙箱」已开启，但工作区目录还没有低完整性写入标签，沙箱终端不会启动（不会退回到无沙箱运行）：' +
-      missing.join('；') + '。已在 OpenCode 通知里提供「为工作区启用沙箱写入」按钮，由用户点击后执行；AI 不要自行运行 icacls，也不要重试命令，请告诉用户点击该按钮，或在「权限」菜单关闭「隔离沙箱」。');
+      missing.join('；') + '。已在 AllDe 通知里提供「为工作区启用沙箱写入」按钮，由用户点击后执行；AI 不要自行运行 icacls，也不要重试命令，请告诉用户点击该按钮，或在「权限」菜单关闭「隔离沙箱」。');
     error.code = 'SANDBOX_LABEL_REQUIRED';
     error.missing = missing;
     throw error;
@@ -413,7 +413,7 @@ export function applyLowIlSandbox(spec, { mode, writableRoots = [], env = proces
     ...spec,
     executable: launcher,
     args: [shellExecutable, ...(spec.args || [])],
-    env: { ...shellEnv, TMP: tmp, TEMP: tmp, TMPDIR: tmp, OPENCODE_SANDBOX: 'low-integrity' },
+    env: { ...shellEnv, TMP: tmp, TEMP: tmp, TMPDIR: tmp, ALLDE_SANDBOX: 'low-integrity' },
     sandbox: { mode, launcher, writableRoots, msysRoot }
   };
 }

@@ -1,5 +1,5 @@
-// hark-winctl: OpenCode 原生桌面控制工具（取代外部 MCP「Windows-MCP」）。
-// 底层是随扩展发布的 runtime/winctl/opencode-winctl.exe（源码 vendor/opencode-winctl，C#/.NET Framework 4.x，JSON 行协议走 stdin/stdout）。
+// hark-winctl: AllDe 原生桌面控制工具（取代外部 MCP「Windows-MCP」）。
+// 底层是随扩展发布的 runtime/winctl/allde-winctl.exe（源码 vendor/allde-winctl，C#/.NET Framework 4.x，JSON 行协议走 stdin/stdout）。
 // 工具与 see_now 一样登记在文件工具表（module-0030）里，因此编辑器原生对话与 Bridge 共用同一套定义、门禁与权限类别。
 // 不再提供的旧工具：PowerShell/FileSystem/Process/Registry/Scrape/Screenshot/Snapshot/Notification
 // （分别用 run_command、read_files/apply_patch、browser_open、see_now 代替）；ControlStatus 与 DisplayInventory 合并为 desktop_status。
@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const WINDOW_PARAM = { type: 'string', description: '目标窗口："hwnd:<id>"（来自 desktop_windows）、标题或进程名的一部分；不填 = 当前前台窗口。' };
 const TARGET_PARAM = { type: 'string', description: '控件：上一次 desktop_inspect 的标签（如 12 或 "#12"），或控件名字。' };
-const ALLOW_SELF_PARAM = { type: 'boolean', description: '允许操作 OpenCode 自己的窗口（默认拒绝；仅在用户明确要求时设为 true）。' };
+const ALLOW_SELF_PARAM = { type: 'boolean', description: '允许操作 AllDe 自己的窗口（默认拒绝；仅在用户明确要求时设为 true）。' };
 const POINT_X = { type: 'integer', description: '屏幕 X（物理像素）。' };
 const POINT_Y = { type: 'integer', description: '屏幕 Y（物理像素）。' };
 const GATE_NOTE = '用户正在用键鼠时，每一步先等用户静止 3 秒（60 秒仍未静止返回 USER_ACTIVE）；用户按 Ctrl+Shift+Alt+Backspace 关闭 AI 桌面控制时返回 CONTROL_OFF，不要重试。';
@@ -29,7 +29,7 @@ export const DESKTOP_TOOL_DEFINITIONS = Object.freeze([
     'Windows 桌面控制状态：AI 桌面控制是否开启、用户是否正在操作键鼠、前台窗口、光标位置、各显示器范围与缩放（物理像素坐标）、可用 OCR 语言。看屏幕内容请用 see_now。',
     {}, [], { readOnlyHint: true, idempotentHint: true }),
   tool('desktop_windows', '列出窗口',
-    '列出顶层窗口（前面的在上层），只读 Win32，毫秒级：hwnd、进程、标题、位置、状态，以及是否前台、无响应、被模态框挡住、管理员窗口（UIPI_BLOCKED，无法操作）、是否 OpenCode 自身。hwnd 用作其他桌面工具的 window="hwnd:<id>"。',
+    '列出顶层窗口（前面的在上层），只读 Win32，毫秒级：hwnd、进程、标题、位置、状态，以及是否前台、无响应、被模态框挡住、管理员窗口（UIPI_BLOCKED，无法操作）、是否 AllDe 自身。hwnd 用作其他桌面工具的 window="hwnd:<id>"。',
     { query: { type: 'string', description: '按标题或进程名过滤（子串）。' }, include_minimized: { type: 'boolean', description: '包含最小化窗口，默认 true。' } },
     [], { readOnlyHint: true, idempotentHint: true }),
   tool('desktop_inspect', '读取窗口',
@@ -160,15 +160,15 @@ let configuredExe;
 let controlEnabled = true;
 let client;
 
-/** 扩展激活时告知扩展目录，用来定位 runtime/winctl/opencode-winctl.exe。 */
+/** 扩展激活时告知扩展目录，用来定位 runtime/winctl/allde-winctl.exe。 */
 export function configureDesktopControl({ extensionPath } = {}) {
-  if (extensionPath) configuredExe = path.join(extensionPath, 'runtime', 'winctl', 'opencode-winctl.exe');
+  if (extensionPath) configuredExe = path.join(extensionPath, 'runtime', 'winctl', 'allde-winctl.exe');
 }
 
 export function desktopControlExecutable() {
-  const candidates = [process.env.OPENCODE_WINCTL_EXE, configuredExe];
-  // 打包后本模块位于 extensions/opencode/dist/extension.js
-  if (typeof __dirname === 'string') candidates.push(path.join(__dirname, '..', 'runtime', 'winctl', 'opencode-winctl.exe'));
+  const candidates = [process.env.ALLDE_WINCTL_EXE, configuredExe];
+  // 打包后本模块位于 extensions/allde/dist/extension.js
+  if (typeof __dirname === 'string') candidates.push(path.join(__dirname, '..', 'runtime', 'winctl', 'allde-winctl.exe'));
   for (const item of candidates) if (item && fs.existsSync(item)) return item;
   return undefined;
 }
@@ -182,7 +182,7 @@ class WinctlClient {
     this.idleTimer = undefined;
     this.ready = new Promise((resolve, reject) => { this.readyResolve = resolve; this.readyReject = reject; });
     const hostExe = path.basename(process.execPath || '');
-    const env = { ...process.env, OPENCODE_WINCTL_HOST_EXE: /^node(\.exe)?$/i.test(hostExe) ? '' : hostExe };
+    const env = { ...process.env, ALLDE_WINCTL_HOST_EXE: /^node(\.exe)?$/i.test(hostExe) ? '' : hostExe };
     delete env.ELECTRON_RUN_AS_NODE;
     this.child = spawn(exe, ['--enabled', controlEnabled ? '1' : '0'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
     this.child.stdout.setEncoding('utf8');
@@ -267,7 +267,7 @@ function getClient() {
   if (client) return client;
   const exe = desktopControlExecutable();
   if (!exe) {
-    const error = new Error('找不到桌面控制助手 runtime/winctl/opencode-winctl.exe（安装不完整，或源码未编译：node vendor/opencode-winctl/build.cjs）。');
+    const error = new Error('找不到桌面控制助手 runtime/winctl/allde-winctl.exe（安装不完整，或源码未编译：node vendor/allde-winctl/build.cjs）。');
     error.code = 'WINCTL_MISSING';
     throw error;
   }

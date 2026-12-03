@@ -285,7 +285,7 @@ var ChatContextUsageWidget = class extends Disposable {
     return { maxOutputTokens, totalContextWindow };
   }
   updateFromResponse(response, modelId) {
-    if (String(modelId || "").includes("oc-duty:") || String(this._selectedModelId || "").includes("oc-duty:") || response?.result?.metadata?.opencodeTurnUsage?.duty) { this._currentData.set(void 0, void 0); this.hide(); return; }
+    if (String(modelId || "").includes("oc-duty:") || String(this._selectedModelId || "").includes("oc-duty:") || response?.result?.metadata?.alldeTurnUsage?.duty) { this._currentData.set(void 0, void 0); this.hide(); return; }
     const usage = response.usage;
     const effectiveModelId = usage?.actualModelId ?? modelId;
     const contextWindow = this.resolveContextWindow(this._selectedModelId) ?? this.resolveContextWindow(effectiveModelId);

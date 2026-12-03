@@ -133,7 +133,7 @@ async function startAgentHost() {
     const agentSdkDownloader = runtimeServices.agentSdkDownloader;
     const providerService = runtimeServices.providerService;
     sdkDownloadProgress = runtime.sdkDownloadProgress;
-    if (productService.opencodeBundledCopilot !== false) {
+    if (productService.alldeBundledCopilot !== false) {
       providerService.registerProvider(instantiationService.createInstance(CopilotAgent));
     }
     if (isAgentEnabled(process.env[AgentHostClaudeAgentEnabledEnvVar], true) && (!environmentService.isBuilt || agentSdkDownloader.isAvailable(ClaudeSdkPackage))) {

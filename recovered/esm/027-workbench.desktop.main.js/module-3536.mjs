@@ -399,8 +399,8 @@ registerAction2(class extends Action2 {
   async run(accessor) {
     try {
       const commandService = accessor.get(ICommandService);
-      if (CommandsRegistry.getCommand("opencode.manageThemes")) {
-        await commandService.executeCommand("opencode.manageThemes");
+      if (CommandsRegistry.getCommand("allde.manageThemes")) {
+        await commandService.executeCommand("allde.manageThemes");
         return;
       }
     } catch {}
@@ -467,8 +467,8 @@ registerAction2(class extends Action2 {
   async run(accessor) {
     try {
       const commandService = accessor.get(ICommandService);
-      if (CommandsRegistry.getCommand("opencode.manageThemes")) {
-        await commandService.executeCommand("opencode.manageThemes", "tree");
+      if (CommandsRegistry.getCommand("allde.manageThemes")) {
+        await commandService.executeCommand("allde.manageThemes", "tree");
         return;
       }
     } catch {}
@@ -505,8 +505,8 @@ registerAction2(class extends Action2 {
   async run(accessor) {
     try {
       const commandService = accessor.get(ICommandService);
-      if (CommandsRegistry.getCommand("opencode.manageThemes")) {
-        await commandService.executeCommand("opencode.manageThemes", "icons");
+      if (CommandsRegistry.getCommand("allde.manageThemes")) {
+        await commandService.executeCommand("allde.manageThemes", "icons");
         return;
       }
     } catch {}
@@ -542,8 +542,8 @@ registerAction2(class extends Action2 {
   async run(accessor) {
     try {
       const commandService = accessor.get(ICommandService);
-      if (CommandsRegistry.getCommand("opencode.manageThemes")) {
-        await commandService.executeCommand("opencode.manageThemes");
+      if (CommandsRegistry.getCommand("allde.manageThemes")) {
+        await commandService.executeCommand("allde.manageThemes");
         return;
       }
     } catch {}
@@ -799,8 +799,8 @@ registerAction2(class extends Action2 {
   async run(accessor) {
     try {
       const commandService = accessor.get(ICommandService);
-      if (CommandsRegistry.getCommand("opencode.openMarket")) {
-        await commandService.executeCommand("opencode.openMarket", "theme");
+      if (CommandsRegistry.getCommand("allde.openMarket")) {
+        await commandService.executeCommand("allde.openMarket", "theme");
         return;
       }
     } catch {}
@@ -843,9 +843,9 @@ registerAction2(class extends Action2 {
 
 CommandsRegistry.registerCommand("workbench.action.selectThemeQuickPick", (accessor) => accessor.get(ICommandService).executeCommand(SelectColorThemeCommandId, { quickPick: true }));
 
-// OpenCode theme-selector-v1: 内部命令供 opencode.themes 模态窗口读取与实时应用颜色主题、自动日夜切换、文件图标/产品图标主题及强调色覆盖
+// AllDe theme-selector-v1: 内部命令供 allde.themes 模态窗口读取与实时应用颜色主题、自动日夜切换、文件图标/产品图标主题及强调色覆盖
 var OC_THEME_HELPER_CMDS = (() => {
-  CommandsRegistry.registerCommand("_opencode.themes.state", async (accessor) => {
+  CommandsRegistry.registerCommand("_allde.themes.state", async (accessor) => {
     const themeService = accessor.get(IWorkbenchThemeService);
     const configurationService = accessor.get(IConfigurationService);
     const colorThemes = await themeService.getColorThemes();
@@ -887,7 +887,7 @@ var OC_THEME_HELPER_CMDS = (() => {
         }))
       ],
       productIconThemes: [
-        { id: DEFAULT_PRODUCT_ICON_THEME_ID, settingsId: ThemeSettingDefaults.PRODUCT_ICON_THEME, label: "默认产品图标（Fluent / Codicons）", description: "OpenCode 内置界面图标" },
+        { id: DEFAULT_PRODUCT_ICON_THEME_ID, settingsId: ThemeSettingDefaults.PRODUCT_ICON_THEME, label: "默认产品图标（Fluent / Codicons）", description: "AllDe 内置界面图标" },
         ...productIconThemes.filter((t) => t.id !== DEFAULT_PRODUCT_ICON_THEME_ID).map((t) => ({
           id: t.id,
           settingsId: t.settingsId,
@@ -897,7 +897,7 @@ var OC_THEME_HELPER_CMDS = (() => {
       ]
     };
   });
-  CommandsRegistry.registerCommand("_opencode.themes.apply", async (accessor, payload) => {
+  CommandsRegistry.registerCommand("_allde.themes.apply", async (accessor, payload) => {
     const req = payload && typeof payload === "object" ? payload : {};
     const themeService = accessor.get(IWorkbenchThemeService);
     const configurationService = accessor.get(IConfigurationService);

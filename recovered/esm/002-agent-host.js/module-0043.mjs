@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/zod/v4/core/schemas.js
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { $ZodAsyncError, $ZodEncodeError, $constructor, config, globalConfig } from "./module-0039.mjs";
 import { version } from "./module-0047.mjs";
 import { aborted, allowsEval, cached, cleanRegex, defineLazy, esc, escapeRegex, explicitlyAborted, finalizeIssue, getEnumValues, isObject, isPlainObject, issue, optionalKeys, prefixIssues, propertyKeyTypes } from "./module-0042.mjs";
@@ -12,7 +12,7 @@ import { Doc } from "./module-0046.mjs";
 
 
 // node_modules/zod/v4/core/schemas.js
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/zod/v4/core/schemas.js

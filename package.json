@@ -1,5 +1,5 @@
 {
-  "name": "opencode-source-recovery",
+  "name": "allde-source-recovery",
   "version": "1.0.0-recovered.33",
   "private": true,
   "description": "Buildable recovered JavaScript application sources; original TypeScript types are not restored",

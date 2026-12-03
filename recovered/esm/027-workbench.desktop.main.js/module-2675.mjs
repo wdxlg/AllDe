@@ -32,9 +32,9 @@ var PromptLaunchersAICustomizationWelcomePage = class extends Disposable {
     this.categoryDescriptions = [
       {
         id: AICustomizationManagementSection.Bridge,
-        label: localizeBridge("opencodeBridge.navigationLabel", "Bridge"),
+        label: localizeBridge("alldeBridge.navigationLabel", "Bridge"),
         icon: Codicon.radioTower,
-        description: localizeBridge("opencodeBridge.navigationDescription", "Expose OpenCode tools as a remote Streamable HTTP MCP endpoint."),
+        description: localizeBridge("alldeBridge.navigationDescription", "Expose AllDe tools as a remote Streamable HTTP MCP endpoint."),
         settingsOnly: true
       },
       {
@@ -53,9 +53,9 @@ var PromptLaunchersAICustomizationWelcomePage = class extends Disposable {
       },
       {
         id: AICustomizationManagementSection.MultiModel,
-        label: localizeMultiModel("opencodeMultiModel.navigationLabel", "Multi-Model Rounds"),
+        label: localizeMultiModel("alldeMultiModel.navigationLabel", "Multi-Model Rounds"),
         icon: Codicon.gitMerge,
-        description: localizeMultiModel("opencodeMultiModel.navigationDescription", "Merge model, read-only verification, and branch limits for multi-model rounds."),
+        description: localizeMultiModel("alldeMultiModel.navigationDescription", "Merge model, read-only verification, and branch limits for multi-model rounds."),
         settingsOnly: true
       },
       {

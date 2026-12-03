@@ -4,8 +4,8 @@ const cp = require('node:child_process');
 const crypto = require('node:crypto');
 
 const API_BASE = 'https://api.github.com';
-const WORKFLOW_FILE = 'opencode-agent.yml';
-const SECRET_KEY = 'opencode.cloud.github.token';
+const WORKFLOW_FILE = 'allde-agent.yml';
+const SECRET_KEY = 'allde.cloud.github.token';
 
 function execFileText(cmd, args, { cwd, timeout = 10000 } = {}) {
 	return new Promise((resolve, reject) => {
@@ -134,7 +134,7 @@ function createGitHubCloudClient({ vscode, secrets, log = () => {} } = {}) {
 				Authorization: `Bearer ${auth.token}`,
 				Accept: 'application/vnd.github+json',
 				'X-GitHub-Api-Version': '2022-11-28',
-				'User-Agent': 'OpenCode-Cloud',
+				'User-Agent': 'AllDe-Cloud',
 				...(body ? { 'Content-Type': 'application/json' } : {})
 			},
 			body: body ? JSON.stringify(body) : undefined
@@ -328,7 +328,7 @@ function createGitHubCloudClient({ vscode, secrets, log = () => {} } = {}) {
 					base: String(branch || 'main').trim() || 'main',
 					model: String(model || '').trim(),
 					run_id: runId,
-					secret_name: 'OPENCODE_API_KEY'
+					secret_name: 'ALLDE_API_KEY'
 				}
 			}
 		});

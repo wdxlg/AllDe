@@ -1006,7 +1006,7 @@ registerAction2(class SetModelSessionAction extends Action2 {
     await sessionsManagementService.renameSession(session, finalTitle);
     try {
       const seatName = globalThis.__ocExtractDutySeatForSession?.(res, chatService) || "";
-      await commandService.executeCommand("opencode.duty.setSeatModel", {
+      await commandService.executeCommand("allde.duty.setSeatModel", {
         seatName,
         sessionResource: res?.toString?.() ?? "",
         model: modelName,

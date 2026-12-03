@@ -23,29 +23,29 @@ var ChatModeKind = /* @__PURE__ */ ((ChatModeKind2) => {
   return ChatModeKind2;
 })(ChatModeKind || {});
 
-// OpenCode: 对话工具权限模式——对话面板标题行「权限」按钮（设置 opencode.chat.permissionMode），
+// AllDe: 对话工具权限模式——对话面板标题行「权限」按钮（设置 allde.chat.permissionMode），
 // 取代已删除的旧「默认审批」权限级别体系（默认审批 / 自动批准 / Autopilot）及其默认设置。
 // ask = 每次询问；auto = 自动允许；fullAuto = 全自动（自动允许 + 所有提问自动选推荐项 + 交接自动发送）；readonly = 只读。
-var OPENCODE_PERMISSION_MODE_SETTING = "opencode.chat.permissionMode";
+var ALLDE_PERMISSION_MODE_SETTING = "allde.chat.permissionMode";
 
-var OPENCODE_PERMISSION_MODES = ["ask", "auto", "fullAuto", "readonly"];
+var ALLDE_PERMISSION_MODES = ["ask", "auto", "fullAuto", "readonly"];
 
-function normalizeOpenCodePermissionMode(value2) {
+function normalizeAllDePermissionMode(value2) {
   return value2 === "auto" || value2 === "fullAuto" || value2 === "readonly" ? value2 : "ask";
 }
 
-function getOpenCodePermissionMode(configurationService) {
-  return normalizeOpenCodePermissionMode(configurationService?.getValue(OPENCODE_PERMISSION_MODE_SETTING));
+function getAllDePermissionMode(configurationService) {
+  return normalizeAllDePermissionMode(configurationService?.getValue(ALLDE_PERMISSION_MODE_SETTING));
 }
 
 /** 自动允许或全自动：工具调用默认免确认（单个类别 / 工具设的「禁止」「询问」仍由 ocToolPermissionDecision 优先执行）。 */
-function isOpenCodeAutoApproveMode(configurationService) {
-  const mode = getOpenCodePermissionMode(configurationService);
+function isAllDeAutoApproveMode(configurationService) {
+  const mode = getAllDePermissionMode(configurationService);
   return mode === "auto" || mode === "fullAuto";
 }
 
-function isOpenCodeFullAutoMode(configurationService) {
-  return getOpenCodePermissionMode(configurationService) === "fullAuto";
+function isAllDeFullAutoMode(configurationService) {
+  return getAllDePermissionMode(configurationService) === "fullAuto";
 }
 
 var ChatAgentLocation = /* @__PURE__ */ ((ChatAgentLocation5) => {
@@ -235,9 +235,9 @@ var OPEN_WORKSPACE_IN_AGENTS_WINDOW_COMMAND_ID = "workbench.action.openWorkspace
 
 var OPEN_AGENTS_WINDOW_COMMAND_ID = "workbench.action.openAgentsWindow";
 
-var OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED = product_default.opencodeAgentsWindowEnabled !== false;
+var ALLDE_NATIVE_AGENTS_WINDOW_ENABLED = product_default.alldeAgentsWindowEnabled !== false;
 
-var OPEN_AGENTS_WINDOW_PRECONDITION = OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED ? ContextKeyExpr.and(
+var OPEN_AGENTS_WINDOW_PRECONDITION = ALLDE_NATIVE_AGENTS_WINDOW_ENABLED ? ContextKeyExpr.and(
   ChatEntitlementContextKeys.Setup.hidden.negate(),
   ChatEntitlementContextKeys.Setup.disabledInWorkspace.negate(),
   IsSessionsWindowContext.negate(),
@@ -250,7 +250,7 @@ var ChatEditorTitleMaxLength = 30;
 var CONTEXT_MODELS_EDITOR = new RawContextKey("inModelsEditor", false);
 
 var CONTEXT_MODELS_SEARCH_FOCUS = new RawContextKey("inModelsSearch", false);
-// OpenCode 018 compat: sessions-only modules still validate legacy permission level strings
+// AllDe 018 compat: sessions-only modules still validate legacy permission level strings
 var chatPermissionLevelsCompat = new Set(["default", "assisted", "autoApprove", "autopilot"]);
 function isChatPermissionLevel(level) {
   return chatPermissionLevelsCompat.has(level);
@@ -270,4 +270,4 @@ function getChatPermissionLevelFromDefaultConfiguration(value2) {
   }
 }
 
-export { isChatPermissionLevel, getChatPermissionLevelFromDefaultConfiguration, isChatInputModel, isSupportedChatFileScheme, getComputedDefaultSessionType, isNewChatSessionTypeUsable, getLocalFallbackSessionTypeSelectionReason, getDefaultNewChatSessionType, getDefaultNewChatSessionTypeAndReasonFromServices, getDefaultNewChatSessionTypeAndReason, getUsableRememberedSessionType, recordUserSelectedSessionType, isCopilotHarnessDefault, isCopilotHarnessPreferred, isEditorLocalAgentEnabled, isVisibleEditorChatSessionType, getVisibleNonLocalEditorChatSessionTypes, ChatModeKind, ChatAgentLocation, chatAlwaysUnsupportedFileSchemes, chatInputSchemes, MANAGE_CHAT_COMMAND_ID, CHAT_OPEN_AGENT_HOST_CHAT_COMMAND_ID, CHAT_SUBAGENT_RESOURCE_QUERY_PARAM, OPEN_WORKSPACE_IN_AGENTS_WINDOW_COMMAND_ID, OPEN_AGENTS_WINDOW_COMMAND_ID, OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED, OPEN_AGENTS_WINDOW_PRECONDITION, ChatEditorTitleMaxLength, CONTEXT_MODELS_EDITOR, CONTEXT_MODELS_SEARCH_FOCUS, OPENCODE_PERMISSION_MODE_SETTING, OPENCODE_PERMISSION_MODES, normalizeOpenCodePermissionMode, getOpenCodePermissionMode, isOpenCodeAutoApproveMode, isOpenCodeFullAutoMode };
+export { isChatPermissionLevel, getChatPermissionLevelFromDefaultConfiguration, isChatInputModel, isSupportedChatFileScheme, getComputedDefaultSessionType, isNewChatSessionTypeUsable, getLocalFallbackSessionTypeSelectionReason, getDefaultNewChatSessionType, getDefaultNewChatSessionTypeAndReasonFromServices, getDefaultNewChatSessionTypeAndReason, getUsableRememberedSessionType, recordUserSelectedSessionType, isCopilotHarnessDefault, isCopilotHarnessPreferred, isEditorLocalAgentEnabled, isVisibleEditorChatSessionType, getVisibleNonLocalEditorChatSessionTypes, ChatModeKind, ChatAgentLocation, chatAlwaysUnsupportedFileSchemes, chatInputSchemes, MANAGE_CHAT_COMMAND_ID, CHAT_OPEN_AGENT_HOST_CHAT_COMMAND_ID, CHAT_SUBAGENT_RESOURCE_QUERY_PARAM, OPEN_WORKSPACE_IN_AGENTS_WINDOW_COMMAND_ID, OPEN_AGENTS_WINDOW_COMMAND_ID, ALLDE_NATIVE_AGENTS_WINDOW_ENABLED, OPEN_AGENTS_WINDOW_PRECONDITION, ChatEditorTitleMaxLength, CONTEXT_MODELS_EDITOR, CONTEXT_MODELS_SEARCH_FOCUS, ALLDE_PERMISSION_MODE_SETTING, ALLDE_PERMISSION_MODES, normalizeAllDePermissionMode, getAllDePermissionMode, isAllDeAutoApproveMode, isAllDeFullAutoMode };

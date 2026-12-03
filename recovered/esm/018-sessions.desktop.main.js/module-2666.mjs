@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureActions.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureActions.ts
 import { bridgeStartupFailureDiagnostics } from "./module-2665.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStartupFailureActions.ts
-var BRIDGE_SHOW_LOG_COMMAND = "opencode.bridge.showLog";
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStartupFailureActions.ts
+var BRIDGE_SHOW_LOG_COMMAND = "allde.bridge.showLog";
 
 var OPEN_SETTINGS_COMMAND3 = "workbench.action.openSettings";
 

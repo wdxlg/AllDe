@@ -14,9 +14,9 @@ import { ocJobPresentOutput, ocJobCleanOutput, ocJobLooksLikePrompt, ocJobSettin
 import { ocApprovalMatch, ocApprovalLearn, ocApprovalEnabled, ocApprovalSetSettings, ocRegisterApprovalCommands } from './oc-approval-rules.mjs';
 import { readOcChatPermissionSettings, resolveOcChatToolPermission } from './module-0140.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/ide-tool-broker.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/ide-tool-broker.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { parseManagedPrompt, windowsManagedBashProtocol } from "./module-0169.mjs";
 import { ManagedCommandCanceller, NATIVE_MANAGED_COMMAND_OWNER_ID, forceCancellationRequiresConfirmation, managedCommandNotAccessibleError, currentManagedCommandCaller, sameManagedCommandCaller } from "./module-0138.mjs";
 import { isManagedTerminalIdleExpired, managedTerminalIdleDelay } from "./module-0168.mjs";
@@ -34,8 +34,8 @@ import { validateToolInput } from "./module-0041.mjs";
 import { resolveSafePath } from "./module-0038.mjs";
 
 
-// extensions/opencode/src/ide-tool-broker.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/ide-tool-broker.ts
+init_define_ALLDE_BUILD_INFO();
 
 var child_process = __toESM(require("node:child_process"));
 
@@ -50,7 +50,7 @@ var import_node_string_decoder = require("node:string_decoder");
 var vscode15 = __toESM(require("vscode"));
 
 
-// extensions/opencode/src/ide-tool-broker.ts
+// extensions/allde/src/ide-tool-broker.ts
 var COMMON_EXCLUDES = /* @__PURE__ */ new Set([".git", "node_modules", "dist", "build", "coverage", ".next", "target", "vendor"]);
 
 var MAX_CAPTURED_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -80,9 +80,9 @@ var MAX_TYPED_COMMAND_CHARS = 72;
 var RUNNING_CAP_WAIT_MS = 15e3;
 
 // run-fix: a foreground command that outlived its timeout_ms and whose output nobody has read for this long is
-// terminated so it stops holding a terminal. Env OPENCODE_RUN_COMMAND_REAP_MS overrides; 0 disables.
+// terminated so it stops holding a terminal. Env ALLDE_RUN_COMMAND_REAP_MS overrides; 0 disables.
 function runCommandReapMs() {
-  const raw = Number(globalThis.process?.env?.OPENCODE_RUN_COMMAND_REAP_MS);
+  const raw = Number(globalThis.process?.env?.ALLDE_RUN_COMMAND_REAP_MS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 120 * 6e4; /*meow:reap*/ // meow-borrow-20261125: a timed-out command is a background job now; only reap it after 2 h unread
 }
 
@@ -90,11 +90,11 @@ var MAX_ECHO_HUNT_BYTES = 1024 * 1024;
 
 var MAX_GATE_HELD_CHARS = 512 * 1024;
 
-var MANAGED_TERMINAL_NAME = /^OpenCode · \d+$/;
+var MANAGED_TERMINAL_NAME = /^AllDe · \d+$/;
 
 var CHAT_CAPTURE_COLUMNS = 1e3;
 
-var CHAT_CAPTURE_INPUT_KEY = "__opencodeChatCapture";
+var CHAT_CAPTURE_INPUT_KEY = "__alldeChatCapture";
 
 var nodePtyModule;
 
@@ -117,14 +117,14 @@ function getNodePty() {
     }
   }
   const detail = lastError instanceof Error ? ` ${lastError.message}` : "";
-  throw new Error(`OpenCode could not load the bundled node-pty runtime from ${vscode15.env.appRoot}.${detail}`);
+  throw new Error(`AllDe could not load the bundled node-pty runtime from ${vscode15.env.appRoot}.${detail}`);
 }
 
 function managedShellSpec(protocolToken) {
   if (process.platform === "win32") {
     const bundledBash = bundledGitBashExecutable();
     if (!bundledBash) {
-      throw new Error("OpenCode managed terminal requires the product-bundled Git Bash runtime. Reinstall or rebuild OpenCode; PowerShell fallback is intentionally disabled.");
+      throw new Error("AllDe managed terminal requires the product-bundled Git Bash runtime. Reinstall or rebuild AllDe; PowerShell fallback is intentionally disabled.");
     }
     const gitRoot = import_node_path30.default.resolve(bundledBash, "..", "..");
     const protocol = windowsManagedBashProtocol(protocolToken);
@@ -155,10 +155,10 @@ function managedShellSpec(protocolToken) {
   const sh = "/bin/sh";
   if (import_node_fs23.default.existsSync(sh)) {
     const promptExpression = [
-      "__opencode_ec=$?",
-      "__opencode_seq=$((${__opencode_seq:-0}+1))",
-      `__opencode_cwd=$(printf '%s' "$PWD" | base64 | tr -d '\\r\\n')`,
-      `printf '\\033]633;OpenCode;${protocolToken};%s;%s;%s\\007' "$__opencode_seq" "$__opencode_ec" "$__opencode_cwd"`
+      "__allde_ec=$?",
+      "__allde_seq=$((${__allde_seq:-0}+1))",
+      `__allde_cwd=$(printf '%s' "$PWD" | base64 | tr -d '\\r\\n')`,
+      `printf '\\033]633;AllDe;${protocolToken};%s;%s;%s\\007' "$__allde_seq" "$__allde_ec" "$__allde_cwd"`
     ].join("; ");
     return {
       kind: "sh",
@@ -167,7 +167,7 @@ function managedShellSpec(protocolToken) {
       env: { PS1: `$(${promptExpression})$ ` }
     };
   }
-  throw new Error("OpenCode managed terminal cannot find /bin/bash or /bin/sh.");
+  throw new Error("AllDe managed terminal cannot find /bin/bash or /bin/sh.");
 }
 
 function managedProcessEnvironment() {
@@ -183,7 +183,7 @@ function managedProcessEnvironment() {
   delete env10.BASH_ENV;
   env10.TERM = "xterm-256color";
   env10.COLORTERM = "truecolor";
-  env10.OPENCODE_AGENT_TERMINAL = "1";
+  env10.ALLDE_AGENT_TERMINAL = "1";
   // dsh-gap-fixes: an agent terminal has nobody to page output or answer prompts; without these git log/diff/commit can block until the call times out.
   if (!env10.GIT_PAGER) env10.GIT_PAGER = "cat";
   if (!env10.PAGER) env10.PAGER = "cat";
@@ -207,7 +207,7 @@ function bundledModulesDir() {
   }
   const candidates = [
     import_node_path30.default.join(__dirname, "..", "vendor"),
-    import_node_path30.default.join(vscode15.env.appRoot, "extensions", "opencode", "vendor")
+    import_node_path30.default.join(vscode15.env.appRoot, "extensions", "allde", "vendor")
   ];
   for (const dir of candidates) {
     if (import_node_fs23.default.existsSync(import_node_path30.default.join(dir, "PSReadLine", "PSReadLine.psd1"))) {
@@ -229,7 +229,7 @@ function bundledGitBashExecutable() {
   }
   const candidates = [
     import_node_path30.default.join(__dirname, "..", "runtime", "git", "bin", "bash.exe"),
-    import_node_path30.default.join(vscode15.env.appRoot, "extensions", "opencode", "runtime", "git", "bin", "bash.exe")
+    import_node_path30.default.join(vscode15.env.appRoot, "extensions", "allde", "runtime", "git", "bin", "bash.exe")
   ];
   for (const candidate of candidates) {
     if (import_node_fs23.default.existsSync(candidate)) {
@@ -251,20 +251,20 @@ function withBundledGitPath(gitRoot, existingPath) {
 
 function bashPromptCommand(protocolToken) {
   return [
-    '__opencode_ec=$? __opencode_pipe=("${PIPESTATUS[@]}")',
-    "__opencode_seq=$((${__opencode_seq:-0}+1))",
-    `__opencode_cwd=$(printf '%s' "$PWD" | base64 | tr -d '\\r\\n')`,
-    `__opencode_pipeline=$(IFS=,; printf '%s' "\${__opencode_pipe[*]}")`,
-    `printf '\\033]633;OpenCode;${protocolToken};%s;%s;%s;%s\\007' "$__opencode_seq" "$__opencode_ec" "$__opencode_cwd" "$__opencode_pipeline"`
+    '__allde_ec=$? __allde_pipe=("${PIPESTATUS[@]}")',
+    "__allde_seq=$((${__allde_seq:-0}+1))",
+    `__allde_cwd=$(printf '%s' "$PWD" | base64 | tr -d '\\r\\n')`,
+    `__allde_pipeline=$(IFS=,; printf '%s' "\${__allde_pipe[*]}")`,
+    `printf '\\033]633;AllDe;${protocolToken};%s;%s;%s;%s\\007' "$__allde_seq" "$__allde_ec" "$__allde_cwd" "$__allde_pipeline"`
   ].join("; ");
 }
 
-// OpenCode: 「权限」菜单的「隔离沙箱」开关（chat.agent.sandbox.enabledWindows）决定托管 Bash 是否以低完整性令牌 + Job 启动。
+// AllDe: 「权限」菜单的「隔离沙箱」开关（chat.agent.sandbox.enabledWindows）决定托管 Bash 是否以低完整性令牌 + Job 启动。
 var MANAGED_SANDBOX_SECTION = "chat.agent.sandbox";
 var MANAGED_SANDBOX_KEY = "enabledWindows";
 // Managed command terminals run in the background; the panel is revealed only when the user opts in.
 function revealManagedTerminalOnRun() {
-  try { return vscode15.workspace.getConfiguration("opencode.terminal").get("revealOnRun", false) === true; } catch { return false; }
+  try { return vscode15.workspace.getConfiguration("allde.terminal").get("revealOnRun", false) === true; } catch { return false; }
 }
 function currentManagedSandboxMode() {
   if (process.platform !== "win32") return "off";
@@ -397,7 +397,7 @@ var ManagedCommandPseudoterminal = class {
   closeEmitter = new vscode15.EventEmitter();
   onDidClose = this.closeEmitter.event;
   protocolToken = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
-  protocolPrefix = `\x1B]633;OpenCode;${this.protocolToken};`;
+  protocolPrefix = `\x1B]633;AllDe;${this.protocolToken};`;
   shellKind = "powershell";
   /** Shell the persistent PTY actually launched; surfaced in the run_command result header. */
   get shellName() {
@@ -494,7 +494,7 @@ var ManagedCommandPseudoterminal = class {
   }
   sendInput(text2, appendNewline) {
     if (!this.activePty) {
-      throw new Error("The OpenCode managed PTY is not accepting input.");
+      throw new Error("The AllDe managed PTY is not accepting input.");
     }
     if (!this.activeCommand || this.activeCommand.finishing || this.activeCommand.recoveryInitiated || this.protocolBuffer.startsWith(this.protocolPrefix)) {
       throw new Error("COMMAND_NOT_RUNNING: command input is closed at the prompt/cancellation boundary.");
@@ -529,9 +529,9 @@ var ManagedCommandPseudoterminal = class {
   }
   async run(command, handlers, captureColumns) {
     await this.ensureStarted();
-    if (this.disposed) throw new Error("The OpenCode managed terminal is closed.");
-    if (!this.activePty) throw new Error("The OpenCode managed PTY shell is not running.");
-    if (this.activeCommand) throw new Error("The OpenCode managed terminal is already running a command.");
+    if (this.disposed) throw new Error("The AllDe managed terminal is closed.");
+    if (!this.activePty) throw new Error("The AllDe managed PTY shell is not running.");
+    if (this.activeCommand) throw new Error("The AllDe managed terminal is already running a command.");
     const sequence = this.nextCommandSequence++;
     this.activeCommand = { sequence, started: false, seqAtStart: this.lastPromptSequence, captureColumns, ...handlers };
     if (captureColumns) this.applyResize(captureColumns, this.rows);
@@ -599,8 +599,8 @@ var ManagedCommandPseudoterminal = class {
   }
   async startPersistentShell() {
     await this.openPromise;
-    if (this.disposed) throw new Error("The OpenCode managed terminal is closed.");
-    // OpenCode: Low-integrity write sandbox, switched by the 「隔离沙箱」 toggle (chat.agent.sandbox.enabledWindows; OPENCODE_SANDBOX_MODE overrides).
+    if (this.disposed) throw new Error("The AllDe managed terminal is closed.");
+    // AllDe: Low-integrity write sandbox, switched by the 「隔离沙箱」 toggle (chat.agent.sandbox.enabledWindows; ALLDE_SANDBOX_MODE overrides).
     let shell;
     try {
       shell = applyLowIlSandbox(managedShellSpec(this.protocolToken), {
@@ -609,7 +609,7 @@ var ManagedCommandPseudoterminal = class {
       });
     } catch (error2) {
       if (error2?.code !== "SANDBOX_LABEL_REQUIRED") throw error2;
-      // OpenCode: 用户打开「隔离沙箱」开关本身就是同意——先自动给工作区打低完整性写入标签并重试，只有打标签失败时才弹提示
+      // AllDe: 用户打开「隔离沙箱」开关本身就是同意——先自动给工作区打低完整性写入标签并重试，只有打标签失败时才弹提示
       const failed = autoLabelSandboxFolders(error2.missing);
       if (failed.length) {
         promptSandboxWorkspaceLabel(error2.missing, failed);
@@ -645,7 +645,7 @@ var ManagedCommandPseudoterminal = class {
           activeCommand.finishTimer = void 0;
         }
         if (!this.ready) {
-          this.readyRejecter?.(new Error(`OpenCode managed PTY shell exited before its first prompt (exit_code=${event.exitCode}).`));
+          this.readyRejecter?.(new Error(`AllDe managed PTY shell exited before its first prompt (exit_code=${event.exitCode}).`));
         }
         activeCommand?.onExit(event.exitCode, void 0, { recovered: activeCommand.recoveryInitiated === true, signal: event.signal });
         this.disposeActivePtySubscriptions();
@@ -656,7 +656,7 @@ var ManagedCommandPseudoterminal = class {
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           if (this.ready) return;
-          reject(new Error("OpenCode managed PTY shell did not reach its first prompt within 8 seconds."));
+          reject(new Error("AllDe managed PTY shell did not reach its first prompt within 8 seconds."));
         }, 8e3);
         const finish = (fn) => () => {
           clearTimeout(timer);
@@ -892,7 +892,7 @@ var ManagedCommandPseudoterminal = class {
    */
   scriptStartMarkerStatement() {
     this.markerPromised = true;
-    return `printf '\\033]633;OpenCode;${this.protocolToken};S;${this.nextCommandSequence}\\007'`;
+    return `printf '\\033]633;AllDe;${this.protocolToken};S;${this.nextCommandSequence}\\007'`;
   }
   resetEchoGate() {
     this.echoExpectation = "";
@@ -1125,7 +1125,7 @@ function resolveWorkspacePath(relative = ".") {
 
 function resolveCommandCwd(requested) {
   const raw = requested.trim();
-  // OpenCode: an absolute cwd works without an opened folder (native chat in an empty window passes
+  // AllDe: an absolute cwd works without an opened folder (native chat in an empty window passes
   // the dialogue's selected directory, e.g. the user home); relative paths still need a workspace.
   if (!import_node_path30.default.isAbsolute(raw) || (vscode15.workspace.workspaceFolders ?? []).some((folder) => isInside3(folder.uri.fsPath, raw))) {
     return resolveWorkspacePath(raw);
@@ -1148,7 +1148,7 @@ function summarizeCommand(command, maxLength = 48) {
 
 function writeTempScript(commandId, command, shellKind, startMarker) {
   if (shellKind === "powershell") {
-    const scriptPath2 = import_node_path30.default.join(import_node_os9.default.tmpdir(), `opencode-run-${commandId}.ps1`);
+    const scriptPath2 = import_node_path30.default.join(import_node_os9.default.tmpdir(), `allde-run-${commandId}.ps1`);
     const prelude = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\r\n";
     let content;
     const insertAt = encodingPreludeInsertIndex(command);
@@ -1253,7 +1253,7 @@ var TerminalCommandManager = class {
     for (const terminal of vscode15.window.terminals) {
       if (MANAGED_TERMINAL_NAME.test(terminal.name)) terminal.dispose();
     }
-    // OpenCode: 「隔离沙箱」开关切换后重启托管终端——空闲的立即关闭，正在运行命令的在命令结束后不再复用并关闭
+    // AllDe: 「隔离沙箱」开关切换后重启托管终端——空闲的立即关闭，正在运行命令的在命令结束后不再复用并关闭
     this.disposables.push(vscode15.workspace.onDidChangeConfiguration((event) => {
       if (!event.affectsConfiguration(`${MANAGED_SANDBOX_SECTION}.${MANAGED_SANDBOX_KEY}`)) return;
       this.closeSlotsWithStaleSandbox();
@@ -1387,7 +1387,7 @@ var TerminalCommandManager = class {
     pty.sandboxMode = sandboxMode2;
     pty.sandboxOwnerId = ownerId; // collab-sandbox-20261127
     const terminal = vscode15.window.createTerminal({
-      name: `OpenCode \xB7 ${terminalNumber}`,
+      name: `AllDe \xB7 ${terminalNumber}`,
       pty,
       location: vscode15.TerminalLocation.Panel,
       iconPath: new vscode15.ThemeIcon(sandboxMode2 === "off" ? "shield" : "lock"),
@@ -1423,7 +1423,7 @@ var TerminalCommandManager = class {
     }
   }
   warmPoolEnabled() {
-    return process.env.OPENCODE_TERMINAL_WARM_POOL !== "0";
+    return process.env.ALLDE_TERMINAL_WARM_POOL !== "0";
   }
   scheduleWarmSlot(sandboxMode2) {
     if (!this.warmPoolEnabled() || this.warmSlotPending) return;
@@ -1442,7 +1442,7 @@ var TerminalCommandManager = class {
     const pty = new ManagedCommandPseudoterminal(initialCwd);
     pty.sandboxMode = sandboxMode2;
     const terminal = vscode15.window.createTerminal({
-      name: `OpenCode \xB7 ${terminalNumber}`,
+      name: `AllDe \xB7 ${terminalNumber}`,
       pty,
       location: vscode15.TerminalLocation.Panel,
       iconPath: new vscode15.ThemeIcon(sandboxMode2 === "off" ? "shield" : "lock"),
@@ -1626,7 +1626,7 @@ var TerminalCommandManager = class {
   /** run-fix: terminate a running command (direct child tree or the PTY's active process) and mark it killed. */
   async killState(state, reason) {
     if (state.status !== "running") return;
-    this.appendOutput(state, `\n[opencode] command terminated: ${reason}\n`);
+    this.appendOutput(state, `\n[allde] command terminated: ${reason}\n`);
     if (state.child) {
       const pid = state.child.pid;
       try {
@@ -1647,7 +1647,7 @@ var TerminalCommandManager = class {
   // meow-borrow-20261125 item1: run_command jobs. A foreground command that outlives timeout_ms is not killed: it stays a job the
   // model can wait on (wait with command_id), read (get_command_output), answer (send_command_input) or stop (cancel_command).
   ocJobConfig() {
-    return ocJobSettings((key) => vscode15.workspace.getConfiguration("opencode.terminal").get(key));
+    return ocJobSettings((key) => vscode15.workspace.getConfiguration("allde.terminal").get(key));
   }
   /** Wait for the foreground part of a command; returns early (false) when the command sits at an input prompt. */ /*meow:methods*/
   async ocWaitForegroundJob(state, done, timeoutMs) {
@@ -1858,7 +1858,7 @@ var TerminalCommandManager = class {
       terminal_reused: state.terminalReused,
       status: state.status,
       exit_code: state.exitCode,
-      pipeline_exit_codes: vscode15.workspace.getConfiguration("opencode.terminal").get("pipelineExitCodes", true) ? state.pipelineExitCodes ?? null : null,
+      pipeline_exit_codes: vscode15.workspace.getConfiguration("allde.terminal").get("pipelineExitCodes", true) ? state.pipelineExitCodes ?? null : null,
       cwd: state.cwd,
       background: state.background,
       duration_ms: (state.endedAt ?? Date.now()) - state.startedAt,
@@ -1914,14 +1914,14 @@ var TerminalCommandManager = class {
    * running-cap: soft limit on foreground commands running at once across all sessions in this window,
    * so parallel models cannot saturate the machine. Never rejects (no busy/quota error):
    * waits up to 60 s for a running command to finish, then starts anyway with a warning.
-   * Limit: setting opencode.commands.maxConcurrent or env OPENCODE_MAX_RUNNING_COMMANDS;
+   * Limit: setting allde.commands.maxConcurrent or env ALLDE_MAX_RUNNING_COMMANDS;
    * default max(4, logical CPUs); 0 = unlimited. Background commands are not counted or delayed.
    */
   runningCapLimit() {
     const env = globalThis.process?.env ?? {};
     let configured;
-    try { configured = vscode15.workspace.getConfiguration("opencode").get("commands.maxConcurrent"); } catch { configured = void 0; }
-    const pick = [env.OPENCODE_MAX_RUNNING_COMMANDS, configured].find((value) => value !== void 0 && value !== null && String(value).trim() !== "");
+    try { configured = vscode15.workspace.getConfiguration("allde").get("commands.maxConcurrent"); } catch { configured = void 0; }
+    const pick = [env.ALLDE_MAX_RUNNING_COMMANDS, configured].find((value) => value !== void 0 && value !== null && String(value).trim() !== "");
     const raw = pick === void 0 ? NaN : Number(pick);
     if (Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
     const cpus = Number(env.NUMBER_OF_PROCESSORS) || 4;
@@ -1965,7 +1965,7 @@ var TerminalCommandManager = class {
       if (signal?.aborted) throw error;
       if (error?.code !== "RESOURCE_BUSY") return none;
       const holder = SOFT_MUTATION_HOLDERS.get(key);
-      return { release: void 0, warning: `同一目录 ${cwd} 中另一会话的 git/npm/pnpm/yarn 修改命令在 ${SOFT_MUTATION_WAIT_MS / 1e3} 秒内仍未结束${holder ? "（本窗口内的其他会话）" : "（可能在其他 OpenCode 窗口）"}；本命令已照常执行，未加锁。请留意 .git/index.lock、lockfile 或 node_modules 并发冲突。` };
+      return { release: void 0, warning: `同一目录 ${cwd} 中另一会话的 git/npm/pnpm/yarn 修改命令在 ${SOFT_MUTATION_WAIT_MS / 1e3} 秒内仍未结束${holder ? "（本窗口内的其他会话）" : "（可能在其他 AllDe 窗口）"}；本命令已照常执行，未加锁。请留意 .git/index.lock、lockfile 或 node_modules 并发冲突。` };
     }
     const waited = Date.now() - started;
     SOFT_MUTATION_HOLDERS.set(key, { owner: ownerId, at: Date.now() });
@@ -1982,8 +1982,8 @@ var TerminalCommandManager = class {
     const command = asString2(input.command).trim();
     if (!command) throw new Error("command must be a non-empty string");
     const background = asBoolean2(input.background, false);
-    // dsh-gap-fixes: return status=running before common MCP client deadlines (~60 s) instead of after 120 s; OPENCODE_RUN_COMMAND_DEFAULT_TIMEOUT_MS overrides.
-    const timeoutMs = asInteger2(input.timeout_ms, asInteger2(Number(process.env.OPENCODE_RUN_COMMAND_DEFAULT_TIMEOUT_MS), 5e4, 1e3, 12e4), 1e3, 12e4);
+    // dsh-gap-fixes: return status=running before common MCP client deadlines (~60 s) instead of after 120 s; ALLDE_RUN_COMMAND_DEFAULT_TIMEOUT_MS overrides.
+    const timeoutMs = asInteger2(input.timeout_ms, asInteger2(Number(process.env.ALLDE_RUN_COMMAND_DEFAULT_TIMEOUT_MS), 5e4, 1e3, 12e4), 1e3, 12e4);
     const cwdInfo = typeof input.cwd === "string" && input.cwd.trim() ? resolveCommandCwd(input.cwd) : void 0;
     const killOnTimeout = asBoolean2(input.kill_on_timeout, false);
     if (input.execution === "direct") {
@@ -2136,7 +2136,7 @@ var TerminalCommandManager = class {
     const directEnv = managedProcessEnvironment();
     if (process.platform === "win32") {
       const bundledBash = bundledGitBashExecutable();
-      if (!bundledBash) throw new Error("OpenCode direct compatibility path also requires the product-bundled Git Bash runtime.");
+      if (!bundledBash) throw new Error("AllDe direct compatibility path also requires the product-bundled Git Bash runtime.");
       directShell = "bash";
       file = bundledBash;
       args = ["--noprofile", "--norc", "-c", command];
@@ -2190,7 +2190,7 @@ var TerminalCommandManager = class {
       child.stdout?.on("data", (chunk) => this.appendOutput(state, outDecoder.write(chunk)));
       child.stderr?.on("data", (chunk) => this.appendOutput(state, errDecoder.write(chunk)));
       child.on("error", (error2) => {
-        this.appendOutput(state, `[opencode] failed to start the direct command: ${error2.message}
+        this.appendOutput(state, `[allde] failed to start the direct command: ${error2.message}
 `);
       });
       child.on("close", (rawCode) => {
@@ -2324,7 +2324,7 @@ var TerminalCommandManager = class {
 
 ${preview.riskConsequence}` : "";
       const choice = await vscode15.window.showWarningMessage(
-        `Force-stop this OpenCode managed terminal?
+        `Force-stop this AllDe managed terminal?
 
 ${preview.command}${consequence}`,
         { modal: true, detail: `High-risk command: ${preview.riskReason ?? "destructive operation"}. Only this owner-scoped terminal will be closed.` },
@@ -2359,7 +2359,7 @@ ${preview.command}${consequence}`,
       return;
     }
     this.commandCanceller.releaseOwner(ownerId);
-    const orphanTtlEnv = globalThis.process?.env?.OPENCODE_ORPHAN_COMMAND_TTL_MS;
+    const orphanTtlEnv = globalThis.process?.env?.ALLDE_ORPHAN_COMMAND_TTL_MS;
     const orphanTtlRaw = orphanTtlEnv === void 0 || String(orphanTtlEnv).trim() === "" ? NaN : Number(orphanTtlEnv);
     const orphanTtl = Number.isFinite(orphanTtlRaw) && orphanTtlRaw >= 0 ? orphanTtlRaw : 30 * 6e4;
     for (const state of [...this.states.values()]) {
@@ -2608,8 +2608,8 @@ var IdeToolBroker = class {
   terminalManager = new TerminalCommandManager();
   registrations = [];
   async runTerminalSmokeTest() {
-    const firstCommand = `export OPENCODE_PERSISTENT_SMOKE=yes; printf 'opencode-terminal-smoke-1\\n'; printf 'bash=%s\\n' "$BASH_VERSION"; printf 'git=%s\\n' "$(command -v git || true)"`;
-    const secondCommand = `printf 'opencode-terminal-smoke-2:%s\\n' "$OPENCODE_PERSISTENT_SMOKE"`;
+    const firstCommand = `export ALLDE_PERSISTENT_SMOKE=yes; printf 'allde-terminal-smoke-1\\n'; printf 'bash=%s\\n' "$BASH_VERSION"; printf 'git=%s\\n' "$(command -v git || true)"`;
+    const secondCommand = `printf 'allde-terminal-smoke-2:%s\\n' "$ALLDE_PERSISTENT_SMOKE"`;
     const first = await this.terminalManager.run({
       command: firstCommand,
       cwd: ".",
@@ -2664,13 +2664,13 @@ ${second}`;
    * command or watcher before polling with get_command_output, instead of
    * hammering the terminal in a tight loop.
    */
-  /** meow-borrow-20261125 item4: the workbench asked the user about this terminal call (permission = ask) and it ran: remember it in .opencode/approvals.json. */
+  /** meow-borrow-20261125 item4: the workbench asked the user about this terminal call (permission = ask) and it ran: remember it in .allde/approvals.json. */
   ocApprovalNoteInvoked(name, input) {
     try {
       if (!ocApprovalEnabled()) return;
       const root = workspaceRoot2();
       if (!root) return;
-      const config = vscode15.workspace.getConfiguration("opencode");
+      const config = vscode15.workspace.getConfiguration("allde");
       const verdict = resolveOcChatToolPermission(readOcChatPermissionSettings((key, fallback) => config.get(key, fallback)), name, {});
       if (verdict?.decision !== "ask") return;
       ocApprovalLearn(root, name, input, { source: "chat" });
@@ -2712,9 +2712,9 @@ ${second}`;
     return result;
   }
   constructor() {
-    /*meow:ctor*/ // meow-borrow-20261125: chat turns pick up finished jobs; approvals.json rules (opencode.approvals.learn) and the opencode.approvals.manage command
+    /*meow:ctor*/ // meow-borrow-20261125: chat turns pick up finished jobs; approvals.json rules (allde.approvals.learn) and the allde.approvals.manage command
     try { globalThis.__ocTakeJobNotices = (owner) => this.terminalManager.ocTakeNotices(owner ?? NATIVE_MANAGED_COMMAND_OWNER_ID, null); } catch {}
-    try { ocApprovalSetSettings((key) => vscode15.workspace.getConfiguration("opencode.approvals").get(key)); } catch {}
+    try { ocApprovalSetSettings((key) => vscode15.workspace.getConfiguration("allde.approvals").get(key)); } catch {}
     try { this.registrations.push(ocRegisterApprovalCommands(vscode15, () => workspaceRoot2())); } catch {}
     for (const definition of IDE_TOOL_DEFINITIONS) {
       this.registrations.push(vscode15.lm.registerTool(definition.vscodeToolName, {

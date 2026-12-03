@@ -1,4 +1,4 @@
-// OpenCode web-shim: at-rest encryption for the workbench secret storage (the Electron `encryption`
+// AllDe web-shim: at-rest encryption for the workbench secret storage (the Electron `encryption`
 // channel, i.e. safeStorage). AES-256-GCM with a random machine-local key; on Windows the key file is
 // itself protected with DPAPI (CurrentUser scope, via PowerShell once per start), elsewhere it is a
 // 0600 file. Values from the prototype (identity "encryption") are still readable and get re-encrypted

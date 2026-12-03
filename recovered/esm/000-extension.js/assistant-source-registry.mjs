@@ -36,7 +36,7 @@ export function createAssistantSourceRegistry(context,{enabled,currentContext=()
     for(const draft of drafts){
      const id=hash(authorityId+'\0'+windowId+'\0'+workspaceId+'\0'+draft.registrationId);let record=data.records.find(x=>x.id===id);
      if(record?.revoked)continue;
-     if(!record){if(data.records.length>=MAX)throw Error('Assistant source registry is full');record={id,authorityId,workspaceId,windowId,registrationId:draft.registrationId,secretRef:'opencode.assistantSource.'+id,createdAt:Date.now()};data.records.push(record);}
+     if(!record){if(data.records.length>=MAX)throw Error('Assistant source registry is full');record={id,authorityId,workspaceId,windowId,registrationId:draft.registrationId,secretRef:'allde.assistantSource.'+id,createdAt:Date.now()};data.records.push(record);}
      let token=await context.secrets.get(record.secretRef);if(!token||!/^[a-f0-9]{64}$/.test(token)){token=crypto.randomBytes(32).toString('hex');await context.secrets.store(record.secretRef,token);}
      Object.assign(record,draft,{provenance,tokenHash:hash(token),targetScope:scopeTarget(address),unavailable:draft.unavailable});
      if(!draft.unavailable)record.updatedAt=Date.now();

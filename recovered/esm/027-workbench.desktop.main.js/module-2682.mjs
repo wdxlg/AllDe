@@ -1,10 +1,10 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeOpenFolder.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeOpenFolder.ts
 import { isMacintosh } from "./module-0014.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeOpenFolder.ts
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeOpenFolder.ts
 var OPEN_FOLDER_COMMAND_ID = "workbench.action.files.openFolder";
 
 function openFolderShortcutHint() {

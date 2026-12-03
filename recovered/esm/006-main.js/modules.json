@@ -23370,7 +23370,7 @@
         "getJSFlags",
         "parseCLIArgs",
         "registerListeners",
-        "getOpenCodeCacheIdentity",
+        "getAllDeCacheIdentity",
         "getNLSBuildKey",
         "getCodeCacheKey",
         "getCodeCachePath",
@@ -23410,7 +23410,7 @@
         "userLocale",
         "firstWindowPainted",
         "gpuFallbackRecorded",
-        "OPENCODE_AUTO_RELAUNCH_LIMIT_PER_DAY"
+        "ALLDE_AUTO_RELAUNCH_LIMIT_PER_DAY"
       ],
       "imports": [
         {
@@ -23600,7 +23600,7 @@
       "sha256": "0c99023ed7bce909a97a4d50a625ae7db5c491416e534bcaa2f69e6e407e88c2"
     },
     {
-      "modulePath": "src/vs/base/node/openCodeLanguagePackBootstrap.ts",
+      "modulePath": "src/vs/base/node/allDeLanguagePackBootstrap.ts",
       "file": "module-0398.mjs",
       "exportedBindings": [
         "syncBuiltInLanguagePacks",
@@ -23625,11 +23625,11 @@
       "modulePath": "maintained/shared/native-helper.mjs"
     },
     {
-      "file": "opencode-floatball.mjs",
-      "modulePath": "maintained/opencode/opencode-floatball.mjs"
+      "file": "allde-floatball.mjs",
+      "modulePath": "maintained/allde/allde-floatball.mjs"
     },
-    { "file": "ocfb-menu-editor.mjs", "modulePath": "maintained/opencode/ocfb-menu-editor.mjs" },
-    { "file": "ocfb-clipboard.mjs", "modulePath": "maintained/opencode/ocfb-clipboard.mjs" },
+    { "file": "ocfb-menu-editor.mjs", "modulePath": "maintained/allde/ocfb-menu-editor.mjs" },
+    { "file": "ocfb-clipboard.mjs", "modulePath": "maintained/allde/ocfb-clipboard.mjs" },
     {
       "file": "oc-builtin-pelican.mjs",
       "modulePath": "maintained/shared/oc-builtin-pelican.mjs"

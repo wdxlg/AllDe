@@ -1,5 +1,5 @@
 // meow-borrow-20261125 item4: approvals learned as project rules (idea from MeowCode's README; own code).
-// When the user approves an operation, a rule is stored in <root>/.opencode/approvals.json:
+// When the user approves an operation, a rule is stored in <root>/.allde/approvals.json:
 //   tool + pattern (exact command and cwd, or one file path for edits) + sha256 of the file(s) the rule covers.
 // A later call that matches a valid rule is approved without asking. A rule is dropped automatically as soon as a
 // file it covers changes (a command rule covers the script/manifest it runs; an edit rule covers the edited file and
@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const OC_APPROVALS_FILE = path.join(".opencode", "approvals.json");
+const OC_APPROVALS_FILE = path.join(".allde", "approvals.json");
 const OC_APPROVAL_MAX_RULES = 200;
 // never learned: destructive, privilege, network-pipe-to-shell, force pushes, history rewrites
 const OC_APPROVAL_RISKY_COMMAND = /(?:^|[\s;&|(])(?:rm\s+-[a-z]*[rf]|rmdir\s|del\s|erase\s|rd\s|format\s|mkfs|dd\s|shutdown|reboot|sudo\s|su\s|chmod\s+-R|chown\s+-R|Remove-Item|git\s+(?:push\b[^\n]*(?:--force|-f\b)|reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s|branch\s+-D|rebase|filter-branch)|curl[^|\n]*\|\s*(?:ba)?sh|wget[^|\n]*\|\s*(?:ba)?sh|iex\b|Invoke-Expression|npm\s+publish|reg\s+(?:add|delete)|taskkill|kill\s+-9|>\s*\/dev\/sd)/i;
@@ -119,7 +119,7 @@ function ocApprovalSave(root, data) {
     const file = path.join(root, OC_APPROVALS_FILE);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, note: "OpenCode learned approvals. Delete a rule (or this file) to be asked again.", rules: data.rules.slice(-OC_APPROVAL_MAX_RULES) }, null, 2)}\n`);
+    fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, note: "AllDe learned approvals. Delete a rule (or this file) to be asked again.", rules: data.rules.slice(-OC_APPROVAL_MAX_RULES) }, null, 2)}\n`);
     fs.renameSync(tmp, file);
     return true;
   } catch {
@@ -245,11 +245,11 @@ function ocApprovalRemove(root, id) {
 }
 
 let ocApprovalSettingsGetter;
-/** The extension wires settings once (opencode.approvals.*); tests and the agent-host can pass a getter instead. */
+/** The extension wires settings once (allde.approvals.*); tests and the agent-host can pass a getter instead. */
 function ocApprovalSetSettings(get) {
   ocApprovalSettingsGetter = typeof get === "function" ? get : void 0;
 }
-/** Settings: opencode.approvals.learn (default true) turns learning and auto-approval on/off. */
+/** Settings: allde.approvals.learn (default true) turns learning and auto-approval on/off. */
 function ocApprovalEnabled(get) {
   try {
     return (get ?? ocApprovalSettingsGetter)?.("learn") !== false;
@@ -259,11 +259,11 @@ function ocApprovalEnabled(get) {
 }
 
 /**
- * opencode.approvals.manage: list rules, pick one to delete (or clear all). Minimal copy on purpose.
- * opencode.approvals.check: the workbench asks before confirming a native Chat terminal command ({ tool, args } -> { allowed }).
+ * allde.approvals.manage: list rules, pick one to delete (or clear all). Minimal copy on purpose.
+ * allde.approvals.check: the workbench asks before confirming a native Chat terminal command ({ tool, args } -> { allowed }).
  */
 function ocRegisterApprovalCommands(vscode, getRoot) {
-  const check = vscode.commands.registerCommand("opencode.approvals.check", (request) => {
+  const check = vscode.commands.registerCommand("allde.approvals.check", (request) => {
     try {
       const root = getRoot?.();
       if (!root || !ocApprovalEnabled()) return { allowed: false };
@@ -274,7 +274,7 @@ function ocRegisterApprovalCommands(vscode, getRoot) {
       return { allowed: false };
     }
   });
-  const manage = vscode.commands.registerCommand("opencode.approvals.manage", async () => {
+  const manage = vscode.commands.registerCommand("allde.approvals.manage", async () => {
     const root = getRoot?.();
     if (!root) {
       void vscode.window.showInformationMessage("没有打开的工作区。");

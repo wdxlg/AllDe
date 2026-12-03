@@ -102,7 +102,7 @@ function parseRawHttpHead(headerText) {
 }
 
 /**
- * Local loopback TCP bridge (`127.0.0.1:0`) that forwards desktop OpenCode's
+ * Local loopback TCP bridge (`127.0.0.1:0`) that forwards desktop AllDe's
  * VS Code Remote connections over authenticated HTTPS/WSS to the cloud server.
  */
 function createLocalTunnelBridge({ serverUrl, token, clientCommit, allowInsecureTls = false, log = () => {} }) {

@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/custom-tool-sandbox.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { validateToolInput } from "./module-0041.mjs";
 import { isGlobalSkillDirectory } from "./module-0025.mjs";
 
 
 // src/custom-tool-sandbox.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_child_process3 = require("node:child_process");
 
@@ -15,9 +15,9 @@ var import_node_fs15 = require("node:fs");
 
 var import_node_path20 = __toESM(require("node:path"), 1);
 
-var CUSTOM_TOOL_ARGS_ENV = "OPENCODE_TOOL_ARGS";
+var CUSTOM_TOOL_ARGS_ENV = "ALLDE_TOOL_ARGS";
 
-var CUSTOM_TOOL_NAME_ENV = "OPENCODE_TOOL_NAME";
+var CUSTOM_TOOL_NAME_ENV = "ALLDE_TOOL_NAME";
 
 var MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 

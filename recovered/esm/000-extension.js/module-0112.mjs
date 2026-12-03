@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-status.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-status.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/external-mcp-status.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-status.ts
+init_define_ALLDE_BUILD_INFO();
 
 var MISSING_SECRET = "\u5BC6\u94A5\u7F3A\u5931\u6216\u4E0D\u5B8C\u6574\uFF1B\u8BF7\u70B9\u300C\u5BC6\u94A5\u2026\u300D\u8865\u5145\u3002";
 

@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: src/agent-host.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { FILE_TOOL_NAMES } from "./module-0015.mjs";
 import { IDE_TOOL_DEFINITIONS, IDE_TOOL_NAMES } from "./module-0027.mjs";
 import { runOpenAICompatibleAgent } from "./module-0029.mjs";
@@ -9,7 +9,7 @@ import { startAcpServer } from "./acp-server.mjs";
 
 
 // src/agent-host.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_readline = __toESM(require("node:readline"), 1);
 
@@ -246,7 +246,7 @@ function parseAgentRunInput(params) {
   if (row.thinking !== void 0 && row.thinking !== "enabled" && row.thinking !== "disabled") {
     throw new Error("thinking must be enabled or disabled when provided");
   }
-  // OpenCode model-tiers: 推理档位的 API 参数值由用户自定义（不再限定固定枚举）；serviceTier 也可来自「额外配置」
+  // AllDe model-tiers: 推理档位的 API 参数值由用户自定义（不再限定固定枚举）；serviceTier 也可来自「额外配置」
   if (row.reasoningEffort !== void 0 && !OC_EFFORT_VALUE_RE.test(String(row.reasoningEffort))) {
     throw new Error("reasoningEffort must be 1-64 characters of letters, digits, '.', '_', ':', '+' or '-' when provided");
   }
@@ -324,7 +324,7 @@ function parseAgentRunInput(params) {
   };
 }
 
-// OpenCode: 上下文压缩设置与上一次保存的压缩检查点
+// AllDe: 上下文压缩设置与上一次保存的压缩检查点
 function parseContextCompaction(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
   const row = value;
@@ -334,10 +334,10 @@ function parseContextCompaction(value) {
     threshold: finite(row.threshold),
     clearToolResultsAt: finite(row.clearToolResultsAt),
     keepRecentTokens: finite(row.keepRecentTokens),
-    // OpenCode context-compaction-dsh PART B: 扩展传来的压缩预留输出 O（此前在这里被丢掉）
+    // AllDe context-compaction-dsh PART B: 扩展传来的压缩预留输出 O（此前在这里被丢掉）
     outputReserve: Number.isInteger(row.outputReserve) && row.outputReserve >= 0 && row.outputReserve <= 1e7 ? Number(row.outputReserve) : void 0,
     keepToolResults: finite(row.keepToolResults),
-    // OpenCode context-fixes: 扩展按 提供商+模型 学到的真实窗口与 token 估算校准系数
+    // AllDe context-fixes: 扩展按 提供商+模型 学到的真实窗口与 token 估算校准系数
     learnedWindow: Number.isInteger(row.learnedWindow) && row.learnedWindow >= 1024 && row.learnedWindow <= 1e7 ? Number(row.learnedWindow) : void 0,
     tokenRatio: finite(row.tokenRatio) !== void 0 && row.tokenRatio >= 0.3 && row.tokenRatio <= 3 ? row.tokenRatio : void 0
   };
@@ -495,7 +495,7 @@ async function dispatch(method, params) {
   switch (method) {
     case "runtime/hello":
       return {
-        name: "opencode-agent-host",
+        name: "allde-agent-host",
         protocolVersion: PROTOCOL_VERSION,
         pid: process.pid,
         node: process.version,
@@ -539,7 +539,7 @@ async function dispatch(method, params) {
             })),
             ...dynamicExternalTools.filter((tool) => !reservedExternalToolNames.has(tool.name))
           ],
-          // OpenCode: 「权限」为每次询问时，approveTools 中的工作区工具执行前向扩展请求用户确认（不设截止时间，取消仍生效）
+          // AllDe: 「权限」为每次询问时，approveTools 中的工作区工具执行前向扩展请求用户确认（不设截止时间，取消仍生效）
           approveTool: runId && input2.approveTools?.length ? async (name, args) => {
             abortController.signal.throwIfAborted();
             return asRecord(await requestPeer("ide/tool/approve", { runId, name, arguments: args }, 0, abortController.signal));

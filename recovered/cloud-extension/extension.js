@@ -17,7 +17,7 @@ const {
 	createLocalTestServerManager
 } = require('./lib/ssh-manager.js');
 
-const AUTHORITY_PREFIX = 'opencode-cloud';
+const AUTHORITY_PREFIX = 'allde-cloud';
 
 function readClientCommit() {
 	try {
@@ -50,7 +50,7 @@ function currentRemoteInfo() {
 }
 
 function getConfig() {
-	const c = vscode.workspace.getConfiguration('opencode.cloud');
+	const c = vscode.workspace.getConfiguration('allde.cloud');
 	return {
 		serverUrl: normalizeServerUrl(c.get('serverUrl', '')),
 		allowInsecureTls: !!c.get('allowInsecureTls', false),
@@ -61,7 +61,7 @@ function getConfig() {
 }
 
 function activate(context) {
-	const out = vscode.window.createOutputChannel('OpenCode Cloud');
+	const out = vscode.window.createOutputChannel('AllDe Cloud');
 	const log = (msg) => out.appendLine(`${new Date().toISOString()} ${msg}`);
 
 	const store = createProfileStore({ secrets: context.secrets });
@@ -78,7 +78,7 @@ function activate(context) {
 	let lastGithubRepoOverride = '';
 
 	const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 95);
-	statusItem.command = 'opencode.cloud.panel';
+	statusItem.command = 'allde.cloud.panel';
 	statusItem.show();
 	context.subscriptions.push(statusItem, out);
 
@@ -127,7 +127,7 @@ function activate(context) {
 		const info = currentRemoteInfo();
 		if (!info.isCloud) {
 			statusItem.text = '$(cloud) 本地运行';
-			statusItem.tooltip = 'OpenCode 当前运行在本机；点击打开云服务器控制台（SSH 服务器 / GitHub Codespaces & Actions / 本机试跑）';
+			statusItem.tooltip = 'AllDe 当前运行在本机；点击打开云服务器控制台（SSH 服务器 / GitHub Codespaces & Actions / 本机试跑）';
 			statusItem.backgroundColor = undefined;
 			return;
 		}
@@ -139,8 +139,8 @@ function activate(context) {
 
 		const map = resolveActiveMapping();
 		statusItem.tooltip = map
-			? `OpenCode 与项目正在云端运行\n本地同步目录：${map.localPath}\n云端目录：${map.remotePath}\n点击打开云服务器控制台`
-			: 'OpenCode 与项目正在云端运行\n点击打开云服务器控制台';
+			? `AllDe 与项目正在云端运行\n本地同步目录：${map.localPath}\n云端目录：${map.remotePath}\n点击打开云服务器控制台`
+			: 'AllDe 与项目正在云端运行\n点击打开云服务器控制台';
 	}
 
 	async function buildUiState() {
@@ -166,7 +166,7 @@ function activate(context) {
 			sshAuthType: profile.sshAuthType || 'password',
 			sshKeyPath: profile.sshKeyPath || '',
 			hasSshPassword: !!sshPass,
-			remoteDir: profile.remoteDir || '/opt/opencode-cloud',
+			remoteDir: profile.remoteDir || '/opt/allde-cloud',
 			remotePort: profile.remotePort || 8760,
 			detectedSshKeys: findLocalSshKeys(),
 			sshTunnelActive: sshTunnel.getStatus().active,
@@ -273,7 +273,7 @@ function activate(context) {
 				throw vscode.RemoteAuthorityResolverError.TemporarilyNotAvailable(`建立云服务器加密通道失败：${err.message}`);
 			}
 			if (!conn.serverUrl || !conn.token) {
-				throw vscode.RemoteAuthorityResolverError.NotAvailable('请先在「OpenCode：云服务器控制台」中一键部署或配置云服务器。');
+				throw vscode.RemoteAuthorityResolverError.NotAvailable('请先在「AllDe：云服务器控制台」中一键部署或配置云服务器。');
 			}
 			let session;
 			try {
@@ -333,7 +333,7 @@ function activate(context) {
 
 		await vscode.window.withProgress({
 			location: vscode.ProgressLocation.Notification,
-			title: 'OpenCode：正在切换到云服务器运行...',
+			title: 'AllDe：正在切换到云服务器运行...',
 			cancellable: false
 		}, async (progress) => {
 			progress.report({ message: '建立云端连接并检查宿主状态...' });
@@ -396,7 +396,7 @@ function activate(context) {
 		if (activeSync) {
 			await vscode.window.withProgress({
 				location: vscode.ProgressLocation.Notification,
-				title: 'OpenCode：切回本地前正在拉取云端最新更改...',
+				title: 'AllDe：切回本地前正在拉取云端最新更改...',
 				cancellable: false
 			}, async () => {
 				try { await activeSync.syncNow(); } catch (err) { log(`[cloud] final sync warning: ${err.message}`); }
@@ -436,7 +436,7 @@ function activate(context) {
 			await store.setSshPassword(pid, msg.sshPassword);
 		}
 		if (msg.syncMode) {
-			await vscode.workspace.getConfiguration('opencode.cloud').update('syncMode', msg.syncMode, vscode.ConfigurationTarget.Global);
+			await vscode.workspace.getConfiguration('allde.cloud').update('syncMode', msg.syncMode, vscode.ConfigurationTarget.Global);
 			if (activeSync) activeSync.setMode(msg.syncMode);
 		}
 		const password = msg.sshPassword || await store.getSshPassword(pid);
@@ -450,7 +450,7 @@ function activate(context) {
 			path.join(appDir, '..', 'recovered', 'cloud-server')
 		];
 		const cloudDir = candidates.find((d) => fs.existsSync(path.join(d, 'server.cjs')));
-		const extDir = path.join(vscode.env.appRoot, 'extensions', 'opencode');
+		const extDir = path.join(vscode.env.appRoot, 'extensions', 'allde');
 		if (!cloudDir) throw new Error('未找到内置 cloud-server 文件');
 		const picked = await vscode.window.showOpenDialog({
 			canSelectFiles: false,
@@ -460,11 +460,11 @@ function activate(context) {
 		});
 		if (!picked || !picked.length) return;
 		const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 13);
-		const dest = path.join(picked[0].fsPath, `OpenCode-Cloud-Server-${stamp}`);
+		const dest = path.join(picked[0].fsPath, `AllDe-Cloud-Server-${stamp}`);
 		fs.mkdirSync(dest, { recursive: true });
 		fs.cpSync(cloudDir, dest, { recursive: true });
 		if (fs.existsSync(extDir)) {
-			fs.cpSync(extDir, path.join(dest, 'extensions', 'opencode'), { recursive: true });
+			fs.cpSync(extDir, path.join(dest, 'extensions', 'allde'), { recursive: true });
 		}
 		void vscode.window.showInformationMessage(`已导出云服务器部署包到：${dest}`, '打开目录').then((act) => {
 			if (act === '打开目录') {
@@ -594,7 +594,7 @@ function activate(context) {
 				allowInsecureTls: !!msg.allowInsecureTls
 			});
 			if (msg.token) await store.setToken(pid, msg.token);
-			const cfg = vscode.workspace.getConfiguration('opencode.cloud');
+			const cfg = vscode.workspace.getConfiguration('allde.cloud');
 			await cfg.update('serverUrl', profile.serverUrl, vscode.ConfigurationTarget.Global);
 			await cfg.update('allowInsecureTls', profile.allowInsecureTls, vscode.ConfigurationTarget.Global);
 			if (msg.syncMode) {
@@ -698,7 +698,7 @@ function activate(context) {
 			await refreshGithub();
 			panel.notify('ok', `已删除 Codespace：${msg.name}`);
 		},
-		ghOpenCodespace: async (msg) => {
+		ghAllDespace: async (msg) => {
 			if (msg.webUrl) {
 				await vscode.env.openExternal(vscode.Uri.parse(msg.webUrl));
 			}
@@ -725,7 +725,7 @@ function activate(context) {
 			panel.notify('ok', `已请求取消任务 #${msg.runId}`);
 		},
 		ghInstallWorkflow: async () => {
-			await vscode.commands.executeCommand('opencode.cloudAgent.installWorkflow');
+			await vscode.commands.executeCommand('allde.cloudAgent.installWorkflow');
 			setTimeout(() => { void refreshGithub(); }, 1500);
 		},
 		ghOpenUrl: async (msg) => {
@@ -740,20 +740,20 @@ function activate(context) {
 		} catch (err) {
 			const msg = err && err.message ? err.message : String(err);
 			log(`[cmd ${id}] error: ${msg}`);
-			void vscode.window.showErrorMessage(`OpenCode 云服务器：${msg}`);
+			void vscode.window.showErrorMessage(`AllDe 云服务器：${msg}`);
 		}
 	}));
 
-	reg('opencode.cloud.panel', () => panel.show());
-	reg('opencode.cloud.deploy', () => panel.show());
-	reg('opencode.cloud.logs', () => panel.show());
-	reg('opencode.cloud.toggle', async () => {
+	reg('allde.cloud.panel', () => panel.show());
+	reg('allde.cloud.deploy', () => panel.show());
+	reg('allde.cloud.logs', () => panel.show());
+	reg('allde.cloud.toggle', async () => {
 		if (currentRemoteInfo().isCloud) await switchToLocal();
 		else await switchToCloud();
 	});
-	reg('opencode.cloud.connect', switchToCloud);
-	reg('opencode.cloud.disconnect', switchToLocal);
-	reg('opencode.cloud.syncNow', async () => {
+	reg('allde.cloud.connect', switchToCloud);
+	reg('allde.cloud.disconnect', switchToLocal);
+	reg('allde.cloud.syncNow', async () => {
 		if (!activeSync) {
 			const mapping = resolveActiveMapping();
 			if (mapping) await startSyncForMapping(mapping);
@@ -763,9 +763,9 @@ function activate(context) {
 			return;
 		}
 		const res = await activeSync.syncNow();
-		void vscode.window.showInformationMessage(`OpenCode 云端同步完成：推送 ${res.pushed || 0} 个，拉取 ${res.pulled || 0} 个。`);
+		void vscode.window.showInformationMessage(`AllDe 云端同步完成：推送 ${res.pushed || 0} 个，拉取 ${res.pulled || 0} 个。`);
 	});
-	reg('opencode.cloud.exportBundle', exportCloudBundle);
+	reg('allde.cloud.exportBundle', exportCloudBundle);
 
 	// ---- 5. Auto-start local sync daemon when running in Cloud Mode ----
 	renderStatusBar();

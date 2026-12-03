@@ -21,7 +21,7 @@ import { defaultProgressBarStyles } from "./module-0513.mjs";
 
 
 // src/vs/workbench/browser/parts/compositePart.ts
-// OpenCode titlebar-step01: 拆分按钮（如「+∨」）收进菜单后执行默认动作，和直接点按钮一样
+// AllDe titlebar-step01: 拆分按钮（如「+∨」）收进菜单后执行默认动作，和直接点按钮一样
 function ocTitleSplitPrimary(action) {
   const split = action?.item?.isSplitButton;
   if (!split || !Array.isArray(action.actions)) return void 0;
@@ -173,7 +173,7 @@ var CompositePart = class extends Part {
     if (!this.activeComposite || composite.getId() !== this.activeComposite.getId()) {
       return;
     }
-    // OpenCode ae-fix26: 切换容器时重新算内容高度（停靠页面没有标题行）
+    // AllDe ae-fix26: 切换容器时重新算内容高度（停靠页面没有标题行）
     if (this.ocLastLayout) {
       try {
         this.contentAreaSize = Dimension.lift(super.layoutContents(this.ocLastLayout[0], this.ocLastLayout[1]).contentSize);
@@ -215,7 +215,7 @@ var CompositePart = class extends Part {
   collectCompositeActions(composite) {
     const menuIds = composite?.getMenuIds();
     const primaryActions = composite?.getActions().slice(0) || [];
-    // OpenCode ae-fix23: 聊天的标题栏不要“…”按钮
+    // AllDe ae-fix23: 聊天的标题栏不要“…”按钮
     const secondaryActions = composite?.getId?.() === "workbench.panel.chat" ? [] : composite?.getSecondaryActions().slice(0) || [];
     if (this.toolBar) {
       this.toolBar.context = this.actionsContextProvider();
@@ -267,7 +267,7 @@ var CompositePart = class extends Part {
       telemetrySource: this.nameForTelemetry,
       hoverDelegate: this.toolbarHoverDelegate,
       trailingSeparator: this.trailingSeparator,
-      // OpenCode titlebar-step01: 宽度不够时把靠后的按钮收进「…」，菜单里的项与直接点按钮效果一致
+      // AllDe titlebar-step01: 宽度不够时把靠后的按钮收进「…」，菜单里的项与直接点按钮效果一致
       responsiveBehavior: {
         enabled: true,
         observedElement: titleArea,

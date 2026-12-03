@@ -1,4 +1,4 @@
-// OpenCode p38: 非阻塞并发「编辑锁 + 上锁前快照副本（Draft）+ 多 AI 三路合并（3-Way Merge）」
+// AllDe p38: 非阻塞并发「编辑锁 + 上锁前快照副本（Draft）+ 多 AI 三路合并（3-Way Merge）」
 // 核心原则（拒绝空等浪费时间 & 绝不丢失任何 AI 的改动）：
 //   1. 第一个修改某文件的 AI（primary）上锁时自动保存「上锁前干净快照（baseSha）」，直接修改原文件，改完 release/finalize。
 //   2. 当 AI1 持锁期间，AI2（以及 AI3、AI4… 任意多个并发 AI）也要改同一文件时，绝不阻塞空等：
@@ -20,7 +20,7 @@ const os = require('os');
 const crypto = require('crypto');
 const cp = require('child_process');
 
-const root = process.env.OPENCODE_RECOVERY_ROOT || path.resolve(__dirname, '..');
+const root = process.env.ALLDE_RECOVERY_ROOT || path.resolve(__dirname, '..');
 const lockDir = path.join(root, '.edit-locks');
 const blobsDir = path.join(lockDir, 'blobs');
 const draftsDir = path.join(lockDir, 'drafts');
@@ -1134,7 +1134,7 @@ function activePrimaryLocks() {
 }
 
 /**
- * Fast synchronous check for OpenCode Bridge write tools (apply_patch / write_file / edit_file).
+ * Fast synchronous check for AllDe Bridge write tools (apply_patch / write_file / edit_file).
  * Never blocks; if another dialogue holds the lock on `file`, automatically prepares this dialogue's
  * pre-lock clean template draft and returns instructions so no AI wastes time waiting or overwrites peers.
  */
@@ -1252,8 +1252,8 @@ if (require.main === module) {
     return i >= 0 ? argv[i + 1] : undefined;
   };
   const pos = argv.slice(1).filter((a, i, arr) => !a.startsWith('--') && !VALUE_FLAGS.has(arr[i - 1]));
-  const owner = opt('owner') || process.env.OPENCODE_EDIT_LOCK_OWNER;
-  const keys = opt('keys') || process.env.OPENCODE_EDIT_LOCK_KEYS;
+  const owner = opt('owner') || process.env.ALLDE_EDIT_LOCK_OWNER;
+  const keys = opt('keys') || process.env.ALLDE_EDIT_LOCK_KEYS;
   const waitMs = opt('wait-ms') !== undefined
     ? Number(opt('wait-ms'))
     : opt('wait-sec') !== undefined

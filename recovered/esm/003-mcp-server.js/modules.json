@@ -1,14 +1,14 @@
 {
   "generatorVersion": 2,
   "bundle": "003-mcp-server.js",
-  "artifactPath": "resources/app/extensions/opencode/runtime/mcp-server.js",
+  "artifactPath": "resources/app/extensions/allde/runtime/mcp-server.js",
   "status": "generated-not-validated",
   "modules": [
     {
       "modulePath": "<bundle-preamble>",
       "file": "module-0000.mjs",
       "exportedBindings": [
-        "__opencodeImportMetaUrl",
+        "__alldeImportMetaUrl",
         "__create",
         "__defProp",
         "__getOwnPropDesc",
@@ -42,7 +42,7 @@
             "__export",
             "__toCommonJS",
             "__toESM",
-            "__opencodeImportMetaUrl"
+            "__alldeImportMetaUrl"
           ]
         },
         {
@@ -62,7 +62,7 @@
         {
           "module": "module-0101",
           "bindings": [
-            "OPENCODE_BEHAVIOR_VERSION"
+            "ALLDE_BEHAVIOR_VERSION"
           ]
         },
         {
@@ -5209,7 +5209,7 @@
       "modulePath": "src/version.ts",
       "file": "module-0101.mjs",
       "exportedBindings": [
-        "OPENCODE_BEHAVIOR_VERSION"
+        "ALLDE_BEHAVIOR_VERSION"
       ],
       "imports": [],
       "sha256": "fc9ddc5a22609924763cd40063490ee080739340bbac6e5538e2399ba8a07c2b"

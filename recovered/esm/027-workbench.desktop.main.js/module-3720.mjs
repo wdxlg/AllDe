@@ -47,7 +47,7 @@ import { DiffEditorInput } from "./module-1101.mjs";
 import { alert } from "./module-0076.mjs";
 import { localize } from "./module-0001.mjs";
 import { ChatAIDisabledSettingId } from "./module-0950.mjs";
-// OpenCode-editorDock: commands + drag-to-dock contribution for the editor area
+// AllDe-editorDock: commands + drag-to-dock contribution for the editor area
 import { Action2, registerAction2 } from "./module-0092.mjs";
 import { registerWorkbenchContribution2, WorkbenchPhase } from "./module-0870.mjs";
 import { IWorkbenchLayoutService } from "./module-1118.mjs";
@@ -231,14 +231,14 @@ var Layout = class extends Disposable {
       }
       return false;
     };
-    /* OpenCode-autoCollapseEmptyEditor: with zero editors in the main part, collapse the editor area so the
+    /* AllDe-autoCollapseEmptyEditor: with zero editors in the main part, collapse the editor area so the
        secondary side bar (chat) fills the window; it comes back when an editor opens.
-       Disable with "opencode.editor.autoCollapseWhenEmpty": false. */
+       Disable with "allde.editor.autoCollapseWhenEmpty": false. */
     let ocCollapseTimer = void 0;
     const ocMaybeCollapseEmptyEditor = () => {
       ocCollapseTimer = void 0;
-      /* OpenCode ae-fix19: 默认不再自动收起空编辑区让侧栏填满，只有显式设为 true 才收 */
-      if (this.configurationService.getValue("opencode.editor.autoCollapseWhenEmpty") !== true || this.inMaximizedAuxiliaryBarTransition || this.isAuxiliaryBarMaximized() || this.isZenModeActive()) {
+      /* AllDe ae-fix19: 默认不再自动收起空编辑区让侧栏填满，只有显式设为 true 才收 */
+      if (this.configurationService.getValue("allde.editor.autoCollapseWhenEmpty") !== true || this.inMaximizedAuxiliaryBarTransition || this.isAuxiliaryBarMaximized() || this.isZenModeActive()) {
         return;
       }
       if (this.mainPartEditorService.visibleEditors.length !== 0 || this.mainPartEditorService.editors.length !== 0 || !this.isVisible("workbench.parts.editor" /* EDITOR_PART */, mainWindow)) {
@@ -386,7 +386,7 @@ var Layout = class extends Disposable {
         this.toggleZenMode();
       }
     }
-    this.workbenchGrid.edgeSnapping = true /* OpenCode-p13: drag hidden parts out from window edges */;
+    this.workbenchGrid.edgeSnapping = true /* AllDe-p13: drag hidden parts out from window edges */;
     if (hasCustomTitlebar(this.configurationService)) {
       this.workbenchGrid.setViewVisible(this.titleBarPartView, shouldShowCustomTitleBar(this.configurationService, mainWindow, this.state.runtime.menuBar.toggled));
       this.updateWindowBorder(true);
@@ -1155,7 +1155,7 @@ var Layout = class extends Disposable {
     this.mainContainer.prepend(workbenchGrid.element);
     this.mainContainer.setAttribute("role", "application");
     this.workbenchGrid = workbenchGrid;
-    this.workbenchGrid.edgeSnapping = true /* OpenCode-p13: drag hidden parts out from window edges */;
+    this.workbenchGrid.edgeSnapping = true /* AllDe-p13: drag hidden parts out from window edges */;
     for (const part of [titleBar, editorPart, activityBar, panelPart, sideBar, statusBar, auxiliaryBarPart, bannerPart]) {
       this._register(part.onDidVisibilityChange((visible) => {
         if (!this.inMaximizedAuxiliaryBarTransition) {
@@ -1179,7 +1179,7 @@ var Layout = class extends Disposable {
       }
     }));
     this._register(this.storageService.onWillSaveState(() => {
-      // OpenCode p23: 部件被浮窗/停靠移出网格时 getViewSize 会抛 "reading 'parentElement'"，导致布局尺寸永远存不下来
+      // AllDe p23: 部件被浮窗/停靠移出网格时 getViewSize 会抛 "reading 'parentElement'"，导致布局尺寸永远存不下来
       const ocSafeViewSize = (hiddenKey, view, dim) => {
         if (this.stateModel.getRuntimeValue(hiddenKey)) return this.workbenchGrid.getViewCachedVisibleSize(view);
         try { return this.workbenchGrid.getViewSize(view)[dim]; } catch {
@@ -1200,12 +1200,12 @@ var Layout = class extends Disposable {
     try {
       this.ocInitPanelCornerPriorityDrag();
     } catch (error) {
-      this.logService?.error?.("[OpenCode] ocInitPanelCornerPriorityDrag failed", error);
+      this.logService?.error?.("[AllDe] ocInitPanelCornerPriorityDrag failed", error);
     }
     try {
       this.ocInitCollapsedSidebarSeamHandles();
     } catch (error) {
-      this.logService?.error?.("[OpenCode] ocInitCollapsedSidebarSeamHandles failed", error);
+      this.logService?.error?.("[AllDe] ocInitCollapsedSidebarSeamHandles failed", error);
     }
   }
   layout() {
@@ -1227,7 +1227,7 @@ var Layout = class extends Disposable {
         try {
           this.ocRestoreEditorPlacement();
         } catch (error) {
-          this.logService?.warn?.("[OpenCode] editor dock: restore failed", error);
+          this.logService?.warn?.("[AllDe] editor dock: restore failed", error);
         }
       }
       this.initialized = true;
@@ -1332,10 +1332,10 @@ var Layout = class extends Disposable {
   setBannerHidden(hidden) {
     this.workbenchGrid.setViewVisible(this.bannerPartView, !hidden);
   }
-  /* OpenCode-editorDock: the editor part can be docked on any side (left/right/above/below) of the
+  /* AllDe-editorDock: the editor part can be docked on any side (left/right/above/below) of the
      primary side bar, the secondary side bar (chat) or the panel, using workbenchGrid.moveView like
      setPanelPosition does. The placement {target, direction} is kept in profile storage
-     ("opencode.layout.editorPartPlacement") and re-applied after the first grid layout.
+     ("allde.layout.editorPartPlacement") and re-applied after the first grid layout.
      adjustPartPositions / setPanelPosition / panel maximize assume the editor sits in the centre, so they
      run with the editor temporarily back at its default spot and the placement is re-applied afterwards. */
   getEditorPartPlacement() {
@@ -1374,7 +1374,7 @@ var Layout = class extends Disposable {
   }
   ocLoadEditorPlacement() {
     try {
-      const raw = this.storageService.get("opencode.layout.editorPartPlacement", 0 /* PROFILE */);
+      const raw = this.storageService.get("allde.layout.editorPartPlacement", 0 /* PROFILE */);
       const p = raw ? JSON.parse(raw) : void 0;
       if (p && this.ocEditorDockView(p.target) && this.ocEditorDockDirection(p.direction) >= 0) {
         return { target: p.target, direction: p.direction };
@@ -1386,9 +1386,9 @@ var Layout = class extends Disposable {
   ocStoreEditorPlacement(placement) {
     try {
       if (placement) {
-        this.storageService.store("opencode.layout.editorPartPlacement", JSON.stringify(placement), 0 /* PROFILE */, 1 /* MACHINE */);
+        this.storageService.store("allde.layout.editorPartPlacement", JSON.stringify(placement), 0 /* PROFILE */, 1 /* MACHINE */);
       } else {
-        this.storageService.remove("opencode.layout.editorPartPlacement", 0 /* PROFILE */);
+        this.storageService.remove("allde.layout.editorPartPlacement", 0 /* PROFILE */);
       }
     } catch {
     }
@@ -1490,7 +1490,7 @@ var Layout = class extends Disposable {
     return true;
   }
   ocEditorDockPanelFollows() {
-    // OpenCode peer-panel: bottom/top panel is on the same peer dock level as left/right sidebars and never follows editor moves
+    // AllDe peer-panel: bottom/top panel is on the same peer dock level as left/right sidebars and never follows editor moves
     return false;
   }
   ocEditorDockPanelHeight() {
@@ -1647,7 +1647,7 @@ var Layout = class extends Disposable {
     try {
       this.ocMoveEditorToDefault();
     } catch (error) {
-      this.logService?.warn?.("[OpenCode] editor dock: move to default failed", error);
+      this.logService?.warn?.("[AllDe] editor dock: move to default failed", error);
     }
   }
   ocResumeEditorPlacement() {
@@ -1659,7 +1659,7 @@ var Layout = class extends Disposable {
       this._ocEditorPlacementApplied = this.ocApplyEditorPlacement(this._ocEditorPlacement);
     } catch (error) {
       this._ocEditorPlacementApplied = false;
-      this.logService?.warn?.("[OpenCode] editor dock: re-apply failed, resetting", error);
+      this.logService?.warn?.("[AllDe] editor dock: re-apply failed, resetting", error);
       try {
         this.ocMoveEditorToDefault();
       } catch {
@@ -1717,7 +1717,7 @@ var Layout = class extends Disposable {
     try {
       ok = this.ocApplyEditorPlacement(placement);
     } catch (error) {
-      this.logService?.warn?.("[OpenCode] editor dock: move failed, resetting", error);
+      this.logService?.warn?.("[AllDe] editor dock: move failed, resetting", error);
       this._ocEditorPlacement = void 0;
       this._ocEditorPlacementApplied = false;
       this.ocStoreEditorPlacement(void 0);
@@ -1746,7 +1746,7 @@ var Layout = class extends Disposable {
       try {
         return this.ocMoveEditorToDefault();
       } catch (error) {
-        this.logService?.warn?.("[OpenCode] editor dock: reset failed", error);
+        this.logService?.warn?.("[AllDe] editor dock: reset failed", error);
         return false;
       }
     }
@@ -1887,7 +1887,7 @@ var Layout = class extends Disposable {
     const preMoveActBarSize = !activityBarVisible ? Sizing2.Invisible(realActBarWidth) : realActBarWidth;
     const focusedPart = ["workbench.parts.panel" /* PANEL_PART */, "workbench.parts.sidebar" /* SIDEBAR_PART */, "workbench.parts.auxiliarybar" /* AUXILIARYBAR_PART */].find((part) => this.hasFocus(part));
     if (!isPanelVertical) {
-      // OpenCode peer-panel: dynamic middle-row placement without hardcoded [2,0]/[2,-1] or SplitView.moveView(from,-1) bugs
+      // AllDe peer-panel: dynamic middle-row placement without hardcoded [2,0]/[2,-1] or SplitView.moveView(from,-1) bugs
       const edLoc0 = this.workbenchGrid.getViewLocation(this.editorPartView);
       const pLoc0 = this.workbenchGrid.getViewLocation(this.panelPartView);
       if (pLoc0[0] !== edLoc0[0] || pLoc0.length < 3 || edLoc0.length < 3 || pLoc0[1] !== edLoc0[1]) {
@@ -3064,7 +3064,7 @@ var InitializationStateKey = class extends WorkbenchLayoutStateKey {
   }
 };
 
-// OpenCode editor-dock: the editor area (main editor part) can be docked on any side of the primary side bar,
+// AllDe editor-dock: the editor area (main editor part) can be docked on any side of the primary side bar,
 // the secondary side bar (chat) or the panel. Commands below + drag: grab the grip at the left of an editor
 // title bar (or Alt+drag anywhere on the title bar) and drop it on an edge of one of those areas.
 // The layout work itself lives in the layout service (moveEditorPart / resetEditorPartPlacement).
@@ -3087,12 +3087,12 @@ function ocEditorDockMove(layoutService, notificationService, target, direction,
   return ok;
 }
 for (const [direction, label] of [["left", "Left of Chat"], ["right", "Right of Chat"], ["above", "Above Chat"], ["below", "Below Chat"]]) {
-  registerAction2(class OpenCodeMoveEditorAreaAction extends Action2 {
+  registerAction2(class AllDeMoveEditorAreaAction extends Action2 {
     constructor() {
       super({
-        id: `opencode.layout.moveEditorArea.${direction}OfChat`,
+        id: `allde.layout.moveEditorArea.${direction}OfChat`,
         title: { value: `Move Editor Area ${label}`, original: `Move Editor Area ${label}` },
-        category: { value: "OpenCode", original: "OpenCode" },
+        category: { value: "AllDe", original: "AllDe" },
         f1: true
       });
     }
@@ -3101,12 +3101,12 @@ for (const [direction, label] of [["left", "Left of Chat"], ["right", "Right of 
     }
   });
 }
-registerAction2(class OpenCodeResetEditorAreaPositionAction extends Action2 {
+registerAction2(class AllDeResetEditorAreaPositionAction extends Action2 {
   constructor() {
     super({
-      id: "opencode.layout.resetEditorAreaPosition",
+      id: "allde.layout.resetEditorAreaPosition",
       title: { value: "Reset Editor Area Position", original: "Reset Editor Area Position" },
-      category: { value: "OpenCode", original: "OpenCode" },
+      category: { value: "AllDe", original: "AllDe" },
       f1: true
     });
   }
@@ -3115,9 +3115,9 @@ registerAction2(class OpenCodeResetEditorAreaPositionAction extends Action2 {
     return typeof layoutService.resetEditorPartPlacement === "function" ? layoutService.resetEditorPartPlacement() : false;
   }
 });
-var OpenCodeEditorAreaDock = class extends Disposable {
+var AllDeEditorAreaDock = class extends Disposable {
   static {
-    this.ID = "workbench.contrib.opencodeEditorAreaDock";
+    this.ID = "workbench.contrib.alldeEditorAreaDock";
   }
   constructor(layoutService, editorGroupsService, notificationService, configurationService, logService) {
     super();
@@ -3131,7 +3131,7 @@ var OpenCodeEditorAreaDock = class extends Disposable {
     try {
       this.install();
     } catch (error) {
-      this.logService?.warn?.("[OpenCode] editor area dock failed to install", error);
+      this.logService?.warn?.("[AllDe] editor area dock failed to install", error);
     }
   }
   get doc() {
@@ -3142,7 +3142,7 @@ var OpenCodeEditorAreaDock = class extends Disposable {
   }
   install() {
     const mainPart = this.editorGroupsService.mainPart;
-    if (this.configurationService.getValue("opencode.editor.dockGrip") !== false) {
+    if (this.configurationService.getValue("allde.editor.dockGrip") !== false) {
       for (const group2 of mainPart.groups) {
         this.addGrip(group2);
       }
@@ -3152,7 +3152,7 @@ var OpenCodeEditorAreaDock = class extends Disposable {
         this.titleObservers.delete(group2);
       }));
     }
-    // OpenCode unified-dnd: editor tabs and views now share the single AE dock controller in module-1476
+    // AllDe unified-dnd: editor tabs and views now share the single AE dock controller in module-1476
     // (editor -> side bar / panel / chat, view -> editor group, and back). The old Alt+drag-on-title and
     // tab-drag handlers that moved the WHOLE editor area via ocEditorDockMove were retired here because they
     // listened to the same drags with different targets. Only the opt-in grip (plain mousedown, no HTML5 drag)
@@ -3431,14 +3431,14 @@ var OpenCodeEditorAreaDock = class extends Disposable {
     this.doc.body.classList.remove("oc-editor-dock-dragging");
   }
 };
-OpenCodeEditorAreaDock = __decorateClass([
+AllDeEditorAreaDock = __decorateClass([
   __decorateParam(0, IWorkbenchLayoutService),
   __decorateParam(1, IEditorGroupsService),
   __decorateParam(2, INotificationService),
   __decorateParam(3, IConfigurationService),
   __decorateParam(4, ILogService)
-], OpenCodeEditorAreaDock);
-registerWorkbenchContribution2(OpenCodeEditorAreaDock.ID, OpenCodeEditorAreaDock, WorkbenchPhase.AfterRestored);
+], AllDeEditorAreaDock);
+registerWorkbenchContribution2(AllDeEditorAreaDock.ID, AllDeEditorAreaDock, WorkbenchPhase.AfterRestored);
 
 var LayoutStateKeys = {
   // Editor

@@ -1,12 +1,12 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/external-mcp-import.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { parseExternalMcpOAuth } from "./module-0061.mjs";
 
 
 // src/external-mcp-import.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // src/external-mcp-import.ts
@@ -49,8 +49,8 @@ function stringMap(value, field3) {
     if (!key || key.length > 100 || !(field3 === "env" ? /^[A-Za-z_][A-Za-z0-9_]*$/ : /^[A-Za-z][A-Za-z0-9_-]*$/).test(key) || typeof entry !== "string" || entry.length > 4096) {
       throw new Error(`${field3} \u7684\u540D\u79F0\u6216\u503C\u65E0\u6548\u3002`);
     }
-    if (field3 === "env" && ["OPENCODE_MCP_MANAGED", "OPENCODE_MCP_TIMEOUT_MS"].includes(key.toUpperCase()) || field3 === "headers" && ["host", "content-length", "transfer-encoding", "connection", "mcp-session-id", "mcp-protocol-version", "proxy-authorization", "x-opencode-managed-streamable-http", "x-opencode-mcp-timeout-ms", "x-opencode-mcp-oauth"].includes(key.toLowerCase())) {
-      throw new Error(`${field3} \u4F7F\u7528\u4E86 OpenCode \u4FDD\u7559\u7684\u5185\u90E8\u5B57\u6BB5\u3002`);
+    if (field3 === "env" && ["ALLDE_MCP_MANAGED", "ALLDE_MCP_TIMEOUT_MS"].includes(key.toUpperCase()) || field3 === "headers" && ["host", "content-length", "transfer-encoding", "connection", "mcp-session-id", "mcp-protocol-version", "proxy-authorization", "x-allde-managed-streamable-http", "x-allde-mcp-timeout-ms", "x-allde-mcp-oauth"].includes(key.toLowerCase())) {
+      throw new Error(`${field3} \u4F7F\u7528\u4E86 AllDe \u4FDD\u7559\u7684\u5185\u90E8\u5B57\u6BB5\u3002`);
     }
     if (field3 === "headers" && (/[\r\n\0]/.test(entry) || Object.keys(result).some((name) => name.toLowerCase() === key.toLowerCase()))) throw new Error("headers \u542B\u6362\u884C\u3001\u7A7A\u5B57\u7B26\u6216\u91CD\u590D\u540D\u79F0\u3002");
     if (field3 === "env" && entry.includes("\0")) throw new Error("env \u542B\u7A7A\u5B57\u7B26\u3002");

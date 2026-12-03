@@ -510,7 +510,7 @@ var BrowserViewModel = class extends Disposable {
         } catch {
         }
       }
-      // OpenCode: share with agent by default, no confirmation dialog.
+      // AllDe: share with agent by default, no confirmation dialog.
       const storedChoice = true;
       if (!storedChoice) {
         const result = await this.dialogService.confirm({

@@ -74,7 +74,7 @@ var ImplicitContextAttachmentWidget = class extends Disposable {
   render() {
     this.renderDisposables.clear();
     this.renderedCount = 0;
-    // OpenCode p22: 自动附带的“当前文件”可以真正关掉：关掉后这个文件不再显示，切到别的文件后才重新出现
+    // AllDe p22: 自动附带的“当前文件”可以真正关掉：关掉后这个文件不再显示，切到别的文件后才重新出现
     const ocKeys = this.attachment.values.map(ocImplicitKey);
     const ocDis = globalThis.__ocImplicitDismissed ??= /* @__PURE__ */ new Set();
     for (const k of [...ocDis]) if (!ocKeys.includes(k)) ocDis.delete(k);
@@ -111,7 +111,7 @@ var ImplicitContextAttachmentWidget = class extends Disposable {
         this.renderDisposables.add(toggleButton.onDidClick(async (e) => {
           e.stopPropagation();
           e.preventDefault();
-          // OpenCode p22: 点叉=移除，不再变成加号
+          // AllDe p22: 点叉=移除，不再变成加号
           if (ocWasEnabled) {
             (globalThis.__ocImplicitDismissed ??= /* @__PURE__ */ new Set()).add(ocImplicitKey(context2));
             contextNode.remove();
@@ -316,7 +316,7 @@ ImplicitContextAttachmentWidget = __decorateClass([
 ], ImplicitContextAttachmentWidget);
 export { ImplicitContextAttachmentWidget };
 
-// OpenCode p22
+// AllDe p22
 function ocImplicitKey(c) {
   try {
     return String(c?.uri?.toString?.() ?? c?.name ?? "");

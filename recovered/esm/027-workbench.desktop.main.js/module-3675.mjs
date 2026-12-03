@@ -91,7 +91,7 @@ var ShareWorkbenchContribution = class extends Disposable {
               primary: 512 /* Alt */ | 2048 /* CtrlCmd */ | 49 /* KeyS */
             },
             menu: [
-              // OpenCode ae-fix18: 不放在最上面中间
+              // AllDe ae-fix18: 不放在最上面中间
             ]
           });
         }

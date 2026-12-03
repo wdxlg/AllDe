@@ -56,7 +56,7 @@ async function runDictationShortcut(context2, commandId, editor, startDictationF
       return;
   }
   const window2 = getWindow(editor.getDomNode()) ?? getActiveWindow();
-  // OpenCode fix: focus the input that is about to dictate before the onboarding
+  // AllDe fix: focus the input that is about to dictate before the onboarding
   // card is requested. The card (and its live mic preview) is mounted in the
   // focused / most recently focused chat input, so without this a mic click in the
   // Chat view could mount the voice card inside the 页面对话 editor instead.

@@ -1,6 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/allDeChatToolProgressPart.ts
 import { Codicon } from "./module-0085.mjs";
 import { BaseChatToolInvocationSubPart } from "./module-2323.mjs";
 import { IChatToolInvocation } from "./module-0972.mjs";
@@ -19,10 +19,10 @@ import { FileAccess } from "./module-0033.mjs";
 import { getActiveWindow, getWindow } from "./module-0075.mjs";
 import { mainWindow } from "./module-0002.mjs";
 import { toDisposable } from "./module-0012.mjs";
-import { ocCanPreviewFile, ocPreviewFile, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./opencode-file-preview.mjs";
+import { ocCanPreviewFile, ocPreviewFile, ocInjectHtmlBase, ocCreateInlineHtmlPreview } from "./allde-file-preview.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/openCodeChatToolProgressPart.ts
+// src/vs/workbench/contrib/chat/browser/widget/chatContentParts/toolInvocationParts/allDeChatToolProgressPart.ts
 function messageText(message) {
   return typeof message === "string" ? message : message?.value ?? "";
 }
@@ -52,7 +52,7 @@ function presentationIcon(kind) {
   }
 }
 
-var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
+var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
   constructor(toolInvocation, message, subtitle, data, previewEvents, openerService, commandService, fileService, webviewService) {
     super(toolInvocation);
     this._previewEvents = previewEvents;
@@ -69,23 +69,23 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       this.domNode = this.renderLiveProgressWidget(toolInvocation, message, subtitle, data, state);
       return;
     }
-    const activity = $("details.opencode-chat-activity");
-    activity.open = OpenCodeChatToolProgressPart.expandedState.get(toolInvocation.toolCallId) ?? false;
+    const activity = $("details.allde-chat-activity");
+    activity.open = AllDeChatToolProgressPart.expandedState.get(toolInvocation.toolCallId) ?? false;
     activity.classList.add(`state-${state}`, `kind-${kind}`);
-    const header2 = append(activity, $("summary.opencode-chat-activity-header"));
-    const icon2 = append(header2, $("span.opencode-chat-activity-icon"));
+    const header2 = append(activity, $("summary.allde-chat-activity-header"));
+    const icon2 = append(header2, $("span.allde-chat-activity-icon"));
     const iconValue = state === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : isError ? Codicon.error : presentationIcon(kind);
     icon2.classList.add(...ThemeIcon.asClassNameArray(iconValue));
-    const labels2 = append(header2, $(".opencode-chat-activity-labels"));
+    const labels2 = append(header2, $(".allde-chat-activity-labels"));
     const title = messageText(message) || localize(12329, null);
-    append(labels2, $("span.opencode-chat-activity-title", void 0, title));
+    append(labels2, $("span.allde-chat-activity-title", void 0, title));
     const secondary = data.summary || messageText(subtitle);
-    if (secondary) append(labels2, $("span.opencode-chat-activity-subtitle", void 0, secondary));
-    const meta = append(header2, $("span.opencode-chat-activity-meta"));
+    if (secondary) append(labels2, $("span.allde-chat-activity-subtitle", void 0, secondary));
+    const meta = append(header2, $("span.allde-chat-activity-meta"));
     meta.textContent = state === "running" ? localize(12328, null) : state === "error" ? localize(12320, null) : formatDuration(data.durationMs) || localize(12319, null);
     const syncExpandedState = () => {
       header2.setAttribute("aria-expanded", String(activity.open));
-      OpenCodeChatToolProgressPart.expandedState.set(toolInvocation.toolCallId, activity.open);
+      AllDeChatToolProgressPart.expandedState.set(toolInvocation.toolCallId, activity.open);
     };
     this._register(addDisposableListener(header2, EventType.CLICK, (event) => {
       event.preventDefault(); event.stopPropagation();
@@ -96,7 +96,7 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     this._register(addDisposableListener(activity, "toggle", syncExpandedState));
     syncExpandedState();
     if (kind === "edit") this.renderEditSummary(header2, data);
-    const body = append(activity, $(".opencode-chat-activity-body"));
+    const body = append(activity, $(".allde-chat-activity-body"));
     if (kind !== "edit") this.renderItems(body, data, kind);
     this.renderMiniDiff(body, data);
     this.renderActions(body, data);
@@ -105,11 +105,11 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     this.renderCodeSection(body, localize(12327, null), data.output);
     if (body.childElementCount === 0) {
       const hint = secondary || (state === "running" ? localize(12328, null) : title);
-      if (hint) append(body, $(".opencode-chat-activity-metrics", void 0, hint));
+      if (hint) append(body, $(".allde-chat-activity-metrics", void 0, hint));
     }
     const inlineVisual = this.renderInlineProcessVisual(activity.ownerDocument, data, kind, state);
     if (inlineVisual) {
-      const wrap = $(".opencode-chat-activity-wrap");
+      const wrap = $(".allde-chat-activity-wrap");
       wrap.append(activity, inlineVisual);
       this.domNode = wrap;
     } else {
@@ -121,30 +121,30 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
   }
   renderMetrics(parent, data) {
     if (!data.metrics?.length) return;
-    const metrics = append(parent, $(".opencode-chat-activity-metrics"));
+    const metrics = append(parent, $(".allde-chat-activity-metrics"));
     metrics.textContent = data.metrics.map((metric) => `${metric.label} ${metric.value}`).join(" \xB7 ");
   }
   renderEditSummary(parent, data) {
     if (!data.items?.length) return;
-    const items = append(parent, $(".opencode-chat-edit-files"));
+    const items = append(parent, $(".allde-chat-edit-files"));
     for (const item of data.items.slice(0, 12)) {
       const row = this.createResourceRow(items, item, "edit");
-      row.classList.add("opencode-chat-edit-file");
+      row.classList.add("allde-chat-edit-file");
     }
   }
   renderItems(parent, data, kind) {
     if (!data.items?.length) return;
-    const items = append(parent, $(".opencode-chat-activity-items"));
+    const items = append(parent, $(".allde-chat-activity-items"));
     for (const item of data.items.slice(0, 40)) this.createResourceRow(items, item, kind);
     if (data.items.length > 40) {
-      append(items, $("span.opencode-chat-activity-more", void 0, localize(12324, null, data.items.length - 40)));
+      append(items, $("span.allde-chat-activity-more", void 0, localize(12324, null, data.items.length - 40)));
     }
   }
   createResourceRow(parent, item, kind) {
     const resource = item.resource ? (URI.isUri(item.resource) ? item.resource : isUriComponents(item.resource) ? URI.revive(item.resource) : URI.revive(item.resource.uri)) : void 0;
     const isWebUri = Boolean(resource && (resource.scheme === "http" || resource.scheme === "https"));
-    const row = append(parent, resource ? $("a.opencode-chat-activity-item") : $(".opencode-chat-activity-item"));
-    const icon2 = append(row, $("span.opencode-chat-activity-item-icon"));
+    const row = append(parent, resource ? $("a.allde-chat-activity-item") : $(".allde-chat-activity-item"));
+    const icon2 = append(row, $("span.allde-chat-activity-item-icon"));
     if (isWebUri) {
       const host = String(resource.authority || "").replace(/^www\./i, "").split(":")[0];
       if (host) {
@@ -171,11 +171,11 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       const itemIcon = kind === "search" ? Codicon.search : kind === "diagnostics" ? Codicon.warning : kind === "lsp" ? Codicon.symbolMethod : Codicon.file;
       icon2.classList.add(...ThemeIcon.asClassNameArray(itemIcon));
     }
-    const labels2 = append(row, $(".opencode-chat-activity-item-labels"));
-    append(labels2, $("span.opencode-chat-activity-item-primary", void 0, item.label));
-    if (item.description) append(labels2, $("span.opencode-chat-activity-item-secondary", void 0, item.description));
+    const labels2 = append(row, $(".allde-chat-activity-item-labels"));
+    append(labels2, $("span.allde-chat-activity-item-primary", void 0, item.label));
+    if (item.description) append(labels2, $("span.allde-chat-activity-item-secondary", void 0, item.description));
     if (item.added !== void 0 || item.removed !== void 0) {
-      const diff4 = append(row, $("span.opencode-chat-activity-item-diff"));
+      const diff4 = append(row, $("span.allde-chat-activity-item-diff"));
       if (item.added !== void 0) append(diff4, $("span.additions", void 0, `+${item.added}`));
       if (item.removed !== void 0) append(diff4, $("span.deletions", void 0, `\u2212${item.removed}`));
     }
@@ -192,52 +192,52 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
   }
   renderMiniDiff(parent, data) {
     if (!data.diffPreview?.length || !data.diff) return;
-    const preview = append(parent, $(".opencode-chat-mini-diff"));
+    const preview = append(parent, $(".allde-chat-mini-diff"));
     for (const file of data.diffPreview) {
-      const fileBlock = append(preview, $(".opencode-chat-mini-diff-file"));
-      const header2 = append(fileBlock, $(".opencode-chat-mini-diff-header"));
-      const fileButton = append(header2, $("button.opencode-chat-mini-diff-file-button"));
+      const fileBlock = append(preview, $(".allde-chat-mini-diff-file"));
+      const header2 = append(fileBlock, $(".allde-chat-mini-diff-header"));
+      const fileButton = append(header2, $("button.allde-chat-mini-diff-file-button"));
       fileButton.type = "button";
       const fileIcon = append(fileButton, $("span"));
       fileIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.file));
-      append(fileButton, $("span.opencode-chat-mini-diff-path", void 0, file.path));
-      this._register(addDisposableListener(fileButton, EventType.CLICK, () => void this.commandService.executeCommand("opencode.bridge.openResource", { path: file.path })));
-      const openDiff = append(header2, $("button.opencode-chat-mini-diff-open"));
+      append(fileButton, $("span.allde-chat-mini-diff-path", void 0, file.path));
+      this._register(addDisposableListener(fileButton, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openResource", { path: file.path })));
+      const openDiff = append(header2, $("button.allde-chat-mini-diff-open"));
       openDiff.type = "button";
       openDiff.title = localize(12325, null);
       const diffIcon = append(openDiff, $("span"));
       diffIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.diff));
-      this._register(addDisposableListener(openDiff, EventType.CLICK, () => void this.commandService.executeCommand("opencode.bridge.openDiff", { diff: data.diff, path: file.path })));
+      this._register(addDisposableListener(openDiff, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openDiff", { diff: data.diff, path: file.path })));
       for (let hunkIndex = 0; hunkIndex < file.hunks.length; hunkIndex += 1) {
-        if (hunkIndex > 0) append(fileBlock, $(".opencode-chat-mini-diff-gap", void 0, "\xB7\xB7\xB7"));
-        const code = append(fileBlock, $(".opencode-chat-mini-diff-code"));
+        if (hunkIndex > 0) append(fileBlock, $(".allde-chat-mini-diff-gap", void 0, "\xB7\xB7\xB7"));
+        const code = append(fileBlock, $(".allde-chat-mini-diff-code"));
         for (const line of file.hunks[hunkIndex].lines) {
-          const row = append(code, $(`.opencode-chat-mini-diff-line.${line.kind}`));
+          const row = append(code, $(`.allde-chat-mini-diff-line.${line.kind}`));
           const lineNumber = line.kind === "delete" ? line.oldLine : line.newLine;
-          append(row, $("span.opencode-chat-mini-diff-line-number", void 0, lineNumber === void 0 ? "" : String(lineNumber)));
-          append(row, $("span.opencode-chat-mini-diff-marker", void 0, line.kind === "add" ? "+" : line.kind === "delete" ? "\u2212" : ""));
-          const text2 = append(row, $("span.opencode-chat-mini-diff-text", void 0, line.text || " "));
+          append(row, $("span.allde-chat-mini-diff-line-number", void 0, lineNumber === void 0 ? "" : String(lineNumber)));
+          append(row, $("span.allde-chat-mini-diff-marker", void 0, line.kind === "add" ? "+" : line.kind === "delete" ? "\u2212" : ""));
+          const text2 = append(row, $("span.allde-chat-mini-diff-text", void 0, line.text || " "));
           text2.title = line.text;
         }
-        if (file.hunks[hunkIndex].truncated) append(code, $(".opencode-chat-mini-diff-truncated", void 0, localize(12322, null)));
+        if (file.hunks[hunkIndex].truncated) append(code, $(".allde-chat-mini-diff-truncated", void 0, localize(12322, null)));
       }
-      if (file.truncated) append(fileBlock, $(".opencode-chat-mini-diff-truncated", void 0, localize(12323, null)));
+      if (file.truncated) append(fileBlock, $(".allde-chat-mini-diff-truncated", void 0, localize(12323, null)));
     }
   }
   renderActions(parent, data) {
     if (!data.terminalId) return;
-    const actions = append(parent, $(".opencode-chat-activity-actions"));
-    const button = append(actions, $("button.opencode-chat-activity-action"));
+    const actions = append(parent, $(".allde-chat-activity-actions"));
+    const button = append(actions, $("button.allde-chat-activity-action"));
     button.type = "button";
     const icon2 = append(button, $("span"));
     icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.terminal));
     append(button, $("span", void 0, localize(12326, null)));
-    this._register(addDisposableListener(button, EventType.CLICK, () => void this.commandService.executeCommand("opencode.bridge.openTerminal", data.terminalId)));
+    this._register(addDisposableListener(button, EventType.CLICK, () => void this.commandService.executeCommand("allde.bridge.openTerminal", data.terminalId)));
   }
   renderCodeSection(parent, label3, value2) {
     if (!value2) return;
-    const section = append(parent, $(".opencode-chat-activity-section"));
-    append(section, $("span.opencode-chat-activity-section-label", void 0, label3));
+    const section = append(parent, $(".allde-chat-activity-section"));
+    append(section, $("span.allde-chat-activity-section-label", void 0, label3));
     const pre = append(section, $("pre"));
     pre.textContent = value2;
   }
@@ -334,7 +334,7 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const st = doc.createElement("style");
     st.id = "oc-inline-process-visual-style";
     st.textContent = [
-      ".opencode-chat-activity-wrap { display: flex; flex-direction: column; gap: 5px; }",
+      ".allde-chat-activity-wrap { display: flex; flex-direction: column; gap: 5px; }",
       ".oc-activity-inline-visual { margin: 0 0 4px 20px; display: flex; flex-direction: column; gap: 6px; }",
       ".oc-inline-img-strip { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: thin; }",
       ".oc-inline-img-thumb { flex: none; width: 84px; height: 58px; border-radius: 5px; overflow: hidden; border: 1px solid var(--vscode-chat-requestBorder, rgba(128,128,128,0.25)); background: var(--vscode-editor-background, #18181b); cursor: zoom-in; padding: 0; transition: border-color 110ms ease, transform 100ms ease; }",
@@ -469,7 +469,7 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
           return { html: ocInjectHtmlBase(text, asWebviewUri(dirUri).toString(true)) };
         },
         create: () => this.webviewService.createWebviewElement({
-          title: baseName, providedViewType: "opencode.inlineHtmlPreview",
+          title: baseName, providedViewType: "allde.inlineHtmlPreview",
           options: { purpose: "chatOutputItem", enableFindWidget: false, tryRestoreScrollPosition: false },
           contentOptions: { allowScripts: true, allowForms: true, localResourceRoots: [dirUri] }, extension: void 0
         })
@@ -486,7 +486,7 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
         this._register(addDisposableListener(b, EventType.CLICK, (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(b); }));
       };
       addLiveBtn(Codicon.refresh, "刷新预览", (button) => { preview.clickFeedback(button); mountOrReload(); });
-      addLiveBtn(Codicon.splitHorizontal, "固定到右侧分栏实时预览画布", () => void this.commandService.executeCommand("opencode.openLivePreviewBeside", uri));
+      addLiveBtn(Codicon.splitHorizontal, "固定到右侧分栏实时预览画布", () => void this.commandService.executeCommand("allde.openLivePreviewBeside", uri));
       addLiveBtn(Codicon.screenFull, "全屏预览", () => { if (!ocPreviewFile(uri)) void this.commandService.executeCommand("vscode.open", uri); });
       addLiveBtn(Codicon.goToFile, "在编辑器中打开", () => void this.commandService.executeCommand("vscode.open", uri));
 
@@ -508,10 +508,10 @@ var OpenCodeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
   }
 };
 
-OpenCodeChatToolProgressPart = __decorateClass([
+AllDeChatToolProgressPart = __decorateClass([
   __decorateParam(5, IOpenerService),
   __decorateParam(6, ICommandService),
   __decorateParam(7, IFileService),
   __decorateParam(8, IWebviewService)
-], OpenCodeChatToolProgressPart);
-export { messageText, formatDuration, presentationIcon, OpenCodeChatToolProgressPart };
+], AllDeChatToolProgressPart);
+export { messageText, formatDuration, presentationIcon, AllDeChatToolProgressPart };

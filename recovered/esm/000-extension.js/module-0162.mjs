@@ -1,12 +1,12 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/codex-auth.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/codex-auth.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { fetchWithExtensionHostFallbacks, resolveExtensionHostProxy } from "./module-0106.mjs";
 
 
-// extensions/opencode/src/codex-auth.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/codex-auth.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto22 = require("node:crypto");
 
@@ -193,7 +193,7 @@ async function exchangeCode(code, codeVerifier) {
 
 async function refreshTokens(tokens, auth2) {
   if (!tokens.refresh_token) {
-    throw new Error("Codex session has no refresh token. Sign in again with 'OpenCode: Sign in with Codex'.");
+    throw new Error("Codex session has no refresh token. Sign in again with 'AllDe: Sign in with Codex'.");
   }
   const body = JSON.stringify({ client_id: CODEX_CLIENT_ID, grant_type: "refresh_token", refresh_token: tokens.refresh_token });
   const refreshed = await postTokenEndpoint(body, "application/json", "Codex session refresh failed");
@@ -227,11 +227,11 @@ async function getRequestContext(forceRefresh = false) {
   const auth2 = readAuthFile();
   const tokens = storedTokens(auth2);
   if (!tokens.access_token) {
-    throw new Error("Not signed in to Codex. Run 'OpenCode: Sign in with Codex' first.");
+    throw new Error("Not signed in to Codex. Run 'AllDe: Sign in with Codex' first.");
   }
   const account = accountFromAuth(auth2);
   if (!account) {
-    throw new Error("Codex credentials are missing the account ID. Sign in again with 'OpenCode: Sign in with Codex'.");
+    throw new Error("Codex credentials are missing the account ID. Sign in again with 'AllDe: Sign in with Codex'.");
   }
   const expiresAt = tokenExpirySeconds(tokens.access_token);
   const needsRefresh = forceRefresh || expiresAt === void 0 || expiresAt * 1e3 < Date.now() + REFRESH_LEAD_TIME_MS;
@@ -270,7 +270,7 @@ async function signOut() {
   const auth2 = readAuthFile();
   const tokens = storedTokens(auth2);
   if (auth2?.openai_api_key && !tokens.access_token) {
-    throw new Error("~/.codex/auth.json contains an API-key login. OpenCode only manages ChatGPT sign-in; sign out with the Codex CLI instead.");
+    throw new Error("~/.codex/auth.json contains an API-key login. AllDe only manages ChatGPT sign-in; sign out with the Codex CLI instead.");
   }
   await revokeTokensBestEffort(tokens);
   const file = authFilePath();
@@ -364,7 +364,7 @@ async function startLogin(cancellationToken) {
       return;
     }
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end('<!doctype html><meta charset="utf-8"><h3>Signed in to Codex</h3><p>You can close this window and return to OpenCode.</p>');
+    response.end('<!doctype html><meta charset="utf-8"><h3>Signed in to Codex</h3><p>You can close this window and return to AllDe.</p>');
     settle(code2);
   });
   const codePromise = new Promise((resolve, reject) => {
@@ -399,7 +399,7 @@ async function startLogin(cancellationToken) {
   const opened = await vscode11.env.openExternal(vscode11.Uri.parse(authorizeUrl));
   if (!opened) {
     cleanup();
-    throw new Error("Could not open the browser for Codex sign-in. Run 'OpenCode: Show Codex Account Status' for help.");
+    throw new Error("Could not open the browser for Codex sign-in. Run 'AllDe: Show Codex Account Status' for help.");
   }
   let code;
   try {

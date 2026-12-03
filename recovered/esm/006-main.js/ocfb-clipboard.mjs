@@ -70,7 +70,7 @@ function cfHtml(fragment){
   return h(...[start,end,first,last].map(n=>String(n).padStart(10,'0')))+a+fragment+b;
 }
 export function makeRichClipboard({dir,temp,clipboard,nativeImage}) {
-  const assets=path.join(dir,'prompt-files'),scratch=path.join(temp,'OpenCode-floatball-clipboard');
+  const assets=path.join(dir,'prompt-files'),scratch=path.join(temp,'AllDe-floatball-clipboard');
   fs.mkdirSync(assets,{recursive:true});fs.mkdirSync(scratch,{recursive:true});
   // Only our time-limited conversion exports. Saved prompts never expire.
   try{for(const e of fs.readdirSync(scratch,{withFileTypes:true})){if(!e.isDirectory()||!/^export-[A-Za-z0-9]{6}$/.test(e.name))continue;const d=path.join(scratch,e.name);if(Date.now()-fs.statSync(d).mtimeMs>7*864e5)fs.rmSync(d,{recursive:true,force:true});}}catch{}

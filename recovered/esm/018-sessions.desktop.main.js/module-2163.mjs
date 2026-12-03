@@ -65,8 +65,8 @@ function buildModelToProviderGroupMap(languageModelsService) {
     for (const group2 of languageModelsService.getLanguageModelGroups(vendor.vendor)) {
       const groupName = group2.group?.name ?? vendor.displayName;
       const label3 = compactProviderChannelName(groupName);
-      const count2 = vendor.vendor === "opencode" ? (labelCounts.get(label3) ?? 0) + 1 : 1;
-      if (vendor.vendor === "opencode") labelCounts.set(label3, count2);
+      const count2 = vendor.vendor === "allde" ? (labelCounts.get(label3) ?? 0) + 1 : 1;
+      if (vendor.vendor === "allde") labelCounts.set(label3, count2);
       const channelLabel = count2 === 1 ? label3 : `${label3} #${count2}`;
       for (const identifier2 of group2.modelIdentifiers) {
         map.set(identifier2, { vendor: vendor.vendor, groupName, channelLabel });

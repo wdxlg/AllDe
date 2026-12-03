@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "Apache许可历史快照，已从上游主分支移除。生成需Node/PptxGenJS及所用辅助包；可选Python、LibreOffice、Poppler渲染。上游验证脚本未运行，需先审阅和授权。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

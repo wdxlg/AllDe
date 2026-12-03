@@ -193,7 +193,7 @@ var init_windowsMainService = __esm({
         this.handleChatRequest(openConfig, [window2]);
       }
       async openAgentsWindow(openConfig, folderUri, sessionResource, source) {
-        throw new Error("OPENCODE_NATIVE_AGENTS_WINDOW_DISABLED: Use Bridge in the main OpenCode window.");
+        throw new Error("ALLDE_NATIVE_AGENTS_WINDOW_DISABLED: Use Bridge in the main AllDe window.");
       }
       async open(openConfig) {
         this.logService.trace("windowsManager#open");
@@ -245,7 +245,7 @@ var init_windowsMainService = __esm({
         if (filesToOpen && openConfig.waitMarkerFileURI) {
           filesToOpen.filesToWait = { paths: coalesce([...filesToOpen.filesToDiff, filesToOpen.filesToMerge[3], ...filesToOpen.filesToOpenOrCreate]), waitMarkerFileUri: openConfig.waitMarkerFileURI };
         }
-        // OpenCode single-window: startup no longer reopens every untitled workspace and every empty window with backups
+        // AllDe single-window: startup no longer reopens every untitled workspace and every empty window with backups
         // (that spawned a window per workspace); only the one window picked from the last session opens.
         const ocKeepEmpty = emptyWindowsWithBackupsToRestore[0];
         emptyWindowsWithBackupsToRestore.length = 0;
@@ -563,7 +563,7 @@ var init_windowsMainService = __esm({
       }
       /** Removed application modes must not return via history or an explicit special-workspace path. */
       filterRemovedAgentsWorkspacePaths(pathsToOpen) {
-        if (product_default.opencodeAgentsWindowEnabled !== false) {
+        if (product_default.alldeAgentsWindowEnabled !== false) {
           return pathsToOpen;
         }
         const filtered = pathsToOpen.filter((candidate) => !isWorkspacePathToOpen(candidate) || !isEqual2(candidate.workspace.configPath, this.environmentMainService.agentSessionsWorkspace));
@@ -648,9 +648,9 @@ var init_windowsMainService = __esm({
         }
         return void 0;
       }
-      // OpenCode single-window: workspaces are added inside one window, so startup always reopens exactly one window —
+      // AllDe single-window: workspaces are added inside one window, so startup always reopens exactly one window —
       // the last window that had a project (workspace/folder); otherwise the last empty window with unsaved backups; otherwise an empty window.
-      // The old multi-window restore (all / folders / preserve / opencode.windowRestore) is removed. window.restoreWindows = "none" still opens nothing.
+      // The old multi-window restore (all / folders / preserve / allde.windowRestore) is removed. window.restoreWindows = "none" still opens nothing.
       async doGetPathsFromLastSession() {
         if (this.getRestoreWindowsSetting() === "none") {
           return [];
@@ -660,7 +660,7 @@ var init_windowsMainService = __esm({
         if (!lastSessionWindow) {
           return [];
         }
-        if (product_default.opencodeAgentsWindowEnabled === false && lastSessionWindow.workspace && isEqual2(lastSessionWindow.workspace.configPath, this.environmentMainService.agentSessionsWorkspace)) {
+        if (product_default.alldeAgentsWindowEnabled === false && lastSessionWindow.workspace && isEqual2(lastSessionWindow.workspace.configPath, this.environmentMainService.agentSessionsWorkspace)) {
           return [];
         }
         if (lastSessionWindow.workspace) {
@@ -680,7 +680,7 @@ var init_windowsMainService = __esm({
         return [];
       }
       pickLastWorkspaceWindow(state) {
-        const hasProject = (window2) => !!window2 && (!!window2.workspace || !!window2.folderUri) && !(product_default.opencodeAgentsWindowEnabled === false && window2.workspace && isEqual2(window2.workspace.configPath, this.environmentMainService.agentSessionsWorkspace));
+        const hasProject = (window2) => !!window2 && (!!window2.workspace || !!window2.folderUri) && !(product_default.alldeAgentsWindowEnabled === false && window2.workspace && isEqual2(window2.workspace.configPath, this.environmentMainService.agentSessionsWorkspace));
         if (hasProject(state.lastActiveWindow)) {
           return state.lastActiveWindow;
         }
@@ -690,8 +690,8 @@ var init_windowsMainService = __esm({
             return candidate;
           }
         }
-        if (hasProject(state.opencodeLastProjectWindow)) {
-          return state.opencodeLastProjectWindow;
+        if (hasProject(state.alldeLastProjectWindow)) {
+          return state.alldeLastProjectWindow;
         }
         return void 0;
       }
@@ -1067,7 +1067,7 @@ var init_windowsMainService = __esm({
           policiesData: this.policyService.serialize(),
           continueOn: this.environmentMainService.continueOn,
           cssModules: this.cssDevelopmentService.isEnabled ? await this.cssDevelopmentService.getCssModules() : void 0,
-          isSessionsWindow: product_default.opencodeAgentsWindowEnabled !== false && isWorkspaceIdentifier(options.workspace) && isEqual2(options.workspace.configPath, this.environmentMainService.agentSessionsWorkspace)
+          isSessionsWindow: product_default.alldeAgentsWindowEnabled !== false && isWorkspaceIdentifier(options.workspace) && isEqual2(options.workspace.configPath, this.environmentMainService.agentSessionsWorkspace)
         };
         if (!window2) {
           const state = this.windowsStateHandler.getNewWindowState(configuration);

@@ -22,13 +22,13 @@ export async function retireBundledRea(context, catalog, log = () => {}) {
     const keep = () => log('[defaults] retained customized or unverifiable REA configuration');
     if (!hasExactKeys(server, ['id', 'label', 'transport', 'enabled', 'editorEnabled', 'bridgeEnabled', 'timeout', 'command', 'argsRef', 'envRefs']) ||
         !hasExactKeys(marker, ['argsRef', 'args', 'command', 'stateRoot']) ||
-        !hasExactKeys(server.envRefs, ['ELECTRON_RUN_AS_NODE', 'OPENCODE_REA_STATE_ROOT']) ||
+        !hasExactKeys(server.envRefs, ['ELECTRON_RUN_AS_NODE', 'ALLDE_REA_STATE_ROOT']) ||
         server.label !== 'REA 6.4.0 (bundled)' || server.transport !== 'stdio' ||
         server.enabled !== true || server.editorEnabled !== false || server.bridgeEnabled !== true || server.timeout !== 360 ||
         server.argsRef !== marker.argsRef || server.command !== marker.command ||
         typeof marker.args !== 'string' || typeof marker.command !== 'string' || !path.isAbsolute(marker.command) ||
         typeof marker.stateRoot !== 'string' || !path.isAbsolute(marker.stateRoot) || path.basename(marker.stateRoot) !== 'rea-sessions') return keep();
-    const refs = [server.argsRef, server.envRefs.ELECTRON_RUN_AS_NODE, server.envRefs.OPENCODE_REA_STATE_ROOT];
+    const refs = [server.argsRef, server.envRefs.ELECTRON_RUN_AS_NODE, server.envRefs.ALLDE_REA_STATE_ROOT];
     if (refs.some(ref => typeof ref !== 'string' || !ref) || new Set(refs).size !== refs.length) return keep();
     let args;
     try { args = JSON.parse(marker.args); } catch { return keep(); }
@@ -58,8 +58,8 @@ export async function retireBundledRea(context, catalog, log = () => {}) {
 export async function seedRulesFromDistribution(context, log = () => {}) {
   const appRoot = path.resolve(context.extensionPath, '..', '..', '..', '..');
   const candidateSeeds = [
-    (process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE || '').trim()
-      ? path.join(path.resolve((process.env.OPENCODE_DATA_ROOT || process.env.VSCODE_PORTABLE).trim()), 'seed', 'rules-and-collaboration.v1.json')
+    (process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || '').trim()
+      ? path.join(path.resolve((process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE).trim()), 'seed', 'rules-and-collaboration.v1.json')
       : '',
     path.join(appRoot, 'data', 'seed', 'rules-and-collaboration.v1.json')
   ].filter(Boolean);
@@ -70,14 +70,14 @@ export async function seedRulesFromDistribution(context, log = () => {}) {
   }
   if (text === null) return false;
   const parsed = JSON.parse(text);
-  if (parsed?.format !== 'opencode.rules-and-collaboration') throw Error('Distribution rules seed has an unknown format');
-  const custom = process.env.OPENCODE_AUTOMATION_HOME?.trim();
+  if (parsed?.format !== 'allde.rules-and-collaboration') throw Error('Distribution rules seed has an unknown format');
+  const custom = process.env.ALLDE_AUTOMATION_HOME?.trim();
   if (custom && !path.isAbsolute(custom)) return false;
   const userRoot = process.platform === 'win32'
     ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
     : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
-  const hubEnv = process.env.OPENCODE_DATA_ROOT?.trim();
-  const directory = custom || (hubEnv ? path.join(path.resolve(hubEnv), 'shared-automation') : path.join(userRoot, 'OpenCode', 'Data', 'shared-automation'));
+  const hubEnv = process.env.ALLDE_DATA_ROOT?.trim();
+  const directory = custom || (hubEnv ? path.join(path.resolve(hubEnv), 'shared-automation') : path.join(userRoot, 'AllDe', 'Data', 'shared-automation'));
   const target = path.join(directory, 'rules-and-collaboration.v1.json');
   await fs.mkdir(directory, { recursive: true });
   try { await fs.writeFile(target, text, { flag: 'wx' }); }

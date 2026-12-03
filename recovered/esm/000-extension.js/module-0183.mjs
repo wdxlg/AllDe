@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/runtime-client.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/runtime-client.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocChatToolCategory, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission, strictestOcPermission } from "./module-0140.mjs";
 import { fetchWithExtensionHostPolicyOnce } from "./module-0106.mjs";
 import { ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
 import { globalSkillsDirectory } from "./module-0025.mjs";
 
-// OpenCode: allowed roots of a native-chat run when no folder is open: the dialogue's own roots
+// AllDe: allowed roots of a native-chat run when no folder is open: the dialogue's own roots
 // (the selected directory, e.g. user home) plus the global Skill directory that list_skills points to.
 function ocSameRoot(a, b) {
   return import_node_path32.default.resolve(a).toLowerCase() === import_node_path32.default.resolve(b).toLowerCase();
@@ -32,8 +32,8 @@ function ocNoOpenFolder() {
 }
 
 
-// extensions/opencode/src/runtime-client.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/runtime-client.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_child_process8 = require("node:child_process");
 
@@ -144,10 +144,10 @@ var RuntimeClient = class {
     this.stop();
   }
   resolveEntryPoint() {
-    const configured = vscode20.workspace.getConfiguration("opencode").get("runtime.entryPoint")?.trim();
+    const configured = vscode20.workspace.getConfiguration("allde").get("runtime.entryPoint")?.trim();
     const candidates = [
       configured,
-      process.env.OPENCODE_AGENT_HOST_ENTRY,
+      process.env.ALLDE_AGENT_HOST_ENTRY,
       this.context.asAbsolutePath(import_node_path32.default.join("runtime", "agent-host.js")),
       ...(vscode20.workspace.workspaceFolders ?? []).map((folder) => import_node_path32.default.join(folder.uri.fsPath, "dist", "src", "agent-host.js"))
     ].filter((value) => Boolean(value));
@@ -155,7 +155,7 @@ var RuntimeClient = class {
     const found = candidates.find((candidate) => fs4.existsSync(candidate));
     if (found) return import_node_path32.default.resolve(found);
     throw new Error(
-      "OpenCode Agent Runtime was not found. Run the carrier through scripts/opencode-dev.bat or set opencode.runtime.entryPoint to dist/src/agent-host.js."
+      "AllDe Agent Runtime was not found. Run the carrier through scripts/allde-dev.bat or set allde.runtime.entryPoint to dist/src/agent-host.js."
     );
   }
   async startProcess() {
@@ -178,7 +178,7 @@ var RuntimeClient = class {
     child.on("exit", (code, signal) => {
       this.output.appendLine(`[runtime] exited code=${String(code)} signal=${String(signal)}`);
       if (this.process === child) this.process = void 0;
-      this.rejectPending(new Error(`OpenCode Agent Runtime exited (code=${String(code)}, signal=${String(signal)}).`));
+      this.rejectPending(new Error(`AllDe Agent Runtime exited (code=${String(code)}, signal=${String(signal)}).`));
     });
     child.on("error", (error2) => {
       this.output.appendLine(`[runtime] process error: ${error2.message}`);
@@ -190,7 +190,7 @@ var RuntimeClient = class {
   }
   request(method, params, timeoutMs) {
     const child = this.process;
-    if (!child || child.killed) return Promise.reject(new Error("OpenCode Agent Runtime is not running."));
+    if (!child || child.killed) return Promise.reject(new Error("AllDe Agent Runtime is not running."));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = timeoutMs === void 0 ? void 0 : setTimeout(() => {
@@ -280,7 +280,7 @@ var RuntimeClient = class {
     }
   }
   /**
-   * OpenCode: 「权限」中需询问的工具在执行前请求用户确认（agent-host 内的 apply_patch/读取/搜索/屏幕查看，
+   * AllDe: 「权限」中需询问的工具在执行前请求用户确认（agent-host 内的 apply_patch/读取/搜索/屏幕查看，
    * 以及 runtime-client 执行的任务/记忆/协作/批量调用和后台分支的 IDE 工具）。
    * 逐个串行弹出模态确认；未明确允许（关闭/取消/出错/对话已取消）一律按拒绝返回。
    */
@@ -299,7 +299,7 @@ var RuntimeClient = class {
     this.ocApprovalChain = current.catch(() => void 0);
     return current.catch((error2) => ({ allowed: false, reason: error2 instanceof Error ? error2.message : String(error2) }));
   }
-  // OpenCode p28: 高风险判断——工具单独设为「允许」的跳过；bridge_batch 逐项检查
+  // AllDe p28: 高风险判断——工具单独设为「允许」的跳过；bridge_batch 逐项检查
   ocDangerReason(context, settings, options, name, args) {
     const roots = context?.isolatedRoot ? [context.isolatedRoot] : [...Array.isArray(context?.defaultWorkspaceRoots) ? context.defaultWorkspaceRoots : [], ...context?.defaultWorkspaceRoot ? [context.defaultWorkspaceRoot] : []].filter((root) => typeof root === "string" && root);
     const calls = name === "bridge_batch" ? (Array.isArray(args?.calls) ? args.calls : []).map((call) => [typeof call?.tool === "string" ? call.tool : "", call?.arguments ?? call?.args ?? {}]) : [[name, args]];
@@ -335,14 +335,14 @@ var RuntimeClient = class {
       if (!ocApprovalEnabled()) return;
       const root = this.ocApprovalRoot(context);
       const rules = root ? ocApprovalLearn(root, name, args, { source: "chat" }) : [];
-      if (rules.length) this.output?.appendLine?.(`[approvals] remembered ${rules.length} rule(s) for ${name} (opencode.approvals.manage)`);
+      if (rules.length) this.output?.appendLine?.(`[approvals] remembered ${rules.length} rule(s) for ${name} (allde.approvals.manage)`);
     } catch {
     }
   }
   ocApprovalGate(context, name, args) {
     if (!context) return {};
     try {
-      const config = vscode20.workspace.getConfiguration("opencode");
+      const config = vscode20.workspace.getConfiguration("allde");
       const settings = readOcChatPermissionSettings((key, fallback) => config.get(key, fallback), context.chatTaskOwnerId); // session-cfg-20261127
       const options = { background: Boolean(context.background), isolated: Boolean(context.isolatedRoot) };
       const verdict = resolveOcChatToolPermission(settings, name, options);
@@ -387,7 +387,7 @@ var RuntimeClient = class {
     const name = typeof params.name === "string" ? params.name : "";
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {};
     const context = this.runContexts.get(runId);
-    // OpenCode p28: agent-host 的确认请求按最新权限设置决定：单独允许 / 无风险的直接放行，高风险的在对话内确认并写明原因
+    // AllDe p28: agent-host 的确认请求按最新权限设置决定：单独允许 / 无风险的直接放行，高风险的在对话内确认并写明原因
     const ocGate = this.ocApprovalGate(context, name, args);
     if (ocGate.result) {
       if (!child.killed) child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, result: ocGate.result })}\n`);
@@ -395,7 +395,7 @@ var RuntimeClient = class {
     }
     // meow-borrow-20261125 item4: a learned project rule approves the same operation again; an approval the user gives is learned /*meow:apprq*/
     if (!ocGate.reason && this.ocLearnedApproval(context, name, args)) {
-      if (!child.killed) child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: arguments[0].id, result: { allowed: true, reason: "allowed by a learned approval rule (.opencode/approvals.json)" } })}\n`);
+      if (!child.killed) child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: arguments[0].id, result: { allowed: true, reason: "allowed by a learned approval rule (.allde/approvals.json)" } })}\n`);
       return;
     }
     const { message: message2, detail } = this.ocApprovalText(name, args);
@@ -405,14 +405,14 @@ var RuntimeClient = class {
 `);
   }
   /**
-   * OpenCode: 「权限」›「更多」在 runtime-client 执行的工具上的强制检查（调用时读取最新设置）：
+   * AllDe: 「权限」›「更多」在 runtime-client 执行的工具上的强制检查（调用时读取最新设置）：
    * 禁止 → 抛出 PERMISSION_DENIED；询问 → 模态确认。前台 IDE/MCP 工具的询问交给工作台工具审批；
    * 后台分支 run_command/send_command_input 交给 approveBackgroundCommand。bridge_batch 按其中各项取最严格者，避免绕过。
    * 只用于原生 Chat 的运行上下文，Bridge 远程调用不经过这里。
    */
   async ocEnforceChatPermission(context, name, args, ideTool) {
     if (name.startsWith("mcp_")) return;
-    const config = vscode20.workspace.getConfiguration("opencode");
+    const config = vscode20.workspace.getConfiguration("allde");
     const settings = readOcChatPermissionSettings((key, fallback) => config.get(key, fallback), context?.chatTaskOwnerId); // session-cfg-20261127
     const options = { background: Boolean(context.background), isolated: Boolean(context.isolatedRoot) };
     let decision;
@@ -438,7 +438,7 @@ var RuntimeClient = class {
     if (decision === "deny") {
       throw new Error(`PERMISSION_DENIED: the user's chat permission settings do not allow ${blocked}. Nothing was run. Do not retry it or work around it with another tool; explain what you intended to do instead.`);
     }
-    // OpenCode p28: 允许（模式 / 类别 / 服务器）下的高风险调用仍要确认；前台 IDE 工具由工作台 p27 检查，后台终端命令由 ocBackgroundCommandPermission 检查
+    // AllDe p28: 允许（模式 / 类别 / 服务器）下的高风险调用仍要确认；前台 IDE 工具由工作台 p27 检查，后台终端命令由 ocBackgroundCommandPermission 检查
     if (decision === "allow" && !(ideTool && !context.background) && !(context.background && (name === "run_command" || name === "send_command_input"))) {
       const ocDanger = this.ocDangerReason(context, settings, options, name, args);
       if (ocDanger) {
@@ -521,14 +521,14 @@ var RuntimeClient = class {
       if (!context) throw new Error(`Unknown or inactive runId: ${runId}`);
       if (!name) throw new Error("IDE tool request is missing a tool name.");
       let result;
-      // OpenCode: 自定义工具（.opencode/tools/*.json）在扩展进程里执行
+      // AllDe: 自定义工具（.allde/tools/*.json）在扩展进程里执行
       if (context.customToolExecutors?.has(name)) {
         result = await context.customToolExecutors.get(name)(args, context.cancellationToken);
       } else if (CHAT_BRIDGE_CONTROL_TOOL_NAMES.has(name)) {
         if (!context.registeredToolNames.has(name) || !context.chatTaskOwnerId || !this.dispatchChatTool) {
           throw new Error(`Chat control tool is not available for this request: ${name}`);
         }
-        // OpenCode: 「权限」›「更多」——任务卡/记忆/协作/MCP 配置/批量调用在执行前按设置检查
+        // AllDe: 「权限」›「更多」——任务卡/记忆/协作/MCP 配置/批量调用在执行前按设置检查
         await this.ocEnforceChatPermission(context, name, args, false);
         const controller = new AbortController();
         const cancellation = context.cancellationToken.onCancellationRequested(() => controller.abort());
@@ -539,13 +539,13 @@ var RuntimeClient = class {
             ...context.chatOverviewModel ? { overview_model: context.chatOverviewModel } : {},
             overview_session_id: context.chatTaskOwnerId.slice("native-chat:".length)
           } : args;
-          // OpenCode: 前台对话把 toolInvocationToken 传下去，bridge_ask_user 才能在对话内直接弹出问题卡片
+          // AllDe: 前台对话把 toolInvocationToken 传下去，bridge_ask_user 才能在对话内直接弹出问题卡片
           result = await this.dispatchChatTool(name, taskArgs, context.chatTaskOwnerId, controller.signal, context.background ? void 0 : context.toolInvocationToken, ocNativeSubagentSession(params.session, context.chatTaskOwnerId));
         } finally {
           cancellation.dispose();
         }
       } else {
-        // OpenCode: 「权限」›「更多」——IDE 工具：禁止的直接拒绝；后台分支中需询问的在这里确认（前台由工作台确认）
+        // AllDe: 「权限」›「更多」——IDE 工具：禁止的直接拒绝；后台分支中需询问的在这里确认（前台由工作台确认）
         await this.ocEnforceChatPermission(context, name, args, true);
         if (context.isolatedRoot) {
           const isolatedRoot = import_node_path32.default.resolve(context.isolatedRoot);
@@ -703,9 +703,9 @@ var RuntimeClient = class {
     if (child && !child.killed) child.kill();
     this.traceListeners.clear();
     this.runContexts.clear();
-    for (const controller of this.networkFetchControllers.values()) controller.abort(new Error("OpenCode Agent Runtime stopped."));
+    for (const controller of this.networkFetchControllers.values()) controller.abort(new Error("AllDe Agent Runtime stopped."));
     this.networkFetchControllers.clear();
-    this.rejectPending(new Error("OpenCode Agent Runtime stopped."));
+    this.rejectPending(new Error("AllDe Agent Runtime stopped."));
   }
   rejectPending(error2) {
     for (const pending of this.pending.values()) {
@@ -716,6 +716,6 @@ var RuntimeClient = class {
   }
 };
 // Windows does not end child processes with their parent: track spawned helper trees and end them when the extension host exits,
-// so nothing keeps files under the portable install (e.g. data\tmp) open after OpenCode closes.
-var __ocChildTree = globalThis.__opencodeChildTree ??= (() => { const pids = new Set(); const killTree = (pid) => { if (!pid) return false; try { if (process.platform === "win32") { const r = require("node:child_process").spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3, stdio: "ignore" }); return r.status === 0; } process.kill(pid, "SIGKILL"); return true; } catch { return false; } }; process.once("exit", () => { for (const pid of pids) killTree(pid); pids.clear(); }); return { add: (pid) => { if (pid) pids.add(pid); }, delete: (pid) => { pids.delete(pid); }, killTree }; })();
+// so nothing keeps files under the portable install (e.g. data\tmp) open after AllDe closes.
+var __ocChildTree = globalThis.__alldeChildTree ??= (() => { const pids = new Set(); const killTree = (pid) => { if (!pid) return false; try { if (process.platform === "win32") { const r = require("node:child_process").spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3, stdio: "ignore" }); return r.status === 0; } process.kill(pid, "SIGKILL"); return true; } catch { return false; } }; process.once("exit", () => { for (const pid of pids) killTree(pid); pids.clear(); }); return { add: (pid) => { if (pid) pids.add(pid); }, delete: (pid) => { pids.delete(pid); }, killTree }; })();
 export { import_node_child_process8, import_node_readline, import_node_path32, vscode20, RuntimeRpcError, RuntimeClient };

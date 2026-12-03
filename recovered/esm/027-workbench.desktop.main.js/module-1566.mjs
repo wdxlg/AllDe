@@ -166,14 +166,14 @@ var PartLayout = class _PartLayout {
   }
   layout(width2, height) {
     let titleSize;
-    // OpenCode ae-fix25: 标题行被隐藏（停靠页面不显示页面名）时不再给它留 35px
+    // AllDe ae-fix25: 标题行被隐藏（停靠页面不显示页面名）时不再给它留 35px
     let ocTitleHidden = false;
-    // OpenCode chat-narrow-resize-20261124: the probe below forces style+layout on every part layout; a sash drag cannot change it, reuse the last answer
+    // AllDe chat-narrow-resize-20261124: the probe below forces style+layout on every part layout; a sash drag cannot change it, reuse the last answer
     if (globalThis.__ocSashDragging > 0 && this.ocTitleHiddenLast !== void 0) {
       ocTitleHidden = this.ocTitleHiddenLast;
     } else try {
       const t = this.contentArea?.parentElement?.querySelector(":scope > .composite.title");
-      // OpenCode ae-fix30: 标题行既没有可见标题也没有可见按钮时（聊天/Bridge 上方那条空白）直接收起
+      // AllDe ae-fix30: 标题行既没有可见标题也没有可见按钮时（聊天/Bridge 上方那条空白）直接收起
       if (t) {
         const vis = (el) => !!el && el.offsetWidth > 0 && el.offsetHeight > 0;
         const hasLabel = [...t.querySelectorAll(".title-label")].some((l) => vis(l) && l.textContent.trim());

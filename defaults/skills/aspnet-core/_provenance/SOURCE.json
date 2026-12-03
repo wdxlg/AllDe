@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "构建需要对应.NET SDK；框架版本以项目为准，不自动安装或升级SDK。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

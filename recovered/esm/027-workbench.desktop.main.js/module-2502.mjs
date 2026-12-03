@@ -1,6 +1,6 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/common/chatService/openCodeSharedChat.ts
+// Original module marker: src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts
 import { Disposable, DisposableStore } from "./module-0012.mjs";
 import { RunOnceScheduler } from "./module-0036.mjs";
 import { autorun } from "./module-0052.mjs";
@@ -12,10 +12,10 @@ import { IConfigurationService } from "./module-0132.mjs";
 import { ILogService } from "./module-0095.mjs";
 
 
-// src/vs/workbench/contrib/chat/common/chatService/openCodeSharedChat.ts
-var OPENCODE_SHARED_CHAT_SETTING = "opencode.chat.sharedHistory";
+// src/vs/workbench/contrib/chat/common/chatService/allDeSharedChat.ts
+var ALLDE_SHARED_CHAT_SETTING = "allde.chat.sharedHistory";
 
-var OpenCodeSharedChat = class extends Disposable {
+var AllDeSharedChat = class extends Disposable {
   constructor(models, sessionStore, commands, configuration2, log4) {
     super();
     this.sessionStore = sessionStore;
@@ -50,12 +50,12 @@ var OpenCodeSharedChat = class extends Disposable {
       }
     }));
     this._register(configuration2.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration(OPENCODE_SHARED_CHAT_SETTING)) this.scheduler.schedule();
+      if (e.affectsConfiguration(ALLDE_SHARED_CHAT_SETTING)) this.scheduler.schedule();
     }));
     void this.importHistory().catch((e) => this.warn(e));
   }
   get enabled() {
-    return this.configuration.getValue(OPENCODE_SHARED_CHAT_SETTING) === true;
+    return this.configuration.getValue(ALLDE_SHARED_CHAT_SETTING) === true;
   }
   dirty(item) {
     item.dirty = true;
@@ -97,7 +97,7 @@ var OpenCodeSharedChat = class extends Disposable {
     const message = error instanceof Error ? error.message : String(error);
     if (message !== this.lastWarning) {
       this.lastWarning = message;
-      this.log.warn("[OpenCode shared chat]", message);
+      this.log.warn("[AllDe shared chat]", message);
     }
   }
   async flush() {
@@ -112,7 +112,7 @@ var OpenCodeSharedChat = class extends Disposable {
           const t0 = Date.now();
           const frame = this.frame(item);
           this.flushCost = Date.now() - t0;
-          await this.commands.executeCommand("opencode.workspaceHub.publishChat", frame);
+          await this.commands.executeCommand("allde.workspaceHub.publishChat", frame);
         } catch (e) {
           item.dirty = true;
           this.flushFailed = true;
@@ -133,7 +133,7 @@ var OpenCodeSharedChat = class extends Disposable {
     try {
       if (!this.enabled || !LocalChatSessionUri.isLocalSession(model.sessionResource)) return void 0;
       const item = this.item(model);
-      const generation = await this.commands.executeCommand("opencode.workspaceHub.beginChat", this.frame(item));
+      const generation = await this.commands.executeCommand("allde.workspaceHub.beginChat", this.frame(item));
       if (typeof generation !== "string" || !generation) throw new Error("共享聊天组件未就绪，未开始执行任务。");
       item.generation = generation;
       this.dirty(item);
@@ -148,14 +148,14 @@ var OpenCodeSharedChat = class extends Disposable {
     const localId = LocalChatSessionUri.parseLocalSessionId(model.sessionResource);
     try {
       const item = this.item(model);
-      await this.commands.executeCommand("opencode.workspaceHub.finishChat", this.frame(item, generation));
+      await this.commands.executeCommand("allde.workspaceHub.finishChat", this.frame(item, generation));
     } finally {
       model._ocLocalGenerating = false;
       if (localId) this.sessionStore._ocMarkLocalGenerating?.(localId, false);
     }
   }
   async remove(resource) {
-    if (this.enabled && LocalChatSessionUri.isLocalSession(resource)) await this.commands.executeCommand("opencode.workspaceHub.deleteChat", resource.toString());
+    if (this.enabled && LocalChatSessionUri.isLocalSession(resource)) await this.commands.executeCommand("allde.workspaceHub.deleteChat", resource.toString());
   }
   async removeWorkspaceHistory() {
     if (!this.enabled) return;
@@ -163,16 +163,16 @@ var OpenCodeSharedChat = class extends Disposable {
   }
   async importHistory() {
     if (!this.enabled) return;
-    const existing = new Set(await this.commands.executeCommand("opencode.workspaceHub.importedKeys"));
+    const existing = new Set(await this.commands.executeCommand("allde.workspaceHub.importedKeys"));
     for (const id2 of Object.keys(await this.sessionStore.getIndex())) {
       if (id2.includes("://")) continue;
       const resource = LocalChatSessionUri.forSession(id2).toString();
-      const key3 = await this.commands.executeCommand("opencode.workspaceHub.chatKey", resource);
+      const key3 = await this.commands.executeCommand("allde.workspaceHub.chatKey", resource);
       if (!key3 || existing.has(key3)) continue;
       const stored = await this.sessionStore.readSession(id2);
       if (!stored) continue;
       const data = { ...stored.value, inputState: void 0, pendingRequests: void 0 };
-      await this.commands.executeCommand("opencode.workspaceHub.publishChat", { sessionId: id2, sessionResource: resource, serialized: JSON.stringify(data), sequence: 0 }, true);
+      await this.commands.executeCommand("allde.workspaceHub.publishChat", { sessionId: id2, sessionResource: resource, serialized: JSON.stringify(data), sequence: 0 }, true);
     }
   }
   dispose() {
@@ -182,9 +182,9 @@ var OpenCodeSharedChat = class extends Disposable {
   }
 };
 
-OpenCodeSharedChat = __decorateClass([
+AllDeSharedChat = __decorateClass([
   __decorateParam(2, ICommandService),
   __decorateParam(3, IConfigurationService),
   __decorateParam(4, ILogService)
-], OpenCodeSharedChat);
-export { OPENCODE_SHARED_CHAT_SETTING, OpenCodeSharedChat };
+], AllDeSharedChat);
+export { ALLDE_SHARED_CHAT_SETTING, AllDeSharedChat };

@@ -245,7 +245,7 @@ var ChatImplicitContextContribution = class extends Disposable {
         continue;
       }
       const setting = this._implicitContextEnablement[widget.location];
-      // OpenCode: never auto-attach the active editor/browser; only files the user adds or drops.
+      // AllDe: never auto-attach the active editor/browser; only files the user adds or drops.
       if (true) {
         widget.input.implicitContext.setValues([]);
         continue;

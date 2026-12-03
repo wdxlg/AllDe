@@ -270,7 +270,7 @@ export const createBackend = (source, options = {}) => {
     const startedAt = options.startedAt ?? new Date().toISOString();
     const logger = options.logger ?? silentLogger;
     const server = options.mcpServer;
-    if (!server) throw new TypeError("OpenCode native registry is required");
+    if (!server) throw new TypeError("AllDe native registry is required");
     server.analysisSettings = analysisSettings;
     registerAnalysisSettingsTools(server, analysisSettings);
     if (options.mcpServer !== undefined) {

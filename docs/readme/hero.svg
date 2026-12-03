@@ -21,7 +21,7 @@
   <rect width="960" height="300" rx="14" fill="url(#bg)"/>
   <rect width="960" height="300" rx="14" fill="url(#dots)"/>
 
-  <text x="48" y="118" class="t" font-size="54" font-weight="700" fill="#e8edf5">OpenCode</text>
+  <text x="48" y="118" class="t" font-size="54" font-weight="700" fill="#e8edf5">AllDe</text>
   <text x="50" y="158" class="t" font-size="19" fill="#9fb0c6">规则中心 · MCP Bridge · 多智能体协作 · 值守 AI</text>
   <text x="50" y="190" class="t" font-size="15" fill="#6f7f95">基于 Code-OSS 1.136 的 Windows 桌面 AI 编辑器</text>
 

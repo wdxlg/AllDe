@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/skill-archive-worker.js
+// Artifact: resources/app/extensions/allde/dist/skill-archive-worker.js
 // Original module marker: <bundle-preamble>
 
 "use strict";

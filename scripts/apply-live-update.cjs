@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * apply-live-update.cjs — OpenCode 源码 opencode 目录独立脱钩更新器（无外部依赖，可复制到 %TEMP% 独立运行）
- * 源目录固定为 <源码>\opencode；绝不依赖或生成 .opencode-packages / .pending-update.json / .update-stage / .update-backup。
- * 流程：等待当前 OpenCode 优雅退出（保护对话与状态落盘）→ 清理残留锁文件子进程 →
+ * apply-live-update.cjs — AllDe 源码 allde 目录独立脱钩更新器（无外部依赖，可复制到 %TEMP% 独立运行）
+ * 源目录固定为 <源码>\allde；绝不依赖或生成 .allde-packages / .pending-update.json / .update-stage / .update-backup。
+ * 流程：等待当前 AllDe 优雅退出（保护对话与状态落盘）→ 清理残留锁文件子进程 →
  *       SHA-256 校验暂存 → 原子替换（失败自动回滚，绝不动用户数据/对话/配置）→
- *       恢复关闭确认设置 → 自动重开 OpenCode.exe（扩展启动后自动重连 MCP）。
+ *       恢复关闭确认设置 → 自动重开 AllDe.exe（扩展启动后自动重连 MCP）。
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,9 +13,9 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const cp = require('node:child_process');
 
-const RECEIPT_NAME = 'OPENCODE-RELEASE.json';
-const PROTECTED_TOP = new Set(['data', 'user-data', 'userdata', '.recovery-profile', '.opencode-data', 'extensions-user', 'logs', '.git']);
-const LOG_PATH = path.join(os.tmpdir(), 'opencode-live-update.log');
+const RECEIPT_NAME = 'ALLDE-RELEASE.json';
+const PROTECTED_TOP = new Set(['data', 'user-data', 'userdata', '.recovery-profile', '.allde-data', 'extensions-user', 'logs', '.git']);
+const LOG_PATH = path.join(os.tmpdir(), 'allde-live-update.log');
 
 const argv = process.argv.slice(2);
 const getArg = (flag, def = '') => {
@@ -24,7 +24,7 @@ const getArg = (flag, def = '') => {
 };
 const hasFlag = (flag) => argv.includes(flag);
 
-const sourceDir = path.resolve(getArg('--source', path.join(path.resolve(__dirname, '..'), 'opencode')));
+const sourceDir = path.resolve(getArg('--source', path.join(path.resolve(__dirname, '..'), 'allde')));
 const targetDir = path.resolve(getArg('--target', ''));
 const relaunch = !hasFlag('--no-relaunch');
 const skipProcessWait = hasFlag('--skip-process-wait');
@@ -121,10 +121,10 @@ function restoreConfirmBeforeClose() {
   try { spec = JSON.parse(Buffer.from(restoreConfirmB64, 'base64').toString('utf8')); } catch { return; }
   const cands = [
     settingsPathArg,
-    process.env.OPENCODE_DATA_ROOT ? path.join(process.env.OPENCODE_DATA_ROOT, 'user-data', 'User', 'settings.json') : '',
+    process.env.ALLDE_DATA_ROOT ? path.join(process.env.ALLDE_DATA_ROOT, 'user-data', 'User', 'settings.json') : '',
     process.env.VSCODE_PORTABLE ? path.join(process.env.VSCODE_PORTABLE, 'user-data', 'User', 'settings.json') : '',
     path.join(targetDir, 'data', 'user-data', 'User', 'settings.json'),
-    process.env.APPDATA ? path.join(process.env.APPDATA, 'OpenCode', 'User', 'settings.json') : ''
+    process.env.APPDATA ? path.join(process.env.APPDATA, 'AllDe', 'User', 'settings.json') : ''
   ].filter(Boolean);
   const seen = new Set();
   for (const p of cands) {
@@ -223,7 +223,7 @@ function waitForTargetOffline() {
   while (Date.now() < flushDeadline) {
     const procs = queryTargetProcesses();
     if (!procs.length) return;
-    if (!procs.some((p) => /^OpenCode\.exe$/i.test(String(p?.Name || '')))) break;
+    if (!procs.some((p) => /^AllDe\.exe$/i.test(String(p?.Name || '')))) break;
     sleepSync(350);
   }
   const cleanupDeadline = Date.now() + 12000;
@@ -236,11 +236,11 @@ function waitForTargetOffline() {
   }
 }
 
-function relaunchOpenCode() {
+function relaunchAllDe() {
   if (!relaunch) return;
-  const exe = path.join(targetDir, 'OpenCode.exe');
+  const exe = path.join(targetDir, 'AllDe.exe');
   if (!fs.existsSync(exe)) {
-    log('relaunch skipped: OpenCode.exe not found at ' + exe);
+    log('relaunch skipped: AllDe.exe not found at ' + exe);
     return;
   }
   const cleanEnv = buildCleanDesktopEnv();
@@ -253,7 +253,7 @@ function relaunchOpenCode() {
       windowsHide: false
     });
     child.unref();
-    log('relaunched OpenCode.exe pid=' + (child.pid || 0));
+    log('relaunched AllDe.exe pid=' + (child.pid || 0));
   } catch (e) {
     log('direct spawn relaunch failed, trying Start-Process: ' + (e.message || e));
     try {
@@ -279,13 +279,13 @@ function main() {
 
   const srcReceiptPath = path.join(sourceDir, RECEIPT_NAME);
   noLinks(srcReceiptPath);
-  if (!fs.existsSync(srcReceiptPath)) throw new Error('源码 opencode 目录缺少 OPENCODE-RELEASE.json：' + sourceDir);
+  if (!fs.existsSync(srcReceiptPath)) throw new Error('源码 allde 目录缺少 ALLDE-RELEASE.json：' + sourceDir);
   const srcReceipt = JSON.parse(fs.readFileSync(srcReceiptPath, 'utf8'));
-  if (!Array.isArray(srcReceipt?.files) || !srcReceipt.files.length) throw new Error('源码 OPENCODE-RELEASE.json 清单不完整');
+  if (!Array.isArray(srcReceipt?.files) || !srcReceipt.files.length) throw new Error('源码 ALLDE-RELEASE.json 清单不完整');
 
   const dstReceiptPath = path.join(targetDir, RECEIPT_NAME);
   noLinks(dstReceiptPath);
-  if (!fs.existsSync(dstReceiptPath)) throw new Error('目标目录缺少受管清单 OPENCODE-RELEASE.json');
+  if (!fs.existsSync(dstReceiptPath)) throw new Error('目标目录缺少受管清单 ALLDE-RELEASE.json');
   const dstReceipt = JSON.parse(fs.readFileSync(dstReceiptPath, 'utf8'));
   const priorMap = new Map();
   for (const f of Array.isArray(dstReceipt?.files) ? dstReceipt.files : []) {
@@ -352,7 +352,7 @@ function main() {
 
   log(`diff: added=${added.length} updated=${updated.length} removed=${removed.length} unchanged=${nextFiles.length}`);
 
-  const txDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-liveupd-'));
+  const txDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allde-liveupd-'));
   const stageDir = path.join(txDir, 'stage');
   const backupDir = path.join(txDir, 'backup');
   fs.mkdirSync(stageDir, { recursive: true });
@@ -425,10 +425,10 @@ function main() {
 
 try {
   main();
-  relaunchOpenCode();
+  relaunchAllDe();
 } catch (err) {
   log('FATAL: ' + (err && err.stack || err));
   restoreConfirmBeforeClose();
-  relaunchOpenCode();
+  relaunchAllDe();
   process.exit(1);
 }

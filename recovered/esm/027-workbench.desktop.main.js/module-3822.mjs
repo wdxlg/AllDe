@@ -60,7 +60,7 @@ var NativeWorkspaceEditingService = class extends AbstractWorkspaceEditingServic
     if (!workspaceIdentifier || !isUntitledWorkspace(workspaceIdentifier.configPath, this.environmentService)) {
       return false;
     }
-    // OpenCode single-window: the workspace list lives in this untitled workspace; keep it silently on close/reload
+    // AllDe single-window: the workspace list lives in this untitled workspace; keep it silently on close/reload
     // (no save prompt, no deletion) so the next start reopens the same workspaces in one window.
     if (workspaceIdentifier) {
       return false;

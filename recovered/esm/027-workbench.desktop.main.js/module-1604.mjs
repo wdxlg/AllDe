@@ -231,7 +231,7 @@ var AuxiliaryBarPart = class extends AbstractPaneCompositePart {
     return true;
   }
   getCompositeBarPosition() {
-    // OpenCode ae-fix17: 和左侧栏一样，图标单独一排，下面一排名字 + 工具栏
+    // AllDe ae-fix17: 和左侧栏一样，图标单独一排，下面一排名字 + 工具栏
     if (this.configuration.position !== "hidden" && this.configurationService.getValue("workbench.activityBar.location") === "top") return 0;
     switch (this.configuration.position) {
       case "top" /* TOP */:

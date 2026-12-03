@@ -1,12 +1,12 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: src/ide-tool-definitions.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { BASH_COMMAND_INPUT_DESCRIPTION, TASK_PLANNING_PRIORITY, managedBashDescription } from "./module-0028.mjs";
 
 
 // src/ide-tool-definitions.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // src/ide-tool-definitions.ts
@@ -60,9 +60,9 @@ var IDE_TOOL_DEFINITIONS = [
   {
     name: "list_directory",
     title: "List Directory",
-    vscodeToolName: "opencode_list_directory",
+    vscodeToolName: "allde_list_directory",
     capability: "read",
-    description: TASK_PLANNING_PRIORITY + " List directory contents on the host running OpenCode. Bridge uses the same operating-scope roots as file tools: Entire device permits available local drives; workspace mode uses allowed file roots. Role, rules and task restrictions still apply. Native IDE calls remain workspace-scoped. Depth is limited to 1 or 2. Opened-workspace results are workspace-relative; paths outside opened folders remain absolute, including task worktrees. Symbolic links are listed but not traversed. Use find_files to search recursively.",
+    description: TASK_PLANNING_PRIORITY + " List directory contents on the host running AllDe. Bridge uses the same operating-scope roots as file tools: Entire device permits available local drives; workspace mode uses allowed file roots. Role, rules and task restrictions still apply. Native IDE calls remain workspace-scoped. Depth is limited to 1 or 2. Opened-workspace results are workspace-relative; paths outside opened folders remain absolute, including task worktrees. Symbolic links are listed but not traversed. Use find_files to search recursively.",
     inputSchema: {
       type: "object",
       properties: {
@@ -86,15 +86,15 @@ var IDE_TOOL_DEFINITIONS = [
   {
     name: "run_command",
     title: "Run Command",
-    vscodeToolName: "opencode_run_command",
+    vscodeToolName: "allde_run_command",
     capability: "execute",
-    description: `${TASK_PLANNING_PRIORITY} Run a shell command, including a multiline script, on the same Windows host that runs the current OpenCode workspace in a OpenCode-managed persistent real PTY that is independent of the user's terminal profiles and VS Code Shell Integration. Default to that workspace and do not assume a web workspace or another machine is the target unless the user explicitly asks. When the conversation clearly points to a sibling folder, external-disk directory, or approximate local path on this same Windows host outside the current workspace, use run_command itself for quick read-only cd/ls/find/grep discovery there before declaring the target missing. ${MANAGED_SHELL_DESCRIPTION} Shell state such as environment variables, functions and the current directory persists while the same terminal remains available. Omit cwd to continue from the most recently used idle OpenCode terminal's current directory; the first command defaults to the workspace root. Interactive input, terminal resize and TTY-aware CLI behavior are supported. Concurrent/busy commands may use additional terminals. background defaults to false so ordinary commands are awaited; set background=true explicitly only for long-running servers/watchers. Use apply_patch for workspace file edits it can express; arbitrary shell scripts cannot be preflighted to exact affected paths, so they are not a substitute for its destructive-change review. Returns a cryptographically random, owner-scoped command_id capability plus exit_code for later output inspection, interactive input, or cancellation. When the opencode.terminal.pipelineExitCodes setting is enabled (default), POSIX pipelines additionally report pipeline_exit_codes.`,
+    description: `${TASK_PLANNING_PRIORITY} Run a shell command, including a multiline script, on the same Windows host that runs the current AllDe workspace in a AllDe-managed persistent real PTY that is independent of the user's terminal profiles and VS Code Shell Integration. Default to that workspace and do not assume a web workspace or another machine is the target unless the user explicitly asks. When the conversation clearly points to a sibling folder, external-disk directory, or approximate local path on this same Windows host outside the current workspace, use run_command itself for quick read-only cd/ls/find/grep discovery there before declaring the target missing. ${MANAGED_SHELL_DESCRIPTION} Shell state such as environment variables, functions and the current directory persists while the same terminal remains available. Omit cwd to continue from the most recently used idle AllDe terminal's current directory; the first command defaults to the workspace root. Interactive input, terminal resize and TTY-aware CLI behavior are supported. Concurrent/busy commands may use additional terminals. background defaults to false so ordinary commands are awaited; set background=true explicitly only for long-running servers/watchers. Use apply_patch for workspace file edits it can express; arbitrary shell scripts cannot be preflighted to exact affected paths, so they are not a substitute for its destructive-change review. Returns a cryptographically random, owner-scoped command_id capability plus exit_code for later output inspection, interactive input, or cancellation. When the allde.terminal.pipelineExitCodes setting is enabled (default), POSIX pipelines additionally report pipeline_exit_codes.`,
     inputSchema: {
       type: "object",
       required: ["command"],
       properties: {
         command: { type: "string", minLength: 1, description: BASH_COMMAND_INPUT_DESCRIPTION },
-        cwd: { type: "string", description: "Optional working directory on the same local Windows host running OpenCode. A relative path resolves under the first open workspace folder; an absolute existing directory may be used outside it when the user explicitly names that local folder (including another opened workspace folder). For a user-named folder, supply its absolute cwd rather than relying on the terminal's previous working directory. Workspace file tools remain limited to open folders. When omitted, reuse the most recently used idle terminal; a new terminal starts at the first workspace root." },
+        cwd: { type: "string", description: "Optional working directory on the same local Windows host running AllDe. A relative path resolves under the first open workspace folder; an absolute existing directory may be used outside it when the user explicitly names that local folder (including another opened workspace folder). For a user-named folder, supply its absolute cwd rather than relying on the terminal's previous working directory. Workspace file tools remain limited to open folders. When omitted, reuse the most recently used idle terminal; a new terminal starts at the first workspace root." },
         background: { type: "boolean", default: false, description: "Whether this is expected to keep running. Defaults to false; set true only for a long-running server or watcher." },
         timeout_ms: { type: "integer", minimum: 1e3, maximum: 12e4, default: 12e4, description: "For foreground commands, maximum time to wait before returning status=running. The command is not killed on timeout." }
       },
@@ -112,9 +112,9 @@ var IDE_TOOL_DEFINITIONS = [
   {
     name: "get_command_output",
     title: "Get Command Output",
-    vscodeToolName: "opencode_get_command_output",
+    vscodeToolName: "allde_get_command_output",
     capability: "execute",
-    description: "Read new output, status and exit_code from a previously started run_command using its command_id in the same command-owner scope (native Chat context, 2025 MCP session, or stable credential/client/workspace identity for stateless 2026 requests). Pass only the opaque cmd_... token, never the terminal_id line or the surrounding transcript. Use next_offset on subsequent reads to avoid repeating old output. When the opencode.terminal.pipelineExitCodes setting is enabled (default), POSIX pipelines additionally report pipeline_exit_codes.",
+    description: "Read new output, status and exit_code from a previously started run_command using its command_id in the same command-owner scope (native Chat context, 2025 MCP session, or stable credential/client/workspace identity for stateless 2026 requests). Pass only the opaque cmd_... token, never the terminal_id line or the surrounding transcript. Use next_offset on subsequent reads to avoid repeating old output. When the allde.terminal.pipelineExitCodes setting is enabled (default), POSIX pipelines additionally report pipeline_exit_codes.",
     inputSchema: {
       type: "object",
       required: ["command_id"],
@@ -137,7 +137,7 @@ var IDE_TOOL_DEFINITIONS = [
   {
     name: "cancel_command",
     title: "Cancel Command",
-    vscodeToolName: "opencode_cancel_command",
+    vscodeToolName: "allde_cancel_command",
     capability: "execute",
     description: "Cancel a managed command using the exact cryptographically random command_id capability returned by run_command in the same command-owner scope (native Chat context, 2025 MCP session, or stable credential/client/workspace identity for stateless 2026 requests). This dedicated tool accepts no pid, process name, path, signal, or approval field. By default it only interrupts the foreground process and waits up to grace_ms; it never automatically force-closes a terminal. If the result reports force_required=true, a later force=true call may force-close only that command's managed PTY after host-owned local confirmation. High-risk packaging, signing, installation, migration, archive mutation/restore, and bulk-move operations receive a stronger consequence warning; the AI cannot approve it, while the local user retains final control. Calls on final states are read-only and idempotent; do not emulate cancellation by sending Ctrl+C through send_command_input.",
     inputSchema: {
@@ -162,7 +162,7 @@ var IDE_TOOL_DEFINITIONS = [
   {
     name: "send_command_input",
     title: "Send Command Input",
-    vscodeToolName: "opencode_send_command_input",
+    vscodeToolName: "allde_send_command_input",
     capability: "execute",
     description: "Send text to the terminal of a running command in the same command-owner scope (native Chat context, 2025 MCP session, or stable credential/client/workspace identity for stateless 2026 requests). Pass only the opaque cmd_... command_id token, never the terminal_id line or the surrounding transcript. Use for interactive prompts or REPL input. A newline is appended by default.",
     inputSchema: {
@@ -187,7 +187,7 @@ var IDE_TOOL_DEFINITIONS = [
   {
     name: "wait",
     title: "Wait",
-    vscodeToolName: "opencode_wait",
+    vscodeToolName: "allde_wait",
     capability: "execute",
     description: "Block for a fixed amount of time (ms), then return. Use to let a background command started with run_command (background=true) make progress before reading its output with get_command_output, or to give a server/watcher time to emit more output. Choose one wait long enough for the expected work (e.g. 10_000-30_000 ms for builds, up to 120_000 for slow compiles) instead of polling get_command_output in a tight loop. The wait only sleeps; it does not check command status. With command_id it waits on that run_command job instead: until it exits (or, with until=\"output\", until it prints or stops at an input prompt), up to 5 minutes, and returns its status, exit code and the new output.",
     inputSchema: {
@@ -213,13 +213,13 @@ var IDE_TOOL_DEFINITIONS = [
   {
     name: "get_diagnostics",
     title: "Get Diagnostics",
-    vscodeToolName: "opencode_get_diagnostics",
+    vscodeToolName: "allde_get_diagnostics",
     capability: "read",
     description: "Read the current diagnostic snapshot from VS Code and active language services for the current local workspace, including unsaved editor state when providers report it. Use after edits/builds to inspect errors and warnings structurally instead of parsing compiler output when diagnostics are available. A zero-result snapshot is explicitly marked inconclusive because it does not prove every language service/project has been activated and fully analyzed.",
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "Optional workspace file or directory scope. Workspace-relative is preferred; an absolute path is accepted only when it remains inside the folder(s) currently open in OpenCode on the Windows host for this session." },
+        path: { type: "string", description: "Optional workspace file or directory scope. Workspace-relative is preferred; an absolute path is accepted only when it remains inside the folder(s) currently open in AllDe on the Windows host for this session." },
         severity: {
           type: "array",
           items: { type: "string", enum: ["error", "warning", "information", "hint"] },
@@ -242,7 +242,7 @@ var IDE_TOOL_DEFINITIONS = [
   {
     name: "lsp",
     title: "LSP Navigation",
-    vscodeToolName: "opencode_lsp",
+    vscodeToolName: "allde_lsp",
     capability: "read",
     description: "Navigate code semantically through the language services already active in VS Code for the current local workspace. Use this for code symbols rather than text search: workspace/document symbols, go-to-definition, references, implementations, and hover/type information. Results include provider_state, project_anchor, project_anchor_source, warmup_performed, and semantic_result_inconclusive metadata so empty semantic results and heuristic warm-up anchors are not over-interpreted. Use search_files for raw text and read_files after lsp locates the relevant implementation.",
     inputSchema: {
@@ -254,7 +254,7 @@ var IDE_TOOL_DEFINITIONS = [
           enum: ["workspace_symbols", "document_symbols", "definition", "references", "implementation", "hover"],
           description: "Semantic operation to execute through VS Code language feature providers."
         },
-        path: { type: "string", description: "Workspace source path. Workspace-relative is preferred; absolute paths are accepted only when they remain inside the folder(s) currently open in OpenCode on the Windows host for this session. Required for document_symbols/definition/references/implementation/hover. Optional for workspace_symbols as a project/file/directory anchor to activate the relevant language project before semantic search." },
+        path: { type: "string", description: "Workspace source path. Workspace-relative is preferred; absolute paths are accepted only when they remain inside the folder(s) currently open in AllDe on the Windows host for this session. Required for document_symbols/definition/references/implementation/hover. Optional for workspace_symbols as a project/file/directory anchor to activate the relevant language project before semantic search." },
         line: { type: "integer", minimum: 1, description: "1-based source line. Required for definition/references/implementation/hover." },
         column: { type: "integer", minimum: 1, description: "1-based UTF-16 source column. Required for definition/references/implementation/hover." },
         query: { type: "string", description: "Symbol query. Required for workspace_symbols." },

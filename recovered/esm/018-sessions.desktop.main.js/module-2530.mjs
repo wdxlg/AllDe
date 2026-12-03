@@ -49,7 +49,7 @@ var ChatBranchNavigateAction = class extends Action2 {
   constructor(direction) {
     const isNext = direction === "next";
     super({
-      id: isNext ? "workbench.action.chat.opencode.branchNext" : "workbench.action.chat.opencode.branchPrev",
+      id: isNext ? "workbench.action.chat.allde.branchNext" : "workbench.action.chat.allde.branchPrev",
       title: isNext ? localize2(8582, "\u25B6") : localize2(8583, "\u25C0"),
       f1: false,
       category: CHAT_CATEGORY,
@@ -59,7 +59,7 @@ var ChatBranchNavigateAction = class extends Action2 {
         order: direction === "next" ? 0.55 : 0.5,
         when: ContextKeyExpr.and(
           ChatContextKeys.isResponse,
-          isNext ? ChatContextKeys.openCodeBranchHasNext : ChatContextKeys.openCodeBranchHasPrev
+          isNext ? ChatContextKeys.allDeBranchHasNext : ChatContextKeys.allDeBranchHasPrev
         )
       }
     });
@@ -99,7 +99,7 @@ var ChatBranchNavigateAction = class extends Action2 {
 var ChatBranchMergeAction = class extends Action2 {
   constructor() {
     super({
-      id: "workbench.action.chat.opencode.branchMerge",
+      id: "workbench.action.chat.allde.branchMerge",
       title: localize2(8581, "\u5408\u5E76\u603B\u7ED3"),
       f1: false,
       category: CHAT_CATEGORY,
@@ -108,7 +108,7 @@ var ChatBranchMergeAction = class extends Action2 {
         id: MenuId.ChatMessageFooter,
         group: "navigation",
         order: 1.2,
-        when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.openCodeBranchCanMerge)
+        when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.allDeBranchCanMerge)
       }
     });
   }
@@ -126,7 +126,7 @@ var ChatBranchMergeAction = class extends Action2 {
     if (model.requestInProgress.get() || model.hasActiveRequest.get()) {
       return;
     }
-    if (!(accessor.get(IConfigurationService).getValue("opencode.multiModel.enabled") ?? true)) {
+    if (!(accessor.get(IConfigurationService).getValue("allde.multiModel.enabled") ?? true)) {
       return;
     }
     const branchService = accessor.get(IChatBranchService);
@@ -135,7 +135,7 @@ var ChatBranchMergeAction = class extends Action2 {
       return;
     }
     await widget.acceptInput(void 0, {
-      openCodeBranchIntent: { kind: "merge", groupId: info.group.id },
+      allDeBranchIntent: { kind: "merge", groupId: info.group.id },
       forceEmptyInput: true,
       isSystemInitiated: true,
       systemInitiatedLabel: "\u5408\u5E76\u603B\u7ED3"
@@ -146,7 +146,7 @@ var ChatBranchMergeAction = class extends Action2 {
 var ChatBranchAdoptAction = class extends Action2 {
   constructor() {
     super({
-      id: "workbench.action.chat.opencode.branchAdopt",
+      id: "workbench.action.chat.allde.branchAdopt",
       title: localize2(8579, "\u91C7\u7EB3"),
       f1: false,
       category: CHAT_CATEGORY,
@@ -155,7 +155,7 @@ var ChatBranchAdoptAction = class extends Action2 {
         id: MenuId.ChatMessageFooter,
         group: "navigation",
         order: 1.4,
-        when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.openCodeBranchCanAdopt)
+        when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.allDeBranchCanAdopt)
       }
     });
   }
@@ -176,14 +176,14 @@ var ChatBranchAdoptAction = class extends Action2 {
     }
     const variant = info.group.variants[info.variantIndex];
     branchService.adoptVariant(sessionResource, variant.requestId);
-    await accessor.get(ICommandService).executeCommand("opencode.branch.adoptVariant", info.group.id, variant.requestId);
+    await accessor.get(ICommandService).executeCommand("allde.branch.adoptVariant", info.group.id, variant.requestId);
   }
 };
 
 var ChatBranchDeleteAction = class extends Action2 {
   constructor() {
     super({
-      id: "workbench.action.chat.opencode.branchDelete",
+      id: "workbench.action.chat.allde.branchDelete",
       title: localize2(8580, "\u5220\u9664\u5206\u652F"),
       f1: false,
       category: CHAT_CATEGORY,
@@ -192,7 +192,7 @@ var ChatBranchDeleteAction = class extends Action2 {
         id: MenuId.ChatMessageFooter,
         group: "navigation",
         order: 1.6,
-        when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.openCodeBranchCanDelete)
+        when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.allDeBranchCanDelete)
       }
     });
   }
@@ -221,28 +221,28 @@ var ChatBranchDeleteAction = class extends Action2 {
   }
 };
 
-// OpenCode multi-model: run every configured branch model for the last Plan
+// AllDe multi-model: run every configured branch model for the last Plan
 // question in one click. A chat session accepts one request at a time, so the
 // branches are queued serially; each waits for the previous one to settle.
-var openCodeBranchRunAllSessions = /* @__PURE__ */ new Set();
+var allDeBranchRunAllSessions = /* @__PURE__ */ new Set();
 
-function openCodeBranchSleep(ms) {
+function allDeBranchSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function normalizeOpenCodeModelList(value) {
+function normalizeAllDeModelList(value) {
   if (!Array.isArray(value)) {
     return [];
   }
   return [...new Set(value.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean))];
 }
 
-function openCodeMaxBranches(configurationService) {
-  const value = configurationService.getValue("opencode.multiModel.maxBranches");
+function allDeMaxBranches(configurationService) {
+  const value = configurationService.getValue("allde.multiModel.maxBranches");
   return Number.isInteger(value) && value >= 2 ? Math.min(value, 6) : 3;
 }
 
-function lastOpenCodeQuestion(model) {
+function lastAllDeQuestion(model) {
   const requests = model.getRequests();
   for (let index = requests.length - 1; index >= 0; index -= 1) {
     const text = requests[index].message.text.trim();
@@ -253,15 +253,15 @@ function lastOpenCodeQuestion(model) {
   return void 0;
 }
 
-async function waitForOpenCodeRequestSettled(model, previousCount) {
+async function waitForAllDeRequestSettled(model, previousCount) {
   for (let attempt = 0; attempt < 100 && model.getRequests().length <= previousCount; attempt += 1) {
-    await openCodeBranchSleep(100);
+    await allDeBranchSleep(100);
   }
   if (model.getRequests().length <= previousCount) {
     return false;
   }
   while (model.requestInProgress.get() || model.hasActiveRequest.get() || model.getRequests().at(-1)?.response?.isComplete === false) {
-    await openCodeBranchSleep(400);
+    await allDeBranchSleep(400);
   }
   const response = model.getRequests().at(-1)?.response;
   return !!response && response.isComplete !== false && response.isCanceled !== true && !response.result?.errorDetails;
@@ -270,7 +270,7 @@ async function waitForOpenCodeRequestSettled(model, previousCount) {
 var ChatBranchRunAllAction = class extends Action2 {
   constructor() {
     super({
-      id: "workbench.action.chat.opencode.branchRunAll",
+      id: "workbench.action.chat.allde.branchRunAll",
       title: { value: "\u591A\u6A21\u578B\u5206\u652F", original: "Multi-Model Branches" },
       tooltip: "\u7528\u8BBE\u7F6E\u597D\u7684\u5206\u652F\u6A21\u578B\u9010\u4E2A\u91CD\u7B54\u8FD9\u4E2A\u95EE\u9898",
       f1: false,
@@ -282,8 +282,8 @@ var ChatBranchRunAllAction = class extends Action2 {
         order: 1.1,
         when: ContextKeyExpr.and(
           ChatContextKeys.isResponse,
-          ChatContextKeys.openCodeBranchCanRunAll,
-          ContextKeyExpr.notEquals("config.opencode.multiModel.enabled", false)
+          ChatContextKeys.allDeBranchCanRunAll,
+          ContextKeyExpr.notEquals("config.allde.multiModel.enabled", false)
         )
       }
     });
@@ -305,11 +305,11 @@ var ChatBranchRunAllAction = class extends Action2 {
     const languageModelsService = accessor.get(ILanguageModelsService);
     const branchService = accessor.get(IChatBranchService);
     const sessionKey = sessionResource.toString();
-    if (openCodeBranchRunAllSessions.has(sessionKey)) {
+    if (allDeBranchRunAllSessions.has(sessionKey)) {
       notificationService.info("\u591A\u6A21\u578B\u5206\u652F\u6B63\u5728\u751F\u6210\uFF0C\u8BF7\u7B49\u5F53\u524D\u5206\u652F\u5B8C\u6210\u3002");
       return;
     }
-    if (!(configurationService.getValue("opencode.multiModel.enabled") ?? true)) {
+    if (!(configurationService.getValue("allde.multiModel.enabled") ?? true)) {
       return;
     }
     const model = viewModel.model;
@@ -320,15 +320,15 @@ var ChatBranchRunAllAction = class extends Action2 {
       notificationService.info("\u591A\u6A21\u578B\u5206\u652F\u9700\u8981 Plan \u6A21\u5F0F\uFF0C\u6216\u5728 Git \u4ED3\u5E93\u91CC\u7528 Code \u6A21\u5F0F\u5B8C\u6210\u7684\u4E0A\u4E00\u8F6E\u56DE\u7B54\uFF0C\u5E76\u4E14\u4E0A\u4E00\u8F6E\u5DF2\u6709\u5B8C\u6574\u56DE\u7B54\u3002");
       return;
     }
-    let models = normalizeOpenCodeModelList(configurationService.getValue("opencode.multiModel.branchModels"));
+    let models = normalizeAllDeModelList(configurationService.getValue("allde.multiModel.branchModels"));
     if (models.length === 0) {
-      await commandService.executeCommand("opencode.pickBranchModels");
-      models = normalizeOpenCodeModelList(configurationService.getValue("opencode.multiModel.branchModels"));
+      await commandService.executeCommand("allde.pickBranchModels");
+      models = normalizeAllDeModelList(configurationService.getValue("allde.multiModel.branchModels"));
       if (models.length === 0) {
         return;
       }
     }
-    const question = lastOpenCodeQuestion(model);
+    const question = lastAllDeQuestion(model);
     if (!question) {
       return;
     }
@@ -343,7 +343,7 @@ var ChatBranchRunAllAction = class extends Action2 {
         usedModels.add(lastModelId);
       }
     }
-    const capacity = Math.max(0, openCodeMaxBranches(configurationService) - Math.max(answered.length, 1));
+    const capacity = Math.max(0, allDeMaxBranches(configurationService) - Math.max(answered.length, 1));
     const pending = models.filter((id) => !usedModels.has(id));
     if (capacity === 0) {
       notificationService.info("\u672C\u56DE\u5408\u5206\u652F\u6570\u5DF2\u8FBE\u4E0A\u9650\uFF0C\u8BF7\u5148\u5408\u5E76\u603B\u7ED3\u6216\u91C7\u7EB3\u4E00\u4E2A\u5206\u652F\u3002");
@@ -357,7 +357,7 @@ var ChatBranchRunAllAction = class extends Action2 {
     if (pending.length > capacity) {
       notificationService.info(`\u672C\u56DE\u5408\u6700\u591A\u8FD8\u80FD\u751F\u6210 ${capacity} \u4E2A\u5206\u652F\uFF0C\u53EA\u8FD0\u884C\u524D ${capacity} \u4E2A\u6A21\u578B\u3002`);
     }
-    openCodeBranchRunAllSessions.add(sessionKey);
+    allDeBranchRunAllSessions.add(sessionKey);
     let completed = 0;
     try {
       for (const modelIdentifier of queue) {
@@ -370,20 +370,20 @@ var ChatBranchRunAllAction = class extends Action2 {
         }
         const previousCount = model.getRequests().length;
         await widget.acceptInput(question, {
-          openCodeBranchIntent: { kind: "branch", groupId: void 0 },
-          openCodeModelOverride: modelIdentifier,
+          allDeBranchIntent: { kind: "branch", groupId: void 0 },
+          allDeModelOverride: modelIdentifier,
           preserveInput: true,
           storeToHistory: false
         });
-        if (!await waitForOpenCodeRequestSettled(model, previousCount)) {
+        if (!await waitForAllDeRequestSettled(model, previousCount)) {
           break;
         }
         completed += 1;
       }
     } finally {
-      openCodeBranchRunAllSessions.delete(sessionKey);
+      allDeBranchRunAllSessions.delete(sessionKey);
     }
-    if (completed === 0 || !(configurationService.getValue("opencode.multiModel.autoMerge") ?? false)) {
+    if (completed === 0 || !(configurationService.getValue("allde.multiModel.autoMerge") ?? false)) {
       return;
     }
     if (widget.viewModel?.sessionResource?.toString() !== sessionKey || model.requestInProgress.get() || model.hasActiveRequest.get()) {
@@ -395,7 +395,7 @@ var ChatBranchRunAllAction = class extends Action2 {
       return;
     }
     await widget.acceptInput(void 0, {
-      openCodeBranchIntent: { kind: "merge", groupId: latestInfo.group.id },
+      allDeBranchIntent: { kind: "merge", groupId: latestInfo.group.id },
       forceEmptyInput: true,
       isSystemInitiated: true,
       systemInitiatedLabel: "\u5408\u5E76\u603B\u7ED3"
@@ -403,22 +403,22 @@ var ChatBranchRunAllAction = class extends Action2 {
   }
 };
 
-var OPENCODE_BRANCH_ROLE_LABELS = { critic: "\u5BA1\u67E5\u8005", alternative: "\u66FF\u4EE3\u65B9\u6848", minimal: "\u6700\u5C0F\u6539\u52A8", verifier: "\u9A8C\u8BC1\u4F18\u5148" };
+var ALLDE_BRANCH_ROLE_LABELS = { critic: "\u5BA1\u67E5\u8005", alternative: "\u66FF\u4EE3\u65B9\u6848", minimal: "\u6700\u5C0F\u6539\u52A8", verifier: "\u9A8C\u8BC1\u4F18\u5148" };
 
-function openCodeBranchVariantTitle(variant, index, languageModelsService) {
+function allDeBranchVariantTitle(variant, index, languageModelsService) {
   const name = variant.modelIdentifier ? languageModelsService.lookupLanguageModel(variant.modelIdentifier)?.name ?? variant.modelId : variant.modelId;
   const parts = [variant.kind === "merge" ? "\u5408\u5E76\u603B\u7ED3" : `\u5206\u652F ${index + 1}`];
   if (name) {
     parts.push(name);
   }
-  const roleLabel = variant.role ? OPENCODE_BRANCH_ROLE_LABELS[variant.role] : void 0;
+  const roleLabel = variant.role ? ALLDE_BRANCH_ROLE_LABELS[variant.role] : void 0;
   if (roleLabel) {
     parts.push(roleLabel);
   }
   return parts.join(" \u00B7 ");
 }
 
-function openCodeBranchVariantDocument(chatModel, variant, title) {
+function allDeBranchVariantDocument(chatModel, variant, title) {
   const request = chatModel.getRequests().find((candidate) => candidate.id === variant.requestId);
   const response = request?.response;
   const body = (response?.response?.getMarkdown?.() || response?.response?.toString?.() || "").trim() || "\uFF08\u7A7A\u56DE\u7B54\uFF09";
@@ -432,7 +432,7 @@ function openCodeBranchVariantDocument(chatModel, variant, title) {
 var ChatBranchCompareAction = class extends Action2 {
   constructor() {
     super({
-      id: "workbench.action.chat.opencode.branchCompare",
+      id: "workbench.action.chat.allde.branchCompare",
       title: { value: "\u5BF9\u6BD4\u5206\u652F", original: "Compare Branches" },
       tooltip: "\u628A\u5F53\u524D\u56DE\u7B54\u548C\u53E6\u4E00\u4E2A\u5206\u652F\u5E76\u6392\u5BF9\u6BD4",
       f1: false,
@@ -442,7 +442,7 @@ var ChatBranchCompareAction = class extends Action2 {
         id: MenuId.ChatMessageFooter,
         group: "navigation",
         order: 1.15,
-        when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.openCodeBranchCanCompare)
+        when: ContextKeyExpr.and(ChatContextKeys.isResponse, ChatContextKeys.allDeBranchCanCompare)
       }
     });
   }
@@ -476,8 +476,8 @@ var ChatBranchCompareAction = class extends Action2 {
     let other = others[0];
     if (others.length > 1) {
       const picked = await quickInputService.pick(
-        others.map((entry) => ({ label: openCodeBranchVariantTitle(entry.variant, entry.index, languageModelsService), entry })),
-        { placeHolder: `\u9009\u62E9\u8981\u548C\u300C${openCodeBranchVariantTitle(current.variant, current.index, languageModelsService)}\u300D\u5BF9\u6BD4\u7684\u56DE\u7B54` }
+        others.map((entry) => ({ label: allDeBranchVariantTitle(entry.variant, entry.index, languageModelsService), entry })),
+        { placeHolder: `\u9009\u62E9\u8981\u548C\u300C${allDeBranchVariantTitle(current.variant, current.index, languageModelsService)}\u300D\u5BF9\u6BD4\u7684\u56DE\u7B54` }
       );
       if (!picked) {
         return;
@@ -486,9 +486,9 @@ var ChatBranchCompareAction = class extends Action2 {
     }
     const [left, right] = current.index < other.index ? [current, other] : [other, current];
     const toDocument = (entry) => {
-      const title = openCodeBranchVariantTitle(entry.variant, entry.index, languageModelsService);
-      const resource = URI.from({ scheme: "inmemory", path: `/opencode-branch/${info.group.id}/${entry.variant.requestId}.md` });
-      const text = openCodeBranchVariantDocument(viewModel.model, entry.variant, title);
+      const title = allDeBranchVariantTitle(entry.variant, entry.index, languageModelsService);
+      const resource = URI.from({ scheme: "inmemory", path: `/allde-branch/${info.group.id}/${entry.variant.requestId}.md` });
+      const text = allDeBranchVariantDocument(viewModel.model, entry.variant, title);
       const existing = modelService.getModel(resource);
       if (existing) {
         existing.setValue(text);

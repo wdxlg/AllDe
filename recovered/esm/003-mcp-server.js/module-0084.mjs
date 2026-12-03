@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: node_modules/@modelcontextprotocol/server/dist/ajvProvider-CEoC__sr.mjs
 import { __commonJSMin, __toESM2 } from "./module-0002.mjs";
 import { declaredDialect } from "./module-0003.mjs";

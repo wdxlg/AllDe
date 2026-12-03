@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/external-mcp-diagnose.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/external-mcp-diagnose.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { matchesNoProxy } from "./module-0107.mjs";
 import { classifyExternalMcpError } from "./module-0109.mjs";
 
 
-// extensions/opencode/src/external-mcp-diagnose.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/external-mcp-diagnose.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_promises10 = require("node:dns/promises");
 
@@ -16,7 +16,7 @@ var import_node_net3 = __toESM(require("node:net"));
 var import_node_tls2 = __toESM(require("node:tls"));
 
 
-// extensions/opencode/src/external-mcp-diagnose.ts
+// extensions/allde/src/external-mcp-diagnose.ts
 var TIMEOUT_MS = 5e3;
 
 function safeProxyLabel(proxy) {
@@ -127,7 +127,7 @@ async function diagnoseExternalMcp(address, route, deps = defaultDiagnosisDeps) 
     }
     let line;
     try {
-      line = await deps.request(socket, [`HEAD / HTTP/1.1`, `Host: ${url2.host}`, "User-Agent: OpenCode-MCP-Diagnosis", "Connection: close"], TIMEOUT_MS);
+      line = await deps.request(socket, [`HEAD / HTTP/1.1`, `Host: ${url2.host}`, "User-Agent: AllDe-MCP-Diagnosis", "Connection: close"], TIMEOUT_MS);
     } catch (error2) {
       return fail2("http", error2);
     }

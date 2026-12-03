@@ -30,7 +30,7 @@ var queuingActionsPresent = ContextKeyExpr.and(
 );
 
 /* ocsm:defaults */
-// OpenCode chat-send-menu-20261124: chat.requestQueuing.defaultAction gains a third value "stopAndSend" (the new default).
+// AllDe chat-send-menu-20261124: chat.requestQueuing.defaultAction gains a third value "stopAndSend" (the new default).
 // While a reply is in progress and the chat input has focus: Enter = the default action
 // (Stop and Send), Ctrl+Enter = Steer with Message, Alt+Enter = Add to Queue (Stop = Alt+Backspace, core).
 var steerIsDefault = ContextKeyExpr.equals(`config.${"chat.requestQueuing.defaultAction"}`, "steer");
@@ -69,7 +69,7 @@ var ChatQueueMessageAction = class _ChatQueueMessageAction extends Action2 {
       f1: false,
       category: CHAT_CATEGORY,
       precondition: ChatContextKeys.inputHasText,
-      // OpenCode chat-send-menu-20261124: Alt+Enter (Enter when queue is the default), only in the chat input while a reply is in progress
+      // AllDe chat-send-menu-20261124: Alt+Enter (Enter when queue is the default), only in the chat input while a reply is in progress
       keybinding: [{
         when: ContextKeyExpr.and(
           ChatContextKeys.inChatInput,
@@ -120,7 +120,7 @@ var ChatSteerWithMessageAction = class _ChatSteerWithMessageAction extends Actio
       f1: false,
       category: CHAT_CATEGORY,
       precondition: ChatContextKeys.inputHasText,
-      // OpenCode chat-send-menu-20261124: Ctrl+Enter (Enter when steer is the default), only in the chat input while a reply is in progress
+      // AllDe chat-send-menu-20261124: Ctrl+Enter (Enter when steer is the default), only in the chat input while a reply is in progress
       keybinding: [{
         when: ContextKeyExpr.and(
           ChatContextKeys.inChatInput,
@@ -164,7 +164,7 @@ var ChatSteerWithMessageAction = class _ChatSteerWithMessageAction extends Actio
   }
 };
 
-// OpenCode chat-send-menu-20261124: Stop and Send as a real command so it can carry a keybinding (Enter by default) shown in the menu
+// AllDe chat-send-menu-20261124: Stop and Send as a real command so it can carry a keybinding (Enter by default) shown in the menu
 var ChatStopAndSendAction = class _ChatStopAndSendAction extends Action2 {
   static {
     this.ID = "workbench.action.chat.stopAndSend";
@@ -414,7 +414,7 @@ function registerChatQueueActions() {
     submenu: MenuId.ChatExecuteQueue,
     title: localize2(8755, "Queue"),
     icon: Codicon.listOrdered,
-    // OpenCode chat-send-menu-20261124 /* ocsm:submenu-when */: shown for the whole reply (also with an empty input) - it is the only send/stop button then
+    // AllDe chat-send-menu-20261124 /* ocsm:submenu-when */: shown for the whole reply (also with an empty input) - it is the only send/stop button then
     when: queuingActionsPresent,
     group: "navigation",
     order: 4

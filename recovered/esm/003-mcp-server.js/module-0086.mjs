@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: node_modules/@modelcontextprotocol/server/dist/mcp-DXXb3Vv3.mjs
 import { MissingRequiredClientCapabilityError, Protocol, ProtocolError, ProtocolErrorCode, REQUEST_STATE_ONLY_LEG_PACING_MS, ResourceNotFoundError, SdkError, SdkErrorCode, assertCompleteRequestPrompt, assertCompleteRequestResourceTemplate, assertValidCacheHint, attachCacheHintFallback, codecForVersion, inputRequiredRoundsExceededMessage, isInputRequiredResult, isModernProtocolVersion, legacyProtocolVersions, linkedRoundAbort, mergeCapabilities, missingClientCapabilities, modernProtocolVersions, normalizeContentlessToolResult, normalizeRawShapeSchema, parseSchema, promptArgumentsFromStandardSchema, requestStateAccessor, requiredClientCapabilitiesForInputRequest, scanXMcpHeaderDeclarations, sleep, standardSchemaToJsonSchema, validateAndWarnToolName, validateStandardSchema, withRequestStateValue } from "./module-0083.mjs";
 import { AjvJsonSchemaValidator } from "./module-0084.mjs";

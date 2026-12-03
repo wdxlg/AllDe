@@ -331,7 +331,7 @@ var OpenFileInIntegratedBrowserAction = class extends Action2 {
           id: MenuId.EditorTitle,
           group: "navigation",
           order: 99,
-          when: ContextKeyExpr.and(ContextKeyExpr.false(), IS_LOCAL_HTML_FILE) // OpenCode: 标题栏只保留「预览/源码」一个切换按钮
+          when: ContextKeyExpr.and(ContextKeyExpr.false(), IS_LOCAL_HTML_FILE) // AllDe: 标题栏只保留「预览/源码」一个切换按钮
         }
       ]
     });
@@ -794,7 +794,7 @@ var BrowserTabUrlSuggestions = class extends BrowserEditorContribution {
           return [];
         }
         return readQuickLinks(this._configurationService).filter((link2) => isValidQuickLinkUrl(link2.url)).map((link2, index2) => ({
-          id: `opencode-quick-link-${index2}-${link2.url}`,
+          id: `allde-quick-link-${index2}-${link2.url}`,
           label: link2.name,
           description: link2.url,
           icon: Codicon.globe,

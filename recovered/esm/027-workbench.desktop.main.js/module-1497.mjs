@@ -335,7 +335,7 @@ var CompositeOverflowActivityActionViewItem = class extends CompositeBarActionVi
       return action;
     });
   }
-  // OpenCode titlebar-step01: 左侧 Chat/Bridge 标签被挤进「…」时，菜单里直接给出 Chat 与 Bridge 两个选项
+  // AllDe titlebar-step01: 左侧 Chat/Bridge 标签被挤进「…」时，菜单里直接给出 Chat 与 Bridge 两个选项
   ocChatBridgeOverflow(openAction, composite) {
     const chatTitle = localize(12705, null);
     const bridgeTitle = localize(12704, null);
@@ -350,8 +350,8 @@ var CompositeOverflowActivityActionViewItem = class extends CompositeBarActionVi
       return a;
     };
     return [
-      make("opencode.overflow.chat", chatTitle, "_opencode.bridge.showChat", active && !inBridge),
-      make("opencode.overflow.bridge", bridgeTitle, "opencode.bridge.openSession", active && inBridge)
+      make("allde.overflow.chat", chatTitle, "_allde.bridge.showChat", active && !inBridge),
+      make("allde.overflow.bridge", bridgeTitle, "allde.bridge.openSession", active && inBridge)
     ];
   }
 };

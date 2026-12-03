@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/file-tool-registry.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { normalizeFileToolInput, normalizeFileToolName } from "./module-0035.mjs";
 import { validateToolInput } from "./module-0041.mjs";
 import { applyPatch, formatApplyPatchForModel } from "./module-0031.mjs";
@@ -10,14 +10,14 @@ import { formatReadFilesForModel, readFiles } from "./module-0038.mjs";
 import { formatReadImageForModel, readImage, resolveSafePath2 } from "./module-0039.mjs";
 import { canonicalizeWorkspaceRoots as canonRootsForWrite } from "./module-0034.mjs";
 import { formatSearchFilesForModel, searchFiles } from "./module-0040.mjs";
-// see_now: vendored dsh-see-now core (Apache-2.0) + OpenCode glue, synchronized from recovered/shared/see-now/.
-import { invokeSeeNow, SEE_NOW_ACTIONS } from "./see-now/opencode-see-now.mjs";
-// hark-winctl: 原生桌面控制工具（取代外部 MCP Windows-MCP），底层 runtime/winctl/opencode-winctl.exe
+// see_now: vendored dsh-see-now core (Apache-2.0) + AllDe glue, synchronized from recovered/shared/see-now/.
+import { invokeSeeNow, SEE_NOW_ACTIONS } from "./see-now/allde-see-now.mjs";
+// hark-winctl: 原生桌面控制工具（取代外部 MCP Windows-MCP），底层 runtime/winctl/allde-winctl.exe
 import { DESKTOP_TOOL_DEFINITIONS, isDesktopToolName, invokeDesktopTool } from "./desktop-control.mjs";
 
 
 // src/file-tool-registry.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 var import_present_fs = __toESM(require("node:fs/promises"));
 
 
@@ -104,7 +104,7 @@ var READ_FILES_TOOL = {
   name: "read_files",
   title: "Read Files",
   description: [
-    "Read one or more UTF-8 text files from the allowed roots on this OpenCode host.",
+    "Read one or more UTF-8 text files from the allowed roots on this AllDe host.",
     FILE_TOOL_SCOPE_DESCRIPTION,
     "Batch independent files together in one call.",
     "For small files, omit start_line/end_line to read the complete file.",
@@ -128,7 +128,7 @@ var READ_FILES_TOOL = {
           properties: {
             path: {
               type: "string",
-              description: "File path inside allowed roots on this OpenCode host. Workspace-relative is preferred for opened projects; use an absolute path for an allowed external target."
+              description: "File path inside allowed roots on this AllDe host. Workspace-relative is preferred for opened projects; use an absolute path for an allowed external target."
             },
             start_line: {
               type: "integer",
@@ -210,7 +210,7 @@ var READ_IMAGE_TOOL = {
   name: "read_image",
   title: "Read Image",
   description: [
-    "Read an image file from the allowed roots on this OpenCode host and inspect its visual metadata and content.",
+    "Read an image file from the allowed roots on this AllDe host and inspect its visual metadata and content.",
     FILE_TOOL_SCOPE_DESCRIPTION,
     "Supported image formats include PNG, JPEG, GIF, WebP, BMP, SVG, and ICO.",
     "Returns image dimensions (width, height), aspect ratio, format, MIME type, file size, and base64 data URI.",
@@ -222,7 +222,7 @@ var READ_IMAGE_TOOL = {
       path: {
         type: "string",
         minLength: 1,
-        description: "Image path inside allowed roots on this OpenCode host. Workspace-relative is preferred for opened projects; use an absolute path for an allowed external target."
+        description: "Image path inside allowed roots on this AllDe host. Workspace-relative is preferred for opened projects; use an absolute path for an allowed external target."
       },
       include_data_uri: {
         type: "boolean",
@@ -275,7 +275,7 @@ var FIND_FILES_TOOL = {
     "Find files by path/name glob patterns inside the current workspace; this does not search file contents.",
     "Use find_files for glob-based filename and path discovery inside the workspace. It does not perform typo-tolerant fuzzy matching. If no files match, try broader glob patterns. Use search_files to search file contents.",
     "Batch independent file patterns together in the patterns array instead of making separate calls.",
-    "Patterns are evaluated relative to path, which defaults to the current local workspace root opened in OpenCode. Basename-only patterns such as '*.ts' match recursively within that scope. Results are files only, never directories.",
+    "Patterns are evaluated relative to path, which defaults to the current local workspace root opened in AllDe. Basename-only patterns such as '*.ts' match recursively within that scope. Results are files only, never directories.",
     "Returned file paths and the reported scope are normalized to workspace-relative paths even when path was supplied as an absolute in-workspace directory.",
     "By default matching is case-insensitive, ignored/common generated directories and hidden paths are skipped, and results are sorted by modification time newest first.",
     "Use exclude for additional path globs, include_hidden/no_ignore only when those files are intentionally needed, and sort='path_asc' when deterministic path order matters.",
@@ -294,7 +294,7 @@ var FIND_FILES_TOOL = {
       },
       path: {
         type: "string",
-        description: "Optional directory scope inside allowed roots on this OpenCode host. Use an absolute path for an allowed external target. Defaults to '.' in the open workspace."
+        description: "Optional directory scope inside allowed roots on this AllDe host. Use an absolute path for an allowed external target. Defaults to '.' in the open workspace."
       },
       exclude: {
         type: "array",
@@ -398,7 +398,7 @@ var SEARCH_FILES_TOOL = {
       },
       path: {
         type: "string",
-        description: "Optional file or directory scope inside allowed roots on this OpenCode host. Use an absolute path for an allowed external target. Defaults to '.' in the open workspace."
+        description: "Optional file or directory scope inside allowed roots on this AllDe host. Use an absolute path for an allowed external target. Defaults to '.' in the open workspace."
       },
       is_regex: {
         type: "boolean",
@@ -498,11 +498,11 @@ var SEE_NOW_TOOL = {
   name: "see_now",
   title: "See Now",
   description: [
-    "Look at the live screen, take a screenshot, or watch a video file on this OpenCode host. Use this tool for every request to view the screen, capture a screenshot, or watch/skim a video; for one screenshot use action \"peek\".",
+    "Look at the live screen, take a screenshot, or watch a video file on this AllDe host. Use this tool for every request to view the screen, capture a screenshot, or watch/skim a video; for one screenshot use action \"peek\".",
     "Based on dsh-see-now: frames are scored by how much the picture changed and only changed frames are packed into one numbered sheet, so a static screen costs almost no tokens.",
     "Actions: peek (one frame now), watch (capture `seconds` of screen, or scan a video `path` from `seek`; returns packed sheets; listen:true also transcribes that video segment's audio via the configured ASR service), start/stop (background capture; watch/peek then read from it), status (dependency check: ffmpeg, Python, ASR), region (\"x,y,w,h\" in physical screen pixels or \"off\"), help.",
     "Desktop input (windows, clicking, typing) uses the native desktop_* tools (desktop_windows, desktop_inspect, desktop_uia, desktop_click ...); to look at the screen use see_now, not them. To read an existing image file use read_image.", // hark-winctl
-    "Needs ffmpeg.exe on PATH or OPENCODE_SEE_NOW_FFMPEG; when missing, status/help explain the setup and capture actions return FFMPEG_MISSING. Video paths must be inside the allowed roots."
+    "Needs ffmpeg.exe on PATH or ALLDE_SEE_NOW_FFMPEG; when missing, status/help explain the setup and capture actions return FFMPEG_MISSING. Video paths must be inside the allowed roots."
   ].join(" "),
   inputSchema: {
     type: "object",

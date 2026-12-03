@@ -30,9 +30,9 @@ function restoreWindowsState(data) {
   if (Array.isArray(windowsState.openedWindows)) {
     result.openedWindows = windowsState.openedWindows.map((windowState) => restoreWindowState(windowState));
   }
-  // OpenCode single-window: remember the last window that had a project, even if an empty window was closed after it
-  if (windowsState.opencodeLastProjectWindow) {
-    result.opencodeLastProjectWindow = restoreWindowState(windowsState.opencodeLastProjectWindow);
+  // AllDe single-window: remember the last window that had a project, even if an empty window was closed after it
+  if (windowsState.alldeLastProjectWindow) {
+    result.alldeLastProjectWindow = restoreWindowState(windowsState.alldeLastProjectWindow);
   }
   return result;
 }
@@ -59,7 +59,7 @@ function getWindowsStateStoreData(windowsState) {
     lastActiveWindow: windowsState.lastActiveWindow && serializeWindowState(windowsState.lastActiveWindow),
     lastPluginDevelopmentHostWindow: windowsState.lastPluginDevelopmentHostWindow && serializeWindowState(windowsState.lastPluginDevelopmentHostWindow),
     openedWindows: windowsState.openedWindows.map((ws) => serializeWindowState(ws)),
-    opencodeLastProjectWindow: windowsState.opencodeLastProjectWindow && serializeWindowState(windowsState.opencodeLastProjectWindow)
+    alldeLastProjectWindow: windowsState.alldeLastProjectWindow && serializeWindowState(windowsState.alldeLastProjectWindow)
   };
 }
 
@@ -183,15 +183,15 @@ var init_windowsStateHandler = __esm({
           }
         }
         {
-          // OpenCode single-window: keep the last project window (workspace/folder) so the next start reopens it instead of an empty window
+          // AllDe single-window: keep the last project window (workspace/folder) so the next start reopens it instead of an empty window
           const isProject = (s) => !!s && (!!s.workspace || !!s.folderUri);
           let project = isProject(currentWindowsState.lastActiveWindow) ? currentWindowsState.lastActiveWindow : void 0;
           if (!project) {
             const win = this.windowsMainService.getWindows().find((window2) => !window2.isExtensionDevelopmentHost && window2.openedWorkspace);
             if (win) project = this.toWindowState(win);
           }
-          if (project) this._state.opencodeLastProjectWindow = project;
-          currentWindowsState.opencodeLastProjectWindow = this._state.opencodeLastProjectWindow;
+          if (project) this._state.alldeLastProjectWindow = project;
+          currentWindowsState.alldeLastProjectWindow = this._state.alldeLastProjectWindow;
         }
         const extensionHostWindow = this.windowsMainService.getWindows().find((window2) => window2.isExtensionDevelopmentHost && !window2.isExtensionTestHost);
         if (extensionHostWindow) {
@@ -233,9 +233,9 @@ var init_windowsStateHandler = __esm({
           return;
         }
         const state = this.toWindowState(window2);
-        // OpenCode single-window: closing a project window (even when others stay open) records it as the one to reopen
+        // AllDe single-window: closing a project window (even when others stay open) records it as the one to reopen
         if (!window2.isExtensionDevelopmentHost && (state.workspace || state.folderUri)) {
-          this._state.opencodeLastProjectWindow = state;
+          this._state.alldeLastProjectWindow = state;
         }
         if (window2.isExtensionDevelopmentHost && !window2.isExtensionTestHost) {
           this._state.lastPluginDevelopmentHostWindow = state;

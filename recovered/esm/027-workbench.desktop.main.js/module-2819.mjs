@@ -29,7 +29,7 @@ import { IActionViewItemService } from "./module-0518.mjs";
 
 // src/vs/workbench/contrib/chat/browser/widget/input/chatQueuePickerActionItem.ts
 /* ocsm:picker */
-// OpenCode chat-send-menu-20261124: while a reply is in progress this is the ONLY send/stop button (core Cancel button is hidden then).
+// AllDe chat-send-menu-20261124: while a reply is in progress this is the ONLY send/stop button (core Cancel button is hidden then).
 // Primary click = default action (Stop and Send; or Steer / Add to Queue per chat.requestQueuing.defaultAction);
 // with an empty input it stops the reply. Dropdown: Stop and Send / Add to Queue / Steer with Message / Stop,
 // each with its keybinding.

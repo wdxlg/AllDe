@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// OpenCode cloud agent runner (headless, dependency-free, Node 20+).
+// AllDe cloud agent runner (headless, dependency-free, Node 20+).
 // Runs inside GitHub Actions (or any shell): an OpenAI-compatible chat-completions
 // tool-calling loop over the checked-out repository.
 //
 // Environment:
-//   OPENCODE_TASK          task text (required)
-//   OPENCODE_API_KEY       model API key (required; never printed, never passed to run_command)
-//   OPENCODE_API_BASE      OpenAI-compatible base URL (default https://api.openai.com/v1)
-//   OPENCODE_MODEL         model id (default gpt-4o)
-//   OPENCODE_MAX_STEPS     max model turns (default 40)
-//   OPENCODE_MAX_MINUTES   max wall-clock minutes (default 45)
-//   OPENCODE_OUT_DIR       where summary.md / agent-log.jsonl go (default $RUNNER_TEMP/opencode-cloud or ./.opencode-cloud)
-//   OPENCODE_WORKDIR       repository root (default cwd)
+//   ALLDE_TASK          task text (required)
+//   ALLDE_API_KEY       model API key (required; never printed, never passed to run_command)
+//   ALLDE_API_BASE      OpenAI-compatible base URL (default https://api.openai.com/v1)
+//   ALLDE_MODEL         model id (default gpt-4o)
+//   ALLDE_MAX_STEPS     max model turns (default 40)
+//   ALLDE_MAX_MINUTES   max wall-clock minutes (default 45)
+//   ALLDE_OUT_DIR       where summary.md / agent-log.jsonl go (default $RUNNER_TEMP/allde-cloud or ./.allde-cloud)
+//   ALLDE_WORKDIR       repository root (default cwd)
 // Exit code: 0 when the model finished, 2 when a limit was hit, 1 on fatal error.
 import fs from "node:fs";
 import path from "node:path";
@@ -19,16 +19,16 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const env = process.env;
-const ROOT = path.resolve(env.OPENCODE_WORKDIR || process.cwd());
-const OUT = path.resolve(env.OPENCODE_OUT_DIR || (env.RUNNER_TEMP ? path.join(env.RUNNER_TEMP, "opencode-cloud") : path.join(ROOT, ".opencode-cloud")));
-const API_KEY = String(env.OPENCODE_API_KEY || "");
-const API_BASE = String(env.OPENCODE_API_BASE || "https://api.openai.com/v1").replace(/\/+$/, "");
-const MODEL = String(env.OPENCODE_MODEL || "gpt-4o");
-const TASK = String(env.OPENCODE_TASK || "").trim();
-const MAX_STEPS = Math.max(1, Number(env.OPENCODE_MAX_STEPS) || 40);
-const MAX_MS = Math.max(1, Number(env.OPENCODE_MAX_MINUTES) || 45) * 60 * 1000;
+const ROOT = path.resolve(env.ALLDE_WORKDIR || process.cwd());
+const OUT = path.resolve(env.ALLDE_OUT_DIR || (env.RUNNER_TEMP ? path.join(env.RUNNER_TEMP, "allde-cloud") : path.join(ROOT, ".allde-cloud")));
+const API_KEY = String(env.ALLDE_API_KEY || "");
+const API_BASE = String(env.ALLDE_API_BASE || "https://api.openai.com/v1").replace(/\/+$/, "");
+const MODEL = String(env.ALLDE_MODEL || "gpt-4o");
+const TASK = String(env.ALLDE_TASK || "").trim();
+const MAX_STEPS = Math.max(1, Number(env.ALLDE_MAX_STEPS) || 40);
+const MAX_MS = Math.max(1, Number(env.ALLDE_MAX_MINUTES) || 45) * 60 * 1000;
 const STARTED = Date.now();
-const SKIP_DIRS = new Set([".git", "node_modules", ".opencode-cloud", "dist", "build", "out", ".next", "target", "__pycache__", ".venv", "venv"]);
+const SKIP_DIRS = new Set([".git", "node_modules", ".allde-cloud", "dist", "build", "out", ".next", "target", "__pycache__", ".venv", "venv"]);
 const MAX_RESULT = 20000;
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -131,7 +131,7 @@ function toolRunCommand(a) {
   if (!command.trim()) throw new Error("empty command");
   const timeout = Math.max(1000, Math.min((Number(a.timeout_seconds) || 600) * 1000, remainingMs() - 5000));
   const childEnv = { ...env };
-  for (const k of Object.keys(childEnv)) if (/^OPENCODE_API_KEY$|^OPENCODE_API_BASE$|TOKEN|SECRET|PASSWORD/i.test(k)) delete childEnv[k];
+  for (const k of Object.keys(childEnv)) if (/^ALLDE_API_KEY$|^ALLDE_API_BASE$|TOKEN|SECRET|PASSWORD/i.test(k)) delete childEnv[k];
   const r = spawnSync("bash", ["-lc", command], { cwd: ROOT, env: childEnv, encoding: "utf8", timeout, maxBuffer: 32 * 1024 * 1024 });
   commandsRun.push({ command, exit: r.status, timedOut: r.error?.code === "ETIMEDOUT" });
   const out = `${r.stdout || ""}${r.stderr ? `\n[stderr]\n${r.stderr}` : ""}`;
@@ -178,7 +178,7 @@ function gitStatus() {
 function writeSummary({ stop, steps, finalText, error }) {
   const changed = gitStatus();
   const md = [
-    `# OpenCode cloud agent`,
+    `# AllDe cloud agent`,
     ``,
     `**Task:**`,
     ``,
@@ -208,15 +208,15 @@ function writeSummary({ stop, steps, finalText, error }) {
   return md;
 }
 
-const SYSTEM_PROMPT = `You are OpenCode's autonomous cloud coding agent running headless in CI on a checked-out git repository (root: the current directory).
+const SYSTEM_PROMPT = `You are AllDe's autonomous cloud coding agent running headless in CI on a checked-out git repository (root: the current directory).
 Complete the user's task by inspecting and editing files with the tools. Work carefully and minimally: keep the existing style, do not touch unrelated files, never commit, push or create branches (the workflow does that), never print secrets or environment variables.
 Do not modify files under .github/workflows/. Run the project's tests or build when practical to verify.
 When finished, reply WITHOUT tool calls with a concise summary (what changed, why, how it was verified, anything left undone). That reply becomes the pull request description.`;
 
 async function main() {
-  if (!TASK) { say("OPENCODE_TASK is empty"); writeSummary({ stop: "no task", steps: 0, error: "OPENCODE_TASK is empty" }); return 1; }
-  if (!API_KEY) { say("Model API key is missing: set the repository secret (default OPENCODE_API_KEY)."); writeSummary({ stop: "missing API key", steps: 0, error: "model API key secret is not set" }); return 1; }
-  say(`[opencode] model=${MODEL} maxSteps=${MAX_STEPS} maxMinutes=${Math.round(MAX_MS / 60000)} root=${ROOT}`);
+  if (!TASK) { say("ALLDE_TASK is empty"); writeSummary({ stop: "no task", steps: 0, error: "ALLDE_TASK is empty" }); return 1; }
+  if (!API_KEY) { say("Model API key is missing: set the repository secret (default ALLDE_API_KEY)."); writeSummary({ stop: "missing API key", steps: 0, error: "model API key secret is not set" }); return 1; }
+  say(`[allde] model=${MODEL} maxSteps=${MAX_STEPS} maxMinutes=${Math.round(MAX_MS / 60000)} root=${ROOT}`);
   log({ type: "start", model: MODEL, task: TASK.slice(0, 2000) });
   const messages = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: TASK }];
   let steps = 0, finalText = "", stop = "max steps reached";
@@ -243,7 +243,7 @@ async function main() {
     }
   } catch (e) {
     const error = String(e?.message || e);
-    say(`[opencode] error: ${error}`);
+    say(`[allde] error: ${error}`);
     log({ type: "error", error });
     writeSummary({ stop: "error", steps, finalText, error });
     return 1;

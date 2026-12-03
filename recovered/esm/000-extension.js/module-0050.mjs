@@ -1,12 +1,12 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/skill-import-journal.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { describeLockedSkill, removeTree, renameWithRetry } from "./module-0049.mjs";
 
 
 // src/skill-import-journal.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto6 = require("node:crypto");
 
@@ -16,11 +16,11 @@ var import_node_os = require("node:os");
 
 var import_node_path14 = __toESM(require("node:path"), 1);
 
-var IMPORT_JOURNAL_DIR = ".opencode-import-journal";
+var IMPORT_JOURNAL_DIR = ".allde-import-journal";
 
-var IMPORTING_MARKER = ".opencode-importing";
+var IMPORTING_MARKER = ".allde-importing";
 
-var STAGING_OWNER_FILE = ".opencode-staging.json";
+var STAGING_OWNER_FILE = ".allde-staging.json";
 
 var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

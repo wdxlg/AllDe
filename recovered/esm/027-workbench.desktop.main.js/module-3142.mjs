@@ -62,11 +62,11 @@ import { Button, ButtonWithDropdown } from "./module-0546.mjs";
 
 
 // src/vs/workbench/contrib/scm/browser/scmViewPane.ts
-// OpenCode: extra repositories offered in Source Control, from the user setting
-// "opencode.scm.externalProjects": [{ "name": "...", "path": "D:/repo" }] (nothing built in).
+// AllDe: extra repositories offered in Source Control, from the user setting
+// "allde.scm.externalProjects": [{ "name": "...", "path": "D:/repo" }] (nothing built in).
 function ocExternalScmProjects(configurationService) {
   try {
-    const v = configurationService?.getValue("opencode.scm.externalProjects");
+    const v = configurationService?.getValue("allde.scm.externalProjects");
     if (!Array.isArray(v)) return [];
     return v.filter((p) => p && typeof p.path === "string" && p.path.trim()).map((p) => {
       const path = p.path.trim().replace(/\\/g, "/");
@@ -1910,7 +1910,7 @@ var SCMViewPane = class extends ViewPane {
 
       const knownExternalProjects = ocExternalScmProjects(this.configurationService);
       try {
-        const customProjectsJson = this.storageService.get("opencode.scm.aiTouchedRepos", 0 /* GLOBAL */, "[]");
+        const customProjectsJson = this.storageService.get("allde.scm.aiTouchedRepos", 0 /* GLOBAL */, "[]");
         const customProjects = JSON.parse(customProjectsJson);
         if (Array.isArray(customProjects)) {
           for (const cp of customProjects) {
@@ -1922,7 +1922,7 @@ var SCMViewPane = class extends ViewPane {
       } catch {}
       try {
         if (typeof localStorage !== "undefined") {
-          const lsJson = localStorage.getItem("opencode.scm.aiTouchedRepos");
+          const lsJson = localStorage.getItem("allde.scm.aiTouchedRepos");
           if (lsJson) {
             const lsProjects = JSON.parse(lsJson);
             if (Array.isArray(lsProjects)) {

@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatReferencesContentPart.ts
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview2
+import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen, ocFpToUri } from "./allde-file-preview.mjs"; // hark-file-preview2
 import { $, EventHelper, hide } from "./module-0075.mjs";
 import { ChatCollapsibleContentPart } from "./module-2143.mjs";
 import { localize, localize2 } from "./module-0001.mjs";

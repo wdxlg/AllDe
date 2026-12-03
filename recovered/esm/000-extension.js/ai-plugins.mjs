@@ -1,7 +1,7 @@
-// OpenCode ai-plugins-step01: AI plugins (Claude Code plugin format) and Skill catalog.
-// Used by native chat (skill tool, plugin commands) and by the "Skill" / "Plugins" windows (opencode.manageSkills / opencode.managePlugins).
+// AllDe ai-plugins-step01: AI plugins (Claude Code plugin format) and Skill catalog.
+// Used by native chat (skill tool, plugin commands) and by the "Skill" / "Plugins" windows (allde.manageSkills / allde.managePlugins).
 // Plugin layout: <plugin>/.claude-plugin/plugin.json (or plugin.json); skills/<name>/SKILL.md, commands/*.md, agents/*.md, hooks/hooks.json, .mcp.json.
-// Install location: ~/.opencode/plugins/<name>; state lives in ~/.opencode/ai-plugins.json (disabled plugins, disabled skills, install source).
+// Install location: ~/.allde/plugins/<name>; state lives in ~/.allde/ai-plugins.json (disabled plugins, disabled skills, install source).
 import { __toESM } from "./module-0000.mjs";
 import { globalSkillsDirectory } from "./module-0025.mjs";
 var vscodeP = __toESM(require("vscode"));
@@ -17,7 +17,7 @@ const SKILL_TOOL_NAME = "skill";
 const MAX_SKILL_CHARS = 60000;
 const MAX_LISTED_SKILLS = 80;
 
-export function ocHome() { return path.join(os.homedir(), ".opencode"); }
+export function ocHome() { return path.join(os.homedir(), ".allde"); }
 export function pluginsDirectory() { return path.join(ocHome(), "plugins"); }
 function stateFile() { return path.join(ocHome(), "ai-plugins.json"); }
 function marketplaceCacheDir() { return path.join(pluginsDirectory(), ".marketplaces"); }
@@ -134,10 +134,10 @@ function copyTree(src, dest) {
 }
 function isGitInput(input) { return /^(https?:\/\/|git@|ssh:\/\/)/i.test(input) || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(\.git)?$/.test(input) && !fs.existsSync(input); }
 function gitUrl(input) { return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(\.git)?$/.test(input) && !/^(https?:|git@|ssh:)/i.test(input) ? `https://github.com/${input.replace(/\.git$/, "")}.git` : input; }
-// Prefer the git bundled with OpenCode (runtime/git) so installs work without a system git.
+// Prefer the git bundled with AllDe (runtime/git) so installs work without a system git.
 function gitBinary() {
   try {
-    const root = path.join(vscodeP.env.appRoot, "extensions", "opencode", "runtime", "git");
+    const root = path.join(vscodeP.env.appRoot, "extensions", "allde", "runtime", "git");
     for (const rel of ["cmd/git.exe", "mingw64/bin/git.exe", "bin/git.exe", "bin/git"]) { const f = path.join(root, rel); if (fs.existsSync(f)) return f; }
   } catch {}
   return "git";
@@ -267,9 +267,9 @@ export function skillSources(workspaceRoot) {
   const sources = [];
   if (workspaceRoot) {
     const trusted = vscodeP.workspace.isTrusted !== false;
-    for (const d of [".opencode/skills", ".claude/skills", ".agents/skills"]) sources.push({ scope: "workspace", label: "工作区 · " + d.split("/")[0], dir: path.join(workspaceRoot, d), trusted });
+    for (const d of [".allde/skills", ".claude/skills", ".agents/skills"]) sources.push({ scope: "workspace", label: "工作区 · " + d.split("/")[0], dir: path.join(workspaceRoot, d), trusted });
   }
-  sources.push({ scope: "user", label: "用户 · ~/.opencode", dir: path.join(home, ".opencode", "skills") });
+  sources.push({ scope: "user", label: "用户 · ~/.allde", dir: path.join(home, ".allde", "skills") });
   try { const g = globalSkillsDirectory(); if (g) sources.push({ scope: "global", label: "Skill 中心（全局）", dir: g }); } catch {}
   sources.push({ scope: "user", label: "用户 · ~/.claude", dir: path.join(home, ".claude", "skills") });
   sources.push({ scope: "user", label: "用户 · ~/.agents", dir: path.join(home, ".agents", "skills") });
@@ -310,7 +310,7 @@ export function createAiSkill(scope, workspaceRoot, name, description) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(n)) throw new Error("Skill 名只能用字母、数字、- 和 _");
   const desc = String(description ?? "").replace(/\s+/g, " ").trim();
   if (!desc) throw new Error("请写一句「什么时候用」，AI 靠它决定要不要加载");
-  const base = scope === "workspace" ? (workspaceRoot ? path.join(workspaceRoot, ".opencode", "skills") : "") : path.join(ocHome(), "skills");
+  const base = scope === "workspace" ? (workspaceRoot ? path.join(workspaceRoot, ".allde", "skills") : "") : path.join(ocHome(), "skills");
   if (!base) throw new Error("没有打开工作区，只能建在用户目录");
   const dir = path.join(base, n);
   if (fs.existsSync(dir)) throw new Error("已经有同名 Skill：" + dir);
@@ -323,7 +323,7 @@ export function importAiSkillFolder(src, scope, workspaceRoot) {
   const dir = path.resolve(String(src));
   const found = fs.existsSync(path.join(dir, "SKILL.md")) ? [{ name: path.basename(dir), dir }] : skillDirsIn(dir);
   if (!found.length) throw new Error("这个文件夹里没有 SKILL.md");
-  const base = scope === "workspace" ? (workspaceRoot ? path.join(workspaceRoot, ".opencode", "skills") : "") : path.join(ocHome(), "skills");
+  const base = scope === "workspace" ? (workspaceRoot ? path.join(workspaceRoot, ".allde", "skills") : "") : path.join(ocHome(), "skills");
   if (!base) throw new Error("没有打开工作区，只能导入到用户目录");
   const done = [];
   for (const s of found) {
@@ -338,8 +338,8 @@ export function deleteAiSkill(file) {
   const target = path.resolve(String(file));
   const dir = path.dirname(target);
   const allowed = [path.join(ocHome(), "skills")];
-  for (const ws of vscodeP.workspace.workspaceFolders ?? []) allowed.push(path.join(ws.uri.fsPath, ".opencode", "skills"));
-  if (!allowed.some((a) => path.dirname(dir).toLowerCase() === path.resolve(a).toLowerCase())) throw new Error("只能删除 ~/.opencode/skills 或工作区 .opencode/skills 里的 Skill；其他来源请到原位置管理");
+  for (const ws of vscodeP.workspace.workspaceFolders ?? []) allowed.push(path.join(ws.uri.fsPath, ".allde", "skills"));
+  if (!allowed.some((a) => path.dirname(dir).toLowerCase() === path.resolve(a).toLowerCase())) throw new Error("只能删除 ~/.allde/skills 或工作区 .allde/skills 里的 Skill；其他来源请到原位置管理");
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -394,16 +394,16 @@ export function prepareSkillTool(workspaceRoot, log) {
 // Skills: skills.sh public API (search; install by cloning the source repo, falling back to its download API).
 // Plugins: api.claude-plugins.dev registry (search; install from the listed git repo / marketplace).
 async function fetchJson(url, timeoutMs = 20000) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: "application/json", "user-agent": "OpenCode" } });
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: "application/json", "user-agent": "AllDe" } });
   if (!res.ok) throw new Error(`${new URL(url).host} 返回 ${res.status}`);
   return res.json();
 }
-// OpenCode market-step02: 各来源统一支持排序 recent / rating / downloads / relevance / trending（不支持的退回相关性）
+// AllDe market-step02: 各来源统一支持排序 recent / rating / downloads / relevance / trending（不支持的退回相关性）
 export const MARKET_SORTS = { skill: ["downloads", "trending", "relevance"], plugin: ["recent", "rating", "downloads", "relevance", "trending"], mcp: ["recent", "relevance"], ext: ["recent", "rating", "downloads", "relevance", "trending"], theme: ["recent", "rating", "downloads", "relevance", "trending"] };
 function ocSafeIcon(u) { return typeof u === "string" && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : ""; }
 function ocTime(v) { const t = Date.parse(String(v ?? "")); return Number.isFinite(t) ? t : 0; }
 async function fetchText(url, timeoutMs = 20000) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: "text/html", "user-agent": "Mozilla/5.0 (OpenCode)" } });
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: "text/html", "user-agent": "Mozilla/5.0 (AllDe)" } });
   if (!res.ok) throw new Error(`${new URL(url).host} 返回 ${res.status}`);
   return res.text();
 }
@@ -460,7 +460,7 @@ function findSkillDirByName(root, want) {
   return hit;
 }
 function skillBase(scope, workspaceRoot) {
-  const base = scope === "workspace" ? (workspaceRoot ? path.join(workspaceRoot, ".opencode", "skills") : "") : path.join(ocHome(), "skills");
+  const base = scope === "workspace" ? (workspaceRoot ? path.join(workspaceRoot, ".allde", "skills") : "") : path.join(ocHome(), "skills");
   if (!base) throw new Error("没有打开工作区，只能装到用户目录");
   return base;
 }
@@ -536,7 +536,7 @@ export async function installOnlinePlugin(item) {
   }
 }
 
-// OpenCode market-step01: the "Market" window (opencode.openMarket) — MCP servers from the official MCP registry
+// AllDe market-step01: the "Market" window (allde.openMarket) — MCP servers from the official MCP registry
 // (written into the user's mcp.json) and editor extensions / themes from Open VSX (installed through the workbench).
 function stripJsonc(text) {
   let out = "", i = 0, str = false;

@@ -18,8 +18,8 @@ function estimatedTokens(value) {
   const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
   return Math.ceil(text.length / OC_CHARS_PER_TOKEN);
 }
-var OC_PRIOR_TOOL_CONTEXT_OPEN = "<opencode_prior_tool_context>";
-var OC_PRIOR_TOOL_CONTEXT_CLOSE = "</opencode_prior_tool_context>";
+var OC_PRIOR_TOOL_CONTEXT_OPEN = "<allde_prior_tool_context>";
+var OC_PRIOR_TOOL_CONTEXT_CLOSE = "</allde_prior_tool_context>";
 var OC_PRIOR_TOOL_CONTEXT_TRIMMED = "\u2026[older tool context trimmed to save context:";
 function shrinkPriorToolContextBlocks(messages, uptoIndex, headChars = 4e3, tailChars = 1e3) {
   let freed = 0;
@@ -30,7 +30,7 @@ function shrinkPriorToolContextBlocks(messages, uptoIndex, headChars = 4e3, tail
     if (message?.role !== "assistant" || typeof message.content !== "string" || !message.content.includes(OC_PRIOR_TOOL_CONTEXT_OPEN)) continue;
     const before = message.content;
     let changed = false;
-    const next = before.replace(/<opencode_prior_tool_context>([\s\S]*?)(<\/opencode_prior_tool_context>|$)/g, (whole, inner, close) => {
+    const next = before.replace(/<allde_prior_tool_context>([\s\S]*?)(<\/allde_prior_tool_context>|$)/g, (whole, inner, close) => {
       if (inner.length <= headChars + tailChars + 400) return whole;
       const omitted = inner.length - headChars - tailChars;
       const marker = `\n${OC_PRIOR_TOOL_CONTEXT_TRIMMED} ${omitted} chars omitted; re-run the tool if exact output is needed]\u2026\n`;
@@ -57,13 +57,13 @@ function contextCompactionSettings(input2) {
   const num = (value, fallback, min, max) => typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
   return {
     auto: isDutyModelInput(input2) ? false : raw.auto !== false,
-    // OpenCode context-compaction-dsh: 未传时按 dsh 公式（见 compactTriggerTokens / keepRecentTokens）
+    // AllDe context-compaction-dsh: 未传时按 dsh 公式（见 compactTriggerTokens / keepRecentTokens）
     threshold: typeof raw.threshold === "number" && Number.isFinite(raw.threshold) ? num(raw.threshold, 0.8, 0.3, 0.98) : void 0,
-    // OpenCode context-compaction-dsh PART B: 0 / 未设置 = dsh 16% 规则；>0 为固定 retain（无下限）
+    // AllDe context-compaction-dsh PART B: 0 / 未设置 = dsh 16% 规则；>0 为固定 retain（无下限）
     keepRecentTokens: typeof raw.keepRecentTokens === "number" && Number.isFinite(raw.keepRecentTokens) && raw.keepRecentTokens > 0 ? Math.floor(Math.min(1e7, raw.keepRecentTokens)) : void 0,
     outputReserve: typeof raw.outputReserve === "number" && Number.isInteger(raw.outputReserve) && raw.outputReserve >= 0 && raw.outputReserve <= 1e7 ? raw.outputReserve : void 0,
     keepToolResults: Math.floor(num(raw.keepToolResults, 6, 1, 50)),
-    // OpenCode context-fixes: 扩展传回的学习值（真实窗口、估算校准系数）
+    // AllDe context-fixes: 扩展传回的学习值（真实窗口、估算校准系数）
     learnedWindow: typeof raw.learnedWindow === "number" && Number.isInteger(raw.learnedWindow) && raw.learnedWindow >= 1024 && raw.learnedWindow <= 1e7 ? raw.learnedWindow : void 0,
     tokenRatio: typeof raw.tokenRatio === "number" && Number.isFinite(raw.tokenRatio) && raw.tokenRatio >= 0.3 && raw.tokenRatio <= 3 ? raw.tokenRatio : void 0
   };
@@ -247,7 +247,7 @@ function contextCompactionPrompt(previousSummary, transcript, focus) {
     focus ? `Additional focus requested by the user: ${focus}` : ""
   ].filter(Boolean).join("\n");
 }
-// OpenCode context-compaction-dsh PART B: 与 dsh-compaction-tool-result-pruner 一致——超过 8192 个字符（按 Unicode 码点）的工具结果
+// AllDe context-compaction-dsh PART B: 与 dsh-compaction-tool-result-pruner 一致——超过 8192 个字符（按 Unicode 码点）的工具结果
 // 留开头 4096 + 固定标记 + 结尾 1024；包括最新的结果。只在压缩路径（压力 / 溢出）里调用。
 var COMPACTION_TOOL_RESULT_MAX_CHARS = 8192;
 var COMPACTION_TOOL_RESULT_HEAD_CHARS = 4096;
@@ -323,7 +323,7 @@ function isContextImagePart(part) {
   return !!part && typeof part === "object" && (part.type === "image_url" || part.type === "image" || part.type === "input_image");
 }
 function contextMaxImages(input2) {
-  const raw = Number(input2?.contextMaxImages ?? globalThis.process?.env?.OPENCODE_CONTEXT_MAX_IMAGES);
+  const raw = Number(input2?.contextMaxImages ?? globalThis.process?.env?.ALLDE_CONTEXT_MAX_IMAGES);
   return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 6;
 }
 function offloadOldContextImages(messages, maxImages) {

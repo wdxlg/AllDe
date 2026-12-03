@@ -1,15 +1,15 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/external-mcp-oauth-config.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
 // src/external-mcp-oauth-config.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var EXTERNAL_MCP_OAUTH_PORT = 17947;
 
-var EXTERNAL_MCP_OAUTH_PATH = "/opencode/mcp/oauth/callback";
+var EXTERNAL_MCP_OAUTH_PATH = "/allde/mcp/oauth/callback";
 
 var plain = (value) => !!value && typeof value === "object" && !Array.isArray(value) && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 

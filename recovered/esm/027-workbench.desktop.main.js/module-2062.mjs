@@ -378,7 +378,7 @@ var OpenModePickerAction = class _OpenModePickerAction extends Action2 {
           id: MenuId.ChatInput,
           order: 1,
           when: ContextKeyExpr.and(
-            ContextKeyExpr.false(), // OpenCode: 去掉输入框「Agent」模式按钮（其下拉只剩打开供应商配置一项，已由模型下拉底部「配置供应商」取代）
+            ContextKeyExpr.false(), // AllDe: 去掉输入框「Agent」模式按钮（其下拉只剩打开供应商配置一项，已由模型下拉底部「配置供应商」取代）
             ChatContextKeys.enabled,
             ChatContextKeys.location.isEqualTo("panel" /* Chat */),
             ChatContextKeys.inQuickChat.negate(),
@@ -426,7 +426,7 @@ var OpenSessionTargetPickerAction = class _OpenSessionTargetPickerAction extends
           id: MenuId.ChatInput,
           order: 0,
           when: ContextKeyExpr.and(
-            ContextKeyExpr.false(), // OpenCode: 移除「设置会话目标」
+            ContextKeyExpr.false(), // AllDe: 移除「设置会话目标」
             ChatContextKeys.enabled,
             ChatContextKeys.location.isEqualTo("panel" /* Chat */),
             ChatContextKeys.inQuickChat.negate(),
@@ -439,7 +439,7 @@ var OpenSessionTargetPickerAction = class _OpenSessionTargetPickerAction extends
           id: MenuId.ChatInputSecondary,
           order: 0,
           when: ContextKeyExpr.and(
-            ContextKeyExpr.false(), // OpenCode: 移除「设置会话目标」
+            ContextKeyExpr.false(), // AllDe: 移除「设置会话目标」
             ChatContextKeys.enabled,
             ChatContextKeys.location.isEqualTo("panel" /* Chat */),
             ChatContextKeys.inQuickChat.negate(),
@@ -477,7 +477,7 @@ var OpenDelegationPickerAction = class _OpenDelegationPickerAction extends Actio
           id: MenuId.ChatInputSecondary,
           order: 0.5,
           when: ContextKeyExpr.and(
-            ContextKeyExpr.false(), // OpenCode: 移除输入框下方「本地」(委托会话 / 继续于) 按钮；新对话用面板顶部「新对话」
+            ContextKeyExpr.false(), // AllDe: 移除输入框下方「本地」(委托会话 / 继续于) 按钮；新对话用面板顶部「新对话」
             ChatContextKeys.enabled,
             ChatContextKeys.location.isEqualTo("panel" /* Chat */),
             ChatContextKeys.inQuickChat.negate(),
@@ -802,7 +802,7 @@ var CancelAction = class _CancelAction extends Action2 {
             ChatContextKeys.hasActiveRequest,
             ChatContextKeys.remoteJobCreating.negate(),
             ChatContextKeys.currentlyEditing.negate(),
-            // OpenCode chat-send-menu-20261124 /* ocsm:cancel-when */: hidden while the queue picker (send menu) is shown - Stop is in its dropdown
+            // AllDe chat-send-menu-20261124 /* ocsm:cancel-when */: hidden while the queue picker (send menu) is shown - Stop is in its dropdown
             ContextKeyExpr.or(
               ContextKeyExpr.and(
                 ChatContextKeys.requestInProgress.negate(),

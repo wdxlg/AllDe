@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/skill-archive-worker.js
+// Artifact: resources/app/extensions/allde/dist/skill-archive-worker.js
 // Original module marker: src/skill-safe-zip.ts
 import { __toESM } from "./module-0000.mjs";
 import { ArchiveEntryBudget, NON_UTF8_HINT, REPACK_HINT, SKILL_ARCHIVE_ENTRY_RATIO, SKILL_ARCHIVE_ENTRY_RATIO_FLOOR, SKILL_ARCHIVE_MAX_BYTES, SKILL_ARCHIVE_TOO_LARGE_HINT, SKILL_ARCHIVE_TOTAL_RATIO, SKILL_ARCHIVE_TOTAL_RATIO_FLOOR, SkillArchiveError, crc32, isJunkArchiveEntry, safeArchiveParts } from "./module-0003.mjs";

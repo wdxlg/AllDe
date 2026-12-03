@@ -19,7 +19,7 @@ import { parse2 } from "./module-0265.mjs";
 import { cloneAndChange } from "./module-0098.mjs";
 import { basename2, dirname2, resolvePath } from "./module-0034.mjs";
 import { basename } from "./module-0026.mjs";
-import { parseOcCalloutHeader, ocEscapeHtml } from "./opencode-reply-enhance.mjs";
+import { parseOcCalloutHeader, ocEscapeHtml } from "./allde-reply-enhance.mjs";
 
 
 // src/vs/base/browser/markdownRenderer.ts

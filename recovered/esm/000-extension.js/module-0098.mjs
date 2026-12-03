@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/zod/v4/classic/coerce.js
-import { __export, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __export, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { _coercedBigint, _coercedBoolean, _coercedDate, _coercedNumber, _coercedString } from "./module-0089.mjs";
 import { ZodBigInt, ZodBoolean, ZodDate, ZodNumber, ZodString } from "./module-0092.mjs";
 
@@ -17,7 +17,7 @@ __export(coerce_exports, {
   string: () => string3
 });
 
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 function string3(params) {
   return _coercedString(ZodString, params);

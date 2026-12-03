@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/@modelcontextprotocol/client/dist/stdio.mjs
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { require_cross_spawn } from "./module-0013.mjs";
 import { ReadBuffer, SdkError, SdkErrorCode, serializeMessage } from "./module-0032.mjs";
 
 
 // node_modules/@modelcontextprotocol/client/dist/stdio.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_process = __toESM(require("node:process"), 1);
 

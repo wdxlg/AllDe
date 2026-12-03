@@ -18,7 +18,7 @@ import { TerminalContext } from "./module-2140.mjs";
 import { extractSCMHistoryItemDropData } from "./module-1466.mjs";
 import { UriList } from "./module-0264.mjs";
 import { URI } from "./module-0032.mjs";
-import { isOpenCodeChatWidget } from "./module-0982.mjs";
+import { isAllDeChatWidget } from "./module-0982.mjs";
 import { CancellationToken } from "./module-0025.mjs";
 import { convertStringToUInt8Array } from "./module-0945.mjs";
 import { renderLabelWithIcons } from "./module-0467.mjs";
@@ -158,7 +158,7 @@ var ChatDragAndDrop = class extends Themable {
     this.setOverlay(target, dropType);
   }
   guessDropType(e4) {
-    if (this.isOpenCodeContextOnly()) {
+    if (this.isAllDeContextOnly()) {
       if (containsDragType(e4, "Terminals" /* Terminals */)) {
         return 4 /* TERMINAL */;
       } else if (containsDragType(e4, CodeDataTransfers.EDITORS)) {
@@ -271,8 +271,8 @@ var ChatDragAndDrop = class extends Themable {
     if (!this.isDragEventSupported(e4)) {
       return [];
     }
-    const openCodeContextOnly = this.isOpenCodeContextOnly();
-    if (!openCodeContextOnly && containsDragType(e4, CodeDataTransfers.CHAT_REFERENCE)) {
+    const allDeContextOnly = this.isAllDeContextOnly();
+    if (!allDeContextOnly && containsDragType(e4, CodeDataTransfers.CHAT_REFERENCE)) {
       return this.resolveChatReferenceAttachContext(e4);
     }
     if (containsDragType(e4, "Terminals" /* Terminals */)) {
@@ -297,30 +297,30 @@ var ChatDragAndDrop = class extends Themable {
         return [];
       }
     }
-    if (!openCodeContextOnly && containsDragType(e4, CodeDataTransfers.NOTEBOOK_CELL_OUTPUT)) {
+    if (!allDeContextOnly && containsDragType(e4, CodeDataTransfers.NOTEBOOK_CELL_OUTPUT)) {
       const notebookOutputData = extractNotebookCellOutputDropData(e4);
       if (notebookOutputData) {
         return this.chatAttachmentResolveService.resolveNotebookOutputAttachContext(notebookOutputData);
       }
     }
-    if (!openCodeContextOnly && containsDragType(e4, CodeDataTransfers.SCM_HISTORY_ITEM)) {
+    if (!allDeContextOnly && containsDragType(e4, CodeDataTransfers.SCM_HISTORY_ITEM)) {
       const scmHistoryItemData = extractSCMHistoryItemDropData(e4);
       if (scmHistoryItemData) {
         return this.chatAttachmentResolveService.resolveSourceControlHistoryItemAttachContext(scmHistoryItemData);
       }
     }
-    const markerData = openCodeContextOnly ? void 0 : extractMarkerDropData(e4);
+    const markerData = allDeContextOnly ? void 0 : extractMarkerDropData(e4);
     if (markerData?.length) {
       return this.chatAttachmentResolveService.resolveMarkerAttachContext(markerData);
     }
-    if (!openCodeContextOnly && containsDragType(e4, CodeDataTransfers.SYMBOLS)) {
+    if (!allDeContextOnly && containsDragType(e4, CodeDataTransfers.SYMBOLS)) {
       const symbolsData = extractSymbolDropData(e4);
       return this.chatAttachmentResolveService.resolveSymbolsAttachContext(symbolsData);
     }
     const editorDragData = extractEditorsDropData(e4);
     if (editorDragData.length > 0) {
       return coalesce(await Promise.all(editorDragData.map((editorInput) => {
-        return this.chatAttachmentResolveService.resolveEditorAttachContext(editorInput, openCodeContextOnly ? { imagesAsFiles: true } : void 0);
+        return this.chatAttachmentResolveService.resolveEditorAttachContext(editorInput, allDeContextOnly ? { imagesAsFiles: true } : void 0);
       })));
     }
     const internal = e4.dataTransfer?.getData(DataTransfers.INTERNAL_URI_LIST);
@@ -328,21 +328,21 @@ var ChatDragAndDrop = class extends Themable {
       const uriList = UriList.parse(internal);
       if (uriList.length) {
         return coalesce(await Promise.all(
-          uriList.map((uri4) => this.chatAttachmentResolveService.resolveEditorAttachContext({ resource: URI.parse(uri4) }, openCodeContextOnly ? { imagesAsFiles: true } : void 0))
+          uriList.map((uri4) => this.chatAttachmentResolveService.resolveEditorAttachContext({ resource: URI.parse(uri4) }, allDeContextOnly ? { imagesAsFiles: true } : void 0))
         ));
       }
     }
-    if (!openCodeContextOnly && !containsDragType(e4, DataTransfers.INTERNAL_URI_LIST) && containsDragType(e4, Mimes.uriList) && (containsDragType(e4, Mimes.html) || containsDragType(e4, Mimes.text))) {
+    if (!allDeContextOnly && !containsDragType(e4, DataTransfers.INTERNAL_URI_LIST) && containsDragType(e4, Mimes.uriList) && (containsDragType(e4, Mimes.html) || containsDragType(e4, Mimes.text))) {
       return this.resolveHTMLAttachContext(e4);
     }
     return [];
   }
-  isOpenCodeContextOnly() {
+  isAllDeContextOnly() {
     const widget = this.widgetRef();
-    return !!widget && isOpenCodeChatWidget(widget);
+    return !!widget && isAllDeChatWidget(widget);
   }
   filterResolvedAttachments(attachments) {
-    if (!this.isOpenCodeContextOnly()) {
+    if (!this.isAllDeContextOnly()) {
       return attachments;
     }
     return attachments.filter((attachment) => attachment.kind === "file" || attachment.kind === "directory" || attachment.kind === "terminalCommand");

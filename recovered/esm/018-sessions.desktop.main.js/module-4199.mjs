@@ -794,7 +794,7 @@ var BrowserTabUrlSuggestions = class extends BrowserEditorContribution {
           return [];
         }
         return readQuickLinks(this._configurationService).filter((link2) => isValidQuickLinkUrl(link2.url)).map((link2, index2) => ({
-          id: `opencode-quick-link-${index2}-${link2.url}`,
+          id: `allde-quick-link-${index2}-${link2.url}`,
           label: link2.name,
           description: link2.url,
           icon: Codicon.globe,

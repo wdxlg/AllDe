@@ -1,12 +1,12 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-title OpenCode - 打包到 opencode 目录
+title AllDe - 打包到 allde 目录
 pushd "%~dp0"
 if errorlevel 1 goto workdir_error
 
 echo ============================================================
-echo OpenCode - 编译、校验并打包到 %~dp0opencode
+echo AllDe - 编译、校验并打包到 %~dp0allde
 echo.
 
 where node >nul 2>&1
@@ -21,7 +21,7 @@ set "BUILD_EXIT=%ERRORLEVEL%"
 if not "%BUILD_EXIT%"=="0" goto build_failed
 
 echo.
-echo [成功] 已完成编译、校验并打包到 %~dp0opencode
+echo [成功] 已完成编译、校验并打包到 %~dp0allde
 goto finish
 
 :build_failed

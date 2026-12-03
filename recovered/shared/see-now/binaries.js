@@ -1,19 +1,19 @@
-// Modified for OpenCode (2026-11-10): DSH paths removed. See SOURCE.json.
+// Modified for AllDe (2026-11-10): DSH paths removed. See SOURCE.json.
 /**
- * binaries.js — 找 ffmpeg 在哪（OpenCode 取用版）。
+ * binaries.js — 找 ffmpeg 在哪（AllDe 取用版）。
  *
  * 取自 dsh-see-now src/binaries.js（Apache-2.0）。改动：去掉 DSH_FFMPEG_PATH / DSH_FFMPEG_DIR /
- * $DSH_HOME/tools/ffmpeg 等 DSH 路径，改为 OpenCode 自己的环境变量；找不到时由 ensureManagedFfmpeg 下载一份固定版本（ffmpeg 6.1.1 essentials，约 30 MB，校验 sha256）到
- * %LOCALAPPDATA%\OpenCode\tools\ffmpeg（OpenCode 2026-11-27）。
+ * $DSH_HOME/tools/ffmpeg 等 DSH 路径，改为 AllDe 自己的环境变量；找不到时由 ensureManagedFfmpeg 下载一份固定版本（ffmpeg 6.1.1 essentials，约 30 MB，校验 sha256）到
+ * %LOCALAPPDATA%\AllDe\tools\ffmpeg（AllDe 2026-11-27）。
  *
  * 优先级：
- *  1. OPENCODE_SEE_NOW_FFMPEG（ffmpeg 可执行文件绝对路径）
+ *  1. ALLDE_SEE_NOW_FFMPEG（ffmpeg 可执行文件绝对路径）
  *  2. FFMPEG_PATH（同上，通用写法）
- *  3. OPENCODE_SEE_NOW_FFMPEG_DIR（含 ffmpeg 的目录）
- *  4. OpenCode 自己下载的那份（%LOCALAPPDATA%\OpenCode\tools\ffmpeg\ffmpeg.exe，存在时）
+ *  3. ALLDE_SEE_NOW_FFMPEG_DIR（含 ffmpeg 的目录）
+ *  4. AllDe 自己下载的那份（%LOCALAPPDATA%\AllDe\tools\ffmpeg\ffmpeg.exe，存在时）
  *  5. 裸 `ffmpeg`，交给 PATH
  *
- * 注意：OpenCode 安装目录里的 ffmpeg.dll 是 Electron 的媒体解码库，不是 ffmpeg 命令行，不能代替 ffmpeg.exe。
+ * 注意：AllDe 安装目录里的 ffmpeg.dll 是 Electron 的媒体解码库，不是 ffmpeg 命令行，不能代替 ffmpeg.exe。
  */
 
 import { join } from 'node:path';
@@ -31,17 +31,17 @@ const exe = (platform) => (platform === 'win32' ? '.exe' : '');
  */
 export function resolveFfmpeg({ env = process.env, platform = process.platform } = {}) {
   const name = `ffmpeg${exe(platform)}`;
-  if (env.OPENCODE_SEE_NOW_FFMPEG) return { path: env.OPENCODE_SEE_NOW_FFMPEG, source: 'OPENCODE_SEE_NOW_FFMPEG' };
+  if (env.ALLDE_SEE_NOW_FFMPEG) return { path: env.ALLDE_SEE_NOW_FFMPEG, source: 'ALLDE_SEE_NOW_FFMPEG' };
   if (env.FFMPEG_PATH) return { path: env.FFMPEG_PATH, source: 'FFMPEG_PATH' };
-  if (env.OPENCODE_SEE_NOW_FFMPEG_DIR) return { path: join(env.OPENCODE_SEE_NOW_FFMPEG_DIR, name), source: 'OPENCODE_SEE_NOW_FFMPEG_DIR' };
+  if (env.ALLDE_SEE_NOW_FFMPEG_DIR) return { path: join(env.ALLDE_SEE_NOW_FFMPEG_DIR, name), source: 'ALLDE_SEE_NOW_FFMPEG_DIR' };
   if (platform === 'win32') {
     const managed = managedFfmpegPath(env);
-    try { if (existsSync(managed) && statSync(managed).size > 0) return { path: managed, source: 'OpenCode' }; } catch { /* unreadable */ }
+    try { if (existsSync(managed) && statSync(managed).size > 0) return { path: managed, source: 'AllDe' }; } catch { /* unreadable */ }
   }
   return { path: name, source: 'PATH' };
 }
 
-// ---- OpenCode: first-use download (Windows) ----
+// ---- AllDe: first-use download (Windows) ----
 // ffmpeg-static b6.1.1 = gyan.dev ffmpeg 6.1.1 essentials (gdigrab, ddagrab, dshow), gzip of ffmpeg.exe.
 // npmmirror first (reachable in mainland China), then the upstream GitHub release. Pinned by sha256.
 export const MANAGED_FFMPEG = Object.freeze({
@@ -55,12 +55,12 @@ export const MANAGED_FFMPEG = Object.freeze({
 
 export function managedFfmpegPath(env = process.env) {
   const base = env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local');
-  return join(base, 'OpenCode', 'tools', 'ffmpeg', 'ffmpeg.exe');
+  return join(base, 'AllDe', 'tools', 'ffmpeg', 'ffmpeg.exe');
 }
 
 function fetchGunzipTo(url, file, { signal, onProgress, redirects = 5 } = {}) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { 'User-Agent': 'opencode-see-now' }, timeout: 30_000 }, (res) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'allde-see-now' }, timeout: 30_000 }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
         res.resume();
         resolve(fetchGunzipTo(new URL(res.headers.location, url).toString(), file, { signal, onProgress, redirects: redirects - 1 }));

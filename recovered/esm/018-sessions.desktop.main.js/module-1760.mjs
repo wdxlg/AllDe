@@ -684,7 +684,7 @@ var AgentHostUntitledProvisionalSessionService = class extends Disposable {
    *
    * - `isolation`: workbench has no isolation picker, so always `'folder'`.
    * - `mode`: seeded from the `chat.defaultConfiguration` object setting.
-   *   OpenCode: the old approval levels (autoApprove / autopilot) were removed,
+   *   AllDe: the old approval levels (autoApprove / autopilot) were removed,
    *   so no approval seed is sent and an `autopilot` mode is ignored.
    *
    * Skipped entirely in the Agents window, where the sessions provider

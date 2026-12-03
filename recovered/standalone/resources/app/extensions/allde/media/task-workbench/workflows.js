@@ -1,0 +1,876 @@
+(() => {
+'use strict';
+// rungraph-20261127 v3.3：AI 的完整内容——思考、回复（markdown 全文）、提问和附件、进度消息、引用、编辑正文都画出来，不再截成几行。
+// v3.2：每种工具都有专门画法（找文件目录树、搜索高亮、读文件代码预览、补丁带行号差异、终端窗口+退出码、诊断、LSP 符号、待办进度、子代理、浏览器、工作流、JSON 表格、markdown、图片），结束卡片汇总这一轮做出的东西。
+// v3.1：运行图——完整流程直接画在画布上（参考 Cursor 的过程展示），没有侧栏。
+// 只画对话 / 协作 AI 实际做过的步骤，不编造。每个节点就是一张内容卡片，高度随内容：
+//   · 网页搜索：搜索词 + 结果卡片（网站图标、标题、域名、摘要，点开在浏览器打开）；打开网页：站点卡片 + 正文摘录；
+//   · 代码搜索：匹配按文件分组带行号；读 / 改文件：文件类型标 + 文件名（点开文件）；改文件带差异着色；
+//   · 命令：终端样式的命令和最后几行输出；沟通 / 等消息：群聊私聊消息气泡；思考、回复：正文；
+//   · 内容多时卡片里有「展开」，在画布上原地展开；顶部有统计、按类型筛选、查找、全部展开、跟随最新。
+// 画布操作和原来一样：滚轮缩放（以光标为中心）、Shift+滚轮横移、拖空白处平移（中键 / 空格+拖也行）、拖节点挪位置、「.」适应画布、右下角缩放条和小地图、Esc 关详情。
+const vscode = acquireVsCodeApi(), $ = (id) => document.getElementById(id), pending = new Map();
+const saved = vscode.getState() || {};
+let seq = 0, src = saved.src && saved.src.key ? saved.src : null, lastFocusAt = saved.lastFocusAt || 0;
+let graph = null, graphSig = '', L = null, view = null, userMoved = false, spaceDown = false, gTimer = 0, busy = false;
+let moved = {}; // 节点手动挪过的位置（本次打开有效）
+let selId = null, hidden = new Set(saved.hidden || []), query = '', follow = saved.follow !== false, allOpen = saved.allOpen === true;
+const expanded = new Set(saved.expanded || []); // 展开 / 收起过的卡片（allOpen 时记的是收起的）
+const persist = () => vscode.setState({ src, lastFocusAt, hidden: [...hidden], follow, allOpen, expanded: [...expanded].slice(-300) });
+
+const TYPES = {
+  user: { label: '提问', icon: 'comment', c: '#3794ff' }, think: { label: '思考', icon: 'sparkle', c: '#8b5cf6' },
+  read: { label: '读取', icon: 'book', c: '#3b82f6' }, search: { label: '代码搜索', icon: 'search', c: '#06b6d4' },
+  websearch: { label: '网页搜索', icon: 'globe', c: '#0ea5e9' }, webpage: { label: '打开网页', icon: 'link-external', c: '#38bdf8' },
+  edit: { label: '改文件', icon: 'edit', c: '#10b981' }, command: { label: '命令', icon: 'terminal', c: '#f59e0b' },
+  web: { label: '网页', icon: 'globe', c: '#0ea5e9' }, mcp: { label: 'MCP 工具', icon: 'tools', c: '#f97316' },
+  tool: { label: '工具', icon: 'tools', c: '#fb923c' }, plan: { label: '任务卡', icon: 'list-tree', c: '#94a3b8' },
+  talk: { label: '沟通', icon: 'discussion', c: '#ec4899' }, wait: { label: '等消息', icon: 'debug-pause', c: '#a78bfa' },
+  agent: { label: '子代理', icon: 'type-hierarchy', c: '#a855f7' }, approval: { label: '等你确认', icon: 'lock', c: '#f97316' },
+  reply: { label: '回复', icon: 'symbol-text', c: '#22c55e' }, progress: { label: '进度', icon: 'pulse', c: '#64748b' }, warn: { label: '出错', icon: 'error', c: '#ef4444' },
+  end: { label: '结束', icon: 'pass-filled', c: '#22c55e' }
+};
+const FILTERS = ['think', 'websearch', 'webpage', 'search', 'read', 'edit', 'command', 'talk', 'mcp', 'tool', 'plan', 'agent', 'reply'];
+const AGG = new Set(['read', 'search', 'plan', 'talk', 'wait', 'web', 'websearch', 'webpage', 'mcp', 'tool', 'edit']);
+const STATUS = { ok: '完成', error: '失败', running: '进行中', waiting: '等你确认', cancelled: '已取消' };
+const WIDE = 560; // 思考、回复、提问用宽卡片，正文完整显示
+const NW = 340, NH = 56, TW = 220, GX = 46, LANE_GAP = 44, ROW_GAP = 56, HEAD_H = 26, PAD = 40;
+
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = text; return n; };
+const svg = (tag, a) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in a || {}) n.setAttribute(k, a[k]); return n; };
+const icon = (name) => { const s = el('span', 'codicon codicon-' + name); s.setAttribute('aria-hidden', 'true'); return s; };
+const dur = (ms) => { if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return ''; if (ms < 1000) return Math.round(ms) + 'ms'; const s = ms / 1000; if (s < 60) return (s < 10 ? s.toFixed(1) : Math.round(s)) + 's'; const m = Math.floor(s / 60), r = Math.round(s % 60); return m < 60 ? m + 'm' + (r ? r + 's' : '') : Math.floor(m / 60) + 'h' + (m % 60) + 'm'; };
+const hm = (t) => t ? new Date(t).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '';
+const hms = (t) => t ? new Date(t).toLocaleTimeString('zh-CN', { hour12: false }) : '';
+const base = (p) => { const s = String(p || '').replace(/[\\/]+$/, ''); return s.slice(Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')) + 1); };
+const dirOf = (p) => { const s = String(p || ''); const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')); return i > 0 ? s.slice(0, i) : ''; };
+const one = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+const unclip = (s) => String(s || '').replace(/…（共 \d+ 字）$/, '');
+
+function call(action, input = {}) { return new Promise((resolve, reject) => { const id = 'rg_' + (++seq); pending.set(id, { resolve, reject }); vscode.postMessage({ type: 'action', id, action, input }); setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('超时')); } }, 30000); }); }
+window.addEventListener('message', (ev) => {
+  const m = ev.data; if (!m || typeof m !== 'object') return;
+  if (m.type === 'result') { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); if (m.error) p.reject(new Error(m.error)); else p.resolve(m.value); return; }
+  if (m.type === 'state') renderApprovals(m.value && m.value.approvals);
+  if (m.type === 'state') { const f = m.value && m.value.focus; if (f && f.key && f.at > lastFocusAt) { lastFocusAt = f.at; const same = src && src.key === f.key; src = { kind: f.kind === 'ai' ? 'ai' : 'chat', key: f.key }; persist(); if (!same) { graph = null; graphSig = ''; moved = {}; view = null; userMoved = false; selId = null; render(); } load(true); } }
+});
+
+// hark-approval-r3-20261129: 等待人工确认的工作流——页面顶部的审批条（批准 / 拒绝 / 取消运行），通知关掉后也能在这里处理。
+function renderApprovals(list) {
+  let box = $('wf-approvals');
+  if (!Array.isArray(list) || !list.length) { if (box) box.remove(); return; }
+  if (!box) { box = el('div', 'wf-approvals'); box.id = 'wf-approvals'; Object.assign(box.style, { position: 'fixed', top: '8px', left: '50%', transform: 'translateX(-50%)', zIndex: '50', maxWidth: '720px', width: 'calc(100% - 40px)', display: 'flex', flexDirection: 'column', gap: '6px' }); document.body.appendChild(box); }
+  box.textContent = '';
+  for (const a of list) {
+    const card = el('div', 'wf-approval'); Object.assign(card.style, { background: 'var(--vscode-editorWidget-background)', border: '1px solid var(--vscode-editorWarning-foreground, #f97316)', borderRadius: '6px', padding: '8px 10px', boxShadow: '0 2px 8px rgba(0,0,0,.25)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' });
+    const text = el('div'); text.style.flex = '1 1 300px'; text.style.minWidth = '0';
+    const title = el('div', '', '等你确认 · ' + a.workflowName + ' · ' + a.stepName); title.style.fontWeight = '600';
+    const msg = el('div', '', a.message || ''); msg.style.whiteSpace = 'pre-wrap'; msg.style.wordBreak = 'break-word';
+    const due = el('div', '', '截止 ' + (a.deadline ? new Date(a.deadline).toLocaleString('zh-CN', { hour12: false }) : '') + '，超时自动拒绝'); due.style.opacity = '.7'; due.style.fontSize = '11px';
+    text.append(title, msg, due); card.appendChild(text);
+    const btn = (label, decision, primary) => { const b = el('button', 'rg-btn', label); Object.assign(b.style, { padding: '3px 10px', cursor: 'pointer', border: '1px solid var(--vscode-button-border, transparent)', borderRadius: '3px', background: primary ? 'var(--vscode-button-background)' : 'var(--vscode-button-secondaryBackground)', color: primary ? 'var(--vscode-button-foreground)' : 'var(--vscode-button-secondaryForeground)' });
+      b.addEventListener('click', async () => { for (const x of card.querySelectorAll('button')) x.disabled = true; try { await call(decision === 'cancel' ? 'cancelFlow' : 'approvalDecide', { runId: a.runId, decision }); card.remove(); } catch (e) { for (const x of card.querySelectorAll('button')) x.disabled = false; due.textContent = String(e.message || e); } });
+      return b; };
+    card.append(btn('批准', 'approve', true), btn('拒绝', 'reject'), btn('取消运行', 'cancel'));
+    box.appendChild(card);
+  }
+}
+
+async function load(force) {
+  if (!src || (busy && !force)) return; busy = true; const want = src;
+  try { const g = await call('graph', { kind: want.kind, key: want.key, sig: force ? '' : graphSig }); if (src !== want) return; if (g && !g.same && (force || g.sig !== graphSig)) { graph = g; graphSig = g.sig; render(); } }
+  catch (e) { if (src === want) { graph = null; graphSig = ''; render(String(e.message || e)); } }
+  finally { busy = false; clearTimeout(gTimer); gTimer = setTimeout(() => load(false), document.visibilityState !== 'visible' ? 4000 : graph && graph.active ? 1200 : 6000); }
+}
+
+// ---------- 读懂每一步：参数、网页链接、文件、补丁 ----------
+function parseJSON(v) { if (v && typeof v === 'object') return v; const t = unclip(v).trim(); if (!t || (t[0] !== '{' && t[0] !== '[')) return null; try { return JSON.parse(t); } catch { return null; } }
+function argOf(input, keys) {
+  const j = parseJSON(input);
+  if (j && typeof j === 'object' && !Array.isArray(j)) for (const k of keys) { const v = j[k]; if (typeof v === 'string' && v.trim()) return v; if (Array.isArray(v) && v.length && typeof v[0] === 'string') return v.join(' '); }
+  const s = String(input || '');
+  for (const k of keys) { const m = s.match(new RegExp('"' + k + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"')); if (m) { try { return JSON.parse('"' + m[1] + '"'); } catch { return m[1]; } } }
+  return '';
+}
+function typeOf(s) {
+  const t = String(s.tool || '').toLowerCase(), l = String(s.label || '').toLowerCase(), both = t + ' ' + l;
+  if (s.type === 'web') return /search|搜索|query|serp|tavily|exa|bing|google|brave|duckduck/.test(both) && !/fetch|open|打开/.test(t) ? 'websearch' : 'webpage';
+  if (s.type === 'search' && /web|tavily|exa_|serp|bing|google|brave|duckduck|internet|网页/.test(both)) return 'websearch';
+  if ((s.type === 'tool' || s.type === 'mcp') && /web_?search|search_?web|websearch/.test(t)) return 'websearch';
+  if ((s.type === 'tool' || s.type === 'mcp') && /fetch|browser|webpage|url/.test(t)) return 'webpage';
+  if ((s.type === 'tool' || s.type === 'mcp' || s.type === 'talk') && /^(chat_send|chat_read|chat_wait|chat_join|bridge_send_message)$/.test(t.split('__').pop())) return 'talk';
+  return s.type;
+}
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+function linksOf(s) {
+  if (s._links) return s._links;
+  const out = [], seen = new Set();
+  const add = (url, title, snip) => {
+    url = String(url || '').trim().replace(/[)\].,;:'"，。]+$/, '');
+    if (!/^https?:\/\/[^\s]+\.[^\s]+/i.test(url) || seen.has(url) || out.length >= 24) return;
+    seen.add(url); out.push({ url, title: one(title || '', 140), snip: one(snip || '', 260) });
+  };
+  const walk = (v, d) => {
+    if (!v || d > 7 || out.length >= 24) return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, d + 1); return; }
+    if (typeof v === 'object') {
+      const u = v.url || v.link || v.href || v.uri || v.source;
+      if (typeof u === 'string') add(u, v.title || v.name || v.headline || v.site_name, v.snippet || v.description || v.content || v.text || v.summary || v.excerpt);
+      for (const k in v) if (v[k] && typeof v[k] === 'object') walk(v[k], d + 1);
+    }
+  };
+  if (s.type === 'webpage') add(argOf(s.input, ['url', 'uri', 'href', 'link']), '');
+  for (const x of [s.output, s.input]) { const j = parseJSON(x); if (j) walk(j, 0); }
+  const text = unclip(s.output);
+  for (const m of text.matchAll(/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g)) add(m[2], m[1]);
+  const lines = text.split(/\r?\n/);
+  lines.forEach((ln, i) => {
+    for (const m of ln.matchAll(/https?:\/\/[^\s<>"'`)\]，。]+/g)) {
+      let title = ln.replace(m[0], '').replace(/[\[\]()]/g, ' ').replace(/^[\s\-*\d.#:|>]+/, '').replace(/(URL|Url|url|Link|link|链接|来源|Source|source)\s*[:：]?\s*$/, '').trim();
+      if (title.length < 3 && i > 0) title = lines[i - 1].replace(/^[\s\-*\d.#>]+/, '').replace(/^(Title|标题)\s*[:：]\s*/i, '').trim();
+      const nx = lines[i + 1] || '';
+      add(m[0], title, /https?:\/\//.test(nx) ? '' : nx.replace(/^(Snippet|摘要|Description|Content)\s*[:：]\s*/i, ''));
+    }
+  });
+  for (const m of String(s.label || '').matchAll(/https?:\/\/[^\s，。]+/g)) add(m[0], '');
+  return (s._links = out);
+}
+function queryOf(s) {
+  const q = argOf(s.input, ['query', 'q', 'search_term', 'searchQuery', 'search_query', 'keywords', 'pattern', 'regex', 'text', 'patterns', 'glob']);
+  if (q) return q;
+  const m = String(s.label || '').match(/(?:搜索|找文件|Searched(?: for)?|Searching(?: for)?|search(?:ed)?(?: for)?)\s*[:：]?\s*[`"“']?([^`"”']+)[`"”']?/i);
+  return m ? m[1].trim() : '';
+}
+function pathsOf(s) {
+  const out = [...(s.paths || [])];
+  const add = (p) => { p = String(p || '').trim(); if (p && !out.includes(p) && out.length < 40) out.push(p); };
+  const j = parseJSON(s.input);
+  if (j && typeof j === 'object') {
+    for (const k of ['path', 'filePath', 'file_path', 'file', 'target_file']) if (typeof j[k] === 'string') add(j[k]);
+    for (const k of ['files', 'paths', 'filePaths']) if (Array.isArray(j[k])) for (const f of j[k]) add(typeof f === 'string' ? f : f && f.path);
+  }
+  for (const m of unclip(s.input).matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm)) add(m[1]);
+  return out;
+}
+function patchOf(s) {
+  const raw = argOf(s.input, ['patch', 'diff', 'input']) || (/^\*\*\* Begin Patch/m.test(unclip(s.input)) ? unclip(s.input) : '');
+  if (raw && /^(\*\*\* |@@|[-+] )/m.test(raw)) return raw;
+  const ns = argOf(s.input, ['new_string', 'newText', 'replacement', 'content']), os = argOf(s.input, ['old_string', 'oldText']);
+  if (ns || os) return (os ? os.split('\n').map((l) => '-' + l).join('\n') + '\n' : '') + (ns ? ns.split('\n').map((l) => '+' + l).join('\n') : '');
+  return '';
+}
+function diffStat(p) { let a = 0, d = 0; for (const l of String(p || '').split('\n')) { if (/^\+(?!\+\+)/.test(l)) a++; else if (/^-(?!--)/.test(l)) d++; } return { a, d }; }
+function chatMsgs(s) {
+  const out = [];
+  const j = parseJSON(s.output);
+  const arr = j && (Array.isArray(j) ? j : Array.isArray(j.messages) ? j.messages : Array.isArray(j.structuredContent?.messages) ? j.structuredContent.messages : null);
+  if (arr) for (const m of arr.slice(-30)) if (m && typeof m === 'object') { const t = m.text ?? m.body ?? m.content ?? m.message; if (typeof t === 'string' && t.trim()) out.push({ who: String(m.from ?? m.name ?? m.sender ?? m.author ?? m.ai ?? '成员'), text: t, at: m.at || m.time || m.ts || null, me: false }); }
+  const sent = argOf(s.input, ['text', 'body', 'message']);
+  if ((sent && /send|bridge_send/.test(String(s.tool || ''))) || (sent && !out.length && s.type === 'talk')) out.push({ who: '我', text: sent, me: true });
+  return out;
+}
+function cmdOf(s) { return argOf(s.input, ['command', 'commandLine', 'cmd', 'script']) || (s.type === 'command' ? unclip(s.input) : '') || String(s.label || '').replace(/^命令[:：]\s*/, ''); }
+
+// 文件类型小标（颜色只用来区分）
+const EXT = { ts: '#3178c6', tsx: '#3178c6', js: '#e5c100', mjs: '#e5c100', cjs: '#e5c100', jsx: '#e5c100', json: '#cbcb41', md: '#519aba', py: '#3572a5', css: '#a86ed4', html: '#e44d26', go: '#00add8', rs: '#dea584', java: '#b07219', cs: '#178600', cpp: '#f34b7d', c: '#555', h: '#a074c4', sh: '#89e051', ps1: '#4a7bbd', cmd: '#c1f12e', bat: '#c1f12e', yml: '#cb171e', yaml: '#cb171e', toml: '#9c4221', txt: '#8a8a8a', log: '#8a8a8a', svg: '#ffb13b', png: '#a074c4', jpg: '#a074c4', vue: '#41b883', sql: '#e38c00' };
+function fileBadge(p) { const e = (base(p).split('.').pop() || '').toLowerCase(); const b = el('span', 'fb', e && e !== base(p).toLowerCase() ? e.slice(0, 4) : '·'); b.style.setProperty('--fc', EXT[e] || '#7a7a7a'); return b; }
+const hue = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 55% 42%)`; };
+const favCache = new Map(); // host → 'ok:url' | 'bad'
+function fav(url, size) {
+  const h = host(url), w = el('span', 'fav'); w.style.width = w.style.height = (size || 16) + 'px';
+  const letter = el('span', 'fl', (h.replace(/^[^a-z0-9]+/i, '')[0] || '?').toUpperCase()); letter.style.background = hue(h); w.append(letter);
+  if (!h) return w;
+  const c = favCache.get(h);
+  if (c === 'bad') return w;
+  const srcs = c ? [c.slice(3)] : ['https://www.google.com/s2/favicons?sz=64&domain=' + encodeURIComponent(h), 'https://icons.duckduckgo.com/ip3/' + encodeURIComponent(h) + '.ico'];
+  const tryNext = (i) => {
+    if (i >= srcs.length) { favCache.set(h, 'bad'); return; }
+    const img = new Image(); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.decoding = 'async';
+    img.onload = () => { if (img.naturalWidth > 1) { favCache.set(h, 'ok:' + srcs[i]); w.replaceChildren(img); } else tryNext(i + 1); };
+    img.onerror = () => tryNext(i + 1);
+    img.src = srcs[i];
+  };
+  tryNext(0);
+  return w;
+}
+function favStack(links, n) { const d = el('span', 'favs'); const hs = []; for (const l of links) { const h = host(l.url); if (h && !hs.includes(h)) hs.push(h); if (hs.length >= n) break; } for (const h of hs) d.append(fav('https://' + h, 14)); return d; }
+const openUrl = (u) => call('openUrl', { url: u }).catch(() => {});
+function __ocArenaToast(el,msg,forceErr){if(!el)return;const s=String(msg??"").trim();if(!s){clearTimeout(el.__atT);el.classList.remove("show","is-wrap");el.replaceChildren();el.hidden=true;el.classList.add("hidden");return;}const neg=/(?:无|零|没有|未发现|0\s*个?)\s*(?:错误|异常|失败|告警|警告)|\b(?:no|zero|0|without)\s+(?:errors?|failures?|exceptions?|warnings?)\b/gi;const cl=s.replace(neg," ");let k="info";if(forceErr)k="error";else if(!/成功|失败|已完成|错误|超时|出错|无法|未能|已取消|已停止|已结束|已保存|已复制|已删除|已恢复/.test(cl)&&(/^(?:正在|等待|请稍候|稍候|准备)/.test(s)||/加载中|下载中|处理中|登录中|验证中|同步中|扫描中|测试中|重试中|限流中|请稍候/.test(s)||/(?:\.\.\.|…)$/.test(s)))k="spinner";else if(/失败|错误|无法|不能|异常|出错|超时|被拒|无效|损坏|\b(?:failed|failure|error|exception|invalid|denied|timeout)\b/i.test(cl))k="error";else if(/成功|已完成|完成|已保存|已复制|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|已添加|已移除|已启用|已禁用|已开启|已关闭|已恢复|已发送|已清理|\b(?:saved|copied|completed|succeeded|updated|created|deleted|done)\b/i.test(s))k="success";else if(/注意|警告|限流|受限|跳过|未找到|未配置|缺少|先填|\b(?:warning|warn|skipped|deprecated|missing)\b/i.test(cl))k="warning";const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 16 16");const mk=(t,a)=>{const n=document.createElementNS(ns,t);for(const[x,y]of Object.entries(a))n.setAttribute(x,String(y));svg.appendChild(n);};if(k==="spinner"){svg.classList.add("is-spin");mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#40424a","stroke-width":2});mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#60aaff","stroke-width":2,"stroke-linecap":"round","stroke-dasharray":"10.2 40.84"});}else{mk("circle",{cx:8,cy:8,r:8,fill:k==="success"?"#54d686":k==="error"?"#ff636e":k==="warning"?"#ffbe3c":"#60aaff"});if(k==="success")mk("path",{d:"M4.5 8.3L7 10.85L11.65 5.45",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round","stroke-linejoin":"round"});else if(k==="error")mk("path",{d:"M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});else if(k==="warning"){mk("path",{d:"M8 4.35L8 8.75",fill:"none",stroke:"#242529","stroke-width":1.9,"stroke-linecap":"round"});mk("circle",{cx:8,cy:11.55,r:1.08,fill:"#242529"});}else{mk("circle",{cx:8,cy:4.65,r:1.08,fill:"#242529"});mk("path",{d:"M8 7.45L8 11.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});}}const ic=document.createElement("span");ic.className="oc-at-ic";ic.setAttribute("aria-hidden","true");ic.appendChild(svg);const tx=document.createElement("span");tx.className="oc-at-tx";tx.textContent=s;el.replaceChildren(ic,tx);el.classList.add("oc-at-pill");el.classList.remove("hidden","error","err","tc-out","is-wrap");el.hidden=false;void el.offsetWidth;el.classList.add("show");requestAnimationFrame(()=>{const ov=tx.scrollWidth>tx.clientWidth+1;tx.classList.toggle("is-faded",ov);el.classList.toggle("is-wrap",tx.scrollWidth>Math.max(120,window.innerWidth-76));});const life=k==="error"?6500:k==="warning"?5500:k==="spinner"?8000:3800;const hide=()=>{clearTimeout(el.__atT);el.classList.remove("show");el.__atT=setTimeout(()=>{if(!el.classList.contains("show")){el.replaceChildren();el.hidden=true;el.classList.add("hidden");}},180);};const arm=(ms)=>{clearTimeout(el.__atT);el.__atRem=ms;el.__atAt=Date.now();el.__atT=setTimeout(()=>{if(!el.__atHov)hide();},ms);};if(!el.__atBound){el.__atBound=true;el.addEventListener("mouseenter",()=>{el.__atHov=true;if(el.__atT){el.__atRem=Math.max(1200,(el.__atRem||1200)-(Date.now()-(el.__atAt||Date.now())));clearTimeout(el.__atT);}});el.addEventListener("mouseleave",()=>{el.__atHov=false;if(el.classList.contains("show"))arm(1200);});el.addEventListener("click",hide);}if(!el.__atHov)arm(life);}
+const openFile = (p) => call('openFile', { path: p }).catch((e) => toast(e.message, true));
+const copy = (t) => call('copy', { text: t }).then(() => toast('已复制')).catch(() => {});
+function toast(t, isErr) { __ocArenaToast($('toast'), t, !!isErr); }
+
+// ---------- 布局：一轮一行，子代理各占一条泳道；卡片高度按内容量出来 ----------
+function stepsOf(turn) {
+  const out = [];
+  for (const raw of turn.steps || []) {
+    const s0 = { ...raw }; s0.type = typeOf(s0);
+    const s = { ...s0, members: [s0] }, last = out[out.length - 1];
+    if (last && (last.lane || '') === (s.lane || '') && last.type === s.type && AGG.has(s.type) && toolKey(s) === toolKey(last.members[0])) {
+      last.members.push(s0);
+      if (s0.status === 'error') last.status = 'error'; else if (s0.status === 'running' && last.status !== 'error') last.status = 'running';
+      if (typeof s0.durationMs === 'number') last.durationMs = (last.durationMs || 0) + s0.durationMs;
+      continue;
+    }
+    out.push(s);
+  }
+  for (const x of out) if (x.members.length > 1) { x.agg = true; x.id = 'agg:' + x.members[0].id; x.label = (TYPES[x.type] || TYPES.tool).label + ' ×' + x.members.length; }
+  return out;
+}
+// 第一步：只决定节点、连线和所在行 / 泳道；第二步量完卡片高度再定坐标
+function plan() {
+  const nodes = [], edges = [], rows = [];
+  (graph.turns || []).forEach((t, ti) => {
+    const steps = stepsOf(t), laneIds = [];
+    for (const s of steps) if (s.lane && !laneIds.includes(s.lane)) laneIds.push(s.lane);
+    const row = { ti, t, steps, laneIds, laneNames: {}, main: [], lanes: new Map() };
+    rows.push(row);
+    const start = { id: 't' + ti + ':s', kind: 'user', type: 'user', w: String(t.user || '').length > 120 || (t.attachments || []).length ? WIDE : TW, label: graph.kind === 'chat' ? '提问' : (t.title || '开始'), status: 'ok', turn: t, row, lane: '' };
+    nodes.push(start); row.main.push(start);
+    let prev = start; const ls = new Map();
+    for (const s of steps) {
+      const n = { id: s.id, kind: 'step', type: s.type, w: s.type === 'think' || s.type === 'reply' ? WIDE : NW, s, status: s.status, turn: t, row, lane: s.lane || '' };
+      nodes.push(n);
+      if (!s.lane) {
+        edges.push({ a: prev, b: n, live: s.status === 'running' });
+        for (const st of ls.values()) if (!st.joined && st.prev && st.done) { edges.push({ a: st.prev, b: n, fork: true }); st.joined = true; }
+        n.after = prev; prev = n; row.main.push(n);
+      } else {
+        let st = ls.get(s.lane);
+        if (!st) { st = { prev: null, from: prev }; ls.set(s.lane, st); row.laneNames[s.lane] = s.laneName || '子代理 ' + (laneIds.indexOf(s.lane) + 1); }
+        edges.push({ a: st.prev || st.from, b: n, fork: !st.prev, live: s.status === 'running' });
+        n.after = st.prev || st.from; st.prev = n; st.done = s.status !== 'running';
+        if (!row.lanes.has(s.lane)) row.lanes.set(s.lane, []); row.lanes.get(s.lane).push(n);
+      }
+    }
+    const end = { id: 't' + ti + ':e', kind: 'end', type: t.state === 'error' ? 'warn' : 'end', w: NW - 40, label: t.state === 'running' ? '进行中…' : STATUS[t.state] || '完成', status: t.state === 'ok' ? 'ok' : t.state, turn: t, row, lane: '' };
+    nodes.push(end); edges.push({ a: prev, b: end, live: t.state === 'running' }); end.after = prev; row.main.push(end); row.end = end;
+    for (const st of ls.values()) if (!st.joined && st.prev) edges.push({ a: st.prev, b: end, fork: true });
+  });
+  return { nodes, edges, rows, lanes: [] };
+}
+const MAXCOL = 6; // 一行主线最多几张卡片，多了折到下一行（蛇形太乱，统一从左边重新开始）
+function place() {
+  let y = PAD; L.lanes = [];
+  for (const r of L.rows) {
+    r.y = y; let ly0 = y + HEAD_H, col = PAD, lineH = 0, k = 0;
+    for (const n of r.main) {
+      if (k && k % MAXCOL === 0) { ly0 += lineH + LANE_GAP + 10; col = PAD; lineH = 0; }
+      n.x = col; n.y = ly0; col += n.w + GX; lineH = Math.max(lineH, n.h); k++;
+    }
+    let ly = ly0 + lineH + LANE_GAP;
+    for (const [lane, ns] of r.lanes) {
+      let lc = (ns[0].after.x || PAD) + (ns[0].after.w || 0) + GX, lh = 0;
+      for (const n of ns) { n.x = lc; n.y = ly; lc += n.w + GX; lh = Math.max(lh, n.h); }
+      L.lanes.push({ x: ns[0].x, y: ly - 18, text: r.laneNames[lane] });
+      ly += lh + LANE_GAP;
+    }
+    y = (r.lanes.size ? ly - LANE_GAP : ly0 + lineH) + ROW_GAP;
+  }
+  for (const n of L.nodes) { const m = moved[n.id]; if (m) { n.x = m.x; n.y = m.y; } }
+}
+const bounds = () => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const n of L.nodes) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y - HEAD_H); x1 = Math.max(x1, n.x + n.w); y1 = Math.max(y1, n.y + n.h); } return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; };
+
+// ---------- 顶栏：标题、统计、筛选、查找 ----------
+function renderTop() {
+  const top = $('top'); top.replaceChildren();
+  if (!graph) { top.hidden = true; return; }
+  top.hidden = false;
+  const t = el('div', 'rg-title');
+  t.append(icon(graph.kind === 'chat' ? 'comment' : 'organization'), el('b', '', one(graph.title || '运行图', 60)));
+  if (graph.client) t.append(el('span', 'tag', graph.client));
+  if (graph.active) { const r = el('span', 'tag live'); r.append(el('i', 'dot'), document.createTextNode('运行中')); t.append(r); }
+  top.append(t);
+  const cnt = {}; let all = 0, ms = 0; const sites = new Set(), files = new Set(); let errs = 0;
+  for (const tr of graph.turns || []) { if (typeof tr.durationMs === 'number') ms += tr.durationMs; for (const raw of tr.steps || []) { const ty = typeOf(raw); cnt[ty] = (cnt[ty] || 0) + 1; all++; if (raw.status === 'error') errs++; if (ty === 'websearch' || ty === 'webpage') for (const l of linksOf({ ...raw, type: ty })) sites.add(host(l.url)); if (ty === 'edit') for (const p of pathsOf(raw)) files.add(p); } }
+  const st = el('div', 'rg-stats');
+  st.append(el('span', '', (graph.turns || []).length + ' 轮 · ' + all + ' 步'));
+  if (ms) st.append(el('span', '', dur(ms)));
+  if (sites.size) st.append(el('span', '', sites.size + ' 个网站'));
+  if (files.size) st.append(el('span', '', '改 ' + files.size + ' 个文件'));
+  if (errs) st.append(el('span', 'bad', errs + ' 处失败'));
+  top.append(st);
+  const chips = el('div', 'rg-chips');
+  for (const ty of FILTERS) {
+    if (!cnt[ty]) continue; const T = TYPES[ty];
+    const b = el('button', 'chip'); b.type = 'button'; b.style.setProperty('--c', T.c); b.setAttribute('aria-pressed', String(!hidden.has(ty))); b.title = (hidden.has(ty) ? '显示' : '淡化') + '「' + T.label + '」';
+    b.append(icon(T.icon), el('span', '', T.label), el('em', '', String(cnt[ty])));
+    b.onclick = () => { if (hidden.has(ty)) hidden.delete(ty); else hidden.add(ty); persist(); renderTop(); dimNodes(); };
+    chips.append(b);
+  }
+  top.append(chips);
+  const right = el('div', 'rg-right');
+  const q = el('input', 'rg-q'); q.type = 'search'; q.placeholder = '查找步骤…'; q.value = query;
+  q.oninput = () => { query = q.value.trim().toLowerCase(); dimNodes(); };
+  q.onkeydown = (e) => { if (e.key === 'Enter') { const n = L && L.nodes.find((x) => x.kind === 'step' && matchQ(x)); if (n) select(n, true); } e.stopPropagation(); };
+  const ex = el('button', 'rg-btn ghost'); ex.type = 'button'; ex.title = '展开 / 收起所有卡片'; ex.append(icon('list-tree'), el('span', '', allOpen ? '全部收起' : '全部展开'));
+  ex.onclick = () => { allOpen = !allOpen; expanded.clear(); persist(); render(); };
+  const fl = el('button', 'rg-btn ghost'); fl.type = 'button'; fl.title = '有新步骤时自动跟到最新'; fl.setAttribute('aria-pressed', String(follow)); fl.append(icon('pin'), el('span', '', '跟随最新'));
+  fl.onclick = () => { follow = !follow; persist(); fl.setAttribute('aria-pressed', String(follow)); if (follow) { userMoved = false; last(); } };
+  right.append(q, ex, fl);
+  if (graph.kind === 'chat') { const oc = el('button', 'rg-btn ghost'); oc.type = 'button'; oc.title = '打开这个对话'; oc.append(icon('comment'), el('span', '', '打开对话')); oc.onclick = () => call('openChat', { key: graph.key }).catch((e) => toast(e.message)); right.append(oc); }
+  top.append(right);
+}
+function textOfStep(s) { return [s.label, s.detail, s.tool, s.input, s.output, ...(s.paths || [])].join('\n').toLowerCase(); }
+function matchQ(n) { if (!query) return true; if (n.kind !== 'step') return true; const s = n.s; return (s.members || [s]).some((m) => textOfStep(m).includes(query)); }
+function dimNodes() { if (!L) return; for (const n of L.nodes) if (n.el) n.el.classList.toggle('dim', n.kind === 'step' && (hidden.has(n.type) || !matchQ(n))); }
+
+// ---------- 每种工具专门的可视化（按工具名；认不出的走通用输出渲染） ----------
+// 原生工具的输出格式见 extensions/allde/src/tool-presentation.ts：key: value 头 + 分段标记。
+const toolKey = (s) => String(s.tool || '').split('__').pop().replace(/^(allde|bridge|mcp)_/, '').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+const fld = (t, k) => { const m = String(t || '').match(new RegExp('^' + k + ':\\s*(.+)$', 'm')); return m ? m[1].trim().replace(/^"(.*)"$/, '$1') : ''; };
+const num = (t, k) => { const v = parseInt(fld(t, k), 10); return isFinite(v) ? v : null; };
+const between = (t, a, b) => { t = String(t || ''); const i = t.indexOf(a); if (i < 0) return ''; const j = t.indexOf(b, i + a.length); return t.slice(i + a.length, j >= 0 ? j : undefined).replace(/^\r?\n/, '').replace(/\r?\n$/, ''); };
+const stripAnsi = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '');
+const IMG_RE = /(https?:\/\/[^\s"'<>)]+\.(?:png|jpe?g|gif|webp|svg)(?:\?[^\s"'<>)]*)?|data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]{40,})/gi;
+
+function metrics(pairs) { const m = el('div', 'mets'); for (const [k, v, cls] of pairs) { if (v === null || v === undefined || v === '') continue; const c = el('span', 'met' + (cls ? ' ' + cls : '')); c.append(el('b', '', String(v)), document.createTextNode(k)); m.append(c); } return m.childNodes.length ? m : null; }
+function chips(list, cls) { const d = el('div', 'chips2'); for (const x of list) { if (!x) continue; d.append(el('span', 'c2' + (cls ? ' ' + cls : ''), x)); } return d.childNodes.length ? d : null; }
+function scopeLine(label, pattern, scope) { const q = el('div', 'qbox mono'); q.append(icon(label === 'find' ? 'file-submodule' : 'search'), el('span', 'qt', pattern || '（全部）')); if (scope && scope !== '.') q.append(el('span', 'scope', '在 ' + scope)); return q; }
+// 路径列表画成目录树
+function tree(paths, n, cap, dirs) {
+  const open = isOpen(n), show = open ? paths.slice(0, 300) : paths.slice(0, cap), box = el('div', 'tree');
+  const groups = new Map(); for (const p of show) { const d = dirOf(p.path || p) || '.'; if (!groups.has(d)) groups.set(d, []); groups.get(d).push(p); }
+  for (const [d, list] of groups) {
+    if (groups.size > 1 || d !== '.') { const h = el('div', 'tdir'); h.append(icon('folder'), el('span', '', d.replace(/\\/g, '/'))); box.append(h); }
+    for (const it of list) {
+      const p = it.path || it, isDir = dirs && dirs.has(p), r = el('button', 'tfile' + (groups.size > 1 || d !== '.' ? ' in' : '')); r.type = 'button'; r.title = p;
+      r.append(isDir ? icon('folder') : fileBadge(p), el('span', 'fn', base(p) + (isDir ? '/' : '')));
+      if (it.note) r.append(el('span', 'fd', it.note));
+      if (it.bad) r.classList.add('bad');
+      r.onclick = () => openFile(p); box.append(r);
+    }
+  }
+  return { box, rest: paths.length - show.length };
+}
+// unified diff → 带行号的差异块
+function udiff(diff, n, cap) {
+  const files = []; let f = null, h = null, ol = 0, nl = 0;
+  for (const line of String(diff || '').split(/\r?\n/)) {
+    if (line.startsWith('--- ')) { f = { path: '', hunks: [] }; files.push(f); f.path = line.slice(4).replace(/^[ab]\//, ''); continue; }
+    if (line.startsWith('+++ ') && f) { const p = line.slice(4).replace(/^[ab]\//, ''); if (p !== '/dev/null') f.path = p; continue; }
+    const m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/);
+    if (m) { if (!f) { f = { path: '', hunks: [] }; files.push(f); } ol = +m[1]; nl = +m[2]; h = { head: m[3].trim(), lines: [] }; f.hunks.push(h); continue; }
+    if (!h) continue; const k = line[0];
+    if (k === '+') h.lines.push({ k: 'a', n: nl++, t: line.slice(1) }); else if (k === '-') h.lines.push({ k: 'd', n: ol++, t: line.slice(1) }); else if (k === ' ') { h.lines.push({ k: '', n: nl, t: line.slice(1) }); ol++; nl++; }
+  }
+  if (!files.length) return null;
+  const open = isOpen(n), box = el('div', 'udiff'); let used = 0, total = 0;
+  for (const fl of files) for (const hk of fl.hunks) total += hk.lines.length;
+  for (const fl of files) {
+    if (files.length > 1 && fl.path) { const fh = el('button', 'udf'); fh.type = 'button'; fh.append(fileBadge(fl.path), el('span', 'fn', base(fl.path))); fh.onclick = () => openFile(fl.path); box.append(fh); }
+    for (const hk of fl.hunks) {
+      if (!open && used >= cap) break;
+      if (hk.head) box.append(el('div', 'uh', '@@ ' + hk.head));
+      for (const l of hk.lines) { if (!open && used >= cap) break; if (open && used >= 600) break; const r = el('div', 'ul ' + l.k); r.append(el('span', 'un', String(l.n)), el('span', 'um', l.k === 'a' ? '+' : l.k === 'd' ? '−' : ' '), el('span', 'ut', l.t || ' ')); box.append(r); used++; }
+    }
+  }
+  return { box, rest: total - used };
+}
+// 迷你 markdown：标题、列表、任务框、代码块、表格、引用、粗体 / 行内代码 / 链接
+function md(text, n, capLines) {
+  const lines = unclip(text).replace(/\r/g, '').split('\n'), open = isOpen(n), box = el('div', 'md');
+  const lim = open ? 20000 : capLines; let i = 0, used = 0;
+  const inline = (s, into) => { const re = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g; let last = 0; for (const m of s.matchAll(re)) { if (m.index > last) into.append(document.createTextNode(s.slice(last, m.index))); const t = m[0]; if (t[0] === '`') into.append(el('code', '', t.slice(1, -1))); else if (t[0] === '*') into.append(el('b', '', t.slice(2, -2))); else { const mm = t.match(/^\[([^\]]+)\]\((.+)\)$/); const a = el('a', 'mdl'); a.href = '#'; a.append(fav(mm[2], 12), document.createTextNode(' ' + mm[1])); a.title = mm[2]; a.onclick = (e) => { e.preventDefault(); openUrl(mm[2]); }; into.append(a); } last = m.index + t.length; } if (last < s.length) into.append(document.createTextNode(s.slice(last))); return into; };
+  while (i < lines.length && used < lim) {
+    const l = lines[i];
+    if (/^```/.test(l)) { const lang = l.slice(3).trim(); const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; const pre = el('div', 'code mdc'); if (lang) pre.append(el('span', 'lang', lang)); const cb = open ? 5000 : Math.max(10, capLines > 100 ? 60 : 10); pre.append(document.createTextNode(buf.slice(0, cb).join('\n') + (buf.length > cb ? '\n…' : ''))); box.append(pre); used += Math.min(buf.length, 10) + 1; continue; }
+    if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || '')) { const rows = []; while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(lines[i].trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())); i++; } rows.splice(1, 1); const tb = el('table', 'mdt'); rows.slice(0, open ? 60 : 6).forEach((r, ri) => { const tr = el('tr'); for (const c of r.slice(0, 6)) tr.append(inline(c, el(ri ? 'td' : 'th'))); tb.append(tr); }); box.append(tb); used += Math.min(rows.length, 6); continue; }
+    let m;
+    if ((m = l.match(/^(#{1,4})\s+(.*)$/))) box.append(inline(m[2], el('div', 'mh h' + m[1].length)));
+    else if ((m = l.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/))) { const r = el('div', 'mli task' + (m[1] !== ' ' ? ' done' : '')); r.append(icon(m[1] !== ' ' ? 'pass-filled' : 'circle-large-outline')); r.append(inline(m[2], el('span'))); box.append(r); }
+    else if ((m = l.match(/^(\s*)([-*•]|\d+[.)])\s+(.*)$/))) { const r = el('div', 'mli'); r.style.paddingLeft = (Math.min(m[1].length, 8) * 5 + 12) + 'px'; r.append(el('span', 'bul', /\d/.test(m[2]) ? m[2] : '•')); r.append(inline(m[3], el('span'))); box.append(r); }
+    else if ((m = l.match(/^>\s?(.*)$/))) box.append(inline(m[1], el('div', 'mq')));
+    else if (l.trim()) box.append(inline(l, el('div', 'mp')));
+    else if (box.lastChild && !box.lastChild.classList.contains('gap')) box.append(el('div', 'gap'));
+    i++; used++;
+  }
+  let rest = 0; for (let k = i; k < lines.length; k++) if (lines[k].trim()) rest++;
+  return { box, rest };
+}
+// JSON 结果：对象数组 → 表格；对象 → 键值（两层）；其他 → 代码
+function jsonView(v, n) {
+  const open = isOpen(n);
+  if (Array.isArray(v) && v.length && v.every((x) => x && typeof x === 'object' && !Array.isArray(x))) {
+    const keys = []; for (const x of v.slice(0, 20)) for (const k of Object.keys(x)) if (!keys.includes(k) && typeof x[k] !== 'object') keys.push(k);
+    const cols = keys.slice(0, open ? 8 : 4), rows = v.slice(0, open ? 100 : 5);
+    if (cols.length) { const t = el('table', 'mdt'); const hr = el('tr'); for (const c of cols) hr.append(el('th', '', c)); t.append(hr); for (const r of rows) { const tr = el('tr'); for (const c of cols) { const val = r[c]; const td = el('td'); if (typeof val === 'string' && /^https?:\/\//.test(val)) { const a = el('a', 'mdl'); a.href = '#'; a.append(fav(val, 12), document.createTextNode(' ' + host(val))); a.onclick = (e) => { e.preventDefault(); openUrl(val); }; td.append(a); } else td.textContent = one(val === undefined ? '' : String(val), 60); tr.append(td); } t.append(tr); } return { box: t, rest: v.length - rows.length, word: '行' }; }
+  }
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const box = el('div', 'kv'); const ents = Object.entries(v); const show = open ? ents.slice(0, 80) : ents.slice(0, 6);
+    for (const [k, val] of show) {
+      box.append(el('span', 'k', k));
+      if (val && typeof val === 'object') { const inner = Array.isArray(val) ? (val.length + ' 项' + (val.length && typeof val[0] !== 'object' ? '：' + one(val.slice(0, 6).join('、'), 100) : '')) : one(Object.entries(val).slice(0, 4).map(([a, b]) => a + ': ' + (typeof b === 'object' ? '…' : b)).join(' · '), 120); box.append(el('span', 'v sub', inner)); }
+      else if (typeof val === 'boolean') { const b = el('span', 'v'); b.append(el('span', 'pill ' + (val ? 'ok' : 'no'), val ? '是' : '否')); box.append(b); }
+      else if (typeof val === 'string' && /^https?:\/\//.test(val)) { const b = el('span', 'v'); const a = el('a', 'mdl'); a.href = '#'; a.append(fav(val, 12), document.createTextNode(' ' + one(val, 60))); a.onclick = (e) => { e.preventDefault(); openUrl(val); }; b.append(a); box.append(b); }
+      else box.append(el('span', 'v', one(String(val), open ? 2000 : 140)));
+    }
+    return { box, rest: ents.length - show.length, word: '个字段' };
+  }
+  return null;
+}
+// 输出里出现的图片：缩略图
+function images(text) { const urls = []; for (const m of String(text || '').matchAll(IMG_RE)) if (!urls.includes(m[0]) && urls.length < 6) urls.push(m[0]); if (!urls.length) return null; const g = el('div', 'imgs'); for (const u of urls) { const b = el('button', 'thumb'); b.type = 'button'; b.title = u.startsWith('data:') ? '图片' : u; const im = new Image(); im.referrerPolicy = 'no-referrer'; im.src = u; im.alt = ''; im.onerror = () => { b.replaceChildren(icon('file-media'), el('span', '', u.startsWith('data:') ? '图片' : base(u.split('?')[0]))); b.classList.add('broken'); }; b.append(im); if (!u.startsWith('data:')) b.onclick = () => openUrl(u); g.append(b); } return g; }
+// 通用输出：JSON → 表格 / 键值；markdown；图片；链接卡片；否则代码
+function smartOut(out, n, capLines) {
+  const parts = []; let rest = 0, word = '行'; const t = unclip(out).trim(); if (!t) return { parts, rest, word };
+  let j = parseJSON(t);
+  if (j && typeof j === 'object' && !Array.isArray(j)) { const sc = j.structuredContent || null; const c = Array.isArray(j.content) ? j.content : null; if (sc && typeof sc === 'object') j = sc; else if (c && c.every((x) => x && x.type)) { const txt = c.filter((x) => x.type === 'text').map((x) => x.text).join('\n'); const imgs = c.filter((x) => x.type === 'image' && x.data); if (imgs.length) { const g = el('div', 'imgs'); for (const im of imgs.slice(0, 4)) { const b = el('div', 'thumb'); const i2 = new Image(); i2.src = 'data:' + (im.mimeType || 'image/png') + ';base64,' + im.data; b.append(i2); g.append(b); } parts.push(g); } const r = smartOut(txt, n, capLines); return { parts: parts.concat(r.parts), rest: r.rest, word: r.word }; } }
+  if (j) { const v = jsonView(j, n); if (v) { parts.push(v.box); return { parts, rest: v.rest, word: v.word }; } }
+  const im = images(t); if (im) parts.push(im);
+  if (/^#{1,4}\s|^\s*[-*]\s|\n#{1,4}\s|\n\s*[-*]\s|```|\|.*\|\n\s*\|?\s*:?-{2,}/.test(t)) { const r = md(t, n, capLines); parts.push(r.box); return { parts, rest: r.rest, word: '行' }; }
+  const c = clampText(t, isOpen(n) ? 200 : capLines); parts.push(el('div', 'code', c.shown)); rest = c.rest;
+  return { parts, rest, word };
+}
+// 待办 / 计划
+const TODO_IC = { completed: ['pass-filled', 'ok'], done: ['pass-filled', 'ok'], in_progress: ['loading', 'run'], running: ['loading', 'run'], active: ['loading', 'run'], blocked: ['warning', 'warn'], cancelled: ['circle-slash', 'off'], skipped: ['circle-slash', 'off'], failed: ['error', 'bad'] };
+function todos(s, n) {
+  const j = parseJSON(s.input) || {}; let list = j.todos || j.plan || j.steps || j.items || (Array.isArray(j) ? j : null);
+  if (!Array.isArray(list)) { const o = parseJSON(s.output) || {}; list = o.todos || o.plan || o.steps || null; }
+  if (!Array.isArray(list) || !list.length) return null;
+  const items = list.map((x) => typeof x === 'string' ? { t: x, st: 'pending' } : { t: x.title || x.content || x.step || x.text || x.name || '', st: String(x.status || x.state || 'pending').toLowerCase() });
+  const done = items.filter((x) => /complet|done/.test(x.st)).length, open = isOpen(n), show = open ? items : items.slice(0, 8);
+  const wrap = el('div', 'todos');
+  const bar = el('div', 'pbar'); const fill = el('i'); fill.style.width = Math.round(done / items.length * 100) + '%'; bar.append(fill); const hd = el('div', 'phd'); hd.append(el('span', '', done + ' / ' + items.length + ' 完成'), bar); wrap.append(hd);
+  for (const it of show) { const [ic, cls] = TODO_IC[it.st] || ['circle-large-outline', '']; const r = el('div', 'td ' + cls); r.append(icon(ic), el('span', '', it.t)); wrap.append(r); }
+  const note = j.explanation || j.message || j.note; if (note) wrap.append(el('div', 'muted', one(note, 200)));
+  return { box: wrap, rest: items.length - show.length };
+}
+const SEV = { error: ['error', 'bad'], warning: ['warning', 'warn'], warn: ['warning', 'warn'], information: ['info', 'info'], info: ['info', 'info'], hint: ['lightbulb', 'info'] };
+const SYM = { function: 'symbol-method', method: 'symbol-method', class: 'symbol-class', interface: 'symbol-interface', variable: 'symbol-variable', constant: 'symbol-constant', property: 'symbol-property', field: 'symbol-field', module: 'symbol-namespace', enum: 'symbol-enum', type: 'symbol-structure', constructor: 'symbol-method' };
+
+const TOOL_META = {
+  find_files: ['找文件', 'file-submodule'], search_files: ['代码搜索', 'search'], read_files: ['读文件', 'book'], read_image: ['看图片', 'file-media'], list_directory: ['列目录', 'folder-opened'],
+  apply_patch: ['改文件', 'edit'], run_command: ['运行命令', 'terminal'], get_command_output: ['读命令输出', 'output'], send_command_input: ['向终端输入', 'keyboard'], cancel_command: ['取消命令', 'debug-stop'],
+  get_diagnostics: ['诊断', 'warning'], lsp: ['符号查询', 'symbol-class'], wait: ['等待', 'watch'], confirm: ['等你确认', 'question'], github: ['GitHub', 'github'],
+  set_todos: ['待办', 'checklist'], update_plan: ['计划', 'checklist'], report_progress: ['进度', 'checklist'], subagent: ['子代理', 'type-hierarchy'], run_subagent: ['子代理', 'type-hierarchy'], list_agents: ['成员列表', 'organization'],
+  browser_open: ['打开浏览器', 'browser'], browser_list: ['浏览器页面', 'browser'], browser_close: ['关闭浏览器', 'browser'], configure_mcp: ['配置 MCP', 'plug'], list_skills: ['技能列表', 'library'],
+  workflow_run: ['运行工作流', 'run-all'], workflow_status: ['工作流状态', 'pulse'], workflow_list: ['工作流列表', 'list-unordered'], workflow_get: ['查看工作流', 'symbol-event'], workflow_save: ['保存工作流', 'save'], workflow_delete: ['删除工作流', 'trash'],
+  automation_list: ['自动化列表', 'clock'], automation_run_now: ['立即运行自动化', 'clock'], chat_send: ['发消息', 'send'], chat_read: ['读消息', 'comment-discussion'], chat_wait: ['等消息', 'bell'], chat_join: ['加入群聊', 'person-add'],
+  duty_report: ['值班汇报', 'report'], duty_wait: ['值班等待', 'bell'], duty_leave: ['下班', 'sign-out'], send_message: ['发消息', 'send'], search_sessions: ['搜索会话', 'history'], checkpoints: ['检查点', 'git-commit'], spec: ['规格', 'file-code'],
+  web_search: ['网页搜索', 'globe'], fetch_webpage: ['打开网页', 'link-external'], web_fetch: ['打开网页', 'link-external'], fetch_url: ['打开网页', 'link-external']
+};
+function refsBox(list, title) {
+  const box = el('div', 'refs'); box.append(el('div', 'lbl', title || '引用'));
+  const row = el('div', 'sites');
+  for (const x of list.slice(0, 40)) { const p = String(x.path || ''); const b = el('button', 'site'); b.type = 'button'; b.title = p || x.name; if (/^https?:/.test(p)) { b.append(fav(p, 14), el('span', '', x.name || host(p))); b.onclick = () => openUrl(p); } else { b.append(x.kind === 'image' ? icon('file-media') : fileBadge(p || x.name), el('span', '', x.name || base(p))); if (p) b.onclick = () => openFile(p); } row.append(b); }
+  box.append(row); return box;
+}
+// 返回 null 表示这个工具没有专门的画法
+const VIZ = {
+  find_files(s, n) {
+    const o = unclip(s.output), sec = o.includes('--- FILES ---') ? o.split('--- FILES ---')[1] : '';
+    const paths = sec.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^===|^NOTE:|^\(no matching/.test(l));
+    const parts = [scopeLine('find', fld(o, 'patterns') || argOf(s.input, ['patterns', 'pattern', 'glob']), fld(o, 'scope') || argOf(s.input, ['scope', 'path']))];
+    const m = metrics([[' 个文件', num(o, 'returned_files') ?? (paths.length || null)]]); if (m) parts.push(m);
+    if (!paths.length) { if (s.output) parts.push(el('div', 'muted', '没有匹配的文件')); return { parts, rest: 0 }; }
+    const t = tree(paths, n, 8); parts.push(t.box); return { parts, rest: t.rest, word: '个文件' };
+  },
+  search_files(s, n) {
+    const o = unclip(s.output); const parts = [scopeLine('search', fld(o, 'pattern') || queryOf(s), fld(o, 'scope') || argOf(s.input, ['scope', 'path']))];
+    const m = metrics([[' 处匹配', num(o, 'returned_matches')], [' 个文件', num(o, 'files_with_matches')]]); if (m) parts.push(m);
+    // 匹配行：path:line:col 后面跟着代码行（或 path:line:text）
+    const hits = []; const ls = o.split(/\r?\n/);
+    for (let i = 0; i < ls.length && hits.length < 400; i++) { let mm = ls[i].match(/^(.+?):(\d+):(\d+)$/); if (mm) { const nx = ls[i + 1] || ''; const code = /^(.+?):(\d+):(\d+)$|^---|^===/.test(nx) ? '' : nx; hits.push({ f: mm[1], ln: mm[2], t: code.replace(/^\s*\d+[:|]\s?/, '') }); continue; } mm = ls[i].match(/^(.+?\.[A-Za-z0-9]{1,8}):(\d+)[:\-](.*)$/); if (mm) hits.push({ f: mm[1], ln: mm[2], t: mm[3] }); }
+    if (!hits.length) { const g = grepBox(o, n, 8); if (g) { parts.push(g.box); return { parts, rest: g.rest, word: '处匹配' }; } if (s.output) parts.push(el('div', 'muted', '没有匹配')); return { parts, rest: 0 }; }
+    const q = (fld(o, 'pattern') || queryOf(s) || '').replace(/^"|"$/g, ''); let re = null; try { re = q ? new RegExp(q, 'gi') : null; } catch { re = null; }
+    const open = isOpen(n), show = open ? hits : hits.slice(0, 8), box = el('div', 'grep'); let cur = '';
+    for (const h of show) {
+      if (h.f !== cur) { cur = h.f; const g = el('button', 'gf'); g.type = 'button'; g.title = h.f; g.append(fileBadge(h.f), el('span', 'fn', base(h.f)), el('span', 'fd', dirOf(h.f))); g.onclick = () => openFile(h.f); box.append(g); }
+      const r = el('div', 'gl'); r.append(el('span', 'ln', h.ln)); const gt = el('span', 'gt');
+      if (h.t && re) { let last = 0; const tt = h.t.trim(); for (const mm of tt.matchAll(re)) { if (!mm[0]) break; gt.append(document.createTextNode(tt.slice(last, mm.index)), el('mark', '', mm[0])); last = mm.index + mm[0].length; } gt.append(document.createTextNode(tt.slice(last))); } else gt.textContent = h.t ? h.t.trim() : '';
+      r.append(gt); box.append(r);
+    }
+    parts.push(box); return { parts, rest: hits.length - show.length, word: '处匹配' };
+  },
+  read_files(s, n) {
+    const o = unclip(s.output), blocks = o.split('=== FILE BEGIN ===').slice(1), parts = [];
+    if (!blocks.length) return null;
+    const m = metrics([[' 个文件', num(o, 'succeeded') ?? blocks.length], [' 失败', num(o, 'failed') || null, 'bad'], [' 截断', num(o, 'truncated') || null, 'warn']]); if (m) parts.push(m);
+    const open = isOpen(n), show = open ? blocks : blocks.slice(0, 4); let rest = blocks.length - show.length;
+    for (const b of show) {
+      const p = fld(b, 'path'), st = fld(b, 'status') || 'success', lines = fld(b, 'lines');
+      const card = el('div', 'rf' + (st !== 'success' ? ' bad' : '')); const hd = el('button', 'rfh'); hd.type = 'button'; hd.title = p; hd.append(fileBadge(p), el('span', 'fn', base(p)), el('span', 'fd', st === 'success' ? (lines ? '第 ' + lines + ' 行' : '') : st)); hd.onclick = () => openFile(p); card.append(hd);
+      // 正文：去掉头部 key: value 行，取前几行
+      const body = b.split(/\r?\n/); let k = 0; while (k < body.length && (/^[a-z_]+:\s/.test(body[k]) || !body[k].trim() || /^---/.test(body[k]))) k++;
+      const content = body.slice(k).filter((l) => !/^=== FILE END ===/.test(l));
+      if (content.length && st === 'success') { const pre = el('div', 'code src'); const startN = parseInt(lines, 10) || 1; content.slice(0, open ? 120 : 4).forEach((l, i) => { const r = el('div'); const mm = l.match(/^\s*(\d+)[|:→\t]\s?(.*)$/); r.append(el('span', 'un', mm ? mm[1] : String(startN + i)), el('span', 'ut', mm ? mm[2] : l)); pre.append(r); }); card.append(pre); }
+      parts.push(card);
+    }
+    return { parts, rest, word: '个文件' };
+  },
+  read_image(s, n) { const p = argOf(s.input, ['path', 'file', 'filePath']); const parts = []; if (p) { const t = tree([p], n, 1); parts.push(t.box); } const im = images(s.output); if (im) parts.push(im); else parts.push(chips(['已查看图片'], 'info')); return { parts, rest: 0 }; },
+  list_directory(s, n) {
+    const o = unclip(s.output), items = [...o.matchAll(/^\[(DIR|FILE|LINK|OTHER)\]\s+(.+)$/gm)].map((m) => ({ path: m[2].trim(), dir: m[1] === 'DIR' }));
+    if (!items.length) return null;
+    const target = argOf(s.input, ['path', 'dir', 'directory']) || '工作区';
+    const parts = [chips([target]), metrics([[' 个文件夹', items.filter((x) => x.dir).length || null], [' 个文件', items.filter((x) => !x.dir).length || null]])].filter(Boolean);
+    const dirs = new Set(items.filter((x) => x.dir).map((x) => x.path)); const t = tree(items.map((x) => x.path), n, 10, dirs); parts.push(t.box); return { parts, rest: t.rest, word: '项' };
+  },
+  apply_patch(s, n) {
+    const o = unclip(s.output), parts = [];
+    const fc = num(o, 'files_changed'), add = num(o, 'additions'), del = num(o, 'deletions');
+    const files = o.split('--- FILE ---').slice(1).map((b) => ({ path: fld(b, 'destination_path') || fld(b, 'path'), act: fld(b, 'action') || 'update', a: num(b, 'additions'), d: num(b, 'deletions') })).filter((x) => x.path);
+    if (fc !== null || add !== null) { const m = metrics([[' 个文件', fc], ['', add !== null ? '+' + add : null, 'add'], ['', del !== null ? '−' + del : null, 'del']]); if (m) parts.push(m); }
+    const list = files.length ? files : pathsOf(s).map((p) => ({ path: p, act: (unclip(s.input).match(new RegExp('^\\*\\*\\* (Add|Delete|Update) File: ' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'm')) || [])[1] || 'update' }));
+    const ACT = { add: ['新建', 'ok'], added: ['新建', 'ok'], create: ['新建', 'ok'], delete: ['删除', 'bad'], deleted: ['删除', 'bad'], move: ['移动', 'info'], moved: ['移动', 'info'], rename: ['改名', 'info'], update: ['修改', ''], updated: ['修改', ''] };
+    const fl = el('div', 'files');
+    for (const f of list.slice(0, isOpen(n) ? 60 : 6)) { const r = el('button', 'fr'); r.type = 'button'; r.title = f.path; const [an, ac] = ACT[String(f.act).toLowerCase()] || [f.act, '']; r.append(fileBadge(f.path), el('span', 'fn', base(f.path)), el('span', 'act ' + ac, an)); const st = el('span', 'fd'); if (f.a !== null && f.a !== undefined) st.append(el('span', 'add', '+' + f.a), document.createTextNode(' '), el('span', 'del', '−' + (f.d || 0))); else st.textContent = dirOf(f.path); r.append(st); r.onclick = () => openFile(f.path); fl.append(r); }
+    if (list.length) parts.push(fl);
+    const diff = between(o, '--- CANONICAL APPLIED DIFF ---', '=== APPLY_PATCH END ===').replace(/\r?\nNOTE: Diff display was truncated;[\s\S]*$/, '');
+    let rest = Math.max(0, list.length - (isOpen(n) ? 60 : 6));
+    const u = diff ? udiff(diff, n, 14) : null;
+    if (u) { parts.push(u.box); rest += u.rest; }
+    else { const p = patchOf(s); if (p) { const d = diffBox(p, n, 14); parts.push(d.box); rest += d.rest; } }
+    return { parts, rest, word: '行' };
+  },
+  run_command(s, n) {
+    const o = unclip(s.output), cmd = cmdOf(s), status = fld(o, 'status'), code = fld(o, 'exit_code'), tn = fld(o, 'terminal_name');
+    let out = between(o, '--- OUTPUT BEGIN ---', '--- OUTPUT END ---'); if (!out && o && !/^[a-z_]+:\s/m.test(o)) out = o;
+    const t = el('div', 'term-w'); const bar = el('div', 'term-bar'); bar.append(el('i', 'r'), el('i', 'y'), el('i', 'g'), el('span', '', tn || '终端'));
+    if (code && code !== 'null') bar.append(el('span', 'pill ' + (code === '0' ? 'ok' : 'no'), 'exit ' + code)); else if (status && status !== 'completed') bar.append(el('span', 'pill run', status));
+    t.append(bar);
+    const input = argOf(s.input, ['input', 'text', 'keys']);
+    if (toolKey(s) === 'send_command_input') t.append(el('div', 'term-c', '⌨ ' + (input || '')));
+    else if (toolKey(s) === 'get_command_output') t.append(el('div', 'term-c dim', '读取输出' + (fld(o, 'terminal_id') ? ' · ' + fld(o, 'terminal_id') : '')));
+    else if (toolKey(s) === 'cancel_command') t.append(el('div', 'term-c', '^C 取消命令'));
+    else t.append(el('div', 'term-c', '$ ' + cmd));
+    let rest = 0;
+    if (out) { const all = stripAnsi(out).replace(/\r/g, '').split('\n'); while (all.length && !all[all.length - 1].trim()) all.pop(); const show = isOpen(n) ? all.slice(-400) : all.slice(-10); const ob = el('div', 'term-o'); for (const l of show) ob.append(el('div', /error|fail|exception|✗|ERR!/i.test(l) ? 'e' : /warn/i.test(l) ? 'w' : /success|passed|done|✓|ok\b/i.test(l) ? 's' : '', l || ' ')); t.append(ob); rest = all.length - show.length; }
+    return { parts: [t], rest, word: '行输出' };
+  },
+  get_diagnostics(s, n) {
+    const o = unclip(s.output), blocks = o.split(/--- DIAGNOSTIC \d+ ---/).slice(1), parts = [];
+    const total = num(o, 'returned') ?? num(o, 'total_matching') ?? blocks.length;
+    if (!blocks.length) { parts.push(chips([total === 0 || !o ? '没有问题' : total + ' 个问题'], total ? 'warn' : 'ok')); return { parts, rest: 0 }; }
+    const items = blocks.map((b) => { const ls = b.trim().split(/\r?\n/); const loc = (ls[0] || '').match(/^(.+):(\d+):(\d+)$/); const ci = ls.findIndex((l) => l.startsWith('code:')); return { f: loc ? loc[1] : '', ln: loc ? loc[2] : '', sev: (fld(b, 'severity') || 'error').toLowerCase(), msg: ci >= 0 ? ls.slice(ci + 1).join(' ').trim() : ls.slice(1).join(' '), code: fld(b, 'code') }; });
+    const cnt = {}; for (const it of items) cnt[it.sev] = (cnt[it.sev] || 0) + 1;
+    parts.push(metrics([[' 错误', cnt.error || null, 'bad'], [' 警告', (cnt.warning || 0) + (cnt.warn || 0) || null, 'warn'], [' 提示', (cnt.information || 0) + (cnt.info || 0) + (cnt.hint || 0) || null]]));
+    const box = el('div', 'diags'); const show = isOpen(n) ? items : items.slice(0, 6);
+    for (const it of show) { const [ic, cls] = SEV[it.sev] || SEV.error; const r = el('button', 'dg ' + cls); r.type = 'button'; r.title = it.f + ':' + it.ln; r.append(icon(ic)); const tx = el('span', 'dgt'); tx.append(el('span', 'dm', it.msg || it.code), el('span', 'dl', base(it.f) + ':' + it.ln + (it.code ? ' · ' + it.code : ''))); r.append(tx); r.onclick = () => openFile(it.f); box.append(r); }
+    parts.push(box); return { parts: parts.filter(Boolean), rest: items.length - show.length, word: '个问题' };
+  },
+  lsp(s, n) {
+    const o = unclip(s.output), op = argOf(s.input, ['operation', 'op', 'action']) || 'LSP', blocks = o.split(/--- RESULT \d+ ---/).slice(1), parts = [];
+    const tgt = argOf(s.input, ['symbol', 'query', 'name']) || base(argOf(s.input, ['path', 'file', 'uri']));
+    parts.push(chips([op.replace(/_/g, ' '), tgt, fld(o, 'provider_state') ? '提供方 ' + fld(o, 'provider_state') : ''].filter(Boolean)));
+    if (!blocks.length) { if (o) { const r = smartOut(o, n, 4); parts.push(...r.parts); return { parts, rest: r.rest }; } return { parts, rest: 0 }; }
+    const box = el('div', 'syms'); const show = isOpen(n) ? blocks : blocks.slice(0, 6);
+    for (const b of show) { const p = fld(b, 'path'), name = fld(b, 'name') || base(p), kind = (fld(b, 'kind') || '').toLowerCase(), rg = fld(b, 'selection_range') || fld(b, 'range'); const ln = (rg.match(/^(\d+)/) || [])[1]; const r = el('button', 'sym'); r.type = 'button'; r.title = p + (ln ? ':' + ln : ''); r.append(icon(SYM[kind] || 'symbol-misc'), el('span', 'fn', name)); const d = el('span', 'fd', [fld(b, 'container'), base(p) + (ln ? ':' + ln : '')].filter(Boolean).join(' · ')); r.append(d); r.onclick = () => openFile(p); box.append(r); }
+    parts.push(box); return { parts, rest: blocks.length - show.length, word: '个结果' };
+  },
+  wait(s) { const ms = Number(argOf(s.input, ['ms', 'milliseconds', 'durationMs'])) || (Number(argOf(s.input, ['seconds', 'secs'])) * 1000) || 0; const why = argOf(s.input, ['reason', 'why', 'message']); const box = el('div', 'waitv'); box.append(icon('watch'), el('b', '', ms ? dur(ms) : dur(s.durationMs) || '等待'), el('span', 'muted', why || '')); return { parts: [box], rest: 0 }; },
+  confirm(s) { const q = argOf(s.input, ['question', 'message', 'prompt', 'title']); const a = unclip(s.output); const box = el('div', 'conf'); box.append(el('div', 'cq', q || s.label || '请确认')); if (a) { const yes = /yes|true|approve|confirm|允许|同意|确认/i.test(a); box.append(el('span', 'pill ' + (yes ? 'ok' : 'no'), one(a, 60))); } else if (s.status === 'running') box.append(el('span', 'pill run', '等你回答')); return { parts: [box], rest: 0 }; },
+  set_todos(s, n) { const t = todos(s, n); return t ? { parts: [t.box], rest: t.rest, word: '项' } : null; },
+  subagent(s, n) {
+    const name = argOf(s.input, ['agent', 'agentName', 'subagent_type', 'name', 'role']) || '子代理', task = argOf(s.input, ['prompt', 'task', 'description', 'instructions', 'message']);
+    const box = el('div', 'agentv'); const hd = el('div', 'agh'); const av = el('span', 'av', name.slice(0, 1).toUpperCase()); av.style.background = hue(name); hd.append(av, el('b', '', name)); if (s.status === 'running') hd.append(el('span', 'pill run', '工作中')); box.append(hd);
+    const parts = [box]; let rest = 0;
+    if (task) { const c = clampText(task, isOpen(n) ? 80 : 3); box.append(el('div', 'agt', c.shown)); rest += c.rest; }
+    if (s.output) { parts.push(el('div', 'lbl', '交回的结果')); const r = smartOut(s.output, n, 6); parts.push(...r.parts); rest += r.rest; }
+    return { parts, rest, word: '行' };
+  },
+  browser_open(s) { const u = argOf(s.input, ['url', 'href']); const o = parseJSON(s.output) || {}; const box = el('div', 'browser'); const bar = el('div', 'bbar'); bar.append(el('i', 'r'), el('i', 'y'), el('i', 'g')); const addr = el('button', 'addr'); addr.type = 'button'; addr.append(fav(u, 12), el('span', '', u || '新窗口')); addr.onclick = () => u && openUrl(u); bar.append(addr); box.append(bar); const title = o.title || o.pageTitle || ''; box.append(el('div', 'bview', title || host(u) || '浏览器')); return { parts: [box], rest: 0 }; },
+  browser_list(s, n) { const o = parseJSON(s.output); const arr = Array.isArray(o) ? o : o && (o.pages || o.tabs || o.browsers); if (!Array.isArray(arr)) return null; const ls = arr.map((x) => ({ url: x.url || '', title: x.title || x.name || x.id || '' })).filter((x) => x.url); return ls.length ? { parts: [linkCards(ls.slice(0, isOpen(n) ? 30 : 5), true)], rest: Math.max(0, ls.length - (isOpen(n) ? 30 : 5)), word: '个页面' } : null; },
+  browser_close(s) { return { parts: [chips(['关闭浏览器' + (argOf(s.input, ['id', 'pageId']) ? ' · ' + argOf(s.input, ['id', 'pageId']) : '')], 'off')], rest: 0 }; },
+  workflow_run(s, n) { const name = argOf(s.input, ['name', 'workflow', 'id']); const parts = [chips([name || '工作流', s.status === 'running' ? '运行中' : ''].filter(Boolean), 'info')]; if (s.output) { const r = smartOut(s.output, n, 5); parts.push(...r.parts); return { parts, rest: r.rest, word: r.word }; } return { parts, rest: 0 }; },
+  configure_mcp(s, n) { const j = parseJSON(s.input) || {}; const parts = [chips([j.action, j.name || j.server, j.url || j.command].filter(Boolean), 'info')].filter(Boolean); if (s.output) { const r = smartOut(s.output, n, 4); parts.push(...r.parts); return { parts, rest: r.rest, word: r.word }; } return { parts, rest: 0 }; },
+  github(s, n) { const j = parseJSON(s.input) || {}; const parts = [chips([j.action || j.operation || j.method, j.repo || j.repository || (j.owner && j.repo ? j.owner + '/' + j.repo : ''), j.number ? '#' + j.number : '', j.path].filter(Boolean), 'info')].filter(Boolean); if (s.output) { const r = smartOut(s.output, n, 5); parts.push(...r.parts); return { parts, rest: r.rest, word: r.word }; } return { parts, rest: 0 }; }
+};
+for (const [a, b] of [['get_command_output', 'run_command'], ['send_command_input', 'run_command'], ['cancel_command', 'run_command'], ['update_plan', 'set_todos'], ['report_progress', 'set_todos'], ['todo_write', 'set_todos'], ['todowrite', 'set_todos'], ['manage_todo_list', 'set_todos'], ['run_subagent', 'subagent'], ['task', 'subagent'], ['delegate', 'subagent'], ['workflow_status', 'workflow_run'], ['workflow_get', 'workflow_run'], ['workflow_list', 'workflow_run'], ['workflow_save', 'workflow_run'], ['automation_run_now', 'workflow_run'], ['automation_list', 'workflow_run'], ['grep_search', 'search_files'], ['file_search', 'find_files'], ['list_dir', 'list_directory'], ['run_in_terminal', 'run_command'], ['get_errors', 'get_diagnostics']]) VIZ[a] = VIZ[b];
+function vizFor(s, type, n) {
+  const k = toolKey(s); let f = VIZ[k];
+  if (!f && type === 'plan') f = VIZ.set_todos;
+  if (!f && type === 'agent') f = VIZ.subagent;
+  if (!f && type === 'command' && /OUTPUT BEGIN|exit_code:/.test(s.output || '')) f = VIZ.run_command;
+  if (!f) return null;
+  try { const r = f(s, n); if (r && r.parts) { r.parts = r.parts.filter(Boolean); if (s.status === 'error' && s.error) r.parts.unshift(el('div', 'errbox', one(s.error, 300))); return r; } } catch (e) { console.warn('[运行图] 可视化失败', k, e); }
+  return null;
+}
+// 一轮的产出：改了哪些文件、去过哪些网站、跑了几条命令、出了几处错
+function turnOutputs(t) {
+  const files = new Map(), sites = new Map(); let cmds = 0, fails = 0, cmdFail = 0, searches = 0;
+  for (const raw of t.steps || []) {
+    const s = { ...raw, type: typeOf(raw) }; if (s.status === 'error') fails++;
+    if (s.type === 'edit') { const o = unclip(s.output); const fs = o.split('--- FILE ---').slice(1).map((b) => ({ p: fld(b, 'destination_path') || fld(b, 'path'), a: num(b, 'additions') || 0, d: num(b, 'deletions') || 0, act: fld(b, 'action') })); if (fs.length) for (const f of fs) { const e = files.get(f.p) || { a: 0, d: 0, act: f.act }; e.a += f.a; e.d += f.d; files.set(f.p, e); } else { const st = diffStat(patchOf(s)); for (const p of pathsOf(s)) { const e = files.get(p) || { a: 0, d: 0 }; e.a += st.a; e.d += st.d; files.set(p, e); } } }
+    if (s.type === 'websearch' || s.type === 'webpage') { if (s.type === 'websearch') searches++; for (const l of linksOf(s)) { const h = host(l.url); if (h && !sites.has(h)) sites.set(h, l.url); } }
+    if (s.type === 'command') { cmds++; const c = fld(s.output, 'exit_code'); if (c && c !== '0' && c !== 'null') cmdFail++; }
+  }
+  return { files, sites, cmds, cmdFail, fails, searches };
+}
+function outputsBox(t, n) {
+  const r = turnOutputs(t), parts = [];
+  if (!r.files.size && !r.sites.size && !r.cmds) return parts;
+  parts.push(el('div', 'lbl', '这一轮做出的东西'));
+  if (r.files.size) { const box = el('div', 'files'); const ents = [...r.files].slice(0, isOpen(n) ? 80 : 6); for (const [p, e] of ents) { const b = el('button', 'fr'); b.type = 'button'; b.title = p; const st = el('span', 'fd'); st.append(el('span', 'add', '+' + e.a), document.createTextNode(' '), el('span', 'del', '−' + e.d)); b.append(fileBadge(p), el('span', 'fn', base(p))); if (/add|create/i.test(e.act || '')) b.append(el('span', 'act ok', '新建')); else if (/delete/i.test(e.act || '')) b.append(el('span', 'act bad', '删除')); b.append(st); b.onclick = () => openFile(p); box.append(b); } if (r.files.size > ents.length) box.append(el('div', 'muted', '还有 ' + (r.files.size - ents.length) + ' 个文件')); parts.push(box); }
+  if (r.sites.size) { const row = el('div', 'sites'); for (const [h, u] of [...r.sites].slice(0, 12)) { const b = el('button', 'site'); b.type = 'button'; b.title = h; b.append(fav(u, 14), el('span', '', h)); b.onclick = () => openUrl(u); row.append(b); } parts.push(row); }
+  const m = metrics([[' 次搜索', r.searches || null], [' 条命令', r.cmds || null], [' 条失败', r.cmdFail || null, 'bad'], [' 步出错', r.fails || null, 'bad']]); if (m) parts.push(m);
+  return parts;
+}
+
+// ---------- 卡片内容：直接画在画布上 ----------
+// big = 展开后；每块内容都有收起时的上限，超出给「展开」
+const isOpen = (n) => allOpen ? !expanded.has(n.id) : expanded.has(n.id);
+function more(n, hiddenCount, word) { const b = el('button', 'more', isOpen(n) ? '收起' : '展开' + (hiddenCount ? '另外 ' + hiddenCount + ' ' + (word || '项') : '全部')); b.type = 'button'; b.onclick = () => { if (allOpen) { if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id); } else { if (expanded.has(n.id)) expanded.delete(n.id); else expanded.add(n.id); } relayout(n); }; return b; }
+function clampText(text, lines) { const all = unclip(text).replace(/\r/g, '').split('\n'); return { shown: all.slice(0, lines).join('\n'), rest: Math.max(0, all.length - lines) }; }
+function linkCards(links, compact) {
+  const box = el('div', 'links' + (compact ? ' compact' : ''));
+  for (const l of links) {
+    const a = el('button', 'lk'); a.type = 'button'; a.title = l.url + '\n点击在浏览器打开'; a.onclick = () => openUrl(l.url);
+    const top = el('div', 'lk-top'); top.append(fav(l.url, 14), el('span', 'dom', host(l.url)), icon('link-external'));
+    a.append(top, el('div', 'lk-t', l.title || l.url));
+    if (l.snip && !compact) a.append(el('div', 'lk-s', l.snip));
+    box.append(a);
+  }
+  return box;
+}
+function fileRows(paths, n, cap) {
+  const box = el('div', 'files'); const open = isOpen(n), show = open ? paths : paths.slice(0, cap);
+  for (const p of show) { const r = el('button', 'fr'); r.type = 'button'; r.title = p + '\n点击打开文件'; r.append(fileBadge(p), el('span', 'fn', base(p)), el('span', 'fd', dirOf(p))); r.onclick = () => openFile(p); box.append(r); }
+  return { box, rest: paths.length - show.length };
+}
+function diffBox(p, n, cap) {
+  const lines = unclip(p).split('\n').filter((l) => !/^\*\*\* (Begin|End) Patch/.test(l)); const open = isOpen(n), show = open ? lines.slice(0, 400) : lines.slice(0, cap);
+  const pre = el('div', 'code diff');
+  for (const l of show) pre.append(el('div', /^\*\*\*|^@@/.test(l) ? 'h' : /^\+/.test(l) ? 'a' : /^-/.test(l) ? 'd' : '', l || ' '));
+  return { box: pre, rest: lines.length - show.length };
+}
+function grepBox(out, n, cap) {
+  const hits = [];
+  for (const l of unclip(out).split(/\r?\n/)) { const m = l.match(/^(.+?\.[A-Za-z0-9]{1,8}):(\d+)[:\-](.*)$/); if (m) hits.push({ f: m[1], ln: m[2], t: m[3] }); if (hits.length > 400) break; }
+  if (!hits.length) return null;
+  const open = isOpen(n), show = open ? hits : hits.slice(0, cap), box = el('div', 'grep'); let cur = '';
+  for (const h of show) { if (h.f !== cur) { cur = h.f; const g = el('button', 'gf'); g.type = 'button'; g.title = h.f; g.append(fileBadge(h.f), el('span', 'fn', base(h.f)), el('span', 'fd', dirOf(h.f))); g.onclick = () => openFile(h.f); box.append(g); } const r = el('div', 'gl'); r.append(el('span', 'ln', h.ln), el('span', 'gt', h.t.trim())); box.append(r); }
+  return { box, rest: hits.length - show.length };
+}
+function bubbles(msgs) { const box = el('div', 'chat'); for (const m of msgs) { const b = el('div', 'bb' + (m.me ? ' me' : '')); const av = el('span', 'av', (m.who || '?').slice(0, 1)); av.style.background = m.me ? 'var(--rg-accent)' : hue(m.who); const body = el('div', 'bd'); body.append(el('div', 'who', m.who + (m.at ? ' · ' + hm(m.at) : '')), el('div', 'msg', m.text)); b.append(av, body); box.append(b); } return box; }
+function kvBox(input) {
+  const j = parseJSON(input); const box = el('div', 'kv');
+  if (j && typeof j === 'object' && !Array.isArray(j)) { let i = 0; for (const [k, v] of Object.entries(j)) { if (i++ >= 6) break; box.append(el('span', 'k', k), el('span', 'v', one(typeof v === 'string' ? v : JSON.stringify(v), 120))); } return i ? box : null; }
+  return input ? el('div', 'code', one(input, 300)) : null;
+}
+// 一步（或合并节点里的一员）的主体；返回 { parts, rest }，rest 表示收起时藏了多少
+function body(s, type, n, many) {
+  const parts = []; let rest = 0, word = '项'; const open = isOpen(n);
+  const push = (x) => { if (x) parts.push(x); };
+  const v = vizFor(s, type, n); if (v) return { parts: v.parts, rest: v.rest || 0, word: v.word || '项' };
+  if (s.status === 'error' && s.error) push(el('div', 'errbox', one(s.error, open ? 2000 : 200)));
+  if (type === 'websearch') {
+    const q = queryOf(s), links = linksOf(s), cap = many ? 3 : 5;
+    if (q) { const qb = el('div', 'qbox'); qb.append(icon('search'), el('span', '', q)); push(qb); }
+    if (links.length) { const show = open ? links : links.slice(0, cap); push(linkCards(show, !open && many)); rest += links.length - show.length; word = '个结果'; }
+    else if (s.status === 'running') push(el('div', 'muted', '正在搜索…'));
+    else if (s.output) { const c = clampText(s.output, open ? 60 : 4); push(el('div', 'code', c.shown)); rest += c.rest; word = '行'; }
+  } else if (type === 'webpage') {
+    const links = linksOf(s);
+    if (links.length) push(linkCards(links.slice(0, 1)));
+    if (s.output) { const im = images(s.output); if (im) push(im); const r = md(s.output.replace(/\n{3,}/g, '\n\n'), n, 6); r.box.classList.add('excerpt'); push(r.box); rest += r.rest; word = '行'; }
+    if (open && links.length > 1) { push(el('div', 'lbl', '页面里的链接')); push(linkCards(links.slice(1, 16), true)); }
+  } else if (type === 'read') {
+    const ps = pathsOf(s); if (ps.length) { const f = fileRows(ps, n, many ? 3 : 6); push(f.box); rest += f.rest; word = '个文件'; }
+    else push(el('div', 'muted', one(s.label, 120)));
+  } else if (type === 'edit') {
+    const ps = pathsOf(s); if (ps.length) { const f = fileRows(ps, n, 4); push(f.box); rest += f.rest; }
+    const p = patchOf(s) || (/^@@ /m.test(unclip(s.output)) ? unclip(s.output) : ''); if (p) { const st = diffStat(p); const h = el('div', 'lbl'); h.append(el('span', 'add', '+' + st.a), document.createTextNode(' '), el('span', 'del', '−' + st.d)); push(h); const d = diffBox(p, n, many ? 6 : 12); push(d.box); rest += d.rest; word = '行'; }
+  } else if (type === 'search') {
+    const q = queryOf(s); if (q) { const qb = el('div', 'qbox mono'); qb.append(icon('search'), el('span', '', q)); push(qb); }
+    const g = grepBox(s.output, n, many ? 4 : 8); if (g) { push(g.box); rest += g.rest; word = '处匹配'; }
+    else { const ps = pathsOf(s); if (ps.length) { const f = fileRows(ps, n, 5); push(f.box); rest += f.rest; } else if (s.output) { const c = clampText(s.output, open ? 60 : 5); push(el('div', 'code', c.shown)); rest += c.rest; word = '行'; } }
+  } else if (type === 'command') {
+    const t = el('div', 'term-w'); t.append(el('div', 'term-c', '$ ' + cmdOf(s)));
+    if (s.output) { const all = unclip(s.output).replace(/\r/g, '').split('\n'); const show = open ? all.slice(-300) : all.slice(-8); t.append(el('div', 'term-o', show.join('\n'))); rest += all.length - show.length; word = '行输出'; }
+    push(t);
+  } else if (type === 'talk' || type === 'wait') {
+    const msgs = chatMsgs(s); if (msgs.length) { const show = open ? msgs : msgs.slice(-3); push(bubbles(show)); rest += msgs.length - show.length; word = '条消息'; }
+    else push(el('div', 'muted', one(s.detail || s.label, 160)));
+  } else if (type === 'reply') {
+    const r = md(s.output || s.detail || s.label, n, 400); push(r.box); rest += r.rest; word = '行';
+    if (Array.isArray(s.refs) && s.refs.length) push(refsBox(s.refs));
+  } else if (type === 'think') {
+    const r = md(s.output || s.detail || s.label, n, 120); r.box.classList.add('think'); push(r.box); rest += r.rest; word = '行';
+  } else if (type === 'progress') {
+    const box = el('div', 'prog'); for (const l of (s.lines || [s.output || s.label]).slice(isOpen(n) ? 0 : -8)) { const r = el('div', 'pl'); r.append(icon('circle-small-filled'), el('span', '', l)); box.append(r); } push(box); rest += Math.max(0, (s.lines || []).length - 8) * (isOpen(n) ? 0 : 1); word = '条';
+  } else if (type === 'approval' || type === 'warn') {
+    push(el('div', 'prose', unclip(s.detail || s.error || s.label)));
+  } else {
+    push(kvBox(s.input));
+    if (s.output) { const r = smartOut(s.output, n, 5); parts.push(...r.parts); rest += r.rest; word = r.word; }
+    const ps = pathsOf(s); if (ps.length) { const f = fileRows(ps, n, 3); push(f.box); rest += f.rest; }
+  }
+  return { parts, rest, word };
+}
+function nodeEl(n) {
+  const T = TYPES[n.type] || TYPES.tool;
+  const d = el('div', 'rg-node' + (n.kind !== 'step' ? ' term' : '') + (n.status === 'error' ? ' error' : n.status === 'running' ? ' running' : n.status === 'waiting' ? ' waiting' : '') + (n.id === selId ? ' sel' : ''));
+  d.style.width = n.w + 'px'; d.style.setProperty('--c', T.c); n.el = d;
+  const head = el('div', 'hd');
+  const ic = el('span', 'ic'); ic.append(icon(n.kind === 'end' ? (n.status === 'error' ? 'error' : n.status === 'running' ? 'play' : n.status === 'cancelled' ? 'circle-slash' : 'pass-filled') : n.kind === 'user' ? 'comment' : T.icon));
+  head.append(ic);
+  const bd = el('div', 'bdy');
+  if (n.kind === 'step') {
+    const s = n.s, ms = s.members || [s];
+    const tm = TOOL_META[toolKey(s)]; if (tm) { ic.replaceChildren(icon(tm[1])); }
+    const title = s.agg ? (tm ? tm[0] : T.label) + ' ×' + ms.length : tm ? tm[0] : T.label;
+    head.append(el('span', 'ty', title));
+    if (s.status === 'running') head.append(el('span', 'st running', '进行中'));
+    else if (s.status === 'error') head.append(el('span', 'st error', '失败'));
+    head.append(el('span', 'du', dur(s.durationMs)));
+    const hasViz = !!VIZ[toolKey(s)] || n.type === 'plan' || n.type === 'agent';
+    if (!s.agg && !hasViz && !['websearch', 'webpage', 'think', 'reply'].includes(n.type)) { const lb = one(s.label, 120); if (lb && lb !== T.label && lb !== (tm && tm[0])) bd.append(el('div', 'ttl', lb)); }
+    let rest = 0, word = '项';
+    if (ms.length > 1) {
+      ms.forEach((m, i) => { const blk = el('div', 'mem'); const r = body(m, n.type, n, true); if (!['websearch', 'think', 'reply'].includes(n.type) && !hasViz) { const lb = one(m.label, 120); if (lb) blk.append(el('div', 'ttl sm', (i + 1) + '. ' + lb)); } else blk.append(el('div', 'idx', String(i + 1))); blk.append(...r.parts); rest += r.rest; word = r.word; bd.append(blk); });
+    } else { const r = body(ms[0], n.type, n, false); bd.append(...r.parts); rest = r.rest; word = r.word; }
+    if (rest > 0 || isOpen(n)) bd.append(more(n, isOpen(n) ? 0 : rest, word));
+    if (!bd.childNodes.length) bd.append(el('div', 'muted', '这一步只记下了名称。'));
+  } else if (n.kind === 'user') {
+    const t = n.turn; head.append(el('span', 'ty', n.label), el('span', 'du', hm(t.time)));
+    if (t.user) { const r = md(t.user, n, 200); bd.append(r.box); if (r.rest || isOpen(n)) bd.append(more(n, isOpen(n) ? 0 : r.rest, '行')); }
+    if (Array.isArray(t.attachments) && t.attachments.length) bd.append(refsBox(t.attachments, '附带'));
+    if (t.model) bd.append(el('div', 'muted', t.model));
+  } else {
+    const t = n.turn; head.append(el('span', 'ty', n.label));
+    const g = el('div', 'kv'); if (t.durationMs) g.append(el('span', 'k', '用时'), el('span', 'v', dur(t.durationMs)));
+    const u = t.usage || {}; for (const [k, lb] of [['input', '输入'], ['output', '输出'], ['cacheRead', '缓存'], ['total', '合计 tok'], ['steps', '步数']]) if (typeof u[k] === 'number') g.append(el('span', 'k', lb), el('span', 'v', u[k] >= 10000 ? (u[k] / 1000).toFixed(1) + 'k' : String(u[k])));
+    if (g.childNodes.length) bd.append(g);
+    const op = outputsBox(t, n); if (op.length) { bd.append(...op); if (isOpen(n) || op.some((x) => x.classList && x.classList.contains('files') && x.querySelector('.muted'))) bd.append(more(n, 0)); }
+  }
+  d.append(head, bd);
+  d.addEventListener('pointerdown', (ev) => nodeDown(ev, n));
+  return d;
+}
+
+// ---------- 绘制 ----------
+const vp = $('vp'), world = $('world'), edgeSvg = $('edges'), hint = $('hint'), mini = $('mini'), msv = $('mini-svg');
+function render(error) {
+  for (const n of [...world.children]) if (n !== edgeSvg) n.remove();
+  edgeSvg.replaceChildren(); L = null;
+  const show = (t) => { hint.hidden = false; hint.textContent = t; mini.hidden = true; $('zoom').hidden = true; renderTop(); };
+  if (!src) return show('从对话或协作里点「运行图」打开。');
+  if (error) return show(error);
+  if (!graph) return show('正在读取…');
+  if (!(graph.turns || []).length) return show('还没有内容。');
+  hint.hidden = true; mini.hidden = false; $('zoom').hidden = false;
+  L = plan();
+  for (const n of L.nodes) { const e = nodeEl(n); e.style.left = '0px'; e.style.top = '0px'; world.append(e); }
+  for (const n of L.nodes) n.h = Math.max(NH, Math.ceil(n.el.offsetHeight));
+  place(); paint();
+  dimNodes(); renderTop();
+  if (selId && !L.nodes.some((n) => n.id === selId)) selId = null;
+  if (!view) { view = { x: 0, y: 0, z: 1 }; requestAnimationFrame(() => (graph.active ? last() : fit())); }
+  else if (follow && !userMoved && graph.active && !selId) last();
+  apply();
+}
+function paint() {
+  for (const e of world.querySelectorAll('.rg-row,.rg-lane')) e.remove();
+  for (const r of L.rows) {
+    const h = el('div', 'rg-row'); h.append(el('b', '', '#' + (r.ti + 1)), document.createTextNode(hm(r.t.time)));
+    if (r.t.state === 'error' || r.t.state === 'running') h.append(el('span', 'st ' + r.t.state, STATUS[r.t.state]));
+    h.style.left = PAD + 'px'; h.style.top = r.y + 'px'; world.append(h);
+  }
+  for (const l of L.lanes) { const n = el('div', 'rg-lane'); n.append(icon('type-hierarchy'), document.createTextNode(' ' + l.text)); n.style.left = l.x + 'px'; n.style.top = l.y + 'px'; world.append(n); }
+  for (const n of L.nodes) { n.el.style.left = n.x + 'px'; n.el.style.top = n.y + 'px'; }
+  drawEdges();
+}
+// 卡片展开 / 收起：只重画这张卡片，再按新高度重新排版
+function relayout(n) {
+  if (!L) return;
+  const old = n.el, fresh = nodeEl(n); world.replaceChild(fresh, old);
+  fresh.style.left = n.x + 'px'; fresh.style.top = n.y + 'px';
+  n.h = Math.max(NH, Math.ceil(fresh.offsetHeight));
+  const keep = { x: n.x, y: n.y }; place(); paint(); dimNodes();
+  if (view) { view.x += (keep.x - n.x) * view.z; view.y += (keep.y - n.y) * view.z; userMoved = true; } // 让刚点的卡片停在原地
+  apply(); persist();
+}
+const anchorY = (n) => n.y + 22;
+function drawEdges() {
+  edgeSvg.replaceChildren();
+  const defs = svg('defs'); const mk = svg('marker', { id: 'arr', viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' }); mk.append(svg('path', { d: 'M0,0 L8,4 L0,8 z', class: 'rg-arrow' })); defs.append(mk); edgeSvg.append(defs);
+  for (const e of L.edges) {
+    const ax = e.a.x + e.a.w, ay = anchorY(e.a), bx = e.b.x - 2, by = anchorY(e.b), dx = Math.max(30, Math.abs(bx - ax) / 2);
+    let d;
+    if (Math.abs(ay - by) < 1 && bx > ax) d = `M${ax},${ay} L${bx},${by}`;
+    else if (bx > ax + 20) d = `M${ax},${ay} C${ax + dx},${ay} ${bx - dx},${by} ${bx},${by}`;
+    else { // 折到下一行 / 往回连：右出 → 下到两行之间 → 左走 → 下 → 右进
+      const R = 10, x1 = ax + 18, x2 = bx - 18, mid = e.b.y > e.a.y + e.a.h ? e.b.y - (LANE_GAP + 10) / 2 : e.b.y - 14;
+      d = `M${ax},${ay} L${x1 - R},${ay} Q${x1},${ay} ${x1},${ay + (mid > ay ? R : -R)} L${x1},${mid + (mid > ay ? -R : R)} Q${x1},${mid} ${x1 - R},${mid} L${x2 + R},${mid} Q${x2},${mid} ${x2},${mid + (by > mid ? R : -R)} L${x2},${by + (by > mid ? -R : R)} Q${x2},${by} ${x2 + R},${by} L${bx},${by}`;
+    }
+    edgeSvg.append(svg('path', { d, class: 'rg-edge' + (e.fork ? ' fork' : '') + (e.live ? ' live' : ''), 'marker-end': 'url(#arr)' }));
+  }
+}
+function select(n, center) {
+  selId = n ? n.id : null;
+  if (L) for (const x of L.nodes) if (x.el) x.el.classList.toggle('sel', x.id === selId);
+  if (n && center && view) { view.x = vp.clientWidth / 2 - (n.x + n.w / 2) * view.z; view.y = Math.max(topH() + 20, vp.clientHeight / 2 - (n.y + Math.min(n.h, 300) / 2) * view.z); userMoved = true; apply(); }
+  else drawMini();
+}
+
+// ---------- 视图：和原来的工作流画布一样 ----------
+function apply() { if (!view) return; world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; $('pct').textContent = Math.round(view.z * 100) + '%'; drawMini(); }
+function zoomAt(z, cx, cy) { if (!view) return; z = Math.max(0.1, Math.min(3, z)); view.x = cx - (cx - view.x) * (z / view.z); view.y = cy - (cy - view.y) * (z / view.z); view.z = z; userMoved = true; apply(); }
+const topH = () => ($('top').hidden ? 0 : $('top').offsetHeight || 0);
+function fit(mark) { if (!L || !view) return; const b = bounds(), W = vp.clientWidth, th = topH(), H = vp.clientHeight - th; if (!W || !H) return; const z = Math.max(0.1, Math.min(1, (W - 80) / b.w, (H - 80) / b.h)); view.z = z; view.x = (W - b.w * z) / 2 - b.x * z; view.y = th + (H - b.h * z) / 2 - b.y * z; if (mark) userMoved = true; apply(); }
+function last() { if (!L || !view || !L.nodes.length) return; const n = L.nodes[L.nodes.length - 1]; if (view.z < 0.4) view.z = 1; view.x = Math.min(40 - (PAD - 40) * view.z, vp.clientWidth - 80 - (n.x + n.w) * view.z); view.y = Math.min(topH() + 20, vp.clientHeight - 80 - (n.y + Math.min(n.h || NH, 400)) * view.z); apply(); }
+const center = () => { const r = vp.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
+let pan = null, drag = null;
+function nodeDown(ev, n) {
+  if (ev.button !== 0 || spaceDown) return; if (ev.target.closest('button,a,input,summary')) { ev.stopPropagation(); return; } ev.stopPropagation(); ev.preventDefault();
+  drag = { n, x: ev.clientX, y: ev.clientY, nx: n.x, ny: n.y, moved: false }; vp.setPointerCapture?.(ev.pointerId);
+}
+vp.addEventListener('pointerdown', (ev) => {
+  if (ev.target.closest('.rg-float')) return;
+  if (ev.button === 1 || (ev.button === 0 && spaceDown)) { ev.preventDefault(); pan = { x: ev.clientX, y: ev.clientY, vx: view?.x || 0, vy: view?.y || 0, moved: true }; vp.classList.add('panning'); vp.setPointerCapture?.(ev.pointerId); return; }
+  if (ev.button !== 0) return; vp.focus({ preventScroll: true });
+  pan = { x: ev.clientX, y: ev.clientY, vx: view?.x || 0, vy: view?.y || 0, moved: false }; vp.setPointerCapture?.(ev.pointerId);
+});
+vp.addEventListener('pointermove', (ev) => {
+  if (drag && view) { const dx = (ev.clientX - drag.x) / view.z, dy = (ev.clientY - drag.y) / view.z; if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return; drag.moved = true; const n = drag.n; n.x = Math.round(drag.nx + dx); n.y = Math.round(drag.ny + dy); moved[n.id] = { x: n.x, y: n.y }; n.el.style.left = n.x + 'px'; n.el.style.top = n.y + 'px'; drawEdges(); drawMini(); return; }
+  if (pan && view) { if (!pan.moved && Math.abs(ev.clientX - pan.x) + Math.abs(ev.clientY - pan.y) < 4) return; pan.moved = true; vp.classList.add('panning'); view.x = pan.vx + ev.clientX - pan.x; view.y = pan.vy + ev.clientY - pan.y; userMoved = true; apply(); }
+});
+const up = () => { if (drag && !drag.moved) select(drag.n.id === selId ? null : drag.n); else if (pan && !pan.moved && selId) select(null); drag = null; pan = null; vp.classList.remove('panning'); };
+vp.addEventListener('pointerup', up); vp.addEventListener('pointercancel', () => { drag = null; pan = null; vp.classList.remove('panning'); });
+vp.addEventListener('mousedown', (ev) => { if (ev.button === 1) ev.preventDefault(); });
+vp.addEventListener('wheel', (ev) => {
+  if (ev.target.closest('.rg-mini') || !view) return; ev.preventDefault();
+  const dy = ev.deltaY * (ev.deltaMode === 1 ? 16 : 1);
+  if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { view.x -= dy || ev.deltaX; userMoved = true; apply(); return; }
+  const r = vp.getBoundingClientRect(); zoomAt(view.z * Math.exp(-dy * (ev.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.0015)), ev.clientX - r.left, ev.clientY - r.top);
+}, { passive: false });
+$('z-out').onclick = () => zoomAt((view?.z || 1) / 1.2, ...center());
+$('pct').onclick = () => zoomAt(1, ...center());
+$('z-in').onclick = () => zoomAt((view?.z || 1) * 1.2, ...center());
+$('z-fit').onclick = () => fit(true);
+document.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.isContentEditable || e.target.closest?.('input, textarea, select, button, summary, a, [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [contenteditable="true"]'))) return;
+  if (e.code === 'Space' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!spaceDown) { spaceDown = true; vp.classList.add('pan-ready'); } return; }
+  if (e.key === '.') { e.preventDefault(); fit(true); }
+  if (e.key === 'Escape' && selId) select(null);
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && selId && L) { const st = L.nodes.filter((x) => x.kind === 'step'); const i = st.findIndex((x) => x.id === selId); const nx = st[i + (e.key === 'ArrowRight' ? 1 : -1)]; if (nx) { e.preventDefault(); select(nx, true); } }
+});
+document.addEventListener('keyup', (e) => { if (e.code === 'Space') { spaceDown = false; vp.classList.remove('pan-ready'); } });
+window.addEventListener('blur', () => { spaceDown = false; vp.classList.remove('pan-ready'); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(false); });
+
+// 小地图
+function drawMini() {
+  msv.replaceChildren(); if (!L || !view) return;
+  const b0 = bounds(), b = { x: b0.x - 40, y: b0.y - 20, w: b0.w + 80, h: b0.h + 40 }, W = 168, H = 104, pad = 8;
+  const k = Math.min((W - pad * 2) / Math.max(1, b.w), (H - pad * 2) / Math.max(1, b.h)), ox = pad + ((W - pad * 2) - b.w * k) / 2 - b.x * k, oy = pad + ((H - pad * 2) - b.h * k) / 2 - b.y * k;
+  msv.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  for (const n of L.nodes) { const r = svg('rect', { x: ox + n.x * k, y: oy + n.y * k, width: Math.max(2, n.w * k), height: Math.max(2, (n.h || NH) * k), rx: 2, class: 'n' + (n.id === selId ? ' sel' : '') }); r.style.fill = n.status === 'error' ? '#ef4444' : (TYPES[n.type] || TYPES.tool).c; msv.append(r); }
+  msv.append(svg('rect', { class: 'vw', x: ox + (-view.x / view.z) * k, y: oy + (-view.y / view.z) * k, width: vp.clientWidth / view.z * k, height: vp.clientHeight / view.z * k }));
+  mini.k = k; mini.ox = ox; mini.oy = oy;
+}
+const miniGo = (ev) => { if (!view || !mini.k) return; const r = msv.getBoundingClientRect(), sx = 168 / r.width, wx = ((ev.clientX - r.left) * sx - mini.ox) / mini.k, wy = ((ev.clientY - r.top) * sx - mini.oy) / mini.k; view.x = vp.clientWidth / 2 - wx * view.z; view.y = vp.clientHeight / 2 - wy * view.z; userMoved = true; apply(); };
+let miniDrag = false;
+mini.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); miniDrag = true; mini.setPointerCapture?.(ev.pointerId); miniGo(ev); });
+mini.addEventListener('pointermove', (ev) => { if (miniDrag) miniGo(ev); });
+mini.addEventListener('pointerup', () => { miniDrag = false; });
+mini.addEventListener('wheel', (ev) => { ev.preventDefault(); ev.stopPropagation(); if (view) zoomAt(view.z * Math.exp(-ev.deltaY * 0.0015), ...center()); }, { passive: false });
+new ResizeObserver(() => drawMini()).observe(vp);
+vp.addEventListener('scroll', () => { vp.scrollLeft = 0; vp.scrollTop = 0; });
+
+render();
+vscode.postMessage({ type: 'ready' });
+if (src) load(true);
+})();

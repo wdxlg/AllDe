@@ -7,7 +7,7 @@ set "OC_NODE="
 for /f "delims=" %%N in ('where node 2^>nul') do if not defined OC_NODE set "OC_NODE=%%N"
 if not defined OC_NODE if exist "%ProgramFiles%\nodejs\node.exe" set "OC_NODE=%ProgramFiles%\nodejs\node.exe"
 if not defined OC_NODE (
-  echo [OpenCode] A staged update is waiting but node.exe was not found; starting the current version.
+  echo [AllDe] A staged update is waiting but node.exe was not found; starting the current version.
   exit /b 0
 )
 set "ELECTRON_RUN_AS_NODE="

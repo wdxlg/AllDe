@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: node_modules/@modelcontextprotocol/server/dist/index.mjs
 import { fromJsonSchema } from "./module-0083.mjs";
 import { AjvJsonSchemaValidator } from "./module-0084.mjs";

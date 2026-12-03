@@ -1,12 +1,12 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-tunnel-lease.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-tunnel-lease.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { ensureNativeHelper } from "./native-helper.mjs";
 
 
-// extensions/opencode/src/bridge-tunnel-lease.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-tunnel-lease.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_child_process5 = require("node:child_process");
 
@@ -51,15 +51,15 @@ function closeServer(server) {
 var uid = () => typeof process.getuid === "function" ? process.getuid() : 0;
 
 function linuxLeaseAddress(resource) {
-  return `\0opencode-bridge-v1-${uid()}-${hash(resource).slice(0, 48)}`;
+  return `\0allde-bridge-v1-${uid()}-${hash(resource).slice(0, 48)}`;
 }
 
 function win32LeaseName(resource) {
-  return `\\\\?\\pipe\\opencode-bridge-v1-${uid()}-${hash(resource).slice(0, 48)}`;
+  return `\\\\?\\pipe\\allde-bridge-v1-${uid()}-${hash(resource).slice(0, 48)}`;
 }
 
 function pathLeaseDirectory() {
-  const name = `opencode-lease-${uid()}`;
+  const name = `allde-lease-${uid()}`;
   const preferred = import_node_path25.default.join(import_node_os5.default.tmpdir(), name);
   return Buffer.byteLength(preferred) + 1 + 24 + 5 < 104 ? preferred : import_node_path25.default.join("/tmp", name);
 }
@@ -157,7 +157,7 @@ function isBridgeTunnelLeaseConflict(error2) {
   return error2 instanceof BridgeTunnelLeaseConflictError || typeof error2 === "object" && error2 !== null && error2.isBridgeTunnelLeaseConflict === true;
 }
 
-async function acquireBridgeTunnelLease(resources, conflictMessage = "This fixed Bridge endpoint or Named Tunnel credential is already in use by another OpenCode window. Use a different domain/tunnel, or stop its owning Bridge first. No other process was stopped.") {
+async function acquireBridgeTunnelLease(resources, conflictMessage = "This fixed Bridge endpoint or Named Tunnel credential is already in use by another AllDe window. Use a different domain/tunnel, or stop its owning Bridge first. No other process was stopped.") {
   const held = [];
   const kernelReleased = process.platform === "linux" || process.platform === "win32";
   try {
@@ -277,7 +277,7 @@ async function verifyCandidateWindows(pid, expected) {
     return { verified: false, reason: `image mismatch (${image || "unknown"} is not ${expected.image})` };
   }
   try {
-    // OpenCode: native helper (same JSON shape) instead of hidden PowerShell; PowerShell only as the fallback.
+    // AllDe: native helper (same JSON shape) instead of hidden PowerShell; PowerShell only as the fallback.
     const helper = await ensureNativeHelper();
     let stdout;
     if (helper) {

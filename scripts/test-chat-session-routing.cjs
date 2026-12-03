@@ -9,7 +9,7 @@ const src = (p) => fs.readFileSync('recovered/' + p, 'utf8').replace(/\r\n/g, '\
 const w = (n) => src(`esm/027-workbench.desktop.main.js/module-${n}.mjs`);
 const ext = (name) => src('esm/000-extension.js/' + name + '.mjs');
 const browser = src('web-remote-ui/app.js');
-const panel = src('standalone/resources/app/extensions/opencode/media/floatball/panel.js');
+const panel = src('standalone/resources/app/extensions/allde/media/floatball/panel.js');
 const n = w('2592'), pane = w('2765'), http = ext('web-remote');
 const block = (s, start, end) => {
   const i = s.indexOf(start); assert.notEqual(i, -1, start);
@@ -43,8 +43,8 @@ class HttpErr extends Error { constructor(status, msg) { super(msg); this.status
   const commands={executeCommand:async(name,...args)=>{ if(name.endsWith('prepareContinuation')) return {sessionResource:args[0]===a?A:B,wasOwner:true,data:{requests:[]}}; queued.push([name,...args]); }};
   const env={URI:{parse:uri},CommandsRegistry:{registerCommand:(k,f)=>handlers.set(k,f)},IChatService:'cs',IChatWidgetService:'ws',ICommandService:'cmd',IConfigurationService:'cfg',ILanguageModelsService:'lm',IInstantiationService:'inst',ITerminalService:'term'};
   const handlers=new Map(); const accessor={get:(k)=>({cs:svc,ws:widgetService,cmd:commands,cfg:{getValue:(k)=>k.endsWith('branchModels')?['m']:true},lm:lms}[k])};
-  court(block(n,'const ocRemoteModelOptions','CommandsRegistry.registerCommand')+block(n,'function ocFbEffort(', '// fb-ctx-')+cmd(n,'opencode.chat.webChatControl')+cmd(n,'opencode.chat.floatBall'),env);
-  const ctl=(o)=>handlers.get('opencode.chat.webChatControl')(accessor,o), fb=(o)=>handlers.get('opencode.chat.floatBall')(accessor,o);
+  court(block(n,'const ocRemoteModelOptions','CommandsRegistry.registerCommand')+block(n,'function ocFbEffort(', '// fb-ctx-')+cmd(n,'allde.chat.webChatControl')+cmd(n,'allde.chat.floatBall'),env);
+  const ctl=(o)=>handlers.get('allde.chat.webChatControl')(accessor,o), fb=(o)=>handlers.get('allde.chat.floatBall')(accessor,o);
   await test('effort targets A when B has the same model and turn id; stale targets do nothing',async()=>{
     assert.equal((await ctl({action:'state',sessionResource:A})).sessions.length,1);
     await ctl({action:'effort',sessionResource:A,model:M,value:'high'});
@@ -96,8 +96,8 @@ class HttpErr extends Error { constructor(status, msg) { super(msg); this.status
     const stored=new Map(), cfgs=new Map(), actions=new Map(), updates=[];
     const host={ocPermissionActions(){return [{id:'test.readonly',enabled:true,label:'read only',run:()=>this.ocUpdatePermissionSetting('mode','readonly')}]}};
     const sc={URI:{parse:uri},CommandsRegistry:{registerCommand:(k,f)=>actions.set(k,f)},Separator:class {},SubmenuAction:class {},ocActiveChatViewPane:host,ocSessionControlHosts:[],IStorageService:'store',IConfigurationService:'cfg',IWorkspaceContextService:'wctx',IChatService:'chat',IWorkspacesService:'ws',OC_PERMISSION_MODE_SETTING:'mode',ocEnsureSessionCfg:(_s,_c,u)=>cfgs.get(String(u))||{perm:{mode:'ask',mcp:{}}},ocStoreSessionCfg:(_s,u,v)=>cfgs.set(String(u),v),ocNotifySessionCfg:noop,ocNormalizeSessionPerm:p=>p,ocScheduleRefreshAllControls:noop,ocSessionRequestCount:()=>0,ocSetSessionWorkspace:(_s,u,e)=>stored.set(String(u),e),ocGetSessionWorkspace:(_s,u)=>stored.get(String(u)),ocCfgBindAccessor:noop,ocDraftWorkspace:()=>({kind:'folder',name:'desktop-draft',path:'/draft'}),ocRecentWorkspaces:()=>[],ocWsLabel:e=>e.name,ocSessionKey:u=>u.toString(),ocSetDraftWorkspace:()=>updates.push('GLOBAL')};
-    court(block(pane,'function ocWebMenuSerialize','CommandsRegistry.registerCommand("opencode.chat.webSessionOp"')+cmd(pane,'opencode.chat.webWorkspace'),sc);
-    const ac={get:k=>k==='wctx'?{getWorkspace:()=>({folders:[]})}:{}}, menu=o=>actions.get('opencode.chat.webMenu')(ac,o), space=o=>actions.get('opencode.chat.webWorkspace')(ac,o);
+    court(block(pane,'function ocWebMenuSerialize','CommandsRegistry.registerCommand("allde.chat.webSessionOp"')+cmd(pane,'allde.chat.webWorkspace'),sc);
+    const ac={get:k=>k==='wctx'?{getWorkspace:()=>({folders:[]})}:{}}, menu=o=>actions.get('allde.chat.webMenu')(ac,o), space=o=>actions.get('allde.chat.webWorkspace')(ac,o);
     await menu({which:'permission',action:'run',id:'test.readonly',sessionResource:A});assert.equal(cfgs.get(A).perm.mode,'readonly');assert.equal(cfgs.has(B),false);
     await assert.rejects(menu({which:'permission',action:'run',id:'test.readonly'}));
     await space({action:'set',sessionResource:A,entry:{kind:'folder',name:'A',path:'/A'}});assert.equal((await space({action:'list',sessionResource:A})).current.path,'/A');assert.equal((await space({action:'list',sessionResource:B})).current.path,'/draft');assert.deepEqual(updates,[]);assert.equal(stored.has(B),false);

@@ -41,7 +41,7 @@ const { createToolPresentation, relativeResource } = await import('../recovered/
 
 function makeBackend() {
   const msgs = [];
-  const defaultProject = { id: 'proj-main', name: 'OpenCode', root: path.resolve('.') };
+  const defaultProject = { id: 'proj-main', name: 'AllDe', root: path.resolve('.') };
   return {
     projects: () => [defaultProject],
     resolveProject: () => defaultProject,
@@ -85,44 +85,44 @@ test('multi-seat concurrent duty sessions forward 100% of tool cards to the righ
     const ownerA = 'bridge:' + sessA;
     const ownerB = 'bridge:' + sessB;
 
-    // Register seat A and seat B with shared client label "opencode-duty" (reproducing previous collision)
-    const regA = await cc.handleChatTool('duty', { action: 'script', name: 'opencode-duty-8c81' }, {
+    // Register seat A and seat B with shared client label "allde-duty" (reproducing previous collision)
+    const regA = await cc.handleChatTool('duty', { action: 'script', name: 'allde-duty-8c81' }, {
       owner: ownerA,
-      actor: { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty', sessionId: sessA, mcpSession: sessA }
+      actor: { kind: 'remote', label: 'allde-duty', client: 'allde-duty', sessionId: sessA, mcpSession: sessA }
     });
     const tokA = regA.structuredContent.seat_token;
     // Simulate legacy persisted "bridge:<uuid>" stored in mcpSession before upgrade
-    cc.ids.get('ai:opencode-duty-8c81').duty.mcpSession = 'bridge:' + sessA;
+    cc.ids.get('ai:allde-duty-8c81').duty.mcpSession = 'bridge:' + sessA;
 
-    const regB = await cc.handleChatTool('duty', { action: 'script', name: 'opencode-duty-f498' }, {
+    const regB = await cc.handleChatTool('duty', { action: 'script', name: 'allde-duty-f498' }, {
       owner: ownerB,
-      actor: { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty', sessionId: sessB, mcpSession: sessB }
+      actor: { kind: 'remote', label: 'allde-duty', client: 'allde-duty', sessionId: sessB, mcpSession: sessB }
     });
     const tokB = regB.structuredContent.seat_token;
 
     const liveA = mkLive(eventsA, '对话 A');
     const liveB = mkLive(eventsB, '对话 B');
-    liveMap.set('opencode-duty-8c81', liveA);
-    liveMap.set('opencode-duty-f498', liveB);
+    liveMap.set('allde-duty-8c81', liveA);
+    liveMap.set('allde-duty-f498', liveB);
 
-    const askPromiseA = cc.dutyAsk('opencode-duty-8c81', '请修复显示问题', { liveChat: liveA });
-    const askPromiseB = cc.dutyAsk('opencode-duty-f498', '另一个并行任务', { liveChat: liveB });
+    const askPromiseA = cc.dutyAsk('allde-duty-8c81', '请修复显示问题', { liveChat: liveA });
+    const askPromiseB = cc.dutyAsk('allde-duty-f498', '另一个并行任务', { liveChat: liveB });
 
     // Both seats claim their respective requests concurrently!
-    const claimA = await cc.handleChatTool('duty', { action: 'wait', name: 'opencode-duty-8c81', seat_token: tokA, timeout_ms: 1000 }, {
+    const claimA = await cc.handleChatTool('duty', { action: 'wait', name: 'allde-duty-8c81', seat_token: tokA, timeout_ms: 1000 }, {
       owner: ownerA,
-      actor: { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty', sessionId: sessA, mcpSession: sessA }
+      actor: { kind: 'remote', label: 'allde-duty', client: 'allde-duty', sessionId: sessA, mcpSession: sessA }
     });
-    const claimB = await cc.handleChatTool('duty', { action: 'wait', name: 'opencode-duty-f498', seat_token: tokB, timeout_ms: 1000 }, {
+    const claimB = await cc.handleChatTool('duty', { action: 'wait', name: 'allde-duty-f498', seat_token: tokB, timeout_ms: 1000 }, {
       owner: ownerB,
-      actor: { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty', sessionId: sessB, mcpSession: sessB }
+      actor: { kind: 'remote', label: 'allde-duty', client: 'allde-duty', sessionId: sessB, mcpSession: sessB }
     });
     const taskIdA = claimA.structuredContent.task.task_id;
     const taskIdB = claimB.structuredContent.task.task_id;
     assert.ok(taskIdA && taskIdB && taskIdA !== taskIdB);
 
     // Seat A calls set_todos over stateful session A while Seat B is ALSO claimed!
-    const recTodos = cc.begin(ownerA, { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty', sessionId: sessA, mcpSession: sessA }, 'set_todos', {
+    const recTodos = cc.begin(ownerA, { kind: 'remote', label: 'allde-duty', client: 'allde-duty', sessionId: sessA, mcpSession: sessA }, 'set_todos', {
       task_title: '修复值守富文本轨迹',
       todos: [{ id: '1', title: '定位根因', status: 'in_progress' }]
     });
@@ -131,22 +131,22 @@ test('multi-seat concurrent duty sessions forward 100% of tool cards to the righ
       structuredContent: { card_id: 'card-uuid-8c81', overview_session_id: 'ov-uuid-8c81' }
     });
 
-    // Seat A reconnects on a fresh stateless connection (new random bridge:<uuid>, no sessionId) carrying X-Opencode-Duty-Seat -> dutySeatToken
+    // Seat A reconnects on a fresh stateless connection (new random bridge:<uuid>, no sessionId) carrying X-Allde-Duty-Seat -> dutySeatToken
     const ephemeralOwner = 'bridge:99999999-8888-4777-a666-555555555555';
-    const recRead = cc.begin(ephemeralOwner, { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty', dutySeatToken: tokA }, 'read_files', {
-      files: [{ path: 'OpenCode-Source/recovered/shared/canvas-console.mjs' }]
+    const recRead = cc.begin(ephemeralOwner, { kind: 'remote', label: 'allde-duty', client: 'allde-duty', dutySeatToken: tokA }, 'read_files', {
+      files: [{ path: 'AllDe-Source/recovered/shared/canvas-console.mjs' }]
     });
     cc.end(recRead, { content: [{ type: 'text', text: '=== READ_FILES BEGIN ===' }] });
 
     // A card label/reference alone must never inject a tool or its output into another live chat.
     const ephemeralOwner2 = 'bridge:77777777-6666-4555-a444-333333333333';
-    const recPatch = cc.begin(ephemeralOwner2, { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty' }, 'apply_patch', {
-      patch: '*** Begin Patch\n*** Update File: OpenCode-Source/recovered/shared/canvas-console.mjs\n*** End Patch'
+    const recPatch = cc.begin(ephemeralOwner2, { kind: 'remote', label: 'allde-duty', client: 'allde-duty' }, 'apply_patch', {
+      patch: '*** Begin Patch\n*** Update File: AllDe-Source/recovered/shared/canvas-console.mjs\n*** End Patch'
     }, { task_id: 'card-uuid-8c81', overview_session_id: 'ov-uuid-8c81' });
     cc.end(recPatch, { content: [{ type: 'text', text: 'status: success' }] });
 
     // Seat B runs its own command concurrently
-    const recCmdB = cc.begin(ownerB, { kind: 'remote', label: 'opencode-duty', client: 'opencode-duty', sessionId: sessB, mcpSession: sessB }, 'run_command', {
+    const recCmdB = cc.begin(ownerB, { kind: 'remote', label: 'allde-duty', client: 'allde-duty', sessionId: sessB, mcpSession: sessB }, 'run_command', {
       command: 'git status'
     });
     cc.end(recCmdB, { content: [{ type: 'text', text: 'status: completed\nexit_code: 0\n--- OUTPUT BEGIN ---\nclean\n--- OUTPUT END ---' }] });
@@ -166,10 +166,10 @@ test('multi-seat concurrent duty sessions forward 100% of tool cards to the righ
       'Seat B must only receive its own run_command card'
     );
 
-    await cc.handleChatTool('duty', { action: 'done', name: 'opencode-duty-8c81', seat_token: tokA, task_id: taskIdA, text: 'A 完成', wait_next: false }, {
+    await cc.handleChatTool('duty', { action: 'done', name: 'allde-duty-8c81', seat_token: tokA, task_id: taskIdA, text: 'A 完成', wait_next: false }, {
       owner: ownerA, actor: { kind: 'remote', sessionId: sessA }
     });
-    await cc.handleChatTool('duty', { action: 'done', name: 'opencode-duty-f498', seat_token: tokB, task_id: taskIdB, text: 'B 完成', wait_next: false }, {
+    await cc.handleChatTool('duty', { action: 'done', name: 'allde-duty-f498', seat_token: tokB, task_id: taskIdB, text: 'B 完成', wait_next: false }, {
       owner: ownerB, actor: { kind: 'remote', sessionId: sessB }
     });
     const resA = await askPromiseA;
@@ -194,30 +194,30 @@ test('Bridge coordination tools render clean Chinese titles in both running and 
       { id: '3', title: '回归构建', status: 'pending' }
     ]
   };
-  const runningTodos = createToolPresentation({ toolName: 'set_todos', args: todosArgs }, '', { isComplete: false, useOpenCodeStyle: true });
+  const runningTodos = createToolPresentation({ toolName: 'set_todos', args: todosArgs }, '', { isComplete: false, useAllDeStyle: true });
   assert.match(runningTodos.title, /更新任务清单 · 对齐 Arena 富交互体验 \(1\/3\)/);
   assert.equal(runningTodos.data.summary, '当前进行中：修复代码');
   assert.match(runningTodos.data.output, /\[✓\] 取证根因/);
   assert.match(runningTodos.data.output, /\[→\] 修复代码/);
 
-  const completedTodos = createToolPresentation({ toolName: 'set_todos', args: todosArgs }, 'ok', { isComplete: true, durationMs: 120, useOpenCodeStyle: true });
+  const completedTodos = createToolPresentation({ toolName: 'set_todos', args: todosArgs }, 'ok', { isComplete: true, durationMs: 120, useAllDeStyle: true });
   assert.match(completedTodos.title, /已更新任务清单 · 对齐 Arena 富交互体验 \(1\/3\)/);
   assert.doesNotMatch(completedTodos.title, /running/i);
 
-  const handoffDone = createToolPresentation({ toolName: 'handoff', args: { summary: '全部验证通过并已发布 staging' } }, 'ok', { isComplete: true, durationMs: 85, useOpenCodeStyle: true });
+  const handoffDone = createToolPresentation({ toolName: 'handoff', args: { summary: '全部验证通过并已发布 staging' } }, 'ok', { isComplete: true, durationMs: 85, useAllDeStyle: true });
   assert.match(handoffDone.title, /已完成阶段交接 · 全部验证通过并已发布 staging/);
 
-  const unknownDone = createToolPresentation({ toolName: 'custom_ tool_xyz'.replace(' ', ''), args: {} }, 'done', { isComplete: true, useOpenCodeStyle: true });
+  const unknownDone = createToolPresentation({ toolName: 'custom_ tool_xyz'.replace(' ', ''), args: {} }, 'done', { isComplete: true, useAllDeStyle: true });
   assert.equal(unknownDone.title, '已完成 · custom_tool_xyz');
   assert.doesNotMatch(unknownDone.title, /running/i);
 });
 
-test('relativeResource resolves Bridge-relative paths (OpenCode-Source/...) even when initial root is user homedir', () => {
+test('relativeResource resolves Bridge-relative paths (AllDe-Source/...) even when initial root is user homedir', () => {
   const homeUri = vscodeStub.Uri.file(os.homedir());
-  const resolved = relativeResource(homeUri, 'OpenCode-Source/recovered/shared/canvas-console.mjs');
+  const resolved = relativeResource(homeUri, 'AllDe-Source/recovered/shared/canvas-console.mjs');
   assert.ok(resolved && resolved.fsPath);
-  if (fs.existsSync('E:\\OpenCode-Source\\recovered\\shared\\canvas-console.mjs')) {
-    assert.equal(resolved.fsPath.toLowerCase(), 'e:\\opencode-source\\recovered\\shared\\canvas-console.mjs');
+  if (fs.existsSync('E:\\AllDe-Source\\recovered\\shared\\canvas-console.mjs')) {
+    assert.equal(resolved.fsPath.toLowerCase(), 'e:\\allde-source\\recovered\\shared\\canvas-console.mjs');
   }
 });
 
@@ -229,10 +229,10 @@ test('module-0177 discrete multi-step thinking splitter separates non-prefix ste
 });
 
 test('buildDutyRunnerScript v2.3 attaches seat headers, uses silent status=check heartbeats, and tracks set_todos card IDs', () => {
-  const py = buildDutyRunnerScript('opencode-duty-8c81', 'dseat_testtoken123', 60);
-  assert.ok(py.includes('opencode-duty/2.3'));
-  assert.ok(py.includes("hdrs['X-Opencode-Duty-Seat'] = str(seat_tok)"));
-  assert.ok(py.includes("hdrs['X-Opencode-Duty-Name']"));
+  const py = buildDutyRunnerScript('allde-duty-8c81', 'dseat_testtoken123', 60);
+  assert.ok(py.includes('allde-duty/2.3'));
+  assert.ok(py.includes("hdrs['X-Allde-Duty-Seat'] = str(seat_tok)"));
+  assert.ok(py.includes("hdrs['X-Allde-Duty-Name']"));
   assert.ok(py.includes("'action':'check'"));
   assert.ok(!py.includes('正在执行宿主操作…'), 'v2.3 runner must never pollute thinking blocks with placeholder heartbeat text');
   assert.ok(py.includes("st['active_card_id'] = cid"));

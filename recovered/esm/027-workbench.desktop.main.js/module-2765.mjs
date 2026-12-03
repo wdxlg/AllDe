@@ -5,7 +5,7 @@ import { ViewPane } from "./module-1335.mjs";
 import { Separator, SubmenuAction, toAction } from "./module-0082.mjs";
 import { isWindows } from "./module-0014.mjs";
 import { isAgentSandboxEnabledValue } from "./module-1105.mjs";
-import { normalizeOpenCodePermissionMode } from "./module-0964.mjs";
+import { normalizeAllDePermissionMode } from "./module-0964.mjs";
 import { ILanguageModelToolsService } from "./module-0990.mjs";
 import { DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
 import { LRUCache } from "./module-0008.mjs";
@@ -46,7 +46,7 @@ import { IContextKeyService } from "./module-0089.mjs";
 import { ChatWidget, layoutChatWidgetForInputHeight } from "./module-2394.mjs";
 import { SIDE_BAR_FOREGROUND } from "./module-0912.mjs";
 import { editorBackground } from "./module-0229.mjs";
-import { OpenCodeBridgeSessionView } from "./module-2764.mjs";
+import { AllDeBridgeSessionView } from "./module-2764.mjs";
 import { ChatViewTitleControl } from "./module-2757.mjs";
 import { ChatEntitlementContextKeys, IChatEntitlementService } from "./module-0953.mjs";
 import { IActivityService, ProgressBadge } from "./module-1449.mjs";
@@ -93,11 +93,11 @@ import { IAccessibilityService } from "./module-0104.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.ts
-// OpenCode: 每个对话的工作区（按 sessionResource 持久化在应用级存储），以及对话列表常驻显示
-const OC_SESSION_WS_KEY = "opencode.chat.sessionWorkspaces";
-const OC_RECENT_WS_KEY = "opencode.chat.recentWorkspaces";
-const OC_SESSIONS_COLLAPSED_KEY = "opencode.chat.sessionsCollapsed";
-const OC_PICK_WS_COMMAND = "opencode.chat.pickSessionWorkspace";
+// AllDe: 每个对话的工作区（按 sessionResource 持久化在应用级存储），以及对话列表常驻显示
+const OC_SESSION_WS_KEY = "allde.chat.sessionWorkspaces";
+const OC_RECENT_WS_KEY = "allde.chat.recentWorkspaces";
+const OC_SESSIONS_COLLAPSED_KEY = "allde.chat.sessionsCollapsed";
+const OC_PICK_WS_COMMAND = "allde.chat.pickSessionWorkspace";
 let ocActiveChatViewPane;
 let ocWsMapCache;
 let ocWsMapRawCache;
@@ -163,12 +163,12 @@ function ocSetSessionWorkspace(storage, resource, entry) {
   }
 }
 // session-cfg-20261127: 「外部」（还没开始对话的新对话）配置 vs 每个对话自己的配置。
-// 外部 = 权限设置（opencode.chat.permissionMode / categoryPermissions / toolPermissions / mcpPermissions / 隔离沙箱）、外部工作区（OC_DRAFT_WS_KEY）、
+// 外部 = 权限设置（allde.chat.permissionMode / categoryPermissions / toolPermissions / mcpPermissions / 隔离沙箱）、外部工作区（OC_DRAFT_WS_KEY）、
 // 外部人设（扩展 personaSelection.chat）。对话第一次发送时把外部配置整份固定进这个对话（OC_SESSION_CFG_KEY；工作区仍在 OC_SESSION_WS_KEY）；
 // 之后外部怎么改都不影响它；在有消息的对话里改，只改这个对话。旧对话第一次打开（或升级后启动时）把当时的值固定进去。
-const OC_SESSION_CFG_KEY = "opencode.chat.sessionConfig.v1";
-const OC_DRAFT_WS_KEY = "opencode.chat.draftWorkspace";
-const OC_SESSION_CFG_MIGRATED_KEY = "opencode.chat.sessionConfig.migrated.v1";
+const OC_SESSION_CFG_KEY = "allde.chat.sessionConfig.v1";
+const OC_DRAFT_WS_KEY = "allde.chat.draftWorkspace";
+const OC_SESSION_CFG_MIGRATED_KEY = "allde.chat.sessionConfig.migrated.v1";
 let ocCfgMapCache;
 let ocCfgMapRawCache;
 let ocPersonaStateCache;
@@ -241,7 +241,7 @@ function ocPermCleanMap(value2, free) {
 function ocNormalizeSessionPerm(perm) {
   const p = perm && typeof perm === "object" ? perm : {};
   const mcp = p.mcp && typeof p.mcp === "object" && !Array.isArray(p.mcp) ? p.mcp : {};
-  return { mode: normalizeOpenCodePermissionMode(p.mode), categories: ocPermCleanMap(p.categories, OC_PERMISSION_FREE_CATEGORY_IDS), tools: ocPermCleanMap(p.tools, OC_PERMISSION_FREE_TOOLS), mcp: { servers: ocPermCleanMap(mcp.servers), tools: ocPermCleanMap(mcp.tools) }, sandbox: p.sandbox === true };
+  return { mode: normalizeAllDePermissionMode(p.mode), categories: ocPermCleanMap(p.categories, OC_PERMISSION_FREE_CATEGORY_IDS), tools: ocPermCleanMap(p.tools, OC_PERMISSION_FREE_TOOLS), mcp: { servers: ocPermCleanMap(mcp.servers), tools: ocPermCleanMap(mcp.tools) }, sandbox: p.sandbox === true };
 }
 // 外部（新对话）的权限 = 现有的全局设置
 function ocDraftPermission(configuration) {
@@ -277,7 +277,7 @@ function ocFreezeSessionWorkspace(storage, contextService, resource) {
   }
   return entry;
 }
-// 把外部配置固定进对话（已有快照则原样返回）。persona 为外部人设 id（'' = OpenCode 默认）；不知道时留空，由扩展在本轮请求开始时补上
+// 把外部配置固定进对话（已有快照则原样返回）。persona 为外部人设 id（'' = AllDe 默认）；不知道时留空，由扩展在本轮请求开始时补上
 function ocEnsureSessionCfg(storage, configuration, resource, draftPersona) {
   if (!storage || !resource) return void 0;
   let cfg = ocGetSessionCfg(storage, resource);
@@ -299,7 +299,7 @@ function ocFreezeSession(resource, draftPersona) {
 }
 function ocNotifySessionCfg(resource, cfg) {
   try {
-    const p = ocCfgEnv.commandService?.executeCommand("opencode.chat.sessionConfigChanged", { sessionResource: ocSessionKey(resource), config: { perm: cfg?.perm, persona: cfg?.persona } });
+    const p = ocCfgEnv.commandService?.executeCommand("allde.chat.sessionConfigChanged", { sessionResource: ocSessionKey(resource), config: { perm: cfg?.perm, persona: cfg?.persona } });
     p?.then?.(void 0, () => void 0);
   } catch {}
 }
@@ -499,7 +499,7 @@ globalThis.__ocCleanupDeletedSessions = (accessor, resources) => {
 };
 CommandsRegistry.registerCommand(OC_PICK_WS_COMMAND, (accessor, arg) => ocPickSessionWorkspace(accessor, arg));
 // 扩展在每次请求开始时调用：返回当前对话的工作区；未设置时写入默认值（打开的文件夹，否则最近使用）
-CommandsRegistry.registerCommand("opencode.chat.sessionWorkspace", (accessor, arg) => {
+CommandsRegistry.registerCommand("allde.chat.sessionWorkspace", (accessor, arg) => {
   const storage = accessor.get(IStorageService);
   const contextService = accessor.get(IWorkspaceContextService);
   const resource = ocToResource(arg);
@@ -513,7 +513,7 @@ CommandsRegistry.registerCommand("opencode.chat.sessionWorkspace", (accessor, ar
 });
 // session-cfg-20261127: 扩展每轮请求开始时调用 {op:"get", sessionResource, draftPersona}：返回这个对话的配置快照（没有则把外部配置固定进去）。
 // {op:"set", sessionResource, patch:{perm?, persona?}}：只改这个对话。
-CommandsRegistry.registerCommand("opencode.chat.sessionConfig", (accessor, arg) => {
+CommandsRegistry.registerCommand("allde.chat.sessionConfig", (accessor, arg) => {
   ocCfgBindAccessor(accessor);
   const storage = accessor.get(IStorageService);
   const configuration = accessor.get(IConfigurationService);
@@ -566,7 +566,7 @@ function ocSetScopedPermission(storage, res, cfg, key, value) {
   ocStoreSessionCfg(storage, res, next);
   ocNotifySessionCfg(res, next);
 }
-CommandsRegistry.registerCommand("opencode.chat.webMenu", async (accessor, arg) => {
+CommandsRegistry.registerCommand("allde.chat.webMenu", async (accessor, arg) => {
   if (!arg?.sessionResource || arg.which !== "permission") throw new Error("请选择要修改权限的对话。");
   const res = URI.parse(arg.sessionResource);
   ocCfgBindAccessor(accessor);
@@ -585,7 +585,7 @@ CommandsRegistry.registerCommand("opencode.chat.webMenu", async (accessor, arg) 
   }
   return { which: "permission", items: ocWebMenuSerialize(menu.ocPermissionActions()) };
 });
-CommandsRegistry.registerCommand("opencode.chat.webSessionOp", async (accessor, arg) => {
+CommandsRegistry.registerCommand("allde.chat.webSessionOp", async (accessor, arg) => {
   const resource = arg?.sessionResource ? URI.parse(arg.sessionResource) : undefined;
   if (!resource) throw new Error("\u627e\u4e0d\u5230\u8fd9\u4e2a\u5bf9\u8bdd\u3002");
   const op = String(arg?.op || "");
@@ -608,7 +608,7 @@ CommandsRegistry.registerCommand("opencode.chat.webSessionOp", async (accessor, 
   } else throw new Error("\u4e0d\u652f\u6301\u7684\u64cd\u4f5c\u3002");
   return { ok: true, archived: !!session?.isArchived?.(), pinned: !!session?.isPinned?.() };
 });
-CommandsRegistry.registerCommand("opencode.chat.webSessionList", async (accessor) => {
+CommandsRegistry.registerCommand("allde.chat.webSessionList", async (accessor) => {
   const model = accessor.get(IAgentSessionsService).model;
   const sessions = [];
   for (const s of model?.sessions || []) {
@@ -621,7 +621,7 @@ CommandsRegistry.registerCommand("opencode.chat.webSessionList", async (accessor
   }
   return { resolved: model?.resolved !== false, sessions };
 });
-CommandsRegistry.registerCommand("opencode.chat.webWorkspace", async (accessor, arg) => {
+CommandsRegistry.registerCommand("allde.chat.webWorkspace", async (accessor, arg) => {
   const storage = accessor.get(IStorageService);
   const contextService = accessor.get(IWorkspaceContextService);
   let workspacesService;
@@ -652,9 +652,9 @@ CommandsRegistry.registerCommand("opencode.chat.webWorkspace", async (accessor, 
   try { const recent = await workspacesService?.getRecentlyOpened(); for (const w of recent?.workspaces ?? []) { if (entries.length >= 20) break; const uri = w.folderUri; if (uri?.scheme === "file") push({ path: uri.fsPath, name: ocWsBasename(uri.fsPath) }); } } catch {}
   return { sessionResource: resource ? ocSessionKey(resource) : "", current: current ? { kind: current.kind, path: current.path || "", name: ocWsLabel(current) } : null, isDefault: !stored, entries };
 });
-// OpenCode: 「权限」按钮的模式与 MCP 决策（工作台工具审批与扩展按同一设置执行）
-var OC_PERMISSION_MODE_SETTING = "opencode.chat.permissionMode";
-var OC_MCP_PERMISSIONS_SETTING = "opencode.chat.mcpPermissions";
+// AllDe: 「权限」按钮的模式与 MCP 决策（工作台工具审批与扩展按同一设置执行）
+var OC_PERMISSION_MODE_SETTING = "allde.chat.permissionMode";
+var OC_MCP_PERMISSIONS_SETTING = "allde.chat.mcpPermissions";
 var OC_PERMISSION_MODES = [
   { id: "ask", label: "\u6bcf\u6b21\u8be2\u95ee", icon: "shield", detail: "\u7ec8\u7aef\u547d\u4ee4\u3001\u6587\u4ef6\u4fee\u6539\u548c MCP \u5de5\u5177\u8c03\u7528\u524d\u90fd\u9700\u8981\u786e\u8ba4" },
   { id: "auto", label: "\u81ea\u52a8\u5141\u8bb8", icon: "unlock", detail: "\u5de5\u5177\u8c03\u7528\u4e0d\u518d\u5f39\u51fa\u786e\u8ba4" },
@@ -665,9 +665,9 @@ var OC_PERMISSION_DECISION_LABEL = { allow: "\u5141\u8bb8", ask: "\u8be2\u95ee",
 function ocNormalizePermission(value2) {
   return value2 === "allow" || value2 === "ask" || value2 === "deny" ? value2 : void 0;
 }
-// OpenCode: 「权限」›「更多」的类别（与扩展 module-0140 / 工作台 module-2812 中的类别表保持一致；tools 为真实工具名）
-var OC_CATEGORY_PERMISSIONS_SETTING = "opencode.chat.categoryPermissions";
-var OC_TOOL_PERMISSIONS_SETTING = "opencode.chat.toolPermissions";
+// AllDe: 「权限」›「更多」的类别（与扩展 module-0140 / 工作台 module-2812 中的类别表保持一致；tools 为真实工具名）
+var OC_CATEGORY_PERMISSIONS_SETTING = "allde.chat.categoryPermissions";
+var OC_TOOL_PERMISSIONS_SETTING = "allde.chat.toolPermissions";
 var OC_PERMISSION_CATEGORIES = [
   { id: "terminal", label: "\u7ec8\u7aef\u547d\u4ee4", tools: ["run_command", "send_command_input", "cancel_command"], defaults: { ask: "ask", auto: "allow", fullAuto: "allow", readonly: "deny" } },
   { id: "edit", label: "\u4fee\u6539\u6587\u4ef6", tools: ["apply_patch"], defaults: { ask: "ask", auto: "allow", fullAuto: "allow", readonly: "deny" } },
@@ -685,8 +685,8 @@ var OC_PERMISSION_CATEGORIES = [
 // 不需要权限的内部工具（读取、搜索、诊断、读取记忆与技能、任务卡与计划）：三种模式下都直接允许，不在「更多」里显示；旧的类别/单工具设置忽略
 var OC_PERMISSION_FREE_CATEGORY_IDS = /* @__PURE__ */ new Set(["read", "search", "diagnostics", "memoryRead", "tasks"]);
 var OC_PERMISSION_FREE_TOOLS = /* @__PURE__ */ new Set(["read_files", "read_image", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress"]);
-// OpenCode: 「权限」菜单里的「隔离沙箱」开关——写入底层终端沙盒设置（Windows 为 chat.agent.sandbox.enabledWindows，其它平台为 chat.agent.sandbox.enabled）。
-// 扩展的托管终端（opencode_run_command 实际运行的 Bash）在 Windows 上按此设置以低完整性令牌启动：只能写入带低完整性标签的工作区目录，其余位置写入被系统拒绝。
+// AllDe: 「权限」菜单里的「隔离沙箱」开关——写入底层终端沙盒设置（Windows 为 chat.agent.sandbox.enabledWindows，其它平台为 chat.agent.sandbox.enabled）。
+// 扩展的托管终端（allde_run_command 实际运行的 Bash）在 Windows 上按此设置以低完整性令牌启动：只能写入带低完整性标签的工作区目录，其余位置写入被系统拒绝。
 var OC_SANDBOX_SETTING = isWindows ? "chat.agent.sandbox.enabledWindows" : "chat.agent.sandbox.enabled";
 var OC_SANDBOX_LABEL = "\u9694\u79bb\u6c99\u7bb1";
 var OC_SANDBOX_ON_CLASS = "oc-perm-sandbox-on";
@@ -741,7 +741,7 @@ function ocEnsureStyles(doc) {
 .agent-sessions-title-container .oc-sessions-new-chat,
 .agent-sessions-title-container .oc-sessions-permission,
 .agent-sessions-title-container .oc-session-workspace-chip { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 4px; font-size: 11px; line-height: 20px; cursor: pointer; color: var(--vscode-foreground, #cccccc); background: transparent; white-space: nowrap; min-width: 0; flex-shrink: 1; text-decoration: none; }
-/* OpenCode titlebar-step01: 标题行窄时工作区标签先缩，按钮收进「…」 */
+/* AllDe titlebar-step01: 标题行窄时工作区标签先缩，按钮收进「…」 */
 .agent-sessions-title-container { min-width: 0; overflow: hidden; }
 .agent-sessions-title-container .agent-sessions-toolbar { min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .agent-sessions-title-container .oc-session-workspace-chip { min-width: 24px; flex: 0 1 auto; overflow: hidden; }
@@ -765,11 +765,11 @@ function ocEnsureStyles(doc) {
 .agent-sessions-title-container .oc-ws-chip-label { overflow: hidden; text-overflow: ellipsis; }
 .agent-sessions-title { cursor: pointer; user-select: none; display: inline-flex; align-items: center; gap: 2px; }
 .oc-sessions-chevron.codicon { font-size: 12px; }
-/* OpenCode: 新对话是纯图标按钮靠左，权限与工作区靠右 */
+/* AllDe: 新对话是纯图标按钮靠左，权限与工作区靠右 */
 .agent-sessions-title-container .oc-sessions-new-chat { order: -1; justify-content: center; width: 22px; height: 22px; padding: 0; margin: 0 2px 0 0; border-radius: 5px; color: var(--vscode-icon-foreground, #c5c5c5); }
 .agent-sessions-title-container .oc-sessions-new-chat .codicon { font-size: 16px; color: inherit; }
 .agent-sessions-title-container .oc-sessions-permission { margin-left: auto; }
-/* OpenCode: 工作区与权限放进对话输入框下方（不再在标题行） */
+/* AllDe: 工作区与权限放进对话输入框下方（不再在标题行） */
 .oc-input-session-chips { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .oc-input-session-chips .oc-sessions-permission,
 .oc-input-session-chips .oc-session-workspace-chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; border-radius: 4px; font-size: 12px; line-height: 22px; cursor: pointer; color: var(--vscode-descriptionForeground, #9d9d9d); background: transparent; white-space: nowrap; min-width: 0; text-decoration: none; }
@@ -789,19 +789,19 @@ function ocEnsureStyles(doc) {
 .oc-input-session-chips .oc-sessions-permission .oc-perm-sandbox-badge.codicon { font-size: 11px; color: var(--vscode-textLink-foreground, #3794ff); }
 .interactive-session .chat-secondary-toolbar:has(.oc-input-session-chips) { display: flex !important; min-height: 24px; }
 .interactive-session .chat-secondary-toolbar > .oc-input-session-chips + .chat-responsive-picker-container { flex: 1 1 0; }
-/* OpenCode: 不显示空对话欢迎页标题（「使用智能体构建」） */
+/* AllDe: 不显示空对话欢迎页标题（「使用智能体构建」） */
 .chat-welcome-view-title { display: none !important; }
-/* OpenCode: 左侧 CHAT / BRIDGE 标题即切换按钮，前面带图标 */
+/* AllDe: 左侧 CHAT / BRIDGE 标题即切换按钮，前面带图标 */
 .composite-bar .action-item a.action-label[data-oc-mode] { cursor: pointer; position: relative; padding-left: 20px !important; }
 .composite-bar .action-item a.action-label[data-oc-mode]::before { content: "\\eac7" !important; position: absolute !important; left: 0 !important; top: 50% !important; transform: translateY(-50%) !important; width: 16px !important; height: 16px !important; margin: 0 !important; padding: 0 !important; border: none !important; background: none !important; font-family: codicon !important; font-size: 15px !important; line-height: 16px !important; font-weight: normal !important; text-transform: none !important; text-align: center; }
 .composite-bar .action-item a.action-label[data-oc-mode="bridge"]::before { content: "\\eb34" !important; }
-/* OpenCode bridge-switch-step01: Chat 停到侧栏/面板后，用标题文字切换 Chat / Bridge */
+/* AllDe bridge-switch-step01: Chat 停到侧栏/面板后，用标题文字切换 Chat / Bridge */
 .title-label h2[data-oc-mode], .pane-header h3.title[data-oc-mode] { cursor: pointer; position: relative; padding-left: 20px !important; overflow: visible !important; }
 .title-label h2[data-oc-mode]::before, .pane-header h3.title[data-oc-mode]::before { content: "\\eac7"; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; font-family: codicon; font-size: 15px; line-height: 16px; font-weight: normal; text-transform: none; text-align: center; }
 .title-label h2[data-oc-mode="bridge"]::before, .pane-header h3.title[data-oc-mode="bridge"]::before { content: "\\eb34"; }
 .title-label h2[data-oc-mode]:hover, .pane-header h3.title[data-oc-mode]:hover { color: var(--vscode-foreground); }
 .oc-sessions-compact .agent-sessions-container { border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border, rgba(128, 128, 128, 0.35)); }
-/* OpenCode sessions-click-1717: 左右排列时单击进入对话全页，左上角「返回」回到列表页 */
+/* AllDe sessions-click-1717: 左右排列时单击进入对话全页，左上角「返回」回到列表页 */
 .oc-session-back-bar { display: flex; align-items: center; height: 26px; min-height: 26px; padding: 0 8px; box-sizing: border-box; flex-shrink: 0; }
 .oc-session-back-bar .oc-session-back { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border-radius: 5px; cursor: pointer; user-select: none; color: var(--vscode-foreground); text-decoration: none; }
 .oc-session-back-bar .oc-session-back:hover { background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31)); }
@@ -849,12 +849,12 @@ var ChatViewPane = class extends ViewPane {
     this._voiceBarDisposables = this._register(new DisposableStore());
     this.sessionsViewerOrientation = 1 /* Stacked */;
     this.sessionsViewerOrientationConfiguration = "sideBySide";
-    // OpenCode: 对话列表常驻 + 每个对话的工作区
+    // AllDe: 对话列表常驻 + 每个对话的工作区
     this.ocSessionsCollapsed = this.storageService.getBoolean(OC_SESSIONS_COLLAPSED_KEY, -1 /* APPLICATION */, false);
     ocActiveChatViewPane = this;
     ocSessionControlHosts.add(this);
     this._register(toDisposable(() => ocSessionControlHosts.delete(this)));
-    // OpenCode ws-groups: 给对话列表分组用
+    // AllDe ws-groups: 给对话列表分组用
     globalThis.__ocSessionWorkspace = (resource) => { try { return ocGetSessionWorkspace(this.storageService, resource); } catch { return void 0; } };
     globalThis.__ocCurrentWorkspace = () => { try { return ocDraftWorkspace(this.storageService, this.workspaceContextService); } catch { return void 0; } };
     ocCfgBind({ storage: this.storageService, configuration: this.configurationService, chatService: this.chatService, contextService: this.workspaceContextService, commandService: this.commandService, chatWidgetService: this.chatWidgetService });
@@ -863,7 +863,7 @@ var ChatViewPane = class extends ViewPane {
     //#region Layout
     this.layoutingBody = false;
     this.element.classList.add("chat-viewpane-container");
-    this.bridgeModeContext = ChatContextKeys.openCodeBridgeMode.bindTo(contextKeyService);
+    this.bridgeModeContext = ChatContextKeys.allDeBridgeMode.bindTo(contextKeyService);
     this._register(toDisposable(() => this.bridgeModeContext.reset()));
     this.memento = new Memento(`interactive-session-view-${CHAT_PROVIDER_ID}`, this.storageService);
     this.viewState = this.memento.getMemento(1 /* WORKSPACE */, 1 /* MACHINE */);
@@ -884,8 +884,8 @@ var ChatViewPane = class extends ViewPane {
       () => this.chatWidgetService.lastFocusedWidget?.viewModel?.sessionResource
     );
     this.registerListeners();
-    this._register(CommandsRegistry.registerCommand("_opencode.bridge.showSession", () => this.showBridgeSession()));
-    this._register(CommandsRegistry.registerCommand("_opencode.bridge.showChat", () => this.showChatSession()));
+    this._register(CommandsRegistry.registerCommand("_allde.bridge.showSession", () => this.showBridgeSession()));
+    this._register(CommandsRegistry.registerCommand("_allde.bridge.showChat", () => this.showChatSession()));
     this._register(toDisposable(() => {
       this.containerTitleModel?.setTitle(void 0);
       this.containerTitleModel = void 0;
@@ -908,7 +908,7 @@ var ChatViewPane = class extends ViewPane {
     this.updateContainerTitle(title);
     this.ocScheduleTagModeTab();
   }
-  // OpenCode: 左侧视图标题（CHAT / BRIDGE）带图标，点击即在聊天与 Bridge 之间切换
+  // AllDe: 左侧视图标题（CHAT / BRIDGE）带图标，点击即在聊天与 Bridge 之间切换
   ocInstallModeTab(doc) {
     if (!doc || this.ocModeTabDoc === doc) return;
     this.ocModeTabDoc = doc;
@@ -919,7 +919,7 @@ var ChatViewPane = class extends ViewPane {
       EventHelper.stop(e, true);
       e.stopImmediatePropagation?.();
       const toBridge = tab.getAttribute("data-oc-mode") !== "bridge";
-      void this.commandService.executeCommand(toBridge ? "opencode.bridge.openSession" : "_opencode.bridge.showChat");
+      void this.commandService.executeCommand(toBridge ? "allde.bridge.openSession" : "_allde.bridge.showChat");
     }, true));
     const Observer = doc.defaultView?.MutationObserver;
     if (Observer) {
@@ -943,7 +943,7 @@ var ChatViewPane = class extends ViewPane {
   ocTagModeTab() {
     const doc = this.ocModeTabDoc;
     if (!doc) return;
-    // OpenCode bridge-switch-step09: 不再把容器标签/标题改造成切换按钮（左右两边长得不一样）；统一用视图标题栏按钮
+    // AllDe bridge-switch-step09: 不再把容器标签/标题改造成切换按钮（左右两边长得不一样）；统一用视图标题栏按钮
     for (const label of doc.querySelectorAll("[data-oc-mode]")) label.removeAttribute("data-oc-mode");
     return;
     const chatTitle = localize(12705, null);
@@ -1087,7 +1087,7 @@ var ChatViewPane = class extends ViewPane {
     this.telemetryService.publicLog2("chatViewPaneOpened");
     this.viewPaneContainer = parent;
     this.viewPaneContainer.classList.add("chat-viewpane");
-    this.viewPaneContainer.classList.toggle("opencode-bridge-mode", this.bridgeMode);
+    this.viewPaneContainer.classList.toggle("allde-bridge-mode", this.bridgeMode);
     this.updateViewPaneClasses(false);
     const controlsWrapper = append(parent, $(".voice-agent-controls-wrapper"));
     this.controlsRow = append(controlsWrapper, $(".voice-agent-main-row"));
@@ -1130,14 +1130,14 @@ var ChatViewPane = class extends ViewPane {
     this.focusSessions();
   }
   showBridgeSession() {
-    // OpenCode ae-fix23: Bridge 是独立页面，聊天不再切换成 Bridge
-    void this.commandService.executeCommand("opencode.bridgePage.open");
+    // AllDe ae-fix23: Bridge 是独立页面，聊天不再切换成 Bridge
+    void this.commandService.executeCommand("allde.bridgePage.open");
     if (this.bridgeMode) this.showChatSession();
     return;
     this.bridgeMode = true;
     this.bridgeModeContext.set(true);
     this.updateTitle(this.getModeViewTitle());
-    this.viewPaneContainer?.classList.add("opencode-bridge-mode");
+    this.viewPaneContainer?.classList.add("allde-bridge-mode");
     this._widget?.setVisible(false);
     this.bridgeSessionView?.setVisible(this.isBodyVisible(), true);
     this.refreshSessionsControlVisibility();
@@ -1151,7 +1151,7 @@ var ChatViewPane = class extends ViewPane {
     }
     this.bridgeMode = false;
     this.updateTitle(this.getModeViewTitle());
-    this.viewPaneContainer?.classList.remove("opencode-bridge-mode");
+    this.viewPaneContainer?.classList.remove("allde-bridge-mode");
     this.bridgeSessionView?.setVisible(this.isBodyVisible(), false);
     this._widget?.setVisible(this.isBodyVisible() && !this.welcomeController?.isShowingWelcome.get());
     this.refreshSessionsControlVisibility();
@@ -1159,7 +1159,7 @@ var ChatViewPane = class extends ViewPane {
     this._widget?.focusInput();
   }
   schedulePersistentBridgeStartup(container3) {
-    if (this.persistentBridgeStartupScheduled || this.configurationService.getValue("opencode.bridge.persistentMode") !== true) {
+    if (this.persistentBridgeStartupScheduled || this.configurationService.getValue("allde.bridge.persistentMode") !== true) {
       return;
     }
     this.persistentBridgeStartupScheduled = true;
@@ -1170,12 +1170,12 @@ var ChatViewPane = class extends ViewPane {
     firstFrame = targetWindow.requestAnimationFrame(() => {
       secondFrame = targetWindow.requestAnimationFrame(() => {
         startupTimer = targetWindow.setTimeout(() => {
-          if (this.configurationService.getValue("opencode.bridge.persistentMode") !== true) {
+          if (this.configurationService.getValue("allde.bridge.persistentMode") !== true) {
             this.showChatSession();
             return;
           }
           this.showBridgeSession();
-          void this.commandService.executeCommand("opencode.bridge.start").catch((error) => notifyBridgeAutoStartFailure(error, this.commandService, this.notificationService));
+          void this.commandService.executeCommand("allde.bridge.start").catch((error) => notifyBridgeAutoStartFailure(error, this.commandService, this.notificationService));
         }, 300);
       });
     });
@@ -1569,11 +1569,11 @@ var ChatViewPane = class extends ViewPane {
     const sessionsTitle = this.sessionsTitle = append(sessionsTitleContainer, $("span.agent-sessions-title"));
     ocEnsureStyles(sessionsContainer.ownerDocument);
     this.ocSessionsChevron = append(sessionsTitle, $("span.oc-sessions-chevron"));
-    // OpenCode: 标题行不再显示「对话」文字；打开对话时保留折叠箭头用于收起/展开列表
+    // AllDe: 标题行不再显示「对话」文字；打开对话时保留折叠箭头用于收起/展开列表
     sessionsTitle.title = "\u6536\u8d77/\u5c55\u5f00\u5bf9\u8bdd\u5217\u8868";
     this._register(addDisposableListener(sessionsTitle, EventType.CLICK, () => {
       if (this.sessionsViewerOrientation === 1 /* Stacked */ && this.ocIsChatOpen()) {
-        // OpenCode: 窄面板打开对话时，标题行就是「返回」：只在当前侧栏内回到对话列表
+        // AllDe: 窄面板打开对话时，标题行就是「返回」：只在当前侧栏内回到对话列表
         void this.ocBackToSessionsList();
         return;
       }
@@ -1583,19 +1583,19 @@ var ChatViewPane = class extends ViewPane {
     const sessionsToolbarContainer = append(sessionsTitleContainer, $(".agent-sessions-toolbar"));
     const sessionsToolbar = this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, sessionsToolbarContainer, MenuId.AgentSessionsToolbar, {
       menuOptions: { shouldForwardArgs: true },
-      // OpenCode titlebar-step01: 宽度不够时收进「…」，不再出界
+      // AllDe titlebar-step01: 宽度不够时收进「…」，不再出界
       responsiveBehavior: { enabled: true, observedElement: sessionsTitleContainer, getAvailableWidth: () => this.ocSessionsToolbarWidth(sessionsTitleContainer, sessionsToolbarContainer), actionMinWidth: 22 }
     }));
-    // OpenCode ai-title-smooth: 工具栏重建按钮后，按当前状态给「AI 命名对话」套上蓝色高亮（不走 toggled，避免点击时重建）
+    // AllDe ai-title-smooth: 工具栏重建按钮后，按当前状态给「AI 命名对话」套上蓝色高亮（不走 toggled，避免点击时重建）
     {
-      const ocApplyAiTitle = () => globalThis.__ocAiTitleApplyDom?.(this.configurationService.getValue("opencode.chat.aiTitle") === true);
+      const ocApplyAiTitle = () => globalThis.__ocAiTitleApplyDom?.(this.configurationService.getValue("allde.chat.aiTitle") === true);
       const ocAiTitleObserver = new MutationObserver(ocApplyAiTitle);
       ocAiTitleObserver.observe(sessionsToolbarContainer, { childList: true, subtree: true });
       this._register({ dispose: () => ocAiTitleObserver.disconnect() });
-      this._register(this.configurationService.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("opencode.chat.aiTitle")) ocApplyAiTitle(); }));
+      this._register(this.configurationService.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.chat.aiTitle")) ocApplyAiTitle(); }));
       ocApplyAiTitle();
     }
-    // OpenCode: 标题行左侧的纯图标「新对话」按钮
+    // AllDe: 标题行左侧的纯图标「新对话」按钮
     const ocNewChat = sessionsTitleContainer.insertBefore($("a.oc-sessions-new-chat"), sessionsToolbarContainer);
     ocNewChat.setAttribute("role", "button");
     ocNewChat.tabIndex = 0;
@@ -1603,7 +1603,7 @@ var ChatViewPane = class extends ViewPane {
     ocNewChat.setAttribute("aria-label", "\u65b0\u5efa\u5bf9\u8bdd");
     ocNewChat.title = "\u65b0\u5efa\u5bf9\u8bdd";
     this._register(addDisposableListener(ocNewChat, EventType.CLICK, (e) => { EventHelper.stop(e, true); this.commandService.executeCommand(ACTION_ID_NEW_CHAT, this.getActionsContext()); }));
-    // OpenCode: 标题行「权限」按钮——工具权限模式与 MCP 工具权限（设置 opencode.chat.permissionMode / opencode.chat.mcpPermissions）
+    // AllDe: 标题行「权限」按钮——工具权限模式与 MCP 工具权限（设置 allde.chat.permissionMode / allde.chat.mcpPermissions）
     const ocPerm = this.ocPermissionButton = append(sessionsTitleContainer, $("a.oc-sessions-permission"));
     ocPerm.setAttribute("role", "button");
     ocPerm.setAttribute("aria-haspopup", "menu");
@@ -1615,7 +1615,7 @@ var ChatViewPane = class extends ViewPane {
     this._register(this.configurationService.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration(OC_PERMISSION_MODE_SETTING) || e.affectsConfiguration(OC_MCP_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_CATEGORY_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_TOOL_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_SANDBOX_SETTING)) this.ocRefreshPermissionUi();
     }));
-    // session-cfg-20261127: 「人设」按钮放在输入框下方「权限」右边（原 rules-ws-v2 标题行按钮已移除），点开是菜单：OpenCode 默认 / 人设库 / 管理人设…
+    // session-cfg-20261127: 「人设」按钮放在输入框下方「权限」右边（原 rules-ws-v2 标题行按钮已移除），点开是菜单：AllDe 默认 / 人设库 / 管理人设…
     // 新对话（还没有消息）改的是外部人设（只影响之后的新对话）；有消息的对话改的只是这个对话
     const ocPersona = this.ocPersonaButton = append(sessionsTitleContainer, $("a.oc-sessions-permission.oc-sessions-persona"));
     ocPersona.setAttribute("role", "button");
@@ -1640,11 +1640,11 @@ var ChatViewPane = class extends ViewPane {
       }));
     } catch {}
     this.ocScheduleSessionCfgMigration(0);
-    // OpenCode: 标题行右侧的当前对话工作区选择
+    // AllDe: 标题行右侧的当前对话工作区选择
     const ocChip = this.ocWorkspaceChip = append(sessionsTitleContainer, $("a.oc-session-workspace-chip"));
     ocChip.setAttribute("role", "button");
     ocChip.tabIndex = 0;
-    // OpenCode: 工作区选择在按钮正下方弹出（不再使用顶部的 QuickPick 搜索框）
+    // AllDe: 工作区选择在按钮正下方弹出（不再使用顶部的 QuickPick 搜索框）
     ocChip.setAttribute("aria-haspopup", "menu");
     const ocPick = (e) => { EventHelper.stop(e, true); void this.ocShowWorkspaceMenu(ocChip); };
     this._register(addDisposableListener(ocChip, EventType.CLICK, ocPick));
@@ -1672,7 +1672,7 @@ var ChatViewPane = class extends ViewPane {
         return !this._widget || this._widget.isEmpty();
       },
       overrideSessionOpenOptions: (openEvent) => {
-        // OpenCode sessions-click-1717: 单击（非中键、非并排打开）= 进入该对话全页，列表隐藏，左上角「返回」
+        // AllDe sessions-click-1717: 单击（非中键、非并排打开）= 进入该对话全页，列表隐藏，左上角「返回」
         const rawEv = openEvent.browserEvent?.browserEvent ?? openEvent.browserEvent;
         const hasMod = Boolean(rawEv?.ctrlKey || rawEv?.metaKey || rawEv?.shiftKey);
         const ocEnter = !hasMod && !openEvent.sideBySide && rawEv?.button !== 1 && !!openEvent.element?.resource;
@@ -1722,7 +1722,7 @@ var ChatViewPane = class extends ViewPane {
   ocPermissionMode() {
     const p = this.ocSessionPerm();
     if (p) return p.mode;
-    return normalizeOpenCodePermissionMode(this.configurationService.getValue(OC_PERMISSION_MODE_SETTING));
+    return normalizeAllDePermissionMode(this.configurationService.getValue(OC_PERMISSION_MODE_SETTING));
   }
   ocSandboxEnabled() {
     const p = this.ocSessionPerm();
@@ -1828,7 +1828,7 @@ var ChatViewPane = class extends ViewPane {
     else delete current[key];
     return this.ocUpdatePermissionSetting(setting, current);
   }
-  // OpenCode: 对话工作区下拉菜单（参考 Cursor：最近项目、打开文件夹、在新窗口打开、在资源管理器中显示、复制路径、从最近移除）
+  // AllDe: 对话工作区下拉菜单（参考 Cursor：最近项目、打开文件夹、在新窗口打开、在资源管理器中显示、复制路径、从最近移除）
   async ocShowWorkspaceMenu(anchor) {
     const resource = this._widget?.viewModel?.sessionResource ?? ocToResource();
     if (!resource) return;
@@ -1870,36 +1870,36 @@ var ChatViewPane = class extends ViewPane {
     };
     const info = (id, label) => toAction({ id, label, enabled: false, run: () => void 0 });
     const actions = [];
-    actions.push(info("opencode.ws.current", current ? `当前：${ocWsLabel(current)}${current.path ? `（${current.path}）` : ""}${stored ? "" : "（默认）"}` : "当前对话未选择工作区"));
-    actions.push(info("opencode.ws.scope", started ? "只改这个对话" : "新对话配置：不影响已有对话"));
+    actions.push(info("allde.ws.current", current ? `当前：${ocWsLabel(current)}${current.path ? `（${current.path}）` : ""}${stored ? "" : "（默认）"}` : "当前对话未选择工作区"));
+    actions.push(info("allde.ws.scope", started ? "只改这个对话" : "新对话配置：不影响已有对话"));
     if (entries.length) {
-      actions.push(new Separator(), info("opencode.ws.recentHeader", "最近使用"));
+      actions.push(new Separator(), info("allde.ws.recentHeader", "最近使用"));
       entries.slice(0, 12).forEach((entry, i) => {
         const k = entry.path.toLowerCase();
         const tags = [openFolders.has(k) ? "当前打开" : "", entry.path].filter(Boolean).join(" · ");
-        actions.push(toAction({ id: `opencode.ws.pick.${i}`, label: `${entry.name || ocWsBasename(entry.path)}`, tooltip: tags, checked: k === currentKey, run: () => apply(entry) }));
+        actions.push(toAction({ id: `allde.ws.pick.${i}`, label: `${entry.name || ocWsBasename(entry.path)}`, tooltip: tags, checked: k === currentKey, run: () => apply(entry) }));
       });
     }
     actions.push(new Separator());
-    actions.push(toAction({ id: "opencode.ws.browse", label: "打开文件夹…", run: async () => {
+    actions.push(toAction({ id: "allde.ws.browse", label: "打开文件夹…", run: async () => {
       const uris = await fileDialog.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: "选择对话工作区", openLabel: "选择" });
       const uri = uris?.[0];
       if (uri) apply({ kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) });
     } }));
-    actions.push(toAction({ id: "opencode.ws.home", label: "无工作区 / 用户目录", checked: current?.kind === "home", run: () => apply({ kind: "home", path: "", name: "用户目录" }) }));
+    actions.push(toAction({ id: "allde.ws.home", label: "无工作区 / 用户目录", checked: current?.kind === "home", run: () => apply({ kind: "home", path: "", name: "用户目录" }) }));
     if (current?.path) {
       const uri = URI.file(current.path);
       const more = [
-        toAction({ id: "opencode.ws.reveal", label: isWindows ? "在文件资源管理器中显示" : "在系统文件管理器中显示", run: () => this.commandService.executeCommand("revealFileInOS", uri) }),
-        toAction({ id: "opencode.ws.copyPath", label: "复制路径", run: () => anchor.ownerDocument?.defaultView?.navigator?.clipboard?.writeText(current.path) }),
-        toAction({ id: "opencode.ws.openWindow", label: "在新窗口中打开此文件夹", run: () => this.commandService.executeCommand("vscode.openFolder", uri, { forceNewWindow: true }) }),
-        toAction({ id: "opencode.ws.openHere", label: "在当前窗口中打开此文件夹", enabled: !openFolders.has(current.path.toLowerCase()), run: () => this.commandService.executeCommand("vscode.openFolder", uri, { forceNewWindow: false }) })
+        toAction({ id: "allde.ws.reveal", label: isWindows ? "在文件资源管理器中显示" : "在系统文件管理器中显示", run: () => this.commandService.executeCommand("revealFileInOS", uri) }),
+        toAction({ id: "allde.ws.copyPath", label: "复制路径", run: () => anchor.ownerDocument?.defaultView?.navigator?.clipboard?.writeText(current.path) }),
+        toAction({ id: "allde.ws.openWindow", label: "在新窗口中打开此文件夹", run: () => this.commandService.executeCommand("vscode.openFolder", uri, { forceNewWindow: true }) }),
+        toAction({ id: "allde.ws.openHere", label: "在当前窗口中打开此文件夹", enabled: !openFolders.has(current.path.toLowerCase()), run: () => this.commandService.executeCommand("vscode.openFolder", uri, { forceNewWindow: false }) })
       ];
-      actions.push(new Separator(), new SubmenuAction("opencode.ws.more", "当前工作区", more));
+      actions.push(new Separator(), new SubmenuAction("allde.ws.more", "当前工作区", more));
     }
     const removable = entries.filter((e) => savedRecent.has(e.path.toLowerCase()) && e.path.toLowerCase() !== currentKey);
     if (removable.length) {
-      actions.push(new SubmenuAction("opencode.ws.remove", "从最近使用中移除", removable.map((entry, i) => toAction({ id: `opencode.ws.remove.${i}`, label: entry.name || ocWsBasename(entry.path), tooltip: entry.path, run: () => {
+      actions.push(new SubmenuAction("allde.ws.remove", "从最近使用中移除", removable.map((entry, i) => toAction({ id: `allde.ws.remove.${i}`, label: entry.name || ocWsBasename(entry.path), tooltip: entry.path, run: () => {
         const left = ocRecentWorkspaces(storage).filter((r) => r.path.toLowerCase() !== entry.path.toLowerCase());
         storage.store(OC_RECENT_WS_KEY, JSON.stringify(left), -1 /* APPLICATION */, 1 /* MACHINE */);
       } }))));
@@ -1938,20 +1938,20 @@ var ChatViewPane = class extends ViewPane {
       if (category.follow) return categoryEffective(OC_PERMISSION_CATEGORIES.find((c) => c.id === category.follow));
       return defaultLabel(category.defaults?.[mode]);
     };
-    const actions = OC_PERMISSION_MODES.map((m) => toAction({ id: `opencode.permission.mode.${m.id}`, label: m.label, tooltip: m.detail, checked: m.id === mode, run: () => this.ocUpdatePermissionSetting(OC_PERMISSION_MODE_SETTING, m.id) }));
+    const actions = OC_PERMISSION_MODES.map((m) => toAction({ id: `allde.permission.mode.${m.id}`, label: m.label, tooltip: m.detail, checked: m.id === mode, run: () => this.ocUpdatePermissionSetting(OC_PERMISSION_MODE_SETTING, m.id) }));
     // MCP：按服务器 / 按工具（mcpPermissions），工具 > 服务器 > MCP 类别 > 模式
     const mcpCategoryLabel = categoryEffective(OC_PERMISSION_CATEGORIES.find((c) => c.id === "mcp"));
     const servers = this.ocMcpServers();
     const serverItems = servers.length ? servers.map(([label, tools]) => {
       const serverRule = perms.servers[label];
-      const children = decisionItems(`opencode.permission.mcp.server.${label}`, serverRule, `\u8ddf\u968f\u300cMCP \u5de5\u5177\u300d\uff08${mcpCategoryLabel}\uff09`, (decision) => this.ocSetMcpPermission("servers", label, decision));
+      const children = decisionItems(`allde.permission.mcp.server.${label}`, serverRule, `\u8ddf\u968f\u300cMCP \u5de5\u5177\u300d\uff08${mcpCategoryLabel}\uff09`, (decision) => this.ocSetMcpPermission("servers", label, decision));
       const toolItems = tools.slice().sort((a, b) => String(a.displayName || a.id).localeCompare(String(b.displayName || b.id))).map((tool) => {
         const toolRule = perms.tools[tool.id];
         const name = String(tool.displayName || tool.toolReferenceName || tool.id);
-        return new SubmenuAction(`opencode.permission.mcp.tool.${tool.id}`, toolRule ? `${name}\uff08${OC_PERMISSION_DECISION_LABEL[toolRule]}\uff09` : name, decisionItems(`opencode.permission.mcp.tool.${tool.id}`, toolRule, "\u8ddf\u968f\u670d\u52a1\u5668", (decision) => this.ocSetMcpPermission("tools", tool.id, decision)));
+        return new SubmenuAction(`allde.permission.mcp.tool.${tool.id}`, toolRule ? `${name}\uff08${OC_PERMISSION_DECISION_LABEL[toolRule]}\uff09` : name, decisionItems(`allde.permission.mcp.tool.${tool.id}`, toolRule, "\u8ddf\u968f\u670d\u52a1\u5668", (decision) => this.ocSetMcpPermission("tools", tool.id, decision)));
       });
       if (toolItems.length) children.push(new Separator(), ...toolItems);
-      return new SubmenuAction(`opencode.permission.mcp.server.${label}`, `${label}\uff08${serverRule ? OC_PERMISSION_DECISION_LABEL[serverRule] : "\u8ddf\u968f"}\uff09`, children);
+      return new SubmenuAction(`allde.permission.mcp.server.${label}`, `${label}\uff08${serverRule ? OC_PERMISSION_DECISION_LABEL[serverRule] : "\u8ddf\u968f"}\uff09`, children);
     }) : [];
     const categoryItems = OC_PERMISSION_CATEGORIES.map((category) => {
       const rule = categoryRules[category.id];
@@ -1960,32 +1960,32 @@ var ChatViewPane = class extends ViewPane {
       const inheritLabel = followTarget ? `\u8ddf\u968f\u300c${followTarget.label}\u300d\uff08${categoryEffective(followTarget)}\uff09` : `\u8ddf\u968f\u6a21\u5f0f\uff08${modeMeta.label}\uff1a${defaultLabel(category.defaults?.[mode])}\uff09`;
       const children = [];
       const toolNames = category.tools ? category.tools.slice() : category.prefix ? Object.keys(toolRules).filter((name) => name.startsWith(category.prefix)).sort() : [];
-      children.push(...decisionItems(`opencode.permission.cat.${category.id}`, rule, inheritLabel, setCategory));
+      children.push(...decisionItems(`allde.permission.cat.${category.id}`, rule, inheritLabel, setCategory));
       if (category.mcp) {
         if (serverItems.length) children.push(new Separator(), ...serverItems);
       }
       else if (toolNames.length) {
         children.push(new Separator(), ...toolNames.map((name) => {
           const toolRule = toolRules[name];
-          return new SubmenuAction(`opencode.permission.tool.${name}`, toolRule ? `${name}\uff08${OC_PERMISSION_DECISION_LABEL[toolRule]}\uff09` : name, decisionItems(`opencode.permission.tool.${name}`, toolRule, `\u8ddf\u968f\u7c7b\u522b\uff08${categoryEffective(category)}\uff09`, (decision) => this.ocSetMapPermission(OC_TOOL_PERMISSIONS_SETTING, this.ocToolPermissions(), name, decision)));
+          return new SubmenuAction(`allde.permission.tool.${name}`, toolRule ? `${name}\uff08${OC_PERMISSION_DECISION_LABEL[toolRule]}\uff09` : name, decisionItems(`allde.permission.tool.${name}`, toolRule, `\u8ddf\u968f\u7c7b\u522b\uff08${categoryEffective(category)}\uff09`, (decision) => this.ocSetMapPermission(OC_TOOL_PERMISSIONS_SETTING, this.ocToolPermissions(), name, decision)));
         }));
       }
-      return new SubmenuAction(`opencode.permission.cat.${category.id}`, `${category.label}\uff08${rule ? OC_PERMISSION_DECISION_LABEL[rule] : "\u8ddf\u968f"}\uff09`, children);
+      return new SubmenuAction(`allde.permission.cat.${category.id}`, `${category.label}\uff08${rule ? OC_PERMISSION_DECISION_LABEL[rule] : "\u8ddf\u968f"}\uff09`, children);
     });
     const hasOverrides = Object.keys(categoryRules).length || Object.keys(toolRules).length;
-    if (hasOverrides) categoryItems.push(new Separator(), toAction({ id: "opencode.permission.more.reset", label: "\u5168\u90e8\u7c7b\u522b\u4e0e\u5355\u4e2a\u5de5\u5177\u6062\u590d\u8ddf\u968f\uff08\u4e0d\u542b MCP\uff09", run: async () => {
+    if (hasOverrides) categoryItems.push(new Separator(), toAction({ id: "allde.permission.more.reset", label: "\u5168\u90e8\u7c7b\u522b\u4e0e\u5355\u4e2a\u5de5\u5177\u6062\u590d\u8ddf\u968f\uff08\u4e0d\u542b MCP\uff09", run: async () => {
       await this.ocUpdatePermissionSetting(OC_CATEGORY_PERMISSIONS_SETTING, {});
       await this.ocUpdatePermissionSetting(OC_TOOL_PERMISSIONS_SETTING, {});
     } }));
     const sandboxOn = isWindows && this.ocSandboxEnabled();
     actions.push(new Separator(), toAction({
-      id: "opencode.permission.sandbox",
+      id: "allde.permission.sandbox",
       label: isWindows ? OC_SANDBOX_LABEL : `${OC_SANDBOX_LABEL}\uff08\u4ec5 Windows\uff09`,
       tooltip: isWindows ? (sandboxOn ? "\u5df2\u5f00\u542f\uff1aAI \u8fd0\u884c\u7684\u7ec8\u7aef\u547d\u4ee4\u4ee5\u4f4e\u5b8c\u6574\u6027\u8fd0\u884c\uff0c\u53ea\u80fd\u5199\u5165\u5de5\u4f5c\u533a\uff1b\u70b9\u51fb\u5173\u95ed" : "\u70b9\u51fb\u5f00\u542f\uff1aAI \u8fd0\u884c\u7684\u7ec8\u7aef\u547d\u4ee4\u53ea\u80fd\u5199\u5165\u5de5\u4f5c\u533a\uff08\u4e0d\u9650\u5236\u8bfb\u53d6\u4e0e\u7f51\u7edc\uff09") : "\u5f53\u524d\u5e73\u53f0\u6ca1\u6709\u53ef\u7528\u7684\u7ec8\u7aef\u6c99\u7bb1",
       checked: sandboxOn,
       enabled: isWindows,
       run: () => this.ocToggleSandbox()
-    }), new Separator(), new SubmenuAction("opencode.permission.more", "\u66f4\u591a", categoryItems));
+    }), new Separator(), new SubmenuAction("allde.permission.more", "\u66f4\u591a", categoryItems));
     return actions;
   }
   ocShowPermissionMenu(anchor) {
@@ -2019,7 +2019,7 @@ var ChatViewPane = class extends ViewPane {
   }
   ocApplySessionsMode(chatOpen) {
     const c = this.viewPaneContainer;
-    // OpenCode: 窄面板（上下排列）打开对话时不显示对话列表，只留左上角「返回」；空间够时（左右排列）不走这里
+    // AllDe: 窄面板（上下排列）打开对话时不显示对话列表，只留左上角「返回」；空间够时（左右排列）不走这里
     if (c) {
       c.classList.toggle("oc-sessions-compact", chatOpen);
       c.classList.toggle("oc-sessions-collapsed", chatOpen);
@@ -2079,7 +2079,7 @@ var ChatViewPane = class extends ViewPane {
   // session-cfg-20261127: 「人设」按钮
   async ocLoadPersonaState(tries = 0) {
     try {
-      const st = await this.commandService.executeCommand("opencode.persona.state");
+      const st = await this.commandService.executeCommand("allde.persona.state");
       if (st && typeof st === "object") ocPersonaStateCache = st;
     } catch {
       if (tries > 0) setTimeout(() => void this.ocLoadPersonaState(tries - 1), 3e3);
@@ -2118,7 +2118,7 @@ var ChatViewPane = class extends ViewPane {
         ocStoreSessionCfg(this.storageService, res, next);
         ocNotifySessionCfg(res, next);
       } else {
-        await this.commandService.executeCommand("opencode.persona.select", "chat", id);
+        await this.commandService.executeCommand("allde.persona.select", "chat", id);
         await this.ocLoadPersonaState(0);
       }
     } catch (error2) {
@@ -2131,12 +2131,12 @@ var ChatViewPane = class extends ViewPane {
     const cur = this.ocCurrentPersona();
     const lib = Array.isArray(ocPersonaStateCache?.library) ? ocPersonaStateCache.library : [];
     const actions = [
-      toAction({ id: "opencode.persona.scope", label: cur.started ? "\u53ea\u6539\u8fd9\u4e2a\u5bf9\u8bdd" : "\u65b0\u5bf9\u8bdd\u914d\u7f6e\uff1a\u4e0d\u5f71\u54cd\u5df2\u6709\u5bf9\u8bdd", enabled: false, run: () => void 0 }),
+      toAction({ id: "allde.persona.scope", label: cur.started ? "\u53ea\u6539\u8fd9\u4e2a\u5bf9\u8bdd" : "\u65b0\u5bf9\u8bdd\u914d\u7f6e\uff1a\u4e0d\u5f71\u54cd\u5df2\u6709\u5bf9\u8bdd", enabled: false, run: () => void 0 }),
       new Separator(),
-      toAction({ id: "opencode.persona.pick.default", label: "\u65e0\uff08\u4e0d\u52a0\u4eba\u8bbe\uff09", tooltip: "\u4e0d\u6ce8\u5165\u989d\u5916\u4eba\u8bbe\u63d0\u793a\u8bcd", checked: !cur.id, run: () => this.ocSetPersona("") }),
-      ...lib.map((x, i) => toAction({ id: `opencode.persona.pick.${i}`, label: String(x.name || x.id), checked: cur.id === x.id, run: () => this.ocSetPersona(String(x.id)) })),
+      toAction({ id: "allde.persona.pick.default", label: "\u65e0\uff08\u4e0d\u52a0\u4eba\u8bbe\uff09", tooltip: "\u4e0d\u6ce8\u5165\u989d\u5916\u4eba\u8bbe\u63d0\u793a\u8bcd", checked: !cur.id, run: () => this.ocSetPersona("") }),
+      ...lib.map((x, i) => toAction({ id: `allde.persona.pick.${i}`, label: String(x.name || x.id), checked: cur.id === x.id, run: () => this.ocSetPersona(String(x.id)) })),
       new Separator(),
-      toAction({ id: "opencode.persona.manage", label: "\u7ba1\u7406\u4eba\u8bbe\u2026", run: () => this.commandService.executeCommand("opencode.persona.manage", cur.id) })
+      toAction({ id: "allde.persona.manage", label: "\u7ba1\u7406\u4eba\u8bbe\u2026", run: () => this.commandService.executeCommand("allde.persona.manage", cur.id) })
     ];
     let viewportWatcher;
     if (this.ocMenuCapture) { this.ocMenuCapture(actions); return; }
@@ -2154,7 +2154,7 @@ var ChatViewPane = class extends ViewPane {
       viewportWatcher = ocWatchMenuViewport(anchor.ownerDocument, "oc-permission-menu");
     } catch {}
   }
-  // 升级后第一次启动：把已有的（有消息的）对话按当时的外部配置固定一次；子智能体选项同样固定（opencode.chat.sessionSubagentOptions 会固定未保存的对话）
+  // 升级后第一次启动：把已有的（有消息的）对话按当时的外部配置固定一次；子智能体选项同样固定（allde.chat.sessionSubagentOptions 会固定未保存的对话）
   ocScheduleSessionCfgMigration(attempt) {
     if (this.storageService.getBoolean(OC_SESSION_CFG_MIGRATED_KEY, -1 /* APPLICATION */, false)) return;
     setTimeout(async () => {
@@ -2168,13 +2168,13 @@ var ChatViewPane = class extends ViewPane {
           if (!key.startsWith("vscode-chat-session://local/")) continue;
           if (ocGetSessionCfg(this.storageService, key)) continue;
           ocFreezeSession(sess.resource, typeof ocPersonaStateCache?.chat?.id === "string" ? ocPersonaStateCache.chat.id : void 0);
-          try { await this.commandService.executeCommand("opencode.chat.sessionSubagentOptions", key); } catch {}
+          try { await this.commandService.executeCommand("allde.chat.sessionSubagentOptions", key); } catch {}
           n++;
         }
         this.storageService.store(OC_SESSION_CFG_MIGRATED_KEY, true, -1 /* APPLICATION */, 1 /* MACHINE */);
-        this.logService.info(`[opencode] session config: froze ${n} existing conversation(s)`);
+        this.logService.info(`[allde] session config: froze ${n} existing conversation(s)`);
       } catch (error2) {
-        this.logService.warn(`[opencode] session config migration failed: ${toErrorMessage(error2)}`);
+        this.logService.warn(`[allde] session config migration failed: ${toErrorMessage(error2)}`);
       }
     }, attempt ? 3e3 : 4e3);
   }
@@ -2214,11 +2214,11 @@ var ChatViewPane = class extends ViewPane {
       newSessionsContainerVisible = false;
     } else {
       if (this.sessionsViewerOrientation === 1 /* Stacked */) {
-        // OpenCode: 窄面板（上下排列）下对话列表常驻：空对话时作为主页铺满，打开对话时收为顶部可折叠区域
-        newSessionsContainerVisible = this._sessionsListSuppressionCount === 0 && !this.welcomeController?.isShowingWelcome.get() && !this.ocIsChatOpen(); // OpenCode: 窄面板打开对话时整块隐藏，只用左上角 ← 返回
+        // AllDe: 窄面板（上下排列）下对话列表常驻：空对话时作为主页铺满，打开对话时收为顶部可折叠区域
+        newSessionsContainerVisible = this._sessionsListSuppressionCount === 0 && !this.welcomeController?.isShowingWelcome.get() && !this.ocIsChatOpen(); // AllDe: 窄面板打开对话时整块隐藏，只用左上角 ← 返回
       } else {
         newSessionsContainerVisible = !this.welcomeController?.isShowingWelcome.get() && // welcome not showing
-        !!this.lastDimensions && this.lastDimensions.width >= ChatViewPane.SESSIONS_SIDEBAR_VIEW_MIN_WIDTH && !this.ocSessionFocusActive(); // OpenCode sessions-click-1717: 单击进入对话后列表隐藏
+        !!this.lastDimensions && this.lastDimensions.width >= ChatViewPane.SESSIONS_SIDEBAR_VIEW_MIN_WIDTH && !this.ocSessionFocusActive(); // AllDe sessions-click-1717: 单击进入对话后列表隐藏
       }
     }
     this.viewPaneContainer.classList.toggle("has-sessions-control", newSessionsContainerVisible);
@@ -2305,7 +2305,7 @@ var ChatViewPane = class extends ViewPane {
       }
     ));
     this._widget.render(chatControlsContainer, parent);
-    // OpenCode: 工作区与权限按钮移到对话输入框下方
+    // AllDe: 工作区与权限按钮移到对话输入框下方
     this.ocChatControlsContainer = chatControlsContainer;
     if (!this.ocMountInputChips()) {
       const win = getWindow(chatControlsContainer);
@@ -2316,7 +2316,7 @@ var ChatViewPane = class extends ViewPane {
     }
     this._register(this._widget.onDidChangeViewModel(() => this.ocMountInputChips()));
     this.bridgeSessionView = this._register(this.instantiationService.createInstance(
-      OpenCodeBridgeSessionView,
+      AllDeBridgeSessionView,
       chatControlsContainer,
       taskShelfParent,
       () => this.relayout()
@@ -2342,7 +2342,7 @@ var ChatViewPane = class extends ViewPane {
     return this._widget;
   }
   ocCreateSessionBackBar(parent) {
-    // OpenCode sessions-click-1717: 对话全页模式下左上角的「返回」按钮（回到列表页 = 新的空对话 + 会话列表）
+    // AllDe sessions-click-1717: 对话全页模式下左上角的「返回」按钮（回到列表页 = 新的空对话 + 会话列表）
     const bar = this.ocBackBar = append(parent, $(".oc-session-back-bar"));
     bar.style.display = "none";
     const back = append(bar, $("a.oc-session-back"));
@@ -2413,7 +2413,7 @@ var ChatViewPane = class extends ViewPane {
     this._register(chatWidget.onDidChangeViewModel(() => {
       const model = chatWidget.viewModel?.model;
       this.titleControl?.update(model);
-      // OpenCode sessions-click-1717: 切到别的对话（新建等）时退出全页模式；进入/退出时刷新列表显隐
+      // AllDe sessions-click-1717: 切到别的对话（新建等）时退出全页模式；进入/退出时刷新列表显隐
       {
         const ocCur = chatWidget.viewModel?.sessionResource;
         if (this.ocFocusedSessionResource && ocCur && !isEqual2(ocCur, this.ocFocusedSessionResource)) {
@@ -2775,7 +2775,7 @@ var ChatViewPane = class extends ViewPane {
     const titleHeight = this.titleControl?.getHeight() ?? 0;
     remainingHeight -= titleHeight;
     const { heightReduction: ocSessionsHeightReduction, widthReduction } = this.layoutSessionsControl(remainingHeight, remainingWidth);
-    const heightReduction = ocSessionsHeightReduction + (this.ocBackBar && this.ocBackBar.style.display !== "none" ? this.ocBackBar.offsetHeight || 26 : 0); // OpenCode sessions-click-1717
+    const heightReduction = ocSessionsHeightReduction + (this.ocBackBar && this.ocBackBar.style.display !== "none" ? this.ocBackBar.offsetHeight || 26 : 0); // AllDe sessions-click-1717
     const inputMaxHeight = this.sessionsViewerOrientation === 1 /* Stacked */ ? remainingHeight : void 0;
     if (layoutInput) {
       this._widget.setInputPartMaxHeightOverride(inputMaxHeight);
@@ -3004,7 +3004,7 @@ function createOpenCodeEditorOverflowDomNode(owner, parent) {
     return void 0;
   }
 }
-function installOpenCodeChatSessionControls(owner, widget, container) {
+function installAllDeChatSessionControls(owner, widget, container) {
   if (!owner || !widget || !container) return void 0;
   const services = owner.instantiationService.invokeFunction((accessor) => {
     let agentSessionsService, chatWidgetService, logService;
@@ -3114,4 +3114,4 @@ function installOpenCodeChatSessionControls(owner, widget, container) {
   }
   return ctrl;
 }
-export { ChatViewPane, createOpenCodeEditorOverflowDomNode, installOpenCodeChatSessionControls };
+export { ChatViewPane, createOpenCodeEditorOverflowDomNode, installAllDeChatSessionControls };

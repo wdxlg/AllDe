@@ -1,9 +1,9 @@
-// floatball.mjs — OpenCode「悬浮球」扩展部分（floatball-20261125）
-// 主进程（006-main.js/opencode-floatball.mjs）管悬浮球 / 面板窗口、全局快捷键、截图、剪贴板；
+// floatball.mjs — AllDe「悬浮球」扩展部分（floatball-20261125）
+// 主进程（006-main.js/allde-floatball.mjs）管悬浮球 / 面板窗口、全局快捷键、截图、剪贴板；
 // 这里在 127.0.0.1 随机端口上提供面板页面（media/floatball/）和接口，发消息 / 停止 / 读回复全部复用电脑上的聊天：
-//   发送 = 工作台命令 opencode.chat.floatBall（打开共享对话或新建 → 附图 → workbench.action.chat.open），
-//   回复 = 共享记录 opencode.workspaceHub.readChat + ocWrNormalizeChat（与网页端同一份），
-//   审批 = opencode.chat.pendingConfirmations / resolveConfirmation。所以悬浮球里的对话就是主面板对话列表里的对话。
+//   发送 = 工作台命令 allde.chat.floatBall（打开共享对话或新建 → 附图 → workbench.action.chat.open），
+//   回复 = 共享记录 allde.workspaceHub.readChat + ocWrNormalizeChat（与网页端同一份），
+//   审批 = allde.chat.pendingConfirmations / resolveConfirmation。所以悬浮球里的对话就是主面板对话列表里的对话。
 // 与主进程只通过 <userData>/floatball/ 下的小文件交换（config.json / endpoint.json / command.json / status.json）。
 import { ocWrNormalizeChat } from "./web-remote.mjs";
 
@@ -58,7 +58,7 @@ function ocRegisterFloatBall(context, output2) {
   let port = 0;
 
   // ---- 设置 ----
-  const conf = () => vscode.workspace.getConfiguration("opencode.floatBall");
+  const conf = () => vscode.workspace.getConfiguration("allde.floatBall");
   const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
   const settings = () => {
     const c = conf();
@@ -128,14 +128,14 @@ function ocRegisterFloatBall(context, output2) {
   const checkHotkey = () => {
     const s = settings(), st = readJson(F.status);
     if (!s.enabled || !s.hotkey.trim() || !st || st.hotkeyOk !== false) return;
-    void vscode.window.showWarningMessage(`悬浮球快捷键「${s.hotkey}」注册失败（可能被其他程序占用或格式不对），请换一个。`, "打开悬浮球设置").then((a) => { if (a) void exec("workbench.action.openSettings", "opencode.floatBall"); });
+    void vscode.window.showWarningMessage(`悬浮球快捷键「${s.hotkey}」注册失败（可能被其他程序占用或格式不对），请换一个。`, "打开悬浮球设置").then((a) => { if (a) void exec("workbench.action.openSettings", "allde.floatBall"); });
   };
   writeConfig();
   disposables.push(vscode.workspace.onDidChangeConfiguration((e) => {
-    if (!e.affectsConfiguration("opencode.floatBall")) return;
+    if (!e.affectsConfiguration("allde.floatBall")) return;
     writeConfig();
     stateCache = { at: 0, p: null };
-    if (e.affectsConfiguration("opencode.floatBall.hotkey") || e.affectsConfiguration("opencode.floatBall.enabled")) setTimeout(checkHotkey, 2000);
+    if (e.affectsConfiguration("allde.floatBall.hotkey") || e.affectsConfiguration("allde.floatBall.enabled")) setTimeout(checkHotkey, 2000);
   }));
   try { disposables.push(vscode.window.onDidChangeActiveColorTheme(() => writeConfig())); } catch {}
   const sendCommand = (cmd) => writeJson(F.command, { seq: Date.now() + Math.random(), cmd });
@@ -158,7 +158,7 @@ function ocRegisterFloatBall(context, output2) {
   const snapshot = () => {
     const t = Date.now();
     if (snapCache.p && t - snapCache.at < 1200) return snapCache.p;
-    const p = exec("opencode.workspaceHub.snapshot");
+    const p = exec("allde.workspaceHub.snapshot");
     snapCache = { at: t, p };
     p.catch(() => { if (snapCache.p === p) snapCache = { at: 0, p: null }; });
     return p;
@@ -184,7 +184,7 @@ function ocRegisterFloatBall(context, output2) {
     await loopRequest(entry.base, id + "/cancel");
     clearTimeout(entry.timer); panelLoops.delete(id);
   }
-  const FLOAT_KEYS = "opencode.floatBall.chatKeys";
+  const FLOAT_KEYS = "allde.floatBall.chatKeys";
   const floatKeys = () => { const v = context.globalState.get(FLOAT_KEYS); return Array.isArray(v) ? v.filter((k) => typeof k === "string") : []; };
   const markFloat = (key) => { if (!key) return; const list = [key, ...floatKeys().filter((k) => k !== key)].slice(0, 300); void context.globalState.update(FLOAT_KEYS, list); };
   let queue = Promise.resolve();
@@ -193,7 +193,7 @@ function ocRegisterFloatBall(context, output2) {
   let stateCache = { at: 0, p: null };
   async function fbResource(key, writable = false) {
     if (!isKey(key)) throw new OcFbHttpError(400, "请指定目标对话。");
-    const record = await exec("opencode.workspaceHub.readChat", key);
+    const record = await exec("allde.workspaceHub.readChat", key);
     if (record?.key !== key || record.deleted || typeof record.sessionResource !== "string" || !record.sessionResource) throw new OcFbHttpError(409, "目标对话未同步或已改变。");
     if (writable) {
       const snap = await snapshot();
@@ -204,7 +204,7 @@ function ocRegisterFloatBall(context, output2) {
   const fbState = (model, resource) => {
     const t = Date.now(); const m = typeof model === "string" ? model.slice(0, 400) : "";
     if (stateCache.p && stateCache.m === m && stateCache.resource === resource && t - stateCache.at < 1000) return stateCache.p;
-    const p = exec("opencode.chat.floatBall", { action: "state", sessionResource: resource, ...(m ? { model: m } : {}) }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    const p = exec("allde.chat.floatBall", { action: "state", sessionResource: resource, ...(m ? { model: m } : {}) }).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
     stateCache = { at: t, p, m, resource };
     return p;
   };
@@ -240,12 +240,12 @@ function ocRegisterFloatBall(context, output2) {
       const st = await fbState(url.searchParams.get("model") || "", resource);
       let workspace = null;
       if (s.show.workspace) {
-        try { workspace = await exec("opencode.chat.webWorkspace", { action: "list", sessionResource: resource }); } catch {}
+        try { workspace = await exec("allde.chat.webWorkspace", { action: "list", sessionResource: resource }); } catch {}
       }
       let permission = "ask";
-      try { permission = String(vscode.workspace.getConfiguration("opencode.chat").get("permissionMode", "ask") || "ask"); } catch {}
+      try { permission = String(vscode.workspace.getConfiguration("allde.chat").get("permissionMode", "ask") || "ask"); } catch {}
       if (resource) {
-        try { const cfg = await exec("opencode.chat.sessionConfig", { op: "get", sessionResource: resource }); permission = String(cfg?.perm?.mode || permission); } catch {}
+        try { const cfg = await exec("allde.chat.sessionConfig", { op: "get", sessionResource: resource }); permission = String(cfg?.perm?.mode || permission); } catch {}
       }
       let models = Array.isArray(st?.models) ? st.models : null;
       if (!models) {
@@ -281,7 +281,7 @@ function ocRegisterFloatBall(context, output2) {
     if (p === "/fb/api/chat" && method === "GET") {
       const key = url.searchParams.get("key") || "";
       if (!isKey(key)) throw new OcFbHttpError(400, "对话标识无效。");
-      const [record, snap] = await Promise.all([exec("opencode.workspaceHub.readChat", key), snapshot().catch(() => void 0)]);
+      const [record, snap] = await Promise.all([exec("allde.workspaceHub.readChat", key), snapshot().catch(() => void 0)]);
       if (!record || record.deleted) throw new OcFbHttpError(404, "对话不存在（可能已在主面板删除）。");
       const view = ocWrNormalizeChat(record, snap?.workspaceId);
       const attachmentsOf = (r) => (Array.isArray(r?.variableData?.variables) ? r.variableData.variables : []).filter((v) => v && (v.kind === "image" || v.kind === "file" || v.kind === "directory")).slice(0, 12).map((v) => ({ kind: v.kind === "image" ? "image" : "file", name: String(v.name || "").slice(0, 120) }));
@@ -292,7 +292,7 @@ function ocRegisterFloatBall(context, output2) {
       // 共享记录在一轮结束时才完整写盘；生成中直接从电脑上的聊天模型取最后一轮（流式显示）
       if (running && record.sessionResource) {
         try {
-          const live = await exec("opencode.chat.floatBall", { action: "live", sessionResource: String(record.sessionResource) });
+          const live = await exec("allde.chat.floatBall", { action: "live", sessionResource: String(record.sessionResource) });
           if (live?.ok && Array.isArray(live.requests) && live.requests.length) {
             const lt = ocWrNormalizeChat({ data: { requests: live.requests }, active: live.busy === true }, "").turns[0];
             if (lt) {
@@ -309,7 +309,7 @@ function ocRegisterFloatBall(context, output2) {
       let approvals = [];
       const resource = String(record.sessionResource || "");
       if (running && resource) {
-        try { const r = await exec("opencode.chat.pendingConfirmations"); approvals = (r?.items || []).filter((i) => i && i.sessionResource === resource).slice(0, 10); } catch {}
+        try { const r = await exec("allde.chat.pendingConfirmations"); approvals = (r?.items || []).filter((i) => i && i.sessionResource === resource).slice(0, 10); } catch {}
       }
       // 等待确认时电脑上的这一轮还没结束（共享记录里可能被记成「已停止」）
       if (approvals.length && view.turns.length) { const lt = view.turns[view.turns.length - 1]; if (lt.state === "cancelled" || lt.state === "complete") lt.state = "input"; running = true; }
@@ -317,35 +317,35 @@ function ocRegisterFloatBall(context, output2) {
     }
     // fb-ctx-20261126：「添加上下文」下拉的数据（与聊天输入栏 "+" 下拉同源：当前文件 / 选区 / 已打开 / 工作区文件夹 / 问题 / 终端；搜索时加文件、文件夹、符号）
     if (p === "/fb/api/manage-providers" && method === "POST") {
-      await exec("opencode.chat.floatBall", { action: "manageProviders" });
+      await exec("allde.chat.floatBall", { action: "manageProviders" });
       return sendJson(res, 200, { ok: true });
     }
     if (p === "/fb/api/dictation") {
       const body = method === "POST" ? await readBody(req, 64 * 1024) : null;
       const set = method === "POST" && body && typeof body === "object" && body.key ? { key: String(body.key), value: String(body.value ?? "") } : undefined;
-      const r = await exec("opencode.chat.floatBall", { action: "dictation", set });
+      const r = await exec("allde.chat.floatBall", { action: "dictation", set });
       return sendJson(res, 200, r || { mic: "", micLabel: "", source: "mic", language: "zh" });
     }
     // fix37：思考强度 / 额外配置下拉的数据（与聊天输入栏的模型配置下拉同源，档位来自模型自己声明的配置）
     if (p === "/fb/api/model-config" && method === "GET") {
       const key = url.searchParams.get("key") || "";
       const resource = key ? await fbResource(key, true) : "";
-      const r = await exec("opencode.chat.floatBall", { action: "modelConfig", sessionResource: resource, model: String(url.searchParams.get("model") || "").slice(0, 400) });
+      const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: resource, model: String(url.searchParams.get("model") || "").slice(0, 400) });
       return sendJson(res, 200, r || { sections: [] });
     }
     if (p === "/fb/api/ctx" && method === "GET") {
-      const r = await exec("opencode.chat.floatBall", { action: "ctx" });
+      const r = await exec("allde.chat.floatBall", { action: "ctx" });
       return sendJson(res, 200, r || {});
     }
     if (p === "/fb/api/ctx-search" && method === "GET") {
       const q = String(url.searchParams.get("q") || "").slice(0, 200);
-      const r = await exec("opencode.chat.floatBall", { action: "ctxSearch", q });
+      const r = await exec("allde.chat.floatBall", { action: "ctxSearch", q });
       return sendJson(res, 200, r || { q, files: [], folders: [], symbols: [] });
     }
     if (p === "/fb/api/context" && method === "GET") {
       const what = url.searchParams.get("what") === "file" ? "file" : "selection";
       const ed = vscode.window.activeTextEditor || vscode.window.visibleTextEditors?.[0];
-      if (!ed) throw new OcFbHttpError(404, "OpenCode 里没有打开的编辑器。");
+      if (!ed) throw new OcFbHttpError(404, "AllDe 里没有打开的编辑器。");
       const doc = ed.document;
       const file = doc.uri.scheme === "file" ? doc.uri.fsPath : "";
       const name = file ? path.basename(file) : String(doc.uri.path || "").split("/").pop() || "未命名";
@@ -360,7 +360,7 @@ function ocRegisterFloatBall(context, output2) {
       return sendJson(res, 200, { kind: "selection", text: text.slice(0, 100000), truncated: text.length > 100000, name, path: file, language: doc.languageId, lines: `${s0.start.line + 1}-${s0.end.line + 1}` });
     }
     if (method !== "POST") throw new OcFbHttpError(405, "不支持的方法。");
-    // fb-redo-20261126：面板的语音输入。录音原样转给电脑上的语音识别服务（与网页端同一个，OPENCODE_SEE_NOW_ASR_*）
+    // fb-redo-20261126：面板的语音输入。录音原样转给电脑上的语音识别服务（与网页端同一个，ALLDE_SEE_NOW_ASR_*）
     // 识别「电脑声音」时先让本地识别服务开始录系统声音（WASAPI loopback），停止录音时把 id 一起交上去混音
     if (p === "/fb/api/asr-loop") {
       const action = url.searchParams.get("action") || "start";
@@ -373,7 +373,7 @@ function ocRegisterFloatBall(context, output2) {
         else throw new OcFbHttpError(410, "系统录音已结束。");
         return sendJson(res, 200, { ok: true });
       }
-      const base = String(process.env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      const base = String(process.env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
       // Never fall back to starting an older, uncancellable recorder.
       const r = await loopRequest(base, "start-cancellable"), id = String(r.id || "");
       if (!/^[a-f0-9]{32}$/.test(id)) throw new OcFbHttpError(502, "系统录音编号无效。");
@@ -396,14 +396,14 @@ function ocRegisterFloatBall(context, output2) {
       if (hasLoop && !panelLoops.has(loop)) throw new OcFbHttpError(410, "系统录音已结束。");
       if (!audio.length && source !== "system") throw new OcFbHttpError(400, "没有收到录音。");
       const env = process.env;
-      const base = hasLoop ? panelLoops.get(loop).base : String(env.OPENCODE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
+      const base = hasLoop ? panelLoops.get(loop).base : String(env.ALLDE_SEE_NOW_ASR_BASE_URL || "http://127.0.0.1:8765/v1").replace(/\/+$/, "");
       const ctype = String(req.headers["content-type"] || "audio/webm").split(";")[0].trim().toLowerCase();
       const ext = ctype.includes("ogg") ? "ogg" : ctype.includes("mp4") || ctype.includes("aac") ? "m4a" : ctype.includes("wav") ? "wav" : "webm";
       const boundary = "----ocfbasr" + crypto.randomBytes(12).toString("hex");
       const field = (name, value) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`, "utf8");
       const form = Buffer.concat([
-        field("model", env.OPENCODE_SEE_NOW_ASR_MODEL || "whisper-1"),
-        field("language", /^(zh|auto|en|ja|ko)$/.test(url.searchParams.get("lang") || "") ? url.searchParams.get("lang") : (env.OPENCODE_SEE_NOW_ASR_LANGUAGE || "zh")),
+        field("model", env.ALLDE_SEE_NOW_ASR_MODEL || "whisper-1"),
+        field("language", /^(zh|auto|en|ja|ko)$/.test(url.searchParams.get("lang") || "") ? url.searchParams.get("lang") : (env.ALLDE_SEE_NOW_ASR_LANGUAGE || "zh")),
         ...(hasLoop ? [field("source", source), field("loopback_id", loop)] : []),
         ...(audio.length ? [Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="speech.${ext}"\r\nContent-Type: ${ctype}\r\n\r\n`, "utf8"), audio, Buffer.from("\r\n")] : []),
         Buffer.from(`--${boundary}--\r\n`, "utf8")
@@ -411,7 +411,7 @@ function ocRegisterFloatBall(context, output2) {
       const target = new URL(base + "/audio/transcriptions");
       const text = await new Promise((resolve, reject) => {
         const mod = target.protocol === "https:" ? require("node:https") : http;
-        const r = mod.request(target, { method: "POST", timeout: 180000, headers: { "content-type": `multipart/form-data; boundary=${boundary}`, "content-length": String(form.length), ...(env.OPENCODE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${env.OPENCODE_SEE_NOW_ASR_KEY}` } : {}) } }, (res2) => {
+        const r = mod.request(target, { method: "POST", timeout: 180000, headers: { "content-type": `multipart/form-data; boundary=${boundary}`, "content-length": String(form.length), ...(env.ALLDE_SEE_NOW_ASR_KEY ? { authorization: `Bearer ${env.ALLDE_SEE_NOW_ASR_KEY}` } : {}) } }, (res2) => {
           const parts = []; res2.on("data", (c) => parts.push(c));
           res2.on("end", () => {
             const raw = Buffer.concat(parts).toString("utf8");
@@ -474,12 +474,12 @@ function ocRegisterFloatBall(context, output2) {
       }
       const model = body.model && typeof body.model === "object" ? { vendor: String(body.model.vendor || "").slice(0, 200), id: String(body.model.id || "").slice(0, 300) } : null;
       const draftConfig = !key && body.draftConfig && typeof body.draftConfig === "object" ? body.draftConfig : undefined;
-      const r = await serial(() => exec("opencode.chat.floatBall", { action: "send", key, sessionResource, text, model, draftConfig, mode: typeof body.mode === "string" ? body.mode.slice(0, 100) : "", images, files, contexts, workspace }));
+      const r = await serial(() => exec("allde.chat.floatBall", { action: "send", key, sessionResource, text, model, draftConfig, mode: typeof body.mode === "string" ? body.mode.slice(0, 100) : "", images, files, contexts, workspace }));
       bust();
       let actual = "";
       const resource = String(r?.sessionResource || "");
       for (let i = 0; i < 25 && resource && !actual; i++) {
-        try { const k = await exec("opencode.workspaceHub.chatKey", resource); if (isKey(k)) { const rec = await exec("opencode.workspaceHub.readChat", k).catch(() => null); if (rec && !rec.deleted && rec.sessionResource === resource) actual = k; } } catch {}
+        try { const k = await exec("allde.workspaceHub.chatKey", resource); if (isKey(k)) { const rec = await exec("allde.workspaceHub.readChat", k).catch(() => null); if (rec && !rec.deleted && rec.sessionResource === resource) actual = k; } } catch {}
         if (!actual) await delay(i < 5 ? 200 : 400);
       }
       if (!actual) {
@@ -494,22 +494,22 @@ function ocRegisterFloatBall(context, output2) {
     }
     if (p === "/fb/api/stop") {
       if (!isKey(body.key)) throw new OcFbHttpError(400, "必须指定要停止的对话。");
-      const record = await exec("opencode.workspaceHub.readChat", body.key).catch(() => null);
+      const record = await exec("allde.workspaceHub.readChat", body.key).catch(() => null);
       if (!record?.sessionResource || record.deleted || record.readOnly || (record.key && record.key !== body.key)) throw new OcFbHttpError(409, "目标会话不可用，没有停止任何对话。");
-      await exec("opencode.chat.floatBall", { action: "stop", sessionResource: String(record.sessionResource) });
+      await exec("allde.chat.floatBall", { action: "stop", sessionResource: String(record.sessionResource) });
       bust();
       return sendJson(res, 200, { ok: true });
     }
     if (p === "/fb/api/open") {
       if (!isKey(body.key)) throw new OcFbHttpError(400, "对话标识无效。");
-      await exec("opencode.chat.openSharedSession", body.key);
+      await exec("allde.chat.openSharedSession", body.key);
       return sendJson(res, 200, { ok: true });
     }
     if (p === "/fb/api/approve") {
       if (typeof body.sessionResource !== "string" || typeof body.id !== "string") throw new OcFbHttpError(400, "缺少审批信息。");
       const resource = await fbResource(body.key, true);
       if (resource !== body.sessionResource) throw new OcFbHttpError(409, "确认卡片不属于当前会话。");
-      const ok = await exec("opencode.chat.resolveConfirmation", { sessionResource: body.sessionResource, id: body.id, allow: body.allow === true, ...(typeof body.option === "string" ? { option: body.option } : {}) });
+      const ok = await exec("allde.chat.resolveConfirmation", { sessionResource: body.sessionResource, id: body.id, allow: body.allow === true, ...(typeof body.option === "string" ? { option: body.option } : {}) });
       return sendJson(res, 200, { ok: ok === true });
     }
     if (p === "/fb/api/setting") {
@@ -518,16 +518,16 @@ function ocRegisterFloatBall(context, output2) {
         const v = String(body.value || "");
         if (!["ask", "auto", "fullAuto", "readonly"].includes(v)) throw new OcFbHttpError(400, "无效的权限模式。");
         const resource = await fbResource(body.chatKey || body.key, true);
-        await exec("opencode.chat.sessionConfig", { op: "set", sessionResource: resource, patch: { perm: { mode: v } } });
+        await exec("allde.chat.sessionConfig", { op: "set", sessionResource: resource, patch: { perm: { mode: v } } });
         return sendJson(res, 200, { ok: true });
       }
       if (what === "effort") {
-        const r = await exec("opencode.chat.floatBall", { action: "effort", sessionResource: await fbResource(body.chatKey, true), model: typeof body.model === "string" ? body.model : "", value: body.value });
+        const r = await exec("allde.chat.floatBall", { action: "effort", sessionResource: await fbResource(body.chatKey, true), model: typeof body.model === "string" ? body.model : "", value: body.value });
         stateCache = { at: 0, p: null };
         return sendJson(res, 200, { ok: true, effort: r || null });
       }
       if (what === "modelConfig") {
-        const r = await exec("opencode.chat.floatBall", { action: "modelConfig", sessionResource: await fbResource(body.chatKey, true), model: typeof body.model === "string" ? body.model.slice(0, 400) : "", set: { key: String(body.key || "").slice(0, 200), value: body.value } });
+        const r = await exec("allde.chat.floatBall", { action: "modelConfig", sessionResource: await fbResource(body.chatKey, true), model: typeof body.model === "string" ? body.model.slice(0, 400) : "", set: { key: String(body.key || "").slice(0, 200), value: body.value } });
         stateCache = { at: 0, p: null };
         return sendJson(res, 200, { ok: true, config: r || null });
       }
@@ -535,14 +535,14 @@ function ocRegisterFloatBall(context, output2) {
         if (!isKey(body.key)) throw new OcFbHttpError(400, "新对话的工作区在发送时设置。");
         const resource = await fbResource(body.key, true);
         const e = body.value && typeof body.value === "object" ? body.value : {};
-        const r = await exec("opencode.chat.webWorkspace", { action: "set", sessionResource: resource, entry: { kind: e.kind === "home" ? "home" : "folder", path: String(e.path || ""), name: String(e.name || "") } });
+        const r = await exec("allde.chat.webWorkspace", { action: "set", sessionResource: resource, entry: { kind: e.kind === "home" ? "home" : "folder", path: String(e.path || ""), name: String(e.name || "") } });
         return sendJson(res, 200, { ok: true, workspace: r || null });
       }
       throw new OcFbHttpError(400, "不支持的设置。");
     }
     if (p === "/fb/api/command") {
       const id = String(body.id || "");
-      if (id === "openSettings") { await exec("workbench.action.openSettings", "opencode.floatBall"); try { await exec("opencode.chat.focusWindow"); } catch {} return sendJson(res, 200, { ok: true }); }
+      if (id === "openSettings") { await exec("workbench.action.openSettings", "allde.floatBall"); try { await exec("allde.chat.focusWindow"); } catch {} return sendJson(res, 200, { ok: true }); }
       if (id === "toggle") { sendCommand("toggle"); return sendJson(res, 200, { ok: true }); }
       throw new OcFbHttpError(400, "不支持的命令。");
     }
@@ -591,9 +591,9 @@ function ocRegisterFloatBall(context, output2) {
 
   // ---- 状态栏按钮：显示 / 隐藏悬浮球（fb-redo-20261126） ----
   try {
-    const sbi = vscode.window.createStatusBarItem("opencode.floatBall", vscode.StatusBarAlignment.Right, 1000);
-    sbi.name = "OpenCode 悬浮球";
-    sbi.command = "opencode.floatBall.toggle";
+    const sbi = vscode.window.createStatusBarItem("allde.floatBall", vscode.StatusBarAlignment.Right, 1000);
+    sbi.name = "AllDe 悬浮球";
+    sbi.command = "allde.floatBall.toggle";
     const sbUpdate = () => {
       const s = readJson(F.status);
       const vis = settings().enabled && !!s && (s.visible === true || s.ballVisible === true || s.panelVisible === true);
@@ -604,19 +604,19 @@ function ocRegisterFloatBall(context, output2) {
     sbUpdate();
     fs.watchFile(F.status, { interval: 700 }, sbUpdate);
     disposables.push({ dispose() { try { fs.unwatchFile(F.status, sbUpdate); } catch {} sbi.dispose(); } });
-    disposables.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("opencode.floatBall.enabled")) sbUpdate(); }));
+    disposables.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.floatBall.enabled")) sbUpdate(); }));
   } catch (e) { log("状态栏按钮创建失败：" + (e instanceof Error ? e.message : String(e))); }
 
   // ---- 命令 ----
   const enable = async () => { if (conf().get("enabled", true) === false) { await conf().update("enabled", true, vscode.ConfigurationTarget.Global); writeConfig(); await delay(900); } };
   disposables.push(
-    vscode.commands.registerCommand("opencode.floatBall.toggle", async () => {
+    vscode.commands.registerCommand("allde.floatBall.toggle", async () => {
       if (conf().get("enabled", true) === false) { await enable(); sendCommand("show"); return; }
       sendCommand("toggle");
     }),
-    vscode.commands.registerCommand("opencode.floatBall.togglePanel", async () => { await enable(); sendCommand("panel"); }),
-    vscode.commands.registerCommand("opencode.floatBall.openSettings", () => exec("workbench.action.openSettings", "opencode.floatBall")),
-    vscode.commands.registerCommand("opencode.floatBall.status", () => ({ port, endpoint: readJson(F.endpoint)?.pid === process.pid, status: readJson(F.status), settings: settings() }))
+    vscode.commands.registerCommand("allde.floatBall.togglePanel", async () => { await enable(); sendCommand("panel"); }),
+    vscode.commands.registerCommand("allde.floatBall.openSettings", () => exec("workbench.action.openSettings", "allde.floatBall")),
+    vscode.commands.registerCommand("allde.floatBall.status", () => ({ port, endpoint: readJson(F.endpoint)?.pid === process.pid, status: readJson(F.status), settings: settings() }))
   );
   return {
     dispose() {

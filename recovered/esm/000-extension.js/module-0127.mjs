@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: node_modules/@modelcontextprotocol/node/dist/index.mjs
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { WebStandardStreamableHTTPServerTransport } from "./module-0120.mjs";
 import { getRequestListener } from "./module-0128.mjs";
 
 
 // node_modules/@modelcontextprotocol/node/dist/index.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/@modelcontextprotocol/node/dist/index.mjs

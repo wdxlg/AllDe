@@ -60,7 +60,7 @@ function buildAgentRequestHeaders({ input2, codex, anthropic }) {
       headers.authorization = `Bearer ${input2.apiKey.trim()}`;
     }
     headers["anthropic-version"] = ANTHROPIC_API_VERSION;
-    if (input2.extraBody && input2.extraBody.speed === "fast") headers["anthropic-beta"] = "fast-mode-2026-02-01"; // OpenCode fast-probe
+    if (input2.extraBody && input2.extraBody.speed === "fast") headers["anthropic-beta"] = "fast-mode-2026-02-01"; // AllDe fast-probe
   } else if (input2.apiKey?.trim()) {
     headers.authorization = `Bearer ${input2.apiKey.trim()}`;
   }

@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/workspace-hub.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/workspace-hub.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { applicationBundleOf, applicationExecutableOf, devExecutableOverride, instanceIdentity, launchInstance, nextUserDataDirectory, seedInstanceSettings, userDataDirectoryOf } from "./module-0187.mjs";
 import { WorkspaceHubStore, hubChatKey } from "./module-0185.mjs";
 
 
-// extensions/opencode/src/workspace-hub.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/workspace-hub.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto28 = require("node:crypto");
 
@@ -20,13 +20,13 @@ var import_node_path35 = __toESM(require("node:path"));
 var vscode21 = __toESM(require("vscode"));
 
 
-// extensions/opencode/src/workspace-hub.ts
+// extensions/allde/src/workspace-hub.ts
 function workspaceHubRoot(env10 = process.env, home = import_node_os11.default.homedir()) {
-  const explicit = env10.OPENCODE_SHARED_DATA_HOME?.trim();
+  const explicit = env10.ALLDE_SHARED_DATA_HOME?.trim();
   if (explicit) return import_node_path35.default.join(import_node_path35.default.resolve(explicit), "workspace-hub");
   const portable = env10.VSCODE_PORTABLE?.trim();
   if (portable) return import_node_path35.default.join(import_node_path35.default.resolve(portable), "shared-data", "workspace-hub");
-  return import_node_path35.default.join(home, ".opencode-shared", "workspace-hub");
+  return import_node_path35.default.join(home, ".allde-shared", "workspace-hub");
 }
 
 function workspaceStorageIdentity(storageUri) {
@@ -38,7 +38,7 @@ function workspaceStorageIdentity(storageUri) {
 
 function hubWorkspaceId(storageUri) {
   if (!storageUri) return "empty";
-  return (0, import_node_crypto28.createHash)("sha256").update(`opencode-hub-workspace-v1::${workspaceStorageIdentity(storageUri)}`).digest("hex");
+  return (0, import_node_crypto28.createHash)("sha256").update(`allde-hub-workspace-v1::${workspaceStorageIdentity(storageUri)}`).digest("hex");
 }
 
 function currentWorkspace(context) {
@@ -63,7 +63,7 @@ var WorkspaceHubController = class {
     this.store = new WorkspaceHubStore(workspaceHubRoot(), (0, import_node_crypto28.randomUUID)(), currentWorkspace(context));
     this.store.instanceId = this.instanceId; // hark-chatfix2: same-install restarts may edit/resend old chats
     this.ready = this.store.initialize();
-    const register3 = (name, callback) => this.subscriptions.push(vscode21.commands.registerCommand(`opencode.workspaceHub.${name}`, callback));
+    const register3 = (name, callback) => this.subscriptions.push(vscode21.commands.registerCommand(`allde.workspaceHub.${name}`, callback));
     register3("snapshot", () => this.snapshot());
     register3("beginChat", async (value) => {
       await this.ensure();
@@ -80,7 +80,7 @@ var WorkspaceHubController = class {
         if (importing !== true) { try { globalThis.__ocWebRemoteChatPublished?.(); } catch {} }
         return result;
       } catch (e) {
-        this.syncError = "\u5171\u4EAB\u8BB0\u5F55\u540C\u6B65\u5931\u8D25\uFF0C\u8BF7\u67E5\u770B\u672C\u7A97\u53E3 OpenCode \u65E5\u5FD7\u3002";
+        this.syncError = "\u5171\u4EAB\u8BB0\u5F55\u540C\u6B65\u5931\u8D25\uFF0C\u8BF7\u67E5\u770B\u672C\u7A97\u53E3 AllDe \u65E5\u5FD7\u3002";
         throw e;
       }
     });
@@ -111,13 +111,13 @@ var WorkspaceHubController = class {
       await this.ensure();
       return this.store.readChat(key);
     });
-    this.subscriptions.push(vscode21.commands.registerCommand("opencode.openNewInstance", (args) => this.openNewInstance(args)));
+    this.subscriptions.push(vscode21.commands.registerCommand("allde.openNewInstance", (args) => this.openNewInstance(args)));
     this.ready.then(() => {
       if (this.disposed) return;
       void this.sweepSupersededRecords();
       void this.refresh();
-      void Promise.resolve(vscode21.commands.executeCommand("opencode.chat.ensureSharedSync")).catch(() => {
-        this.syncError = "\u804A\u5929\u540C\u6B65\u7EC4\u4EF6\u672A\u52A0\u8F7D\uFF0C\u8BF7\u4F7F\u7528\u5305\u542B\u672C\u529F\u80FD\u7684\u5B8C\u6574 OpenCode \u6784\u5EFA\u3002";
+      void Promise.resolve(vscode21.commands.executeCommand("allde.chat.ensureSharedSync")).catch(() => {
+        this.syncError = "\u804A\u5929\u540C\u6B65\u7EC4\u4EF6\u672A\u52A0\u8F7D\uFF0C\u8BF7\u4F7F\u7528\u5305\u542B\u672C\u529F\u80FD\u7684\u5B8C\u6574 AllDe \u6784\u5EFA\u3002";
       });
       const tick=async()=>{if(this.disposed)return;await this.refresh();if(this.disposed)return;this.timer=setTimeout(tick,this.panel?.visible?1000:5000);this.timer.unref?.();};
       this.timer=setTimeout(tick,1000);this.timer.unref?.();
@@ -180,7 +180,7 @@ var WorkspaceHubController = class {
     await this.ensure();
     const windows = await this.store.listWindows();
     const ownPublicUrl = this.bridge.getStatus().publicUrl ?? "";
-    return { currentWindowId: this.store.windowId, currentInstanceId: this.instanceId, workspaceId: this.store.workspace.id, dataFolder: this.store.root, ownPublicUrl, syncEnabled: vscode21.workspace.getConfiguration("opencode").get("chat.sharedHistory", true), windows, chats: await this.store.listChats(windows) };
+    return { currentWindowId: this.store.windowId, currentInstanceId: this.instanceId, workspaceId: this.store.workspace.id, dataFolder: this.store.root, ownPublicUrl, syncEnabled: vscode21.workspace.getConfiguration("allde").get("chat.sharedHistory", true), windows, chats: await this.store.listChats(windows) };
   }
   refresh() {
     if (this.ticking || this.disposed) return this.ticking ?? Promise.resolve();
@@ -188,14 +188,14 @@ var WorkspaceHubController = class {
       await this.publishWindow();
       await this.store.consumeRequests(
         async (key) => {
-          await vscode21.commands.executeCommand("opencode.chat.openSharedSession", key);
+          await vscode21.commands.executeCommand("allde.chat.openSharedSession", key);
         },
         async (kind) => {
           if (kind === "copy-address") {
             await this.copyOwnAddress();
             return;
           }
-          await vscode21.commands.executeCommand("opencode.chat.focusWindow");
+          await vscode21.commands.executeCommand("allde.chat.focusWindow");
         }
       );
       if (this.panel?.visible) {
@@ -243,20 +243,20 @@ var WorkspaceHubController = class {
   }
   async copyOwnAddress() {
     await this.copyOwnPublicUrl();
-    void vscode21.window.showInformationMessage("\u5DF2\u6309\u5176\u4ED6 OpenCode \u7A97\u53E3\u7684\u8BF7\u6C42\u590D\u5236\u672C\u5DE5\u4F5C\u533A\u7684 Bridge \u5730\u5740\uFF0C\u8BF7\u50CF\u5BC6\u7801\u4E00\u6837\u4FDD\u7BA1\u3002");
+    void vscode21.window.showInformationMessage("\u5DF2\u6309\u5176\u4ED6 AllDe \u7A97\u53E3\u7684\u8BF7\u6C42\u590D\u5236\u672C\u5DE5\u4F5C\u533A\u7684 Bridge \u5730\u5740\uFF0C\u8BF7\u50CF\u5BC6\u7801\u4E00\u6837\u4FDD\u7BA1\u3002");
   }
   /** Last hop of continuation: no live window owns the workspace, so
    * a new independent instance is launched for that folder and the request is
    * left for whichever window of that workspace appears within the request TTL.
    */
   async continueChat(key) {
-    if (!vscode21.workspace.getConfiguration("opencode").get("chat.sharedHistory", true)) throw new Error("\u5171\u4EAB\u804A\u5929\u540C\u6B65\u5DF2\u5173\u95ED\uFF0C\u8BF7\u542F\u7528\u5E76\u91CD\u65B0\u52A0\u8F7D\u7A97\u53E3\u540E\u7EE7\u7EED\u3002");
+    if (!vscode21.workspace.getConfiguration("allde").get("chat.sharedHistory", true)) throw new Error("\u5171\u4EAB\u804A\u5929\u540C\u6B65\u5DF2\u5173\u95ED\uFF0C\u8BF7\u542F\u7528\u5E76\u91CD\u65B0\u52A0\u8F7D\u7A97\u53E3\u540E\u7EE7\u7EED\u3002");
     const chat4 = await this.store.readChat(key);
     if (!chat4 || chat4.deleted) throw new Error("\u5171\u4EAB\u8BB0\u5F55\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664\u3002");
     const windows = await this.store.listWindows(), owner = windows.find((w) => w.windowId === chat4.ownerWindowId);
     if (owner?.activeChats.includes(key)) throw new Error("\u539F\u7A97\u53E3\u4ECD\u5728\u751F\u6210\uFF1B\u5176\u4ED6\u7A97\u53E3\u53EF\u4EE5\u540C\u6B65\u67E5\u770B\uFF0C\u5B8C\u6210\u540E\u518D\u7EE7\u7EED\u3002");
     if (owner?.windowId === this.store.windowId || !owner && chat4.workspace.id === this.store.workspace.id) {
-      await vscode21.commands.executeCommand("opencode.chat.openSharedSession", key);
+      await vscode21.commands.executeCommand("allde.chat.openSharedSession", key);
       return;
     }
     if (owner) {
@@ -277,7 +277,7 @@ var WorkspaceHubController = class {
       await vscode21.commands.executeCommand("workbench.action.newWindow");
     } else throw new Error("\u539F\u5BF9\u8BDD\u6765\u81EA\u672A\u4FDD\u5B58\u7684\u591A\u6839\u5DE5\u4F5C\u533A\u3002\u8BF7\u5148\u6253\u5F00\u539F\u5DE5\u4F5C\u533A\u518D\u7EE7\u7EED\uFF0C\u4E0D\u80FD\u6539\u5728\u5F53\u524D\u9879\u76EE\u6267\u884C\u3002");
   }
-  /** `opencode.openNewInstance`: a separate OpenCode process with its own
+  /** `allde.openNewInstance`: a separate AllDe process with its own
    * `--user-data-dir`. Live instances are read from the hub window registry.
    */
   async openNewInstance(args) {
@@ -291,7 +291,7 @@ var WorkspaceHubController = class {
     if (fileUri && !/^file:\/\//.test(fileUri)) throw new Error("\u53EA\u80FD\u5728\u65B0\u5B9E\u4F8B\u4E2D\u6253\u5F00\u672C\u5730\u6587\u4EF6\u3002");
     if (await seedInstanceSettings(directory, ordinal)) this.output.appendLine(`[workspace-hub] seeded ${directory} with Named Tunnel local port ${48271 + ordinal - 1}`);
     const environment = {};
-    for (const key of ["OPENCODE_SHARED_DATA_HOME", "VSCODE_PORTABLE", "OPENCODE_AGENT_HOST_ENTRY", "VSCODE_DEV", "NODE_ENV"]) {
+    for (const key of ["ALLDE_SHARED_DATA_HOME", "VSCODE_PORTABLE", "ALLDE_AGENT_HOST_ENTRY", "VSCODE_DEV", "NODE_ENV"]) {
       const value = process.env[key];
       if (value) environment[key] = value;
     }
@@ -300,11 +300,11 @@ var WorkspaceHubController = class {
     const devExecutable = devExecutableOverride();
     if (devExecutable || process.platform === "win32") {
       const executable = devExecutable ?? applicationExecutableOf(process.execPath);
-      if (!executable) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D OpenCode \u53EF\u6267\u884C\u6587\u4EF6\uFF0C\u65E0\u6CD5\u65B0\u5F00\u5B9E\u4F8B\u3002");
+      if (!executable) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D AllDe \u53EF\u6267\u884C\u6587\u4EF6\uFF0C\u65E0\u6CD5\u65B0\u5F00\u5B9E\u4F8B\u3002");
       await launchInstance({ executable, userDataDir: directory, ordinal, folderUri, fileUri, environment });
     } else {
       const bundle = applicationBundleOf(process.execPath);
-      if (!bundle) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D OpenCode.app\uFF0C\u65E0\u6CD5\u65B0\u5F00\u5B9E\u4F8B\u3002");
+      if (!bundle) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D AllDe.app\uFF0C\u65E0\u6CD5\u65B0\u5F00\u5B9E\u4F8B\u3002");
       await launchInstance({ bundle, userDataDir: directory, ordinal, folderUri, fileUri, developmentAppRoot, environment });
     }
     this.output.appendLine(`[workspace-hub] launched instance ${instanceIdentity(directory)} (${directory})${target ? ` for ${target}` : ""}`);

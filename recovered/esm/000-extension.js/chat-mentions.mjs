@@ -106,5 +106,5 @@ export async function expandChatMentions(prompt, root, options = {}) {
     } catch (error) { log(`[mentions] file ${name}: ${error?.message ?? error}`); }
   }
   if (!parts.length) return "";
-  return `<opencode_mentions>\n用户在消息里用 @ 引用了以下上下文：\n${parts.join("\n\n")}\n</opencode_mentions>`;
+  return `<allde_mentions>\n用户在消息里用 @ 引用了以下上下文：\n${parts.join("\n\n")}\n</allde_mentions>`;
 }

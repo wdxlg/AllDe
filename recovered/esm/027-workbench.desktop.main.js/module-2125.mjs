@@ -188,7 +188,7 @@ var WELL_KNOWN_PICKER_PROPERTIES = /* @__PURE__ */ new Set([
   "codex.permissionsPreset" /* PermissionsPreset */
 ]);
 
-// OpenCode: 旧「默认审批」体系已删除——agent-host 会话的 autoApprove（含 autopilot）属性不再有专用选择器，
+// AllDe: 旧「默认审批」体系已删除——agent-host 会话的 autoApprove（含 autopilot）属性不再有专用选择器，
 // 仍留在本集合中，使通用配置芯片也不把它显示出来（工作台不再切换 agent-host 的审批级别）。
 function isClaimedByDedicatedPicker(property, schema10) {
   return WELL_KNOWN_PICKER_PROPERTIES.has(property);
@@ -464,7 +464,7 @@ var AgentHostChatInputPicker = class extends Disposable {
     );
   }
   async _getItems(schema10, query) {
-    // OpenCode: agent-host 的 Autopilot 模式属于已删除的旧审批体系，模式选择器不再提供
+    // AllDe: agent-host 的 Autopilot 模式属于已删除的旧审批体系，模式选择器不再提供
     const items = await this._getItemsRaw(schema10, query);
     return this._property === "mode" /* Mode */ ? items.filter((item) => item.value !== "autopilot") : items;
   }

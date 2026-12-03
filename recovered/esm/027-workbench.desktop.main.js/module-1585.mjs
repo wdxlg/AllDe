@@ -34,7 +34,7 @@ function isDropIntoEditorEnabledGlobally(configurationService) {
 function isDragIntoEditorEvent(e) {
   return e.shiftKey;
 }
-// OpenCode shift-native-drop: 拖动窗口/标签时默认交给 OpenCode 的停靠蓝框；按住 Shift 才显示编辑区自带的灰色分屏遮罩。
+// AllDe shift-native-drop: 拖动窗口/标签时默认交给 AllDe 的停靠蓝框；按住 Shift 才显示编辑区自带的灰色分屏遮罩。
 // 从系统或资源管理器拖进来的文件不受影响，照常打开。
 function ocNativeDropAllowed(e, editorTransfer, groupTransfer) {
   if (e?.shiftKey) return true;

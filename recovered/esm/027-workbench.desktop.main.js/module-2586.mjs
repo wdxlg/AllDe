@@ -103,7 +103,7 @@ var LocalAgentsSessionsController = class extends Disposable {
       }
       const removedSessionResources = e.sessionResources.filter((resource) => getChatSessionType(resource) === this.chatSessionType);
       if (removedSessionResources.length) {
-        // OpenCode sessions-close-1740: 模型被释放（例如关闭编辑器标签页）≠ 会话被删除。
+        // AllDe sessions-close-1740: 模型被释放（例如关闭编辑器标签页）≠ 会话被删除。
         // ChatService 在触发本事件前已把有内容的会话写入历史（willDisposeModel → storeSessions），
         // 因此这里重新读取历史：仍在历史中的会话原地保留（换成历史条目），只有真正删除/空会话才从列表移除。
         this.ocHandleDisposedSessions(removedSessionResources);
@@ -118,7 +118,7 @@ var LocalAgentsSessionsController = class extends Disposable {
     }
   }
   async ocHandleDisposedSessions(resources) {
-    // OpenCode sessions-close-1740
+    // AllDe sessions-close-1740
     let historyItems = [];
     try {
       historyItems = await this.getHistoryItems();

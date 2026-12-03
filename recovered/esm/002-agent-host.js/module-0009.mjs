@@ -1,7 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/shebang-command/index.js
-import { __commonJS, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __commonJS, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { require_shebang_regex } from "./module-0008.mjs";
 
 
@@ -9,7 +9,7 @@ import { require_shebang_regex } from "./module-0008.mjs";
 var require_shebang_command = __commonJS({
   "node_modules/shebang-command/index.js"(exports2, module2) {
     "use strict";
-    init_define_OPENCODE_BUILD_INFO();
+    init_define_ALLDE_BUILD_INFO();
     var shebangRegex = require_shebang_regex();
     module2.exports = (string4 = "") => {
       const match = string4.match(shebangRegex);

@@ -1,16 +1,16 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/extension-host-proxy.mts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/extension-host-proxy.mts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { require_dist3 } from "./module-0009.mjs";
 import { isPacUrl, matchesNoProxy, matchesProxyBypass, pacConfigurationError } from "./module-0107.mjs";
 
 
-// extensions/opencode/src/extension-host-proxy.mts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/extension-host-proxy.mts
+init_define_ALLDE_BUILD_INFO();
 
 
-// extensions/opencode/src/extension-host-proxy.mts
+// extensions/allde/src/extension-host-proxy.mts
 var import_node_child_process4 = require("node:child_process");
 
 var import_node_http2 = __toESM(require("node:http"), 1);
@@ -31,7 +31,7 @@ function requestForSelectedRoute(protocol) {
 }
 
 
-// extensions/opencode/src/extension-host-proxy.mts
+// extensions/allde/src/extension-host-proxy.mts
 var WINDOWS_INTERNET_SETTINGS = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
 
 var SYSTEM_PROXY_CACHE_MS = 5e3;

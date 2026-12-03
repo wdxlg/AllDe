@@ -1,7 +1,7 @@
 {
   "generatorVersion": 2,
   "bundle": "000-extension.js",
-  "artifactPath": "resources/app/extensions/opencode/dist/extension.js",
+  "artifactPath": "resources/app/extensions/allde/dist/extension.js",
   "status": "generated-not-validated",
   "modules": [
     {
@@ -20,8 +20,8 @@
         "__copyProps",
         "__toESM",
         "__toCommonJS",
-        "define_OPENCODE_BUILD_INFO_default",
-        "init_define_OPENCODE_BUILD_INFO"
+        "define_ALLDE_BUILD_INFO_default",
+        "init_define_ALLDE_BUILD_INFO"
       ],
       "imports": [],
       "sha256": "fe2773f830ca8ed0a2a757a8fdccf8cef8fb88de6112c61970c5f2fb5ddc626a"
@@ -37,7 +37,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -54,7 +54,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -77,7 +77,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -100,7 +100,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -123,7 +123,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -152,7 +152,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -169,7 +169,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -192,7 +192,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -215,7 +215,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -250,7 +250,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -267,7 +267,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -284,7 +284,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -313,7 +313,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -336,7 +336,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -353,7 +353,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -382,7 +382,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -399,7 +399,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -416,7 +416,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -439,7 +439,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -462,7 +462,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -497,7 +497,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -514,7 +514,7 @@
           "module": "module-0000",
           "bindings": [
             "__commonJS",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -533,7 +533,7 @@
       "sha256": "e9a3e1cc7bd71f733216831a32947c56802ecdf9f9984818ce93db121e267b4a"
     },
     {
-      "modulePath": "extensions/opencode/src/extension.ts",
+      "modulePath": "extensions/allde/src/extension.ts",
       "file": "module-0023.mjs",
       "exportedBindings": [
         "bridgeWorkspaceUri",
@@ -551,7 +551,7 @@
           "bindings": [
             "__export",
             "__toCommonJS",
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -594,7 +594,7 @@
         {
           "module": "module-0171",
           "bindings": [
-            "OpenCodeLanguageModelProvider"
+            "AllDeLanguageModelProvider"
           ]
         },
         {
@@ -606,7 +606,7 @@
         {
           "module": "module-0177",
           "bindings": [
-            "registerOpenCodeNativeChat"
+            "registerAllDeNativeChat"
           ]
         },
         {
@@ -619,8 +619,8 @@
         {
           "module": "module-0161",
           "bindings": [
-            "configureOpenCodeModel",
-            "setOpenCodeApiKey"
+            "configureAllDeModel",
+            "setAllDeApiKey"
           ]
         },
         {
@@ -639,7 +639,7 @@
       "sha256": "b98c5a56edd74e42687fe18c47a11550f244fbc2f2115123800dd6a08a9baf7a"
     },
     {
-      "modulePath": "extensions/opencode/src/skill-center.ts",
+      "modulePath": "extensions/allde/src/skill-center.ts",
       "file": "module-0024.mjs",
       "exportedBindings": [
         "probeDirectory",
@@ -681,7 +681,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -787,7 +787,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -807,7 +807,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -829,7 +829,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -878,7 +878,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -920,7 +920,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -970,7 +970,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -1045,8 +1045,8 @@
       "modulePath": "maintained/shared/see-now/layout.js"
     },
     {
-      "file": "see-now/opencode-see-now.mjs",
-      "modulePath": "maintained/shared/see-now/opencode-see-now.mjs"
+      "file": "see-now/allde-see-now.mjs",
+      "modulePath": "maintained/shared/see-now/allde-see-now.mjs"
     },
     {
       "file": "see-now/pack.js",
@@ -1186,7 +1186,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1236,7 +1236,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -1260,7 +1260,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -1280,7 +1280,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -1310,7 +1310,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -1356,7 +1356,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1394,7 +1394,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -1427,7 +1427,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1470,7 +1470,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1528,7 +1528,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1572,7 +1572,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -1595,7 +1595,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -1622,7 +1622,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -1644,7 +1644,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1728,7 +1728,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1774,7 +1774,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1826,7 +1826,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1858,7 +1858,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -1882,7 +1882,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -1915,7 +1915,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1946,7 +1946,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -1983,7 +1983,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2027,7 +2027,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2080,7 +2080,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2113,7 +2113,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2146,7 +2146,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2178,7 +2178,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2212,7 +2212,7 @@
       "sha256": "17baa1a52a53e6dfebc027c2ac1bbbbde085c2b043127976c68b5c6403e0bc3d"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-center.ts",
+      "modulePath": "extensions/allde/src/external-mcp-center.ts",
       "file": "module-0058.mjs",
       "exportedBindings": [
         "providerLabel",
@@ -2227,7 +2227,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2289,7 +2289,7 @@
       "sha256": "05a236ff9c726619b583c5a95dd136ff3b30fad5a6fdab911d7e81d0efa48097"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-catalog.ts",
+      "modulePath": "extensions/allde/src/external-mcp-catalog.ts",
       "file": "module-0059.mjs",
       "exportedBindings": [
         "skillDirectoryIsUsable",
@@ -2309,7 +2309,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2366,7 +2366,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -2392,14 +2392,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "e31b645e20d66b0cf5078280cfbb478d0913cf3b6027ac90d5f85da3f0d8eea2"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-preview-token.ts",
+      "modulePath": "extensions/allde/src/external-mcp-preview-token.ts",
       "file": "module-0062.mjs",
       "exportedBindings": [
         "externalMcpPreviewToken",
@@ -2410,14 +2410,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "40debdf3c83617cc26147a97ebe7fe427339ee072d1b27af82fa8c61722efc3c"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-secret-fields.ts",
+      "modulePath": "extensions/allde/src/external-mcp-secret-fields.ts",
       "file": "module-0063.mjs",
       "exportedBindings": [
         "validateSecretName",
@@ -2437,14 +2437,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "3e2e23d63f57f3eb7f200838e02b8c7e81ac2f418c9944139469c963f9631708"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-native-refs.ts",
+      "modulePath": "extensions/allde/src/external-mcp-native-refs.ts",
       "file": "module-0064.mjs",
       "exportedBindings": [
         "sweep",
@@ -2461,14 +2461,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "1f52567e093d20eb69d0501d383ac49fd5863afa65f2914b9ee62d45392604ff"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-secret-commands.ts",
+      "modulePath": "extensions/allde/src/external-mcp-secret-commands.ts",
       "file": "module-0065.mjs",
       "exportedBindings": [
         "registerExternalMcpSecretCommands",
@@ -2478,7 +2478,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2498,7 +2498,7 @@
       "sha256": "c8e27ee84bae4b14f40909ded85e13eac80959ac104599ad8f498812710b8c7b"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-secret-admin.ts",
+      "modulePath": "extensions/allde/src/external-mcp-secret-admin.ts",
       "file": "module-0066.mjs",
       "exportedBindings": [
         "find",
@@ -2517,7 +2517,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -2538,7 +2538,7 @@
       "sha256": "d7631b8f941bd57988103cc36a355358b39ce1e12be075564cb9664056d0f924"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-oauth-commands.ts",
+      "modulePath": "extensions/allde/src/external-mcp-oauth-commands.ts",
       "file": "module-0067.mjs",
       "exportedBindings": [
         "createExternalMcpOAuth",
@@ -2548,7 +2548,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -2582,7 +2582,7 @@
       "sha256": "ea184f1fe0edb805e0e99753ccf121f281f334a1437f93804ab842c4e61e3f06"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-oauth.ts",
+      "modulePath": "extensions/allde/src/external-mcp-oauth.ts",
       "file": "module-0068.mjs",
       "exportedBindings": [
         "import_node_crypto11",
@@ -2593,7 +2593,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -2610,7 +2610,7 @@
       "sha256": "6b8aafecf35263f3345e152c4399afee9fa1557404110ea9b478b3f2d837393e"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-oauth-flow.ts",
+      "modulePath": "extensions/allde/src/external-mcp-oauth-flow.ts",
       "file": "module-0069.mjs",
       "exportedBindings": [
         "decodeOAuthState",
@@ -2630,7 +2630,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -2762,7 +2762,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -3067,7 +3067,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -3337,7 +3337,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -3358,7 +3358,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -3372,7 +3372,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -3581,7 +3581,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -3643,7 +3643,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -3669,7 +3669,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -3691,7 +3691,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -3720,7 +3720,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -3761,7 +3761,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -3854,7 +3854,7 @@
           "module": "module-0000",
           "bindings": [
             "__export",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -3948,7 +3948,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4070,7 +4070,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4142,7 +4142,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -4158,7 +4158,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -4174,7 +4174,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -4191,7 +4191,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4218,7 +4218,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -4296,7 +4296,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4345,7 +4345,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4408,7 +4408,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4526,7 +4526,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4740,7 +4740,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -4765,7 +4765,7 @@
           "module": "module-0000",
           "bindings": [
             "__export",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4822,7 +4822,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4862,7 +4862,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4899,7 +4899,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -4921,7 +4921,7 @@
           "module": "module-0000",
           "bindings": [
             "__export",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -4957,7 +4957,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -5083,7 +5083,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -5117,7 +5117,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -5167,7 +5167,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -5196,7 +5196,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -5212,7 +5212,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -5225,7 +5225,7 @@
       "sha256": "7f28df016b2332ea46e0ecedb32539ad04ee381acc68a2a01c2c3f20f6709632"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-network.ts",
+      "modulePath": "extensions/allde/src/external-mcp-network.ts",
       "file": "module-0105.mjs",
       "exportedBindings": [
         "withoutCredentials",
@@ -5240,7 +5240,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -5266,7 +5266,7 @@
       "sha256": "25f1f18fb3bcad884b9e571a235e0be52dcc1e0d3a0cc2bc3685c75aa3da5b05"
     },
     {
-      "modulePath": "extensions/opencode/src/extension-host-proxy.mts",
+      "modulePath": "extensions/allde/src/extension-host-proxy.mts",
       "file": "module-0106.mjs",
       "exportedBindings": [
         "registryValue",
@@ -5332,7 +5332,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -5355,7 +5355,7 @@
       "sha256": "7eca2a38b3130f9baedf2627f2e400df46786f47f1316257f2652032dbae4ce0"
     },
     {
-      "modulePath": "extensions/opencode/src/proxy-bypass.mts",
+      "modulePath": "extensions/allde/src/proxy-bypass.mts",
       "file": "module-0107.mjs",
       "exportedBindings": [
         "canonicalHost",
@@ -5370,14 +5370,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "2b4b1d75ede1e470dafd3a0b9a2ca58f3f3a4ad88bcc8d99d3f250d90dc38a4d"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-diagnose.ts",
+      "modulePath": "extensions/allde/src/external-mcp-diagnose.ts",
       "file": "module-0108.mjs",
       "exportedBindings": [
         "safeProxyLabel",
@@ -5394,7 +5394,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -5436,14 +5436,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "a01792fa34ba7b22025ffaa00617621111f48325c19f2d0e5a229fe0169fc0df"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-stdio-env.ts",
+      "modulePath": "extensions/allde/src/external-mcp-stdio-env.ts",
       "file": "module-0110.mjs",
       "exportedBindings": [
         "managedStdioBaseEnvironment",
@@ -5460,14 +5460,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "a32e884bd9b554aa274001519dd112c7f48eda5c8a006411b07af092c3b1af41"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-network-commands.ts",
+      "modulePath": "extensions/allde/src/external-mcp-network-commands.ts",
       "file": "module-0111.mjs",
       "exportedBindings": [
         "registerExternalMcpNetworkCommands",
@@ -5477,7 +5477,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -5492,7 +5492,7 @@
       "sha256": "a5e9615a7f68b53e16d9bfda3c91b22aeaf2c777bb05a8c187e4681a898a326e"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-status.ts",
+      "modulePath": "extensions/allde/src/external-mcp-status.ts",
       "file": "module-0112.mjs",
       "exportedBindings": [
         "bridgeStatusOf",
@@ -5505,14 +5505,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "3af72970a42c4ef2c2158a9ddee977c8db5aa96925e0a16404cb9e63c01e0531"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-notices.ts",
+      "modulePath": "extensions/allde/src/bridge-notices.ts",
       "file": "module-0113.mjs",
       "exportedBindings": [
         "isBridgeNoticeChinese",
@@ -5528,7 +5528,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -5536,7 +5536,7 @@
       "sha256": "94f0a6e9c79d8f82b26e8522d21e805b71b8e921eab094db43f8539ed2907fef"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-server.ts",
+      "modulePath": "extensions/allde/src/bridge-server.ts",
       "file": "module-0114.mjs",
       "exportedBindings": [
         "publicHealthFailure",
@@ -5584,7 +5584,7 @@
           "module": "module-0000",
           "bindings": [
             "__toESM",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -5760,14 +5760,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "61675f9266bb8e0c318eb8e284aaccea6a5c70ca242082cbd7b54a2340d27467"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-route-token-storage.ts",
+      "modulePath": "extensions/allde/src/bridge-route-token-storage.ts",
       "file": "module-0116.mjs",
       "exportedBindings": [
         "createWindowsBridgeRouteIdentity",
@@ -5778,7 +5778,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -5798,7 +5798,7 @@
       "sha256": "d528548452f707e597f081736de59252ff471591dac4c560b4496d45194e8b21"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-route-token.ts",
+      "modulePath": "extensions/allde/src/bridge-route-token.ts",
       "file": "module-0117.mjs",
       "exportedBindings": [
         "DurableBridgeRouteToken"
@@ -5807,14 +5807,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "6c2ffd03afdc40f2895b28f99988f2be6ead4e8900bf0644d96d140ad36d42e0"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-tunnel-lease.ts",
+      "modulePath": "extensions/allde/src/bridge-tunnel-lease.ts",
       "file": "module-0118.mjs",
       "exportedBindings": [
         "bridgeTunnelLeaseResources",
@@ -5863,7 +5863,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -5871,7 +5871,7 @@
       "sha256": "c5230672e9709dabe4d0dc8d0f439f0137535dd4216fe662040ac3135cc445da"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-mcp-transport.ts",
+      "modulePath": "extensions/allde/src/bridge-mcp-transport.ts",
       "file": "module-0119.mjs",
       "exportedBindings": [
         "bridgeMethodOf",
@@ -5884,7 +5884,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -5957,7 +5957,7 @@
         {
           "module": "module-0134",
           "bindings": [
-            "OPENCODE_BEHAVIOR_VERSION"
+            "ALLDE_BEHAVIOR_VERSION"
           ]
         },
         {
@@ -5996,7 +5996,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -6106,7 +6106,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -6401,7 +6401,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -6671,7 +6671,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -6692,7 +6692,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -6706,7 +6706,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -6832,7 +6832,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -6866,7 +6866,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -6936,7 +6936,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -6944,7 +6944,7 @@
       "sha256": "10d60d14b50aaf697ecb7bff0e2bae71a812fac9c6fd650f6304fd512a757ab9"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-mcp-modern.ts",
+      "modulePath": "extensions/allde/src/bridge-mcp-modern.ts",
       "file": "module-0129.mjs",
       "exportedBindings": [
         "asRecord",
@@ -6962,7 +6962,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7003,7 +7003,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7020,7 +7020,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7040,7 +7040,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7070,14 +7070,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
-            "define_OPENCODE_BUILD_INFO_default"
+            "init_define_ALLDE_BUILD_INFO",
+            "define_ALLDE_BUILD_INFO_default"
           ]
         },
         {
           "module": "module-0134",
           "bindings": [
-            "OPENCODE_BEHAVIOR_VERSION"
+            "ALLDE_BEHAVIOR_VERSION"
           ]
         }
       ],
@@ -7087,13 +7087,13 @@
       "modulePath": "src/version.ts",
       "file": "module-0134.mjs",
       "exportedBindings": [
-        "OPENCODE_BEHAVIOR_VERSION"
+        "ALLDE_BEHAVIOR_VERSION"
       ],
       "imports": [
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7117,7 +7117,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7142,7 +7142,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7158,7 +7158,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7186,7 +7186,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7221,14 +7221,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "061b7bb9c1a69c2fc75cac61cab72cf168e2f062bb345be98e674f77c542b04f"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-constants.ts",
+      "modulePath": "extensions/allde/src/bridge-constants.ts",
       "file": "module-0140.mjs",
       "exportedBindings": [
         "readOcChatPermissionSettings",
@@ -7274,7 +7274,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7316,7 +7316,7 @@
       "sha256": "e9570a00ebed7a7cef493f4c69e09879ea0c9aea57a9658ced8d9c6aef532264"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-conversation-overview-prompt.ts",
+      "modulePath": "extensions/allde/src/bridge-conversation-overview-prompt.ts",
       "file": "module-0141.mjs",
       "exportedBindings": [
         "BRIDGE_CONVERSATION_OVERVIEW_PROMPT"
@@ -7325,14 +7325,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "f2fd6f52824d92c207bff570a8572a5e5557ad0c5b4d512bac113002740faf21"
     },
     {
-      "modulePath": "extensions/opencode/src/skill-list-tool.ts",
+      "modulePath": "extensions/allde/src/skill-list-tool.ts",
       "file": "module-0142.mjs",
       "exportedBindings": [
         "formatSkillListing",
@@ -7342,14 +7342,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "760c03b7f5d9f45c85d65c166be0756ac18d26b86e0d9e50f22771b13a848e69"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-tool-dispatcher.ts",
+      "modulePath": "extensions/allde/src/bridge-tool-dispatcher.ts",
       "file": "module-0143.mjs",
       "exportedBindings": [
         "configureMcpActivityArgs",
@@ -7360,7 +7360,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7504,7 +7504,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7531,7 +7531,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7548,7 +7548,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7564,7 +7564,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7580,7 +7580,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7599,7 +7599,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7617,7 +7617,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -7648,7 +7648,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7681,14 +7681,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "4814442361cd7f1c40fae4235e829aef10a291bfa425ee8a0fd9c15e50e6be1d"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-utils.ts",
+      "modulePath": "extensions/allde/src/bridge-utils.ts",
       "file": "module-0153.mjs",
       "exportedBindings": [
         "asRecord3",
@@ -7712,14 +7712,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "cce423478e468c91ed6a8f37d3b9a65a08b8a6e3fa8722d074dfd8a0188887dd"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-registry.ts",
+      "modulePath": "extensions/allde/src/external-mcp-registry.ts",
       "file": "module-0154.mjs",
       "exportedBindings": [
         "safeTool",
@@ -7735,7 +7735,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -7768,7 +7768,7 @@
       "sha256": "befc3d84b3f4fc9705b47b27f2549056986b420210bb7802f625a360c1643ffe"
     },
     {
-      "modulePath": "extensions/opencode/src/external-mcp-connection.ts",
+      "modulePath": "extensions/allde/src/external-mcp-connection.ts",
       "file": "module-0155.mjs",
       "exportedBindings": [
         "externalMcpTimeoutMs",
@@ -7781,7 +7781,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -7830,7 +7830,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -7853,7 +7853,7 @@
       "sha256": "0091d0abda652d993ae13be50e19f4b7c4fb4e955a28225338a6828f9806f6ae"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-start-failure.ts",
+      "modulePath": "extensions/allde/src/bridge-start-failure.ts",
       "file": "module-0157.mjs",
       "exportedBindings": [
         "isBridgeStartFailureCode",
@@ -7878,14 +7878,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "a00520e922a86aafa6985e806411578a778a4503906b7ef61a05baa2df9879e2"
     },
     {
-      "modulePath": "extensions/opencode/src/bridge-quick-tunnel.ts",
+      "modulePath": "extensions/allde/src/bridge-quick-tunnel.ts",
       "file": "module-0158.mjs",
       "exportedBindings": [
         "normalizeEdgeRouteSetting",
@@ -7902,14 +7902,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "ef9fa3326f7980bbabf8ee5dc25c7ed14d1bc89f31ecf41b82476fc08dbafdbb"
     },
     {
-      "modulePath": "extensions/opencode/src/cloudflare-edge-relay.ts",
+      "modulePath": "extensions/allde/src/cloudflare-edge-relay.ts",
       "file": "module-0159.mjs",
       "exportedBindings": [
         "parseRelayProxy",
@@ -7925,7 +7925,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -7933,7 +7933,7 @@
       "sha256": "9946308466bd4393ce5d037b126b5a340a213b4346f9a634dda256ee7ceecc45"
     },
     {
-      "modulePath": "extensions/opencode/src/mcp-runtime-host.ts",
+      "modulePath": "extensions/allde/src/mcp-runtime-host.ts",
       "file": "module-0160.mjs",
       "exportedBindings": [
         "runProvisionCommand",
@@ -7946,7 +7946,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -7954,12 +7954,12 @@
       "sha256": "35df0bfa985108588f340bc613104a7f73048974a75e69f2da0885e24933cabf"
     },
     {
-      "modulePath": "extensions/opencode/src/config.ts",
+      "modulePath": "extensions/allde/src/config.ts",
       "file": "module-0161.mjs",
       "exportedBindings": [
-        "getOpenCodeModelConfig",
-        "configureOpenCodeModel",
-        "setOpenCodeApiKey",
+        "getAllDeModelConfig",
+        "configureAllDeModel",
+        "setAllDeApiKey",
         "vscode10",
         "API_KEY_SECRET"
       ],
@@ -7967,7 +7967,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -7975,7 +7975,7 @@
       "sha256": "9c8978f21be14b8754d567d1d25a5e15bbbdf4e76565cba82cf3adf63170663c"
     },
     {
-      "modulePath": "extensions/opencode/src/codex-auth.ts",
+      "modulePath": "extensions/allde/src/codex-auth.ts",
       "file": "module-0162.mjs",
       "exportedBindings": [
         "codexHomeDir",
@@ -8029,7 +8029,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -8044,19 +8044,19 @@
       "sha256": "d8de4afc40bcb78e3c9ce993357865c064f4edec28b4a861dcc40ad8559f0c6c"
     },
     {
-      "modulePath": "extensions/opencode/src/branch-state.ts",
+      "modulePath": "extensions/allde/src/branch-state.ts",
       "file": "module-0163.mjs",
       "exportedBindings": [
         "branchGroupMetadata",
         "vscode12",
-        "OPENCODE_BRANCH_GROUP_METADATA_KEY",
+        "ALLDE_BRANCH_GROUP_METADATA_KEY",
         "BranchStateStore"
       ],
       "imports": [
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -8064,7 +8064,7 @@
       "sha256": "bb822a1c9f90765bb737827c139e9824f7b164d19a66f3be4184f482bd147992"
     },
     {
-      "modulePath": "extensions/opencode/src/ide-tool-broker.ts",
+      "modulePath": "extensions/allde/src/ide-tool-broker.ts",
       "file": "module-0165.mjs",
       "exportedBindings": [
         "getNodePty",
@@ -8129,7 +8129,7 @@
           "module": "module-0000",
           "bindings": [
             "__toESM",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -8217,7 +8217,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -8235,7 +8235,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -8253,14 +8253,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "dc501aad77c89c1e82bf43f601ff5ad3d004b14a98e89f5db50a4d4c5083b3dd"
     },
     {
-      "modulePath": "extensions/opencode/src/managed-bash-protocol.ts",
+      "modulePath": "extensions/allde/src/managed-bash-protocol.ts",
       "file": "module-0169.mjs",
       "exportedBindings": [
         "windowsManagedBashProtocol",
@@ -8272,14 +8272,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "a69667e3bc518a9667ed901d0b41c99c2fd1326684ed8cec904ad1190f183b3b"
     },
     {
-      "modulePath": "extensions/opencode/src/lsp-tool.ts",
+      "modulePath": "extensions/allde/src/lsp-tool.ts",
       "file": "module-0170.mjs",
       "exportedBindings": [
         "asString",
@@ -8324,7 +8324,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -8332,7 +8332,7 @@
       "sha256": "dfb419b40f7cd0b21fc675b8892acc452f3e4ddfbc85946b0f83f81d886808d1"
     },
     {
-      "modulePath": "extensions/opencode/src/model-provider.ts",
+      "modulePath": "extensions/allde/src/model-provider.ts",
       "file": "module-0171.mjs",
       "exportedBindings": [
         "normalizeChatCompletionsUrl",
@@ -8393,13 +8393,13 @@
         "MODEL_DISCOVERY_TIMEOUT_MS",
         "PROVIDER_FINGERPRINT_SALT_SECRET",
         "PROTECTED_REQUEST_KEYS",
-        "OpenCodeLanguageModelProvider"
+        "AllDeLanguageModelProvider"
       ],
       "imports": [
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -8436,7 +8436,7 @@
         {
           "module": "module-0161",
           "bindings": [
-            "getOpenCodeModelConfig"
+            "getAllDeModelConfig"
           ]
         },
         {
@@ -8471,7 +8471,7 @@
       "sha256": "f356cdcaba1b8e38f54ca5a8c674a9e1120f3b87eb5837c33e1ed7934c1c4048"
     },
     {
-      "modulePath": "extensions/opencode/src/model-endpoint-url.mts",
+      "modulePath": "extensions/allde/src/model-endpoint-url.mts",
       "file": "module-0172.mjs",
       "exportedBindings": [
         "normalizeOpenAIBaseUrl",
@@ -8483,14 +8483,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "3c094335923af25ef76c9fd4873d49fd8e0b8bb0d858218294a7262e6abeec66"
     },
     {
-      "modulePath": "extensions/opencode/src/deepseek-compat.mts",
+      "modulePath": "extensions/allde/src/deepseek-compat.mts",
       "file": "module-0173.mjs",
       "exportedBindings": [
         "resolveDeepSeekThinkingEffort",
@@ -8505,14 +8505,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "4a4b048e3a4365f141f8d8c8fa26c80bc7a61e52e470dac81161ade7848d0a5d"
     },
     {
-      "modulePath": "extensions/opencode/src/model-defaults.mts",
+      "modulePath": "extensions/allde/src/model-defaults.mts",
       "file": "module-0174.mjs",
       "exportedBindings": [
         "DEFAULT_API_CONTEXT_WINDOW",
@@ -8523,14 +8523,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "71bfc8b558b28b61bf9c43ba4cdf1165041775fbd6530b6fc651aead99fc6860"
     },
     {
-      "modulePath": "extensions/opencode/src/model-provider-identifiers.mts",
+      "modulePath": "extensions/allde/src/model-provider-identifiers.mts",
       "file": "module-0175.mjs",
       "exportedBindings": [
         "encodedModelId",
@@ -8542,14 +8542,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "0796e21c3339d828de13d465e864a9f0fc7bec8aff4cf4b95cca3e1e3aa9cf38"
     },
     {
-      "modulePath": "extensions/opencode/src/model-reasoning.mts",
+      "modulePath": "extensions/allde/src/model-reasoning.mts",
       "file": "module-0176.mjs",
       "exportedBindings": [
         "codexReasoningEfforts",
@@ -8565,14 +8565,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "7a75f860e2bc07c601bcee41dd3cfc248baa8c9832b86df96ca1ee654ff58299"
     },
     {
-      "modulePath": "extensions/opencode/src/native-chat.ts",
+      "modulePath": "extensions/allde/src/native-chat.ts",
       "file": "module-0177.mjs",
       "exportedBindings": [
         "normalizeBranchParallel",
@@ -8610,11 +8610,11 @@
         "dataRecord",
         "collectWorkspacePaths",
         "pushNativeToolCard",
-        "registerOpenCodeNativeChat",
+        "registerAllDeNativeChat",
         "import_node_crypto25",
         "vscode19",
-        "OPENCODE_PARTICIPANT_ID",
-        "OPENCODE_PRODUCT_LOGO_PATH",
+        "ALLDE_PARTICIPANT_ID",
+        "ALLDE_PRODUCT_LOGO_PATH",
         "BUILTIN_AGENT_TOOL_NAMES",
         "CHAT_TASK_OWNER_METADATA_KEY",
         "applyBranchWorktreeCommand",
@@ -8626,7 +8626,7 @@
           "module": "module-0000",
           "bindings": [
             "__toESM",
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         },
         {
@@ -8642,7 +8642,7 @@
         {
           "module": "module-0179",
           "bindings": [
-            "OPENCODE_TOOL_CONTEXT_METADATA_KEY",
+            "ALLDE_TOOL_CONTEXT_METADATA_KEY",
             "ToolHistoryContextCollector",
             "assistantHistoryContent",
             "technicalText"
@@ -8651,7 +8651,7 @@
         {
           "module": "module-0163",
           "bindings": [
-            "OPENCODE_BRANCH_GROUP_METADATA_KEY",
+            "ALLDE_BRANCH_GROUP_METADATA_KEY",
             "branchGroupMetadata"
           ]
         },
@@ -8673,9 +8673,9 @@
           "module": "module-0178",
           "bindings": [
             "AgentCheckpointStore",
-            "OPENCODE_CHECKPOINT_ID_METADATA_KEY",
-            "OPENCODE_CHECKPOINT_REASON_METADATA_KEY",
-            "OPENCODE_CHECKPOINT_RECOVERABLE_METADATA_KEY"
+            "ALLDE_CHECKPOINT_ID_METADATA_KEY",
+            "ALLDE_CHECKPOINT_REASON_METADATA_KEY",
+            "ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY"
           ]
         },
         {
@@ -8713,7 +8713,7 @@
       "sha256": "e0b1722a4801da3e685a8c104957bbfbd6e97e0eac3a2dc49bf04fa94cff132c"
     },
     {
-      "modulePath": "extensions/opencode/src/agent-checkpoint-store.ts",
+      "modulePath": "extensions/allde/src/agent-checkpoint-store.ts",
       "file": "module-0178.mjs",
       "exportedBindings": [
         "validId",
@@ -8725,16 +8725,16 @@
         "MAX_CHECKPOINTS",
         "MAX_CHECKPOINT_AGE_MS",
         "MAX_CHECKPOINT_BYTES",
-        "OPENCODE_CHECKPOINT_ID_METADATA_KEY",
-        "OPENCODE_CHECKPOINT_RECOVERABLE_METADATA_KEY",
-        "OPENCODE_CHECKPOINT_REASON_METADATA_KEY",
+        "ALLDE_CHECKPOINT_ID_METADATA_KEY",
+        "ALLDE_CHECKPOINT_RECOVERABLE_METADATA_KEY",
+        "ALLDE_CHECKPOINT_REASON_METADATA_KEY",
         "AgentCheckpointStore"
       ],
       "imports": [
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -8742,7 +8742,7 @@
       "sha256": "3488ca003e317de2aed2e3dd747a20e728abf8ff20c2ee47096df118e477b033"
     },
     {
-      "modulePath": "extensions/opencode/src/chat-history.mts",
+      "modulePath": "extensions/allde/src/chat-history.mts",
       "file": "module-0179.mjs",
       "exportedBindings": [
         "asRecord5",
@@ -8769,21 +8769,21 @@
         "SENSITIVE_QUERY",
         "TOOL_CONTEXT_OPEN",
         "TOOL_CONTEXT_CLOSE",
-        "OPENCODE_TOOL_CONTEXT_METADATA_KEY",
+        "ALLDE_TOOL_CONTEXT_METADATA_KEY",
         "ToolHistoryContextCollector"
       ],
       "imports": [
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "74d098f068e4823855fa239926e4df92ab6722671caa4acaf1351e3b4afc8520"
     },
     {
-      "modulePath": "extensions/opencode/src/tool-presentation.ts",
+      "modulePath": "extensions/allde/src/tool-presentation.ts",
       "file": "module-0180.mjs",
       "exportedBindings": [
         "presentationKind",
@@ -8818,7 +8818,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -8832,7 +8832,7 @@
       "sha256": "e193acb1076856493c2957e35d16b45c147b1287992694a32c048498f17e1ccc"
     },
     {
-      "modulePath": "extensions/opencode/src/merge-contract.ts",
+      "modulePath": "extensions/allde/src/merge-contract.ts",
       "file": "module-0181.mjs",
       "exportedBindings": [
         "resolveMergeModelReference",
@@ -8843,7 +8843,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
@@ -8868,7 +8868,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -8876,7 +8876,7 @@
       "sha256": "89254afee398f5bf7539cc829eed93caf5200c224c402b15a53ba56d0f041f2d"
     },
     {
-      "modulePath": "extensions/opencode/src/runtime-client.ts",
+      "modulePath": "extensions/allde/src/runtime-client.ts",
       "file": "module-0183.mjs",
       "exportedBindings": [
         "import_node_child_process8",
@@ -8890,7 +8890,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -8910,7 +8910,7 @@
       "sha256": "2050125c8badcacc9216594301d7fa34a473eb1a38eb823909761268e0c2a3f5"
     },
     {
-      "modulePath": "extensions/opencode/src/workspace-hub.ts",
+      "modulePath": "extensions/allde/src/workspace-hub.ts",
       "file": "module-0184.mjs",
       "exportedBindings": [
         "workspaceHubRoot",
@@ -8929,7 +8929,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -8957,7 +8957,7 @@
       "sha256": "00dcc2f9843b169f62a4852854d35a937f01f8ff6db969c7781496b7dd05b1e8"
     },
     {
-      "modulePath": "extensions/opencode/src/workspace-hub-store.ts",
+      "modulePath": "extensions/allde/src/workspace-hub-store.ts",
       "file": "module-0185.mjs",
       "exportedBindings": [
         "validHubWorkspace",
@@ -8981,7 +8981,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         },
@@ -9003,7 +9003,7 @@
       "sha256": "6a7b6837531f09197199fb52bdb3ca47bf5809f80ed5acce30651e54096b0a9c"
     },
     {
-      "modulePath": "extensions/opencode/src/workspace-hub-types.ts",
+      "modulePath": "extensions/allde/src/workspace-hub-types.ts",
       "file": "module-0186.mjs",
       "exportedBindings": [
         "HUB_WINDOW_TTL_MS",
@@ -9014,14 +9014,14 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO"
+            "init_define_ALLDE_BUILD_INFO"
           ]
         }
       ],
       "sha256": "654ae69731ceaac0d4300213ce6bc9f448114c18549ace29a46e555ae9b3bccb"
     },
     {
-      "modulePath": "extensions/opencode/src/instance-launcher.ts",
+      "modulePath": "extensions/allde/src/instance-launcher.ts",
       "file": "module-0187.mjs",
       "exportedBindings": [
         "userDataDirectoryOf",
@@ -9048,7 +9048,7 @@
         {
           "module": "module-0000",
           "bindings": [
-            "init_define_OPENCODE_BUILD_INFO",
+            "init_define_ALLDE_BUILD_INFO",
             "__toESM"
           ]
         }
@@ -9137,19 +9137,19 @@
     },
     {
       "file": "tunnel-proxy.mjs",
-      "modulePath": "maintained/opencode/tunnel-proxy.mjs"
+      "modulePath": "maintained/allde/tunnel-proxy.mjs"
     },
     {
       "file": "web-remote-ui.mjs",
-      "modulePath": "maintained/opencode/web-remote-ui.mjs"
+      "modulePath": "maintained/allde/web-remote-ui.mjs"
     },
     {
       "file": "web-remote.mjs",
-      "modulePath": "maintained/opencode/web-remote.mjs"
+      "modulePath": "maintained/allde/web-remote.mjs"
     },
     {
       "file": "cloud-agent.mjs",
-      "modulePath": "maintained/opencode/cloud-agent.mjs"
+      "modulePath": "maintained/allde/cloud-agent.mjs"
     },
     {
       "file": "collaboration-review.mjs",
@@ -9261,7 +9261,7 @@
     },
     {
       "file": "floatball.mjs",
-      "modulePath": "maintained/opencode/floatball.mjs"
+      "modulePath": "maintained/allde/floatball.mjs"
     },
     {
       "file": "desktop-control.mjs",

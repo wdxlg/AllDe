@@ -41,7 +41,7 @@ import { IContextKeyService } from "./module-0089.mjs";
 import { ChatWidget, layoutChatWidgetForInputHeight } from "./module-2369.mjs";
 import { SIDE_BAR_FOREGROUND } from "./module-0868.mjs";
 import { editorBackground } from "./module-0229.mjs";
-import { OpenCodeBridgeSessionView } from "./module-2739.mjs";
+import { AllDeBridgeSessionView } from "./module-2739.mjs";
 import { ChatViewTitleControl } from "./module-2732.mjs";
 import { ChatEntitlementContextKeys, IChatEntitlementService } from "./module-0954.mjs";
 import { IActivityService, ProgressBadge } from "./module-1448.mjs";
@@ -128,7 +128,7 @@ var ChatViewPane = class extends ViewPane {
     //#region Layout
     this.layoutingBody = false;
     this.element.classList.add("chat-viewpane-container");
-    this.bridgeModeContext = ChatContextKeys.openCodeBridgeMode.bindTo(contextKeyService);
+    this.bridgeModeContext = ChatContextKeys.allDeBridgeMode.bindTo(contextKeyService);
     this._register(toDisposable(() => this.bridgeModeContext.reset()));
     this.memento = new Memento(`interactive-session-view-${CHAT_PROVIDER_ID}`, this.storageService);
     this.viewState = this.memento.getMemento(1 /* WORKSPACE */, 1 /* MACHINE */);
@@ -149,8 +149,8 @@ var ChatViewPane = class extends ViewPane {
       () => this.chatWidgetService.lastFocusedWidget?.viewModel?.sessionResource
     );
     this.registerListeners();
-    this._register(CommandsRegistry.registerCommand("_opencode.bridge.showSession", () => this.showBridgeSession()));
-    this._register(CommandsRegistry.registerCommand("_opencode.bridge.showChat", () => this.showChatSession()));
+    this._register(CommandsRegistry.registerCommand("_allde.bridge.showSession", () => this.showBridgeSession()));
+    this._register(CommandsRegistry.registerCommand("_allde.bridge.showChat", () => this.showChatSession()));
     this._register(toDisposable(() => {
       this.containerTitleModel?.setTitle(void 0);
       this.containerTitleModel = void 0;
@@ -300,7 +300,7 @@ var ChatViewPane = class extends ViewPane {
     this.telemetryService.publicLog2("chatViewPaneOpened");
     this.viewPaneContainer = parent;
     this.viewPaneContainer.classList.add("chat-viewpane");
-    this.viewPaneContainer.classList.toggle("opencode-bridge-mode", this.bridgeMode);
+    this.viewPaneContainer.classList.toggle("allde-bridge-mode", this.bridgeMode);
     this.updateViewPaneClasses(false);
     const controlsWrapper = append(parent, $(".voice-agent-controls-wrapper"));
     this.controlsRow = append(controlsWrapper, $(".voice-agent-main-row"));
@@ -346,7 +346,7 @@ var ChatViewPane = class extends ViewPane {
     this.bridgeMode = true;
     this.bridgeModeContext.set(true);
     this.updateTitle(this.getModeViewTitle());
-    this.viewPaneContainer?.classList.add("opencode-bridge-mode");
+    this.viewPaneContainer?.classList.add("allde-bridge-mode");
     this._widget?.setVisible(false);
     this.bridgeSessionView?.setVisible(this.isBodyVisible(), true);
     this.refreshSessionsControlVisibility();
@@ -360,7 +360,7 @@ var ChatViewPane = class extends ViewPane {
     }
     this.bridgeMode = false;
     this.updateTitle(this.getModeViewTitle());
-    this.viewPaneContainer?.classList.remove("opencode-bridge-mode");
+    this.viewPaneContainer?.classList.remove("allde-bridge-mode");
     this.bridgeSessionView?.setVisible(this.isBodyVisible(), false);
     this._widget?.setVisible(this.isBodyVisible() && !this.welcomeController?.isShowingWelcome.get());
     this.refreshSessionsControlVisibility();
@@ -368,7 +368,7 @@ var ChatViewPane = class extends ViewPane {
     this._widget?.focusInput();
   }
   schedulePersistentBridgeStartup(container2) {
-    if (this.persistentBridgeStartupScheduled || this.configurationService.getValue("opencode.bridge.persistentMode") !== true) {
+    if (this.persistentBridgeStartupScheduled || this.configurationService.getValue("allde.bridge.persistentMode") !== true) {
       return;
     }
     this.persistentBridgeStartupScheduled = true;
@@ -379,12 +379,12 @@ var ChatViewPane = class extends ViewPane {
     firstFrame = targetWindow.requestAnimationFrame(() => {
       secondFrame = targetWindow.requestAnimationFrame(() => {
         startupTimer = targetWindow.setTimeout(() => {
-          if (this.configurationService.getValue("opencode.bridge.persistentMode") !== true) {
+          if (this.configurationService.getValue("allde.bridge.persistentMode") !== true) {
             this.showChatSession();
             return;
           }
           this.showBridgeSession();
-          void this.commandService.executeCommand("opencode.bridge.start").catch((error) => notifyBridgeAutoStartFailure(error, this.commandService, this.notificationService));
+          void this.commandService.executeCommand("allde.bridge.start").catch((error) => notifyBridgeAutoStartFailure(error, this.commandService, this.notificationService));
         }, 300);
       });
     });
@@ -942,7 +942,7 @@ var ChatViewPane = class extends ViewPane {
     ));
     this._widget.render(chatControlsContainer, parent);
     this.bridgeSessionView = this._register(this.instantiationService.createInstance(
-      OpenCodeBridgeSessionView,
+      AllDeBridgeSessionView,
       chatControlsContainer,
       taskShelfParent,
       () => this.relayout()

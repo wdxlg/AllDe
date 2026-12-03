@@ -1,28 +1,28 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/model-provider.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/model-provider.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { normalizeOpenAIBaseUrl } from "./module-0172.mjs";
 import { geminiToolSchema, isGeminiStyleTarget, isToolSchemaRejection, restoreGeminiArguments } from "./gemini-schema.mjs";
 import { arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
-import { recordOpenCodeModelUsage, recordOpenCodeRateLimits } from "./provider-insights.mjs";
+import { recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
 import { DEFAULT_REASONING_EFFORTS, REASONING_EFFORTS, THINKING_MODES, codexReasoningEfforts, codexReasoningFallback, genericReasoningPickerValues, resolveGenericReasoningOverride } from "./module-0176.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, DEEPSEEK_REASONING_EFFORTS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl, resolveDeepSeekThinkingEffort } from "./module-0173.mjs";
-import { getOpenCodeModelConfig } from "./module-0161.mjs";
+import { getAllDeModelConfig } from "./module-0161.mjs";
 import { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, dshDefaultContextWindow, dshCatalogMaxOutputTokens } from "./module-0174.mjs";
 import { CODEX_API_BASE_URL, CODEX_BETA_HEADER, CODEX_CLIENT_VERSION, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager } from "./module-0162.mjs";
 import { MODEL_ID_SEPARATOR, deleteRuntimeModelsForNamespace, encodedModelId, normalizeProviderModelId } from "./module-0175.mjs";
 
 
-// extensions/opencode/src/model-provider.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/model-provider.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto24 = require("node:crypto");
 
 var vscode16 = __toESM(require("vscode"));
 
 
-// extensions/opencode/src/model-provider.ts
+// extensions/allde/src/model-provider.ts
 function normalizeChatCompletionsUrl(baseUrl, preserveUnversioned = false) {
   return `${normalizeOpenAIBaseUrl(baseUrl, preserveUnversioned)}/chat/completions`;
 }
@@ -33,7 +33,7 @@ function normalizeResponsesUrl(baseUrl, preserveUnversioned = false) {
 
 function normalizeAnthropicMessagesUrl(baseUrl) {
   const trimmed = baseUrl.trim().replace(/\/+$/, "");
-  if (!trimmed) throw new Error("OpenCode provider Base URL is empty.");
+  if (!trimmed) throw new Error("AllDe provider Base URL is empty.");
   if (trimmed.endsWith("/messages")) return trimmed;
   if (trimmed.endsWith("/v1")) return `${trimmed}/messages`;
   return `${trimmed}/v1/messages`;
@@ -72,12 +72,12 @@ var DEFAULT_TOTAL_TIMEOUT_MS = 6e5;
 var OC_NO_UPPER_LIMIT = Number.MAX_SAFE_INTEGER;
 var ANTHROPIC_UNKNOWN_MODEL_MAX_OUTPUT_TOKENS = 128e3;
 
-// OpenCode context-default-dsh: 与 dsh pi-ai 适配器回退值一致（原 128K）
+// AllDe context-default-dsh: 与 dsh pi-ai 适配器回退值一致（原 128K）
 var DEFAULT_CONTEXT_WINDOW = DSH_FALLBACK_CONTEXT_WINDOW;
 
 var MODEL_DISCOVERY_TIMEOUT_MS = 3e4;
 
-var PROVIDER_FINGERPRINT_SALT_SECRET = "opencode.providerFingerprintSalt";
+var PROVIDER_FINGERPRINT_SALT_SECRET = "allde.providerFingerprintSalt";
 
 function stringValue(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -184,7 +184,7 @@ function stringArrayValue(value, maxItems) {
 
 function normalizeApiBaseUrl(baseUrl) {
   let normalized = baseUrl.trim().replace(/\/+$/, "");
-  if (!normalized) throw new Error("OpenCode provider Base URL is empty.");
+  if (!normalized) throw new Error("AllDe provider Base URL is empty.");
   if (normalized.endsWith("/chat/completions")) {
     normalized = normalized.slice(0, -"/chat/completions".length).replace(/\/+$/, "");
   } else if (normalized.endsWith("/responses")) {
@@ -217,7 +217,7 @@ function providerFingerprint(config2, salt) {
   ])).digest("hex").slice(0, 16);
 }
 
-// OpenCode context-default-dsh: /models 发现与 dsh 一致（dsh-llm-pi-ai readListing/capacity）：
+// AllDe context-default-dsh: /models 发现与 dsh 一致（dsh-llm-pi-ai readListing/capacity）：
 // 窗口取 context_window / max_context_window / contextWindow / context_length / max_input_tokens / limit.context 中第一个正整数，
 // 输出上限取 max_output_tokens / maxOutputTokens / maxTokens / max_tokens / limit.output / top_provider.max_completion_tokens；
 // "models" 也可以是以模型 id 为键的对象。
@@ -368,7 +368,7 @@ async function fetchJsonWithRetries(url2, init, token, timeoutMs, retries, label
     const timeout = timeoutMs > 0 && Number.isFinite(timeoutMs) ? setTimeout(() => controller.abort(), timeoutMs) : void 0; // unlimit-2: 0 = no client timeout
     try {
       const response = await fetch(url2, { ...init, signal: controller.signal });
-      recordOpenCodeRateLimits(url2, response.headers);
+      recordAllDeRateLimits(url2, response.headers);
       const raw = await response.text();
       let payload;
       try {
@@ -403,10 +403,10 @@ async function fetchJsonWithRetries(url2, init, token, timeoutMs, retries, label
 }
 
 // Response cache (on by default).
-// Settings: "opencode.responseCache.enabled" (boolean, default false since it only hits byte-identical requests; set true to enable),
-//           "opencode.responseCache.ttlSeconds" (number, default 3600),
-//           "opencode.responseCache.maxEntries" (number, default 200).
-// Env overrides: OPENCODE_RESPONSE_CACHE=1|0, OPENCODE_RESPONSE_CACHE_TTL_SECONDS.
+// Settings: "allde.responseCache.enabled" (boolean, default false since it only hits byte-identical requests; set true to enable),
+//           "allde.responseCache.ttlSeconds" (number, default 3600),
+//           "allde.responseCache.maxEntries" (number, default 200).
+// Env overrides: ALLDE_RESPONSE_CACHE=1|0, ALLDE_RESPONSE_CACHE_TTL_SECONDS.
 // Key = sha256(url + hashed auth headers + exact JSON body), so model, tools, messages,
 // temperature and reasoning settings must all match byte-for-byte. In-memory only:
 // cleared when the extension host restarts. Only text answers to non-tool-result turns are cached.
@@ -418,16 +418,16 @@ function responseCacheSettings() {
   let ttlSeconds = 3600;
   let maxEntries = 200;
   try {
-    const section = vscode16.workspace.getConfiguration("opencode.responseCache");
+    const section = vscode16.workspace.getConfiguration("allde.responseCache");
     enabled = section.get("enabled", false) === true;
     ttlSeconds = Number(section.get("ttlSeconds", 3600));
     maxEntries = Number(section.get("maxEntries", 200));
   } catch {
   }
-  const envEnabled = process.env.OPENCODE_RESPONSE_CACHE;
+  const envEnabled = process.env.ALLDE_RESPONSE_CACHE;
   if (envEnabled === "1" || envEnabled === "true") enabled = true;
   if (envEnabled === "0" || envEnabled === "false") enabled = false;
-  const envTtl = Number(process.env.OPENCODE_RESPONSE_CACHE_TTL_SECONDS);
+  const envTtl = Number(process.env.ALLDE_RESPONSE_CACHE_TTL_SECONDS);
   if (Number.isFinite(envTtl) && envTtl > 0) ttlSeconds = envTtl;
   return {
     enabled,
@@ -478,7 +478,7 @@ function createRecordingProgress(progress) {
     parts,
     isCacheable: () => cacheable && parts.some((part) => part.kind === "text" && part.value.length > 0),
     progress: {
-      // OpenCode p29: 输出被截断时不写入响应缓存
+      // AllDe p29: 输出被截断时不写入响应缓存
       ocNoCache() {
         cacheable = false;
       },
@@ -588,7 +588,7 @@ async function fetchStreamWithRetries(url2, init, token, timeoutMs, retries, lab
     const timeout = timeoutMs > 0 && Number.isFinite(timeoutMs) ? setTimeout(() => controller.abort(), timeoutMs) : void 0; // unlimit-2: 0 = no client timeout
     try {
       const response = await fetch(url2, { ...init, signal: controller.signal });
-      recordOpenCodeRateLimits(url2, response.headers);
+      recordAllDeRateLimits(url2, response.headers);
       if (response.ok) return response;
       const raw = await response.text();
       let payload;
@@ -616,7 +616,7 @@ async function fetchStreamWithRetries(url2, init, token, timeoutMs, retries, lab
   throw lastError instanceof Error ? lastError : new Error(`${label} failed.`);
 }
 
-// OpenCode: 很多模型（DeepSeek-R1、QwQ、MiniMax、GLM 等经部分端点）把思考写在正文的 <think>…</think> 里，
+// AllDe: 很多模型（DeepSeek-R1、QwQ、MiniMax、GLM 等经部分端点）把思考写在正文的 <think>…</think> 里，
 // 这里把它拆成思考块显示（流式分片时标签可能被切开，残缺前缀先暂存）。
 function ocCreateThinkSplitter(progress) {
   const OPEN = "<think>", CLOSE = "</think>";
@@ -681,7 +681,7 @@ function ocStreamWaitMs(timing, gotData) {
   const value = gotData ? timing?.idleMs : timing?.firstMs ?? timing?.idleMs;
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
-// OpenCode p29: 输出达到长度上限（finish_reason=length / stop_reason=max_tokens / incomplete: max_output_tokens）的标记，沿 __ocOuter 传到最外层的续写包装
+// AllDe p29: 输出达到长度上限（finish_reason=length / stop_reason=max_tokens / incomplete: max_output_tokens）的标记，沿 __ocOuter 传到最外层的续写包装
 var OC_TRUNCATION_NOTICE = "\uff08\u8f93\u51fa\u8fbe\u5230\u957f\u5ea6\u4e0a\u9650\uff0c\u5df2\u622a\u65ad\uff09";
 function ocMarkTruncated(progress, reason) {
   for (let p = progress, i = 0; p && typeof p === "object" && i < 8; p = p.__ocOuter, i += 1) p.__ocTruncated = reason || "length";
@@ -733,7 +733,7 @@ async function emitChatCompletionStream(response, progress, token, timing) {
     }
     if (payload?.error) throw new Error(String(payload.error?.message ?? payload.error));
     emitChatCompletionMessage(payload?.choices?.[0]?.message, progress);
-    // OpenCode p29: 返回截断原因
+    // AllDe p29: 返回截断原因
     return payload?.choices?.[0]?.finish_reason === "length" ? "length" : void 0;
   }
   if (!response.body) throw new Error("Chat Completions endpoint returned an empty stream.");
@@ -745,7 +745,7 @@ async function emitChatCompletionStream(response, progress, token, timing) {
   let buffer = "";
   const toolCalls = /* @__PURE__ */ new Map();
   const ocThink = ocCreateThinkSplitter(progress);
-  let ocFinishReason; // OpenCode p29: 记录 finish_reason
+  let ocFinishReason; // AllDe p29: 记录 finish_reason
   let ocDataEvents = 0;
   const processEvent = (event) => {
     const data = event.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n").trim();
@@ -844,7 +844,7 @@ async function emitChatCompletionStream(response, progress, token, timing) {
     }
     progress.report(new vscode16.LanguageModelToolCallPart(call.id ?? `tool-${Date.now()}-${index}`, call.name, input));
   }
-  return ocFinishReason === "length" ? "length" : void 0; // OpenCode p29
+  return ocFinishReason === "length" ? "length" : void 0; // AllDe p29
 }
 
 function textFromPart(part) {
@@ -1064,7 +1064,7 @@ function extractResponsesOutputText(response) {
 // collab-stream: 非流式 Responses 结果（端点不支持 stream 时返回 JSON）按顺序交给 progress
 function ocEmitResponsesPayload(payload, progress) {
   if (payload?.status === "failed") {
-    throw new Error(payload?.error?.message ?? "OpenCode Responses API request failed.");
+    throw new Error(payload?.error?.message ?? "AllDe Responses API request failed.");
   }
   if (payload?.status === "incomplete" && /max_output_tokens|max_tokens/.test(String(payload?.incomplete_details?.reason ?? ""))) ocMarkTruncated(progress, "max_output_tokens");
   let emittedText = false;
@@ -1129,7 +1129,7 @@ async function emitResponsesStream(response, progress, token, timing) {
   let emittedText = false;
   let ocReasoningStreamed = false;
   let completed = false;
-  let ocTruncated = false; // OpenCode p29
+  let ocTruncated = false; // AllDe p29
   const callArguments = /* @__PURE__ */ new Map();
   const emittedCalls = /* @__PURE__ */ new Set();
   const emitCall = (key) => {
@@ -1212,7 +1212,7 @@ async function emitResponsesStream(response, progress, token, timing) {
       }
       case "response.incomplete": {
         const reason = payload?.response?.incomplete_details?.reason;
-        // OpenCode p29: 达到输出上限不再报错，保留已输出内容并交给续写
+        // AllDe p29: 达到输出上限不再报错，保留已输出内容并交给续写
         if (reason === "max_output_tokens" || reason === "max_tokens") {
           completed = true;
           ocTruncated = true;
@@ -1295,7 +1295,7 @@ async function emitResponsesStream(response, progress, token, timing) {
   }
   if (!completed) throw new Error("Codex Responses stream closed before response.completed.");
   for (const [key, call] of callArguments) emitCall(key);
-  return ocTruncated ? "max_output_tokens" : void 0; // OpenCode p29
+  return ocTruncated ? "max_output_tokens" : void 0; // AllDe p29
 }
 
 // collab-stream: Anthropic Messages 流式（stream:true）。思考 thinking_delta、正文 text_delta、工具参数 input_json_delta
@@ -1303,7 +1303,7 @@ async function emitResponsesStream(response, progress, token, timing) {
 // 端点忽略 stream 返回完整 JSON 时按原来的整块方式交出。
 function ocEmitAnthropicPayload(payload, progress) {
   if (payload?.type === "error" || payload?.error) {
-    throw new Error(String(payload?.error?.message ?? "OpenCode Anthropic Messages request failed."));
+    throw new Error(String(payload?.error?.message ?? "AllDe Anthropic Messages request failed."));
   }
   if (payload?.stop_reason === "max_tokens") ocMarkTruncated(progress, "max_tokens");
   for (const block of Array.isArray(payload?.content) ? payload.content : []) {
@@ -1473,7 +1473,7 @@ async function emitAnthropicMessagesStream(response, progress, token, timing) {
   return stopReason === "max_tokens" ? "max_tokens" : void 0;
 }
 
-// OpenCode context-compaction-dsh PART A: 输出上限与压缩预留 O 与 dsh 一致（Codex 不走这里）。
+// AllDe context-compaction-dsh PART A: 输出上限与压缩预留 O 与 dsh 一致（Codex 不走这里）。
 // 输出上限：用户填写 > /models 发现（官方 DeepSeek 取 min(256000, 发现值)）> dsh 目录（端点 + 模型 id）> 32768；官方 DeepSeek 未发现时 256000。
 // 预留 O：用户填写或发现的值；官方 DeepSeek 默认 256000；其他 0（dsh 通用适配器只在配置了 maxTokens 时报告默认输出）。
 function ocDshOutputFields(base, rawModelId, discovered) {
@@ -1509,21 +1509,21 @@ function ocAnthropicLimitFromError(error2, sent) {
   }
   return void 0;
 }
-// OpenCode context-compaction-dsh PART A: 与 dsh pi-ai 一致，请求的输出上限不超过「窗口 − 输入估算 − 4096」；Codex、官方 DeepSeek（已有自己的预留逻辑）不变。
+// AllDe context-compaction-dsh PART A: 与 dsh pi-ai 一致，请求的输出上限不超过「窗口 − 输入估算 − 4096」；Codex、官方 DeepSeek（已有自己的预留逻辑）不变。
 // 估算偏粗（图片会被高估），所以下限取 min(上限, 4096)，避免把输出压到个位数。
 function ocDshOutputCap(config2, maxTokens, payload) {
   if (maxTokens === void 0 || config2.codex || config2.deepSeek || !(config2.contextWindow > 0)) return maxTokens;
   return Math.min(maxTokens, Math.max(Math.min(maxTokens, 4096), config2.contextWindow - estimatedTokens(payload) - 4096));
 }
 
-// OpenCode: 提供商窗口里逐个模型的设置。没打开「推理等级」的模型不发送任何推理/思考参数（与 DSH 一致；部分端点收到 reasoning_effort 会返回 400）
+// AllDe: 提供商窗口里逐个模型的设置。没打开「推理等级」的模型不发送任何推理/思考参数（与 DSH 一致；部分端点收到 reasoning_effort 会返回 400）
 function ocApplyManagedModelMeta(config2, meta) {
   const m = meta && typeof meta === "object" ? meta : {};
   const next = { ...config2 };
   if (Number(m.contextWindow) > 0) next.contextWindow = Math.floor(Number(m.contextWindow));
   if (Number(m.maxTokens) > 0) {
     next.maxOutputTokens = Math.floor(Number(m.maxTokens));
-    // OpenCode context-compaction-dsh: 提供商窗口里填写/发现的输出上限，压缩时预留
+    // AllDe context-compaction-dsh: 提供商窗口里填写/发现的输出上限，压缩时预留
     next.maxOutputTokensExplicit = true;
     next.maxOutputTokensUserSet = true;
     next.outputReserveTokens = next.maxOutputTokens;
@@ -1532,10 +1532,10 @@ function ocApplyManagedModelMeta(config2, meta) {
   if (typeof m.official?.arenaKind === "string" && m.official.arenaKind) next.arenaKind = m.official.arenaKind;
   if (typeof m.official?.upstreamModel === "string" && m.official.upstreamModel) next.upstreamModel = m.official.upstreamModel;
   if (next.codex) return next;
-  // OpenCode model-tiers: 额外配置（Fast 等）——开关打开后在模型选择器里和思考强度一起显示
+  // AllDe model-tiers: 额外配置（Fast 等）——开关打开后在模型选择器里和思考强度一起显示
   const extraOptions = m.extras === true ? ocCleanExtraOptions(m.extraOptions, m.defaultExtra) : [];
   if (extraOptions.length) next.extraOptions = extraOptions;
-  // OpenCode model-tiers: 自定义推理档位（显示名 + API 参数值；参数值留空 = 关闭思考），可设默认档位
+  // AllDe model-tiers: 自定义推理档位（显示名 + API 参数值；参数值留空 = 关闭思考），可设默认档位
   const tiers = m.reasoning === true ? ocCleanTiers(m.tiers) : [];
   if (tiers.length) {
     const def = tiers.find((t) => !t.value) ?? tiers[0];
@@ -1615,7 +1615,7 @@ function ocTierSchema(config2) {
     default: OC_TIER_PREFIX + (config2.reasoningDefaultTier ?? tiers[0].label)
   };
 }
-// OpenCode model-tiers: 每个额外配置是一个独立开关（模型选择器里渲染成滑块），可同时开多个
+// AllDe model-tiers: 每个额外配置是一个独立开关（模型选择器里渲染成滑块），可同时开多个
 function ocExtraSchemaProps(config2) {
   const opts = config2.extraOptions;
   if (!opts?.length || config2.codex) return {};
@@ -1777,7 +1777,7 @@ function ocResolveRequestConfigInner(base, modelConfiguration) {
     maxOutputTokens: optionalInteger(modelConfiguration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) ?? base.maxOutputTokens,
     maxOutputTokensExplicit: optionalInteger(modelConfiguration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) !== void 0 || base.maxOutputTokensExplicit === true,
     maxOutputTokensUserSet: optionalInteger(modelConfiguration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) !== void 0 || base.maxOutputTokensUserSet === true,
-    // OpenCode context-compaction-dsh PART A: 按模型填写的输出上限同时作为压缩预留 O
+    // AllDe context-compaction-dsh PART A: 按模型填写的输出上限同时作为压缩预留 O
     outputReserveTokens: optionalInteger(modelConfiguration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) ?? base.outputReserveTokens,
     firstTokenTimeoutMs: optionalInteger(modelConfiguration.firstTokenTimeoutMs, 1e3, 18e5) ?? base.firstTokenTimeoutMs,
     idleTimeoutMs: optionalInteger(modelConfiguration.idleTimeoutMs, 1e3, 18e5) ?? base.idleTimeoutMs,
@@ -1817,19 +1817,19 @@ function safeExtraBody(value) {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !PROTECTED_REQUEST_KEYS.has(key)));
 }
 
-// OpenCode: 模型分组——分组在模型选择器里是一个独立模型。model-group-v2：
+// AllDe: 模型分组——分组在模型选择器里是一个独立模型。model-group-v2：
 // · 分组自身有上下文 / 输出 token / 输入类型参数，成员默认跟随分组，单个字段可在成员上单独设置（overrides）；
 // · 思考强度、额外配置由成员推导：分组可选强度 = 成员强度的并集，选某个强度（+ 额外配置开关）后，候选 = 支持它的成员按排名；
 //   model-group-ui2（fmt 2）：成员的推理等级 / 额外配置就是它自己的（提供商里的模型设置，或成员 overrides 里单独设置的整套），没有默认思考强度；
 // · 只有「额度 / 限流 / 余额 / 鉴权额度」类错误才换下一个候选，并把该成员冷却一段时间；普通请求错误直接报出。
-var OC_MODEL_GROUPS_KEY = "opencode.modelGroups.v1";
+var OC_MODEL_GROUPS_KEY = "allde.modelGroups.v1";
 var OC_GROUP_FAIL_COOLDOWN_MS = 5 * 60 * 1e3;
 var OC_GROUP_RATE_COOLDOWN_MS = 60 * 1e3;
 var OC_GROUP_RATE_COOLDOWN_CAP_MS = 15 * 60 * 1e3;
 var OC_GROUP_QUOTA_COOLDOWN_MS = 30 * 60 * 1e3;
 var OC_GROUP_QUOTA_COOLDOWN_CAP_MS = 2 * 60 * 60 * 1e3;
 function ocGroupHealth() {
-  return globalThis.__opencodeModelGroupHealth ??= /* @__PURE__ */ new Map();
+  return globalThis.__alldeModelGroupHealth ??= /* @__PURE__ */ new Map();
 }
 function ocGroupMemberKey(providerId, model) {
   return `${providerId}|${model}`;
@@ -1841,7 +1841,7 @@ function ocLoadModelGroups(context) {
 function ocModelGroupDisplayName(group) {
   return String(group.alias || group.name || "模型分组").trim();
 }
-// OpenCode: 旧分组成员的固定强度（只用于换算旧分组）——成员保存了 effort 就用它；否则看模型名去掉组名关键词后的结尾（gpt-6-astra-low → low）；noPin = 不按名字识别
+// AllDe: 旧分组成员的固定强度（只用于换算旧分组）——成员保存了 effort 就用它；否则看模型名去掉组名关键词后的结尾（gpt-6-astra-low → low）；noPin = 不按名字识别
 var OC_GROUP_EFFORT_ALIASES = [["xhigh", ["xhigh", "extrahigh"]], ["minimal", ["minimal"]], ["medium", ["medium", "med", "mid"]], ["ultra", ["ultra"]], ["high", ["high"]], ["low", ["low"]], ["max", ["max"]], ["none", ["none", "nothink", "nothinking"]]];
 var OC_GROUP_EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 var OC_GROUP_EFFORT_ANY = "any";
@@ -2153,7 +2153,7 @@ function ocGroupExhaustedMessage(group, picked, now = Date.now()) {
   return `模型分组「${ocModelGroupDisplayName(group)}」里${cond ? `符合${cond}的` : ""} ${rows.length} 个模型都已用尽额度或被限流：${rows.join("；")}。可以换一个思考强度 / 额外配置，等冷却结束，或在「模型提供商 → 模型分组」里重置冷却。`;
 }
 // 供原生对话与其他入口共用：记录成员失败 / 成功。failed 第三个参数是原始错误：只有额度类错误才冷却（不传错误时按旧规则冷却 5 分钟起）
-globalThis.__opencodeModelGroupMark = {
+globalThis.__alldeModelGroupMark = {
   failed(key, reason, error2) {
     if (!key) return null;
     const kind = error2 === void 0 ? { kind: "other" } : ocGroupExhaustion(error2);
@@ -2177,7 +2177,7 @@ globalThis.__opencodeModelGroupMark = {
   }
 };
 
-var OpenCodeLanguageModelProvider = class {
+var AllDeLanguageModelProvider = class {
   constructor(context, providerMode = "api") {
     this.context = context;
     this.providerMode = providerMode;
@@ -2207,7 +2207,7 @@ var OpenCodeLanguageModelProvider = class {
     return generated;
   }
   async legacyRuntimeModel(modelOverride) {
-    const legacy = await getOpenCodeModelConfig(this.context);
+    const legacy = await getAllDeModelConfig(this.context);
     const baseUrl = normalizeApiBaseUrl(legacy.baseUrl);
     const deepSeek = isOfficialDeepSeekApiBaseUrl(baseUrl);
     return {
@@ -2220,9 +2220,9 @@ var OpenCodeLanguageModelProvider = class {
       idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
       totalTimeoutMs: DEFAULT_TOTAL_TIMEOUT_MS,
       retries: 0,
-      // OpenCode context-default-dsh: dsh 目录（按端点 + 模型 id）> 回退（官方 DeepSeek 1e6，其他 262144）
+      // AllDe context-default-dsh: dsh 目录（按端点 + 模型 id）> 回退（官方 DeepSeek 1e6，其他 262144）
       contextWindow: dshDefaultContextWindow(modelOverride || legacy.model, baseUrl),
-      // OpenCode context-compaction-dsh PART A: 官方 DeepSeek 256000（预留同值）；其他按 dsh 目录 ?? 32768，预留 0
+      // AllDe context-compaction-dsh PART A: 官方 DeepSeek 256000（预留同值）；其他按 dsh 目录 ?? 32768，预留 0
       maxOutputTokens: deepSeek ? DEEPSEEK_MAX_OUTPUT_TOKENS : dshCatalogMaxOutputTokens(modelOverride || legacy.model, baseUrl) ?? DEFAULT_API_MAX_OUTPUT_TOKENS,
       outputReserveTokens: deepSeek ? DEEPSEEK_MAX_OUTPUT_TOKENS : 0,
       thinking: "enabled",
@@ -2252,11 +2252,11 @@ var OpenCodeLanguageModelProvider = class {
       idleTimeoutMs: integerValue(configuration.idleTimeoutMs, Math.min(DEFAULT_IDLE_TIMEOUT_MS, legacyTimeoutMs), 1e3, 18e5),
       totalTimeoutMs: integerValue(configuration.totalTimeoutMs, Math.max(DEFAULT_TOTAL_TIMEOUT_MS, legacyTimeoutMs), 1e3, 18e5),
       retries: integerValue(configuration.retries, 2, 0, 5),
-      // OpenCode context-default-dsh: 用户在配置里填的窗口优先；否则官方 DeepSeek 1e6、其他 262144（与 dsh 回退一致），具体模型再按 dsh 目录细化（见 dshDefaultContextWindow 的调用处）
+      // AllDe context-default-dsh: 用户在配置里填的窗口优先；否则官方 DeepSeek 1e6、其他 262144（与 dsh 回退一致），具体模型再按 dsh 目录细化（见 dshDefaultContextWindow 的调用处）
       contextWindow: integerValue(configuration.contextWindow, deepSeek ? DEEPSEEK_CONTEXT_WINDOW_TOKENS : DEFAULT_API_CONTEXT_WINDOW, 1024, 1e7),
-      // OpenCode context-compaction-dsh PART A: 用户填写 > 官方 DeepSeek 256000 > 32768（具体模型再按 dsh 目录细化，见 ocDshOutputFields）
+      // AllDe context-compaction-dsh PART A: 用户填写 > 官方 DeepSeek 256000 > 32768（具体模型再按 dsh 目录细化，见 ocDshOutputFields）
       maxOutputTokens: optionalInteger(configuration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) ?? (deepSeek ? DEEPSEEK_MAX_OUTPUT_TOKENS : DEFAULT_API_MAX_OUTPUT_TOKENS),
-      // OpenCode context-compaction-dsh: 只有手动填写的输出上限才算「已知」，压缩时预留；默认 32K 不预留（与 dsh 一致）
+      // AllDe context-compaction-dsh: 只有手动填写的输出上限才算「已知」，压缩时预留；默认 32K 不预留（与 dsh 一致）
       maxOutputTokensExplicit: optionalInteger(configuration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) !== void 0,
       // unlimit-2: only a value the user typed is sent as the output field (see ocUserMaxOutputTokens)
       maxOutputTokensUserSet: optionalInteger(configuration.maxOutputTokens, 1, OC_NO_UPPER_LIMIT) !== void 0,
@@ -2344,13 +2344,13 @@ var OpenCodeLanguageModelProvider = class {
     }
     return models;
   }
-  // OpenCode: 模型分组 id → 分组 id（由 provideManagedProviderModels 填充）
+  // AllDe: 模型分组 id → 分组 id（由 provideManagedProviderModels 填充）
   modelGroupIds = /* @__PURE__ */ new Map();
   groupMemberRuntimeId(member) {
     return encodedModelId("managed-" + String(member.providerId).replace(/[^A-Za-z0-9_-]/g, "-"), String(member.model));
   }
   lookupModelGroupId(modelId) {
-    return this.modelGroupIds.get(modelId) ?? this.modelGroupIds.get(normalizeProviderModelId(modelId, "opencode"));
+    return this.modelGroupIds.get(modelId) ?? this.modelGroupIds.get(normalizeProviderModelId(modelId, "allde"));
   }
   // 分组成员（按排名）及其强度 / 额外配置画像；成员模型已不在提供商里的跳过
   groupMemberInfos(group) {
@@ -2411,7 +2411,7 @@ var OpenCodeLanguageModelProvider = class {
     };
   }
   async resolveRuntimeModel(modelId, modelConfiguration, options) {
-    const explicitDuty = this.providerMode === "api" && typeof modelId === "string" && /^(?:opencode\/)?oc-duty:(.+)$/.exec(modelId);
+    const explicitDuty = this.providerMode === "api" && typeof modelId === "string" && /^(?:allde\/)?oc-duty:(.+)$/.exec(modelId);
     if (explicitDuty) {
       // The picker cache is advisory. Never resolve a retained duty seat through the legacy API provider.
       const name = explicitDuty[1];
@@ -2426,7 +2426,7 @@ var OpenCodeLanguageModelProvider = class {
     }
     let resolved;
     if (modelId) {
-      const normalizedId = normalizeProviderModelId(modelId, this.providerMode === "codex" ? "opencode-codex" : "opencode");
+      const normalizedId = normalizeProviderModelId(modelId, this.providerMode === "codex" ? "allde-codex" : "allde");
       resolved = this.runtimeModels.get(normalizedId);
       if (!resolved && normalizedId !== modelId) {
         resolved = this.runtimeModels.get(modelId);
@@ -2442,11 +2442,11 @@ var OpenCodeLanguageModelProvider = class {
     }
     return resolveRequestConfig({ ...resolved }, modelConfiguration);
   }
-  // OpenCode: 把提供商管理（globalState opencode.providers.v1 + SecretStorage 密钥）中的模型按供应商列出
+  // AllDe: 把提供商管理（globalState allde.providers.v1 + SecretStorage 密钥）中的模型按供应商列出
   async provideManagedProviderModels() {
-    const list = this.context.globalState.get("opencode.providers.v1", []);
+    const list = this.context.globalState.get("allde.providers.v1", []);
     const providers = (Array.isArray(list) ? list : []).filter((p) => p && p.id && stringValue(p.baseUrl) && Array.isArray(p.models) && p.models.length);
-    const cfg = vscode16.workspace.getConfiguration("opencode");
+    const cfg = vscode16.workspace.getConfiguration("allde");
     const curBase = String(cfg.get("model.baseUrl", "") || "").trim().replace(/\/+$/, "");
     const curModel = String(cfg.get("model.name", "") || "").trim();
     const out = [];
@@ -2455,7 +2455,7 @@ var OpenCodeLanguageModelProvider = class {
       const namespace = "managed-" + String(p.id).replace(/[^A-Za-z0-9_-]/g, "-");
       deleteRuntimeModelsForNamespace(this.runtimeModels, namespace);
       let apiKey = "";
-      try { apiKey = await this.context.secrets.get(`opencode.provider.${p.id}.apiKey`) || ""; } catch {}
+      try { apiKey = await this.context.secrets.get(`allde.provider.${p.id}.apiKey`) || ""; } catch {}
       const base = this.configuredRuntimeBase({ baseUrl: p.baseUrl, apiKey, protocol: p.protocol });
       const rec = recognizeProvider({ baseUrl: p.baseUrl, apiKey, name: p.name, source: p.source, models: p.models });
       const groupName = String(p.name || p.baseUrl).trim();
@@ -2465,7 +2465,7 @@ var OpenCodeLanguageModelProvider = class {
         const id = encodedModelId(namespace, rawModelId);
         const mMeta = metaMap[rawModelId];
         const mOff = mMeta?.official && typeof mMeta.official === "object" ? mMeta.official : null;
-        // OpenCode context-default-dsh: 未在模型设置里填窗口时按 dsh 目录（端点 + 模型 id）取值，查不到用 dsh 回退值；用户填写的值（metaMap）仍优先
+        // AllDe context-default-dsh: 未在模型设置里填窗口时按 dsh 目录（端点 + 模型 id）取值，查不到用 dsh 回退值；用户填写的值（metaMap）仍优先
         const config2 = ocApplyManagedModelMeta({ ...base, model: rawModelId, providerKey: namespace, providerName: groupName, arenaKind: mOff?.arenaKind || rec.arenaKind, upstreamModel: mOff?.upstreamModel, imageInput: true, contextWindow: dshDefaultContextWindow(rawModelId, base.baseUrl), ...ocDshOutputFields(base, rawModelId) }, mMeta);
         this.runtimeModels.set(id, config2);
         if (defaultIndex < 0 && sameBase && rawModelId === curModel) defaultIndex = out.length;
@@ -2492,14 +2492,14 @@ var OpenCodeLanguageModelProvider = class {
           isBYOK: true,
           isDefault: false,
           isUserSelectable: true,
-          _opencodeRuntimeConfig: config2,
-          _opencodeProviderOrder: out.length,
-          _opencodeProviderGroup: groupName
+          _alldeRuntimeConfig: config2,
+          _alldeProviderOrder: out.length,
+          _alldeProviderGroup: groupName
         });
       }
     }
     if (out.length) out[defaultIndex < 0 ? 0 : defaultIndex].isDefault = true;
-    // OpenCode: 模型分组作为独立模型列在最前面；上下文 / 输出 / 图片取分组设置，没设置时取成员里最保守的值
+    // AllDe: 模型分组作为独立模型列在最前面；上下文 / 输出 / 图片取分组设置，没设置时取成员里最保守的值
     this.modelGroupIds = /* @__PURE__ */ new Map();
     const groupEntries = [];
     for (const group of ocLoadModelGroups(this.context)) {
@@ -2528,24 +2528,24 @@ var OpenCodeLanguageModelProvider = class {
         isBYOK: true,
         isDefault: false,
         isUserSelectable: true,
-        _opencodeProviderOrder: -1,
-        _opencodeProviderGroup: "模型分组"
+        _alldeProviderOrder: -1,
+        _alldeProviderGroup: "模型分组"
       });
     }
     out.unshift(...groupEntries);
     return out;
   }
   async provideLanguageModelChatInformation(options, token) {
-    // OpenCode: 记录每个模型所属供应商（与对话框模型下拉的分组一致），团队协作的模型选择按它分组
+    // AllDe: 记录每个模型所属供应商（与对话框模型下拉的分组一致），团队协作的模型选择按它分组
     const list = await this._ocProvideLanguageModelChatInformation(options, token);
-    try { const reg = globalThis.__ocModelGroups ??= new Map(); for (const m of list || []) reg.set(m.id, String(m._opencodeProviderGroup || m.detail || "")); } catch {}
+    try { const reg = globalThis.__ocModelGroups ??= new Map(); for (const m of list || []) reg.set(m.id, String(m._alldeProviderGroup || m.detail || "")); } catch {}
     try { const sch = globalThis.__ocModelSchemas ??= new Map(); for (const m of list || []) sch.set(m.id, m.configurationSchema || null); } catch {} // collab-modelcfg-20261126: 团队协作成员编辑器读模型自己的强度 / 额外配置
     return list;
   }
   async _ocProvideLanguageModelChatInformation(options, token) {
     const configuration = options?.configuration;
     if (this.providerMode === "api" && (!configuration || !stringValue(configuration.baseUrl))) {
-      return this.provideManagedProviderModels(); // OpenCode: 提供商管理窗口中的供应商与模型
+      return this.provideManagedProviderModels(); // AllDe: 提供商管理窗口中的供应商与模型
     }
     const base = this.providerMode === "codex" ? this.codexRuntimeBase() : this.configuredRuntimeBase(configuration);
     const providerKey = providerFingerprint(base, await this.getProviderFingerprintSalt());
@@ -2592,9 +2592,9 @@ var OpenCodeLanguageModelProvider = class {
         providerKey,
         arenaKind: discoveredModel.arenaKind,
         upstreamModel: discoveredModel.upstreamModel,
-        // OpenCode context-default-dsh: 发现值 > 用户在配置里填的窗口 > dsh 目录（端点 + 模型 id）> dsh 回退值
+        // AllDe context-default-dsh: 发现值 > 用户在配置里填的窗口 > dsh 目录（端点 + 模型 id）> dsh 回退值
         contextWindow: discoveredModel.contextWindow ?? (!base.codex && optionalInteger(configuration?.contextWindow, 1024, 1e7) !== void 0 ? base.contextWindow : dshDefaultContextWindow(rawModelId, base.baseUrl)),
-        // OpenCode context-compaction-dsh PART A: Codex 不变；其他见 ocDshOutputFields（用户 > 发现 > dsh 目录 > 32768）
+        // AllDe context-compaction-dsh PART A: Codex 不变；其他见 ocDshOutputFields（用户 > 发现 > dsh 目录 > 32768）
         ...base.codex ? { maxOutputTokens: discoveredModel.maxOutputTokens ?? base.maxOutputTokens, maxOutputTokensExplicit: discoveredModel.maxOutputTokens !== void 0 || base.maxOutputTokensExplicit === true } : ocDshOutputFields(base, rawModelId, discoveredModel.maxOutputTokens),
         reasoningEffort,
         reasoningEfforts,
@@ -2624,8 +2624,8 @@ var OpenCodeLanguageModelProvider = class {
         isBYOK: true,
         isDefault: false,
         isUserSelectable: true,
-        _opencodeRuntimeConfig: config2,
-        _opencodeProviderOrder: index
+        _alldeRuntimeConfig: config2,
+        _alldeProviderOrder: index
       };
     });
   }
@@ -2636,10 +2636,10 @@ var OpenCodeLanguageModelProvider = class {
   }
   async provideLanguageModelChatResponse(model, messages2, options, progress, token) {
     const ocOff = globalThis.__ocDisabledTools;
-    if (ocOff?.size && Array.isArray(options?.tools)) options = { ...options, tools: options.tools.filter((t) => !ocOff.has(t?.name)) }; // OpenCode: 工具窗口中禁用的工具不发给模型
-    const baseConfig = model?._opencodeRuntimeConfig ?? await this.resolveRuntimeModel(typeof model?.id === "string" ? model.id : void 0);
+    if (ocOff?.size && Array.isArray(options?.tools)) options = { ...options, tools: options.tools.filter((t) => !ocOff.has(t?.name)) }; // AllDe: 工具窗口中禁用的工具不发给模型
+    const baseConfig = model?._alldeRuntimeConfig ?? await this.resolveRuntimeModel(typeof model?.id === "string" ? model.id : void 0);
     if (!baseConfig) {
-      throw new Error("The selected OpenCode API provider is no longer available. Refresh the provider or select another model.");
+      throw new Error("The selected AllDe API provider is no longer available. Refresh the provider or select another model.");
     }
     const config2 = resolveRequestConfig(baseConfig, objectValue(options?.modelConfiguration));
     if (!options?.ocUsageTracked) {
@@ -2657,7 +2657,7 @@ var OpenCodeLanguageModelProvider = class {
       });
       try {
         const res = await this.provideLanguageModelChatResponse(model, messages2, { ...options, ocUsageTracked: true }, ocCountProgress, token);
-        recordOpenCodeModelUsage({
+        recordAllDeModelUsage({
           baseUrl: config2.baseUrl,
           codex: !!config2.codex,
           model: config2.model,
@@ -2669,7 +2669,7 @@ var OpenCodeLanguageModelProvider = class {
         return res;
       } catch (err) {
         if (!token?.isCancellationRequested) {
-          recordOpenCodeModelUsage({
+          recordAllDeModelUsage({
             baseUrl: config2.baseUrl,
             codex: !!config2.codex,
             model: config2.model,
@@ -2701,7 +2701,7 @@ var OpenCodeLanguageModelProvider = class {
           if (ocReported || token.isCancellationRequested || !isToolSchemaRejection(error)) throw error;
           if (this.ocGeminiSchemaRoutes.size >= 64) this.ocGeminiSchemaRoutes.delete(this.ocGeminiSchemaRoutes.values().next().value);
           this.ocGeminiSchemaRoutes.add(ocGeminiKey);
-          console.warn(`[opencode] ${config2.model} rejected tool schemas (${String(error?.message ?? error).slice(0, 200)}); retrying with Gemini-compatible schemas`);
+          console.warn(`[allde] ${config2.model} rejected tool schemas (${String(error?.message ?? error).slice(0, 200)}); retrying with Gemini-compatible schemas`);
           ocGemini = true;
         }
       }
@@ -2794,7 +2794,7 @@ var OpenCodeLanguageModelProvider = class {
     if (config2.protocol === "anthropic-messages") {
       if (config2.apiKey?.trim()) headers["x-api-key"] = config2.apiKey.trim();
       headers["anthropic-version"] = ANTHROPIC_API_VERSION;
-      if (safeExtraBody(config2.extraBody)?.speed === "fast") headers["anthropic-beta"] = "fast-mode-2026-02-01"; // OpenCode fast-probe
+      if (safeExtraBody(config2.extraBody)?.speed === "fast") headers["anthropic-beta"] = "fast-mode-2026-02-01"; // AllDe fast-probe
       const anthropicTools = rawTools.map((tool) => ({
         name: tool.name,
         description: tool.description ?? "",
@@ -2903,7 +2903,7 @@ var OpenCodeLanguageModelProvider = class {
           const { max_tokens: _dropped, ...rest } = body;
           response = await sendChat(JSON.stringify(rest));
         }
-        // OpenCode p29: finish_reason=length 时标记截断（且不缓存）
+        // AllDe p29: finish_reason=length 时标记截断（且不缓存）
         const ocFinish = await emitChatCompletionStream(response, targetProgress, token, { firstMs: config2.firstTokenTimeoutMs, idleMs: config2.idleTimeoutMs });
         if (ocFinish) {
           targetProgress.ocNoCache?.();
@@ -2981,7 +2981,7 @@ var OpenCodeLanguageModelProvider = class {
           headers["ChatGPT-Account-ID"] = refreshedAuth.accountId;
           response = await attempt();
         }
-        // OpenCode p29: incomplete（max_output_tokens）时标记截断（且不缓存）
+        // AllDe p29: incomplete（max_output_tokens）时标记截断（且不缓存）
         const ocFinish = await emitResponsesStream(response, targetProgress, token, { firstMs: config2.firstTokenTimeoutMs, idleMs: config2.idleTimeoutMs });
         if (ocFinish) {
           targetProgress.ocNoCache?.();
@@ -2994,11 +2994,11 @@ var OpenCodeLanguageModelProvider = class {
     this.changeEmitter.dispose();
   }
 };
-// OpenCode: 通过 VS Code 语言模型接口使用分组时，成员在输出前因额度 / 限流失败就换排名下一个候选；普通错误直接报出
-var ocProvideChatResponseOriginal = OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse;
-OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse = async function(model, messages2, options, progress, token) {
+// AllDe: 通过 VS Code 语言模型接口使用分组时，成员在输出前因额度 / 限流失败就换排名下一个候选；普通错误直接报出
+var ocProvideChatResponseOriginal = AllDeLanguageModelProvider.prototype.provideLanguageModelChatResponse;
+AllDeLanguageModelProvider.prototype.provideLanguageModelChatResponse = async function(model, messages2, options, progress, token) {
   const modelId = typeof model?.id === "string" ? model.id : "";
-  if (!modelId || this.providerMode !== "api" || model?._opencodeRuntimeConfig || !(this.lookupModelGroupId(modelId) || /(^|\/)group-[^/]*::/.test(modelId))) {
+  if (!modelId || this.providerMode !== "api" || model?._alldeRuntimeConfig || !(this.lookupModelGroupId(modelId) || /(^|\/)group-[^/]*::/.test(modelId))) {
     return ocProvideChatResponseOriginal.call(this, model, messages2, options, progress, token);
   }
   const tried = /* @__PURE__ */ new Set();
@@ -3013,27 +3013,27 @@ OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse = async
     // 成员按自己的强度 / 额外配置发请求（分组的选项已换算成该成员的选项）
     const memberOptions = { ...options, modelConfiguration: config2.groupMemberConfiguration ?? {} };
     let emitted = false;
-    const watched = { __ocOuter: progress, report: (part) => { // OpenCode p29: __ocOuter 传递截断标记
+    const watched = { __ocOuter: progress, report: (part) => { // AllDe p29: __ocOuter 传递截断标记
       emitted = true;
       progress.report(part);
     } };
     try {
-      await ocProvideChatResponseOriginal.call(this, { ...model, _opencodeRuntimeConfig: config2 }, messages2, memberOptions, watched, token);
-      globalThis.__opencodeModelGroupMark.succeeded(config2.groupMemberKey);
+      await ocProvideChatResponseOriginal.call(this, { ...model, _alldeRuntimeConfig: config2 }, messages2, memberOptions, watched, token);
+      globalThis.__alldeModelGroupMark.succeeded(config2.groupMemberKey);
       return;
     } catch (error2) {
       if (token?.isCancellationRequested) throw error2;
-      const marked = globalThis.__opencodeModelGroupMark.failed(config2.groupMemberKey, error2 instanceof Error ? error2.message : String(error2), error2);
+      const marked = globalThis.__alldeModelGroupMark.failed(config2.groupMemberKey, error2 instanceof Error ? error2.message : String(error2), error2);
       if (!marked || emitted) throw error2;
       lastError = error2;
     }
   }
 };
-// OpenCode p29: 输出达到长度上限时自动续写（不限次数，直到模型自然结束）：把已输出的正文作为 assistant 消息，再请模型从断点继续；
+// AllDe p29: 输出达到长度上限时自动续写（不限次数，直到模型自然结束）：把已输出的正文作为 assistant 消息，再请模型从断点继续；
 // 仍被截断、已产生工具调用或没有正文可续时，在输出末尾显示「（输出达到长度上限，已截断）」
 var OC_CONTINUE_PROMPT = "Your previous reply was cut off because it hit the output length limit. Continue exactly where it stopped: do not repeat anything already written, do not restart, and do not add any preamble or commentary. If you stopped inside a code block, continue inside that code block.";
-var ocProvideChatResponseGrouped = OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse;
-OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatResponse = async function(model, messages2, options, progress, token) {
+var ocProvideChatResponseGrouped = AllDeLanguageModelProvider.prototype.provideLanguageModelChatResponse;
+AllDeLanguageModelProvider.prototype.provideLanguageModelChatResponse = async function(model, messages2, options, progress, token) {
   let partialText = "";
   for (let round = 0; ; round += 1) {
     let roundText = "";
@@ -3093,7 +3093,7 @@ function ocDutyParamSummary(schema) {
 function ocDutyToolsText(tools) { // hark-duty-tools-20261127 + duty-slim-20261129: 紧凑参数签名避免首轮 78KB 溢出丢掉参数名
   const list = (Array.isArray(tools) ? tools : []).map((t) => t?.function || t).filter((f) => f && typeof f.name === "string");
   if (!list.length) return "";
-  return "\n\n[OpenCode \u53EF\u7528\u5DE5\u5177]\uFF08\u8981\u8C03\u7528\u5C31\u5728 duty_report \u91CC\u586B tool_calls=[{name, arguments}]\uFF1B\u5E26 * \u4E3A\u5FC5\u586B\u53C2\u6570\uFF09\n" + list.map((f) => "- " + f.name + "\uFF1A" + ocDutyCleanDesc(f.description) + "\n  \u53C2\u6570\uFF1A" + ocDutyParamSummary(f.parameters || f.inputSchema)).join("\n");
+  return "\n\n[AllDe \u53EF\u7528\u5DE5\u5177]\uFF08\u8981\u8C03\u7528\u5C31\u5728 duty_report \u91CC\u586B tool_calls=[{name, arguments}]\uFF1B\u5E26 * \u4E3A\u5FC5\u586B\u53C2\u6570\uFF09\n" + list.map((f) => "- " + f.name + "\uFF1A" + ocDutyCleanDesc(f.description) + "\n  \u53C2\u6570\uFF1A" + ocDutyParamSummary(f.parameters || f.inputSchema)).join("\n");
 }
 function ocDutyNormalizeAskArgs(raw) {
   const a = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
@@ -3151,8 +3151,8 @@ function ocDutyText(messages, tools) {
 // 之后每次只发它还没见过的新内容（新的用户消息、工具结果）；规则或工具变了才补发变化的部分。
 // 值守 AI 重新上岗（since 变了）、对话被编辑 / 分支（前缀对不上）时重新发完整内容。
 var ocDutySessions = new Map();
-// duty-grace-20261128: 值守断线保留时间（MCP 页高级设置 opencode.bridge.dutyGraceMinutes，默认 60 分钟）
-globalThis.__ocDutyGraceMs = () => { let n = 60; try { n = Number(vscode16.workspace.getConfiguration("opencode.bridge").get("dutyGraceMinutes", 60)); } catch {} return (Number.isFinite(n) && n >= 1 && n <= 1440 ? Math.round(n) : 60) * 60e3; };
+// duty-grace-20261128: 值守断线保留时间（MCP 页高级设置 allde.bridge.dutyGraceMinutes，默认 60 分钟）
+globalThis.__ocDutyGraceMs = () => { let n = 60; try { n = Number(vscode16.workspace.getConfiguration("allde.bridge").get("dutyGraceMinutes", 60)); } catch {} return (Number.isFinite(n) && n >= 1 && n <= 1440 ? Math.round(n) : 60) * 60e3; };
 function ocDutyHash(v) { return require("node:crypto").createHash("sha1").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex").slice(0, 16); }
 function ocDutyItems(messages) {
   const one = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => typeof p === "string" ? p : typeof p?.text === "string" ? p.text : "").join("") : "";
@@ -3220,7 +3220,7 @@ function ocDutyPrompt(name, messages, tools, threadId = "", forceFull = false) {
       tail.unshift(s2); budget -= s2.length;
     }
     const skipped = conv.length - tail.length;
-    text = "（新的对话。之后同一对话只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + head + (skipped > 0 ? "（上下文中有 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "OpenCode 可用工具（可直接 MCP 调用，或在 duty(action=\"done\") / duty_report 里填 tool_calls=[{name, arguments}]）");
+    text = "（新的对话。之后同一对话只发新增内容；你的最终交付 text 就是「你（助手）」的下一条回复。）\n\n" + head + (skipped > 0 ? "（上下文中有 " + skipped + " 条省略）\n\n" : "") + tail.join("\n\n") + toolsPart(toolList, "AllDe 可用工具（可直接 MCP 调用，或在 duty(action=\"done\") / duty_report 里填 tool_calls=[{name, arguments}]）");
   } else {
     // 同一对话：只发新增。紧跟在上次请求后面的「助手」消息就是它自己上次的回复，不再发回去。
     let fresh = conv.slice(st.sent); while (fresh.length && fresh[0].role === "assistant") fresh = fresh.slice(1);
@@ -3428,8 +3428,8 @@ function ocDutyRuntimeConfig(provider, name, port) {
   const base = provider.configuredRuntimeBase({ baseUrl: "http://127.0.0.1:" + port + "/v1", apiKey: ocDutySecret, protocol: "openai-chat-completions" });
   return { ...base, model: name, providerKey: "oc-duty", ...(() => { const t = 9e7; /* duty-nolimit-20261128: 请求本身不设限（取运行时允许的最大值）；值守 AI 断线时由值守那边按保留时间退回请求 */ return { timeoutMs: t, firstTokenTimeoutMs: t, idleTimeoutMs: t, totalTimeoutMs: t }; })(), retries: 0, contextWindow: 2e5, imageInput: false, reasoningEffort: void 0, reasoningEfforts: [], description: "\u503C\u5B88 AI" };
 }
-var ocDutyInfoOriginal = OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation;
-OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation = async function(options, token) {
+var ocDutyInfoOriginal = AllDeLanguageModelProvider.prototype.provideLanguageModelChatInformation;
+AllDeLanguageModelProvider.prototype.provideLanguageModelChatInformation = async function(options, token) {
   const list = await ocDutyInfoOriginal.call(this, options, token);
   if (this.providerMode === "api") globalThis.__ocDutyRefresh ??= () => this.refresh(); // duty-list-20261128: 先注册刷新，别因为带 configuration 的调用先到就漏掉
   if (this.providerMode !== "api" || (options?.configuration && stringValue(options.configuration.baseUrl))) return list;
@@ -3454,10 +3454,10 @@ OpenCodeLanguageModelProvider.prototype.provideLanguageModelChatInformation = as
     if (inUse && whereFull) tipParts.push(`正在使用：${Array.isArray(d.usages) && d.usages.length > 1 ? d.usages.join("；") : whereFull}`);
     if (d.queued > 0) tipParts.push(`排队请求：${d.queued}`);
     if (d.away) tipParts.push("当前连接已断开，保留期内请求会排队等待重连");
-    return { id, name: d.name, family: d.name, version: "duty", tooltip: tipParts.join("\n"), detail: d.away ? "\u503C\u5B88 AI \xB7 \u65AD\u7EBF\u7B49\u5F85\u4E2D" : "\u503C\u5B88 AI", /* duty-fix-20261128 & duty-status-ui-20261130 */ infoText: { dutyStatus: dutyStatusLine }, maxInputTokens: config2.contextWindow, maxOutputTokens: config2.maxOutputTokens ?? 32768, capabilities: { toolCalling: true, imageInput: false }, isBYOK: true, isDefault: false, isUserSelectable: true, _opencodeRuntimeConfig: config2, _opencodeProviderGroup: "\u503C\u5B88 AI" };
+    return { id, name: d.name, family: d.name, version: "duty", tooltip: tipParts.join("\n"), detail: d.away ? "\u503C\u5B88 AI \xB7 \u65AD\u7EBF\u7B49\u5F85\u4E2D" : "\u503C\u5B88 AI", /* duty-fix-20261128 & duty-status-ui-20261130 */ infoText: { dutyStatus: dutyStatusLine }, maxInputTokens: config2.contextWindow, maxOutputTokens: config2.maxOutputTokens ?? 32768, capabilities: { toolCalling: true, imageInput: false }, isBYOK: true, isDefault: false, isUserSelectable: true, _alldeRuntimeConfig: config2, _alldeProviderGroup: "\u503C\u5B88 AI" };
   });
   try { const reg = globalThis.__ocModelGroups ??= new Map(); for (const m of extra) reg.set(m.id, "\u503C\u5B88 AI"); } catch {}
   try { const sch = globalThis.__ocModelSchemas ??= new Map(); for (const m of extra) sch.set(m.id, null); } catch {}
   return [...(list || []), ...extra];
 };
-export { normalizeChatCompletionsUrl, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, normalizeAnthropicModelsUrl, stringValue, integerValue, optionalInteger, optionalNumber, optionalBoolean, enumValue, reasoningEffortValues, reasoningEffortOptions, reasoningEffortLabel, reasoningEffortDescription, objectValue, stringRecordValue, stringArrayValue, normalizeApiBaseUrl, normalizeModelsUrl, parseManualModelIds, providerFingerprint, parseDiscoveredModels, isUnsupportedRouteError, isTransientStatus, delayForRetry, fetchJsonWithRetries, fetchStreamWithRetries, emitChatCompletionMessage, emitChatCompletionStream, textFromPart, thinkingTextFromPart, estimatedTokens, imageFromPart, responsesImageFromPart, toOpenAIMessages, anthropicSourceFromImageUrl, toAnthropicChatMessages, toResponsesInput, toCodexResponsesInput, codexReasoningEffort, extractResponsesOutputText, emitResponsesStream, emitAnthropicMessagesStream, ocEmitResponsesPayload, ocEmitAnthropicPayload, ocReasoningDeltaText, modelConfigurationSchema, inheritedEnum, resolveRequestConfig, safeExtraBody, import_node_crypto24, vscode16, ANTHROPIC_API_VERSION, ANTHROPIC_EFFORT_THINKING_BUDGETS, DEFAULT_TIMEOUT_MS2, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_TOTAL_TIMEOUT_MS, DEFAULT_CONTEXT_WINDOW, MODEL_DISCOVERY_TIMEOUT_MS, PROVIDER_FINGERPRINT_SALT_SECRET, PROTECTED_REQUEST_KEYS, OpenCodeLanguageModelProvider };
+export { normalizeChatCompletionsUrl, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, normalizeAnthropicModelsUrl, stringValue, integerValue, optionalInteger, optionalNumber, optionalBoolean, enumValue, reasoningEffortValues, reasoningEffortOptions, reasoningEffortLabel, reasoningEffortDescription, objectValue, stringRecordValue, stringArrayValue, normalizeApiBaseUrl, normalizeModelsUrl, parseManualModelIds, providerFingerprint, parseDiscoveredModels, isUnsupportedRouteError, isTransientStatus, delayForRetry, fetchJsonWithRetries, fetchStreamWithRetries, emitChatCompletionMessage, emitChatCompletionStream, textFromPart, thinkingTextFromPart, estimatedTokens, imageFromPart, responsesImageFromPart, toOpenAIMessages, anthropicSourceFromImageUrl, toAnthropicChatMessages, toResponsesInput, toCodexResponsesInput, codexReasoningEffort, extractResponsesOutputText, emitResponsesStream, emitAnthropicMessagesStream, ocEmitResponsesPayload, ocEmitAnthropicPayload, ocReasoningDeltaText, modelConfigurationSchema, inheritedEnum, resolveRequestConfig, safeExtraBody, import_node_crypto24, vscode16, ANTHROPIC_API_VERSION, ANTHROPIC_EFFORT_THINKING_BUDGETS, DEFAULT_TIMEOUT_MS2, DEFAULT_FIRST_TOKEN_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_TOTAL_TIMEOUT_MS, DEFAULT_CONTEXT_WINDOW, MODEL_DISCOVERY_TIMEOUT_MS, PROVIDER_FINGERPRINT_SALT_SECRET, PROTECTED_REQUEST_KEYS, AllDeLanguageModelProvider };

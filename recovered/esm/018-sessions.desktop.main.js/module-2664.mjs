@@ -1,27 +1,27 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/sessions/sessions.desktop.main.js
-// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStatusMessage.ts
+// Original module marker: src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStatusMessage.ts
 import { localizeBridge } from "./module-2621.mjs";
 import { Disposable, toDisposable } from "./module-0012.mjs";
 import { $, addDisposableListener, append } from "./module-0075.mjs";
-import { OpenCodeBridgeStartupFailureCard } from "./module-2663.mjs";
+import { AllDeBridgeStartupFailureCard } from "./module-2663.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { Codicon } from "./module-0085.mjs";
 
 
-// src/vs/workbench/contrib/chat/browser/aiCustomization/openCodeBridgeStatusMessage.ts
+// src/vs/workbench/contrib/chat/browser/aiCustomization/allDeBridgeStatusMessage.ts
 var privateMcpAddressPattern = /\bhttps?:\/\/[^\s<>"']+\/mcp\/[^\s<>"']+/giu;
 
 var statusMessageIdPool = 0;
 
-function redactOpenCodeBridgeMcpAddresses(message) {
+function redactAllDeBridgeMcpAddresses(message) {
   return message.replace(
     privateMcpAddressPattern,
-    localizeBridge("opencodeBridge.privateMcpAddress", "[private MCP address]")
+    localizeBridge("alldeBridge.privateMcpAddress", "[private MCP address]")
   );
 }
 
-var OpenCodeBridgeStatusMessage = class extends Disposable {
+var AllDeBridgeStatusMessage = class extends Disposable {
   constructor(container2, onFailureAction = () => {
   }) {
     super();
@@ -32,12 +32,12 @@ var OpenCodeBridgeStatusMessage = class extends Disposable {
     this.observedWidth = -1;
     /** "Collapse" on a failure card folds it to its heading; reset whenever a different failure arrives. */
     this.cardCollapsed = false;
-    this.element = append(container2, $(".opencode-bridge-status-details.opencode-bridge-status-message"));
+    this.element = append(container2, $(".allde-bridge-status-details.allde-bridge-status-message"));
     this.element.setAttribute("aria-live", "polite");
-    this.messageElement = append(this.element, $(".opencode-bridge-status-message-text"));
-    this.messageElement.id = "opencode-bridge-status-message-" + String(++statusMessageIdPool);
-    this.failureCard = this._register(new OpenCodeBridgeStartupFailureCard(this.element, onFailureAction));
-    this.toggleButton = append(this.element, $("button.opencode-bridge-status-message-toggle"));
+    this.messageElement = append(this.element, $(".allde-bridge-status-message-text"));
+    this.messageElement.id = "allde-bridge-status-message-" + String(++statusMessageIdPool);
+    this.failureCard = this._register(new AllDeBridgeStartupFailureCard(this.element, onFailureAction));
+    this.toggleButton = append(this.element, $("button.allde-bridge-status-message-toggle"));
     this.toggleButton.type = "button";
     this.toggleButton.hidden = true;
     this.toggleButton.setAttribute("aria-controls", this.messageElement.id);
@@ -70,7 +70,7 @@ var OpenCodeBridgeStatusMessage = class extends Disposable {
     if (changed || !this.error) this.expanded = false;
     if (this.failureCard.render(state.failure)) this.cardCollapsed = false;
     this.messageElement.hidden = this.failureCard.visible;
-    this.messageElement.textContent = redactOpenCodeBridgeMcpAddresses(state.message);
+    this.messageElement.textContent = redactAllDeBridgeMcpAddresses(state.message);
     this.element.setAttribute("role", this.error ? "alert" : "status");
     this.layout();
   }
@@ -104,11 +104,11 @@ var OpenCodeBridgeStatusMessage = class extends Disposable {
     this.toggleButton.hidden = !card && !this.overflows;
     this.toggleButton.setAttribute("aria-controls", card ? this.failureCard.element.id : this.messageElement.id);
     this.toggleButton.setAttribute("aria-expanded", String(expanded2));
-    const label3 = expanded2 ? localizeBridge("opencodeBridge.collapseError", "Collapse error") : localizeBridge("opencodeBridge.expandError", "Expand full error");
+    const label3 = expanded2 ? localizeBridge("alldeBridge.collapseError", "Collapse error") : localizeBridge("alldeBridge.expandError", "Expand full error");
     this.toggleButton.title = label3;
     this.toggleButton.setAttribute("aria-label", label3);
     this.toggleLabel.textContent = label3;
     this.toggleIcon.className = ThemeIcon.asClassName(expanded2 ? Codicon.chevronUp : Codicon.chevronDown);
   }
 };
-export { redactOpenCodeBridgeMcpAddresses, privateMcpAddressPattern, statusMessageIdPool, OpenCodeBridgeStatusMessage };
+export { redactAllDeBridgeMcpAddresses, privateMcpAddressPattern, statusMessageIdPool, AllDeBridgeStatusMessage };

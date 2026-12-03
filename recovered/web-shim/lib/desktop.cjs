@@ -1,18 +1,18 @@
-// OpenCode web-shim: desktop screen viewing & direct remote control via bundled opencode-winctl.exe.
+// AllDe web-shim: desktop screen viewing & direct remote control via bundled allde-winctl.exe.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 
-function createDesktop({ app, opencodeRoot, log }) {
+function createDesktop({ app, alldeRoot, log }) {
 	let client = null;
 
 	function findExe() {
 		const candidates = [
-			process.env.OPENCODE_WINCTL_EXE,
-			app ? path.join(app, 'extensions', 'opencode', 'runtime', 'winctl', 'opencode-winctl.exe') : '',
-			opencodeRoot ? path.join(opencodeRoot, 'resources', 'app', 'extensions', 'opencode', 'runtime', 'winctl', 'opencode-winctl.exe') : '',
-			opencodeRoot ? path.join(opencodeRoot, 'vendor', 'opencode-winctl', 'bin', 'opencode-winctl.exe') : ''
+			process.env.ALLDE_WINCTL_EXE,
+			app ? path.join(app, 'extensions', 'allde', 'runtime', 'winctl', 'allde-winctl.exe') : '',
+			alldeRoot ? path.join(alldeRoot, 'resources', 'app', 'extensions', 'allde', 'runtime', 'winctl', 'allde-winctl.exe') : '',
+			alldeRoot ? path.join(alldeRoot, 'vendor', 'allde-winctl', 'bin', 'allde-winctl.exe') : ''
 		];
 		for (const c of candidates) {
 			if (c && fs.existsSync(c)) { return c; }
@@ -99,7 +99,7 @@ function createDesktop({ app, opencodeRoot, log }) {
 	function ensure() {
 		if (client) { return client; }
 		const exe = findExe();
-		if (!exe) { throw new Error('找不到 opencode-winctl.exe'); }
+		if (!exe) { throw new Error('找不到 allde-winctl.exe'); }
 		client = new Client(exe);
 		log && log('desktop helper started: ' + exe);
 		return client;

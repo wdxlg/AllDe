@@ -13,7 +13,7 @@
   "dependencyAndSafetyNotes": "主要覆盖Python、JavaScript/TypeScript、Go；按实际技术栈选引用，不把静态意见当成渗透测试结果。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance."
   ],
   "additionalSources": [],

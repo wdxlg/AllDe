@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/skill-archive-worker.js
+// Artifact: resources/app/extensions/allde/dist/skill-archive-worker.js
 // Original module marker: src/skill-archive-detect.ts
 import { __toESM } from "./module-0000.mjs";
 import { REPACK_HINT, SkillArchiveError } from "./module-0003.mjs";

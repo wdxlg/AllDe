@@ -6,8 +6,8 @@ import path from "node:path";
 import { statePath, readJson, writeJsonAtomic, safeName, resultText, nowIso } from "./core.mjs";
 
 export const CARD_TOOLS = new Set(["set_todos", "update_plan"]);
-export const BLOCK_BEGIN = "<!-- opencode-task-card:begin (generated from the Bridge task card; edits inside are overwritten) -->";
-export const BLOCK_END = "<!-- opencode-task-card:end -->";
+export const BLOCK_BEGIN = "<!-- allde-task-card:begin (generated from the Bridge task card; edits inside are overwritten) -->";
+export const BLOCK_END = "<!-- allde-task-card:end -->";
 
 const cardFile = (taskId) => statePath("tasks", `${safeName(taskId)}.json`);
 export function loadCard(taskId) { return taskId ? readJson(cardFile(taskId), null) : null; }

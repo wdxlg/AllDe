@@ -337,7 +337,7 @@ var Sash = class _Sash extends Disposable {
     const startEvent = { startX, currentX: startX, startY, currentY: startY, altKey };
     this.el.classList.add("active");
     this._onDidStart.fire(startEvent);
-    // OpenCode chat-narrow-resize-20261124: mark an active sash drag so heavy relayout work (chat input pickers, markdown tables, part title probes)
+    // AllDe chat-narrow-resize-20261124: mark an active sash drag so heavy relayout work (chat input pickers, markdown tables, part title probes)
     // can be throttled/deferred while dragging; body.oc-sash-dragging also switches off size transitions in CSS.
     const ocSashDoc = this.el.ownerDocument;
     globalThis.__ocSashDragging = (globalThis.__ocSashDragging || 0) + 1;
@@ -381,7 +381,7 @@ var Sash = class _Sash extends Disposable {
       style.remove();
       this.el.classList.remove("active");
       this._onDidEnd.fire();
-      // OpenCode chat-narrow-resize-20261124: drag finished -> clear the flag and let deferred layouts catch up once
+      // AllDe chat-narrow-resize-20261124: drag finished -> clear the flag and let deferred layouts catch up once
       globalThis.__ocSashDragging = Math.max(0, (globalThis.__ocSashDragging || 1) - 1);
       if (!globalThis.__ocSashDragging) {
         ocSashDoc.body?.classList.remove("oc-sash-dragging");

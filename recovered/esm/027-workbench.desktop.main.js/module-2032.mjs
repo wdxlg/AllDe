@@ -94,7 +94,7 @@ var KEY_ELEMENT_HOVER_COMPUTED_STYLE_PROPERTIES = [
   "background-color"
 ];
 
-import { ocDecorateArtifactIcon, ocCanPreviewFile, ocFpToUri } from "./opencode-file-preview.mjs"; // hark-file-preview
+import { ocDecorateArtifactIcon, ocCanPreviewFile, ocFpToUri } from "./allde-file-preview.mjs"; // hark-file-preview
 const ocPreviewAttachments = new WeakMap();
 var AbstractChatAttachmentWidget = class extends Disposable {
   constructor(attachment, options3, container3, contextResourceLabels, currentLanguageModel, commandService, openerService, configurationService, terminalService) {
@@ -138,7 +138,7 @@ var AbstractChatAttachmentWidget = class extends Disposable {
       if (!u) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      this.commandService.executeCommand("opencode.previewFile", u, previewGroup());
+      this.commandService.executeCommand("allde.previewFile", u, previewGroup());
     }, true));
     this._register(addDisposableListener(this.element, EventType.MOUSE_DOWN, (e) => {
       if (e.button === 1 && ocUri()) e.preventDefault();

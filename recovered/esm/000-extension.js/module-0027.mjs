@@ -1,13 +1,13 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/global-skill-catalog.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { globalSkillsDirectory } from "./module-0025.mjs";
 import { diagnoseSkillTools, loadSkillTools } from "./module-0028.mjs";
 
 
 // src/global-skill-catalog.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_fs5 = require("node:fs");
 
@@ -18,7 +18,7 @@ var import_node_path10 = __toESM(require("node:path"), 1);
 function validGlobalSkill(directory) {
   try {
     const info = (0, import_node_fs5.lstatSync)(directory);
-    return info.isDirectory() && !info.isSymbolicLink() && !(0, import_node_fs5.existsSync)(import_node_path10.default.join(directory, ".opencode-importing"));
+    return info.isDirectory() && !info.isSymbolicLink() && !(0, import_node_fs5.existsSync)(import_node_path10.default.join(directory, ".allde-importing"));
   } catch {
     return false;
   }

@@ -25,7 +25,7 @@ import { ChatSessionCreatedResultSubPart } from "./module-2342.mjs";
 import { ChatAutomationConfiguredResultSubPart } from "./module-2340.mjs";
 import { ChatTerminalToolProgressPart } from "./module-2358.mjs";
 import { ChatResultListSubPart } from "./module-2339.mjs";
-import { OpenCodeChatToolProgressPart } from "./module-2344.mjs";
+import { AllDeChatToolProgressPart } from "./module-2344.mjs";
 import { ChatSimpleToolProgressPart } from "./module-2343.mjs";
 import { isToolResultInputOutputDetails, isToolResultOutputDetails } from "./module-0990.mjs";
 import { ChatToolOutputSubPart } from "./module-2361.mjs";
@@ -92,11 +92,11 @@ var ChatToolInvocationPart3 = class extends Disposable {
     );
     this.domNode = $(".chat-tool-invocation-part");
     this.domNode.classList.toggle("generated-image-tool-invocation", this.renderedGeneratedImageResult);
-    if (toolInvocation.toolId.startsWith("opencode_") && configurationService.getValue("opencode.chat.bridgeStyleUI") !== false) {
-      this.domNode.classList.add("opencode-chat-native-tool");
+    if (toolInvocation.toolId.startsWith("allde_") && configurationService.getValue("allde.chat.bridgeStyleUI") !== false) {
+      this.domNode.classList.add("allde-chat-native-tool");
     }
-    if (toolInvocation.toolSpecificData?.kind === "simpleToolInvocation" && toolInvocation.toolSpecificData.presentationStyle === "opencode") {
-      this.domNode.classList.add("opencode-chat-card-tool");
+    if (toolInvocation.toolSpecificData?.kind === "simpleToolInvocation" && toolInvocation.toolSpecificData.presentationStyle === "allde") {
+      this.domNode.classList.add("allde-chat-card-tool");
     }
     if (toolInvocation.presentation === "hidden") {
       return;
@@ -260,9 +260,9 @@ var ChatToolInvocationPart3 = class extends Disposable {
       return this.instantiationService.createInstance(ChatResultListSubPart, this.toolInvocation, this.context, this.toolInvocation.pastTenseMessage ?? this.toolInvocation.invocationMessage, this.toolInvocation.toolSpecificData.values, this.listPool);
     }
     if (this.toolInvocation.toolSpecificData?.kind === "simpleToolInvocation") {
-      if (this.toolInvocation.toolSpecificData.presentationStyle === "opencode") {
+      if (this.toolInvocation.toolSpecificData.presentationStyle === "allde") {
         return this.instantiationService.createInstance(
-          OpenCodeChatToolProgressPart,
+          AllDeChatToolProgressPart,
           this.toolInvocation,
           this.toolInvocation.pastTenseMessage ?? this.toolInvocation.invocationMessage,
           this.toolInvocation.originMessage,

@@ -24,7 +24,7 @@ var LocalCommandContribution = class extends Disposable {
     const handled = this._localCommands.tryHandle({
       turnChannel: request.turnChannel,
       turnId: request.turnId,
-      // OpenCode (port of VS Code 1.145.3): carry who produced the message so local commands only run for the user.
+      // AllDe (port of VS Code 1.145.3): carry who produced the message so local commands only run for the user.
       origin: request.message.origin,
       text: request.message.text
     });

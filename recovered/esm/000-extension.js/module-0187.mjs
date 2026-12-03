@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/instance-launcher.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/instance-launcher.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/instance-launcher.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/instance-launcher.ts
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_child_process9 = require("node:child_process");
 
@@ -41,13 +41,13 @@ function applicationBundleOf(executablePath) {
 }
 
 function devExecutableOverride(env10 = process.env) {
-  return env10.OPENCODE_DEV_EXE?.trim() || void 0;
+  return env10.ALLDE_DEV_EXE?.trim() || void 0;
 }
 
 function applicationExecutableOf(executablePath) {
   let current = import_node_path34.default.dirname(import_node_path34.default.resolve(executablePath));
   for (let depth = 0; depth < 4; depth++) {
-    const candidate = import_node_path34.default.join(current, "OpenCode.exe");
+    const candidate = import_node_path34.default.join(current, "AllDe.exe");
     if ((0, import_node_fs24.existsSync)(candidate)) return candidate;
     const parent = import_node_path34.default.dirname(current);
     if (parent === current) return void 0;
@@ -63,7 +63,7 @@ function nextUserDataDirectory(current, inUse) {
     const candidate = `${base}-${ordinal}`;
     if (!used.has(candidate)) return { directory: candidate, ordinal };
   }
-  throw new Error("Too many OpenCode instances.");
+  throw new Error("Too many AllDe instances.");
 }
 
 function localFileUri(value, what) {
@@ -106,7 +106,7 @@ async function seedInstanceSettings(userDataDir, ordinal) {
   } catch {
   }
   await (0, import_promises14.mkdir)(userDirectory, { recursive: true, mode: 448 });
-  const payload = { "opencode.bridge.cloudflareNamedLocalPort": DEFAULT_NAMED_LOCAL_PORT + ordinal - 1 };
+  const payload = { "allde.bridge.cloudflareNamedLocalPort": DEFAULT_NAMED_LOCAL_PORT + ordinal - 1 };
   await (0, import_promises14.writeFile)(settings2, `${JSON.stringify(payload, null, 2)}
 `, { encoding: "utf8", flag: "wx", mode: 384 }).catch((error2) => {
     if (error2.code !== "EEXIST") throw error2;
@@ -120,10 +120,10 @@ function spawnDetached(executable, args, environment) {
     try {
       child = (0, import_node_child_process9.spawn)(executable, args, { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, ...environment } });
     } catch (error2) {
-      reject(new Error(`\u65E0\u6CD5\u542F\u52A8\u65B0\u7684 OpenCode \u5B9E\u4F8B\uFF1A${error2 instanceof Error ? error2.message : String(error2)}`));
+      reject(new Error(`\u65E0\u6CD5\u542F\u52A8\u65B0\u7684 AllDe \u5B9E\u4F8B\uFF1A${error2 instanceof Error ? error2.message : String(error2)}`));
       return;
     }
-    child.on("error", (error2) => reject(new Error(`\u65E0\u6CD5\u542F\u52A8\u65B0\u7684 OpenCode \u5B9E\u4F8B\uFF1A${error2.message}`)));
+    child.on("error", (error2) => reject(new Error(`\u65E0\u6CD5\u542F\u52A8\u65B0\u7684 AllDe \u5B9E\u4F8B\uFF1A${error2.message}`)));
     child.on("spawn", () => {
       child.unref();
       resolve();
@@ -133,7 +133,7 @@ function spawnDetached(executable, args, environment) {
 
 function launchInstance(plan) {
   if (plan.executable) return spawnDetached(plan.executable, buildSpawnArguments(plan), plan.environment);
-  if (process.platform !== "darwin" || !plan.bundle) throw new Error("Opening a separate OpenCode instance is only supported on macOS and Windows.");
+  if (process.platform !== "darwin" || !plan.bundle) throw new Error("Opening a separate AllDe instance is only supported on macOS and Windows.");
   return new Promise((resolve, reject) => {
     const child = (0, import_node_child_process9.spawn)("/usr/bin/open", buildOpenArguments(plan), { detached: true, stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
@@ -141,7 +141,7 @@ function launchInstance(plan) {
     child.stderr?.on("data", (chunk) => {
       if (stderr.length < 2e3) stderr += chunk;
     });
-    child.on("error", (error2) => reject(new Error(`\u65E0\u6CD5\u542F\u52A8\u65B0\u7684 OpenCode \u5B9E\u4F8B\uFF1A${error2.message}`)));
+    child.on("error", (error2) => reject(new Error(`\u65E0\u6CD5\u542F\u52A8\u65B0\u7684 AllDe \u5B9E\u4F8B\uFF1A${error2.message}`)));
     child.on("exit", (code) => {
       if (code === 0) {
         child.unref();
@@ -149,7 +149,7 @@ function launchInstance(plan) {
         return;
       }
       const detail = stderr.trim() || `open \u9000\u51FA\u7801 ${code ?? "unknown"}`;
-      reject(new Error(`\u65E0\u6CD5\u542F\u52A8\u65B0\u7684 OpenCode \u5B9E\u4F8B\uFF1A${detail}`));
+      reject(new Error(`\u65E0\u6CD5\u542F\u52A8\u65B0\u7684 AllDe \u5B9E\u4F8B\uFF1A${detail}`));
     });
   });
 }

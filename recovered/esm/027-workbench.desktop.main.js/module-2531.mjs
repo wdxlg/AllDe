@@ -873,7 +873,7 @@ var RefreshAgentSessionsViewerAction = class extends Action2 {
       id: "agentSessionsViewer.refresh",
       title: localize2(9128, "Refresh Agent Sessions"),
       icon: Codicon.refresh
-      // OpenCode: 对话面板标题行不再显示刷新按钮（命令保留，窗口获得焦点时列表仍自动刷新）
+      // AllDe: 对话面板标题行不再显示刷新按钮（命令保留，窗口获得焦点时列表仍自动刷新）
     });
   }
   run(accessor, agentSessionsControl) {
@@ -1642,7 +1642,7 @@ var SetModelAgentSessionAction = class extends BaseAgentSessionAction {
     }
     try {
       const seatName = ocExtractDutySeatForSession(session.resource, chatService);
-      await commandService.executeCommand("opencode.duty.setSeatModel", {
+      await commandService.executeCommand("allde.duty.setSeatModel", {
         seatName,
         sessionResource: session.resource?.toString?.() ?? "",
         model: modelName,
@@ -1652,7 +1652,7 @@ var SetModelAgentSessionAction = class extends BaseAgentSessionAction {
   }
 };
 
-function registerOpenCodeAgentSessionSectionActions(registerFn) {
+function registerAllDeAgentSessionSectionActions(registerFn) {
   registerFn(NewChatInSectionWorkspaceAction);
   registerFn(RevealSectionWorkspaceFolderAction);
   registerFn(OpenSectionWorkspaceInNewWindowAction);
@@ -1665,4 +1665,4 @@ function registerOpenCodeAgentSessionSectionActions(registerFn) {
   registerFn(ChangeAgentSessionsWorkspaceAction);
   registerFn(SetModelAgentSessionAction);
 }
-export { registerOpenCodeAgentSessionSectionActions, getAgentSessionArchiveActionConstructors, AGENT_SESSIONS_CATEGORY, ToggleShowAgentSessionsAction, agentSessionsOrientationSubmenu, SetAgentSessionsOrientationStackedAction, SetAgentSessionsOrientationSideBySideAction, BaseArchiveAllAgentSessionsAction, ArchiveAllAgentSessionsAction, MarkAllAgentSessionsDoneAction, MarkAllAgentSessionsReadAction, ConfirmArchiveStorageKey, BaseArchiveAgentSessionSectionAction, ArchiveAgentSessionSectionAction, MarkAgentSessionSectionDoneAction, BaseUnarchiveAgentSessionSectionAction, UnarchiveAgentSessionSectionAction, RestoreAgentSessionSectionAction, MarkAgentSessionSectionReadAction, CollapseAllAgentSessionSectionsAction, BaseAgentSessionAction, MarkAgentSessionUnreadAction, MarkAgentSessionReadAction, BaseArchiveAgentSessionAction, ArchiveAgentSessionAction, MarkAgentSessionDoneAction, BaseUnarchiveAgentSessionAction, UnarchiveAgentSessionAction, RestoreAgentSessionAction, PinAgentSessionAction, UnpinAgentSessionAction, renameSupportedSessionTypes, renameFocusedChatSessionKeybindingWhen, RenameAgentSessionAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, BaseOpenAgentSessionAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RefreshAgentSessionsViewerAction, FindAgentSessionInViewerAction, UpdateChatViewWidthAction, ShowAgentSessionsSidebar, HideAgentSessionsSidebar, ToggleAgentSessionsSidebar, FocusAgentSessionsAction };
+export { registerAllDeAgentSessionSectionActions, getAgentSessionArchiveActionConstructors, AGENT_SESSIONS_CATEGORY, ToggleShowAgentSessionsAction, agentSessionsOrientationSubmenu, SetAgentSessionsOrientationStackedAction, SetAgentSessionsOrientationSideBySideAction, BaseArchiveAllAgentSessionsAction, ArchiveAllAgentSessionsAction, MarkAllAgentSessionsDoneAction, MarkAllAgentSessionsReadAction, ConfirmArchiveStorageKey, BaseArchiveAgentSessionSectionAction, ArchiveAgentSessionSectionAction, MarkAgentSessionSectionDoneAction, BaseUnarchiveAgentSessionSectionAction, UnarchiveAgentSessionSectionAction, RestoreAgentSessionSectionAction, MarkAgentSessionSectionReadAction, CollapseAllAgentSessionSectionsAction, BaseAgentSessionAction, MarkAgentSessionUnreadAction, MarkAgentSessionReadAction, BaseArchiveAgentSessionAction, ArchiveAgentSessionAction, MarkAgentSessionDoneAction, BaseUnarchiveAgentSessionAction, UnarchiveAgentSessionAction, RestoreAgentSessionAction, PinAgentSessionAction, UnpinAgentSessionAction, renameSupportedSessionTypes, renameFocusedChatSessionKeybindingWhen, RenameAgentSessionAction, DeleteAgentSessionAction, DeleteAllLocalSessionsAction, BaseOpenAgentSessionAction, OpenAgentSessionInEditorGroupAction, OpenAgentSessionInNewEditorGroupAction, OpenAgentSessionInNewWindowAction, RefreshAgentSessionsViewerAction, FindAgentSessionInViewerAction, UpdateChatViewWidthAction, ShowAgentSessionsSidebar, HideAgentSessionsSidebar, ToggleAgentSessionsSidebar, FocusAgentSessionsAction };

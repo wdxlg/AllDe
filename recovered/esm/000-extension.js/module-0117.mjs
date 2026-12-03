@@ -1,11 +1,11 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-route-token.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-route-token.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/bridge-route-token.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-route-token.ts
+init_define_ALLDE_BUILD_INFO();
 
 var DurableBridgeRouteToken = class {
   constructor(deps) {

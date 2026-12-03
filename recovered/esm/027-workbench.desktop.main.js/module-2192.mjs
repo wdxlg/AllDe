@@ -16,7 +16,7 @@ import { StandardKeyboardEvent } from "./module-0022.mjs";
 import { URI } from "./module-0032.mjs";
 import { TelemetryTrustedValue } from "./module-0885.mjs";
 import { buildModelToProviderGroupMap, getProviderGroupForModel } from "./module-2188.mjs";
-import { buildModelPickerItems, createManageModelsAction, createOpenCodeModelSetupItems, getModelPickerAccessibilityProvider, getModelPickerControlModels, shouldShowManageModelsAction } from "./module-2190.mjs";
+import { buildModelPickerItems, createManageModelsAction, createAllDeModelSetupItems, getModelPickerAccessibilityProvider, getModelPickerControlModels, shouldShowManageModelsAction } from "./module-2190.mjs";
 import { GitHubPaths, IDefaultAccountService } from "./module-0741.mjs";
 import { readModelChannelOrder } from "./module-2185.mjs";
 import { AgentHostAllowSignedOutWhenUsableSettingId } from "./module-1107.mjs";
@@ -164,17 +164,17 @@ var ModelPickerWidget = class extends Disposable {
       requiresSetup: this._requiresSetup()
     });
   }
-  _usesOpenCodeProviders() {
-    const openCodeVendors = /* @__PURE__ */ new Set(["opencode", "opencode-codex"]);
-    return this._productService.applicationName === "opencode" || this._languageModelsService.getVendors().some((vendor) => openCodeVendors.has(vendor.vendor));
+  _usesAllDeProviders() {
+    const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+    return this._productService.applicationName === "allde" || this._languageModelsService.getVendors().some((vendor) => allDeVendors.has(vendor.vendor));
   }
   _getPickerModels() {
     const models = this._delegate.getModels();
-    const openCodeVendors = /* @__PURE__ */ new Set(["opencode", "opencode-codex"]);
-    return this._usesOpenCodeProviders() ? models.filter((model) => openCodeVendors.has(model.metadata.vendor)) : models;
+    const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+    return this._usesAllDeProviders() ? models.filter((model) => allDeVendors.has(model.metadata.vendor)) : models;
   }
   _requiresSetup() {
-    if (this._usesOpenCodeProviders()) {
+    if (this._usesAllDeProviders()) {
       return false;
     }
     return modelPickerRequiresSetup({
@@ -286,7 +286,7 @@ var ModelPickerWidget = class extends Disposable {
     const reason = this._unavailableReason();
     const empty = this._getPickerModels().length === 0;
     const activating = reason === void 0 && empty && this._activatingAfterTrust;
-    const genericNoModels = reason === void 0 && !activating && empty && (this._usesOpenCodeProviders() || !this._delegate.getPresentationOptions().showAutoModel);
+    const genericNoModels = reason === void 0 && !activating && empty && (this._usesAllDeProviders() || !this._delegate.getPresentationOptions().showAutoModel);
     return { reason, activating, genericNoModels, noModels: reason !== void 0 || activating || genericNoModels };
   }
   /** Thin wrapper over {@link computeShouldShowCacheBreakHint} that supplies this picker's live state. */
@@ -328,19 +328,19 @@ var ModelPickerWidget = class extends Disposable {
       this._actionWidgetService.hide();
       this._configuration.show(this._configButton, group2);
     };
-    const hasOpenCodeProvider = this._usesOpenCodeProviders();
+    const hasAllDeProvider = this._usesAllDeProviders();
     const models = this._getPickerModels();
-    if (hasOpenCodeProvider && !this.isRestrictedMode()) {
-      this._showOpenCodePicker(anchorElement, models, onSelect); // OpenCode: 按供应商分类的模型选择（参考 DSH）
+    if (hasAllDeProvider && !this.isRestrictedMode()) {
+      this._showAllDePicker(anchorElement, models, onSelect); // AllDe: 按供应商分类的模型选择（参考 DSH）
       return;
     }
-    const currentModel = hasOpenCodeProvider ? models.find((model) => model.identifier === this._selectedModel?.identifier) : void 0;
+    const currentModel = hasAllDeProvider ? models.find((model) => model.identifier === this._selectedModel?.identifier) : void 0;
     const currentChannel = currentModel ? getProviderGroupForModel(currentModel, buildModelToProviderGroupMap(this._languageModelsService), this._languageModelsService).channelLabel : void 0;
     const delegatePresentation = this._delegate.getPresentationOptions();
-    const presentation2 = hasOpenCodeProvider ? {
+    const presentation2 = hasAllDeProvider ? {
       ...delegatePresentation,
       useGroupedModelPicker: false,
-      groupOpenCodeChannels: true,
+      groupAllDeChannels: true,
       showManageModelsAction: false,
       showUnavailableFeatured: false,
       showFeatured: false,
@@ -363,8 +363,8 @@ var ModelPickerWidget = class extends Disposable {
       this._actionWidgetService.hide();
       this.show(anchorElement);
     };
-    const showOpenCodeSetup = hasOpenCodeProvider && models.length === 0 && !this.isRestrictedMode();
-    const items = showOpenCodeSetup ? createOpenCodeModelSetupItems(this._commandService) : buildModelPickerItems({
+    const showAllDeSetup = hasAllDeProvider && models.length === 0 && !this.isRestrictedMode();
+    const items = showAllDeSetup ? createAllDeModelSetupItems(this._commandService) : buildModelPickerItems({
       models,
       selectedModelId: this._selectedModel?.identifier,
       recentModelIds: this._languageModelsService.getRecentlyUsedModelIds().filter((id2) => !this._languageModelsService.isModelHidden(id2)),
@@ -414,7 +414,7 @@ var ModelPickerWidget = class extends Disposable {
       headerIcon: showCacheBreakHint ? Codicon.info : void 0,
       headerLink: showCacheBreakHint ? this.getCacheBreakLearnMoreLink() : void 0,
       headerDismiss: showCacheBreakHint ? () => this.dismissCacheBreakHint() : void 0,
-      showFilter: !unavailable && !showOpenCodeSetup,
+      showFilter: !unavailable && !showAllDeSetup,
       secondaryHeading: currentChannel ? localize(12627, null, currentChannel) : void 0,
       filterPlaceholder: localize(12625, null),
       focusFilterOnOpen: true,
@@ -465,13 +465,13 @@ var ModelPickerWidget = class extends Disposable {
     );
   }
   /**
-   * OpenCode: 模型选择下拉（参考 DSH）。顶部固定显示「最靠近上方的分类」（分类标题已完整显示时显示更上一个），
+   * AllDe: 模型选择下拉（参考 DSH）。顶部固定显示「最靠近上方的分类」（分类标题已完整显示时显示更上一个），
    * 中间按供应商分类列出模型，底部固定「配置供应商」。选择即切换模型。
    */
-  _showOpenCodePicker(anchorElement, models, onSelect, initialQuery = "") {
+  _showAllDePicker(anchorElement, models, onSelect, initialQuery = "") {
     const doc = anchorElement.ownerDocument;
     const win = getWindow(anchorElement);
-    // OpenCode: 主题色变量只定义在 .monaco-workbench 上，下拉必须挂在工作台容器内，否则变量全部未定义（透明背景、黑字）
+    // AllDe: 主题色变量只定义在 .monaco-workbench 上，下拉必须挂在工作台容器内，否则变量全部未定义（透明背景、黑字）
     const host = anchorElement.closest?.(".monaco-workbench") ?? doc.querySelector(".monaco-workbench") ?? doc.body;
     doc.getElementById("oc-model-picker-style")?.remove();
     doc.getElementById("oc-model-picker-style-v2")?.remove();
@@ -515,7 +515,7 @@ var ModelPickerWidget = class extends Disposable {
         ".oc-mp-search input:focus{border-color:var(--vscode-focusBorder,#007fd4)}",
         ".oc-mp-search input::placeholder{color:var(--vscode-input-placeholderForeground,rgba(204,204,204,.5))}",
         ".oc-mp .oc-mp-hide{display:none!important}",
-        // OpenCode: 列表滚动条与编辑器一致（细条、无上下箭头、透明轨道），不用系统默认白色滚动条
+        // AllDe: 列表滚动条与编辑器一致（细条、无上下箭头、透明轨道），不用系统默认白色滚动条
         ".oc-mp-list{scrollbar-width:auto;scrollbar-color:auto}",
         ".oc-mp-list::-webkit-scrollbar{width:10px;height:10px}",
         ".oc-mp-list::-webkit-scrollbar-track,.oc-mp-list::-webkit-scrollbar-corner{background:transparent}",
@@ -544,7 +544,7 @@ var ModelPickerWidget = class extends Disposable {
     root.className = "oc-mp";
     root.tabIndex = -1;
     root.setAttribute("role", "listbox");
-    // OpenCode: 顶部搜索框，按模型名称/ID 过滤所有供应商的模型（实时刷新时保留输入）
+    // AllDe: 顶部搜索框，按模型名称/ID 过滤所有供应商的模型（实时刷新时保留输入）
     const searchBox = doc.createElement("div");
     searchBox.className = "oc-mp-search";
     const search = doc.createElement("input");
@@ -622,11 +622,11 @@ var ModelPickerWidget = class extends Disposable {
     if (!rows.length) {
       const empty = doc.createElement("div");
       empty.className = "oc-mp-empty";
-      // OpenCode: 供应商扩展尚未返回模型时显示加载中，并主动触发一次解析（列表到达后下拉会自动刷新）
-      const loading = !this._languageModelsService.hasResolvedVendor?.("opencode");
+      // AllDe: 供应商扩展尚未返回模型时显示加载中，并主动触发一次解析（列表到达后下拉会自动刷新）
+      const loading = !this._languageModelsService.hasResolvedVendor?.("allde");
       empty.textContent = loading ? "\u6B63\u5728\u52A0\u8F7D\u6A21\u578B\u2026" : "\u8FD8\u6CA1\u6709\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u5148\u5728\u300C\u914D\u7F6E\u4F9B\u5E94\u5546\u300D\u4E2D\u6DFB\u52A0\u6216\u5BFC\u5165";
       list.appendChild(empty);
-      if (loading) void this._languageModelsService.selectLanguageModels({ vendor: "opencode" }).catch(() => void 0);
+      if (loading) void this._languageModelsService.selectLanguageModels({ vendor: "allde" }).catch(() => void 0);
     }
     let topTarget;
     const updateTop = () => {
@@ -659,7 +659,7 @@ var ModelPickerWidget = class extends Disposable {
       rows.forEach((r) => r.classList.toggle("focused", r === visibleRows[focusIndex]));
       if (reveal) visibleRows[focusIndex].scrollIntoView({ block: "nearest" });
     };
-    // OpenCode: 搜索过滤——不匹配的模型隐藏，没有匹配模型的分类整组隐藏，分类计数显示匹配数
+    // AllDe: 搜索过滤——不匹配的模型隐藏，没有匹配模型的分类整组隐藏，分类计数显示匹配数
     let noMatch;
     const applyFilter = () => {
       const q = search.value.trim().toLowerCase();
@@ -699,7 +699,7 @@ var ModelPickerWidget = class extends Disposable {
     foot.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
     foot.addEventListener("click", () => {
       close();
-      void this._commandService.executeCommand("opencode.manageProviders");
+      void this._commandService.executeCommand("allde.manageProviders");
     });
     list.addEventListener("scroll", updateTop);
     root.addEventListener("keydown", (e) => {
@@ -720,25 +720,25 @@ var ModelPickerWidget = class extends Disposable {
     disposables.add(addDisposableListener(doc, "mousedown", (e) => {
       if (!root.contains(e.target) && !this._domNode?.contains(e.target)) close();
     }, true));
-    // OpenCode oc-mp-esc-global: 焦点不在弹窗里（例如还没有模型、搜索框没拿到焦点）时 Esc 也能关闭
+    // AllDe oc-mp-esc-global: 焦点不在弹窗里（例如还没有模型、搜索框没拿到焦点）时 Esc 也能关闭
     disposables.add(addDisposableListener(doc, "keydown", (e) => {
       if (e.key !== "Escape" || root.contains(doc.activeElement)) return;
       e.preventDefault(); e.stopPropagation(); close();
     }, true));
     disposables.add(addDisposableListener(win, "resize", () => close()));
     disposables.add(addDisposableListener(win, "blur", () => close()));
-    // OpenCode: 打开期间模型列表变化（扩展晚于界面完成加载）时原位刷新
+    // AllDe: 打开期间模型列表变化（扩展晚于界面完成加载）时原位刷新
     disposables.add(this._languageModelsService.onDidChangeLanguageModels(() => {
       if (this._ocPicker !== handle) return;
       const query = search.value;
       close();
-      this._showOpenCodePicker(anchorElement, this._getPickerModels(), onSelect, query);
+      this._showAllDePicker(anchorElement, this._getPickerModels(), onSelect, query);
     }));
     host.appendChild(root);
     const rect = anchorElement.getBoundingClientRect();
     const spaceAbove = rect.top - 8;
     const spaceBelow = win.innerHeight - rect.bottom - 8;
-    // OpenCode: 默认在按钮上方展开（输入框在底部），上方空间不足且下方更大时才向下
+    // AllDe: 默认在按钮上方展开（输入框在底部），上方空间不足且下方更大时才向下
     const above = spaceAbove >= 200 || spaceAbove >= spaceBelow;
     root.style.maxHeight = Math.max(120, Math.min(440, above ? spaceAbove : spaceBelow)) + "px";
     const width = Math.min(420, Math.max(240, root.offsetWidth));
@@ -755,7 +755,7 @@ var ModelPickerWidget = class extends Disposable {
     }
     updateTop();
     this._nameButton?.setAttribute("aria-expanded", "true");
-    // OpenCode: 打开即聚焦搜索框，方向键/回车/Esc 由 root 的 keydown 统一处理
+    // AllDe: 打开即聚焦搜索框，方向键/回车/Esc 由 root 的 keydown 统一处理
     search.focus();
     search.setSelectionRange(search.value.length, search.value.length);
   }
@@ -778,7 +778,7 @@ var ModelPickerWidget = class extends Disposable {
     }
     const name = this._selectedModel ? getLanguageModelDisplayNameWithSubscriptionSource(this._selectedModel) : void 0;
     const pickerModelsNow = this._getPickerModels();
-    const isSelectedGone = Boolean(this._selectedModel && !pickerModelsNow.some((m) => m.identifier === this._selectedModel.identifier) && (this._languageModelsService.hasResolvedVendor?.(this._selectedModel.metadata?.vendor ?? "opencode") !== false));
+    const isSelectedGone = Boolean(this._selectedModel && !pickerModelsNow.some((m) => m.identifier === this._selectedModel.identifier) && (this._languageModelsService.hasResolvedVendor?.(this._selectedModel.metadata?.vendor ?? "allde") !== false));
     const { reason, activating, genericNoModels, noModels: noModelsAvailable } = this._availability();
     const restrictedMode = reason === "restricted" /* Restricted */;
     const setupRequired = reason === "setupRequired" /* SetupRequired */;
@@ -789,12 +789,12 @@ var ModelPickerWidget = class extends Disposable {
     if (modelIcon && (!noModelsAvailable || isSelectedGone)) {
       nameChildren.push(renderIcon(modelIcon));
     }
-    const modelLabel = unavailable ? localize(12623, null) : activating ? localize(12616, null) : (genericNoModels && !name) ? (this._usesOpenCodeProviders() ? localize(12628, null) : localize(12624, null)) : name ?? localize(12620, null);
-    const openCodeLabel = this._usesOpenCodeProviders(); // OpenCode: 始终显示当前所选模型名称
-    const showModelLabel = !compact2 || !modelIcon || noModelsAvailable || openCodeLabel;
+    const modelLabel = unavailable ? localize(12623, null) : activating ? localize(12616, null) : (genericNoModels && !name) ? (this._usesAllDeProviders() ? localize(12628, null) : localize(12624, null)) : name ?? localize(12620, null);
+    const allDeLabel = this._usesAllDeProviders(); // AllDe: 始终显示当前所选模型名称
+    const showModelLabel = !compact2 || !modelIcon || noModelsAvailable || allDeLabel;
     if (showModelLabel) {
       const labelEl = $("span.chat-input-picker-label", void 0, modelLabel);
-      if (openCodeLabel) {
+      if (allDeLabel) {
         labelEl.style.maxWidth = "200px";
         labelEl.style.overflow = "hidden";
         labelEl.style.textOverflow = "ellipsis";

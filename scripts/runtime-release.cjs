@@ -4,12 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const cp = require('node:child_process');
-const protocol = 'opencode-staged-v1';
-const receiptName = 'OPENCODE-RELEASE.json';
-const protectedNames = new Set(['data','user-data','userdata','.recovery-profile','.opencode-data','extensions-user','logs','.git']);
+const protocol = 'allde-staged-v1';
+const receiptName = 'ALLDE-RELEASE.json';
+const protectedNames = new Set(['data','user-data','userdata','.recovery-profile','.allde-data','extensions-user','logs','.git']);
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const norm = p => process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
-const store = root => path.join(root, '.opencode-packages');
+const store = root => path.join(root, '.allde-packages');
 function checkRel(rel) {
   const parts = typeof rel === 'string' ? rel.split('/') : [];
   if (!parts.length || parts.some(s => !s || s === '.' || s === '..' || /[\\:\x00-\x1f]|[ .]$/.test(s) || s.toLowerCase() === '.git') ||
@@ -29,7 +29,7 @@ function atomicJson(file, obj) {
   finally { fs.rmSync(tmp,{force:true}); }
 }
 function pointerPath(root,target) {
-  return norm(target) === norm(path.join(root,'opencode')) ? path.join(root,'.pending-update.json') :
+  return norm(target) === norm(path.join(root,'allde')) ? path.join(root,'.pending-update.json') :
     path.join(store(root),'targets',sha(norm(target))+'.json');
 }
 function readPointer(p) {
@@ -103,7 +103,7 @@ function activity(target) {
 $prefix=[IO.Path]::GetFullPath($env:OC_UPDATE_TARGET).TrimEnd('\')+'\'
 $p=@(Get-CimInstance Win32_Process -Property ProcessId,ExecutablePath,Name,CommandLine -ErrorAction Stop | Where-Object { $_.ProcessId -ne $PID })
 if(@($p | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) -or ($_.CommandLine -and $_.CommandLine.Replace('/','\').IndexOf($prefix,[StringComparison]::OrdinalIgnoreCase) -ge 0) }).Count){[Console]::Write('1')}
-elseif(@($p | Where-Object { ($_.Name -like 'OpenCode*' -and !$_.ExecutablePath) -or ($_.Name -match '^(node|pythonw?|bun|deno|uv)\.exe$' -and !$_.CommandLine) }).Count){[Console]::Write('unknown')}
+elseif(@($p | Where-Object { ($_.Name -like 'AllDe*' -and !$_.ExecutablePath) -or ($_.Name -match '^(node|pythonw?|bun|deno|uv)\.exe$' -and !$_.CommandLine) }).Count){[Console]::Write('unknown')}
 else{[Console]::Write('0')}`;
   try { const n=cp.execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',ps],{env:{...process.env,OC_UPDATE_TARGET:path.resolve(target)},windowsHide:true,timeout:15000,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();return /^\d+$/.test(n)?(Number(n)?'busy':'idle'):'unknown'; }
   catch { return 'unknown'; }

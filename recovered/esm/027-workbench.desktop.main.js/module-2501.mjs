@@ -59,7 +59,7 @@ var ChatSessionStore = class extends Disposable {
     const workspace = this.workspaceContextService.getWorkspace();
     const isEmptyWindow = !workspace.configuration && workspace.folders.length === 0;
     const workspaceId = this.workspaceContextService.getWorkspace().id;
-    // OpenCode unified-sessions: 所有窗口共用一个对话库（不再按工作区分开存）
+    // AllDe unified-sessions: 所有窗口共用一个对话库（不再按工作区分开存）
     this.storageRoot = this.ocResolveEmptyWindowSessionsRoot();
     this.ocDeleted = new Set();
     this.ocDeletedAt = new Map();
@@ -168,21 +168,21 @@ var ChatSessionStore = class extends Disposable {
           return fb;
         }
       };
-      const localWs = readJsonStorage("opencode.chat.sessionWorkspaces", {});
+      const localWs = readJsonStorage("allde.chat.sessionWorkspaces", {});
       const mergedWs = { ...(prev.sessionWorkspaces || {}) };
       for (const [k, v] of Object.entries(localWs || {})) {
         if (!v || typeof v !== "object") continue;
         const pv = mergedWs[k];
         if (!pv || Number(v.updated || 0) >= Number(pv.updated || 0)) mergedWs[k] = v;
       }
-      const localCfg = readJsonStorage("opencode.chat.sessionConfig.v1", {});
+      const localCfg = readJsonStorage("allde.chat.sessionConfig.v1", {});
       const mergedCfg = { ...(prev.sessionConfig || {}) };
       for (const [k, v] of Object.entries(localCfg || {})) {
         if (!v || typeof v !== "object") continue;
         const pv = mergedCfg[k];
         if (!pv || Number(v.updated || 0) >= Number(pv.updated || 0)) mergedCfg[k] = v;
       }
-      const localRecent = readJsonStorage("opencode.chat.recentWorkspaces", []);
+      const localRecent = readJsonStorage("allde.chat.recentWorkspaces", []);
       const mergedRecent = Array.isArray(localRecent) && localRecent.length > 0 ? localRecent : (prev.recentWorkspaces || []);
       const payload = JSON.stringify({
         version: 1,
@@ -232,7 +232,7 @@ var ChatSessionStore = class extends Disposable {
 
     this._register(this.storageService.onDidChangeValue(-1 /* APPLICATION */, void 0, this._store)((e) => {
       if (this._ocApplyingSharedStorage) return;
-      if (e.key === "opencode.chat.sessionWorkspaces" || e.key === "opencode.chat.recentWorkspaces" || e.key === "opencode.chat.sessionConfig.v1") {
+      if (e.key === "allde.chat.sessionWorkspaces" || e.key === "allde.chat.recentWorkspaces" || e.key === "allde.chat.sessionConfig.v1") {
         this.ocSchedulePublishSharedMeta();
       }
     }));
@@ -320,12 +320,12 @@ var ChatSessionStore = class extends Disposable {
             }
             this._ocApplyingSharedStorage = true;
             try {
-              this.ocMergeStorageMapKey("opencode.chat.sessionWorkspaces", rawMeta.sessionWorkspaces);
-              this.ocMergeStorageMapKey("opencode.chat.sessionConfig.v1", rawMeta.sessionConfig);
+              this.ocMergeStorageMapKey("allde.chat.sessionWorkspaces", rawMeta.sessionWorkspaces);
+              this.ocMergeStorageMapKey("allde.chat.sessionConfig.v1", rawMeta.sessionConfig);
               if (Array.isArray(rawMeta.recentWorkspaces) && rawMeta.recentWorkspaces.length > 0) {
-                const curRecentRaw = this.storageService.get("opencode.chat.recentWorkspaces", -1 /* APPLICATION */);
+                const curRecentRaw = this.storageService.get("allde.chat.recentWorkspaces", -1 /* APPLICATION */);
                 if (!curRecentRaw || curRecentRaw === "[]") {
-                  this.storageService.store("opencode.chat.recentWorkspaces", JSON.stringify(rawMeta.recentWorkspaces), -1 /* APPLICATION */, 1 /* MACHINE */);
+                  this.storageService.store("allde.chat.recentWorkspaces", JSON.stringify(rawMeta.recentWorkspaces), -1 /* APPLICATION */, 1 /* MACHINE */);
                 }
               }
             } finally {
@@ -446,7 +446,7 @@ var ChatSessionStore = class extends Disposable {
               if (wsFsPath) {
                 this._ocApplyingSharedStorage = true;
                 try {
-                  this.ocMergeStorageMapKey("opencode.chat.sessionWorkspaces", {
+                  this.ocMergeStorageMapKey("allde.chat.sessionWorkspaces", {
                     [sessUriStr]: { kind: "folder", path: wsFsPath, name: wsLabel, snap: 1, updated: updatedMs }
                   });
                 } finally {
@@ -588,7 +588,7 @@ var ChatSessionStore = class extends Disposable {
     const oldStorageRoot = wasEmptyWindow ? this.ocResolveEmptyWindowSessionsRoot() : joinPath(this.environmentService.workspaceStorageHome, oldWorkspaceId, "chatSessions");
     const newStorageRoot = isNewWorkspaceEmpty ? this.ocResolveEmptyWindowSessionsRoot() : joinPath(this.environmentService.workspaceStorageHome, newWorkspaceId, "chatSessions");
     if (isEqual2(oldStorageRoot, newStorageRoot) || true) {
-      // OpenCode unified-sessions: 切换工作区不再搬对话
+      // AllDe unified-sessions: 切换工作区不再搬对话
       return;
     }
     this.storageRoot = newStorageRoot;
@@ -848,7 +848,7 @@ var ChatSessionStore = class extends Disposable {
     const isEmptyWindow = !workspace.configuration && workspace.folders.length === 0;
     return -1 /* APPLICATION */;
   }
-  // OpenCode unified-sessions: 合并其它窗口写入的索引，避免多窗口互相覆盖
+  // AllDe unified-sessions: 合并其它窗口写入的索引，避免多窗口互相覆盖
   ocMergeStoredIndex(index2) {
     try {
       const raw = this.storageService.get(ChatIndexStorageKey, -1 /* APPLICATION */, void 0);
@@ -859,10 +859,10 @@ var ChatSessionStore = class extends Disposable {
       }
     } catch {}
   }
-  // OpenCode unified-sessions: 一次性把旧的按工作区保存的对话并入统一库（原文件保留）
+  // AllDe unified-sessions: 一次性把旧的按工作区保存的对话并入统一库（原文件保留）
   async ocMergeLegacyStores() {
-    const DONE_KEY = "opencode.chat.unifiedStore.mergedDirs";
-    const WS_KEY = "opencode.chat.sessionWorkspaces";
+    const DONE_KEY = "allde.chat.unifiedStore.mergedDirs";
+    const WS_KEY = "allde.chat.sessionWorkspaces";
     try {
       let done;
       try { done = new Set(JSON.parse(this.storageService.get(DONE_KEY, -1, "[]"))); } catch { done = new Set(); }
@@ -934,7 +934,7 @@ var ChatSessionStore = class extends Disposable {
       this.reportError("ocMerge", "merge legacy chat stores failed", e);
     }
   }
-  // OpenCode chat-persist-guard: 自动找回会话目录中已落盘但索引未来得及刷入 state.vscdb 的孤立对话文件
+  // AllDe chat-persist-guard: 自动找回会话目录中已落盘但索引未来得及刷入 state.vscdb 的孤立对话文件
   async ocRecoverOrphanSessions() {
     try {
       if (!await this.fileService.exists(this.storageRoot)) return;

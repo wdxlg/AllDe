@@ -56,8 +56,8 @@ var ChatEditorInput = class extends EditorInput {
     this.modelRef = this._register(new MutableDisposable());
     this._modelChangeListener = this._register(new MutableDisposable());
     this.closeHandler = this;
-    // OpenCode: conversation state dot on the editor tab (the page a middle click opens);
-    // colours come from opencode-chat-taskbar-badge.mjs so tab, list and taskbar agree.
+    // AllDe: conversation state dot on the editor tab (the page a middle click opens);
+    // colours come from allde-chat-taskbar-badge.mjs so tab, list and taskbar agree.
     this._ocStateColor = void 0;
     this._ocIsRunning = false;
     const ocStateListeners = globalThis.__ocSessionStateListeners ??= new Set();

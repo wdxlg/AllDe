@@ -1,21 +1,21 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/custom-tool-contract.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { FILE_TOOL_NAMES } from "./module-0030.mjs";
 import { IDE_TOOL_NAMES } from "./module-0042.mjs";
 
 
 // src/custom-tool-contract.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // src/custom-tool-contract.ts
-var CUSTOM_TOOLS_DIR_NAME = ".opencode/mcp-tools";
+var CUSTOM_TOOLS_DIR_NAME = ".allde/mcp-tools";
 
 var SKILLS_DIR_NAME = CUSTOM_TOOLS_DIR_NAME;
 
-var LEGACY_SKILLS_DIR_NAME = ".opencode/skills";
+var LEGACY_SKILLS_DIR_NAME = ".allde/skills";
 
 var CUSTOM_TOOL_OUTPUT_SCHEMA = {
   type: "object",

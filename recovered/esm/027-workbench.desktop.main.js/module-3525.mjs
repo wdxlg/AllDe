@@ -219,7 +219,7 @@ var ConfigureSnippetsAction = class extends SnippetsAction {
       f1: true,
       menu: [
         { id: MenuId.MenubarPreferencesMenu, group: "2_configuration", order: 5 }
-        // OpenCode: 齿轮菜单不显示「代码片段」（用户要求 2026-11-25）
+        // AllDe: 齿轮菜单不显示「代码片段」（用户要求 2026-11-25）
       ]
     });
   }

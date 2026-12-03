@@ -1,8 +1,8 @@
 import { copyTaskMemoryDir } from "./task-memory-fork.mjs";
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/bridge-task-store.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { parseBridgeTodos } from "./module-0145.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +10,7 @@ import crypto from "node:crypto";
 
 
 // src/bridge-task-store.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto20 = require("node:crypto");
 
@@ -35,7 +35,7 @@ var isActive = (state) => state === "running" || state === "waiting_plan";
 // open a new MCP session on (almost) every call, so the same dialogue arrives under a fresh owner each time.
 var STATELESS_BRIDGE_OWNER = /^bridge:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // A successor dialogue that takes over a task by task_id interrupts the previous owner of that card.
-var TASK_RESTORED_TAKEOVER_MESSAGE = "TASK_RESTORED_TAKEOVER_REQUIRED: this task was restored after an OpenCode restart (execution unverified) and belongs to another dialogue/source link. To take it over (\u63A5\u73ED), call set_todos again with its task_id, expected_revision and handoff=true; otherwise start a new task with new_task=true.";
+var TASK_RESTORED_TAKEOVER_MESSAGE = "TASK_RESTORED_TAKEOVER_REQUIRED: this task was restored after an AllDe restart (execution unverified) and belongs to another dialogue/source link. To take it over (\u63A5\u73ED), call set_todos again with its task_id, expected_revision and handoff=true; otherwise start a new task with new_task=true.";
 var TASK_HANDED_OFF_MESSAGE = "TASK_HANDED_OFF: \u6B64\u4EFB\u52A1\u5DF2\u88AB\u65B0\u5BF9\u8BDD\u63A5\u73ED\uFF0C\u672C\u5BF9\u8BDD\u5BF9\u8BE5\u4EFB\u52A1\u7684\u6267\u884C\u5DF2\u4E2D\u65AD\u3002\u8BF7\u7ACB\u5373\u505C\u6B62\u5BF9\u8BE5\u4EFB\u52A1\u7684\u5199\u5165\u3001\u547D\u4EE4\u4E0E\u63D0\u95EE\uFF0C\u5411\u7528\u6237\u8BF4\u660E\u4EFB\u52A1\u5DF2\u7531\u5176\u4ED6\u5BF9\u8BDD\u63A5\u66FF\uFF1B\u5982\u7528\u6237\u7ED9\u51FA\u65B0\u5DE5\u4F5C\uFF0C\u7528 new_task=true\u3002";
 function summarizeTaskTitle(rawTitle, previousTitle, todos) {
   const clean = (v) => typeof v === "string" ? v.replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim() : "";
@@ -125,10 +125,10 @@ var BridgeTaskStore = class {
       if (!/^[0-9a-f-]{36}\.json$/i.test(name)) continue;
       const saved = JSON.parse(fs.readFileSync(path.join(this.persistenceDirectory, name), "utf8"));
       const task = saved.task;
-      if (saved.format !== "opencode-bridge-task-v2" || !task || task.id + ".json" !== name || typeof task.owner !== "string" || !Array.isArray(task.todos) || !Array.isArray(task.history)) throw new Error("Invalid durable task record: " + name);
+      if (saved.format !== "allde-bridge-task-v2" || !task || task.id + ".json" !== name || typeof task.owner !== "string" || !Array.isArray(task.todos) || !Array.isArray(task.history)) throw new Error("Invalid durable task record: " + name);
       task.executionUnverified = isActive(task.state);
       // task-system-truth: say why a restored card is not shown as running.
-      if (task.executionUnverified) task.interruptReason ??= "opencode_restart";
+      if (task.executionUnverified) task.interruptReason ??= "allde_restart";
       this.tasks.set(task.id, task);
     }
     for (const task of [...this.tasks.values()].sort((a,b) => a.createdAt-b.createdAt || a.updatedAt-b.updatedAt)) {
@@ -282,14 +282,14 @@ var BridgeTaskStore = class {
       const serialized = JSON.stringify(task);
       if (this.checkpointFingerprints.get(task.id) === serialized) continue;
       if (task.memory) {
-        const checkpoint = { format: "opencode-task-checkpoint-v1", savedAt: this.now(), task: this.publicTask(task),
+        const checkpoint = { format: "allde-task-checkpoint-v1", savedAt: this.now(), task: this.publicTask(task),
           execution: { restored: task.executionUnverified === true, processOwnershipTransferred: false,
             note: "Only submitted facts are saved. A tool response does not prove a process exited. Unsaved reasoning and in-flight results remain unknown." } };
         fs.mkdirSync(task.memory.memoryDir, { recursive: true });
         this.atomicWrite(task.memory.checkpointPath, JSON.stringify(checkpoint, null, 2));
         fs.appendFileSync(task.memory.journalPath, JSON.stringify(checkpoint) + "\n", { encoding: "utf8", mode: 0o600 });
       }
-      if (this.persistenceDirectory) this.atomicWrite(path.join(this.persistenceDirectory, task.id + ".json"), JSON.stringify({ format: "opencode-bridge-task-v2", task }));
+      if (this.persistenceDirectory) this.atomicWrite(path.join(this.persistenceDirectory, task.id + ".json"), JSON.stringify({ format: "allde-bridge-task-v2", task }));
       this.checkpointFingerprints.set(task.id, serialized);
     }
   }
@@ -1081,7 +1081,7 @@ var BridgeTaskStore = class {
     const busy = isActive(task.state) && (this.isOwnerBusy(task.owner) || this.attributedBusy(task.id));
     const effectiveUpdatedAt = busy ? this.now() : lastActivityAt;
     const interruptReason = !isActive(task.state) ? (task.state === "interrupted" ? task.interruptReason ?? "unknown" : void 0)
-      : task.executionUnverified ? task.interruptReason ?? "opencode_restart" : task.supersededAt ? "superseded" : void 0;
+      : task.executionUnverified ? task.interruptReason ?? "allde_restart" : task.supersededAt ? "superseded" : void 0;
     const state = !isTerminal(task.state) && hasPendingUserQuestion(task) ? "awaiting_user"
       : interruptReason && isActive(task.state) ? "interrupted"
       : isActive(task.state) && this.now() - effectiveUpdatedAt >= BRIDGE_TASK_STALE_MS ? "awaiting_sync" : task.state;
@@ -1126,12 +1126,12 @@ var BridgeTaskStore = class {
     // task-system-truth: external MCP activity without any card is listed too (display-only live:* rows), so work done
     // without set_todos never leaves the panel empty. liveDialogueEntries() was defined but never wired in before.
     let live = [];
-    // hark-duty-20261127: 只连了 MCP、没建任务卡的对话不再当成任务列出（OPENCODE_SHOW_UNTRACKED=1 可恢复）
-    try { if (globalThis.process?.env?.OPENCODE_SHOW_UNTRACKED === "1") live = this.liveDialogueEntries(); } catch { live = []; }
+    // hark-duty-20261127: 只连了 MCP、没建任务卡的对话不再当成任务列出（ALLDE_SHOW_UNTRACKED=1 可恢复）
+    try { if (globalThis.process?.env?.ALLDE_SHOW_UNTRACKED === "1") live = this.liveDialogueEntries(); } catch { live = []; }
     return { taskId: this.selectedId, tasks: [...live, ...[...this.tasks.values()].filter(t => !t.displayDeleted).reverse().map((t) => this.publicTask(t))] };
   }
   /**
-   * OpenCode「任务」：正在调用工具、却还没用 set_todos 建卡（或只剩已完成旧卡）的外部 MCP 对话，
+   * AllDe「任务」：正在调用工具、却还没用 set_todos 建卡（或只剩已完成旧卡）的外部 MCP 对话，
    * 也要在任务列表里显示为「进行中」。这是只读的展示条目（id 以 live: 开头），不落盘、不占修订号；
    * 该对话一旦建卡就自动让位给真正的任务卡。
    */
@@ -1153,7 +1153,7 @@ var BridgeTaskStore = class {
     return true;
   }
   /**
-   * OpenCode「任务」：外部 MCP 对话还没有任务卡就开始调用工具时，在工具结果末尾提示它先 set_todos(new_task=true)。
+   * AllDe「任务」：外部 MCP 对话还没有任务卡就开始调用工具时，在工具结果末尾提示它先 set_todos(new_task=true)。
    * 无状态客户端（Bash/curl）几乎每次调用都换会话，无法确认属于哪张卡：只要还有近 10 分钟内活动的外部未完成卡，
    * 同一客户端的提示就按 3 分钟节流，避免已建卡的对话被反复打扰。
    */
@@ -1173,7 +1173,7 @@ var BridgeTaskStore = class {
     // hint-dedupe: many MCP clients open a fresh connection (= fresh owner) per call, so an owner-keyed
     // throttle never fires and the hint lands on nearly every tool result. Key by client label for every
     // owner, stay silent while that client (or any recent external dialogue) has an open card, and
-    // otherwise repeat at most every OPENCODE_TASK_HINT_INTERVAL_MS (default 10 min; 0 = never repeat).
+    // otherwise repeat at most every ALLDE_TASK_HINT_INTERVAL_MS (default 10 min; 0 = never repeat).
     // task-card-multi-conv: several open cards of the same client and no card reference on this stateless call -> the call cannot
     // be credited to any card. Tell the caller to attach task_id (throttled like the hint below).
     if (stateless) {
@@ -1183,20 +1183,20 @@ var BridgeTaskStore = class {
         const lastRef = this.taskCardHints.get(refKey);
         if (lastRef && at - lastRef < 3 * 6e4) return void 0;
         this.taskCardHints.set(refKey, at);
-        return "\u3010OpenCode \u4EFB\u52A1\u5361\u3011\u5F53\u524D\u6709 " + openSameClient + " \u4E2A\u540C\u7C7B\u5BA2\u6237\u7AEF\u7684\u5BF9\u8BDD\u540C\u65F6\u5728\u7EBF\uFF0C\u672C\u6B21\u8C03\u7528\u6CA1\u6709\u5E26 task_id\uFF0C\u65E0\u6CD5\u8BB0\u5230\u4F60\u7684\u4EFB\u52A1\u5361\uFF08\u5361\u7247\u53EF\u80FD\u88AB\u663E\u793A\u4E3A\u5DF2\u505C\u6EDE\uFF09\u3002\u4E4B\u540E\u6BCF\u4E2A\u5DE5\u5177\u8C03\u7528\u90FD\u9644\u52A0\u53C2\u6570 task_id=<\u4F60\u7684 set_todos \u56DE\u6267\u91CC\u7684\u4EFB\u52A1\u7F16\u53F7>\uFF1B\u8FD8\u6CA1\u6709\u4EFB\u52A1\u5361\u5219\u5148 set_todos(new_task=true)\u3002";
+        return "\u3010AllDe \u4EFB\u52A1\u5361\u3011\u5F53\u524D\u6709 " + openSameClient + " \u4E2A\u540C\u7C7B\u5BA2\u6237\u7AEF\u7684\u5BF9\u8BDD\u540C\u65F6\u5728\u7EBF\uFF0C\u672C\u6B21\u8C03\u7528\u6CA1\u6709\u5E26 task_id\uFF0C\u65E0\u6CD5\u8BB0\u5230\u4F60\u7684\u4EFB\u52A1\u5361\uFF08\u5361\u7247\u53EF\u80FD\u88AB\u663E\u793A\u4E3A\u5DF2\u505C\u6EDE\uFF09\u3002\u4E4B\u540E\u6BCF\u4E2A\u5DE5\u5177\u8C03\u7528\u90FD\u9644\u52A0\u53C2\u6570 task_id=<\u4F60\u7684 set_todos \u56DE\u6267\u91CC\u7684\u4EFB\u52A1\u7F16\u53F7>\uFF1B\u8FD8\u6CA1\u6709\u4EFB\u52A1\u5361\u5219\u5148 set_todos(new_task=true)\u3002";
       }
     }
     const key = "label:" + label;
     const last = this.taskCardHints.get(key);
     const recentOpen = [...this.tasks.values()].some((t) => !t.displayDeleted && !isTerminal(t.state) && !String(t.owner).startsWith("native-chat:") && (t.clientLabel === label || stateless) && at - (t.updatedAt ?? 0) < 30 * 6e4);
     if (recentOpen) return void 0;
-    const intervalEnv = globalThis.process?.env?.OPENCODE_TASK_HINT_INTERVAL_MS;
+    const intervalEnv = globalThis.process?.env?.ALLDE_TASK_HINT_INTERVAL_MS;
     const intervalRaw = intervalEnv === void 0 || String(intervalEnv).trim() === "" ? NaN : Number(intervalEnv);
     const interval = Number.isFinite(intervalRaw) && intervalRaw >= 0 ? intervalRaw : 10 * 6e4;
     if (last && (interval === 0 || at - last < interval)) return void 0;
     this.taskCardHints.set(key, at);
     while (this.taskCardHints.size > 256) this.taskCardHints.delete(this.taskCardHints.keys().next().value);
-    return "【OpenCode 任务卡】本对话还没有任务卡，用户在「任务」里看不到你的进度。请立即调用 set_todos(new_task=true, todos=[...]) 建立任务卡（标题和步骤用简体中文），记下返回的 overview_session_id 与 task_id，之后每次 set_todos 都带上它们。如本对话已有任务卡（断线重连后），用 set_todos 带上原 task_id/overview_session_id 继续即可，无需新建。";
+    return "【AllDe 任务卡】本对话还没有任务卡，用户在「任务」里看不到你的进度。请立即调用 set_todos(new_task=true, todos=[...]) 建立任务卡（标题和步骤用简体中文），记下返回的 overview_session_id 与 task_id，之后每次 set_todos 都带上它们。如本对话已有任务卡（断线重连后），用 set_todos 带上原 task_id/overview_session_id 继续即可，无需新建。";
   }
   ownerHasOpenCard(owner) {
     let lineage;

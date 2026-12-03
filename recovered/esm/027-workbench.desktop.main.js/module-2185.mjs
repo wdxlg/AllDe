@@ -5,19 +5,19 @@
 
 
 // src/vs/workbench/contrib/chat/common/modelChannelOrder.ts
-var KEY = "opencode.chat.modelChannelOrder.v1";
+var KEY = "allde.chat.modelChannelOrder.v1";
 
 function channelOrderKey(vendor, group2) {
   return `${vendor}\0${group2}`;
 }
 
 function compareDefaultChannelOrder(leftVendor, rightVendor) {
-  return Number(rightVendor === "opencode-codex") - Number(leftVendor === "opencode-codex");
+  return Number(rightVendor === "allde-codex") - Number(leftVendor === "allde-codex");
 }
 
 function compareChannelOrder(leftKey, leftVendor, rightKey, rightVendor, saved) {
   const defaultOrder = compareDefaultChannelOrder(leftVendor, rightVendor);
-  if (defaultOrder && (leftVendor === "opencode-codex" && !saved.includes(leftKey) || rightVendor === "opencode-codex" && !saved.includes(rightKey))) {
+  if (defaultOrder && (leftVendor === "allde-codex" && !saved.includes(leftKey) || rightVendor === "allde-codex" && !saved.includes(rightKey))) {
     return defaultOrder;
   }
   return compareModelOrder(leftKey, rightKey, saved);

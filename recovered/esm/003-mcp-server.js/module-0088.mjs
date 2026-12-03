@@ -1,5 +1,5 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/mcp-server.js
+// Artifact: resources/app/extensions/allde/runtime/mcp-server.js
 // Original module marker: node_modules/@modelcontextprotocol/server/dist/stdio.mjs
 import { import_node_process } from "./module-0085.mjs";
 import { ReadBuffer, serializeMessage } from "./module-0083.mjs";

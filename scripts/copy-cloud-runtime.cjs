@@ -1,12 +1,12 @@
 // Additive publish step (update.cjs, after verify-build): ships the Cloud Server & Desktop Cloud Mode extension.
 //   recovered/cloud-server    -> <build>/cloud-server
-//   recovered/cloud-extension -> <build>/resources/app/extensions/opencode-cloud
+//   recovered/cloud-extension -> <build>/resources/app/extensions/allde-cloud
 //   Start-Cloud-Server.cmd / Stop-Cloud-Server.cmd -> <build>/
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 
-const root = process.env.OPENCODE_RECOVERY_ROOT || path.resolve(__dirname, '..');
+const root = process.env.ALLDE_RECOVERY_ROOT || path.resolve(__dirname, '..');
 const target = path.join(root, 'generated', 'source-build');
 const srvSrc = path.join(root, 'recovered', 'cloud-server');
 const extSrc = path.join(root, 'recovered', 'cloud-extension');
@@ -38,9 +38,9 @@ if (fs.existsSync(path.join(srvSrc, 'server.cjs'))) {
 }
 
 if (fs.existsSync(path.join(extSrc, 'package.json'))) {
-	const extDst = path.join(target, 'resources', 'app', 'extensions', 'opencode-cloud');
+	const extDst = path.join(target, 'resources', 'app', 'extensions', 'allde-cloud');
 	fs.rmSync(extDst, { recursive: true, force: true });
 	fs.cpSync(extSrc, extDst, { recursive: true, filter });
 }
 
-console.log(`[cloud-runtime] copied ${copied} files into ${path.relative(root, target)} (cloud-server/, resources/app/extensions/opencode-cloud/)`);
+console.log(`[cloud-runtime] copied ${copied} files into ${path.relative(root, target)} (cloud-server/, resources/app/extensions/allde-cloud/)`);

@@ -586,7 +586,7 @@ var McpServerEditor = class extends EditorPane {
         const argsValue = append(argsSection, $("code.config-value"));
         argsValue.textContent = config.args.join(" ");
       }
-      // OpenCode (port of VS Code 1.145.3): show the working directory before installing.
+      // AllDe (port of VS Code 1.145.3): show the working directory before installing.
       if (config.cwd) {
         const cwdSection = append(container3, $(".config-section"));
         const cwdLabel = append(cwdSection, $(".config-label"));
@@ -626,7 +626,7 @@ var McpServerEditor = class extends EditorPane {
         }
       }
     }
-    // OpenCode (port of VS Code 1.145.3): show the inputs an install link brings with it.
+    // AllDe (port of VS Code 1.145.3): show the inputs an install link brings with it.
     const ocInputs = mcpServer.installable?.inputs;
     if (ocInputs?.length) {
       const inputsSection = append(container3, $(".config-section"));

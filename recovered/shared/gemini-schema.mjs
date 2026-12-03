@@ -1,5 +1,5 @@
 // gemini-schema-20261125 (shared; first drafted 20261123): Gemini / Antigravity 的 function_declarations 只接受 OpenAPI 3.0 的一个子集
-// （type/description/enum/items/properties/required/nullable/format/minimum/maximum…）。OpenCode 的工具
+// （type/description/enum/items/properties/required/nullable/format/minimum/maximum…）。AllDe 的工具
 // JSON Schema 里有 uniqueItems、$ref/$defs、additionalProperties、const、非字符串 enum、["x","null"] 类型数组等，
 // 直接发给 Gemini 系端点（包括把 OpenAI Chat Completions 转成 Gemini 请求的代理，如 反重力/Antigravity）会被 400 拒收。
 // 这里把 schema 递归改写成 Gemini 能接受的形式；扩展（语言模型提供器）和 agent-host（对话运行时）共用。

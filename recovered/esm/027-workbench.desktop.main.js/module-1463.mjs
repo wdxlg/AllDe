@@ -828,7 +828,7 @@ var AgentSessionsCache = class {
       metadata: session.metadata,
       legacyResource: session.legacyResource?.toString()
     }));
-    this.storageService.store(AgentSessionsCache.SESSIONS_STORAGE_KEY, safeStringify(serialized), -1 /* APPLICATION, OpenCode unified-sessions */, 1 /* MACHINE */);
+    this.storageService.store(AgentSessionsCache.SESSIONS_STORAGE_KEY, safeStringify(serialized), -1 /* APPLICATION, AllDe unified-sessions */, 1 /* MACHINE */);
   }
   loadCachedSessions() {
     const sessionsCache = this.storageService.get(AgentSessionsCache.SESSIONS_STORAGE_KEY, -1 /* APPLICATION */) ?? this.storageService.get(AgentSessionsCache.SESSIONS_STORAGE_KEY, 1 /* WORKSPACE */);

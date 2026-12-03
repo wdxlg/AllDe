@@ -25,7 +25,7 @@ const safePath = (base, relative) => {
 };
 if (!selected) {
   for (const record of readJSON('reports/baseline-manifest.json').files) {
-    const source = safePath(path.join(root, 'opencode'), record.path); if (!fs.existsSync(source)) continue; const data = fs.readFileSync(source);
+    const source = safePath(path.join(root, 'allde'), record.path); if (!fs.existsSync(source)) continue; const data = fs.readFileSync(source);
     
     const destination = safePath(output, record.path);
     fs.mkdirSync(path.dirname(destination), { recursive: true });

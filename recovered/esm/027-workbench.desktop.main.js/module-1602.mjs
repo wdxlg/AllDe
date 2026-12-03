@@ -78,7 +78,7 @@ var AbstractPaneCompositePart = class extends CompositePart {
     this.MIN_COMPOSITE_BAR_WIDTH = 50;
   }
   get snap() {
-    return true; /* OpenCode-p13 */
+    return true; /* AllDe-p13 */
   }
   get onDidPaneCompositeOpen() {
     return Event2.map(this.onDidCompositeOpen.event, (compositeEvent) => compositeEvent.composite);
@@ -472,7 +472,7 @@ var AbstractPaneCompositePart = class extends CompositePart {
       height: top2 + bottom + borderTotal
     };
   }
-  // OpenCode titlebar-step01: 标题栏按钮的可用宽度 = 总宽 − 左侧标签至少要留的位置 − 全局按钮
+  // AllDe titlebar-step01: 标题栏按钮的可用宽度 = 总宽 − 左侧标签至少要留的位置 − 全局按钮
   ocTitleActionsAvailableWidth(titleArea, actionsContainer) {
     if (!this.contentDimension || this.compositeBarPosition !== 1 /* TITLE */ || !this.paneCompositeBar.value) {
       return super.ocTitleActionsAvailableWidth(titleArea, actionsContainer);

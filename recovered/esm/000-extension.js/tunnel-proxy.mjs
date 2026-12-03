@@ -1,4 +1,4 @@
-// OpenCode: 隧道代理（tunnel-proxy-step01）。
+// AllDe: 隧道代理（tunnel-proxy-step01）。
 // 参照 Arena 模型助手的做法：内置 mihomo 内核，导入订阅链接 / 节点分享链接 / Clash YAML，
 // 选择节点（或系统代理 / 直连）只给隧道程序（cloudflared、tailscaled）使用，不改系统代理、不接管其它流量。
 // 测速与 Arena v1046 同口径：mihomo unified-delay，经本机 external-controller（仅 127.0.0.1、随机密钥）
@@ -13,7 +13,7 @@ import * as crypto from "node:crypto";
 import * as os from "node:os";
 import { spawn } from "node:child_process";
 
-export const TUNNEL_PROXY_GROUP = "OPENCODE-TUNNEL";
+export const TUNNEL_PROXY_GROUP = "ALLDE-TUNNEL";
 export const TUNNEL_PROXY_SYSTEM = "系统代理";
 export const TUNNEL_PROXY_DIRECT = "DIRECT";
 // tunnel-proxy-import-step01: 列出隧道代理实际影响的全部连接（ngrok 不走隧道代理，不列）。
@@ -156,7 +156,7 @@ export async function readV2rayNDirectory(dir) {
   let rows;
   try { rows = query(db); } catch (error) {
     // v2rayN 正在运行、库被锁时：复制一份（连同 -wal）到临时目录再读，读完删除。
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "opencode-v2rayn-"));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "allde-v2rayn-"));
     try {
       const copy = path.join(tmp, "guiNDB.db");
       fs.copyFileSync(db, copy);
@@ -349,7 +349,7 @@ export class TunnelProxyManager {
   }
 
   async startCore() {
-    if (await this.coreAlive()) return; // 本窗口或另一个 OpenCode 窗口已在跑同一份配置
+    if (await this.coreAlive()) return; // 本窗口或另一个 AllDe 窗口已在跑同一份配置
     if (!this.coreAvailable()) throw new Error(`缺少内置代理内核：${this.corePath || "mihomo"}`);
     if (!this.state.mixedPort || await portOpen(this.state.mixedPort)) this.state.mixedPort = await freePort();
     if (!this.state.controllerPort || await portOpen(this.state.controllerPort)) this.state.controllerPort = await freePort();
@@ -674,7 +674,7 @@ export class TunnelProxyManager {
 function defaultFetchText(url, redirects = 0) {
   return new Promise((resolve, reject) => {
     const lib = url.startsWith("https:") ? https : http;
-    const request = lib.get(url, { timeout: 20000, headers: { "User-Agent": "clash.meta/mihomo OpenCode", Accept: "*/*" } }, (response) => {
+    const request = lib.get(url, { timeout: 20000, headers: { "User-Agent": "clash.meta/mihomo AllDe", Accept: "*/*" } }, (response) => {
       const status = response.statusCode ?? 0;
       if (status >= 300 && status < 400 && response.headers.location && redirects < 5) {
         response.resume();

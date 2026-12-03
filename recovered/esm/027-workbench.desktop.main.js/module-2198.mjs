@@ -278,7 +278,7 @@ var ChatContextUsageWidget = class extends Disposable {
     const modelConfiguration = this._modelConfigurationResolver?.(modelId) ?? this.languageModelsService.getModelConfiguration(modelId);
     const maxInputTokens = resolveContextWindowInputTokens(modelConfiguration, modelMetadata.configurationSchema, modelMetadata.maxInputTokens);
     const maxOutputTokens = modelMetadata.maxOutputTokens;
-    // OpenCode dsh-metrics: ring denominator = context window only (dsh percent = used / contextWindow)
+    // AllDe dsh-metrics: ring denominator = context window only (dsh percent = used / contextWindow)
     const totalContextWindow = maxInputTokens ?? 0;
     if (totalContextWindow <= 0) {
       return void 0;
@@ -286,7 +286,7 @@ var ChatContextUsageWidget = class extends Disposable {
     return { maxOutputTokens, totalContextWindow };
   }
   updateFromResponse(response, modelId) {
-    if (String(modelId || "").includes("oc-duty:") || String(this._selectedModelId || "").includes("oc-duty:") || response?.result?.metadata?.opencodeTurnUsage?.duty) { this._currentData.set(void 0, void 0); this.hide(); return; } // watch-no-tok-20261128
+    if (String(modelId || "").includes("oc-duty:") || String(this._selectedModelId || "").includes("oc-duty:") || response?.result?.metadata?.alldeTurnUsage?.duty) { this._currentData.set(void 0, void 0); this.hide(); return; } // watch-no-tok-20261128
     const usage = response.usage;
     const effectiveModelId = usage?.actualModelId ?? modelId;
     const contextWindow = this.resolveContextWindow(this._selectedModelId) ?? this.resolveContextWindow(effectiveModelId);
@@ -303,7 +303,7 @@ var ChatContextUsageWidget = class extends Disposable {
     const promptTokenDetails = usage.promptTokenDetails;
     const usedTokens = promptTokens + completionTokens;
     const percentage = usedTokens / totalContextWindow * 100;
-    const outputBufferPercentage = void 0; // OpenCode dsh-metrics: dsh shows no output-reserve band
+    const outputBufferPercentage = void 0; // AllDe dsh-metrics: dsh shows no output-reserve band
     this.render({
       usedTokens,
       completionTokens,

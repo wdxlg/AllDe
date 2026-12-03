@@ -1,4 +1,4 @@
-// OpenCode web-shim: emulation of the Electron main / shared process channels that the
+// AllDe web-shim: emulation of the Electron main / shared process channels that the
 // desktop workbench (workbench.desktop.main.js) talks to. Real implementations where the
 // node side can do the job (local file system, storage, keyboard layout), stubs elsewhere.
 // Every call that falls through to a stub is recorded so the gaps stay visible.
@@ -216,7 +216,7 @@ function createChannels(ctx) {
 	const wc = () => ctx.windowConfig;
 	H.nativeHost = async (m, a) => {
 		switch (m) {
-			case 'getWindows': return [{ id: 1, workspace: wc().workspace, title: 'OpenCode', dirty: false }];
+			case 'getWindows': return [{ id: 1, workspace: wc().workspace, title: 'AllDe', dirty: false }];
 			case 'getWindowCount': return 1;
 			case 'getActiveWindowId': return 1;
 			case 'getActiveWindowPosition': return { x: 0, y: 0, width: 1600, height: 1000 };

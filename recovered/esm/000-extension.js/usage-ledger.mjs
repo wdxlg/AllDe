@@ -1,13 +1,13 @@
 // usage-ledger-step01: 模型用量统计（像 Cursor 的 Usage 页）。
-// 原生对话每轮结束时把 token 用量记到 ~/.opencode/usage/YYYY-MM.jsonl（只记数字、模型和时间，不记内容）；
-// 命令「OpenCode：模型用量统计」按今天 / 近 7 天 / 近 30 天、按模型汇总，在编辑器里显示。
+// 原生对话每轮结束时把 token 用量记到 ~/.allde/usage/YYYY-MM.jsonl（只记数字、模型和时间，不记内容）；
+// 命令「AllDe：模型用量统计」按今天 / 近 7 天 / 近 30 天、按模型汇总，在编辑器里显示。
 import { __toESM } from "./module-0000.mjs";
 var vscodeU = __toESM(require("vscode"));
 var fsU = __toESM(require("node:fs"));
 var pathU = __toESM(require("node:path"));
 var osU = __toESM(require("node:os"));
 
-export const USAGE_DIR = pathU.join(osU.homedir(), ".opencode", "usage");
+export const USAGE_DIR = pathU.join(osU.homedir(), ".allde", "usage");
 
 function monthFile(date, dir = USAGE_DIR) {
   return pathU.join(dir, `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}.jsonl`);
@@ -69,7 +69,7 @@ const fmt = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1
 
 export function usageReportMarkdown(options = {}) {
   const sections = [["今天", 1], ["近 7 天", 7], ["近 30 天", 30]];
-  const out = ["# OpenCode 模型用量", "", "统计原生对话每一轮的 token（输入 / 输出 / 缓存读 / 缓存写），只记数字。外部 AI 通过 MCP 驱动时的用量算在它自己的账上，不在这里。", ""];
+  const out = ["# AllDe 模型用量", "", "统计原生对话每一轮的 token（输入 / 输出 / 缓存读 / 缓存写），只记数字。外部 AI 通过 MCP 驱动时的用量算在它自己的账上，不在这里。", ""];
   for (const [label, days] of sections) {
     const s = summarizeUsage(readUsage(days, options));
     out.push(`## ${label}：${s.total.turns} 轮 · ${fmt(s.total.tokens)} tokens（输入 ${fmt(s.total.input)} · 输出 ${fmt(s.total.output)} · 缓存读 ${fmt(s.total.cacheRead)}）`, "");
@@ -101,9 +101,9 @@ export function registerUsageCommand() {
   if (globalThis.__ocUsageCommand) return;
   globalThis.__ocUsageCommand = true;
   // perf-first-chat step02: 用量页只在用户执行命令时打开；重启时编辑器恢复出来的旧用量页直接关掉。
-  try { vscodeU.window.registerWebviewPanelSerializer?.("opencode.usage", { async deserializeWebviewPanel(panel) { panel.dispose(); } }); } catch {}
-  vscodeU.commands.registerCommand("opencode.usage.show", async () => {
-    const panel = vscodeU.window.createWebviewPanel("opencode.usage", "模型用量", vscodeU.ViewColumn.Active, { enableScripts: false, retainContextWhenHidden: false });
+  try { vscodeU.window.registerWebviewPanelSerializer?.("allde.usage", { async deserializeWebviewPanel(panel) { panel.dispose(); } }); } catch {}
+  vscodeU.commands.registerCommand("allde.usage.show", async () => {
+    const panel = vscodeU.window.createWebviewPanel("allde.usage", "模型用量", vscodeU.ViewColumn.Active, { enableScripts: false, retainContextWhenHidden: false });
     panel.iconPath = new vscodeU.ThemeIcon("graph");
     const render = () => { panel.webview.html = usageReportHtml(); };
     render();

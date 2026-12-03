@@ -51,6 +51,6 @@ TerminalResizeDimensionsOverlayContribution = __decorateClass([
   __decorateParam(1, IConfigurationService)
 ], TerminalResizeDimensionsOverlayContribution);
 
-// OpenCode: terminal resize dimensions overlay (cols x rows) removed per user request
+// AllDe: terminal resize dimensions overlay (cols x rows) removed per user request
 // registerTerminalContribution(TerminalResizeDimensionsOverlayContribution.ID, TerminalResizeDimensionsOverlayContribution);
 export { TerminalResizeDimensionsOverlayContribution };

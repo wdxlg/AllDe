@@ -187,7 +187,7 @@ var AgentSessionsControl = class extends Disposable {
         if (saved !== void 0) {
           return saved;
         }
-        // OpenCode ws-groups: 工作区分组默认只展开当前工作区（没有当前工作区时展开第一个）
+        // AllDe ws-groups: 工作区分组默认只展开当前工作区（没有当前工作区时展开第一个）
         if (element.ocWsKey) {
           return !(element.ocCurrent || element.ocFirst);
         }
@@ -475,7 +475,7 @@ var AgentSessionsControl = class extends Disposable {
     this.computeRecentRepositoryLabels();
     list2.setInput(model);
     this._register(list2.onDidOpen((e) => this.openAgentSession(e)));
-    // OpenCode sessions-click-1717: 列表内按下中键时不触发浏览器自动滚动，保证 auxclick 正常到达
+    // AllDe sessions-click-1717: 列表内按下中键时不触发浏览器自动滚动，保证 auxclick 正常到达
     this._register(addDisposableListener(list2.getHTMLElement(), "mousedown", (e) => {
       if (e.button === 1) {
         e.preventDefault();
@@ -571,7 +571,7 @@ var AgentSessionsControl = class extends Disposable {
       providerType: element.providerType,
       source: this.options.source
     });
-    // OpenCode sessions-click-1717: 中键（auxclick button 1）= 在新页面（编辑器标签）打开该对话，复用原生「以编辑器打开」命令
+    // AllDe sessions-click-1717: 中键（auxclick button 1）= 在新页面（编辑器标签）打开该对话，复用原生「以编辑器打开」命令
     if (e.browserEvent && e.browserEvent.button === 1) {
       await this.instantiationService.invokeFunction((accessor) => accessor.get(ICommandService).executeCommand("workbench.action.chat.openSessionInEditorGroup", element));
       return;

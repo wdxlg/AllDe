@@ -1,4 +1,4 @@
-// Modified for OpenCode (2026-11-10): one hint string changed (DSH_FFMPEG_PATH -> OPENCODE_SEE_NOW_FFMPEG). See SOURCE.json.
+// Modified for AllDe (2026-11-10): one hint string changed (DSH_FFMPEG_PATH -> ALLDE_SEE_NOW_FFMPEG). See SOURCE.json.
 /**
  * capture.js — 唯一 spawn ffmpeg 的地方。**一根 rawvideo 管道**，不再切分片。
  *
@@ -120,7 +120,7 @@ export function captureErrorInfo(error, stage = 'exit') {
 
 /** 分类 → 一句能照做的话。只给用户/模型看的，不参与判断。 */
 export const CAPTURE_HINTS = Object.freeze({
-  'dependency-missing': '没找到 ffmpeg：把 ffmpeg.exe 放进 PATH，或设置环境变量 OPENCODE_SEE_NOW_FFMPEG 指到绝对路径后重启 OpenCode。',
+  'dependency-missing': '没找到 ffmpeg：把 ffmpeg.exe 放进 PATH，或设置环境变量 ALLDE_SEE_NOW_FFMPEG 指到绝对路径后重启 AllDe。',
   'invalid-input': '参数不合法：region 必须是物理像素整数、宽高为正。',
   'permission-denied': SCREEN_PERMISSION_HINT,
   'device-unavailable': '设备名不对或没插上：换成可用的设备，或不传 device 用默认屏幕。',

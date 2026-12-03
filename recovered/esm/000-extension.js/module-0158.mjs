@@ -1,18 +1,18 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/bridge-quick-tunnel.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/bridge-quick-tunnel.ts
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/bridge-quick-tunnel.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/bridge-quick-tunnel.ts
+init_define_ALLDE_BUILD_INFO();
 
 var CLOUDFLARE_EDGE_ROUTE_SETTING = "bridge.cloudflareEdgeRoute";
 
 var QUICK_TUNNEL_CONFIG_NAME = "cloudflared-quick-tunnel.yml";
 
 var QUICK_TUNNEL_CONFIG_TEXT = [
-  "# Written by OpenCode for the Bridge Quick Tunnel. cloudflared is started with --config pointing here, so",
+  "# Written by AllDe for the Bridge Quick Tunnel. cloudflared is started with --config pointing here, so",
   "# ~/.cloudflared/config.yml (ingress rules, tunnel IDs, protocol) does not apply to the Bridge address.",
   "no-autoupdate: true",
   ""

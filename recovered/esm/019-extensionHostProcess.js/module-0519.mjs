@@ -1,10 +1,10 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/api/node/extensionHostProcess.js
-// Original module marker: src/vs/workbench/api/node/openCodeManagedMcpEnvironment.ts
+// Original module marker: src/vs/workbench/api/node/allDeManagedMcpEnvironment.ts
 
 
 
-// src/vs/workbench/api/node/openCodeManagedMcpEnvironment.ts
+// src/vs/workbench/api/node/allDeManagedMcpEnvironment.ts
 var WINDOWS_BOOTSTRAP = /* @__PURE__ */ new Set([
   "APPDATA",
   "COMSPEC",
@@ -39,7 +39,7 @@ var POSIX_BOOTSTRAP = /* @__PURE__ */ new Set([
   "USER"
 ]);
 
-function openCodeManagedMcpBaseEnvironment(host, platform3) {
+function allDeManagedMcpBaseEnvironment(host, platform3) {
   const selected = /* @__PURE__ */ Object.create(null);
   const allowed = platform3 === "win32" ? WINDOWS_BOOTSTRAP : POSIX_BOOTSTRAP;
   for (const [name, value] of Object.entries(host)) {
@@ -50,4 +50,4 @@ function openCodeManagedMcpBaseEnvironment(host, platform3) {
   }
   return selected;
 }
-export { openCodeManagedMcpBaseEnvironment, WINDOWS_BOOTSTRAP, POSIX_BOOTSTRAP };
+export { allDeManagedMcpBaseEnvironment, WINDOWS_BOOTSTRAP, POSIX_BOOTSTRAP };

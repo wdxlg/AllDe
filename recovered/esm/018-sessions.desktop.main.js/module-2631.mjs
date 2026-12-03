@@ -622,9 +622,9 @@ var McpGalleryItemProvider = class {
 };
 
 var McpListWidget = class extends Disposable {
-  constructor(omitOpenCodeShared, instantiationService, mcpWorkbenchService, mcpService, mcpRegistry, commandService, openerService, contextViewService, contextMenuService, hoverService, agentPluginService, dialogService, configurationService, customizationHarnessService, agentHostCustomizationService, workspaceService) {
+  constructor(omitAllDeShared, instantiationService, mcpWorkbenchService, mcpService, mcpRegistry, commandService, openerService, contextViewService, contextMenuService, hoverService, agentPluginService, dialogService, configurationService, customizationHarnessService, agentHostCustomizationService, workspaceService) {
     super();
-    this.omitOpenCodeShared = omitOpenCodeShared;
+    this.omitAllDeShared = omitAllDeShared;
     this.instantiationService = instantiationService;
     this.mcpWorkbenchService = mcpWorkbenchService;
     this.mcpService = mcpService;
@@ -967,7 +967,7 @@ var McpListWidget = class extends Disposable {
     }
     const localIds = new Set(this.filteredServers.map((s) => s.id));
     const collectionSources = new Map(this.mcpRegistry.collections.get().map((c) => [c.id, c.source]));
-    const builtinServers = this.mcpService.servers.get().filter((s) => !localIds.has(s.definition.id)).filter((s) => !query || s.definition.label.toLowerCase().includes(query)).filter((s) => !this.omitOpenCodeShared || !(s.definition.label.startsWith("OpenCode \xB7 ") && /\[[a-z][a-z0-9_]{1,16}\]$/.test(s.definition.label) && collectionSources.get(s.collection.id) instanceof ExtensionIdentifier && ExtensionIdentifier.equals(collectionSources.get(s.collection.id), new ExtensionIdentifier("opencode.opencode"))));
+    const builtinServers = this.mcpService.servers.get().filter((s) => !localIds.has(s.definition.id)).filter((s) => !query || s.definition.label.toLowerCase().includes(query)).filter((s) => !this.omitAllDeShared || !(s.definition.label.startsWith("AllDe \xB7 ") && /\[[a-z][a-z0-9_]{1,16}\]$/.test(s.definition.label) && collectionSources.get(s.collection.id) instanceof ExtensionIdentifier && ExtensionIdentifier.equals(collectionSources.get(s.collection.id), new ExtensionIdentifier("allde.allde"))));
     const groups = [
       { scope: "workspace" /* Workspace */, label: localize(9752, null), icon: workspaceIcon, description: localize(9753, null), entries: [] },
       { scope: "user" /* User */, label: localize(9750, null), icon: userIcon, description: localize(9751, null), entries: [] }

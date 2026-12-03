@@ -13,9 +13,9 @@
   "dependencyAndSafetyNotes": "React 19条目不能直接应用于React 18；不自动升级依赖。",
   "modifications": [
     "Text files normalized to UTF-8/LF with final newline for apply_patch installation; upstream hashes retained.",
-    "Added OpenCode boundary note after front matter; upstream instruction text retained separately.",
+    "Added AllDe boundary note after front matter; upstream instruction text retained separately.",
     "Added Chinese usage notes and provenance.",
-    "Flattened folded YAML description into one line for the OpenCode Skill metadata parser; meaning unchanged."
+    "Flattened folded YAML description into one line for the AllDe Skill metadata parser; meaning unchanged."
   ],
   "additionalSources": [],
   "upstreamFiles": [

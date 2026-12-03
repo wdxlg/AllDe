@@ -596,7 +596,7 @@ var SPLIT_ORDER = 1e5;
 
 var CLOSE_ORDER = 1e6;
 
-// OpenCode ae-dock-step17: 编辑区标题栏不再显示「向右/向下拆分编辑器」按钮（拆分改用拖放方块；右键菜单里仍可拆分）
+// AllDe ae-dock-step17: 编辑区标题栏不再显示「向右/向下拆分编辑器」按钮（拆分改用拖放方块；右键菜单里仍可拆分）
 appendEditorToolItem(
   {
     id: SPLIT_EDITOR,

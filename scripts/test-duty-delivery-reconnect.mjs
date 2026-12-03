@@ -132,9 +132,9 @@ test('private loopback model server routes concurrent native turns and denies a 
 test('explicit duty resolution bypasses an empty picker cache without falling back to a different provider',async()=>{
   const start=providerSrc.indexOf('  async resolveRuntimeModel('),end=providerSrc.indexOf('\n  //',start);assert.ok(start>=0&&end>start);
   const model={name:registered,away:true};const box=vm.createContext({__ocDuty:{models:()=>[model]},ocDutyEnsureServer:async()=>5678,resolveRequestConfig:x=>x,
-    normalizeProviderModelId:x=>x.replace(/^opencode\//,''),MODEL_ID_SEPARATOR:'::',ocDutyRuntimeConfig:(provider,name,port)=>({providerKey:'oc-duty',model:name,baseUrl:`http://127.0.0.1:${port}/v1`})});
+    normalizeProviderModelId:x=>x.replace(/^allde\//,''),MODEL_ID_SEPARATOR:'::',ocDutyRuntimeConfig:(provider,name,port)=>({providerKey:'oc-duty',model:name,baseUrl:`http://127.0.0.1:${port}/v1`})});
   const obj=vm.runInContext('({'+providerSrc.slice(start,end)+'})',box);obj.providerMode='api';obj.runtimeModels=new Map();obj.resolveModelGroup=async()=>undefined;obj.legacyRuntimeModel=async()=>({providerKey:'legacy'});
-  const x=await obj.resolveRuntimeModel('opencode/oc-duty:'+registered);assert.equal(x.providerKey,'oc-duty');assert.equal(x.model,registered);
+  const x=await obj.resolveRuntimeModel('allde/oc-duty:'+registered);assert.equal(x.providerKey,'oc-duty');assert.equal(x.model,registered);
   assert.equal(await obj.resolveRuntimeModel('oc-duty:does-not-exist'),undefined);
 });
 
@@ -200,13 +200,13 @@ test('collab agent engine registers and cleans up oc_duty_turn routing for duty 
     resolveModel:async()=>({label:'duty',providerKey:'oc-duty',baseUrl:'http://127.0.0.1:41234/v1',model:registered,dutyModel:true,extraBody:{keep:1}})
   });
   const customLive={routeId:'collab-route-1',agentName:registered,chatSessionKey:'collab:t1:general:m1',isCancelled:()=>false,onCancel:()=>({dispose(){}})};
-  await engine.run({model:{vendor:'opencode',id:'oc-duty:'+registered},dutyLiveEntry:customLive,prompt:'hi',workspaceRoot:process.cwd(),tools:[],executeTool:async()=>({})});
+  await engine.run({model:{vendor:'allde',id:'oc-duty:'+registered},dutyLiveEntry:customLive,prompt:'hi',workspaceRoot:process.cwd(),tools:[],executeTool:async()=>({})});
   assert.equal(seen[0].route,'collab-route-1');
   assert.equal(seen[0].entry.chatSessionKey,'collab:t1:general:m1');
   assert.equal(seen[0].extraBody.keep,1);
   assert.equal(globalThis.__ocDutyChatTurns?.has('collab-route-1'),false);
   // Worker run without custom dutyLiveEntry still gets an auto-created oc_duty_turn entry and cleans it up
-  await engine.run({model:{vendor:'opencode',id:'oc-duty:'+registered},chatTaskOwnerId:'worker:1',prompt:'work',workspaceRoot:process.cwd(),tools:[],executeTool:async()=>({})});
+  await engine.run({model:{vendor:'allde',id:'oc-duty:'+registered},chatTaskOwnerId:'worker:1',prompt:'work',workspaceRoot:process.cwd(),tools:[],executeTool:async()=>({})});
   assert.ok(seen[1].route);
   assert.equal(seen[1].entry.agentName,registered);
   assert.equal(globalThis.__ocDutyChatTurns?.has(seen[1].route),false);

@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
+// Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: src/bridge-http-router.ts
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { describeProtocolSupport } from "./module-0135.mjs";
 import { getBuildInfo } from "./module-0133.mjs";
 import { gzip as zlibGzip } from "node:zlib";
 
 
 // src/bridge-http-router.ts
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // src/bridge-http-router.ts
@@ -151,7 +151,7 @@ async function handleBridgeHttpRequest(options, handlers, request, response) {
       const protocol = describeProtocolSupport();
       response.end(JSON.stringify({
         ok: true,
-        name: "opencode-bridge",
+        name: "allde-bridge",
         sessions: handlers.getSessionCount(),
         build: getBuildInfo(),
         latestProtocolVersion: protocol.latest,
@@ -170,7 +170,7 @@ async function handleBridgeHttpRequest(options, handlers, request, response) {
     return;
   }
   response.setHeader("Access-Control-Allow-Origin", "*");
-  response.setHeader("Access-Control-Allow-Headers", "content-type, accept, mcp-session-id, mcp-protocol-version, mcp-method, mcp-name, last-event-id, authorization, x-opencode-account, x-opencode-workspace, x-opencode-client-id");
+  response.setHeader("Access-Control-Allow-Headers", "content-type, accept, mcp-session-id, mcp-protocol-version, mcp-method, mcp-name, last-event-id, authorization, x-allde-account, x-allde-workspace, x-allde-client-id");
   response.setHeader("Access-Control-Expose-Headers", "mcp-session-id, mcp-protocol-version, mcp-method, mcp-name");
   response.setHeader("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS");
   response.setHeader("Cache-Control", "no-store");

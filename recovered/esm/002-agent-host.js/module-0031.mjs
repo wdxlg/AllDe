@@ -1,14 +1,14 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/runtime/agent-host.js
+// Artifact: resources/app/extensions/allde/runtime/agent-host.js
 // Original module marker: node_modules/@modelcontextprotocol/client/dist/index.mjs
-import { init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+import { init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { DEFAULT_REQUEST_TIMEOUT_MSEC, HEADER_MISMATCH_ERROR_CODE, MODERN_WIRE_REVISION, Protocol, ProtocolError, ProtocolErrorCode, SUPPORTED_MODERN_PROTOCOL_VERSIONS, SdkError, SdkErrorCode, SdkHttpError, UnsupportedProtocolVersionError, brandedHasInstance, buildMcpParamHeaders, codecForVersion, isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse, isModernProtocolVersion, isSpecType, legacyProtocolVersions, mergeCapabilities, modernProtocolVersions, parseSchema, resolveInputRequiredDriverConfig, runInputRequiredFlow, scanXMcpHeaderDeclarations, stampErrorBrands } from "./module-0032.mjs";
 import { DiscoverResultSchema, ListChangedOptionsBaseSchema, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY } from "./module-0036.mjs";
 import { AjvJsonSchemaValidator } from "./module-0061.mjs";
 
 
 // node_modules/@modelcontextprotocol/client/dist/index.mjs
-init_define_OPENCODE_BUILD_INFO();
+init_define_ALLDE_BUILD_INFO();
 
 
 // node_modules/@modelcontextprotocol/client/dist/index.mjs

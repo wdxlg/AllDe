@@ -29,7 +29,7 @@ import { IChatService } from "./module-0972.mjs";
 import { ITextResourceConfigurationService } from "./module-0204.mjs";
 import { IEditorService } from "./module-0934.mjs";
 import { IEditorGroupsService } from "./module-0933.mjs";
-import { createOpenCodeEditorOverflowDomNode, installOpenCodeChatSessionControls } from "./module-2765.mjs";
+import { createOpenCodeEditorOverflowDomNode, installAllDeChatSessionControls } from "./module-2765.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widgetHosts/editor/chatEditor.ts
@@ -109,7 +109,7 @@ var ChatEditor = class extends AbstractEditorWithViewState {
     }));
     this.widget.render(parent);
     this.widget.setVisible(true);
-    this._ocSessionControls = installOpenCodeChatSessionControls(this, this.widget, parent);
+    this._ocSessionControls = installAllDeChatSessionControls(this, this.widget, parent);
   }
   setEditorVisible(visible) {
     super.setEditorVisible(visible);

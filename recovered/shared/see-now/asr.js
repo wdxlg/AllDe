@@ -1,10 +1,10 @@
-// Modified for OpenCode (2026-11-10): excerpt of upstream src/listen.js. See SOURCE.json.
+// Modified for AllDe (2026-11-10): excerpt of upstream src/listen.js. See SOURCE.json.
 /**
- * asr.js — 音频转写（OpenCode 取用版）。
+ * asr.js — 音频转写（AllDe 取用版）。
  *
  * 取自 dsh-see-now src/listen.js（Apache-2.0，见同目录 LICENSE / NOTICE / SOURCE.json）：
  * canonicalizeWav / send / buildMultipart / httpTranscriber / postOpenAiAudio /
- * postChatAudio / chatAudioText 为原文；asrConfig 改写为只读 OPENCODE_SEE_NOW_ASR_* 环境变量，
+ * postChatAudio / chatAudioText 为原文；asrConfig 改写为只读 ALLDE_SEE_NOW_ASR_* 环境变量，
  * 去掉 ~/.dsh/asr.json、DSH 宿主 speechToText、listen.py 麦克风/回环监听与服务自启（manage）。
  * 本模块不录音、不启动任何服务；只在调用方显式要求转写时，把给定 WAV 发到用户配置的服务。
  */
@@ -69,33 +69,33 @@ export function canonicalizeWav(input) {
 }
 
 /**
- * 转写服务配置（OpenCode 改写）：只读环境变量，不读 DSH 配置文件。
- * - OPENCODE_SEE_NOW_ASR_BASE_URL  例：http://127.0.0.1:8000/v1（必填，否则视为未配置）
- * - OPENCODE_SEE_NOW_ASR_API       openai-audio（默认，POST /audio/transcriptions）| chat-audio
- * - OPENCODE_SEE_NOW_ASR_KEY       可选 Bearer 令牌（不会出现在 status 输出里）
- * - OPENCODE_SEE_NOW_ASR_MODEL     默认 whisper-1
- * - OPENCODE_SEE_NOW_ASR_LANGUAGE  默认 zh
+ * 转写服务配置（AllDe 改写）：只读环境变量，不读 DSH 配置文件。
+ * - ALLDE_SEE_NOW_ASR_BASE_URL  例：http://127.0.0.1:8000/v1（必填，否则视为未配置）
+ * - ALLDE_SEE_NOW_ASR_API       openai-audio（默认，POST /audio/transcriptions）| chat-audio
+ * - ALLDE_SEE_NOW_ASR_KEY       可选 Bearer 令牌（不会出现在 status 输出里）
+ * - ALLDE_SEE_NOW_ASR_MODEL     默认 whisper-1
+ * - ALLDE_SEE_NOW_ASR_LANGUAGE  默认 zh
  */
 export const BUNDLED_ASR_BASE_URL = 'http://127.0.0.1:8765/v1';
 
 export function asrConfig(env = process.env) {
-  // OpenCode: with nothing configured, use OpenCode's bundled local speech recognition (hark-asr).
-  const bundled = !env.OPENCODE_SEE_NOW_ASR_BASE_URL;
-  const baseUrl = env.OPENCODE_SEE_NOW_ASR_BASE_URL || BUNDLED_ASR_BASE_URL;
-  const api = String(env.OPENCODE_SEE_NOW_ASR_API || 'openai-audio');
+  // AllDe: with nothing configured, use AllDe's bundled local speech recognition (hark-asr).
+  const bundled = !env.ALLDE_SEE_NOW_ASR_BASE_URL;
+  const baseUrl = env.ALLDE_SEE_NOW_ASR_BASE_URL || BUNDLED_ASR_BASE_URL;
+  const api = String(env.ALLDE_SEE_NOW_ASR_API || 'openai-audio');
   return {
     baseUrl: String(baseUrl).replace(/\/+$/, ''),
     api: ASR_APIS.includes(api) ? api : 'openai-audio',
-    key: env.OPENCODE_SEE_NOW_ASR_KEY || '',
-    model: env.OPENCODE_SEE_NOW_ASR_MODEL || 'whisper-1',
-    language: env.OPENCODE_SEE_NOW_ASR_LANGUAGE || 'zh',
+    key: env.ALLDE_SEE_NOW_ASR_KEY || '',
+    model: env.ALLDE_SEE_NOW_ASR_MODEL || 'whisper-1',
+    language: env.ALLDE_SEE_NOW_ASR_LANGUAGE || 'zh',
     bundled,
   };
 }
 
 /**
  * Make sure the bundled hark-asr service answers and has its model loaded; start it (hidden) when it is
- * down, the same way OpenCode's dictation does. Its first start prepares packages and downloads the model.
+ * down, the same way AllDe's dictation does. Its first start prepares packages and downloads the model.
  */
 export async function ensureBundledAsr(cfg, { signal, env = process.env, waitMs = 90_000 } = {}) {
   const http = await import('node:http');
@@ -115,7 +115,7 @@ export async function ensureBundledAsr(cfg, { signal, env = process.env, waitMs 
   if (!h) {
     const { spawn } = await import('node:child_process');
     const { join } = await import('node:path');
-    const dir = env.HARK_ASR_DIR || join(process.resourcesPath || '', 'app', 'extensions', 'opencode', 'runtime', 'hark-asr');
+    const dir = env.HARK_ASR_DIR || join(process.resourcesPath || '', 'app', 'extensions', 'allde', 'runtime', 'hark-asr');
     try { const c = spawn('wscript.exe', ['//B', '//Nologo', join(dir, 'hark-asr.vbs')], { detached: true, stdio: 'ignore', windowsHide: true }); c.on('error', () => {}); c.unref(); } catch { /* reported below */ }
   }
   const deadline = Date.now() + waitMs;

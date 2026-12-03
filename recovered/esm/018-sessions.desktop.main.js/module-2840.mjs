@@ -1724,7 +1724,7 @@ configurationRegistry13.registerConfiguration({
         localize(12512, null)
       ],
       description: localize(10180, null),
-      // OpenCode chat-send-menu-20261124: Enter while a reply is in progress = Stop and Send
+      // AllDe chat-send-menu-20261124: Enter while a reply is in progress = Stop and Send
       default: "stopAndSend"
     },
     ["chat.math.enabled" /* EnableMath */]: {
@@ -2363,7 +2363,7 @@ function isStringKeyedObject(value2) {
   return !!value2 && typeof value2 === "object" && !Array.isArray(value2);
 }
 
-// OpenCode: 旧审批体系（approvals：manual / assisted / allowAll，以及 Autopilot 模式）已删除，迁移时去掉这些值
+// AllDe: 旧审批体系（approvals：manual / assisted / allowAll，以及 Autopilot 模式）已删除，迁移时去掉这些值
 function migrateChatDefaultConfiguration(value2) {
   if (!isStringKeyedObject(value2)) {
     return void 0;

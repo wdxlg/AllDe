@@ -351,7 +351,7 @@ var UserTasksGlobalActionContribution = class extends Disposable {
   registerActions() {
     const id2 = "workbench.action.tasks.openUserTasks";
     const title = localize(19621, null);
-    // OpenCode: 齿轮菜单不显示「任务」（用户要求 2026-11-25）；文件>首选项里的仍保留
+    // AllDe: 齿轮菜单不显示「任务」（用户要求 2026-11-25）；文件>首选项里的仍保留
     this._register(MenuRegistry.appendMenuItem(MenuId.MenubarPreferencesMenu, {
       command: {
         id: id2,

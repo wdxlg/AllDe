@@ -20,7 +20,7 @@ import { IExtHostWorkspace } from "./module-0251.mjs";
 import { IExtHostVariableResolverProvider } from "./module-0313.mjs";
 import { IExtHostCommands } from "./module-0268.mjs";
 import { DeferredPromise, Sequencer, raceCancellationError, timeout } from "./module-0029.mjs";
-import { OPENCODE_MANAGED_HTTP_HEADER, OPENCODE_MCP_OAUTH_HEADER, OPENCODE_MCP_TIMEOUT_HEADER, openCodeMcpLaunchOptions } from "./module-0324.mjs";
+import { ALLDE_MANAGED_HTTP_HEADER, ALLDE_MCP_OAUTH_HEADER, ALLDE_MCP_TIMEOUT_HEADER, allDeMcpLaunchOptions } from "./module-0324.mjs";
 import { SSEParser } from "./module-0325.mjs";
 import { CancellationError } from "./module-0003.mjs";
 import { MCP } from "./module-0219.mjs";
@@ -65,11 +65,11 @@ var ExtHostMcpService = class extends Disposable {
     this._mcpServerDefinitions = [];
     // Active gateways with their server emitters for dynamic updates
     this._activeGateways = /* @__PURE__ */ new Map();
-    this._readOpenCodeOAuthToken = (handle, resource, staleStamp) => {
+    this._readAllDeOAuthToken = (handle, resource, staleStamp) => {
       if (!this._workspaceService.trusted) {
         throw new Error("Workspace trust is required for OAuth.");
       }
-      return this._commands.executeCommand("_opencode.mcp.oauthToken", handle, resource, staleStamp);
+      return this._commands.executeCommand("_allde.mcp.oauthToken", handle, resource, staleStamp);
     };
     this._proxy = extHostRpc.getProxy(MainContext.MainThreadMcp);
   }
@@ -87,7 +87,7 @@ var ExtHostMcpService = class extends Disposable {
   }
   _startMcp(id2, launch, _defaultCwd, errorOnUserInteraction) {
     if (launch.type === 2 /* HTTP */) {
-      this._sseEventSources.set(id2, new McpHTTPHandle(id2, launch, this._proxy, this._logService, errorOnUserInteraction, this._readOpenCodeOAuthToken));
+      this._sseEventSources.set(id2, new McpHTTPHandle(id2, launch, this._proxy, this._logService, errorOnUserInteraction, this._readAllDeOAuthToken));
       return;
     }
     throw new Error("not implemented");
@@ -288,14 +288,14 @@ function setHostHeader(headers, name, value) {
 }
 
 var McpHTTPHandle = class extends Disposable {
-  constructor(_id, _launch, _proxy, _logService, _errorOnUserInteraction, _openCodeOAuthToken) {
+  constructor(_id, _launch, _proxy, _logService, _errorOnUserInteraction, _allDeOAuthToken) {
     super();
     this._id = _id;
     this._launch = _launch;
     this._proxy = _proxy;
     this._logService = _logService;
     this._errorOnUserInteraction = _errorOnUserInteraction;
-    this._openCodeOAuthToken = _openCodeOAuthToken;
+    this._allDeOAuthToken = _allDeOAuthToken;
     this._requestSequencer = new Sequencer();
     this._mode = { value: 0 /* Unknown */ };
     this._cts = new CancellationTokenSource();
@@ -307,14 +307,14 @@ var McpHTTPHandle = class extends Disposable {
     }));
     this._proxy.$onDidChangeState(this._id, { state: McpConnectionState.Kind.Running });
   }
-  get _openCodeManaged() {
-    return openCodeMcpLaunchOptions(this._launch).managed;
+  get _allDeManaged() {
+    return allDeMcpLaunchOptions(this._launch).managed;
   }
-  get _openCodeHttpTransport() {
-    return openCodeMcpLaunchOptions(this._launch).httpTransport;
+  get _allDeHttpTransport() {
+    return allDeMcpLaunchOptions(this._launch).httpTransport;
   }
   _configuredHeaders() {
-    return Object.fromEntries([...this._launch.headers].filter(([name]) => ![OPENCODE_MANAGED_HTTP_HEADER, OPENCODE_MCP_TIMEOUT_HEADER, OPENCODE_MCP_OAUTH_HEADER].includes(name.toLowerCase())));
+    return Object.fromEntries([...this._launch.headers].filter(([name]) => ![ALLDE_MANAGED_HTTP_HEADER, ALLDE_MCP_TIMEOUT_HEADER, ALLDE_MCP_OAUTH_HEADER].includes(name.toLowerCase())));
   }
   async send(message) {
     try {
@@ -358,7 +358,7 @@ var McpHTTPHandle = class extends Disposable {
     );
   }
   _send(message) {
-    if (this._mode.value === 0 /* Unknown */ && this._openCodeManaged && this._openCodeHttpTransport === "sse") {
+    if (this._mode.value === 0 /* Unknown */ && this._allDeManaged && this._allDeHttpTransport === "sse") {
       return this._sseFallbackWithMessage(message);
     }
     if (this._mode.value === 2 /* SSE */) {
@@ -399,7 +399,7 @@ var McpHTTPHandle = class extends Disposable {
       this._mode = { value: 1 /* Http */, sessionId: nextSessionId };
     }
     if (this._mode.value === 0 /* Unknown */ && // We care about 4xx errors...
-    res.status >= 400 && res.status < 500 && !isAuthStatusCode(res.status) && (!this._openCodeManaged || this._openCodeHttpTransport === "auto" && [400, 404, 405, 406, 415].includes(res.status))) {
+    res.status >= 400 && res.status < 500 && !isAuthStatusCode(res.status) && (!this._allDeManaged || this._allDeHttpTransport === "auto" && [400, 404, 405, 406, 415].includes(res.status))) {
       this._log(3 /* Info */, `${res.status} status sending message to ${safeMcpHttpOrigin(this._launch.uri.toString(true))}, will attempt to fall back to legacy SSE`);
       await this._sseFallbackWithMessage(message);
       return;
@@ -422,7 +422,7 @@ var McpHTTPHandle = class extends Disposable {
     await this._handleSuccessfulStreamableHttp(res, message);
   }
   async _sseFallbackWithMessage(message) {
-    if (this._openCodeManaged && this._openCodeHttpTransport === "streamable-http") {
+    if (this._allDeManaged && this._allDeHttpTransport === "streamable-http") {
       this._proxy.$onDidChangeState(this._id, { state: McpConnectionState.Kind.Error, message: "This MCP service is configured for Streamable HTTP only" });
       return;
     }
@@ -442,8 +442,8 @@ var McpHTTPHandle = class extends Disposable {
         if (event.type === "message") {
           this._proxy.$onDidReceiveMessage(this._id, event.data);
         } else if (event.type === "endpoint") {
-          if (this._openCodeManaged) {
-            this._proxy.$onDidChangeState(this._id, { state: McpConnectionState.Kind.Error, message: "OpenCode-managed MCP refuses legacy SSE after a successful HTTP response" });
+          if (this._allDeManaged) {
+            this._proxy.$onDidChangeState(this._id, { state: McpConnectionState.Kind.Error, message: "AllDe-managed MCP refuses legacy SSE after a successful HTTP response" });
             throw new CancellationError();
           }
           this._log(4 /* Warning */, `Received SSE endpoint from a POST to ${safeMcpHttpOrigin(this._launch.uri.toString(true))}, will fall back to legacy SSE`);
@@ -567,7 +567,7 @@ var McpHTTPHandle = class extends Disposable {
       if (event.type === "message") {
         this._proxy.$onDidReceiveMessage(this._id, event.data);
       } else if (event.type === "endpoint") {
-        // OpenCode (port of VS Code 1.145.3, GHSA-4x35-6qr8-ww48): the legacy SSE endpoint a server announces
+        // AllDe (port of VS Code 1.145.3, GHSA-4x35-6qr8-ww48): the legacy SSE endpoint a server announces
         // must stay on the configured origin over http(s); anything else is refused instead of followed.
         try {
           const endpoint = new URL(event.data, this._launch.uri.toString(true));
@@ -703,7 +703,7 @@ var McpHTTPHandle = class extends Disposable {
   async _fetchWithAuthRetry(mcpUrl, init, headers) {
     const doFetch = () => this._fetch(mcpUrl, init);
     let res = await doFetch();
-    if (isAuthStatusCode(res.status) && !this._openCodeManaged) {
+    if (isAuthStatusCode(res.status) && !this._allDeManaged) {
       if (!this._authMetadata) {
         this._authMetadata = await createAuthMetadata(mcpUrl, res.headers, {
           sameOriginHeaders: {
@@ -729,7 +729,7 @@ var McpHTTPHandle = class extends Disposable {
         }
       }
     }
-    if (headers["Authorization"] && isAuthStatusCode(res.status) && !this._openCodeManaged) {
+    if (headers["Authorization"] && isAuthStatusCode(res.status) && !this._allDeManaged) {
       this._log(3 /* Info */, `Received ${res.status} status with Authorization header, retrying with new auth registration`);
       await this._addAuthHeader(headers, { forceNewRegistration: true });
       res = await doFetch();
@@ -738,29 +738,29 @@ var McpHTTPHandle = class extends Disposable {
   }
   async _fetch(url, init) {
     {
-      // OpenCode (port of VS Code 1.145.3): never let a server steer requests to a non-http(s) destination.
+      // AllDe (port of VS Code 1.145.3): never let a server steer requests to a non-http(s) destination.
       const destinationProtocol = new URL(url).protocol;
       if (destinationProtocol !== "http:" && destinationProtocol !== "https:") {
         throw new Error(`MCP server selected a non-http(s) destination (${destinationProtocol}), which is not allowed`);
       }
     }
-    if (this._openCodeManaged) {
+    if (this._allDeManaged) {
       const target = new URL(url);
       if (target.origin !== new URL(this._launch.uri.toString(true)).origin || target.username || target.password || target.hash) {
-        throw new Error("OpenCode-managed MCP endpoint must stay on the configured origin");
+        throw new Error("AllDe-managed MCP endpoint must stay on the configured origin");
       }
     }
     setHostHeader(init.headers, "user-agent", `${product_default.nameLong}/${product_default.version}`);
     if (canLog(this._logService.getLevel(), 1 /* Trace */)) {
       this._log(1 /* Trace */, `Fetching ${safeMcpHttpOrigin(url)} with method ${init.method}`);
     }
-    const oauthHandle = this._openCodeManaged ? [...this._launch.headers].find(([name]) => name.toLowerCase() === OPENCODE_MCP_OAUTH_HEADER)?.[1] : void 0;
+    const oauthHandle = this._allDeManaged ? [...this._launch.headers].find(([name]) => name.toLowerCase() === ALLDE_MCP_OAUTH_HEADER)?.[1] : void 0;
     let oauthStamp;
     if (oauthHandle) {
-      if (!this._openCodeOAuthToken) {
+      if (!this._allDeOAuthToken) {
         throw new Error("OAuth credential resolver is unavailable.");
       }
-      const authorization = await this._openCodeOAuthToken(oauthHandle, this._launch.uri.toString(true));
+      const authorization = await this._allDeOAuthToken(oauthHandle, this._launch.uri.toString(true));
       setHostHeader(init.headers, "Authorization", `Bearer ${authorization.token}`);
       oauthStamp = authorization.stamp;
     }
@@ -772,9 +772,9 @@ var McpHTTPHandle = class extends Disposable {
         signal: this._abortCtrl.signal,
         redirect: "manual"
       });
-      if (response.status === 401 && oauthHandle && oauthStamp && this._openCodeOAuthToken) {
+      if (response.status === 401 && oauthHandle && oauthStamp && this._allDeOAuthToken) {
         await response.body?.cancel().catch(() => void 0);
-        const authorization = await this._openCodeOAuthToken(oauthHandle, this._launch.uri.toString(true), oauthStamp);
+        const authorization = await this._allDeOAuthToken(oauthHandle, this._launch.uri.toString(true), oauthStamp);
         oauthStamp = void 0;
         setHostHeader(init.headers, "Authorization", `Bearer ${authorization.token}`);
         response = await this._fetchInternal(currentUrl, { ...init, signal: this._abortCtrl.signal, redirect: "manual" });
@@ -782,8 +782,8 @@ var McpHTTPHandle = class extends Disposable {
       if (!REDIRECT_STATUS_CODES.includes(response.status)) {
         break;
       }
-      if (this._openCodeManaged) {
-        throw new Error("OpenCode-managed MCP refuses HTTP redirects");
+      if (this._allDeManaged) {
+        throw new Error("AllDe-managed MCP refuses HTTP redirects");
       }
       const location2 = response.headers.get("location");
       if (!location2) {

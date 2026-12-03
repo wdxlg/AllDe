@@ -5,7 +5,7 @@ import { ContextKeyExpr } from "./module-0089.mjs";
 import { ChatContextKeyExprs, ChatContextKeys } from "./module-0965.mjs";
 import { localize } from "./module-0001.mjs";
 import { FocusAgentSessionsAction } from "./module-2531.mjs";
-import { OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED } from "./module-0964.mjs";
+import { ALLDE_NATIVE_AGENTS_WINDOW_ENABLED } from "./module-0964.mjs";
 import { TerminalContribCommandId } from "./module-1172.mjs";
 import { ChatEditingShowChangesAction, ViewPreviousEditsAction } from "./module-2056.mjs";
 import { AccessibleDiffViewerNext } from "./module-0528.mjs";
@@ -82,7 +82,7 @@ function getAccessibilityHelpText2(type, keybindingService, supportsFileReferenc
       content2.push(localize(8502, null, "<keybinding:workbench.action.chat.newChat>"));
       content2.push(localize(8499, null, `<keybinding:${FocusAgentSessionsAction.id}>`));
       content2.push(localize(8436, null));
-      if (OPENCODE_NATIVE_AGENTS_WINDOW_ENABLED) {
+      if (ALLDE_NATIVE_AGENTS_WINDOW_ENABLED) {
         content2.push(localize(8510, null, "<keybinding:workbench.action.openAgentsWindow>"));
       }
       content2.push(localize(8505, null, "<keybinding:workbench.action.chat.openAgentHostFolderPicker>"));

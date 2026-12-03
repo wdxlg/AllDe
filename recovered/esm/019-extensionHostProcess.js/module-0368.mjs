@@ -841,7 +841,7 @@ var ExtHostChatSessions = class extends Disposable {
       if (!model) {
         const rawId = String(request.userSelectedModelId);
         const slashIdx = rawId.indexOf("/");
-        const vendor = slashIdx > 0 ? rawId.slice(0, slashIdx) : "opencode";
+        const vendor = slashIdx > 0 ? rawId.slice(0, slashIdx) : "allde";
         const restId = slashIdx > 0 ? rawId.slice(slashIdx + 1) : rawId;
         const display = restId.startsWith("oc-duty:") ? restId.slice("oc-duty:".length) : restId.includes("::") ? restId.split("::").pop() : restId;
         return {

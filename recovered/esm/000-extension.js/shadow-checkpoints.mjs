@@ -1,5 +1,5 @@
-// 建议7：影子 git 检查点（默认关闭，设置 opencode.bridge.checkpoints=true 启用）。
-// 在工作区根目录旁维护一个独立的 git 仓库（.opencode/shadow-git），不触碰用户自己的 .git。
+// 建议7：影子 git 检查点（默认关闭，设置 allde.bridge.checkpoints=true 启用）。
+// 在工作区根目录旁维护一个独立的 git 仓库（.allde/shadow-git），不触碰用户自己的 .git。
 // 每次成功的写类工具（apply_patch / write_file / edit_file / create_file / run_command）之后，
 // 把工作区当前状态（遵守工作区里的 .gitignore）提交为一个检查点，并按任务卡记录索引。
 // 回滚前总是先保存当前状态，因此回滚本身也可以再回滚；分叉把检查点检出到独立目录，不改动工作区。
@@ -8,19 +8,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 
-export const SHADOW_GIT_DIR = ".opencode/shadow-git";
-export const CHECKPOINT_FORK_DIR = ".opencode/checkpoint-forks";
-const INDEX_FILE = "opencode-checkpoints.jsonl";
+export const SHADOW_GIT_DIR = ".allde/shadow-git";
+export const CHECKPOINT_FORK_DIR = ".allde/checkpoint-forks";
+const INDEX_FILE = "allde-checkpoints.jsonl";
 const GIT_TIMEOUT_MS = 60 * 1e3;
 const MUTATING = /^(?:apply_patch|write_file|edit_file|create_file|run_command)$/;
-const EXCLUDES = ["/.opencode/shadow-git/", "/.opencode/checkpoint-forks/", "/.opencode/worktrees/", "/.opencode/multimodel-worktrees/"];
+const EXCLUDES = ["/.allde/shadow-git/", "/.allde/checkpoint-forks/", "/.allde/worktrees/", "/.allde/multimodel-worktrees/"];
 
 export const SHADOW_CHECKPOINT_TOOL = {
   name: "bridge_checkpoints",
   title: "工作区检查点（列出 / 回滚 / 分叉）",
   description: "影子 git 检查点。每次成功的 apply_patch、写文件或 run_command 后自动保存一次工作区快照（不影响项目自己的 .git）。"
     + "mode=list 列出检查点（可按 task_id 过滤）；mode=restore 把工作区回滚到某个检查点——会先在任务卡请用户确认，并在回滚前自动保存当前状态，因此可撤销；"
-    + "mode=fork 把某个检查点检出到 .opencode/checkpoint-forks/<name> 独立目录供对比或另起分支，不改动工作区。"
+    + "mode=fork 把某个检查点检出到 .allde/checkpoint-forks/<name> 独立目录供对比或另起分支，不改动工作区。"
     + "只覆盖工作区根目录内未被 .gitignore 忽略的文件；命令对外部系统、数据库、进程的副作用无法回滚。",
   inputSchema: {
     type: "object",
@@ -43,8 +43,8 @@ function runGit(root, gitDir, args, { workTree = root, allowExit1 = false } = {}
   return new Promise((resolve, reject) => {
     execFile("git", ["-c", "core.quotepath=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "--git-dir", gitDir, "--work-tree", workTree, ...args], {
       cwd: root, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 * 1024, encoding: "utf8",
-      env: { ...process.env, GIT_AUTHOR_NAME: "opencode-checkpoint", GIT_AUTHOR_EMAIL: "checkpoint@opencode.local",
-        GIT_COMMITTER_NAME: "opencode-checkpoint", GIT_COMMITTER_EMAIL: "checkpoint@opencode.local", GIT_TERMINAL_PROMPT: "0" }
+      env: { ...process.env, GIT_AUTHOR_NAME: "allde-checkpoint", GIT_AUTHOR_EMAIL: "checkpoint@allde.local",
+        GIT_COMMITTER_NAME: "allde-checkpoint", GIT_COMMITTER_EMAIL: "checkpoint@allde.local", GIT_TERMINAL_PROMPT: "0" }
     }, (error, stdout, stderr) => {
       if (error && !(allowExit1 && error.code === 1)) {
         reject(Object.assign(new Error(String(stderr || error.message).trim().slice(0, 600)), { code: "CHECKPOINT_GIT_FAILED" }));

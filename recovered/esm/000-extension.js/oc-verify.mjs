@@ -1,9 +1,9 @@
 // meow-borrow-20261125 item3: post-write verification (idea from MeowCode's README; own code).
-// After a successful write/edit/apply_patch, if the workspace has .opencode/verify.json, run its commands
+// After a successful write/edit/apply_patch, if the workspace has .allde/verify.json, run its commands
 // (typecheck / lint / test, each with a timeout) once per batch and hand a compressed failure summary back to the
 // model in the same tool result, so it fixes the problem in the same turn. No config -> nothing happens, silently.
 //
-// .opencode/verify.json
+// .allde/verify.json
 //   { "commands": { "typecheck": { "run": "npx tsc --noEmit", "timeout_ms": 120000 },
 //                   "lint": "npm run -s lint",
 //                   "test": { "run": "npm test --silent", "timeout_ms": 300000, "enabled": false } },
@@ -15,7 +15,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import child_process from "node:child_process";
 
-const OC_VERIFY_FILE = path.join(".opencode", "verify.json");
+const OC_VERIFY_FILE = path.join(".allde", "verify.json");
 const OC_VERIFY_DEFAULT_TIMEOUT_MS = 12e4;
 const OC_VERIFY_MAX_TIMEOUT_MS = 6e5;
 const OC_VERIFY_MAX_CAPTURE = 1024 * 1024;
@@ -25,7 +25,7 @@ function ocVerifyStripAnsi(text) {
   return String(text ?? "").replace(/[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d/#&.:=?%@~_]+)*)?\u0007)|(?:(?:\d{1,4}(?:[;:]\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~X]))/g, "");
 }
 
-/** Reads <root>/.opencode/verify.json; null when absent, disabled or empty. Never throws. */
+/** Reads <root>/.allde/verify.json; null when absent, disabled or empty. Never throws. */
 function ocVerifyLoadConfig(root) {
   try {
     if (!root) return null;
@@ -169,10 +169,10 @@ function ocVerifyFormat(results, config) {
   const parts = results.map((result) => `${result.name} ${result.ok ? "ok" : result.timedOut ? `timed out after ${Math.round((result.timeoutMs ?? result.ms) / 1e3)}s` : `FAILED (exit ${result.exitCode ?? "null"}${result.error ? `, ${result.error}` : ""})`}`);
   const failed = results.filter((result) => !result.ok);
   const seconds = (results.reduce((sum, result) => sum + result.ms, 0) / 1e3).toFixed(1);
-  if (!failed.length) return { ok: true, text: `[verify] ${parts.join(" · ")} (${seconds}s, .opencode/verify.json)` };
+  if (!failed.length) return { ok: true, text: `[verify] ${parts.join(" · ")} (${seconds}s, .allde/verify.json)` };
   const budget = Math.max(500, Math.floor((config?.maxSummaryChars ?? 3e3) / failed.length));
   const details = failed.map((result) => `--- ${result.name}: ${result.run}\n${ocVerifyCompress(result.output, budget) || "(no output)"}`).join("\n");
-  return { ok: false, text: `[verify] ${parts.join(" · ")} (${seconds}s, .opencode/verify.json)\n${details}\nFix the failures above before you finish; verification reruns after your next edit.` };
+  return { ok: false, text: `[verify] ${parts.join(" · ")} (${seconds}s, .allde/verify.json)\n${details}\nFix the failures above before you finish; verification reruns after your next edit.` };
 }
 
 /** Fingerprint of the files written in this batch (path + size + mtime) plus the config file, to skip identical reruns. */

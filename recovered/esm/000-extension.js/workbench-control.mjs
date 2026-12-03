@@ -1,4 +1,4 @@
-// workbench-control: 让外部 AI 通过 Bridge MCP 直接操控 OpenCode 工作台，而不必截图 + 点击。
+// workbench-control: 让外部 AI 通过 Bridge MCP 直接操控 AllDe 工作台，而不必截图 + 点击。
 // 一个工具 workbench_control，按 action 分派：命令、布局、编辑器/标签、文件打开、设置、终端、视图、通知、状态快照。
 // 全部走 VS Code 扩展 API（vscode.commands / window / workspace），不模拟鼠标键盘。
 import { __toESM } from "./module-0000.mjs";
@@ -15,7 +15,7 @@ const ACTIONS = [
   "terminal_list", "terminal_create", "terminal_send", "terminal_show", "terminal_close",
   "open_view", "list_views",
   "notify", "quick_pick_cancel", "theme",
-  // 工作台内部服务（opencode.automation.*）
+  // 工作台内部服务（allde.automation.*）
   "views", "move_view", "move_container", "reset_views", "close_view",
   "parts", "set_part", "quick_input", "quick_input_act", "notifications", "notification_act",
   "dom_query", "dom_click", "dom_hover", "dom_type", "dom_key", "dom_drag", "dom_eval", "dom_focused", "overlays",
@@ -23,28 +23,28 @@ const ACTIONS = [
   "cdp_status", "cdp_enable", "cdp_targets", "cdp_eval", "cdp_click", "cdp_mouse", "cdp_drag", "cdp_key", "cdp_type"
 ];
 
-// action → 工作台内部命令（opencode-automation-commands.mjs 注册）
+// action → 工作台内部命令（allde-automation-commands.mjs 注册）
 const AUTOMATION = {
-  views: "opencode.automation.views.list",
-  move_view: "opencode.automation.views.move",
-  move_container: "opencode.automation.containers.move",
-  reset_views: "opencode.automation.views.reset",
-  close_view: "opencode.automation.views.close",
-  parts: "opencode.automation.parts.state",
-  set_part: "opencode.automation.parts.set",
-  quick_input: "opencode.automation.quickInput.state",
-  quick_input_act: "opencode.automation.quickInput.act",
-  notifications: "opencode.automation.notifications.list",
-  notification_act: "opencode.automation.notifications.act",
-  dom_query: "opencode.automation.dom.query",
-  dom_click: "opencode.automation.dom.click",
-  dom_hover: "opencode.automation.dom.hover",
-  dom_type: "opencode.automation.dom.type",
-  dom_key: "opencode.automation.dom.key",
-  dom_drag: "opencode.automation.dom.drag",
-  dom_eval: "opencode.automation.dom.eval",
-  dom_focused: "opencode.automation.dom.focused",
-  overlays: "opencode.automation.dom.overlays"
+  views: "allde.automation.views.list",
+  move_view: "allde.automation.views.move",
+  move_container: "allde.automation.containers.move",
+  reset_views: "allde.automation.views.reset",
+  close_view: "allde.automation.views.close",
+  parts: "allde.automation.parts.state",
+  set_part: "allde.automation.parts.set",
+  quick_input: "allde.automation.quickInput.state",
+  quick_input_act: "allde.automation.quickInput.act",
+  notifications: "allde.automation.notifications.list",
+  notification_act: "allde.automation.notifications.act",
+  dom_query: "allde.automation.dom.query",
+  dom_click: "allde.automation.dom.click",
+  dom_hover: "allde.automation.dom.hover",
+  dom_type: "allde.automation.dom.type",
+  dom_key: "allde.automation.dom.key",
+  dom_drag: "allde.automation.dom.drag",
+  dom_eval: "allde.automation.dom.eval",
+  dom_focused: "allde.automation.dom.focused",
+  overlays: "allde.automation.dom.overlays"
 };
 
 // 常用布局动作 → 内置命令。layout 也接受任意命令 ID 作为 op。
@@ -102,7 +102,7 @@ const LAYOUT_OPS = {
 };
 
 const DESCRIPTION = [
-  "直接操控 OpenCode 工作台（不需要截图或屏幕点击）。action 决定操作：",
+  "直接操控 AllDe 工作台（不需要截图或屏幕点击）。action 决定操作：",
   "state 工作台快照（窗口、工作区、编辑组与标签、活动编辑器与选区、终端、主题、可见面板）；",
   "list_commands(filter, limit) 列出全部命令 ID；run_command(command, args) 执行任意命令；run_commands(steps:[{command,args}]) 依次执行；",
   "layout(op) 常用布局：" + Object.keys(LAYOUT_OPS).join("/") + "，或直接传任意命令 ID；",
@@ -116,7 +116,7 @@ const DESCRIPTION = [
   "parts 各分区可见性/尺寸/面板位置；set_part(part=sidebar|panel|auxiliarybar|activitybar|statusbar|titlebar|editor, visible, width, height, grow_width, grow_height, panel_position, panel_alignment, focus)；",
   "quick_input 读取当前快速选择框（标题、值、全部候选项）；quick_input_act(value, select=标签|序号|数组, accept, cancel)；notifications；notification_act(index|message, action=标签|序号, close, clear_all)；",
   "DOM（工作台渲染进程，按 selector / text / index 定位）：dom_query(selector, text, limit) 返回元素文本/aria/坐标；dom_click(selector|text, index, button=left|right|middle, double)；dom_hover；dom_type(text, selector, append, enter)；dom_key(keys=\"ctrl+shift+p\" 或数组)；dom_drag(from:{selector,text}|{x,y}, to:{selector,text,fraction_x,fraction_y,offset_x,offset_y}|{x,y})；dom_eval(code) 执行 JS 函数体；dom_focused；overlays 列出打开的右键菜单/对话框/悬浮框/webview。",
-  "真实输入（含 webview 里的 Chat 等）：cdp_enable(port=9333) 在 argv.json 打开调试端口（需重启 OpenCode 生效）；cdp_status；cdp_targets；cdp_eval(expression, target, frame=webview URL 片段或标题)；cdp_click(x,y 或 selector[, frame])；cdp_mouse(type, x, y, button)；cdp_drag(from:{x,y}, to:{x,y}, steps)；cdp_key(keys)；cdp_type(text)。坐标用 dom_query / overlays 返回的 rect。",
+  "真实输入（含 webview 里的 Chat 等）：cdp_enable(port=9333) 在 argv.json 打开调试端口（需重启 AllDe 生效）；cdp_status；cdp_targets；cdp_eval(expression, target, frame=webview URL 片段或标题)；cdp_click(x,y 或 selector[, frame])；cdp_mouse(type, x, y, button)；cdp_drag(from:{x,y}, to:{x,y}, steps)；cdp_key(keys)；cdp_type(text)。坐标用 dom_query / overlays 返回的 rect。",
   "行号与列号从 1 开始。help 返回各 action 参数说明。"
 ].join("");
 
@@ -145,16 +145,16 @@ const INPUT_SCHEMA = {
 export function workbenchControlToolDefinition() {
   return {
     name: WORKBENCH_CONTROL_TOOL_NAME,
-    title: "OpenCode 工作台操控",
+    title: "AllDe 工作台操控",
     description: DESCRIPTION,
     inputSchema: INPUT_SCHEMA,
-    annotations: { title: "OpenCode 工作台操控", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+    annotations: { title: "AllDe 工作台操控", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   };
 }
 
 export function workbenchControlEnabled() {
   try {
-    return vscodeW.workspace.getConfiguration("opencode.bridge").get("workbenchControl", true) !== false;
+    return vscodeW.workspace.getConfiguration("allde.bridge").get("workbenchControl", true) !== false;
   } catch {
     return true;
   }
@@ -347,7 +347,7 @@ var fsW = __toESM(require("node:fs"));
 var osW = __toESM(require("node:os"));
 
 function cdpPort() {
-  const p = Number(vscodeW.workspace.getConfiguration("opencode.automation").get("cdpPort", 0));
+  const p = Number(vscodeW.workspace.getConfiguration("allde.automation").get("cdpPort", 0));
   if (p > 0) return p;
   const fromArgv = Number(String(readArgv().match(/"remote-debugging-port"\s*:\s*"?(\d+)/)?.[1] ?? ""));
   return fromArgv > 0 ? fromArgv : 9333;
@@ -358,7 +358,7 @@ function argvPath() {
   const appRoot = vscodeW.env.appRoot;
   const portable = pathW.resolve(appRoot, "..", "..", "data");
   if (fsW.existsSync(pathW.join(portable, "argv.json"))) return pathW.join(portable, "argv.json");
-  return pathW.join(osW.homedir(), ".opencode", "argv.json");
+  return pathW.join(osW.homedir(), ".allde", "argv.json");
 }
 
 function readArgv() {
@@ -367,7 +367,7 @@ function readArgv() {
 
 async function cdpJson(pathname) {
   const port = cdpPort();
-  const res = await fetch(`http://127.0.0.1:${port}${pathname}`).catch((e) => { throw new Error(`连不上调试端口 ${port}（${e?.message ?? e}）。先 cdp_enable 并重启 OpenCode。`); });
+  const res = await fetch(`http://127.0.0.1:${port}${pathname}`).catch((e) => { throw new Error(`连不上调试端口 ${port}（${e?.message ?? e}）。先 cdp_enable 并重启 AllDe。`); });
   return res.json();
 }
 
@@ -428,7 +428,7 @@ async function frameContext(s, frameMatch) {
   const want = String(frameMatch).toLowerCase();
   const hit = frames.find((f) => `${f.url} ${f.name ?? ""}`.toLowerCase().includes(want) && f.url.includes("index.html")) ?? frames.find((f) => `${f.url} ${f.name ?? ""}`.toLowerCase().includes(want));
   if (!hit) throw new Error(`没有匹配的 frame：${frameMatch}。可用：${frames.map((f) => f.url).slice(0, 30).join(" | ")}`);
-  const { executionContextId } = await s.send("Page.createIsolatedWorld", { frameId: hit.id, worldName: "opencode-automation", grantUniveralAccess: true });
+  const { executionContextId } = await s.send("Page.createIsolatedWorld", { frameId: hit.id, worldName: "allde-automation", grantUniveralAccess: true });
   return executionContextId;
 }
 
@@ -455,7 +455,7 @@ async function cdpAction(action, args) {
       const file = argvPath();
       let body = readArgv() || "{\n}";
       if (/"remote-debugging-port"/.test(body)) body = body.replace(/"remote-debugging-port"\s*:\s*("?)[^,\n}]*\1/, `"remote-debugging-port": "${port}"`);
-      else body = body.replace("{", `{\n\t// OpenCode 自动化：Chrome DevTools Protocol 端口（仅本机）\n\t"remote-debugging-port": "${port}",`);
+      else body = body.replace("{", `{\n\t// AllDe 自动化：Chrome DevTools Protocol 端口（仅本机）\n\t"remote-debugging-port": "${port}",`);
       fsW.mkdirSync(pathW.dirname(file), { recursive: true });
       fsW.writeFileSync(file, body, "utf8");
       return { argv_path: file, port, restart_required: true };
@@ -673,7 +673,7 @@ async function handle(args) {
     }
     case "list_settings": {
       const prefix = String(args.prefix ?? "").trim();
-      if (!prefix) throw new Error("list_settings 需要 prefix，例如 editor 或 opencode");
+      if (!prefix) throw new Error("list_settings 需要 prefix，例如 editor 或 allde");
       const cfg = vscodeW.workspace.getConfiguration(prefix);
       const out = {};
       for (const k of Object.keys(cfg)) { if (typeof cfg[k] !== "function") out[k] = serialize(cfg[k]); }
@@ -747,10 +747,10 @@ async function handle(args) {
               const expr = `(async () => { const args = ${JSON.stringify(rest.args ?? {})}; ${String(rest.code ?? "")} })()`;
               return { via: "cdp", ...(await cdpAction("cdp_eval", { expression: expr })) };
             } catch (cdpErr) {
-              throw new Error(`工作台 CSP 禁止 dom_eval 直接求值，且 CDP 不可用（${cdpErr?.message ?? cdpErr}）。先 cdp_enable 并重启 OpenCode，或改用 dom_query / dom_click 等动作。`);
+              throw new Error(`工作台 CSP 禁止 dom_eval 直接求值，且 CDP 不可用（${cdpErr?.message ?? cdpErr}）。先 cdp_enable 并重启 AllDe，或改用 dom_query / dom_click 等动作。`);
             }
           }
-          if (/not found/i.test(String(e?.message ?? e))) throw new Error(`工作台自动化命令未加载（${AUTOMATION[action]}），请确认 OpenCode 已更新到含 opencode-automation-commands 的版本并重新加载窗口`);
+          if (/not found/i.test(String(e?.message ?? e))) throw new Error(`工作台自动化命令未加载（${AUTOMATION[action]}），请确认 AllDe 已更新到含 allde-automation-commands 的版本并重新加载窗口`);
           throw e;
         }
       }
@@ -761,7 +761,7 @@ async function handle(args) {
 
 export async function callWorkbenchControl(args) {
   if (!workbenchControlEnabled()) {
-    return { isError: true, content: [{ type: "text", text: "workbench_control 已在设置 opencode.bridge.workbenchControl 中关闭。" }] };
+    return { isError: true, content: [{ type: "text", text: "workbench_control 已在设置 allde.bridge.workbenchControl 中关闭。" }] };
   }
   try {
     const data = await handle(args ?? {});

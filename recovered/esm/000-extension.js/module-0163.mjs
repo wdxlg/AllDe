@@ -1,19 +1,19 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
-// Artifact: resources/app/extensions/opencode/dist/extension.js
-// Original module marker: extensions/opencode/src/branch-state.ts
-import { __toESM, init_define_OPENCODE_BUILD_INFO } from "./module-0000.mjs";
+// Artifact: resources/app/extensions/allde/dist/extension.js
+// Original module marker: extensions/allde/src/branch-state.ts
+import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 
 
-// extensions/opencode/src/branch-state.ts
-init_define_OPENCODE_BUILD_INFO();
+// extensions/allde/src/branch-state.ts
+init_define_ALLDE_BUILD_INFO();
 
 var vscode12 = __toESM(require("vscode"));
 
-var OPENCODE_BRANCH_GROUP_METADATA_KEY = "opencodeBranchGroup";
+var ALLDE_BRANCH_GROUP_METADATA_KEY = "alldeBranchGroup";
 
 function branchGroupMetadata(metadata) {
   if (!metadata || typeof metadata !== "object") return void 0;
-  const row = metadata[OPENCODE_BRANCH_GROUP_METADATA_KEY];
+  const row = metadata[ALLDE_BRANCH_GROUP_METADATA_KEY];
   if (!row || typeof row !== "object" || Array.isArray(row)) return void 0;
   const group = row;
   if (typeof group.groupId !== "string" || typeof group.variantId !== "string") return void 0;
@@ -24,7 +24,7 @@ function branchGroupMetadata(metadata) {
 var BranchStateStore = class {
   constructor(context, output2) {
     this.output = output2;
-    this.file = vscode12.Uri.joinPath(context.globalStorageUri, "opencode-branch-state.json");
+    this.file = vscode12.Uri.joinPath(context.globalStorageUri, "allde-branch-state.json");
   }
   output;
   state = {};
@@ -93,4 +93,4 @@ var BranchStateStore = class {
   dispose() {
   }
 };
-export { branchGroupMetadata, vscode12, OPENCODE_BRANCH_GROUP_METADATA_KEY, BranchStateStore };
+export { branchGroupMetadata, vscode12, ALLDE_BRANCH_GROUP_METADATA_KEY, BranchStateStore };
