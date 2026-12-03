@@ -36,6 +36,7 @@ try {
     'prepare-rea.cjs',
     'build-recovered.cjs',
     'copy-static-assets.cjs',
+    'brand-icons.cjs',
     'build-standalone.cjs',
     'copy-defaults.cjs',
     'verify-rea-assets.cjs',
