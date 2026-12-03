@@ -2818,6 +2818,10 @@ var ChatListItemRenderer = class extends Disposable {
       const explicitImageAttachmentsPart = explicitImageVariables.length ? this.renderAttachments(explicitImageVariables, element.contentReferences, element.modelId, templateData, element.resolvedModelId) : void 0;
       if (explicitImageAttachmentsPart?.domNode) {
         explicitImageAttachmentsPart.domNode.classList.add("chat-request-attachment-cards", "chat-request-image-attachments");
+        explicitImageAttachmentsPart.domNode.style.display = "flex";
+        explicitImageAttachmentsPart.domNode.style.flexDirection = "column";
+        explicitImageAttachmentsPart.domNode.style.alignItems = "flex-end";
+        explicitImageAttachmentsPart.domNode.style.flexWrap = "nowrap";
         templateData.value.appendChild(explicitImageAttachmentsPart.domNode);
         templateData.elementDisposables.add(explicitImageAttachmentsPart);
       }

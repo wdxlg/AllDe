@@ -327,7 +327,6 @@ var FileAttachmentWidget = class extends AbstractChatAttachmentWidget {
     saveButton.element.classList.add("chat-attached-context-download-button");
     saveButton.element.tabIndex = -1;
     saveButton.icon = Codicon.cloudDownload;
-    this.element.insertBefore(saveButton.element, this.label.element);
     this._register(saveButton);
     this._register(saveButton.onDidClick(async (e) => {
       e.preventDefault();
@@ -569,24 +568,6 @@ var ImageAttachmentWidget = class extends AbstractChatAttachmentWidget {
     saveButton.element.classList.add("chat-attached-context-download-button");
     saveButton.element.tabIndex = -1;
     saveButton.icon = Codicon.cloudDownload;
-    Object.assign(saveButton.element.style, {
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: "18px",
-      height: "18px",
-      minWidth: "18px",
-      padding: "0",
-      marginLeft: "4px",
-      flexShrink: "0",
-      border: "none",
-      borderRadius: "3px",
-      background: "transparent",
-      color: "var(--vscode-icon-foreground, inherit)",
-      opacity: "0.75"
-    });
-    saveButton.element.addEventListener("mouseenter", () => { saveButton.element.style.background = "var(--vscode-toolbar-hoverBackground, rgba(128,128,128,0.22))"; saveButton.element.style.opacity = "1"; });
-    saveButton.element.addEventListener("mouseleave", () => { saveButton.element.style.background = "transparent"; saveButton.element.style.opacity = "0.75"; });
     this._register(saveButton);
     this._register(saveButton.onDidClick(async (e) => {
       e.preventDefault();
@@ -683,8 +664,9 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
     return $("div.chat-attached-context-pill", {}, iconElement);
   };
   const supportsVision = modelSupportsVision(currentLanguageModel);
+  const isOmittedWarning = omittedState === 2 /* Full */ || omittedState === 3 /* ImageLimitExceeded */;
   const warningIcon3 = useCompactWarningIcon ? Codicon.warningCompact : Codicon.warning;
-  const pillIcon = createPillIcon(supportsVision ? Codicon.fileMediaCompact : warningIcon3);
+  const pillIcon = createPillIcon(isOmittedWarning ? warningIcon3 : Codicon.fileMediaCompact);
   const textLabel = $("span.chat-attached-context-custom-text", {}, name);
   element.appendChild(pillIcon);
   element.appendChild(textLabel);
@@ -695,7 +677,7 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
   };
   const hoverElement = $("div.chat-attached-context-hover");
   hoverElement.setAttribute("aria-label", ariaLabel);
-  if (!supportsVision && currentLanguageModel || omittedState === 2 /* Full */) {
+  if (omittedState === 2 /* Full */) {
     element.classList.add("warning");
     hoverElement.textContent = localize(9889, null, currentLanguageModelName ?? "This model");
     disposable.add(hoverService.setupDelayedHover(element, {
@@ -736,7 +718,7 @@ function createImageElements(resource, name, fullName, element, buffer, cacheKey
       hoverElement2.appendChild($("div", void 0, localize(9866, null)));
     }
   }
-  if (buffer?.byteLength && ((!supportsVision && currentLanguageModel) || omittedState === 2 || omittedState === 3)) {
+  if (buffer?.byteLength && isOmittedWarning) {
     const localPreview = createImageHoverContent(resource, fullName, buffer, cacheKey2, void 0, clickHandler, (url) => {
       const img = $("img.chat-attached-context-pill-image", { src: url, alt: "" });
       img.style.cssText = "max-width:30px;max-height:20px;object-fit:contain";
