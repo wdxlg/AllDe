@@ -146,6 +146,36 @@ static class OcNativeHelper
         try { using (var p = Process.GetProcessById(id)) p.Kill(); } catch { }
     }
 
+    static void LogReap(string mode, int targetPid, List<P> all, IEnumerable<int> hitIds, IEnumerable<int> protectIds)
+    {
+        try
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenCode", "helper");
+            Directory.CreateDirectory(dir);
+            string logPath = Path.Combine(dir, "reaper.log");
+            try { var fi = new FileInfo(logPath); if (fi.Exists && fi.Length > 65536) File.WriteAllText(logPath, "", Encoding.UTF8); } catch { }
+            var byId = new Dictionary<int, P>();
+            if (all != null) foreach (var x in all) byId[x.Id] = x;
+            var sb = new StringBuilder();
+            sb.Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")).Append(" [").Append(mode).Append("] target=").Append(targetPid).Append(" self=").Append(SelfId());
+            if (protectIds != null)
+            {
+                var ps = new List<string>();
+                foreach (int id in protectIds) { P x; ps.Add(byId.TryGetValue(id, out x) ? (id + ":" + x.Name) : id.ToString()); }
+                if (ps.Count > 0) sb.Append(" protect=[").Append(string.Join(",", ps.ToArray())).Append("]");
+            }
+            if (hitIds != null)
+            {
+                var hs = new List<string>();
+                foreach (int id in hitIds) { P x; hs.Add(byId.TryGetValue(id, out x) ? (id + ":" + x.Name + "(p=" + x.Parent + ")") : id.ToString()); }
+                if (hs.Count > 0) sb.Append(" hit=[").Append(string.Join(",", hs.ToArray())).Append("]");
+            }
+            sb.AppendLine();
+            File.AppendAllText(logPath, sb.ToString(), Encoding.UTF8);
+        }
+        catch { }
+    }
+
     // Like taskkill /T /F: the descendants first, then the process itself.
     static void KillTree(int id, Dictionary<int, List<P>> kids, HashSet<int> seen, int self)
     {
@@ -186,6 +216,11 @@ static class OcNativeHelper
                 List<P> l;
                 if (kids.TryGetValue(pq.Dequeue(), out l)) foreach (var c in l) if (protect.Add(c.Id)) pq.Enqueue(c.Id);
             }
+            if (protect.Count > 0)
+            {
+                LogReap("reaper-skip", mainPid, all, null, protect);
+                return 0;
+            }
             var hit = new HashSet<int>();
             var q = new Queue<int>();
             q.Enqueue(mainPid);
@@ -219,6 +254,7 @@ static class OcNativeHelper
             hit.Remove(self);
             hit.Remove(mainPid);
             if (hit.Count == 0) break;
+            LogReap("reaper-kill-r" + round, mainPid, all, hit, protect);
             foreach (int id in hit) Kill(id);
             Thread.Sleep(1000);
         }
@@ -227,7 +263,7 @@ static class OcNativeHelper
 
     static int Cleanup(int pid, string dirArg)
     {
-        DateTime ocStarted = DateTime.Now; // hark-firstopen-20261127: spare an OpenCode launched after closing began
+        DateTime ocStarted = DateTime.Now.AddSeconds(-1); // hark-firstopen-20261127: spare an OpenCode launched after closing began
         string dir = dirArg.TrimEnd('\\') + "\\";
         for (int i = 0; i < 80; i++)
         {
@@ -252,7 +288,18 @@ static class OcNativeHelper
             List<P> l;
             if (kids.TryGetValue(pq.Dequeue(), out l)) foreach (var c in l) if (protect.Add(c.Id)) pq.Enqueue(c.Id);
         }
-        foreach (var x in all) if (x.Id != pid && x.Id != self && !protect.Contains(x.Id) && StartsWithI(x.Exe, dir) && StartedBefore(x.Id, ocStarted)) Kill(x.Id);
+        if (protect.Count > 0)
+        {
+            LogReap("cleanup-skip", pid, all, null, protect);
+            return 0;
+        }
+        var hit = new List<int>();
+        foreach (var x in all) if (x.Id != pid && x.Id != self && !protect.Contains(x.Id) && StartsWithI(x.Exe, dir) && StartedBefore(x.Id, ocStarted)) hit.Add(x.Id);
+        if (hit.Count > 0)
+        {
+            LogReap("cleanup-kill", pid, all, hit, protect);
+            foreach (int id in hit) Kill(id);
+        }
         return 0;
     }
 
