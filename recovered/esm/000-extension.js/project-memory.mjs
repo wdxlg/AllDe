@@ -3454,7 +3454,7 @@ export function exportProjectBundle(memoryDir) {
 }
 
 export function importProjectBundle(memoryDir, bundle, owner = 'system') {
-  if (!bundle || bundle.format !== 'allde-project-memory-bundle-v1' || typeof bundle.files !== 'object') {
+  if (!bundle || (bundle.format !== 'allde-project-memory-bundle-v1' && bundle.format !== 'opencode-project-memory-bundle-v1') || typeof bundle.files !== 'object') {
     throw new Error('MEMORY_BUNDLE_INVALID: 非法的记忆导出包格式。');
   }
   const resolved = ensureMemoryDir(memoryDir);

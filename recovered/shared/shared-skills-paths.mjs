@@ -31,7 +31,7 @@ export function readSharedSkillsDirectory() {
   try { text = fs.readFileSync(file, 'utf8'); }
   catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
   const value = JSON.parse(text);
-  if (value?.version !== 3 || value.kind !== 'allde-shared-skills') throw Error('SHARED_SKILLS_CONFIG_INVALID');
+  if (value?.version !== 3 || (value.kind !== 'allde-shared-skills' && value.kind !== 'opencode-shared-skills')) throw Error('SHARED_SKILLS_CONFIG_INVALID');
   return safeGlobalSkillPath(value.directory);
 }
 export function writeSharedSkillsDirectory(directory) {

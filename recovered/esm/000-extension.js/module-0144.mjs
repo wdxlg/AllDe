@@ -125,7 +125,7 @@ var BridgeTaskStore = class {
       if (!/^[0-9a-f-]{36}\.json$/i.test(name)) continue;
       const saved = JSON.parse(fs.readFileSync(path.join(this.persistenceDirectory, name), "utf8"));
       const task = saved.task;
-      if (saved.format !== "allde-bridge-task-v2" || !task || task.id + ".json" !== name || typeof task.owner !== "string" || !Array.isArray(task.todos) || !Array.isArray(task.history)) throw new Error("Invalid durable task record: " + name);
+      if ((saved.format !== "allde-bridge-task-v2" && saved.format !== "opencode-bridge-task-v2") || !task || task.id + ".json" !== name || typeof task.owner !== "string" || !Array.isArray(task.todos) || !Array.isArray(task.history)) throw new Error("Invalid durable task record: " + name);
       task.executionUnverified = isActive(task.state);
       // task-system-truth: say why a restored card is not shown as running.
       if (task.executionUnverified) task.interruptReason ??= "allde_restart";

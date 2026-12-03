@@ -109,6 +109,9 @@ for (const suf of ['', '-shared', '-project', '-server']) mv(path.join(home, '.o
 if (isWin) for (const d of ['OpenCodeAssistantSources', 'OpenCodeWorkspaceMcp']) mv(path.join(local, d), path.join(local, d.replace(legacyRe, mapCase)), false);
 mv(path.join(path.dirname(local), 'LocalLow', LEGACY.pascal), path.join(path.dirname(local), 'LocalLow', NEW.pascal), false);
 
+// 1b) 旧格式标记：共享技能指针的 kind 与 Bridge 任务历史的 format 改成新名字（读取端也兼容旧名）
+rewriteFile(path.join(home, '.' + NEW.lower, 'shared-skills.json'), (t) => t.replace(/"opencode-shared-skills"/g, '"allde-shared-skills"'));
+
 // 2) 统一数据中心（data-location.json 指向的目录）
 const ptr = path.join(newRoaming, 'data-location.json');
 const p = readJson(ptr);
