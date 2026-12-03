@@ -179,12 +179,6 @@ var AbstractScrollbar = class extends Widget {
       e.pointerId,
       e.buttons,
       (pointerMoveData) => {
-        const pointerOrthogonalPosition = this._sliderOrthogonalPointerPosition(pointerMoveData);
-        const pointerOrthogonalDelta = Math.abs(pointerOrthogonalPosition - initialPointerOrthogonalPosition);
-        if (isWindows && pointerOrthogonalDelta > POINTER_DRAG_RESET_DISTANCE) {
-          this._setDesiredScrollPositionNow(initialScrollbarState.getScrollPosition());
-          return;
-        }
         const pointerPosition = this._sliderPointerPosition(pointerMoveData);
         const pointerDelta = pointerPosition - initialPointerPosition;
         this._setDesiredScrollPositionNow(initialScrollbarState.getDesiredScrollPositionFromDelta(pointerDelta));
