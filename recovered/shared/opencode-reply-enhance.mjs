@@ -372,6 +372,11 @@ export class OcInlineWidgetPart {
     this._readyObs = null;
     this._bootTimer = null;
     this._generation = 0;
+    this._remountQueued = false;
+    this._wasDetached = false;
+    this._retriedBoot = false;
+    this._io = null;
+    this._onVisChange = null;
 
     const meta = ocParseWidgetMeta(this._lang, this._raw, this._code);
     this._meta = meta;
@@ -394,8 +399,38 @@ export class OcInlineWidgetPart {
     this._status.textContent = this._isComplete ? "正在加载交互模块…" : "正在生成交互模块…";
     this._stage.appendChild(this._status);
 
+    this._setupRecovery();
+
     if (this._isComplete) {
       this._mountWebview();
+    }
+  }
+
+  _setupRecovery() {
+    if (this.win && typeof this.win.IntersectionObserver === "function") {
+      this._io = new this.win.IntersectionObserver((entries) => {
+        if (this._disposed || !this._isComplete) return;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) {
+            if (!this._stage.isConnected) this._wasDetached = true;
+            continue;
+          }
+          const notReady = !this._view || !this._view.element?.isConnected || !this._view.element?.classList?.contains("ready");
+          if (this._wasDetached || notReady) {
+            this._wasDetached = false;
+            this.onDidRemount();
+          }
+        }
+      }, { threshold: 0 });
+      try { this._io.observe(this.element); } catch {}
+    }
+    if (this.doc && typeof this.doc.addEventListener === "function") {
+      this._onVisChange = () => {
+        if (this._disposed || !this._isComplete || this.doc.visibilityState !== "visible" || !this._stage.isConnected) return;
+        const notReady = !this._view || !this._view.element?.isConnected || !this._view.element?.classList?.contains("ready");
+        if (notReady) this.onDidRemount();
+      };
+      this.doc.addEventListener("visibilitychange", this._onVisChange);
     }
   }
 
@@ -407,12 +442,17 @@ export class OcInlineWidgetPart {
     return this._isComplete === !!isComplete && this._hash === ocFastHash(code);
   }
 
-  updateStreaming(code, raw, isComplete) {
+  updateStreaming(code, raw, isComplete, wasReinserted = false) {
     if (this._disposed) return;
     const nextCode = String(code ?? "");
     const nextHash = ocFastHash(nextCode);
     const becameComplete = !this._isComplete && !!isComplete;
-    if (nextHash === this._hash && this._isComplete === !!isComplete) return;
+    if (nextHash === this._hash && this._isComplete === !!isComplete) {
+      if (wasReinserted && this._isComplete) {
+        this.onDidRemount();
+      }
+      return;
+    }
 
     this._code = nextCode;
     this._raw = String(raw ?? "");
@@ -428,6 +468,8 @@ export class OcInlineWidgetPart {
       this._stage.style.height = this._height + "px";
       this._mountWebview();
       this._notifyHeight();
+    } else if (wasReinserted && this._isComplete) {
+      this.onDidRemount();
     }
   }
 
@@ -473,6 +515,7 @@ export class OcInlineWidgetPart {
     const doMount = () => {
       if (!current() || !this._stage.isConnected) return;
       this._endAttach();
+      this._wasDetached = false;
       try {
         this._dropView();
         const win = this._stage.ownerDocument.defaultView;
@@ -487,7 +530,14 @@ export class OcInlineWidgetPart {
         this._fatalDisp = wv.onFatalError?.(() => {
           if (!current() || this._view !== wv) return;
           this._endReady();
-          this._setStatus("交互模块加载失败，点击刷新重试");
+          if (!this._retriedBoot && this._stage.isConnected) {
+            this._retriedBoot = true;
+            setTimeout(() => {
+              if (!this._disposed && this._stage.isConnected) this._mountWebview();
+            }, 400);
+            return;
+          }
+          this._setStatus("交互模块加载失败");
         });
 
         this._msgDisp = wv.onMessage?.((ev) => {
@@ -510,6 +560,7 @@ export class OcInlineWidgetPart {
         const checkReady = () => {
           if (!current() || this._view !== wv || !wv.element?.classList?.contains("ready")) return;
           this._endReady();
+          this._retriedBoot = false;
           this._setStatus("");
         };
         if (wv.element && win?.MutationObserver) {
@@ -517,8 +568,14 @@ export class OcInlineWidgetPart {
           this._readyObs.observe(wv.element, { attributes: true, attributeFilter: ["class"] });
         }
         this._bootTimer = setTimeout(() => {
-          if (current() && this._view === wv) this._setStatus("");
-        }, 5000);
+          if (!current() || this._view !== wv) return;
+          if (!wv.element?.classList?.contains("ready") && !this._retriedBoot && this._stage.isConnected) {
+            this._retriedBoot = true;
+            this._mountWebview();
+            return;
+          }
+          this._setStatus("");
+        }, 4000);
 
         wv.mountTo(this._stage, win);
         wv.setHtml(ocBuildWidgetDocumentHtml(this._code, "webview"));
@@ -541,8 +598,10 @@ export class OcInlineWidgetPart {
   }
 
   onDidRemount() {
-    if (this._disposed || !this._isComplete) return;
+    if (this._disposed || !this._isComplete || this._remountQueued) return;
+    this._remountQueued = true;
     queueMicrotask(() => {
+      this._remountQueued = false;
       if (!this._disposed && this._isComplete) {
         this._mountWebview();
       }
@@ -550,12 +609,20 @@ export class OcInlineWidgetPart {
   }
 
   layout() {
-    // Webview fills stage 100% width; height is driven by ResizeObserver inside widget.
+    if (this._disposed || !this._isComplete || !this._stage.isConnected) return;
+    if (this._wasDetached || !this._view || !this._view.element?.isConnected) {
+      this._wasDetached = false;
+      this.onDidRemount();
+    }
   }
 
   dispose() {
     this._disposed = true;
     this._generation++;
+    try { this._io?.disconnect(); } catch {}
+    this._io = null;
+    if (this._onVisChange && this.doc) { try { this.doc.removeEventListener("visibilitychange", this._onVisChange); } catch {} }
+    this._onVisChange = null;
     this._endAttach();
     this._dropView();
   }

@@ -453,7 +453,7 @@ var ChatMarkdownContentPart = class extends Disposable {
     const reusableRef = reusableWidgetRefs.get(reuseKey);
     if (reusableRef) {
       reusableWidgetRefs.delete(reuseKey);
-      reusableRef.object.updateStreaming(text2, raw, isComplete);
+      reusableRef.object.updateStreaming(text2, raw, isComplete, true);
       this.allRefs.push(reusableRef);
       return reusableRef;
     }
