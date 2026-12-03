@@ -275,9 +275,8 @@ function createMarkdownRenderer(marked2, options3, markdown) {
     href: options3.transformUri?.(token.href, "link") ?? token.href
   });
   renderer.paragraph = defaultMarkedRenderers.paragraph;
-  if (markdown.supportAlertSyntax) {
-    renderer.blockquote = createAlertBlockquoteRenderer(renderer.blockquote);
-  }
+  // Always enable on-demand Antigravity/GFM callouts; normal blockquotes without [!...] fall through untouched.
+  renderer.blockquote = createAlertBlockquoteRenderer(renderer.blockquote);
   const codeBlocks = [];
   const syncCodeBlocks = [];
   if (options3.codeBlockRendererSync) {

@@ -252,6 +252,7 @@ export function ocEnsureReplyEnhanceStyles(doc) {
   style.id = OC_REPLY_ENHANCE_STYLE_ID;
   style.textContent = `
 /* === Antigravity-style Callouts (default + custom, on-demand) === */
+.interactive-session .rendered-markdown blockquote[data-severity],
 .rendered-markdown blockquote[data-severity] {
   --oc-callout-accent: #8250df;
   position: relative;
@@ -260,27 +261,32 @@ export function ocEnsureReplyEnhanceStyles(doc) {
   border: none !important;
   border-left: 3.5px solid var(--oc-callout-accent) !important;
   border-radius: 0 8px 8px 0;
-  background: color-mix(in srgb, var(--oc-callout-accent) 7%, transparent) !important;
+  background: color-mix(in srgb, var(--oc-callout-accent) 9%, transparent) !important;
   color: inherit;
 }
-.rendered-markdown blockquote[data-severity="note"] { --oc-callout-accent: #3b82f6; }
-.rendered-markdown blockquote[data-severity="tip"] { --oc-callout-accent: #22c55e; }
-.rendered-markdown blockquote[data-severity="important"] { --oc-callout-accent: #8250df; }
-.rendered-markdown blockquote[data-severity="warning"] { --oc-callout-accent: #eab308; }
-.rendered-markdown blockquote[data-severity="caution"] { --oc-callout-accent: #ef4444; }
-.rendered-markdown blockquote[data-severity="success"] { --oc-callout-accent: #10b981; }
-.rendered-markdown blockquote[data-severity="summary"] { --oc-callout-accent: #06b6d4; }
-.rendered-markdown blockquote[data-severity="next"] { --oc-callout-accent: #6366f1; }
-.rendered-markdown blockquote[data-severity="custom"] { --oc-callout-accent: #8b5cf6; }
+.interactive-session .rendered-markdown blockquote[data-severity="note"], .rendered-markdown blockquote[data-severity="note"] { --oc-callout-accent: #3b82f6; }
+.interactive-session .rendered-markdown blockquote[data-severity="tip"], .rendered-markdown blockquote[data-severity="tip"] { --oc-callout-accent: #22c55e; }
+.interactive-session .rendered-markdown blockquote[data-severity="important"], .rendered-markdown blockquote[data-severity="important"] { --oc-callout-accent: #8250df; }
+.interactive-session .rendered-markdown blockquote[data-severity="warning"], .rendered-markdown blockquote[data-severity="warning"] { --oc-callout-accent: #eab308; }
+.interactive-session .rendered-markdown blockquote[data-severity="caution"], .rendered-markdown blockquote[data-severity="caution"] { --oc-callout-accent: #ef4444; }
+.interactive-session .rendered-markdown blockquote[data-severity="success"], .rendered-markdown blockquote[data-severity="success"] { --oc-callout-accent: #10b981; }
+.interactive-session .rendered-markdown blockquote[data-severity="summary"], .rendered-markdown blockquote[data-severity="summary"] { --oc-callout-accent: #06b6d4; }
+.interactive-session .rendered-markdown blockquote[data-severity="next"], .rendered-markdown blockquote[data-severity="next"] { --oc-callout-accent: #6366f1; }
+.interactive-session .rendered-markdown blockquote[data-severity="custom"], .rendered-markdown blockquote[data-severity="custom"] { --oc-callout-accent: #8b5cf6; }
 
+.interactive-session .rendered-markdown blockquote[data-severity] > p:first-child,
 .rendered-markdown blockquote[data-severity] > p:first-child {
   margin-top: 0;
 }
+.interactive-session .rendered-markdown blockquote[data-severity] > p:last-child,
+.interactive-session .rendered-markdown blockquote[data-severity] > ul:last-child,
+.interactive-session .rendered-markdown blockquote[data-severity] > ol:last-child,
 .rendered-markdown blockquote[data-severity] > p:last-child,
 .rendered-markdown blockquote[data-severity] > ul:last-child,
 .rendered-markdown blockquote[data-severity] > ol:last-child {
   margin-bottom: 0;
 }
+.interactive-session .rendered-markdown blockquote[data-severity] span[data-oc-callout-title],
 .rendered-markdown blockquote[data-severity] span[data-oc-callout-title] {
   display: flex;
   align-items: center;
@@ -289,108 +295,23 @@ export function ocEnsureReplyEnhanceStyles(doc) {
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1.35;
-  color: var(--oc-callout-accent);
+  color: var(--oc-callout-accent) !important;
   margin-bottom: 6px;
   user-select: none;
 }
+.interactive-session .rendered-markdown blockquote[data-severity] span[data-oc-callout-title] .codicon,
 .rendered-markdown blockquote[data-severity] span[data-oc-callout-title] .codicon {
-  color: var(--oc-callout-accent);
+  color: var(--oc-callout-accent) !important;
   font-size: 14px;
 }
 
-/* === Seamless Embedded Interactive Widget (.oc-inline-widget) === */
+/* === Seamless Embedded Interactive Widget (.oc-inline-widget, chrome-free) === */
 .oc-inline-widget {
   position: relative;
-  margin: 10px 0;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #ffffff) 11%, transparent);
-  background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 45%, transparent);
-  overflow: hidden;
-  transition: border-color 0.16s ease;
-}
-.oc-inline-widget:hover {
-  border-color: color-mix(in srgb, var(--vscode-foreground, #ffffff) 20%, transparent);
-}
-.oc-inline-widget-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 10px;
-  font-size: 11.5px;
-  color: var(--vscode-descriptionForeground, rgba(255,255,255,.65));
-  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #ffffff) 8%, transparent);
-  background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 70%, transparent);
-}
-.oc-inline-widget.is-frameless .oc-inline-widget-bar {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  z-index: 5;
-  padding: 3px 5px;
-  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #ffffff) 12%, transparent);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 88%, transparent);
-  backdrop-filter: blur(8px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-.oc-inline-widget.is-frameless:hover .oc-inline-widget-bar,
-.oc-inline-widget.is-frameless:focus-within .oc-inline-widget-bar,
-.oc-inline-widget.is-frameless.is-source .oc-inline-widget-bar,
-.oc-inline-widget.is-frameless.is-collapsed .oc-inline-widget-bar,
-.oc-inline-widget.is-frameless.is-streaming .oc-inline-widget-bar {
-  opacity: 1;
-  pointer-events: auto;
-}
-.oc-inline-widget-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.oc-inline-widget-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #8250df;
-  flex: none;
-}
-.oc-inline-widget.is-streaming .oc-inline-widget-dot {
-  animation: oc-widget-pulse 1.2s ease-in-out infinite;
-}
-@keyframes oc-widget-pulse {
-  0%, 100% { opacity: 0.35; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1.15); }
-}
-.oc-inline-widget-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-.oc-inline-widget-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  height: 22px;
-  padding: 0 6px;
+  margin: 8px 0;
   border: none;
-  border-radius: 5px;
   background: transparent;
-  color: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  opacity: 0.8;
-}
-.oc-inline-widget-btn:hover {
-  opacity: 1;
-  background: color-mix(in srgb, var(--vscode-foreground, #ffffff) 10%, transparent);
+  overflow: hidden;
 }
 .oc-inline-widget-stage {
   position: relative;
@@ -415,36 +336,6 @@ export function ocEnsureReplyEnhanceStyles(doc) {
   font-size: 12px;
   color: var(--vscode-descriptionForeground, rgba(255,255,255,.65));
   pointer-events: none;
-}
-.oc-inline-widget-source {
-  display: none;
-  margin: 0;
-  padding: 10px 12px;
-  max-height: 360px;
-  overflow: auto;
-  font-family: var(--vscode-editor-font-family, Consolas, monospace);
-  font-size: 12px;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
-  background: color-mix(in srgb, var(--vscode-editor-background, #111113) 85%, transparent);
-  color: var(--vscode-editor-foreground, inherit);
-}
-.oc-inline-widget.is-source .oc-inline-widget-stage {
-  display: none;
-}
-.oc-inline-widget.is-source .oc-inline-widget-source {
-  display: block;
-}
-.oc-inline-widget.is-collapsed .oc-inline-widget-stage,
-.oc-inline-widget.is-collapsed .oc-inline-widget-source {
-  display: none;
-}
-.oc-inline-widget.is-collapsed.is-frameless .oc-inline-widget-bar {
-  position: static;
-  border: none;
-  border-radius: 0;
-  background: transparent;
 }
 `;
   doc.head.appendChild(style);
@@ -480,8 +371,6 @@ export class OcInlineWidgetPart {
     this._attachObs = null;
     this._readyObs = null;
     this._bootTimer = null;
-    this._showSource = false;
-    this._collapsed = false;
     this._generation = 0;
 
     const meta = ocParseWidgetMeta(this._lang, this._raw, this._code);
@@ -491,84 +380,9 @@ export class OcInlineWidgetPart {
     ocEnsureReplyEnhanceStyles(this.doc);
 
     const root = this.doc.createElement("div");
-    root.className = "oc-inline-widget" + (meta.title ? "" : " is-frameless") + (this._isComplete ? "" : " is-streaming");
+    root.className = "oc-inline-widget" + (this._isComplete ? "" : " is-streaming");
     root.dataset.ocWidgetKey = this.reuseKey;
     this.element = root;
-
-    const bar = this.doc.createElement("div");
-    bar.className = "oc-inline-widget-bar";
-    root.appendChild(bar);
-
-    const titleWrap = this.doc.createElement("div");
-    titleWrap.className = "oc-inline-widget-title";
-    const dot = this.doc.createElement("span");
-    dot.className = "oc-inline-widget-dot";
-    titleWrap.appendChild(dot);
-    this._titleEl = this.doc.createElement("span");
-    this._titleEl.textContent = meta.title || (this._isComplete ? "交互模块" : "正在生成交互模块…");
-    titleWrap.appendChild(this._titleEl);
-    bar.appendChild(titleWrap);
-
-    const actions = this.doc.createElement("div");
-    actions.className = "oc-inline-widget-actions";
-    bar.appendChild(actions);
-
-    const mkBtn = (label, title, onClick) => {
-      const b = this.doc.createElement("button");
-      b.type = "button";
-      b.className = "oc-inline-widget-btn";
-      b.textContent = label;
-      b.title = title;
-      b.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        onClick(b);
-      });
-      actions.appendChild(b);
-      return b;
-    };
-
-    this._sourceBtn = mkBtn("源码", "切换查看源码 / 交互预览", () => {
-      this._showSource = !this._showSource;
-      this._collapsed = false;
-      this.element.classList.remove("is-collapsed");
-      this.element.classList.toggle("is-source", this._showSource);
-      this._sourceBtn.textContent = this._showSource ? "预览" : "源码";
-      this._collapseBtn.textContent = "收起";
-      this._notifyHeight();
-    });
-
-    mkBtn("刷新", "重新加载交互模块", () => {
-      if (this._collapsed) {
-        this._collapsed = false;
-        this.element.classList.remove("is-collapsed");
-        this._collapseBtn.textContent = "收起";
-      }
-      if (this._showSource) {
-        this._showSource = false;
-        this.element.classList.remove("is-source");
-        this._sourceBtn.textContent = "源码";
-      }
-      if (this._isComplete) this._mountWebview();
-    });
-
-    mkBtn("复制", "复制模块源码", (btn) => {
-      try {
-        void this.win?.navigator?.clipboard?.writeText?.(this._code);
-        const orig = btn.textContent;
-        btn.textContent = "已复制";
-        setTimeout(() => { if (!this._disposed) btn.textContent = orig; }, 1200);
-      } catch {}
-    });
-
-    this._collapseBtn = mkBtn("收起", "收起或展开模块", () => {
-      this._collapsed = !this._collapsed;
-      this.element.classList.toggle("is-collapsed", this._collapsed);
-      this._collapseBtn.textContent = this._collapsed ? "展开" : "收起";
-      if (this._collapsed) this._dropView();
-      else if (this._isComplete && !this._showSource) this._mountWebview();
-      this._notifyHeight();
-    });
 
     this._stage = this.doc.createElement("div");
     this._stage.className = "oc-inline-widget-stage";
@@ -579,11 +393,6 @@ export class OcInlineWidgetPart {
     this._status.className = "oc-inline-widget-status";
     this._status.textContent = this._isComplete ? "正在加载交互模块…" : "正在生成交互模块…";
     this._stage.appendChild(this._status);
-
-    this._sourcePre = this.doc.createElement("pre");
-    this._sourcePre.className = "oc-inline-widget-source";
-    this._sourcePre.textContent = this._code;
-    root.appendChild(this._sourcePre);
 
     if (this._isComplete) {
       this._mountWebview();
@@ -609,21 +418,15 @@ export class OcInlineWidgetPart {
     this._raw = String(raw ?? "");
     this._hash = nextHash;
     this._isComplete = !!isComplete;
-    this._sourcePre.textContent = this._code;
 
     const meta = ocParseWidgetMeta(this._lang, this._raw, this._code);
     this._meta = meta;
-    if (meta.title) {
-      this._titleEl.textContent = meta.title;
-      this.element.classList.remove("is-frameless");
-    }
 
     if (becameComplete) {
       this.element.classList.remove("is-streaming");
-      if (!meta.title) this._titleEl.textContent = "交互模块";
       this._height = meta.initialHeight;
       this._stage.style.height = this._height + "px";
-      if (!this._collapsed) this._mountWebview();
+      this._mountWebview();
       this._notifyHeight();
     }
   }
@@ -661,7 +464,7 @@ export class OcInlineWidgetPart {
   }
 
   _mountWebview() {
-    if (this._disposed || !this.webviewService || this._collapsed) return;
+    if (this._disposed || !this.webviewService) return;
     const gen = ++this._generation;
     const current = () => !this._disposed && gen === this._generation;
     this._endAttach();
@@ -724,7 +527,7 @@ export class OcInlineWidgetPart {
       } catch {
         if (current()) {
           this._dropView();
-          this._setStatus("交互模块无法启动，可切换查看源码");
+          this._setStatus("交互模块加载失败");
         }
       }
     };
@@ -738,9 +541,9 @@ export class OcInlineWidgetPart {
   }
 
   onDidRemount() {
-    if (this._disposed || !this._isComplete || this._collapsed || this._showSource) return;
+    if (this._disposed || !this._isComplete) return;
     queueMicrotask(() => {
-      if (!this._disposed && this._isComplete && !this._collapsed) {
+      if (!this._disposed && this._isComplete) {
         this._mountWebview();
       }
     });

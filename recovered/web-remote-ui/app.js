@@ -237,36 +237,15 @@
   }
   function widgetBlockHtml(code, infoStr) {
     const info = String(infoStr || "");
-    let title = "", height = 260, maxHeight = 1200;
-    const tm = info.match(/title\s*=\s*(?:"([^"]{1,80})"|'([^']{1,80})'|([^\s]{1,60}))/i);
-    if (tm) title = (tm[1] || tm[2] || tm[3] || "").trim();
+    let height = 260, maxHeight = 1200;
     const hm = info.match(/(?:^|\s)height\s*=\s*"?(\d{2,4})"?/i);
     if (hm) { const n = Number(hm[1]); if (n >= 64 && n <= 1200) height = n; }
     const mhm = info.match(/max-height\s*=\s*"?(\d{2,4})"?/i);
     if (mhm) { const n = Number(mhm[1]); if (n >= 120 && n <= 2400) maxHeight = n; }
-    if (!title) {
-      const hc = String(code || "").slice(0, 400).match(/<!--\s*oc-widget\s*:([\s\S]{1,200}?)-->/i);
-      if (hc) {
-        const t2 = hc[1].match(/title\s*=\s*(?:"([^"]{1,80})"|'([^']{1,80})'|([^\s]{1,60}))/i);
-        if (t2) title = (t2[1] || t2[2] || t2[3] || "").trim();
-      }
-      if (!title) {
-        const tt = String(code || "").slice(0, 600).match(/<title>([^<]{1,80})<\/title>/i);
-        if (tt) title = tt[1].trim();
-      }
-    }
     const wid = "ocw_" + (++ocWrWidgetSeq) + "_" + Math.random().toString(36).slice(2, 7);
     const srcdoc = buildWidgetSrcdoc(code, wid);
-    return '<div class="oc-inline-widget' + (title ? "" : " is-frameless") + '" data-oc-wid="' + esc(wid) + '" data-oc-max-h="' + maxHeight + '">' +
-      '<div class="oc-inline-widget-bar"><div class="oc-inline-widget-title"><span class="oc-inline-widget-dot"></span><span>' + esc(title || "交互模块") + '</span></div>' +
-      '<div class="oc-inline-widget-actions">' +
-      '<button type="button" class="oc-inline-widget-btn" data-oc-wact="source" title="切换查看源码 / 交互预览">源码</button>' +
-      '<button type="button" class="oc-inline-widget-btn" data-oc-wact="reload" title="重新加载交互模块">刷新</button>' +
-      '<button type="button" class="oc-inline-widget-btn" data-oc-wact="copy" title="复制模块源码">复制</button>' +
-      '<button type="button" class="oc-inline-widget-btn" data-oc-wact="collapse" title="收起或展开模块">收起</button>' +
-      '</div></div>' +
-      '<div class="oc-inline-widget-stage" style="height:' + height + 'px"><iframe sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" srcdoc="' + esc(srcdoc) + '"></iframe></div>' +
-      '<pre class="oc-inline-widget-source">' + esc(code) + '</pre></div>';
+    return '<div class="oc-inline-widget" data-oc-wid="' + esc(wid) + '" data-oc-max-h="' + maxHeight + '">' +
+      '<div class="oc-inline-widget-stage" style="height:' + height + 'px"><iframe sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" srcdoc="' + esc(srcdoc) + '"></iframe></div></div>';
   }
   function codeBlockHtml(text, lang) {
     return '<div data-code="" class="oc-wr-code-wrap"><div class="interactive-result-code-block' + (lang ? " lang-" + esc(lang) : "") + '">' +
@@ -3260,29 +3239,6 @@
     });
     // 代码块工具栏「复制」（事件委托，聊天列表和确认卡片通用）
     $("chat-session").addEventListener("click", (e) => { const b = e.target.closest(".oc-wr-copy-code"); if (!b) return; const code = b.closest(".interactive-result-code-block").querySelector(".interactive-result-editor code"); copyText(code ? code.textContent : ""); b.classList.replace("codicon-copy", "codicon-check"); setTimeout(() => b.classList.replace("codicon-check", "codicon-copy"), 1200); });
-    $("chat-session").addEventListener("click", (e) => {
-      const btn = e.target.closest(".oc-inline-widget-btn[data-oc-wact]"); if (!btn) return;
-      const box = btn.closest(".oc-inline-widget"); if (!box) return;
-      const act = btn.dataset.ocWact;
-      if (act === "source") {
-        const on = !box.classList.contains("is-source");
-        box.classList.remove("is-collapsed"); box.classList.toggle("is-source", on);
-        btn.textContent = on ? "预览" : "源码";
-        const cb = box.querySelector('[data-oc-wact="collapse"]'); if (cb) cb.textContent = "收起";
-      } else if (act === "reload") {
-        box.classList.remove("is-collapsed", "is-source");
-        const sb = box.querySelector('[data-oc-wact="source"]'); if (sb) sb.textContent = "源码";
-        const cb = box.querySelector('[data-oc-wact="collapse"]'); if (cb) cb.textContent = "收起";
-        const fr = box.querySelector("iframe"); if (fr) fr.srcdoc = fr.srcdoc;
-      } else if (act === "copy") {
-        const pre = box.querySelector(".oc-inline-widget-source");
-        copyText(pre ? pre.textContent : "");
-        btn.textContent = "已复制"; setTimeout(() => { btn.textContent = "复制"; }, 1200);
-      } else if (act === "collapse") {
-        const on = !box.classList.contains("is-collapsed");
-        box.classList.toggle("is-collapsed", on); btn.textContent = on ? "展开" : "收起";
-      }
-    });
     window.addEventListener("message", (ev) => {
       const m = ev && ev.data; if (!m || typeof m !== "object" || !m.widgetId) return;
       const box = document.querySelector('.oc-inline-widget[data-oc-wid="' + CSS.escape(String(m.widgetId)) + '"]');
