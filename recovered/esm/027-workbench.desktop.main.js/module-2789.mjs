@@ -25,10 +25,11 @@ function isDisplayedChat(widget) {
 
 // Both a sidebar and an editor (possibly in a floating window) can display the same session.
 class WindowsChatReplyNotifier extends Disposable {
-  constructor(widgets, host) {
+  constructor(widgets, host, config) {
     super();
     this.widgets = widgets;
     this.host = host;
+    this.config = config;
     this.lifetime = new CancellationTokenSource();
     this._register(toDisposable(() => this.lifetime.dispose(true)));
     const bindings = this._register(new DisposableMap());
@@ -66,12 +67,17 @@ class WindowsChatReplyNotifier extends Disposable {
     });
   }
   async notify(model, request) {
+    const mode = this.config?.getValue("chat.notifyWindowOnResponseReceived") ?? "windowNotFocused";
+    if (mode === "off") { return; }
     const resource = model.sessionResource;
     const matches = this.widgets.getAllWidgets().filter(w => isEqual2(w.viewModel?.sessionResource, resource));
     const widget = matches.find(isDisplayedChat) ?? matches[0];
     const target = widget?.domNode?.isConnected ? getWindow(widget.domNode) : mainWindow;
     // The main process checks the actual focused BrowserWindow; DOM focus can lag Alt+Tab.
     await this.publishVisibleSessions();
+    if (!target.closed && !target.document.hasFocus()) {
+      await this.host.focus(target, { mode: 1 /* Notify */ });
+    }
     const response = request.response;
     const error = response.result?.errorDetails;
     const heading = response.isCanceled ? "AI 任务已停止" : error ? "AI 任务失败" : "AI 回复已完成";
@@ -80,6 +86,7 @@ class WindowsChatReplyNotifier extends Disposable {
       body: String(error?.message || (response.isCanceled ? "这一轮已停止。" : "打开对话查看这轮回复。")),
       actions: ["打开对话"],
       chatCompletionSession: resource.toString(),
+      forceShow: mode === "always",
       dedupeKey: getChatNotificationDedupeKey(resource, `reply:${request.id}:${request.attempt ?? 0}`),
       keepAliveMs: 30 * 60 * 1000
     }, this.lifetime.token);

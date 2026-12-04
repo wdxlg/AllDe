@@ -145,6 +145,34 @@ import { ErrorTelemetry, init_errorTelemetry2 } from "./module-0359.mjs";
 import { app as app13, BrowserWindow as BrowserWindow9, desktopCapturer, globalShortcut, powerMonitor as powerMonitor2, protocol as protocol2, screen as electronScreen, session as session2, systemPreferences as systemPreferences2 } from "electron";
 
 import { hostname as hostname2, release as release8 } from "os";
+import { execFile as ocExecFile } from "child_process";
+import { existsSync as ocExistsSync } from "fs";
+
+function ocEnsureWindowsAppUserModelIdRegistration(aumid, displayName, appRoot, logService) {
+  if (typeof aumid !== "string" || !/^[A-Za-z0-9._-]+$/.test(aumid)) { return; }
+  try {
+    const regExe = join4(process.env.SystemRoot || "C:\\Windows", "System32", "reg.exe");
+    const keyPath = `HKCU\\Software\\Classes\\AppUserModelId\\${aumid}`;
+    const name = typeof displayName === "string" && displayName.trim() ? displayName.trim() : "AllDe";
+    const iconCandidates = appRoot ? [
+      join4(appRoot, "resources", "win32", "code_150x150.png"),
+      join4(appRoot, "resources", "win32", "code.ico")
+    ] : [];
+    const iconUri = iconCandidates.find((p) => { try { return ocExistsSync(p); } catch { return false; } });
+    const entries = [
+      ["add", keyPath, "/v", "DisplayName", "/t", "REG_SZ", "/d", name, "/f"],
+      ["add", keyPath, "/v", "ShowInSettings", "/t", "REG_DWORD", "/d", "1", "/f"],
+      ...(iconUri ? [["add", keyPath, "/v", "IconUri", "/t", "REG_SZ", "/d", iconUri, "/f"]] : [])
+    ];
+    for (const args of entries) {
+      ocExecFile(regExe, args, { windowsHide: true }, (err) => {
+        if (err) { logService?.debug?.(`[AllDe] AUMID reg update failed (${args[3]}): ${err.message}`); }
+      });
+    }
+  } catch (err) {
+    logService?.debug?.(`[AllDe] AUMID registration skipped: ${err?.message || err}`);
+  }
+}
 
 function hasOSProxyBypassRules(config) {
   switch (config.platform?.kind) {
@@ -639,6 +667,7 @@ var init_app = __esm({
         const win32AppUserModelId = this.productService.win32AppUserModelId;
         if (isWindows2 && win32AppUserModelId) {
           app13.setAppUserModelId(win32AppUserModelId);
+          ocEnsureWindowsAppUserModelIdRegistration(win32AppUserModelId, this.productService.nameShort || "AllDe", this.environmentMainService.appRoot, this.logService);
         }
         try {
           if (isMacintosh && this.configurationService.getValue("window.nativeTabs") === true && !systemPreferences2.getUserDefault("NSUseImprovedLayoutPass", "boolean")) {

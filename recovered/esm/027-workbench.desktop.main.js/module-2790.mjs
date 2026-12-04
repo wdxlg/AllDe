@@ -46,7 +46,7 @@ var ChatWindowNotifier = class extends Disposable {
     this._hostService = _hostService;
     this._configurationService = _configurationService;
     this._activeNotifications = this._register(new DisposableResourceMap());
-    this.windowsReplies = usesWindowsChatReplyToasts ? this._register(new WindowsChatReplyNotifier(_chatWidgetService, _hostService)) : undefined;
+    this.windowsReplies = usesWindowsChatReplyToasts ? this._register(new WindowsChatReplyNotifier(_chatWidgetService, _hostService, _configurationService)) : undefined;
     const modelTrackers = this._register(new DisposableResourceMap());
     this._register(autorunIterableDelta(
       (reader) => this._chatService.chatModels.read(reader),

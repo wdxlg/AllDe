@@ -1253,9 +1253,21 @@ Content-Type: ${contentType}\r
           }
         }
       }
+      _ocResolveToastIcon() {
+        if (this._ocToastIconResolved) { return this._ocToastIconPath; }
+        this._ocToastIconResolved = true;
+        if (!isWindows2) { return void 0; }
+        const root = this.environmentMainService?.appRoot;
+        if (!root) { return void 0; }
+        for (const rel of ["resources/win32/code_150x150.png", "resources/win32/code.ico"]) {
+          const p = join4(root, rel);
+          try { if (fs9.existsSync(p)) { this._ocToastIconPath = p; return p; } } catch {}
+        }
+        return void 0;
+      }
       async showToast(windowId, options) {
         const isChatReply = isWindows2 && typeof options.chatCompletionSession === "string";
-        const focused = isChatReply && BrowserWindow3.getFocusedWindow();
+        const focused = isChatReply && !options.forceShow && BrowserWindow3.getFocusedWindow();
         if (focused && !focused.isMinimized() && this.visibleChatSessions.get(focused)?.has(options.chatCompletionSession)) {
           return { supported: true, suppressed: true, clicked: false };
         }
@@ -1269,9 +1281,11 @@ Content-Type: ${contentType}\r
         // so no toastXml override is used (a toastXml would supersede these properties). Windows renders at most 5 buttons.
         const ocActions = Array.isArray(options.actions) ? options.actions.filter((action) => typeof action === "string" && action.trim()).slice(0, 5) : [];
         const ocHasActions = ocActions.length > 0;
+        const ocIcon = options.icon ?? this._ocResolveToastIcon();
         const toast = new Notification({
           title: options.title,
           body: options.body,
+          icon: ocIcon,
           silent: options.silent,
           actions: ocHasActions ? ocActions.map((action) => ({
             type: "button",
@@ -1321,7 +1335,10 @@ Content-Type: ${contentType}\r
             }
             resolve3({ supported: true, clicked: false });
           });
-          toast.on("failed", () => resolve3({ supported: false, clicked: false }));
+          toast.on("failed", (_event, error) => {
+            this.logService.warn("[AllDe] Native toast failed", error);
+            resolve3({ supported: false, clicked: false });
+          });
           toast.show();
         });
       }

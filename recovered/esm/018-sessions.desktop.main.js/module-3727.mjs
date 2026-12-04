@@ -95,7 +95,7 @@ var SessionsWindowNotifier = class extends Disposable {
     }
     const setting = status2 === 2 /* NeedsInput */ ? "chat.notifyWindowOnConfirmation" /* NotifyWindowOnConfirmation */ : "chat.notifyWindowOnResponseReceived" /* NotifyWindowOnResponseReceived */;
     const mode = this._configurationService.getValue(setting);
-    if (!windowsReply && (mode === "off" /* Off */ || mode !== "always" /* Always */ && this._hostService.hasFocus)) {
+    if (mode === "off" /* Off */ || (!windowsReply && mode !== "always" /* Always */ && this._hostService.hasFocus)) {
       return;
     }
     const cts = windowsReply ? this._replyLifetime : new CancellationTokenSource();
@@ -105,7 +105,7 @@ var SessionsWindowNotifier = class extends Disposable {
       if (cts.token.isCancellationRequested || session.status.get() !== status2 || handledByChat()) {
         return;
       }
-      if (!windowsReply && !this._hostService.hasFocus) {
+      if (!this._hostService.hasFocus) {
         await this._hostService.focus(mainWindow, { mode: 1 /* Notify */ });
       }
       if (cts.token.isCancellationRequested) {
@@ -115,7 +115,7 @@ var SessionsWindowNotifier = class extends Disposable {
         title: this._sanitizeOSToastText(localize(5408, null, session.title.get())),
         body: this._sanitizeOSToastText(this._getNotificationBody(session, status2)),
         actions: [localize(5407, null)],
-        ...(windowsReply ? { chatCompletionSession: session.resource.toString(), keepAliveMs: 30 * 60 * 1000 } : {}),
+        ...(windowsReply ? { chatCompletionSession: session.resource.toString(), forceShow: mode === "always" /* Always */, keepAliveMs: 30 * 60 * 1000 } : {}),
         dedupeKey: getChatNotificationDedupeKey(session.resource, windowsReply
           ? `terminal:${status2}:${Number(session.updatedAt?.get?.()) || Date.now()}`
           : status2 === 2 /* NeedsInput */ ? "needsInput" /* NeedsInput */ : "idle" /* Idle */)
