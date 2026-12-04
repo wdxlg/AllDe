@@ -2038,15 +2038,6 @@ export async function runCollabMemberTurn({
             onProgressText: (midText) => {
               const t = String(midText || '').trim();
               if (!t || cts.token.isCancellationRequested || t === dutyLastProg) return;
-              const prefixM = t.match(/^([^（(\n]{3,28})[（(](.+)[）)][….]*$/);
-              const curPrefix = prefixM ? prefixM[1].trim() : '';
-              const looksLikePoll = !t.includes('\n') && t.length <= 200 && (/进行中|轮询|构建中|打包中|编译中|等待.*释放|正在后台|\[poll\s*\d+/i.test(t) || (curPrefix && curPrefix === dutyLastPollPrefix));
-              if (curPrefix) dutyLastPollPrefix = curPrefix;
-              if (looksLikePoll) {
-                dutyLastProg = t;
-                dutyLiveEntry.onProgressWidget({ id: 'auto-poll', title: curPrefix || '后台任务执行中', message: prefixM ? prefixM[2].trim() : t, status: 'running' });
-                return;
-              }
               closeActiveThink();
               lastOtherAt = Date.now();
               let chunkMd = t + '\n\n';

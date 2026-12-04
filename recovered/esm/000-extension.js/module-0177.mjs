@@ -3908,29 +3908,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const t = String(midText || "").trim();
           if (!t || token.isCancellationRequested) return;
           if (t === ocDutyLastProgress) return;
-          // Auto-route single-line transient polling heartbeats into the in-place live timer/progress widget instead of stacking markdown spam!
-          const prefixM = t.match(/^([^（(\n]{3,28})[（(](.+)[）)][….]*$/);
-          const curPollPrefix = prefixM ? prefixM[1].trim() : "";
-          const looksLikePoll = !t.includes("\n") && t.length <= 200 && (
-            /进行中|轮询|构建中|打包中|编译中|等待.*释放|正在后台|\[poll\s*\d+/i.test(t) ||
-            (curPollPrefix && curPollPrefix === ocDutyLastPollPrefix)
-          );
-          if (curPollPrefix) ocDutyLastPollPrefix = curPollPrefix;
-          if (looksLikePoll) {
-            ocDutyLastProgress = t;
-            const pctM = t.match(/(\d{1,3})\s*%/);
-            const stepM = t.match(/\b(\d{1,4})\s*\/\s*(\d{1,4})\b/);
-            ocDutyLiveEntry.onProgressWidget({
-              id: "auto-poll",
-              title: curPollPrefix || "后台任务执行中",
-              message: prefixM ? prefixM[2].replace(/^`|`$/g, "").trim() : t,
-              percent: pctM ? Number(pctM[1]) : undefined,
-              current: stepM ? Number(stepM[1]) : undefined,
-              total: stepM ? Number(stepM[2]) : undefined,
-              status: "running"
-            });
-            return;
-          }
           ocGroupOutputStarted = true;
           let chunkMd = t + "\n\n";
           if (ocDutyLastProgress && t.startsWith(ocDutyLastProgress)) {

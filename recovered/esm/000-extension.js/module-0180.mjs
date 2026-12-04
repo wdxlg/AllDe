@@ -534,6 +534,78 @@ function lspPresentation(text2, root, durationMs, args) {
   };
 }
 
+function parseRealTerminalProgress(outputText, command, status) {
+  if (status && status !== "running") return null;
+  const raw = String(outputText || "");
+  if (!raw.trim()) return null;
+  const clean = raw.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "");
+  const lines = [];
+  for (const part of clean.split("\n")) {
+    const segs = part.split("\r");
+    let chosen = "";
+    for (let i = segs.length - 1; i >= 0; i--) {
+      const s = segs[i].trim();
+      if (s) { chosen = s; break; }
+    }
+    if (chosen) lines.push(chosen);
+  }
+  if (!lines.length) return null;
+  const cmdStr = String(command || "");
+  const isAllDeBuild = /scripts[\\/](?:update|build-recovered|publish-runtime)\.cjs/i.test(cmdStr) || clean.includes("REA_BACKEND_PREPARED") || clean.includes("COMPILED {\"id\":");
+  if (isAllDeBuild) {
+    const compiledMatches = [...clean.matchAll(/COMPILED\s+\{"id":"([^"]+)"/g)];
+    const compiledCount = compiledMatches.length;
+    const lastBundle = compiledCount ? compiledMatches[compiledCount - 1][1] : "";
+    let percent, step, stage;
+    if (clean.includes("RUNTIME_UPDATE")) { percent = 100; stage = "发布运行版完成"; }
+    else if (clean.includes("[cloud-runtime]")) { percent = 94; stage = "正在发布运行版到 allde…"; }
+    else if (clean.includes("[web-shim]")) { percent = 91; stage = "正在复制 Web / Cloud 运行时…"; }
+    else if (clean.includes("\"verifiedAt\"")) { percent = 88; stage = "构建完整性校验通过"; }
+    else if (clean.includes("REA_BACKEND_ASSETS")) { percent = 84; stage = "正在校验构建产物…"; }
+    else if (clean.includes("DEFAULTS {")) { percent = 80; stage = "正在校验 REA 后端资源…"; }
+    else if (clean.includes("STANDALONE_BUILD")) { percent = 76; stage = "正在复制默认技能与配置…"; }
+    else if (clean.includes("SOURCE_BUILD")) { percent = 70; stage = "正在编译独立文件与校验签名…"; }
+    else if (compiledCount > 0) {
+      const estTotal = Math.max(16, compiledCount);
+      percent = Math.min(68, 12 + Math.round((compiledCount / estTotal) * 56));
+      step = `${compiledCount}/${estTotal}`;
+      stage = `编译 ${lastBundle}`;
+    } else if (clean.includes("REA_BACKEND_PREPARED")) { percent = 12; stage = "正在编译核心模块…"; }
+    else if (clean.includes("Shared source variants synchronized")) { percent = 8; stage = "正在准备 REA 后端资源…"; }
+    else if (clean.includes("[rebrand]")) { percent = 4; stage = "正在同步共享源码…"; }
+    if (percent !== void 0) return { percent, step, stage };
+  }
+  const recent = lines.slice(-14);
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const line = recent[i];
+    const speedM = line.match(/(\d+(?:\.\d+)?\s*(?:[KMGT]i?B|B|Mb|Kb|Gb)\/s|\bspeed=\s*\d+(?:\.\d+)?x)/i);
+    const sizeM = line.match(/(\d+(?:\.\d+)?\s*(?:[KMGT]i?B|B)\s*\/\s*\d+(?:\.\d+)?\s*(?:[KMGT]i?B|B))/i) || line.match(/\bof\s+(\d+(?:\.\d+)?\s*(?:[KMGT]i?B|B))\b/i);
+    const etaM = line.match(/(?:ETA|eta|left|remaining)[:=\s]+(\d+(?::\d{2}){1,2}|\d+[hms](?:\s*\d+[ms])*)/i);
+    const pctM = line.match(/(?:^|[\s([:|])(\d{1,3}(?:\.\d+)?)\s*%/);
+    const pctVal = pctM ? Number(pctM[1]) : void 0;
+    const percent = pctVal !== void 0 && Number.isFinite(pctVal) && pctVal >= 0 && pctVal <= 100 ? Math.round(pctVal) : void 0;
+    let step;
+    const stepM = line.match(/(?:^|[\s([:])(\d{1,6})\s*\/\s*(\d{1,6})(?=$|[\s)\],;:])/);
+    if (stepM) {
+      const cur = Number(stepM[1]), tot = Number(stepM[2]);
+      if (tot > 1 && cur <= tot && tot < 1e6 && !(cur >= 1900 && cur <= 2100 && tot <= 12)) {
+        step = `${cur}/${tot}`;
+      }
+    }
+    const ffmpegM = line.match(/frame=\s*\d+.*?time=([0-9:.]+)/i);
+    const derivedPct = percent !== void 0 ? percent : (step ? (() => { const [c, t] = step.split("/").map(Number); return t > 0 ? Math.min(100, Math.max(0, Math.round((c / t) * 100))) : void 0; })() : void 0);
+    if (derivedPct !== void 0 || speedM || sizeM || etaM || ffmpegM) {
+      const speed = speedM ? speedM[1].replace(/\s+/g, "") : void 0;
+      const size = sizeM ? sizeM[1].replace(/\s+/g, " ") : void 0;
+      const eta = etaM ? etaM[1] : void 0;
+      let stage = ffmpegM ? `处理中 · time=${ffmpegM[1]}` : line.replace(/[█▓▒░■□━─=#>·]{4,}/g, " ").replace(/\s+/g, " ").trim();
+      if (stage.length > 96) stage = stage.slice(0, 95) + "…";
+      return { percent: derivedPct, step, speed, size, eta, stage };
+    }
+  }
+  return null;
+}
+
 function terminalPresentation(text2, durationMs, args, toolName) {
   const command = typeof args.command === "string" ? args.command.trim() : typeof args.input === "string" ? args.input.trim() : "";
   const terminalId = field2(text2, "terminal_id");
@@ -542,12 +614,25 @@ function terminalPresentation(text2, durationMs, args, toolName) {
   const exitCode = field2(text2, "exit_code");
   const output2 = blockBetween2(text2, "--- OUTPUT BEGIN ---", "--- OUTPUT END ---");
   const title = toolName === "run_command" ? `Ran ${command || "terminal command"}` : toolName === "get_command_output" ? "Read command output" : "Sent command input";
+  const liveProg = parseRealTerminalProgress(output2, command, status);
+  const tpMetrics = [];
+  if (liveProg) {
+    if (liveProg.percent !== void 0) tpMetrics.push({ label: "__tp_percent", value: String(liveProg.percent) });
+    if (liveProg.step) tpMetrics.push({ label: "__tp_step", value: liveProg.step });
+    if (liveProg.speed) tpMetrics.push({ label: "__tp_speed", value: liveProg.speed });
+    if (liveProg.size) tpMetrics.push({ label: "__tp_size", value: liveProg.size });
+    if (liveProg.eta) tpMetrics.push({ label: "__tp_eta", value: liveProg.eta });
+    if (liveProg.stage) tpMetrics.push({ label: "__tp_stage", value: liveProg.stage });
+    const durField = Number(field2(text2, "duration_ms"));
+    const startedAt = Number.isFinite(durField) && durField > 0 ? Math.max(1, Date.now() - durField) : Date.now();
+    tpMetrics.push({ label: "__tp_startedAt", value: String(startedAt) });
+  }
   return {
     title,
     summary: [terminalName, status && status !== "completed" ? status : void 0, exitCode && exitCode !== "null" ? `exit ${exitCode}` : void 0].filter(Boolean).join(" \xB7 ") || void 0,
     output: output2,
     terminalId,
-    metrics: [...exitCode && exitCode !== "null" ? [{ label: "Exit", value: exitCode }] : [], ...durationMetric(durationMs)]
+    metrics: [...exitCode && exitCode !== "null" ? [{ label: "Exit", value: exitCode }] : [], ...durationMetric(durationMs), ...tpMetrics]
   };
 }
 
@@ -1268,7 +1353,8 @@ function createToolPresentation(invocation, output2, options) {
     ...baseRunning,
     output: liveTerminal.output ?? boundedTechnicalText(output2),
     terminalId: liveTerminal.terminalId ?? baseRunning.terminalId,
-    summary: liveTerminal.summary ?? baseRunning.summary
+    summary: liveTerminal.summary ?? baseRunning.summary,
+    metrics: liveTerminal.metrics?.length ? liveTerminal.metrics : baseRunning.metrics
   } : !options.isComplete && options.isStreamingArgs && invocation.toolName === "run_command" && typeof invocation.args?.command === "string" && invocation.args.command ? {
     ...baseRunning,
     output: boundedTechnicalText(`$ ${invocation.args.command}`)
@@ -1302,7 +1388,7 @@ function createToolPresentation(invocation, output2, options) {
       summary: options.isError ? `${failureCode ? `Error ${failureCode}. ` : ""}The tool did not complete successfully. Open technical details for the reported error.` : presentation.summary,
       detailsLabel: "Technical details",
       items: presentation.items,
-      metrics: options.isComplete ? presentation.metrics : void 0
+      metrics: options.isComplete ? presentation.metrics : (presentation.metrics?.some((m) => String(m?.label || "").startsWith("__tp_")) ? presentation.metrics : void 0)
     }
   };
 }

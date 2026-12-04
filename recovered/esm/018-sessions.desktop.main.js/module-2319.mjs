@@ -120,9 +120,10 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     this.expandedState = /* @__PURE__ */ new Map();
   }
   renderMetrics(parent, data) {
-    if (!data.metrics?.length) return;
+    const visible = (data.metrics || []).filter((metric) => metric && !String(metric.label || "").startsWith("__tp_"));
+    if (!visible.length) return;
     const metrics = append(parent, $(".allde-chat-activity-metrics"));
-    metrics.textContent = data.metrics.map((metric) => `${metric.label} ${metric.value}`).join(" \xB7 ");
+    metrics.textContent = visible.map((metric) => `${metric.label} ${metric.value}`).join(" \xB7 ");
   }
   renderEditSummary(parent, data) {
     if (!data.items?.length) return;
@@ -359,6 +360,74 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     (doc.head || doc.documentElement).appendChild(st);
   }
   renderInlineProcessVisual(doc, data, kind, state) {
+    if (kind === "terminal" && state === "running" && data && !data.isError && Array.isArray(data.metrics) && data.metrics.length) {
+      const tpMap = new Map(data.metrics.filter((m) => m && String(m.label || "").startsWith("__tp_")).map((m) => [m.label, m.value]));
+      if (tpMap.size > 0) {
+        const pctRaw = tpMap.has("__tp_percent") ? Number(tpMap.get("__tp_percent")) : void 0;
+        const pct = pctRaw !== void 0 && Number.isFinite(pctRaw) ? Math.min(100, Math.max(0, pctRaw)) : void 0;
+        const step = tpMap.get("__tp_step") || "";
+        const speed = tpMap.get("__tp_speed") || "";
+        const size = tpMap.get("__tp_size") || "";
+        const eta = tpMap.get("__tp_eta") || "";
+        const stage = tpMap.get("__tp_stage") || "";
+        const startedAtRaw = Number(tpMap.get("__tp_startedAt"));
+        const startedAt = Number.isFinite(startedAtRaw) && startedAtRaw > 0 ? startedAtRaw : Date.now();
+        const win = (() => { try { return getActiveWindow() || mainWindow; } catch { return mainWindow; } })();
+        if (!doc.getElementById("oc-vsc-live-progress-style")) {
+          const st = doc.createElement("style");
+          st.id = "oc-vsc-live-progress-style";
+          st.textContent = [
+            ".oc-vsc-progress-widget { display: flex; flex-direction: column; gap: 6px; padding: 7px 11px 8px; margin: 3px 0; max-width: 620px; border-radius: 6px; border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-widget-border, rgba(128,128,128,0.24))); background: color-mix(in srgb, var(--vscode-editor-background, #18181b) 84%, var(--vscode-foreground, #fff) 2%); }",
+            ".oc-vsc-prog-top { display: flex; align-items: center; gap: 7px; min-width: 0; }",
+            ".oc-vsc-prog-ico { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; color: var(--vscode-descriptionForeground); }",
+            ".oc-vsc-progress-widget.state-completed .oc-vsc-prog-ico { color: var(--vscode-testing-iconPassed, #3fb950); }",
+            ".oc-vsc-progress-widget.state-error .oc-vsc-prog-ico { color: var(--vscode-testing-iconFailed, #f85149); }",
+            ".oc-vsc-prog-title { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 500; color: var(--vscode-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+            ".oc-vsc-prog-stats { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }",
+            ".oc-vsc-prog-clock { display: inline-flex; align-items: center; gap: 3.5px; padding: 0 5px; height: 18px; border-radius: 4px; border: 1px solid rgba(128,128,128,0.18); background: rgba(128,128,128,0.06); }",
+            ".oc-vsc-prog-track { position: relative; width: 100%; height: 3px; border-radius: 99px; background: color-mix(in srgb, var(--vscode-foreground, #fff) 10%, transparent); overflow: hidden; }",
+            ".oc-vsc-prog-fill { height: 100%; border-radius: 99px; background: var(--vscode-progressBar-background, var(--vscode-focusBorder, #0078d4)); transition: width 220ms ease, background-color 160ms ease; }",
+            ".oc-vsc-progress-widget.state-completed .oc-vsc-prog-fill { background: var(--vscode-testing-iconPassed, #3fb950); }",
+            ".oc-vsc-progress-widget.state-error .oc-vsc-prog-fill { background: var(--vscode-testing-iconFailed, #f85149); }",
+            ".oc-vsc-prog-fill.is-indeterminate { width: 34% !important; animation: oc-vsc-prog-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite; }",
+            "@keyframes oc-vsc-prog-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(310%); } }",
+            ".oc-vsc-prog-msg { font-size: 11px; line-height: 1.35; color: var(--vscode-descriptionForeground); opacity: 0.88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }"
+          ].join("\n");
+          (doc.head || doc.documentElement).appendChild(st);
+        }
+        const root = $("div.oc-vsc-progress-widget.state-running");
+        root.style.margin = "2px 0 4px 20px";
+        const top = append(root, $(".oc-vsc-prog-top"));
+        const titleEl = append(top, $("span.oc-vsc-prog-title", void 0, stage || "执行中…"));
+        titleEl.title = stage || "";
+        const stats = append(top, $("span.oc-vsc-prog-stats"));
+        if (size) append(stats, $("span", void 0, size));
+        if (speed) append(stats, $("span", void 0, speed));
+        if (eta) append(stats, $("span", void 0, `ETA ${eta}`));
+        if (step) append(stats, $("span", void 0, step));
+        if (pct !== void 0) append(stats, $("span", void 0, `${pct}%`));
+        const clock = append(stats, $("span.oc-vsc-prog-clock"));
+        const clockIcon = append(clock, $("span"));
+        clockIcon.classList.add(...ThemeIcon.asClassNameArray(Codicon.watch));
+        clockIcon.style.fontSize = "11px";
+        const clockVal = append(clock, $("span"));
+        const fmtElapsed = (ms) => {
+          const s = Math.max(0, ms) / 1e3;
+          if (s < 60) return s < 10 ? `${s.toFixed(1)}s` : `${Math.floor(s)}s`;
+          const m = Math.floor(s / 60), r = Math.floor(s % 60);
+          return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+        };
+        const syncClock = () => { clockVal.textContent = fmtElapsed(Date.now() - startedAt); };
+        syncClock();
+        const tid = win.setInterval(() => { if (root.isConnected) syncClock(); }, 250);
+        this._register(toDisposable(() => win.clearInterval(tid)));
+        const track = append(root, $(".oc-vsc-prog-track"));
+        const fill = append(track, $(".oc-vsc-prog-fill"));
+        if (pct !== void 0) fill.style.width = `${pct}%`;
+        else fill.classList.add("is-indeterminate");
+        return root;
+      }
+    }
     if (!data || data.isError || !Array.isArray(data.items) || !data.items.length) return null;
     const reviveRes = (r) => r ? (URI.isUri(r) ? r : isUriComponents(r) ? URI.revive(r) : r.uri ? URI.revive(r.uri) : void 0) : void 0;
     const imgExtRe = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|ico)(?:[?#]|$)/i;
