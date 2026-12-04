@@ -3147,7 +3147,7 @@ var ChatToolInvocationPart2;
         input: typeof data2.input === "string" ? data2.input : "",
         output: typeof data2.output === "string" ? data2.output : "",
         presentationStyle: data2.presentationStyle === "allde" ? "allde" : void 0,
-        presentationKind: ["files", "search", "edit", "terminal", "diagnostics", "lsp", "artifacts", "generic"].includes(data2.presentationKind) ? data2.presentationKind : void 0,
+        presentationKind: ["files", "search", "edit", "terminal", "diagnostics", "lsp", "artifacts", "progress", "generic"].includes(data2.presentationKind) ? data2.presentationKind : void 0,
         isError: typeof data2.isError === "boolean" ? data2.isError : void 0,
         durationMs: typeof data2.durationMs === "number" ? data2.durationMs : void 0,
         terminalId: typeof data2.terminalId === "string" ? data2.terminalId : void 0,
