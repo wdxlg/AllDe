@@ -3502,7 +3502,7 @@ var ChatListItemRenderer = class extends Disposable {
         node.classList.contains("chat-question-carousel-container") ||
         node.classList.contains("oc-qa-receipt") ||
         node.classList.contains("chat-confirmation-widget") ||
-        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget")
+        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget, .oc-vsc-progress-widget.state-running")
       )) {
         outsideRoots.add(node);
       }

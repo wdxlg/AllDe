@@ -633,6 +633,11 @@ function shouldCollapseCompletedResponsePart(part) {
   if (part.kind === "questionCarousel" || part.kind === "confirmation" || part.kind === "elicitation" || part.kind === "planReview") {
     return false;
   }
+  if (part.kind === "toolInvocation" && !IChatToolInvocation.isComplete(part) && part.toolSpecificData?.kind === "simpleToolInvocation") {
+    if (part.toolSpecificData.presentationKind === "progress" || (Array.isArray(part.toolSpecificData.metrics) && part.toolSpecificData.metrics.some((m) => String(m?.label || "").startsWith("__tp_")))) {
+      return false;
+    }
+  }
   return part.kind !== "toolInvocation" && part.kind !== "toolInvocationSerialized" || !toolInvocationHasMcpAppData(part);
 }
 
@@ -4018,7 +4023,7 @@ var ChatListItemRenderer = class extends Disposable {
         node.classList.contains("chat-question-carousel-container") ||
         node.classList.contains("oc-qa-receipt") ||
         node.classList.contains("chat-confirmation-widget") ||
-        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget")
+        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget, .oc-vsc-progress-widget.state-running")
       )) {
         outsideRoots.add(node);
       }
@@ -5858,7 +5863,7 @@ var ocToolBatchGroupOpenState = /* @__PURE__ */ new Map();
 var ocRunningTasksOpenState = /* @__PURE__ */ new Map();
 function ocIsRunningTaskNode(node) {
   if (!isHTMLElement(node)) return false;
-  if (node.querySelector(".chat-confirmation-widget, .chat-question-carousel-container, .oc-qa-receipt, .oc-activity-inline-visual")) return false;
+  if (node.querySelector(".chat-confirmation-widget, .chat-question-carousel-container, .oc-qa-receipt, .oc-activity-inline-visual, .oc-vsc-progress-widget.state-running")) return false;
   if (node.matches("details.allde-chat-activity.state-running")) return true;
   return !!node.querySelector(":scope > details.allde-chat-activity.state-running");
 }
