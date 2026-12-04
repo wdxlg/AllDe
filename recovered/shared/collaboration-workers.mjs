@@ -101,7 +101,9 @@ function enrichDutyCatalogModel(base) {
   if (!base || !String(base.id || '').startsWith('oc-duty:')) return base;
   const dutyName = String(base.id).slice(8);
   let d = null;
-  try { d = (globalThis.__ocDuty?.models?.() || []).find(x => x.name === dutyName || x.name === base.name) || null; } catch {}
+  const hasDutyRegistry = typeof globalThis.__ocDuty?.models === 'function';
+  try { d = hasDutyRegistry ? ((globalThis.__ocDuty.models() || []).find(x => x.name === dutyName || x.name === base.name) || null) : null; } catch {}
+  if (hasDutyRegistry && !d) return null;
   const inUse = !!d?.inUse;
   const away = !!d?.away;
   const status = d?.statusLabel || (inUse ? (away ? '断线 · 使用中' : '使用中') : (away ? '断线等待中' : '值守中'));
@@ -134,7 +136,7 @@ export class NativeTaskWorkers {
     const baseModels = models.map(model => ({ vendor: model.vendor, id: model.id, name: model.name, group: globalThis.__ocModelGroups?.get(model.id) || '', schema: compactModelSchema(globalThis.__ocModelSchemas?.get(model.id)) }));
     const skills = listing.isError ? [] : (listing.structuredContent?.skills || []).filter(skill => skill.enabled && skill.loaded).map(skill => ({ id: skill.name, name: skill.name, title: skill.title || skill.name, description: skill.description || '' }));
     const catalogObj = { skills, modelDiscoveryError, skillDiscoveryError: listing.isError ? 'Skill 发现失败，不解释为未安装。' : null };
-    Object.defineProperty(catalogObj, 'models', { enumerable: true, configurable: true, get: () => baseModels.map(enrichDutyCatalogModel) });
+    Object.defineProperty(catalogObj, 'models', { enumerable: true, configurable: true, get: () => baseModels.map(enrichDutyCatalogModel).filter(Boolean) });
     this.catalog = catalogObj;
     return this.catalog;
   }

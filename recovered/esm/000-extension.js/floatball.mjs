@@ -250,17 +250,19 @@ function ocRegisterFloatBall(context, output2) {
       let models = Array.isArray(st?.models) ? st.models : null;
       if (!models) {
         try {
-          const dutyAll = globalThis.__ocDuty?.models?.() || [];
+          const hasDutyRegistry = typeof globalThis.__ocDuty?.models === "function";
+          const dutyAll = hasDutyRegistry ? (globalThis.__ocDuty.models() || []) : [];
           models = (await vscode.lm.selectChatModels({})).map((m) => {
             const isDuty = String(m.id || "").startsWith("oc-duty:");
             const d = isDuty ? dutyAll.find((x) => x.name === String(m.id).slice(8) || x.name === m.name) : null;
+            if (isDuty && hasDutyRegistry && !d) return null;
             const inUse = !!d?.inUse;
             const statusCore = d ? (inUse ? (d.away ? "断线 · 使用中" : "使用中") : (d.away ? "断线等待中" : "值守中")) : (isDuty ? "值守中" : "");
             const where = String(d?.usingWhere || "").trim();
             const extra = d?.extraCount > 0 ? ` (+${d.extraCount})` : (d?.queued > 0 ? ` · 排队 ${d.queued}` : "");
             const dutyStatus = isDuty ? (inUse ? `${statusCore}${where ? " · " + where : ""}${extra}` : statusCore) : "";
             return { identifier: `${m.vendor}/${m.id}`, vendor: m.vendor, id: m.id, name: m.name, family: m.family, vision: null, group: isDuty ? (d?.away ? "值守 AI · 断线等待中" : "值守 AI") : "", duty: isDuty, dutyStatus, dutyInUse: inUse, tooltip: isDuty ? `${m.name}（${dutyStatus}）` : m.name };
-          });
+          }).filter(Boolean);
         } catch { models = []; }
       }
       return sendJson(res, 200, {

@@ -709,7 +709,11 @@ export class CanvasConsole {
         // Entries left "running" by a previous AllDe process never finished here; mark them honestly.
         for (const e of old) if (e.status === "running") { e.status = "unknown"; e.error = "AllDe 重启前未结束，结果未知"; }
         this.log = [...old, ...this.log].slice(-MAX_LOG);
-        for (const i of Array.isArray(v.identities) ? v.identities : []) if (i?.key && !this.ids.has(i.key)) this.ids.set(i.key, { ...i, owners: undefined });
+        for (const i of Array.isArray(v.identities) ? v.identities : []) {
+          if (!i?.key || this.ids.has(i.key)) continue;
+          const restoredDuty = i.duty && !i.duty.off ? { ...i.duty, restoredFromDisk: true } : i.duty;
+          this.ids.set(i.key, { ...i, ...(restoredDuty !== undefined ? { duty: restoredDuty } : {}), owners: undefined });
+        }
         for (const [k, val] of Object.entries(v.byTask || {})) if (!this.byTask.has(k)) this.byTask.set(k, val);
         for (const [k, val] of Object.entries(v.bySession || {})) if (!this.bySession.has(k)) this.bySession.set(k, val);
         this.needs = [...(Array.isArray(v.needs) ? v.needs : []), ...this.needs].slice(-MAX_NEEDS);
@@ -1121,10 +1125,13 @@ export class CanvasConsole {
       if (idn) { idn.lastAt = at; idn.lastTool = t; idn.calls += 1; if (kind === "wait") idn.lastWaitAt = at; else idn.lastWorkAt = at; }
       const rawTokBegin = typeof args?.seat_token === "string" && args.seat_token.trim() ? args.seat_token.trim() : (typeof actor?.dutySeatToken === "string" ? actor.dutySeatToken.trim() : "");
       const tokenMatchedDutyIdn = rawTokBegin ? [...this.ids.values()].find((x) => x?.duty && !x.duty.off && x.duty.seatToken && safeDutyTokenEq(rawTokBegin, x.duty.seatToken)) : null;
-      const dutyOwnerIdn = tokenMatchedDutyIdn || this.findDutyIdentityForSession(owner, actor) || (idn?.duty && !idn.duty.off && (!idn.duty.mcpSession || (resolvedSess && sameDutySession(resolvedSess, idn.duty.mcpSession))) ? idn : null);
-      if (dutyOwnerIdn?.duty && !dutyOwnerIdn.duty.off) {
-        if (this.dutyState(dutyOwnerIdn)?.away || (tokenMatchedDutyIdn && resolvedSess && !sameDutySession(dutyOwnerIdn.duty.mcpSession, resolvedSess))) dutyOwnerIdn.duty.needsFull = true;
+      const dutyOwnerIdn = tokenMatchedDutyIdn || this.findDutyIdentityForSession(owner, actor) || (idn?.duty && !idn.duty.off && ((!idn.duty.mcpSession && !idn.duty.seatToken) || (resolvedSess && idn.duty.mcpSession && sameDutySession(resolvedSess, idn.duty.mcpSession))) ? idn : null);
+      const dutyOwnerState = dutyOwnerIdn?.duty && !dutyOwnerIdn.duty.off ? this.dutyState(dutyOwnerIdn) : null;
+      if (dutyOwnerState) {
+        if (dutyOwnerState.away || (tokenMatchedDutyIdn && resolvedSess && !sameDutySession(dutyOwnerIdn.duty.mcpSession, resolvedSess))) dutyOwnerIdn.duty.needsFull = true;
         dutyOwnerIdn.duty.lastOwnerAt = at;
+        if (dutyOwnerIdn.duty.restoredFromDisk) delete dutyOwnerIdn.duty.restoredFromDisk;
+        if (dutyOwnerIdn.duty.disconnectedAt) delete dutyOwnerIdn.duty.disconnectedAt;
         if (tokenMatchedDutyIdn && resolvedSess && !sameDutySession(dutyOwnerIdn.duty.mcpSession, resolvedSess)) dutyOwnerIdn.duty.mcpSession = resolvedSess;
         entry.dutyAi = dutyOwnerIdn.key;
       }
@@ -1628,7 +1635,7 @@ export class CanvasConsole {
     const seatToken = newDutySeatToken();
     const pollSeq = (idn.duty.pollSeq || 0) + 1;
     const mine = [...this.dutyClaims.values()].find((c) => c.by === key && c.status === "claimed");
-    idn.duty = { ...idn.duty, off: false, project: idn.duty.project || project.id, mcpSession: sess, seatToken, replaced, replacedTokens, pollSeq, lastPollAt: now, lastOwnerAt: now, briefModel: Boolean(mine), takeoverAt: now, rev: (idn.duty.rev || 0) + 1 };
+    idn.duty = { ...idn.duty, off: false, restoredFromDisk: false, disconnectedAt: 0, project: idn.duty.project || project.id, mcpSession: sess, seatToken, replaced, replacedTokens, pollSeq, lastPollAt: now, lastOwnerAt: now, briefModel: Boolean(mine), takeoverAt: now, rev: (idn.duty.rev || 0) + 1 };
     idn.lastAt = now; idn.client = str(ctx.actor?.label || idn.client || "", 40);
     if (ctx.owner && !/^bridge:[0-9a-f-]{36}$/i.test(String(ctx.owner))) this.byOwner.set(ctx.owner, key);
     for (const w of [...this.waiters]) { try { w.wake("takeover"); } catch {} } // 让旧连接挂着的等待立刻结束
@@ -1670,6 +1677,12 @@ export class CanvasConsole {
       if (i && this.dutyState(i) && (!d.generation || d.generation === i.duty?.generation)) continue;
       this.dutyDirectEnd(d.id, "failed", `值守 AI「${i?.name || d.to}」已下线（断线超过保留时间），这次请求没有人接。`, undefined, "expired");
     }
+    for (const i of this.ids.values()) {
+      if (!i?.duty || i.duty.off || String(i.key).startsWith("duty-in:")) continue;
+      if (this.dutyState(i)) continue;
+      i.duty = { ...i.duty, off: true, offAt: now, offReason: "expired", restoredFromDisk: false, disconnectedAt: 0, seatToken: "", activeTaskId: null };
+      this._dirtyPersist = true;
+    }
   }
   /** oc-duty-grace-20261128: 结构化结果里的保留信息（分钟为准；时间戳是服务器时间）。 */
   dutyGraceInfo(now = this.now(), seatToken = "") { const min = dutyGraceMinutes(); return { duty_grace_minutes: min, duty_last_contact: new Date(now).toISOString(), duty_seat_kept_until: new Date(now + min * 60e3).toISOString(), ...(seatToken ? { seat_token: seatToken } : {}) }; }
@@ -1677,24 +1690,27 @@ export class CanvasConsole {
   dutyLastContact(i) {
     const d = i?.duty;
     if (!d || d.off) return 0;
-    return Math.max(d.lastPollAt || 0, d.lastOwnerAt ?? i?.lastAt ?? 0, d.since || 0);
+    return Math.max(d.lastPollAt || 0, d.lastOwnerAt || 0, d.since || 0) || (i?.lastAt || 0);
   }
   dutyState(i) {
     const d = i?.duty;
     if (!d || d.off) return null;
     const gone = d.replaced || [];
     const isWaitCall = (e) => e.tool === "duty_wait" || (e.tool === "duty" && e.kind === "wait");
-    const matchesSeat = (e) => !gone.includes(e.sess) && (e.dutyAi === i.key || e.ai === i.key || (d.mcpSession && e.sess === d.mcpSession));
+    const isLegacyStateless = !d.mcpSession && !d.seatToken;
+    const matchesSeat = (e) => !gone.includes(e.sess) && (e.dutyAi === i.key || (d.mcpSession && e.sess && sameDutySession(e.sess, d.mcpSession)) || (isLegacyStateless && e.ai === i.key));
     const polling = [...this.inflight.values()].some((e) => isWaitCall(e) && matchesSeat(e));
     const working = [...this.inflight.values()].some((e) => !isWaitCall(e) && matchesSeat(e));
     const liveChatRef = i.name ? globalThis.__ocDutyLiveChats?.get?.(String(i.name).trim().toLowerCase()) : null;
     const bgWorking = [...(this._bgDutyCmds?.values() || [])].some((b) => b && (b.aiKey === i.key || (liveChatRef && b.live === liveChatRef)));
     const lastContact = this.dutyLastContact(i);
     const task = [...this.dutyClaims.values()].find((c) => c.by === i.key && c.status === "claimed" && this.now() - Math.max(c.at || 0, c.progressAt || 0, lastContact) < dutyGraceMs()) || null;
-    const lastActiveAt = Math.max(d.lastPollAt || 0, d.lastOwnerAt || 0, task?.progressAt || 0, task?.at || 0, i?.lastWorkAt || 0);
-    // 有在途认领任务时（含云端长推理/多步宿主执行）放宽至 5 分钟才标断线；空闲等单期放宽至 150 秒覆盖隧道闪断重连
-    const awayThresholdMs = Math.max(60e3, Math.min(dutyGraceMs(), task ? 5 * 60e3 : 150e3));
-    const away = !polling && !working && !bgWorking && this.now() - lastActiveAt >= awayThresholdMs;
+    const lastActiveAt = Math.max(d.lastPollAt || 0, d.lastOwnerAt || 0, task?.progressAt || 0, task?.at || 0);
+    // 有在途认领任务时（含云端长推理/多步宿主执行）放宽至 5 分钟才标断线；空闲等单期 40 秒未回轮询即标断线等待中；连接中断（aborted）后 15 秒未重连即标断线；重启恢复的座位在重连前直接标断线
+    const explicitDisc = !task && Number(d.disconnectedAt || 0) > lastActiveAt;
+    const awayThresholdMs = Math.min(dutyGraceMs(), task ? 5 * 60e3 : explicitDisc ? 15e3 : 40e3);
+    const refActiveAt = explicitDisc ? Number(d.disconnectedAt) : lastActiveAt;
+    const away = !polling && !working && !bgWorking && (Boolean(d.restoredFromDisk) || this.now() - refActiveAt >= awayThresholdMs);
     const on = polling || working || bgWorking || !!task || this.now() - lastContact < dutyGraceMs(); // oc-duty-grace-20261128
     return on ? { away, project: d.project, since: d.since, task: task ? { id: task.id, text: oneLine(task.text, 120) } : null } : null;
   }
@@ -1894,8 +1910,14 @@ export class CanvasConsole {
     const seatToken = keepExistingToken ? idn.duty.seatToken : newDutySeatToken();
     const myPollSeq = ((idn.duty?.pollSeq) || 0) + 1;
     idn.duty = { ...(same ? idn.duty : { note: idn.duty?.note, rev: idn.duty?.rev }), replaced: nextReplaced, replacedTokens: nextReplacedTokens, project: project.id, since: same ? idn.duty.since : now, // duty-takeover-20261128: 保留接班相关字段
+      restoredFromDisk: false, disconnectedAt: 0,
       generation: keepExistingToken ? idn.duty.generation : crypto.randomUUID(), needsFull: !same || !!idn.duty?.needsFull || wasAway || sessionChanged,
       lastPollAt: now, lastOwnerAt: now, briefModel: same ? !!idn.duty.briefModel : false, mcpSession: sess || (same ? idn.duty.mcpSession : ""), seatToken, pollSeq: myPollSeq };
+    for (const e of this.inflight.values()) {
+      if ((e.tool === "duty" || e.tool === "duty_wait") && ((sess && e.sess && sameDutySession(e.sess, sess)) || (!sess && e.ai === key))) {
+        e.dutyAi = key;
+      }
+    }
     for (const old of [...this.dutyDirect]) if (old.to === key && old.generation && old.generation !== idn.duty.generation) this.dutyDirectEnd(old.id, "failed", "原值守座位的保留期已结束。", undefined, "expired");
     if (idn.duty.activeTaskId) {
       const prevClaim = this.dutyClaims.get(idn.duty.activeTaskId);
@@ -1949,10 +1971,16 @@ export class CanvasConsole {
       const supTok = idn.duty?.seatToken || seatToken;
       return ok(`（本次轮询已被你发起的新一次轮询接替。）${emitKeepIfChanged(tSup, supTok, false)}`, { task: null, superseded: true, ...this.dutyGraceInfo(tSup, supTok) });
     }
-    if (ctx.signal?.aborted) return ok("当前轮询已中断，没有领取新请求。", { task: null, interrupted: true });
+    if (ctx.signal?.aborted) {
+      if (idn.duty && !idn.duty.off) {
+        idn.duty.disconnectedAt = this.now();
+        this.dutyScheduleCheck();
+      }
+      return ok("当前轮询已中断，没有领取新请求。", { task: null, interrupted: true });
+    }
     if (!direct) direct = this.dutyDirectFor(key);
     if (!direct) { const asked = askNote(); if (asked) return asked; } // duty-takeover-20261128
-    if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = this.now(); idn.duty.lastOwnerAt = this.now(); }
+    if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = this.now(); idn.duty.lastOwnerAt = this.now(); idn.duty.restoredFromDisk = false; idn.duty.disconnectedAt = 0; }
     const outTok = idn.duty?.seatToken || seatToken;
     const renameBanner = autoRenamedFrom ? `【提示：原名「${autoRenamedFrom}」已被占用，已自动分配唯一值守名「${name}」，后续请固定使用 name="${name}" 与最新 seat_token。】\n` : "";
     const callerIsDutyRunner = /allde-duty/i.test(String(ctx?.clientName || ""));
