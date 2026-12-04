@@ -1546,6 +1546,7 @@ var TerminalCommandManager = class {
         `terminal_name: ${JSON.stringify(state.terminalName ?? "terminal")}`,
         `status: ${state.status}`,
         `exit_code: ${state.exitCode === null || state.exitCode === void 0 ? "null" : String(state.exitCode)}`,
+        `duration_ms: ${Math.max(0, Date.now() - (state.startedAt || Date.now()))}`,
         "--- OUTPUT BEGIN ---",
         slice.text,
         "--- OUTPUT END ---",

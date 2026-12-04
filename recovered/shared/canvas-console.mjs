@@ -1168,12 +1168,11 @@ export class CanvasConsole {
                 const spec = { idx, subCardId, subName, subArgs, disposeSub: null };
                 if (subName === "run_command" && typeof live.onToolOutput === "function") {
                   const subs = globalThis.__ocCommandOutputSubscribers || (globalThis.__ocCommandOutputSubscribers = new Set());
-                  const ownerKey = String(owner || "");
                   const targetCmd = typeof subArgs?.command === "string" ? subArgs.command.trim() : "";
                   const startedFloor = at - 200;
                   let boundCmdId = "";
                   const onCmdOut = (snap) => {
-                    if (!snap || (ownerKey && snap.ownerId !== ownerKey)) return;
+                    if (!snap || snap.ownerId === "native-chat") return;
                     if (boundCmdId) {
                       if (snap.id !== boundCmdId) return;
                     } else {
@@ -1204,12 +1203,11 @@ export class CanvasConsole {
                 try { live.onToolStart?.("duty-mcp-" + entry.id, t, args); } catch {}
                 if (t === "run_command" && typeof live.onToolOutput === "function") {
                   const subs = globalThis.__ocCommandOutputSubscribers || (globalThis.__ocCommandOutputSubscribers = new Set());
-                  const ownerKey = String(owner || "");
                   const targetCmd = typeof args?.command === "string" ? args.command.trim() : "";
                   const startedFloor = at - 200;
                   let boundCmdId = "";
                   const onCmdOut = (snap) => {
-                    if (!snap || (ownerKey && snap.ownerId !== ownerKey)) return;
+                    if (!snap || snap.ownerId === "native-chat") return;
                     if (boundCmdId) {
                       if (snap.id !== boundCmdId) return;
                     } else {

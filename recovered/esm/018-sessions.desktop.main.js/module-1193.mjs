@@ -670,6 +670,10 @@ var Response = class extends AbstractResponse {
     if (existingInvocation) {
       if (progress.toolSpecificData !== void 0) {
         existingInvocation.toolSpecificData = progress.toolSpecificData;
+        if (!progress.isComplete) {
+          if (progress.invocationMessage !== void 0) existingInvocation.invocationMessage = progress.invocationMessage;
+          existingInvocation.notifyToolSpecificDataChanged();
+        }
       }
       if (progress.isComplete) {
         existingInvocation.didExecuteTool({
