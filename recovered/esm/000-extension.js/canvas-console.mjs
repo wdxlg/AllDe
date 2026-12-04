@@ -1180,16 +1180,46 @@ export class CanvasConsole {
         if (d) {
           const c = this.dutyClaims.get(d.id);
           if (c) c.progressAt = at;
-          if (entry.task) {
+          const bindTask = (tidRaw) => {
+            const tid = typeof tidRaw === "string" ? tidRaw.trim().toLowerCase() : "";
+            if (!tid) return;
             if (!Array.isArray(d._boundTaskIds)) d._boundTaskIds = [];
-            if (!d._boundTaskIds.includes(entry.task)) d._boundTaskIds.push(entry.task);
+            if (!d._boundTaskIds.includes(tid)) d._boundTaskIds.push(tid);
             const di = this.ids.get(d.to);
-            if (di) di.taskIds = [...new Set([...(di.taskIds || []), entry.task])].slice(-20);
-          }
-          const ovArg = String(ref?.overview_session_id || args?.overview_session_id || "").trim();
-          if (ovArg && !d._overviewSessionId) d._overviewSessionId = ovArg;
+            if (di) di.taskIds = [...new Set([...(di.taskIds || []), tid])].slice(-20);
+            if (d.to) {
+              this.mergeInto("card:" + tid, d.to);
+              this.byTask.set(tid, d.to);
+            }
+          };
+          const bindOv = (ovRaw) => {
+            const ov = typeof ovRaw === "string" ? ovRaw.trim() : "";
+            if (!ov) return;
+            if (!d._overviewSessionId) d._overviewSessionId = ov;
+            if (d.to) {
+              this.mergeInto("sess:" + ov.toLowerCase(), d.to);
+              this.bySession.set(ov, d.to);
+            }
+          };
+          if (entry.task) bindTask(entry.task);
+          bindOv(ref?.overview_session_id || args?.overview_session_id);
           if (t === "set_todos" || t === "update_plan") {
             entry._dutyDirectClaim = d;
+          } else if (t === "bridge_batch" && Array.isArray(args?.calls)) {
+            const claimIndices = [];
+            args.calls.forEach((sub, idx) => {
+              const subName = String(sub?.tool || "").split("__").pop().trim();
+              const subArgs = sub?.arguments && typeof sub.arguments === "object" ? sub.arguments : null;
+              if (subArgs) {
+                bindTask(subArgs.task_id);
+                bindOv(subArgs.overview_session_id);
+              }
+              if (subName === "set_todos" || subName === "update_plan") claimIndices.push(idx);
+            });
+            if (claimIndices.length) {
+              entry._dutyDirectClaim = d;
+              entry._dutyClaimSubIndices = claimIndices;
+            }
           }
           const live = d.liveChat || null;
           if (live) {
@@ -1208,7 +1238,7 @@ export class CanvasConsole {
                   const startedFloor = at - 200;
                   let boundCmdId = "";
                   const onCmdOut = (snap) => {
-                    if (!snap || snap.ownerId === "native-chat") return;
+                    if (!snap || String(snap.ownerId || "").startsWith("native-chat")) return;
                     if (boundCmdId) {
                       if (snap.id !== boundCmdId) return;
                     } else {
@@ -1243,7 +1273,7 @@ export class CanvasConsole {
                   const startedFloor = at - 200;
                   let boundCmdId = "";
                   const onCmdOut = (snap) => {
-                    if (!snap || snap.ownerId === "native-chat") return;
+                    if (!snap || String(snap.ownerId || "").startsWith("native-chat")) return;
                     if (boundCmdId) {
                       if (snap.id !== boundCmdId) return;
                     } else {
@@ -1281,24 +1311,33 @@ export class CanvasConsole {
     try { outStr = failed ? (error ? (error.message || String(error)) : resultText(result)) : resultText(result); const io = this.io.get(id); if (io) io.output = outStr.length > 6000 ? outStr.slice(0, 6000) + "…" : outStr; } catch {}
     if (entry._dutyDirectClaim && !failed) {
       try {
-        const scTask = String(result?.structuredContent?.task_id || result?.structuredContent?.card_id || result?.structuredContent?.id || "").trim().toLowerCase();
-        const scOv = String(result?.structuredContent?.overview_session_id || "").trim();
         const dc = entry._dutyDirectClaim;
-        if (scTask) {
-          if (!Array.isArray(dc._boundTaskIds)) dc._boundTaskIds = [];
-          if (!dc._boundTaskIds.includes(scTask)) dc._boundTaskIds.push(scTask);
-          const di = this.ids.get(dc.to);
-          if (di) di.taskIds = [...new Set([...(di.taskIds || []), scTask])].slice(-20);
-          if (dc.to) {
-            this.mergeInto("card:" + scTask, dc.to);
-            this.byTask.set(scTask, dc.to);
+        const bindSc = (sc) => {
+          if (!sc || typeof sc !== "object") return;
+          const scTask = String(sc.task_id || sc.card_id || sc.id || "").trim().toLowerCase();
+          const scOv = String(sc.overview_session_id || "").trim();
+          if (scTask) {
+            if (!Array.isArray(dc._boundTaskIds)) dc._boundTaskIds = [];
+            if (!dc._boundTaskIds.includes(scTask)) dc._boundTaskIds.push(scTask);
+            const di = this.ids.get(dc.to);
+            if (di) di.taskIds = [...new Set([...(di.taskIds || []), scTask])].slice(-20);
+            if (dc.to) {
+              this.mergeInto("card:" + scTask, dc.to);
+              this.byTask.set(scTask, dc.to);
+            }
           }
-        }
-        if (scOv) {
-          if (!dc._overviewSessionId) dc._overviewSessionId = scOv;
-          if (dc.to) {
-            this.mergeInto("sess:" + scOv.toLowerCase(), dc.to);
-            this.bySession.set(scOv, dc.to);
+          if (scOv) {
+            if (!dc._overviewSessionId) dc._overviewSessionId = scOv;
+            if (dc.to) {
+              this.mergeInto("sess:" + scOv.toLowerCase(), dc.to);
+              this.bySession.set(scOv, dc.to);
+            }
+          }
+        };
+        bindSc(result?.structuredContent);
+        if (Array.isArray(entry._dutyClaimSubIndices) && Array.isArray(result?.structuredContent?.results)) {
+          for (const sIdx of entry._dutyClaimSubIndices) {
+            bindSc(result.structuredContent.results[sIdx]?.structuredContent);
           }
         }
       } catch {}

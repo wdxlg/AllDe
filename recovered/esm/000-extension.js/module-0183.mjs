@@ -501,7 +501,7 @@ var RuntimeClient = class {
       const startedFloor = Date.now() - 200;
       let boundCmdId = "";
       const onCmdOut = (snap) => {
-        if (!snap || snap.ownerId !== "native-chat") return;
+        if (!snap || !String(snap.ownerId || "").startsWith("native-chat")) return;
         if (boundCmdId) {
           if (snap.id !== boundCmdId) return;
         } else {

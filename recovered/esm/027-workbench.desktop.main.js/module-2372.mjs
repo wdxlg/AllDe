@@ -4299,6 +4299,8 @@ var ChatListItemRenderer = class extends Disposable {
           this.fireItemHeightChange(templateData);
         }
       }));
+    } else if (layoutChanged) {
+      this.fireItemHeightChange(templateData);
     }
   }
   removeCompletedResponseDisclosure(templateData) {
@@ -4953,7 +4955,12 @@ var ChatListItemRenderer = class extends Disposable {
     let lazilyCreatedPart = void 0;
     const createToolPart = () => {
       lazilyCreatedPart = this.instantiationService.createInstance(ChatToolInvocationPart3, toolInvocation, context2, this.chatContentMarkdownRenderer, this._contentReferencesListPool, this._toolEditorPool, () => this._currentLayoutWidth.get(), this._announcedToolProgressKeys, codeBlockStartIndex);
-      lazilyCreatedPart.addDisposable(lazilyCreatedPart.onDidChangeHeight(() => this.fireItemHeightChange(templateData)));
+      lazilyCreatedPart.addDisposable(lazilyCreatedPart.onDidChangeHeight(() => {
+        if (isResponseVM(context2.element) && templateData.currentElement === context2.element && templateData.renderedContent) {
+          this.updateCompletedResponseDisclosure(context2.element, templateData.renderedContent, templateData, false);
+        }
+        this.fireItemHeightChange(templateData);
+      }));
       this.handleRenderedCodeblocks(context2.element, lazilyCreatedPart, codeBlockStartIndex);
       return { domNode: lazilyCreatedPart.domNode, disposable: lazilyCreatedPart, part: lazilyCreatedPart };
     };
