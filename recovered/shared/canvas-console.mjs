@@ -1002,8 +1002,44 @@ export class CanvasConsole {
   findActiveDutyDirect(owner, actor, key, args, ref) {
     if (actor?.kind === "local" || String(owner || "").startsWith("native-chat")) return null;
     // A name, a card label and the number of other users online are not routing credentials.
-    const tok = String(args?.seat_token || actor?.dutySeatToken || "").trim();
-    const seat = tok ? this.findDutyIdentityByToken(tok) : this.findDutyIdentityForSession(owner, actor);
+    let tok = String(args?.seat_token || actor?.dutySeatToken || "").trim();
+    if (!tok && Array.isArray(args?.calls)) {
+      for (const c of args.calls) {
+        const ct = typeof c?.arguments?.seat_token === "string" ? c.arguments.seat_token.trim() : "";
+        if (ct) { tok = ct; break; }
+      }
+    }
+    let seat = tok ? this.findDutyIdentityByToken(tok) : this.findDutyIdentityForSession(owner, actor);
+    if (!seat && !tok) {
+      const taskRefs = [];
+      const ovRefs = [];
+      const pushRef = (src) => {
+        if (!src || typeof src !== "object") return;
+        const tid = typeof src.task_id === "string" ? src.task_id.trim().toLowerCase() : "";
+        if (tid) taskRefs.push(tid);
+        const oid = typeof src.overview_session_id === "string" ? src.overview_session_id.trim() : "";
+        if (oid) ovRefs.push(oid);
+      };
+      pushRef(ref);
+      pushRef(args);
+      if (Array.isArray(args?.calls)) {
+        for (const c of args.calls) pushRef(c?.arguments);
+      }
+      for (const tid of taskRefs) {
+        const dMatch = this.dutyDirect.find((d) => d.status === "claimed" && Array.isArray(d._boundTaskIds) && d._boundTaskIds.includes(tid));
+        if (dMatch) { seat = this.ids.get(dMatch.to) || null; break; }
+        const byT = this.byTask.get(tid);
+        if (byT) { const s = this.ids.get(byT); if (s?.duty && !s.duty.off) { seat = s; break; } }
+      }
+      if (!seat) {
+        for (const oid of ovRefs) {
+          const dMatch = this.dutyDirect.find((d) => d.status === "claimed" && d._overviewSessionId === oid);
+          if (dMatch) { seat = this.ids.get(dMatch.to) || null; break; }
+          const byS = this.bySession.get(oid);
+          if (byS) { const s = this.ids.get(byS); if (s?.duty && !s.duty.off) { seat = s; break; } }
+        }
+      }
+    }
     if (!seat?.duty || seat.duty.off || (tok && !safeDutyTokenEq(tok, seat.duty.seatToken || ""))) return null;
     if (actor?.dutyTaskId && actor.dutyTaskId !== seat.duty.activeTaskId) return null;
     return this.dutyDirect.find((d) => d.to === seat.key && d.id === seat.duty.activeTaskId && d.status === "claimed") || null;

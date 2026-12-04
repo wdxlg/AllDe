@@ -171,6 +171,9 @@ var ChatToolInvocationPart3 = class extends Disposable {
       this.subPart = partStore.add(this.createToolInvocationSubPart());
       subPartDomNode.replaceWith(this.subPart.domNode);
       subPartDomNode = this.subPart.domNode;
+      if (this.subPart instanceof AllDeChatToolProgressPart) {
+        this._onDidChangeHeight.fire();
+      }
       const isConfirmation = this.subPart instanceof ToolConfirmationSubPart || this.subPart instanceof ChatTerminalToolConfirmationSubPart || this.subPart instanceof ChatModifiedFilesConfirmationSubPart || this.subPart instanceof ChatSandboxPrerequisiteConfirmationSubPart || this.subPart instanceof ExtensionsInstallConfirmationWidgetSubPart || this.subPart instanceof ChatToolAuthenticationSubPart || this.subPart instanceof ChatToolPostExecuteConfirmationPart;
       this.domNode.classList.toggle("has-confirmation", isConfirmation);
       partStore.add(this.subPart.onNeedsRerender(render));
