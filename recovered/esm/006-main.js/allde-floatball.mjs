@@ -163,16 +163,30 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden
 transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,0,0,1),width .2s cubic-bezier(.2,0,0,1)}
 #m.align-right{left:auto;right:${OCFB_PAD}px}
 #m.align-bottom{top:auto;bottom:${OCFB_PAD}px}
-#m.save-mode{width:352px}
+#m.save-mode{width:364px;padding:0;border-radius:7px}
 #ed input[hidden],#ed button[hidden]{display:none}
-#pParts{display:flex;flex-wrap:wrap;gap:4px;max-height:76px;overflow:auto}#pParts:empty{display:none}
-.af{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 4px;border:1px solid var(--inpBd);border-radius:4px}.af span{max-width:96px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.af button{background:transparent;color:var(--fg);border:0;cursor:pointer}.af-open{padding:0;min-width:18px;max-width:65px;font-size:10px}.af-open img{display:block;width:40px;height:30px;object-fit:contain}.af-open:disabled{opacity:.8;cursor:default}.af-remove{font-size:16px}.af-remove:hover{color:var(--ac)}
+#pParts{display:flex;flex-wrap:wrap;gap:5px;max-height:74px;overflow-y:auto;overflow-x:hidden}#pParts:empty{display:none}
+#pParts::-webkit-scrollbar,#pBody::-webkit-scrollbar{width:5px}
+#pParts::-webkit-scrollbar-thumb,#pBody::-webkit-scrollbar-thumb{background:rgba(128,128,136,.32);border-radius:3px}
+.af{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:26px;padding:0 5px 0 6px;border:1px solid var(--bd);background:color-mix(in srgb,var(--hv) 60%,var(--bg));border-radius:4px;font-size:11px;color:var(--fg)}
+.af span{max-width:116px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--fg)}
+.af button{background:transparent;color:var(--mu);border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.af-open{min-width:18px;max-width:44px;height:20px;font-size:10px;font-weight:600;color:var(--ac);letter-spacing:.02em}
+.af-open img{display:block;width:28px;height:20px;border-radius:2px;object-fit:cover}
+.af-open:disabled{opacity:.85;cursor:default}
+.af-remove{width:18px;height:18px;border-radius:3px;font-size:14px;line-height:1;transition:background-color .1s ease,color .1s ease}
+.af-remove:hover{background:color-mix(in srgb,var(--fg) 10%,transparent);color:#f14c4c}
 #pTargets{display:none}#m.convert-mode #pTitle,#m.convert-mode #bSave{display:none}
-#m.convert-mode .ef{display:grid;grid-template-columns:1fr;gap:5px}
-#m.convert-mode #pTargets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
-#m.convert-mode #pTargets button{justify-content:center;min-width:0}
-#m.convert-mode #pMsg{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;line-height:1.35}
-#m.convert-mode #pMsg:empty{display:none}
+#m.convert-mode .ef-hint{display:none}
+#m.convert-mode #pBody{height:140px}
+#m.convert-mode .ef{flex-direction:column;align-items:stretch;gap:6px;padding:8px 12px 10px}
+#m.convert-mode .ef-label{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--mu)}
+.ef-label{display:none}
+#m.convert-mode #pTargets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#m.convert-mode #pTargets button{justify-content:center;min-width:0;height:30px;padding:0 8px;gap:5px;border:1px solid var(--bd);background:color-mix(in srgb,var(--hv) 45%,var(--bg));border-radius:5px;font-size:11.5px;font-weight:500}
+#m.convert-mode #pTargets button svg{width:13.5px;height:13.5px;fill:none;stroke:var(--mu);stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none;transition:stroke .12s ease}
+#m.convert-mode #pTargets button:hover{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,var(--bg));color:var(--fg)}
+#m.convert-mode #pTargets button:hover svg{stroke:var(--ac)}
 #pLight{padding:5px;max-width:92%;max-height:88%;border:1px solid var(--bd);background:var(--bg);border-radius:5px}#pLight::backdrop{background:rgba(20,27,31,.55)}#pZoom{display:block;max-width:100%;max-height:265px;object-fit:contain}
 #lvMsg:not(:empty){padding:3px 8px;color:var(--fg);font-size:11px}#ed button:disabled{opacity:.55}
 #m.stage{transform:translate3d(var(--mdx),var(--mdy),0) scale(.9)!important;opacity:0!important;transition:none!important}
@@ -199,30 +213,38 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
 #plist::-webkit-scrollbar-thumb{background:rgba(128,128,136,.32);border-radius:3px}
 .sep{height:1px;background:var(--bd);margin:4px 4px;opacity:.85}
 #lv.v-in{animation:ocfb-vleft .17s cubic-bezier(.16,1,.3,1)}
-#ed{display:none;flex-direction:column;gap:7px;padding:6px}
+#ed{display:none;flex-direction:column;gap:0;padding:0}
 #m.save-mode #lv{display:none}
 #m.save-mode #ed{display:flex;animation:ocfb-vright .18s cubic-bezier(.16,1,.3,1)}
 @keyframes ocfb-vright{from{opacity:0;transform:translate3d(10px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}
 @keyframes ocfb-vleft{from{opacity:0;transform:translate3d(-10px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}
-.eh{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
-.eh .et{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eh{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--bd) 80%,transparent);background:color-mix(in srgb,var(--hv) 42%,var(--bg))}
+.eh .et{flex:1;min-width:0;font-size:12.5px;font-weight:600;letter-spacing:.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eb{display:flex;flex-direction:column;gap:8px;padding:10px 12px}
 .ic-btn{width:24px;height:24px;border:0;background:none;color:var(--mu);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:none;transition:background-color .1s ease,color .1s ease}
 .ic-btn:hover{background:var(--hv);color:var(--fg)}
 .ic-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
-.eh .paste-btn,.ef button{display:inline-flex;align-items:center;gap:4px;height:24px;border:1px solid var(--inpBd);background:transparent;color:var(--fg);border-radius:4px;padding:0 9px;font:12px inherit;cursor:pointer;transition:background-color .1s ease,border-color .1s ease,transform .08s ease}
-.eh .paste-btn svg{width:12.5px;height:12.5px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
-.eh .paste-btn:hover,.ef button:hover{background:var(--hv)}
+.eh .paste-btn{display:inline-flex;align-items:center;gap:4px;height:24px;border:1px solid transparent;background:transparent;color:var(--mu);border-radius:4px;padding:0 7px;font:11.5px inherit;cursor:pointer;transition:background-color .1s ease,border-color .1s ease,color .1s ease,transform .08s ease}
+.eh .paste-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.eh .paste-btn:hover{background:color-mix(in srgb,var(--fg) 8%,transparent);border-color:color-mix(in srgb,var(--bd) 80%,transparent);color:var(--fg)}
+.ef button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;border:1px solid var(--inpBd);background:transparent;color:var(--fg);border-radius:5px;padding:0 12px;font:12px inherit;cursor:pointer;transition:background-color .12s ease,border-color .12s ease,color .12s ease,transform .08s ease}
+.ef button svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ef button:hover{background:var(--hv)}
 .eh .paste-btn:active,.ef button:active{transform:scale(.97)}
-.ef button.pri{background:var(--ac);border-color:var(--ac);color:#ffffff}
+.ef button.pri{background:var(--ac);border-color:var(--ac);color:#ffffff;font-weight:500}
 .ef button.pri:hover{filter:brightness(1.08)}
-#pTitle,#pBody{width:100%;border:1px solid var(--inpBd);background:var(--inp);color:var(--fg);border-radius:4px;padding:5px 8px;font:12px/1.45 inherit;outline:none;user-select:text;-webkit-user-select:text;transition:border-color .12s ease}
-#pTitle:focus,#pBody:focus{border-color:var(--ac)}
-#pTitle::placeholder,#pBody::placeholder{color:var(--mu);opacity:.8}
-#pBody{height:102px;resize:none}
-.ef{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+#pTitle,#pBody{width:100%;border:1px solid var(--inpBd);background:var(--inp);color:var(--fg);border-radius:5px;font:12px/1.5 inherit;outline:none;user-select:text;-webkit-user-select:text;transition:border-color .12s ease,box-shadow .12s ease}
+#pTitle{height:30px;padding:0 10px}
+#pBody{height:122px;padding:8px 10px;resize:none}
+#pTitle:focus,#pBody:focus{border-color:var(--ac);box-shadow:0 0 0 1px color-mix(in srgb,var(--ac) 35%,transparent)}
+#pTitle::placeholder,#pBody::placeholder{color:var(--mu);opacity:.72}
+.ef{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid color-mix(in srgb,var(--bd) 75%,transparent);background:color-mix(in srgb,var(--hv) 26%,var(--bg))}
+.ef-hint{font-size:11px;color:var(--mu);opacity:.82;white-space:nowrap}
+.ef-acts{display:flex;align-items:center;gap:6px;margin-left:auto}
 #lv .i:focus-visible,.ic-btn:focus-visible,.ef button:focus-visible{outline:1px solid var(--ac);outline-offset:-1px;background:var(--hv)}
 .i:focus-within .del{opacity:1;pointer-events:auto}
-#pMsg{flex:1;font-size:11px;color:#f14c4c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pMsg{font-size:11px;line-height:1.4;color:#f14c4c;word-break:break-word}
+#pMsg:empty{display:none}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:0s!important}#b,#m,#app{transform:none!important}}
 </style></head><body><div id="m" class="stage">
 <div id="lv" role="menu" aria-label="悬浮球菜单">
@@ -236,11 +258,20 @@ transition:transform .21s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.2,
   <div class="i" data-id="settings"><svg viewBox="0 0 16 16"><path d="M2.4 4.5h11.2M2.4 8h11.2M2.4 11.5h11.2"/><circle cx="5.6" cy="4.5" r="1.35" fill="var(--bg)"/><circle cx="10.4" cy="8" r="1.35" fill="var(--bg)"/><circle cx="6.6" cy="11.5" r="1.35" fill="var(--bg)"/></svg><span class="lb">悬浮球设置</span></div>
 </div>
 <div id="ed">
-  <div class="eh"><button id="bBack" class="ic-btn" type="button" aria-label="返回列表 (Esc)" data-tip="返回列表 (Esc)"><svg viewBox="0 0 16 16"><path d="M9.8 4L5.8 8l4 4"/></svg></button><span class="et" id="pHeading">保存快捷提示词</span><button id="bPick" class="paste-btn" type="button" aria-label="添加附件" data-tip="添加附件">选文件</button><button id="bPaste" class="paste-btn" type="button"><svg viewBox="0 0 16 16"><rect x="4.5" y="3.2" width="8" height="10.3" rx="1.3"/><path d="M6.5 3.2V2.4h4v.8"/></svg>粘贴</button></div>
-  <input id="pTitle" type="text" maxlength="60" placeholder="标题（选填，留空取内容首行）" spellcheck="false">
-  <textarea id="pBody" placeholder="输入或粘贴提示词内容…（Ctrl+Enter 保存）" spellcheck="false"></textarea>
-  <div id="pParts" aria-label="已添加的附件"></div><dialog id="pLight" aria-label="图片预览"><img id="pZoom" alt=""></dialog>
-  <div class="ef"><span id="pMsg" role="status" aria-live="polite"></span><span id="pTargets" aria-label="选择目标格式并立即复制"><button type="button" data-target="text">文字</button><button type="button" data-target="md">.md 文件</button><button type="button" data-target="image">PNG 图片</button></span><button id="bCancel" type="button">取消</button><button id="bSave" class="pri" type="button">保存</button></div>
+  <div class="eh"><button id="bBack" class="ic-btn" type="button" aria-label="返回列表 (Esc)" data-tip="返回列表 (Esc)"><svg viewBox="0 0 16 16"><path d="M9.8 4L5.8 8l4 4"/></svg></button><span class="et" id="pHeading">保存快捷提示词</span><button id="bPick" class="paste-btn" type="button" aria-label="添加附件" data-tip="添加附件"><svg viewBox="0 0 16 16"><path d="M10.8 4.4L5.6 9.6a1.7 1.7 0 0 0 2.4 2.4l5.2-5.2a3 3 0 0 0-4.2-4.2L3.5 8.1a4.2 4.2 0 0 0 6 6l4.6-4.6"/></svg><span id="bPickTx">选文件</span></button><button id="bPaste" class="paste-btn" type="button"><svg viewBox="0 0 16 16"><rect x="4.5" y="3.2" width="8" height="10.3" rx="1.3"/><path d="M6.5 3.2V2.4h4v.8"/></svg><span>粘贴</span></button></div>
+  <div class="eb">
+    <input id="pTitle" type="text" maxlength="60" placeholder="标题（选填，留空取内容首行）" spellcheck="false">
+    <textarea id="pBody" placeholder="输入或粘贴提示词内容…" spellcheck="false"></textarea>
+    <div id="pParts" aria-label="已添加的附件"></div>
+    <div id="pMsg" role="status" aria-live="polite"></div>
+  </div>
+  <dialog id="pLight" aria-label="图片预览"><img id="pZoom" alt=""></dialog>
+  <div class="ef">
+    <span class="ef-hint">Ctrl+Enter 保存</span>
+    <span class="ef-label">选择目标格式并复制到剪贴板</span>
+    <span id="pTargets" aria-label="选择目标格式并立即复制"><button type="button" data-target="text"><svg viewBox="0 0 16 16"><path d="M3 4.2h10M3 8h10M3 11.8h6.5"/></svg><span>文字</span></button><button type="button" data-target="md"><svg viewBox="0 0 16 16"><rect x="2.2" y="3" width="11.6" height="10" rx="1.4"/><path d="M4.5 10.2V5.8l2 2.2 2-2.2v4.4M11.2 5.8v4.4m-1.3-1.4l1.3 1.4 1.3-1.4"/></svg><span>Markdown</span></button><button type="button" data-target="image"><svg viewBox="0 0 16 16"><rect x="2.4" y="2.8" width="11.2" height="10.4" rx="1.5"/><circle cx="5.8" cy="6.1" r="1.1"/><path d="M3.2 11.4l3.1-3.1 2.2 2.1 1.7-1.6 2.6 2.6"/></svg><span>PNG 图片</span></button></span>
+    <span class="ef-acts"><button id="bCancel" type="button">取消</button><button id="bSave" class="pri" type="button"><svg viewBox="0 0 16 16"><path d="M3.4 8.4l3 3 6.2-6.5"/></svg><span>保存</span></button></span>
+  </div>
 </div>
 </div><script>
 const m=document.getElementById("m"),lv=document.getElementById("lv"),pwrap=document.getElementById("pwrap"),plist=document.getElementById("plist"),pcnt=document.getElementById("pcnt");
@@ -253,7 +284,7 @@ const ICO_DEL='<svg viewBox="0 0 16 16"><path d="M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 
 let curMode="list",closeTimer=0,menuTicket=0;
 const promptMeta=new Map();
 let hoverEl=null,hoverTimer=0,tipShown=false;
-function hideTipNow(){clearTimeout(hoverTimer);hoverTimer=0;hoverEl=null;if(tipShown){tipShown=false;window.ocfb.tipHide();}else{window.ocfb.tipHide();}}
+function hideTipNow(){clearTimeout(hoverTimer);hoverTimer=0;hoverEl=null;if(tipShown){tipShown=false;window.ocfb.tipHide();}}
 function scheduleTip(el,buildPayload){
   if(hoverEl===el)return;
   clearTimeout(hoverTimer);
@@ -326,7 +357,7 @@ window.ocfb.on("ocfb:menu-state",st=>{
   curMode=st.mode;
   m.classList.toggle("convert-mode",curMode==="convert");
   for(const id of ["bPaste","bCancel"])document.getElementById(id).hidden=curMode==="convert";
-  document.getElementById("bPick").textContent=curMode==="convert"?"附件":"选文件";
+  document.getElementById("bPickTx").textContent=curMode==="convert"?"附件":"选文件";
   document.getElementById("pHeading").textContent=curMode==="convert"?"转换并复制":"保存快捷提示词";
   document.getElementById("lvMsg").textContent="";
   pBody.placeholder=curMode==="convert"?"输入、直接粘贴或添加附件，再选择目标格式…":"输入文字，或粘贴、拖入图片和文件…";
@@ -1051,7 +1082,7 @@ function ocfbStart() {
       seq,
       source: srcWin === ball ? "ball" : "menu",
       winBounds: wb,
-      rect: { x: wb.x + Math.round(Number(r.x) || 0), y: wb.y + Math.round(Number(r.y) || 0), w: Math.max(1, Math.round(Number(r.w) || 1)), h: Math.max(1, Math.round(Number(r.h) || 1)) }
+      rect: { x: wb.x + Math.round(Number(r.x) || 0), y: wb.y + Math.round(Number(r.y) || 0), width: Math.max(1, Math.round(Number(r.w) || 1)), height: Math.max(1, Math.round(Number(r.h) || 1)) }
     };
     const payload = { ...v, seq, palette: ocfbPalette(cfg.themeKind, cfg.themeColors) };
     const dispatch = () => {
@@ -1072,13 +1103,13 @@ function ocfbStart() {
     let x, y;
     if (tipAnchor.source === "ball") {
       const spaceAbove = ar.y - wa.y;
-      x = Math.round(ar.x + ar.w / 2 - W / 2);
-      y = spaceAbove >= cardH + gap ? Math.round(ar.y - cardH - gap - OCFB_PAD) : Math.round(ar.y + ar.h + gap - OCFB_PAD);
+      x = Math.round(ar.x + ar.width / 2 - W / 2);
+      y = spaceAbove >= cardH + gap ? Math.round(ar.y - cardH - gap - OCFB_PAD) : Math.round(ar.y + ar.height + gap - OCFB_PAD);
     } else {
       const spaceLeft = ar.x - wa.x;
-      const spaceRight = wa.x + wa.width - (ar.x + ar.w);
+      const spaceRight = wa.x + wa.width - (ar.x + ar.width);
       const placeLeft = spaceLeft >= cardW + gap || spaceLeft >= spaceRight;
-      x = placeLeft ? Math.round(ar.x - cardW - gap - OCFB_PAD) : Math.round(ar.x + ar.w + gap - OCFB_PAD);
+      x = placeLeft ? Math.round(ar.x - cardW - gap - OCFB_PAD) : Math.round(ar.x + ar.width + gap - OCFB_PAD);
       y = Math.round(ar.y - 4 - OCFB_PAD);
     }
     const f = fitIntoScreen(x, y, W, H);
@@ -1093,12 +1124,12 @@ function ocfbStart() {
   let menuReadyLoaded = false, menuStageCb = null, menuStageTimer = 0, menuCloseTimer = 0, menuClosing = false, menuMode = "list", suppressMenuBlurUntil = 0;
   let menuEpoch = 0;
   const MENU_LIST_W = 232;
-  const MENU_SAVE_W = 352;
+  const MENU_SAVE_W = 364;
   let menuPickerOpen = false;
   const menuDims = () => {
     const pCount = savedPrompts.length;
     const listH = 5 * 28 + 9 + (pCount ? Math.min(pCount * 28, 196) + 31 : 0) + 10;
-    const saveH = 339;
+    const saveH = 368;
     return { W: MENU_SAVE_W + OCFB_PAD * 2, H: Math.max(listH, saveH) + OCFB_PAD * 2, listH, saveH };
   };
   const notifyBallMenuOpen = (open) => {
