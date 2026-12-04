@@ -52,7 +52,9 @@ var ExtHostLocalizationService = class {
     let contents;
     const bundleUri = await this.getBundleLocation(extension);
     if (!bundleUri) {
-      this.logService.error(`No bundle location found for extension ${extension.identifier.value}`);
+      // 内置扩展不在语言包里是正常情况（AllDe 自带扩展没有官方译文），只记 trace，避免每次启动报错
+      if (extension.isBuiltin) this.logService.trace(`No bundle location found for extension ${extension.identifier.value}`);
+      else this.logService.error(`No bundle location found for extension ${extension.identifier.value}`);
       return;
     }
     try {

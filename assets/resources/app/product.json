@@ -180,7 +180,8 @@
 			"chatReferenceBinaryData",
 			"chatPromptFiles",
 			"chatProvider",
-			"languageModelThinkingPart"
+			"languageModelThinkingPart",
+			"browser"
 		],
 		"allde.allde-cloud": [
 			"resolvers"
