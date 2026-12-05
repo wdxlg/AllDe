@@ -428,6 +428,22 @@ var ChatSessionStore = class extends Disposable {
   hasSessions() {
     return Object.keys(this.internalGetIndex().entries).length > 0;
   }
+  // AllDe：被丢弃的“空”模型可能只是还没加载完的已有对话（例如重启后在别的工作区窗口里恢复上次对话）。
+  // 磁盘上已有带请求的会话内容时，不能当成空对话删除并写入删除标记。
+  async ocHasStoredRequests(sessionId) {
+    const entry = this.internalGetIndex().entries[sessionId];
+    if (entry && entry.isEmpty === false) return true;
+    let loc;
+    try { loc = this.getStorageLocation(sessionId); } catch { return false; }
+    for (const uri of [loc.log, loc.flat]) {
+      if (!uri) continue;
+      try {
+        const raw = await this.fileService.readFile(uri);
+        if (raw.value.toString().includes('"requestId"')) return true;
+      } catch {}
+    }
+    return false;
+  }
   isSessionEmpty(sessionId) {
     const index2 = this.internalGetIndex();
     return index2.entries[sessionId]?.isEmpty ?? true;

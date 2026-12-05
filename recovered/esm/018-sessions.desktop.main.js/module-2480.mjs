@@ -192,7 +192,11 @@ var ChatService = class extends Disposable {
         if (localSessionId && this.shouldStoreSession(model)) {
           if (model.getRequests().length === 0 && !model.customTitle) {
             logChangesToStateModel(model.inputModel, `disposing session ${model.sessionResource} (${localSessionId}) without title, deleting from storage`, void 0, void 0, this.logService);
-            await this._chatSessionStore.deleteSession(localSessionId);
+            if (await this._chatSessionStore.ocHasStoredRequests?.(localSessionId)) {
+              this.logService.warn(`[AllDe] skip deleting chat session ${localSessionId}: model is empty but stored session has requests`);
+            } else {
+              await this._chatSessionStore.deleteSession(localSessionId);
+            }
           } else if (this._saveModelsEnabled) {
             logChangesToStateModel(model.inputModel, `disposing session ${model.sessionResource} (${localSessionId}) with title, storing to storage`, void 0, void 0, this.logService);
             await this._chatSessionStore.storeSessions([model]);
