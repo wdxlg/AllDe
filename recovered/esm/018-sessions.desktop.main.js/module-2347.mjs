@@ -1488,7 +1488,7 @@ function ensureAllDeLiveProgressCss(doc) {
   st.id = "allde-live-progress-slot-css";
   st.textContent = [
     ".oc-reply-live-progress-slot { display: none; margin: 6px 0 2px 0; transition: margin 380ms ease; }",
-    ".oc-reply-live-progress-slot.has-progress { display: block; }",
+    ".oc-reply-live-progress-slot.has-progress { display: flex; flex-direction: column; gap: 6px; }",
     ".oc-reply-live-progress-slot.is-fading-out { margin: 0 !important; }",
     ".oc-reply-live-progress-slot .oc-vsc-progress-widget { margin: 0 !important; padding: 8px 11px; border-radius: 8px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.22)); background: var(--vscode-editorWidget-background, rgba(128,128,128,0.06)); max-width: 560px; max-height: 120px; overflow: hidden; opacity: 1; transform: translateY(0); transition: opacity 380ms ease, max-height 420ms ease, padding 420ms ease, border-width 420ms ease, transform 380ms ease; }",
     ".oc-reply-live-progress-slot .oc-vsc-progress-widget.is-fading-out { opacity: 0; max-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; border-width: 0 !important; transform: translateY(-4px); pointer-events: none; }",
@@ -3446,17 +3446,21 @@ var ChatListItemRenderer = class extends Disposable {
     };
     if (!isResponseVM(element) || !Array.isArray(content2) || !content2.length) { hideSlot(false); return; }
     const now = Date.now();
-    let cand = null;
-    for (let i = content2.length - 1; i >= 0; i--) {
+    const $h = $54;
+    const cands = [];
+    for (let i = 0; i < content2.length; i++) {
       const part = content2[i];
       if (!part || (part.kind !== "toolInvocation" && part.kind !== "toolInvocationSerialized")) continue;
       const data = part.toolSpecificData;
-      if (!data || data.kind !== "alldeCard") continue;
+      // AllDe: 工作台把扩展卡片数据还原成 simpleToolInvocation（module-1212），旧代码只认 "alldeCard"，进度槽从未命中，终端/任务进度因此一直不显示。
+      if (!data || !(data.kind === "alldeCard" || (data.kind === "simpleToolInvocation" && data.presentationStyle === "allde"))) continue;
       const pk = data.presentationKind;
       if (pk !== "terminal" && pk !== "progress") continue;
       const metrics = Array.isArray(data.metrics) ? data.metrics : [];
       const gm = (k) => { const m2 = metrics.find((x) => x && x.label === k); return m2 ? String(m2.value || "") : ""; };
       let pctS = "", step = "", speed = "", size = "", eta = "", stage = "", detail = "", startedAt = now;
+      // display: temporary = 完成后停留片刻淡出；pinned = 完成后保留在回复底部。终端实时进度固定为临时。
+      let display = "temporary";
       if (pk === "terminal") {
         if (data.isError || !metrics.length) continue;
         pctS = gm("__tp_percent"); step = gm("__tp_step"); speed = gm("__tp_speed"); size = gm("__tp_size"); eta = gm("__tp_eta"); stage = gm("__tp_stage");
@@ -3467,107 +3471,95 @@ var ChatListItemRenderer = class extends Disposable {
         startedAt = Number(gm("startedAt")) || now;
         stage = msgTxt(part.pastTenseMessage) || msgTxt(part.invocationMessage) || "";
         detail = data.summary || "";
+        display = gm("display") === "temporary" ? "temporary" : "pinned";
       }
       const isDone = IChatToolInvocation.isComplete(part);
       const key = element.id + ":" + (part.toolCallId || i);
       const rec = ocLiveProgressTracker.get(key);
+      const pctOf = (fallback) => pctS !== "" && Number.isFinite(Number(pctS)) ? Math.max(0, Math.min(100, Number(pctS))) : fallback;
       if (!isDone) {
-        const pctNum = pctS !== "" && Number.isFinite(Number(pctS)) ? Math.max(0, Math.min(100, Number(pctS))) : void 0;
         const stAt = rec?.startedAt || startedAt;
-        cand = { key, state: "running", pct: pctNum, step, speed, size, eta, stage, detail, startedAt: stAt, durationMs: data.durationMs };
+        cands.push({ key, state: "running", pct: pctOf(void 0), step, speed, size, eta, stage, detail, startedAt: stAt, durationMs: data.durationMs });
         ocLiveProgressTracker.set(key, { seenRunning: true, dismissed: false, completedAt: 0, startedAt: stAt });
-        break;
+        continue;
       }
+      const endState = data.isError ? "error" : "completed";
+      const endCand = { key, state: endState, pct: endState === "completed" ? 100 : pctOf(100), step, speed, size, eta: "", stage, detail, startedAt: rec?.startedAt || startedAt, durationMs: data.durationMs };
+      if (display === "pinned") { endCand.pinned = true; cands.push(endCand); continue; }
       if (rec && rec.seenRunning && !rec.dismissed) {
         if (!rec.completedAt) rec.completedAt = now;
-        if (now - rec.completedAt >= HOLD_MS + FADE_MS) {
-          rec.dismissed = true;
-          continue;
-        }
-        const endState = data.isError ? "error" : "completed";
-        const pctNum = endState === "completed" ? 100 : (pctS !== "" && Number.isFinite(Number(pctS)) ? Math.max(0, Math.min(100, Number(pctS))) : 100);
-        cand = { key, state: endState, pct: pctNum, step, speed, size, eta: "", stage, detail, startedAt: rec.startedAt || startedAt, durationMs: data.durationMs, rec };
-        break;
+        if (now - rec.completedAt >= HOLD_MS + FADE_MS) { rec.dismissed = true; continue; }
+        endCand.fadeAt = rec.completedAt + HOLD_MS;
+        endCand.goneAt = rec.completedAt + HOLD_MS + FADE_MS;
+        cands.push(endCand);
       }
     }
-    if (!cand) { hideSlot(true); return; }
+    const shown = cands.slice(-6);
+    if (!shown.length) { hideSlot(true); return; }
     const win = getWindow(slot);
-    if (slot.dataset.ocProgKey !== cand.key) {
-      templateData.allDeLiveProgressTimer?.clear();
-      delete slot.dataset.ocProgTimerKey;
+    const beforeCount = slot.childElementCount;
+    const keep = new Set(shown.map((c) => c.key));
+    for (const el of [...slot.children]) if (!keep.has(el.dataset?.ocProgKey)) el.remove();
+    let prev = null, anyRunning = false, nextAt = Infinity;
+    for (const cand of shown) {
+      let root = [...slot.children].find((el) => el.dataset?.ocProgKey === cand.key);
+      if (!root) {
+        root = append(slot, $h("div.oc-vsc-progress-widget"));
+        root.dataset.ocProgKey = cand.key;
+        const top = append(root, $h(".oc-vsc-prog-top"));
+        append(top, $h("span.oc-vsc-prog-ico"));
+        append(top, $h("span.oc-vsc-prog-title"));
+        append(top, $h("span.oc-vsc-prog-meta"));
+        append(top, $h("span.oc-vsc-prog-clock"));
+        append(append(root, $h(".oc-vsc-prog-track")), $h(".oc-vsc-prog-fill"));
+        append(root, $h(".oc-vsc-prog-msg"));
+      }
+      if (prev ? prev.nextElementSibling !== root : slot.firstElementChild !== root) { if (prev) prev.after(root); else slot.prepend(root); }
+      prev = root;
+      root.classList.remove("state-running", "state-completed", "state-error", "state-failed");
+      root.classList.add("state-" + cand.state);
+      root.classList.toggle("is-pinned", !!cand.pinned);
+      const ico = root.querySelector(".oc-vsc-prog-ico");
+      if (ico) ico.className = cand.state === "running" ? "oc-vsc-prog-ico codicon codicon-loading codicon-modifier-spin" : cand.state === "error" ? "oc-vsc-prog-ico codicon codicon-error" : "oc-vsc-prog-ico codicon codicon-check";
+      const titleEl = root.querySelector(".oc-vsc-prog-title");
+      if (titleEl) titleEl.textContent = cand.stage || (cand.state === "completed" ? "已完成" : cand.state === "error" ? "执行失败" : "执行中…");
+      const metaEl = root.querySelector(".oc-vsc-prog-meta");
+      if (metaEl) metaEl.textContent = [cand.step, cand.pct !== void 0 ? Math.round(cand.pct) + "%" : ""].filter(Boolean).join(" · ");
+      root.dataset.ocProgRunning = cand.state === "running" ? "1" : "";
+      root.dataset.ocProgStartedAt = String(cand.startedAt);
+      const clockEl = root.querySelector(".oc-vsc-prog-clock");
+      if (clockEl) clockEl.textContent = ocFmtElapsedSec(cand.state === "running" ? now - cand.startedAt : (cand.durationMs ?? now - cand.startedAt));
+      const fill = root.querySelector(".oc-vsc-prog-fill");
+      if (fill) { fill.classList.remove("is-indeterminate"); if (cand.state === "completed") fill.style.width = "100%"; else if (cand.pct !== void 0) fill.style.width = cand.pct + "%"; else fill.classList.add("is-indeterminate"); }
+      const msgEl = root.querySelector(".oc-vsc-prog-msg");
+      if (msgEl) { const sub = cand.detail || [cand.size, cand.speed, cand.eta && cand.state === "running" ? "ETA " + cand.eta : ""].filter(Boolean).join(" · "); msgEl.textContent = sub; msgEl.style.display = sub ? "" : "none"; }
+      const fading = cand.fadeAt !== void 0 && now >= cand.fadeAt;
+      root.classList.toggle("is-fading-out", fading);
+      if (cand.state === "running") anyRunning = true;
+      if (cand.fadeAt !== void 0) nextAt = Math.min(nextAt, fading ? cand.goneAt : cand.fadeAt);
     }
-    let root = slot.dataset.ocProgKey === cand.key ? slot.querySelector(".oc-vsc-progress-widget") : null;
-    if (!root) {
-      clearNode(slot);
-      slot.dataset.ocProgKey = cand.key;
-      root = append(slot, $54("div.oc-vsc-progress-widget"));
-      const top = append(root, $54(".oc-vsc-prog-top"));
-      append(top, $54("span.oc-vsc-prog-ico"));
-      append(top, $54("span.oc-vsc-prog-title"));
-      append(top, $54("span.oc-vsc-prog-meta"));
-      append(top, $54("span.oc-vsc-prog-clock"));
-      append(append(root, $54(".oc-vsc-prog-track")), $54(".oc-vsc-prog-fill"));
-      append(root, $54(".oc-vsc-prog-msg"));
-    }
-    root.classList.remove("state-running", "state-completed", "state-error", "state-failed");
-    root.classList.add("state-" + cand.state);
-    const ico = root.querySelector(".oc-vsc-prog-ico");
-    if (ico) ico.className = cand.state === "running" ? "oc-vsc-prog-ico codicon codicon-loading codicon-modifier-spin" : cand.state === "error" ? "oc-vsc-prog-ico codicon codicon-error" : "oc-vsc-prog-ico codicon codicon-check";
-    const titleEl = root.querySelector(".oc-vsc-prog-title");
-    if (titleEl) titleEl.textContent = cand.stage || (cand.state === "completed" ? "已完成" : cand.state === "error" ? "执行失败" : "执行中…");
-    const metaEl = root.querySelector(".oc-vsc-prog-meta");
-    if (metaEl) metaEl.textContent = [cand.step, cand.pct !== void 0 ? Math.round(cand.pct) + "%" : ""].filter(Boolean).join(" · ");
-    const clockEl = root.querySelector(".oc-vsc-prog-clock");
-    const syncClock = () => { if (clockEl) clockEl.textContent = ocFmtElapsedSec(cand.state === "running" ? Date.now() - cand.startedAt : (cand.durationMs ?? Date.now() - cand.startedAt)); };
-    syncClock();
-    const fill = root.querySelector(".oc-vsc-prog-fill");
-    if (fill) { fill.classList.remove("is-indeterminate"); if (cand.state === "completed") fill.style.width = "100%"; else if (cand.pct !== void 0) fill.style.width = cand.pct + "%"; else fill.classList.add("is-indeterminate"); }
-    const msgEl = root.querySelector(".oc-vsc-prog-msg");
-    if (msgEl) { const sub = cand.detail || [cand.size, cand.speed, cand.eta && cand.state === "running" ? "ETA " + cand.eta : ""].filter(Boolean).join(" · "); msgEl.textContent = sub; msgEl.style.display = sub ? "" : "none"; }
+    slot.classList.remove("is-fading-out");
     const wasHidden = !slot.classList.contains("has-progress");
     slot.classList.add("has-progress");
-    if (wasHidden) this.fireItemHeightChange(templateData);
-    if (cand.state === "running") {
-      slot.classList.remove("is-fading-out");
-      root.classList.remove("is-fading-out");
-      if (slot.dataset.ocProgTimerKey !== cand.key + ":run") {
-        slot.dataset.ocProgTimerKey = cand.key + ":run";
-        const tid = win.setInterval(() => { if (root.isConnected) syncClock(); }, 250);
-        templateData.allDeLiveProgressTimer.value = toDisposable(() => win.clearInterval(tid));
-      }
-    } else {
-      const rec = cand.rec || ocLiveProgressTracker.get(cand.key);
-      const elapsedDone = Math.max(0, Date.now() - (rec?.completedAt || Date.now()));
-      if (elapsedDone >= HOLD_MS) {
-        slot.classList.add("is-fading-out");
-        root.classList.add("is-fading-out");
-        if (slot.dataset.ocProgTimerKey !== cand.key + ":fade") {
-          slot.dataset.ocProgTimerKey = cand.key + ":fade";
-          const t2 = win.setTimeout(() => {
-            if (rec) rec.dismissed = true;
-            if (slot.dataset.ocProgKey === cand.key) hideSlot(true);
-          }, Math.max(40, HOLD_MS + FADE_MS - elapsedDone));
-          templateData.allDeLiveProgressTimer.value = toDisposable(() => win.clearTimeout(t2));
+    if (wasHidden || beforeCount !== slot.childElementCount) this.fireItemHeightChange(templateData);
+    const disposers = [];
+    if (anyRunning) {
+      const tid = win.setInterval(() => {
+        for (const el of slot.querySelectorAll(":scope > .oc-vsc-progress-widget")) {
+          if (el.dataset.ocProgRunning !== "1") continue;
+          const c = el.querySelector(".oc-vsc-prog-clock");
+          if (c) c.textContent = ocFmtElapsedSec(Date.now() - (Number(el.dataset.ocProgStartedAt) || Date.now()));
         }
-      } else {
-        slot.classList.remove("is-fading-out");
-        root.classList.remove("is-fading-out");
-        if (slot.dataset.ocProgTimerKey !== cand.key + ":hold") {
-          slot.dataset.ocProgTimerKey = cand.key + ":hold";
-          const t1 = win.setTimeout(() => {
-            slot.dataset.ocProgTimerKey = cand.key + ":fade";
-            if (slot.isConnected) slot.classList.add("is-fading-out");
-            if (root.isConnected) root.classList.add("is-fading-out");
-            const t2 = win.setTimeout(() => {
-              if (rec) rec.dismissed = true;
-              if (slot.dataset.ocProgKey === cand.key) hideSlot(true);
-            }, FADE_MS);
-            templateData.allDeLiveProgressTimer.value = toDisposable(() => win.clearTimeout(t2));
-          }, Math.max(40, HOLD_MS - elapsedDone));
-          templateData.allDeLiveProgressTimer.value = toDisposable(() => win.clearTimeout(t1));
-        }
-      }
+      }, 250);
+      disposers.push(() => win.clearInterval(tid));
     }
+    if (nextAt !== Infinity) {
+      const t = win.setTimeout(() => {
+        if (!templateData.currentElement || templateData.currentElement === element) this.updateAllDeLiveProgressSlot(element, templateData.renderedContent ?? content2, templateData);
+      }, Math.max(40, nextAt - Date.now()));
+      disposers.push(() => win.clearTimeout(t));
+    }
+    templateData.allDeLiveProgressTimer.value = disposers.length ? toDisposable(() => { for (const d of disposers) d(); }) : void 0;
   }
   updateCompletedResponseDisclosure(element, content, templateData, _animateCollapse) {
     this.updateAllDeLiveProgressSlot(element, content, templateData);

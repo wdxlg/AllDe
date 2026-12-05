@@ -571,7 +571,7 @@ var BridgeToolDispatcher = class {
       try {
         // dsh-gap-fixes: per-tool deadline, oversized-output spill and repeat-call reminder wrap every call (batch sub-calls included).
         const guardName = this.guardToolName(rawToolName);
-        let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, (signal) => this.handleExecutionToolCall(rawToolName, cleanArgs, { signal, commandOwnerId, taskOwnerId: extra.taskOwnerId, executionLease: extra.executionLease, workerCallId: extra.workerCallId, _stepBudget: stepBudget, elicit: extra.elicit, cardRef, sessionId: extra.sessionId, dutySeatToken, dutyName, clientName: extra.clientName, _batchSubCall: extra._batchSubCall }));
+        let res = await runWithToolTimeout(guardName, toolTimeoutMs(guardName, this.guardCategory(rawToolName, guardName)), extra.signal, (signal) => this.handleExecutionToolCall(rawToolName, cleanArgs, { signal, commandOwnerId, taskOwnerId: extra.taskOwnerId, executionLease: extra.executionLease, workerCallId: extra.workerCallId, _stepBudget: stepBudget, elicit: extra.elicit, cardRef, sessionId: extra.sessionId, dutySeatToken, dutyName, clientName: extra.clientName, _batchSubCall: extra._batchSubCall, fileScope: extra.fileScope }));
         res = spillLargeResult(guardName, res, extra.taskOwnerId ?? commandOwnerId);
         res = this.repeatGuard.annotate(extra.taskOwnerId ?? commandOwnerId, guardName, cleanArgs, res);
         if (stepBudget?.warning && res && !res._stepBudgetEmbedded) {
@@ -1534,7 +1534,7 @@ var BridgeToolDispatcher = class {
       if (isFileToolName(toolName)) {
         const result = await invokeFileTool(toolName, args, {
           // Lazy on purpose: resolving it here would throw before the registry could envelope it.
-          workspaceRoots: () => { const roots = this.deps.fileToolRoots ? this.deps.fileToolRoots(toolName) : this.deps.workspaceRoots(); return automation?.collaboration?.fileToolRoots(extra.commandOwnerId, roots) || roots; },
+          workspaceRoots: () => { const roots = this.deps.fileToolRoots ? this.deps.fileToolRoots(toolName, extra.fileScope) : this.deps.workspaceRoots(); return automation?.collaboration?.fileToolRoots(extra.commandOwnerId, roots) || roots; },
           signal: extra.signal
         });
         this.finishActivity(
@@ -1654,7 +1654,8 @@ var BridgeToolDispatcher = class {
           toolName,
           asRecord3(args),
           extra.signal,
-          extra.commandOwnerId
+          extra.commandOwnerId,
+          extra.fileScope
         ));
         const structuredContent = result.structuredContent ?? (result.isError ? { error: result.text } : ideToolStructuredContent(toolName, result.text));
         this.finishActivity(

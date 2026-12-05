@@ -696,7 +696,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   function teamRoot(id){/* collab-noteamroot-20261126: 团队不再有工作区；没单独选的对话用 AllDe 当前打开的文件夹（同 Chat 的默认） */const f=(globalThis.__ocActiveFolder?.() ?? vscode.workspace.workspaceFolders?.[0]);return f?f.uri.fsPath:'';}
   /* chat-wsroot: 每个对话（群聊 / 私聊 / 子代理）可以单独改工作区；没改过 = 跟随外部（协作绑定的项目）。子代理没单独改时跟随创建它的那个对话。
      权限是通用的：就是底栏那个「MCP: 项目 / 临时」模式。项目模式下文件路径被限制在本对话工作区内，临时模式不限制；相对路径一律按本对话工作区解析。 */
-  const permScope=()=>{try{return vscode.workspace.getConfiguration('allde').get('bridge.workspaceScope','device')==='workspace'?'workspace':'device';}catch{return 'device';}};
+  /* collab-file-scope: 协作的文件访问范围单独设置（allde.collab.fileScope：整机 / 工作区 / 只读），不再跟随 MCP 的 bridge.workspaceScope。 */
+  const permScope=()=>{try{const v=vscode.workspace.getConfiguration('allde').get('collab.fileScope','device');return v==='workspace'||v==='readonly'?v:'device';}catch{return 'device';}};
   function chatRoot(id,channel,team){team=team||teamLoad(id);const r=team.chatRoots||{};if(r[channel])return r[channel];if(String(channel).startsWith('sub:')){const s=(team.subagents||[]).find(x=>x.id===String(channel).slice(4));if(s?.channel&&r[s.channel])return r[s.channel];}return teamDraftRoot(id,team);}
   /* collab-perm-20261126: 每个对话自己的工具权限（同 Chat 的「权限」：每次询问 / 自动允许 / 全自动 / 只读）。没单独设 = 跟随 Chat 的全局设置 allde.chat.permissionMode；
      子代理没单独设时跟随创建它的对话。「隔离沙箱」与 Chat 是同一个设置（Windows：chat.agent.sandbox.enabledWindows）。 */
@@ -1216,7 +1217,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         if(teamChannelStarted(value,tgt)){teamFreezeChannel(id,value,tgt);value.chatPersona=value.chatPersona||{};value.chatPersona[tgt]=pid;teamSave(id,value);postAll();return {id:pid};}
         if(pid!==teamCollabDraftPersona())await service.setSurfacePersona('collab',pid,st.personaSelectionVersion||0);/* hark-r3-20261129: 等待保存人设期间可能有新消息写入——重新读取后再改、再保存（teamSave 还会在锁内与磁盘三方合并） */value=teamLoad(id);if(value.chatPersona&&tgt in value.chatPersona){delete value.chatPersona[tgt];teamSave(id,value);}postAll();return {id:pid,draft:true};}
       case 'teamRevealRoot':{const p=String(input?.path||'');if(!p||!fs.existsSync(p))throw Error('目录不存在：'+p);await vscode.commands.executeCommand('revealFileInOS',vscode.Uri.file(p));return {ok:true};}
-      case 'teamPermScope':{const next=input?.scope==='workspace'?'workspace':'device';await vscode.workspace.getConfiguration('allde').update('bridge.workspaceScope',next,vscode.ConfigurationTarget.Global);postAll();return {scope:permScope()};}
+      case 'teamPermScope':{const next=input?.scope==='workspace'||input?.scope==='readonly'?input.scope:'device';await vscode.workspace.getConfiguration('allde').update('collab.fileScope',next,vscode.ConfigurationTarget.Global);postAll();return {scope:permScope()};}
       case 'teamAttachContext':{return {items:await chatPickContext()};}
       case 'teamCtxState':return await ctxState();
       case 'teamCtxSearch':return await ctxSearch(input?.q);

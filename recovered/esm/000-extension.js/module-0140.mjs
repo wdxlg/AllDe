@@ -233,6 +233,7 @@ var REPORT_PROGRESS_TOOL = {
       id: { type: "string", minLength: 1, maxLength: 80, description: "进度条/计时器唯一标识（默认 'main'）。对同一 id 多次调用会在对话面板原位更新同一个实时计时器或进度条卡片，绝不产生多行刷屏。" },
       title: { type: "string", maxLength: 160, description: "进度条/计时器卡片标题（如『全量构建 update.cjs』、『批量处理文件』）。省略时使用 phase。" },
       mode: { type: "string", enum: ["progress", "timer"], description: "'progress' 显示百分比/步数进度条+实时读秒计时；'timer' 显示无确定百分比的极简流光计时器（默认按是否提供 percent/total 自动判断）。" },
+      display: { type: "string", enum: ["temporary", "pinned"], description: "进度条显示方式（固定显示在本次回复底部）：'temporary' 临时，完成后停留约 2 秒淡出消失；'pinned' 固定，完成后仍保留在回复底部（默认）。" },
       status: { type: "string", enum: ["running", "completed", "failed"], description: "卡片状态：'running'（实时读秒跳动）、'completed'（完成并定格总耗时）、'failed'（失败标红）。" },
       current: { type: "number", minimum: 0, description: "当前已完成步数/数量（配合 total 自动计算百分比并显示 current/total）。" },
       total: { type: "number", minimum: 0, description: "总步数/总数量。" },

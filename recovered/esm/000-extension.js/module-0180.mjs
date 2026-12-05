@@ -1012,6 +1012,8 @@ function reportProgressPresentation(args, durationMs, isComplete, isError) {
   if (pct !== void 0) metrics.push({ label: "percent", value: String(pct) });
   if (tot > 0 && Number.isFinite(cur)) metrics.push({ label: "step", value: `${cur}/${tot}` });
   if (durationMs !== void 0) metrics.push({ label: "durationMs", value: String(durationMs) });
+  // AllDe: temporary = 完成后停留片刻淡出；pinned（默认）= 完成后保留在回复底部。
+  metrics.push({ label: "display", value: a.display === "temporary" ? "temporary" : "pinned" });
   return {
     title,
     summary: msg || void 0,

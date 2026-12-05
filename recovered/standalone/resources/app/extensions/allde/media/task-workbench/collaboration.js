@@ -1267,6 +1267,9 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     const items=[{label:started?'只改这个对话':'新对话配置：不影响已有对话',disabled:true},'-',...PERM_MODES.map(m=>({label:m.label,title:m.detail,checked:(started||p.custom)&&p.mode===m.id,run:()=>act('teamChatPerm',{channel:ch,mode:m.id}).catch(()=>{})}))];
     if(!started)items.push({label:`跟随 Chat（${g.label}）`,title:'新对话不单独设置，使用 Chat 的新对话权限模式',checked:!p.custom,run:()=>act('teamChatPerm',{channel:ch,mode:null}).catch(()=>{})});
     items.push('-',{label:'分类精细权限（本对话）',disabled:true},catSub('write','文件写入与补丁'),catSub('command','运行终端命令'),catSub('desktop','桌面与键鼠控制'),catSub('other','MCP 与自定义工具'));
+    /* collab-file-scope: 协作的文件访问范围（allde.collab.fileScope，所有协作对话共用；与 MCP、Chat 各自独立） */
+    {const fs0=team().permScope||'device',fsOpts=[['device','整机','读写本机任意路径（受系统权限约束）'],['workspace','工作区','可以读整机，只能修改可写工作区里的文件'],['readonly','只读','可以读整机，不能修改任何文件']];
+    items.push('-',{label:'文件访问范围（协作共用）',hint:(fsOpts.find(o=>o[0]===fs0)||fsOpts[0])[1],sub:fsOpts.map(([v,lb,dt])=>({label:lb,title:dt+'；不影响 MCP 与 Chat',checked:fs0===v,run:()=>act('teamPermScope',{scope:v}).catch(()=>{})}))});}
     items.push('-',{label:'隔离沙箱',checked:sb,title:sb?'已开启：AI 运行的终端命令只能写入工作区；点击关闭':'点击开启：AI 运行的终端命令只能写入工作区',run:()=>act('teamSandbox',{channel:ch}).catch(()=>{})},{label:'命令审批规则 (.allde/approvals.json)…',run:()=>act('teamChatPermRule',{manage:true}).catch(()=>{})});
     tcMenu(anchor,items);}
   async function openToolsModal(){

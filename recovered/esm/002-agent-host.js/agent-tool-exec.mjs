@@ -44,7 +44,12 @@ function patchTargetPaths(patch) {
 
 function toolFailureText(toolName, error2) {
   const detail = error2 instanceof Error ? error2.message : String(error2);
-  return `${toolName} failed: ${detail || "Unknown tool error"}`;
+  return ocScopeHint(`${toolName} failed: ${detail || "Unknown tool error"}`);
+}
+// chat-file-scope: 越界报错补一句“是哪个设置在限制、去哪里改”，避免误以为是 MCP 的整机设置没生效。
+function ocScopeHint(text) {
+  if (typeof text !== "string" || !text.includes("PATH_OUTSIDE_WORKSPACE")) return text;
+  return `${text}\nAllDe hint: in native Chat the file roots come from this conversation's folder (the folder chip under the input box) plus folders the user names, and from 「权限」›「文件访问范围」 (对话目录 / 整机). The MCP Bridge 整机/工作区 setting does not apply to native Chat. Do not bypass the scope; ask the user to switch the conversation folder or set 文件访问范围 to 整机.`;
 }
 
 function createToolCallExecutor({ input2, client, availableToolNames, externalToolNames, fileToolRequestOptions }) {
@@ -135,7 +140,7 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
         call,
         toolName,
         toolResult,
-        toolText: toolContent.text,
+        toolText: toolResult?.isError ? ocScopeHint(toolContent.text) : toolContent.text,
         toolImages: toolContent.images,
         durationMs: Date.now() - startedAt
       };

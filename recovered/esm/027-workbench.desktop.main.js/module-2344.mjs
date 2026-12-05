@@ -66,7 +66,9 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const isError = data.isError === true;
     const state = isError ? "error" : isComplete ? "completed" : "running";
     if (kind === "progress") {
-      this.domNode = this.renderLiveProgressWidget(toolInvocation, message, subtitle, data, state);
+      // AllDe: 进度条统一显示在回复底部（ChatListItemRenderer.updateAllDeLiveProgressSlot），正文里只留隐藏占位。
+      this.domNode = $("div.oc-progress-inline-hidden");
+      this.domNode.style.display = "none";
       return;
     }
     const activity = $("details.allde-chat-activity");

@@ -1,7 +1,7 @@
 // split-0029-step08: 从 runOpenAICompatibleAgent 拆出的「本轮开局」：在调用方给的空 messages 数组里放入系统提示、
 // 按上下文设置选取或驱逐历史（含已保存的压缩检查点恢复），最后放入当前用户消息；以及用户插话时的让出结果。
 // 压缩状态写入 env.cs（与 agent-compaction 共享同一对象）；module-0029 的本地常量与函数经 deps 传入，避免循环依赖。
-import { estimatedTokens, contextMessagesTokens, contextMessageTokens, contextHistoryItemTokens, contextTextOf, isContextImagePart, isDutyModelInput, WORKSPACE_INSTRUCTIONS_OPEN } from "./agent-context.mjs";
+import { estimatedTokens, contextMessagesTokens, contextMessageTokens, contextHistoryItemTokens, contextTextOf, isContextImagePart, isDutyModelInput, WORKSPACE_INSTRUCTIONS_OPEN, ocStripTextToolCalls } from "./agent-context.mjs";
 
 const OC_REPLY_FORMAT_GUIDE = [
   "<reply_formatting_capabilities>",
@@ -40,7 +40,8 @@ function sanitizeReplayMessages(replay, options) {
     }
     if (raw.role !== "assistant") continue;
     const calls = Array.isArray(raw.tool_calls) ? raw.tool_calls.filter((call) => call && typeof call.id === "string" && typeof call.function?.name === "string") : [];
-    const content = typeof raw.content === "string" ? raw.content : raw.content == null ? "" : contextTextOf(raw.content);
+    // text-toolcall-guard: 历史里没执行的文本工具调用替换成简短说明，避免模型照着错误写法继续模仿。
+    const content = ocStripTextToolCalls(typeof raw.content === "string" ? raw.content : raw.content == null ? "" : contextTextOf(raw.content));
     if (!content && !calls.length) continue;
     const message = { role: "assistant", content: options.deepSeek ? content : calls.length && !content ? null : content };
     if (options.keepReasoning && typeof raw.reasoning_content === "string") message.reasoning_content = raw.reasoning_content;
@@ -64,7 +65,7 @@ function historyItemMessages(item, env, userMessageContent) {
     const replayed = sanitizeReplayMessages(item.replay, { deepSeek: env.deepSeek, keepReasoning: Boolean(env.deepSeekThinking), keepAnthropicThinking: Boolean(env.anthropic) && sameModel });
     if (replayed.length) return replayed;
   }
-  return [{ role: item.role, content: item.content }];
+  return [{ role: item.role, content: item.role === "assistant" && typeof item.content === "string" ? ocStripTextToolCalls(item.content) : item.content }];
 }
 
 // handoff-transcript item1: 上一条回答出自别的模型时（Cursor 中途换模型的做法），在本轮用户消息末尾附一段接手说明：

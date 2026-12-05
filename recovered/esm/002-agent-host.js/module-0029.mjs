@@ -10,6 +10,7 @@ import { StdioClientTransport } from "./module-0063.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl } from "./module-0064.mjs";
 import { agentToolResultContent } from "./module-0065.mjs";
 import { buildFreshTurnMessages, steeringYieldResult } from "./agent-turn.mjs";
+import { ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
 import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
@@ -464,6 +465,7 @@ async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl,
       }
     } catch (error2) {
       input2.signal?.throwIfAborted();
+      if (error2?.code === "OC_REPEAT_LOOP") throw error2;
       const normalized = timers.normalizeError(error2);
       const status = typeof normalized === "object" && normalized !== null && "status" in normalized ? Number(normalized.status) : void 0;
       if (status !== void 0 && Number.isFinite(status) && !retryableHttpStatus(status)) throw normalized;
@@ -521,6 +523,7 @@ async function requestModelStream(endpoint, headers, body, input2, fetchImpl, pa
       }
     } catch (error2) {
       input2.signal?.throwIfAborted();
+      if (error2?.code === "OC_REPEAT_LOOP") throw error2;
       const normalized = timers.normalizeError(error2);
       const status = typeof normalized === "object" && normalized !== null && "status" in normalized ? Number(normalized.status) : void 0;
       if (status !== void 0 && Number.isFinite(status) && !retryableHttpStatus(status)) throw normalized;
@@ -1532,6 +1535,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocRepeatFail = /* @__PURE__ */ new Map();
     let ocStopHookBlocks = 0;
     let ocStopRan = false;
+    let ocTextToolRetried = false; // text-toolcall-guard: 每次运行只自动重试 1 次
     let ocLoadedInstructions;
     for (let step = firstStep; ; step += 1) {
       input2.signal?.throwIfAborted();
@@ -1598,10 +1602,22 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       let streamedOutput = false;
       const stepStartedAt = Date.now();
       let firstDeltaAt;
+      let ocStepText = "", ocLoopCheckedLen = 0;
       const onContentDelta = (text) => {
         streamedOutput = true;
         firstDeltaAt ??= Date.now();
         emitTrace({ type: "model_delta", step, data: { content: text } });
+        // text-toolcall-guard: 同一大段文本连续重复即中止本轮模型输出。
+        ocStepText += text;
+        if (ocStepText.length - ocLoopCheckedLen >= 100) {
+          ocLoopCheckedLen = ocStepText.length;
+          if (ocRepeatLoopDetected(ocStepText)) {
+            const loopError = new Error("model output is repeating in a loop");
+            loopError.code = "OC_REPEAT_LOOP";
+            loopError.partialAnswer = ocStepText;
+            throw loopError;
+          }
+        }
       };
       const onReasoningDelta = (reasoning) => {
         streamedOutput = true;
@@ -1785,6 +1801,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           step -= 1;
           continue;
         } else {
+          if (error2?.code === "OC_REPEAT_LOOP") {
+            emitTrace({ type: "model_delta", step, data: { content: "\n\n> [!WARNING] 检测到模型输出循环重复\n> 同一大段文本已连续重复多次，AllDe 已自动中止本轮输出。可以发送“继续”重试，或换个说法。\n" } });
+            return { status: "completed", answer: error2.partialAnswer || "", answerStreamed: Boolean(input2.onTrace), trace, toolNames, ...contextCheckpointResult(), ...ocTurnReplayResult(input2, messages, cs) };
+          }
           if (!(error2 instanceof ModelStreamTimeoutError)) throw error2;
           const interruptionCheckpoint = createAgentCheckpoint(input2, messages, step, toolNames);
           input2.onCheckpoint?.(interruptionCheckpoint);
@@ -1858,6 +1878,16 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       });
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
+        // text-toolcall-guard: 本轮没有真正的工具调用，但正文里残留文本形式的工具调用或伪造结果。
+        if (ocTextToolCallResidue(message.content)) {
+          emitTrace({ type: "model_delta", step, data: { content: "\n\n> [!CAUTION] 未执行的文本工具调用\n> 上面的回复把工具调用写成了普通正文，没有被解析执行；**其中任何“工具结果”都是模型自己写的，不可信**。" + (ocTextToolRetried ? "" : "已自动要求模型改用正确格式重试一次。") + "\n\n" } });
+          if (!ocTextToolRetried) {
+            ocTextToolRetried = true;
+            messages.push({ role: "assistant", content: ocStripTextToolCalls(String(message.content ?? "")), ...deepSeekThinking ? { reasoning_content: typeof message.reasoning_content === "string" ? message.reasoning_content : "" } : {} });
+            messages.push({ role: "user", content: "<system-reminder>\nYour previous reply wrote tool calls as plain text (for example invoke/parameter tags, function_calls, tool_call, or gw_tool_call with invalid JSON) and/or invented tool results. Nothing was executed and any results shown there are fabricated. Never write tool results yourself and do not repeat the previous text. If you need a tool, emit each call exactly in the required tool-call format with valid, balanced JSON, then stop and wait for the real result. Otherwise answer without any tool markup.\n</system-reminder>" });
+            continue;
+          }
+        }
         // dsh-subagents: dsh 里子智能体结束会再唤醒父 agent；这里父 agent 留在线上等到完成通知（或其他 agent 的消息）后继续
         if (ocSubNode && (ocSubNode.inbox.length || ocSubagentRunningDescendants(ocSubNode))) {
           if (!ocSubNode.inbox.length) emitTrace({ type: "subagent_wait", step, data: { name: ocSubNode.name, running: ocSubagentRunningDescendants(ocSubNode) } });

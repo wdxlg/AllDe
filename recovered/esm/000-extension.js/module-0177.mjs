@@ -3228,6 +3228,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       workspaceRoots: [...new Set([selectedFolder, ...namedFolders])]
     };
     let { workspaceRoot: workspaceRoot3, workspaceRoots, externalFolder } = scope;
+    // chat-file-scope: 「权限」›「文件访问范围」= 整机时，文件工具额外允许本机所有盘符（只影响原生 Chat，与 MCP 的 bridge.workspaceScope 无关）。
+    try {
+      if (vscode19.workspace.getConfiguration("allde").get("chat.fileScope", "conversation") === "device") {
+        const ocDrives = process.platform === "win32" ? Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:\\`).filter((r) => { try { return import_node_fs_mm.default.existsSync(r); } catch { return false; } }) : ["/"];
+        const ocSeen = new Set(workspaceRoots.map((r) => String(r).toLowerCase()));
+        workspaceRoots = [...workspaceRoots, ...ocDrives.filter((r) => !ocSeen.has(r.toLowerCase()))];
+      }
+    } catch {}
     let activeFolderRoot = externalFolder ?? workspaceRoot3;
     let ocRootIsFallbackHome = Boolean(!folder && !ocSessionWorkspace && !retainedFolder && !namedFolders.length);
     let folderInstructions = externalFolder ? `The active user-selected target is ${JSON.stringify(externalFolder)}, outside the opened workspace folders. File tools may access only this turn's allowed roots: ${JSON.stringify(workspaceRoots)}. Use absolute file paths for external targets and an explicit absolute run_command.cwd. Relative paths and the default terminal directory still belong to the opened workspace. If a file tool denies a path, do not bypass its scope; ask the user to name that target or add it to the workspace.` : "";
@@ -3849,7 +3857,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           const nowTs = Date.now();
           let rec = ocDutyProgressWidgets.get(wid);
           if (!rec) {
-            rec = { id: wid, startedAt: nowTs, title: "", message: "", mode: undefined, percent: undefined, current: undefined, total: undefined, done: false };
+            rec = { id: wid, startedAt: nowTs, title: "", message: "", mode: undefined, display: undefined, percent: undefined, current: undefined, total: undefined, done: false };
             ocDutyProgressWidgets.set(wid, rec);
           }
           if (typeof spec.title === "string" && spec.title.trim()) rec.title = spec.title.trim();
@@ -3857,6 +3865,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
           if (!rec.title) rec.title = "正在执行任务";
           if (typeof spec.message === "string" && spec.message.trim()) rec.message = spec.message.trim();
           if (spec.mode === "timer" || spec.mode === "progress") rec.mode = spec.mode;
+          if (spec.display === "temporary" || spec.display === "pinned") rec.display = spec.display;
           if (typeof spec.current === "number" && Number.isFinite(spec.current)) rec.current = spec.current;
           if (typeof spec.total === "number" && Number.isFinite(spec.total)) rec.total = spec.total;
           if (typeof spec.percent === "number" && Number.isFinite(spec.percent)) {
@@ -3874,6 +3883,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             title: rec.title,
             message: rec.message,
             mode: rec.mode,
+            display: rec.display,
             percent: rec.percent,
             current: rec.current,
             total: rec.total,

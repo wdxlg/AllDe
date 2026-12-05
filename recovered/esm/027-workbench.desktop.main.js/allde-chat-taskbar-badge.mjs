@@ -662,6 +662,7 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     this._settledReplyRequests = new Set();
     globalThis.__ocRefreshBridgeTasksNow = () => { void this._refreshBridgeTasks(true); };
     globalThis.__ocBridgeTasksForTurn = (sessKey, requestId, agentLabel, isLatestActive) => this._matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
+    globalThis.__ocBridgeTaskListForTurn = (sessKey, requestId) => this._matchBridgeTaskListForTurn(sessKey, requestId);
     globalThis.__ocSettleCompletedReplyTask = (requestId, succeeded) => {
       if (!requestId || typeof requestId !== "string" || this._settledReplyRequests.has(requestId)) return;
       this._settledReplyRequests.add(requestId);
@@ -895,23 +896,25 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     }
     return false;
   }
-  _matchBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive) {
-    if (!requestId) return void 0;
-    const live = this._matchLiveBridgeTaskForTurn(sessKey, requestId, agentLabel, isLatestActive);
-    if (live) {
-      this._rememberReplyTask(requestId, sessKey, live);
-      return live;
-    }
-    const cached = this._loadReplyTaskCache()[requestId]?.task;
-    return cached && Array.isArray(cached.chatRequestIds) && cached.chatRequestIds.includes(requestId) ? cached : void 0;
+  _matchBridgeTaskForTurn(sessKey, requestId, _agentLabel, _isLatestActive) {
+    return this._matchBridgeTaskListForTurn(sessKey, requestId).at(-1);
   }
-  _matchLiveBridgeTaskForTurn(_sessKey, requestId, _agentLabel, _isLatestActive) {
-    if (!requestId) return void 0;
-    const tasks = this._bridgeSnapshot?.tasks;
-    if (!Array.isArray(tasks) || !tasks.length) return void 0;
-    const realTasks = tasks.filter((t) => t && !String(t.id || "").startsWith("live:") && Array.isArray(t.todos) && t.todos.length > 0);
-    if (!realTasks.length) return void 0;
-    return realTasks.find((t) => Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId));
+  // 按需多卡：一次回复关联的全部任务卡（新开的、接手的）按出现顺序返回。live 快照里已不再显示的旧卡
+  // （例如新任务开始后被标记 superseded 的已完成卡）从本地缓存补回，回复里的记录不会丢。
+  _matchBridgeTaskListForTurn(sessKey, requestId) {
+    if (!requestId) return [];
+    const snapTasks = this._bridgeSnapshot?.tasks;
+    const live = (Array.isArray(snapTasks) ? snapTasks : [])
+      .filter((t) => t && !String(t.id || "").startsWith("live:") && Array.isArray(t.todos) && t.todos.length > 0 && Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId))
+      .sort((a, b) => Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0));
+    const entry = this._loadReplyTaskCache()[requestId];
+    const cachedList = Array.isArray(entry?.tasks) ? entry.tasks : entry?.task ? [entry.task] : [];
+    const byId = /* @__PURE__ */ new Map();
+    for (const t of cachedList) if (t?.id && Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId)) byId.set(t.id, t);
+    for (const t of live) byId.set(t.id, t);
+    const list = [...byId.values()];
+    if (live.length) this._rememberReplyTasks(requestId, sessKey, list);
+    return list;
   }
   _loadReplyTaskCache() {
     if (this._replyTaskCache) return this._replyTaskCache;
@@ -925,23 +928,25 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     this._replyTaskCache = parsed;
     return parsed;
   }
-  _rememberReplyTask(requestId, sessKey, task) {
-    if (!requestId || !Array.isArray(task?.chatRequestIds) || !task.chatRequestIds.includes(requestId)) return;
-    const cache = this._loadReplyTaskCache();
-    const slim = {
+  _rememberReplyTasks(requestId, sessKey, tasks) {
+    if (!requestId || !Array.isArray(tasks)) return;
+    const slims = tasks.filter((task) => task?.id && Array.isArray(task.chatRequestIds) && task.chatRequestIds.includes(requestId)).map((task) => ({
       id: task.id,
       title: task.title,
       state: task.state,
       revision: task.revision,
+      createdAt: task.createdAt,
       chatSessionKey: task.chatSessionKey ?? sessKey,
       chatRequestIds: [...task.chatRequestIds],
       todos: (task.todos ?? []).map((td) => ({ id: td?.id, title: td?.title, status: td?.status })),
       questions: (task.questions ?? []).filter((q) => q?.status === "pending").map((q) => ({ status: q.status, question: q.question }))
-    };
+    }));
+    if (!slims.length) return;
+    const cache = this._loadReplyTaskCache();
     const prev = cache[requestId];
-    const sig = JSON.stringify(slim);
+    const sig = JSON.stringify(slims);
     if (prev && prev.sig === sig) return;
-    cache[requestId] = { task: slim, sig, at: Date.now() };
+    cache[requestId] = { tasks: slims, sig, at: Date.now() };
     const keys = Object.keys(cache);
     if (keys.length > REPLY_TASK_CACHE_MAX) {
       keys.sort((a, b) => (cache[a]?.at ?? 0) - (cache[b]?.at ?? 0));

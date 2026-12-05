@@ -110,7 +110,8 @@ function parseAgentCheckpoint(value) {
   if (row.version !== 1) throw new Error("checkpoint.version must be 1");
   if (typeof row.model !== "string" || !row.model) throw new Error("checkpoint.model must be a non-empty string");
   if (typeof row.workspaceRoot !== "string" || !row.workspaceRoot) throw new Error("checkpoint.workspaceRoot must be a non-empty string");
-  if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 8 || row.workspaceRoots[0] !== row.workspaceRoot || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
+  // chat-file-scope: 「文件访问范围」= 整机时允许根包含本机所有盘符，上限从 8 放宽到 40。
+  if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 40 || row.workspaceRoots[0] !== row.workspaceRoot || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
     throw new Error("checkpoint.workspaceRoots must match its workspaceRoot");
   }
   if (!Number.isInteger(row.nextStep) || Number(row.nextStep) < 1) throw new Error("checkpoint.nextStep must be a positive integer");
@@ -193,8 +194,8 @@ function parseAgentRunInput(params) {
     }
   }
   if (typeof row.prompt !== "string") throw new Error("prompt must be a string");
-  if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 8 || row.workspaceRoots[0] !== row.workspaceRoot || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
-    throw new Error("workspaceRoots must start with workspaceRoot and contain 1-8 absolute folders");
+  if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 40 || row.workspaceRoots[0] !== row.workspaceRoot || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
+    throw new Error("workspaceRoots must start with workspaceRoot and contain 1-40 absolute folders");
   }
   if (row.protocol !== void 0 && row.protocol !== "chat-completions" && row.protocol !== "codex-responses" && row.protocol !== "openai-responses" && row.protocol !== "auto" && row.protocol !== "anthropic-messages") {
     throw new Error("protocol must be chat-completions, codex-responses, openai-responses, auto, or anthropic-messages when provided");

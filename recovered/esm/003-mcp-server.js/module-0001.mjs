@@ -33,8 +33,8 @@ function getWorkspaceRoots() {
   const json2 = process.env.MCP_WORKSPACE_ROOTS_JSON;
   if (json2 !== void 0) {
     const roots = JSON.parse(json2);
-    if (!Array.isArray(roots) || roots.length === 0 || roots.length > 8 || roots.some((root) => typeof root !== "string" || !import_node_path7.default.isAbsolute(root))) {
-      throw new Error("MCP_WORKSPACE_ROOTS_JSON must contain 1-8 absolute local folders.");
+    if (!Array.isArray(roots) || roots.length === 0 || roots.length > 40 || roots.some((root) => typeof root !== "string" || !import_node_path7.default.isAbsolute(root))) {
+      throw new Error("MCP_WORKSPACE_ROOTS_JSON must contain 1-40 absolute local folders.");
     }
     return roots;
   }

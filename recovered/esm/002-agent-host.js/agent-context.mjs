@@ -348,5 +348,45 @@ function offloadOldContextImages(messages, maxImages) {
   return { count, freed };
 }
 
+// text-toolcall-guard: 正文里残留的文本工具调用（没有被解析执行）检测与清理、输出循环检测；代码块和行内代码里的不算。
+var OC_TEXT_TOOL_PLACEHOLDER = "[未执行的文本工具调用已移除]";
+var OC_TEXT_TOOL_RE = /<\s*(?:invoke\s+name\s*=|\/?\s*(?:function_calls|function_results)\b|\/?\s*(?:gw_)?tool_call\b|\/?\s*gw_tool_result\b)/i;
+function ocOutsideCode(text, fn) { return String(text).split(/(```[\s\S]*?```|`[^`\n]*`)/g).map((p, i) => i % 2 ? p : fn(p)).join(""); }
+function ocTextToolCallResidue(text) {
+  if (typeof text !== "string" || !text.includes("<")) return false;
+  let hit = false;
+  ocOutsideCode(text, (p) => { if (OC_TEXT_TOOL_RE.test(p)) hit = true; return p; });
+  return hit;
+}
+function ocStripTextToolCalls(text) {
+  if (!ocTextToolCallResidue(text)) return text;
+  return ocOutsideCode(text, (p) => p
+    .replace(/<\s*(function_calls|function_results|gw_tool_call|tool_call|gw_tool_result)\b[^>]*>[\s\S]*?(?:<\/\s*\1\s*>|$)/gi, OC_TEXT_TOOL_PLACEHOLDER)
+    .replace(/<\s*invoke\s+name\s*=[\s\S]*?(?:<\/\s*invoke\s*>|$)/gi, OC_TEXT_TOOL_PLACEHOLDER)
+    .replace(/(?:\[未执行的文本工具调用已移除\]\s*){2,}/g, OC_TEXT_TOOL_PLACEHOLDER + "\n"));
+}
+// 尾部 ≥minBlock 字符的块按同一周期连续出现 ≥minRepeats 次即判定为循环（周期小于 minBlock 的不算）。
+function ocRepeatLoopDetected(full, minBlock = 200, minRepeats = 3) {
+  const text = full.length > 24000 ? full.slice(-24000) : full;
+  const n = text.length;
+  if (n < minBlock * minRepeats) return false;
+  const needle = text.slice(n - minBlock);
+  let idx = text.lastIndexOf(needle, n - minBlock - 1);
+  while (idx >= 0) {
+    const period = n - minBlock - idx;
+    if (period >= minBlock) {
+      if (period * minRepeats > n) return false;
+      const unit = text.slice(n - period);
+      let ok = true;
+      for (let k = 2; k <= minRepeats && ok; k += 1) ok = text.slice(n - period * k, n - period * (k - 1)) === unit;
+      if (ok) return true;
+    }
+    if (idx === 0) break;
+    idx = text.lastIndexOf(needle, idx - 1);
+  }
+  return false;
+}
+export { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected };
+
 export { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, DSH_SUMMARY_OPEN_TAG, DSH_SUMMARY_CLOSE_TAG, DSH_COMPACTION_INSTRUCTION, DSH_CHECKPOINT_PREAMBLE, dshFrameSummary, dshUnframeSummary, isCheckpointSummaryMessage, WORKSPACE_INSTRUCTIONS_OPEN, WORKSPACE_INSTRUCTIONS_PATH_RE, isPermanentPrefixMessage, permanentPrefixEnd, isSyntheticUserMessage };
 export { ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages };

@@ -1579,6 +1579,7 @@ export async function runCollabMemberTurn({
   attachments = [],
   extraLocalTools = [],
   workspaceRoot,
+  workspaceScope = '',
   permMode = 'ask',
   permRules = null,
   sandboxEnabled = false,
@@ -1844,7 +1845,9 @@ export async function runCollabMemberTurn({
       const res = await bridge.dispatcher.dispatch(name, args, {
         signal: ac.signal,
         commandOwnerId: owner,
-        taskOwnerId: owner
+        taskOwnerId: owner,
+        // collab-file-scope: 协作自己的文件访问范围（allde.collab.fileScope）
+        ...(workspaceScope ? { fileScope: workspaceScope } : {})
       });
       if (!res?.isError && name === 'apply_patch' && workspaceRoot) {
         ocApprovalRefreshOwn(workspaceRoot);

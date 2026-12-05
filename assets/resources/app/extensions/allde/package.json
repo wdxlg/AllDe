@@ -1211,6 +1211,36 @@
           "scope": "application",
           "description": "AllDe 原生 Chat 的工具权限模式（对话面板标题行「权限」按钮）：每次询问 / 自动允许 / 全自动 / 只读。不影响 Bridge 远程调用，Bridge 仍由自身规则与门禁约束。"
         },
+        "allde.chat.fileScope": {
+          "type": "string",
+          "enum": [
+            "conversation",
+            "device"
+          ],
+          "enumDescriptions": [
+            "对话目录（默认）：文件工具只能访问这个对话的工作区目录、消息里点名的目录和全局 Skill 目录",
+            "整机：文件工具还可以访问本机所有盘符（仍受系统权限和只读规则约束）"
+          ],
+          "default": "conversation",
+          "scope": "application",
+          "description": "AllDe 原生 Chat 的文件访问范围（输入框下方「权限」›「文件访问范围」）。只影响原生 Chat；MCP Bridge 的范围由 allde.bridge.workspaceScope 决定。"
+        },
+        "allde.collab.fileScope": {
+          "type": "string",
+          "enum": [
+            "device",
+            "workspace",
+            "readonly"
+          ],
+          "enumDescriptions": [
+            "整机（默认）：协作成员的文件工具可以读写本机任意路径（受系统权限约束）",
+            "工作区：可以读整机，只能修改可写工作区里的文件",
+            "只读：可以读整机，不能修改任何文件"
+          ],
+          "default": "device",
+          "scope": "application",
+          "description": "协作画布成员的文件访问范围：整机 / 工作区 / 只读。与 MCP Bridge 的 allde.bridge.workspaceScope、原生 Chat 的 allde.chat.fileScope 互相独立。"
+        },
         "allde.chat.mcpPermissions": {
           "type": "object",
           "default": {},

@@ -541,10 +541,10 @@ var BridgeManager = class {
       checkpointsEnabled: () => this.checkpointsEnabled(),
       // 建议12：Spec 模式（默认关闭）。
       specModeEnabled: () => this.specModeEnabled(),
-      invokeIdeTool: async (name, args, signal, ownerId) => {
+      invokeIdeTool: async (name, args, signal, ownerId, fileScope) => {
         const cancellation = cancellationFromAbortSignal(signal);
         try {
-          const roots = name === "list_directory" ? this.fileToolRoots(name) : undefined;
+          const roots = name === "list_directory" ? this.fileToolRoots(name, fileScope) : undefined;
           const scopedRoots = roots ? automation?.collaboration?.fileToolRoots(ownerId, roots) || roots : undefined;
           return await this.ideToolBroker.invokeDirect(name, args, cancellation.token, ownerId, scopedRoots);
         } finally {
@@ -552,7 +552,7 @@ var BridgeManager = class {
         }
       },
       workspaceRoots: () => this.workspaceRoots(),
-      fileToolRoots: (toolName) => this.fileToolRoots(toolName),
+      fileToolRoots: (toolName, fileScope) => this.fileToolRoots(toolName, fileScope),
       isWorkspaceTrusted: () => vscode9.workspace.isTrusted,
       skillsEnabled: () => this.skillsEnabled(),
       listSkills: () => {
@@ -3621,9 +3621,10 @@ ${error2.message}`;
    * PATH_OUTSIDE_WORKSPACE. Only that one directory is added; the rest of the host stays outside.
    * A missing directory is tolerated by canonicalizeWorkspaceRoots().
    */
-  fileToolRoots(toolName) {
+  fileToolRoots(toolName, scopeOverride) {
     // hark-ws-v2-20261127: 读类工具在工作区 / 只读档位也能读整机；写（apply_patch）只能写可写工作区（整机档位除外）
-    const ocMode = this.readWorkspaceScope();
+    // collab-file-scope: 协作成员传入自己的范围（allde.collab.fileScope），不再跟随 MCP 的 bridge.workspaceScope。
+    const ocMode = scopeOverride === "device" || scopeOverride === "workspace" || scopeOverride === "readonly" ? scopeOverride : this.readWorkspaceScope();
     const ocWrite = /patch|write|edit|create|delete|move|rename/i.test(String(toolName || ""));
     if (ocWrite && ocMode !== "device") {
       const ocList = ocMode === "readonly" ? [] : this.ocWsList().filter((w) => !w.readOnly).map((w) => w.path);
@@ -3642,7 +3643,7 @@ ${error2.message}`;
     // The packaged instruction is readable without granting patch/write access to the extension.
     const bundled = bundledLeanreaReadRoot(this.context.extensionPath, toolName);
     if (bundled && !roots2.some((root) => import_node_path27.default.resolve(root).toLowerCase() === import_node_path27.default.resolve(bundled).toLowerCase())) roots2.push(bundled);
-    if (this.readWorkspaceScope() === "device" || !ocWrite) { // hark-ws-v2-20261127
+    if (ocMode === "device" || !ocWrite) { // hark-ws-v2-20261127
       for (const root of deviceFileRoots()) {
         if (!roots2.some((existing) => import_node_path27.default.resolve(existing).toLowerCase() === import_node_path27.default.resolve(root).toLowerCase())) roots2.push(root);
       }
