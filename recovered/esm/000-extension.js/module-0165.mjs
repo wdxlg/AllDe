@@ -476,13 +476,15 @@ var ManagedCommandPseudoterminal = class {
    */
   applyResize(cols, rows) {
     const pty = this.activePty;
-    if (!pty) return;
-    if (cols === this.appliedCols && rows === this.appliedRows) return;
+    if (!pty) return false;
+    if (cols === this.appliedCols && rows === this.appliedRows) return false;
     try {
       pty.resize(cols, rows);
       this.appliedCols = cols;
       this.appliedRows = rows;
+      return true;
     } catch {
+      return false;
     }
   }
   handleInput(data) {
@@ -534,7 +536,7 @@ var ManagedCommandPseudoterminal = class {
     if (this.activeCommand) throw new Error("The AllDe managed terminal is already running a command.");
     const sequence = this.nextCommandSequence++;
     this.activeCommand = { sequence, started: false, seqAtStart: this.lastPromptSequence, captureColumns, ...handlers };
-    if (captureColumns) this.applyResize(captureColumns, this.rows);
+    const resized = captureColumns ? this.applyResize(captureColumns, this.rows) : false;
     this.writeDisplay(`${command.replace(/\r?\n/g, "\r\n")}\r
 `);
     const normalizedCommand = command.replace(/[\r\n]+/g, "");
@@ -552,9 +554,16 @@ var ManagedCommandPseudoterminal = class {
     this.lastGateOutcomeValue = "pending";
     this.lastGateReleasedBytesValue = 0;
     this.continuationPromptSeen = false;
+    // On Windows ConPTY + MSYS2 Bash (-icanon), resizing right before write() can collide with
+    // SIGWINCH / viewport repaint and drop the first typed byte (e.g. `bash` -> `ash`).
+    if (resized && process.platform === "win32") {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      if (this.disposed || !this.activePty || this.activeCommand?.sequence !== sequence) return;
+    }
     this.armEchoTimeout();
     try {
-      this.activePty.write(`${command}\r`);
+      const wireCommand = process.platform === "win32" && this.shellKind === "bash" && !/^\s/.test(command) ? ` ${command}` : command;
+      this.activePty.write(`${wireCommand}\r`);
     } catch (error2) {
       this.activeCommand = void 0;
       this.resetEchoGate();

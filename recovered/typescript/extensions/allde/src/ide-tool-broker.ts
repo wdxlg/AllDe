@@ -412,16 +412,18 @@ class ManagedCommandPseudoterminal implements vscode.Pseudoterminal, vscode.Disp
    * command used to trigger one, which is a difference that exists only for a reused
    * terminal, never for a fresh one.
    */
-  private applyResize(cols: number, rows: number): void {
+  private applyResize(cols: number, rows: number): boolean {
     const pty = this.activePty;
-    if (!pty) return;
-    if (cols === this.appliedCols && rows === this.appliedRows) return;
+    if (!pty) return false;
+    if (cols === this.appliedCols && rows === this.appliedRows) return false;
     try {
       pty.resize(cols, rows);
       this.appliedCols = cols;
       this.appliedRows = rows;
+      return true;
     } catch {
       // A PTY may exit between the dimensions event and resize().
+      return false;
     }
   }
 
@@ -492,7 +494,7 @@ class ManagedCommandPseudoterminal implements vscode.Pseudoterminal, vscode.Disp
     if (this.activeCommand) throw new Error("The AllDe managed terminal is already running a command.");
     const sequence = this.nextCommandSequence++;
     this.activeCommand = { sequence, started: false, seqAtStart: this.lastPromptSequence, captureColumns, ...handlers };
-    if (captureColumns) this.applyResize(captureColumns, this.rows);
+    const resized = captureColumns ? this.applyResize(captureColumns, this.rows) : false;
     this.writeDisplay(`${command.replace(/\r?\n/g, "\r\n")}\r\n`);
     const normalizedCommand = command.replace(/[\r\n]+/g, "");
     // Arm the echo gate BEFORE writing: every byte that arrives from the PTY after the write
@@ -516,13 +518,20 @@ class ManagedCommandPseudoterminal implements vscode.Pseudoterminal, vscode.Disp
     this.lastGateOutcomeValue = "pending";
     this.lastGateReleasedBytesValue = 0;
     this.continuationPromptSeen = false;
+    // On Windows ConPTY + MSYS2 Bash (-icanon), resizing right before write() can collide with
+    // SIGWINCH / viewport repaint and drop the first typed byte (e.g. `bash` -> `ash`).
+    if (resized && process.platform === "win32") {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      if (this.disposed || !this.activePty || this.activeCommand?.sequence !== sequence) return;
+    }
     this.armEchoTimeout();
     try {
       // Type the command exactly as a user would. No protocol prefix is written into the
       // input stream: the shell's echo of the typed line is consumed by the echo gate in
       // emitPtyData(), so the terminal view, the shell history, and error source lines never
       // show protocol scaffolding.
-      this.activePty.write(`${command}\r`);
+      const wireCommand = process.platform === "win32" && this.shellKind === "bash" && !/^\s/.test(command) ? ` ${command}` : command;
+      this.activePty.write(`${wireCommand}\r`);
     } catch (error) {
       this.activeCommand = undefined;
       this.resetEchoGate();
