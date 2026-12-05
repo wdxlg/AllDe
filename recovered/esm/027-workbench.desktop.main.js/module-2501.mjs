@@ -458,7 +458,8 @@ var ChatSessionStore = class extends Disposable {
           }
 
           const cur = index.entries[sessionId];
-          const desiredState = isRemoteStreaming ? 0 /* Pending */ : 1 /* Complete */;
+          const ocHubCur = index.entries[sessionId];
+          const desiredState = isRemoteStreaming ? 0 /* Pending */ : (ocHubCur && ocHubCur.lastResponseState !== void 0 && ocHubCur.lastResponseState !== 0 /* Pending */ && !(((rec.lastMessageAt ? lastMsgMs : updatedMs)) > (ocHubCur.lastMessageDate || 0)) ? ocHubCur.lastResponseState : 1 /* Complete */); /* hark-listfix-state-20261206: 没有新消息时保留原状态，共享记录重新保存不再把状态改成完成/失败 */
           const resolvedTitle = rec.title || rec.data.customTitle || cur?.title || "New Chat";
           const picked = rec.data.inputState?.selectedModel, last = Array.isArray(rec.data.requests) ? rec.data.requests.at(-1) : void 0;
           const modelLabel = picked?.metadata?.name || picked?.metadata?.id || picked?.identifier || last?.modelMetadata?.name || last?.modelId;
@@ -543,7 +544,7 @@ var ChatSessionStore = class extends Disposable {
               hasPendingEdits: false,
               isEmpty: false,
               isExternal: false,
-              lastResponseState: 1 /* Complete */
+              lastResponseState: index.entries[sessionId]?.lastResponseState ?? 1 /* Complete */ /* hark-listfix-state-20261206 */
             };
             indexChanged = true;
           }
