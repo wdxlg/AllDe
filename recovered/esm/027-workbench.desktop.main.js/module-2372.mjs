@@ -969,7 +969,7 @@ var mostRecentResponseClassName = "chat-most-recent-response";
 var OC_REPLY_TASK_BAR_CSS = `
 .oc-reply-task-slot {
   position: relative;
-  margin: 2px 0 8px 0;
+  margin: 2px 0 4px 0;
 }
 .oc-reply-task-slot.hidden {
   display: none !important;
@@ -1155,6 +1155,36 @@ var OC_REPLY_TASK_BAR_CSS = `
 }
 .interactive-item-container > .value .chat-thinking-box.chat-used-context {
   margin-bottom: 4px;
+}
+/* AllDe compact-chat-spacing: 收紧回复区蓝字、步数折叠、task 与段落间距 */
+.chat-list-at-bottom .chat-progress-reservable > .value:has(> .rendered-markdown:last-child) {
+  padding-bottom: 4px !important;
+}
+.interactive-item-container .allde-run-clock.active {
+  margin-top: 2px !important;
+  height: 18px !important;
+}
+.interactive-item-container .completed-response-disclosure {
+  margin-bottom: 3px !important;
+}
+.interactive-item-container .completed-response-disclosure:not([open]) {
+  margin-bottom: 4px !important;
+}
+.interactive-item-container .completed-response-disclosure[open] .completed-response-summary {
+  padding-bottom: 2px !important;
+}
+.interactive-item-container > .value .chat-used-context {
+  margin-bottom: 4px !important;
+}
+.interactive-item-container .value > .rendered-markdown p,
+.interactive-item-container .value > .completed-response-disclosure > .rendered-markdown p {
+  margin: 0 0 8px 0;
+}
+.interactive-item-container .value > .rendered-markdown > :last-child {
+  margin-bottom: 4px;
+}
+.interactive-item-container .value > :last-child.rendered-markdown > :last-child {
+  margin-bottom: 0;
 }
 `;
 
@@ -4023,7 +4053,7 @@ var ChatListItemRenderer = class extends Disposable {
         node.classList.contains("chat-question-carousel-container") ||
         node.classList.contains("oc-qa-receipt") ||
         node.classList.contains("chat-confirmation-widget") ||
-        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget, .oc-vsc-progress-widget.state-running")
+        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget, .oc-vsc-progress-widget")
       )) {
         outsideRoots.add(node);
       }
@@ -5879,7 +5909,7 @@ function ocEnsureRunningTasksStyle(doc) {
   const st = doc.createElement("style");
   st.id = "oc-running-tasks-group-style";
   st.textContent = [
-    "details.oc-running-tasks-group { margin: 6px 0 2px; }",
+    "details.oc-running-tasks-group { margin: 2px 0; }",
     "details.oc-running-tasks-group > summary.oc-running-tasks-summary { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; margin-left: -6px; border-radius: 5px; font-size: 12.5px; color: var(--vscode-descriptionForeground); cursor: pointer; list-style: none; user-select: none; transition: background 100ms ease, color 100ms ease; }",
     "details.oc-running-tasks-group > summary.oc-running-tasks-summary::-webkit-details-marker { display: none; }",
     "details.oc-running-tasks-group > summary.oc-running-tasks-summary:hover { color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent); }",
@@ -5887,7 +5917,7 @@ function ocEnsureRunningTasksStyle(doc) {
     "details.oc-running-tasks-group > summary .oc-rt-chev { font-size: 11px !important; opacity: 0.6; transition: transform 120ms ease, opacity 120ms ease; }",
     "details.oc-running-tasks-group > summary:hover .oc-rt-chev { opacity: 1; }",
     "details.oc-running-tasks-group[open] > summary .oc-rt-chev { transform: rotate(90deg); opacity: 0.9; }",
-    "details.oc-running-tasks-group > .oc-running-tasks-items { padding-left: 12px; margin-top: 4px; border-left: 1px solid rgba(128,128,128,0.22); display: flex; flex-direction: column; gap: 4px; }"
+    "details.oc-running-tasks-group > .oc-running-tasks-items { padding-left: 12px; margin-top: 2px; border-left: 1px solid rgba(128,128,128,0.22); display: flex; flex-direction: column; gap: 2px; }"
   ].join("\n");
   (doc.head || doc.documentElement).appendChild(st);
 }

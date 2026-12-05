@@ -360,7 +360,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     (doc.head || doc.documentElement).appendChild(st);
   }
   renderInlineProcessVisual(doc, data, kind, state) {
-    if (kind === "terminal" && state === "running" && data && !data.isError && Array.isArray(data.metrics) && data.metrics.length) {
+    if (kind === "terminal" && (state === "running" || state === "completed") && data && !data.isError && Array.isArray(data.metrics) && data.metrics.length) {
       const tpMap = new Map(data.metrics.filter((m) => m && String(m.label || "").startsWith("__tp_")).map((m) => [m.label, m.value]));
       if (tpMap.size > 0) {
         const pctRaw = tpMap.has("__tp_percent") ? Number(tpMap.get("__tp_percent")) : void 0;
@@ -395,10 +395,13 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
           ].join("\n");
           (doc.head || doc.documentElement).appendChild(st);
         }
-        const root = $("div.oc-vsc-progress-widget.state-running");
-        root.style.margin = "2px 0 4px 20px";
+        const root = $(`div.oc-vsc-progress-widget.state-${state}`);
+        root.style.margin = "2px 0 2px 18px";
         const top = append(root, $(".oc-vsc-prog-top"));
-        const titleEl = append(top, $("span.oc-vsc-prog-title", void 0, stage || "执行中…"));
+        const ico = append(top, $("span.oc-vsc-prog-ico"));
+        const icoTheme = state === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : Codicon.check;
+        ico.classList.add(...ThemeIcon.asClassNameArray(icoTheme));
+        const titleEl = append(top, $("span.oc-vsc-prog-title", void 0, stage || (state === "completed" ? "已完成" : "执行中…")));
         titleEl.title = stage || "";
         const stats = append(top, $("span.oc-vsc-prog-stats"));
         if (size) append(stats, $("span", void 0, size));
@@ -417,13 +420,16 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
           const m = Math.floor(s / 60), r = Math.floor(s % 60);
           return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
         };
-        const syncClock = () => { clockVal.textContent = fmtElapsed(Date.now() - startedAt); };
+        const syncClock = () => { const el = state === "running" ? (Date.now() - startedAt) : (data.durationMs ?? (Date.now() - startedAt)); clockVal.textContent = fmtElapsed(el); };
         syncClock();
-        const tid = win.setInterval(() => { if (root.isConnected) syncClock(); }, 250);
-        this._register(toDisposable(() => win.clearInterval(tid)));
+        if (state === "running") {
+          const tid = win.setInterval(() => { if (root.isConnected) syncClock(); }, 250);
+          this._register(toDisposable(() => win.clearInterval(tid)));
+        }
         const track = append(root, $(".oc-vsc-prog-track"));
         const fill = append(track, $(".oc-vsc-prog-fill"));
-        if (pct !== void 0) fill.style.width = `${pct}%`;
+        if (state === "completed") fill.style.width = "100%";
+        else if (pct !== void 0) fill.style.width = `${pct}%`;
         else fill.classList.add("is-indeterminate");
         return root;
       }

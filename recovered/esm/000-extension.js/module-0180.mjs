@@ -535,7 +535,7 @@ function lspPresentation(text2, root, durationMs, args) {
 }
 
 function parseRealTerminalProgress(outputText, command, status) {
-  if (status && status !== "running") return null;
+  if (status && status !== "running" && status !== "completed") return null;
   const raw = String(outputText || "");
   if (!raw.trim()) return null;
   const clean = raw.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g, "");
