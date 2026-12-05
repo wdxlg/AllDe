@@ -360,7 +360,7 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     (doc.head || doc.documentElement).appendChild(st);
   }
   renderInlineProcessVisual(doc, data, kind, state) {
-    if (kind === "terminal" && (state === "running" || state === "completed") && data && !data.isError && Array.isArray(data.metrics) && data.metrics.length) {
+    if (false && kind === "terminal" && (state === "running" || state === "completed") && data && !data.isError && Array.isArray(data.metrics) && data.metrics.length) {
       const tpMap = new Map(data.metrics.filter((m) => m && String(m.label || "").startsWith("__tp_")).map((m) => [m.label, m.value]));
       if (tpMap.size > 0) {
         const pctRaw = tpMap.has("__tp_percent") ? Number(tpMap.get("__tp_percent")) : void 0;

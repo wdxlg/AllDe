@@ -1769,6 +1769,34 @@ function installOcChatHoverTime(doc) {
   doc.addEventListener("mouseleave", hideBadge, { passive: true });
 }
 
+const ocLiveProgressTracker = /* @__PURE__ */ new Map();
+function ocFmtElapsedSec(ms) { const s = Math.max(0, Math.floor((ms || 0) / 1000)), m = Math.floor(s / 60), r = s % 60; return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`; }
+function ensureAllDeLiveProgressCss(doc) {
+  if (!doc || !doc.head || doc.getElementById("allde-live-progress-slot-css")) return;
+  const st = doc.createElement("style");
+  st.id = "allde-live-progress-slot-css";
+  st.textContent = [
+    ".oc-reply-live-progress-slot { display: none; margin: 6px 0 2px 0; transition: margin 380ms ease; }",
+    ".oc-reply-live-progress-slot.has-progress { display: block; }",
+    ".oc-reply-live-progress-slot.is-fading-out { margin: 0 !important; }",
+    ".oc-reply-live-progress-slot .oc-vsc-progress-widget { margin: 0 !important; padding: 8px 11px; border-radius: 8px; border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.22)); background: var(--vscode-editorWidget-background, rgba(128,128,128,0.06)); max-width: 560px; max-height: 120px; overflow: hidden; opacity: 1; transform: translateY(0); transition: opacity 380ms ease, max-height 420ms ease, padding 420ms ease, border-width 420ms ease, transform 380ms ease; }",
+    ".oc-reply-live-progress-slot .oc-vsc-progress-widget.is-fading-out { opacity: 0; max-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; border-width: 0 !important; transform: translateY(-4px); pointer-events: none; }",
+    ".oc-reply-live-progress-slot .oc-vsc-prog-top { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.35; }",
+    ".oc-reply-live-progress-slot .oc-vsc-prog-ico { font-size: 13px; flex: 0 0 auto; color: var(--vscode-progressBar-background, #0078d4); }",
+    ".oc-reply-live-progress-slot .oc-vsc-progress-widget.state-completed .oc-vsc-prog-ico { color: var(--vscode-testing-iconPassed, #22c55e); }",
+    ".oc-reply-live-progress-slot .oc-vsc-progress-widget.state-error .oc-vsc-prog-ico { color: var(--vscode-testing-iconFailed, #f85149); }",
+    ".oc-reply-live-progress-slot .oc-vsc-prog-title { font-weight: 500; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }",
+    ".oc-reply-live-progress-slot .oc-vsc-prog-meta, .oc-reply-live-progress-slot .oc-vsc-prog-clock { font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; flex: 0 0 auto; }",
+    ".oc-reply-live-progress-slot .oc-vsc-prog-track { margin-top: 6px; height: 4px; border-radius: 999px; background: rgba(128,128,128,0.18); overflow: hidden; }",
+    ".oc-reply-live-progress-slot .oc-vsc-prog-fill { height: 100%; border-radius: 999px; background: var(--vscode-progressBar-background, #0078d4); width: 0%; transition: width 180ms ease-out, background-color 180ms ease; }",
+    ".oc-reply-live-progress-slot .oc-vsc-prog-fill.is-indeterminate { width: 32%; animation: ocVscIndet 1.2s ease-in-out infinite; }",
+    ".oc-reply-live-progress-slot .oc-vsc-progress-widget.state-completed .oc-vsc-prog-fill { background: var(--vscode-testing-iconPassed, #22c55e); }",
+    ".oc-reply-live-progress-slot .oc-vsc-progress-widget.state-error .oc-vsc-prog-fill { background: var(--vscode-testing-iconFailed, #f85149); }",
+    ".oc-reply-live-progress-slot .oc-vsc-prog-msg { margin-top: 5px; font-size: 11px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    "@keyframes ocVscIndet { 0% { transform: translateX(-110%); } 100% { transform: translateX(340%); } }"
+  ].join("\n");
+  doc.head.appendChild(st);
+}
 var ChatListItemRenderer = class extends Disposable {
   constructor(editorOptions2, rendererOptions, delegate, overflowWidgetsDomNode, viewModel, instantiationService, configService, logService, contextKeyService, themeService, commandService, hoverService, chatWidgetService, chatEntitlementService, chatService, chatBranchService, accessibilitySignalService, accessibilityService, environmentService, telemetryService) {
     super();
@@ -2173,6 +2201,8 @@ var ChatListItemRenderer = class extends Disposable {
     const allDeUsageHover = templateDisposables.add(new MutableDisposable());
     const allDeRunClockTimer = templateDisposables.add(new MutableDisposable());
     const allDeReplyTaskDisposables = templateDisposables.add(new DisposableStore());
+    const allDeLiveProgressSlot = append(rowContainer, $55(".oc-reply-live-progress-slot"));
+    const allDeLiveProgressTimer = templateDisposables.add(new MutableDisposable());
     const allDeRunClock = append(rowContainer, $55(".allde-run-clock"));
     const footerToolbarContainer = append(rowContainer, $55(".chat-footer-toolbar"));
     if (this.rendererOptions.noFooter) {
@@ -2239,7 +2269,7 @@ var ChatListItemRenderer = class extends Disposable {
     }));
     const connectionObserver = document.createElement("connection-observer");
     append(container3, connectionObserver);
-    const template2 = { header: header2, avatarContainer, requestHover, username, detail: detail2, allDeReplyTaskSlot, allDeReplyTaskDisposables, value: value2, requestTimestampContainer, rowContainer, elementDisposables, templateDisposables, contextKeyService, instantiationService: scopedInstantiationService, agentHover, titleToolbar, footerToolbar, footerToolbarContainer, footerDetailsContainer, disabledOverlay, checkpointToolbar, checkpointRestoreToolbar, checkpointContainer, checkpointRestoreContainer, completedResponseDisclosureDisposables, responseTokenStatsHover, feedbackSurveyWidget, allDeUsageHover, allDeRunClockTimer, allDeRunClock };
+    const template2 = { header: header2, avatarContainer, requestHover, username, detail: detail2, allDeReplyTaskSlot, allDeReplyTaskDisposables, value: value2, requestTimestampContainer, rowContainer, elementDisposables, templateDisposables, contextKeyService, instantiationService: scopedInstantiationService, agentHover, titleToolbar, footerToolbar, footerToolbarContainer, footerDetailsContainer, disabledOverlay, checkpointToolbar, checkpointRestoreToolbar, checkpointContainer, checkpointRestoreContainer, completedResponseDisclosureDisposables, responseTokenStatsHover, feedbackSurveyWidget, allDeUsageHover, allDeRunClockTimer, allDeRunClock, allDeLiveProgressSlot, allDeLiveProgressTimer };
     this.templateDataByRow.set(rowContainer, template2);
     templateDisposables.add(this._onDidUpdateViewModel.event(() => {
       if (!template2.currentElement || !this.viewModel?.sessionResource || !isEqual2(template2.currentElement.sessionResource, this.viewModel.sessionResource)) {
@@ -2612,6 +2642,8 @@ var ChatListItemRenderer = class extends Disposable {
     this.removeCompletedResponseDisclosure(templateData);
     this.hideAllDeReplyTaskBar(templateData, false);
     templateData.allDeRunClockTimer?.clear();
+    templateData.allDeLiveProgressTimer?.clear();
+    if (templateData.allDeLiveProgressSlot) { templateData.allDeLiveProgressSlot.classList.remove("has-progress", "is-fading-out"); delete templateData.allDeLiveProgressSlot.dataset.ocProgKey; delete templateData.allDeLiveProgressSlot.dataset.ocProgTimerKey; clearNode(templateData.allDeLiveProgressSlot); }
     if (templateData.allDeRunClock) {
       templateData.allDeRunClock.classList.remove("active");
       clearNode(templateData.allDeRunClock);
@@ -3937,7 +3969,148 @@ var ChatListItemRenderer = class extends Disposable {
     templateData.wasResponseComplete = element.isComplete;
     ocStampChatResponseTimestamps(element, contentForThisTurn, renderedParts, templateData);
   }
+  updateAllDeLiveProgressSlot(element, content2, templateData) {
+    const slot = templateData?.allDeLiveProgressSlot;
+    if (!slot) return;
+    ensureAllDeLiveProgressCss(slot.ownerDocument);
+    const HOLD_MS = 2200, FADE_MS = 440;
+    const msgTxt = (m2) => typeof m2 === "string" ? m2 : m2?.value || "";
+    const hideSlot = (notify) => {
+      templateData.allDeLiveProgressTimer?.clear();
+      const had = slot.classList.contains("has-progress");
+      slot.classList.remove("has-progress", "is-fading-out");
+      delete slot.dataset.ocProgKey;
+      delete slot.dataset.ocProgTimerKey;
+      clearNode(slot);
+      if (notify && had) this.fireItemHeightChange(templateData);
+    };
+    if (!isResponseVM(element) || !Array.isArray(content2) || !content2.length) { hideSlot(false); return; }
+    const now = Date.now();
+    let cand = null;
+    for (let i = content2.length - 1; i >= 0; i--) {
+      const part = content2[i];
+      if (!part || (part.kind !== "toolInvocation" && part.kind !== "toolInvocationSerialized")) continue;
+      const data = part.toolSpecificData;
+      if (!data || data.kind !== "alldeCard") continue;
+      const pk = data.presentationKind;
+      if (pk !== "terminal" && pk !== "progress") continue;
+      const metrics = Array.isArray(data.metrics) ? data.metrics : [];
+      const gm = (k) => { const m2 = metrics.find((x) => x && x.label === k); return m2 ? String(m2.value || "") : ""; };
+      let pctS = "", step = "", speed = "", size = "", eta = "", stage = "", detail = "", startedAt = now;
+      if (pk === "terminal") {
+        if (data.isError || !metrics.length) continue;
+        pctS = gm("__tp_percent"); step = gm("__tp_step"); speed = gm("__tp_speed"); size = gm("__tp_size"); eta = gm("__tp_eta"); stage = gm("__tp_stage");
+        startedAt = Number(gm("__tp_startedAt")) || now;
+        if (!pctS && !step && !speed && !size && !eta) continue;
+      } else {
+        pctS = gm("percent"); step = gm("step");
+        startedAt = Number(gm("startedAt")) || now;
+        stage = msgTxt(part.pastTenseMessage) || msgTxt(part.invocationMessage) || "";
+        detail = data.summary || "";
+      }
+      const isDone = IChatToolInvocation.isComplete(part);
+      const key = element.id + ":" + (part.toolCallId || i);
+      const rec = ocLiveProgressTracker.get(key);
+      if (!isDone) {
+        const pctNum = pctS !== "" && Number.isFinite(Number(pctS)) ? Math.max(0, Math.min(100, Number(pctS))) : void 0;
+        const stAt = rec?.startedAt || startedAt;
+        cand = { key, state: "running", pct: pctNum, step, speed, size, eta, stage, detail, startedAt: stAt, durationMs: data.durationMs };
+        ocLiveProgressTracker.set(key, { seenRunning: true, dismissed: false, completedAt: 0, startedAt: stAt });
+        break;
+      }
+      if (rec && rec.seenRunning && !rec.dismissed) {
+        if (!rec.completedAt) rec.completedAt = now;
+        if (now - rec.completedAt >= HOLD_MS + FADE_MS) {
+          rec.dismissed = true;
+          continue;
+        }
+        const endState = data.isError ? "error" : "completed";
+        const pctNum = endState === "completed" ? 100 : (pctS !== "" && Number.isFinite(Number(pctS)) ? Math.max(0, Math.min(100, Number(pctS))) : 100);
+        cand = { key, state: endState, pct: pctNum, step, speed, size, eta: "", stage, detail, startedAt: rec.startedAt || startedAt, durationMs: data.durationMs, rec };
+        break;
+      }
+    }
+    if (!cand) { hideSlot(true); return; }
+    const win = getWindow(slot);
+    if (slot.dataset.ocProgKey !== cand.key) {
+      templateData.allDeLiveProgressTimer?.clear();
+      delete slot.dataset.ocProgTimerKey;
+    }
+    let root = slot.dataset.ocProgKey === cand.key ? slot.querySelector(".oc-vsc-progress-widget") : null;
+    if (!root) {
+      clearNode(slot);
+      slot.dataset.ocProgKey = cand.key;
+      root = append(slot, $55("div.oc-vsc-progress-widget"));
+      const top = append(root, $55(".oc-vsc-prog-top"));
+      append(top, $55("span.oc-vsc-prog-ico"));
+      append(top, $55("span.oc-vsc-prog-title"));
+      append(top, $55("span.oc-vsc-prog-meta"));
+      append(top, $55("span.oc-vsc-prog-clock"));
+      append(append(root, $55(".oc-vsc-prog-track")), $55(".oc-vsc-prog-fill"));
+      append(root, $55(".oc-vsc-prog-msg"));
+    }
+    root.classList.remove("state-running", "state-completed", "state-error", "state-failed");
+    root.classList.add("state-" + cand.state);
+    const ico = root.querySelector(".oc-vsc-prog-ico");
+    if (ico) ico.className = cand.state === "running" ? "oc-vsc-prog-ico codicon codicon-loading codicon-modifier-spin" : cand.state === "error" ? "oc-vsc-prog-ico codicon codicon-error" : "oc-vsc-prog-ico codicon codicon-check";
+    const titleEl = root.querySelector(".oc-vsc-prog-title");
+    if (titleEl) titleEl.textContent = cand.stage || (cand.state === "completed" ? "已完成" : cand.state === "error" ? "执行失败" : "执行中…");
+    const metaEl = root.querySelector(".oc-vsc-prog-meta");
+    if (metaEl) metaEl.textContent = [cand.step, cand.pct !== void 0 ? Math.round(cand.pct) + "%" : ""].filter(Boolean).join(" · ");
+    const clockEl = root.querySelector(".oc-vsc-prog-clock");
+    const syncClock = () => { if (clockEl) clockEl.textContent = ocFmtElapsedSec(cand.state === "running" ? Date.now() - cand.startedAt : (cand.durationMs ?? Date.now() - cand.startedAt)); };
+    syncClock();
+    const fill = root.querySelector(".oc-vsc-prog-fill");
+    if (fill) { fill.classList.remove("is-indeterminate"); if (cand.state === "completed") fill.style.width = "100%"; else if (cand.pct !== void 0) fill.style.width = cand.pct + "%"; else fill.classList.add("is-indeterminate"); }
+    const msgEl = root.querySelector(".oc-vsc-prog-msg");
+    if (msgEl) { const sub = cand.detail || [cand.size, cand.speed, cand.eta && cand.state === "running" ? "ETA " + cand.eta : ""].filter(Boolean).join(" · "); msgEl.textContent = sub; msgEl.style.display = sub ? "" : "none"; }
+    const wasHidden = !slot.classList.contains("has-progress");
+    slot.classList.add("has-progress");
+    if (wasHidden) this.fireItemHeightChange(templateData);
+    if (cand.state === "running") {
+      slot.classList.remove("is-fading-out");
+      root.classList.remove("is-fading-out");
+      if (slot.dataset.ocProgTimerKey !== cand.key + ":run") {
+        slot.dataset.ocProgTimerKey = cand.key + ":run";
+        const tid = win.setInterval(() => { if (root.isConnected) syncClock(); }, 250);
+        templateData.allDeLiveProgressTimer.value = toDisposable(() => win.clearInterval(tid));
+      }
+    } else {
+      const rec = cand.rec || ocLiveProgressTracker.get(cand.key);
+      const elapsedDone = Math.max(0, Date.now() - (rec?.completedAt || Date.now()));
+      if (elapsedDone >= HOLD_MS) {
+        slot.classList.add("is-fading-out");
+        root.classList.add("is-fading-out");
+        if (slot.dataset.ocProgTimerKey !== cand.key + ":fade") {
+          slot.dataset.ocProgTimerKey = cand.key + ":fade";
+          const t2 = win.setTimeout(() => {
+            if (rec) rec.dismissed = true;
+            if (slot.dataset.ocProgKey === cand.key) hideSlot(true);
+          }, Math.max(40, HOLD_MS + FADE_MS - elapsedDone));
+          templateData.allDeLiveProgressTimer.value = toDisposable(() => win.clearTimeout(t2));
+        }
+      } else {
+        slot.classList.remove("is-fading-out");
+        root.classList.remove("is-fading-out");
+        if (slot.dataset.ocProgTimerKey !== cand.key + ":hold") {
+          slot.dataset.ocProgTimerKey = cand.key + ":hold";
+          const t1 = win.setTimeout(() => {
+            slot.dataset.ocProgTimerKey = cand.key + ":fade";
+            if (slot.isConnected) slot.classList.add("is-fading-out");
+            if (root.isConnected) root.classList.add("is-fading-out");
+            const t2 = win.setTimeout(() => {
+              if (rec) rec.dismissed = true;
+              if (slot.dataset.ocProgKey === cand.key) hideSlot(true);
+            }, FADE_MS);
+            templateData.allDeLiveProgressTimer.value = toDisposable(() => win.clearTimeout(t2));
+          }, Math.max(40, HOLD_MS - elapsedDone));
+          templateData.allDeLiveProgressTimer.value = toDisposable(() => win.clearTimeout(t1));
+        }
+      }
+    }
+  }
   updateCompletedResponseDisclosure(element, content2, templateData, _animateCollapse) {
+    this.updateAllDeLiveProgressSlot(element, content2, templateData);
     if (this.configService.getValue("chat.agent.collapseCompletedResponses" /* CollapseCompletedResponses */) === false) {
       this.removeCompletedResponseDisclosure(templateData);
       templateData.completedResponseDisclosureOpen = void 0;
@@ -4053,7 +4226,7 @@ var ChatListItemRenderer = class extends Disposable {
         node.classList.contains("chat-question-carousel-container") ||
         node.classList.contains("oc-qa-receipt") ||
         node.classList.contains("chat-confirmation-widget") ||
-        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget, .oc-vsc-progress-widget")
+        node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget")
       )) {
         outsideRoots.add(node);
       }
@@ -5900,7 +6073,7 @@ var ocToolBatchGroupOpenState = /* @__PURE__ */ new Map();
 var ocRunningTasksOpenState = /* @__PURE__ */ new Map();
 function ocIsRunningTaskNode(node) {
   if (!isHTMLElement(node)) return false;
-  if (node.querySelector(".chat-confirmation-widget, .chat-question-carousel-container, .oc-qa-receipt, .oc-activity-inline-visual, .oc-vsc-progress-widget.state-running")) return false;
+  if (node.querySelector(".chat-confirmation-widget, .chat-question-carousel-container, .oc-qa-receipt, .oc-activity-inline-visual")) return false;
   if (node.matches("details.allde-chat-activity.state-running")) return true;
   return !!node.querySelector(":scope > details.allde-chat-activity.state-running");
 }
