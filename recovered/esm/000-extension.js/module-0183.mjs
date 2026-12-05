@@ -388,6 +388,12 @@ var RuntimeClient = class {
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {};
     const context = this.runContexts.get(runId);
     // AllDe p28: agent-host 的确认请求按最新权限设置决定：单独允许 / 无风险的直接放行，高风险的在对话内确认并写明原因
+    // loop-guard-20261206:handler 重复调用保护的询问：不走权限设置、不学习规则；后台运行不弹窗，直接回「停止」
+    if (name === "__loop_guard__") {
+      const result = context?.background ? { allowed: false, reason: "background run: cannot ask" } : await this.ocQueueApproval(context, String(args.title || "AI \u4f3c\u4e4e\u5728\u539f\u5730\u6253\u8f6c\uff0c\u8981\u7ee7\u7eed\u5417\uff1f"), String(args.detail || ""));
+      if (!child.killed) child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, result })}\n`);
+      return;
+    }
     const ocGate = this.ocApprovalGate(context, name, args);
     if (ocGate.result) {
       if (!child.killed) child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, result: ocGate.result })}\n`);

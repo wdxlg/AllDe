@@ -46,6 +46,17 @@ var MAX_PARALLEL_TOOL_CALLS = 8;
 // loop-hardening-20261204:consts 同一工具同一参数连续失败：第 3 次提醒模型换做法，第 5 次结束本轮交还用户
 var OC_REPEAT_FAIL_WARN = 3;
 var OC_REPEAT_FAIL_STOP = 5;
+// loop-guard-20261206:consts 按「工具 + 参数」各自计数（A、B 交替也分别累计）：
+// 失败——同一签名累计失败；成功——同一签名返回与上次完全相同的结果（没有进展）。到 3 次提醒模型，到 5 次在对话里问用户继续还是停止；
+// 用户选继续就清零重新计；没有可问的通道（后台 / 值守）时，失败仍按旧规则停止，无进展只提醒不停止。
+// 轮询类工具（等待命令输出、wait）结果不变是正常的，不计「无进展」，只计失败。
+var OC_REPEAT_POLL_TOOLS = /* @__PURE__ */ new Set(["wait", "get_command_output", "wait_for_event", "bridge_wait_messages", "bridge_wait_team", "bridge_ask_user", "see_now"]);
+function ocRepeatHash(text) {
+  let h = 5381;
+  const s = String(text ?? "");
+  for (let i = 0; i < s.length; i += 1) h = (h * 33 ^ s.charCodeAt(i)) >>> 0;
+  return `${s.length}:${h.toString(36)}`;
+}
 
 var MAX_GENERIC_HISTORY_ITEMS = 40;
 
@@ -2107,28 +2118,62 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           )
         });
       }
-      // loop-hardening-20261204:repeat 同一工具同一参数连续失败：到 3 次提醒换做法，到 5 次结束本轮交还用户
+      // loop-guard-20261206:repeat 按「工具 + 参数」各自计数，失败与「结果没变」都算；到 3 次提醒，到 5 次问用户（无通道时失败才停）
       {
         let ocStopText = "";
+        const ocAsk = [];
         for (const ocDone of completedCalls) {
+          const ocName = String(ocDone.toolName ?? "");
           const ocFailed = Boolean(ocDone.toolResult && typeof ocDone.toolResult === "object" && ocDone.toolResult.isError === true);
-          let ocSig = String(ocDone.toolName ?? "");
+          let ocSig = ocName;
           try {
             const a = ocDone.call?.function?.arguments;
             ocSig += "\u0000" + (typeof a === "string" ? a : JSON.stringify(a ?? {}));
           } catch {
           }
-          if (!ocFailed) {
-            ocRepeatFail.delete(ocSig);
+          const rec = ocRepeatFail.get(ocSig) ?? { fail: 0, same: 0, last: "" };
+          const ocKey = (ocFailed ? "E" : "O") + ocRepeatHash(ocDone.toolText);
+          if (ocFailed) rec.fail += 1;
+          else rec.fail = 0;
+          if (ocFailed || OC_REPEAT_POLL_TOOLS.has(ocName)) rec.same = 0;
+          else rec.same = rec.last === ocKey ? rec.same + 1 : 1;
+          rec.last = ocKey;
+          ocRepeatFail.set(ocSig, rec);
+          const ocKind = ocFailed ? "fail" : "same";
+          const ocCount = ocFailed ? rec.fail : rec.same;
+          if (ocCount >= OC_REPEAT_FAIL_STOP) ocAsk.push({ ocDone, ocSig, ocKind, ocCount });
+          else if (ocCount >= OC_REPEAT_FAIL_WARN) messages.push({ role: "user", content: ocKind === "fail" ? `<system-reminder>\n${ocName} has now failed ${ocCount} times with exactly the same arguments in this turn. Do not repeat it unchanged: read the error, change the arguments or the approach, or ask the user.\n</system-reminder>` : `<system-reminder>\n${ocName} has now returned exactly the same result ${ocCount} times for exactly the same arguments in this turn, so repeating it is not making progress. Use the result you already have, change the arguments or the approach, or ask the user.\n</system-reminder>` });
+        }
+        for (const { ocDone, ocSig, ocKind, ocCount } of ocAsk) {
+          const ocName = String(ocDone.toolName ?? "");
+          const ocLast = String(ocDone.toolText ?? "").slice(0, 600);
+          let ocArgsShown = "";
+          try {
+            const a = ocDone.call?.function?.arguments;
+            ocArgsShown = (typeof a === "string" ? a : JSON.stringify(a ?? {})).slice(0, 400);
+          } catch {
+          }
+          const ocWhat = ocKind === "fail" ? `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u5931\u8d25\u4e86 ${ocCount} \u6b21` : `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u8c03\u7528\u4e86 ${ocCount} \u6b21\uff0c\u7ed3\u679c\u5b8c\u5168\u6ca1\u53d8`;
+          let ocVerdict;
+          if (typeof input2.askLoopGuard === "function") {
+            try {
+              ocVerdict = await input2.askLoopGuard(`AI \u4f3c\u4e4e\u5728\u539f\u5730\u6253\u8f6c\uff1a${ocWhat}\u3002\u8981\u8ba9\u5b83\u7ee7\u7eed\u5417\uff1f`, `\u53c2\u6570\uff1a${ocArgsShown}\n\n\u6700\u8fd1\u4e00\u6b21\u7ed3\u679c\uff1a${ocLast}\n\n\u5141\u8bb8 = \u7ee7\u7eed\uff08\u91cd\u65b0\u8ba1\u6570\uff09\uff1b\u62d2\u7edd = \u672c\u8f6e\u505c\u5728\u8fd9\u91cc`);
+            } catch (error2) {
+              input2.signal?.throwIfAborted();
+              ocVerdict = { allowed: false, reason: error2 instanceof Error ? error2.message : String(error2) };
+            }
+          }
+          if (ocVerdict?.allowed === true) {
+            ocRepeatFail.set(ocSig, { fail: 0, same: 0, last: "" });
+            messages.push({ role: "user", content: `<system-reminder>\nThe user saw that ${ocName} kept ${ocKind === "fail" ? "failing" : "returning the same result"} with the same arguments and chose to let you continue. Do not simply repeat it again: change the arguments or the approach.\n</system-reminder>` });
             continue;
           }
-          const ocCount = (ocRepeatFail.get(ocSig) ?? 0) + 1;
-          ocRepeatFail.set(ocSig, ocCount);
-          if (ocCount >= OC_REPEAT_FAIL_STOP) {
-            ocStopText = `已停止：${ocDone.toolName} 用完全相同的参数连续失败了 ${ocCount} 次，为避免空转浪费，本轮先停在这里。最后一次错误：${String(ocDone.toolText ?? "").slice(0, 600)}`;
-          } else if (ocCount >= OC_REPEAT_FAIL_WARN) {
-            messages.push({ role: "user", content: `<system-reminder>\n${ocDone.toolName} has now failed ${ocCount} times in a row with exactly the same arguments. Do not repeat it unchanged: read the error, change the arguments or the approach, or ask the user.\n</system-reminder>` });
+          if (ocVerdict || ocKind === "fail") {
+            ocStopText = `\u5df2\u505c\u6b62\uff1a${ocWhat}\u3002${ocVerdict ? "\u4f60\u9009\u62e9\u4e86\u5728\u8fd9\u91cc\u505c\u4e0b\u3002" : "\u4e3a\u907f\u514d\u7a7a\u8f6c\uff0c\u672c\u8f6e\u5148\u505c\u5728\u8fd9\u91cc\u3002"}\u6700\u540e\u4e00\u6b21\u7ed3\u679c\uff1a${ocLast}`;
+            break;
           }
+          // 无进展且没有可问的通道：只提醒，不停止
+          messages.push({ role: "user", content: `<system-reminder>\n${ocName} has returned exactly the same result ${ocCount} times for the same arguments. Stop repeating it; use what you have or try something different.\n</system-reminder>` });
         }
         if (ocStopText) {
           emitTrace({ type: "model", step, data: { content: ocStopText, tool_calls: [], finish_reason: "repeat_failure_guard" } });

@@ -540,6 +540,11 @@ async function dispatch(method, params) {
             ...dynamicExternalTools.filter((tool) => !reservedExternalToolNames.has(tool.name))
           ],
           // AllDe: 「权限」为每次询问时，approveTools 中的工作区工具执行前向扩展请求用户确认（不设截止时间，取消仍生效）
+          // loop-guard-20261206:ask 重复调用保护到线时在对话里问用户「继续 / 停止」；后台运行由扩展直接回「停止」
+          askLoopGuard: runId ? async (title, detail) => {
+            abortController.signal.throwIfAborted();
+            return asRecord(await requestPeer("ide/tool/approve", { runId, name: "__loop_guard__", arguments: { title, detail } }, 0, abortController.signal));
+          } : void 0,
           approveTool: runId && input2.approveTools?.length ? async (name, args) => {
             abortController.signal.throwIfAborted();
             return asRecord(await requestPeer("ide/tool/approve", { runId, name, arguments: args }, 0, abortController.signal));

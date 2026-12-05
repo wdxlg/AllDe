@@ -517,8 +517,45 @@ var OC_PERMISSION_CATEGORY_LABELS = { always: "\u65e0\u9700\u6743\u9650", termin
 // 只做保守的文本判断：宁可多问一次，也不放过；用户把该工具单独设为「允许」（或终端白名单里有完全相同的命令）时不拦。
 var OC_DG_DELETE_HEADS = /* @__PURE__ */ new Set(["rm", "rmdir", "del", "erase", "rd", "ri", "unlink", "shred", "rimraf", "trash", "remove-item", "clear-content", "format", "format-volume", "clear-disk", "initialize-disk", "wipefs", "diskpart"]);
 var OC_DG_NET_HEADS = /* @__PURE__ */ new Set(["scp", "sftp", "ftp", "rsync", "nc", "ncat", "netcat", "telnet", "ssh", "send-mailmessage", "sendmail", "mail", "mailx"]);
-var OC_DG_WRITE_HEADS = /* @__PURE__ */ new Set(["cp", "copy", "xcopy", "robocopy", "mv", "move", "ren", "rename", "copy-item", "cpi", "move-item", "mi", "tee", "out-file", "set-content", "sc", "add-content", "ac", "new-item", "ni", "touch", "mkdir", "md", "ln", "install", "dd"]);
-var OC_DG_WRAPPERS = /* @__PURE__ */ new Set(["sudo", "doas", "xargs", "env", "nohup", "time", "command", "exec", "nice", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe", "bash", "sh", "zsh", "start", "call", "&", "."]);
+var OC_DG_WRITE_HEADS = /* @__PURE__ */ new Set(["cp", "copy", "xcopy", "robocopy", "mv", "move", "ren", "rename", "copy-item", "cpi", "move-item", "mi", "tee", "out-file", "set-content", "sc", "add-content", "ac", "new-item", "ni", "touch", "mkdir", "md", "ln", "install", "dd", "truncate"]); /* dg-bypass-20261206:truncate */
+var OC_DG_WRAPPERS = /* @__PURE__ */ new Set(["sudo", "doas", "xargs", "env", "nohup", "time", "command", "exec", "nice", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe", "bash", "sh", "zsh", "start", "call", "&", ".", "busybox", "wsl", "wsl.exe", "timeout", "gtimeout", "stdbuf", "setsid", "ionice", "chroot", "runas", "watch", "unbuffer", "caffeinate"]); /* dg-bypass-20261206:wrappers */
+// dg-bypass-20261206:helpers 包装命令带值的参数（wsl -d Ubuntu、timeout -k 5、nice -n 10、runas /user:x）一并跳过
+var OC_DG_WRAPPER_VALUE_FLAGS = /* @__PURE__ */ new Set(["-d", "--distribution", "-u", "--user", "--cd", "-n", "-k", "-s", "--signal", "--kill-after", "-c", "--class", "-p"]);
+// cmd 内建命令可以把开关直接粘在命令名后面：rd/s/q、del/f/s/q、format/q
+var OC_DG_CMD_GLUED = /^(rd|rmdir|del|erase|format|copy|xcopy|move|robocopy|ren|rename|md|mkdir)((?:\/[a-z0-9:-]+)+)$/i;
+// 数据库客户端：删表 / 清库
+var OC_DG_DB_HEADS = /* @__PURE__ */ new Set(["sqlite3", "sqlite", "psql", "mysql", "mariadb", "sqlcmd", "invoke-sqlcmd", "mongo", "mongosh", "redis-cli", "duckdb", "clickhouse-client"]);
+var OC_DG_SHELL_SINKS = /(?:^|[|]\s*)(?:sudo\s+)?(?:sh|bash|zsh|dash|ksh|fish|pwsh|powershell|cmd|iex|invoke-expression|python[0-9.]*|py|node|perl|ruby|php)(?:\.exe)?\s*(?:-s\b|-\s*$|-\s*[;&|)]|$|[;&|)])/i;
+/** 无法静态判断要执行什么的命令：动态求值、编码命令、把数据当脚本交给解释器。返回原因或 undefined。 */
+function ocDgOpaqueReason(text2) {
+  const bare = ocDgUnquoted(text2);
+  if (/(?:^|[\s;&|(])(?:eval|iex|invoke-expression)(?:\s|\(|$)/i.test(bare)) return "\u547d\u4ee4\u7528 eval / Invoke-Expression \u52a8\u6001\u6267\u884c\u5b57\u7b26\u4e32\uff0c\u65e0\u6cd5\u5224\u65ad\u4f1a\u505a\u4ec0\u4e48";
+  if (/(?:^|[\s;&|(])(?:powershell|pwsh)(?:\.exe)?\b[^|;&\n]*\s-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc\w*)\s/i.test(bare + " ")) return "\u547d\u4ee4\u662f\u7f16\u7801\u540e\u7684 PowerShell\uff08-EncodedCommand\uff09\uff0c\u65e0\u6cd5\u5224\u65ad\u4f1a\u505a\u4ec0\u4e48";
+  for (const seg of bare.split(/[;&\r\n]+/)) {
+    const pipes = seg.split("|");
+    for (let i = 1; i < pipes.length; i += 1) if (OC_DG_SHELL_SINKS.test("|" + pipes[i])) return "\u547d\u4ee4\u628a\u524d\u4e00\u6b65\u7684\u8f93\u51fa\u5f53\u4f5c\u811a\u672c\u6267\u884c\uff08| sh / | iex \u4e00\u7c7b\uff09\uff0c\u65e0\u6cd5\u5224\u65ad\u4f1a\u505a\u4ec0\u4e48";
+  }
+  return void 0;
+}
+/** 内联代码（python -c、node -e 等）里的写文件调用：字面路径在工作区外时返回该路径。 */
+function ocDgInlineWriteOutside(text2, roots, cwd) {
+  if (!/(\bopen\s*\([^)]*,\s*['"][^'"]*[wax+]|writeFile|appendFile|createWriteStream|copyFile|\brenameSync\b|\bfs\.rename\b|WriteAll(?:Text|Bytes|Lines)|AppendAllText|Set-Content|Add-Content|Out-File|shutil\.(?:copy\w*|move)|os\.(?:rename|replace)|\.write_(?:text|bytes)|File\.(?:Copy|Move|Replace))/.test(text2)) return void 0;
+  for (const m of text2.matchAll(/(['"])((?:[A-Za-z]:[\\/]|\/|~[\\/]|\.\.[\\/]|%[A-Za-z_]+%|\$env:|\$HOME)[^'"\r\n]*)\1/g)) {
+    const p = m[2].replace(/\\\\/g, "\\");
+    if (/^\/(?:dev\/null|tmp\b)/i.test(p)) continue;
+    if (ocDgPathOutside(p, roots, cwd)) return p;
+  }
+  return void 0;
+}
+/** git 去掉全局选项（-C dir、-c k=v、--git-dir=…）后的子命令与其参数。 */
+function ocDgGitArgs(rest) {
+  let i = 0;
+  while (i < rest.length && rest[i].startsWith("-")) {
+    const w = rest[i];
+    i += /^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env)$/.test(w) ? 2 : 1;
+  }
+  return { sub: (rest[i] ?? "").toLowerCase(), args: rest.slice(i + 1), lower: rest.slice(i + 1).map((w) => w.toLowerCase()) };
+}
 var OC_DG_TOKEN_DELETE = /* @__PURE__ */ new Set(["delete", "remove", "rm", "rmdir", "unlink", "erase", "destroy", "purge", "wipe", "trash"]);
 var OC_DG_TOKEN_SEND = /* @__PURE__ */ new Set(["send", "post", "upload", "publish", "email", "mail", "sms", "tweet", "webhook", "notify", "share", "push", "reply", "comment"]);
 var OC_DG_TOKEN_REMOTE_WRITE = /* @__PURE__ */ new Set(["update", "add", "merge", "close", "assign", "invite", "submit", "transfer", "pay", "order", "book"]);
@@ -592,29 +629,76 @@ function ocDgSegments(text2) {
 function ocDangerousCommandReason(command, roots, cwd, depth = 0) {
   const text2 = String(command ?? "");
   if (!text2.trim() || text2.length > 2e4) return text2.length > 2e4 ? "\u547d\u4ee4\u8fc7\u957f\uff0c\u65e0\u6cd5\u5224\u65ad\u98ce\u9669" : void 0;
-  if (depth < 2) {
+  // dg-bypass-20261206:normalize 命令名里夹空引号或反引号（r''m、"r""m"、Re`move-Item）先还原再判断一次
+  if (depth < 4) {
+    const ocNorm = text2.replace(/([A-Za-z0-9_.-])(?:''|"")+(?=[A-Za-z0-9_.-])/g, "$1").replace(/`(?=[A-Za-z])/g, "");
+    if (ocNorm !== text2) {
+      const inner = ocDangerousCommandReason(ocNorm, roots, cwd, depth + 1);
+      if (inner) return inner;
+    }
+  }
+  {
+    const ocOpaque = ocDgOpaqueReason(text2);
+    if (ocOpaque) return ocOpaque;
+    const ocInline = ocDgInlineWriteOutside(text2, roots, cwd);
+    if (ocInline) return `\u547d\u4ee4\u91cc\u7684\u4ee3\u7801\u4f1a\u5199\u5165\u5de5\u4f5c\u533a\u5916\u7684\u6587\u4ef6\uff1a${ocInline}`;
+    if (/(?:^|[^\w$.])\.Delete\s*\(|\bRemove-ItemProperty\b/.test(text2)) return "\u547d\u4ee4\u4f1a\u5220\u9664\u6587\u4ef6\u6216\u6ce8\u518c\u8868\u9879";
+  }
+  if (depth < 4) {
     for (const q of text2.matchAll(/(?:^|\s)(?:-c|-command|\/c|\/k)\s+(?:"([^"]*)"|'([^']*)')/gi)) {
       const inner = ocDangerousCommandReason(q[1] ?? q[2], roots, cwd, depth + 1);
       if (inner) return inner;
     }
   }
   if (/\b(shutil\.rmtree|os\.(remove|unlink|rmdir|removedirs)|fs\.(rm|rmSync|unlink|unlinkSync|rmdir|rmdirSync|promises\.rm)|Remove-Item|\]::Delete\s*\(|DeleteFile|rmtree)\b/i.test(text2)) return "\u547d\u4ee4\u4f1a\u5220\u9664\u6587\u4ef6";
-  for (const m of ocDgUnquoted(text2).matchAll(/(^|[^0-9&>])>{1,2}\|?\s*("[^"]*"|'[^']*'|[^\s;&|<>()]+)/g)) {
+  for (const m of ocDgUnquoted(text2).matchAll(/(^|[^>])(?:[0-9*&])?>{1,2}\|?\s*("[^"]*"|'[^']*'|[^\s;&|<>()]+)/g)) { /* dg-bypass-20261206:redirect */
     if (ocDgPathOutside(m[2], roots, cwd)) return `\u547d\u4ee4\u4f1a\u5199\u5165\u5de5\u4f5c\u533a\u5916\u7684\u6587\u4ef6\uff1a${m[2]}`;
   }
   for (const segment of ocDgSegments(text2)) {
     let words = ocDgWords(segment.trim());
     for (let guard = 0; words.length && guard < 6 && OC_DG_WRAPPERS.has(ocDgHead(words[0])); guard += 1) {
       words = words.slice(1);
-      while (words.length && /^(-|\/[a-z]$)/i.test(words[0])) words = words.slice(1);
+      while (words.length && (/^(-|\/[a-z]+(:\S*)?$)/i.test(words[0]) || /^\d+(\.\d+)?[smhd]?$/.test(words[0]))) words = words.slice(OC_DG_WRAPPER_VALUE_FLAGS.has(words[0].toLowerCase()) ? 2 : 1); /* dg-bypass-20261206:wrapflags */
     }
     if (!words.length) continue;
+    // dg-bypass-20261206:glued rd/s/q → rd /s /q
+    { const g = OC_DG_CMD_GLUED.exec(words[0]); if (g) words = [g[1], ...g[2].split("/").filter(Boolean).map((x) => "/" + x), ...words.slice(1)]; }
+    // dg-bypass-20261206:varhead 命令名来自变量或命令替换（& $x -rf、$cmd -rf、"$(which rm)"），无法判断要运行什么
+    if (/^(\$|%[A-Za-z_]|`)/.test(words[0]) && words.length > 1 && !/=/.test(words[0]) && !/^[=+\-*\/]?=$|^-(eq|ne|gt|lt|ge|le|like|match|and|or|not|replace|split|join|f)$/i.test(words[1]) && !/^\$(null|true|false)$/i.test(words[0])) return "\u547d\u4ee4\u540d\u6765\u81ea\u53d8\u91cf\u6216\u547d\u4ee4\u66ff\u6362\uff0c\u65e0\u6cd5\u5224\u65ad\u4f1a\u8fd0\u884c\u4ec0\u4e48";
     const head = ocDgHead(words[0]);
     const rest = words.slice(1);
     const lower = rest.map((w) => w.toLowerCase());
     if (OC_DG_DELETE_HEADS.has(head)) return `\u547d\u4ee4\u4f1a\u5220\u9664\u6587\u4ef6\u6216\u78c1\u76d8\u5185\u5bb9\uff08${head}\uff09`;
     if (/^mkfs(\.|$)/.test(head)) return `\u547d\u4ee4\u4f1a\u683c\u5f0f\u5316\u78c1\u76d8\uff08${head}\uff09`;
     if (head === "find" && lower.some((w, i) => w === "-delete" || (w === "-exec" || w === "-execdir" || w === "-ok") && OC_DG_DELETE_HEADS.has(ocDgHead(lower[i + 1])))) return "\u547d\u4ee4\u4f1a\u5220\u9664\u6587\u4ef6\uff08find -delete\uff09";
+    // dg-bypass-20261206:more 关机重启、删注册表、robocopy 镜像删除、移到 nul、数据库删表、sed -i 写工作区外
+    if (/^(shutdown|reboot|poweroff|halt|restart-computer|stop-computer)$/.test(head)) return `\u547d\u4ee4\u4f1a\u5173\u673a\u6216\u91cd\u542f\uff08${head}\uff09`;
+    if (head === "reg" && /^(delete|import|restore|unload)$/.test(lower[0] ?? "")) return `\u547d\u4ee4\u4f1a\u4fee\u6539\u6216\u5220\u9664\u6ce8\u518c\u8868\uff08reg ${lower[0]}\uff09`;
+    if ((head === "sc" && /^(delete|config|stop)$/.test(lower[0] ?? "")) || head === "bcdedit") return `\u547d\u4ee4\u4f1a\u4fee\u6539\u7cfb\u7edf\u670d\u52a1\u6216\u542f\u52a8\u914d\u7f6e\uff08${head}\uff09`;
+    if (head === "robocopy" && lower.some((w) => w === "/mir" || w === "/purge")) return "\u547d\u4ee4\u4f1a\u5220\u9664\u76ee\u6807\u76ee\u5f55\u91cc\u591a\u51fa\u7684\u6587\u4ef6\uff08robocopy /MIR\uff09";
+    if ((head === "mv" || head === "move" || head === "move-item" || head === "mi") && /^(nul|\/dev\/null|\$null)$/i.test(rest.filter((w) => !/^[-\/]/.test(w) || /^\/dev\//.test(w)).slice(-1)[0] ?? "")) return `\u547d\u4ee4\u4f1a\u4e22\u5f03\u6587\u4ef6\uff08${head} \u5230 nul\uff09`;
+    if (OC_DG_DB_HEADS.has(head) && /\b(DROP\s+(TABLE|DATABASE|SCHEMA|VIEW|INDEX)|TRUNCATE\b|DELETE\s+FROM\s+[\w."`\[\]]+\s*(;|$|["'])|FLUSHALL|FLUSHDB|dropDatabase)/i.test(rest.join(" "))) return `\u547d\u4ee4\u4f1a\u5220\u9664\u6570\u636e\u5e93\u6570\u636e\uff08${head}\uff09`;
+    if ((head === "sed" || head === "perl" || head === "gawk") && lower.some((w) => /^-[a-z]*i/.test(w) || w === "--in-place" || w === "inplace")) {
+      const outside = rest.find((w) => !w.startsWith("-") && ocDgPathOutside(w, roots, cwd));
+      if (outside) return `\u547d\u4ee4\u4f1a\u5199\u5165\u5de5\u4f5c\u533a\u5916\u7684\u6587\u4ef6\uff1a${outside}`;
+    }
+    if (head === "git") {
+      const { sub, args: gr, lower: ga } = ocDgGitArgs(rest); /* dg-bypass-20261206:git */
+      const ocGitDiscard = sub === "reset" && ga.some((w) => w === "--hard" || w === "--merge" || w === "--keep")
+        || sub === "checkout" && (ga.some((w) => w === "-f" || w === "--force") || ga.includes("--") || ga.some((w) => w === "." || w === "*" || w === ":/"))
+        || sub === "restore" && (!gr.some((w) => w === "--staged" || /^-[A-Za-z]*S/.test(w)) || gr.some((w) => w === "--worktree" || /^-[A-Za-z]*W/.test(w)))
+        || sub === "switch" && ga.some((w) => w === "-f" || w === "--force" || w === "--discard-changes")
+        || sub === "stash" && (ga[0] === "drop" || ga[0] === "clear")
+        || sub === "branch" && gr.some((w) => /^-[A-Za-z]*D/.test(w))
+        || sub === "branch" && ga.some((w) => w === "-d" || w === "--delete") && ga.some((w) => w === "-f" || w === "--force")
+        || sub === "reflog" && ga[0] === "expire" || sub === "gc" && ga.some((w) => /^--prune=now$/.test(w))
+        || sub === "update-ref" && ga.includes("-d") || sub === "worktree" && ga[0] === "remove"
+        || sub === "filter-branch" || sub === "filter-repo";
+      if (ocGitDiscard) return `\u547d\u4ee4\u4f1a\u4e22\u5f03\u672a\u63d0\u4ea4\u7684\u6539\u52a8\u6216\u5220\u9664\u5386\u53f2\uff08git ${sub}\uff09`;
+      if (sub === "rm") return "\u547d\u4ee4\u4f1a\u5220\u9664\u6587\u4ef6\uff08git rm\uff09";
+      if (sub === "clean" && ga.some((w) => /^-[a-z]*f/.test(w) || w === "--force")) return "\u547d\u4ee4\u4f1a\u5220\u9664\u672a\u8ddf\u8e2a\u6587\u4ef6\uff08git clean\uff09";
+      if (sub === "push") return "\u547d\u4ee4\u4f1a\u5411\u8fdc\u7a0b\u63a8\u9001\uff08git push\uff09";
+    }
     if (head === "git") {
       const sub = lower.find((w) => !w.startsWith("-")) ?? "";
       if (sub === "rm") return "\u547d\u4ee4\u4f1a\u5220\u9664\u6587\u4ef6\uff08git rm\uff09";
