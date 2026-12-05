@@ -74,8 +74,19 @@ function chatHistoryAhead(hubData, localData) {
     const m = r?.message;
     return typeof m === "string" ? m : typeof m?.text === "string" ? m.text : JSON.stringify(m ?? null);
   };
+  const isSyncRetryErr = (r) => typeof r?.result?.errorDetails?.message === "string" && r.result.errorDetails.message.includes("正在同步最新内容");
   const hub = Array.isArray(hubData?.requests) ? hubData.requests : [];
-  const local = (Array.isArray(localData?.requests) ? localData.requests : []).slice(0, -1);
+  if (!hub.length) return false;
+  const localRaw = Array.isArray(localData?.requests) ? localData.requests : [];
+  const lastLocal = localRaw.length ? localRaw[localRaw.length - 1] : void 0;
+  const localAll = localRaw.filter((r, idx) => idx === localRaw.length - 1 || !isSyncRetryErr(r));
+  if (lastLocal) {
+    const lastId = typeof lastLocal.requestId === "string" && lastLocal.requestId ? lastLocal.requestId : "";
+    if (lastId && hub.some((r) => r?.requestId === lastId)) return false;
+    const lastHub = hub[hub.length - 1];
+    if (localAll.length === hub.length && text(lastHub) === text(lastLocal) && hub.slice(0, -1).every((r, i) => text(r) === text(localAll[i]))) return false;
+  }
+  const local = localAll.slice(0, -1);
   if (hub.length > local.length) return true;
   return hub.some((r, i) => text(r) !== text(local[i]));
 }
@@ -267,7 +278,7 @@ var WorkspaceHubStore = class {
           if (liveOwner?.activeChats?.includes(key)) throw new Error("这个聊天正在另一个窗口中生成回复，请等待完成后再继续。");
           const sr = String(frame2.sessionResource || "");
           const isUpdateSeamlessResume = !liveOwner && Boolean(sr && (globalThis.__ocPendingUpdateDutyTasks?.has(sr) || globalThis.__ocPendingUpdateCheckpoints?.has(sr)));
-          if (!isUpdateSeamlessResume && chatHistoryAhead(previous.data, data)) throw new Error("当前窗口的记录正在同步最新内容，请稍后重试。");
+          if (liveOwner && !isUpdateSeamlessResume && chatHistoryAhead(previous.data, data)) throw new Error("当前窗口的记录正在同步最新内容，请稍后重试。");
         }
         const id = (0, import_node_crypto26.randomUUID)();
         this.generations.set(key, { id, release });
