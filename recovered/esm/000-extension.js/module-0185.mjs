@@ -370,6 +370,18 @@ var WorkspaceHubStore = class {
    * keep the newest, tombstone the rest. Idempotent and safe to run on every
    * window start; records that are still generating are skipped.
    */
+  /** AllDe: 去重时直接移除多余的那份记录文件，不写删除标记。
+   * 写删除标记（deleted:true）会被各窗口当成“这个对话被删了”，连同还在的那份一起从列表里拿掉。
+   */
+  async dropSupersededChatRecord(key) {
+    if (!safeKey(key)) throw new Error("Invalid chat key.");
+    if (this.generations.has(key)) return;
+    await this.transaction(key, async () => {
+      const value = await this.readChat(key);
+      if (!value) return;
+      await fs3.rm(this.file("chats", key), { force: true });
+    });
+  }
   async sweepSupersededChatRecords() {
     const chats = await this.listChats();
     const byResource = /* @__PURE__ */ new Map();
@@ -384,7 +396,7 @@ var WorkspaceHubStore = class {
       const ordered = [...rows].sort((a, b) => b.updatedAt - a.updatedAt || b.revision - a.revision);
       for (const loser of ordered.slice(1)) {
         try {
-          await this.deleteChatByKey(loser.key);
+          await this.dropSupersededChatRecord(loser.key);
           swept++;
         } catch {
         }
