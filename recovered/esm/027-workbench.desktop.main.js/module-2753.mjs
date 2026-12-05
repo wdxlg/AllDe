@@ -76,7 +76,7 @@ var AgentSessionHoverWidget = class extends Disposable {
       this.domNode.textContent = typeof tooltip === "string" ? tooltip : tooltip.value;
       return;
     }
-    const modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel" /* Chat */, this.cts.token, "AgentSessionHoverWidget#loadModel");
+    let modelRef; try { modelRef = await this.chatService.acquireOrLoadSession(this.session.resource, "panel" /* Chat */, this.cts.token, "AgentSessionHoverWidget#loadModel"); } catch { modelRef = void 0; } /* hark-listfix-20261206: 加载失败时显示简要信息，不再一直转圈/空白 */
     if (this._store.isDisposed) {
       modelRef?.dispose();
       return;

@@ -474,9 +474,7 @@ var AgentSessionRenderer = class extends Disposable {
     if (this.options.disableHover) {
       return;
     }
-    if (!isSessionInProgressStatus(session.element.status) && session.element.isRead()) {
-      return;
-    }
+    /* hark-listfix-20261206: 已读、已完成的对话也显示悬停预览（原来只有运行中/未读才有，所以时有时无） */
     const reducedDelay = session.element.status === 3 /* NeedsInput */;
     template2.elementDisposable.add(
       this.hoverService.setupDelayedHover(template2.element, () => this.buildHoverContent(session.element), { groupId: "agent.sessions", reducedDelay })

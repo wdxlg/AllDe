@@ -443,7 +443,8 @@ var ChatSessionStore = class extends Disposable {
             try {
               const wsFsPath = URI.parse(wsUri).fsPath;
               const sessUriStr = LocalChatSessionUri.forSession(sessionId).toString();
-              if (wsFsPath) {
+              let ocWsExisting; try { ocWsExisting = (JSON.parse(this.storageService.get("allde.chat.sessionWorkspaces", -1 /* APPLICATION */) || "{}") || {})[sessUriStr]; } catch {}
+              if (wsFsPath && !ocWsExisting) { /* hark-listfix-20261206: 共享记录里的工作区是发布它的窗口的工作区，只在对话还没有工作区时补上，不再覆盖，分类数量不再跳 */
                 this._ocApplyingSharedStorage = true;
                 try {
                   this.ocMergeStorageMapKey("allde.chat.sessionWorkspaces", {
@@ -462,7 +463,7 @@ var ChatSessionStore = class extends Disposable {
           const picked = rec.data.inputState?.selectedModel, last = Array.isArray(rec.data.requests) ? rec.data.requests.at(-1) : void 0;
           const modelLabel = picked?.metadata?.name || picked?.metadata?.id || picked?.identifier || last?.modelMetadata?.name || last?.modelId;
           const ocModelLabel = typeof modelLabel === "string" ? modelLabel.slice(0, 220) : cur?.ocModelLabel;
-          const effectiveMsgDate = Math.max(lastMsgMs, updatedMs);
+          const effectiveMsgDate = rec.lastMessageAt ? lastMsgMs : updatedMs; /* hark-listfix-20261206: 列表时间只看最后一条消息，共享记录被重新保存（打开、悬停、切模型）不再把时间刷成现在 */
           if (!cur || (ocModelLabel && ocModelLabel !== cur.ocModelLabel) || effectiveMsgDate > (cur.lastMessageDate || 0) || cur.lastResponseState !== desiredState || (resolvedTitle && cur.title !== resolvedTitle)) {
             const createdMs = cur?.timing?.created || rec.data.creationDate || effectiveMsgDate;
             index.entries[sessionId] = {
@@ -526,15 +527,18 @@ var ChatSessionStore = class extends Disposable {
             isRemoteStreaming: false,
             title: normContent.customTitle || ""
           });
-          if (!index.entries[sessionId] || fMtime > (index.entries[sessionId].lastMessageDate || 0)) {
+          const ocLastReq = Array.isArray(normContent.requests) ? normContent.requests.at(-1) : void 0;
+          const ocMsgVals = [normContent.lastMessageDate, ocLastReq?.timestamp, ocLastReq?.responseTimestamp, ocLastReq?.modelState?.completedAt].filter((v) => typeof v === "number" && Number.isFinite(v) && v > 0);
+          const ocMsgMs = ocMsgVals.length ? Math.max(...ocMsgVals) : (fMtime || Date.now()); /* hark-listfix-20261206: 用消息时间，不用文件修改时间 */
+          if (!index.entries[sessionId] || ocMsgMs > (index.entries[sessionId].lastMessageDate || 0)) {
             const firstMsg = normContent.requests?.[0]?.message;
             const fallbackTitle = (typeof firstMsg === "string" ? firstMsg : firstMsg?.text || "")?.trim()?.slice(0, 80) || "Chat";
             index.entries[sessionId] = {
               ...index.entries[sessionId],
               sessionId,
               title: normContent.customTitle || index.entries[sessionId]?.title || fallbackTitle,
-              lastMessageDate: Math.max(fMtime || Date.now(), index.entries[sessionId]?.lastMessageDate || 0),
-              timing: index.entries[sessionId]?.timing || { created: normContent.creationDate || fMtime || Date.now(), lastRequestStarted: fMtime, lastRequestEnded: fMtime },
+              lastMessageDate: Math.max(ocMsgMs, index.entries[sessionId]?.lastMessageDate || 0),
+              timing: index.entries[sessionId]?.timing || { created: normContent.creationDate || ocMsgMs, lastRequestStarted: ocMsgMs, lastRequestEnded: ocMsgMs },
               initialLocation: normContent.initialLocation || "panel",
               hasPendingEdits: false,
               isEmpty: false,
