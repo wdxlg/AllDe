@@ -526,6 +526,7 @@ var ChatEditingSession = class extends Disposable {
             initialContent = "";
           }
         }
+        const ocExisted = Boolean(this._getEntry(resource)); /* stale-restore-20261206:existed */
         const entry = await this._getOrCreateModifiedFileEntry(resource, 1 /* Abort */, telemetryInfo, initialContent);
         if (entry) {
           await this._acceptStreamingEditsStart(responseModel, undoStopId, resource);
@@ -539,7 +540,9 @@ var ChatEditingSession = class extends Disposable {
           }
           snapshots.set(resource, initialContent);
         } else {
-          await entry?.save();
+          // stale-restore-20261206:extsave 只有用户自己敲过的未保存改动才先保存；对话机制留下的「未保存」以磁盘为准
+          if (ocExisted && entry && entry._textModelChangeService?.allEditsAreFromUs === true && typeof entry.revertToDisk === "function") await entry.revertToDisk();
+          else await entry?.save();
           snapshots.set(resource, entry && this._getCurrentTextOrNotebookSnapshot(entry));
         }
         entry?.startExternalEdit();
@@ -765,7 +768,10 @@ var ChatEditingSession = class extends Disposable {
       } else {
         entry = await this._getOrCreateModifiedFileEntry(snapshotEntry.resource, 1 /* Abort */, snapshotEntry.telemetryInfo);
         if (entry) {
-          const restoreToDisk = snapshotEntry.state === 0 /* Modified */;
+          let restoreToDisk = snapshotEntry.state === 0 /* Modified */;
+          // stale-restore-20261206:restore 磁盘内容已被别处改过（终端、git、其他对话）时不再用旧快照覆盖编辑器，
+          // 否则文件会无故变成「未保存」，之后一保存 / 保留 / 再次改动就把磁盘上的新内容写回旧版本
+          if (restoreToDisk && typeof snapshotEntry.current === "string" && typeof entry.getCurrentContents === "function" && entry.getCurrentContents() !== snapshotEntry.current) restoreToDisk = false;
           await entry.restoreFromSnapshot(snapshotEntry, restoreToDisk);
         }
       }
