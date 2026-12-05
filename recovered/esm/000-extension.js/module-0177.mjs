@@ -3557,10 +3557,17 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       }
     };
     let ocDutyTurnUse = null;
+    let ocDutyCancelSub = null;
     let ocDutyCleanupKey = "";
     let ocDutyCleanupEntry = null;
     const ocDutySubLeases = [];
     try {
+      if (!parallelJob && !branchPlan && !token.isCancellationRequested) {
+        const ocTurnSessRes = ocSessionResourceString(request?.sessionResource);
+        if (ocTurnSessRes) {
+          try { globalThis.__ocDuty?.endSessionUse?.(ocTurnSessRes, { cancelDirect: true }); } catch {}
+        }
+      }
       if (shouldCreateChatTask(Boolean(folder), branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested) {
         try {
           chatTask = chatTaskBridge.ensureNativeChatTask(chatTaskOwnerId, chatOverviewModel, prompt);
@@ -4019,9 +4026,17 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
             ocDutyLiveEntry.reattachTaskId = String(pendingDuty.taskId);
           }
         }
-        try {
-          ocDutyTurnUse = globalThis.__ocDuty?.beginUse?.(String(effectiveModel || "").trim(), { kind: "chat", label: ocDutyUsageLabel, sessionResource: sessResStr });
-        } catch {}
+        if (!token.isCancellationRequested) {
+          try {
+            ocDutyTurnUse = globalThis.__ocDuty?.beginUse?.(String(effectiveModel || "").trim(), { kind: "chat", label: ocDutyUsageLabel, sessionResource: sessResStr, replaceSession: !parallelJob && !branchPlan });
+          } catch {}
+          try {
+            ocDutyCancelSub = token.onCancellationRequested(() => {
+              try { ocDutyTurnUse?.dispose?.(); } catch {}
+              for (const l of ocDutySubLeases) { try { l?.dispose?.(); } catch {} }
+            });
+          } catch {}
+        }
         if (sessResStr && ocDutyTurnUse) {
           void (async () => {
             try {
@@ -4528,6 +4543,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       };
     } finally {
       if (ocActiveTurnKey) ocActiveTurns.delete(ocActiveTurnKey);
+      try { ocDutyCancelSub?.dispose?.(); } catch {}
       try { ocDutyTurnUse?.dispose?.(); } catch {}
       for (const l of ocDutySubLeases) { try { l?.dispose?.(); } catch {} }
       try {

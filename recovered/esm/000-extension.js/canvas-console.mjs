@@ -692,6 +692,7 @@ export class CanvasConsole {
         models: () => this.dutyModels(),
         ask: (name, text, opts) => this.dutyAsk(name, text, opts),
         beginUse: (name, info) => this.dutyBeginUse(name, info),
+        endSessionUse: (sessionResource, opts) => this.dutyEndSessionUse(sessionResource, opts),
         onChange: (fn) => this.dutyOnChange(fn),
         activeChatFor: (owner, actor, args, ref) => this.findActiveDutyChat(owner, actor, args, ref),
         requestFor: (owner, actor) => this.findActiveDutyDirect(owner, actor),
@@ -2207,13 +2208,19 @@ export class CanvasConsole {
   dutyBeginUse(name, info = {}) {
     const rawName = String(name || "").replace(/^oc-duty:/i, "").trim();
     if (!rawName) return { id: "", update() {}, dispose() {} };
+    const sessRes = String(info?.sessionResource || "").trim();
+    if (info?.replaceSession && sessRes) {
+      for (const [uid, u] of [...this.dutyUses.entries()]) {
+        if (String(u?.sessionResource || "").trim() === sessRes) this.dutyUses.delete(uid);
+      }
+    }
     const entry = {
       id: "duse_" + (++this.dutyUseSeq) + "_" + Date.now().toString(36),
       name: rawName,
       nameLower: rawName.toLowerCase(),
       kind: String(info?.kind || "other"),
       label: oneLine(info?.label || "", 160),
-      sessionResource: String(info?.sessionResource || ""),
+      sessionResource: sessRes,
       at: this.now()
     };
     this.dutyUses.set(entry.id, entry);
@@ -2239,6 +2246,34 @@ export class CanvasConsole {
         if (this.dutyUses.delete(entry.id)) this.dutyScheduleCheck();
       }
     };
+  }
+  dutyEndSessionUse(sessionResource, opts = {}) {
+    const sr = String(sessionResource || "").trim();
+    if (!sr) return false;
+    const nameFilter = String(opts?.name || "").trim().toLowerCase();
+    const exceptId = String(opts?.exceptId || "").trim();
+    let changed = false;
+    for (const [uid, u] of [...this.dutyUses.entries()]) {
+      if (exceptId && uid === exceptId) continue;
+      if (String(u?.sessionResource || "").trim() !== sr) continue;
+      if (nameFilter && u?.nameLower !== nameFilter) continue;
+      if (this.dutyUses.delete(uid)) changed = true;
+    }
+    if (opts?.cancelDirect) {
+      const staleDirect = this.dutyDirect.filter((d) =>
+        d &&
+        !d.detachedForUpdate &&
+        (d.status === "queued" || d.status === "claimed") &&
+        String(d.liveChat?.sessionResource || "").trim() === sr &&
+        (!nameFilter || String(d.name || "").trim().toLowerCase() === nameFilter)
+      );
+      for (const d of staleDirect) {
+        this.dutyDirectEnd(d.id, "failed", "已切换模型，上一轮请求已取消。", undefined, "cancelled");
+        changed = true;
+      }
+    }
+    if (changed) this.dutyModelsCheck();
+    return changed;
   }
   dutyModels() {
     const out = [];
@@ -2392,6 +2427,17 @@ export class CanvasConsole {
       }
     }
     this.dutyDirect = this.dutyDirect.filter((x) => x.id !== id);
+    if (reason === "cancelled") {
+      const cancelSess = String(liveEndRef?.sessionResource || "").trim();
+      const cancelName = String(d.name || "").trim().toLowerCase();
+      if (cancelSess) {
+        for (const [uid, u] of [...this.dutyUses.entries()]) {
+          if (String(u?.sessionResource || "").trim() === cancelSess && (!cancelName || u?.nameLower === cancelName)) {
+            this.dutyUses.delete(uid);
+          }
+        }
+      }
+    }
     const c = this.dutyClaims.get(id);
     if (c && c.status === "claimed") {
       c.status = reason === "cancelled" ? "cancelled" : d.status;
