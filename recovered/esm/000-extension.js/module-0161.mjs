@@ -760,7 +760,7 @@ function ocDpapiBatch(items) {
 // Fix 38: Arena 模型助手导入只镜像助手当前显示的内容——设置 → API 里的分类密钥卡片（不含地区子密钥）+ 设置 → 模型里启用的第三方提供商；
 // 模型列表取运行中助手的 /v1/models（按各分类密钥），助手未运行时才用它保存的列表；不再把旧路径 / 内置镜像 / 空分类都列出来。
 var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "official", "kiro", "workbuddy", "workbuddy-cn", "workbuddy-intl", "qoder", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "sesame", "sesamelite", "hark", "plugin"];
-var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", official: "官方", kiro: "Kiro", workbuddy: "WorkBuddy", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国际版", qoder: "Qoder", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国际版", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", plugin: "插件" };
+var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", official: "官方", kiro: "Kiro", workbuddy: "WorkBuddy", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国际版", qoder: "Qoder", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国际版", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
 function ocArenaEnabledModels(p) {
   return [...new Set((Array.isArray(p?.Models) ? p.Models : []).filter((m) => m && m.Enabled !== false).map((m) => String(m.ModelId || m.Id || "").trim()).filter(Boolean))];
 }
@@ -783,13 +783,15 @@ function ocDetectArena(found) {
     const baseUrl = "http://127.0.0.1:" + g.port + "/v1";
     targets.push({ name: "Arena 模型助手 · 全局 API", baseUrl, arenaKind: "all", saved: [] }); jobs.push({ c: g.encryptedApiKey || "", e: "" });
     const ciphers = { ...(g.encryptedRegionApiKeys || {}), ...(g.encryptedCategoryApiKeys || {}) };
-    for (const kind of OC_ARENA_KINDS) {
+    // arena-autodetect-20261206-kinds: 除内置分类外，助手新增的分类密钥也自动识别（无需更新 AllDe）
+    const ocKinds = [...new Set([...OC_ARENA_KINDS, ...Object.keys(ciphers).filter((k) => /^[a-z0-9][a-z0-9_-]{0,40}$/i.test(k))])];
+    for (const kind of ocKinds) {
       const c = ciphers[kind];
       const cipher = typeof c === "string" ? c : c?.encryptedApiKey || c?.cipher || "";
       if (!cipher) continue;
       // 助手未运行时的退路：它自己在「设置 → 模型」里保存的该分类模型列表
       const snap = extProviders.find((p) => String(p?.PresetId || "").toLowerCase() === kind && p.Enabled !== false);
-      targets.push({ name: "Arena 模型助手 · " + (OC_ARENA_LABELS[kind] || kind), baseUrl, arenaKind: kind, saved: snap ? ocArenaEnabledModels(snap) : [] }); jobs.push({ c: cipher, e: "" });
+      targets.push({ name: "Arena 模型助手 · " + (OC_ARENA_LABELS[kind] || kind), baseUrl, arenaKind: kind, arenaLabelGuess: !OC_ARENA_LABELS[kind] /* arena-autodetect-20261206-guess */, saved: snap ? ocArenaEnabledModels(snap) : [] }); jobs.push({ c: cipher, e: "" });
     }
   }
   for (const p of extProviders) {
@@ -803,7 +805,7 @@ function ocDetectArena(found) {
     jobs.push({ c: p.ProtectedApiKey || p.protectedApiKey || "", e: "ArenaCompanion.ExternalModels.v1" });
   }
   const keys = ocDpapi(jobs.map((j) => j.c ? j : { c: "", e: "" }));
-  targets.forEach((t, i) => found.push({ source: "Arena 模型助手", app: "arena", name: t.name, baseUrl: t.baseUrl, models: t.models || [], apiKey: keys[i] || "", note: t.note || "", arenaKind: t.arenaKind, arenaSaved: t.saved, arenaPorts: ports }));
+  targets.forEach((t, i) => found.push({ source: "Arena 模型助手", app: "arena", name: t.name, baseUrl: t.baseUrl, models: t.models || [], apiKey: keys[i] || "", note: t.note || "", arenaKind: t.arenaKind, arenaLabelGuess: !!t.arenaLabelGuess /* arena-autodetect-20261206-pass */, arenaSaved: t.saved, arenaPorts: ports }));
 }
 async function ocArenaGetJson(url, apiKey, ms) {
   const res = await fetch(url, { headers: apiKey ? { Authorization: "Bearer " + apiKey } : {}, signal: AbortSignal.timeout(ms) });
@@ -827,6 +829,7 @@ async function ocArenaResolveLive(all) {
       try {
         const r = await ocArenaGetJson(baseUrl + "/models", f.apiKey, 15e3);
         const ids = r.ok && Array.isArray(r.json?.data) ? r.json.data.map((m) => String(m?.id || "")).filter(Boolean) : null;
+        if (ids && f.arenaLabelGuess && ids.length) { /* arena-autodetect-20261206-name: 未知分类按模型前缀命名（如「Dia：xxx」→ Dia） */ const pm = /^([^：:/]{1,24})[：:/]/.exec(ids[0]); if (pm && ids.every((x) => x.startsWith(pm[1]))) f.name = "Arena 模型助手 · " + pm[1]; }
         if (ids) { f.models = [...new Set(ids)]; if (!f.models.length && f.arenaKind !== "all") drop.add(f); f.note = "助手实时模型" + (moved && f.arenaKind === "all" ? " · " + moved : ""); return; }
       } catch {}
       f.models = f.arenaSaved || []; f.note = "实时获取失败，模型为助手保存的列表";
@@ -1332,6 +1335,54 @@ async function ocArenaQuickConnect(context) {
   await fetchProviderQuota(saved, primary.apiKey || (await context.secrets.get(providerSecretKey(saved.id)) || ""), { force: true }).catch(() => null);
   return { saved, count: models.length };
 }
+// arena-autodetect-20261206-sync: 接入过 Arena 模型助手后，自动跟随助手的分类与模型——新分类自动加入、模型列表随助手更新、端口变化自动改；
+// 只在助手实时应答时同步（不拿保存的旧列表覆盖），不删除任何提供商；用户手动移除的分类不再加回
+var OC_ARENA_SKIP_KEY = "allde.arena.autosync.skip.v1";
+var ocArenaSyncing = false;
+function ocArenaKeySig(key) {
+  return require("crypto").createHash("sha256").update(String(key || ""), "utf8").digest("hex").slice(0, 32);
+}
+function ocArenaIsArenaProvider(p, key) {
+  if (!p) return false;
+  if (p.source === "Arena 模型助手") return true;
+  try { return !!recognizeProvider({ baseUrl: p.baseUrl, name: p.name, source: p.source, apiKey: key || "" }).isArena; } catch { return false; }
+}
+async function ocArenaAutoSync(context) {
+  if (ocArenaSyncing) return 0;
+  ocArenaSyncing = true;
+  let n = 0;
+  try {
+    const list0 = ocLoadProviders(context);
+    const keyOf = new Map();
+    for (const p of list0) keyOf.set(p.id, (await context.secrets.get(providerSecretKey(p.id))) || "");
+    if (!list0.some((p) => ocArenaIsArenaProvider(p, keyOf.get(p.id)))) return 0;
+    const found = [];
+    ocDetectArena(found);
+    if (!found.some((f) => f && f.app === "arena" && f.arenaKind)) return 0;
+    await ocArenaResolveLive(found);
+    const live = found.filter((f) => f && f.app === "arena" && f.arenaKind && f.apiKey && String(f.note || "").startsWith("助手实时模型") && Array.isArray(f.models) && f.models.length);
+    if (!live.length) return 0;
+    const skip = new Set(context.globalState.get(OC_ARENA_SKIP_KEY) || []);
+    for (const f of live) {
+      const models = [...new Set(f.models)];
+      const fresh = ocLoadProviders(context);
+      const hit = fresh.find((p) => keyOf.has(p.id) && keyOf.get(p.id) === f.apiKey && ocArenaIsArenaProvider(p, f.apiKey));
+      if (hit) {
+        const sameModels = JSON.stringify([...(hit.models || [])].sort()) === JSON.stringify([...models].sort());
+        if (sameModels && hit.baseUrl === ocNormalizeBaseUrl(f.baseUrl)) continue;
+        await ocUpsertProvider(context, { id: hit.id, name: hit.name, baseUrl: f.baseUrl, models: sameModels ? hit.models : models, protocol: hit.protocol, modelMeta: hit.modelMeta, source: hit.source || "Arena 模型助手" });
+        n++;
+      } else {
+        if (skip.has(ocArenaKeySig(f.apiKey))) continue;
+        if (fresh.some((p) => ocArenaIsArenaProvider(p, keyOf.get(p.id)) && p.name === f.name)) continue;
+        const saved = await ocUpsertProvider(context, { name: f.name, baseUrl: f.baseUrl, models, protocol: "openai-chat-completions", source: "Arena 模型助手" }, f.apiKey);
+        keyOf.set(saved.id, f.apiKey);
+        n++;
+      }
+    }
+  } catch {} finally { ocArenaSyncing = false; }
+  return n;
+}
 // scrollbar-unify-20261128
 var OC_SB_UNIFY = "/* scrollbar-unify-20261128: 滚动条统一成原生样式（10px、方角、无箭头、主题色） */ ::-webkit-scrollbar{width:10px!important;height:10px!important;background:transparent!important} ::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important} ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent!important;border:0!important;box-shadow:none!important} ::-webkit-scrollbar-thumb{background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))!important;border:0!important;border-radius:0!important;background-clip:border-box!important;box-shadow:none!important;min-height:20px} ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))!important} ::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))!important}";
 var OC_IMPORT_JS = "let IMP=[],IMPM={},IMPSEL={},IMPMISS=[],IMPIC={},OPG=new Set(),OPI=new Set();\n// AllDe: 模型搜索——IMPQ 为搜索词；搜索时用独立的折叠集合（FCG/FCI），清空搜索即恢复原展开状态（OPG/OPI 不被改动）\nlet IMPQ=\"\",FCG=new Set(),FCI=new Set(),IMPAF=new Set(),IMPQT=0,IMPCOMP=false;\nfunction ocIc(app){const v=IMPIC[app];if(v&&v[2])return '<img class=\"appic img\" alt=\"\" src=\"'+v[2]+'\">';return '<span class=\"appic ic-'+esc(app||\"other\")+'\">'+esc(v?v[1]:\"?\")+'</span>';}\nfunction ocImpGroups(){const groups={},order=[];IMP.forEach((f,i)=>{if(!groups[f.app]){groups[f.app]={name:f.appName,items:[]};order.push(f.app);}groups[f.app].items.push(i);});return {groups,order};}\nfunction ocImpQ(){return IMPQ.trim().toLowerCase();}\nfunction ocImpMs(i){const M=IMPM[i];return Array.isArray(M)?M:(IMP[i].models||[]);}\nfunction ocImpMatch(i){const q=ocImpQ();const ms=ocImpMs(i);return q?ms.filter(m=>String(m).toLowerCase().includes(q)):ms;}\nfunction ocImpOff(i){return !!(IMP[i].dup||IMP[i].done);}\n// 搜索时导入只取「已选且匹配」的模型\nfunction ocImpPicked(i){const s=IMPSEL[i]||(IMPSEL[i]=new Set(ocImpMs(i)));return ocImpMatch(i).filter(m=>s.has(m));}\nfunction ocImpVisible(){const q=ocImpQ();if(!q)return null;const {groups,order}=ocImpGroups();const out=[];order.forEach(app=>{const rows=groups[app].items.filter(i=>ocImpMatch(i).length);if(rows.length)out.push({app,rows});});return out;}\nfunction ocImpHl(m){const s=String(m),q=ocImpQ();if(!q)return esc(s);const k=s.toLowerCase().indexOf(q);if(k<0)return esc(s);return esc(s.slice(0,k))+'<mark>'+esc(s.slice(k,k+q.length))+'</mark>'+esc(s.slice(k+q.length));}\nfunction ocImpRender(){const B=$(\"impBody\");const {groups,order}=ocImpGroups();const q=ocImpQ();\nlet I=$(\"impQ\");const had=!!I&&B.contains(I);const foc=had&&document.activeElement===I,ss=foc?I.selectionStart:0,se=foc?I.selectionEnd:0;\nif(!had){B.innerHTML='<div id=\"impHead\"></div><div class=\"imp-search\"><input id=\"impQ\" type=\"text\" placeholder=\"搜索模型\" autocomplete=\"off\" spellcheck=\"false\"><button class=\"ghost sm\" id=\"impQClear\" title=\"清空搜索\">✕</button></div><div id=\"impList\"></div>';I=$(\"impQ\");I.value=IMPQ;}\nB.querySelector(\".imp-search\").classList.toggle(\"hidden\",!IMP.length);$(\"impQClear\").classList.toggle(\"hidden\",!IMPQ);\nconst vis=ocImpVisible();\nlet left,allTxt;\nif(vis){left=0;vis.forEach(v=>v.rows.forEach(i=>{if(!ocImpOff(i)&&ocImpPicked(i).length)left++;}));allTxt='导入匹配';}\nelse{left=IMP.filter(f=>!f.dup&&!f.done).length;allTxt='全部导入';}\nlet hd='<div class=\"imp-hd\"><div class=\"grow\"><div class=\"name\">从其他软件导入</div><div class=\"muted\">'+(IMP.length?'找到 '+IMP.length+' 个配置，来自 '+order.length+' 个软件。点软件展开配置，点配置展开模型。':'没有找到可导入的配置')+'</div></div><button id=\"impAll\" class=\"primary\"'+(left?'':' disabled')+'>'+allTxt+(left?' ('+left+')':'')+'</button><button id=\"impClose\">关闭</button></div>';\n$(\"impHead\").innerHTML=hd;\nlet h='';\nif(vis){const loading=Object.keys(IMPM).filter(k=>IMPM[k]===\"loading\").length;\nlet n=0;vis.forEach(v=>v.rows.forEach(i=>{n+=ocImpMatch(i).length;}));\nh+='<div class=\"imp-qinfo muted\">'+(n?'匹配 '+n+' 个模型':'没有匹配「'+esc(IMPQ.trim())+'」的模型')+(loading?'（正在获取 '+loading+' 个配置的模型…）':'')+'</div>';\nh+=vis.map(v=>{const app=v.app,g=groups[app],open=!FCG.has(app);const gl=v.rows.filter(i=>!ocImpOff(i)&&ocImpPicked(i).length).length;\nreturn '<div class=\"imp-grp'+(open?' open':'')+'\"><div class=\"imp-gh\" data-g=\"'+esc(app)+'\"><span class=\"chev\"></span>'+ocIc(app)+'<span class=\"name grow\">'+esc(g.name)+'</span><span class=\"muted\">'+v.rows.length+' / '+g.items.length+' 个配置匹配</span><button class=\"sm'+(gl?' primary':'')+'\" data-gi=\"'+esc(app)+'\"'+(gl?'':' disabled')+'>'+(gl?'导入匹配 ('+gl+')':'无可导入')+'</button></div>'+(open?'<div class=\"imp-items\">'+v.rows.map(ocImpRow).join(\"\")+'</div>':'')+'</div>';}).join(\"\");}\nelse h+=order.map(app=>{const g=groups[app],open=OPG.has(app),gl=g.items.filter(i=>!IMP[i].dup&&!IMP[i].done).length;\nreturn '<div class=\"imp-grp'+(open?' open':'')+'\"><div class=\"imp-gh\" data-g=\"'+esc(app)+'\"><span class=\"chev\"></span>'+ocIc(app)+'<span class=\"name grow\">'+esc(g.name)+'</span><span class=\"muted\">'+g.items.length+' 个配置</span><button class=\"sm'+(gl?' primary':'')+'\" data-gi=\"'+esc(app)+'\"'+(gl?'':' disabled')+'>'+(gl?'导入全部 ('+gl+')':'已全部导入')+'</button></div>'+(open?'<div class=\"imp-items\">'+g.items.map(ocImpRow).join(\"\")+'</div>':'')+'</div>';}).join(\"\");\n$(\"impList\").innerHTML=h;\nif(foc){I.focus();try{I.setSelectionRange(ss,se);}catch{}}}\nfunction ocImpRow(i){const f=IMP[i],M=IMPM[i],off=!!(f.dup||f.done),q=ocImpQ(),open=q?!FCI.has(i):OPI.has(i);const all=Array.isArray(M)?M:f.models;const ms=q?ocImpMatch(i):all;\nconst st=f.done?'<span class=\"tag ok\">已导入</span>':f.dup?'<span class=\"tag\">'+esc(f.dup)+'</span>':'';\nconst key=f.hasKey||f.local?'':'<span class=\"tag warn\">无密钥</span>';\nconst cnt=all.length?(q?ms.length+' / '+all.length+' 个模型匹配':all.length+' 个模型'):'';\nlet r='<div class=\"imp-row'+(off?' off':'')+(open?' open':'')+'\"><div class=\"imp-main\" data-r=\"'+i+'\"><span class=\"chev\"></span><div class=\"grow\"><div class=\"imp-t\"><span class=\"name\">'+esc(f.name)+'</span>'+st+key+'</div><div class=\"muted\">'+esc(f.baseUrl)+(cnt?' · '+cnt:'')+(f.note?' · '+esc(f.note):'')+'</div></div><button class=\"sm'+(off?'':' primary')+'\" data-ii=\"'+i+'\"'+(off?' disabled':'')+'>导入</button></div>';\nif(open){const sel=IMPSEL[i]||(IMPSEL[i]=new Set(all));const ns=q?ms.filter(m=>sel.has(m)).length:sel.size;r+='<div class=\"imp-models\">';\nr+='<div class=\"row\"><span class=\"muted grow\">'+(M===\"loading\"?'正在获取模型…':ms.length?'已选 '+ns+' / '+ms.length+(q?'（仅匹配项）':''):'没有获取到模型（服务未运行或密钥无效），仍可直接导入')+'</span><button class=\"ghost sm\" data-fm=\"'+i+'\"'+(M===\"loading\"?' disabled':'')+'>获取</button>'+(ms.length?'<button class=\"ghost sm\" data-sa=\"'+i+'\">全选</button><button class=\"ghost sm\" data-sn=\"'+i+'\">全不选</button><button class=\"primary sm\" data-im=\"'+i+'\"'+(ns&&!off?'':' disabled')+'>导入所选</button>':'')+'</div>';\nif(ms.length)r+='<div class=\"chips\">'+ms.map(m=>'<label class=\"chip'+(sel.has(m)?' on':'')+'\"><input type=\"checkbox\" data-mc=\"'+i+'\" value=\"'+esc(m)+'\"'+(sel.has(m)?' checked':'')+'>'+ocImpHl(m)+'</label>').join(\"\")+'</div>';\nr+='</div>';}\nreturn r+'</div>';}\nfunction ocImpFetch(i){IMPM[i]=\"loading\";vs.postMessage({type:\"importModels\",i:+i});}\n// 搜索时对还不知道模型列表的配置各自动获取一次，以便能搜到其模型\nfunction ocImpAutoFetch(){if(!ocImpQ())return;IMP.forEach((f,i)=>{if(IMPAF.has(i)||IMPM[i]!==undefined||(f.models||[]).length||f.dup||f.done)return;IMPAF.add(i);ocImpFetch(i);});}\nfunction ocImpSetQ(v){if(v===IMPQ)return;IMPQ=v;FCG=new Set();FCI=new Set();clearTimeout(IMPQT);IMPQT=setTimeout(ocImpAutoFetch,300);ocImpRender();}\nfunction ocImpShow(d){IMP=d.items;IMPMISS=d.missing||[];IMPIC=d.icons||{};IMPM={};IMPSEL={};OPI=new Set();FCG=new Set();FCI=new Set();IMPAF=new Set();const {order}=ocImpGroups();OPG=new Set(order.length===1?order:[]);ocOnly(\"imports\");ocImpRender();if(ocImpQ())ocImpAutoFetch();}\nfunction ocImpModels(d){IMPM[d.i]=d.models;IMPSEL[d.i]=new Set(d.models);ocImpRender();}\nfunction ocImpDone(d){IMPBUSY=Math.max(0,IMPBUSY-1);(d.done||[]).forEach(i=>{if(IMP[i])IMP[i].done=true;});ocImpRender();}\n$(\"scan\").addEventListener(\"click\",()=>{ocOnly(\"imports\");$(\"impBody\").innerHTML='<div class=\"empty\">正在扫描本机软件…</div>';});\n$(\"impBody\").addEventListener(\"input\",e=>{if(e.target.id!==\"impQ\"||IMPCOMP||e.isComposing)return;ocImpSetQ(e.target.value);});\n$(\"impBody\").addEventListener(\"compositionstart\",e=>{if(e.target.id===\"impQ\")IMPCOMP=true;});\n$(\"impBody\").addEventListener(\"compositionend\",e=>{if(e.target.id!==\"impQ\")return;IMPCOMP=false;ocImpSetQ(e.target.value);});\n$(\"impBody\").addEventListener(\"keydown\",e=>{if(e.target.id===\"impQ\"&&e.key===\"Escape\"&&IMPQ){e.preventDefault();e.stopPropagation();e.target.value=\"\";ocImpSetQ(\"\");}});\n$(\"impBody\").addEventListener(\"click\",e=>{const t=e.target.closest(\"button\");const q=ocImpQ();\nif(t){const d=t.dataset;e.stopPropagation();\nif(t.id===\"impQClear\"){const I=$(\"impQ\");if(I){I.value=\"\";I.focus();}return ocImpSetQ(\"\");}\nif(t.id===\"impClose\")return $(\"imports\").classList.add(\"hidden\");\nif(t.id===\"impAll\"){t.disabled=true;t.textContent=\"导入中…\";if(q){const items=[];(ocImpVisible()||[]).forEach(v=>v.rows.forEach(i=>{const p=ocImpPicked(i);if(!ocImpOff(i)&&p.length)items.push({i,models:p});}));return ocImpBusyPost({type:\"import\",items});}return ocImpBusyPost({type:\"importAll\"});}\nif(d.gi!==undefined){const {groups}=ocImpGroups();let items;if(q){items=groups[d.gi].items.filter(i=>!ocImpOff(i)&&ocImpPicked(i).length).map(i=>({i,models:ocImpPicked(i)}));}else items=groups[d.gi].items.filter(i=>!IMP[i].dup&&!IMP[i].done).map(i=>({i}));t.disabled=true;t.textContent=\"导入中…\";return ocImpBusyPost({type:\"import\",items});}\nif(d.fm!==undefined){ocImpFetch(d.fm);return ocImpRender();}\nif(d.ii!==undefined){const i=+d.ii;if(q){const p=ocImpPicked(i);if(!p.length)return;t.disabled=true;t.textContent=\"导入中…\";return ocImpBusyPost({type:\"import\",items:[{i,models:p}]});}t.disabled=true;t.textContent=\"导入中…\";const s=IMPSEL[d.ii];return ocImpBusyPost({type:\"import\",items:[{i,models:OPI.has(i)&&s&&s.size?[...s]:undefined}]});}\nif(d.sa!==undefined){const M=IMPM[d.sa];if(q){const s=IMPSEL[d.sa]||(IMPSEL[d.sa]=new Set());ocImpMatch(+d.sa).forEach(m=>s.add(m));return ocImpRender();}IMPSEL[d.sa]=new Set(Array.isArray(M)?M:IMP[d.sa].models);return ocImpRender();}\nif(d.sn!==undefined){if(q){const s=IMPSEL[d.sn]||(IMPSEL[d.sn]=new Set(ocImpMs(+d.sn)));ocImpMatch(+d.sn).forEach(m=>s.delete(m));return ocImpRender();}IMPSEL[d.sn]=new Set();return ocImpRender();}\nif(d.im!==undefined){const i=+d.im;const models=q?ocImpPicked(i):[...IMPSEL[d.im]];if(!models.length)return;t.disabled=true;t.textContent=\"导入中…\";return ocImpBusyPost({type:\"import\",items:[{i,models}]});}\nreturn;}\nif(e.target.closest(\"label.chip\")||e.target.closest(\".imp-search\"))return;\nconst g=e.target.closest(\"[data-g]\");if(g){const a=g.dataset.g;const S=q?FCG:OPG;S.has(a)?S.delete(a):S.add(a);return ocImpRender();}\nconst r=e.target.closest(\"[data-r]\");if(r){const i=+r.dataset.r;if(q){FCI.has(i)?FCI.delete(i):FCI.add(i);return ocImpRender();}if(OPI.has(i))OPI.delete(i);else{OPI.add(i);if(IMPM[i]===undefined)ocImpFetch(i);}return ocImpRender();}});\n$(\"impBody\").addEventListener(\"change\",e=>{const i=e.target.dataset.mc;if(i===undefined)return;const s=IMPSEL[i]||(IMPSEL[i]=new Set());e.target.checked?s.add(e.target.value):s.delete(e.target.value);ocImpRender();});\n\n// import-fix-20261126: 导入进行中（含排队）时所有导入按钮保持「导入中…」不可点，重绘也不会把按钮放出来；结果回来（成功或失败）才恢复\nlet IMPBUSY=0;\nfunction ocImpBusyApply(){if(IMPBUSY<=0)return;document.querySelectorAll('#impAll,[data-gi],[data-ii],[data-im]').forEach(b=>{b.disabled=true;});const a=document.getElementById('impAll');if(a)a.textContent='导入中…';}\nfunction ocImpBusyPost(m){IMPBUSY++;ocImpBusyApply();vs.postMessage(m);}\n{const r0=ocImpRender;ocImpRender=function(){const v=r0.apply(this,arguments);ocImpBusyApply();return v;};}\n";
@@ -1665,6 +1716,7 @@ async function manageAllDeProviders(context, onChanged) {
         const ok = await vscode10.window.showWarningMessage(`移除提供商「${p.name}」？`, { modal: true }, "移除");
         if (ok !== "移除") return;
         await ocSaveProviders(context, ocLoadProviders(context).filter((x) => x.id !== p.id));
+        try { /* arena-autodetect-20261206-skip: 用户手动移除的助手分类不再被自动同步加回 */ const rk = await context.secrets.get(providerSecretKey(p.id)); if (rk && ocArenaIsArenaProvider(p, rk)) await context.globalState.update(OC_ARENA_SKIP_KEY, [...new Set([...(context.globalState.get(OC_ARENA_SKIP_KEY) || []), ocArenaKeySig(rk)])]); } catch {}
         await context.secrets.delete(providerSecretKey(p.id));
         if (p.id === activeId) await context.globalState.update("allde.providers.active", void 0);
         return push();
@@ -1770,6 +1822,8 @@ function initAllDeToolFilter(context) {
   globalThis.__ocDisabledTools = new Set(context.globalState.get(OC_TOOLS_KEY) ?? []);
   // AllDe caps-generic: 启动后后台同步一次已导入提供商的端点能力（Arena 模型助手等），手动改过的模型不动
   setTimeout(() => { void ocAutoSyncProviderCaps(context).catch(() => void 0); }, 8e3);
+  // arena-autodetect-20261206-timer: 启动后与每 3 分钟自动同步一次 Arena 模型助手的分类与模型，有变化再顺带同步能力
+  { const ocArenaTick = () => { void ocArenaAutoSync(context).then((n) => { if (n) void ocAutoSyncProviderCaps(context).catch(() => void 0); }, () => void 0); }; setTimeout(ocArenaTick, 12e3); const ocArenaTimer = setInterval(ocArenaTick, 180e3); context.subscriptions?.push({ dispose: () => clearInterval(ocArenaTimer) }); }
 }
 var OC_ICONS = {
   tools: '<svg viewBox="0 0 16 16"><path d="M14.7 3.6l-2.3 2.3-1.9-.4-.4-1.9 2.3-2.3a4 4 0 0 0-5.1 5.2L1.6 12.2a1.4 1.4 0 0 0 2 2l5.7-5.7a4 4 0 0 0 5.4-4.9z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',

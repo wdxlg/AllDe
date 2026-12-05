@@ -25,6 +25,7 @@ const OC_ARENA_CATEGORY_META = {
   sesamelite: { label: "Sesame Lite", short: "Sesame Lite", keyPrefix: "sk-arena-ssl-", modelPrefixes: ["SesameLite：", "SesameLite:"] },
   hark: { label: "Hark", short: "Hark", keyPrefix: "sk-arena-hark-", modelPrefixes: ["Hark：", "Hark:", "hark/"] },
   plugin: { label: "插件", short: "插件模型", keyPrefix: "sk-arena-pl-", modelPrefixes: ["插件：", "插件:"] },
+  dia: { label: "Dia", short: "Dia 浏览器", keyPrefix: "sk-arena-dia-", modelPrefixes: ["Dia：", "Dia:", "dia/"] }, // arena-autodetect-20261206-meta
   "route-group": { label: "网关路由组", short: "路由组", keyPrefix: "" }
 };
 
