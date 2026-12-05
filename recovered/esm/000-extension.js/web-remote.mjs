@@ -613,7 +613,7 @@ function ocWrDeskSessionList(desk, snap, nowMs) {
     if (!g) { g = { key: k, ws, items: [] }; groups.set(k, g); }
     g.items.push(it);
   }
-  const nameOf = (g) => g.key === "~none" ? "未指定工作区" : g.key === "~home" ? "用户目录" : (g.ws.name || ocWrWsBase(g.ws.path));
+  const nameOf = (g) => g.key === "~none" ? "未指定工作区" : g.key === "~home" ? "用户目录" : (ocWrWsBase(g.ws.path) || g.ws.name);
   const list = [...groups.values()];
   list.sort((a, b) => (a.key === curKey ? -1 : b.key === curKey ? 1 : 0) || (a.key === "~none" ? 1 : b.key === "~none" ? -1 : 0));
   const counts = new Map();

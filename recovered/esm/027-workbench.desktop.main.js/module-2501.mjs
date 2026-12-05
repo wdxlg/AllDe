@@ -448,7 +448,7 @@ var ChatSessionStore = class extends Disposable {
                 this._ocApplyingSharedStorage = true;
                 try {
                   this.ocMergeStorageMapKey("allde.chat.sessionWorkspaces", {
-                    [sessUriStr]: { kind: "folder", path: wsFsPath, name: wsLabel, snap: 1, updated: updatedMs }
+                    [sessUriStr]: { kind: "folder", path: wsFsPath, name: (String(wsFsPath).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || wsLabel), snap: 1, updated: updatedMs }
                   });
                 } finally {
                   this._ocApplyingSharedStorage = false;

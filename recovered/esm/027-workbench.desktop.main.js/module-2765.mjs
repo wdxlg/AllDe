@@ -122,7 +122,7 @@ function ocSessionKey(resource) {
 function ocWsLabel(entry) {
   if (!entry) return "";
   if (entry.kind === "home") return "\u7528\u6237\u76ee\u5f55";
-  return entry.name || ocWsBasename(entry.path);
+  return ocWsBasename(entry.path) || entry.name; /* ws-label-20261206: 分类按文件夹名，不用窗口/共享记录带来的通用名（如「工作区」） */
 }
 function ocWsMap(storage) {
   const raw = storage?.get?.(OC_SESSION_WS_KEY, -1 /* APPLICATION */);
