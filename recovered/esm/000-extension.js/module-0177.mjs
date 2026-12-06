@@ -1025,6 +1025,9 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
       workspaceRoot: workspaceRoot3,
       useAllDeStyle
     });
+    // live-cmd 诊断：实际推给卡片的次数，以及推送数据里是否带终端百分比。
+    globalThis.__ocLiveCardPush = (globalThis.__ocLiveCardPush || 0) + 1;
+    { const ocTp = presentationOut.data?.metrics?.find?.((m) => m?.label === "__tp_percent"); if (ocTp) { globalThis.__ocLiveTpHits = (globalThis.__ocLiveTpHits || 0) + 1; globalThis.__ocLiveTpLast = ocTp.value; } }
     const partOut = new vscode19.ChatToolInvocationPart(toolName, presentationToolCallId);
     partOut.enablePartialUpdate = true;
     partOut.isComplete = false;

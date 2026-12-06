@@ -3497,6 +3497,17 @@ var ChatListItemRenderer = class extends Disposable {
       }
     }
     const shown = cands.slice(-6);
+    // live-slot 诊断：节流记录进度槽看到的工具卡数据（renderer.log），定位终端进度条不显示断在哪一环。
+    try {
+      const ocDiag = globalThis.__ocLiveSlotDiag ??= /* @__PURE__ */ new Map();
+      const ocKey = String(element.id), ocAt = Date.now(), ocPrev = ocDiag.get(ocKey);
+      if (!ocPrev || ocAt - ocPrev.at > 2000 || ocPrev.shown !== shown.length) {
+        ocDiag.set(ocKey, { at: ocAt, shown: shown.length });
+        if (ocDiag.size > 50) ocDiag.delete(ocDiag.keys().next().value);
+        const ocTools = (Array.isArray(content2) ? content2 : []).filter((p) => p && (p.kind === "toolInvocation" || p.kind === "toolInvocationSerialized")).slice(-4).map((p) => { const d = p.toolSpecificData; const ms = Array.isArray(d?.metrics) ? d.metrics : []; return `${p.toolId}:${d?.kind ?? "-"}/${d?.presentationStyle ?? "-"}/${d?.presentationKind ?? "-"}/m${ms.length}/tp${ms.find((m) => m?.label === "__tp_percent")?.value ?? "-"}/done${IChatToolInvocation.isComplete(p) ? 1 : 0}`; });
+        this.logService.info(`[live-slot] el=${ocKey.slice(-8)} complete=${element.isComplete ? 1 : 0} parts=${Array.isArray(content2) ? content2.length : -1} cands=${cands.length} shown=${shown.length} inDom=${slot.isConnected ? 1 : 0} hasProg=${slot.classList.contains("has-progress") ? 1 : 0} h=${slot.offsetHeight} tools=${ocTools.join(",") || "none"}`);
+      }
+    } catch {}
     // live-poll: 回复未结束时定时从实时回复内容重新取进度（卡片原位更新不一定触发重绘）。
     const liveContent = () => Array.isArray(element.response?.value) ? element.response.value : (templateData.renderedContent ?? content2);
     const repoll = () => { if (!templateData.currentElement || templateData.currentElement === element) this.updateAllDeLiveProgressSlot(element, liveContent(), templateData); };

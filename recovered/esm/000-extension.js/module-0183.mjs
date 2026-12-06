@@ -526,7 +526,7 @@ var RuntimeClient = class {
       };
       subs.add(onCmdOut);
       // live-cmd 诊断：记录这次命令推给 Chat 卡片的实时输出次数，便于确认终端进度断在哪一环。
-      disposeLiveCmdSub = () => { subs.delete(onCmdOut); try { this.output.appendLine(`[live-cmd] call=${callId} deltas=${ocLiveDeltas} bound=${boundCmdId || "none"} cardMiss=${globalThis.__ocLiveCardMiss || 0}`); } catch {} };
+      disposeLiveCmdSub = () => { subs.delete(onCmdOut); try { this.output.appendLine(`[live-cmd] call=${callId} deltas=${ocLiveDeltas} bound=${boundCmdId || "none"} cardMiss=${globalThis.__ocLiveCardMiss || 0} pushes=${globalThis.__ocLiveCardPush || 0} tpHits=${globalThis.__ocLiveTpHits || 0} tpLast=${globalThis.__ocLiveTpLast ?? "-"}`); } catch {} };
     } else if (name === "run_command") {
       try { this.output.appendLine(`[live-cmd] not subscribed: callId=${callId ? "yes" : "no"} trace=${traceListener ? "yes" : "no"} session=${params.session ? "yes" : "no"} background=${context?.background ? "yes" : "no"}`); } catch {}
     }
