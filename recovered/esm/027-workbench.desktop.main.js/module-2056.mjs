@@ -39,12 +39,36 @@ var EditingSessionAction = class extends Action2 {
   }
   run(accessor, ...args2) {
     const context2 = getEditingSessionContext(accessor, args2);
-    if (!context2 || !context2.editingSession) {
+    // edit-session-20261206: 编辑会话以按钮自带的对话为准（见 ocEditingSessionForArgs），找不到再用窗口里的对话
+    const editingSession = ocEditingSessionForArgs(accessor, args2, context2?.chatWidget) ?? context2?.editingSession;
+    if (!editingSession) {
       return;
     }
-    return this.runEditingSessionAction(accessor, context2.editingSession, context2.chatWidget, ...args2);
+    return this.runEditingSessionAction(accessor, editingSession, context2?.chatWidget, ...args2);
   }
 };
+
+// edit-session-20261206: 「保留 / 撤销 / 查看所有编辑」用按钮所属的对话找编辑会话。输入框上方的工具栏带着对话的 sessionResource；
+// 单个文件的按钮带着文件 URI，用正在显示这个文件改动（仍为已修改）的编辑会话，优先当前窗口的对话。
+// 原来一律用 getEditingSessionContext 找到的窗口里的对话；那个窗口找不到这个对话时会退回到任意侧栏对话，
+// 落到另一个对话的空编辑会话上：保留 / 撤销点了没反应，查看所有编辑是空的。新建对话等功能仍按原来的窗口查找。
+function ocEditingSessionForArgs(accessor, args2, chatWidget) {
+  try {
+    const arg0 = args2.at(0);
+    const chatEditingService = accessor.get(IChatEditingService);
+    if (isChatViewTitleActionContext(arg0)) {
+      return chatEditingService.getEditingSession(arg0.sessionResource);
+    }
+    if (!URI.isUri(arg0)) {
+      return void 0;
+    }
+    const own = chatWidget?.viewModel ? chatEditingService.getEditingSession(chatWidget.viewModel.model.sessionResource) : void 0;
+    const sessions = [...own ? [own] : [], ...chatEditingService.editingSessionsObs.get().filter((s) => s !== own)];
+    return sessions.find((s) => s.getEntry(arg0)?.state.get() === 0 /* Modified */) ?? sessions.find((s) => s.getEntry(arg0));
+  } catch {
+    return void 0;
+  }
+}
 
 function getEditingSessionContext(accessor, args2) {
   const arg0 = args2.at(0);

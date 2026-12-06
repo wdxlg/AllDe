@@ -125,13 +125,13 @@ var AbstractToolConfirmationSubPart = class extends BaseChatToolInvocationSubPar
           isSecondary: true
         }
       ];
-      // session-always-allow-20261206: 「本对话此类始终允许」（同工作台 module-2345）
+      // session-always-allow-20261206: 「始终允许」（本对话此类，蓝色主按钮，同工作台 module-2345）
       const ocSessionAllow = state.type === IChatToolInvocation.StateKind.WaitingForConfirmation ? state.confirmationMessages?.ocSessionAllow : void 0;
       if (ocSessionAllow?.sessionKey && ocSessionAllow.ruleKey) {
         buttons.splice(1, 0, {
-          label: "\u672c\u5bf9\u8bdd\u6b64\u7c7b\u59cb\u7ec8\u5141\u8bb8",
+          label: "\u59cb\u7ec8\u5141\u8bb8",
           tooltip: "\u672c\u5bf9\u8bdd\u4e2d\u6b64\u5de5\u5177\u7684\u8c03\u7528\u4e0d\u518d\u8be2\u95ee\uff08\u53ea\u5bf9\u5f53\u524d\u5bf9\u8bdd\u6709\u6548\uff0c\u91cd\u542f\u540e\u5931\u6548\uff09",
-          isSecondary: true,
+          isSecondary: false,
           data: () => {
             try {
               const g = globalThis;

@@ -39,12 +39,33 @@ var EditingSessionAction = class extends Action2 {
   }
   run(accessor, ...args2) {
     const context2 = getEditingSessionContext(accessor, args2);
-    if (!context2 || !context2.editingSession) {
+    // edit-session-20261206: 编辑会话以按钮自带的对话为准（同工作台 module-2056）
+    const editingSession = ocEditingSessionForArgs(accessor, args2, context2?.chatWidget) ?? context2?.editingSession;
+    if (!editingSession) {
       return;
     }
-    return this.runEditingSessionAction(accessor, context2.editingSession, context2.chatWidget, ...args2);
+    return this.runEditingSessionAction(accessor, editingSession, context2?.chatWidget, ...args2);
   }
 };
+
+// edit-session-20261206: 「保留 / 撤销 / 查看所有编辑」用按钮所属的对话找编辑会话（同工作台 module-2056）
+function ocEditingSessionForArgs(accessor, args2, chatWidget) {
+  try {
+    const arg0 = args2.at(0);
+    const chatEditingService = accessor.get(IChatEditingService);
+    if (isChatViewTitleActionContext(arg0)) {
+      return chatEditingService.getEditingSession(arg0.sessionResource);
+    }
+    if (!URI.isUri(arg0)) {
+      return void 0;
+    }
+    const own = chatWidget?.viewModel ? chatEditingService.getEditingSession(chatWidget.viewModel.model.sessionResource) : void 0;
+    const sessions = [...own ? [own] : [], ...chatEditingService.editingSessionsObs.get().filter((s) => s !== own)];
+    return sessions.find((s) => s.getEntry(arg0)?.state.get() === 0 /* Modified */) ?? sessions.find((s) => s.getEntry(arg0));
+  } catch {
+    return void 0;
+  }
+}
 
 function getEditingSessionContext(accessor, args2) {
   const arg0 = args2.at(0);

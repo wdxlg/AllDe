@@ -1584,7 +1584,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     const acts=el('div',null,'tc-inline-acts');
     const send=(decision,btn)=>act('teamInteractionRespond',{id:it.id,payload:{decision,reason:reasonInp.value.trim()}},btn).catch(()=>{});
     const bAllow=el('button','允许一次','tc-primary small');bAllow.type='button';bAllow.onclick=()=>send('allow',bAllow);
-    const bSess=el('button','本对话此类始终允许','tc-ghost');bSess.type='button';bSess.onclick=()=>send('allow-session',bSess);
+    const bSess=el('button','始终允许','tc-primary small');bSess.type='button';bSess.title='本对话中此类操作不再询问';bSess.onclick=()=>send('allow-session',bSess);
     acts.append(bAllow,bSess);
     if(it.category==='command'){
       const bProj=el('button','写入项目审批规则','tc-ghost');bProj.type='button';bProj.onclick=()=>send('allow-project',bProj);
