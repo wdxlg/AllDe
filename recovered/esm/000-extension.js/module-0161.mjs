@@ -848,7 +848,7 @@ async function ocArenaResolveLive(all) {
         const r = await ocArenaGetJson("http://127.0.0.1:" + p + "/health", "", 1500);
         const svc = String(r.json?.service || "");
         // 同一约定的助手都返回 *-global-api；新版还带 name，用它区分同端口上的不同助手
-        if ((svc === "arena-companion-global-api" || /-global-api$/i.test(svc)) && (!r.json?.name || !want || ocArenaBrandKey(r.json.name) === want)) { live = p; break; }
+        if ((svc === "arena-companion-global-api" || /-global-api$/i.test(svc)) && ((!r.json?.name && (!want || want === "arena模型助手")) || !want || ocArenaBrandKey(r.json.name) === want)) { live = p; break; }
       } catch {}
     }
     if (live) {

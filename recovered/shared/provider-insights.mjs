@@ -400,6 +400,28 @@ function locateArenaDataRoot() {
   }
 }
 
+// multi-assistant-import-20261207: 所有模型助手构建（Arena 模型助手、Dia助手等品牌版）的数据目录：%LOCALAPPDATA%\*-配置\data-root.txt
+function locateAssistantDataRoots() {
+  const la = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  let dirs = [];
+  try { dirs = fs.readdirSync(la, { withFileTypes: true }).filter((d) => d.isDirectory() && /-配置$/.test(d.name)).map((d) => d.name); } catch {}
+  dirs.sort((x, y) => x === "Arena模型助手-配置" ? -1 : y === "Arena模型助手-配置" ? 1 : x.localeCompare(y));
+  const out = [], seen = new Set();
+  for (const d of dirs) {
+    let root = "";
+    try { root = fs.readFileSync(path.join(la, d, "data-root.txt"), "utf8").replace(/^\uFEFF/, "").trim(); } catch {}
+    if (!root || !fs.existsSync(root)) continue;
+    const key = path.resolve(root).toLowerCase();
+    if (seen.has(key)) continue;
+    const tp = arenaThirdPartyDir(root);
+    if (!tp || !fs.existsSync(path.join(tp, "global-api.json"))) continue;
+    seen.add(key);
+    const raw = d.replace(/-配置$/, "");
+    out.push({ root, raw, brand: raw === "Arena模型助手" ? "Arena 模型助手" : raw });
+  }
+  return out;
+}
+
 function arenaThirdPartyDir(dataRoot) {
   if (!dataRoot) return "";
   for (const sub of [path.join(dataRoot, "数据", "第三方"), path.join(dataRoot, "第三方")]) {
@@ -796,75 +818,96 @@ function resolveArenaCallerBudget(tpDir, apiKey, callerUsageMap) {
   };
 }
 
+async function buildArenaOverview(target) {
+  const dataRoot = target ? target.root : locateArenaDataRoot();
+  const tpDir = arenaThirdPartyDir(dataRoot);
+  const gApi = tpDir ? safeReadJson(path.join(tpDir, "global-api.json")) : null;
+  const candidatePorts = [...new Set([gApi?.port, gApi?.webLanPort, (!target || target.raw === "Arena模型助手") ? 18426 : 0].map((p) => Number(p) || 0).filter((p) => p > 0 && p < 65536))];
+  let online = false, livePort = gApi?.port || ((!target || target.raw === "Arena模型助手") ? 18426 : 0), version = "";
+  for (const p of candidatePorts) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${p}/health`, { signal: AbortSignal.timeout(1500) });
+      if (res.ok) {
+        const j = await res.json().catch(() => null);
+        if ((j?.service === "arena-companion-global-api" || /-global-api$/i.test(String(j?.service || "")) || j?.ok === true) && ((!j?.name && (!target || target.raw === "Arena模型助手")) || !target || String(j.name).replace(/\s+/g, "").toLowerCase() === target.raw.replace(/\s+/g, "").toLowerCase())) {
+          online = true;
+          livePort = p;
+          version = String(j?.version || "");
+          break;
+        }
+      }
+    } catch {
+    }
+  }
+  const pools = readArenaAccountPools(tpDir);
+  const gateway = readArenaGatewayStats(tpDir);
+  const today = gateway.daily[gateway.daily.length - 1] || { requests: 0, totalTokens: 0, costUsd: 0, errors: 0 };
+  const result = {
+    installed: !!(dataRoot || online),
+    online,
+    port: livePort,
+    configuredPorts: candidatePorts,
+    baseUrl: `http://127.0.0.1:${livePort}/v1`,
+    version,
+    pools,
+    today: {
+      requests: today.requests || 0,
+      tokens: today.totalTokens || 0,
+      costUsd: Math.round((today.costUsd || 0) * 10000) / 10000,
+      errors: today.errors || 0
+    },
+    gateway: {
+      totalRequests: gateway.totalRequests,
+      totalErrors: gateway.totalErrors,
+      totalTokens: gateway.totalTokens,
+      inputTokens: gateway.inputTokens,
+      outputTokens: gateway.outputTokens,
+      cachedTokens: gateway.cachedTokens,
+      totalCostUsd: gateway.totalCostUsd,
+      avgTtfbMs: gateway.avgTtfbMs,
+      daily: gateway.daily.map(({ byScope: _bs, ...rest }) => rest),
+      hourly: gateway.hourly.map(({ byScope: _bh, ...rest }) => rest),
+      scopes: gateway.scopes,
+      topModels: gateway.topModels
+    },
+    _rawDaily: gateway.daily,
+    _rawHourly: gateway.hourly,
+    _callerUsage: gateway.callerUsage,
+    _tpDir: tpDir,
+    brand: target ? target.brand : "Arena 模型助手",
+    fetchedAt: Date.now()
+  };
+  return result;
+}
+
 async function fetchArenaOverview(forceRefresh = false) {
   if (!forceRefresh && ARENA_CACHE.data && Date.now() - ARENA_CACHE.at < ARENA_TTL_MS) {
     return ARENA_CACHE.data;
   }
   if (ARENA_CACHE.pending && !forceRefresh) return ARENA_CACHE.pending;
   ARENA_CACHE.pending = (async () => {
-    const dataRoot = locateArenaDataRoot();
-    const tpDir = arenaThirdPartyDir(dataRoot);
-    const gApi = tpDir ? safeReadJson(path.join(tpDir, "global-api.json")) : null;
-    const candidatePorts = [...new Set([gApi?.port, gApi?.webLanPort, 18426].map((p) => Number(p) || 0).filter((p) => p > 0 && p < 65536))];
-    let online = false, livePort = gApi?.port || 18426, version = "";
-    for (const p of candidatePorts) {
-      try {
-        const res = await fetch(`http://127.0.0.1:${p}/health`, { signal: AbortSignal.timeout(1500) });
-        if (res.ok) {
-          const j = await res.json().catch(() => null);
-          if (j?.service === "arena-companion-global-api" || j?.ok === true) {
-            online = true;
-            livePort = p;
-            version = String(j?.version || "");
-            break;
-          }
-        }
-      } catch {
-      }
-    }
-    const pools = readArenaAccountPools(tpDir);
-    const gateway = readArenaGatewayStats(tpDir);
-    const today = gateway.daily[gateway.daily.length - 1] || { requests: 0, totalTokens: 0, costUsd: 0, errors: 0 };
-    const result = {
-      installed: !!(dataRoot || online),
-      online,
-      port: livePort,
-      configuredPorts: candidatePorts,
-      baseUrl: `http://127.0.0.1:${livePort}/v1`,
-      version,
-      pools,
-      today: {
-        requests: today.requests || 0,
-        tokens: today.totalTokens || 0,
-        costUsd: Math.round((today.costUsd || 0) * 10000) / 10000,
-        errors: today.errors || 0
-      },
-      gateway: {
-        totalRequests: gateway.totalRequests,
-        totalErrors: gateway.totalErrors,
-        totalTokens: gateway.totalTokens,
-        inputTokens: gateway.inputTokens,
-        outputTokens: gateway.outputTokens,
-        cachedTokens: gateway.cachedTokens,
-        totalCostUsd: gateway.totalCostUsd,
-        avgTtfbMs: gateway.avgTtfbMs,
-        daily: gateway.daily.map(({ byScope: _bs, ...rest }) => rest),
-        hourly: gateway.hourly.map(({ byScope: _bh, ...rest }) => rest),
-        scopes: gateway.scopes,
-        topModels: gateway.topModels
-      },
-      _rawDaily: gateway.daily,
-      _rawHourly: gateway.hourly,
-      _callerUsage: gateway.callerUsage,
-      _tpDir: tpDir,
-      fetchedAt: Date.now()
-    };
+    const roots = locateAssistantDataRoots();
+    const list = roots.length ? await Promise.all(roots.map((r) => buildArenaOverview(r).catch(() => null))) : [await buildArenaOverview(null)];
+    const all = list.filter(Boolean);
+    // 主概览：优先在线的，其次 Arena 模型助手；其余助手放在 assistants 里，按端口给各自的提供商用
+    const result = all.find((x) => x.online) || all[0] || await buildArenaOverview(null);
+    result.assistants = all;
+    result.allPorts = [...new Set(all.flatMap((x) => x.configuredPorts || []))];
     ARENA_CACHE.data = result;
     ARENA_CACHE.at = Date.now();
     ARENA_CACHE.pending = null;
     return result;
   })();
   return ARENA_CACHE.pending;
+}
+
+// 按提供商地址的端口选出对应助手的概览
+function pickArenaOverview(ov, baseUrl) {
+  if (!ov || !Array.isArray(ov.assistants) || ov.assistants.length < 2) return ov;
+  const p = parseUrlParts(baseUrl);
+  const port = p && p.explicitPort;
+  if (!port) return ov;
+  return ov.assistants.find((x) => x.port === port) || ov.assistants.find((x) => (x.configuredPorts || []).includes(port)) || ov;
 }
 
 function toFiniteNum(v) {
@@ -1095,7 +1138,7 @@ async function fetchCompatibleRelayBilling(baseUrl, apiKey) {
 }
 
 async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
-  const ov = arenaOverview || await fetchArenaOverview(false);
+  const ov = pickArenaOverview(arenaOverview || await fetchArenaOverview(false), provider.baseUrl);
   const p = parseUrlParts(provider.baseUrl);
   let online = ov.online;
   let version = ov.version;
@@ -1178,7 +1221,7 @@ async function fetchProviderQuota(provider, apiKey, options = {}) {
     name: provider?.name,
     source: provider?.source,
     models: provider?.models,
-    arenaPorts: arenaOv.configuredPorts
+    arenaPorts: arenaOv.allPorts || arenaOv.configuredPorts
   });
   const cacheKey = `${provider?.id || provider?.baseUrl || ""}|${rec.id}|${String(apiKey || "").slice(-8)}`;
   if (!options.force && QUOTA_CACHE.has(cacheKey)) {
@@ -1220,7 +1263,7 @@ function getCachedProviderInsight(provider, apiKey, arenaOverview) {
     name: provider?.name,
     source: provider?.source,
     models: provider?.models,
-    arenaPorts: arenaOverview?.configuredPorts
+    arenaPorts: arenaOverview?.allPorts || arenaOverview?.configuredPorts
   });
   const cacheKey = `${provider?.id || provider?.baseUrl || ""}|${rec.id}|${String(apiKey || "").slice(-8)}`;
   const hit = QUOTA_CACHE.get(cacheKey);
@@ -1234,7 +1277,8 @@ function getCachedProviderInsight(provider, apiKey, arenaOverview) {
 
 function sanitizeArenaOverviewForUi(ov) {
   if (!ov || typeof ov !== "object") return null;
-  const { _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, ...clean } = ov;
+  const { _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, assistants, ...clean } = ov;
+  if (Array.isArray(assistants)) clean.assistants = assistants.map((x) => { const { _rawDaily: _e, _rawHourly: _f, _callerUsage: _g, _tpDir: _h, assistants: _i, ...c } = x; return c; });
   return clean;
 }
 

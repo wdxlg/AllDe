@@ -208,7 +208,7 @@ function ocRenderArenaBanner(){
   const gw=ov.gateway||{};
   el.innerHTML='<div class="ins-bhd">'
     +'<span class="ins-dot'+(ov.online?"":" off")+'"></span>'
-    +'<span class="ins-btitle">'+INS_IC.cube+'<span>Arena 模型助手</span></span>'
+    +'<span class="ins-btitle">'+INS_IC.cube+'<span>'+esc(ov.brand||"Arena 模型助手")+'</span></span>'
     +'<span class="ins-pill '+(ov.online?"ok":"warn")+'">'+(ov.online?("运行中 · 127.0.0.1:"+ov.port+(ov.version?" · "+ov.version:"")):"未运行（已识别本地数据目录）")+'</span>'
     +(ov.today&&ov.today.requests?'<span class="ins-pill arena">今日 '+ov.today.requests+' 次 · '+ocFmtNum(ov.today.tokens)+' tok'+(ov.today.costUsd>0?' · $'+ov.today.costUsd.toFixed(3):'')+'</span>':'')
     +(gw.totalRequests?'<span class="ins-pill">近14天 '+ocFmtNum(gw.totalRequests)+' 次 · '+ocFmtNum(gw.totalTokens)+' tok'+(gw.avgTtfbMs?' · 首字 '+gw.avgTtfbMs+'ms':'')+'</span>':'')
