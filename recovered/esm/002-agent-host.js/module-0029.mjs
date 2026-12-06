@@ -1558,7 +1558,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     input2.onTrace?.(item);
   };
   try {
-    const { externalToolNames, availableTools, availableToolNames, advertisedTools, loadDeferredTools, searchDeferredTools, tools, codexTools, anthropicTools, editingInstructions, toolInstructions, enableGeminiSchemas, geminiSchemasActive, restoreToolArguments } = await buildAgentToolCatalog(input2, client, fileToolRequestOptions);
+    const { externalToolNames, availableTools, availableToolNames, advertisedTools, loadDeferredTools, searchDeferredTools, tools, codexTools, anthropicTools, editingInstructions, toolInstructions, enableGeminiSchemas, geminiSchemasActive, restoreToolArguments, applyToolIntent } = await buildAgentToolCatalog(input2, client, fileToolRequestOptions);
     const executeToolCall = createToolCallExecutor({ input2, client, availableToolNames, externalToolNames, fileToolRequestOptions });
     const ocTokenSettings = ocTokenOptSettings(input2); /*meow:toksettings*/
     const toolNames = availableTools.map((tool) => tool.name);
@@ -1579,6 +1579,14 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       messages = [];
       buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
       firstStep = 1;
+      // tool-awareness-20261206: 用户这条消息明显要用某类能力（看屏幕、操作桌面、记忆、协作…）时，本轮直接加载对应工具并在消息末尾提示一句
+      if (!input2.compactOnly && !isDutyModel && typeof applyToolIntent === "function") {
+        try {
+          const ocIntentTools = applyToolIntent(cs.turnUserMessage, input2.prompt);
+          if (ocIntentTools.length) console.error(`[tool-awareness] intent preload: ${ocIntentTools.join(",")}`);
+        } catch {
+        }
+      }
       // meow-borrow-20261125 item5c: clear superseded read_files results of older turns (cache-friendly steps, see ocDropStaleToolResults) /*meow:stale*/
       if (ocTokenSettings.staleDrop && !input2.compactOnly && !isDutyModel) {
         try {

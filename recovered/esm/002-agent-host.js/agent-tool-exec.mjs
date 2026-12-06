@@ -52,8 +52,42 @@ function ocScopeHint(text) {
   return `${text}\nAllDe hint: in native Chat the file roots come from this conversation's folder (the folder chip under the input box) plus folders the user names, and from 「权限」›「文件访问范围」 (对话目录 / 整机). The MCP Bridge 整机/工作区 setting does not apply to native Chat. Do not bypass the scope; ask the user to switch the conversation folder or set 文件访问范围 to 整机.`;
 }
 
+// tool-awareness-20261206: run_command 用脚本做了已有专用工具能做的事（截屏、模拟键鼠、读窗口、剪贴板、shell 改文件、抓网页）时，
+// 在结果后提示一次改用哪个工具（每类每轮一次，只提示、不拦截；只提本轮确实可用的工具）。
+var OC_TOOL_SUGGESTIONS = [
+  { id: "screen", what: "captures or reads the screen with a script", tools: ["see_now", "desktop_inspect", "desktop_windows"], test: (c) => /CopyFromScreen|System\.Drawing\.Bitmap|ImageGrab|pyautogui\.screenshot|\bmss\(|\bscreencapture\b|savescreenshot|gdigrab|PrintWindow/i.test(c) },
+  { id: "input", what: "simulates mouse or keyboard input with a script", tools: ["desktop_click", "desktop_click_text", "desktop_type", "desktop_send_text", "desktop_shortcut", "desktop_scroll", "desktop_move"], test: (c) => /SendKeys|SendInput|keybd_event|mouse_event|SetCursorPos|\bpyautogui\b|\bpynput\b|AutoHotkey|\bxdotool\b/i.test(c) },
+  { id: "windows", what: "lists or inspects windows / UI controls with a script", tools: ["desktop_windows", "desktop_inspect", "desktop_uia", "desktop_app"], test: (c) => /MainWindowTitle|MainWindowHandle|EnumWindows|FindWindow|GetWindowText|System\.Windows\.Automation|UIAutomationClient/i.test(c) },
+  { id: "clipboard", what: "reads or writes the clipboard with a script", tools: ["desktop_clipboard"], test: (c) => /Get-Clipboard|Set-Clipboard|\|\s*clip(?:\.exe)?\b|\bpbcopy\b|\bpbpaste\b|\bxclip\b|\bpyperclip\b/i.test(c) },
+  { id: "edit", what: "edits files with a shell command", tools: ["apply_patch"], test: (c) => /\bsed\s+(?:-[a-zA-Z]+\s+)*-i\b|\bperl\s+-p?i\b|\bSet-Content\b|\bAdd-Content\b/.test(c) },
+  { id: "web", what: "fetches a web page with curl / wget", tools: ["web_fetch", "web_search"], test: (c) => /\b(?:curl|wget|Invoke-WebRequest|iwr|Invoke-RestMethod|irm)\b[^\n]*https?:\/\//i.test(c) && !/(?:\s-o\s|\s-O\b|--output\b|--remote-name|-OutFile\b|>\s*\S|--limit-rate|-X\s*(?:POST|PUT|DELETE|PATCH)|--data\b|\s-d\s)/i.test(c) }
+];
+function ocToolSuggestion(command, availableToolNames, hinted) {
+  const c = typeof command === "string" ? command : "";
+  if (!c.trim()) return "";
+  const lines = [];
+  for (const item of OC_TOOL_SUGGESTIONS) {
+    if (hinted.has(item.id) || !item.test(c)) continue;
+    const names = item.tools.filter((name) => availableToolNames.has(name));
+    if (!names.length) continue;
+    hinted.add(item.id);
+    lines.push(`AllDe tool hint: this command ${item.what}. Dedicated tools do this directly: ${names.join(", ")}. If they are marked * in the <tool_map>, load them with tool_search names=[${names.map((name) => JSON.stringify(name)).join(", ")}]; prefer them over scripts from now on.`);
+  }
+  return lines.join("\n");
+}
+
 function createToolCallExecutor({ input2, client, availableToolNames, externalToolNames, fileToolRequestOptions }) {
   let unavailableToolAttempts = 0;
+  const ocHinted = /* @__PURE__ */ new Set();
+  const ocToolHint = (toolName, args, text) => {
+    if (toolName !== "run_command" || typeof text !== "string") return text;
+    try {
+      const hint = ocToolSuggestion(args?.command, availableToolNames, ocHinted);
+      return hint ? `${text}\n\n${hint}` : text;
+    } catch {
+      return text;
+    }
+  };
   return async ({ call, toolName, args, unavailableReason }) => {
     const startedAt = Date.now();
     if (unavailableReason) {
@@ -88,7 +122,7 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
           call,
           toolName,
           toolResult: { isError: toolResult2.isError ?? false },
-          toolText: toolResult2.text,
+          toolText: ocToolHint(toolName, args, toolResult2.text),
           toolImages: [],
           durationMs: Date.now() - startedAt
         };
@@ -140,7 +174,7 @@ function createToolCallExecutor({ input2, client, availableToolNames, externalTo
         call,
         toolName,
         toolResult,
-        toolText: toolResult?.isError ? ocScopeHint(toolContent.text) : toolContent.text,
+        toolText: toolResult?.isError ? ocScopeHint(toolContent.text) : ocToolHint(toolName, args, toolContent.text),
         toolImages: toolContent.images,
         durationMs: Date.now() - startedAt
       };
