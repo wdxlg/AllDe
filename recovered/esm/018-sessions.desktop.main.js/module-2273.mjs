@@ -10,7 +10,7 @@ import { isRequestVM, isResponseVM } from "./module-0979.mjs";
 import { IncrementalDOMMorpher } from "./module-2271.mjs";
 import { MarkdownString } from "./module-0462.mjs";
 import { URI } from "./module-0032.mjs";
-import { ocCanPreviewFile, ocPreviewFile, ocFpIsPlainOpen } from "./allde-file-preview.mjs"; // hark-file-preview3
+import { ocCanPreviewFile, ocPreviewFile, ocPreviewDocuments, ocFpIsPlainOpen } from "./allde-file-preview.mjs"; // hark-file-preview3
 import { ChatMarkdownDecorationsRenderer } from "./module-2250.mjs";
 import { coalesce } from "./module-0007.mjs";
 import { MarkedKatexSupport } from "./module-2245.mjs";
@@ -55,7 +55,8 @@ import { IHoverService } from "./module-0520.mjs";
 import { IChatService } from "./module-0973.mjs";
 import { ITextModelService } from "./module-0081.mjs";
 import { IWebviewService } from "./module-1043.mjs";
-import { ocIsWidgetLanguage, ocEnsureReplyEnhanceStyles, ocHydrateCalloutColors, OcInlineWidgetPart } from "./allde-reply-enhance.mjs";
+import { ocIsWidgetLanguage, ocEnsureReplyEnhanceStyles, ocHydrateCalloutColors, OcInlineWidgetPart, OcDocCardPart, ocIsDocCardCandidate } from "./allde-reply-enhance.mjs";
+import { IClipboardService } from "./module-0487.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.ts
@@ -164,6 +165,7 @@ var ChatMarkdownContentPart = class extends Disposable {
       const previousRenderStore = renderStore.clearAndLeak();
       const reusableOutputCodeBlockRefs = /* @__PURE__ */ new Map();
       const reusableWidgetRefs = /* @__PURE__ */ new Map();
+      const reusableDocRefs = /* @__PURE__ */ new Map();
       for (const ref of this.allRefs) {
         if (ref.object instanceof ChatOutputCodeBlockPart) {
           const outputRef = ref;
@@ -172,6 +174,9 @@ var ChatMarkdownContentPart = class extends Disposable {
         } else if (ref.object instanceof OcInlineWidgetPart) {
           previousRenderStore?.deleteAndLeak(ref);
           reusableWidgetRefs.set(ref.object.reuseKey, ref);
+        } else if (ref.object instanceof OcDocCardPart) {
+          previousRenderStore?.deleteAndLeak(ref);
+          reusableDocRefs.set(ref.object.reuseKey, ref);
         }
       }
       previousRenderStore?.dispose();
@@ -283,6 +288,22 @@ var ChatMarkdownContentPart = class extends Disposable {
               store.add(refW);
               return refW.object.element;
             }
+            if (!hasChatOutputRenderer && isResponseVM(element) && ocIsDocCardCandidate(languageId, codeBlockText, raw)) {
+              const refD = this.renderDocCardCodeBlock(languageId, codeBlockText, raw, globalIndex, context2, isCodeBlockComplete, reusableDocRefs);
+              this._codeblocks.push({
+                ...baseCodeBlockInfo,
+                codemapperUri: codeBlockInfo.codemapperUri,
+                isStreamingEdit: false,
+                get uri() {
+                  return void 0;
+                },
+                focus() {
+                  refD.object.element.focus();
+                }
+              });
+              store.add(refD);
+              return refD.object.element;
+            }
             if (hasChatOutputRenderer) {
               const ref3 = this.renderChatOutputCodeBlock(languageId, codeBlockText, globalIndex, context2, isCodeBlockComplete, reusableOutputCodeBlockRefs);
               this._codeblocks.push({
@@ -335,6 +356,9 @@ var ChatMarkdownContentPart = class extends Disposable {
         ...markdownRenderOptions,
         transformUri
       }, this.domNode));
+      for (const ref of this.allRefs) {
+        if (ref.object instanceof OcDocCardPart) ref.object.resolveContextTitle(this.domNode);
+      }
       if (isResponseVM(element) && !element.model.codeBlockInfos && element.model.isComplete) {
         element.model.initializeCodeBlockInfos(this._codeblocks.map((info) => {
           return {
@@ -381,6 +405,7 @@ var ChatMarkdownContentPart = class extends Disposable {
       globalThis.__ocRestampMarkdownDom?.(this.domNode);
       dispose(reusableOutputCodeBlockRefs.values());
       dispose(reusableWidgetRefs.values());
+      dispose(reusableDocRefs.values());
     };
     doRenderMarkdown();
     this._incrementalMorpher?.seed(
@@ -476,6 +501,41 @@ var ChatMarkdownContentPart = class extends Disposable {
       object: widget,
       isStale: () => false,
       dispose: () => widget.dispose()
+    };
+    this.allRefs.push(ref);
+    return ref;
+  }
+  // AllDe doc-card: a long markdown / text code block renders as a document card; clicking it previews every
+  // document card of this reply in the shared preview layer (left/right switching), the copy button copies its text.
+  renderDocCardCodeBlock(languageId, text2, raw, codeBlockIndex, context2, isComplete, reusableDocRefs) {
+    const ownerId = String(context2.element.id);
+    const reuseKey = OcDocCardPart.makeReuseKey(ownerId, codeBlockIndex);
+    const reusableRef = reusableDocRefs.get(reuseKey);
+    if (reusableRef) {
+      reusableDocRefs.delete(reuseKey);
+      reusableRef.object.update(text2, raw, isComplete, languageId);
+      this.allRefs.push(reusableRef);
+      return reusableRef;
+    }
+    const card = new OcDocCardPart({
+      reuseKey,
+      ownerId,
+      index: codeBlockIndex,
+      doc: this.domNode.ownerDocument,
+      lang: languageId,
+      raw,
+      code: text2,
+      isComplete,
+      onOpen: (docs, idx) => ocPreviewDocuments(docs, idx),
+      onCopy: (text3) => {
+        void this.instantiationService.invokeFunction((accessor) => accessor.get(IClipboardService)).writeText(text3);
+        return true;
+      }
+    });
+    const ref = {
+      object: card,
+      isStale: () => false,
+      dispose: () => card.dispose()
     };
     this.allRefs.push(ref);
     return ref;

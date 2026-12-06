@@ -337,6 +337,23 @@ export function ocEnsureReplyEnhanceStyles(doc) {
   color: var(--vscode-descriptionForeground, rgba(255,255,255,.65));
   pointer-events: none;
 }
+
+/* === Document card (.oc-doc-card): long markdown / text code blocks, click opens the preview layer === */
+.oc-doc-card{position:relative;margin:8px 0;max-width:620px;border:1px solid var(--vscode-widget-border,rgba(128,128,128,.24));border-radius:8px;background:color-mix(in srgb,var(--vscode-foreground) 3%,transparent);cursor:pointer;overflow:hidden;user-select:none;outline:none;transition:border-color .12s ease,background-color .12s ease}
+.oc-doc-card:hover{border-color:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 60%,transparent);background:color-mix(in srgb,var(--vscode-foreground) 5%,transparent)}
+.oc-doc-card:focus-visible{border-color:var(--vscode-focusBorder,#0078d4)}
+.oc-doc-card-head{display:flex;align-items:center;gap:10px;padding:9px 8px 9px 11px}
+.oc-doc-card-icon{flex:none;width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--vscode-focusBorder,#4daafc);background:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 13%,transparent)}
+.oc-doc-card-icon .codicon{font-size:15px}
+.oc-doc-card-titles{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.oc-doc-card-title{font-size:13px;font-weight:600;line-height:18px;color:var(--vscode-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oc-doc-card-meta{font-size:11.5px;line-height:16px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.oc-doc-card-actions{flex:none;display:flex;gap:2px;opacity:0;transition:opacity .12s ease}
+.oc-doc-card:hover .oc-doc-card-actions,.oc-doc-card:focus-within .oc-doc-card-actions{opacity:1}
+.oc-doc-card-btn{width:24px;height:24px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--vscode-icon-foreground,var(--vscode-foreground));display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.oc-doc-card-btn:hover{background:var(--vscode-toolbar-hoverBackground,rgba(90,93,94,.31))}
+.oc-doc-card-excerpt{margin:-2px 12px 10px 49px;max-height:54px;overflow:hidden;font-size:12px;line-height:18px;color:var(--vscode-descriptionForeground);white-space:pre-wrap;word-break:break-word;-webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent);mask-image:linear-gradient(to bottom,#000 40%,transparent)}
+.monaco-reduce-motion .oc-doc-card,.monaco-reduce-motion .oc-doc-card-actions{transition:none}
 `;
   doc.head.appendChild(style);
 }
@@ -625,6 +642,249 @@ export class OcInlineWidgetPart {
     this._onVisChange = null;
     this._endAttach();
     this._dropView();
+  }
+}
+
+// AllDe doc-card: a long markdown / text code block in a reply renders as a compact document card (icon, title,
+// line count, faded excerpt) instead of a tall code editor. Clicking opens the shared preview layer through
+// opts.onOpen(docs, index) with every document card of the same reply as a left/right playlist; the copy
+// button copies the full text. The card only builds DOM with textContent (no HTML from the reply).
+const OC_DOC_LANGS = new Set(["markdown", "md", "mdx", "text", "txt", "plaintext", "plain", "prompt", "doc", "document", "allde-doc"]);
+const OC_DOC_FORCED_LANGS = new Set(["doc", "document", "allde-doc"]);
+const OC_DOC_MD_LANGS = new Set(["markdown", "md", "mdx"]);
+const OC_DOC_MIN_LINES = 8;
+const OC_DOC_MIN_CHARS = 400;
+// Documents per reply (key: response element id), kept after their card scrolls out so the playlist stays complete.
+const OC_DOC_REGISTRY = new Map();
+const OC_DOC_REGISTRY_MAX = 40;
+
+function ocDocLang(languageId, raw) {
+  let lang = String(languageId ?? "").trim().split(/\s+/, 1)[0].toLowerCase();
+  if (!lang && typeof raw === "string") {
+    const fm = (raw.split(/\r?\n/, 1)[0] || "").match(/^\s*(?:`{3,}|~{3,})\s*([a-z0-9_-]+)/i);
+    if (fm) lang = fm[1].toLowerCase();
+  }
+  return lang;
+}
+
+export function ocIsDocCardCandidate(languageId, text, raw) {
+  const lang = ocDocLang(languageId, raw);
+  if (!OC_DOC_LANGS.has(lang)) return false;
+  if (OC_DOC_FORCED_LANGS.has(lang)) return true;
+  const s = String(text ?? "");
+  if (s.length >= OC_DOC_MIN_CHARS) return true;
+  let lines = 1;
+  for (let i = 0; i < s.length && lines < OC_DOC_MIN_LINES; i++) if (s.charCodeAt(i) === 10) lines++;
+  return lines >= OC_DOC_MIN_LINES;
+}
+
+function ocDocClip(s, n) {
+  const t = String(s ?? "");
+  return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
+}
+
+function ocDocInline(s) {
+  return String(s ?? "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function ocDocMetaTitle(raw) {
+  if (typeof raw !== "string") return "";
+  const first = raw.split(/\r?\n/, 1)[0] || "";
+  const m = first.match(/\btitle\s*=\s*(?:"([^"]{1,120})"|'([^']{1,120})'|([^\s"'`~]{1,80}))/i);
+  return m ? (m[1] || m[2] || m[3] || "").trim() : "";
+}
+
+function ocDocExcerpt(text, isMd) {
+  const out = [];
+  let inFence = false;
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    if (out.length >= 6) break;
+    let l = line;
+    if (isMd) {
+      if (/^\s*(?:`{3,}|~{3,})/.test(l)) { inFence = !inFence; continue; }
+      if (!inFence) {
+        if (/^\s*(?:[-*_]\s*){3,}$/.test(l) || /^\s*\|?\s*:?-{3,}/.test(l)) continue;
+        l = ocDocInline(l.replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/, "").replace(/^\s*\||\|\s*$/g, "").replace(/\s*\|\s*/g, " · "));
+      }
+    }
+    l = l.trim();
+    if (l) out.push(ocDocClip(l, 240));
+  }
+  return out.join("\n");
+}
+
+function ocDocTitleFromElement(el) {
+  const tag = String(el?.tagName || "").toUpperCase();
+  const clean = (s) => ocDocClip(String(s ?? "").replace(/\s+/g, " ").trim().replace(/[:：]\s*$/, ""), 120);
+  if (/^H[1-6]$/.test(tag)) return clean(el.textContent);
+  if (tag === "P") {
+    const first = el.firstElementChild;
+    if (!first || !/^(?:STRONG|B)$/i.test(first.tagName)) return "";
+    const strong = String(first.textContent || "").replace(/\s+/g, " ").trim();
+    const text = String(el.textContent || "").replace(/\s+/g, " ").trim();
+    if (strong.length < 2 || !text.startsWith(strong)) return "";
+    return clean(text.length <= 90 ? text : strong);
+  }
+  return "";
+}
+
+export class OcDocCardPart {
+  static makeReuseKey(ownerId, index) {
+    return `oc-doc:${ownerId}:${index}`;
+  }
+  constructor(opts) {
+    this.reuseKey = String(opts.reuseKey || "");
+    this._ownerId = String(opts.ownerId || "");
+    this._index = Number(opts.index) || 0;
+    this._onOpen = typeof opts.onOpen === "function" ? opts.onOpen : null;
+    this._onCopy = typeof opts.onCopy === "function" ? opts.onCopy : null;
+    this._contextTitle = "";
+    this._copyTimer = 0;
+    this._disposed = false;
+    const doc = opts.doc || globalThis.document;
+    const mk = (tag, cls) => { const e = doc.createElement(tag); if (cls) e.className = cls; return e; };
+    const el = this.element = mk("div", "oc-doc-card");
+    el.tabIndex = 0;
+    el.setAttribute("role", "button");
+    const head = mk("div", "oc-doc-card-head");
+    const icon = mk("span", "oc-doc-card-icon");
+    this._iconGlyph = mk("span", "codicon codicon-file-text");
+    icon.append(this._iconGlyph);
+    const titles = mk("div", "oc-doc-card-titles");
+    this._titleEl = mk("div", "oc-doc-card-title");
+    this._metaEl = mk("div", "oc-doc-card-meta");
+    titles.append(this._titleEl, this._metaEl);
+    const actions = mk("div", "oc-doc-card-actions");
+    this._copyBtn = mk("button", "oc-doc-card-btn oc-doc-card-copy codicon codicon-copy");
+    this._copyBtn.type = "button";
+    this._copyBtn.title = "复制全文";
+    const openBtn = mk("button", "oc-doc-card-btn codicon codicon-open-preview");
+    openBtn.type = "button";
+    openBtn.title = "预览（可左右切换本条回复的文档）";
+    actions.append(this._copyBtn, openBtn);
+    head.append(icon, titles, actions);
+    this._excerptEl = mk("div", "oc-doc-card-excerpt");
+    el.append(head, this._excerptEl);
+    this._onClick = (e) => {
+      if (typeof e.button === "number" && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.target?.closest?.(".oc-doc-card-copy")) this.copy();
+      else this.open();
+    };
+    this._onKey = (e) => {
+      if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.open();
+    };
+    el.addEventListener("click", this._onClick);
+    el.addEventListener("keydown", this._onKey);
+    this.update(opts.code, opts.raw, opts.isComplete, opts.lang);
+  }
+  update(code, raw, isComplete, lang) {
+    if (this._disposed) return;
+    if (lang !== undefined || this._lang === undefined) this._lang = ocDocLang(lang, raw);
+    this._isMd = OC_DOC_MD_LANGS.has(this._lang);
+    this._code = String(code ?? "");
+    this._metaTitle = ocDocMetaTitle(raw);
+    this._complete = isComplete !== false;
+    this._render();
+  }
+  // The heading (or bold lead-in paragraph) right above the block names it, e.g. "### 1a. 精简版".
+  resolveContextTitle(root) {
+    if (this._disposed || !root) return;
+    let found = "";
+    try {
+      let node = this.element, budget = 4;
+      outer: while (node && node !== root && budget > 0) {
+        for (let prev = node.previousElementSibling; prev && budget > 0; prev = prev.previousElementSibling) {
+          budget--;
+          const t = ocDocTitleFromElement(prev);
+          if (t) { found = t; break outer; }
+          if (prev.matches?.(".oc-doc-card, pre, table, .interactive-result-code-block") || prev.querySelector?.(".oc-doc-card, pre, .interactive-result-code-block")) break outer;
+        }
+        node = node.parentElement;
+      }
+    } catch {}
+    if (found !== this._contextTitle) {
+      this._contextTitle = found;
+      this._render();
+    }
+  }
+  _render() {
+    const lines = this._code.split(/\r?\n/);
+    while (lines.length > 1 && !lines[lines.length - 1].trim()) lines.pop();
+    let title = this._metaTitle;
+    let skip = -1;
+    if (!title) {
+      const fi = lines.findIndex((l) => l.trim());
+      const first = fi >= 0 ? lines[fi].trim() : "";
+      const heading = this._isMd ? first.match(/^#{1,6}\s+(.+?)\s*#*$/) : null;
+      if (heading) { title = ocDocInline(heading[1]); skip = fi; }
+      else if (this._contextTitle) title = this._contextTitle;
+      else if (first) {
+        title = ocDocInline(this._isMd ? first.replace(/^\s{0,3}(?:>\s?|[-*+]\s+|\d+[.)]\s+)/, "") : first);
+        if (first.length <= 80) skip = fi;
+      }
+    }
+    title = ocDocClip(title || "文档", 120);
+    const kind = this._isMd ? "Markdown" : "文本";
+    this._title = title;
+    this._titleEl.textContent = title;
+    this._titleEl.title = title;
+    this._iconGlyph.className = "codicon " + (this._isMd ? "codicon-markdown" : "codicon-file-text");
+    this._metaEl.textContent = `${this._complete ? "" : "生成中 · "}${kind} · ${lines.length} 行`;
+    const body = skip >= 0 ? lines.slice(0, skip).concat(lines.slice(skip + 1)) : lines;
+    const excerpt = ocDocExcerpt(body.join("\n"), this._isMd);
+    this._excerptEl.textContent = excerpt;
+    this._excerptEl.style.display = excerpt ? "" : "none";
+    this.element.setAttribute("aria-label", `${title}（${kind}文档，${lines.length} 行，按 Enter 预览）`);
+    this._remember();
+  }
+  _remember() {
+    if (!this._ownerId) return;
+    let docs = OC_DOC_REGISTRY.get(this._ownerId);
+    if (!docs) {
+      docs = new Map();
+      OC_DOC_REGISTRY.set(this._ownerId, docs);
+      while (OC_DOC_REGISTRY.size > OC_DOC_REGISTRY_MAX) OC_DOC_REGISTRY.delete(OC_DOC_REGISTRY.keys().next().value);
+    }
+    docs.set(this._index, { title: this._title, text: this._code, lang: this._lang });
+  }
+  open() {
+    if (this._disposed || !this._onOpen) return false;
+    const docs = OC_DOC_REGISTRY.get(this._ownerId);
+    const keys = docs ? [...docs.keys()].sort((a, b) => a - b) : [];
+    const list = keys.map((k) => docs.get(k));
+    let idx = keys.indexOf(this._index);
+    if (idx < 0) {
+      list.push({ title: this._title, text: this._code, lang: this._lang });
+      idx = list.length - 1;
+    }
+    try { return this._onOpen(list, idx) !== false; } catch { return false; }
+  }
+  copy() {
+    let ok = false;
+    try { ok = this._onCopy ? this._onCopy(this._code) !== false : false; } catch {}
+    if (!ok) { try { void globalThis.navigator?.clipboard?.writeText?.(this._code); } catch {} }
+    const btn = this._copyBtn;
+    btn.classList.replace("codicon-copy", "codicon-check");
+    clearTimeout(this._copyTimer);
+    this._copyTimer = setTimeout(() => btn.classList.replace("codicon-check", "codicon-copy"), 1200);
+  }
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    clearTimeout(this._copyTimer);
+    this.element.removeEventListener("click", this._onClick);
+    this.element.removeEventListener("keydown", this._onKey);
   }
 }
 

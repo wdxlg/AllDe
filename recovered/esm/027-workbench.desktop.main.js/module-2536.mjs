@@ -283,8 +283,7 @@ var ApplyCodeBlockOperation = class {
     const codeBlock = { code, resource: activeModel.uri, chatSessionResource, markdownBeforeBlock: void 0 };
     const codeMapper = this.codeMapperService.providers[0]?.displayName;
     if (!codeMapper) {
-      this.notify(localize(8824, null));
-      return void 0;
+      return this.ocApplyWithoutCodeMapper(codeEditor, code, applyCodeBlockSuggestionId);
     }
     let editsProposed = false;
     const cancellationTokenSource = new CancellationTokenSource();
@@ -375,6 +374,42 @@ var ApplyCodeBlockOperation = class {
   }
   async applyNotebookEditsWithInlinePreview(edits, uri5, tokenSource) {
     return this.instantiationService.invokeFunction(reviewNotebookEdits, uri5, edits, tokenSource.token);
+  }
+  // AllDe apply-fallback: no code mapper is installed (VS Code normally gets one from Copilot), so instead of
+  // "no code mapper available" AllDe builds the edit itself: a selection is replaced; an empty file or a block
+  // covering at least half of the file replaces the whole file; otherwise the block is inserted above the cursor line.
+  // The edit still goes through the inline diff review (accept / reject); without it the edit is written directly (Ctrl+Z undoes it).
+  async ocApplyWithoutCodeMapper(codeEditor, code, applyCodeBlockSuggestionId) {
+    const model = codeEditor.getModel();
+    const selection = codeEditor.getSelection();
+    const fileLines = model.getLineCount();
+    let edit;
+    if (selection && !selection.isEmpty()) {
+      edit = { range: Range2.lift(selection), text: reindent(code, model, selection.startLineNumber) };
+    } else if (model.getValueLength() === 0 || splitLines(code).length >= fileLines * 0.5) {
+      edit = { range: model.getFullModelRange(), text: code };
+    } else {
+      const line = selection?.positionLineNumber ?? fileLines;
+      const text2 = reindent(code, model, line);
+      edit = { range: new Range2(line, 1, line, 1), text: /\r?\n$/.test(text2) ? text2 : text2 + model.getEOL() };
+    }
+    const tokenSource = new CancellationTokenSource();
+    let editsProposed = false;
+    try {
+      const edits = { async *[Symbol.asyncIterator]() { yield [edit]; } };
+      editsProposed = await this.applyWithInlinePreview(edits, codeEditor, tokenSource, applyCodeBlockSuggestionId);
+    } catch (e) {
+      if (isCancellationError(e)) {
+        return { editsProposed: false, codeMapper: "AllDe" };
+      }
+      this.logService.info("[ApplyCodeBlockOperation] inline review unavailable, applying directly", e);
+      codeEditor.pushUndoStop();
+      editsProposed = codeEditor.executeEdits("allde.applyCodeBlock", [{ ...edit, forceMoveMarkers: true }]);
+      codeEditor.pushUndoStop();
+    } finally {
+      tokenSource.dispose();
+    }
+    return { editsProposed, codeMapper: "AllDe" };
   }
   tryToRevealCodeBlock(codeEditor, codeBlock) {
     const match2 = codeBlock.match(/(\S[^\n]*)\n/);

@@ -25,6 +25,7 @@ import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IWebviewWorkbenchService } from "./module-1121.mjs";
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { Codicon } from "./module-0085.mjs";
+import { InMemoryFileSystemProvider } from "./module-1661.mjs";
 // Internal desktop UI helpers, deliberately not registered as commands, URL handlers or Bridge tools.
 function ocDriveArtifact(uri) {
   return !!uri && uri.scheme === "file" && !uri.authority && !uri.query && !uri.fragment && /^[a-z]:[\\/]/i.test(uri.fsPath);
@@ -74,6 +75,8 @@ export async function ocAskToOpenPresentedExe(ev,uri,insta) {
 }
 
 var OC_FP_ID = "allde.previewFile";
+// AllDe doc-card: reply documents (long markdown / text code blocks) are previewed from a read-only in-memory file system.
+var OC_DOC_SCHEME = "allde-doc";
 var OC_FP_TEXT_LIMIT = 100 * 1024 * 1024;
 var OC_FP_IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|avif|apng)$/i;
 var OC_FP_VIDEO = /\.(mp4|webm|ogv|mov|m4v)$/i;
@@ -497,7 +500,7 @@ function ocFpUriKey(u) {
 function ocCanPreviewFile(uri) {
   uri = ocFpToUri(uri);
   if (!uri) return false;
-  if (!["file", "vscode-remote", "vscode-userdata"].includes(uri.scheme)) return false;
+  if (!["file", "vscode-remote", "vscode-userdata", OC_DOC_SCHEME].includes(uri.scheme)) return false;
   if (!uri.path || uri.path.endsWith("/")) return false;
   return true;
 }
@@ -797,6 +800,7 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-md code{font-family:var(--vscode-editor-font-family,Consolas,monospace)}
 .oc-fp-md img{max-width:100%;border-radius:6px}
 .oc-fp-msg{padding:28px;text-align:center;color:var(--vscode-descriptionForeground);font-size:13px}
+.oc-fp-doc-text{margin:0;padding:16px 22px;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;tab-size:4;font-family:var(--vscode-editor-font-family,Consolas,monospace);font-size:12.5px;line-height:1.6;color:var(--vscode-editor-foreground,#d4d4d4)}
 @keyframes oc-fp-in{from{opacity:0}to{opacity:1}}
 .monaco-reduce-motion .oc-fp-backdrop{animation:none}`;
   doc.head.append(st);
@@ -1031,7 +1035,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
       counterEl.textContent = `${cur.idx + 1} / ${cur.list.length}`;
       hint.textContent = "←/→ 或小键盘 4/6 切换";
     } else {
-      hint.textContent = "中键可在编辑器打开";
+      hint.textContent = cur.list[0]?.scheme === OC_DOC_SCHEME ? "Esc 关闭" : "中键可在编辑器打开";
     }
   };
   syncNavVisibility();
@@ -1124,10 +1128,11 @@ async function ocShowFilePreview(accessor, arg, listArg) {
     const ext = ocFpExt(name);
     extPill.textContent = (ext || "file").toUpperCase();
     nm.textContent = name;
-    nm.title = uri.scheme === "file" ? uri.fsPath : uri.toString(true);
+    nm.title = uri.scheme === "file" ? uri.fsPath : uri.scheme === OC_DOC_SCHEME ? name : uri.toString(true);
     root.setAttribute("aria-label", name);
     metaSpan.textContent = "";
     besideBtn.classList.toggle("hidden", !OC_FP_HTML.test(p));
+    revealBtn.style.display = uri.scheme === OC_DOC_SCHEME ? "none" : "";
 
     const showMsg = (txt) => {
       body.replaceChildren();
@@ -1362,6 +1367,15 @@ async function ocShowFilePreview(accessor, arg, listArg) {
         } catch {}
       }
 
+      if (uri.scheme === OC_DOC_SCHEME) {
+        metaSpan.textContent = `${text.split(/\r?\n/).length} 行${sizeStr ? " · " + sizeStr : ""}`;
+        const pre = doc.createElement("pre");
+        pre.className = "oc-fp-doc-text";
+        pre.textContent = text;
+        body.append(pre);
+        return;
+      }
+
       const lines = text.split(/\r?\n/);
       metaSpan.textContent = `${lines.length} 行${sizeStr ? " · " + sizeStr : ""}`;
       const codeWrap = doc.createElement("div");
@@ -1498,10 +1512,67 @@ function ocPreviewFile(arg, listArg) {
   return true;
 }
 
+// AllDe doc-card: preview in-memory documents ({ title, text, lang }) in the same layer as files, idx first,
+// left/right switching across the whole list. Each call writes one batch folder; only the newest 20 batches are kept.
+var ocDocFs = null;
+var ocDocBatch = 0;
+var ocDocBatches = [];
+function ocDocFileName(title, lang) {
+  const isMd = /^(?:markdown|md|mdx)$/i.test(String(lang || ""));
+  let base = String(title || "").replace(/[\x00-\x1f\x7f\\/:*?"<>|%#]+/g, " ").replace(/\s+/g, " ").trim();
+  if (base.length > 80) base = base.slice(0, 80).trim();
+  base = base.replace(/[. ]+$/, "");
+  return (base || "文档") + (isMd ? ".md" : ".txt");
+}
+async function ocWriteDocumentBatch(fileService, docs) {
+  if (!ocDocFs) {
+    const provider = new InMemoryFileSystemProvider();
+    provider.setReadOnly(true);
+    fileService.registerProvider(OC_DOC_SCHEME, provider);
+    ocDocFs = provider;
+  }
+  const dir = URI.from({ scheme: OC_DOC_SCHEME, path: "/" + (++ocDocBatch) });
+  await ocDocFs.mkdir(dir);
+  ocDocBatches.push(dir);
+  while (ocDocBatches.length > 20) {
+    const old = ocDocBatches.shift();
+    try { await ocDocFs.delete(old, { recursive: true, useTrash: false }); } catch {}
+  }
+  const enc = new TextEncoder();
+  const used = new Set();
+  const uris = [];
+  for (const d of docs) {
+    let name = ocDocFileName(d.title, d.lang);
+    if (used.has(name.toLowerCase())) {
+      const dot = name.lastIndexOf(".");
+      let n = 2;
+      while (used.has(`${name.slice(0, dot)} (${n})${name.slice(dot)}`.toLowerCase())) n++;
+      name = `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
+    }
+    used.add(name.toLowerCase());
+    const u = URI.joinPath(dir, name);
+    await ocDocFs.writeFile(u, enc.encode(d.text), { create: true, overwrite: true, unlock: false, atomic: false });
+    uris.push(u);
+  }
+  return uris;
+}
+function ocPreviewDocuments(docs, idx) {
+  const list = (Array.isArray(docs) ? docs : []).filter((d) => d && typeof d.text === "string");
+  if (!ocFpInsta || !list.length) return false;
+  let fileService;
+  try { fileService = ocFpInsta.invokeFunction((accessor) => accessor.get(IFileService)); } catch { return false; }
+  // The service accessor is only valid synchronously, so the preview is opened with a fresh one after the writes.
+  void ocWriteDocumentBatch(fileService, list).then((uris) => {
+    const i = Math.max(0, Math.min(uris.length - 1, Number(idx) || 0));
+    return ocFpInsta.invokeFunction((accessor) => ocShowFilePreview(accessor, uris[i], uris));
+  }).catch((err) => { try { console.error("[AllDe DocPreview]", err); } catch {} });
+  return true;
+}
+
 function ocFpIsPlainOpen(ev) {
   if (!ev) return true;
   if (typeof ev.button === "number") return ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey;
   return true;
 }
 
-export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocFpIsPlainOpen, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml, ocFpAppendHighlightedCode, ocInjectHtmlBase };
+export { OC_FP_ID, ocCanPreviewFile, ocShowFilePreview, ocFpToUri, ocPreviewFile, ocPreviewDocuments, ocFpIsPlainOpen, ocFpParseCsv, ocFpParseZipEntries, ocFpHighlightCodeHtml, ocFpAppendHighlightedCode, ocInjectHtmlBase };
