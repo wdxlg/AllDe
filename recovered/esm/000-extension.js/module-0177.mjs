@@ -3557,11 +3557,11 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const announcedLmStreamTools = /* @__PURE__ */ new Set();
     const ocSubagentRuns = /* @__PURE__ */ new Map();
     const useAllDeStyle = vscode19.workspace.getConfiguration("allde").get("chat.bridgeStyleUI", true);
+    const ocTextToolFilter = ocCreateTextToolFilter(); // leak-guard
     const toolHistory = new ToolHistoryContextCollector();
     const serializedToolHistory = () => {
       const toolContext = toolHistory.serialize();
       return toolContext ? { [ALLDE_TOOL_CONTEXT_METADATA_KEY]: toolContext } : {};
-    const ocTextToolFilter = ocCreateTextToolFilter(); // leak-guard
     };
     let checkpointPersisted = Boolean(resumedCheckpoint);
     let checkpointWrite = Promise.resolve();
@@ -4323,11 +4323,11 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         const itemData = dataRecord(item);
         if (item.type === "tool_call") {
           ocDutyLiveEntry?.flushStream?.();
+          { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } // leak-guard
           ocAdoptRootFromArgs(itemData.arguments);
           const ocToolName = String(itemData.name ?? "");
           if (ocThinkingOpen && !customPresentationToolNames.has(ocToolName) && !ocLmToolNames.has(ocToolName)) {
             stream.progress(ocToolName === "tool_search" ? "\u6B63\u5728\u52A0\u8F7D\u9700\u8981\u7684\u5DE5\u5177\u2026" : `\u6B63\u5728\u8C03\u7528 ${ocToolName || "\u5DE5\u5177"}\u2026`);
-          { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } // leak-guard
           }
           closeOpenThinking();
         }
@@ -4413,11 +4413,11 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       }
       } finally {
         try { ocDutyLiveEntry?.flushStream?.(); } catch {}
+        try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard
         if (ocDutyMidText && !ocDutyPrefixResolved && ocDutyStreamAccum.trim()) {
           const midTrimEnd = ocDutyMidText.trim();
           const accTrimEnd = ocDutyStreamAccum.trimStart();
           if (!midTrimEnd.startsWith(accTrimEnd)) {
-        try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard
             try { closeOpenThinking(); stream.markdown(ocDutyStreamAccum); } catch {}
           }
           ocDutyPrefixResolved = true;

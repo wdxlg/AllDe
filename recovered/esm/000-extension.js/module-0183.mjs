@@ -508,9 +508,9 @@ var RuntimeClient = class {
       const targetCmd = typeof args.command === "string" ? args.command.trim() : "";
       const startedFloor = Date.now() - 200;
       let boundCmdId = "";
+      let ocLiveDeltas = 0;
       const onCmdOut = (snap) => {
         if (!snap || !String(snap.ownerId || "").startsWith("native-chat")) return;
-      let ocLiveDeltas = 0;
         if (boundCmdId) {
           if (snap.id !== boundCmdId) return;
         } else {
@@ -518,9 +518,9 @@ var RuntimeClient = class {
           if (targetCmd && typeof snap.command === "string" && snap.command.trim() !== targetCmd) return;
           boundCmdId = snap.id;
         }
+        ocLiveDeltas += 1;
         traceListener({
           type: "tool_output_delta",
-        ocLiveDeltas += 1;
           data: { id: callId, name: "run_command", text: snap.formattedTranscript }
         });
       };
