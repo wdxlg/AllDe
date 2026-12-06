@@ -1547,7 +1547,14 @@ var TerminalCommandManager = class {
       const subsNow = globalThis.__ocCommandOutputSubscribers;
       if (!subsNow || subsNow.size === 0) return;
       const tailStart = Math.max(state.outputStartOffset, state.totalOutputBytes - 12288);
+      // live-text-fix: readOutput 返回的字段是 output，不是 text。原来读 slice.text 永远是 undefined，
+      // 推给 Chat 卡片的终端输出一直为空，解析不出百分比，回复底部的终端进度条因此从不出现。
+      // 实时预览不算模型“已读”：读完恢复读取位置，不影响之后 get_command_output / wait 的默认偏移。
+      const ocPrevReadAt = state.lastReadAt, ocPrevReadUpTo = state.ocReadUpTo;
       const slice = this.readOutput(state, tailStart, 12288);
+      state.lastReadAt = ocPrevReadAt;
+      state.ocReadUpTo = ocPrevReadUpTo;
+      const ocLiveText = typeof slice.output === "string" ? slice.output : "";
       const formattedTranscript = [
         "=== RUN_COMMAND BEGIN ===",
         `command_id: ${state.id}`,
@@ -1557,7 +1564,7 @@ var TerminalCommandManager = class {
         `exit_code: ${state.exitCode === null || state.exitCode === void 0 ? "null" : String(state.exitCode)}`,
         `duration_ms: ${Math.max(0, Date.now() - (state.startedAt || Date.now()))}`,
         "--- OUTPUT BEGIN ---",
-        slice.text,
+        ocLiveText,
         "--- OUTPUT END ---",
         "=== RUN_COMMAND END ==="
       ].join("\n");
@@ -1569,7 +1576,7 @@ var TerminalCommandManager = class {
         status: state.status,
         terminalId: state.terminalId,
         terminalName: state.terminalName,
-        outputText: slice.text,
+        outputText: ocLiveText,
         formattedTranscript
       };
       for (const fn of [...subsNow]) {
