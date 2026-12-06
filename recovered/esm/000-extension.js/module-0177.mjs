@@ -1577,7 +1577,9 @@ function ocExternalEditHooks(stream, root, output2) {
         markStarted(false);
       });
       pending.set(ticket, { release: () => { clearTimeout(safety); release(); }, op });
-      const ok = await Promise.race([started, new Promise((resolve) => setTimeout(() => resolve(false), 5e3))]);
+      // edit-snapshot: 原来只等 5 秒。快照没拍完就放行时，stop 会抢在 apply_patch 写文件之前发出，
+      // 结果「已更改」里只有空条目：保留 / 撤销没效果，查看所有编辑为空。改为最多等 55 秒（agent-host 等 60 秒）。
+      const ok = await Promise.race([started, new Promise((resolve) => setTimeout(() => resolve(false), 55e3))]);
       // changes-diag: 记录快照是否拍成，便于排查「已更改」保留/撤销无效、查看所有编辑为空。
       output2.appendLine(`[edit-track] begin ${ok ? "ok" : "timeout"} files=${uris.length} first=${uris[0]?.fsPath ?? ""}`);
       if (!ok) {

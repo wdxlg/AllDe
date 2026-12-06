@@ -555,7 +555,8 @@ async function dispatch(method, params) {
           // checkpoint-step01: apply_patch 前后通知扩展（externalEdit），失败不影响修改本身
           beginEdit: runId ? async (paths) => {
             if (!Array.isArray(paths) || paths.length === 0) return void 0;
-            const result = asRecord(await requestPeer("ide/edit/begin", { runId, paths }, 15e3, abortController.signal));
+            // edit-snapshot: 工作台给大文件 / 多文件拍快照可能超过 15 秒；等满 60 秒，避免没拍完快照就先写文件
+            const result = asRecord(await requestPeer("ide/edit/begin", { runId, paths }, 6e4, abortController.signal));
             return typeof result.ticket === "string" ? result.ticket : void 0;
           } : void 0,
           endEdit: runId ? async (ticket) => {
