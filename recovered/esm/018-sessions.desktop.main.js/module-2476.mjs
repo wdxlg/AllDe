@@ -133,13 +133,17 @@ var AllDeSharedChat = class extends Disposable {
   async importHistory() {
     if (!this.enabled) return;
     const existing = new Set(await this.commands.executeCommand("allde.workspaceHub.importedKeys"));
-    for (const id2 of Object.keys(await this.sessionStore.getIndex())) {
+    const index = await this.sessionStore.getIndex();
+    for (const id2 of Object.keys(index)) {
       if (id2.includes("://")) continue;
+      if (index[id2]?.isEmpty === true) continue; /* hark-empty-hub-20261206 */
       const resource = LocalChatSessionUri.forSession(id2).toString();
       const key3 = await this.commands.executeCommand("allde.workspaceHub.chatKey", resource);
       if (!key3 || existing.has(key3)) continue;
       const stored = await this.sessionStore.readSession(id2);
       if (!stored) continue;
+      /* hark-empty-hub-20261206: 没发过消息的空对话不发布到共享记录 */
+      if (!(Array.isArray(stored.value?.requests) && stored.value.requests.length > 0)) continue;
       const data = { ...stored.value, inputState: void 0, pendingRequests: void 0 };
       await this.commands.executeCommand("allde.workspaceHub.publishChat", { sessionId: id2, sessionResource: resource, serialized: JSON.stringify(data), sequence: 0 }, true);
     }

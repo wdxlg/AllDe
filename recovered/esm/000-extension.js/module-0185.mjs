@@ -222,9 +222,11 @@ var WorkspaceHubStore = class {
             continue;
           }
           const { data: _data, ...metadata } = value;
-          cached2 = { mtime: stat9.mtimeMs, ctime: stat9.ctimeMs, ino: stat9.ino, size: stat9.size, value: { ...metadata, status: "idle" } };
+          /* hark-empty-hub-20261206: 没有任何消息的记录是误发布的空对话，不列出（网页端/工作台都不再显示「新对话」空条目） */
+          cached2 = { mtime: stat9.mtimeMs, ctime: stat9.ctimeMs, ino: stat9.ino, size: stat9.size, empty: !(Array.isArray(_data?.requests) && _data.requests.length > 0), value: { ...metadata, status: "idle" } };
           this.summaryCache.set(key, cached2);
         }
+        if (cached2.empty) continue;
         const owner = live.get(cached2.value.ownerWindowId);
         const running = !!owner?.activeChats.includes(key);
         result.push({ ...cached2.value, status: running ? "running" : cached2.value.active ? "interrupted" : "idle" });
@@ -257,6 +259,7 @@ var WorkspaceHubStore = class {
   }
   async publishChat(frame2, importing = false) {
     const data = parseFrame(frame2), key = hubChatKey(this.workspace.id, frame2.sessionResource);
+    if (importing && !data.requests.length) return false; /* hark-empty-hub-20261206: 启动导入不发布没有消息的空对话 */
     return this.transaction(key, async () => {
       const previous = await this.readChat(key);
       if (previous?.deleted || importing && previous) return false;

@@ -278,6 +278,7 @@ var ChatSessionStore = class extends Disposable {
       const index = this.internalGetIndex();
       const updatedIds = new Set();
       const deletedIds = new Set();
+      const hiddenIds = new Set();
       let indexChanged = false;
 
       const metaUri = joinPath(this.storageRoot, "_shared-meta.v1.json");
@@ -363,6 +364,7 @@ var ChatSessionStore = class extends Disposable {
       } catch {}
 
       const nextStreamingKeys = new Set();
+      const emptyHubIds = new Set();
       try {
         const chatDirStat = await this.fileService.resolve(hubChatsDir, { resolveMetadata: true });
         for (const ch of chatDirStat.children || []) {
@@ -416,6 +418,13 @@ var ChatSessionStore = class extends Disposable {
           }
 
           if (!rec.data || typeof rec.data !== "object") continue;
+          /* hark-empty-hub-20261206: 没有任何消息的共享记录是旧版启动导入时把空对话也发布出去造成的。
+             不再把它写进对话列表（原来会以「新对话」显示，悬停预览为空，点开也进不去）；
+             之前已经写进列表的，等本轮所有共享记录看完后再决定是否隐藏（见下方）。 */
+          if (!(Array.isArray(rec.data.requests) && rec.data.requests.length > 0)) {
+            emptyHubIds.add(sessionId);
+            continue;
+          }
           const delTs = this.ocDeletedAt.get(sessionId) || 0;
           if (delTs > updatedMs + 1000) continue;
           this.ocDeleted.delete(sessionId);
@@ -465,7 +474,7 @@ var ChatSessionStore = class extends Disposable {
           const modelLabel = picked?.metadata?.name || picked?.metadata?.id || picked?.identifier || last?.modelMetadata?.name || last?.modelId;
           const ocModelLabel = typeof modelLabel === "string" ? modelLabel.slice(0, 220) : cur?.ocModelLabel;
           const effectiveMsgDate = rec.lastMessageAt ? lastMsgMs : updatedMs; /* hark-listfix-20261206: 列表时间只看最后一条消息，共享记录被重新保存（打开、悬停、切模型）不再把时间刷成现在 */
-          if (!cur || (ocModelLabel && ocModelLabel !== cur.ocModelLabel) || effectiveMsgDate > (cur.lastMessageDate || 0) || cur.lastResponseState !== desiredState || (resolvedTitle && cur.title !== resolvedTitle)) {
+          if (!cur || cur.isEmpty === true /* hark-empty-hub-20261206: 之前被当成空对话隐藏的，有消息后重新显示 */ || (ocModelLabel && ocModelLabel !== cur.ocModelLabel) || effectiveMsgDate > (cur.lastMessageDate || 0) || cur.lastResponseState !== desiredState || (resolvedTitle && cur.title !== resolvedTitle)) {
             const createdMs = cur?.timing?.created || rec.data.creationDate || effectiveMsgDate;
             index.entries[sessionId] = {
               ...cur,
@@ -490,6 +499,20 @@ var ChatSessionStore = class extends Disposable {
         }
       } catch {}
       this._ocPrevStreamingHubKeys = nextStreamingKeys;
+      /* hark-empty-hub-20261206: 只有空共享记录、没有带消息的共享记录、本机对话文件里也没有消息的列表条目，
+         标成空对话隐藏（只改列表标记，不删除任何文件；以后有了消息会自动重新显示）。 */
+      try {
+        for (const emptyId of emptyHubIds) {
+          const emptyCur = index.entries[emptyId];
+          if (!emptyCur || emptyCur.isEmpty === true || this._ocLocalGeneratingIds.has(emptyId)) continue;
+          const snapReqs = this._ocLatestHubSnapshots.get(emptyId)?.data?.requests;
+          if (Array.isArray(snapReqs) && snapReqs.length > 0) continue;
+          if (await this.ocDiskHasRequests(emptyId)) continue;
+          index.entries[emptyId] = { ...emptyCur, isEmpty: true };
+          hiddenIds.add(emptyId);
+          indexChanged = true;
+        }
+      } catch {}
 
       try {
         const dirStat = await this.fileService.resolve(this.storageRoot, { resolveMetadata: true });
@@ -574,10 +597,11 @@ var ChatSessionStore = class extends Disposable {
           this._ocApplyingSharedStorage = false;
         }
       }
-      if (updatedIds.size > 0 || deletedIds.size > 0) {
+      if (updatedIds.size > 0 || deletedIds.size > 0 || hiddenIds.size > 0) {
         this._onDidChangeSharedIndex.fire({
           updatedIds: [...updatedIds],
-          deletedIds: [...deletedIds]
+          deletedIds: [...deletedIds],
+          hiddenIds: [...hiddenIds]
         });
       }
     } catch {} finally {
@@ -1031,6 +1055,10 @@ var ChatSessionStore = class extends Disposable {
   async ocHasStoredRequests(sessionId) {
     const entry = this.internalGetIndex().entries[sessionId];
     if (entry && entry.isEmpty === false) return true;
+    return this.ocDiskHasRequests(sessionId);
+  }
+  // AllDe：只看本机对话文件里是否已有消息（不看列表标记）
+  async ocDiskHasRequests(sessionId) {
     let loc;
     try { loc = this.getStorageLocation(sessionId); } catch { return false; }
     for (const uri of [loc.log, loc.flat]) {
