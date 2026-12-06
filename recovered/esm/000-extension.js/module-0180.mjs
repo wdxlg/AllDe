@@ -1014,6 +1014,9 @@ function reportProgressPresentation(args, durationMs, isComplete, isError) {
   if (durationMs !== void 0) metrics.push({ label: "durationMs", value: String(durationMs) });
   // AllDe: temporary = 完成后停留片刻淡出；pinned（默认）= 完成后保留在回复底部。
   metrics.push({ label: "display", value: a.display === "temporary" ? "temporary" : "pinned" });
+  // progress-state: 进度条的真实状态（工具调用本身一返回就算完成，不能代表进度完成）。
+  const st = String(a.status || "").toLowerCase();
+  metrics.push({ label: "state", value: st === "failed" || st === "error" ? "failed" : st === "completed" || st === "done" || (st !== "running" && pct === 100) ? "completed" : "running" });
   return {
     title,
     summary: msg || void 0,

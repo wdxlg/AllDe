@@ -1017,7 +1017,8 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
   }
   if (item.type === "tool_output_delta") {
     const activeInvocation = toolInputs.get(toolCallId);
-    if (!activeInvocation) return;
+    // live-cmd 诊断：实时输出到达时卡片还没登记，记一次丢弃（module-0183 的 [live-cmd] 日志会带上这个数）。
+    if (!activeInvocation) { globalThis.__ocLiveCardMiss = (globalThis.__ocLiveCardMiss || 0) + 1; return; }
     const liveText = typeof data.text === "string" ? data.text : "";
     const presentationOut = createToolPresentation(activeInvocation, liveText, {
       isComplete: false,
@@ -1056,6 +1057,47 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
   part.toolSpecificData = presentation.data;
   stream.push(part);
   toolInputs.delete(toolCallId);
+}
+
+// leak-guard: 流式隐藏模型写成正文、没有被执行的工具调用与伪造结果（<invoke>/<function_calls>/<gw_tool_call>/<function_results> 等）；``` 代码块里的不处理。
+var OC_TEXT_TOOL_OPEN_RE = /<\s*(?:(invoke)\s+name\s*=|\/?\s*(function_calls|function_results|gw_tool_call|tool_call|gw_tool_result)\b)[^>]*>?/i;
+function ocCreateTextToolFilter() {
+  let buf = "", hideClose = null, inFence = false, notified = false;
+  const fences = (s) => (s.match(/```/g) || []).length;
+  const emit = (s) => { if (fences(s) % 2) inFence = !inFence; return s; };
+  const push = (text) => {
+    buf += String(text ?? "");
+    let out = "";
+    for (let guard = 0; guard < 500; guard++) {
+      if (hideClose) {
+        const c = hideClose.exec(buf);
+        if (!c) { buf = buf.slice(-40); return out; }
+        buf = buf.slice(c.index + c[0].length);
+        hideClose = null;
+        continue;
+      }
+      const m = OC_TEXT_TOOL_OPEN_RE.exec(buf);
+      if (m) {
+        const prefix = buf.slice(0, m.index);
+        const end = m.index + m[0].length;
+        if (inFence !== (fences(prefix) % 2 === 1)) { out += emit(buf.slice(0, end)); buf = buf.slice(end); continue; }
+        out += emit(prefix);
+        buf = buf.slice(end);
+        const name = String(m[1] || m[2] || "").toLowerCase();
+        if (!/^<\s*\//.test(m[0])) hideClose = name === "invoke" ? /<\/\s*invoke\s*>/i : new RegExp(`<\\/\\s*${name}\\s*>`, "i");
+        if (!notified) { notified = true; out += "\n\n`[AllDe：已隐藏一段未执行的工具调用文本]`\n\n"; }
+        continue;
+      }
+      // 尾部可能是标签开头，先留着等下一段
+      const lt = buf.lastIndexOf("<");
+      if (lt >= 0 && buf.length - lt < 40 && !buf.slice(lt).includes(">")) { out += emit(buf.slice(0, lt)); buf = buf.slice(lt); }
+      else { out += emit(buf); buf = ""; }
+      return out;
+    }
+    return out;
+  };
+  const flush = () => { const rest = hideClose ? "" : buf; buf = ""; hideClose = null; return emit(rest); };
+  return { push, flush };
 }
 
 var import_node_child_process_mm = require("node:child_process");
@@ -1536,6 +1578,8 @@ function ocExternalEditHooks(stream, root, output2) {
       });
       pending.set(ticket, { release: () => { clearTimeout(safety); release(); }, op });
       const ok = await Promise.race([started, new Promise((resolve) => setTimeout(() => resolve(false), 5e3))]);
+      // changes-diag: 记录快照是否拍成，便于排查「已更改」保留/撤销无效、查看所有编辑为空。
+      output2.appendLine(`[edit-track] begin ${ok ? "ok" : "timeout"} files=${uris.length} first=${uris[0]?.fsPath ?? ""}`);
       if (!ok) {
         pending.get(ticket)?.release();
         pending.delete(ticket);
@@ -1549,6 +1593,7 @@ function ocExternalEditHooks(stream, root, output2) {
       pending.delete(ticket);
       entry.release();
       await Promise.race([entry.op, new Promise((resolve) => setTimeout(resolve, 1e4))]);
+      output2.appendLine(`[edit-track] end ${ticket}`);
     }
   };
 }
@@ -3497,6 +3542,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const serializedToolHistory = () => {
       const toolContext = toolHistory.serialize();
       return toolContext ? { [ALLDE_TOOL_CONTEXT_METADATA_KEY]: toolContext } : {};
+    const ocTextToolFilter = ocCreateTextToolFilter(); // leak-guard
     };
     let checkpointPersisted = Boolean(resumedCheckpoint);
     let checkpointWrite = Promise.resolve();
@@ -4174,7 +4220,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
               markNextThinkingStart();
               return;
             }
-            stream.markdown(text2);
+            { const ocShown = ocTextToolFilter.push(text2); if (ocShown) stream.markdown(ocShown); } // leak-guard
             markNextThinkingStart();
           }
           return;
@@ -4249,6 +4295,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           const ocToolName = String(itemData.name ?? "");
           if (ocThinkingOpen && !customPresentationToolNames.has(ocToolName) && !ocLmToolNames.has(ocToolName)) {
             stream.progress(ocToolName === "tool_search" ? "\u6B63\u5728\u52A0\u8F7D\u9700\u8981\u7684\u5DE5\u5177\u2026" : `\u6B63\u5728\u8C03\u7528 ${ocToolName || "\u5DE5\u5177"}\u2026`);
+          { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } // leak-guard
           }
           closeOpenThinking();
         }
@@ -4338,6 +4385,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           const midTrimEnd = ocDutyMidText.trim();
           const accTrimEnd = ocDutyStreamAccum.trimStart();
           if (!midTrimEnd.startsWith(accTrimEnd)) {
+        try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard
             try { closeOpenThinking(); stream.markdown(ocDutyStreamAccum); } catch {}
           }
           ocDutyPrefixResolved = true;
@@ -4442,7 +4490,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         };
       }
       if (!result?.answerStreamed) {
-        if (result?.answer) stream.markdown(result.answer);
+        if (result?.answer) { const ocF = ocCreateTextToolFilter(); const ocS = ocF.push(result.answer) + ocF.flush(); if (ocS) stream.markdown(ocS); } // leak-guard
         else if (!ocDutyMidText.trim() && toolCalls.length === 0) stream.markdown("(AllDe returned an empty response.)");
       } else if (!result?.answer && !ocDutyMidText.trim() && toolCalls.length === 0) {
         stream.markdown("(AllDe returned an empty response.)");

@@ -4030,7 +4030,9 @@ var ChatListItemRenderer = class extends Disposable {
         detail = data.summary || "";
         display = gm("display") === "temporary" ? "temporary" : "pinned";
       }
-      const isDone = IChatToolInvocation.isComplete(part);
+      // progress-state: report_progress 的工具调用一返回就是“已完成”，真实状态看参数里的 status（metrics.state），否则进度条会提前显示满格。
+      const progState = pk === "progress" ? gm("state") : "";
+      const isDone = progState ? progState !== "running" || element.isComplete : IChatToolInvocation.isComplete(part);
       const key = element.id + ":" + (part.toolCallId || i);
       const rec = ocLiveProgressTracker.get(key);
       const pctOf = (fallback) => pctS !== "" && Number.isFinite(Number(pctS)) ? Math.max(0, Math.min(100, Number(pctS))) : fallback;
@@ -4040,7 +4042,7 @@ var ChatListItemRenderer = class extends Disposable {
         ocLiveProgressTracker.set(key, { seenRunning: true, dismissed: false, completedAt: 0, startedAt: stAt });
         continue;
       }
-      const endState = data.isError ? "error" : "completed";
+      const endState = data.isError || progState === "failed" ? "error" : "completed";
       const endCand = { key, state: endState, pct: endState === "completed" ? 100 : pctOf(100), step, speed, size, eta: "", stage, detail, startedAt: rec?.startedAt || startedAt, durationMs: data.durationMs };
       if (display === "pinned") { endCand.pinned = true; cands.push(endCand); continue; }
       if (rec && rec.seenRunning && !rec.dismissed) {
@@ -4052,7 +4054,14 @@ var ChatListItemRenderer = class extends Disposable {
       }
     }
     const shown = cands.slice(-6);
-    if (!shown.length) { hideSlot(true); return; }
+    // live-poll: 回复未结束时定时从实时回复内容重新取进度（卡片原位更新不一定触发重绘）。
+    const liveContent = () => Array.isArray(element.response?.value) ? element.response.value : (templateData.renderedContent ?? content2);
+    const repoll = () => { if (!templateData.currentElement || templateData.currentElement === element) this.updateAllDeLiveProgressSlot(element, liveContent(), templateData); };
+    if (!shown.length) {
+      hideSlot(true);
+      if (!element.isComplete) { const w0 = getWindow(slot); const t0 = w0.setTimeout(repoll, 700); templateData.allDeLiveProgressTimer.value = toDisposable(() => w0.clearTimeout(t0)); }
+      return;
+    }
     const win = getWindow(slot);
     const beforeCount = slot.childElementCount;
     const keep = new Set(shown.map((c) => c.key));
@@ -4110,10 +4119,9 @@ var ChatListItemRenderer = class extends Disposable {
       }, 250);
       disposers.push(() => win.clearInterval(tid));
     }
+    if (!element.isComplete) nextAt = Math.min(nextAt, Date.now() + 700);
     if (nextAt !== Infinity) {
-      const t = win.setTimeout(() => {
-        if (!templateData.currentElement || templateData.currentElement === element) this.updateAllDeLiveProgressSlot(element, templateData.renderedContent ?? content2, templateData);
-      }, Math.max(40, nextAt - Date.now()));
+      const t = win.setTimeout(repoll, Math.max(40, nextAt - Date.now()));
       disposers.push(() => win.clearTimeout(t));
     }
     templateData.allDeLiveProgressTimer.value = disposers.length ? toDisposable(() => { for (const d of disposers) d(); }) : void 0;

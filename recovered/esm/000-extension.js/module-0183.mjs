@@ -508,6 +508,7 @@ var RuntimeClient = class {
       let boundCmdId = "";
       const onCmdOut = (snap) => {
         if (!snap || !String(snap.ownerId || "").startsWith("native-chat")) return;
+      let ocLiveDeltas = 0;
         if (boundCmdId) {
           if (snap.id !== boundCmdId) return;
         } else {
@@ -517,11 +518,15 @@ var RuntimeClient = class {
         }
         traceListener({
           type: "tool_output_delta",
+        ocLiveDeltas += 1;
           data: { id: callId, name: "run_command", text: snap.formattedTranscript }
         });
       };
       subs.add(onCmdOut);
-      disposeLiveCmdSub = () => subs.delete(onCmdOut);
+      // live-cmd 诊断：记录这次命令推给 Chat 卡片的实时输出次数，便于确认终端进度断在哪一环。
+      disposeLiveCmdSub = () => { subs.delete(onCmdOut); try { this.output.appendLine(`[live-cmd] call=${callId} deltas=${ocLiveDeltas} bound=${boundCmdId || "none"} cardMiss=${globalThis.__ocLiveCardMiss || 0}`); } catch {} };
+    } else if (name === "run_command") {
+      try { this.output.appendLine(`[live-cmd] not subscribed: callId=${callId ? "yes" : "no"} trace=${traceListener ? "yes" : "no"} session=${params.session ? "yes" : "no"} background=${context?.background ? "yes" : "no"}`); } catch {}
     }
     try {
       if (!context) throw new Error(`Unknown or inactive runId: ${runId}`);
