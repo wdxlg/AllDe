@@ -10,7 +10,7 @@ import { StdioClientTransport } from "./module-0063.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl } from "./module-0064.mjs";
 import { agentToolResultContent } from "./module-0065.mjs";
 import { buildFreshTurnMessages, steeringYieldResult } from "./agent-turn.mjs";
-import { ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
+import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
 import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
 import { MAX_UNAVAILABLE_TOOL_ATTEMPTS, patchTargetPaths, toolFailureText, createToolCallExecutor } from "./agent-tool-exec.mjs";
@@ -279,6 +279,76 @@ function ocAutoRetryReason(error2) {
   const status = Number(error2?.status);
   const message = (error2 instanceof Error ? error2.message : String(error2 ?? "")).replace(/\s+/g, " ").trim();
   return (Number.isFinite(status) && status > 0 && !message.includes(String(status)) ? `HTTP ${status}: ` : "") + message.slice(0, 160);
+}
+// hark-retry-dedup-20261206: 重试后模型常把已经显示过的内容再写一遍。prev 是用户已经看到的文本：
+// 新一次输出先缓存，判断出是「从头重复」「接着写但重复了断开处前面一段」还是「从头重写到中途换了说法」后再放出，只显示新增的部分。
+var OC_RETRY_DEDUP_MIN_OVERLAP = 4;
+var OC_RETRY_DEDUP_MIN_PREFIX = 24;
+var OC_RETRY_DEDUP_MAX_OVERLAP = 4e3;
+function ocCreateRetryDedup(prev) {
+  const seen = typeof prev === "string" ? prev.trimEnd() : "";
+  let buf = "", resolved = !seen, fromStart = true;
+  const resolve = () => {
+    resolved = true;
+    // 接着写，但把断开处前面一小段又写了一遍：去掉重叠的部分
+    for (let k = Math.min(buf.length - 1, seen.length, OC_RETRY_DEDUP_MAX_OVERLAP); k >= OC_RETRY_DEDUP_MIN_OVERLAP; k -= 1) {
+      const part = buf.slice(0, k);
+      if (seen.endsWith(part) && part.replace(/\s+/g, "").length >= OC_RETRY_DEDUP_MIN_OVERLAP) return buf.slice(k);
+    }
+    // 从头重写、写到中途换了说法：已经完整显示过的句子不再显示，从出现不同的那一句开始显示
+    let common = 0;
+    const limit = Math.min(buf.length, seen.length);
+    while (common < limit && buf.charCodeAt(common) === seen.charCodeAt(common)) common += 1;
+    if (common >= OC_RETRY_DEDUP_MIN_PREFIX) {
+      const head = buf.slice(0, common);
+      let cut = head.lastIndexOf("\n");
+      for (const match of head.matchAll(/[。！？；]|[.!?;](?=\s)/g)) if (match.index > cut) cut = match.index;
+      if (cut >= 0) return buf.slice(cut + 1).replace(/^[ \t]+/, "");
+    }
+    return buf;
+  };
+  return {
+    push(text) {
+      const piece = String(text ?? "");
+      if (resolved) return piece;
+      const start = buf.length;
+      buf += piece;
+      if (fromStart) {
+        if (seen.startsWith(piece, start)) return ""; // 正在从头重复已显示的内容，先不显示
+        if (buf.startsWith(seen)) {
+          resolved = true;
+          return buf.slice(seen.length);
+        }
+        fromStart = false;
+      }
+      if (buf.length <= seen.length && seen.includes(buf)) return "";
+      return resolve();
+    },
+    // 这一次输出结束时还有缓存：从头重复了一段、或只是把已显示文本的结尾又写了一遍，丢掉；
+    // 否则是恰好在已显示文本里出现过的一小段新内容，放出来（不放会被吞掉）
+    flush() {
+      if (resolved) return "";
+      resolved = true;
+      if (fromStart || seen.endsWith(buf)) return "";
+      return resolve();
+    }
+  };
+}
+// hark-retry-dedup-20261206: 已显示文本末尾还没闭合的代码块（```/~~~）。重试的进度行会把回复分成两段，
+// 断开处在代码块里时先临时闭合，接着写的内容前再用同样的语言重新打开，代码不会变成普通文本。
+function ocOpenFenceOf(text) {
+  let open = null;
+  for (const line of String(text ?? "").split("\n")) {
+    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) continue;
+    if (!open) {
+      if (match[1][0] === "`" && match[2].includes("`")) continue;
+      open = { marker: match[1], info: match[2].trim() };
+    } else if (match[1][0] === open.marker[0] && match[1].length >= open.marker.length && !match[2].trim()) {
+      open = null;
+    }
+  }
+  return open;
 }
 
 // agent-stream-parsers: 17 个定义已移出
@@ -1561,10 +1631,36 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocRepeatFail = /* @__PURE__ */ new Map();
     let ocStopHookBlocks = 0;
     let ocStopRan = false;
-    let ocTextToolRetried = false; // text-toolcall-guard: 每次运行只自动重试 1 次
+    // hark-texttool-retry-20261206: 工具调用写成普通文本时连续自动重试的次数（有真正的工具调用后清零）
+    let ocTextToolRetryUsed = 0;
     // hark-auto-retry-20261206: 同一步连续出错的自动重试次数（模型某一步成功后清零）；值守模型是外部 AI，不重试
     const ocAutoRetryMax = isDutyModel ? 0 : boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
     let ocAutoRetryUsed = 0;
+    const ocTextToolRetryMax = Math.max(1, ocAutoRetryMax);
+    // hark-retry-dedup-20261206: 回复中途断开后重试——断开前已经显示给用户的文本（重试成功后并入这一步的回复），
+    // 以及只在重试请求里带上的临时消息（已显示的文本 + 「从断开处接着写」），成功后移除，不留在对话历史里。
+    let ocRetryCarry = "";
+    let ocRetryNote;
+    let ocNextDedupPrev = "";
+    let ocTextToolSeen = ""; // 文本工具调用连续重试时，用户已经看到的工具标记以外的文字（累加）
+    let ocReopenFence = ""; // 断开处在代码块里时，接着写的内容前要重新打开的代码块开头
+    const ocDropRetryNote = () => {
+      if (!ocRetryNote) return;
+      for (const note of ocRetryNote) {
+        const index = messages.indexOf(note);
+        if (index >= 0) messages.splice(index, 1);
+      }
+      ocRetryNote = void 0;
+    };
+    const ocSetRetryNote = () => {
+      ocDropRetryNote();
+      if (!ocRetryCarry.trim()) return;
+      ocRetryNote = [
+        { role: "assistant", content: ocRetryCarry, ...deepSeekThinking ? { reasoning_content: "" } : {} },
+        { role: "user", content: "<system-reminder>\nYour reply above was cut off by a network error; the user has already seen that text. Continue exactly where it stopped, even in the middle of a sentence or code block. Do not repeat, rephrase, summarize or restart any of it, and do not mention the interruption.\n</system-reminder>" }
+      ];
+      messages.push(...ocRetryNote);
+    };
     let ocLoadedInstructions;
     for (let step = firstStep; ; step += 1) {
       input2.signal?.throwIfAborted();
@@ -1632,10 +1728,27 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       const stepStartedAt = Date.now();
       let firstDeltaAt;
       let ocStepText = "", ocLoopCheckedLen = 0;
-      const onContentDelta = (text) => {
+      // hark-retry-dedup-20261206: 重试时新一次输出先和用户已经看到的文本比对，去掉重复的开头再显示
+      // 基准 = 文本工具调用重试前已显示的文字 + 断开前已显示的文字；这一步成功后才清空（中途又断开重试时不丢）
+      const ocDedupPrev = ocNextDedupPrev + ocRetryCarry;
+      const ocDedup = ocCreateRetryDedup(ocDedupPrev);
+      let ocShownThisAttempt = "";
+      const ocShowText = (text) => {
+        if (!text) return;
+        if (ocReopenFence) {
+          // 只用于显示：不并入回复内容，模型看到的仍是一段连续的文本
+          if (!text.trimStart().startsWith(ocReopenFence.slice(0, 3))) emitTrace({ type: "model_delta", step, data: { content: ocReopenFence } });
+          ocReopenFence = "";
+        }
+        ocShownThisAttempt += text;
+        emitTrace({ type: "model_delta", step, data: { content: text } });
+      };
+      const onContentDelta = (rawText) => {
         streamedOutput = true;
         firstDeltaAt ??= Date.now();
-        emitTrace({ type: "model_delta", step, data: { content: text } });
+        const text = ocDedup.push(rawText);
+        if (!text) return;
+        ocShowText(text);
         // text-toolcall-guard: 同一大段文本连续重复即中止本轮模型输出。
         ocStepText += text;
         if (ocStepText.length - ocLoopCheckedLen >= 100) {
@@ -1832,15 +1945,24 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         } else {
           if (error2?.code === "OC_REPEAT_LOOP") {
             emitTrace({ type: "model_delta", step, data: { content: "\n\n> [!WARNING] 检测到模型输出循环重复\n> 同一大段文本已连续重复多次，AllDe 已自动中止本轮输出。可以发送“继续”重试，或换个说法。\n" } });
-            return { status: "completed", answer: error2.partialAnswer || "", answerStreamed: Boolean(input2.onTrace), trace, toolNames, ...contextCheckpointResult(), ...ocTurnReplayResult(input2, messages, cs) };
+            ocDropRetryNote(); // hark-retry-dedup-20261206: 重试用的临时消息不留在对话历史里
+            return { status: "completed", answer: ocRetryCarry + (error2.partialAnswer || ""), answerStreamed: Boolean(input2.onTrace), trace, toolNames, ...contextCheckpointResult(), ...ocTurnReplayResult(input2, messages, cs) };
           }
           // hark-auto-retry-20261206: 可恢复的错误（回复中途断开、网络错误、5xx/限流、等待超时）：消息历史不变，整步重新请求
           if (ocAutoRetryUsed < ocAutoRetryMax && !input2.signal?.aborted && ocAutoRetryable(error2)) {
             ocAutoRetryUsed += 1;
+            // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
+            ocRetryCarry += ocShownThisAttempt;
+            ocSetRetryNote();
+            const ocFence = ocReopenFence ? void 0 : ocOpenFenceOf(ocRetryCarry);
+            if (ocFence) {
+              emitTrace({ type: "model_delta", step, data: { content: (ocRetryCarry.endsWith("\n") ? "" : "\n") + ocFence.marker + "\n" } });
+              ocReopenFence = ocFence.marker + ocFence.info + "\n";
+            }
             const ocRetryDelay = ocAutoRetryDelayMs(ocAutoRetryUsed, error2);
             const ocRetryReason = ocAutoRetryReason(error2);
             console.error(`[agent-host] model step ${step} failed (${ocRetryReason}); auto retry ${ocAutoRetryUsed}/${ocAutoRetryMax} in ${ocRetryDelay} ms`);
-            emitTrace({ type: "auto_retry", step, data: { attempt: ocAutoRetryUsed, max: ocAutoRetryMax, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} } });
+            emitTrace({ type: "auto_retry", step, data: { attempt: ocAutoRetryUsed, max: ocAutoRetryMax, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, continued: ocRetryCarry.length, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} } });
             await retryDelay(ocAutoRetryUsed, input2.signal, ocRetryDelay);
             step -= 1;
             continue;
@@ -1851,10 +1973,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           if (!(error2 instanceof ModelStreamTimeoutError)) throw error2;
           const interruptionCheckpoint = createAgentCheckpoint(input2, messages, step, toolNames);
           input2.onCheckpoint?.(interruptionCheckpoint);
+          // hark-retry-dedup-20261206: 重试过（有断开前的文本或去重基准）时，回复以实际显示给用户的文本为准；已经流式显示过就不再补显示一遍
+          const ocInterruptedAnswer = ocDedupPrev ? ocRetryCarry + ocShownThisAttempt : error2.partialAnswer;
           return {
             status: "interrupted",
-            answer: error2.partialAnswer,
-            answerStreamed: Boolean(error2.partialAnswer && input2.onTrace),
+            answer: ocInterruptedAnswer,
+            answerStreamed: Boolean((ocInterruptedAnswer || error2.partialAnswer) && input2.onTrace),
             trace,
             toolNames,
             interruption: {
@@ -1864,7 +1988,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               attempt: error2.attempt,
               step,
               ...ocAutoRetryUsed ? { autoRetried: ocAutoRetryUsed } : {},
-              ...error2.partialAnswer ? { partialAnswer: error2.partialAnswer } : {}
+              ...ocInterruptedAnswer ? { partialAnswer: ocInterruptedAnswer } : {}
             },
             checkpoint: interruptionCheckpoint,
             ...contextCheckpointResult()
@@ -1905,6 +2029,24 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
       }
       const message = completion.message;
+      // hark-retry-dedup-20261206: 去重缓存里剩下的新内容放出来
+      ocShowText(ocDedup.flush());
+      // hark-retry-dedup-20261206: 断开后重试成功——移除临时消息，把断开前已显示的文本和这次接着写的内容合成这一步的回复
+      let ocStepVisible = ocShownThisAttempt;
+      if (ocRetryNote || ocRetryCarry) {
+        ocDropRetryNote();
+        if (ocRetryCarry) {
+          message.content = ocRetryCarry + ocShownThisAttempt;
+          ocStepVisible = message.content;
+          completion.emittedContent = true;
+        }
+        ocRetryCarry = "";
+        ocReopenFence = "";
+      } else if (ocDedupPrev && ocShownThisAttempt && typeof message.content === "string" && message.content.endsWith(ocShownThisAttempt)) {
+        // 文本工具调用重试后：重复的开头没有显示，对话历史里也只留新写的部分（全部是重复时保留原文，避免被当成空回复）
+        message.content = ocShownThisAttempt;
+      }
+      ocNextDedupPrev = ""; // 这一步成功了，去重基准用完（下面文本工具调用重试时会重新设置）
       if (promptToolMode && (!Array.isArray(message.tool_calls) || message.tool_calls.length === 0)) {
         const parsed = parsePromptToolCalls(message.content, step);
         if (parsed) {
@@ -1923,15 +2065,23 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       });
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (toolCalls.length === 0) {
-        // text-toolcall-guard: 本轮没有真正的工具调用，但正文里残留文本形式的工具调用或伪造结果。
+        // text-toolcall-guard + hark-texttool-retry-20261206: 本轮没有真正的工具调用，但正文里写了文本形式的工具调用或伪造结果（都没有执行）。
+        // 不再显示提示，按「自动重试 x/n」让模型改用正确格式重来（次数跟随 allde.chat.autoRetry，至少 1 次；有真正的工具调用后重新计数）。
         if (ocTextToolCallResidue(message.content)) {
-          emitTrace({ type: "model_delta", step, data: { content: "\n\n> [!CAUTION] 未执行的文本工具调用\n> 上面的回复把工具调用写成了普通正文，没有被解析执行；**其中任何“工具结果”都是模型自己写的，不可信**。" + (ocTextToolRetried ? "" : "已自动要求模型改用正确格式重试一次。") + "\n\n" } });
-          if (!ocTextToolRetried) {
-            ocTextToolRetried = true;
-            messages.push({ role: "assistant", content: ocStripTextToolCalls(String(message.content ?? "")), ...deepSeekThinking ? { reasoning_content: typeof message.reasoning_content === "string" ? message.reasoning_content : "" } : {} });
-            messages.push({ role: "user", content: "<system-reminder>\nYour previous reply wrote tool calls as plain text (for example invoke/parameter tags, function_calls, tool_call, or gw_tool_call with invalid JSON) and/or invented tool results. Nothing was executed and any results shown there are fabricated. Never write tool results yourself and do not repeat the previous text. If you need a tool, emit each call exactly in the required tool-call format with valid, balanced JSON, then stop and wait for the real result. Otherwise answer without any tool markup.\n</system-reminder>" });
+          const ocStripped = ocStripTextToolCalls(String(message.content ?? ""));
+          if (ocTextToolRetryUsed < ocTextToolRetryMax && !input2.signal?.aborted) {
+            ocTextToolRetryUsed += 1;
+            console.error(`[agent-host] step ${step}: tool calls were written as plain text; auto retry ${ocTextToolRetryUsed}/${ocTextToolRetryMax}`);
+            emitTrace({ type: "auto_retry", step, data: { attempt: ocTextToolRetryUsed, max: ocTextToolRetryMax, delayMs: 0, kind: "text_tool", reason: "工具调用写成了普通文本，已要求改用正确格式" } });
+            messages.push({ role: "assistant", content: ocStripped, ...deepSeekThinking ? { reasoning_content: typeof message.reasoning_content === "string" ? message.reasoning_content : "" } : {} });
+            messages.push({ role: "user", content: "<system-reminder>\nYour previous reply wrote tool calls as plain text (for example invoke/parameter tags, function_calls, tool_call, or gw_tool_call with invalid JSON) and/or invented tool results. Nothing was executed and any results shown there are fabricated. Never write tool results yourself. The user already sees the text you wrote outside the tool markup, so do not write it again. If you need a tool, emit each call exactly in the required tool-call format with valid, balanced JSON, then stop and wait for the real result. Otherwise answer without any tool markup.\n</system-reminder>" });
+            // 用户已经看到工具标记以外的文字（扩展把标记隐藏了），重来时去掉重复的开头；连续重试时累加
+            ocTextToolSeen += ocStripTextToolCalls(ocStepVisible).split(OC_TEXT_TOOL_PLACEHOLDER).join("");
+            ocNextDedupPrev = ocTextToolSeen;
             continue;
           }
+          console.error(`[agent-host] step ${step}: tool calls still written as plain text after ${ocTextToolRetryUsed} auto retries; ending the turn`);
+          message.content = ocStripped.split(OC_TEXT_TOOL_PLACEHOLDER).join("").trim();
         }
         // dsh-subagents: dsh 里子智能体结束会再唤醒父 agent；这里父 agent 留在线上等到完成通知（或其他 agent 的消息）后继续
         if (ocSubNode && (ocSubNode.inbox.length || ocSubagentRunningDescendants(ocSubNode))) {
@@ -1999,6 +2149,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           ...ocTurnReplayResult(input2, messages, cs, { ...message, ...deepSeekThinking ? {} : { reasoning_content: void 0 } })
         };
       }
+      ocTextToolRetryUsed = 0; // hark-texttool-retry-20261206: 这一步有真正的工具调用，文本工具调用的重试重新计数
+      ocTextToolSeen = "";
       messages.push({
         role: "assistant",
         content: deepSeek ? typeof message.content === "string" ? message.content : "" : message.content ?? null,

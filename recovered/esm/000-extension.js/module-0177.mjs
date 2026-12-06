@@ -1075,7 +1075,7 @@ function pushNativeToolCard(stream, item, toolInputs, useAllDeStyle, workspaceRo
 // leak-guard: 流式隐藏模型写成正文、没有被执行的工具调用与伪造结果（<invoke>/<function_calls>/<gw_tool_call>/<function_results> 等）；``` 代码块里的不处理。
 var OC_TEXT_TOOL_OPEN_RE = /<\s*(?:(invoke)\s+name\s*=|\/?\s*(function_calls|function_results|gw_tool_call|tool_call|gw_tool_result)\b)[^>]*>?/i;
 function ocCreateTextToolFilter() {
-  let buf = "", hideClose = null, inFence = false, notified = false;
+  let buf = "", hideClose = null, inFence = false;
   const fences = (s) => (s.match(/```/g) || []).length;
   const emit = (s) => { if (fences(s) % 2) inFence = !inFence; return s; };
   const push = (text) => {
@@ -1098,7 +1098,7 @@ function ocCreateTextToolFilter() {
         buf = buf.slice(end);
         const name = String(m[1] || m[2] || "").toLowerCase();
         if (!/^<\s*\//.test(m[0])) hideClose = name === "invoke" ? /<\/\s*invoke\s*>/i : new RegExp(`<\\/\\s*${name}\\s*>`, "i");
-        if (!notified) { notified = true; out += "\n\n`[AllDe：已隐藏一段未执行的工具调用文本]`\n\n"; }
+        // hark-texttool-retry-20261206: 不再插入「已隐藏一段未执行的工具调用文本」提示；agent-host 会显示「自动重试 x/n」并让模型改用正确格式重来
         continue;
       }
       // 尾部可能是标签开头，先留着等下一段
@@ -4286,7 +4286,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         // hark-auto-retry-20261206: 对话出错后自动重试，和其它步骤一样显示一行进度「自动重试 x/n：原因」
         if (item.type === "auto_retry") {
           const retry = dataRecord(item);
-          output2.appendLine(`[native-chat] auto retry ${String(retry.attempt)}/${String(retry.max)} step=${String(item.step ?? "")} delay=${String(retry.delayMs)}ms partial=${retry.partial === true} reason=${String(retry.reason ?? "")}`);
+          output2.appendLine(`[native-chat] auto retry ${String(retry.attempt)}/${String(retry.max)} kind=${String(retry.kind ?? "error")} step=${String(item.step ?? "")} delay=${String(retry.delayMs)}ms partial=${retry.partial === true} continued=${String(retry.continued ?? 0)} reason=${String(retry.reason ?? "")}`);
           if (token.isCancellationRequested) return;
           try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard: 断开前缓存的半段文本先放出，不混进重试后的回复
           closeOpenThinking();
