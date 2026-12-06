@@ -281,6 +281,8 @@ function parseAgentRunInput(params) {
     totalTimeoutMs: Number.isInteger(row.totalTimeoutMs) ? Number(row.totalTimeoutMs) : void 0,
     requestTimeoutMs: Number.isInteger(row.requestTimeoutMs) ? Number(row.requestTimeoutMs) : void 0,
     retries: Number.isInteger(row.retries) ? Number(row.retries) : void 0,
+    // hark-auto-retry-20261206: 对话出错时整步自动重试的最多次数（0 关闭）
+    autoRetry: Number.isInteger(row.autoRetry) ? Math.max(0, Math.min(10, Number(row.autoRetry))) : void 0,
     deepSeek: typeof row.deepSeek === "boolean" ? row.deepSeek : void 0,
     imageInput: typeof row.imageInput === "boolean" ? row.imageInput : void 0,
     thinking: row.thinking === "enabled" || row.thinking === "disabled" ? row.thinking : void 0,

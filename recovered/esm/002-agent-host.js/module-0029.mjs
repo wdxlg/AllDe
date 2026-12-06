@@ -254,6 +254,32 @@ function modelRetryDelayMs(attempt, error2) {
   const hinted = typeof error2?.retryAfterMs === "number" ? Math.min(MODEL_RETRY_AFTER_CAP_MS, error2.retryAfterMs) : 0;
   return Math.max(jittered, hinted);
 }
+// hark-auto-retry-20261206: 对话出错时整步自动重试（设置 allde.chat.autoRetry）。
+// 现有的请求重试（input2.retries）只覆盖收到第一个片段之前；回复已经开始输出后连接断开（例如代理报「流式传输完成前被中断」）、
+// 等待超时、5xx/限流在请求重试用完后都会直接结束整轮。这里在 agent 循环里重新请求同一步：消息历史不变，已执行的工具不会重复执行。
+// 鉴权、额度用完、请求格式/地址配置错误等重试也不会成功的错误不重试。
+var OC_AUTO_RETRY_LIMIT = 10;
+function ocAutoRetryable(error2) {
+  if (!error2 || error2?.code === "OC_REPEAT_LOOP") return false;
+  if (error2 instanceof ModelStreamTimeoutError) return true;
+  if (error2.quotaExhausted === true || error2.gatewayRetried === true) return false;
+  const status = Number(error2?.status);
+  if (Number.isFinite(status) && status > 0) return retryableHttpStatus(status);
+  const message = error2 instanceof Error ? error2.message : String(error2);
+  return !/non-JSON|missing message|Check the API Base URL|invalid[_ ]api[_ ]key|incorrect api key|unauthori[sz]ed|authenticat|permission denied|forbidden|model[_ ]not[_ ]found|request incomplete|content[_ ]policy|exceeds the configured context window/i.test(message);
+}
+function ocAutoRetryDelayMs(attempt, error2) {
+  const base = Math.min(15e3, 1500 * 2 ** Math.max(0, attempt - 1));
+  const jittered = Math.round(base * (0.75 + Math.random() * 0.5));
+  const hinted = typeof error2?.retryAfterMs === "number" ? Math.min(MODEL_RETRY_AFTER_CAP_MS, error2.retryAfterMs) : 0;
+  return Math.max(jittered, hinted);
+}
+function ocAutoRetryReason(error2) {
+  if (error2 instanceof ModelStreamTimeoutError) return `timeout:${error2.timeoutKind}`;
+  const status = Number(error2?.status);
+  const message = (error2 instanceof Error ? error2.message : String(error2 ?? "")).replace(/\s+/g, " ").trim();
+  return (Number.isFinite(status) && status > 0 && !message.includes(String(status)) ? `HTTP ${status}: ` : "") + message.slice(0, 160);
+}
 
 // agent-stream-parsers: 17 个定义已移出
 
@@ -1536,6 +1562,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     let ocStopHookBlocks = 0;
     let ocStopRan = false;
     let ocTextToolRetried = false; // text-toolcall-guard: 每次运行只自动重试 1 次
+    // hark-auto-retry-20261206: 同一步连续出错的自动重试次数（模型某一步成功后清零）；值守模型是外部 AI，不重试
+    const ocAutoRetryMax = isDutyModel ? 0 : boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
+    let ocAutoRetryUsed = 0;
     let ocLoadedInstructions;
     for (let step = firstStep; ; step += 1) {
       input2.signal?.throwIfAborted();
@@ -1805,6 +1834,20 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             emitTrace({ type: "model_delta", step, data: { content: "\n\n> [!WARNING] 检测到模型输出循环重复\n> 同一大段文本已连续重复多次，AllDe 已自动中止本轮输出。可以发送“继续”重试，或换个说法。\n" } });
             return { status: "completed", answer: error2.partialAnswer || "", answerStreamed: Boolean(input2.onTrace), trace, toolNames, ...contextCheckpointResult(), ...ocTurnReplayResult(input2, messages, cs) };
           }
+          // hark-auto-retry-20261206: 可恢复的错误（回复中途断开、网络错误、5xx/限流、等待超时）：消息历史不变，整步重新请求
+          if (ocAutoRetryUsed < ocAutoRetryMax && !input2.signal?.aborted && ocAutoRetryable(error2)) {
+            ocAutoRetryUsed += 1;
+            const ocRetryDelay = ocAutoRetryDelayMs(ocAutoRetryUsed, error2);
+            const ocRetryReason = ocAutoRetryReason(error2);
+            console.error(`[agent-host] model step ${step} failed (${ocRetryReason}); auto retry ${ocAutoRetryUsed}/${ocAutoRetryMax} in ${ocRetryDelay} ms`);
+            emitTrace({ type: "auto_retry", step, data: { attempt: ocAutoRetryUsed, max: ocAutoRetryMax, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} } });
+            await retryDelay(ocAutoRetryUsed, input2.signal, ocRetryDelay);
+            step -= 1;
+            continue;
+          }
+          if (ocAutoRetryUsed > 0 && ocAutoRetryUsed >= ocAutoRetryMax && error2 instanceof Error && !(error2 instanceof ModelStreamTimeoutError) && ocAutoRetryable(error2)) {
+            try { error2.message = `${error2.message}（已自动重试 ${ocAutoRetryUsed}/${ocAutoRetryMax} 次仍失败）`; } catch {}
+          }
           if (!(error2 instanceof ModelStreamTimeoutError)) throw error2;
           const interruptionCheckpoint = createAgentCheckpoint(input2, messages, step, toolNames);
           input2.onCheckpoint?.(interruptionCheckpoint);
@@ -1820,6 +1863,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
               timeoutMs: error2.timeoutMs,
               attempt: error2.attempt,
               step,
+              ...ocAutoRetryUsed ? { autoRetried: ocAutoRetryUsed } : {},
               ...error2.partialAnswer ? { partialAnswer: error2.partialAnswer } : {}
             },
             checkpoint: interruptionCheckpoint,
@@ -1843,6 +1887,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         }
       });
       overflowRetries = 0;
+      ocAutoRetryUsed = 0; // hark-auto-retry-20261206: 这一步成功了，下次出错重新计数
       if (!isDutyModel && completion.usage && completion.usage.input + completion.usage.cacheRead + completion.usage.cacheWrite > 0) {
         // dsh-metrics-20261119 (AH): dsh measure(): provider usage is the baseline only if it is >= the local estimate of tools + surface + reply; otherwise the estimate. No ratio learning.
         {

@@ -691,6 +691,16 @@ function timeoutKindLabel(value) {
   }
 }
 
+// hark-auto-retry-20261206: 对话出错时自动重试的最多次数（设置 allde.chat.autoRetry，默认 3，0 关闭）
+function ocChatAutoRetryMax() {
+  try {
+    const value = Number(vscode19.workspace.getConfiguration("allde.chat").get("autoRetry", 3));
+    return Number.isFinite(value) ? Math.max(0, Math.min(10, Math.floor(value))) : 3;
+  } catch {
+    return 3;
+  }
+}
+
 function dataRecord(item) {
   return item.data && typeof item.data === "object" ? item.data : {};
 }
@@ -4149,6 +4159,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         idleTimeoutMs: effectiveRuntimeModel.idleTimeoutMs,
         totalTimeoutMs: effectiveRuntimeModel.totalTimeoutMs,
         retries: effectiveRuntimeModel.retries,
+        // hark-auto-retry-20261206: 值守模型是外部 AI，不自动重试
+        autoRetry: ocDutyModelTurn ? 0 : ocChatAutoRetryMax(),
         deepSeek: effectiveRuntimeModel.deepSeek,
         imageInput: effectiveRuntimeModel.imageInput,
         thinking: effectiveRuntimeModel.thinking,
@@ -4269,6 +4281,17 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           else if (ctx.phase === "pruned") stream.progress(`已裁剪 ${ctx.pruned} 条过长的工具结果：约 ${ctx.before} → ${ctx.after} tokens（触发点 ${ctx.threshold}）`);
           else if (ctx.phase === "over") stream.progress(`压缩后上下文仍高于触发点（约 ${ctx.after} / ${ctx.threshold} tokens），继续本步`);
           else if (ctx.phase === "config_error") stream.progress(`自动压缩已跳过（窗口与输出预留配置不满足 dsh 公式）：${String(ctx.error ?? "")}`);
+          return;
+        }
+        // hark-auto-retry-20261206: 对话出错后自动重试，和其它步骤一样显示一行进度「自动重试 x/n：原因」
+        if (item.type === "auto_retry") {
+          const retry = dataRecord(item);
+          output2.appendLine(`[native-chat] auto retry ${String(retry.attempt)}/${String(retry.max)} step=${String(item.step ?? "")} delay=${String(retry.delayMs)}ms partial=${retry.partial === true} reason=${String(retry.reason ?? "")}`);
+          if (token.isCancellationRequested) return;
+          try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard: 断开前缓存的半段文本先放出，不混进重试后的回复
+          closeOpenThinking();
+          const why = retry.timeoutKind ? `\u7B49\u5F85${timeoutKindLabel(retry.timeoutKind)}\u65F6\u8D85\u65F6` : String(retry.reason ?? "").slice(0, 80);
+          stream.progress(`自动重试 ${String(retry.attempt)}/${String(retry.max)}${why ? `：${why}` : ""}`);
           return;
         }
         // dsh-subagents: 子智能体运行卡片（运行中实时输出、用时、token、完成/停止/失败）
@@ -4477,7 +4500,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         const recovery = pastedImages.length > 0 ? "\u672C\u8F6E\u5305\u542B\u56FE\u7247\uFF0C\u56E0\u6B64\u672A\u4FDD\u5B58\u53EF\u6062\u590D\u68C0\u67E5\u70B9\uFF1B\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u65F6\u5C06\u4ECE\u4F1A\u8BDD\u5386\u53F2\u91CD\u65B0\u6574\u7406\u4E0A\u4E0B\u6587\u3002" : checkpointPersisted ? "\u672C\u8F6E\u5DF2\u5B8C\u6210\u7684\u5DE5\u5177\u7ED3\u679C\u548C\u6A21\u578B\u4E0A\u4E0B\u6587\u5DF2\u4FDD\u5B58\u3002\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u5373\u53EF\u4ECE\u68C0\u67E5\u70B9\u6062\u590D\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5DF2\u7ECF\u5B8C\u6210\u7684\u5DE5\u5177\u8C03\u7528\u3002" : "\u672C\u8F6E\u5DE5\u5177\u7ED3\u679C\u4ECD\u4FDD\u7559\u5728\u5F53\u524D\u4F1A\u8BDD\u4E2D\uFF0C\u4F46\u68C0\u67E5\u70B9\u5199\u5165\u5931\u8D25\uFF1B\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u65F6\u5C06\u4ECE\u4F1A\u8BDD\u5386\u53F2\u91CD\u65B0\u6574\u7406\u4E0A\u4E0B\u6587\u3002";
         stream.markdown(`
 
-> \u7B49\u5F85${label}\u65F6\u8D85\u65F6\uFF0C\u5F53\u524D\u751F\u6210\u5DF2\u6682\u505C\u3002${recovery}`);
+> \u7B49\u5F85${label}\u65F6\u8D85\u65F6${interruption.autoRetried ? `（已自动重试 ${interruption.autoRetried} 次）` : ""}\uFF0C\u5F53\u524D\u751F\u6210\u5DF2\u6682\u505C\u3002${recovery}`);
         output2.appendLine(`[native-chat] interrupted model=${selectedModel} timeout=${String(interruption.timeoutKind)} checkpoint=${checkpointPersisted ? checkpointId : "unavailable"}`);
         return {
           metadata: {
