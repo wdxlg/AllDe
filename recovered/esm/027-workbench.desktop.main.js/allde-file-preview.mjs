@@ -777,6 +777,7 @@ function ocFpEnsureStyle(doc) {
 .oc-fp-side-nav.prev{left:18px}
 .oc-fp-side-nav.next{right:18px}
 .oc-fp-side-nav.hidden{display:none}
+.oc-fp-icon-btn.hidden{display:none}
 .oc-fp-body{position:relative;flex:1 1 auto;min-height:0;overflow:auto}
 .oc-fp-body iframe,.oc-fp-body webview{width:100%;height:100%;border:0;display:block}
 .oc-fp-panel.oc-fp-media .oc-fp-body{display:flex;align-items:center;justify-content:center;overflow:hidden;background-color:#161618;background-image:linear-gradient(45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(-45deg,rgba(255,255,255,.03) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(255,255,255,.03) 75%),linear-gradient(-45deg,transparent 75%,rgba(255,255,255,.03) 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0;cursor:grab}
@@ -1026,7 +1027,10 @@ async function ocShowFilePreview(accessor, arg, listArg) {
 
   const syncNavVisibility = () => {
     const multi = cur.list.length > 1;
-    navGroup.classList.toggle("hidden", !multi);
+    // Reply documents keep the plain attachment header: switching only by the side arrows and ←/→, no header switcher or hint.
+    const isDoc = cur.list[0]?.scheme === OC_DOC_SCHEME;
+    navGroup.classList.toggle("hidden", !multi || isDoc);
+    hint.style.display = isDoc ? "none" : "";
     for (const [button, available] of [[prevSide, cur.idx > 0], [prevHead, cur.idx > 0], [nextSide, cur.idx + 1 < cur.list.length], [nextHead, cur.idx + 1 < cur.list.length]]) {
       button.disabled = !available;
       button.style.display = available ? "" : "none";
@@ -1035,7 +1039,7 @@ async function ocShowFilePreview(accessor, arg, listArg) {
       counterEl.textContent = `${cur.idx + 1} / ${cur.list.length}`;
       hint.textContent = "←/→ 或小键盘 4/6 切换";
     } else {
-      hint.textContent = cur.list[0]?.scheme === OC_DOC_SCHEME ? "Esc 关闭" : "中键可在编辑器打开";
+      hint.textContent = "中键可在编辑器打开";
     }
   };
   syncNavVisibility();
