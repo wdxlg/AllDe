@@ -858,6 +858,15 @@
               "minimum": 1000,
               "maximum": 120000,
               "default": 120000
+            },
+            "progress_display": {
+              "type": "string",
+              "enum": [
+                "pinned",
+                "temporary"
+              ],
+              "default": "pinned",
+              "description": "What the reply-bottom progress bar for this command does after the command ends: pinned (default) keeps it, temporary fades it out about 2 seconds later. The bar is bound to the command and updates automatically until it really ends."
             }
           },
           "additionalProperties": false

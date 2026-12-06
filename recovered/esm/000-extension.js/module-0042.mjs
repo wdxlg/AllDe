@@ -98,7 +98,8 @@ var IDE_TOOL_DEFINITIONS = [
         background: { type: "boolean", default: false, description: "Whether this is expected to keep running. Defaults to false; set true only for a long-running server or watcher." },
         execution: { type: "string", enum: ["pty", "direct"], default: "pty", description: "pty (default): the managed persistent Bash terminal. direct: a one-shot bash child process with piped output and no terminal; no echo gate or prompt protocol, stdin closed (no interactive programs), exit code taken from the process. Prefer direct for quick non-interactive commands and scripts." },
         kill_on_timeout: { type: "boolean", default: false, description: "Foreground only: terminate the command (status=killed) when timeout_ms is reached instead of returning status=running. Timed-out foreground commands whose output is not read for 15 minutes are reaped automatically either way." },
-        timeout_ms: { type: "integer", minimum: 1e3, maximum: 12e4, default: 5e4, description: "For foreground commands, maximum time to wait before returning status=running (default 50000 so the reply arrives before typical MCP client deadlines). The command is not killed on timeout; continue with get_command_output." }
+        timeout_ms: { type: "integer", minimum: 1e3, maximum: 12e4, default: 5e4, description: "For foreground commands, maximum time to wait before returning status=running (default 50000 so the reply arrives before typical MCP client deadlines). The command is not killed on timeout; continue with get_command_output." },
+        progress_display: { type: "string", enum: ["pinned", "temporary"], default: "pinned", description: "What the reply-bottom progress bar for this command does after the command ends: pinned (default) keeps it, temporary fades it out about 2 seconds later. The bar is bound to the command and updates automatically until it really ends." }
       },
       additionalProperties: false
     },

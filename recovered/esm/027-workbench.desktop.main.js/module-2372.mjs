@@ -1773,6 +1773,33 @@ function installOcChatHoverTime(doc) {
 }
 
 const ocLiveProgressTracker = /* @__PURE__ */ new Map();
+// live-bind: 终端命令实时进度缓存（command_id → 扩展 allde.terminal.liveProgress 返回的进度和状态）。命令结束后不再拉取。
+const ocTermLiveCache = /* @__PURE__ */ new Map();
+function ocTermLiveGet(commandService, cmdId, minGapMs) {
+  let e = ocTermLiveCache.get(cmdId);
+  if (!e) {
+    e = { data: void 0, at: 0, busy: false, final: false, unsupported: false };
+    ocTermLiveCache.set(cmdId, e);
+    if (ocTermLiveCache.size > 200) ocTermLiveCache.delete(ocTermLiveCache.keys().next().value);
+  }
+  const t = Date.now();
+  if (!e.final && !e.busy && !e.unsupported && commandService && t - e.at >= (minGapMs || 600)) {
+    e.busy = true;
+    e.at = t;
+    Promise.resolve(commandService.executeCommand("allde.terminal.liveProgress", cmdId)).then((r) => {
+      if (!r || typeof r !== "object") return;
+      if (r.status === "gone") {
+        if (e.data && e.data.status === "running") e.data = { ...e.data, status: "ended", eta: "", endedAt: Date.now() };
+        else if (!e.data) e.data = { status: "gone" };
+        e.final = true;
+      } else {
+        e.data = r;
+        if (r.status !== "running") e.final = true;
+      }
+    }, () => { e.unsupported = true; }).finally(() => { e.busy = false; });
+  }
+  return e.data;
+}
 function ocFmtElapsedSec(ms) { const s = Math.max(0, Math.floor((ms || 0) / 1000)), m = Math.floor(s / 60), r = s % 60; return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`; }
 function ensureAllDeLiveProgressCss(doc) {
   if (!doc || !doc.head || doc.getElementById("allde-live-progress-slot-css")) return;
@@ -1796,6 +1823,8 @@ function ensureAllDeLiveProgressCss(doc) {
     ".oc-reply-live-progress-slot .oc-vsc-progress-widget.state-completed .oc-vsc-prog-fill { background: var(--vscode-testing-iconPassed, #22c55e); }",
     ".oc-reply-live-progress-slot .oc-vsc-progress-widget.state-error .oc-vsc-prog-fill { background: var(--vscode-testing-iconFailed, #f85149); }",
     ".oc-reply-live-progress-slot .oc-vsc-prog-msg { margin-top: 5px; font-size: 11px; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".oc-reply-live-progress-slot .oc-vsc-progress-widget.state-ended .oc-vsc-prog-ico { color: var(--vscode-descriptionForeground); }",
+    ".oc-reply-live-progress-slot .oc-vsc-progress-widget.state-ended .oc-vsc-prog-fill { background: rgba(128,128,128,0.5); }",
     "@keyframes ocVscIndet { 0% { transform: translateX(-110%); } 100% { transform: translateX(340%); } }"
   ].join("\n");
   doc.head.appendChild(st);
@@ -4005,6 +4034,9 @@ var ChatListItemRenderer = class extends Disposable {
     const now = Date.now();
     const $h = $55;
     const cands = [];
+    // live-bind: 同一条命令只出一根进度条；needPoll = 还有绑定的命令在跑，回复结束后也继续拉取它的实时进度。
+    const seenCmds = /* @__PURE__ */ new Set();
+    let needPoll = false;
     for (let i = 0; i < content2.length; i++) {
       const part = content2[i];
       if (!part || (part.kind !== "toolInvocation" && part.kind !== "toolInvocationSerialized")) continue;
@@ -4016,13 +4048,51 @@ var ChatListItemRenderer = class extends Disposable {
       const metrics = Array.isArray(data.metrics) ? data.metrics : [];
       const gm = (k) => { const m2 = metrics.find((x) => x && x.label === k); return m2 ? String(m2.value || "") : ""; };
       let pctS = "", step = "", speed = "", size = "", eta = "", stage = "", detail = "", startedAt = now;
-      // display: temporary = 完成后停留片刻淡出；pinned = 完成后保留在回复底部。终端实时进度固定为临时。
-      let display = "temporary";
+      // display: pinned（默认）= 完成后保留在回复底部；temporary = 完成后停留约 2 秒淡出。
+      // 终端命令由 run_command.progress_display 决定，report_progress 由 display 决定，都由 AI 选择。
+      let display = "pinned";
+      let key = element.id + ":" + (part.toolCallId || i);
+      let termState = "", termLabel = "", termSub, termDurMs, termHasProg = false, termTitle = "";
       if (pk === "terminal") {
         if (data.isError || !metrics.length) continue;
         pctS = gm("__tp_percent"); step = gm("__tp_step"); speed = gm("__tp_speed"); size = gm("__tp_size"); eta = gm("__tp_eta"); stage = gm("__tp_stage");
         startedAt = Number(gm("__tp_startedAt")) || now;
-        if (!pctS && !step && !speed && !size && !eta) continue;
+        display = gm("__tp_display") === "temporary" ? "temporary" : "pinned";
+        const cmdId = gm("__tp_cmd"), cardStatus = gm("__tp_status");
+        let title = gm("__tp_title"), st = IChatToolInvocation.isComplete(part) ? cardStatus || "completed" : "running", exitCode = null, endedAt = 0;
+        if (cmdId) {
+          if (seenCmds.has(cmdId)) continue;
+          seenCmds.add(cmdId);
+          key = element.id + ":cmd:" + cmdId;
+          // live-bind: 按 command_id 直接向扩展取这条命令的实时进度。工具调用已返回、命令转入后台、回复已结束都照常更新，直到命令真正结束。
+          const live = ocTermLiveGet(this.commandService, cmdId, ocLiveProgressTracker.get(key)?.sawProgress ? 600 : 1500);
+          const ent = ocTermLiveCache.get(cmdId);
+          if (ent && !ent.final && !ent.unsupported) needPoll = true;
+          if (live && live.status === "gone") st = cardStatus === "completed" ? "completed" : "ended";
+          else if (live) {
+            st = String(live.status || st);
+            if (live.percent !== null && live.percent !== void 0) pctS = String(live.percent);
+            if (live.step) step = live.step;
+            if (live.speed) speed = live.speed;
+            if (live.size) size = live.size;
+            eta = live.eta || "";
+            if (live.stage) stage = live.stage;
+            if (live.title) title = live.title;
+            if (live.startedAt) startedAt = live.startedAt;
+            exitCode = live.exitCode ?? null;
+            endedAt = live.endedAt || 0;
+          }
+        }
+        termHasProg = Boolean(pctS || step || speed || size || eta);
+        if (!termHasProg && !ocLiveProgressTracker.get(key)?.sawProgress) continue;
+        const running = st === "running";
+        termState = running ? "running" : st === "completed" && !exitCode ? "completed" : st === "failed" || st === "completed" ? "error" : "ended";
+        termDurMs = endedAt && startedAt ? Math.max(0, endedAt - startedAt) : data.durationMs;
+        const base = title || "运行命令";
+        termTitle = base;
+        termLabel = running ? base : termState === "completed" ? `${base} · 已完成` : termState === "error" ? `${base} · 失败${exitCode !== null && exitCode !== void 0 ? `（退出码 ${exitCode}）` : ""}` : `${base} · ${st === "cancelled" ? "已取消" : st === "killed" ? "已终止" : "已结束"}`;
+        const subParts = [size, speed ? `速度 ${speed}` : "", running && eta ? `剩余 ${eta}` : ""].filter(Boolean);
+        termSub = subParts.length ? subParts.join(" · ") : stage && stage !== base ? stage : "";
       } else {
         pctS = gm("percent"); step = gm("step");
         startedAt = Number(gm("startedAt")) || now;
@@ -4032,18 +4102,23 @@ var ChatListItemRenderer = class extends Disposable {
       }
       // progress-state: report_progress 的工具调用一返回就是“已完成”，真实状态看参数里的 status（metrics.state），否则进度条会提前显示满格。
       const progState = pk === "progress" ? gm("state") : "";
-      const isDone = progState ? progState !== "running" || element.isComplete : IChatToolInvocation.isComplete(part);
-      const key = element.id + ":" + (part.toolCallId || i);
+      const isDone = pk === "terminal" ? termState !== "running" : progState ? progState !== "running" || element.isComplete : IChatToolInvocation.isComplete(part);
       const rec = ocLiveProgressTracker.get(key);
       const pctOf = (fallback) => pctS !== "" && Number.isFinite(Number(pctS)) ? Math.max(0, Math.min(100, Number(pctS))) : fallback;
       if (!isDone) {
         const stAt = rec?.startedAt || startedAt;
-        cands.push({ key, state: "running", pct: pctOf(void 0), step, speed, size, eta, stage, detail, startedAt: stAt, durationMs: data.durationMs });
-        ocLiveProgressTracker.set(key, { seenRunning: true, dismissed: false, completedAt: 0, startedAt: stAt });
+        cands.push({ key, state: "running", pct: pctOf(void 0), step, speed, size, eta, stage, detail, label: termLabel, sub: termSub, startedAt: stAt, durationMs: data.durationMs });
+        ocLiveProgressTracker.set(key, { seenRunning: true, dismissed: false, completedAt: 0, startedAt: stAt, sawProgress: Boolean(rec?.sawProgress || termHasProg) });
         continue;
       }
-      const endState = data.isError || progState === "failed" ? "error" : "completed";
-      const endCand = { key, state: endState, pct: endState === "completed" ? 100 : pctOf(100), step, speed, size, eta: "", stage, detail, startedAt: rec?.startedAt || startedAt, durationMs: data.durationMs };
+      const endState = pk === "terminal" ? termState : data.isError || progState === "failed" ? "error" : "completed";
+      const endCand = { key, state: endState, pct: endState === "completed" ? 100 : pctOf(endState === "ended" ? void 0 : 100), step, speed, size, eta: "", stage, detail, label: termLabel, sub: termSub, startedAt: rec?.startedAt || startedAt, durationMs: pk === "terminal" ? termDurMs : data.durationMs };
+      if (pk === "terminal") {
+        // 只为真正跑过一阵、有过实时进度的命令保留进度条，避免 df 之类输出里带 % 的瞬时命令也留一根。
+        if (Number.isFinite(endCand.durationMs) && endCand.durationMs < 1500) continue;
+        // 没亲眼看到过实时进度的（例如重新打开对话后的历史），只给下载 / 安装 / 构建这类命令保留。
+        if (!rec?.sawProgress && !(gm("__tp_status") === "completed" && /^(?:下载|安装依赖|构建|git |处理媒体|压缩)/.test(termTitle))) continue;
+      }
       if (display === "pinned") { endCand.pinned = true; cands.push(endCand); continue; }
       if (rec && rec.seenRunning && !rec.dismissed) {
         if (!rec.completedAt) rec.completedAt = now;
@@ -4070,7 +4145,7 @@ var ChatListItemRenderer = class extends Disposable {
     const repoll = () => { if (!templateData.currentElement || templateData.currentElement === element) this.updateAllDeLiveProgressSlot(element, liveContent(), templateData); };
     if (!shown.length) {
       hideSlot(true);
-      if (!element.isComplete) { const w0 = getWindow(slot); const t0 = w0.setTimeout(repoll, 700); templateData.allDeLiveProgressTimer.value = toDisposable(() => w0.clearTimeout(t0)); }
+      if (!element.isComplete || needPoll) { const w0 = getWindow(slot); const t0 = w0.setTimeout(repoll, 700); templateData.allDeLiveProgressTimer.value = toDisposable(() => w0.clearTimeout(t0)); }
       return;
     }
     const win = getWindow(slot);
@@ -4093,23 +4168,23 @@ var ChatListItemRenderer = class extends Disposable {
       }
       if (prev ? prev.nextElementSibling !== root : slot.firstElementChild !== root) { if (prev) prev.after(root); else slot.prepend(root); }
       prev = root;
-      root.classList.remove("state-running", "state-completed", "state-error", "state-failed");
+      root.classList.remove("state-running", "state-completed", "state-error", "state-failed", "state-ended");
       root.classList.add("state-" + cand.state);
       root.classList.toggle("is-pinned", !!cand.pinned);
       const ico = root.querySelector(".oc-vsc-prog-ico");
-      if (ico) ico.className = cand.state === "running" ? "oc-vsc-prog-ico codicon codicon-loading codicon-modifier-spin" : cand.state === "error" ? "oc-vsc-prog-ico codicon codicon-error" : "oc-vsc-prog-ico codicon codicon-check";
+      if (ico) ico.className = cand.state === "running" ? "oc-vsc-prog-ico codicon codicon-loading codicon-modifier-spin" : cand.state === "error" ? "oc-vsc-prog-ico codicon codicon-error" : cand.state === "ended" ? "oc-vsc-prog-ico codicon codicon-circle-slash" : "oc-vsc-prog-ico codicon codicon-check";
       const titleEl = root.querySelector(".oc-vsc-prog-title");
-      if (titleEl) titleEl.textContent = cand.stage || (cand.state === "completed" ? "已完成" : cand.state === "error" ? "执行失败" : "执行中…");
+      if (titleEl) titleEl.textContent = cand.label || cand.stage || (cand.state === "completed" ? "已完成" : cand.state === "error" ? "执行失败" : cand.state === "ended" ? "已结束" : "执行中…");
       const metaEl = root.querySelector(".oc-vsc-prog-meta");
       if (metaEl) metaEl.textContent = [cand.step, cand.pct !== void 0 ? Math.round(cand.pct) + "%" : ""].filter(Boolean).join(" · ");
       root.dataset.ocProgRunning = cand.state === "running" ? "1" : "";
       root.dataset.ocProgStartedAt = String(cand.startedAt);
       const clockEl = root.querySelector(".oc-vsc-prog-clock");
-      if (clockEl) clockEl.textContent = ocFmtElapsedSec(cand.state === "running" ? now - cand.startedAt : (cand.durationMs ?? now - cand.startedAt));
+      if (clockEl) clockEl.textContent = "用时 " + ocFmtElapsedSec(cand.state === "running" ? now - cand.startedAt : (cand.durationMs ?? now - cand.startedAt));
       const fill = root.querySelector(".oc-vsc-prog-fill");
-      if (fill) { fill.classList.remove("is-indeterminate"); if (cand.state === "completed") fill.style.width = "100%"; else if (cand.pct !== void 0) fill.style.width = cand.pct + "%"; else fill.classList.add("is-indeterminate"); }
+      if (fill) { fill.classList.remove("is-indeterminate"); if (cand.state === "completed") fill.style.width = "100%"; else if (cand.pct !== void 0) fill.style.width = cand.pct + "%"; else if (cand.state === "running") fill.classList.add("is-indeterminate"); else fill.style.width = "100%"; }
       const msgEl = root.querySelector(".oc-vsc-prog-msg");
-      if (msgEl) { const sub = cand.detail || [cand.size, cand.speed, cand.eta && cand.state === "running" ? "ETA " + cand.eta : ""].filter(Boolean).join(" · "); msgEl.textContent = sub; msgEl.style.display = sub ? "" : "none"; }
+      if (msgEl) { const sub = cand.sub !== void 0 ? cand.sub : cand.detail || [cand.size, cand.speed ? "速度 " + cand.speed : "", cand.eta && cand.state === "running" ? "剩余 " + cand.eta : ""].filter(Boolean).join(" · "); msgEl.textContent = sub; msgEl.style.display = sub ? "" : "none"; }
       const fading = cand.fadeAt !== void 0 && now >= cand.fadeAt;
       root.classList.toggle("is-fading-out", fading);
       if (cand.state === "running") anyRunning = true;
@@ -4125,12 +4200,12 @@ var ChatListItemRenderer = class extends Disposable {
         for (const el of slot.querySelectorAll(":scope > .oc-vsc-progress-widget")) {
           if (el.dataset.ocProgRunning !== "1") continue;
           const c = el.querySelector(".oc-vsc-prog-clock");
-          if (c) c.textContent = ocFmtElapsedSec(Date.now() - (Number(el.dataset.ocProgStartedAt) || Date.now()));
+          if (c) c.textContent = "用时 " + ocFmtElapsedSec(Date.now() - (Number(el.dataset.ocProgStartedAt) || Date.now()));
         }
       }, 250);
       disposers.push(() => win.clearInterval(tid));
     }
-    if (!element.isComplete) nextAt = Math.min(nextAt, Date.now() + 700);
+    if (!element.isComplete || needPoll) nextAt = Math.min(nextAt, Date.now() + 700);
     if (nextAt !== Infinity) {
       const t = win.setTimeout(repoll, Math.max(40, nextAt - Date.now()));
       disposers.push(() => win.clearTimeout(t));

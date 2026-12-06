@@ -534,6 +534,41 @@ function lspPresentation(text2, root, durationMs, args) {
   };
 }
 
+// live-bind: 进度信息补全用的字节换算（curl 进度表的 k/M/G 是 1024 进制）与命令标题
+function ocFmtBytes(n) {
+  if (!Number.isFinite(n) || n < 0) return "";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${i === 0 || n >= 100 ? Math.round(n) : n.toFixed(1)} ${u[i]}`;
+}
+function ocCurlBytes(s) {
+  const m = /^([\d.]+)([kMGTP]?)$/.exec(String(s || ""));
+  return m ? Number(m[1]) * 1024 ** (m[2] ? "kMGTP".indexOf(m[2]) + 1 : 0) : NaN;
+}
+function ocUnitMul(u) {
+  const m = /^([KMGT]?)i?B$/i.exec(String(u || "B"));
+  return m ? 1024 ** (m[1] ? "KMGT".indexOf(m[1].toUpperCase()) + 1 : 0) : NaN;
+}
+function ocSizeRatioPct(sizeStr) {
+  const m = /(\d+(?:\.\d+)?)\s*([KMGT]?i?B)?\s*\/\s*(\d+(?:\.\d+)?)\s*([KMGT]?i?B)/i.exec(String(sizeStr || ""));
+  if (!m) return void 0;
+  const a = Number(m[1]) * ocUnitMul(m[2] || m[4]), b = Number(m[3]) * ocUnitMul(m[4]);
+  return Number.isFinite(a) && Number.isFinite(b) && b > 0 && a <= b * 1.001 ? Math.max(0, Math.min(100, Math.round(a / b * 100))) : void 0;
+}
+function ocTerminalProgressTitle(command) {
+  const c = String(command || "");
+  if (/scripts[\\/](?:update|build-recovered|publish-runtime)\.cjs/i.test(c)) return "构建 AllDe";
+  if (/\b(?:curl|wget|aria2c|Invoke-WebRequest|iwr|Start-BitsTransfer)\b/i.test(c)) return "下载";
+  if (/\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|ci)\b|\bpip3?\s+install\b|\bcargo\s+(?:install|fetch)\b|\bwinget\s+install\b/i.test(c)) return "安装依赖";
+  const git = /\bgit\s+(clone|fetch|pull|push)\b/i.exec(c);
+  if (git) return `git ${git[1].toLowerCase()}`;
+  if (/\b(?:ffmpeg|HandBrakeCLI)\b/i.test(c)) return "处理媒体";
+  if (/\b(?:tar|zip|unzip|7z|7za)\b/i.test(c)) return "压缩 / 解压";
+  if (/\b(?:npm|pnpm|yarn)\s+run\s+build\b|\bmake\b|\bcargo\s+build\b|\bdotnet\s+build\b|\bgradlew?\b|\bmvn\b/i.test(c)) return "构建";
+  const first = c.trim().split(/\s+/)[0] || "";
+  return first && first.length <= 24 && !/[=$"'{(;|&]/.test(first) ? `运行 ${first}` : "运行命令";
+}
 function parseRealTerminalProgress(outputText, command, status) {
   if (status && status !== "running" && status !== "completed") return null;
   const raw = String(outputText || "");
@@ -578,9 +613,25 @@ function parseRealTerminalProgress(outputText, command, status) {
   const recent = lines.slice(-14);
   for (let i = recent.length - 1; i >= 0; i--) {
     const line = recent[i];
+    // live-bind: curl 默认进度表（% Total % Received % Xferd Average Speed Time Time Time Current）
+    const curlM = line.match(/^(\d{1,3})\s+([\d.]+[kMGTP]?)\s+(\d{1,3})\s+([\d.]+[kMGTP]?)\s+\d{1,3}\s+[\d.]+[kMGTP]?\s+([\d.]+[kMGTP]?)\s+[\d.]+[kMGTP]?\s+([\d:-]+)\s+([\d:-]+)\s+([\d:-]+)\s+([\d.]+[kMGTP]?)$/);
+    if (curlM) {
+      const totalB = ocCurlBytes(curlM[2]), gotB = ocCurlBytes(curlM[4]), pctC = Number(curlM[3]);
+      const curB = ocCurlBytes(curlM[9]), avgB = ocCurlBytes(curlM[5]);
+      const etaC = /[1-9]/.test(curlM[8]) ? curlM[8].replace(/^0:/, "") : void 0;
+      return {
+        percent: totalB > 0 && pctC <= 100 ? pctC : void 0,
+        size: totalB > 0 ? `${ocFmtBytes(gotB)} / ${ocFmtBytes(totalB)}` : ocFmtBytes(gotB),
+        speed: `${ocFmtBytes(curB > 0 ? curB : avgB)}/s`,
+        eta: etaC,
+        stage: "下载中"
+      };
+    }
     const speedM = line.match(/(\d+(?:\.\d+)?\s*(?:[KMGT]i?B|B|Mb|Kb|Gb)\/s|\bspeed=\s*\d+(?:\.\d+)?x)/i);
     const sizeM = line.match(/(\d+(?:\.\d+)?\s*(?:[KMGT]i?B|B)\s*\/\s*\d+(?:\.\d+)?\s*(?:[KMGT]i?B|B))/i) || line.match(/\bof\s+(\d+(?:\.\d+)?\s*(?:[KMGT]i?B|B))\b/i);
-    const etaM = line.match(/(?:ETA|eta|left|remaining)[:=\s]+(\d+(?::\d{2}){1,2}|\d+[hms](?:\s*\d+[ms])*)/i);
+    // pip / rich：5.0/10.0 MB
+    const ratioM = sizeM ? null : line.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*([KMGT]i?B|B)\b/i);
+    const etaM = line.match(/(?:ETA|eta|left|remaining|剩余)[:=\s]+(\d+(?::\d{2}){1,2}|\d+[hms](?:\s*\d+[ms])*)/i);
     const pctM = line.match(/(?:^|[\s([:|])(\d{1,3}(?:\.\d+)?)\s*%/);
     const pctVal = pctM ? Number(pctM[1]) : void 0;
     const percent = pctVal !== void 0 && Number.isFinite(pctVal) && pctVal >= 0 && pctVal <= 100 ? Math.round(pctVal) : void 0;
@@ -593,10 +644,11 @@ function parseRealTerminalProgress(outputText, command, status) {
       }
     }
     const ffmpegM = line.match(/frame=\s*\d+.*?time=([0-9:.]+)/i);
-    const derivedPct = percent !== void 0 ? percent : (step ? (() => { const [c, t] = step.split("/").map(Number); return t > 0 ? Math.min(100, Math.max(0, Math.round((c / t) * 100))) : void 0; })() : void 0);
-    if (derivedPct !== void 0 || speedM || sizeM || etaM || ffmpegM) {
+    const size = sizeM ? sizeM[1].replace(/\s+/g, " ") : ratioM ? `${ratioM[1]}/${ratioM[2]} ${ratioM[3]}` : void 0;
+    const stepPct = step ? (() => { const [c, t] = step.split("/").map(Number); return t > 0 ? Math.min(100, Math.max(0, Math.round((c / t) * 100))) : void 0; })() : void 0;
+    const derivedPct = percent !== void 0 ? percent : ocSizeRatioPct(size) ?? stepPct;
+    if (derivedPct !== void 0 || speedM || size || etaM || ffmpegM) {
       const speed = speedM ? speedM[1].replace(/\s+/g, "") : void 0;
-      const size = sizeM ? sizeM[1].replace(/\s+/g, " ") : void 0;
       const eta = etaM ? etaM[1] : void 0;
       let stage = ffmpegM ? `处理中 · time=${ffmpegM[1]}` : line.replace(/[█▓▒░■□━─=#>·]{4,}/g, " ").replace(/\s+/g, " ").trim();
       if (stage.length > 96) stage = stage.slice(0, 95) + "…";
@@ -612,10 +664,20 @@ function terminalPresentation(text2, durationMs, args, toolName) {
   const terminalName = field2(text2, "terminal_name");
   const status = field2(text2, "status");
   const exitCode = field2(text2, "exit_code");
+  const commandId = field2(text2, "command_id");
   const output2 = blockBetween2(text2, "--- OUTPUT BEGIN ---", "--- OUTPUT END ---");
   const title = toolName === "run_command" ? `Ran ${command || "terminal command"}` : toolName === "get_command_output" ? "Read command output" : "Sent command input";
   const liveProg = parseRealTerminalProgress(output2, command, status);
   const tpMetrics = [];
+  // live-bind: 卡片带上 command_id，回复底部的进度条据此直接向扩展取命令的实时状态，不依赖模型再去读输出。
+  if (commandId) {
+    tpMetrics.push({ label: "__tp_cmd", value: commandId });
+    if (status) tpMetrics.push({ label: "__tp_status", value: status });
+    if (toolName === "run_command") {
+      tpMetrics.push({ label: "__tp_title", value: ocTerminalProgressTitle(command) });
+      if (args?.progress_display === "temporary" || args?.progress_display === "pinned") tpMetrics.push({ label: "__tp_display", value: args.progress_display });
+    }
+  }
   if (liveProg) {
     if (liveProg.percent !== void 0) tpMetrics.push({ label: "__tp_percent", value: String(liveProg.percent) });
     if (liveProg.step) tpMetrics.push({ label: "__tp_step", value: liveProg.step });
@@ -623,6 +685,8 @@ function terminalPresentation(text2, durationMs, args, toolName) {
     if (liveProg.size) tpMetrics.push({ label: "__tp_size", value: liveProg.size });
     if (liveProg.eta) tpMetrics.push({ label: "__tp_eta", value: liveProg.eta });
     if (liveProg.stage) tpMetrics.push({ label: "__tp_stage", value: liveProg.stage });
+  }
+  if (liveProg || commandId) {
     const durField = Number(field2(text2, "duration_ms"));
     const startedAt = Number.isFinite(durField) && durField > 0 ? Math.max(1, Date.now() - durField) : Date.now();
     tpMetrics.push({ label: "__tp_startedAt", value: String(startedAt) });
@@ -1397,4 +1461,4 @@ function createToolPresentation(invocation, output2, options) {
     }
   };
 }
-export { OC_SUBAGENT_TOOL_TITLES, ocSubagentToolPresentation, presentationKind, field2, integerField, parseJsonString, blockBetween2, relativeResource, durationMetric, formatDurationMs, withOverflowItem, findFilesPresentation, searchFilesPresentation, readFilesPresentation, applyPatchPresentation, presentFilesPresentation, diffPath2, parseUnifiedDiffPreview2, parseStreamingToolArgs, parseCodexPatchPreview, listDirectoryPresentation, diagnosticsPresentation, lspPresentation, terminalPresentation, waitPresentation, runningPresentation, createToolPresentation, vscode18, MAX_PREVIEW_ITEMS, MAX_DIFF_PREVIEW_FILES2, MAX_DIFF_PREVIEW_HUNKS_PER_FILE2, MAX_DIFF_PREVIEW_LINES_PER_HUNK2 };
+export { parseRealTerminalProgress, ocTerminalProgressTitle, OC_SUBAGENT_TOOL_TITLES, ocSubagentToolPresentation, presentationKind, field2, integerField, parseJsonString, blockBetween2, relativeResource, durationMetric, formatDurationMs, withOverflowItem, findFilesPresentation, searchFilesPresentation, readFilesPresentation, applyPatchPresentation, presentFilesPresentation, diffPath2, parseUnifiedDiffPreview2, parseStreamingToolArgs, parseCodexPatchPreview, listDirectoryPresentation, diagnosticsPresentation, lspPresentation, terminalPresentation, waitPresentation, runningPresentation, createToolPresentation, vscode18, MAX_PREVIEW_ITEMS, MAX_DIFF_PREVIEW_FILES2, MAX_DIFF_PREVIEW_HUNKS_PER_FILE2, MAX_DIFF_PREVIEW_LINES_PER_HUNK2 };

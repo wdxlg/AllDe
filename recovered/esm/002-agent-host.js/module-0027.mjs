@@ -96,7 +96,8 @@ var IDE_TOOL_DEFINITIONS = [
         command: { type: "string", minLength: 1, description: BASH_COMMAND_INPUT_DESCRIPTION },
         cwd: { type: "string", description: "Optional working directory on the same local Windows host running AllDe. A relative path resolves under the first open workspace folder; an absolute existing directory may be used outside it when the user explicitly names that local folder (including another opened workspace folder). For a user-named folder, supply its absolute cwd rather than relying on the terminal's previous working directory. Workspace file tools remain limited to open folders. When omitted, reuse the most recently used idle terminal; a new terminal starts at the first workspace root." },
         background: { type: "boolean", default: false, description: "Whether this is expected to keep running. Defaults to false; set true only for a long-running server or watcher." },
-        timeout_ms: { type: "integer", minimum: 1e3, maximum: 12e4, default: 12e4, description: "For foreground commands, maximum time to wait before returning status=running. The command is not killed on timeout." }
+        timeout_ms: { type: "integer", minimum: 1e3, maximum: 12e4, default: 12e4, description: "For foreground commands, maximum time to wait before returning status=running. The command is not killed on timeout." },
+        progress_display: { type: "string", enum: ["pinned", "temporary"], default: "pinned", description: "What the reply-bottom progress bar for this command does after the command ends: pinned (default) keeps it, temporary fades it out about 2 seconds later. The bar is bound to the command and updates automatically until it really ends." }
       },
       additionalProperties: false
     },

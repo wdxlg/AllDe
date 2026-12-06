@@ -32,6 +32,7 @@ import { invokeLspTool } from "./module-0170.mjs";
 import { IDE_TOOL_DEFINITIONS, getIdeToolDefinition } from "./module-0042.mjs";
 import { validateToolInput } from "./module-0041.mjs";
 import { resolveSafePath } from "./module-0038.mjs";
+import { parseRealTerminalProgress, ocTerminalProgressTitle } from "./module-0180.mjs";
 
 
 // extensions/allde/src/ide-tool-broker.ts
@@ -1631,6 +1632,37 @@ var TerminalCommandManager = class {
     this.ocNoteJobFinished?.(state); /*meow:finish*/
     this.pruneCommandStates();
   }
+  // live-bind: 回复底部的终端进度条按 command_id 直接取命令的实时进度，不依赖 Chat 卡片是否还在更新、命令是否已转后台。
+  // 只返回解析出的进度和状态，不返回原始输出；不改变模型的读取位置。
+  ocLiveProgress(commandId) {
+    const id = typeof commandId === "string" ? normalizeManagedCommandId(commandId) : "";
+    const state = id ? this.states.get(id) : void 0;
+    if (!state) return { status: "gone" };
+    let text2 = "";
+    const prevReadAt = state.lastReadAt, prevReadUpTo = state.ocReadUpTo;
+    try {
+      const slice = this.readOutput(state, Math.max(state.outputStartOffset, state.totalOutputBytes - 12288), 12288);
+      text2 = typeof slice.output === "string" ? slice.output : "";
+    } catch {
+    } finally {
+      state.lastReadAt = prevReadAt;
+      state.ocReadUpTo = prevReadUpTo;
+    }
+    const prog = parseRealTerminalProgress(text2, state.command, "running") || {};
+    return {
+      status: state.status,
+      exitCode: state.exitCode ?? null,
+      startedAt: state.startedAt || 0,
+      endedAt: state.endedAt || 0,
+      percent: prog.percent ?? null,
+      step: prog.step || "",
+      speed: prog.speed || "",
+      size: prog.size || "",
+      eta: state.status === "running" ? prog.eta || "" : "",
+      stage: prog.stage || "",
+      title: ocTerminalProgressTitle(state.command)
+    };
+  }
   pruneCommandStates() {
     const pruneIds = managedCommandStateIdsToPrune([...this.states.values()].map((state) => ({
       id: state.id,
@@ -2733,6 +2765,7 @@ ${second}`;
     try { globalThis.__ocTakeJobNotices = (owner) => this.terminalManager.ocTakeNotices(owner ?? NATIVE_MANAGED_COMMAND_OWNER_ID, null); } catch {}
     try { ocApprovalSetSettings((key) => vscode15.workspace.getConfiguration("allde.approvals").get(key)); } catch {}
     try { this.registrations.push(ocRegisterApprovalCommands(vscode15, () => workspaceRoot2())); } catch {}
+    try { this.registrations.push(vscode15.commands.registerCommand("allde.terminal.liveProgress", (commandId) => this.terminalManager.ocLiveProgress(commandId))); } catch {}
     for (const definition of IDE_TOOL_DEFINITIONS) {
       this.registrations.push(vscode15.lm.registerTool(definition.vscodeToolName, {
         prepareInvocation: async (options) => {
