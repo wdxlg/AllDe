@@ -301,6 +301,8 @@ var RuntimeClient = class {
   }
   // AllDe p28: 高风险判断——工具单独设为「允许」的跳过；bridge_batch 逐项检查
   ocDangerReason(context, settings, options, name, args) {
+    // session-always-allow-20261206: 全自动 = 默认全部允许，不做高风险确认（覆盖 agent-host 的危险命令询问与 runtime-client 工具）
+    if (settings?.mode === "fullAuto") return void 0;
     const roots = context?.isolatedRoot ? [context.isolatedRoot] : [...Array.isArray(context?.defaultWorkspaceRoots) ? context.defaultWorkspaceRoots : [], ...context?.defaultWorkspaceRoot ? [context.defaultWorkspaceRoot] : []].filter((root) => typeof root === "string" && root);
     const calls = name === "bridge_batch" ? (Array.isArray(args?.calls) ? args.calls : []).map((call) => [typeof call?.tool === "string" ? call.tool : "", call?.arguments ?? call?.args ?? {}]) : [[name, args]];
     for (const [tool, toolArgs] of calls) {

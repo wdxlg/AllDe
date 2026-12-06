@@ -1610,12 +1610,15 @@ function prepareOcCustomTools(workspaceRoot, stream, output2, ownerId) {
     executors.set(tool.toolName, async (args, cancellationToken) => {
       const confirmKey = `${tool.file}|${JSON.stringify(tool.run)}`;
       // AllDe: 「权限」›「更多」›「自定义工具」：禁止→拒绝；询问→每次确认；单独设为允许（工具或类别）→不再确认；跟随模式→按定义文件的 confirm
-      const ocVerdict = resolveOcChatToolPermission(ocChatPermissionSettings(ownerId), tool.toolName, { custom: true });
+      const ocPermSettings = ocChatPermissionSettings(ownerId);
+      const ocVerdict = resolveOcChatToolPermission(ocPermSettings, tool.toolName, { custom: true });
+      // session-always-allow-20261206: 全自动 = 默认允许，不做高风险确认，也不按定义文件的 confirm 询问
+      const ocFullAuto = ocPermSettings.mode === "fullAuto" && ocVerdict.decision !== "ask";
       if (ocVerdict.decision === "deny") return { text: `PERMISSION_DENIED：用户在对话面板「权限」中禁止了 ${tool.toolName}。不要重复调用，直接说明情况。`, isError: true };
       // AllDe p28: 会删除 / 对外发送 / 写到工作区外的自定义工具，除非单独设为允许，否则每次确认
-      const ocDanger = ocVerdict.decision === "allow" && ocVerdict.source === "tool" ? void 0 : ocDangerousCustomToolReason(tool, args, vscode19.workspace.workspaceFolders?.map((item) => item.uri.fsPath) ?? []);
+      const ocDanger = ocFullAuto || ocVerdict.decision === "allow" && ocVerdict.source === "tool" ? void 0 : ocDangerousCustomToolReason(tool, args, vscode19.workspace.workspaceFolders?.map((item) => item.uri.fsPath) ?? []);
       const ocForceAsk = ocVerdict.decision === "ask" || Boolean(ocDanger);
-      const ocSkipAsk = ocVerdict.decision === "allow" && ocVerdict.source !== "mode" && !ocDanger;
+      const ocSkipAsk = ocFullAuto || ocVerdict.decision === "allow" && ocVerdict.source !== "mode" && !ocDanger;
       if (!ocSkipAsk && (ocForceAsk || tool.confirm === "always" || tool.confirm === "first" && !ocCustomConfirmedTools.has(confirmKey))) {
         const ocOnce = ocForceAsk || tool.confirm !== "first";
         const detail = `${tool.run.type === "http" ? `${tool.run.method ?? "POST"} ${tool.run.url}` : tool.run.command}\n\n参数：${ocClipText(JSON.stringify(args, null, 2), 1500)}\n\n定义文件：${tool.file}`;
@@ -2288,11 +2291,12 @@ async function promptBackgroundCommandApproval(entry) {
 
 // AllDe: 后台分支终端命令的「权限」决策；返回 Promise 表示已决定，undefined 表示按原流程（只读自动放行，其余等待用户确认）
 function ocBackgroundCommandPermission(name, isolated, args, root, ownerId) {
-  const verdict = resolveOcChatToolPermission(ocChatPermissionSettings(ownerId), name, { background: true, isolated });
+  const ocPermSettings = ocChatPermissionSettings(ownerId);
+  const verdict = resolveOcChatToolPermission(ocPermSettings, name, { background: true, isolated });
   const where = verdict.source === "tool" ? `\u5355\u4e2a\u5de5\u5177 ${name}` : verdict.source === "category" ? OC_PERMISSION_CATEGORY_LABELS[verdict.category] ?? verdict.category : "\u5f53\u524d\u6a21\u5f0f";
   if (verdict.decision === "deny") return Promise.resolve({ allowed: false, reason: `AllDe \u6743\u9650\u8bbe\u7f6e\u7981\u6b62\uff08${where}\uff09` });
-  // AllDe p28: 允许（模式 / 类别）下会删除、写到工作区外或对外发送的命令，退回逐次确认
-  if (verdict.decision === "allow" && verdict.source !== "tool" && ocDangerousToolCall(name, args, root ? [root] : [], { isolated })) return void 0;
+  // AllDe p28: 允许（模式 / 类别）下会删除、写到工作区外或对外发送的命令，退回逐次确认；全自动不再确认（session-always-allow-20261206）
+  if (verdict.decision === "allow" && verdict.source !== "tool" && ocPermSettings.mode !== "fullAuto" && ocDangerousToolCall(name, args, root ? [root] : [], { isolated })) return void 0;
   if (verdict.decision === "allow") return Promise.resolve({ allowed: true, reason: `AllDe \u6743\u9650\u8bbe\u7f6e\u5141\u8bb8\uff08${where}\uff09`, auto: true });
   return void 0;
 }

@@ -584,6 +584,14 @@ var LanguageModelToolsService = class extends Disposable {
       token = source.token;
     }
     let preToolUseHookResult = dto.context?.sessionResource ? ocMergePermissionHookResult(dto.preToolUseResult, ocToolPermissionDecision(this._configurationService, toolData, dto.parameters)) : dto.preToolUseResult;
+    // session-always-allow-20261206: 本对话已「始终允许」的工具直接放行；否则让确认卡片显示「本对话此类始终允许」（同工作台 module-2812）
+    if (dto.context?.sessionResource && preToolUseHookResult?.permissionDecision === "ask" && toolData?.id) {
+      const ocSessionKey = String(dto.context.sessionResource);
+      const ocRuleKey = `tool:${toolData.id}`;
+      let ocAllowed = false;
+      try { ocAllowed = globalThis.__ocSessionAlwaysAllow instanceof Map && globalThis.__ocSessionAlwaysAllow.get(ocSessionKey)?.has(ocRuleKey) === true; } catch {}
+      preToolUseHookResult = ocAllowed ? { ...preToolUseHookResult, permissionDecision: "allow", permissionDecisionReason: "AllDe\uff1a\u672c\u5bf9\u8bdd\u5df2\u59cb\u7ec8\u5141\u8bb8\u6b64\u7c7b\u64cd\u4f5c" } : { ...preToolUseHookResult, ocSessionAllow: { sessionKey: ocSessionKey, ruleKey: ocRuleKey } };
+    }
     // meow-borrow-20261125 item4: a terminal command the user approved before (.allde/approvals.json, rule still valid) is not asked again /*meow:wbrule*/
     if (dto.context?.sessionResource && (dto.toolId === "allde_run_command" || dto.toolId === "allde_send_command_input") && preToolUseHookResult?.permissionDecision !== "deny" && preToolUseHookResult?.permissionDecision !== "allow") {
       try {
@@ -890,6 +898,7 @@ ${msgText}`),
           };
         }
       }
+      if (hookResult.ocSessionAllow) preparedInvocation.confirmationMessages = { ...preparedInvocation.confirmationMessages, ocSessionAllow: hookResult.ocSessionAllow };
       return { autoConfirmed: void 0, preparedInvocation };
     }
     const approveCombination = preparedInvocation?.confirmationMessages?.approveCombination;

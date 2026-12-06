@@ -520,13 +520,37 @@ function ocDangerousWorkbenchToolReason(configurationService, toolData, paramete
 function ocToolPermissionDecision(configurationService, toolData, parameters, roots) {
   const base = ocToolPermissionDecisionBase(configurationService, toolData, parameters);
   if (!toolData || base?.decision !== "allow") return base;
+  // session-always-allow-20261206: 全自动 = 默认全部允许，不再做高风险确认（单个工具设为询问 / 禁止仍由 Base 决策优先执行）
+  if (ocChatPermissionMode(configurationService) === "fullAuto") return base;
   let reason;
   try {
     reason = ocDangerousWorkbenchToolReason(configurationService, toolData, parameters, roots ?? []);
   } catch {
     reason = "\u65e0\u6cd5\u5224\u65ad\u98ce\u9669";
   }
-  return reason ? { decision: "ask", reason: `AllDe \u9ad8\u98ce\u9669\u64cd\u4f5c\u9700\u786e\u8ba4\uff08\u81ea\u52a8\u5141\u8bb8\u4e0d\u9002\u7528\uff09\uff1a${reason}` } : base;
+  return reason ? { decision: "ask", reason: `AllDe \u9ad8\u98ce\u9669\u64cd\u4f5c\u9700\u786e\u8ba4\uff08\u81ea\u52a8\u5141\u8bb8\u4e0d\u9002\u7528\uff09\uff1a${reason}`, danger: reason } : base;
+}
+
+// session-always-allow-20261206: 确认卡片上的「本对话此类始终允许」。只记在内存里（按对话），关掉窗口即失效。
+// 规则键：高风险操作按风险类型（去掉具体路径）；allde_confirm 按确认标题；其余按工具 id。卡片（module-2345）点按钮时写入同一个 globalThis 表。
+function ocSessionAllowStore() {
+  const g = globalThis;
+  if (!(g.__ocSessionAlwaysAllow instanceof Map)) g.__ocSessionAlwaysAllow = /* @__PURE__ */ new Map();
+  return g.__ocSessionAlwaysAllow;
+}
+function ocSessionAllowRuleKey(toolData, parameters, danger) {
+  const id = String(toolData?.id || "");
+  if (!id) return void 0;
+  if (danger) return `danger:${id}:${String(danger).replace(/\uff1a[\s\S]*$/, "")}`;
+  if (id === "allde_confirm") return `confirm:${String(parameters?.title ?? "").replace(/(\u6587\u4ef6|\u76ee\u5f55|\u8def\u5f84)\uff1a[^\uff09)\n]*/g, "$1")}`;
+  return `tool:${id}`;
+}
+function ocSessionAllowed(sessionKey, ruleKey) {
+  try {
+    return Boolean(sessionKey && ruleKey && ocSessionAllowStore().get(sessionKey)?.has(ruleKey));
+  } catch {
+    return false;
+  }
 }
 
 function ocMergePermissionHookResult(hookResult, ocDecision) {
@@ -917,7 +941,15 @@ var LanguageModelToolsService = class extends Disposable {
       }));
       token = source.token;
     }
-    let preToolUseHookResult = dto.context?.sessionResource ? ocMergePermissionHookResult(dto.preToolUseResult, ocToolPermissionDecision(ocSessionScopedConfiguration(this._configurationService, dto.context.sessionResource), toolData, dto.parameters, ocWorkbenchRoots(this._instantiationService))) : dto.preToolUseResult;
+    const ocPermDecision = dto.context?.sessionResource ? ocToolPermissionDecision(ocSessionScopedConfiguration(this._configurationService, dto.context.sessionResource), toolData, dto.parameters, ocWorkbenchRoots(this._instantiationService)) : void 0;
+    let preToolUseHookResult = dto.context?.sessionResource ? ocMergePermissionHookResult(dto.preToolUseResult, ocPermDecision) : dto.preToolUseResult;
+    // session-always-allow-20261206: 本对话已「始终允许」的同类操作直接放行；否则把规则键带给确认卡片，卡片上显示「本对话此类始终允许」
+    if (dto.context?.sessionResource && preToolUseHookResult?.permissionDecision === "ask") {
+      const ocSessionKey = String(dto.context.sessionResource);
+      const ocRuleKey = ocSessionAllowRuleKey(toolData, dto.parameters, ocPermDecision?.decision === "ask" ? ocPermDecision.danger : void 0);
+      if (ocSessionAllowed(ocSessionKey, ocRuleKey)) preToolUseHookResult = { ...preToolUseHookResult, permissionDecision: "allow", permissionDecisionReason: "AllDe\uff1a\u672c\u5bf9\u8bdd\u5df2\u59cb\u7ec8\u5141\u8bb8\u6b64\u7c7b\u64cd\u4f5c" };
+      else if (ocRuleKey) preToolUseHookResult = { ...preToolUseHookResult, ocSessionAllow: { sessionKey: ocSessionKey, ruleKey: ocRuleKey, danger: Boolean(ocPermDecision?.danger) } };
+    }
     // meow-borrow-20261125 item4: a terminal command the user approved before (.allde/approvals.json, rule still valid) is not asked again /*meow:wbrule*/
     if (dto.context?.sessionResource && (dto.toolId === "allde_run_command" || dto.toolId === "allde_send_command_input") && preToolUseHookResult?.permissionDecision !== "deny" && preToolUseHookResult?.permissionDecision !== "allow") {
       try {
@@ -1224,6 +1256,7 @@ ${msgText}`),
           };
         }
       }
+      if (hookResult.ocSessionAllow) preparedInvocation.confirmationMessages = { ...preparedInvocation.confirmationMessages, ocSessionAllow: hookResult.ocSessionAllow };
       return { autoConfirmed: void 0, preparedInvocation };
     }
     const approveCombination = preparedInvocation?.confirmationMessages?.approveCombination;
