@@ -4,7 +4,7 @@
 import { __toESM } from "./module-0000.mjs";
 import { canonicalizeWorkspaceRoots, literalFirstPathSpellings } from "./module-0092.mjs";
 import { rgPath } from "./module-0094.mjs";
-import { attributeGlobFailure, classifyRipgrepStderr, formatGlobFailureLocation } from "./module-0095.mjs";
+import { attributeGlobFailure, classifyRipgrepStderr, formatGlobFailureLocation, ripgrepUnreadablePaths } from "./module-0095.mjs";
 
 
 // src/search-files.ts
@@ -518,7 +518,9 @@ async function trySearchWithRipgrep(executable, options, config2, signal) {
     child.on("close", (code, signalName) => {
       if (unavailable || settled) return;
       if (stdoutPending) parseLine(stdoutPending);
-      if (code !== 0 && code !== 1 && !(signalName && truncationReasons.has("MAX_RESULTS"))) {
+      // scope-unify-20261207: 个别条目读不了（退出码 2）时保留其余结果并注明跳过了哪些，不再整次报 IO_ERROR
+      const unreadable = code === 2 ? ripgrepUnreadablePaths(stderr) : void 0;
+      if (code !== 0 && code !== 1 && !unreadable && !(signalName && truncationReasons.has("MAX_RESULTS"))) {
         finish(null, toSearchRipgrepFailure(stderr.trim(), code, options));
         return;
       }
@@ -528,7 +530,8 @@ async function trySearchWithRipgrep(executable, options, config2, signal) {
         filesScanned: null,
         skippedBinaryFiles: 0,
         skippedLargeFiles: 0,
-        truncationReasons
+        truncationReasons,
+        ...unreadable ? { unreadablePaths: unreadable } : {}
       });
     });
   });
@@ -693,7 +696,9 @@ async function searchFiles(input, context) {
         skipped_binary_files: engine.skippedBinaryFiles,
         skipped_large_files: engine.skippedLargeFiles,
         truncated: engine.truncationReasons.size > 0,
-        truncation_reasons: [...engine.truncationReasons]
+        truncation_reasons: [...engine.truncationReasons],
+        // scope-unify-20261207: 读不了而被跳过的条目（只列前 5 个）
+        ...engine.unreadablePaths?.length ? { unreadable_count: engine.unreadablePaths.length, unreadable_paths: engine.unreadablePaths.slice(0, 5) } : {}
       }
     };
   } catch (error51) {
@@ -735,6 +740,9 @@ function formatSearchFilesForModel(result) {
     parts.push(
       `NOTE: fallback engine skipped ${result.summary.skipped_large_files} large file(s) and ${result.summary.skipped_binary_files} binary file(s).`
     );
+  }
+  if (result.summary.unreadable_count) {
+    parts.push(`NOTE: ripgrep could not read ${result.summary.unreadable_count} entry(ies) and skipped them (${result.summary.unreadable_paths.join("; ")}${result.summary.unreadable_count > result.summary.unreadable_paths.length ? "; …" : ""}); every other file was searched normally.`);
   }
   parts.push("=== SEARCH_FILES END ===");
   return parts.join("\n");

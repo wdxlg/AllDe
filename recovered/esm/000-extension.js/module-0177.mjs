@@ -3294,9 +3294,13 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       workspaceRoots: [...new Set([selectedFolder, ...namedFolders])]
     };
     let { workspaceRoot: workspaceRoot3, workspaceRoots, externalFolder } = scope;
+    let ocChatScope = "workspace", ocChatWriteRoots = [...workspaceRoots]; // scope-unify-20261208
     // chat-file-scope: 「权限」›「文件访问范围」= 整机时，文件工具额外允许本机所有盘符（只影响原生 Chat，与 MCP 的 bridge.workspaceScope 无关）。
     try {
-      if (vscode19.workspace.getConfiguration("allde").get("chat.fileScope", "conversation") === "device") {
+      // scope-unify-20261208: 整机 / 工作区 / 只读三档都能读整机（加上本机所有盘符）；写入范围（writeRoots）由文件工具进程检查
+      ocChatScope = globalThis.__ocBridgeWs?.fileScope?.("chat") || ((v) => v === "device" || v === "readonly" ? v : "workspace")(vscode19.workspace.getConfiguration("allde").get("chat.fileScope", "workspace"));
+      ocChatWriteRoots = ocChatScope === "readonly" ? [] : ocChatScope === "workspace" ? [...workspaceRoots] : void 0;
+      {
         const ocDrives = process.platform === "win32" ? Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:\\`).filter((r) => { try { return import_node_fs_mm.default.existsSync(r); } catch { return false; } }) : ["/"];
         const ocSeen = new Set(workspaceRoots.map((r) => String(r).toLowerCase()));
         workspaceRoots = [...workspaceRoots, ...ocDrives.filter((r) => !ocSeen.has(r.toLowerCase()))];
@@ -3331,6 +3335,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       folderInstructions = isolatedBranchInstructions(codeWorktree, workspaceRoot3);
       workspaceRoot3 = codeWorktree.workspacePath;
       workspaceRoots = [codeWorktree.workspacePath];
+      ocChatWriteRoots = ocChatScope === "readonly" ? [] : void 0; // scope-unify-20261208: 隔离工作树里可写（只读档除外）
     }
     const codeMergeRound = branchPlan?.kind === "merge" && branchPlan.code && Boolean(folder) && !externalFolder ? branchPlan.code : void 0;
     if (codeMergeRound) {
@@ -3347,6 +3352,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       folderInstructions = `${isolatedBranchInstructions(codeWorktree, workspaceRoot3)}\n\nThis worktree is for the MERGE step, not a single branch. Patch files of the branches (absolute paths; read them with run_command, e.g. type/cat, or apply them with git apply):\n${patchList}`;
       workspaceRoot3 = codeWorktree.workspacePath;
       workspaceRoots = [codeWorktree.workspacePath];
+      ocChatWriteRoots = ocChatScope === "readonly" ? [] : void 0; // scope-unify-20261208: 隔离工作树里可写（只读档除外）
     }
     const textMerge = branchPlan?.kind === "merge" && !codeMergeRound;
     const ocThisSessionRes = ocSessionResourceString(request?.sessionResource);
@@ -4179,6 +4185,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         ...pastedImages.length ? { images: pastedImages } : {},
         workspaceRoot: workspaceRoot3,
         workspaceRoots,
+        ...(ocChatWriteRoots ? { writeRoots: ocChatWriteRoots } : {}), // scope-unify-20261208
         history: ocRoundHistory ?? history,
         contextCompaction: ocDutyModelTurn ? { auto: false } : {
           auto: ocContextConfig.get("autoCompact", true) !== false,

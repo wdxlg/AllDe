@@ -3,7 +3,7 @@
 // Original module marker: src/find-files.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { canonicalizeWorkspaceRoots, literalFirstPathSpellings } from "./module-0034.mjs";
-import { attributeGlobFailure, classifyRipgrepStderr, formatGlobFailureLocation } from "./module-0037.mjs";
+import { attributeGlobFailure, classifyRipgrepStderr, formatGlobFailureLocation, ripgrepUnreadablePaths } from "./module-0037.mjs";
 
 
 // src/find-files.ts
@@ -325,7 +325,9 @@ async function tryFindWithRipgrep(executable, options, config2, signal) {
     child.on("close", (code, signalName) => {
       if (unavailable || settled) return;
       if (pending) accept(pending);
-      if (code !== 0 && code !== 1 && !(signalName && reasons.has("MAX_CANDIDATES"))) {
+      // scope-unify-20261207: 个别条目读不了（退出码 2）时保留其余结果并注明跳过了哪些，不再整次报 IO_ERROR
+      const unreadable = code === 2 ? ripgrepUnreadablePaths(stderr) : void 0;
+      if (code !== 0 && code !== 1 && !unreadable && !(signalName && reasons.has("MAX_CANDIDATES"))) {
         finish(null, toRipgrepFailure(stderr.trim(), code, options));
         return;
       }
@@ -333,7 +335,8 @@ async function tryFindWithRipgrep(executable, options, config2, signal) {
         engine: "ripgrep",
         paths,
         candidateCount: paths.length,
-        truncationReasons: reasons
+        truncationReasons: reasons,
+        ...unreadable ? { unreadablePaths: unreadable } : {}
       });
     });
   });
@@ -483,7 +486,9 @@ async function findFiles(input, context) {
         returned_files: bounded.length,
         truncated: candidates.truncationReasons.size > 0,
         truncation_reasons: [...candidates.truncationReasons],
-        ...invalidPatterns.length > 0 ? { invalid_patterns: invalidPatterns } : {}
+        ...invalidPatterns.length > 0 ? { invalid_patterns: invalidPatterns } : {},
+        // scope-unify-20261207: 读不了而被跳过的条目（只列前 5 个）
+        ...candidates.unreadablePaths?.length ? { unreadable_count: candidates.unreadablePaths.length, unreadable_paths: candidates.unreadablePaths.slice(0, 5) } : {}
       }
     };
   } catch (error2) {
@@ -513,6 +518,9 @@ function formatFindFilesForModel(result) {
   if (result.engine === "node") parts.push("NOTE: ripgrep was unavailable or per-file permission checks required the Node fallback engine.");
   if (result.summary.invalid_patterns) {
     parts.push(`invalid_patterns: ${JSON.stringify(result.summary.invalid_patterns)}`);
+  }
+  if (result.summary.unreadable_count) {
+    parts.push(`NOTE: ripgrep could not read ${result.summary.unreadable_count} entry(ies) and skipped them (${result.summary.unreadable_paths.join("; ")}${result.summary.unreadable_count > result.summary.unreadable_paths.length ? "; …" : ""}); every other path was searched normally.`);
   }
   parts.push("=== FIND_FILES END ===");
   return parts.join("\n");

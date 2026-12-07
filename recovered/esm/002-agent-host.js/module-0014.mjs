@@ -197,6 +197,10 @@ function parseAgentRunInput(params) {
   if (row.workspaceRoots !== void 0 && (!Array.isArray(row.workspaceRoots) || row.workspaceRoots.length < 1 || row.workspaceRoots.length > 40 || row.workspaceRoots[0] !== row.workspaceRoot || row.workspaceRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
     throw new Error("workspaceRoots must start with workspaceRoot and contain 1-40 absolute folders");
   }
+  // scope-unify-20261208: 原生 Chat 的写入范围（工作区档 = 对话目录，只读档 = 空）；不传 = 与读取范围相同
+  if (row.writeRoots !== void 0 && (!Array.isArray(row.writeRoots) || row.writeRoots.length > 40 || row.writeRoots.some((root) => typeof root !== "string" || !import_node_path.default.isAbsolute(root)))) {
+    throw new Error("writeRoots must contain 0-40 absolute folders when provided");
+  }
   if (row.protocol !== void 0 && row.protocol !== "chat-completions" && row.protocol !== "codex-responses" && row.protocol !== "openai-responses" && row.protocol !== "auto" && row.protocol !== "anthropic-messages") {
     throw new Error("protocol must be chat-completions, codex-responses, openai-responses, auto, or anthropic-messages when provided");
   }
@@ -274,6 +278,7 @@ function parseAgentRunInput(params) {
     images,
     workspaceRoot: String(row.workspaceRoot),
     workspaceRoots: Array.isArray(row.workspaceRoots) ? row.workspaceRoots : void 0,
+    writeRoots: Array.isArray(row.writeRoots) ? row.writeRoots : void 0, // scope-unify-20261208
     apiKey: typeof row.apiKey === "string" ? row.apiKey : void 0,
     codexAuth,
     firstTokenTimeoutMs: Number.isInteger(row.firstTokenTimeoutMs) ? Number(row.firstTokenTimeoutMs) : void 0,

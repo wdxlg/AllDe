@@ -630,7 +630,7 @@ var BridgeManager = class {
       globalThis.__ocBridgeWsDescribe = () => this.ocWsDescribe();
       globalThis.__ocActiveRootPath = () => { try { return this.ocWsList()[0]?.path || ""; } catch { return ""; } }; // hark-ws-multiroot-20261127
       globalThis.__ocActiveFolder = () => { try { const fs2 = vscode9.workspace.workspaceFolders ?? []; const act = this.ocWsList()[0]; return (act && fs2.find((x) => this.ocWsKey(x.uri.fsPath) === act.key)) || fs2[0]; } catch { return vscode9.workspace.workspaceFolders?.[0]; } }; // hark-ws-multiroot-20261127: 多文件夹工作区里「当前项目」= Bridge 当前工作区
-      globalThis.__ocBridgeWs = { summary: () => ({ mode: this.readWorkspaceScope(), list: this.ocWsList() }), guard: (paths, isolated) => this.ocWsWriteGuard(paths, isolated), manage: () => this.ocWsManage() };
+      globalThis.__ocBridgeWs = { summary: () => ({ mode: this.readWorkspaceScope(), list: this.ocWsList() }), guard: (paths, isolated, mode) => this.ocWsWriteGuard(paths, isolated, mode), fileScope: (entry) => this.ocEntryFileScope(entry), manage: () => this.ocWsManage() };
       context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.workspace.manage", () => this.ocWsManage()));
       context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.workspace.action", (action, value) => this.ocWsAction(action, value))); // hark-ws-ui-20261127
       context.subscriptions.push(vscode9.commands.registerCommand("allde.bridge.settleChatTurn", (input) => this.dispatcher?.taskStore?.settleChatRequestTasks?.(input?.requestId, { succeeded: input?.succeeded !== false, cancelled: input?.cancelled === true })));
@@ -1363,6 +1363,16 @@ var BridgeManager = class {
   }
   readCustomInstructions() {
     return this.automation ? this.automation.effective().text : vscode9.workspace.getConfiguration("allde").get(CUSTOM_INSTRUCTIONS_SETTING, "").trim();
+  }
+  // scope-unify-20261208: MCP / Chat / 协作三个入口用同一套档位 device(整机读写) / workspace(整机可读，只改工作区) / readonly(整机可读，不能改)；各入口读自己的设置
+  ocEntryFileScope(entry) {
+    const norm = (v, d) => v === "device" || v === "workspace" || v === "readonly" ? v : v === "conversation" ? "workspace" : d;
+    try {
+      const cfg = vscode9.workspace.getConfiguration("allde");
+      if (entry === "chat") return norm(cfg.get("chat.fileScope", "workspace"), "workspace");
+      if (entry === "collab") return norm(cfg.get("collab.fileScope", "device"), "device");
+    } catch {}
+    return this.readWorkspaceScope();
   }
   readWorkspaceScope() {
     // hark-ws-v2-20261127: 三档权限 device(整机/临时) / workspace(整机可读，只改工作区) / readonly；没打开文件夹也不再强制整机
@@ -3697,9 +3707,10 @@ ${error2.message}`;
     const list = this.ocWsList();
     return `\nBridge permission level: ${label}.\nWorkspaces (active first):\n` + (list.length ? list.map((w) => `- ${w.name} — ${w.path}${w.active ? " [active]" : ""}${w.readOnly ? " [read-only]" : ""}${w.auto ? " [open in AllDe]" : ""}${w.isDefault ? " [default]" : ""}`).join("\n") : "- (none)") + "\nProtected at every level (apply_patch never writes there): .git directories, the AllDe program directory, and folders marked read-only.";
   }
-  ocWsWriteGuard(paths, isolated) {
-    const mode = this.readWorkspaceScope();
-    if (mode === "readonly") return "Bridge 当前是「只读」档位，不能修改任何文件。请让用户在 AllDe 状态栏的 MCP 权限里切换档位。";
+  ocWsWriteGuard(paths, isolated, modeOverride) {
+    // scope-unify-20261208: 调用方（协作）传入自己的档位；没传 = MCP 的 bridge.workspaceScope
+    const mode = modeOverride === "device" || modeOverride === "workspace" || modeOverride === "readonly" ? modeOverride : this.readWorkspaceScope();
+    if (mode === "readonly") return modeOverride ? "当前文件访问范围是「只读」档位：可以读整台电脑，不能修改任何文件。请让用户在协作的权限设置里切换档位。" : "Bridge 当前是「只读」档位，不能修改任何文件。请让用户在 AllDe 状态栏的 MCP 权限里切换档位。";
     const sep = import_node_path27.default.sep;
     const under = (k, root) => k === root || k.startsWith(root + sep);
     const list = this.ocWsList();

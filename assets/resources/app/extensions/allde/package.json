@@ -1231,14 +1231,16 @@
         "allde.chat.fileScope": {
           "type": "string",
           "enum": [
-            "conversation",
-            "device"
+            "device",
+            "workspace",
+            "readonly"
           ],
           "enumDescriptions": [
-            "对话目录（默认）：文件工具只能访问这个对话的工作区目录、消息里点名的目录和全局 Skill 目录",
-            "整机：文件工具还可以访问本机所有盘符（仍受系统权限和只读规则约束）"
+            "整机：文件工具可以读写本机任意路径（仍受系统权限和只读规则约束）",
+            "工作区（默认）：可以读整机，只能修改这个对话的工作区目录、消息里点名的目录和全局 Skill 目录",
+            "只读：可以读整机，不能修改任何文件"
           ],
-          "default": "conversation",
+          "default": "workspace",
           "scope": "application",
           "description": "AllDe 原生 Chat 的文件访问范围（输入框下方「权限」›「文件访问范围」）。只影响原生 Chat；MCP Bridge 的范围由 allde.bridge.workspaceScope 决定。"
         },

@@ -43,6 +43,32 @@ function getWorkspaceRoots() {
   return configured.split(import_node_path7.default.delimiter).map((root) => root.trim()).filter(Boolean);
 }
 
+// scope-unify-20261208: 原生 Chat 的写入范围。没设 MCP_WRITE_ROOTS_JSON = 写入范围同读取范围（整机档）；空数组 = 只读档。
+var OC_WRITE_TOOL_NAMES = /* @__PURE__ */ new Set(["apply_patch", "write_files"]);
+function getWriteRoots() {
+  const json2 = process.env.MCP_WRITE_ROOTS_JSON;
+  if (json2 === void 0 || json2 === "") return void 0;
+  const roots = JSON.parse(json2);
+  if (!Array.isArray(roots) || roots.length > 40 || roots.some((root) => typeof root !== "string" || !import_node_path7.default.isAbsolute(root))) {
+    throw new Error("MCP_WRITE_ROOTS_JSON must contain 0-40 absolute local folders.");
+  }
+  return roots;
+}
+function ocWriteScopeFor(toolName) {
+  if (!OC_WRITE_TOOL_NAMES.has(toolName)) return void 0;
+  const roots = getWriteRoots();
+  if (!roots) return void 0;
+  if (!roots.length) return { error: "READ_ONLY_MODE: 当前对话的文件访问范围是「只读」：可以读整台电脑，不能修改任何文件。需要修改时请让用户在输入框下方「权限」›「文件访问范围」里切换。" };
+  return { roots };
+}
+function ocWriteScopeNote(result, scope) {
+  if (!scope || !result?.isError) return result;
+  const text = (result.content ?? []).map((c) => c?.text ?? "").join("\n") + String(result.text ?? "");
+  if (!/OUTSIDE|outside/.test(text)) return result;
+  const note = `当前对话的文件访问范围是「工作区」：可以读整台电脑，只能修改这些目录：${scope.roots.join("、")}。需要改其他位置时请让用户在「权限」›「文件访问范围」里切换到「整机」。`;
+  return { ...result, content: [...(result.content ?? [{ type: "text", text: result.text }]), { type: "text", text: note }] };
+}
+
 var BATCH_TOOLS_TOOL = {
   name: "batch_file_tools",
   title: "Batch File Tools",
@@ -189,13 +215,15 @@ function createFileToolsServer(dependencies = {}) {
   const createSingleToolHandler = (targetName, label = targetName) => async (args, ctx) => {
     const requestSignal = resolveSignal(ctx);
     try {
-      const result = await mcpConcurrencyLimiter.run(
+      const ocWrite = ocWriteScopeFor(targetName); // scope-unify-20261208
+      if (ocWrite?.error) return { isError: true, content: [{ type: "text", text: ocWrite.error }] };
+      const result = ocWriteScopeNote(await mcpConcurrencyLimiter.run(
         () => resolveInvokeTool()(targetName, args, {
-          workspaceRoots: resolveWorkspaceRoots(),
+          workspaceRoots: ocWrite ? () => ocWrite.roots : resolveWorkspaceRoots(),
           signal: requestSignal
         }),
         requestSignal
-      );
+      ), ocWrite);
       return {
         isError: result.isError || void 0,
         content: result.content ?? [{ type: "text", text: result.text }],
@@ -245,10 +273,12 @@ function createFileToolsServer(dependencies = {}) {
             calls,
             async (call) => {
               try {
-                const result = await resolveInvokeTool()(call.name, call.arguments, {
-                  workspaceRoots: resolveWorkspaceRoots(),
+                const ocWrite = ocWriteScopeFor(call.name); // scope-unify-20261208
+                if (ocWrite?.error) return { name: call.name, success: false, error: ocWrite.error };
+                const result = ocWriteScopeNote(await resolveInvokeTool()(call.name, call.arguments, {
+                  workspaceRoots: ocWrite ? () => ocWrite.roots : resolveWorkspaceRoots(),
                   signal: batchSignal
-                });
+                }), ocWrite);
                 return { name: call.name, success: !result.isError, result };
               } catch (error51) {
                 return {

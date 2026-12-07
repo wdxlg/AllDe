@@ -320,7 +320,7 @@ export class NativeTaskWorkers {
             if (!result) if (name === 'bridge_wait_team' && service.waitForTeam) {
               result = await this.bridge.dispatcher.handleExecutionToolCall(name, args, { commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: callId, signal: controller.signal });
               if (!result.isError) { const value = await service.waitForTeam(current, owner, lease, controller.signal); result = { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value }; }
-            } else result = await this.bridge.dispatcher.dispatch(name, args, { signal: controller.signal, commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: callId });
+            } else result = await this.bridge.dispatcher.dispatch(name, args, { signal: controller.signal, commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: callId, fileScope: globalThis.__ocBridgeWs?.fileScope?.("collab") /* scope-unify-20261208: 任务成员按协作档位 */ });
           } catch (error) { stop(error); return refused(`工具 ${name} 执行异常：${error?.message || error}`); }
           if (!result.isError && ['set_todos', 'update_plan'].includes(name) && result.structuredContent?.task_id === chatTask.id && Number.isSafeInteger(result.structuredContent?.task_revision)) chatTask.revision = result.structuredContent.task_revision;
           payload.calls = [...(payload.calls || []), { callId, name, isError: result.isError === true, summary: collabToolSummary(result) }].slice(-200);
@@ -389,7 +389,7 @@ export class NativeTaskWorkers {
             if (!result) if (call.name === 'bridge_wait_team' && service.waitForTeam) {
                 result = await this.bridge.dispatcher.handleExecutionToolCall(call.name, args, { commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: call.callId, signal: controller.signal });
                 if (!result.isError) { const value = await service.waitForTeam(current, owner, lease, controller.signal); result = { content: [{type:'text',text:JSON.stringify(value)}], structuredContent:value }; }
-              } else result = await this.bridge.dispatcher.dispatch(call.name, args, { signal: controller.signal, commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: call.callId });
+              } else result = await this.bridge.dispatcher.dispatch(call.name, args, { signal: controller.signal, commandOwnerId: owner, taskOwnerId: owner, executionLease: lease, workerCallId: call.callId, fileScope: globalThis.__ocBridgeWs?.fileScope?.("collab") /* scope-unify-20261208 */ });
             if (!result.isError && ['set_todos', 'update_plan'].includes(call.name) && result.structuredContent?.task_id === chatTask.id && Number.isSafeInteger(result.structuredContent?.task_revision)) chatTask.revision = result.structuredContent.task_revision;
             liveRec?.toolResult(call.callId, call.name, liveResultText(result), result.isError === true);
             payload.messages.push({ role: 'user', parts: [{ kind: 'result', callId: call.callId, result }] });

@@ -1979,11 +1979,15 @@ var ChatViewPane = class extends ViewPane {
     } }));
     const sandboxOn = isWindows && this.ocSandboxEnabled();
     // chat-file-scope: 文件访问范围（只影响原生 Chat；MCP 的整机/工作区在状态栏 MCP 里单独设置）
-    const ocFileScope = this.configurationService.getValue("allde.chat.fileScope") === "device" ? "device" : "conversation";
+    // scope-unify-20261208: 与 MCP、协作一致的三档：整机 / 工作区 / 只读（三档都能读整机，区别只在能改哪里）
+    const ocFileScopeRaw = this.configurationService.getValue("allde.chat.fileScope");
+    const ocFileScope = ocFileScopeRaw === "device" || ocFileScopeRaw === "readonly" ? ocFileScopeRaw : "workspace";
+    const ocFileScopeLabel = ocFileScope === "device" ? "整机" : ocFileScope === "readonly" ? "只读" : "工作区";
     const ocSetFileScope = (v) => { void Promise.resolve(this.configurationService.updateValue("allde.chat.fileScope", v)).catch((error2) => this.notificationService.error(`保存文件访问范围失败：${toErrorMessage(error2)}`)); };
-    actions.push(new Separator(), new SubmenuAction("allde.permission.fileScope", `文件访问范围（${ocFileScope === "device" ? "整机" : "对话目录"}）`, [
-      toAction({ id: "allde.permission.fileScope.conversation", label: "对话目录（默认）", tooltip: "文件工具只能访问这个对话的工作区目录、消息里点名的目录和全局 Skill 目录", checked: ocFileScope !== "device", run: () => ocSetFileScope("conversation") }),
-      toAction({ id: "allde.permission.fileScope.device", label: "整机", tooltip: "文件工具还可以访问本机所有盘符（仍受系统权限限制）；只影响 Chat，不影响 MCP", checked: ocFileScope === "device", run: () => ocSetFileScope("device") })
+    actions.push(new Separator(), new SubmenuAction("allde.permission.fileScope", `文件访问范围（${ocFileScopeLabel}）`, [
+      toAction({ id: "allde.permission.fileScope.device", label: "整机", tooltip: "整台电脑都能读写（仍受系统权限限制）；只影响 Chat，MCP 与协作各自设置", checked: ocFileScope === "device", run: () => ocSetFileScope("device") }),
+      toAction({ id: "allde.permission.fileScope.workspace", label: "工作区（默认）", tooltip: "整台电脑可读；只能修改这个对话的工作区目录、消息里点名的目录和全局 Skill 目录", checked: ocFileScope === "workspace", run: () => ocSetFileScope("workspace") }),
+      toAction({ id: "allde.permission.fileScope.readonly", label: "只读", tooltip: "整台电脑可读，不能修改任何文件", checked: ocFileScope === "readonly", run: () => ocSetFileScope("readonly") })
     ]));
     actions.push(new Separator(), toAction({
       id: "allde.permission.sandbox",

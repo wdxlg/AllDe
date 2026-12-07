@@ -680,7 +680,7 @@ async function ocRunToolBatches(values, concurrency, fn) {
 var ocMcpClientPool = /* @__PURE__ */ new Map();
 var OC_MCP_IDLE_CLOSE_MS = 45000;
 
-async function createRawMcpClient(workspaceRoots, requestOptions) {
+async function createRawMcpClient(workspaceRoots, requestOptions, writeRoots) {
   const mcpServerScript = (0, import_node_url.fileURLToPath)(new URL("./mcp-server.js", __alldeImportMetaUrl));
   const client = new Client(
     { name: "allde-file-tools-test-ui", version: ALLDE_BEHAVIOR_VERSION },
@@ -689,11 +689,13 @@ async function createRawMcpClient(workspaceRoots, requestOptions) {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [mcpServerScript],
-    env: {
-      ...process.env,
-      MCP_WORKSPACE_ROOTS: workspaceRoots[0],
-      MCP_WORKSPACE_ROOTS_JSON: JSON.stringify(workspaceRoots)
-    },
+    // scope-unify-20261208: MCP_WRITE_ROOTS_JSON = 写入范围（工作区 / 只读档）；整机档不设
+    env: (() => {
+      const env = { ...process.env, MCP_WORKSPACE_ROOTS: workspaceRoots[0], MCP_WORKSPACE_ROOTS_JSON: JSON.stringify(workspaceRoots) };
+      delete env.MCP_WRITE_ROOTS_JSON;
+      if (Array.isArray(writeRoots)) env.MCP_WRITE_ROOTS_JSON = JSON.stringify(writeRoots);
+      return env;
+    })(),
     stderr: "pipe"
   });
   transport.stderr?.on("data", (chunk) => {
@@ -703,15 +705,15 @@ async function createRawMcpClient(workspaceRoots, requestOptions) {
   return { client, transport };
 }
 
-async function createMcpClient(workspaceRoots, requestOptions) {
-  const key = JSON.stringify(workspaceRoots ?? []);
+async function createMcpClient(workspaceRoots, requestOptions, writeRoots) {
+  const key = JSON.stringify([workspaceRoots ?? [], Array.isArray(writeRoots) ? writeRoots : null]); // scope-unify-20261208
   let entry = ocMcpClientPool.get(key);
   if (entry?.idleTimer) {
     clearTimeout(entry.idleTimer);
     entry.idleTimer = null;
   }
   if (!entry || entry.closed) {
-    const connecting = createRawMcpClient(workspaceRoots, requestOptions);
+    const connecting = createRawMcpClient(workspaceRoots, requestOptions, writeRoots);
     entry = { key, refs: 0, closed: false, idleTimer: null, toolsCache: null, ready: connecting };
     ocMcpClientPool.set(key, entry);
     connecting.then(({ transport }) => {
@@ -1552,7 +1554,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     timeout: fileToolRequestTimeoutMs,
     signal: input2.signal
   };
-  const client = toolsExplicitlyDisabled ? void 0 : dependencies.workspaceToolClient ?? await createMcpClient(input2.workspaceRoots ?? [input2.workspaceRoot], fileToolRequestOptions);
+  const client = toolsExplicitlyDisabled ? void 0 : dependencies.workspaceToolClient ?? await createMcpClient(input2.workspaceRoots ?? [input2.workspaceRoot], fileToolRequestOptions, input2.writeRoots);
   const emitTrace = (item) => {
     if (item.type !== "model_delta" && item.type !== "model_thinking_delta" && item.type !== "subagent_delta" && item.type !== "subagent_thinking_delta" && item.type !== "subagent_tool_delta" && item.type !== "tool_call_delta" && item.type !== "tool_output_delta") trace.push(item);
     input2.onTrace?.(item);
