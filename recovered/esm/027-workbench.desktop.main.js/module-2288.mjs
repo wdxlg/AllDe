@@ -127,7 +127,15 @@ function stripStandaloneBold(text2) {
   return text2;
 }
 
-function splitReasoningSummaryRows(text2, dropLeadingHeader = true) {
+function ocCountThinkingBlocksLocal(raw, isThinking) {
+  if (typeof globalThis.__ocAnalyzeMdBlocks === "function") {
+    return globalThis.__ocAnalyzeMdBlocks(raw, isThinking).blockCount;
+  }
+  const txt = String(raw || "").trim();
+  return txt ? txt.split(/\r?\n\s*\r?\n/).length : 0;
+}
+
+function splitReasoningSummaryRowsWithOffsets(text2, dropLeadingHeader = true) {
   const sections = [];
   for (const line of text2.split("\n")) {
     if (isThinkingHeaderLine(line)) {
@@ -143,14 +151,25 @@ function splitReasoningSummaryRows(text2, dropLeadingHeader = true) {
   }
   const dropFirst = dropLeadingHeader && sections[0].isHeader;
   const rows = [];
+  let offset = 0;
   sections.forEach((section, index2) => {
+    const fullMd = section.lines.join("\n").trim();
+    const fullCount = fullMd ? ocCountThinkingBlocksLocal(fullMd, true) : 0;
     const lines = index2 === 0 && dropFirst ? section.lines.slice(1) : section.lines;
     const markdown = lines.join("\n").trim();
     if (markdown) {
-      rows.push(markdown);
+      const renderedCount = ocCountThinkingBlocksLocal(markdown, false);
+      const droppedPrefix = index2 === 0 && dropFirst ? Math.max(0, fullCount - renderedCount) : 0;
+      rows.push({ markdown, blockOffset: offset + droppedPrefix, blockCount: renderedCount });
     }
+    offset += fullCount;
   });
   return rows.length ? rows : void 0;
+}
+
+function splitReasoningSummaryRows(text2, dropLeadingHeader = true) {
+  const rows = splitReasoningSummaryRowsWithOffsets(text2, dropLeadingHeader);
+  return rows ? rows.map((r) => r.markdown) : void 0;
 }
 
 function getThinkingTitleValue(title) {
@@ -700,11 +719,13 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       return;
     }
     const dropLeadingHeader = this.droppedSummaryHeader !== void 0 && extractTitleFromThinkingContent(cleanedContent) === this.droppedSummaryHeader;
-    const summaryRows = splitReasoningSummaryRows(cleanedContent, dropLeadingHeader);
-    if (summaryRows && this.textContainer?.parentNode) {
-      this.renderSummaryRows(summaryRows);
+    const summaryRowMeta = splitReasoningSummaryRowsWithOffsets(cleanedContent, dropLeadingHeader);
+    if (summaryRowMeta && this.textContainer?.parentNode) {
+      this.summaryRowMeta = summaryRowMeta;
+      this.renderSummaryRows(summaryRowMeta.map((r) => r.markdown), summaryRowMeta);
       return;
     }
+    this.summaryRowMeta = void 0;
     this.clearSummaryRows();
     const contentToRender = stripStandaloneBold(cleanedContent);
     const target = reuseExisting ? this._markdownResult.value?.element : void 0;
@@ -720,6 +741,63 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
         this.textContainer.appendChild(createThinkingIcon(Codicon.circleFilled));
         this.textContainer.appendChild(rendered.element);
       }
+    }
+    this.ocStampThinkingItem(this.textContainer, 0, -1, "");
+  }
+  ocStampThinkingItem(container3, blockOffset = 0, blockCount = -1, rowSuffix = "") {
+    if (!container3 || !container3.dataset) {
+      return;
+    }
+    const part = this.content;
+    const basePartTs = Number(part?.ocAppearedAt) > 0
+      ? Number(part.ocAppearedAt)
+      : (Number(this.domNode?.dataset?.ocPartTs) || Number(this.element?.model?.timestamp) || Date.now());
+    const allBlocks = Array.isArray(part?.ocBlockTimes) ? part.ocBlockTimes : null;
+    const allLists = part?.ocListTimes && typeof part.ocListTimes === "object" ? part.ocListTimes : null;
+    let rowBlocks = void 0;
+    let rowLists = void 0;
+    if (allBlocks) {
+      rowBlocks = blockCount >= 0
+        ? allBlocks.slice(blockOffset, blockOffset + blockCount)
+        : (blockOffset > 0 ? allBlocks.slice(blockOffset) : allBlocks);
+    }
+    if (allLists) {
+      const mapped = {};
+      const end = blockCount >= 0 ? blockOffset + blockCount : Infinity;
+      for (const k of Object.keys(allLists)) {
+        const idx = Number(k);
+        if (Number.isFinite(idx) && idx >= blockOffset && idx < end) {
+          mapped[idx - blockOffset] = allLists[k];
+        }
+      }
+      if (Object.keys(mapped).length) rowLists = mapped;
+    }
+    const firstTs = (Array.isArray(rowBlocks) && rowBlocks[0] > 0)
+      ? rowBlocks[0]
+      : (Array.isArray(allBlocks) && allBlocks.length > 0 ? allBlocks[Math.min(blockOffset, allBlocks.length - 1)] : basePartTs);
+    const resolvedTs = firstTs > 0 ? firstTs : basePartTs;
+    const ownerId = String(this.element?.id || this.element?.requestId || "resp");
+    const partKey = String(part?.id || Math.max(0, this.allThinkingParts.indexOf(part)));
+    const isDone = Boolean(this.streamingCompleted || this.element?.isComplete || this.element?.isCanceled);
+    container3.dataset.ocOwnerKey = ownerId + ":th:" + partKey + (rowSuffix ? ":" + rowSuffix : "");
+    container3.dataset.ocPartTs = String(resolvedTs);
+    container3.dataset.ocStreaming = isDone ? "0" : "1";
+    container3.dataset.ocIsRequest = "0";
+    container3._ocBlockTimes = rowBlocks;
+    container3._ocListTimes = rowLists;
+    globalThis.__ocRestampMarkdownDom?.(container3);
+    container3.dataset.ocAppearedAt = String(resolvedTs);
+  }
+  ocRestampActiveThinking() {
+    if (this.summaryRowItems.length && Array.isArray(this.summaryRowMeta)) {
+      for (let i2 = 0; i2 < this.summaryRowItems.length; i2++) {
+        const meta = this.summaryRowMeta[i2];
+        this.ocStampThinkingItem(this.summaryRowItems[i2], meta?.blockOffset ?? 0, meta?.blockCount ?? -1, "r" + i2);
+      }
+      return;
+    }
+    if (this.textContainer) {
+      this.ocStampThinkingItem(this.textContainer, 0, -1, "");
     }
   }
   /** Renders one summary row, reusing the row's element while its text only grows. */
@@ -740,7 +818,7 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     this.summaryRowResults[index2] = rendered;
     this.summaryRowTexts[index2] = markdown;
   }
-  renderSummaryRows(rows) {
+  renderSummaryRows(rows, metaRows) {
     this._markdownResult.clear();
     for (let i2 = 0; i2 < rows.length; i2++) {
       let container3 = this.summaryRowItems[i2];
@@ -757,6 +835,8 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
       if (this.summaryRowTexts[i2] !== rows[i2]) {
         this.renderSummaryRow(container3, i2, rows[i2]);
       }
+      const meta = Array.isArray(metaRows) ? metaRows[i2] : void 0;
+      this.ocStampThinkingItem(container3, meta?.blockOffset ?? i2, meta?.blockCount ?? -1, "r" + i2);
     }
     for (let i2 = this.summaryRowItems.length - 1; i2 >= rows.length; i2--) {
       this.summaryRowResults[i2]?.dispose();
@@ -1031,6 +1111,14 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     }
     this.content = content2;
     this.reasoningDurationMs = content2.reasoningDurationMs;
+    if (this.allThinkingParts.length) {
+      for (let pi = this.allThinkingParts.length - 1; pi >= 0; pi--) {
+        if (this.allThinkingParts[pi]?.id === content2.id) {
+          this.allThinkingParts[pi] = content2;
+          break;
+        }
+      }
+    }
     for (const lazyItem of this.lazyItems) {
       if (lazyItem.kind === "thinking" && lazyItem.content.id === content2.id) {
         lazyItem.content = content2;
@@ -1040,7 +1128,8 @@ var ChatThinkingContentPart = class extends ChatThinkingStyleContentPart {
     const raw = extractTextFromPart(content2);
     this.recordReasoningContent(raw);
     const next = raw;
-    if (next === this.currentThinkingValue) {
+    if (next === this.currentThinkingValue && this.textContainer?.childElementCount) {
+      this.ocRestampActiveThinking();
       return;
     }
     const previousValue = this.currentThinkingValue;

@@ -358,24 +358,63 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
   for (const r of requests) {
     if (!r || typeof r !== "object") continue;
     const parts = [];
+    const tsList = Array.isArray(r.ocPartTimestamps) ? r.ocPartTimestamps : [];
+    let tsIdx = 0;
     let md = "";
+    let mdAt = 0;
+    let mdBlocks = [];
+    let mdListTimes = {};
     const flush = () => {
-      if (md.trim()) parts.push({ type: "md", text: md });
+      if (md.trim()) {
+        const partObj = { type: "md", text: md };
+        if (mdAt > 0) partObj.appearedAt = mdAt;
+        if (mdBlocks.length) partObj.blockTimes = mdBlocks;
+        if (Object.keys(mdListTimes).length) partObj.listTimes = mdListTimes;
+        parts.push(partObj);
+      }
       md = "";
+      mdAt = 0;
+      mdBlocks = [];
+      mdListTimes = {};
     };
     for (const p of Array.isArray(r.response) ? r.response : []) {
       if (!p || typeof p !== "object") continue;
       const kind = p.kind;
+      const tsMeta = kind === "voiceProgress" ? void 0 : tsList[tsIdx++];
+      const pAt = typeof tsMeta?.at === "number" && tsMeta.at > 0 ? tsMeta.at : (typeof p.ocAppearedAt === "number" && p.ocAppearedAt > 0 ? p.ocAppearedAt : 0);
+      const pBlocks = Array.isArray(tsMeta?.blocks) && tsMeta.blocks.length ? tsMeta.blocks : (Array.isArray(p.ocBlockTimes) && p.ocBlockTimes.length ? p.ocBlockTimes : null);
+      const pLists = tsMeta?.listItems && typeof tsMeta.listItems === "object" ? tsMeta.listItems : (p.ocListTimes && typeof p.ocListTimes === "object" ? p.ocListTimes : null);
       if (!kind || kind === "markdownContent" || kind === "markdownVuln") {
-        md += kind ? ocWrTextOf(p.content) : ocWrTextOf(p);
+        const chunk = kind ? ocWrTextOf(p.content) : ocWrTextOf(p);
+        if (!mdAt && pAt > 0) mdAt = pAt;
+        if (pBlocks) {
+          const baseOff = mdBlocks.length;
+          mdBlocks.push(...pBlocks);
+          if (pLists) {
+            for (const k of Object.keys(pLists)) {
+              const ki = Number(k);
+              if (Number.isFinite(ki) && Array.isArray(pLists[k])) mdListTimes[baseOff + ki] = pLists[k];
+            }
+          }
+        }
+        md += chunk;
       } else if (kind === "inlineReference") {
         const ref = p.inlineReference;
         const label = p.name || ref?.name || (typeof ref?.path === "string" ? ref.path.split("/").pop() : "") || (typeof ref?.uri?.path === "string" ? ref.uri.path.split("/").pop() : "") || "引用";
+        if (!mdAt && pAt > 0) mdAt = pAt;
         md += "`" + String(label).replace(/`/g, "'") + "`";
       } else if (kind === "thinking") {
         flush();
         const t = ocWrTextOf(p.value) || (Array.isArray(p.value) ? p.value.map(ocWrTextOf).join("") : "");
-        if (t.trim()) parts.push({ type: "thinking", text: ocWrClip(t, 2e4) });
+        if (t.trim()) {
+          parts.push({
+            type: "thinking",
+            text: ocWrClip(t, 2e4),
+            ...(pAt > 0 ? { appearedAt: pAt } : {}),
+            ...(pBlocks ? { blockTimes: pBlocks } : {}),
+            ...(pLists ? { listTimes: pLists } : {})
+          });
+        }
       } else if (kind === "toolInvocationSerialized" || kind === "toolInvocation") {
         flush();
         const sd = p.toolSpecificData && typeof p.toolSpecificData === "object" ? p.toolSpecificData : {};
@@ -396,15 +435,16 @@ function ocWrNormalizeChat(record, ownWorkspaceId) {
           done,
           failed: p.isConfirmed?.type === 0 || p.resultDetails?.isError === true,
           input: ocWrClip(input, 4e3),
-          output: ocWrClip(output2, 6e3)
+          output: ocWrClip(output2, 6e3),
+          ...(pAt > 0 ? { appearedAt: pAt } : {})
         });
       } else if (kind === "progressMessage" || kind === "progressTask" || kind === "warning") {
         flush();
         const t = ocWrTextOf(p.content);
-        if (t.trim()) parts.push({ type: kind === "warning" ? "warning" : "progress", text: ocWrClip(t, 2e3) });
+        if (t.trim()) parts.push({ type: kind === "warning" ? "warning" : "progress", text: ocWrClip(t, 2e3), ...(pAt > 0 ? { appearedAt: pAt } : {}) });
       } else if (kind === "confirmation" || kind === "elicitation") {
         flush();
-        parts.push({ type: "confirm", text: ocWrClip([ocWrTextOf(p.title), ocWrTextOf(p.message)].filter(Boolean).join("\n"), 2e3) });
+        parts.push({ type: "confirm", text: ocWrClip([ocWrTextOf(p.title), ocWrTextOf(p.message)].filter(Boolean).join("\n"), 2e3), ...(pAt > 0 ? { appearedAt: pAt } : {}) });
       } else if (kind === "textEditGroup" || kind === "notebookEditGroup") {
         flush();
         const uriPath = typeof p.uri?.path === "string" ? p.uri.path : typeof p.uri?.fsPath === "string" ? p.uri.fsPath : "";

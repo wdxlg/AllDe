@@ -105,6 +105,9 @@ var ChatMarkdownContentPart = class extends Disposable {
       if (Array.isArray(ocPart?.ocBlockTimes)) {
         this.domNode._ocBlockTimes = ocPart.ocBlockTimes;
       }
+      if (ocPart?.ocListTimes && typeof ocPart.ocListTimes === "object") {
+        this.domNode._ocListTimes = ocPart.ocListTimes;
+      }
     }
     // hark-file-preview3: 回复正文里的文件链接（[name](file:///... 或 E:/...)）左键 = 预览层，和引用、产物卡片一致；中键 / 带修饰键 / 带行号的链接仍按原方式打开
     this._register(addDisposableListener(this.domNode, "click", (e) => {
@@ -605,6 +608,12 @@ var ChatMarkdownContentPart = class extends Disposable {
     }
     if (!equalsInlineReferences(newMarkdown.inlineReferences, this.markdown.inlineReferences)) {
       return false;
+    }
+    if (Array.isArray(newMarkdown?.ocBlockTimes)) {
+      this.domNode._ocBlockTimes = newMarkdown.ocBlockTimes;
+    }
+    if (newMarkdown?.ocListTimes && typeof newMarkdown.ocListTimes === "object") {
+      this.domNode._ocListTimes = newMarkdown.ocListTimes;
     }
     const success = this._incrementalMorpher.tryMorph(newMarkdown.content.value);
     if (success) {

@@ -990,7 +990,7 @@ function ocCacheBlockTime(key, fallbackTs) {
   return v;
 }
 
-function ocStampMarkdownBlocks(partRoot, ownerId, partIdx, blockTimes, partTs, isComplete, isRequest) {
+function ocStampMarkdownBlocks(partRoot, ownerId, partIdx, blockTimes, partTs, isComplete, isRequest, listTimes) {
   if (!partRoot) return;
   const ownerKey = ownerId !== null && ownerId !== void 0
     ? ownerId + ":" + partIdx
@@ -1011,11 +1011,18 @@ function ocStampMarkdownBlocks(partRoot, ownerId, partIdx, blockTimes, partTs, i
   } else if (!blockTimes && Array.isArray(partRoot._ocBlockTimes)) {
     blockTimes = partRoot._ocBlockTimes;
   }
+  if (listTimes && typeof listTimes === "object") {
+    partRoot._ocListTimes = listTimes;
+  } else if (!listTimes && partRoot._ocListTimes && typeof partRoot._ocListTimes === "object") {
+    listTimes = partRoot._ocListTimes;
+  }
   const md = partRoot.classList?.contains("rendered-markdown") ? partRoot : partRoot.querySelector?.(".rendered-markdown");
   if (!md) return;
   md.dataset.ocOwnerKey = ownerKey;
   md.dataset.ocPartTs = String(resolvedPartTs);
   md.dataset.ocStreaming = isComplete ? "0" : "1";
+  if (Array.isArray(blockTimes)) md._ocBlockTimes = blockTimes;
+  if (listTimes && typeof listTimes === "object") md._ocListTimes = listTimes;
   if (reqMode) {
     md.dataset.ocAppearedAt = String(resolvedPartTs);
     const reqStamped = md.querySelectorAll?.("[data-oc-appeared-at]") ?? [];
@@ -1032,23 +1039,38 @@ function ocStampMarkdownBlocks(partRoot, ownerId, partIdx, blockTimes, partTs, i
     if (!ocIsMarkdownBlockChild(ch)) {
       if (ch?.dataset && ch.style?.display !== "none" && !ch.hidden && (ch.textContent || "").trim().length > 0) {
         const fbKey = ownerKey + ":md:" + b;
-        ch.dataset.ocAppearedAt = String(ocCacheBlockTime(fbKey, isComplete ? resolvedPartTs : Date.now()));
+        const fbComplete = Array.isArray(blockTimes) && blockTimes.length > 0
+          ? (blockTimes[Math.min(b, blockTimes.length - 1)] || resolvedPartTs)
+          : resolvedPartTs;
+        ch.dataset.ocAppearedAt = String(ocCacheBlockTime(fbKey, isComplete ? fbComplete : Date.now()));
         stamped++;
       }
       continue;
     }
     stamped++;
     const explicitTs = Array.isArray(blockTimes) && typeof blockTimes[b] === "number" && blockTimes[b] > 0 ? blockTimes[b] : 0;
+    const completeFallback = Array.isArray(blockTimes) && blockTimes.length > 0
+      ? (blockTimes[Math.min(b, blockTimes.length - 1)] || resolvedPartTs)
+      : resolvedPartTs;
     const key = ownerKey + ":md:" + b;
-    const ts = explicitTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(key, explicitTs), explicitTs) : ocCacheBlockTime(key, isComplete ? resolvedPartTs : Date.now());
+    const ts = explicitTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(key, explicitTs), explicitTs) : ocCacheBlockTime(key, isComplete ? completeFallback : Date.now());
     if (ch.tagName === "UL" || ch.tagName === "OL") {
       const nestedLists = ch.querySelectorAll?.("ul, ol") ?? [];
       for (let nl = 0; nl < nestedLists.length; nl++) delete nestedLists[nl].dataset.ocAppearedAt;
       const lis = ch.querySelectorAll?.("li") ?? [];
       if (lis.length) {
         delete ch.dataset.ocAppearedAt;
+        const liTimes = listTimes && Array.isArray(listTimes[b]) ? listTimes[b] : null;
         for (let liIdx = 0; liIdx < lis.length; liIdx++) {
-          lis[liIdx].dataset.ocAppearedAt = String(ocCacheBlockTime(key + ":li:" + liIdx, ts));
+          const liExplicit = liTimes && typeof liTimes[liIdx] === "number" && liTimes[liIdx] > 0 ? liTimes[liIdx] : 0;
+          const liCompleteFallback = liTimes && liTimes.length > 0
+            ? (liTimes[Math.min(liIdx, liTimes.length - 1)] || ts)
+            : ts;
+          const liKey = key + ":li:" + liIdx;
+          const liTs = liExplicit
+            ? (OC_CHAT_BLOCK_TIME_CACHE.set(liKey, liExplicit), liExplicit)
+            : ocCacheBlockTime(liKey, isComplete ? liCompleteFallback : Date.now());
+          lis[liIdx].dataset.ocAppearedAt = String(liTs);
         }
         continue;
       }
@@ -1080,7 +1102,8 @@ globalThis.__ocRestampMarkdownDom = (domNode) => {
     domNode._ocBlockTimes,
     Number(domNode.dataset.ocPartTs) || Date.now(),
     domNode.dataset.ocStreaming !== "1",
-    domNode.dataset.ocIsRequest === "1"
+    domNode.dataset.ocIsRequest === "1",
+    domNode._ocListTimes
   );
 };
 
@@ -1154,6 +1177,7 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
   }
   const parts = Array.isArray(renderedParts) ? renderedParts : [];
   const contents = Array.isArray(contentList) ? contentList : [];
+  const seenThinkingDoms = /* @__PURE__ */ new Set();
   for (let i = 0; i < parts.length; i++) {
     const rp = parts[i];
     const cp = contents[i];
@@ -1163,15 +1187,19 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
     const partTs = typeof cp?.ocAppearedAt === "number" && cp.ocAppearedAt > 0
       ? cp.ocAppearedAt
       : ocCacheBlockTime(ownerId + ":part:" + i + ":" + (cp?.kind || "u"), isOutcome ? doneTs : (isDone ? baseTs : Date.now()));
-    dom.dataset.ocPartTs = String(partTs);
     const isMdPart = cp?.kind === "markdownContent" || dom.classList?.contains("chat-markdown-part") || dom.classList?.contains("rendered-markdown");
     const isThinkingPart = cp?.kind === "thinking" || dom.classList?.contains("chat-thinking-box");
+    if (isThinkingPart && seenThinkingDoms.has(dom)) {
+      continue;
+    }
+    dom.dataset.ocPartTs = String(partTs);
     if (isMdPart) {
       delete dom.dataset.ocAppearedAt;
-      ocStampMarkdownBlocks(dom, ownerId, i, cp?.ocBlockTimes, partTs, isDone, false);
+      ocStampMarkdownBlocks(dom, ownerId, i, cp?.ocBlockTimes, partTs, isDone, false, cp?.ocListTimes);
       continue;
     }
     if (isThinkingPart) {
+      seenThinkingDoms.add(dom);
       delete dom.dataset.ocAppearedAt;
       dom.dataset.ocPartTs = String(partTs);
       dom.dataset.ocStreaming = isDone ? "0" : "1";
@@ -1179,12 +1207,27 @@ function ocStampChatResponseTimestamps(element, contentList, renderedParts, temp
       if (hdrBtn) hdrBtn.dataset.ocAppearedAt = String(partTs);
       const rows = dom.querySelectorAll?.(".chat-thinking-item:not(.chat-thinking-spinner-item)") ?? [];
       for (let r = 0; r < rows.length; r++) {
+        const rowEl = rows[r];
+        if (rowEl.dataset.ocOwnerKey || Array.isArray(rowEl._ocBlockTimes)) {
+          const ownPartTs = Number(rowEl.dataset.ocPartTs) || (Array.isArray(rowEl._ocBlockTimes) && rowEl._ocBlockTimes[0] > 0 ? rowEl._ocBlockTimes[0] : partTs);
+          rowEl.dataset.ocStreaming = isDone ? "0" : "1";
+          if (rowEl.querySelector?.(".rendered-markdown")) {
+            ocStampMarkdownBlocks(rowEl, null, null, rowEl._ocBlockTimes, ownPartTs, isDone, false, rowEl._ocListTimes);
+          }
+          rowEl.dataset.ocAppearedAt = String(ownPartTs);
+          continue;
+        }
         const expTs = Array.isArray(cp?.ocBlockTimes) && cp.ocBlockTimes[r] > 0 ? cp.ocBlockTimes[r] : 0;
         const rKey = ownerId + ":" + i + ":th:" + r;
-        const rawRowTs = Number(rows[r].dataset.ocAppearedAt) || 0;
+        const rawRowTs = Number(rowEl.dataset.ocAppearedAt) || 0;
         const validExisting = rawRowTs > 0 && (!isDone || rawRowTs <= doneTs + 2000) ? rawRowTs : 0;
         const rTs = expTs ? (OC_CHAT_BLOCK_TIME_CACHE.set(rKey, expTs), expTs) : validExisting || ocCacheBlockTime(rKey, isDone ? partTs : Date.now());
-        rows[r].dataset.ocAppearedAt = String(rTs);
+        if (rowEl.querySelector?.(".rendered-markdown")) {
+          const rowBlocks = rows.length === 1 ? cp?.ocBlockTimes : void 0;
+          const rowLists = rows.length === 1 ? cp?.ocListTimes : void 0;
+          ocStampMarkdownBlocks(rowEl, ownerId, i + ":th:" + r, rowBlocks, rTs, isDone, false, rowLists);
+        }
+        rowEl.dataset.ocAppearedAt = String(rTs);
       }
       const nestedMds = dom.querySelectorAll?.(".rendered-markdown") ?? [];
       for (let mIdx = 0; mIdx < nestedMds.length; mIdx++) {
@@ -1360,12 +1403,22 @@ function installOcChatHoverTime(doc) {
         const ownerKey = mdParent.dataset.ocOwnerKey || mdParent.parentElement?.dataset?.ocOwnerKey || ((row.dataset.ocOwnerId || "resp") + ":md");
         const pTs = Number(mdParent.dataset.ocPartTs || mdParent.parentElement?.dataset?.ocPartTs || row.dataset.ocRowTs) || Date.now();
         const streaming = (mdParent.dataset.ocStreaming || mdParent.parentElement?.dataset?.ocStreaming) === "1";
-        const bTs = ocCacheBlockTime(ownerKey + ":md:" + idx, streaming ? Date.now() : pTs);
+        const blkArr = Array.isArray(mdParent._ocBlockTimes) ? mdParent._ocBlockTimes : mdParent.parentElement?._ocBlockTimes;
+        const lstMap = mdParent._ocListTimes || mdParent.parentElement?._ocListTimes;
+        const expBT = Array.isArray(blkArr) && typeof blkArr[idx] === "number" && blkArr[idx] > 0 ? blkArr[idx] : 0;
+        const bKey = ownerKey + ":md:" + idx;
+        const bTs = expBT ? (OC_CHAT_BLOCK_TIME_CACHE.set(bKey, expBT), expBT) : ocCacheBlockTime(bKey, streaming ? Date.now() : pTs);
         if (cur.tagName === "UL" || cur.tagName === "OL") {
           const lis = cur.querySelectorAll?.("li") ?? [];
           if (lis.length) {
+            const liArr = lstMap && Array.isArray(lstMap[idx]) ? lstMap[idx] : null;
             for (let liIdx = 0; liIdx < lis.length; liIdx++) {
-              if (!lis[liIdx].dataset.ocAppearedAt) lis[liIdx].dataset.ocAppearedAt = String(ocCacheBlockTime(ownerKey + ":md:" + idx + ":li:" + liIdx, bTs));
+              if (!lis[liIdx].dataset.ocAppearedAt) {
+                const expLi = liArr && typeof liArr[liIdx] === "number" && liArr[liIdx] > 0 ? liArr[liIdx] : 0;
+                const liKey = bKey + ":li:" + liIdx;
+                const liTs = expLi ? (OC_CHAT_BLOCK_TIME_CACHE.set(liKey, expLi), expLi) : ocCacheBlockTime(liKey, streaming ? Date.now() : bTs);
+                lis[liIdx].dataset.ocAppearedAt = String(liTs);
+              }
             }
           } else {
             cur.dataset.ocAppearedAt = String(bTs);

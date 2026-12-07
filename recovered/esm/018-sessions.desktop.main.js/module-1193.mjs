@@ -393,37 +393,199 @@ var ResponseView = class extends AbstractResponse {
   }
 };
 
-function ocCountMdBlocks(raw) {
+function ocAnalyzeMdBlocks(raw, isThinking) {
   const txt = String(raw || "");
-  if (!txt.trim()) return 0;
+  if (!txt.trim()) return { blockCount: 0, listCounts: {} };
   const lines = txt.split(/\r?\n/);
+  let splitThinkingHeaders = false;
+  if (isThinking) {
+    let hdrs = 0;
+    let f = false, fc = "", fl = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const tr = lines[i].trimStart();
+      const fm = tr.match(/^(`{3,}|~{3,})/);
+      if (fm) {
+        if (!f) { f = true; fc = fm[1][0]; fl = fm[1].length; continue; }
+        if (fm[1][0] === fc && fm[1].length >= fl && tr.slice(fm[1].length).trim() === "") { f = false; continue; }
+      }
+      if (!f && /^\s*\*\*.+\*\*\s*$/.test(lines[i])) {
+        hdrs++;
+        if (hdrs >= 2) { splitThinkingHeaders = true; break; }
+      }
+    }
+  }
   let inFence = false;
   let fenceCh = "";
   let fenceLen = 0;
-  let blocks = 0;
-  let inPara = false;
-  for (const line of lines) {
-    const tr = line.trimStart();
-    const m = tr.match(/^(`{3,}|~{3,})/);
-    if (m) {
-      if (!inFence) {
-        if (!inPara) { blocks++; inPara = true; }
-        inFence = true; fenceCh = m[1][0]; fenceLen = m[1].length;
+  let fenceInList = false;
+  let detailsDepth = 0;
+  let blockCount = 0;
+  let curBlock = "";
+  let curBlockIdx = -1;
+  let blankPending = false;
+  const listCounts = {};
+  const startBlock = (kind) => {
+    curBlockIdx = blockCount;
+    blockCount++;
+    curBlock = kind;
+    blankPending = false;
+    return curBlockIdx;
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    const indentMatch = line.match(/^(\s*)/);
+    const indent = indentMatch ? indentMatch[1].replace(/\t/g, "    ").length : 0;
+    const tr = line.slice(indentMatch ? indentMatch[1].length : 0);
+    if (inFence) {
+      if (indent <= (fenceInList ? 8 : 3)) {
+        const cm = tr.match(/^(`{3,}|~{3,})/);
+        if (cm && cm[1][0] === fenceCh && cm[1].length >= fenceLen && tr.slice(cm[1].length).trim() === "") {
+          inFence = false;
+          if (!fenceInList) curBlock = "";
+          fenceInList = false;
+        }
+      }
+      continue;
+    }
+    if (detailsDepth > 0) {
+      if (/<details\b/i.test(line)) detailsDepth++;
+      if (/<\/details>/i.test(line)) {
+        detailsDepth = Math.max(0, detailsDepth - 1);
+        if (detailsDepth === 0) curBlock = "";
+      }
+      continue;
+    }
+    if (!trimmed) {
+      if (curBlock === "ul" || curBlock === "ol") {
+        blankPending = true;
+      } else {
+        curBlock = "";
+        blankPending = false;
+      }
+      continue;
+    }
+    const fm = tr.match(/^(`{3,}|~{3,})/);
+    if (fm && (indent <= 3 || ((curBlock === "ul" || curBlock === "ol") && indent >= 2))) {
+      const insideList = (curBlock === "ul" || curBlock === "ol") && indent >= 2;
+      if (!insideList) startBlock("code");
+      else blankPending = false;
+      inFence = true;
+      fenceCh = fm[1][0];
+      fenceLen = fm[1].length;
+      fenceInList = insideList;
+      continue;
+    }
+    if (indent <= 3 && /^<details\b/i.test(tr)) {
+      startBlock("details");
+      if (!/<\/details>/i.test(line)) detailsDepth = 1;
+      else curBlock = "";
+      continue;
+    }
+    if (splitThinkingHeaders && /^\s*\*\*.+\*\*\s*$/.test(line)) {
+      startBlock("p");
+      continue;
+    }
+    if (indent <= 3 && /^(?:(\*[ \t]*){3,}|(-[ \t]*){3,}|(_[ \t]*){3,})$/.test(tr)) {
+      const isSetext = curBlock === "p" && !blankPending && /^-+\s*$/.test(tr);
+      if (isSetext) {
+        curBlock = "";
+        blankPending = false;
+      } else {
+        startBlock("hr");
+        curBlock = "";
+      }
+      continue;
+    }
+    if (indent <= 3 && curBlock === "p" && !blankPending && /^(?:=+|-+)\s*$/.test(tr)) {
+      curBlock = "";
+      continue;
+    }
+    if (indent <= 3 && /^#{1,6}(?:\s|$)/.test(tr)) {
+      startBlock("h");
+      curBlock = "";
+      continue;
+    }
+    if (indent <= 3 && /^>/.test(tr)) {
+      if (curBlock !== "bq" || blankPending) startBlock("bq");
+      continue;
+    }
+    const ulMatch = tr.match(/^[-*+]\s+/);
+    const olMatch = !ulMatch ? tr.match(/^\d{1,9}[.)]\s+/) : null;
+    if (ulMatch || olMatch) {
+      const listKind = ulMatch ? "ul" : "ol";
+      if ((curBlock === "ul" || curBlock === "ol") && indent >= 2) {
+        blankPending = false;
+        listCounts[curBlockIdx] = (listCounts[curBlockIdx] || 0) + 1;
         continue;
-      } else if (m[1][0] === fenceCh && m[1].length >= fenceLen && tr.slice(m[1].length).trim() === "") {
-        inFence = false;
+      }
+      if (curBlock === listKind && indent <= 3) {
+        blankPending = false;
+        listCounts[curBlockIdx] = (listCounts[curBlockIdx] || 0) + 1;
+        continue;
+      }
+      if (indent <= 3) {
+        const bIdx = startBlock(listKind);
+        listCounts[bIdx] = 1;
         continue;
       }
     }
-    if (inFence) continue;
-    if (!tr) {
-      inPara = false;
-    } else if (!inPara) {
-      blocks++;
-      inPara = true;
+    if ((curBlock === "ul" || curBlock === "ol") && (indent >= 2 || !blankPending)) {
+      blankPending = false;
+      continue;
+    }
+    if (indent <= 3 && curBlock !== "table" && tr.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      startBlock("table");
+      continue;
+    }
+    if (curBlock === "table") {
+      if (tr.includes("|")) continue;
+      curBlock = "";
+    }
+    if (curBlock !== "p" || blankPending) {
+      startBlock("p");
     }
   }
-  return Math.max(1, blocks);
+  return { blockCount: Math.max(1, blockCount), listCounts };
+}
+globalThis.__ocAnalyzeMdBlocks = ocAnalyzeMdBlocks;
+
+function ocCountMdBlocks(raw, isThinking) {
+  return ocAnalyzeMdBlocks(raw, isThinking).blockCount;
+}
+
+function ocSyncBlockTimes(prevBlocks, prevListTimes, analysis, baseAt, now) {
+  const blocks = Array.isArray(prevBlocks) ? prevBlocks.slice() : (analysis.blockCount > 0 ? [baseAt] : []);
+  while (blocks.length < analysis.blockCount) blocks.push(now);
+  const listTimes = {};
+  if (prevListTimes && typeof prevListTimes === "object") {
+    for (const k of Object.keys(prevListTimes)) {
+      if (Array.isArray(prevListTimes[k])) listTimes[k] = prevListTimes[k].slice();
+    }
+  }
+  for (const k of Object.keys(analysis.listCounts)) {
+    const cnt = analysis.listCounts[k];
+    const blockStart = blocks[Number(k)] || now;
+    const arr = Array.isArray(listTimes[k]) ? listTimes[k] : [];
+    if (arr.length === 0 && cnt > 0) arr.push(blockStart);
+    while (arr.length < cnt) arr.push(now);
+    listTimes[k] = arr;
+  }
+  return { blocks, listTimes };
+}
+
+function ocSerializeListTimes(listTimes) {
+  if (!listTimes || typeof listTimes !== "object") return void 0;
+  const out = {};
+  let hasAny = false;
+  for (const k of Object.keys(listTimes)) {
+    const arr = listTimes[k];
+    if (Array.isArray(arr) && arr.length) {
+      out[k] = arr.slice(0, 200);
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : void 0;
 }
 
 var Response = class extends AbstractResponse {
@@ -435,6 +597,8 @@ var Response = class extends AbstractResponse {
         if (typeof saved?.at === "number" && saved.at > 0) part.ocAppearedAt = saved.at;
         else if (typeof part.ocAppearedAt !== "number" && typeof fallbackTimestamp === "number" && fallbackTimestamp > 0) part.ocAppearedAt = fallbackTimestamp;
         if (Array.isArray(saved?.blocks) && saved.blocks.length) part.ocBlockTimes = saved.blocks.slice();
+        const savedLists = ocSerializeListTimes(saved?.listItems);
+        if (savedLists) part.ocListTimes = savedLists;
       }
       return part;
     });
@@ -494,19 +658,27 @@ var Response = class extends AbstractResponse {
     } else if (progress.kind === "markdownContent") {
       const lastResponsePart = this._responseParts.filter((p) => p.kind !== "textEditGroup" && !isNestedSubagentResponsePart(p)).at(-1);
       if (!lastResponsePart || lastResponsePart.kind !== "markdownContent" || !canMergeMarkdownStrings(lastResponsePart.content, progress.content)) {
-        const n0 = ocCountMdBlocks(progress.content?.value);
+        const initAt = progress.ocAppearedAt ?? ocNow;
+        const initAnalysis = ocAnalyzeMdBlocks(progress.content?.value, false);
         if (!Array.isArray(progress.ocBlockTimes)) {
-          progress.ocBlockTimes = Array.from({ length: Math.max(1, n0) }, () => progress.ocAppearedAt ?? ocNow);
+          const initSynced = ocSyncBlockTimes(void 0, progress.ocListTimes, initAnalysis, initAt, initAt);
+          progress.ocBlockTimes = initSynced.blocks.length ? initSynced.blocks : [initAt];
+          if (Object.keys(initSynced.listTimes).length) progress.ocListTimes = initSynced.listTimes;
         }
         this._responseParts.push(progress);
       } else {
         const idx = this._responseParts.indexOf(lastResponsePart);
         const mergedContent = appendMarkdownString(lastResponsePart.content, progress.content);
         const baseAt = lastResponsePart.ocAppearedAt ?? ocNow;
-        const blocks = Array.isArray(lastResponsePart.ocBlockTimes) ? lastResponsePart.ocBlockTimes.slice() : [baseAt];
-        const nextCount = ocCountMdBlocks(mergedContent.value);
-        while (blocks.length < nextCount) blocks.push(ocNow);
-        this._responseParts[idx] = { ...lastResponsePart, content: mergedContent, ocAppearedAt: baseAt, ocBlockTimes: blocks };
+        const mergedAnalysis = ocAnalyzeMdBlocks(mergedContent.value, false);
+        const mergedSynced = ocSyncBlockTimes(lastResponsePart.ocBlockTimes, lastResponsePart.ocListTimes, mergedAnalysis, baseAt, ocNow);
+        this._responseParts[idx] = {
+          ...lastResponsePart,
+          content: mergedContent,
+          ocAppearedAt: baseAt,
+          ocBlockTimes: mergedSynced.blocks,
+          ...(Object.keys(mergedSynced.listTimes).length ? { ocListTimes: mergedSynced.listTimes } : {})
+        };
       }
       this._contentChanged(quiet);
     } else if (progress.kind === "systemNotification") {
@@ -531,21 +703,25 @@ var Response = class extends AbstractResponse {
       }
       if (!lastResponsePart || lastResponsePart.kind !== "thinking" || isEmpty(currText) || isEmpty(lastText) || !canMergeMarkdownStrings(new MarkdownString(lastText), new MarkdownString(currText))) {
         if (!isEmpty(currText) && !Array.isArray(progress.ocBlockTimes)) {
-          progress.ocBlockTimes = Array.from({ length: ocCountMdBlocks(currText) }, () => progress.ocAppearedAt ?? ocNow);
+          const initAt = progress.ocAppearedAt ?? ocNow;
+          const initAnalysis = ocAnalyzeMdBlocks(currText, true);
+          const initSynced = ocSyncBlockTimes(void 0, progress.ocListTimes, initAnalysis, initAt, initAt);
+          progress.ocBlockTimes = initSynced.blocks;
+          if (Object.keys(initSynced.listTimes).length) progress.ocListTimes = initSynced.listTimes;
         }
         this._responseParts.push(progress);
       } else {
         const idx = this._responseParts.indexOf(lastResponsePart);
         const mergedVal = appendMarkdownString(new MarkdownString(lastText), new MarkdownString(currText)).value;
         const baseAt = lastResponsePart.ocAppearedAt ?? ocNow;
-        const blocks = Array.isArray(lastResponsePart.ocBlockTimes) ? lastResponsePart.ocBlockTimes.slice() : [baseAt];
-        const nextCount = ocCountMdBlocks(mergedVal);
-        while (blocks.length < nextCount) blocks.push(ocNow);
+        const mergedAnalysis = ocAnalyzeMdBlocks(mergedVal, true);
+        const mergedSynced = ocSyncBlockTimes(lastResponsePart.ocBlockTimes, lastResponsePart.ocListTimes, mergedAnalysis, baseAt, ocNow);
         const mergedPart = {
           ...lastResponsePart,
           value: mergedVal,
           ocAppearedAt: baseAt,
-          ocBlockTimes: blocks
+          ocBlockTimes: mergedSynced.blocks,
+          ...(Object.keys(mergedSynced.listTimes).length ? { ocListTimes: mergedSynced.listTimes } : {})
         };
         this._responseParts[idx] = mergedPart;
         if (this._activeReasoning?.part === lastResponsePart) {
@@ -1162,7 +1338,10 @@ var ChatResponseModel = class extends Disposable {
       contentReferences: this.contentReferences,
       codeCitations: this.codeCitations,
       responseTimestamp: this._timestamp,
-      ocPartTimestamps: this.entireResponse.value.filter((item) => item.kind !== "voiceProgress").map((item) => ({ at: item.ocAppearedAt, ...(Array.isArray(item.ocBlockTimes) ? { blocks: item.ocBlockTimes.slice(0, 200) } : {}) })),
+      ocPartTimestamps: this.entireResponse.value.filter((item) => item.kind !== "voiceProgress").map((item) => {
+        const listItems = ocSerializeListTimes(item.ocListTimes);
+        return { at: item.ocAppearedAt, ...(Array.isArray(item.ocBlockTimes) ? { blocks: item.ocBlockTimes.slice(0, 200) } : {}), ...(listItems ? { listItems } : {}) };
+      }),
       timeSpentWaiting: (pendingConfirmation ? Date.now() - pendingConfirmation.startedWaitingAt : 0) + this._timeSpentWaitingAccumulator,
       promptTokens: this.usage?.promptTokens,
       completionTokens: this.completionTokenCount,

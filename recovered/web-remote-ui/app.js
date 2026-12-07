@@ -2771,6 +2771,28 @@
         value.appendChild(det);
         runningRun = [];
       };
+      const wrStampMdBlocks = (mdEl, baseId, blockTimes, listTimes, fallbackTs, streaming) => {
+        if (!mdEl) return;
+        Array.from(mdEl.children).forEach((ch, bi) => {
+          const expTs = Array.isArray(blockTimes) && typeof blockTimes[bi] === "number" && blockTimes[bi] > 0 ? blockTimes[bi] : 0;
+          const fbComplete = Array.isArray(blockTimes) && blockTimes.length ? (blockTimes[Math.min(bi, blockTimes.length - 1)] || fallbackTs) : fallbackTs;
+          const bTs = expTs || wrCacheTs(baseId + ":b:" + bi, streaming ? Date.now() : fbComplete);
+          if (ch.tagName === "UL" || ch.tagName === "OL") {
+            const lis = ch.querySelectorAll("li");
+            if (lis.length) {
+              delete ch.dataset.ocAppearedAt;
+              const liArr = listTimes && Array.isArray(listTimes[bi]) ? listTimes[bi] : null;
+              lis.forEach((li, liIdx) => {
+                const expLi = liArr && typeof liArr[liIdx] === "number" && liArr[liIdx] > 0 ? liArr[liIdx] : 0;
+                const liComplete = liArr && liArr.length ? (liArr[Math.min(liIdx, liArr.length - 1)] || bTs) : bTs;
+                li.dataset.ocAppearedAt = String(expLi || wrCacheTs(baseId + ":b:" + bi + ":li:" + liIdx, streaming ? Date.now() : liComplete));
+              });
+              return;
+            }
+          }
+          ch.dataset.ocAppearedAt = String(bTs);
+        });
+      };
       t.parts.forEach((p, pi) => {
         const id = "part:" + JSON.stringify([S.chatKey, t.id || ti, p.type, pi]);
         const pTs = p.appearedAt || wrCacheTs(id, loading ? Date.now() : respBaseTs);
@@ -2781,13 +2803,13 @@
           return;
         }
         flushRunningTools();
-        if (p.type === "md") { mdTexts.push(p.text); const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, loading && pi === t.parts.length - 1, fresh); if (tl) tail = tl; Array.from(d.children).forEach((ch, bi) => { ch.dataset.ocAppearedAt = String(wrCacheTs(id + ":b:" + bi, loading && pi === t.parts.length - 1 ? Date.now() : pTs)); }); value.appendChild(clampable(d, S.chatKey + ":m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
+        if (p.type === "md") { mdTexts.push(p.text); const streaming = loading && pi === t.parts.length - 1; const d = el("div", "chat-markdown-part rendered-markdown"); const tl = makeTail(d, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; wrStampMdBlocks(d, id, p.blockTimes, p.listTimes, pTs, streaming); value.appendChild(clampable(d, S.chatKey + ":m:" + t.id + ":" + pi, p.text.length > 6000 || p.text.split("\n").length > 80)); }
         else if (p.type === "tool") {
           const tp = toolPart(p, id, open.has(id));
           for (const node of tp.querySelectorAll(".chat-confirmation-widget-title, .progress-container, .chat-collapsible-io-part > *")) node.dataset.ocAppearedAt = String(pTs);
           value.appendChild(tp);
         }
-        else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); for (const node of box.querySelectorAll(".chat-used-context-label > .monaco-button, .chat-thinking-item")) node.dataset.ocAppearedAt = String(pTs); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; value.appendChild(box); }
+        else if (p.type === "thinking") { const streaming = loading && pi === t.parts.length - 1; const box = thinkingPart(p, id, open.has(id), streaming); for (const node of box.querySelectorAll(".chat-used-context-label > .monaco-button, .chat-thinking-item")) node.dataset.ocAppearedAt = String(pTs); const md = box.querySelector(".chat-thinking-item > .rendered-markdown"); const tl = md && makeTail(md, t.id, pi, p.text, streaming, fresh); if (tl) tail = tl; wrStampMdBlocks(md, id + ":th", p.blockTimes, p.listTimes, pTs, streaming); value.appendChild(box); }
         else if (p.type === "edit") edits.push(p);
         else if (p.type === "confirm" || p.type === "warning" || p.type === "progress") {
           const note = noteRow(p.type === "progress" ? "info" : "warning", p.type === "confirm" ? "确认：" + p.text : p.text);
