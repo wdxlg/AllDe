@@ -3710,7 +3710,7 @@ ${error2.message}`;
   ocWsWriteGuard(paths, isolated, modeOverride) {
     // scope-unify-20261208: 调用方（协作）传入自己的档位；没传 = MCP 的 bridge.workspaceScope
     const mode = modeOverride === "device" || modeOverride === "workspace" || modeOverride === "readonly" ? modeOverride : this.readWorkspaceScope();
-    if (mode === "readonly") return modeOverride ? "当前文件访问范围是「只读」档位：可以读整台电脑，不能修改任何文件。请让用户在协作的权限设置里切换档位。" : "Bridge 当前是「只读」档位，不能修改任何文件。请让用户在 AllDe 状态栏的 MCP 权限里切换档位。";
+    if (mode === "readonly") return modeOverride ? "当前文件访问范围是「只读」档位：可以读整台电脑，不能修改任何文件。请让用户在权限设置里切换档位。" : "Bridge 当前是「只读」档位，不能修改任何文件。请让用户在 AllDe 状态栏的 MCP 权限里切换档位。";
     const sep = import_node_path27.default.sep;
     const under = (k, root) => k === root || k.startsWith(root + sep);
     const list = this.ocWsList();
@@ -3729,7 +3729,7 @@ ${error2.message}`;
       if (under(k, install) && !under(k, data)) return `受保护路径：${abs}（AllDe 程序目录不允许修改）。`;
       const roHit = list.find((w) => w.readOnly && under(k, w.key));
       if (roHit) return `「${roHit.name}」被设为只读工作区，不能修改 ${abs}。`;
-      if (mode === "workspace" && !isolated && !(skills && under(k, skills)) && !list.some((w) => !w.readOnly && under(k, w.key))) return `Bridge 当前是「工作区」档位：只能修改工作区里的文件，${abs} 不在可写工作区里。可以让用户把它加入工作区，或切换到「整机」档位。`;
+      if (mode === "workspace" && !isolated && !(skills && under(k, skills)) && !list.some((w) => !w.readOnly && under(k, w.key))) return `${modeOverride ? "当前文件访问范围" : "Bridge 当前"}是「工作区」档位：可以读整台电脑，只能修改工作区里的文件，${abs} 不在可写工作区里。可以让用户把它加入工作区，或切换到「整机」档位。`;
     }
     return "";
   }
