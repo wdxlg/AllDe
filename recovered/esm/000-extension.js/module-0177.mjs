@@ -686,6 +686,8 @@ function timeoutKindLabel(value) {
       return "\u540E\u7EED\u54CD\u5E94\u7247\u6BB5";
     case "total":
       return "\u672C\u6B21\u6A21\u578B\u8BF7\u6C42\u603B\u65F6\u957F";
+    case "disconnect": // retry-resume-20261208:label
+      return "\u6A21\u578B\u54CD\u5E94";
     default:
       return "\u6A21\u578B\u54CD\u5E94";
   }
@@ -4499,7 +4501,9 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         const label = timeoutKindLabel(interruption.timeoutKind);
         const recovery = pastedImages.length > 0 ? "\u672C\u8F6E\u5305\u542B\u56FE\u7247\uFF0C\u56E0\u6B64\u672A\u4FDD\u5B58\u53EF\u6062\u590D\u68C0\u67E5\u70B9\uFF1B\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u65F6\u5C06\u4ECE\u4F1A\u8BDD\u5386\u53F2\u91CD\u65B0\u6574\u7406\u4E0A\u4E0B\u6587\u3002" : checkpointPersisted ? "\u672C\u8F6E\u5DF2\u5B8C\u6210\u7684\u5DE5\u5177\u7ED3\u679C\u548C\u6A21\u578B\u4E0A\u4E0B\u6587\u5DF2\u4FDD\u5B58\u3002\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u5373\u53EF\u4ECE\u68C0\u67E5\u70B9\u6062\u590D\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5DF2\u7ECF\u5B8C\u6210\u7684\u5DE5\u5177\u8C03\u7528\u3002" : "\u672C\u8F6E\u5DE5\u5177\u7ED3\u679C\u4ECD\u4FDD\u7559\u5728\u5F53\u524D\u4F1A\u8BDD\u4E2D\uFF0C\u4F46\u68C0\u67E5\u70B9\u5199\u5165\u5931\u8D25\uFF1B\u53D1\u9001\u201C\u7EE7\u7EED\u201D\u65F6\u5C06\u4ECE\u4F1A\u8BDD\u5386\u53F2\u91CD\u65B0\u6574\u7406\u4E0A\u4E0B\u6587\u3002";
         // AllDe: 超时暂停只用红色 errorDetails 显示，不再输出灰色引用块
-        const ocTimeoutMessage = `\u7B49\u5F85${label}\u65F6\u8D85\u65F6${interruption.autoRetried ? `（已自动重试 ${interruption.autoRetried} 次）` : ""}\uFF0C\u5F53\u524D\u751F\u6210\u5DF2\u6682\u505C\u3002${recovery}`;
+        const ocTimeoutMessage = interruption.timeoutKind === "disconnect" /* retry-resume-20261208:msg */
+          ? `模型连接中途断开${interruption.reason ? `（${String(interruption.reason).slice(0, 160)}）` : ""}${interruption.autoRetried ? `，已自动重试 ${interruption.autoRetried} 次` : ""}，当前生成已暂停，断开前的推理已保存。${recovery}`
+          : `\u7B49\u5F85${label}\u65F6\u8D85\u65F6${interruption.autoRetried ? `（已自动重试 ${interruption.autoRetried} 次）` : ""}\uFF0C\u5F53\u524D\u751F\u6210\u5DF2\u6682\u505C\u3002${recovery}`;
         output2.appendLine(`[native-chat] interrupted model=${selectedModel} timeout=${String(interruption.timeoutKind)} checkpoint=${checkpointPersisted ? checkpointId : "unavailable"}`);
         return {
           errorDetails: { message: ocTimeoutMessage },

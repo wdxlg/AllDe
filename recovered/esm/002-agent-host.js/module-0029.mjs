@@ -1648,6 +1648,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // hark-retry-dedup-20261206: 回复中途断开后重试——断开前已经显示给用户的文本（重试成功后并入这一步的回复），
     // 以及只在重试请求里带上的临时消息（已显示的文本 + 「从断开处接着写」），成功后移除，不留在对话历史里。
     let ocRetryCarry = "";
+    // retry-resume-20261208:vars 断开前模型已经产出的推理和写到一半的工具调用；重试时交还给模型，从断点继续而不是从头重想
+    let ocThinkCarry = "";
+    let ocToolCarry = [];
     let ocRetryNote;
     let ocNextDedupPrev = "";
     let ocTextToolSeen = ""; // 文本工具调用连续重试时，用户已经看到的工具标记以外的文字（累加）
@@ -1662,12 +1665,26 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     };
     const ocSetRetryNote = () => {
       ocDropRetryNote();
-      if (!ocRetryCarry.trim()) return;
+      // retry-resume-20261208:note 推理、写到一半的工具调用也交还给模型（没有签名，不能作为 thinking 块回传，所以放在提醒里）
+      const ocThink = ocThinkCarry.trim();
+      const ocTools = ocToolCarry.filter((call) => call && call.name);
+      if (!ocRetryCarry.trim() && !ocThink && !ocTools.length) return;
+      const ocParts = [];
+      if (ocRetryCarry.trim()) ocParts.push("Your reply above was cut off by a network error; the user has already seen that text. Continue exactly where it stopped, even in the middle of a sentence or code block. Do not repeat, rephrase, summarize or restart any of it, and do not mention the interruption.");
+      else ocParts.push("Your previous attempt at this step was cut off by a network error before it finished. Nothing from it was executed. Do not mention the interruption.");
+      if (ocThink) ocParts.push("This is the reasoning you had already completed before the cut. It is your own work: trust it, do not redo or re-verify that analysis, and pick up exactly where it stops (for example, write the tool call it was leading to).\n<interrupted_reasoning>\n" + ocThink + "\n</interrupted_reasoning>");
+      for (const call of ocTools) ocParts.push("You had started writing this tool call when the connection dropped; it was NOT executed. Write it again in full as a real tool call, continuing from what you had:\n<interrupted_tool_call name=\"" + String(call.name).replace(/"/g, "") + "\">\n" + (call.argumentsText || "") + "\n</interrupted_tool_call>");
       ocRetryNote = [
-        { role: "assistant", content: ocRetryCarry, ...deepSeekThinking ? { reasoning_content: "" } : {} },
-        { role: "user", content: "<system-reminder>\nYour reply above was cut off by a network error; the user has already seen that text. Continue exactly where it stopped, even in the middle of a sentence or code block. Do not repeat, rephrase, summarize or restart any of it, and do not mention the interruption.\n</system-reminder>" }
+        { role: "assistant", content: ocRetryCarry.trim() ? ocRetryCarry : "(continuing)", ...deepSeekThinking ? { reasoning_content: "" } : {} },
+        { role: "user", content: "<system-reminder>\n" + ocParts.join("\n\n") + "\n</system-reminder>" }
       ];
       messages.push(...ocRetryNote);
+    };
+    const ocCarryAttempt = (shown, think, toolArgs) => {
+      ocRetryCarry += shown;
+      if (think) ocThinkCarry += (ocThinkCarry && !ocThinkCarry.endsWith("\n") ? "\n" : "") + think;
+      const calls = [...toolArgs.values()].filter((call) => call && call.name);
+      if (calls.length) ocToolCarry = calls;
     };
     let ocLoadedInstructions;
     for (let step = firstStep; ; step += 1) {
@@ -1741,6 +1758,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       const ocDedupPrev = ocNextDedupPrev + ocRetryCarry;
       const ocDedup = ocCreateRetryDedup(ocDedupPrev);
       let ocShownThisAttempt = "";
+      let ocThinkThisAttempt = ""; // retry-resume-20261208:attempt
+      const ocToolArgsThisAttempt = /* @__PURE__ */ new Map();
       const ocShowText = (text) => {
         if (!text) return;
         if (ocReopenFence) {
@@ -1772,6 +1791,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       const onReasoningDelta = (reasoning) => {
         streamedOutput = true;
         firstDeltaAt ??= Date.now();
+        if (typeof reasoning === "string") ocThinkThisAttempt += reasoning; // retry-resume-20261208:think
         emitTrace({ type: "model_thinking_delta", step, data: { content: reasoning } });
       };
       const toolDeltaState = /* @__PURE__ */ new Map();
@@ -1802,6 +1822,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           name: info.name,
           argumentsText: typeof info.argumentsText === "string" ? info.argumentsText : ""
         };
+        ocToolArgsThisAttempt.set(key, payload); // retry-resume-20261208:tool
         let entry = toolDeltaState.get(key);
         const now = Date.now();
         if (!entry) {
@@ -1960,7 +1981,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           if (ocAutoRetryUsed < ocAutoRetryMax && !input2.signal?.aborted && ocAutoRetryable(error2)) {
             ocAutoRetryUsed += 1;
             // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
-            ocRetryCarry += ocShownThisAttempt;
+            ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt); // retry-resume-20261208:carry
             ocSetRetryNote();
             const ocFence = ocReopenFence ? void 0 : ocOpenFenceOf(ocRetryCarry);
             if (ocFence) {
@@ -1978,7 +1999,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           if (ocAutoRetryUsed > 0 && ocAutoRetryUsed >= ocAutoRetryMax && error2 instanceof Error && !(error2 instanceof ModelStreamTimeoutError) && ocAutoRetryable(error2)) {
             try { error2.message = `${error2.message}（已自动重试 ${ocAutoRetryUsed}/${ocAutoRetryMax} 次仍失败）`; } catch {}
           }
-          if (!(error2 instanceof ModelStreamTimeoutError)) throw error2;
+          // retry-resume-20261208:final 重试用完仍断开：和超时一样暂停并保存检查点（带上断开前的推理），发送「继续」从断点接着做
+          const ocDisconnect = !(error2 instanceof ModelStreamTimeoutError) && !input2.signal?.aborted && !isDutyModel && ocAutoRetryable(error2);
+          if (!(error2 instanceof ModelStreamTimeoutError) && !ocDisconnect) throw error2;
+          ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt);
+          ocShownThisAttempt = "";
+          ocSetRetryNote();
           const interruptionCheckpoint = createAgentCheckpoint(input2, messages, step, toolNames);
           input2.onCheckpoint?.(interruptionCheckpoint);
           // hark-retry-dedup-20261206: 重试过（有断开前的文本或去重基准）时，回复以实际显示给用户的文本为准；已经流式显示过就不再补显示一遍
@@ -1991,7 +2017,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             toolNames,
             interruption: {
               kind: "model_timeout",
-              timeoutKind: error2.timeoutKind,
+              timeoutKind: ocDisconnect ? "disconnect" : error2.timeoutKind, // retry-resume-20261208:kind
+              ...ocDisconnect ? { reason: ocAutoRetryReason(error2) } : {},
               timeoutMs: error2.timeoutMs,
               attempt: error2.attempt,
               step,
@@ -2049,6 +2076,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           completion.emittedContent = true;
         }
         ocRetryCarry = "";
+        ocThinkCarry = ""; ocToolCarry = []; // retry-resume-20261208:reset
         ocReopenFence = "";
       } else if (ocDedupPrev && ocShownThisAttempt && typeof message.content === "string" && message.content.endsWith(ocShownThisAttempt)) {
         // 文本工具调用重试后：重复的开头没有显示，对话历史里也只留新写的部分（全部是重复时保留原文，避免被当成空回复）
