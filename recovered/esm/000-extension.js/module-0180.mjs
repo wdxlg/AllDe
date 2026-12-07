@@ -1076,8 +1076,8 @@ function reportProgressPresentation(args, durationMs, isComplete, isError) {
   if (pct !== void 0) metrics.push({ label: "percent", value: String(pct) });
   if (tot > 0 && Number.isFinite(cur)) metrics.push({ label: "step", value: `${cur}/${tot}` });
   if (durationMs !== void 0) metrics.push({ label: "durationMs", value: String(durationMs) });
-  // AllDe: temporary = 完成后停留片刻淡出；pinned（默认）= 完成后保留在回复底部。
-  metrics.push({ label: "display", value: a.display === "temporary" ? "temporary" : "pinned" });
+  // AllDe: temporary（默认）= 显示在触发它的那一步，完成后停留片刻淡出；pinned = 固定在回复底部，完成后保留。
+  metrics.push({ label: "display", value: a.display === "pinned" ? "pinned" : "temporary" });
   // progress-state: 进度条的真实状态（工具调用本身一返回就算完成，不能代表进度完成）。
   const st = String(a.status || "").toLowerCase();
   metrics.push({ label: "state", value: st === "failed" || st === "error" ? "failed" : st === "completed" || st === "done" || (st !== "running" && pct === 100) ? "completed" : "running" });

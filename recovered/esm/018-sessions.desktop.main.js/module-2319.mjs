@@ -52,6 +52,24 @@ function presentationIcon(kind) {
   }
 }
 
+// AllDe inline-temp: 临时进度条的占位，放在触发它的那一步（工具卡）里；工具卡重绘时把已画好的进度条搬到新占位，避免闪烁和从 0 回弹。
+function ocMakeInlineProgHost(id) {
+  const host = $("div.oc-reply-live-progress-slot.oc-progress-inline-host");
+  if (!id) return host;
+  const k = String(id);
+  host.dataset.ocProgHost = k;
+  const reg = globalThis.__ocInlineProgHosts ??= /* @__PURE__ */ new Map();
+  const prev = reg.get(k);
+  if (prev && prev !== host) {
+    while (prev.firstChild) host.append(prev.firstChild);
+    host.classList.toggle("has-progress", prev.classList.contains("has-progress"));
+  }
+  reg.delete(k);
+  reg.set(k, host);
+  if (reg.size > 200) reg.delete(reg.keys().next().value);
+  return host;
+}
+
 var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
   constructor(toolInvocation, message, subtitle, data, previewEvents, openerService, commandService, fileService, webviewService) {
     super(toolInvocation);
@@ -66,9 +84,8 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
     const isError = data.isError === true;
     const state = isError ? "error" : isComplete ? "completed" : "running";
     if (kind === "progress") {
-      // AllDe: 进度条统一显示在回复底部（ChatListItemRenderer.updateAllDeLiveProgressSlot），正文里只留隐藏占位。
-      this.domNode = $("div.oc-progress-inline-hidden");
-      this.domNode.style.display = "none";
+      // AllDe: 固定（pinned）进度条显示在回复底部（ChatListItemRenderer.updateAllDeLiveProgressSlot）；临时（temporary，默认）进度条画在这里的占位里，即触发它的那一步。
+      this.domNode = ocMakeInlineProgHost(toolInvocation.toolCallId);
       return;
     }
     const activity = $("details.allde-chat-activity");
@@ -110,9 +127,12 @@ var AllDeChatToolProgressPart = class extends BaseChatToolInvocationSubPart {
       if (hint) append(body, $(".allde-chat-activity-metrics", void 0, hint));
     }
     const inlineVisual = this.renderInlineProcessVisual(activity.ownerDocument, data, kind, state);
-    if (inlineVisual) {
+    const progHost = kind === "terminal" ? ocMakeInlineProgHost(toolInvocation.toolCallId) : null;
+    if (inlineVisual || progHost) {
       const wrap = $(".allde-chat-activity-wrap");
-      wrap.append(activity, inlineVisual);
+      wrap.append(activity);
+      if (inlineVisual) wrap.append(inlineVisual);
+      if (progHost) wrap.append(progHost);
       this.domNode = wrap;
     } else {
       this.domNode = activity;
