@@ -1122,13 +1122,13 @@ var AllDeBridgeSessionView = class extends Disposable {
       const q = current[index];
       const answeredCount = current.filter((item) => item.status === "answered").length;
       const box = append(wrapper, $("div.allde-question-card"));
+      const footer = $("div.allde-question-footer");
       const header = append(box, $("div.allde-question-header"));
       const heading = append(header, $("div.allde-question-heading"));
-      append(heading, $("div.allde-question-eyebrow", void 0, current.length > 1 ? `\u9700\u8981\u4F60\u786E\u8BA4 \xB7 \u5DF2\u56DE\u7B54 ${answeredCount}/${current.length}` : "\u9700\u8981\u4F60\u786E\u8BA4"));
       const title = append(heading, $("div.allde-question-title", void 0, q.text));
       title.title = q.text;
       if (current.length > 1) {
-        const pager = append(header, $("div.allde-question-pager"));
+        const pager = append(footer, $("div.allde-question-pager"));
         const go = (next) => { this.questionView.set(viewKey, next); if (this.lastStatus) this.render(this.lastStatus, true); };
         const prev = append(pager, $("button.allde-question-icon", { type: "button", "aria-label": "\u4E0A\u4E00\u9898", title: "\u4E0A\u4E00\u9898" }));
         prev.classList.add(...ThemeIcon.asClassNameArray(Codicon.chevronLeft));
@@ -1148,7 +1148,6 @@ var AllDeBridgeSessionView = class extends Disposable {
       } else {
         const draft = this.questionDrafts.get(q.id) ?? { selected: "", text: "" };
         const options = append(box, $("div.allde-question-options", { role: "radiogroup", "aria-label": q.text }));
-        const footer = $("div.allde-question-footer");
         const feedback = append(footer, $("div.allde-question-feedback", { role: "status" }));
         const submit = append(footer, $("button.allde-question-submit", { type: "button" }, pending.length > 1 ? "\u63D0\u4EA4\uFF0C\u4E0B\u4E00\u9898" : "\u63D0\u4EA4"));
         let custom;
@@ -1209,7 +1208,7 @@ var AllDeBridgeSessionView = class extends Disposable {
           }
         });
       }
-      append(box, $("div.allde-question-hint", void 0, "\u53EA\u6709\u4F60\u7684\u9009\u62E9\u4F1A\u4EA4\u7ED9 AI\uFF0C\u63A8\u8350\u9879\u4E0D\u4F1A\u81EA\u52A8\u9009\u4E2D\u3002"));
+      if (footer.childNodes.length && !footer.isConnected) box.appendChild(footer);
     }
     if (historical.length && here) {
       const archive = append(wrapper, $("details.allde-question-history"));
