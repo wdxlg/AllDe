@@ -148,6 +148,13 @@ function toolCardBlock(part) {
   };
 }
 
+// replay-fix-20261208:id 工具调用编号只保留模型接口接受的字符（卡片编号带 allde-card: 前缀）
+function ocReplayToolId(value) {
+  const raw = String(value ?? "").replace(/^allde-card:/, "");
+  const clean = raw.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64);
+  return clean || "call_" + Math.random().toString(36).slice(2, 12);
+}
+
 function fallbackToolContext(response) {
   const blocks = /* @__PURE__ */ new Map();
   for (const part of response) {
@@ -175,6 +182,8 @@ function assistantHistoryContent(turn) {
 var ToolHistoryContextCollector = class {
   calls = /* @__PURE__ */ new Map();
   resultBlocks = [];
+  // replay-fix-20261208:collect 同时按顺序记下结构化的工具调用和结果，供失败/中断的轮次在下一轮按真实工具回执重放
+  structured = [];
   accept(item) {
     const data = asRecord5(item.data);
     if (!data) return;
@@ -183,7 +192,8 @@ var ToolHistoryContextCollector = class {
       if (!id) return;
       this.calls.set(id, {
         name: safeToolName(data.name),
-        input: technicalText(data.arguments ?? {})
+        input: technicalText(data.arguments ?? {}),
+        rawArgs: data.arguments
       });
       return;
     }
@@ -192,10 +202,34 @@ var ToolHistoryContextCollector = class {
     const name = safeToolName(data.name ?? call?.name);
     const output2 = technicalText(data.text ?? "");
     this.resultBlocks.push(toolResultBlock(name, call?.input ?? "", output2, data.isError === true));
+    if (id && /^[A-Za-z0-9_-]{1,64}$/.test(name)) {
+      let args = call?.rawArgs;
+      try {
+        const parsed = typeof args === "string" ? JSON.parse(args || "{}") : args ?? {};
+        args = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? JSON.stringify(redactValue(parsed)) : "{}";
+      } catch {
+        args = "{}";
+      }
+      this.structured.push({ id: ocReplayToolId(id), name, args, output: output2 || "(empty output)", isError: data.isError === true });
+    }
     if (id) this.calls.delete(id);
+  }
+  replayMessages() {
+    if (!this.structured.length) return void 0;
+    const out = [];
+    for (const entry of this.structured) {
+      out.push({ role: "assistant", content: "", tool_calls: [{ id: entry.id, type: "function", function: { name: entry.name, arguments: entry.args } }] });
+      out.push({ role: "tool", tool_call_id: entry.id, content: entry.isError ? `Error: ${entry.output}` : entry.output });
+    }
+    // 和 agent-host 的重放存储上限一致：超过约 4MB 时把工具结果截短
+    for (const limit of [12e3, 2e3]) {
+      if (JSON.stringify(out).length <= 4e6) break;
+      for (const message of out) if (message.role === "tool" && message.content.length > limit) message.content = boundedHistoryText(message.content, limit, "\n…[tool output truncated for stored history]…\n");
+    }
+    return JSON.stringify(out).length <= 8e6 ? out : void 0;
   }
   serialize() {
     return formatToolContext(this.resultBlocks);
   }
 };
-export { asRecord5, redactValue, technicalText, boundedTechnicalText, boundedHistoryText, safeToolName, escapeToolContextBoundary, toolResultBlock, formatToolContext, responsePartText, mcpOutputText, toolCardBlock, fallbackToolContext, metadataToolContext, assistantHistoryContent, MAX_TECHNICAL_TEXT, SENSITIVE_KEY, BEARER_TOKEN, DATA_URL, LONG_BASE64, SENSITIVE_ASSIGNMENT, SENSITIVE_QUERY, TOOL_CONTEXT_OPEN, TOOL_CONTEXT_CLOSE, ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector };
+export { ocReplayToolId, /* replay-fix-20261208:export */ asRecord5, redactValue, technicalText, boundedTechnicalText, boundedHistoryText, safeToolName, escapeToolContextBoundary, toolResultBlock, formatToolContext, responsePartText, mcpOutputText, toolCardBlock, fallbackToolContext, metadataToolContext, assistantHistoryContent, MAX_TECHNICAL_TEXT, SENSITIVE_KEY, BEARER_TOKEN, DATA_URL, LONG_BASE64, SENSITIVE_ASSIGNMENT, SENSITIVE_QUERY, TOOL_CONTEXT_OPEN, TOOL_CONTEXT_CLOSE, ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector };

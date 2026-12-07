@@ -3,7 +3,7 @@
 // Original module marker: extensions/allde/src/native-chat.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocDangerousCustomToolReason, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission } from "./module-0140.mjs";
-import { ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
+import { ocReplayToolId, /* replay-fix-20261208:import */ ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
 import { ALLDE_BRANCH_GROUP_METADATA_KEY, branchGroupMetadata } from "./module-0163.mjs";
 import { buildMergePrompt, resolveMergeModelReference } from "./module-0181.mjs";
 import { CODE_STRUCTURE_GUIDANCE, TASK_PLANNING_PRIORITY } from "./module-0043.mjs";
@@ -320,6 +320,16 @@ function ocPushAssistantHistory(result, turn) {
     result.push({ role: "assistant", content: content || "(empty answer)", replay: replay.messages, replayModel: typeof replay.model === "string" ? replay.model : void 0 });
     return;
   }
+  // replay-fix-20261208:push 失败/中断的轮次没有 alldeReplay：用本轮记下的结构化工具调用重放，再接上已显示的文字
+  const toolReplay = turn?.result?.metadata?.alldeToolReplay;
+  if (toolReplay && typeof toolReplay === "object" && toolReplay.version === 1 && Array.isArray(toolReplay.messages) && toolReplay.messages.length) {
+    const response = Array.isArray(turn?.response) ? turn.response : [];
+    const answer = response.filter((part) => !(part && typeof part === "object" && part.toolSpecificData)).map(responsePartText).filter(Boolean).join("\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+    const failed = turn?.result?.errorDetails?.message;
+    const tail = [answer, failed ? `[This turn stopped with an error: ${String(failed).slice(0, 300)}]` : ""].filter(Boolean).join("\n\n");
+    result.push({ role: "assistant", content: content || "(empty answer)", replay: [...toolReplay.messages, ...tail ? [{ role: "assistant", content: tail }] : []], replayModel: typeof toolReplay.model === "string" ? toolReplay.model : void 0 });
+    return;
+  }
   // chat-gaps item3: 没有重放记录的旧轮次，用聊天记录里的工具卡片还原成结构化的 tool_calls / tool 消息（没有推理内容）。
   const synthetic = ocSyntheticReplay(turn);
   if (synthetic) {
@@ -344,8 +354,10 @@ function ocSyntheticReplay(turn) {
     const row = part && typeof part === "object" ? part : void 0;
     const data = row?.toolSpecificData && typeof row.toolSpecificData === "object" ? row.toolSpecificData : void 0;
     if (!row || !data || row.isComplete === false) continue;
-    const id = typeof row.toolCallId === "string" && row.toolCallId ? row.toolCallId : "";
-    const name = typeof row.toolName === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(row.toolName) ? row.toolName : "";
+    // replay-fix-20261208:synth 卡片里工具名在 toolId（toolName 为空），编号带 allde-card: 前缀
+    const id = typeof row.toolCallId === "string" && row.toolCallId ? ocReplayToolId(row.toolCallId) : "";
+    const ocName = typeof row.toolName === "string" && row.toolName ? row.toolName : typeof row.toolId === "string" ? row.toolId : "";
+    const name = /^[A-Za-z0-9_-]{1,64}$/.test(ocName) ? ocName : "";
     if (!id || !name || seen.has(id)) continue;
     let args = typeof data.input === "string" ? data.input.trim() : data.input && typeof data.input === "object" ? JSON.stringify(data.input) : "";
     try {
@@ -3567,9 +3579,12 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const useAllDeStyle = vscode19.workspace.getConfiguration("allde").get("chat.bridgeStyleUI", true);
     const ocTextToolFilter = ocCreateTextToolFilter(); // leak-guard
     const toolHistory = new ToolHistoryContextCollector();
-    const serializedToolHistory = () => {
+    const serializedToolHistory = (ocHasReplay = false) => {
       const toolContext = toolHistory.serialize();
-      return toolContext ? { [ALLDE_TOOL_CONTEXT_METADATA_KEY]: toolContext } : {};
+      // replay-fix-20261208:meta 结构化工具记录；成功轮次已有 alldeReplay 时不重复保存
+      let toolReplay;
+      if (!ocHasReplay) try { toolReplay = toolHistory.replayMessages(); } catch {}
+      return { ...toolContext ? { [ALLDE_TOOL_CONTEXT_METADATA_KEY]: toolContext } : {}, ...toolReplay ? { alldeToolReplay: { version: 1, model: selectedModel, messages: toolReplay } } : {} };
     };
     let checkpointPersisted = Boolean(resumedCheckpoint);
     let checkpointWrite = Promise.resolve();
@@ -4589,7 +4604,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           ...result?.contextCheckpoint ? { alldeContextCheckpoint: result.contextCheckpoint } : {},
           ...result?.compactTurn ? { alldeCompactTurn: true } : {},
           ...result?.replay && typeof result.replay === "object" ? { alldeReplay: result.replay } : {},
-          ...serializedToolHistory()
+          ...serializedToolHistory(Boolean(result?.replay && typeof result.replay === "object")) // replay-fix-20261208:ok
         }
       };
     } catch (error2) {
