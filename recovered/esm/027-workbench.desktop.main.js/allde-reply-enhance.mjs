@@ -901,51 +901,44 @@ export const OC_REPLY_FORMAT_GUIDE = [
 export { OC_CALLOUT_PRESETS, OC_WIDGET_LANGS, ocEscapeHtml, ocSanitizeHexColor };
 
 
-// AllDe：转圈图标相位同步。
-// 聊天流式输出时进度行会被反复重建，每个新建的转圈图标都从 0° 开始转，看起来就是“卡住、往回弹”。
-// 这里让每个开始转圈的元素按同一个全局时钟设负的 animation-delay，重建后接着原来的角度转。
-// codicon-spin 是 1.5s steps(30)，见 workbench.desktop.main.css。
-const OC_SPIN_PERIOD_MS = 1500;
-const OC_SPIN_SELECTOR = ".codicon-modifier-spin,.codicon-loading,.codicon-loading-compact,.codicon-tree-item-loading";
-const OC_SPIN_STYLE_ID = "oc-spin-phase-sync-style";
+// AllDe：循环动画相位同步（转圈、进度环、运行中圆环等）。
+// 聊天流式输出、任务面板刷新时，很多行会被整块重建；新元素上的 CSS 循环动画都从第 0 帧开始，
+// 看起来就是“卡住、往回弹”。这里不再按类名和固定周期去猜，而是每帧最多一次读取文档里正在跑的
+// 动画（含 ::before/::after 伪元素），把还没对齐过的无限循环动画的 startTime 统一设为 0，
+// 即按同一条文档时间线取相位：同一种动画无论何时被重建，都接着原来的角度继续转。
+// 有延迟（如先播一次入场再循环）、已暂停、非无限循环的动画不动。
 function ocInstallSpinPhaseSync() {
   if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+  if (typeof document.getAnimations !== "function") return;
   if (globalThis.__ocSpinPhaseSyncInstalled) return;
   globalThis.__ocSpinPhaseSyncInstalled = true;
-  const epoch = 0; // performance.now() 的原点，所有窗口内元素共用
-  const spinning = new WeakSet();
-  const phase = () => `-${Math.round((performance.now() - epoch) % OC_SPIN_PERIOD_MS)}ms`;
-  const mark = (el) => {
-    if (spinning.has(el)) return;
-    spinning.add(el);
-    el.style.setProperty("--oc-spin-delay", phase());
+  const synced = new WeakSet();
+  let queued = false;
+  const align = () => {
+    queued = false;
+    let list;
+    try { list = document.getAnimations(); } catch { return; }
+    for (const a of list) {
+      if (synced.has(a)) continue;
+      synced.add(a);
+      try {
+        if (typeof CSSAnimation !== "undefined" && !(a instanceof CSSAnimation)) continue;
+        if (a.playState !== "running" || a.startTime === null) continue;
+        const t = a.effect?.getTiming?.();
+        if (!t || t.iterations !== Infinity || (t.delay || 0) !== 0) continue;
+        if (a.startTime !== 0) a.startTime = 0;
+      } catch {}
+    }
   };
-  const visit = (node) => {
-    if (!node || node.nodeType !== 1) return;
-    if (node.matches(OC_SPIN_SELECTOR)) mark(node);
-    if (node.firstElementChild) for (const el of node.querySelectorAll(OC_SPIN_SELECTOR)) mark(el);
-  };
-  const ensureStyle = () => {
-    if (document.getElementById(OC_SPIN_STYLE_ID) || !document.head) return;
-    const style = document.createElement("style");
-    style.id = OC_SPIN_STYLE_ID;
-    style.textContent = ".codicon-modifier-spin,.codicon-loading,.codicon-modifier-spin::before,.codicon-loading::before,.codicon-loading-compact::before,.codicon-tree-item-loading::before{animation-delay:var(--oc-spin-delay,0s)!important}";
-    document.head.appendChild(style);
+  const schedule = () => {
+    if (queued) return;
+    queued = true;
+    (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(align);
   };
   const start = () => {
-    ensureStyle();
-    if (document.body) visit(document.body);
-    new MutationObserver((records) => {
-      for (const r of records) {
-        if (r.type === "attributes") {
-          const el = r.target;
-          if (el.matches(OC_SPIN_SELECTOR)) mark(el);
-          else if (spinning.has(el)) spinning.delete(el); // 停转后再转时重新对齐
-        } else {
-          for (const n of r.addedNodes) visit(n);
-        }
-      }
-    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+    schedule();
+    new MutationObserver(schedule).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+    try { document.addEventListener("animationstart", schedule, true); } catch {}
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else start();
