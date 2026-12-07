@@ -1641,6 +1641,38 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     const ocRepeatFail = /* @__PURE__ */ new Map();
     let ocStopHookBlocks = 0;
     let ocStopRan = false;
+    // on-demand-task-card: track real task work in this turn so casual chat / 1-2 quick reads never trigger a card,
+    // while actual task work (file edits, commands, desktop actions, subagents, or >=3 read inspections) gets a crisp nudge if set_todos was forgotten.
+    let ocTaskCardActive = false;
+    let ocTaskActionCount = 0;
+    let ocTaskReadCount = 0;
+    let ocTaskNudgeCount = 0;
+    let ocTaskNudgeAtTotal = 0;
+    const ocClassifyTaskWork = (rawName, rawArgs) => {
+      const t = String(rawName ?? "").trim().toLowerCase().replace(/^.*(?:__|[:./])/, "");
+      if (!t) return { actions: 0, reads: 0, setsCard: false };
+      if (t === "set_todos" || t === "update_plan") {
+        const list = Array.isArray(rawArgs?.todos) ? rawArgs.todos : (Array.isArray(rawArgs?.plan) ? rawArgs.plan : []);
+        return { actions: 0, reads: 0, setsCard: list.length > 0 || rawArgs?.mode === "patch" };
+      }
+      if (t === "bridge_batch") {
+        let actions = 0, reads = 0, setsCard = false;
+        for (const c of Array.isArray(rawArgs?.calls) ? rawArgs.calls : []) {
+          const sub = ocClassifyTaskWork(c?.tool || c?.name, c?.arguments || c?.args);
+          actions += sub.actions;
+          reads += sub.reads;
+          if (sub.setsCard) setsCard = true;
+        }
+        return { actions, reads, setsCard };
+      }
+      if (/^(?:report_progress|progress_widget|start|handoff|wait|wait_for_event|tool_search|list_skills|skill|present_files|get_command_output|cancel_command|send_command_input|list_commands|duty(?:_[a-z0-9_]+)?|chat_(?:join|send|read|wait)|ask_user|vscode_askquestions|bridge_(?:get_effective_rules|acknowledge_rules|ask_user|memory_[a-z0-9_]+|get_tool_gates|join_collaboration|leave_collaboration|get_collaboration|get_execution|list_messages|wait_messages|ack_message|send_message|wait_team|get_team|list_employees|search_history)|work_list|work_get|automation_list|workflow_list|workflow_get|workflow_status|list_agents|list_subagent_models|wait_agent|send_message|interrupt_agent)$/.test(t)) {
+        return { actions: 0, reads: 0, setsCard: false };
+      }
+      if (/^(?:apply_patch|write_file|edit_file|create_file|delete_file|run_command|configure_mcp|subagent|subagent_fork|bridge_delegate_task|bridge_create_task|bridge_claim_task|bridge_update_task|bridge_spec|bridge_checkpoints|work_claim|work_create|work_update|workflow_run|automation_run_now)$/.test(t) || /^desktop_/.test(t)) {
+        return { actions: 1, reads: 0, setsCard: false };
+      }
+      return { actions: 0, reads: 1, setsCard: false };
+    };
     // hark-texttool-retry-20261206: 工具调用写成普通文本时连续自动重试的次数（有真正的工具调用后清零）
     let ocTextToolRetryUsed = 0;
     // hark-auto-retry-20261206: 同一步连续出错的自动重试次数（模型某一步成功后清零）；值守模型是外部 AI，不重试
@@ -2332,7 +2364,37 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
         }
       }
-      for (const ocDoneItem of completedCalls) {
+      // on-demand-task-card: evaluate real work signals for this batch and prepare an internal reminder (only sent to the model, never shown in tool UI)
+      let ocTaskCardNudgeText = "";
+      let ocTaskCardNudgeIndex = -1;
+      for (let i = 0; i < completedCalls.length; i++) {
+        const ocDoneItem = completedCalls[i];
+        const isErr = Boolean(ocDoneItem.toolResult && typeof ocDoneItem.toolResult === "object" && ocDoneItem.toolResult.isError === true);
+        const prep = preparedCalls.find((p) => p.call === ocDoneItem.call);
+        const sig = ocClassifyTaskWork(ocDoneItem.toolName, prep?.args);
+        if (sig.setsCard && !isErr) {
+          ocTaskCardActive = true;
+          continue;
+        }
+        if (sig.actions > 0 || sig.reads > 0) {
+          ocTaskActionCount += sig.actions;
+          ocTaskReadCount += sig.reads;
+          ocTaskCardNudgeIndex = i;
+        }
+      }
+      if (!ocTaskCardActive && ocTaskCardNudgeIndex >= 0 && availableToolNames.has("set_todos") && !input2.subagentNode && !input2.subagentToolPolicy) {
+        const totalWork = ocTaskActionCount + ocTaskReadCount;
+        const firstTrigger = ocTaskNudgeCount === 0 && (ocTaskActionCount >= 1 || ocTaskReadCount >= 3);
+        const secondTrigger = ocTaskNudgeCount === 1 && totalWork - ocTaskNudgeAtTotal >= 3;
+        if (firstTrigger || secondTrigger) {
+          ocTaskNudgeCount += 1;
+          ocTaskNudgeAtTotal = totalWork;
+          try { loadDeferredTools(["set_todos"]); } catch {}
+          ocTaskCardNudgeText = "\n\n<system-reminder>\n【AllDe 任务卡提醒】你已开始执行实际任务操作，但尚未建立本轮任务卡。请在下一步立即调用 set_todos(new_task=true, task_title=\"...\", todos=[...]) 建立简洁的简体中文任务卡（最多一个 in_progress）并随进度更新，结束前如实提交 completed / blocked / cancelled。\n</system-reminder>";
+        }
+      }
+      for (let ocDoneIdx = 0; ocDoneIdx < completedCalls.length; ocDoneIdx++) {
+        const ocDoneItem = completedCalls[ocDoneIdx];
         const { call, toolName, toolResult, toolText, durationMs } = ocDoneItem;
         if (!ocDoneItem._traceEmitted) {
           emitTrace({
@@ -2349,10 +2411,11 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             }
           });
         }
+        const spilledText = ocSpillToolText(toolText, toolName, { workspaceRoot: input2.workspaceRoot, readFilesAvailable: availableToolNames.has("read_files"), runCommandAvailable: availableToolNames.has("run_command") });
         messages.push({
           role: "tool",
           tool_call_id: call.id,
-          content: ocSpillToolText(toolText, toolName, { workspaceRoot: input2.workspaceRoot, readFilesAvailable: availableToolNames.has("read_files"), runCommandAvailable: availableToolNames.has("run_command") })
+          content: ocTaskCardNudgeText && ocDoneIdx === ocTaskCardNudgeIndex ? spilledText + ocTaskCardNudgeText : spilledText
         });
       }
       // duty-fast-settle-20261129: 值守模型在同一轮同时提交最终回复正文与终态 set_todos/update_plan(completed) 时，执行完任务卡更新后直接结束本轮，省去多余的一整轮（40-50s）空回程。

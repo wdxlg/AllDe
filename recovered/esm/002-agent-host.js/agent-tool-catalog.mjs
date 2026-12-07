@@ -82,7 +82,7 @@ function ocToolScore(tool, terms) {
 }
 // 工具说明的第一句（去掉统一的任务规划前缀和文件范围后缀），用作工具地图里的一句话用途
 function ocToolGist(tool, max) {
-  const d = String(tool?.description ?? "").replace(/^Task planning comes first:[\s\S]*?this card\.\s*/, "").replace(/\s*For this native Chat turn, file operations are confined to:[\s\S]*$/, "").replace(/\s+/g, " ").trim();
+  const d = String(tool?.description ?? "").replace(/^(?:Task planning comes first|On-demand task cards)[\s\S]*?(?:this card|path checks)\.\s*/, "").replace(/\s*For this native Chat turn, file operations are confined to:[\s\S]*$/, "").replace(/\s+/g, " ").trim();
   if (!d || !max) return "";
   const first = /^[\s\S]+?(?:[。！？；]|[.!?;](?=\s|$))/.exec(d);
   let s = (first ? first[0] : d).trim();

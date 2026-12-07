@@ -1621,12 +1621,9 @@ export async function runCollabMemberTurn({
     });
   } catch {}
 
+  // On-demand task card: do not eagerly create an empty placeholder card on every chat message.
+  // Only create/track a task card when the model actually invokes set_todos / update_plan for real task work.
   let chatTask = null;
-  if (!compactOnly && workspaceRoot && permMode !== 'readonly') {
-    try {
-      chatTask = bridge.ensureNativeChatTask(owner, String(modelRef?.id || ''), userPrompt.slice(0, 120));
-    } catch {}
-  }
 
   // 3. Build attachments, @mentions, .allde/rules/*.md, memory_delta, background_jobs
   const { images, promptBlock: attBlock } = attachmentStore
@@ -1660,8 +1657,8 @@ export async function runCollabMemberTurn({
       extraContext += `\n\n<background_jobs>\n以下后台命令已结束：\n${jobNotices.map(l => '- ' + l).join('\n')}\n需要时可用 get_command_output 读取输出。\n</background_jobs>`;
     }
   } catch {}
-  if (chatTask) {
-    extraContext += `\n\n<task_card>\n当前对话关联任务卡：task_id=${chatTask.id}, expected_revision=${chatTask.revision}。遇到多步骤复杂任务时可用 set_todos 实时更新进度；简单问答可直接文字回复，无需调用 set_todos。\n</task_card>`;
+  if (!compactOnly) {
+    extraContext += `\n\n<task_card>\n任务卡按需创建规则：闲聊、问候、纯问答或 1–2 次简单只读查看不要调用 set_todos；实际执行任务（修改/新建文件、运行命令/构建/测试/桌面操作，或 ≥3 步排查/分析/规划/开发工作）必须在开始时调用 set_todos(new_task=true, task_title="...", todos=[...]) 建立简体中文任务卡并随进度更新，结束前如实提交 completed / blocked / cancelled。\n</task_card>`;
   }
   if (permMode === 'fullAuto') {
     extraContext += `\n\n<permission_mode>\n当前对话权限模式为「全自动（FULL-AUTO）」：常规工具调用已预授权；bridge_ask_user 提问会自动采用你标记的推荐项（recommended: true / recommended_option_id），请优先自主推进并在提问时提供明确推荐项。\n</permission_mode>`;
@@ -1837,9 +1834,14 @@ export async function runCollabMemberTurn({
       }
 
       // Built-in / control / memory tool via BridgeManager.dispatcher
-      if ((name === 'set_todos' || name === 'update_plan') && chatTask) {
-        if (!args.task_id) args.task_id = chatTask.id;
-        if (!Number.isSafeInteger(args.expected_revision)) args.expected_revision = chatTask.revision;
+      if (name === 'set_todos' || name === 'update_plan') {
+        if (chatTask) {
+          if (!args.task_id && args.new_task !== true) args.task_id = chatTask.id;
+          if (args.task_id === chatTask.id && !Number.isSafeInteger(args.expected_revision)) args.expected_revision = chatTask.revision;
+        } else if (!args.task_id && args.new_task === undefined) {
+          args.new_task = true;
+        }
+        if (modelRef?.id && !args.overview_model) args.overview_model = String(modelRef.id);
         args.overview_session_id = owner.slice('native-chat:'.length);
       }
       const res = await bridge.dispatcher.dispatch(name, args, {
@@ -1854,8 +1856,8 @@ export async function runCollabMemberTurn({
       }
       if (!res?.isError && (name === 'set_todos' || name === 'update_plan')) {
         const sc = res?.structuredContent;
-        if (chatTask && sc?.task_id === chatTask.id && Number.isSafeInteger(sc?.task_revision)) {
-          chatTask.revision = sc.task_revision;
+        if (sc?.task_id && Number.isSafeInteger(sc?.task_revision)) {
+          chatTask = { id: sc.task_id, revision: sc.task_revision };
         }
         const todos = Array.isArray(sc?.todos) ? sc.todos : (Array.isArray(args?.todos) ? args.todos : []);
         latestTaskCard = {

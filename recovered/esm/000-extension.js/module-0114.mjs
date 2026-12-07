@@ -1017,6 +1017,13 @@ var BridgeManager = class {
       isError: result.isError === true,
       structuredContent: result.structuredContent
     });
+    // On-demand fallback: task-board bridge_ask_user needs an open card; lazily ensure one only if inline ask was unavailable.
+    if (ownerId?.startsWith("native-chat:") && !args?.task_id && !this.dispatcher?.taskStore?.ownerHasOpenCard?.(ownerId)) {
+      try {
+        const titleHint = typeof args?.question === "string" ? args.question : (Array.isArray(args?.questions) ? args.questions[0]?.question : "");
+        this.ensureNativeChatTask(ownerId, void 0, titleHint || "确认任务需求");
+      } catch {}
+    }
     const context = { signal, commandOwnerId: ownerId, taskOwnerId: ownerId };
     const submitted = await this.dispatcher.dispatch("bridge_ask_user", { ...args, wait_seconds: 0 }, context);
     const state = submitted.structuredContent;
@@ -1109,8 +1116,8 @@ var BridgeManager = class {
   ensureNativeChatTask(ownerId, model, title) {
     return this.dispatcher.ensureNativeChatTask(ownerId, model, title);
   }
-  finishNativeChatTask(ownerId, taskId, revision, succeeded) {
-    this.dispatcher.finishNativeChatTask(ownerId, taskId, revision, succeeded);
+  finishNativeChatTask(ownerId, taskId, revision, succeeded, requestId) {
+    this.dispatcher.finishNativeChatTask(ownerId, taskId, revision, succeeded, requestId);
   }
   async initialize() {
     this.tunnelProvider = this.readTunnelProvider(); // hark-routekeep2: mode first, then its saved address

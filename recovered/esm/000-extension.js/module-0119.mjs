@@ -662,7 +662,7 @@ var BridgeMcpTransport = class {
       return { tools: this.ocSlimTools(ocAllTools) }; /*meow:slimend*/
     }));
     // Clients that ignore initialize instructions can still discover onboarding through prompts/resources.
-    server.setRequestHandler("prompts/list", async () => ({ prompts: [{ name: "allde-start", title: "开始使用 AllDe", description: "接入说明：先调用 start，再按返回的 next_steps 建立任务卡、读取 Skills。" }] }));
+    server.setRequestHandler("prompts/list", async () => ({ prompts: [{ name: "allde-start", title: "开始使用 AllDe", description: "接入说明：先调用 start；实际执行任务时再建立任务卡并按需读取 Skills。" }] }));
     server.setRequestHandler("prompts/get", async (request) => observe(async (commandOwnerId) => {
       if (request.params?.name !== "allde-start") throw new Error(`Unknown prompt: ${request.params?.name}`);
       const text = `${this.deps.serverInstructions?.(commandOwnerId) ?? BRIDGE_SERVER_INSTRUCTIONS}\n\n现在先调用 start，再按其返回的 next_steps 继续。`;

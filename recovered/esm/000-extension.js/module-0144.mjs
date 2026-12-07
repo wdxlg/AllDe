@@ -825,6 +825,10 @@ var BridgeTaskStore = class {
     if (memory) this.onTaskMemory?.(owner, memory);
     this.currentByOwner.set(owner, task.id);
     this.ownerDisconnectedAt.delete(owner);
+    if (todos.length > 0) {
+      this.taskWorkSignals?.delete?.("owner:" + owner);
+      this.taskCardHints?.delete?.("owner:" + owner);
+    }
     if (overview && sessionKey && !this.overviewBySession.has(sessionKey)) {
       if (this.overviewBySession.size >= 64) this.overviewBySession.delete(this.overviewBySession.keys().next().value);
       this.overviewBySession.set(sessionKey, overview);
@@ -1153,29 +1157,57 @@ var BridgeTaskStore = class {
     return true;
   }
   /**
-   * AllDe「任务」：外部 MCP 对话还没有任务卡就开始调用工具时，在工具结果末尾提示它先 set_todos(new_task=true)。
-   * 无状态客户端（Bash/curl）几乎每次调用都换会话，无法确认属于哪张卡：只要还有近 10 分钟内活动的外部未完成卡，
-   * 同一客户端的提示就按 3 分钟节流，避免已建卡的对话被反复打扰。
+   * AllDe「任务」：外部 MCP 对话只有在真正开始执行任务（写改文件、执行命令、桌面控制等动作工具，或 ≥3 次只读排查）
+   * 且尚未建立任务卡时，才在工具结果末尾提示它用 set_todos(new_task=true) 建卡；
+   * 闲聊、确认就绪、纯问答或 1–2 次简单只读查看不打扰。
    */
   taskCardHints = /* @__PURE__ */ new Map();
+  taskWorkSignals = /* @__PURE__ */ new Map();
+  classifyTaskWorkSignal(toolName, args) {
+    const clean = (raw) => String(raw || "").trim().toLowerCase().replace(/^.*(?:__|[:./])/, "");
+    const t = clean(toolName);
+    if (!t) return { actions: 0, reads: 0 };
+    if (t === "bridge_batch") {
+      let actions = 0, reads = 0;
+      const calls = Array.isArray(args?.calls) ? args.calls : [];
+      for (const c of calls) {
+        const sub = this.classifyTaskWorkSignal(c?.tool || c?.name, c?.arguments || c?.args);
+        actions += sub.actions;
+        reads += sub.reads;
+      }
+      return { actions, reads };
+    }
+    if (/^(?:set_todos|update_plan|report_progress|progress_widget|start|handoff|wait|wait_for_event|tool_search|list_skills|skill|present_files|get_command_output|cancel_command|send_command_input|duty(?:_[a-z0-9_]+)?|chat_(?:join|send|read|wait)|bridge_(?:get_effective_rules|acknowledge_rules|ask_user|memory_[a-z0-9_]+|get_tool_gates|join_collaboration|leave_collaboration|get_collaboration|get_execution|list_messages|wait_messages|ack_message|send_message|wait_team|get_team|list_employees|search_history)|work_list|work_get|automation_list|workflow_list|workflow_get|workflow_status)$/.test(t)) {
+      return { actions: 0, reads: 0 };
+    }
+    if (/^(?:apply_patch|write_file|edit_file|create_file|delete_file|run_command|configure_mcp|subagent|subagent_fork|bridge_delegate_task|bridge_create_task|bridge_claim_task|bridge_update_task|bridge_spec|bridge_checkpoints|work_claim|work_create|work_update|workflow_run|automation_run_now)$/.test(t) || /^desktop_/.test(t)) {
+      return { actions: 1, reads: 0 };
+    }
+    return { actions: 0, reads: 1 };
+  }
   taskCardHint(owner, info) {
     if (!owner || info?.kind !== "remote" || String(owner).startsWith("native-chat:")) return void 0;
-    const tool = String(info.tool || "").toLowerCase();
-    if (/(^|[._:/])(set_todos|update_plan|report_progress|start|bridge_[a-z_]+|duty_[a-z_]+)$/.test(tool)) return void 0; // duty-nag-20261128: 值守 AI 是在当模型，任务卡由 Chat 那边管，不提示它建卡
     const args = info.args && typeof info.args === "object" ? info.args : {};
     if (typeof args.task_id === "string" || typeof args.overview_session_id === "string") return void 0;
     if (info.ref && (typeof info.ref.task_id === "string" || typeof info.ref.overview_session_id === "string")) return void 0;
     if (Array.isArray(args.calls) && args.calls.some((c) => c && /set_todos|update_plan/.test(String(c.tool || "")))) return void 0;
     if (this.ownerHasOpenCard(owner)) return void 0;
+    const sig = this.classifyTaskWorkSignal(info.tool, args);
+    if (sig.actions === 0 && sig.reads === 0) return void 0;
     const at = this.now();
     const label = String(info.label || "外部 MCP 客户端");
     const stateless = STATELESS_BRIDGE_OWNER.test(String(owner));
-    // hint-dedupe: many MCP clients open a fresh connection (= fresh owner) per call, so an owner-keyed
-    // throttle never fires and the hint lands on nearly every tool result. Key by client label for every
-    // owner, stay silent while that client (or any recent external dialogue) has an open card, and
-    // otherwise repeat at most every ALLDE_TASK_HINT_INTERVAL_MS (default 10 min; 0 = never repeat).
-    // task-card-multi-conv: several open cards of the same client and no card reference on this stateless call -> the call cannot
-    // be credited to any card. Tell the caller to attach task_id (throttled like the hint below).
+    const workKey = stateless ? "label:" + label : "owner:" + owner;
+    const prevWork = this.taskWorkSignals.get(workKey);
+    const work = prevWork && at - prevWork.lastAt < 10 * 6e4
+      ? { actions: prevWork.actions + sig.actions, reads: prevWork.reads + sig.reads, lastAt: at }
+      : { actions: sig.actions, reads: sig.reads, lastAt: at };
+    this.taskWorkSignals.delete(workKey);
+    this.taskWorkSignals.set(workKey, work);
+    while (this.taskWorkSignals.size > 512) this.taskWorkSignals.delete(this.taskWorkSignals.keys().next().value);
+    // Quick 1-2 read-only lookups without any mutation/command do not warrant a task card.
+    if (work.actions < 1 && work.reads < 3) return void 0;
+    // task-card-multi-conv: several open cards of the same stateless client and no card reference -> ask caller to attach task_id.
     if (stateless) {
       const openSameClient = [...this.tasks.values()].filter((t) => !t.displayDeleted && !isTerminal(t.state) && !String(t.owner).startsWith("native-chat:") && t.clientLabel === label).length;
       if (openSameClient >= 2) {
@@ -1185,18 +1217,19 @@ var BridgeTaskStore = class {
         this.taskCardHints.set(refKey, at);
         return "\u3010AllDe \u4EFB\u52A1\u5361\u3011\u5F53\u524D\u6709 " + openSameClient + " \u4E2A\u540C\u7C7B\u5BA2\u6237\u7AEF\u7684\u5BF9\u8BDD\u540C\u65F6\u5728\u7EBF\uFF0C\u672C\u6B21\u8C03\u7528\u6CA1\u6709\u5E26 task_id\uFF0C\u65E0\u6CD5\u8BB0\u5230\u4F60\u7684\u4EFB\u52A1\u5361\uFF08\u5361\u7247\u53EF\u80FD\u88AB\u663E\u793A\u4E3A\u5DF2\u505C\u6EDE\uFF09\u3002\u4E4B\u540E\u6BCF\u4E2A\u5DE5\u5177\u8C03\u7528\u90FD\u9644\u52A0\u53C2\u6570 task_id=<\u4F60\u7684 set_todos \u56DE\u6267\u91CC\u7684\u4EFB\u52A1\u7F16\u53F7>\uFF1B\u8FD8\u6CA1\u6709\u4EFB\u52A1\u5361\u5219\u5148 set_todos(new_task=true)\u3002";
       }
+      const recentOpen = [...this.tasks.values()].some((t) => !t.displayDeleted && !isTerminal(t.state) && !String(t.owner).startsWith("native-chat:") && t.clientLabel === label && at - (t.updatedAt ?? 0) < 30 * 6e4);
+      if (recentOpen) return void 0;
     }
-    const key = "label:" + label;
+    const key = stateless ? "label:" + label : "owner:" + owner;
     const last = this.taskCardHints.get(key);
-    const recentOpen = [...this.tasks.values()].some((t) => !t.displayDeleted && !isTerminal(t.state) && !String(t.owner).startsWith("native-chat:") && (t.clientLabel === label || stateless) && at - (t.updatedAt ?? 0) < 30 * 6e4);
-    if (recentOpen) return void 0;
     const intervalEnv = globalThis.process?.env?.ALLDE_TASK_HINT_INTERVAL_MS;
     const intervalRaw = intervalEnv === void 0 || String(intervalEnv).trim() === "" ? NaN : Number(intervalEnv);
-    const interval = Number.isFinite(intervalRaw) && intervalRaw >= 0 ? intervalRaw : 10 * 6e4;
+    const defaultInterval = stateless ? 5 * 6e4 : 2 * 6e4;
+    const interval = Number.isFinite(intervalRaw) && intervalRaw >= 0 ? intervalRaw : defaultInterval;
     if (last && (interval === 0 || at - last < interval)) return void 0;
     this.taskCardHints.set(key, at);
     while (this.taskCardHints.size > 256) this.taskCardHints.delete(this.taskCardHints.keys().next().value);
-    return "【AllDe 任务卡】本对话还没有任务卡，用户在「任务」里看不到你的进度。请立即调用 set_todos(new_task=true, todos=[...]) 建立任务卡（标题和步骤用简体中文），记下返回的 overview_session_id 与 task_id，之后每次 set_todos 都带上它们。如本对话已有任务卡（断线重连后），用 set_todos 带上原 task_id/overview_session_id 继续即可，无需新建。";
+    return "【AllDe 任务卡】检测到你已开始执行实际任务，但本对话还没有任务卡，用户在「任务」里看不到你的进度。请立即调用 set_todos(new_task=true, task_title=\"...\", todos=[...]) 建立简体中文任务卡，记下返回的 overview_session_id 与 task_id，后续更新带上它们并在结束前提交 completed / blocked / cancelled。如本对话已有任务卡（断线重连后），带上原 task_id/overview_session_id 继续即可，无需新建。";
   }
   ownerHasOpenCard(owner) {
     let lineage;
@@ -1493,9 +1526,9 @@ var BridgeTaskStore = class {
     if (changed > 0) this.persist();
     return changed;
   }
-  finishNativeChat(owner, taskId, _revision, succeeded) {
-    const task = this.tasks.get(taskId);
-    const activeReqId = this.activeChatTurns?.get?.(owner)?.requestId || (Array.isArray(task?.chatRequestIds) && task.chatRequestIds.length ? task.chatRequestIds[task.chatRequestIds.length - 1] : "");
+  finishNativeChat(owner, taskId, _revision, succeeded, requestId) {
+    const task = taskId ? this.tasks.get(taskId) : void 0;
+    const activeReqId = (typeof requestId === "string" && requestId) || this.activeChatTurns?.get?.(owner)?.requestId || (Array.isArray(task?.chatRequestIds) && task.chatRequestIds.length ? task.chatRequestIds[task.chatRequestIds.length - 1] : "");
     return this.settleChatRequestTasks(activeReqId, { owner, taskId, succeeded }) > 0;
   }
 };

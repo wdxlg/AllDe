@@ -267,10 +267,14 @@ var BridgeToolDispatcher = class {
     if (before !== task.id) this.revision_++;
     return task;
   }
-  finishNativeChatTask(owner, taskId, revision, succeeded) {
-    const settled = this.taskStore.finishNativeChat(owner, taskId, revision, succeeded);
+  finishNativeChatTask(owner, taskId, revision, succeeded, requestId) {
+    const activeReqId = typeof requestId === "string" && requestId ? requestId : (this.taskStore.activeChatTurns?.get?.(owner)?.requestId || "");
+    const settled = this.taskStore.finishNativeChat(owner, taskId, revision, succeeded, activeReqId);
     if (settled) this.revision_++;
-    const targetTask = this.taskStore.snapshot().tasks.find((t) => t.id === taskId || t.owner === owner);
+    const tasks = this.taskStore.snapshot().tasks;
+    const targetTask = taskId
+      ? tasks.find((t) => t.id === taskId)
+      : (activeReqId ? tasks.find((t) => Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(activeReqId)) : void 0);
     if (targetTask) this.deps.automation?.recordAutoHandoff?.({ owner, task: targetTask, succeeded, source: "native-chat" });
   }
   /** Local UI only; the MCP dispatcher never exposes this as a tool. */

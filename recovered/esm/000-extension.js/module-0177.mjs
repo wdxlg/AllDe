@@ -74,10 +74,13 @@ async function ocResolveSessionConfig(sessionResource, ownerId, draftPersona, ou
 function shouldCreateChatTask(hasWorkspace, merging = false) {
   return hasWorkspace && !merging;
 }
-var DUTY_TASK_PLANNING_NOTE = "Duty Single-Round Fast Path: When the user's message can be answered directly without calling workspace/execution tools (e.g. greetings, pure Q&A, short explanations), reply directly with your complete final answer in `text` in a single round without calling `set_todos` — AllDe automatically settles untouched Chat task cards. When workspace tools ARE needed, batch `set_todos` together with your first workspace `tool_calls` in the same `duty_report` (do not spend a separate round-trip on `set_todos` alone). On your final step, you may submit your complete final `text` together with terminal `set_todos` (`lifecycle: \"completed\"`) in one `duty_report(status=\"done\")` to finish in a single round.";
+var DUTY_TASK_PLANNING_NOTE = "On-Demand Task Card & Duty Fast Path: Do NOT call `set_todos` for greetings, casual chat, readiness checks, pure Q&A/explanations, or quick 1-2 step read-only lookups — reply directly with your complete final answer in `text` in a single round. Whenever you actually perform a task (editing/creating/deleting files, running commands/builds/tests/desktop actions, or multi-step 3+ investigation/development), you MUST create a Simplified Chinese task card via `set_todos(new_task=true, task_title=..., todos=[...])` (batch it with your first work `tool_calls` in the same `duty_report` or invoke directly via MCP), update it as steps finish, and on your final step submit your complete final `text` together with terminal `set_todos` (`lifecycle: \"completed\"`, or `blocked`/`cancelled` truthfully) in one `duty_report(status=\"done\")`.";
 function chatTaskInstructions(taskId, revision, dutyTurn = false) {
-  if (dutyTurn) return `${DUTY_TASK_PLANNING_NOTE} Local Chat task card handle: task_id=${taskId}, expected_revision=${revision} (only call set_todos when executing multi-step workspace tools; do not create new_task).`;
-  return `${TASK_PLANNING_PRIORITY} A local Chat task card already exists (task_id=${taskId}, expected_revision=${revision}). Update this job using that handle; do not create another new_task for the same request. Use acknowledged revisions for later updates.`;
+  if (!taskId) {
+    return dutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY;
+  }
+  if (dutyTurn) return `${DUTY_TASK_PLANNING_NOTE} Local Chat task card handle: task_id=${taskId}, expected_revision=${revision} (only update when actually executing a task; do not create another new_task).`;
+  return `${TASK_PLANNING_PRIORITY} An active local Chat task card exists (task_id=${taskId}, expected_revision=${revision}). Update this job using that handle; do not create another new_task for the same request. Use acknowledged revisions for later updates.`;
 }
 import { CODEX_BETA_HEADER, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager } from "./module-0162.mjs";
 
@@ -3643,11 +3646,15 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (ocDutyTurn) ocLive.duty = true; // watch-no-tok-20261128
     ocAgentsView?.start(ocLive.key, { title: String(request?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(selectedModel || ""), workspace: workspaceRoot3, usage: () => ocLiveTurnSnapshot(ocLive) });
     output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}`);
+    // On-demand task card: never eagerly create an empty placeholder card on every chat message.
+    // The AI creates a real card via set_todos only when actually executing a task; noteChatRequest binds this turn's requestId automatically.
     let chatTask;
+    const chatTaskPolicyEnabled = shouldCreateChatTask(toolRoot, branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested && allowedTools.includes("set_todos");
     const finishChatPlaceholder = (succeeded) => {
-      if (!chatTask) return;
+      if (codeWorktree || backgroundRun || textMerge) return;
       try {
-        chatTaskBridge.finishNativeChatTask(chatTaskOwnerId, chatTask.id, chatTask.revision, succeeded);
+        const reqId = typeof request?.id === "string" && request.id ? request.id : void 0;
+        chatTaskBridge.finishNativeChatTask(chatTaskOwnerId, chatTask?.id, chatTask?.revision, succeeded, reqId);
       } catch (error2) {
         output2.appendLine(`[native-chat] task card finalization failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
@@ -3662,13 +3669,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         const ocTurnSessRes = ocSessionResourceString(request?.sessionResource);
         if (ocTurnSessRes) {
           try { globalThis.__ocDuty?.endSessionUse?.(ocTurnSessRes, { cancelDirect: true }); } catch {}
-        }
-      }
-      if (shouldCreateChatTask(Boolean(folder), branchPlan?.kind === "merge") && !codeWorktree && !backgroundRun && !token.isCancellationRequested) {
-        try {
-          chatTask = chatTaskBridge.ensureNativeChatTask(chatTaskOwnerId, chatOverviewModel, prompt);
-        } catch (error2) {
-          output2.appendLine(`[native-chat] task card startup failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
         }
       }
       try {
@@ -3744,8 +3744,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       // 规则和 hook 附加内容放进本轮用户消息，不改系统提示，前缀缓存不受影响。
       let ocExtraPromptContext = "";
       let ocAgentsInstructions;
-      // AllDe context-fixes step02: 记忆增量（简报缓存之后新增的条目）与任务卡句柄（每轮变化的 revision）放本轮用户消息，不改 system。
-      if (!textMerge && chatTask) ocExtraPromptContext += `\n\n<task_card>\n${ocDutyTurn ? `Local Chat task card: task_id=${chatTask.id}, expected_revision=${chatTask.revision}. If no workspace tools are needed, reply directly in text without calling set_todos (AllDe auto-completes this card). If calling workspace tools, batch set_todos in the same tool_calls array, and on completion pass final text + set_todos(lifecycle="completed") together in one duty_report.` : `A local Chat task card already exists (task_id=${chatTask.id}, expected_revision=${chatTask.revision}). Update this job using that handle; do not create another new_task for the same request. Use acknowledged revisions for later updates.`}\n</task_card>`;
+      // AllDe context-fixes step02: 记忆增量（简报缓存之后新增的条目）与任务卡按需创建策略放本轮用户消息，不改 system。
+      if (!textMerge && chatTaskPolicyEnabled) ocExtraPromptContext += `\n\n<task_card>\n${ocDutyTurn ? `On-demand task card: Do NOT call set_todos for casual chat, greetings, pure Q&A, or 1-2 quick read-only lookups—reply directly in text. When actually performing a task (file edits, commands, desktop actions, or 3+ step investigation/development), you MUST create a Simplified Chinese card via set_todos(new_task=true, task_title="...", todos=[...]) (batch it with your first work tool_calls or call via MCP), update progress as steps finish, and on completion pass final text + set_todos(lifecycle="completed") together in one duty_report.` : `On-demand task card: No task card has been created yet. Do NOT call set_todos for greetings, casual chat, pure Q&A/explanations, or 1-2 quick read-only lookups. Whenever you actually perform a task (editing/creating files, running commands/builds/tests/desktop actions, delegating subagents, or 3+ step investigation/debugging/development), you MUST call set_todos(new_task=true, task_title="...", todos=[...]) alongside your first work tool call, keep it updated as steps progress, and close it with lifecycle="completed" (or "blocked"/"cancelled" truthfully) before your final answer.`}\n</task_card>`;
       if (typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
       // meow-borrow-20261125 item1: run_command jobs that finished after the last turn ended /*meow:jobturn*/
       try { const ocJobs = textMerge ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
@@ -4229,7 +4229,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         // dsh-subagents: 对话「子智能体」选项——关闭时不提供子智能体工具；深度/并行上限/子智能体模型/可选模型只在与默认不同时传
         ...ocSubagentRunParams(ocSubagentOpts, ocSubagentModel, ocSubagentChoices, { provider: selectedVendor ?? "allde", model: selectedProviderModelId }),
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],
-        modeInstructions: (textMerge ? "Multi-model merge: you are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTask ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
+        modeInstructions: (textMerge ? "Multi-model merge: you are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTaskPolicyEnabled ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
 
 ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,
