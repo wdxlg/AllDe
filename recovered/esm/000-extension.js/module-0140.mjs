@@ -408,11 +408,11 @@ var OC_PERMISSION_FREE_TOOL_NAMES = ["read_files", "read_image", "present_files"
 var OC_PERMISSION_ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["get_command_output", "wait", "bridge_ask_user", ...OC_PERMISSION_FREE_TOOL_NAMES]);
 // 各模式下「跟随模式」的默认决策；"own" = 按自定义工具定义文件自己的 confirm 设置
 var OC_PERMISSION_MODE_DEFAULTS = {
-  ask: { terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", memoryWrite: "allow", collab: "allow", mcpConfig: "ask", custom: "own", mcp: "ask", worktreeEdit: "allow", other: "allow" },
-  auto: { terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
+  ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", memoryWrite: "allow", collab: "allow", mcpConfig: "ask", custom: "own", mcp: "ask", worktreeEdit: "allow", other: "allow" },
+  auto: { danger: "ask", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
   // 全自动：工具权限与「自动允许」相同（与工作台 module-2812 一致）；另外提问自动采用推荐项、交接自动发送
-  fullAuto: { terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
-  readonly: { terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", memoryWrite: "deny", collab: "deny", mcpConfig: "deny", custom: "deny", mcp: "deny", worktreeEdit: "deny", other: "deny" }
+  fullAuto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", memoryWrite: "allow", collab: "allow", mcpConfig: "allow", custom: "own", mcp: "allow", worktreeEdit: "allow", other: "allow" },
+  readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", memoryWrite: "deny", collab: "deny", mcpConfig: "deny", custom: "deny", mcp: "deny", worktreeEdit: "deny", other: "deny" }
 };
 var OC_PERMISSION_TOOL_CATEGORY = /* @__PURE__ */ new Map();
 for (const [category, names] of Object.entries(OC_PERMISSION_CATEGORY_TOOL_NAMES)) for (const name of names) OC_PERMISSION_TOOL_CATEGORY.set(name, category);
@@ -495,6 +495,13 @@ function resolveOcChatToolPermission(settings, name, options = {}) {
   return { decision: defaults[category] ?? defaults.other, source: "mode", category };
 }
 /** 全自动作答：返回 { optionId, label, custom }。优先 recommended=true / recommended_option_id；都没有时取第一个选项；没有选项时自由文本回答。 */
+// fullauto-danger-20261208: 「权限」›「更多」›「危险操作」（删除、写到工作区外、会删除东西的命令、对外发送数据）。
+// 单独设置时按设置；跟随模式时：每次询问 / 自动允许 = 询问，全自动 = 允许，只读 = 禁止。工具单独设为「允许」时仍跳过高风险判断。
+function ocDangerDecision(settings) {
+  const explicit = settings?.categories?.danger;
+  if (explicit === "allow" || explicit === "ask" || explicit === "deny") return explicit;
+  return (OC_PERMISSION_MODE_DEFAULTS[settings?.mode] ?? OC_PERMISSION_MODE_DEFAULTS.ask).danger ?? "ask";
+}
 var OC_FULL_AUTO_FREE_TEXT = "\u8bf7\u6309\u4f60\u63a8\u8350\u7684\u65b9\u6848\u7ee7\u7eed";
 function pickOcRecommendedAnswer(question) {
   const options = Array.isArray(question?.options) ? question.options.filter((option) => option && (option.id !== void 0 || option.label !== void 0)) : [];
@@ -513,7 +520,7 @@ function strictestOcPermission(decisions) {
   }
   return best;
 }
-var OC_PERMISSION_CATEGORY_LABELS = { always: "\u65e0\u9700\u6743\u9650", terminal: "\u7ec8\u7aef\u547d\u4ee4", edit: "\u4fee\u6539\u6587\u4ef6", read: "\u8bfb\u53d6\u6587\u4ef6", search: "\u641c\u7d22\u4e0e\u5217\u76ee\u5f55", diagnostics: "\u8bca\u65ad\u4e0e LSP", screen: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", desktop: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", memoryRead: "\u8bfb\u53d6\u8bb0\u5fc6\u4e0e\u6280\u80fd", memoryWrite: "\u5199\u5165\u8bb0\u5fc6", tasks: "\u4efb\u52a1\u5361\u4e0e\u8ba1\u5212", collab: "Bridge \u534f\u4f5c\u4e0e\u89c4\u5219", mcpConfig: "\u914d\u7f6e MCP \u670d\u52a1\u5668", custom: "\u81ea\u5b9a\u4e49\u5de5\u5177", mcp: "MCP \u5de5\u5177", branchCommand: "\u591a\u6a21\u578b\u540e\u53f0\u5206\u652f\u00b7\u7ec8\u7aef\u547d\u4ee4", worktreeEdit: "\u9694\u79bb\u5de5\u4f5c\u6811\u6539\u52a8", other: "\u5176\u4ed6\u5de5\u5177" };
+var OC_PERMISSION_CATEGORY_LABELS = { danger: "\u5371\u9669\u64cd\u4f5c", always: "\u65e0\u9700\u6743\u9650", terminal: "\u7ec8\u7aef\u547d\u4ee4", edit: "\u4fee\u6539\u6587\u4ef6", read: "\u8bfb\u53d6\u6587\u4ef6", search: "\u641c\u7d22\u4e0e\u5217\u76ee\u5f55", diagnostics: "\u8bca\u65ad\u4e0e LSP", screen: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", desktop: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", memoryRead: "\u8bfb\u53d6\u8bb0\u5fc6\u4e0e\u6280\u80fd", memoryWrite: "\u5199\u5165\u8bb0\u5fc6", tasks: "\u4efb\u52a1\u5361\u4e0e\u8ba1\u5212", collab: "Bridge \u534f\u4f5c\u4e0e\u89c4\u5219", mcpConfig: "\u914d\u7f6e MCP \u670d\u52a1\u5668", custom: "\u81ea\u5b9a\u4e49\u5de5\u5177", mcp: "MCP \u5de5\u5177", branchCommand: "\u591a\u6a21\u578b\u540e\u53f0\u5206\u652f\u00b7\u7ec8\u7aef\u547d\u4ee4", worktreeEdit: "\u9694\u79bb\u5de5\u4f5c\u6811\u6539\u52a8", other: "\u5176\u4ed6\u5de5\u5177" };
 // AllDe p28: 高风险工具调用识别（自动允许 / 全自动下仍须在对话内确认）：删除文件、写到工作区外、会删除东西的终端命令、向外发送数据的网络操作。
 // 只做保守的文本判断：宁可多问一次，也不放过；用户把该工具单独设为「允许」（或终端白名单里有完全相同的命令）时不拦。
 var OC_DG_DELETE_HEADS = /* @__PURE__ */ new Set(["rm", "rmdir", "del", "erase", "rd", "ri", "unlink", "shred", "rimraf", "trash", "remove-item", "clear-content", "format", "format-volume", "clear-disk", "initialize-disk", "wipefs", "diskpart"]);
@@ -808,4 +815,4 @@ function ocDangerousCustomToolReason(tool, args, roots) {
     return "\u65e0\u6cd5\u5224\u65ad\u98ce\u9669";
   }
 }
-export { BRIDGE_SERVER_INSTRUCTIONS_COMPACT, ocDangerousToolCall, ocDangerousCustomToolReason, readOcChatPermissionSettings, ocOwnerSessionPermission, resolveOcChatToolPermission, pickOcRecommendedAnswer, OC_FULL_AUTO_FREE_TEXT, ocChatToolCategory, strictestOcPermission, OC_PERMISSION_CATEGORY_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, OC_PERMISSION_ALWAYS_ALLOWED, bridgeHostInstructions, resolveBridgeToolConcurrency, MAX_REQUEST_BYTES, MAX_ACTIVITY, MAX_TODOS, SESSION_IDLE_TIMEOUT_MS, SESSION_PRUNE_INTERVAL_MS, MAX_SESSIONS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS, SESSION_EVENT_STORE_LIMIT, BRIDGE_HOST_PLATFORM_RULES, BRIDGE_HOST_QUOTING_RULES, BRIDGE_HOST_SCRIPTING_RULES, BRIDGE_HOST_TERMINAL_RULES, BRIDGE_HOST_INSTRUCTIONS, BRIDGE_MCP_TOOL_INSTRUCTIONS, BRIDGE_LOCAL_ONLY_NOTE, BRIDGE_SERVER_INSTRUCTIONS, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_BRIDGE_TOOL_CONCURRENCY, BRIDGE_TOOL_CONCURRENCY_SETTING, SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, CONFIGURE_MCP_TOOL, BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES };
+export { BRIDGE_SERVER_INSTRUCTIONS_COMPACT, ocDangerousToolCall, ocDangerDecision, ocDangerousCustomToolReason, readOcChatPermissionSettings, ocOwnerSessionPermission, resolveOcChatToolPermission, pickOcRecommendedAnswer, OC_FULL_AUTO_FREE_TEXT, ocChatToolCategory, strictestOcPermission, OC_PERMISSION_CATEGORY_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, OC_PERMISSION_ALWAYS_ALLOWED, bridgeHostInstructions, resolveBridgeToolConcurrency, MAX_REQUEST_BYTES, MAX_ACTIVITY, MAX_TODOS, SESSION_IDLE_TIMEOUT_MS, SESSION_PRUNE_INTERVAL_MS, MAX_SESSIONS, SESSION_KEEPALIVE_INTERVAL_MS, SESSION_RETRY_INTERVAL_MS, SESSION_EVENT_STORE_LIMIT, BRIDGE_HOST_PLATFORM_RULES, BRIDGE_HOST_QUOTING_RULES, BRIDGE_HOST_SCRIPTING_RULES, BRIDGE_HOST_TERMINAL_RULES, BRIDGE_HOST_INSTRUCTIONS, BRIDGE_MCP_TOOL_INSTRUCTIONS, BRIDGE_LOCAL_ONLY_NOTE, BRIDGE_SERVER_INSTRUCTIONS, DEFAULT_BRIDGE_TOOL_CONCURRENCY, MAX_BRIDGE_TOOL_CONCURRENCY, BRIDGE_TOOL_CONCURRENCY_SETTING, SET_TODOS_TOOL, UPDATE_PLAN_TOOL, REPORT_PROGRESS_TOOL, CONFIGURE_MCP_TOOL, BRIDGE_BATCH_TOOL, BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES };

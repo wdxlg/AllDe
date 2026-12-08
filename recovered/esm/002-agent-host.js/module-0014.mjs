@@ -288,6 +288,7 @@ function parseAgentRunInput(params) {
     retries: Number.isInteger(row.retries) ? Number(row.retries) : void 0,
     // hark-auto-retry-20261206: 对话出错时整步自动重试的最多次数（0 关闭）
     autoRetry: Number.isInteger(row.autoRetry) ? Math.max(0, Math.min(10, Number(row.autoRetry))) : void 0,
+    fullAuto: row.fullAuto === true ? true : void 0, // fullauto-nonstop-20261208
     deepSeek: typeof row.deepSeek === "boolean" ? row.deepSeek : void 0,
     imageInput: typeof row.imageInput === "boolean" ? row.imageInput : void 0,
     thinking: row.thinking === "enabled" || row.thinking === "disabled" ? row.thinking : void 0,

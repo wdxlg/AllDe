@@ -2,7 +2,7 @@
 // Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: extensions/allde/src/runtime-client.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
-import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocChatToolCategory, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission, strictestOcPermission } from "./module-0140.mjs";
+import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocChatToolCategory, ocDangerDecision, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission, strictestOcPermission } from "./module-0140.mjs";
 import { fetchWithExtensionHostPolicyOnce } from "./module-0106.mjs";
 import { ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
 import { globalSkillsDirectory } from "./module-0025.mjs";
@@ -302,7 +302,13 @@ var RuntimeClient = class {
   // AllDe p28: 高风险判断——工具单独设为「允许」的跳过；bridge_batch 逐项检查
   ocDangerReason(context, settings, options, name, args) {
     // session-always-allow-20261206: 全自动 = 默认全部允许，不做高风险确认（覆盖 agent-host 的危险命令询问与 runtime-client 工具）
-    if (settings?.mode === "fullAuto") return void 0;
+    // fullauto-danger-20261208: 按「危险操作」类别：允许 = 不做高风险确认（全自动默认），询问 = 确认，禁止 = 由调用方直接拒绝
+    if (ocDangerDecision(settings) === "allow") return void 0;
+    // agent-host 自己识别出的高危命令（_danger）：扩展这边的规则没认出来时也按它处理
+    if (args && typeof args === "object" && typeof args._danger === "string" && args._danger) {
+      const ocOwn = resolveOcChatToolPermission(settings, name, options);
+      if (!(ocOwn.decision === "allow" && ocOwn.source === "tool")) return args._danger;
+    }
     const roots = context?.isolatedRoot ? [context.isolatedRoot] : [...Array.isArray(context?.defaultWorkspaceRoots) ? context.defaultWorkspaceRoots : [], ...context?.defaultWorkspaceRoot ? [context.defaultWorkspaceRoot] : []].filter((root) => typeof root === "string" && root);
     const calls = name === "bridge_batch" ? (Array.isArray(args?.calls) ? args.calls : []).map((call) => [typeof call?.tool === "string" ? call.tool : "", call?.arguments ?? call?.args ?? {}]) : [[name, args]];
     for (const [tool, toolArgs] of calls) {
@@ -351,6 +357,7 @@ var RuntimeClient = class {
       const decision = verdict.decision === "own" ? "allow" : verdict.decision;
       if (decision === "deny") return { result: { allowed: false, reason: "denied by chat permission settings" } };
       const reason = this.ocDangerReason(context, settings, options, name, args);
+      if (reason && ocDangerDecision(settings) === "deny") return { result: { allowed: false, reason: `AllDe \u6743\u9650\u8bbe\u7f6e\u7981\u6b62\u5371\u9669\u64cd\u4f5c\uff1a${reason}` } }; // fullauto-danger-20261208
       if (decision === "allow" && !reason) return { result: { allowed: true, reason: "allowed by chat permission settings" } };
       return { reason };
     } catch {
@@ -450,6 +457,7 @@ var RuntimeClient = class {
     if (decision === "allow" && !(ideTool && !context.background) && !(context.background && (name === "run_command" || name === "send_command_input"))) {
       const ocDanger = this.ocDangerReason(context, settings, options, name, args);
       if (ocDanger) {
+        if (ocDangerDecision(settings) === "deny") throw new Error(`PERMISSION_DENIED: the user's chat permission settings block dangerous operations (${ocDanger}). Nothing was run. Do not retry it or work around it with another tool; explain what you intended to do instead.`); // fullauto-danger-20261208
         decision = "ask";
         message2 = `${message2}\uff08\u9ad8\u98ce\u9669\uff1a${ocDanger}\uff09`;
       }

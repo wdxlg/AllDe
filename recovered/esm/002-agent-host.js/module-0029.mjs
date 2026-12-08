@@ -1676,7 +1676,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // hark-texttool-retry-20261206: 工具调用写成普通文本时连续自动重试的次数（有真正的工具调用后清零）
     let ocTextToolRetryUsed = 0;
     // hark-auto-retry-20261206: 同一步连续出错的自动重试次数（模型某一步成功后清零）；值守模型是外部 AI，不重试
-    const ocAutoRetryMax = isDutyModel ? 0 : boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
+    // fullauto-nonstop-20261208: 全自动不限重试次数；任何模型请求错误都重试（手动停止仍立即生效）
+    const ocFullAuto = !isDutyModel && input2.fullAuto === true;
+    let ocRepeatLoopRetries = 0;
+    const ocAutoRetryMax = isDutyModel ? 0 : ocFullAuto ? Infinity : boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
     let ocAutoRetryUsed = 0;
     const ocTextToolRetryMax = Math.max(1, ocAutoRetryMax);
     // hark-retry-dedup-20261206: 回复中途断开后重试——断开前已经显示给用户的文本（重试成功后并入这一步的回复），
@@ -2006,13 +2009,23 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           step -= 1;
           continue;
         } else {
+          // fullauto-nonstop-20261208: 全自动下输出循环不结束本轮：丢掉重复的输出，提醒模型换个方式接着做
+          if (error2?.code === "OC_REPEAT_LOOP" && ocFullAuto && !input2.signal?.aborted) {
+            ocDropRetryNote();
+            ocShownThisAttempt = "";
+            ocRepeatLoopRetries += 1;
+            emitTrace({ type: "auto_retry", step, data: { attempt: ocRepeatLoopRetries, max: 0, unlimited: true, delayMs: 0, kind: "repeat_loop", reason: "\u6a21\u578b\u8f93\u51fa\u5faa\u73af\u91cd\u590d\uff0c\u5df2\u8981\u6c42\u6362\u4e2a\u65b9\u5f0f\u7ee7\u7eed" } });
+            messages.push({ role: "user", content: "<system-reminder>\nYour previous output started repeating the same text in a loop and was cut off; that output was discarded. Do not repeat it. Continue the task from where you actually are, changing approach if needed.\n</system-reminder>" });
+            step -= 1;
+            continue;
+          }
           if (error2?.code === "OC_REPEAT_LOOP") {
             emitTrace({ type: "model_delta", step, data: { content: "\n\n> [!WARNING] 检测到模型输出循环重复\n> 同一大段文本已连续重复多次，AllDe 已自动中止本轮输出。可以发送“继续”重试，或换个说法。\n" } });
             ocDropRetryNote(); // hark-retry-dedup-20261206: 重试用的临时消息不留在对话历史里
             return { status: "completed", answer: ocRetryCarry + (error2.partialAnswer || ""), answerStreamed: Boolean(input2.onTrace), trace, toolNames, ...contextCheckpointResult(), ...ocTurnReplayResult(input2, messages, cs) };
           }
           // hark-auto-retry-20261206: 可恢复的错误（回复中途断开、网络错误、5xx/限流、等待超时）：消息历史不变，整步重新请求
-          if (ocAutoRetryUsed < ocAutoRetryMax && !input2.signal?.aborted && ocAutoRetryable(error2)) {
+          if (ocAutoRetryUsed < ocAutoRetryMax && !input2.signal?.aborted && (ocAutoRetryable(error2) || ocFullAuto && error2?.code !== "OC_REPEAT_LOOP")) {
             ocAutoRetryUsed += 1;
             // hark-retry-dedup-20261206: 断开前已经显示的文本留着；下次请求带上它，要求模型从断开处接着写
             ocCarryAttempt(ocShownThisAttempt, ocThinkThisAttempt, ocToolArgsThisAttempt); // retry-resume-20261208:carry
@@ -2025,7 +2038,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             const ocRetryDelay = ocAutoRetryDelayMs(ocAutoRetryUsed, error2);
             const ocRetryReason = ocAutoRetryReason(error2);
             console.error(`[agent-host] model step ${step} failed (${ocRetryReason}); auto retry ${ocAutoRetryUsed}/${ocAutoRetryMax} in ${ocRetryDelay} ms`);
-            emitTrace({ type: "auto_retry", step, data: { attempt: ocAutoRetryUsed, max: ocAutoRetryMax, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, continued: ocRetryCarry.length, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} } });
+            emitTrace({ type: "auto_retry", step, data: { attempt: ocAutoRetryUsed, max: ocFullAuto ? 0 : ocAutoRetryMax, ...ocFullAuto ? { unlimited: true } : {}, delayMs: ocRetryDelay, reason: ocRetryReason, partial: streamedOutput, continued: ocRetryCarry.length, ...error2 instanceof ModelStreamTimeoutError ? { timeoutKind: error2.timeoutKind } : {} } });
             await retryDelay(ocAutoRetryUsed, input2.signal, ocRetryDelay);
             step -= 1;
             continue;
@@ -2142,7 +2155,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           if (ocTextToolRetryUsed < ocTextToolRetryMax && !input2.signal?.aborted) {
             ocTextToolRetryUsed += 1;
             console.error(`[agent-host] step ${step}: tool calls were written as plain text; auto retry ${ocTextToolRetryUsed}/${ocTextToolRetryMax}`);
-            emitTrace({ type: "auto_retry", step, data: { attempt: ocTextToolRetryUsed, max: ocTextToolRetryMax, delayMs: 0, kind: "text_tool", reason: "工具调用写成了普通文本，已要求改用正确格式" } });
+            emitTrace({ type: "auto_retry", step, data: { attempt: ocTextToolRetryUsed, max: ocFullAuto ? 0 : ocTextToolRetryMax, ...ocFullAuto ? { unlimited: true } : {}, delayMs: 0, kind: "text_tool", reason: "工具调用写成了普通文本，已要求改用正确格式" } });
             messages.push({ role: "assistant", content: ocStripped, ...deepSeekThinking ? { reasoning_content: typeof message.reasoning_content === "string" ? message.reasoning_content : "" } : {} });
             messages.push({ role: "user", content: "<system-reminder>\nYour previous reply wrote tool calls as plain text (for example invoke/parameter tags, function_calls, tool_call, or gw_tool_call with invalid JSON) and/or invented tool results. Nothing was executed and any results shown there are fabricated. Never write tool results yourself. The user already sees the text you wrote outside the tool markup, so do not write it again. If you need a tool, emit each call exactly in the required tool-call format with valid, balanced JSON, then stop and wait for the real result. Otherwise answer without any tool markup.\n</system-reminder>" });
             // 用户已经看到工具标记以外的文字（扩展把标记隐藏了），重来时去掉重复的开头；连续重试时累加
@@ -2483,7 +2496,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           }
           const ocWhat = ocKind === "fail" ? `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u5931\u8d25\u4e86 ${ocCount} \u6b21` : `${ocName} \u7528\u5b8c\u5168\u76f8\u540c\u7684\u53c2\u6570\u8c03\u7528\u4e86 ${ocCount} \u6b21\uff0c\u7ed3\u679c\u5b8c\u5168\u6ca1\u53d8`;
           let ocVerdict;
-          if (typeof input2.askLoopGuard === "function") {
+          // fullauto-nonstop-20261208: 全自动不停下来问，也不停止：清零计数、提醒模型换个做法继续
+          if (ocFullAuto) {
+            ocVerdict = { allowed: true, reason: "full-auto" };
+          } else if (typeof input2.askLoopGuard === "function") {
             try {
               ocVerdict = await input2.askLoopGuard(`AI \u4f3c\u4e4e\u5728\u539f\u5730\u6253\u8f6c\uff1a${ocWhat}\u3002\u8981\u8ba9\u5b83\u7ee7\u7eed\u5417\uff1f`, `\u53c2\u6570\uff1a${ocArgsShown}\n\n\u6700\u8fd1\u4e00\u6b21\u7ed3\u679c\uff1a${ocLast}\n\n\u5141\u8bb8 = \u7ee7\u7eed\uff08\u91cd\u65b0\u8ba1\u6570\uff09\uff1b\u62d2\u7edd = \u672c\u8f6e\u505c\u5728\u8fd9\u91cc`);
             } catch (error2) {

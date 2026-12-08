@@ -86,13 +86,13 @@ var OC_PERMISSION_CATEGORY_OF = /* @__PURE__ */ new Map([
 // 无需权限的工具（与扩展 module-0140 的 OC_PERMISSION_ALWAYS_ALLOWED 一致）：读取文件、搜索与列目录、诊断与 LSP、读取记忆与技能、任务卡与计划，三种模式都允许；旧的类别 / 单工具设置忽略
 var OC_PERMISSION_ALWAYS_NAMES = /* @__PURE__ */ new Set(["get_command_output", "wait", ...["read_files", "read_image", "present_files", "find_files", "search_files", "list_directory", "get_diagnostics", "lsp", "bridge_memory_brief", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_status", "bridge_memory_digest", "bridge_memory_selftest", "list_skills", "bridge_search_sessions", "set_todos", "update_plan", "report_progress"]]);
 var OC_PERMISSION_MODE_DEFAULTS = {
-  ask: { terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", mcp: "ask", other: "ask" },
-  auto: { terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
+  ask: { danger: "ask", terminal: "ask", edit: "ask", screen: "allow", desktop: "ask", mcpConfig: "ask", mcp: "ask", other: "ask" },
+  auto: { danger: "ask", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
   // 全自动：工具权限与「自动允许」完全相同（提问自动选推荐项、交接自动发送由 askQuestions 工具与 chatWidget 按同一设置处理）
-  fullAuto: { terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
-  readonly: { terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", mcpConfig: "deny", mcp: "deny", other: "deny" }
+  fullAuto: { danger: "allow", terminal: "allow", edit: "allow", screen: "allow", desktop: "allow", mcpConfig: "allow", mcp: "allow", other: "allow" },
+  readonly: { danger: "deny", terminal: "deny", edit: "deny", screen: "deny", desktop: "deny", mcpConfig: "deny", mcp: "deny", other: "deny" }
 };
-var OC_PERMISSION_CATEGORY_LABEL = { terminal: "\u7ec8\u7aef\u547d\u4ee4", edit: "\u4fee\u6539\u6587\u4ef6", screen: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", desktop: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", mcpConfig: "\u914d\u7f6e MCP \u670d\u52a1\u5668", mcp: "MCP \u5de5\u5177" };
+var OC_PERMISSION_CATEGORY_LABEL = { danger: "\u5371\u9669\u64cd\u4f5c", terminal: "\u7ec8\u7aef\u547d\u4ee4", edit: "\u4fee\u6539\u6587\u4ef6", screen: "\u5c4f\u5e55/\u6444\u50cf\u5934\u67e5\u770b", desktop: "\u684c\u9762\u63a7\u5236\uff08\u952e\u9f20/\u7a97\u53e3\uff09", mcpConfig: "\u914d\u7f6e MCP \u670d\u52a1\u5668", mcp: "MCP \u5de5\u5177" };
 var OC_PERMISSION_RANK = { allow: 0, ask: 1, deny: 2 };
 var OC_PERMISSION_LABEL = { allow: "\u5141\u8bb8", ask: "\u8be2\u95ee", deny: "\u7981\u6b62" };
 function ocNormalizePermission(value2) {
@@ -521,13 +521,17 @@ function ocToolPermissionDecision(configurationService, toolData, parameters, ro
   const base = ocToolPermissionDecisionBase(configurationService, toolData, parameters);
   if (!toolData || base?.decision !== "allow") return base;
   // session-always-allow-20261206: 全自动 = 默认全部允许，不再做高风险确认（单个工具设为询问 / 禁止仍由 Base 决策优先执行）
-  if (ocChatPermissionMode(configurationService) === "fullAuto") return base;
+  // fullauto-danger-20261208: 按「权限」›「更多」›「危险操作」：允许 = 不确认（全自动默认），询问 = 确认，禁止 = 拒绝
+  const ocDangerModeDefaults = OC_PERMISSION_MODE_DEFAULTS[ocChatPermissionMode(configurationService)] ?? OC_PERMISSION_MODE_DEFAULTS.ask;
+  const ocDangerDec = ocNormalizePermission(ocPermissionMap(configurationService.getValue("allde.chat.categoryPermissions")).danger) ?? ocDangerModeDefaults.danger ?? "ask";
+  if (ocDangerDec === "allow") return base;
   let reason;
   try {
     reason = ocDangerousWorkbenchToolReason(configurationService, toolData, parameters, roots ?? []);
   } catch {
     reason = "\u65e0\u6cd5\u5224\u65ad\u98ce\u9669";
   }
+  if (reason && ocDangerDec === "deny") return { decision: "deny", reason: `AllDe \u6743\u9650\uff1a\u5371\u9669\u64cd\u4f5c\u8bbe\u4e3a\u7981\u6b62\uff1a${reason}`, danger: reason };
   return reason ? { decision: "ask", reason: `AllDe \u9ad8\u98ce\u9669\u64cd\u4f5c\u9700\u786e\u8ba4\uff08\u81ea\u52a8\u5141\u8bb8\u4e0d\u9002\u7528\uff09\uff1a${reason}`, danger: reason } : base;
 }
 

@@ -2,7 +2,7 @@
 // Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: extensions/allde/src/native-chat.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
-import { BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocDangerousCustomToolReason, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission } from "./module-0140.mjs";
+import { BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocDangerDecision, ocDangerousCustomToolReason, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission } from "./module-0140.mjs";
 import { ocReplayToolId, /* replay-fix-20261208:import */ ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
 import { ALLDE_BRANCH_GROUP_METADATA_KEY, branchGroupMetadata } from "./module-0163.mjs";
 import { buildMergePrompt, resolveMergeModelReference } from "./module-0181.mjs";
@@ -1648,9 +1648,12 @@ function prepareOcCustomTools(workspaceRoot, stream, output2, ownerId) {
       const ocFullAuto = ocPermSettings.mode === "fullAuto" && ocVerdict.decision !== "ask";
       if (ocVerdict.decision === "deny") return { text: `PERMISSION_DENIED：用户在对话面板「权限」中禁止了 ${tool.toolName}。不要重复调用，直接说明情况。`, isError: true };
       // AllDe p28: 会删除 / 对外发送 / 写到工作区外的自定义工具，除非单独设为允许，否则每次确认
-      const ocDanger = ocFullAuto || ocVerdict.decision === "allow" && ocVerdict.source === "tool" ? void 0 : ocDangerousCustomToolReason(tool, args, vscode19.workspace.workspaceFolders?.map((item) => item.uri.fsPath) ?? []);
+      // fullauto-danger-20261208: 高风险判断按「危险操作」类别（全自动默认允许）
+      const ocDangerDec = ocDangerDecision(ocPermSettings);
+      const ocDanger = ocDangerDec === "allow" || ocVerdict.decision === "allow" && ocVerdict.source === "tool" ? void 0 : ocDangerousCustomToolReason(tool, args, vscode19.workspace.workspaceFolders?.map((item) => item.uri.fsPath) ?? []);
+      if (ocDanger && ocDangerDec === "deny") return { text: `PERMISSION_DENIED：用户在「权限」›「更多」里禁止了危险操作（${ocDanger}），${tool.toolName} 没有执行。不要重复调用，直接说明情况。`, isError: true };
       const ocForceAsk = ocVerdict.decision === "ask" || Boolean(ocDanger);
-      const ocSkipAsk = ocFullAuto || ocVerdict.decision === "allow" && ocVerdict.source !== "mode" && !ocDanger;
+      const ocSkipAsk = ocFullAuto && !ocDanger || ocVerdict.decision === "allow" && ocVerdict.source !== "mode" && !ocDanger;
       if (!ocSkipAsk && (ocForceAsk || tool.confirm === "always" || tool.confirm === "first" && !ocCustomConfirmedTools.has(confirmKey))) {
         const ocOnce = ocForceAsk || tool.confirm !== "first";
         const detail = `${tool.run.type === "http" ? `${tool.run.method ?? "POST"} ${tool.run.url}` : tool.run.command}\n\n参数：${ocClipText(JSON.stringify(args, null, 2), 1500)}\n\n定义文件：${tool.file}`;
@@ -2328,7 +2331,13 @@ function ocBackgroundCommandPermission(name, isolated, args, root, ownerId) {
   const where = verdict.source === "tool" ? `\u5355\u4e2a\u5de5\u5177 ${name}` : verdict.source === "category" ? OC_PERMISSION_CATEGORY_LABELS[verdict.category] ?? verdict.category : "\u5f53\u524d\u6a21\u5f0f";
   if (verdict.decision === "deny") return Promise.resolve({ allowed: false, reason: `AllDe \u6743\u9650\u8bbe\u7f6e\u7981\u6b62\uff08${where}\uff09` });
   // AllDe p28: 允许（模式 / 类别）下会删除、写到工作区外或对外发送的命令，退回逐次确认；全自动不再确认（session-always-allow-20261206）
-  if (verdict.decision === "allow" && verdict.source !== "tool" && ocPermSettings.mode !== "fullAuto" && ocDangerousToolCall(name, args, root ? [root] : [], { isolated })) return void 0;
+  // fullauto-danger-20261208: 高风险命令按「危险操作」类别：允许 = 不确认（全自动默认），询问 = 逐次确认，禁止 = 直接拒绝
+  const ocDangerDec = ocDangerDecision(ocPermSettings);
+  if (verdict.source !== "tool" && ocDangerDec !== "allow") {
+    const ocDangerWhy = ocDangerousToolCall(name, args, root ? [root] : [], { isolated });
+    if (ocDangerWhy && ocDangerDec === "deny") return Promise.resolve({ allowed: false, reason: `AllDe \u6743\u9650\u8bbe\u7f6e\u7981\u6b62\u5371\u9669\u64cd\u4f5c\uff08${ocDangerWhy}\uff09` });
+    if (ocDangerWhy && verdict.decision === "allow") return void 0;
+  }
   if (verdict.decision === "allow") return Promise.resolve({ allowed: true, reason: `AllDe \u6743\u9650\u8bbe\u7f6e\u5141\u8bb8\uff08${where}\uff09`, auto: true });
   return void 0;
 }
@@ -4184,6 +4193,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         retries: effectiveRuntimeModel.retries,
         // hark-auto-retry-20261206: 值守模型是外部 AI，不自动重试
         autoRetry: ocDutyModelTurn ? 0 : ocChatAutoRetryMax(),
+        // fullauto-nonstop-20261208: 全自动——出错一直重试、输出循环与重复调用保护都不结束本轮（只有手动停止、关闭软件或任务完成才停）
+        ...!ocDutyModelTurn && ocPermission.mode === "fullAuto" ? { fullAuto: true } : {},
         deepSeek: effectiveRuntimeModel.deepSeek,
         imageInput: effectiveRuntimeModel.imageInput,
         thinking: effectiveRuntimeModel.thinking,
@@ -4315,7 +4326,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
           try { const ocRest = ocTextToolFilter.flush(); if (ocRest) stream.markdown(ocRest); } catch {} // leak-guard: 断开前缓存的半段文本先放出，不混进重试后的回复
           closeOpenThinking();
           const why = retry.timeoutKind ? `\u7B49\u5F85${timeoutKindLabel(retry.timeoutKind)}\u65F6\u8D85\u65F6` : String(retry.reason ?? "").slice(0, 80);
-          stream.progress(`自动重试 ${String(retry.attempt)}/${String(retry.max)}${why ? `：${why}` : ""}`);
+          stream.progress(`自动重试 ${String(retry.attempt)}${retry.unlimited ? "（全自动，不限次数）" : "/" + String(retry.max)}${why ? `：${why}` : ""}`);
           return;
         }
         // dsh-subagents: 子智能体运行卡片（运行中实时输出、用时、token、完成/停止/失败）

@@ -658,7 +658,7 @@ var OC_MCP_PERMISSIONS_SETTING = "allde.chat.mcpPermissions";
 var OC_PERMISSION_MODES = [
   { id: "ask", label: "\u6bcf\u6b21\u8be2\u95ee", icon: "shield", detail: "\u7ec8\u7aef\u547d\u4ee4\u3001\u6587\u4ef6\u4fee\u6539\u548c MCP \u5de5\u5177\u8c03\u7528\u524d\u90fd\u9700\u8981\u786e\u8ba4" },
   { id: "auto", label: "\u81ea\u52a8\u5141\u8bb8", icon: "unlock", detail: "\u5de5\u5177\u8c03\u7528\u4e0d\u518d\u5f39\u51fa\u786e\u8ba4" },
-  { id: "fullAuto", label: "\u5168\u81ea\u52a8", icon: "rocket", detail: "\u540c\u300c\u81ea\u52a8\u5141\u8bb8\u300d\uff0c\u5e76\u4e14 AI \u7684\u6240\u6709\u63d0\u95ee\u4e0d\u518d\u7b49\u5f85\uff0c\u76f4\u63a5\u91c7\u7528\u63a8\u8350\u9879\uff08\u5bf9\u8bdd\u91cc\u7559\u8bb0\u5f55\uff09\uff0c\u4ea4\u63a5\u81ea\u52a8\u53d1\u9001\uff1b\u5355\u72ec\u8bbe\u4e3a\u7981\u6b62 / \u8be2\u95ee\u7684\u7c7b\u522b\u548c\u5de5\u5177\u4ecd\u4f18\u5148" },
+  { id: "fullAuto", label: "\u5168\u81ea\u52a8", icon: "rocket", detail: "\u540c\u300c\u81ea\u52a8\u5141\u8bb8\u300d\uff0c\u5e76\u4e14 AI \u7684\u6240\u6709\u63d0\u95ee\u4e0d\u518d\u7b49\u5f85\uff0c\u76f4\u63a5\u91c7\u7528\u63a8\u8350\u9879\uff08\u5bf9\u8bdd\u91cc\u7559\u8bb0\u5f55\uff09\uff0c\u4ea4\u63a5\u81ea\u52a8\u53d1\u9001\uff1b\u5355\u72ec\u8bbe\u4e3a\u7981\u6b62 / \u8be2\u95ee\u7684\u7c7b\u522b\u548c\u5de5\u5177\u4ecd\u4f18\u5148\uff1b\u5371\u9669\u64cd\u4f5c\u9ed8\u8ba4\u76f4\u63a5\u5141\u8bb8\uff1b\u51fa\u9519\u4e00\u76f4\u81ea\u52a8\u91cd\u8bd5\uff0c\u53ea\u6709\u624b\u52a8\u505c\u6b62\u3001\u5173\u95ed\u8f6f\u4ef6\u6216\u4efb\u52a1\u5b8c\u6210\u624d\u505c" },
   { id: "readonly", label: "\u53ea\u8bfb", icon: "eye", detail: "\u53ea\u5141\u8bb8\u8bfb\u53d6\u7c7b\u5de5\u5177\uff0c\u7981\u6b62\u4fee\u6539\u6587\u4ef6\u548c\u8fd0\u884c\u547d\u4ee4" }
 ];
 var OC_PERMISSION_DECISION_LABEL = { allow: "\u5141\u8bb8", ask: "\u8be2\u95ee", deny: "\u7981\u6b62" };
@@ -680,7 +680,9 @@ var OC_PERMISSION_CATEGORIES = [
   { id: "custom", label: "\u81ea\u5b9a\u4e49\u5de5\u5177", prefix: "custom_", defaults: { ask: "own", auto: "own", fullAuto: "own", readonly: "deny" } },
   { id: "mcp", label: "MCP \u5de5\u5177", mcp: true, defaults: { ask: "ask", auto: "allow", fullAuto: "allow", readonly: "deny" } },
   { id: "branchCommand", label: "\u591a\u6a21\u578b\u540e\u53f0\u5206\u652f\u00b7\u7ec8\u7aef\u547d\u4ee4", follow: "terminal" },
-  { id: "worktreeEdit", label: "\u9694\u79bb\u5de5\u4f5c\u6811\u6539\u52a8", defaults: { ask: "allow", auto: "allow", fullAuto: "allow", readonly: "deny" } }
+  { id: "worktreeEdit", label: "\u9694\u79bb\u5de5\u4f5c\u6811\u6539\u52a8", defaults: { ask: "allow", auto: "allow", fullAuto: "allow", readonly: "deny" } },
+  // fullauto-danger-20261208: 危险操作（删除、写到工作区外、会删除东西的命令、对外发送数据）；跟随模式时全自动 = 允许，其余 = 询问，只读 = 禁止
+  { id: "danger", label: "\u5371\u9669\u64cd\u4f5c\uff08\u5220\u9664\u3001\u5199\u5230\u5de5\u4f5c\u533a\u5916\u3001\u5bf9\u5916\u53d1\u9001\uff09", defaults: { ask: "ask", auto: "ask", fullAuto: "allow", readonly: "deny" } }
 ];
 // 不需要权限的内部工具（读取、搜索、诊断、读取记忆与技能、任务卡与计划）：三种模式下都直接允许，不在「更多」里显示；旧的类别/单工具设置忽略
 var OC_PERMISSION_FREE_CATEGORY_IDS = /* @__PURE__ */ new Set(["read", "search", "diagnostics", "memoryRead", "tasks"]);
