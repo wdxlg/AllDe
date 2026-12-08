@@ -2,6 +2,7 @@
 // Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: extensions/allde/src/native-chat.ts
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
+import { ocParamRunFields } from "./model-param-config.mjs";
 import { BRIDGE_TOOL_DEFINITIONS, CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocDangerDecision, ocDangerousCustomToolReason, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission } from "./module-0140.mjs";
 import { ocReplayToolId, /* replay-fix-20261208:import */ ALLDE_TOOL_CONTEXT_METADATA_KEY, ToolHistoryContextCollector, assistantHistoryContent, responsePartText, mcpOutputText, redactValue, technicalText } from "./module-0179.mjs";
 import { ALLDE_BRANCH_GROUP_METADATA_KEY, branchGroupMetadata } from "./module-0163.mjs";
@@ -2953,7 +2954,7 @@ async function ocResolveSubagentRuntime(ref, modelProviders, codexAuthManager, c
     reasoningEffort: runtime.reasoningEffort,
     // AllDe model-tiers: 非 Codex 模型的「额外配置」（Fast 等）也传给 agent-host
     serviceTier: runtime.codex ? runtime.serviceTier : runtime.ocExtraServiceTier,
-    ...!runtime.codex && runtime.ocExtraBody ? { extraBody: runtime.ocExtraBody } : {},
+    ...ocParamRunFields(runtime), // model-param-config-20261208: 额外配置 + 参数配置（请求体 / 请求头 / URL 参数）
     contextWindow: runtime.contextWindow,
     maxOutputTokens: runtime.maxOutputTokens,
     contextCompaction: isDutyRuntime ? { auto: false } : { outputReserve: ocContextOutputReserve(runtime), ...ocLearnedContextGet(context, runtime.baseUrl, runtime.model) }
@@ -4200,7 +4201,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         thinking: effectiveRuntimeModel.thinking,
         reasoningEffort: effectiveRuntimeModel.reasoningEffort,
         serviceTier: effectiveRuntimeModel.codex ? effectiveRuntimeModel.serviceTier : effectiveRuntimeModel.ocExtraServiceTier,
-        ...!effectiveRuntimeModel.codex && effectiveRuntimeModel.ocExtraBody ? { extraBody: effectiveRuntimeModel.ocExtraBody } : {},
+        ...ocParamRunFields(effectiveRuntimeModel), // model-param-config-20261208
         ...(ocDutyLiveEntry && effectiveRuntimeModel.providerKey === "oc-duty" && /^http:\/\/127\.0\.0\.1:\d+\/v1\/?$/.test(effectiveRuntimeModel.baseUrl) ? {
           extraBody: { ...effectiveRuntimeModel.ocExtraBody, oc_duty_turn: ocDutyLiveEntry.routeId }
         } : {}),

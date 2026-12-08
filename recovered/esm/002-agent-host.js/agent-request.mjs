@@ -64,6 +64,8 @@ function buildAgentRequestHeaders({ input2, codex, anthropic }) {
   } else if (input2.apiKey?.trim()) {
     headers.authorization = `Bearer ${input2.apiKey.trim()}`;
   }
+  // model-param-config-20261208: 参数配置的请求头
+  if (input2.extraHeaders && typeof input2.extraHeaders === "object") for (const [k, v] of Object.entries(input2.extraHeaders)) if (!/^(content-type|content-length|accept|host|connection|transfer-encoding)$/i.test(k)) headers[k] = String(v);
   return headers;
 }
 function buildChatRequestBody(r, includeUsage = false, includeCacheKey = false) {

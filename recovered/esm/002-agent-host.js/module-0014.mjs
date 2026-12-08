@@ -143,7 +143,21 @@ function parseAgentCheckpoint(value) {
 // 不传 = 子代理沿用本轮对话模型（跟随对话中途换模型）。
 var OC_EFFORT_VALUE_RE = /^[A-Za-z0-9._:+-]{1,64}$/;
 var OC_SERVICE_TIER_RE = /^[A-Za-z0-9_-]{1,32}$/;
-var SUBAGENT_MODEL_FIELDS = ["protocol", "baseUrl", "model", "apiKey", "codexAuth", "firstTokenTimeoutMs", "idleTimeoutMs", "totalTimeoutMs", "requestTimeoutMs", "retries", "deepSeek", "imageInput", "thinking", "reasoningEffort", "serviceTier", "extraBody", "contextWindow", "maxOutputTokens"];
+// model-param-config-20261208: 参数配置的请求头 / URL 参数（键名受限，值转成字符串）
+function ocStrMap(v, allowArrays) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return void 0;
+  const out = {};
+  let n = 0;
+  for (const [k, x] of Object.entries(v)) {
+    if (n >= 64 || !/^[A-Za-z0-9!#$%&'*+.^_|~\-\[\]]{1,80}$/.test(k)) continue;
+    if (allowArrays && Array.isArray(x)) out[k] = x.slice(0, 32).map((y) => String(y).slice(0, 8192));
+    else if (typeof x === "string" || typeof x === "number" || typeof x === "boolean") out[k] = String(x).slice(0, 8192);
+    else continue;
+    n++;
+  }
+  return n ? out : void 0;
+}
+var SUBAGENT_MODEL_FIELDS = ["protocol", "baseUrl", "model", "apiKey", "codexAuth", "firstTokenTimeoutMs", "idleTimeoutMs", "totalTimeoutMs", "requestTimeoutMs", "retries", "deepSeek", "imageInput", "thinking", "reasoningEffort", "serviceTier", "extraBody", "extraHeaders", "extraQuery", "contextWindow", "maxOutputTokens"];
 function parseSubagentModel(value) {
   if (value === void 0 || value === null) return void 0;
   const row = asRecord(value);
@@ -258,8 +272,8 @@ function parseAgentRunInput(params) {
   if (row.serviceTier !== void 0 && !OC_SERVICE_TIER_RE.test(String(row.serviceTier))) {
     throw new Error("serviceTier must be 1-32 characters of letters, digits, '_' or '-' when provided");
   }
-  if (row.extraBody !== void 0 && (row.extraBody === null || typeof row.extraBody !== "object" || Array.isArray(row.extraBody) || JSON.stringify(row.extraBody).length > 8192)) {
-    throw new Error("extraBody must be a JSON object of at most 8KB when provided");
+  if (row.extraBody !== void 0 && (row.extraBody === null || typeof row.extraBody !== "object" || Array.isArray(row.extraBody) || JSON.stringify(row.extraBody).length > 33554432)) { // model-param-config-20261208: 参数配置里的图片 / 文件会放进请求体
+    throw new Error("extraBody must be a JSON object of at most 32MB when provided");
   }
   if (row.contextWindow !== void 0 && (!Number.isInteger(row.contextWindow) || Number(row.contextWindow) < 1024 || Number(row.contextWindow) > 1e7)) {
     throw new Error("contextWindow must be an integer between 1024 and 10000000 when provided");
@@ -295,6 +309,8 @@ function parseAgentRunInput(params) {
     reasoningEffort: typeof row.reasoningEffort === "string" ? row.reasoningEffort : void 0,
     serviceTier: typeof row.serviceTier === "string" ? row.serviceTier : void 0,
     extraBody: row.extraBody && typeof row.extraBody === "object" && !Array.isArray(row.extraBody) ? JSON.parse(JSON.stringify(row.extraBody)) : void 0,
+    extraHeaders: ocStrMap(row.extraHeaders), // model-param-config-20261208
+    extraQuery: ocStrMap(row.extraQuery, true),
     contextWindow: Number.isInteger(row.contextWindow) ? Number(row.contextWindow) : void 0,
     maxOutputTokens: Number.isInteger(row.maxOutputTokens) ? Number(row.maxOutputTokens) : void 0,
     history: parseHistory(row.history),

@@ -9,6 +9,7 @@ import { recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insight
 import { DEFAULT_REASONING_EFFORTS, REASONING_EFFORTS, THINKING_MODES, codexReasoningEfforts, codexReasoningFallback, genericReasoningPickerValues, resolveGenericReasoningOverride } from "./module-0176.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, DEEPSEEK_REASONING_EFFORTS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl, resolveDeepSeekThinkingEffort } from "./module-0173.mjs";
 import { getAllDeModelConfig } from "./module-0161.mjs";
+import { ocDeepMerge, ocNormalizeParamGroups, ocParamGroupSchemaProps, ocParamRunFields, ocResolveParamRequest, ocWithParamQuery } from "./model-param-config.mjs";
 import { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, dshDefaultContextWindow, dshCatalogMaxOutputTokens } from "./module-0174.mjs";
 import { CODEX_API_BASE_URL, CODEX_BETA_HEADER, CODEX_CLIENT_VERSION, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager } from "./module-0162.mjs";
 import { MODEL_ID_SEPARATOR, deleteRuntimeModelsForNamespace, encodedModelId, normalizeProviderModelId } from "./module-0175.mjs";
@@ -1536,8 +1537,9 @@ function ocApplyManagedModelMeta(config2, meta) {
   const extraOptions = m.extras === true ? ocCleanExtraOptions(m.extraOptions, m.defaultExtra) : [];
   if (extraOptions.length) next.extraOptions = extraOptions;
   // AllDe model-params: 增加配置（时长 / 比例等），每项是一个请求参数：select = 下拉选一个，input = 自己输入
-  const ocParams = m.params === true ? ocCleanParamOptions(m.paramOptions) : [];
-  if (ocParams.length) next.ocParams = ocParams;
+  // model-param-config-20261208: 参数配置（分组 + 配置项；旧格式自动转换）
+  const ocParamGroups = ocNormalizeParamGroups(m).filter((g) => g.items.length);
+  if (ocParamGroups.length) next.ocParamGroups = ocParamGroups;
   // AllDe model-tiers: 自定义推理档位（显示名 + API 参数值；参数值留空 = 关闭思考），可设默认档位
   const tiers = m.reasoning === true ? ocCleanTiers(m.tiers) : [];
   if (tiers.length) {
@@ -1614,6 +1616,7 @@ function ocTierSchema(config2) {
     group: "navigation",
     enum: tiers.map((t) => OC_TIER_PREFIX + t.label),
     enumItemLabels: tiers.map((t) => t.label),
+    ocTierValues: tiers.map((t) => t.value), // model-param-config-20261208: 显示条件按档位参数值匹配
     enumDescriptions: tiers.map((t) => t.value ? `API 参数值：${t.value}` : "关闭思考（不发送推理参数）"),
     default: OC_TIER_PREFIX + (config2.reasoningDefaultTier ?? tiers[0].label)
   };
@@ -1650,15 +1653,9 @@ function ocCleanParamOptions(raw) {
   return out;
 }
 function ocParamSchemaProps(config2) {
-  const list = config2.ocParams;
-  if (!list?.length || config2.codex) return {};
-  const props = {};
-  for (const p of list) {
-    const base = { type: "string", title: p.label, group: "ocParam", ocMode: p.mode, ocType: p.type, ocKey: p.key, description: "请求参数 " + p.key + (p.min !== void 0 || p.max !== void 0 ? "（" + (p.min ?? "") + " – " + (p.max ?? "") + "）" : "") };
-    if (p.mode === "select") props[OC_PARAM_KEY_PREFIX + p.label] = { ...base, enum: p.options.map((x) => x.value), enumItemLabels: p.options.map((x) => x.label), default: p.default || p.options[0]?.value || "" };
-    else props[OC_PARAM_KEY_PREFIX + p.label] = { ...base, default: p.default || "", ocMin: p.min, ocMax: p.max };
-  }
-  return props;
+  // model-param-config-20261208
+  if (!config2.ocParamGroups?.length || config2.codex) return {};
+  return ocParamGroupSchemaProps(config2.ocParamGroups);
 }
 function ocParamValue(p, raw) {
   const v = String(raw ?? "").trim();
@@ -1674,22 +1671,20 @@ function ocParamValue(p, raw) {
   return v;
 }
 function ocApplyParamSelection(base, modelConfiguration, resolved) {
-  const list = base.ocParams;
-  if (!list?.length) return resolved;
-  const body = {};
-  const labels = [];
-  for (const p of list) {
-    const raw = modelConfiguration?.[OC_PARAM_KEY_PREFIX + p.label];
-    const v = ocParamValue(p, raw === void 0 || raw === null ? p.default : raw);
-    if (v === void 0) continue;
-    const parts = p.key.split(".");
-    let cur = body;
-    for (let i = 0; i < parts.length - 1; i++) cur = cur[parts[i]] = cur[parts[i]] && typeof cur[parts[i]] === "object" ? cur[parts[i]] : {};
-    cur[parts[parts.length - 1]] = v;
-    labels.push(p.label + " " + String(v));
-  }
-  if (!labels.length) return resolved;
-  return { ...resolved, extraBody: { ...resolved.extraBody ?? {}, ...body }, ocParamBody: body, ocParamLabel: labels.join(" · ") };
+  // model-param-config-20261208: 按当前选择算出请求体 / 请求头 / URL 参数；必填没填、值不对时记下来，发送前报错
+  const groups = base.ocParamGroups;
+  if (!groups?.length || base.codex) return resolved;
+  const r = ocResolveParamRequest(groups, modelConfiguration ?? {}, { reasoning: { label: resolved.reasoningTierLabel ?? stringValue(modelConfiguration?.reasoningEffort), value: resolved.reasoningEffort } });
+  return {
+    ...resolved,
+    ...Object.keys(r.body).length ? { extraBody: ocDeepMerge(resolved.extraBody ?? {}, r.body) } : {},
+    ocParamBody: r.body,
+    ocParamHeaders: r.headers,
+    ocParamQuery: r.query,
+    ocParamMissing: r.missing,
+    ocParamErrors: r.errors,
+    ocParamLabel: r.labels.join(" \u00b7 ") || void 0
+  };
 }
 // AllDe model-tiers: 每个额外配置是一个独立开关（模型选择器里渲染成滑块），可同时开多个
 function ocExtraSchemaProps(config2) {
@@ -2794,6 +2789,8 @@ var AllDeLanguageModelProvider = class {
     }
     const headers = { "content-type": "application/json", accept: "text/event-stream" };
     if (config2.apiKey?.trim()) headers.authorization = `Bearer ${config2.apiKey.trim()}`;
+    ocParamRunFields(config2); // model-param-config-20261208: 必填没填 / 值不对时不发送
+    if (config2.ocParamHeaders) for (const [k, v] of Object.entries(config2.ocParamHeaders)) headers[k] = String(v);
     const rawTools = Array.isArray(options?.tools) ? options.tools : [];
     const toolChoice = rawTools.length ? options?.toolMode === vscode16.LanguageModelChatToolMode.Required ? "required" : "auto" : void 0;
     const autoKey = `${config2.providerKey}:${config2.model}`;
@@ -2844,7 +2841,7 @@ var AllDeLanguageModelProvider = class {
           stream: true
         };
         // collab-stream: 以前这里是非流式请求（等整段回复生成完才一次性交出，思考计时为 0），现在与 Codex 一样走流式
-        const responsesUrl = normalizeResponsesUrl(config2.baseUrl);
+        const responsesUrl = ocWithParamQuery(normalizeResponsesUrl(config2.baseUrl), config2.ocParamQuery);
         const responsesBody = JSON.stringify(body2);
         await runStreamWithResponseCache(
           { url: responsesUrl, headers, body: responsesBody, requestCacheable: isResponsesRequestCacheable(body2.input) },
@@ -2893,7 +2890,7 @@ var AllDeLanguageModelProvider = class {
         };
       };
       // collab-stream: 以前这里是非流式请求（整段生成完才交出），现在 stream:true 逐段交出思考 / 正文 / 工具调用
-      const anthropicUrl = normalizeAnthropicMessagesUrl(config2.baseUrl);
+      const anthropicUrl = ocWithParamQuery(normalizeAnthropicMessagesUrl(config2.baseUrl), config2.ocParamQuery);
       const sendAnthropic = (body3) => fetchStreamWithRetries(
         anthropicUrl,
         { method: "POST", headers, body: JSON.stringify(body3) },
@@ -2962,7 +2959,7 @@ var AllDeLanguageModelProvider = class {
       ...chatTools.length ? { tools: chatTools, ...!deepSeekThinking ? { tool_choice: toolChoice } : {} } : {},
       stream: true
     };
-    const chatUrl = normalizeChatCompletionsUrl(config2.baseUrl);
+    const chatUrl = ocWithParamQuery(normalizeChatCompletionsUrl(config2.baseUrl), config2.ocParamQuery);
     const chatBody = JSON.stringify(body);
     await runStreamWithResponseCache(
       { url: chatUrl, headers, body: chatBody, requestCacheable: isChatCompletionsRequestCacheable(body.messages) },

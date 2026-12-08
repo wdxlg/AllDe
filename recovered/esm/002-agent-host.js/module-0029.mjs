@@ -1442,13 +1442,33 @@ function ocTurnReplayResult(input2, messages, cs, finalMessage) {
 }
 // AllDe model-tiers: 「额外配置」（Fast 等）——把选中项的参数并入请求体；service_tier 只在非 Codex 时由这里补（Codex 走原来的 codexServiceTier）
 var OC_EXTRA_PROTECTED_KEYS = /* @__PURE__ */ new Set(["model", "messages", "input", "instructions", "system", "tools", "tool_choice", "stream", "stream_options", "background", "service_tier"]);
+// model-param-config-20261208: 参数配置可写嵌套字段（a.b），和已有的同名对象合并而不是整个覆盖；URL 参数追加到请求地址
+function ocExtraMerge(a, b) {
+  if (!b || typeof b !== "object" || Array.isArray(b) || !a || typeof a !== "object" || Array.isArray(a)) return b;
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = ocExtraMerge(out[k], v);
+  return out;
+}
+function ocExtraQueryUrl(url, query) {
+  if (!query || typeof query !== "object" || !Object.keys(query).length) return url;
+  try {
+    const u = new URL(url);
+    for (const [k, v] of Object.entries(query)) {
+      u.searchParams.delete(k);
+      for (const x of Array.isArray(v) ? v : [v]) u.searchParams.append(k, String(x));
+    }
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
 function ocWithModelExtras(input2, codex, body) {
   if (!body || typeof body !== "object") return body;
   const extra = input2.extraBody && typeof input2.extraBody === "object" ? input2.extraBody : void 0;
   const tier = !codex && typeof input2.serviceTier === "string" && input2.serviceTier && input2.serviceTier !== "default" ? input2.serviceTier : void 0;
   if (!extra && !tier) return body;
   const out = { ...body };
-  if (extra) for (const [key, value] of Object.entries(extra)) if (!OC_EXTRA_PROTECTED_KEYS.has(key)) out[key] = value;
+  if (extra) for (const [key, value] of Object.entries(extra)) if (!OC_EXTRA_PROTECTED_KEYS.has(key)) out[key] = ocExtraMerge(out[key], value);
   if (tier) out.service_tier = tier;
   return out;
 }
@@ -1468,7 +1488,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
   let responses = codex || openaiResponses;
   const deepSeek = (!responses || autoProtocol) && !anthropic && !codex && (input2.deepSeek === true || isOfficialDeepSeekApiBaseUrl(input2.baseUrl));
   const deepSeekBaseUrl = deepSeek ? normalizeOfficialDeepSeekApiBaseUrl(input2.baseUrl) : input2.baseUrl;
-  let endpoint = anthropic ? normalizeAnthropicMessagesUrl(input2.baseUrl) : responses ? normalizeResponsesUrl(input2.baseUrl) : normalizeChatCompletionsUrl(deepSeekBaseUrl);
+  let endpoint = ocExtraQueryUrl(anthropic ? normalizeAnthropicMessagesUrl(input2.baseUrl) : responses ? normalizeResponsesUrl(input2.baseUrl) : normalizeChatCompletionsUrl(deepSeekBaseUrl), input2.extraQuery);
   const thinking = deepSeek ? input2.thinking ?? "enabled" : void 0;
   const deepSeekThinking = deepSeek && thinking === "enabled";
   const deepSeekReasoningEffort = deepSeekThinking ? input2.reasoningEffort ?? DEEPSEEK_DEFAULT_REASONING_EFFORT : void 0;
@@ -1967,7 +1987,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       } catch (error2) {
         clearToolDeltaTimers(false);
         if (autoProtocol && openaiResponses && !streamedOutput && !input2.signal?.aborted && isUnsupportedRouteError(error2)) {
-          endpoint = normalizeChatCompletionsUrl(deepSeekBaseUrl);
+          endpoint = ocExtraQueryUrl(normalizeChatCompletionsUrl(deepSeekBaseUrl), input2.extraQuery);
           openaiResponses = false;
           responses = false;
           completion = await requestChatOrPrompt(endpoint);
