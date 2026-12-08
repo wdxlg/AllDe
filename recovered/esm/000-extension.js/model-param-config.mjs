@@ -478,189 +478,115 @@ export function ocParamItemsFromDeclared(card) {
 
 // ---------------- 提供商编辑页（Webview）----------------
 export const OC_PARAM_WEBVIEW_CSS = String.raw`
-.pgwrap{margin-top:10px}
-.pgbar{display:flex;align-items:center;gap:6px;font-weight:600}
-.pgbar .oca{font-weight:400}
-.pgg{border:1px solid var(--vscode-widget-border,rgba(128,128,128,.25));border-radius:6px;margin-top:6px;background:var(--vscode-editorWidget-background,transparent)}
-.pgg.pgdrop,.pgi.pgdrop{outline:1px dashed var(--vscode-focusBorder,#3794ff);outline-offset:-1px}
-.pggh{display:flex;align-items:center;gap:6px;padding:4px 6px;cursor:pointer;user-select:none}
-.pggh .pggn{flex:1;min-width:0;background:transparent;border:1px solid transparent;padding:2px 4px;font-weight:600;color:inherit}
-.pggh .pggn:hover,.pggh .pggn:focus{border-color:var(--vscode-input-border,rgba(128,128,128,.35));background:var(--vscode-input-background)}
-.pggh .muted{font-size:11px;white-space:nowrap}
-.pgib{background:transparent;border:0;color:var(--vscode-descriptionForeground);cursor:pointer;padding:2px 4px;border-radius:4px;font-size:12px;line-height:1}
-.pgib:hover{background:var(--vscode-toolbar-hoverBackground,rgba(128,128,128,.2));color:var(--vscode-foreground)}
-.pghandle{cursor:grab;color:var(--vscode-descriptionForeground);font-size:12px;letter-spacing:-2px;padding:0 2px;user-select:none}
-.pgfd{display:inline-flex;width:14px;height:14px;transition:transform .12s}
-.pgfd.c{transform:rotate(-90deg)}
-.pgfd svg{width:14px;height:14px}
-.pgis{display:flex;flex-direction:column;gap:0;padding:0 6px 6px}
-.pgi{border-top:1px solid var(--vscode-widget-border,rgba(128,128,128,.18))}
-.pgi:first-child{border-top:0}
-.pgir{display:flex;align-items:center;gap:8px;padding:6px 2px;cursor:pointer;min-height:30px}
-.pgir:hover{background:var(--vscode-list-hoverBackground,rgba(128,128,128,.08))}
-.pgi.open>.pgir{background:var(--vscode-list-inactiveSelectionBackground,rgba(128,128,128,.12))}
-.pgil{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.pgil b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pgit{font-size:11px;color:var(--vscode-descriptionForeground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pgbd{display:inline-block;font-size:10px;padding:0 5px;border-radius:8px;margin-left:4px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);vertical-align:1px;font-weight:400}
-.pgbd.req{background:var(--vscode-inputValidation-errorBackground,#5a1d1d);color:var(--vscode-errorForeground,#f88)}
-.pgprev{flex:0 0 46%;max-width:46%;display:flex;align-items:center;gap:6px;justify-content:flex-end;cursor:default}
-.pgprev select,.pgprev input:not([type=range]):not([type=checkbox]),.pgprev textarea{width:100%;min-width:0;box-sizing:border-box}
-.pgprev textarea{resize:vertical;min-height:24px;height:24px;font-family:var(--vscode-editor-font-family,monospace);font-size:12px}
-.pgprev input[type=range]{flex:1;min-width:0}
-.pgprev .pgnum{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
-.pgprev .pgstep{display:flex;align-items:center;gap:2px;width:100%}
-.pgprev .pgstep input{text-align:center}
-.pgchips{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
-.pgchip{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--vscode-input-border,rgba(128,128,128,.4));cursor:pointer;user-select:none;white-space:nowrap}
-.pgchip.on{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border-color:transparent}
-.pgmono{font-family:var(--vscode-editor-font-family,monospace);font-size:12px}
-.pgdet{padding:6px 4px 10px 22px;display:flex;flex-direction:column;gap:8px}
-.pgdet .pgf{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px;align-items:center}
-.pgdet .pgf>span:first-child{color:var(--vscode-descriptionForeground);font-size:12px}
-.pgdet .pgf2{display:flex;gap:6px;align-items:center;min-width:0}
-.pgdet .pgf2>*{min-width:0}
-.pgdet input:not([type=checkbox]),.pgdet select,.pgdet textarea{width:100%;box-sizing:border-box}
-.pgdet .pgf2 select{width:auto;flex:0 0 auto}
-.pgdet .pgf2 input{flex:1}
-.pgdet .pgsub{display:flex;flex-direction:column;gap:4px}
-.pgdet .pgrow3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 24px;gap:4px}
-.pgdet .pgwhen{display:grid;grid-template-columns:minmax(0,1.2fr) 92px minmax(0,1fr) 24px;gap:4px}
-.pgdet .pgchk{display:flex;gap:14px;flex-wrap:wrap}
-.pgdet .pgchk label{display:flex;align-items:center;gap:4px;cursor:pointer}
-.pgdet .pgfoot{display:flex;gap:6px;justify-content:flex-end}
-.pgdet .pgerr{color:var(--vscode-errorForeground,#f14c4c);font-size:12px}
-.pgaddi{padding:4px 2px 0;position:relative}
-.pgmenuwrap{position:relative;display:inline-block}
-.pgmenuwrap .ocmenu{min-width:160px}
-.pgempty{padding:8px 4px;color:var(--vscode-descriptionForeground);font-size:12px}
+.ocpb2 .ocqc{max-width:96px}
+.ocqh{flex:none;cursor:grab;color:var(--vscode-descriptionForeground);font-size:11px;letter-spacing:-2px;opacity:.55;padding:0 1px;user-select:none}
+.ochd:hover .ocqh{opacity:1}
+.msec.ocqdrop{outline:1px dashed var(--vscode-focusBorder);outline-offset:2px}
+.ocqb{flex:none;background:transparent;border:0;color:var(--vscode-descriptionForeground);cursor:pointer;width:22px;height:22px;border-radius:3px;font-size:12px}
+.ocqb:hover{background:var(--vscode-toolbar-hoverBackground,rgba(128,128,128,.2));color:var(--vscode-foreground)}
+.ocqx{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ocqx label{display:flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
+.ocqx input[type=checkbox]{margin:0}
+.ocqm{display:grid;grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr);gap:6px;align-items:center}
+.ocqm select,.ocqm input{width:100%;min-width:0;box-sizing:border-box;margin:0}
+.ocqm .och{white-space:nowrap}
+.ocqa{display:flex;gap:6px;position:relative}
+.ocqa .ocmenu{left:auto}
 `;
 
 export const OC_PARAM_WEBVIEW_JS = "const PG_PRESETS=" + JSON.stringify(OC_PARAM_PRESETS) + ";\n" + String.raw`
-// AllDe model-param-config-20261208: 参数配置（分组 + 卡片式配置项，点开编辑细节；预设、拖动排序、复制、显示条件、发送位置）
-const PG_CONTROLS=[["single","单选"],["multi","多选"],["switch","开关"],["number","数字"],["text","文本"],["textarea","多行文本"],["json","JSON"],["file","图片 / 文件"]];
+// AllDe model-param-config-20261208: 配置段（和推理等级 / 额外配置同一风格）：标题行 = 名称、控件、发送位置、参数名；内容按控件变化；必填 / 快捷栏 / 说明 / 条件收在「更多」里
+const PG_CONTROLS=[["single","单选"],["multi","多选"],["switch","开关"],["number","数字"],["text","文本"],["textarea","多行文本"],["json","JSON"],["file","图片/文件"]];
 const PG_CTRL_NAME=Object.fromEntries(PG_CONTROLS);
-const PG_IN_NAME={body:"请求体",header:"请求头",query:"URL 参数"};
+const PG_IN=[["body","请求体"],["header","请求头"],["query","URL 参数"]];
 const PG_VT=[["string","文本"],["number","数字"],["boolean","布尔"],["json","JSON"],["lines","按行拆成数组"]];
-const PG_OPS=[["eq","等于"],["ne","不等于"],["in","属于（逗号分隔）"],["nin","不属于"],["set","已设置"],["unset","未设置"]];
+const PG_OPS=[["eq","等于"],["ne","不等于"],["in","属于"],["nin","不属于"]];
 const PG_BODY_RE=/^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/,PG_HEADER_RE=/^[A-Za-z0-9!#$%&'*+.^_|~-]{1,80}$/,PG_QUERY_RE=/^[A-Za-z0-9_.\-\[\]]{1,80}$/;
 const PG_PROT_H=["content-type","content-length","accept","host","connection","transfer-encoding"];
-let PGDRAG=null,PGFILE=0;
+let PGDRAG=null;
 function pgRid(){return Math.random().toString(36).slice(2,10);}
-function pgOpts(raw){const list=Array.isArray(raw)?raw:typeof raw==="string"&&raw.trim()?raw.split(/[,，\n]/):[];const out=[],seen=new Set();list.forEach(x=>{const o=x&&typeof x==="object"?{label:String(x.label??x.title??x.value??"").trim(),value:String(x.value??x.label??"").trim()}:{label:String(x??"").trim(),value:String(x??"").trim()};if(!o.label)o.label=o.value;if(!o.label||seen.has(o.label))return;seen.add(o.label);out.push(o);});return out;}
-function pgNormItem(x){x=x||{};const options=pgOpts(x.options??x.items??x.enum);let control=PG_CTRL_NAME[x.control]?x.control:"";if(!control){if(x.mode==="select"||(x.mode!=="input"&&options.length))control="single";else if(x.type==="boolean")control="switch";else if(x.type==="number"||x.type==="integer")control="number";else control="text";}
+function pgOpts(raw){const list=Array.isArray(raw)?raw:typeof raw==="string"&&raw.trim()?raw.split(/[,，\n]/):[];const out=[];list.forEach(x=>{const o=x&&typeof x==="object"?{label:String(x.label??x.title??x.value??""),value:String(x.value??x.label??"")}:{label:String(x??"").trim(),value:String(x??"").trim()};out.push(o);});return out;}
+function pgNormItem(x){x=x||{};const options=pgOpts(x.options??x.items??x.enum).filter(o=>o.label||o.value);let control=PG_CTRL_NAME[x.control]?x.control:"";if(!control){if(x.mode==="select"||(x.mode!=="input"&&options.length))control="single";else if(x.type==="boolean")control="switch";else if(x.type==="number"||x.type==="integer")control="number";else control="text";}
 const t=x.target&&typeof x.target==="object"?x.target:{};const it={id:String(x.id||"")||pgRid(),label:String(x.label??x.key??"").trim(),help:String(x.help??x.description??""),control,target:{in:["header","query"].includes(t.in)?t.in:"body",path:String(t.path??x.key??"")},valueType:x.valueType||(control==="number"?"number":control==="switch"?"boolean":control==="json"?"json":["number","boolean"].includes(x.type)?x.type:"string"),required:x.required===true,quick:x.quick!==false,when:Array.isArray(x.when)?x.when.map(c=>({ref:String(c.ref||""),op:c.op||"eq",value:String(c.value??"")})):[],default:x.default===undefined||x.default===null?"":String(x.default)};
-it.options=options.length?options:(control==="single"||control==="multi"?[{label:"选项 1",value:""}]:[]);
-it.min=x.min===undefined||x.min===null?"":String(x.min);it.max=x.max===undefined||x.max===null?"":String(x.max);it.step=x.step===undefined||x.step===null?"":String(x.step);it.unit=String(x.unit||"");it.numberStyle=x.numberStyle||(it.min!==""&&it.max!==""?"slider":"stepper");
+it.options=options;it.min=x.min===undefined||x.min===null?"":String(x.min);it.max=x.max===undefined||x.max===null?"":String(x.max);it.step=x.step===undefined||x.step===null?"":String(x.step);it.unit=String(x.unit||"");it.numberStyle=x.numberStyle||"";
 it.onValue=x.onValue===undefined?"true":String(x.onValue);it.offValue=x.offValue===undefined?"false":String(x.offValue);it.accept=x.accept===undefined?"image/*":String(x.accept);it.fileAs=x.fileAs||"dataUrl";return it;}
-function pgMigrate(m){if(!Array.isArray(m.paramGroups)||!m.paramGroups.length){const legacy=Array.isArray(m.paramOptions)?m.paramOptions:[];m.paramGroups=legacy.length?[{id:pgRid(),name:"配置",collapsed:false,items:legacy.map(pgNormItem)}]:[];}else m.paramGroups=m.paramGroups.map(g=>({id:g.id||pgRid(),name:String(g.name||"配置"),collapsed:g.collapsed===true,items:(g.items||[]).map(pgNormItem)}));delete m.paramOptions;}
-function pgFromCap(list){return [{id:pgRid(),name:"接口参数",collapsed:false,items:(list||[]).map(pgNormItem)}];}
-function pgAllItems(m){const out=[];(m.paramGroups||[]).forEach((g,gi)=>(g.items||[]).forEach((it,ii)=>out.push({g,gi,it,ii})));return out;}
-function pgSummary(m){const a=pgAllItems(m).map(x=>x.it.label);return a.length?"配置 "+a.slice(0,6).join(" / ")+(a.length>6?" 等 "+a.length+" 项":""):"";}
+// 编辑时用一个平铺列表；模型的 paramGroups 被整体换掉（套用官方能力、清空）时重新读取
+function pgList(m){if(m._pgSrc!==m.paramGroups||!m.paramItems){m._pgSrc=m.paramGroups;m.paramItems=(m.paramGroups||[]).flatMap(g=>(g&&g.items)||[]).map(pgNormItem);}return m.paramItems;}
+function pgMigrate(m){if((!Array.isArray(m.paramGroups)||!m.paramGroups.length)&&Array.isArray(m.paramOptions)&&m.paramOptions.length)m.paramGroups=[{name:"配置",items:m.paramOptions}];delete m.paramOptions;m.paramItems=null;pgList(m);}
+function pgFromCap(list){return [{id:pgRid(),name:"配置",items:(list||[]).map(pgNormItem)}];}
+function pgSummary(m){const a=pgList(m).map(x=>x.label);return a.length?"配置 "+a.join(" / "):"";}
 function pgPathOk(where,p){if(!p)return false;if(where==="header")return PG_HEADER_RE.test(p)&&!PG_PROT_H.includes(p.toLowerCase());if(where==="query")return PG_QUERY_RE.test(p);return PG_BODY_RE.test(p);}
-function pgCheck(m){const seen=new Set();for(const {it} of pgAllItems(m)){const l=String(it.label||"").trim();if(!l)return "有配置项没填显示名";if(seen.has(l))return "配置项「"+l+"」重复";seen.add(l);const p=String(it.target.path||"").trim();
-if(!pgPathOk(it.target.in,p))return "配置项「"+l+"」的发送字段不对："+(it.target.in==="header"?"请求头名只能是字母、数字和 - _ 等，不能是 Content-Type 等保留头":it.target.in==="query"?"URL 参数名只能是字母、数字和 _ . - [ ]":"请求体字段只能是字母、数字、_ -，嵌套用点，例如 video.ratio");
-if((it.control==="single"||it.control==="multi")&&!pgOpts(it.options).filter(o=>o.value!=="").length)return "配置项「"+l+"」至少要有一个选项（参数值不能都为空）";
-if(it.control==="number"){const a=it.min===""?NaN:Number(it.min),b=it.max===""?NaN:Number(it.max);if((it.min!==""&&!isFinite(a))||(it.max!==""&&!isFinite(b)))return "配置项「"+l+"」的最小值 / 最大值不是数字";if(isFinite(a)&&isFinite(b)&&a>b)return "配置项「"+l+"」的最小值大于最大值";if(it.step!==""&&!(Number(it.step)>0))return "配置项「"+l+"」的步长要大于 0";if(it.default!==""&&!isFinite(Number(it.default)))return "配置项「"+l+"」的默认值不是数字";}
-if((it.control==="json"||it.valueType==="json")&&it.default!==""&&it.control!=="single"&&it.control!=="multi"){try{JSON.parse(it.default);}catch{return "配置项「"+l+"」的默认值不是合法 JSON";}}
-for(const c of it.when||[]){if(c.ref!=="reasoning"&&!pgAllItems(m).some(x=>x.it.id===c.ref))return "配置项「"+l+"」的显示条件引用了不存在的配置项";}}return "";}
-function pgExport(m){return (m.paramGroups||[]).map(g=>({id:g.id,name:String(g.name||"配置").trim()||"配置",collapsed:!!g.collapsed,items:(g.items||[]).map(it=>{const o={id:it.id,label:String(it.label||"").trim(),help:String(it.help||"").trim(),control:it.control,target:{in:it.target.in,path:String(it.target.path||"").trim()},valueType:it.valueType,required:!!it.required,quick:!!it.quick,when:(it.when||[]).filter(c=>c.ref),default:String(it.default??"")};
-if(it.control==="single"||it.control==="multi")o.options=pgOpts(it.options).filter(x=>x.value!==""||it.control==="single");
-if(it.control==="number"){o.min=it.min===""?undefined:Number(it.min);o.max=it.max===""?undefined:Number(it.max);o.step=it.step===""?undefined:Number(it.step);o.unit=it.unit;o.numberStyle=it.numberStyle;}
-if(it.control==="switch"){o.onValue=it.onValue;o.offValue=it.offValue;}if(it.control==="file"){o.accept=it.accept;o.fileAs=it.fileAs;}return o;})}));}
-function pgSel(name,cur,list){return '<select '+name+'>'+list.map(x=>'<option value="'+esc(x[0])+'"'+(String(cur)===String(x[0])?' selected':'')+'>'+esc(x[1])+'</option>').join('')+'</select>';}
-function pgMulti(it){try{const v=JSON.parse(it.default||"[]");return Array.isArray(v)?v.map(String):[];}catch{return [];}}
-// 卡片右侧的预览控件：直接改它 = 改默认值
-function pgPreview(it,ref){const d=it.default??"";switch(it.control){
-case "single":return '<select data-pgdef="'+ref+'"><option value="">（不设默认）</option>'+pgOpts(it.options).map(o=>'<option value="'+esc(o.value)+'"'+(o.value===d&&d!==""?' selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select>';
-case "multi":{const on=pgMulti(it);return '<div class="pgchips">'+pgOpts(it.options).filter(o=>o.value!=="").map(o=>'<span class="pgchip'+(on.includes(o.value)?' on':'')+'" data-pgchip="'+ref+'" data-v="'+esc(o.value)+'">'+esc(o.label)+'</span>').join('')+'</div>';}
-case "switch":return '<label class="sw" title="默认开 / 关"><input type="checkbox" data-pgdefsw="'+ref+'"'+(d==="true"?' checked':'')+'><span></span></label>';
-case "number":{const u=it.unit?'<span class="pgnum">'+esc(it.unit)+'</span>':'';if(it.numberStyle==="slider"&&it.min!==""&&it.max!=="")return '<input type="range" data-pgdef="'+ref+'" min="'+esc(it.min)+'" max="'+esc(it.max)+'" step="'+esc(it.step||"any")+'" value="'+esc(d===""?it.min:d)+'"><span class="pgnum" data-pgnum="'+ref+'">'+(d===""?"未设置":esc(d)+esc(it.unit||""))+'</span>'+(d!==""?'<button class="pgib" data-pgclr="'+ref+'" title="清除默认值（不发送）">✕</button>':'');
-return '<div class="pgstep"><button class="pgib" data-pgstep="'+ref+'" data-d="-1">－</button><input type="number" data-pgdef="'+ref+'" placeholder="未设置" '+(it.min!==""?'min="'+esc(it.min)+'" ':'')+(it.max!==""?'max="'+esc(it.max)+'" ':'')+'step="'+esc(it.step||"any")+'" value="'+esc(d)+'"><button class="pgib" data-pgstep="'+ref+'" data-d="1">＋</button>'+u+'</div>';}
-case "textarea":return '<textarea data-pgdef="'+ref+'" placeholder="默认值（可留空）">'+esc(d)+'</textarea>';
-case "json":return '<input class="pgmono" data-pgdef="'+ref+'" placeholder="{ } 默认 JSON（可留空）" value="'+esc(d)+'">';
-case "file":return '<input data-pgdef="'+ref+'" placeholder="本地路径或网址（可留空）" value="'+esc(d)+'"><button class="pgib" data-pgfile="'+ref+'" title="选择文件">📁</button>';
-default:return '<input data-pgdef="'+ref+'" placeholder="默认值（可留空）" value="'+esc(d)+'">';}}
-function pgItemMeta(it){const p=String(it.target.path||"").trim();return esc(PG_CTRL_NAME[it.control]||it.control)+' · '+esc(PG_IN_NAME[it.target.in])+' '+(p?esc(p):'<span class="pgerr">未填字段</span>')+(it.when&&it.when.length?' · 有显示条件':'');}
-function pgRefOpts(m,it){const list=[["reasoning","推理档位"]];pgAllItems(m).forEach(x=>{if(x.it.id!==it.id)list.push([x.it.id,x.it.label||"（未命名）"]);});return list;}
-function pgDetail(m,it,ref){const c=it.control;let h='<div class="pgdet">';
-h+='<div class="pgf"><span>显示名</span><input data-pgf="label" data-r="'+ref+'" value="'+esc(it.label)+'" placeholder="例如 时长"></div>';
-h+='<div class="pgf"><span>说明提示</span><input data-pgf="help" data-r="'+ref+'" value="'+esc(it.help||"")+'" placeholder="鼠标停在这一项上时显示（可留空）"></div>';
-h+='<div class="pgf"><span>控件类型</span>'+pgSel('data-pgf="control" data-r="'+ref+'"',c,PG_CONTROLS)+'</div>';
-h+='<div class="pgf"><span>发送位置</span><div class="pgf2">'+pgSel('data-pgf="in" data-r="'+ref+'"',it.target.in,[["body","请求体"],["header","请求头"],["query","URL 参数"]])+'<input class="pgmono" data-pgf="path" data-r="'+ref+'" value="'+esc(it.target.path)+'" placeholder="'+(it.target.in==="header"?"例如 X-Video-Quality":it.target.in==="query"?"例如 duration":"例如 duration 或 video.ratio（点号 = 嵌套）")+'"></div></div>';
-if(c==="single"||c==="multi"||c==="text"||c==="textarea")h+='<div class="pgf"><span>发送类型</span>'+pgSel('data-pgf="valueType" data-r="'+ref+'"',it.valueType,c==="textarea"||c==="text"?PG_VT:PG_VT.filter(x=>x[0]!=="lines"))+'</div>';
-if(c==="single"||c==="multi"){h+='<div class="pgf"><span>选项</span><div class="pgsub"><div class="pgrow3 och"><span>显示名</span><span>参数值</span><span></span></div>';pgOpts(it.options).forEach((o,k)=>{h+='<div class="pgrow3"><input data-pgo="'+ref+':'+k+':label" value="'+esc(o.label)+'" placeholder="名称"><input class="pgmono" data-pgo="'+ref+':'+k+':value" value="'+esc(o.value)+'" placeholder="参数值"><button class="pgib" data-pgodel="'+ref+':'+k+'" title="删除">✕</button></div>';});h+='<div><button class="oca" data-pgoadd="'+ref+'">＋ 添加选项</button></div></div></div>';}
-if(c==="number"){h+='<div class="pgf"><span>样式</span>'+pgSel('data-pgf="numberStyle" data-r="'+ref+'"',it.numberStyle,[["slider","滑块（需要最小值和最大值）"],["stepper","步进"]])+'</div>';
-h+='<div class="pgf"><span>范围</span><div class="pgf2"><input data-pgf="min" data-r="'+ref+'" value="'+esc(it.min)+'" placeholder="最小值"><input data-pgf="max" data-r="'+ref+'" value="'+esc(it.max)+'" placeholder="最大值"><input data-pgf="step" data-r="'+ref+'" value="'+esc(it.step)+'" placeholder="步长"><input data-pgf="unit" data-r="'+ref+'" value="'+esc(it.unit)+'" placeholder="单位，如 秒"></div></div>';}
-if(c==="switch")h+='<div class="pgf"><span>发送的值</span><div class="pgf2"><input class="pgmono" data-pgf="onValue" data-r="'+ref+'" value="'+esc(it.onValue)+'" placeholder="开时（默认 true）"><input class="pgmono" data-pgf="offValue" data-r="'+ref+'" value="'+esc(it.offValue)+'" placeholder="关时（留空 = 不发送）"></div></div>';
-if(c==="file")h+='<div class="pgf"><span>文件</span><div class="pgf2"><input data-pgf="accept" data-r="'+ref+'" value="'+esc(it.accept)+'" placeholder="类型，如 image/*">'+pgSel('data-pgf="fileAs" data-r="'+ref+'"',it.fileAs,[["dataUrl","转成 data URL"],["base64","转成 base64"],["path","原样发送路径 / 网址"]])+'</div></div>';
-h+='<div class="pgf"><span>选项</span><div class="pgchk"><label><input type="checkbox" data-pgf="required" data-r="'+ref+'"'+(it.required?' checked':'')+'>必填</label><label title="在对话框模型旁边的配置菜单里显示，可随时修改；不勾选时只发送默认值"><input type="checkbox" data-pgf="quick" data-r="'+ref+'"'+(it.quick?' checked':'')+'>显示在聊天框快捷栏</label></div></div>';
-const refs=pgRefOpts(m,it);h+='<div class="pgf"><span>显示条件</span><div class="pgsub">';(it.when||[]).forEach((w,k)=>{h+='<div class="pgwhen">'+pgSel('data-pgw="'+ref+':'+k+':ref"',w.ref,refs)+pgSel('data-pgw="'+ref+':'+k+':op"',w.op,PG_OPS)+(w.op==="set"||w.op==="unset"?'<span></span>':'<input data-pgw="'+ref+':'+k+':value" value="'+esc(w.value)+'" placeholder="'+(w.ref==="reasoning"?"档位显示名或参数值，如 high":"值，多个用逗号")+'">')+'<button class="pgib" data-pgwdel="'+ref+':'+k+'" title="删除条件">✕</button></div>';});
-h+='<div><button class="oca" data-pgwadd="'+ref+'">＋ 添加条件</button>'+(it.when&&it.when.length?' <span class="muted">全部满足时才显示和发送</span>':' <span class="muted">没有条件 = 一直显示</span>')+'</div></div></div>';
-h+='<div class="pgfoot"><button class="oca" data-pgidup="'+ref+'">复制此项</button><button class="oca" data-pgidel="'+ref+'">删除此项</button><button class="oca" data-pgiopen="'+ref+'">收起</button></div>';return h+'</div>';}
-function pgItemCard(m,it,gi,ii){const ref=gi+':'+ii;const open=m._pgOpen===it.id;return '<div class="pgi'+(open?' open':'')+'" data-pgi="'+ref+'"><div class="pgir" data-pgiopen="'+ref+'" title="'+esc(it.help||"点击编辑这一项")+'"><span class="pghandle" draggable="true" data-pgdrag="i:'+ref+'" title="拖动排序">⋮⋮</span><span class="pgil"><b>'+esc(it.label||"（未命名）")+(it.required?'<span class="pgbd req">必填</span>':'')+(it.quick?'<span class="pgbd">快捷栏</span>':'')+'</b><span class="pgit">'+pgItemMeta(it)+'</span></span><span class="pgprev">'+pgPreview(it,ref)+'</span></div>'+(open?pgDetail(m,it,ref):'')+'</div>';}
-function pgEditor(m,i){const gs=m.paramGroups||(m.paramGroups=[]);let h='<div class="pgwrap"><div class="row msec pgbar"><span class="grow">参数配置</span><span class="pgmenuwrap"><button class="oca" data-pgpre>套用预设 ▾</button></span><button class="oca" data-pgadd>＋ 新建分组</button></div>';
-if(!gs.length)h+='<div class="pgempty">还没有配置。套用一个预设（视频 / 图片 / 音频 / 对话），或新建分组后逐项添加；导入模型时会按接口声明的参数自动生成。</div>';
-gs.forEach((g,gi)=>{h+='<div class="pgg" data-pgg="'+gi+'"><div class="pggh" data-pgfold="'+gi+'"><span class="pghandle" draggable="true" data-pgdrag="g:'+gi+'" title="拖动排序">⋮⋮</span><span class="pgfd'+(g.collapsed?' c':'')+'">'+P_FOLD_SVG+'</span><input class="pggn" data-pggn="'+gi+'" value="'+esc(g.name)+'" title="分组名（可改）"><span class="muted">'+(g.items||[]).length+' 项</span><button class="pgib" data-pggdup="'+gi+'" title="复制分组">⧉</button><button class="pgib" data-pggdel="'+gi+'" title="删除分组">✕</button></div>';
-if(!g.collapsed){h+='<div class="pgis">';(g.items||[]).forEach((it,ii)=>{h+=pgItemCard(m,it,gi,ii);});h+='<div class="pgaddi"><span class="pgmenuwrap"><button class="oca" data-pgiadd="'+gi+'">＋ 添加配置项 ▾</button></span></div></div>';}h+='</div>';});
+function pgCheck(m){const seen=new Set(),list=pgList(m);for(const it of list){const l=String(it.label||"").trim();if(!l)return "有配置没填配置名";if(seen.has(l))return "配置「"+l+"」重复";seen.add(l);const p=String(it.target.path||"").trim();
+if(!pgPathOk(it.target.in,p))return "配置「"+l+"」的参数名不对"+(it.target.in==="header"?"：请求头名只能是字母、数字和 - _，不能是 Content-Type 等":it.target.in==="query"?"：只能是字母、数字和 _ . - [ ]":"：只能是字母、数字和 _ -，嵌套用点，例如 duration 或 video.ratio");
+if((it.control==="single"||it.control==="multi")&&!it.options.some(o=>String(o.value).trim()))return "配置「"+l+"」至少要有一个选项";
+if(it.control==="number"){const a=it.min===""?NaN:Number(it.min),b=it.max===""?NaN:Number(it.max);if((it.min!==""&&!isFinite(a))||(it.max!==""&&!isFinite(b)))return "配置「"+l+"」的范围不是数字，例如 1-20";if(isFinite(a)&&isFinite(b)&&a>b)return "配置「"+l+"」的范围写反了";if(it.step!==""&&!(Number(it.step)>0))return "配置「"+l+"」的步长要大于 0";if(it.default!==""&&!isFinite(Number(it.default)))return "配置「"+l+"」的默认值不是数字";}
+if(it.control==="json"&&it.default!==""){try{JSON.parse(it.default);}catch{return "配置「"+l+"」的默认值不是合法 JSON";}}
+for(const c of it.when||[])if(c.ref&&c.ref!=="reasoning"&&!list.some(x=>x.id===c.ref))return "配置「"+l+"」的显示条件引用的配置已删除";}return "";}
+function pgExport(m){const items=pgList(m).map(it=>{const o={id:it.id,label:String(it.label||"").trim(),help:String(it.help||"").trim(),control:it.control,target:{in:it.target.in,path:String(it.target.path||"").trim()},valueType:it.valueType,required:!!it.required,quick:!!it.quick,when:(it.when||[]).filter(c=>c.ref&&(c.value!==""||c.op==="set"||c.op==="unset")),default:String(it.default??"")};
+if(it.control==="single"||it.control==="multi")o.options=it.options.map(x=>({label:String(x.label||"").trim()||String(x.value||"").trim(),value:String(x.value||"").trim()})).filter(x=>x.label);
+if(it.control==="number"){o.min=it.min===""?undefined:Number(it.min);o.max=it.max===""?undefined:Number(it.max);o.step=it.step===""?undefined:Number(it.step);o.unit=it.unit;if(it.numberStyle)o.numberStyle=it.numberStyle;}
+if(it.control==="switch"){o.onValue=it.onValue;o.offValue=it.offValue;}if(it.control==="file"){o.accept=it.accept;o.fileAs=it.fileAs;}return o;});return items.length?[{id:"g1",name:"配置",items}]:[];}
+function pgSel(attr,cur,list,title){return '<select '+attr+(title?' title="'+esc(title)+'"':'')+'>'+list.map(x=>'<option value="'+esc(x[0])+'"'+(String(cur)===String(x[0])?' selected':'')+'>'+esc(x[1])+'</option>').join('')+'</select>';}
+function pgMulti(it){try{const v=JSON.parse(it.default||"[]");return Array.isArray(v)?v.map(String):[];}catch{return String(it.default||"").split(/[,，]/).map(s=>s.trim()).filter(Boolean);}}
+function pgKeyHint(it){return it.target.in==="header"?"请求头名，如 X-Quality":it.target.in==="query"?"URL 参数名":"请求参数名，如 duration";}
+function pgTwo(h1,h2,c1,c2){return '<div class="ocr och"><span>'+h1+'</span><span>'+h2+'</span><span></span></div><div class="ocin">'+c1+c2+'<span></span></div>';}
+function pgBody(m,it,k){const c=it.control;let h='<div class="ocg">';
+if(c==="single"||c==="multi"){h+='<div class="ocr och"><span>显示名</span><span>参数值</span><span></span></div>';it.options.forEach((o,j)=>{h+='<div class="ocr"><input data-qol="'+k+':'+j+'" placeholder="名称" value="'+esc(o.label)+'"><input data-qov="'+k+':'+j+'" placeholder="参数值" value="'+esc(o.value)+'"><button class="ocx" data-qodel="'+k+':'+j+'" title="删除">✕</button></div>';});
+h+='<div class="ocf"><button class="oca" data-qoadd="'+k+'">＋ 添加</button><span class="ocdef">默认';
+if(c==="single")h+='<select data-qd="'+k+'"><option value="">不发送</option>'+it.options.filter(o=>String(o.value).trim()).map(o=>'<option value="'+esc(o.value)+'"'+(it.default===o.value?' selected':'')+'>'+esc(o.label||o.value)+'</option>').join('')+'</select>';
+else{const on=pgMulti(it);h+=it.options.filter(o=>String(o.value).trim()).map(o=>'<label class="chk"><input type="checkbox" data-qdm="'+k+'" value="'+esc(o.value)+'"'+(on.includes(o.value)?' checked':'')+'>'+esc(o.label||o.value)+'</label>').join('');}
+h+='</span></div>';}
+else if(c==="number"){const r=it.min!==""||it.max!==""?it.min+"-"+it.max:"";h+=pgTwo("默认值","范围",'<input data-qf="'+k+':default" placeholder="留空 = 不发送" value="'+esc(it.default)+'">','<input data-qf="'+k+':range" placeholder="例如 1-20（可留空）" value="'+esc(r)+'">');h+=pgTwo("步长","单位",'<input data-qf="'+k+':step" placeholder="例如 1（可留空）" value="'+esc(it.step)+'">','<input data-qf="'+k+':unit" placeholder="例如 秒（可留空）" value="'+esc(it.unit)+'">');}
+else if(c==="switch"){h+=pgTwo("开时发送","关时发送",'<input data-qf="'+k+':onValue" placeholder="true" value="'+esc(it.onValue)+'">','<input data-qf="'+k+':offValue" placeholder="留空 = 不发送" value="'+esc(it.offValue)+'">');h+='<div class="ocf"><span></span><span class="ocdef">默认'+pgSel('data-qf="'+k+':default"',it.default==="true"?"true":"false",[["false","关"],["true","开"]])+'</span></div>';}
+else if(c==="file")h+=pgTwo("默认文件","发送方式",'<input data-qf="'+k+':default" placeholder="本地路径或网址（可留空）" value="'+esc(it.default)+'">',pgSel('data-qf="'+k+':fileAs"',it.fileAs,[["dataUrl","data URL"],["base64","base64"],["path","原样发送路径/网址"]]));
+else if(c==="json")h+=pgTwo("默认值","",'<input data-qf="'+k+':default" placeholder="{ }（留空 = 不发送）" value="'+esc(it.default)+'">','<span></span>');
+else h+=pgTwo("默认值","发送类型",'<input data-qf="'+k+':default" placeholder="留空 = 不发送" value="'+esc(it.default)+'">',pgSel('data-qf="'+k+':valueType"',it.valueType,c==="textarea"?PG_VT:PG_VT.filter(x=>x[0]!=="lines")));
+const more=!!(m._pgMore&&m._pgMore[it.id]);const w=(it.when||[])[0]||{ref:"",op:"eq",value:""};
+h+='<div class="ocf"><span class="ocqx"><label><input type="checkbox" data-qf="'+k+':required"'+(it.required?' checked':'')+'>必填</label><label title="在对话框模型旁边的配置菜单里显示，可随时改；不勾选 = 一直用默认值"><input type="checkbox" data-qf="'+k+':quick"'+(it.quick?' checked':'')+'>显示在快捷栏</label></span><button class="oca" data-qmore="'+k+'">'+(more?'收起':'说明 / 条件'+(it.help||w.ref?' ●':''))+'</button></div>';
+if(more){const refs=[["","一直显示"],["reasoning","推理档位"]].concat(pgList(m).filter(x=>x.id!==it.id).map(x=>[x.id,x.label||"（未命名）"]));
+h+='<div class="ocr och"><span>说明（鼠标悬停时显示）</span><span></span><span></span></div><div class="ocin" style="grid-template-columns:minmax(0,1fr) 26px"><input data-qf="'+k+':help" placeholder="可留空" value="'+esc(it.help)+'"><span></span></div>';
+h+='<div class="ocqm"><span class="och">仅当</span>'+pgSel('data-qwr="'+k+'"',w.ref,refs)+(w.ref?pgSel('data-qwo="'+k+'"',w.op,PG_OPS)+'<input data-qwv="'+k+'" placeholder="'+(w.ref==="reasoning"?"档位名或参数值，如 high":"值，多个用逗号")+'" value="'+esc(w.value)+'">':'<span></span><span></span>')+'</div>';}
 return h+'</div>';}
-function pgRef(s){const a=String(s).split(":");return {gi:+a[0],ii:+a[1],k:a[2]===undefined?undefined:+a[2],f:a[3]};}
-function pgItem(m,ref){const r=pgRef(ref);const g=(m.paramGroups||[])[r.gi];return g&&g.items[r.ii];}
+function pgSec(m,it,k){const fk="q"+it.id,c=pFold(m,fk);
+let h='<div class="row msec ochd" data-fold="'+fk+'" data-qsec="'+k+'"><span class="ocqh" draggable="true" data-qdrag="'+k+'" title="拖动排序">⋮⋮</span><span class="ocfd'+(c?' c':'')+'">'+P_FOLD_SVG+'</span><input class="ocsn" data-qn="'+k+'" placeholder="配置名" value="'+esc(it.label)+'" title="配置名（可改）">'
++'<span class="grow"></span><span class="ocpb2">'+pgSel('class="ocqc" data-qc="'+k+'"',it.control,PG_CONTROLS,"控件")+pgSel('data-qw="'+k+'"',it.target.in,PG_IN,"发送位置")
++'<input class="ock" data-qk="'+k+'" placeholder="'+pgKeyHint(it)+'" value="'+esc(it.target.path)+'" title="参数名（请求体可写 a.b 嵌套）"></span><button class="ocqb" data-qdup="'+k+'" title="复制">⧉</button><button class="ocsx" data-qdel="'+k+'" title="删除这个配置">✕</button></div>';
+return c?h:h+pgBody(m,it,k);}
+function pgEditor(m,i){const list=pgList(m);let h='';list.forEach((it,k)=>{h+=pgSec(m,it,k);});return h+'<div class="ocaddc ocqa"><button class="oca" data-qadd>＋ 添加配置</button><button class="oca" data-qpre>＋ 套用预设 ▾</button></div>';}
 function pgModel(t){const row=t.closest&&t.closest("[data-mi]");return row?PE[+row.dataset.mi]:null;}
-function pgMenu(btn,items){pCloseMenu();const el=document.createElement("div");el.className="ocmenu";el.innerHTML=items.map(x=>'<div class="ocmi" '+x[0]+'>'+esc(x[1])+'</div>').join('');btn.parentElement.appendChild(el);}
-function pgCopyItem(m,it){const c=JSON.parse(JSON.stringify(it));c.id=pgRid();const labels=new Set(pgAllItems(m).map(x=>x.it.label));let l=c.label+" 副本",k=2;while(labels.has(l))l=c.label+" 副本 "+(k++);c.label=l;return c;}
-function pgNewItem(m,control){const it=pgNormItem({label:pNewLabel(pgAllItems(m).map(x=>x.it),PG_CTRL_NAME[control]||"新配置项"),control,quick:true});if(control==="single"||control==="multi")it.options=[{label:"选项 1",value:"a"},{label:"选项 2",value:"b"}];if(control==="number"){it.min="0";it.max="100";it.step="1";it.numberStyle="slider";}return it;}
-function pgApplyPreset(m,key){const p=PG_PRESETS[key];if(!p)return;const have=new Set(pgAllItems(m).map(x=>x.it.label));const names=new Set((m.paramGroups||[]).map(g=>g.name));let name=p.name,k=2;while(names.has(name))name=p.name+" "+(k++);const items=p.items.map(pgNormItem).map(it=>{let l=it.label,j=2;while(have.has(l))l=it.label+" "+(j++);have.add(l);it.label=l;return it;});m.paramGroups=m.paramGroups||[];m.paramGroups.push({id:pgRid(),name,collapsed:false,items});toast("已套用「"+p.name+"」预设："+items.length+" 项");}
+function pgIx(s){const a=String(s).split(":");return [+a[0],a[1]];}
+function pgUniq(list,base){const have=new Set(list.map(x=>x.label));if(!have.has(base))return base;for(let n=2;;n++)if(!have.has(base+" "+n))return base+" "+n;}
 const PGL=$("fModelList");
-PGL.addEventListener("input",e=>{const t=e.target;const m=pgModel(t);if(!m)return;const ds=t.dataset;
-if(ds.pggn!==undefined){m.auto=false;m.paramGroups[+ds.pggn].name=t.value;return;}
-if(ds.pgdef!==undefined){m.auto=false;const it=pgItem(m,ds.pgdef);it.default=t.value;if(t.type==="range"){const n=PGL.querySelector('[data-pgnum="'+ds.pgdef+'"]');if(n)n.textContent=t.value+(it.unit||"");}return;}
-if(ds.pgf!==undefined&&t.type!=="checkbox"&&t.tagName!=="SELECT"){m.auto=false;const it=pgItem(m,ds.r);const f=ds.pgf;if(f==="path")it.target.path=t.value;else it[f]=t.value;if(f==="label"){const b=t.closest(".pgi")&&t.closest(".pgi").querySelector(".pgil b");if(b&&b.firstChild)b.firstChild.textContent=t.value||"（未命名）";}if(f==="path"){const s=t.closest(".pgi")&&t.closest(".pgi").querySelector(".pgit");if(s)s.innerHTML=pgItemMeta(it);}return;}
-if(ds.pgo!==undefined){m.auto=false;const r=pgRef(ds.pgo);const it=m.paramGroups[r.gi].items[r.ii];it.options=pgOpts(it.options);if(it.options[r.k])it.options[r.k][r.f]=t.value;return;}
-if(ds.pgw!==undefined&&t.tagName!=="SELECT"){m.auto=false;const r=pgRef(ds.pgw);m.paramGroups[r.gi].items[r.ii].when[r.k][r.f]=t.value;return;}});
-PGL.addEventListener("change",e=>{const t=e.target;const m=pgModel(t);if(!m)return;const ds=t.dataset;
-if(ds.pgdef!==undefined){m.auto=false;const it=pgItem(m,ds.pgdef);it.default=t.value;if(it.control==="number"&&t.type==="number"&&t.value!==""){let n=Number(t.value);if(it.min!=="")n=Math.max(Number(it.min),n);if(it.max!=="")n=Math.min(Number(it.max),n);it.default=String(n);}return renderModels();}
-if(ds.pgdefsw!==undefined){m.auto=false;pgItem(m,ds.pgdefsw).default=t.checked?"true":"false";return;}
-if(ds.pgf!==undefined&&(t.type==="checkbox"||t.tagName==="SELECT")){m.auto=false;const it=pgItem(m,ds.r);const f=ds.pgf;
-if(t.type==="checkbox")it[f]=t.checked;else if(f==="in")it.target.in=t.value;else if(f==="control"){const old=it.control;it.control=t.value;if((t.value==="single"||t.value==="multi")&&!pgOpts(it.options).length)it.options=[{label:"选项 1",value:"a"}];if(t.value==="number"){it.valueType="number";if(it.min===""&&it.max===""){it.min="0";it.max="100";it.step="1";it.numberStyle="slider";}}else if(t.value==="switch")it.valueType="boolean";else if(t.value==="json")it.valueType="json";else if(old==="number"||old==="switch"||old==="json")it.valueType="string";if(old!==t.value)it.default="";}else it[f]=t.value;return renderModels();}
-if(ds.pgw!==undefined&&t.tagName==="SELECT"){m.auto=false;const r=pgRef(ds.pgw);m.paramGroups[r.gi].items[r.ii].when[r.k][r.f]=t.value;return renderModels();}
-if(ds.pgf!==undefined||ds.pgo!==undefined)return renderModels();});
-PGL.addEventListener("click",e=>{const t=e.target;const m=pgModel(t);if(!m)return;
-const b=t.closest&&t.closest("[data-pgpre],[data-pgpreset],[data-pgadd],[data-pggdup],[data-pggdel],[data-pgiadd],[data-pgnewc],[data-pgidup],[data-pgidel],[data-pgoadd],[data-pgodel],[data-pgwadd],[data-pgwdel],[data-pgchip],[data-pgstep],[data-pgclr],[data-pgfile]");
-if(b){const ds=b.dataset;e.stopPropagation();
-if(ds.pgpre!==undefined){if(b.parentElement.querySelector(".ocmenu"))return pCloseMenu();return pgMenu(b,Object.keys(PG_PRESETS).map(k=>['data-pgpreset="'+k+'"',PG_PRESETS[k].name+"："+PG_PRESETS[k].items.map(x=>x.label).join("、")]));}
-if(ds.pgpreset!==undefined){m.auto=false;pCloseMenu();pgApplyPreset(m,ds.pgpreset);return renderModels();}
-if(ds.pgadd!==undefined){m.auto=false;m.paramGroups=m.paramGroups||[];const names=new Set(m.paramGroups.map(g=>g.name));let n="新分组",k=2;while(names.has(n))n="新分组 "+(k++);m.paramGroups.push({id:pgRid(),name:n,collapsed:false,items:[]});return renderModels();}
-if(ds.pggdup!==undefined){m.auto=false;const g=m.paramGroups[+ds.pggdup];const c={id:pgRid(),name:g.name+" 副本",collapsed:false,items:[]};g.items.forEach(it=>c.items.push(pgCopyItem({paramGroups:[...m.paramGroups,c]},it)));m.paramGroups.splice(+ds.pggdup+1,0,c);return renderModels();}
-if(ds.pggdel!==undefined){const g=m.paramGroups[+ds.pggdel];if(g.items.length&&b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="确认删除 "+g.items.length+" 项？";b.title="再点一次删除整个分组";setTimeout(()=>{if(b.isConnected){b.dataset.armed="";b.textContent="✕";b.title="删除分组";}},3000);return;}m.auto=false;m.paramGroups.splice(+ds.pggdel,1);return renderModels();}
-if(ds.pgiadd!==undefined){if(b.parentElement.querySelector(".ocmenu"))return pCloseMenu();return pgMenu(b,PG_CONTROLS.map(x=>['data-pgnewc="'+x[0]+'" data-g="'+ds.pgiadd+'"',x[1]]));}
-if(ds.pgnewc!==undefined){m.auto=false;pCloseMenu();const it=pgNewItem(m,ds.pgnewc);m.paramGroups[+ds.g].items.push(it);m._pgOpen=it.id;return renderModels();}
-if(ds.pgidup!==undefined){m.auto=false;const r=pgRef(ds.pgidup);const g=m.paramGroups[r.gi];const c=pgCopyItem(m,g.items[r.ii]);g.items.splice(r.ii+1,0,c);m._pgOpen=c.id;return renderModels();}
-if(ds.pgidel!==undefined){m.auto=false;const r=pgRef(ds.pgidel);const id=m.paramGroups[r.gi].items[r.ii].id;m.paramGroups[r.gi].items.splice(r.ii,1);pgAllItems(m).forEach(x=>{x.it.when=(x.it.when||[]).filter(c=>c.ref!==id);});return renderModels();}
-if(ds.pgoadd!==undefined){m.auto=false;const it=pgItem(m,ds.pgoadd);it.options=pgOpts(it.options);it.options.push({label:pNewLabel(it.options,"选项 "+(it.options.length+1)),value:""});return renderModels();}
-if(ds.pgodel!==undefined){m.auto=false;const r=pgRef(ds.pgodel);const it=m.paramGroups[r.gi].items[r.ii];it.options=pgOpts(it.options);it.options.splice(r.k,1);return renderModels();}
-if(ds.pgwadd!==undefined){m.auto=false;const it=pgItem(m,ds.pgwadd);it.when=it.when||[];const other=pgAllItems(m).find(x=>x.it.id!==it.id);it.when.push({ref:"reasoning",op:"eq",value:""});return renderModels();}
-if(ds.pgwdel!==undefined){m.auto=false;const r=pgRef(ds.pgwdel);m.paramGroups[r.gi].items[r.ii].when.splice(r.k,1);return renderModels();}
-if(ds.pgchip!==undefined){m.auto=false;const it=pgItem(m,ds.pgchip);const on=pgMulti(it);const v=ds.v;const i=on.indexOf(v);if(i>=0)on.splice(i,1);else on.push(v);it.default=on.length?JSON.stringify(pgOpts(it.options).map(o=>o.value).filter(x=>on.includes(x))):"";return renderModels();}
-if(ds.pgstep!==undefined){m.auto=false;const it=pgItem(m,ds.pgstep);const st=Number(it.step)||1;let n=(it.default===""?(it.min!==""?Number(it.min):0):Number(it.default))+st*Number(ds.d);if(it.min!=="")n=Math.max(Number(it.min),n);if(it.max!=="")n=Math.min(Number(it.max),n);it.default=String(Math.round(n*1e6)/1e6);return renderModels();}
-if(ds.pgclr!==undefined){m.auto=false;pgItem(m,ds.pgclr).default="";return renderModels();}
-if(ds.pgfile!==undefined){const tok="f"+(++PGFILE);window.__pgFileWait={tok,m,ref:ds.pgfile};vs.postMessage({type:"pgPickFile",token:tok,accept:pgItem(m,ds.pgfile).accept||""});return;}
-return;}
-if(t.closest&&t.closest(".pgprev,.pgdet,input,select,textarea,label,.ocmenu"))return;
-const f=t.closest&&t.closest("[data-pgfold]");if(f){m.paramGroups[+f.dataset.pgfold].collapsed=!m.paramGroups[+f.dataset.pgfold].collapsed;return renderModels();}
-const o=t.closest&&t.closest("[data-pgiopen]");if(o){const it=pgItem(m,o.dataset.pgiopen);m._pgOpen=m._pgOpen===it.id?null:it.id;return renderModels();}});
-// 详情区里的「收起」按钮也带 data-pgiopen，但在 .pgdet 内被上面跳过，这里单独处理
-PGL.addEventListener("click",e=>{const t=e.target;const b=t.closest&&t.closest(".pgfoot [data-pgiopen]");if(!b)return;const m=pgModel(b);if(!m)return;m._pgOpen=null;renderModels();});
-window.addEventListener("message",e=>{const d=e.data;if(!d||d.type!=="pgFile")return;const w=window.__pgFileWait;if(!w||w.tok!==d.token)return;window.__pgFileWait=null;if(!d.path)return;const it=pgItem(w.m,w.ref);if(!it)return;w.m.auto=false;it.default=d.path;renderModels();});
-// 拖动排序：分组拖到分组上；配置项拖到配置项上（可跨分组）或拖到分组标题上（放到该组末尾）
-PGL.addEventListener("dragstart",e=>{const h=e.target.closest&&e.target.closest("[data-pgdrag]");if(!h)return;const row=h.closest("[data-mi]");PGDRAG={mi:+row.dataset.mi,kind:h.dataset.pgdrag[0],ref:h.dataset.pgdrag.slice(2)};try{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain","pg");const card=h.closest(PGDRAG.kind==="g"?".pgg":".pgi");if(card)e.dataTransfer.setDragImage(card,10,10);}catch{}});
-function pgDropTarget(t){if(!PGDRAG)return null;const row=t.closest&&t.closest("[data-mi]");if(!row||+row.dataset.mi!==PGDRAG.mi)return null;if(PGDRAG.kind==="g")return t.closest(".pgg");return t.closest(".pgi")||t.closest(".pggh");}
-PGL.addEventListener("dragover",e=>{const el=pgDropTarget(e.target);if(!el)return;e.preventDefault();PGL.querySelectorAll(".pgdrop").forEach(x=>x!==el&&x.classList.remove("pgdrop"));(el.classList.contains("pggh")?el.parentElement:el).classList.add("pgdrop");});
-PGL.addEventListener("dragleave",e=>{const el=e.target.closest&&e.target.closest(".pgdrop");if(el&&!el.contains(e.relatedTarget))el.classList.remove("pgdrop");});
-PGL.addEventListener("dragend",()=>{PGDRAG=null;PGL.querySelectorAll(".pgdrop").forEach(x=>x.classList.remove("pgdrop"));});
-PGL.addEventListener("drop",e=>{const el=pgDropTarget(e.target);const d=PGDRAG;PGDRAG=null;PGL.querySelectorAll(".pgdrop").forEach(x=>x.classList.remove("pgdrop"));if(!el||!d)return;e.preventDefault();const m=PE[d.mi];m.auto=false;
-if(d.kind==="g"){const from=+d.ref,to=+el.dataset.pgg;if(from===to)return;const [g]=m.paramGroups.splice(from,1);m.paramGroups.splice(to,0,g);return renderModels();}
-const s=pgRef(d.ref);const [it]=m.paramGroups[s.gi].items.splice(s.ii,1);
-if(el.classList.contains("pggh")){m.paramGroups[+el.dataset.pgfold].items.push(it);return renderModels();}
-const r=pgRef(el.dataset.pgi);let ii=r.ii;if(r.gi===s.gi&&s.ii<r.ii)ii=r.ii;m.paramGroups[r.gi].items.splice(ii,0,it);renderModels();});
+PGL.addEventListener("input",e=>{const t=e.target,m=pgModel(t);if(!m)return;const d=t.dataset;let L;
+if(d.qn!==undefined){L=pgList(m);L[+d.qn].label=t.value;}
+else if(d.qk!==undefined){L=pgList(m);L[+d.qk].target.path=t.value;}
+else if(d.qol!==undefined||d.qov!==undefined){const [k,j]=pgIx(d.qol??d.qov);const o=pgList(m)[k].options[+j];if(d.qol!==undefined)o.label=t.value;else o.value=t.value;}
+else if(d.qf!==undefined&&t.tagName==="INPUT"&&t.type!=="checkbox"){const [k,f]=pgIx(d.qf);const it=pgList(m)[k];if(f==="range"){const mm=String(t.value||"").trim().match(/^(-?[0-9.]*)\s*[-~到至]\s*(-?[0-9.]*)$/);it.min=mm?mm[1]:"";it.max=mm?mm[2]:"";}else it[f]=t.value;}
+else if(d.qwv!==undefined){const it=pgList(m)[+d.qwv];if(it.when[0])it.when[0].value=t.value;}
+else return;m.auto=false;});
+PGL.addEventListener("change",e=>{const t=e.target,m=pgModel(t);if(!m)return;const d=t.dataset;
+if(d.qc!==undefined){const it=pgList(m)[+d.qc];const old=it.control;it.control=t.value;if((t.value==="single"||t.value==="multi")&&!it.options.length)it.options=[{label:"选项 1",value:""}];it.valueType=t.value==="number"?"number":t.value==="switch"?"boolean":t.value==="json"?"json":(old==="number"||old==="switch"||old==="json"?"string":it.valueType);if(old!==t.value&&!((old==="single"&&t.value==="multi")||(old==="multi"&&t.value==="single")))it.default="";else if(old!==t.value)it.default=t.value==="multi"?(it.default?JSON.stringify([it.default]):""):(pgMulti(it)[0]||"");}
+else if(d.qw!==undefined)pgList(m)[+d.qw].target.in=t.value;
+else if(d.qd!==undefined)pgList(m)[+d.qd].default=t.value;
+else if(d.qdm!==undefined){const it=pgList(m)[+d.qdm];const on=new Set(pgMulti(it));t.checked?on.add(t.value):on.delete(t.value);const vals=it.options.map(o=>o.value).filter(v=>on.has(v));it.default=vals.length?JSON.stringify(vals):"";m.auto=false;return;}
+else if(d.qf!==undefined&&(t.type==="checkbox"||t.tagName==="SELECT")){const [k,f]=pgIx(d.qf);const it=pgList(m)[k];it[f]=t.type==="checkbox"?t.checked:t.value;m.auto=false;return;}
+else if(d.qwr!==undefined){const it=pgList(m)[+d.qwr];it.when=t.value?[{ref:t.value,op:(it.when[0]&&it.when[0].op)||"eq",value:""}]:[];}
+else if(d.qwo!==undefined){const it=pgList(m)[+d.qwo];if(it.when[0])it.when[0].op=t.value;m.auto=false;return;}
+else return;m.auto=false;renderModels();});
+PGL.addEventListener("click",e=>{const t=e.target,m=pgModel(t);if(!m)return;const b=t.closest&&t.closest("[data-qadd],[data-qpre],[data-qpreset],[data-qdup],[data-qdel],[data-qoadd],[data-qodel],[data-qmore]");if(!b)return;const d=b.dataset;const L=pgList(m);
+if(d.qpre!==undefined){if(b.parentElement.querySelector(".ocmenu"))return pCloseMenu();pCloseMenu();const el=document.createElement("div");el.className="ocmenu";el.innerHTML=Object.keys(PG_PRESETS).map(k=>'<div class="ocmi" data-qpreset="'+k+'" title="'+esc(PG_PRESETS[k].items.map(x=>x.label).join("、"))+'">'+esc(PG_PRESETS[k].name)+'</div>').join('');b.parentElement.appendChild(el);return;}
+m.auto=false;
+if(d.qpreset!==undefined){pCloseMenu();const p=PG_PRESETS[d.qpreset];let n=0;p.items.forEach(x=>{const it=pgNormItem(x);it.id=pgRid();if(L.some(y=>y.label===it.label))return;L.push(it);m._fold=m._fold||{};m._fold["q"+it.id]=true;n++;});toast(n?"已添加「"+p.name+"」预设 "+n+" 项（点标题展开）":"「"+p.name+"」预设的配置都已存在");return renderModels();}
+if(d.qadd!==undefined){L.push(pgNormItem({label:pgUniq(L,"新配置"),control:"single",options:[{label:"选项 1",value:""}],quick:true}));return renderModels();}
+if(d.qdup!==undefined){const c=JSON.parse(JSON.stringify(L[+d.qdup]));c.id=pgRid();c.label=pgUniq(L,c.label+" 副本");L.splice(+d.qdup+1,0,c);return renderModels();}
+if(d.qdel!==undefined){const id=L[+d.qdel].id;L.splice(+d.qdel,1);L.forEach(x=>{x.when=(x.when||[]).filter(c=>c.ref!==id);});return renderModels();}
+if(d.qoadd!==undefined){const it=L[+d.qoadd];it.options.push({label:pgUniq(it.options,"选项 "+(it.options.length+1)),value:""});return renderModels();}
+if(d.qodel!==undefined){const [k,j]=pgIx(d.qodel);L[k].options.splice(+j,1);return renderModels();}
+if(d.qmore!==undefined){const it=L[+d.qmore];m._pgMore=m._pgMore||{};m._pgMore[it.id]=!m._pgMore[it.id];return renderModels();}});
+// 拖动配置标题左侧的 ⋮⋮ 排序
+PGL.addEventListener("dragstart",e=>{const h=e.target.closest&&e.target.closest("[data-qdrag]");if(!h)return;PGDRAG={mi:+h.closest("[data-mi]").dataset.mi,k:+h.dataset.qdrag};try{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain","q");}catch{}});
+function pgDropSec(t){if(!PGDRAG)return null;const s=t.closest&&t.closest("[data-qsec]");const row=s&&s.closest("[data-mi]");return row&&+row.dataset.mi===PGDRAG.mi?s:null;}
+PGL.addEventListener("dragover",e=>{const s=pgDropSec(e.target);if(!s)return;e.preventDefault();PGL.querySelectorAll(".ocqdrop").forEach(x=>x!==s&&x.classList.remove("ocqdrop"));s.classList.add("ocqdrop");});
+PGL.addEventListener("dragend",()=>{PGDRAG=null;PGL.querySelectorAll(".ocqdrop").forEach(x=>x.classList.remove("ocqdrop"));});
+PGL.addEventListener("drop",e=>{const s=pgDropSec(e.target),d=PGDRAG;PGDRAG=null;PGL.querySelectorAll(".ocqdrop").forEach(x=>x.classList.remove("ocqdrop"));if(!s||!d)return;e.preventDefault();const to=+s.dataset.qsec;if(to===d.k)return;const m=PE[d.mi];const L=pgList(m);const [it]=L.splice(d.k,1);L.splice(to,0,it);m.auto=false;renderModels();});
 `;
