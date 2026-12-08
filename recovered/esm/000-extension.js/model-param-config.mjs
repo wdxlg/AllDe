@@ -479,9 +479,6 @@ export function ocParamItemsFromDeclared(card) {
 // ---------------- 提供商编辑页（Webview）----------------
 export const OC_PARAM_WEBVIEW_CSS = String.raw`
 .ocpb2 .ocqc{max-width:96px}
-.ocqh{flex:none;cursor:grab;color:var(--vscode-descriptionForeground);font-size:11px;letter-spacing:-2px;opacity:.55;padding:0 1px;user-select:none}
-.ochd:hover .ocqh{opacity:1}
-.msec.ocqdrop{outline:1px dashed var(--vscode-focusBorder);outline-offset:2px}
 .ocqb{flex:none;background:transparent;border:0;color:var(--vscode-descriptionForeground);cursor:pointer;width:22px;height:22px;border-radius:3px;font-size:12px}
 .ocqb:hover{background:var(--vscode-toolbar-hoverBackground,rgba(128,128,128,.2));color:var(--vscode-foreground)}
 .ocqx{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -490,11 +487,9 @@ export const OC_PARAM_WEBVIEW_CSS = String.raw`
 .ocqm{display:grid;grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr);gap:6px;align-items:center}
 .ocqm select,.ocqm input{width:100%;min-width:0;box-sizing:border-box;margin:0}
 .ocqm .och{white-space:nowrap}
-.ocqa{display:flex;gap:6px;position:relative}
-.ocqa .ocmenu{left:auto}
 `;
 
-export const OC_PARAM_WEBVIEW_JS = "const PG_PRESETS=" + JSON.stringify(OC_PARAM_PRESETS) + ";\n" + String.raw`
+export const OC_PARAM_WEBVIEW_JS = String.raw`
 // AllDe model-param-config-20261208: 配置段（和推理等级 / 额外配置同一风格）：标题行 = 名称、控件、发送位置、参数名；内容按控件变化；必填 / 快捷栏 / 说明 / 条件收在「更多」里
 const PG_CONTROLS=[["single","单选"],["multi","多选"],["switch","开关"],["number","数字"],["text","文本"],["textarea","多行文本"],["json","JSON"],["file","图片/文件"]];
 const PG_CTRL_NAME=Object.fromEntries(PG_CONTROLS);
@@ -503,7 +498,6 @@ const PG_VT=[["string","文本"],["number","数字"],["boolean","布尔"],["json
 const PG_OPS=[["eq","等于"],["ne","不等于"],["in","属于"],["nin","不属于"]];
 const PG_BODY_RE=/^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/,PG_HEADER_RE=/^[A-Za-z0-9!#$%&'*+.^_|~-]{1,80}$/,PG_QUERY_RE=/^[A-Za-z0-9_.\-\[\]]{1,80}$/;
 const PG_PROT_H=["content-type","content-length","accept","host","connection","transfer-encoding"];
-let PGDRAG=null;
 function pgRid(){return Math.random().toString(36).slice(2,10);}
 function pgOpts(raw){const list=Array.isArray(raw)?raw:typeof raw==="string"&&raw.trim()?raw.split(/[,，\n]/):[];const out=[];list.forEach(x=>{const o=x&&typeof x==="object"?{label:String(x.label??x.title??x.value??""),value:String(x.value??x.label??"")}:{label:String(x??"").trim(),value:String(x??"").trim()};out.push(o);});return out;}
 function pgNormItem(x){x=x||{};const options=pgOpts(x.options??x.items??x.enum).filter(o=>o.label||o.value);let control=PG_CTRL_NAME[x.control]?x.control:"";if(!control){if(x.mode==="select"||(x.mode!=="input"&&options.length))control="single";else if(x.type==="boolean")control="switch";else if(x.type==="number"||x.type==="integer")control="number";else control="text";}
@@ -548,11 +542,11 @@ h+='<div class="ocr och"><span>说明（鼠标悬停时显示）</span><span></s
 h+='<div class="ocqm"><span class="och">仅当</span>'+pgSel('data-qwr="'+k+'"',w.ref,refs)+(w.ref?pgSel('data-qwo="'+k+'"',w.op,PG_OPS)+'<input data-qwv="'+k+'" placeholder="'+(w.ref==="reasoning"?"档位名或参数值，如 high":"值，多个用逗号")+'" value="'+esc(w.value)+'">':'<span></span><span></span>')+'</div>';}
 return h+'</div>';}
 function pgSec(m,it,k){const fk="q"+it.id,c=pFold(m,fk);
-let h='<div class="row msec ochd" data-fold="'+fk+'" data-qsec="'+k+'"><span class="ocqh" draggable="true" data-qdrag="'+k+'" title="拖动排序">⋮⋮</span><span class="ocfd'+(c?' c':'')+'">'+P_FOLD_SVG+'</span><input class="ocsn" data-qn="'+k+'" placeholder="配置名" value="'+esc(it.label)+'" title="配置名（可改）">'
+let h='<div class="row msec ochd" data-fold="'+fk+'" data-qsec="'+k+'"><span class="ocfd'+(c?' c':'')+'">'+P_FOLD_SVG+'</span><input class="ocsn" data-qn="'+k+'" placeholder="配置名" value="'+esc(it.label)+'" title="配置名（可改）">'
 +'<span class="grow"></span><span class="ocpb2">'+pgSel('class="ocqc" data-qc="'+k+'"',it.control,PG_CONTROLS,"控件")+pgSel('data-qw="'+k+'"',it.target.in,PG_IN,"发送位置")
 +'<input class="ock" data-qk="'+k+'" placeholder="'+pgKeyHint(it)+'" value="'+esc(it.target.path)+'" title="参数名（请求体可写 a.b 嵌套）"></span><button class="ocqb" data-qdup="'+k+'" title="复制">⧉</button><button class="ocsx" data-qdel="'+k+'" title="删除这个配置">✕</button></div>';
 return c?h:h+pgBody(m,it,k);}
-function pgEditor(m,i){const list=pgList(m);let h='';list.forEach((it,k)=>{h+=pgSec(m,it,k);});return h+'<div class="ocaddc ocqa"><button class="oca" data-qadd>＋ 添加配置</button><button class="oca" data-qpre>＋ 套用预设 ▾</button></div>';}
+function pgEditor(m,i){const list=pgList(m);let h='';list.forEach((it,k)=>{h+=pgSec(m,it,k);});return h+'<div class="ocaddc"><button class="oca" data-qadd>＋ 添加配置</button></div>';}
 function pgModel(t){const row=t.closest&&t.closest("[data-mi]");return row?PE[+row.dataset.mi]:null;}
 function pgIx(s){const a=String(s).split(":");return [+a[0],a[1]];}
 function pgUniq(list,base){const have=new Set(list.map(x=>x.label));if(!have.has(base))return base;for(let n=2;;n++)if(!have.has(base+" "+n))return base+" "+n;}
@@ -573,20 +567,12 @@ else if(d.qf!==undefined&&(t.type==="checkbox"||t.tagName==="SELECT")){const [k,
 else if(d.qwr!==undefined){const it=pgList(m)[+d.qwr];it.when=t.value?[{ref:t.value,op:(it.when[0]&&it.when[0].op)||"eq",value:""}]:[];}
 else if(d.qwo!==undefined){const it=pgList(m)[+d.qwo];if(it.when[0])it.when[0].op=t.value;m.auto=false;return;}
 else return;m.auto=false;renderModels();});
-PGL.addEventListener("click",e=>{const t=e.target,m=pgModel(t);if(!m)return;const b=t.closest&&t.closest("[data-qadd],[data-qpre],[data-qpreset],[data-qdup],[data-qdel],[data-qoadd],[data-qodel],[data-qmore]");if(!b)return;const d=b.dataset;const L=pgList(m);
-if(d.qpre!==undefined){if(b.parentElement.querySelector(".ocmenu"))return pCloseMenu();pCloseMenu();const el=document.createElement("div");el.className="ocmenu";el.innerHTML=Object.keys(PG_PRESETS).map(k=>'<div class="ocmi" data-qpreset="'+k+'" title="'+esc(PG_PRESETS[k].items.map(x=>x.label).join("、"))+'">'+esc(PG_PRESETS[k].name)+'</div>').join('');b.parentElement.appendChild(el);return;}
+PGL.addEventListener("click",e=>{const t=e.target,m=pgModel(t);if(!m)return;const b=t.closest&&t.closest("[data-qadd],[data-qdup],[data-qdel],[data-qoadd],[data-qodel],[data-qmore]");if(!b)return;const d=b.dataset;const L=pgList(m);
 m.auto=false;
-if(d.qpreset!==undefined){pCloseMenu();const p=PG_PRESETS[d.qpreset];let n=0;p.items.forEach(x=>{const it=pgNormItem(x);it.id=pgRid();if(L.some(y=>y.label===it.label))return;L.push(it);m._fold=m._fold||{};m._fold["q"+it.id]=true;n++;});toast(n?"已添加「"+p.name+"」预设 "+n+" 项（点标题展开）":"「"+p.name+"」预设的配置都已存在");return renderModels();}
 if(d.qadd!==undefined){L.push(pgNormItem({label:pgUniq(L,"新配置"),control:"single",options:[{label:"选项 1",value:""}],quick:true}));return renderModels();}
 if(d.qdup!==undefined){const c=JSON.parse(JSON.stringify(L[+d.qdup]));c.id=pgRid();c.label=pgUniq(L,c.label+" 副本");L.splice(+d.qdup+1,0,c);return renderModels();}
 if(d.qdel!==undefined){const id=L[+d.qdel].id;L.splice(+d.qdel,1);L.forEach(x=>{x.when=(x.when||[]).filter(c=>c.ref!==id);});return renderModels();}
 if(d.qoadd!==undefined){const it=L[+d.qoadd];it.options.push({label:pgUniq(it.options,"选项 "+(it.options.length+1)),value:""});return renderModels();}
 if(d.qodel!==undefined){const [k,j]=pgIx(d.qodel);L[k].options.splice(+j,1);return renderModels();}
 if(d.qmore!==undefined){const it=L[+d.qmore];m._pgMore=m._pgMore||{};m._pgMore[it.id]=!m._pgMore[it.id];return renderModels();}});
-// 拖动配置标题左侧的 ⋮⋮ 排序
-PGL.addEventListener("dragstart",e=>{const h=e.target.closest&&e.target.closest("[data-qdrag]");if(!h)return;PGDRAG={mi:+h.closest("[data-mi]").dataset.mi,k:+h.dataset.qdrag};try{e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain","q");}catch{}});
-function pgDropSec(t){if(!PGDRAG)return null;const s=t.closest&&t.closest("[data-qsec]");const row=s&&s.closest("[data-mi]");return row&&+row.dataset.mi===PGDRAG.mi?s:null;}
-PGL.addEventListener("dragover",e=>{const s=pgDropSec(e.target);if(!s)return;e.preventDefault();PGL.querySelectorAll(".ocqdrop").forEach(x=>x!==s&&x.classList.remove("ocqdrop"));s.classList.add("ocqdrop");});
-PGL.addEventListener("dragend",()=>{PGDRAG=null;PGL.querySelectorAll(".ocqdrop").forEach(x=>x.classList.remove("ocqdrop"));});
-PGL.addEventListener("drop",e=>{const s=pgDropSec(e.target),d=PGDRAG;PGDRAG=null;PGL.querySelectorAll(".ocqdrop").forEach(x=>x.classList.remove("ocqdrop"));if(!s||!d)return;e.preventDefault();const to=+s.dataset.qsec;if(to===d.k)return;const m=PE[d.mi];const L=pgList(m);const [it]=L.splice(d.k,1);L.splice(to,0,it);m.auto=false;renderModels();});
 `;
