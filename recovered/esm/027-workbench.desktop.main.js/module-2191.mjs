@@ -55,8 +55,10 @@ var ModelPickerConfiguration = class {
     }
     // AllDe model-params: 增加配置的当前值（没有思考强度时显示在按钮上）
     for (const p of ocParams) {
-      const v = String(p.value ?? "");
-      if (!v) continue;
+      const raw = String(p.value ?? "");
+      if (!raw) continue;
+      const ix = p.schema.enum?.indexOf(raw) ?? -1;
+      const v = ix >= 0 && p.schema.enumItemLabels?.[ix] ? String(p.schema.enumItemLabels[ix]) : raw;
       ariaParts.push((p.schema.title ?? p.key) + " " + v);
       if (!effortConfig) labelParts.push(v);
     }
@@ -311,14 +313,15 @@ var ModelPickerConfiguration = class {
         });
         continue;
       }
-      for (const v of p.schema.enum) {
+      for (let vi = 0; vi < p.schema.enum.length; vi++) {
+        const v = p.schema.enum[vi], shown = String(p.schema.enumItemLabels?.[vi] ?? v);
         const checked = String(p.value ?? "") === String(v);
         const isDefault = String(v) === String(p.schema.default ?? "");
         items.push({
-          item: { id: `ocParam.${p.key}.${v}`, enabled: true, checked, class: void 0, tooltip: p.schema.description ?? "", label: String(v), run: () => configurationAccess.setModelConfiguration(modelIdentifier, { [p.key]: String(v) }) },
+          item: { id: `ocParam.${p.key}.${v}`, enabled: true, checked, class: void 0, label: shown, tooltip: "参数值 " + String(v), run: () => configurationAccess.setModelConfiguration(modelIdentifier, { [p.key]: String(v) }) },
           kind: "action" /* Action */,
           className: "chat-model-picker-config-option",
-          label: String(v),
+          label: shown,
           description: isDefault ? defaultLabel : void 0,
           group: { title: "", icon: ThemeIcon.fromId(checked ? Codicon.check.id : Codicon.blank.id) },
           hideIcon: false

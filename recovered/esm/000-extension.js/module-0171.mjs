@@ -1630,10 +1630,17 @@ function ocCleanParamOptions(raw) {
     if (!label || !key || seen.has(label) || !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) continue;
     const mode = o.mode === "input" ? "input" : "select";
     const type = ["number", "boolean"].includes(o.type) ? o.type : "string";
-    const options = [...new Set((Array.isArray(o.options) ? o.options : String(o.options ?? "").split(/[,，\n]/)).map((x) => String(x ?? "").trim()).filter(Boolean))].slice(0, 40);
+    const items = [], seenI = /* @__PURE__ */ new Set();
+    for (const x of Array.isArray(o.options) ? o.options : String(o.options ?? "").split(/[,，\n]/)) {
+      const it = x && typeof x === "object" ? { label: String(x.label ?? x.value ?? "").trim(), value: String(x.value ?? x.label ?? "").trim() } : { label: String(x ?? "").trim(), value: String(x ?? "").trim() };
+      if (!it.label) it.label = it.value;
+      if (!it.label || seenI.has(it.label) || items.length >= 40) continue;
+      seenI.add(it.label); items.push({ label: it.label.slice(0, 40), value: it.value.slice(0, 200) });
+    }
+    const options = items;
     if (mode === "select" && !options.length) continue;
     let def = String(o.default ?? "").trim().slice(0, 200);
-    if (mode === "select" && def && !options.includes(def)) def = "";
+    if (mode === "select" && def && !options.some((x) => x.value === def)) def = "";
     const min = Number.isFinite(Number(o.min)) && o.min !== "" && o.min !== null && o.min !== void 0 ? Number(o.min) : void 0;
     const max = Number.isFinite(Number(o.max)) && o.max !== "" && o.max !== null && o.max !== void 0 ? Number(o.max) : void 0;
     seen.add(label);
@@ -1648,7 +1655,7 @@ function ocParamSchemaProps(config2) {
   const props = {};
   for (const p of list) {
     const base = { type: "string", title: p.label, group: "ocParam", ocMode: p.mode, ocType: p.type, ocKey: p.key, description: "请求参数 " + p.key + (p.min !== void 0 || p.max !== void 0 ? "（" + (p.min ?? "") + " – " + (p.max ?? "") + "）" : "") };
-    if (p.mode === "select") props[OC_PARAM_KEY_PREFIX + p.label] = { ...base, enum: p.options, default: p.default || "" };
+    if (p.mode === "select") props[OC_PARAM_KEY_PREFIX + p.label] = { ...base, enum: p.options.map((x) => x.value), enumItemLabels: p.options.map((x) => x.label), default: p.default || p.options[0]?.value || "" };
     else props[OC_PARAM_KEY_PREFIX + p.label] = { ...base, default: p.default || "", ocMin: p.min, ocMax: p.max };
   }
   return props;
