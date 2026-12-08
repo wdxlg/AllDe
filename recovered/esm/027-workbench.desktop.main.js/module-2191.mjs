@@ -12,14 +12,16 @@ import { TelemetryTrustedValue } from "./module-0885.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { IActionWidgetService } from "./module-0553.mjs";
 import { ITelemetryService } from "./module-0093.mjs";
+import { IQuickInputService } from "./module-0536.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerConfiguration.ts
 var ModelPickerConfiguration = class {
-  constructor(_host, _actionWidgetService, _telemetryService) {
+  constructor(_host, _actionWidgetService, _telemetryService, _quickInputService) {
     this._host = _host;
     this._actionWidgetService = _actionWidgetService;
     this._telemetryService = _telemetryService;
+    this._quickInputService = _quickInputService;
   }
   renderButton(button, compact2, noModelsAvailable) {
     const model = this._host.getSelectedModel();
@@ -27,7 +29,8 @@ var ModelPickerConfiguration = class {
     const speedConfig = this._getConfigProperty("speed");
     const tokensConfig = this._getConfigProperty("tokens");
     const ocToggles = this._ocToggleProperties();
-    if (!model || noModelsAvailable || !effortConfig && !speedConfig && !tokensConfig && !ocToggles.length) {
+    const ocParams = this._ocParamProperties();
+    if (!model || noModelsAvailable || !effortConfig && !speedConfig && !tokensConfig && !ocToggles.length && !ocParams.length) {
       button.style.display = "none";
       return;
     }
@@ -49,6 +52,13 @@ var ModelPickerConfiguration = class {
       if (t.value !== "on") continue;
       labelParts.push(t.schema.title ?? t.key);
       ariaParts.push(t.schema.title ?? t.key);
+    }
+    // AllDe model-params: 增加配置的当前值（没有思考强度时显示在按钮上）
+    for (const p of ocParams) {
+      const v = String(p.value ?? "");
+      if (!v) continue;
+      ariaParts.push((p.schema.title ?? p.key) + " " + v);
+      if (!effortConfig) labelParts.push(v);
     }
     if (tokensConfig && tokensConfig.value !== void 0 && !compact2) {
       const enumIndex = tokensConfig.schema.enum?.indexOf(tokensConfig.value) ?? -1;
@@ -121,6 +131,41 @@ var ModelPickerConfiguration = class {
         this._actionWidgetService.focusItemById(groupItem.item.id);
       }
     }
+  }
+  // AllDe model-params: 增加配置（group=ocParam；ocMode select = 下拉选一个，input = 点开输入框）
+  _ocParamProperties() {
+    const model = this._host.getSelectedModel();
+    const props = model?.metadata.configurationSchema?.properties;
+    if (!props) return [];
+    const currentConfig = this._host.getConfigurationAccess().getModelConfiguration(model.identifier) ?? {};
+    const out = [];
+    for (const [key3, propSchema] of Object.entries(props)) {
+      if (propSchema.group !== "ocParam") continue;
+      out.push({ key: key3, value: currentConfig[key3] ?? propSchema.default, schema: propSchema });
+    }
+    return out;
+  }
+  async _ocPromptParam(p) {
+    const s = p.schema;
+    const range = s.ocMin !== void 0 || s.ocMax !== void 0 ? `（${s.ocMin ?? ""} – ${s.ocMax ?? ""}）` : "";
+    const value = await this._quickInputService?.input({
+      title: (s.title ?? p.key) + range,
+      value: String(p.value ?? ""),
+      prompt: (s.description ?? "") + "；留空 = 不发送这个参数",
+      validateInput: async (v) => {
+        const t = String(v ?? "").trim();
+        if (!t || s.ocType !== "number") return void 0;
+        const n = Number(t);
+        if (!Number.isFinite(n)) return "请输入数字";
+        if (s.ocMin !== void 0 && n < s.ocMin) return "不能小于 " + s.ocMin;
+        if (s.ocMax !== void 0 && n > s.ocMax) return "不能大于 " + s.ocMax;
+        return void 0;
+      }
+    });
+    if (value === void 0) return;
+    const model = this._host.getSelectedModel();
+    if (!model) return;
+    await this._host.getConfigurationAccess().setModelConfiguration(model.identifier, { [p.key]: String(value).trim() });
   }
   // AllDe model-tiers: 额外配置开关（每项一个滑块，可同时开多个）
   _ocToggleProperties() {
@@ -248,6 +293,38 @@ var ModelPickerConfiguration = class {
         });
       }
     }
+    for (const p of this._ocParamProperties()) {
+      const title = p.schema.title ?? p.key;
+      if (items.length) items.push({ kind: "separator" /* Separator */ });
+      items.push({ kind: "header" /* Header */, label: title });
+      if (p.schema.ocMode === "input" || !p.schema.enum?.length) {
+        const cur = String(p.value ?? "");
+        const label = cur ? cur + "（点此修改）" : "未设置（点此输入）";
+        items.push({
+          item: { id: `ocParam.${p.key}`, enabled: true, class: void 0, tooltip: p.schema.description ?? "", label, run: async () => { this._actionWidgetService.hide?.(); await this._ocPromptParam(p); } },
+          kind: "action" /* Action */,
+          className: "chat-model-picker-config-option",
+          label,
+          hover: p.schema.description ? { content: p.schema.description } : void 0,
+          group: { title: "", icon: ThemeIcon.fromId(Codicon.edit.id) },
+          hideIcon: false
+        });
+        continue;
+      }
+      for (const v of p.schema.enum) {
+        const checked = String(p.value ?? "") === String(v);
+        const isDefault = String(v) === String(p.schema.default ?? "");
+        items.push({
+          item: { id: `ocParam.${p.key}.${v}`, enabled: true, checked, class: void 0, tooltip: p.schema.description ?? "", label: String(v), run: () => configurationAccess.setModelConfiguration(modelIdentifier, { [p.key]: String(v) }) },
+          kind: "action" /* Action */,
+          className: "chat-model-picker-config-option",
+          label: String(v),
+          description: isDefault ? defaultLabel : void 0,
+          group: { title: "", icon: ThemeIcon.fromId(checked ? Codicon.check.id : Codicon.blank.id) },
+          hideIcon: false
+        });
+      }
+    }
     appendConfigSection(
       "tokens",
       localize(12562, null),
@@ -264,6 +341,7 @@ var ModelPickerConfiguration = class {
 
 ModelPickerConfiguration = __decorateClass([
   __decorateParam(1, IActionWidgetService),
-  __decorateParam(2, ITelemetryService)
+  __decorateParam(2, ITelemetryService),
+  __decorateParam(3, IQuickInputService)
 ], ModelPickerConfiguration);
 export { ModelPickerConfiguration };

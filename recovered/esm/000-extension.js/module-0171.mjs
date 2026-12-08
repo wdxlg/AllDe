@@ -1535,6 +1535,9 @@ function ocApplyManagedModelMeta(config2, meta) {
   // AllDe model-tiers: 额外配置（Fast 等）——开关打开后在模型选择器里和思考强度一起显示
   const extraOptions = m.extras === true ? ocCleanExtraOptions(m.extraOptions, m.defaultExtra) : [];
   if (extraOptions.length) next.extraOptions = extraOptions;
+  // AllDe model-params: 增加配置（时长 / 比例等），每项是一个请求参数：select = 下拉选一个，input = 自己输入
+  const ocParams = m.params === true ? ocCleanParamOptions(m.paramOptions) : [];
+  if (ocParams.length) next.ocParams = ocParams;
   // AllDe model-tiers: 自定义推理档位（显示名 + API 参数值；参数值留空 = 关闭思考），可设默认档位
   const tiers = m.reasoning === true ? ocCleanTiers(m.tiers) : [];
   if (tiers.length) {
@@ -1615,6 +1618,72 @@ function ocTierSchema(config2) {
     default: OC_TIER_PREFIX + (config2.reasoningDefaultTier ?? tiers[0].label)
   };
 }
+// AllDe model-params: 增加配置。key 是请求体字段（可写 a.b 嵌套），type 决定发出去时转成数字 / 布尔 / 字符串
+var OC_PARAM_KEY_PREFIX = "ocp:";
+function ocCleanParamOptions(raw) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const o of Array.isArray(raw) ? raw : []) {
+    if (!o || typeof o !== "object") continue;
+    const label = String(o.label ?? "").trim().slice(0, 40);
+    const key = String(o.key ?? "").trim().slice(0, 80);
+    if (!label || !key || seen.has(label) || !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) continue;
+    const mode = o.mode === "input" ? "input" : "select";
+    const type = ["number", "boolean"].includes(o.type) ? o.type : "string";
+    const options = [...new Set((Array.isArray(o.options) ? o.options : String(o.options ?? "").split(/[,，\n]/)).map((x) => String(x ?? "").trim()).filter(Boolean))].slice(0, 40);
+    if (mode === "select" && !options.length) continue;
+    let def = String(o.default ?? "").trim().slice(0, 200);
+    if (mode === "select" && def && !options.includes(def)) def = "";
+    const min = Number.isFinite(Number(o.min)) && o.min !== "" && o.min !== null && o.min !== void 0 ? Number(o.min) : void 0;
+    const max = Number.isFinite(Number(o.max)) && o.max !== "" && o.max !== null && o.max !== void 0 ? Number(o.max) : void 0;
+    seen.add(label);
+    out.push({ label, key, mode, type, options, default: def, min, max });
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+function ocParamSchemaProps(config2) {
+  const list = config2.ocParams;
+  if (!list?.length || config2.codex) return {};
+  const props = {};
+  for (const p of list) {
+    const base = { type: "string", title: p.label, group: "ocParam", ocMode: p.mode, ocType: p.type, ocKey: p.key, description: "请求参数 " + p.key + (p.min !== void 0 || p.max !== void 0 ? "（" + (p.min ?? "") + " – " + (p.max ?? "") + "）" : "") };
+    if (p.mode === "select") props[OC_PARAM_KEY_PREFIX + p.label] = { ...base, enum: p.options, default: p.default || "" };
+    else props[OC_PARAM_KEY_PREFIX + p.label] = { ...base, default: p.default || "", ocMin: p.min, ocMax: p.max };
+  }
+  return props;
+}
+function ocParamValue(p, raw) {
+  const v = String(raw ?? "").trim();
+  if (!v) return void 0;
+  if (p.type === "number") {
+    let n = Number(v);
+    if (!Number.isFinite(n)) return void 0;
+    if (p.min !== void 0) n = Math.max(p.min, n);
+    if (p.max !== void 0) n = Math.min(p.max, n);
+    return n;
+  }
+  if (p.type === "boolean") return /^(true|1|on|yes|是|开)$/i.test(v);
+  return v;
+}
+function ocApplyParamSelection(base, modelConfiguration, resolved) {
+  const list = base.ocParams;
+  if (!list?.length) return resolved;
+  const body = {};
+  const labels = [];
+  for (const p of list) {
+    const raw = modelConfiguration?.[OC_PARAM_KEY_PREFIX + p.label];
+    const v = ocParamValue(p, raw === void 0 || raw === null ? p.default : raw);
+    if (v === void 0) continue;
+    const parts = p.key.split(".");
+    let cur = body;
+    for (let i = 0; i < parts.length - 1; i++) cur = cur[parts[i]] = cur[parts[i]] && typeof cur[parts[i]] === "object" ? cur[parts[i]] : {};
+    cur[parts[parts.length - 1]] = v;
+    labels.push(p.label + " " + String(v));
+  }
+  if (!labels.length) return resolved;
+  return { ...resolved, extraBody: { ...resolved.extraBody ?? {}, ...body }, ocParamBody: body, ocParamLabel: labels.join(" · ") };
+}
 // AllDe model-tiers: 每个额外配置是一个独立开关（模型选择器里渲染成滑块），可同时开多个
 function ocExtraSchemaProps(config2) {
   const opts = config2.extraOptions;
@@ -1632,7 +1701,7 @@ function ocExtraSchemaProps(config2) {
 }
 function modelConfigurationSchema(config2) {
   const schema = config2.reasoningTiers?.length ? { properties: { reasoningEffort: ocTierSchema(config2) } } : ocModelConfigurationSchemaBase(config2);
-  const extra = ocExtraSchemaProps(config2);
+  const extra = { ...ocExtraSchemaProps(config2), ...ocParamSchemaProps(config2) };
   return Object.keys(extra).length ? { ...schema, properties: { ...schema.properties ?? {}, ...extra } } : schema;
 }
 function ocApplyTierSelection(base, modelConfiguration, resolved) {
@@ -1746,7 +1815,7 @@ function resolveRequestConfig(base, modelConfiguration) {
   } else {
     resolved = ocApplyTierSelection(base, modelConfiguration, ocResolveRequestConfigInner(base, modelConfiguration));
   }
-  return ocApplyExtraSelection(base, modelConfiguration, resolved);
+  return ocApplyParamSelection(base, modelConfiguration, ocApplyExtraSelection(base, modelConfiguration, resolved));
 }
 function ocResolveRequestConfigInner(base, modelConfiguration) {
   const allowedReasoningEfforts = base.codex ? codexReasoningEfforts(base.reasoningEfforts) : base.reasoningEfforts;
