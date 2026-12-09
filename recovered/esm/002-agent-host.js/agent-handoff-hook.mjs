@@ -5,6 +5,7 @@
 // 全部失败安全：任何读写错误都只记日志并返回空，绝不阻塞或打断压缩。
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileDurable } from "./secret-redact.mjs";
 
 const HANDOFF_CARD_FILE = "HANDOFF.json";
 const HANDOFF_AUTO_FILE = "HANDOFF.auto.json";
@@ -78,7 +79,6 @@ function saveCompactionHandoff(workspaceRoot, info = {}) {
   const summary = typeof info.summary === "string" ? info.summary.trim() : "";
   if (!summary) return void 0;
   const file = path.join(dir, HANDOFF_AUTO_FILE);
-  const tmp = `${file}.${process.pid}.tmp`;
   try {
     const now = new Date();
     const payload = {
@@ -94,11 +94,10 @@ function saveCompactionHandoff(workspaceRoot, info = {}) {
       note: "压缩时自动生成，内容未经 AI 校验（不代表任何事项已验证）；正式交接以 HANDOFF.json 为准。",
       summary: clipText(summary, HANDOFF_AUTO_SUMMARY_MAX_CHARS)
     };
-    fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, { encoding: "utf8" });
-    fs.renameSync(tmp, file);
+    // AllDe impl-secret: 压缩摘要可能带出命令里的 token/密码，写盘前脱敏；tmp → fsync → rename（Windows 覆盖兜底见 secret-redact.mjs）。
+    writeFileDurable(file, `${JSON.stringify(payload, null, 2)}\n`, { redact: true });
     return file;
   } catch (error) {
-    try { fs.rmSync(tmp, { force: true }); } catch {}
     console.error(`[agent-host] auto handoff save failed: ${error instanceof Error ? error.message : String(error)}`);
     return void 0;
   }

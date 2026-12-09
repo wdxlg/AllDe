@@ -5257,6 +5257,10 @@
     {
       "file": "project-memory.mjs",
       "modulePath": "maintained/shared/project-memory.mjs"
+    },
+    {
+      "file": "secret-redact.mjs",
+      "modulePath": "maintained/shared/secret-redact.mjs"
     }
   ],
   "publicExports": [],

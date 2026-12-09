@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { withResourceLocks } from './concurrency-runtime.mjs';
+import { SECRET_RULES, redactSecrets, redactSecretsDeep, findSecretNames, containsSecret, writeFileDurable, appendFileDurable } from './secret-redact.mjs';
 
 /**
  * AllDe 轻量档案袋记忆引擎 v2.0（严格对齐 CODEX v1.9.1 架构规范，独立隔离于 .allde-project / scratch-memory）
@@ -318,14 +319,8 @@ function entryIdOf(line) {
   return '#' + crypto.createHash('sha256').update(normalizeForDedupe(stripEntryMeta(stripEntryPrefix(body)))).digest('hex').slice(0, 8);
 }
 const RELATIVE_DRIVE_RE = /^[A-Za-z]:(?![\\/])/;
-const SECRET_PATTERNS = [
-  { name: 'api_key', re: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
-  { name: 'github_token', re: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/ },
-  { name: 'aws_key', re: /\bAKIA[0-9A-Z]{16}\b/ },
-  { name: 'jwt_token', re: /\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\b/ },
-  { name: 'private_tag', re: /<private>[\s\S]*?<\/private>/i },
-  { name: 'ephemeral_tunnel', re: /\b[a-z0-9-]+\.(?:ngrok-free\.app|ngrok\.io|trycloudflare\.com)\b/i }
-];
+// AllDe impl-secret: 规则表移到 secret-redact.mjs（SECRET_RULES），写入记忆/交接前统一脱敏；这里保留旧名供本文件引用。
+const SECRET_PATTERNS = SECRET_RULES;
 
 const DEFAULT_TEMPLATES = {
   'AGENTS.md': `# 项目铁律与记忆规范（.allde-project）
@@ -430,28 +425,16 @@ export function validateTargetPath(targetPath) {
   return path.resolve(raw);
 }
 
-function writeAtomic(filePath, content) {
+// AllDe impl-secret: 写临时文件 → fsync → rename；Windows 覆盖失败时先把旧文件改名备份再换入，失败则还原，
+// 不再「先删目标再改名」。记忆/交接内容默认写盘前脱敏（options.redact=false 仅用于索引、向量缓存这类派生数据）。
+function writeAtomic(filePath, content, options = {}) {
   const resolved = validateTargetPath(filePath);
-  const dir = path.dirname(resolved);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, `.${path.basename(resolved)}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`);
-  try {
-    fs.writeFileSync(tmp, content, 'utf8');
-    try {
-      fs.renameSync(tmp, resolved);
-    } catch (err) {
-      if (err && (err.code === 'EEXIST' || err.code === 'EPERM' || err.code === 'EACCES')) {
-        try { fs.rmSync(resolved, { force: true }); } catch {}
-        fs.renameSync(tmp, resolved);
-      } else {
-        throw err;
-      }
-    }
-  } finally {
-    if (fs.existsSync(tmp)) {
-      try { fs.rmSync(tmp, { force: true }); } catch {}
-    }
-  }
+  writeFileDurable(resolved, content, { redact: options.redact !== false });
+}
+
+// 追加写（NOTES/WORKLOG/EVENTS.jsonl/归档等只追加文件）：先脱敏，写后 fsync。
+function appendDurable(filePath, content) {
+  appendFileDurable(validateTargetPath(filePath), content, { redact: true });
 }
 
 function readUtf8Safe(filePath, fallback = '') {
@@ -635,7 +618,7 @@ function bumpState(memoryDir, kind, summary, owner = 'unknown', extra = {}) {
     owner: String(owner || 'unknown').slice(0, 120),
     summary: singleLine(summary, 300)
   };
-  fs.appendFileSync(path.join(memoryDir, 'EVENTS.jsonl'), JSON.stringify(event) + '\n', 'utf8');
+  appendDurable(path.join(memoryDir, 'EVENTS.jsonl'), JSON.stringify(event) + '\n');
   return state;
 }
 
@@ -800,7 +783,7 @@ export function autocap(memoryDir) {
     const keep = wlItems.slice(wlItems.length - 200);
     const archFile = path.join(resolved, 'archive', `WORKLOG-自动归档-${ym}.md`);
     const prefix = fs.existsSync(archFile) ? '' : `# WORKLOG 自动归档 (${ym})\n`;
-    fs.appendFileSync(archFile, prefix + cut.join('\n') + '\n', 'utf8');
+    appendDurable(archFile, prefix + cut.join('\n') + '\n');
     const hdr = wlHeaders.length ? wlHeaders.join('\n') : '# 工作进展流水账（WORKLOG）';
     writeAtomic(wlPath, hdr + '\n' + keep.join('\n') + '\n');
     moved.worklog = cut.length;
@@ -826,7 +809,7 @@ export function autocap(memoryDir) {
     if (cut.length > 0) {
       const archFile = path.join(resolved, 'archive', `REQUIREMENTS-自动归档-${ym}.md`);
       const prefix = fs.existsSync(archFile) ? '' : `# REQUIREMENTS 自动归档 (${ym})\n`;
-      fs.appendFileSync(archFile, prefix + cut.join('\n') + '\n', 'utf8');
+      appendDurable(archFile, prefix + cut.join('\n') + '\n');
       const hdr = reqHeaders.length ? reqHeaders.join('\n') : '# 需求与待办台账（REQUIREMENTS）';
       writeAtomic(reqPath, hdr + '\n' + keep.join('\n') + '\n');
       moved.requirements = cut.length;
@@ -843,7 +826,7 @@ export function autocap(memoryDir) {
       const active = noteLines.filter(l => !isRetired(l));
       const archFile = path.join(resolved, 'archive', `NOTES-作废归档-${ym}.md`);
       const prefix = fs.existsSync(archFile) ? '' : `# NOTES 作废归档 (${ym})\n`;
-      fs.appendFileSync(archFile, prefix + obsolete.join('\n') + '\n', 'utf8');
+      appendDurable(archFile, prefix + obsolete.join('\n') + '\n');
       writeAtomic(notesPath, active.join('\n') + '\n');
       moved.notes = obsolete.length;
     }
@@ -1381,7 +1364,7 @@ export function buildIndex(memoryDir) {
     meta
   };
   try {
-    writeAtomic(path.join(resolved, 'search.idx.json'), JSON.stringify(indexData));
+    writeAtomic(path.join(resolved, 'search.idx.json'), JSON.stringify(indexData), { redact: false });
   } catch {}
   return indexData;
 }
@@ -1591,11 +1574,7 @@ export function resolveEmbedConfig(memoryDir) {
 }
 
 function redactForEmbedding(text) {
-  let s = String(text || '');
-  for (const pat of SECRET_PATTERNS) {
-    s = s.replace(new RegExp(pat.re.source, pat.re.flags.includes('g') ? pat.re.flags : `${pat.re.flags}g`), '[REDACTED]');
-  }
-  return s.slice(0, 2000);
+  return redactSecrets(String(text || '')).slice(0, 2000);
 }
 
 function normalizeVector(arr) {
@@ -1681,7 +1660,7 @@ function saveVecCache(resolved, cache, keepHashes) {
   const vectors = {};
   for (const h of keepHashes) if (cache.vectors[h]) vectors[h] = cache.vectors[h];
   try {
-    writeAtomic(path.join(resolved, VEC_CACHE_FILE), JSON.stringify({ schema: VEC_CACHE_SCHEMA, engine: MEMORY_ENGINE_VERSION, ident: cache.ident, dims: cache.dims, updatedAt: nowIso(), vectors }));
+    writeAtomic(path.join(resolved, VEC_CACHE_FILE), JSON.stringify({ schema: VEC_CACHE_SCHEMA, engine: MEMORY_ENGINE_VERSION, ident: cache.ident, dims: cache.dims, updatedAt: nowIso(), vectors }), { redact: false });
   } catch {}
 }
 
@@ -2115,13 +2094,14 @@ function mirrorToProjectRoot(resolved, fileName, entry, kind, summary, owner, sl
     const fp = path.join(root, fileName);
     if (fileName === 'PINNED.md' && !fs.existsSync(fp)) writeAtomic(fp, PINNED_HEADER);
     if (readUtf8Safe(fp).slice(-20000).includes(entry.trim())) return root;
-    fs.appendFileSync(fp, entry, 'utf8');
+    appendDurable(fp, entry);
     bumpState(root, kind, summary, owner, { slot, mirroredFrom: resolved });
     return root;
   } catch { return null; }
 }
 
 export function appendNote(memoryDir, text, owner = 'unknown', slot = '', meta = {}) {
+  text = redactSecrets(text);
   const resolved = ensureMemoryDir(memoryDir);
   const clean = singleLine(text, 2000);
   if (!clean) throw new Error('MEMORY_EMPTY_TEXT: 随手记内容不能为空。');
@@ -2129,7 +2109,7 @@ export function appendNote(memoryDir, text, owner = 'unknown', slot = '', meta =
   const body = clean + formatEntrySuffix(meta);
   if (hasRecentDuplicateEntry(path.join(resolved, 'NOTES.md'), body)) return dedupedResult(resolved, 'note', actor);
   const line = `- [${nowHuman()}] (@${actor.label}) ${body}\n`;
-  fs.appendFileSync(path.join(resolved, 'NOTES.md'), line, 'utf8');
+  appendDurable(path.join(resolved, 'NOTES.md'), line);
   const mirroredTo = mirrorToProjectRoot(resolved, 'NOTES.md', line, 'note', clean, owner, actor.slot);
   const capped = autocap(resolved);
   const state = bumpState(resolved, 'note', clean, owner, { slot: actor.slot });
@@ -2144,6 +2124,7 @@ function activePinLines(resolved) {
     .filter(l => l.startsWith('- ') && !isInactiveEntryLine(l, nowMs));
 }
 export function appendPin(memoryDir, text, owner = 'unknown', slot = '', meta = {}) {
+  text = redactSecrets(text);
   const resolved = ensureMemoryDir(memoryDir);
   if (!singleLine(text, 400)) throw new Error('MEMORY_EMPTY_TEXT: 固定条目内容不能为空。');
   const clean = singleLine(text, 400) + formatEntrySuffix(meta);
@@ -2157,7 +2138,7 @@ export function appendPin(memoryDir, text, owner = 'unknown', slot = '', meta = 
   }
   if (!fs.existsSync(pinPath)) writeAtomic(pinPath, PINNED_HEADER);
   const pinLine = `- [${nowHuman()}] (@${actor.label}) ${clean}\n`;
-  fs.appendFileSync(pinPath, pinLine, 'utf8');
+  appendDurable(pinPath, pinLine);
   const mirroredTo = activePinLines(resolveMemoryRootDir(resolved)).length < LIMITS['PINNED.md'] ? mirrorToProjectRoot(resolved, 'PINNED.md', pinLine, 'pin', clean, owner, actor.slot) : null;
   const state = bumpState(resolved, 'pin', clean, owner, { slot: actor.slot });
   return { ok: true, kind: 'pin', actor: actor.label, revision: state.revision, pinned_count: active.length + 1, ...(mirroredTo ? { long_term_root: mirroredTo } : {}) };
@@ -2180,6 +2161,7 @@ export function unpin(memoryDir, keyword, owner = 'unknown') {
 }
 
 export function appendRequirement(memoryDir, text, status = '待办', owner = 'unknown', slot = '', meta = {}) {
+  text = redactSecrets(text);
   const resolved = ensureMemoryDir(memoryDir);
   if (!singleLine(text, 2000)) throw new Error('MEMORY_EMPTY_TEXT: 需求内容不能为空。');
   const clean = singleLine(text, 2000) + formatEntrySuffix(meta);
@@ -2191,7 +2173,7 @@ export function appendRequirement(memoryDir, text, status = '待办', owner = 'u
     return dedupedResult(resolved, 'req', actor, { status: normalizedStatus });
   }
   const line = `- [${normalizedStatus}] [${nowHuman()}] (@${actor.label}) ${clean}\n`;
-  fs.appendFileSync(path.join(resolved, 'REQUIREMENTS.md'), line, 'utf8');
+  appendDurable(path.join(resolved, 'REQUIREMENTS.md'), line);
   const mirroredTo = mirrorToProjectRoot(resolved, 'REQUIREMENTS.md', line, 'req', `[${normalizedStatus}] ${clean}`, owner, actor.slot);
   const capped = autocap(resolved);
   const state = bumpState(resolved, 'req', `[${normalizedStatus}] ${clean}`, owner, { slot: actor.slot });
@@ -2235,6 +2217,8 @@ export function updateRequirementStatus(memoryDir, keyword, nextStatus = '已完
 }
 
 export function appendDecision(memoryDir, title, detail, owner = 'unknown', slot = '', meta = {}) {
+  if (title !== undefined && title !== null) title = redactSecrets(title);
+  detail = redactSecrets(detail ?? '');
   const resolved = ensureMemoryDir(memoryDir);
   const cleanTitle = singleLine(title || '架构决策', 200) + formatEntrySuffix(meta);
   const cleanDetail = normalizeText(detail, 3000);
@@ -2245,7 +2229,7 @@ export function appendDecision(memoryDir, title, detail, owner = 'unknown', slot
     return dedupedResult(resolved, 'decide', actor);
   }
   const block = `\n## [${nowHuman()}] (@${actor.label}) ${cleanTitle}\n${detailBullets}\n`;
-  fs.appendFileSync(path.join(resolved, 'DECISIONS.md'), block, 'utf8');
+  appendDurable(path.join(resolved, 'DECISIONS.md'), block);
   const mirroredTo = mirrorToProjectRoot(resolved, 'DECISIONS.md', block, 'decide', `${cleanTitle}: ${cleanDetail}`, owner, actor.slot);
   const capped = autocap(resolved);
   const state = bumpState(resolved, 'decide', `${cleanTitle}: ${cleanDetail}`, owner, { slot: actor.slot });
@@ -2253,13 +2237,14 @@ export function appendDecision(memoryDir, title, detail, owner = 'unknown', slot
 }
 
 export function appendLog(memoryDir, text, owner = 'unknown', slot = '') {
+  text = redactSecrets(text);
   const resolved = ensureMemoryDir(memoryDir);
   const clean = singleLine(text, 2000);
   if (!clean) throw new Error('MEMORY_EMPTY_TEXT: 工作日志内容不能为空。');
   const actor = normalizeActor(owner, slot);
   if (hasRecentDuplicateEntry(path.join(resolved, 'WORKLOG.md'), clean)) return dedupedResult(resolved, 'log', actor);
   const line = `- [${nowHuman()}] (@${actor.label}) ${clean}\n`;
-  fs.appendFileSync(path.join(resolved, 'WORKLOG.md'), line, 'utf8');
+  appendDurable(path.join(resolved, 'WORKLOG.md'), line);
   const capped = autocap(resolved);
   const state = bumpState(resolved, 'log', clean, owner, { slot: actor.slot });
   return { ok: true, kind: 'log', actor: actor.label, revision: state.revision, autocap: capped };
@@ -2346,7 +2331,7 @@ export function extractHandoffCandidates(memoryDir, options = {}) {
     ? []
     : (Array.isArray(v) ? v : splitLines(String(v))).map(x => singleLine(x, 300).replace(/^-\s*/, '').trim()).filter(Boolean);
   const meaningful = t => t.length >= 6 && !AUTO_PLACEHOLDER_RE.test(t) && !AUTO_BOILERPLATE_RE.test(t) &&
-    !isGenericNextLine(t) && !SECRET_PATTERNS.some(p => p.re.test(t));
+    !isGenericNextLine(t) && !containsSecret(t);
   const raw = [];
   if (!isAuto) {
     for (const c of items(options.constraints)) if (meaningful(c)) raw.push({ category: '约束', body: c });
@@ -2390,7 +2375,7 @@ function writeAutoCandidates(resolved, candidates, actor) {
   if (!candidates.length) return 0;
   const stamp = nowHuman();
   const lines = candidates.map(c => `- ${AUTO_PENDING_TAG} [${stamp}] (@${actor.label}) ${c.category}：${c.body}${c.evidence ? `（依据：交接「已完成」${singleLine(c.evidence, 80)}）` : ''}`);
-  fs.appendFileSync(path.join(resolved, 'NOTES.md'), lines.join('\n') + '\n', 'utf8');
+  appendDurable(path.join(resolved, 'NOTES.md'), lines.join('\n') + '\n');
   return lines.length;
 }
 
@@ -2786,6 +2771,7 @@ function readSiblingHandoffSlots(memoryDir, excludeSlot = '') {
 }
 
 export function handoffMemory(memoryDir, options = {}, owner = 'unknown') {
+  options = redactSecretsDeep(options || {});
   const resolved = ensureMemoryDir(memoryDir);
   const policy = readPolicy(resolved);
   const baseActor = normalizeActor(owner, options?.slot || '');
@@ -2824,7 +2810,7 @@ export function handoffMemory(memoryDir, options = {}, owner = 'unknown') {
 
     const summaryText = options.summary ? singleLine(options.summary, 1200) : '';
     if (summaryText && options.logSummary !== false) {
-      fs.appendFileSync(path.join(resolved, 'WORKLOG.md'), `- [${nowHuman()}] (@${actor.label}) 交接总结：${summaryText}\n`, 'utf8');
+      appendDurable(path.join(resolved, 'WORKLOG.md'), `- [${nowHuman()}] (@${actor.label}) 交接总结：${summaryText}\n`);
       autocap(resolved);
     }
 
@@ -3087,7 +3073,7 @@ export function archiveMemory(memoryDir, days = 14, owner = 'system') {
   if (wlMove.length > 0) {
     const archPath = path.join(resolved, 'archive', `WORKLOG-归档-${ym}.md`);
     const prefix = fs.existsSync(archPath) ? '' : `# WORKLOG 归档 (${ym})\n`;
-    fs.appendFileSync(archPath, prefix + wlMove.join('\n') + '\n', 'utf8');
+    appendDurable(archPath, prefix + wlMove.join('\n') + '\n');
     writeAtomic(wlPath, wlKeep.join('\n') + '\n');
     stats.worklogArchived = wlMove.length;
   }
@@ -3114,7 +3100,7 @@ export function archiveMemory(memoryDir, days = 14, owner = 'system') {
   if (reqMove.length > 0) {
     const archPath = path.join(resolved, 'archive', `REQUIREMENTS-归档-${ym}.md`);
     const prefix = fs.existsSync(archPath) ? '' : `# REQUIREMENTS 归档 (${ym})\n`;
-    fs.appendFileSync(archPath, prefix + reqMove.join('\n') + '\n', 'utf8');
+    appendDurable(archPath, prefix + reqMove.join('\n') + '\n');
     writeAtomic(reqPath, reqKeep.join('\n') + '\n');
     stats.requirementsArchived = reqMove.length;
   }
@@ -3142,7 +3128,7 @@ export function archiveMemory(memoryDir, days = 14, owner = 'system') {
   if (evMove.length > 0 || seenEvents.size !== evLines.filter(Boolean).length) {
     if (evMove.length > 0) {
       const archEv = path.join(resolved, 'archive', `EVENTS-归档-${ym}.jsonl`);
-      fs.appendFileSync(archEv, evMove.join('\n') + '\n', 'utf8');
+      appendDurable(archEv, evMove.join('\n') + '\n');
       stats.eventsArchived = evMove.length;
     }
     writeAtomic(eventsPath, evKeep.length ? evKeep.join('\n') + '\n' : '');
@@ -3302,10 +3288,8 @@ export function checkMemory(memoryDir) {
   // 5. 密钥/临时隧道泄露扫描
   for (const fn of ['AGENTS.md', 'INDEX.md', 'HANDOFF.md', 'REQUIREMENTS.md', 'DECISIONS.md', 'NOTES.md', 'WORKLOG.md']) {
     const content = readUtf8Safe(path.join(resolved, fn));
-    for (const pat of SECRET_PATTERNS) {
-      if (pat.re.test(content)) {
-        issues.push({ code: 'secret_or_tunnel_leak', severity: 'error', message: `${fn} 疑似包含敏感凭据或临时隧道地址 (${pat.name})` });
-      }
+    for (const name of findSecretNames(content)) {
+      issues.push({ code: 'secret_or_tunnel_leak', severity: 'error', message: `${fn} 疑似包含敏感凭据或临时隧道地址 (${name})` });
     }
   }
 
@@ -3387,7 +3371,7 @@ export function promoteMemory(scratchDir, projectDir, options = {}, owner = 'sys
     const dstExisting = new Set(splitLines(readUtf8Safe(dstPath)).map(l => l.trim()));
     const toAppend = srcLines.filter(l => !dstExisting.has(l.trim()));
     if (toAppend.length > 0) {
-      fs.appendFileSync(dstPath, toAppend.join('\n') + '\n', 'utf8');
+      appendDurable(dstPath, toAppend.join('\n') + '\n');
       promoted[counterKey] += toAppend.length;
     }
   };
@@ -3409,7 +3393,7 @@ export function promoteMemory(scratchDir, projectDir, options = {}, owner = 'sys
     for (const block of blocks) {
       const heading = splitLines(block)[0]?.trim();
       if (heading && !dstDec.includes(heading)) {
-        fs.appendFileSync(dstDecPath, '\n' + block.trim() + '\n', 'utf8');
+        appendDurable(dstDecPath, '\n' + block.trim() + '\n');
         promoted.decisions += 1;
       }
     }
@@ -3530,9 +3514,7 @@ function inspectScratchDirUncached(bucketDir, meta = {}) {
     .filter(l => l && !l.includes('初始化记忆档案袋'));
   const latestWrite = (state.writes || []).at(-1);
   let summary = singleLine(latestWrite?.summary || stageLines[0] || meta.title || '存在历史记录', 120);
-  for (const pat of SECRET_PATTERNS) {
-    summary = summary.replace(pat.re, '[REDACTED]');
-  }
+  summary = redactSecrets(summary);
   const updatedMs = Date.parse(state.updatedAt || '') || fs.statSync(path.join(bucketDir, 'STATE.json')).mtimeMs || Date.now();
 
   return {
@@ -4259,7 +4241,8 @@ export function normalizeHandoffList(value) {
   const items = [];
   const overlong = [];
   for (const entry of raw) {
-    const text = String(entry ?? '').replace(/^\s*[-*•]\s*/, '').replace(HANDOFF_SECRET_RE, '[已打码]').trim();
+    const rawText = String(entry ?? '').replace(/^\s*[-*•]\s*/, '').replace(HANDOFF_SECRET_RE, '[已打码]');
+    const text = redactSecrets(rawText).trim();
     if (!text) continue;
     if (text.length > HANDOFF_ITEM_MAX) overlong.push(text.slice(0, 40));
     items.push(singleLine(text, HANDOFF_ITEM_MAX));
@@ -4271,7 +4254,7 @@ export function normalizeHandoffList(value) {
 export function validateHandoffCard(args = {}) {
   const missing = [];
   const problems = [];
-  const goal = typeof args.goal === 'string' ? singleLine(args.goal.replace(HANDOFF_SECRET_RE, '[已打码]'), HANDOFF_ITEM_MAX) : '';
+  const goal = typeof args.goal === 'string' ? singleLine(redactSecrets(args.goal.replace(HANDOFF_SECRET_RE, '[已打码]')), HANDOFF_ITEM_MAX) : '';
   if (!goal) missing.push('goal');
   const card = { goal };
   for (const key of HANDOFF_LIST_FIELDS) {
@@ -4298,10 +4281,7 @@ export function validateHandoffCard(args = {}) {
 }
 
 function writeJsonAtomic(targetPath, value) {
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  const tmp = `${targetPath}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8');
-  try { fs.renameSync(tmp, targetPath); } catch (err) { try { fs.unlinkSync(targetPath); } catch {} fs.renameSync(tmp, targetPath); }
+  writeAtomic(targetPath, JSON.stringify(redactSecretsDeep(value), null, 2) + '\n', { redact: false });
 }
 
 export function readHandoffCard(memoryDir) {
@@ -5016,10 +4996,10 @@ export async function selftest(customTmpRoot) {
     appendRequirement(bulkProj, '关键进行中核心任务 MUST_KEEP_IN_PROGRESS_02', '进行中', 'stress');
     const bulkWl = [];
     for (let i = 1; i <= 3800; i += 1) bulkWl.push(`- [2026-10-20 10:00] 历史流水批量压测日志条目 #${i}`);
-    fs.appendFileSync(path.join(bulkProj, 'WORKLOG.md'), bulkWl.join('\n') + '\n', 'utf8');
+    appendDurable(path.join(bulkProj, 'WORKLOG.md'), bulkWl.join('\n') + '\n');
     const bulkReqs = [];
     for (let i = 1; i <= 260; i += 1) bulkReqs.push(`- [已完成] [2026-09-01 09:00] 已完成历史需求条目 #${i}`);
-    fs.appendFileSync(path.join(bulkProj, 'REQUIREMENTS.md'), bulkReqs.join('\n') + '\n', 'utf8');
+    appendDurable(path.join(bulkProj, 'REQUIREMENTS.md'), bulkReqs.join('\n') + '\n');
     const bulkCapped = autocap(bulkProj);
     const keptReqs = readUtf8Safe(path.join(bulkProj, 'REQUIREMENTS.md'));
     const keptWlCount = splitLines(readUtf8Safe(path.join(bulkProj, 'WORKLOG.md'))).filter(l => l.startsWith('- ')).length;
@@ -5222,7 +5202,7 @@ export async function selftest(customTmpRoot) {
       appendNote(vd, '数据库选型：使用 SQLite 单文件', 'tester');
       appendNote(vd, '数据库选型：改用 Postgres 集群', 'tester');
       appendNote(vd, 'DUP_CANARY 重复条目内容一二三四五', 'tester');
-      fs.appendFileSync(path.join(vd, 'NOTES.md'), '- [2026-01-01 10:00] (@x) DUP_CANARY 重复条目内容一二三四五\n', 'utf8');
+      appendDurable(path.join(vd, 'NOTES.md'), '- [2026-01-01 10:00] (@x) DUP_CANARY 重复条目内容一二三四五\n');
       appendNote(vd, 'NEARDUP 记忆整合需要合并近似重复条目并且保留最新的版本记录', 'tester');
       appendNote(vd, 'NEARDUP 记忆整合需要合并近似重复条目并且保留最新版本记录', 'tester');
       const dry = consolidateMemory(vd, {}, 'tester');

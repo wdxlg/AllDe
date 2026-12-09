@@ -3226,6 +3226,10 @@
     {
       "file": "provider-catalog.mjs",
       "modulePath": "maintained/shared/provider-catalog.mjs"
+    },
+    {
+      "file": "secret-redact.mjs",
+      "modulePath": "maintained/shared/secret-redact.mjs"
     }
   ],
   "publicExports": [],
