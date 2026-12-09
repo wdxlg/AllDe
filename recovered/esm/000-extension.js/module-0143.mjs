@@ -10,6 +10,7 @@ import { AiEditReview, isReviewedWriteTool, reviewTargetPaths } from './ai-revie
 import { CODEBASE_SEARCH_TOOL, CodebaseIndex, formatCodebaseSearch } from './codebase-index.mjs';
 import { activateInlineAi } from './inline-ai.mjs';
 import { activateAiCodeReview } from './ai-code-review.mjs';
+import { activateAiCommitMessage } from './ai-commit-message.mjs';
 import { registerUsageCommand } from './usage-ledger.mjs';
 import { activateCrashReporting } from './crash-report.mjs';
 import { activateAutoUpdate } from './auto-update.mjs';
@@ -199,6 +200,8 @@ var BridgeToolDispatcher = class {
     try { activateAutoUpdate({ log: (m) => deps?.log?.(m) }); } catch (error) { try { deps?.log?.(`[auto-update] 初始化失败：${error?.message ?? error}`); } catch {} }
     // ai-code-review-step01 / usage-ledger-step01
     try { activateAiCodeReview({ log: (m) => deps?.log?.(m) }); registerUsageCommand(); } catch (error) { try { deps?.log?.(`[ai-code-review] 初始化失败：${error?.message ?? error}`); } catch {} }
+    // ai-commit-message-20261210: 源代码管理视图「AI 生成提交信息」
+    try { activateAiCommitMessage({ log: (m) => deps?.log?.(m) }); } catch (error) { try { deps?.log?.(`[ai-commit-message] 初始化失败：${error?.message ?? error}`); } catch {} }
     // cloud-agent-step01: 「发到云端运行」/「安装云端工作流」（GitHub Actions，结果为 draft PR）。
     try { activateCloudAgent({ log: (m) => deps?.log?.(m) }); } catch (error) { try { deps?.log?.(`[cloud-agent] 初始化失败：${error?.message ?? error}`); } catch {} }
     this.taskStore.memoryTargetReader = owner => deps.automation?.resolveMemoryRootTarget(undefined, owner);

@@ -245,6 +245,12 @@
         "title": "AllDe: 清理协作任务工作副本"
       },
       {
+        "command": "allde.scm.generateCommitMessage",
+        "title": "AI 生成提交信息",
+        "category": "AllDe",
+        "icon": "$(sparkle)"
+      },
+      {
         "command": "allde.pickMergeModel",
         "title": "AllDe: Pick Multi-Model Merge Model",
         "icon": "$(git-merge)"
@@ -458,6 +464,13 @@
       }
     ],
     "menus": {
+      "scm/title": [
+        {
+          "command": "allde.scm.generateCommitMessage",
+          "when": "scmProvider == git",
+          "group": "navigation"
+        }
+      ],
       "commandPalette": [
         {
           "command": "allde.work.open"
@@ -1167,6 +1180,17 @@
     "configuration": {
       "title": "AllDe",
       "properties": {
+        "allde.commitMessage.model": {
+          "type": "string",
+          "default": "",
+          "description": "「AI 生成提交信息」使用的模型 id 或名称；留空时跟随原生 Chat 当前使用的模型。"
+        },
+        "allde.commitMessage.maxDiffChars": {
+          "type": "number",
+          "default": 120000,
+          "minimum": 0,
+          "description": "「AI 生成提交信息」发给模型的 diff 最多多少字符（超出部分不发送，但文件清单完整）；0 表示不限制。"
+        },
         "allde.model.baseUrl": {
           "type": "string",
           "default": "https://api.openai.com/v1",
