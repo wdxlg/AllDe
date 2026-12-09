@@ -1975,6 +1975,18 @@
           "default": true,
           "description": "精简 Bridge MCP 工具列表的描述与参数说明。"
         },
+        "allde.bridge.longCallReturnSeconds": {
+          "type": "number",
+          "default": 85,
+          "minimum": 0,
+          "description": "Bridge MCP 工具调用超过这么多秒仍未结束时先返回 call_id（调用继续在后台运行），用 wait_result(call_id) 接着等，避开 Cloudflare 等隧道约 100 秒的 524 超时。0 关闭；没有上限。"
+        },
+        "allde.bridge.longCallOrphanSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "description": "提前返回或断线后，纯等待类调用（值守等单、群聊等待）多久没人用 wait_result 取就放弃（不会领走任务）。命令、编辑等调用总是运行到结束。0 表示一直保留。"
+        },
         "allde.bridge.slimToolSchemasBudget": {
           "type": "number",
           "default": 8000,

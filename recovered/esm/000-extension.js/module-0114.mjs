@@ -612,6 +612,8 @@ var BridgeManager = class {
       releaseCommandOwner: (ownerId) => { this.ideToolBroker.releaseCommandOwner(ownerId); void this.nativeRea.closeOwner(ownerId).catch(()=>this.output.appendLine('[rea-native] caller cleanup incomplete; ownership retained')); },
       serverInstructions: (ownerId, opts) => this.composeServerInstructions(ownerId, opts),
       jsonResponse: () => vscode9.workspace.getConfiguration("allde").get("bridge.jsonResponse", true) !== false,
+      // duty-watch-20261210: early return (call_id + wait_result) and watch keep-alive; 0 turns early return off, no maximum.
+      longCall: () => { const c = vscode9.workspace.getConfiguration("allde"); return { returnAfterMs: Number(c.get("bridge.longCallReturnSeconds", 85)) * 1e3, orphanMs: Number(c.get("bridge.longCallOrphanSeconds", 30)) * 1e3, keepAliveMs: Number(c.get("bridge.watchKeepAliveSeconds", 15)) * 1e3, watch: c.get("bridge.dutyWatch", true) !== false }; },
       compactToolList: () => vscode9.workspace.getConfiguration("allde").get("bridge.compactToolList", true) !== false,
       slimToolSchemas: () => { /*meow:slimdep*/ const c = vscode9.workspace.getConfiguration("allde"); const budget = Number(c.get("bridge.slimToolSchemasBudget", 8e3)); return { enabled: c.get("bridge.slimToolSchemas", true) !== false, budgetTokens: Number.isFinite(budget) && budget >= 1e3 ? budget : 8e3 }; },
       log: (message2) => this.output.appendLine(message2),

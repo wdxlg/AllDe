@@ -19,6 +19,8 @@ import { CUSTOM_TOOL_OUTPUT_SCHEMA } from "./module-0029.mjs";
 // Multica-inspired ops layer (design borrowed from multica-ai/multica, code self-implemented): wraps every
 // tools/call (task-card sync, run records, steer, …) and adds the allde_ops tool. See docs/multica-borrow.md.
 import { multicaRuntime } from "./multica/hooks.mjs";
+// duty-watch-20261210: early return with call_id + wait_result, watch keep-alive responses, per-client auto-degrade.
+import { BridgeLongCallRegistry, LONG_CALL_TOOL_NAME, longCallToolDefinition } from "./bridge-long-call.mjs";
 // workbench-control: 让外部 AI 通过 MCP 直接操控工作台（命令/布局/标签/设置/终端），不必屏幕控制。
 import { WORKBENCH_CONTROL_TOOL_NAME, workbenchControlToolDefinition, workbenchControlEnabled, callWorkbenchControl } from "./workbench-control.mjs";
 
@@ -75,6 +77,7 @@ var BridgeMcpTransport = class {
         this.deps.log(`[bridge] session destroyed: ${sessionId} reason=${reason}`);
       }
     });
+    this.longCalls = new BridgeLongCallRegistry({ config: () => this.deps.longCall?.(), now: () => this.now(), log: (m) => { try { this.deps.log(m); } catch {} } });
   }
   deps;
   sessions;
@@ -375,7 +378,10 @@ var BridgeMcpTransport = class {
     const reqDutyCtx = {
       dutyTaskId: extractDutyHeader(request.headers, "x-allde-duty-task"),
       dutySeatToken: extractDutyHeader(request.headers, "x-allde-duty-seat"),
-      dutyName: extractDutyHeader(request.headers, "x-allde-duty-name")
+      dutyName: extractDutyHeader(request.headers, "x-allde-duty-name"),
+      clientUa: extractDutyHeader(request.headers, "user-agent"),
+      clientBinding: source.binding?.bindingId || "",
+      clientTunnel: typeof request.ocTunnel === "string" ? request.ocTunnel : ""
     };
     if (!sessionId && !isInitializeRequest2(body) && await isModernRequest(request, body, this.deps.diag)) {
       this.deps.diag(`POST modern-era method=${bridgeMethodOf(body)}`);
@@ -657,7 +663,8 @@ var BridgeMcpTransport = class {
         })),
         ...external.map(({ serverId: _source, upstreamName: _upstream, ...tool }) => compactList ? { ...tool, description: shortDescription(tool.description), outputSchema: void 0 } : tool),
         ...(workbenchControlEnabled() && !reserved.has(WORKBENCH_CONTROL_TOOL_NAME) && !builtin.some((tool) => tool.name === WORKBENCH_CONTROL_TOOL_NAME) ? [workbenchControlToolDefinition()] : []),
-        ...(multicaRuntime().opsToolVisible() && !reserved.has("allde_ops") ? [multicaRuntime().opsTool()] : [])
+        ...(multicaRuntime().opsToolVisible() && !reserved.has("allde_ops") ? [multicaRuntime().opsTool()] : []),
+        ...(!reserved.has(LONG_CALL_TOOL_NAME) && !builtin.some((tool) => tool.name === LONG_CALL_TOOL_NAME) ? [longCallToolDefinition()] : [])
       ];
       return { tools: this.ocSlimTools(ocAllTools) }; /*meow:slimend*/
     }));
@@ -682,8 +689,8 @@ var BridgeMcpTransport = class {
       if (EXTERNAL_HIDDEN_TOOLS.has(toolName)) return { isError: true, content: [{ type: "text", text: `${toolName} 已删除。` }] }; // hark-trim
       const reqCtx = bridgeRequestContext.getStore();
       const effectiveSessionId = !modern && typeof resolveSessionId === "function" ? resolveSessionId() : void 0;
-      const dispatch = () => toolName === WORKBENCH_CONTROL_TOOL_NAME && workbenchControlEnabled() ? callWorkbenchControl(args) : this.deps.dispatchToolCall(toolName, args, {
-        signal: extra.signal,
+      const dispatch = (callSignal = extra.signal) => toolName === WORKBENCH_CONTROL_TOOL_NAME && workbenchControlEnabled() ? callWorkbenchControl(args) : this.deps.dispatchToolCall(toolName, args, {
+        signal: callSignal,
         commandOwnerId,
         taskOwnerId: resolvedTaskOwner,
         sessionId: effectiveSessionId,
@@ -694,8 +701,20 @@ var BridgeMcpTransport = class {
         // 建议11：只有 legacy 有状态会话能把 elicitation/create 推给客户端；modern 路径与未开启时为 undefined。
         elicit: modern ? void 0 : this.elicitorFor(server, extra)
       });
+      // duty-watch-20261210: calls still running after allde.bridge.longCallReturnSeconds answer with a call_id
+      // (wait_result continues them); watch requests keep one response open with whitespace keep-alives.
+      const watch = reqCtx?.watch || null;
+      const clientName = (() => { try { return (server.getClientVersion?.() ?? server.server?.getClientVersion?.())?.name || ""; } catch { return ""; } })();
+      const clientKey = [reqCtx?.clientTunnel || "local", reqCtx?.clientBinding || "", clientName, reqCtx?.clientUa || ""].join("|");
+      if (watch) watch.clientKey = clientKey;
+      const notice = () => {
+        const cc = globalThis.__ocCanvasConsole;
+        return cc?.dutyPostCallNotice?.(commandOwnerId, { kind: "remote", client: clientName || void 0, sessionId: effectiveSessionId, mcpSession: effectiveSessionId, ...(reqCtx?.dutySeatToken ? { dutySeatToken: reqCtx.dutySeatToken } : {}), ...(reqCtx?.dutyName ? { dutyName: reqCtx.dutyName } : {}) }, LONG_CALL_TOOL_NAME) || null;
+      };
+      if (toolName === LONG_CALL_TOOL_NAME) return await this.longCalls.waitResult(args, { signal: extra.signal, watch, clientKey, notice });
       // The ops layer never blocks or alters the call unless a feature that defaults to off is enabled.
-      const result = await multicaRuntime().runToolCall({ toolName, args, ownerId: commandOwnerId, taskOwnerId: resolvedTaskOwner, signal: extra.signal }, dispatch);
+      const result = await this.longCalls.run({ tool: toolName, args, signal: extra.signal, watch, clientKey, notice },
+        (callSignal) => multicaRuntime().runToolCall({ toolName, args, ownerId: commandOwnerId, taskOwnerId: resolvedTaskOwner, signal: callSignal }, () => dispatch(callSignal)));
       let outContent = result.content;
       if (result._stepBudgetWarning && Array.isArray(outContent) && outContent.length > 0 && outContent[0]?.type === "text") {
         outContent = [{ ...outContent[0], text: `${outContent[0].text}\n\n${result._stepBudgetWarning}` }, ...outContent.slice(1)];
