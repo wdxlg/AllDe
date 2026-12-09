@@ -9286,6 +9286,10 @@
     {
       "file": "secret-redact.mjs",
       "modulePath": "maintained/shared/secret-redact.mjs"
+    },
+    {
+      "file": "worktree-merge-files.mjs",
+      "modulePath": "maintained/shared/worktree-merge-files.mjs"
     }
   ],
   "publicExports": [],
