@@ -1960,6 +1960,12 @@
           "default": true,
           "description": "超时转后台的命令结束后，在下一次工具结果或对话中提示。"
         },
+        "allde.terminal.networkRetries": {
+          "type": "integer",
+          "default": 2,
+          "minimum": 0,
+          "description": "幂等的联网命令（npm/pnpm/yarn/bun install、pip/uv/poetry install、git fetch/pull/clone、docker pull、curl/wget 下载等）遇到超时、连接重置、DNS 失败、HTTP 5xx 等临时网络错误时自动重试的次数，间隔 2 秒、4 秒、6 秒……递增；0 关闭。run_command 的 retries 参数可单次覆盖，环境变量 ALLDE_NETWORK_RETRIES 优先于此设置。push、publish、部署、POST/上传及后台命令从不重试。"
+        },
         "allde.bridge.slimToolSchemas": {
           "type": "boolean",
           "default": true,
