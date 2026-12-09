@@ -47,3 +47,4 @@
 .env.*
 *.key
 *.pem
+/vendor/brush-runtime
