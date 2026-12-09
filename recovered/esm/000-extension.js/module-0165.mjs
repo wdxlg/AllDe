@@ -1339,6 +1339,7 @@ function resultText(result) {
 var SOFT_MUTATION_WAIT_MS = 30000;
 var SOFT_MUTATION_RE = /(?:^|[\s;&|(])(?:git(?:\.exe)?(?:\s+-[cC]\s+\S+)*\s+(?:add|commit|checkout|switch|reset|merge|rebase|clean|pull|fetch|stash|cherry-pick|revert|restore|rm|mv|apply|am|tag|branch\s+-[dDmM])|(?:npm|pnpm|yarn)(?:\.cmd|\.exe)?\s+(?:install|i|ci|add|remove|rm|uninstall|un|update|up|upgrade|dedupe|prune|link|build|run\s+build))\b/i;
 var SOFT_MUTATION_HOLDERS = /* @__PURE__ */ new Map();
+var MAX_IDLE_MANAGED_TERMINALS = (() => { const raw = Number(globalThis.process?.env?.ALLDE_MAX_IDLE_TERMINALS); return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 4; })(); // terminal-cap-20261210
 var TerminalCommandManager = class {
   states = /* @__PURE__ */ new Map();
   slots = /* @__PURE__ */ new Map();
@@ -1422,6 +1423,25 @@ var TerminalCommandManager = class {
       this.disposeIdleSlot(slot);
     }, managedTerminalIdleDelay(slot.lastUsedAt));
     slot.idleTimer.unref?.();
+  }
+  // terminal-cap-20261210: 托管终端按会话（ownerId）分配，原来只靠空闲超时回收、没有总数上限，
+  // 多个会话/子代理并行跑命令后会留下几十个空闲 bash。命令结束后把空闲终端收敛到
+  // 「每个会话+目录最多 1 个、全局最多 MAX_IDLE_MANAGED_TERMINALS 个」，按最近使用保留；运行中和预热终端不动。
+  pruneIdleTerminals() {
+    const idle = [...this.slots.values()].filter((slot) => !slot.closed && !slot.busyCommandId && !slot.warm);
+    const groups = new Map();
+    for (const slot of idle) {
+      const key = `${slot.ownerId ?? ""}\0${slot.sandboxMode ?? ""}\0${this.fileSystemPathKey(this.currentSlotCwd(slot))}`;
+      const group = groups.get(key) ?? [];
+      group.push(slot);
+      groups.set(key, group);
+    }
+    for (const group of groups.values()) {
+      group.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+      for (const duplicate of group.slice(1)) this.disposeIdleSlot(duplicate);
+    }
+    const remaining = [...this.slots.values()].filter((slot) => !slot.closed && !slot.busyCommandId && !slot.warm).sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+    for (const excess of remaining.slice(MAX_IDLE_MANAGED_TERMINALS)) this.disposeIdleSlot(excess);
   }
   disposeIdleSlot(slot) {
     if (slot.closed || slot.busyCommandId) return;
@@ -1707,6 +1727,7 @@ var TerminalCommandManager = class {
       if (state.slot.busyCommandId === state.id) state.slot.busyCommandId = void 0;
       if (!state.slot.closed && state.slot.sandboxStale && !state.slot.busyCommandId) this.disposeIdleSlot(state.slot);
       else if (!state.slot.closed) this.scheduleIdleClose(state.slot);
+      this.pruneIdleTerminals(); // terminal-cap-20261210
     }
     const tempScript = state.tempScriptPath;
     if (tempScript) {
