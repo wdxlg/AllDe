@@ -1157,6 +1157,50 @@ function ocTermSleep(ms, signal) {
 }
 // Overlap re-scanned on each poll so a match split across two output bursts is still found without re-testing everything.
 var OC_TERM_MATCH_OVERLAP = 16384;
+// impl-term-20261210: automatic re-run of idempotent network commands that fail with a transient network error.
+// Only commands whose every segment is a known idempotent fetch/install or a harmless shell builtin qualify; anything with
+// side effects (push, publish, deploy, POST/upload, command substitution, appends, sudo) is never re-run.
+var OC_TERM_SAFE_SEGMENT_RE = /^(?:cd|pushd|popd|echo|printf|export|set|ls|pwd|true|which|type|command\s+-v|mkdir\s+-p)(?:\s|$)/;
+var OC_TERM_NET_SEGMENT_RE = /^(?:(?:npm|pnpm|cnpm|bun)\s+(?:install|i|ci|add)(?:\s|$)|yarn(?:\s+(?:install|add)(?:\s|$)|\s*$|\s+--)|(?:pip3?|python3?\s+-m\s+pip|py(?:\s+-3(?:\.\d+)?)?\s+-m\s+pip|uv\s+pip)\s+install(?:\s|$)|uv\s+sync(?:\s|$)|poetry\s+install(?:\s|$)|git(?:\s+-C\s+\S+)?\s+(?:fetch|pull|clone|submodule\s+update|lfs\s+(?:fetch|pull))(?:\s|$)|docker\s+pull(?:\s|$)|go\s+mod\s+download(?:\s|$)|cargo\s+fetch(?:\s|$)|(?:gem|bundle|composer)\s+install(?:\s|$)|(?:curl|wget)(?:\s|$))/;
+var OC_TERM_TRANSIENT_RE = /\bE(?:TIMEDOUT|SOCKETTIMEDOUT|CONNRESET|AI_AGAIN)\b|socket hang up|network timeout|\btimed? ?out\b|connection (?:was )?reset|Read timed out|ReadTimeoutError|RemoteDisconnected|ConnectionResetError|Max retries exceeded|early EOF|RPC failed|unexpected disconnect|TLS handshake timeout|Could not resolve host|Temporary failure in name resolution|\b5\d\d\s+(?:Internal Server Error|Bad Gateway|Service (?:Temporarily )?Unavailable|Gateway Time-?out)\b|returned error:\s*5\d\d\b|\b(?:HTTP\/[\d.]+|HTTP error|status(?: code)?|response code)\s*:?\s*5\d\d\b|\bERR_PNPM_FETCH_5\d\d\b|\bE5\d\d\b/i;
+function ocTermIdempotentNetwork(command) {
+  const text = String(command ?? "");
+  if (!text.trim() || /\$\(|`|>>|<<|\bsudo\b/.test(text)) return false;
+  let network = false;
+  for (let segment of text.split(/&&|\|\||[;|\r\n&]/)) {
+    segment = segment.trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, "");
+    if (!segment) continue;
+    if (OC_TERM_NET_SEGMENT_RE.test(segment)) {
+      if (/^curl\b/.test(segment) && (/\s-[A-Za-z]*[dFT](?![A-Za-z])/.test(segment) || /\s--(?:data[\w-]*|form[\w-]*|upload-file|json)\b/.test(segment) || /(?:\s-[A-Za-z]*X|\s--request)(?![=\s]*["']?(?:GET|HEAD)\b)/.test(segment))) return false;
+      if (/^wget\b/.test(segment) && /--post-(?:data|file)|--body-(?:data|file)|--method(?![=\s]*["']?(?:GET|HEAD)\b)/.test(segment)) return false;
+      network = true;
+    } else if (!OC_TERM_SAFE_SEGMENT_RE.test(segment)) return false;
+  }
+  return network;
+}
+/** A finished run_command result that failed (exit != 0) with a transient network error in its output: { id, exit, reason } or null. */
+function ocTermTransientFailure(text) {
+  if (typeof text !== "string") return null;
+  const bodyAt = text.indexOf("--- OUTPUT BEGIN ---");
+  if (bodyAt < 0) return null;
+  const head = text.slice(0, bodyAt);
+  const status = /(?:^|\n)status: (\S+)/.exec(head)?.[1];
+  const exit = Number(/(?:^|\n)exit_code: (-?\d+)/.exec(head)?.[1]);
+  if (!status || ["running", "cancelled", "killed"].includes(status) || !Number.isInteger(exit) || exit === 0) return null;
+  const endAt = text.indexOf("--- OUTPUT END ---", bodyAt);
+  const output = text.slice(bodyAt, endAt < 0 ? void 0 : endAt);
+  const hit = OC_TERM_TRANSIENT_RE.exec(output);
+  return hit ? { id: /(?:^|\n)command_id: (\S+)/.exec(head)?.[1] ?? null, exit, reason: hit[0] } : null;
+}
+/** Default automatic retries: ALLDE_NETWORK_RETRIES, then setting allde.terminal.networkRetries, else 2; run_command retries overrides. */
+function ocTermRetryDefault() {
+  const fromProcess = ocTermOptMs(globalThis.process?.["env"]?.ALLDE_NETWORK_RETRIES);
+  if (fromProcess !== void 0) return fromProcess;
+  let configured;
+  try { configured = ocTermOptMs(vscode15.workspace.getConfiguration("allde.terminal").get("networkRetries")); } catch { configured = void 0; }
+  return configured ?? 2;
+}
+// impl-term-retry-end
 
 var PARTIAL_ANSI_SUFFIX_RE = /[\u001B\u009B](?:[\[()#;?]*[0-9;:]*)?$/;
 
@@ -2133,7 +2177,35 @@ var TerminalCommandManager = class {
       }
     }
   }
+  /**
+   * impl-term-20261210: idempotent network commands (installs, git fetch/pull/clone, plain downloads) that fail with a
+   * transient network error are re-run automatically, waiting 2 s, 4 s, 6 s, ... between attempts. The number of retries
+   * defaults to 2 (overridable by run_command retries, setting allde.terminal.networkRetries or ALLDE_NETWORK_RETRIES);
+   * the result states how many retries happened and why. Background commands and anything with side effects are never re-run.
+   */
   async run(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, signal) {
+    let text = await this.ocRunOnce(input, ownerId, signal);
+    if (asBoolean2(input?.background, false) || typeof text !== "string") return text;
+    if (!ocTermIdempotentNetwork(asString2(input?.command))) return text;
+    const allowed = ocTermOptMs(input?.retries) ?? ocTermRetryDefault();
+    const attempts = [];
+    let failure = ocTermTransientFailure(text);
+    while (failure && attempts.length < allowed) {
+      const delay_ms = 2e3 * (attempts.length + 1);
+      attempts.push({ attempt: attempts.length + 1, command_id: failure.id, exit_code: failure.exit, error: failure.reason, delay_ms });
+      await ocTermSleep(delay_ms, signal);
+      signal?.throwIfAborted();
+      text = await this.ocRunOnce(input, ownerId, signal);
+      failure = ocTermTransientFailure(text);
+    }
+    if (!attempts.length) return text;
+    const finalExit = /(?:^|\n)exit_code: (-?\d+)/.exec(text)?.[1];
+    const finalStatus = /(?:^|\n)status: (\S+)/.exec(text)?.[1];
+    const outcome = failure ? `still failing with a transient network error (${failure.reason}) after ${attempts.length} automatic retr${attempts.length === 1 ? "y" : "ies"}; retry budget used up` : finalStatus === "running" ? "the last attempt is still running as a job" : finalExit === "0" ? `succeeded on automatic retry ${attempts.length}` : `last attempt exited ${finalExit ?? "null"} without a recognised network error`;
+    const lines = [`network_retries: ${attempts.length}`, `network_retry_limit: ${allowed}`, `network_retry_outcome: ${JSON.stringify(outcome)}`, `network_retry_attempts: ${JSON.stringify(attempts)}`];
+    return text.replace("=== RUN_COMMAND BEGIN ===\n", `=== RUN_COMMAND BEGIN ===\n${lines.join("\n")}\n`);
+  }
+  async ocRunOnce(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, signal) {
     // No global process-slot quota and no WORKSPACE_BUSY rejection. Keep terminal ownership.
     signal?.throwIfAborted();
     const soft = await this.softMutationAdmission(input, ownerId, signal);
