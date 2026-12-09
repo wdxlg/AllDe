@@ -75,7 +75,7 @@ export function initializeCollaborationState(state) {
   return state;
 }
 export function validateCollaborationState(state) {
-  if (!Array.isArray(state.taskCategories) || !state.taskCategories.length || state.taskCategories.length > 32 || new Set(state.taskCategories.map(item => item.id)).size !== state.taskCategories.length || !Array.isArray(state.messages) || state.messages.length > COLLAB_HARD_MESSAGES || !Number.isSafeInteger(state.messageSequence)) fail('COLLABORATION_DATA_INVALID', '协作执行数据无效，拒绝覆盖。');
+  if (!Array.isArray(state.taskCategories) || !state.taskCategories.length || new Set(state.taskCategories.map(item => item.id)).size !== state.taskCategories.length || !Array.isArray(state.messages) || state.messages.length > COLLAB_HARD_MESSAGES || !Number.isSafeInteger(state.messageSequence)) fail('COLLABORATION_DATA_INVALID', '协作执行数据无效，拒绝覆盖。');
   for (const category of state.taskCategories) { requiredText(category.id, 100); requiredText(category.name, 200); modelReference(category.model); skillNames(category.skills); turnBudget(category.maxTurns); if (!Number.isSafeInteger(category.version)) fail('COLLABORATION_DATA_INVALID', '类别版本无效。'); }
   for (const task of state.tasks) {
     if (!Array.isArray(task.attempts) || task.attempts.length > 24 || !Array.isArray(task.requiredArtifacts) || !['auto', 'worktree', 'single-writer'].includes(task.isolation)) fail('COLLABORATION_DATA_INVALID', '任务执行记录无效。');
@@ -243,8 +243,8 @@ export class CollaborationRuntime {
   }
   /** Long-poll on the caller's inbox / watched tasks. Woken by service change events and data-file changes, 5 s fallback. */
   async waitMessages(input = {}, owner = 'local-user', signal) {
-    const timeoutMs = Math.min(Math.max(Number.isSafeInteger(input.timeout_ms) ? input.timeout_ms : 25000, 0), 55000), started = Date.now(), deadline = started + timeoutMs;
-    const watch = Array.isArray(input.watch_tasks) ? input.watch_tasks.slice(0, 20) : [];
+    const timeoutMs = Math.max(Number.isSafeInteger(input.timeout_ms) ? input.timeout_ms : 25000, 0) /* no-caps-20261210: 默认 25 秒，调用方可传更长，不封顶 */, started = Date.now(), deadline = started + timeoutMs;
+    const watch = Array.isArray(input.watch_tasks) ? input.watch_tasks : [];
     let wakeups = 0;
     for (;;) {
       const state = this.service.read(), hasMessages = this.peekInbox(state, input, owner), changed = this.changedWatched(state, watch);
@@ -285,7 +285,7 @@ export class CollaborationRuntime {
     return this.service.mutate('task-categories', state => {
       const prior = input.id ? state.taskCategories.find(item => item.id === input.id) : null;
       if (input.id && !prior || prior && prior.version !== input.expected_version) fail('TASK_CATEGORY_CONFLICT', '类别已变化，请刷新后保存。');
-      if (!prior && state.taskCategories.length >= 32) fail('TASK_CATEGORY_LIMIT', '最多 32 个任务类别。');
+      /* no-caps-20261210: 任务类别数量不设上限 */
       const value = { id: prior?.id || 'category_' + crypto.randomUUID(), name: requiredText(input.name), model: modelReference(input.model), skills: skillNames(input.skills), maxTurns: turnBudget(input.max_turns ?? 12), version: (prior?.version || 0) + 1 };
       if (prior) Object.assign(prior, value); else state.taskCategories.push(value);
       return value;
@@ -561,7 +561,7 @@ export class CollaborationRuntime {
   }
   async getExecution(input, owner = 'local-user') {
     const task = this.task(this.service.read(), input.task_id), attempt = this.attempt(task, input.attempt_id || task.activeAttemptId), own = owner === 'local-user' || attempt.ownerAgentId === publicAgentId(owner);
-    const result = safeAttempt(attempt, true, own), offset = input.offset || 0, limit = Math.min(input.limit || 30, 100), receipts = result.receipts;
+    const result = safeAttempt(attempt, true, own), offset = input.offset || 0, limit = input.limit || 30, receipts = result.receipts;
     result.receipts = receipts.slice(offset, offset + limit);
     return { task_id: task.id, handle_kind: this.handleKind(task.id), task_revision: task.revision, attempt: result, total_count: receipts.length, next_offset: offset + result.receipts.length, has_more: offset + result.receipts.length < receipts.length };
   }
@@ -589,7 +589,7 @@ export class CollaborationRuntime {
   publicMessage(message) { const { clientKey, bodyHash, ...result } = structuredClone(message); return result; }
   async listMessages(input = {}, owner = 'local-user') {
     return this.service.mutate('messages', state => {
-      const recipient = owner === 'local-user' ? owner : publicAgentId(owner), workspaceId = input.workspace_id || (input.task_id ? this.task(state, input.task_id).workspaceId : this.service.currentWorkspaceId()), after = input.after_sequence || 0, limit = Math.min(input.limit || 30, 100);
+      const recipient = owner === 'local-user' ? owner : publicAgentId(owner), workspaceId = input.workspace_id || (input.task_id ? this.task(state, input.task_id).workspaceId : this.service.currentWorkspaceId()), after = input.after_sequence || 0, limit = input.limit || 30;
       const visible = state.messages.filter(message => message.sequence > after && message.workspaceId === workspaceId && (!input.task_id || message.taskId === input.task_id) && (owner === 'local-user' || message.recipient === recipient || input.include_sent === true && message.sender === recipient)).sort((a, b) => a.sequence - b.sequence);
       const items = visible.slice(0, limit);
       for (const message of items) if (message.recipient === recipient && message.state === 'sent') { message.state = 'delivered'; message.deliveredAt = now(); }

@@ -48,7 +48,7 @@ export function waitForChange({ subscribe, files = [], timeoutMs = 25000, fallba
     let settled = false; const cleanups = [];
     const finish = reason => { if (settled) return; settled = true; for (const cleanup of cleanups) { try { cleanup(); } catch {} } resolve(reason); };
     if (signal?.aborted) return finish('aborted');
-    const deadline = setTimeout(() => finish('timeout'), Math.max(0, timeoutMs)); cleanups.push(() => clearTimeout(deadline));
+    const deadline = setTimeout(() => finish('timeout'), Math.min(Math.max(0, timeoutMs), 2147483647)); /* 超过 setTimeout 上限时提前返回 timeout，调用方按自己的截止时间续等 */ cleanups.push(() => clearTimeout(deadline));
     if (fallbackMs > 0 && fallbackMs < timeoutMs) { const timer = setTimeout(() => finish('fallback'), fallbackMs); cleanups.push(() => clearTimeout(timer)); }
     if (typeof subscribe === 'function') { try { const off = subscribe(() => finish('change')); if (typeof off === 'function') cleanups.push(off); } catch {} }
     const dirs = new Map();
@@ -64,11 +64,13 @@ export function waitForChange({ subscribe, files = [], timeoutMs = 25000, fallba
 }
 
 // ---------------------------------------------------------------- limits
-// no-limits: request cap is no longer enforced; integration sizes default to the old maxima x16.
-export const LIMIT_DEFAULTS = Object.freeze({ modelRequestsPerAttempt: 1000000, nativeExecutorSlots: 2, managerSlots: 1, integrationMaxFiles: 4800, integrationMaxFileKiB: 65536, integrationMaxTotalKiB: 262144 });
-export const LIMIT_MAXIMA = Object.freeze({ modelRequestsPerAttempt: 1000000, nativeExecutorSlots: 8, managerSlots: 4, integrationMaxFiles: 4800, integrationMaxFileKiB: 65536, integrationMaxTotalKiB: 262144 });
+// no-limits: request cap is no longer enforced.
+// no-caps-20261210 (impl-collab): 协作限额一律不封顶。并发执行槽没配置时默认 2 名执行者 / 1 名经理，配置了（设置 allde.collaboration.limits、
+// 限额文件或环境变量）就按配置，任意正整数都接受；整合文件数 / 单文件 / 总量默认不限（Infinity），配置了才按配置。
+export const LIMIT_DEFAULTS = Object.freeze({ modelRequestsPerAttempt: 1000000, nativeExecutorSlots: 2, managerSlots: 1, integrationMaxFiles: Infinity, integrationMaxFileKiB: Infinity, integrationMaxTotalKiB: Infinity });
+export const LIMIT_MAXIMA = Object.freeze({ modelRequestsPerAttempt: Infinity, nativeExecutorSlots: Infinity, managerSlots: Infinity, integrationMaxFiles: Infinity, integrationMaxFileKiB: Infinity, integrationMaxTotalKiB: Infinity });
 export const LIMIT_ENV = Object.freeze({ modelRequestsPerAttempt: 'ALLDE_COLLAB_MAX_MODEL_REQUESTS', nativeExecutorSlots: 'ALLDE_COLLAB_NATIVE_SLOTS', managerSlots: 'ALLDE_COLLAB_MANAGER_SLOTS', integrationMaxFiles: 'ALLDE_COLLAB_INTEGRATION_MAX_FILES', integrationMaxFileKiB: 'ALLDE_COLLAB_INTEGRATION_MAX_FILE_KIB', integrationMaxTotalKiB: 'ALLDE_COLLAB_INTEGRATION_MAX_TOTAL_KIB' });
-const clampLimit = (key, value) => { const n = typeof value === 'string' && value.trim() ? Number(value) : value; return Number.isSafeInteger(n) && n >= 1 ? Math.min(n, LIMIT_MAXIMA[key]) : undefined; };
+const clampLimit = (key, value) => { const n = typeof value === 'string' && value.trim() ? Number(value) : value; return Number.isSafeInteger(n) && n >= 1 ? n : undefined; };
 let activeLimitSource = null;
 /** Current effective limits for code paths that have no service handle (integration helpers, worker slots). */
 export function collaborationLimits() { try { return activeLimitSource ? activeLimitSource() : resolveLimits(); } catch { return { ...LIMIT_DEFAULTS }; } }
@@ -324,7 +326,7 @@ export class CollaborationPolicy {
   async extend(input = {}, actor = 'local-user') {
     if (actor !== 'local-user') fail('LIMIT_EXTEND_LOCAL_ONLY', '限额扩展只能由本地用户在本机界面确认，不能由模型工具发起。');
     const kind = input.kind, by = input.by === undefined ? undefined : Number(input.by);
-    const bounded = (v, max, label) => { if (v === undefined || v === 0) return 0; if (!Number.isSafeInteger(v) || v < 1 || v > max) fail('LIMIT_EXTEND_INVALID', label + ' 必须是 1–' + max + ' 的整数。'); return v; };
+    const bounded = (v, _max, label) => { if (v === undefined || v === 0) return 0; if (!Number.isSafeInteger(v) || v < 1) fail('LIMIT_EXTEND_INVALID', label + ' 必须是正整数。'); return v; }; /* no-caps-20261210: 扩展额度不设上限 */
     let bucket, id, patch;
     if (kind === 'attempt-model-requests') { bucket = 'attempts'; id = String(input.attempt_id || ''); if (!/^attempt_[a-f0-9-]{36}$/.test(id)) fail('LIMIT_EXTEND_INVALID', 'attempt_id 必须来自阻塞原因。'); patch = { by: bounded(by, 500, 'by') }; if (!patch.by) fail('LIMIT_EXTEND_INVALID', '请给出扩展的请求数 by。'); }
     else if (kind === 'team-model-requests') { bucket = 'runs'; id = String(input.run_id || ''); if (!/^team_[a-f0-9-]{36}$/.test(id)) fail('LIMIT_EXTEND_INVALID', 'run_id 必须来自阻塞原因。'); patch = { by: bounded(by, 2000, 'by') }; if (!patch.by) fail('LIMIT_EXTEND_INVALID', '请给出扩展的请求数 by。'); }
@@ -336,7 +338,7 @@ export class CollaborationPolicy {
       if (!data || data.format !== 'allde.collaboration-limit-extensions') data = { format: 'allde.collaboration-limit-extensions', version: 1, attempts: {}, runs: {}, integration: {} };
       data[bucket] ||= {};
       const item = data[bucket][id] || {};
-      for (const [key, add] of Object.entries(patch)) if (add) item[key] = Math.min((item[key] || 0) + add, key === 'by' ? 10000 : key === 'files' ? 1000 : 65536);
+      for (const [key, add] of Object.entries(patch)) if (add) item[key] = (item[key] || 0) + add;
       item.updatedAt = now(); item.history = [...(item.history || []), { at: now(), by: actor, patch }].slice(-20);
       data[bucket][id] = item;
       await this.service.atomic(file, data);

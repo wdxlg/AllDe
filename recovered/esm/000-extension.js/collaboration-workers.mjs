@@ -115,7 +115,7 @@ function enrichDutyCatalogModel(base) {
 
 export class NativeTaskWorkers {
   constructor(service, bridge, output) { this.service = service; this.bridge = bridge; this.output = output; const limits = collaborationLimits(); this.gate = new FairSemaphore(limits.nativeExecutorSlots, 1); this.managerGate = new FairSemaphore(limits.managerSlots, 1); this.active = new Map(); this.queued = new Map(); this.pumping = false; this.timer = undefined; this.catalog = { models: [], skills: [] }; /* collab-stream2 */ this.live = new Map(); this.lastLive = new Map(); this.onLive = null; this.unsubscribe = service.onDidChange(() => this.sync()); }
-  // Slot counts are configurable (defaults 2 executors / 1 manager); applied without restarting queued work.
+  // Slot counts are configurable (defaults 2 executors / 1 manager, no upper cap); applied without restarting queued work.
   applyLimits() { const limits = collaborationLimits(); try { if (this.gate.max !== limits.nativeExecutorSlots) this.gate.setLimit(limits.nativeExecutorSlots); if (this.managerGate.max !== limits.managerSlots) this.managerGate.setLimit(limits.managerSlots); } catch {} return limits; }
   stopAll() { clearInterval(this.timer); this.timer = undefined; this.queued.clear(); for (const entry of this.active.values()) entry.cts.cancel(); }
   sync() {
@@ -190,7 +190,9 @@ export class NativeTaskWorkers {
         if (entry.retryNotBefore && Date.now() < entry.retryNotBefore) continue;
         const manager = this.service.isManagerTask?.(task) === true;
         const activeCount = [...this.active.values()].filter(item => item.manager === manager).length;
-        if (activeCount >= (manager ? 1 : 2)) continue;
+        // no-caps-20261210: 并发数取配置的执行槽（默认 2 执行者 / 1 经理，可配置任意正整数，不封顶），不再写死 1 / 2。
+        const slotLimits = this.applyLimits();
+        if (activeCount >= (manager ? slotLimits.managerSlots : slotLimits.nativeExecutorSlots)) continue;
         if (this.service.queueBlocked?.(task, entry, state)) continue;
         this.queued.delete(id); const cts = new vscode.CancellationTokenSource(); this.active.set(id, { cts, manager });
         void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); if (this.service.isCollaborationEnabled()) /* hark-os-toast-20261129 */ Promise.resolve(vscode.commands.executeCommand('allde.notify.os', { title: '协作任务受阻', body: String(error.message || ''), kind: 'warning', open: 'allde.collaboration.open' })).catch(() => vscode.window.showWarningMessage('协作任务受阻：' + error.message)); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
@@ -198,7 +200,7 @@ export class NativeTaskWorkers {
     } catch (error) { this.output.appendLine('[automation] 队列：' + error.message); } finally { this.pumping = false; }
   }
   stop(id) { this.queued.delete(id); this.active.get(id)?.cts.cancel(); }
-  async slot(signal, manager = false) { const start = Date.now(); for (;;) { if (signal.aborted) throw Error('已取消'); if (Date.now() - start > 120000) throw Error('协作执行槽被占用；未抢占其他实例。'); const limits = this.applyLimits(); for (let index = 0; index < (manager ? limits.managerSlots : limits.nativeExecutorSlots); index++) { try { return await acquireResources([(manager ? 'automation-native-manager-slot:' : 'automation-native-slot:') + index], { signal, timeoutMs: 60 }); } catch (error) { if (error.code !== 'RESOURCE_BUSY') throw error; } } await wait(100, signal); } }
+  async slot(signal, manager = false) { const start = Date.now(); for (;;) { if (signal.aborted) throw Error('已取消'); /* no-caps-20261210: 执行槽被占用时一直排队等到空出或被取消，不再 2 分钟后报错 */ void start; const limits = this.applyLimits(); for (let index = 0; index < (manager ? limits.managerSlots : limits.nativeExecutorSlots); index++) { try { return await acquireResources([(manager ? 'automation-native-manager-slot:' : 'automation-native-slot:') + index], { signal, timeoutMs: 60 }); } catch (error) { if (error.code !== 'RESOURCE_BUSY') throw error; } } await wait(100, signal); } }
   async skillInstructions(route, owner, lease, task) {
     if (!route.skills.length) return '';
     const listing = await this.bridge.dispatcher.dispatch('list_skills', {}, { commandOwnerId: owner, taskOwnerId: owner, executionLease: lease });

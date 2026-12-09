@@ -6,7 +6,7 @@ import { withResourceLocks } from './concurrency-runtime.mjs';
 import { digest, fail, now, requiredText } from './collaboration-contracts.mjs';
 
 const FORMAT = 'allde-local-review-notes', SCHEMA = 1;
-const MAX_BYTES = 8 * 1024 * 1024, MAX_THREADS = 1200, MAX_REPLIES = 32;
+const MAX_BYTES = 8 * 1024 * 1024, MAX_THREADS = Infinity, MAX_REPLIES = Infinity; // no-caps-20261210: 讨论数 / 回复数不封顶；MAX_BYTES 只防单个记录文件过大无法读写
 const empty = () => ({ format: FORMAT, schemaVersion: SCHEMA, revision: 1, threads: [] });
 const safe = thread => { const { clientKey, bodyHash, ...visible } = structuredClone(thread); for (const message of visible.messages) { delete message.clientKey; delete message.bodyHash; } return visible; };
 

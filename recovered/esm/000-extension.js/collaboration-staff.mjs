@@ -45,7 +45,7 @@ export class StaffService {
       const previous = input.id ? this.employee(data, input.id) : null;
       if (previous && previous.version !== input.expected_version) fail('STAFF_VERSION_CONFLICT', '员工配置已变化，重新读取后保存。');
       if (previous && data.tasks.some(task => task.staff.employeeId === previous.id && task.owner)) fail('STAFF_EMPLOYEE_BUSY', '员工仍持有执行，先结束或核对交接，不在运行中换身份/职位/模型。');
-      if (!previous && data.employees.length >= 64) fail('STAFF_LIMIT', '最多保留 64 名员工；不自动删除。');
+      /* no-caps-20261210: 员工数量不设上限 */
       const employee = { ...(previous || {}), ...value, id: previous?.id || 'employee_' + crypto.randomUUID(), version: (previous?.version || 0) + 1, updatedAt: now() };
       if (previous && previous.kind !== value.kind && (previous.pairedAgentId || [...this.bindings.values()].some(binding => binding.employeeId === previous.id))) fail('STAFF_BINDING_ACTIVE', '先解除连接绑定，再改变执行后端。');
       if (previous) Object.assign(previous, employee); else data.employees.push(employee);
@@ -370,7 +370,7 @@ export class StaffService {
       const managed = this.manager(owner, args.manager_task_id, args.lease);
       // Native managers are suspended by the worker via waitForTeam; return the snapshot immediately here.
       if (owner.startsWith('native-chat:automation:')) value = { ...this.teamFor(owner, undefined), native_host_wait_available: true };
-      else { const timeout = Math.min(Math.max(Number.isSafeInteger(args.timeout_ms) ? args.timeout_ms : 25000, 0), 55000); value = { ...(await this.waitForTeam(managed.task, owner, args.lease, extra?.signal, timeout)), event_driven_wait: true, max_wait_ms: timeout, external_client_polling_required: false }; }
+      else { const timeout = Math.max(Number.isSafeInteger(args.timeout_ms) ? args.timeout_ms : 25000, 0); /* no-caps-20261210: 默认 25 秒，不封顶 */ value = { ...(await this.waitForTeam(managed.task, owner, args.lease, extra?.signal, timeout)), event_driven_wait: true, max_wait_ms: timeout, external_client_polling_required: false }; }
     }
     else fail('TOOL_UNKNOWN', '员工工具不存在。');
     if (normalized.length && value && typeof value === 'object') value = { ...value, normalized };

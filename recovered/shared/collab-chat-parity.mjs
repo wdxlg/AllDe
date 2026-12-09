@@ -650,7 +650,7 @@ export async function runCollabGoalCheck(checkCmd, cwd, token) {
     const child = cp.spawn(checkCmd, { cwd: cwd || process.cwd(), shell: true, windowsHide: true });
     let out = '';
     const sub = token?.onCancellationRequested?.(() => { try { child.kill(); } catch {} });
-    const timer = setTimeout(() => { try { child.kill(); } catch {} }, 300000);
+    const timer = null; /* no-caps-20261210: 目标检查命令不设 5 分钟上限，取消时才停止 */
     child.stdout?.on('data', d => { if (out.length < 16000) out += String(d); });
     child.stderr?.on('data', d => { if (out.length < 16000) out += String(d); });
     child.on('close', code => {
@@ -741,7 +741,7 @@ export function loadCollabCustomTools(workspaceRoot) {
           description: `${String(cfg.description || rawName)}（项目自定义工具）`,
           inputSchema: cfg.parameters && typeof cfg.parameters === 'object' ? cfg.parameters : { type: 'object', properties: {} },
           confirm: cfg.confirm || 'first',
-          timeoutMs: Math.min(300000, Math.max(1000, Number(cfg.timeoutMs) || 60000)),
+          timeoutMs: Math.max(1000, Number(cfg.timeoutMs) || 60000), /* no-caps-20261210: 配置值不再封顶 5 分钟 */
           run: cfg.run,
           scope,
           file: path.join(toolsDir, f)

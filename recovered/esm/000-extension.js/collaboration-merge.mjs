@@ -9,13 +9,13 @@ import { withResourceLocks } from './concurrency-runtime.mjs';
 import { digest, fail } from './collaboration-contracts.mjs';
 import { canonicalPath, withinRoot, git } from './collaboration-workspaces.mjs';
 
-const MAX_FILES = 1000, MAX_FILE = 128 * 1024 * 1024, MAX_TOTAL = 512 * 1024 * 1024;
+const MAX_FILES = Infinity, MAX_FILE = Infinity, MAX_TOTAL = Infinity; // no-caps-20261210: 合并路径数 / 文件大小不封顶
 const OID = /^[a-f0-9]{40,64}$/;
 const parts = text => text.split('\0').filter(Boolean);
 const unique = values => [...new Set(values)].sort();
 const samePath = (a, b) => canonicalPath(a) === canonicalPath(b);
 function opts(service, extra = {}) {
-  return { executable: service.options.gitExecutable, hooksPath: '/dev/null', safeEnv: true, maxBuffer: 16 * 1024 * 1024, ...extra };
+  return { executable: service.options.gitExecutable, hooksPath: '/dev/null', safeEnv: true, maxBuffer: Infinity, ...extra };
 }
 async function run(service, root, args, extra = {}) {
   return git(root, ['-c', 'merge.renormalize=false', '-c', 'commit.gpgsign=false', ...args], opts(service, extra));

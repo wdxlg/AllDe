@@ -26,7 +26,7 @@ function executeGit(root, args, options = {}) {
     if (options.safeEnv) for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key];
     Object.assign(env, options.env || {}, { GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_LFS_SKIP_SMUDGE: '1', GIT_NO_LAZY_FETCH: '1' });
     if (options.safeEnv) env.GIT_NO_REPLACE_OBJECTS = '1';
-    execFile(options.executable || 'git', ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false', '-C', root, ...args], { windowsHide: true, encoding: options.encoding || 'utf8', timeout: options.timeout || 30000, maxBuffer: options.maxBuffer || 2 * 1024 * 1024, env }, (error, stdout, stderr) => {
+    execFile(options.executable || 'git', ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false', '-C', root, ...args], { windowsHide: true, encoding: options.encoding || 'utf8', timeout: options.timeout ?? 30000, maxBuffer: options.maxBuffer || Infinity, env } /* no-caps-20261210: 输出不设上限；超时是默认值，调用方可传 timeout（0 = 不设） */, (error, stdout, stderr) => {
       if (error) { error.gitMessage = String(stderr || error.message).slice(0, 2000); error.gitOutput = String(stdout || '').slice(0, 12000); reject(error); }
       else resolve(stdout);
     });
@@ -73,8 +73,8 @@ export async function planWorkspace(root, isolation, readOnly, worktreeHome, tas
 async function copyWorktreeInclude(plan, executable) {
   const list = path.join(plan.sourceRoot, '.worktreeinclude');
   if (!fs.existsSync(list)) return '';
-  const options = { executable, hooksPath: plan.hooksPath, timeout: 120000, maxBuffer: 16 * 1024 * 1024 };
-  const candidates = (await git(plan.sourceRoot, ['ls-files', '-z', '--others', '--ignored', '--exclude-from=' + list, '--', '.'], options)).split('\0').filter(Boolean).slice(0, 5000);
+  const options = { executable, hooksPath: plan.hooksPath, timeout: 0 };
+  const candidates = (await git(plan.sourceRoot, ['ls-files', '-z', '--others', '--ignored', '--exclude-from=' + list, '--', '.'], options)).split('\0').filter(Boolean);
   const ignored = [];
   for (let i = 0; i < candidates.length; i += 100) {
     const chunk = candidates.slice(i, i + 100);
@@ -86,7 +86,7 @@ async function copyWorktreeInclude(plan, executable) {
     const source = path.resolve(plan.sourceRoot, rel), target = path.resolve(plan.root, rel);
     if (!withinRoot(source, plan.sourceRoot) || !withinRoot(target, plan.root)) { skipped++; continue; }
     let stat; try { stat = await fsp.lstat(source); } catch { skipped++; continue; }
-    if (!stat.isFile() || stat.size > 64 * 1024 * 1024) { skipped++; continue; }
+    if (!stat.isFile()) { skipped++; continue; }
     await fsp.mkdir(path.dirname(target), { recursive: true });
     try { await fsp.copyFile(source, target, fs.constants.COPYFILE_EXCL); copied++; } catch (error) { if (error.code === 'EEXIST') skipped++; else throw error; }
   }
@@ -117,7 +117,7 @@ function runSetupStep(command, plan, script) {
       else { file = script; args = []; }
     } else if (process.platform === 'win32') { file = process.env.ComSpec || 'cmd.exe'; args = ['/d', '/s', '/c', '"' + command + '"']; }
     else { file = '/bin/sh'; args = ['-c', command]; }
-    execFile(file, args, { cwd: plan.root, env, windowsHide: true, windowsVerbatimArguments: process.platform === 'win32' && !script, timeout: 15 * 60 * 1000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+    execFile(file, args, { cwd: plan.root, env, windowsHide: true, windowsVerbatimArguments: process.platform === 'win32' && !script, maxBuffer: Infinity, encoding: 'utf8' } /* no-caps-20261210: 准备命令不设时长上限 */, (error, stdout, stderr) => {
       if (error) reject(Object.assign(error, { output: String(stderr || stdout || error.message).slice(-1500) })); else resolve();
     });
   });
@@ -129,7 +129,7 @@ async function runWorktreeSetup(plan) {
   for (const step of steps) {
     if (step.script && !fs.existsSync(step.script)) fail('TASK_WORKTREE_SETUP_FAILED', '准备脚本不存在：' + step.script);
     try { await runSetupStep(step.command, plan, step.script); }
-    catch (error) { fail('TASK_WORKTREE_SETUP_FAILED', '任务副本的准备命令失败（' + (step.script || step.command) + '）：' + (error.killed ? '超过 15 分钟被停止' : error.output || error.message) + '\n副本保留在 ' + plan.root + '，可以手动处理后重新开始任务。'); }
+    catch (error) { fail('TASK_WORKTREE_SETUP_FAILED', '任务副本的准备命令失败（' + (step.script || step.command) + '）：' + (error.killed ? '被停止' : error.output || error.message) + '\n副本保留在 ' + plan.root + '，可以手动处理后重新开始任务。'); }
   }
   return '已按 ' + path.relative(path.dirname(config.dir), config.file).replaceAll('\\', '/') + ' 执行 ' + steps.length + ' 条准备命令。';
 }
