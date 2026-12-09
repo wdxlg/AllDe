@@ -498,6 +498,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
         wait_next: { type: "boolean", description: "action=done/failed 交付后是否在同一次调用里立即挂起等待下一单（默认 true；本地轮询脚本传 false 立即返回）。" },
         handoff_note: { type: "string", maxLength: 4000, description: "收到 HANDOFF_REQUESTED 时填写的交班记录。" },
         timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS, description: "单次等待最大毫秒数（默认 25000，最大 55000）。" },
+        watch: { type: "boolean", description: "等单保活模式（duty-watch）：true 时一直等到真正有新任务才返回（忽略 timeout_ms，没有上限）；Bridge 先回一个空格并每 15 秒写一个空白字节保活，任务到达时再写 JSON。客户端撑不住长响应时自动改为约 85 秒先返回 call_id，用 wait_result(call_id) 接着等。断线不会丢单。" },
         fresh: { type: "boolean", description: "上下文重置后传 true 可在下一单重发完整规则与工具说明。" },
         strict_name: { type: "boolean", description: "首次上岗若指定名字已被占用：默认自动分配带后缀的新名字；设为 true 则返回 DUTY_NAME_TAKEN 报错。" }
       }
@@ -506,7 +507,7 @@ export const CANVAS_CHAT_TOOL_DEFINITIONS = [
   ,{
     name: "duty_wait",
     description: "兼容旧接口（推荐改用 duty）：阻塞等待选你当模型的请求（Chat 对话或团队协作发来，一次一单），最多阻塞 timeout_ms（默认 25000，最大 55000）。",
-    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: nameProp, project: projectProp, seat_token: seatTokenProp, handoff_note: { type: "string", maxLength: 4000, description: "交班记录：用户点了「接班」时会让你写。" }, timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS }, fresh: { type: "boolean", description: "上下文重置后传 true 重发完整规则与工具说明。" } } }
+    inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { watch: { type: "boolean", description: "true：一直等到有新任务才返回（忽略 timeout_ms），见 duty 的 watch 说明。" }, name: nameProp, project: projectProp, seat_token: seatTokenProp, handoff_note: { type: "string", maxLength: 4000, description: "交班记录：用户点了「接班」时会让你写。" }, timeout_ms: { type: "integer", minimum: 1000, maximum: WAIT_MAX_MS }, fresh: { type: "boolean", description: "上下文重置后传 true 重发完整规则与工具说明。" } } }
   },
   {
     name: "duty_report",
@@ -2049,12 +2050,13 @@ export class CanvasConsole {
       });
     }
     const timeout = Math.max(1000, Math.min(WAIT_MAX_MS, Number(a.timeout_ms) || WAIT_DEFAULT_MS));
+    const watchMode = a.watch === true;
     // duty-fix-20261128: 外部值守 AI 作为模型（主对话与团队协作共用 oc-duty:<name>）接单
     let direct = this.dutyDirectFor(key);
     if (!direct) {
       await new Promise((resolve) => {
         const w = { project: project.id, aiKey: key, wake: () => { if (idn.duty?.off || idn.duty?.pollSeq !== myPollSeq || this.dutyDirectFor(key) || this.dutyReplaced(idn, sess) || (hoPending() && !hoPending().asked)) done(); } }; // duty-takeover-20261128: 被接班或被自己新一次轮询接替就立刻结束
-        const timer = setTimeout(() => done(), timeout);
+        const timer = watchMode ? null : setTimeout(() => done(), timeout); // duty-watch-20261210: watch waits until a real task (or supersede/stop/abort), no cap
         const onAbort = () => done();
         const done = () => { clearTimeout(timer); this.waiters.delete(w); try { ctx.signal?.removeEventListener?.("abort", onAbort); } catch {} resolve(); };
         this.waiters.add(w);

@@ -20,7 +20,7 @@ import { CUSTOM_TOOL_OUTPUT_SCHEMA } from "./module-0029.mjs";
 // tools/call (task-card sync, run records, steer, …) and adds the allde_ops tool. See docs/multica-borrow.md.
 import { multicaRuntime } from "./multica/hooks.mjs";
 // duty-watch-20261210: early return with call_id + wait_result, watch keep-alive responses, per-client auto-degrade.
-import { BridgeLongCallRegistry, LONG_CALL_TOOL_NAME, longCallToolDefinition } from "./bridge-long-call.mjs";
+import { BridgeLongCallRegistry, LONG_CALL_TOOL_NAME, longCallToolDefinition, startWatchResponse, watchRequestOf } from "./bridge-long-call.mjs";
 // workbench-control: 让外部 AI 通过 MCP 直接操控工作台（命令/布局/标签/设置/终端），不必屏幕控制。
 import { WORKBENCH_CONTROL_TOOL_NAME, workbenchControlToolDefinition, workbenchControlEnabled, callWorkbenchControl } from "./workbench-control.mjs";
 
@@ -385,6 +385,7 @@ var BridgeMcpTransport = class {
     };
     if (!sessionId && !isInitializeRequest2(body) && await isModernRequest(request, body, this.deps.diag)) {
       this.deps.diag(`POST modern-era method=${bridgeMethodOf(body)}`);
+      this.ocStartWatch(response, body, reqDutyCtx);
       await bridgeRequestContext.run(reqDutyCtx, () => handleModernPost(request, response, body, this.modernDeps(source.binding, request.ocTunnel)));
       return;
     }
@@ -413,6 +414,7 @@ var BridgeMcpTransport = class {
       }
       session.activeRequests += 1;
       this.activeRequests += 1;
+      this.ocStartWatch(response, body, reqDutyCtx);
       try {
         await bridgeRequestContext.run(reqDutyCtx, () => session.transport.handleRequest(request, response, body));
         if(session.confirmed && response.statusCode < 400) await this.deps.recordAssistantConnection?.(source.binding);
@@ -447,6 +449,19 @@ var BridgeMcpTransport = class {
       throw error2;
     } finally {
       this.activeRequests = Math.max(0, this.activeRequests - 1);
+    }
+  }
+  /** duty-watch-20261210: duty(watch=true) / wait_result(watch=true): answer now with a space, keep the response alive, append the JSON body when the call finishes. */
+  ocStartWatch(response, body, reqDutyCtx) {
+    try {
+      const w = this.longCalls.watchEnabled() ? watchRequestOf(body) : null;
+      if (!w) return;
+      const accept = String(response.req?.headers?.accept || "");
+      if (accept && !/application\/json|\*\/\*/i.test(accept)) return;
+      reqDutyCtx.watch = startWatchResponse(response, { keepAliveMs: this.longCalls.cfg().keepAliveMs, requestId: w.id, now: () => this.now() });
+      this.deps.diag?.(`POST watch keep-alive tool=${w.name}`);
+    } catch (error2) {
+      this.deps.diag?.(`watch start skipped: ${error2?.message ?? error2}`);
     }
   }
   async handleGet(request, response, sessionId) {

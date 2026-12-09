@@ -1987,6 +1987,17 @@
           "minimum": 0,
           "description": "提前返回或断线后，纯等待类调用（值守等单、群聊等待）多久没人用 wait_result 取就放弃（不会领走任务）。命令、编辑等调用总是运行到结束。0 表示一直保留。"
         },
+        "allde.bridge.dutyWatch": {
+          "type": "boolean",
+          "default": true,
+          "description": "允许 duty(action=\"wait\", watch=true) 保活等单：立即回一个空格、定时写空白字节保活，任务到达时再写 JSON；客户端撑不住长响应时自动按它能撑住的时长改用 call_id + wait_result 续等。"
+        },
+        "allde.bridge.watchKeepAliveSeconds": {
+          "type": "number",
+          "default": 15,
+          "minimum": 0.01,
+          "description": "watch 保活响应写空白字节的间隔（秒）。"
+        },
         "allde.bridge.slimToolSchemasBudget": {
           "type": "number",
           "default": 8000,
