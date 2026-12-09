@@ -20,6 +20,7 @@ import { isToolSchemaRejection } from "./gemini-schema.mjs";
 import { extractRateLimitHeaders, recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner } from "./oc-verify.mjs";
 import { OC_GLOB_RULE_TOOLS, ocLoadGlobRules, ocLoadedRuleKeys, ocGlobRuleAttachments } from "./oc-glob-rules.mjs"; // glob-rules-20261210
+import { createOcToolPitfalls } from "./oc-tool-pitfalls.mjs"; // tool-pitfalls-20261210
 import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
 import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
 // AllDe context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
@@ -1683,6 +1684,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // loop-hardening-20261204:state
     const ocRepeatFail = /* @__PURE__ */ new Map();
     let ocGlobRules; // glob-rules-20261210: 本轮读一次规则目录
+    let ocPitfalls; // tool-pitfalls-20261210: 失败→成功参数差分避坑记忆
     let ocStopHookBlocks = 0;
     let ocStopRan = false;
     // on-demand-task-card: track real task work in this turn so casual chat / 1-2 quick reads never trigger a card,
@@ -2579,6 +2581,32 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         for (const ocDone of completedCalls) {
           const ocName = String(ocDone.toolName ?? "");
           const ocFailed = Boolean(ocDone.toolResult && typeof ocDone.toolResult === "object" && ocDone.toolResult.isError === true);
+          // tool-pitfalls-20261210: 同一工具「失败→随后成功」时记下参数差异（按工具名 + 错误特征归因，写入前脱敏、原子写）；
+          // 再报相似错误时把相关差异附在这次结果后面。子 agent 与值守模型不启用。
+          if (!input2.subagentToolPolicy && !isDutyModel) {
+            try {
+              ocPitfalls ??= createOcToolPitfalls({ workspaceRoot: input2.workspaceRoot, log: (line) => console.error(`[agent-host] ${line}`) });
+              const ocPitArgs = preparedCalls.find((p) => p.call === ocDone.call)?.args ?? (() => {
+                try {
+                  const a = ocDone.call?.function?.arguments;
+                  return typeof a === "string" ? JSON.parse(a) : a ?? {};
+                } catch {
+                  return {};
+                }
+              })();
+              const ocPitText = ocPitfalls.observe({ toolName: ocName, args: ocPitArgs, failed: ocFailed, text: ocDone.toolText });
+              if (ocPitText) {
+                for (let ocMi = messages.length - 1; ocMi >= 0; ocMi -= 1) {
+                  const ocMsg = messages[ocMi];
+                  if (ocMsg?.role !== "tool" || ocMsg.tool_call_id !== ocDone.call?.id) continue;
+                  if (typeof ocMsg.content === "string") ocMsg.content += `\n\n${ocPitText}`;
+                  break;
+                }
+              }
+            } catch (error2) {
+              console.error(`[agent-host] tool pitfalls failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
+            }
+          }
           let ocSig = ocName;
           try {
             const a = ocDone.call?.function?.arguments;
