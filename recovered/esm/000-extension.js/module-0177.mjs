@@ -3755,6 +3755,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       // 规则和 hook 附加内容放进本轮用户消息，不改系统提示，前缀缓存不受影响。
       let ocExtraPromptContext = "";
       let ocAgentsInstructions;
+      let ocGlobRuleDirs = []; // glob-rules-20261210: 规则目录交给 agent-host，读 / 改到匹配文件时把带 globs 的规则附在工具结果里
       // AllDe context-fixes step02: 记忆增量（简报缓存之后新增的条目）与任务卡按需创建策略放本轮用户消息，不改 system。
       if (!textMerge && chatTaskPolicyEnabled) ocExtraPromptContext += `\n\n<task_card>\n${ocDutyTurn ? `On-demand task card: Do NOT call set_todos for casual chat, greetings, pure Q&A, or 1-2 quick read-only lookups—reply directly in text. When actually performing a task (file edits, commands, desktop actions, or 3+ step investigation/development), you MUST create a Simplified Chinese card via set_todos(new_task=true, task_title="...", todos=[...]) (batch it with your first work tool_calls or call via MCP), update progress as steps finish, and on completion pass final text + set_todos(lifecycle="completed") together in one duty_report.` : `On-demand task card: No task card has been created yet. Do NOT call set_todos for greetings, casual chat, pure Q&A/explanations, or 1-2 quick read-only lookups. Whenever you actually perform a task (editing/creating files, running commands/builds/tests/desktop actions, delegating subagents, or 3+ step investigation/debugging/development), you MUST call set_todos(new_task=true, task_title="...", todos=[...]) alongside your first work tool call, keep it updated as steps progress, and close it with lifecycle="completed" (or "blocked"/"cancelled" truthfully) before your final answer.`}\n</task_card>`;
       if (typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
@@ -3762,6 +3763,9 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       try { const ocJobs = textMerge ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
       try {
         const ocRuleDirs = ocCustomRoots(workspaceRoot3).filter((root) => root.scope !== "workspace" || vscode19.workspace.isTrusted !== false).map((root) => import_node_path_mm.default.join(root.dir, "rules"));
+        // glob-rules-20261210: 兼容 Cursor 的 .cursor/rules（只在受信任工作区）；alwaysApply 的照旧每轮带，带 globs 的由 agent-host 按工具访问的文件补发
+        if (workspaceRoot3 && vscode19.workspace.isTrusted !== false) ocRuleDirs.push(import_node_path_mm.default.join(workspaceRoot3, ".cursor", "rules"));
+        ocGlobRuleDirs = ocRuleDirs.slice();
         const ocRuleCandidates = [
           ...(Array.isArray(request?.references) ? request.references : []).map((ref) => ref?.value?.fsPath ?? ref?.value?.uri?.fsPath),
           ...vscode19.window.visibleTextEditors.map((editor) => editor.document.uri.scheme === "file" ? editor.document.uri.fsPath : void 0)
@@ -4230,6 +4234,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         tokenOpt: (() => { try { const c = vscode19.workspace.getConfiguration("allde.chat.tokenOptimization"); const pick = (key) => { const value = c.get(key); return value === void 0 || value === null ? void 0 : value; }; return { readDedup: pick("readDedup"), changedFiles: pick("changedFiles"), staleDrop: pick("dropStaleOutputs"), staleDropMinTokens: pick("dropStaleMinTokens"), staleDropEveryTurns: pick("dropStaleEveryTurns"), digest: pick("digest"), digestMinChars: pick("digestMinChars") }; } catch { return void 0; } })(),        ...!ocDutyModelTurn && ocContextCheckpoint ? { contextCheckpoint: ocContextCheckpoint } : {},
         ...ocCompactOnly ? { compactOnly: true } : {},
         ...ocAgentsInstructions ? { agentsInstructions: ocAgentsInstructions } : {},
+        ...ocGlobRuleDirs.length ? { globRuleDirs: ocGlobRuleDirs } : {}, // glob-rules-20261210
         allowedTools,
         // tool-defer-step01: 工具按需加载（设置 allde.tools.deferLoading）
         // dsh-context-align item4: DeepSeek 默认关闭延迟加载（中途追加工具定义会让整段前缀缓存失效）；用户明确设置时以设置为准

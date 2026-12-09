@@ -80,7 +80,7 @@ export function buildRulesInstructions(ruleDirs, workspaceRoot, candidatePaths) 
     if (hit) applied.push(rule); else listed.push(rule);
   }
   const parts = [];
-  if (applied.length) parts.push("Project rules that apply to this turn (follow them):", ...applied.map((r) => `### ${r.name}${r.globs.length && !r.always ? ` (files: ${r.globs.join(", ")})` : ""}\n${clipX(r.body, 12000)}`));
+  if (applied.length) parts.push("Project rules that apply to this turn (follow them):", ...applied.map((r) => `### ${r.name}${r.globs.length && !r.always ? ` (files: ${r.globs.join(", ")})` : ""} [rule file: ${r.file}]\n${clipX(r.body, 12000)}`));
   if (listed.length) parts.push("Other project rules — read the file with read_files before working on matching files:", ...listed.map((r) => `- ${r.name}${r.globs.length ? ` [${r.globs.join(", ")}]` : ""}${r.description ? `: ${r.description}` : ""} → ${r.file}`));
   return parts.join("\n\n");
 }

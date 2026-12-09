@@ -338,6 +338,8 @@ function parseAgentRunInput(params) {
       files: Array.isArray(row.agentsInstructions.files) ? row.agentsInstructions.files.filter((file) => typeof file === "string").slice(0, 200) : [],
       projectRoot: typeof row.agentsInstructions.projectRoot === "string" ? row.agentsInstructions.projectRoot : void 0
     } : void 0,
+    // glob-rules-20261210: 带 globs 的项目规则所在目录（扩展按信任状态算好）
+    globRuleDirs: Array.isArray(row.globRuleDirs) ? row.globRuleDirs.filter((dir) => typeof dir === "string" && dir) : void 0,
     // tool-defer-step01
     deferTools: typeof row.deferTools === "boolean" ? row.deferTools : void 0,
     hookEvents: Array.isArray(row.hookEvents) ? row.hookEvents.filter((event) => typeof event === "string") : void 0,

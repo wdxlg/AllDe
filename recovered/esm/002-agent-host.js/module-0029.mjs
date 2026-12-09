@@ -19,6 +19,7 @@ import { TOOL_SEARCH_TOOL_NAME, MAX_API_TOOLS, SUBAGENT_TOOL_NAME, SUBAGENT_FORK
 import { isToolSchemaRejection } from "./gemini-schema.mjs";
 import { extractRateLimitHeaders, recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner } from "./oc-verify.mjs";
+import { OC_GLOB_RULE_TOOLS, ocLoadGlobRules, ocLoadedRuleKeys, ocGlobRuleAttachments } from "./oc-glob-rules.mjs"; // glob-rules-20261210
 import { ocTokenOptSettings, ocReadDedupPlan, ocReadDedupNote, ocChangedFiles, ocChangedFilesBlock, ocDropStaleToolResults, ocDigestMessages } from "./oc-token-opt.mjs";
 import { OC_CHARS_PER_TOKEN, OC_BLOCK_OVERHEAD, ocCharTokenWeight, estimatedTokens, OC_PRIOR_TOOL_CONTEXT_OPEN, OC_PRIOR_TOOL_CONTEXT_CLOSE, OC_PRIOR_TOOL_CONTEXT_TRIMMED, shrinkPriorToolContextBlocks, CONTEXT_IMAGE_TOKENS, CLEARED_TOOL_RESULT_PREFIX, CONTEXT_FALLBACK_WINDOW, isDutyModelInput, contextCompactionSettings, contextTextOf, contextContentTokens, contextMessageTokens, contextMessagesTokens, contextBreakdownOf, contextHistoryItemTokens, contextClip, isContextOverflowError, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, COMPACTION_TOOL_RESULT_MAX_CHARS, COMPACTION_TOOL_RESULT_HEAD_CHARS, COMPACTION_TOOL_RESULT_TAIL_CHARS, trimToolTextForCompaction, trimContextToolResultsForCompaction, clearOldContextToolResults, isContextImagePart, contextMaxImages, offloadOldContextImages, isSyntheticUserMessage, permanentPrefixEnd, WORKSPACE_INSTRUCTIONS_PATH_RE } from "./agent-context.mjs";
 // AllDe context-compaction-dsh PART B: dsh-compaction-basic 默认值（lib/index.js :15/:17/:63/:82）与「每个模型只警告一次」的配置错误记录（:843-850）
@@ -1681,6 +1682,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     let overflowRetries = 0;
     // loop-hardening-20261204:state
     const ocRepeatFail = /* @__PURE__ */ new Map();
+    let ocGlobRules; // glob-rules-20261210: 本轮读一次规则目录
     let ocStopHookBlocks = 0;
     let ocStopRan = false;
     // on-demand-task-card: track real task work in this turn so casual chat / 1-2 quick reads never trigger a card,
@@ -2449,6 +2451,23 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       } catch (error2) {
         input2.signal?.throwIfAborted();
         console.error(`[agent-host] edit diagnostics failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
+      }
+      // glob-rules-20261210: 读或改到匹配 globs 的文件时，把还没出现在对话里的项目规则附在该次工具结果后面（每条每会话一次，按消息去重）
+      try {
+        if (Array.isArray(input2.globRuleDirs) && input2.globRuleDirs.length && input2.workspaceRoot) {
+          ocGlobRules ??= ocLoadGlobRules(input2.globRuleDirs);
+          if (ocGlobRules.length) {
+            const ocRuleLoaded = ocLoadedRuleKeys(messages);
+            for (const ocItem of completedCalls) {
+              if (!OC_GLOB_RULE_TOOLS.has(ocItem.toolName) || ocItem.toolResult && ocItem.toolResult.isError) continue;
+              const ocPrepared = preparedCalls.find((p) => p.call === ocItem.call);
+              const ocRuleText = ocGlobRuleAttachments(ocGlobRules, input2.workspaceRoot, ocCollectToolPaths(ocPrepared?.args ?? {}, []), ocRuleLoaded);
+              if (ocRuleText) ocItem.ocAfterSpill = `${ocItem.ocAfterSpill ?? ""}\n\n${ocRuleText}`;
+            }
+          }
+        }
+      } catch (error2) {
+        console.error(`[agent-host] glob rules failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
       if (ocTokenSettings.digest) {
         for (const ocDone of completedCalls) {
