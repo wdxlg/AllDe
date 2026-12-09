@@ -4137,7 +4137,8 @@ export const MEMORY_TOOL_DEFINITIONS = [
       kind: { type: 'string', enum: ['rule', 'decision', 'pitfall', 'note'], description: 'note：记录类别。' },
       text: strProp('note：记录正文。'),
       title: strProp('note：kind=decision 时的标题。'),
-      max_lines: { type: 'integer', minimum: 20, maximum: 1000, description: 'start：精简摘要最大行数（默认 230）。' }
+      max_lines: { type: 'integer', minimum: 20, maximum: 1000, description: 'start：精简摘要最大行数（默认 230）。' },
+      expected_handoff_revision: { type: 'integer', minimum: 0, description: 'save：handoff(action="start") 返回的 handoff_revision（还没有交接卡时为 0）。交接卡已被别人更新时拒绝覆盖并提示重新读取。' }
     })
   ),
   makeMemTool(
@@ -4321,9 +4322,38 @@ export function readAutoHandoff(memoryDir, cardSavedAt) {
   }
 }
 
+// 当前交接卡修订号：没有卡为 0；旧格式（没有 revision 字段）的卡视为 1。
+export function handoffCardRevision(memoryDir) {
+  const existing = readHandoffCard(memoryDir);
+  if (!existing) return 0;
+  return Number.isInteger(existing.revision) && existing.revision >= 1 ? existing.revision : 1;
+}
+
+// expected 未传则不检查；传了且与当前卡不一致时返回冲突（不写任何文件）。
+export function checkHandoffCardRevision(memoryDir, expected) {
+  if (expected === undefined || expected === null || expected === '') return null;
+  const exp = Number(expected);
+  const current = handoffCardRevision(memoryDir);
+  if (Number.isInteger(exp) && exp === current) return null;
+  const latest = readHandoffCard(memoryDir);
+  return {
+    ok: false,
+    action: 'save',
+    error_code: 'HANDOFF_REVISION_CONFLICT',
+    message: `交接卡已被其他执行者更新（期望 handoff_revision=${expected}，当前 ${current}），本次未覆盖。请先调用 handoff(action="start") 重新读取最新交接卡，合并后带上新的 expected_handoff_revision 再保存。`,
+    expected_handoff_revision: Number.isFinite(exp) ? exp : expected,
+    current_handoff_revision: current,
+    ...(latest ? { latest_saved_at: latest.saved_at_local || latest.saved_at, latest_owner: latest.owner, ...(latest.slot ? { latest_slot: latest.slot } : {}) } : {})
+  };
+}
+
 export function writeHandoffCard(memoryDir, card, meta = {}) {
+  const conflict = checkHandoffCardRevision(memoryDir, meta.expectedHandoffRevision);
+  if (conflict) return conflict;
+  const revision = handoffCardRevision(memoryDir) + 1;
   const record = {
     format: 'allde-handoff-v1',
+    revision,
     saved_at: new Date().toISOString(),
     saved_at_local: nowHuman(),
     owner: meta.owner || 'unknown',
@@ -4343,7 +4373,7 @@ export function writeHandoffCard(memoryDir, card, meta = {}) {
       try { fs.unlinkSync(path.join(historyDir, f)); pruned++; } catch {}
     }
   } catch {}
-  return { card_path: path.join(memoryDir, HANDOFF_CARD_FILE), history_path: path.join(historyDir, historyName), history_pruned: pruned };
+  return { card_path: path.join(memoryDir, HANDOFF_CARD_FILE), history_path: path.join(historyDir, historyName), history_pruned: pruned, handoff_revision: revision };
 }
 
 function checkOptimisticRevision(memoryDir, expectedRevision) {
@@ -4726,10 +4756,11 @@ export async function executeMemoryTool(name, args = {}, context = {}) {
         ...(briefOut?.scratch_id ? { scratch_id: briefOut.scratch_id } : {}),
         handoff: saved ? saved.card : null,
         ...(saved ? { handoff_saved_at: saved.saved_at_local || saved.saved_at, handoff_owner: saved.owner, handoff_history_count: saved.history_count } : {}),
+        handoff_revision: saved ? (Number.isInteger(saved.revision) && saved.revision >= 1 ? saved.revision : 1) : 0,
         ...(saved?.location ? { handoff_location: saved.location } : {}),
         ...(autoCheckpoint ? { auto_checkpoint: autoCheckpoint } : {}),
         next: saved
-          ? '先核对 handoff_location（工作区/分支/提交）与实际一致，再从 handoff.next_steps 第一条继续；handoff.not_verified 中的内容不要当作已完成。' + (autoCheckpoint ? '上次正式交接之后发生过自动压缩：auto_checkpoint.summary 记录了更新的进展，但未经校验，只作线索。' : '') + '结束前调用 handoff(action="save")。'
+          ? '先核对 handoff_location（工作区/分支/提交）与实际一致，再从 handoff.next_steps 第一条继续；handoff.not_verified 中的内容不要当作已完成。' + (autoCheckpoint ? '上次正式交接之后发生过自动压缩：auto_checkpoint.summary 记录了更新的进展，但未经校验，只作线索。' : '') + '结束前调用 handoff(action="save")，并带上 expected_handoff_revision=handoff_revision，避免覆盖别人更新的交接卡。'
           : (autoCheckpoint ? '尚无结构化交接卡，但有自动压缩留下的 auto_checkpoint（未经校验，只作线索）；结合 brief 恢复上下文。' : '尚无结构化交接卡：参考 brief 恢复上下文；') + '本轮结束、受阻或上下文快满前调用 handoff(action="save")。',
         brief: briefOut?.brief || '',
         ...(briefOut?.observed ? { observed: briefOut.observed } : {})
@@ -4748,6 +4779,13 @@ export async function executeMemoryTool(name, args = {}, context = {}) {
         };
       }
       const card = checked.card;
+      const expectedHandoffRevision = args.expected_handoff_revision;
+      if (expectedHandoffRevision !== undefined && expectedHandoffRevision !== null && expectedHandoffRevision !== '') {
+        let preDir = '';
+        try { preDir = resolveTarget(args.workspace_id).memoryDir; } catch {}
+        const pre = preDir ? checkHandoffCardRevision(preDir, expectedHandoffRevision) : null;
+        if (pre) return { ...pre, memory_dir: preDir, message: pre.message + '（HANDOFF.md 与交接卡都未写入。）' };
+      }
       const location = {};
       for (const key of ['workspace_root', 'git_branch', 'git_commit']) {
         if (typeof args[key] === 'string' && args[key].trim()) location[key] = args[key].trim();
@@ -4773,7 +4811,10 @@ export async function executeMemoryTool(name, args = {}, context = {}) {
         return { ok: false, action: 'save', error_code: legacy?.error_code || 'HANDOFF_WRITE_FAILED', message: legacy?.message || 'HANDOFF.md 写入失败，结构化交接卡未保存。', legacy };
       }
       const memDir = legacy.memory_dir || resolveTarget(args.workspace_id).memoryDir;
-      const saved = await withMemoryLock(memDir, async () => writeHandoffCard(memDir, card, { owner, slot: legacy.slot, location }));
+      const saved = await withMemoryLock(memDir, async () => writeHandoffCard(memDir, card, { owner, slot: legacy.slot, location, expectedHandoffRevision }));
+      if (saved && saved.ok === false) {
+        return { ...saved, memory_dir: memDir, message: saved.message + '（并发窗口内 HANDOFF.md 已按本次内容更新，但结构化交接卡未覆盖。）' };
+      }
       return {
         ok: true,
         action: 'save',
