@@ -49,6 +49,43 @@ export function buildCommitPrompt({ diff, stat, untracked = [], recent = [], sco
   ].filter(Boolean).join("\n");
 }
 
+/** Folds the spellings a model name is typed in: full-width ↔ ASCII (NFKC, so "灵犀：x" = "灵犀:x"), case, spaces. */
+export function normalizeModelKey(text) {
+  let t = String(text ?? "");
+  try { t = t.normalize("NFKC"); } catch {}
+  return t.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** Every way a vscode.lm model can be named in allde.commitMessage.model: id, URL-decoded id, raw id after "::", name, family. */
+export function modelKeys(m) {
+  const keys = new Set();
+  const add = (v) => { const k = normalizeModelKey(v); if (k) keys.add(k); };
+  const decode = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
+  const id = String(m?.id ?? "");
+  add(id); add(decode(id));
+  const at = id.lastIndexOf("::");
+  if (at >= 0) { add(id.slice(at + 2)); add(decode(id.slice(at + 2))); }
+  add(m?.name); add(m?.family);
+  return keys;
+}
+
+/**
+ * Finds the model allde.commitMessage.model names. Exact match on any of modelKeys() first; then, when the setting
+ * gives only the part after a "provider:" prefix (or the model has none), the unique model whose last ":" segment matches.
+ * Returns undefined when nothing (or more than one model) matches — the caller warns instead of silently using another model.
+ */
+export function findCommitModel(all, wanted) {
+  const w = normalizeModelKey(wanted);
+  if (!w || !Array.isArray(all)) return void 0;
+  const exact = all.filter((m) => modelKeys(m).has(w));
+  if (exact.length) return exact[0];
+  const tail = (k) => k.slice(k.lastIndexOf(":") + 1).trim();
+  const wt = tail(w);
+  if (!wt) return void 0;
+  const loose = all.filter((m) => [...modelKeys(m)].some((k) => tail(k) === wt));
+  return loose.length === 1 ? loose[0] : void 0;
+}
+
 /** Strips what models tend to wrap around a commit message (fences, quotes, a "Commit message:" label). */
 export function cleanCommitMessage(text) {
   let t = String(text ?? "").replace(/\r\n/g, "\n").trim();
@@ -96,11 +133,20 @@ class AiCommitMessage {
     const groups = await Promise.allSettled(VENDORS.map((vendor) => vscodeC.lm.selectChatModels({ vendor })));
     const all = groups.flatMap((g) => (g.status === "fulfilled" ? g.value : []));
     const wanted = String(vscodeC.workspace.getConfiguration("allde").get("commitMessage.model", "") || "").trim();
-    if (wanted) { const m = all.find((x) => x.id === wanted || x.name === wanted); if (m) return m; }
     let stored;
     try { stored = JSON.parse(fsC.readFileSync(pathC.join(osC.homedir(), ".allde", "inline-ai.json"), "utf8")).chatModel; } catch {}
     // Follow the model the native AllDe Chat is using (same rule as Ctrl+I without an explicit pick).
-    return resolveInlineModel(all, "chat", {}, globalThis.__ocNativeChatModel || stored);
+    const fallback = () => resolveInlineModel(all, "chat", {}, globalThis.__ocNativeChatModel || stored);
+    if (!wanted) return fallback();
+    const hit = findCommitModel(all, wanted);
+    if (hit) return hit;
+    // The configured model is not available: say so instead of silently writing with another model.
+    this.log(`[ai-commit-message] allde.commitMessage.model "${wanted}" not found among ${all.length} models: ${all.map((x) => x.name || x.id).join(", ")}`);
+    const other = fallback();
+    const useOther = other ? `改用 ${other.name || other.id}` : void 0;
+    const pick = await vscodeC.window.showWarningMessage(`没有找到设置 allde.commitMessage.model 指定的模型「${wanted}」（可填模型名或 ID，例如 ${all.slice(0, 3).map((x) => `「${x.name || x.id}」`).join("、")}）。`, ...(useOther ? [useOther] : []), "打开设置");
+    if (pick === "打开设置") void vscodeC.commands.executeCommand("workbench.action.openSettings", "allde.commitMessage.model");
+    return pick && pick === useOther ? other : null;
   }
   async run(arg) {
     if (this.running) { void vscodeC.window.showInformationMessage("正在生成提交信息…"); return; }
@@ -112,9 +158,10 @@ class AiCommitMessage {
       try { changes = await collectCommitChanges(target.root); } catch (error) { void vscodeC.window.showErrorMessage(`读取改动失败：${error.message}`); return; }
       if (!changes.diff.trim() && !changes.untracked.length) { void vscodeC.window.showInformationMessage("没有可以描述的改动。"); return; }
       const model = await this.model();
+      if (model === null) return; // configured model missing; the warning already offered what to do
       if (!model) { void vscodeC.window.showWarningMessage("还没有可用的模型：先在 AllDe 里配置模型。"); return; }
       const recent = (await git(target.root, ["log", "-n", "15", "--no-merges", "--format=%s"]).catch(() => "")).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-      const maxChars = Number(vscodeC.workspace.getConfiguration("allde").get("commitMessage.maxDiffChars", 120000));
+      const maxChars = Number(vscodeC.workspace.getConfiguration("allde").get("commitMessage.maxDiffChars", 0));
       const prompt = buildCommitPrompt({ ...changes, recent, maxChars });
       let reply = "";
       const ok = await vscodeC.window.withProgress({ location: vscodeC.ProgressLocation.Notification, title: `AI 正在写提交信息（${changes.scope === "staged" ? "暂存的改动" : "全部未提交改动"} · ${model.name || model.id}）…`, cancellable: true }, async (_p, token) => {

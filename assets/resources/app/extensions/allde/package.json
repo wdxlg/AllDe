@@ -1183,13 +1183,13 @@
         "allde.commitMessage.model": {
           "type": "string",
           "default": "",
-          "description": "「AI 生成提交信息」使用的模型 id 或名称；留空时跟随原生 Chat 当前使用的模型。"
+          "description": "「AI 生成提交信息」使用的模型：模型名（如 灵犀：minimax_m4，全角/半角冒号、大小写不敏感，也可只写冒号后的部分）或模型 id；留空时跟随原生 Chat 当前使用的模型。找不到时会提示，不会悄悄换成别的模型。"
         },
         "allde.commitMessage.maxDiffChars": {
           "type": "number",
-          "default": 120000,
+          "default": 0,
           "minimum": 0,
-          "description": "「AI 生成提交信息」发给模型的 diff 最多多少字符（超出部分不发送，但文件清单完整）；0 表示不限制。"
+          "description": "「AI 生成提交信息」发给模型的 diff 字符数上限；默认 0 = 不限制（完整 diff）。设为正数时超出部分不发送，但文件清单完整。"
         },
         "allde.model.baseUrl": {
           "type": "string",
