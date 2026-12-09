@@ -1998,6 +1998,11 @@
           "minimum": 0.01,
           "description": "watch 保活响应写空白字节的间隔（秒）。"
         },
+        "allde.duty.steerInline": {
+          "type": "boolean",
+          "default": true,
+          "description": "值守 AI 工作中用户发来的引导（插话）直接附在它下一次工具结果末尾，值守 AI 不用停下交回；关闭后恢复旧做法（先交回当前进度再接收引导）。"
+        },
         "allde.bridge.slimToolSchemasBudget": {
           "type": "number",
           "default": 8000,

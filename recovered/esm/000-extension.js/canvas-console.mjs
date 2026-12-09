@@ -1101,6 +1101,74 @@ export class CanvasConsole {
       return null;
     } catch { return null; }
   }
+  // ---------- duty-steer-inline-20261210: 引导（Steer）消息直接附在值守 AI 的下一次工具结果末尾，不用停下交回 ----------
+  /** allde.duty.steerInline（默认开）：关掉后恢复旧做法（让值守 AI 交回当前进度再接收引导）。 */
+  steerInlineOn() {
+    try { const f = globalThis.__ocDutySteerInline; if (typeof f === "function") return f() !== false; if (typeof f === "boolean") return f; } catch {}
+    return true;
+  }
+  /** 把一条用户引导排进某个值守任务（target = task_id 或值守名），下一次工具结果末尾送达。返回 { taskId, queued } 或 null。 */
+  dutySteer(target, text, { source = "api" } = {}) {
+    const body = String(text || "").trim();
+    if (!body) return null;
+    const t = String(target || "").trim();
+    let c = this.dutyClaims.get(t) || null;
+    if (!c) {
+      const lower = t.toLowerCase();
+      const idn = [...this.ids.values()].find((i) => i?.duty && !i.duty.off && (String(i.name || "").toLowerCase() === lower || i.key === t));
+      const tid = idn?.duty?.activeTaskId;
+      c = tid ? this.dutyClaims.get(tid) || null : null;
+    }
+    if (!c || c.status !== "claimed") return null;
+    (c.steerInbox ||= []).push({ id: crypto.randomUUID(), text: body.slice(0, 200000), at: this.now(), source });
+    this.touch();
+    return { taskId: c.id, queued: c.steerInbox.length };
+  }
+  dutyTakeSteer(c) {
+    const items = Array.isArray(c?.steerInbox) ? c.steerInbox.splice(0) : [];
+    if (items.length) { c.steerDelivered = (c.steerDelivered || 0) + items.length; this.touch(); }
+    return items;
+  }
+  dutySteerText(c, items) {
+    const body = items.map((x, i) => (items.length > 1 ? `${i + 1}. ` : "") + x.text).join("\n\n");
+    return `\n\n【📨 用户引导（插话）已送达，task_id=${c.id}：不要停下，也不要交回当前任务；按下面的引导调整接下来的做法，继续完成同一单，做完照常 duty(action="done", task_id="${c.id}") 交付。】\n${body}`;
+  }
+  /** 当前对话轮已请求插话：先把这一轮收尾（值守任务继续跑、进度暂存），等插话那一轮到达时接回同一个任务并把引导正文排进收件箱。 */
+  dutySteerPark(d) {
+    if (!d || d.status !== "claimed" || d.detachedForUpdate || !d.liveChat || !this.steerInlineOn()) return false;
+    const live = d.liveChat;
+    if (String(live.chatSessionKey || "").startsWith("collab:")) return false; // 团队协作的插话另有排队重发流程，保持原做法
+    const c = this.dutyClaims.get(d.id);
+    if (!c || c.status !== "claimed") return false;
+    d.steerParked = { at: this.now(), sessionKey: String(live.chatSessionKey || ""), name: String(d.name || "").trim().toLowerCase() };
+    try { d.httpCancel?.dispose?.(); } catch {}
+    try { d.chatCancel?.dispose?.(); } catch {}
+    d.httpCancel = null; d.chatCancel = null;
+    d.detachedForUpdate = true;
+    d.liveChat = null;
+    d.onProgress = null;
+    const resolve = d.resolve;
+    d.resolve = () => {}; d.reject = () => {};
+    try { live.flushStream?.(); } catch {}
+    try { live.finishProgressWidgets?.(true); } catch {}
+    try { resolve?.({ text: "（已把你的引导转给值守 AI：它不中断当前任务，按引导继续做，并在下一条回复里接着交付。）", thinking: "", toolCalls: [], _liveChat: live }); } catch {}
+    this.touch(true);
+    return true;
+  }
+  dutySteerScan() {
+    if (!this.steerInlineOn()) return;
+    for (const d of [...this.dutyDirect]) {
+      try { if (d?.status === "claimed" && d.liveChat && !d.detachedForUpdate && d.liveChat.isSteerRequested?.() === true) this.dutySteerPark(d); } catch {}
+    }
+  }
+  ensureSteerTimer() {
+    if (this._steerTimer) return;
+    this._steerTimer = setInterval(() => {
+      if (!this.dutyDirect.some((d) => d?.liveChat && typeof d.liveChat.isSteerRequested === "function")) { clearInterval(this._steerTimer); this._steerTimer = null; return; }
+      this.dutySteerScan();
+    }, 400);
+    this._steerTimer.unref?.();
+  }
   /** duty-stop-steer-20261129: 工具调用完成后——若执行期间用户按了停止，或发起了「进行引导（Steer）」，实时在返回结果末尾追加高优提示。 */
   dutyPostCallNotice(owner, actor, rawToolName) {
     try {
@@ -1123,6 +1191,13 @@ export class CanvasConsole {
       if (c.status === "claimed") {
         const d = this.dutyDirect.find((x) => x.id === c.id);
         const live = d?.liveChat || null;
+        // duty-steer-inline-20261210: 已到达的引导正文直接附在这次结果末尾
+        const items = this.dutyTakeSteer(c);
+        if (items.length) return { stopped: false, steer: false, guidance: items.map((x) => x.text), taskId: c.id, queued, text: this.dutySteerText(c, items) };
+        if (live?.isSteerRequested?.() === true && this.dutySteerPark(d)) {
+          return { stopped: false, steer: false, steerPending: true, taskId: c.id, queued, text: `\n\n【📨 用户刚发来引导消息，正在送达：不要停下，也不要交回当前任务（task_id=${c.id}），继续做；引导正文会附在你下一次工具调用结果的末尾。】` };
+        }
+        if (d?.steerParked) return null;
         if (live?.isSteerRequested?.() === true) {
           return {
             stopped: false,
@@ -1915,7 +1990,19 @@ export class CanvasConsole {
       const dLive = this.dutyDirect.find((x) => x.id === c.id);
       const liveRef = dLive?.liveChat || null;
       if (a.status === "done" && ((dLive?.latestInlineQuestion && !dLive.latestInlineQuestion.read) || (dLive?.questionReceipt && !dLive.questionReceipt.read))) return fail("WAITING_FOR_USER_ANSWERS: 请先用 bridge_ask_user(mode=check) 领取当前问题的回答，再交付。");
-      const steerNow = c.status === "claimed" && Boolean(liveRef?.isSteerRequested?.());
+      // duty-steer-inline-20261210: 能直接送达时不再让值守 AI 交回；引导正文附在这次 progress / check 的结果里
+      const steerParkedNow = c.status === "claimed" && Boolean(liveRef?.isSteerRequested?.()) && this.dutySteerPark(dLive);
+      const steerPendingLine = `\n【📨 用户刚发来引导消息，正在送达：不要停下或交回当前任务，继续做；引导正文会附在你下一次工具调用结果的末尾。】`;
+      const steerInline = (take) => {
+        const items = take && c.status === "claimed" ? this.dutyTakeSteer(c) : [];
+        if (items.length) return { text: this.dutySteerText(c, items), sc: { steer_delivered: true, guidance: items.map((x) => x.text) } };
+        return steerParkedNow ? { text: steerPendingLine, sc: { steer_pending: true } } : { text: "", sc: {} };
+      };
+      if (a.status === "done" && c.status === "claimed" && Array.isArray(c.steerInbox) && c.steerInbox.length) {
+        const items = this.dutyTakeSteer(c);
+        return fail(`STEER_PENDING: 交付前用户发来了引导，本次 done 没有交付。先按引导处理，再调用 duty(action="done", task_id="${c.id}") 交付完整回复。${this.dutySteerText(c, items)}`, { error_code: "STEER_PENDING", task_id: c.id, guidance: items.map((x) => x.text) });
+      }
+      const steerNow = !steerParkedNow && !dLive?.steerParked && c.status === "claimed" && Boolean(liveRef?.isSteerRequested?.());
       if (a.status === "check") {
         if (idn.duty && !idn.duty.off) { idn.duty.lastPollAt = now; idn.duty.lastOwnerAt = now; }
         this.touch();
@@ -1925,7 +2012,9 @@ export class CanvasConsole {
           : steerNow
           ? `任务（task_id=${c.id}）收到用户「进行引导（Steer）」信号！请立即收尾当前最小动作，调用 duty(action="done", task_id="${c.id}", text="已收到引导指令，先交回当前进度并衔接补充要求。") 接收引导消息。`
           : `任务（task_id=${c.id}）当前状态：${c.status}（正常运行中）。`;
-        return ok(stateText + emitKeepIfChanged(now, curTokChk, false), {
+        const si = steerInline(true);
+        return ok(stateText + si.text + emitKeepIfChanged(now, curTokChk, false), {
+          ...si.sc,
           task_id: c.id,
           status: c.status,
           cancelled: c.status === "cancelled",
@@ -1978,7 +2067,8 @@ export class CanvasConsole {
           const baseMsg = status === "progress"
             ? (firstProg ? "已汇报进度。做完用 action=done / status=done 交付完整回复。" : "已同步进度。") + queueNote
             : "已交付（回复已实时推送给选你当模型的对话）。现在马上进入下一轮等待接单。";
-          return ok(baseMsg + steerHint + reportKeepSuffix, { task_id: c.id, status, cancelled: false, steer_requested: steerNow, queued: queuedNow, ...(nextAct ? { next_action: nextAct } : {}), ...this.dutyGraceInfo(now, curTok) });
+          const si = status === "progress" ? steerInline(true) : { text: "", sc: {} };
+          return ok(baseMsg + steerHint + si.text + reportKeepSuffix, { ...si.sc, task_id: c.id, status, cancelled: false, steer_requested: steerNow, queued: queuedNow, ...(nextAct ? { next_action: nextAct } : {}), ...this.dutyGraceInfo(now, curTok) });
         }
       } else {
         const label = { progress: "进度", done: "完成", failed: "没做成" }[status];
@@ -2501,7 +2591,34 @@ export class CanvasConsole {
     return { structuredContent: { ...ids, status: "pending" }, content: [{ type: "text", text: `问题仍在原聊天里等回答。继续 bridge_ask_user(mode="check", task_id="${q.card}", ${q.multi ? "batch_id" : "question_id"}="${q.id}")，断线后用同一回执，不要重新提问。` }] };
   }
   /** A model request to the on-duty AI called name: queued, one at a time; resolves with its duty_report(done) text. */
-  dutyAsk(name, text, { token, onProgress, caller, liveChat = null, reattachTaskId = "" } = {}) {
+  dutyAsk(name, text, { token, onProgress, caller, liveChat = null, reattachTaskId = "", steerText = undefined } = {}) {
+    // duty-steer-inline-20261210: 同一对话的插话轮到达——接回被收尾的同一个任务，引导正文进收件箱，值守 AI 不用停下
+    if (!reattachTaskId && liveChat && this.steerInlineOn()) {
+      const sk = String(liveChat.chatSessionKey || "");
+      const nm = String(name || "").trim().toLowerCase();
+      const parked = sk ? this.dutyDirect.find((x) => x?.steerParked && x.detachedForUpdate && x.steerParked.sessionKey === sk && x.steerParked.name === nm) : null;
+      if (parked) {
+        const pc = this.dutyClaims.get(parked.id);
+        if (parked.bufferedEnd || !pc || pc.status !== "claimed") {
+          // 引导到达前上一单已经做完：先把那条回复显示在这一轮，再把引导当作新请求排队
+          const fin = parked.bufferedEnd;
+          this.dutyDirect = this.dutyDirect.filter((x) => x !== parked);
+          if (fin?.text) { try { liveChat.onProgressText?.(`（上一步在你的引导送达前已完成：）\n${fin.text}`); } catch {} }
+        } else {
+          let guidance = "";
+          try { guidance = String((typeof steerText === "function" ? steerText() : steerText) || "").trim(); } catch {}
+          let delta = "";
+          try { if (typeof text === "function") delta = String(text(false) || "").trim(); } catch {} // 推进对话增量记账（回复后由提供方 commit）
+          if (!guidance) guidance = delta || (typeof text === "string" ? text.trim() : "");
+          if (guidance) (pc.steerInbox ||= []).push({ id: crypto.randomUUID(), text: guidance.slice(0, 200000), at: this.now(), source: "chat" });
+          parked.steerParked = null;
+          this.touch();
+          this.ensureSteerTimer();
+          return this.dutyAsk(name, text, { token, onProgress, caller, liveChat, reattachTaskId: parked.id });
+        }
+      }
+    }
+    if (liveChat && typeof liveChat.isSteerRequested === "function") this.ensureSteerTimer();
     if (reattachTaskId) {
       const existing = this.dutyDirect.find((x) => x.id === reattachTaskId && x.detachedForUpdate);
       if (existing) {

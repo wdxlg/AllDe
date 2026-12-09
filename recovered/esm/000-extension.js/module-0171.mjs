@@ -3226,6 +3226,7 @@ function ocDutyText(messages, tools) {
 var ocDutySessions = new Map();
 // duty-grace-20261128: 值守断线保留时间（MCP 页高级设置 allde.bridge.dutyGraceMinutes，默认 60 分钟）
 globalThis.__ocDutyGraceMs = () => { let n = 60; try { n = Number(vscode16.workspace.getConfiguration("allde.bridge").get("dutyGraceMinutes", 60)); } catch {} return (Number.isFinite(n) && n >= 1 && n <= 1440 ? Math.round(n) : 60) * 60e3; };
+globalThis.__ocDutySteerInline = () => { try { return vscode16.workspace.getConfiguration("allde.duty").get("steerInline", true) !== false; } catch { return true; } }; // duty-steer-inline-20261210
 function ocDutyHash(v) { return require("node:crypto").createHash("sha1").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex").slice(0, 16); }
 function ocDutyItems(messages) {
   const one = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => typeof p === "string" ? p : typeof p?.text === "string" ? p.text : "").join("") : "";
@@ -3389,7 +3390,7 @@ function ocDutyEnsureServer() {
             let dp = null; // duty-reconnect-20261128: 等值守 AI 真正接单时才生成请求（那时才知道它是不是重新上岗），断线期间排队的请求重连后也拿到完整上下文
             const reattachTaskId = typeof liveChat?.reattachTaskId === "string" ? liveChat.reattachTaskId : "";
             if (reattachTaskId && liveChat) liveChat.reattachTaskId = "";
-            const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, onProgress, caller: ocDutyInferCaller(body.messages, liveChat), reattachTaskId });
+            const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, onProgress, caller: ocDutyInferCaller(body.messages, liveChat), reattachTaskId, steerText: () => ocDutySteerText(body.messages) });
             if (!token.isCancellationRequested && !liveChat?.isCancelled?.()) dp?.commit();
             const sliceCodepoints = (str, stepChars) => {
               const cps = Array.from(String(str || ""));
@@ -3460,7 +3461,7 @@ function ocDutyEnsureServer() {
           let dp = null; // duty-reconnect-20261128
           const reattachTaskId = typeof liveChat?.reattachTaskId === "string" ? liveChat.reattachTaskId : "";
           if (reattachTaskId && liveChat) liveChat.reattachTaskId = "";
-          const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, caller: ocDutyInferCaller(body.messages, liveChat), reattachTaskId });
+          const reply = await globalThis.__ocDuty.ask(name, (full) => (dp = ocDutyPrompt(name, body.messages, body.tools, threadId, full)).text, { token, liveChat, caller: ocDutyInferCaller(body.messages, liveChat), reattachTaskId, steerText: () => ocDutySteerText(body.messages) });
           if (!token.isCancellationRequested && !liveChat?.isCancelled?.()) dp?.commit();
           const text0 = typeof reply === "string" ? reply : String(reply?.text || ""), calls = typeof reply === "string" ? [] : ocDutyCalls(reply?.toolCalls);
           json(200, { id, object: "chat.completion", created, model: name, choices: [{ index: 0, message: { role: "assistant", content: text0 || (calls.length ? null : ""), ...(calls.length ? { tool_calls: calls } : {}) }, finish_reason: calls.length ? "tool_calls" : "stop" }] });
@@ -3472,6 +3473,14 @@ function ocDutyEnsureServer() {
     srv.listen(0, "127.0.0.1", () => { try { srv.unref(); } catch {} resolve(srv.address().port); });
   });
   return ocDutyServerReady;
+}
+/** duty-steer-inline-20261210: the newest user message alone (runtime context stripped), used as inline steering text. */
+function ocDutySteerText(messages) {
+  try {
+    const users = ocDutyItems(messages).filter((x) => x.role === "user");
+    const last = users.length ? String(users[users.length - 1].t || "") : "";
+    return last.replace(/<runtime_context>[\s\S]*?<\/runtime_context>/g, "").replace(/<arena-system-message>[\s\S]*?<\/arena-system-message>/gi, "").trim();
+  } catch { return ""; }
 }
 function ocDutyInferCaller(messages, live) {
   try {
