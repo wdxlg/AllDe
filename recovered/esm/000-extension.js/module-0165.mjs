@@ -271,6 +271,8 @@ function withBundledGitPath(gitRoot, existingPath) {
 // Git Bash 的工具仍在 PATH 里。以下情况自动用 Git Bash：没有 brush、brush 启动失败、「隔离沙箱」开着、设置 allde.terminal.shell=gitbash、
 // 或命令用了 brush 还不支持的写法（进程替换、select、coproc、disown、wait -n）。
 var cachedBundledBrush;
+// brushfast-20261210: brush 在本窗口启动失败过一次后，之后新开的终端直接用 Git Bash，不再每个终端都等一次超时
+var ocBrushStartFailed = false;
 function bundledBrushExecutable() {
   if (process.platform !== "win32") return void 0;
   if (cachedBundledBrush) {
@@ -593,6 +595,7 @@ var ManagedCommandPseudoterminal = class {
     if (this.shellFlavor !== "brush" || this.disposed) throw error2;
     console.error(`[allde-terminal] brush did not start (${error2 instanceof Error ? error2.message : String(error2)}); falling back to Git Bash`);
     this.ocBrushDisabled = true;
+    ocBrushStartFailed = true; // brushfast-20261210
     const abandoned = this.activePty;
     if (abandoned) abandoned.__ocAbandoned = true;
     this.disposeActivePtySubscriptions();
@@ -690,7 +693,7 @@ var ManagedCommandPseudoterminal = class {
     if (this.disposed) throw new Error("The AllDe managed terminal is closed.");
     // AllDe: Low-integrity write sandbox, switched by the 「隔离沙箱」 toggle (chat.agent.sandbox.enabledWindows; ALLDE_SANDBOX_MODE overrides).
     // brush-20261210:want 沙箱关着、没被设置成 Git Bash、本终端没因 brush 启动失败退回过时，用 brush
-    const ocWantBrush = process.platform === "win32" && !this.ocBrushDisabled && (this.sandboxMode ?? currentManagedSandboxMode()) === "off" && ocManagedShellPreference() === "auto";
+    const ocWantBrush = process.platform === "win32" && !this.ocBrushDisabled && !ocBrushStartFailed /* brushfast-20261210 */ && (this.sandboxMode ?? currentManagedSandboxMode()) === "off" && ocManagedShellPreference() === "auto";
     let shell;
     try {
       shell = applyLowIlSandbox(managedShellSpec(this.protocolToken, { brush: ocWantBrush /* brush-20261210:callspec */ }), {
@@ -748,8 +751,8 @@ var ManagedCommandPseudoterminal = class {
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           if (this.ready) return;
-          reject(new Error("AllDe managed PTY shell did not reach its first prompt within 8 seconds."));
-        }, 8e3);
+          reject(new Error(`AllDe managed PTY shell did not reach its first prompt within ${this.shellFlavor === "brush" ? 3 : 8} seconds.`));
+        }, this.shellFlavor === "brush" ? 3e3 : 8e3); // brushfast-20261210: brush 正常约 40 ms 就出提示符，3 秒没出就改用 Git Bash
         const finish = (fn) => () => {
           clearTimeout(timer);
           fn();
