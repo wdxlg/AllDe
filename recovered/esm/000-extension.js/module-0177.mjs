@@ -14,6 +14,7 @@ import { resolveMergeReasoningOverride } from "./module-0176.mjs";
 import { CHAT_ACTIVE_FOLDER_METADATA_KEY, chatWorkspaceScope, explicitFolderTargets, requestsOpenWorkspace, retainedFolderTarget } from "./module-0182.mjs";
 import { MEMORY_TOOL_NAMES, READ_ONLY_MEMORY_TOOL_NAMES } from "./project-memory.mjs";
 import { WorkspaceActivityLedger } from "./workspace-activity.mjs";
+import { advanceBaseline, createGitRunner, describeMergeResult, mergeWorktreeFiles, readRef as readWorktreeMergeRef, snapshotWorkingTree } from "./worktree-merge-files.mjs";
 import { WAIT_FOR_EVENT_DEFINITION, WAIT_FOR_EVENT_TOOL_NAME, registerWaitForEventCommand, runWaitForEvent } from "./wait-for-event.mjs";
 import { AgentsViewProvider, buildAgentsInstructions, buildDshAgentsInstructions, buildRulesInstructions, loadHooks, runHooks, runWorktreeSetup } from "./agent-extras.mjs";
 import { enabledAiPluginDirs, prepareSkillTool } from "./ai-plugins.mjs";
@@ -1960,6 +1961,64 @@ function normalizeBranchWorktreeInfo(value) {
   return row;
 }
 
+// worktree-merge-files-20261210: 「三方合并到当前工作区」逐文件 git merge-file（base = 分支起点或上次合并后的基线，
+// ours = 当前工作区文件，theirs = 分支结果），按字节写回，不碰暂存区；冲突文件写冲突标记并报告，其余照常合并。
+// 合并前的工作区状态保存为 Git 引用（-before-apply-，清理命令保留它）；合并后基线前移到分支结果，再次合并只带新改动。
+async function mergeBranchIntoWorkspace(info, output2) {
+  if (typeof info.tree !== "string" || !/^[0-9a-f]{40,64}$/i.test(info.tree)) throw new Error("\u7F3A\u5C11\u5206\u652F\u7ED3\u679C\u5FEB\u7167\uFF0C\u65E0\u6CD5\u4E09\u65B9\u5408\u5E76\u3002");
+  const mmGit = createGitRunner({ env: multiModelGitEnv(), baseArgs: ["-c", "core.longpaths=true"] });
+  const baselineRef = `${MULTI_MODEL_REF_PREFIX}${multiModelSafeSegment(info.groupId ?? "branch")}-merged-${multiModelShortId(info.worktree)}`;
+  const base = await readWorktreeMergeRef(mmGit, info.repoRoot, baselineRef) || info.base;
+  const theirs = (await runMultiModelGit(info.repoRoot, ["commit-tree", info.tree, "-p", info.base, "-m", "allde multi-model branch result"], {
+    env: { GIT_AUTHOR_NAME: "AllDe", GIT_AUTHOR_EMAIL: "allde@localhost", GIT_COMMITTER_NAME: "AllDe", GIT_COMMITTER_EMAIL: "allde@localhost" }
+  })).trim();
+  // theirs = the worktree files themselves when the worktree still holds exactly the shown result; otherwise the result tree.
+  let theirsRoot;
+  try {
+    if (import_node_fs_mm.default.existsSync(info.worktree)) {
+      const now = await snapshotWorkingTree(mmGit, info.worktree, { parent: info.base });
+      if (now.tree === info.tree) theirsRoot = info.worktree;
+    }
+  } catch {
+  }
+  const labels = ["workspace", "base", `branch ${info.variantKey ?? ""}`.trim()];
+  const preview = await mergeWorktreeFiles({ git: mmGit, targetRoot: info.repoRoot, base, theirs, theirsRoot, labels, dryRun: true, env: multiModelGitEnv() });
+  if (!preview.files.some((item) => !["unchanged", "already"].includes(item.action))) {
+    await vscode19.window.showInformationMessage("\u5F53\u524D\u5DE5\u4F5C\u533A\u5DF2\u7ECF\u5305\u542B\u8FD9\u4E2A\u5206\u652F\u7684\u6539\u52A8\u3002");
+    return;
+  }
+  const confirmed = await vscode19.window.showWarningMessage(
+    `\u9010\u6587\u4EF6\u4E09\u65B9\u5408\u5E76\u5230\u5F53\u524D\u5DE5\u4F5C\u533A\uFF1A\n${describeMergeResult(preview)}\n\n\u5DE5\u4F5C\u533A\u91CC\u5DF2\u6709\u7684\u672A\u63D0\u4EA4\u6539\u52A8\u4FDD\u7559\uFF0C\u6682\u5B58\u533A\u4E0D\u53D8\uFF1B\u5408\u5E76\u524D\u7684\u72B6\u6001\u4F1A\u4FDD\u5B58\u4E3A Git \u5F15\u7528\u3002`,
+    { modal: true },
+    "\u5408\u5E76"
+  );
+  if (confirmed !== "\u5408\u5E76") return;
+  const label = `${info.groupId ?? "branch"}-before-apply-${Date.now()}`;
+  const before = await captureWorkspaceSnapshot(info.repoRoot, label, output2);
+  if (!before) throw new Error("\u65E0\u6CD5\u4FDD\u5B58\u5F53\u524D\u5DE5\u4F5C\u533A\u72B6\u6001\uFF0C\u5DF2\u505C\u6B62\u3002");
+  let result;
+  try {
+    result = await mergeWorktreeFiles({ git: mmGit, targetRoot: info.repoRoot, base, theirs, theirsRoot, labels, expected: preview.expected, env: multiModelGitEnv() });
+  } catch (error2) {
+    if (error2?.code === "MERGE_PREVIEW_STALE") throw new Error(`\u786E\u8BA4\u671F\u95F4\u6587\u4EF6\u5DF2\u53D8\u5316\uFF0C\u672A\u5199\u5165\u4EFB\u4F55\u6587\u4EF6\uFF0C\u8BF7\u91CD\u65B0\u5E94\u7528\u3002${error2.message}`);
+    throw new Error(`\u5408\u5E76\u4E2D\u9014\u5931\u8D25\uFF0C\u90E8\u5206\u6587\u4EF6\u53EF\u80FD\u5DF2\u5199\u5165\uFF1B\u5408\u5E76\u524D\u7684\u72B6\u6001\u5728 ${MULTI_MODEL_REF_PREFIX}${multiModelSafeSegment(label)}\u3002${error2 instanceof Error ? error2.message : String(error2)}`);
+  }
+  try {
+    await advanceBaseline(mmGit, info.repoRoot, { base, theirs, keepOld: result.unresolved.map((item) => item.path), ref: baselineRef });
+  } catch (error2) {
+    output2?.appendLine(`[multi-model] baseline not advanced: ${error2 instanceof Error ? error2.message : String(error2)}`);
+  }
+  const summary = describeMergeResult(result);
+  output2?.appendLine(`[multi-model] merged branch ${info.worktree} file by file; previous state saved at ${MULTI_MODEL_REF_PREFIX}${multiModelSafeSegment(label)}\n${summary}`);
+  const tail = `\n\u5408\u5E76\u524D\u7684\u72B6\u6001\u4FDD\u5B58\u5728 ${MULTI_MODEL_REF_PREFIX}${multiModelSafeSegment(label)}\u3002`;
+  if (result.conflicts.length) {
+    const open = await vscode19.window.showWarningMessage(summary + tail, "\u6253\u5F00\u51B2\u7A81\u6587\u4EF6");
+    if (open) for (const rel of result.conflicts) await vscode19.window.showTextDocument(vscode19.Uri.file(import_node_path_mm.default.join(info.repoRoot, rel)), { preview: false });
+  } else {
+    await vscode19.window.showInformationMessage(summary + tail);
+  }
+}
+
 async function applyBranchWorktreeCommand(value, output2) {
   const info = normalizeBranchWorktreeInfo(value);
   if (!info) {
@@ -1972,7 +2031,7 @@ async function applyBranchWorktreeCommand(value, output2) {
   }
   const choice = await vscode19.window.showQuickPick([
     { label: "\u66FF\u6362\u4E3B\u7EBF\u6539\u52A8", description: "只把这个分支改过的文件换成它的结果，其他文件不动", mode: "replace" },
-    { label: "\u53E0\u52A0\u5230\u5F53\u524D\u5DE5\u4F5C\u533A", description: "\u5728\u73B0\u6709\u6539\u52A8\u4E0A\u518D\u6253\u8FD9\u4E2A\u5206\u652F\u7684\u8865\u4E01\uFF0C\u53EF\u80FD\u51B2\u7A81", mode: "overlay" }
+    { label: "三方合并到当前工作区", description: "逐文件三方合并（git merge-file），保留工作区未提交改动，不改暂存区；冲突写冲突标记", mode: "overlay" }
   ], { title: "\u5E94\u7528\u591A\u6A21\u578B\u5206\u652F\u6539\u52A8", placeHolder: "\u9009\u62E9\u5E94\u7528\u65B9\u5F0F" });
   if (!choice) return;
   try {
@@ -2025,21 +2084,7 @@ async function applyBranchWorktreeCommand(value, output2) {
       await vscode19.window.showInformationMessage(`\u5DF2\u66FF\u6362\u4E3A\u8FD9\u4E2A\u5206\u652F\u7684\u6539\u52A8\u3002\u66FF\u6362\u524D\u7684\u72B6\u6001\u4FDD\u5B58\u5728 ${MULTI_MODEL_REF_PREFIX}${multiModelSafeSegment(label)}\u3002`);
       return;
     }
-    try {
-      await runMultiModelGit(info.repoRoot, ["apply", "--check", "--whitespace=nowarn", info.patchPath]);
-    } catch (error2) {
-      const retry = await vscode19.window.showWarningMessage(
-        `\u8865\u4E01\u65E0\u6CD5\u76F4\u63A5\u53E0\u52A0\uFF1A${error2 instanceof Error ? error2.message : String(error2)}\n\n\u53EF\u4EE5\u6539\u7528\u4E09\u65B9\u5408\u5E76\uFF1A\u4F1A\u5199\u5165\u6682\u5B58\u533A\uFF0C\u51B2\u7A81\u5904\u7559\u4E0B\u51B2\u7A81\u6807\u8BB0\u3002`,
-        { modal: true },
-        "\u4E09\u65B9\u5408\u5E76"
-      );
-      if (retry !== "\u4E09\u65B9\u5408\u5E76") return;
-      await runMultiModelGit(info.repoRoot, ["apply", "--3way", "--whitespace=nowarn", info.patchPath]);
-      await vscode19.window.showInformationMessage("\u5DF2\u7528\u4E09\u65B9\u5408\u5E76\u5E94\u7528\uFF0C\u8BF7\u68C0\u67E5\u51B2\u7A81\u6807\u8BB0\u548C\u6682\u5B58\u533A\u3002");
-      return;
-    }
-    await runMultiModelGit(info.repoRoot, ["apply", "--whitespace=nowarn", info.patchPath]);
-    await vscode19.window.showInformationMessage("\u5DF2\u628A\u8FD9\u4E2A\u5206\u652F\u7684\u6539\u52A8\u53E0\u52A0\u5230\u5F53\u524D\u5DE5\u4F5C\u533A\u3002");
+    await mergeBranchIntoWorkspace(info, output2);
   } catch (error2) {
     const message2 = error2 instanceof Error ? error2.message : String(error2);
     output2?.appendLine(`[multi-model] apply failed: ${message2}`);

@@ -7,7 +7,8 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { withResourceLocks } from './concurrency-runtime.mjs';
 import { digest, fail } from './collaboration-contracts.mjs';
-import { canonicalPath, withinRoot, git } from './collaboration-workspaces.mjs';
+import { canonicalPath, withinRoot, git, mergedBaselineRef } from './collaboration-workspaces.mjs';
+import { snapshotWorkingTree, mergeWorktreeFiles, advanceBaseline, readRef, describeMergeResult } from './worktree-merge-files.mjs';
 
 const MAX_FILES = Infinity, MAX_FILE = Infinity, MAX_TOTAL = Infinity; // no-caps-20261210: 合并路径数 / 文件大小不封顶
 const OID = /^[a-f0-9]{40,64}$/;
@@ -163,8 +164,12 @@ async function checkPaths(service, target, sourceRoot, names, a, b) {
 export async function inspectMerge(service, root, source) {
   const target = await headInfo(service, root);
   let sourceInfo;
-  if (source.kind === 'task') sourceInfo = await verifyTaskWorktree(service, source, target);
-  else if (source.kind === 'branch') {
+  if (source.kind === 'task') {
+    // worktree-carry-20261210: a worktree that started from the user's uncommitted changes would commit them into the
+    // target branch through this path; those tasks are merged file by file into the workspace instead.
+    if (source.plan?.carriedFrom) fail('MERGE_CARRIED_CHANGES', '这个任务副本带入了开始时工作区里未提交的改动；提交式合并会把它们一起提交。请改用「逐文件合并到工作区」。');
+    sourceInfo = await verifyTaskWorktree(service, source, target);
+  } else if (source.kind === 'branch') {
     const list = await listLocalBranches(service, root), branch = list.branches.find(item => item.ref === source.ref);
     if (!branch || branch.ref.startsWith('refs/heads/allde/')) fail('MERGE_BRANCH_UNKNOWN', '请选择实际存在的普通本地分支；协作任务分支请从任务入口合并。');
     sourceInfo = { branch: branch.name, head: branch.head, entries: [], hashes: [], raw: '' };
@@ -227,5 +232,69 @@ export async function executeMerge(service, root, source, preview, guard = {}) {
     } finally {
       if (tempDir) await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
     }
+  });
+}
+
+// ---- worktree-merge-files-20261210: per-file three-way merge into the (possibly dirty) workspace ----------------
+// base = the task worktree's base (or the baseline left by the previous file merge), ours = the workspace file,
+// theirs = the worktree file. The user's index is never touched; files are written as bytes (line endings and
+// encodings kept). Conflicting files get conflict markers and are reported; the rest of the merge still happens.
+// Guardrails kept from the commit merge: repository root only, no in-progress Git operation, no custom merge drivers,
+// delivery proof of the task worktree (saved diff + artifact hashes), path / filter / special-entry checks,
+// preview fingerprint re-checked under the resource locks, and a snapshot of the workspace saved as a Git ref first.
+function fileGit(service) {
+  return (cwd, args, extra = {}) => run(service, cwd, args, { timeout: 0, ...extra });
+}
+async function fileMergeTarget(service, root) {
+  const top = (await run(service, root, ['rev-parse', '--show-toplevel'])).trim();
+  if (!samePath(top, root)) fail('MERGE_ROOT_REQUIRED', '所选工作区必须是 Git 仓库根目录。');
+  const head = (await run(service, root, ['rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+  if (!OID.test(head)) fail('MERGE_HEAD_INVALID', '无法确认当前 Git 提交。');
+  let branch = null;
+  try { branch = (await run(service, root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim(); } catch {}
+  await requireNoGitOperation(service, root);
+  await noCustomMergeDrivers(service, root);
+  return { root, branch, head };
+}
+export async function inspectFileMerge(service, root, source) {
+  if (source.kind !== 'task') fail('MERGE_FILES_TASK_ONLY', '逐文件合并只用于任务工作副本。');
+  const target = await fileMergeTarget(service, root);
+  const sourceInfo = await verifyTaskWorktree(service, source, target);
+  const plan = source.plan, g = fileGit(service), baselineRef = mergedBaselineRef(plan.branch);
+  const previous = await readRef(g, plan.root, baselineRef);
+  const base = previous || plan.baseRef;
+  const theirs = await snapshotWorkingTree(g, plan.root, { parent: sourceInfo.head, message: 'AllDe: snapshot task worktree for file merge' });
+  const paths = await changedNames(service, plan.root, base, theirs.commit);
+  await checkPaths(service, target.root, plan.root, paths, base, theirs.commit);
+  const planResult = await mergeWorktreeFiles({ git: g, targetRoot: target.root, base, theirs: theirs.commit, theirsRoot: plan.root, dryRun: true, executable: service.options.gitExecutable, labels: ['workspace', 'base', 'task ' + plan.branch] });
+  const fingerprint = digest({ mode: 'files', target: { root: canonicalPath(target.root), head: target.head }, source: { root: canonicalPath(plan.root), branch: sourceInfo.branch, head: sourceInfo.head, raw: sourceInfo.raw, hashes: sourceInfo.hashes }, base, theirsTree: theirs.tree, expected: planResult.expected });
+  return {
+    mode: 'files', target, source: { kind: 'task', root: plan.root, branch: sourceInfo.branch, head: sourceInfo.head, uncommittedCount: sourceInfo.entries.length },
+    base, baselineRef, incremental: !!previous, theirsCommit: theirs.commit, paths,
+    applied: planResult.applied, conflicts: planResult.conflicts, unresolved: planResult.unresolved, expected: planResult.expected,
+    summary: describeMergeResult(planResult), fingerprint,
+    note: (previous ? '只合并上次合并之后副本里新的改动。' : '按任务开始时的基线逐文件三方合并。') + '直接写入工作区文件，不改暂存区、不提交、不切换分支；工作区里已有的未提交改动保留。冲突文件写入冲突标记后报告，其他文件照常合并。合并前的工作区状态会保存为 Git 引用。'
+  };
+}
+export async function executeFileMerge(service, root, source, preview, guard = {}) {
+  if (source.kind !== 'task') fail('MERGE_FILES_TASK_ONLY', '逐文件合并只用于任务工作副本。');
+  const locks = [root, source.plan.root, ...(guard.lockPaths || [])];
+  return withResourceLocks(locks, async () => {
+    const current = await inspectFileMerge(service, root, source);
+    if (current.fingerprint !== preview.fingerprint) fail('MERGE_PREVIEW_STALE', '确认期间工作区、任务副本或文件已变化；未写入任何文件，请重新预览。');
+    if (guard.beforeUpdate) await guard.beforeUpdate();
+    const g = fileGit(service);
+    const before = await snapshotWorkingTree(g, root, { parent: current.target.head, message: 'AllDe: workspace before file merge' });
+    const beforeRef = 'refs/allde/collab-before-merge/' + source.plan.branch.replace(/^allde\//, '') + '-' + Date.now();
+    await run(service, root, ['update-ref', beforeRef, before.commit]);
+    let result;
+    try {
+      result = await mergeWorktreeFiles({ git: g, targetRoot: root, base: current.base, theirs: current.theirsCommit, theirsRoot: source.plan.root, expected: current.expected, executable: service.options.gitExecutable, labels: ['workspace', 'base', 'task ' + source.plan.branch] });
+    } catch (error) {
+      if (error.code === 'MERGE_PREVIEW_STALE') fail('MERGE_PREVIEW_STALE', '合并前文件已变化；未写入任何文件，请重新预览。' + error.message);
+      fail('MERGE_OUTCOME_CHECK_REQUIRED', '逐文件合并中途失败，部分文件可能已写入；请核对工作区。合并前状态保存在 ' + beforeRef + '。' + (error.message || error));
+    }
+    const baseline = await advanceBaseline(g, source.plan.root, { base: current.base, theirs: current.theirsCommit, keepOld: result.unresolved.map(item => item.path), ref: current.baselineRef });
+    return { merged: true, mode: 'files', applied: result.applied, conflicts: result.conflicts, unresolved: result.unresolved, summary: describeMergeResult(result), beforeRef, baselineRef: current.baselineRef, baseline, indexTouched: false, committed: false, testsRun: false, pushed: false };
   });
 }

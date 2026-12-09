@@ -237,6 +237,10 @@
         "title": "AllDe: 清理多模型隔离工作区"
       },
       {
+        "command": "allde.collaboration.mergeTaskFiles",
+        "title": "AllDe: 逐文件合并协作任务副本到工作区"
+      },
+      {
         "command": "allde.pickMergeModel",
         "title": "AllDe: Pick Multi-Model Merge Model",
         "icon": "$(git-merge)"

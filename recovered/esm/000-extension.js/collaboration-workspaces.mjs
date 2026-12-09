@@ -193,3 +193,8 @@ export async function workspaceDiff(plan, executable) {
     return { text: await git(plan.root, ['diff', '--relative', '--no-ext-diff', '--no-textconv', '--binary', plan.baseRef, '--', '.'], { executable, hooksPath: plan.hooksPath }), untracked: (await git(plan.root, ['ls-files', '--others', '--exclude-standard', '--', '.'], { executable, hooksPath: plan.hooksPath })).split(/\r?\n/).filter(Boolean), available: true, includesUntrackedContents: false };
   } catch (error) { return { text: '', untracked: [], available: false, reason: 'diff 未生成：' + (error.gitMessage || error.message) }; }
 }
+
+// worktree-merge-files-20261210: baseline left by the last per-file merge of a task branch (refs/allde/collab-merged/...).
+export function mergedBaselineRef(branch) {
+  return 'refs/allde/collab-merged/' + String(branch || '').replace(/^allde\//, '').replace(/[^a-zA-Z0-9_/-]/g, '_');
+}

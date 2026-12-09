@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 
 import { NativeTaskWorkers } from './collaboration-workers.mjs';
 import { ReviewStore, reviewDiffHash } from './collaboration-review.mjs';
-import { listLocalBranches, inspectMerge, executeMerge } from './collaboration-merge.mjs';
+import { listLocalBranches, inspectMerge, executeMerge, inspectFileMerge, executeFileMerge } from './collaboration-merge.mjs';
 import { isGoodHandoff } from './project-memory.mjs';
 import { MCP_TUNNELS, MCP_TUNNEL_NAMES } from './automation-store.mjs';
 import { canvasConsole } from './canvas-console.mjs';
@@ -1454,7 +1454,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   }
   async function previewLocalMerge(input){
     if(input.workspaceId!==selected.collaboration)throw Error('工作区已变化，请重新预览。');
-    const workspace=selectedWorkspace(),source=await mergeSource(input),preview=await inspectMerge(service,workspace.root,source);
+    const workspace=selectedWorkspace(),source=await mergeSource(input),preview=input.mode==='files'?await inspectFileMerge(service,workspace.root,source):await inspectMerge(service,workspace.root,source);
     if(selected.collaboration!==workspace.id)throw Error('预览期间工作区已变化。');
     const ticket=crypto.randomUUID();if(mergeTickets.size>=10)mergeTickets.delete(mergeTickets.keys().next().value);
     mergeTickets.set(ticket,{workspaceId:workspace.id,input:{...input},preview,proof:source.proof||null,teamProof:source.teamProof||null,expires:Date.now()+5*60*1000});
@@ -1464,8 +1464,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     const saved=mergeTickets.get(input.ticket);mergeTickets.delete(input.ticket);
     if(!saved||saved.expires<Date.now()||saved.workspaceId!==selected.collaboration)throw Error('预览已过期或工作区已变化；请重新预览。');
     const p=saved.preview,teamNote=saved.teamProof&&!saved.teamProof.publishToSource?'\n团队原设置未授权自动回写；此次是本机用户对这一次合并的单独授权。':'';
-    const answer=await vscode.window.showWarningMessage(`确定将「${p.source.branch}」合并到「${p.target.branch}」？\n目标：${p.target.root}\n来源：${p.source.root||'本仓库已提交分支'}\n预览 ${p.paths.length} 个路径；冲突先检查，目标有改动则拒绝。\n${p.note}${teamNote}\n这会创建本地 Git 提交并更新目标分支；不推送、不测试、不安装、不启动模型。外部编辑器不受锁保护。`,{modal:true},'确认合并');
-    if(answer!=='确认合并')return {confirmed:false};
+    const filesMode=p.mode==='files';const answer=await vscode.window.showWarningMessage(filesMode?fileMergeConfirmText(p)+teamNote:`确定将「${p.source.branch}」合并到「${p.target.branch}」？\n目标：${p.target.root}\n来源：${p.source.root||'本仓库已提交分支'}\n预览 ${p.paths.length} 个路径；冲突先检查，目标有改动则拒绝。\n${p.note}${teamNote}\n这会创建本地 Git 提交并更新目标分支；不推送、不测试、不安装、不启动模型。外部编辑器不受锁保护。`,{modal:true},filesMode?'确认逐文件合并':'确认合并');
+    if(answer!==(filesMode?'确认逐文件合并':'确认合并'))return {confirmed:false};
     if(selected.collaboration!==saved.workspaceId)throw Error('确认期间工作区已变化；未合并。');
     const source=await mergeSource(saved.input);
     if((source.proof||null)!==saved.proof)throw Error('任务、团队审阅或执行状态已变化；未合并，请重新预览。');
@@ -1474,7 +1474,30 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       const checked=await mergeSource(saved.input);
       if((checked.proof||null)!==saved.proof)throw Error('任务、团队审阅或交付状态已变化；未合并。');
     };
-    return {confirmed:true,...await executeMerge(service,selectedWorkspace().root,source,saved.preview,{lockPaths:[service.file,staff.store.file,reviews.file],beforeUpdate})};
+    return {confirmed:true,...await (filesMode?executeFileMerge:executeMerge)(service,selectedWorkspace().root,source,saved.preview,{lockPaths:[service.file,staff.store.file,reviews.file],beforeUpdate})};
+  }
+  /* worktree-merge-files-20261210: 逐文件把任务工作副本合并到（可有未提交改动的）工作区；清理协作任务工作副本 */
+  function fileMergeConfirmText(p){return `把任务副本「${p.source.branch}」逐文件合并到工作区？\n目标：${p.target.root}\n来源：${p.source.root}\n${p.summary}\n${p.note}\n不推送、不测试、不安装、不启动模型。外部编辑器不受锁保护。`;}
+  async function mergeTaskFilesCommand(arg){
+    try{
+      const workspace=selectedWorkspace(),candidates=[];
+      for(const tasks of [service.read().tasks,staff.store.read().tasks])for(const task of tasks){
+        if(task.workspaceId!==workspace.id)continue;const attempt=task.attempts?.find(item=>item.id===task.activeAttemptId);
+        if(attempt?.workspace?.mode!=='worktree'||attempt.state!=='completed'||!['completed','review'].includes(task.status))continue;
+        candidates.push({label:task.title||task.id,description:task.status+' · '+attempt.workspace.branch,detail:attempt.workspace.root,taskId:task.id,attemptId:attempt.id});
+      }
+      let pick=arg&&typeof arg==='object'&&arg.taskId?candidates.find(item=>item.taskId===arg.taskId&&(!arg.attemptId||item.attemptId===arg.attemptId)):undefined;
+      if(!pick){if(!candidates.length){void vscode.window.showInformationMessage('当前协作工作区没有已完成、可合并的任务工作副本。');return;}pick=await vscode.window.showQuickPick(candidates,{title:'逐文件合并任务副本到工作区',placeHolder:'选择任务；工作区可以有未提交改动'});if(!pick)return;}
+      const preview=await previewLocalMerge({mode:'files',kind:'task',taskId:pick.taskId,attemptId:pick.attemptId,workspaceId:workspace.id});
+      if(!preview.paths.length){mergeTickets.delete(preview.ticket);void vscode.window.showInformationMessage('任务副本相对基线没有新的改动。');return;}
+      const result=await confirmLocalMerge({ticket:preview.ticket});
+      if(!result.confirmed)return result;
+      output?.appendLine?.('[collab-merge] '+pick.detail+' -> '+workspace.root+'\n'+result.summary+'\n合并前状态：'+result.beforeRef);
+      const message=result.summary+'\n合并前状态保存在 '+result.beforeRef+'。';
+      if(result.conflicts.length){const choice=await vscode.window.showWarningMessage(message,'打开冲突文件');if(choice)for(const rel of result.conflicts)await vscode.window.showTextDocument(vscode.Uri.file(path.join(workspace.root,rel)),{preview:false});}
+      else void vscode.window.showInformationMessage(message);
+      return result;
+    }catch(error){void vscode.window.showErrorMessage('逐文件合并失败：'+(error?.message||error));}
   }
   /* rules-ws-v2: 人设在各自入口切换（Chat 标题行 / Bridge 页 / 协作成员），这里提供状态读取、选择菜单和人设库页面 */
   function personaState(){const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[],sel=st.personaSelection||{},tunnel=service.mcpTunnel(),out={library:lib.map(x=>({id:x.id,name:x.name})),version:st.personaSelectionVersion||0,tunnel,tunnelName:MCP_TUNNEL_NAMES[tunnel]||tunnel};const tun=sel.mcpTunnels&&typeof sel.mcpTunnels==='object'?sel.mcpTunnels:Object.fromEntries(MCP_TUNNELS.map(t=>[t,sel.mcp||'']));for(const k of ['chat','mcp','collab']){const id=k==='mcp'?tun[tunnel]:sel[k];const hit=id&&id!=='__none__'?lib.find(x=>x.id===id):null;out[k]={id:hit?.id||'',name:hit?.name||'无'};}return out;}
@@ -1581,6 +1604,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             case 'listMergeBranches':{if(input.workspaceId!==selected.collaboration)throw Error('工作区已变化。');const workspace=selectedWorkspace();assertNoSourceWriters(workspace.id,null);const result=await listLocalBranches(service,workspace.root),blocked=knownTaskRefs();if(input.workspaceId!==selected.collaboration)throw Error('工作区已变化。');value={...result,branches:result.branches.filter(branch=>!blocked.has(branch.ref)&&!branch.ref.startsWith('refs/heads/allde/'))};break;}
             case 'previewLocalMerge':value=await previewLocalMerge(input);break;
             case 'confirmLocalMerge':value=await confirmLocalMerge(input);break;
+            case 'mergeTaskFiles':value=await mergeTaskFilesCommand(input);break;
             case 'openTaskDiff':{const diff=await taskService(input.taskId).collaboration.getDiff(input.taskId,input.attemptId);const document=await vscode.workspace.openTextDocument({content:diff.text+'\n\n# 未跟踪文件（正文需另读）\n'+diff.untracked.join('\n'),language:'diff'});await vscode.window.showTextDocument(document);break;}
             case 'saveRole':value=await service.saveRole(input);break;
             case 'assignAgent':if(staff.snapshot(selected.collaboration).employees.some(employee=>employee.agentId===input.agentId))throw Error('此连接已绑定员工，请在员工配置中管理职位。');await service.assignAgent(input.agentId,input.roleId);break;
@@ -1614,7 +1638,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   const unsubscribe=service.onDidChange(()=>postAll()),timer=setInterval(postAll,3000);timer.unref?.();
   // AllDe p33: GitHub 工作流注册；members/lead 供“最终结论”按审查人/主席挑选
   try{registerGithubWorkflow(context,output,{busy:()=>!!teamBusy.get(selected.collaboration),send:text=>teamAction('teamSend',{text}),mode:()=>teamLoad(selected.collaboration).mode||'all',setMode:mode=>teamAction('teamMode',{mode}),chat:()=>teamLoad(selected.collaboration).chat,open:()=>open('collaboration'),members:()=>{try{return teamMembers(selected.collaboration).map(m=>({id:m.id,name:m.name,roleName:m.roleName}));}catch{return [];}},lead:()=>{try{const s=teamLoad(selected.collaboration),ids=teamAgents(selected.collaboration,s).filter(m=>m.onBoard).map(m=>m.id);return ids.length?teamChair(s,ids):'';}catch{return '';}}});}catch(error){try{output?.appendLine?.('[github] register failed: '+error.message);}catch{}}
-  context.subscriptions.push(collaborationStatus,memoryScopeStatus,toggleScopeCmd,scopeConfigListener,scopeFolderListener,vscode.commands.registerCommand('allde.rules.open',()=>open('rules')),vscode.commands.registerCommand('allde.persona.manage',id=>showPersonaManager(typeof id==='string'?id:'')),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.tunnelProvider'))postAll();}),vscode.commands.registerCommand('allde.persona.state',()=>personaState()),vscode.commands.registerCommand('allde.persona.pick',surface=>pickPersona(surface)),vscode.commands.registerCommand('allde.persona.select',async(surface,id)=>{/* session-cfg-20261127: 直接设外部（新对话）人设，不弹选择框 */const key=['chat','mcp','collab'].includes(surface)?surface:'chat',state=personaState(),pid=typeof id==='string'?id:'';if(pid&&!state.library.some(x=>x.id===pid))throw Error('人设不存在。');if(pid!==state[key].id){await service.setSurfacePersona(key,pid,state.version,key==='mcp'?state.tunnel:undefined);postAll();}return personaState();}),vscode.commands.registerCommand('allde.collaboration.open',()=>open('collaboration')),{dispose(){clearInterval(timer);unsubscribe();workers.dispose();staffWorkers.dispose();for(const panel of panels.values())panel.dispose();panels.clear();}});
+  context.subscriptions.push(collaborationStatus,memoryScopeStatus,toggleScopeCmd,scopeConfigListener,scopeFolderListener,vscode.commands.registerCommand('allde.collaboration.mergeTaskFiles',arg=>mergeTaskFilesCommand(arg)),vscode.commands.registerCommand('allde.rules.open',()=>open('rules')),vscode.commands.registerCommand('allde.persona.manage',id=>showPersonaManager(typeof id==='string'?id:'')),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.tunnelProvider'))postAll();}),vscode.commands.registerCommand('allde.persona.state',()=>personaState()),vscode.commands.registerCommand('allde.persona.pick',surface=>pickPersona(surface)),vscode.commands.registerCommand('allde.persona.select',async(surface,id)=>{/* session-cfg-20261127: 直接设外部（新对话）人设，不弹选择框 */const key=['chat','mcp','collab'].includes(surface)?surface:'chat',state=personaState(),pid=typeof id==='string'?id:'';if(pid&&!state.library.some(x=>x.id===pid))throw Error('人设不存在。');if(pid!==state[key].id){await service.setSurfacePersona(key,pid,state.version,key==='mcp'?state.tunnel:undefined);postAll();}return personaState();}),vscode.commands.registerCommand('allde.collaboration.open',()=>open('collaboration')),{dispose(){clearInterval(timer);unsubscribe();workers.dispose();staffWorkers.dispose();for(const panel of panels.values())panel.dispose();panels.clear();}});
 }
 
 // AllDe github-p15: GitHub 工作流——Issue 交给协作组处理并一键开 PR；合议审查 PR 并把意见发成评论
