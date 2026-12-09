@@ -4,6 +4,10 @@
 //   node web-shim/server.cjs [--port 8750] [--host 127.0.0.1] [--allow-remote] [--https-cert f --https-key f |
 //        --https-pfx f [--https-passphrase p] | --https self-signed] [--server <vscode-server-web dir>] [--home <dir>]
 //        [--folder <dir>] [--locale zh-cn] [--no-loopback-login] [--open] [--stop] [--print-token]
+//        [--reconnection-grace-time <seconds>]
+//   --reconnection-grace-time: how long the VS Code server keeps a closed tab's remote extension host (terminals,
+//        Bridge, workers) waiting for the page to reconnect; web-shim.json "reconnectionGraceSeconds", default 900
+//        (the VS Code server's own default is 3 hours). impl-remote-20261210
 //   --open: open the page in the default browser once listening (or right away when this home already runs)
 //
 // Settings live in <home>/web-shim.json (created on first start, CLI flags win). One origin serves:
@@ -65,7 +69,8 @@ const defaults = {
 	host: '127.0.0.1', port: 8750, allowRemote: false, loopbackAutoLogin: true,
 	token: crypto.randomBytes(18).toString('base64url'),
 	https: { cert: '', key: '', pfx: '', passphrase: '', selfSigned: false },
-	server: '', serverCommit: OFFICIAL_SERVER_COMMIT, autoDownloadServer: true, locale: '', folder: ''
+	server: '', serverCommit: OFFICIAL_SERVER_COMMIT, autoDownloadServer: true, locale: '', folder: '',
+	reconnectionGraceSeconds: 900
 };
 const cfg = { ...defaults, ...fileCfg, https: { ...defaults.https, ...(fileCfg.https || {}) } };
 if (!fileCfg.token) { fs.writeFileSync(CFG_FILE, JSON.stringify({ ...cfg, _help: 'host 127.0.0.1 = this PC only. Other interfaces need allowRemote:true and should use https (cert/key, pfx, or selfSigned:true). Sign in with token or the desktop web-remote password.' }, null, '\t'), { mode: 0o600 }); }
@@ -79,6 +84,10 @@ if (arg('https') === 'self-signed') { cfg.https.selfSigned = true; }
 if (arg('server')) { cfg.server = arg('server'); }
 if (arg('locale')) { cfg.locale = arg('locale'); }
 if (arg('folder')) { cfg.folder = arg('folder'); }
+// impl-remote-20261210: reconnection grace (CLI > ALLDE_WEB_GRACE > web-shim.json > 900 s)
+if (process.env.ALLDE_WEB_GRACE) { cfg.reconnectionGraceSeconds = Number(process.env.ALLDE_WEB_GRACE); }
+if (arg('reconnection-grace-time')) { cfg.reconnectionGraceSeconds = Number(arg('reconnection-grace-time')); }
+const GRACE_SECONDS = (() => { const n = Math.round(Number(cfg.reconnectionGraceSeconds)); return Number.isFinite(n) && n > 0 ? n : defaults.reconnectionGraceSeconds; })();
 const PORT = cfg.port, SPORT = PORT + 1, WVPORT = PORT + 2;
 const SERVER = path.resolve(cfg.server || path.join(HOME, 'server', 'vscode-server-win32-x64-web'));
 // hark-webfix2: with no folder configured, open the folder the desktop app had open last (its storage.json), not the
@@ -1106,11 +1115,12 @@ function startServer() {
 	const nodeExe = fs.existsSync(path.join(SERVER, 'node.exe')) ? path.join(SERVER, 'node.exe') : path.join(SERVER, 'node');
 	const args = [path.join(SERVER, 'out', 'server-main.js'), '--host', '127.0.0.1', '--port', String(SPORT),
 		'--connection-token-file', SERVER_TOKEN_FILE, '--accept-server-license-terms', '--telemetry-level', 'off',
-		'--server-data-dir', path.join(HOME, 'server-data'), '--extensions-dir', extDir];
+		'--server-data-dir', path.join(HOME, 'server-data'), '--extensions-dir', extDir,
+		'--reconnection-grace-time', String(GRACE_SECONDS)];
 	const out = fs.openSync(path.join(HOME, 'vscode-server.log'), 'a');
 	child = cp.spawn(nodeExe, args, { env, stdio: ['ignore', out, out], windowsHide: true });
 	fs.writeFileSync(path.join(HOME, 'vscode-server.pid'), String(child.pid));
-	log(`vscode server ${sp.version || '?'} pid ${child.pid} on 127.0.0.1:${SPORT}`);
+	log(`vscode server ${sp.version || '?'} pid ${child.pid} on 127.0.0.1:${SPORT} (reconnection grace ${GRACE_SECONDS}s)`);
 	const me = child;
 	watchServerUp(me);
 	child.on('exit', (c) => {

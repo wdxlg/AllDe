@@ -1578,6 +1578,26 @@
           "scope": "application",
           "description": "Open AllDe in Bridge mode and start the Bridge automatically after the Chat view has finished rendering."
         },
+        "allde.bridge.clientGoneStopSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "scope": "application",
+          "description": "Remote/web hosts only (e.g. the AllDe web version): stop the Bridge and its public tunnels when the browser page has not answered a round-trip check for this many seconds (page closed or disconnected). 0 turns the check off. Ignored in the desktop window."
+        },
+        "allde.bridge.clientGoneRestart": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Remote/web hosts only: start the Bridge again when the page comes back after allde.bridge.clientGoneStopSeconds stopped it."
+        },
+        "allde.webShim.reconnectionGraceSeconds": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "scope": "application",
+          "description": "AllDe web version (web-shim): seconds the VS Code server keeps a closed page's remote extension host waiting to reconnect, passed as --reconnection-grace-time when AllDe starts web-shim. 0 = use web-shim.json \"reconnectionGraceSeconds\" (default 900)."
+        },
         "allde.bridge.workspaceScope": {
           "type": "string",
           "enum": [

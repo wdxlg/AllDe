@@ -518,3 +518,12 @@
 	setInterval(() => { syncToggleBtn(); }, 1000);
 	setInterval(() => { if (!document.hidden) { pollPerms(); } }, 4000);
 })();
+
+/* impl-remote-20261210: keep this tab awake while it is open. The AllDe extension in the remote host checks that the
+ * page still answers (allde.bridge.clientGoneStopSeconds); a frozen/sleeping background tab would not answer and
+ * would look closed. Edge/Chrome do not put a tab holding a Web Lock to sleep. */
+(function () {
+	'use strict';
+	if (!navigator.locks || typeof navigator.locks.request !== 'function') { console.info('[AllDe web] Web Locks unavailable: a background tab may sleep and look closed to AllDe'); return; }
+	navigator.locks.request('allde-web-shim-keepawake', { mode: 'shared' }, () => new Promise(() => { })).catch(() => { });
+})();

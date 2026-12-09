@@ -401,6 +401,62 @@ function ocRegisterDataStorageManager(context, vs, output) {
   );
 }
 
+/* impl-remote-20261210: ClientWatch (CursorWeb lifeline 思路)。web-shim 等远程宿主里，浏览器页面关掉后 VS Code server
+   会把扩展宿主留到重连宽限结束，deactivate 不会被调用，Bridge 隧道就一直对公网开着。这里每隔一段时间做一次必须由
+   界面应答的往返（setContext 在工作台渲染进程执行，结果经 RPC 回来；页面不在时这次调用一直挂起），计时在扩展宿主
+   （Node）里，不受浏览器后台标签页定时器节流影响；页面那头 overlay/web.js 持有 Web Locks 防止标签页被冻结误判。
+   超过 allde.bridge.clientGoneStopSeconds 秒（默认 300，0 = 不检测）没有应答就停 Bridge；页面回来且是我们停的、
+   allde.bridge.clientGoneRestart 为 true（默认）时自动再启动。桌面窗口（非远程、非 Web）里不启用。 */
+function ocRegisterClientWatch(bridge, output2) {
+  const vs = vscode22;
+  const remote = !!vs.env.remoteName || (vs.UIKind && vs.env.uiKind === vs.UIKind.Web);
+  if (!remote) return { dispose() {} };
+  const log = (s) => { try { output2.appendLine("[client-watch] " + s); } catch {} };
+  const cfg = () => vs.workspace.getConfiguration("allde");
+  const goneAfterMs = () => { const n = Number(cfg().get("bridge.clientGoneStopSeconds", 300)); return Number.isFinite(n) && n > 0 ? n * 1000 : 0; };
+  let lastOk = Date.now(), inflight = false, gone = false, autoStopped = false, timer = null, everyMs = 0, disposed = false;
+  const bridgeState = () => { try { return bridge.getStatus?.()?.state ?? bridge.state; } catch { return bridge.state; } };
+  const onGone = async (limit) => {
+    const st = bridgeState();
+    if (st !== "running" && st !== "starting") { log(`页面 ${Math.round(limit / 1000)} 秒没有应答；Bridge 未运行，无需处理`); return; }
+    autoStopped = true;
+    log(`页面关闭或断开超过 ${Math.round(limit / 1000)} 秒，自动停止 Bridge 隧道（页面回来后自动恢复）`);
+    try { await bridge.stop(); } catch (error) { log("停止失败：" + (error instanceof Error ? error.message : String(error))); }
+  };
+  const onBack = async () => {
+    log("页面已重新连上");
+    if (!autoStopped || disposed) return;
+    autoStopped = false;
+    if (cfg().get("bridge.clientGoneRestart", true) === false) return;
+    const st = bridgeState();
+    if (st === "running" || st === "starting") return;
+    log("恢复之前自动停止的 Bridge");
+    try { await bridge.start(); } catch (error) { log("恢复失败：" + (error instanceof Error ? error.message : String(error))); }
+  };
+  const tick = () => {
+    const limit = goneAfterMs();
+    if (!limit) { lastOk = Date.now(); if (gone) { gone = false; } }
+    else if (!gone && Date.now() - lastOk > limit) { gone = true; void onGone(limit); }
+    if (inflight) return;
+    inflight = true;
+    Promise.resolve(vs.commands.executeCommand("setContext", "allde.clientAlive", true)).then(() => {
+      lastOk = Date.now();
+      if (gone) { gone = false; void onBack(); }
+    }, () => {}).finally(() => { inflight = false; });
+  };
+  const schedule = () => {
+    const limit = goneAfterMs();
+    const next = limit ? Math.min(15000, Math.max(1000, Math.floor(limit / 4))) : 15000;
+    if (timer && next === everyMs) return;
+    if (timer) clearInterval(timer);
+    everyMs = next; timer = setInterval(tick, next); timer.unref?.();
+  };
+  schedule(); tick();
+  const sub = vs.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("allde.bridge.clientGoneStopSeconds")) { lastOk = Date.now(); schedule(); } });
+  log(`已启用（${vs.env.remoteName || "web"}）：${Math.round(goneAfterMs() / 1000) || "不"}秒无应答停 Bridge`);
+  return { dispose() { disposed = true; if (timer) clearInterval(timer); timer = null; try { sub.dispose(); } catch {} } };
+}
+
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
   const output2 = vscode22.window.createOutputChannel("AllDe");
@@ -445,6 +501,8 @@ async function activate(context) {
   activeWorkspaceHub = workspaceHub;
   // AllDe web-remote-20261122: /web/ 网页端（默认关闭；开关、地址、访问密码在 Bridge 页「网页端」）
   try { context.subscriptions.push(ocRegisterWebRemote(context, bridge, output2)); } catch (error) { output2.appendLine("[web-remote] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
+  // impl-remote-20261210：界面存活检测（只在远程/网页宿主里，例如 web-shim）：页面关掉或断开太久就停掉 Bridge 隧道
+  try { context.subscriptions.push(ocRegisterClientWatch(bridge, output2)); } catch (error) { output2.appendLine("[client-watch] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
   // floatball-20261125：悬浮球对话面板（窗口在主进程 allde-floatball.mjs，页面 / 接口在 floatball.mjs）
   try { context.subscriptions.push(ocRegisterFloatBall(context, output2)); } catch (error) { output2.appendLine("[floatball] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
   context.subscriptions.push(createLocalAssistantSourceLink(context, { bridge, workspaceHub, trusted: () => vscode22.workspace.isTrusted, log: message => output2.appendLine(message) }));

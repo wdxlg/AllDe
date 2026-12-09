@@ -4166,7 +4166,10 @@ function ocWrCreateFullWeb(vscode, output2, isEnabled, tunnelOf) {
         for (const k of Object.keys(env)) if (/^(VSCODE_|ELECTRON_RUN_AS_NODE)/.test(k)) delete env[k];
         if (n.electron) env.ELECTRON_RUN_AS_NODE = "1";
         try {
-          child = cp.spawn(n.exe, [shimJs], { cwd: ocRoot, env, stdio: "ignore", windowsHide: true });
+          /* impl-remote-20261210: 设置 allde.webShim.reconnectionGraceSeconds（>0 时）覆盖 web-shim.json 的重连宽限 */
+          const shimArgs = [shimJs];
+          try { const g = Math.round(Number(vscode.workspace.getConfiguration("allde").get("webShim.reconnectionGraceSeconds", 0))); if (Number.isFinite(g) && g > 0) shimArgs.push("--reconnection-grace-time", String(g)); } catch {}
+          child = cp.spawn(n.exe, shimArgs, { cwd: ocRoot, env, stdio: "ignore", windowsHide: true });
           child.on("error", (e) => log("start failed: " + e.message));
           child.on("exit", (c) => { log("web-shim exited " + c); ready = false; });
           log(`started web-shim (${n.electron ? "AllDe node" : "node"}) pid ${child.pid}`);
