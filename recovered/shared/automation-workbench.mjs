@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { NativeTaskWorkers } from './collaboration-workers.mjs';
 import { ReviewStore, reviewDiffHash } from './collaboration-review.mjs';
 import { listLocalBranches, inspectMerge, executeMerge, inspectFileMerge, executeFileMerge } from './collaboration-merge.mjs';
+import { removeTaskWorktree, pruneWorktrees } from './collaboration-workspaces.mjs';
 import { isGoodHandoff } from './project-memory.mjs';
 import { MCP_TUNNELS, MCP_TUNNEL_NAMES } from './automation-store.mjs';
 import { canvasConsole } from './canvas-console.mjs';
@@ -1499,6 +1500,36 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       return result;
     }catch(error){void vscode.window.showErrorMessage('逐文件合并失败：'+(error?.message||error));}
   }
+  async function cleanupCollaborationWorktreesCommand(){
+    try{
+      const groups=[[service,service.collaboration?.worktreeHome,service.read().tasks,workers],[staff.facade,staff.facade.collaboration?.worktreeHome,staff.store.read().tasks,staffWorkers]];
+      const items=[],repos=new Set(),same=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();let busy=0;
+      try{repos.add(selectedWorkspace().root);}catch{}
+      for(const [owner,home,tasks,pool] of groups){
+        if(!home||!fs.existsSync(home))continue;
+        for(const name of fs.readdirSync(home)){
+          const dir=path.join(home,name);let st;try{st=fs.lstatSync(dir);}catch{continue;}if(!st.isDirectory())continue;
+          let task,attempt;for(const t of tasks)for(const a of t.attempts||[])if(a.workspace?.mode==='worktree'&&a.workspace.root&&same(a.workspace.root,dir)){task=t;attempt=a;}
+          const current=!!task&&task.activeAttemptId===attempt.id;
+          if(task&&(task.status==='running'||pool.active?.has(task.id)||pool.queued?.has(task.id)||current&&owner.collaboration.hasUnknown(task))){busy++;continue;}
+          if(attempt?.workspace?.sourceRoot)repos.add(attempt.workspace.sourceRoot);
+          items.push({label:task?.title||name,description:task?(current?task.status:'旧的执行尝试'):'没有对应的任务记录',detail:dir,picked:!task||!current||['cancelled','failed'].includes(task.status),dir,sourceRoot:attempt?.workspace?.sourceRoot,branch:attempt?.workspace?.branch});
+        }
+      }
+      const prune=async notes=>{for(const repo of repos){try{await pruneWorktrees(repo,service.options.gitExecutable);}catch(error){notes.push('git worktree prune 失败（'+repo+'）：'+(error.gitMessage||error.message));}}};
+      if(!items.length){const notes=[];await prune(notes);void vscode.window.showInformationMessage('没有可清理的协作任务工作副本'+(busy?`（${busy} 个正在使用，已跳过）`:'')+'；已执行 git worktree prune。'+(notes.length?'\n'+notes.join('\n'):''));return {removed:0,busy};}
+      const picks=await vscode.window.showQuickPick(items,{canPickMany:true,title:'清理协作任务工作副本',placeHolder:'勾选要删除的副本；默认勾选已取消、失败、旧执行或没有任务记录的副本'+(busy?`；${busy} 个正在使用的不列出`:'')});
+      if(!picks?.length)return {removed:0,busy};
+      const answer=await vscode.window.showWarningMessage(`删除 ${picks.length} 个协作任务工作副本？\n副本里未提交的内容会先保存为 Git 引用 refs/allde/collab-removed/…，然后移除副本并执行 git worktree prune。\n任务分支默认保留；也可以一起删除这些 allde/ 任务分支。\n删除后这些执行不能再逐文件合并或续跑。`,{modal:true},'清理','清理并删除任务分支');
+      if(!answer)return {removed:0,busy};
+      const notes=[];
+      for(const item of picks){try{const r=await removeTaskWorktree({dir:item.dir,sourceRoot:item.sourceRoot,branch:item.branch,executable:service.options.gitExecutable,deleteBranch:answer==='清理并删除任务分支'});if(r.repo)repos.add(r.repo);notes.push(item.dir+(r.notes.length?'：'+r.notes.join('；'):''));}catch(error){notes.push(item.dir+' 清理失败：'+(error.gitMessage||error.message));}}
+      await prune(notes);
+      output?.appendLine?.('[collab-cleanup]\n'+notes.join('\n'));
+      void vscode.window.showInformationMessage(`已清理 ${picks.length} 个协作任务工作副本并执行 git worktree prune；详情见输出面板。`);
+      return {removed:picks.length,busy,notes};
+    }catch(error){void vscode.window.showErrorMessage('清理协作任务工作副本失败：'+(error?.message||error));}
+  }
   /* rules-ws-v2: 人设在各自入口切换（Chat 标题行 / Bridge 页 / 协作成员），这里提供状态读取、选择菜单和人设库页面 */
   function personaState(){const st=service.read(),lib=Array.isArray(st.personaLibrary)?st.personaLibrary:[],sel=st.personaSelection||{},tunnel=service.mcpTunnel(),out={library:lib.map(x=>({id:x.id,name:x.name})),version:st.personaSelectionVersion||0,tunnel,tunnelName:MCP_TUNNEL_NAMES[tunnel]||tunnel};const tun=sel.mcpTunnels&&typeof sel.mcpTunnels==='object'?sel.mcpTunnels:Object.fromEntries(MCP_TUNNELS.map(t=>[t,sel.mcp||'']));for(const k of ['chat','mcp','collab']){const id=k==='mcp'?tun[tunnel]:sel[k];const hit=id&&id!=='__none__'?lib.find(x=>x.id===id):null;out[k]={id:hit?.id||'',name:hit?.name||'无'};}return out;}
   async function showPersonaManager(personaId){await open('rules');const panel=panels.get('rules');try{panel?.webview.postMessage({type:'showPersona',id:personaId||''});}catch{}}
@@ -1605,6 +1636,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
             case 'previewLocalMerge':value=await previewLocalMerge(input);break;
             case 'confirmLocalMerge':value=await confirmLocalMerge(input);break;
             case 'mergeTaskFiles':value=await mergeTaskFilesCommand(input);break;
+            case 'cleanupWorktrees':value=await cleanupCollaborationWorktreesCommand();break;
             case 'openTaskDiff':{const diff=await taskService(input.taskId).collaboration.getDiff(input.taskId,input.attemptId);const document=await vscode.workspace.openTextDocument({content:diff.text+'\n\n# 未跟踪文件（正文需另读）\n'+diff.untracked.join('\n'),language:'diff'});await vscode.window.showTextDocument(document);break;}
             case 'saveRole':value=await service.saveRole(input);break;
             case 'assignAgent':if(staff.snapshot(selected.collaboration).employees.some(employee=>employee.agentId===input.agentId))throw Error('此连接已绑定员工，请在员工配置中管理职位。');await service.assignAgent(input.agentId,input.roleId);break;
@@ -1638,7 +1670,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
   const unsubscribe=service.onDidChange(()=>postAll()),timer=setInterval(postAll,3000);timer.unref?.();
   // AllDe p33: GitHub 工作流注册；members/lead 供“最终结论”按审查人/主席挑选
   try{registerGithubWorkflow(context,output,{busy:()=>!!teamBusy.get(selected.collaboration),send:text=>teamAction('teamSend',{text}),mode:()=>teamLoad(selected.collaboration).mode||'all',setMode:mode=>teamAction('teamMode',{mode}),chat:()=>teamLoad(selected.collaboration).chat,open:()=>open('collaboration'),members:()=>{try{return teamMembers(selected.collaboration).map(m=>({id:m.id,name:m.name,roleName:m.roleName}));}catch{return [];}},lead:()=>{try{const s=teamLoad(selected.collaboration),ids=teamAgents(selected.collaboration,s).filter(m=>m.onBoard).map(m=>m.id);return ids.length?teamChair(s,ids):'';}catch{return '';}}});}catch(error){try{output?.appendLine?.('[github] register failed: '+error.message);}catch{}}
-  context.subscriptions.push(collaborationStatus,memoryScopeStatus,toggleScopeCmd,scopeConfigListener,scopeFolderListener,vscode.commands.registerCommand('allde.collaboration.mergeTaskFiles',arg=>mergeTaskFilesCommand(arg)),vscode.commands.registerCommand('allde.rules.open',()=>open('rules')),vscode.commands.registerCommand('allde.persona.manage',id=>showPersonaManager(typeof id==='string'?id:'')),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.tunnelProvider'))postAll();}),vscode.commands.registerCommand('allde.persona.state',()=>personaState()),vscode.commands.registerCommand('allde.persona.pick',surface=>pickPersona(surface)),vscode.commands.registerCommand('allde.persona.select',async(surface,id)=>{/* session-cfg-20261127: 直接设外部（新对话）人设，不弹选择框 */const key=['chat','mcp','collab'].includes(surface)?surface:'chat',state=personaState(),pid=typeof id==='string'?id:'';if(pid&&!state.library.some(x=>x.id===pid))throw Error('人设不存在。');if(pid!==state[key].id){await service.setSurfacePersona(key,pid,state.version,key==='mcp'?state.tunnel:undefined);postAll();}return personaState();}),vscode.commands.registerCommand('allde.collaboration.open',()=>open('collaboration')),{dispose(){clearInterval(timer);unsubscribe();workers.dispose();staffWorkers.dispose();for(const panel of panels.values())panel.dispose();panels.clear();}});
+  context.subscriptions.push(collaborationStatus,memoryScopeStatus,toggleScopeCmd,scopeConfigListener,scopeFolderListener,vscode.commands.registerCommand('allde.collaboration.mergeTaskFiles',arg=>mergeTaskFilesCommand(arg)),vscode.commands.registerCommand('allde.collaboration.cleanupWorktrees',()=>cleanupCollaborationWorktreesCommand()),vscode.commands.registerCommand('allde.rules.open',()=>open('rules')),vscode.commands.registerCommand('allde.persona.manage',id=>showPersonaManager(typeof id==='string'?id:'')),vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('allde.bridge.tunnelProvider'))postAll();}),vscode.commands.registerCommand('allde.persona.state',()=>personaState()),vscode.commands.registerCommand('allde.persona.pick',surface=>pickPersona(surface)),vscode.commands.registerCommand('allde.persona.select',async(surface,id)=>{/* session-cfg-20261127: 直接设外部（新对话）人设，不弹选择框 */const key=['chat','mcp','collab'].includes(surface)?surface:'chat',state=personaState(),pid=typeof id==='string'?id:'';if(pid&&!state.library.some(x=>x.id===pid))throw Error('人设不存在。');if(pid!==state[key].id){await service.setSurfacePersona(key,pid,state.version,key==='mcp'?state.tunnel:undefined);postAll();}return personaState();}),vscode.commands.registerCommand('allde.collaboration.open',()=>open('collaboration')),{dispose(){clearInterval(timer);unsubscribe();workers.dispose();staffWorkers.dispose();for(const panel of panels.values())panel.dispose();panels.clear();}});
 }
 
 // AllDe github-p15: GitHub 工作流——Issue 交给协作组处理并一键开 PR；合议审查 PR 并把意见发成评论

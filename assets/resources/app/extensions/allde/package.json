@@ -241,6 +241,10 @@
         "title": "AllDe: 逐文件合并协作任务副本到工作区"
       },
       {
+        "command": "allde.collaboration.cleanupWorktrees",
+        "title": "AllDe: 清理协作任务工作副本"
+      },
+      {
         "command": "allde.pickMergeModel",
         "title": "AllDe: Pick Multi-Model Merge Model",
         "icon": "$(git-merge)"

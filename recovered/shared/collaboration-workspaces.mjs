@@ -208,3 +208,37 @@ export async function workspaceDiff(plan, executable) {
 export function mergedBaselineRef(branch) {
   return 'refs/allde/collab-merged/' + String(branch || '').replace(/^allde\//, '').replace(/[^a-zA-Z0-9_/-]/g, '_');
 }
+// worktree-cleanup-20261210: remove one collaboration task worktree. Uncommitted work in it is first saved as a commit
+// under refs/allde/collab-removed/... so nothing is lost; the task branch is kept unless deleteBranch is set.
+export async function removeTaskWorktree({ dir, sourceRoot, branch, executable, deleteBranch = false }) {
+  const options = { executable, timeout: 0 }, notes = [];
+  let repo = sourceRoot;
+  if (!repo && fs.existsSync(dir)) {
+    try { repo = path.dirname(path.resolve(dir, (await git(dir, ['rev-parse', '--git-common-dir'], options)).trim())); } catch {}
+  }
+  if (fs.existsSync(dir)) {
+    try {
+      if (!branch) branch = (await git(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD'], options)).trim() || undefined;
+    } catch {}
+    try {
+      const snapshot = await snapshotWorkingTree((cwd, args, extra = {}) => git(cwd, args, { ...options, ...extra }), dir, { message: 'AllDe: worktree contents before cleanup' });
+      if (snapshot.changed) {
+        const ref = 'refs/allde/collab-removed/' + (branch ? branch.replace(/^allde\//, '') : path.basename(dir)).replace(/[^a-zA-Z0-9_/-]/g, '_') + '-' + Date.now();
+        await git(dir, ['update-ref', ref, snapshot.commit], options);
+        notes.push('未提交内容已保存到 ' + ref);
+      }
+    } catch (error) { notes.push('未能保存副本内容：' + String(error.gitMessage || error.message).slice(0, 200)); }
+    if (repo) { try { await git(repo, ['worktree', 'remove', '--force', '--force', dir], options); } catch (error) { notes.push('git worktree remove 失败，改为直接删除目录：' + String(error.gitMessage || error.message).slice(0, 200)); } }
+    if (fs.existsSync(dir)) await fsp.rm(dir, { recursive: true, force: true });
+  }
+  if (repo && branch) {
+    try { await git(repo, ['update-ref', '-d', mergedBaselineRef(branch)], options); } catch {}
+    if (deleteBranch && branch.startsWith('allde/')) {
+      try { await git(repo, ['branch', '-D', '--', branch], options); notes.push('已删除分支 ' + branch); } catch (error) { notes.push('分支 ' + branch + ' 未删除：' + String(error.gitMessage || error.message).slice(0, 200)); }
+    }
+  }
+  return { dir, repo: repo || null, branch: branch || null, notes };
+}
+export async function pruneWorktrees(repo, executable) {
+  await git(repo, ['worktree', 'prune'], { executable, timeout: 0 });
+}
