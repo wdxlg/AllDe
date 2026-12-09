@@ -1923,8 +1923,8 @@
   function refreshPending(force) {
     api("approvals").then((v) => {
       const keys = new Set(((v && v.items) || []).map((i) => i.key).filter(Boolean));
-      const ks = [...keys].sort().join(","); if (!force && ks === S.pendingSig) return; S.pendingSig = ks;
-      S.pendingKeys = keys;
+      const ks = [...keys].sort().join(","); if (!force && ks === S.pendingSig) { updatePendingPill(); return; } S.pendingSig = ks;
+      S.pendingKeys = keys; updatePendingPill();
       const n = keys.size; for (const id of ["m-chat-count", "m-chat-count2"]) { $(id).textContent = String(n); $(id).parentElement.classList.toggle("hidden", !n); }
       if (!$("chat-list").classList.contains("hidden")) renderChatList();
     }).catch(() => {});
@@ -2121,6 +2121,7 @@
     api("sessions/" + key).then((c) => { if (sameView(owner) && c?.key === key) { renderChat(c); if (c.approvals) renderApprovals(c.approvals); } }).catch((e) => { if (!sameView(owner)) return; if (e.status === 404) { followOrDrop(key, e.data && e.data.replacedBy); return; } fail(e); });
     connectStream(key);
     if (!S.ctl || S.ctl.key !== key) { S.ctlSig = ""; loadCtl(); }
+    updatePendingPill();
   }
   // webui-smooth-20261124：一帧最多画一次聊天（流式更新来得再密也只画最新的那份）
   let pendingChat = null, chatRaf = 0;
@@ -3131,6 +3132,7 @@
     const input = $("composer-input");
     const owner = viewToken(), flight = flightKey();
     if (!text || sendsInFlight.has(flight) || (owner.key && (!actionView(owner) || S.chat.active))) return;
+    { const kind = secretKind(text); if (kind && !confirm("要发送的内容里像有" + kind + "。\n对话会保存在电脑上并发给模型服务商；密钥/令牌一旦发出就应当视为已泄露。\n\n仍然发送？")) { status("已取消发送：请先删掉里面的密钥/令牌"); return; } }
     sendsInFlight.add(flight); updateComposer();
     const model = chosenModel();
     try {
@@ -3244,6 +3246,7 @@
   function initChat() {
     $("composer").addEventListener("submit", (e) => { e.preventDefault(); send(); });
     $("composer-input").addEventListener("input", () => { autosize(); updateComposer(); });
+    $("composer-input").addEventListener("paste", (e) => { let t = ""; try { t = (e.clipboardData || window.clipboardData).getData("text") || ""; } catch {} const kind = secretKind(t); if (kind) toast("粘贴的内容看起来像" + kind + "。别把它发进对话；真要发送时会再确认一次。", true); });
     $("composer-input").addEventListener("focus", () => $("composer-box").classList.add("focused"));
     $("composer-input").addEventListener("blur", () => $("composer-box").classList.remove("focused"));
     $("composer-box").addEventListener("mousedown", (e) => { if (!e.target.closest(".chat-input-toolbars")) setTimeout(() => $("composer-input").focus(), 0); });
@@ -6239,7 +6242,64 @@
   }
 
   // ---------- boot ----------
+  /* impl-remote-20261210: Web Locks 防睡眠（CursorWeb keepAwake 思路）。登录后一直持有一把共享锁：Edge/Chrome 不会让持锁的
+     标签页进入睡眠/冻结，后台或锁屏回来时实时流、待确认提醒还在。浏览器不支持时只在状态栏提示里说明。退出登录时释放。 */
+  const AWAKE = { release: null, asking: false, warned: false };
+  function keepAwake(on) {
+    if (!on) { const r = AWAKE.release; AWAKE.release = null; if (r) r(); return; }
+    if (AWAKE.release || AWAKE.asking) return;
+    if (!navigator.locks || typeof navigator.locks.request !== "function") {
+      if (!AWAKE.warned) { AWAKE.warned = true; try { $("sb-remote").title = "网页端：这个浏览器不支持 Web Locks，标签页在后台可能被休眠（回来后会自动重连）"; } catch {} }
+      return;
+    }
+    AWAKE.asking = true;
+    navigator.locks.request("allde-web-remote-keepawake", { mode: "shared" }, () => new Promise((resolve) => { AWAKE.asking = false; AWAKE.release = resolve; })).catch(() => { AWAKE.asking = false; AWAKE.release = null; });
+  }
+  /* impl-remote-20261210: 「● 待你确认 N」胶囊：任何页面顶部都浮着，有工具确认/提问等你处理时出现，点一下直达那个对话的确认卡片 */
+  function initPendingPill() {
+    if ($("pending-pill")) return;
+    const b = el("button", "oc-wr-pending-pill hidden"); b.id = "pending-pill"; b.type = "button";
+    b.appendChild(el("span", "oc-wr-pending-dot")); b.appendChild(el("span", "oc-wr-pending-text", ""));
+    b.onclick = openPending;
+    $("main").appendChild(b);
+    setInterval(() => { if (!document.hidden && !$("main").classList.contains("hidden") && !chatVisible()) refreshPending(); }, 8000);
+  }
+  function pendingTargets() {
+    const here = chatVisible() ? S.chatKey : null;
+    return [...S.pendingKeys].filter((k) => k && k !== here);
+  }
+  function updatePendingPill() {
+    const b = $("pending-pill"); if (!b) return;
+    const all = S.pendingKeys.size, others = pendingTargets();
+    b.classList.toggle("hidden", !others.length);
+    if (!others.length) return;
+    b.querySelector(".oc-wr-pending-text").textContent = "待你确认 " + all;
+    const titles = others.map((k) => (S.chats.find((c) => c.key === k) || {}).title || "对话").slice(0, 5);
+    b.title = "有 " + all + " 个对话在等你确认：" + titles.join("、") + (others.length > titles.length ? "…" : "") + "（点击打开）";
+  }
+  function openPending() {
+    const key = pendingTargets()[0] || [...S.pendingKeys][0];
+    if (!key) { updatePendingPill(); return; }
+    if (isPhone()) setMobile("chat"); else toggleChat(true);
+    if (S.chatKey !== key) openChat(key);
+    setTimeout(() => { const box = $("approvals"); if (box && box.childElementCount) box.scrollIntoView({ block: "nearest", behavior: motionOn() ? "smooth" : "auto" }); updatePendingPill(); }, 400);
+  }
+  /* impl-remote-20261210: 粘贴/发送前拦截像密钥、令牌的内容（含 Bridge 连接地址里的路由令牌），防止把它发进对话 */
+  const SECRET_PATTERNS = [
+    [/\/(?:mcp|healthz)\/[A-Za-z0-9_-]{16,}/, "Bridge 连接地址（含路由令牌）"],
+    [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "私钥"],
+    [/\bsk-(?:proj-|ant-[a-z0-9]+-)?[A-Za-z0-9_-]{20,}/, "API 密钥（sk-…）"],
+    [/\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}/, "GitHub 令牌"],
+    [/\bxox[abposr]-[A-Za-z0-9-]{10,}/, "Slack 令牌"],
+    [/\bAKIA[0-9A-Z]{16}\b/, "AWS 访问密钥"],
+    [/\bAIza[0-9A-Za-z_-]{35}/, "Google API 密钥"],
+    [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, "JWT 令牌"],
+    [/\b(?:bearer|authorization)\s*[:=]?\s*[A-Za-z0-9._~+\/-]{24,}/i, "Authorization 令牌"],
+    [/(?:api[_-]?key|secret|token|password|passwd|access[_-]?key|auth[_-]?token)\s*["']?\s*[:=]\s*["']?[A-Za-z0-9._~+\/-]{16,}/i, "密钥/令牌赋值"]
+  ];
+  function secretKind(text) { const t = String(text || ""); for (const [re, label] of SECRET_PATTERNS) if (re.test(t)) return label; return ""; }
   function showLogin() {
+    keepAwake(false);
     stopStream();
     $("app").classList.remove("booting");
     $("main").classList.add("hidden");
@@ -6250,12 +6310,14 @@
     $("app").classList.remove("booting");
     $("login").classList.add("hidden");
     $("main").classList.remove("hidden");
+    keepAwake(true);
   }
   async function logout() { try { await api("logout", { method: "POST" }); } catch {} showLogin(); }
   let wired = false;
   function wireOnce() {
     if (wired) return; wired = true;
     initSidebarActions(); initLayout(); initExplorer(); initSearch(); initGit(); initPanel(); initChat(); initQuick(); initTitlebar(); dockInit();
+    initPendingPill();
     for (const b of document.querySelectorAll("#activitybar .action-item[data-view]")) b.onclick = () => activityClick(b.dataset.view);
     for (const b of document.querySelectorAll("#mobilebar .action-item")) b.onclick = () => setMobile(b.dataset.m);
     $("logout").onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); showMenu(r.right - 220, r.bottom + 2, [{ label: "网页端已登录" + (S.me && S.me.workspaceName ? "（" + S.me.workspaceName + "）" : ""), disabled: true, run: () => {} }, "-", { label: "退出网页端登录", run: () => { if (confirm("退出网页端登录？")) logout(); } }], e.currentTarget); };

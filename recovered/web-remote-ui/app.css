@@ -1611,3 +1611,11 @@ details.oc-running-tasks-group > .oc-running-tasks-items { padding-left: 12px; m
 .oc-inline-widget { position: relative; margin: 8px 0; border: none; background: transparent; overflow: hidden; }
 .oc-inline-widget-stage { position: relative; width: 100%; min-height: 64px; overflow: hidden; }
 .oc-inline-widget-stage > iframe { width: 100%; height: 100%; border: none; display: block; }
+/* impl-remote-20261210: 「待你确认」胶囊 */
+.oc-wr-pending-pill { position: fixed; top: 40px; left: 50%; transform: translateX(-50%); z-index: 2550; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500); background: var(--vscode-inputValidation-warningBackground, #352a05); color: var(--vscode-foreground, #cccccc); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.oc-wr-pending-pill:hover { filter: brightness(1.15); }
+.oc-wr-pending-pill:focus-visible { outline: 1px solid var(--vscode-focusBorder, #007fd4); outline-offset: 2px; }
+.oc-wr-pending-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-editorWarning-foreground, #cca700); animation: oc-wr-pending-blink 1.6s ease-in-out infinite; }
+@keyframes oc-wr-pending-blink { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .oc-wr-pending-dot { animation: none; } }
+@media (max-width: 760px) { .oc-wr-pending-pill { top: calc(env(safe-area-inset-top, 0px) + 6px); } }
