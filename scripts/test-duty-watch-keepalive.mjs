@@ -118,8 +118,8 @@ async function bridgeFixture(longCall) {
   });
   await t.start({ routeToken: 'tok', provider: 'local' });
   const port = t.localPort; let sid = '';
-  const post = async (body, opts) => {
-    const r = await rawPost(port, '/mcp/tok', { jsonrpc: '2.0', ...body }, sid ? { 'mcp-session-id': sid, 'mcp-protocol-version': '2025-03-26', 'user-agent': 'watch-test/1' } : { 'user-agent': 'watch-test/1' }, opts);
+  const post = async (body, opts, extraHeaders = {}) => {
+    const r = await rawPost(port, '/mcp/tok', { jsonrpc: '2.0', ...body }, { ...(sid ? { 'mcp-session-id': sid, 'mcp-protocol-version': '2025-03-26', 'user-agent': 'watch-test/1' } : { 'user-agent': 'watch-test/1' }), ...extraHeaders }, opts);
     if (r.headers?.['mcp-session-id']) sid = r.headers['mcp-session-id'];
     return r;
   };
@@ -127,7 +127,7 @@ async function bridgeFixture(longCall) {
   assert.equal(init.status, 200, init.text);
   await post({ method: 'notifications/initialized' });
   let nextId = 10;
-  const call = (name, args, opts) => post({ id: nextId++, method: 'tools/call', params: { name, arguments: args } }, opts);
+  const call = (name, args, opts, extraHeaders) => post({ id: nextId++, method: 'tools/call', params: { name, arguments: args } }, opts, extraHeaders);
   return { t, calls, call, post, close: async () => { t.destroySessionsAndStopPruning(); await t.closeListener(); } };
 }
 const sc = (r) => JSON.parse(r.text).result?.structuredContent;
@@ -159,6 +159,24 @@ test('Bridge transport: duty watch holds one response with keep-alive bytes unti
     assert.ok(r.chunks[0].at < 150 && r.chunks[0].s.startsWith(' '));
     assert.ok(r.text.length - r.text.trimStart().length >= 5);
     assert.equal(sc(r).task.task_id, 'mreq_1');
+  } finally { await f.close(); }
+});
+
+test('Bridge transport: watch keep-alive is not buffered by the gzip layer when the client (e.g. Cloudflare) sends Accept-Encoding: gzip', async () => {
+  const f = await bridgeFixture({ returnAfterMs: 200, keepAliveMs: 100, orphanMs: 300 });
+  try {
+    const p = f.call('duty', { action: 'wait', watch: true }, undefined, { 'accept-encoding': 'gzip' });
+    await sleep(700);
+    f.calls[0].resolve({ content: [{ type: 'text', text: 'x'.repeat(4000) }], structuredContent: { task: { task_id: 'mreq_gz' } } });
+    const r = await p;
+    assert.equal(r.status, 200); assert.equal(r.headers['x-allde-watch'], '1');
+    assert.equal(r.headers['content-encoding'], undefined, 'watch responses must never be gzip-buffered');
+    assert.ok(r.chunks[0].at < 150 && r.chunks[0].s.startsWith(' '), `first byte at ${r.chunks[0]?.at}ms`);
+    assert.ok(r.chunks.length >= 3, `expected streamed keep-alive chunks, got ${r.chunks.length}`);
+    assert.equal(sc(r).task.task_id, 'mreq_gz');
+    // Ordinary large JSON responses are still compressed for gzip clients.
+    const big = await f.post({ id: 98, method: 'tools/list' }, undefined, { 'accept-encoding': 'gzip' });
+    assert.equal(big.headers['content-encoding'], 'gzip');
   } finally { await f.close(); }
 });
 

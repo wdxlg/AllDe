@@ -60,7 +60,10 @@ function enableBridgeJsonGzip(request, response) {
   const decide = () => {
     if (mode) return mode;
     const contentType = String(response.getHeader("content-type") ?? "");
-    mode = /application\/json/i.test(contentType) && !response.getHeader("content-encoding") ? "gzip" : "pass";
+    // duty-watch-20261210: a watch response (X-AllDe-Watch, see bridge-long-call.mjs startWatchResponse) streams whitespace
+    // keep-alives for minutes; buffering it for gzip held back even the headers, so Cloudflare (which always sends
+    // Accept-Encoding: gzip to the origin) answered 524. Never compress it.
+    mode = /application\/json/i.test(contentType) && !response.getHeader("content-encoding") && !response.getHeader("x-allde-watch") ? "gzip" : "pass";
     if (mode === "pass") restore();
     return mode;
   };
