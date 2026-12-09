@@ -2,6 +2,7 @@
 // 按上下文设置选取或驱逐历史（含已保存的压缩检查点恢复），最后放入当前用户消息；以及用户插话时的让出结果。
 // 压缩状态写入 env.cs（与 agent-compaction 共享同一对象）；module-0029 的本地常量与函数经 deps 传入，避免循环依赖。
 import { estimatedTokens, contextMessagesTokens, contextMessageTokens, contextHistoryItemTokens, contextTextOf, isContextImagePart, isDutyModelInput, WORKSPACE_INSTRUCTIONS_OPEN, ocStripTextToolCalls } from "./agent-context.mjs";
+import { applyPersistedContextEdits, tagHistoryUsers, ocTag } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
 
 const OC_REPLY_FORMAT_GUIDE = [
   "<reply_formatting_capabilities>",
@@ -23,19 +24,26 @@ function sanitizeReplayMessages(replay, options) {
     for (const id of pending) out.push({ role: "tool", tool_call_id: id, content: "(no result was recorded for this tool call)" });
     pending.clear();
   };
-  for (const raw of Array.isArray(replay) ? replay : []) {
-    if (!raw || typeof raw !== "object") continue;
+  // ctxedit-20261210:loop 按下标遍历，给消息打上「重放 key + 下标」的编号；被 edit_context 删掉的条目跳过
+  const ocList = Array.isArray(replay) ? replay : [];
+  for (let ocRi = 0; ocRi < ocList.length; ocRi += 1) {
+    const raw = ocList[ocRi];
+    if (!raw || typeof raw !== "object" || raw.__ocDropped) continue;
     if (raw.role === "tool") {
       if (typeof raw.tool_call_id !== "string" || !pending.has(raw.tool_call_id)) continue;
       pending.delete(raw.tool_call_id);
       out.push({ role: "tool", tool_call_id: raw.tool_call_id, content: typeof raw.content === "string" ? raw.content : contextTextOf(raw.content) });
+      options.tag?.(out[out.length - 1], ocRi); // ctxedit-20261210:tagtool
       continue;
     }
     flushPending();
     if (raw.role === "user") {
       const parts = Array.isArray(raw.content) && raw.content.some(isContextImagePart) ? raw.content.filter((part) => isContextImagePart(part) || typeof part?.text === "string" && part.text) : void 0;
       const content = parts ?? (typeof raw.content === "string" ? raw.content : contextTextOf(raw.content));
-      if (parts ? parts.length : content) out.push({ role: "user", content });
+      if (parts ? parts.length : content) {
+        out.push({ role: "user", content });
+        options.tag?.(out[out.length - 1], ocRi); // ctxedit-20261210:taguser
+      }
       continue;
     }
     if (raw.role !== "assistant") continue;
@@ -51,6 +59,7 @@ function sanitizeReplayMessages(replay, options) {
       for (const call of calls) pending.add(call.id);
     }
     out.push(message);
+    options.tag?.(message, ocRi); // ctxedit-20261210:tagasst
   }
   flushPending();
   return out;
@@ -58,11 +67,13 @@ function sanitizeReplayMessages(replay, options) {
 function historyItemMessages(item, env, userMessageContent) {
   if (item.role === "user") {
     const text = typeof item.replayUser === "string" && item.replayUser ? item.replayUser : item.content;
-    return [{ role: "user", content: userMessageContent(text, item.images) }];
+    const ocUserMessage = { role: "user", content: userMessageContent(text, item.images) };
+    if (item.__ocUserKey) ocTag(ocUserMessage, item.__ocUserKey, -1); // ctxedit-20261210:user
+    return [ocUserMessage];
   }
   if (Array.isArray(item.replay) && item.replay.length) {
     const sameModel = typeof item.replayModel === "string" && item.replayModel === env.input2.model;
-    const replayed = sanitizeReplayMessages(item.replay, { deepSeek: env.deepSeek, keepReasoning: Boolean(env.deepSeekThinking), keepAnthropicThinking: Boolean(env.anthropic) && sameModel });
+    const replayed = sanitizeReplayMessages(item.replay, { deepSeek: env.deepSeek, keepReasoning: Boolean(env.deepSeekThinking), keepAnthropicThinking: Boolean(env.anthropic) && sameModel, tag: typeof item.turnKey === "string" && item.turnKey ? (message, index) => ocTag(message, item.turnKey, index) : void 0 /* ctxedit-20261210:replay */ });
     if (replayed.length) return replayed;
   }
   return [{ role: item.role, content: item.role === "assistant" && typeof item.content === "string" ? ocStripTextToolCalls(item.content) : item.content }];
@@ -180,6 +191,14 @@ function buildFreshTurnMessages(messages, env, deps) {
     messages.push({ role: "user", content: `${WORKSPACE_INSTRUCTIONS_OPEN}\n${input2.agentsInstructions.text.trim()}\n</workspace_instructions>` });
   }
   const fullHistory = Array.isArray(input2.history) ? input2.history : [];
+  // ctxedit-20261210:apply 以前轮次用 edit_context 做的改动（裁剪 / 折叠）在每轮开局重新应用；开关关掉后已做的改动照样保留
+  try {
+    const ocApplied = applyPersistedContextEdits(fullHistory);
+    if (ocApplied) console.error(`[agent-host] context edits re-applied: ${ocApplied}`);
+    tagHistoryUsers(fullHistory);
+  } catch (error2) {
+    console.error(`[agent-host] context edits not applied: ${error2 instanceof Error ? error2.message : String(error2)}`);
+  }
   const handoffNote = input2.compactOnly ? "" : modelHandoffNote(fullHistory, env);
   const promptText = handoffNote ? `${typeof input2.prompt === "string" ? input2.prompt : ""}\n\n${handoffNote}` : input2.prompt;
   const currentUserMessage = { role: "user", content: userMessageContent(input2.compactOnly ? "(manual context compaction)" : promptText, input2.compactOnly ? void 0 : input2.images) };

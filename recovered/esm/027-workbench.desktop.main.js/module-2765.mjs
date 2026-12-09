@@ -709,6 +709,34 @@ function ocDecorateSandboxMenuItem(doc, enabled) {
     }
   }
 }
+// ctxedit-20261210:fn 「上下文编辑」项后面画一个滑块开关（自绘菜单；原生菜单只显示勾选）。菜单可能在 shadow DOM 里，所以全部用内联样式
+var OC_CTXEDIT_LABEL = "\u4e0a\u4e0b\u6587\u7f16\u8f91";
+function ocDecorateSwitchMenuItem(doc, labelText, enabled) {
+  const view = doc?.querySelector?.(".context-view.oc-permission-menu");
+  if (!view) return;
+  const roots = [view];
+  for (const el of view.querySelectorAll("*")) if (el.shadowRoot) roots.push(el.shadowRoot);
+  for (const root of roots) {
+    for (const label of root.querySelectorAll(".action-label")) {
+      if (label.textContent?.trim() !== labelText) continue;
+      const item = label.closest(".action-menu-item") ?? label.parentElement;
+      if (!item) continue;
+      for (const check of item.querySelectorAll(".menu-item-check")) check.style.visibility = "hidden";
+      let track = item.querySelector(".oc-menu-switch");
+      if (!track) {
+        track = label.ownerDocument.createElement("span");
+        track.className = "oc-menu-switch";
+        const knob = label.ownerDocument.createElement("span");
+        knob.className = "oc-menu-switch-knob";
+        track.appendChild(knob);
+        label.after(track);
+      }
+      track.setAttribute("aria-hidden", "true");
+      Object.assign(track.style, { display: "inline-block", position: "relative", flex: "none", width: "26px", height: "14px", borderRadius: "7px", margin: "auto 10px auto 12px", alignSelf: "center", boxSizing: "border-box", transition: "background-color .15s", backgroundColor: enabled ? "var(--vscode-button-background, #0e639c)" : "var(--vscode-input-background, rgba(128,128,128,.35))", border: enabled ? "1px solid transparent" : "1px solid var(--vscode-checkbox-border, rgba(128,128,128,.6))" });
+      Object.assign(track.firstChild.style, { position: "absolute", top: "1px", left: enabled ? "13px" : "1px", width: "10px", height: "10px", borderRadius: "50%", transition: "left .15s", backgroundColor: enabled ? "var(--vscode-button-foreground, #ffffff)" : "var(--vscode-foreground, #cccccc)" });
+    }
+  }
+}
 // 「权限」菜单及其子菜单：超出视口时往上推 / 换方向，保证每一项都在可见区域内（超高时由 VS Code Menu 自带的 max-height = 视口高度 - 35 + 滚动条处理）
 function ocFitMenuToViewport(el) {
   const win = el?.ownerDocument?.defaultView;
@@ -1991,6 +2019,18 @@ var ChatViewPane = class extends ViewPane {
       toAction({ id: "allde.permission.fileScope.workspace", label: "工作区（默认）", tooltip: "整台电脑可读；只能修改这个对话的工作区目录、消息里点名的目录和全局 Skill 目录", checked: ocFileScope === "workspace", run: () => ocSetFileScope("workspace") }),
       toAction({ id: "allde.permission.fileScope.readonly", label: "只读", tooltip: "整台电脑可读，不能修改任何文件", checked: ocFileScope === "readonly", run: () => ocSetFileScope("readonly") })
     ]));
+    // ctxedit-20261210:action 「上下文编辑」：允许 AI 用 edit_context 裁剪 / 折叠自己的上下文（设置 allde.chat.contextEditing）
+    const ocCtxEditOn = this.configurationService.getValue("allde.chat.contextEditing") === true;
+    const ocContextEditAction = toAction({
+      id: "allde.permission.contextEditing",
+      label: OC_CTXEDIT_LABEL,
+      tooltip: ocCtxEditOn ? "\u5df2\u5f00\u542f\uff1aAI \u53ef\u4ee5\u7528 edit_context \u88c1\u6389\u7528\u4e0d\u4e0a\u7684\u5de5\u5177\u8f93\u51fa\u3001\u628a\u505a\u5b8c\u7684\u90e8\u5206\u6298\u53e0\u6210\u6458\u8981\uff0c\u51cf\u5c11\u6bcf\u6b21\u8bf7\u6c42\u7684 token\uff1b\u70b9\u51fb\u5173\u95ed" : "\u70b9\u51fb\u5f00\u542f\uff1a\u5141\u8bb8 AI \u7528 edit_context \u88c1\u6389\u7528\u4e0d\u4e0a\u7684\u5de5\u5177\u8f93\u51fa\u3001\u628a\u505a\u5b8c\u7684\u90e8\u5206\u6298\u53e0\u6210\u6458\u8981\uff0c\u51cf\u5c11 token \u6d88\u8017\uff08\u53ea\u5f71\u54cd\u539f\u751f Chat\uff09",
+      checked: ocCtxEditOn,
+      run: () => {
+        void Promise.resolve(this.configurationService.updateValue("allde.chat.contextEditing", !ocCtxEditOn)).catch((error2) => this.notificationService.error(`\u4fdd\u5b58\u4e0a\u4e0b\u6587\u7f16\u8f91\u5f00\u5173\u5931\u8d25\uff1a${toErrorMessage(error2)}`));
+      }
+    });
+    actions.push(new Separator(), ocContextEditAction);
     actions.push(new Separator(), toAction({
       id: "allde.permission.sandbox",
       label: isWindows ? OC_SANDBOX_LABEL : `${OC_SANDBOX_LABEL}\uff08\u4ec5 Windows\uff09`,
@@ -2022,6 +2062,10 @@ var ChatViewPane = class extends ViewPane {
     try {
       ocDecorateSandboxMenuItem(anchor.ownerDocument, sandboxOn);
       anchor.ownerDocument?.defaultView?.requestAnimationFrame(() => ocDecorateSandboxMenuItem(anchor.ownerDocument, sandboxOn));
+      // ctxedit-20261210:show
+      const ocCtxOn = this.configurationService.getValue("allde.chat.contextEditing") === true;
+      ocDecorateSwitchMenuItem(anchor.ownerDocument, OC_CTXEDIT_LABEL, ocCtxOn);
+      anchor.ownerDocument?.defaultView?.requestAnimationFrame(() => ocDecorateSwitchMenuItem(anchor.ownerDocument, OC_CTXEDIT_LABEL, ocCtxOn));
     } catch {
     }
   }

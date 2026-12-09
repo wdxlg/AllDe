@@ -121,13 +121,30 @@ function getNodePty() {
   throw new Error(`AllDe could not load the bundled node-pty runtime from ${vscode15.env.appRoot}.${detail}`);
 }
 
-function managedShellSpec(protocolToken) {
+function managedShellSpec(protocolToken, ocOptions /* brush-20261210:spec */) {
   if (process.platform === "win32") {
     const bundledBash = bundledGitBashExecutable();
     if (!bundledBash) {
       throw new Error("AllDe managed terminal requires the product-bundled Git Bash runtime. Reinstall or rebuild AllDe; PowerShell fallback is intentionally disabled.");
     }
     const gitRoot = import_node_path30.default.resolve(bundledBash, "..", "..");
+    // brush-20261210:specbrush
+    const ocBrush = ocOptions?.brush ? bundledBrushExecutable() : void 0;
+    if (ocBrush) {
+      return {
+        kind: "bash",
+        flavor: "brush",
+        executable: ocBrush,
+        args: ["--noprofile", "--norc", "--no-config", "-i", "--input-backend", "minimal", "--disable-bracketed-paste", "--disable-color"],
+        env: {
+          PS1: ocBrushPrompt(protocolToken),
+          PROMPT_COMMAND: "",
+          SHELL: ocBrush,
+          ALLDE_GIT_BASH: bundledBash,
+          PATH: withBundledGitPath(gitRoot, process.env.PATH ?? process.env.Path ?? "")
+        }
+      };
+    }
     const protocol = windowsManagedBashProtocol(protocolToken);
     return {
       kind: "bash",
@@ -248,6 +265,47 @@ function withBundledGitPath(gitRoot, existingPath) {
     import_node_path30.default.join(gitRoot, "bin")
   ];
   return [...additions, existingPath].filter(Boolean).join(";");
+}
+
+// brush-20261210:fns 托管终端的 Shell：Windows 默认用随产品附带的 brush（Rust 写的原生 bash 兼容 Shell，开进程比 MSYS 快得多），
+// Git Bash 的工具仍在 PATH 里。以下情况自动用 Git Bash：没有 brush、brush 启动失败、「隔离沙箱」开着、设置 allde.terminal.shell=gitbash、
+// 或命令用了 brush 还不支持的写法（进程替换、select、coproc、disown、wait -n）。
+var cachedBundledBrush;
+function bundledBrushExecutable() {
+  if (process.platform !== "win32") return void 0;
+  if (cachedBundledBrush) {
+    if (import_node_fs23.default.existsSync(cachedBundledBrush)) return cachedBundledBrush;
+    cachedBundledBrush = void 0;
+  }
+  const candidates = [
+    import_node_path30.default.join(__dirname, "..", "runtime", "brush", "brush.exe"),
+    import_node_path30.default.join(vscode15.env.appRoot, "extensions", "allde", "runtime", "brush", "brush.exe")
+  ];
+  for (const candidate of candidates) {
+    if (import_node_fs23.default.existsSync(candidate)) {
+      cachedBundledBrush = candidate;
+      return candidate;
+    }
+  }
+  return void 0;
+}
+function ocManagedShellPreference() {
+  try {
+    return vscode15.workspace.getConfiguration("allde.terminal").get("shell", "auto") === "gitbash" ? "gitbash" : "auto";
+  } catch {
+    return "auto";
+  }
+}
+var OC_BRUSH_UNSUPPORTED_RE = /<\(|>\(|(?:^|[\s;&|(){}])(?:select|coproc|disown)(?=[\s;&|)]|$)|\bwait\s+-n\b/;
+function ocCommandNeedsGitBash(command) {
+  return OC_BRUSH_UNSUPPORTED_RE.test(String(command ?? ""));
+}
+// brush 的输入后端会把回车留在最后一个词里，所以输入行末尾补一个「 #」把它变成注释；以续行符或管道/逻辑运算符结尾的命令走临时脚本
+function ocBrushTypedUnsafe(command) {
+  return /(?:\\|\||&&)\s*$/.test(String(command ?? ""));
+}
+function ocBrushPrompt(protocolToken) {
+  return `\\[\\e]633;AllDe;${protocolToken};W2;$((__allde_seq=\${__allde_seq:-0}+1));$?;\${PIPESTATUS[*]@A};$(printf '%s' "$PWD" | base64 -w0)\\a\\]$ `;
 }
 
 function bashPromptCommand(protocolToken) {
@@ -527,8 +585,28 @@ var ManagedCommandPseudoterminal = class {
     }
   }
   async ensureStarted() {
-    if (!this.startPromise) this.startPromise = this.startPersistentShell();
+    // brush-20261210:start brush 没能进入第一个提示符时，放弃它并在同一个终端里改用 Git Bash
+    if (!this.startPromise) this.startPromise = this.startPersistentShell().catch((error2) => this.ocRetryWithoutBrush(error2));
     return this.startPromise;
+  }
+  async ocRetryWithoutBrush(error2) {
+    if (this.shellFlavor !== "brush" || this.disposed) throw error2;
+    console.error(`[allde-terminal] brush did not start (${error2 instanceof Error ? error2.message : String(error2)}); falling back to Git Bash`);
+    this.ocBrushDisabled = true;
+    const abandoned = this.activePty;
+    if (abandoned) abandoned.__ocAbandoned = true;
+    this.disposeActivePtySubscriptions();
+    this.activePty = void 0;
+    try {
+      abandoned?.kill();
+    } catch {
+    }
+    this.ready = false;
+    this.protocolBuffer = "";
+    this.readyResolver = void 0;
+    this.readyRejecter = void 0;
+    this.shellFlavor = "bash";
+    return this.startPersistentShell();
   }
   async run(command, handlers, captureColumns) {
     await this.ensureStarted();
@@ -541,7 +619,7 @@ var ManagedCommandPseudoterminal = class {
     this.writeDisplay(`${command.replace(/\r?\n/g, "\r\n")}\r
 `);
     const normalizedCommand = command.replace(/[\r\n]+/g, "");
-    this.echoExpectation = normalizedCommand;
+    this.echoExpectation = this.shellFlavor === "brush" ? `${normalizedCommand} #` : normalizedCommand; // brush-20261210:echo
     this.echoMatchIndex = 0;
     this.echoHuntBytesRemaining = MAX_ECHO_HUNT_BYTES;
     this.echoHuntDiscardAll = true;
@@ -564,7 +642,7 @@ var ManagedCommandPseudoterminal = class {
     this.armEchoTimeout();
     try {
       const wireCommand = process.platform === "win32" && this.shellKind === "bash" && !/^\s/.test(command) ? ` ${command}` : command;
-      this.activePty.write(`${wireCommand}\r`);
+      this.activePty.write(this.shellFlavor === "brush" ? `${wireCommand} #\r` : `${wireCommand}\r`); // brush-20261210:wire
     } catch (error2) {
       this.activeCommand = void 0;
       this.resetEchoGate();
@@ -611,9 +689,11 @@ var ManagedCommandPseudoterminal = class {
     await this.openPromise;
     if (this.disposed) throw new Error("The AllDe managed terminal is closed.");
     // AllDe: Low-integrity write sandbox, switched by the 「隔离沙箱」 toggle (chat.agent.sandbox.enabledWindows; ALLDE_SANDBOX_MODE overrides).
+    // brush-20261210:want 沙箱关着、没被设置成 Git Bash、本终端没因 brush 启动失败退回过时，用 brush
+    const ocWantBrush = process.platform === "win32" && !this.ocBrushDisabled && (this.sandboxMode ?? currentManagedSandboxMode()) === "off" && ocManagedShellPreference() === "auto";
     let shell;
     try {
-      shell = applyLowIlSandbox(managedShellSpec(this.protocolToken), {
+      shell = applyLowIlSandbox(managedShellSpec(this.protocolToken, { brush: ocWantBrush /* brush-20261210:callspec */ }), {
         mode: this.sandboxMode ?? currentManagedSandboxMode(),
         writableRoots: managedSandboxWritableRoots(this.sandboxOwnerId)
       });
@@ -625,12 +705,13 @@ var ManagedCommandPseudoterminal = class {
         promptSandboxWorkspaceLabel(error2.missing, failed);
         throw error2;
       }
-      shell = applyLowIlSandbox(managedShellSpec(this.protocolToken), {
+      shell = applyLowIlSandbox(managedShellSpec(this.protocolToken, { brush: ocWantBrush /* brush-20261210:callspec */ }), {
         mode: this.sandboxMode ?? currentManagedSandboxMode(),
         writableRoots: managedSandboxWritableRoots(this.sandboxOwnerId)
       });
     }
     this.shellKind = shell.kind;
+    this.shellFlavor = shell.flavor === "brush" ? "brush" : "bash"; // brush-20261210:flavor
     const env10 = { ...managedProcessEnvironment(), ...shell.env };
     const ptyProcess = getNodePty().spawn(shell.executable, shell.args, {
       name: process.platform === "win32" ? "cmd" : "xterm-256color",
@@ -646,6 +727,7 @@ var ManagedCommandPseudoterminal = class {
       this.handlePtyData(data);
     });
     this.activePtyExitSubscription = ptyProcess.onExit((event) => {
+      if (ptyProcess.__ocAbandoned) return; // brush-20261210:exitguard 启动失败后被放弃的 brush
       setTimeout(() => {
         if (this.activePty === ptyProcess) this.activePty = void 0;
         const activeCommand = this.activeCommand;
@@ -1220,7 +1302,8 @@ function encodingPreludeInsertIndex(command) {
   return -1;
 }
 
-function tempScriptCommand(scriptPath, shellKind) {
+function tempScriptCommand(scriptPath, shellKind, ocRunner /* brush-20261210:tmpcmd */) {
+  if (ocRunner && shellKind !== "powershell" && process.platform === "win32") return `"${ocRunner.replace(/\\/g, "/")}" --noprofile --norc --no-config "${scriptPath.replace(/\\/g, "/")}"`;
   if (shellKind === "powershell") {
     const windowsRoot = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
     const powershell = import_node_path30.default.join(windowsRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -2085,11 +2168,18 @@ var TerminalCommandManager = class {
     this.states.set(id, state);
     attachLease?.();
     try {
+      // brush-20261210:lease 先确保终端已启动，才知道是 brush 还是 Git Bash；brush 不支持的写法交给 Git Bash 跑临时脚本
+      try {
+        await slot.pty.ensureStarted();
+      } catch {
+      }
       const shellKind = slot.pty.shellName;
-      if (/\r|\n/.test(command) || /[^\x00-\x7F]/.test(command) || command.length > 1024 || shellKind !== "powershell" && command.length > MAX_TYPED_COMMAND_CHARS) {
+      const ocOnBrush = slot.pty.shellFlavor === "brush";
+      const ocGitBashOnly = ocOnBrush && ocCommandNeedsGitBash(command);
+      if (ocGitBashOnly || ocOnBrush && ocBrushTypedUnsafe(command) || /\r|\n/.test(command) || /[^\x00-\x7F]/.test(command) || command.length > 1024 || shellKind !== "powershell" && command.length > MAX_TYPED_COMMAND_CHARS) {
         tempScriptPath = writeTempScript(id, command, shellKind, shellKind === "powershell" ? void 0 : slot.pty.scriptStartMarkerStatement());
         state.tempScriptPath = tempScriptPath;
-        execCommand = tempScriptCommand(tempScriptPath, shellKind);
+        execCommand = tempScriptCommand(tempScriptPath, shellKind, ocOnBrush && !ocGitBashOnly ? bundledBrushExecutable() : void 0); // brush-20261210:leasecmd
       }
       const captureColumns = asBoolean2(input[CHAT_CAPTURE_INPUT_KEY], false) && !background ? CHAT_CAPTURE_COLUMNS : void 0;
       await slot.pty.run(execCommand, {
@@ -2186,9 +2276,11 @@ var TerminalCommandManager = class {
     if (process.platform === "win32") {
       const bundledBash = bundledGitBashExecutable();
       if (!bundledBash) throw new Error("AllDe direct compatibility path also requires the product-bundled Git Bash runtime.");
+      // brush-20261210:direct 一次性子进程同样优先用 brush（沙箱关着、命令没用到它不支持的写法时）
+      const ocDirectBrush = ocManagedShellPreference() === "auto" && currentManagedSandboxMode() === "off" && !ocCommandNeedsGitBash(command) ? bundledBrushExecutable() : void 0;
       directShell = "bash";
-      file = bundledBash;
-      args = ["--noprofile", "--norc", "-c", command];
+      file = ocDirectBrush ?? bundledBash;
+      args = ocDirectBrush ? ["--noprofile", "--norc", "--no-config", "-c", command] : ["--noprofile", "--norc", "-c", command];
       const gitRoot = import_node_path30.default.resolve(bundledBash, "..", "..");
       directEnv.PATH = withBundledGitPath(gitRoot, directEnv.PATH ?? directEnv.Path ?? "");
     } else {

@@ -321,7 +321,8 @@ function ocPushAssistantHistory(result, turn) {
   if (usable) {
     const previous = result[result.length - 1];
     if (previous?.role === "user" && typeof replay.user === "string" && replay.user) previous.replayUser = replay.user;
-    result.push({ role: "assistant", content: content || "(empty answer)", replay: replay.messages, replayModel: typeof replay.model === "string" ? replay.model : void 0 });
+    // ctxedit-20261210:push 重放记录的 key 和其中保存的上下文编辑（以后每轮开局由 agent-host 重新应用）
+    result.push({ role: "assistant", content: content || "(empty answer)", replay: replay.messages, replayModel: typeof replay.model === "string" ? replay.model : void 0, ...typeof replay.key === "string" && replay.key ? { turnKey: replay.key } : {}, ...Array.isArray(replay.contextEdits) && replay.contextEdits.length ? { contextEdits: replay.contextEdits } : {} });
     return;
   }
   // replay-fix-20261208:push 失败/中断的轮次没有 alldeReplay：用本轮记下的结构化工具调用重放，再接上已显示的文字
@@ -4214,6 +4215,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         workspaceRoots,
         ...(ocChatWriteRoots ? { writeRoots: ocChatWriteRoots } : {}), // scope-unify-20261208
         history: ocRoundHistory ?? history,
+        // ctxedit-20261210:input 「权限」菜单「上下文编辑」开关
+        ...vscode19.workspace.getConfiguration("allde").get("chat.contextEditing", false) === true ? { contextEditing: true } : {},
         contextCompaction: ocDutyModelTurn ? { auto: false } : {
           auto: ocContextConfig.get("autoCompact", true) !== false,
           // AllDe context-compaction-dsh: 触发点、保留量默认按 dsh 公式由 agent-host 计算；只有用户明确改过设置才传

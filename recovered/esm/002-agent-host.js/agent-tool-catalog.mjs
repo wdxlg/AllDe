@@ -3,6 +3,7 @@
 // module-0029 原样 re-export 这里的常量，对外接口不变。
 
 import { geminiToolSchema, isGeminiStyleTarget, restoreGeminiArguments } from "./gemini-schema.mjs";
+import { CONTEXT_EDIT_TOOL_NAME, contextEditToolDefinition, contextEditInstructions } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
 var MAX_API_TOOLS = 128;
 
 // tool-defer-step01: 工具多时只发核心工具的完整定义，其余只在 tool_search 的说明里列名字，
@@ -275,6 +276,8 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   }
   // dsh-subagents: 子智能体工具（有工作区工具时才提供，与原来一致）
   if (availableTools.some((tool) => tool.name === "read_files")) for (const tool of subagentToolsFor(input2)) if (!availableTools.some((item) => item.name === tool.name)) availableTools.push(tool);
+  // ctxedit-20261210:tool 「上下文编辑」开关打开时，主对话（不含子智能体、值守模型、手动压缩）多一个 edit_context
+  if (input2.contextEditing === true && !input2.subagentToolPolicy && !input2.subagentNode && !input2.compactOnly && input2.dutyModel !== true && !availableTools.some((item) => item.name === CONTEXT_EDIT_TOOL_NAME)) availableTools.push(contextEditToolDefinition());
   // prompt-cache-step02: 工具按名字排序，MCP 列表顺序变化不再让请求前缀（工具定义）失效
   availableTools.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const availableToolNames = new Set(availableTools.map((tool) => tool.name));
@@ -358,6 +361,7 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
     "For large files, prefer targeted line ranges and follow next_start_line only when needed.",
     "Use get_diagnostics for structured editor/language-service errors and warnings, especially after edits or builds."
   ] : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
+  if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
   // tool-awareness-20261206: 工具地图 + 选工具规则。所有可用工具按能力分组写进系统提示，延迟加载的工具标 * 并附一句用途；
   // 规则只提到本轮确实可用的工具。地图过长时先缩短用途说明，再只列名字。
   const ocPolicy = input2.subagentToolPolicy;

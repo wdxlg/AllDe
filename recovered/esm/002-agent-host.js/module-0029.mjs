@@ -10,6 +10,7 @@ import { StdioClientTransport } from "./module-0063.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl } from "./module-0064.mjs";
 import { agentToolResultContent } from "./module-0065.mjs";
 import { buildFreshTurnMessages, steeringYieldResult } from "./agent-turn.mjs";
+import { CONTEXT_EDIT_TOOL_NAME, createContextEditor } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
 import { OC_TEXT_TOOL_PLACEHOLDER, ocTextToolCallResidue, ocStripTextToolCalls, ocRepeatLoopDetected } from "./agent-context.mjs";
 import { createContextCompactor } from "./agent-compaction.mjs";
 import { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody } from "./agent-request.mjs";
@@ -1434,7 +1435,14 @@ function ocTurnReplayResult(input2, messages, cs, finalMessage) {
       step();
     }
     if (size() > 8e6) return {};
-    return { replay: { version: 1, model: input2.model, user: flatten(cs.turnUserMessage.content), messages: out } };
+    // ctxedit-20261210:replay 每份重放记录带一个 key（以后轮次的编辑按它定位），本轮对以前轮次做的编辑一并保存
+    let ocEdits = [];
+    try {
+      ocEdits = cs.ocContextEditor?.persistedEdits?.() ?? [];
+    } catch {
+    }
+    const ocKey = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    return { replay: { version: 1, model: input2.model, key: ocKey, user: flatten(cs.turnUserMessage.content), messages: out, ...ocEdits.length ? { contextEdits: ocEdits } : {} } };
   } catch (error2) {
     console.error(`[agent-host] turn replay capture failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
     return {};
@@ -1620,6 +1628,9 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     }
     // tool-defer-step01: 恢复的检查点里已调用过的延迟工具，先加载定义
     for (const message of messages) for (const call of Array.isArray(message?.tool_calls) ? message.tool_calls : []) if (typeof call?.function?.name === "string") loadDeferredTools([call.function.name]);
+    // ctxedit-20261210:editor
+    const ocContextEditor = availableToolNames.has(CONTEXT_EDIT_TOOL_NAME) ? createContextEditor({ messages, cs, contextWindow }) : void 0;
+    if (ocContextEditor) cs.ocContextEditor = ocContextEditor;
     // prompt-cache-step03: 同一端点+模型+工作区共用的缓存路由键（OpenAI 兼容 Chat Completions）
     const promptCacheKey = anthropic || deepSeek || input2.promptCacheKey === false ? void 0 : typeof input2.promptCacheKey === "string" && input2.promptCacheKey.trim() ? input2.promptCacheKey.trim().slice(0, 64) : `oc-${(0, import_node_crypto.createHash)("sha256").update(JSON.stringify([input2.baseUrl ?? "", input2.model ?? "", input2.workspaceRoot ?? ""])).digest("hex").slice(0, 32)}`;
     if (!cs.turnUserMessage) {
@@ -2335,7 +2346,7 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         return { call, toolName, args };
       });
       const batchStartedAt = Date.now();
-      const baseToolRunner = ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => prepared.ocShortCircuit !== void 0 ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: prepared.ocShortCircuitIsError === true /* loop-hardening-20261204:shortcircuiterr */ }, toolText: prepared.ocShortCircuit, toolImages: [], durationMs: 0 } : !prepared.unavailableReason && prepared.toolName === TOOL_SEARCH_TOOL_NAME ? /*meow:short*/ { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: searchDeferredTools(prepared.args), toolImages: [], durationMs: 0 } : executeToolCall(prepared));
+      const baseToolRunner = ocToolHookWrap(input2, dependencies, emitTrace, async (prepared) => prepared.ocShortCircuit !== void 0 ? { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: prepared.ocShortCircuitIsError === true /* loop-hardening-20261204:shortcircuiterr */ }, toolText: prepared.ocShortCircuit, toolImages: [], durationMs: 0 } : !prepared.unavailableReason && prepared.toolName === CONTEXT_EDIT_TOOL_NAME && ocContextEditor ? /* ctxedit-20261210:run */ (() => { const ocEdit = ocContextEditor.run(prepared.args); return { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: ocEdit.isError }, toolText: ocEdit.text, toolImages: [], durationMs: 0 }; })() : !prepared.unavailableReason && prepared.toolName === TOOL_SEARCH_TOOL_NAME ? /*meow:short*/ { call: prepared.call, toolName: prepared.toolName, toolResult: { isError: false }, toolText: searchDeferredTools(prepared.args), toolImages: [], durationMs: 0 } : executeToolCall(prepared));
       /* loop-hardening-20261204:usebatches */ const completedCalls = await ocRunToolBatches(
         preparedCalls,
         MAX_PARALLEL_TOOL_CALLS,
@@ -2450,6 +2461,15 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           tool_call_id: call.id,
           content: ocTaskCardNudgeText && ocDoneIdx === ocTaskCardNudgeIndex ? spilledText + ocTaskCardNudgeText : spilledText
         });
+      }
+      // ctxedit-20261210:meter 上下文明显变大时，在这批最后一个工具结果末尾提醒一次当前大小
+      if (ocContextEditor && completedCalls.length) {
+        try {
+          const ocMeter = ocContextEditor.meterNudge();
+          const ocLastTool = messages[messages.length - 1];
+          if (ocMeter && ocLastTool?.role === "tool" && typeof ocLastTool.content === "string") ocLastTool.content += `\n\n<system-reminder>${ocMeter}</system-reminder>`;
+        } catch {
+        }
       }
       // duty-fast-settle-20261129: 值守模型在同一轮同时提交最终回复正文与终态 set_todos/update_plan(completed) 时，执行完任务卡更新后直接结束本轮，省去多余的一整轮（40-50s）空回程。
       if (input2.dutyModel === true && typeof message.content === "string" && message.content.trim().length > 0 && completedCalls.length > 0 && completedCalls.every(({ call, toolName, toolResult }) => {

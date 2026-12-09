@@ -76,7 +76,10 @@ function parseHistory(value) {
       content: row.content,
       images: parseImages(row.images, `history[${index}].images`),
       ...replay?.length ? { replay, replayModel: typeof row.replayModel === "string" ? row.replayModel : void 0 } : {},
-      ...row.role === "user" && typeof row.replayUser === "string" && row.replayUser ? { replayUser: row.replayUser } : {}
+      ...row.role === "user" && typeof row.replayUser === "string" && row.replayUser ? { replayUser: row.replayUser } : {},
+      // ctxedit-20261210:hist 重放记录的 key 与以后轮次要重新应用的上下文改动
+      ...row.role === "assistant" && typeof row.turnKey === "string" && row.turnKey ? { turnKey: row.turnKey.slice(0, 80) } : {},
+      ...row.role === "assistant" && Array.isArray(row.contextEdits) && row.contextEdits.length ? { contextEdits: row.contextEdits.filter((edit) => edit && typeof edit === "object" && !Array.isArray(edit)).slice(0, 5e3) } : {}
     };
   });
 }
@@ -303,6 +306,7 @@ function parseAgentRunInput(params) {
     // hark-auto-retry-20261206: 对话出错时整步自动重试的最多次数（0 关闭）
     autoRetry: Number.isInteger(row.autoRetry) ? Math.max(0, Math.min(10, Number(row.autoRetry))) : void 0,
     fullAuto: row.fullAuto === true ? true : void 0, // fullauto-nonstop-20261208
+    contextEditing: row.contextEditing === true ? true : void 0, // ctxedit-20261210:input
     deepSeek: typeof row.deepSeek === "boolean" ? row.deepSeek : void 0,
     imageInput: typeof row.imageInput === "boolean" ? row.imageInput : void 0,
     thinking: row.thinking === "enabled" || row.thinking === "disabled" ? row.thinking : void 0,

@@ -1228,6 +1228,20 @@
           "scope": "application",
           "description": "AllDe 原生 Chat 的工具权限模式（对话面板标题行「权限」按钮）：每次询问 / 自动允许 / 全自动 / 只读。不影响 Bridge 远程调用，Bridge 仍由自身规则与门禁约束。"
         },
+        "allde.chat.contextEditing": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "上下文编辑（ctxedit-20261210:setting）：允许原生 Chat 的 AI 用 edit_context 工具查看自己的上下文、裁掉用不上的工具输出、把做完的部分折叠成摘要，以减少每次请求的 token。也可在对话输入框下方「权限」菜单里用开关切换。已做的编辑在关掉开关后仍保留。"
+        },
+        "allde.terminal.shell": {
+          "type": "string",
+          "enum": ["auto", "gitbash"],
+          "enumDescriptions": ["自动（默认）：Windows 上用随附的 brush（原生 bash 兼容 Shell，开进程快），它不支持的写法、隔离沙箱开启或启动失败时自动用 Git Bash", "始终用随附的 Git Bash"],
+          "default": "auto",
+          "scope": "application",
+          "markdownDescription": "AI 运行终端命令所用的 Shell（brush-20261210:setting）。改动对新开的终端生效。"
+        },
         "allde.chat.fileScope": {
           "type": "string",
           "enum": [
