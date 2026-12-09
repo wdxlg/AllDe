@@ -6,6 +6,7 @@ import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocChatTo
 import { fetchWithExtensionHostPolicyOnce } from "./module-0106.mjs";
 import { ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
 import { globalSkillsDirectory } from "./module-0025.mjs";
+import { ocCollectEditDiagnostics } from "./oc-edit-diagnostics.mjs"; // edit-diag-20261210
 
 // AllDe: allowed roots of a native-chat run when no folder is open: the dialogue's own roots
 // (the selected directory, e.g. user home) plus the global Skill directory that list_skills points to.
@@ -224,7 +225,7 @@ var RuntimeClient = class {
       return;
     }
     // checkpoint-step01: agent-host 在 apply_patch 前后请求扩展用 externalEdit 记录修改
-    if ((response.method === "ide/edit/begin" || response.method === "ide/edit/end" || response.method === "ide/hook") && response.id !== void 0) {
+    if ((response.method === "ide/edit/begin" || response.method === "ide/edit/end" || response.method === "ide/edit/diagnostics" || response.method === "ide/hook") && response.id !== void 0) {
       void this.handleEditNotice(response);
       return;
     }
@@ -480,6 +481,13 @@ var RuntimeClient = class {
       if (request.method === "ide/edit/begin" && typeof context?.onEditBegin === "function") {
         const ticket = await context.onEditBegin(Array.isArray(params.paths) ? params.paths.filter((p) => typeof p === "string") : []);
         result = { ticket: typeof ticket === "string" ? ticket : null };
+      } else if (request.method === "ide/edit/diagnostics") {
+        // edit-diag-20261210: agent-host 写文件后请求被改文件的 LSP 诊断；出错也要回一个结论，agent-host 据此写「未检查」
+        try {
+          result = await ocCollectEditDiagnostics(Array.isArray(params.paths) ? params.paths.filter((p) => typeof p === "string") : [], { since: params.since, root: typeof params.root === "string" ? params.root : void 0, waitMs: params.waitMs, settleMs: params.settleMs });
+        } catch (error2) {
+          result = { files: [], error: error2 instanceof Error ? error2.message : String(error2) };
+        }
       } else if (request.method === "ide/hook") {
         result = typeof context?.onHook === "function" ? await context.onHook(String(params.event ?? ""), params.payload && typeof params.payload === "object" ? params.payload : {}) ?? {} : {};
       } else if (request.method === "ide/edit/end" && typeof context?.onEditEnd === "function") {

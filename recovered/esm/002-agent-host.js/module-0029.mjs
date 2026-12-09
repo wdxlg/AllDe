@@ -48,6 +48,17 @@ var MAX_PARALLEL_TOOL_CALLS = 8;
 // loop-hardening-20261204:consts 同一工具同一参数连续失败：第 3 次提醒模型换做法，第 5 次结束本轮交还用户
 var OC_REPEAT_FAIL_WARN = 3;
 var OC_REPEAT_FAIL_STOP = 5;
+// edit-diag-20261210: 编辑后诊断回填（agent-host 侧）。诊断由扩展收集（esm/000-extension.js/oc-edit-diagnostics.mjs），键的算法与那边一致。
+var OC_EDIT_DIAG_MARK = "[编辑后诊断]";
+var OC_EDIT_DIAG_TOOLS = /* @__PURE__ */ new Set(["apply_patch", "write_files", "write_file", "edit_file", "create_file"]);
+function ocEditDiagKey(file) {
+  return require("node:path").resolve(String(file)).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+function ocEditDiagRel(file, root) {
+  const pathX = require("node:path");
+  const rel = pathX.relative(root, file);
+  return (!rel || rel.startsWith("..") || pathX.isAbsolute(rel) ? file : rel).replace(/\\/g, "/");
+}
 // loop-guard-20261206:consts 按「工具 + 参数」各自计数（A、B 交替也分别累计）：
 // 失败——同一签名累计失败；成功——同一签名返回与上次完全相同的结果（没有进展）。到 3 次提醒模型，到 5 次在对话里问用户继续还是停止；
 // 用户选继续就清零重新计；没有可问的通道（后台 / 值守）时，失败仍按旧规则停止，无进展只提醒不停止。
@@ -2397,6 +2408,48 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         input2.signal?.throwIfAborted();
         console.error(`[agent-host] post-write verification failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
       }
+      // edit-diag-20261210: 写文件成功后，把被改文件的 LSP 诊断附在该次调用结果后面（放在溢出落盘之后追加，不会被截走）；
+      // 语言服务在等待时间内没返回的文件写「诊断：未检查（语言服务未返回）」，绝不当成没有错误。
+      try {
+        if (typeof input2.afterEditDiagnostics === "function") {
+          const ocDiagPath = require("node:path");
+          const ocDiagRoot = ocDiagPath.resolve(String(input2.workspaceRoot || "."));
+          const ocDiagCalls = [];
+          for (const ocItem of completedCalls) {
+            if (!OC_EDIT_DIAG_TOOLS.has(ocItem.toolName) || ocItem.toolResult && ocItem.toolResult.isError) continue;
+            const ocItemText = String(ocItem.toolText ?? "");
+            if (/^(?:apply_patch failed|PERMISSION_DENIED|BLOCKED_BY_HOOK|INVALID_TOOL_ARGUMENTS)/.test(ocItemText) || ocItemText.includes(OC_EDIT_DIAG_MARK)) continue;
+            const ocPrepared = preparedCalls.find((p) => p.call === ocItem.call);
+            const ocItemPaths = [...new Set(ocCollectToolPaths(ocPrepared?.args ?? {}, []).map((p) => ocDiagPath.resolve(ocDiagRoot, p)))];
+            if (ocItemPaths.length) ocDiagCalls.push({ ocItem, ocItemPaths });
+          }
+          if (ocDiagCalls.length) {
+            let ocDiag;
+            let ocDiagReason = "语言服务未返回";
+            try {
+              ocDiag = await input2.afterEditDiagnostics([...new Set(ocDiagCalls.flatMap((x) => x.ocItemPaths))], { since: batchStartedAt, root: ocDiagRoot });
+              if (ocDiag?.error) ocDiagReason = `语言服务未返回：${ocDiag.error}`;
+            } catch (error2) {
+              input2.signal?.throwIfAborted();
+              ocDiagReason = `语言服务未返回：${error2 instanceof Error ? error2.message : String(error2)}`;
+            }
+            if (ocDiag?.disabled !== true) {
+              const ocDiagByKey = new Map((Array.isArray(ocDiag?.files) ? ocDiag.files : []).map((f) => [String(f?.key ?? ""), f]));
+              for (const { ocItem, ocItemPaths } of ocDiagCalls) {
+                const ocLines = ocItemPaths.map((p) => {
+                  const f = ocDiagByKey.get(ocEditDiagKey(p));
+                  return typeof f?.text === "string" && f.text ? f.text : `- ${ocEditDiagRel(p, ocDiagRoot)} 诊断：未检查（${ocDiagReason}）`;
+                });
+                const ocAnyUnchecked = ocLines.some((line) => line.includes("诊断：未检查"));
+                ocItem.ocAfterSpill = `${ocItem.ocAfterSpill ?? ""}\n\n${OC_EDIT_DIAG_MARK}${ocAnyUnchecked ? "（「未检查」表示没有拿到语言服务的结论，不代表没有错误）" : ""}\n${ocLines.join("\n")}`;
+              }
+            }
+          }
+        }
+      } catch (error2) {
+        input2.signal?.throwIfAborted();
+        console.error(`[agent-host] edit diagnostics failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
+      }
       if (ocTokenSettings.digest) {
         for (const ocDone of completedCalls) {
           if (typeof ocDone.toolText !== "string" || ocDone.toolText.length < ocTokenSettings.digestMinChars || ocDone.toolName === "read_files" || ocDone.toolResult?.isError) continue;
@@ -2459,7 +2512,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
         messages.push({
           role: "tool",
           tool_call_id: call.id,
-          content: ocTaskCardNudgeText && ocDoneIdx === ocTaskCardNudgeIndex ? spilledText + ocTaskCardNudgeText : spilledText
+          // edit-diag-20261210 / glob-rules-20261210: 诊断与规则追加在落盘裁剪之后，保证完整送到模型
+          content: (typeof ocDoneItem.ocAfterSpill === "string" && ocDoneItem.ocAfterSpill ? spilledText + ocDoneItem.ocAfterSpill : spilledText) + (ocTaskCardNudgeText && ocDoneIdx === ocTaskCardNudgeIndex ? ocTaskCardNudgeText : "")
         });
       }
       // ctxedit-20261210:meter 上下文明显变大时，在这批最后一个工具结果末尾提醒一次当前大小

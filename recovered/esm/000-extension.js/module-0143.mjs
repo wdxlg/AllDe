@@ -2,6 +2,7 @@ import { EXECUTION_SCOPED_TOOLS } from './collaboration-contracts.mjs';
 import { FairSemaphore, systemPressure } from './concurrency-runtime.mjs';
 import { WorkspaceActivityLedger, editedPathsFromResult, gitUncommittedFiles, looksLikePackagingCommand, patchTargetPaths, readTargetPaths } from './workspace-activity.mjs';
 import { OC_VERIFY_WRITE_TOOLS, createOcVerifyRunner, ocVerifyAppend } from './oc-verify.mjs';
+import { OC_EDIT_DIAG_MARK, OC_EDIT_DIAG_TOOLS, ocCollectEditDiagnostics } from './oc-edit-diagnostics.mjs'; // edit-diag-20261210
 import { ocApprovalKeys, ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
 import { bundledGitBashExecutable } from './module-0165.mjs';
 import { SHADOW_CHECKPOINT_TOOL, ShadowCheckpointStore, isCheckpointedTool } from './shadow-checkpoints.mjs';
@@ -825,11 +826,13 @@ var BridgeToolDispatcher = class {
         };
         extra = { ...extra, signal: mergedAc.signal };
       }
+      const ocDiagSince = Date.now(); // edit-diag-20261210: 只认这次调用开始之后语言服务发布的诊断
       const result = await this.handleToolCallTracked(rawToolName, args, extra);
       canvasResult = result;
       const checkpointed = await this.recordShadowCheckpoint(rawToolName, args, result, activeOwnerId, extra);
       let annotated = await this.annotateWorkspaceActivity(rawToolName, args, checkpointed, activeOwnerId, extra);
       annotated = await this.ocVerifyAfterWrite(rawToolName, args, annotated, activeOwnerId, extra); /*meow:verifycall*/
+      annotated = await this.ocDiagnosticsAfterWrite(rawToolName, args, annotated, extra, ocDiagSince); // edit-diag-20261210
       try {
         const dutyNotice = canvasConsole.dutyPostCallNotice?.(activeOwnerId, canvasActor || ocActorFromExtra(extra), String(rawToolName || ""));
         if (dutyNotice && annotated && Array.isArray(annotated.content)) {
@@ -1081,6 +1084,26 @@ var BridgeToolDispatcher = class {
       return { ...result, content: [...content, { type: "text", text: ocVerifyAppend("", verdict).trim() }] };
     } catch (error) {
       try { this.deps?.log?.(`[verify] skipped: ${error?.message ?? error}`); } catch {}
+      return result;
+    }
+  }
+  /** edit-diag-20261210: 写类工具成功后附上被改文件的 LSP 诊断；语言服务没在等待时间内返回时写「诊断：未检查（语言服务未返回）」。从不抛错、从不改变工具成败。 */
+  async ocDiagnosticsAfterWrite(rawToolName, args, result, extra, since) {
+    try {
+      if (!result || result.isError) return result;
+      const name = this.workspaceToolName(rawToolName);
+      if (!OC_EDIT_DIAG_TOOLS.has(name) || this.isIsolatedFileCall(name, extra)) return result;
+      const content = Array.isArray(result.content) ? result.content : [];
+      if (content.some((part) => part?.type === "text" && String(part.text ?? "").includes(OC_EDIT_DIAG_MARK))) return result;
+      const paths = editedPathsFromResult(args, result);
+      if (!Array.isArray(paths) || !paths.length) return result;
+      const root = this.shadowCheckpointRoot();
+      const diag = await ocCollectEditDiagnostics(paths, { since, root: root || void 0, signal: extra?.signal });
+      if (!diag?.text) return result;
+      if (content[0]?.type === "text") return { ...result, content: [{ ...content[0], text: `${content[0].text}\n\n${diag.text}` }, ...content.slice(1)] };
+      return { ...result, content: [...content, { type: "text", text: diag.text }] };
+    } catch (error) {
+      try { this.deps?.log?.(`[edit-diagnostics] skipped: ${error?.message ?? error}`); } catch {}
       return result;
     }
   }

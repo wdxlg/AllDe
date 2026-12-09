@@ -590,6 +590,13 @@ async function dispatch(method, params) {
           endEdit: runId ? async (ticket) => {
             await requestPeer("ide/edit/end", { runId, ticket }, 15e3, abortController.signal);
           } : void 0,
+          // edit-diag-20261210: 写文件后向扩展要被改文件的 LSP 诊断。扩展自己按（可覆盖的）等待时长收集后一定会回话，
+          // 这里不另设截止时间（0 = 一直等扩展回话，取消仍生效）；options.timeoutMs 可按次覆盖。
+          afterEditDiagnostics: runId ? async (paths, options = {}) => {
+            if (!Array.isArray(paths) || paths.length === 0) return void 0;
+            const timeoutMs = Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) >= 0 ? Number(options.timeoutMs) : 0;
+            return asRecord(await requestPeer("ide/edit/diagnostics", { runId, paths, ...Number.isFinite(Number(options.since)) ? { since: Number(options.since) } : {}, ...typeof options.root === "string" ? { root: options.root } : {}, ...Number.isFinite(Number(options.waitMs)) ? { waitMs: Number(options.waitMs) } : {}, ...Number.isFinite(Number(options.settleMs)) ? { settleMs: Number(options.settleMs) } : {} }, timeoutMs, abortController.signal));
+          } : void 0,
           executeExternalTool: async (name, args, meta) => {
             if (!runId) throw new Error(`IDE-native tool ${name} requires an agent runId.`);
             abortController.signal.throwIfAborted();
