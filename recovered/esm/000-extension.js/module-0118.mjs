@@ -258,6 +258,7 @@ function startTimeMatches(startedAt, actualStartMs) {
 
 function commandLineMatches(provider, commandLine, domain, localPort) {
   const lower = commandLine.toLowerCase();
+  if (provider === "cloudflare-quick") return quickTunnelCommandLineMatches(lower, localPort);
   if (provider === "ngrok") {
     return lower.includes(` ${localPort} `) && (domain === "" || lower.includes(domain.toLowerCase()));
   }
@@ -378,6 +379,103 @@ async function terminateVerifiedCandidate(pid) {
   return !isPidAlive(pid);
 }
 
+/* impl-remote-20261210: Quick Tunnel orphan records. A Quick Tunnel has no lease (several windows may each run one),
+   so each cloudflared we start gets its own record <lease dir>/quick-tunnel-<pid>.json naming the window that owns it
+   (pid + image). On activation / Bridge start / "clean up processes", a record whose owner window is gone and whose
+   process still matches (cloudflared image, our quick-tunnel config file, --url to the same 127.0.0.1 port, start
+   time) is an orphan left by a crash: it would keep forwarding the old trycloudflare address to a port the next
+   Bridge (same fixed route token) may listen on again, so it is ended. */
+var QUICK_TUNNEL_OWNER_PREFIX = "quick-tunnel-";
+
+function quickTunnelOwnerFile(pid) {
+  return import_node_path25.default.join(pathLeaseDirectory(), `${QUICK_TUNNEL_OWNER_PREFIX}${pid}.json`);
+}
+
+function quickTunnelCommandLineMatches(lower, localPort) {
+  if (!lower.includes("tunnel") || !lower.includes("cloudflared-quick-tunnel")) return false;
+  return new RegExp(`--url\\s+"?http://127\\.0\\.0\\.1:${Number(localPort)}(?![0-9])`).test(lower);
+}
+
+function recordQuickTunnelOwnership(record4) {
+  try {
+    if (!record4 || !Number.isInteger(record4.pid) || record4.pid <= 0) return;
+    ensurePrivateDirectory(pathLeaseDirectory());
+    (0, import_node_fs21.writeFileSync)(quickTunnelOwnerFile(record4.pid), JSON.stringify({
+      pid: record4.pid, image: record4.image, provider: "cloudflare-quick", localPort: record4.localPort, startedAt: record4.startedAt,
+      ownerPid: process.pid, ownerImage: import_node_path25.default.basename(process.execPath)
+    }), { mode: 384 });
+  } catch {
+  }
+}
+
+function clearQuickTunnelOwnership(pid) {
+  try {
+    if (Number.isInteger(pid) && pid > 0) removeOwnershipFile(quickTunnelOwnerFile(pid));
+  } catch {
+  }
+}
+
+async function imageOfPid(pid) {
+  try {
+    if (process.platform === "win32") {
+      const { stdout } = await execFileAsync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { windowsHide: true, timeout: 1e4 });
+      const first = stdout.split("\n").map((line) => line.trim()).filter(Boolean)[0] ?? "";
+      return /^"([^"]+)"/.exec(first)?.[1] ?? "";
+    }
+    if (process.platform === "linux") return import_node_path25.default.basename((0, import_node_fs21.readlinkSync)(`/proc/${pid}/exe`));
+    const { stdout } = await execFileAsync("ps", ["-p", String(pid), "-o", "comm="], { timeout: 1e4 });
+    return import_node_path25.default.basename(stdout.trim());
+  } catch {
+    return "";
+  }
+}
+
+async function reclaimStaleQuickTunnels() {
+  const results = [];
+  let names = [];
+  const dir = pathLeaseDirectory();
+  try {
+    names = (0, import_node_fs21.readdirSync)(dir).filter((name) => name.startsWith(QUICK_TUNNEL_OWNER_PREFIX) && name.endsWith(".json"));
+  } catch {
+    return results;
+  }
+  for (const name of names) {
+    const file = import_node_path25.default.join(dir, name);
+    let rec;
+    try { rec = JSON.parse((0, import_node_fs21.readFileSync)(file, "utf8")); } catch { rec = void 0; }
+    if (!rec || !Number.isInteger(rec.pid) || rec.pid <= 0 || typeof rec.image !== "string" || !rec.image || !Number.isInteger(rec.localPort) || rec.localPort <= 0 || !Number.isFinite(rec.startedAt)) {
+      try { removeOwnershipFile(file); } catch {}
+      continue;
+    }
+    if (rec.ownerPid === process.pid) continue;
+    if (!isPidAlive(rec.pid)) {
+      try { removeOwnershipFile(file); } catch {}
+      continue;
+    }
+    if (Number.isInteger(rec.ownerPid) && rec.ownerPid > 0 && isPidAlive(rec.ownerPid)) {
+      const ownerImage = await imageOfPid(rec.ownerPid);
+      if (!ownerImage || !rec.ownerImage || ownerImage.toLowerCase() === String(rec.ownerImage).toLowerCase()) {
+        results.push({ action: "skipped", pid: rec.pid, localPort: rec.localPort, reason: "owner window still running" });
+        continue;
+      }
+    }
+    const verify = process.platform === "win32" ? verifyCandidateWindows : process.platform === "darwin" ? verifyCandidateDarwin : verifyCandidateLinux;
+    const verdict = await verify(rec.pid, { image: rec.image, provider: "cloudflare-quick", domain: "", localPort: rec.localPort, startedAt: rec.startedAt });
+    if (!verdict.verified) {
+      if (/mismatch|does not match|PID reuse|vanished/.test(verdict.reason)) { try { removeOwnershipFile(file); } catch {} }
+      results.push({ action: "skipped", pid: rec.pid, localPort: rec.localPort, reason: verdict.reason });
+      continue;
+    }
+    if (await terminateVerifiedCandidate(rec.pid)) {
+      try { removeOwnershipFile(file); } catch {}
+      results.push({ action: "reclaimed", pid: rec.pid, localPort: rec.localPort, reason: verdict.reason });
+    } else {
+      results.push({ action: "failed", pid: rec.pid, localPort: rec.localPort, reason: "still running and could not be stopped" });
+    }
+  }
+  return results;
+}
+
 async function reclaimStaleTunnelOwner(resources, expectedImage) {
   try {
     const file = tunnelOwnershipFile(resources);
@@ -409,4 +507,4 @@ async function reclaimStaleTunnelOwner(resources, expectedImage) {
     return { action: "skipped", reason: `reclaim error: ${error2 instanceof Error ? error2.message : String(error2)}` };
   }
 }
-export { bridgeTunnelLeaseResources, closeServer, linuxLeaseAddress, win32LeaseName, pathLeaseDirectory, ensurePrivateDirectory, pathLeaseSocket, pathLeaseAddress, listenOnce, probeAlive, fileIdentity, listenPathLease, isBridgeTunnelLeaseConflict, acquireBridgeTunnelLease, tunnelOwnershipFile, recordTunnelOwnership, parseTunnelOwnershipRecord, readTunnelOwnership, removeOwnershipFile, clearTunnelOwnership, isPidAlive, startTimeMatches, commandLineMatches, verifyCandidateWindows, verifyCandidateLinux, parseElapsedTimeMs, verifyCandidateDarwin, terminateVerifiedCandidate, reclaimStaleTunnelOwner, import_node_child_process5, import_node_crypto15, import_node_fs21, import_node_net4, import_node_os5, import_node_path25, import_node_util, execFileAsync, hash, uid, BridgeTunnelLeaseConflictError, OWNERSHIP_START_TIME_SKEW_MS };
+export { recordQuickTunnelOwnership, clearQuickTunnelOwnership, reclaimStaleQuickTunnels, quickTunnelCommandLineMatches, bridgeTunnelLeaseResources, closeServer, linuxLeaseAddress, win32LeaseName, pathLeaseDirectory, ensurePrivateDirectory, pathLeaseSocket, pathLeaseAddress, listenOnce, probeAlive, fileIdentity, listenPathLease, isBridgeTunnelLeaseConflict, acquireBridgeTunnelLease, tunnelOwnershipFile, recordTunnelOwnership, parseTunnelOwnershipRecord, readTunnelOwnership, removeOwnershipFile, clearTunnelOwnership, isPidAlive, startTimeMatches, commandLineMatches, verifyCandidateWindows, verifyCandidateLinux, parseElapsedTimeMs, verifyCandidateDarwin, terminateVerifiedCandidate, reclaimStaleTunnelOwner, import_node_child_process5, import_node_crypto15, import_node_fs21, import_node_net4, import_node_os5, import_node_path25, import_node_util, execFileAsync, hash, uid, BridgeTunnelLeaseConflictError, OWNERSHIP_START_TIME_SKEW_MS };

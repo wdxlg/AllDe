@@ -9,7 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
-import { execFile, execFileSync } from 'child_process';
+import { execFile, execFileSync, spawn } from 'child_process';
 
 export const NATIVE_HELPER_SOURCE = String.raw`// AllDe native helper: does the jobs AllDe used to hand to hidden PowerShell (security suites such as
 // Huorong flag "hidden PowerShell" as a sensitive action). Compiled once with the .NET Framework csc that ships
@@ -23,6 +23,8 @@ export const NATIVE_HELPER_SOURCE = String.raw`// AllDe native helper: does the 
 //   procinfo <pid>          {"CommandLine":...,"CreationDate":"/Date(ms)/"}
 //   hotkey <mods> <vk>      RegisterHotKey; prints READY or FAIL, then HOTKEY per press
 //   spawn-clean <cwd> <exe> [args..]  start a detached process that inherits none of our handles; prints its pid
+//   tunnel-guard <hostPid>  when <hostPid> exits (incl. a crash) or our stdin closes, end the registered tunnel
+//                           processes (stdin lines "+<pid>" watch, "-<pid>" forget, "q" quit without killing)
 using System;
 using System.IO;
 using System.Text;
@@ -57,6 +59,7 @@ static class OcNativeHelper
                 case "procinfo": return ProcInfo(int.Parse(args[1]));
                 case "spawn-clean": return SpawnClean(args); // hark-exit-cleanup2-20261129
                 case "hotkey": return Hotkey(uint.Parse(args[1]), uint.Parse(args[2]));
+                case "tunnel-guard": return TunnelGuard(int.Parse(args[1])); // impl-remote-20261210
             }
             Console.Error.WriteLine("unknown command");
             return 2;
@@ -299,6 +302,69 @@ static class OcNativeHelper
         {
             LogReap("cleanup-kill", pid, all, hit, protect);
             foreach (int id in hit) Kill(id);
+        }
+        return 0;
+    }
+
+    // ---- tunnel guard (impl-remote-20261210; CursorWeb tunnel-guard.js idea, without PowerShell or a Job Object) ----
+    // The extension host starts this once and keeps its stdin pipe. The host exiting (closing AllDe, reloading,
+    // crashing, being killed) either ends the pipe or is seen by waiting on the host process itself; then every
+    // tunnel process the host registered (cloudflared / ngrok / the tailscale funnel CLI, never tailscaled) is ended
+    // with its process tree. Each registered process is opened when registered and kept open, so its PID cannot be
+    // reused by an unrelated process while we watch it.
+    static int TunnelGuard(int hostPid)
+    {
+        Process host;
+        try { host = Process.GetProcessById(hostPid); } catch { return 0; }
+        var watched = new Dictionary<int, Process>();
+        var gate = new object();
+        var fire = new ManualResetEvent(false);
+        bool quit = false;
+        var reader = new Thread(() =>
+        {
+            try
+            {
+                var input = In();
+                string line;
+                while ((line = input.ReadLine()) != null)
+                {
+                    line = line.Trim();
+                    if (line == "q") { lock (gate) quit = true; break; }
+                    if (line.Length < 2) continue;
+                    int pid;
+                    if (!int.TryParse(line.Substring(1), out pid) || pid <= 0) continue;
+                    lock (gate)
+                    {
+                        if (line[0] == '+') { if (!watched.ContainsKey(pid)) { try { watched[pid] = Process.GetProcessById(pid); } catch { } } }
+                        else if (line[0] == '-') { Process p; if (watched.TryGetValue(pid, out p)) { watched.Remove(pid); try { p.Dispose(); } catch { } } }
+                    }
+                    Out.WriteLine("ok " + line);
+                }
+            }
+            catch { }
+            fire.Set();
+        });
+        reader.IsBackground = true;
+        reader.Start();
+        var waiter = new Thread(() => { try { host.WaitForExit(); } catch { } fire.Set(); });
+        waiter.IsBackground = true;
+        waiter.Start();
+        fire.WaitOne();
+        lock (gate)
+        {
+            if (quit) return 0;
+            var targets = new List<int>();
+            foreach (var kv in watched) { try { if (!kv.Value.HasExited) targets.Add(kv.Key); } catch { } }
+            if (targets.Count == 0) return 0;
+            int self = SelfId();
+            List<P> all = null;
+            try { all = Snapshot(); } catch { }
+            var kids = all != null ? Kids(all) : new Dictionary<int, List<P>>();
+            var seen = new HashSet<int>();
+            LogReap("tunnel-guard", hostPid, all, targets, null);
+            foreach (int id in targets) KillTree(id, kids, seen, self);
+            Thread.Sleep(500);
+            foreach (int id in targets) { try { if (!watched[id].HasExited) watched[id].Kill(); } catch { } }
         }
         return 0;
     }
@@ -744,6 +810,79 @@ export async function spawnDetachedClean(file, args = [], options = {}) {
       });
     } catch { resolve(null); }
   });
+}
+
+/** impl-remote-20261210: tunnel guard. One small guard process per extension host watches the host and ends the
+ *  registered tunnel processes (cloudflared, ngrok, the tailscale funnel CLI) the moment the host goes away, crash
+ *  included - without the hidden PowerShell reaper (security suites may block it) and without changing how the
+ *  tunnel itself is spawned (its stdout/stderr and pid stay exactly as before). Windows: native helper
+ *  "tunnel-guard"; elsewhere, or when the helper cannot be built: the same logic in a Node child
+ *  (ELECTRON_RUN_AS_NODE). The guard ends when the host's stdin pipe to it closes, so it never outlives the host.
+ *  ALLDE_NO_TUNNEL_GUARD=1 turns it off. */
+const NODE_TUNNEL_GUARD = `
+const host = Number(process.argv[process.argv.length - 1]); const pids = new Set(); let done = false;
+const fire = () => { if (done) return; done = true; for (const pid of pids) { try { if (process.platform === "win32") require("child_process").spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 10000 }); else process.kill(pid, "SIGKILL"); } catch {} } process.exit(0); };
+let buf = ""; process.stdin.setEncoding("utf8");
+process.stdin.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\\n")) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l === "q") { done = true; process.exit(0); } const n = Number(l.slice(1)); if (Number.isInteger(n) && n > 0) { if (l[0] === "+") pids.add(n); else if (l[0] === "-") pids.delete(n); } } });
+for (const e of ["end", "close", "error"]) process.stdin.on(e, fire);
+setInterval(() => { try { process.kill(host, 0); } catch (e) { if (e && e.code === "ESRCH") fire(); } }, 2000);
+for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) { try { process.on(s, fire); } catch {} }
+`;
+
+export function createTunnelGuard(options = {}) {
+  const log = typeof options.log === 'function' ? options.log : () => {};
+  const pids = new Set();
+  let child = null, starting = false, disposed = false, helperBroken = false, startedAt = 0, retryMs = 1000, retryTimer = null;
+  const off = () => !!(process.env.ALLDE_NO_TUNNEL_GUARD);
+  const send = (line) => { try { if (child && child.stdin && !child.stdin.destroyed) child.stdin.write(line + '\n'); } catch {} };
+  function spawnGuard(file, args, env, kind) {
+    let c;
+    try { c = spawn(file, args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, env, detached: process.platform !== 'win32', cwd: process.env.SystemRoot || os.homedir() }); } catch { return null; }
+    c.on('error', () => {});
+    c.stdin.on('error', () => {});
+    try { c.unref(); } catch {}
+    try { c.stdin.unref?.(); } catch {}
+    c.ocKind = kind;
+    return c;
+  }
+  async function start() {
+    if (child || starting || disposed || off()) return;
+    starting = true;
+    try {
+      let helper = null;
+      if (process.platform === 'win32' && !helperBroken) { try { helper = await ensureNativeHelper(); } catch { helper = null; } }
+      if (disposed || child) return;
+      let c = null;
+      if (helper) c = spawnGuard(helper, ['tunnel-guard', String(process.pid)], process.env, 'native');
+      if (!c) c = spawnGuard(process.execPath, ['-e', NODE_TUNNEL_GUARD, String(process.pid)], { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, 'node');
+      if (!c || !c.pid) return;
+      child = c; startedAt = Date.now();
+      log(`tunnel guard started (${c.ocKind}, pid ${c.pid})`);
+      c.once('exit', (code) => {
+        if (child !== c) return;
+        child = null;
+        if (disposed) return;
+        const quick = Date.now() - startedAt < 5000;
+        if (quick && c.ocKind === 'native') helperBroken = true;
+        log(`tunnel guard exited (${c.ocKind}, code ${code})${pids.size ? '; restarting it' : ''}`);
+        retryMs = quick ? Math.min(retryMs * 2, 60000) : 1000;
+        if (pids.size && !retryTimer) { retryTimer = setTimeout(() => { retryTimer = null; void start(); }, retryMs); retryTimer.unref?.(); }
+      });
+      for (const pid of pids) send('+' + pid);
+    } finally { starting = false; }
+  }
+  return {
+    add(pid) { if (!pid || off()) return; pids.add(pid); if (child) send('+' + pid); else void start(); },
+    delete(pid) { if (!pid) return; pids.delete(pid); send('-' + pid); },
+    /** Stop watching without killing anything (e.g. tests). Normal host exit should NOT call this. */
+    dispose() { disposed = true; send('q'); try { child?.stdin?.end(); } catch {} child = null; },
+    status() { return { running: !!child, kind: child?.ocKind || '', pid: child?.pid || 0, watched: [...pids] }; }
+  };
+}
+
+/** The extension host's single tunnel guard. */
+export function tunnelGuard(options) {
+  return globalThis.__alldeTunnelGuard ??= createTunnelGuard(options);
 }
 
 /** Same as ensureNativeHelperSync without blocking: resolves to the path, or null when it cannot be built. */

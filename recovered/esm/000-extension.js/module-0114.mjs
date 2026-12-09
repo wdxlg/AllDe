@@ -23,12 +23,12 @@ import { generateSkillRunner } from "./module-0045.mjs";
 import { deleteCustomTool, toggleCustomTool } from "./module-0057.mjs";
 import { CUSTOM_TOOLS_DIR_NAME } from "./module-0029.mjs";
 import { BridgeStartError, classifyBridgeStartFailure } from "./module-0157.mjs";
-import { acquireBridgeTunnelLease, bridgeTunnelLeaseResources, clearTunnelOwnership, isBridgeTunnelLeaseConflict, reclaimStaleTunnelOwner, recordTunnelOwnership } from "./module-0118.mjs";
+import { acquireBridgeTunnelLease, bridgeTunnelLeaseResources, clearTunnelOwnership, isBridgeTunnelLeaseConflict, reclaimStaleTunnelOwner, recordTunnelOwnership, recordQuickTunnelOwnership, clearQuickTunnelOwnership, reclaimStaleQuickTunnels } from "./module-0118.mjs";
 import { showBridgeProviderFallbackNotice } from "./module-0113.mjs";
 import { fetchWithExtensionHostFallbacks, resolveExtensionHostProxy } from "./module-0106.mjs";
 import { CLOUDFLARE_EDGE_ROUTE_SETTING, QUICK_TUNNEL_CONFIG_NAME, QUICK_TUNNEL_CONFIG_TEXT, QUICK_TUNNEL_EDGE_TIMEOUT_MS, chooseQuickTunnelRoute, normalizeEdgeRouteSetting, quickTunnelArgs, quickTunnelEdgeTimeoutMs } from "./module-0158.mjs";
 import { startEdgeRelay } from "./module-0159.mjs";
-import { spawnDetachedClean } from "./native-helper.mjs"; /* hark-exit-cleanup2-20261129 */
+import { spawnDetachedClean, tunnelGuard as __ocTunnelGuardOf } from "./native-helper.mjs"; /* hark-exit-cleanup2-20261129; impl-remote-20261210 tunnel guard */
 import { isNgrokEndpointBusy, isNonRetryableNgrokFailure, mayRetryNgrokReplacement, ngrokSessionStatusLine, ngrokStartFailure } from "./module-0115.mjs";
 
 
@@ -1120,6 +1120,7 @@ var BridgeManager = class {
     this.dispatcher.finishNativeChatTask(ownerId, taskId, revision, succeeded, requestId);
   }
   async initialize() {
+    void this.ocReclaimQuickTunnels("startup"); // impl-remote-20261210
     this.tunnelProvider = this.readTunnelProvider(); // hark-routekeep2: mode first, then its saved address
     await this.routeIdentity.initialize();
     this.output.appendLine("[bridge] route identity: durable-commit-v1");
@@ -2595,6 +2596,11 @@ ${error2.message}`;
   }
   /** Remember our tunnel child for the next holder's reclaim (singleton scopes only). */
   recordOwnedTunnel(pid) {
+    /* impl-remote-20261210: Quick Tunnels get a per-process orphan record (no lease scope) */
+    if (this.tunnelProvider === "cloudflare" && pid !== void 0) {
+      this.ocQuickOwnerPid = pid;
+      recordQuickTunnelOwnership({ pid, image: this.currentTunnelImage(), localPort: Number(this.currentLocalPort()) || 0, startedAt: Date.now() });
+    }
     const resources = this.currentTunnelLeaseResources();
     const localPort = this.currentLocalPort();
     if (!resources.length || pid === void 0 || !localPort) {
@@ -2615,6 +2621,7 @@ ${error2.message}`;
   }
   /** Forget our tunnel child (it exited or was stopped); never touches a successor's record. */
   clearOwnedTunnelRecord() {
+    if (this.ocQuickOwnerPid !== void 0) { clearQuickTunnelOwnership(this.ocQuickOwnerPid); this.ocQuickOwnerPid = void 0; }
     if (this.tunnelOwnerResources?.length && this.tunnelOwnerPid !== void 0) {
       clearTunnelOwnership(this.tunnelOwnerResources, this.tunnelOwnerPid);
       this.tunnelOwnerResources = void 0;
@@ -2626,7 +2633,25 @@ ${error2.message}`;
    * survivor cannot be stopped (spawning a duelling second agent for the same
    * reserved endpoint would fail at the edge anyway).
    */
+  /** impl-remote-20261210: end Quick Tunnel cloudflared processes orphaned by a crashed window (see module-0118). */
+  ocReclaimQuickTunnels(reason) {
+    if (this.ocQuickReclaim) return this.ocQuickReclaim;
+    this.ocQuickReclaim = (async () => {
+      let found = 0;
+      try {
+        for (const r of await reclaimStaleQuickTunnels()) {
+          if (r.action === "reclaimed") { found += 1; this.output.appendLine(`[bridge] reclaimed an orphaned Quick Tunnel cloudflared (pid ${r.pid} -> 127.0.0.1:${r.localPort}) left behind by an unclean shutdown (${reason}).`); }
+          else if (r.action === "failed") this.output.appendLine(`[bridge] orphaned Quick Tunnel cloudflared (pid ${r.pid}) ${r.reason} (${reason}).`);
+        }
+      } catch (error2) {
+        this.output.appendLine(`[bridge] Quick Tunnel orphan check failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
+      }
+      return found;
+    })().finally(() => { this.ocQuickReclaim = void 0; });
+    return this.ocQuickReclaim;
+  }
   async reclaimPreviousTunnelOwner() {
+    if (this.tunnelProvider === "cloudflare") await this.ocReclaimQuickTunnels("bridge start");
     const resources = this.currentTunnelLeaseResources();
     if (!resources.length) return;
     const outcome = await reclaimStaleTunnelOwner(resources, this.currentTunnelImage());
@@ -2650,7 +2675,8 @@ ${error2.message}`;
   async cleanupOrphanTunnel() {
     const resources = this.currentTunnelLeaseResources();
     if (!resources.length) {
-      this.output.appendLine("[bridge] cleanup: quick tunnels leave no reclaimable processes; nothing to clean.");
+      const n = await this.ocReclaimQuickTunnels("cleanup");
+      if (!n) this.output.appendLine("[bridge] cleanup: no orphaned Quick Tunnel processes found.");
       return this.getStatus();
     }
     if (this.state === "starting") {
@@ -3003,7 +3029,9 @@ ${error2.message}`;
     this.cloudflareSessionOffline = false;
     this.recordOwnedTunnel(child.pid);
     __ocChildTree.add(child.pid);
-    child.once("exit", () => __ocChildTree.delete(child.pid));
+    /* impl-remote-20261210: the tunnel guard ends this process the moment the extension host dies (crash included) */
+    try { __ocTunnelGuardOf({ log: (s) => this.output.appendLine("[bridge] " + s) }).add(child.pid); } catch {}
+    child.once("exit", () => { __ocChildTree.delete(child.pid); try { __ocTunnelGuardOf().delete(child.pid); } catch {} });
     /* bridge-health-watch: Tailscale Funnel 没有自带的掉线检测——外面已经 502/连不上，面板还显示「正常」。
        每 45 秒从公网地址探一次 /healthz；连续 2 次失败就如实显示并重启 funnel（同一个 ts.net 地址）。 */
     if (isTailscale) {
