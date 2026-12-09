@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fail } from './collaboration-contracts.mjs';
+import { snapshotWorkingTree } from './worktree-merge-files.mjs';
 
 export function canonicalPath(value) {
   let file = path.resolve(value), tail = [];
@@ -59,16 +60,25 @@ export async function planWorkspace(root, isolation, readOnly, worktreeHome, tas
     return { mode: 'single-writer', root, sourceRoot: root, baseRef: null, reason: 'Git/HEAD 不可用，auto 使用协作单写者；不提供 OS 沙箱。' };
   }
   if (isolation === 'single-writer') return { mode: 'single-writer', root, sourceRoot: root, baseRef, hooksPath, reason: '本地明确选择协作单写者；开始时的已有差异单独保留。Git hooks/filters 不执行。' };
-  // 有未提交改动时也照样开独立 worktree（从当前 HEAD 开始），不再退回「一次只让一个人写」；未提交改动不带进副本。
-  const dirtyNote = dirty ? '源工作区有未提交改动，这些改动不在任务副本里；副本从当前 HEAD 开始。' : '';
   if (canonicalPath(repository) !== canonicalPath(root)) {
     if (isolation === 'worktree') fail('TASK_WORKTREE_ROOT_REQUIRED', '请把 Git 仓库根目录登记为任务工作区。');
     return { mode: 'single-writer', root, sourceRoot: root, baseRef, hooksPath, reason: '当前工作区不是 Git 仓库根目录，auto 使用协作单写者。' };
   }
+  // worktree-carry-20261210: 有未提交改动（含暂存和未跟踪、未被忽略的文件）时，先用私有索引把当前工作区做成快照提交，
+  // 副本从这个快照开始，所以副本里看到的就是用户眼前的文件；用户的暂存区不变。任务差异以快照为基线，带进来的改动不算任务改的。
+  let startRef = baseRef, carriedFrom = null, dirtyNote = '';
+  if (dirty) {
+    try {
+      const snapshot = await snapshotWorkingTree((cwd, args, extra = {}) => git(cwd, args, { ...options, timeout: 0, ...extra }), root, { parent: baseRef, message: 'AllDe: carry uncommitted workspace changes into task worktree' });
+      if (snapshot.changed) { startRef = snapshot.commit; carriedFrom = baseRef; dirtyNote = '源工作区的未提交改动（含未跟踪文件）已带进任务副本；'; }
+    } catch (error) {
+      dirtyNote = '未能带入源工作区的未提交改动（' + String(error.gitMessage || error.message).slice(0, 300) + '），副本从当前 HEAD 开始；';
+    }
+  }
   const suffix = attemptId.replace(/[^a-zA-Z0-9_-]/g, '');
-  return { mode: 'worktree', sourceRoot: root, root: path.join(worktreeHome, suffix), baseRef, hooksPath, branch: 'allde/' + taskId.replace(/[^a-zA-Z0-9_-]/g, '') + '/' + suffix, reason: (dirtyNote || '干净 Git 仓库；') + '使用独立任务分支与工作副本。' };
+  return { mode: 'worktree', sourceRoot: root, root: path.join(worktreeHome, suffix), baseRef: startRef, ...(carriedFrom ? { carriedFrom } : {}), hooksPath, branch: 'allde/' + taskId.replace(/[^a-zA-Z0-9_-]/g, '') + '/' + suffix, reason: (dirtyNote || '干净 Git 仓库；') + '使用独立任务分支与工作副本。' };
 }
-// 与 Claude Code / Conductor / Cursor 相同：worktree 只含已提交文件；被 .gitignore 忽略的文件按 .worktreeinclude 清单复制，
+// worktree 从 HEAD 或（有未提交改动时）当前工作区快照开始；被 .gitignore 忽略的文件按 .worktreeinclude 清单复制，
 // 依赖等由 .allde/worktrees.json（兼容 .cursor/worktrees.json）里的准备命令在新副本里安装。
 async function copyWorktreeInclude(plan, executable) {
   const list = path.join(plan.sourceRoot, '.worktreeinclude');
