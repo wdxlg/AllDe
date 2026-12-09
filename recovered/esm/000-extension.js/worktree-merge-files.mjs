@@ -58,6 +58,40 @@ export function isBinaryBuffer(buffer) {
 }
 const sha = buffer => buffer ? crypto.createHash('sha256').update(buffer).digest('hex') : null;
 const same = (a, b) => a === b || (!!a && !!b && a.equals(b));
+/** Line-ending style of a text buffer: 'crlf', 'lf', 'mixed' or 'none' (no newline at all). */
+export function eolStyle(buffer) {
+  let crlf = 0, lf = 0;
+  for (let i = 0; i < buffer.length; i++) if (buffer[i] === 0x0a) { if (i > 0 && buffer[i - 1] === 0x0d) crlf++; else lf++; }
+  return crlf && lf ? 'mixed' : crlf ? 'crlf' : lf ? 'lf' : 'none';
+}
+// Byte-level CRLF <-> LF (0x0d / 0x0a never occur inside multi-byte GBK/Big5/Shift-JIS/UTF-8 sequences).
+function crlfToLf(buffer) {
+  const out = Buffer.allocUnsafe(buffer.length); let n = 0;
+  for (let i = 0; i < buffer.length; i++) { if (buffer[i] === 0x0d && buffer[i + 1] === 0x0a) continue; out[n++] = buffer[i]; }
+  return out.subarray(0, n);
+}
+function lfToCrlf(buffer) {
+  const parts = []; let start = 0;
+  for (let i = 0; i < buffer.length; i++) if (buffer[i] === 0x0a && (i === 0 || buffer[i - 1] !== 0x0d)) { parts.push(buffer.subarray(start, i), Buffer.from([0x0d, 0x0a])); start = i + 1; }
+  parts.push(buffer.subarray(start));
+  return Buffer.concat(parts);
+}
+/**
+ * Git's own eol conversion (core.autocrlf, text/eol attributes) can make the base read back from Git differ from the
+ * files on disk only in line endings. When every side is text with one consistent style, compare and merge on LF and
+ * write the result in the workspace file's own style (else the worktree file's), so such files neither show as changed
+ * nor conflict on every line. Mixed-style or binary content is compared and merged as raw bytes.
+ */
+function textView(oursBytes, baseBytes, theirsBytes) {
+  const present = [oursBytes, baseBytes, theirsBytes].filter(Boolean);
+  if (present.some(isBinaryBuffer)) return null;
+  const styles = [oursBytes, theirsBytes, baseBytes].map(buffer => buffer ? eolStyle(buffer) : null);
+  if (styles.includes('mixed')) return null;
+  if (!styles.includes('crlf')) return null; // all LF / no newline: raw bytes are already comparable
+  const target = styles.find(style => style === 'crlf' || style === 'lf') || 'lf';
+  const norm = buffer => buffer ? crlfToLf(buffer) : null;
+  return { ours: norm(oursBytes), base: norm(baseBytes), theirs: norm(theirsBytes), out: buffer => target === 'crlf' ? lfToCrlf(buffer) : buffer };
+}
 
 function safeRelative(root, rel) {
   if (typeof rel !== 'string' || !rel || rel.includes('\0') || path.isAbsolute(rel) || rel.split(/[\\/]/).some(part => !part || part === '..' || part === '.' || part.toLowerCase() === '.git')) throw Object.assign(new Error('unsafe path in merge: ' + rel), { code: 'MERGE_PATH_INVALID' });
@@ -163,16 +197,18 @@ export async function mergeWorktreeFiles(options) {
     const oursBytes = oursRead ? oursRead.bytes : null;
     item.oursSha = sha(oursBytes); item.theirsSha = sha(theirsBytes); item.baseSha = sha(baseBytes);
     let result;
-    if (same(theirsBytes, baseBytes)) result = { action: 'unchanged' };
-    else if (same(oursBytes, theirsBytes)) result = { action: 'already' };
-    else if (same(oursBytes, baseBytes)) result = theirsBytes ? { action: oursBytes ? 'updated' : 'added', bytes: theirsBytes } : { action: 'deleted' };
+    const view = textView(oursBytes, baseBytes, theirsBytes) || { ours: oursBytes, base: baseBytes, theirs: theirsBytes, out: buffer => buffer };
+    if (same(view.theirs, view.base)) result = { action: 'unchanged' };
+    else if (same(view.ours, view.theirs)) result = { action: 'already' };
+    else if (same(view.ours, view.base)) result = theirsBytes ? (oursBytes ? { action: 'updated', bytes: view.out(view.theirs) } : { action: 'added', bytes: theirsBytes }) : { action: 'deleted' };
     else if (!theirsBytes) result = { action: 'unresolved', reason: oursBytes ? 'deleted-in-worktree-modified-in-workspace' : 'deleted-in-both' };
     else if (!oursBytes) result = baseBytes ? { action: 'unresolved', reason: 'deleted-in-workspace-modified-in-worktree' } : { action: 'added', bytes: theirsBytes };
     else if (isBinaryBuffer(oursBytes) || isBinaryBuffer(theirsBytes) || isBinaryBuffer(baseBytes)) result = { action: 'unresolved', reason: 'binary' };
     else {
-      const merged = await mergeFileBuffers({ ours: oursBytes, base: baseBytes || Buffer.alloc(0), theirs: theirsBytes, labels, executable, env, style });
-      result = merged.conflicts ? { action: 'conflict', conflicts: merged.conflicts, bytes: merged.merged } : { action: 'merged', bytes: merged.merged };
-      if (!merged.conflicts && same(merged.merged, oursBytes)) result = { action: 'already' };
+      const merged = await mergeFileBuffers({ ours: view.ours, base: view.base || Buffer.alloc(0), theirs: view.theirs, labels, executable, env, style });
+      const bytes = view.out(merged.merged);
+      result = merged.conflicts ? { action: 'conflict', conflicts: merged.conflicts, bytes } : { action: 'merged', bytes };
+      if (!merged.conflicts && same(bytes, oursBytes)) result = { action: 'already' };
     }
     Object.assign(item, { action: result.action, ...(result.reason ? { reason: result.reason } : {}), ...(result.conflicts ? { conflicts: result.conflicts } : {}) });
     if (['updated', 'added', 'merged', 'conflict', 'deleted'].includes(result.action)) pending.push({ item, result, full, oursBytes, theirsMode });
