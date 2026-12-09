@@ -176,12 +176,12 @@ function buildFreshTurnMessages(messages, env, deps) {
           ...toolInstructions,
           ...availableToolNames.has("run_command") ? [
             "Use run_command for builds, tests, package managers, development commands, and environment inspection. background defaults to false for commands expected to finish; set it to true only for servers/watchers.",
-            "For a command that remains running, use get_command_output with next_offset to read incremental output, send_command_input only when interaction is required, and cancel_command when the command should stop. Use the exact owner-scoped command_id and do not emulate cancellation by sending Ctrl+C as interactive text. Cancellation is soft-only by default. If force_required=true, force=true still requires host-owned local confirmation; high-risk mutations receive a stronger warning and only the local user can choose Force Stop Anyway.",
+            "Start a server or watcher with run_command background=true and wait_for set to a regex of its ready line (e.g. \"Local:|listening|ready in\") so the call returns once it is ready (or exits) instead of guessing a delay. For a command that remains running, use get_command_output with next_offset to read incremental output (add wait_for, or wait_ms, to block until a match or new output instead of polling), send_command_input only when interaction is required, and cancel_command when the command should stop. Use the exact owner-scoped command_id and do not emulate cancellation by sending Ctrl+C as interactive text. Cancellation is soft-only by default. If force_required=true, force=true still requires host-owned local confirmation; high-risk mutations receive a stronger warning and only the local user can choose Force Stop Anyway.",
             "Treat terminal tool results as the only source of truth about command execution. If run_command or a follow-up terminal tool fails, explicitly say the command was not successfully executed or verified; never present predicted, remembered, or simulated output as observed terminal output.",
             "Do not use shell commands to edit files when apply_patch can express the edit."
           ] : [],
           ...availableToolNames.has("wait") ? [
-            "Use wait to block for a fixed number of milliseconds when a background command needs time to finish or produce more output; prefer one wait sized to the expected work over repeated get_command_output polling."
+            "Use wait to block for a fixed number of milliseconds when a background command needs time to finish or produce more output; prefer one wait sized to the expected work over repeated get_command_output polling. With command_id, wait blocks on that job until it exits, prints (until=\"output\"), or its output matches wait_for."
           ] : []
         ].join("\n")
       }

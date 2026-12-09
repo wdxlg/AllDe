@@ -99,6 +99,8 @@ var IDE_TOOL_DEFINITIONS = [
         execution: { type: "string", enum: ["pty", "direct"], default: "pty", description: "pty (default): the managed persistent Bash terminal. direct: a one-shot bash child process with piped output and no terminal; no echo gate or prompt protocol, stdin closed (no interactive programs), exit code taken from the process. Prefer direct for quick non-interactive commands and scripts." },
         kill_on_timeout: { type: "boolean", default: false, description: "Foreground only: terminate the command (status=killed) when timeout_ms is reached instead of returning status=running. Timed-out foreground commands whose output is not read for 15 minutes are reaped automatically either way." },
         timeout_ms: { type: "integer", minimum: 1e3, maximum: 12e4, default: 5e4, description: "For foreground commands, maximum time to wait before returning status=running (default 50000 so the reply arrives before typical MCP client deadlines). The command is not killed on timeout; continue with get_command_output." },
+        wait_for: { type: "string", minLength: 1, description: "Background only: a regular expression (JavaScript syntax, multiline; an invalid pattern is matched literally) tested against the command's ANSI-stripped output, e.g. \"Local:|listening on|ready in\". run_command returns as soon as it matches, or when the command exits or stops at an input prompt; ready_wait in the result says which (matched|exit|waiting_for_input|timeout) and matched_text shows the match. No time bound unless wait_ms is given." },
+        wait_ms: { type: "integer", minimum: 0, description: "Background only: wait up to this many ms after starting before returning (earlier when wait_for matches or the command exits). Without wait_for and wait_ms run_command returns after about 100 ms." },
         progress_display: { type: "string", enum: ["pinned", "temporary"], default: "temporary", description: "Where this command's live progress bar shows and what it does after the command ends: temporary (default) shows it inline at this run_command step and fades it out about 2 seconds after the command ends; pinned shows it at the bottom of the reply and keeps it there. The bar is bound to the command and updates automatically until it really ends." }
       },
       additionalProperties: false
@@ -125,7 +127,9 @@ var IDE_TOOL_DEFINITIONS = [
         status: { type: "string", enum: ["any", "running", "completed", "failed", "cancelled", "killed"], default: "any", description: "With list: only commands in this state." },
         command_id: { type: "string", minLength: 1, description: "Exact opaque cmd_... token returned by run_command; do not include terminal_id or adjacent output lines. Omit to list commands." },
         offset: { type: "integer", minimum: 0, default: 0, description: "Absolute UTF-8 byte offset into captured output." },
-        max_bytes: { type: "integer", minimum: 1, maximum: 131072, default: 32768, description: "Maximum number of captured UTF-8 bytes to return in this read." }
+        max_bytes: { type: "integer", minimum: 1, maximum: 131072, default: 32768, description: "Maximum number of captured UTF-8 bytes to return in this read." },
+        wait_for: { type: "string", minLength: 1, description: "Optional regular expression (JavaScript syntax, multiline; an invalid pattern is matched literally): before reading, wait until the ANSI-stripped output from offset matches it, or the command exits or stops at an input prompt. returned_because says which; matched_text shows the match. No time bound unless wait_ms is given." },
+        wait_ms: { type: "integer", minimum: 0, description: "Optional: wait up to this many ms before reading. Without wait_for it returns as soon as new output arrives past offset (past what you already read when offset is omitted) or the command exits. Default: no wait." }
       },
       additionalProperties: false
     },
@@ -193,14 +197,16 @@ var IDE_TOOL_DEFINITIONS = [
     title: "Wait",
     vscodeToolName: "allde_wait",
     capability: "execute",
-    description: "Block for a fixed amount of time (ms), then return. Use to let a background command started with run_command (background=true) make progress before reading its output with get_command_output, or to give a server/watcher time to emit more output. Choose one wait long enough for the expected work (e.g. 10_000-30_000 ms for builds, up to 120_000 for slow compiles) instead of polling get_command_output in a tight loop. The wait only sleeps; it does not check command status. With command_id it waits on that run_command job instead: until it exits (or, with until=\"output\", until it prints or stops at an input prompt), up to 5 minutes, and returns its status, exit code and the new output.",
+    description: "Block for a fixed amount of time (ms), then return. Use to let a background command started with run_command (background=true) make progress before reading its output with get_command_output, or to give a server/watcher time to emit more output. Choose one wait long enough for the expected work (e.g. 10_000-30_000 ms for builds, up to 120_000 for slow compiles) instead of polling get_command_output in a tight loop. The wait only sleeps; it does not check command status. With command_id it waits on that run_command job instead: until it exits (or, with until=\"output\", until it prints or stops at an input prompt; or, with wait_for, until its output matches a regular expression such as a server's ready line), and returns its status, exit code and the new output.",
     inputSchema: {
       type: "object",
       properties: { /*meow:waitdef*/
-        ms: { type: "integer", minimum: 100, maximum: 3e5, default: 1e4, description: "Milliseconds to wait (plain sleep when command_id is not given)." },
+        ms: { type: "integer", minimum: 0, default: 1e4, description: "Milliseconds to wait (plain sleep when command_id is not given)." },
         command_id: { type: "string", description: "A run_command job (cmd_...) to wait on." },
-        until: { type: "string", enum: ["exit", "output"], default: "exit", description: "With command_id: return when it exits, or as soon as it prints." },
-        timeout_ms: { type: "integer", minimum: 100, maximum: 3e5, default: 6e4, description: "With command_id: longest wait (default 60000, max 300000)." },
+        until: { type: "string", enum: ["exit", "output"], default: "exit", description: "With command_id: return when it exits, or as soon as it prints. Ignored when wait_for is given." },
+        wait_for: { type: "string", minLength: 1, description: "With command_id: return once the job's ANSI-stripped output from offset matches this regular expression (an invalid pattern is matched literally), or when it exits or stops at an input prompt. No time bound unless wait_ms or timeout_ms is given." },
+        wait_ms: { type: "integer", minimum: 0, description: "With command_id: longest wait in ms (overrides timeout_ms). Given without until or wait_for, it returns as soon as new output arrives." },
+        timeout_ms: { type: "integer", minimum: 0, default: 6e4, description: "With command_id: longest wait (default 60000; no time bound by default when wait_for is given)." },
         offset: { type: "integer", minimum: 0, description: "With command_id: output byte offset to return from (default: what you have not read yet)." }
       },
       additionalProperties: false
@@ -280,7 +286,8 @@ var IDE_TOOL_DEFINITIONS = [
 
 var IDE_TOOL_NAMES = IDE_TOOL_DEFINITIONS.map((tool) => tool.name);
 
-var BRIDGE_EXCLUDED_TOOL_NAMES = /* @__PURE__ */ new Set(["wait"]);
+// impl-term-20261210: wait is now Bridge-safe (it honours the caller's cancellation and wait_ms), so no tool is excluded.
+var BRIDGE_EXCLUDED_TOOL_NAMES = /* @__PURE__ */ new Set([]);
 
 function getIdeToolDefinition(name) {
   return IDE_TOOL_DEFINITIONS.find((tool) => tool.name === name);

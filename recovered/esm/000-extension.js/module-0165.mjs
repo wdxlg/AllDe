@@ -1133,6 +1133,31 @@ function stripAnsi(text2) {
   return text2.replace(/[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d/#&.:=?%@~_]+)*)?\u0007)|(?:(?:\d{1,4}(?:[;:]\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~X]))/g, "");
 }
 
+// impl-term-20261210: readiness waits. wait_for is a JavaScript regex tested on ANSI-stripped output (an invalid pattern
+// is matched literally); wait_ms is a caller-overridable bound. No built-in ceiling: without a bound a wait lasts until
+// the pattern matches, the command exits, it stops at an input prompt, or the caller cancels.
+function ocTermWaitRegex(pattern) {
+  if (typeof pattern !== "string" || !pattern) return null;
+  try {
+    return new RegExp(pattern, "m");
+  } catch {
+    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "m");
+  }
+}
+function ocTermOptMs(value) {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : void 0;
+}
+function ocTermSleep(ms, signal) {
+  return new Promise((settle) => {
+    const timer = setTimeout(done, ms);
+    function done() { clearTimeout(timer); signal?.removeEventListener?.("abort", done); settle(); }
+    signal?.addEventListener?.("abort", done, { once: true });
+  });
+}
+// Overlap re-scanned on each poll so a match split across two output bursts is still found without re-testing everything.
+var OC_TERM_MATCH_OVERLAP = 16384;
+
 var PARTIAL_ANSI_SUFFIX_RE = /[\u001B\u009B](?:[\[()#;?]*[0-9;:]*)?$/;
 
 function ansiEscapeLength(text2, index) {
@@ -1855,7 +1880,7 @@ var TerminalCommandManager = class {
     if (snap.status !== "running") return "none";
     const id = state.id;
     const first = state.waitingInput ? `waiting for input (the output ends at a prompt); answer with send_command_input command_id=${id}, or stop it with cancel_command` : state.background ? "background command still running" : `timeout_ms reached; NOT killed, still running as background job ${id}`;
-    return `${first}; wait command_id=${id} (until="exit"|"output", timeout_ms up to 300000) blocks for the result; get_command_output command_id=${id} offset=${snap.next_offset} reads new output; cancel_command stops it`;
+    return `${first}; wait command_id=${id} (until="exit"|"output", or wait_for=<regex>) blocks for the result; get_command_output command_id=${id} offset=${snap.next_offset} reads new output (add wait_for=<regex> or wait_ms to block until a match or new output); cancel_command stops it`;
   }
   ocJobHeader(state, snap) {
     const lines = [];
@@ -1904,43 +1929,104 @@ var TerminalCommandManager = class {
       return text;
     }
   }
-  /** wait with command_id: block until the job exits (or prints, until="output", or stops at a prompt), max 5 min. */
-  async waitJob(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID) {
-    const state = this.stateForOwner(asString2(input.command_id), ownerId);
-    const until = input.until === "output" ? "output" : "exit";
-    const timeoutMs = asInteger2(input.timeout_ms, asInteger2(input.ms, 6e4, 100, 3e5), 100, 3e5);
-    const from = asInteger2(input.offset, state.ocReadUpTo ?? 0, 0, Number.MAX_SAFE_INTEGER);
+  /**
+   * impl-term-20261210: shared readiness wait. Returns { reason, waited, match } where reason is matched (pattern found in
+   * the ANSI-stripped output from `from`), exit, output (anyOutput: new bytes past `from`), waiting_for_input, timeout
+   * (maxMs elapsed) or aborted (caller cancelled). maxMs undefined = no time bound.
+   */
+  async ocWaitReady(state, { pattern = null, maxMs, anyOutput = false, from = state.totalOutputBytes, signal, prompt = true } = {}) {
     const cfg = this.ocJobConfig();
     const started = Date.now();
-    let reason = "timeout";
+    let scanned = from;
+    const result = (reason, match) => ({ reason, waited: Date.now() - started, match: match ?? null });
+    const test = () => {
+      if (!pattern || state.totalOutputBytes <= scanned) return null;
+      const startAt = Math.max(state.outputStartOffset, from, scanned - OC_TERM_MATCH_OVERLAP);
+      scanned = state.totalOutputBytes;
+      const text = stripAnsi(state.output.subarray(Math.max(0, startAt - state.outputStartOffset)).toString("utf8"));
+      pattern.lastIndex = 0;
+      const hit = pattern.exec(text);
+      return hit ? hit[0] : null;
+    };
     state.ocWaiters = (state.ocWaiters ?? 0) + 1;
     try {
       let lastBytes = state.totalOutputBytes;
       let lastChange = Date.now();
-      while (state.status === "running") {
-        const left = timeoutMs - (Date.now() - started);
-        if (left <= 0) break;
-        if (until === "output" && state.totalOutputBytes > from) {
-          reason = "output";
-          break;
+      for (;;) {
+        const hit = test();
+        if (hit !== null) return result("matched", hit);
+        if (state.status !== "running") {
+          await this.drainPendingOutput(state);
+          const late = test();
+          return late !== null ? result("matched", late) : result("exit");
         }
-        await Promise.race([state.done, new Promise((settle) => setTimeout(settle, Math.min(250, left)))]);
+        if (anyOutput && state.totalOutputBytes > from) {
+          await ocTermSleep(150, signal); // collect the rest of the same burst
+          return result("output");
+        }
+        if (signal?.aborted) return result("aborted");
+        const left = maxMs === void 0 ? 250 : maxMs - (Date.now() - started);
+        if (left <= 0) return result("timeout");
+        await Promise.race([state.done, ocTermSleep(Math.min(250, left), signal)]);
         if (state.totalOutputBytes !== lastBytes) {
           lastBytes = state.totalOutputBytes;
           lastChange = Date.now();
-        } else if (cfg.promptQuietMs && state.kind === "pty" && lastBytes > 0 && Date.now() - lastChange >= cfg.promptQuietMs && ocJobLooksLikePrompt(state.output.subarray(Math.max(0, state.output.length - 600)).toString("utf8"))) {
+        } else if (prompt && state.status === "running" && cfg.promptQuietMs && state.kind === "pty" && lastBytes > 0 && Date.now() - lastChange >= cfg.promptQuietMs && ocJobLooksLikePrompt(state.output.subarray(Math.max(0, state.output.length - 600)).toString("utf8"))) {
+          const last = test();
+          if (last !== null) return result("matched", last);
           state.waitingInput = true;
-          reason = "waiting_for_input";
-          break;
+          return result("waiting_for_input");
         }
-      }
-      if (state.status !== "running") {
-        reason = "exit";
-        await this.drainPendingOutput(state);
       }
     } finally {
       state.ocWaiters -= 1;
     }
+  }
+  /** run_command background=true: without wait_for / wait_ms keep the old ~100 ms snapshot; otherwise wait for readiness. */
+  async ocBackgroundSettle(state, input, signal) {
+    const pattern = ocTermWaitRegex(input?.wait_for);
+    const waitMs = ocTermOptMs(input?.wait_ms);
+    if (!pattern && waitMs === void 0) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return null;
+    }
+    return this.ocWaitReady(state, { pattern, maxMs: waitMs, anyOutput: false, from: 0, signal });
+  }
+  ocReadyLines(ready, input) {
+    if (!ready) return [];
+    return [
+      `ready_wait: ${ready.reason}`,
+      `ready_waited_ms: ${ready.waited}`,
+      ...(typeof input?.wait_for === "string" && input.wait_for ? [`wait_for: ${JSON.stringify(input.wait_for)}`, `matched_text: ${JSON.stringify(ready.match)}`] : [])
+    ];
+  }
+  /** get_command_output with wait_for / wait_ms: wait first (match, new output, exit or prompt), then read as usual. */
+  async getOutputReady(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, signal) {
+    const pattern = ocTermWaitRegex(input?.wait_for);
+    const waitMs = ocTermOptMs(input?.wait_ms);
+    if (input?.list === true || !input?.command_id || !pattern && waitMs === void 0) return this.getOutput(input, ownerId);
+    const state = this.stateForOwner(asString2(input.command_id), ownerId);
+    const explicitOffset = Number.isInteger(input.offset) ? Math.max(0, input.offset) : void 0;
+    const from = pattern ? explicitOffset ?? 0 : explicitOffset ?? state.ocReadUpTo ?? 0;
+    const ready = await this.ocWaitReady(state, { pattern, maxMs: waitMs, anyOutput: !pattern, from, signal });
+    const text = this.getOutput(input, ownerId);
+    const lines = [`returned_because: ${ready.reason}`, `waited_ms: ${ready.waited}`, ...(pattern ? [`wait_for: ${JSON.stringify(input.wait_for)}`, `matched_text: ${JSON.stringify(ready.match)}`] : [])];
+    return text.replace("=== COMMAND_OUTPUT BEGIN ===\n", `=== COMMAND_OUTPUT BEGIN ===\n${lines.join("\n")}\n`);
+  }
+  /** wait with command_id: block until the job exits (or prints, until="output"; or its output matches wait_for; or it stops at a prompt). */
+  async waitJob(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, signal) {
+    const state = this.stateForOwner(asString2(input.command_id), ownerId);
+    const pattern = ocTermWaitRegex(input.wait_for);
+    const waitMsGiven = ocTermOptMs(input.wait_ms);
+    const until = pattern ? "pattern" : input.until === "output" || input.until === void 0 && waitMsGiven !== void 0 ? "output" : "exit";
+    const explicitMs = waitMsGiven ?? ocTermOptMs(input.timeout_ms) ?? ocTermOptMs(input.ms);
+    // impl-term-20261210: default 60 s, overridable without a ceiling; with wait_for the default is no time bound.
+    const timeoutMs = explicitMs !== void 0 ? explicitMs : pattern ? void 0 : 6e4;
+    const from = asInteger2(input.offset, state.ocReadUpTo ?? 0, 0, Number.MAX_SAFE_INTEGER);
+    const cfg = this.ocJobConfig();
+    const started = Date.now();
+    const ready = await this.ocWaitReady(state, { pattern, maxMs: timeoutMs, anyOutput: until === "output", from, signal });
+    const reason = ready.reason;
     const startAt = Math.max(from, state.outputStartOffset);
     const raw = startAt < state.totalOutputBytes ? state.output.subarray(startAt - state.outputStartOffset).toString("utf8") : "";
     const shown = ocJobPresentOutput(raw, { clean: cfg.cleanProgress, maxChars: cfg.inlineChars, headChars: Math.floor(cfg.inlineChars / 4), hint: `read it with get_command_output command_id=${state.id} offset=<byte>` });
@@ -1951,6 +2037,8 @@ var TerminalCommandManager = class {
       `command_id: ${state.id}`,
       `until: ${until}`,
       `returned_because: ${reason}`,
+      ...pattern ? [`wait_for: ${JSON.stringify(input.wait_for)}`, `matched_text: ${JSON.stringify(ready.match)}`] : [],
+      `wait_limit_ms: ${timeoutMs ?? "none"}`,
       `waited_ms: ${Date.now() - started}`,
       `status: ${state.status}`,
       `exit_code: ${state.exitCode ?? "null"}`,
@@ -2060,7 +2148,7 @@ var TerminalCommandManager = class {
     let attached = false;
     try {
       signal?.throwIfAborted();
-      const text = await this.runLeased(input, ownerId, soft.release, () => { attached = true; });
+      const text = await this.runLeased(input, ownerId, soft.release, () => { attached = true; }, signal);
       return warning && typeof text === "string" ? text.replace("=== RUN_COMMAND BEGIN ===\n", `=== RUN_COMMAND BEGIN ===\nconcurrency_warning: ${JSON.stringify(warning)}\n`) : text;
     } finally {
       if (!attached) soft.release?.();
@@ -2134,7 +2222,7 @@ var TerminalCommandManager = class {
     };
     return { release, warning: waited >= 500 ? `已等待同目录其他会话的修改命令结束约 ${Math.round(waited / 1e3)} 秒后执行。` : null };
   }
-  async runLeased(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, processRelease, attachLease) {
+  async runLeased(input, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, processRelease, attachLease, signal) {
     const command = asString2(input.command).trim();
     if (!command) throw new Error("command must be a non-empty string");
     const background = asBoolean2(input.background, false);
@@ -2145,7 +2233,7 @@ var TerminalCommandManager = class {
     if (input.execution === "direct") {
       // run-fix: one-shot child process with piped stdio; no terminal slot, no echo gate, no prompt protocol.
       attachLease?.();
-      return this.runDirect(command, cwdInfo, timeoutMs, ownerId, killOnTimeout, processRelease, background);
+      return this.runDirect(command, cwdInfo, timeoutMs, ownerId, killOnTimeout, processRelease, background, signal, input);
     }
     if (input.execution !== void 0 && input.execution !== "pty") {
       throw new Error(`execution must be "pty" or "direct"`);
@@ -2218,6 +2306,7 @@ var TerminalCommandManager = class {
       this.forceCloseSlot(slot);
       throw error2;
     }
+    let ocReady = null;
     if (!background) {
       const finishedInTime = await this.ocWaitForegroundJob(state, done, timeoutMs); /*meow:fgwait*/
       if (!finishedInTime && state.status === "running") {
@@ -2244,7 +2333,7 @@ var TerminalCommandManager = class {
         else if (state.status === "running") { state.job = true; this.scheduleReap(state); } /*meow:job*/
       }
     } else {
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      ocReady = await this.ocBackgroundSettle(state, input, signal); // impl-term-20261210: wait_for / wait_ms
     }
     if (!background && state.status !== "running") {
       await this.drainPendingOutput(state);
@@ -2264,6 +2353,7 @@ var TerminalCommandManager = class {
       `pipeline_exit_codes: ${snapshot.pipeline_exit_codes === null ? "null" : JSON.stringify(snapshot.pipeline_exit_codes)}`,
       `cwd: ${JSON.stringify(displayCwd)}`,
       `background: ${background}`,
+      ...this.ocReadyLines(ocReady, input),
       `script_bridge: ${tempScriptPath ? JSON.stringify(tempScriptPath) : "null"}`,
       `echo_gate: ${slot.pty.lastGateOutcome}`,
       `echo_gate_released_bytes: ${slot.pty.lastGateReleasedBytes}`,
@@ -2290,7 +2380,7 @@ var TerminalCommandManager = class {
    * keeps running and the command stays pollable via get_command_output, mirroring PTY
    * semantics.
    */
-  async runDirect(command, cwdInfo, timeoutMs, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, killOnTimeout = false, processRelease, background = false) {
+  async runDirect(command, cwdInfo, timeoutMs, ownerId = NATIVE_MANAGED_COMMAND_OWNER_ID, killOnTimeout = false, processRelease, background = false, signal, ocInput) {
     const id = createManagedCommandId();
     let file;
     let args;
@@ -2371,7 +2461,8 @@ var TerminalCommandManager = class {
       this.finishState(state, null, "failed");
       throw error2;
     }
-    if (background) await new Promise((resolve) => setTimeout(resolve, 100));
+    let ocReady = null;
+    if (background) ocReady = await this.ocBackgroundSettle(state, ocInput, signal); // impl-term-20261210: wait_for / wait_ms
     else {
       await Promise.race([done, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
       if (state.status === "running" && killOnTimeout) await this.killState(state, `timeout_ms ${timeoutMs} reached (kill_on_timeout)`);
@@ -2392,6 +2483,7 @@ var TerminalCommandManager = class {
       `exit_code: ${snapshot.exit_code ?? "null"}`,
       `cwd: ${JSON.stringify(state.cwd)}`,
       `background: ${background}`,
+      ...this.ocReadyLines(ocReady, ocInput),
       `script_bridge: ${tempScriptPath ? JSON.stringify(tempScriptPath) : "null"}`,
       `shell_prompt_seq: null`,
       `recovered_by_abort: ${state.recoveredByAbort === true}`,
@@ -2808,14 +2900,20 @@ ${second}`;
         const subscription=cancellationToken?.onCancellationRequested(()=>controller.abort());
         try{return this.terminalResult(name, input, this.terminalManager.ocAppendNotices(await this.terminalManager.run(input, commandOwnerId, controller.signal), commandOwnerId, null) /*meow:nrun*/);}finally{subscription?.dispose();}
       }
-      case "get_command_output":
-        return this.terminalResult(name, input, this.terminalManager.ocAppendNotices(this.terminalManager.getOutput(input, commandOwnerId), commandOwnerId, input.command_id) /*meow:nget*/);
+      case "get_command_output": {
+        const ocAbort=new AbortController();if(cancellationToken?.isCancellationRequested)ocAbort.abort();
+        const ocSub=cancellationToken?.onCancellationRequested(()=>ocAbort.abort());
+        try{return this.terminalResult(name, input, this.terminalManager.ocAppendNotices(await this.terminalManager.getOutputReady(input, commandOwnerId, ocAbort.signal), commandOwnerId, input.command_id) /*meow:nget*/);}finally{ocSub?.dispose();}
+      }
       case "cancel_command":
         return this.terminalResult(name, input, this.terminalManager.ocAppendNotices(await this.terminalManager.cancel(input, commandOwnerId), commandOwnerId, input.command_id) /*meow:ncan*/);
       case "send_command_input":
         return this.terminalResult(name, input, this.terminalManager.ocAppendNotices(this.terminalManager.sendInput(input, commandOwnerId), commandOwnerId, input.command_id) /*meow:nsend*/);
-      case "wait":
-        return toolResult(this.terminalManager.ocAppendNotices(await this.waitImpl(input, commandOwnerId), commandOwnerId, input.command_id)); /*meow:nwait*/
+      case "wait": {
+        const ocAbort=new AbortController();if(cancellationToken?.isCancellationRequested)ocAbort.abort();
+        const ocSub=cancellationToken?.onCancellationRequested(()=>ocAbort.abort());
+        try{return toolResult(this.terminalManager.ocAppendNotices(await this.waitImpl(input, commandOwnerId, ocAbort.signal), commandOwnerId, input.command_id));}finally{ocSub?.dispose();} /*meow:nwait*/
+      }
       case "get_diagnostics":
         return toolResult(getDiagnostics(input));
       case "lsp":
@@ -2842,12 +2940,14 @@ ${second}`;
     } catch {
     }
   }
-  async waitImpl(input, commandOwnerId = NATIVE_MANAGED_COMMAND_OWNER_ID) {
-    /*meow:waitimpl*/ // meow-borrow-20261125: wait with command_id blocks on that run_command job (exit / new output / prompt), max 5 min
-    if (typeof input.command_id === "string" && input.command_id.trim()) return this.terminalManager.waitJob(input, commandOwnerId);
-    const ms = asInteger2(input.ms, asInteger2(input.timeout_ms, 1e4, 100, 3e5), 100, 3e5);
-    await new Promise((settle) => setTimeout(settle, ms));
-    return `Waited ${ms} ms.`;
+  async waitImpl(input, commandOwnerId = NATIVE_MANAGED_COMMAND_OWNER_ID, signal) {
+    /*meow:waitimpl*/ // meow-borrow-20261125: wait with command_id blocks on that run_command job (exit / new output / wait_for match / prompt)
+    if (typeof input.command_id === "string" && input.command_id.trim()) return this.terminalManager.waitJob(input, commandOwnerId, signal);
+    // impl-term-20261210: plain sleep keeps its 10 s default but has no ceiling; a cancelled call returns early.
+    const ms = Math.max(0, ocTermOptMs(input.ms) ?? ocTermOptMs(input.wait_ms) ?? ocTermOptMs(input.timeout_ms) ?? 1e4);
+    const started = Date.now();
+    await ocTermSleep(ms, signal);
+    return signal?.aborted ? `Wait cancelled after ${Date.now() - started} ms.` : `Waited ${ms} ms.`;
   }
   /**
    * Wraps a terminal tool result in the structured result type so the Chat UI shows a compact
