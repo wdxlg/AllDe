@@ -1,3 +1,5 @@
+// pty-open-20261210: how long a new managed terminal may wait for the window to open it before the command runs directly.
+const PTY_OPEN_WAIT_MS = Number(globalThis.process?.env?.ALLDE_PTY_OPEN_WAIT_MS) > 0 ? Number(globalThis.process.env.ALLDE_PTY_OPEN_WAIT_MS) : 2e4;
 import { ChunkRing, acquireResources, canonicalResource } from './concurrency-runtime.mjs';
 /** hark-utf8-r3-20261129: number of UTF-8 continuation bytes at the start (a character cut by the previous page / lost ring head). */
 function ocUtf8LeadSkip(buf) { let i = 0; while (i < buf.length && i < 3 && (buf[i] & 0xC0) === 0x80) i++; return i; }
@@ -1595,6 +1597,14 @@ var TerminalCommandManager = class {
     this.slots.set(slot.id, slot);
     try {
       if (revealManagedTerminalOnRun()) terminal.show(true);
+      // pty-open-20261210: VS Code calls Pseudoterminal.open() only once the window's renderer has created the terminal.
+      // When it never does (window minimized/hidden, renderer busy) the old code awaited openPromise forever and the
+      // MCP call hung with no command started. After PTY_OPEN_WAIT_MS without open(), give up on this terminal; the
+      // caller runs the command as a direct child process instead (the command still runs, nothing is refused).
+      let openTimer;
+      try {
+        await Promise.race([pty.openPromise, new Promise((_, reject) => { openTimer = setTimeout(() => { const e = new Error("terminal was not opened by the window within " + PTY_OPEN_WAIT_MS / 1e3 + " s"); e.code = "PTY_OPEN_TIMEOUT"; reject(e); }, PTY_OPEN_WAIT_MS); openTimer.unref?.(); })]);
+      } finally { clearTimeout(openTimer); }
       await pty.ensureStarted();
       this.scheduleWarmSlot(sandboxMode2);
       return { slot, reused: false, effectiveCwd: this.currentSlotCwd(slot) };
@@ -2313,7 +2323,17 @@ var TerminalCommandManager = class {
     const id = createManagedCommandId();
     let execCommand = command;
     let tempScriptPath;
-    const { slot, reused, effectiveCwd } = await this.acquireTerminal(ownerId, id, cwdInfo);
+    let acquired;
+    try {
+      acquired = await this.acquireTerminal(ownerId, id, cwdInfo);
+    } catch (error2) {
+      if (error2?.code !== "PTY_OPEN_TIMEOUT") throw error2;
+      // pty-open-20261210: fall back to a direct child process rather than hanging the call.
+      try { console.warn("[allde-terminal] " + error2.message + "; running as execution=direct"); } catch {}
+      attachLease?.();
+      return this.runDirect(command, cwdInfo, timeoutMs, ownerId, killOnTimeout, processRelease, background, signal, input);
+    }
+    const { slot, reused, effectiveCwd } = acquired;
     if (slot.closed || slot.busyCommandId !== id) {
       throw new Error("COMMAND_OWNER_RELEASED: command owner session ended before execution started.");
     }
