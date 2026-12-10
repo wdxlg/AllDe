@@ -93,6 +93,62 @@ init_define_ALLDE_BUILD_INFO();
 var import_node_crypto25 = require("node:crypto");
 // AllDe: 每个对话上次发送的 MCP 工具指纹（名称 → 描述+参数哈希），工具变了就在本轮告诉模型
 var ocMcpToolFingerprints = /* @__PURE__ */ new Map();
+// chat-task-context-20261210：本工作区其他智能体任务卡的简报。只读任务卡、不落盘、只放本轮用户消息；
+// 按对话记「实质指纹」（卡 id + 修订号 + 存储状态），自己的卡、心跳和按时间推算的状态都不算变化。
+var ocTaskBriefSeen = /* @__PURE__ */ new Map();
+function ocWorkspaceTaskBrief(store, ownerId) {
+  if (!store?.tasks?.values || typeof ownerId !== "string" || !ownerId) return null;
+  let own = new Set([ownerId]);
+  try { const lineage = store.identityLineage?.(ownerId); if (lineage) own = new Set([...lineage, ownerId]); } catch {}
+  const ts = (v) => typeof v === "number" ? v : Date.parse(String(v || "")) || 0;
+  const cards = [];
+  for (const t of store.tasks.values()) {
+    if (!t || t.displayDeleted || t.state === "cleared" || own.has(t.owner)) continue;
+    let pub; try { pub = store.publicTask(t); } catch { continue; }
+    cards.push({ t, pub, at: ts(t.updatedAt) });
+  }
+  if (!cards.length) { ocTaskBriefSeen.delete(ownerId); return null; }
+  cards.sort((a, b) => b.at - a.at);
+  const fp = cards.map(({ t }) => `${t.id}:${t.revision}:${t.state}`).sort().join("|");
+  const changed = ocTaskBriefSeen.get(ownerId) !== fp;
+  ocTaskBriefSeen.delete(ownerId); ocTaskBriefSeen.set(ownerId, fp);
+  if (ocTaskBriefSeen.size > 300) ocTaskBriefSeen.delete(ocTaskBriefSeen.keys().next().value);
+  const STATE = { running: "进行中", waiting_plan: "待规划", awaiting_user: "等用户回答", awaiting_sync: "等同步（可能已断开）", interrupted: "已中断", completed: "已完成", cancelled: "已取消", blocked: "受阻", failed: "失败" };
+  const clip = (s, n) => { const v = String(s ?? "").replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1) + "…" : v; };
+  const todoText = (d) => clip(d?.content ?? d?.title ?? d?.text ?? d?.step ?? "", 160);
+  const who = (pub, t) => clip(pub.source?.label || t.clientLabel || (pub.originKind === "chat" ? "其他 Chat 对话" : "远端 MCP 智能体"), 40);
+  const when = (at) => at ? new Date(at).toLocaleString("zh-CN", { hour12: false }) : "";
+  const MAX_CARDS = 20, BUDGET = 6000;
+  const lines = [];
+  let used = 0, shown = 0;
+  for (const { t, pub, at } of cards.slice(0, MAX_CARDS)) {
+    const todos = Array.isArray(t.todos) ? t.todos : [];
+    const done = todos.filter((d) => d.status === "completed").length;
+    const cur = todos.find((d) => d.status === "in_progress");
+    let block;
+    if (changed) {
+      const rows = [`### 「${clip(pub.title || t.title || "未命名任务", 80)}」 · ${STATE[pub.state] || pub.state} · ${who(pub, t)}${at ? " · 更新于 " + when(at) : ""}`];
+      if (todos.length) {
+        rows.push(`进度 ${done}/${todos.length}`);
+        for (const d of todos.slice(0, 30)) rows.push(`- [${d.status === "completed" ? "x" : d.status === "in_progress" ? ">" : d.status === "cancelled" ? "-" : " "}] ${todoText(d)}`);
+        if (todos.length > 30) rows.push(`- …另有 ${todos.length - 30} 步`);
+      }
+      const pending = (t.questions || []).filter((q) => q?.status === "pending");
+      for (const q of pending.slice(0, 3)) rows.push(`待用户回答：${clip(q.question ?? q.text ?? q.title ?? "", 160)}`);
+      if ((t.handoffs || []).length) rows.push(`交接过 ${t.handoffs.length} 次`);
+      block = rows.join("\n");
+    } else {
+      block = `- 「${clip(pub.title || t.title || "未命名任务", 60)}」 ${STATE[pub.state] || pub.state}${todos.length ? ` · ${done}/${todos.length}` : ""}${cur ? " · 当前：" + todoText(cur) : ""} · ${who(pub, t)}`;
+    }
+    if (used + block.length > BUDGET && shown) break;
+    lines.push(block); used += block.length + 2; shown++;
+  }
+  const rest = cards.length - shown;
+  const head = changed
+    ? "本工作区其他智能体的任务卡（自上一轮以来有新建或更新，以下是完整摘要，只读参考）："
+    : "本工作区其他智能体的任务卡（自上一轮以来没有变化，以下是概要）：";
+  return { text: [head, "", lines.join(changed ? "\n\n" : "\n"), rest > 0 ? `\n…另有 ${rest} 张较早的卡未列出。` : ""].join("\n").trim(), count: shown, changed };
+}
 
 var vscode19 = __toESM(require("vscode"));
 
@@ -3804,6 +3860,17 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       // AllDe context-fixes step02: 记忆增量（简报缓存之后新增的条目）与任务卡按需创建策略放本轮用户消息，不改 system。
       if (!textMerge && chatTaskPolicyEnabled) ocExtraPromptContext += `\n\n<task_card>\n${ocDutyTurn ? `On-demand task card: Do NOT call set_todos for casual chat, greetings, pure Q&A, or 1-2 quick read-only lookups—reply directly in text. When actually performing a task (file edits, commands, desktop actions, or 3+ step investigation/development), you MUST create a Simplified Chinese card via set_todos(new_task=true, task_title="...", todos=[...]) (batch it with your first work tool_calls or call via MCP), update progress as steps finish, and on completion pass final text + set_todos(lifecycle="completed") together in one duty_report.` : `On-demand task card: No task card has been created yet. Do NOT call set_todos for greetings, casual chat, pure Q&A/explanations, or 1-2 quick read-only lookups. Whenever you actually perform a task (editing/creating files, running commands/builds/tests/desktop actions, delegating subagents, or 3+ step investigation/debugging/development), you MUST call set_todos(new_task=true, task_title="...", todos=[...]) alongside your first work tool call, keep it updated as steps progress, and close it with lifecycle="completed" (or "blocked"/"cancelled" truthfully) before your final answer.`}\n</task_card>`;
       if (typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
+      // chat-task-context-20261210：Chat 规则组里「参考工作区任务卡」开着时，附上本工作区其他智能体任务卡的简报；没有卡就什么都不加
+      try {
+        const ocBriefOn = !textMerge && !ocDutyTurn && Array.isArray(nativeAutomationContext?.active_rules) && nativeAutomationContext.active_rules.some((rule) => rule?.layer === "Chat" && String(rule?.name || "").trim() === "参考工作区任务卡");
+        const ocBrief = ocBriefOn ? ocWorkspaceTaskBrief(chatTaskBridge?.dispatcher?.taskStore, chatTaskOwnerId) : null;
+        if (ocBrief?.text) {
+          ocExtraPromptContext += `\n\n<workspace_tasks>\n${ocBrief.text}\n</workspace_tasks>`;
+          output2.appendLine(`[native-chat] workspace task brief cards=${ocBrief.count} chars=${ocBrief.text.length} changed=${ocBrief.changed}`);
+        }
+      } catch (error2) {
+        output2.appendLine(`[native-chat] workspace task brief failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
+      }
       // meow-borrow-20261125 item1: run_command jobs that finished after the last turn ended /*meow:jobturn*/
       try { const ocJobs = textMerge ? [] : globalThis.__ocTakeJobNotices?.(); if (Array.isArray(ocJobs) && ocJobs.length) ocExtraPromptContext += `\n\n<background_jobs>\nThese run_command jobs finished after your last turn:\n${ocJobs.map((line) => "- " + line).join("\n")}\nRead their output with get_command_output (or wait) if it matters.\n</background_jobs>`; } catch {}
       try {
