@@ -24,7 +24,7 @@ function valid(data, before = null) {
   }
   if (!Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.messageSequence)) fail('STAFF_DATA_INVALID', '员工账本版本无效。');
   for (const key of ['employees', 'runs', 'tasks']) if (new Set(data[key].map(item => item?.id)).size !== data[key].length) fail('STAFF_DATA_INVALID', '员工账本 ID 重复。');
-  for (const employee of data.employees) if (!/^employee_[a-f0-9-]{36}$/.test(employee.id) || !['api', 'mcp'].includes(employee.kind) || !Number.isSafeInteger(employee.version) || !Array.isArray(employee.allowedPaths)) fail('STAFF_DATA_INVALID', '员工配置无效。');
+  for (const employee of data.employees) if (!/^employee_[a-f0-9-]{36}$/.test(employee.id) || !['api', 'mcp', 'chat'].includes(employee.kind) || !Number.isSafeInteger(employee.version) || !Array.isArray(employee.allowedPaths)) fail('STAFF_DATA_INVALID', '员工配置无效。');
   for (const run of data.runs) if (!/^team_[a-f0-9-]{36}$/.test(run.id) || !Array.isArray(run.memberIds) || !Number.isSafeInteger(run.version) || !Number.isSafeInteger(run.nativeRequests) || !Array.isArray(run.integrations)) fail('STAFF_DATA_INVALID', '团队记录无效。');
   for (const task of data.tasks) if (!task.id.startsWith(STAFF_TASK_PREFIX) || !data.runs.some(run => run.id === task.staff?.runId) || !data.employees.some(employee => employee.id === task.staff?.employeeId)) fail('STAFF_DATA_INVALID', '团队任务或员工引用无效。');
   return data;

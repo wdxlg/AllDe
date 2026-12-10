@@ -37,7 +37,7 @@ export function scopePaths(value) {
   return result.includes('.') ? ['.'] : result;
 }
 export function employeeInput(input) {
-  if (!['api', 'mcp'].includes(input.kind)) fail('STAFF_KIND_INVALID', '员工后端必须是 api 或 mcp。');
+  if (!['api', 'mcp', 'chat'].includes(input.kind)) fail('STAFF_KIND_INVALID', '员工后端必须是 api、mcp 或 chat。'); // chat-collab-20261210: chat = AllDe 主对话 Chat 作为成员
   if (typeof input.enabled !== 'boolean' || typeof input.canManage !== 'boolean') fail('STAFF_CONFIG_INVALID', '启用与经理能力必须明确选择。');
   const model = input.kind === 'api' ? modelReference(input.model) : null;
   if (input.kind === 'api' && !model) fail('STAFF_MODEL_REQUIRED', 'API员工须选择现有提供方中的真实模型引用，先用模型/API设置配置账号，不把密钥写进职位。');

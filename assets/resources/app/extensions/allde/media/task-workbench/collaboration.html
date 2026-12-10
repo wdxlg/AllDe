@@ -56,7 +56,7 @@
 <label class="tc-field"><span>新岗位名称</span><input id="tc-role-name" maxlength="60"></label>
 <label class="tc-field"><span>岗位职责</span><textarea id="tc-role-duty" rows="3" placeholder="例如：负责前端页面与交互"></textarea></label>
 </div>
-<label class="tc-field"><span>执行方式</span><select id="tc-kind"><option value="api">模型（可对话、可执行）</option><option value="mcp">外部 MCP 代理（只领任务）</option></select></label>
+<label class="tc-field"><span>执行方式</span><select id="tc-kind"><option value="api">模型（可对话、可执行）</option><option value="mcp">外部 MCP 代理（只领任务）</option><option value="chat">AllDe Chat（主对话：共用模型、记忆和规则）</option></select></label>
 <div class="tc-field" id="tc-model-row"><span>模型</span><input type="hidden" id="tc-model"><div class="tc-mpick"><button type="button" id="tc-model-btn" class="tc-mpick-btn" aria-haspopup="listbox" aria-expanded="false"><span id="tc-model-label" class="tc-mpick-label">选择模型</span><span id="tc-model-group" class="tc-mpick-group"></span><span class="tc-mpick-caret">▾</span></button><div id="tc-model-pop" class="tc-mpick-pop" hidden><div class="tc-mpick-search"><input id="tc-model-search" type="text" placeholder="搜索模型" autocomplete="off" spellcheck="false"></div><div id="tc-model-top" class="tc-mpick-h tc-mpick-top"></div><div id="tc-model-list" class="tc-mpick-list" role="listbox"></div></div></div></div>
 <label class="tc-check"><input id="tc-enabled" type="checkbox" checked><span>启用</span></label>
 <div class="tc-subcard" id="tc-sub-box">

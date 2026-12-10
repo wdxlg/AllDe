@@ -75,7 +75,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const modelGroup=x=>x.group||(x.vendor==='allde-codex'?'Codex':'其他');
   const FOLLOW_CHAT={vendor:'allde-follow-chat',id:'follow-chat',name:'跟随 Chat 当前模型'};/* chat-collab-20261210 */
   const modelName=ref=>{if(ref?.vendor===FOLLOW_CHAT.vendor)return FOLLOW_CHAT.name;const x=findModel(ref);return x?.name||ref?.id||'';};
-  const shortModel=m=>m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?cut(modelName(m.model),22):'未选模型';
+  const shortModel=m=>m.kind==='chat'?'AllDe Chat':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?cut(modelName(m.model),22):'未选模型';
   // 画布上只显示加入团队的成员（team.nodes 里有位置的），成员页里的其他人可随时加进来。
   const nodeExists=k=>!!(localPos[k]||team().nodes?.[k]);
   const nodeKeys=()=>[...new Set([...Object.keys(team().nodes||{}),...Object.keys(localPos)])].filter(nodeExists);
@@ -167,7 +167,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
       if(av){/* collab-employee: 头像（成员页 / 右键「更换头像」上传并裁剪） */const im=svg('image',{x:24,y:(TITLE_H-18)/2,width:18,height:18,class:'tc-node-avatar',preserveAspectRatio:'xMidYMid slice'});im.setAttribute('href',av);g.append(svg('circle',{cx:33,cy:TITLE_H/2,r:10,class:'tc-node-avring'}),im);}
       else{/* collab-style: 没上传头像时用名字首字的圆形头像 */const ic=svg('circle',{cx:33,cy:TITLE_H/2,r:9,class:'tc-node-initial'});ic.style.fill=color;const it=svg('text',{x:33,y:TITLE_H/2+3.8,'text-anchor':'middle',class:'tc-node-initial-text'});it.textContent=initial(m.name);g.append(ic,it);}
       const name=svg('text',{x:nameX,y:TITLE_H/2+4.5,class:'tc-node-name'});name.textContent=fit(m.name,NODE_W-nameX-(allow?30:12)-(stTxt?52:0),13);
-      const modelText=m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?modelName(m.model):'未选模型';
+      const modelText=m.kind==='chat'?'AllDe Chat（跟随 Chat 的模型和记忆）':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?modelName(m.model):'未选模型';
       const nInst=nodeKeysOf(m.memberId).length,full=svg('title');full.textContent=`${m.name}\n${roleName(m.roleId)} · ${modelText}`+(nInst>1?`\n画布上有 ${nInst} 个「${m.name}」节点：各自独立连线；改名字/岗位/模型/启用会同步到每一个，删除只删这一个`:'');g.append(full);
       g.append(name);
       const slotLabel=(x,y,t,anchor)=>{const s=svg('text',{x,y:y+4,class:'tc-slot-label','text-anchor':anchor});s.textContent=t;g.append(s);};
@@ -1348,7 +1348,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
     sel.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '||e.key==='ArrowDown'&&e.altKey){e.preventDefault();sel.dispatchEvent(new MouseEvent('mousedown',{button:0}));}});}}
   
   // ===== 成员状态：发言中 / 执行任务 / 子代理工作中 / 空闲 / 已停用 =====
-  function memberState(m){const busy=data?.team?.busy;if(!m.enabled)return{k:'off',t:'已停用'};if(m.kind!=='api')return{k:'ext',t:'外部成员'};
+  function memberState(m){const busy=data?.team?.busy;if(!m.enabled)return{k:'off',t:'已停用'};if(m.kind!=='api'&&m.kind!=='chat')return{k:'ext',t:'外部成员'};
     if(busy&&!busy.subId&&(busy.memberId===m.id||!busy.nodeId&&busy.templateId===m.id))return{k:'speaking',t:busy.channel===channel?'正在回复':'在别处回复'};
     if(busy&&busy.memberId===m.id&&busy.subId)return{k:'working',t:'子代理工作中'};
     const task=(data.tasks||[]).find(t=>t.status==='running'&&taskOwnedBy(t.id,m));if(task)return{k:'working',t:'执行：'+(task.title||'任务')};
@@ -2102,7 +2102,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
       if(isGroupCh(channel)){
         for(const m of canvasMembers().filter(x=>x.enabled)){
           if(!q||m.name.toLowerCase().includes(q)||roleName(m.roleId).toLowerCase().includes(q)){
-            list.push({id:'mem:'+m.id,kind:'member',memberId:m.id,insert:'@'+m.name+' ',name:m.name,desc:m.kind==='api'?roleName(m.roleId):'外部 MCP'});
+            list.push({id:'mem:'+m.id,kind:'member',memberId:m.id,insert:'@'+m.name+' ',name:m.name,desc:m.kind==='api'||m.kind==='chat'?roleName(m.roleId):'外部 MCP'});
           }
         }
       }
@@ -2324,7 +2324,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   const score = (g) => g.items.reduce((s, a) => s + (a.needs ? 100 : 0) + (a.status === 'working' ? 10 : a.status === 'offline' ? 0 : 3), 0);
   function groupSize(g) { const n = g.items.length, cols = Math.max(1, Math.min(3, n)), rows = Math.max(1, Math.ceil(n / cols)); return { w: Math.max(240, PAD * 2 + cols * CARD_W + (cols - 1) * GAP), h: n ? HEAD + rows * (CARD_H + GAP) - GAP + PAD : HEAD + 8, cols }; }
   const memberId = (a) => String(a?.key || '').startsWith('member:') ? String(a.key).slice(7) : null;
-  const asNode = (a) => { const id = memberId(a); return !!id && a.kind === 'api' && !!CV.memberBox(id); };
+  const asNode = (a) => { const id = memberId(a); return !!id && (a.kind === 'api' || a.kind === 'chat') && !!CV.memberBox(id); };
   let autoPlaced = {}, autoWs = null;
   function layout() {
     // The editable member graph is drawn from team.nodes. A connected AI is not a membership record.

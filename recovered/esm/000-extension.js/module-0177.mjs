@@ -3282,6 +3282,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   // 人设与规则由协作侧按成员自己的设定传入，不读 Chat 规则中心的人设）
   try {
     try { if (!globalThis.__ocLastChatModel) { const ocSaved = context?.globalState?.get?.("allde.lastChatModel"); if (ocSaved && typeof ocSaved.vendor === "string" && typeof ocSaved.id === "string") globalThis.__ocLastChatModel = ocSaved; } } catch {} // chat-collab-20261210
+    globalThis.__ocWorkspaceTaskBrief = (owner) => ocWorkspaceTaskBrief(chatTaskBridge?.dispatcher?.taskStore, owner); // chat-collab-20261210: 协作成员也用同一份任务卡简报
     if (chatTaskBridge) chatTaskBridge.collabAgentEngine = createCollabAgentEngine({
       runtime,
       output: output2,
@@ -4823,7 +4824,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       // 团队协作 @chat 转来的消息：把这次回复的文字同步回团队聊天
       globalThis.__ocCurrentToolToken = request?.toolInvocationToken;
       const ocMirror = globalThis.__ocTeamChatMirror; let ocMirrorBuf = null;
-      if (ocMirror && String(request?.prompt || '').trim() === ocMirror.query && Date.now() - ocMirror.time < 120e3) {
+      if (ocMirror && String(request?.prompt || '').trim() === ocMirror.query && Date.now() - ocMirror.time < 30 * 60e3 /* chat-collab-20261210: Chat 忙时转发会排队，放宽到 30 分钟（按全文精确匹配） */) {
         globalThis.__ocTeamChatMirror = null; ocMirrorBuf = []; const base = stream;
         stream = new Proxy(base, { get(t, k) { if (k === 'markdown') return v => { try { ocMirrorBuf.push(typeof v === 'string' ? v : v?.value ?? ''); } catch {} return t.markdown(v); }; const x = t[k]; return typeof x === 'function' ? x.bind(t) : x; } });
       }

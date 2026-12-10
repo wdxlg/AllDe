@@ -425,7 +425,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     const activeTasks=new Set([...(workers.active?.keys?.()||[]),...(staffWorkers.active?.keys?.()||[])]);
     for(const pid of order){let team,members;try{team=teamLoad(pid);if(!Object.keys(team.nodes||{}).length)continue;members=teamMembers(pid);}catch{continue;}
       const busy=teamBusy.get(pid);
-      for(const m of members){if(m.kind!=='api'||!teamOnCanvas(team,m.id)||seen.has(m.id))continue;seen.add(m.id);
+      for(const m of members){if((m.kind!=='api'&&m.kind!=='chat')||!teamOnCanvas(team,m.id)||seen.has(m.id))continue;seen.add(m.id);
         const runningTask=team.chat.find(x=>x.kind==='task'&&x.assignee===m.id&&x.taskId&&activeTasks.has(x.taskId));
         const speaking=busy&&busy.memberId===m.id;
         const last=[...team.chat].reverse().find(x=>x.from===m.id);
@@ -593,7 +593,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     member={...member,__tools:[...mcpTools,...localTools],__root:wsRoot,__perm:permMode,__channel:channel,__teamId:tid};
     const name=x=>members.find(m=>m.id===x)?.name||x,rel=teamAgentRelations(team,member),dm=String(channel).startsWith('dm:'),sub=subSettings(team,member.id);
     const chSubOpts=chatSubagentsOf(tid,channel,team,sub);
-    const roster=members.filter(m=>m.enabled).map(m=>`- @${m.name}（${m.roleName}）${m.id===member.id?' 【你自己】':rel.up.includes(m.id)?' 【你的上级】':rel.down.includes(m.id)?' 【你的下级】':rel.peers.includes(m.id)?' 【同级】':''}${m.roleInstructions?'：'+String(m.roleInstructions).replace(/\s+/g,' ').slice(0,80):''}`).join('\n')+'\n- @chat（AllDe 主对话 Chat：和团队共用项目记忆、规则和任务卡；需要它接手或帮忙时，在群聊回复里写 @chat 加具体要求）';/* chat-collab-20261210 */
+    const roster=members.filter(m=>m.enabled).map(m=>`- @${m.name}（${m.roleName}）${m.id===member.id?' 【你自己】':rel.up.includes(m.id)?' 【你的上级】':rel.down.includes(m.id)?' 【你的下级】':rel.peers.includes(m.id)?' 【同级】':''}${m.roleInstructions?'：'+String(m.roleInstructions).replace(/\s+/g,' ').slice(0,80):''}`).join('\n')+(members.some(m=>m.kind==='chat')?'':'\n- @chat（AllDe 主对话 Chat：和团队共用项目记忆、规则和任务卡；需要它接手或帮忙时，在群聊回复里写 @chat 加具体要求）');/* chat-collab-20261210 */
     const vis=visibleTo(team,member.id,channel);
     const lastUser=[...vis].reverse().find(m=>m.from==='user');
     const recentAttachments=Array.isArray(parityOpts.attachments)?parityOpts.attachments:(Array.isArray(lastUser?.attachments)?lastUser.attachments:[]);
@@ -848,7 +848,28 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     return {sandbox:chatSandbox(task.workspaceId,ch,team),roots,channel:ch};}
   workers.sandboxFor=teamTaskSandbox;staffWorkers.sandboxFor=teamTaskSandbox;
   const slimTrace=tr=>(Array.isArray(tr)?tr:[]).slice(-40).map(x=>({...x,text:x.text?clip(x.text,1500):x.text,input:x.input?clip(x.input,800):x.input,output:x.output?clip(x.output,1500):x.output}));
+  /* chat-collab-20261210: 「AllDe Chat」成员（kind:'chat'）= 主对话 Chat 本身：用 Chat 的模型、记忆、规则和工具回答；
+     转发一条一条排队（Chat 同一时间只接一条转发），回复从 Chat 同步回来；30 分钟没回复算失败。 */
+  let chatFwdChain=Promise.resolve();
+  function chatForward(query,cts){query=String(query||'').trim().slice(0,12000);
+    const run=()=>new Promise((resolve,reject)=>{if(cts?.token?.isCancellationRequested)return reject(Error('已取消'));let done=false,sub=null;
+      const clear=()=>{if(globalThis.__ocTeamChatMirror?.query===query)globalThis.__ocTeamChatMirror=null;};
+      const fin=(fn,v)=>{if(done)return;done=true;clearTimeout(timer);try{sub?.dispose?.();}catch{}fn(v);};
+      const timer=setTimeout(()=>{clear();fin(reject,Error('Chat 30 分钟内没有回复'));},30*60e3);
+      sub=cts?.token?.onCancellationRequested?.(()=>{clear();fin(reject,Error('已取消'));})||null;
+      globalThis.__ocTeamChatMirror={query,time:Date.now(),done:r=>fin(resolve,String(r||'').trim())};
+      Promise.resolve(vscode.commands.executeCommand('workbench.action.chat.open',{query,isPartialQuery:false})).catch(e=>{clear();fin(reject,e instanceof Error?e:Error(String(e)));});});
+    const p=chatFwdChain.then(run,run);chatFwdChain=p.catch(()=>{});return p;}
+  async function teamAskChat(id,member,members,channel,cts){const team=teamLoad(id),name=x=>members.find(m=>m.id===x)?.name||x,rel=teamAgentRelations(team,member);
+    const hist=visibleTo(team,member.id,channel).filter(m=>m.from!=='system').slice(-12).map(m=>'['+speaker(m,name,team)+'] '+String(m.text||'').slice(0,1500)).join('\n');
+    const roster=members.filter(m=>m.enabled&&m.id!==member.id).map(m=>'@'+m.name+'（'+m.roleName+'）').join('、')||'无';
+    const q='【团队协作】你在团队里的身份是「'+member.name+'」（'+(member.roleName||'成员')+'）。上级：'+(rel.up.map(name).join('、')||'无')+'；下级：'+(rel.down.map(name).join('、')||'无')+'；可点名：'+roster+'。\n你的回复会发回团队群聊；要别人配合就写 @名字，要派异步任务就单独一行写「#任务 @名字 标题：要求」。\n\n最近的团队对话：\n'+(hist||'（暂无）')+'\n\n现在轮到你回复并处理。';
+    return chatForward(q,cts);}
   async function teamCreateTask(id,member,title,goal,by,channel,extra={}){
+    if(member.kind==='chat'){/* chat-collab-20261210: 派给 Chat 成员的任务直接交给 Chat 去做，不建原生 worker 任务 */const byName=by==='user'?'用户':(teamMembers(id).find(m=>m.id===by)?.name||teamAgents(id).find(m=>m.id===by)?.name||by);
+      teamPush(id,{from:by,kind:'chat',text:'派给 '+member.name+'：'+title+'\n'+goal,channel,to:[]});
+      void chatForward('【团队协作任务】'+byName+' 派给你（你在团队里的身份是「'+member.name+'」）：'+title+'\n'+goal+'\n\n做完后简短回报结果。',null).then(r=>teamPush(id,{from:member.id,kind:'chat',text:r||'（Chat 没有文字回复）',channel,to:[]})).catch(e=>sysMsg(id,channel,member.name+' 没接到任务：'+e.message));
+      return null;}
     member={...member,model:portsEffective(id,member)?.model||member.model};
     const dependencies=[],wait=String(goal).match(/[（(]\s*等待\s*[:：]\s*([^）)]+)[）)]\s*$/);
     if(wait){goal=goal.slice(0,wait.index).trim()||goal;const names=wait[1].split(/[、,，]/).map(s=>s.trim()).filter(Boolean),mine=new Set(teamLoad(id).chat.filter(x=>x.kind==='task'&&x.taskId).map(x=>x.taskId)),all=service.snapshot(id).tasks||[],miss=[];
@@ -900,9 +921,9 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           continue;}
         const member=members.find(m=>m.id===step.to);if(!member)continue;
         if(!member.enabled){sysMsg(id,channel,`${member.name} 已停用，没有回复。`);continue;}
-        if(member.kind!=='api'||!member.model){sysMsg(id,channel,`${member.name} 是外部 MCP 成员，不能直接聊天；给它派任务即可。`);continue;}
+        if(member.kind!=='chat'&&(member.kind!=='api'||!member.model)){sysMsg(id,channel,`${member.name} 是外部 MCP 成员，不能直接聊天；给它派任务即可。`);continue;}
         teamBusy.set(id,{memberId:member.id,nodeId:member.nodeId||null,templateId:member.memberId||member.id,name:member.name,channel});postAll();calls++;
-        let reply;try{reply=await teamAsk(member,members,teamLoad(id),channel,cts,!dm&&leaderSet.has(member.id),'',{audience:dm?null:step.audience||null});}catch(error){if(cts.token.isCancellationRequested)break;(sysMsg(id,channel,`${member.name} 回复失败：${error.message}`),void ocOsNotify('团队协作：'+member.name+' 回复失败',error.message,'error'));continue;}
+        let reply;try{reply=member.kind==='chat'?await teamAskChat(id,member,members,channel,cts):await teamAsk(member,members,teamLoad(id),channel,cts,!dm&&leaderSet.has(member.id),'',{audience:dm?null:step.audience||null});}catch(error){if(cts.token.isCancellationRequested)break;(sysMsg(id,channel,`${member.name} 回复失败：${error.message}`),void ocOsNotify('团队协作：'+member.name+' 回复失败',error.message,'error'));continue;}
         if(!reply)continue;
         if(leaderSet.has(member.id)&&/^\s*#结束\s*$/.test(reply))continue;/* 组长无需补充 */
         const team=teamLoad(id),rel=teamAgentRelations(team,member),linked=new Set([...rel.up,...rel.down,...rel.peers]);
@@ -912,7 +933,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         const to=dm?[]:[...new Set([...mentioned.map(x=>x.id),...(step.audience||[])])];
         teamPush(id,{from:member.id,kind:'chat',text:reply,channel,to});
         /* chat-collab-20261210: 成员在群聊里 @chat = 把请求转给 AllDe 主对话 Chat（同用户 @chat），Chat 的回复同步回这里 */
-        if(!dm&&/(^|\s)@chat(?=\s|$|[，,：:])/i.test(body)){const q=body.replace(/(^|\s)@chat(?=\s|$|[，,：:])/ig,'$1').trim();if(q){const pend=globalThis.__ocTeamChatMirror;if(pend&&Date.now()-(pend.time||0)<120e3)sysMsg(id,channel,`Chat 还在处理上一条转发，${member.name} 的 @chat 没有发出。`);else{const ch0=channel,query=`协作成员「${member.name}」（${member.roleName||'成员'}）在团队对话里请你处理：\n${q}`.trim();globalThis.__ocTeamChatMirror={query,time:Date.now(),done:r=>{r=String(r||'').trim();teamPush(id,{from:'chat',kind:'chat',text:r||'（Chat 没有文字回复）',channel:ch0,to:[]});}};try{await vscode.commands.executeCommand('workbench.action.chat.open',{query,isPartialQuery:false});sysMsg(id,ch0,`已把 ${member.name} 的请求转给 Chat。`);}catch(error){globalThis.__ocTeamChatMirror=null;sysMsg(id,ch0,'发到 Chat 失败：'+error.message);}}}}
+        if(!dm&&!members.some(x=>x.kind==='chat')&&/(^|\s)@chat(?=\s|$|[，,：:])/i.test(body)){const q=body.replace(/(^|\s)@chat(?=\s|$|[，,：:])/ig,'$1').trim();if(q){const pend=globalThis.__ocTeamChatMirror;if(pend&&Date.now()-(pend.time||0)<120e3)sysMsg(id,channel,`Chat 还在处理上一条转发，${member.name} 的 @chat 没有发出。`);else{const ch0=channel,query=`协作成员「${member.name}」（${member.roleName||'成员'}）在团队对话里请你处理：\n${q}`.trim();globalThis.__ocTeamChatMirror={query,time:Date.now(),done:r=>{r=String(r||'').trim();teamPush(id,{from:'chat',kind:'chat',text:r||'（Chat 没有文字回复）',channel:ch0,to:[]});}};try{await vscode.commands.executeCommand('workbench.action.chat.open',{query,isPartialQuery:false});sysMsg(id,ch0,`已把 ${member.name} 的请求转给 Chat。`);}catch(error){globalThis.__ocTeamChatMirror=null;sysMsg(id,ch0,'发到 Chat 失败：'+error.message);}}}}
         for(const v of reviewVerdicts(reply))await portsVerdict(id,member,v,channel,members);
         for(const line of reply.split(/\r?\n/)){const b=line.match(/^\s*#受阻\s*(.+)$/);if(!b)continue;const why=b[1].trim().slice(0,300);sysMsg(id,channel,`⚠ ${member.name} 卡住了，需要你处理：${why}`);void ocOsNotify('团队协作：'+member.name+' 卡住了',String(why),'warning');}
         for(const line of reply.split(/\r?\n/)){const m=line.match(TASK_LINE);if(!m)continue;const target=teamAgentByName(members,m[1]);if(!target)continue;

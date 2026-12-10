@@ -1665,6 +1665,10 @@ export async function runCollabMemberTurn({
   if (typeof nativeCtx?.memoryDelta === 'string' && nativeCtx.memoryDelta.trim()) {
     extraContext += `\n\n<memory_delta>\n${nativeCtx.memoryDelta.trim()}\n</memory_delta>`;
   }
+  // chat-collab-20261210: 和 Chat 一样附上本工作区其他智能体（含 Chat、其他成员、远端 MCP）任务卡的简报；自己的卡不算，没有卡就不加，没变化只给概要
+  if (!compactOnly) {
+    try { const brief = globalThis.__ocWorkspaceTaskBrief?.(owner); if (brief?.text) extraContext += `\n\n<workspace_tasks>\n${brief.text}\n</workspace_tasks>`; } catch {}
+  }
   try {
     const jobNotices = globalThis.__ocTakeJobNotices?.();
     if (Array.isArray(jobNotices) && jobNotices.length) {
