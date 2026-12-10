@@ -78,16 +78,18 @@ function lfToCrlf(buffer) {
 }
 /**
  * Git's own eol conversion (core.autocrlf, text/eol attributes) can make the base read back from Git differ from the
- * files on disk only in line endings. When every side is text with one consistent style, compare and merge on LF and
- * write the result in the workspace file's own style (else the worktree file's), so such files neither show as changed
- * nor conflict on every line. Mixed-style or binary content is compared and merged as raw bytes.
+ * files on disk only in line endings. When the sides are text, compare and merge on LF and write the result in the
+ * workspace file's own style (else the worktree file's), so such files neither show as changed nor conflict on every
+ * line. The worktree or base side may mix styles: an agent writing LF lines into a CRLF checkout is common, and kept raw
+ * that turned every line into a conflict (merge-eol-mixed-20261210). Binary content, or a workspace file that itself
+ * mixes styles (the user's own bytes), is compared and merged as raw bytes.
  */
 function textView(oursBytes, baseBytes, theirsBytes) {
   const present = [oursBytes, baseBytes, theirsBytes].filter(Boolean);
   if (present.some(isBinaryBuffer)) return null;
   const styles = [oursBytes, theirsBytes, baseBytes].map(buffer => buffer ? eolStyle(buffer) : null);
-  if (styles.includes('mixed')) return null;
-  if (!styles.includes('crlf')) return null; // all LF / no newline: raw bytes are already comparable
+  if (styles[0] === 'mixed') return null; // the user's own file mixes styles: keep its bytes exactly
+  if (!styles.includes('crlf') && !styles.includes('mixed')) return null; // all LF / no newline: raw bytes are already comparable
   const target = styles.find(style => style === 'crlf' || style === 'lf') || 'lf';
   const norm = buffer => buffer ? crlfToLf(buffer) : null;
   return { ours: norm(oursBytes), base: norm(baseBytes), theirs: norm(theirsBytes), out: buffer => target === 'crlf' ? lfToCrlf(buffer) : buffer };
