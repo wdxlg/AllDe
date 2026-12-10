@@ -837,7 +837,7 @@ function ocfbStart() {
     clearTimeout(ballHideTimer);
     ballHideTimer = setTimeout(() => {
       ballHideTimer = 0;
-      if (seq !== motionSeq) return;
+      if (seq !== motionSeq) return; // ballHiding 留着：ocfb:out 后渲染层是隐藏的，靠 showBall/自愈发 appear 恢复
       ballHiding = false;
       if (alive(ball)) ball.hide();
       writeStatus();
@@ -963,7 +963,7 @@ function ocfbStart() {
       try { ball.webContents.send("ocfb:out", { dx: an.right ? -8 : 8, dy: an.bottom ? -8 : 8 }); } catch {}
       ballHideTimer = setTimeout(() => {
         ballHideTimer = 0;
-        if (seq !== motionSeq) return;
+        if (seq !== motionSeq) return; // ballHiding 留着：ocfb:out 后渲染层是隐藏的，靠 showBall/自愈发 appear 恢复
         ballHiding = false;
         if (alive(ball)) ball.hide();
       }, motionDelay(150));
@@ -1583,13 +1583,54 @@ function ocfbStart() {
   };
   try { screen.on("display-metrics-changed", keepBallOnScreen); screen.on("display-removed", keepBallOnScreen); } catch {}
 
+  // ---- 自愈：球"有时消失、隐藏再显示就好" ----
+  // 透明置顶窗口在 GPU 进程重启、睡眠唤醒、锁屏、显示器变化后可能不再合成（窗口仍 isVisible 但屏幕上看不到），
+  // 或被其他置顶窗口压掉；动画中途序号变化也会让 ballHiding 卡在 true、渲染层停在 out。
+  // 这些情况统一做用户那一步：隐藏后重新显示（重建合成层、重新置顶、重新贴回屏幕）。
+  const ballShouldShow = () => cfg.enabled && !st.hidden && !capturing && !panelOpening && !panelClosing && !panelVisible();
+  const motionIdle = () => !ballHideTimer && !ballShowTimer && !ballStageTimer && !collapseTimer && !openStageTimer;
+  const onSomeScreen = (r) => screen.getAllDisplays().some((d) => { const a = d.workArea; return r.x + r.width > a.x + 4 && r.x < a.x + a.width - 4 && r.y + r.height > a.y + 4 && r.y < a.y + a.height - 4; });
+  const reshowBall = () => { motionSeq++; clearTimeout(ballStageTimer); ballStageTimer = 0; ballStageCb = null; ballHiding = false; try { if (alive(ball)) ball.hide(); } catch {} showBall(); };
+  let healMisses = 0;
+  const healBall = (why) => {
+    try {
+      if (!ballShouldShow()) { healMisses = 0; return; }
+      if (why === "gpu" || why === "resume") { if (alive(ball) && ball.isVisible()) reshowBall(); else showBall(); return; }
+      if (!motionIdle()) return;
+      if (!alive(ball) || !ball.isVisible() || ballHiding) {
+        // 连续两次才补，避免和正在进行的显示/隐藏动画抢
+        if (why !== "tick" || ++healMisses >= 2) { healMisses = 0; showBall(); }
+        return;
+      }
+      healMisses = 0;
+      if (!onSomeScreen(ball.getBounds())) { ball.setBounds(ballPos()); }
+      if (!ball.isAlwaysOnTop()) { try { ball.setAlwaysOnTop(true, "floating"); ball.moveTop(); } catch {} }
+      if (Math.abs(ball.getOpacity() - cfg.opacity) > 0.02) ball.setOpacity(cfg.opacity);
+      if (why === "window") reshowBall();
+    } catch (e) { try { console.warn("[floatball] heal failed", e && e.message); } catch {} }
+  };
+  try {
+    app.on("child-process-gone", (_e, d) => { if (d && d.type === "GPU") setTimeout(() => healBall("gpu"), 800); });
+    app.on("gpu-process-crashed", () => setTimeout(() => healBall("gpu"), 800));
+  } catch {}
+  try {
+    const pm = ocfbElectron.powerMonitor;
+    for (const ev of ["resume", "unlock-screen"]) pm.on(ev, () => setTimeout(() => healBall("resume"), 1200));
+  } catch {}
+  try { screen.on("display-added", () => setTimeout(() => healBall("resume"), 600)); screen.on("display-removed", () => setTimeout(() => healBall("resume"), 600)); } catch {}
+  const healTimer = setInterval(() => healBall("tick"), 3000);
+  try { healTimer.unref?.(); } catch {}
+
   const watchMain = (w) => {
     if (!alive(w) || ours(w) || w.__ocfbWatched) return;
     w.__ocfbWatched = true;
     w.on("focus", () => { lastMain = w; });
-    w.on("closed", () => { setTimeout(() => { if (!mainWindows().length) shutdown(); }, 0); });
+    // 只在真的没有任何其他窗口时才销毁。原先 0ms 后按 workbench URL 判断：新窗口还在加载（URL 为空）时会误判为最后一个窗口，
+    // 把球销毁、快捷键注销，之后只有"隐藏再显示"重新建球才恢复。
+    w.on("closed", () => { setTimeout(() => { if (!BrowserWindow.getAllWindows().some((x) => alive(x) && !ours(x))) shutdown(); }, 1500); });
   };
   const shutdown = () => {
+    try { clearInterval(healTimer); } catch {}
     clearMotionTimers();
     clearTimeout(menuCloseTimer); menuCloseTimer = 0;
     try { globalShortcut.unregister(hotkeyUsed); } catch {}
@@ -1599,7 +1640,7 @@ function ocfbStart() {
     writeStatus();
   };
   for (const w of BrowserWindow.getAllWindows()) watchMain(w);
-  app.on("browser-window-created", (_e, w) => { w.webContents.once("did-finish-load", () => { if (/workbench/i.test(w.webContents.getURL() || "")) watchMain(w); }); });
+  app.on("browser-window-created", (_e, w) => { w.webContents.once("did-finish-load", () => { if (/workbench/i.test(w.webContents.getURL() || "")) { watchMain(w); if (cfg.enabled && !hotkeyUsed) registerHotkey(); healBall("window"); } }); });
   app.on("before-quit", () => shutdown());
   app.on("will-quit", () => { try { globalShortcut.unregister(hotkeyUsed); } catch {} });
 
