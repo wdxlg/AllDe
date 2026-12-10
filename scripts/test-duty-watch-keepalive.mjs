@@ -1,7 +1,7 @@
 // duty-watch-20261210 self-test: watch keep-alive responses, early return + wait_result, per-client auto-degrade,
 // and inline steering. Uses only loopback HTTP servers, isolated registries and stubbed deps; no live Bridge,
 // no credentials, no running AllDe.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -283,4 +283,29 @@ test('provider passes the newest user message (runtime_context stripped) as stee
   vm.runInContext(src.slice(lo, hi), box);
   assert.equal(box.ocDutySteerText([{ role: 'user', content: 'old' }, { role: 'assistant', content: 'r' }, { role: 'user', content: '<runtime_context>ctx</runtime_context>switch to plan B' }]), 'switch to plan B');
   assert.equal((src.match(/steerText: \(\) => ocDutySteerText\(body\.messages\)/g) || []).length, 2);
+});
+
+test('non-watch duty wait: timeout_ms is not capped (no 55 s maximum); waits beyond setTimeout\'s 2^31-1 ms re-arm', async () => {
+  const f = fixture(); await f.register();
+  const tools = f.cc.tools ? f.cc.tools() : [];
+  const flush = () => new Promise((r) => setImmediate(r));
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const total = 3e9; // ~35 days
+    let settled = false;
+    const w = f.rpc('wait', { timeout_ms: total }).then((r) => { settled = true; return r; });
+    await flush(); mock.timers.tick(60000); await flush();
+    assert.equal(settled, false, 'wait must outlive the old 55 s cap');
+    mock.timers.tick(2147483647 - 60000); await flush(); await flush();
+    assert.equal(settled, false, 'a wait longer than setTimeout\'s limit must not fire early');
+    mock.timers.tick(total - 2147483647 + 10); await flush(); await flush();
+    assert.equal(settled, true);
+    assert.equal((await w).structuredContent.task, null);
+  } finally { mock.timers.reset(); }
+});
+
+test('wait tool schemas carry no timeout_ms maximum', () => {
+  const src = fs.readFileSync(new URL('../recovered/shared/canvas-console.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /WAIT_MAX_MS|最大 55000/);
+  assert.doesNotMatch(src, /timeout_ms: \{[^}]*maximum/);
 });
