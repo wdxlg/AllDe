@@ -9290,6 +9290,10 @@
     {
       "file": "worktree-merge-files.mjs",
       "modulePath": "maintained/shared/worktree-merge-files.mjs"
+    },
+    {
+      "file": "rich-media.mjs",
+      "modulePath": "maintained/shared/rich-media.mjs"
     }
   ],
   "publicExports": [],

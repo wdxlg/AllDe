@@ -1,0 +1,181 @@
+// allde-media-20261210：富内容（图片 / 音视频 / PDF / 文档 / 代码 / 网页）的扩展宿主侧。
+// 运行图、团队协作和「网页预览」面板共用：
+//   · richLocalRoots / richCsp：webview 能读的本地目录与内容安全策略补充（媒体、PDF、iframe 网页预览）；
+//   · richAction：页面里 AllDeRich 发来的 { op } 请求——解析本地文件为 webview 地址、读文本、打开 / 预览 / 在文件夹中显示、
+//     外部浏览器、内置浏览器、网页预览面板、检查网站是否允许被嵌入；
+//   · registerWebPreview：命令 allde.webPreview.open(url)——编辑区里的网页预览（地址栏、后退 / 前进 / 刷新、可直接操作页面），
+//     网站禁止嵌入时一键转到 AllDe 内置浏览器（vscode.window.openBrowserTab），再不行用 Simple Browser / 外部浏览器。
+// 只接受真实存在的本地绝对路径（不接受 UNC，避免向网络共享发起认证），只打开 http(s) 网址。
+const vscode = require('vscode');
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+
+export const RICH_MEDIA_VERSION = 'allde-media-20261210';
+const MIME = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', apng: 'image/apng', svg: 'image/svg+xml',
+  mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime', m4v: 'video/mp4',
+  mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', opus: 'audio/ogg', weba: 'audio/webm',
+  pdf: 'application/pdf', md: 'text/markdown', markdown: 'text/markdown', json: 'application/json', html: 'text/html', htm: 'text/html', csv: 'text/csv', tsv: 'text/tab-separated-values', txt: 'text/plain'
+};
+const TEXT_MAX = 4 * 1024 * 1024;
+const str = (v) => String(v ?? '');
+const isWeb = (u) => /^https?:\/\/[^\s]+$/i.test(str(u));
+export const richMime = (p) => MIME[path.extname(str(p)).slice(1).toLowerCase()] || '';
+
+function richFail(code, message) { const e = new Error(message); e.code = code; throw e; }
+
+/** 解析并校验本地路径：绝对路径或 file:// URI，不接受 UNC / 设备路径，必须是存在的普通文件。 */
+export function richLocalPath(raw, { mustExist = true } = {}) {
+  let p = str(raw).trim();
+  if (!p || p.length > 4096 || p.includes('\0')) richFail('RICH_BAD_PATH', '路径无效。');
+  if (/^file:\/\//i.test(p)) { try { const u = vscode.Uri.parse(p); if (u.authority && u.authority !== 'localhost') richFail('RICH_BAD_PATH', '不支持网络路径。'); p = u.fsPath; } catch (e) { if (e.code) throw e; richFail('RICH_BAD_PATH', '路径无效。'); } }
+  if (/^(?:\\\\|\/\/)/.test(p)) richFail('RICH_BAD_PATH', '不支持网络共享路径。');
+  if (!path.isAbsolute(p)) richFail('RICH_BAD_PATH', '只能打开绝对路径的文件。');
+  p = path.normalize(p);
+  if (mustExist) { let st; try { st = fs.statSync(p); } catch { richFail('RICH_NO_FILE', '文件不存在：' + p); } if (!st.isFile()) richFail('RICH_NOT_FILE', '不是文件：' + p); }
+  return p;
+}
+
+/** webview 可读的本地目录：工作区、用户目录、临时目录、扩展存储，以及 Windows 上现有的盘符根（AI 的产物可能在任何盘上）。 */
+export function richLocalRoots(context, extra = []) {
+  const roots = [...extra];
+  const add = (p) => { try { if (p && fs.existsSync(p)) roots.push(vscode.Uri.file(p)); } catch {} };
+  for (const f of vscode.workspace.workspaceFolders || []) if (f.uri.scheme === 'file') roots.push(f.uri);
+  add(os.homedir()); add(os.tmpdir());
+  if (context?.globalStorageUri) roots.push(context.globalStorageUri);
+  if (process.platform === 'win32') { for (let c = 67; c <= 90; c++) add(String.fromCharCode(c) + ':\\'); }
+  else add('/');
+  const seen = new Set(); return roots.filter((u) => { const k = u.toString().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/** 内容安全策略补充：媒体、PDF（pdf.js 以 blob 模块 / worker 运行）、本地 HTML 与网页的 iframe。 */
+export function richCsp(webview) {
+  const s = webview.cspSource;
+  return { img: `${s} data: blob: https: http:`, media: `media-src ${s} data: blob: https: http:`, frame: `frame-src ${s} https: http: data: blob:; child-src ${s} https: http: data: blob:`, connect: `connect-src ${s} blob: data:`, worker: `worker-src blob:`, script: 'blob:' };
+}
+
+export function pdfjsDir(context) { return vscode.Uri.joinPath(context.extensionUri, 'media', 'pdfjs'); }
+export function richMediaDir(context) { return vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench'); }
+
+async function openBrowser(url) {
+  if (!isWeb(url)) richFail('RICH_BAD_URL', '只能打开 http(s) 网址。');
+  // 1) AllDe 内置浏览器（Integrated Browser，可完整操作）；2) Simple Browser；3) 外部浏览器
+  try { if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(url); return { ok: true, via: 'browser' }; } } catch {}
+  try { await vscode.commands.executeCommand('simpleBrowser.api.open', vscode.Uri.parse(url), { viewColumn: vscode.ViewColumn.Active, preserveFocus: false }); return { ok: true, via: 'simpleBrowser' }; } catch {}
+  try { await vscode.commands.executeCommand('simpleBrowser.show', url); return { ok: true, via: 'simpleBrowser' }; } catch {}
+  await vscode.env.openExternal(vscode.Uri.parse(url)); return { ok: true, via: 'external' };
+}
+
+/** 网站是否允许被 iframe 嵌入（X-Frame-Options / CSP frame-ancestors）。网络错误时 frameable 为 null，由页面照常尝试。 */
+export async function richFrameCheck(url, { timeoutMs = 8000, fetchImpl = globalThis.fetch } = {}) {
+  if (!isWeb(url)) richFail('RICH_BAD_URL', '只能预览 http(s) 网址。');
+  if (typeof fetchImpl !== 'function') return { frameable: null, error: 'fetch 不可用' };
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), timeoutMs); t.unref?.();
+  try {
+    const res = await fetchImpl(url, { method: 'GET', redirect: 'follow', signal: ac.signal, headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) AllDe Chrome/130 Safari/537.36', accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } });
+    try { await res.body?.cancel?.(); } catch {}
+    return { ...richFrameVerdict(res.headers), status: res.status, finalUrl: res.url || url };
+  } catch (e) { return { frameable: null, error: str(e?.name === 'AbortError' ? '超时' : e?.cause?.code || e?.message || e).slice(0, 160) }; }
+  finally { clearTimeout(t); }
+}
+/** 只看响应头判断（纯函数，便于测试）。headers 可以是 Headers 或普通对象。 */
+export function richFrameVerdict(headers) {
+  const get = (k) => { try { return typeof headers?.get === 'function' ? headers.get(k) : headers?.[k] ?? headers?.[k.toLowerCase()]; } catch { return null; } };
+  const xfo = str(get('x-frame-options')).trim().toLowerCase();
+  if (xfo && /deny|sameorigin|allow-from/.test(xfo)) return { frameable: false, reason: 'X-Frame-Options: ' + xfo.toUpperCase() };
+  const csp = str(get('content-security-policy'));
+  const m = csp.match(/(?:^|;)\s*frame-ancestors\s+([^;]*)/i);
+  if (m) { const v = m[1].trim().toLowerCase(); if (!/(^|\s)(\*|https?:)(\s|$)/.test(v)) return { frameable: false, reason: 'frame-ancestors ' + (v || "'none'") }; }
+  return { frameable: true };
+}
+
+/**
+ * 页面里 AllDeRich 发来的请求。webview：发请求的那个 webview（用于 asWebviewUri）。
+ * 返回值会原样回给页面；错误用 throw（页面显示为小提示）。
+ */
+export async function richAction(context, webview, input = {}) {
+  const op = str(input.op);
+  switch (op) {
+    case 'resolve': {
+      const p = richLocalPath(input.path); const st = fs.statSync(p);
+      return { ok: true, url: webview.asWebviewUri(vscode.Uri.file(p)).toString(), path: p, name: path.basename(p), size: st.size, mtime: st.mtimeMs, mime: richMime(p) };
+    }
+    case 'read': {
+      const p = richLocalPath(input.path); const st = fs.statSync(p);
+      const max = Math.max(1024, Math.min(TEXT_MAX, Number(input.max) || 512 * 1024));
+      const fd = fs.openSync(p, 'r'); try { const n = Math.min(st.size, max); const buf = Buffer.alloc(n); fs.readSync(fd, buf, 0, n, 0); if (buf.subarray(0, Math.min(n, 8000)).includes(0)) richFail('RICH_BINARY', '这是二进制文件，不能按文本显示。'); return { text: buf.toString('utf8'), size: st.size, truncated: st.size > n }; } finally { fs.closeSync(fd); }
+    }
+    case 'open': { const p = richLocalPath(input.path); await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(p), { preview: true, viewColumn: vscode.ViewColumn.Active }); return { ok: true }; }
+    case 'preview': {
+      const p = richLocalPath(input.path); const list = [];
+      if (Array.isArray(input.list)) for (const s of input.list.slice(0, 64)) { try { const q = richLocalPath(s); if (path.dirname(q).toLowerCase() === path.dirname(p).toLowerCase()) list.push(vscode.Uri.file(q)); } catch {} }
+      let ok; try { ok = await vscode.commands.executeCommand('allde.previewFile', vscode.Uri.file(p), list); } catch { ok = false; }
+      if (ok === false) await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(p), { preview: true });
+      return { ok: true };
+    }
+    case 'reveal': { const p = richLocalPath(input.path); await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(p)); return { ok: true }; }
+    case 'openDefault': { const p = richLocalPath(input.path); await vscode.env.openExternal(vscode.Uri.file(p)); return { ok: true }; }
+    case 'external': { const u = str(input.url); if (!isWeb(u)) richFail('RICH_BAD_URL', '只能打开 http(s) 网址。'); await vscode.env.openExternal(vscode.Uri.parse(u)); return { ok: true }; }
+    case 'browser': return openBrowser(str(input.url));
+    case 'browserFile': {
+      const p = richLocalPath(input.path);
+      try { if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(vscode.Uri.file(p).toString()); return { ok: true, via: 'browser' }; } } catch {}
+      let ok; try { ok = await vscode.commands.executeCommand('allde.previewFile', vscode.Uri.file(p)); } catch { ok = false; }
+      if (ok === false) await vscode.env.openExternal(vscode.Uri.file(p));
+      return { ok: true, via: 'preview' };
+    }
+    case 'panel': { const u = str(input.url); if (!isWeb(u)) richFail('RICH_BAD_URL', '只能预览 http(s) 网址。'); await vscode.commands.executeCommand('allde.webPreview.open', u); return { ok: true }; }
+    case 'frame': return richFrameCheck(str(input.url));
+    case 'pdfjs': { const d = pdfjsDir(context); return { lib: webview.asWebviewUri(vscode.Uri.joinPath(d, 'pdf.lib.txt')).toString(), worker: webview.asWebviewUri(vscode.Uri.joinPath(d, 'pdf.worker.txt')).toString() }; }
+    case 'copy': { await vscode.env.clipboard.writeText(str(input.text)); return { ok: true }; }
+  }
+  richFail('RICH_BAD_OP', '不支持的操作：' + op);
+}
+
+/** codicon 字体的 @font-face（页面没有自带时用）。 */
+export function richCodiconFace(webview, nonce) { const d = richCodiconDir(); return d ? `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${webview.asWebviewUri(vscode.Uri.joinPath(d, 'codicon.ttf'))}") format("truetype")}</style>` : ''; }
+/** 给已有页面加载共享渲染器：在 HTML 里替换 rich-content.css / rich-content.js 的地址并带上 nonce。 */
+export function richInjectAssets(html, webview, directory, nonce) {
+  const css = webview.asWebviewUri(vscode.Uri.joinPath(directory, 'rich-content.css')), js = webview.asWebviewUri(vscode.Uri.joinPath(directory, 'rich-content.js'));
+  return html.replace('href="rich-content.css"', 'href="' + css + '"').replace('src="rich-content.js"', 'nonce="' + nonce + '" src="' + js + '"');
+}
+
+// ---------------- 网页预览面板 ----------------
+const previews = new Set();
+function webPreviewHtml(webview, context, url, nonce) {
+  const dir = richMediaDir(context), c = richCsp(webview);
+  const css = webview.asWebviewUri(vscode.Uri.joinPath(dir, 'rich-content.css')), js = webview.asWebviewUri(vscode.Uri.joinPath(dir, 'rich-content.js'));
+  const esc = (s) => str(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${c.img}; ${c.media}; style-src ${webview.cspSource} 'nonce-${nonce}'; font-src ${webview.cspSource}; script-src 'nonce-${nonce}'; ${c.frame}; ${c.connect}; base-uri 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${css}"><style nonce="${nonce}">html,body{margin:0;height:100%;background:var(--vscode-editor-background);color:var(--vscode-foreground);font-family:var(--vscode-font-family);font-size:13px;overflow:hidden}</style></head><body><div id="rx-root" data-url="${esc(url)}"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
+}
+/** VS Code 自带的 codicon 字体目录（应用 out/media），找不到返回 null。 */
+export function richCodiconDir() { try { const p = path.join(vscode.env.appRoot, 'out', 'media'); return fs.existsSync(path.join(p, 'codicon.ttf')) ? vscode.Uri.file(p) : null; } catch { return null; } }
+export function openWebPreview(context, url, opts = {}) {
+  if (!isWeb(url)) richFail('RICH_BAD_URL', '只能预览 http(s) 网址。');
+  const host = (() => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return '网页'; } })();
+  const codicons = richCodiconDir();
+  const panel = vscode.window.createWebviewPanel('allde.webPreview', '网页 · ' + host, opts.beside ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true } : vscode.ViewColumn.Active, { enableScripts: true, enableFindWidget: true, retainContextWhenHidden: true, localResourceRoots: codicons ? [richMediaDir(context), codicons] : [richMediaDir(context)] });
+  const nonce = crypto.randomBytes(18).toString('base64');
+  let html = webPreviewHtml(panel.webview, context, url, nonce);
+  if (codicons) html = html.replace('</head>', `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${panel.webview.asWebviewUri(vscode.Uri.joinPath(codicons, 'codicon.ttf'))}") format("truetype")}.codicon{font:normal normal normal 16px/1 codicon;display:inline-block;text-rendering:auto;-webkit-font-smoothing:antialiased}</style></head>`);
+  panel.webview.html = html;
+  panel.onDidDispose(() => previews.delete(panel));
+  previews.add(panel);
+  panel.webview.onDidReceiveMessage(async (m) => {
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'navigated' && isWeb(m.url)) { try { panel.title = '网页 · ' + new URL(m.url).hostname.replace(/^www\./, ''); } catch {} return; }
+    if (m.type !== 'action' || m.action !== 'rich' || typeof m.id !== 'string') return;
+    try { const value = await richAction(context, panel.webview, m.input && typeof m.input === 'object' ? m.input : {}); panel.webview.postMessage({ type: 'result', id: m.id, value: value ?? null }); }
+    catch (e) { panel.webview.postMessage({ type: 'result', id: m.id, error: str(e?.message || e) }); }
+  });
+  return panel;
+}
+export function registerWebPreview(context) {
+  context.subscriptions.push(
+    vscode.commands.registerCommand('allde.webPreview.open', (arg, opts) => { const url = str(arg?.url || arg?.toString?.() || arg); return openWebPreview(context, url, opts && typeof opts === 'object' ? opts : {}) ? true : false; }),
+    vscode.commands.registerCommand('allde.webPreview.openInBrowser', (arg) => openBrowser(str(arg?.url || arg?.toString?.() || arg))),
+    { dispose() { for (const p of previews) { try { p.dispose(); } catch {} } previews.clear(); } }
+  );
+}

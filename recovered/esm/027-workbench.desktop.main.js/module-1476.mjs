@@ -6380,7 +6380,19 @@ var AllDeChatPreview = class extends Disposable {
           return false;
         }
         const item = ocPreviewPageItem(uri);
-        if (!item) return false;
+        if (!item) {
+          // allde-media-20261210：对话里点的公网 http(s) 链接在编辑区「网页预览」里打开（实时页面，可直接操作，
+          // 有地址栏、后退 / 前进 / 刷新；网站禁止嵌入时一键转内置浏览器）。预览页里随时可改用外部浏览器。
+          if (uri && (uri.scheme === "http" || uri.scheme === "https")) {
+            try {
+              await commandService.executeCommand("allde.webPreview.open", uri.toString(true));
+              return true;
+            } catch {
+              return false;
+            }
+          }
+          return false;
+        }
         // 文件走正常打开，由编辑器解析器按默认模式直接打开成预览或源码；这里只接管本地网页链接。
         if (item.kind !== "web") return false;
         open(item);

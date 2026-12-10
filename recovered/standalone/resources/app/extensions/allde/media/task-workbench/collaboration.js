@@ -3,6 +3,12 @@
   // 团队协作：画布页（连线/排布）+ 成员页（成员增删改、岗位、子代理）+ 聊天页（群聊、私聊；群里 @ 为私密消息）。
   const vscode=acquireVsCodeApi(),$=id=>document.getElementById(id),pending=new Map(),SVG='http://www.w3.org/2000/svg';
   window.__ocVs=vscode; // canvas-console 共用同一个 webview API 句柄（acquireVsCodeApi 只能调用一次）
+  // allde-media-20261210：消息里的图片 / 音视频 / PDF / HTML / 文档 / 网页用共享渲染器 rich-content.js 显示（经 canvas 通道向宿主解析本地文件）
+  const RX=window.AllDeRich||null,rxHost=RX?RX.canvasHost(vscode,'rxc_'):null;
+  const RX_MEDIA=new Set(['video','audio','pdf','html']);
+  function rxMessage(text,atts,arts){if(!RX)return null;const items=[];for(const a of [...(atts||[]),...(arts||[])]){const d=RX.detect({path:a.path,name:a.title||a.name,mime:a.mimeType});if(d&&RX_MEDIA.has(d.kind))items.push(d);}
+    const skip=new Set([...(atts||[]),...(arts||[])].map(a=>String(a.path||'').toLowerCase()).filter(Boolean));
+    const box=RX.previews(String(text||''),rxHost,{items,skip,max:6,webMax:3,compact:true,width:520,webHeight:360});if(box)box.classList.add('tc-rich');return box;}
   /* collab-restyle-20261125: 原生 Chat / 侧栏风格样式表（与 automation.css 同目录），追加在 automation.css 之后；加载完成前先不显示，避免旧样式闪一下 */
   (()=>{try{if(document.getElementById('oc-native-css'))return;const base=document.querySelector('link[rel="stylesheet"][href*="automation.css"]');if(!base)return;const l=document.createElement('link');l.id='oc-native-css';l.rel='stylesheet';l.href=base.href.replace(/automation\.css(?=$|[?#])/,'collaboration-native.css');const n=document.querySelector('script[nonce]')?.nonce;if(n)l.nonce=n;const de=document.documentElement;/* collab-redesign-20261125: 新版布局（标题栏分段标签、居中对话列、任务卡等）只在样式表加载后生效 */document.body.classList.add('oc-rd');de.style.visibility='hidden';const show=()=>{de.style.visibility='';};l.onload=show;l.onerror=show;setTimeout(show,1000);document.head.append(l);}catch{}})();
   const NODE_W=224,NODE_H=146,GAP_X=44,GAP_Y=90,PAD=40,TOP=84,PILL_H=24,PILL_GAP=6,TITLE_H=28,SLOT1=43,SLOT2=65,WID1=80,WID2=102,COL_GAP=120,ROW_GAP=36;
@@ -1708,6 +1714,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
         const sp=splitCmds(m.text);if(sp.body.trim()){const b=bubble(sp.body);if(m.to?.length)b.classList.add('private');col.append(b);}
         if(sp.cmds.length){const fb=foldBox('执行了 '+sp.cmds.length+' 条命令',('cmd:'+(m.id||m.time)),false);for(const c of sp.cmds){const r=el('div',null,'tc-cmdline');r.append(el('span',c.kind,'tc-cmd'),el('span',c.rest,'tc-cmdline-text'));fb.body.append(r);}col.append(fb.el);}
         const arts=renderArtifacts(m.artifacts);if(arts)col.append(arts);
+        const rich=rxMessage(sp.body,m.attachments,m.artifacts);if(rich)col.append(rich);
         const chg=renderChangedFiles(m);if(chg)col.append(chg);
         const intr=renderInterruptedBar(m);if(intr)col.append(intr);
       }
@@ -2802,12 +2809,21 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
     reconcile(box, want);
   }
 
+  // allde-media-20261210：浏览器标签除了截图，还能切到「实时」——页面直接嵌在这里，可以点击、输入、滚动；
+  // 网站禁止嵌入时给出「在内置浏览器中操作」（打开 AllDe 内置浏览器标签，完整可操作）。实时模式下不随截图刷新重建，避免页面被重载。
+  const RXV = window.AllDeRich || null, rxvHost = RXV ? RXV.canvasHost(vs, 'rxv_') : null, brLive = new Set();
   function renderBrowserPane(box, t) {
-    const who = t?.ai ? aiByKey(t.ai) : null;
-    reconcile(box, [['br:' + (t?.id || ''), JSON.stringify([t?.url, who?.name, t?.shotAt, t?.shotError, !!t?.shot]), () => {
+    const who = t?.ai ? aiByKey(t.ai) : null, live = !!(t && RXV && brLive.has(t.id) && /^https?:/i.test(t.url || ''));
+    reconcile(box, [['br:' + (t?.id || ''), JSON.stringify([t?.url, who?.name, live ? 0 : t?.shotAt, t?.shotError, !!t?.shot, live]), () => {
       const v = el('div', 'cv-bview ca-bview');
       if (!t) return v;
-      v.append(el('div', 'cv-burl', `${t.url || ''}${who ? ' · 打开者：' + who.name : ''}${t.shotAt ? ' · 截图 ' + hms(t.shotAt) : ''}`));
+      v.append(el('div', 'cv-burl', `${t.url || ''}${who ? ' · 打开者：' + who.name : ''}${!live && t.shotAt ? ' · 截图 ' + hms(t.shotAt) : ''}`));
+      if (RXV && /^https?:/i.test(t.url || '')) {
+        const bar = el('div', 'rx-tb'); const mk = (label, fn, title) => { const b = el('button', 'rx-btn', label); b.type = 'button'; if (title) b.title = title; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
+        bar.append(mk(live ? '看截图' : '实时预览（可操作）', () => { if (brLive.has(t.id)) brLive.delete(t.id); else brLive.add(t.id); renderBrowserPane(box, t); }, live ? '回到截图' : '把网页直接嵌在这里，可以点击、输入、滚动'), mk('在内置浏览器中操作', () => rxvHost.browser(t.url), '在 AllDe 内置浏览器打开这个网址（完整可操作）'), mk('网页预览', () => rxvHost.panel(t.url), '在编辑区网页预览中打开'), mk('外部浏览器', () => rxvHost.external(t.url)));
+        v.append(bar);
+      }
+      if (live) { const wv = RXV.webView(t.url, rxvHost, { height: 520 }); v.append(wv.el); return v; }
       if (t.shot) { const img = el('img'); img.src = t.shot; img.alt = t.title || ''; v.append(img); } else v.append(el('div', 'ca-empty', t.shotError ? '预览不可用：' + t.shotError : '还没有截图。'));
       v.append(el('div', 'cv-note', '预览由内置浏览器截图生成，约每 5 秒更新一次。'));
       return v;

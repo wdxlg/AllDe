@@ -10,6 +10,7 @@
     "resources/app/extensions/allde/media/task-workbench/work.html",
     "resources/app/extensions/allde/media/task-workbench/automations.html",
     "resources/app/extensions/allde/media/task-workbench/workflows.html",
+    "resources/app/extensions/allde/media/task-workbench/rich-content.css",
     "resources/app/extensions/allde/media/task-workbench/icons/allde-icons.woff",
     "resources/app/extensions/allde/media/task-workbench/icons/work-light.svg",
     "resources/app/extensions/allde/media/task-workbench/icons/work-dark.svg",
@@ -66,6 +67,7 @@
     "resources/app/extensions/allde/media/task-workbench/work.js",
     "resources/app/extensions/allde/media/task-workbench/automations.js",
     "resources/app/extensions/allde/media/task-workbench/workflows.js",
+    "resources/app/extensions/allde/media/task-workbench/rich-content.js",
     "resources/app/extensions/allde/media/floatball/panel.js"
   ]
 }

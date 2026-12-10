@@ -13,6 +13,7 @@ import { WorkStore, handleWorkTool, actorForOwner, WORK_TOOL_NAMES, WORK_STATUS_
 import { AutopilotStore, automationWorkflowInputs, WindowsTaskScheduler, previewSchedule, describeSchedule, runKey, nextPlanned, pidAlive, AUTOPILOT_TOOL_NAMES, MISSED_POLICIES, RUN_MODES, DEFAULT_TIMEZONE } from './autopilot-store.mjs';
 import { nativeMcpResultParts } from './external-mcp-content.mjs';
 import { skillGraph, stepOutline } from './skill-graph.mjs';
+import { richAction, richLocalRoots, richCsp, richInjectAssets, pdfjsDir, registerWebPreview } from './rich-media.mjs';
 import { WorkflowStore, runWorkflow, WORKFLOW_TOOL_NAMES, STEP_TYPES, ON_ERROR, RUN_STATUS, summarizeWorkflow, summarizeRun } from './workflow-store.mjs';
 
 const TICK_MS = 30000, INSTANCE_FRESH_MS = 90000, HEADLESS_SIBLING_WINDOW_MS = 120000;
@@ -1003,6 +1004,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
     }
     if (page === 'workflows') switch (action) {
       case 'sources': return rgSources();
+      // allde-media-20261210：节点里的图片 / 音视频 / PDF / 文档 / 网页预览（共享渲染器 rich-content.js）
+      case 'rich': { const pnl = panels.get('workflows'); if (!pnl) fail2('RUNGRAPH_GONE', '运行图已关闭。'); return richAction(context, pnl.webview, input); }
       case 'approvalDecide': { const r = decideApproval(str(input.runId), ['approve', 'reject', 'cancel'].includes(input.decision) ? input.decision : 'reject', str(input.comment || '')); if (!r.ok) fail2('WORKFLOW_APPROVAL_GONE', r.error); return r; }
       case 'cancelFlow': { const r = decideApproval(str(input.runId), 'cancel'); if (!r.ok) fail2('WORKFLOW_RUN_GONE', r.error); return r; }
       case 'graph': { const g = input.kind === 'ai' ? rgAiGraph(input.key) : await rgChatGraph(str(input.key)); if (input.sig && g?.sig === input.sig) return { sig: g.sig, same: true }; const pnl = panels.get('workflows'); if (pnl && g?.title) { const t = '运行图 · ' + str(g.title).slice(0, 40); if (pnl.title !== t) pnl.title = t; } return g; }
@@ -1021,15 +1024,20 @@ export function registerWorkAndAutomations(context, bridge, output) {
     const directory = vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench');
     // 界面图标使用 VS Code 自带的 codicon 字体（应用目录 out/media/codicon.ttf），不复制进扩展；找不到时页面退回纯文字按钮。
     const codicons = codiconDirectory();
-    const panel = vscode.window.createWebviewPanel(screen.viewType, screen.title, opts.beside ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true } : vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: codicons ? [directory, codicons] : [directory] });
+    const panel = vscode.window.createWebviewPanel(screen.viewType, screen.title, opts.beside ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true } : vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [directory, ...(codicons ? [codicons] : []), ...(page === 'workflows' ? [pdfjsDir(context), ...richLocalRoots(context)] : [])] });
     panel.iconPath = { light: vscode.Uri.joinPath(directory, 'icons', page + '-light.svg'), dark: vscode.Uri.joinPath(directory, 'icons', page + '-dark.svg') };
     panels.set(page, panel);
     let html = fs.readFileSync(path.join(directory.fsPath, screen.html), 'utf8');
     const nonce = crypto.randomBytes(18).toString('base64');
     const style = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'automation.css')), own = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, 'work.css')), script = panel.webview.asWebviewUri(vscode.Uri.joinPath(directory, screen.script));
     const font = codicons ? panel.webview.asWebviewUri(vscode.Uri.joinPath(codicons, 'codicon.ttf')) : null;
-    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data:${page === 'workflows' ? ' https:' : ''}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
+    // allde-media-20261210：运行图要显示本地 / 网络图片、音视频、PDF（pdf.js 以 blob 模块运行）和网页实时预览（iframe）
+    const rc = richCsp(panel.webview);
+    const csp = page === 'workflows'
+      ? `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${rc.img}; ${rc.media}; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${rc.script}; ${rc.worker}; ${rc.frame}; ${rc.connect}; object-src 'none'; base-uri 'none'">`
+      : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} data:; style-src ${panel.webview.cspSource} 'nonce-${nonce}'; font-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}'; connect-src 'none'; object-src 'none'; base-uri 'none'">`;
     const fontFace = font ? `<style nonce="${nonce}">@font-face{font-family:"codicon";font-display:block;src:url("${font}") format("truetype")}</style>` : '';
+    if (page === 'workflows') html = richInjectAssets(html, panel.webview, directory, nonce);
     panel.webview.html = html.replace(/<style>/g, '<style nonce="' + nonce + '">').replace('<head>', '<head>' + csp + fontFace).replace('href="automation.css"', 'href="' + style + '"').replace('href="work.css"', 'href="' + own + '"').replace('src="' + screen.script + '"', 'nonce="' + nonce + '" src="' + script + '"').replace('<body class="wk-app', font ? '<body class="oc-codicons wk-app' : '<body class="wk-app');
     panel.onDidDispose(() => { if (panels.get(page) === panel) panels.delete(page); });
     panel.webview.onDidReceiveMessage(async message => {
@@ -1043,7 +1051,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
       if (message.type !== 'action' || typeof message.action !== 'string' || typeof message.id !== 'string') return;
       try { const value = await handle(page, message.action, message.input && typeof message.input === 'object' ? message.input : {}); panel.webview.postMessage({ type: 'result', id: message.id, value: value ?? null }); }
       catch (error) { panel.webview.postMessage({ type: 'result', id: message.id, error: String(error?.reason || error?.message || error).replace(/^[A-Z][A-Z0-9_]+: /, ''), code: error?.code, details: error?.details }); }
-      post(page);
+      if (message.action !== 'rich') post(page);
     });
   }
 
@@ -1080,6 +1088,8 @@ export function registerWorkAndAutomations(context, bridge, output) {
   const timer = setInterval(() => { void tick(); }, TICK_MS); timer.unref?.();
   const uiTimer = setInterval(() => { if (panels.size) postAll(); }, 15000); uiTimer.unref?.();
   setTimeout(() => { void startup().catch(error => log('启动失败：' + (error?.message || error))); }, headless ? 4000 : 8000);
+  // allde-media-20261210：编辑区网页预览（allde.webPreview.open），运行图 / 协作 / 对话里的网页链接共用
+  try { registerWebPreview(context); } catch (error) { log('网页预览注册失败：' + (error?.message || error)); }
   context.subscriptions.push(
     vscode.commands.registerCommand('allde.work.open', () => open('work')),
     vscode.commands.registerCommand('allde.automations.open', () => open('automations')),

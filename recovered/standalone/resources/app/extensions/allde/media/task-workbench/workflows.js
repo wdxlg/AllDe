@@ -198,6 +198,20 @@ const openUrl = (u) => call('openUrl', { url: u }).catch(() => {});
 function __ocArenaToast(el,msg,forceErr){if(!el)return;const s=String(msg??"").trim();if(!s){clearTimeout(el.__atT);el.classList.remove("show","is-wrap");el.replaceChildren();el.hidden=true;el.classList.add("hidden");return;}const neg=/(?:无|零|没有|未发现|0\s*个?)\s*(?:错误|异常|失败|告警|警告)|\b(?:no|zero|0|without)\s+(?:errors?|failures?|exceptions?|warnings?)\b/gi;const cl=s.replace(neg," ");let k="info";if(forceErr)k="error";else if(!/成功|失败|已完成|错误|超时|出错|无法|未能|已取消|已停止|已结束|已保存|已复制|已删除|已恢复/.test(cl)&&(/^(?:正在|等待|请稍候|稍候|准备)/.test(s)||/加载中|下载中|处理中|登录中|验证中|同步中|扫描中|测试中|重试中|限流中|请稍候/.test(s)||/(?:\.\.\.|…)$/.test(s)))k="spinner";else if(/失败|错误|无法|不能|异常|出错|超时|被拒|无效|损坏|\b(?:failed|failure|error|exception|invalid|denied|timeout)\b/i.test(cl))k="error";else if(/成功|已完成|完成|已保存|已复制|已更新|已应用|已连接|已创建|已删除|已导出|已导入|已同步|已添加|已移除|已启用|已禁用|已开启|已关闭|已恢复|已发送|已清理|\b(?:saved|copied|completed|succeeded|updated|created|deleted|done)\b/i.test(s))k="success";else if(/注意|警告|限流|受限|跳过|未找到|未配置|缺少|先填|\b(?:warning|warn|skipped|deprecated|missing)\b/i.test(cl))k="warning";const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 16 16");const mk=(t,a)=>{const n=document.createElementNS(ns,t);for(const[x,y]of Object.entries(a))n.setAttribute(x,String(y));svg.appendChild(n);};if(k==="spinner"){svg.classList.add("is-spin");mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#40424a","stroke-width":2});mk("circle",{cx:8,cy:8,r:6.5,fill:"none",stroke:"#60aaff","stroke-width":2,"stroke-linecap":"round","stroke-dasharray":"10.2 40.84"});}else{mk("circle",{cx:8,cy:8,r:8,fill:k==="success"?"#54d686":k==="error"?"#ff636e":k==="warning"?"#ffbe3c":"#60aaff"});if(k==="success")mk("path",{d:"M4.5 8.3L7 10.85L11.65 5.45",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round","stroke-linejoin":"round"});else if(k==="error")mk("path",{d:"M5.35 5.35L10.65 10.65M10.65 5.35L5.35 10.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});else if(k==="warning"){mk("path",{d:"M8 4.35L8 8.75",fill:"none",stroke:"#242529","stroke-width":1.9,"stroke-linecap":"round"});mk("circle",{cx:8,cy:11.55,r:1.08,fill:"#242529"});}else{mk("circle",{cx:8,cy:4.65,r:1.08,fill:"#242529"});mk("path",{d:"M8 7.45L8 11.65",fill:"none",stroke:"#242529","stroke-width":1.85,"stroke-linecap":"round"});}}const ic=document.createElement("span");ic.className="oc-at-ic";ic.setAttribute("aria-hidden","true");ic.appendChild(svg);const tx=document.createElement("span");tx.className="oc-at-tx";tx.textContent=s;el.replaceChildren(ic,tx);el.classList.add("oc-at-pill");el.classList.remove("hidden","error","err","tc-out","is-wrap");el.hidden=false;void el.offsetWidth;el.classList.add("show");requestAnimationFrame(()=>{const ov=tx.scrollWidth>tx.clientWidth+1;tx.classList.toggle("is-faded",ov);el.classList.toggle("is-wrap",tx.scrollWidth>Math.max(120,window.innerWidth-76));});const life=k==="error"?6500:k==="warning"?5500:k==="spinner"?8000:3800;const hide=()=>{clearTimeout(el.__atT);el.classList.remove("show");el.__atT=setTimeout(()=>{if(!el.classList.contains("show")){el.replaceChildren();el.hidden=true;el.classList.add("hidden");}},180);};const arm=(ms)=>{clearTimeout(el.__atT);el.__atRem=ms;el.__atAt=Date.now();el.__atT=setTimeout(()=>{if(!el.__atHov)hide();},ms);};if(!el.__atBound){el.__atBound=true;el.addEventListener("mouseenter",()=>{el.__atHov=true;if(el.__atT){el.__atRem=Math.max(1200,(el.__atRem||1200)-(Date.now()-(el.__atAt||Date.now())));clearTimeout(el.__atT);}});el.addEventListener("mouseleave",()=>{el.__atHov=false;if(el.classList.contains("show"))arm(1200);});el.addEventListener("click",hide);}if(!el.__atHov)arm(life);}
 const openFile = (p) => call('openFile', { path: p }).catch((e) => toast(e.message, true));
 const copy = (t) => call('copy', { text: t }).then(() => toast('已复制')).catch(() => {});
+// allde-media-20261210：节点里的图片、音视频、PDF、HTML、文档和网页用共享渲染器 rich-content.js 画出来（不再只有文字）。
+// 本地文件经扩展宿主解析成 webview 地址；内容异步加载完后按新高度重新排版。
+const RX = window.AllDeRich || null, rxHost = RX ? RX.actionHost(vscode, 'rxa_') : null;
+const RICH_TYPES = new Set(['reply', 'command', 'tool', 'mcp', 'read', 'agent', 'web', 'progress', 'talk']);
+let rxRaf = 0;
+function rxResize() { if (rxRaf) return; rxRaf = requestAnimationFrame(() => { rxRaf = 0; if (!L) return; let changed = false; for (const n of L.nodes) { if (!n.el || !n.el.isConnected) continue; const h = Math.max(NH, Math.ceil(n.el.offsetHeight)); if (h !== n.h) { n.h = h; changed = true; } } if (changed) { place(); paint(); dimNodes(); } }); }
+const rxOpts = (n, extra) => ({ onResize: rxResize, open: isOpen(n), width: Math.max(220, (n.w || WIDE) - 36), webHeight: 380, ...extra });
+function richBox(n, texts, extra = {}) {
+  if (!RX) return null;
+  const t = texts.filter(Boolean).map((x) => typeof x === 'string' ? x : JSON.stringify(x)).join('\n').slice(0, 400000);
+  const skip = new Set(); for (const m of t.matchAll(IMG_RE)) if (extra.skipImg) skip.add(m[0].toLowerCase());
+  return RX.previews(t, rxHost, rxOpts(n, { web: false, max: isOpen(n) ? 12 : 4, skip, ...extra }));
+}
+function richWeb(n, url, title, snip) { if (!RX || !url) return null; const d = RX.detect({ src: url, title }); if (!d) return null; if (d.kind === 'web') d.snip = snip || ''; return RX.render(d, rxHost, rxOpts(n)); }
 function toast(t, isErr) { __ocArenaToast($('toast'), t, !!isErr); }
 
 // ---------- 布局：一轮一行，子代理各占一条泳道；卡片高度按内容量出来 ----------
@@ -570,7 +584,7 @@ const VIZ = {
     if (s.output) { parts.push(el('div', 'lbl', '交回的结果')); const r = smartOut(s.output, n, 6); parts.push(...r.parts); rest += r.rest; }
     return { parts, rest, word: '行' };
   },
-  browser_open(s) { const u = argOf(s.input, ['url', 'href']); const o = parseJSON(s.output) || {}; const box = el('div', 'browser'); const bar = el('div', 'bbar'); bar.append(el('i', 'r'), el('i', 'y'), el('i', 'g')); const addr = el('button', 'addr'); addr.type = 'button'; addr.append(fav(u, 12), el('span', '', u || '新窗口')); addr.onclick = () => u && openUrl(u); bar.append(addr); box.append(bar); const title = o.title || o.pageTitle || ''; box.append(el('div', 'bview', title || host(u) || '浏览器')); return { parts: [box], rest: 0 }; },
+  browser_open(s) { const u = argOf(s.input, ['url', 'href']); const o = parseJSON(s.output) || {}; const box = el('div', 'browser'); const bar = el('div', 'bbar'); bar.append(el('i', 'r'), el('i', 'y'), el('i', 'g')); const addr = el('button', 'addr'); addr.type = 'button'; addr.append(fav(u, 12), el('span', '', u || '新窗口')); addr.onclick = () => u && openUrl(u); bar.append(addr); box.append(bar); const title = o.title || o.pageTitle || ''; box.append(el('div', 'bview', title || host(u) || '浏览器')); return { parts: [box, /^https?:/i.test(u) ? richWeb(n, u, title) : null], rest: 0 }; },
   browser_list(s, n) { const o = parseJSON(s.output); const arr = Array.isArray(o) ? o : o && (o.pages || o.tabs || o.browsers); if (!Array.isArray(arr)) return null; const ls = arr.map((x) => ({ url: x.url || '', title: x.title || x.name || x.id || '' })).filter((x) => x.url); return ls.length ? { parts: [linkCards(ls.slice(0, isOpen(n) ? 30 : 5), true)], rest: Math.max(0, ls.length - (isOpen(n) ? 30 : 5)), word: '个页面' } : null; },
   browser_close(s) { return { parts: [chips(['关闭浏览器' + (argOf(s.input, ['id', 'pageId']) ? ' · ' + argOf(s.input, ['id', 'pageId']) : '')], 'off')], rest: 0 }; },
   workflow_run(s, n) { const name = argOf(s.input, ['name', 'workflow', 'id']); const parts = [chips([name || '工作流', s.status === 'running' ? '运行中' : ''].filter(Boolean), 'info')]; if (s.output) { const r = smartOut(s.output, n, 5); parts.push(...r.parts); return { parts, rest: r.rest, word: r.word }; } return { parts, rest: 0 }; },
@@ -658,12 +672,12 @@ function body(s, type, n, many) {
   if (type === 'websearch') {
     const q = queryOf(s), links = linksOf(s), cap = many ? 3 : 5;
     if (q) { const qb = el('div', 'qbox'); qb.append(icon('search'), el('span', '', q)); push(qb); }
-    if (links.length) { const show = open ? links : links.slice(0, cap); push(linkCards(show, !open && many)); rest += links.length - show.length; word = '个结果'; }
+    if (links.length) { const show = open ? links : links.slice(0, cap); if (open && RX) { const lb = el('div', 'rx-list'); for (const l of show.slice(0, 24)) { const c = richWeb(n, l.url, l.title, l.snip); if (c) lb.append(c); } push(lb); } else push(linkCards(show, !open && many)); rest += links.length - show.length; word = '个结果'; }
     else if (s.status === 'running') push(el('div', 'muted', '正在搜索…'));
     else if (s.output) { const c = clampText(s.output, open ? 60 : 4); push(el('div', 'code', c.shown)); rest += c.rest; word = '行'; }
   } else if (type === 'webpage') {
     const links = linksOf(s);
-    if (links.length) push(linkCards(links.slice(0, 1)));
+    if (links.length) push(richWeb(n, links[0].url, links[0].title, links[0].snip) || linkCards(links.slice(0, 1)));
     if (s.output) { const im = images(s.output); if (im) push(im); const r = md(s.output.replace(/\n{3,}/g, '\n\n'), n, 6); r.box.classList.add('excerpt'); push(r.box); rest += r.rest; word = '行'; }
     if (open && links.length > 1) { push(el('div', 'lbl', '页面里的链接')); push(linkCards(links.slice(1, 16), true)); }
   } else if (type === 'read') {
@@ -721,12 +735,14 @@ function nodeEl(n) {
     if (ms.length > 1) {
       ms.forEach((m, i) => { const blk = el('div', 'mem'); const r = body(m, n.type, n, true); if (!['websearch', 'think', 'reply'].includes(n.type) && !hasViz) { const lb = one(m.label, 120); if (lb) blk.append(el('div', 'ttl sm', (i + 1) + '. ' + lb)); } else blk.append(el('div', 'idx', String(i + 1))); blk.append(...r.parts); rest += r.rest; word = r.word; bd.append(blk); });
     } else { const r = body(ms[0], n.type, n, false); bd.append(...r.parts); rest = r.rest; word = r.word; }
+    if (RX && (RICH_TYPES.has(n.type) || toolKey(s) === 'read_image')) { const rb = richBox(n, ms.flatMap((m) => [m.input, m.output, n.type === 'reply' ? '' : m.detail]), { skipImg: true }); if (rb) bd.append(rb); }
     if (rest > 0 || isOpen(n)) bd.append(more(n, isOpen(n) ? 0 : rest, word));
     if (!bd.childNodes.length) bd.append(el('div', 'muted', '这一步只记下了名称。'));
   } else if (n.kind === 'user') {
     const t = n.turn; head.append(el('span', 'ty', n.label), el('span', 'du', hm(t.time)));
     if (t.user) { const r = md(t.user, n, 200); bd.append(r.box); if (r.rest || isOpen(n)) bd.append(more(n, isOpen(n) ? 0 : r.rest, '行')); }
-    if (Array.isArray(t.attachments) && t.attachments.length) bd.append(refsBox(t.attachments, '附带'));
+    if (Array.isArray(t.attachments) && t.attachments.length) { bd.append(refsBox(t.attachments, '附带')); if (RX) { const items = t.attachments.map((a) => RX.detect({ path: a.path, name: a.name, kind: a.kind === 'image' ? 'image' : undefined })).filter((d) => d && RX.AUTO_KINDS.has(d.kind)); const rb = items.length ? RX.previews('', rxHost, rxOpts(n, { items, max: isOpen(n) ? 12 : 4 })) : null; if (rb) bd.append(rb); } if (t.user && RX) { const rb = richBox(n, [t.user]); if (rb) bd.append(rb); } }
+    else if (t.user && RX) { const rb = richBox(n, [t.user]); if (rb) bd.append(rb); }
     if (t.model) bd.append(el('div', 'muted', t.model));
   } else {
     const t = n.turn; head.append(el('span', 'ty', n.label));
@@ -814,7 +830,7 @@ function last() { if (!L || !view || !L.nodes.length) return; const n = L.nodes[
 const center = () => { const r = vp.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
 let pan = null, drag = null;
 function nodeDown(ev, n) {
-  if (ev.button !== 0 || spaceDown) return; if (ev.target.closest('button,a,input,summary')) { ev.stopPropagation(); return; } ev.stopPropagation(); ev.preventDefault();
+  if (ev.button !== 0 || spaceDown) return; if (ev.target.closest('button,a,input,summary,video,audio,iframe,.rx-noz')) { ev.stopPropagation(); return; } ev.stopPropagation(); ev.preventDefault();
   drag = { n, x: ev.clientX, y: ev.clientY, nx: n.x, ny: n.y, moved: false }; vp.setPointerCapture?.(ev.pointerId);
 }
 vp.addEventListener('pointerdown', (ev) => {
@@ -831,7 +847,9 @@ const up = () => { if (drag && !drag.moved) select(drag.n.id === selId ? null : 
 vp.addEventListener('pointerup', up); vp.addEventListener('pointercancel', () => { drag = null; pan = null; vp.classList.remove('panning'); });
 vp.addEventListener('mousedown', (ev) => { if (ev.button === 1) ev.preventDefault(); });
 vp.addEventListener('wheel', (ev) => {
-  if (ev.target.closest('.rg-mini') || !view) return; ev.preventDefault();
+  if (ev.target.closest('.rg-mini') || !view) return;
+  { const sc = !ev.ctrlKey && ev.target.closest && ev.target.closest('.rx-noz'); if (sc) { for (let e = ev.target; e && e !== vp; e = e.parentElement) { if (e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY) && (ev.deltaY < 0 ? e.scrollTop > 0 : e.scrollTop + e.clientHeight < e.scrollHeight - 1)) return; } } }
+  ev.preventDefault();
   const dy = ev.deltaY * (ev.deltaMode === 1 ? 16 : 1);
   if (ev.shiftKey && !ev.ctrlKey && !ev.metaKey) { view.x -= dy || ev.deltaX; userMoved = true; apply(); return; }
   const r = vp.getBoundingClientRect(); zoomAt(view.z * Math.exp(-dy * (ev.ctrlKey && Math.abs(dy) < 40 ? 0.01 : 0.0015)), ev.clientX - r.left, ev.clientY - r.top);
