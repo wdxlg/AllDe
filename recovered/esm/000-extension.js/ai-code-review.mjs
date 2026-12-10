@@ -143,3 +143,99 @@ export function activateAiCodeReview(options = {}) {
   globalThis.__ocAiCodeReview = new AiCodeReview(options);
   return globalThis.__ocAiCodeReview;
 }
+
+
+// local-pr-20261210（参考 ThinkRail 的 Open PR）：把当前分支或协作任务的工作副本分支推到远端，
+// 用用户自己的 gh 开 / 更新 PR（默认草稿，绝不合并）；没有 gh 或不是 GitHub 时打开预填好的对比 / 新建 MR 页面。
+// 不保存任何令牌；推送前一定弹窗确认。
+function run(cmd, root, args, timeout = 120e3) {
+  return new Promise((resolve, reject) => cpR.execFile(cmd, args, { cwd: root, maxBuffer: 16 * 1024 * 1024, timeout, windowsHide: true }, (error, stdout, stderr) => (error ? reject(Object.assign(new Error(String(stderr || error.message).trim()), { code: error.code })) : resolve(String(stdout).trim()))));
+}
+export function parseRemoteUrl(url) {
+  const s = String(url || "").trim().replace(/\.git$/, "");
+  let m = s.match(/^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i) || s.match(/^(?:[^@]+@)?([^:/]+):(.+)$/);
+  if (!m) return null;
+  const host = m[1].toLowerCase(), repoPath = m[2].replace(/^\/+/, "");
+  if (!repoPath.includes("/")) return null;
+  const kind = host === "github.com" || host.endsWith(".github.com") ? "github" : /gitlab/.test(host) ? "gitlab" : /gitee\.com$/.test(host) ? "gitee" : "other";
+  return { host, repoPath, kind, web: "https://" + host + "/" + repoPath };
+}
+export function compareUrl(remote, base, branch) {
+  const e = encodeURIComponent;
+  if (remote.kind === "gitlab") return remote.web + "/-/merge_requests/new?merge_request%5Bsource_branch%5D=" + e(branch) + "&merge_request%5Btarget_branch%5D=" + e(base);
+  if (remote.kind === "gitee") return remote.web + "/pull/new/" + e(branch) + "..." + e(base);
+  return remote.web + "/compare/" + e(base) + "..." + e(branch) + "?expand=1";
+}
+class LocalPullRequest {
+  constructor(options = {}) {
+    this.log = options.log || (() => {});
+    vscodeR.commands.registerCommand("allde.git.openPullRequest", (arg) => this.run(arg));
+  }
+  root(arg) {
+    if (arg?.rootUri?.fsPath) return arg.rootUri.fsPath;
+    const editor = vscodeR.window.activeTextEditor;
+    const folder = (editor && vscodeR.workspace.getWorkspaceFolder(editor.document.uri)) || (globalThis.__ocActiveFolder?.() ?? vscodeR.workspace.workspaceFolders?.[0]);
+    return folder?.uri.fsPath;
+  }
+  async run(arg) {
+    const root = this.root(arg);
+    if (!root) { void vscodeR.window.showWarningMessage("先打开一个 git 仓库文件夹。"); return; }
+    let top;
+    try { top = await run("git", root, ["rev-parse", "--show-toplevel"]); } catch (error) { void vscodeR.window.showWarningMessage(`这里不是 git 仓库：${error.message}`); return; }
+    const current = await run("git", top, ["rev-parse", "--abbrev-ref", "HEAD"]).catch(() => "HEAD");
+    const remotes = (await run("git", top, ["remote"]).catch(() => "")).split(/\r?\n/).filter(Boolean);
+    if (!remotes.length) { void vscodeR.window.showWarningMessage("这个仓库没有配置远端（git remote），没法开 PR。"); return; }
+    const remoteName = remotes.includes("origin") ? "origin" : remotes[0];
+    const remote = parseRemoteUrl(await run("git", top, ["remote", "get-url", remoteName]).catch(() => ""));
+    let base = (await run("git", top, ["symbolic-ref", "--short", `refs/remotes/${remoteName}/HEAD`]).catch(() => "")).replace(remoteName + "/", "");
+    const heads = (await run("git", top, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)\t%(committerdate:relative)\t%(subject)", "refs/heads"]).catch(() => "")).split(/\r?\n/).filter(Boolean).map((l) => { const [name, when, subject] = l.split("\t"); return { name, when, subject }; });
+    if (!base) base = heads.some((h) => h.name === "main") ? "main" : heads.some((h) => h.name === "master") ? "master" : "main";
+    const pickItems = heads.filter((h) => h.name !== base).sort((a, b) => (b.name === current) - (a.name === current) || (b.name.startsWith("allde/")) - (a.name.startsWith("allde/"))).map((h) => ({ label: (h.name === current ? "$(check) " : h.name.startsWith("allde/") ? "$(git-branch) " : "") + h.name, description: h.name === current ? "当前分支" : h.name.startsWith("allde/") ? "协作 / 多模型工作副本分支" : h.when, detail: h.subject, branch: h.name }));
+    if (!pickItems.length) { void vscodeR.window.showInformationMessage(`除了目标分支 ${base} 没有别的本地分支可以开 PR。`); return; }
+    const picked = arg?.branch ? { branch: arg.branch } : await vscodeR.window.showQuickPick(pickItems, { title: `开 PR：选要推送的分支（目标 ${base}）`, matchOnDescription: true });
+    if (!picked) return;
+    const branch = picked.branch;
+    const ahead = Number(await run("git", top, ["rev-list", "--count", `${base}..${branch}`]).catch(() => "0")) || 0;
+    if (!ahead) { void vscodeR.window.showInformationMessage(`${branch} 相对 ${base} 没有新提交，不用开 PR。`); return; }
+    if (branch === current) {
+      const dirty = await run("git", top, ["status", "--porcelain"]).catch(() => "");
+      if (dirty) {
+        const go = await vscodeR.window.showWarningMessage(`工作区还有未提交的改动，它们不会进 PR（只推送 ${branch} 上已有的 ${ahead} 个提交）。继续？`, { modal: true }, "继续");
+        if (go !== "继续") return;
+      }
+    }
+    const ok = await vscodeR.window.showWarningMessage(`推送 ${branch}（${ahead} 个提交）到 ${remoteName}，并开一个合并到 ${base} 的 PR？`, { modal: true, detail: "用你自己的 git 凭据推送；有 gh 时开草稿 PR，已经有 PR 就直接打开它。不会合并任何东西。" }, "推送并开 PR");
+    if (ok !== "推送并开 PR") return;
+    await vscodeR.window.withProgress({ location: vscodeR.ProgressLocation.Notification, title: `正在推送 ${branch}…` }, async (progress) => {
+      try { await run("git", top, ["push", "-u", remoteName, `${branch}:${branch}`], 300e3); }
+      catch (error) { void vscodeR.window.showErrorMessage(`推送失败：${error.message.slice(0, 400)}`); return; }
+      let url = "";
+      if (remote?.kind === "github") {
+        let gh = false;
+        try { await run("gh", top, ["--version"], 15e3); gh = true; } catch {}
+        if (gh) {
+          progress.report({ message: "用 gh 开 PR…" });
+          try {
+            const existing = JSON.parse(await run("gh", top, ["pr", "view", branch, "--json", "url,state"], 60e3));
+            if (existing?.url && existing.state === "OPEN") url = existing.url;
+          } catch {}
+          if (!url) {
+            try {
+              const out = await run("gh", top, ["pr", "create", "--head", branch, "--base", base, "--fill", "--draft"], 120e3);
+              url = (out.match(/https?:\/\/\S+/) || [])[0] || "";
+            } catch (error) { this.log(`[local-pr] gh pr create 失败：${error.message}`); void vscodeR.window.showWarningMessage(`gh 开 PR 没成功（${error.message.slice(0, 200)}），改为打开网页对比页。`); }
+          }
+        }
+      }
+      if (!url && remote) url = compareUrl(remote, base, branch);
+      if (!url) { void vscodeR.window.showInformationMessage(`已推送 ${branch}。远端地址认不出来，请到托管网站上手动开 PR。`); return; }
+      await vscodeR.env.openExternal(vscodeR.Uri.parse(url));
+      void vscodeR.window.showInformationMessage(`已推送 ${branch}，PR 页面已在浏览器打开。`, "复制链接").then((c) => { if (c) void vscodeR.env.clipboard.writeText(url); });
+    });
+  }
+}
+export function activateLocalPullRequest(options = {}) {
+  if (globalThis.__ocLocalPr) return globalThis.__ocLocalPr;
+  globalThis.__ocLocalPr = new LocalPullRequest(options);
+  return globalThis.__ocLocalPr;
+}
