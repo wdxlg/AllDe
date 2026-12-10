@@ -89,6 +89,7 @@ import { coalesce } from "./module-0007.mjs";
 import { MarkdownString } from "./module-0462.mjs";
 import { ILanguageModelToolsConfirmationService } from "./module-1474.mjs";
 import { INotificationService } from "./module-0336.mjs";
+import { IQuickInputService as OcWsIQuickInputService } from "./module-0536.mjs";
 import { IPreferencesService } from "./module-1294.mjs";
 import { AICustomizationManagementCommands2 } from "./module-1472.mjs";
 import { isRequestVM } from "./module-0978.mjs";
@@ -1407,7 +1408,7 @@ function registerChatActions() {
         icon: Codicon.checklist,
         f1: true,
         toggled: { condition: OC_TASK_SHELF_HIDDEN_CONTEXT.negate(), title: "\u9690\u85CF\u4EFB\u52A1\u9762\u677F" },
-        menu: [{ id: MenuId.CommandCenter, group: "navigation", order: 12, when: ChatContextKeys.enabled }]
+        menu: [{ id: MenuId.CommandCenter, group: "navigation", order: 12, when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.notEquals("config.allde.titleBar.buttons.tasks", false)) }]
       });
     }
     run(accessor) {
@@ -5708,7 +5709,7 @@ for (const page of OC_PAGE_TOGGLES) {
         f1: false,
         toggled: { condition: ContextKeyExpr.equals(ocPageOpenContextKey(page.name), true), title: `\u5173\u95ED${page.title}` },
         // AllDe ae-fix18: 页面按钮从聊天标题栏移到窗口最上面中间（命令中心），和聊天无关，侧栏全收起也能点
-        menu: [{ id: MenuId.CommandCenter, group: "navigation", order: page.order }]
+        menu: [{ id: MenuId.CommandCenter, group: "navigation", order: page.order, when: ContextKeyExpr.notEquals(`config.allde.titleBar.buttons.${page.name}`, false) }]
       });
     }
     async run(accessor) {
@@ -9537,4 +9538,242 @@ function ocClearLiveDragVisuals(guide, immediate) {
 try {
   if (OC_PAGE_DOCK_GUIDE) ocDockInstallCleanupWatch(OC_PAGE_DOCK_GUIDE);
 } catch {
+}
+
+// AllDe view-appearance-20261210：「查看 › 外观」里开关标题栏按钮、开关各窗口；「查看 › 工作区」仿 AE 的工作区（布局预设）。
+// 标题栏按钮显隐存在设置 allde.titleBar.buttons.<name>（false=隐藏），菜单项 when 读 config.* 上下文键，改完立刻生效。
+var OC_TB_BUTTON_KEY = (name) => `allde.titleBar.buttons.${name}`;
+var OC_TB_BUTTONS = [...OC_PAGE_TOGGLES.map((p) => ({ name: p.name, title: p.title })), { name: "tasks", title: "\u4EFB\u52A1\u9762\u677F" }];
+var OC_TB_BUTTONS_MENU = new MenuId("AllDeTitleBarButtonsMenu");
+var OC_WINDOWS_MENU = new MenuId("AllDeWindowsMenu");
+var OC_WS_MENU = new MenuId("AllDeWorkspacesMenu");
+MenuRegistry.appendMenuItem(MenuId.MenubarAppearanceMenu, { submenu: OC_TB_BUTTONS_MENU, title: { value: "\u6807\u9898\u680F\u6309\u94AE", original: "Title Bar Buttons" }, group: "2z_allde", order: 0 });
+MenuRegistry.appendMenuItem(MenuId.MenubarAppearanceMenu, { submenu: OC_WINDOWS_MENU, title: { value: "\u7A97\u53E3", original: "Windows" }, group: "2z_allde", order: 1 });
+MenuRegistry.appendMenuItem(MenuId.MenubarViewMenu, { submenu: OC_WS_MENU, title: { value: "\u5DE5\u4F5C\u533A", original: "Workspaces" }, group: "2_appearance", order: 3 });
+OC_TB_BUTTONS.forEach((b, i) => {
+  registerAction2(class extends Action2 {
+    constructor() {
+      super({
+        id: `allde.titleBar.toggleButton.${b.name}`,
+        title: { value: b.title, original: b.title },
+        category: { value: "\u6807\u9898\u680F\u6309\u94AE", original: "Title Bar Buttons" },
+        f1: true,
+        toggled: ContextKeyExpr.notEquals(`config.${OC_TB_BUTTON_KEY(b.name)}`, false),
+        menu: [{ id: OC_TB_BUTTONS_MENU, group: "1_buttons", order: i }]
+      });
+    }
+    async run(accessor) {
+      const cs = accessor.get(IConfigurationService);
+      await cs.updateValue(OC_TB_BUTTON_KEY(b.name), cs.getValue(OC_TB_BUTTON_KEY(b.name)) === false);
+    }
+  });
+});
+registerAction2(class extends Action2 {
+  constructor() {
+    super({ id: "allde.titleBar.showAllButtons", title: { value: "\u5168\u90E8\u663E\u793A", original: "Show All" }, f1: false, menu: [{ id: OC_TB_BUTTONS_MENU, group: "2_all", order: 0 }] });
+  }
+  async run(accessor) {
+    const cs = accessor.get(IConfigurationService);
+    for (const b of OC_TB_BUTTONS) if (cs.getValue(OC_TB_BUTTON_KEY(b.name)) === false) await cs.updateValue(OC_TB_BUTTON_KEY(b.name), true);
+  }
+});
+registerAction2(class extends Action2 {
+  constructor() {
+    super({ id: "allde.titleBar.hideAllButtons", title: { value: "\u5168\u90E8\u9690\u85CF", original: "Hide All" }, f1: false, menu: [{ id: OC_TB_BUTTONS_MENU, group: "2_all", order: 1 }] });
+  }
+  async run(accessor) {
+    const cs = accessor.get(IConfigurationService);
+    for (const b of OC_TB_BUTTONS) if (cs.getValue(OC_TB_BUTTON_KEY(b.name)) !== false) await cs.updateValue(OC_TB_BUTTON_KEY(b.name), false);
+  }
+});
+// 「窗口」：聊天、终端、Bridge 和各页面窗口的开关（勾=已打开）
+var OC_WINDOW_ITEMS = [
+  { id: TOGGLE_CHAT_ACTION_ID, title: "\u804A\u5929", toggled: ContextKeyExpr.has(`view.${ChatViewId}.visible`), group: "1_core", order: 0 },
+  { id: "workbench.action.terminal.toggleTerminal", title: "\u7EC8\u7AEF", toggled: ContextKeyExpr.has("terminalViewShowing"), group: "1_core", order: 1 },
+  { id: "allde.bridgePage.toggle", title: "Bridge", toggled: ContextKeyExpr.has(`view.${OC_BRIDGE_PAGE_VIEW}.visible`), group: "1_core", order: 2 },
+  { id: OC_TOGGLE_TASK_SHELF_COMMAND, title: "\u4EFB\u52A1\u9762\u677F", toggled: OC_TASK_SHELF_HIDDEN_CONTEXT.negate(), group: "1_core", order: 3 },
+  ...OC_PAGE_TOGGLES.map((p, i) => ({ id: `allde.pageToggle.${p.name}`, title: p.title, toggled: ContextKeyExpr.equals(ocPageOpenContextKey(p.name), true), group: "2_pages", order: i }))
+];
+for (const w of OC_WINDOW_ITEMS) MenuRegistry.appendMenuItem(OC_WINDOWS_MENU, { command: { id: w.id, title: w.title, toggled: w.toggled }, group: w.group, order: w.order });
+
+// ---- 工作区（仿 AE：窗口 › 工作区）----
+// 一个工作区 = 一份布局：各栏显隐、面板位置、各栏尺寸、标题栏按钮显隐。存在应用级存储，所有项目共用。
+var OC_WS_STORAGE = "allde.workspaces.v1";
+var OC_WS_PARTS = { sidebar: "workbench.parts.sidebar", panel: "workbench.parts.panel", auxiliarybar: "workbench.parts.auxiliarybar", statusbar: "workbench.parts.statusbar", activitybar: "workbench.parts.activitybar" };
+var OC_WS_ACTIVE_CONTEXT = new RawContextKey("alldeActiveWorkspace", "");
+class AllDeWorkspaces extends Disposable {
+  static {
+    this.ID = "workbench.contrib.alldeWorkspaces";
+  }
+  constructor(storageService, layoutService, configurationService, contextKeyService, quickInputService, notificationService) {
+    super();
+    this.storage = storageService;
+    this.layout = layoutService;
+    this.config = configurationService;
+    this.quick = quickInputService;
+    this.notify = notificationService;
+    this.activeKey = OC_WS_ACTIVE_CONTEXT.bindTo(contextKeyService);
+    this.itemDisposables = [];
+    globalThis.__alldeWorkspaces = this;
+    const data = this.read();
+    if (!data.list.length) {
+      data.list.push({ name: "\u9ED8\u8BA4", state: this.capture() });
+      data.list.push({ name: "\u4E13\u6CE8", state: { parts: { sidebar: false, panel: false, auxiliarybar: false, statusbar: true, activitybar: true }, buttons: {} } });
+      data.active = "\u9ED8\u8BA4";
+      this.write(data);
+    }
+    this.activeKey.set(data.active || "");
+    this.renderItems(data);
+    this._register({ dispose: () => { for (const d of this.itemDisposables) try { d.dispose(); } catch {} this.itemDisposables = []; } });
+  }
+  read() {
+    try {
+      const v = JSON.parse(this.storage.get(OC_WS_STORAGE, -1, "") || "{}");
+      return { active: typeof v.active === "string" ? v.active : "", list: Array.isArray(v.list) ? v.list.filter((x) => x && typeof x.name === "string" && x.state) : [] };
+    } catch {
+      return { active: "", list: [] };
+    }
+  }
+  write(data) {
+    this.storage.store(OC_WS_STORAGE, JSON.stringify(data), -1, 0);
+    this.activeKey.set(data.active || "");
+  }
+  capture() {
+    const parts = {}, sizes = {};
+    for (const [k, id] of Object.entries(OC_WS_PARTS)) {
+      try { parts[k] = !!this.layout.isVisible(id); } catch {}
+    }
+    for (const k of ["sidebar", "panel", "auxiliarybar"]) {
+      try { if (parts[k]) { const s = this.layout.getSize(OC_WS_PARTS[k]); if (s && s.width > 0 && s.height > 0) sizes[k] = { width: Math.round(s.width), height: Math.round(s.height) }; } } catch {}
+    }
+    const buttons = {};
+    for (const b of OC_TB_BUTTONS) buttons[b.name] = this.config.getValue(OC_TB_BUTTON_KEY(b.name)) !== false;
+    let panelPosition;
+    try { panelPosition = this.layout.getPanelPosition(); } catch {}
+    return { parts, sizes, buttons, panelPosition };
+  }
+  async apply(state) {
+    if (!state) return;
+    try { if (Number.isInteger(state.panelPosition) && this.layout.getPanelPosition() !== state.panelPosition) this.layout.setPanelPosition(state.panelPosition); } catch {}
+    for (const [k, id] of Object.entries(OC_WS_PARTS)) {
+      if (typeof state.parts?.[k] !== "boolean") continue;
+      try { if (!!this.layout.isVisible(id) !== state.parts[k]) this.layout.setPartHidden(!state.parts[k], id); } catch {}
+    }
+    await timeout(0);
+    for (const [k, s] of Object.entries(state.sizes || {})) {
+      try { if (this.layout.isVisible(OC_WS_PARTS[k]) && s && s.width > 0 && s.height > 0) this.layout.setSize(OC_WS_PARTS[k], { width: s.width, height: s.height }); } catch {}
+    }
+    for (const b of OC_TB_BUTTONS) {
+      if (typeof state.buttons?.[b.name] !== "boolean") continue;
+      const cur = this.config.getValue(OC_TB_BUTTON_KEY(b.name)) !== false;
+      if (cur !== state.buttons[b.name]) try { await this.config.updateValue(OC_TB_BUTTON_KEY(b.name), state.buttons[b.name]); } catch {}
+    }
+  }
+  renderItems(data) {
+    for (const d of this.itemDisposables) try { d.dispose(); } catch {}
+    this.itemDisposables = [];
+    const self = this;
+    data.list.forEach((ws, i) => {
+      const name = ws.name;
+      this.itemDisposables.push(registerAction2(class extends Action2 {
+        constructor() {
+          super({
+            id: `allde.workspace.switch.${i}.${encodeURIComponent(name)}`,
+            title: { value: name, original: name },
+            f1: false,
+            toggled: ContextKeyExpr.equals("alldeActiveWorkspace", name),
+            menu: [{ id: OC_WS_MENU, group: "1_list", order: i }]
+          });
+        }
+        async run() { await self.switchTo(name); }
+      }));
+    });
+  }
+  async switchTo(name) {
+    const data = this.read();
+    const ws = data.list.find((x) => x.name === name);
+    if (!ws) return;
+    await this.apply(ws.state);
+    data.active = name;
+    this.write(data);
+  }
+  async saveAsNew() {
+    const name = (await this.quick.input({ prompt: "\u65B0\u5DE5\u4F5C\u533A\u540D\u79F0\uFF08\u4FDD\u5B58\u5F53\u524D\u5E03\u5C40\uFF09", placeHolder: "\u4F8B\u5982\uFF1A\u5199\u4EE3\u7801 / \u5BF9\u8BDD / \u8C03\u8BD5", validateInput: async (v) => !v.trim() ? "\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A" : void 0 }))?.trim();
+    if (!name) return;
+    const data = this.read();
+    const exist = data.list.find((x) => x.name === name);
+    if (exist) exist.state = this.capture();
+    else data.list.push({ name, state: this.capture() });
+    data.active = name;
+    this.write(data);
+    this.renderItems(data);
+  }
+  saveActive() {
+    const data = this.read();
+    const ws = data.list.find((x) => x.name === data.active);
+    if (!ws) return this.saveAsNew();
+    ws.state = this.capture();
+    this.write(data);
+    this.notify.info(`\u5DF2\u628A\u5F53\u524D\u5E03\u5C40\u4FDD\u5B58\u5230\u5DE5\u4F5C\u533A\u300C${ws.name}\u300D`);
+  }
+  async resetActive() {
+    const data = this.read();
+    const ws = data.list.find((x) => x.name === data.active);
+    if (ws) await this.apply(ws.state);
+  }
+  async manage() {
+    const data = this.read();
+    const pick = await this.quick.pick(data.list.map((ws, i) => ({ label: ws.name, description: ws.name === data.active ? "\u5F53\u524D" : "", index: i })), { placeHolder: "\u9009\u62E9\u8981\u7BA1\u7406\u7684\u5DE5\u4F5C\u533A" });
+    if (!pick) return;
+    const ws = data.list[pick.index];
+    const ops = [
+      { label: "$(arrow-right) \u5207\u6362\u5230\u6B64\u5DE5\u4F5C\u533A", op: "switch" },
+      { label: "$(save) \u7528\u5F53\u524D\u5E03\u5C40\u8986\u76D6", op: "overwrite" },
+      { label: "$(edit) \u91CD\u547D\u540D", op: "rename" },
+      { label: "$(arrow-up) \u4E0A\u79FB", op: "up" },
+      { label: "$(arrow-down) \u4E0B\u79FB", op: "down" },
+      { label: "$(trash) \u5220\u9664", op: "delete" }
+    ];
+    const op = (await this.quick.pick(ops, { placeHolder: `\u5DE5\u4F5C\u533A\u300C${ws.name}\u300D` }))?.op;
+    if (!op) return;
+    if (op === "switch") return this.switchTo(ws.name);
+    if (op === "overwrite") ws.state = this.capture();
+    else if (op === "rename") {
+      const n = (await this.quick.input({ value: ws.name, prompt: "\u65B0\u540D\u79F0", validateInput: async (v) => !v.trim() ? "\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A" : data.list.some((x) => x !== ws && x.name === v.trim()) ? "\u5DF2\u6709\u540C\u540D\u5DE5\u4F5C\u533A" : void 0 }))?.trim();
+      if (!n) return;
+      if (data.active === ws.name) data.active = n;
+      ws.name = n;
+    } else if (op === "up" || op === "down") {
+      const i = pick.index, j = op === "up" ? i - 1 : i + 1;
+      if (j < 0 || j >= data.list.length) return;
+      [data.list[i], data.list[j]] = [data.list[j], data.list[i]];
+    } else if (op === "delete") {
+      data.list.splice(pick.index, 1);
+      if (data.active === ws.name) data.active = "";
+    }
+    this.write(data);
+    this.renderItems(data);
+  }
+}
+AllDeWorkspaces = __decorateClass([
+  __decorateParam(0, IStorageService),
+  __decorateParam(1, IWorkbenchLayoutService),
+  __decorateParam(2, IConfigurationService),
+  __decorateParam(3, IContextKeyService),
+  __decorateParam(4, OcWsIQuickInputService),
+  __decorateParam(5, INotificationService)
+], AllDeWorkspaces);
+registerWorkbenchContribution2(AllDeWorkspaces.ID, AllDeWorkspaces, WorkbenchPhase.AfterRestored);
+for (const [id, title, group, order, fn] of [
+  ["allde.workspace.saveAsNew", "\u53E6\u5B58\u4E3A\u65B0\u5DE5\u4F5C\u533A\u2026", "2_manage", 0, (w) => w.saveAsNew()],
+  ["allde.workspace.saveActive", "\u5C06\u66F4\u6539\u4FDD\u5B58\u5230\u6B64\u5DE5\u4F5C\u533A", "2_manage", 1, (w) => w.saveActive()],
+  ["allde.workspace.reset", "\u91CD\u7F6E\u4E3A\u5DF2\u4FDD\u5B58\u7684\u5E03\u5C40", "2_manage", 2, (w) => w.resetActive()],
+  ["allde.workspace.manage", "\u7BA1\u7406\u5DE5\u4F5C\u533A\u2026", "2_manage", 3, (w) => w.manage()]
+]) {
+  registerAction2(class extends Action2 {
+    constructor() {
+      super({ id, title: { value: title, original: title }, category: { value: "\u5DE5\u4F5C\u533A", original: "Workspaces" }, f1: true, menu: [{ id: OC_WS_MENU, group, order }] });
+    }
+    async run() { const w = globalThis.__alldeWorkspaces; if (w) await fn(w); }
+  });
 }

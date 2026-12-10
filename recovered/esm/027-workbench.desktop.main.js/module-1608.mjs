@@ -51,8 +51,13 @@ var MenuBar = class _MenuBar extends Disposable {
     this.createOverflowMenu();
     this.menuUpdater = this._register(new RunOnceScheduler(() => this.update(), 200));
     this.actionRunner = this.options.actionRunner ?? this._register(new ActionRunner());
-    this._register(this.actionRunner.onWillRun(() => {
+    // AllDe view-appearance-20261210：勾选类菜单项（开关）点了不关菜单，和思考强度一样只有点空白或 Esc 才关；勾选状态由菜单栏控制器刷新
+    this._register(this.actionRunner.onWillRun((e) => {
+      if (this.isOpen && typeof e?.action?.checked === "boolean") return;
       this.setUnfocusedState();
+    }));
+    this._register(this.actionRunner.onDidRun((e) => {
+      if (this.isOpen && typeof e?.action?.checked === "boolean") try { this.options.ocRefreshChecked?.(); } catch {}
     }));
     this._register(ModifierKeyEmitter.getInstance().event(this.onModifierKeyToggled, this));
     this._register(addDisposableListener(this.container, EventType.KEY_DOWN, (e) => {

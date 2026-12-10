@@ -384,6 +384,17 @@ var CustomMenubarControl = class extends MenubarControl {
     this.onDidChangeRecentlyOpened();
     this._onVisibilityChange.fire(visible);
   }
+  ocRefreshChecked() {
+    const run = () => {
+      const live = this.ocLiveActions;
+      if (!live || !live.size) return;
+      const fresh = new Map();
+      const walk = (title, acts) => { for (const a of acts) { if (a instanceof SubmenuItemAction) walk(title, a.actions); else if (a instanceof MenuItemAction) fresh.set(title + "\u0000" + a.id, a.checked); } };
+      for (const title of Object.keys(this.topLevelTitles)) { const m = this.menus[title]; if (m) try { walk(title, this.toActionsArray(m)); } catch {} }
+      for (const [k, act] of live) if (fresh.has(k) && typeof fresh.get(k) === "boolean" && act.checked !== fresh.get(k)) try { act.checked = fresh.get(k); } catch {}
+    };
+    setTimeout(run, 30); setTimeout(run, 250);
+  }
   toActionsArray(menu) {
     return getFlatContextMenuActions(menu.getActions({ shouldForwardArgs: true }));
   }
@@ -446,6 +457,7 @@ var CustomMenubarControl = class extends MenubarControl {
             const newAction = store.add(new Action(menuItem.id, mnemonicMenuLabel(title), menuItem.class, menuItem.enabled, () => this.commandService.executeCommand(menuItem.id)));
             newAction.tooltip = menuItem.tooltip;
             newAction.checked = menuItem.checked;
+            (this.ocLiveActions ??= new Map()).set(topLevelTitle + "\u0000" + menuItem.id, newAction);
             target.push(newAction);
           }
         }
@@ -529,6 +541,7 @@ var CustomMenubarControl = class extends MenubarControl {
       disableAltFocus: this.currentDisableMenuBarAltFocus,
       visibility: this.currentMenubarVisibility,
       actionRunner: this.actionRunner,
+      ocRefreshChecked: () => this.ocRefreshChecked(),
       getKeybinding: (action) => this.keybindingService.lookupKeybinding(action.id),
       alwaysOnMnemonics: this.alwaysOnMnemonics,
       compactMode: this.currentCompactMenuMode,
