@@ -1044,6 +1044,77 @@ async function activate(context) {
       const after = await vscode22.workspace.openTextDocument({ content: snippet.after });
       await vscode22.commands.executeCommand("vscode.diff", before.uri, after.uri, `${filePath ?? "Bridge edit"} \xB7 Before \u2194 After`, { preview: true });
     }),
+    // command-jobs-ui-20261210（参考 ThinkRail 的对话资源视图）：所有 AI 跑的命令（含后台、转成后台的长命令、断线后保留的）
+    // 一处查看：状态、来源、时长；可看输出、显示终端、停止。状态栏在有命令运行时显示数量。
+    (() => {
+      const tm = ideToolBroker.terminalManager;
+      const rows = () => { try { tm.pruneCommandStates?.(); } catch {} return [...(tm.states?.values?.() ?? [])].sort((a, b) => (b.status === "running") - (a.status === "running") || b.startedAt - a.startedAt); };
+      const dur = (ms) => ms < 6e4 ? Math.round(ms / 1e3) + " 秒" : ms < 36e5 ? Math.round(ms / 6e4) + " 分钟" : (ms / 36e5).toFixed(1) + " 小时";
+      const item = vscode22.window.createStatusBarItem("allde.commandJobs", vscode22.StatusBarAlignment.Left, 40);
+      item.name = "AI 运行中的命令";
+      item.command = "allde.commandJobs.show";
+      const tick = () => {
+        try {
+          const running = rows().filter((s) => s.status === "running");
+          if (!running.length) { item.hide(); return; }
+          const bg = running.filter((s) => s.background || s.job).length;
+          item.text = `$(terminal) ${running.length}`;
+          item.tooltip = `AI 正在运行 ${running.length} 条命令${bg ? `（其中后台 ${bg} 条）` : ""}，点击查看或停止`;
+          item.show();
+        } catch {}
+      };
+      const timer = setInterval(tick, 2000);
+      timer.unref?.();
+      context.subscriptions.push(item, { dispose: () => clearInterval(timer) });
+      const showOutput = async (s) => {
+        let text = "";
+        try { text = s.output?.toString?.("utf8") ?? ""; } catch {}
+        const head = [`# ${s.command ?? ""}`, `# 状态：${s.status}  退出码：${s.exitCode ?? "—"}  开始：${new Date(s.startedAt).toLocaleString()}  目录：${s.cwd ?? ""}`, s.outputStartOffset ? `# 只保留了最后一段输出（前 ${s.outputStartOffset} 字节已丢弃）` : "", ""].filter((l) => l !== "").join("\n");
+        const doc = await vscode22.workspace.openTextDocument({ content: head + "\n\n" + text, language: "log" });
+        await vscode22.window.showTextDocument(doc, { preview: true });
+      };
+      context.subscriptions.push(vscode22.commands.registerCommand("allde.commandJobs.show", async () => {
+        const bOut = { iconPath: new vscode22.ThemeIcon("output"), tooltip: "查看输出" };
+        const bTerm = { iconPath: new vscode22.ThemeIcon("terminal"), tooltip: "显示终端" };
+        const bStop = { iconPath: new vscode22.ThemeIcon("debug-stop"), tooltip: "停止" };
+        const qp = vscode22.window.createQuickPick();
+        qp.title = "AI 运行的命令";
+        qp.placeholder = "回车查看输出；右侧按钮显示终端或停止。已结束的命令按保留策略会被清理。";
+        qp.matchOnDescription = true; qp.matchOnDetail = true;
+        const build = () => {
+          const now = Date.now();
+          const list = rows();
+          qp.items = list.length ? list.map((s) => ({
+            label: `${s.status === "running" ? (s.waitingInput ? "$(question)" : "$(sync~spin)") : s.exitCode === 0 ? "$(pass)" : "$(error)"} ${String(s.command ?? "").replace(/\s+/g, " ").slice(0, 120)}`,
+            description: `${s.status === "running" ? (s.waitingInput ? "等待输入" : "运行中") : "已结束 · 退出码 " + (s.exitCode ?? "—")} · ${dur((s.endedAt ?? now) - s.startedAt)}${s.background || s.job ? " · 后台" : ""}${s.orphanedAt ? " · 原对话已断开" : ""}`,
+            detail: `${s.cwd ?? ""}  ·  ${s.id}`,
+            state: s,
+            buttons: s.status === "running" ? [bOut, ...(s.terminalId ? [bTerm] : []), bStop] : [bOut, ...(s.terminalId ? [bTerm] : [])]
+          })) : [{ label: "现在没有保留中的命令", alwaysShow: true }];
+        };
+        build();
+        const refresh = setInterval(build, 1500);
+        qp.onDidTriggerItemButton(async ({ item: it, button }) => {
+          const s = it.state; if (!s) return;
+          if (button === bOut) await showOutput(s);
+          else if (button === bTerm) { if (!ideToolBroker.revealTerminal(s.terminalId)) void vscode22.window.showInformationMessage("这个终端已经关了。"); }
+          else if (button === bStop) {
+            const ok = await vscode22.window.showWarningMessage(`停止这条命令？\n\n${String(s.command ?? "").slice(0, 300)}`, { modal: true }, "停止");
+            if (ok !== "停止") return;
+            try { await tm.cancel({ command_id: s.id }, s.ownerId); }
+            catch (error) {
+              const again = await vscode22.window.showWarningMessage(`没能正常停止：${error?.message ?? error}`, { modal: true }, "强制停止");
+              if (again === "强制停止") { try { await tm.cancel({ command_id: s.id, force: true }, s.ownerId); } catch (e2) { void vscode22.window.showErrorMessage(`强制停止失败：${e2?.message ?? e2}`); } }
+            }
+            build(); tick();
+          }
+        });
+        qp.onDidAccept(async () => { const s = qp.selectedItems[0]?.state; if (s) await showOutput(s); });
+        qp.onDidHide(() => { clearInterval(refresh); qp.dispose(); });
+        qp.show();
+      }));
+      return { dispose() {} };
+    })(),
     vscode22.commands.registerCommand("allde.bridge.openTerminal", async (terminalId) => {
       if (typeof terminalId !== "string" || !terminalId) throw new Error("Bridge terminal id is required.");
       if (!ideToolBroker.revealTerminal(terminalId)) {
