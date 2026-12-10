@@ -192,13 +192,21 @@ export class BridgeLongCallRegistry {
     return t?.failMs || 0;
   }
   static degradeMs(failMs) { return Math.max(1000, Math.floor(failMs - Math.max(5000, failMs * 0.15))); }
+  /** Degraded hold time for a client: just before its remembered drop point, and never later than the ordinary
+   *  early-return point (returnAfterMs). A client that drops watch responses is not receiving the keep-alive
+   *  bytes, so the tunnel's idle cutoff (~100 s on Cloudflare) counts from the start exactly like a plain call. */
+  degradedLimitMs(failMs) {
+    const d = BridgeLongCallRegistry.degradeMs(failMs);
+    const r = this.cfg().returnAfterMs;
+    return r > 0 ? Math.min(d, r) : d;
+  }
   noteDisconnect(clientKey, elapsedMs) {
     if (!clientKey || !(elapsedMs > 0)) return;
     const t = this.tolerance.get(clientKey) || { failMs: 0, okMs: 0, drops: 0 };
     t.failMs = t.failMs ? Math.min(t.failMs, elapsedMs) : elapsedMs;
     t.drops++; t.at = this.now();
     this.tolerance.set(clientKey, t);
-    this.log(`[bridge-long-call] watch response dropped by client after ${fmtSec(elapsedMs)}s; later watch calls answer at ~${fmtSec(BridgeLongCallRegistry.degradeMs(t.failMs))}s with a call_id (client=${clientKey.slice(0, 80)})`);
+    this.log(`[bridge-long-call] watch response dropped by client after ${fmtSec(elapsedMs)}s; later watch calls answer at ~${fmtSec(this.degradedLimitMs(t.failMs))}s with a call_id (client=${clientKey.slice(0, 80)})`);
   }
   noteHeld(clientKey, elapsedMs) {
     if (!clientKey) return;
@@ -211,7 +219,7 @@ export class BridgeLongCallRegistry {
     const c = this.cfg();
     if (watch) {
       const fail = this.clientLimitMs(clientKey);
-      return fail ? BridgeLongCallRegistry.degradeMs(fail) : Infinity;
+      return fail ? this.degradedLimitMs(fail) : Infinity;
     }
     return c.returnAfterMs > 0 ? c.returnAfterMs : Infinity;
   }
@@ -242,7 +250,7 @@ export class BridgeLongCallRegistry {
     this.clearOrphan(rec);
     const explicit = args?.wait_ms !== undefined && args?.wait_ms !== null && Number.isFinite(Number(args.wait_ms)) && Number(args.wait_ms) >= 0;
     let limit = explicit ? Number(args.wait_ms) : this.thresholdFor({ watch, clientKey });
-    if (watch && this.clientLimitMs(clientKey)) limit = Math.min(limit, BridgeLongCallRegistry.degradeMs(this.clientLimitMs(clientKey)));
+    if (watch && this.clientLimitMs(clientKey)) limit = Math.min(limit, this.degradedLimitMs(this.clientLimitMs(clientKey)));
     if (watch) watch.onDisconnect.push((st) => { this.noteDisconnect(clientKey, st.closedAt - st.startedAt); this.detach(rec, "disconnect"); });
     const outcome = rec.done ? "done" : await this.raceRecord(rec, limit, signal, watch);
     if (outcome === "done") {
