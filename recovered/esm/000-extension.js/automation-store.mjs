@@ -19,6 +19,8 @@ import { CollaborationPolicy } from './collaboration-policy.mjs';
 import { STAFF_TOOL_DEFINITIONS, STAFF_TOOL_NAMES, STAFF_READ_TOOLS, STAFF_MANAGER_TOOLS, isStaffTask } from './collaboration-staff-contracts.mjs';
 
 const FORMAT = 'allde.rules-and-collaboration';
+// Stores written before the OpenCode → AllDe rename carry the old format name; same schema, read them as the new name.
+const LEGACY_FORMATS = new Set(['opencode.rules-and-collaboration']);
 // unlimit-2: no length cap on personas, rule text or the combined effective rules (were 32000 / 32000 / 96000).
 const MAX_PERSONA_CHARS = Infinity;
 const MAX_PERSONA_LIBRARY = 64;
@@ -209,7 +211,7 @@ function initialState(text){
   return addDefaultLibrary(initializeCollaborationState(state));
 }
 function checkState(value,acceptedSchema=SCHEMA){
-  if(!value || value.format!==FORMAT || value.schemaVersion!==acceptedSchema) fail('RULES_SCHEMA_UNSUPPORTED','规则数据格式不支持；保留原文件，禁止回退版本重置或覆盖它。');
+  if(!value || value.format!==FORMAT || value.schemaVersion!==acceptedSchema) fail('RULES_SCHEMA_UNSUPPORTED','规则数据格式不支持（文件 format='+String(value?.format)+'，schema='+String(value?.schemaVersion)+'；本版本需要 '+FORMAT+' / schema '+acceptedSchema+'）；保留原文件，禁止回退版本重置或覆盖它。');
   if(!Array.isArray(value.presets)||!Array.isArray(value.roles)||!Array.isArray(value.tasks)||!value.bindings||!value.workspaces||!value.agents||!Array.isArray(value.events)) fail('RULES_DATA_INVALID','规则数据不完整；原文件不会被默认值覆盖。');
   if(!value.presets.some(p=>p.id===value.globalPresetId)) fail('RULES_DATA_INVALID','通用规则引用无效；请修复数据，不会静默改选其他规则组。');
   if(value.collaborationEnabled!==undefined&&typeof value.collaborationEnabled!=='boolean')fail('RULES_DATA_INVALID','协作开关类型无效；原数据保持不变。');
@@ -997,6 +999,7 @@ export class AutomationService {
   readRaw(){
     const bytes=fs.readFileSync(this.file);if(bytes.length>MAX_STATE_BYTES) fail('RULES_DATA_TOO_LARGE','规则数据超过大小上限；不会截断或重置。');
     let value;try{value=JSON.parse(bytes.toString('utf8'));}catch{fail('RULES_DATA_INVALID','规则 JSON 无法解析；原文件保持不变。');}
+    if(value&&typeof value==='object'&&LEGACY_FORMATS.has(value.format)){value.format=FORMAT;this.legacyFormatSeen=true;}
     return value;
   }
   read(){return checkState(capCollaborationState(this.readRaw()));}
@@ -1009,6 +1012,7 @@ export class AutomationService {
     await withResourceLocks([this.file],async()=>{
       let prior,seed;
       try{prior=this.readRaw();}catch(error){if(error.code!=='ENOENT')throw error;}
+      if(prior&&this.legacyFormatSeen){this.legacyFormatSeen=false;await fsp.copyFile(this.file,this.file+'.pre-allde-format-backup.'+crypto.randomUUID()+'.json');await this.atomic(this.file,prior);this.options.log?.('规则库的旧格式标识已改为 '+FORMAT+'，原文件已备份。');}
       if(prior){
         if([1,2,3].includes(prior.schemaVersion)){
           if(!this.options.allowLegacyMigration) fail('RULES_MIGRATION_CONFIRMATION_REQUIRED','共享规则库仍为 schema '+prior.schemaVersion+'；本版本使用稳定 schema 4。启动不会自动改写旧库，以免影响旧版。确认所有使用该库的版本支持 schema 4 后，才可启用 rules.allowLegacyMigration；迁移前自动备份。原库保持不变。');
@@ -1033,7 +1037,7 @@ export class AutomationService {
         }
         return;
       }
-      if(this.options.snapshot){try{seed=upgradeState(JSON.parse(await fsp.readFile(this.options.snapshot,'utf8')));}catch(error){if(error.code!=='ENOENT')throw error;}}
+      if(this.options.snapshot){try{const snap=JSON.parse(await fsp.readFile(this.options.snapshot,'utf8'));if(snap&&typeof snap==='object'&&LEGACY_FORMATS.has(snap.format))snap.format=FORMAT;seed=upgradeState(snap);}catch(error){if(error.code==='ENOENT'){}else if(error instanceof SyntaxError||/^RULES_/.test(String(error.code||'')))this.options.log?.('规则快照无法使用，已忽略：'+error.message);else throw error;}}
       if(!seed){
         seed=initialState(cleanText(this.options.initialText?.()??DEFAULT_TEXT));
         for(const workspace of this.options.workspaces?.()||[]){

@@ -28,11 +28,15 @@ const exists = p => { try { fs.lstatSync(p); return true; } catch { return false
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
 // 持久化数据里的格式标识（"format": "opencode.xxx"）改为新名，否则规则/检查点读取报 RULES_SCHEMA_UNSUPPORTED。单独标记，老用户也会补跑一次。
-const fmtMarker = path.join(newRoaming, '.legacy-brand-formats.json');
-if (!exists(fmtMarker) || process.argv.includes('--force')) {
+// 必须在目录搬迁之后执行（v1 在搬迁前跑，旧数据目录还没改名就记了标记，规则库留着旧格式名）；v2 标记让已迁移过的机器补跑。
+const fmtMarker = path.join(newRoaming, '.legacy-brand-formats.v2.json');
+function runFormatPass() {
+  if (exists(fmtMarker) && !process.argv.includes('--force')) return;
   try {
     const loc = readJson(path.join(newRoaming, 'data-location.json'));
-    const roots = [loc && loc.dataRoot, newRoaming].filter(r => typeof r === 'string' && exists(r));
+    const argHubs = (process.argv.find(a => a.startsWith('--hub=')) || '').slice(6).split(';').filter(Boolean);
+    const argApp = process.argv.find(a => a.startsWith('--app-dir='));
+    const roots = [...new Set([loc && loc.dataRoot, newRoaming, path.join(local, NEW.pascal), ...argHubs, argApp && path.join(argApp.slice(10), 'data')].filter(r => typeof r === 'string' && exists(r)).map(r => path.resolve(r)))];
     const fmtRe = new RegExp('("format"\\s*:\\s*")' + LEGACY.lower + '\\.', 'g');
     let n = 0;
     const walk = (d, depth) => {
@@ -55,7 +59,7 @@ if (!exists(fmtMarker) || process.argv.includes('--force')) {
     log.push('formats: ' + n + ' files');
   } catch (e) { log.push('formats failed: ' + (e && e.message)); }
 }
-if (exists(marker) && !process.argv.includes('--force')) process.exit(0);
+if (exists(marker) && !process.argv.includes('--force')) { runFormatPass(); process.exit(0); }
 // 旧版还在运行时不迁移（目录被占用会迁一半），下次启动再试
 if (isWin && !process.argv.includes('--force')) {
   try { if (/OpenCode\.exe/i.test(cp.execFileSync('tasklist', ['/FI', 'IMAGENAME eq OpenCode.exe', '/NH'], { encoding: 'utf8', windowsHide: true }))) { console.log(JSON.stringify({ skipped: 'legacy app running' })); process.exit(0); } } catch {}
@@ -219,6 +223,7 @@ if (isWin && !process.argv.includes('--no-registry')) {
   } catch {}
 }
 
+runFormatPass();
 try {
   fs.mkdirSync(newRoaming, { recursive: true });
   fs.appendFileSync(path.join(newRoaming, 'legacy-brand-migration.log'), `[${new Date().toISOString()}] failed=${failed}\n${log.join('\n')}\n`);
