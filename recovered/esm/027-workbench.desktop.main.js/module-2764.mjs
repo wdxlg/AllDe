@@ -542,6 +542,7 @@ const OC_P44_CSS = `
 .oc-p39 .oc-p44-group-head.state-error .oc-p39-icon{color:var(--vscode-errorForeground)}
 .oc-p39 .oc-p44-group-head.state-completed .oc-p39-icon{color:var(--vscode-testing-iconPassed)}
 .oc-p39 .oc-p44-group-head.state-unlinked .oc-p39-icon{color:var(--vscode-descriptionForeground)}
+.oc-p39 .oc-p44-group-head.state-cancelled .oc-p39-icon{color:var(--vscode-disabledForeground,var(--vscode-descriptionForeground))}
 .oc-p39 .oc-p44-time-sep{display:flex;align-items:center;gap:6px;height:18px;line-height:18px;padding:0 8px 0 30px;font-size:10px;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums;user-select:none}
 .oc-p39 .oc-p44-time-sep::after{content:"";flex:1;height:1px;background:var(--vscode-tree-indentGuidesStroke,var(--vscode-widget-border,rgba(128,128,128,.25)));opacity:.6}
 .oc-p39 .oc-p44-filter-banner{display:flex;align-items:center;gap:6px;height:22px;padding:0 8px 0 10px;font-size:12px;color:var(--vscode-errorForeground);background:color-mix(in srgb,var(--vscode-errorForeground) 8%,transparent)}
@@ -722,7 +723,8 @@ function ocTaskShelfUserHidden() {
   try { return globalThis.localStorage?.getItem("allde.chat.taskShelfHidden") === "1"; } catch { return false; }
 }
 // AllDe chat-split: 对话（= Bridge 任务，工具调用按 activity.taskId 归属）的状态与配色。
-const OC_CONV_COLORS = { running: "var(--vscode-charts-yellow,#d7ba7d)", done: "var(--vscode-charts-green,#89d185)", error: "var(--vscode-errorForeground,#f48771)" };
+// task-card-tone2-20261210: cancelled is its own grey tone; red (error) is only for unfinished work.
+const OC_CONV_COLORS = { running: "var(--vscode-charts-yellow,#d7ba7d)", done: "var(--vscode-charts-green,#89d185)", error: "var(--vscode-errorForeground,#f48771)", cancelled: "var(--vscode-disabledForeground,#8b8b8b)" };
 // task-calls: 任务详情 = 实时调用 + 扩展侧按任务归属的历史调用；同一工具、开始时间相差 3 秒内算同一次（实时行优先）。
 function ocMergeTaskCalls(live, history) {
   const used = new Set();
@@ -749,6 +751,7 @@ function ocConvTone(task, acts) {
     if (OC_CONV_ACTIVE_STATES.includes(task.state)) return task.executionUnverified ? { tone: "error", label: "\u6267\u884C\u672A\u9A8C\u8BC1" } : { tone: "running", label: OC_CONV_STATE_LABELS[task.state] };
     // task-card-multi-conv: the lifecycle the AI wrote wins over activity. A completed card stays 已完成 even while one of its
     // background calls is still running; the label only notes it.
+    if (task.state === "cancelled" || task.state === "canceled") return { tone: "cancelled", label: OC_CONV_STATE_LABELS.cancelled };
     if (task.state === "completed" || task.state === "cleared") return { tone: "done", label: OC_CONV_STATE_LABELS[task.state] + (running ? "\uFF08\u4ECD\u6709\u8C03\u7528\u5728\u8FD0\u884C\uFF09" : "") };
     return { tone: "error", label: OC_CONV_STATE_LABELS[task.state] || "\u5F02\u5E38" };
   }
@@ -1618,7 +1621,7 @@ var AllDeBridgeSessionView = class extends Disposable {
     for (const [key, label, color, tasks] of [
       ["running", "进行中", "var(--vscode-charts-yellow,#d7ba7d)", slots],
       ["unfinished", "未完成", "var(--vscode-errorForeground,#f48771)", unfinished],
-      ["completed", "已完成", "var(--vscode-charts-green,#89d185)", history]
+      ["completed", "已结束", "var(--vscode-charts-green,#89d185)", history]
     ]) {
       const group = append(this.todosRegion, $("details.allde-bridge-task-group"));
       group.dataset.taskGroup = key;
@@ -1717,7 +1720,7 @@ var AllDeBridgeSessionView = class extends Disposable {
     this.taskShelf.classList.add("oc-p44-seg-mode");
     const bar = $(".oc-p44-seg", { role: "radiogroup", "aria-label": "按任务状态筛选" });
     this.todosRegion.insertBefore(bar, this.todosRegion.firstChild);
-    const defs = [["running", "进行中", running0 => running0 ? ThemeIcon.modify(Codicon.sync, "spin") : Codicon.sync], ["unfinished", "未完成", () => Codicon.circleLargeOutline], ["completed", "已完成", () => Codicon.pass]];
+    const defs = [["running", "进行中", running0 => running0 ? ThemeIcon.modify(Codicon.sync, "spin") : Codicon.sync], ["unfinished", "未完成", () => Codicon.circleLargeOutline], ["completed", "已结束", () => Codicon.pass]];
     for (const [key, label, iconOf] of defs) {
       const n = lists[key].length;
       const btn = append(bar, $("button", { type: "button", role: "radio" }));
@@ -2007,6 +2010,7 @@ var AllDeBridgeSessionView = class extends Disposable {
       // task-card-tone-20261210: same rule as the conversation list (ocConvTone): a card the AI marked completed stays green.
       const gTone = g.task ? ocConvTone(g.task, calls.map((it) => it.a)) : void 0;
       const headState = g.task ? gTone.tone === "done" ? "completed" : gTone.tone : running ? "running" : "unlinked";
+      const finishedHead = headState === "completed" || headState === "cancelled";
       const retried = failed ? ocRetriedFailures(calls.map((it) => it.a)) : 0;
       let sec = this.timeline;
       if (!inConv) {
@@ -2019,7 +2023,7 @@ var AllDeBridgeSessionView = class extends Disposable {
         const tw = append(head, $("span.oc-p39-twistie", { "aria-hidden": "true" }));
         tw.classList.add(...ThemeIcon.asClassNameArray(collapsed ? Codicon.chevronRight : Codicon.chevronDown));
         const ic = append(head, $("span.oc-p39-icon", { "aria-hidden": "true" }));
-        ic.classList.add(...ThemeIcon.asClassNameArray(headState === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : headState === "unlinked" ? Codicon.inbox ?? Codicon.circleLargeOutline : headState === "error" ? Codicon.error : Codicon.checklist ?? Codicon.pass));
+        ic.classList.add(...ThemeIcon.asClassNameArray(headState === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : headState === "unlinked" ? Codicon.inbox ?? Codicon.circleLargeOutline : headState === "error" ? Codicon.error : headState === "cancelled" ? Codicon.circleSlash ?? Codicon.circleLargeOutline : Codicon.pass ?? Codicon.check));
         const title = g.task ? this.taskDisplayTitle(g.task) : "未归属";
         append(head, $("span.oc-p40-section-label", void 0, title));
         const meta = append(head, $("span.oc-p44-group-meta"));
@@ -2029,7 +2033,7 @@ var AllDeBridgeSessionView = class extends Disposable {
         bits.push(`${rows} 次`);
         if (totalMs) bits.push(formatDuration4(totalMs));
         meta.textContent = bits.join(" \xB7 ");
-        if (failed) append(meta, $(headState === "completed" && retried >= failed ? "span.warn" : "span.bad", void 0, ` \xB7 ${ocFailText(failed, retried)}`));
+        if (failed) append(meta, $(finishedHead && retried >= failed ? "span.warn" : "span.bad", void 0, ` \xB7 ${ocFailText(failed, retried)}`));
         head.title = [title, g.task ? `任务状态：${gTone.label}` : "没有关联任务卡的调用", todos.length ? `步骤 ${todos.filter((t) => t.status === "completed").length}/${todos.length}` : "", `${rows} 次调用 · 合计 ${formatDuration4(totalMs) || "0 ms"}${failed ? ` · ${ocFailText(failed, retried)}` : ""}`, "新的在上"].filter(Boolean).join("\n");
         const toggle = () => {
           this.ocP44GroupState[g.id] = !collapsed;
@@ -2354,7 +2358,7 @@ var AllDeBridgeSessionView = class extends Disposable {
       if (actor.kind === "remote") tag.style.setProperty("--oc-hue", String(ocActorHue(actor.id)));
     }
     append(container, $("span", void 0, `${tools.length} \u6B21\u8C03\u7528`));
-    if (failed) { const retried = ocRetriedFailures(tools); append(container, $(conv.tone === "done" && retried >= failed ? "span.oc-warn" : "span.oc-bad", void 0, ocFailText(failed, retried))); }
+    if (failed) { const retried = ocRetriedFailures(tools); append(container, $((conv.tone === "done" || conv.tone === "cancelled") && retried >= failed ? "span.oc-warn" : "span.oc-bad", void 0, ocFailText(failed, retried))); }
     const todos = conv.task?.todos ?? [];
     if (todos.length) {
       const done = todos.filter((todo) => todo.status === "completed").length;
@@ -2367,7 +2371,7 @@ var AllDeBridgeSessionView = class extends Disposable {
     const list = append(this.timeline, $(".oc-conv-list", { role: "list", "aria-label": "\u5BF9\u8BDD\u5217\u8868" }));
     const heading = append(list, $(".oc-conv-list-heading"));
     append(heading, $("strong", void 0, "\u5BF9\u8BDD"));
-    for (const [tone, label] of [["running", "\u56DE\u590D\u4E2D"], ["done", "\u5DF2\u5B8C\u6210"], ["error", "\u51FA\u9519"]]) {
+    for (const [tone, label] of [["running", "\u56DE\u590D\u4E2D"], ["done", "\u5DF2\u5B8C\u6210"], ["error", "\u672A\u5B8C\u6210"], ["cancelled", "\u5DF2\u53D6\u6D88"]]) {
       const n = convs.filter((c) => c.tone === tone).length;
       if (!n) continue;
       const sum = append(heading, $("span.oc-conv-sum"));
