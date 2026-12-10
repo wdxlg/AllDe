@@ -287,7 +287,6 @@ test('provider passes the newest user message (runtime_context stripped) as stee
 
 test('non-watch duty wait: timeout_ms is not capped (no 55 s maximum); waits beyond setTimeout\'s 2^31-1 ms re-arm', async () => {
   const f = fixture(); await f.register();
-  const tools = f.cc.tools ? f.cc.tools() : [];
   const flush = () => new Promise((r) => setImmediate(r));
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
