@@ -210,7 +210,7 @@ export function mergedBaselineRef(branch) {
 }
 // worktree-cleanup-20261210: remove one collaboration task worktree. Uncommitted work in it is first saved as a commit
 // under refs/allde/collab-removed/... so nothing is lost; the task branch is kept unless deleteBranch is set.
-export async function removeTaskWorktree({ dir, sourceRoot, branch, executable, deleteBranch = false }) {
+export async function removeTaskWorktree({ dir, sourceRoot, branch, executable, deleteBranch = false, hooksPath = null }) {
   const options = { executable, timeout: 0 }, notes = [];
   let repo = sourceRoot;
   if (!repo && fs.existsSync(dir)) {
@@ -236,6 +236,15 @@ export async function removeTaskWorktree({ dir, sourceRoot, branch, executable, 
     if (deleteBranch && branch.startsWith('allde/')) {
       try { await git(repo, ['branch', '-D', '--', branch], options); notes.push('已删除分支 ' + branch); } catch (error) { notes.push('分支 ' + branch + ' 未删除：' + String(error.gitMessage || error.message).slice(0, 200)); }
     }
+  }
+  // The attempt's private empty hooks directory (.../<attemptId>/disabled-hooks) goes with the worktree; its
+  // per-attempt parent is removed only when nothing else is left in it.
+  if (hooksPath && path.basename(hooksPath) === 'disabled-hooks' && fs.existsSync(hooksPath)) {
+    try {
+      await fsp.rm(hooksPath, { recursive: true, force: true });
+      const parent = path.dirname(hooksPath);
+      try { if (!fs.readdirSync(parent).length) await fsp.rmdir(parent); } catch {}
+    } catch (error) { notes.push('未能删除 ' + hooksPath + '：' + String(error.message).slice(0, 200)); }
   }
   return { dir, repo: repo || null, branch: branch || null, notes };
 }

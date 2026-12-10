@@ -1514,7 +1514,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
           const current=!!task&&task.activeAttemptId===attempt.id;
           if(task&&(task.status==='running'||pool.active?.has(task.id)||pool.queued?.has(task.id)||current&&owner.collaboration.hasUnknown(task))){busy++;continue;}
           if(attempt?.workspace?.sourceRoot)repos.add(attempt.workspace.sourceRoot);
-          items.push({label:task?.title||name,description:task?(current?task.status:'旧的执行尝试'):'没有对应的任务记录',detail:dir,picked:!task||!current||['cancelled','failed'].includes(task.status),dir,sourceRoot:attempt?.workspace?.sourceRoot,branch:attempt?.workspace?.branch});
+          items.push({label:task?.title||name,description:task?(current?task.status:'旧的执行尝试'):'没有对应的任务记录',detail:dir,picked:!task||!current||['cancelled','failed'].includes(task.status),dir,sourceRoot:attempt?.workspace?.sourceRoot,branch:attempt?.workspace?.branch,hooksPath:attempt?.workspace?.hooksPath});
         }
       }
       const prune=async notes=>{for(const repo of repos){try{await pruneWorktrees(repo,service.options.gitExecutable);}catch(error){notes.push('git worktree prune 失败（'+repo+'）：'+(error.gitMessage||error.message));}}};
@@ -1524,7 +1524,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       const answer=await vscode.window.showWarningMessage(`删除 ${picks.length} 个协作任务工作副本？\n副本里未提交的内容会先保存为 Git 引用 refs/allde/collab-removed/…，然后移除副本并执行 git worktree prune。\n任务分支默认保留；也可以一起删除这些 allde/ 任务分支。\n删除后这些执行不能再逐文件合并或续跑。`,{modal:true},'清理','清理并删除任务分支');
       if(!answer)return {removed:0,busy};
       const notes=[];
-      for(const item of picks){try{const r=await removeTaskWorktree({dir:item.dir,sourceRoot:item.sourceRoot,branch:item.branch,executable:service.options.gitExecutable,deleteBranch:answer==='清理并删除任务分支'});if(r.repo)repos.add(r.repo);notes.push(item.dir+(r.notes.length?'：'+r.notes.join('；'):''));}catch(error){notes.push(item.dir+' 清理失败：'+(error.gitMessage||error.message));}}
+      for(const item of picks){try{const r=await removeTaskWorktree({dir:item.dir,sourceRoot:item.sourceRoot,branch:item.branch,hooksPath:item.hooksPath,executable:service.options.gitExecutable,deleteBranch:answer==='清理并删除任务分支'});if(r.repo)repos.add(r.repo);notes.push(item.dir+(r.notes.length?'：'+r.notes.join('；'):''));}catch(error){notes.push(item.dir+' 清理失败：'+(error.gitMessage||error.message));}}
       await prune(notes);
       output?.appendLine?.('[collab-cleanup]\n'+notes.join('\n'));
       void vscode.window.showInformationMessage(`已清理 ${picks.length} 个协作任务工作副本并执行 git worktree prune；详情见输出面板。`);
