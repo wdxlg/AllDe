@@ -463,6 +463,19 @@ function ocPrepareMultiVersionSharedRuntime(portableInfo, cliArgs) {
     const explicitRuntime = (process.env["ALLDE_RUNTIME_USER_DATA_DIR"] || cliArgs["user-data-dir"] || "").trim();
     if (explicitRuntime) {
       const resolvedExplicit = path3.resolve(explicitRuntime);
+      // allde-isolated-udd-20261210: a --user-data-dir outside the data hub (a test/sandbox profile) is fully isolated.
+      // Never seed it from, or live-mirror it back into, the canonical user-data: that overwrote the main
+      // instance's settings.json and wiped allde.data.storagePath, which made the main window offer to move the data.
+      // Hub-internal dirs (.runtime-profiles, user-data-N from "new instance") and ALLDE_RUNTIME_USER_DATA_DIR keep syncing.
+      const hubResolved = path3.resolve(hubRoot);
+      const relToHub = path3.relative(hubResolved, resolvedExplicit);
+      const insideHub = !!relToHub && !relToHub.startsWith("..") && !path3.isAbsolute(relToHub);
+      const siblingOfCanonical = ocSameResolvedPath(path3.dirname(resolvedExplicit), path3.dirname(canonicalUd));
+      if (!process.env["ALLDE_RUNTIME_USER_DATA_DIR"] && !insideHub && !siblingOfCanonical && !ocSameResolvedPath(resolvedExplicit, canonicalUd)) {
+        ocCanonicalUserDataDir = null;
+        delete process.env["ALLDE_CANONICAL_USER_DATA_DIR"];
+        return;
+      }
       if (!ocSameResolvedPath(resolvedExplicit, canonicalUd)) {
         const owner = ocInspectUserDataOwner(resolvedExplicit);
         if (!owner.alive) ocSeedOrRefreshRuntimeUserData(canonicalUd, resolvedExplicit);
