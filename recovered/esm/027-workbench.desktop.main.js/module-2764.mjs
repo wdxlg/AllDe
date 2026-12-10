@@ -784,6 +784,15 @@ function ocConvTime(ms) {
   return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { month: "2-digit", day: "2-digit" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 const OC_CONV_UNLINKED_ID = "__oc_unlinked__";
+// task-card-align-20261210: task card icon follows its lifecycle: unfinished = red error, finished = green pass, cancelled = grey circle-slash.
+function ocTaskCardIcon(task) {
+  const st = task?.state;
+  if (st === "completed" || st === "cleared") return [Codicon.pass ?? Codicon.check, "var(--vscode-charts-green,#89d185)"];
+  if (st === "cancelled" || st === "canceled") return [Codicon.circleSlash ?? Codicon.circleLargeOutline, "var(--vscode-disabledForeground,#8b8b8b)"];
+  if (st === "awaiting_sync" || st === "interrupted") return [Codicon.warning, "var(--vscode-errorForeground,#f48771)"];
+  if (st === "blocked" || st === "failed" || st === "error" || task?.executionUnverified) return [Codicon.error, "var(--vscode-errorForeground,#f48771)"];
+  return [Codicon.checklist, ""];
+}
 var AllDeBridgeSessionView = class extends Disposable {
   constructor(parent, taskShelfParent, onShelfLayout, commandService, contextMenuService) {
     super();
@@ -2815,7 +2824,7 @@ var AllDeBridgeSessionView = class extends Disposable {
     const summary = append(card, $("summary.allde-bridge-todos-summary"));
     this.bindDetailsToggle(card, summary, (expanded2) => state.expanded = expanded2);
     const icon2 = append(summary, $("span.allde-bridge-todos-icon"));
-    icon2.classList.add(...ThemeIcon.asClassNameArray(task.state === "awaiting_sync" || task.state === "interrupted" ? Codicon.warning : Codicon.checklist));
+    { const [ci, cc] = ocTaskCardIcon(task); icon2.classList.add(...ThemeIcon.asClassNameArray(ci)); if (cc) icon2.style.color = cc; }
     const labels2 = append(summary, $(".allde-bridge-task-summary-labels"));
     this.renderOrigin(labels2, task);
     const taskTitle = append(labels2, $("strong.allde-bridge-task-title", void 0, this.taskDisplayTitle(task)));
@@ -2940,7 +2949,7 @@ var AllDeBridgeSessionView = class extends Disposable {
       state.expanded = expanded2;
     });
     const icon2 = append(summary, $("span.allde-bridge-todos-icon"));
-    icon2.classList.add(...ThemeIcon.asClassNameArray(Codicon.checklist));
+    { const [ci, cc] = ocTaskCardIcon(task); icon2.classList.add(...ThemeIcon.asClassNameArray(ci)); if (cc) icon2.style.color = cc; }
     const summaryLabels = append(summary, $(".allde-bridge-task-summary-labels"));
     if (task) {
       this.renderOrigin(summaryLabels, task);
