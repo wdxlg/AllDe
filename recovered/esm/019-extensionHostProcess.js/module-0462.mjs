@@ -36,8 +36,16 @@ var ExtHostBrowserTab = class {
       },
       close() {
         return that._close();
+      },
+      // allde-browser-20261210：让扩展把用户带到同一个浏览器标签（AI 正在用的页面），而不是另开一个副本。
+      show(options2) {
+        return that._show(options2);
       }
     };
+  }
+  async _show(options2) {
+    const viewColumn = options2?.viewColumn === void 0 ? void 0 : ViewColumn2.from(options2.viewColumn);
+    await this._proxy.$showBrowserTab(this.id, viewColumn, { preserveFocus: !!options2?.preserveFocus });
   }
   update(data) {
     let changed = false;

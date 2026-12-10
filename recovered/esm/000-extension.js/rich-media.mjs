@@ -3,8 +3,9 @@
 //   · richLocalRoots / richCsp：webview 能读的本地目录与内容安全策略补充（媒体、PDF、iframe 网页预览）；
 //   · richAction：页面里 AllDeRich 发来的 { op } 请求——解析本地文件为 webview 地址、读文本、打开 / 预览 / 在文件夹中显示、
 //     外部浏览器、内置浏览器、网页预览面板、检查网站是否允许被嵌入；
-//   · registerWebPreview：命令 allde.webPreview.open(url)——编辑区里的网页预览（地址栏、后退 / 前进 / 刷新、可直接操作页面），
-//     网站禁止嵌入时一键转到 AllDe 内置浏览器（vscode.window.openBrowserTab），再不行用 Simple Browser / 外部浏览器。
+//   · registerWebPreview：命令 allde.webPreview.open(url)——allde-browser-20261210 起默认就是 AllDe 内置浏览器
+//     （主进程 WebContentsView 的真实浏览器标签：任何网站都能打开、登录持久、完整历史、下载、开发者工具），
+//     { inline: true } 或 allde.webPreview.openInline 才用轻量的 iframe 预览面板；iframe 被网站禁止嵌入时自动转内置浏览器。
 // 只接受真实存在的本地绝对路径（不接受 UNC，避免向网络共享发起认证），只打开 http(s) 网址。
 const vscode = require('vscode');
 import fs from 'node:fs';
@@ -59,10 +60,13 @@ export function richCsp(webview) {
 export function pdfjsDir(context) { return vscode.Uri.joinPath(context.extensionUri, 'media', 'pdfjs'); }
 export function richMediaDir(context) { return vscode.Uri.joinPath(context.extensionUri, 'media', 'task-workbench'); }
 
-async function openBrowser(url) {
+/** allde-browser-20261210：打开 AllDe 内置浏览器标签。opts.beside 在旁边的编辑组打开，opts.preserveFocus 不抢焦点。 */
+export async function openBrowser(url, opts = {}) {
   if (!isWeb(url)) richFail('RICH_BAD_URL', '只能打开 http(s) 网址。');
   // 1) AllDe 内置浏览器（Integrated Browser，可完整操作）；2) Simple Browser；3) 外部浏览器
-  try { if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(url); return { ok: true, via: 'browser' }; } } catch {}
+  const viewColumn = opts.beside ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active;
+  try { if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(url, { viewColumn, preserveFocus: !!opts.preserveFocus }); return { ok: true, via: 'browser' }; } } catch {}
+  try { await vscode.commands.executeCommand('workbench.action.browser.open', { url }); return { ok: true, via: 'browser' }; } catch {}
   try { await vscode.commands.executeCommand('simpleBrowser.api.open', vscode.Uri.parse(url), { viewColumn: vscode.ViewColumn.Active, preserveFocus: false }); return { ok: true, via: 'simpleBrowser' }; } catch {}
   try { await vscode.commands.executeCommand('simpleBrowser.show', url); return { ok: true, via: 'simpleBrowser' }; } catch {}
   await vscode.env.openExternal(vscode.Uri.parse(url)); return { ok: true, via: 'external' };
@@ -118,7 +122,7 @@ export async function richAction(context, webview, input = {}) {
     case 'reveal': { const p = richLocalPath(input.path); await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(p)); return { ok: true }; }
     case 'openDefault': { const p = richLocalPath(input.path); await vscode.env.openExternal(vscode.Uri.file(p)); return { ok: true }; }
     case 'external': { const u = str(input.url); if (!isWeb(u)) richFail('RICH_BAD_URL', '只能打开 http(s) 网址。'); await vscode.env.openExternal(vscode.Uri.parse(u)); return { ok: true }; }
-    case 'browser': return openBrowser(str(input.url));
+    case 'browser': return openBrowser(str(input.url), { beside: !!input.beside });
     case 'browserFile': {
       const p = richLocalPath(input.path);
       try { if (typeof vscode.window.openBrowserTab === 'function') { await vscode.window.openBrowserTab(vscode.Uri.file(p).toString()); return { ok: true, via: 'browser' }; } } catch {}
@@ -126,7 +130,8 @@ export async function richAction(context, webview, input = {}) {
       if (ok === false) await vscode.env.openExternal(vscode.Uri.file(p));
       return { ok: true, via: 'preview' };
     }
-    case 'panel': { const u = str(input.url); if (!isWeb(u)) richFail('RICH_BAD_URL', '只能预览 http(s) 网址。'); await vscode.commands.executeCommand('allde.webPreview.open', u); return { ok: true }; }
+    // allde-browser-20261210：「在编辑区打开」也用内置浏览器（旁边的编辑组），不再是 iframe 面板
+    case 'panel': { const u = str(input.url); if (!isWeb(u)) richFail('RICH_BAD_URL', '只能预览 http(s) 网址。'); return openBrowser(u, { beside: true }); }
     case 'frame': return richFrameCheck(str(input.url));
     case 'pdfjs': { const d = pdfjsDir(context); return { lib: webview.asWebviewUri(vscode.Uri.joinPath(d, 'pdf.lib.txt')).toString(), worker: webview.asWebviewUri(vscode.Uri.joinPath(d, 'pdf.worker.txt')).toString() }; }
     case 'copy': { await vscode.env.clipboard.writeText(str(input.text)); return { ok: true }; }
@@ -166,6 +171,8 @@ export function openWebPreview(context, url, opts = {}) {
   panel.webview.onDidReceiveMessage(async (m) => {
     if (!m || typeof m !== 'object') return;
     if (m.type === 'navigated' && isWeb(m.url)) { try { panel.title = '网页 · ' + new URL(m.url).hostname.replace(/^www\./, ''); } catch {} return; }
+    // allde-browser-20261210：网站禁止被嵌入 → 自动换成内置浏览器标签（同一编辑组），关掉这个 iframe 面板
+    if (m.type === 'blocked' && isWeb(m.url)) { try { await openBrowser(m.url); panel.dispose(); } catch {} return; }
     if (m.type !== 'action' || m.action !== 'rich' || typeof m.id !== 'string') return;
     try { const value = await richAction(context, panel.webview, m.input && typeof m.input === 'object' ? m.input : {}); panel.webview.postMessage({ type: 'result', id: m.id, value: value ?? null }); }
     catch (e) { panel.webview.postMessage({ type: 'result', id: m.id, error: str(e?.message || e) }); }
@@ -174,8 +181,10 @@ export function openWebPreview(context, url, opts = {}) {
 }
 export function registerWebPreview(context) {
   context.subscriptions.push(
-    vscode.commands.registerCommand('allde.webPreview.open', (arg, opts) => { const url = str(arg?.url || arg?.toString?.() || arg); return openWebPreview(context, url, opts && typeof opts === 'object' ? opts : {}) ? true : false; }),
-    vscode.commands.registerCommand('allde.webPreview.openInBrowser', (arg) => openBrowser(str(arg?.url || arg?.toString?.() || arg))),
+    // allde-browser-20261210：默认打开内置浏览器（真实浏览器）；{ inline: true } 才是 iframe 预览面板
+    vscode.commands.registerCommand('allde.webPreview.open', async (arg, opts) => { const url = str(arg?.url || arg?.toString?.() || arg); const o = opts && typeof opts === 'object' ? opts : {}; if (o.inline) return openWebPreview(context, url, o) ? true : false; await openBrowser(url, o); return true; }),
+    vscode.commands.registerCommand('allde.webPreview.openInline', (arg, opts) => { const url = str(arg?.url || arg?.toString?.() || arg); return openWebPreview(context, url, opts && typeof opts === 'object' ? opts : {}) ? true : false; }),
+    vscode.commands.registerCommand('allde.webPreview.openInBrowser', (arg, opts) => openBrowser(str(arg?.url || arg?.toString?.() || arg), opts && typeof opts === 'object' ? opts : {})),
     { dispose() { for (const p of previews) { try { p.dispose(); } catch {} } previews.clear(); } }
   );
 }

@@ -371,6 +371,10 @@ var BrowserViewModel = class extends Disposable {
     this.logNavigationTelemetry("reload", this._url);
     return this.browserViewService.reload(this.id, hard);
   }
+  // allde-browser-20261210：停止加载
+  async stop() {
+    return this.browserViewService.stop(this.id);
+  }
   async toggleDevTools() {
     return this.browserViewService.toggleDevTools(this.id);
   }

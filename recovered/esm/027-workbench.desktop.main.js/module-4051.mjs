@@ -41,6 +41,8 @@ import { INativeWorkbenchEnvironmentService } from "./module-3727.mjs";
 import { IThemeService } from "./module-0287.mjs";
 import { IChatWidgetService } from "./module-0981.mjs";
 import { IAccessibilityService } from "./module-0104.mjs";
+import { INotificationService } from "./module-0336.mjs";
+import { INativeHostService } from "./module-2591.mjs";
 
 
 // src/vs/workbench/contrib/browserView/electron-browser/browserViewWorkbenchService.ts
@@ -118,6 +120,19 @@ var BrowserViewWorkbenchService = class extends Disposable {
     void this._initializeExistingViews().catch((e) => {
       this.logService.error("[BrowserViewWorkbenchService] Failed to initialize existing browser views.", e);
     });
+    // allde-browser-20261210：内置浏览器下载（保存到系统「下载」文件夹）的通知：完成后可打开文件 / 在文件夹中显示。
+    if (typeof this._browserViewService.onDidDownload === "function") {
+      this._register(this._browserViewService.onDidDownload((e) => {
+        if (!e || e.hostWindowId !== this._mainWindowId) {
+          return;
+        }
+        try {
+          this._ocNotifyDownload(e);
+        } catch (error) {
+          this.logService.warn("[BrowserViewWorkbenchService] download notification failed", error);
+        }
+      }));
+    }
     this._register(this._browserViewService.onDidCreateBrowserView((e) => {
       if (e.info.hostWindowId !== this._mainWindowId) {
         return;
@@ -345,6 +360,27 @@ var BrowserViewWorkbenchService = class extends Disposable {
     for (const info of views) {
       this._createModel(info);
     }
+  }
+  _ocNotifyDownload(e) {
+    const name = String(e.filename || "\u6587\u4ef6");
+    this.instantiationService.invokeFunction((accessor) => {
+      const notificationService = accessor.get(INotificationService);
+      const nativeHostService = accessor.get(INativeHostService);
+      if (e.state === "started") {
+        notificationService.status(`\u6b63\u5728\u4e0b\u8f7d ${name} \u2026`, { hideAfter: 4e3 });
+        return;
+      }
+      if (e.state === "completed") {
+        notificationService.prompt(1, `\u4e0b\u8f7d\u5b8c\u6210\uff1a${name}\uff08${e.path}\uff09`, [
+          { label: "\u6253\u5f00\u6587\u4ef6", run: () => { void nativeHostService.openExternal(URI.file(e.path).toString(true)); } },
+          { label: "\u5728\u6587\u4ef6\u5939\u4e2d\u663e\u793a", run: () => { void nativeHostService.showItemInFolder(e.path); } }
+        ]);
+        return;
+      }
+      if (e.state === "interrupted") {
+        notificationService.prompt(2, `\u4e0b\u8f7d\u5931\u8d25\uff1a${name}`, []);
+      }
+    });
   }
   _createModel(info, initialUrl) {
     const associatedResource = URI.revive(info.associatedResource);

@@ -397,6 +397,8 @@ export function registerAutomationWorkbench(context,bridge,output){
       list:()=>(api()||[]).map(t=>({id:idOf(t),title:String(t.title||''),url:String(t.url||''),tab:t})),
       open:async url=>{const t=await vscode.window.openBrowserTab(url);return {id:idOf(t),title:String(t.title||''),url:String(t.url||url)};},
       close:async id=>{const t=(api()||[]).find(x=>idOf(x)===id);if(t)await t.close();},
+      /* allde-browser-20261210：切到同一个浏览器标签（AI 正在用的页面），用户可以直接接手操作；不另开副本。 */
+      show:async (id,opts)=>{const t=(api()||[]).find(x=>idOf(x)===id);if(!t)throw Error('这个浏览器标签已经关闭。');if(typeof t.show!=='function')throw Error('当前版本的浏览器 API 不支持切换标签。');await t.show({viewColumn:opts?.beside?vscode.ViewColumn.Beside:undefined,preserveFocus:!!opts?.preserveFocus});return {ok:true,via:'browserTab'};},
       find:id=>(api()||[]).find(x=>idOf(x)===id)||null
     };
   }
@@ -405,14 +407,14 @@ export function registerAutomationWorkbench(context,bridge,output){
     const session=await tab.tab.startCDPSession();let seq=0;const waiters=new Map();entry={...(entry||{}),session,closed:false,send:(method,params,sessionId)=>new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{waiters.delete(id);reject(Error('CDP 超时：'+method));},8000);waiters.set(id,{resolve,reject,timer});session.sendMessage({id,method,params:params||{},...(sessionId?{sessionId}:{})}).catch(error=>{clearTimeout(timer);waiters.delete(id);reject(error);});})};
     session.onDidReceiveMessage(m=>{const w=m&&waiters.get(m.id);if(!w)return;waiters.delete(m.id);clearTimeout(w.timer);if(m.error)w.reject(Error(m.error.message||'CDP 错误'));else w.resolve(m.result||{});});
     session.onDidClose(()=>{entry.closed=true;});canvasShots.set(tab.id,entry);return entry;}
-  /** 画布可见时，每 5 秒给每个标签截一张小图（最多 6 个），只在内存里保留最新一张。 */
+  /** 画布可见时，约每 2.5 秒给每个标签截一张小图（最多 6 个），只在内存里保留最新一张（allde-browser-20261210：5 秒 → 2.5 秒）。 */
   async function canvasShootAll(){if(canvasShotBusy||Date.now()-canvasWanted>12000)return;canvasShotBusy=true;try{const br=canvasConsole.backend?.browser;if(!br?.available())return;
-    for(const t of br.list().slice(0,6)){const prev=canvasShots.get(t.id);if(prev?.at&&Date.now()-prev.at<4500)continue;
+    for(const t of br.list().slice(0,6)){const prev=canvasShots.get(t.id);if(prev?.at&&Date.now()-prev.at<2200)continue;
       try{const c=await canvasCdp(t);let r;try{r=await c.send('Page.captureScreenshot',{format:'jpeg',quality:45,fromSurface:true});}catch(first){/* 会话组可能是浏览器级：先附加到页面 target 再截图 */if(!c.pageSession){const targets=await c.send('Target.getTargets');const page=(targets.targetInfos||[]).find(x=>x.type==='page');if(!page)throw first;const att=await c.send('Target.attachToTarget',{targetId:page.targetId,flatten:true});c.pageSession=att.sessionId;}r=await c.send('Page.captureScreenshot',{format:'jpeg',quality:45,fromSurface:true},c.pageSession);}
         if(r?.data){c.shot='data:image/jpeg;base64,'+r.data;c.at=Date.now();c.error='';}}
       catch(error){const c=canvasShots.get(t.id)||{};c.error=String(error?.message||error).slice(0,160);c.at=Date.now();canvasShots.set(t.id,c);}}
     const live=new Set(br.list().map(t=>t.id));for(const [id,c] of canvasShots)if(!live.has(id)){try{c.session?.close();}catch{}canvasShots.delete(id);}}finally{canvasShotBusy=false;}}
-  const canvasShotTimer=setInterval(()=>{void canvasShootAll();},5000);context.subscriptions.push({dispose:()=>{clearInterval(canvasShotTimer);for(const c of canvasShots.values()){try{c.session?.close();}catch{}}}});
+  const canvasShotTimer=setInterval(()=>{void canvasShootAll();},2500);context.subscriptions.push({dispose:()=>{clearInterval(canvasShotTimer);for(const c of canvasShots.values()){try{c.session?.close();}catch{}}}});
   function canvasBrowserView(){const br=canvasConsole.backend?.browser;if(!br)return {available:false,tabs:[]};if(!br.available())return {available:false,reason:br.reason(),tabs:[]};
     return {available:true,tabs:br.list().map(t=>{const c=canvasShots.get(t.id)||{};return {id:t.id,title:t.title,url:t.url,ai:canvasConsole.tabOwner(t.id),shot:c.shot||null,shotAt:c.shot?c.at:null,shotError:c.shot?'':c.error||''};})};}
   const canvasLayoutFile=path.join(teamDir,'canvas-layout.json');
@@ -479,7 +481,10 @@ export function registerAutomationWorkbench(context,bridge,output){
       case 'openChat':{if(typeof input.project==='string'&&input.project!==selected.collaboration)teamSelect(input.project);post('collaboration');return {ok:true};}
       case 'dutyHandoff':{let url='';try{const st=bridge.getStatus?.();if(st?.state==='running'&&st?.publicUrl)url=String(st.publicUrl).trim();}catch{}let r;try{r=canvasConsole.dutyHandoffCreate(String(input.ai||''),url);}catch(e){vscode.window.showWarningMessage(String(e?.message||e));throw e;}try{await vscode.env.clipboard.writeText(r.prompt);}catch{}vscode.window.showInformationMessage(`「${r.name}」的接班提示已复制（${r.minutes} 分钟内有效${r.task?'，有 1 单没做完':''}${r.queued?'，排队 '+r.queued+' 条':''}）。${r.online?'已通知原值守写交班记录，':''}发给接班的 AI 即可。`);return {ok:true,prompt:r.prompt};} // duty-takeover-20261128
       // allde-media-20261210：消息与浏览器预览里的图片 / 音视频 / PDF / 文档 / 网页实时预览（共享渲染器 rich-content.js）
-      case 'rich':{const pnl=panels.get('collaboration');if(!pnl)throw Error('协作页已关闭。');return await richAction(context,pnl.webview,input);}
+      case 'rich':{const pnl=panels.get('collaboration');if(!pnl)throw Error('协作页已关闭。');
+        /* allde-browser-20261210：画布上的浏览器标签「在内置浏览器中操作」= 切到同一个标签；标签不在了再按网址新开 */
+        if(input?.op==='browserTab'){const br=canvasConsole.backend?.browser;try{if(br?.available()&&br.find(String(input.id||'')))return await br.show(String(input.id||''),{beside:!!input.beside});}catch(error){if(!/^https?:\/\//i.test(String(input.url||'')))throw error;}return await richAction(context,pnl.webview,{op:'browser',url:String(input.url||'')});}
+        return await richAction(context,pnl.webview,input);}
       case 'openRunGraph':{const k=String(input.ai||'');if(!k)throw Error('缺少 AI。');await vscode.commands.executeCommand('allde.runGraph.open',{kind:'ai',key:k});return {ok:true};}
       default:throw Error('不支持此操作。');
     }

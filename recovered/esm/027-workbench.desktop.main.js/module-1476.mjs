@@ -6356,6 +6356,12 @@ var AllDeChatPreview = class extends Disposable {
     const open = async (item) => {
       try {
         if (item.kind === "web") {
+          // allde-browser-20261210：本地网页 / localhost 直接用 AllDe 内置浏览器（真实浏览器标签），失败再退回 Simple Browser。
+          try {
+            await commandService.executeCommand("workbench.action.browser.open", { url: item.uri.toString(true) });
+            return;
+          } catch {
+          }
           try {
             await commandService.executeCommand("simpleBrowser.show", item.uri.toString(true));
             return;
@@ -6381,9 +6387,14 @@ var AllDeChatPreview = class extends Disposable {
         }
         const item = ocPreviewPageItem(uri);
         if (!item) {
-          // allde-media-20261210：对话里点的公网 http(s) 链接在编辑区「网页预览」里打开（实时页面，可直接操作，
-          // 有地址栏、后退 / 前进 / 刷新；网站禁止嵌入时一键转内置浏览器）。预览页里随时可改用外部浏览器。
+          // allde-browser-20261210：对话里点的 http(s) 链接直接在 AllDe 内置浏览器（真实浏览器标签：任何网站都能打开，
+          // 登录状态持久保存，完整前进 / 后退历史、下载、开发者工具）里打开；内置浏览器不可用时退回「网页预览」。
           if (uri && (uri.scheme === "http" || uri.scheme === "https")) {
+            try {
+              await commandService.executeCommand("workbench.action.browser.open", { url: uri.toString(true) });
+              return true;
+            } catch {
+            }
             try {
               await commandService.executeCommand("allde.webPreview.open", uri.toString(true));
               return true;

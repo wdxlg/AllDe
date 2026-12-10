@@ -2820,12 +2820,14 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
       v.append(el('div', 'cv-burl', `${t.url || ''}${who ? ' · 打开者：' + who.name : ''}${!live && t.shotAt ? ' · 截图 ' + hms(t.shotAt) : ''}`));
       if (RXV && /^https?:/i.test(t.url || '')) {
         const bar = el('div', 'rx-tb'); const mk = (label, fn, title) => { const b = el('button', 'rx-btn', label); b.type = 'button'; if (title) b.title = title; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
-        bar.append(mk(live ? '看截图' : '实时预览（可操作）', () => { if (brLive.has(t.id)) brLive.delete(t.id); else brLive.add(t.id); renderBrowserPane(box, t); }, live ? '回到截图' : '把网页直接嵌在这里，可以点击、输入、滚动'), mk('在内置浏览器中操作', () => rxvHost.browser(t.url), '在 AllDe 内置浏览器打开这个网址（完整可操作）'), mk('网页预览', () => rxvHost.panel(t.url), '在编辑区网页预览中打开'), mk('外部浏览器', () => rxvHost.external(t.url)));
+        // allde-browser-20261210：「在内置浏览器中操作」切到 AI 正在用的同一个浏览器标签（真实页面，可直接接手）；嵌入预览是独立副本。
+        const takeOver = (beside) => rxvHost.rich('browserTab', { id: t.id, url: t.url, beside: !!beside }).catch((e) => { try { rxvHost.browser(t.url); } catch {} void e; });
+        bar.append(mk('在内置浏览器中操作', () => takeOver(false), '切到 AI 正在用的同一个浏览器标签（真实页面），可以直接点击、输入、登录，接手操作'), mk('实时预览（可操作）', () => takeOver(true), '在旁边的编辑组显示同一个浏览器标签（真实页面，实时、可操作），一边看 AI 操作一边对照'), mk(live ? '看截图' : '嵌入副本', () => { if (brLive.has(t.id)) brLive.delete(t.id); else brLive.add(t.id); renderBrowserPane(box, t); }, live ? '回到截图' : '在这里嵌入一个独立的页面副本（不是 AI 的那个页面，登录状态不共享；网站禁止嵌入时不可用）'), mk('外部浏览器', () => rxvHost.external(t.url)));
         v.append(bar);
       }
       if (live) { const wv = RXV.webView(t.url, rxvHost, { height: 520 }); v.append(wv.el); return v; }
       if (t.shot) { const img = el('img'); img.src = t.shot; img.alt = t.title || ''; v.append(img); } else v.append(el('div', 'ca-empty', t.shotError ? '预览不可用：' + t.shotError : '还没有截图。'));
-      v.append(el('div', 'cv-note', '预览由内置浏览器截图生成，约每 5 秒更新一次。'));
+      v.append(el('div', 'cv-note', '预览由内置浏览器截图生成，约每 2.5 秒更新一次；点「在内置浏览器中操作」可以看到并接手 AI 正在用的同一个页面。'));
       return v;
     }]]);
   }

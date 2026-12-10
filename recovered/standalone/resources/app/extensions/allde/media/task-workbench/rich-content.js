@@ -308,7 +308,7 @@ function renderWeb(d, host, opts) {
   const acts = el('div', 'rx-acts');
   let live = null;
   const liveBtn = btn('实时预览', 'preview', () => { if (live) { live.destroy(); live = null; liveBtn.classList.remove('on'); grown(opts); return; } live = webView(d.url, host, { height: opts.webHeight || 420, onResize: opts.onResize, inline: true }); box.append(live.el); liveBtn.classList.add('on'); grown(opts); }, '在这里实时打开网页，可以直接点击、输入、滚动');
-  acts.append(liveBtn, btn('', 'browser', () => host.browser(d.url), '在内置浏览器中打开（可完整操作）'), btn('', 'window', () => host.panel(d.url), '在编辑区网页预览中打开'), btn('', 'link-external', () => host.external(d.url), '在外部浏览器打开'), btn('', 'copy', () => { host.copy(d.url); flash('已复制链接'); }, '复制链接'));
+  acts.append(liveBtn, btn('', 'browser', () => host.browser(d.url), '在内置浏览器中打开（可完整操作）'), btn('', 'split-horizontal', () => host.panel(d.url), '在旁边的编辑组用内置浏览器打开'), btn('', 'link-external', () => host.external(d.url), '在外部浏览器打开'), btn('', 'copy', () => { host.copy(d.url); flash('已复制链接'); }, '复制链接'));
   card.append(t, ttl, acts);
   if (d.snip) card.append(el('div', 'rx-websnip', d.snip));
   box.append(card);
@@ -325,7 +325,7 @@ function webView(url, host, opts = {}) {
   const inBrowser = btn('内置浏览器', 'browser', () => host.browser(cur()), '在 AllDe 内置浏览器中打开当前网址（可完整操作，适合禁止嵌入的网站）');
   const ext = btn('', 'link-external', () => host.external(cur()), '在外部浏览器打开');
   const extra = [];
-  if (!opts.full) extra.push(btn('', 'window', () => host.panel(cur()), '在编辑区网页预览中打开'));
+  if (!opts.full) extra.push(btn('', 'split-horizontal', () => host.panel(cur()), '在旁边的编辑组用内置浏览器打开'));
   bar.append(back, fwd, reload, addr, goBtn, inBrowser, ...extra, ext);
   const stage = el('div', 'rx-wvstage');
   if (!opts.full) stage.style.height = (opts.height || 420) + 'px';
@@ -340,6 +340,8 @@ function webView(url, host, opts = {}) {
   function push(v) { hist.splice(state.i + 1); hist.push(v); state.i = hist.length - 1; load(v, true); }
   function go(delta) { const j = state.i + delta; if (j < 0 || j >= hist.length) return; state.i = j; load(hist[j], true); }
   function showBlocked(u, reason) {
+    // allde-browser-20261210：宿主可以接管（网页预览面板：自动换成内置浏览器标签）
+    if (typeof opts.onBlocked === 'function') { try { if (opts.onBlocked(u, reason) === true) return; } catch {} }
     status.hidden = false; status.replaceChildren();
     const m = el('div', 'rx-wvblock'); m.append(icon('shield'), el('div', '', '这个网站不允许被嵌入预览' + (reason ? '（' + reason + '）' : '') + '。可以在内置浏览器里完整打开和操作。'));
     const row = el('div', 'rx-tb'); row.append(btn('在内置浏览器中打开', 'browser', () => host.browser(u)), btn('仍然尝试嵌入', 'debug-restart', () => { status.hidden = true; mount(u); }), btn('外部浏览器', 'link-external', () => host.external(u)));
@@ -565,7 +567,7 @@ function bootPanel() {
   const vs = acquireVsCodeApi(); const host = makeHost(vs, 'action', 'result', 'rxp_');
   const st = vs.getState() || {};
   const start = st.url || root.dataset.url || 'about:blank';
-  const v = webView(start, host, { full: true, onNavigate: (u) => { vs.setState({ url: u }); vs.postMessage({ type: 'navigated', url: u }); } });
+  const v = webView(start, host, { full: true, onNavigate: (u) => { vs.setState({ url: u }); vs.postMessage({ type: 'navigated', url: u }); }, onBlocked: (u) => { vs.postMessage({ type: 'blocked', url: u }); return false; } });
   root.append(v.el);
   window.addEventListener('message', (ev) => { const m = ev.data; if (m && m.type === 'navigate' && typeof m.url === 'string') v.navigate(m.url); });
 }

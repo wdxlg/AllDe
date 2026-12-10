@@ -69,6 +69,9 @@ var init_browserViewMainService = __esm({
         this._windowCloseSubscriptions = this._register(new DisposableMap());
         this._onDidCreateBrowserView = this._register(new Emitter());
         this.onDidCreateBrowserView = this._onDidCreateBrowserView.event;
+        // allde-browser-20261210：所有浏览器视图的下载事件（带宿主窗口 id），工作台据此弹通知。
+        this._onDidDownload = this._register(new Emitter());
+        this.onDidDownload = this._onDidDownload.event;
       }
       /**
        * Check if a webContents belongs to an integrated browser view.
@@ -236,6 +239,9 @@ var init_browserViewMainService = __esm({
       async reload(id2, hard) {
         return this._getBrowserView(id2).reload(hard);
       }
+      async stop(id2) {
+        return this._getBrowserView(id2).stop();
+      }
       async toggleDevTools(id2) {
         return this._getBrowserView(id2).toggleDevTools();
       }
@@ -393,6 +399,7 @@ var init_browserViewMainService = __esm({
         );
         view.arenaFollowLatest.setEnabled(windowConfiguration?.arenaFollowLatest !== false);
         this.browserViews.set(id2, view);
+        view.onDidDownload((e) => this._onDidDownload.fire({ ...e, viewId: id2, hostWindowId: view.hostWindowId }));
         if (windowConfiguration?.theme) {
           view.inspector.setTheme(windowConfiguration.theme);
         }

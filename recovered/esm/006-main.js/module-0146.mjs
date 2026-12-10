@@ -24,6 +24,21 @@ import { init_browserViewTelemetry, logBrowserOpen } from "./module-0145.mjs";
 
 // src/vs/platform/browserView/electron-main/browserView.ts
 import { screen, WebContentsView, webContents } from "electron";
+import { app as ocBrowserApp } from "electron";
+import * as ocBrowserFs from "fs";
+import * as ocBrowserPath from "path";
+
+// allde-browser-20261210：内置浏览器的下载——存到系统「下载」文件夹（重名自动加序号，不覆盖），
+// 开始 / 完成 / 失败通过 onDidDownload 告诉工作台（工作台弹通知：打开文件 / 在文件夹中显示）。
+function ocBrowserUniquePath(dir, name) {
+  const clean = String(name || "download").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+/, "_").slice(0, 200) || "download";
+  const ext = ocBrowserPath.extname(clean), base = clean.slice(0, clean.length - ext.length) || "download";
+  for (let i = 0; i < 1000; i++) {
+    const p = ocBrowserPath.join(dir, i ? `${base} (${i})${ext}` : clean);
+    if (!ocBrowserFs.existsSync(p) && !ocBrowserFs.existsSync(p + ".crdownload")) return p;
+  }
+  return ocBrowserPath.join(dir, `${base}-${Date.now()}${ext}`);
+}
 
 function isTrackableHistoryUrl(url) {
   if (!url) {
@@ -117,6 +132,8 @@ var init_browserView2 = __esm({
         this.onDidChangePermissions = this._onDidChangePermissions.event;
         this._onDidChangeAudiences = this._register(new Emitter());
         this.onDidChangeAudiences = this._onDidChangeAudiences.event;
+        this._onDidDownload = this._register(new Emitter());
+        this.onDidDownload = this._onDidDownload.event;
         const webPreferences = {
           ...options?.webPreferences,
           nodeIntegration: false,
@@ -260,6 +277,27 @@ var init_browserView2 = __esm({
       }
       setupEventListeners() {
         const webContents4 = this._view.webContents;
+        // allde-browser-20261210：同一个会话里的每个视图各自只处理自己发起的下载。
+        {
+          const ocSession = webContents4.session;
+          const ocOnDownload = (_e, item, wc) => {
+            if (wc !== webContents4 || this._isDisposed) return;
+            let dir;
+            try { dir = ocBrowserApp.getPath("downloads"); } catch { dir = ""; }
+            if (!dir) return;
+            try { ocBrowserFs.mkdirSync(dir, { recursive: true }); } catch {}
+            const savePath = ocBrowserUniquePath(dir, item.getFilename());
+            try { item.setSavePath(savePath); } catch { return; }
+            const info = { filename: ocBrowserPath.basename(savePath), path: savePath, url: String(item.getURL() || "").slice(0, 2000), totalBytes: item.getTotalBytes() || 0 };
+            this._onDidDownload.fire({ ...info, state: "started" });
+            item.once("done", (_ev, state) => {
+              if (this._isDisposed) return;
+              this._onDidDownload.fire({ ...info, receivedBytes: item.getReceivedBytes() || 0, state: state === "completed" ? "completed" : state === "cancelled" ? "cancelled" : "interrupted" });
+            });
+          };
+          ocSession.on("will-download", ocOnDownload);
+          this._register({ dispose: () => { try { ocSession.removeListener("will-download", ocOnDownload); } catch {} } });
+        }
         webContents4.on("devtools-opened", () => {
           this._onDidChangeDevToolsState.fire({ isDevToolsOpen: true });
         });
@@ -677,6 +715,14 @@ var init_browserView2 = __esm({
           this._view.webContents.reloadIgnoringCache();
         } else {
           this._view.webContents.reload();
+        }
+      }
+      /**
+       * allde-browser-20261210: stop loading the current page
+       */
+      stop() {
+        if (!this._view.webContents.isDestroyed()) {
+          this._view.webContents.stop();
         }
       }
       /**

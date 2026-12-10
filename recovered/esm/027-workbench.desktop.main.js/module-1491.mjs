@@ -127,6 +127,19 @@ var MainThreadBrowsers = class extends Disposable {
       await this.cdpService.sendCDPMessage(session.groupId, message);
     }
   }
+  // allde-browser-20261210：显示（并激活）已有的浏览器标签；已经在某个编辑组里就在那个组里激活，不复制。
+  async $showBrowserTab(browserId, viewColumn, options3) {
+    const known = this._knownBrowsers.get(browserId);
+    if (!known) {
+      throw new Error(`Unknown browser id: ${browserId}`);
+    }
+    const existing = this.editorGroupsService.groups.find((g) => g.contains(known.input));
+    const group = existing ?? (viewColumn === void 0 ? void 0 : columnToEditorGroup(this.editorGroupsService, this.configurationService, viewColumn));
+    await this.editorService.openEditor(known.input, { pinned: true, preserveFocus: !!options3?.preserveFocus }, group);
+    if (existing && !options3?.preserveFocus) {
+      this.editorGroupsService.activateGroup(existing);
+    }
+  }
   async $closeBrowserTab(browserId) {
     const known = this._knownBrowsers.get(browserId);
     if (!known) {

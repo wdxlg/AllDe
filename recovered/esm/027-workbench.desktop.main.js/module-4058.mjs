@@ -30,6 +30,9 @@ var CONTEXT_BROWSER_CAN_GO_BACK = new RawContextKey("browserCanGoBack", false, l
 
 var CONTEXT_BROWSER_CAN_GO_FORWARD = new RawContextKey("browserCanGoForward", false, localize(8128, null));
 
+// allde-browser-20261210：页面加载中时导航栏的「刷新」变成「停止」
+var CONTEXT_BROWSER_LOADING = new RawContextKey("browserLoading", false, "Whether the integrated browser page is loading");
+
 var BrowserNavigationBar = class extends Disposable {
   constructor(editor, instantiationService, scopedContextKeyService, _configurationService, _preferencesService) {
     super();
@@ -209,6 +212,7 @@ var BrowserNavigationFeatures = class extends BrowserEditorContribution {
     this._navbar = this._register(new BrowserNavigationBar(editor, instantiationService, contextKeyService, configurationService, preferencesService));
     this._canGoBackContext = CONTEXT_BROWSER_CAN_GO_BACK.bindTo(contextKeyService);
     this._canGoForwardContext = CONTEXT_BROWSER_CAN_GO_FORWARD.bindTo(contextKeyService);
+    this._loadingContext = CONTEXT_BROWSER_LOADING.bindTo(contextKeyService);
     this._register(configurationService.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration(BrowserSearchEngineSettingId)) {
         this._navbar.refreshUrl();
@@ -231,10 +235,13 @@ var BrowserNavigationFeatures = class extends BrowserEditorContribution {
     this._navbar.refreshUrl();
     this._canGoBackContext.set(false);
     this._canGoForwardContext.set(false);
+    this._loadingContext.set(false);
   }
   onModelAttached(model, store) {
     this._hasInitiatedNavigation = model.loading;
     this._updateFromModel(model);
+    this._loadingContext.set(!!model.loading);
+    store.add(model.onDidChangeLoadingState((e) => this._loadingContext.set(!!e?.loading)));
     store.add(model.onDidNavigate(() => this._updateFromModel(model)));
     store.add(model.onWillNavigate((url) => {
       this._hasInitiatedNavigation = true;
@@ -246,6 +253,7 @@ var BrowserNavigationFeatures = class extends BrowserEditorContribution {
     this._navbar.clear();
     this._canGoBackContext.reset();
     this._canGoForwardContext.reset();
+    this._loadingContext.reset();
   }
   tryFocus() {
     const input = this.editor.input;
@@ -364,6 +372,7 @@ var ReloadAction = class _ReloadAction extends Action2 {
         id: MenuId.BrowserNavigationToolbar,
         group: "navigation",
         order: 3,
+        when: CONTEXT_BROWSER_LOADING.negate(),
         alt: {
           id: HardReloadAction.ID,
           title: localize2(8133, "Hard Reload"),
@@ -382,6 +391,33 @@ var ReloadAction = class _ReloadAction extends Action2 {
   async run(accessor, browserEditor = accessor.get(IEditorService).activeEditorPane) {
     if (browserEditor instanceof BrowserEditor) {
       await browserEditor.model?.reload();
+    }
+  }
+};
+
+var StopLoadingAction = class _StopLoadingAction extends Action2 {
+  static {
+    this.ID = "workbench.action.browser.stop";
+  }
+  constructor() {
+    super({
+      id: _StopLoadingAction.ID,
+      title: { value: "\u505c\u6b62\u52a0\u8f7d", original: "Stop Loading" },
+      category: BrowserActionCategory,
+      icon: Codicon.close,
+      f1: true,
+      precondition: BROWSER_EDITOR_ACTIVE,
+      menu: {
+        id: MenuId.BrowserNavigationToolbar,
+        group: "navigation",
+        order: 3,
+        when: CONTEXT_BROWSER_LOADING
+      }
+    });
+  }
+  async run(accessor, browserEditor = accessor.get(IEditorService).activeEditorPane) {
+    if (browserEditor instanceof BrowserEditor) {
+      await browserEditor.model?.stop?.();
     }
   }
 };
@@ -508,6 +544,8 @@ registerAction2(GoForwardAction);
 
 registerAction2(ReloadAction);
 
+registerAction2(StopLoadingAction);
+
 registerAction2(HardReloadAction);
 
 registerAction2(FocusUrlInputAction);
@@ -515,4 +553,4 @@ registerAction2(FocusUrlInputAction);
 registerAction2(OpenInExternalBrowserAction);
 
 registerAction2(OpenBrowserSettingsAction);
-export { CONTEXT_BROWSER_CAN_GO_BACK, CONTEXT_BROWSER_CAN_GO_FORWARD, BrowserNavigationBar, BrowserNavigationFeatures, GoBackAction, GoForwardAction, ReloadAction, HardReloadAction, FocusUrlInputAction, OpenInExternalBrowserAction, OpenBrowserSettingsAction };
+export { CONTEXT_BROWSER_CAN_GO_BACK, CONTEXT_BROWSER_CAN_GO_FORWARD, CONTEXT_BROWSER_LOADING, StopLoadingAction, BrowserNavigationBar, BrowserNavigationFeatures, GoBackAction, GoForwardAction, ReloadAction, HardReloadAction, FocusUrlInputAction, OpenInExternalBrowserAction, OpenBrowserSettingsAction };
