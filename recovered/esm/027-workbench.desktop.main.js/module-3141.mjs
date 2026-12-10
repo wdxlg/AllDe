@@ -663,22 +663,24 @@ registerAction2(class extends Action2 {
   constructor() {
     super({
       id: "scm.input.triggerSetup" /* SetupAction */,
-      title: localize(18916, null),
+      title: "AI 生成提交信息", // allde-scm-input-ai-20261210
       icon: Codicon.sparkle,
       f1: false,
       menu: {
         id: MenuId.SCMInputBox,
-        when: ContextKeyExpr.and(
-          ChatContextKeys.Setup.hidden.negate(),
-          ChatContextKeys.Setup.disabledInWorkspace.negate(),
-          ChatContextKeys.Setup.completed.negate(),
-          ContextKeyExpr.equals("scmProvider", "git")
-        )
+        when: ContextKeyExpr.equals("scmProvider", "git") // allde-scm-input-ai-20261210: always shown; runs AllDe's generator
       }
     });
   }
   async run(accessor, ...args2) {
     const commandService = accessor.get(ICommandService);
+    // allde-scm-input-ai-20261210: the input-box sparkle runs AllDe's own commit-message generator (configured chat model) instead of Copilot setup.
+    try {
+      await commandService.executeCommand("allde.scm.generateCommitMessage", args2[0]);
+      return;
+    } catch (error2) {
+      console.warn("[allde-scm] allde.scm.generateCommitMessage unavailable, falling back to chat setup", error2);
+    }
     const result = await commandService.executeCommand(CHAT_SETUP_SUPPORT_ANONYMOUS_ACTION_ID);
     if (!result) {
       return;

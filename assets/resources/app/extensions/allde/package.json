@@ -464,13 +464,6 @@
       }
     ],
     "menus": {
-      "scm/title": [
-        {
-          "command": "allde.scm.generateCommitMessage",
-          "when": "scmProvider == git",
-          "group": "navigation"
-        }
-      ],
       "commandPalette": [
         {
           "command": "allde.work.open"
