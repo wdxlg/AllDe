@@ -140,7 +140,7 @@ export function createCollabAgentEngine(deps) {
       }
       let agentsInstructions = options.agentsInstructions;
       if (agentsInstructions === undefined && root) {
-        try { agentsInstructions = deps.buildAgentsInstructions?.(root, options.systemRules || '') || undefined; }
+        try { agentsInstructions = deps.buildAgentsInstructions?.(root, [options.systemRules, options.modeInstructions].filter(Boolean).join('\n\n')) || undefined; }
         catch (error) { log('AGENTS.md unavailable: ' + (error?.message || error)); }
       }
       let hooks;

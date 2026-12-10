@@ -154,7 +154,7 @@ export class NativeTaskWorkers {
       if (route.skills.length && catalog.skillDiscoveryError) fail('TASK_DEPENDENCY_DISCOVERY_FAILED', catalog.skillDiscoveryError + '；共享任务不代表本版本已具备运行依赖，尚未授权执行。');
       const missingSkills = route.skills.filter(name => !catalog.skills.some(skill => skill.id === name));
       if (missingSkills.length) fail('TASK_DEPENDENCY_MISSING', '当前版本缺少或禁用了任务所需 Skills：' + missingSkills.join('、') + '。任务保留；请先配置本版本依赖，不会借用其他版本文件。');
-      const requested = route.model || (resume ? prior.actualModel : null);
+      const requested = (route.model?.vendor === 'allde-follow-chat' ? (globalThis.__ocLastChatModel ? { vendor: globalThis.__ocLastChatModel.vendor, id: globalThis.__ocLastChatModel.id } : null) : route.model) || (resume ? prior.actualModel : null); /* chat-collab-20261210: 跟随 Chat 当前模型 */
       let model;
       if (requested) { model = models.find(item => item.vendor === requested.vendor && item.id === requested.id); if (!model) throw Error('配置的模型不可用：' + requested.vendor + '/' + requested.id + '；没有静默降级。'); }
       else { fallback ??= await this.chooseModel(models); if (!fallback) return { confirmed: false, queued: 0 }; model = fallback; }

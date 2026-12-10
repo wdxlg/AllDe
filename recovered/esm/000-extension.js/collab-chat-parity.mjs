@@ -1478,7 +1478,16 @@ export async function toggleAiTitleSetting() {
   return next;
 }
 
+/** chat-collab-20261210: 成员模型「跟随 Chat 当前模型」= {vendor:'allde-follow-chat'}，换成 Chat 最近一次请求用的模型（重启后从 globalState 读） */
+export function ocResolveFollowChatModel(ref) {
+  if (!ref || ref.vendor !== 'allde-follow-chat') return ref;
+  const v = globalThis.__ocLastChatModel;
+  if (v && typeof v.vendor === 'string' && typeof v.id === 'string') return { vendor: v.vendor, id: v.id, name: String(v.name || v.id) };
+  throw Error('成员设为「跟随 Chat 当前模型」，但 Chat 还没用过模型；先在 Chat 里发一条消息，或给成员选一个具体模型。');
+}
+
 export async function generateCollabAiTitle(modelRef, userPrompt) {
+  try { modelRef = ocResolveFollowChatModel(modelRef); } catch { modelRef = null; }
   if (!isAiTitleEnabled()) return '';
   const clean = String(userPrompt || '').replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, '').trim();
   if (!clean) return '';
@@ -1598,6 +1607,10 @@ export async function runCollabMemberTurn({
   onCheckpoint
 }) {
   const owner = deterministicOwnerUuid(`${teamId}|${channel}|${member?.id || 'sub'}`);
+  // chat-collab-20261210: 成员模型选「跟随 Chat 当前模型」时用 Chat 最近一次用的模型
+  modelRef = ocResolveFollowChatModel(modelRef);
+  // chat-collab-20261210: 记下这个协作身份的名字，Chat 的任务卡简报里显示成「协作成员「名字」」而不是「其他 Chat 对话」
+  try { const labels = globalThis.__ocCollabOwnerLabels instanceof Map ? globalThis.__ocCollabOwnerLabels : (globalThis.__ocCollabOwnerLabels = new Map()); labels.delete(owner); labels.set(owner, `协作成员「${String(member?.name || '成员')}」`); if (labels.size > 500) labels.delete(labels.keys().next().value); } catch {}
   const startedAt = Date.now();
 
   // 1. Register conversation sandbox in globalThis.__ocOwnerSandbox so run_command respects chatSandbox!
@@ -1617,7 +1630,8 @@ export async function runCollabMemberTurn({
   try {
     nativeCtx = await service.prepareNative(owner, workspaceRoot || undefined, permMode === 'readonly' ? 'ask' : 'code', member?.roleId, {
       stableBrief: true,
-      model: String(modelRef?.id || '')
+      model: String(modelRef?.id || ''),
+      surface: 'collab' // chat-collab-20261210: 协作身份按「协作」入口取规则，Chat 专属规则组不会混进来
     });
   } catch {}
 
@@ -1901,6 +1915,11 @@ export async function runCollabMemberTurn({
   };
 
   const fullPrompt = userPrompt + extraContext;
+  // chat-collab-20261210: 项目记忆简报（和 Chat 同一份：STATE/HANDOFF/AGENTS 等）。以前只带了增量 memory_delta，没带简报本身，
+  // 而简报已被记成「已下发」，协作成员实际看不到项目记忆。规则正文已在 systemRules 里，这里替换成占位，避免重复。
+  const nativeBrief = typeof nativeCtx?.instructions === 'string' && nativeCtx.instructions.trim()
+    ? (typeof nativeCtx?.text === 'string' && nativeCtx.text.trim() ? nativeCtx.instructions.replace(nativeCtx.text, '（规则正文在系统提示词的 <rules> 段）') : nativeCtx.instructions).trim()
+    : '';
   const effectiveSystemRules = [
     typeof nativeCtx?.text === 'string' ? nativeCtx.text.trim() : '',
     String(systemRules || '').trim()
@@ -1955,6 +1974,7 @@ export async function runCollabMemberTurn({
           `When asked to inspect, create, edit, build, or verify files in this conversation, use your tools directly instead of claiming you lack permission; for multi-member asynchronous handoffs on the team board you can ALSO emit "#任务 @成员名 标题：要求" lines.`
         ].filter(Boolean).join('\n');
 
+        const ocModeWithBrief = nativeBrief ? `${modeInstructions}\n\n${nativeBrief}` : modeInstructions;
         let result;
         let collabDutyMidText = '';
         await withFallbackModel(modelRef, member, async (useRef, mark) => {
@@ -2143,7 +2163,7 @@ export async function runCollabMemberTurn({
             persona: personaText || '',
             memberPersona: memberLayer || '',
             systemRules: effectiveSystemRules,
-            modeInstructions,
+            modeInstructions: ocModeWithBrief,
             subagentParams: subParams,
             contextCompaction: isDutyUseRef ? { auto: false } : contextCompaction,
             ...(!isDutyUseRef && contextCheckpoint ? { contextCheckpoint } : {}),
@@ -2297,7 +2317,7 @@ export async function runCollabMemberTurn({
       finalAnswer = await withFallbackModel(lmModel, member, async (useLm, mark) => {
         const userParts = [
           new vscode.LanguageModelTextPart(
-            [personaText, memberLayer, effectiveSystemRules, fullPrompt].filter(Boolean).join('\n\n')
+            [personaText, memberLayer, effectiveSystemRules, nativeBrief, fullPrompt].filter(Boolean).join('\n\n')
           )
         ];
         if (images.length && vscode.LanguageModelDataPart?.image) {

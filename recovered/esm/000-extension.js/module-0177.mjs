@@ -116,7 +116,7 @@ function ocWorkspaceTaskBrief(store, ownerId) {
   const STATE = { running: "进行中", waiting_plan: "待规划", awaiting_user: "等用户回答", awaiting_sync: "等同步（可能已断开）", interrupted: "已中断", completed: "已完成", cancelled: "已取消", blocked: "受阻", failed: "失败" };
   const clip = (s, n) => { const v = String(s ?? "").replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1) + "…" : v; };
   const todoText = (d) => clip(d?.content ?? d?.title ?? d?.text ?? d?.step ?? "", 160);
-  const who = (pub, t) => clip(pub.source?.label || t.clientLabel || (pub.originKind === "chat" ? "其他 Chat 对话" : "远端 MCP 智能体"), 40);
+  const who = (pub, t) => clip(globalThis.__ocCollabOwnerLabels?.get?.(t.owner) || pub.source?.label || t.clientLabel || (pub.originKind === "chat" ? "其他 Chat 对话" : "远端 MCP 智能体"), 40);
   const when = (at) => at ? new Date(at).toLocaleString("zh-CN", { hour12: false }) : "";
   const MAX_CARDS = 20, BUDGET = 6000;
   const lines = [];
@@ -3281,6 +3281,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
   // collab-on-chat-engine: 协作成员借用 Chat 的同一个 runAgent 引擎（共用代码层：契约、工具目录、Skill 工具、钩子、AGENTS.md、上下文压缩；
   // 人设与规则由协作侧按成员自己的设定传入，不读 Chat 规则中心的人设）
   try {
+    try { if (!globalThis.__ocLastChatModel) { const ocSaved = context?.globalState?.get?.("allde.lastChatModel"); if (ocSaved && typeof ocSaved.vendor === "string" && typeof ocSaved.id === "string") globalThis.__ocLastChatModel = ocSaved; } } catch {} // chat-collab-20261210
     if (chatTaskBridge) chatTaskBridge.collabAgentEngine = createCollabAgentEngine({
       runtime,
       output: output2,
@@ -3334,6 +3335,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       stream.markdown(branchIntent.kind === "merge" ? "**\u5408\u5E76\u603B\u7ED3\u4E0D\u53EF\u7528**\uFF1A\u9700\u8981\u81F3\u5C11\u4E24\u4E2A\u5B8C\u6574\u5206\u652F\u3001\u5F53\u524D\u56DE\u5408\u4E0D\u80FD\u5DF2\u5408\u5E76\uFF0C\u4E14\u5FC5\u987B\u80FD\u786E\u8BA4\u9996\u7B54\u4E3B\u6A21\u578B\uFF1B\u5982\u9996\u7B54\u6A21\u578B\u8BB0\u5F55\u7F3A\u5931\uFF0C\u8BF7\u5728\u591A\u6A21\u578B\u8BBE\u7F6E\u4E2D\u6307\u5B9A\u5408\u5E76\u4E3B\u6A21\u578B\u3002" : "**\u5206\u652F\u53D1\u9001\u4E0D\u53EF\u7528**\uFF1A\u5F53\u524D\u56DE\u5408\u7684\u5206\u652F\u6570\u5DF2\u8FBE\u4E0A\u9650\uFF08allde.multiModel.maxBranches\uFF09\uFF0C\u8BF7\u5148\u6267\u884C\u300C\u5408\u5E76\u603B\u7ED3\u300D\u6216\u300C\u91C7\u7EB3\u300D\u540E\u518D\u5F00\u65B0\u5206\u652F\u3002");
       return { metadata: { allde: true, allDeBranchBlocked: true } };
     }
+    // chat-collab-20261210：记下 Chat 当前用的模型，协作成员选「跟随 Chat 当前模型」时用它（重启后从 globalState 读）
+    try { const ocM = request?.model; if (typeof ocM?.vendor === "string" && ocM.vendor && ocM.vendor !== "allde-follow-chat" && typeof ocM.id === "string" && ocM.id) { const ocPrev = globalThis.__ocLastChatModel; if (!ocPrev || ocPrev.vendor !== ocM.vendor || ocPrev.id !== ocM.id) { const ocV = { vendor: ocM.vendor, id: ocM.id, name: String(ocM.name || ocM.id) }; globalThis.__ocLastChatModel = ocV; void Promise.resolve(context?.globalState?.update?.("allde.lastChatModel", ocV)).catch(() => {}); } } } catch {}
     const selectedVendor = typeof request?.model?.vendor === "string" ? request.model.vendor : void 0;
     const selectedProvider = selectedVendor ? modelProviders[selectedVendor] : void 0;
     const selectedProviderModelId = selectedProvider && typeof request.model.id === "string" && request.model.id ? request.model.id : void 0;

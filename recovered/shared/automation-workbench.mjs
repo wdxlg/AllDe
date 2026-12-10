@@ -275,7 +275,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   /** 名字 → 实例：「名字#n」精确命中；只写「名字」时落到这位成员的第 1 个节点 */
   function teamAgentByName(list,name){name=String(name||'').trim();return list.find(a=>a.name===name)||list.find(a=>a.baseName===name&&a.nodeIndex<=1)||null;}
   function teamMentions(text,members){const tags=[];for(const m of members){tags.push(['@'+m.name,m]);if(m.baseName&&m.baseName!==m.name&&m.nodeIndex===1)tags.push(['@'+m.baseName,m]);}tags.sort((a,b)=>b[0].length-a[0].length);const found=[];let rest=String(text);for(const [tag,m] of tags){if(!rest.includes(tag))continue;/* 「@名字」不能吃掉「@名字#2」 */const re=new RegExp(tag.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?!#\\d)','g');if(!re.test(rest))continue;if(!found.includes(m))found.push(m);rest=rest.replace(re,' ');}return found;}
-  async function teamModel(ref){const list=await vscode.lm.selectChatModels({vendor:ref.vendor});return list.find(m=>m.id===ref.id)||null;}
+  async function teamModel(ref){if(ref?.vendor==='allde-follow-chat'){const v=globalThis.__ocLastChatModel;if(!v)return null;ref=v;}/* chat-collab-20261210 */const list=await vscode.lm.selectChatModels({vendor:ref.vendor});return list.find(m=>m.id===ref.id)||null;}
   // member-custom: per-member model params ride on the request configuration; fallbackModel retries once when the provider fails before any output.
   /* collab-chatui: 协作对话里的工具 = Chat 的工具选择器。按 MCP 服务器分组（另有「读取项目」只读组），团队级开关，默认全关；
      成员自定义了工具清单（member.tools 是数组）时还要它包含这一类。写文件 / 跑命令仍然只通过 #任务 交给原生 worker。 */
@@ -593,7 +593,7 @@ export function registerAutomationWorkbench(context,bridge,output){
     member={...member,__tools:[...mcpTools,...localTools],__root:wsRoot,__perm:permMode,__channel:channel,__teamId:tid};
     const name=x=>members.find(m=>m.id===x)?.name||x,rel=teamAgentRelations(team,member),dm=String(channel).startsWith('dm:'),sub=subSettings(team,member.id);
     const chSubOpts=chatSubagentsOf(tid,channel,team,sub);
-    const roster=members.filter(m=>m.enabled).map(m=>`- @${m.name}（${m.roleName}）${m.id===member.id?' 【你自己】':rel.up.includes(m.id)?' 【你的上级】':rel.down.includes(m.id)?' 【你的下级】':rel.peers.includes(m.id)?' 【同级】':''}${m.roleInstructions?'：'+String(m.roleInstructions).replace(/\s+/g,' ').slice(0,80):''}`).join('\n');
+    const roster=members.filter(m=>m.enabled).map(m=>`- @${m.name}（${m.roleName}）${m.id===member.id?' 【你自己】':rel.up.includes(m.id)?' 【你的上级】':rel.down.includes(m.id)?' 【你的下级】':rel.peers.includes(m.id)?' 【同级】':''}${m.roleInstructions?'：'+String(m.roleInstructions).replace(/\s+/g,' ').slice(0,80):''}`).join('\n')+'\n- @chat（AllDe 主对话 Chat：和团队共用项目记忆、规则和任务卡；需要它接手或帮忙时，在群聊回复里写 @chat 加具体要求）';/* chat-collab-20261210 */
     const vis=visibleTo(team,member.id,channel);
     const lastUser=[...vis].reverse().find(m=>m.from==='user');
     const recentAttachments=Array.isArray(parityOpts.attachments)?parityOpts.attachments:(Array.isArray(lastUser?.attachments)?lastUser.attachments:[]);
@@ -646,6 +646,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         teamId:tid,team,channel,member,
         personaText:collabPersonaBlock(member),
         systemPrompt,
+        /* chat-collab-20261210: 以前这几项名字对不上被丢掉了（成员身份/团队花名册、成员模型、成员个人设定、子代理工具） */
+        modelRef:member.model,systemRules:systemPrompt,memberLayer:memberPromptLayer(member),extraLocalTools:localTools,
         userPrompt:promptForModel,
         conversationHistory:histForModel,
         attachments:recentAttachments,
@@ -806,6 +808,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         teamId:tid,team,channel:ch,member:{...parent,name:`${parent.name}/${sub.name}`},
         personaText:collabPersonaBlock(parent),
         systemPrompt,
+        modelRef:parent.model,systemRules:systemPrompt,memberLayer:memberPromptLayer(parent),/* chat-collab-20261210 */
         userPrompt,
         conversationHistory:convHist,
         attachments:Array.isArray(cur?.attachments)?cur.attachments:[],
@@ -908,6 +911,8 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
         // Private when it names someone, or when it answers a private message ('user' = only the user sees it).
         const to=dm?[]:[...new Set([...mentioned.map(x=>x.id),...(step.audience||[])])];
         teamPush(id,{from:member.id,kind:'chat',text:reply,channel,to});
+        /* chat-collab-20261210: 成员在群聊里 @chat = 把请求转给 AllDe 主对话 Chat（同用户 @chat），Chat 的回复同步回这里 */
+        if(!dm&&/(^|\s)@chat(?=\s|$|[，,：:])/i.test(body)){const q=body.replace(/(^|\s)@chat(?=\s|$|[，,：:])/ig,'$1').trim();if(q){const pend=globalThis.__ocTeamChatMirror;if(pend&&Date.now()-(pend.time||0)<120e3)sysMsg(id,channel,`Chat 还在处理上一条转发，${member.name} 的 @chat 没有发出。`);else{const ch0=channel,query=`协作成员「${member.name}」（${member.roleName||'成员'}）在团队对话里请你处理：\n${q}`.trim();globalThis.__ocTeamChatMirror={query,time:Date.now(),done:r=>{r=String(r||'').trim();teamPush(id,{from:'chat',kind:'chat',text:r||'（Chat 没有文字回复）',channel:ch0,to:[]});}};try{await vscode.commands.executeCommand('workbench.action.chat.open',{query,isPartialQuery:false});sysMsg(id,ch0,`已把 ${member.name} 的请求转给 Chat。`);}catch(error){globalThis.__ocTeamChatMirror=null;sysMsg(id,ch0,'发到 Chat 失败：'+error.message);}}}}
         for(const v of reviewVerdicts(reply))await portsVerdict(id,member,v,channel,members);
         for(const line of reply.split(/\r?\n/)){const b=line.match(/^\s*#受阻\s*(.+)$/);if(!b)continue;const why=b[1].trim().slice(0,300);sysMsg(id,channel,`⚠ ${member.name} 卡住了，需要你处理：${why}`);void ocOsNotify('团队协作：'+member.name+' 卡住了',String(why),'warning');}
         for(const line of reply.split(/\r?\n/)){const m=line.match(TASK_LINE);if(!m)continue;const target=teamAgentByName(members,m[1]);if(!target)continue;
