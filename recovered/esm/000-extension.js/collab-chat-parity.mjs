@@ -1353,7 +1353,7 @@ export function classifyCollabToolCategory(name) {
   if (/^desktop_|^see_now$/.test(bare)) return 'desktop';
   if (['run_command', 'send_command_input', 'cancel_command'].includes(bare)) return 'command';
   if (['apply_patch', 'write_file', 'edit_file', 'create_file'].includes(bare)) return 'edit';
-  if (['read_files', 'read_image', 'find_files', 'search_files', 'codebase_search', 'list_directory', 'get_diagnostics', 'lsp', 'get_command_output', 'present_files', 'list_skills', 'skill', 'bridge_memory_brief', 'bridge_memory_recall', 'bridge_search_sessions'].includes(bare)) return 'read';
+  if (['team_inspect', 'read_files', 'read_image', 'find_files', 'search_files', 'codebase_search', 'list_directory', 'get_diagnostics', 'lsp', 'get_command_output', 'present_files', 'list_skills', 'skill', 'bridge_memory_brief', 'bridge_memory_recall', 'bridge_search_sessions'].includes(bare)) return 'read';
   if (['set_todos', 'update_plan', 'report_progress', 'bridge_ask_user', 'wait', 'wait_for_event', 'subagent', 'subagent_fork', 'send_message', 'list_agents', 'wait_agent', 'interrupt_agent', 'list_subagent_models'].includes(bare)) return 'control';
   return toolCategory(n) || 'other';
 }
@@ -1607,6 +1607,8 @@ export async function runCollabMemberTurn({
   onCheckpoint
 }) {
   const owner = deterministicOwnerUuid(`${teamId}|${channel}|${member?.id || 'sub'}`);
+  // team-tools-20261210: team_* 工具按 owner 认出是哪个团队的哪个成员
+  try { const reg = globalThis.__ocCollabOwnerMembers instanceof Map ? globalThis.__ocCollabOwnerMembers : (globalThis.__ocCollabOwnerMembers = new Map()); if (member?.id) reg.set(owner, { teamId, channel, memberId: member.id }); } catch {}
   // chat-collab-20261210: 成员模型选「跟随 Chat 当前模型」时用 Chat 最近一次用的模型
   modelRef = ocResolveFollowChatModel(modelRef);
   // chat-collab-20261210: 记下这个协作身份的名字，Chat 的任务卡简报里显示成「协作成员「名字」」而不是「其他 Chat 对话」

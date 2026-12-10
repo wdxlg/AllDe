@@ -25,7 +25,7 @@ export class StaffService {
   constructor(parent) {
     this.parent = parent; this.internalContext=new AsyncLocalStorage(); this.store = new StaffStore(parent); this.bindings = new Map(); this.grants = new Map(); this.bootId = crypto.randomUUID(); this.bridge = null; this.workers = null; this.scheduling = false; this.scheduled = false; this.again = false; this.facade = createStaffFacade(parent, this);
     this.timer=setInterval(()=>{if(this.grants.size)this.schedule();},1000);this.timer.unref?.();
-    this.unsubscribe = parent.onDidChange(kind => { if (kind.startsWith('staff')) this.schedule(); else if (kind === 'collaboration-switch' && !parent.isCollaborationEnabled()) void this.pauseAll('协作已关闭，记录与所有权保留。'); });
+    this.unsubscribe = parent.onDidChange(kind => { if (kind.startsWith('staff')) this.schedule(); });
   }
   attach(bridge, workers) { this.bridge = bridge; this.workers = workers; this.refreshSkillRoots(); }
   refreshSkillRoots() { try { const listing=this.bridge.dispatcher.handleListSkills().result; this.skillRoots=listing.isError?[]:(listing.structuredContent?.skills||[]).filter(item=>item.enabled&&item.loaded).map(item=>item.directory); } catch { this.skillRoots=[]; } }

@@ -33,6 +33,9 @@ import { canvasConsole, CANVAS_CHAT_TOOL_DEFINITIONS, CANVAS_CHAT_TOOL_NAMES } f
 // task-calls: per-task call history (run records + the card's own tool events) for the 任务 detail view.
 import { loadRunRecords, taskCallHistory as buildTaskCallHistory } from './multica/task-calls.mjs';
 for (const def of CANVAS_CHAT_TOOL_DEFINITIONS) if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === def.name)) BRIDGE_TOOL_DEFINITIONS.push(def);
+// team-tools-20261210: 团队工具（看其他 AI / 派任务 / 跟进任务），Chat、协作成员、外部 AI 共用；实现由协作工作台登记到 globalThis.__ocTeamTools
+import { TEAM_TOOL_DEFINITIONS, TEAM_TOOL_NAMES } from './team-tools.mjs';
+for (const def of TEAM_TOOL_DEFINITIONS) if (!BRIDGE_TOOL_DEFINITIONS.some((tool) => tool.name === def.name)) BRIDGE_TOOL_DEFINITIONS.push(def);
 import { Semaphore } from "./module-0149.mjs";
 import { AdaptiveConcurrencyController } from "./module-0150.mjs";
 import { BridgeActivityTracker } from "./module-0147.mjs";
@@ -1599,6 +1602,13 @@ var BridgeToolDispatcher = class {
           result = { content: [{ type: "text", text: formatCodebaseSearch(out, root) }], structuredContent: { root, files: out.files, terms: out.terms, results: out.results.map((r) => ({ path: r.rel, start_line: r.start, end_line: r.end, score: r.score })) } };
         }
         this.finishActivity(activityId, result.isError ? "error" : "completed", Date.now() - startedAt, result.isError ? result.content[0].text : void 0, bridgePresentation(toolName, args, result.content[0].text, result.structuredContent, !!result.isError));
+        return result;
+      }
+      if (TEAM_TOOL_NAMES.has(toolName)) {
+        let result;
+        try { if (!globalThis.__ocTeamTools?.call) throw new Error('团队协作还没加载（先打开一次团队协作页）。'); result = await globalThis.__ocTeamTools.call(toolName, args ?? {}, { owner: taskOwnerId }); }
+        catch (error) { result = { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] }; }
+        this.finishActivity(activityId, result.isError ? "error" : "completed", Date.now() - startedAt, result.isError ? result.content?.[0]?.text : void 0, bridgePresentation(toolName, args, result.content?.[0]?.text || "", result.structuredContent, !!result.isError));
         return result;
       }
       if (CANVAS_CHAT_TOOL_NAMES.has(toolName)) {

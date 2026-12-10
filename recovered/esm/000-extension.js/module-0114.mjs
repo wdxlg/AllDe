@@ -481,7 +481,7 @@ var BridgeManager = class {
     this.ideToolBroker = ideToolBroker;
     this.externalCatalog = externalCatalog;
     this.automation = automation;
-    this.assistantSources = createAssistantSourceRegistry(context,{enabled:()=>automation?.isCollaborationEnabled()===true,currentContext:()=>this.assistantPublisherContext,changed:()=>automation?.emit('assistant-sources')});
+    this.assistantSources = createAssistantSourceRegistry(context,{enabled:()=>!!automation,currentContext:()=>this.assistantPublisherContext,changed:()=>automation?.emit('assistant-sources')});
     automation?.setSourceIdentityProvider(owner=>this.assistantSources.sourceForOwner(owner),id=>this.assistantSources.sourceById(id));
     context.subscriptions.push({dispose:()=>this.assistantSources.dispose()});
     this.routeIdentity = createWindowsBridgeRouteIdentity(context, () => this.readTunnelProvider()); // hark-routekeep2: always the configured mode, never the field default
@@ -1154,7 +1154,7 @@ var BridgeManager = class {
     };
   }
   publishAssistantSources(input) { this.assistantPublisherContext={windowId:input.windowId,workspaceId:input.workspaceId};return this.assistantSources.issue(input); }
-  assistantSourceEnabled() { return this.automation?.isCollaborationEnabled()===true; }
+  assistantSourceEnabled() { return !!this.automation; }
   setAssistantPublisherContext(value) { this.assistantPublisherContext={windowId:value.windowId,workspaceId:value.workspaceId}; }
   assistantConnectionHistory(value) { return this.assistantSources.connectionHistory(value); }
   checkpointsEnabled() {

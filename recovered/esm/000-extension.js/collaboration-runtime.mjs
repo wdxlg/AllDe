@@ -148,7 +148,6 @@ export class CollaborationRuntime {
    *  commands, never deletes receipts, never touches native attempts (those use the host PID path). */
   async expireStaleExternalLeases(nowMs = Date.now()) {
     const state = this.service.read();
-    if (!this.service.isCollaborationEnabled(state)) return [];
     const { ttlMs, commandTtlMs } = this.leaseTtl();
     const due = state.tasks.filter(task => externalLeaseExpired(task, nowMs, ttlMs, commandTtlMs)).map(task => task.id);
     if (!due.length) return [];
@@ -277,7 +276,7 @@ export class CollaborationRuntime {
   route(task, state = this.service.read()) { return resolveTaskRoute(task, state); }
   assertRoute(task, route, state = this.service.read()) { const { hash, ...current } = resolveTaskRoute(task, state); if (current.model && digest(current.model) !== digest(route.model) || digest({ ...current, model: route.model }) !== route.hash) fail('TASK_ROUTING_CHANGED', '类别、模型、Skills 或预算已变化，请重新明确确认，不使用过期启动配置。'); }
   fileToolRoots(owner, roots) {
-    const state = this.service.read(); if (!this.service.isCollaborationEnabled(state)) return roots;
+    const state = this.service.read();
     const task = this.ownedTask(state, owner), attempt = task && currentAttempt(task), workspace = attempt?.workspace;
     return workspace?.mode === 'worktree' && roots.some(root => withinRoot(workspace.sourceRoot, root)) ? [...roots, workspace.root] : roots;
   }
@@ -405,7 +404,6 @@ export class CollaborationRuntime {
   }
   executionArguments(name, input, owner, lease) {
     const state = this.service.read();
-    if (!this.service.isCollaborationEnabled(state)) { if (lease) fail('COLLABORATION_DISABLED', '原协作执行已停用，旧令牌不继续调用工具。'); return input; }
     const task = this.ownedTask(state, owner);
     if (!task) { if (lease) fail('TASK_NOT_OWNED', '原执行所有权已释放，旧模型循环不能继续调用工具。'); return input; }
     if (lease) this.assertLease(task, owner, lease);
@@ -432,7 +430,7 @@ export class CollaborationRuntime {
     return args;
   }
   async beginTool(name, args, owner, extra = {}) {
-    const state = this.service.read(); if (!this.service.isCollaborationEnabled(state)) return null;
+    const state = this.service.read();
     const task = this.ownedTask(state, owner); if (!task || !currentAttempt(task) || CONTROL_TOOLS.has(name) || name.startsWith('bridge_') && !this.service.recordControlTool?.(name)) return null;
     if (extra.executionLease) this.assertLease(task, owner, extra.executionLease);
     const guardArgs=this.service.recordControlTool?.(name)&&args.task_id?{...args,workspace_id:this.task(state,args.task_id).workspaceId}:args;

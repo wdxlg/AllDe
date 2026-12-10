@@ -120,7 +120,7 @@ export class NativeTaskWorkers {
   stopAll() { clearInterval(this.timer); this.timer = undefined; this.queued.clear(); for (const entry of this.active.values()) entry.cts.cancel(); }
   sync() {
     try {
-      if (!this.service.isCollaborationEnabled()) { this.stopAll(); return; }
+      
       this.applyLimits();
       if (!this.active.size && !this.queued.size) { clearInterval(this.timer); this.timer = undefined; return; }
       if (!this.timer) { this.timer = setInterval(() => this.sync(), 1000); this.timer.unref?.(); }
@@ -178,7 +178,7 @@ export class NativeTaskWorkers {
     this.sync(); return { confirmed: true, queued: entries.length };
   }
   async pump() {
-    if (!this.service.isCollaborationEnabled()) { this.stopAll(); return; }
+    
     if (this.pumping || !this.queued.size) return; this.pumping = true;
     try {
       const state = this.service.read();
@@ -195,7 +195,7 @@ export class NativeTaskWorkers {
         if (activeCount >= (manager ? slotLimits.managerSlots : slotLimits.nativeExecutorSlots)) continue;
         if (this.service.queueBlocked?.(task, entry, state)) continue;
         this.queued.delete(id); const cts = new vscode.CancellationTokenSource(); this.active.set(id, { cts, manager });
-        void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); if (this.service.isCollaborationEnabled()) /* hark-os-toast-20261129 */ Promise.resolve(vscode.commands.executeCommand('allde.notify.os', { title: '协作任务受阻', body: String(error.message || ''), kind: 'warning', open: 'allde.collaboration.open' })).catch(() => vscode.window.showWarningMessage('协作任务受阻：' + error.message)); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
+        void this.run(id, entry, cts).catch(error => { this.output.appendLine('[automation] ' + error.message); /* hark-os-toast-20261129 */ Promise.resolve(vscode.commands.executeCommand('allde.notify.os', { title: '协作任务受阻', body: String(error.message || ''), kind: 'warning', open: 'allde.collaboration.open' })).catch(() => vscode.window.showWarningMessage('协作任务受阻：' + error.message)); }).finally(() => { this.active.delete(id); cts.dispose(); this.sync(); });
       }
     } catch (error) { this.output.appendLine('[automation] 队列：' + error.message); } finally { this.pumping = false; }
   }
@@ -353,7 +353,7 @@ export class NativeTaskWorkers {
             let result;
             await withFallbackModel(model, member, async (useModel, mark) => {
               result = await engine.run({ model: { vendor: useModel.vendor, id: useModel.id, name: useModel.name }, prompt, history, workspaceRoot: root, tools, executeTool, persona: (() => { try { return service.personaFor?.('collab', member?.personaId)?.text || ''; } catch { return ''; } })(), memberPersona: memberLayer, systemRules: scopedRules, cancellationToken: runCts.token, requestConfiguration: memberRequestOptions(member).configuration, onTrace: item => { if (item?.type === 'model_delta' || item?.type === 'tool_call') mark(); liveRec?.trace(item); } });
-            }, { resolve: async ref => (await this.models()).find(item => item.vendor === ref.vendor && item.id === ref.id) || null, isCancelled: () => Boolean(fatal) || controller.signal.aborted || cts.token.isCancellationRequested || !service.isCollaborationEnabled(), retryable: error => !fatal && !/^(COLLABORATION_|TASK_|STAFF_|RULES_|POLICY_|ROLE_)/.test(String(error?.code || '')), onSwitch: (fallback, error) => { const note = `[主模型 ${model.vendor}/${model.id} 出错：${String(error?.message || error).slice(0, 200)}；已改用备用模型 ${fallback.vendor}/${fallback.id} 重试一次]`; this.output.appendLine('[automation] ' + note); fullOutput = (fullOutput + '\n' + note + '\n').slice(-28000); } });
+            }, { resolve: async ref => (await this.models()).find(item => item.vendor === ref.vendor && item.id === ref.id) || null, isCancelled: () => Boolean(fatal) || controller.signal.aborted || cts.token.isCancellationRequested, retryable: error => !fatal && !/^(COLLABORATION_|TASK_|STAFF_|RULES_|POLICY_|ROLE_)/.test(String(error?.code || '')), onSwitch: (fallback, error) => { const note = `[主模型 ${model.vendor}/${model.id} 出错：${String(error?.message || error).slice(0, 200)}；已改用备用模型 ${fallback.vendor}/${fallback.id} 重试一次]`; this.output.appendLine('[automation] ' + note); fullOutput = (fullOutput + '\n' + note + '\n').slice(-28000); } });
             if (fatal) throw fatal;
             if (controller.signal.aborted) throw Error('模型循环已取消，不代表既有命令停止。');
             if (result?.status && result.status !== 'completed') throw Error('模型运行没有正常结束：' + result.status);
@@ -411,7 +411,7 @@ export class NativeTaskWorkers {
           text = ''; calls = [];
           const response = await useModel.sendRequest(sdkMessages(payload.messages), { tools, toolMode: vscode.LanguageModelChatToolMode.Auto, ...memberRequestOptions(member) }, cts.token);
           for await (const part of response.stream) { service.requireCollaboration(); if (controller.signal.aborted) throw Error('模型请求已取消。'); if (part instanceof vscode.LanguageModelTextPart) { text += part.value; if (part.value) { mark(); liveRec?.text(part.value); } } else if (part instanceof vscode.LanguageModelToolCallPart) { calls.push({ kind: 'call', callId: part.callId, name: part.name, input: part.input }); mark(); liveRec?.toolCall(part.callId, part.name, part.input); } else if ((vscode.LanguageModelThinkingPart && part instanceof vscode.LanguageModelThinkingPart) || /Thinking/.test(part?.constructor?.name || '')) { const v = Array.isArray(part.value) ? part.value.join('') : typeof part.value === 'string' ? part.value : ''; if (v) liveRec?.think(v); } }
-        }, { resolve: async ref => (await this.models()).find(item => item.vendor === ref.vendor && item.id === ref.id) || null, isCancelled: () => controller.signal.aborted || cts.token.isCancellationRequested || !service.isCollaborationEnabled(), retryable: error => !/^(COLLABORATION_|TASK_|STAFF_|RULES_|POLICY_|ROLE_)/.test(String(error?.code || '')), onSwitch: (fallback, error) => { const note = `[主模型 ${model.vendor}/${model.id} 出错：${String(error?.message || error).slice(0, 200)}；已改用备用模型 ${fallback.vendor}/${fallback.id} 重试一次]`; this.output.appendLine('[automation] ' + note); fullOutput = (fullOutput + '\n' + note + '\n').slice(-28000); } });
+        }, { resolve: async ref => (await this.models()).find(item => item.vendor === ref.vendor && item.id === ref.id) || null, isCancelled: () => controller.signal.aborted || cts.token.isCancellationRequested, retryable: error => !/^(COLLABORATION_|TASK_|STAFF_|RULES_|POLICY_|ROLE_)/.test(String(error?.code || '')), onSwitch: (fallback, error) => { const note = `[主模型 ${model.vendor}/${model.id} 出错：${String(error?.message || error).slice(0, 200)}；已改用备用模型 ${fallback.vendor}/${fallback.id} 重试一次]`; this.output.appendLine('[automation] ' + note); fullOutput = (fullOutput + '\n' + note + '\n').slice(-28000); } });
         fullOutput = (fullOutput + text).slice(-28000); payload.turns++;
         const parts = [...(text ? [{ kind: 'text', value: text }] : []), ...calls];
         if (parts.length) payload.messages.push({ role: 'assistant', parts });

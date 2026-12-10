@@ -358,7 +358,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   function aiRects(){let out=[];try{out=canvasHooks.aiRects()||[];}catch{}/* collab-ports: 接口节点也参与适应画布 / 找空位 */try{out=[...out,...Object.values(providerPos()).map(p=>({x:p.x,y:p.y,w:PW,h:p.h}))];}catch{}return out;}
   window.__ocCanvas={
     view:()=>view,
-    ready:()=>!!data&&data.collaborationEnabled===true,
+    ready:()=>!!data,
     ws:()=>data?.workspaceId||'',
     setAiRects(fn){canvasHooks.aiRects=fn;},
     aiChanged(){renderMini();canvasHooks.memberChanged();},
@@ -2189,7 +2189,7 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   function render(value){
     const previous=data;data=value;clearChatRoots();if(previous&&previous.workspaceId!==data.workspaceId){wEdits={};closeWidgetEdit(false);closeWidgetPop();}applyEdits();if(previous&&previous.workspaceId!==data.workspaceId){localPos={};lastChatKey='';lastConvKey='';linkFrom=null;selectedEdge=null;channel='group';selection.clear();pendingLinks.clear();closeEditor();}
     if(!previous||previous.workspaceId!==data.workspaceId){const v=views[data.workspaceId];view=v&&Number.isFinite(v.k)&&Number.isFinite(v.x)&&Number.isFinite(v.y)?{x:v.x,y:v.y,k:v.k}:{x:0,y:0,k:1};canvasHooks.needFit=!v;remember();}
-    const enabled=data.collaborationEnabled===true;
+    const enabled=true;/* hark-collab-always-on */
     // 协作不再提供关闭开关：没开启就自动开启一次（失败时留「重试」按钮）
     
     $('tc-off').hidden=enabled;$('collaboration-content').hidden=!enabled;$('workspace').disabled=!enabled;$('add-workspace').disabled=!enabled;document.querySelector('.tc-tabs').hidden=!enabled;

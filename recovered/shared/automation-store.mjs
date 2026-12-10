@@ -1098,12 +1098,11 @@ export class AutomationService {
   setSourceIdentityProvider(ownerReader,bindingReader){this.sourceIdentityReader=ownerReader;this.sourceBindingReader=bindingReader;}
   setMcpConnectionProvider(reader){this.mcpConnectionReader=reader;}
   currentMcpConnections(){try{const peers=this.mcpConnectionReader?.()||[];return Array.isArray(peers)?peers.filter(peer=>peer?.confirmed===true&&typeof peer.owner==='string'):[];}catch{return [];}}
-  sourceIdentityFor(owner){if(!this.isCollaborationEnabled())return null;try{return this.sourceIdentityReader?.(owner)||null;}catch{return null;}}
-  sourceIdentityById(id){if(!this.isCollaborationEnabled())return null;try{return this.sourceBindingReader?.(id)||null;}catch{return null;}}
-  filterAvailableTools(tools){const enabled=this.isCollaborationEnabled();return tools.filter(tool=>enabled||!COLLABORATION_TOOLS.has(tool.name)).map(tool=>EXECUTION_SCOPED_TOOLS.has(tool.name)?{...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,execution_lease:{type:'string',minLength:1,description:'领取协作任务后必填：使用 claim/resume 返回的当前 lease；轮换后旧执行不能继续工具调用。未领取任务时省略。'}}}}:tool);}
-  isCollaborationEnabled(state){return true;/* hark-collab-always-on: 总开关已移除，协作恒开启 */}
+  sourceIdentityFor(owner){try{return this.sourceIdentityReader?.(owner)||null;}catch{return null;}}
+  sourceIdentityById(id){try{return this.sourceBindingReader?.(id)||null;}catch{return null;}}
+  filterAvailableTools(tools){return tools.map(tool=>EXECUTION_SCOPED_TOOLS.has(tool.name)?{...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,execution_lease:{type:'string',minLength:1,description:'领取协作任务后必填：使用 claim/resume 返回的当前 lease；轮换后旧执行不能继续工具调用。未领取任务时省略。'}}}}:tool);}
+  isCollaborationEnabled(){return true;/* hark-collab-always-on: 总开关已移除，协作恒开启；只为旧调用方保留，代码里不再用它做判断 */}
   requireCollaboration(state=this.read()){
-    if(!this.isCollaborationEnabled(state))fail('COLLABORATION_DISABLED','多模型协作已关闭；成员、职位、协作任务与原生协作执行均不生效。请由本地用户在协作页面开启。');
   }
   async setNativeTaskReviewRequired(required,expectedVersion){
     if(typeof required!=='boolean'||!Number.isSafeInteger(expectedVersion)||expectedVersion<0)fail('REVIEW_POLICY_INVALID','验收选项必须是布尔值，并携带当前选项版本。');
@@ -1143,7 +1142,6 @@ export class AutomationService {
     return agent.joined===true||agent.assignedBy==='user'||(typeof agent.roleId==='string'&&agent.roleId!=='observer');
   }
   role(owner,state=this.read()){
-    if(!this.isCollaborationEnabled(state))return null;
     if(!this.isCollaborationMember(owner,state))return null;
     const assignment=this.nativeAssignments.get(owner)||state.agents[publicAgentId(owner)];
     const role=state.roles.find(r=>r.id===assignment?.roleId)||state.roles.find(r=>r.id==='observer');
@@ -1175,7 +1173,7 @@ export class AutomationService {
       groupName=stack.map(item=>item.label+'「'+item.preset.name+'」').join(' + ');
     }
     const preset=extraPreset||general;
-    const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0)+(chatPreset?chatPreset.rules.length:0),text,persona,persona_from:personaFrom,persona_surface:surface,collaboration_enabled:this.isCollaborationEnabled(state),collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
+    const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0)+(chatPreset?chatPreset.rules.length:0),text,persona,persona_from:personaFrom,persona_surface:surface,collaboration_enabled:true,collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
     if(layers)payload.layers=layers;
     const rules_hash=digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,...(persona?{persona}:{}),collaboration_enabled:payload.collaboration_enabled,collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})});
     /* hark-persona-task-20261129: 协作任务的规则围栏不含人设——改人设只让外部连接重新读取确认，不中止正在跑的协作任务 */
@@ -1185,7 +1183,7 @@ export class AutomationService {
   previewEffective(id,ctx){const surface=PERSONA_SURFACES.includes(ctx?.surface)?ctx.surface:'chat';return this.effective(id||this.currentWorkspaceId(),undefined,this.read(),{surface});}
   key(owner,id){return owner+'\0'+id;}
   touch(owner,name){
-    if(!owner)fail('CALLER_IDENTITY_REQUIRED','调用者身份不可用。');if(!this.isCollaborationEnabled())return;
+    if(!owner)fail('CALLER_IDENTITY_REQUIRED','调用者身份不可用。');
     const prior=this.connections.get(owner),sourceIdentity=this.sourceIdentityFor(owner);
     this.connections.set(owner,{owner,name:sourceIdentity?.displayName||name||prior?.name||'外部 AI（未验证名称）',clientReportedName:name||prior?.clientReportedName,sourceIdentity,lastSeen:Date.now()});
     if(this.connections.size>256){const stale=[...this.connections].find(([,v])=>Date.now()-v.lastSeen>3600000);if(stale)this.connections.delete(stale[0]);}
@@ -1301,7 +1299,7 @@ export class AutomationService {
   async prepareNative(owner,root,mode='code',roleId,opts={}){
     if(!owner?.startsWith('native-chat:'))fail('CALLER_IDENTITY_REQUIRED','原生调用者 ID 无效。');
     const id=root?workspaceId(root):'global';if(root&&!this.workspaces().some(w=>w.id===id))await this.registerWorkspace(root);
-    const state=this.read(),enabled=this.isCollaborationEnabled(state);
+    const state=this.read(),enabled=true;
     const role=enabled?(roleId||(mode==='code'?(state.agents[publicAgentId(owner)]?.roleId||'developer'):'planner')):undefined;
     if(enabled&&!state.roles.some(r=>r.id===role))fail('ROLE_UNKNOWN','职位不存在。');
     this.nativeAssignments.set(owner,{roleId:role,workspaceId:id,mode,model:typeof opts.model==='string'&&opts.model.trim()?opts.model.trim():undefined,modelGroupId:typeof opts.modelGroupId==='string'&&opts.modelGroupId?opts.modelGroupId:undefined});this.touch(owner,'原生智能体');/* chat-collab-20261210: 协作身份也是 native-chat: 前缀，用 opts.surface='collab' 明确按协作入口取规则 */const ocCtx=opts.surface==='collab'?{surface:'collab'}:undefined;if(id!=='global'){const g=this.effective('global',owner,undefined,ocCtx);this.issued.set(this.key(owner,'global'),g.rules_hash);this.acknowledge(owner,'global',g.rules_hash);}const rules=this.effective(id,owner,undefined,ocCtx);this.issued.set(this.key(owner,rules.workspace_id),rules.rules_hash);this.acknowledge(owner,id,rules.rules_hash);const out={};const instructions=this.instructions(rules,owner,{...opts,out});return {...rules,instructions,...(opts.stableBrief===true?{memoryDelta:out.memoryDelta||''}:{})};
@@ -1391,7 +1389,7 @@ export class AutomationService {
   async confirmTask(id,revision){return this.mutate('tasks',state=>{const task=this.task(state,id);if(task.revision!==revision||task.status!=='review')fail('TASK_VERSION_CONFLICT','只能确认当前待审查的结果。');task.status='completed';task.acceptedBy='local-user';task.acceptanceState='accepted';const acceptedAttempt=task.attempts.find(attempt=>attempt.id===task.activeAttemptId);if(acceptedAttempt)acceptedAttempt.acceptanceState='accepted';task.acceptedAt=now();task.completedAt=task.acceptedAt;task.completionMode='user-reviewed';task.revision++;task.updatedAt=now();return this.publicTask(task);});}
   async cancelTask(id,revision){return this.mutate('tasks',state=>{const task=this.task(state,id);if(task.revision!==revision)fail('TASK_VERSION_CONFLICT','任务版本已变化。');if(task.owner&&this.connectionForAgent(task.owner)&&Date.now()-this.connectionForAgent(task.owner).lastSeen<120000)fail('TASK_OWNER_ACTIVE','成员仍活动；先取消自身执行并确认命令状态。');if(task.status==='running')fail('TASK_OWNER_ACTIVE','不擅自取消仍在执行的外部任务。');if(this.collaboration.hasUnknown(task))fail('TASK_OUTCOME_UNKNOWN','取消记录不会停止在途命令，请先核对后交接。');this.collaboration.closeForHandoff(task,'本地用户取消任务记录；未冒称测试通过。');task.status='cancelled';task.executionState='cancelled';task.revision++;task.updatedAt=now();delete task.owner;delete task.lease;return this.publicTask(task);});}
   snapshot(id=this.currentWorkspaceId()){
-    const state=this.read(),enabled=this.isCollaborationEnabled(state),workspaces=this.workspaces(state),agents=new Map(),activeAgents=new Map(),dialogues=new Map();
+    const state=this.read(),enabled=true,workspaces=this.workspaces(state),agents=new Map(),activeAgents=new Map(),dialogues=new Map();
     if(enabled)for(const peer of this.currentMcpConnections()){
       const owner=peer.owner,agentId=publicAgentId(owner),connection=this.connections.get(owner),saved=state.agents[agentId]||{},sourceIdentity=this.sourceIdentityFor(owner);
       if(peer.sourceBindingId&&!sourceIdentity)continue;
