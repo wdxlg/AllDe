@@ -1485,6 +1485,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       for(const tasks of [service.read().tasks,staff.store.read().tasks])for(const task of tasks){
         if(task.workspaceId!==workspace.id)continue;const attempt=task.attempts?.find(item=>item.id===task.activeAttemptId);
         if(attempt?.workspace?.mode!=='worktree'||attempt.state!=='completed'||!['completed','review'].includes(task.status))continue;
+        if(!attempt.workspace.root||!fs.existsSync(attempt.workspace.root))continue;/* collab-merge-removed-20261210: 已被「清理协作任务工作副本」删除的副本不再列出（选了只会报 git 错误） */
         candidates.push({label:task.title||task.id,description:task.status+' · '+attempt.workspace.branch,detail:attempt.workspace.root,taskId:task.id,attemptId:attempt.id});
       }
       let pick=arg&&typeof arg==='object'&&arg.taskId?candidates.find(item=>item.taskId===arg.taskId&&(!arg.attemptId||item.attemptId===arg.attemptId)):undefined;
