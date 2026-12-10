@@ -129,7 +129,7 @@ class AiCommitMessage {
     const folder = globalThis.__ocActiveFolder?.() ?? vscodeC.workspace.workspaceFolders?.[0];
     return folder ? { repo: void 0, root: folder.uri.fsPath } : void 0;
   }
-  async model() {
+  async model(arg) {
     const groups = await Promise.allSettled(VENDORS.map((vendor) => vscodeC.lm.selectChatModels({ vendor })));
     const all = groups.flatMap((g) => (g.status === "fulfilled" ? g.value : []));
     const wanted = String(vscodeC.workspace.getConfiguration("allde").get("commitMessage.model", "") || "").trim();
@@ -144,11 +144,14 @@ class AiCommitMessage {
     this.log(`[ai-commit-message] allde.commitMessage.model "${wanted}" not found among ${all.length} models: ${all.map((x) => x.name || x.id).join(", ")}`);
     const other = fallback();
     const useOther = other ? `改用 ${other.name || other.id}` : void 0;
-    const pick = await vscodeC.window.showWarningMessage(`没有找到设置 allde.commitMessage.model 指定的模型「${wanted}」（可填模型名或 ID，例如 ${all.slice(0, 3).map((x) => `「${x.name || x.id}」`).join("、")}）。`, ...(useOther ? [useOther] : []), "打开设置");
-    if (pick === "打开设置") void vscodeC.commands.executeCommand("workbench.action.openSettings", "allde.commitMessage.model");
-    return pick && pick === useOther ? other : null;
+    // Not awaited: a warning moved to the notification centre never resolves, and must not keep this command "running".
+    void vscodeC.window.showWarningMessage(`没有找到设置 allde.commitMessage.model 指定的模型「${wanted}」（可填模型名或 ID，例如 ${all.slice(0, 3).map((x) => `「${x.name || x.id}」`).join("、")}）。`, ...(useOther ? [useOther] : []), "打开设置").then((pick) => {
+      if (pick === "打开设置") void vscodeC.commands.executeCommand("workbench.action.openSettings", "allde.commitMessage.model");
+      else if (useOther && pick === useOther) void this.run(arg, other);
+    }, () => {});
+    return null;
   }
-  async run(arg) {
+  async run(arg, modelOverride) {
     if (this.running) { void vscodeC.window.showInformationMessage("正在生成提交信息…"); return; }
     this.running = true;
     try {
@@ -157,7 +160,7 @@ class AiCommitMessage {
       let changes;
       try { changes = await collectCommitChanges(target.root); } catch (error) { void vscodeC.window.showErrorMessage(`读取改动失败：${error.message}`); return; }
       if (!changes.diff.trim() && !changes.untracked.length) { void vscodeC.window.showInformationMessage("没有可以描述的改动。"); return; }
-      const model = await this.model();
+      const model = modelOverride || await this.model(arg);
       if (model === null) return; // configured model missing; the warning already offered what to do
       if (!model) { void vscodeC.window.showWarningMessage("还没有可用的模型：先在 AllDe 里配置模型。"); return; }
       const recent = (await git(target.root, ["log", "-n", "15", "--no-merges", "--format=%s"]).catch(() => "")).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
