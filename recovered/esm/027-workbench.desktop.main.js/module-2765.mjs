@@ -8,6 +8,8 @@ import { isAgentSandboxEnabledValue } from "./module-1105.mjs";
 import { normalizeAllDePermissionMode } from "./module-0964.mjs";
 import { ILanguageModelToolsService } from "./module-0990.mjs";
 import { DisposableStore, MutableDisposable, toDisposable } from "./module-0012.mjs";
+import { IActionWidgetService } from "./module-0553.mjs";
+import { showKeepOpenActionMenu } from "./module-2058.mjs";
 import { LRUCache } from "./module-0008.mjs";
 import { CHAT_WIDGET_VIEW_STATE_CACHE_LIMIT, ChatViewId, IChatWidgetService, setModelPreservingInputTypedWhileLoading } from "./module-0981.mjs";
 import { observableValue } from "./module-0048.mjs";
@@ -540,7 +542,8 @@ function ocWebMenuSerialize(actions, depth = 0) {
   for (const a of actions || []) {
     if (!a) continue;
     if (a instanceof Separator || a.id === Separator.ID) { out.push({ sep: true }); continue; }
-    const item = { id: String(a.id || ""), label: String(a.label || ""), tooltip: typeof a.tooltip === "string" ? a.tooltip : "", checked: !!a.checked, enabled: a.enabled !== false };
+    // dropdown-unify-20261210: 没有勾选状态的项不带 checked（网页端据此区分「选完不关」的单选 / 开关与一次性操作）；keepOpen = 设置项选完也不关
+    const item = { id: String(a.id || ""), label: String(a.label || ""), tooltip: typeof a.tooltip === "string" ? a.tooltip : "", checked: a.checked === void 0 ? void 0 : !!a.checked, keepOpen: a.ocKeepOpen === true || a.ocSwitch === true, enabled: a.enabled !== false };
     if (a instanceof SubmenuAction || Array.isArray(a.actions) && a.actions.length) item.children = depth < 6 ? ocWebMenuSerialize(a.actions, depth + 1) : [];
     out.push(item);
   }
@@ -691,77 +694,11 @@ var OC_PERMISSION_FREE_TOOLS = /* @__PURE__ */ new Set(["read_files", "read_imag
 // 扩展的托管终端（allde_run_command 实际运行的 Bash）在 Windows 上按此设置以低完整性令牌启动：只能写入带低完整性标签的工作区目录，其余位置写入被系统拒绝。
 var OC_SANDBOX_SETTING = isWindows ? "chat.agent.sandbox.enabledWindows" : "chat.agent.sandbox.enabled";
 var OC_SANDBOX_LABEL = "\u9694\u79bb\u6c99\u7bb1";
-var OC_SANDBOX_ON_CLASS = "oc-perm-sandbox-on";
-// 自绘菜单（窗口使用自定义标题栏时）把开启状态的「隔离沙箱」项染成主题强调色；原生菜单（titleBarStyle=native）无法着色，只显示勾选
-function ocDecorateSandboxMenuItem(doc, enabled) {
-  const view = doc?.querySelector?.(".context-view.oc-permission-menu");
-  if (!view) return;
-  const roots = [view];
-  for (const el of view.querySelectorAll("*")) if (el.shadowRoot) roots.push(el.shadowRoot);
-  for (const root of roots) {
-    for (const label of root.querySelectorAll(".action-label")) {
-      if (label.textContent?.trim() !== OC_SANDBOX_LABEL) continue;
-      const item = label.closest(".action-menu-item") ?? label;
-      item.classList.toggle(OC_SANDBOX_ON_CLASS, enabled);
-      const color = enabled ? "var(--vscode-textLink-foreground, var(--vscode-button-background, #3794ff))" : "";
-      for (const el of [item, ...item.querySelectorAll(".action-label, .menu-item-check")]) el.style.color = color;
-      item.style.fontWeight = enabled ? "600" : "";
-    }
-  }
-}
-// ctxedit-20261210:fn 「上下文编辑」项后面画一个滑块开关（自绘菜单；原生菜单只显示勾选）。菜单可能在 shadow DOM 里，所以全部用内联样式
+// ctxedit-20261210: 「上下文编辑」开关（在「权限」下拉里显示成滑块开关）
 var OC_CTXEDIT_LABEL = "\u4e0a\u4e0b\u6587\u7f16\u8f91";
-function ocDecorateSwitchMenuItem(doc, labelText, enabled) {
-  const view = doc?.querySelector?.(".context-view.oc-permission-menu");
-  if (!view) return;
-  const roots = [view];
-  for (const el of view.querySelectorAll("*")) if (el.shadowRoot) roots.push(el.shadowRoot);
-  for (const root of roots) {
-    for (const label of root.querySelectorAll(".action-label")) {
-      if (label.textContent?.trim() !== labelText) continue;
-      const item = label.closest(".action-menu-item") ?? label.parentElement;
-      if (!item) continue;
-      for (const check of item.querySelectorAll(".menu-item-check")) check.style.visibility = "hidden";
-      let track = item.querySelector(".oc-menu-switch");
-      if (!track) {
-        track = label.ownerDocument.createElement("span");
-        track.className = "oc-menu-switch";
-        const knob = label.ownerDocument.createElement("span");
-        knob.className = "oc-menu-switch-knob";
-        track.appendChild(knob);
-        label.after(track);
-      }
-      track.setAttribute("aria-hidden", "true");
-      Object.assign(track.style, { display: "inline-block", position: "relative", flex: "none", width: "26px", height: "14px", borderRadius: "7px", margin: "auto 10px auto 12px", alignSelf: "center", boxSizing: "border-box", transition: "background-color .15s", backgroundColor: enabled ? "var(--vscode-button-background, #0e639c)" : "var(--vscode-input-background, rgba(128,128,128,.35))", border: enabled ? "1px solid transparent" : "1px solid var(--vscode-checkbox-border, rgba(128,128,128,.6))" });
-      Object.assign(track.firstChild.style, { position: "absolute", top: "1px", left: enabled ? "13px" : "1px", width: "10px", height: "10px", borderRadius: "50%", transition: "left .15s", backgroundColor: enabled ? "var(--vscode-button-foreground, #ffffff)" : "var(--vscode-foreground, #cccccc)" });
-    }
-  }
-}
-// 「权限」菜单及其子菜单：超出视口时往上推 / 换方向，保证每一项都在可见区域内（超高时由 VS Code Menu 自带的 max-height = 视口高度 - 35 + 滚动条处理）
-function ocFitMenuToViewport(el) {
-  const win = el?.ownerDocument?.defaultView;
-  if (!win) return;
-  const margin = 4;
-  const r = el.getBoundingClientRect();
-  if (!r.width || !r.height) return;
-  let dy = 0, dx = 0;
-  if (r.bottom > win.innerHeight - margin) dy = win.innerHeight - margin - r.bottom;
-  if (r.top + dy < margin) dy = margin - r.top;
-  if (r.right > win.innerWidth - margin) dx = win.innerWidth - margin - r.right;
-  if (r.left + dx < margin) dx = margin - r.left;
-  if (dy) el.style.top = `${(parseFloat(el.style.top) || 0) + dy}px`;
-  if (dx) el.style.left = `${(parseFloat(el.style.left) || 0) + dx}px`;
-}
-function ocWatchMenuViewport(doc, className) {
-  const view = doc?.querySelector?.(`.context-view.${className}`);
-  const Observer = doc?.defaultView?.MutationObserver;
-  if (!view || !Observer) return void 0;
-  const fit = (el) => doc.defaultView.requestAnimationFrame(() => ocFitMenuToViewport(el));
-  const observer = new Observer((records) => {
-    for (const record of records) for (const node of record.addedNodes) if (node?.classList?.contains("monaco-submenu")) fit(node);
-  });
-  observer.observe(view, { childList: true, subtree: true });
-  return observer;
+// AllDe dropdown-unify-20261210: 标记 toAction 生成的项（toAction 不保留额外字段）：ocSwitch = 显示成开关，ocKeepOpen = 没有勾选状态但选完也不关
+function ocMarkAction(action, flags) {
+  return Object.assign(action, flags);
 }
 function ocEnsureStyles(doc) {
   if (!doc || doc.getElementById("oc-chat-sessions-style")) return;
@@ -1867,6 +1804,10 @@ var ChatViewPane = class extends ViewPane {
       try { ws = accessor.get(IWorkspacesService); } catch {}
       return { storage: accessor.get(IStorageService), contextService: accessor.get(IWorkspaceContextService), workspacesService: ws, fileDialog: accessor.get(IFileDialogService) };
     });
+    // 系统「最近打开」只取一次；其余（当前工作区、AllDe 最近使用）每次刷新都从存储重新读，选完不关时勾选跟着变
+    let osRecent = [];
+    try { osRecent = (await workspacesService?.getRecentlyOpened())?.workspaces ?? []; } catch {}
+    const buildActions = () => {
     const started = this.ocSessionStarted(resource);
     const stored = started ? ocFreezeSessionWorkspace(storage, contextService, resource) : ocDraftWorkspaceIsSet(storage) ? ocDraftWorkspace(storage, contextService) : void 0;
     const current = stored ?? ocDraftWorkspace(storage, contextService);
@@ -1884,14 +1825,11 @@ var ChatViewPane = class extends ViewPane {
     };
     for (const f of contextService.getWorkspace().folders) if (f.uri.scheme === "file") { openFolders.add(f.uri.fsPath.toLowerCase()); push({ kind: "folder", path: f.uri.fsPath, name: f.name }); }
     for (const r of ocRecentWorkspaces(storage)) push(r);
-    try {
-      const recent = await workspacesService?.getRecentlyOpened();
-      for (const w of recent?.workspaces ?? []) {
-        if (entries.length >= 12) break;
-        const uri = w.folderUri;
-        if (uri?.scheme === "file") push({ kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) });
-      }
-    } catch {}
+    for (const w of osRecent) {
+      if (entries.length >= 12) break;
+      const uri = w.folderUri;
+      if (uri?.scheme === "file") push({ kind: "folder", path: uri.fsPath, name: ocWsBasename(uri.fsPath) });
+    }
     const apply = (entry) => {
       // session-cfg-20261127: 新对话改的是外部工作区；有消息的对话只改它自己
       if (started) ocSetSessionWorkspace(storage, resource, entry);
@@ -1929,26 +1867,15 @@ var ChatViewPane = class extends ViewPane {
     }
     const removable = entries.filter((e) => savedRecent.has(e.path.toLowerCase()) && e.path.toLowerCase() !== currentKey);
     if (removable.length) {
-      actions.push(new SubmenuAction("allde.ws.remove", "从最近使用中移除", removable.map((entry, i) => toAction({ id: `allde.ws.remove.${i}`, label: entry.name || ocWsBasename(entry.path), tooltip: entry.path, run: () => {
+      actions.push(new SubmenuAction("allde.ws.remove", "从最近使用中移除", removable.map((entry, i) => ocMarkAction(toAction({ id: `allde.ws.remove.${i}`, label: entry.name || ocWsBasename(entry.path), tooltip: entry.path, run: () => {
         const left = ocRecentWorkspaces(storage).filter((r) => r.path.toLowerCase() !== entry.path.toLowerCase());
         storage.store(OC_RECENT_WS_KEY, JSON.stringify(left), -1 /* APPLICATION */, 1 /* MACHINE */);
-      } }))));
+      } }), { ocKeepOpen: true }))));
     }
-    let viewportWatcher;
-    if (this.ocMenuCapture) { this.ocMenuCapture(actions); return; }
-    this.contextMenuService.showContextMenu({
-      getAnchor: () => anchor,
-      getActions: () => actions,
-      getMenuClassName: () => "oc-permission-menu",
-      onHide: () => {
-        viewportWatcher?.disconnect();
-        viewportWatcher = void 0;
-        anchor.focus?.();
-      }
-    });
-    try {
-      viewportWatcher = ocWatchMenuViewport(anchor.ownerDocument, "oc-permission-menu");
-    } catch {}
+    return actions;
+    };
+    if (this.ocMenuCapture) { this.ocMenuCapture(buildActions()); return; }
+    this.ocShowKeepOpenMenu(anchor, buildActions, "AllDeWorkspaceMenu");
   }
   ocPermissionActions() {
     const mode = this.ocPermissionMode();
@@ -2003,17 +1930,17 @@ var ChatViewPane = class extends ViewPane {
       return new SubmenuAction(`allde.permission.cat.${category.id}`, `${category.label}\uff08${rule ? OC_PERMISSION_DECISION_LABEL[rule] : "\u8ddf\u968f"}\uff09`, children);
     });
     const hasOverrides = Object.keys(categoryRules).length || Object.keys(toolRules).length;
-    if (hasOverrides) categoryItems.push(new Separator(), toAction({ id: "allde.permission.more.reset", label: "\u5168\u90e8\u7c7b\u522b\u4e0e\u5355\u4e2a\u5de5\u5177\u6062\u590d\u8ddf\u968f\uff08\u4e0d\u542b MCP\uff09", run: async () => {
+    if (hasOverrides) categoryItems.push(new Separator(), ocMarkAction(toAction({ id: "allde.permission.more.reset", label: "\u5168\u90e8\u7c7b\u522b\u4e0e\u5355\u4e2a\u5de5\u5177\u6062\u590d\u8ddf\u968f\uff08\u4e0d\u542b MCP\uff09", run: async () => {
       await this.ocUpdatePermissionSetting(OC_CATEGORY_PERMISSIONS_SETTING, {});
       await this.ocUpdatePermissionSetting(OC_TOOL_PERMISSIONS_SETTING, {});
-    } }));
+    } }), { ocKeepOpen: true }));
     const sandboxOn = isWindows && this.ocSandboxEnabled();
     // chat-file-scope: 文件访问范围（只影响原生 Chat；MCP 的整机/工作区在状态栏 MCP 里单独设置）
     // scope-unify-20261208: 与 MCP、协作一致的三档：整机 / 工作区 / 只读（三档都能读整机，区别只在能改哪里）
     const ocFileScopeRaw = this.configurationService.getValue("allde.chat.fileScope");
     const ocFileScope = ocFileScopeRaw === "device" || ocFileScopeRaw === "readonly" ? ocFileScopeRaw : "workspace";
     const ocFileScopeLabel = ocFileScope === "device" ? "整机" : ocFileScope === "readonly" ? "只读" : "工作区";
-    const ocSetFileScope = (v) => { void Promise.resolve(this.configurationService.updateValue("allde.chat.fileScope", v)).catch((error2) => this.notificationService.error(`保存文件访问范围失败：${toErrorMessage(error2)}`)); };
+    const ocSetFileScope = (v) => Promise.resolve(this.configurationService.updateValue("allde.chat.fileScope", v)).catch((error2) => this.notificationService.error(`保存文件访问范围失败：${toErrorMessage(error2)}`));
     actions.push(new Separator(), new SubmenuAction("allde.permission.fileScope", `文件访问范围（${ocFileScopeLabel}）`, [
       toAction({ id: "allde.permission.fileScope.device", label: "整机", tooltip: "整台电脑都能读写（仍受系统权限限制）；只影响 Chat，MCP 与协作各自设置", checked: ocFileScope === "device", run: () => ocSetFileScope("device") }),
       toAction({ id: "allde.permission.fileScope.workspace", label: "工作区（默认）", tooltip: "整台电脑可读；只能修改这个对话的工作区目录、消息里点名的目录和全局 Skill 目录", checked: ocFileScope === "workspace", run: () => ocSetFileScope("workspace") }),
@@ -2021,53 +1948,47 @@ var ChatViewPane = class extends ViewPane {
     ]));
     // ctxedit-20261210:action 「上下文编辑」：允许 AI 用 edit_context 裁剪 / 折叠自己的上下文（设置 allde.chat.contextEditing）
     const ocCtxEditOn = this.configurationService.getValue("allde.chat.contextEditing") === true;
-    const ocContextEditAction = toAction({
+    const ocContextEditAction = ocMarkAction(toAction({
       id: "allde.permission.contextEditing",
       label: OC_CTXEDIT_LABEL,
       tooltip: ocCtxEditOn ? "\u5df2\u5f00\u542f\uff1aAI \u53ef\u4ee5\u7528 edit_context \u88c1\u6389\u7528\u4e0d\u4e0a\u7684\u5de5\u5177\u8f93\u51fa\u3001\u628a\u505a\u5b8c\u7684\u90e8\u5206\u6298\u53e0\u6210\u6458\u8981\uff0c\u51cf\u5c11\u6bcf\u6b21\u8bf7\u6c42\u7684 token\uff1b\u70b9\u51fb\u5173\u95ed" : "\u70b9\u51fb\u5f00\u542f\uff1a\u5141\u8bb8 AI \u7528 edit_context \u88c1\u6389\u7528\u4e0d\u4e0a\u7684\u5de5\u5177\u8f93\u51fa\u3001\u628a\u505a\u5b8c\u7684\u90e8\u5206\u6298\u53e0\u6210\u6458\u8981\uff0c\u51cf\u5c11 token \u6d88\u8017\uff08\u53ea\u5f71\u54cd\u539f\u751f Chat\uff09",
       checked: ocCtxEditOn,
       run: () => {
-        void Promise.resolve(this.configurationService.updateValue("allde.chat.contextEditing", !ocCtxEditOn)).catch((error2) => this.notificationService.error(`\u4fdd\u5b58\u4e0a\u4e0b\u6587\u7f16\u8f91\u5f00\u5173\u5931\u8d25\uff1a${toErrorMessage(error2)}`));
+        return Promise.resolve(this.configurationService.updateValue("allde.chat.contextEditing", !ocCtxEditOn)).catch((error2) => this.notificationService.error(`\u4fdd\u5b58\u4e0a\u4e0b\u6587\u7f16\u8f91\u5f00\u5173\u5931\u8d25\uff1a${toErrorMessage(error2)}`));
       }
-    });
+    }), { ocSwitch: true });
     actions.push(new Separator(), ocContextEditAction);
-    actions.push(new Separator(), toAction({
+    actions.push(new Separator(), ocMarkAction(toAction({
       id: "allde.permission.sandbox",
       label: isWindows ? OC_SANDBOX_LABEL : `${OC_SANDBOX_LABEL}\uff08\u4ec5 Windows\uff09`,
       tooltip: isWindows ? (sandboxOn ? "\u5df2\u5f00\u542f\uff1aAI \u8fd0\u884c\u7684\u7ec8\u7aef\u547d\u4ee4\u4ee5\u4f4e\u5b8c\u6574\u6027\u8fd0\u884c\uff0c\u53ea\u80fd\u5199\u5165\u5de5\u4f5c\u533a\uff1b\u70b9\u51fb\u5173\u95ed" : "\u70b9\u51fb\u5f00\u542f\uff1aAI \u8fd0\u884c\u7684\u7ec8\u7aef\u547d\u4ee4\u53ea\u80fd\u5199\u5165\u5de5\u4f5c\u533a\uff08\u4e0d\u9650\u5236\u8bfb\u53d6\u4e0e\u7f51\u7edc\uff09") : "\u5f53\u524d\u5e73\u53f0\u6ca1\u6709\u53ef\u7528\u7684\u7ec8\u7aef\u6c99\u7bb1",
       checked: sandboxOn,
       enabled: isWindows,
       run: () => this.ocToggleSandbox()
-    }), new Separator(), new SubmenuAction("allde.permission.more", "\u66f4\u591a", categoryItems));
+    }), { ocSwitch: true }), new Separator(), new SubmenuAction("allde.permission.more", "\u66f4\u591a", categoryItems));
     return actions;
   }
   ocShowPermissionMenu(anchor) {
-    let viewportWatcher;
-    const actions = this.ocPermissionActions();
-    const sandboxOn = isWindows && this.ocSandboxEnabled();
-    this.contextMenuService.showContextMenu({
-      getAnchor: () => anchor,
-      getActions: () => actions,
-      getMenuClassName: () => "oc-permission-menu",
-      onHide: () => {
-        viewportWatcher?.disconnect();
-        viewportWatcher = void 0;
-        anchor.focus?.();
-      }
+    if (this.ocMenuCapture) { this.ocMenuCapture(this.ocPermissionActions()); return; }
+    this.ocShowKeepOpenMenu(anchor, () => this.ocPermissionActions(), "AllDePermissionMenu", (e) => e.affectsConfiguration(OC_PERMISSION_MODE_SETTING) || e.affectsConfiguration(OC_MCP_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_CATEGORY_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_TOOL_PERMISSIONS_SETTING) || e.affectsConfiguration(OC_SANDBOX_SETTING) || e.affectsConfiguration("allde.chat.fileScope") || e.affectsConfiguration("allde.chat.contextEditing"));
+  }
+  // AllDe dropdown-unify-20261210: 「权限」「工作区」「人设」三个下拉与聊天输入栏「思考强度」同一套组件（module-2058 showKeepOpenActionMenu）：
+  // 单选 / 开关选完不关、原位刷新勾选；子菜单在同一个下拉里逐级进入（顶部「返回」）；点外部或 Esc 关闭；打开文件夹、管理人设、复制路径、新窗口打开等一次性操作照常关闭。
+  // 打开期间相关设置在别处改了（另一个窗口、网页端）也原位刷新。
+  ocShowKeepOpenMenu(anchor, getActions, user, affects) {
+    const service = this.ocActionWidgetService ??= this.instantiationService.invokeFunction((accessor) => accessor.get(IActionWidgetService));
+    const listeners = new DisposableStore();
+    const menu = showKeepOpenActionMenu(service, {
+      user,
+      anchor,
+      getActions,
+      onHide: () => listeners.dispose(),
+      listOptions: { className: "oc-keep-open-menu" }
     });
-    try {
-      viewportWatcher = ocWatchMenuViewport(anchor.ownerDocument, "oc-permission-menu");
-    } catch {
+    if (affects && menu.isOpen()) {
+      listeners.add(this.configurationService.onDidChangeConfiguration((e) => { if (affects(e)) menu.refresh(); }));
     }
-    try {
-      ocDecorateSandboxMenuItem(anchor.ownerDocument, sandboxOn);
-      anchor.ownerDocument?.defaultView?.requestAnimationFrame(() => ocDecorateSandboxMenuItem(anchor.ownerDocument, sandboxOn));
-      // ctxedit-20261210:show
-      const ocCtxOn = this.configurationService.getValue("allde.chat.contextEditing") === true;
-      ocDecorateSwitchMenuItem(anchor.ownerDocument, OC_CTXEDIT_LABEL, ocCtxOn);
-      anchor.ownerDocument?.defaultView?.requestAnimationFrame(() => ocDecorateSwitchMenuItem(anchor.ownerDocument, OC_CTXEDIT_LABEL, ocCtxOn));
-    } catch {
-    }
+    return menu;
   }
   ocIsChatOpen() {
     const w = this._widget;
@@ -2185,9 +2106,10 @@ var ChatViewPane = class extends ViewPane {
   }
   async ocShowPersonaMenu(anchor) {
     await this.ocLoadPersonaState(0);
+    const buildActions = () => {
     const cur = this.ocCurrentPersona();
     const lib = Array.isArray(ocPersonaStateCache?.library) ? ocPersonaStateCache.library : [];
-    const actions = [
+    return [
       toAction({ id: "allde.persona.scope", label: cur.started ? "\u53ea\u6539\u8fd9\u4e2a\u5bf9\u8bdd" : "\u65b0\u5bf9\u8bdd\u914d\u7f6e\uff1a\u4e0d\u5f71\u54cd\u5df2\u6709\u5bf9\u8bdd", enabled: false, run: () => void 0 }),
       new Separator(),
       toAction({ id: "allde.persona.pick.default", label: "\u65e0\uff08\u4e0d\u52a0\u4eba\u8bbe\uff09", tooltip: "\u4e0d\u6ce8\u5165\u989d\u5916\u4eba\u8bbe\u63d0\u793a\u8bcd", checked: !cur.id, run: () => this.ocSetPersona("") }),
@@ -2195,21 +2117,9 @@ var ChatViewPane = class extends ViewPane {
       new Separator(),
       toAction({ id: "allde.persona.manage", label: "\u7ba1\u7406\u4eba\u8bbe\u2026", run: () => this.commandService.executeCommand("allde.persona.manage", cur.id) })
     ];
-    let viewportWatcher;
-    if (this.ocMenuCapture) { this.ocMenuCapture(actions); return; }
-    this.contextMenuService.showContextMenu({
-      getAnchor: () => anchor,
-      getActions: () => actions,
-      getMenuClassName: () => "oc-permission-menu",
-      onHide: () => {
-        viewportWatcher?.disconnect();
-        viewportWatcher = void 0;
-        anchor.focus?.();
-      }
-    });
-    try {
-      viewportWatcher = ocWatchMenuViewport(anchor.ownerDocument, "oc-permission-menu");
-    } catch {}
+    };
+    if (this.ocMenuCapture) { this.ocMenuCapture(buildActions()); return; }
+    this.ocShowKeepOpenMenu(anchor, buildActions, "AllDePersonaMenu");
   }
   // 升级后第一次启动：把已有的（有消息的）对话按当时的外部配置固定一次；子智能体选项同样固定（allde.chat.sessionSubagentOptions 会固定未保存的对话）
   ocScheduleSessionCfgMigration(attempt) {

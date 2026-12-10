@@ -686,6 +686,9 @@
       const li = el("li", "action-item" + (it.disabled ? " disabled" : "")); li.setAttribute("role", "presentation");
       const a = el("a", "action-menu-item"); a.setAttribute("role", "menuitem"); a.tabIndex = -1;
       a.appendChild(el("span", "menu-item-check codicon codicon-menu-selection" + (it.checked ? "" : " hidden")));
+      // dropdown-unify-20261210：有勾选状态的项（单选 / 开关）选完不关，与电脑上聊天输入栏「思考强度」一致；一次性操作与导航（close: true）照常关闭
+      const keepOpen = typeof it.checked === "boolean" && !it.sub && !it.close;
+      if (keepOpen) { li._ocCheck = true; li._ocGroup = it.group || ""; li._ocOn = !!it.checked; a.setAttribute("role", "menuitemcheckbox"); a.setAttribute("aria-checked", String(!!it.checked)); }
       a.appendChild(el("span", "action-label", it.label));
       if (it.key) a.appendChild(el("span", "keybinding", it.key));
       if (it.sub) a.appendChild(el("span", "submenu-indicator codicon codicon-chevron-right"));
@@ -697,6 +700,16 @@
         // webui-full r1：子菜单在原位置展开（带「返回」）
         if (it.sub) { ocOpenSub(cont, li, it.sub, onPick); return; } if (false) { const host = cont.parentElement; if (host) host.replaceChildren(buildMenu([{ label: "← " + it.label, keep: true, run: () => host.replaceChildren(buildMenu(items, onPick)) }, "-"].concat(it.sub.length ? it.sub : [{ label: "（空）", disabled: true, run: () => {} }]), onPick)); return; }
         if (it.keep) { it.run(); return; }
+        if (keepOpen) {
+          // 同一组多个可勾选项 = 单选，只勾这一项；组里只有它自己 = 开关，翻转。
+          // 标了 group 的项按 group 归组（中间隔着别的项也算），否则按相邻（分隔线之间）的可勾选项归组
+          let group = [];
+          if (li._ocGroup) group = [...ul.children].filter((x) => x._ocCheck && x._ocGroup === li._ocGroup);
+          else { let first = li; while (first.previousElementSibling && first.previousElementSibling._ocCheck && !first.previousElementSibling._ocGroup) first = first.previousElementSibling; for (let x = first; x && x._ocCheck && !x._ocGroup; x = x.nextElementSibling) group.push(x); }
+          const paint = (x, on) => { x._ocOn = on; x.querySelector(".menu-item-check")?.classList.toggle("hidden", !on); x.querySelector(".action-menu-item")?.setAttribute("aria-checked", String(on)); };
+          if (group.length > 1) for (const x of group) paint(x, x === li); else paint(li, !li._ocOn);
+          it.run(); return;
+        }
         onPick(); it.run();
       };
       li.appendChild(a); ul.appendChild(li);
@@ -1873,7 +1886,7 @@
         const r = e.currentTarget.getBoundingClientRect();
         const cur = (DOCK.shown && DOCK.shown.active.panel) || PANEL.which;
         const ids = (DOCK.shown && DOCK.shown.parts.panel) || ["problems", "output", "debug", "terminal", "ports"];
-        const items = ids.filter((id) => DOCK_ITEMS[id]).map((id) => ({ label: DOCK_ITEMS[id].title, checked: cur === id, run: () => DOCK_ITEMS[id].show() }));
+        const items = ids.filter((id) => DOCK_ITEMS[id]).map((id) => ({ close: true, label: DOCK_ITEMS[id].title, checked: cur === id, run: () => DOCK_ITEMS[id].show() }));
         if (items.length) items.push("-");
         items.push(
           { label: $("center").classList.contains("max-panel") ? "恢复面板大小" : "最大化面板大小", run: () => $("panel-max") && $("panel-max").click() },
@@ -3835,7 +3848,8 @@
     for (const it of list || []) {
       if (it.sep) { if (out.length && out[out.length - 1] !== "-") out.push("-"); continue; }
       if (it.children) out.push({ label: it.label, title: it.tooltip, sub: deskMenuItems(it.children, onRun), run: () => {} });
-      else out.push({ label: it.label, title: it.tooltip, checked: it.checked, disabled: !it.enabled, run: () => onRun(it) });
+      // dropdown-unify-20261210：电脑上的单选 / 开关项（有 checked）选完不关；标了 keepOpen 的设置项（恢复跟随等）也不关；其余一次性操作照常关闭
+      else out.push({ label: it.label, title: it.tooltip, checked: typeof it.checked === "boolean" ? it.checked : void 0, keep: it.keepOpen === true && typeof it.checked !== "boolean", disabled: !it.enabled, run: () => onRun(it) });
     }
     while (out[out.length - 1] === "-") out.pop();
     return out;
@@ -3858,13 +3872,13 @@
     const set = async (body, okText) => { if (!actionView(owner)) return; try { await api("sessions/" + key + "/workspace", { method: "POST", body }); if (!sameView(owner)) return; status(okText); loadWorkbench(); } catch (x) { if (sameView(owner)) fail(x); } };
     const cur = r.current, curKey = cur && cur.kind !== "home" ? String(cur.path || "").toLowerCase() : "";
     const items = [{ label: cur ? "当前：" + cur.name + (cur.path ? "（" + cur.path + "）" : "") + (r.isDefault ? "（默认）" : "") : "当前对话未选择工作区", disabled: true, run: () => {} }];
-    if ((r.entries || []).length) { items.push("-"); for (const en of r.entries.slice(0, 12)) items.push({ label: en.name, title: [en.open ? "当前打开" : "", en.path].filter(Boolean).join(" · "), checked: en.path.toLowerCase() === curKey, run: () => set({ action: "set", entry: { kind: "folder", path: en.path, name: en.name } }, "对话工作区：" + en.name) }); }
+    if ((r.entries || []).length) { items.push("-"); for (const en of r.entries.slice(0, 12)) items.push({ group: "ws", label: en.name, title: [en.open ? "当前打开" : "", en.path].filter(Boolean).join(" · "), checked: en.path.toLowerCase() === curKey, run: () => set({ action: "set", entry: { kind: "folder", path: en.path, name: en.name } }, "对话工作区：" + en.name) }); }
     items.push("-");
     items.push({ label: "输入文件夹路径…", run: () => {
       const tm = { hint: "按 Enter 设为这个对话的工作区（电脑上的绝对路径），Esc 取消", accept: async (v) => { const pth = String(v || "").trim().replace(/^"(.*)"$/, "$1"); if (!pth) return; hideQuickBox(); QI.textMode = null; await set({ action: "set", entry: { kind: "folder", path: pth } }, "对话工作区：" + pth); } };
       openQuick(cur && cur.path ? cur.path : "", { textMode: tm, title: "选择对话工作区", placeholder: "例如 E:\\project" });
     } });
-    items.push({ label: "无工作区 / 用户目录", checked: !!cur && cur.kind === "home", run: () => set({ action: "set", entry: { kind: "home" } }, "对话工作区：用户目录") });
+    items.push({ group: "ws", label: "无工作区 / 用户目录", checked: !!cur && cur.kind === "home", run: () => set({ action: "set", entry: { kind: "home" } }, "对话工作区：用户目录") });
     if (cur && cur.path) items.push("-", { label: "当前工作区", sub: [{ label: "复制路径", run: () => copyText(cur.path) }, { label: "在资源管理器中显示", run: () => activityClick("explorer") }], run: () => {} });
     const rem = (r.entries || []).filter((en) => en.saved && en.path.toLowerCase() !== curKey);
     if (rem.length) items.push({ label: "从最近使用中移除", sub: rem.map((en) => ({ label: en.name, title: en.path, run: () => set({ action: "forget", path: en.path }, "已移除「" + en.name + "」") })), run: () => {} });
@@ -5092,9 +5106,9 @@
         { label: "资源管理器", key: K("Ctrl+Shift+E"), run: () => activityClick("explorer") }, { label: "搜索", key: K("Ctrl+Shift+F"), run: () => activityClick("search") }, { label: "源代码管理", key: K("Ctrl+Shift+G"), run: () => activityClick("git") }, { label: "运行和调试", key: K("Ctrl+Shift+D"), run: () => activityClick("run") }, sep,
         { label: "聊天", key: K("Ctrl+Alt+I"), run: () => { toggleChat(true); showAux("chat"); } }, { label: "Bridge", run: () => { toggleChat(true); showAux("bridge"); } }, sep,
         { label: "问题", key: K("Ctrl+Shift+M"), run: () => { togglePanel(true); showPanel("problems"); } }, { label: "输出", key: K("Ctrl+Shift+U"), run: () => { togglePanel(true); showPanel("output"); } }, { label: "调试控制台", key: K("Ctrl+Shift+Y"), run: () => { showPanel("debug"); togglePanel(true); } }, { label: "终端", key: K("Ctrl+`"), run: () => { togglePanel(true); showPanel("terminal"); ensureTerminal(); } }, sep,
-        { label: "主侧边栏", key: K("Ctrl+B"), checked: !$("workbench").classList.contains("no-sidebar"), run: () => toggleSidebar() }, { label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }, { label: "面板", key: K("Ctrl+J"), checked: !$("center").classList.contains("no-panel"), run: () => togglePanel() },
+        { close: true, label: "主侧边栏", key: K("Ctrl+B"), checked: !$("workbench").classList.contains("no-sidebar"), run: () => toggleSidebar() }, { close: true, label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }, { close: true, label: "面板", key: K("Ctrl+J"), checked: !$("center").classList.contains("no-panel"), run: () => togglePanel() },
         { label: "重置布局（尺寸、标签顺序和停靠位置）", run: resetLayout }, { label: "按电脑上的布局排列窗口", run: () => dockFollowDesk() }, sep,
-        { label: "自动换行", key: "Alt+Z", checked: S.wrap, run: toggleWrap }] },
+        { close: true, label: "自动换行", key: "Alt+Z", checked: S.wrap, run: toggleWrap }] },
       { label: "转到(G)", items: [
         { label: "转到文件...", key: K("Ctrl+P"), run: quickOpen }, { label: "转到行/列...", key: K("Ctrl+G"), disabled: !file, run: gotoLine }, sep,
         { label: "下一个编辑器", key: K("Ctrl+PageDown"), disabled: S.tabs.length < 2, run: () => cycleTab(1) }, { label: "上一个编辑器", key: K("Ctrl+PageUp"), disabled: S.tabs.length < 2, run: () => cycleTab(-1) }, sep,
@@ -5242,7 +5256,7 @@
     const ed = editableOf(tg);
     const tab = activeTab();
     if (ed && tab && ed === tab.input) {
-      showMenu(x, y, editItems(ed).concat([sep, { label: "转到行/列...", key: K("Ctrl+G"), run: gotoLine }, { label: "保存", key: K("Ctrl+S"), run: () => saveTab() }, { label: "切换自动换行", key: "Alt+Z", checked: S.wrap, run: toggleWrap }, sep, { label: "命令面板...", key: K("Ctrl+Shift+P"), run: commandPalette }]));
+      showMenu(x, y, editItems(ed).concat([sep, { label: "转到行/列...", key: K("Ctrl+G"), run: gotoLine }, { label: "保存", key: K("Ctrl+S"), run: () => saveTab() }, { close: true, label: "切换自动换行", key: "Alt+Z", checked: S.wrap, run: toggleWrap }, sep, { label: "命令面板...", key: K("Ctrl+Shift+P"), run: commandPalette }]));
       return;
     }
     if (ed) { showMenu(x, y, editItems(ed)); return; }
@@ -6216,9 +6230,9 @@
       { label: "Skill", run: () => openManagePanel("allde.manageSkills", "allde.skills", "Skill", "book") },
       { label: "插件", run: () => openManagePanel("allde.managePlugins", "allde.plugins", "插件", "extensions") },
       { label: "模型提供商", run: () => openManagePanel("allde.manageProviders", "allde.providers", "模型提供商", "server") }, "-",
-      { label: "主侧边栏", key: K("Ctrl+B"), checked: !$("workbench").classList.contains("no-sidebar"), run: () => toggleSidebar() },
-      { label: "面板", key: K("Ctrl+J"), checked: !$("center").classList.contains("no-panel"), run: () => togglePanel() },
-      { label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }], e.currentTarget); };
+      { close: true, label: "主侧边栏", key: K("Ctrl+B"), checked: !$("workbench").classList.contains("no-sidebar"), run: () => toggleSidebar() },
+      { close: true, label: "面板", key: K("Ctrl+J"), checked: !$("center").classList.contains("no-panel"), run: () => togglePanel() },
+      { close: true, label: "辅助侧边栏", key: K("Ctrl+Alt+B"), checked: !$("workbench").classList.contains("no-chat"), run: () => toggleChat() }], e.currentTarget); };
     $("ws-icon").onclick = () => toast("AllDe 网页端");
     const wl = $("watermark-list"); wl.textContent = "";
     for (const [label, keys] of [["显示所有命令", "Ctrl+Shift+P"], ["转到文件", "Ctrl+P"], ["在文件中查找", "Ctrl+Shift+F"], ["切换终端", "Ctrl+`"], ["切换聊天", "Ctrl+Alt+B"]]) {
@@ -6236,7 +6250,7 @@
     for (const a of ul.querySelectorAll(".action-label")) a.onclick = null;
     // 和电脑上一样，侧栏标题栏最右边是 "..."（视图和更多操作）
     const more = actionItem("toolbar-more", "视图和更多操作...", (e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 2, [
-      { label: "资源管理器", checked: S.view === "explorer", run: () => activityClick("explorer") }, { label: "搜索", checked: S.view === "search", run: () => activityClick("search") }, { label: "源代码管理", checked: S.view === "git", run: () => activityClick("git") }, "-",
+      { close: true, label: "资源管理器", checked: S.view === "explorer", run: () => activityClick("explorer") }, { close: true, label: "搜索", checked: S.view === "search", run: () => activityClick("search") }, { close: true, label: "源代码管理", checked: S.view === "git", run: () => activityClick("git") }, "-",
       { label: "刷新", run: () => { if (S.view === "explorer") refreshExplorer(); else if (S.view === "git") refreshGit(); else searchSoon(0); } }, { label: "全部折叠", run: () => { S.ex.open.clear(); saveExOpen(); renderTree(); } }]); });
     more.dataset.for = "*"; ul.appendChild(more);
   }

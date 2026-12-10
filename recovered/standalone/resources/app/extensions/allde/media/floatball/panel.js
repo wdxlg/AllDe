@@ -880,7 +880,8 @@
         }
         row.setAttribute("role", "option"); row.setAttribute("aria-selected", String(selected)); row.title = m.tooltip || (dutyStatus ? `${m.name} · ${dutyStatus}` : m.name);
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-        row.addEventListener("click", () => { closeModelPicker(); if (!onPanel(owner)) return; localStorage.setItem("ocfb.model:" + (owner.key || "draft"), m.identifier); renderModel(); $("input").focus(); });
+        // dropdown-unify-20261210：与「思考强度」一致，选完不关（原位改勾选），点外部或 Esc 关闭
+        row.addEventListener("click", () => { if (!onPanel(owner)) { closeModelPicker(); return; } markSelected(row); localStorage.setItem("ocfb.model:" + (owner.key || "draft"), m.identifier); renderModel(); });
         row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
         row._ocSearch = [m.name, m.id, m.identifier, dutyStatus].filter(Boolean).join("\n").toLowerCase();
         list.appendChild(row); rows.push(row); header.rows.push(row);
@@ -888,6 +889,11 @@
       }
     }
     if (!rows.length) list.appendChild(el("div", "oc-mp-empty", "还没有可用模型，请先在「配置供应商」中添加或导入"));
+    const markSelected = (row) => {
+      if (selectedRow && selectedRow !== row) { selectedRow.classList.remove("selected"); selectedRow.setAttribute("aria-selected", "false"); const ic = selectedRow.querySelector(".ck-ic"); if (ic) ic.innerHTML = ""; }
+      row.classList.add("selected"); row.setAttribute("aria-selected", "true"); const ic = row.querySelector(".ck-ic"); if (ic) ic.innerHTML = VI.checkRaw;
+      selectedRow = row;
+    };
     let topTarget;
     const updateTop = () => {
       const st = list.scrollTop; let current;
@@ -971,7 +977,10 @@
         m.appendChild(r); continue;
       }
       const r = el("div", "it" + (it.sub ? " has-sub" : ""));
-      r.setAttribute("role", "menuitem");
+      // dropdown-unify-20261210：有勾选状态的项（单选）选完不关，与聊天输入栏「思考强度」一致；没有勾选状态的项是一次性操作，选完关闭
+      const radio = typeof it.checked === "boolean" && !it.sub;
+      r.setAttribute("role", radio ? "menuitemradio" : "menuitem");
+      if (radio) { r.setAttribute("aria-checked", String(!!it.checked)); r._radio = true; }
       r.innerHTML = `<span class="ck">${it.checked ? VI.checkRaw : ""}</span><span class="lb">${esc(it.label)}</span>${it.sub ? `<span class="ar">${VI.chevSub}</span>` : ""}`;
       if (it.sub) {
         const open = () => {
@@ -979,13 +988,22 @@
           if (r._sub) return;
           const rb = r.getBoundingClientRect();
           r.classList.add("open");
+          m._openRow = r;
           r._sub = ctxmBuild(it.sub, rb.right - 2, rb.top - 4, m);
         };
         r.addEventListener("mouseenter", open);
         r.addEventListener("click", (e) => { e.stopPropagation(); open(); });
       } else {
         r.addEventListener("mouseenter", () => m.querySelectorAll(":scope > .it.open").forEach((o) => { o.classList.remove("open"); if (o._sub) removePopEl(o._sub); o._sub = null; }));
-        r.addEventListener("click", (e) => { e.stopPropagation(); closeCtxm(); it.run && it.run(); });
+        r.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (!radio) { closeCtxm(); it.run && it.run(); return; }
+          // 同一组（两条分隔线 / 标题之间）里只勾这一项
+          let a = r; while (a.previousElementSibling && a.previousElementSibling._radio) a = a.previousElementSibling;
+          for (let x = a; x && x._radio; x = x.nextElementSibling) { const on = x === r; x.setAttribute("aria-checked", String(on)); const ck = x.querySelector(".ck"); if (ck) ck.innerHTML = on ? VI.checkRaw : ""; }
+          if (parent && parent._openRow && it.parentLabel) { const lb = parent._openRow.querySelector(".lb"); if (lb) lb.textContent = it.parentLabel; }
+          it.run && it.run();
+        });
       }
       m.appendChild(r);
     }
@@ -1003,9 +1021,9 @@
     closeCtxm(); closeCx(); closeModelPicker(); closeHist();
     const [d, mics] = await Promise.all([loadDict(), listMics(true)]);
     const curLabel = d.micLabel || "";
-    const micItems = [{ label: "系统默认", checked: !curLabel, run: () => setDict("mic", "") }].concat(mics.map((m, i) => ({ label: m.label || "麦克风 " + (i + 1), checked: !!curLabel && m.label === curLabel, run: () => setDict("mic", m.label || "") })));
-    const srcItems = MIC_SRC.map(([v, l]) => ({ label: l, checked: d.source === v, run: () => setDict("source", v) }));
-    const langItems = MIC_LANG.map(([v, l]) => ({ label: l, checked: d.language === v, run: () => setDict("language", v) }));
+    const micItems = [{ label: "系统默认", parentLabel: "麦克风：系统默认", checked: !curLabel, run: () => setDict("mic", "") }].concat(mics.map((m, i) => ({ label: m.label || "麦克风 " + (i + 1), parentLabel: "麦克风：" + (m.label || "麦克风 " + (i + 1)), checked: !!curLabel && m.label === curLabel, run: () => setDict("mic", m.label || "") })));
+    const srcItems = MIC_SRC.map(([v, l]) => ({ label: l, parentLabel: "识别声音：" + l, checked: d.source === v, run: () => setDict("source", v) }));
+    const langItems = MIC_LANG.map(([v, l]) => ({ label: l, parentLabel: "识别语言：" + l, checked: d.language === v, run: () => setDict("language", v) }));
     const srcLabel = (MIC_SRC.find(([v]) => v === d.source) || MIC_SRC[0])[1];
     const langLabel = (MIC_LANG.find(([v]) => v === d.language) || MIC_LANG[0])[1];
     ctxmBuild([

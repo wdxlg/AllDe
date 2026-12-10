@@ -25,6 +25,8 @@ var ChatInputPickerActionViewItem = class extends ActionWidgetDropdownActionView
     const listOptionsProvider = actionWidgetOptions.listOptions === void 0 ? actionWidgetOptions.listOptionsProvider : void 0;
     const optionsWithAnchor = {
       ...actionWidgetOptions,
+      // AllDe dropdown-unify-20261210: 聊天输入栏的下拉（模式 / 会话目标 / 工作区 / Agent Host 选项…）与「思考强度」一致：选完不关，点外部或 Esc 关闭
+      keepOpenOnSelect: actionWidgetOptions.keepOpenOnSelect ?? true,
       getAnchor: () => this.getAnchorElement(),
       listOptions: listOptionsProvider ? void 0 : withChatInputPickerMotion(actionWidgetOptions.listOptions),
       listOptionsProvider: listOptionsProvider ? { getListOptions: () => withChatInputPickerMotion(listOptionsProvider.getListOptions()) } : void 0

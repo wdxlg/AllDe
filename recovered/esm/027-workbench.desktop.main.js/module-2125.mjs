@@ -83,7 +83,7 @@ function toActionItems(property, items, currentValue) {
       group: { title: "", icon: getConfigIcon(property, item.value) },
       disabled: false,
       ...hover ? { hover: { content: hover } } : {},
-      item: { ...item, checked: isSelectedValue(currentValue, item.value) }
+      item: { ...item, id: `${property}.${String(item.value)}`, checked: isSelectedValue(currentValue, item.value) }
     };
   });
 }
@@ -425,16 +425,24 @@ var AgentHostChatInputPicker = class extends Disposable {
         item: { value: LEARN_MORE_VALUE, label: learnMoreLabel }
       });
     }
+    // AllDe dropdown-unify-20261210: 与「思考强度」一致——选完不关、原位刷新勾选，点外部或 Esc 关闭；「了解详情」是跳转，照常关闭
+    let open = true;
     const delegate = {
-      onSelect: (item) => {
-        this._actionWidgetService.hide();
+      onSelect: async (item) => {
         if (item.value === LEARN_MORE_VALUE) {
+          this._actionWidgetService.hide();
           if (permissionsLearnMoreUrl) {
             void this._openerService.open(URI.parse(permissionsLearnMoreUrl));
           }
           return;
         }
-        void this._setValue(ctx.backendSession, item.value);
+        this._actionWidgetService.focusItemById(item.id);
+        await this._setValue(ctx.backendSession, item.value);
+        if (!open) return;
+        const refreshed = this._readContext();
+        const next = toActionItems(this._property, items, refreshed ? refreshed.value : item.value);
+        if (permissionsLearnMoreUrl) next.push(...actionItems.slice(-2));
+        this._actionWidgetService.updateItems(next, item.id, true);
       },
       onFilter: ctx.schema.enumDynamic ? (query) => this._filterDelayer.trigger(async () => {
         const refreshed = this._readContext();
@@ -443,7 +451,7 @@ var AgentHostChatInputPicker = class extends Disposable {
         }
         return toActionItems(this._property, await this._getItems(refreshed.schema, query), refreshed.value);
       }) : void 0,
-      onHide: () => trigger.focus()
+      onHide: () => { open = false; trigger.focus(); }
     };
     this._actionWidgetService.show(
       `agentHostChatInputPicker.${this._property}`,

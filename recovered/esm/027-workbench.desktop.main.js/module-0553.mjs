@@ -68,8 +68,8 @@ var ActionWidgetService = class extends Disposable {
   acceptSelected(preview) {
     this._list.value?.acceptSelected(preview);
   }
-  updateItems(items, focusItemId) {
-    this._list.value?.updateItems(items, focusItemId);
+  updateItems(items, focusItemId, relayout) {
+    this._list.value?.updateItems(items, focusItemId, relayout);
   }
   focusItemById(itemId) {
     this._list.value?.focusItemById(itemId);

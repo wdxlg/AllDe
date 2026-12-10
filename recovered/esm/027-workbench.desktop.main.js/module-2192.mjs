@@ -610,7 +610,8 @@ var ModelPickerWidget = class extends Disposable {
           row.appendChild(dutyTag);
         }
         row.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-        row.addEventListener("click", () => { close(); onSelect(model); });
+        // AllDe dropdown-unify-20261210: 与「思考强度」一致，选完不关：原位改勾选，点外部或 Esc 关闭
+        row.addEventListener("click", () => { markSelected(row); onSelect(model); });
         row.addEventListener("mousemove", () => focusRow(visibleRows.indexOf(row), false));
         list.appendChild(row);
         rows.push(row);
@@ -628,6 +629,19 @@ var ModelPickerWidget = class extends Disposable {
       list.appendChild(empty);
       if (loading) void this._languageModelsService.selectLanguageModels({ vendor: "allde" }).catch(() => void 0);
     }
+    const markSelected = (row) => {
+      if (selectedRow && selectedRow !== row) {
+        selectedRow.classList.remove("selected");
+        selectedRow.setAttribute("aria-selected", "false");
+        selectedRow.firstChild?.replaceWith(renderIcon(Codicon.blank));
+      }
+      if (selectedRow !== row) {
+        row.classList.add("selected");
+        row.setAttribute("aria-selected", "true");
+        row.firstChild?.replaceWith(renderIcon(Codicon.check));
+      }
+      selectedRow = row;
+    };
     let topTarget;
     const updateTop = () => {
       const scrollTop = list.scrollTop;

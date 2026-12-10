@@ -7,6 +7,7 @@ import { renderIcon } from "./module-0467.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { $, getActiveElement, isHTMLElement, reset } from "./module-0075.mjs";
 import { withChatInputPickerMotion } from "./module-2096.mjs";
+import { createKeepOpenPickerDelegate } from "./module-2058.mjs";
 import { ThemeIcon } from "./module-0086.mjs";
 import { TelemetryTrustedValue } from "./module-0885.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
@@ -92,19 +93,21 @@ var ModelPickerConfiguration = class {
       return;
     }
     const previouslyFocusedElement = getActiveElement();
-    const delegate = {
-      onSelect: async (action) => {
-        this._actionWidgetService.focusItemById(action.id);
-        await action.run();
-        this._actionWidgetService.updateItems(this._buildItems(), action.id);
-      },
+    // AllDe dropdown-unify-20261210: 「思考强度」就是统一下拉行为的基准（module-2058 createKeepOpenPickerDelegate）：选完不关、原位刷新；
+    // 这里每一项都保持打开（选择文件 / 填写内容的项在自己的 run 里先关掉下拉再弹输入框）
+    let open = true;
+    const delegate = createKeepOpenPickerDelegate(this._actionWidgetService, {
+      rebuild: () => this._buildItems(),
+      isOpen: () => open,
+      keepOpen: () => true,
       onHide: () => {
+        open = false;
         button.setAttribute("aria-expanded", "false");
         if (isHTMLElement(previouslyFocusedElement)) {
           previouslyFocusedElement.focus();
         }
       }
-    };
+    });
     button.setAttribute("aria-expanded", "true");
     const showCacheBreakHint = this._host.shouldShowCacheBreakHint();
     this._actionWidgetService.show(

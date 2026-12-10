@@ -800,9 +800,10 @@ var ActionListWidget = class extends Disposable {
    * provided, that item ({@link IActionListItem.item}'s `id`) is focused;
    * otherwise the previously focused item is preserved (matched by id).
    */
-  updateItems(items, focusItemId) {
+  // AllDe dropdown-unify-20261210: relayout = 条目数变了（选完不关的下拉进入 / 返回子级、条件项出现或消失）时重新计算高度与宽度
+  updateItems(items, focusItemId, relayout = false) {
     this._allMenuItems = [...items];
-    this._applyFilter(false, false);
+    this._applyFilter(false, !!relayout);
     if (focusItemId !== void 0) {
       this.focusItemById(focusItemId);
     }
@@ -1612,8 +1613,8 @@ var ActionList = class extends Disposable {
   acceptSelected(preview) {
     this._widget.acceptSelected(preview);
   }
-  updateItems(items, focusItemId) {
-    this._widget.updateItems(items, focusItemId);
+  updateItems(items, focusItemId, relayout) {
+    this._widget.updateItems(items, focusItemId, relayout);
   }
   focusItemById(itemId) {
     this._widget.focusItemById(itemId);
