@@ -1149,14 +1149,6 @@ html body.tc-body.oc-rd #page-activity .ca-ev > :not(.ca-line) { margin-left: 56
 /* =====================================================================
    团队协作：开启中 / 空状态 = 原生欢迎视图
    ===================================================================== */
-html body.tc-body.oc-rd .tc-off { display: flex; align-items: center; justify-content: center; }
-html body.tc-body.oc-rd .tc-off[hidden] { display: none; }
-html body.tc-body.oc-rd .tc-off-card { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 360px; padding: 24px; border: 0; background: transparent; box-shadow: none; text-align: center; }
-html body.tc-body.oc-rd .tc-off-card .tc-off-icon { font-size: 0 !important; color: var(--rd-icon); }
-html body.tc-body.oc-rd .tc-off-card .tc-off-icon::before { --ci: var(--ci-organization); width: 40px; height: 40px; -webkit-mask-size: 40px 40px; mask-size: 40px 40px; opacity: .7; }
-html body.tc-body.oc-rd .tc-off-card h2 { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
-html body.tc-body.oc-rd .tc-off-card p { margin: 0; font-size: 12.5px; color: var(--rd-dim); }
-html body.tc-body.oc-rd .tc-off-card button { margin-top: 8px; min-width: 120px; height: 26px; border-radius: 2px; border: 1px solid var(--vscode-button-border, transparent); background: var(--vscode-button-background); color: var(--vscode-button-foreground); cursor: pointer; }
 
 /* 高对比主题 */
 html body.tc-body.oc-rd.vscode-high-contrast :is(.tc-task, .tc-composer, .tc-md-pre, #cv-toolbar, .tc-schip, .ca-card, .tc-head .tc-tabs) { border-color: var(--vscode-contrastBorder) !important; }

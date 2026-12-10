@@ -171,7 +171,7 @@ export class NativeTaskWorkers {
     const answer = preauthorized || !confirmNative ? (resume ? '确认恢复' : '开始协作') : await vscode.window.showWarningMessage(`${resume ? '恢复' : '开始'} ${entries.length} 个任务的原生协作？\n${summary}\n可能产生模型费用；提供方内部重试依原配置。会在本机受保护目录保存执行上下文与回执，并按配置创建 worktree／分支或使用源目录单写者；不自动合并或清理。仅启动选择的任务，不自动测试、安装、提交或启停已有实例。重启后不自动恢复收费请求，未知副作用不会重放。`, { modal: true }, resume ? '确认恢复' : '开始协作');
     if (answer !== (resume ? '确认恢复' : '开始协作')) return { confirmed: false, queued: 0 };
     const current = this.service.read(); this.service.requireCollaboration(current);
-    if ((current.collaborationVersion || 0) !== version) throw Error('协作开关已变化，请重新确认启动。');
+    if ((current.collaborationVersion || 0) !== version) throw Error('协作配置已变化，请重新确认启动。');
     for (const entry of entries) if (this.service.task(current, entry.id).revision !== entry.taskRevision) throw Error('任务已变化，尚未启动；请刷新后确认。');
     await this.service.collaboration.recordAuthorization(entries);
     for (const entry of entries) this.queued.set(entry.id, entry);

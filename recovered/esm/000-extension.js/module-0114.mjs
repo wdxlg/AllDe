@@ -722,7 +722,7 @@ var BridgeManager = class {
     } catch {}
     automation?.setMcpConnectionProvider(() => this.mcpTransport.currentConnections());
     const unsubscribeAutomation = automation?.onDidChange(kind => {
-      if (kind === 'rules' || kind === 'roles' || kind === 'collaboration-switch') this.mcpTransport.notifyToolsChanged();
+      if (kind === 'rules' || kind === 'roles') this.mcpTransport.notifyToolsChanged();
     });
     if (unsubscribeAutomation) context.subscriptions.push({ dispose: unsubscribeAutomation });
     // Push a notifications/message to the recipient's stateful MCP sessions when a collaboration message arrives.

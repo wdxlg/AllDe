@@ -144,10 +144,9 @@ export function createLocalAssistantSourceLink(context, { bridge, workspaceHub, 
     } catch { if (!warned) { warned = true; log('[assistant-source] 本机自动来源暂不可用；未启停用户实例或暴露来源登记工具'); } }
     finally { busy = false; }
   }
-  const unsubscribe = bridge?.automation?.onDidChange?.(kind => { if (kind === 'collaboration-switch') void tick(); });
   timer = setInterval(() => { void tick(); }, 5000); timer.unref?.();
   void tick();
-  return { dispose() { workspaceMcp.dispose(); disposed = true; clearInterval(timer); unsubscribe?.(); void close(); } };
+  return { dispose() { workspaceMcp.dispose(); disposed = true; clearInterval(timer); void close(); } };
 }
 
 // Separate, read-only workspace address handoff. It does not register a model

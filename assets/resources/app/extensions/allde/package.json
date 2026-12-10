@@ -2219,6 +2219,53 @@
           "scope": "application",
           "order": 1,
           "markdownDescription": "AllDe **全局统一数据存储根目录**（包含全部历史对话、设置、模型密钥、已安装扩展、Bridge 规则记忆与语音模型；跨版本升级或移动软件目录均自动保留）。\n\n- 留空时默认存放在 C 盘：`%LOCALAPPDATA%\\AllDe\\Data`\n- 快捷操作：**[浏览选择文件夹…](command:allde.selectDataStoragePath)** ｜ **[打开当前数据目录](command:allde.openDataStorageFolder)**\n- 修改路径后，AllDe 会将全部现有数据自动跟着迁移到新文件夹，并彻底删除旧位置残留。"
+        },
+        "allde.collaboration.chatEngine": {
+          "type": "boolean",
+          "default": true,
+          "description": "协作成员和后台协作任务用和 Chat 相同的引擎运行。关闭后退回旧的原生执行循环。"
+        },
+        "allde.collaboration.confirmNativeStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "启动后台协作任务或团队执行前，先弹窗确认。"
+        },
+        "allde.github.reviewer": {
+          "type": "string",
+          "default": "",
+          "description": "GitHub 审查默认交给哪个协作成员：填成员名字、成员 id 或岗位名。留空则按团队设置。"
+        },
+        "allde.terminal.revealOnRun": {
+          "type": "boolean",
+          "default": false,
+          "description": "AI 执行终端命令时自动把终端面板切到前台。"
+        },
+        "allde.bridge.workbenchControl": {
+          "type": "boolean",
+          "default": true,
+          "description": "允许 AI 通过 Bridge 的工作台控制工具操作窗口（打开页面、点按钮等）。"
+        },
+        "allde.automation.cdpPort": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "工作台自动化使用的调试端口。0 = 自动（先看启动参数 remote-debugging-port，否则用 9333）。"
+        },
+        "allde.bridge.jsonResponse": {
+          "type": "boolean",
+          "default": true,
+          "description": "Bridge 用普通 JSON 响应（隧道下更稳）。关闭后恢复 SSE 流式响应。"
+        },
+        "allde.bridge.compactToolList": {
+          "type": "boolean",
+          "default": true,
+          "description": "给外部 AI 的工具列表使用精简描述，减少握手内容。"
+        },
+        "allde.bridge.compactHandshake": {
+          "type": "boolean",
+          "default": true,
+          "description": "外部 AI 连接时使用精简的首次握手内容。"
         }
       }
     },

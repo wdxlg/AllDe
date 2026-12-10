@@ -2166,6 +2166,8 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   $('tc-rules-cancel').onclick=()=>{$('tc-rules-box').hidden=true;};
   $('tc-rules-save').onclick=()=>act('teamRules',{rules:$('tc-rules-text').value},$('tc-rules-save')).then(()=>{$('tc-rules-box').hidden=true;}).catch(()=>{});
   (()=>{const anchor=$('tc-rules');if(!anchor||$('tc-mode'))return;const sel=document.createElement('select');sel.id='tc-mode';sel.title='群聊里不 @ 人时谁来回复';sel.className=(anchor.className||'')+' tc-mode-sel';for(const [v,t] of [['all','全员回复'],['council','合议'],['best','择优'],['leader','组长分派']]){const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o);}try{sel.value=team().mode||'all';}catch{}sel.onchange=()=>act('teamMode',{mode:sel.value},sel).catch(()=>{sel.value=team().mode||'all';});anchor.parentNode.insertBefore(sel,anchor);})();
+  /* review-switch-20261210: 「完成先验收」——后台执行的协作任务做完先进待验收；之前只有后台处理，界面上没有入口 */
+  (()=>{const anchor=$('tc-rules');if(!anchor||$('tc-review-req'))return;const lab=document.createElement('label');lab.className='tc-check tc-review-sw';lab.title='开启：后台执行的协作任务做完先进「待验收」，你点验收通过才算完成。关闭：做完直接算完成。对所有项目生效。';const cb=document.createElement('input');cb.type='checkbox';cb.id='tc-review-req';const sp=document.createElement('span');sp.textContent='完成先验收';lab.append(cb,sp);cb.checked=data?.nativeTaskReviewRequired===true;cb.onchange=()=>{const want=cb.checked;act('setNativeTaskReviewRequired',{required:want,expected_version:Number(data?.nativeTaskReviewVersion)||0},cb).then(()=>notice(want?'已开启：协作任务做完先进待验收。':'已关闭：协作任务做完直接算完成。')).catch(()=>{cb.checked=data?.nativeTaskReviewRequired===true;});};anchor.parentNode.insertBefore(lab,anchor);})();
   $('tc-clear').title='清空当前会话的聊天记录（再点一次确认）';let clearArmed=false;$('tc-clear').onclick=async()=>{if(!clearArmed){clearArmed=true;$('tc-clear').textContent='确认清空？';setTimeout(()=>{clearArmed=false;$('tc-clear').textContent='清空';},3000);return;}clearArmed=false;$('tc-clear').textContent='清空';await act('teamClearChat',{channel}).catch(()=>{});};
 
   // ---------- 总体 ----------
@@ -2189,17 +2191,12 @@ details.tc-att-body>summary::before{content:'▸ ';}details.tc-att-body[open]>su
   function render(value){
     const previous=data;data=value;clearChatRoots();if(previous&&previous.workspaceId!==data.workspaceId){wEdits={};closeWidgetEdit(false);closeWidgetPop();}applyEdits();if(previous&&previous.workspaceId!==data.workspaceId){localPos={};lastChatKey='';lastConvKey='';linkFrom=null;selectedEdge=null;channel='group';selection.clear();pendingLinks.clear();closeEditor();}
     if(!previous||previous.workspaceId!==data.workspaceId){const v=views[data.workspaceId];view=v&&Number.isFinite(v.k)&&Number.isFinite(v.x)&&Number.isFinite(v.y)?{x:v.x,y:v.y,k:v.k}:{x:0,y:0,k:1};canvasHooks.needFit=!v;remember();}
-    const enabled=true;/* hark-collab-always-on */
-    // 协作不再提供关闭开关：没开启就自动开启一次（失败时留「重试」按钮）
-    
-    $('tc-off').hidden=enabled;$('collaboration-content').hidden=!enabled;$('workspace').disabled=!enabled;$('add-workspace').disabled=!enabled;document.querySelector('.tc-tabs').hidden=!enabled;
-    if(!enabled)return;
+    $('collaboration-content').hidden=false;{const rv=$('tc-review-req');if(rv&&document.activeElement!==rv)rv.checked=data.nativeTaskReviewRequired===true;}
     drawTeamPick();
     if(data.staff?.error)notice(data.staff.error,true);
     syncPages();
     if(morePanel&&!members().some(m=>m.id===baseOf(morePanel.id)&&!m.temporary))closeMorePanel();if(!drag&&!marquee)drawCanvas();drawMembers();if(!$('tc-presetpop').hidden)drawPresetPop();drawChatPage();updateHint();updateTabDot();if(editing&&!$('tc-form').hidden){editing=members().find(m=>m.id===editing.id)||editing;drawSubList();}
   }
-  /* hark-collab-always-on: 自动开启/开启按钮已移除 */
   /* collab-v4: 页头 = 团队。下拉只用来切换团队；＋ 新建；齿轮打开「团队设置」（名称、工作区、删除）。
      工作区只是「默认在哪个文件夹干活」，改它不影响成员、对话和别的团队；每个对话还能单独换。预设已去掉。 */
   const teamList=()=>data?.teams||[];

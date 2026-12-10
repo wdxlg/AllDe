@@ -205,7 +205,7 @@ function defaultRoles(){
   ];
 }
 function initialState(text){
-  const state={format:FORMAT,schemaVersion:SCHEMA,revision:1,collaborationEnabled:false,collaborationVersion:1,nativeTaskReviewRequired:false,nativeTaskReviewVersion:1,globalPresetId:'general',globalSelectionVersion:1,
+  const state={format:FORMAT,schemaVersion:SCHEMA,revision:1,collaborationVersion:1,nativeTaskReviewRequired:false,nativeTaskReviewVersion:1,globalPresetId:'general',globalSelectionVersion:1,
     presets:[{id:'general',name:'通用规则组',rules:[{id:'rule_'+crypto.randomUUID(),name:'通用规则',text:typeof text==='string'?text:DEFAULT_TEXT,enabled:true}],version:1,updatedAt:now()}],
     bindings:{},workspaces:{},roles:defaultRoles(),agents:{},tasks:[],events:[]};
   return addDefaultLibrary(initializeCollaborationState(state));
@@ -214,8 +214,7 @@ function checkState(value,acceptedSchema=SCHEMA){
   if(!value || value.format!==FORMAT || value.schemaVersion!==acceptedSchema) fail('RULES_SCHEMA_UNSUPPORTED','规则数据格式不支持（文件 format='+String(value?.format)+'，schema='+String(value?.schemaVersion)+'；本版本需要 '+FORMAT+' / schema '+acceptedSchema+'）；保留原文件，禁止回退版本重置或覆盖它。');
   if(!Array.isArray(value.presets)||!Array.isArray(value.roles)||!Array.isArray(value.tasks)||!value.bindings||!value.workspaces||!value.agents||!Array.isArray(value.events)) fail('RULES_DATA_INVALID','规则数据不完整；原文件不会被默认值覆盖。');
   if(!value.presets.some(p=>p.id===value.globalPresetId)) fail('RULES_DATA_INVALID','通用规则引用无效；请修复数据，不会静默改选其他规则组。');
-  if(value.collaborationEnabled!==undefined&&typeof value.collaborationEnabled!=='boolean')fail('RULES_DATA_INVALID','协作开关类型无效；原数据保持不变。');
-  if(value.collaborationVersion!==undefined&&(!Number.isSafeInteger(value.collaborationVersion)||value.collaborationVersion<0))fail('RULES_DATA_INVALID','协作开关版本无效。');
+  if(value.collaborationVersion!==undefined&&(!Number.isSafeInteger(value.collaborationVersion)||value.collaborationVersion<0))fail('RULES_DATA_INVALID','协作配置版本无效。');
   if(value.nativeTaskReviewRequired!==undefined&&typeof value.nativeTaskReviewRequired!=='boolean')fail('RULES_DATA_INVALID','原生协作验收选项必须是布尔值。');
   if(value.nativeTaskReviewVersion!==undefined&&(!Number.isSafeInteger(value.nativeTaskReviewVersion)||value.nativeTaskReviewVersion<0))fail('RULES_DATA_INVALID','原生协作验收选项版本无效。');
   const unique=(items,key)=>new Set(items.map(item=>item?.[key])).size===items.length;
@@ -1101,7 +1100,6 @@ export class AutomationService {
   sourceIdentityFor(owner){try{return this.sourceIdentityReader?.(owner)||null;}catch{return null;}}
   sourceIdentityById(id){try{return this.sourceBindingReader?.(id)||null;}catch{return null;}}
   filterAvailableTools(tools){return tools.map(tool=>EXECUTION_SCOPED_TOOLS.has(tool.name)?{...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,execution_lease:{type:'string',minLength:1,description:'领取协作任务后必填：使用 claim/resume 返回的当前 lease；轮换后旧执行不能继续工具调用。未领取任务时省略。'}}}}:tool);}
-  isCollaborationEnabled(){return true;/* hark-collab-always-on: 总开关已移除，协作恒开启；只为旧调用方保留，代码里不再用它做判断 */}
   requireCollaboration(state=this.read()){
   }
   async setNativeTaskReviewRequired(required,expectedVersion){
@@ -1111,12 +1109,6 @@ export class AutomationService {
       state.nativeTaskReviewRequired=required;state.nativeTaskReviewVersion=(state.nativeTaskReviewVersion||0)+1;
       return {required,version:state.nativeTaskReviewVersion};
     });
-  }
-  /* hark-r5-collab-switch-20261129: 总开关已移除，协作恒开启。保留这个方法只为兼容旧调用方：不改数据、不把运行中的任务标成阻塞、
-     不清确认记录和连接；传 false 明确报错。 */
-  async setCollaborationEnabled(enabled){
-    if(enabled===false)fail('COLLABORATION_ALWAYS_ON','多模型协作已恒开启，不能关闭；要停下正在运行的协作任务请用「停止」或暂停团队。');
-    const state=this.read();return {enabled:true,collaborationVersion:state.collaborationVersion||0};
   }
   workspaces(state=this.read()){
     const result=new Map(Object.entries(state.workspaces));
@@ -1173,11 +1165,11 @@ export class AutomationService {
       groupName=stack.map(item=>item.label+'「'+item.preset.name+'」').join(' + ');
     }
     const preset=extraPreset||general;
-    const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0)+(chatPreset?chatPreset.rules.length:0),text,persona,persona_from:personaFrom,persona_surface:surface,collaboration_enabled:true,collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
+    const payload={workspace_id:workspace.id,workspace,preset_id:preset.id,preset_name:groupName,preset_version:preset.version,mode:extraPreset?'preset':'global',group_id:preset.id,group_name:groupName,active_rules:activeRules,total_rules:general.rules.length+(extraPreset?extraPreset.rules.length:0)+(chatPreset?chatPreset.rules.length:0),text,persona,persona_from:personaFrom,persona_surface:surface,collaboration_version:state.collaborationVersion||0,source_identity:owner?this.sourceIdentityFor(owner):null,role:role?{id:role.id,name:role.name,instructions:role.instructions,allowedTools:role.allowedTools,readOnly:role.readOnly===true,version:role.version}:null};
     if(layers)payload.layers=layers;
-    const rules_hash=digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,...(persona?{persona}:{}),collaboration_enabled:payload.collaboration_enabled,collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})});
+    const rules_hash=digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,...(persona?{persona}:{}),collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})});
     /* hark-persona-task-20261129: 协作任务的规则围栏不含人设——改人设只让外部连接重新读取确认，不中止正在跑的协作任务 */
-    const task_rules_hash=persona?digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,collaboration_enabled:payload.collaboration_enabled,collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})}):rules_hash;
+    const task_rules_hash=persona?digest({workspace_id:id,preset_id:preset.id,preset_version:preset.version,general_version:general.version,active_rules:activeRules,text,collaboration_version:payload.collaboration_version,role:payload.role,...(layers?{layers}:{})}):rules_hash;
     return {...payload,rules_hash,task_rules_hash,required_read_tool:'bridge_get_effective_rules',required_ack_tool:'bridge_acknowledge_rules',acknowledgement_is_not_proof_of_understanding:true};
   }
   previewEffective(id,ctx){const surface=PERSONA_SURFACES.includes(ctx?.surface)?ctx.surface:'chat';return this.effective(id||this.currentWorkspaceId(),undefined,this.read(),{surface});}
@@ -1407,7 +1399,7 @@ export class AutomationService {
     for(const agent of dialogues.values())agents.set(agent.id,agent);
     const time=task=>Date.parse(task.updatedAt||task.createdAt||'')||0;
     const tasks=enabled?state.tasks.filter(task=>task.workspaceId===id).slice().sort((a,b)=>time(b)-time(a)||(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)||String(a.id).localeCompare(String(b.id))).map(task=>{const result=this.publicTask(task);if(task.owner){const live=activeAgents.get(task.owner),saved=state.agents[task.owner];result.ownerName=live?.name||saved?.name||task.owner;result.ownerConnected=!!live;}return result;}):[];
-    return {revision:state.revision,storageFile:this.file,defaultPersona:'',personaLibrary:clone(state.personaLibrary||[]),presets:clone(state.presets),ruleLibrary:clone(state.ruleLibrary),ruleLibraryVersion:state.ruleLibraryVersion,globalPresetId:state.globalPresetId,globalSelectionVersion:state.globalSelectionVersion,chatPresetId:typeof state.chatPresetId==='string'?state.chatPresetId:'',chatSelectionVersion:state.chatSelectionVersion||0,bindings:clone(state.bindings),personaSelection:clone(normalizeRulesShape(clone(state)).personaSelection),personaSelectionVersion:state.personaSelectionVersion||0,personaSurfaces:PERSONA_SURFACES.map(id=>({id,name:PERSONA_SURFACE_NAMES[id]})),mcpTunnel:this.mcpTunnel(),mcpTunnelNames:MCP_TUNNEL_NAMES,workspaces,collaborationEnabled:enabled,collaborationVersion:state.collaborationVersion||0,nativeTaskReviewRequired:state.nativeTaskReviewRequired===true,nativeTaskReviewVersion:state.nativeTaskReviewVersion||0,taskCategories:enabled?clone(state.taskCategories):[],messages:enabled?state.messages.filter(message=>message.workspaceId===id).map(message=>this.collaboration.publicMessage(message)):[],roles:enabled?clone(state.roles):[],agents:[...agents.values()],tasks,workspaceId:id,effectiveRules:this.effective(id,undefined,state),events:state.events.filter(event=>enabled||!COLLABORATION_MUTATIONS.has(event.kind)).slice(-50)};
+    return {revision:state.revision,storageFile:this.file,defaultPersona:'',personaLibrary:clone(state.personaLibrary||[]),presets:clone(state.presets),ruleLibrary:clone(state.ruleLibrary),ruleLibraryVersion:state.ruleLibraryVersion,globalPresetId:state.globalPresetId,globalSelectionVersion:state.globalSelectionVersion,chatPresetId:typeof state.chatPresetId==='string'?state.chatPresetId:'',chatSelectionVersion:state.chatSelectionVersion||0,bindings:clone(state.bindings),personaSelection:clone(normalizeRulesShape(clone(state)).personaSelection),personaSelectionVersion:state.personaSelectionVersion||0,personaSurfaces:PERSONA_SURFACES.map(id=>({id,name:PERSONA_SURFACE_NAMES[id]})),mcpTunnel:this.mcpTunnel(),mcpTunnelNames:MCP_TUNNEL_NAMES,workspaces,collaborationVersion:state.collaborationVersion||0,nativeTaskReviewRequired:state.nativeTaskReviewRequired===true,nativeTaskReviewVersion:state.nativeTaskReviewVersion||0,taskCategories:enabled?clone(state.taskCategories):[],messages:enabled?state.messages.filter(message=>message.workspaceId===id).map(message=>this.collaboration.publicMessage(message)):[],roles:enabled?clone(state.roles):[],agents:[...agents.values()],tasks,workspaceId:id,effectiveRules:this.effective(id,undefined,state),events:state.events.filter(event=>enabled||!COLLABORATION_MUTATIONS.has(event.kind)).slice(-50)};
   }
   async handleTool(name,args,owner,extra={}){
     if(STAFF_TOOL_NAMES.has(name))return (this.staffRegistry||this.staff).handleTool(name,args,owner,extra);
