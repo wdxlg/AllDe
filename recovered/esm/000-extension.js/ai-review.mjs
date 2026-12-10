@@ -89,6 +89,24 @@ export class AiEditReview {
     reg("allde.aiReview.accept", (arg) => this.acceptFile(this.argPath(arg)));
     reg("allde.aiReview.revert", (arg) => this.revertFile(this.argPath(arg)));
     reg("allde.aiReview.openDiff", (arg) => this.openDiff(this.argPath(arg)));
+    // review-notes-20261210（参考 ThinkRail 的锚定审查评论）：在 AI 改过的代码上逐行写意见，攒齐后作为结构化上下文发给对话让 AI 改。
+    this.notes = this.loadNotes();
+    this.threads = new Map(); // note id -> CommentThread
+    this.noteCtl = vscodeR.comments.createCommentController("allde.aiReview.notes", "AI 改动审查意见");
+    this.noteCtl.options = { prompt: "写一条审查意见（发给对话前可以继续加）", placeHolder: "这里哪里不对、希望怎么改" };
+    this.noteCtl.commentingRangeProvider = {
+      provideCommentingRanges: (doc) => {
+        if (doc.uri.scheme !== "file" || !this.entries.has(this.key(doc.uri.fsPath))) return [];
+        return [new vscodeR.Range(0, 0, Math.max(0, doc.lineCount - 1), 0)];
+      }
+    };
+    context.subscriptions.push(this.noteCtl);
+    reg("allde.aiReview.addNote", () => this.addNoteFromEditor());
+    reg("allde.aiReview.noteSubmit", (reply) => this.submitNoteReply(reply));
+    reg("allde.aiReview.noteDelete", (thread) => this.deleteNoteThread(thread));
+    reg("allde.aiReview.sendNotes", () => this.sendNotes());
+    reg("allde.aiReview.clearNotes", () => this.clearNotes());
+    for (const n of this.notes) this.showNote(n);
     context.subscriptions.push(vscodeR.workspace.onDidSaveTextDocument((doc) => {
       if (doc.uri.scheme === "file" && this.entries.has(this.key(doc.uri.fsPath))) void this.recheck([doc.uri.fsPath]);
     }));
@@ -219,10 +237,12 @@ export class AiEditReview {
       };
     });
     this.scm.count = list.length;
-    this.scm.statusBarCommands = list.length ? [
-      { command: "allde.aiReview.review", title: `$(checklist) AI 改动 ${list.length}`, tooltip: "审查 AI 改动：逐个文件查看、接受或回退" },
-      { command: "allde.aiReview.acceptAll", title: "$(check-all) 全部接受", tooltip: "接受全部 AI 改动（只清除审查标记，不改文件）" },
-      { command: "allde.aiReview.revertAll", title: "$(discard) 全部回退", tooltip: "把所有 AI 改过的文件恢复到改动前" }
+    const open = (this.notes || []).filter((n) => !n.sent).length;
+    const noteCmds = open ? [{ command: "allde.aiReview.sendNotes", title: `$(comment-discussion) 意见 ${open} 发给对话`, tooltip: "把写好的审查意见（带文件、行号和原代码）发给对话，让 AI 按意见修改" }] : [];
+    this.scm.statusBarCommands = list.length || open ? [...noteCmds,
+      ...(list.length ? [{ command: "allde.aiReview.review", title: `$(checklist) AI 改动 ${list.length}`, tooltip: "审查 AI 改动：逐个文件查看、接受或回退" },
+      { command: "allde.aiReview.acceptAll", title: "$(check-all) 全部接受", tooltip: "接受全部 AI 改动（只清除审查标记，不改文件）" }] : []),
+      ...(list.length ? [{ command: "allde.aiReview.revertAll", title: "$(discard) 全部回退", tooltip: "把所有 AI 改过的文件恢复到改动前" }] : [])
     ] : [];
   }
   load() {
@@ -291,6 +311,109 @@ export class AiEditReview {
     for (const e of list) if (await this.revertFile(e.path, true)) n++;
     await this.recheck([]);
     void vscodeR.window.showInformationMessage(`已回退 ${n} 个文件。`);
+  }
+  // ---------------------------------------------------------------- review notes
+  loadNotes() {
+    try {
+      const raw = JSON.parse(fsR.readFileSync(pathR.join(this.storeDir, "notes.json"), "utf8"));
+      return (raw?.notes || []).filter((n) => n && n.id && n.path && typeof n.text === "string");
+    } catch { return []; }
+  }
+  saveNotes() {
+    try {
+      fsR.mkdirSync(this.storeDir, { recursive: true });
+      fsR.writeFileSync(pathR.join(this.storeDir, "notes.json"), JSON.stringify({ version: 1, notes: this.notes }, null, 1));
+    } catch (error) { this.log(`[ai-review] 保存审查意见失败：${error?.message ?? error}`); }
+    this.render();
+  }
+  showNote(n) {
+    const old = this.threads.get(n.id);
+    if (old) { try { old.dispose(); } catch {} }
+    const range = new vscodeR.Range(n.line, 0, n.endLine ?? n.line, 0);
+    const thread = this.noteCtl.createCommentThread(vscodeR.Uri.file(n.path), range, [{
+      body: new vscodeR.MarkdownString(n.text),
+      mode: vscodeR.CommentMode.Preview,
+      author: { name: n.sent ? "我（已发给对话）" : "我" }
+    }]);
+    thread.canReply = false;
+    thread.label = n.sent ? "审查意见 · 已发给对话" : "审查意见";
+    thread.contextValue = "allde.aiReview.note";
+    thread.collapsibleState = n.sent ? vscodeR.CommentThreadCollapsibleState.Collapsed : vscodeR.CommentThreadCollapsibleState.Expanded;
+    thread.ocNoteId = n.id;
+    this.threads.set(n.id, thread);
+  }
+  quoteOf(file, line, endLine) {
+    try {
+      const doc = vscodeR.workspace.textDocuments.find((d) => d.uri.scheme === "file" && this.key(d.uri.fsPath) === this.key(file));
+      const lines = doc ? doc.getText().split(/\r?\n/) : fsR.readFileSync(file, "utf8").split(/\r?\n/);
+      return lines.slice(line, (endLine ?? line) + 1).join("\n").slice(0, 4000);
+    } catch { return ""; }
+  }
+  addNote(file, line, endLine, text) {
+    const body = String(text || "").trim();
+    if (!body) return;
+    const n = { id: "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: file, line, endLine: Math.max(line, endLine ?? line), quote: this.quoteOf(file, line, endLine), text: body, at: Date.now(), sent: false };
+    this.notes.push(n);
+    this.showNote(n);
+    this.saveNotes();
+  }
+  async addNoteFromEditor() {
+    const ed = vscodeR.window.activeTextEditor;
+    if (!ed || ed.document.uri.scheme !== "file") { void vscodeR.window.showInformationMessage("先在编辑器里选中要提意见的代码。"); return; }
+    const sel = ed.selection;
+    const endLine = sel.end.character === 0 && sel.end.line > sel.start.line ? sel.end.line - 1 : sel.end.line;
+    const text = await vscodeR.window.showInputBox({ title: `审查意见：${this.rel(ed.document.uri.fsPath)}:${sel.start.line + 1}${endLine > sel.start.line ? "-" + (endLine + 1) : ""}`, prompt: "这里哪里不对、希望怎么改", ignoreFocusOut: true });
+    if (!text?.trim()) return;
+    this.addNote(ed.document.uri.fsPath, sel.start.line, endLine, text);
+  }
+  submitNoteReply(reply) {
+    const thread = reply?.thread;
+    if (!thread) return;
+    const text = String(reply.text || "").trim();
+    const range = thread.range;
+    try { thread.dispose(); } catch {}
+    if (!text || !range) return;
+    this.addNote(thread.uri.fsPath, range.start.line, range.end.line, text);
+  }
+  deleteNoteThread(thread) {
+    const id = thread?.ocNoteId;
+    try { thread?.dispose?.(); } catch {}
+    if (!id) return;
+    this.threads.delete(id);
+    this.notes = this.notes.filter((n) => n.id !== id);
+    this.saveNotes();
+  }
+  clearNotes() {
+    for (const th of this.threads.values()) { try { th.dispose(); } catch {} }
+    this.threads.clear();
+    this.notes = [];
+    this.saveNotes();
+  }
+  async sendNotes() {
+    const open = this.notes.filter((n) => !n.sent);
+    if (!open.length) { void vscodeR.window.showInformationMessage("没有未发送的审查意见。在 AI 改过的文件行号旁点「+」，或选中代码后运行「AI 改动：对选中代码写审查意见」。"); return; }
+    const byFile = new Map();
+    for (const n of open.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line)) (byFile.get(n.path) || byFile.set(n.path, []).get(n.path)).push(n);
+    const parts = ["请按下面的代码审查意见修改。每条意见都锚定在具体文件和行上（行号以文件当前内容为准），「原代码」是写意见时那几行的内容；改完逐条说明怎么处理的，不同意的说明理由。", ""];
+    let i = 0;
+    for (const [file, list] of byFile) {
+      parts.push(`### ${this.rel(file)}`);
+      for (const n of list) {
+        i++;
+        parts.push(`${i}. 第 ${n.line + 1}${n.endLine > n.line ? "-" + (n.endLine + 1) : ""} 行：${n.text}`);
+        if (n.quote) parts.push("   原代码：", "```", n.quote, "```");
+      }
+      parts.push("");
+    }
+    const query = parts.join("\n");
+    try {
+      await vscodeR.commands.executeCommand("workbench.action.chat.open", { query, isPartialQuery: true });
+    } catch (error) {
+      await vscodeR.env.clipboard.writeText(query);
+      void vscodeR.window.showWarningMessage(`打开对话失败（${error?.message ?? error}），意见已复制到剪贴板，可直接粘贴发送。`);
+    }
+    for (const n of open) { n.sent = true; this.showNote(n); }
+    this.saveNotes();
   }
   async reviewPick() {
     const list = [...this.entries.values()].filter((e) => !e.pending).sort((a, b) => b.at - a.at);

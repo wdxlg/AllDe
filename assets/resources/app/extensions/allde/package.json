@@ -461,6 +461,38 @@
       {
         "command": "allde.selectSourceRepoFolder",
         "title": "AllDe: 指定 AllDe-Source 源码目录…"
+      },
+      {
+        "command": "allde.aiReview.addNote",
+        "title": "AI 改动：对选中代码写审查意见",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "allde.aiReview.sendNotes",
+        "title": "AI 改动：把审查意见发给对话",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "allde.aiReview.clearNotes",
+        "title": "AI 改动：清空审查意见"
+      },
+      {
+        "command": "allde.aiReview.noteSubmit",
+        "title": "添加意见"
+      },
+      {
+        "command": "allde.aiReview.noteDelete",
+        "title": "删除这条意见",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "allde.git.openPullRequest",
+        "title": "推送分支并开 PR",
+        "icon": "$(git-pull-request-create)"
+      },
+      {
+        "command": "allde.commandJobs.show",
+        "title": "AI 运行的命令（查看 / 停止）"
       }
     ],
     "menus": {
@@ -480,6 +512,14 @@
         },
         {
           "command": "allde.ai.unhide",
+          "when": "false"
+        },
+        {
+          "command": "allde.aiReview.noteSubmit",
+          "when": "false"
+        },
+        {
+          "command": "allde.aiReview.noteDelete",
           "when": "false"
         }
       ],
@@ -520,6 +560,34 @@
           "command": "allde.ai.unhide",
           "when": "resourceScheme == file && resourcePath in allde.aiHiddenPaths",
           "group": "7_modification@90"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "allde.aiReview.noteSubmit",
+          "group": "inline",
+          "when": "commentController == allde.aiReview.notes"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "allde.aiReview.noteDelete",
+          "group": "inline",
+          "when": "commentController == allde.aiReview.notes && commentThread == allde.aiReview.note"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "allde.aiReview.addNote",
+          "group": "allde@20",
+          "when": "editorHasSelection && resourceScheme == file"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "allde.git.openPullRequest",
+          "group": "navigation@90",
+          "when": "scmProvider == git"
         }
       ]
     },
@@ -1261,8 +1329,14 @@
         },
         "allde.terminal.shell": {
           "type": "string",
-          "enum": ["auto", "gitbash"],
-          "enumDescriptions": ["自动（默认）：Windows 上用随附的 brush（原生 bash 兼容 Shell，开进程快），它不支持的写法、隔离沙箱开启或启动失败时自动用 Git Bash", "始终用随附的 Git Bash"],
+          "enum": [
+            "auto",
+            "gitbash"
+          ],
+          "enumDescriptions": [
+            "自动（默认）：Windows 上用随附的 brush（原生 bash 兼容 Shell，开进程快），它不支持的写法、隔离沙箱开启或启动失败时自动用 Git Bash",
+            "始终用随附的 Git Bash"
+          ],
           "default": "auto",
           "scope": "application",
           "markdownDescription": "AI 运行终端命令所用的 Shell（brush-20261210:setting）。改动对新开的终端生效。"
