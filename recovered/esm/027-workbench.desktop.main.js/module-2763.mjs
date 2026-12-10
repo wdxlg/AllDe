@@ -33,7 +33,8 @@ function isBridgeTaskDisplayExpired(_task, _now) { return false; }
 function partitionBridgeTaskDisplay(tasks, _now) {
   const slots = [], unfinished = [], history = [];
   for (const task of tasks) {
-    if (task.state === "completed") history.push(task);
+    // task-card-tone-20261210: cleared (已结束) is finished like completed, matching ocConvTone in the conversation list.
+    if (task.state === "completed" || task.state === "cleared") history.push(task);
     // task-card-multi-conv: 「进行中」 only lists work with current evidence (running / planning / waiting on the user).
     // awaiting_sync means no card write and no attributable tool call for 20+ minutes (cards) or 3+ minutes (untracked
     // activity rows): it is shown under 未完成 as 已停滞, never as 进行中. Interrupted, blocked and cancelled are 未完成 too.

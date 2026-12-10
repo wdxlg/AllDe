@@ -195,6 +195,7 @@ const OC_BRIDGE_CSS = `
 .allde-bridge-session-view .oc-conv-time{flex:none;font-size:10px;opacity:.65;font-variant-numeric:tabular-nums}
 .allde-bridge-session-view .oc-conv-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:11px;opacity:.85;min-width:0}
 .allde-bridge-session-view .oc-conv-meta .oc-bad{color:var(--vscode-errorForeground)}
+.allde-bridge-session-view .oc-conv-meta .oc-warn{color:var(--vscode-editorWarning-foreground,var(--vscode-descriptionForeground))}
 .allde-bridge-session-view .oc-conv-step{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}
 .allde-bridge-session-view .oc-conv-chevron{position:absolute;right:8px;top:50%;transform:translateY(-50%);opacity:.45}
 .allde-bridge-session-view .oc-conv-row{padding-right:26px}
@@ -536,6 +537,7 @@ const OC_P44_CSS = `
 .oc-p39 .oc-p44-group-head .oc-p40-section-label{flex:0 1 auto;font-weight:600}
 .oc-p39 .oc-p44-group-head .oc-p44-group-meta{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9em;color:var(--vscode-descriptionForeground)}
 .oc-p39 .oc-p44-group-head .oc-p44-group-meta .bad{color:var(--vscode-errorForeground)}
+.oc-p39 .oc-p44-group-head .oc-p44-group-meta .warn{color:var(--vscode-editorWarning-foreground,var(--vscode-descriptionForeground))}
 .oc-p39 .oc-p44-group-head.state-running .oc-p39-icon{color:var(--vscode-charts-blue,var(--vscode-progressBar-background))}
 .oc-p39 .oc-p44-group-head.state-error .oc-p39-icon{color:var(--vscode-errorForeground)}
 .oc-p39 .oc-p44-group-head.state-completed .oc-p39-icon{color:var(--vscode-testing-iconPassed)}
@@ -754,6 +756,23 @@ function ocConvTone(task, acts) {
   const last = [...acts].reverse().find((a) => a.status === "completed" || a.status === "error");
   if (last?.status === "error") return { tone: "error", label: OC_CONV_STATE_LABELS.error };
   return { tone: "done", label: OC_CONV_STATE_LABELS.completed };
+}
+// task-card-tone-20261210: a failed call that the same actor later re-ran successfully with the same tool counts as retried,
+// so a completed card is not painted as failed because of an intermediate error that was already fixed.
+function ocRetriedFailures(acts) {
+  const calls = acts.filter((a) => a.status !== "progress").sort((x, y) => (Date.parse(x.at) || 0) - (Date.parse(y.at) || 0) || x.id - y.id);
+  let retried = 0;
+  calls.forEach((a, i) => {
+    if (a.status !== "error") return;
+    const who = ocActorOf(a).id;
+    if (calls.slice(i + 1).some((b) => b.status === "completed" && b.tool === a.tool && ocActorOf(b).id === who)) retried++;
+  });
+  return retried;
+}
+function ocFailText(failed, retried) {
+  if (!failed) return "";
+  if (retried >= failed) return `调用失败 ${failed}（已重试成功）`;
+  return retried ? `调用失败 ${failed}（${retried} 已重试）` : `调用失败 ${failed}`;
 }
 function ocConvTime(ms) {
   if (!ms || !Number.isFinite(ms)) return "";
@@ -1985,18 +2004,22 @@ var AllDeBridgeSessionView = class extends Disposable {
       const failed = calls.filter((it) => it.eff === "error").length;
       const running = calls.some((it) => it.eff === "running");
       const totalMs = calls.reduce((s, it) => s + (Number(it.a.durationMs) || 0), 0);
+      // task-card-tone-20261210: same rule as the conversation list (ocConvTone): a card the AI marked completed stays green.
+      const gTone = g.task ? ocConvTone(g.task, calls.map((it) => it.a)) : void 0;
+      const headState = g.task ? gTone.tone === "done" ? "completed" : gTone.tone : running ? "running" : "unlinked";
+      const retried = failed ? ocRetriedFailures(calls.map((it) => it.a)) : 0;
       let sec = this.timeline;
       if (!inConv) {
         const stored = this.ocP44GroupState[g.id];
         const collapsed = stored === void 0 ? !(index < 3 || running || failedOnly) : stored === true;
         sec = append(this.timeline, $(".oc-p40-section.oc-p44-group", { role: "group" }));
-        const head = append(sec, $(`.oc-p40-section-head.oc-p44-group-head.state-${g.task ? running ? "running" : failed ? "error" : "completed" : running ? "running" : "unlinked"}`, { role: "treeitem", tabindex: "0" }));
+        const head = append(sec, $(`.oc-p40-section-head.oc-p44-group-head.state-${headState}`, { role: "treeitem", tabindex: "0" }));
         head.dataset.section = `g:${g.id}`;
         head.setAttribute("aria-expanded", String(!collapsed));
         const tw = append(head, $("span.oc-p39-twistie", { "aria-hidden": "true" }));
         tw.classList.add(...ThemeIcon.asClassNameArray(collapsed ? Codicon.chevronRight : Codicon.chevronDown));
         const ic = append(head, $("span.oc-p39-icon", { "aria-hidden": "true" }));
-        ic.classList.add(...ThemeIcon.asClassNameArray(running ? ThemeIcon.modify(Codicon.loading, "spin") : !g.task ? Codicon.inbox ?? Codicon.circleLargeOutline : failed ? Codicon.error : Codicon.checklist ?? Codicon.pass));
+        ic.classList.add(...ThemeIcon.asClassNameArray(headState === "running" ? ThemeIcon.modify(Codicon.loading, "spin") : headState === "unlinked" ? Codicon.inbox ?? Codicon.circleLargeOutline : headState === "error" ? Codicon.error : Codicon.checklist ?? Codicon.pass));
         const title = g.task ? this.taskDisplayTitle(g.task) : "未归属";
         append(head, $("span.oc-p40-section-label", void 0, title));
         const meta = append(head, $("span.oc-p44-group-meta"));
@@ -2006,8 +2029,8 @@ var AllDeBridgeSessionView = class extends Disposable {
         bits.push(`${rows} 次`);
         if (totalMs) bits.push(formatDuration4(totalMs));
         meta.textContent = bits.join(" \xB7 ");
-        if (failed) append(meta, $("span.bad", void 0, ` \xB7 失败 ${failed}`));
-        head.title = [title, g.task ? `任务状态：${OC_CONV_STATE_LABELS[g.task.state] || g.task.state}` : "没有关联任务卡的调用", todos.length ? `步骤 ${todos.filter((t) => t.status === "completed").length}/${todos.length}` : "", `${rows} 次调用 · 合计 ${formatDuration4(totalMs) || "0 ms"}${failed ? ` · 失败 ${failed}` : ""}`, "新的在上"].filter(Boolean).join("\n");
+        if (failed) append(meta, $(headState === "completed" && retried >= failed ? "span.warn" : "span.bad", void 0, ` \xB7 ${ocFailText(failed, retried)}`));
+        head.title = [title, g.task ? `任务状态：${gTone.label}` : "没有关联任务卡的调用", todos.length ? `步骤 ${todos.filter((t) => t.status === "completed").length}/${todos.length}` : "", `${rows} 次调用 · 合计 ${formatDuration4(totalMs) || "0 ms"}${failed ? ` · ${ocFailText(failed, retried)}` : ""}`, "新的在上"].filter(Boolean).join("\n");
         const toggle = () => {
           this.ocP44GroupState[g.id] = !collapsed;
           ocP44SaveJson(OC_P44_GROUPS_KEY, this.ocP44GroupState);
@@ -2331,7 +2354,7 @@ var AllDeBridgeSessionView = class extends Disposable {
       if (actor.kind === "remote") tag.style.setProperty("--oc-hue", String(ocActorHue(actor.id)));
     }
     append(container, $("span", void 0, `${tools.length} \u6B21\u8C03\u7528`));
-    if (failed) append(container, $("span.oc-bad", void 0, `${failed} \u6B21\u5931\u8D25`));
+    if (failed) { const retried = ocRetriedFailures(tools); append(container, $(conv.tone === "done" && retried >= failed ? "span.oc-warn" : "span.oc-bad", void 0, ocFailText(failed, retried))); }
     const todos = conv.task?.todos ?? [];
     if (todos.length) {
       const done = todos.filter((todo) => todo.status === "completed").length;
