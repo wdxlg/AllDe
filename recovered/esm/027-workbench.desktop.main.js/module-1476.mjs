@@ -5996,6 +5996,7 @@ async function ocAeFloatContainer(guide, cid) {
   });
   dockBtn.addEventListener("click", () => dockTo(loc));
   closeBtn.addEventListener("click", () => dockTo(loc));
+  state.dockBack = () => dockTo(loc); // view-appearance-20261210：工作区切换时把不需要的浮窗停靠回原处
   frame.addEventListener("focusin", () => frame.classList.add("oc-focused"));
   frame.addEventListener("focusout", () => frame.classList.remove("oc-focused"));
   frame.addEventListener("pointerdown", () => {
@@ -9650,10 +9651,29 @@ class AllDeWorkspaces extends Disposable {
     for (const b of OC_TB_BUTTONS) buttons[b.name] = this.config.getValue(OC_TB_BUTTON_KEY(b.name)) !== false;
     let panelPosition;
     try { panelPosition = this.layout.getPanelPosition(); } catch {}
-    return { parts, sizes, buttons, panelPosition };
+    // 浮动面板：哪些视图容器浮着、位置、大小（按当前窗口大小记，还原时夹回窗口内）
+    const floats = [];
+    try {
+      for (const [cid, s] of OC_DOCK_STATE.floats) {
+        const f = s?.frame;
+        if (!f || s.disposed || !f.isConnected || f.style.display === "none") continue;
+        floats.push({ cid, left: f.offsetLeft, top: f.offsetTop, width: f.offsetWidth, height: f.offsetHeight });
+      }
+    } catch {}
+    return { parts, sizes, buttons, panelPosition, floats };
   }
   async apply(state) {
     if (!state) return;
+    // 先把这个工作区里没有的浮窗停靠回去（旧工作区没存 floats 时不动浮窗）
+    const wantFloats = Array.isArray(state.floats) ? state.floats : null;
+    if (wantFloats) {
+      const keep = new Set(wantFloats.map((f) => f.cid));
+      for (const [cid, s] of [...OC_DOCK_STATE.floats]) {
+        if (keep.has(cid) || s?.disposed) continue;
+        try { if (s.dockBack) s.dockBack(); else s.frame?.querySelector?.(".codicon-pinned")?.click(); } catch {}
+      }
+      await timeout(280);
+    }
     try { if (Number.isInteger(state.panelPosition) && this.layout.getPanelPosition() !== state.panelPosition) this.layout.setPanelPosition(state.panelPosition); } catch {}
     for (const [k, id] of Object.entries(OC_WS_PARTS)) {
       if (typeof state.parts?.[k] !== "boolean") continue;
@@ -9667,6 +9687,31 @@ class AllDeWorkspaces extends Disposable {
       if (typeof state.buttons?.[b.name] !== "boolean") continue;
       const cur = this.config.getValue(OC_TB_BUTTON_KEY(b.name)) !== false;
       if (cur !== state.buttons[b.name]) try { await this.config.updateValue(OC_TB_BUTTON_KEY(b.name), state.buttons[b.name]); } catch {}
+    }
+    if (wantFloats && wantFloats.length && OC_PAGE_DOCK_GUIDE) {
+      for (const f of wantFloats) {
+        try {
+          if (!OC_DOCK_STATE.floats.has(f.cid) && !(await ocAeFloatContainer(OC_PAGE_DOCK_GUIDE, f.cid))) continue;
+          const s = OC_DOCK_STATE.floats.get(f.cid);
+          const fr = s?.frame;
+          if (!fr) continue;
+          fr.style.display = "";
+          const win = fr.ownerDocument.defaultView;
+          const place = () => {
+            const W = win.innerWidth, H = win.innerHeight;
+            const w = Math.max(80, Math.min(f.width, W - 16)), h = Math.max(80, Math.min(f.height, H - 16));
+            Object.assign(fr.style, { width: w + "px", height: h + "px", left: Math.max(0, Math.min(f.left, W - w)) + "px", top: Math.max(0, Math.min(f.top, H - h)) + "px" });
+          };
+          place();
+          setTimeout(place, 320);
+        } catch {}
+      }
+      // 浮出时可能顺手收起了原来那一栏，按工作区再对一次各栏显隐
+      await timeout(360);
+      for (const [k, id] of Object.entries(OC_WS_PARTS)) {
+        if (typeof state.parts?.[k] !== "boolean") continue;
+        try { if (!!this.layout.isVisible(id) !== state.parts[k]) this.layout.setPartHidden(!state.parts[k], id); } catch {}
+      }
     }
   }
   renderItems(data) {
