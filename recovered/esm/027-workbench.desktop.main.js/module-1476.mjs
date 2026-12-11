@@ -9568,6 +9568,14 @@ try {
 // 标题栏按钮显隐存在设置 allde.titleBar.buttons.<name>（false=隐藏），菜单项 when 读 config.* 上下文键，改完立刻生效。
 var OC_TB_BUTTON_KEY = (name) => `allde.titleBar.buttons.${name}`;
 var OC_TB_BUTTONS = [...OC_PAGE_TOGGLES.map((p) => ({ name: p.name, title: p.title })), { name: "tasks", title: "\u4EFB\u52A1\u9762\u677F" }];
+// view-appearance-fix-20261212：设置必须注册。没注册时 config.* 为 undefined，notEquals(..., false) 会被规整成「已定义且为真」，
+// 结果所有标题栏按钮都不显示；「全部显示」因为值不是 false 什么都不做，「全部隐藏」写未注册的设置会报错。
+Registry.as("base.contributions.configuration").registerConfiguration({
+  id: "allde.titleBar",
+  title: "\u6807\u9898\u680F\u6309\u94AE",
+  type: "object",
+  properties: Object.fromEntries(OC_TB_BUTTONS.map((b) => [OC_TB_BUTTON_KEY(b.name), { type: "boolean", default: true, description: `\u5728\u6807\u9898\u680F\u663E\u793A\u300C${b.title}\u300D\u6309\u94AE` }]))
+});
 var OC_TB_BUTTONS_MENU = new MenuId("AllDeTitleBarButtonsMenu");
 var OC_WINDOWS_MENU = new MenuId("AllDeWindowsMenu");
 var OC_WS_MENU = new MenuId("AllDeWorkspacesMenu");
@@ -9598,7 +9606,7 @@ registerAction2(class extends Action2 {
   }
   async run(accessor) {
     const cs = accessor.get(IConfigurationService);
-    for (const b of OC_TB_BUTTONS) if (cs.getValue(OC_TB_BUTTON_KEY(b.name)) === false) await cs.updateValue(OC_TB_BUTTON_KEY(b.name), true);
+    for (const b of OC_TB_BUTTONS) if (cs.getValue(OC_TB_BUTTON_KEY(b.name)) !== true) await cs.updateValue(OC_TB_BUTTON_KEY(b.name), true);
   }
 });
 registerAction2(class extends Action2 {
@@ -9623,29 +9631,50 @@ for (const w of OC_WINDOW_ITEMS) MenuRegistry.appendMenuItem(OC_WINDOWS_MENU, { 
 // ---- 工作区（仿 AE：窗口 › 工作区）----
 // 一个工作区 = 一份布局：各栏显隐、面板位置、各栏尺寸、标题栏按钮显隐。存在应用级存储，所有项目共用。
 var OC_WS_STORAGE = "allde.workspaces.v1";
-var OC_WS_PARTS = { sidebar: "workbench.parts.sidebar", panel: "workbench.parts.panel", auxiliarybar: "workbench.parts.auxiliarybar", statusbar: "workbench.parts.statusbar", activitybar: "workbench.parts.activitybar" };
+// 内置工作区（按功能分）。windows 里没写的窗口不动；run 是切换后依次执行的命令（比如切到资源管理器）。
+function ocWsPresets() {
+  const T = "workbench.action.terminal.toggleTerminal", B = "allde.bridgePage.toggle";
+  const win = (o, ...pages) => ({ [TOGGLE_CHAT_ACTION_ID]: !!o.chat, [T]: !!o.term, [B]: !!o.bridge, [OC_TOGGLE_TASK_SHELF_COMMAND]: !!o.tasks, ...Object.fromEntries(OC_PAGE_TOGGLES.map((p) => [`allde.pageToggle.${p.name}`, pages.includes(p.name)])) });
+  const st = (sidebar, o, pages = [], run = []) => ({ parts: { sidebar, panel: !!o.term }, windows: win(o, ...pages), run, buttons: {} });
+  return [
+    { name: "\u7F16\u7801", state: st(true, { chat: true, term: true }, [], ["workbench.view.explorer"]) },
+    { name: "AI \u5BF9\u8BDD", state: st(false, { chat: true, tasks: true }) },
+    { name: "\u8C03\u8BD5", state: st(true, { term: true }, [], ["workbench.view.debug"]) },
+    { name: "\u4EE3\u7801\u5BA1\u9605", state: st(true, { chat: true }, [], ["workbench.view.scm"]) },
+    { name: "\u7EC8\u7AEF", state: st(false, { term: true }, [], ["workbench.action.terminal.focus"]) },
+    { name: "Bridge \u8FDC\u7A0B", state: st(false, { bridge: true, tasks: true }) },
+    { name: "\u591A\u667A\u80FD\u4F53\u534F\u4F5C", state: st(false, { chat: true, tasks: true }, ["collaboration"]) },
+    { name: "\u81EA\u52A8\u5316", state: st(false, {}, ["automations", "workflows"]) },
+    { name: "\u8D44\u6599\u4E0E\u89C4\u5219", state: st(false, { chat: true }, ["memory", "rules", "mcp"]) }
+  ];
+}
+var OC_WS_PARTS = { sidebar: "workbench.parts.sidebar", panel: "workbench.parts.panel", auxiliarybar: "workbench.parts.auxiliarybar", statusbar: "workbench.parts.statusbar" };
 var OC_WS_ACTIVE_CONTEXT = new RawContextKey("alldeActiveWorkspace", "");
 class AllDeWorkspaces extends Disposable {
   static {
     this.ID = "workbench.contrib.alldeWorkspaces";
   }
-  constructor(storageService, layoutService, configurationService, contextKeyService, quickInputService, notificationService) {
+  constructor(storageService, layoutService, configurationService, contextKeyService, quickInputService, notificationService, commandService) {
     super();
     this.storage = storageService;
     this.layout = layoutService;
     this.config = configurationService;
     this.quick = quickInputService;
     this.notify = notificationService;
+    this.contextKeys = contextKeyService;
+    this.commands = commandService;
     this.activeKey = OC_WS_ACTIVE_CONTEXT.bindTo(contextKeyService);
     this.itemDisposables = [];
     globalThis.__alldeWorkspaces = this;
     const data = this.read();
-    if (!data.list.length) {
-      data.list.push({ name: "\u9ED8\u8BA4", state: this.capture() });
-      data.list.push({ name: "\u4E13\u6CE8", state: { parts: { sidebar: false, panel: false, auxiliarybar: false, statusbar: true, activitybar: true }, buttons: {} } });
-      data.active = "\u9ED8\u8BA4";
-      this.write(data);
-    }
+    let changed = false;
+    if (!data.list.length) { data.list.push({ name: "\u9ED8\u8BA4", state: this.capture() }); data.active = "\u9ED8\u8BA4"; changed = true; }
+    // 旧版内置的「专注」强制显示活动栏，活动栏放在顶部时左边会留一条关不掉的空白：删掉（用户改过的不动）
+    const focusIdx = data.list.findIndex((x) => x.name === "\u4E13\u6CE8" && x.state?.parts?.activitybar === true && x.state?.parts?.sidebar === false && !x.state?.sizes);
+    if (focusIdx >= 0) { data.list.splice(focusIdx, 1); if (data.active === "\u4E13\u6CE8") data.active = "\u9ED8\u8BA4"; changed = true; }
+    if ((data.presets || 0) < 2) { for (const p of ocWsPresets()) if (!data.list.some((x) => x.name === p.name)) data.list.push(p); data.presets = 2; changed = true; }
+    if (changed) this.write(data);
+    setTimeout(() => this.fixActivityBar(), 1500);
     this.activeKey.set(data.active || "");
     this.renderItems(data);
     this._register({ dispose: () => { for (const d of this.itemDisposables) try { d.dispose(); } catch {} this.itemDisposables = []; } });
@@ -9653,7 +9682,7 @@ class AllDeWorkspaces extends Disposable {
   read() {
     try {
       const v = JSON.parse(this.storage.get(OC_WS_STORAGE, -1, "") || "{}");
-      return { active: typeof v.active === "string" ? v.active : "", list: Array.isArray(v.list) ? v.list.filter((x) => x && typeof x.name === "string" && x.state) : [] };
+      return { active: typeof v.active === "string" ? v.active : "", list: Array.isArray(v.list) ? v.list.filter((x) => x && typeof x.name === "string" && x.state) : [], presets: Number(v.presets) || 0 };
     } catch {
       return { active: "", list: [] };
     }
@@ -9683,9 +9712,36 @@ class AllDeWorkspaces extends Disposable {
         floats.push({ cid, left: f.offsetLeft, top: f.offsetTop, width: f.offsetWidth, height: f.offsetHeight });
       }
     } catch {}
-    return { parts, sizes, buttons, panelPosition, floats };
+    const windows = {};
+    for (const w of OC_WINDOW_ITEMS) { try { windows[w.id] = !!this.contextKeys.contextMatchesRules(w.toggled); } catch {} }
+    return { parts, sizes, buttons, panelPosition, floats, windows };
   }
   async apply(state) {
+    if (!state) return;
+    await this.applyLayout(state);
+    await this.applyWindows(state);
+    this.fixActivityBar();
+  }
+  // 活动栏放在顶部/底部/隐藏时，活动栏分区本身不该显示（否则左边一条空白，菜单也关不掉）
+  fixActivityBar() {
+    try {
+      const loc = this.config.getValue("workbench.activityBar.location");
+      if (loc && loc !== "default" && this.layout.isVisible("workbench.parts.activitybar")) this.layout.setPartHidden(true, "workbench.parts.activitybar");
+    } catch {}
+  }
+  async applyWindows(state) {
+    const want = state?.windows;
+    if (want && typeof want === "object") {
+      for (const w of OC_WINDOW_ITEMS) {
+        if (typeof want[w.id] !== "boolean") continue;
+        let on = false;
+        try { on = !!this.contextKeys.contextMatchesRules(w.toggled); } catch {}
+        if (on !== want[w.id]) { try { await this.commands.executeCommand(w.id); } catch {} await timeout(60); }
+      }
+    }
+    for (const c of Array.isArray(state?.run) ? state.run : []) { try { await this.commands.executeCommand(c); } catch {} }
+  }
+  async applyLayout(state) {
     if (!state) return;
     // 先把这个工作区里没有的浮窗停靠回去（旧工作区没存 floats 时不动浮窗）
     const wantFloats = Array.isArray(state.floats) ? state.floats : null;
@@ -9829,7 +9885,8 @@ AllDeWorkspaces = __decorateClass([
   __decorateParam(2, IConfigurationService),
   __decorateParam(3, IContextKeyService),
   __decorateParam(4, OcWsIQuickInputService),
-  __decorateParam(5, INotificationService)
+  __decorateParam(5, INotificationService),
+  __decorateParam(6, ICommandService)
 ], AllDeWorkspaces);
 registerWorkbenchContribution2(AllDeWorkspaces.ID, AllDeWorkspaces, WorkbenchPhase.AfterRestored);
 for (const [id, title, group, order, fn] of [
