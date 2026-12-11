@@ -315,9 +315,9 @@ function ocCreateTestStation(opts) {
   ].join("\n");
 
   const tihuText = (base) => [
-    "【测试站 · 醍醐任务】",
+    "【测试站 · 醍醐工作】",
     "",
-    "任务：" + TS_TIHU_TASK,
+    "工作：" + TS_TIHU_TASK,
     "",
     "这是质量评测，结果会和其他模型并排对比，按鹈鹕造型、骑车动作和画面细节评分，请认真完成。",
     "禁止复用记忆或以往对话里已有的作品，必须现场重新写。",
@@ -413,8 +413,8 @@ function ocCreateTestStation(opts) {
   };
 
   const prompts = (base) => ({
-    tihu: `打开 ${base}tihu ，按页面里的任务做，并把结果上传到这个网站。全部完成后只回复「完成」，不要说其它任何内容。`,
-    fp: `打开 ${base}fp ，按页面里的任务做，并把结果上传到这个网站。全部完成后只回复「完成」，不要说其它任何内容。`
+    tihu: `打开 ${base}tihu ，按页面里的工作做，并把结果上传到这个网站。全部完成后只回复「完成」，不要说其它任何内容。`,
+    fp: `打开 ${base}fp ，按页面里的工作做，并把结果上传到这个网站。全部完成后只回复「完成」，不要说其它任何内容。`
   });
 
   async function route(request, response, rest, base) {
@@ -473,10 +473,10 @@ function ocCreateTestStation(opts) {
       } else if (method !== "GET") return sendJson(response, 405, { ok: false, error: "只支持 GET / POST" });
       if (!TS_KINDS.includes(kind)) return sendJson(response, 400, { ok: false, error: "kind 只能是 tihu 或 fp" });
       const slot = kind === "fp" ? /^([a-z0-9]+)-([1-3])$/i.exec(task) : null;
-      if (slot && fpTasks.get(slot[1])?.group && Number(slot[2]) > fpTasks.get(slot[1]).counts.length) return sendJson(response, 404, { ok: false, error: "task 不存在，请重新打开任务页" });
+      if (slot && fpTasks.get(slot[1])?.group && Number(slot[2]) > fpTasks.get(slot[1]).counts.length) return sendJson(response, 404, { ok: false, error: "task 不存在，请重新打开工作页" });
       if (slot) {
         const g = fpTasks.get(slot[1]);
-        if (!g || !g.group) return sendJson(response, 404, { ok: false, error: "task 不存在或已过期，请重新打开任务页" });
+        if (!g || !g.group) return sendJson(response, 404, { ok: false, error: "task 不存在或已过期，请重新打开工作页" });
         const index = Number(slot[2]) - 1;
         const text = String((typeof content === "string" && content.trim() ? content : answers[0]) || "").trim();
         if (!text) return sendJson(response, 400, { ok: false, error: "content 为空" });
