@@ -562,7 +562,7 @@ function render(){
     m.appendChild(ib("expand","展开 / 收起",function(){r.classList.toggle("open")}));
     m.appendChild(ib("del","删除",function(){del(x.id)}));
     r.appendChild(m);
-    var sub=el("div","sub"),nums=x.numbers||[],exp=x.expected||[],dg=a.diag||[];
+    var sub=el("div","sub"),nums=[].concat(x.numbers==null?[]:x.numbers),exp=[].concat(x.expected==null?[]:x.expected),dg=a.diag||[];
     nums.forEach(function(n,i){var ok=dg[i]?dg[i].accepted:true;sub.appendChild(el("span",ok?"":"bad","第"+(i+1)+"题 "+(dg[i]?dg[i].parsed:n)+(exp[i]?" / "+exp[i]:"")+(ok?"":" 无效")))});
     if(nums.length<3)sub.appendChild(el("span","bad","只收到 "+nums.length+" / 3 题"));
     if(a.family)sub.appendChild(el("span","","系列 "+a.family));
