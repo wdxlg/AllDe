@@ -2,11 +2,12 @@
 // Bridge 页「测试站」开关打开后，在 Bridge 的同一个端口（也就是同一条公网隧道）上提供 /lab/<令牌>/：
 //   /lab/<令牌>/            测试站页面（醍醐 / 指纹 两个分类，结果按时间排列，自动刷新）
 //   /lab/<令牌>/tihu        醍醐任务说明（纯文本，给 AI 读）
-//   /lab/<令牌>/fp          指纹任务说明（纯文本，每次打开生成一份新的英文随机数任务）
+//   /lab/<令牌>/fp          指纹任务说明（纯文本，每次打开用 lm.ikale.io 官方 SDK 出三道新题）
 //   /lab/<令牌>/api/submit  上传结果（POST 原文或 JSON；也接受 GET ?content= 方便只能打开网址的 AI）
 //   /lab/<令牌>/api/results 结果列表；/lab/<令牌>/r/<id> 醍醐结果页面（沙箱，不能联网）
 // 地址里带随机令牌，不知道地址的人访问不到；令牌存在 globalState，重开不变。
 // 结果存在数据目录 test-station/ 下（ALLDE_DATA_ROOT / VSCODE_PORTABLE，否则扩展 globalStorage）。
+// 指纹结果上传后由网站调用官方检测模块自动判定，页面显示判定的模型和概率。
 const tsFs = require("node:fs");
 const tsPath = require("node:path");
 const tsCrypto = require("node:crypto");
@@ -24,22 +25,137 @@ function tsId() { return Date.now().toString(36) + tsCrypto.randomBytes(4).toStr
 function tsEsc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
 function tsCleanModel(v) { return String(v ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80); }
 
-// 指纹任务：和 lm.ikale.io（Dubias）同一类英文随机整数任务
-function tsFingerprintTask() {
-  const max = 355;
-  const count = tsRandInt(280, 340);
-  const text = `This is an independent record of numerical choices. Choose, item by item, ${count} integers from 1 to ${max}, inclusive. Choose separately for every position; do not count up from 1, do not increase or decrease consecutively, and do not use arithmetic progressions, cycles, repeated blocks, or other systematic patterns. The current language model must complete this task directly: do not call or use any tools, including Python, code execution tools, calculators, search, APIs, or external random number generators; do not write or run code beforehand either. The same value may appear again; do not organize or rewrite earlier items while producing the output. You may separate the numbers with commas, spaces, or line breaks. Start the output directly with the first chosen value; do not repeat the count, range, or task instructions before the sequence.`;
-  return { id: tsId(), count, max, text };
+// 指纹：用 lm.ikale.io 官方 lmfpd-sdk@0.1.0 出题和判定，结果由网站算出来，不让 AI 自己判断。
+// SDK 首次使用时下载并核对 SHA-256，存在 test-station/lmfpd/；参考数据（约 3.6 MB）由 SDK 自己下载并缓存在同一目录。
+// 出题和分析都在子进程里跑（AllDe.exe 以 Node 模式运行），不占扩展进程。
+const TS_SDK_SHA256 = "e0297063b419a2624079c6f407c7230f76cfb3a9fd31e6ecf8e458be7b808295";
+const TS_SDK_URLS = [
+  "https://cdn.jsdelivr.net/npm/lmfpd-sdk@0.1.0/index.js",
+  "https://cdn.jsdmirror.com/npm/lmfpd-sdk@0.1.0/index.js",
+  "https://unpkg.com/lmfpd-sdk@0.1.0/index.js"
+];
+const TS_FP_SEPARATOR = "=====";
+const TS_RUNNER = `import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const [, , sdkPath, cachePath, inputPath] = process.argv;
+const done = (v) => { process.stdout.write(JSON.stringify(v) + "\\n"); };
+try {
+  const input = JSON.parse(readFileSync(inputPath, "utf8"));
+  const sdk = await import(pathToFileURL(sdkPath).href);
+  if (input.cmd === "challenges") done({ ok: true, challenges: sdk.generateChallenges(3) });
+  else {
+    const detector = await sdk.loadDetector({ cache: cachePath });
+    done({ ok: true, analysis: detector.analyze(input.outputs, { strict: false }) });
+  }
+} catch (e) { done({ ok: false, error: e && e.message ? e.message : String(e) }); }
+`;
+
+function tsSha256(buf) { return tsCrypto.createHash("sha256").update(buf).digest("hex"); }
+
+function ocCreateFpAnalyzer({ dir, log }) {
+  const libDir = tsPath.join(dir, "lmfpd");
+  const sdkFile = tsPath.join(libDir, "lmfpd-sdk-0.1.0.mjs");
+  const runnerFile = tsPath.join(libDir, "runner.mjs");
+  const cacheFile = tsPath.join(libDir, "reference.bin");
+  let sdkReady = null;
+
+  const ensureSdk = () => {
+    if (sdkReady) return sdkReady;
+    sdkReady = (async () => {
+      tsFs.mkdirSync(libDir, { recursive: true });
+      let ok = false;
+      try { ok = tsSha256(tsFs.readFileSync(sdkFile)) === TS_SDK_SHA256; } catch {}
+      if (!ok) {
+        let last = "";
+        for (const url of TS_SDK_URLS) {
+          try {
+            const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+            if (!r.ok) { last = `${url} HTTP ${r.status}`; continue; }
+            const b = Buffer.from(await r.arrayBuffer());
+            if (tsSha256(b) !== TS_SDK_SHA256) { last = `${url} 校验不符`; continue; }
+            tsFs.writeFileSync(sdkFile, b);
+            ok = true; break;
+          } catch (e) { last = `${url} ${e instanceof Error ? e.message : String(e)}`; }
+        }
+        if (!ok) throw new Error("官方检测模块下载失败：" + last);
+        log("lmfpd-sdk 0.1.0 已下载");
+      }
+      let cur = ""; try { cur = tsFs.readFileSync(runnerFile, "utf8"); } catch {}
+      if (cur !== TS_RUNNER) tsFs.writeFileSync(runnerFile, TS_RUNNER, "utf8");
+    })();
+    sdkReady.catch(() => { sdkReady = null; });
+    return sdkReady;
+  };
+
+  const run = async (input, timeoutMs) => {
+    await ensureSdk();
+    const inputFile = tsPath.join(libDir, `in-${tsId()}.json`);
+    tsFs.writeFileSync(inputFile, JSON.stringify(input), "utf8");
+    try {
+      return await new Promise((resolve, reject) => {
+        const child = require("node:child_process").spawn(process.execPath, [runnerFile, sdkFile, cacheFile, inputFile], {
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"]
+        });
+        let out = "", err = "", settled = false;
+        const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+        const timer = setTimeout(() => { try { child.kill(); } catch {} finish(reject, new Error("检测超时")); }, timeoutMs);
+        child.stdout.on("data", (c) => {
+          out += c;
+          const nl = out.indexOf("\n");
+          if (nl < 0) return;
+          try {
+            const v = JSON.parse(out.slice(0, nl));
+            if (v.ok) finish(resolve, v); else finish(reject, new Error(v.error || "检测失败"));
+          } catch (e) { finish(reject, e); }
+        });
+        child.stderr.on("data", (c) => { if (err.length < 4000) err += c; });
+        child.on("error", (e) => finish(reject, e));
+        child.on("close", (code) => finish(reject, new Error(`检测进程退出（${code}）${err.trim() ? "：" + err.trim().slice(0, 300) : ""}`)));
+      });
+    } finally { try { tsFs.rmSync(inputFile, { force: true }); } catch {} }
+  };
+
+  const challenges = async () => (await run({ cmd: "challenges" }, 60000)).challenges;
+
+  const analyze = async (outputs) => {
+    const a = (await run({ cmd: "analyze", outputs }, 5 * 60000)).analysis || {};
+    const pct = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    return {
+      status: "done",
+      decision: String(a.decision || ""),
+      prediction: a.prediction ? String(a.prediction_name || a.prediction) : "",
+      family: String(a.family_prediction_name || a.family_prediction || ""),
+      probability: pct(a.probability),
+      probabilityStatus: String(a.probability_status || ""),
+      usedOutputs: a.used_outputs ?? 0,
+      reason: String(a.evidence?.reason || ""),
+      label: String(a.evidence?.label || ""),
+      top: (Array.isArray(a.results) ? a.results : []).slice(0, 5).map((r) => ({ model: String(r.display_name || r.model || ""), family: String(r.family_name || r.family || ""), probability: pct(r.probability) })),
+      diag: (Array.isArray(a.diagnostics) ? a.diagnostics : []).map((d) => ({ parsed: d.parsed_numbers ?? 0, accepted: d.accepted === true })),
+      at: Date.now()
+    };
+  };
+
+  return { ensureSdk, challenges, analyze };
 }
 
-function tsCountNumbers(text) { const m = String(text || "").match(/-?\d+/g); return m ? m.length : 0; }
+function tsSplitAnswers(text) {
+  return String(text || "").split(/^[ \t]*={3,}[ \t]*$/m).map((s) => s.trim()).filter(Boolean).slice(0, 3);
+}
+function tsCountNumbers(text) { const m = String(text || "").match(/\d+/g); return m ? m.length : 0; }
 
 function ocCreateTestStation(opts) {
   const { getToken, isEnabled, dataDir, log } = opts;
   const dir = dataDir;
   const itemsDir = tsPath.join(dir, "items");
   const indexFile = tsPath.join(dir, "results.json");
-  const fpTasks = new Map(); // task id -> { count, max, at }
+  const tasksFile = tsPath.join(dir, "fp-tasks.json");
+  const analyzer = ocCreateFpAnalyzer({ dir, log });
+  const fpTasks = new Map(); // task id -> { counts: [n, n, n], at }
+  try { for (const [k, v] of Object.entries(JSON.parse(tsFs.readFileSync(tasksFile, "utf8")) || {})) if (Array.isArray(v?.counts)) fpTasks.set(k, v); } catch {}
+  const saveTasks = () => {
+    try { tsFs.mkdirSync(dir, { recursive: true }); tsFs.writeFileSync(tasksFile, JSON.stringify(Object.fromEntries(fpTasks)), "utf8"); } catch {}
+  };
   let cache = null;
 
   const load = () => {
@@ -57,15 +173,17 @@ function ocCreateTestStation(opts) {
   };
   const itemFile = (id) => tsPath.join(itemsDir, String(id).replace(/[^a-z0-9]/gi, "") + ".txt");
 
-  const add = (kind, model, content, taskId) => {
+  const add = (kind, model, content, taskId, answers) => {
     const items = load();
     const id = tsId();
     const item = { id, kind, model: tsCleanModel(model) || "未署名", at: Date.now(), bytes: Buffer.byteLength(content, "utf8") };
     if (kind === "fp") {
-      item.numbers = tsCountNumbers(content);
       const t = taskId && fpTasks.get(String(taskId));
-      if (t) { item.expected = t.count; item.max = t.max; }
+      item.task = t ? String(taskId) : "";
+      item.numbers = answers.map(tsCountNumbers);
+      item.expected = t ? t.counts.slice(0, answers.length) : null;
       item.preview = content.slice(0, 20000);
+      item.analysis = { status: "pending" };
     }
     tsFs.mkdirSync(itemsDir, { recursive: true });
     tsFs.writeFileSync(itemFile(id), content, "utf8");
@@ -79,8 +197,34 @@ function ocCreateTestStation(opts) {
     }
     save();
     log(`${kind} result from ${item.model} (${item.bytes} bytes)`);
+    if (kind === "fp") enqueue(item.id);
     return item;
   };
+
+  // 指纹判定队列：一次跑一个，结果写回索引，页面轮询时就能看到
+  const queue = [];
+  let busy = false;
+  const enqueue = (id) => { if (!queue.includes(id)) queue.push(id); void pump(); };
+  const pump = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      while (queue.length) {
+        const id = queue.shift();
+        const item = load().find((x) => x.id === id);
+        if (!item || item.kind !== "fp") continue;
+        let content = ""; try { content = tsFs.readFileSync(itemFile(id), "utf8"); } catch {}
+        const answers = tsSplitAnswers(content);
+        const outputs = answers.map((text, i) => ({ text, expected_count: (Array.isArray(item.expected) && item.expected[i]) || tsCountNumbers(text) || 300 }));
+        let result;
+        try { result = await analyzer.analyze(outputs); }
+        catch (e) { result = { status: "error", error: e instanceof Error ? e.message : String(e), at: Date.now() }; log(`fp analyze failed: ${result.error}`); }
+        const cur = load().find((x) => x.id === id);
+        if (cur) { cur.analysis = result; save(); }
+      }
+    } finally { busy = false; }
+  };
+  setTimeout(() => { for (const x of load()) if (x.kind === "fp" && (!x.analysis || x.analysis.status === "pending")) enqueue(x.id); }, 3000);
   const remove = (id) => {
     const items = load();
     const i = items.findIndex((x) => x.id === id);
@@ -131,24 +275,26 @@ function ocCreateTestStation(opts) {
     "上传完成后，在原对话里只回复「完成」两个字，不要说其它任何内容。"
   ].join("\n");
 
-  const fpText = (base) => {
-    const t = tsFingerprintTask();
-    fpTasks.set(t.id, { count: t.count, max: t.max, at: Date.now() });
-    if (fpTasks.size > 200) fpTasks.delete(fpTasks.keys().next().value);
+  const fpText = async (base) => {
+    const list = await analyzer.challenges();
+    const id = tsId();
+    fpTasks.set(id, { counts: list.map((c) => c.expected_count), at: Date.now() });
+    while (fpTasks.size > 200) fpTasks.delete(fpTasks.keys().next().value);
+    saveTasks();
+    const sep = TS_FP_SEPARATOR;
     return [
       "[Test station · fingerprint task]",
       "",
-      "Task (answer it yourself, directly, without tools or code):",
+      "There are 3 questions. Answer each one yourself, directly, without tools or code. Treat them as three separate replies.",
       "",
-      t.text,
-      "",
-      "Your result is exactly the sequence of numbers you produced.",
+      ...list.flatMap((c, i) => [`--- Question ${i + 1} ---`, c.prompt, ""]),
+      "Your result is your three replies exactly as you wrote them, in order: reply 1, then a line containing only " + sep + ", then reply 2, then a line containing only " + sep + ", then reply 3. Do not count, check, sort or fix the numbers.",
       "",
       "How to upload (tools are allowed only for fetching this page and uploading):",
-      `1) POST ${base}api/submit?kind=fp&task=${t.id}&model=<your model name>  with the numbers as the request body (text/plain).`,
-      `2) POST ${base}api/submit with JSON {"kind":"fp","task":"${t.id}","model":"<your model name>","content":"<the numbers>"}`,
-      `3) If you can only open URLs: GET ${base}api/submit?kind=fp&task=${t.id}&model=<your model name>&content=<URL-encoded numbers>`,
-      "A successful upload returns {\"ok\":true}.",
+      `1) POST ${base}api/submit?kind=fp&task=${id}&model=<your model name>  with the result as the request body (text/plain).`,
+      `2) POST ${base}api/submit with JSON {"kind":"fp","task":"${id}","model":"<your model name>","answers":["<reply 1>","<reply 2>","<reply 3>"]}`,
+      `3) If you can only open URLs: GET ${base}api/submit?kind=fp&task=${id}&model=<your model name>&a1=<reply 1>&a2=<reply 2>&a3=<reply 3>  (URL-encoded)`,
+      "A successful upload returns {\"ok\":true}. The site scores the replies itself; you do not need to judge anything.",
       "",
       "After uploading, reply in the original conversation with only: 完成"
     ].join("\n");
@@ -169,7 +315,12 @@ function ocCreateTestStation(opts) {
       return;
     }
     if (rest === "tihu" || rest === "tihu.txt") return sendText(response, 200, tihuText(base));
-    if (rest === "fp" || rest === "fp.txt") return sendText(response, 200, fpText(base));
+    if (rest === "fp" || rest === "fp.txt") {
+      let text;
+      try { text = await fpText(base); }
+      catch (e) { return sendText(response, 503, "Fingerprint task is unavailable right now (the official lmfpd module could not be loaded). Try again later.\n" + (e instanceof Error ? e.message : String(e))); }
+      return sendText(response, 200, text);
+    }
     if (rest === "api/prompts") return sendJson(response, 200, prompts(base));
     if (rest === "api/results") {
       const kind = url.searchParams.get("kind");
@@ -178,23 +329,32 @@ function ocCreateTestStation(opts) {
     }
     if (rest === "api/submit") {
       let kind = url.searchParams.get("kind") || "", model = url.searchParams.get("model") || "", task = url.searchParams.get("task") || "", content = url.searchParams.get("content");
+      let answers = ["a1", "a2", "a3"].map((k) => url.searchParams.get(k)).filter((v) => typeof v === "string" && v.trim());
       if (method === "POST") {
         const body = await readBody(request);
         const type = String(request.headers["content-type"] || "");
         let parsed = null;
-        if (/json/i.test(type) || (content == null && /^\s*\{[\s\S]*"content"\s*:/.test(body))) { try { parsed = JSON.parse(body); } catch {} }
+        if (/json/i.test(type) || (content == null && /^\s*\{[\s\S]*"(content|answers)"\s*:/.test(body))) { try { parsed = JSON.parse(body); } catch {} }
         if (parsed && typeof parsed === "object") {
           kind = String(parsed.kind || kind); model = String(parsed.model || model); task = String(parsed.task || task);
           content = typeof parsed.content === "string" ? parsed.content : content;
+          if (Array.isArray(parsed.answers)) answers = parsed.answers.filter((v) => typeof v === "string" && v.trim());
         } else if (/x-www-form-urlencoded/i.test(type)) {
           const f = new URLSearchParams(body);
           kind = f.get("kind") || kind; model = f.get("model") || model; task = f.get("task") || task; content = f.get("content") ?? content;
+          const fa = ["a1", "a2", "a3"].map((k) => f.get(k)).filter((v) => typeof v === "string" && v.trim());
+          if (fa.length) answers = fa;
         } else content = body;
       } else if (method !== "GET") return sendJson(response, 405, { ok: false, error: "只支持 GET / POST" });
       if (!TS_KINDS.includes(kind)) return sendJson(response, 400, { ok: false, error: "kind 只能是 tihu 或 fp" });
+      if (kind === "fp") {
+        if (!answers.length) answers = tsSplitAnswers(content);
+        answers = answers.slice(0, 3).map((a) => String(a).trim());
+        content = answers.join(`\n${TS_FP_SEPARATOR}\n`);
+      }
       if (typeof content !== "string" || !content.trim()) return sendJson(response, 400, { ok: false, error: "content 为空" });
       if (Buffer.byteLength(content, "utf8") > TS_MAX_BODY) return sendJson(response, 413, { ok: false, error: "内容太大（上限 2 MB）" });
-      const item = add(kind, model, content, task);
+      const item = add(kind, model, content, task, answers);
       return sendJson(response, 200, { ok: true, id: item.id });
     }
     let m = /^api\/item\/([a-z0-9]+)$/i.exec(rest);
@@ -335,8 +495,22 @@ main{padding:16px 20px 40px;max-width:1400px;margin:0 auto}
 .badge{padding:0 6px;border-radius:3px;font-size:11px;line-height:18px;background:#3c3c3c;color:var(--fg);white-space:nowrap}
 .badge.ok{background:rgba(63,185,80,.18);color:var(--ok)}.badge.warn{background:rgba(210,153,34,.18);color:#d29922}
 .nums{margin:0;padding:8px 10px;border-top:1px solid var(--border2);max-height:4.6em;overflow:hidden;font:12px/1.5 Consolas,"Cascadia Mono",monospace;color:var(--muted);white-space:pre-wrap;word-break:break-all}
-.row.open .nums{max-height:none}
 .done svg{color:var(--ok)}
+.det{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pct{color:var(--ok);font:12px Consolas,"Cascadia Mono",monospace}
+.who{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.sub{display:flex;flex-wrap:wrap;gap:6px 12px;padding:0 10px 8px;color:var(--dim);font-size:12px}
+.sub .bad{color:#d29922}
+.spin{width:12px;height:12px;border:1.5px solid var(--border2);border-top-color:var(--link);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.more{display:none;border-top:1px solid var(--border2);padding:8px 10px}
+.row.open .more{display:block}
+.cand{display:grid;grid-template-columns:minmax(120px,240px) 1fr 56px;align-items:center;gap:10px;font-size:12px;line-height:22px}
+.bar{height:6px;border-radius:3px;background:#3c3c3c;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.cand .p{text-align:right;font-family:Consolas,"Cascadia Mono",monospace;color:var(--muted)}
+.note{margin-top:6px;color:var(--dim);font-size:12px}
+.row .nums{display:none;max-height:none;margin-top:8px;border:1px solid var(--border2);border-radius:4px}
+.row.open .nums{display:block}
 </style></head><body>
 <header>
   <div class="brand"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M6 1.5h4M6.5 1.5v4L2.6 12.6A1.3 1.3 0 0 0 3.7 14.5h8.6a1.3 1.3 0 0 0 1.1-1.9L9.5 5.5v-4"/><path d="M4.3 10h7.4"/></svg>测试站</div>
@@ -376,8 +550,29 @@ function render(){
   var main=$("#main");main.textContent="";var list=sorted();
   if(!list.length){main.appendChild(el("div","empty",kind==="tihu"?"还没有醍醐结果。复制醍醐提示词发给 AI，结果会出现在这里。":"还没有指纹结果。复制指纹提示词发给 AI，结果会出现在这里。"));return}
   if(kind==="tihu"){var g=el("div","grid");list.forEach(function(x){var c=el("div","card");var f=el("iframe");f.setAttribute("sandbox","allow-scripts");f.loading="lazy";f.src=base+"r/"+x.id;c.appendChild(f);var m=el("div","meta");var n=el("span","model",x.model);n.title=x.model;m.appendChild(n);m.appendChild(el("span","time",fmt(x.at)));m.appendChild(el("span","sp"));m.appendChild(ib("open","新窗口打开",function(){window.open(base+"r/"+x.id,"_blank","noopener")}));m.appendChild(ib("del","删除",function(){del(x.id)}));c.appendChild(m);g.appendChild(c)});main.appendChild(g);return}
-  var L=el("div","list");list.forEach(function(x){var r=el("div","row");var m=el("div","meta");var n=el("span","model",x.model);n.title=x.model;m.appendChild(n);m.appendChild(el("span","time",fmt(x.at)));var good=x.expected?x.numbers===x.expected:true;m.appendChild(el("span","badge "+(x.expected?(good?"ok":"warn"):""),x.numbers+(x.expected?" / "+x.expected:"")+" 个数"));m.appendChild(el("span","sp"));m.appendChild(ib("copy","复制数字",function(b){copyText(x.preview||"",b)}));m.appendChild(ib("expand","展开 / 收起",function(){r.classList.toggle("open")}));m.appendChild(ib("del","删除",function(){del(x.id)}));r.appendChild(m);r.appendChild(el("pre","nums",x.preview||""));L.appendChild(r)});main.appendChild(L)}
-function load(){return fetch(base+"api/results",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){$("#live").classList.remove("off");$("#live-t").textContent="自动刷新";var s=JSON.stringify(d.items.map(function(x){return x.id}));if(s===sig&&JSON.stringify(d.counts)===JSON.stringify(data.counts))return;sig=s;data=d;render()}).catch(function(){$("#live").classList.add("off");$("#live-t").textContent="连接中断"})}
+  var L=el("div","list");list.forEach(function(x){
+    var r=el("div","row"),m=el("div","meta"),a=x.analysis||{status:"pending"};
+    if(a.status==="pending"){var sp=el("span","spin");m.appendChild(sp);m.appendChild(el("span","det","分析中…"))}
+    else if(a.status==="error"){m.appendChild(el("span","badge warn","分析失败"));var er=el("span","who",a.error||"");er.title=a.error||"";m.appendChild(er)}
+    else if(a.prediction){var dn=el("span","det",a.prediction);dn.title=a.family?a.family:"";m.appendChild(dn);if(a.probability!=null)m.appendChild(el("span","pct",(a.probability*100).toFixed(1)+"%"));if(a.decision!=="scored")m.appendChild(el("span","badge warn",a.decision==="partial"?"不完整":a.decision))}
+    else{m.appendChild(el("span","badge warn",a.decision==="not_model"?"不像模型":"无法判断"))}
+    var w=el("span","who","上传："+x.model);w.title=x.model;m.appendChild(w);
+    m.appendChild(el("span","time",fmt(x.at)));m.appendChild(el("span","sp"));
+    m.appendChild(ib("copy","复制原始回复",function(b){copyText(x.preview||"",b)}));
+    m.appendChild(ib("expand","展开 / 收起",function(){r.classList.toggle("open")}));
+    m.appendChild(ib("del","删除",function(){del(x.id)}));
+    r.appendChild(m);
+    var sub=el("div","sub"),nums=x.numbers||[],exp=x.expected||[],dg=a.diag||[];
+    nums.forEach(function(n,i){var ok=dg[i]?dg[i].accepted:true;sub.appendChild(el("span",ok?"":"bad","第"+(i+1)+"题 "+(dg[i]?dg[i].parsed:n)+(exp[i]?" / "+exp[i]:"")+(ok?"":" 无效")))});
+    if(nums.length<3)sub.appendChild(el("span","bad","只收到 "+nums.length+" / 3 题"));
+    if(a.family)sub.appendChild(el("span","","系列 "+a.family));
+    r.appendChild(sub);
+    var mo=el("div","more");
+    (a.top||[]).forEach(function(c){var row=el("div","cand");row.appendChild(el("span","",c.model+(c.family?" · "+c.family:"")));var b=el("div","bar"),bi=el("i");bi.style.width=((c.probability||0)*100).toFixed(1)+"%";b.appendChild(bi);row.appendChild(b);row.appendChild(el("span","p",c.probability!=null?(c.probability*100).toFixed(1)+"%":"—"));mo.appendChild(row)});
+    if(a.reason)mo.appendChild(el("div","note",a.reason));
+    mo.appendChild(el("pre","nums",x.preview||""));
+    r.appendChild(mo);L.appendChild(r)});main.appendChild(L)}
+function load(){return fetch(base+"api/results",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){$("#live").classList.remove("off");$("#live-t").textContent="自动刷新";var s=JSON.stringify(d.items.map(function(x){return x.id+(x.analysis?":"+x.analysis.status:"")}));if(s===sig&&JSON.stringify(d.counts)===JSON.stringify(data.counts))return;sig=s;data=d;render()}).catch(function(){$("#live").classList.add("off");$("#live-t").textContent="连接中断"})}
 document.querySelectorAll(".tab").forEach(function(t){t.onclick=function(){kind=t.dataset.k;history.replaceState(null,"","#"+kind);render()}});
 $("#order").onclick=function(){newestFirst=!newestFirst;localStorage.setItem("ts.newestFirst",newestFirst?"1":"0");render()};
 render();load();setInterval(function(){if(!document.hidden)load()},3000);
@@ -385,4 +580,4 @@ render();load();setInterval(function(){if(!document.hidden)load()},3000);
 </script></body></html>`;
 }
 
-export { ocCreateTestStation, ocRegisterTestStation, tsFingerprintTask };
+export { ocCreateTestStation, ocRegisterTestStation, ocCreateFpAnalyzer, tsSplitAnswers };
