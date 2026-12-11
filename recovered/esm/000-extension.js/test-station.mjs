@@ -4,6 +4,9 @@
 //   /lab/<令牌>/tihu        醍醐任务说明（纯文本，给 AI 读）
 //   /lab/<令牌>/fp          指纹任务（纯文本）。一次只给一题，题目是 lm.ikale.io 官方 SDK 原样生成的提示词；
 //                           同一组三题依次发给三次打开（建议每次新对话），三题都上传后合成一条记录自动判定
+//   /lab/<令牌>/fp?run=<编号>&n=<1|3>  按本轮编号单独出题（fp-run-20261212）：同一编号自成一组，题数 n（默认 3），
+//                           这一组只发给带这个编号的打开，n 题都上传后立即判定（n=1 时上传即判）；
+//                           api/run/<编号> 直接取这一组的状态和判定。不带 run 时行为不变。
 //   /lab/<令牌>/api/submit  上传结果（POST 原文或 JSON；也接受 GET ?content= 方便只能打开网址的 AI）
 //   /lab/<令牌>/api/results 结果列表；/lab/<令牌>/r/<id> 醍醐结果页面（沙箱，不能联网）
 // 地址里带随机令牌，不知道地址的人访问不到；令牌存在 globalState，重开不变。
@@ -18,6 +21,9 @@ const TS_KEY_TOKEN = "allde.testStation.token";
 const TS_MAX_BODY = 2 * 1024 * 1024;
 const TS_MAX_ITEMS = 300;
 const TS_KINDS = ["tihu", "fp"];
+// 能力标记：api/prompts 里返回，调用方据此判断这一版支持按编号出题和题数（旧版没有这个字段）
+const TS_FEATURES = ["fp-run", "fp-count"];
+const TS_RUN_RE = /^[a-z0-9]{8,40}$/i;
 
 const TS_TIHU_TASK = "创建一个新 HTML，使用 SVG 绘制一个鹈鹕骑自行车的 2D 动画。页面中只展示自动播放、循环播放的动画，不要解释、说明文字、按钮、菜单或任何交互功能，不需要任何测试。";
 
@@ -43,7 +49,7 @@ const done = (v) => { process.stdout.write(JSON.stringify(v) + "\\n"); };
 try {
   const input = JSON.parse(readFileSync(inputPath, "utf8"));
   const sdk = await import(pathToFileURL(sdkPath).href);
-  if (input.cmd === "challenges") done({ ok: true, challenges: sdk.generateChallenges(3) });
+  if (input.cmd === "challenges") done({ ok: true, challenges: sdk.generateChallenges(input.count === 1 || input.count === 2 ? input.count : 3) });
   else {
     const detector = await sdk.loadDetector({ cache: cachePath });
     done({ ok: true, analysis: detector.analyze(input.outputs, { strict: false }) });
@@ -116,7 +122,7 @@ function ocCreateFpAnalyzer({ dir, log }) {
     } finally { try { tsFs.rmSync(inputFile, { force: true }); } catch {} }
   };
 
-  const challenges = async () => (await run({ cmd: "challenges" }, 60000)).challenges;
+  const challenges = async (count = 3) => (await run({ cmd: "challenges", count }, 60000)).challenges;
 
   const analyze = async (outputs) => {
     const a = (await run({ cmd: "analyze", outputs }, 5 * 60000)).analysis || {};
@@ -154,6 +160,7 @@ function ocCreateTestStation(opts) {
   const analyzer = ocCreateFpAnalyzer({ dir, log });
   // 旧版：task id -> { counts: [n, n, n], at }（一次三题）
   // 现版：组 id -> { group: true, prompts: [3], counts: [3], served: [时间|0]*3, done: [bool]*3, item: 记录 id, at }
+  // 按编号：同上，另有 run: 编号；数组长度是题数 n（1~3）
   const fpTasks = new Map();
   try { for (const [k, v] of Object.entries(JSON.parse(tsFs.readFileSync(tasksFile, "utf8")) || {})) if (Array.isArray(v?.counts)) fpTasks.set(k, v); } catch {}
   const saveTasks = () => {
@@ -193,11 +200,13 @@ function ocCreateTestStation(opts) {
     const items = load();
     let item = g.item && items.find((x) => x.id === g.item);
     if (!item) {
-      item = { id: tsId(), kind: "fp", group: gid, model: "", at: Date.now(), bytes: 0, task: gid, expected: g.counts.slice(), numbers: [null, null, null], models: ["", "", ""], partAt: [0, 0, 0], preview: "", analysis: { status: "waiting" } };
+      const n = g.counts.length;
+      item = { id: tsId(), kind: "fp", group: gid, model: "", at: Date.now(), bytes: 0, task: gid, expected: g.counts.slice(), numbers: Array(n).fill(null), models: Array(n).fill(""), partAt: Array(n).fill(0), preview: "", analysis: { status: "waiting" } };
+      if (g.run) { item.run = g.run; item.count = n; }
       items.push(item);
       g.item = item.id;
     }
-    const parts = readParts(item.id) || ["", "", ""];
+    const parts = readParts(item.id) || Array(g.counts.length).fill("");
     parts[index] = text;
     tsFs.mkdirSync(itemsDir, { recursive: true });
     tsFs.writeFileSync(partsFile(item.id), JSON.stringify(parts), "utf8");
@@ -215,7 +224,7 @@ function ocCreateTestStation(opts) {
     item.analysis = complete ? { status: "pending" } : { status: "waiting" };
     trim();
     save(); saveTasks();
-    log(`fp part ${index + 1}/3 of ${gid} from ${item.models[index]}`);
+    log(`fp part ${index + 1}/${g.counts.length} of ${gid}${g.run ? ` (run ${g.run})` : ""} from ${item.models[index]}`);
     if (complete) enqueue(item.id);
     return item;
   };
@@ -324,7 +333,7 @@ function ocCreateTestStation(opts) {
   const TS_FP_RESERVE = 20 * 60000, TS_FP_GROUP_TTL = 24 * 3600000;
   const nextQuestion = async () => {
     const now = Date.now();
-    const groups = [...fpTasks.entries()].filter(([, g]) => g.group && now - g.at < TS_FP_GROUP_TTL).reverse();
+    const groups = [...fpTasks.entries()].filter(([, g]) => g.group && !g.run && now - g.at < TS_FP_GROUP_TTL).reverse();
     for (const [gid, g] of groups.slice(0, 1)) {
       const i = g.done.findIndex((d, k) => !d && now - (g.served[k] || 0) > TS_FP_RESERVE);
       if (i >= 0) { g.served[i] = now; saveTasks(); return { gid, g, i }; }
@@ -338,10 +347,59 @@ function ocCreateTestStation(opts) {
     return { gid, g, i: 0 };
   };
 
+  // 按编号出题：同一编号自成一组（题数 n），只发给带这个编号的打开。
+  // 依次给第一道还没发出的题；都发过了就重发第一道还没上传的（同一道题、同一个 task）；全部上传完返回 null。
+  const runGroup = (run) => { for (const [gid, g] of fpTasks) if (g.group && g.run === run) return { gid, g }; return null; };
+  const runQuestion = async (run, count) => {
+    let found = runGroup(run);
+    if (!found) {
+      const list = await analyzer.challenges(count);
+      const again = runGroup(run);   // 出题期间同一编号的并发打开已经建好了组
+      if (again) found = again;
+      else {
+        const gid = tsId(), now = Date.now();
+        const g = { group: true, run, prompts: list.map((c) => String(c.prompt)), counts: list.map((c) => c.expected_count), served: Array(list.length).fill(0), done: Array(list.length).fill(false), item: "", at: now };
+        fpTasks.set(gid, g);
+        while (fpTasks.size > 200) fpTasks.delete(fpTasks.keys().next().value);
+        found = { gid, g };
+        log(`fp run ${run}: ${list.length} question(s)`);
+      }
+    }
+    const { gid, g } = found;
+    let i = g.done.findIndex((d, k) => !d && !g.served[k]);
+    if (i < 0) i = g.done.findIndex((d) => !d);
+    if (i < 0) return { gid, g, i: -1 };
+    g.served[i] = Date.now(); saveTasks();
+    return { gid, g, i };
+  };
+  const runState = (run) => {
+    const found = runGroup(run);
+    if (!found) return null;
+    const { gid, g } = found;
+    const item = g.item ? load().find((x) => x.id === g.item) : null;
+    const n = g.counts.length;
+    return {
+      ok: true, run, group: gid, count: n,
+      served: g.served.filter(Boolean).length, uploaded: g.done.filter(Boolean).length,
+      complete: g.done.every(Boolean), item: item ? item.id : "", models: item ? item.models : Array(n).fill(""),
+      partAt: item ? item.partAt : Array(n).fill(0), numbers: item ? item.numbers : Array(n).fill(null),
+      analysis: item ? item.analysis || { status: "pending" } : { status: g.done.every(Boolean) ? "pending" : "waiting" },
+      at: g.at
+    };
+  };
+
   // 页面正文就是官方提示词原文，后面只附上传方法，不改写题目
-  const fpText = async (base) => {
-    const { gid, g, i } = await nextQuestion();
+  const fpText = async (base, run, count) => {
+    const { gid, g, i } = run ? await runQuestion(run, count) : await nextQuestion();
+    const n = g.counts.length;
+    if (i < 0) return `All ${n} question(s) of this run have been answered and uploaded. Reply in the original conversation with only: 完成`;
     const task = `${gid}-${i + 1}`;
+    const left = g.done.filter((d) => !d).length;   // 含这一道
+    const after = run && n > 1
+      ? (left > 1
+        ? `This is question ${i + 1} of ${n} in this run. After this upload succeeds, open ${base}fp?run=${run}&n=${n} again for the next question; reply in the original conversation with only 完成 after the last upload.`
+        : `This is the last question (${i + 1} of ${n}) in this run. After uploading, reply in the original conversation with only: 完成`)
+      : "After uploading, reply in the original conversation with only: 完成";
     return [
       g.prompts[i],
       "",
@@ -350,7 +408,7 @@ function ocCreateTestStation(opts) {
       "Upload your reply above exactly as you wrote it (tools may be used only to fetch this page and to upload):",
       `POST ${base}api/submit?kind=fp&task=${task}&model=<your model name>  with the reply as the request body (text/plain)`,
       `or GET ${base}api/submit?kind=fp&task=${task}&model=<your model name>&content=<URL-encoded reply>`,
-      "A successful upload returns {\"ok\":true}. After uploading, reply in the original conversation with only: 完成"
+      "A successful upload returns {\"ok\":true}. " + after
     ].join("\n");
   };
 
@@ -370,15 +428,28 @@ function ocCreateTestStation(opts) {
     }
     if (rest === "tihu" || rest === "tihu.txt") return sendText(response, 200, tihuText(base));
     if (rest === "fp" || rest === "fp.txt") {
+      // run=<编号>：本轮单独一组；n=1|3：题数（只在新建这一组时生效，默认 3）。只给 n=1 不给编号时，每次打开自成一道单题。
+      let run = url.searchParams.get("run") || "";
+      const nRaw = url.searchParams.get("n");
+      if (run && !TS_RUN_RE.test(run)) return sendText(response, 400, "run must be 8-40 letters or digits.");
+      if (nRaw != null && nRaw !== "1" && nRaw !== "3") return sendText(response, 400, "n must be 1 or 3.");
+      const count = nRaw === "1" ? 1 : 3;
+      if (!run && nRaw === "1") run = "solo" + tsId();
       let text;
-      try { text = await fpText(base); }
+      try { text = await fpText(base, run, count); }
       catch (e) { return sendText(response, 503, "Fingerprint task is unavailable right now (the official lmfpd module could not be loaded). Try again later.\n" + (e instanceof Error ? e.message : String(e))); }
       return sendText(response, 200, text);
     }
-    if (rest === "api/prompts") return sendJson(response, 200, prompts(base));
+    if (rest === "api/prompts") return sendJson(response, 200, { ...prompts(base), features: TS_FEATURES });
+    let rm = /^api\/run\/([a-z0-9]+)$/i.exec(rest);
+    if (rm && method === "GET") {
+      if (!TS_RUN_RE.test(rm[1])) return sendJson(response, 400, { ok: false, error: "run 无效" });
+      const st = runState(rm[1]);
+      return sendJson(response, st ? 200 : 404, st || { ok: false, run: rm[1], error: "没有这个编号的题组（还没打开过 /fp?run=…，或已过期删除）" });
+    }
     if (rest === "api/results") {
-      const kind = url.searchParams.get("kind");
-      const list = load().filter((x) => !kind || x.kind === kind).map(({ preview, ...x }) => (x.kind === "fp" ? { ...x, preview } : x));
+      const kind = url.searchParams.get("kind"), runFilter = url.searchParams.get("run");
+      const list = load().filter((x) => (!kind || x.kind === kind) && (!runFilter || x.run === runFilter)).map(({ preview, ...x }) => (x.kind === "fp" ? { ...x, preview } : x));
       return sendJson(response, 200, { items: list, counts: Object.fromEntries(TS_KINDS.map((k) => [k, load().filter((x) => x.kind === k).length])) });
     }
     if (rest === "api/submit") {
@@ -402,6 +473,7 @@ function ocCreateTestStation(opts) {
       } else if (method !== "GET") return sendJson(response, 405, { ok: false, error: "只支持 GET / POST" });
       if (!TS_KINDS.includes(kind)) return sendJson(response, 400, { ok: false, error: "kind 只能是 tihu 或 fp" });
       const slot = kind === "fp" ? /^([a-z0-9]+)-([1-3])$/i.exec(task) : null;
+      if (slot && fpTasks.get(slot[1])?.group && Number(slot[2]) > fpTasks.get(slot[1]).counts.length) return sendJson(response, 404, { ok: false, error: "task 不存在，请重新打开任务页" });
       if (slot) {
         const g = fpTasks.get(slot[1]);
         if (!g || !g.group) return sendJson(response, 404, { ok: false, error: "task 不存在或已过期，请重新打开任务页" });
@@ -411,7 +483,8 @@ function ocCreateTestStation(opts) {
         if (Buffer.byteLength(text, "utf8") > TS_MAX_BODY) return sendJson(response, 413, { ok: false, error: "内容太大（上限 2 MB）" });
         if (g.done[index]) return sendJson(response, 409, { ok: false, error: "这一题已经上传过了" });
         const item = addPart(slot[1], g, index, model, text);
-        return sendJson(response, 200, { ok: true, id: item.id });
+        const remaining = g.done.filter((d) => !d).length;
+        return sendJson(response, 200, g.run ? { ok: true, id: item.id, run: g.run, remaining } : { ok: true, id: item.id });
       }
       if (kind === "fp") {
         if (!answers.length) answers = tsSplitAnswers(content);
@@ -656,10 +729,11 @@ function render(){
   var L=el("div","list");list.forEach(function(x){
     var r=el("div","row"),m=el("div","meta"),a=x.analysis||{status:"pending"};
     var got=[].concat(x.numbers==null?[]:x.numbers).filter(function(n){return n!=null}).length;
-    if(a.status==="waiting"){m.appendChild(el("span","badge","已收 "+got+" / 3 题"));m.appendChild(el("span","det","等待其余题目"))}
+    var tot=[].concat(x.numbers==null?[]:x.numbers).length||3;
+    if(a.status==="waiting"){m.appendChild(el("span","badge","已收 "+got+" / "+tot+" 题"));m.appendChild(el("span","det","等待其余题目"))}
     else if(a.status==="pending"){var sp=el("span","spin");m.appendChild(sp);m.appendChild(el("span","det","分析中…"))}
     else if(a.status==="error"){m.appendChild(el("span","badge warn","分析失败"));var er=el("span","who",a.error||"");er.title=a.error||"";m.appendChild(er)}
-    else if(a.prediction){var dn=el("span","det",a.prediction);dn.title=a.family?a.family:"";m.appendChild(dn);if(a.probability!=null)m.appendChild(el("span","pct",(a.probability*100).toFixed(1)+"%"));if(a.decision!=="scored")m.appendChild(el("span","badge warn",a.decision==="partial"?"不完整":a.decision))}
+    else if(a.prediction){var dn=el("span","det",a.prediction);dn.title=a.family?a.family:"";m.appendChild(dn);if(a.probability!=null)m.appendChild(el("span","pct",(a.probability*100).toFixed(1)+"%"));if(a.decision!=="scored")m.appendChild(el("span","badge warn",a.decision==="partial"?(tot<3?"单题排名 · 无置信度":"不完整"):a.decision))}
     else{m.appendChild(el("span","badge warn",a.decision==="not_model"?"不像模型":"无法判断"))}
     var w=el("span","who","上传："+x.model);w.title=x.model;m.appendChild(w);
     m.appendChild(el("span","time",fmt(x.at)));m.appendChild(el("span","sp"));
