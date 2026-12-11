@@ -463,7 +463,22 @@ function ocCreateTestStation(opts) {
     return true;
   }
 
-  return { handle, prompts, count: () => load().length };
+  // MCP 断开后清理：删掉上传时间不晚于 cutoff 的记录，连同它们的指纹分组；返回删掉的条数
+  const purgeBefore = (cutoff) => {
+    const items = load();
+    const gone = items.filter((x) => (x.at || 0) <= cutoff);
+    if (!gone.length) return 0;
+    const ids = new Set(gone.map((x) => x.id));
+    for (const x of gone) {
+      try { tsFs.rmSync(itemFile(x.id), { force: true }); tsFs.rmSync(partsFile(x.id), { force: true }); } catch {}
+      items.splice(items.indexOf(x), 1);
+    }
+    for (const [gid, g] of [...fpTasks]) if ((g.item && ids.has(g.item)) || (!g.item && (g.at || 0) <= cutoff)) fpTasks.delete(gid);
+    save(); saveTasks();
+    return gone.length;
+  };
+
+  return { handle, prompts, purgeBefore, count: () => load().length };
 }
 
 function ocRegisterTestStation(context, bridge, output2) {
@@ -483,6 +498,27 @@ function ocRegisterTestStation(context, bridge, output2) {
   const isEnabled = () => context.globalState.get(TS_KEY_ENABLED) === true;
   const station = ocCreateTestStation({ getToken, isEnabled, dataDir, log });
   globalThis.__ocTestStation = station;
+  // MCP 断开（没有连接、没有进行中的请求、10 分钟没有会话活动，或 Bridge 没在运行）满 10 分钟后，
+  // 删除测试站记录；断开期间新传的记录也在上传 10 分钟后删除。
+  const TS_GONE_MS = 10 * 60000;
+  let lastAlive = Date.now();
+  const mcpAlive = () => {
+    try {
+      const st = bridge.getStatus();
+      if (st.state !== "running") return false;
+      if (st.connected || st.activeRequests > 0) return true;
+      const last = bridge.mcpTransport?.snapshot?.().lastSessionActivityAt;
+      return typeof last === "number" && Date.now() - last < TS_GONE_MS;
+    } catch { return true; }
+  };
+  const purgeTimer = setInterval(() => {
+    const now = Date.now();
+    if (mcpAlive()) { lastAlive = now; return; }
+    if (now - lastAlive < TS_GONE_MS) return;
+    const n = station.purgeBefore(now - TS_GONE_MS);
+    if (n) log(`MCP 已断开超过 10 分钟，删除了 ${n} 条测试记录`);
+  }, 60000);
+  purgeTimer.unref?.();
   const state = () => {
     const status = bridge.getStatus();
     const running = status.state === "running";
@@ -518,6 +554,7 @@ function ocRegisterTestStation(context, bridge, output2) {
   ];
   return {
     dispose() {
+      clearInterval(purgeTimer);
       if (globalThis.__ocTestStation === station) delete globalThis.__ocTestStation;
       for (const d of disposables) { try { d.dispose(); } catch {} }
     }
