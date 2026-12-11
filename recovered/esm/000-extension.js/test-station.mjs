@@ -414,7 +414,7 @@ function ocCreateTestStation(opts) {
 
   const prompts = (base) => ({
     tihu: `打开 ${base}tihu ，按页面里的任务做，并把结果上传到这个网站。全部完成后只回复「完成」，不要说其它任何内容。`,
-    fp: `Open ${base}fp , do the task described there and upload the result to that site. When everything is done, reply with only: 完成`
+    fp: `打开 ${base}fp ，按页面里的任务做，并把结果上传到这个网站。全部完成后只回复「完成」，不要说其它任何内容。`
   });
 
   async function route(request, response, rest, base) {
