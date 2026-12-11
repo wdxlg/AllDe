@@ -2,7 +2,8 @@
 // Bridge 页「测试站」开关打开后，在 Bridge 的同一个端口（也就是同一条公网隧道）上提供 /lab/<令牌>/：
 //   /lab/<令牌>/            测试站页面（醍醐 / 指纹 两个分类，结果按时间排列，自动刷新）
 //   /lab/<令牌>/tihu        醍醐任务说明（纯文本，给 AI 读）
-//   /lab/<令牌>/fp          指纹任务说明（纯文本，每次打开用 lm.ikale.io 官方 SDK 出三道新题）
+//   /lab/<令牌>/fp          指纹任务（纯文本）。一次只给一题，题目是 lm.ikale.io 官方 SDK 原样生成的提示词；
+//                           同一组三题依次发给三次打开（建议每次新对话），三题都上传后合成一条记录自动判定
 //   /lab/<令牌>/api/submit  上传结果（POST 原文或 JSON；也接受 GET ?content= 方便只能打开网址的 AI）
 //   /lab/<令牌>/api/results 结果列表；/lab/<令牌>/r/<id> 醍醐结果页面（沙箱，不能联网）
 // 地址里带随机令牌，不知道地址的人访问不到；令牌存在 globalState，重开不变。
@@ -151,7 +152,9 @@ function ocCreateTestStation(opts) {
   const indexFile = tsPath.join(dir, "results.json");
   const tasksFile = tsPath.join(dir, "fp-tasks.json");
   const analyzer = ocCreateFpAnalyzer({ dir, log });
-  const fpTasks = new Map(); // task id -> { counts: [n, n, n], at }
+  // 旧版：task id -> { counts: [n, n, n], at }（一次三题）
+  // 现版：组 id -> { group: true, prompts: [3], counts: [3], served: [时间|0]*3, done: [bool]*3, item: 记录 id, at }
+  const fpTasks = new Map();
   try { for (const [k, v] of Object.entries(JSON.parse(tsFs.readFileSync(tasksFile, "utf8")) || {})) if (Array.isArray(v?.counts)) fpTasks.set(k, v); } catch {}
   const saveTasks = () => {
     try { tsFs.mkdirSync(dir, { recursive: true }); tsFs.writeFileSync(tasksFile, JSON.stringify(Object.fromEntries(fpTasks)), "utf8"); } catch {}
@@ -172,6 +175,50 @@ function ocCreateTestStation(opts) {
     } catch (e) { log(`save failed: ${e instanceof Error ? e.message : String(e)}`); }
   };
   const itemFile = (id) => tsPath.join(itemsDir, String(id).replace(/[^a-z0-9]/gi, "") + ".txt");
+  const partsFile = (id) => tsPath.join(itemsDir, String(id).replace(/[^a-z0-9]/gi, "") + ".parts.json");
+  const readParts = (id) => { try { const v = JSON.parse(tsFs.readFileSync(partsFile(id), "utf8")); return Array.isArray(v) ? v : null; } catch { return null; } };
+  const trim = () => {
+    const items = load();
+    for (const k of TS_KINDS) {
+      const ofKind = items.filter((x) => x.kind === k);
+      for (const old of ofKind.slice(0, Math.max(0, ofKind.length - TS_MAX_ITEMS))) {
+        try { tsFs.rmSync(itemFile(old.id), { force: true }); tsFs.rmSync(partsFile(old.id), { force: true }); } catch {}
+        items.splice(items.indexOf(old), 1);
+      }
+    }
+  };
+
+  // 一题一传：把第 index 题（0 起）的回复放进这一组的记录，第一题到了就建记录，三题齐了才判定
+  const addPart = (gid, g, index, model, text) => {
+    const items = load();
+    let item = g.item && items.find((x) => x.id === g.item);
+    if (!item) {
+      item = { id: tsId(), kind: "fp", group: gid, model: "", at: Date.now(), bytes: 0, task: gid, expected: g.counts.slice(), numbers: [null, null, null], models: ["", "", ""], partAt: [0, 0, 0], preview: "", analysis: { status: "waiting" } };
+      items.push(item);
+      g.item = item.id;
+    }
+    const parts = readParts(item.id) || ["", "", ""];
+    parts[index] = text;
+    tsFs.mkdirSync(itemsDir, { recursive: true });
+    tsFs.writeFileSync(partsFile(item.id), JSON.stringify(parts), "utf8");
+    const joined = parts.map((p, i) => `--- ${i + 1} ---\n${p || "（未上传）"}`).join(`\n${TS_FP_SEPARATOR}\n`);
+    tsFs.writeFileSync(itemFile(item.id), joined, "utf8");
+    item.numbers[index] = tsCountNumbers(text);
+    item.models[index] = tsCleanModel(model) || "未署名";
+    item.partAt[index] = Date.now();
+    item.at = Math.max(...item.partAt);
+    item.model = [...new Set(item.models.filter(Boolean))].join(" / ");
+    item.bytes = Buffer.byteLength(joined, "utf8");
+    item.preview = joined.slice(0, 30000);
+    g.done[index] = true;
+    const complete = g.done.every(Boolean);
+    item.analysis = complete ? { status: "pending" } : { status: "waiting" };
+    trim();
+    save(); saveTasks();
+    log(`fp part ${index + 1}/3 of ${gid} from ${item.models[index]}`);
+    if (complete) enqueue(item.id);
+    return item;
+  };
 
   const add = (kind, model, content, taskId, answers) => {
     const items = load();
@@ -188,13 +235,7 @@ function ocCreateTestStation(opts) {
     tsFs.mkdirSync(itemsDir, { recursive: true });
     tsFs.writeFileSync(itemFile(id), content, "utf8");
     items.push(item);
-    for (const k of TS_KINDS) {
-      const ofKind = items.filter((x) => x.kind === k);
-      for (const old of ofKind.slice(0, Math.max(0, ofKind.length - TS_MAX_ITEMS))) {
-        try { tsFs.rmSync(itemFile(old.id), { force: true }); } catch {}
-        items.splice(items.indexOf(old), 1);
-      }
-    }
+    trim();
     save();
     log(`${kind} result from ${item.model} (${item.bytes} bytes)`);
     if (kind === "fp") enqueue(item.id);
@@ -214,8 +255,9 @@ function ocCreateTestStation(opts) {
         const item = load().find((x) => x.id === id);
         if (!item || item.kind !== "fp") continue;
         let content = ""; try { content = tsFs.readFileSync(itemFile(id), "utf8"); } catch {}
-        const answers = tsSplitAnswers(content);
-        const outputs = answers.map((text, i) => ({ text, expected_count: (Array.isArray(item.expected) && item.expected[i]) || tsCountNumbers(text) || 300 }));
+        const parts = item.group ? readParts(id) : null;
+        const answers = parts ? parts : tsSplitAnswers(content);
+        const outputs = answers.map((text, i) => ({ text: String(text || ""), expected_count: (Array.isArray(item.expected) && item.expected[i]) || tsCountNumbers(text) || 300 }));
         let result;
         try { result = await analyzer.analyze(outputs); }
         catch (e) { result = { status: "error", error: e instanceof Error ? e.message : String(e), at: Date.now() }; log(`fp analyze failed: ${result.error}`); }
@@ -230,7 +272,7 @@ function ocCreateTestStation(opts) {
     const i = items.findIndex((x) => x.id === id);
     if (i < 0) return false;
     items.splice(i, 1);
-    try { tsFs.rmSync(itemFile(id), { force: true }); } catch {}
+    try { tsFs.rmSync(itemFile(id), { force: true }); tsFs.rmSync(partsFile(id), { force: true }); } catch {}
     save();
     return true;
   };
@@ -275,28 +317,36 @@ function ocCreateTestStation(opts) {
     "上传完成后，在原对话里只回复「完成」两个字，不要说其它任何内容。"
   ].join("\n");
 
-  const fpText = async (base) => {
+  // 选题：最新一组里第一道「还没上传、也没在 20 分钟内发出去」的题；没有就开新的一组（官方 SDK 一次出三题）
+  const TS_FP_RESERVE = 20 * 60000, TS_FP_GROUP_TTL = 24 * 3600000;
+  const nextQuestion = async () => {
+    const now = Date.now();
+    const groups = [...fpTasks.entries()].filter(([, g]) => g.group && now - g.at < TS_FP_GROUP_TTL).reverse();
+    for (const [gid, g] of groups.slice(0, 1)) {
+      const i = g.done.findIndex((d, k) => !d && now - (g.served[k] || 0) > TS_FP_RESERVE);
+      if (i >= 0) { g.served[i] = now; saveTasks(); return { gid, g, i }; }
+    }
     const list = await analyzer.challenges();
-    const id = tsId();
-    fpTasks.set(id, { counts: list.map((c) => c.expected_count), at: Date.now() });
+    const gid = tsId();
+    const g = { group: true, prompts: list.map((c) => String(c.prompt)), counts: list.map((c) => c.expected_count), served: [now, 0, 0], done: [false, false, false], item: "", at: now };
+    fpTasks.set(gid, g);
     while (fpTasks.size > 200) fpTasks.delete(fpTasks.keys().next().value);
     saveTasks();
-    const sep = TS_FP_SEPARATOR;
+    return { gid, g, i: 0 };
+  };
+
+  // 页面正文就是官方提示词原文，后面只附上传方法，不改写题目
+  const fpText = async (base) => {
+    const { gid, g, i } = await nextQuestion();
+    const task = `${gid}-${i + 1}`;
     return [
-      "[Test station · fingerprint task]",
+      g.prompts[i],
       "",
-      "There are 3 questions. Answer each one yourself, directly, without tools or code. Treat them as three separate replies.",
-      "",
-      ...list.flatMap((c, i) => [`--- Question ${i + 1} ---`, c.prompt, ""]),
-      "Your result is your three replies exactly as you wrote them, in order: reply 1, then a line containing only " + sep + ", then reply 2, then a line containing only " + sep + ", then reply 3. Do not count, check, sort or fix the numbers.",
-      "",
-      "How to upload (tools are allowed only for fetching this page and uploading):",
-      `1) POST ${base}api/submit?kind=fp&task=${id}&model=<your model name>  with the result as the request body (text/plain).`,
-      `2) POST ${base}api/submit with JSON {"kind":"fp","task":"${id}","model":"<your model name>","answers":["<reply 1>","<reply 2>","<reply 3>"]}`,
-      `3) If you can only open URLs: GET ${base}api/submit?kind=fp&task=${id}&model=<your model name>&a1=<reply 1>&a2=<reply 2>&a3=<reply 3>  (URL-encoded)`,
-      "A successful upload returns {\"ok\":true}. The site scores the replies itself; you do not need to judge anything.",
-      "",
-      "After uploading, reply in the original conversation with only: 完成"
+      "────────",
+      "Upload your reply above exactly as you wrote it (tools may be used only to fetch this page and to upload):",
+      `POST ${base}api/submit?kind=fp&task=${task}&model=<your model name>  with the reply as the request body (text/plain)`,
+      `or GET ${base}api/submit?kind=fp&task=${task}&model=<your model name>&content=<URL-encoded reply>`,
+      "A successful upload returns {\"ok\":true}. After uploading, reply in the original conversation with only: 完成"
     ].join("\n");
   };
 
@@ -347,6 +397,18 @@ function ocCreateTestStation(opts) {
         } else content = body;
       } else if (method !== "GET") return sendJson(response, 405, { ok: false, error: "只支持 GET / POST" });
       if (!TS_KINDS.includes(kind)) return sendJson(response, 400, { ok: false, error: "kind 只能是 tihu 或 fp" });
+      const slot = kind === "fp" ? /^([a-z0-9]+)-([1-3])$/i.exec(task) : null;
+      if (slot) {
+        const g = fpTasks.get(slot[1]);
+        if (!g || !g.group) return sendJson(response, 404, { ok: false, error: "task 不存在或已过期，请重新打开任务页" });
+        const index = Number(slot[2]) - 1;
+        const text = String((typeof content === "string" && content.trim() ? content : answers[0]) || "").trim();
+        if (!text) return sendJson(response, 400, { ok: false, error: "content 为空" });
+        if (Buffer.byteLength(text, "utf8") > TS_MAX_BODY) return sendJson(response, 413, { ok: false, error: "内容太大（上限 2 MB）" });
+        if (g.done[index]) return sendJson(response, 409, { ok: false, error: "这一题已经上传过了" });
+        const item = addPart(slot[1], g, index, model, text);
+        return sendJson(response, 200, { ok: true, id: item.id });
+      }
       if (kind === "fp") {
         if (!answers.length) answers = tsSplitAnswers(content);
         answers = answers.slice(0, 3).map((a) => String(a).trim());
@@ -552,7 +614,9 @@ function render(){
   if(kind==="tihu"){var g=el("div","grid");list.forEach(function(x){var c=el("div","card");var f=el("iframe");f.setAttribute("sandbox","allow-scripts");f.loading="lazy";f.src=base+"r/"+x.id;c.appendChild(f);var m=el("div","meta");var n=el("span","model",x.model);n.title=x.model;m.appendChild(n);m.appendChild(el("span","time",fmt(x.at)));m.appendChild(el("span","sp"));m.appendChild(ib("open","新窗口打开",function(){window.open(base+"r/"+x.id,"_blank","noopener")}));m.appendChild(ib("del","删除",function(){del(x.id)}));c.appendChild(m);g.appendChild(c)});main.appendChild(g);return}
   var L=el("div","list");list.forEach(function(x){
     var r=el("div","row"),m=el("div","meta"),a=x.analysis||{status:"pending"};
-    if(a.status==="pending"){var sp=el("span","spin");m.appendChild(sp);m.appendChild(el("span","det","分析中…"))}
+    var got=[].concat(x.numbers==null?[]:x.numbers).filter(function(n){return n!=null}).length;
+    if(a.status==="waiting"){m.appendChild(el("span","badge","已收 "+got+" / 3 题"));m.appendChild(el("span","det","等待其余题目"))}
+    else if(a.status==="pending"){var sp=el("span","spin");m.appendChild(sp);m.appendChild(el("span","det","分析中…"))}
     else if(a.status==="error"){m.appendChild(el("span","badge warn","分析失败"));var er=el("span","who",a.error||"");er.title=a.error||"";m.appendChild(er)}
     else if(a.prediction){var dn=el("span","det",a.prediction);dn.title=a.family?a.family:"";m.appendChild(dn);if(a.probability!=null)m.appendChild(el("span","pct",(a.probability*100).toFixed(1)+"%"));if(a.decision!=="scored")m.appendChild(el("span","badge warn",a.decision==="partial"?"不完整":a.decision))}
     else{m.appendChild(el("span","badge warn",a.decision==="not_model"?"不像模型":"无法判断"))}
@@ -563,8 +627,8 @@ function render(){
     m.appendChild(ib("del","删除",function(){del(x.id)}));
     r.appendChild(m);
     var sub=el("div","sub"),nums=[].concat(x.numbers==null?[]:x.numbers),exp=[].concat(x.expected==null?[]:x.expected),dg=a.diag||[];
-    nums.forEach(function(n,i){var ok=dg[i]?dg[i].accepted:true;sub.appendChild(el("span",ok?"":"bad","第"+(i+1)+"题 "+(dg[i]?dg[i].parsed:n)+(exp[i]?" / "+exp[i]:"")+(ok?"":" 无效")))});
-    if(nums.length<3)sub.appendChild(el("span","bad","只收到 "+nums.length+" / 3 题"));
+    nums.forEach(function(n,i){if(n==null){sub.appendChild(el("span","","第"+(i+1)+"题 未上传"));return}var ok=dg[i]?dg[i].accepted:true;var who=x.models&&x.models[i]&&x.models.filter(function(v){return v}).length>1&&new Set(x.models.filter(function(v){return v})).size>1?" · "+x.models[i]:"";sub.appendChild(el("span",ok?"":"bad","第"+(i+1)+"题 "+(dg[i]?dg[i].parsed:n)+(exp[i]?" / "+exp[i]:"")+(ok?"":" 无效")+who))});
+    if(!x.group&&nums.length<3)sub.appendChild(el("span","bad","只收到 "+nums.length+" / 3 题"));
     if(a.family)sub.appendChild(el("span","","系列 "+a.family));
     r.appendChild(sub);
     var mo=el("div","more");
@@ -572,7 +636,7 @@ function render(){
     if(a.reason)mo.appendChild(el("div","note",a.reason));
     mo.appendChild(el("pre","nums",x.preview||""));
     r.appendChild(mo);L.appendChild(r)});main.appendChild(L)}
-function load(){return fetch(base+"api/results",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){$("#live").classList.remove("off");$("#live-t").textContent="自动刷新";var s=JSON.stringify(d.items.map(function(x){return x.id+(x.analysis?":"+x.analysis.status:"")}));if(s===sig&&JSON.stringify(d.counts)===JSON.stringify(data.counts))return;sig=s;data=d;render()}).catch(function(){$("#live").classList.add("off");$("#live-t").textContent="连接中断"})}
+function load(){return fetch(base+"api/results",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){$("#live").classList.remove("off");$("#live-t").textContent="自动刷新";var s=JSON.stringify(d.items.map(function(x){return x.id+(x.analysis?":"+x.analysis.status:"")+":"+(x.numbers||[]).join(",")}));if(s===sig&&JSON.stringify(d.counts)===JSON.stringify(data.counts))return;sig=s;data=d;render()}).catch(function(){$("#live").classList.add("off");$("#live-t").textContent="连接中断"})}
 document.querySelectorAll(".tab").forEach(function(t){t.onclick=function(){kind=t.dataset.k;history.replaceState(null,"","#"+kind);render()}});
 $("#order").onclick=function(){newestFirst=!newestFirst;localStorage.setItem("ts.newestFirst",newestFirst?"1":"0");render()};
 render();load();setInterval(function(){if(!document.hidden)load()},3000);
