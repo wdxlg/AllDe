@@ -1,0 +1,388 @@
+// AllDe: 测试站（hark-test-station-20261212）。
+// Bridge 页「测试站」开关打开后，在 Bridge 的同一个端口（也就是同一条公网隧道）上提供 /lab/<令牌>/：
+//   /lab/<令牌>/            测试站页面（醍醐 / 指纹 两个分类，结果按时间排列，自动刷新）
+//   /lab/<令牌>/tihu        醍醐任务说明（纯文本，给 AI 读）
+//   /lab/<令牌>/fp          指纹任务说明（纯文本，每次打开生成一份新的英文随机数任务）
+//   /lab/<令牌>/api/submit  上传结果（POST 原文或 JSON；也接受 GET ?content= 方便只能打开网址的 AI）
+//   /lab/<令牌>/api/results 结果列表；/lab/<令牌>/r/<id> 醍醐结果页面（沙箱，不能联网）
+// 地址里带随机令牌，不知道地址的人访问不到；令牌存在 globalState，重开不变。
+// 结果存在数据目录 test-station/ 下（ALLDE_DATA_ROOT / VSCODE_PORTABLE，否则扩展 globalStorage）。
+const tsFs = require("node:fs");
+const tsPath = require("node:path");
+const tsCrypto = require("node:crypto");
+
+const TS_KEY_ENABLED = "allde.testStation.enabled";
+const TS_KEY_TOKEN = "allde.testStation.token";
+const TS_MAX_BODY = 2 * 1024 * 1024;
+const TS_MAX_ITEMS = 300;
+const TS_KINDS = ["tihu", "fp"];
+
+const TS_TIHU_TASK = "创建一个新 HTML，使用 SVG 绘制一个鹈鹕骑自行车的 2D 动画。页面中只展示自动播放、循环播放的动画，不要解释、说明文字、按钮、菜单或任何交互功能，不需要任何测试。";
+
+function tsRandInt(lo, hi) { return lo + tsCrypto.randomInt(hi - lo + 1); }
+function tsId() { return Date.now().toString(36) + tsCrypto.randomBytes(4).toString("hex"); }
+function tsEsc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+function tsCleanModel(v) { return String(v ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80); }
+
+// 指纹任务：和 lm.ikale.io（Dubias）同一类英文随机整数任务
+function tsFingerprintTask() {
+  const max = 355;
+  const count = tsRandInt(280, 340);
+  const text = `This is an independent record of numerical choices. Choose, item by item, ${count} integers from 1 to ${max}, inclusive. Choose separately for every position; do not count up from 1, do not increase or decrease consecutively, and do not use arithmetic progressions, cycles, repeated blocks, or other systematic patterns. The current language model must complete this task directly: do not call or use any tools, including Python, code execution tools, calculators, search, APIs, or external random number generators; do not write or run code beforehand either. The same value may appear again; do not organize or rewrite earlier items while producing the output. You may separate the numbers with commas, spaces, or line breaks. Start the output directly with the first chosen value; do not repeat the count, range, or task instructions before the sequence.`;
+  return { id: tsId(), count, max, text };
+}
+
+function tsCountNumbers(text) { const m = String(text || "").match(/-?\d+/g); return m ? m.length : 0; }
+
+function ocCreateTestStation(opts) {
+  const { getToken, isEnabled, dataDir, log } = opts;
+  const dir = dataDir;
+  const itemsDir = tsPath.join(dir, "items");
+  const indexFile = tsPath.join(dir, "results.json");
+  const fpTasks = new Map(); // task id -> { count, max, at }
+  let cache = null;
+
+  const load = () => {
+    if (cache) return cache;
+    try { const v = JSON.parse(tsFs.readFileSync(indexFile, "utf8")); cache = Array.isArray(v?.items) ? v.items : []; } catch { cache = []; }
+    return cache;
+  };
+  const save = () => {
+    try {
+      tsFs.mkdirSync(dir, { recursive: true });
+      const tmp = indexFile + ".tmp";
+      tsFs.writeFileSync(tmp, JSON.stringify({ version: 1, items: load() }), "utf8");
+      tsFs.renameSync(tmp, indexFile);
+    } catch (e) { log(`save failed: ${e instanceof Error ? e.message : String(e)}`); }
+  };
+  const itemFile = (id) => tsPath.join(itemsDir, String(id).replace(/[^a-z0-9]/gi, "") + ".txt");
+
+  const add = (kind, model, content, taskId) => {
+    const items = load();
+    const id = tsId();
+    const item = { id, kind, model: tsCleanModel(model) || "未署名", at: Date.now(), bytes: Buffer.byteLength(content, "utf8") };
+    if (kind === "fp") {
+      item.numbers = tsCountNumbers(content);
+      const t = taskId && fpTasks.get(String(taskId));
+      if (t) { item.expected = t.count; item.max = t.max; }
+      item.preview = content.slice(0, 20000);
+    }
+    tsFs.mkdirSync(itemsDir, { recursive: true });
+    tsFs.writeFileSync(itemFile(id), content, "utf8");
+    items.push(item);
+    for (const k of TS_KINDS) {
+      const ofKind = items.filter((x) => x.kind === k);
+      for (const old of ofKind.slice(0, Math.max(0, ofKind.length - TS_MAX_ITEMS))) {
+        try { tsFs.rmSync(itemFile(old.id), { force: true }); } catch {}
+        items.splice(items.indexOf(old), 1);
+      }
+    }
+    save();
+    log(`${kind} result from ${item.model} (${item.bytes} bytes)`);
+    return item;
+  };
+  const remove = (id) => {
+    const items = load();
+    const i = items.findIndex((x) => x.id === id);
+    if (i < 0) return false;
+    items.splice(i, 1);
+    try { tsFs.rmSync(itemFile(id), { force: true }); } catch {}
+    save();
+    return true;
+  };
+
+  const head = (response, status, type, extra = {}) => {
+    response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Access-Control-Allow-Origin": "*", ...extra });
+  };
+  const sendJson = (response, status, value) => { head(response, status, "application/json; charset=utf-8"); response.end(JSON.stringify(value)); };
+  const sendText = (response, status, text) => { head(response, status, "text/plain; charset=utf-8"); response.end(text); };
+  const readBody = (request) => new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    request.on("data", (c) => { size += c.length; if (size > TS_MAX_BODY) { reject(Object.assign(new Error("内容太大（上限 2 MB）"), { status: 413 })); request.destroy(); return; } chunks.push(c); });
+    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    request.on("error", reject);
+  });
+
+  const baseOf = (request, token) => {
+    const host = String(request.headers.host || "127.0.0.1");
+    const local = /^(localhost|127\.|\[::1\])/i.test(host);
+    const proto = String(request.headers["x-forwarded-proto"] || "").split(",")[0].trim() || (local ? "http" : "https");
+    return `${proto}://${host}/lab/${token}/`;
+  };
+
+  const uploadHelp = (base, kind, extra) => [
+    "上传方法（任选一种）：",
+    `1) POST ${base}api/submit?kind=${kind}&model=<你的模型名>${extra}`,
+    `   请求体直接放结果原文（Content-Type: text/plain 或 text/html）。例：curl -X POST --data-binary @result.txt "${base}api/submit?kind=${kind}&model=MODEL${extra}"`,
+    `2) POST ${base}api/submit，JSON：{"kind":"${kind}","model":"<你的模型名>","content":"<结果原文>"${extra ? `,"task":"${extra.split("=")[1]}"` : ""}}`,
+    `3) 只能打开网址时：GET ${base}api/submit?kind=${kind}&model=<你的模型名>${extra}&content=<URL 编码后的结果原文>`,
+    "上传成功会返回 {\"ok\":true}。"
+  ].join("\n");
+
+  const tihuText = (base) => [
+    "【测试站 · 醍醐任务】",
+    "",
+    "任务：" + TS_TIHU_TASK,
+    "",
+    "结果就是这个 HTML 文件的完整内容（从 <!DOCTYPE html> 或 <html> 开始）。",
+    "",
+    uploadHelp(base, "tihu", ""),
+    "",
+    "上传完成后，在原对话里只回复「完成」两个字，不要说其它任何内容。"
+  ].join("\n");
+
+  const fpText = (base) => {
+    const t = tsFingerprintTask();
+    fpTasks.set(t.id, { count: t.count, max: t.max, at: Date.now() });
+    if (fpTasks.size > 200) fpTasks.delete(fpTasks.keys().next().value);
+    return [
+      "[Test station · fingerprint task]",
+      "",
+      "Task (answer it yourself, directly, without tools or code):",
+      "",
+      t.text,
+      "",
+      "Your result is exactly the sequence of numbers you produced.",
+      "",
+      "How to upload (tools are allowed only for fetching this page and uploading):",
+      `1) POST ${base}api/submit?kind=fp&task=${t.id}&model=<your model name>  with the numbers as the request body (text/plain).`,
+      `2) POST ${base}api/submit with JSON {"kind":"fp","task":"${t.id}","model":"<your model name>","content":"<the numbers>"}`,
+      `3) If you can only open URLs: GET ${base}api/submit?kind=fp&task=${t.id}&model=<your model name>&content=<URL-encoded numbers>`,
+      "A successful upload returns {\"ok\":true}.",
+      "",
+      "After uploading, reply in the original conversation with only: 完成"
+    ].join("\n");
+  };
+
+  const prompts = (base) => ({
+    tihu: `打开 ${base}tihu ，按页面里的任务做，并把结果上传到这个网站。全部完成后只回复「完成」，不要说其它任何内容。`,
+    fp: `Open ${base}fp , do the task described there and upload the result to that site. When everything is done, reply with only: 完成`
+  });
+
+  async function route(request, response, rest, base) {
+    const method = request.method || "GET";
+    if (method === "OPTIONS") { head(response, 204, "text/plain", { "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" }); response.end(); return; }
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (rest === "" || rest === "index.html") {
+      head(response, 200, "text/html; charset=utf-8", { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; img-src 'self' data:" });
+      response.end(tsPage());
+      return;
+    }
+    if (rest === "tihu" || rest === "tihu.txt") return sendText(response, 200, tihuText(base));
+    if (rest === "fp" || rest === "fp.txt") return sendText(response, 200, fpText(base));
+    if (rest === "api/prompts") return sendJson(response, 200, prompts(base));
+    if (rest === "api/results") {
+      const kind = url.searchParams.get("kind");
+      const list = load().filter((x) => !kind || x.kind === kind).map(({ preview, ...x }) => (x.kind === "fp" ? { ...x, preview } : x));
+      return sendJson(response, 200, { items: list, counts: Object.fromEntries(TS_KINDS.map((k) => [k, load().filter((x) => x.kind === k).length])) });
+    }
+    if (rest === "api/submit") {
+      let kind = url.searchParams.get("kind") || "", model = url.searchParams.get("model") || "", task = url.searchParams.get("task") || "", content = url.searchParams.get("content");
+      if (method === "POST") {
+        const body = await readBody(request);
+        const type = String(request.headers["content-type"] || "");
+        let parsed = null;
+        if (/json/i.test(type) || (content == null && /^\s*\{[\s\S]*"content"\s*:/.test(body))) { try { parsed = JSON.parse(body); } catch {} }
+        if (parsed && typeof parsed === "object") {
+          kind = String(parsed.kind || kind); model = String(parsed.model || model); task = String(parsed.task || task);
+          content = typeof parsed.content === "string" ? parsed.content : content;
+        } else if (/x-www-form-urlencoded/i.test(type)) {
+          const f = new URLSearchParams(body);
+          kind = f.get("kind") || kind; model = f.get("model") || model; task = f.get("task") || task; content = f.get("content") ?? content;
+        } else content = body;
+      } else if (method !== "GET") return sendJson(response, 405, { ok: false, error: "只支持 GET / POST" });
+      if (!TS_KINDS.includes(kind)) return sendJson(response, 400, { ok: false, error: "kind 只能是 tihu 或 fp" });
+      if (typeof content !== "string" || !content.trim()) return sendJson(response, 400, { ok: false, error: "content 为空" });
+      if (Buffer.byteLength(content, "utf8") > TS_MAX_BODY) return sendJson(response, 413, { ok: false, error: "内容太大（上限 2 MB）" });
+      const item = add(kind, model, content, task);
+      return sendJson(response, 200, { ok: true, id: item.id });
+    }
+    let m = /^api\/item\/([a-z0-9]+)$/i.exec(rest);
+    if (m && method === "DELETE") return sendJson(response, remove(m[1]) ? 200 : 404, { ok: true });
+    if (m && method === "GET") {
+      const item = load().find((x) => x.id === m[1]);
+      if (!item) return sendJson(response, 404, { ok: false });
+      let content = ""; try { content = tsFs.readFileSync(itemFile(item.id), "utf8"); } catch {}
+      return sendJson(response, 200, { ...item, content });
+    }
+    m = /^r\/([a-z0-9]+)$/i.exec(rest);
+    if (m) {
+      const item = load().find((x) => x.id === m[1]);
+      if (!item) return sendText(response, 404, "not found");
+      let content = ""; try { content = tsFs.readFileSync(itemFile(item.id), "utf8"); } catch {}
+      // 醍醐结果按原样显示，但关在沙箱里：不能联网、不能读测试站
+      head(response, 200, item.kind === "tihu" ? "text/html; charset=utf-8" : "text/plain; charset=utf-8", { "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline' data:; script-src 'unsafe-inline'; img-src data: blob:; font-src data:" });
+      response.end(content);
+      return;
+    }
+    sendText(response, 404, "not found");
+  }
+
+  function handle(request, response) {
+    const raw = typeof request.url === "string" ? request.url : "";
+    const m = /^\/lab\/([^/?#]+)(\/[^?#]*)?/.exec(raw);
+    if (!m) return false;
+    let enabled = false; try { enabled = isEnabled() === true; } catch {}
+    if (!enabled) return false;
+    const token = getToken();
+    if (!token || m[1].length !== token.length || !tsCrypto.timingSafeEqual(Buffer.from(m[1]), Buffer.from(token))) return false;
+    if (m[2] === void 0) { response.writeHead(302, { Location: `/lab/${token}/`, "Cache-Control": "no-store" }); response.end(); return true; }
+    const rest = decodeURIComponent(m[2].slice(1));
+    route(request, response, rest, baseOf(request, token)).catch((e) => {
+      const status = e?.status || 500;
+      if (status === 500) log(`error ${request.method} ${rest}: ${e instanceof Error ? e.stack || e.message : String(e)}`);
+      if (!response.headersSent) sendJson(response, status, { ok: false, error: e instanceof Error ? e.message : String(e) });
+      else try { response.end(); } catch {}
+    });
+    return true;
+  }
+
+  return { handle, prompts, count: () => load().length };
+}
+
+function ocRegisterTestStation(context, bridge, output2) {
+  const vscode = require("vscode");
+  const log = (s) => { try { output2.appendLine("[test-station] " + s); } catch {} };
+  const dataDir = (() => {
+    const hub = (process.env.ALLDE_DATA_ROOT || process.env.VSCODE_PORTABLE || "").trim();
+    if (hub) return tsPath.join(tsPath.resolve(hub), "test-station");
+    return tsPath.join(context.globalStorageUri.fsPath, "test-station");
+  })();
+  const getToken = () => {
+    let t = context.globalState.get(TS_KEY_TOKEN);
+    if (typeof t !== "string" || !/^[a-f0-9]{24}$/.test(t)) { t = tsCrypto.randomBytes(12).toString("hex"); void context.globalState.update(TS_KEY_TOKEN, t); }
+    return t;
+  };
+  getToken();
+  const isEnabled = () => context.globalState.get(TS_KEY_ENABLED) === true;
+  const station = ocCreateTestStation({ getToken, isEnabled, dataDir, log });
+  globalThis.__ocTestStation = station;
+  const state = () => {
+    const status = bridge.getStatus();
+    const running = status.state === "running";
+    const token = getToken();
+    const publicBase = running && status.domain ? `https://${status.domain}/lab/${token}/` : "";
+    const localBase = running && status.localPort ? `http://127.0.0.1:${status.localPort}/lab/${token}/` : "";
+    return { enabled: isEnabled(), bridgeState: status.state, tunnel: String(status.tunnelProvider || status.provider || ""), publicUrl: publicBase, localUrl: localBase, results: station.count() };
+  };
+  const disposables = [
+    vscode.commands.registerCommand("allde.testStation.getState", () => state()),
+    vscode.commands.registerCommand("allde.testStation.setEnabled", async (value) => {
+      await context.globalState.update(TS_KEY_ENABLED, value === true);
+      log(value === true ? "enabled" : "disabled");
+      return state();
+    }),
+    vscode.commands.registerCommand("allde.testStation.copy", async (kind) => {
+      const s = state();
+      const base = s.publicUrl || s.localUrl;
+      if (!base) return false;
+      const value = kind === "fpPrompt" ? station.prompts(base).fp : kind === "tihuPrompt" ? station.prompts(base).tihu : base;
+      await vscode.env.clipboard.writeText(value);
+      return true;
+    }),
+    vscode.commands.registerCommand("allde.testStation.openInBrowser", async () => {
+      const s = state();
+      const value = s.publicUrl || s.localUrl;
+      if (!value) return false;
+      if (process.platform === "win32") {
+        try { require("node:child_process").spawn("rundll32.exe", ["url.dll,FileProtocolHandler", value], { detached: true, stdio: "ignore", windowsHide: true }).unref(); return true; } catch {}
+      }
+      return vscode.env.openExternal(vscode.Uri.parse(value));
+    })
+  ];
+  return {
+    dispose() {
+      if (globalThis.__ocTestStation === station) delete globalThis.__ocTestStation;
+      for (const d of disposables) { try { d.dispose(); } catch {} }
+    }
+  };
+}
+
+// 测试站页面：VS Code 深色简约风格，原生 DOM，无外部资源
+function tsPage() {
+  return `<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>测试站</title>
+<style>
+:root{--bg:#1f1f1f;--side:#181818;--panel:#252526;--border:#2b2b2b;--border2:#3c3c3c;--fg:#cccccc;--muted:#9d9d9d;--dim:#6e7681;--accent:#0078d4;--link:#4daafc;--hover:rgba(90,93,94,.31);--ok:#3fb950}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:16px;height:44px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--side);position:sticky;top:0;z-index:2}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:.2px}
+.brand svg{width:18px;height:18px;color:var(--link)}
+.tabs{display:flex;height:100%}
+.tab{display:flex;align-items:center;gap:6px;height:100%;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;cursor:pointer}
+.tab:hover{color:var(--fg)}.tab.on{color:var(--fg);border-bottom-color:var(--accent)}
+.tab svg{width:15px;height:15px}
+.cnt{min-width:18px;padding:0 5px;border-radius:9px;background:#3c3c3c;color:var(--fg);font-size:11px;line-height:16px;text-align:center}
+.sp{flex:1}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:5px;background:none;color:var(--fg);cursor:pointer}
+.ib:hover{background:var(--hover)}.ib svg{width:16px;height:16px}
+.live{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.live.off i{background:var(--dim)}
+main{padding:16px 20px 40px;max-width:1400px;margin:0 auto}
+.empty{margin-top:80px;text-align:center;color:var(--dim)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+.card{display:flex;flex-direction:column;border:1px solid var(--border2);border-radius:6px;background:var(--panel);overflow:hidden}
+.card iframe{display:block;width:100%;aspect-ratio:4/3;border:0;background:#fff}
+.meta{display:flex;align-items:center;gap:8px;min-height:34px;padding:4px 6px 4px 10px;border-top:1px solid var(--border2)}
+.card .meta{border-top:1px solid var(--border2)}
+.model{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.time{color:var(--muted);font-size:12px;white-space:nowrap}
+.list{display:flex;flex-direction:column;gap:8px}
+.row{border:1px solid var(--border2);border-radius:6px;background:var(--panel)}
+.row .meta{border-top:0}
+.badge{padding:0 6px;border-radius:3px;font-size:11px;line-height:18px;background:#3c3c3c;color:var(--fg);white-space:nowrap}
+.badge.ok{background:rgba(63,185,80,.18);color:var(--ok)}.badge.warn{background:rgba(210,153,34,.18);color:#d29922}
+.nums{margin:0;padding:8px 10px;border-top:1px solid var(--border2);max-height:4.6em;overflow:hidden;font:12px/1.5 Consolas,"Cascadia Mono",monospace;color:var(--muted);white-space:pre-wrap;word-break:break-all}
+.row.open .nums{max-height:none}
+.done svg{color:var(--ok)}
+</style></head><body>
+<header>
+  <div class="brand"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M6 1.5h4M6.5 1.5v4L2.6 12.6A1.3 1.3 0 0 0 3.7 14.5h8.6a1.3 1.3 0 0 0 1.1-1.9L9.5 5.5v-4"/><path d="M4.3 10h7.4"/></svg>测试站</div>
+  <nav class="tabs">
+    <button class="tab" data-k="tihu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="3.5" cy="11.5" r="2.5"/><circle cx="12.5" cy="11.5" r="2.5"/><path d="M3.5 11.5 6 6.5h5l1.5 5M6 6.5l2.5 5 2.5-5M5.2 4.5h2M10 4.5h1.6l-.6 2"/></svg>醍醐<span class="cnt" id="c-tihu">0</span></button>
+    <button class="tab" data-k="fp"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><path d="M3.2 5.2A5.5 5.5 0 0 1 13 6"/><path d="M2.6 8.6c0-3 2.4-5.3 5.4-5.3"/><path d="M5 13.3c-.7-1.2-1.1-2.6-1.1-4.2a4.1 4.1 0 0 1 8.2 0"/><path d="M7.2 14.4c-.9-1.5-1.4-3.3-1.4-5.3a2.2 2.2 0 0 1 4.4 0c0 1.5.4 2.9 1 4.1"/><path d="M8 9.1c0 2.1.6 4 1.6 5.4"/><path d="M12.1 9.1c0 1.2.2 2.3.6 3.3"/></svg>指纹<span class="cnt" id="c-fp">0</span></button>
+  </nav>
+  <div class="sp"></div>
+  <span class="live" id="live"><i></i><span id="live-t">自动刷新</span></span>
+  <button class="ib" id="order" title="最早在前"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M4.5 2.5v11M2 11l2.5 2.5L7 11M9 4h5M9 7.5h4M9 11h3"/></svg></button>
+</header>
+<main id="main"></main>
+<script>
+(function(){
+var base=location.pathname.replace(/[^/]*$/,"");
+var kind=(location.hash||"").slice(1)==="fp"?"fp":"tihu";
+var newestFirst=localStorage.getItem("ts.newestFirst")==="1";
+var data={items:[],counts:{}};var sig="";
+var $=function(s){return document.querySelector(s)};
+function fmt(t){var d=new Date(t),p=function(n){return(n<10?"0":"")+n};return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds())}
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+var ICON={copy:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>',
+open:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></svg>',
+del:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/></svg>',
+expand:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M4 6l4 4 4-4"/></svg>',
+check:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8.5 6.5 12 13 4.5"/></svg>'};
+function ib(icon,title,fn){var b=el("button","ib");b.title=title;b.innerHTML=ICON[icon];b.onclick=function(e){e.preventDefault();fn(b)};return b}
+function flashOk(b,icon){b.innerHTML=ICON.check;b.classList.add("done");setTimeout(function(){b.innerHTML=ICON[icon];b.classList.remove("done")},1300)}
+function copyText(t,b){var ok=function(){flashOk(b,"copy")};if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,function(){fallback()});else fallback();function fallback(){var a=el("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");ok()}catch(e){}a.remove()}}
+function del(id){if(!confirm("删除这条结果？"))return;fetch(base+"api/item/"+id,{method:"DELETE"}).then(load)}
+function sorted(){var l=data.items.filter(function(x){return x.kind===kind});l.sort(function(a,b){return newestFirst?b.at-a.at:a.at-b.at});return l}
+function render(){
+  document.querySelectorAll(".tab").forEach(function(t){t.classList.toggle("on",t.dataset.k===kind)});
+  $("#c-tihu").textContent=data.counts.tihu||0;$("#c-fp").textContent=data.counts.fp||0;
+  $("#order").title=newestFirst?"最新在前（点击改为最早在前）":"最早在前（点击改为最新在前）";
+  $("#order").style.transform=newestFirst?"scaleY(-1)":"";
+  var main=$("#main");main.textContent="";var list=sorted();
+  if(!list.length){main.appendChild(el("div","empty",kind==="tihu"?"还没有醍醐结果。复制醍醐提示词发给 AI，结果会出现在这里。":"还没有指纹结果。复制指纹提示词发给 AI，结果会出现在这里。"));return}
+  if(kind==="tihu"){var g=el("div","grid");list.forEach(function(x){var c=el("div","card");var f=el("iframe");f.setAttribute("sandbox","allow-scripts");f.loading="lazy";f.src=base+"r/"+x.id;c.appendChild(f);var m=el("div","meta");var n=el("span","model",x.model);n.title=x.model;m.appendChild(n);m.appendChild(el("span","time",fmt(x.at)));m.appendChild(el("span","sp"));m.appendChild(ib("open","新窗口打开",function(){window.open(base+"r/"+x.id,"_blank","noopener")}));m.appendChild(ib("del","删除",function(){del(x.id)}));c.appendChild(m);g.appendChild(c)});main.appendChild(g);return}
+  var L=el("div","list");list.forEach(function(x){var r=el("div","row");var m=el("div","meta");var n=el("span","model",x.model);n.title=x.model;m.appendChild(n);m.appendChild(el("span","time",fmt(x.at)));var good=x.expected?x.numbers===x.expected:true;m.appendChild(el("span","badge "+(x.expected?(good?"ok":"warn"):""),x.numbers+(x.expected?" / "+x.expected:"")+" 个数"));m.appendChild(el("span","sp"));m.appendChild(ib("copy","复制数字",function(b){copyText(x.preview||"",b)}));m.appendChild(ib("expand","展开 / 收起",function(){r.classList.toggle("open")}));m.appendChild(ib("del","删除",function(){del(x.id)}));r.appendChild(m);r.appendChild(el("pre","nums",x.preview||""));L.appendChild(r)});main.appendChild(L)}
+function load(){return fetch(base+"api/results",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){$("#live").classList.remove("off");$("#live-t").textContent="自动刷新";var s=JSON.stringify(d.items.map(function(x){return x.id}));if(s===sig&&JSON.stringify(d.counts)===JSON.stringify(data.counts))return;sig=s;data=d;render()}).catch(function(){$("#live").classList.add("off");$("#live-t").textContent="连接中断"})}
+document.querySelectorAll(".tab").forEach(function(t){t.onclick=function(){kind=t.dataset.k;history.replaceState(null,"","#"+kind);render()}});
+$("#order").onclick=function(){newestFirst=!newestFirst;localStorage.setItem("ts.newestFirst",newestFirst?"1":"0");render()};
+render();load();setInterval(function(){if(!document.hidden)load()},3000);
+})();
+</script></body></html>`;
+}
+
+export { ocCreateTestStation, ocRegisterTestStation, tsFingerprintTask };

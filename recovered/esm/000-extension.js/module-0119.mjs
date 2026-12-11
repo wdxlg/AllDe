@@ -250,6 +250,7 @@ var BridgeMcpTransport = class {
           }
         }
       }
+      if (globalThis.__ocTestStation?.handle(request, response)) return; // hark-test-station-20261212: /lab/<令牌>/ 测试站，未启用时不接管
       if (globalThis.__ocWebRemote?.handle(request, response)) return; // AllDe web-remote-20261122: /web/ 网页端，未启用时不接管
       void handleBridgeHttpRequest(
         {

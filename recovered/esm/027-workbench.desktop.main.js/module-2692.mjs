@@ -19,6 +19,7 @@ import { AICustomizationManagementEditorInput } from "./module-2647.mjs";
 import { runBridgeStartupFailureAction } from "./module-2691.mjs";
 import { AllDeTunnelProxySection } from "./allde-tunnel-proxy-section.mjs";
 import { AllDeWebRemoteSection } from "./allde-web-remote-section.mjs";
+import { AllDeTestStationSection } from "./allde-test-station-section.mjs";
 import { __decorateClass, __decorateParam } from "./module-0000.mjs";
 import { ICommandService } from "./module-0087.mjs";
 import { IClipboardService } from "./module-0487.mjs";
@@ -392,6 +393,7 @@ var AllDeBridgeWidget = class extends Disposable {
       }
     }));
     this.webRemoteSection = this._register(new AllDeWebRemoteSection(this.root, this.commandService)); // AllDe web-remote-ui-20261122：独立卡片，放在「高级设置」上面
+    this.testStationSection = this._register(new AllDeTestStationSection(this.root, this.commandService)); // hark-test-station-20261212：「测试站」卡片，紧跟「网页端」
     const advanced = append(this.root, $("details.allde-bridge-card.allde-bridge-advanced-card"));
     advanced.open = false;
     const advancedSummary = append(advanced, $("summary"));

@@ -9148,6 +9148,10 @@
       "modulePath": "maintained/allde/web-remote.mjs"
     },
     {
+      "file": "test-station.mjs",
+      "modulePath": "maintained/allde/test-station.mjs"
+    },
+    {
       "file": "cloud-agent.mjs",
       "modulePath": "maintained/allde/cloud-agent.mjs"
     },

@@ -345357,6 +345357,10 @@
       "modulePath": "maintained/allde/allde-web-remote-section.mjs"
     },
     {
+      "file": "allde-test-station-section.mjs",
+      "modulePath": "maintained/allde/allde-test-station-section.mjs"
+    },
+    {
       "file": "allde-chat-taskbar-badge.mjs",
       "modulePath": "maintained/workbench/allde-chat-taskbar-badge.mjs"
     },

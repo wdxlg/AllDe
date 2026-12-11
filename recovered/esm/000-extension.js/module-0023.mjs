@@ -5,6 +5,7 @@ import { registerAutomationWorkbench } from './automation-workbench.mjs';
 import { registerWorkAndAutomations } from './work-automation.mjs';
 import { initializeBundledDefaults } from './default-bootstrap.mjs';
 import { ocRegisterWebRemote } from './web-remote.mjs';
+import { ocRegisterTestStation } from './test-station.mjs';
 import { ocRegisterFloatBall } from './floatball.mjs';
 import { globalSkillsDirectory as bundledSkillsDirectory } from './module-0025.mjs';
 // Recovered JavaScript implementation; original TS types are not recovered.
@@ -501,6 +502,8 @@ async function activate(context) {
   activeWorkspaceHub = workspaceHub;
   // AllDe web-remote-20261122: /web/ 网页端（默认关闭；开关、地址、访问密码在 Bridge 页「网页端」）
   try { context.subscriptions.push(ocRegisterWebRemote(context, bridge, output2)); } catch (error) { output2.appendLine("[web-remote] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
+  // hark-test-station-20261212: /lab/<令牌>/ 测试站（默认关闭；开关、地址、提示词在 Bridge 页「测试站」）
+  try { context.subscriptions.push(ocRegisterTestStation(context, bridge, output2)); } catch (error) { output2.appendLine("[test-station] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
   // impl-remote-20261210：界面存活检测（只在远程/网页宿主里，例如 web-shim）：页面关掉或断开太久就停掉 Bridge 隧道
   try { context.subscriptions.push(ocRegisterClientWatch(bridge, output2)); } catch (error) { output2.appendLine("[client-watch] 初始化失败：" + (error instanceof Error ? error.message : String(error))); }
   // floatball-20261125：悬浮球对话面板（窗口在主进程 allde-floatball.mjs，页面 / 接口在 floatball.mjs）
