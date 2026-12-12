@@ -99,11 +99,13 @@ function ocSlimAnnotations(annotations, mode) {
 
 /** Sentences of a description (keeps the terminator). */
 function ocSlimSentences(text) {
-  return String(text ?? "").replace(/\s+/g, " ").trim().match(/[^.!?。！？；;]+(?:[.!?。！？；;]+(?=\s|$)|[。！？；]|$)\s*/g) ?? [];
+  // fix-slim-sentences-20261213: a "." / "!" / "?" / ";" not followed by whitespace (allde.bridge.x, foo.jsonl, v1.2) is part of the
+  // sentence. The old pattern could not consume it, so everything before such a dot was silently dropped from the description.
+  return String(text ?? "").replace(/\s+/g, " ").trim().match(/(?:[^.!?。！？；;]|[.!?;](?!\s|$))+(?:[.!?;]+(?=\s|$)|[。！？；]|$)\s*|[.!?。！？；;]+\s*/g) ?? [];
 }
 
 /** Sentences repeated across several tools (shared preambles such as task-card or path-scope boilerplate). */
-function ocSlimBoilerplate(tools, minTools = 3) {
+function ocSlimBoilerplate(tools, minTools = 2) { // fix-slim-sentences-20261213: run_command/list_directory share the task-card preamble (2 tools)
   const counts = new Map();
   for (const tool of tools) {
     for (const sentence of new Set(ocSlimSentences(tool.description).map((item) => item.trim()).filter((item) => item.length >= 30))) counts.set(sentence, (counts.get(sentence) ?? 0) + 1);
