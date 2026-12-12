@@ -2754,14 +2754,16 @@ var AllDeLanguageModelProvider = class {
       const ocStartedAt = Date.now();
       const ocInEst = Math.max(1, estimatedTokens(messages2));
       let ocOutChars = 0;
-      const ocCountProgress = new Proxy(progress, {
-        get: (target, prop) => prop === "report" ? (part) => {
+      const ocBaseProgress = progress;
+      const ocCountProgress = new Proxy({}, {
+        get: (_, prop) => prop === "report" ? (part) => {
           try {
             if (part && typeof part.value === "string") ocOutChars += part.value.length;
             else if (part instanceof vscode16.LanguageModelToolCallPart) ocOutChars += JSON.stringify(part.input ?? {}).length + (part.name?.length || 0);
           } catch {}
-          return target.report(part);
-        } : typeof target[prop] === "function" ? target[prop].bind(target) : target[prop]
+          return ocBaseProgress.report(part);
+        } : typeof ocBaseProgress[prop] === "function" ? ocBaseProgress[prop].bind(ocBaseProgress) : ocBaseProgress[prop],
+        has: (_, prop) => prop in ocBaseProgress
       });
       try {
         const res = await this.provideLanguageModelChatResponse(model, messages2, { ...options, ocUsageTracked: true }, ocCountProgress, token);
@@ -2802,7 +2804,8 @@ var AllDeLanguageModelProvider = class {
       let ocGemini = this.ocGeminiSchemaRoutes.has(ocGeminiKey) || isGeminiStyleTarget({ model: config2.model, upstreamModel: config2.upstreamModel, arenaKind: config2.arenaKind, baseUrl: config2.baseUrl, providerName: config2.providerName ?? config2.name ?? config2.label });
       if (!ocGemini) {
         let ocReported = false;
-        const tracking = new Proxy(progress, { get: (target, prop) => prop === "report" ? (part) => { ocReported = true; return target.report(part); } : typeof target[prop] === "function" ? target[prop].bind(target) : target[prop] });
+        const ocTrackBase = progress;
+        const tracking = new Proxy({}, { get: (_, prop) => prop === "report" ? (part) => { ocReported = true; return ocTrackBase.report(part); } : typeof ocTrackBase[prop] === "function" ? ocTrackBase[prop].bind(ocTrackBase) : ocTrackBase[prop], has: (_, prop) => prop in ocTrackBase });
         try {
           return await this.provideLanguageModelChatResponse(model, messages2, { ...options, ocGeminiSchemas: "original" }, tracking, token);
         } catch (error) {
@@ -2816,13 +2819,13 @@ var AllDeLanguageModelProvider = class {
       const ocOriginalSchemas = new Map(options.tools.map((tool) => [tool?.name, tool?.inputSchema]));
       options = { ...options, ocGeminiSchemas: "gemini", tools: options.tools.map((tool) => ({ ...tool, name: tool.name, description: tool.description, inputSchema: geminiToolSchema(tool.inputSchema) })) };
       const ocInner = progress;
-      progress = new Proxy(ocInner, { get: (target, prop) => prop === "report" ? (part) => {
+      progress = new Proxy({}, { get: (_, prop) => prop === "report" ? (part) => {
         if (part instanceof vscode16.LanguageModelToolCallPart && ocOriginalSchemas.has(part.name)) {
           const input = restoreGeminiArguments(ocOriginalSchemas.get(part.name), part.input);
           if (input !== part.input) part = new vscode16.LanguageModelToolCallPart(part.callId, part.name, input);
         }
-        return target.report(part);
-      } : typeof target[prop] === "function" ? target[prop].bind(target) : target[prop] });
+        return ocInner.report(part);
+      } : typeof ocInner[prop] === "function" ? ocInner[prop].bind(ocInner) : ocInner[prop], has: (_, prop) => prop in ocInner });
     }
     const headers = { "content-type": "application/json", accept: "text/event-stream" };
     if (config2.apiKey?.trim()) headers.authorization = `Bearer ${config2.apiKey.trim()}`;

@@ -4853,7 +4853,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       const ocMirror = globalThis.__ocTeamChatMirror; let ocMirrorBuf = null;
       if (ocMirror && String(request?.prompt || '').trim() === ocMirror.query && Date.now() - ocMirror.time < 30 * 60e3 /* chat-collab-20261210: Chat 忙时转发会排队，放宽到 30 分钟（按全文精确匹配） */) {
         globalThis.__ocTeamChatMirror = null; ocMirrorBuf = []; const base = stream;
-        stream = new Proxy(base, { get(t, k) { if (k === 'markdown') return v => { try { ocMirrorBuf.push(typeof v === 'string' ? v : v?.value ?? ''); } catch {} return t.markdown(v); }; const x = t[k]; return typeof x === 'function' ? x.bind(t) : x; } });
+        stream = new Proxy({}, { get(_, k) { if (k === 'markdown') return v => { try { ocMirrorBuf.push(typeof v === 'string' ? v : v?.value ?? ''); } catch {} return base.markdown(v); }; const x = base[k]; return typeof x === 'function' ? x.bind(base) : x; }, has(_, k) { return k in base; }, ownKeys() { return Reflect.ownKeys(base); }, getOwnPropertyDescriptor(_, k) { const d = Reflect.getOwnPropertyDescriptor(base, k); return d ? { ...d, configurable: true } : void 0; } });
       }
       // image-md-20261213: 生图模型回复里的远程图片链接（![](https://...)）聊天窗口不渲染、只显示成一串文字，且签名链接 1 小时后失效：下载到本地再显示
       const ocImg = ocLocalizeRemoteImages(stream); stream = ocImg.stream;
@@ -4951,12 +4951,18 @@ function ocLocalizeRemoteImages(base) {
     else emit(s);
   };
   const flush = () => { const p = pending; pending = ""; emit(p); };
-  const stream = new Proxy(base, { get(t, k) {
-    if (k === "markdown") return (v) => { if (typeof v === "string") push(v); else { flush(); run(() => t.markdown(v)); } };
-    const x = t[k];
-    if (typeof x !== "function") return x;
-    return (...args) => { flush(); if (!busy) return x.apply(t, args); queue = queue.then(() => { try { x.apply(t, args); } catch {} }); };
-  } });
+  // 使用非冻结空对象作为 Proxy 目标，避免 VS Code 冻结 ChatResponseStream 的只读不可配置方法（如 externalEdit）触发 Proxy get 不变量报错
+  const stream = new Proxy({}, {
+    get(_, k) {
+      if (k === "markdown") return (v) => { if (typeof v === "string") push(v); else { flush(); run(() => base.markdown(v)); } };
+      const x = base[k];
+      if (typeof x !== "function") return x;
+      return (...args) => { flush(); if (!busy) return x.apply(base, args); const p = queue.then(() => x.apply(base, args)); queue = p.then(() => void 0, () => void 0); return p; };
+    },
+    has(_, k) { return k in base; },
+    ownKeys() { return Reflect.ownKeys(base); },
+    getOwnPropertyDescriptor(_, k) { const d = Reflect.getOwnPropertyDescriptor(base, k); return d ? { ...d, configurable: true } : void 0; }
+  });
   return { stream, drain: async () => { flush(); await queue; } };
 }
 
