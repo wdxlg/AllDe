@@ -2108,7 +2108,7 @@
         },
         "allde.bridge.slimToolSchemasBudget": {
           "type": "number",
-          "default": 8000,
+          "default": 12000,
           "minimum": 1000,
           "description": "工具列表的目标大小（约 token）。"
         },

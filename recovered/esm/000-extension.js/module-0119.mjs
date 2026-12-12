@@ -752,10 +752,10 @@ var BridgeMcpTransport = class {
     try { const value = this.deps.jsonResponse?.(); if (typeof value === "boolean") return value; } catch {}
     return true;
   }
-  /** meow-borrow-20261125 item2: keep the advertised tool list near allde.bridge.slimToolSchemasBudget tokens (default 8000): every name and required parameter stays, prose goes first. */ /*meow:slimm*/
+  /** meow-borrow-20261125 item2: keep the advertised tool list near allde.bridge.slimToolSchemasBudget tokens (default 12000): every name and required parameter stays, prose goes first. */ /*meow:slimm*/
   ocSlimTools(tools) {
     try {
-      const cfg = this.deps.slimToolSchemas?.() ?? { enabled: true, budgetTokens: 8e3 };
+      const cfg = this.deps.slimToolSchemas?.() ?? { enabled: true, budgetTokens: 12e3 };
       if (!cfg || cfg.enabled === false) return tools;
       const key = cfg.budgetTokens + "|" + tools.map((tool) => `${tool.name}:${String(tool.description ?? "").length}:${JSON.stringify(tool.inputSchema ?? {}).length}`).join(",");
       if (this.ocSlimCache?.key === key) return this.ocSlimCache.tools;
