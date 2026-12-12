@@ -4855,13 +4855,17 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         globalThis.__ocTeamChatMirror = null; ocMirrorBuf = []; const base = stream;
         stream = new Proxy(base, { get(t, k) { if (k === 'markdown') return v => { try { ocMirrorBuf.push(typeof v === 'string' ? v : v?.value ?? ''); } catch {} return t.markdown(v); }; const x = t[k]; return typeof x === 'function' ? x.bind(t) : x; } });
       }
+      // image-md-20261213: 生图模型回复里的远程图片链接（![](https://...)）聊天窗口不渲染、只显示成一串文字，且签名链接 1 小时后失效：下载到本地再显示
+      const ocImg = ocLocalizeRemoteImages(stream); stream = ocImg.stream;
       try {
         const runNative = () => runRequest(request, chatContext, stream, token, parallelScope);
         const ocResult = child ? await runtime.agentChats.follow(child, request, token, runNative) : await runNative();
+        try { await ocImg.drain(); } catch {} // image-md-20261213
         // 失败只在对话里显示一次（errorDetails），团队聊天没有 errorDetails，把错误文字同步过去
         if (ocMirrorBuf && ocResult?.errorDetails?.message) { try { ocMirrorBuf.push(`${ocMirrorBuf.length ? '\n\n' : ''}**AllDe failed**\n\n${ocResult.errorDetails.message}`); } catch {} }
         return ocResult;
       } catch (error2) {
+        try { await ocImg.drain(); } catch {} // image-md-20261213
         if (ocMirrorBuf) { try { ocMirrorBuf.push(`${ocMirrorBuf.length ? '\n\n' : ''}**AllDe failed**\n\n${error2 instanceof Error ? error2.message : String(error2)}`); } catch {} }
         throw error2;
       }
@@ -4903,4 +4907,49 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
   }
   return participant;
 }
+
+// image-md-20261213: 把模型回复里的远程图片 markdown 换成本地文件（聊天渲染器禁止远程图片，file: 的 png/jpg 可以显示）
+function ocLocalizeRemoteImages(base) {
+  const IMG = /!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g;
+  let pending = "", queue = Promise.resolve(), busy = 0;
+  const run = (fn) => { if (!busy) { try { fn(); } catch {} return; } queue = queue.then(() => { try { fn(); } catch {} }); };
+  const emit = (text) => { if (text) run(() => base.markdown(text)); };
+  const save = async (url) => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(60e3) });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const ext = buf[0] === 255 && buf[1] === 216 ? "jpg" : buf[0] === 82 && buf[1] === 73 ? "webp" : buf[0] === 71 && buf[1] === 73 ? "gif" : buf[0] === 137 && buf[1] === 80 ? "png" : "";
+    if (!ext) throw new Error("not an image");
+    const root = (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri?.fsPath;
+    const dir = root ? import_node_path_mm.default.join(root, ".allde", "images") : import_node_path_mm.default.join(import_node_os_mm.default.tmpdir(), "allde-images");
+    import_node_fs_mm.default.mkdirSync(dir, { recursive: true });
+    const file = import_node_path_mm.default.join(dir, "image-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + Math.random().toString(36).slice(2, 6) + "." + ext);
+    import_node_fs_mm.default.writeFileSync(file, buf);
+    return vscode19.Uri.file(file);
+  };
+  const image = (alt, url, raw) => {
+    busy++;
+    queue = queue.then(async () => {
+      try { const uri = await save(url); base.markdown("![" + (alt || "image") + "](" + uri.toString() + ")"); try { base.reference?.(uri); } catch {} }
+      catch (e) { try { base.markdown(raw); } catch {} }
+    }).finally(() => { busy--; });
+  };
+  const push = (text) => {
+    let s = pending + text; pending = ""; let last = 0, m; IMG.lastIndex = 0;
+    while ((m = IMG.exec(s))) { emit(s.slice(last, m.index)); image(m[1], m[2], m[0]); last = IMG.lastIndex; }
+    s = s.slice(last);
+    const i = s.lastIndexOf("!");
+    if (i >= 0 && s.length - i < 4000 && /^!(\[[^\]\n]*(\](\([^\s)]*)?)?)?$/.test(s.slice(i))) { emit(s.slice(0, i)); pending = s.slice(i); }
+    else emit(s);
+  };
+  const flush = () => { const p = pending; pending = ""; emit(p); };
+  const stream = new Proxy(base, { get(t, k) {
+    if (k === "markdown") return (v) => { if (typeof v === "string") push(v); else { flush(); run(() => t.markdown(v)); } };
+    const x = t[k];
+    if (typeof x !== "function") return x;
+    return (...args) => { flush(); if (!busy) return x.apply(t, args); queue = queue.then(() => { try { x.apply(t, args); } catch {} }); };
+  } });
+  return { stream, drain: async () => { flush(); await queue; } };
+}
+
 export { normalizeBranchParallel, createBufferedChatStream, parallelBranchLimit, classifyBackgroundCommand, requestBackgroundCommandApproval, cancelParallelBranchesCommand, manageParallelBranchesCommand, chatTaskOwnerFromHistory, collectEnabledMcpTools, boundAttachedReference, referenceLabel, referencePath, referenceKind, serializeExplicitReference, collectPastedImages, serializeExplicitReferences, promptWithReferences, toAgentHistory, normalizeBranchIntent, multiModelEnabled, mergeReasoningEffortSetting, mergeModelReference, maxBranches, mergeReadToolsEnabled, lastUserTurnIndex, turnLabel, buildCanonicalAgentHistory, planBranchRound, selectedModeInstructions, isCheckpointResumePrompt, checkpointIdFromHistory, timeoutKindLabel, dataRecord, collectWorkspacePaths, pushNativeToolCard, registerAllDeNativeChat, import_node_crypto25, vscode19, ALLDE_PARTICIPANT_ID, ALLDE_PRODUCT_LOGO_PATH, BUILTIN_AGENT_TOOL_NAMES, CHAT_TASK_OWNER_METADATA_KEY, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand };
