@@ -28,31 +28,6 @@ const OC_INSIGHTS_CSS = `
 .ins-pfg.warn{fill:var(--vscode-editorWarning-foreground,#cca700)}
 .ins-pfg.err{fill:var(--vscode-errorForeground,#f85149)}
 
-.ins-matrix{max-height:390px;overflow:auto;border:1px solid var(--bd);border-radius:6px;margin:10px 0}
-.ins-matrix table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
-.ins-matrix :is(td,th){text-align:right;white-space:nowrap;padding:8px 10px;border-bottom:1px solid var(--bd)}
-.ins-matrix th{position:sticky;top:0;background:var(--vscode-editor-background);z-index:1;font-weight:500;color:var(--vscode-descriptionForeground)}
-.ins-matrix :is(td,th):first-child{text-align:left;position:sticky;left:0;background:var(--vscode-editor-background);max-width:260px;overflow:hidden;text-overflow:ellipsis}
-.ins-matrix th:first-child{z-index:2}.ins-matrix tr:hover{background:var(--hv)}.ins-matrix tr.quiet{color:var(--vscode-descriptionForeground)}
-.ins-wrap .ins-kpi{padding:12px;border-radius:6px}.ins-wrap .ins-kpi-v{font-size:18px;margin:4px 0}
-.ins-hd select{min-width:0;max-width:100%;width:auto}.ins-hd #insSource{max-width:min(340px,100%)}
-.ins-wrap .ins-tabs{margin:14px 0 6px}.ins-wrap .ins-charts{margin:14px 0}.ins-wrap .ins-qgrid{margin:10px 0}
-.ins-note{font-size:11.5px;line-height:1.7;color:var(--vscode-descriptionForeground)}.ins-wrap summary{cursor:pointer;padding:6px 0}
-.ins-wrap{border:1px solid var(--bd);border-radius:4px;padding:8px 12px;margin-top:12px;background:var(--bg2)}
-.ins-wrap.open{padding:11px 13px}
-.ins-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:24px}
-.ins-wrap.open .ins-hd{margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--bd)}
-.ins-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:10px}
-.ins-tab{font-size:11.5px;padding:2px 8px;border-radius:3px;border:1px solid var(--bd);background:transparent;color:var(--vscode-descriptionForeground);cursor:pointer}
-.ins-tab:hover{background:var(--hv);color:var(--vscode-foreground)}
-.ins-tab.on{background:color-mix(in srgb,var(--vscode-button-background) 14%,transparent);border-color:var(--vscode-focusBorder,var(--vscode-button-background));color:var(--vscode-foreground);font-weight:600}
-
-.ins-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;margin-bottom:10px}
-.ins-kpi{border:1px solid var(--bd);border-radius:4px;padding:8px 10px;background:var(--vscode-editor-background)}
-.ins-kpi-k{font-size:11px;color:var(--vscode-descriptionForeground)}
-.ins-kpi-v{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px}
-.ins-kpi-s{font-size:11px;color:var(--vscode-descriptionForeground);margin-top:2px}
-
 .ins-qgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;margin-bottom:10px}
 .ins-qcard{border:1px solid var(--bd);border-radius:4px;padding:8px 10px;background:var(--vscode-editor-background);cursor:pointer;transition:border-color .12s}
 .ins-qcard:hover{border-color:color-mix(in srgb,var(--vscode-foreground) 26%,transparent)}
@@ -62,38 +37,137 @@ const OC_INSIGHTS_CSS = `
 .ins-qfree{font-size:11px;color:var(--vscode-charts-green,#3fb950)}
 .ins-qmeta{font-size:11px;color:var(--vscode-descriptionForeground);margin-top:3px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
 
-.ins-charts{display:grid;grid-template-columns:1.35fr 1fr;gap:8px}
-@media (max-width:780px){.ins-charts{grid-template-columns:1fr}}
-.ins-cbox{border:1px solid var(--bd);border-radius:4px;padding:9px 11px;background:var(--vscode-editor-background)}
-.ins-chd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px}
-.ins-ctitle{font-weight:600;color:var(--vscode-foreground)}
-.ins-leg{display:flex;align-items:center;gap:9px;font-size:11px;color:var(--vscode-descriptionForeground);flex-wrap:wrap}
-.ins-lg{display:inline-flex;align-items:center;gap:4px}
-.ins-svg{display:block;width:100%;height:auto;overflow:visible}
-.ins-gridline{stroke:color-mix(in srgb,var(--vscode-foreground) 9%,transparent);stroke-width:1}
-.ins-axis{fill:var(--vscode-descriptionForeground);font-size:10px;font-variant-numeric:tabular-nums}
-.ins-bar-in{fill:var(--vscode-charts-blue,#3794ff);opacity:.85}
-.ins-bar-out{fill:var(--vscode-charts-purple,#b180d7);opacity:.85}
-.ins-bar-cache{fill:var(--vscode-charts-green,#3fb950);opacity:.75}
-.ins-bar-group:hover rect{opacity:1}
-.ins-area{fill:color-mix(in srgb,var(--vscode-charts-blue,#3794ff) 14%,transparent)}
-.ins-line{fill:none;stroke:var(--vscode-charts-blue,#3794ff);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.ins-pt{fill:var(--vscode-charts-blue,#3794ff)}
-.ins-mbar{fill:color-mix(in srgb,var(--vscode-charts-blue,#3794ff) 72%,transparent)}
-.ins-mlbl{fill:var(--vscode-foreground);font-size:11px}
-.ins-mval{fill:var(--vscode-descriptionForeground);font-size:10.5px;font-variant-numeric:tabular-nums}
-
 .mu-qstrip{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:5px;font-size:11px}
 .mu-pbar-inline{width:56px;height:3px;display:inline-block;vertical-align:middle}
-.ins-presets{grid-column:1 / -1;display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:2px 0 6px;padding-bottom:8px;border-bottom:1px solid var(--bd)}
-.ins-preset{font-size:11.5px;line-height:20px;padding:1px 8px;border-radius:3px;background:var(--vscode-editor-background);border:1px solid var(--bd)}
-.ins-preset:hover{border-color:var(--vscode-focusBorder)}
-.ins-rec-hint{grid-column:1 / -1;margin-top:4px;padding:5px 9px;border-radius:4px;border:1px solid color-mix(in srgb,var(--vscode-textLink-foreground,#3794ff) 30%,var(--bd));background:color-mix(in srgb,var(--vscode-textLink-foreground,#3794ff) 6%,transparent);font-size:11.5px;color:var(--vscode-foreground);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+:root{
+ --mp-line:color-mix(in srgb,var(--vscode-foreground) 11%,transparent);
+ --mp-card:color-mix(in srgb,var(--vscode-foreground) 4%,var(--vscode-editor-background));
+ --mp-muted:var(--vscode-descriptionForeground,#98989e);
+ --mp-lilac:#adb9ff;--mp-red:#fd947f;
+ --mp-track:color-mix(in srgb,var(--vscode-foreground) 5%,transparent);
+ --mp-active:color-mix(in srgb,var(--vscode-foreground) 14%,transparent);
+}
+body:is(.vscode-light,.vscode-high-contrast-light){--mp-lilac:#495ec1;--mp-red:#ba4233}
+body .vs-topbar{border:0;margin-bottom:16px;padding:0}
+body .vs-tabs,.mp-seg{display:inline-flex;align-items:center;flex-wrap:wrap;background:var(--mp-track);gap:2px;padding:3px;border-radius:9px}
+body .vs-tabs .vs-tab,#insightsWrap .mp-seg button{
+ border:none!important;box-shadow:none!important;background:none!important;color:var(--mp-muted)!important;
+ padding:0 10px!important;min-width:0;height:27px!important;font-size:12px;border-radius:6px!important;white-space:nowrap
+}
+body .vs-tabs .vs-tab:hover,#insightsWrap .mp-seg button:hover{background:var(--mp-track)!important}
+body .vs-tabs .vs-tab.on,#insightsWrap .mp-seg [aria-pressed=true]{background:var(--mp-active)!important;color:var(--vscode-foreground)!important;font-weight:600}
+.vs-tabs .vs-tab .vs-count{background:none!important;padding:0}
+body :is(#form,#insightsWrap) :is(select,input):not([type=checkbox]):not([type=radio]){border-radius:7px;height:30px}
+body :is(#form,#insightsWrap) select{cursor:pointer}
+@supports (appearance:base-select){
+ body :is(#form,#insightsWrap) select,body :is(#form,#insightsWrap) select::picker(select){appearance:base-select}
+ body :is(#form,#insightsWrap) select{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 10px}
+ body :is(#form,#insightsWrap) select::picker-icon{color:var(--mp-muted);font-size:10px}
+ body :is(#form,#insightsWrap) select::picker(select){background:var(--mp-card);color:var(--vscode-foreground);border:1px solid var(--mp-line);box-shadow:0 6px 20px #0003;border-radius:10px;padding:5px;max-height:320px;max-width:94vw;overflow:auto}
+ body :is(#form,#insightsWrap) option{padding:6px 10px;gap:8px;border-radius:6px;font-size:12px}
+ body :is(#form,#insightsWrap) option:hover{background:var(--mp-track)}
+ body :is(#form,#insightsWrap) option:checked{color:var(--mp-lilac);background:color-mix(in srgb,var(--mp-lilac) 12%,transparent)}
+}
+body[data-page=providers]:has(#form:not(.hidden)) :is(.vs-search,.vs-acts),body[data-page=insights] #arenaBanner:not(:has(#insInstance)){display:none!important}
+body #form{padding:16px 18px 0!important;gap:12px 18px;background:var(--mp-card)!important;border-radius:12px!important;border-color:var(--mp-line)!important}
+body #form>.f-hd{justify-content:flex-start;flex-wrap:wrap;border:0;padding:0;margin:0 0 3px}
+#form>.f-hd #formTitle{white-space:nowrap;font-size:15px}
+#form .ins-rec-hint{font-size:11px;color:var(--mp-lilac)}
+#form #fPresets{margin-left:auto;width:auto!important;max-width:47%;font-size:12px}
+body #form>.mhd{border-top:1px solid var(--mp-line);padding-top:12px;margin:3px 0 0!important;flex-wrap:wrap}
+.mhd .catalog-bar{flex:0 1 380px;min-width:0}
+#form .catalog-bar select{width:106px!important}
+body #form #fFetch{border-radius:7px!important;height:30px}
+body #form #fModelList{margin:0!important;border-radius:8px;border-color:var(--mp-line);max-height:clamp(174px,calc(100vh - 374px),560px);overflow:auto}
+body #fModelList>.mrow{border-top-color:var(--mp-line)!important;padding:4px 8px!important}
+body #fModelList .mrow .msum{display:none}
+#fModelList .mp-kind{color:var(--mp-lilac);font-size:11px;min-width:36px;text-align:center;padding:2px 4px;border-radius:4px;background:color-mix(in srgb,var(--mp-lilac) 9%,transparent)}
+body #form>.f-foot{background:var(--mp-card);margin:0!important;padding:10px 0 12px;z-index:3;border:0}
+#form>.f-foot button{min-width:72px;border-radius:7px;height:30px}
+#form>.f-foot #fSave{background:var(--mp-lilac)!important;color:var(--vscode-editor-background)!important}
+#insightsWrap{font-variant-numeric:tabular-nums;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);padding-bottom:14px}
+#insightsWrap [hidden],#insightsWrap.hidden{display:none!important}
+.mp-title,.ins-hd,.mp-line{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.mp-title,.mp-line{justify-content:space-between}
+.mp-title strong{font-size:19px;font-weight:600}
+.ins-hd select{min-width:0;max-width:min(235px,100%);width:auto}
+.ins-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--mp-line);border-radius:11px;overflow:hidden;gap:1px;background:var(--mp-line)}
+.ins-kpis:has(>:last-child:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+.ins-kpi{background:var(--mp-card);display:grid;gap:5px;padding:12px 14px;font-size:12px;color:var(--mp-muted)}
+.ins-kpi b{font-size:21px;color:var(--vscode-foreground);font-weight:600;letter-spacing:-.6px}
+#insightsWrap small,.ins-note,.mp-meta{font-size:11.5px;color:var(--mp-muted);line-height:1.6}
+.ins-note{margin:-4px 0 1px}
+.ins-charts{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}
+.mp-panel,#insightsWrap .ins-qcard{min-width:0;background:var(--mp-card);border-radius:11px;padding:13px 16px;border:1px solid var(--mp-line)}
+.mp-panel>.mp-line{min-height:30px}
+.mp-panel .mp-meta{margin:3px 0 2px}
+#insightsWrap .mp-panel .mp-seg button{height:23px!important;font-size:11.5px;padding:0 8px!important}
+.mp-dot{display:inline-block;background:var(--mp-red);width:7px;height:7px;border-radius:50%;margin:0 2px}
+.mp-bars{display:block;overflow:visible;width:100%;height:126px}
+.mp-ring button svg{width:9px;height:9px}
+.mp-ring>svg{height:auto}
+.mp-share{width:54px;height:4px}
+#insSearch{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--mp-line);padding:0 10px}
+#insSearch:focus{outline:1px solid var(--mp-lilac)}
+.mp-bars text,.mp-ring .mp-caption{fill:var(--mp-muted);font-size:11px;font-weight:400}
+.mp-bars g:hover{opacity:.7}
+.mp-ring{display:flex;align-items:center;gap:4%;min-height:150px;justify-content:center}
+.mp-ring>svg{width:33%;max-width:136px;flex:none}
+.mp-ring text{fill:var(--vscode-foreground);font-size:23px;font-weight:600}
+.mp-ring>div{flex:1;min-width:0}
+#insightsWrap .mp-ring button,#insightsWrap .ins-matrix button{color:inherit;background:none;border:0;box-shadow:none;min-width:0;padding:0;height:auto;font-size:inherit;opacity:1}
+#insightsWrap .mp-ring button{display:grid;align-items:center;grid-template-columns:auto 1fr auto 46px;gap:8px;width:100%;padding:5px;text-align:left;font-size:12px}
+#insightsWrap .mp-ring button:disabled{cursor:default}
+#insightsWrap .mp-ring button:hover:enabled{background:var(--mp-track)}
+.mp-ring button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-ring button small{text-align:right}
+.mp-list-head{margin-top:4px}
+#insSearch{width:158px;max-width:100%;margin-left:auto}
+.ins-matrix{max-height:430px;overflow:auto;border:1px solid var(--mp-line);border-radius:10px}
+.ins-matrix table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
+.ins-matrix :is(td,th){text-align:right;white-space:nowrap;padding:10px 14px;max-width:315px;overflow:hidden;text-overflow:ellipsis}
+.ins-matrix th{position:sticky;z-index:1;top:0;background:var(--mp-card);color:var(--mp-muted);font-weight:500}
+.ins-matrix :is(td,th):first-child{text-align:left}
+.ins-matrix td{border-top:1px solid var(--mp-line)}
+.ins-matrix tr:hover{background:var(--mp-track)}
+#insightsWrap .ins-matrix button:hover,#insightsWrap .ins-matrix .mp-link{color:var(--mp-lilac)}
+.ins-matrix [data-expand]{max-width:100%;display:block;overflow:hidden;text-overflow:ellipsis;text-align:left;white-space:nowrap}
+.ins-matrix i{font:16px/12px sans-serif;display:inline-block;color:var(--mp-muted);margin-right:9px}
+.ins-matrix [aria-expanded=true] i{transform:rotate(90deg)}
+.ins-matrix .quiet{color:var(--mp-muted)}
+.mp-bad{color:var(--mp-red)}
+.mp-share{margin-right:12px;vertical-align:middle}
+.mp-detail-row td{background:var(--mp-card);white-space:normal;max-width:none}
+.mp-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:12px;color:var(--mp-muted);padding:6px 0}
+.mp-details b{display:block;margin-top:4px;color:var(--vscode-foreground)}
+.mp-none{text-align:center;padding:25px;color:var(--mp-muted)}
+@media(max-width:1020px){
+ .ins-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .ins-charts{grid-template-columns:1.2fr 1fr}
+ #insightsWrap .mp-seg button{padding:0 7px!important}
+}
+@media(max-width:850px){
+ .ins-charts{grid-template-columns:1fr}
+ .ins-matrix :is(td,th){padding:9px 8px}
+ .mp-share{display:none}
+}
+@media(max-width:680px){
+ body #form{padding:12px 10px 0!important;gap:8px}
+ #form .catalog-bar{order:3;flex-basis:100%}
+ #form .ins-rec-hint{display:none}
+ .ins-kpis,.ins-kpis:has(>:last-child:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ins-kpi{padding:10px}
+ .mp-panel{padding:10px}
+ .mp-ring button small{display:none}
+ #insightsWrap .mp-ring button{grid-template-columns:auto 1fr auto}
+ .ins-hd select{max-width:100%;flex:1 1 140px}
+}
 `;
 
 const OC_INSIGHTS_JS = `
 let INS_DAYS=14,INS_DIM="mode",INS_INSTANCE=-1;
-let INS_TAB="auto",INS_RANGE="14d",INS_LOADING=false,INS_ARENA_POOLS=false;
+let INS_TAB="auto",INS_LOADING=false,INS_ARENA_POOLS=false;
 const INS_IC={
   refresh:'<span class="ins-vi" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.5-3.8"/><path d="M13.5 2.4v2.4h-2.4"/></svg></span>',
   chart:'<span class="ins-vi" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13.5h12M4.5 13.5v-5M8 13.5v-9M11.5 13.5v-7"/></svg></span>',
@@ -153,98 +227,9 @@ function ocRenderArenaBanner(){
     +(state.arenaOverview?.assistants?.length>1?'<select id="insInstance" aria-label="切换助手">'+state.arenaOverview.assistants.map((a,i)=>'<option value="'+i+'"'+(a.port===ov.port&&a.brand===ov.brand?' selected':'')+'>'+esc(a.brand)+' · '+esc(a.port)+'</option>').join("")+'</select>':"")
     +'<span class="grow"></span>'
     +(pools.length?'<button class="ghost sm" data-arena-pools="1">'+(INS_ARENA_POOLS?"收起号池":"号池 ("+pools.length+")")+'</button>':'')
-    +'<button class="ghost sm" data-arena-chart="1">网关图表</button>'
+    +(OC_VTAB==="insights"?"":'<button class="ghost sm" data-arena-chart="1">用量统计</button>')
     +'<button class="sm primary" data-arena-sync="1">'+(hasArenaProv?"同步助手":"一键接入")+'</button>'
     +'</div>'+poolHtml;
-}
-
-function ocSvgDailyChart(daily,titleSuffix){
-  const rows=Array.isArray(daily)&&daily.length?daily:[];
-  const W=540,H=168,padL=42,padR=10,padT=14,padB=26;
-  const plotW=W-padL-padR,plotH=H-padT-padB;
-  const maxTok=Math.max(100,...rows.map(r=>r.totalTokens||0));
-  const stepX=rows.length?plotW/rows.length:plotW;
-  const barW=Math.max(8,Math.min(24,Math.floor(stepX*0.62)));
-  let grids="",bars="",labels="";
-  for(let g=0;g<=3;g++){
-    const y=Math.round(padT+plotH*(1-g/3));
-    const v=g===0?"0":ocFmtNum(maxTok*(g/3));
-    grids+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" class="ins-gridline"/>'
-      +'<text x="'+(padL-6)+'" y="'+(y+3)+'" text-anchor="end" class="ins-axis">'+esc(v)+'</text>';
-  }
-  rows.forEach((r,i)=>{
-    const cx=Math.round(padL+i*stepX+stepX/2);
-    const x=Math.round(cx-barW/2);
-    const inT=r.inputTokens||0,outT=r.outputTokens||0,caT=r.cachedTokens||0;
-    const sum=r.totalTokens??(inT+outT);
-    const hTotal=sum>0?Math.max(2,Math.round((sum/maxTok)*plotH)):0;
-    const hCache=sum>0?Math.round((Math.min(caT,sum-outT)/sum)*hTotal):0;
-    const hOut=sum>0?Math.round((outT/sum)*hTotal):0;
-    const hIn=Math.max(0,hTotal-hCache-hOut);
-    let yCur=padT+plotH;
-    let rects='<rect x="'+x+'" y="'+padT+'" width="'+barW+'" height="'+plotH+'" fill="transparent"/>';
-    if(hIn>0){yCur-=hIn;rects+='<rect x="'+x+'" y="'+yCur+'" width="'+barW+'" height="'+hIn+'" rx="2" class="ins-bar-in"/>';}
-    if(hOut>0){yCur-=hOut;rects+='<rect x="'+x+'" y="'+yCur+'" width="'+barW+'" height="'+hOut+'" rx="2" class="ins-bar-out"/>';}
-    if(hCache>0){yCur-=hCache;rects+='<rect x="'+x+'" y="'+yCur+'" width="'+barW+'" height="'+hCache+'" rx="2" class="ins-bar-cache"/>';}
-    const tip=r.date+"\\n总 Token: "+ocFmtNum(sum)+"（输入 "+ocFmtNum(inT)+" / 输出 "+ocFmtNum(outT)+(caT?" / 缓存 "+ocFmtNum(caT):"")+"）\\n请求: "+(r.requests||0)+" 次"+(r.errors?"（失败 "+r.errors+"）":"")+(r.costUsd?"\\n预估费用: $"+Number(r.costUsd).toFixed(4):"");
-    bars+='<g class="ins-bar-group"><title>'+esc(tip)+'</title>'+rects+'</g>';
-    if(i%2===0||i===rows.length-1){
-      labels+='<text x="'+cx+'" y="'+(H-7)+'" text-anchor="middle" class="ins-axis">'+esc(String(r.date||"").slice(5))+'</text>';
-    }
-  });
-  return '<div class="ins-cbox"><div class="ins-chd"><span class="ins-ctitle">近 '+rows.length+' 天 Token 趋势'+(titleSuffix?' · '+esc(titleSuffix):'')+'</span>'
-    +'<div class="ins-leg"><span class="ins-lg"><svg width="8" height="8"><rect width="8" height="8" rx="2" class="ins-bar-in"/></svg>输入</span>'
-    +'<span class="ins-lg"><svg width="8" height="8"><rect width="8" height="8" rx="2" class="ins-bar-out"/></svg>输出</span>'
-    +'<span class="ins-lg"><svg width="8" height="8"><rect width="8" height="8" rx="2" class="ins-bar-cache"/></svg>缓存命中</span></div></div>'
-    +'<svg class="ins-svg" viewBox="0 0 '+W+' '+H+'">'+grids+bars+labels+'</svg></div>';
-}
-
-function ocSvgHourlyAndModels(hourly,topModels){
-  const hrs=Array.isArray(hourly)&&hourly.length?hourly:[];
-  const mods=Array.isArray(topModels)?topModels.slice(0,5):[];
-  if(INS_RANGE==="24h"||!mods.length){
-    const W=420,H=168,padL=34,padR=10,padT=14,padB=26;
-    const plotW=W-padL-padR,plotH=H-padT-padB;
-    const maxReq=Math.max(4,...hrs.map(h=>h.requests||0));
-    let grids="",pts=[],dots="",labels="";
-    for(let g=0;g<=2;g++){
-      const y=Math.round(padT+plotH*(1-g/2));
-      grids+='<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" class="ins-gridline"/>'
-        +'<text x="'+(padL-5)+'" y="'+(y+3)+'" text-anchor="end" class="ins-axis">'+Math.round(maxReq*(g/2))+'</text>';
-    }
-    hrs.forEach((h,i)=>{
-      const x=Math.round(padL+(hrs.length>1?(i/(hrs.length-1))*plotW:plotW/2));
-      const y=Math.round(padT+plotH*(1-(h.requests||0)/maxReq));
-      pts.push(x+","+y);
-      if((h.requests||0)>0){
-        dots+='<circle cx="'+x+'" cy="'+y+'" r="3" class="ins-pt"><title>'+esc(h.hour+" · "+h.requests+" 次 · "+ocFmtNum(h.tokens||0)+" tok")+'</title></circle>';
-      }
-      if(i%4===0||i===hrs.length-1){
-        labels+='<text x="'+x+'" y="'+(H-7)+'" text-anchor="middle" class="ins-axis">'+esc(String(h.hour||"").slice(0,2))+'时</text>';
-      }
-    });
-    const area=pts.length?('<polygon points="'+padL+','+(padT+plotH)+' '+pts.join(" ")+' '+(W-padR)+','+(padT+plotH)+'" class="ins-area"/><polyline points="'+pts.join(" ")+'" class="ins-line"/>'):"";
-    return '<div class="ins-cbox"><div class="ins-chd"><span class="ins-ctitle">近 24 小时调用频次（次/小时）</span><button class="ghost sm" data-toggle-right="models">'+(mods.length?"切换模型排行":"24h 实时")+'</button></div>'
-      +'<svg class="ins-svg" viewBox="0 0 '+W+' '+H+'">'+grids+area+dots+labels+'</svg></div>';
-  }
-
-  const W=420,H=168;
-  const maxM=Math.max(1,...mods.map(m=>m.tokens||m.requests||1));
-  let rowsSvg="";
-  mods.forEach((m,idx)=>{
-    const y=12+idx*30;
-    const val=m.tokens||0;
-    const bw=Math.max(4,Math.round(((val||m.requests||1)/maxM)*185));
-    const shortName=String(m.model||"").length>24?String(m.model).slice(0,23)+"…":String(m.model||"");
-    const rightTxt=ocFmtNum(val)+" tok · "+(m.requests||0)+"次";
-    rowsSvg+='<g><title>'+esc(m.model+" · 请求 "+(m.requests||0)+" 次 · Token "+ocFmtNum(val)+(m.avgTtfbMs?" · 首字 "+m.avgTtfbMs+"ms":"")+(m.costUsd?" · $"+m.costUsd:""))+'</title>'
-      +'<text x="4" y="'+(y+11)+'" class="ins-mlbl">'+esc(shortName)+'</text>'
-      +'<rect x="148" y="'+(y+1)+'" width="185" height="12" rx="4" class="ins-pbg"/>'
-      +'<rect x="148" y="'+(y+1)+'" width="'+bw+'" height="12" rx="4" class="ins-mbar"/>'
-      +'<text x="416" y="'+(y+11)+'" text-anchor="end" class="ins-mval">'+esc(rightTxt)+'</text></g>';
-  });
-  return '<div class="ins-cbox"><div class="ins-chd"><span class="ins-ctitle">热门模型 Token 消耗排行</span><button class="ghost sm" data-toggle-right="24h">切换 24h 曲线</button></div>'
-    +'<svg class="ins-svg" viewBox="0 0 '+W+' '+H+'">'+rowsSvg+'</svg></div>';
 }
 
 function ocAggregateProvidersUsage(provs){
@@ -261,14 +246,15 @@ function ocAggregateProvidersUsage(provs){
     inTok+=u.inputTokens||0;outTok+=u.outputTokens||0;caTok+=u.cachedTokens||0;
     writeTok+=u.cacheWriteTokens||0;
     todayReq+=u.todayRequests||0;todayTok+=u.todayTokens||0;
-    for(const d of u.daily||[]){
+    for(const d of u.monthDaily||u.daily||[]){
       const cur=byDate.get(d.date)||{date:d.date,requests:0,errors:0,inputTokens:0,outputTokens:0,cachedTokens:0,totalTokens:0};
       cur.requests+=d.requests||0;cur.errors+=d.errors||0;cur.inputTokens+=d.inputTokens||0;cur.outputTokens+=d.outputTokens||0;cur.cachedTokens+=d.cachedTokens||0;cur.totalTokens+=d.totalTokens||0;
+      cur.cacheWriteTokens=(cur.cacheWriteTokens||0)+(d.cacheWriteTokens||0);
       byDate.set(d.date,cur);
     }
     for(const h of u.hourly||[]){
       const cur=byHour.get(h.hour)||{hour:h.hour,requests:0,tokens:0};
-      cur.requests+=h.requests||0;cur.tokens+=h.tokens||0;
+      cur.requests+=h.requests||0;cur.tokens+=h.tokens||0;cur.errors=(cur.errors||0)+(h.errors||0);
       byHour.set(h.hour,cur);
     }
     for(const m of u.topModels||[]){
@@ -286,52 +272,129 @@ function ocAggregateProvidersUsage(provs){
   };
 }
 
-const insDims={mode:"运行模式",model:"实际模型",requested:"请求模型",group:"路由组",protocol:"协议",scope:"授权分类",status:"状态码"};
+const insDims={mode:"运行模式",model:"实际模型",requested:"请求模型",kind:"模型类型",group:"路由组",protocol:"协议",scope:"授权分类",status:"状态码",outcome:"结果",transport:"传输"};
+const insColors=["#9788f3","#55b5e8","#49c7a3","#f2b35b","#ed83ab","#8196da","#777888"];
+let insMode="",insChart="requests",insOrder="requests",insQuery="",insView="overview",insFail=false,insAsc=false;
 function insMs(n){return n==null?"—":n>=1000?(n/1000).toFixed(2)+" s":n+" ms";}
-function insRate(r){return r.requests?((1-(r.errors||0)/r.requests)*100).toFixed(1)+"%":"—";}
+function insRate(r){return r.requests?(100-100*(r.errors||0)/r.requests).toFixed(1)+"%":"—";}
 function insCost(r){return r.priced?"$"+r.cost.toFixed(4)+(r.priced<r.requests?" *":""):"—";}
-function insTokens(r){return r.requests&&r.missingUsage===r.requests?"—":ocFmtNum(r.input+r.output);}
-function insTable(report,models){
-  const rows=report?report[INS_DIM]:(models||[]).map(m=>({...m,label:m.model,input:m.inputTokens||0,output:m.outputTokens||0,read:m.cachedTokens||0,write:m.cacheWriteTokens||0}));
-  if(!rows?.length)return '<div class="vs-empty">所选范围暂无记录</div>';
-  const heads=[report?insDims[INS_DIM]:"本地模型 · 累计","请求","失败","成功率","输入","输出","缓存读"];
-  heads.push("缓存写");
-  if(report)heads.push("重试","首字 P50","首字 P95","总耗时 P95","费用","流式","零 Token");
-  return '<div class="ins-matrix"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>{
-    const values=[r.label,r.requests,r.errors||0,insRate(r),ocFmtNum(r.input),ocFmtNum(r.output),ocFmtNum(r.read)];
-    values.push(ocFmtNum(r.write));
-    if(report)values.push(r.retries,insMs(r.p50),insMs(r.p95),insMs(r.elapsed),insCost(r),r.stream,r.missingUsage);
-    return '<tr class="'+(!r.requests?'quiet':'')+'">'+values.map((v,i)=>'<td title="'+esc(v)+'">'+esc(!r.requests&&i>1?"—":v)+'</td>').join("")+'</tr>';
-  }).join("")+'</tbody></table></div>';
+function insN(n){return n==null?"—":Number(n).toLocaleString("zh-CN");}
+function insMetric(r,key){
+  if(key==="tokens")return r.requests&&r.requests===r.missingUsage?null:r.tokens??(r.input+r.output);
+  if(key==="rate")return r.requests?1-r.errors/r.requests:null;
+  if(key==="cost"&&!r.priced)return null;
+  return r[key];
+}
+function insSelect(id,label,values,current){
+  return '<select id="'+id+'" aria-label="'+label+'">'+values.map(([value,title])=>'<option value="'+esc(value)+'"'+(current===value?" selected":"")+'>'+esc(title)+'</option>').join("")+'</select>';
+}
+function insSeg(attr,values,value){
+  return '<div class="mp-seg">'+values.map(([id,name])=>'<button type="button" data-'+attr+'="'+esc(id)+'" aria-pressed="'+(id===value)+'">'+esc(name)+'</button>').join("")+'</div>';
+}
+function insTrend(series,metric,full){
+  const opts=[["requests","请求"],["tokens","Token"],["errors","失败"],...(full?[["p95","首字"],["cost","费用"]]:[])];
+  const vals=series.map(d=>insMetric(d,metric)),peak=vals.some(n=>n!=null)?Math.max(0,...vals.map(n=>n||0)):null;
+  const fmt=n=>n==null?"—":metric==="p95"?insMs(n):metric==="cost"?"$"+n.toFixed(4):ocFmtNum(n);
+  let ticks="";
+  const bars=series.map((r,i)=>{
+    const x=100*(i+.5)/series.length,v=vals[i];
+    const h=peak&&v?Math.max(2,v/peak*94):0;
+    const fail=metric==="requests"&&v?h*r.errors/v:0;
+    const width=Math.min(8,63/series.length);
+    const tip=[r.label,insN(r.requests)+" 次请求",insN(r.errors)+" 次失败",(insMetric(r,"tokens")==null?"未上报用量":insN(insMetric(r,"tokens"))+" Token"),full?"首字 P95 "+insMs(r.p95)+" · "+insCost(r):""].filter(Boolean).join("  ·  ");
+    const label=r.label.length===10?r.label.slice(5):r.label;
+    if(i===0||i===series.length-1||(i%Math.ceil(series.length/6)===0&&i<series.length-2))ticks+='<text x="'+x+'%" y="119" text-anchor="'+(!i?"start":i===series.length-1?"end":"middle")+'">'+esc(label)+'</text>';
+    const rect=(height,y,fill)=>'<rect x="'+(x-width/2)+'%" y="'+y+'" width="'+width+'%" height="'+height+'" rx="2" fill="'+fill+'"/>';
+    return '<g><title>'+esc(tip)+'</title>'+rect(99,1,"transparent")+rect(h,100-h,metric==="errors"?"var(--mp-red)":"var(--mp-lilac)")+(fail?rect(fail,100-h,"var(--mp-red)"):"")+'</g>';
+  }).join("");
+  return '<section class="mp-panel"><div class="mp-line"><strong>用量趋势</strong>'+insSeg("metric",opts,metric)+'</div><div class="mp-meta">峰值 '+esc(fmt(peak))+(metric==="requests"?'　<i class="mp-dot"></i> 失败请求':"")+'</div><svg class="mp-bars" width="100%" height="126" role="img" aria-label="用量趋势">'+[6,53,100].map(y=>'<line x1="0" x2="100%" y1="'+y+'" y2="'+y+'" stroke="var(--mp-line)"/>').join("")+bars+ticks+'</svg></section>';
+}
+function insRing(rows,mode){
+  const sorted=rows.filter(r=>r.requests).sort((a,b)=>b.requests-a.requests);
+  const sum=sorted.reduce((n,r)=>n+r.requests,0);
+  const shown=sorted.slice(0,4);
+  if(sorted.length>4)shown.push({label:"其他 "+(sorted.length-4)+" 项",requests:sorted.slice(4).reduce((n,r)=>n+r.requests,0)});
+  let arc="",offset=0;
+  const legend=shown.map((r,j)=>{
+    const pct=r.requests*100/sum,color=insColors[j];
+    arc+='<circle cx="60" cy="60" r="49" pathLength="100" fill="none" stroke="'+color+'" stroke-width="13" stroke-dasharray="'+Math.max(.04,pct-Math.min(pct*.12,.55))+' 100" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 60 60)"><title>'+esc(r.label+" · "+insN(r.requests)+" 次")+'</title></circle>';
+    offset+=pct;
+    return '<button '+(mode&&r.key?'data-scope="'+esc(r.key)+'"':'disabled')+' title="'+esc(r.label)+'"><svg width="9" height="9"><circle cx="4.5" cy="4.5" r="4" fill="'+color+'"/></svg><span>'+esc(r.label)+'</span><b>'+insN(r.requests)+'</b><small>'+(pct<.1?"&lt;0.1":pct.toFixed(1))+'%</small></button>';
+  }).join("");
+  return '<section class="mp-panel"><div class="mp-line"><strong>'+(mode?"模式分布":"模型分布")+'</strong><small>按请求量</small></div><div class="mp-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="49" fill="none" stroke="var(--mp-line)" stroke-width="13"/>'+arc+'<text x="60" y="59" text-anchor="middle">'+sorted.length+'</text><text x="60" y="75" text-anchor="middle" class="mp-caption">'+(mode?"活跃模式":"活跃模型")+'</text></svg><div>'+ (legend||"暂无调用")+'</div></div></section>';
+}
+function insDetails(r,full){
+  const fields=[["输入",insN(r.input)],["输出",insN(r.output)],["缓存读",insN(r.read)],["缓存写",insN(r.write)]];
+  if(full)fields.push(["首字中位数",insMs(r.p50)],["总耗时 P95",insMs(r.elapsed)],["重试",insN(r.retries)],["流式",insN(r.stream)],["零用量",insN(r.missingUsage)],["已计价",insN(r.priced)+" / "+insN(r.requests)]);
+  return '<div class="mp-details">'+fields.map(([k,v])=>'<span>'+k+'<b>'+esc(v)+'</b></span>').join("")+'</div>';
+}
+function insTable(rows,full,summary){
+  const heads=[["label",full?insDims[INS_DIM]:"本地模型 · 累计"],["requests","请求量"],["tokens","Token"],["rate","成功率"],["errors","失败"],...(full?[["p95","首字 P95"],["cost","费用"]]:[])];
+  if(!heads.some(([k])=>k===insOrder))insOrder="requests";
+  const data=rows.slice().sort((a,b)=>{
+    const x=insMetric(a,insOrder),y=insMetric(b,insOrder);
+    if(x==null||y==null)return (x==null)-(y==null);
+    return (insAsc?1:-1)*(typeof x==="string"?x.localeCompare(y,"zh-CN"):x-y);
+  });
+  const thead=heads.map(([key,title])=>'<th><button data-sort="'+key+'">'+title+(insOrder===key?(insAsc?" ↑":" ↓"):"")+'</button></th>').join("");
+  const trs=data.map((r,j)=>{
+    const count=insMetric(r,"tokens"),w=summary.requests?100*r.requests/summary.requests:0;
+    const meter='<svg class="mp-share" width="54" height="4"><rect width="100%" height="4" rx="2" fill="var(--mp-line)"/><rect width="'+(r.requests?Math.max(w,2):0)+'%" height="4" rx="2" fill="var(--mp-lilac)"/></svg>';
+    const extra=full&&INS_DIM==="mode"&&r.requests&&!insMode?'<button class="mp-link" data-scope="'+esc(r.key)+'">仅查看此模式 ›</button>':"";
+    return '<tr class="mp-record'+(!r.requests?' quiet':'')+'" data-match="'+esc(r.label.toLowerCase())+'"><td><button data-expand="'+j+'" aria-expanded="false" title="'+esc(r.label)+'"><i>›</i>'+esc(r.label)+'</button></td><td>'+meter+insN(r.requests)+'</td><td title="'+(count==null?'未上报用量':insN(count))+'">'+(r.requests&&r.missingUsage!==r.requests?ocFmtNum(count):"—")+'</td><td>'+insRate(r)+'</td><td class="'+(r.errors?"mp-bad":"")+'">'+insN(r.errors)+'</td>'+(full?'<td>'+insMs(r.p95)+'</td><td>'+insCost(r)+'</td>':"")+'</tr><tr hidden class="mp-detail-row"><td colspan="'+heads.length+'">'+insDetails(r,full)+extra+'</td></tr>';
+  }).join("");
+  return '<div class="ins-matrix"><table><thead><tr>'+thead+'</tr></thead><tbody>'+trs+'</tbody></table><div class="mp-none" '+(rows.length?"hidden":"")+'>暂无匹配记录</div></div>';
+}
+function insRecent(items,modeLabels){
+  const data=items.filter(it=>!insFail||it.fail);
+  return '<div class="mp-line"><strong>最近请求</strong>'+insSeg("logfilter",[["any","近期"],["failed","仅失败"]],insFail?"failed":"any")+'</div><div class="ins-matrix"><table><thead><tr>'+["时间","模式","实际模型","状态","Token","首字","总耗时"].map(t=>'<th>'+t+'</th>').join("")+'</tr></thead><tbody>'+data.map(it=>'<tr><td>'+esc(it.time.slice(5))+'</td><td>'+esc(modeLabels.get(it.mode)||it.mode)+'</td><td title="'+esc("请求模型 "+it.request+" · "+it.attempts+" 次尝试")+'">'+esc(it.model)+'</td><td class="'+(it.fail?"mp-bad":"")+'">'+(it.status||"—")+(it.fail?" 失败":"")+'</td><td>'+(it.tokens?ocFmtNum(it.tokens):"—")+'</td><td>'+insMs(it.first)+'</td><td>'+insMs(it.ms)+'</td></tr>').join("")+'</tbody></table>'+(!data.length?'<div class="mp-none">暂无匹配的近期请求</div>':"")+'</div>';
+}
+function insFilter(){
+  let matches=0;
+  const wrap=$("insightsWrap");
+  for(const row of wrap.querySelectorAll(".mp-record")){
+    row.hidden=!row.dataset.match.includes(insQuery.toLowerCase().trim());
+    if(!row.hidden)matches++;
+    row.nextElementSibling.hidden=row.hidden||row.querySelector("button").getAttribute("aria-expanded")!=="true";
+  }
+  const empty=wrap.querySelector(".mp-none");
+  if(empty)empty.hidden=matches>0;
 }
 function ocRenderInsightsPanel(){
   const wrap=$("insightsWrap");
   if(!wrap||OC_VTAB!=="insights")return;
   const provs=state.providers||[],ov=ocCurrentAssistant();
   wrap.classList.remove("hidden");
-  const sources=[["all","AllDe 本地汇总"],...(ov?.installed?[["arena",ov.brand+" · 网关"]]:[]),...provs.map(p=>[p.id,p.name])];
+  const sources=[["all","AllDe 本地汇总"],...(ov?.installed?[["arena",(ov.brand||"Arena")+" · 网关"]]:[]),...provs.map(p=>[p.id,p.name+" · 本地"])];
   const activeTab=sources.some(([id])=>id===INS_TAB)?INS_TAB:ov?.installed?"arena":"all";
-  const target=provs.find(p=>p.id===activeTab),sg=target?.insight?.quota?.scopedGateway;
+  const target=provs.find(p=>p.id===activeTab);
   const gateway=activeTab==="arena"?ov?.gateway:null;
-  const report=gateway?.reports?.[INS_DAYS];
-  const u=gateway||sg||target?.insight?.usage||ocAggregateProvidersUsage(provs);
-  const daily=(u.daily||[]).slice(report?-INS_DAYS:-14);
-  const title=gateway?"网关":sg?sg.label+" · 网关":"本地";
-  const select=(id,label,options,value)=>'<select id="'+id+'" aria-label="'+label+'">'+options.map(([k,v])=>'<option value="'+esc(k)+'"'+(k===value?' selected':'')+'>'+esc(v)+'</option>').join("")+'</select>';
-  const header='<div class="ins-hd">'+INS_IC.chart+select("insSource","数据来源",sources,activeTab)
-    +(report?select("insDays","统计周期",[[1,"今天"],[7,"近 7 天"],[14,"近 14 天"]],INS_DAYS):"")
-    +'<span class="grow"></span><button class="sm" data-qprobe="1">'+INS_IC.refresh+(INS_LOADING?"刷新中…":"刷新统计和额度")+'</button></div>';
-  const kpi=(k,v,sub)=>'<div class="ins-kpi"><div class="ins-kpi-k">'+esc(k)+'</div><div class="ins-kpi-v">'+esc(v)+'</div><div class="ins-kpi-s">'+esc(sub)+'</div></div>';
-  const r=report?.summary||{requests:u.totalRequests??u.requests??0,errors:u.totalErrors??u.errors??0,input:u.inputTokens||0,output:u.outputTokens||0,read:u.cachedTokens||0};
-  const volume=report?insTokens(r):ocFmtNum(u.totalTokens??u.tokens??0);
-  const kpis='<div class="ins-kpis">'+kpi(report?"请求量":sg?"近 14 天请求":"累计请求",r.requests+" 次","今日 "+(daily.at(-1)?.requests??u.todayRequests??0)+" 次")
+  const base=gateway?.reports?.[INS_DAYS];
+  if(insMode&&!Object.hasOwn(base?.byMode||{},insMode)){insMode="";INS_DIM="mode";insQuery="";}
+  const report=insMode?base.byMode[insMode]:base;
+  const modes=(base?.mode||[]).filter(r=>r.requests);
+  const u=target?.insight?.usage||ocAggregateProvidersUsage(provs);
+  const daily=(u.monthDaily||u.daily||[]).slice(-INS_DAYS);
+  const labels=new Map(modes.map(r=>[r.key,r.label]));
+  const selectMode=base?insSelect("insMode","运行模式",[["","所有模式"],...labels],insMode):"";
+  const header='<div class="ins-hd">'+insSelect("insSource","数据来源",sources,activeTab)+selectMode
+    +insSeg("days",[[1,"今天"],[7,"7 天"],[14,"14 天"],[30,"30 天"]],INS_DAYS)
+    +'<span class="grow"></span><button class="sm" data-qprobe="1" title="刷新用量和额度">'+INS_IC.refresh+(INS_LOADING?"刷新中…":"刷新")+'</button></div>';
+  const series=report?.series||(INS_DAYS===1?(u.hourly||[]).filter(h=>parseInt(h.hour,10)<=new Date().getHours()).map(h=>({...h,label:h.hour})):daily.map(d=>({...d,label:d.date,tokens:d.totalTokens})));
+  const sum=k=>daily.reduce((n,d)=>n+(d[k]||0),0);
+  const r=report?.summary||{requests:sum("requests"),errors:sum("errors"),tokens:sum("totalTokens"),input:sum("inputTokens"),output:sum("outputTokens"),read:sum("cachedTokens"),write:sum("cacheWriteTokens")};
+  const kpi=(k,v,sub,tip)=>'<div class="ins-kpi" title="'+esc(tip||sub)+'"><span>'+k+'</span><b>'+esc(v)+'</b><small>'+esc(sub)+'</small></div>';
+  const kpis='<div class="ins-kpis">'+kpi("请求量",insN(r.requests),"今日 "+insN(report?(INS_DAYS===1?r.requests:series.at(-1)?.requests):daily.at(-1)?.requests??u.todayRequests??0)+" 次")
     +kpi("成功率",insRate(r),"失败 "+r.errors+" 次"+(report?" · 重试 "+r.retries+" 次":""))
-    +kpi("Token",volume,"输入 "+ocFmtNum(r.input)+" · 输出 "+ocFmtNum(r.output))
-    +kpi("缓存读取",ocFmtNum(r.read),report?"写入 "+ocFmtNum(r.write):sg?"今日 "+ocFmtNum(daily.at(-1)?.totalTokens)+" tok":"写入 "+ocFmtNum(u.cacheWriteTokens))
+    +kpi("总 Token",r.requests&&r.missingUsage===r.requests?"—":ocFmtNum(insMetric(r,"tokens")),"输入 "+ocFmtNum(r.input)+" · 输出 "+ocFmtNum(r.output),insN(insMetric(r,"tokens"))+" Token")
+    +kpi("缓存读取",ocFmtNum(r.read),"写入 "+ocFmtNum(r.write))
     +(report?kpi("首字 P95",insMs(r.p95),"中位数 "+insMs(r.p50))+kpi("已知费用",insCost(r),"已计价 "+r.priced+" / "+r.requests):"")+'</div>';
-  const dims=report?'<div class="ins-tabs">'+Object.entries(insDims).map(([k,v])=>'<button class="ins-tab'+(k===INS_DIM?' on':'')+'" data-dim="'+k+'">'+v+'</button>').join("")+'</div>':"";
-  const notes=report?("网关包含所有客户端 · 流式 "+r.stream+" 次 · "+r.missingUsage+" 次 Token 为零或未上报 · * 仅部分请求有价格"+(gateway.skipped?" · 跳过 "+gateway.skipped+" 条异常记录或文件":"")):sg?"按网关实际模式汇总，含其他客户端。":"本地账本按接口地址合并，共用地址的提供商共享用量。模型明细为各地址保留的累计记录。";
-  const ranking=report?report.model.map(m=>({model:m.label,requests:m.requests,tokens:m.input+m.output})).sort((a,b)=>b.tokens-a.tokens):u.topModels;
+  const rows=report?report[INS_DIM]:(u.topModels||[]).map(m=>({...m,label:m.model,input:m.inputTokens||0,output:m.outputTokens||0,read:m.cachedTokens||0,write:m.cacheWriteTokens||0}));
+  if(!report&&["p95","cost"].includes(insChart))insChart="requests";
+  if(!report&&insView==="recent")insView="overview";
+  const tabs=insSeg("view",[["overview","用量分析"],...(report?[["recent","请求记录"]]:[]),["quota","额度与号池"]],insView);
+  const dims=report?insSeg("dim",Object.entries(insDims),INS_DIM):"";
+  const notes=report?("网关 · "+(insMode?labels.get(insMode):"所有客户端")+"　流式 "+r.stream+" 次　"+r.missingUsage+" 次零用量或未上报　总耗时 P95 "+insMs(r.elapsed)+(r.priced&&r.priced<r.requests?"　* 仅部分请求有价格":"")+(gateway.skipped?"　跳过 "+gateway.skipped+" 条异常记录或文件":"")):"本地用量按接口地址去重。模型分布和明细采用账本保留的累计记录。";
   const qCards=provs.map(p=>{
     const ins=p.insight||{},rec=ins.recognition||{},q=ins.quota,u=ins.usage||{};
     let mainVal="本地统计",freeSub="",metaL=rec.badge||"自定义 API",metaR="",ratio=null;
@@ -375,11 +438,21 @@ function ocRenderInsightsPanel(){
       +'<div class="ins-qmeta"><span>'+esc(metaL)+'</span><span>'+esc(metaR)+'</span></div></div>';
   }).join("");
 
+  const overview=insView==="overview",quota=insView==="quota";
+  const bar='<div class="mp-title"><strong>统计</strong>'+tabs+'</div>';
+  const poolCards=(ov?.pools||[]).map(p=>'<div class="ins-qcard"><div class="ins-qtop">'+esc(p.label)+'</div><div class="ins-qmain">'+esc(p.remain+" / "+p.total+" "+p.unit)+'</div>'+ocSvgProgress(p.ratio,"ins-pbar")+'<div class="mp-meta">'+esc(p.badge||"")+'</div></div>').join("");
+  const focus=wrap.contains(document.activeElement)?document.activeElement?.id:"";
+  const oldScroll=wrap.querySelector(".ins-matrix")?.scrollTop||0;
   wrap.classList.add("open");
-  wrap.innerHTML=header+kpis+'<div class="ins-note">'+esc(notes)+'</div>'
-    +'<div class="ins-charts">'+ocSvgDailyChart(daily,title)+ocSvgHourlyAndModels(u.hourly,ranking)+'</div>'
-    +dims+insTable(report,u.topModels)
-    +(qCards?'<details><summary>提供商额度 · '+provs.length+'</summary><div class="ins-qgrid">'+qCards+'</div></details>':"");
+  wrap.innerHTML=bar+(quota?'<div class="mp-line"><strong>提供商额度</strong><button data-qprobe="1">'+(INS_LOADING?"刷新中…":"刷新额度")+'</button></div><div class="ins-qgrid">'+(qCards||"暂无提供商")+'</div>'+(poolCards?'<strong>助手号池</strong><div class="ins-qgrid">'+poolCards+'</div>':"")
+    :header+kpis+'<div class="ins-note">'+esc(notes)+'</div>'+(overview?
+      '<div class="ins-charts">'+insTrend(series,insChart,!!report)+insRing(report?(insMode?report.model:report.mode):rows,!!report&&!insMode)+'</div>'
+      +'<div class="mp-line mp-list-head">'+dims+'<input type="search" id="insSearch" aria-label="筛选明细" placeholder="筛选明细" value="'+esc(insQuery)+'"></div>'
+      +insTable(rows,!!report,report?r:{requests:rows.reduce((n,m)=>n+m.requests,0)})
+      :'<div class="ins-note">所选周期最近 100 条中符合条件的请求，按时间倒序显示。</div>'+insRecent((base?.recent||[]).filter(it=>!insMode||it.mode===insMode),labels)));
+  if(overview)insFilter();
+  if(focus)$(focus)?.focus({preventScroll:true});
+  if(oldScroll&&wrap.querySelector(".ins-matrix"))wrap.querySelector(".ins-matrix").scrollTop=oldScroll;
 }
 
 function ocDecorateProviderRows(){
@@ -405,21 +478,20 @@ function ocInitFormPresets(){
   const form=$("form");
   if(!form||$("fPresets"))return;
   const titleEl=$("formTitle");
-  const bar=document.createElement("div");
+  const bar=document.createElement("select");
   bar.id="fPresets";
+  bar.setAttribute("aria-label","快捷填入");
   bar.className="ins-presets";
   titleEl.insertAdjacentElement("afterend",bar);
 
   const hint=document.createElement("div");
   hint.id="fRecHint";
   hint.className="ins-rec-hint hidden";
-  const mhd=form.querySelector(".mhd");
-  if(mhd)mhd.insertAdjacentElement("beforebegin",hint);else form.appendChild(hint);
+  titleEl.insertAdjacentElement("afterend",hint);
 
-  bar.addEventListener("click",e=>{
-    const b=e.target.closest("[data-preset]");
-    if(!b)return;
-    const pr=(state.quickPresets||[]).find(x=>x.id===b.dataset.preset);
+  bar.addEventListener("change",()=>{
+    const pr=(state.quickPresets||[]).find(x=>x.id===bar.value);
+    bar.value="";
     if(!pr)return;
     let url=pr.baseUrl;
     if(pr.id==="arena-companion"&&state.arenaOverview&&state.arenaOverview.baseUrl)url=state.arenaOverview.baseUrl;
@@ -440,7 +512,8 @@ function ocRenderFormPresets(){
   const bar=$("fPresets");
   if(!bar)return;
   const presets=state.quickPresets||[];
-  bar.innerHTML='<span class="muted">快捷填入：</span>'+presets.map(p=>'<button type="button" class="ins-preset sm" data-preset="'+esc(p.id)+'" title="'+esc(p.hint||p.baseUrl)+'">'+esc(p.name)+'</button>').join("");
+  bar.hidden=!presets.length;
+  bar.innerHTML='<option value="">快捷填入…</option>'+presets.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
   ocUpdateFormHint();
 }
 
@@ -465,7 +538,8 @@ function ocUpdateFormHint(){
     $("fProto").value=proto;
   }
   el.classList.remove("hidden");
-  el.innerHTML='<span class="ins-pill arena">已识别：'+esc(badge)+'</span><span class="muted">'+esc(note)+'</span>';
+  el.textContent=badge+" · 已识别";
+  el.title=note;
 }
 
 (function ocBootInsights(){
@@ -506,7 +580,7 @@ function ocUpdateFormHint(){
       INS_ARENA_POOLS=!INS_ARENA_POOLS;
       ocRenderArenaBanner();
     }else if(e.target.closest("[data-arena-chart]")){
-      INS_TAB="arena";
+      INS_TAB="arena";insView="overview";insMode="";insQuery="";
       if(typeof window.ocSetViewTab==="function")window.ocSetViewTab("insights");
       ocRenderInsightsPanel();
       $("insightsWrap")?.scrollIntoView({behavior:"smooth",block:"nearest"});
@@ -516,14 +590,35 @@ function ocUpdateFormHint(){
   $("arenaBanner")?.addEventListener("change",e=>{
     if(e.target.id==="insInstance"){INS_INSTANCE=Number(e.target.value);INS_TAB="arena";ocRenderArenaBanner();ocRenderInsightsPanel();}
   });
+  $("insightsWrap")?.addEventListener("input",e=>{
+    if(e.target.id==="insSearch"){insQuery=e.target.value;insFilter();}
+  });
   $("insightsWrap")?.addEventListener("change",e=>{
-    if(e.target.id==="insDays")INS_DAYS=Number(e.target.value);
-    if(e.target.id==="insSource")INS_TAB=e.target.value;
+    if(e.target.id==="insSearch")return;
+    if(e.target.id==="insMode"){insMode=e.target.value;INS_DIM=insMode?"model":"mode";insQuery="";}
+    if(e.target.id==="insSource"){insMode="";insQuery="";INS_DIM="mode";INS_TAB=e.target.value;}
     ocRenderInsightsPanel();
   });
   $("insightsWrap")?.addEventListener("click",e=>{
-    const dim=e.target.closest("[data-dim]");
-    if(dim){INS_DIM=dim.dataset.dim;ocRenderInsightsPanel();return;}
+    const b=e.target.closest("button");
+    if(b){
+      const d=b.dataset;
+      if(d.expand!=null){
+        const tr=b.closest("tr").nextElementSibling;
+        tr.hidden=!tr.hidden;b.setAttribute("aria-expanded",String(!tr.hidden));return;
+      }
+      if(d.sort){insAsc=insOrder===d.sort?!insAsc:d.sort==="label";insOrder=d.sort;}
+      else if(d.days)INS_DAYS=Number(d.days);
+      else if(d.dim){INS_DIM=d.dim;insQuery="";}
+      else if(d.metric)insChart=d.metric;
+      else if(d.view)insView=d.view;
+      else if(d.logfilter)insFail=d.logfilter==="failed";
+      else if(d.scope){insMode=d.scope;INS_DIM="model";insQuery="";window.scrollTo(0,0);}
+      if(d.sort||d.days||d.dim||d.metric||d.view||d.logfilter||d.scope){
+        const table=$("insightsWrap").querySelector(".ins-matrix");if(table)table.scrollTop=0;
+        ocRenderInsightsPanel();return;
+      }
+    }
     const qOne=e.target.closest("[data-qone]");
     if(qOne){
       e.stopPropagation();
@@ -534,13 +629,7 @@ function ocUpdateFormHint(){
     }
     const qPick=e.target.closest("[data-qpick]");
     if(qPick){
-      INS_TAB=qPick.dataset.qpick;
-      ocRenderInsightsPanel();
-      return;
-    }
-    const tr=e.target.closest("[data-toggle-right]");
-    if(tr){
-      INS_RANGE=tr.dataset.toggleRight==="24h"?"24h":"14d";
+      insView="overview";insQuery="";INS_TAB=qPick.dataset.qpick;
       ocRenderInsightsPanel();
       return;
     }

@@ -484,20 +484,17 @@ var ModelPickerWidget = class extends Disposable {
         ".oc-mp *{box-sizing:border-box}",
         ".oc-mp{width:min(410px,calc(100vw - 16px));min-width:0}",
         ".oc-mp-nav,.oc-mp-filters{display:flex;align-items:center;gap:4px;padding:6px 8px 2px;flex:none}",
-        ".oc-mp-nav button,.oc-mp-filters button,.oc-mp-filters select{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;border-radius:4px;padding:5px 6px;min-width:0}",
+        ".oc-mp-nav button,.oc-mp-filters button{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;border-radius:4px;padding:5px 6px;min-width:0}",
         ".oc-mp-nav button{flex:1}.oc-mp-nav small{margin-left:4px;opacity:.7;font-size:11px}",
-        ".oc-mp button:hover{background:var(--vscode-list-hoverBackground)}.oc-mp button[aria-pressed=true]{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}",
-        ".oc-mp-filters{padding-top:2px;padding-bottom:5px;overflow-x:auto;scrollbar-width:thin;font-size:12px}.oc-mp-filters select{flex:1;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground)}",
+        ".oc-mp button:hover{background:var(--vscode-list-hoverBackground)}",
         ".oc-mp .oc-mp-row{height:30px}.oc-mp-row.oc-mp-agent{height:auto;min-height:48px;padding:6px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}",
         ".oc-mp-agent small{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;opacity:.8;font-size:12px}.oc-mp-agent b{font-size:11px;font-weight:500;color:var(--vscode-textLink-foreground)}.oc-mp-agent.focused b{color:inherit}",
-        ".oc-mp .oc-mp-top.empty{display:none}.oc-mp .oc-mp-nav button{overflow:hidden;text-overflow:ellipsis}",
+        ".oc-mp .oc-mp-nav button{overflow:hidden;text-overflow:ellipsis}",
 
-        ".oc-mp-top,.oc-mp-h{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--vscode-descriptionForeground,#9d9d9d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-        ".oc-mp-top{flex:none;background-color:inherit;border-bottom:1px solid var(--vscode-menu-separatorBackground,var(--vscode-widget-border,rgba(128,128,128,.25)));cursor:pointer}",
-        ".oc-mp-top.empty{cursor:default}",
-        ".oc-mp-top .oc-mp-count,.oc-mp-h .oc-mp-count{margin-left:auto;font-weight:400;opacity:.8}",
+        ".oc-mp-h{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--vscode-descriptionForeground,#9d9d9d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".oc-mp-h .oc-mp-count{margin-left:auto;font-weight:400;opacity:.8}",
         ".oc-mp-list{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:2px 0 4px;background-color:inherit}",
-        ".oc-mp-h{margin-top:4px}",
+        ".oc-mp-h>span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}",
         ".oc-mp-row{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 10px;margin:0 4px;border-radius:4px;cursor:pointer;white-space:nowrap;color:inherit}",
         ".oc-mp-row .codicon{flex:none;width:16px;font-size:14px;color:inherit}",
         ".oc-mp-row .oc-mp-name{flex:0 1 auto;min-width:48px;overflow:hidden;text-overflow:ellipsis}",
@@ -533,6 +530,33 @@ var ModelPickerWidget = class extends Disposable {
         ".oc-mp-list::-webkit-scrollbar-thumb:hover{background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}",
         ".oc-mp-list::-webkit-scrollbar-thumb:active{background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}"
       ].join("\n");
+      style.textContent += `
+.oc-mp{--mp-ink:var(--vscode-foreground,#eee);--mp-soft:color-mix(in srgb,var(--mp-ink) 6%,transparent);--mp-accent:color-mix(in srgb,var(--vscode-textLink-foreground,#9daafa) 45%,#a6a7f2);--mp-line:color-mix(in srgb,var(--mp-ink) 10%,transparent);--mp-bg:color-mix(in srgb,var(--vscode-menu-background,#252526) 96%,#66649e);background:var(--mp-bg);width:min(400px,calc(100vw - 16px));border:1px solid var(--mp-line);border-radius:13px;box-shadow:0 12px 44px #0005,0 2px 6px #0002;font-size:12.5px;color:var(--mp-ink)}
+.oc-mp-nav{margin:9px 10px 5px;padding:3px;gap:2px;background:var(--mp-soft);border-radius:9px}
+.oc-mp-nav button{border-radius:6px;padding:5px 3px;opacity:.8}
+.oc-mp-nav button[aria-pressed=true]{background:color-mix(in srgb,var(--mp-ink) 13%,var(--mp-bg));color:inherit;box-shadow:inset 0 1px 0 #ffffff0e,0 1px 3px #0002;font-weight:600;opacity:1}
+.oc-mp-nav small{font-size:10px;font-variant-numeric:tabular-nums}
+.oc-mp-search{display:flex;align-items:center;gap:6px;margin:0 12px;padding:0 3px;border-bottom:1px solid var(--mp-line);min-height:34px}
+.oc-mp-search .codicon{color:inherit;opacity:.65;font-size:14px}
+.oc-mp-search button{border:0;background:none;cursor:pointer}.oc-mp-search button[hidden]{display:none}
+.oc-mp-search input,.oc-mp-search input:focus{background:none;border:0;box-shadow:none;padding:0 2px;color:inherit;outline:none!important;min-width:0;flex:1;font-size:12.5px}
+.oc-mp-search:focus-within{border-color:var(--mp-accent)}
+.oc-mp-filters{display:grid;gap:4px;padding:8px 12px;overflow-y:auto;max-height:106px;border-bottom:1px solid var(--mp-line)}
+.oc-mp-filters>div{display:flex;position:relative;align-items:center;flex-wrap:wrap;gap:4px;padding-left:37px;max-height:54px;overflow:auto;scrollbar-width:thin}
+.oc-mp-filters>div>span{position:absolute;left:3px;top:4px;font-size:11px;opacity:.65}
+.oc-mp-filters button{background:var(--mp-soft);border-radius:7px;font-size:11.5px;padding:3px 9px;line-height:18px;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.oc-mp-filters button[aria-pressed=true]{background:color-mix(in srgb,var(--mp-accent) 18%,transparent);color:var(--mp-accent);font-weight:600}
+.vs .oc-mp,.hc-light .oc-mp{--mp-accent:#5142b6}
+.oc-mp-list{padding:0 0 5px;scrollbar-width:thin;scroll-padding-top:26px}
+.oc-mp-h{position:sticky;top:0;z-index:1;line-height:23px;height:25px;margin:2px 0;background:var(--mp-bg);padding:0 16px;font-weight:500;font-size:11px;color:var(--vscode-descriptionForeground,#a6a6ae)}
+.oc-mp .oc-mp-row:not(.oc-mp-agent){height:31px;gap:7px;margin:1px 7px;border-radius:6px;padding:0 9px 0 6px}
+.oc-mp-row .codicon{color:var(--mp-accent);font-size:13px}
+.oc-mp-row.selected,.oc-mp-row.focused.selected{background:color-mix(in srgb,var(--mp-accent) 14%,transparent);color:inherit}
+.oc-mp-row.focused:not(.oc-mp-in-use,.selected){background:var(--mp-soft);color:inherit}
+.oc-mp-badge{font-size:10.5px;margin-left:auto;opacity:.58;overflow:hidden;text-overflow:ellipsis;max-width:29%;flex-shrink:0}
+.oc-mp-foot{height:34px;padding:0 16px;font-size:12px;color:var(--vscode-descriptionForeground,#b9b9c4)}
+@media(max-height:500px){.oc-mp-filters{max-height:60px;padding-block:3px}.oc-mp-nav{margin-block:3px}.oc-mp-foot{height:26px}}
+`;
       (doc.head || doc.documentElement).appendChild(style);
     }
     const groupMap = buildModelToProviderGroupMap(this._languageModelsService);
@@ -545,7 +569,13 @@ var ModelPickerWidget = class extends Disposable {
     for (const model of models) {
       const entry = groupMap.get(model.identifier);
       const vendorName = vendorNames.get(model.metadata.vendor);
-      const label3 = entry?.groupName && entry.groupName !== vendorName ? entry.groupName : model.metadata.detail || entry?.groupName || vendorName || "\u5176\u4ED6";
+      const meta = model.metadata;
+      // Codex descriptions are tooltips, not provider names.
+      const label3 = meta.version === "group" ? "模型组"
+        : meta.version === "duty" || String(meta.id || "").startsWith("oc-duty:") ? "值守"
+        : meta.vendor === "allde-codex" ? "Codex"
+        : entry?.groupName && entry.groupName !== vendorName ? entry.groupName
+        : meta.vendor === "allde" && meta.version === "configured" && meta.detail ? meta.detail : entry?.groupName || vendorName || meta.vendor || "其他";
       if (!groups.has(label3)) groups.set(label3, []);
       groups.get(label3).push(model);
     }
@@ -568,15 +598,22 @@ var ModelPickerWidget = class extends Disposable {
     search.setAttribute("aria-label", "\u641C\u7D22\u6A21\u578B");
     search.value = initialQuery || "";
     searchBox.appendChild(search);
-    const top = doc.createElement("div");
-    top.className = "oc-mp-top";
     const list = doc.createElement("div");
     list.className = "oc-mp-list";
     const foot = doc.createElement("div");
     foot.className = "oc-mp-foot";
     foot.append(renderIcon(Codicon.settingsGear), doc.createTextNode("\u914D\u7F6E\u4F9B\u5E94\u5546"));
     list.setAttribute("role", "listbox");
-    root.append(nav, searchBox, filters, top, list, foot);
+    const glass = doc.createElement("span");
+    glass.className = "codicon codicon-search";
+    searchBox.prepend(glass);
+    const clear = doc.createElement("button");
+    clear.className = "codicon codicon-close";
+    clear.title = "清空搜索";
+    clear.setAttribute("aria-label",clear.title);
+    clear.onclick = () => { search.value = ""; resetView(); };
+    searchBox.append(clear);
+    root.append(nav, searchBox, filters, list, foot);
     const headers = [];
     const rows = [];
     let visibleRows = rows;
@@ -586,6 +623,7 @@ var ModelPickerWidget = class extends Disposable {
       h.className = "oc-mp-h";
       const t = doc.createElement("span");
       t.textContent = label3;
+      t.title = label3;
       const c = doc.createElement("span");
       c.className = "oc-mp-count";
       c.textContent = String(groupModels.length);
@@ -635,6 +673,15 @@ var ModelPickerWidget = class extends Disposable {
         const prefix = raw.match(/^(?:[^：:]+[：:]\s*)?(text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|multimodal)\//i)?.[1]?.toLowerCase();
         row._type = ({text:"文本",chat:"文本",image:"图片",video:"视频",audio:"音频",voice:"语音",speech:"语音",music:"音乐",embedding:"向量",rerank:"重排",vision:"视觉",code:"代码",tts:"语音合成",stt:"语音识别",multimodal:"多模态"})[prefix] || raw.match(/^([^：:/]{1,32})[：:/]/)?.[1] || "通用";
         row._provider = label3;
+        if (row._kind === "models") {
+          if (!prefix && /^(aws|模型池|官方|反重力|workbuddy|kiro|qoder|豆包|dia|hark|gpt2api)[：:]/i.test(raw)) row._type = "文本";
+          if (model.metadata.vendor === "allde-codex") row._type = "文本";
+          const typeLabel = doc.createElement("small");
+          typeLabel.className = "oc-mp-badge";
+          typeLabel.textContent = row._type;
+          row.append(typeLabel);
+          name.textContent = String(model.metadata.name).replace(/^(text|image|video|audio|music|embedding|rerank|voice|speech|chat|code|vision|tts|stt|multimodal)\//i,"");
+        }
         row._ocSearch = [label3, row._type, raw, model.metadata.name, model.metadata.id, model.identifier, rawDutyStatus].filter(Boolean).join("\n").toLowerCase();
         if (selected) selectedRow = row;
       }
@@ -655,30 +702,6 @@ var ModelPickerWidget = class extends Disposable {
       }
       selectedRow = row;
     };
-    let topTarget;
-    const updateTop = () => {
-      const scrollTop = list.scrollTop;
-      let current;
-      for (const h of headers) {
-        if (h.hidden) continue;
-        if (h.el.offsetTop < scrollTop) current = h;
-        else break;
-      }
-      topTarget = current;
-      top.textContent = "";
-      const t = doc.createElement("span");
-      const c = doc.createElement("span");
-      c.className = "oc-mp-count";
-      if (current) {
-        t.textContent = current.label;
-        c.textContent = String(current.count);
-      } else {
-        t.textContent = "\u6A21\u578B";
-        c.textContent = String(visibleRows.length);
-      }
-      top.classList.toggle("empty", !current);
-      top.append(t, c);
-    };
     let focusIndex = -1;
     const focusRow = (index, reveal) => {
       if (!visibleRows.length) { focusIndex = -1; rows.forEach((r) => r.classList.remove("focused")); return; }
@@ -695,6 +718,7 @@ var ModelPickerWidget = class extends Disposable {
       for (const [key, label] of Object.entries(kinds)) {
         const btn = doc.createElement("button"), count = doc.createElement("small");
         btn.textContent = label;
+        btn.title = label + " · Alt+" + (nav.childElementCount + 1);
         count.textContent = String(key === "agents" ? agents.length : rows.filter(r => r._kind === key).length);
         btn.append(count);
         btn.setAttribute("aria-pressed", String(kind === key));
@@ -709,33 +733,38 @@ var ModelPickerWidget = class extends Disposable {
       if (!sources.includes(provider)) provider = "";
       const types = [...new Set(normal.filter(r => !provider || r._provider === provider).map(r => r._type))];
       if (!types.includes(type)) type = "";
-      const selector = (label, values, value, change) => {
-        const select = doc.createElement("select");
-        select.setAttribute("aria-label", label);
-        for (const v of ["", ...values]) {
-          const option = doc.createElement("option");
-          option.value = v; option.textContent = v || label; select.append(option);
+      const facets = (title, values, current, change) => {
+        if (values.length < 2) return;
+        const band = doc.createElement("div"), label = doc.createElement("span");
+        const shorten = key => key.replace(/^(Arena\s*)?模型助手\s*[·•]\s*/i,"");
+        const shortLabels = values.map(shorten);
+        band.setAttribute("role","group");
+        band.setAttribute("aria-label",title);
+        label.textContent = title;
+        band.append(label);
+        for (const key of ["", ...values]) {
+          const b = doc.createElement("button");
+          const short = shorten(key);
+          b.textContent = !key ? "不限" : short && shortLabels.indexOf(short) === shortLabels.lastIndexOf(short) ? short : key;
+          b.title = key || "不限" + title;
+          b.setAttribute("aria-pressed", String(current === key));
+          b.onclick = () => { change(key); resetView(); };
+          band.append(b);
         }
-        select.value = value;
-        select.onchange = () => { change(select.value); resetView(); };
-        filters.append(select);
+        filters.append(band);
+        const reveal = band.querySelector("[aria-pressed=true]");
+        if (reveal) band.scrollTop = Math.max(0, reveal.offsetTop - 2);
       };
-      if (sources.length > 1) selector("所有提供商", sources, provider, v => { provider = v; type = ""; });
-      if (types.length > 4) selector("所有类型", types, type, v => type = v);
-      else if (types.length > 1) for (const v of ["", ...types]) {
-        const button = doc.createElement("button");
-        button.textContent = v || "不限";
-        button.setAttribute("aria-pressed", String(type === v));
-        button.onclick = () => { type = v; resetView(); };
-        filters.append(button);
-      }
+      facets("来源", sources, provider, v => { provider = v; type = ""; });
+      facets("类型", types, type, v => type = v);
       filters.classList.toggle("oc-mp-hide", kind !== "models" || !filters.childElementCount);
     };
     const resetView = () => {
       refreshFilters(); applyFilter(); list.scrollTop = 0;
-      focusRow(Math.max(0,visibleRows.indexOf(selectedRow)),true); updateTop(); search.focus();
+      focusRow(Math.max(0,visibleRows.indexOf(selectedRow)),true); search.focus();
     };
     const applyFilter = () => {
+      clear.hidden = !search.value;
       const q = search.value.trim().toLowerCase();
       visibleRows = [];
       for (const h of headers) {
@@ -805,17 +834,13 @@ var ModelPickerWidget = class extends Disposable {
     };
     const timer = win.setInterval(loadAgents, 1500);
     disposables.add({ dispose: () => win.clearInterval(timer) });
-    top.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
-    top.addEventListener("click", () => {
-      if (topTarget) list.scrollTop = topTarget.el.offsetTop;
-    });
     foot.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
     foot.addEventListener("click", () => {
       close();
       void this._commandService.executeCommand("allde.manageProviders");
     });
-    list.addEventListener("scroll", updateTop);
     root.addEventListener("keydown", (e) => {
+      if (e.altKey && /^[1-4]$/.test(e.key)) { e.preventDefault(); nav.children[Number(e.key)-1].click(); return; }
       if (e.isComposing || (e.key !== "Escape" && ["SELECT","BUTTON"].includes(e.target.tagName))) return;
       if (e.key === "Escape") { e.preventDefault(); close(); anchorElement.focus?.(); }
       else if (e.key === "ArrowDown") { e.preventDefault(); focusRow(focusIndex + 1, true); }
@@ -829,7 +854,6 @@ var ModelPickerWidget = class extends Disposable {
         const sel = selectedRow && visibleRows.indexOf(selectedRow);
         focusRow(sel >= 0 ? sel : 0, true);
       }
-      updateTop();
     });
     disposables.add(addDisposableListener(doc, "mousedown", (e) => {
       if (!root.contains(e.target) && !this._domNode?.contains(e.target)) close();
@@ -854,7 +878,7 @@ var ModelPickerWidget = class extends Disposable {
     const spaceBelow = win.innerHeight - rect.bottom - 8;
     // AllDe: 默认在按钮上方展开（输入框在底部），上方空间不足且下方更大时才向下
     const above = spaceAbove >= 250 || spaceAbove >= spaceBelow;
-    root.style.maxHeight = Math.max(180, Math.min(440, above ? spaceAbove : spaceBelow)) + "px";
+    root.style.maxHeight = Math.max(180, Math.min(496, above ? spaceAbove : spaceBelow)) + "px";
     const width = root.offsetWidth;
     root.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) + "px";
     if (above) root.style.bottom = win.innerHeight - rect.top + 4 + "px";
@@ -868,7 +892,6 @@ var ModelPickerWidget = class extends Disposable {
       focusRow(visibleRows.indexOf(selectedRow), false);
     }
     if (saved.scroll != null) list.scrollTop = saved.scroll;
-    updateTop();
     this._nameButton?.setAttribute("aria-expanded", "true");
     // AllDe: 打开即聚焦搜索框，方向键/回车/Esc 由 root 的 keydown 统一处理
     search.focus();

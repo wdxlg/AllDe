@@ -266,10 +266,12 @@ function recordAllDeModelUsage(event = {}) {
     day.inputTokens += inTok;
     day.outputTokens += outTok;
     day.cachedTokens += cacheTok;
+    day.cacheWriteTokens = (day.cacheWriteTokens || 0) + writes;
 
     const hr = bucket.hourly[hKey] ??= { requests: 0, tokens: 0 };
     hr.requests += 1;
     hr.tokens += totalTok;
+    if (isErr) hr.errors=(hr.errors||0)+1;
 
     const modelName = String(event.model || "").trim().slice(0, 120);
     if (modelName) {
@@ -325,7 +327,7 @@ function buildUsageViewForSignature(baseUrl) {
   const ledger = loadUsageLedger(true);
   const sig = urlSignature(baseUrl);
   const b = sig ? ledger.byUrl[sig] : null;
-  const days = lastNDaysKeys(14);
+  const days = lastNDaysKeys(30);
   const hours = last24HoursKeys();
   const daily = days.map((date) => {
     const row = b?.daily?.[date];
@@ -336,12 +338,14 @@ function buildUsageViewForSignature(baseUrl) {
       inputTokens: row?.inputTokens || 0,
       outputTokens: row?.outputTokens || 0,
       cachedTokens: row?.cachedTokens || 0,
+      cacheWriteTokens: row?.cacheWriteTokens || 0,
       totalTokens: (row?.inputTokens || 0) + (row?.outputTokens || 0) + (row?.cachedTokens || 0)
     };
   });
   const hourly = hours.map(({ key, label }) => ({
     hour: label,
     requests: b?.hourly?.[key]?.requests || 0,
+    errors: b?.hourly?.[key]?.errors || 0,
     tokens: b?.hourly?.[key]?.tokens || 0
   }));
   const topModels = Object.entries(b?.models || {})
@@ -355,8 +359,7 @@ function buildUsageViewForSignature(baseUrl) {
       cacheWriteTokens: v.cacheWriteTokens || 0,
       tokens: v.tokens || ((v.inputTokens || 0) + (v.outputTokens || 0) + (v.cachedTokens || 0))
     }))
-    .sort((x, y) => y.tokens - x.tokens || y.requests - x.requests)
-    .slice(0, 40);
+    .sort((x, y) => y.tokens - x.tokens || y.requests - x.requests);
   const todayRow = daily[daily.length - 1] || { requests: 0, totalTokens: 0, errors: 0 };
   const sum7 = daily.slice(-7).reduce((acc, r) => ({
     requests: acc.requests + r.requests,
@@ -380,7 +383,8 @@ function buildUsageViewForSignature(baseUrl) {
     todayTokens: todayRow.totalTokens,
     week: sum7,
     rateLimits: b?.rateLimits || null,
-    daily,
+    daily:daily.slice(-14),
+    monthDaily:daily,
     hourly,
     topModels,
     lastAt: b?.lastAt || 0
@@ -613,27 +617,55 @@ function readArenaAccountPools(tpDir) {
 }
 
 // Keep the actual route (mode) separate from the permission scope and requested alias.
-function gatewayBreakdown() {
-  const groups = { mode:new Map(), model:new Map(), requested:new Map(), group:new Map(), protocol:new Map(), scope:new Map(), status:new Map() };
+function gatewayBreakdown(dates, nested = false) {
+  const children = new Map(), recent = [];
+  const series = new Map();
+  const hourly = dates.length === 1;
+  const keys = hourly ? Array.from({length:24}, (_,h)=>pad2(h)+":00") : dates;
+  const groups = { mode:new Map(), kind:new Map(), transport:new Map(), outcome:new Map(), model:new Map(), requested:new Map(), group:new Map(), protocol:new Map(), scope:new Map(), status:new Map() };
   function bucket(map,key,label) {
     if (!map.has(key)) map.set(key,{key,label,requests:0,errors:0,input:0,output:0,read:0,write:0,retries:0,stream:0,
       missingUsage:0,priced:0,cost:0,first:[],duration:[]});
     return map.get(key);
   }
-  for (const [k,v] of Object.entries(OC_ARENA_CATEGORY_META)) {
+  if (!nested) for (const [k,v] of Object.entries(OC_ARENA_CATEGORY_META)) {
     if (!v.baseKind && !["all","caller","route-group","sesamelite"].includes(k)) bucket(groups.mode,k,v.label);
   }
+  for (const k of keys) bucket(series,k,k);
   const overall = bucket(new Map(),"summary","汇总");
   const text = v => String(v || "").trim().slice(0,180) || "未记录";
-  function add(rec,fail,input,output,read,cost) {
+  function add(rec,fail,input,output,read,cost,date) {
     const mode = text(rec.mode || (rec.scope !== "all" ? rec.scope : "")).toLowerCase();
     const scope = text(rec.scope).toLowerCase();
     const model = text(rec.model || rec.requestedModel);
-    const rows = [overall,bucket(groups.mode,mode,arenaCategoryLabel(mode)),bucket(groups.model,model,model),
+    if (!nested) {
+      if (!children.has(mode)) children.set(mode,gatewayBreakdown(dates,true));
+      children.get(mode).add(rec,fail,input,output,read,cost,date);
+    }
+    const stamp = String(rec.time || "").match(/[ T](\d\d):(\d\d):(\d\d)/);
+    const bin = hourly ? (stamp ? stamp[1]+":00" : "") : date;
+    const request = text(rec.requestedModel);
+    const status = Number(rec.status) || 0;
+    const transport = rec.stream ? "流式" : "非流式";
+    const outcome = !fail ? "成功" : status===429 ? "限流" : status===408 || status===504 ? "超时"
+      : status>=500 ? "服务端错误" : status>=400 ? "客户端错误" : "其他失败";
+    const prefix = (model+" "+request).match(/(?:^|[\s：:])(?:\/)?(text|chat|image|video|audio|music|tts|speech|voice|embedding|rerank|vision|code)\//i)?.[1]?.toLowerCase();
+    const kind = ({text:"文本",chat:"文本",image:"图片",video:"视频",audio:"音频",music:"音乐",tts:"语音",speech:"语音",voice:"语音",embedding:"向量",rerank:"重排",vision:"视觉",code:"代码"})[prefix] || "未标注类型";
+    // Explicit allow-list. No request bodies, caller identifiers, error text or traces.
+    if (!nested) {
+      recent.push({time:date+(stamp?" "+stamp[1]+":"+stamp[2]+":"+stamp[3]:""),mode,model,request,fail,status,
+        tokens:input+output,ms:Number.isFinite(rec.totalMs)&&rec.totalMs>0?rec.totalMs:null,
+        first:Number.isFinite(rec.ttfbMs)&&rec.ttfbMs>=0?rec.ttfbMs:null,
+        stream:!!rec.stream,attempts:Math.max(1,Number(rec.attempts)||1)});
+      if (recent.length>100) recent.shift();
+    }
+    const rows = [overall,bucket(groups.mode,mode,arenaCategoryLabel(mode)),
+      bucket(groups.kind,kind,kind),bucket(groups.transport,transport,transport),bucket(groups.outcome,outcome,outcome),bucket(groups.model,model,model),
       bucket(groups.requested,text(rec.requestedModel),text(rec.requestedModel)),
       bucket(groups.group,text(rec.group),rec.group ? text(rec.group) : "未分组"),
       bucket(groups.protocol,text(rec.protocol),text(rec.protocol)),bucket(groups.scope,scope,arenaCategoryLabel(scope)),
       bucket(groups.status,text(rec.status),text(rec.status))];
+    if (series.has(bin)) rows.push(series.get(bin));
     for (const r of rows) {
       r.requests++; if (fail) r.errors++;
       r.input+=input; r.output+=output; r.read+=read;
@@ -652,7 +684,11 @@ function gatewayBreakdown() {
     return {...row,p50:rank(first,.5),p95:rank(first,.95),elapsed:rank(duration,.95)};
   }
   function finish() {
-    const result={summary:stats(overall)};
+    const result={summary:stats(overall),series:[...series.values()].map(stats)};
+    if (!nested) {
+      result.byMode = Object.fromEntries([...children].map(([key,g])=>[key,g.finish()]));
+      result.recent = recent.reverse();
+    }
     for (const [key,map] of Object.entries(groups)) {
       result[key]=[...map.values()].sort((a,b)=>b.requests-a.requests||b.input-a.input).map(stats);
     }
@@ -669,7 +705,9 @@ async function readArenaGatewayStats(tpDir) {
   const scopes = Object.create(null);
   const models = Object.create(null);
   const callerUsage = Object.create(null);
-  const periods = {1:gatewayBreakdown(),7:gatewayBreakdown(),14:gatewayBreakdown()};
+  const monthDays = lastNDaysKeys(30);
+  const monthWindow = new Set(monthDays);
+  const periods = Object.fromEntries([1,7,14,30].map(n=>[n,gatewayBreakdown(monthDays.slice(-n))]));
   let skipped = 0;
   const reports = () => Object.fromEntries(Object.entries(periods).map(([key,g])=>[key,g.finish()]));
   let totalRequests = 0, totalErrors = 0, totalInput = 0, totalOutput = 0, totalCached = 0, totalCostUsd = 0, ttfbSum = 0, ttfbN = 0;
@@ -699,7 +737,7 @@ async function readArenaGatewayStats(tpDir) {
     const dayDate = fn.slice(0, 10);
     const in14 = dailyMap.has(dayDate);
     const inMonth = dayDate.startsWith(monthPrefix) && dayDate <= todayStr;
-    if (!in14 && !inMonth) continue;
+    if (!monthWindow.has(dayDate) && !inMonth) continue;
     const fp = path.join(statsDir, fn);
     // Read the whole day without loading a large file into memory or dropping its first requests.
     try {
@@ -728,8 +766,9 @@ async function readArenaGatewayStats(tpDir) {
           cu.requests += 1;
         }
 
+        const accumulate = g => g.add(rec,isErr,inTok,outTok,cacheTok,cost,dayDate);
+        if (monthWindow.has(dayDate)) accumulate(periods[30]);
         if (!in14) continue;
-        const accumulate = g => g.add(rec,isErr,inTok,outTok,cacheTok,cost);
         accumulate(periods[14]);
         if (weekSet.has(dayDate)) accumulate(periods[7]);
         if (dayDate === todayStr) accumulate(periods[1]);

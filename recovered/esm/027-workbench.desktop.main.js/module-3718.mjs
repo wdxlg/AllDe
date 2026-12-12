@@ -421,11 +421,16 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     }
     return this.notificationsToastsContainer;
   }
+  stackPosition() {
+    // AllDe panels share the main window's transient stack, even above a modal editor.
+    return this.entries.some(({item}) => item.sourceId === "allde.allde" || item.source === "AllDe")
+      ? "bottom-left" : getNotificationsPosition(this.configurationService);
+  }
   updateNotificationPosition() {
     if (!this.notificationsToastsContainer) {
       return;
     }
-    const position2 = getNotificationsPosition(this.configurationService);
+    const position2 = this.stackPosition();
     this.notificationsToastsContainer.classList.remove("bottom-right", "bottom-left", "top-right");
     this.notificationsToastsContainer.classList.add(position2);
     this.updateTopOffset();
@@ -434,7 +439,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     if (!this.notificationsToastsContainer) {
       return;
     }
-    const position2 = getNotificationsPosition(this.configurationService);
+    const position2 = this.stackPosition();
     if (position2 === "top-right" /* TOP_RIGHT */) {
       let topOffset = ARENA_EDGE_MARGIN;
       if (this.layoutService.isVisible("workbench.parts.titlebar" /* TITLEBAR_PART */, mainWindow)) {
@@ -458,7 +463,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     }
   }
   isElementInNotificationQuarter(element) {
-    const position2 = getNotificationsPosition(this.configurationService);
+    const position2 = this.stackPosition();
     const domPosition = getDomNodePagePosition(element);
     const clientArea = getClientArea(this.layoutService.mainContainer);
     switch (position2) {
@@ -1281,10 +1286,11 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     return this.summaryPillEl;
   }
   syncStackOrder() {
+    this.updateNotificationPosition();
     if (!this.notificationsToastsContainer) {
       return;
     }
-    const position2 = getNotificationsPosition(this.configurationService);
+    const position2 = this.stackPosition();
     const isTopDown = position2 === "top-right" /* TOP_RIGHT */;
 
     const persistentAll = this.entries

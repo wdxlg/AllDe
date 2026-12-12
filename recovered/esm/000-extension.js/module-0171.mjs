@@ -2684,8 +2684,8 @@ var AllDeLanguageModelProvider = class {
         name: visibleName,
         family: rawModelId,
         version: "configured",
-        tooltip: (visibleText(discoveredModel.description) || `${visibleText(rawModelId) || "API \u6A21\u578B"} \xB7 ${sourceLabel}`) + priceNote,
-        detail: visibleText(discoveredModel.description) || visibleText(base.description) || sourceLabel,
+        tooltip: (visibleText(discoveredModel.description) || visibleText(base.description) || `${visibleText(rawModelId) || "API \u6A21\u578B"} \xB7 ${sourceLabel}`) + priceNote,
+        detail: sourceLabel,
         maxInputTokens: config2.contextWindow,
         // Generic API providers always carry an explicit output budget from
         // DEFAULT_API_MAX_OUTPUT_TOKENS; this fallback only covers Codex models.
