@@ -465,10 +465,9 @@ var ModelPickerWidget = class extends Disposable {
     );
   }
   /**
-   * AllDe: 模型选择下拉（参考 DSH）。顶部固定显示「最靠近上方的分类」（分类标题已完整显示时显示更上一个），
-   * 中间按供应商分类列出模型，底部固定「配置供应商」。选择即切换模型。
+   * Subagents open a dedicated conversation. Other tabs select a chat route.
    */
-  _showAllDePicker(anchorElement, models, onSelect, initialQuery = "") {
+  _showAllDePicker(anchorElement, models, onSelect, initialQuery = "", saved = {}) {
     const doc = anchorElement.ownerDocument;
     const win = getWindow(anchorElement);
     // AllDe: 主题色变量只定义在 .monaco-workbench 上，下拉必须挂在工作台容器内，否则变量全部未定义（透明背景、黑字）
@@ -483,6 +482,16 @@ var ModelPickerWidget = class extends Disposable {
       style.textContent = [
         ".oc-mp{position:fixed;z-index:2600;box-sizing:border-box;display:flex;flex-direction:column;min-width:260px;max-width:420px;background-color:var(--vscode-menu-background,var(--vscode-quickInput-background,var(--vscode-editorWidget-background,#252526)));color:var(--vscode-menu-foreground,var(--vscode-quickInput-foreground,var(--vscode-foreground,#cccccc)));border:1px solid var(--vscode-menu-border,var(--vscode-widget-border,var(--vscode-contrastBorder,rgba(128,128,128,.35))));border-radius:8px;box-shadow:0 6px 20px var(--vscode-widget-shadow,rgba(0,0,0,.45));font-family:var(--vscode-font-family,inherit);font-size:13px;line-height:normal;overflow:hidden;outline:none;opacity:1}",
         ".oc-mp *{box-sizing:border-box}",
+        ".oc-mp{width:min(410px,calc(100vw - 16px));min-width:0}",
+        ".oc-mp-nav,.oc-mp-filters{display:flex;align-items:center;gap:4px;padding:6px 8px 2px;flex:none}",
+        ".oc-mp-nav button,.oc-mp-filters button,.oc-mp-filters select{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;border-radius:4px;padding:5px 6px;min-width:0}",
+        ".oc-mp-nav button{flex:1}.oc-mp-nav small{margin-left:4px;opacity:.7;font-size:11px}",
+        ".oc-mp button:hover{background:var(--vscode-list-hoverBackground)}.oc-mp button[aria-pressed=true]{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}",
+        ".oc-mp-filters{padding-top:2px;padding-bottom:5px;overflow-x:auto;scrollbar-width:thin;font-size:12px}.oc-mp-filters select{flex:1;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground)}",
+        ".oc-mp .oc-mp-row{height:30px}.oc-mp-row.oc-mp-agent{height:auto;min-height:48px;padding:6px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}",
+        ".oc-mp-agent small{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;opacity:.8;font-size:12px}.oc-mp-agent b{font-size:11px;font-weight:500;color:var(--vscode-textLink-foreground)}.oc-mp-agent.focused b{color:inherit}",
+        ".oc-mp .oc-mp-top.empty{display:none}.oc-mp .oc-mp-nav button{overflow:hidden;text-overflow:ellipsis}",
+
         ".oc-mp-top,.oc-mp-h{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--vscode-descriptionForeground,#9d9d9d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
         ".oc-mp-top{flex:none;background-color:inherit;border-bottom:1px solid var(--vscode-menu-separatorBackground,var(--vscode-widget-border,rgba(128,128,128,.25)));cursor:pointer}",
         ".oc-mp-top.empty{cursor:default}",
@@ -543,7 +552,11 @@ var ModelPickerWidget = class extends Disposable {
     const root = doc.createElement("div");
     root.className = "oc-mp";
     root.tabIndex = -1;
-    root.setAttribute("role", "listbox");
+    root.setAttribute("role", "dialog");
+    root.setAttribute("aria-label", "选择模型或子代理");
+    const nav = doc.createElement("div"), filters = doc.createElement("div");
+    nav.className = "oc-mp-nav";
+    filters.className = "oc-mp-filters";
     // AllDe: 顶部搜索框，按模型名称/ID 过滤所有供应商的模型（实时刷新时保留输入）
     const searchBox = doc.createElement("div");
     searchBox.className = "oc-mp-search";
@@ -562,7 +575,8 @@ var ModelPickerWidget = class extends Disposable {
     const foot = doc.createElement("div");
     foot.className = "oc-mp-foot";
     foot.append(renderIcon(Codicon.settingsGear), doc.createTextNode("\u914D\u7F6E\u4F9B\u5E94\u5546"));
-    root.append(searchBox, top, list, foot);
+    list.setAttribute("role", "listbox");
+    root.append(nav, searchBox, filters, top, list, foot);
     const headers = [];
     const rows = [];
     let visibleRows = rows;
@@ -616,18 +630,17 @@ var ModelPickerWidget = class extends Disposable {
         list.appendChild(row);
         rows.push(row);
         header.rows.push(row);
-        row._ocSearch = [model.metadata.name, model.metadata.id, model.identifier, rawDutyStatus].filter(Boolean).join("\n").toLowerCase();
+        row._kind = isDutyModel ? "duty" : model.metadata.version === "group" || label3 === "模型分组" ? "groups" : "models";
+        const raw = String(model.metadata.family || model.metadata.name);
+        const prefix = raw.match(/^(?:[^：:]+[：:]\s*)?(text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|multimodal)\//i)?.[1]?.toLowerCase();
+        row._type = ({text:"文本",chat:"文本",image:"图片",video:"视频",audio:"音频",voice:"语音",speech:"语音",music:"音乐",embedding:"向量",rerank:"重排",vision:"视觉",code:"代码",tts:"语音合成",stt:"语音识别",multimodal:"多模态"})[prefix] || raw.match(/^([^：:/]{1,32})[：:/]/)?.[1] || "通用";
+        row._provider = label3;
+        row._ocSearch = [label3, row._type, raw, model.metadata.name, model.metadata.id, model.identifier, rawDutyStatus].filter(Boolean).join("\n").toLowerCase();
         if (selected) selectedRow = row;
       }
     }
-    if (!rows.length) {
-      const empty = doc.createElement("div");
-      empty.className = "oc-mp-empty";
-      // AllDe: 供应商扩展尚未返回模型时显示加载中，并主动触发一次解析（列表到达后下拉会自动刷新）
-      const loading = !this._languageModelsService.hasResolvedVendor?.("allde");
-      empty.textContent = loading ? "\u6B63\u5728\u52A0\u8F7D\u6A21\u578B\u2026" : "\u8FD8\u6CA1\u6709\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u5148\u5728\u300C\u914D\u7F6E\u4F9B\u5E94\u5546\u300D\u4E2D\u6DFB\u52A0\u6216\u5BFC\u5165";
-      list.appendChild(empty);
-      if (loading) void this._languageModelsService.selectLanguageModels({ vendor: "allde" }).catch(() => void 0);
+    if (!rows.length && !this._languageModelsService.hasResolvedVendor?.("allde")) {
+      void this._languageModelsService.selectLanguageModels({ vendor: "allde" }).catch(() => void 0);
     }
     const markSelected = (row) => {
       if (selectedRow && selectedRow !== row) {
@@ -670,29 +683,85 @@ var ModelPickerWidget = class extends Disposable {
     const focusRow = (index, reveal) => {
       if (!visibleRows.length) { focusIndex = -1; rows.forEach((r) => r.classList.remove("focused")); return; }
       focusIndex = Math.max(0, Math.min(visibleRows.length - 1, index));
-      rows.forEach((r) => r.classList.toggle("focused", r === visibleRows[focusIndex]));
+      [...rows,...agentRows].forEach((r) => r.classList.toggle("focused", r === visibleRows[focusIndex]));
       if (reveal) visibleRows[focusIndex].scrollIntoView({ block: "nearest" });
     };
     // AllDe: 搜索过滤——不匹配的模型隐藏，没有匹配模型的分类整组隐藏，分类计数显示匹配数
-    let noMatch;
+    let noMatch, kind = saved.kind || selectedRow?._kind || "models";
+    let provider = saved.provider || "", type = saved.type || "", agents = [], agentRows = [];
+    const kinds = { agents:"子代理", duty:"值守", models:"模型", groups:"组" };
+    const refreshFilters = () => {
+      nav.replaceChildren();
+      for (const [key, label] of Object.entries(kinds)) {
+        const btn = doc.createElement("button"), count = doc.createElement("small");
+        btn.textContent = label;
+        count.textContent = String(key === "agents" ? agents.length : rows.filter(r => r._kind === key).length);
+        btn.append(count);
+        btn.setAttribute("aria-pressed", String(kind === key));
+        btn.onclick = () => { kind = key; search.value = ""; resetView(); };
+        nav.append(btn);
+      }
+      search.placeholder = kind === "agents" ? "搜索名字、任务或模型" : "搜索" + kinds[kind] + "、分类或提供商";
+      search.setAttribute("aria-label",search.placeholder);
+      filters.replaceChildren();
+      const normal = rows.filter(r => r._kind === "models");
+      const sources = [...new Set(normal.map(r => r._provider))];
+      if (!sources.includes(provider)) provider = "";
+      const types = [...new Set(normal.filter(r => !provider || r._provider === provider).map(r => r._type))];
+      if (!types.includes(type)) type = "";
+      const selector = (label, values, value, change) => {
+        const select = doc.createElement("select");
+        select.setAttribute("aria-label", label);
+        for (const v of ["", ...values]) {
+          const option = doc.createElement("option");
+          option.value = v; option.textContent = v || label; select.append(option);
+        }
+        select.value = value;
+        select.onchange = () => { change(select.value); resetView(); };
+        filters.append(select);
+      };
+      if (sources.length > 1) selector("所有提供商", sources, provider, v => { provider = v; type = ""; });
+      if (types.length > 4) selector("所有类型", types, type, v => type = v);
+      else if (types.length > 1) for (const v of ["", ...types]) {
+        const button = doc.createElement("button");
+        button.textContent = v || "不限";
+        button.setAttribute("aria-pressed", String(type === v));
+        button.onclick = () => { type = v; resetView(); };
+        filters.append(button);
+      }
+      filters.classList.toggle("oc-mp-hide", kind !== "models" || !filters.childElementCount);
+    };
+    const resetView = () => {
+      refreshFilters(); applyFilter(); list.scrollTop = 0;
+      focusRow(Math.max(0,visibleRows.indexOf(selectedRow)),true); updateTop(); search.focus();
+    };
     const applyFilter = () => {
       const q = search.value.trim().toLowerCase();
       visibleRows = [];
       for (const h of headers) {
         let n = 0;
         for (const r of h.rows) {
-          const show = !q || r._ocSearch.includes(q);
+          const show = r._kind === kind && (kind !== "models" || ((!provider || r._provider === provider) && (!type || r._type === type))) && (!q || r._ocSearch.includes(q));
           r.classList.toggle("oc-mp-hide", !show);
           if (show) { n++; visibleRows.push(r); }
         }
         h.hidden = n === 0;
         h.el.classList.toggle("oc-mp-hide", h.hidden);
         h.count = n;
-        h.countEl.textContent = q ? n + " / " + h.rows.length : String(h.rows.length);
+        h.countEl.textContent = String(n);
       }
-      if (rows.length && !visibleRows.length) {
+      for (const row of agentRows) {
+        const show = kind === "agents" && (!q || row._ocSearch.includes(q));
+        row.classList.toggle("oc-mp-hide", !show);
+        if (show) visibleRows.push(row);
+      }
+      if (!visibleRows.length) {
         if (!noMatch) { noMatch = doc.createElement("div"); noMatch.className = "oc-mp-empty"; list.appendChild(noMatch); }
-        noMatch.textContent = "\u6CA1\u6709\u5339\u914D\u300C" + search.value.trim() + "\u300D\u7684\u6A21\u578B";
+        noMatch.textContent = q ? "没有匹配的" + kinds[kind] : ({
+          agents:"尚无子代理。启动子任务后，可在这里查看进度和单独对话。",
+          duty:"暂无值守中的 AI", groups:"暂无模型组，可在配置中创建",
+          models:!this._languageModelsService.hasResolvedVendor?.("allde") ? "正在加载模型…" : "暂无可用模型，请先配置提供商"
+        })[kind];
         noMatch.classList.remove("oc-mp-hide");
       } else noMatch?.classList.add("oc-mp-hide");
     };
@@ -706,6 +775,36 @@ var ModelPickerWidget = class extends Disposable {
     };
     const handle = { dispose: close };
     this._ocPicker = handle;
+    let polling = false;
+    const loadAgents = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const next = await this._commandService.executeCommand("allde.subagents.list");
+        if (this._ocPicker !== handle || !Array.isArray(next) || JSON.stringify(agents) === JSON.stringify(next)) return;
+        const activeId = visibleRows[focusIndex]?._agentId;
+        agents = next;
+        for (const r of agentRows) r.remove();
+        agentRows = agents.map(a => {
+          const row = doc.createElement("div"), name = doc.createElement("span"), status = doc.createElement("b"), task = doc.createElement("small");
+          row.className = "oc-mp-row oc-mp-agent"; row.setAttribute("role","option");
+          name.className = "oc-mp-name"; name.textContent = a.name;
+          status.textContent = a.status + "  ›";
+          task.textContent = [a.task,a.tool,a.model].filter(Boolean).join(" · ");
+          row.title = name.textContent + " · " + task.textContent + " · 打开对话";
+          row._ocSearch = row.title.toLowerCase(); row._agentId = a.id;
+          row.append(name,status,task); list.append(row);
+          row.onmousemove = () => focusRow(visibleRows.indexOf(row),false);
+          row.onclick = () => { close(); void this._commandService.executeCommand("allde.subagents.open",a.id); };
+          return row;
+        });
+        nav.firstChild.lastChild.textContent = String(agents.length);
+        applyFilter();
+        if (kind === "agents") focusRow(Math.max(0,visibleRows.findIndex(r => r._agentId === activeId)),false);
+      } catch { /* extension still loading */ } finally { polling = false; }
+    };
+    const timer = win.setInterval(loadAgents, 1500);
+    disposables.add({ dispose: () => win.clearInterval(timer) });
     top.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
     top.addEventListener("click", () => {
       if (topTarget) list.scrollTop = topTarget.el.offsetTop;
@@ -717,6 +816,7 @@ var ModelPickerWidget = class extends Disposable {
     });
     list.addEventListener("scroll", updateTop);
     root.addEventListener("keydown", (e) => {
+      if (e.isComposing || (e.key !== "Escape" && ["SELECT","BUTTON"].includes(e.target.tagName))) return;
       if (e.key === "Escape") { e.preventDefault(); close(); anchorElement.focus?.(); }
       else if (e.key === "ArrowDown") { e.preventDefault(); focusRow(focusIndex + 1, true); }
       else if (e.key === "ArrowUp") { e.preventDefault(); focusRow(focusIndex - 1, true); }
@@ -744,29 +844,30 @@ var ModelPickerWidget = class extends Disposable {
     // AllDe: 打开期间模型列表变化（扩展晚于界面完成加载）时原位刷新
     disposables.add(this._languageModelsService.onDidChangeLanguageModels(() => {
       if (this._ocPicker !== handle) return;
-      const query = search.value;
+      const query = search.value, scroll = list.scrollTop;
       close();
-      this._showAllDePicker(anchorElement, this._getPickerModels(), onSelect, query);
+      this._showAllDePicker(anchorElement, this._getPickerModels(), onSelect, query, {kind, provider, type, scroll});
     }));
     host.appendChild(root);
     const rect = anchorElement.getBoundingClientRect();
     const spaceAbove = rect.top - 8;
     const spaceBelow = win.innerHeight - rect.bottom - 8;
     // AllDe: 默认在按钮上方展开（输入框在底部），上方空间不足且下方更大时才向下
-    const above = spaceAbove >= 200 || spaceAbove >= spaceBelow;
-    root.style.maxHeight = Math.max(120, Math.min(440, above ? spaceAbove : spaceBelow)) + "px";
-    const width = Math.min(420, Math.max(240, root.offsetWidth));
+    const above = spaceAbove >= 250 || spaceAbove >= spaceBelow;
+    root.style.maxHeight = Math.max(180, Math.min(440, above ? spaceAbove : spaceBelow)) + "px";
+    const width = root.offsetWidth;
     root.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) + "px";
     if (above) root.style.bottom = win.innerHeight - rect.top + 4 + "px";
     else root.style.top = rect.bottom + 4 + "px";
-    applyFilter();
+    refreshFilters(); applyFilter(); void loadAgents();
     if (search.value.trim()) {
       list.scrollTop = 0;
       focusRow(0, false);
-    } else if (selectedRow) {
+    } else if (visibleRows.includes(selectedRow)) {
       list.scrollTop = Math.max(0, selectedRow.offsetTop - (list.clientHeight - selectedRow.offsetHeight) / 2);
       focusRow(visibleRows.indexOf(selectedRow), false);
     }
+    if (saved.scroll != null) list.scrollTop = saved.scroll;
     updateTop();
     this._nameButton?.setAttribute("aria-expanded", "true");
     // AllDe: 打开即聚焦搜索框，方向键/回车/Esc 由 root 的 keydown 统一处理

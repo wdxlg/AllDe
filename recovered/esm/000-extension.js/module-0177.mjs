@@ -2943,7 +2943,7 @@ function ocSubagentTokensText(n) {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(n);
 }
 function ocSubagentRunCard(run) {
-  const what = run.description || run.name;
+  const what = [run.displayName || run.name, run.description].filter(Boolean).join(" · ");
   const title = run.status === "running" ? `\u5b50\u667a\u80fd\u4f53\u8fd0\u884c\u4e2d \u00b7 ${what}` : run.status === "completed" ? `\u5b50\u667a\u80fd\u4f53\u5df2\u5b8c\u6210\u4efb\u52a1 \u00b7 ${what}` : run.status === "aborted" ? `\u5b50\u667a\u80fd\u4f53\u4efb\u52a1\u5df2\u505c\u6b62 \u00b7 ${what}` : `\u5b50\u667a\u80fd\u4f53\u6267\u884c\u5931\u8d25 \u00b7 ${what}`;
   const status = OC_SUBAGENT_STATUS_TEXT[run.status] ?? run.status;
   const toolHint = run.status === "running" ? run.preparingTool ? `\u6b63\u5728\u51c6\u5907 ${run.preparingTool}` : run.lastTool ? `\u6700\u8fd1\u8c03\u7528 ${run.lastTool}` : "" : "";
@@ -2988,12 +2988,12 @@ function ocSubagentTrace(runs, stream, item, useAllDeStyle, cancelled) {
     if (!run.timer) run.timer = setTimeout(() => flush(run), 120);
   };
   if (item.type === "subagent_start") {
-    const run = { name, description: String(data.description ?? ""), parent: data.parent ?? null, prompt: String(data.prompt ?? ""), model: String(data.model ?? ""), fork: Boolean(data.fork), status: "running", thinking: "", text: "", answer: "", preparingTool: "", tokens: 0, startedAt: Date.now(), cardId: `allde-card:subagent-run:${String(data.session ?? name)}:${Number(data.turn) || 1}` };
+    const run = { name, displayName: data.displayName, description: String(data.description ?? ""), parent: data.parent ?? null, prompt: String(data.prompt ?? ""), model: String(data.model ?? ""), fork: Boolean(data.fork), status: "running", thinking: "", text: "", answer: "", preparingTool: "", tokens: 0, startedAt: Date.now(), cardId: `allde-card:subagent-run:${String(data.session ?? name)}:${Number(data.turn) || 1}` };
     try {
-      const mRaw = String(data.model ?? "").replace(/^oc-duty:/i, "").trim();
+      const mRaw = String(data.dutyName || data.model || "").replace(/^oc-duty:/i, "").trim();
       const dutyHit = mRaw ? (globalThis.__ocDuty?.models?.() || []).find((x) => x.name === mRaw) : null;
       if (dutyHit) {
-        run.__dutyUse = globalThis.__ocDuty?.beginUse?.(dutyHit.name, { kind: "subagent", label: "子智能体 · " + (String(data.description || name).trim() || "子任务") });
+        run.__dutyUse = globalThis.__ocDuty?.beginUse?.(dutyHit.name, { kind: "subagent", label: (data.displayName || name) + " · " + (String(data.description || name).trim() || "子任务") });
         if (Array.isArray(runs.__dutyLeases) && run.__dutyUse) runs.__dutyLeases.push(run.__dutyUse);
       }
     } catch {}
@@ -3973,7 +3973,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         ocThinkingWaitStartAt = Date.now();
       };
       const ocDutyLiveMap = globalThis.__ocDutyLiveChats || (globalThis.__ocDutyLiveChats = /* @__PURE__ */ new Map());
-      try { if (subagentRuns && typeof subagentRuns === "object") subagentRuns.__dutyLeases = ocDutySubLeases; } catch {}
+      ocSubagentRuns.__dutyLeases = ocDutySubLeases;
       const ocCleanTurnTitle = (raw) => {
         const s = String(raw ?? "").replace(/<arena-system-message>[\s\S]*?<\/arena-system-message>/gi, " ").replace(/<[a-zA-Z0-9_:-]+>[\s\S]*?<\/[a-zA-Z0-9_:-]+>/g, " ").replace(/\s+/g, " ").trim();
         return s ? s.slice(0, 140) : "";

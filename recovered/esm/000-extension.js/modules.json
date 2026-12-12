@@ -5,6 +5,10 @@
   "status": "generated-not-validated",
   "modules": [
     {
+      "modulePath": "maintained/subagent-chats.mjs",
+      "file": "subagent-chats.mjs"
+    },
+    {
       "modulePath": "<bundle-preamble>",
       "file": "module-0000.mjs",
       "exportedBindings": [

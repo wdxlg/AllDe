@@ -28,6 +28,16 @@ const OC_INSIGHTS_CSS = `
 .ins-pfg.warn{fill:var(--vscode-editorWarning-foreground,#cca700)}
 .ins-pfg.err{fill:var(--vscode-errorForeground,#f85149)}
 
+.ins-matrix{max-height:390px;overflow:auto;border:1px solid var(--bd);border-radius:6px;margin:10px 0}
+.ins-matrix table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
+.ins-matrix :is(td,th){text-align:right;white-space:nowrap;padding:8px 10px;border-bottom:1px solid var(--bd)}
+.ins-matrix th{position:sticky;top:0;background:var(--vscode-editor-background);z-index:1;font-weight:500;color:var(--vscode-descriptionForeground)}
+.ins-matrix :is(td,th):first-child{text-align:left;position:sticky;left:0;background:var(--vscode-editor-background);max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.ins-matrix th:first-child{z-index:2}.ins-matrix tr:hover{background:var(--hv)}.ins-matrix tr.quiet{color:var(--vscode-descriptionForeground)}
+.ins-wrap .ins-kpi{padding:12px;border-radius:6px}.ins-wrap .ins-kpi-v{font-size:18px;margin:4px 0}
+.ins-hd select{min-width:0;max-width:100%;width:auto}.ins-hd #insSource{max-width:min(340px,100%)}
+.ins-wrap .ins-tabs{margin:14px 0 6px}.ins-wrap .ins-charts{margin:14px 0}.ins-wrap .ins-qgrid{margin:10px 0}
+.ins-note{font-size:11.5px;line-height:1.7;color:var(--vscode-descriptionForeground)}.ins-wrap summary{cursor:pointer;padding:6px 0}
 .ins-wrap{border:1px solid var(--bd);border-radius:4px;padding:8px 12px;margin-top:12px;background:var(--bg2)}
 .ins-wrap.open{padding:11px 13px}
 .ins-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:24px}
@@ -82,7 +92,8 @@ const OC_INSIGHTS_CSS = `
 `;
 
 const OC_INSIGHTS_JS = `
-let INS_TAB="auto",INS_RANGE="14d",INS_COLLAPSED=true,INS_LOADING=false,INS_ARENA_POOLS=false;
+let INS_DAYS=14,INS_DIM="mode",INS_INSTANCE=-1;
+let INS_TAB="auto",INS_RANGE="14d",INS_LOADING=false,INS_ARENA_POOLS=false;
 const INS_IC={
   refresh:'<span class="ins-vi" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.5-3.8"/><path d="M13.5 2.4v2.4h-2.4"/></svg></span>',
   chart:'<span class="ins-vi" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13.5h12M4.5 13.5v-5M8 13.5v-9M11.5 13.5v-7"/></svg></span>',
@@ -114,83 +125,13 @@ function ocSvgProgress(ratio,cls){
   return '<svg class="'+(cls||"ins-pbar")+'" viewBox="0 0 100 6" preserveAspectRatio="none"><rect x="0" y="0" width="100" height="6" rx="3" class="ins-pbg"/><rect x="0" y="0" width="'+pct+'" height="6" rx="3" class="ins-pfg '+(tone||"")+'"/></svg>';
 }
 
-function ocQuotaSummaryParts(p){
-  const ins=p&&p.insight||{};
-  const rec=ins.recognition||{};
-  const q=ins.quota;
-  const u=ins.usage||{};
-  const chips=[];
-  let ratio=null,primaryText="",freeText="";
-  if(rec.badge){
-    chips.push('<span class="ins-pill '+(rec.isArena?"arena":rec.isOfficial?"ok":"")+'">'+esc(rec.badge)+'</span>');
-  }
-  if(q&&q.mode==="arena"){
-    if(q.scopedPool){
-      const sp=q.scopedPool;
-      primaryText=sp.label+" 剩余 "+sp.remain+" / "+sp.total+" "+sp.unit;
-      ratio=sp.ratio;
-      if(sp.isFreePool)freeText=sp.badge||"号池配额";
-    }else if(q.callerBudget){
-      const cb=q.callerBudget;
-      const lim=cb.dailyLimit||cb.weeklyLimit||cb.monthlyLimit;
-      const used=cb.dailyLimit?cb.dailyUsed:cb.weeklyLimit?cb.weeklyUsed:cb.monthlyUsed;
-      primaryText=lim>0?("预算剩余 "+ocFmtNum(Math.max(0,lim-used))+" / "+ocFmtNum(lim)+" tok"):("调用方「"+cb.name+"」无上限");
-      if(lim>0)ratio=Math.max(0,Math.min(1,(lim-used)/lim));
-    }else{
-      const freePools=(q.pools||[]).filter(x=>x.remain>0);
-      primaryText=q.online?("网关在线 :"+q.port+(q.version?" · "+q.version:"")):"助手离线";
-      if(freePools.length)freeText=freePools.slice(0,2).map(x=>x.label+" "+x.remain).join(" · ");
-    }
-    if(q.today&&q.today.requests>0){
-      chips.push('<span class="ins-pill">网关今日 '+q.today.requests+' 次 · '+ocFmtNum(q.today.tokens)+' tok</span>');
-    }
-  }else if(q&&q.ok){
-    if(q.unlimited){
-      primaryText="无限额度";
-      if(q.used>0)freeText="已用 "+ocFmtMoney(q.used,q.symbol);
-    }else if(q.remaining!==null&&q.remaining!==undefined){
-      primaryText="剩余 "+ocFmtMoney(q.remaining,q.symbol);
-      if(q.total>0)ratio=Math.max(0,Math.min(1,q.remaining/q.total));
-      else if((q.freeRemaining||0)+(q.paidRemaining||0)>0)ratio=q.remaining>0?1:0;
-    }
-    if(Number(q.freeRemaining)>0){
-      freeText="含赠送/免费额度 "+ocFmtMoney(q.freeRemaining,q.symbol);
-    }else if(q.isFreeTier){
-      freeText="Free Tier 免费层";
-    }
-  }else if(q&&q.error&&rec.quotaMode!=="headers-ledger"&&rec.quotaMode!=="local"){
-    chips.push('<span class="ins-pill warn" title="'+esc(q.error)+'">余额未就绪：'+esc(q.error)+'</span>');
-  }
-
-  if(primaryText){
-    chips.push('<span class="ins-pill '+(ratio!==null&&ratio<=0.1?"err":ratio!==null&&ratio<=0.25?"warn":"ok")+'">'+esc(primaryText)+'</span>');
-  }
-  if(freeText){
-    chips.push('<span class="ins-pill free">'+esc(freeText)+'</span>');
-  }
-  if(ratio!==null){
-    chips.push(ocSvgProgress(ratio,"mu-pbar-inline"));
-  }
-  if(u.rateLimits){
-    const rl=u.rateLimits;
-    if(rl.reqRemaining!==undefined&&rl.reqLimit){
-      chips.push('<span class="ins-pill">剩余请求 '+rl.reqRemaining+'/'+rl.reqLimit+'</span>');
-    }else if(rl.tokRemaining!==undefined&&rl.tokLimit){
-      chips.push('<span class="ins-pill">剩余 Token '+ocFmtNum(rl.tokRemaining)+'/'+ocFmtNum(rl.tokLimit)+'</span>');
-    }
-  }
-  if(u.todayRequests>0||u.totalRequests>0){
-    chips.push('<span class="ins-pill">本地今日 '+u.todayRequests+' 次 · '+ocFmtNum(u.todayTokens)+' tok</span>');
-  }else if(rec.freeQuotaNote&&!primaryText&&!freeText){
-    chips.push('<span class="muted">'+esc(rec.freeQuotaNote)+'</span>');
-  }
-  return chips.join("");
+function ocCurrentAssistant(){
+  return state.arenaOverview?.assistants?.[INS_INSTANCE]||state.arenaOverview;
 }
-
 function ocRenderArenaBanner(){
   const el=$("arenaBanner");
   if(!el)return;
-  const ov=state.arenaOverview;
+  const ov=ocCurrentAssistant();
   if(!ov||!ov.installed){
     el.classList.add("hidden");
     el.innerHTML="";
@@ -205,13 +146,11 @@ function ocRenderArenaBanner(){
       +(pl.ratio!==null?ocSvgProgress(pl.ratio,"ins-pbar"):"")
       +'<div class="ins-pool-sub"><span>'+esc(pl.badge||"")+'</span><span>'+esc(pctTxt)+'</span></div></div>';
   }).join("")+'</div>':"";
-  const gw=ov.gateway||{};
   el.innerHTML='<div class="ins-bhd">'
     +'<span class="ins-dot'+(ov.online?"":" off")+'"></span>'
     +'<span class="ins-btitle">'+INS_IC.cube+'<span>'+esc(ov.brand||"Arena 模型助手")+'</span></span>'
     +'<span class="ins-pill '+(ov.online?"ok":"warn")+'">'+(ov.online?("运行中 · 127.0.0.1:"+ov.port+(ov.version?" · "+ov.version:"")):"未运行（已识别本地数据目录）")+'</span>'
-    +(ov.today&&ov.today.requests?'<span class="ins-pill arena">今日 '+ov.today.requests+' 次 · '+ocFmtNum(ov.today.tokens)+' tok'+(ov.today.costUsd>0?' · $'+ov.today.costUsd.toFixed(3):'')+'</span>':'')
-    +(gw.totalRequests?'<span class="ins-pill">近14天 '+ocFmtNum(gw.totalRequests)+' 次 · '+ocFmtNum(gw.totalTokens)+' tok'+(gw.avgTtfbMs?' · 首字 '+gw.avgTtfbMs+'ms':'')+'</span>':'')
+    +(state.arenaOverview?.assistants?.length>1?'<select id="insInstance" aria-label="切换助手">'+state.arenaOverview.assistants.map((a,i)=>'<option value="'+i+'"'+(a.port===ov.port&&a.brand===ov.brand?' selected':'')+'>'+esc(a.brand)+' · '+esc(a.port)+'</option>').join("")+'</select>':"")
     +'<span class="grow"></span>'
     +(pools.length?'<button class="ghost sm" data-arena-pools="1">'+(INS_ARENA_POOLS?"收起号池":"号池 ("+pools.length+")")+'</button>':'')
     +'<button class="ghost sm" data-arena-chart="1">网关图表</button>'
@@ -223,7 +162,7 @@ function ocSvgDailyChart(daily,titleSuffix){
   const rows=Array.isArray(daily)&&daily.length?daily:[];
   const W=540,H=168,padL=42,padR=10,padT=14,padB=26;
   const plotW=W-padL-padR,plotH=H-padT-padB;
-  const maxTok=Math.max(100,...rows.map(r=>(r.inputTokens||0)+(r.outputTokens||0)+(r.cachedTokens||0),...rows.map(r=>r.totalTokens||0)));
+  const maxTok=Math.max(100,...rows.map(r=>r.totalTokens||0));
   const stepX=rows.length?plotW/rows.length:plotW;
   const barW=Math.max(8,Math.min(24,Math.floor(stepX*0.62)));
   let grids="",bars="",labels="";
@@ -237,9 +176,9 @@ function ocSvgDailyChart(daily,titleSuffix){
     const cx=Math.round(padL+i*stepX+stepX/2);
     const x=Math.round(cx-barW/2);
     const inT=r.inputTokens||0,outT=r.outputTokens||0,caT=r.cachedTokens||0;
-    const sum=Math.max(r.totalTokens||0,inT+outT+caT);
+    const sum=r.totalTokens??(inT+outT);
     const hTotal=sum>0?Math.max(2,Math.round((sum/maxTok)*plotH)):0;
-    const hCache=sum>0?Math.round((caT/sum)*hTotal):0;
+    const hCache=sum>0?Math.round((Math.min(caT,sum-outT)/sum)*hTotal):0;
     const hOut=sum>0?Math.round((outT/sum)*hTotal):0;
     const hIn=Math.max(0,hTotal-hCache-hOut);
     let yCur=padT+plotH;
@@ -253,7 +192,7 @@ function ocSvgDailyChart(daily,titleSuffix){
       labels+='<text x="'+cx+'" y="'+(H-7)+'" text-anchor="middle" class="ins-axis">'+esc(String(r.date||"").slice(5))+'</text>';
     }
   });
-  return '<div class="ins-cbox"><div class="ins-chd"><span class="ins-ctitle">近 14 天 Token 消耗趋势'+(titleSuffix?' · '+esc(titleSuffix):'')+'</span>'
+  return '<div class="ins-cbox"><div class="ins-chd"><span class="ins-ctitle">近 '+rows.length+' 天 Token 趋势'+(titleSuffix?' · '+esc(titleSuffix):'')+'</span>'
     +'<div class="ins-leg"><span class="ins-lg"><svg width="8" height="8"><rect width="8" height="8" rx="2" class="ins-bar-in"/></svg>输入</span>'
     +'<span class="ins-lg"><svg width="8" height="8"><rect width="8" height="8" rx="2" class="ins-bar-out"/></svg>输出</span>'
     +'<span class="ins-lg"><svg width="8" height="8"><rect width="8" height="8" rx="2" class="ins-bar-cache"/></svg>缓存命中</span></div></div>'
@@ -310,12 +249,17 @@ function ocSvgHourlyAndModels(hourly,topModels){
 
 function ocAggregateProvidersUsage(provs){
   const byDate=new Map(),byHour=new Map(),byMod=new Map();
-  let totalReq=0,totalErr=0,totalTok=0,inTok=0,outTok=0,caTok=0,todayReq=0,todayTok=0;
+  let totalReq=0,totalErr=0,totalTok=0,inTok=0,outTok=0,caTok=0,writeTok=0,todayReq=0,todayTok=0;
+  const seen=new Set();
   for(const p of provs){
     const u=p&&p.insight&&p.insight.usage;
     if(!u)continue;
+    const id=u.ledgerId||p.baseUrl||p.id;
+    if(seen.has(id))continue;
+    seen.add(id);
     totalReq+=u.totalRequests||0;totalErr+=u.totalErrors||0;totalTok+=u.totalTokens||0;
     inTok+=u.inputTokens||0;outTok+=u.outputTokens||0;caTok+=u.cachedTokens||0;
+    writeTok+=u.cacheWriteTokens||0;
     todayReq+=u.todayRequests||0;todayTok+=u.todayTokens||0;
     for(const d of u.daily||[]){
       const cur=byDate.get(d.date)||{date:d.date,requests:0,errors:0,inputTokens:0,outputTokens:0,cachedTokens:0,totalTokens:0};
@@ -328,72 +272,66 @@ function ocAggregateProvidersUsage(provs){
       byHour.set(h.hour,cur);
     }
     for(const m of u.topModels||[]){
-      const cur=byMod.get(m.model)||{model:m.model,requests:0,tokens:0};
+      const cur=byMod.get(m.model)||{model:m.model,requests:0,tokens:0,errors:0,inputTokens:0,outputTokens:0,cachedTokens:0};
+      for(const k of ["errors","inputTokens","outputTokens","cachedTokens","cacheWriteTokens"])cur[k]=(cur[k]||0)+(m[k]||0);
       cur.requests+=m.requests||0;cur.tokens+=m.tokens||0;
       byMod.set(m.model,cur);
     }
   }
   return {
-    totalRequests:totalReq,totalErrors:totalErr,totalTokens:totalTok,inputTokens:inTok,outputTokens:outTok,cachedTokens:caTok,todayRequests:todayReq,todayTokens:todayTok,
+    totalRequests:totalReq,totalErrors:totalErr,totalTokens:totalTok,inputTokens:inTok,outputTokens:outTok,cachedTokens:caTok,cacheWriteTokens:writeTok,todayRequests:todayReq,todayTokens:todayTok,
     daily:[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)),
     hourly:[...byHour.values()],
-    topModels:[...byMod.values()].sort((a,b)=>b.tokens-a.tokens).slice(0,8)
+    topModels:[...byMod.values()].sort((a,b)=>b.tokens-a.tokens)
   };
 }
 
+const insDims={mode:"运行模式",model:"实际模型",requested:"请求模型",group:"路由组",protocol:"协议",scope:"授权分类",status:"状态码"};
+function insMs(n){return n==null?"—":n>=1000?(n/1000).toFixed(2)+" s":n+" ms";}
+function insRate(r){return r.requests?((1-(r.errors||0)/r.requests)*100).toFixed(1)+"%":"—";}
+function insCost(r){return r.priced?"$"+r.cost.toFixed(4)+(r.priced<r.requests?" *":""):"—";}
+function insTokens(r){return r.requests&&r.missingUsage===r.requests?"—":ocFmtNum(r.input+r.output);}
+function insTable(report,models){
+  const rows=report?report[INS_DIM]:(models||[]).map(m=>({...m,label:m.model,input:m.inputTokens||0,output:m.outputTokens||0,read:m.cachedTokens||0,write:m.cacheWriteTokens||0}));
+  if(!rows?.length)return '<div class="vs-empty">所选范围暂无记录</div>';
+  const heads=[report?insDims[INS_DIM]:"本地模型 · 累计","请求","失败","成功率","输入","输出","缓存读"];
+  heads.push("缓存写");
+  if(report)heads.push("重试","首字 P50","首字 P95","总耗时 P95","费用","流式","零 Token");
+  return '<div class="ins-matrix"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>{
+    const values=[r.label,r.requests,r.errors||0,insRate(r),ocFmtNum(r.input),ocFmtNum(r.output),ocFmtNum(r.read)];
+    values.push(ocFmtNum(r.write));
+    if(report)values.push(r.retries,insMs(r.p50),insMs(r.p95),insMs(r.elapsed),insCost(r),r.stream,r.missingUsage);
+    return '<tr class="'+(!r.requests?'quiet':'')+'">'+values.map((v,i)=>'<td title="'+esc(v)+'">'+esc(!r.requests&&i>1?"—":v)+'</td>').join("")+'</tr>';
+  }).join("")+'</tbody></table></div>';
+}
 function ocRenderInsightsPanel(){
-  ocRenderArenaBanner();
   const wrap=$("insightsWrap");
-  if(!wrap)return;
-  const provs=state.providers||[];
-  const ov=state.arenaOverview;
-  if(!provs.length&&(!ov||!ov.installed)){
-    wrap.classList.add("hidden");
-    return;
-  }
+  if(!wrap||OC_VTAB!=="insights")return;
+  const provs=state.providers||[],ov=ocCurrentAssistant();
   wrap.classList.remove("hidden");
-
-  const agg=ocAggregateProvidersUsage(provs);
-  let activeTab=INS_TAB;
-  if(activeTab==="auto"){
-    activeTab=(agg.totalRequests===0&&ov&&ov.gateway&&ov.gateway.totalRequests>0)?"arena":"all";
-  }
-  if(activeTab!=="all"&&activeTab!=="arena"&&!provs.some(p=>p.id===activeTab))activeTab="all";
-
-  let viewUsage=agg,viewTitle="AllDe 本地汇总";
-  if(activeTab==="arena"&&ov&&ov.gateway){
-    const g=ov.gateway;
-    viewUsage={
-      totalRequests:g.totalRequests||0,totalErrors:g.totalErrors||0,totalTokens:g.totalTokens||0,
-      inputTokens:g.inputTokens||0,outputTokens:g.outputTokens||0,cachedTokens:g.cachedTokens||0,
-      todayRequests:ov.today?.requests||0,todayTokens:ov.today?.tokens||0,
-      avgTtfbMs:g.avgTtfbMs||0,totalCostUsd:g.totalCostUsd||0,
-      daily:g.daily||[],hourly:g.hourly||[],topModels:g.topModels||[]
-    };
-    viewTitle="Arena 模型助手网关";
-  }else if(activeTab!=="all"){
-    const target=provs.find(p=>p.id===activeTab);
-    if(target){
-      const sg=target.insight?.quota?.scopedGateway;
-      const u=target.insight?.usage||{};
-      if((u.totalRequests||0)===0&&sg&&sg.requests>0){
-        viewUsage={totalRequests:sg.requests,totalErrors:sg.errors,totalTokens:sg.tokens,inputTokens:0,outputTokens:0,cachedTokens:0,todayRequests:sg.daily?.[sg.daily.length-1]?.requests||0,todayTokens:sg.daily?.[sg.daily.length-1]?.totalTokens||0,totalCostUsd:sg.costUsd,daily:sg.daily,hourly:u.hourly||[],topModels:u.topModels||[]};
-        viewTitle=target.name+"（模型助手网关）";
-      }else{
-        viewUsage=u;
-        viewTitle=target.name;
-      }
-    }
-  }
-
-  const tabs=['<button class="ins-tab'+(activeTab==="all"?" on":"")+'" data-itab="all">全部提供商</button>'];
-  if(ov&&ov.installed){
-    tabs.push('<button class="ins-tab'+(activeTab==="arena"?" on":"")+'" data-itab="arena">Arena 模型助手网关</button>');
-  }
-  for(const p of provs.slice(0,10)){
-    tabs.push('<button class="ins-tab'+(activeTab===p.id?" on":"")+'" data-itab="'+esc(p.id)+'">'+esc(p.name)+'</button>');
-  }
-
+  const sources=[["all","AllDe 本地汇总"],...(ov?.installed?[["arena",ov.brand+" · 网关"]]:[]),...provs.map(p=>[p.id,p.name])];
+  const activeTab=sources.some(([id])=>id===INS_TAB)?INS_TAB:ov?.installed?"arena":"all";
+  const target=provs.find(p=>p.id===activeTab),sg=target?.insight?.quota?.scopedGateway;
+  const gateway=activeTab==="arena"?ov?.gateway:null;
+  const report=gateway?.reports?.[INS_DAYS];
+  const u=gateway||sg||target?.insight?.usage||ocAggregateProvidersUsage(provs);
+  const daily=(u.daily||[]).slice(report?-INS_DAYS:-14);
+  const title=gateway?"网关":sg?sg.label+" · 网关":"本地";
+  const select=(id,label,options,value)=>'<select id="'+id+'" aria-label="'+label+'">'+options.map(([k,v])=>'<option value="'+esc(k)+'"'+(k===value?' selected':'')+'>'+esc(v)+'</option>').join("")+'</select>';
+  const header='<div class="ins-hd">'+INS_IC.chart+select("insSource","数据来源",sources,activeTab)
+    +(report?select("insDays","统计周期",[[1,"今天"],[7,"近 7 天"],[14,"近 14 天"]],INS_DAYS):"")
+    +'<span class="grow"></span><button class="sm" data-qprobe="1">'+INS_IC.refresh+(INS_LOADING?"刷新中…":"刷新统计和额度")+'</button></div>';
+  const kpi=(k,v,sub)=>'<div class="ins-kpi"><div class="ins-kpi-k">'+esc(k)+'</div><div class="ins-kpi-v">'+esc(v)+'</div><div class="ins-kpi-s">'+esc(sub)+'</div></div>';
+  const r=report?.summary||{requests:u.totalRequests??u.requests??0,errors:u.totalErrors??u.errors??0,input:u.inputTokens||0,output:u.outputTokens||0,read:u.cachedTokens||0};
+  const volume=report?insTokens(r):ocFmtNum(u.totalTokens??u.tokens??0);
+  const kpis='<div class="ins-kpis">'+kpi(report?"请求量":sg?"近 14 天请求":"累计请求",r.requests+" 次","今日 "+(daily.at(-1)?.requests??u.todayRequests??0)+" 次")
+    +kpi("成功率",insRate(r),"失败 "+r.errors+" 次"+(report?" · 重试 "+r.retries+" 次":""))
+    +kpi("Token",volume,"输入 "+ocFmtNum(r.input)+" · 输出 "+ocFmtNum(r.output))
+    +kpi("缓存读取",ocFmtNum(r.read),report?"写入 "+ocFmtNum(r.write):sg?"今日 "+ocFmtNum(daily.at(-1)?.totalTokens)+" tok":"写入 "+ocFmtNum(u.cacheWriteTokens))
+    +(report?kpi("首字 P95",insMs(r.p95),"中位数 "+insMs(r.p50))+kpi("已知费用",insCost(r),"已计价 "+r.priced+" / "+r.requests):"")+'</div>';
+  const dims=report?'<div class="ins-tabs">'+Object.entries(insDims).map(([k,v])=>'<button class="ins-tab'+(k===INS_DIM?' on':'')+'" data-dim="'+k+'">'+v+'</button>').join("")+'</div>':"";
+  const notes=report?("网关包含所有客户端 · 流式 "+r.stream+" 次 · "+r.missingUsage+" 次 Token 为零或未上报 · * 仅部分请求有价格"+(gateway.skipped?" · 跳过 "+gateway.skipped+" 条异常记录或文件":"")):sg?"按网关实际模式汇总，含其他客户端。":"本地账本按接口地址合并，共用地址的提供商共享用量。模型明细为各地址保留的累计记录。";
+  const ranking=report?report.model.map(m=>({model:m.label,requests:m.requests,tokens:m.input+m.output})).sort((a,b)=>b.tokens-a.tokens):u.topModels;
   const qCards=provs.map(p=>{
     const ins=p.insight||{},rec=ins.recognition||{},q=ins.quota,u=ins.usage||{};
     let mainVal="本地统计",freeSub="",metaL=rec.badge||"自定义 API",metaR="",ratio=null;
@@ -437,20 +375,11 @@ function ocRenderInsightsPanel(){
       +'<div class="ins-qmeta"><span>'+esc(metaL)+'</span><span>'+esc(metaR)+'</span></div></div>';
   }).join("");
 
-  wrap.classList.toggle("open",!INS_COLLAPSED);
-  const cacheRate=viewUsage.totalTokens>0?Math.round(((viewUsage.cachedTokens||0)/Math.max(1,(viewUsage.inputTokens||0)+(viewUsage.cachedTokens||0)))*100):0;
-  const kpis='<div class="ins-kpis">'
-    +'<div class="ins-kpi"><div class="ins-kpi-k">今日调用 / Token</div><div class="ins-kpi-v">'+ocFmtNum(viewUsage.todayRequests||0)+' 次</div><div class="ins-kpi-s">'+ocFmtNum(viewUsage.todayTokens||0)+' tokens</div></div>'
-    +'<div class="ins-kpi"><div class="ins-kpi-k">近 14 天累计 Token</div><div class="ins-kpi-v">'+ocFmtNum(viewUsage.totalTokens||0)+'</div><div class="ins-kpi-s">输入 '+ocFmtNum(viewUsage.inputTokens||0)+' · 输出 '+ocFmtNum(viewUsage.outputTokens||0)+'</div></div>'
-    +'<div class="ins-kpi"><div class="ins-kpi-k">缓存命中 Token</div><div class="ins-kpi-v">'+ocFmtNum(viewUsage.cachedTokens||0)+'</div><div class="ins-kpi-s">输入缓存占比 '+cacheRate+'%</div></div>'
-    +'<div class="ins-kpi"><div class="ins-kpi-k">'+(viewUsage.totalCostUsd>0?"预估消耗 / 响应质量":"请求成功率 / 延迟")+'</div><div class="ins-kpi-v">'+(viewUsage.totalCostUsd>0?("$"+Number(viewUsage.totalCostUsd).toFixed(3)):(viewUsage.totalRequests>0?(Math.round(((viewUsage.totalRequests-(viewUsage.totalErrors||0))/viewUsage.totalRequests)*100)+"%"):"—"))+'</div><div class="ins-kpi-s">'+(viewUsage.avgTtfbMs?("平均首字 "+viewUsage.avgTtfbMs+" ms"):viewUsage.avgLatencyMs?("平均耗时 "+viewUsage.avgLatencyMs+" ms"):("累计请求 "+ocFmtNum(viewUsage.totalRequests||0)+" 次"))+'</div></div>'
-    +'</div>';
-
-  const briefTxt='今日 '+ocFmtNum(viewUsage.todayRequests||0)+' 次 · '+ocFmtNum(viewUsage.todayTokens||0)+' tok · 累计 '+ocFmtNum(viewUsage.totalTokens||0)+' tok';
-  wrap.innerHTML='<div class="ins-hd">'+INS_IC.chart+'<span class="name">配额与用量统计</span><span class="muted">'+esc(briefTxt)+'</span><span class="grow"></span>'
-    +'<button class="sm" data-qprobe="1" title="刷新官方余额并探测兼容中转站额度">'+INS_IC.refresh+'<span>'+(INS_LOADING?"查询中…":"刷新额度")+'</span></button>'
-    +'<button class="ghost sm" data-ins-fold="1">'+(INS_COLLAPSED?"展开详情":"收起")+'</button></div>'
-    +(INS_COLLAPSED?"":((qCards?'<div class="ins-qgrid">'+qCards+'</div>':'')+'<div class="ins-tabs">'+tabs.join("")+'</div>'+kpis+'<div class="ins-charts">'+ocSvgDailyChart(viewUsage.daily,viewTitle)+ocSvgHourlyAndModels(viewUsage.hourly,viewUsage.topModels)+'</div>'));
+  wrap.classList.add("open");
+  wrap.innerHTML=header+kpis+'<div class="ins-note">'+esc(notes)+'</div>'
+    +'<div class="ins-charts">'+ocSvgDailyChart(daily,title)+ocSvgHourlyAndModels(u.hourly,ranking)+'</div>'
+    +dims+insTable(report,u.topModels)
+    +(qCards?'<details><summary>提供商额度 · '+provs.length+'</summary><div class="ins-qgrid">'+qCards+'</div></details>':"");
 }
 
 function ocDecorateProviderRows(){
@@ -460,16 +389,6 @@ function ocDecorateProviderRows(){
     const pid=row.dataset.edit;
     const p=(state.providers||[]).find(x=>x.id===pid);
     if(!p)continue;
-    const main=row.querySelector(".mu-main");
-    if(main&&!main.querySelector(".mu-qstrip")){
-      const stripHtml=ocQuotaSummaryParts(p);
-      if(stripHtml){
-        const div=document.createElement("div");
-        div.className="mu-qstrip";
-        div.innerHTML=stripHtml;
-        main.appendChild(div);
-      }
-    }
     const acts=row.querySelector(".mu-acts2");
     if(acts&&!acts.querySelector("[data-qrefresh]")){
       const btn=document.createElement("button");
@@ -587,7 +506,6 @@ function ocUpdateFormHint(){
       INS_ARENA_POOLS=!INS_ARENA_POOLS;
       ocRenderArenaBanner();
     }else if(e.target.closest("[data-arena-chart]")){
-      INS_COLLAPSED=false;
       INS_TAB="arena";
       if(typeof window.ocSetViewTab==="function")window.ocSetViewTab("insights");
       ocRenderInsightsPanel();
@@ -595,7 +513,17 @@ function ocUpdateFormHint(){
     }
   });
 
+  $("arenaBanner")?.addEventListener("change",e=>{
+    if(e.target.id==="insInstance"){INS_INSTANCE=Number(e.target.value);INS_TAB="arena";ocRenderArenaBanner();ocRenderInsightsPanel();}
+  });
+  $("insightsWrap")?.addEventListener("change",e=>{
+    if(e.target.id==="insDays")INS_DAYS=Number(e.target.value);
+    if(e.target.id==="insSource")INS_TAB=e.target.value;
+    ocRenderInsightsPanel();
+  });
   $("insightsWrap")?.addEventListener("click",e=>{
+    const dim=e.target.closest("[data-dim]");
+    if(dim){INS_DIM=dim.dataset.dim;ocRenderInsightsPanel();return;}
     const qOne=e.target.closest("[data-qone]");
     if(qOne){
       e.stopPropagation();
@@ -606,14 +534,7 @@ function ocUpdateFormHint(){
     }
     const qPick=e.target.closest("[data-qpick]");
     if(qPick){
-      INS_COLLAPSED=false;
       INS_TAB=qPick.dataset.qpick;
-      ocRenderInsightsPanel();
-      return;
-    }
-    const tab=e.target.closest("[data-itab]");
-    if(tab){
-      INS_TAB=tab.dataset.itab;
       ocRenderInsightsPanel();
       return;
     }
@@ -623,15 +544,11 @@ function ocUpdateFormHint(){
       ocRenderInsightsPanel();
       return;
     }
-    if(e.target.closest("[data-qprobe]")){
+    if(e.target.closest("[data-qprobe]")&&!INS_LOADING){
       INS_LOADING=true;
       ocRenderInsightsPanel();
       vs.postMessage({type:"queryAllQuotas",force:true,probeRelay:true});
       return;
-    }
-    if(e.target.closest("[data-ins-fold]")){
-      INS_COLLAPSED=!INS_COLLAPSED;
-      ocRenderInsightsPanel();
     }
   });
 

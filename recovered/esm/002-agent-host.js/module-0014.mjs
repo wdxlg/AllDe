@@ -160,7 +160,7 @@ function ocStrMap(v, allowArrays) {
   }
   return n ? out : void 0;
 }
-var SUBAGENT_MODEL_FIELDS = ["protocol", "baseUrl", "model", "apiKey", "codexAuth", "firstTokenTimeoutMs", "idleTimeoutMs", "totalTimeoutMs", "requestTimeoutMs", "retries", "deepSeek", "imageInput", "thinking", "reasoningEffort", "serviceTier", "extraBody", "extraHeaders", "extraQuery", "contextWindow", "maxOutputTokens"];
+var SUBAGENT_MODEL_FIELDS = ["providerKey", "dutyModel", "protocol", "baseUrl", "model", "apiKey", "codexAuth", "firstTokenTimeoutMs", "idleTimeoutMs", "totalTimeoutMs", "requestTimeoutMs", "retries", "deepSeek", "imageInput", "thinking", "reasoningEffort", "serviceTier", "extraBody", "extraHeaders", "extraQuery", "contextWindow", "maxOutputTokens"];
 function parseSubagentModel(value) {
   if (value === void 0 || value === null) return void 0;
   const row = asRecord(value);
@@ -289,6 +289,8 @@ function parseAgentRunInput(params) {
   if (!String(row.prompt).trim() && !images?.length && !checkpoint) throw new Error("prompt, at least one image, or a checkpoint is required");
   return {
     protocol: row.protocol === "chat-completions" || row.protocol === "codex-responses" || row.protocol === "openai-responses" || row.protocol === "auto" || row.protocol === "anthropic-messages" ? row.protocol : void 0,
+    providerKey: typeof row.providerKey === "string" ? row.providerKey : void 0,
+    dutyModel: row.dutyModel === true,
     baseUrl: String(row.baseUrl),
     model: String(row.model),
     prompt: String(row.prompt),
@@ -563,6 +565,7 @@ async function dispatch(method, params) {
         return await runOpenAICompatibleAgent({
           ...input2,
           signal: abortController.signal,
+          bindSubagentInbox: deliver => { abortController.deliver = deliver; },
           shouldYield: runId ? () => yieldRuns.has(runId) : void 0,
           externalTools: [
             ...IDE_TOOL_DEFINITIONS.map((tool) => ({
@@ -628,6 +631,13 @@ async function dispatch(method, params) {
           yieldRuns.delete(runId);
         }
       }
+    }
+    case "agent/subagentMessage": {
+      const { runId, session, text } = asRecord(params);
+      const run = activeRuns.get(runId);
+      if (!run?.deliver || run.signal.aborted) return { delivered: false };
+      if (typeof text !== "string" || !text.trim() || text.length > 32000) throw new Error("请输入 1 到 32000 个字符");
+      return run.deliver(session, text.trim());
     }
     case "agent/yield": {
       // steer-step01: 软停止——当前这一步做完再返回，不中断进行中的模型输出或工具

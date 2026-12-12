@@ -4,6 +4,7 @@
 // 3. AllDe 本地调用账本与 HTTP 速率限制响应头（x-ratelimit-* / anthropic-ratelimit-*）实时采集
 
 import fs from "node:fs";
+import { createInterface } from "node:readline";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
@@ -81,6 +82,7 @@ function emptyLedger() {
 }
 
 function loadUsageLedger(forceDisk = false) {
+  if (ledgerMem && saveTimer) return ledgerMem;
   if (!forceDisk && ledgerMem && Date.now() - ledgerLoadedAt < 5000) return ledgerMem;
   const file = usageLedgerFilePath();
   try {
@@ -247,6 +249,8 @@ function recordAllDeModelUsage(event = {}) {
     bucket.inputTokens += inTok;
     bucket.outputTokens += outTok;
     bucket.cachedTokens += cacheTok;
+    const writes = Math.max(0,Math.floor(Number(event.cacheWriteTokens)||0));
+    bucket.cacheWriteTokens = (bucket.cacheWriteTokens || 0) + writes;
     if (Number(event.latencyMs) > 0) {
       bucket.totalLatencyMs += Math.round(Number(event.latencyMs));
       bucket.latencySamples += 1;
@@ -269,12 +273,14 @@ function recordAllDeModelUsage(event = {}) {
 
     const modelName = String(event.model || "").trim().slice(0, 120);
     if (modelName) {
+      if (!Object.hasOwn(bucket.models,modelName)) Object.defineProperty(bucket.models,modelName,{value:undefined,enumerable:true,writable:true,configurable:true});
       const m = bucket.models[modelName] ??= { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, tokens: 0, lastAt: 0 };
       m.requests += 1;
       if (isErr) m.errors += 1;
       m.inputTokens += inTok;
       m.outputTokens += outTok;
       m.cachedTokens += cacheTok;
+      m.cacheWriteTokens = (m.cacheWriteTokens || 0) + writes;
       m.tokens += totalTok;
       m.lastAt = now;
     }
@@ -346,10 +352,11 @@ function buildUsageViewForSignature(baseUrl) {
       inputTokens: v.inputTokens || 0,
       outputTokens: v.outputTokens || 0,
       cachedTokens: v.cachedTokens || 0,
+      cacheWriteTokens: v.cacheWriteTokens || 0,
       tokens: v.tokens || ((v.inputTokens || 0) + (v.outputTokens || 0) + (v.cachedTokens || 0))
     }))
     .sort((x, y) => y.tokens - x.tokens || y.requests - x.requests)
-    .slice(0, 8);
+    .slice(0, 40);
   const todayRow = daily[daily.length - 1] || { requests: 0, totalTokens: 0, errors: 0 };
   const sum7 = daily.slice(-7).reduce((acc, r) => ({
     requests: acc.requests + r.requests,
@@ -360,12 +367,14 @@ function buildUsageViewForSignature(baseUrl) {
     outputTokens: acc.outputTokens + r.outputTokens
   }), { requests: 0, tokens: 0, errors: 0, cachedTokens: 0, inputTokens: 0, outputTokens: 0 });
   return {
+    ledgerId: sig ? crypto.createHash("sha256").update(sig).digest("hex").slice(0,20) : "",
     totalRequests: b?.requests || 0,
     totalErrors: b?.errors || 0,
     totalTokens: (b?.inputTokens || 0) + (b?.outputTokens || 0) + (b?.cachedTokens || 0),
     inputTokens: b?.inputTokens || 0,
     outputTokens: b?.outputTokens || 0,
     cachedTokens: b?.cachedTokens || 0,
+    cacheWriteTokens: b?.cacheWriteTokens || 0,
     avgLatencyMs: b?.latencySamples > 0 ? Math.round(b.totalLatencyMs / b.latencySamples) : 0,
     todayRequests: todayRow.requests,
     todayTokens: todayRow.totalTokens,
@@ -603,23 +612,75 @@ function readArenaAccountPools(tpDir) {
   return pools;
 }
 
-function readArenaGatewayStats(tpDir) {
+// Keep the actual route (mode) separate from the permission scope and requested alias.
+function gatewayBreakdown() {
+  const groups = { mode:new Map(), model:new Map(), requested:new Map(), group:new Map(), protocol:new Map(), scope:new Map(), status:new Map() };
+  function bucket(map,key,label) {
+    if (!map.has(key)) map.set(key,{key,label,requests:0,errors:0,input:0,output:0,read:0,write:0,retries:0,stream:0,
+      missingUsage:0,priced:0,cost:0,first:[],duration:[]});
+    return map.get(key);
+  }
+  for (const [k,v] of Object.entries(OC_ARENA_CATEGORY_META)) {
+    if (!v.baseKind && !["all","caller","route-group","sesamelite"].includes(k)) bucket(groups.mode,k,v.label);
+  }
+  const overall = bucket(new Map(),"summary","汇总");
+  const text = v => String(v || "").trim().slice(0,180) || "未记录";
+  function add(rec,fail,input,output,read,cost) {
+    const mode = text(rec.mode || (rec.scope !== "all" ? rec.scope : "")).toLowerCase();
+    const scope = text(rec.scope).toLowerCase();
+    const model = text(rec.model || rec.requestedModel);
+    const rows = [overall,bucket(groups.mode,mode,arenaCategoryLabel(mode)),bucket(groups.model,model,model),
+      bucket(groups.requested,text(rec.requestedModel),text(rec.requestedModel)),
+      bucket(groups.group,text(rec.group),rec.group ? text(rec.group) : "未分组"),
+      bucket(groups.protocol,text(rec.protocol),text(rec.protocol)),bucket(groups.scope,scope,arenaCategoryLabel(scope)),
+      bucket(groups.status,text(rec.status),text(rec.status))];
+    for (const r of rows) {
+      r.requests++; if (fail) r.errors++;
+      r.input+=input; r.output+=output; r.read+=read;
+      r.write+=Math.max(0,Number(rec.cacheWriteTokens)||0);
+      r.retries+=Math.max(0,(Number(rec.attempts)||1)-1);
+      if (rec.stream) r.stream++;
+      if (!input && !output) r.missingUsage++;
+      if (Number.isFinite(rec.costUsd)) { r.priced++; r.cost+=cost; }
+      if (Number.isFinite(rec.ttfbMs) && rec.ttfbMs>=0) r.first.push(rec.ttfbMs);
+      if (Number.isFinite(rec.totalMs) && rec.totalMs>0) r.duration.push(rec.totalMs);
+    }
+  }
+  function stats({first,duration,...row}) {
+    const rank = (a,p) => a.length ? a[Math.ceil(a.length*p)-1] : null;
+    first.sort((a,b)=>a-b); duration.sort((a,b)=>a-b);
+    return {...row,p50:rank(first,.5),p95:rank(first,.95),elapsed:rank(duration,.95)};
+  }
+  function finish() {
+    const result={summary:stats(overall)};
+    for (const [key,map] of Object.entries(groups)) {
+      result[key]=[...map.values()].sort((a,b)=>b.requests-a.requests||b.input-a.input).map(stats);
+    }
+    return result;
+  }
+  return {add,finish};
+}
+
+async function readArenaGatewayStats(tpDir) {
   const days = lastNDaysKeys(14);
   const hours = last24HoursKeys();
-  const dailyMap = new Map(days.map((d) => [d, { date: d, requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalTokens: 0, costUsd: 0, byScope: {} }]));
-  const hourMap = new Map(hours.map((h) => [h.key, { hour: h.label, requests: 0, tokens: 0, byScope: {} }]));
-  const scopes = {};
-  const models = {};
-  const callerUsage = {};
+  const dailyMap = new Map(days.map((d) => [d, { date: d, requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalTokens: 0, costUsd: 0, byScope: Object.create(null) }]));
+  const hourMap = new Map(hours.map((h) => [h.key, { hour: h.label, requests: 0, tokens: 0, byScope: Object.create(null) }]));
+  const scopes = Object.create(null);
+  const models = Object.create(null);
+  const callerUsage = Object.create(null);
+  const periods = {1:gatewayBreakdown(),7:gatewayBreakdown(),14:gatewayBreakdown()};
+  let skipped = 0;
+  const reports = () => Object.fromEntries(Object.entries(periods).map(([key,g])=>[key,g.finish()]));
   let totalRequests = 0, totalErrors = 0, totalInput = 0, totalOutput = 0, totalCached = 0, totalCostUsd = 0, ttfbSum = 0, ttfbN = 0;
 
   if (!tpDir) {
-    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], callerUsage };
+    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], reports: reports(), skipped, callerUsage };
   }
 
   const statsDir = path.join(tpDir, "gateway-stats");
   if (!fs.existsSync(statsDir)) {
-    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], callerUsage };
+    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], reports: reports(), skipped, callerUsage };
   }
 
   const now = Date.now();
@@ -637,126 +698,110 @@ function readArenaGatewayStats(tpDir) {
   for (const fn of files) {
     const dayDate = fn.slice(0, 10);
     const in14 = dailyMap.has(dayDate);
-    const inMonth = dayDate.startsWith(monthPrefix);
+    const inMonth = dayDate.startsWith(monthPrefix) && dayDate <= todayStr;
     if (!in14 && !inMonth) continue;
     const fp = path.join(statsDir, fn);
-    let raw = "";
+    // Read the whole day without loading a large file into memory or dropping its first requests.
     try {
-      const st = fs.statSync(fp);
-      if (st.size > 12 * 1024 * 1024) {
-        const fd = fs.openSync(fp, "r");
-        try {
-          const len = 8 * 1024 * 1024;
-          const buf = Buffer.alloc(len);
-          fs.readSync(fd, buf, 0, len, st.size - len);
-          raw = buf.toString("utf8");
-          const nl = raw.indexOf("\n");
-          if (nl >= 0) raw = raw.slice(nl + 1);
-        } finally {
-          fs.closeSync(fd);
+      const source = createInterface({input:fs.createReadStream(fp,{encoding:"utf8"}),crlfDelay:Infinity});
+      for await (const raw of source) {
+        const line = raw.trim();
+        if (!line) continue;
+        let rec;
+        try { rec = JSON.parse(line); } catch { skipped++; continue; }
+        if (!rec || typeof rec !== "object" || Array.isArray(rec)) { skipped++; continue; }
+        const inTok = Math.max(0, Number(rec.inputTokens) || 0);
+        const outTok = Math.max(0, Number(rec.outputTokens) || 0);
+        const cacheTok = Math.max(0, Number(rec.cachedTokens) || 0);
+        const tok = inTok + outTok;
+        const cost = Math.max(0, Number(rec.costUsd) || 0);
+        const status = Number(rec.status) || 0;
+        const isErr = status < 200 || status >= 400 || !!rec.error;
+        const scope = arenaScopeBaseKind(rec.mode || rec.scope || "all") || "all";
+        const callerId = typeof rec.callerId === "string" && rec.callerId ? rec.callerId : "";
+
+        if (callerId) {
+          const cu = callerUsage[callerId] ??= { daily: 0, weekly: 0, monthly: 0, requests: 0 };
+          if (dayDate === todayStr) cu.daily += tok;
+          if (weekSet.has(dayDate)) cu.weekly += tok;
+          if (inMonth) cu.monthly += tok;
+          cu.requests += 1;
         }
-      } else {
-        raw = fs.readFileSync(fp, "utf8");
-      }
-    } catch {
-      continue;
-    }
 
-    for (const line of raw.split(/\r?\n/)) {
-      if (!line || line[0] !== "{") continue;
-      let rec;
-      try {
-        rec = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      const inTok = Math.max(0, Number(rec.inputTokens) || 0);
-      const outTok = Math.max(0, Number(rec.outputTokens) || 0);
-      const cacheTok = Math.max(0, Number(rec.cachedTokens) || 0);
-      const tok = inTok + outTok;
-      const cost = Math.max(0, Number(rec.costUsd) || 0);
-      const status = Number(rec.status) || 0;
-      const isErr = (status >= 400 || !!rec.error);
-      const scope = arenaScopeBaseKind(rec.scope || rec.mode || "all") || "all";
-      const callerId = typeof rec.callerId === "string" && rec.callerId ? rec.callerId : "";
+        if (!in14) continue;
+        const accumulate = g => g.add(rec,isErr,inTok,outTok,cacheTok,cost);
+        accumulate(periods[14]);
+        if (weekSet.has(dayDate)) accumulate(periods[7]);
+        if (dayDate === todayStr) accumulate(periods[1]);
+        totalRequests += 1;
+        if (isErr) totalErrors += 1;
+        totalInput += inTok;
+        totalOutput += outTok;
+        totalCached += cacheTok;
+        totalCostUsd += cost;
+        if (Number(rec.ttfbMs) > 0) {
+          ttfbSum += Number(rec.ttfbMs);
+          ttfbN += 1;
+        }
 
-      if (callerId) {
-        const cu = callerUsage[callerId] ??= { daily: 0, weekly: 0, monthly: 0, requests: 0 };
-        if (dayDate === todayStr) cu.daily += tok;
-        if (weekSet.has(dayDate)) cu.weekly += tok;
-        if (inMonth) cu.monthly += tok;
-        cu.requests += 1;
-      }
+        const dRow = dailyMap.get(dayDate);
+        if (dRow) {
+          dRow.requests += 1;
+          if (isErr) dRow.errors += 1;
+          dRow.inputTokens += inTok;
+          dRow.outputTokens += outTok;
+          dRow.cachedTokens += cacheTok;
+          dRow.totalTokens += tok;
+          dRow.costUsd += cost;
+          const sb = dRow.byScope[scope] ??= { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalTokens: 0, costUsd: 0 };
+          sb.requests += 1;
+          if (isErr) sb.errors += 1;
+          sb.inputTokens += inTok;
+          sb.outputTokens += outTok;
+          sb.cachedTokens += cacheTok;
+          sb.totalTokens += tok;
+          sb.costUsd += cost;
+        }
 
-      if (!in14) continue;
-      totalRequests += 1;
-      if (isErr) totalErrors += 1;
-      totalInput += inTok;
-      totalOutput += outTok;
-      totalCached += cacheTok;
-      totalCostUsd += cost;
-      if (Number(rec.ttfbMs) > 0) {
-        ttfbSum += Number(rec.ttfbMs);
-        ttfbN += 1;
-      }
+        if (rec.time) {
+          const ts = Date.parse(String(rec.time));
+          if (Number.isFinite(ts) && now - ts <= 25 * 3600 * 1000) {
+            const hk = localHourKey(ts);
+            const hRow = hourMap.get(hk);
+            if (hRow) {
+              hRow.requests += 1;
+              hRow.tokens += tok;
+              const sh = hRow.byScope[scope] ??= { requests: 0, tokens: 0 };
+              sh.requests += 1;
+              sh.tokens += tok;
+            }
+          }
+        }
 
-      const dRow = dailyMap.get(dayDate);
-      if (dRow) {
-        dRow.requests += 1;
-        if (isErr) dRow.errors += 1;
-        dRow.inputTokens += inTok;
-        dRow.outputTokens += outTok;
-        dRow.cachedTokens += cacheTok;
-        dRow.totalTokens += tok;
-        dRow.costUsd += cost;
-        const sb = dRow.byScope[scope] ??= { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalTokens: 0, costUsd: 0 };
-        sb.requests += 1;
-        if (isErr) sb.errors += 1;
-        sb.inputTokens += inTok;
-        sb.outputTokens += outTok;
-        sb.cachedTokens += cacheTok;
-        sb.totalTokens += tok;
-        sb.costUsd += cost;
-      }
+        const sc = scopes[scope] ??= { scope, label: arenaCategoryLabel(scope), requests: 0, errors: 0, tokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, costUsd: 0 };
+        sc.requests += 1;
+        if (isErr) sc.errors += 1;
+        sc.tokens += tok;
+        sc.inputTokens += inTok;
+        sc.outputTokens += outTok;
+        sc.cachedTokens += cacheTok;
+        sc.costUsd += cost;
 
-      if (rec.time) {
-        const ts = Date.parse(String(rec.time));
-        if (Number.isFinite(ts) && now - ts <= 25 * 3600 * 1000) {
-          const hk = localHourKey(ts);
-          const hRow = hourMap.get(hk);
-          if (hRow) {
-            hRow.requests += 1;
-            hRow.tokens += tok;
-            const sh = hRow.byScope[scope] ??= { requests: 0, tokens: 0 };
-            sh.requests += 1;
-            sh.tokens += tok;
+        const modName = String(rec.model || rec.requestedModel || "").trim();
+        if (modName) {
+          const mc = models[JSON.stringify([scope,modName])] ??= { model: modName, scope, requests: 0, errors: 0, tokens: 0, cachedTokens: 0, costUsd: 0, ttfbSum: 0, ttfbN: 0 };
+          mc.requests += 1;
+          if (isErr) mc.errors += 1;
+          mc.tokens += tok;
+          mc.cachedTokens += cacheTok;
+          mc.costUsd += cost;
+          if (Number(rec.ttfbMs) > 0) {
+            mc.ttfbSum += Number(rec.ttfbMs);
+            mc.ttfbN += 1;
           }
         }
       }
-
-      const sc = scopes[scope] ??= { scope, label: arenaCategoryLabel(scope), requests: 0, errors: 0, tokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, costUsd: 0 };
-      sc.requests += 1;
-      if (isErr) sc.errors += 1;
-      sc.tokens += tok;
-      sc.inputTokens += inTok;
-      sc.outputTokens += outTok;
-      sc.cachedTokens += cacheTok;
-      sc.costUsd += cost;
-
-      const modName = String(rec.model || rec.requestedModel || "").trim();
-      if (modName) {
-        const mc = models[modName] ??= { model: modName, scope, requests: 0, errors: 0, tokens: 0, cachedTokens: 0, costUsd: 0, ttfbSum: 0, ttfbN: 0 };
-        mc.requests += 1;
-        if (isErr) mc.errors += 1;
-        mc.tokens += tok;
-        mc.cachedTokens += cacheTok;
-        mc.costUsd += cost;
-        if (Number(rec.ttfbMs) > 0) {
-          mc.ttfbSum += Number(rec.ttfbMs);
-          mc.ttfbN += 1;
-        }
-      }
-    }
+    } catch { skipped++; }
   }
 
   const dailyList = [...dailyMap.values()].map((d) => ({ ...d, costUsd: Math.round(d.costUsd * 10000) / 10000 }));
@@ -772,8 +817,7 @@ function readArenaGatewayStats(tpDir) {
       costUsd: Math.round(m.costUsd * 10000) / 10000,
       avgTtfbMs: m.ttfbN > 0 ? Math.round(m.ttfbSum / m.ttfbN) : 0
     }))
-    .sort((a, b) => b.tokens - a.tokens || b.requests - a.requests)
-    .slice(0, 12);
+    .sort((a, b) => b.tokens - a.tokens || b.requests - a.requests);
 
   return {
     totalRequests,
@@ -788,6 +832,7 @@ function readArenaGatewayStats(tpDir) {
     hourly: [...hourMap.values()],
     scopes: scopeList,
     topModels: modelList,
+    reports: reports(), skipped,
     callerUsage
   };
 }
@@ -840,7 +885,7 @@ async function buildArenaOverview(target) {
     }
   }
   const pools = readArenaAccountPools(tpDir);
-  const gateway = readArenaGatewayStats(tpDir);
+  const gateway = await readArenaGatewayStats(tpDir);
   const today = gateway.daily[gateway.daily.length - 1] || { requests: 0, totalTokens: 0, costUsd: 0, errors: 0 };
   const result = {
     installed: !!(dataRoot || online),
@@ -867,9 +912,11 @@ async function buildArenaOverview(target) {
       avgTtfbMs: gateway.avgTtfbMs,
       daily: gateway.daily.map(({ byScope: _bs, ...rest }) => rest),
       hourly: gateway.hourly.map(({ byScope: _bh, ...rest }) => rest),
+      reports: gateway.reports, skipped: gateway.skipped,
       scopes: gateway.scopes,
-      topModels: gateway.topModels
+      topModels: gateway.topModels.slice(0,12)
     },
+    _rawModels: gateway.topModels,
     _rawDaily: gateway.daily,
     _rawHourly: gateway.hourly,
     _callerUsage: gateway.callerUsage,
@@ -1189,6 +1236,9 @@ async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
       requests: sum?.requests || 0,
       errors: sum?.errors || 0,
       tokens: sum?.tokens || 0,
+      inputTokens: sum?.inputTokens || 0, outputTokens: sum?.outputTokens || 0, cachedTokens: sum?.cachedTokens || 0,
+      hourly: ov._rawHourly.map(h=>({hour:h.hour,requests:h.byScope?.[baseKind]?.requests||0,tokens:h.byScope?.[baseKind]?.tokens||0})),
+      topModels: ov._rawModels.filter(m=>m.scope===baseKind).slice(0,12),
       costUsd: Math.round((sum?.costUsd || 0) * 10000) / 10000,
       daily
     };
@@ -1208,7 +1258,10 @@ async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
     pools: ov.pools,
     callerBudget,
     scopedGateway,
-    today: ov.today,
+    today: scopedGateway ? {
+      requests: scopedGateway.daily.at(-1)?.requests || 0,
+      tokens: scopedGateway.daily.at(-1)?.totalTokens || 0
+    } : ov.today,
     fetchedAt: Date.now()
   };
 }
@@ -1277,8 +1330,8 @@ function getCachedProviderInsight(provider, apiKey, arenaOverview) {
 
 function sanitizeArenaOverviewForUi(ov) {
   if (!ov || typeof ov !== "object") return null;
-  const { _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, assistants, ...clean } = ov;
-  if (Array.isArray(assistants)) clean.assistants = assistants.map((x) => { const { _rawDaily: _e, _rawHourly: _f, _callerUsage: _g, _tpDir: _h, assistants: _i, ...c } = x; return c; });
+  const { _rawModels: _models, _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, assistants, ...clean } = ov;
+  if (Array.isArray(assistants)) clean.assistants = assistants.map((x) => { const { _rawModels: _models, _rawDaily: _e, _rawHourly: _f, _callerUsage: _g, _tpDir: _h, assistants: _i, ...c } = x; return c; });
   return clean;
 }
 
@@ -1302,6 +1355,7 @@ export {
   recordAllDeModelUsage,
   recordAllDeRateLimits,
   buildUsageViewForSignature,
+  readArenaGatewayStats,
   fetchArenaOverview,
   sanitizeArenaOverviewForUi,
   fetchProviderQuota,

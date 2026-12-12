@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/extensions/allde/dist/extension.js
 // Original module marker: extensions/allde/src/runtime-client.ts
+import { SubagentChats } from "./subagent-chats.mjs";
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocChatToolCategory, ocDangerDecision, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission, strictestOcPermission } from "./module-0140.mjs";
 import { fetchWithExtensionHostPolicyOnce } from "./module-0106.mjs";
@@ -62,6 +63,7 @@ var RuntimeClient = class {
     this.ideToolBroker = ideToolBroker;
     this.dispatchChatTool = dispatchChatTool;
     this.automation = automation;
+    this.agentChats = new SubagentChats(vscode20, this, context);
   }
   context;
   output;
@@ -100,7 +102,10 @@ var RuntimeClient = class {
       params = { ...params, workspaceRoots: ocWithSkillsRoot(params.workspaceRoots) };
     }
     const runId = `run-${Date.now()}-${this.nextRunId++}`;
-    if (onTrace) this.traceListeners.set(runId, onTrace);
+    this.traceListeners.set(runId, item => {
+      if (item?.type?.startsWith("subagent_")) this.agentChats.trace(runId, params, item);
+      onTrace?.(item);
+    });
     if (onCheckpoint) this.checkpointListeners.set(runId, onCheckpoint);
     if (invocationContext) {
       this.runContexts.set(runId, {
@@ -132,6 +137,7 @@ var RuntimeClient = class {
     } finally {
       if (yieldTimer) clearInterval(yieldTimer);
       cancellation?.dispose();
+      this.agentChats.finish(runId);
       this.traceListeners.delete(runId);
       this.checkpointListeners.delete(runId);
       this.runContexts.delete(runId);

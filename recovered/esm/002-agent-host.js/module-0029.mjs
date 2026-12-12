@@ -604,9 +604,11 @@ async function requestChatCompletion(endpoint, headers, body, input2, fetchImpl,
           model: input2.model,
           ok: true,
           latencyMs: Date.now() - ocStartedAt,
-          inputTokens: parsed?.usage?.inputTokens,
-          outputTokens: parsed?.usage?.outputTokens,
-          cachedTokens: parsed?.usage?.cachedInputTokens,
+          // normalizeModelUsage separates uncached input, cache writes and reads.
+          inputTokens: (parsed.usage?.input || 0) + (parsed.usage?.cacheWrite || 0),
+          outputTokens: parsed.usage?.output,
+          cachedTokens: parsed.usage?.cacheRead,
+          cacheWriteTokens: parsed.usage?.cacheWrite,
           rateLimits: extractRateLimitHeaders(response.headers)
         });
         return parsed;
@@ -662,9 +664,11 @@ async function requestModelStream(endpoint, headers, body, input2, fetchImpl, pa
           model: input2.model,
           ok: true,
           latencyMs: Date.now() - ocStartedAt,
-          inputTokens: parsed?.usage?.inputTokens,
-          outputTokens: parsed?.usage?.outputTokens,
-          cachedTokens: parsed?.usage?.cachedInputTokens,
+          // normalizeModelUsage separates uncached input, cache writes and reads.
+          inputTokens: (parsed.usage?.input || 0) + (parsed.usage?.cacheWrite || 0),
+          outputTokens: parsed.usage?.output,
+          cachedTokens: parsed.usage?.cacheRead,
+          cacheWriteTokens: parsed.usage?.cacheWrite,
           rateLimits: extractRateLimitHeaders(response.headers)
         });
         return parsed;
@@ -906,6 +910,16 @@ function ocSubagentAttach(input2, emitTrace) {
     const tree = { nodes: /* @__PURE__ */ new Map(), emit: emitTrace, rootSignal: input2.signal, maxActive: Number.isSafeInteger(input2.subagentMaxActive) && input2.subagentMaxActive > 0 ? input2.subagentMaxActive : 0 };
     node = ocNewSubagentNode(tree, null, "lead", "", input2.subagentDepth ?? 0);
     ocSubagentRoots.set(input2, node);
+    input2.bindSubagentInbox?.((session, text) => {
+      const target = [...tree.nodes.values()].find(n => n.parent && n.subagentSession?.id === session);
+      if (!session || !target || node.status !== "running" || tree.rootSignal?.aborted) return { delivered: false };
+      if (target.status !== "running" && tree.maxActive && ocSubagentActiveCount(tree) >= tree.maxActive) {
+        throw new Error("子代理并行数量已达上限，请稍后重试");
+      }
+      const started = ocSubagentDeliver(target, text) === "started";
+      if (!started) tree.emit({ type: "subagent_message", data: { from: "用户", to: target.name, message: text } });
+      return { delivered: true, started };
+    });
   }
   node.status = "running";
   return node;
@@ -974,6 +988,9 @@ function ocSubagentModelOverride(input2, m) {
     model: m.model,
     providerKey: m.providerKey,
     dutyModel: childIsDuty,
+    extraBody: m.extraBody,
+    extraHeaders: m.extraHeaders,
+    extraQuery: m.extraQuery,
     apiKey: m.apiKey,
     codexAuth: m.codexAuth,
     firstTokenTimeoutMs: m.firstTokenTimeoutMs,
@@ -1005,11 +1022,11 @@ function ocSubagentRoute(input2, args) {
   const choices = subagentModelChoicesOf(input2);
   const hint = choices.length ? " Call `list_subagent_models` to see the routes you may select." : "";
   const fixed = input2.subagentModel && typeof input2.subagentModel === "object" ? input2.subagentModel : void 0;
-  if (!provider && !model && !effort) return { override: fixed ? ocSubagentModelOverride(input2, fixed) : {}, label: fixed ? fixed.label || fixed.model : "" };
+  if (!provider && !model && !effort) return { route: fixed ? "fixed" : "parent", override: fixed ? ocSubagentModelOverride(input2, fixed) : {}, label: fixed ? fixed.label || fixed.model : "" };
   if (!provider || !model) throw new Error((effort === void 0 ? "child LLM `provider` and `model` must be supplied together." : "child LLM `reasoning_effort` requires both `provider` and `model`; supply both or omit all three fields.") + hint);
   if (effort && !OC_SUBAGENT_EFFORTS.includes(effort)) throw new Error(`unknown reasoning effort "${effort}"; use one of ${OC_SUBAGENT_EFFORTS.join(", ")}.${hint}`);
   const choice = choices.find((item) => item.provider === provider && item.model === model);
-  if (choice) return { override: { ...ocSubagentModelOverride(input2, choice.runtime ?? {}), ...effort ? { reasoningEffort: effort } : {} }, label: choice.name || model };
+  if (choice) return { route: {provider, model}, override: { ...ocSubagentModelOverride(input2, choice.runtime ?? {}), ...effort ? { reasoningEffort: effort } : {} }, label: choice.name || model };
   const parentRoute = input2.subagentParentRoute;
   if (!choices.length && parentRoute && parentRoute.provider === provider && parentRoute.model === model) return { override: effort ? { reasoningEffort: effort } : {}, label: "" };
   throw new Error(`child LLM route "${provider}/${model}" is not allowed by the current subagent model selection setting${choices.length ? "" : "; while subagent model selection is disabled, explicit selection is limited to the parent route"}.${hint}`);
@@ -1040,7 +1057,7 @@ function ocSubagentStartTurn(node, prompt, display) {
   else rootSignal?.addEventListener("abort", onRootAbort, { once: true });
   const turn = node.turns;
   let turnTokens = 0;
-  tree.emit({ type: "subagent_start", data: { name: node.name, description: node.description, parent: node.parent?.name ?? null, prompt: display ?? prompt, turn, fork: Boolean(node.fork), model: node.modelLabel || "", session: node.subagentSession?.id } });
+  tree.emit({ type: "subagent_start", data: { name: node.name, description: node.description, parent: node.parent?.name ?? null, prompt: display ?? prompt, turn, fork: Boolean(node.fork), model: node.modelLabel || node.baseInput.model || "", route: node.route, dutyName: isDutyModelInput(node.baseInput) ? node.baseInput.model : "", session: node.subagentSession?.id } });
   node.promise = (async () => {
     let status = "completed", answer = "", error = "";
     try {
@@ -1127,6 +1144,7 @@ async function ocSubagentToolCall(input2, dependencies, node, call, toolName, ar
       const child = ocNewSubagentNode(tree, node, fullName, description, node.depth + 1);
       child.fork = fork;
       child.modelLabel = route.label;
+      child.route = route.route || "parent";
       child.dependencies = dependencies;
       // native-subagent: 每个子智能体是自己的会话（parentID = 创建它的子智能体会话，lead 创建的为 null）
       Object.assign(child, { subagentSession: { id: ocSubagentSessionId(), parentID: input2.subagentSession?.id ?? null, depth: node.depth + 1 } });

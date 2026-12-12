@@ -9,6 +9,8 @@ const OC_ARENA_CATEGORY_META = {
   external: { label: "导入的模型", short: "导入模型", keyPrefix: "sk-arena-ext-", modelPrefixes: ["导入：", "导入:"] },
   chatgpt2api: { label: "GPT2API", short: "GPT2API 号池", keyPrefix: "sk-arena-gpt-", modelPrefixes: ["GPT2API：", "GPT2API:", "gpt2api/"] },
   antigravity: { label: "反重力", short: "反重力账号池", keyPrefix: "sk-arena-ag-", modelPrefixes: ["反重力：", "反重力:", "antigravity/"] },
+  gemini: { label: "Gemini", short: "Gemini", keyPrefix: "sk-arena-gm-", modelPrefixes: ["Gemini：", "Gemini:", "gemini/"] },
+  infinall: { label: "infinall", short: "infinall", keyPrefix: "sk-arena-inf-", modelPrefixes: ["infinall：", "infinall:", "infinall/"] },
   official: { label: "官方", short: "Arena 官方反代", keyPrefix: "sk-arena-off-", modelPrefixes: ["官方：", "官方:"] },
   kiro: { label: "Kiro", short: "Kiro 账号池", keyPrefix: "sk-arena-kiro-", modelPrefixes: ["Kiro：", "Kiro:", "kiro/"] },
   workbuddy: { label: "WorkBuddy", short: "WorkBuddy", keyPrefix: "sk-arena-wb-", modelPrefixes: ["WorkBuddy：", "WorkBuddy:", "workbuddy/"] },

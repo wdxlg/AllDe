@@ -569,6 +569,7 @@ export function registerAutomationWorkbench(context,bridge,output){
   function subCreate(id,parent,name,task,channel){const v=teamLoad(id);name=String(name||'').trim().slice(0,30)||('子代理'+(v.subagents.filter(s=>s.parentId===parent.id).length+1));
     let sub=v.subagents.find(s=>s.parentId===parent.id&&s.name===name&&s.status!=='running'&&s.status!=='queued');
     if(sub&&(sub.history||[]).length){name=name+'-'+crypto.randomUUID().slice(0,4);sub=null;}/* 同名旧的已有记忆：另起一个，避免串台 */
+    if(!sub&&v.subagents.some(s=>s.name===name))name+='-'+crypto.randomUUID().slice(0,5);
     if(!sub){sub={id:crypto.randomUUID().slice(0,8),parentId:parent.id,name,task,status:'queued',createdAt:new Date().toISOString(),history:[]};v.subagents.push(sub);}
     if(channel&&!sub.channel)sub.channel=String(channel);sub.task=task;sub.history=[...(sub.history||[]),{role:'parent',text:task}];sub.status='queued';teamSave(id,v);postAll();return sub;}
   function subTools(id,parent,channel,cts,audience){
@@ -1108,6 +1109,39 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     finally{stop.dispose();LS.delete(onStream);}
     if(!shown.size)stream.markdown('（团队没有回复）');return {metadata:{alldeTeam:true}};
   });tp.iconPath=new vscode.ThemeIcon('organization');context.subscriptions.push(tp);}catch(error){output?.appendLine?.('[team-chat] '+error.message);}
+  // Model picker uses the same team history and queue as the canvas. Never retarget a
+  // conversation when the user changes the current team in another panel.
+  const teamChats = {
+    list() {
+      const id=selected.collaboration;
+      if(!id)return [];
+      const team=teamLoad(id);
+      if(!team.subagents?.length)return [];
+      const parents=new Map(teamAgents(id).map(m=>[m.id,m]));
+      return team.subagents.map(s=>{
+        const parent=parents.get(s.parentId);
+        return {id:"team:"+id+":"+s.id,name:(s.name||"子代理")+" · "+s.id,task:String(s.task||"").slice(0,240),
+          status:({running:"运行中",queued:"排队中",idle:"已完成",error:"失败"})[s.status]||"空闲",
+          model:[parent?.name,parent?.model?.name||parent?.model?.id].filter(Boolean).join(" · "),
+          running:s.status==="running"||s.status==="queued",tool:"协作"};
+      });
+    },
+    read(key) {
+      const id=selected.collaboration;
+      const sub=teamLoad(id).subagents.find(s=>"team:"+id+":"+s.id===key);
+      if(!sub)return;
+      return {log:(sub.history||[]).map(h=>({role:h.role==="sub"?"assistant":"user",content:h.text})),
+        draft:subLive.get(sub.id)?.text||"",status:({running:"运行中",queued:"排队中",idle:"已完成",error:"失败"})[sub.status]||"空闲"};
+    },
+    send(key,text) {
+      const id=selected.collaboration;
+      const sub=teamLoad(id).subagents.find(s=>"team:"+id+":"+s.id===key);
+      if(!sub)throw Error("当前团队已切换或该子代理已删除。");
+      return teamAction("teamSubSend",{subId:sub.id,text});
+    }
+  };
+  globalThis.__ocTeamChats=teamChats;
+  context.subscriptions.push({dispose(){if(globalThis.__ocTeamChats===teamChats)delete globalThis.__ocTeamChats;}});
   async function teamAction(action,input){
     const id=selected.collaboration;
     switch(action){
