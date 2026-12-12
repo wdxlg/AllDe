@@ -4913,36 +4913,41 @@ globalThis.__ocLocalizeRemoteImages = (s) => ocLocalizeRemoteImages(s);
 globalThis.__ocWithLocalImages = (h) => async (request, chatContext, stream, token) => { const w = ocLocalizeRemoteImages(stream); try { return await h(request, chatContext, w.stream, token); } finally { try { await w.drain(); } catch {} } };
 // image-md-20261213: 把模型回复里的远程图片 markdown 换成本地文件（聊天渲染器禁止远程图片，file: 的 png/jpg 可以显示）
 function ocLocalizeRemoteImages(base) {
-  const IMG = /!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g;
+  const IMG = /!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+|data:[^\s)]+)\)|<(?:img|video|audio|source)\b[^>]*?\bsrc\s*=\s*["']?((?:https?:\/\/|data:)[^"'\s>]+)["']?[^>]*>/gi; // media-out-20261213: HTML 的 <img>/<video>/<audio> 标签聊天里会被直接丢掉，也转成本地文件显示 // media-out-20261213: 也接 data: 内嵌图片（存成文件，历史里不留几 MB 的 base64）
   let pending = "", queue = Promise.resolve(), busy = 0;
   const run = (fn) => { if (!busy) { try { fn(); } catch {} return; } queue = queue.then(() => { try { fn(); } catch {} }); };
   const emit = (text) => { if (text) run(() => base.markdown(text)); };
   const save = async (url) => {
-    const res = await fetch(url, { signal: AbortSignal.timeout(60e3) });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const buf = Buffer.from(await res.arrayBuffer());
-    const ext = buf[0] === 255 && buf[1] === 216 ? "jpg" : buf[0] === 82 && buf[1] === 73 ? "webp" : buf[0] === 71 && buf[1] === 73 ? "gif" : buf[0] === 137 && buf[1] === 80 ? "png" : "";
-    if (!ext) throw new Error("not an image");
+    let buf;
+    const dm = /^data:[^,]*;base64,(.*)$/s.exec(url);
+    if (dm) buf = Buffer.from(dm[1], "base64");
+    else if (/^data:/i.test(url)) throw new Error("unsupported data url");
+    else { const res = await fetch(url, { signal: AbortSignal.timeout(60e3) }); if (!res.ok) throw new Error("HTTP " + res.status); buf = Buffer.from(await res.arrayBuffer()); }
+    const ext = buf[0] === 255 && buf[1] === 216 ? "jpg" : buf[0] === 82 && buf[1] === 73 && buf.slice(8, 12).toString() === "WAVE" ? "wav" : buf[0] === 82 && buf[1] === 73 ? "webp" : buf[0] === 71 && buf[1] === 73 ? "gif" : buf[0] === 137 && buf[1] === 80 ? "png" : buf.slice(4, 8).toString() === "ftyp" ? "mp4" : buf.slice(0, 4).toString() === "OggS" ? "ogg" : buf.slice(0, 3).toString() === "ID3" ? "mp3" : buf.slice(0, 4).toString() === "\x1aE\xdf\xa3" ? "webm" : "";
+    if (!ext) throw new Error("not media");
     const root = (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri?.fsPath;
     const dir = root ? import_node_path_mm.default.join(root, ".allde", "images") : import_node_path_mm.default.join(import_node_os_mm.default.tmpdir(), "allde-images");
     import_node_fs_mm.default.mkdirSync(dir, { recursive: true });
-    const file = import_node_path_mm.default.join(dir, "image-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + Math.random().toString(36).slice(2, 6) + "." + ext);
+    const file = import_node_path_mm.default.join(dir, (["png", "jpg", "gif", "webp"].includes(ext) ? "image-" : "media-") + new Date().toISOString().replace(/[:.]/g, "-") + "-" + Math.random().toString(36).slice(2, 6) + "." + ext);
     import_node_fs_mm.default.writeFileSync(file, buf);
     return vscode19.Uri.file(file);
   };
   const image = (alt, url, raw) => {
     busy++;
     queue = queue.then(async () => {
-      try { const uri = await save(url); base.markdown("![" + (alt || "image") + "](" + uri.toString() + ")"); try { base.reference?.(uri); } catch {} }
+      try { const uri = await save(url); const isImg = /\.(png|jpg|gif|webp)$/i.test(uri.fsPath ?? uri.path ?? ""); base.markdown(isImg ? "![" + (alt || "image") + "](" + uri.toString() + ")" : "[" + (/\.(mp4|webm)$/i.test(uri.path ?? "") ? "\u{1F3AC} " : "\u{1F50A} ") + (alt || "\u5A92\u4F53") + "\uFF08\u70B9\u51FB\u6253\u5F00\uFF09](" + uri.toString() + ")"); try { base.reference?.(uri); } catch {} }
       catch (e) { try { base.markdown(raw); } catch {} }
     }).finally(() => { busy--; });
   };
   const push = (text) => {
     let s = pending + text; pending = ""; let last = 0, m; IMG.lastIndex = 0;
-    while ((m = IMG.exec(s))) { emit(s.slice(last, m.index)); image(m[1], m[2], m[0]); last = IMG.lastIndex; }
+    while ((m = IMG.exec(s))) { emit(s.slice(last, m.index)); image(m[2] ? m[1] : (/\balt\s*=\s*["']([^"']*)/i.exec(m[0])?.[1] ?? ""), m[2] || m[3], m[2] ? m[0] : "[" + (m[3].startsWith("data:") ? "\u5A92\u4F53" : m[3]) + "](" + (m[3].startsWith("data:") ? "" : m[3]) + ")"); last = IMG.lastIndex; }
     s = s.slice(last);
     const i = s.lastIndexOf("!");
-    if (i >= 0 && s.length - i < 4000 && /^!(\[[^\]\n]*(\](\([^\s)]*)?)?)?$/.test(s.slice(i))) { emit(s.slice(0, i)); pending = s.slice(i); }
+    const j = s.lastIndexOf("<"); const tail = j >= 0 ? s.slice(j) : "";
+    const htmlHold = j >= 0 && s.length - j < 4000 && !tail.includes(">") && (/^<(img|video|audio|source)\s/i.test(tail) || /^<[a-z]{0,6}$/i.test(tail) && ["img", "video", "audio", "source"].some((n) => n.startsWith(tail.slice(1).toLowerCase())));
+    if (htmlHold && (i < 0 || j < i || !/^!(\[[^\]\n]*(\](\([^\s)]*)?)?)?$/.test(s.slice(i)))) { emit(s.slice(0, j)); pending = tail; }
+    else if (i >= 0 && s.length - i < 4000 && /^!(\[[^\]\n]*(\](\([^\s)]*)?)?)?$/.test(s.slice(i))) { emit(s.slice(0, i)); pending = s.slice(i); }
     else emit(s);
   };
   const flush = () => { const p = pending; pending = ""; emit(p); };

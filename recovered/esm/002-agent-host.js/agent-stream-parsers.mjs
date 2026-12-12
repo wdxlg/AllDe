@@ -1,6 +1,71 @@
 // split-0029-step02: 从 module-0029 拆出的模型响应解析（SSE 流处理器、非流式解析、usage 归一化），三种协议共用。
 // module-0029 原样 re-export 这些名字，对外接口不变。
 import { redactModelEndpointForLog } from "./module-0030.mjs";
+import ocMediaFs from "node:fs";
+import ocMediaOs from "node:os";
+import ocMediaPath from "node:path";
+import { pathToFileURL as ocMediaFileUrl } from "node:url";
+
+// media-out-20261213: 模型直接返回的图片/音频（base64 数据、images 字段、内容数组、Responses 的 image_generation_call）以前被丢掉或显示成一串文字；
+// 现在存成本地文件，以 markdown 图片/链接的形式放进回复正文（聊天窗口能直接显示 file: 图片，历史里也只留短链接）。
+const OC_MEDIA_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif", "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/ogg": "ogg", "audio/flac": "flac", "audio/aac": "aac", "video/mp4": "mp4", "video/webm": "webm" };
+function ocSniffMediaExt(buf) {
+  if (buf[0] === 137 && buf[1] === 80) return "png";
+  if (buf[0] === 255 && buf[1] === 216) return "jpg";
+  if (buf[0] === 71 && buf[1] === 73 && buf[2] === 70) return "gif";
+  if (buf[0] === 82 && buf[1] === 73 && buf.slice(8, 12).toString() === "WEBP") return "webp";
+  if (buf[0] === 82 && buf[1] === 73 && buf.slice(8, 12).toString() === "WAVE") return "wav";
+  if (buf.slice(0, 3).toString() === "ID3" || buf[0] === 255 && (buf[1] & 224) === 224) return "mp3";
+  if (buf.slice(0, 4).toString() === "OggS") return "ogg";
+  if (buf.slice(4, 8).toString() === "ftyp") return "mp4";
+  return "";
+}
+function ocSaveMediaMarkdown(b64, mime) {
+  try {
+    const buf = Buffer.from(String(b64 || "").replace(/\s+/g, ""), "base64");
+    if (buf.length < 16) return "";
+    const ext = OC_MEDIA_EXT[String(mime || "").toLowerCase().split(";")[0]] || ocSniffMediaExt(buf) || "bin";
+    const dir = process.env.ALLDE_MEDIA_DIR || ocMediaPath.join(ocMediaOs.homedir(), ".allde", "media");
+    ocMediaFs.mkdirSync(dir, { recursive: true });
+    const file = ocMediaPath.join(dir, "model-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + Math.random().toString(36).slice(2, 6) + "." + ext);
+    ocMediaFs.writeFileSync(file, buf);
+    const url = ocMediaFileUrl(file).href;
+    if (["png", "jpg", "gif", "webp"].includes(ext)) return "\n\n![image](" + url + ")\n\n";
+    const label = ["mp4", "webm"].includes(ext) ? "\u{1F3AC} \u89C6\u9891" : ["wav", "mp3", "ogg", "flac", "aac"].includes(ext) ? "\u{1F50A} \u97F3\u9891" : "\u{1F4CE} \u6587\u4EF6";
+    return "\n\n[" + label + "\uFF08\u70B9\u51FB\u6253\u5F00\uFF09](" + url + ")\n\n";
+  } catch (error2) {
+    console.warn("[media-out] save failed: " + (error2?.message ?? error2));
+    return "";
+  }
+}
+function ocMediaFromUrl(url) {
+  if (typeof url !== "string" || !url) return "";
+  const m = url.match(/^data:([^;,]+)?(?:;[^,]*)?;base64,(.*)$/s);
+  if (m) return ocSaveMediaMarkdown(m[2], m[1]);
+  if (/^https?:\/\//i.test(url)) return "\n\n![image](" + url + ")\n\n";
+  return "";
+}
+function ocMediaPartText(part) {
+  if (typeof part === "string") return part;
+  if (!part || typeof part !== "object") return "";
+  if ((part.type === "text" || part.type === "output_text") && typeof part.text === "string") return part.text;
+  if (typeof part.refusal === "string") return part.refusal;
+  const iu = part.image_url ?? part.imageUrl;
+  if (iu) return ocMediaFromUrl(typeof iu === "string" ? iu : iu.url);
+  if (typeof part.b64_json === "string") return ocSaveMediaMarkdown(part.b64_json, part.mime_type ?? "image/png");
+  const inline = part.inline_data ?? part.inlineData;
+  if (inline?.data) return ocSaveMediaMarkdown(inline.data, inline.mime_type ?? inline.mimeType);
+  if (part.source?.type === "base64" && part.source.data) return ocSaveMediaMarkdown(part.source.data, part.source.media_type);
+  if (typeof part.source?.url === "string") return ocMediaFromUrl(part.source.url);
+  if (part.type === "output_audio" || part.type === "input_audio") return ocSaveMediaMarkdown(part.data ?? part.input_audio?.data, "audio/" + (part.format ?? part.input_audio?.format ?? "wav"));
+  if (typeof part.url === "string" && /^(data:|https?:)/i.test(part.url) && /image|video|audio/i.test(String(part.type || ""))) return ocMediaFromUrl(part.url);
+  return "";
+}
+function ocMediaExtrasText(message) {
+  let out = "";
+  for (const p of Array.isArray(message?.images) ? message.images : []) out += ocMediaPartText(p);
+  return out;
+}
 
 var ModelStreamTimeoutError = class extends Error {
   constructor(timeoutKind, timeoutMs, attempt) {
@@ -288,6 +353,7 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
   let done = false;
   let usage;
   let dataEvents = 0;
+  let audioB64 = "", audioFormat = "wav"; // media-out-20261213
   const thinkSplitter = ocCreateLeadingThinkSplitter(
     (piece) => {
       content += piece;
@@ -320,6 +386,10 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
       if (typeof delta.content === "string" && delta.content) {
         thinkSplitter.push(delta.content);
       }
+      // media-out-20261213
+      if (Array.isArray(delta.content)) { for (const part of delta.content) { const t = ocMediaPartText(part); if (t) thinkSplitter.push(t); } }
+      { const t = ocMediaExtrasText(delta); if (t) thinkSplitter.push(t); }
+      if (delta.audio && typeof delta.audio === "object") { if (typeof delta.audio.data === "string") audioB64 += delta.audio.data; if (typeof delta.audio.format === "string") audioFormat = delta.audio.format; if (typeof delta.audio.transcript === "string" && delta.audio.transcript) thinkSplitter.push(delta.audio.transcript); }
       for (const [fallbackIndex, call] of (Array.isArray(delta.tool_calls) ? delta.tool_calls : []).entries()) {
         const index = Number.isInteger(call?.index) ? Number(call.index) : fallbackIndex;
         const current = toolCalls.get(index) ?? { name: "", arguments: "", fallbackId: `tool-${streamCreatedAt}-${index}` };
@@ -400,6 +470,7 @@ function createChatEventStreamProcessor(timers, onContentDelta, onReasoningDelta
       thinkSplitter.flush();
     },
     result() {
+      if (audioB64) { const t = ocSaveMediaMarkdown(audioB64, "audio/" + audioFormat); audioB64 = ""; if (t) thinkSplitter.push(t); } // media-out-20261213
       thinkSplitter.flush();
       const completedToolCalls = [...toolCalls.entries()].sort((a, b) => a[0] - b[0]).filter(([, call]) => call.name).map(([index, call]) => ({
         id: call.id ?? call.fallbackId ?? `tool-${streamCreatedAt}-${index}`,
@@ -443,7 +514,8 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
     const message = choice?.message;
     if (!message) throw new Error("Invalid Chat Completions response: missing message. Check the API Base URL and protocol in provider settings.");
     let reasoning = ocExtractReasoningDelta(message);
-    let content = typeof message.content === "string" ? message.content : "";
+    let content = typeof message.content === "string" ? message.content : Array.isArray(message.content) ? message.content.map(ocMediaPartText).join("") : "";
+    content += ocMediaExtrasText(message) + (message.audio?.data ? (message.audio.transcript && !content ? message.audio.transcript : "") + ocSaveMediaMarkdown(message.audio.data, "audio/" + (message.audio.format ?? "wav")) : ""); // media-out-20261213
     if (!reasoning && content) {
       const m = content.match(/^\s*<think>\r?\n?([\s\S]*?)<\/think>(?:\r?\n)*/);
       if (m) {
@@ -453,7 +525,8 @@ async function parseChatCompletionResponse(response, endpoint, timers, onContent
     }
     if (reasoning) onReasoningDelta(reasoning);
     if (content) onContentDelta(content);
-    const normalizedMessage = reasoning && !message.reasoning_content ? { ...message, content: content || null, reasoning_content: reasoning } : content !== message.content && typeof message.content === "string" ? { ...message, content: content || null } : message;
+    const ocMediaMsg = Array.isArray(message.content) || message.images || message.audio ? { ...message, content: message.content, images: void 0, audio: void 0 } : message; // media-out-20261213
+    const normalizedMessage = reasoning && !message.reasoning_content ? { ...ocMediaMsg, content: content || null, reasoning_content: reasoning } : content !== message.content && (typeof message.content === "string" || ocMediaMsg !== message) ? { ...ocMediaMsg, content: content || null } : message;
     const usage = normalizeModelUsage(payload?.usage, "openai");
     return { message: normalizedMessage, finishReason: choice?.finish_reason, emittedContent: Boolean(content), ...usage ? { usage } : {} };
   }
@@ -504,8 +577,10 @@ function codexOutputSnapshot(payload) {
       for (const part of Array.isArray(item.content) ? item.content : []) {
         if (part?.type === "output_text" && typeof part.text === "string") content.push(part.text);
         if (part?.type === "refusal" && typeof part.refusal === "string") content.push(part.refusal);
+        if (part && part.type !== "output_text" && part.type !== "refusal") { const t = ocMediaPartText(part); if (t) content.push(t); } // media-out-20261213
       }
     }
+    if (item?.type === "image_generation_call" && typeof item.result === "string" && item.result) { const t = ocSaveMediaMarkdown(item.result, "image/" + (item.output_format ?? "png")); if (t) content.push(t); } // media-out-20261213
     if (item?.type === "reasoning") {
       for (const part of Array.isArray(item.summary) ? item.summary : []) {
         if (typeof part?.text === "string" && part.text) reasoning.push(part.text);
@@ -568,6 +643,11 @@ function createCodexEventStreamProcessor(timers, onContentDelta, onReasoningDelt
     if ((type === "response.reasoning_text.delta" || type === "response.reasoning_summary_text.delta" || type === "response.reasoning.delta") && typeof payload.delta === "string" && payload.delta) {
       emittedReasoning = true;
       onReasoningDelta(payload.delta);
+      return;
+    }
+    if (type === "response.output_item.done" && payload.item?.type === "image_generation_call" && typeof payload.item.result === "string" && payload.item.result) { // media-out-20261213
+      const t = ocSaveMediaMarkdown(payload.item.result, "image/" + (payload.item.output_format ?? "png"));
+      if (t) { content += t; emittedContent = true; onContentDelta(t); }
       return;
     }
     if (type === "response.output_item.added" || type === "response.output_item.done") {

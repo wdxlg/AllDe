@@ -20,6 +20,29 @@ init_define_ALLDE_BUILD_INFO();
 
 var import_node_crypto24 = require("node:crypto");
 
+// media-out-20261213: 模型直接返回的图片/音频（images 字段、内容数组里的图片、Responses 的 image_generation_call）存成本地文件，转成 markdown 放进正文，不再丢掉
+function ocLmMediaText(part) {
+  try {
+    if (typeof part === "string") return part;
+    if (!part || typeof part !== "object") return "";
+    if ((part.type === "text" || part.type === "output_text") && typeof part.text === "string") return part.text;
+    let url = part.image_url ?? part.imageUrl; if (url && typeof url === "object") url = url.url;
+    let b64 = "", mime = "";
+    if (typeof url === "string") { const m = url.match(/^data:([^;,]+)?(?:;[^,]*)?;base64,(.*)$/s); if (m) { b64 = m[2]; mime = m[1] || ""; } else if (/^https?:\/\//i.test(url)) return "\n\n![image](" + url + ")\n\n"; }
+    else if (typeof part.b64_json === "string") { b64 = part.b64_json; mime = "image/png"; }
+    else if ((part.inline_data ?? part.inlineData)?.data) { const d = part.inline_data ?? part.inlineData; b64 = d.data; mime = d.mime_type ?? d.mimeType ?? ""; }
+    else if (part.source?.type === "base64" && part.source.data) { b64 = part.source.data; mime = part.source.media_type ?? ""; }
+    if (!b64) return "";
+    const buf = Buffer.from(String(b64).replace(/\s+/g, ""), "base64"); if (buf.length < 16) return "";
+    const ext = /png/.test(mime) || buf[0] === 137 && buf[1] === 80 ? "png" : /jpe?g/.test(mime) || buf[0] === 255 && buf[1] === 216 ? "jpg" : /webp/.test(mime) ? "webp" : /gif/.test(mime) ? "gif" : /wav/.test(mime) ? "wav" : /mpeg|mp3/.test(mime) ? "mp3" : /mp4/.test(mime) ? "mp4" : "png";
+    const path = require("node:path"), fsm = require("node:fs");
+    const dir = process.env.ALLDE_MEDIA_DIR || path.join(require("node:os").homedir(), ".allde", "media"); fsm.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "model-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + Math.random().toString(36).slice(2, 6) + "." + ext); fsm.writeFileSync(file, buf);
+    const href = require("node:url").pathToFileURL(file).href;
+    return ["png", "jpg", "webp", "gif"].includes(ext) ? "\n\n![image](" + href + ")\n\n" : "\n\n[" + (ext === "mp4" ? "\u{1F3AC} \u89C6\u9891" : "\u{1F50A} \u97F3\u9891") + "\uFF08\u70B9\u51FB\u6253\u5F00\uFF09](" + href + ")\n\n";
+  } catch { return ""; }
+}
+
 var vscode16 = __toESM(require("vscode"));
 
 
@@ -768,6 +791,7 @@ async function emitChatCompletionStream(response, progress, token, timing) {
       if (typeof delta.content === "string" && delta.content) {
         ocThink.push(delta.content);
       }
+      for (const part of [...Array.isArray(delta.content) ? delta.content : [], ...Array.isArray(delta.images) ? delta.images : []]) { const t = ocLmMediaText(part); if (t) ocThink.push(t); } // media-out-20261213
       if (choice?.finish_reason) {
         ocThink.flush();
         ocFinishReason = choice.finish_reason;
@@ -1179,6 +1203,7 @@ async function emitResponsesStream(response, progress, token, timing) {
       }
       case "response.output_item.done": {
         const item = payload?.item;
+        if (item?.type === "image_generation_call" && typeof item.result === "string" && item.result) { const t = ocLmMediaText({ b64_json: item.result }); if (t) progress.report(new vscode16.LanguageModelTextPart(t)); } // media-out-20261213
         // collab-stream: 只在结束时给出思考摘要（没有增量）的端点，也把思考交出来
         if (item?.type === "reasoning" && !ocReasoningStreamed) {
           const summaries = (Array.isArray(item.summary) ? item.summary : []).map((entry) => typeof entry?.text === "string" ? entry.text : "").filter(Boolean);
