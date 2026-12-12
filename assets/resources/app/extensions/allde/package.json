@@ -32,6 +32,7 @@
     "onChatParticipant:allde.agent",
     "onLanguageModelChatProvider:allde",
     "onLanguageModelChatProvider:allde-codex",
+    "onLanguageModelChatProvider:allde-antigravity",
     "onCommand:allde.configureModel",
     "onCommand:allde.setApiKey",
     "onCommand:allde.codex.login",
@@ -868,6 +869,10 @@
       {
         "vendor": "allde-codex",
         "displayName": "Codex"
+      },
+      {
+        "vendor": "allde-antigravity",
+        "displayName": "反重力"
       }
     ],
     "languageModelTools": [

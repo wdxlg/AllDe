@@ -458,6 +458,7 @@ function ocRegisterClientWatch(bridge, output2) {
   return { dispose() { disposed = true; if (timer) clearInterval(timer); timer = null; try { sub.dispose(); } catch {} } };
 }
 
+import { registerAntigravity } from "./antigravity-acp.mjs";
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
   const output2 = vscode22.window.createOutputChannel("AllDe");
@@ -471,6 +472,8 @@ async function activate(context) {
     vscode22.lm.registerLanguageModelChatProvider("allde", apiModelProvider),
     vscode22.lm.registerLanguageModelChatProvider("allde-codex", codexModelProvider)
   );
+  // antigravity-acp-20261213: 内置「反重力」组，由官方 agy acp 执行（见 antigravity-acp.mjs）
+  try { registerAntigravity(context, output2); } catch (e) { output2.appendLine("[antigravity] 初始化失败：" + (e?.message || e)); }
   registerSkillCenter(context, output2);
   const externalMcp = new ExternalMcpCenter(context, output2);
   // Optional defaults must not abort activation before Bridge commands exist.

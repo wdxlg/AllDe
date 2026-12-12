@@ -85,6 +85,7 @@ function chatTaskInstructions(taskId, revision, dutyTurn = false) {
   return `${TASK_PLANNING_PRIORITY} An active local Chat task card exists (task_id=${taskId}, expected_revision=${revision}). Update this job using that handle; do not create another new_task for the same request. Use acknowledged revisions for later updates.`;
 }
 import { CODEX_BETA_HEADER, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager } from "./module-0162.mjs";
+import { ANTIGRAVITY_VENDOR, runAntigravityTurn } from "./antigravity-acp.mjs";
 
 
 // extensions/allde/src/native-chat.ts
@@ -4842,6 +4843,11 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         return { metadata: { allde: true, error: "CUSTOM_COMMAND_FAILED" } };
       }
       if (request?.model) ocLastChatModel = request.model;
+      // antigravity-acp-20261213: 选了反重力模型时，整轮交给官方 agy（它自己调用工具），不进 AllDe 的智能体循环
+      if (request?.model?.vendor === ANTIGRAVITY_VENDOR) {
+        const agyCwd = await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();
+        return await runAntigravityTurn({ request, stream, token, cwd: agyCwd });
+      }
       // 团队协作 @chat 转来的消息：把这次回复的文字同步回团队聊天
       globalThis.__ocCurrentToolToken = request?.toolInvocationToken;
       const ocMirror = globalThis.__ocTeamChatMirror; let ocMirrorBuf = null;
