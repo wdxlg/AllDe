@@ -702,7 +702,8 @@ var ModelPickerWidget = class extends Disposable {
     };
     // AllDe: 搜索过滤——不匹配的模型隐藏，没有匹配模型的分类整组隐藏，分类计数显示匹配数
     let noMatch, kind = saved.kind || selectedRow?._kind || "models";
-    let provider = saved.provider || "", type = saved.type || "", agents = [], agentRows = [];
+    // AllDe: 来源/类型筛选已删除，不再读取以前保存的筛选值（否则会悄悄只显示某个来源）
+    let provider = "", type = "", agents = [], agentRows = [];
     let agentsReady=false, agentsFailed=false;
     const agentCount = () => agentsReady ? agents.filter(a=>a.running).length + "/" + agents.length : agentsFailed ? "!" : "…";
     const kindIcons = { agents:Codicon.organization, duty:Codicon.radioTower, models:Codicon.hubot, groups:Codicon.layers };
@@ -752,9 +753,8 @@ var ModelPickerWidget = class extends Disposable {
         const reveal = band.querySelector("[aria-pressed=true]");
         if (reveal) band.scrollTop = Math.max(0, reveal.offsetTop - 2);
       };
-      facets("来源", sources, provider, v => { provider = v; type = ""; });
-      facets("类型", types, type, v => type = v);
-      filters.classList.toggle("oc-mp-hide", kind !== "models" || !filters.childElementCount);
+      // 来源 / 类型 两行筛选按用户要求删除，只保留搜索框
+      filters.classList.add("oc-mp-hide");
     };
     const resetView = () => {
       refreshFilters(); applyFilter(); list.scrollTop = 0;
