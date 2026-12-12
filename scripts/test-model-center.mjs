@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import {readArenaGatewayStats, sanitizeArenaOverviewForUi} from "../recovered/shared/provider-insights.mjs";
-import {OC_INSIGHTS_JS} from "../recovered/shared/provider-insights-ui.mjs";
+import {OC_INSIGHTS_CSS,OC_INSIGHTS_JS} from "../recovered/shared/provider-insights-ui.mjs";
 import {SubagentChats} from "../recovered/esm/000-extension.js/subagent-chats.mjs";
 
 test("Arena periods, real routes, missing data, errors and percentiles", async t=>{
@@ -226,4 +226,20 @@ test("descriptions never become source filters for Codex",()=>{
     assert.equal(label({vendor:"another",detail},null,"My API"),"My API");
   }
   assert.equal(label({vendor:"allde",detail:"Arena 模型助手 · AWS",version:"configured"}),"Arena 模型助手 · AWS");
+});
+
+test("model picker and configuration use themed scrollbars without native arrows",()=>{
+  const src=moduleText("027-workbench.desktop.main.js","2192");
+  const picker=src.slice(src.indexOf("  _showAllDePicker(anchorElement, models, onSelect, initialQuery"),src.indexOf("  _updateBadge() {"));
+  const ext=moduleText("000-extension.js","0161");
+  const webview=ext.slice(ext.indexOf("var OC_SB_UNIFY"),ext.indexOf("function ocPanelHtml("))+OC_INSIGHTS_CSS;
+  for(const surface of [picker,webview]){
+    assert.match(surface,/scrollbar-width:auto!important;scrollbar-color:auto!important/);
+    assert.match(surface,/::-webkit-scrollbar-button\{display:none/);
+    for(const state of ["background","hoverBackground","activeBackground"])
+      assert.ok(surface.includes("--vscode-scrollbarSlider-"+state));
+  }
+  assert.doesNotMatch(picker,/scrollbar-width:\s*thin/);
+  assert.match(picker,/renderIcon\(kindIcons\[key\]\)/);
+  assert.match(OC_INSIGHTS_CSS,/--vscode-panelTitle-activeBorder/);
 });

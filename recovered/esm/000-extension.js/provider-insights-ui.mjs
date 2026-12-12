@@ -40,66 +40,82 @@ const OC_INSIGHTS_CSS = `
 .mu-qstrip{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:5px;font-size:11px}
 .mu-pbar-inline{width:56px;height:3px;display:inline-block;vertical-align:middle}
 
+/* Use workbench theme tokens in the model configuration webview. The shared
+   OC_SB_UNIFY pseudo-elements need the Chromium scrollbar properties on auto. */
+:root,body,body *{scrollbar-width:auto!important;scrollbar-color:auto!important}
 :root{
- --mp-line:color-mix(in srgb,var(--vscode-foreground) 11%,transparent);
- --mp-card:color-mix(in srgb,var(--vscode-foreground) 4%,var(--vscode-editor-background));
- --mp-muted:var(--vscode-descriptionForeground,#98989e);
- --mp-lilac:#adb9ff;--mp-red:#fd947f;
- --mp-track:color-mix(in srgb,var(--vscode-foreground) 5%,transparent);
- --mp-active:color-mix(in srgb,var(--vscode-foreground) 14%,transparent);
+ --mp-line:var(--vscode-widget-border,color-mix(in srgb,var(--vscode-foreground) 13%,transparent));
+ --mp-card:var(--vscode-editor-background);
+ --mp-muted:var(--vscode-descriptionForeground,var(--vscode-foreground));
+ --mp-accent:var(--vscode-textLink-foreground,var(--vscode-focusBorder,#007acc));
+ --mp-blue:var(--vscode-charts-blue,#3794ff);
+ --mp-red:var(--vscode-charts-red,var(--vscode-errorForeground,#f14c4c));
+ --mp-track:var(--vscode-list-hoverBackground,color-mix(in srgb,var(--vscode-foreground) 6%,transparent));
+ --mp-focus:var(--vscode-focusBorder,#007acc)
 }
-body:is(.vscode-light,.vscode-high-contrast-light){--mp-lilac:#495ec1;--mp-red:#ba4233}
-body .vs-topbar{border:0;margin-bottom:16px;padding:0}
-body .vs-tabs,.mp-seg{display:inline-flex;align-items:center;flex-wrap:wrap;background:var(--mp-track);gap:2px;padding:3px;border-radius:9px}
+body .vs-topbar{border-bottom:1px solid var(--mp-line);margin-bottom:14px;padding:0 0 6px;gap:8px}
+body .vs-tabs,.mp-seg{display:inline-flex;align-items:center;flex-wrap:wrap;background:none;gap:2px;padding:0;border:0}
 body .vs-tabs .vs-tab,#insightsWrap .mp-seg button{
  border:none!important;box-shadow:none!important;background:none!important;color:var(--mp-muted)!important;
- padding:0 10px!important;min-width:0;height:27px!important;font-size:12px;border-radius:6px!important;white-space:nowrap
+ padding:0 9px!important;min-width:0;height:27px!important;font-size:12px;border-radius:2px!important;white-space:nowrap
 }
-body .vs-tabs .vs-tab:hover,#insightsWrap .mp-seg button:hover{background:var(--mp-track)!important}
-body .vs-tabs .vs-tab.on,#insightsWrap .mp-seg [aria-pressed=true]{background:var(--mp-active)!important;color:var(--vscode-foreground)!important;font-weight:600}
-.vs-tabs .vs-tab .vs-count{background:none!important;padding:0}
-body :is(#form,#insightsWrap) :is(select,input):not([type=checkbox]):not([type=radio]){border-radius:7px;height:30px}
+body .vs-tabs .vs-tab{position:relative;height:30px!important;gap:6px}
+body .vs-tabs .vs-tab svg{width:14px;height:14px;flex:none}
+body .vs-tabs .vs-tab:hover,#insightsWrap .mp-seg button:hover{background:var(--mp-track)!important;color:var(--vscode-foreground)!important}
+body .vs-tabs .vs-tab.on{color:var(--vscode-foreground)!important;font-weight:600}
+body .vs-tabs .vs-tab.on:after{content:"";position:absolute;bottom:-7px;height:2px;inset-inline:5px;background:var(--vscode-panelTitle-activeBorder,var(--mp-focus))}
+body .vs-tabs .vs-cnt{background:none;color:inherit;opacity:.8;padding:0}
+#insightsWrap .mp-seg [aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,color-mix(in srgb,var(--mp-focus) 18%,transparent))!important;color:var(--vscode-inputOption-activeForeground,var(--vscode-foreground))!important;box-shadow:inset 0 0 0 1px var(--vscode-inputOption-activeBorder,var(--mp-focus))!important}
+body :is(.vs-tabs,.mp-seg) button:focus-visible{outline:1px solid var(--mp-focus)!important;outline-offset:-1px}
+@media(max-width:680px){
+ body .vs-tabs .vs-tab svg{display:none}
+ body .vs-tabs .vs-tab{padding:0 5px!important;gap:3px}
+ body .vs-tabs .vs-tab.on:after{bottom:0}
+}
+body :is(#form,#insightsWrap) :is(select,input):not([type=checkbox]):not([type=radio]){border-radius:2px;height:30px}
 body :is(#form,#insightsWrap) select{cursor:pointer}
 @supports (appearance:base-select){
  body :is(#form,#insightsWrap) select,body :is(#form,#insightsWrap) select::picker(select){appearance:base-select}
  body :is(#form,#insightsWrap) select{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 10px}
  body :is(#form,#insightsWrap) select::picker-icon{color:var(--mp-muted);font-size:10px}
- body :is(#form,#insightsWrap) select::picker(select){background:var(--mp-card);color:var(--vscode-foreground);border:1px solid var(--mp-line);box-shadow:0 6px 20px #0003;border-radius:10px;padding:5px;max-height:320px;max-width:94vw;overflow:auto}
- body :is(#form,#insightsWrap) option{padding:6px 10px;gap:8px;border-radius:6px;font-size:12px}
+ body :is(#form,#insightsWrap) select::picker(select){background:var(--vscode-dropdown-background,var(--mp-card));color:var(--vscode-dropdown-foreground,var(--vscode-foreground));border:1px solid var(--mp-line);box-shadow:0 2px 8px var(--vscode-widget-shadow,#0003);border-radius:4px;padding:5px;max-height:320px;max-width:94vw;overflow:auto}
+ body :is(#form,#insightsWrap) option{padding:6px 10px;gap:8px;border-radius:2px;font-size:12px}
  body :is(#form,#insightsWrap) option:hover{background:var(--mp-track)}
- body :is(#form,#insightsWrap) option:checked{color:var(--mp-lilac);background:color-mix(in srgb,var(--mp-lilac) 12%,transparent)}
+ body :is(#form,#insightsWrap) option:checked{color:var(--vscode-list-activeSelectionForeground,var(--vscode-foreground));background:var(--vscode-list-activeSelectionBackground,var(--mp-track))}
 }
 body[data-page=providers]:has(#form:not(.hidden)) :is(.vs-search,.vs-acts),body[data-page=insights] #arenaBanner:not(:has(#insInstance)){display:none!important}
-body #form{padding:16px 18px 0!important;gap:12px 18px;background:var(--mp-card)!important;border-radius:12px!important;border-color:var(--mp-line)!important}
+body[data-page=providers]:has(#form:not(.hidden)){padding-bottom:8px}
+body #form{padding:16px 18px 0!important;gap:12px 18px;background:var(--mp-card)!important;border-radius:4px!important;border-color:var(--mp-line)!important}
 body #form>.f-hd{justify-content:flex-start;flex-wrap:wrap;border:0;padding:0;margin:0 0 3px}
 #form>.f-hd #formTitle{white-space:nowrap;font-size:15px}
-#form .ins-rec-hint{font-size:11px;color:var(--mp-lilac)}
+#form .ins-rec-hint{font-size:11px;color:var(--mp-accent)}
 #form #fPresets{margin-left:auto;width:auto!important;max-width:47%;font-size:12px}
 body #form>.mhd{border-top:1px solid var(--mp-line);padding-top:12px;margin:3px 0 0!important;flex-wrap:wrap}
 .mhd .catalog-bar{flex:0 1 380px;min-width:0}
 #form .catalog-bar select{width:106px!important}
-body #form #fFetch{border-radius:7px!important;height:30px}
-body #form #fModelList{margin:0!important;border-radius:8px;border-color:var(--mp-line);max-height:clamp(174px,calc(100vh - 374px),560px);overflow:auto}
+body #form #fFetch{border-radius:2px!important;height:30px}
+body #form #fModelList{margin:0!important;border-radius:4px;border-color:var(--mp-line);max-height:clamp(174px,calc(100vh - 385px),560px);overflow:auto}
 body #fModelList>.mrow{border-top-color:var(--mp-line)!important;padding:4px 8px!important}
 body #fModelList .mrow .msum{display:none}
-#fModelList .mp-kind{color:var(--mp-lilac);font-size:11px;min-width:36px;text-align:center;padding:2px 4px;border-radius:4px;background:color-mix(in srgb,var(--mp-lilac) 9%,transparent)}
+#fModelList .mp-kind{color:var(--mp-muted);font-size:11.5px;min-width:40px;text-align:left;padding:0 5px 0 2px;border-right:1px solid var(--mp-line)}
 body #form>.f-foot{background:var(--mp-card);margin:0!important;padding:10px 0 12px;z-index:3;border:0}
-#form>.f-foot button{min-width:72px;border-radius:7px;height:30px}
-#form>.f-foot #fSave{background:var(--mp-lilac)!important;color:var(--vscode-editor-background)!important}
+#form>.f-foot button{min-width:72px;border-radius:2px;height:30px}
+#form>.f-foot #fSave{background:var(--vscode-button-background)!important;color:var(--vscode-button-foreground)!important}
+#form>.f-foot #fSave:hover{background:var(--vscode-button-hoverBackground,var(--vscode-button-background))!important}
 #insightsWrap{font-variant-numeric:tabular-nums;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);padding-bottom:14px}
 #insightsWrap [hidden],#insightsWrap.hidden{display:none!important}
 .mp-title,.ins-hd,.mp-line{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .mp-title,.mp-line{justify-content:space-between}
-.mp-title strong{font-size:19px;font-weight:600}
+.mp-title strong{font-size:16px;font-weight:600}
 .ins-hd select{min-width:0;max-width:min(235px,100%);width:auto}
-.ins-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--mp-line);border-radius:11px;overflow:hidden;gap:1px;background:var(--mp-line)}
+.ins-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--mp-line);border-radius:4px;overflow:hidden;gap:1px;background:var(--mp-line)}
 .ins-kpis:has(>:last-child:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
 .ins-kpi{background:var(--mp-card);display:grid;gap:5px;padding:12px 14px;font-size:12px;color:var(--mp-muted)}
 .ins-kpi b{font-size:21px;color:var(--vscode-foreground);font-weight:600;letter-spacing:-.6px}
 #insightsWrap small,.ins-note,.mp-meta{font-size:11.5px;color:var(--mp-muted);line-height:1.6}
 .ins-note{margin:-4px 0 1px}
 .ins-charts{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}
-.mp-panel,#insightsWrap .ins-qcard{min-width:0;background:var(--mp-card);border-radius:11px;padding:13px 16px;border:1px solid var(--mp-line)}
+.mp-panel,#insightsWrap .ins-qcard{min-width:0;background:var(--mp-card);border-radius:4px;padding:13px 16px;border:1px solid var(--mp-line)}
 .mp-panel>.mp-line{min-height:30px}
 .mp-panel .mp-meta{margin:3px 0 2px}
 #insightsWrap .mp-panel .mp-seg button{height:23px!important;font-size:11.5px;padding:0 8px!important}
@@ -109,7 +125,7 @@ body #form>.f-foot{background:var(--mp-card);margin:0!important;padding:10px 0 1
 .mp-ring>svg{height:auto}
 .mp-share{width:54px;height:4px}
 #insSearch{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--mp-line);padding:0 10px}
-#insSearch:focus{outline:1px solid var(--mp-lilac)}
+#insSearch:focus{outline:1px solid var(--mp-focus)}
 .mp-bars text,.mp-ring .mp-caption{fill:var(--mp-muted);font-size:11px;font-weight:400}
 .mp-bars g:hover{opacity:.7}
 .mp-ring{display:flex;align-items:center;gap:4%;min-height:150px;justify-content:center}
@@ -124,14 +140,14 @@ body #form>.f-foot{background:var(--mp-card);margin:0!important;padding:10px 0 1
 .mp-ring button small{text-align:right}
 .mp-list-head{margin-top:4px}
 #insSearch{width:158px;max-width:100%;margin-left:auto}
-.ins-matrix{max-height:430px;overflow:auto;border:1px solid var(--mp-line);border-radius:10px}
+.ins-matrix{max-height:430px;overflow:auto;border:1px solid var(--mp-line);border-radius:4px}
 .ins-matrix table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
 .ins-matrix :is(td,th){text-align:right;white-space:nowrap;padding:10px 14px;max-width:315px;overflow:hidden;text-overflow:ellipsis}
 .ins-matrix th{position:sticky;z-index:1;top:0;background:var(--mp-card);color:var(--mp-muted);font-weight:500}
 .ins-matrix :is(td,th):first-child{text-align:left}
 .ins-matrix td{border-top:1px solid var(--mp-line)}
 .ins-matrix tr:hover{background:var(--mp-track)}
-#insightsWrap .ins-matrix button:hover,#insightsWrap .ins-matrix .mp-link{color:var(--mp-lilac)}
+#insightsWrap .ins-matrix button:hover,#insightsWrap .ins-matrix .mp-link{color:var(--mp-accent)}
 .ins-matrix [data-expand]{max-width:100%;display:block;overflow:hidden;text-overflow:ellipsis;text-align:left;white-space:nowrap}
 .ins-matrix i{font:16px/12px sans-serif;display:inline-block;color:var(--mp-muted);margin-right:9px}
 .ins-matrix [aria-expanded=true] i{transform:rotate(90deg)}
@@ -273,7 +289,7 @@ function ocAggregateProvidersUsage(provs){
 }
 
 const insDims={mode:"运行模式",model:"实际模型",requested:"请求模型",kind:"模型类型",group:"路由组",protocol:"协议",scope:"授权分类",status:"状态码",outcome:"结果",transport:"传输"};
-const insColors=["#9788f3","#55b5e8","#49c7a3","#f2b35b","#ed83ab","#8196da","#777888"];
+const insColors=["var(--mp-blue)","var(--vscode-charts-green,#89d185)","var(--vscode-charts-purple,#b180d7)","var(--vscode-charts-orange,#d18616)","var(--vscode-charts-yellow,#cca700)"];
 let insMode="",insChart="requests",insOrder="requests",insQuery="",insView="overview",insFail=false,insAsc=false;
 function insMs(n){return n==null?"—":n>=1000?(n/1000).toFixed(2)+" s":n+" ms";}
 function insRate(r){return r.requests?(100-100*(r.errors||0)/r.requests).toFixed(1)+"%":"—";}
@@ -305,7 +321,7 @@ function insTrend(series,metric,full){
     const label=r.label.length===10?r.label.slice(5):r.label;
     if(i===0||i===series.length-1||(i%Math.ceil(series.length/6)===0&&i<series.length-2))ticks+='<text x="'+x+'%" y="119" text-anchor="'+(!i?"start":i===series.length-1?"end":"middle")+'">'+esc(label)+'</text>';
     const rect=(height,y,fill)=>'<rect x="'+(x-width/2)+'%" y="'+y+'" width="'+width+'%" height="'+height+'" rx="2" fill="'+fill+'"/>';
-    return '<g><title>'+esc(tip)+'</title>'+rect(99,1,"transparent")+rect(h,100-h,metric==="errors"?"var(--mp-red)":"var(--mp-lilac)")+(fail?rect(fail,100-h,"var(--mp-red)"):"")+'</g>';
+    return '<g><title>'+esc(tip)+'</title>'+rect(99,1,"transparent")+rect(h,100-h,metric==="errors"?"var(--mp-red)":"var(--mp-blue)")+(fail?rect(fail,100-h,"var(--mp-red)"):"")+'</g>';
   }).join("");
   return '<section class="mp-panel"><div class="mp-line"><strong>用量趋势</strong>'+insSeg("metric",opts,metric)+'</div><div class="mp-meta">峰值 '+esc(fmt(peak))+(metric==="requests"?'　<i class="mp-dot"></i> 失败请求':"")+'</div><svg class="mp-bars" width="100%" height="126" role="img" aria-label="用量趋势">'+[6,53,100].map(y=>'<line x1="0" x2="100%" y1="'+y+'" y2="'+y+'" stroke="var(--mp-line)"/>').join("")+bars+ticks+'</svg></section>';
 }
@@ -339,7 +355,7 @@ function insTable(rows,full,summary){
   const thead=heads.map(([key,title])=>'<th><button data-sort="'+key+'">'+title+(insOrder===key?(insAsc?" ↑":" ↓"):"")+'</button></th>').join("");
   const trs=data.map((r,j)=>{
     const count=insMetric(r,"tokens"),w=summary.requests?100*r.requests/summary.requests:0;
-    const meter='<svg class="mp-share" width="54" height="4"><rect width="100%" height="4" rx="2" fill="var(--mp-line)"/><rect width="'+(r.requests?Math.max(w,2):0)+'%" height="4" rx="2" fill="var(--mp-lilac)"/></svg>';
+    const meter='<svg class="mp-share" width="54" height="4"><rect width="100%" height="4" rx="2" fill="var(--mp-line)"/><rect width="'+(r.requests?Math.max(w,2):0)+'%" height="4" rx="2" fill="var(--mp-blue)"/></svg>';
     const extra=full&&INS_DIM==="mode"&&r.requests&&!insMode?'<button class="mp-link" data-scope="'+esc(r.key)+'">仅查看此模式 ›</button>':"";
     return '<tr class="mp-record'+(!r.requests?' quiet':'')+'" data-match="'+esc(r.label.toLowerCase())+'"><td><button data-expand="'+j+'" aria-expanded="false" title="'+esc(r.label)+'"><i>›</i>'+esc(r.label)+'</button></td><td>'+meter+insN(r.requests)+'</td><td title="'+(count==null?'未上报用量':insN(count))+'">'+(r.requests&&r.missingUsage!==r.requests?ocFmtNum(count):"—")+'</td><td>'+insRate(r)+'</td><td class="'+(r.errors?"mp-bad":"")+'">'+insN(r.errors)+'</td>'+(full?'<td>'+insMs(r.p95)+'</td><td>'+insCost(r)+'</td>':"")+'</tr><tr hidden class="mp-detail-row"><td colspan="'+heads.length+'">'+insDetails(r,full)+extra+'</td></tr>';
   }).join("");

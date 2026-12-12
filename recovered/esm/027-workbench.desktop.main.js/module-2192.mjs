@@ -476,90 +476,77 @@ var ModelPickerWidget = class extends Disposable {
     doc.getElementById("oc-model-picker-style-v2")?.remove();
     doc.getElementById("oc-model-picker-style-v3")?.remove();
     doc.getElementById("oc-model-picker-style-v4")?.remove();
-    if (!doc.getElementById("oc-model-picker-style-v5")) {
+    doc.getElementById("oc-model-picker-style-v5")?.remove();
+    if (!doc.getElementById("oc-model-picker-style-v6")) {
       const style = doc.createElement("style");
-      style.id = "oc-model-picker-style-v5";
-      style.textContent = [
-        ".oc-mp{position:fixed;z-index:2600;box-sizing:border-box;display:flex;flex-direction:column;min-width:260px;max-width:420px;background-color:var(--vscode-menu-background,var(--vscode-quickInput-background,var(--vscode-editorWidget-background,#252526)));color:var(--vscode-menu-foreground,var(--vscode-quickInput-foreground,var(--vscode-foreground,#cccccc)));border:1px solid var(--vscode-menu-border,var(--vscode-widget-border,var(--vscode-contrastBorder,rgba(128,128,128,.35))));border-radius:8px;box-shadow:0 6px 20px var(--vscode-widget-shadow,rgba(0,0,0,.45));font-family:var(--vscode-font-family,inherit);font-size:13px;line-height:normal;overflow:hidden;outline:none;opacity:1}",
-        ".oc-mp *{box-sizing:border-box}",
-        ".oc-mp{width:min(410px,calc(100vw - 16px));min-width:0}",
-        ".oc-mp-nav,.oc-mp-filters{display:flex;align-items:center;gap:4px;padding:6px 8px 2px;flex:none}",
-        ".oc-mp-nav button,.oc-mp-filters button{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;border-radius:4px;padding:5px 6px;min-width:0}",
-        ".oc-mp-nav button{flex:1}.oc-mp-nav small{margin-left:4px;opacity:.7;font-size:11px}",
-        ".oc-mp button:hover{background:var(--vscode-list-hoverBackground)}",
-        ".oc-mp .oc-mp-row{height:30px}.oc-mp-row.oc-mp-agent{height:auto;min-height:48px;padding:6px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}",
-        ".oc-mp-agent small{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;opacity:.8;font-size:12px}.oc-mp-agent b{font-size:11px;font-weight:500;color:var(--vscode-textLink-foreground)}.oc-mp-agent.focused b{color:inherit}",
-        ".oc-mp .oc-mp-nav button{overflow:hidden;text-overflow:ellipsis}",
-
-        ".oc-mp-h{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--vscode-descriptionForeground,#9d9d9d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-        ".oc-mp-h .oc-mp-count{margin-left:auto;font-weight:400;opacity:.8}",
-        ".oc-mp-list{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:2px 0 4px;background-color:inherit}",
-        ".oc-mp-h>span:first-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}",
-        ".oc-mp-row{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 10px;margin:0 4px;border-radius:4px;cursor:pointer;white-space:nowrap;color:inherit}",
-        ".oc-mp-row .codicon{flex:none;width:16px;font-size:14px;color:inherit}",
-        ".oc-mp-row .oc-mp-name{flex:0 1 auto;min-width:48px;overflow:hidden;text-overflow:ellipsis}",
-        ".oc-mp-duty{margin-left:auto;flex:0 1 auto;max-width:56%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:18px;padding:0 6px;border-radius:4px;color:var(--vscode-descriptionForeground,#9d9d9d);opacity:.92}",
-        ".oc-mp-row:hover{background-color:var(--vscode-list-hoverBackground,rgba(128,128,128,.18));color:var(--vscode-list-hoverForeground,inherit)}",
-        ".oc-mp-row.selected{background-color:var(--vscode-list-inactiveSelectionBackground,rgba(128,128,128,.22));color:var(--vscode-list-inactiveSelectionForeground,inherit)}",
-        ".oc-mp-row.selected .oc-mp-name{font-weight:600}",
-        ".oc-mp-row.oc-mp-in-use{background-image:linear-gradient(180deg,color-mix(in srgb,#e2b93d 14%,transparent) 0%,color-mix(in srgb,#e2b93d 22%,transparent) 100%);box-shadow:inset 2px 0 0 #e2b93d}",
-        ".oc-mp-row.oc-mp-in-use:hover{background-color:var(--vscode-list-hoverBackground,rgba(128,128,128,.18));background-image:linear-gradient(180deg,color-mix(in srgb,#e2b93d 18%,transparent) 0%,color-mix(in srgb,#e2b93d 26%,transparent) 100%)}",
-        ".oc-mp-row.oc-mp-in-use.selected{background-color:var(--vscode-list-inactiveSelectionBackground,rgba(128,128,128,.22));background-image:linear-gradient(180deg,color-mix(in srgb,#e2b93d 18%,transparent) 0%,color-mix(in srgb,#e2b93d 26%,transparent) 100%)}",
-        ".oc-mp-row.oc-mp-in-use .oc-mp-duty{color:color-mix(in srgb,#e2b93d 82%,var(--vscode-foreground,#cccccc));background:color-mix(in srgb,#e2b93d 16%,transparent);font-weight:500;opacity:1}",
-        ".oc-mp-row.oc-mp-gone{opacity:.78}",
-        ".oc-mp-gone-tag{margin-left:auto;padding:0 5px;border-radius:3px;font-size:11px;line-height:16px;color:var(--vscode-errorForeground,#f14c4c);background:color-mix(in srgb,var(--vscode-errorForeground,#f14c4c) 14%,transparent)}",
-        ".model-picker-split.oc-model-gone .chat-input-picker-label{color:var(--vscode-problemsWarningIcon-foreground,var(--vscode-errorForeground,#cca700))}",
-        ".oc-mp-row.focused{background-color:var(--vscode-menu-selectionBackground,var(--vscode-list-activeSelectionBackground,#04395e));color:var(--vscode-menu-selectionForeground,var(--vscode-list-activeSelectionForeground,#ffffff))}",
-        ".oc-mp-row.focused .oc-mp-duty{color:inherit;background:color-mix(in srgb,currentColor 14%,transparent)}",
-        ".oc-mp-row.oc-mp-in-use.focused{background-color:var(--vscode-menu-selectionBackground,var(--vscode-list-activeSelectionBackground,#04395e));background-image:linear-gradient(90deg,color-mix(in srgb,#e2b93d 28%,transparent) 0%,color-mix(in srgb,#e2b93d 14%,transparent) 100%);box-shadow:inset 2px 0 0 #e2b93d}",
-        ".oc-mp-empty{padding:12px 14px;white-space:normal;color:var(--vscode-descriptionForeground,#9d9d9d)}",
-        ".oc-mp-foot{flex:none;display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;background-color:inherit;border-top:1px solid var(--vscode-menu-separatorBackground,var(--vscode-widget-border,rgba(128,128,128,.25)));cursor:pointer;color:inherit}",
-        ".oc-mp-foot:hover,.oc-mp-foot:focus-visible{background-color:var(--vscode-list-hoverBackground,rgba(128,128,128,.18));outline:none}",
-        ".oc-mp:focus-visible{outline:1px solid var(--vscode-focusBorder,#007fd4);outline-offset:-1px}",
-        ".oc-mp-search{flex:none;padding:6px 6px 4px;background-color:inherit}",
-        ".oc-mp-search input{display:block;width:100%;height:26px;margin:0;padding:0 8px;border-radius:4px;border:1px solid var(--vscode-input-border,rgba(128,128,128,.35));background-color:var(--vscode-input-background,#3c3c3c);color:var(--vscode-input-foreground,#cccccc);font-family:inherit;font-size:13px;outline:none}",
-        ".oc-mp-search input:focus{border-color:var(--vscode-focusBorder,#007fd4)}",
-        ".oc-mp-search input::placeholder{color:var(--vscode-input-placeholderForeground,rgba(204,204,204,.5))}",
-        ".oc-mp .oc-mp-hide{display:none!important}",
-        // AllDe: 列表滚动条与编辑器一致（细条、无上下箭头、透明轨道），不用系统默认白色滚动条
-        ".oc-mp-list{scrollbar-width:auto;scrollbar-color:auto}",
-        ".oc-mp-list::-webkit-scrollbar{width:10px;height:10px}",
-        ".oc-mp-list::-webkit-scrollbar-track,.oc-mp-list::-webkit-scrollbar-corner{background:transparent}",
-        ".oc-mp-list::-webkit-scrollbar-button{display:none;width:0;height:0}",
-        ".oc-mp-list::-webkit-scrollbar-thumb{background-color:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4));border:none;border-radius:0;min-height:20px}",
-        ".oc-mp-list::-webkit-scrollbar-thumb:hover{background-color:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}",
-        ".oc-mp-list::-webkit-scrollbar-thumb:active{background-color:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}"
-      ].join("\n");
-      style.textContent += `
-.oc-mp{--mp-ink:var(--vscode-foreground,#eee);--mp-soft:color-mix(in srgb,var(--mp-ink) 6%,transparent);--mp-accent:color-mix(in srgb,var(--vscode-textLink-foreground,#9daafa) 45%,#a6a7f2);--mp-line:color-mix(in srgb,var(--mp-ink) 10%,transparent);--mp-bg:color-mix(in srgb,var(--vscode-menu-background,#252526) 96%,#66649e);background:var(--mp-bg);width:min(400px,calc(100vw - 16px));border:1px solid var(--mp-line);border-radius:13px;box-shadow:0 12px 44px #0005,0 2px 6px #0002;font-size:12.5px;color:var(--mp-ink)}
-.oc-mp-nav{margin:9px 10px 5px;padding:3px;gap:2px;background:var(--mp-soft);border-radius:9px}
-.oc-mp-nav button{border-radius:6px;padding:5px 3px;opacity:.8}
-.oc-mp-nav button[aria-pressed=true]{background:color-mix(in srgb,var(--mp-ink) 13%,var(--mp-bg));color:inherit;box-shadow:inset 0 1px 0 #ffffff0e,0 1px 3px #0002;font-weight:600;opacity:1}
-.oc-mp-nav small{font-size:10px;font-variant-numeric:tabular-nums}
-.oc-mp-search{display:flex;align-items:center;gap:6px;margin:0 12px;padding:0 3px;border-bottom:1px solid var(--mp-line);min-height:34px}
-.oc-mp-search .codicon{color:inherit;opacity:.65;font-size:14px}
-.oc-mp-search button{border:0;background:none;cursor:pointer}.oc-mp-search button[hidden]{display:none}
-.oc-mp-search input,.oc-mp-search input:focus{background:none;border:0;box-shadow:none;padding:0 2px;color:inherit;outline:none!important;min-width:0;flex:1;font-size:12.5px}
-.oc-mp-search:focus-within{border-color:var(--mp-accent)}
-.oc-mp-filters{display:grid;gap:4px;padding:8px 12px;overflow-y:auto;max-height:106px;border-bottom:1px solid var(--mp-line)}
-.oc-mp-filters>div{display:flex;position:relative;align-items:center;flex-wrap:wrap;gap:4px;padding-left:37px;max-height:54px;overflow:auto;scrollbar-width:thin}
-.oc-mp-filters>div>span{position:absolute;left:3px;top:4px;font-size:11px;opacity:.65}
-.oc-mp-filters button{background:var(--mp-soft);border-radius:7px;font-size:11.5px;padding:3px 9px;line-height:18px;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.oc-mp-filters button[aria-pressed=true]{background:color-mix(in srgb,var(--mp-accent) 18%,transparent);color:var(--mp-accent);font-weight:600}
-.vs .oc-mp,.hc-light .oc-mp{--mp-accent:#5142b6}
-.oc-mp-list{padding:0 0 5px;scrollbar-width:thin;scroll-padding-top:26px}
-.oc-mp-h{position:sticky;top:0;z-index:1;line-height:23px;height:25px;margin:2px 0;background:var(--mp-bg);padding:0 16px;font-weight:500;font-size:11px;color:var(--vscode-descriptionForeground,#a6a6ae)}
-.oc-mp .oc-mp-row:not(.oc-mp-agent){height:31px;gap:7px;margin:1px 7px;border-radius:6px;padding:0 9px 0 6px}
-.oc-mp .oc-mp-row.oc-mp-agent{height:auto;min-height:62px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:9px 12px;margin:3px 7px;border-radius:7px}
-.oc-mp .oc-mp-agent.is-running b{color:var(--vscode-charts-green,#72cc9c)}
-.oc-mp .oc-mp-agent.is-running .oc-mp-name::before{content:"";display:inline-block;width:6px;height:6px;background:var(--vscode-charts-green,#72cc9c);border-radius:50%;margin-right:7px;vertical-align:middle}
-.oc-mp .oc-mp-agent small{font-size:11.5px;line-height:17px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-.oc-mp-row .codicon{color:var(--mp-accent);font-size:13px}
-.oc-mp-row.selected,.oc-mp-row.focused.selected{background:color-mix(in srgb,var(--mp-accent) 14%,transparent);color:inherit}
-.oc-mp-row.focused:not(.oc-mp-in-use,.selected){background:var(--mp-soft);color:inherit}
-.oc-mp-badge{font-size:10.5px;margin-left:auto;opacity:.58;overflow:hidden;text-overflow:ellipsis;max-width:29%;flex-shrink:0}
-.oc-mp-foot{height:34px;padding:0 16px;font-size:12px;color:var(--vscode-descriptionForeground,#b9b9c4)}
-@media(max-height:500px){.oc-mp-filters{max-height:60px;padding-block:3px}.oc-mp-nav{margin-block:3px}.oc-mp-foot{height:26px}}
+      style.id = "oc-model-picker-style-v6";
+      style.textContent = `
+.oc-mp{
+  --oc-bg:var(--vscode-quickInput-background,var(--vscode-menu-background,var(--vscode-editorWidget-background,#252526)));
+  --oc-fg:var(--vscode-quickInput-foreground,var(--vscode-menu-foreground,var(--vscode-foreground,#ccc)));
+  --oc-muted:var(--vscode-descriptionForeground,var(--oc-fg));
+  --oc-line:var(--vscode-menu-separatorBackground,var(--vscode-widget-border,color-mix(in srgb,var(--oc-fg) 14%,transparent)));
+  --oc-accent:var(--vscode-focusBorder,var(--vscode-button-background,#007acc));
+  --oc-hover:var(--vscode-list-hoverBackground,color-mix(in srgb,var(--oc-fg) 8%,transparent));
+  position:fixed;z-index:2600;display:flex;flex-direction:column;overflow:hidden;
+  width:min(400px,calc(100vw - 16px));font-family:var(--vscode-font-family,inherit);font-size:13px;line-height:1.4;
+  color:var(--oc-fg);background:var(--oc-bg);border:1px solid var(--vscode-contrastBorder,var(--vscode-widget-border,var(--oc-line)));
+  box-shadow:0 2px 8px var(--vscode-widget-shadow,#0004);border-radius:var(--vscode-cornerRadius-medium,4px)
+}
+.oc-mp,.oc-mp *{box-sizing:border-box}
+.oc-mp .oc-mp-hide,.oc-mp [hidden]{display:none!important}
+.oc-mp button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:0;cursor:pointer;font:inherit;color:inherit;background:none;border:0;padding:0}
+.oc-mp button:hover{background:var(--oc-hover);color:var(--vscode-list-hoverForeground,var(--oc-fg))}
+.oc-mp button:focus-visible,.oc-mp-foot:focus-visible{outline:1px solid var(--oc-accent);outline-offset:-1px}
+.oc-mp .codicon{font-size:14px;flex:none;color:inherit}
+.oc-mp-nav{display:flex;align-items:stretch;flex:none;border-bottom:1px solid var(--oc-line);padding:0 6px}
+.oc-mp-nav button{flex:1 1 auto;position:relative;height:34px;padding:0 4px;white-space:nowrap;color:var(--oc-muted);font-size:12px}
+.oc-mp-nav small,.oc-mp-count{font-size:11px;opacity:.82;font-weight:400;font-variant-numeric:tabular-nums}
+.oc-mp-nav button[aria-pressed=true]{color:var(--oc-fg);font-weight:600}
+.oc-mp-nav button[aria-pressed=true]::after{content:"";position:absolute;height:2px;bottom:-1px;left:6px;right:6px;background:var(--vscode-panelTitle-activeBorder,var(--oc-accent))}
+.oc-mp-search{display:flex;align-items:center;flex:none;gap:6px;margin:8px;padding:0 6px;height:27px;border-radius:2px;
+  background:var(--vscode-input-background,var(--oc-bg));color:var(--vscode-input-foreground,var(--oc-fg));border:1px solid var(--vscode-input-border,var(--oc-line))}
+.oc-mp-search:focus-within{border-color:var(--oc-accent)}
+.oc-mp-search .codicon{color:var(--vscode-icon-foreground,var(--oc-muted))}
+.oc-mp-search input,.oc-mp-search input:focus{min-width:0;flex:1;outline:none!important;box-shadow:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit}
+.oc-mp-search input::placeholder{color:var(--vscode-input-placeholderForeground,var(--oc-muted))}
+.oc-mp-search button{width:20px;height:20px;border-radius:2px}
+.oc-mp-filters{display:grid;gap:3px;flex:none;padding:0 8px 7px;max-height:111px;overflow:auto;border-bottom:1px solid var(--oc-line)}
+.oc-mp-filters>div{display:flex;position:relative;min-width:0;flex-wrap:wrap;gap:3px;padding-left:38px;max-height:49px;overflow:auto}
+.oc-mp-filters>div>span{position:absolute;left:3px;top:0;line-height:23px;color:var(--oc-muted);font-size:12px}
+.oc-mp-filters button{max-width:100%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:2px;line-height:23px;padding:0 8px;font-size:12px}
+.oc-mp-filters button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,color-mix(in srgb,var(--oc-accent) 22%,transparent));color:var(--vscode-inputOption-activeForeground,var(--oc-fg));outline:1px solid var(--vscode-inputOption-activeBorder,var(--oc-accent));outline-offset:-1px}
+.oc-mp-list{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scroll-padding-top:25px;padding-bottom:4px}
+.oc-mp-h{display:flex;align-items:center;position:sticky;top:0;z-index:1;background:var(--oc-bg);height:25px;gap:6px;padding:0 12px;color:var(--vscode-quickInputList-groupForeground,var(--oc-muted));font-size:11.5px;font-weight:600}
+.oc-mp-h>span:first-child,.oc-mp-name,.oc-mp-duty,.oc-mp-badge{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.oc-mp-count{margin-left:auto}
+.oc-mp-row{display:flex;align-items:center;gap:6px;cursor:pointer;height:26px;padding:0 12px}
+.oc-mp-row .codicon{width:14px}
+.oc-mp-duty,.oc-mp-badge,.oc-mp-gone-tag{font-size:11.5px;color:var(--oc-muted);margin-left:auto;flex:none;max-width:44%}
+.oc-mp-badge{max-width:24%}
+.oc-mp-row.selected{background:var(--vscode-list-inactiveSelectionBackground,var(--oc-hover));color:var(--vscode-list-inactiveSelectionForeground,inherit)}
+.oc-mp-row.selected .oc-mp-name{font-weight:600}
+.oc-mp-row.oc-mp-in-use .oc-mp-duty{color:var(--vscode-editorWarning-foreground,var(--oc-muted))}
+.oc-mp-row.oc-mp-gone{opacity:.8}
+.oc-mp-gone-tag,.model-picker-split.oc-model-gone .chat-input-picker-label{color:var(--vscode-errorForeground,#f14c4c)}
+.oc-mp-row.focused{background:var(--vscode-quickInputList-focusBackground,var(--vscode-list-activeSelectionBackground,var(--oc-hover)));color:var(--vscode-quickInputList-focusForeground,var(--vscode-list-activeSelectionForeground,var(--oc-fg)));outline:1px solid var(--vscode-contrastActiveBorder,transparent);outline-offset:-1px}
+.oc-mp-row.focused :is(.oc-mp-badge,.oc-mp-duty,small,b){color:inherit;opacity:.9}
+.oc-mp-agent{height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:7px 12px}
+.oc-mp-agent small{grid-column:1/-1;font-size:12px;color:var(--oc-muted);line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.oc-mp-agent b{font-size:11.5px;font-weight:400;color:var(--oc-muted)}
+.oc-mp-agent.is-running b{color:var(--vscode-charts-green,#72cc9c)}
+.oc-mp-empty{padding:10px 12px;color:var(--oc-muted)}
+.oc-mp .oc-mp-foot{display:flex;flex:none;align-items:center;justify-content:flex-start;gap:7px;height:30px;padding:0 12px;border-top:1px solid var(--oc-line);font-size:12px}
+/* Chromium ignores scrollbar pseudo-elements if a non-auto standard width or color wins. */
+.oc-mp :is(.oc-mp-list,.oc-mp-filters,.oc-mp-filters>div){scrollbar-width:auto!important;scrollbar-color:auto!important}
+.oc-mp ::-webkit-scrollbar{width:10px;height:10px;background:transparent}
+.oc-mp ::-webkit-scrollbar-button{display:none;width:0;height:0}
+.oc-mp ::-webkit-scrollbar-track,.oc-mp ::-webkit-scrollbar-corner{background:transparent}
+.oc-mp ::-webkit-scrollbar-thumb{border:0;border-radius:0;min-height:20px;background:var(--vscode-scrollbarSlider-background,rgba(121,121,121,.4))}
+.oc-mp ::-webkit-scrollbar-thumb:hover{background:var(--vscode-scrollbarSlider-hoverBackground,rgba(100,100,100,.7))}
+.oc-mp ::-webkit-scrollbar-thumb:active{background:var(--vscode-scrollbarSlider-activeBackground,rgba(191,191,191,.4))}
+@media(max-width:395px){.oc-mp-nav .codicon{display:none}.oc-mp-nav button{gap:3px;padding-inline:2px}}
+@media(max-height:500px){.oc-mp-filters{max-height:56px}.oc-mp-nav button{height:27px}.oc-mp-search{margin:4px 8px}.oc-mp .oc-mp-foot{height:25px}}
 `;
       (doc.head || doc.documentElement).appendChild(style);
     }
@@ -604,7 +591,7 @@ var ModelPickerWidget = class extends Disposable {
     searchBox.appendChild(search);
     const list = doc.createElement("div");
     list.className = "oc-mp-list";
-    const foot = doc.createElement("div");
+    const foot = doc.createElement("button");
     foot.className = "oc-mp-foot";
     foot.append(renderIcon(Codicon.settingsGear), doc.createTextNode("\u914D\u7F6E\u4F9B\u5E94\u5546"));
     list.setAttribute("role", "listbox");
@@ -674,8 +661,8 @@ var ModelPickerWidget = class extends Disposable {
         header.rows.push(row);
         row._kind = isDutyModel ? "duty" : model.metadata.version === "group" || label3 === "模型分组" ? "groups" : "models";
         const raw = String(model.metadata.family || model.metadata.name);
-        const prefix = raw.match(/^(?:[^：:]+[：:]\s*)?(text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|multimodal)\//i)?.[1]?.toLowerCase();
-        row._type = ({text:"文本",chat:"文本",image:"图片",video:"视频",audio:"音频",voice:"语音",speech:"语音",music:"音乐",embedding:"向量",rerank:"重排",vision:"视觉",code:"代码",tts:"语音合成",stt:"语音识别",multimodal:"多模态"})[prefix] || raw.match(/^([^：:/]{1,32})[：:/]/)?.[1] || "通用";
+        const prefix = raw.match(/^(?:[^：:]+[：:]\s*)?(text|image|video|audio|voice|speech|music|embedding|rerank|chat|vision|code|tts|stt|search|multimodal)\//i)?.[1]?.toLowerCase();
+        row._type = ({text:"文本",chat:"文本",search:"搜索",image:"图片",video:"视频",audio:"音频",voice:"语音",speech:"语音",music:"音乐",embedding:"向量",rerank:"重排",vision:"视觉",code:"代码",tts:"语音合成",stt:"语音识别",multimodal:"多模态"})[prefix] || raw.match(/^([^：:/]{1,32})[：:/]/)?.[1] || "通用";
         row._provider = label3;
         if (row._kind === "models") {
           if (!prefix && /^(aws|模型池|官方|反重力|workbuddy|kiro|qoder|豆包|dia|hark|gpt2api)[：:]/i.test(raw)) row._type = "文本";
@@ -684,7 +671,7 @@ var ModelPickerWidget = class extends Disposable {
           typeLabel.className = "oc-mp-badge";
           typeLabel.textContent = row._type;
           row.append(typeLabel);
-          name.textContent = String(model.metadata.name).replace(/^(text|image|video|audio|music|embedding|rerank|voice|speech|chat|code|vision|tts|stt|multimodal)\//i,"");
+          name.textContent = String(model.metadata.name).replace(/^(text|image|video|audio|music|embedding|rerank|voice|speech|chat|code|vision|tts|stt|search|multimodal)\//i,"");
         }
         row._ocSearch = [label3, row._type, raw, model.metadata.name, model.metadata.id, model.identifier, rawDutyStatus].filter(Boolean).join("\n").toLowerCase();
         if (selected) selectedRow = row;
@@ -718,12 +705,15 @@ var ModelPickerWidget = class extends Disposable {
     let provider = saved.provider || "", type = saved.type || "", agents = [], agentRows = [];
     let agentsReady=false, agentsFailed=false;
     const agentCount = () => agentsReady ? agents.filter(a=>a.running).length + "/" + agents.length : agentsFailed ? "!" : "…";
+    const kindIcons = { agents:Codicon.organization, duty:Codicon.radioTower, models:Codicon.hubot, groups:Codicon.layers };
     const kinds = { agents:"子代理", duty:"值守", models:"模型", groups:"组" };
     const refreshFilters = () => {
       nav.replaceChildren();
       for (const [key, label] of Object.entries(kinds)) {
         const btn = doc.createElement("button"), count = doc.createElement("small");
-        btn.textContent = label;
+        const icon = renderIcon(kindIcons[key]);
+        icon.setAttribute("aria-hidden","true");
+        btn.append(icon,doc.createTextNode(label));
         btn.title = label + " · Alt+" + (nav.childElementCount + 1);
         count.textContent = String(key === "agents" ? agentCount() : rows.filter(r => r._kind === key).length);
         if(key==="agents")btn.title+=" · 运行中 / 会话总数";
@@ -893,7 +883,7 @@ var ModelPickerWidget = class extends Disposable {
     const spaceBelow = win.innerHeight - rect.bottom - 8;
     // AllDe: 默认在按钮上方展开（输入框在底部），上方空间不足且下方更大时才向下
     const above = spaceAbove >= 250 || spaceAbove >= spaceBelow;
-    root.style.maxHeight = Math.max(180, Math.min(496, above ? spaceAbove : spaceBelow)) + "px";
+    root.style.maxHeight = Math.max(180, Math.min(502, above ? spaceAbove : spaceBelow)) + "px";
     const width = root.offsetWidth;
     root.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - width - 8)) + "px";
     if (above) root.style.bottom = win.innerHeight - rect.top + 4 + "px";
