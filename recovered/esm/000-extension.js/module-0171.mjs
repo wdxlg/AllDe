@@ -11,7 +11,7 @@ import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEP
 import { getAllDeModelConfig } from "./module-0161.mjs";
 import { ocDeepMerge, ocNormalizeParamGroups, ocParamGroupSchemaProps, ocParamRunFields, ocResolveParamRequest, ocWithParamQuery } from "./model-param-config.mjs";
 import { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, dshDefaultContextWindow, dshCatalogMaxOutputTokens } from "./module-0174.mjs";
-import { CODEX_API_BASE_URL, CODEX_BETA_HEADER, CODEX_CLIENT_VERSION, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager } from "./module-0162.mjs";
+import { CODEX_API_BASE_URL, CODEX_BETA_HEADER, CODEX_CLIENT_VERSION, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager, refreshCodexClientVersion } from "./module-0162.mjs";
 import { MODEL_ID_SEPARATOR, deleteRuntimeModelsForNamespace, encodedModelId, normalizeProviderModelId } from "./module-0175.mjs";
 
 
@@ -2367,6 +2367,7 @@ var AllDeLanguageModelProvider = class {
       return manualModelIds.map((id) => ({ id, name: id }));
     }
     if (base.codex) {
+      try { await refreshCodexClientVersion(); } catch {}
       let auth2;
       try {
         auth2 = await codexAuthManager.getRequestContext();

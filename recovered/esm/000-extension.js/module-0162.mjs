@@ -44,6 +44,47 @@ var CODEX_CLIENT_VERSION = "0.177.3";
 
 var CODEX_USER_AGENT = `codex_cli_rs/${CODEX_CLIENT_VERSION}`;
 
+// AllDe: 自动跟踪 Codex CLI 最新正式版。OpenAI 按 client_version 下发模型，版本太旧就看不到新模型。
+// 来源依次：npm @openai/codex 的 latest、GitHub releases/latest；结果缓存 6 小时（临时目录），失败则沿用缓存或内置值。
+var CODEX_VERSION_CACHE_MS = 6 * 36e5;
+var codexVersionCheckedAt = 0, codexVersionInFlight;
+function codexVersionCacheFile() { return import_node_path28.default.join(import_node_os8.default.tmpdir(), "allde-codex-client-version.json"); }
+function parseCodexVersion(v) { const m = /^(?:rust-v)?(\d+)\.(\d+)\.(\d+)$/.exec(String(v ?? "").trim()); return m ? [+m[1], +m[2], +m[3]] : void 0; }
+function codexVersionNewer(a, b) { const x = parseCodexVersion(a), y = parseCodexVersion(b); if (!x) return false; if (!y) return true; for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; }
+function applyCodexClientVersion(v) {
+  if (!codexVersionNewer(v, CODEX_CLIENT_VERSION)) return false;
+  CODEX_CLIENT_VERSION = String(v).replace(/^rust-v/, "");
+  CODEX_USER_AGENT = `codex_cli_rs/${CODEX_CLIENT_VERSION}`;
+  return true;
+}
+try { const c = JSON.parse(import_node_fs22.default.readFileSync(codexVersionCacheFile(), "utf8")); applyCodexClientVersion(c.version); if (Date.now() - (c.checkedAt || 0) < CODEX_VERSION_CACHE_MS) codexVersionCheckedAt = c.checkedAt; } catch {}
+try { const c = JSON.parse(import_node_fs22.default.readFileSync(import_node_path28.default.join(codexHomeDir(), "version.json"), "utf8")); applyCodexClientVersion(c.latest_version); } catch {}
+async function refreshCodexClientVersion(force = false) {
+  if (!force && Date.now() - codexVersionCheckedAt < CODEX_VERSION_CACHE_MS) return CODEX_CLIENT_VERSION;
+  if (codexVersionInFlight) return codexVersionInFlight;
+  codexVersionInFlight = (async () => {
+    const sources = [
+      ["https://registry.npmjs.org/@openai/codex/latest", (j) => j?.version],
+      ["https://api.github.com/repos/openai/codex/releases/latest", (j) => j?.tag_name]
+    ];
+    for (const [url, pick] of sources) {
+      try {
+        const res = await fetchWithExtensionHostFallbacks(new URL(url), { method: "GET", headers: { accept: "application/json", "User-Agent": "AllDe" }, attemptTimeoutMs: 6e3 });
+        if (!res.ok) continue;
+        const v = pick(await res.json());
+        if (!parseCodexVersion(v)) continue;
+        applyCodexClientVersion(v);
+        codexVersionCheckedAt = Date.now();
+        try { import_node_fs22.default.writeFileSync(codexVersionCacheFile(), JSON.stringify({ version: CODEX_CLIENT_VERSION, checkedAt: codexVersionCheckedAt })); } catch {}
+        return CODEX_CLIENT_VERSION;
+      } catch {}
+    }
+    codexVersionCheckedAt = Date.now() - CODEX_VERSION_CACHE_MS + 10 * 6e4; // 全部失败：10 分钟后再试
+    return CODEX_CLIENT_VERSION;
+  })().finally(() => { codexVersionInFlight = void 0; });
+  return codexVersionInFlight;
+}
+
 var CODEX_BETA_HEADER = "responses=experimental";
 
 var CODEX_AUTH_TIMEOUT_MS = 3e5;
@@ -442,4 +483,4 @@ var codexAuthManager = {
   startLogin,
   signOut
 };
-export { codexHomeDir, authFilePath, readAuthFile, writeAuthFile, storedTokens, decodeJwtPayload, tokenExpirySeconds, authClaim, accountFromAuth, postTokenEndpoint, exchangeCode, refreshTokens, getRequestContext, getStatus, revokeTokensBestEffort, signOut, escapeHtml, startLogin, import_node_crypto22, import_node_fs22, import_node_http5, import_node_os8, import_node_path28, vscode11, CODEX_CLIENT_ID, CODEX_ISSUER, CODEX_AUTHORIZE_URL, CODEX_TOKEN_URL, CODEX_REVOKE_URL, CODEX_API_BASE_URL, CODEX_REDIRECT_PORT, CODEX_REDIRECT_URI, CODEX_SCOPE, CODEX_ORIGINATOR, CODEX_CLIENT_VERSION, CODEX_USER_AGENT, CODEX_BETA_HEADER, CODEX_AUTH_TIMEOUT_MS, CODEX_TOKEN_REQUEST_TIMEOUT_MS, REFRESH_LEAD_TIME_MS, authChangeEmitter, loginStateChangeEmitter, onCodexAuthChange, onCodexLoginStateChange, refreshInFlight, codexAuthManager };
+export { refreshCodexClientVersion, codexHomeDir, authFilePath, readAuthFile, writeAuthFile, storedTokens, decodeJwtPayload, tokenExpirySeconds, authClaim, accountFromAuth, postTokenEndpoint, exchangeCode, refreshTokens, getRequestContext, getStatus, revokeTokensBestEffort, signOut, escapeHtml, startLogin, import_node_crypto22, import_node_fs22, import_node_http5, import_node_os8, import_node_path28, vscode11, CODEX_CLIENT_ID, CODEX_ISSUER, CODEX_AUTHORIZE_URL, CODEX_TOKEN_URL, CODEX_REVOKE_URL, CODEX_API_BASE_URL, CODEX_REDIRECT_PORT, CODEX_REDIRECT_URI, CODEX_SCOPE, CODEX_ORIGINATOR, CODEX_CLIENT_VERSION, CODEX_USER_AGENT, CODEX_BETA_HEADER, CODEX_AUTH_TIMEOUT_MS, CODEX_TOKEN_REQUEST_TIMEOUT_MS, REFRESH_LEAD_TIME_MS, authChangeEmitter, loginStateChangeEmitter, onCodexAuthChange, onCodexLoginStateChange, refreshInFlight, codexAuthManager };
