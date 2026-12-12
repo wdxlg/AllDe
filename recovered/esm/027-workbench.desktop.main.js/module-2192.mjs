@@ -550,6 +550,10 @@ var ModelPickerWidget = class extends Disposable {
 .oc-mp-list{padding:0 0 5px;scrollbar-width:thin;scroll-padding-top:26px}
 .oc-mp-h{position:sticky;top:0;z-index:1;line-height:23px;height:25px;margin:2px 0;background:var(--mp-bg);padding:0 16px;font-weight:500;font-size:11px;color:var(--vscode-descriptionForeground,#a6a6ae)}
 .oc-mp .oc-mp-row:not(.oc-mp-agent){height:31px;gap:7px;margin:1px 7px;border-radius:6px;padding:0 9px 0 6px}
+.oc-mp .oc-mp-row.oc-mp-agent{height:auto;min-height:62px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:9px 12px;margin:3px 7px;border-radius:7px}
+.oc-mp .oc-mp-agent.is-running b{color:var(--vscode-charts-green,#72cc9c)}
+.oc-mp .oc-mp-agent.is-running .oc-mp-name::before{content:"";display:inline-block;width:6px;height:6px;background:var(--vscode-charts-green,#72cc9c);border-radius:50%;margin-right:7px;vertical-align:middle}
+.oc-mp .oc-mp-agent small{font-size:11.5px;line-height:17px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .oc-mp-row .codicon{color:var(--mp-accent);font-size:13px}
 .oc-mp-row.selected,.oc-mp-row.focused.selected{background:color-mix(in srgb,var(--mp-accent) 14%,transparent);color:inherit}
 .oc-mp-row.focused:not(.oc-mp-in-use,.selected){background:var(--mp-soft);color:inherit}
@@ -712,6 +716,8 @@ var ModelPickerWidget = class extends Disposable {
     // AllDe: 搜索过滤——不匹配的模型隐藏，没有匹配模型的分类整组隐藏，分类计数显示匹配数
     let noMatch, kind = saved.kind || selectedRow?._kind || "models";
     let provider = saved.provider || "", type = saved.type || "", agents = [], agentRows = [];
+    let agentsReady=false, agentsFailed=false;
+    const agentCount = () => agentsReady ? agents.filter(a=>a.running).length + "/" + agents.length : agentsFailed ? "!" : "…";
     const kinds = { agents:"子代理", duty:"值守", models:"模型", groups:"组" };
     const refreshFilters = () => {
       nav.replaceChildren();
@@ -719,7 +725,8 @@ var ModelPickerWidget = class extends Disposable {
         const btn = doc.createElement("button"), count = doc.createElement("small");
         btn.textContent = label;
         btn.title = label + " · Alt+" + (nav.childElementCount + 1);
-        count.textContent = String(key === "agents" ? agents.length : rows.filter(r => r._kind === key).length);
+        count.textContent = String(key === "agents" ? agentCount() : rows.filter(r => r._kind === key).length);
+        if(key==="agents")btn.title+=" · 运行中 / 会话总数";
         btn.append(count);
         btn.setAttribute("aria-pressed", String(kind === key));
         btn.onclick = () => { kind = key; search.value = ""; resetView(); };
@@ -787,7 +794,7 @@ var ModelPickerWidget = class extends Disposable {
       if (!visibleRows.length) {
         if (!noMatch) { noMatch = doc.createElement("div"); noMatch.className = "oc-mp-empty"; list.appendChild(noMatch); }
         noMatch.textContent = q ? "没有匹配的" + kinds[kind] : ({
-          agents:"尚无子代理。启动子任务后，可在这里查看进度和单独对话。",
+          agents:!agentsReady?(agentsFailed?"暂时无法读取子代理，正在重试…":"正在读取子代理…"):"尚未创建子代理。主对话或协作成员派出任务后，会在这里显示。",
           duty:"暂无值守中的 AI", groups:"暂无模型组，可在配置中创建",
           models:!this._languageModelsService.hasResolvedVendor?.("allde") ? "正在加载模型…" : "暂无可用模型，请先配置提供商"
         })[kind];
@@ -810,7 +817,10 @@ var ModelPickerWidget = class extends Disposable {
       polling = true;
       try {
         const next = await this._commandService.executeCommand("allde.subagents.list");
-        if (this._ocPicker !== handle || !Array.isArray(next) || JSON.stringify(agents) === JSON.stringify(next)) return;
+        if (this._ocPicker !== handle) return;
+        if (!Array.isArray(next)) throw Error("Missing agent list");
+        if (agentsReady && JSON.stringify(agents) === JSON.stringify(next)) return;
+        agentsReady=true;agentsFailed=false;
         const activeId = visibleRows[focusIndex]?._agentId;
         agents = next;
         for (const r of agentRows) r.remove();
@@ -819,7 +829,8 @@ var ModelPickerWidget = class extends Disposable {
           row.className = "oc-mp-row oc-mp-agent"; row.setAttribute("role","option");
           name.className = "oc-mp-name"; name.textContent = a.name;
           status.textContent = a.status + "  ›";
-          task.textContent = [a.task,a.tool,a.model].filter(Boolean).join(" · ");
+          row.classList.toggle("is-running",!!a.running);
+          task.textContent = [a.source,a.model,a.tool,a.task].filter(Boolean).join(" · ");
           row.title = name.textContent + " · " + task.textContent + " · 打开对话";
           row._ocSearch = row.title.toLowerCase(); row._agentId = a.id;
           row.append(name,status,task); list.append(row);
@@ -827,12 +838,16 @@ var ModelPickerWidget = class extends Disposable {
           row.onclick = () => { close(); void this._commandService.executeCommand("allde.subagents.open",a.id); };
           return row;
         });
-        nav.firstChild.lastChild.textContent = String(agents.length);
+        nav.firstChild.lastChild.textContent = agentCount();
         applyFilter();
         if (kind === "agents") focusRow(Math.max(0,visibleRows.findIndex(r => r._agentId === activeId)),false);
-      } catch { /* extension still loading */ } finally { polling = false; }
+      } catch {
+        if(this._ocPicker===handle && !agentsReady){
+          agentsFailed=true; nav.firstChild.lastChild.textContent=agentCount(); applyFilter();
+        }
+      } finally { polling = false; }
     };
-    const timer = win.setInterval(loadAgents, 1500);
+    const timer = win.setInterval(loadAgents, 950);
     disposables.add({ dispose: () => win.clearInterval(timer) });
     foot.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
     foot.addEventListener("click", () => {

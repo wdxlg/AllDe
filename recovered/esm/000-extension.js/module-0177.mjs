@@ -3813,6 +3813,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         modelGroupId: typeof runtimeModel?.groupId === "string" ? runtimeModel.groupId : void 0
       });
       const history = branchPlan ? branchPlan.history : await buildCanonicalAgentHistory(chatContext, branchStore);
+      const childSession = runtime.agentChats?.forResource(ocSessionResourceString(request?.sessionResource));
+      if (childSession?.inherited?.length && !branchPlan) history.unshift(...childSession.inherited);
       if (Array.isArray(history) && history.length > 40) {
         await runtime.automation?.archiveEvictedChatHistory?.(chatTaskOwnerId, activeMemoryRoot, history.slice(0, history.length - 40));
       }
@@ -4511,6 +4513,10 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         }
         ocEmitToolReferences(item);
       }, persistCheckpoint, {
+        subagentRefs: {
+          parent:{vendor:selectedVendor || "allde",id:selectedProviderModelId},
+          fixed:ocSubagentModel ? ocSubagentOpts.model : void 0
+        },
         toolInvocationToken: request.toolInvocationToken,
         cancellationToken: token,
         // steer-step01: 运行中收到「插话」时，工作台把 yieldRequested 置为 true
@@ -4819,6 +4825,10 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
   };
   const handler = async (request, chatContext, stream, token) => {
     const parallelScope = {};
+    const child = runtime.agentChats?.forResource(ocSessionResourceString(request?.sessionResource));
+    if (child && (child.runId || child.team)) {
+      return runtime.agentChats.replyLive(child, request, stream, token);
+    }
     try {
       // AllDe: 自定义指令 /名字 参数、/run、/commands、/tools
       try {
@@ -4840,7 +4850,8 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
         stream = new Proxy(base, { get(t, k) { if (k === 'markdown') return v => { try { ocMirrorBuf.push(typeof v === 'string' ? v : v?.value ?? ''); } catch {} return t.markdown(v); }; const x = t[k]; return typeof x === 'function' ? x.bind(t) : x; } });
       }
       try {
-        const ocResult = await runRequest(request, chatContext, stream, token, parallelScope);
+        const runNative = () => runRequest(request, chatContext, stream, token, parallelScope);
+        const ocResult = child ? await runtime.agentChats.follow(child, request, token, runNative) : await runNative();
         // 失败只在对话里显示一次（errorDetails），团队聊天没有 errorDetails，把错误文字同步过去
         if (ocMirrorBuf && ocResult?.errorDetails?.message) { try { ocMirrorBuf.push(`${ocMirrorBuf.length ? '\n\n' : ''}**AllDe failed**\n\n${ocResult.errorDetails.message}`); } catch {} }
         return ocResult;

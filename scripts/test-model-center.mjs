@@ -55,21 +55,125 @@ test("local roll-up counts a shared endpoint once",()=>{
   new vm.Script(OC_INSIGHTS_JS);
 });
 
-test("concurrent names stay distinct, live messages address a session, follow-ups retain the original duty route",async()=>{
-  const sent=[],calls=[];
-  const runtime={request:async(method,data)=>{sent.push({method,data});return {delivered:true}},
-    runAgent:async params=>{calls.push(params);return {answer:"follow-up",status:"completed"}}};
-  const chats=new SubagentChats({commands:{registerCommand(){}},CancellationTokenSource:class{token={};dispose(){}}},runtime,{subscriptions:[]});
-  for(const id of ["one","two"])chats.trace(id,{workspaceRoot:os.tmpdir(),model:"other",subagentModel:{model:"seat",dutyModel:true,apiKey:"hidden"}},{type:"subagent_start",data:{name:"check",session:id,route:"fixed",model:"seat",prompt:"task",dutyName:"seat"}});
-  const list=chats.list(); assert.notEqual(list[0].name,list[1].name); assert.ok(!JSON.stringify(list).includes("hidden"));
-  const a=chats.entries.get("one");
-  await chats.send(a,"live");
-  assert.equal(sent[0].method,"agent/subagentMessage");assert.equal(sent[0].data.session,"one");
-  chats.trace("one",{},{type:"subagent_end",data:{name:"check",answer:"done",status:"completed"}});
-  chats.finish("one");await chats.send(a,"continue");
-  assert.equal(calls[0].model,"seat");assert.equal(calls[0].history.at(-1).content,"done");
-  assert.equal(calls[0].dutyModel,true);assert.deepEqual(calls[0].allowedTools,[]);
-  assert.equal(a.log.at(-1).content,"follow-up");assert.equal(chats.entries.get("two").running,true);
+function nativeFixture() {
+  const sessions=new Map(), commands=new Map(), notices=[], selections=[], sent=[], calls=[];
+  const state=new Map(),subscriptions=[];
+  const models=new Map([["allde/oc-duty:seat",{vendor:"allde",id:"oc-duty:seat"}],
+    ["allde/main",{vendor:"allde",id:"main"}],["allde-codex/other",{vendor:"allde-codex",id:"other"}]]);
+  const vscode={commands:{
+    registerCommand:(name,fn)=>commands.set(name,fn),
+    async executeCommand(name,data){calls.push([name,data]);return commands.get(name)?.(data);}
+  },window:{showErrorMessage:m=>notices.push(m),showInformationMessage:m=>notices.push(m)}};
+  const runtime={request:async(method,data)=>{sent.push({method,data});return {delivered:true}}};
+  const context={subscriptions,workspaceState:{get:(k,d)=>state.get(k)||d,update:(k,v)=>state.set(k,v)}};
+  const services={
+    chat:{
+      startNewLocalSession(location,opts){
+        assert.equal(location,"panel");assert.equal(opts.canUseTools,true);
+        const requests=[],sessionResource="chat://local/"+sessions.size;
+        const object={sessionResource,requestInProgress:{get:()=>false},inputModel:{setState:s=>{object.input=s}},
+          getRequests:()=>requests};
+        const ref={object,dispose(){}};
+        sessions.set(sessionResource,ref);return ref;
+      },
+      acquireOrRestoreLocalSession:id=>sessions.get(id),
+      setSessionTitle:(id,title)=>sessions.get(id).object.title=title,
+      addCompleteRequest(id,prompt,_v,_a,{message,result}){
+        const response={result,response:{clear(){message=""},toString:()=>message},updateContent:p=>message=p.content.value};
+        sessions.get(id).object.getRequests().push({prompt,response});
+      }
+    },
+    widgets:{openSession:async id=>({input:{setCurrentLanguageModel:(model,user,store)=>selections.push([id,model.identifier,store])}})},
+    commands:vscode.commands,
+    models:{getLanguageModelIds:()=>models.keys(),lookupLanguageModel:id=>models.get(id)}
+  };
+  const src=moduleText("027-workbench.desktop.main.js","2592");
+  vm.runInNewContext(src.slice(src.indexOf('CommandsRegistry.registerCommand("allde.chat.subagentSession"'),src.indexOf('CommandsRegistry.registerCommand("allde.chat.openSharedSession"')),{
+    IChatService:"chat",IChatWidgetService:"widgets",ICommandService:"commands",ILanguageModelsService:"models",
+    ChatViewPaneTarget:0,URI:{parse:v=>v},MarkdownString:class{constructor(value){this.value=value}},
+    CommandsRegistry:{registerCommand:(k,fn)=>commands.set(k,arg=>fn({get:k=>services[k]},arg))}
+  });
+  const create=()=>new SubagentChats(vscode,runtime,context);
+  return {chats:create(),create,runtime,selections,sessions,notices,state,calls,sent,subscriptions};
+}
+
+test("native child sessions count distinct IDs and restore history without copying secrets",async t=>{
+  const {chats,create,selections,sessions,calls,notices,state,subscriptions}=nativeFixture();
+  t.after(()=>subscriptions.forEach(d=>d.dispose?.()));
+  const params={workspaceRoot:os.tmpdir(),subagentModel:{apiKey:"hidden",model:"seat"}};
+  const start={type:"subagent_start",data:{name:"check",route:"fixed",model:"seat",dutyName:"seat",prompt:"task",turn:1}};
+  for(const id of ["one","two"])chats.trace(id,params,{...start,data:{...start.data,session:id}});
+  chats.trace("one",params,{...start,data:{...start.data,session:"one"}});
+  const list=chats.list();assert.equal(list.length,2);assert.equal(list.filter(a=>a.running).length,2);
+  assert.notEqual(list[0].name,list[1].name);
+  assert.equal(list[0].source,"值守");
+  const [a,b]=await Promise.all([chats.open("one"),chats.open("one")]);
+  assert.equal(a,b);assert.equal(sessions.size,1);
+  assert.deepEqual(selections,[[a,"allde/oc-duty:seat",false]]);
+  chats.trace("one",params,{type:"subagent_end",data:{name:"check",status:"completed",answer:"**answer**"}});
+  chats.finish("one");
+  assert.equal(chats.list().filter(x=>x.running).length,1);
+  await chats.open("one");const items=sessions.get(a).object.getRequests();
+  assert.equal(items.length,1);assert.equal(items[0].response.response.toString(),"**answer**");
+  const restored=create();assert.equal(await restored.open("one"),a);assert.equal(selections.length,1);
+  assert.ok(!JSON.stringify([...state.values(),calls,list]).includes("hidden"));
+  assert.ok(!JSON.stringify([...state.values()]).includes("**answer**"));
+  const child=restored.forResource(a);
+  const r=await restored.follow(child,{prompt:"second",model:{name:"seat"}},{},async()=>{
+    assert.ok(restored.list()[0].running);return {metadata:{native:true}};
+  });
+  assert.ok(r.metadata.native);assert.equal(child.status,"已完成");
+  assert.deepEqual(notices,[]);
+});
+
+test("live steering streams the targeted reply and preserves fixed, explicit and nested routes",async t=>{
+  const {chats,runtime,selections,subscriptions,notices}=nativeFixture();
+  t.after(()=>subscriptions.forEach(d=>d.dispose?.()));
+  const refs={fixed:{vendor:"allde-codex",id:"other"},parent:{vendor:"allde",id:"main"}};
+  for(const [name,route,parent] of [["one","fixed","lead"],["two","parent","one"],["three",{provider:"allde",model:"main"},"lead"]]){
+    chats.trace("run",{},{type:"subagent_start",data:{name,route,parent,session:name,prompt:"work",turn:1}},refs);
+    await chats.open(name);
+  }
+  assert.deepEqual(selections.map(s=>s[1]),["allde-codex/other","allde-codex/other","allde/main"]);
+  const child=chats.entries.get("two"),chunks=[];
+  runtime.request=async(method,data)=>{
+    assert.equal(method,"agent/subagentMessage");assert.equal(data.runId,"run");assert.equal(data.session,"two");
+    chats.trace("run",{},{type:"subagent_end",data:{name:"two",answer:"child answer",status:"completed"}});
+    return {delivered:true};
+  };
+  const result=await chats.replyLive(child,{prompt:"hello"},{markdown:v=>chunks.push(v)},{});
+  assert.equal(result.metadata.alldeChild,"two");assert.deepEqual(chunks,["child answer"]);
+  assert.ok(chats.entries.get("one").running);
+  chats.trace("run",{},{type:"subagent_start",data:{name:"two",session:"two",prompt:"again",turn:2}},refs);
+  assert.equal(chats.list().length,3);assert.equal(child.task,"again");
+  assert.deepEqual(notices,[]);
+});
+
+test("team chat uses the selected team's queue and refuses a stale team",async t=>{
+  const {chats,subscriptions}=nativeFixture();
+  const key="team:xyz:one";
+  const log=[{role:"user",content:"task"},{role:"assistant",content:"hello"}];
+  let active=true;
+  globalThis.__ocTeamChats={list:()=>[{id:key,name:"test",status:"已完成",running:false}],
+    read:id=>active&&id===key?{log,status:"已完成"}:undefined,
+    send:async(id,text)=>{assert.equal(id,key);log.push({role:"user",content:text},{role:"assistant",content:"received"});}};
+  t.after(()=>{delete globalThis.__ocTeamChats;subscriptions.forEach(d=>d.dispose?.());});
+  const res=await chats.open(key),row=chats.forResource(res);
+  const out=[];
+  assert.equal(chats.list().length,1);
+  await chats.replyLive(row,{prompt:"again"},{markdown:s=>out.push(s)},{});
+  assert.deepEqual(out,["received"]);
+  active=false;
+  const r=await chats.replyLive(row,{prompt:"do not redirect"},{},{});
+  assert.ok(r.errorDetails);
+  assert.equal(log.length,4);
+});
+
+test("unavailable model never silently switches to an unrelated model",async()=>{
+  const {chats,notices,selections}=nativeFixture();
+  chats.trace("run",{},{type:"subagent_start",data:{name:"check",session:"gone",model:"missing",prompt:"task"}});
+  await chats.open("gone");
+  assert.equal(selections.length,0);assert.match(notices[0],/原模型不可用/);
 });
 
 test("running agents receive messages only on the matching live tree",()=>{
@@ -82,6 +186,12 @@ test("running agents receive messages only on the matching live tree",()=>{
   child.status="running";child.subagentSession={id:"unique"};
   assert.equal(send("wrong","ignore").delivered,false);
   assert.equal(send("unique","hello").delivered,true);assert.equal(child.inbox[0],"hello");
+  child.controller=new AbortController();
+  assert.equal(send("other","",true).delivered,false);
+  assert.ok(!child.controller.signal.aborted);
+  assert.ok(send("unique","",true).stopped);
+  assert.ok(child.controller.signal.aborted);
+  assert.equal(root.status,"running");
   scope.ocSubagentDetachRoot(root);
   assert.equal(send("unique","ignore").delivered,false);
 });

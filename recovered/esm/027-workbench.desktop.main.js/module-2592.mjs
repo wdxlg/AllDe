@@ -1,6 +1,7 @@
 // Recovered JavaScript implementation; original TS types are not recovered.
 // Artifact: resources/app/out/vs/workbench/workbench.desktop.main.js
 // Original module marker: src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts
+import { MarkdownString } from "./module-0462.mjs";
 import { CommandsRegistry, ICommandService } from "./module-0087.mjs";
 import { IChatSpeechToTextService } from "./module-1348.mjs";
 import { getDictationContextMenuActions } from "./module-2081.mjs";
@@ -35,6 +36,61 @@ import { formatTokenCount } from "./module-0040.mjs";
 
 
 // src/vs/workbench/contrib/chat/browser/actions/allDeSharedChatActions.ts
+// A child owns a real panel chat. Importing its transcript must never execute a
+// prompt, change the parent chat, or change the default model for new chats.
+CommandsRegistry.registerCommand("allde.chat.subagentSession", async (accessor, data) => {
+  const chats = accessor.get(IChatService), widgets = accessor.get(IChatWidgetService);
+  const commands = accessor.get(ICommandService), models = accessor.get(ILanguageModelsService);
+  const owner = "AllDe#subagent";
+  const existing = data.resource && URI.parse(data.resource);
+  if (!data.open && !existing) return;
+  const ref = existing ? await chats.acquireOrRestoreLocalSession(existing, owner)
+    : chats.startNewLocalSession("panel", {canUseTools:true, debugOwner:owner});
+  if (!ref) return;
+  try {
+    const model = ref.object, resource = model.sessionResource;
+    let selected;
+    if (!existing) {
+      const ids = [...models.getLanguageModelIds()];
+      const candidates = ids.map(identifier=>({identifier,metadata:models.lookupLanguageModel(identifier)}))
+        .filter(x=>x.metadata && x.metadata.isUserSelectable !== false);
+      if (data.ref?.id) {
+        selected = candidates.find(({metadata:m,identifier})=>m.vendor===data.ref.vendor && (m.id===data.ref.id || identifier===data.ref.id));
+      } else if (!data.team) {
+        const matches = candidates.filter(({metadata:m})=>m.name===data.model || m.family===data.model);
+        if (matches.length===1) selected=matches[0];
+      }
+      if (!selected && !data.team) throw Error("子代理原模型不可用，请先恢复对应的提供商或值守连接。");
+      if (data.root) await commands.executeCommand("allde.chat.webWorkspace", {
+        action:"set",sessionResource:resource.toString(),entry:{kind:"folder",path:data.root}
+      });
+      if (selected) model.inputModel.setState({selectedModel:selected, mode:{kind:"agent",id:"agent"}});
+      chats.setSessionTitle(resource,data.name);
+    }
+    if (!model.requestInProgress.get()) {
+      const prior = new Map(model.getRequests().map(req=>[req.response?.result?.metadata?.alldeChildTurn,req.response]));
+      for (const turn of data.turns || []) {
+        const prev = prior.get(turn.key);
+        if (!prev) {
+          await chats.addCompleteRequest(resource,turn.prompt,void 0,0,{
+            message:turn.answer,result:{metadata:{allde:true,alldeChildTurn:turn.key}}
+          });
+        } else if (prev.response.toString() !== turn.answer && !prev.shouldBeRemovedOnSend) {
+          prev.response.clear();
+          prev.updateContent({kind:"markdownContent",content:new MarkdownString(turn.answer)},false);
+        }
+      }
+    }
+    if (data.open) {
+      const widget = await widgets.openSession(resource,ChatViewPaneTarget,{revealIfOpened:true});
+      if (!widget) throw Error("未能打开子代理对话。");
+      if (selected) widget.input.setCurrentLanguageModel(selected,true,false);
+      widget.focusInput?.();
+    }
+    return resource.toString();
+  } finally { ref.dispose(); }
+});
+
 CommandsRegistry.registerCommand("allde.chat.openSharedSession", async (accessor, key3) => {
   if (typeof key3 !== "string" || !/^[a-f0-9]{64}$/.test(key3)) throw new Error("Invalid shared chat key.");
   const commands = accessor.get(ICommandService);

@@ -1,6 +1,6 @@
 {
   "name": "allde-source-recovery",
-  "version": "1.0.0-recovered.37",
+  "version": "1.0.0-recovered.38",
   "private": true,
   "description": "Buildable recovered JavaScript application sources; original TypeScript types are not restored",
   "engines": {

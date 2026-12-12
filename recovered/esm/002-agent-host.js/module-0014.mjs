@@ -632,6 +632,12 @@ async function dispatch(method, params) {
         }
       }
     }
+    case "agent/subagentCancel": {
+      const { runId, session } = asRecord(params);
+      const run = activeRuns.get(runId);
+      if (!run?.deliver || run.signal.aborted) return { stopped:false };
+      return run.deliver(session, "", true);
+    }
     case "agent/subagentMessage": {
       const { runId, session, text } = asRecord(params);
       const run = activeRuns.get(runId);

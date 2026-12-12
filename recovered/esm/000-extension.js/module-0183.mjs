@@ -103,7 +103,7 @@ var RuntimeClient = class {
     }
     const runId = `run-${Date.now()}-${this.nextRunId++}`;
     this.traceListeners.set(runId, item => {
-      if (item?.type?.startsWith("subagent_")) this.agentChats.trace(runId, params, item);
+      if (item?.type?.startsWith("subagent_")) this.agentChats.trace(runId, params, item, invocationContext?.subagentRefs);
       onTrace?.(item);
     });
     if (onCheckpoint) this.checkpointListeners.set(runId, onCheckpoint);

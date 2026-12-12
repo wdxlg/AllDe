@@ -1544,6 +1544,8 @@ body:not([data-page="providers"]):not([data-page="insights"]) #arenaBanner,.vs-s
 #list .mu-main{flex:1;min-width:0}.mu-summary{display:grid;gap:4px;flex:0 1 25%;min-width:0;font-size:12px}
 .mu-summary small,.agent-line small{font-size:12px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #list .mu-acts2{opacity:1}.mu-url{margin:4px 0 0}.catalog-bar{grid-column:1/-1;display:flex;gap:8px}.catalog-bar input{flex:1;min-width:0}.catalog-bar select{max-width:40%}
+.agent-summary{color:var(--vscode-descriptionForeground);padding:0 0 12px}
+.agent-line strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agent-line{display:grid!important;grid-template-columns:minmax(0,1fr) auto auto;text-align:left;gap:6px 14px;width:100%;height:auto;padding:14px;background:transparent!important;border:1px solid var(--bd);margin-bottom:8px}
 .agent-line small{grid-column:1/3}.agent-line b{grid-row:1/3;grid-column:3;color:var(--vscode-textLink-foreground)}.agent-line:hover{background:var(--hv)!important}
 @media (max-width:680px){#form{grid-template-columns:1fr}#list .mu-row{gap:8px;padding:10px}#list .mu-ic,.mu-summary small{display:none}.mu-summary{flex-basis:auto}.vs-topbar{gap:6px}.vs-tabs{width:100%}.vs-tabs .vs-tab{padding:0 6px!important}}
@@ -1643,11 +1645,15 @@ function ocApplyViewTab(){
   if(OC_VTAB==="agents")vs.postMessage({type:"listAgents"});
 }
 function showAgents(list){
-  $("cntAgents").textContent=String(list.length);
-  $("agentWrap").innerHTML=list.map(a=>'<button class="agent-line" data-agent="'+esc(a.id)+'"><strong>'+esc(a.name)+'</strong><span>'+esc(a.status)+'</span><small>'+esc([a.task,a.tool,a.model].filter(Boolean).join(" · "))+'</small><b>对话 ›</b></button>').join("")||'<div class="vs-empty">启动子任务后，可在这里查看进度和单独对话。</div>';
+  const active=list.filter(a=>a.running).length;
+  $("cntAgents").textContent=active+"/"+list.length;
+  $("cntAgents").title="运行中 / 会话总数";
+  if($("agentWrap").dataset.rev===JSON.stringify(list))return;
+  $("agentWrap").dataset.rev=JSON.stringify(list);
+  $("agentWrap").innerHTML=(list.length?'<div class="agent-summary">运行中 '+active+'　共 '+list.length+' 个会话</div>':"")+(list.map(a=>'<button class="agent-line" data-agent="'+esc(a.id)+'"><strong>'+esc(a.name)+'</strong><span>'+esc(a.status)+'</span><small>'+esc([a.source,a.model,a.tool,a.task].filter(Boolean).join(" · "))+'</small><b>对话 ›</b></button>').join("")||'<div class="vs-empty">主对话或协作成员派出子任务后，可在这里查看进度和单独对话。</div>');
 }
 $("agentWrap").onclick=e=>{const b=e.target.closest("[data-agent]");if(b)vs.postMessage({type:"openAgent",id:b.dataset.agent});};
-setInterval(()=>{if(!document.hidden&&OC_VTAB==="agents")vs.postMessage({type:"listAgents"});},1600);
+setInterval(()=>{if(!document.hidden)vs.postMessage({type:"listAgents"});},1500);
 window.ocSetViewTab=function(v){
   if(OC_VTAB!==v){
     window.OC_FILTER_Q=$("vsSearch").value="";
@@ -1700,7 +1706,11 @@ async function manageAllDeProviders(context, onChanged) {
     if (ocPanelNotice(msg)) return;
     try {
       if (msg.type === "listAgents") return post({type:"agentList",list:await listAgents()});
-      if (msg.type === "openAgent") return vscode10.commands.executeCommand("allde.subagents.open",msg.id);
+      if (msg.type === "openAgent") {
+        const opened = await vscode10.commands.executeCommand("allde.subagents.open",msg.id);
+        if (opened) panel.dispose();
+        return;
+      }
       const activeId = context.globalState.get("allde.providers.active");
       if (msg.type === "ready") {
         await push(true);

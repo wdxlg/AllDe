@@ -910,9 +910,14 @@ function ocSubagentAttach(input2, emitTrace) {
     const tree = { nodes: /* @__PURE__ */ new Map(), emit: emitTrace, rootSignal: input2.signal, maxActive: Number.isSafeInteger(input2.subagentMaxActive) && input2.subagentMaxActive > 0 ? input2.subagentMaxActive : 0 };
     node = ocNewSubagentNode(tree, null, "lead", "", input2.subagentDepth ?? 0);
     ocSubagentRoots.set(input2, node);
-    input2.bindSubagentInbox?.((session, text) => {
+    input2.bindSubagentInbox?.((session, text, stop = false) => {
       const target = [...tree.nodes.values()].find(n => n.parent && n.subagentSession?.id === session);
       if (!session || !target || node.status !== "running" || tree.rootSignal?.aborted) return { delivered: false };
+      if (stop) {
+        if (target.status !== "running") return { stopped:false };
+        target.controller?.abort(new Error("用户停止了子代理回复"));
+        return { stopped:true };
+      }
       if (target.status !== "running" && tree.maxActive && ocSubagentActiveCount(tree) >= tree.maxActive) {
         throw new Error("子代理并行数量已达上限，请稍后重试");
       }
