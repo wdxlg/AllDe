@@ -1086,7 +1086,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
     globalThis.__ocInChatConfirm=async(token,title,detail,cancel)=>{if(!token)return undefined;try{const r=await vscode.lm.invokeTool('allde_confirm',{input:{title:String(title||''),detail:String(detail||'')},toolInvocationToken:token},cancel);return (r?.content||[]).some(p=>String(p?.value??'').includes('__OC_ALLOWED__'));}catch(error){const msg=String(error?.message||error);if(/not found|unknown tool|no tool|not registered/i.test(msg)){output?.appendLine?.('[confirm] '+msg);return undefined;}return false;}};}catch(error){output?.appendLine?.('[confirm] '+error.message);}
   async function openTeamChat(text){try{await vscode.commands.executeCommand('workbench.action.chat.open',{query:'@team '+(text||''),isPartialQuery:true});}catch{await vscode.commands.executeCommand('workbench.action.chat.open','@team '+(text||''));}}
   async function teamRefText(ref){const v=ref?.value;try{if(typeof v==='string')return v;let uri=null,range=null;if(v instanceof vscode.Uri)uri=v;else if(v&&v.uri instanceof vscode.Uri){uri=v.uri;range=v.range;}if(!uri)return '';const st=await vscode.workspace.fs.stat(uri);if(st.type&vscode.FileType.Directory)return '';if(st.size>200*1024)return '（文件超过 200 KB，未附内容）';let t=Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');if(/\u0000/.test(t.slice(0,2000)))return '（二进制文件，未附内容）';if(range)t=t.split(/\r?\n/).slice(range.start.line,range.end.line+1).join('\n');return t;}catch(error){return '（读取失败：'+error.message+'）';}}
-  try{const tp=vscode.chat.createChatParticipant('allde.team',async(request,chatContext,stream,token)=>{
+  try{const tp=vscode.chat.createChatParticipant('allde.team',(globalThis.__ocWithLocalImages||(h=>h))(async(request,chatContext,stream,token)=>{ /* image-md-20261213 */
     const id=selected.collaboration,memberName=mid=>teamAgents(id).find(m=>m.id===mid)?.name||teamMembers(id).find(m=>m.id===mid)?.name||mid;
     let text=String(request.prompt||'').trim();const extra=[];let channel='group',dmName='';
     {/* @team 名字 …：私聊这个成员；@team …：群聊 */const ms=teamAgents(id).slice().sort((a,b)=>b.name.length-a.name.length);const hit=ms.find(m=>text===m.name||text.startsWith(m.name+' ')||text.startsWith(m.name+'\n')||text.startsWith(m.name+'：')||text.startsWith(m.name+':')||text.startsWith(m.name+'，')||text.startsWith(m.name+','));
@@ -1108,7 +1108,7 @@ ${parityOpts.overridePrompt?parityOpts.overridePrompt:`现在轮到你（${membe
       await new Promise(r=>setTimeout(r,300));}}
     finally{stop.dispose();LS.delete(onStream);}
     if(!shown.size)stream.markdown('（团队没有回复）');return {metadata:{alldeTeam:true}};
-  });tp.iconPath=new vscode.ThemeIcon('organization');context.subscriptions.push(tp);}catch(error){output?.appendLine?.('[team-chat] '+error.message);}
+  }));tp.iconPath=new vscode.ThemeIcon('organization');context.subscriptions.push(tp);}catch(error){output?.appendLine?.('[team-chat] '+error.message);}
   // Model picker uses the same team history and queue as the canvas. Never retarget a
   // conversation when the user changes the current team in another panel.
   const teamChats = {
