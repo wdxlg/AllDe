@@ -294,6 +294,44 @@ function ocAutoRetryReason(error2) {
   const message = (error2 instanceof Error ? error2.message : String(error2 ?? "")).replace(/\s+/g, " ").trim();
   return (Number.isFinite(status) && status > 0 && !message.includes(String(status)) ? `HTTP ${status}: ` : "") + message.slice(0, 160);
 }
+// aws-allde-retry-fix-20261212: 断开重试时交还给模型的推理上限（字），设置 allde.chat.retryReasoningChars；0 = 不带推理。
+var OC_RETRY_REASONING_DEFAULT = 2e3;
+var OC_RETRY_REASONING_LIMIT = 2e4;
+var OC_RETRY_NOTE_TEXT = "\u4E0A\u4E00\u6B21\u56DE\u590D\u56E0\u7F51\u7EDC\u4E2D\u65AD\u672A\u5B8C\u6210\uFF0C\u8BF7\u7EE7\u7EED\u3002";
+// 推理过长时只保留末尾（通常是接下来要做的计划），尽量从段落 / 行首开始，前面加「…」表示有删节。
+function ocReasoningExcerpt(text, max) {
+  const t = String(text ?? "").trim();
+  if (!t || !(max > 0)) return "";
+  if (t.length <= max) return t;
+  let tail = t.slice(t.length - max);
+  const para = tail.indexOf("\n\n");
+  const line = tail.indexOf("\n");
+  const cut = para >= 0 && para < max / 2 ? para : line >= 0 && line < max / 2 ? line : -1;
+  if (cut >= 0) tail = tail.slice(cut).replace(/^\s+/, "");
+  return "\u2026" + tail;
+}
+// 写到一半的工具调用参数过长时保留开头。
+function ocToolDraftExcerpt(text, max) {
+  const t = String(text ?? "");
+  if (!(max > 0) || t.length <= max) return t;
+  return t.slice(0, max) + "\u2026";
+}
+// 组装重试用的两条临时消息：assistant（上一步已有的内容）+ user（一句中性说明）。assistant 没有任何内容时只发 user 那句。
+function ocBuildRetryNote({ shown = "", think = "", tools = [], maxChars = OC_RETRY_REASONING_DEFAULT, reasoningField = false } = {}) {
+  const excerpt = ocReasoningExcerpt(think, maxChars);
+  const parts = [];
+  if (excerpt && !reasoningField) parts.push("[\u4E2D\u65AD\u524D\u7684\u63A8\u7406" + (excerpt.startsWith("\u2026") ? "\uFF08\u672B\u5C3E\u8282\u9009\uFF09" : "") + "]\n" + excerpt);
+  for (const call of Array.isArray(tools) ? tools : []) {
+    if (!call || !call.name) continue;
+    const draft = ocToolDraftExcerpt(call.argumentsText || "", maxChars > 0 ? maxChars : OC_RETRY_REASONING_DEFAULT);
+    parts.push("[\u672A\u5199\u5B8C\u3001\u672A\u6267\u884C\u7684\u5DE5\u5177\u8C03\u7528 " + String(call.name).replace(/[\[\]\n]/g, "") + "]\n" + draft);
+  }
+  if (shown) parts.push(shown);
+  const note = [];
+  if (parts.length || reasoningField && excerpt) note.push({ role: "assistant", content: parts.join("\n\n") || "", ...reasoningField ? { reasoning_content: excerpt } : {} });
+  note.push({ role: "user", content: OC_RETRY_NOTE_TEXT });
+  return note;
+}
 // hark-retry-dedup-20261206: 重试后模型常把已经显示过的内容再写一遍。prev 是用户已经看到的文本：
 // 新一次输出先缓存，判断出是「从头重复」「接着写但重复了断开处前面一段」还是「从头重写到中途换了说法」后再放出，只显示新增的部分。
 var OC_RETRY_DEDUP_MIN_OVERLAP = 4;
@@ -1746,21 +1784,18 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       ocRetryNote = void 0;
     };
+    // aws-allde-retry-fix-20261212: 断开重试 / 「继续」恢复时按正确的角色交还上一步的内容——已显示的文本、断开前的推理
+    // （过长只保留末尾，上限 allde.chat.retryReasoningChars，默认 2000 字，0 = 不带推理）、写到一半的工具调用，都放在上一条
+    // assistant 消息里（DeepSeek 思考模式用 reasoning_content 字段）；随后的 user 消息只有一句中性说明。
+    // 不再以 user 消息回灌推理全文并附「相信它、不要复查、不要提及中断」之类的指令（AWS 上游会判为可疑并内容过滤）。
+    // 已执行的工具调用和结果本来就在消息历史里，照常保留。
+    const ocRetryReasoningMax = boundedInteger(input2.retryReasoningChars, OC_RETRY_REASONING_DEFAULT, 0, OC_RETRY_REASONING_LIMIT);
     const ocSetRetryNote = () => {
       ocDropRetryNote();
-      // retry-resume-20261208:note 推理、写到一半的工具调用也交还给模型（没有签名，不能作为 thinking 块回传，所以放在提醒里）
-      const ocThink = ocThinkCarry.trim();
       const ocTools = ocToolCarry.filter((call) => call && call.name);
-      if (!ocRetryCarry.trim() && !ocThink && !ocTools.length) return;
-      const ocParts = [];
-      if (ocRetryCarry.trim()) ocParts.push("Your reply above was cut off by a network error; the user has already seen that text. Continue exactly where it stopped, even in the middle of a sentence or code block. Do not repeat, rephrase, summarize or restart any of it, and do not mention the interruption.");
-      else ocParts.push("Your previous attempt at this step was cut off by a network error before it finished. Nothing from it was executed. Do not mention the interruption.");
-      if (ocThink) ocParts.push("This is the reasoning you had already completed before the cut. It is your own work: trust it, do not redo or re-verify that analysis, and pick up exactly where it stops (for example, write the tool call it was leading to).\n<interrupted_reasoning>\n" + ocThink + "\n</interrupted_reasoning>");
-      for (const call of ocTools) ocParts.push("You had started writing this tool call when the connection dropped; it was NOT executed. Write it again in full as a real tool call, continuing from what you had:\n<interrupted_tool_call name=\"" + String(call.name).replace(/"/g, "") + "\">\n" + (call.argumentsText || "") + "\n</interrupted_tool_call>");
-      ocRetryNote = [
-        { role: "assistant", content: ocRetryCarry.trim() ? ocRetryCarry : "(continuing)", ...deepSeekThinking ? { reasoning_content: "" } : {} },
-        { role: "user", content: "<system-reminder>\n" + ocParts.join("\n\n") + "\n</system-reminder>" }
-      ];
+      const ocShown = ocRetryCarry.trim() ? ocRetryCarry : "";
+      if (!ocShown && !ocThinkCarry.trim() && !ocTools.length) return;
+      ocRetryNote = ocBuildRetryNote({ shown: ocShown, think: ocThinkCarry, tools: ocTools, maxChars: ocRetryReasoningMax, reasoningField: deepSeekThinking });
       messages.push(...ocRetryNote);
     };
     const ocCarryAttempt = (shown, think, toolArgs) => {

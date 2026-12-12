@@ -777,6 +777,16 @@ function ocChatAutoRetryMax() {
   }
 }
 
+// aws-allde-retry-fix-20261212: 断开重试 / 「继续」恢复时交还给模型的推理上限（设置 allde.chat.retryReasoningChars，默认 2000 字，0 = 不带推理）
+function ocChatRetryReasoningChars() {
+  try {
+    const value = Number(vscode19.workspace.getConfiguration("allde.chat").get("retryReasoningChars", 2e3));
+    return Number.isFinite(value) ? Math.max(0, Math.min(2e4, Math.floor(value))) : 2e3;
+  } catch {
+    return 2e3;
+  }
+}
+
 function dataRecord(item) {
   return item.data && typeof item.data === "object" ? item.data : {};
 }
@@ -4315,6 +4325,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         retries: effectiveRuntimeModel.retries,
         // hark-auto-retry-20261206: 值守模型是外部 AI，不自动重试
         autoRetry: ocDutyModelTurn ? 0 : ocChatAutoRetryMax(),
+        retryReasoningChars: ocChatRetryReasoningChars(), // aws-allde-retry-fix-20261212
         // fullauto-nonstop-20261208: 全自动——出错一直重试、输出循环与重复调用保护都不结束本轮（只有手动停止、关闭软件或任务完成才停）
         ...!ocDutyModelTurn && ocPermission.mode === "fullAuto" ? { fullAuto: true } : {},
         deepSeek: effectiveRuntimeModel.deepSeek,
