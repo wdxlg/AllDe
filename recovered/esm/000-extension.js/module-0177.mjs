@@ -4846,7 +4846,7 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
       // antigravity-acp-20261213: 选了反重力模型时，整轮交给官方 agy（它自己调用工具），不进 AllDe 的智能体循环
       if (request?.model?.vendor === ANTIGRAVITY_VENDOR) {
         const agyCwd = await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();
-        return await runAntigravityTurn({ request, stream, token, cwd: agyCwd });
+        { const ocImgA = ocLocalizeRemoteImages(stream); try { return await runAntigravityTurn({ request, stream: ocImgA.stream, token, cwd: agyCwd }); } finally { try { await ocImgA.drain(); } catch {} } } // image-md-20261213
       }
       // 团队协作 @chat 转来的消息：把这次回复的文字同步回团队聊天
       globalThis.__ocCurrentToolToken = request?.toolInvocationToken;
@@ -4908,6 +4908,9 @@ ${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n"
   return participant;
 }
 
+// image-md-20261213: 其他聊天参与者（@team、子代理对话）也用同一套：handler 包一层即可
+globalThis.__ocLocalizeRemoteImages = (s) => ocLocalizeRemoteImages(s);
+globalThis.__ocWithLocalImages = (h) => async (request, chatContext, stream, token) => { const w = ocLocalizeRemoteImages(stream); try { return await h(request, chatContext, w.stream, token); } finally { try { await w.drain(); } catch {} } };
 // image-md-20261213: 把模型回复里的远程图片 markdown 换成本地文件（聊天渲染器禁止远程图片，file: 的 png/jpg 可以显示）
 function ocLocalizeRemoteImages(base) {
   const IMG = /!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g;

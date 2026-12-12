@@ -201,7 +201,12 @@ export class SubagentChats {
     }catch(e){a.status=token.isCancellationRequested?"已停止":"失败";throw e;}
     finally{a.running=false;a.updated=Date.now();this.remember();}
   }
-  async replyLive(a,request,stream,token){
+  async replyLive(a,request,stream,token){ // image-md-20261213: 远程图片链接下载到本地再显示
+    const ocImg=globalThis.__ocLocalizeRemoteImages?.(stream);
+    if(!ocImg)return this.replyLiveRaw(a,request,stream,token);
+    try{return await this.replyLiveRaw(a,request,ocImg.stream,token);}finally{try{await ocImg.drain();}catch{}}
+  }
+  async replyLiveRaw(a,request,stream,token){
     const text=String(request.prompt||"").trim();
     const error=message=>({errorDetails:{message}});
     if(!text||text.length>32000 || request.references?.length)return error("当前任务只接收 1 到 32000 字的文字消息。");

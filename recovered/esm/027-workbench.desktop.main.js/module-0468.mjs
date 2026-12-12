@@ -244,7 +244,7 @@ function rewriteRenderedLinks(markdown, options3, root) {
       if (options3.sanitizerConfig?.remoteImageIsAllowed) {
         const uri5 = URI.parse(href);
         if (uri5.scheme !== Schemas.file && uri5.scheme !== Schemas.data && !options3.sanitizerConfig.remoteImageIsAllowed(uri5)) {
-          el.replaceWith($("", void 0, el.outerHTML));
+          { /* image-md-20261213: 不允许的远程图片显示成可点击的链接，不再把 <img ...> 原样显示成一串文字 */ const a = document.createElement("a"); a.setAttribute("href", href); a.textContent = "\u{1F5BC} " + (el.getAttribute("alt") || "\u56FE\u7247") + "\uFF08\u70B9\u51FB\u6253\u5F00\uFF09"; el.replaceWith(a); }
         }
       }
     }
