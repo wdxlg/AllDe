@@ -41,7 +41,7 @@ export const CODEX_ORIGINATOR = "codex_cli_rs";
 // sometimes above the advertised minimal_client_version. Keep the catalog query
 // and request User-Agent on the same released baseline (GPT-6.1 Sol needs 0.159+).
 // Entitlements still come from the authenticated server, not a local whitelist.
-export const CODEX_CLIENT_VERSION = "0.160.0";
+export const CODEX_CLIENT_VERSION = "0.177.3";
 export const CODEX_USER_AGENT = `codex_cli_rs/${CODEX_CLIENT_VERSION}`;
 export const CODEX_BETA_HEADER = "responses=experimental";
 

@@ -40,7 +40,7 @@ var CODEX_SCOPE = "openid profile email offline_access api.connectors.read api.c
 
 var CODEX_ORIGINATOR = "codex_cli_rs";
 
-var CODEX_CLIENT_VERSION = "0.160.0";
+var CODEX_CLIENT_VERSION = "0.177.3";
 
 var CODEX_USER_AGENT = `codex_cli_rs/${CODEX_CLIENT_VERSION}`;
 
