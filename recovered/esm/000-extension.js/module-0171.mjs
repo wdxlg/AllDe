@@ -8,7 +8,7 @@ import { arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
 import { recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
 import { DEFAULT_REASONING_EFFORTS, REASONING_EFFORTS, THINKING_MODES, codexReasoningEfforts, codexReasoningFallback, genericReasoningPickerValues, resolveGenericReasoningOverride } from "./module-0176.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, DEEPSEEK_REASONING_EFFORTS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl, resolveDeepSeekThinkingEffort } from "./module-0173.mjs";
-import { getAllDeModelConfig } from "./module-0161.mjs";
+import { getAllDeModelConfig, ocTriggerProviderAutoRefresh } from "./module-0161.mjs";
 import { ocDeepMerge, ocNormalizeParamGroups, ocParamGroupSchemaProps, ocParamRunFields, ocResolveParamRequest, ocWithParamQuery } from "./model-param-config.mjs";
 import { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, dshDefaultContextWindow, dshCatalogMaxOutputTokens } from "./module-0174.mjs";
 import { CODEX_API_BASE_URL, CODEX_BETA_HEADER, CODEX_CLIENT_VERSION, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager, refreshCodexClientVersion } from "./module-0162.mjs";
@@ -2266,6 +2266,7 @@ var AllDeLanguageModelProvider = class {
   discoveredModelCache = /* @__PURE__ */ new Map();
   /** Unsupported Responses routes are cached per provider fingerprint and model for five minutes. */
   unsupportedResponsesRoutes = /* @__PURE__ */ new Map();
+  lastCodexRefreshAt = 0;
   onDidChangeLanguageModelChatInformation = this.changeEmitter.event;
   refresh() {
     this.changeEmitter.fire();
@@ -2516,6 +2517,8 @@ var AllDeLanguageModelProvider = class {
   }
   // AllDe: 把提供商管理（globalState allde.providers.v1 + SecretStorage 密钥）中的模型按供应商列出
   async provideManagedProviderModels() {
+    // 每次打开/查询模型列表时在后台按 30 秒节流触发一次实时模型同步，不阻塞界面渲染
+    void ocTriggerProviderAutoRefresh(this.context, { minIntervalMs: 30e3, includeDiscovery: false }).catch(() => void 0);
     const list = this.context.globalState.get("allde.providers.v1", []);
     const providers = (Array.isArray(list) ? list : []).filter((p) => p && p.id && stringValue(p.baseUrl) && Array.isArray(p.models) && p.models.length);
     const cfg = vscode16.workspace.getConfiguration("allde");
@@ -2636,6 +2639,7 @@ var AllDeLanguageModelProvider = class {
       if (!cached2?.length) return [];
       discoveredModels = cached2;
     } else {
+      if (base.codex) this.lastCodexRefreshAt = Date.now();
       this.discoveredModelCache.set(modelNamespace, discoveredModels);
       if (this.discoveredModelCache.size > 64) {
         const oldestKey = this.discoveredModelCache.keys().next().value;
@@ -2715,6 +2719,13 @@ var AllDeLanguageModelProvider = class {
     }
     const config2 = resolveRequestConfig(baseConfig, objectValue(options?.modelConfiguration));
     if (!options?.ocUsageTracked) {
+      // 每次实际调用模型时后台按节流刷新一次模型目录与能力，不阻塞当前对话请求
+      if (this.providerMode === "api") {
+        void ocTriggerProviderAutoRefresh(this.context, { minIntervalMs: 30e3, includeDiscovery: false }).catch(() => void 0);
+      } else if (this.providerMode === "codex" && Date.now() - this.lastCodexRefreshAt >= 120e3) {
+        this.lastCodexRefreshAt = Date.now();
+        setTimeout(() => { try { this.refresh(); } catch {} }, 100);
+      }
       const ocStartedAt = Date.now();
       const ocInEst = Math.max(1, estimatedTokens(messages2));
       let ocOutChars = 0;

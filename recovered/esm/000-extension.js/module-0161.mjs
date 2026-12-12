@@ -469,31 +469,77 @@ async function ocAutoSyncProviderCaps(context) {
   try {
     const updates = [];
     for (const p of ocLoadProviders(context)) {
-      if (!p || !Array.isArray(p.models) || !p.models.length || ocOfficialHost(p.baseUrl)) continue; // 官方地址在编辑窗口里获取（含 Fast 实测请求）
+      if (!p || !String(p.baseUrl || "").trim() || ocOfficialHost(p.baseUrl)) continue; // 官方地址在编辑窗口里获取（含 Fast 实测请求）
       const key = await context.secrets.get(providerSecretKey(p.id)) || "";
+      const isArena = ocArenaIsArenaProvider(p, key);
+      const prevModels = Array.isArray(p.models) ? p.models.map((m) => String(m || "").trim()).filter(Boolean) : [];
+      if (!isArena && !prevModels.length) continue;
       const raw = await ocFetchModelsRaw(p.baseUrl, key);
       if (!raw.ids.length) continue;
+      const liveModels = [...new Set(raw.ids.map((m) => String(m || "").trim()).filter(Boolean))];
+      const targetModels = isArena ? liveModels : prevModels;
+      const modelsChanged = isArena && JSON.stringify(prevModels) !== JSON.stringify(liveModels);
       const caps = await ocCapsFor(p.baseUrl, key, raw);
-      const r = ocMergeCapsIntoMeta(p.modelMeta, p.models, caps, p.protocol);
-      if (r.changed) updates.push({ id: p.id, before: p.modelMeta || {}, after: r.meta });
+      const r = ocMergeCapsIntoMeta(p.modelMeta, targetModels, caps, p.protocol);
+      if (modelsChanged || r.changed) {
+        updates.push({ id: p.id, beforeModels: prevModels, afterModels: modelsChanged ? liveModels : null, before: p.modelMeta || {}, after: r.meta });
+      }
     }
     if (updates.length) {
-      // 拉取期间用户可能保存过：只写回仍与拉取前一致的模型
+      // 拉取期间用户可能保存过：只写回仍与拉取前一致的模型与列表
       const fresh = ocLoadProviders(context);
       for (const u of updates) {
         const f = fresh.find((x) => x.id === u.id);
         if (!f) continue;
+        const curModels = Array.isArray(f.models) ? f.models.map((m) => String(m || "").trim()).filter(Boolean) : [];
+        let listUpdated = false;
+        if (u.afterModels && JSON.stringify(curModels) === JSON.stringify(u.beforeModels)) {
+          f.models = u.afterModels;
+          listUpdated = true;
+          total++;
+        }
         const meta = { ...(f.modelMeta || {}) };
+        let metaChanged = false;
         for (const id of f.models || []) {
           if (!u.after[id] || ocMetaSame(u.before[id], u.after[id]) || !ocMetaSame(meta[id], u.before[id])) continue;
           meta[id] = u.after[id];
+          metaChanged = true;
           total++;
         }
-        f.modelMeta = meta;
+        if (listUpdated || metaChanged) f.modelMeta = ocCleanModelMeta(meta, f.models || []);
       }
       if (total) await ocSaveProviders(context, fresh);
     }
   } catch {} finally { ocCapsSyncing = false; }
+  return total;
+}
+// AllDe auto-refresh: 每次使用/打开模型列表时（带节流防抖）或固定周期后台刷新实时模型与能力
+var ocAutoRefreshRunning = false;
+var ocLastAutoRefreshAt = 0;
+var ocLastArenaDiscoveryAt = 0;
+async function ocTriggerProviderAutoRefresh(context, opts = {}) {
+  if (!context || ocAutoRefreshRunning) return 0;
+  const now = Date.now();
+  const minIntervalMs = Number.isFinite(opts.minIntervalMs) ? Math.max(5e3, opts.minIntervalMs) : 30e3;
+  if (!opts.force && now - ocLastAutoRefreshAt < minIntervalMs) return 0;
+  ocAutoRefreshRunning = true;
+  ocLastAutoRefreshAt = now;
+  let total = 0;
+  try {
+    total += await ocAutoSyncProviderCaps(context).catch(() => 0);
+    const shouldDiscover = opts.includeDiscovery === true || (now - ocLastArenaDiscoveryAt >= 180e3);
+    if (shouldDiscover) {
+      ocLastArenaDiscoveryAt = now;
+      const n = await ocArenaAutoSync(context).catch(() => 0);
+      if (n > 0) {
+        total += n;
+        total += await ocAutoSyncProviderCaps(context).catch(() => 0);
+      }
+    }
+    if (opts.refreshCodex === true) {
+      void vscode10.commands.executeCommand("allde.codex.refreshModels").then(void 0, () => void 0);
+    }
+  } catch {} finally { ocAutoRefreshRunning = false; }
   return total;
 }
 // AllDe: 提供商协议与逐个模型的设置（显示名、上下文窗口、最大输出、图片输入、推理等级），参考 DSH 的模型目录
@@ -1925,10 +1971,11 @@ function ocImportTimeout(p, ms) {
 var OC_TOOLS_KEY = "allde.tools.disabled.v1";
 function initAllDeToolFilter(context) {
   globalThis.__ocDisabledTools = new Set(context.globalState.get(OC_TOOLS_KEY) ?? []);
-  // AllDe caps-generic: 启动后后台同步一次已导入提供商的端点能力（Arena 模型助手等），手动改过的模型不动
-  setTimeout(() => { void ocAutoSyncProviderCaps(context).catch(() => void 0); }, 8e3);
-  // arena-autodetect-20261206-timer: 启动后与每 3 分钟自动同步一次 Arena 模型助手的分类与模型，有变化再顺带同步能力
-  { const ocArenaTick = () => { void ocArenaAutoSync(context).then((n) => { if (n) void ocAutoSyncProviderCaps(context).catch(() => void 0); }, () => void 0); }; setTimeout(ocArenaTick, 12e3); const ocArenaTimer = setInterval(ocArenaTick, 180e3); context.subscriptions?.push({ dispose: () => clearInterval(ocArenaTimer) }); }
+  // AllDe auto-refresh: 启动 6 秒后以及每 2 分钟定时刷新一次模型列表（含 Arena 模型助手各分类实时模型、端点能力与 Codex）
+  const ocPeriodicTick = () => { void ocTriggerProviderAutoRefresh(context, { force: true, includeDiscovery: true, refreshCodex: true }).catch(() => void 0); };
+  const ocStartupTimer = setTimeout(ocPeriodicTick, 6e3);
+  const ocPeriodicTimer = setInterval(ocPeriodicTick, 120e3);
+  context.subscriptions?.push({ dispose: () => { clearTimeout(ocStartupTimer); clearInterval(ocPeriodicTimer); } });
 }
 var OC_ICONS = {
   tools: '<svg viewBox="0 0 16 16"><path d="M14.7 3.6l-2.3 2.3-1.9-.4-.4-1.9 2.3-2.3a4 4 0 0 0-5.1 5.2L1.6 12.2a1.4 1.4 0 0 0 2 2l5.7-5.7a4 4 0 0 0 5.4-4.9z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
@@ -4017,4 +4064,4 @@ vs.postMessage({type:"ready"});`;
 </div>`, uiJs);
 }
 
-export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter, vscode10, API_KEY_SECRET };
+export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };

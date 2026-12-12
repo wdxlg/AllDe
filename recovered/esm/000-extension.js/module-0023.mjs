@@ -539,6 +539,7 @@ async function activate(context) {
     onCodexAuthChange(() => codexModelProvider.refresh()),
     // AllDe: 提供商列表或密钥变化时刷新模型选择器
     vscode22.commands.registerCommand("allde.providers.refreshModels", () => apiModelProvider.refresh()),
+    vscode22.commands.registerCommand("allde.codex.refreshModels", () => codexModelProvider.refresh()),
     context.secrets.onDidChange((event) => {
       if (String(event?.key || "").startsWith("allde.provider.")) apiModelProvider.refresh();
     }),
