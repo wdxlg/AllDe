@@ -615,7 +615,7 @@ var BridgeManager = class {
       // duty-watch-20261210: early return (call_id + wait_result) and watch keep-alive; 0 turns early return off, no maximum.
       longCall: () => { const c = vscode9.workspace.getConfiguration("allde"); return { returnAfterMs: Number(c.get("bridge.longCallReturnSeconds", 85)) * 1e3, orphanMs: Number(c.get("bridge.longCallOrphanSeconds", 30)) * 1e3, keepAliveMs: Number(c.get("bridge.watchKeepAliveSeconds", 15)) * 1e3, watch: c.get("bridge.dutyWatch", true) !== false }; },
       compactToolList: () => vscode9.workspace.getConfiguration("allde").get("bridge.compactToolList", true) !== false,
-      slimToolSchemas: () => { /*meow:slimdep*/ const c = vscode9.workspace.getConfiguration("allde"); const budget = Number(c.get("bridge.slimToolSchemasBudget", 12e3)); return { enabled: c.get("bridge.slimToolSchemas", true) !== false, budgetTokens: Number.isFinite(budget) && budget >= 1e3 ? budget : 12e3 }; },
+      slimToolSchemas: () => { /*meow:slimdep*/ const c = vscode9.workspace.getConfiguration("allde"); const budget = Number(c.get("bridge.slimToolSchemasBudget", 6e3)); return { enabled: c.get("bridge.slimToolSchemas", true) !== false, budgetTokens: Number.isFinite(budget) && budget >= 1e3 ? budget : 6e3 }; },
       log: (message2) => this.output.appendLine(message2),
       diag: (message2) => this.output.appendLine("[bridge-mcp] " + message2),
       listCustomTools: () => {

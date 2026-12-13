@@ -3230,6 +3230,10 @@
     {
       "file": "secret-redact.mjs",
       "modulePath": "maintained/shared/secret-redact.mjs"
+    },
+    {
+      "file": "oc-tool-slim.mjs",
+      "modulePath": "maintained/shared/oc-tool-slim.mjs"
     }
   ],
   "publicExports": [],

@@ -1,6 +1,40 @@
 // split-0029-step06: 从 runOpenAICompatibleAgent 拆出的「按协议构造请求」：请求头与三种协议的请求体（以及提示词工具模式的消息改写）。
 // 参数 r 是调用方当时的状态快照（模型、消息、思考设置、工具定义等），函数本身无副作用。
-import { ANTHROPIC_API_VERSION, textContent, toAnthropicMessages, anthropicSystemPrompt, codexInstructions, toCodexResponsesInput } from "./agent-message-formats.mjs";
+import { ANTHROPIC_API_VERSION, textContent, toAnthropicMessages, anthropicSystemPrompt, codexInstructions, toCodexResponsesInput, withAnthropicMessageCacheControl, withOpenRouterMessageCacheControl } from "./agent-message-formats.mjs";
+import { recognizeProvider } from "./provider-catalog.mjs";
+
+// cache-all-20261214: Providers that either use pure automatic prefix caching without prompt_cache_key
+// or reject unknown JSON body fields on Chat Completions (skip sending prompt_cache_key in body to avoid 400 retries).
+const NO_BODY_PROMPT_CACHE_KEY_PROVIDERS = /* @__PURE__ */ new Set([
+  "deepseek", "gemini", "groq", "mistral", "cerebras", "perplexity", "cohere", "xai",
+  "zhipu", "moonshot", "minimax", "siliconflow", "volcengine", "modelscope",
+  "stepfun", "yi", "baichuan", "hunyuan", "qianfan", "infini", "xiaomi",
+  "together", "fireworks", "nvidia", "ollama", "lmstudio"
+]);
+
+function resolveProviderCachePolicy({ baseUrl, apiKey, model, protocol, codex } = {}) {
+  let rec;
+  try {
+    rec = recognizeProvider({ baseUrl: baseUrl ?? "", apiKey: apiKey ?? "" });
+  } catch {
+    rec = { id: "unknown", isArena: false };
+  }
+  const isArena = rec.isArena === true;
+  const isOpenRouter = rec.id === "openrouter";
+  const isXai = rec.id === "xai";
+  const modelStr = String(model ?? "");
+  const sendOpenRouterCacheControl = isOpenRouter && /(?:^|\/)(?:claude|anthropic|gemini|google\/gemini)/i.test(modelStr);
+  const sendPromptCacheKeyBody = Boolean(codex || isArena || !NO_BODY_PROMPT_CACHE_KEY_PROVIDERS.has(rec.id));
+  return {
+    providerId: rec.id,
+    isArena,
+    sendPromptCacheKeyBody,
+    sendArenaSessionHeaders: isArena,
+    sendXaiConvHeader: isXai,
+    sendOpenRouterCacheControl,
+    sendAnthropicMetadataUserId: protocol === "anthropic-messages" && isArena
+  };
+}
 
 function promptToolsInstruction(tools) {
   const decl = tools.map((tool) => `- ${tool.name}: ${(tool.description ?? "").replace(/\s+/g, " ").trim()}\n  parameters: ${JSON.stringify(tool.inputSchema ?? { type: "object", properties: {} })}`).join("\n");
@@ -45,8 +79,15 @@ function toPromptToolMessages(messages, instruction) {
   if (!injected) out.unshift({ role: "system", content: instruction });
   return out;
 }
-function buildAgentRequestHeaders({ input2, codex, anthropic }) {
+function buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey }) {
   const headers = { "content-type": "application/json", accept: "text/event-stream" };
+  const cachePolicy = resolveProviderCachePolicy({
+    baseUrl: input2?.baseUrl,
+    apiKey: input2?.apiKey,
+    model: input2?.model,
+    protocol: anthropic ? "anthropic-messages" : codex ? "codex-responses" : input2?.protocol,
+    codex
+  });
   if (codex) {
     const auth = input2.codexAuth;
     headers.authorization = `Bearer ${auth.accessToken}`;
@@ -54,6 +95,7 @@ function buildAgentRequestHeaders({ input2, codex, anthropic }) {
     headers.originator = auth.originator;
     headers["User-Agent"] = auth.userAgent;
     headers["OpenAI-Beta"] = auth.betaHeader;
+    if (promptCacheKey) headers.session_id = promptCacheKey;
   } else if (anthropic) {
     if (input2.apiKey?.trim()) {
       headers["x-api-key"] = input2.apiKey.trim();
@@ -64,23 +106,41 @@ function buildAgentRequestHeaders({ input2, codex, anthropic }) {
   } else if (input2.apiKey?.trim()) {
     headers.authorization = `Bearer ${input2.apiKey.trim()}`;
   }
+  // cache-all-20261214: Stable session routing headers for Arena Model Assistant (WorkBuddy/Codex/AWS/Kiro/Qoder pools) and xAI Grok.
+  if (promptCacheKey) {
+    if (cachePolicy.sendArenaSessionHeaders) {
+      headers["X-Session-Id"] = promptCacheKey;
+      headers["X-Conversation-Id"] = promptCacheKey;
+    }
+    if (cachePolicy.sendXaiConvHeader) {
+      headers["x-grok-conv-id"] = promptCacheKey;
+    }
+  }
   // model-param-config-20261208: 参数配置的请求头
   if (input2.extraHeaders && typeof input2.extraHeaders === "object") for (const [k, v] of Object.entries(input2.extraHeaders)) if (!/^(content-type|content-length|accept|host|connection|transfer-encoding)$/i.test(k)) headers[k] = String(v);
   return headers;
 }
 function buildChatRequestBody(r, includeUsage = false, includeCacheKey = false) {
+  const cachePolicy = resolveProviderCachePolicy({
+    baseUrl: r.input2?.baseUrl,
+    apiKey: r.input2?.apiKey,
+    model: r.input2?.model,
+    protocol: "chat-completions"
+  });
+  const sendKey = Boolean(includeCacheKey && r.promptCacheKey && cachePolicy.sendPromptCacheKeyBody);
+  const baseMessages = cachePolicy.sendOpenRouterCacheControl ? withOpenRouterMessageCacheControl(r.messages) : r.messages;
   return r.promptToolMode ? {
     model: r.input2.model,
-    messages: toPromptToolMessages(r.messages, promptToolsInstruction(r.availableTools)),
+    messages: toPromptToolMessages(baseMessages, promptToolsInstruction(r.availableTools)),
     ...r.deepSeek ? { thinking: { type: r.thinking }, max_tokens: Math.min(r.maxOutputTokens, r.availableOutputTokens) } : {},
     ...r.deepSeekReasoningEffort ? { reasoning_effort: r.deepSeekReasoningEffort } : {},
     ...r.genericReasoningEffort ? { reasoning_effort: r.genericReasoningEffort } : {},
-    ...includeCacheKey && r.promptCacheKey ? { prompt_cache_key: r.promptCacheKey } : {},
+    ...sendKey ? { prompt_cache_key: r.promptCacheKey } : {},
     stream: true,
     ...includeUsage ? { stream_options: { include_usage: true } } : {}
   } : ({
     model: r.input2.model,
-    messages: r.messages,
+    messages: baseMessages,
     ...r.deepSeek ? { thinking: { type: r.thinking }, max_tokens: Math.min(r.maxOutputTokens, r.availableOutputTokens) } : {},
     ...r.deepSeekReasoningEffort ? { reasoning_effort: r.deepSeekReasoningEffort } : {},
     ...r.genericReasoningEffort ? { reasoning_effort: r.genericReasoningEffort } : {},
@@ -88,34 +148,51 @@ function buildChatRequestBody(r, includeUsage = false, includeCacheKey = false) 
       tools: r.tools,
       ...!r.deepSeekThinking ? { tool_choice: "auto" } : {}
     } : {},
-    ...includeCacheKey && r.promptCacheKey ? { prompt_cache_key: r.promptCacheKey } : {},
+    ...sendKey ? { prompt_cache_key: r.promptCacheKey } : {},
     stream: true,
     ...includeUsage ? { stream_options: { include_usage: true } } : {}
   });
 }
 function buildAnthropicRequestBody(r) {
+  const cachePolicy = resolveProviderCachePolicy({
+    baseUrl: r.input2?.baseUrl,
+    apiKey: r.input2?.apiKey,
+    model: r.input2?.model,
+    protocol: "anthropic-messages"
+  });
+  const anthropicMessages = withAnthropicMessageCacheControl(toAnthropicMessages(r.messages), 2);
   return {
     model: r.input2.model,
-    messages: toAnthropicMessages(r.messages),
-    // prompt-cache-step01: Anthropic 不会自动缓存，需在系统提示和工具末尾标 cache_control 断点。
+    messages: anthropicMessages,
+    // prompt-cache-step01 + cache-all-20261214: Anthropic 不会自动缓存，在系统提示、工具末尾和最近 2 条用户消息上标 cache_control 断点（共 <= 4 个）。
     ...anthropicSystemPrompt(r.messages) ? { system: [{ type: "text", text: anthropicSystemPrompt(r.messages), cache_control: { type: "ephemeral" } }] } : {},
     max_tokens: r.anthropicMaxOutputTokens,
     ...r.anthropicThinkingEnabled ? { thinking: { type: "enabled", budget_tokens: r.anthropicThinkingBudget } } : {},
     ...r.anthropicTools.length > 0 ? { tools: r.anthropicTools.map((tool, index) => index === r.anthropicTools.length - 1 ? { ...tool, cache_control: { type: "ephemeral" } } : tool), tool_choice: { type: "auto" } } : {},
+    ...cachePolicy.sendAnthropicMetadataUserId && r.promptCacheKey ? { metadata: { user_id: r.promptCacheKey } } : {},
     stream: true
   };
 }
-function buildResponsesRequestBody(r) {
+function buildResponsesRequestBody(r, includeCacheKey = true) {
+  const cachePolicy = resolveProviderCachePolicy({
+    baseUrl: r.input2?.baseUrl,
+    apiKey: r.input2?.apiKey,
+    model: r.input2?.model,
+    protocol: r.codex ? "codex-responses" : "openai-responses",
+    codex: r.codex
+  });
+  const sendKey = Boolean(includeCacheKey && r.promptCacheKey && (r.codex || cachePolicy.sendPromptCacheKeyBody));
   return {
     model: r.input2.model,
     instructions: codexInstructions(r.messages),
     input: toCodexResponsesInput(r.messages),
     store: false,
     stream: true,
+    ...sendKey ? { prompt_cache_key: r.promptCacheKey } : {},
     ...r.responsesReasoningEffort ? { reasoning: { effort: r.responsesReasoningEffort } } : {},
     ...r.codexServiceTier ? { service_tier: r.codexServiceTier } : {},
     ...r.codexTools.length > 0 ? { tools: r.codexTools, tool_choice: "auto", parallel_tool_calls: true } : {}
   };
 }
 
-export { promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody };
+export { resolveProviderCachePolicy, promptToolsInstruction, toPromptToolMessages, buildAgentRequestHeaders, buildChatRequestBody, buildAnthropicRequestBody, buildResponsesRequestBody };

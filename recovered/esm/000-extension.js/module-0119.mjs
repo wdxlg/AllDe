@@ -735,10 +735,13 @@ var BridgeMcpTransport = class {
       if (result._stepBudgetWarning && Array.isArray(outContent) && outContent.length > 0 && outContent[0]?.type === "text") {
         outContent = [{ ...outContent[0], text: `${outContent[0].text}\n\n${result._stepBudgetWarning}` }, ...outContent.slice(1)];
       }
+      const heavyDataTool = /^(?:read_files|search_files|find_files|apply_patch|write_files|list_directory|run_command|get_command_output|lsp|get_diagnostics)$/.test(String(toolName || ""));
+      const isLongCallStub = Boolean(result.structuredContent && typeof result.structuredContent === "object" && typeof result.structuredContent.call_id === "string" && result.structuredContent.status === "running");
+      const omitStructured = this.compactToolListMode() && heavyDataTool && !isLongCallStub && result.isError !== true;
       return {
         content: outContent,
         isError: result.isError,
-        structuredContent: result.structuredContent,
+        ...(!omitStructured && result.structuredContent !== void 0 ? { structuredContent: result.structuredContent } : {}),
         ...(result._meta ? { _meta: result._meta } : {})
       };
     }));
@@ -752,10 +755,10 @@ var BridgeMcpTransport = class {
     try { const value = this.deps.jsonResponse?.(); if (typeof value === "boolean") return value; } catch {}
     return true;
   }
-  /** meow-borrow-20261125 item2: keep the advertised tool list near allde.bridge.slimToolSchemasBudget tokens (default 12000): every name and required parameter stays, prose goes first. */ /*meow:slimm*/
+  /** meow-borrow-20261125 item2: keep the advertised tool list near allde.bridge.slimToolSchemasBudget tokens (default 6000 real tokens): every name and required parameter stays, prose goes first. */ /*meow:slimm*/
   ocSlimTools(tools) {
     try {
-      const cfg = this.deps.slimToolSchemas?.() ?? { enabled: true, budgetTokens: 12e3 };
+      const cfg = this.deps.slimToolSchemas?.() ?? { enabled: true, budgetTokens: 6e3 };
       if (!cfg || cfg.enabled === false) return tools;
       const key = cfg.budgetTokens + "|" + tools.map((tool) => `${tool.name}:${String(tool.description ?? "").length}:${JSON.stringify(tool.inputSchema ?? {}).length}`).join(",");
       if (this.ocSlimCache?.key === key) return this.ocSlimCache.tools;

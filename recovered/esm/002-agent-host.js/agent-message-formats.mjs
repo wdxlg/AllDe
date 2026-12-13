@@ -232,4 +232,81 @@ function toAnthropicMessages(messages) {
   return output;
 }
 
-export { CHAT_FILE_INPUT_SCHEMAS, chatFileToolInputSchema, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages };
+/**
+ * cache-all-20261214: Anthropic Messages prompt cache breakpoints on conversation messages.
+ * Places cache_control: { type: "ephemeral" } on the last cacheable block of up to `maxBreakpoints`
+ * trailing user messages (skipping thinking/redacted_thinking and empty text). Combined with
+ * system + last tool breakpoints, stays within Anthropic's 4-breakpoint limit while caching
+ * the entire accumulated tool/history prefix on every agent step.
+ */
+function withAnthropicMessageCacheControl(anthropicMessages, maxBreakpoints = 2) {
+  if (!Array.isArray(anthropicMessages) || anthropicMessages.length === 0 || maxBreakpoints <= 0) return anthropicMessages;
+  const userIndices = [];
+  for (let i = anthropicMessages.length - 1; i >= 0 && userIndices.length < maxBreakpoints; i -= 1) {
+    if (anthropicMessages[i]?.role === "user") userIndices.push(i);
+  }
+  if (!userIndices.length) return anthropicMessages;
+  const targetSet = new Set(userIndices);
+  return anthropicMessages.map((msg, idx) => {
+    if (!targetSet.has(idx) || !msg || typeof msg !== "object") return msg;
+    if (typeof msg.content === "string") {
+      if (!msg.content.trim()) return msg;
+      return { ...msg, content: [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }] };
+    }
+    if (!Array.isArray(msg.content) || msg.content.length === 0) return msg;
+    let markAt = -1;
+    for (let b = msg.content.length - 1; b >= 0; b -= 1) {
+      const block = msg.content[b];
+      if (!block || typeof block !== "object") continue;
+      if (block.type === "thinking" || block.type === "redacted_thinking") continue;
+      if (block.type === "text" && (typeof block.text !== "string" || !block.text.trim())) continue;
+      markAt = b;
+      break;
+    }
+    if (markAt < 0) return msg;
+    const nextBlocks = msg.content.map((block, b) => b === markAt ? { ...block, cache_control: { type: "ephemeral" } } : block);
+    return { ...msg, content: nextBlocks };
+  });
+}
+
+/**
+ * cache-all-20261214: OpenRouter OpenAI-compatible explicit cache_control for Claude / Gemini models.
+ * Marks system prompt + last 2 user messages' final text part with cache_control: { type: "ephemeral" }.
+ */
+function withOpenRouterMessageCacheControl(messages, maxUserBreakpoints = 2) {
+  if (!Array.isArray(messages) || messages.length === 0) return messages;
+  const targetIndices = new Set();
+  for (let i = 0; i < messages.length; i += 1) {
+    if (messages[i]?.role === "system") { targetIndices.add(i); break; }
+  }
+  let markedUsers = 0;
+  for (let i = messages.length - 1; i >= 0 && markedUsers < maxUserBreakpoints; i -= 1) {
+    if (messages[i]?.role === "user") {
+      targetIndices.add(i);
+      markedUsers += 1;
+    }
+  }
+  if (!targetIndices.size) return messages;
+  return messages.map((msg, idx) => {
+    if (!targetIndices.has(idx) || !msg || typeof msg !== "object") return msg;
+    if (typeof msg.content === "string") {
+      if (!msg.content.trim()) return msg;
+      return { ...msg, content: [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }] };
+    }
+    if (Array.isArray(msg.content) && msg.content.length > 0) {
+      let markAt = -1;
+      for (let b = msg.content.length - 1; b >= 0; b -= 1) {
+        const part = msg.content[b];
+        if (part && typeof part === "object" && part.type === "text" && typeof part.text === "string" && part.text.trim()) {
+          markAt = b;
+          break;
+        }
+      }
+      if (markAt < 0) return msg;
+      return { ...msg, content: msg.content.map((part, b) => b === markAt ? { ...part, cache_control: { type: "ephemeral" } } : part) };
+    }
+    return msg;
+  });
+}
+
+export { CHAT_FILE_INPUT_SCHEMAS, chatFileToolInputSchema, ANTHROPIC_API_VERSION, ANTHROPIC_DEFAULT_MAX_OUTPUT_TOKENS, ANTHROPIC_MIN_THINKING_BUDGET_TOKENS, ANTHROPIC_EFFORT_THINKING_BUDGETS, normalizeChatCompletionsUrl, isUnsupportedRouteError, normalizeResponsesUrl, normalizeAnthropicMessagesUrl, textContent, codexInstructions, toCodexResponsesInput, anthropicSystemPrompt, anthropicImageSource, parseToolCallArguments, toAnthropicMessages, withAnthropicMessageCacheControl, withOpenRouterMessageCacheControl };

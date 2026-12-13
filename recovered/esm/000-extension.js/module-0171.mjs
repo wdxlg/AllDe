@@ -3072,10 +3072,15 @@ function ocDutyParamSummary(schema) {
   };
   return keys.map((k) => fmtProp(k, props[k] || {}, req.has(k), 0)).join(", ").slice(0, 500);
 }
-function ocDutyToolsText(tools) { // hark-duty-tools-20261127 + duty-slim-20261129: 紧凑参数签名避免首轮 78KB 溢出丢掉参数名
+const OC_DUTY_MCP_OVERLAP_RE = /^(?:list_directory|find_files|search_files|read_files|read_image|apply_patch|write_files?|present_files|run_command|get_command_output|send_command_input|cancel_command|list_commands|wait|get_diagnostics|lsp|set_todos|update_plan|report_progress|list_skills|configure_mcp|see_now|desktop_\w+|handoff|start|bridge_\w+|work_\w+|workflow_\w+|automation_\w+)$/;
+function ocDutyToolsText(tools) { // hark-duty-tools-20261127 + duty-slim-20261129 + cache-all-20261214: 避免把 MCP tools/list 已有的 60+ 工具完整重复塞进值守任务文本
   const list = (Array.isArray(tools) ? tools : []).map((t) => t?.function || t).filter((f) => f && typeof f.name === "string");
   if (!list.length) return "";
-  return "\n\n[AllDe \u53EF\u7528\u5DE5\u5177]\uFF08\u8981\u8C03\u7528\u5C31\u5728 duty_report \u91CC\u586B tool_calls=[{name, arguments}]\uFF1B\u5E26 * \u4E3A\u5FC5\u586B\u53C2\u6570\uFF09\n" + list.map((f) => "- " + f.name + "\uFF1A" + ocDutyCleanDesc(f.description) + "\n  \u53C2\u6570\uFF1A" + ocDutyParamSummary(f.parameters || f.inputSchema)).join("\n");
+  const extra = list.filter((f) => !OC_DUTY_MCP_OVERLAP_RE.test(f.name));
+  const overlapCount = list.length - extra.length;
+  const lines = extra.map((f) => "- " + f.name + "\uFF1A" + ocDutyCleanDesc(f.description) + "\n  \u53C2\u6570\uFF1A" + ocDutyParamSummary(f.parameters || f.inputSchema));
+  if (overlapCount > 0) lines.push(`\uFF08\u53E6\u6709 ${overlapCount} \u4E2A\u6807\u51C6 AllDe Bridge \u5DE5\u5177\u5DF2\u5728 MCP tools/list \u4E2D\u63D0\u4F9B\uFF0C\u53EF\u76F4\u63A5 MCP \u8C03\u7528\u6216\u901A\u8FC7 tool_calls \u59D4\u6258\uFF0C\u4E0D\u518D\u91CD\u590D\u5217\u51FA\u3002\uFF09`);
+  return "\n\n[AllDe \u53EF\u7528\u5DE5\u5177]\uFF08\u8981\u8C03\u7528\u5C31\u5728 duty_report \u91CC\u586B tool_calls=[{name, arguments}]\uFF1B\u5E26 * \u4E3A\u5FC5\u586B\u53C2\u6570\uFF09\n" + lines.join("\n");
 }
 function ocDutyNormalizeAskArgs(raw) {
   const a = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};

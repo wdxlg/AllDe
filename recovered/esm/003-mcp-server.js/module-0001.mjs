@@ -152,10 +152,10 @@ function createFileToolsServer(dependencies = {}) {
     if (scope === "scratch") {
       const scratchRoot = getMemoryDir("scratch", scratchConfig);
       const bucket = resolveScratchBucketDir(scratchRoot, { owner: fileServerOwner });
-      bootMemoryInstructions = `===== AllDe 临时记忆 scratch-memory [隔离桶: ${bucket.bucketId}] =====\n${briefWithScratchCatalog(bucket.dir, scratchRoot, bucket.bucketId, 230)}`;
+      bootMemoryInstructions = `===== AllDe 临时记忆 scratch-memory [隔离桶: ${bucket.bucketId}] =====\n${briefWithScratchCatalog(bucket.dir, scratchRoot, bucket.bucketId, 60)}`;
     } else {
       const memDir = getMemoryDir(scope, scratchConfig);
-      bootMemoryInstructions = `===== AllDe 轻量档案袋记忆 (.allde-project) =====\n${brief(memDir, 230)}`;
+      bootMemoryInstructions = `===== AllDe 轻量档案袋记忆 (.allde-project) =====\n${brief(memDir, 60)}`;
     }
     if (bootMemoryInstructions) bootMemoryInstructions = `【交接】新会话先调用 handoff(action="start") 读取结构化交接卡；完成、受阻或上下文快满前调用 handoff(action="save")（verified 与 not_verified 分开写）。\n${bootMemoryInstructions}`;
   } catch {}

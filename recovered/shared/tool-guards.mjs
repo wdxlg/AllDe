@@ -84,9 +84,9 @@ const SPILL_RETENTION_MS = 3 * 24 * 3600 * 1000;
 let lastSpillSweep = 0;
 
 export function spillSettings(env = process.env) {
-  const threshold = envInt('ALLDE_SPILL_THRESHOLD_CHARS', env) ?? 30000;
-  const head = Math.max(500, Math.min(envInt('ALLDE_SPILL_HEAD_CHARS', env) ?? 6000, Math.floor(threshold / 2)));
-  const tail = Math.max(500, Math.min(envInt('ALLDE_SPILL_TAIL_CHARS', env) ?? 6000, Math.floor(threshold / 2)));
+  const threshold = envInt('ALLDE_SPILL_THRESHOLD_CHARS', env) ?? 16000;
+  const head = Math.max(500, Math.min(envInt('ALLDE_SPILL_HEAD_CHARS', env) ?? 4000, Math.floor(threshold / 2)));
+  const tail = Math.max(500, Math.min(envInt('ALLDE_SPILL_TAIL_CHARS', env) ?? 3000, Math.floor(threshold / 2)));
   return { threshold, head, tail };
 }
 

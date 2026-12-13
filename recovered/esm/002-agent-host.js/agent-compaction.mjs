@@ -1,10 +1,10 @@
 // split-0029-step07: 从 runOpenAICompatibleAgent 拆出的上下文压缩器。原来共享在闭包里的压缩状态收进 state（cs），
 // 主函数通过 compactor.state 读写；会变的 messages / endpoint / responses / managedContextWindow 由 env 的 getter 实时提供。
 // 请求函数等仍住在 module-0029，经 deps 传入，避免循环依赖。
-import { buildAgentRequestHeaders } from "./agent-request.mjs";
+import { buildAgentRequestHeaders, resolveProviderCachePolicy } from "./agent-request.mjs";
 import { contextClip, contextTextOf, contextMessagesTokens, contextMessageTokens, estimatedTokens, serializeForCompaction, CONTEXT_COMPACTION_SYSTEM, contextCompactionPrompt, trimContextToolResultsForCompaction, DSH_COMPACTION_INSTRUCTION, dshFrameSummary, dshUnframeSummary, isCheckpointSummaryMessage, isDutyModelInput, permanentPrefixEnd } from "./agent-context.mjs";
 import { parseAnthropicResponse, parseCodexResponse } from "./agent-stream-parsers.mjs";
-import { anthropicSystemPrompt, toAnthropicMessages, codexInstructions, toCodexResponsesInput } from "./agent-message-formats.mjs";
+import { anthropicSystemPrompt, toAnthropicMessages, codexInstructions, toCodexResponsesInput, withAnthropicMessageCacheControl, withOpenRouterMessageCacheControl } from "./agent-message-formats.mjs";
 import { ocWithChangedFiles } from "./oc-token-opt.mjs";
 import { renderHandoffInjection, saveCompactionHandoff } from "./agent-handoff-hook.mjs";
 
@@ -97,49 +97,83 @@ function createContextCompactor(env, deps) {
   const requestPlainCompletion = async (plainMessages, options = {}) => {
     const withTools = options.tools === true;
     const requestStartedAt = Date.now();
-    const headers2 = buildAgentRequestHeaders({ input2, codex, anthropic });
+    const promptCacheKey = env.promptCacheKey;
+    const headers2 = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey });
+    const cachePolicy = resolveProviderCachePolicy({
+      baseUrl: input2?.baseUrl,
+      apiKey: input2?.apiKey,
+      model: input2?.model,
+      protocol: anthropic ? "anthropic-messages" : env.responses ? (codex ? "codex-responses" : "openai-responses") : "chat-completions",
+      codex
+    });
     const noop = () => void 0;
     let completion2;
     if (anthropic) {
       const system = anthropicSystemPrompt(plainMessages);
+      const anthropicTools = withTools && env.anthropicTools?.length
+        ? env.anthropicTools.map((tool, index) => index === env.anthropicTools.length - 1 ? { ...tool, cache_control: { type: "ephemeral" } } : tool)
+        : [];
       completion2 = await requestModelStream(env.endpoint, headers2, JSON.stringify({
         model: input2.model,
-        messages: toAnthropicMessages(plainMessages),
-        ...system ? { system } : {},
-        ...withTools && env.anthropicTools?.length ? { tools: env.anthropicTools } : {},
+        messages: withAnthropicMessageCacheControl(toAnthropicMessages(plainMessages), 2),
+        ...system ? { system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] } : {},
+        ...anthropicTools.length ? { tools: anthropicTools } : {},
+        ...cachePolicy.sendAnthropicMetadataUserId && promptCacheKey ? { metadata: { user_id: promptCacheKey } } : {},
         max_tokens: Math.min(anthropicMaxOutputTokens, 16384),
         stream: true
       }), input2, fetchImpl, (response, timers) => parseAnthropicResponse(response, timers, noop, noop), "Anthropic Messages (context compaction)");
     } else if (env.responses) {
-      completion2 = await requestModelStream(env.endpoint, headers2, JSON.stringify({
+      const usageRouteKey = `${env.endpoint}\n${input2.model}`;
+      const withKey = Boolean(promptCacheKey) && (codex || cachePolicy.sendPromptCacheKeyBody) && !deps.promptCacheKeyUnsupportedRoutes?.has(usageRouteKey);
+      const respBody = (sendKey) => JSON.stringify({
         model: input2.model,
         instructions: codexInstructions(plainMessages),
         input: toCodexResponsesInput(plainMessages),
         ...withTools && env.codexTools?.length ? { tools: env.codexTools } : {},
         store: false,
         stream: true,
+        ...sendKey && promptCacheKey ? { prompt_cache_key: promptCacheKey } : {},
         ...responsesReasoningEffort ? { reasoning: { effort: "low" } } : {},
         ...codexServiceTier ? { service_tier: codexServiceTier } : {}
-      }), input2, fetchImpl, (response, timers) => parseCodexResponse(response, timers, noop, noop, codex), "OpenAI Responses (context compaction)");
+      });
+      try {
+        completion2 = await requestModelStream(env.endpoint, headers2, respBody(withKey), input2, fetchImpl, (response, timers) => parseCodexResponse(response, timers, noop, noop, codex), "OpenAI Responses (context compaction)");
+      } catch (error2) {
+        if (!withKey || input2.signal?.aborted || !deps.isPromptCacheKeyRejected?.(error2)) throw error2;
+        deps.promptCacheKeyUnsupportedRoutes?.add(usageRouteKey);
+        completion2 = await requestModelStream(env.endpoint, headers2, respBody(false), input2, fetchImpl, (response, timers) => parseCodexResponse(response, timers, noop, noop, codex), "OpenAI Responses (context compaction)");
+      }
     } else {
       // chat-gaps item6: 摘要请求同样要 usage（stream_options），提供商拒收时去掉重试并按路由记住（与主请求共用记录）
       const usageRouteKey = `${env.endpoint}\n${input2.model}`;
-      const chatBody = (includeUsage) => JSON.stringify({
+      const chatMsgs = cachePolicy.sendOpenRouterCacheControl ? withOpenRouterMessageCacheControl(plainMessages) : plainMessages;
+      const chatBody = (includeUsage, includeCacheKey) => JSON.stringify({
         model: input2.model,
-        messages: plainMessages,
+        messages: chatMsgs,
         // dsh-context-align item2: 走缓存的摘要请求与主请求同样的 thinking 设置和工具定义，保证前缀一致
         ...deepSeek ? { thinking: { type: withTools && env.deepSeekThinking ? "enabled" : "disabled" }, max_tokens: Math.min(withTools && env.deepSeekThinking ? 32768 : 8192, Math.max(1024, maxOutputTokens)) } : {},
         ...withTools && env.tools?.length ? { tools: env.tools } : {},
+        ...includeCacheKey && promptCacheKey && cachePolicy.sendPromptCacheKeyBody ? { prompt_cache_key: promptCacheKey } : {},
         stream: true,
         ...includeUsage ? { stream_options: { include_usage: true } } : {}
       });
       const usageAllowed = !deps.streamUsageUnsupportedRoutes?.has(usageRouteKey);
+      const sendChat = async (allowUsage) => {
+        const withKey = Boolean(promptCacheKey) && cachePolicy.sendPromptCacheKeyBody && !deps.promptCacheKeyUnsupportedRoutes?.has(usageRouteKey);
+        try {
+          return await requestChatCompletion(env.endpoint, headers2, chatBody(allowUsage, withKey), input2, fetchImpl, noop, noop);
+        } catch (error2) {
+          if (!withKey || input2.signal?.aborted || !deps.isPromptCacheKeyRejected?.(error2)) throw error2;
+          deps.promptCacheKeyUnsupportedRoutes?.add(usageRouteKey);
+          return await requestChatCompletion(env.endpoint, headers2, chatBody(allowUsage, false), input2, fetchImpl, noop, noop);
+        }
+      };
       try {
-        completion2 = await requestChatCompletion(env.endpoint, headers2, chatBody(usageAllowed), input2, fetchImpl, noop, noop);
+        completion2 = await sendChat(usageAllowed);
       } catch (error2) {
         if (!usageAllowed || input2.signal?.aborted || !deps.isStreamUsageOptionRejected?.(error2)) throw error2;
         deps.streamUsageUnsupportedRoutes?.add(usageRouteKey);
-        completion2 = await requestChatCompletion(env.endpoint, headers2, chatBody(false), input2, fetchImpl, noop, noop);
+        completion2 = await sendChat(false);
       }
     }
     // chat-gaps item6: 摘要请求也报用量（标记 compaction，扩展不拿它更新上下文圆环，但计入本轮花费）

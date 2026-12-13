@@ -4,6 +4,7 @@
 
 import { geminiToolSchema, isGeminiStyleTarget, restoreGeminiArguments } from "./gemini-schema.mjs";
 import { CONTEXT_EDIT_TOOL_NAME, contextEditToolDefinition, contextEditInstructions } from "./agent-context-edit.mjs"; // ctxedit-20261210:import
+import { ocSlimToolList } from "./oc-tool-slim.mjs"; // cache-all-20261214: slim native Chat tool definitions
 var MAX_API_TOOLS = 128;
 
 // tool-defer-step01: 工具多时只发核心工具的完整定义，其余只在 tool_search 的说明里列名字，
@@ -253,9 +254,10 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   for (const tool of listed.tools) {
     if (!tool.name || workspaceToolNames.has(tool.name)) continue;
     workspaceToolNames.add(tool.name);
+    // cache-all-20261214: Folder scope already lives in <runtime_context>; repeating it on every file tool wastes tokens and breaks tool-prefix cache on folder switch.
     workspaceTools.push({
       name: tool.name,
-      description: `${tool.description ?? ""} For this native Chat turn, file operations are confined to: ${(input2.workspaceRoots ?? [input2.workspaceRoot]).join(", ")}. Relative paths use the first folder.`,
+      description: tool.description ?? "",
       inputSchema: tool.inputSchema
     });
   }
@@ -286,12 +288,23 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   const deferMin = Number.isInteger(input2.deferToolsMin) && input2.deferToolsMin >= 0 ? input2.deferToolsMin : DEFER_TOOLS_MIN;
   const deferEnabled = input2.deferTools !== false && availableTools.length > deferMin;
   const isCoreTool = (tool) => tool.alwaysLoad === true || CORE_TOOL_NAMES.has(tool.name);
-  const advertisedTools = deferEnabled ? availableTools.filter(isCoreTool) : [...availableTools];
+  let advertisedTools = deferEnabled ? availableTools.filter(isCoreTool) : [...availableTools];
   const deferredTools = deferEnabled ? availableTools.filter((tool) => !isCoreTool(tool)) : [];
   if (deferredTools.length) {
     advertisedTools.push(toolSearchDefinition(deferredTools));
     advertisedTools.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     availableToolNames.add(TOOL_SEARCH_TOOL_NAME);
+  }
+  // cache-all-20261214: Slim native Chat tool schemas to a lean real-token budget (preserves every tool name, required param & enum; cuts ~70% prose overhead).
+  const slimChatBudget = Number.isFinite(input2.slimToolsBudget) && input2.slimToolsBudget >= 1e3 ? input2.slimToolsBudget : (deferEnabled ? 4500 : 6500);
+  if (input2.slimTools !== false && advertisedTools.length > 0) {
+    try {
+      const slimmed = ocSlimToolList(advertisedTools, { budgetTokens: slimChatBudget });
+      if (Array.isArray(slimmed?.tools) && slimmed.tools.length === advertisedTools.length) {
+        advertisedTools = slimmed.tools;
+      }
+    } catch {
+    }
   }
   // gemini-schema-20261125: Gemini 系目标（含 反重力/Antigravity 代理）只收 OpenAPI 子集，发送前把工具 schema 改写成兼容形式；
   // 目标识别不出来时，module-0029 在收到上游 400 后调用 enableGeminiSchemas() 原地改写并重试一次。
@@ -328,79 +341,30 @@ async function buildAgentToolCatalog(input2, client, fileToolRequestOptions) {
   const geminiSchemasActive = () => geminiSchemas.on;
   const restoreToolArguments = (name, args) => geminiSchemas.on ? restoreGeminiArguments(toolByName(name)?.inputSchema, args) : args;
   const editingInstructions = availableTools.length === 0 ? [
-    "No workspace, file, diagnostic, or terminal tools are available for this request. Answer directly from general knowledge, the conversation, and content the user already provided.",
-    "Do not ask to inspect the workspace, do not invent workspace facts, and do not claim that any file, command, diagnostic, or runtime state was checked."
+    "No workspace tools are available. Answer from general knowledge and provided context; never claim files or commands were checked."
   ] : availableToolNames.has("apply_patch") ? [
-    "Use apply_patch as the primary file editing tool. Read the relevant existing content before editing, and whenever read_files returned a version, pass it through apply_patch.expected_versions.",
-    "Prefer one apply_patch call containing all related edits across files. Use exact, sufficient unchanged context in each hunk; if a patch reports stale or ambiguous context, re-read and regenerate it rather than guessing.",
-    "Focused in-scope creates and ordinary updates may proceed. Small obviously disposable deletions such as test artifacts or scratch text records may proceed when they are genuinely low-risk. Other delete, move, or whole-file replacement operations require the exact target paths to be listed and explicit confirmation for that operation. An ordinary update also requires confirmation when it makes a threshold-crossing destructive rewrite; those thresholds are additional triggers, not the only ones. General edit/write permission is not blanket deletion permission. Do not split patches to evade that review or replace an expressible patch with shell editing.",
-    "After a patch, use read_files to verify the changed ranges when verification is useful. Do not use shell commands to edit files when apply_patch can express the change."
+    "Edit files with apply_patch (read first, pass expected_versions, batch related edits in one patch, avoid shell edits like sed -i). Confirm destructive deletes/moves/rewrites before acting; re-read on stale hunks."
   ] : [
-    // AllDe: 这里只陈述“本轮没有 apply_patch”，不再自称“只读聊天模式”——模式只由 modeInstructions 决定，
-    // 否则 Code 模式 + 缺少 apply_patch 时系统提示会同时出现 Code 模式与只读模式两种说法。
-    "No file editing tool (apply_patch) is available in this request, so do not modify files or claim that you modified them."
+    "No file editing tool (apply_patch) is available in this request; do not claim files were modified."
   ];
-  // AllDe: 工具说明只保留所提到的工具本轮确实发送了的条目，避免描述模型看不到参数定义的工具
+  // AllDe: 工具说明精简版，保留关键契约并大幅降低固定系统提示 token 占用
   const describedToolNames = ["list_directory", "find_files", "search_files", "read_files", "get_diagnostics", "lsp"];
   const toolInstructions = (availableTools.length > 0 ? [
-    "Only the tools provided in this request are available; never claim capabilities or tool results that are not present in this turn.",
-    "Answer directly when the request does not require workspace evidence or an action. Use tools only when they materially improve correctness or complete the requested workspace task.",
-    "Use list_directory when you know a directory and need a shallow view of what it contains. Use find_files instead for recursive filename/path-pattern discovery.",
-    "Use find_files when you know a filename, extension, or path shape but do not know the exact path. It searches paths only, never file contents. If the exact path is already known, skip find_files.",
-    "Batch independent path patterns together in one find_files call. Narrow broad discovery with path/exclude before increasing result limits.",
-    "After find_files identifies likely files, prefer search_files on those specific files instead of widening the search back to their parent directory unless cross-file search is actually needed.",
-    "Choose navigation by what you are locating: use find_files for file/path shapes, search_files for raw text/content, and lsp for code symbols and semantic relationships. After any of them locates the relevant implementation, use read_files for the actual source details.",
-    "Use lsp workspace_symbols/document_symbols when navigating named code symbols, definition/references/implementation for semantic relationships, and hover for type/signature/JSDoc information. Prefer lsp over grep when the question is about which symbol a use site actually resolves to.",
-    "LSP results depend on language providers and their currently active/open projects. Inspect lsp provider_state/project_anchor/project_anchor_source/warmup_performed/semantic_result_inconclusive metadata before interpreting an empty result. provider_state=ready means this call returned semantic data; provider_state=unknown means the public VS Code API could not distinguish no provider from no semantic result. project_anchor_source=explicit means the anchor came from the requested path; project_anchor_source=warmup_candidate means AllDe selected a heuristic file only to activate a likely language project and it must not be treated as a semantic hit. An empty workspace_symbols result is inconclusive and must never be treated as proof that a symbol does not exist. Retry with a useful path anchor when known, or fall back to search_files for exact symbol text.",
-    "Never use find_files to prove that a code symbol does or does not exist: find_files searches path names only, not declarations or file contents.",
-    "Use search_files when you need to locate code by file contents, strings, configuration, error text, or regex patterns, then use read_files to inspect the relevant ranges; do not pretend you searched or read files without calling tools.",
-    "search_files is literal by default. Use is_regex=true only when regex semantics are actually needed, and narrow broad searches with path/include/exclude.",
-    "If a tool returns an error or timeout, do not repeat the identical call unchanged. Narrow its scope, adjust the input, choose a more targeted tool, or explain the blocker.",
-    "find_files, search_files, and lsp locate different kinds of targets; none substitutes for read_files when implementation details are needed.",
-    "When several independent files or ranges are known, request them together in one read_files call.",
-    "For large files, prefer targeted line ranges and follow next_start_line only when needed.",
-    "Use get_diagnostics for structured editor/language-service errors and warnings, especially after edits or builds."
+    "Only call provided tools; answer directly when no workspace evidence is needed. Never repeat a failing call unchanged.",
+    "Use list_directory (shallow), find_files (paths/globs), search_files (literal text by default; is_regex=true for regex), lsp (symbols/refs/hover; empty may be inconclusive—fall back to search_files), read_files (batch independent files, use line ranges for large files), and get_diagnostics (post-edit checks)."
   ] : []).filter((line) => describedToolNames.every((name) => availableToolNames.has(name) || !new RegExp(`\\b${name}\\b`).test(line)));
   if (availableToolNames.has(CONTEXT_EDIT_TOOL_NAME)) toolInstructions.push(contextEditInstructions()); // ctxedit-20261210:instr
-  // tool-awareness-20261206: 工具地图 + 选工具规则。所有可用工具按能力分组写进系统提示，延迟加载的工具标 * 并附一句用途；
-  // 规则只提到本轮确实可用的工具。地图过长时先缩短用途说明，再只列名字。
+  // cache-all-20261214: Compact single-line-per-group <tool_map> (~400 tokens vs ~5200 tokens before).
   const ocPolicy = input2.subagentToolPolicy;
   const mapTools = availableTools.filter((tool) => tool.name !== TOOL_SEARCH_TOOL_NAME && (!ocPolicy || ocPolicy.full || ocPolicy.executable?.includes(tool.name)));
   if (mapTools.length) {
     const deferredNameSet = new Set(deferredTools.map((tool) => tool.name));
-    const mapHas = (name) => mapTools.some((tool) => tool.name === name);
-    const pick = (...names) => names.filter(mapHas);
-    const examples = [];
-    const screenTools = pick("see_now", "desktop_inspect", "desktop_windows");
-    if (screenTools.length) examples.push(`seeing the screen, a window or what the UI currently shows → ${screenTools.join(" / ")}`);
-    if (mapTools.some((tool) => /^desktop_(?:click|click_text|type|send_text|shortcut|scroll|move|uia|app|clipboard)$/.test(tool.name))) examples.push("clicking, typing, shortcuts, scrolling, launching apps or using the clipboard → the desktop_* control tools");
-    const webTools = pick("web_fetch", "web_search");
-    if (webTools.length) examples.push(`reading a web page or searching the web → ${webTools.join(" / ")}`);
-    const memoryTools = pick("handoff", "bridge_memory_recall", "bridge_memory_search", "bridge_memory_append");
-    if (memoryTools.length) examples.push(`remembering decisions, recalling earlier work or handing off → ${memoryTools.join(" / ")}`);
-    const askTools = pick("ask_user", "vscode_askQuestions", "bridge_ask_user");
-    if (askTools.length) examples.push(`a blocking question for the user → ${askTools[0]}`);
-    const delegateTools = pick("subagent", "subagent_fork", "bridge_delegate_task");
-    if (delegateTools.length) examples.push(`delegating independent work → ${delegateTools.join(" / ")}`);
-    const taskTools = pick("set_todos", "update_plan", "report_progress");
-    if (taskTools.length) examples.push(`task status and progress → ${taskTools.join(" / ")}`);
-    if (mapHas("present_files")) examples.push("showing finished result files to the user → present_files");
-    if (mapTools.some((tool) => /^(?:workflow|automation)_/.test(tool.name))) examples.push("repeatable or scheduled jobs → the workflow_* / automation_* tools");
-    const skillTools = pick("list_skills", "skill");
-    if (skillTools.length) examples.push(`work covered by an installed skill → ${skillTools.join(" / ")}`);
-    if (mapHas("bridge_batch")) examples.push("many independent tool calls at once → bridge_batch");
-    const fileTools = pick("read_files", "search_files", "find_files");
-    if (fileTools.length) examples.push(`reading or searching files inside this conversation's folders → ${fileTools.join(" / ")} rather than cat / grep / find`);
-    if (mapHas("apply_patch")) examples.push("editing files → apply_patch rather than sed -i / echo > / Set-Content");
-    let mapLines = ocToolMapLines(mapTools, deferredNameSet, 90);
-    if (mapLines.join("\n").length > 9e3) mapLines = ocToolMapLines(mapTools, deferredNameSet, 48);
-    if (mapLines.join("\n").length > 9e3) mapLines = ocToolMapLines(mapTools, deferredNameSet, 0);
+    const compactMapLines = ocGroupTools(mapTools).map(({ group, tools: list }) => {
+      const items = list.map((tool) => `${deferredNameSet.has(tool.name) ? "*" : ""}${tool.name}`);
+      return `[${group.id}] ${items.join(", ")}`;
+    });
     toolInstructions.push(
-      `Tool map: every tool in the <tool_map> below is real and callable in this turn, grouped by capability. Choose tools by what the task needs, not by habit.${deferredNameSet.size ? " Tools marked * have only their name sent so far: call tool_search with names=[...] (several names at once, or a prefix such as desktop_*) to load their full description and parameters before the first call." : ""}`,
-      ...examples.length ? [`When a dedicated tool exists for what you need, use it instead of re-creating it with run_command scripts (PowerShell, Python, curl, sed, grep) or asking the user to do it by hand: ${examples.join("; ")}.`] : [],
-      ...mapHas("run_command") ? ["A running command never blocks your other tools: start long jobs with run_command background=true (or let a foreground call time out into the background), keep working with other tools while it runs (for example look at the screen), and read its output later with get_command_output or wait."] : [],
-      `Before you say you cannot see, click, search, remember, schedule, ask or delegate something, or before you write a script for it, check the tool map${deferredTools.length ? "; if nothing obviously fits, call tool_search with a query in English or Chinese (for example screenshot / 截图, click / 点击, memory / 记忆, collaboration / 协作, workflow / 工作流)" : ""}.`,
-      ["<tool_map>", ...mapLines, "</tool_map>"].join("\n")
+      `Tool map (prefer dedicated tools over shell scripts; * = load schema via tool_search before first use):\n<tool_map>\n${compactMapLines.join("\n")}\n</tool_map>`
     );
   }
   // tool-defer-step01: 加载时追加到末尾（不重排），已发送过的前缀保持不变，利于前缀缓存。

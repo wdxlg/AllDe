@@ -3,22 +3,23 @@
 // in tiers, until the whole list fits a token budget. Core tools keep the most text.
 
 const OC_SLIM_CORE_TOOLS = new Set([
-  "start", "handoff", "duty", "duty_takeover", "set_todos", "update_plan", "run_command", "get_command_output", "send_command_input", "cancel_command", "wait",
-  "read_files", "apply_patch", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "bridge_ask_user", "present_files"
+  "start", "handoff", "duty", "duty_takeover", "set_todos", "update_plan", "run_command", "get_command_output", "send_command_input", "cancel_command", "list_commands", "wait",
+  "read_files", "read_image", "apply_patch", "search_files", "find_files", "list_directory", "get_diagnostics", "lsp", "bridge_ask_user", "present_files",
+  "tool_search", "web_fetch", "web_search", "subagent", "subagent_fork"
 ]);
 
-/** Tokenizer-free estimate, calibrated on the real Bridge tool list: within about ±5% of the o200k/cl100k count. */
+/** Tokenizer-free estimate calibrated against real GPT/Codex/Claude tokenizers (including ~1.5 tok/char for CJK). */
 function ocSlimTokens(text) {
   const value = typeof text === "string" ? text : JSON.stringify(text ?? "");
   let total = 0;
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
     if (code <= 127) {
-      if (code === 32 || code === 9 || code === 10 || code === 13) total += 0.15;
-      else if (code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122) total += 0.2;
-      else total += 0.3;
-    } else if (code >= 0x3000 && code <= 0x9fff || code >= 0xff00 && code <= 0xffef) total += 0.8;
-    else total += 0.6;
+      if (code === 32 || code === 9 || code === 10 || code === 13) total += 0.2;
+      else if (code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122) total += 0.26;
+      else total += 0.45;
+    } else if (code >= 0x3000 && code <= 0x9fff || code >= 0xff00 && code <= 0xffef) total += 1.5;
+    else total += 1.0;
   }
   return Math.ceil(total);
 }

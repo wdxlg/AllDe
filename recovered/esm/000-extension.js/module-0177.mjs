@@ -3870,8 +3870,8 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       let ocExtraPromptContext = "";
       let ocAgentsInstructions;
       let ocGlobRuleDirs = []; // glob-rules-20261210: 规则目录交给 agent-host，读 / 改到匹配文件时把带 globs 的规则附在工具结果里
-      // AllDe context-fixes step02: 记忆增量（简报缓存之后新增的条目）与任务卡按需创建策略放本轮用户消息，不改 system。
-      if (!textMerge && chatTaskPolicyEnabled) ocExtraPromptContext += `\n\n<task_card>\n${ocDutyTurn ? `On-demand task card: Do NOT call set_todos for casual chat, greetings, pure Q&A, or 1-2 quick read-only lookups—reply directly in text. When actually performing a task (file edits, commands, desktop actions, or 3+ step investigation/development), you MUST create a Simplified Chinese card via set_todos(new_task=true, task_title="...", todos=[...]) (batch it with your first work tool_calls or call via MCP), update progress as steps finish, and on completion pass final text + set_todos(lifecycle="completed") together in one duty_report.` : `On-demand task card: No task card has been created yet. Do NOT call set_todos for greetings, casual chat, pure Q&A/explanations, or 1-2 quick read-only lookups. Whenever you actually perform a task (editing/creating files, running commands/builds/tests/desktop actions, delegating subagents, or 3+ step investigation/debugging/development), you MUST call set_todos(new_task=true, task_title="...", todos=[...]) alongside your first work tool call, keep it updated as steps progress, and close it with lifecycle="completed" (or "blocked"/"cancelled" truthfully) before your final answer.`}\n</task_card>`;
+      // AllDe context-fixes step02 + cache-all-20261214: 任务卡策略与权限模式放进 modeInstructions（由 <runtime_context> 按变化去重，不再每轮重复塞进用户消息）
+      const ocTaskCardRuntimeNote = !textMerge && chatTaskPolicyEnabled ? `<task_card>\n${ocDutyTurn ? `On-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, or 3+ steps), create a Simplified Chinese card via set_todos(new_task=true, task_title, todos), update progress, and pass final text + set_todos(lifecycle="completed") together in one duty_report.` : `On-demand task card: Skip set_todos for greetings/Q&A/1-2 quick reads. For real tasks (edits, commands, desktop, subagents, or 3+ steps), call set_todos(new_task=true, task_title, todos) alongside your first work tool and close with lifecycle="completed"/"blocked"/"cancelled" before finishing.`}\n</task_card>` : "";
       if (typeof nativeAutomationContext?.memoryDelta === "string" && nativeAutomationContext.memoryDelta.trim()) ocExtraPromptContext += `\n\n<memory_delta>\n${nativeAutomationContext.memoryDelta.trim()}\n</memory_delta>`;
       // chat-task-context-20261210：Chat 规则组里「参考工作区任务卡」开着时，附上本工作区其他智能体任务卡的简报；没有卡就什么都不加
       try {
@@ -4329,8 +4329,14 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         } : {}),
         contextWindow: effectiveRuntimeModel.contextWindow,
         maxOutputTokens: effectiveRuntimeModel.maxOutputTokens,
-        // dsh-context-align item4: 会变的权限说明、「MCP 工具已变」提示放到本轮用户消息末尾，系统提示保持不变
-        prompt: (ocRoundPrompt ?? (branchPlan ? branchPlan.prompt : promptWithReferences(prompt, request.references))) + ocExtraPromptContext + (ocToolsChangedNote ? `\n\n<tools_changed>\n${ocToolsChangedNote}\n</tools_changed>` : "") + (ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""),
+        // cache-all-20261214: Stable per-conversation UUID v4 cache key for OpenAI/Codex/Responses/OpenRouter/xAI/Arena Model Assistant.
+        promptCacheKey: (() => {
+          const seed = ocSessionResourceString(request?.sessionResource) || chatTaskOwnerId || `${effectiveRuntimeModel.baseUrl || ""}|${effectiveModel || ""}|${workspaceRoot3 || ""}`;
+          const hex = import_node_crypto25.createHash("sha256").update(`allde-chat-cache-v1|${seed}`).digest("hex").slice(0, 32);
+          return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+        })(),
+        // dsh-context-align item4 + cache-all-20261214: <task_card>/<permission_mode> 移入 modeInstructions 由 <runtime_context> 自动去重，不再每轮重复进 prompt
+        prompt: (ocRoundPrompt ?? (branchPlan ? branchPlan.prompt : promptWithReferences(prompt, request.references))) + ocExtraPromptContext + (ocToolsChangedNote ? `\n\n<tools_changed>\n${ocToolsChangedNote}\n</tools_changed>` : ""),
         ...pastedImages.length ? { images: pastedImages } : {},
         workspaceRoot: workspaceRoot3,
         workspaceRoots,
@@ -4368,7 +4374,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         externalTools: [...requestTools.tools.map((tool) => ({ ...tool, contextCategory: "mcp" })), ...chatControlTools, ...ocCustomTools.definitions],
         modeInstructions: (textMerge ? "Multi-model merge: you are merging and verifying independent branch plans for one user question. Use read-only tools only to verify disputed facts. Never modify files or run terminal commands." : `${chatTaskPolicyEnabled ? (ocDutyTurn ? DUTY_TASK_PLANNING_NOTE : TASK_PLANNING_PRIORITY) + "\n\n" : ""}${selectedModeInstructions(request?.modeInstructions2?.content)}${folderInstructions ? `
 
-${folderInstructions}` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
+${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNote}` : ""}${ocPermissionNote.trim() ? `\n\n<permission_mode>\n${ocPermissionNote.trim()}\n</permission_mode>` : ""}`) + (nativeAutomationContext?.instructions ? "\n\n" + (!textMerge && typeof nativeAutomationContext.text === "string" && nativeAutomationContext.text.trim() ? nativeAutomationContext.instructions.replace(nativeAutomationContext.text, "\uFF08\u89C4\u5219\u6B63\u6587\u5728\u7CFB\u7EDF\u63D0\u793A\u8BCD\u7684 <rules> \u6BB5\uFF09") : nativeAutomationContext.instructions) : ""),
         checkpoint: ocRoundHistory ? void 0 : resumedCheckpoint?.checkpoint,
         // persona-step01: 规则中心生效的人设放进系统提示词（合并模式不带）
         persona: !textMerge && typeof nativeAutomationContext?.persona === "string" ? nativeAutomationContext.persona : "",

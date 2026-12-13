@@ -1254,7 +1254,7 @@ function ocToolHookWrap(input2, dependencies, emitTrace, fn) {
 }
 // dsh-context-align item5: 单个工具结果上限 12,500 token（dsh spill-policy maxInlineTokens）。超出部分完整写到临时文件，
 // 消息里保留头尾各一半 + 「[...]」+ 说明（省略字节数、文件位置、怎么读）。
-var OC_TOOL_RESULT_MAX_TOKENS = 12500;
+var OC_TOOL_RESULT_MAX_TOKENS = 5000;
 var OC_SPILL_GAP = "\n\n[...]\n\n";
 var ocSpillRoot;
 function ocSafeHead(text, length) {
@@ -1679,9 +1679,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     if (ocSubNode) Object.defineProperty(input2, "__ocSubagentNode", { value: ocSubNode, configurable: true, enumerable: false, writable: true });
     const restoredCheckpoint = usableCheckpoint(input2.checkpoint, input2, availableToolNames);
     const toolDefinitionTokens = advertisedTools.length ? estimatedTokens(advertisedTools.map((tool) => [tool.name, tool.description ?? "", tool.inputSchema ?? {}])) + 4 : 0;
-    const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages) }); /*meow:cfnote*/
+    const contextCompactor = createContextCompactor({ input2, fetchImpl, emitTrace, availableToolNames, toolDefinitionTokens, codex, anthropic, deepSeek, deepSeekThinking, tools, anthropicTools, codexTools, anthropicMaxOutputTokens, responsesReasoningEffort, codexServiceTier, maxOutputTokens, calibrated, usableContextWindow, keepRecentContextTokens, get messages() { return messages; }, get endpoint() { return endpoint; }, get responses() { return responses; }, get managedContextWindow() { return managedContextWindow; }, get promptCacheKey() { return promptCacheKey; } }, { requestModelStream, requestChatCompletion, contextHistoryHash, summarizeEvictedHistory, streamUsageUnsupportedRoutes, isStreamUsageOptionRejected, promptCacheKeyUnsupportedRoutes, isPromptCacheKeyRejected, writeHistoryTranscript: ocWriteHistoryTranscript, changedFilesNote: () => ocMeowChangedFilesNote(input2, messages) }); /*meow:cfnote*/
     const cs = contextCompactor.state;
     const { applyContextCheckpoint, contextCheckpointResult, currentContextTokens, requestPlainCompletion, compactContext } = contextCompactor;
+    let promptCacheKey;
     let messages;
     let firstStep;
     if (restoredCheckpoint) {
@@ -1691,30 +1692,58 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       messages = [];
       buildFreshTurnMessages(messages, { input2, cs, contextSettings, deepSeek, deepSeekThinking, anthropic, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint }, { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory });
       firstStep = 1;
-      // tool-awareness-20261206: 用户这条消息明显要用某类能力（看屏幕、操作桌面、记忆、协作…）时，本轮直接加载对应工具并在消息末尾提示一句
-      if (!input2.compactOnly && !isDutyModel && typeof applyToolIntent === "function") {
+      // cache-all-20261214: Disabled applyToolIntent per-turn tool preloading by default because mutating `tools`
+      // on keyword hits and shrinking it back on the next turn invalidates 100% of upstream prompt cache.
+      // Explicit tool_search still loads tools on demand and is deterministically replayed from history below.
+      if (input2.intentPreloadTools === true && !input2.compactOnly && !isDutyModel && typeof applyToolIntent === "function") {
         try {
           const ocIntentTools = applyToolIntent(cs.turnUserMessage, input2.prompt);
           if (ocIntentTools.length) console.error(`[tool-awareness] intent preload: ${ocIntentTools.join(",")}`);
         } catch {
         }
       }
-      // meow-borrow-20261125 item5c: clear superseded read_files results of older turns (cache-friendly steps, see ocDropStaleToolResults) /*meow:stale*/
+      // cache-all-20261214: Only run ocDropStaleToolResults when context is actually under pressure (>=50% of compaction threshold),
+      // so small/medium conversations never mutate earlier tool messages in-place and break prompt cache.
       if (ocTokenSettings.staleDrop && !input2.compactOnly && !isDutyModel) {
         try {
-          const ocDropped = ocDropStaleToolResults(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length, { everyTurns: ocTokenSettings.staleDropEveryTurns, minTokens: ocTokenSettings.staleDropMinTokens, estimate: estimatedTokens, root: input2.workspaceRoot });
-          if (ocDropped.count) console.error(`[agent-host] cleared ${ocDropped.count} superseded tool results (~${ocDropped.freed} tokens)`);
+          const ocPressureSpec = dshCompactSpec();
+          const ocStaleGate = !ocPressureSpec.error && ocPressureSpec.threshold > 0 ? Math.floor(ocPressureSpec.threshold * 0.5) : Math.floor(usableContextWindow() * 0.5);
+          if (currentContextTokens() >= ocStaleGate) {
+            const ocDropped = ocDropStaleToolResults(messages, cs.turnUserMessage ? messages.indexOf(cs.turnUserMessage) : messages.length, { everyTurns: ocTokenSettings.staleDropEveryTurns, minTokens: ocTokenSettings.staleDropMinTokens, estimate: estimatedTokens, root: input2.workspaceRoot });
+            if (ocDropped.count) console.error(`[agent-host] cleared ${ocDropped.count} superseded tool results (~${ocDropped.freed} tokens)`);
+          }
         } catch {
         }
       }
     }
-    // tool-defer-step01: 恢复的检查点里已调用过的延迟工具，先加载定义
-    for (const message of messages) for (const call of Array.isArray(message?.tool_calls) ? message.tool_calls : []) if (typeof call?.function?.name === "string") loadDeferredTools([call.function.name]);
+    // tool-defer-step01 + cache-all-20261214: 恢复的检查点或历史里已调用/已 tool_search 加载过的延迟工具，保持工具列表稳定不回缩
+    for (const message of messages) {
+      for (const call of Array.isArray(message?.tool_calls) ? message.tool_calls : []) {
+        if (typeof call?.function?.name === "string") loadDeferredTools([call.function.name]);
+      }
+      if (message?.role === "tool" && typeof message.content === "string" && /^Loaded \d+ tool\(s\);/m.test(message.content)) {
+        const names = [...message.content.matchAll(/^- ([a-zA-Z0-9_.:-]+):/gm)].map((m) => m[1]);
+        if (names.length) loadDeferredTools(names);
+      }
+    }
     // ctxedit-20261210:editor
     const ocContextEditor = availableToolNames.has(CONTEXT_EDIT_TOOL_NAME) ? createContextEditor({ messages, cs, contextWindow }) : void 0;
     if (ocContextEditor) cs.ocContextEditor = ocContextEditor;
-    // prompt-cache-step03: 同一端点+模型+工作区共用的缓存路由键（OpenAI 兼容 Chat Completions）
-    const promptCacheKey = anthropic || deepSeek || input2.promptCacheKey === false ? void 0 : typeof input2.promptCacheKey === "string" && input2.promptCacheKey.trim() ? input2.promptCacheKey.trim().slice(0, 64) : `oc-${(0, import_node_crypto.createHash)("sha256").update(JSON.stringify([input2.baseUrl ?? "", input2.model ?? "", input2.workspaceRoot ?? ""])).digest("hex").slice(0, 32)}`;
+    // cache-all-20261214: Deterministic per-conversation UUID v4 cache key for all providers (OpenAI/Codex/Responses/OpenRouter/xAI/Arena Model Assistant).
+    // Uses explicit input2.promptCacheKey if supplied (derived from chat session ID), else hashes [baseUrl, model, workspaceRoot, firstRealUserText].
+    promptCacheKey = input2.promptCacheKey === false ? void 0 : (() => {
+      const explicit = typeof input2.promptCacheKey === "string" ? input2.promptCacheKey.trim() : "";
+      if (explicit && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(explicit)) return explicit.toLowerCase();
+      let firstUserSeed = "";
+      for (let i = 1; i < messages.length; i += 1) {
+        if (messages[i]?.role === "user" && !isSyntheticUserMessage(messages[i])) {
+          firstUserSeed = contextTextOf(messages[i].content).slice(0, 512);
+          break;
+        }
+      }
+      const hex = (0, import_node_crypto.createHash)("sha256").update(explicit || JSON.stringify([input2.baseUrl ?? "", input2.model ?? "", input2.workspaceRoot ?? "", firstUserSeed])).digest("hex").slice(0, 32);
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    })();
     if (!cs.turnUserMessage) {
       for (let index = messages.length - 1; index >= 1; index -= 1) {
         if (messages[index]?.role === "user" && !isSyntheticUserMessage(messages[index])) {
@@ -1791,10 +1820,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
     // hark-texttool-retry-20261206: 工具调用写成普通文本时连续自动重试的次数（有真正的工具调用后清零）
     let ocTextToolRetryUsed = 0;
     // hark-auto-retry-20261206: 同一步连续出错的自动重试次数（模型某一步成功后清零）；值守模型是外部 AI，不重试
-    // fullauto-nonstop-20261208: 全自动不限重试次数；任何模型请求错误都重试（手动停止仍立即生效）
+    // fullauto-nonstop-20261208 + cache-all-20261214: 全自动保留强恢复，但限制连续失败重试上限（默认 10 次/步，成功后清零）防止死循环烧光额度
     const ocFullAuto = !isDutyModel && input2.fullAuto === true;
     let ocRepeatLoopRetries = 0;
-    const ocAutoRetryMax = isDutyModel ? 0 : ocFullAuto ? Infinity : boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
+    const ocAutoRetryMax = isDutyModel ? 0 : ocFullAuto ? OC_AUTO_RETRY_LIMIT : boundedInteger(input2.autoRetry, 0, 0, OC_AUTO_RETRY_LIMIT);
     let ocAutoRetryUsed = 0;
     const ocTextToolRetryMax = Math.max(1, ocAutoRetryMax);
     // hark-retry-dedup-20261206: 回复中途断开后重试——断开前已经显示给用户的文本（重试成功后并入这一步的回复），
@@ -1889,14 +1918,15 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       const checkpoint = createAgentCheckpoint(input2, messages, step, toolNames);
       input2.onCheckpoint?.(checkpoint);
-      const headers = buildAgentRequestHeaders({ input2, codex, anthropic });
+      const headers = buildAgentRequestHeaders({ input2, codex, anthropic, promptCacheKey });
       const availableOutputTokens = deepSeek ? contextWindow - estimatedTokens({ messages, tools }) - 1024 : 0;
       if (deepSeek && availableOutputTokens < 1) {
         throw new Error("The DeepSeek request exceeds the configured context window after reserving response space.");
       }
-      const requestParams = () => ({ input2, messages, promptToolMode, availableTools: advertisedTools, deepSeek, thinking, maxOutputTokens, availableOutputTokens, deepSeekReasoningEffort, genericReasoningEffort, tools, deepSeekThinking, anthropicMaxOutputTokens, anthropicThinkingEnabled, anthropicThinkingBudget, anthropicTools, responsesReasoningEffort, codexServiceTier, codexTools });
-      const chatBody = (includeUsage = false, includeCacheKey = false) => ocWithModelExtras(input2, codex, buildChatRequestBody({ ...requestParams(), promptCacheKey }, includeUsage, includeCacheKey));
-      const requestBody = anthropic ? ocWithModelExtras(input2, codex, buildAnthropicRequestBody(requestParams())) : responses ? ocWithModelExtras(input2, codex, buildResponsesRequestBody(requestParams())) : chatBody();
+      const requestParams = () => ({ input2, messages, promptToolMode, availableTools: advertisedTools, deepSeek, thinking, maxOutputTokens, availableOutputTokens, deepSeekReasoningEffort, genericReasoningEffort, tools, deepSeekThinking, anthropicMaxOutputTokens, anthropicThinkingEnabled, anthropicThinkingBudget, anthropicTools, responsesReasoningEffort, codexServiceTier, codexTools, codex, promptCacheKey });
+      const chatBody = (includeUsage = false, includeCacheKey = false) => ocWithModelExtras(input2, codex, buildChatRequestBody(requestParams(), includeUsage, includeCacheKey));
+      const responsesBody = (includeCacheKey = true) => ocWithModelExtras(input2, codex, buildResponsesRequestBody(requestParams(), includeCacheKey));
+      const requestBody = anthropic ? ocWithModelExtras(input2, codex, buildAnthropicRequestBody(requestParams())) : responses ? responsesBody(true) : chatBody();
       let completion;
       let streamedOutput = false;
       const stepStartedAt = Date.now();
@@ -2063,15 +2093,33 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             "Anthropic Messages"
           );
         } else if (responses) {
-          completion = await requestModelStream(
-            endpoint,
-            headers,
-            JSON.stringify(requestBody),
-            input2,
-            fetchImpl,
-            (response, timers) => parseCodexResponse(response, timers, onContentDelta, onReasoningDelta, codex),
-            "OpenAI Responses"
-          );
+          const respRouteKey = `${endpoint}\n${input2.model}`;
+          const withRespKey = Boolean(promptCacheKey) && !promptCacheKeyUnsupportedRoutes.has(respRouteKey);
+          try {
+            completion = await requestModelStream(
+              endpoint,
+              headers,
+              JSON.stringify(responsesBody(withRespKey)),
+              input2,
+              fetchImpl,
+              (response, timers) => parseCodexResponse(response, timers, onContentDelta, onReasoningDelta, codex),
+              "OpenAI Responses"
+            );
+          } catch (respErr) {
+            if (!withRespKey || streamedOutput || input2.signal?.aborted || respErr instanceof ModelStreamTimeoutError || !isPromptCacheKeyRejected(respErr)) throw respErr;
+            if (promptCacheKeyUnsupportedRoutes.size >= 64) promptCacheKeyUnsupportedRoutes.delete(promptCacheKeyUnsupportedRoutes.values().next().value);
+            promptCacheKeyUnsupportedRoutes.add(respRouteKey);
+            console.error(`[prompt-cache] ${input2.model} (responses) rejected prompt_cache_key; retrying without it and remembering this route`);
+            completion = await requestModelStream(
+              endpoint,
+              headers,
+              JSON.stringify(responsesBody(false)),
+              input2,
+              fetchImpl,
+              (response, timers) => parseCodexResponse(response, timers, onContentDelta, onReasoningDelta, codex),
+              "OpenAI Responses"
+            );
+          }
         } else {
           completion = await requestChatOrPrompt(endpoint);
         }
@@ -2121,8 +2169,8 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
           step -= 1;
           continue;
         } else {
-          // fullauto-nonstop-20261208: 全自动下输出循环不结束本轮：丢掉重复的输出，提醒模型换个方式接着做
-          if (error2?.code === "OC_REPEAT_LOOP" && ocFullAuto && !input2.signal?.aborted) {
+          // fullauto-nonstop-20261208 + cache-all-20261214: 全自动下输出循环最多重试 3 次，避免死循环烧额度
+          if (error2?.code === "OC_REPEAT_LOOP" && ocFullAuto && ocRepeatLoopRetries < 3 && !input2.signal?.aborted) {
             ocDropRetryNote();
             ocShownThisAttempt = "";
             ocRepeatLoopRetries += 1;
@@ -2315,14 +2363,10 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
             continue;
           }
         }
-        // present-files: 参照 WorkBuddy（关键结果必须先 present_files 再结束）——新建了交付类文件却没交付时，提醒一次再继续
-        console.error(`[present-files] end-of-turn deliverables=${ocCreatedDeliverables.size} presented=${ocPresentedFiles} reminded=${ocPresentReminded} sub=${!!input2.subagentNode} hasTool=${availableToolNames.has("present_files")}`);
-        if (!ocPresentReminded && !ocPresentedFiles && !input2.subagentNode && ocCreatedDeliverables.size && availableToolNames.has("present_files")) {
+        // cache-all-20261214: Do not force an extra full-context LLM round-trip on present_files unless explicitly opted in
+        // (extra turn re-sends the entire accumulated context just to render an artifact card).
+        if (input2.presentFilesRemind === true && !ocPresentReminded && !ocPresentedFiles && !input2.subagentNode && ocCreatedDeliverables.size && availableToolNames.has("present_files")) {
           ocPresentReminded = true;
-          try {
-            loadDeferredTools(["present_files"]);
-          } catch {
-          }
           messages.push({
             role: "assistant",
             content: typeof message.content === "string" ? message.content : message.content ?? "",
@@ -2568,13 +2612,12 @@ async function runOpenAICompatibleAgent(input2, dependencies = {}) {
       }
       if (!ocTaskCardActive && ocTaskCardNudgeIndex >= 0 && availableToolNames.has("set_todos") && !input2.subagentNode && !input2.subagentToolPolicy) {
         const totalWork = ocTaskActionCount + ocTaskReadCount;
-        const firstTrigger = ocTaskNudgeCount === 0 && (ocTaskActionCount >= 1 || ocTaskReadCount >= 3);
-        const secondTrigger = ocTaskNudgeCount === 1 && totalWork - ocTaskNudgeAtTotal >= 3;
-        if (firstTrigger || secondTrigger) {
+        // cache-all-20261214: Only nudge once for genuine multi-step work (>=2 mutations or >=5 reads), and never mutate `tools` mid-turn.
+        const firstTrigger = ocTaskNudgeCount === 0 && (ocTaskActionCount >= 2 || ocTaskReadCount >= 5);
+        if (firstTrigger) {
           ocTaskNudgeCount += 1;
           ocTaskNudgeAtTotal = totalWork;
-          try { loadDeferredTools(["set_todos"]); } catch {}
-          ocTaskCardNudgeText = "\n\n<system-reminder>\n【AllDe 任务卡提醒】你已开始执行实际任务操作，但尚未建立本轮任务卡。请在下一步立即调用 set_todos(new_task=true, task_title=\"...\", todos=[...]) 建立简洁的简体中文任务卡（最多一个 in_progress）并随进度更新，结束前如实提交 completed / blocked / cancelled。\n</system-reminder>";
+          ocTaskCardNudgeText = "\n\n<system-reminder>\n【AllDe 任务卡提醒】已进入多步任务执行，请顺手调用 set_todos(new_task=true, task_title=\"...\", todos=[...]) 建立简体中文任务卡并在结束前提交终态。\n</system-reminder>";
         }
       }
       for (let ocDoneIdx = 0; ocDoneIdx < completedCalls.length; ocDoneIdx++) {
