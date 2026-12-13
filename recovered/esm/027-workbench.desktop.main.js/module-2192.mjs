@@ -921,7 +921,24 @@ var ModelPickerWidget = class extends Disposable {
     }
     const name = this._selectedModel ? getLanguageModelDisplayNameWithSubscriptionSource(this._selectedModel) : void 0;
     const pickerModelsNow = this._getPickerModels();
-    const isSelectedGone = Boolean(this._selectedModel && !pickerModelsNow.some((m) => m.identifier === this._selectedModel.identifier) && (this._languageModelsService.hasResolvedVendor?.(this._selectedModel.metadata?.vendor ?? "allde") !== false));
+    let isSelectedGone = Boolean(this._selectedModel && !pickerModelsNow.some((m) => m.identifier === this._selectedModel.identifier) && (this._languageModelsService.hasResolvedVendor?.(this._selectedModel.metadata?.vendor ?? "allde") !== false));
+    // model-rebind-20261213: 原模型所在的提供商被重新导入（id 变了）但同名模型还在，自动切到现在那个，不再标红显示不可用
+    if (isSelectedGone && !this._ocRebinding) {
+      const ocRaw = (id) => { const s = String(id || ""); const i = s.indexOf("::"); if (i < 0 || !/(^|\/)managed-/.test(s.slice(0, i))) return ""; try { return decodeURIComponent(s.slice(i + 2)); } catch { return s.slice(i + 2); } };
+      const raw = ocRaw(this._selectedModel.identifier);
+      if (raw) {
+        const same = pickerModelsNow.filter((m) => m.identifier !== this._selectedModel.identifier && ocRaw(m.identifier) === raw);
+        const detail = this._selectedModel.metadata?.detail;
+        const byDetail = detail ? same.filter((m) => m.metadata?.detail === detail) : [];
+        const repl = byDetail.length === 1 ? byDetail[0] : same.length === 1 ? same[0] : void 0;
+        if (repl) {
+          this._ocRebinding = true;
+          this._selectedModel = repl;
+          isSelectedGone = false;
+          queueMicrotask(() => { try { this._onDidChangeSelection.fire(repl); } finally { this._ocRebinding = false; } });
+        }
+      }
+    }
     const { reason, activating, genericNoModels, noModels: noModelsAvailable } = this._availability();
     const restrictedMode = reason === "restricted" /* Restricted */;
     const setupRequired = reason === "setupRequired" /* SetupRequired */;

@@ -2530,7 +2530,14 @@ var AllDeLanguageModelProvider = class {
         resolved = this.runtimeModels.get(modelId);
       }
       if (!resolved) {
-        if (normalizedId.includes(MODEL_ID_SEPARATOR)) return void 0;
+        // model-rebind-20261213: 提供商被重新导入后 id 变了（managed-旧id::模型），按同名模型找现在唯一的那一个，不再报模型不可用
+        if (!resolved && /^managed-/.test(normalizedId)) {
+          const sep = normalizedId.indexOf(MODEL_ID_SEPARATOR);
+          const tail = sep > 0 ? normalizedId.slice(sep) : "";
+          const hits = tail ? [...this.runtimeModels.keys()].filter((k) => k.startsWith("managed-") && k.endsWith(tail) && k !== normalizedId) : [];
+          if (hits.length === 1) resolved = this.runtimeModels.get(hits[0]);
+        }
+        if (!resolved && normalizedId.includes(MODEL_ID_SEPARATOR)) return void 0;
         resolved = await this.legacyRuntimeModel(normalizedId);
       }
     } else if (this.providerMode === "api") {

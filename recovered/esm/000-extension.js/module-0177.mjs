@@ -4918,17 +4918,31 @@ function ocLocalizeRemoteImages(base) {
   const run = (fn) => { if (!busy) { try { fn(); } catch {} return; } queue = queue.then(() => { try { fn(); } catch {} }); };
   const emit = (text) => { if (text) run(() => base.markdown(text)); };
   const save = async (url) => {
-    let buf;
+    let buf, ctype = "";
     const dm = /^data:[^,]*;base64,(.*)$/s.exec(url);
     if (dm) buf = Buffer.from(dm[1], "base64");
     else if (/^data:/i.test(url)) throw new Error("unsupported data url");
-    else { const res = await fetch(url, { signal: AbortSignal.timeout(60e3) }); if (!res.ok) throw new Error("HTTP " + res.status); buf = Buffer.from(await res.arrayBuffer()); }
-    const ext = buf[0] === 255 && buf[1] === 216 ? "jpg" : buf[0] === 82 && buf[1] === 73 && buf.slice(8, 12).toString() === "WAVE" ? "wav" : buf[0] === 82 && buf[1] === 73 ? "webp" : buf[0] === 71 && buf[1] === 73 ? "gif" : buf[0] === 137 && buf[1] === 80 ? "png" : buf.slice(4, 8).toString() === "ftyp" ? "mp4" : buf.slice(0, 4).toString() === "OggS" ? "ogg" : buf.slice(0, 3).toString() === "ID3" ? "mp3" : buf.slice(0, 4).toString() === "\x1aE\xdf\xa3" ? "webm" : "";
-    if (!ext) throw new Error("not media");
+    else {
+      // media-retry-20261213: 生图返回的签名链接偶尔刚生成还取不到或网络抖动，重试几次；失败原因写到日志，不再悄悄变成一个会过期的远程链接
+      let lastErr;
+      for (let attempt = 0; attempt < 4 && !buf; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+        try {
+          const res = await fetch(url, { signal: AbortSignal.timeout(60e3) });
+          if (!res.ok) { lastErr = new Error("HTTP " + res.status); if (res.status === 400 || res.status === 401) break; continue; }
+          buf = Buffer.from(await res.arrayBuffer());
+          ctype = String(res.headers.get("content-type") || "").toLowerCase();
+        } catch (e) { lastErr = e; }
+      }
+      if (!buf) { try { console.warn("[allde] media localize failed:", String(lastErr?.message || lastErr), url.slice(0, 160)); } catch {} throw lastErr || new Error("download failed"); }
+    }
+    const ext = buf[0] === 255 && buf[1] === 216 ? "jpg" : buf[0] === 82 && buf[1] === 73 && buf.slice(8, 12).toString() === "WAVE" ? "wav" : buf[0] === 82 && buf[1] === 73 ? "webp" : buf[0] === 71 && buf[1] === 73 ? "gif" : buf[0] === 137 && buf[1] === 80 ? "png" : buf.slice(4, 8).toString() === "ftyp" ? "mp4" : buf.slice(0, 4).toString() === "OggS" ? "ogg" : buf.slice(0, 3).toString() === "ID3" ? "mp3" : buf.slice(0, 4).toString() === "\x1aE\xdf\xa3" ? "webm" : ""
+    const ext2 = ext || ({ "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/ogg": "ogg" })[ctype.split(";")[0].trim()] || "";
+    if (!ext2) throw new Error("not media");
     const root = (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri?.fsPath;
     const dir = root ? import_node_path_mm.default.join(root, ".allde", "images") : import_node_path_mm.default.join(import_node_os_mm.default.tmpdir(), "allde-images");
     import_node_fs_mm.default.mkdirSync(dir, { recursive: true });
-    const file = import_node_path_mm.default.join(dir, (["png", "jpg", "gif", "webp"].includes(ext) ? "image-" : "media-") + new Date().toISOString().replace(/[:.]/g, "-") + "-" + Math.random().toString(36).slice(2, 6) + "." + ext);
+    const file = import_node_path_mm.default.join(dir, (["png", "jpg", "gif", "webp"].includes(ext2) ? "image-" : "media-") + new Date().toISOString().replace(/[:.]/g, "-") + "-" + Math.random().toString(36).slice(2, 6) + "." + ext2);
     import_node_fs_mm.default.writeFileSync(file, buf);
     return vscode19.Uri.file(file);
   };
