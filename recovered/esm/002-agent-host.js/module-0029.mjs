@@ -77,11 +77,11 @@ var MAX_GENERIC_HISTORY_ITEMS = 40;
 
 // split-0029-step05: MAX_UNAVAILABLE_TOOL_ATTEMPTS / patchTargetPaths / toolFailureText 在 agent-tool-exec.mjs
 
-var DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS = 9e4;
+var DEFAULT_MODEL_FIRST_TOKEN_TIMEOUT_MS = 18e4;
 
-var DEFAULT_MODEL_IDLE_TIMEOUT_MS = 6e4;
+var DEFAULT_MODEL_IDLE_TIMEOUT_MS = 12e4;
 
-var DEFAULT_MODEL_TOTAL_TIMEOUT_MS = 6e5;
+var DEFAULT_MODEL_TOTAL_TIMEOUT_MS = 9e5;
 
 var MAX_MODEL_TIMEOUT_MS = 9e7; // duty-grace-cap-20261128: 值守模型要按断线保留时间等（最长 24 小时）
 
@@ -461,7 +461,15 @@ var ModelRequestTimeoutController = class {
     this.markActivity();
   }
   markActivity() {
-    if (!this._hasFirstToken) return;
+    if (!this._hasFirstToken) {
+      if (this.firstTokenTimer) clearTimeout(this.firstTokenTimer);
+      this.firstTokenTimer = setTimeout(() => {
+        if (!this.controller.signal.aborted) {
+          this.controller.abort(new ModelStreamTimeoutError("first_token", this.settings.firstTokenMs, this.attempt));
+        }
+      }, this.settings.firstTokenMs);
+      return;
+    }
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => {
       if (!this.controller.signal.aborted) {

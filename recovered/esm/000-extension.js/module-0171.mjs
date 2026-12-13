@@ -84,13 +84,13 @@ var ANTHROPIC_EFFORT_THINKING_BUDGETS = {
   ultra: 32768
 };
 
-var DEFAULT_TIMEOUT_MS2 = 12e4;
+var DEFAULT_TIMEOUT_MS2 = 18e4;
 
-var DEFAULT_FIRST_TOKEN_TIMEOUT_MS = 9e4;
+var DEFAULT_FIRST_TOKEN_TIMEOUT_MS = 18e4;
 
-var DEFAULT_IDLE_TIMEOUT_MS = 6e4;
+var DEFAULT_IDLE_TIMEOUT_MS = 12e4;
 
-var DEFAULT_TOTAL_TIMEOUT_MS = 6e5;
+var DEFAULT_TOTAL_TIMEOUT_MS = 9e5;
 // unlimit-2: no upper bound on user-provided output/tool-call values; Anthropic (max_tokens is mandatory)
 // uses the model's own limit when known (discovered / dsh catalog), otherwise this large value.
 var OC_NO_UPPER_LIMIT = Number.MAX_SAFE_INTEGER;
