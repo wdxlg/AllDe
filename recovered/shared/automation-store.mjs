@@ -1276,6 +1276,8 @@ export class AutomationService {
     const targetIds=this.targetIds(args,owner);
     for(const id of targetIds){
       const rules=this.effective(id,owner),key=this.key(owner,id);
+      /* native-rules-autoack-20261214: 应用内 Chat（native-chat:，非协作执行器）没有 start/确认工具可调；路径落到其他已登记工作区时自动确认该作用域规则，不再卡死在 RULES_ACK_REQUIRED（职位/只读/受限检查照常） */
+      if(String(owner||'').startsWith('native-chat:')&&!String(owner).startsWith('native-chat:automation:')&&!this.isAcknowledged(owner,id,rules.rules_hash)){try{this.issued.set(key,rules.rules_hash);await this.acknowledge(owner,id,rules.rules_hash);}catch{}}
       /* hark-persona-task-20261129: 协作执行器（原生）改人设后不必重新确认，规则本身变了才拦 */
       if(!(String(owner||'').startsWith('native-chat:automation:')?this.isTaskRulesAcknowledged(owner,id,rules):this.isAcknowledged(owner,id,rules.rules_hash))){
         const readArguments={workspace_id:id};
