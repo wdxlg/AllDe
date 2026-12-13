@@ -930,7 +930,8 @@ var ModelPickerWidget = class extends Disposable {
         const same = pickerModelsNow.filter((m) => m.identifier !== this._selectedModel.identifier && ocRaw(m.identifier) === raw);
         const detail = this._selectedModel.metadata?.detail;
         const byDetail = detail ? same.filter((m) => m.metadata?.detail === detail) : [];
-        const repl = byDetail.length === 1 ? byDetail[0] : same.length === 1 ? same[0] : void 0;
+        // 同一提供商（重新导入后编号变了）还有这个模型就用它；没有的话换到其他还有同名模型的提供商
+        const repl = byDetail[0] ?? same[0];
         if (repl) {
           this._ocRebinding = true;
           this._selectedModel = repl;

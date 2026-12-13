@@ -2535,7 +2535,7 @@ var AllDeLanguageModelProvider = class {
           const sep = normalizedId.indexOf(MODEL_ID_SEPARATOR);
           const tail = sep > 0 ? normalizedId.slice(sep) : "";
           const hits = tail ? [...this.runtimeModels.keys()].filter((k) => k.startsWith("managed-") && k.endsWith(tail) && k !== normalizedId) : [];
-          if (hits.length === 1) resolved = this.runtimeModels.get(hits[0]);
+          if (hits.length) resolved = this.runtimeModels.get(hits[0]);
         }
         if (!resolved && normalizedId.includes(MODEL_ID_SEPARATOR)) return void 0;
         resolved = await this.legacyRuntimeModel(normalizedId);
