@@ -548,6 +548,21 @@ function rememberOcDisclosureOpen(key, open) {
   }
 }
 
+// 看不见的非 step 节点（空占位、已隐藏的部件）不应把相邻 step 分成多组
+function ocIsInvisibleChronoNode(node) {
+  try {
+    if (!node) return true;
+    if (node.nodeType === 3) return !String(node.textContent || "").trim();
+    if (node.nodeType !== 1) return true;
+    if (node.hidden) return true;
+    const win = node.ownerDocument?.defaultView;
+    const cs = win?.getComputedStyle ? win.getComputedStyle(node) : void 0;
+    if (cs && (cs.display === "none" || cs.visibility === "hidden")) return true;
+    if (String(node.textContent || "").trim()) return false;
+    return !node.querySelector("img,video,audio,canvas,svg,iframe,input,textarea,button,select,.codicon");
+  } catch { return false; }
+}
+
 function formatCompletedResponseDisclosureLabel(stepCount, elapsedMs) {
   const elapsed = formatChatResponseElapsedTime(elapsedMs);
   if (stepCount === 1) {
@@ -4423,11 +4438,11 @@ var ChatListItemRenderer = class extends Disposable {
       const running = ocIsRunningTaskNode(node);
       const group = tool && !tool.classList.contains("state-running") && !node.querySelector(".oc-activity-inline-visual")
         ? (tool.classList.contains("kind-terminal") ? "terminal" : tool.classList.contains("kind-files") ? "files" : "") : "";
-      return { node, outside: outsideRoots.has(node), running, group, error: !!tool?.classList.contains("state-error") };
+      return { node, outside: outsideRoots.has(node), running, group, error: !!tool?.classList.contains("state-error"), inv: outsideRoots.has(node) && ocIsInvisibleChronoNode(node) };
     });
     const prevLayout = templateData._ocChronoToolLayout;
     const layoutChanged = !prevLayout || prevLayout.length !== layout.length || layout.some((n, i) => {
-      const p = prevLayout[i]; return p.node !== n.node || p.outside !== n.outside || p.running !== n.running || p.group !== n.group || p.error !== n.error;
+      const p = prevLayout[i]; return p.node !== n.node || p.outside !== n.outside || p.running !== n.running || p.group !== n.group || p.error !== n.error || p.inv !== n.inv;
     });
     if (layoutChanged) {
       ocUnwrapToolBatchGroups(templateData.value);
@@ -4439,12 +4454,16 @@ var ChatListItemRenderer = class extends Disposable {
     const segments = [];
     let run = [];
     let runningRun = [];
+    let invisibleTail = [];
     const flushRun = () => {
-      if (!run.length) return;
-      const sc = getVisibleCompletedResponseItemCount(run);
-      if (sc >= 1) segments.push({ type: "disclosure", nodes: run, stepCount: sc });
-      else for (const n of run) segments.push({ type: "outside", node: n });
+      if (run.length) {
+        const sc = getVisibleCompletedResponseItemCount(run);
+        if (sc >= 1) segments.push({ type: "disclosure", nodes: run, stepCount: sc });
+        else for (const n of run) segments.push({ type: "outside", node: n });
+      }
+      for (const n of invisibleTail) segments.push({ type: "outside", node: n });
       run = [];
+      invisibleTail = [];
     };
     const flushRunning = () => {
       if (!runningRun.length) return;
@@ -4452,9 +4471,13 @@ var ChatListItemRenderer = class extends Disposable {
       runningRun = [];
     };
     for (const node of allTopNodes) {
-      if (ocIsRunningTaskNode(node)) {
+      if (ocIsRunningTaskNode(node) && run.length && ocIsInvisibleChronoNode(node)) {
+        invisibleTail.push(node);
+      } else if (ocIsRunningTaskNode(node)) {
         flushRun();
         runningRun.push(node);
+      } else if (outsideRoots.has(node) && run.length && ocIsInvisibleChronoNode(node)) {
+        invisibleTail.push(node);
       } else if (outsideRoots.has(node)) {
         flushRun();
         flushRunning();
