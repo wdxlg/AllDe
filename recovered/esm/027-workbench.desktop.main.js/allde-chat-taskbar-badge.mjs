@@ -76,6 +76,14 @@ function sessionActivityStamp(session, chatModel) {
   const reqs = safeCall(() => chatModel?.getRequests?.(), void 0);
   const liveReqCount = Array.isArray(reqs) ? reqs.length : void 0;
   const lastReqId = Array.isArray(reqs) && reqs.length ? String(reqs[reqs.length - 1]?.id ?? "") : "";
+  // hark-seenfix-20261214: 有 ChatModel 时用最后一条请求/回复自身的时间。chatModel.timing.lastRequestEnded
+  // 含 _updatedAt（改标题、切模型、保存都会刷新），会把已看过的对话误判为有新活动。
+  if (Array.isArray(reqs) && reqs.length) {
+    const last = reqs[reqs.length - 1];
+    const reqStart = Number(last?.timestamp ?? 0) || 0;
+    const respEnd = Number(last?.response?.completedAt ?? last?.response?.timestamp ?? 0) || 0;
+    return { startedAt: reqStart || startedAt, endedAt: respEnd || (reqStart ? 0 : endedAt), createdAt, liveReqCount, lastReqId };
+  }
   return { startedAt, endedAt, createdAt, liveReqCount, lastReqId };
 }
 
@@ -107,6 +115,14 @@ function isSessionSeen(key, session, chatModel) {
   const seen = SEEN.get(key);
   if (!seen) return false;
   const stamp = sessionActivityStamp(session, chatModel);
+  if (stamp.liveReqCount === void 0) {
+    // hark-seenfix-20261214: 对话关闭后 ChatModel 已释放，时间改由会话列表索引提供（最后消息时间，通常比
+    // 请求开始时间晚），与打开时记下的模型时间不是同一口径。逐项比较会把刚看过的对话又判成未看（关闭后
+    // 列表刷新时红/绿又回来）。这里只看有没有比"看过的时候"更晚的活动。
+    const act = Math.max(stamp.startedAt, stamp.endedAt);
+    const base = Math.max(seen.startedAt, seen.endedAt, seen.seenAt);
+    return !(act > base + 2e3);
+  }
   if (stamp.lastReqId && seen.lastReqId && stamp.lastReqId !== seen.lastReqId) {
     return false;
   }
