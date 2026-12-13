@@ -5,7 +5,7 @@ import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 // AllDe context-default-dsh: 提供商编辑器里“未填窗口按多少计算”的提示与运行时用同一份 dsh 目录
 import { DSH_CONTEXT_CATALOG_JSON, DSH_OUTPUT_CATALOG_JSON } from "./module-0174.mjs";
 import { OC_QUICK_PROVIDER_PRESETS, arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
-import { clearAllDeUsageLedger, fetchArenaOverview, fetchProviderQuota, getCachedProviderInsight, sanitizeArenaOverviewForUi } from "./provider-insights.mjs";
+import { buildQuotaChipView, clearAllDeUsageLedger, fetchArenaOverview, fetchProviderQuota, getCachedProviderInsight, sanitizeArenaOverviewForUi } from "./provider-insights.mjs";
 import { OC_INSIGHTS_CSS, OC_INSIGHTS_JS } from "./provider-insights-ui.mjs";
 import { listAiSkills, setAiSkillsEnabled, setAiSkillEnabled, createAiSkill, importAiSkillFolder, deleteAiSkill, listAiPlugins, readAiPluginState, pluginsDirectory, setAiPluginEnabled, addAiPluginSource, installMarketplacePlugin, listMarketplace, removeMarketplace, updateAiPlugin, uninstallAiPlugin, searchOnlineSkills, installOnlineSkill, searchOnlinePlugins, installOnlinePlugin, searchMcpServers, installMcpServer, installedMcpNames, searchOpenVsx } from "./ai-plugins.mjs";
 
@@ -1389,6 +1389,32 @@ async function getAllDeProvidersInsightsSummary(context, force = false) {
     quickPresets: OC_QUICK_PROVIDER_PRESETS,
     providers
   };
+}
+
+// hark-quota-chip-20261214: 对话输入框右下角额度指示——按所选模型的运行配置找到提供商（提供商管理里的 managed-<id>，否则默认/内置配置），
+// 走与提供商面板相同的 fetchProviderQuota（60 秒 QUOTA_CACHE），再用 buildQuotaChipView 压成精简视图；没有额度信息返回 null。
+async function getAllDeModelQuotaChip(context, runtime, opts = {}) {
+  if (!runtime || typeof runtime !== "object") return null;
+  const baseUrl = String(runtime.baseUrl || "").trim() || (runtime.codex ? "https://chatgpt.com/backend-api/codex" : "");
+  if (!baseUrl) return null;
+  const pk = String(runtime.providerKey || "");
+  let provider = null;
+  let key = "";
+  if (pk.startsWith("managed-")) {
+    provider = ocLoadProviders(context).find((p) => "managed-" + String(p.id).replace(/[^A-Za-z0-9_-]/g, "-") === pk) || null;
+    if (provider) key = await context.secrets.get(providerSecretKey(provider.id)) || "";
+  }
+  if (!provider) {
+    provider = { id: pk || baseUrl, name: String(runtime.providerName || (runtime.codex ? "Codex" : "")), baseUrl, models: runtime.model ? [String(runtime.model)] : [] };
+    key = String(runtime.apiKey || "");
+  }
+  const arenaOv = await fetchArenaOverview(false).catch(() => null);
+  await Promise.race([
+    fetchProviderQuota(provider, key, { force: !!opts.force, probeRelay: !!opts.force, arenaOverview: arenaOv || void 0 }).catch(() => null),
+    new Promise((resolve) => setTimeout(resolve, 9e3))
+  ]);
+  const insight = getCachedProviderInsight(provider, key, arenaOv);
+  return buildQuotaChipView(insight, { providerName: provider.name || "", model: String(runtime.model || "") });
 }
 
 async function ocArenaQuickConnect(context) {
@@ -4061,4 +4087,4 @@ vs.postMessage({type:"ready"});`;
 </div>`, uiJs);
 }
 
-export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };
+export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };

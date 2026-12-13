@@ -65,6 +65,10 @@ import { transaction } from "./module-0045.mjs";
 import { chatInputStackClass, chatInputStackSlotClass, chatInputSurfaceStackClass, chatInputSurfaceStackSlotClass, setChatInputStackInputFocused, setChatInputStackSlot } from "./module-2038.mjs";
 import { registerChatInputOnboardingHosts } from "./module-2176.mjs";
 import { ChatContextUsageWidget } from "./module-2198.mjs";
+// hark-quota-chip-20261214: 上下文指示旁的额度指示（共享源 recovered/shared/allde-quota-chip.mjs）
+import { AllDeQuotaChip, installAllDeQuotaChipCommands } from "./allde-quota-chip.mjs";
+import { IHoverService as OcQuotaHoverService } from "./module-0520.mjs";
+import { CommandsRegistry as OcQuotaCommandsRegistry, ICommandService as OcQuotaCommandService } from "./module-0087.mjs";
 import { ChatImplicitContexts } from "./module-2094.mjs";
 import { ServiceCollection } from "./module-0440.mjs";
 import { registerAndCreateHistoryNavigationContext } from "./module-0603.mjs";
@@ -644,6 +648,7 @@ var ChatInputPart = class extends Disposable {
       const lm = this._currentLanguageModel.read(reader);
       this.chatModelIdKey.set(lm?.metadata.id.toLowerCase() ?? "");
       this.contextUsageWidget?.setSelectedModel(lm?.identifier);
+      this.alldeQuotaChip?.setModel(lm); // hark-quota-chip-20261214: 换模型/提供商时额度指示跟着换
       if (lm?.metadata.name) {
         this.accessibilityService.alert(lm.metadata.name);
       }
@@ -2443,6 +2448,16 @@ var ChatInputPart = class extends Disposable {
       this._modelConfigStore.onDidChange
     );
     this.contextUsageWidgetContainer.appendChild(this.contextUsageWidget.domNode);
+    // hark-quota-chip-20261214: 当前模型提供商的额度（有限额 → 进度条，纯充值 → 余额，模型助手 → 号池；没有额度信息时隐藏），悬停详情同上下文指示
+    try {
+      installAllDeQuotaChipCommands(OcQuotaCommandsRegistry);
+      const ocQuotaServices = this.instantiationService.invokeFunction((accessor) => ({ hoverService: accessor.get(OcQuotaHoverService), commandService: accessor.get(OcQuotaCommandService) }));
+      this.alldeQuotaChip = this._register(new AllDeQuotaChip(ocQuotaServices));
+      this.contextUsageWidgetContainer.appendChild(this.alldeQuotaChip.domNode);
+      this.alldeQuotaChip.setModel(this._currentLanguageModel.get());
+    } catch (error) {
+      onUnexpectedError(error);
+    }
     if (this.options.enableImplicitContext && !this._implicitContext) {
       this._implicitContext = this._register(
         this.instantiationService.createInstance(ChatImplicitContexts)

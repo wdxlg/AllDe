@@ -724,8 +724,13 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
   setupPillInteractions(entry) {
     const { pillEl, closeBtnEl, itemDisposables } = entry;
 
-    itemDisposables.add(addDisposableListener(pillEl, EventType.MOUSE_ENTER, () => {
-      if (entry.leaving) {
+    // hark-toast-autodismiss-20261214: 左下角胶囊弹在静止的鼠标下面时，Chromium 布局后补发的 mouseenter / 零位移 mousemove
+    // 会被当成悬停而一直暂停计时，提示就停着直到点一下。改成鼠标真的在胶囊上移动（有位移）才算悬停。
+    itemDisposables.add(addDisposableListener(pillEl, "mousemove", (e) => {
+      if (entry.leaving || entry.hovered) {
+        return;
+      }
+      if (!e.movementX && !e.movementY) {
         return;
       }
       entry.hovered = true;
@@ -733,8 +738,16 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       this.applyEntrySizing(entry);
     }));
 
+    itemDisposables.add(addDisposableListener(pillEl, EventType.MOUSE_DOWN, () => {
+      // 记住点胶囊之前的焦点（多半是对话输入框），点掉后把焦点还回去，不再塞给下一条提示
+      const active = pillEl.ownerDocument.activeElement;
+      if (active && active !== pillEl.ownerDocument.body && !this.notificationsToastsContainer?.contains(active)) {
+        entry.ocFocusReturn = active;
+      }
+    }));
+
     itemDisposables.add(addDisposableListener(pillEl, EventType.MOUSE_LEAVE, () => {
-      if (entry.leaving) {
+      if (entry.leaving || !entry.hovered) {
         return;
       }
       entry.hovered = false;
@@ -749,12 +762,26 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       if (entry.leaving) {
         return;
       }
+      // hark-toast-autodismiss-20261214: 只有键盘焦点（:focus-visible：Tab、聚焦通知命令）才暂停自动消失；
+      // 鼠标点击带来的焦点、或关掉上一条后程序把焦点移到这一条，都不再让提示一直停着。
+      let ocKeyboardFocus = true;
+      try { ocKeyboardFocus = pillEl.matches(":focus-visible"); } catch { }
+      if (!ocKeyboardFocus) {
+        entry.ocPointerFocus = true;
+        return;
+      }
+      entry.ocPointerFocus = false;
       entry.focused = true;
       this.notificationFocusedContextKey.set(true);
       this.pauseEntryTimer(entry);
       this.applyEntrySizing(entry);
     }));
     itemDisposables.add(focusTracker.onDidBlur(() => {
+      if (entry.ocPointerFocus && !entry.focused) {
+        // 鼠标焦点从没暂停过计时，失焦时也不用重排计时
+        entry.ocPointerFocus = false;
+        return;
+      }
       entry.focused = false;
       if (!this.hasSomeFocusedToast()) {
         this.notificationFocusedContextKey.set(false);
@@ -1393,6 +1420,8 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       entry.item.updateVisibility(false);
     }
     const wasFocused = entry.focused || isAncestorOfActiveElement(entry.pillEl);
+    // hark-toast-autodismiss-20261214: 用鼠标点掉的提示把焦点还给点击前的位置（键盘操作仍按原来移到下一条）
+    const ocFocusReturn = wasFocused && !entry.focused && entry.ocFocusReturn && entry.ocFocusReturn.isConnected ? entry.ocFocusReturn : null;
     entry.pillEl.remove();
     dispose(entry.itemDisposables);
 
@@ -1404,9 +1433,13 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
 
     if (this.entries.length === 0) {
       this.setContainerVisible(false);
-      if (wasFocused) {
+      if (ocFocusReturn) {
+        ocFocusReturn.focus();
+      } else if (wasFocused) {
         this.editorGroupService.activeGroup?.focus();
       }
+    } else if (ocFocusReturn) {
+      ocFocusReturn.focus();
     } else if (wasFocused) {
       if (!this.focusLast()) {
         this.editorGroupService.activeGroup?.focus();

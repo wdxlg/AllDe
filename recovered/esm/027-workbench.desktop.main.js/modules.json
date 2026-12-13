@@ -345387,6 +345387,10 @@
     {
       "file": "allde-reply-enhance.mjs",
       "modulePath": "maintained/shared/allde-reply-enhance.mjs"
+    },
+    {
+      "file": "allde-quota-chip.mjs",
+      "modulePath": "maintained/shared/allde-quota-chip.mjs"
     }
   ],
   "publicExports": [

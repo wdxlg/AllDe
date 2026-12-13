@@ -22,7 +22,7 @@ import { RuntimeClient } from "./module-0183.mjs";
 import { AllDeLanguageModelProvider } from "./module-0171.mjs";
 import { BranchStateStore } from "./module-0163.mjs";
 import { registerAllDeNativeChat, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand, cancelParallelBranchesCommand, manageParallelBranchesCommand } from "./module-0177.mjs";
-import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
+import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
 import { testOpenAIModelsEndpoint } from "./module-0172.mjs";
 import { bridgeNoticeText } from "./module-0113.mjs";
 import { nativeHelperIfReady, ensureNativeHelper } from "./native-helper.mjs";
@@ -458,6 +458,7 @@ function ocRegisterClientWatch(bridge, output2) {
 }
 
 import { registerAntigravity } from "./antigravity-acp.mjs";
+import { onProviderQuotaChanged } from "./provider-insights.mjs"; // hark-quota-chip-20261214
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
   const output2 = vscode22.window.createOutputChannel("AllDe");
@@ -468,6 +469,18 @@ async function activate(context) {
     apiModelProvider,
     vscode22.lm.registerLanguageModelChatProvider("allde", apiModelProvider)
   );
+  // hark-quota-chip-20261214: 额度 / 限额数据更新（余额查询、响应头限额、面板刷新）后通知工作台的额度指示重新读取，1.5 秒合并一次
+  {
+    let ocQuotaTimer;
+    const ocQuotaOff = onProviderQuotaChanged(() => {
+      if (ocQuotaTimer) return;
+      ocQuotaTimer = setTimeout(() => {
+        ocQuotaTimer = void 0;
+        void Promise.resolve(vscode22.commands.executeCommand("allde.quotaChip.invalidate")).catch(() => void 0);
+      }, 1500);
+    });
+    context.subscriptions.push({ dispose: () => { ocQuotaOff(); if (ocQuotaTimer) clearTimeout(ocQuotaTimer); } });
+  }
   // antigravity-acp-20261213: 内置「反重力」组，由官方 agy acp 执行（见 antigravity-acp.mjs）
   try { registerAntigravity(context, output2); } catch (e) { output2.appendLine("[antigravity] 初始化失败：" + (e?.message || e)); }
   registerSkillCenter(context, output2);
@@ -561,6 +574,17 @@ async function activate(context) {
     }),
     vscode22.commands.registerCommand("allde.providers.insightsSummary", async (force) => {
       return getAllDeProvidersInsightsSummary(context, !!force);
+    }),
+    // hark-quota-chip-20261214: 对话输入框额度指示读取所选模型（AllDe 模型 id）的额度精简视图；没有额度信息返回 null
+    vscode22.commands.registerCommand("allde.providers.quotaForModel", async (modelId, force) => {
+      try {
+        const id = typeof modelId === "string" ? modelId.trim() : "";
+        if (!id || /oc-duty:/.test(id)) return null;
+        const runtime = await apiModelProvider.resolveRuntimeModel(id);
+        return await getAllDeModelQuotaChip(context, runtime, { force: !!force });
+      } catch {
+        return null;
+      }
     }),
     vscode22.commands.registerCommand("allde.branch.getGroupState", async (groupId) => {
       if (typeof groupId !== "string" || !groupId) return void 0;

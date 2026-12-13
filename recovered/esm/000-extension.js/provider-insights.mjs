@@ -201,18 +201,58 @@ function extractRateLimitHeaders(headers) {
     "x-ratelimit-reset-tokens",
     "anthropic-ratelimit-tokens-reset"
   ]);
-  if (reqLimit === void 0 && reqRemaining === void 0 && tokLimit === void 0 && tokRemaining === void 0) {
+  // hark-quota-chip-20261214: Codex / ChatGPT 套餐限额按百分比回报（x-codex-primary-* 短周期、x-codex-secondary-* 长周期）
+  const now = Date.now();
+  const codex = {};
+  for (const slot of ["primary", "secondary"]) {
+    const used = parseHeaderInt(headers, [`x-codex-${slot}-used-percent`]);
+    if (used === void 0) continue;
+    codex[`${slot}UsedPct`] = Math.max(0, Math.min(100, used));
+    const win = parseHeaderInt(headers, [`x-codex-${slot}-window-minutes`]);
+    if (win !== void 0) codex[`${slot}WindowMin`] = win;
+    const after = parseHeaderInt(headers, [`x-codex-${slot}-reset-after-seconds`]);
+    const at = parseHeaderInt(headers, [`x-codex-${slot}-reset-at`]);
+    if (after !== void 0) codex[`${slot}ResetAt`] = now + after * 1000;
+    else if (at !== void 0) codex[`${slot}ResetAt`] = at > 1e11 ? at : at * 1000;
+  }
+  const hasCodex = Object.keys(codex).length > 0;
+  if (reqLimit === void 0 && reqRemaining === void 0 && tokLimit === void 0 && tokRemaining === void 0 && !hasCodex) {
     return null;
   }
   return {
-    at: Date.now(),
+    at: now,
     reqLimit,
     reqRemaining,
     reqReset,
     tokLimit,
     tokRemaining,
-    tokReset
+    tokReset,
+    ...codex
   };
+}
+
+// hark-quota-chip-20261214: 额度/速率数据更新时通知订阅方（对话输入框右下角的额度指示）
+const QUOTA_LISTENERS = new Set();
+function onProviderQuotaChanged(listener) {
+  if (typeof listener !== "function") return () => {};
+  QUOTA_LISTENERS.add(listener);
+  return () => QUOTA_LISTENERS.delete(listener);
+}
+function emitProviderQuotaChanged(reason) {
+  for (const fn of [...QUOTA_LISTENERS]) {
+    try { fn(reason); } catch {}
+  }
+}
+
+// 请求地址（…/v1/chat/completions、…/codex/responses）归到提供商的接口地址，和用量账本、面板查询用同一个签名
+function rateLimitSignature(requestUrl) {
+  try {
+    const u = new URL(String(requestUrl || ""));
+    const pathname = u.pathname.replace(/\/+$/, "").replace(/\/(?:chat\/completions|completions|responses(?:\/[^/]+)?|messages|embeddings|models|images\/generations)$/i, "");
+    return urlSignature(u.origin + pathname);
+  } catch {
+    return urlSignature(requestUrl);
+  }
 }
 
 function recordAllDeModelUsage(event = {}) {
@@ -258,6 +298,7 @@ function recordAllDeModelUsage(event = {}) {
     bucket.lastAt = now;
     if (event.rateLimits && typeof event.rateLimits === "object") {
       bucket.rateLimits = { ...bucket.rateLimits, ...event.rateLimits, at: now };
+      emitProviderQuotaChanged("usage");
     }
 
     const day = bucket.daily[dKey] ??= { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
@@ -299,7 +340,7 @@ function recordAllDeRateLimits(baseUrl, headers) {
     const rl = extractRateLimitHeaders(headers);
     if (!rl) return;
     const ledger = loadUsageLedger(false);
-    const sig = urlSignature(baseUrl);
+    const sig = rateLimitSignature(baseUrl);
     if (!sig) return;
     const bucket = ledger.byUrl[sig] ??= {
       baseUrl: String(baseUrl || "").slice(0, 240),
@@ -319,6 +360,7 @@ function recordAllDeRateLimits(baseUrl, headers) {
     bucket.rateLimits = rl;
     ledger.updatedAt = Date.now();
     scheduleSaveLedger();
+    emitProviderQuotaChanged("ratelimit");
   } catch {
   }
 }
@@ -1344,6 +1386,7 @@ async function fetchProviderQuota(provider, apiKey, options = {}) {
 
   if (quota) {
     QUOTA_CACHE.set(cacheKey, { at: Date.now(), quota });
+    emitProviderQuotaChanged("quota");
   }
   return { recognition: rec, quota };
 }
@@ -1387,6 +1430,178 @@ function clearAllDeUsageLedger(baseUrl) {
   flushUsageLedgerSync();
 }
 
+// hark-quota-chip-20261214: 对话输入框右下角「额度」指示用的精简视图（纯数据，不含 HTML）。
+// 形式按提供商类型选：有限额（Codex 百分比窗口 / 模型助手分类号池 / 调用方预算 / 有总额的中转）→ limit 进度条；
+// 纯充值（DeepSeek、硅基流动、Kimi）→ balance 余额（含赠金）；模型助手未分类 → pool 号池；不限额/免费层 → free；没有额度信息 → null（不显示）。
+// 颜色阈值与 provider-insights-ui 的 ocToneByRatio 相同：≤10% err，≤25% warn，其余 ok。
+function quotaToneByRatio(r) {
+  if (r === null || r === void 0 || !Number.isFinite(r)) return "";
+  if (r <= 0.1) return "err";
+  if (r <= 0.25) return "warn";
+  return "ok";
+}
+function quotaClamp01(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : null;
+}
+function quotaPct(r) {
+  return r === null || r === void 0 ? "—" : `${Math.round(r * 100)}%`;
+}
+function quotaFmtNum(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e9) return (v / 1e9).toFixed(2).replace(/\.00$/, "") + "B";
+  if (v >= 1e6) return (v / 1e6).toFixed(2).replace(/\.00$/, "") + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+  return String(Math.round(v));
+}
+function quotaFmtMoney(v, sym) {
+  if (v === null || v === void 0 || !Number.isFinite(Number(v))) return "—";
+  const n = Number(v), s = sym || "¥";
+  const dec = Math.abs(n) > 0 && Math.abs(n) < 0.1 ? 4 : 2;
+  return s + n.toFixed(dec);
+}
+function quotaWindowLabel(min) {
+  const m = Number(min) || 0;
+  if (!m) return "";
+  if (m % 10080 === 0) return m === 10080 ? "每周" : `${m / 10080} 周`;
+  if (m % 1440 === 0) return m === 1440 ? "每日" : `${m / 1440} 天`;
+  if (m % 60 === 0) return `${m / 60} 小时`;
+  return `${m} 分钟`;
+}
+function quotaFmtTime(ts) {
+  const t = Number(ts);
+  if (!Number.isFinite(t) || t <= 0) return "";
+  const d = new Date(t), now = new Date();
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return d.toDateString() === now.toDateString() ? hm : `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}`;
+}
+
+function buildQuotaChipView(insight, meta = {}) {
+  const rec = insight?.recognition || {};
+  const q = insight?.quota || null;
+  const u = insight?.usage || {};
+  const rl = u.rateLimits || null;
+  const base = {
+    providerName: String(meta.providerName || rec.label || rec.badge || "").trim().slice(0, 80),
+    providerBadge: String(rec.badge || "").slice(0, 60),
+    model: String(meta.model || "").slice(0, 120)
+  };
+  const done = (v) => ({ ...base, ...v, fetchedAt: v.fetchedAt || q?.fetchedAt || rl?.at || Date.now() });
+
+  // 1) Arena 模型助手（号池 / 分类剩余 / 调用方预算）
+  if (q && q.mode === "arena") {
+    const pools = Array.isArray(q.pools) ? q.pools : [];
+    const poolRows = pools.map((p) => {
+      const r = quotaClamp01(p.ratio);
+      return { label: String(p.label || p.kind || "号池"), value: `${p.remain} / ${p.total} ${p.unit || ""}`.trim(), ratio: r, tone: quotaToneByRatio(r), sub: String(p.badge || "") };
+    });
+    const common = {
+      source: q.source || "Arena 模型助手",
+      status: q.online ? `网关在线 :${q.port}` : "网关离线",
+      footer: `今日 ${q.today?.requests || 0} 次 · ${quotaFmtNum(q.today?.tokens || 0)} tok`
+    };
+    if (q.scopedPool && quotaClamp01(q.scopedPool.ratio) !== null) {
+      const sp = q.scopedPool, r = quotaClamp01(sp.ratio), tone = quotaToneByRatio(r);
+      return done({
+        kind: "limit", ratio: r, tone, label: quotaPct(r),
+        title: `${q.arenaKindLabel || sp.label} · 剩余额度`,
+        rows: [{ label: String(sp.label || "号池"), value: `剩余 ${sp.remain} / ${sp.total} ${sp.unit || ""}`.trim(), ratio: r, tone, sub: String(sp.badge || "") }],
+        ...common
+      });
+    }
+    if (q.callerBudget) {
+      const cb = q.callerBudget;
+      const wins = [["dailyLimit", "dailyUsed", "每日"], ["weeklyLimit", "weeklyUsed", "每周"], ["monthlyLimit", "monthlyUsed", "每月"]]
+        .filter(([l]) => Number(cb[l]) > 0)
+        .map(([l, us, name]) => {
+          const lim = Number(cb[l]), used = Number(cb[us]) || 0, r = quotaClamp01((lim - used) / lim);
+          return { label: `${name}预算`, value: `剩余 ${quotaFmtNum(Math.max(0, lim - used))} / ${quotaFmtNum(lim)} tok`, ratio: r, tone: quotaToneByRatio(r), sub: "" };
+        });
+      if (wins.length) {
+        const worst = wins.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+        return done({
+          kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio),
+          title: `调用方 ${cb.name || ""} · ${cb.scopeLabel || ""}`.trim(),
+          rows: wins.concat(cb.disabled ? [{ label: "状态", value: "已停用", ratio: null, tone: "err", sub: "" }] : []),
+          ...common
+        });
+      }
+    }
+    if (pools.length) {
+      const live = pools.filter((p) => Number(p.remain) > 0).length;
+      return done({ kind: "pool", ratio: null, tone: live ? "" : "err", label: `号池 ${live}/${pools.length}`, title: "模型助手号池", rows: poolRows, ...common });
+    }
+    return null;
+  }
+
+  // 2) Codex 百分比限额窗口（响应头 x-codex-*）
+  if (rl) {
+    const wins = [];
+    for (const [slot, fallback] of [["primary", "短周期"], ["secondary", "长周期"]]) {
+      const used = Number(rl[`${slot}UsedPct`]);
+      if (!Number.isFinite(used) || rl[`${slot}UsedPct`] === void 0 || rl[`${slot}UsedPct`] === null) continue;
+      const r = quotaClamp01(1 - used / 100);
+      const resetAt = Number(rl[`${slot}ResetAt`]) || 0;
+      wins.push({
+        label: `${quotaWindowLabel(rl[`${slot}WindowMin`]) || fallback}窗口`,
+        value: `剩余 ${quotaPct(r)}（已用 ${Math.round(used)}%）`,
+        ratio: r, tone: quotaToneByRatio(r),
+        sub: resetAt > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : ""
+      });
+    }
+    if (wins.length) {
+      const worst = wins.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: "套餐用量限额", rows: wins, source: "响应头 x-codex-*", footer: "", fetchedAt: rl.at });
+    }
+  }
+
+  // 3) 官方/中转余额接口
+  if (q && q.ok) {
+    const sym = q.symbol || "¥";
+    const rows = [];
+    if (q.remaining !== null && q.remaining !== void 0) rows.push({ label: "余额（含赠金）", value: quotaFmtMoney(q.remaining, sym), ratio: null, tone: "", sub: "" });
+    if (Number(q.freeRemaining) > 0) rows.push({ label: "赠金 / 免费额度", value: quotaFmtMoney(q.freeRemaining, sym), ratio: null, tone: "", sub: "" });
+    if (Number(q.paidRemaining) > 0) rows.push({ label: "充值余额", value: quotaFmtMoney(q.paidRemaining, sym), ratio: null, tone: "", sub: "" });
+    if (Number(q.total) > 0) rows.push({ label: "总额度", value: quotaFmtMoney(q.total, sym), ratio: null, tone: "", sub: "" });
+    if (Number(q.total) > 0 && q.used !== null && q.used !== void 0) rows.push({ label: "已用", value: quotaFmtMoney(q.used, sym), ratio: null, tone: "", sub: "" });
+    if (q.usageDaily !== null && q.usageDaily !== void 0) rows.push({ label: "今日用量", value: "$" + Number(q.usageDaily).toFixed(3), ratio: null, tone: "", sub: "" });
+    if (Array.isArray(q.currencies) && q.currencies.length > 1) {
+      for (const c of q.currencies) if (c && c.currency !== q.currency) rows.push({ label: `${c.currency} 余额`, value: quotaFmtMoney(c.total, c.currency === "USD" ? "$" : "¥"), ratio: null, tone: "", sub: Number(c.free) > 0 ? `赠金 ${quotaFmtMoney(c.free, c.currency === "USD" ? "$" : "¥")}` : "" });
+    }
+    if (q.freeQuotaLabel) rows.push({ label: "账户层级", value: String(q.freeQuotaLabel), ratio: null, tone: "", sub: "" });
+    const common = { source: q.source || "", footer: q.accountName ? `账户 ${q.accountName}` : "" };
+    if (q.unlimited) return done({ kind: "free", ratio: null, tone: "ok", label: "不限额", title: "额度", rows, ...common });
+    if (Number(q.total) > 0 && q.remaining !== null && q.remaining !== void 0) {
+      const r = quotaClamp01(q.remaining / q.total), tone = quotaToneByRatio(r);
+      rows.unshift({ label: "剩余比例", value: quotaPct(r), ratio: r, tone, sub: "" });
+      return done({ kind: "limit", ratio: r, tone, label: quotaFmtMoney(q.remaining, sym), title: "额度", rows, ...common });
+    }
+    if (q.remaining !== null && q.remaining !== void 0) {
+      const empty = q.available === false || Number(q.remaining) <= 0;
+      return done({ kind: "balance", ratio: null, tone: empty ? "err" : "", label: quotaFmtMoney(q.remaining, sym), title: "账户余额", rows, ...common });
+    }
+    if (q.isFreeTier) return done({ kind: "free", ratio: null, tone: "ok", label: "Free", title: "免费层", rows, ...common });
+  }
+
+  // 4) 通用速率限制响应头（x-ratelimit-* / anthropic-ratelimit-*）
+  if (rl) {
+    const rows = [];
+    if (Number(rl.reqLimit) > 0 && rl.reqRemaining !== void 0 && rl.reqRemaining !== null) {
+      const r = quotaClamp01(rl.reqRemaining / rl.reqLimit);
+      rows.push({ label: "请求数", value: `剩余 ${rl.reqRemaining} / ${rl.reqLimit}`, ratio: r, tone: quotaToneByRatio(r), sub: rl.reqReset ? `重置 ${rl.reqReset}` : "" });
+    }
+    if (Number(rl.tokLimit) > 0 && rl.tokRemaining !== void 0 && rl.tokRemaining !== null) {
+      const r = quotaClamp01(rl.tokRemaining / rl.tokLimit);
+      rows.push({ label: "Token", value: `剩余 ${quotaFmtNum(rl.tokRemaining)} / ${quotaFmtNum(rl.tokLimit)}`, ratio: r, tone: quotaToneByRatio(r), sub: rl.tokReset ? `重置 ${rl.tokReset}` : "" });
+    }
+    if (rows.length) {
+      const worst = rows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: "速率限制", rows, source: "响应头实时配额", footer: "", fetchedAt: rl.at });
+    }
+  }
+  return null;
+}
+
 export {
   OC_ARENA_CATEGORY_META,
   OC_QUICK_PROVIDER_PRESETS,
@@ -1400,5 +1615,7 @@ export {
   fetchProviderQuota,
   getCachedProviderInsight,
   clearAllDeUsageLedger,
-  recognizeProvider
+  recognizeProvider,
+  buildQuotaChipView,
+  onProviderQuotaChanged
 };
