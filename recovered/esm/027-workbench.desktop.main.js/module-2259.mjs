@@ -710,6 +710,55 @@ function ocArtBadgeKind(ext) {
   return Object.hasOwn(OC_ART_LANG_NAMES,ext) ? "code" : "file";
 }
 
+// dup-media-20261213: 同一个文件已经有产物卡（图片/音视频/文件展示）时，隐藏回复正文里重复的内嵌图片、音视频和指向它的链接，只保留展示卡。
+function ocMediaPathKey(raw) {
+  let s = String(raw || "").trim();
+  if (!s || /^(?:data|blob):/i.test(s)) return "";
+  s = s.replace(/[?#].*$/, "").replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "");
+  try { s = decodeURIComponent(s); } catch {}
+  return s.replace(/\\/g, "/").replace(/^\/+/, "").replace(/^[a-z]:\/?/i, "").replace(/\/+/g, "/").toLowerCase();
+}
+function ocHideInlineDupMedia(part) {
+  const host = part?.domNode;
+  const root = host?.closest?.(".interactive-item-container") || host?.parentElement;
+  if (!root) return;
+  const keys = new Set((part._artifacts || []).filter((a) => a?.uri && !a.unavailable).map((a) => ocMediaPathKey(a.uri.fsPath || a.uri.path)).filter((k) => k.length > 3));
+  const apply = () => {
+    let changed = false;
+    for (const el of root.querySelectorAll("img, video, audio, a")) {
+      if (el.closest(".oc-turn-files, .oc-chat-artifacts")) continue;
+      let src = "";
+      if (el.tagName === "A") src = el.dataset?.href || el.getAttribute("href") || "";
+      else src = el.getAttribute("src") || el.querySelector?.("source")?.getAttribute("src") || "";
+      const k = ocMediaPathKey(src);
+      const dup = !!k && keys.has(k);
+      const was = el.dataset.ocDupMedia === "1";
+      if (dup === was) continue;
+      changed = true;
+      if (dup) { el.dataset.ocDupMedia = "1"; el.style.display = "none"; }
+      else { delete el.dataset.ocDupMedia; el.style.display = ""; }
+      const p = el.closest("p, li");
+      if (p && !p.closest(".oc-turn-files")) {
+        const visible = [...p.childNodes].some((n) => n.nodeType === 3 ? n.textContent.trim().length > 0 : n.nodeType === 1 && n.dataset?.ocDupMedia !== "1" && n.tagName !== "BR" && (n.textContent.trim().length > 0 || n.querySelector?.("img,video,audio,svg,canvas") || /^(IMG|VIDEO|AUDIO|SVG|CANVAS)$/i.test(n.tagName)));
+        if (!visible) { p.dataset.ocDupMediaWrap = "1"; p.style.display = "none"; }
+        else if (p.dataset.ocDupMediaWrap === "1") { delete p.dataset.ocDupMediaWrap; p.style.display = ""; }
+      }
+    }
+    if (changed) part._notifyHeightChanged?.();
+  };
+  apply();
+  if (!keys.size) return;
+  if (!part._ocDupMediaObs) {
+    const win = root.ownerDocument?.defaultView;
+    if (!win?.MutationObserver) return;
+    let queued = false;
+    const obs = new win.MutationObserver(() => { if (queued) return; queued = true; win.requestAnimationFrame(() => { queued = false; part._ocDupMediaApply?.(); }); });
+    obs.observe(root, { childList: true, subtree: true });
+    part._ocDupMediaObs = obs;
+    part._register?.({ dispose: () => { obs.disconnect(); part._ocDupMediaObs = void 0; part._ocDupMediaApply = void 0; } });
+  }
+  part._ocDupMediaApply = apply;
+}
 function installOcRichArtifactStyle(doc) {
   if (!doc || OC_RICH_ART_DOCS.has(doc)) return;
   OC_RICH_ART_DOCS.add(doc);
@@ -1134,6 +1183,7 @@ var ChatOcArtifactsContentPart = class extends Disposable {
     list2.classList.toggle("is-single", items.length === 1);
     const shown = this._artifactsExpanded ? items : items.slice(0, OC_ARTIFACT_COLLAPSED);
     shown.forEach((item, index2) => this._renderArtifactCard(list2, item, index2));
+    ocHideInlineDupMedia(this);
     this._notifyHeightChanged();
     if (items.length > OC_ARTIFACT_COLLAPSED) {
       const toggle = node.appendChild($("button.oc-chat-artifacts-more"));
