@@ -94,8 +94,56 @@ namespace AllDe.WinCtl
 
         static bool Flag(AutomationElement el, AutomationProperty p) { var v = C(el, p); return v is bool && (bool)v; }
 
+        // hark-uiacache: 一次跨进程调用取回整棵控件视图子树（CacheRequest TreeScope.Subtree，参考 omni-desktop-mcp 的
+        // FindAllBuildCache 做法），之后在本进程里遍历。逐个 GetFirstChild/GetNextSibling 每个节点都是一次跨进程调用。
+        // 取不到 / 超出时间预算（超大界面）返回 null，调用方退回逐个遍历。ALLDE_UIA_FASTWALK=0 关闭。
+        static readonly bool FastWalkOn = Environment.GetEnvironmentVariable("ALLDE_UIA_FASTWALK") != "0";
+        static List<UiaNode> FastWalk(IntPtr hwnd, int maxNodes, int maxDepth, int budgetMs)
+        {
+            if (!FastWalkOn) return null;
+            AutomationElement root = null;
+            Exception err = null;
+            var t = new Thread(delegate ()
+            {
+                try
+                {
+                    var cr = MakeCache();
+                    cr.TreeScope = TreeScope.Subtree;
+                    cr.TreeFilter = Automation.ControlViewCondition;   // 与 TreeWalker.ControlViewWalker 同一棵树
+                    using (cr.Activate()) root = AutomationElement.FromHandle(hwnd);
+                }
+                catch (Exception e) { err = e; }
+            });
+            t.IsBackground = true;
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+            if (!t.Join(budgetMs) || err != null || root == null) return null;
+            var list = new List<UiaNode>();
+            var stack = new Stack<UiaNode>();
+            stack.Push(Read(root, 0));
+            while (stack.Count > 0 && list.Count < maxNodes)
+            {
+                var node = stack.Pop();
+                list.Add(node);
+                if (node.Depth >= maxDepth) continue;
+                AutomationElementCollection kids;
+                try { kids = node.El.CachedChildren; } catch { kids = null; }
+                if (kids == null) continue;
+                int n = Math.Min(kids.Count, 2000);
+                for (int i = n - 1; i >= 0; i--) stack.Push(Read(kids[i], node.Depth + 1));
+            }
+            return list;
+        }
+
         // 深度优先遍历控件视图；超出节点数 / 深度 / 时间即停
         public static List<UiaNode> Walk(IntPtr hwnd, int maxNodes, int maxDepth, int timeMs)
+        {
+            var fast = FastWalk(hwnd, maxNodes, maxDepth, Math.Min(4000, Math.Max(1000, timeMs / 3)));
+            if (fast != null) return fast;
+            return SlowWalk(hwnd, maxNodes, maxDepth, timeMs);
+        }
+
+        public static List<UiaNode> SlowWalk(IntPtr hwnd, int maxNodes, int maxDepth, int timeMs)
         {
             var list = new List<UiaNode>();
             var cr = MakeCache();
