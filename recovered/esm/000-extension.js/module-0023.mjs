@@ -458,7 +458,7 @@ function ocRegisterClientWatch(bridge, output2) {
 }
 
 import { registerAntigravity } from "./antigravity-acp.mjs";
-import { onProviderQuotaChanged, buildArenaPoolView as ocBuildArenaPoolView, fetchArenaOverview as ocFetchArenaOverviewForBar } from "./provider-insights.mjs"; // hark-quota-chip-20261214
+import { onProviderQuotaChanged, buildArenaPoolView as ocBuildArenaPoolView, fetchArenaOverview as ocFetchArenaOverviewForBar, pollArenaPoolChanges as ocPollArenaPoolChanges } from "./provider-insights.mjs"; // hark-quota-chip-20261214
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
   const output2 = vscode22.window.createOutputChannel("AllDe");
@@ -528,9 +528,11 @@ async function activate(context) {
     };
     void ocPoolUpdate(false);
     const ocPoolTimer = setInterval(() => { if (vscode22.window.state.focused) void ocPoolUpdate(false); }, 60 * 1000);
+    // quota-sync-20261214: 每 10 秒只 stat 一次模型助手的号池文件，模型助手写入新额度后立即重读并通知状态栏和输入框额度指示（不等 60 秒轮询）
+    const ocPoolWatch = setInterval(() => { try { ocPollArenaPoolChanges(); } catch {} }, 10 * 1000);
     const ocPoolFocus = vscode22.window.onDidChangeWindowState((s) => { if (s.focused) void ocPoolUpdate(false); });
     const ocPoolOff = onProviderQuotaChanged(() => { setTimeout(() => void ocPoolUpdate(false), 1600); });
-    context.subscriptions.push(ocPoolBar, ocPoolFocus, { dispose: () => { clearInterval(ocPoolTimer); ocPoolOff(); } });
+    context.subscriptions.push(ocPoolBar, ocPoolFocus, { dispose: () => { clearInterval(ocPoolTimer); clearInterval(ocPoolWatch); ocPoolOff(); } });
   }
   // antigravity-acp-20261213: 内置「反重力」组，由官方 agy acp 执行（见 antigravity-acp.mjs）
   try { registerAntigravity(context, output2); } catch (e) { output2.appendLine("[antigravity] 初始化失败：" + (e?.message || e)); }

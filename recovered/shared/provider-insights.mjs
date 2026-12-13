@@ -231,6 +231,19 @@ function extractRateLimitHeaders(headers) {
   };
 }
 
+// quota-sync-20261214: 每次请求后让该提供商的余额缓存过期（距上次查询至少 15 秒，避免连续请求时反复查），8 秒后通知界面重新读取
+let expireNotifyTimer = null;
+function expireQuotaAfterRequest(sig) {
+  if (!sig) return;
+  let hit = false;
+  for (const v of QUOTA_CACHE.values()) {
+    if (v && v.sig === sig && Date.now() - v.at > 15e3) { v.at = 0; hit = true; }
+  }
+  if (!hit || expireNotifyTimer) return;
+  expireNotifyTimer = setTimeout(() => { expireNotifyTimer = null; emitProviderQuotaChanged("after-request"); }, 8e3);
+  try { expireNotifyTimer.unref?.(); } catch {}
+}
+
 // hark-quota-chip-20261214: 额度/速率数据更新时通知订阅方（对话输入框右下角的额度指示）
 const QUOTA_LISTENERS = new Set();
 function onProviderQuotaChanged(listener) {
@@ -286,6 +299,7 @@ function recordAllDeModelUsage(event = {}) {
 
     bucket.requests += 1;
     if (isErr) bucket.errors += 1;
+    expireQuotaAfterRequest(sig);
     bucket.inputTokens += inTok;
     bucket.outputTokens += outTok;
     bucket.cachedTokens += cacheTok;
@@ -528,15 +542,11 @@ function readArenaAccountPools(tpDir, dataRoot) {
   const pools = [];
   if (!tpDir) return pools;
 
-  const wb = parseArenaQuotaCacheMap(safeReadJson(path.join(tpDir, "workbuddy", "quota-cache.json")), "WorkBuddy");
-  if (wb) {
-    wb.kind = "workbuddy";
-    wb.type = "meter";
-    wb.badge = `${wb.healthyAccounts}/${wb.accounts} 号可用`;
-    pools.push(wb);
-  }
+  // quota-sync-20261214: WorkBuddy 只算账号目录里仍存在且启用的账号（与模型助手「总剩余」同口径）；已删除账号的旧缓存、停用账号不再计入
+  const wb = readWorkBuddyPool(tpDir);
+  if (wb) pools.push(wb);
 
-  const qd = parseArenaQuotaCacheMap(safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json")), "Qoder");
+  const qd = parseArenaQuotaCacheMap(normalizeQoderQuotaCache(safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json"))), "Qoder");
   if (qd) {
     qd.kind = "qoder";
     qd.type = "meter";
@@ -776,6 +786,119 @@ function summarizeGptMembers(members, label) {
     nextRestoreAt: nextRestore,
     members
   };
+}
+
+// quota-sync-20261214: Qoder 的 quota_cache.json 是 { id: { user: {used,total,remaining}, addon: {...}, updated_at } }，换成通用 remain/used/size
+function normalizeQoderQuotaCache(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return obj;
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!v || typeof v !== "object") continue;
+    if (v.remain !== void 0 || v.remaining !== void 0 || v.balance !== void 0) { out[k] = v; continue; }
+    const u = v.user || null, a = v.addon || null;
+    if (!u && !a) continue;
+    const n = (x, f) => Math.max(0, Number(x?.[f]) || 0);
+    out[k] = { remain: n(u, "remaining") + n(a, "remaining"), used: n(u, "used") + n(a, "used"), size: n(u, "total") + n(a, "total"), updatedAt: v.updated_at || v.updatedAt || 0, error: v.error || "" };
+  }
+  return out;
+}
+
+function readWorkBuddyAccountsMeta(dir) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return null; }
+  const map = new Map();
+  for (const f of names) {
+    if (!/\.json$/i.test(f) || /^(active_realm|model|settings)\.json$/i.test(f)) continue;
+    const j = safeReadJson(path.join(dir, f));
+    if (!j || typeof j !== "object" || !j.uid) continue;
+    map.set(String(j.uid), { enabled: j.enabled !== false, realm: String(j.realm || "") });
+  }
+  return map;
+}
+
+function readWorkBuddyPool(tpDir) {
+  const dir = path.join(tpDir, "workbuddy");
+  const cache = safeReadJson(path.join(dir, "quota-cache.json"));
+  const accounts = readWorkBuddyAccountsMeta(path.join(dir, "accounts"));
+  if ((!cache || typeof cache !== "object") && !(accounts && accounts.size)) return null;
+  let remain = 0, used = 0, total = 0, extraRemain = 0, known = 0, healthy = 0, enabled = 0, disabled = 0, failed = 0, oldest = 0;
+  if (accounts) for (const a of accounts.values()) a.enabled ? enabled++ : disabled++;
+  const seen = new Set();
+  for (const [uid, e] of Object.entries(cache && typeof cache === "object" ? cache : {})) {
+    if (!e || typeof e !== "object") continue;
+    const meta = accounts ? accounts.get(uid) : null;
+    if (accounts && (!meta || !meta.enabled)) continue; // 已删除 / 停用
+    if (!accounts) enabled++;
+    seen.add(uid);
+    const upd = Number(e.updatedAt) || 0;
+    if (upd <= 0) { if (e.error) failed++; continue; }
+    known++;
+    const r = Math.max(0, Number(e.remain) || 0), sz = Math.max(0, Number(e.size) || 0);
+    remain += r; total += sz; used += Math.max(0, Number(e.used) || Math.max(0, sz - r));
+    extraRemain += Math.max(0, Number(e.extraRemain) || 0);
+    if (r > 0 && !e.error) healthy++;
+    if (e.error) failed++;
+    const ms = upd > 1e11 ? upd : upd * 1000;
+    if (!oldest || ms < oldest) oldest = ms;
+  }
+  const pending = accounts ? [...accounts.entries()].filter(([u, a]) => a.enabled && !seen.has(u)).length : 0;
+  if (!known && !enabled) return null;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const parts = [`${healthy}/${enabled} 号可用`];
+  if (extraRemain > 0) parts.push(`含额外 ${r2(extraRemain)}`);
+  if (disabled) parts.push(`${disabled} 停用`);
+  if (pending) parts.push(`${pending} 未查询`);
+  if (failed) parts.push(`${failed} 查询失败`);
+  if (oldest && Date.now() - oldest > 10 * 60 * 1000) parts.push(`最早 ${quotaFmtTime(oldest)} 更新`);
+  return {
+    id: "workbuddy", kind: "workbuddy", type: "meter", label: "WorkBuddy", unit: "积分", isFreePool: true,
+    remain: r2(remain), used: r2(used), total: r2(total),
+    ratio: total > 0 ? Math.max(0, Math.min(1, remain / total)) : null,
+    accounts: enabled, healthyAccounts: healthy,
+    badge: parts.join(" · "),
+    updatedAt: oldest
+  };
+}
+
+// quota-sync-20261214: 号池数据文件的修改时间签名——模型助手写入新额度后，下一次轮询（10 秒）就重读号池并通知界面
+function arenaPoolFiles(tpDir, dataRoot) {
+  if (!tpDir) return [];
+  const f = [
+    path.join(tpDir, "workbuddy", "quota-cache.json"), path.join(tpDir, "workbuddy", "accounts"),
+    path.join(tpDir, "qoder", "quota_cache.json"), path.join(tpDir, "lingxi", "accounts.json"),
+    path.join(tpDir, "doubao", "accounts.json"), path.join(tpDir, "official", "verified_models.json"),
+    path.join(tpDir, "official", "rate-limit.json"), path.join(tpDir, "antigravity", "data", "synced_models.json"),
+    path.join(tpDir, "chatgpt2api", "data", "accounts.json"), path.join(tpDir, "infinall", "accounts.json"),
+    path.join(tpDir, "gemini-web2api", "accounts.json")
+  ];
+  if (dataRoot) f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
+  return f;
+}
+function arenaPoolSignature(tpDir, dataRoot) {
+  let sig = "";
+  for (const f of arenaPoolFiles(tpDir, dataRoot)) {
+    try { const st = fs.statSync(f); sig += `${st.mtimeMs}:${st.size}|`; } catch { sig += "-|"; }
+  }
+  return sig;
+}
+// 轻量轮询：只 stat 号池文件；有变化就重读号池（不重算网关统计），清掉模型助手的额度缓存并发出变更通知。返回是否有变化。
+function pollArenaPoolChanges() {
+  const data = ARENA_CACHE.data;
+  if (!data) return false;
+  const list = Array.isArray(data.assistants) && data.assistants.length ? data.assistants : [data];
+  let changed = false;
+  for (const ov of list) {
+    if (!ov || !ov._tpDir) continue;
+    const sig = arenaPoolSignature(ov._tpDir, ov._dataRoot);
+    if (sig === ov._poolSig) continue;
+    ov._poolSig = sig;
+    try { ov.pools = readArenaAccountPools(ov._tpDir, ov._dataRoot); ov.fetchedAt = Date.now(); changed = true; } catch {}
+  }
+  if (changed) {
+    for (const [k, v] of QUOTA_CACHE) if (v && v.arena) QUOTA_CACHE.delete(k);
+    emitProviderQuotaChanged("arena-pools");
+  }
+  return changed;
 }
 
 // Keep the actual route (mode) separate from the permission scope and requested alias.
@@ -1122,6 +1245,8 @@ async function buildArenaOverview(target) {
     _rawHourly: gateway.hourly,
     _callerUsage: gateway.callerUsage,
     _tpDir: tpDir,
+    _dataRoot: dataRoot,
+    _poolSig: arenaPoolSignature(tpDir, dataRoot),
     brand: target ? target.brand : "Arena 模型助手",
     fetchedAt: Date.now()
   };
@@ -1480,7 +1605,7 @@ async function fetchProviderQuota(provider, apiKey, options = {}) {
   const cacheKey = `${provider?.id || provider?.baseUrl || ""}|${rec.id}|${String(apiKey || "").slice(-8)}`;
   if (!options.force && QUOTA_CACHE.has(cacheKey)) {
     const hit = QUOTA_CACHE.get(cacheKey);
-    if (Date.now() - hit.at < QUOTA_TTL_MS) return { recognition: rec, quota: hit.quota };
+    if (Date.now() - hit.at < (rec.isArena ? 10e3 : QUOTA_TTL_MS)) return { recognition: rec, quota: hit.quota };
   }
 
   let quota = null;
@@ -1505,7 +1630,7 @@ async function fetchProviderQuota(provider, apiKey, options = {}) {
   }
 
   if (quota) {
-    QUOTA_CACHE.set(cacheKey, { at: Date.now(), quota });
+    QUOTA_CACHE.set(cacheKey, { at: Date.now(), quota, arena: !!rec.isArena, sig: urlSignature(provider?.baseUrl || "") });
     emitProviderQuotaChanged("quota");
   }
   return { recognition: rec, quota };
@@ -1816,5 +1941,6 @@ export {
   recognizeProvider,
   buildQuotaChipView,
   buildArenaPoolView,
+  pollArenaPoolChanges,
   onProviderQuotaChanged
 };
