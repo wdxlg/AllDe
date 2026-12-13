@@ -340,7 +340,26 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     this.pendingToasts = this._register(new PendingNotificationToasts(
       (item) => this.model.notifications.includes(item),
       (item, other) => item.equals(other),
-      (callback) => scheduleAtNextAnimationFrame(getWindow(this.container), callback)
+      (callback) => {
+        // hark-toast-blur-20261214: 窗口隐藏/最小化时 requestAnimationFrame 可能不跑，用 setTimeout 兜底，提示照常出现并计时
+        let done = false;
+        const run = () => {
+          if (done) {
+            return;
+          }
+          done = true;
+          frame.dispose();
+          clearTimeout(fallback);
+          callback();
+        };
+        const frame = scheduleAtNextAnimationFrame(getWindow(this.container), run);
+        const fallback = setTimeout(run, 200);
+        return toDisposable(() => {
+          done = true;
+          frame.dispose();
+          clearTimeout(fallback);
+        });
+      }
     ));
     this._register(toDisposable(() => this.removeToasts(true)));
     this._register(onDidChangeNotificationRowHeight(() => this.updateNotificationHeights()));
@@ -377,19 +396,19 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       this.updateTopOffset();
     }));
     this._register(this.hostService.onDidChangeFocus((focused) => {
+      // hark-toast-blur-20261214: 窗口失焦/最小化/在后台时提示照常计时，不再暂停。
+      // 失焦时 mouseleave 不会补发，:hover 可能残留，这里把悬停状态释放掉，免得一直停着。
+      if (focused) {
+        return;
+      }
       for (const entry of this.entries) {
-        // hark-toast-nopersist-20261214: 进行中的提示同样随窗口失焦暂停、回焦继续
-        if (entry.leaving) {
+        if (entry.leaving || !entry.hovered) {
           continue;
         }
-        if (focused) {
-          if (entry.waitingForWindowFocus) {
-            entry.waitingForWindowFocus = false;
-            this.armEntryTimer(entry, entry.remainingMs);
-          }
-        } else if (entry.timerHandle && !entry.hovered && !entry.focused && !entry.menuOpen) {
-          this.pauseEntryTimer(entry);
-          entry.waitingForWindowFocus = true;
+        entry.hovered = false;
+        this.applyEntrySizing(entry);
+        if (!entry.focused && !entry.menuOpen) {
+          this.resumeEntryTimerAfterHover(entry);
         }
       }
     }));
@@ -667,7 +686,6 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       leaving: false,
       hiddenByCap: false,
       pendingModelReplacement: false,
-      waitingForWindowFocus: false,
       timerHandle: void 0,
       timerStartedAt: 0,
       remainingMs: getArenaLifetimeMs(kind, item.hasActions),
@@ -1248,12 +1266,16 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       if (entry.hovered) {
         let stillHover = true;
         try { stillHover = entry.pillEl.matches(":hover"); } catch { }
+        // hark-toast-blur-20261214: 窗口不在前台时残留的 :hover 不算悬停
+        if (!this.hostService.hasFocus) {
+          stillHover = false;
+        }
         if (!stillHover) {
           entry.hovered = false;
           changed = true;
         }
       }
-      if (entry.focused && !isAncestorOfActiveElement(entry.pillEl)) {
+      if (entry.focused && (!this.hostService.hasFocus || !isAncestorOfActiveElement(entry.pillEl))) {
         entry.focused = false;
         changed = true;
         if (!this.hasSomeFocusedToast()) {
@@ -1265,7 +1287,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         if (changed) {
           this.applyEntrySizing(entry);
         }
-        if (!entry.timerHandle && !entry.waitingForWindowFocus) {
+        if (!entry.timerHandle) {
           this.resumeEntryTimerAfterHover(entry);
         }
       }
@@ -1276,11 +1298,6 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     if (entry.leaving) {
       return;
     }
-    if (!this.hostService.hasFocus) {
-      entry.waitingForWindowFocus = true;
-      return;
-    }
-    entry.waitingForWindowFocus = false;
     this.armEntryTimer(entry, entry.remainingMs);
   }
   armEntryTimer(entry, durationMs) {
@@ -1302,7 +1319,6 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       clearTimeout(entry.timerHandle);
       entry.timerHandle = void 0;
     }
-    entry.waitingForWindowFocus = false;
   }
   resumeEntryTimerAfterHover(entry) {
     if (entry.leaving) {
