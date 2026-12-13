@@ -134,7 +134,9 @@ var ActionItemRenderer = class {
     if (!element.item || !element.label) {
       return;
     }
-    setVisibility(!element.hideIcon, data.icon);
+    // AllDe menu-align-20261214: 开关行也保留空白图标位，文字首字与勾选/图标项对齐
+    if (element.standaloneToggle && element.hideIcon && !element.iconClasses?.length) data.icon.className = ThemeIcon.asClassName(Codicon.blank);
+    setVisibility(!element.hideIcon || !!element.standaloneToggle, data.icon);
     if (element.isSectionToggle) {
       const expanded2 = element.group?.icon === Codicon.chevronDown;
       data.container.setAttribute("aria-expanded", String(expanded2));
