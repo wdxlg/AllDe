@@ -1,11 +1,14 @@
 // AllDe hark-quota-chip-20261214: 对话输入框右下角的「额度」指示（工作台渲染端，chatInputPart 引用，经 sync-shared 进入 027 包）。
+// hark-quota-ui-20261214: 重做为 VS Code 简约矢量风格——codicon + 细线进度/分段方块 + 文字；详情与「上下文用量」弹窗同一版式（标题行带操作图标、大号数字、主进度条、分项列表）。
 // 数据来自扩展端命令 allde.providers.quotaForModel（provider-insights.mjs 的 buildQuotaChipView），这里只负责显示：
-//   limit   → 进度条 + 剩余百分比/金额（绿 → 黄 → 红，阈值同 provider-insights-ui）
-//   balance → 余额（含赠金）
-//   pool    → 号池可用数
-//   free    → 不限额 / Free
-//   null    → 整个指示隐藏
-// 悬停详情与「上下文」指示（chatContextUsageWidget）同一套：hoverService.setupDelayedHover 延迟悬停，点击/回车用 showInstantHover 固定显示。
+//   limit    → 细进度条 + 剩余百分比/金额（绿 → 黄 → 红）
+//   accounts → 分段条 + 可用账号数（GPT2API、豆包、Gemini、infinall 等按账号计的号池）
+//   count    → 数量（官方反代已验模型、反重力同步模型）
+//   balance  → 余额（含赠金）
+//   pool     → 整体号池（只在当前模型没有实际额度时出现）
+//   free     → 不限额 / Free
+//   null     → 整个指示隐藏
+// 分项行按数据画：有 segments 画分段方块，有 ratio 画细进度条，有 chips 画小标签，都没有只显示数字——不再一律绿条。
 // 不写任何内联 style="" / on*=""：进度条用 SVG 原生属性，事件全部在 JS 里绑定，样式只靠 class。
 
 const STYLE_ID = "allde-quota-chip-style";
@@ -13,46 +16,67 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const QUOTA_COMMAND = "allde.providers.quotaForModel";
 const INVALIDATE_COMMAND = "allde.quotaChip.invalidate";
 const POLL_MS = 60 * 1000;
+const MAX_SEGMENTS = 40;
 
 const CHIP_CSS = `
-.allde-quota-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 5px;margin:0 1px;border-radius:4px;cursor:pointer;font-size:11px;line-height:22px;color:var(--vscode-descriptionForeground);white-space:nowrap;font-variant-numeric:tabular-nums;user-select:none;flex:none;box-sizing:border-box;vertical-align:middle}
+.allde-quota-chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 4px;margin:0 2px 0 0;border-radius:4px;cursor:pointer;font-size:11px;line-height:22px;color:var(--vscode-descriptionForeground);white-space:nowrap;font-variant-numeric:tabular-nums;user-select:none;flex:none;box-sizing:border-box;vertical-align:middle}
 .allde-quota-chip:hover{background:var(--vscode-toolbar-hoverBackground);color:var(--vscode-foreground)}
 .allde-quota-chip:focus{outline:none}
 .allde-quota-chip:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
-.allde-quota-chip.is-hidden{display:none!important}
-.allde-quota-chip .is-hidden{display:none!important}
-.allde-quota-chip .aqc-barhost{display:inline-flex;align-items:center}
-.allde-quota-chip .aqc-barhost:empty{display:none}
-.allde-quota-chip .aqc-bar{display:block;width:26px;height:4px;flex:none;border-radius:2px;overflow:hidden}
-.allde-quota-chip .aqc-ic{font-size:12px;flex:none}
+.allde-quota-chip.is-hidden,.allde-quota-chip .is-hidden,.allde-quota-details .is-hidden{display:none!important}
+.allde-quota-chip .aqc-vis{display:inline-flex;align-items:center}
+.allde-quota-chip .aqc-vis:empty{display:none}
+.allde-quota-chip .aqc-ic{font-size:13px;flex:none;opacity:.85}
+.allde-quota-chip .aqc-meter{display:block;width:22px;height:4px;flex:none;overflow:visible}
 .allde-quota-chip .aqc-label{max-width:96px;overflow:hidden;text-overflow:ellipsis}
-.allde-quota-chip.tone-warn .aqc-label{color:var(--vscode-editorWarning-foreground,#cca700)}
-.allde-quota-chip.tone-err .aqc-label{color:var(--vscode-errorForeground,#f85149)}
-.allde-quota-chip .ins-pbg,.allde-quota-details .ins-pbg{fill:color-mix(in srgb,var(--vscode-foreground) 14%,transparent)}
-.allde-quota-chip .ins-pfg,.allde-quota-details .ins-pfg{fill:var(--vscode-charts-blue,#3794ff)}
-.allde-quota-chip .ins-pfg.ok,.allde-quota-details .ins-pfg.ok{fill:var(--vscode-charts-green,#3fb950)}
-.allde-quota-chip .ins-pfg.warn,.allde-quota-details .ins-pfg.warn{fill:var(--vscode-editorWarning-foreground,#cca700)}
-.allde-quota-chip .ins-pfg.err,.allde-quota-details .ins-pfg.err{fill:var(--vscode-errorForeground,#f85149)}
-.allde-quota-details{min-width:220px;max-width:320px;font-size:12px;line-height:1.45;padding:2px 2px 0}
-.allde-quota-details .aqd-head{display:flex;flex-direction:column;gap:1px;margin-bottom:6px}
-.allde-quota-details .aqd-title{font-weight:600;color:var(--vscode-foreground)}
-.allde-quota-details .aqd-sub{font-size:11px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.allde-quota-details .aqd-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:3px;padding:4px 0}
-.allde-quota-details .aqd-row+.aqd-row{border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 8%,transparent)}
-.allde-quota-details .aqd-l{color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.allde-quota-details .aqd-v{text-align:right;font-variant-numeric:tabular-nums;color:var(--vscode-foreground);white-space:nowrap}
-.allde-quota-details .aqd-v.warn{color:var(--vscode-editorWarning-foreground,#cca700)}
-.allde-quota-details .aqd-v.err{color:var(--vscode-errorForeground,#f85149)}
-.allde-quota-details .aqd-pbar{grid-column:1/-1;display:block;width:100%;height:4px;border-radius:2px;overflow:hidden}
-.allde-quota-details .aqd-s{grid-column:1/-1;font-size:11px;color:var(--vscode-descriptionForeground)}
-.allde-quota-details .aqd-foot{display:flex;align-items:center;gap:10px;margin-top:6px;padding-top:6px;border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 12%,transparent);font-size:11px;color:var(--vscode-descriptionForeground)}
+.allde-quota-chip.tone-warn .aqc-label,.allde-quota-chip.tone-warn .aqc-ic{color:var(--vscode-editorWarning-foreground,#cca700)}
+.allde-quota-chip.tone-err .aqc-label,.allde-quota-chip.tone-err .aqc-ic{color:var(--vscode-errorForeground,#f85149)}
+.allde-quota-chip .aq-track,.allde-quota-details .aq-track{stroke:color-mix(in srgb,var(--vscode-foreground) 16%,transparent)}
+.allde-quota-chip .aq-fill,.allde-quota-details .aq-fill{stroke:var(--vscode-descriptionForeground)}
+.allde-quota-chip .aq-fill.ok,.allde-quota-details .aq-fill.ok{stroke:var(--vscode-charts-green,#3fb950)}
+.allde-quota-chip .aq-fill.warn,.allde-quota-details .aq-fill.warn{stroke:var(--vscode-editorWarning-foreground,#cca700)}
+.allde-quota-chip .aq-fill.err,.allde-quota-details .aq-fill.err{stroke:var(--vscode-errorForeground,#f85149)}
+.allde-quota-chip .aq-seg,.allde-quota-details .aq-seg{fill:color-mix(in srgb,var(--vscode-foreground) 16%,transparent)}
+.allde-quota-chip .aq-seg.ok,.allde-quota-details .aq-seg.ok{fill:var(--vscode-charts-green,#3fb950)}
+.allde-quota-chip .aq-seg.warn,.allde-quota-details .aq-seg.warn{fill:var(--vscode-editorWarning-foreground,#cca700)}
+.allde-quota-chip .aq-seg.err,.allde-quota-details .aq-seg.err{fill:var(--vscode-errorForeground,#f85149)}
+.allde-quota-details{display:flex;flex-direction:column;gap:10px;min-width:280px;max-width:340px;padding:4px 2px;font-size:12px;line-height:1.4;color:var(--vscode-foreground)}
+.allde-quota-details .aqd-top{display:flex;align-items:center;gap:6px}
+.allde-quota-details .aqd-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.allde-quota-details .aqd-act{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:4px;cursor:pointer;opacity:.7;font-size:14px}
+.allde-quota-details .aqd-act:hover{opacity:1;background:var(--vscode-toolbar-hoverBackground)}
+.allde-quota-details .aqd-act:focus-visible{outline:1px solid var(--vscode-focusBorder);outline-offset:-1px}
+.allde-quota-details .aqd-act.is-busy{cursor:default;opacity:.5}
+.allde-quota-details .aqd-sum{display:flex;align-items:baseline;gap:8px;min-width:0}
+.allde-quota-details .aqd-big{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.allde-quota-details .aqd-big.warn{color:var(--vscode-editorWarning-foreground,#cca700)}
+.allde-quota-details .aqd-big.err{color:var(--vscode-errorForeground,#f85149)}
+.allde-quota-details .aqd-cap{font-size:12px;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.allde-quota-details .aqd-main{display:block;width:100%;height:8px}
+.allde-quota-details .aqd-ctx{font-size:11px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:-4px}
+.allde-quota-details .aqd-list{display:flex;flex-direction:column;gap:9px}
+.allde-quota-details .aqd-item{display:grid;grid-template-columns:8px minmax(0,1fr) auto;column-gap:8px;row-gap:4px;align-items:center}
+.allde-quota-details .aqd-dot{width:8px;height:8px;border-radius:50%;background:color-mix(in srgb,var(--vscode-foreground) 30%,transparent)}
+.allde-quota-details .aqd-dot.ok{background:var(--vscode-charts-green,#3fb950)}
+.allde-quota-details .aqd-dot.warn{background:var(--vscode-editorWarning-foreground,#cca700)}
+.allde-quota-details .aqd-dot.err{background:var(--vscode-errorForeground,#f85149)}
+.allde-quota-details .aqd-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.allde-quota-details .aqd-v{text-align:right;opacity:.75;font-variant-numeric:tabular-nums;white-space:nowrap}
+.allde-quota-details .aqd-v.warn{opacity:1;color:var(--vscode-editorWarning-foreground,#cca700)}
+.allde-quota-details .aqd-v.err{opacity:1;color:var(--vscode-errorForeground,#f85149)}
+.allde-quota-details .aqd-vis{grid-column:2/-1;display:block;width:100%;height:4px}
+.allde-quota-details .aqd-segs{grid-column:2/-1;display:block;height:6px}
+.allde-quota-details .aqd-chips{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:4px}
+.allde-quota-details .aqd-chip{display:inline-flex;gap:4px;padding:0 6px;height:18px;line-height:18px;border-radius:9px;font-size:11px;background:color-mix(in srgb,var(--vscode-foreground) 8%,transparent);color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums}
+.allde-quota-details .aqd-chip b{font-weight:600;color:var(--vscode-foreground)}
+.allde-quota-details .aqd-s{grid-column:2/-1;font-size:11px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.allde-quota-details .aqd-foot{display:flex;align-items:center;gap:6px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 10%,transparent);font-size:11px;color:var(--vscode-descriptionForeground)}
 .allde-quota-details .aqd-grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.allde-quota-details .aqd-btn{background:none;border:0;padding:0;margin:0;font:inherit;color:var(--vscode-textLink-foreground);cursor:pointer;white-space:nowrap}
-.allde-quota-details .aqd-btn:hover{color:var(--vscode-textLink-activeForeground,var(--vscode-textLink-foreground));text-decoration:underline}
-.allde-quota-details .aqd-btn:disabled{opacity:.6;cursor:default;text-decoration:none}
+.allde-quota-details .aqd-online{flex:none;width:6px;height:6px;border-radius:50%;background:var(--vscode-charts-green,#3fb950)}
+.allde-quota-details .aqd-online.off{background:var(--vscode-errorForeground,#f85149)}
 `;
 
-const KIND_ICON = { balance: "codicon-credit-card", pool: "codicon-layers", free: "codicon-check" };
+const KIND_ICON = { limit: "codicon-dashboard", accounts: "codicon-account", count: "codicon-symbol-namespace", balance: "codicon-credit-card", pool: "codicon-layers", free: "codicon-pass" };
 
 const invalidateListeners = new Set();
 let invalidateInstalled = false;
@@ -71,11 +95,14 @@ export function installAllDeQuotaChipCommands(commandsRegistry) {
 }
 
 function ensureStyle(doc) {
-  if (!doc || doc.getElementById(STYLE_ID)) return;
-  const style = doc.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = CHIP_CSS;
-  (doc.head || doc.documentElement).appendChild(style);
+  if (!doc) return;
+  let style = doc.getElementById(STYLE_ID);
+  if (!style) {
+    style = doc.createElement("style");
+    style.id = STYLE_ID;
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+  if (style.textContent !== CHIP_CSS) style.textContent = CHIP_CSS;
 }
 
 function el(doc, tag, cls, text) {
@@ -85,22 +112,56 @@ function el(doc, tag, cls, text) {
   return node;
 }
 
-function svgBar(doc, ratio, tone, cls) {
-  const pct = Math.max(0, Math.min(100, Math.round((Number(ratio) || 0) * 100)));
-  const svg = doc.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", cls);
-  svg.setAttribute("viewBox", "0 0 100 6");
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("aria-hidden", "true");
-  const bg = doc.createElementNS(SVG_NS, "rect");
-  bg.setAttribute("x", "0"); bg.setAttribute("y", "0"); bg.setAttribute("width", "100"); bg.setAttribute("height", "6"); bg.setAttribute("rx", "3");
-  bg.setAttribute("class", "ins-pbg");
-  const fg = doc.createElementNS(SVG_NS, "rect");
-  fg.setAttribute("x", "0"); fg.setAttribute("y", "0"); fg.setAttribute("width", String(pct)); fg.setAttribute("height", "6"); fg.setAttribute("rx", "3");
-  fg.setAttribute("class", ("ins-pfg " + (tone || "")).trim());
-  svg.appendChild(bg);
-  svg.appendChild(fg);
-  return svg;
+function svg(doc, cls, w, h) {
+  const node = doc.createElementNS(SVG_NS, "svg");
+  node.setAttribute("class", cls);
+  node.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  node.setAttribute("preserveAspectRatio", "none");
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+function line(doc, cls, x1, x2, y, sw) {
+  const l = doc.createElementNS(SVG_NS, "line");
+  l.setAttribute("x1", String(x1)); l.setAttribute("x2", String(x2));
+  l.setAttribute("y1", String(y)); l.setAttribute("y2", String(y));
+  l.setAttribute("stroke-width", String(sw));
+  l.setAttribute("stroke-linecap", "round");
+  l.setAttribute("class", cls);
+  return l;
+}
+
+/** 细线进度条：圆头线段，底轨 + 前景（按 tone 着色）。 */
+function meter(doc, ratio, tone, cls, w = 100, h = 4) {
+  const pct = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const node = svg(doc, cls, w, h);
+  const pad = h / 2, y = h / 2;
+  node.appendChild(line(doc, "aq-track", pad, w - pad, y, h));
+  if (pct > 0) node.appendChild(line(doc, ("aq-fill " + (tone || "")).trim(), pad, pad + Math.max(0.001, (w - 2 * pad) * pct), y, h));
+  return node;
+}
+
+/** 分段方块：每个账号一格，按 ok → warn → err → off 排列。 */
+function segments(doc, seg, cls) {
+  const order = [["ok", seg.ok], ["warn", seg.warn], ["err", seg.err], ["", seg.off]];
+  const total = order.reduce((n, [, c]) => n + (Number(c) || 0), 0);
+  if (!total) return null;
+  const n = Math.min(total, MAX_SEGMENTS);
+  const cell = 6, gap = 2, w = n * cell + (n - 1) * gap;
+  const node = svg(doc, cls, w, cell);
+  node.setAttribute("preserveAspectRatio", "xMinYMid meet");
+  node.setAttribute("width", String(w));
+  let i = 0;
+  for (const [tone, count] of order) {
+    for (let k = 0; k < (Number(count) || 0) && i < n; k++, i++) {
+      const r = doc.createElementNS(SVG_NS, "rect");
+      r.setAttribute("x", String(i * (cell + gap))); r.setAttribute("y", "0");
+      r.setAttribute("width", String(cell)); r.setAttribute("height", String(cell)); r.setAttribute("rx", "1.5");
+      r.setAttribute("class", ("aq-seg " + tone).trim());
+      node.appendChild(r);
+    }
+  }
+  return node;
 }
 
 function fmtClock(ts) {
@@ -108,6 +169,86 @@ function fmtClock(ts) {
   if (!Number.isFinite(t) || t <= 0) return "";
   const d = new Date(t);
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+function codiconButton(doc, icon, title, onActivate) {
+  const b = el(doc, "span", "aqd-act codicon " + icon);
+  b.setAttribute("role", "button");
+  b.setAttribute("tabindex", "0");
+  b.setAttribute("aria-label", title);
+  b.title = title;
+  const fire = (e) => { e.preventDefault(); e.stopPropagation(); if (!b.classList.contains("is-busy")) onActivate(); };
+  b.addEventListener("click", fire);
+  b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") fire(e); });
+  return b;
+}
+
+/** 把一份视图（buildQuotaChipView / buildArenaPoolView 的结果）画成详情。额度指示与其它入口共用。 */
+export function renderAllDeQuotaDetails(doc, box, v, actions = {}) {
+  while (box.firstChild) box.removeChild(box.firstChild);
+  if (!v) return;
+  const top = el(doc, "div", "aqd-top");
+  top.appendChild(el(doc, "span", "aqd-title", v.title || "额度"));
+  if (actions.refresh) {
+    const busy = !!actions.refreshing;
+    const r = codiconButton(doc, "codicon-refresh" + (busy ? " codicon-modifier-spin" : ""), busy ? "刷新中…" : "刷新", actions.refresh);
+    if (busy) r.classList.add("is-busy");
+    top.appendChild(r);
+  }
+  if (actions.manage) top.appendChild(codiconButton(doc, "codicon-settings-gear", "模型与提供商管理", actions.manage));
+  if (actions.close) top.appendChild(codiconButton(doc, "codicon-close", "关闭", actions.close));
+  box.appendChild(top);
+
+  const sum = el(doc, "div", "aqd-sum");
+  sum.appendChild(el(doc, "span", "aqd-big" + (v.tone === "warn" || v.tone === "err" ? " " + v.tone : ""), v.headline || v.label || ""));
+  if (v.caption) sum.appendChild(el(doc, "span", "aqd-cap", v.caption));
+  box.appendChild(sum);
+  // 按账号计的号池由下面的分段方块表达，不再叠一条主进度条
+  if (v.ratio !== null && v.ratio !== void 0 && v.kind !== "accounts") box.appendChild(meter(doc, v.ratio, v.tone, "aqd-main", 200, 8));
+  const ctx = [v.providerName, v.model].filter(Boolean).join(" · ");
+  if (ctx) box.appendChild(el(doc, "div", "aqd-ctx", ctx));
+
+  const rows = Array.isArray(v.rows) ? v.rows : [];
+  const single = rows.length === 1;
+  if (rows.length) {
+    const list = el(doc, "div", "aqd-list");
+    for (const r of rows) {
+      const item = el(doc, "div", "aqd-item");
+      item.appendChild(el(doc, "span", "aqd-dot" + (r.tone ? " " + r.tone : "")));
+      item.appendChild(el(doc, "span", "aqd-l", r.label || ""));
+      item.appendChild(el(doc, "span", "aqd-v" + (r.tone === "warn" || r.tone === "err" ? " " + r.tone : ""), r.value || ""));
+      if (r.segments) {
+        const s = segments(doc, r.segments, "aqd-segs");
+        if (s) item.appendChild(s);
+      } else if (r.ratio !== null && r.ratio !== void 0 && !(single && r.ratio === v.ratio)) {
+        item.appendChild(meter(doc, r.ratio, r.tone, "aqd-vis", 200, 4));
+      }
+      if (Array.isArray(r.chips) && r.chips.length) {
+        const chips = el(doc, "div", "aqd-chips");
+        for (const c of r.chips) {
+          const chip = el(doc, "span", "aqd-chip");
+          chip.appendChild(el(doc, "span", "", c.label));
+          chip.appendChild(el(doc, "b", "", c.value));
+          chips.appendChild(chip);
+        }
+        item.appendChild(chips);
+      }
+      if (r.sub) item.appendChild(el(doc, "span", "aqd-s", r.sub));
+      list.appendChild(item);
+    }
+    box.appendChild(list);
+  }
+
+  const meta = [v.source, v.footer, v.fetchedAt ? "更新于 " + fmtClock(v.fetchedAt) : ""].filter(Boolean).join(" · ");
+  if (meta || v.status) {
+    const foot = el(doc, "div", "aqd-foot");
+    if (v.status) {
+      foot.appendChild(el(doc, "span", "aqd-online" + (/离线|offline/i.test(v.status) ? " off" : "")));
+      foot.appendChild(el(doc, "span", "", v.status));
+    }
+    foot.appendChild(el(doc, "span", "aqd-grow", meta));
+    box.appendChild(foot);
+  }
 }
 
 export class AllDeQuotaChip {
@@ -135,10 +276,10 @@ export class AllDeQuotaChip {
     root.setAttribute("role", "button");
     root.setAttribute("aria-label", "额度");
     this._iconEl = el(doc, "span", "aqc-ic codicon is-hidden");
-    this._barHost = el(doc, "span", "aqc-barhost");
+    this._visHost = el(doc, "span", "aqc-vis");
     this._labelEl = el(doc, "span", "aqc-label");
     root.appendChild(this._iconEl);
-    root.appendChild(this._barHost);
+    root.appendChild(this._visHost);
     root.appendChild(this._labelEl);
 
     if (this.hoverService && typeof this.hoverService.setupDelayedHover === "function") {
@@ -202,8 +343,9 @@ export class AllDeQuotaChip {
   render() {
     const root = this.domNode;
     const v = this._view;
-    root.classList.remove("tone-ok", "tone-warn", "tone-err", "kind-limit", "kind-balance", "kind-pool", "kind-free");
-    while (this._barHost.firstChild) this._barHost.removeChild(this._barHost.firstChild);
+    root.classList.remove("tone-ok", "tone-warn", "tone-err");
+    for (const c of [...root.classList]) if (c.startsWith("kind-")) root.classList.remove(c);
+    while (this._visHost.firstChild) this._visHost.removeChild(this._visHost.firstChild);
     if (!v || !this._modelKey) {
       root.classList.add("is-hidden");
       this._labelEl.textContent = "";
@@ -215,8 +357,8 @@ export class AllDeQuotaChip {
     if (v.tone) root.classList.add("tone-" + v.tone);
     const icon = KIND_ICON[v.kind];
     this._iconEl.className = "aqc-ic codicon" + (icon ? " " + icon : " is-hidden");
-    if (v.kind === "limit" && v.ratio !== null && v.ratio !== void 0) {
-      this._barHost.appendChild(svgBar(this._doc, v.ratio, v.tone, "aqc-bar"));
+    if ((v.kind === "limit" || v.kind === "accounts") && v.ratio !== null && v.ratio !== void 0) {
+      this._visHost.appendChild(meter(this._doc, v.ratio, v.tone || "ok", "aqc-meter", 22, 4));
     }
     this._labelEl.textContent = String(v.label || "");
     root.setAttribute("aria-label", "额度 " + String(v.label || "") + (v.providerName ? " · " + v.providerName : ""));
@@ -246,39 +388,14 @@ export class AllDeQuotaChip {
   }
 
   _fillDetails(box) {
-    const doc = this._doc, v = this._view;
-    while (box.firstChild) box.removeChild(box.firstChild);
-    if (!v) return;
-    const head = el(doc, "div", "aqd-head");
-    head.appendChild(el(doc, "div", "aqd-title", v.title || "额度"));
-    const subParts = [v.providerName, v.model].filter(Boolean);
-    if (subParts.length) head.appendChild(el(doc, "div", "aqd-sub", subParts.join(" · ")));
-    box.appendChild(head);
-    for (const r of Array.isArray(v.rows) ? v.rows : []) {
-      const row = el(doc, "div", "aqd-row");
-      row.appendChild(el(doc, "span", "aqd-l", r.label || ""));
-      row.appendChild(el(doc, "span", "aqd-v" + (r.tone === "warn" || r.tone === "err" ? " " + r.tone : ""), r.value || ""));
-      if (r.ratio !== null && r.ratio !== void 0) row.appendChild(svgBar(doc, r.ratio, r.tone, "aqd-pbar"));
-      if (r.sub) row.appendChild(el(doc, "span", "aqd-s", r.sub));
-      box.appendChild(row);
-    }
-    const foot = el(doc, "div", "aqd-foot");
-    const meta = [v.source, v.status, v.footer, v.fetchedAt ? "更新于 " + fmtClock(v.fetchedAt) : ""].filter(Boolean).join(" · ");
-    foot.appendChild(el(doc, "span", "aqd-grow", meta));
-    const refresh = el(doc, "button", "aqd-btn", this._refreshing ? "刷新中…" : "刷新");
-    refresh.type = "button";
-    refresh.disabled = !!this._refreshing;
-    refresh.addEventListener("click", (e) => { e.stopPropagation(); void this.refresh(true); });
-    foot.appendChild(refresh);
-    const manage = el(doc, "button", "aqd-btn", "提供商");
-    manage.type = "button";
-    manage.title = "打开模型与提供商管理";
-    manage.addEventListener("click", (e) => {
-      e.stopPropagation();
-      try { void Promise.resolve(this.commandService?.executeCommand("allde.manageProviders")).catch(() => {}); } catch {}
+    renderAllDeQuotaDetails(this._doc, box, this._view, {
+      refreshing: this._refreshing,
+      refresh: () => { void this.refresh(true); },
+      manage: () => {
+        try { void Promise.resolve(this.commandService?.executeCommand("allde.manageProviders")).catch(() => {}); } catch {}
+      },
+      close: () => { try { this.hoverService?.hideHover?.(true); } catch {} }
     });
-    foot.appendChild(manage);
-    box.appendChild(foot);
   }
 
   dispose() {

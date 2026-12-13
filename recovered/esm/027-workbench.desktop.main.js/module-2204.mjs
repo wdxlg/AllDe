@@ -2453,7 +2453,8 @@ var ChatInputPart = class extends Disposable {
       installAllDeQuotaChipCommands(OcQuotaCommandsRegistry);
       const ocQuotaServices = this.instantiationService.invokeFunction((accessor) => ({ hoverService: accessor.get(OcQuotaHoverService), commandService: accessor.get(OcQuotaCommandService) }));
       this.alldeQuotaChip = this._register(new AllDeQuotaChip(ocQuotaServices));
-      this.contextUsageWidgetContainer.appendChild(this.alldeQuotaChip.domNode);
+      // hark-quota-ui-20261214: 额度在左、上下文在右
+      this.contextUsageWidgetContainer.insertBefore(this.alldeQuotaChip.domNode, this.contextUsageWidget.domNode);
       this.alldeQuotaChip.setModel(this._currentLanguageModel.get());
     } catch (error) {
       onUnexpectedError(error);

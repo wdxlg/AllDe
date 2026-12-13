@@ -458,7 +458,7 @@ function ocRegisterClientWatch(bridge, output2) {
 }
 
 import { registerAntigravity } from "./antigravity-acp.mjs";
-import { onProviderQuotaChanged } from "./provider-insights.mjs"; // hark-quota-chip-20261214
+import { onProviderQuotaChanged, buildArenaPoolView as ocBuildArenaPoolView, fetchArenaOverview as ocFetchArenaOverviewForBar } from "./provider-insights.mjs"; // hark-quota-chip-20261214
 async function activate(context) {
   try { ocInstallNarrowWebviewCss(vscode22); } catch (e) { console.warn("[AllDe] narrow css install failed", e); }
   const output2 = vscode22.window.createOutputChannel("AllDe");
@@ -480,6 +480,57 @@ async function activate(context) {
       }, 1500);
     });
     context.subscriptions.push({ dispose: () => { ocQuotaOff(); if (ocQuotaTimer) clearTimeout(ocQuotaTimer); } });
+  }
+  // hark-quota-ui-20261214: 对话外（状态栏右侧）显示模型助手整体号池；没装模型助手或没有号池时不显示。悬停看各号池，点击打开提供商管理。
+  {
+    const ocPoolBar = vscode22.window.createStatusBarItem("allde.arenaPool", vscode22.StatusBarAlignment.Right, 101);
+    ocPoolBar.name = "AllDe 模型助手号池";
+    ocPoolBar.command = "allde.manageProviders";
+    let ocPoolBusy = false;
+    const esc = (t) => String(t ?? "").replace(/[\\|*_`<>\[\]]/g, (c) => "\\" + c);
+    const toneIcon = (t) => t === "err" ? "$(error)" : t === "warn" ? "$(warning)" : t === "ok" ? "$(pass)" : "$(circle-outline)";
+    const meterText = (r) => { const n = 10, f = Math.round(Math.max(0, Math.min(1, Number(r) || 0)) * n); return "\u25B0".repeat(f) + "\u25B1".repeat(n - f); };
+    const segText = (s) => {
+      const parts = [];
+      if (s.ok) parts.push(`${s.ok} 可用`);
+      if (s.warn) parts.push(`${s.warn} 冷却`);
+      if (s.err) parts.push(`${s.err} 异常`);
+      if (s.off) parts.push(`${s.off} 停用`);
+      return parts.join(" · ");
+    };
+    const ocPoolUpdate = async (force) => {
+      if (ocPoolBusy) return;
+      ocPoolBusy = true;
+      try {
+        const ov = await ocFetchArenaOverviewForBar(!!force).catch(() => null);
+        const v = ov && ov.installed ? ocBuildArenaPoolView(ov) : null;
+        if (!v) { ocPoolBar.hide(); return; }
+        ocPoolBar.text = `$(layers) ${v.label}`;
+        ocPoolBar.backgroundColor = v.tone === "err" ? new vscode22.ThemeColor("statusBarItem.warningBackground") : void 0;
+        const md = new vscode22.MarkdownString(void 0, true);
+        md.supportHtml = true;
+        md.isTrusted = false;
+        md.appendMarkdown(`**${esc(v.title)}**　${esc(v.headline)} ${esc(v.caption)}\n\n`);
+        md.appendMarkdown("| | 号池 | 剩余 |\n|:-:|:--|--:|\n");
+        for (const r of v.rows || []) {
+          const vis = r.segments ? segText(r.segments) : r.ratio !== null && r.ratio !== void 0 ? meterText(r.ratio) : "";
+          const sub = [r.sub, ...(Array.isArray(r.chips) ? [r.chips.map((c) => `${c.label} ${c.value}`).join(" · ")] : [])].filter(Boolean).join(" · ");
+          md.appendMarkdown(`| ${toneIcon(r.tone)} | ${esc(r.label)}${sub ? `<br><sub>${esc(sub)}</sub>` : ""} | ${esc(r.value)}${vis ? `<br><sub>${esc(vis)}</sub>` : ""} |\n`);
+        }
+        md.appendMarkdown(`\n${v.online ? "$(circle-filled)" : "$(circle-slash)"} ${esc(v.status)} · ${esc(v.source)} · ${esc(v.footer)}`);
+        ocPoolBar.tooltip = md;
+        ocPoolBar.show();
+      } catch {
+        ocPoolBar.hide();
+      } finally {
+        ocPoolBusy = false;
+      }
+    };
+    void ocPoolUpdate(false);
+    const ocPoolTimer = setInterval(() => { if (vscode22.window.state.focused) void ocPoolUpdate(false); }, 60 * 1000);
+    const ocPoolFocus = vscode22.window.onDidChangeWindowState((s) => { if (s.focused) void ocPoolUpdate(false); });
+    const ocPoolOff = onProviderQuotaChanged(() => { setTimeout(() => void ocPoolUpdate(false), 1600); });
+    context.subscriptions.push(ocPoolBar, ocPoolFocus, { dispose: () => { clearInterval(ocPoolTimer); ocPoolOff(); } });
   }
   // antigravity-acp-20261213: 内置「反重力」组，由官方 agy acp 执行（见 antigravity-acp.mjs）
   try { registerAntigravity(context, output2); } catch (e) { output2.appendLine("[antigravity] 初始化失败：" + (e?.message || e)); }

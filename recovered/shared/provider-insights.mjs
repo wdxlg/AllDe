@@ -523,13 +523,15 @@ function parseArenaQuotaCacheMap(obj, label) {
   };
 }
 
-function readArenaAccountPools(tpDir) {
+// hark-quota-ui-20261214: 每个号池带 type（meter 有总额→进度条；accounts 按账号→分段方块；count 只计数），界面按类型画，不再一律绿条
+function readArenaAccountPools(tpDir, dataRoot) {
   const pools = [];
   if (!tpDir) return pools;
 
   const wb = parseArenaQuotaCacheMap(safeReadJson(path.join(tpDir, "workbuddy", "quota-cache.json")), "WorkBuddy");
   if (wb) {
     wb.kind = "workbuddy";
+    wb.type = "meter";
     wb.badge = `${wb.healthyAccounts}/${wb.accounts} 号可用`;
     pools.push(wb);
   }
@@ -537,6 +539,7 @@ function readArenaAccountPools(tpDir) {
   const qd = parseArenaQuotaCacheMap(safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json")), "Qoder");
   if (qd) {
     qd.kind = "qoder";
+    qd.type = "meter";
     qd.badge = `${qd.healthyAccounts}/${qd.accounts} 号可用`;
     pools.push(qd);
   }
@@ -561,6 +564,7 @@ function readArenaAccountPools(tpDir) {
     pools.push({
       id: "lingxi",
       kind: "lingxi",
+      type: "meter",
       label: "灵犀免费积分",
       unit: "积分",
       isFreePool: true,
@@ -593,6 +597,8 @@ function readArenaAccountPools(tpDir) {
     pools.push({
       id: "doubao",
       kind: "doubao",
+      type: "accounts",
+      segments: { ok: ready, warn: cooling, err: 0, off: Math.max(0, dbAccounts.length - enabled) },
       label: "豆包账号池",
       unit: "账号",
       isFreePool: true,
@@ -622,6 +628,7 @@ function readArenaAccountPools(tpDir) {
       pools.push({
         id: "official",
         kind: "official",
+        type: "count",
         label: "Arena 官方反代",
         unit: "已验模型",
         isFreePool: true,
@@ -642,6 +649,7 @@ function readArenaAccountPools(tpDir) {
     pools.push({
       id: "antigravity",
       kind: "antigravity",
+      type: "count",
       label: "反重力账号池",
       unit: "同步模型",
       isFreePool: true,
@@ -655,7 +663,119 @@ function readArenaAccountPools(tpDir) {
     });
   }
 
+  // GPT2API（chatgpt2api）：账号按状态分段；套餐类型、各功能剩余次数（只算正常账号）；codex 来源账号单独计，选 codex/* 模型时只看它们
+  {
+    const roots = [];
+    if (dataRoot) roots.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
+    roots.push(path.join(tpDir, "chatgpt2api", "data", "accounts.json"));
+    let list = null;
+    for (const f of roots) {
+      const j = safeReadJson(f);
+      const arr = Array.isArray(j) ? j : Array.isArray(j?.accounts) ? j.accounts : null;
+      if (arr && arr.length) { list = arr; break; }
+    }
+    if (list) {
+      const now = Date.now();
+      const members = [];
+      for (const a of list) {
+        if (!a || typeof a !== "object") continue;
+        const st = String(a.status || "");
+        const restore = a.restore_at ? Date.parse(String(a.restore_at)) : 0;
+        const bad = /异常|invalid|封|禁|失效|error/i.test(st);
+        const limited = /限|cool|rate/i.test(st) && !bad;
+        const features = {};
+        for (const lp of Array.isArray(a.limits_progress) ? a.limits_progress : []) {
+          const k = String(lp?.feature_name || "");
+          const r = Number(lp?.remaining);
+          if (k && Number.isFinite(r)) features[k] = r;
+        }
+        members.push({
+          plan: String(a.type || a.plan || "").toLowerCase() || "free",
+          source: String(a.source_type || "").toLowerCase(),
+          tone: bad ? "err" : limited ? "warn" : "ok",
+          restoreAt: Number.isFinite(restore) && restore > now ? restore : 0,
+          features
+        });
+      }
+      if (members.length) pools.push(summarizeGptMembers(members, "GPT2API 号池"));
+    }
+  }
+
+  // infinall：按账号积分（credit_total 即剩余，含免费 credit_free）
+  {
+    const j = safeReadJson(path.join(tpDir, "infinall", "accounts.json"));
+    const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
+    if (arr.length) {
+      let ok = 0, bad = 0, off = 0, credits = 0, free = 0, pro = 0;
+      for (const a of arr) {
+        if (!a || typeof a !== "object") continue;
+        if (a.enabled === false) { off += 1; continue; }
+        if (a.invalid) { bad += 1; continue; }
+        ok += 1;
+        credits += Math.max(0, Number(a.credit_total) || 0);
+        free += Math.max(0, Number(a.credit_free) || 0);
+        pro += Math.max(0, Number(a.credit_pro) || 0);
+      }
+      pools.push({
+        id: "infinall", kind: "infinall", type: "accounts", label: "infinall 账号池", unit: "号", isFreePool: true,
+        remain: ok, used: bad, total: arr.length, ratio: arr.length ? ok / arr.length : null,
+        accounts: arr.length, healthyAccounts: ok,
+        segments: { ok, warn: 0, err: bad, off },
+        amount: `${Math.round(credits)} 积分`,
+        badge: pro ? `免费 ${Math.round(free)} · Pro ${Math.round(pro)}` : free && free < credits ? `其中免费 ${Math.round(free)}` : ""
+      });
+    }
+  }
+
+  // Gemini（gemini-web2api）：按账号启用 / 停用
+  {
+    const j = safeReadJson(path.join(tpDir, "gemini-web2api", "accounts.json"));
+    const arr = Array.isArray(j) ? j : Array.isArray(j?.accounts) ? j.accounts : [];
+    if (arr.length) {
+      let ok = 0, off = 0;
+      for (const a of arr) {
+        if (!a || typeof a !== "object") continue;
+        if (a.disabled || a.apiOff) off += 1; else ok += 1;
+      }
+      pools.push({
+        id: "gemini", kind: "gemini", type: "accounts", label: "Gemini 账号池", unit: "号", isFreePool: true,
+        remain: ok, used: 0, total: arr.length, ratio: arr.length ? ok / arr.length : null,
+        accounts: arr.length, healthyAccounts: ok,
+        segments: { ok, warn: 0, err: 0, off },
+        badge: `${ok} 个启用${off ? ` · ${off} 个停用` : ""}`
+      });
+    }
+  }
+
   return pools;
+}
+
+const GPT_FEATURE_LABELS = { reason: "推理", image_gen: "生图", deep_research: "深度研究", file_upload: "上传", paste_text_to_file: "长文本" };
+function summarizeGptMembers(members, label) {
+  let ok = 0, warn = 0, err = 0, nextRestore = 0;
+  const plans = new Map(), feats = new Map();
+  for (const m of members) {
+    if (m.tone === "ok") ok += 1; else if (m.tone === "warn") warn += 1; else err += 1;
+    plans.set(m.plan, (plans.get(m.plan) || 0) + 1);
+    if (m.restoreAt && (!nextRestore || m.restoreAt < nextRestore)) nextRestore = m.restoreAt;
+    if (m.tone !== "ok") continue;
+    for (const [k, v] of Object.entries(m.features || {})) feats.set(k, (feats.get(k) || 0) + Math.max(0, Number(v) || 0));
+  }
+  const order = ["reason", "image_gen", "deep_research", "file_upload", "paste_text_to_file"];
+  const features = [...feats.entries()]
+    .sort((a, b) => (order.indexOf(a[0]) + 99) % 99 - (order.indexOf(b[0]) + 99) % 99)
+    .map(([k, v]) => ({ key: k, label: GPT_FEATURE_LABELS[k] || k, value: v }));
+  const total = members.length;
+  return {
+    id: "chatgpt2api", kind: "chatgpt2api", type: "accounts", label, unit: "号", isFreePool: true,
+    remain: ok, used: warn + err, total, ratio: total ? ok / total : null,
+    accounts: total, healthyAccounts: ok,
+    segments: { ok, warn, err, off: 0 },
+    badge: [...plans.entries()].sort((a, b) => a[0] === "free" ? 1 : b[0] === "free" ? -1 : 0).map(([p, n]) => `${p} ${n}`).join(" · "),
+    features,
+    nextRestoreAt: nextRestore,
+    members
+  };
 }
 
 // Keep the actual route (mode) separate from the permission scope and requested alias.
@@ -965,7 +1085,7 @@ async function buildArenaOverview(target) {
     } catch {
     }
   }
-  const pools = readArenaAccountPools(tpDir);
+  const pools = readArenaAccountPools(tpDir, dataRoot);
   const gateway = await readArenaGatewayStats(tpDir);
   const today = gateway.daily[gateway.daily.length - 1] || { requests: 0, totalTokens: 0, costUsd: 0, errors: 0 };
   const result = {
@@ -1476,6 +1596,79 @@ function quotaFmtTime(ts) {
   return d.toDateString() === now.toDateString() ? hm : `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}`;
 }
 
+function quotaFmtAmt(n) {
+  const v = Number(n) || 0;
+  if (Math.abs(v) >= 1e5) return quotaFmtNum(v);
+  return String(Math.round(v * 100) / 100);
+}
+function codexWindowRows(rl) {
+  const wins = [];
+  if (!rl) return wins;
+  for (const [slot, fallback] of [["primary", "短周期"], ["secondary", "长周期"]]) {
+    const raw = rl[`${slot}UsedPct`];
+    const used = Number(raw);
+    if (raw === void 0 || raw === null || !Number.isFinite(used)) continue;
+    const r = quotaClamp01(1 - used / 100);
+    const resetAt = Number(rl[`${slot}ResetAt`]) || 0;
+    wins.push({
+      label: `${quotaWindowLabel(rl[`${slot}WindowMin`]) || fallback}窗口`,
+      value: `剩余 ${quotaPct(r)}`,
+      ratio: r, tone: quotaToneByRatio(r),
+      sub: [`已用 ${Math.round(used)}%`, resetAt > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : ""].filter(Boolean).join(" · ")
+    });
+  }
+  return wins;
+}
+
+// 号池一行：按类型给不同的可视化——meter 进度条、accounts 分段方块、count 只有数字；GPT2API 附各功能剩余次数
+function poolRow(p) {
+  const type = p.type || (quotaClamp01(p.ratio) !== null ? "meter" : "count");
+  const row = { label: String(p.label || p.kind || "号池"), kind: String(p.kind || ""), type, tone: "", sub: String(p.badge || "") };
+  if (type === "accounts") {
+    const seg = p.segments || { ok: Number(p.remain) || 0, warn: 0, err: Math.max(0, (Number(p.total) || 0) - (Number(p.remain) || 0)), off: 0 };
+    row.value = `${p.remain}/${p.total} 可用`;
+    row.tone = p.remain > 0 ? (seg.err || seg.warn ? "warn" : "ok") : "err";
+    if ((Number(p.total) || 0) <= 40) row.segments = { ok: seg.ok || 0, warn: seg.warn || 0, err: seg.err || 0, off: seg.off || 0 };
+    else { row.ratio = quotaClamp01(p.ratio); }
+    if (p.amount) row.value = `${p.amount} · ${row.value}`;
+    if (Array.isArray(p.features) && p.features.length) row.chips = p.features.slice(0, 6).map((f) => ({ label: f.label, value: String(f.value) }));
+    if (p.nextRestoreAt) row.sub = [row.sub, `${quotaFmtTime(p.nextRestoreAt)} 刷新`].filter(Boolean).join(" · ");
+  } else if (type === "count") {
+    row.value = `${p.remain}${p.total && p.total !== p.remain ? ` / ${p.total}` : ""} ${p.unit || ""}`.trim();
+    row.tone = p.remain > 0 ? (p.used ? "warn" : "ok") : "err";
+  } else {
+    const r = quotaClamp01(p.ratio);
+    row.value = `${quotaFmtAmt(p.remain)} / ${quotaFmtAmt(p.total)} ${p.unit || ""}`.trim();
+    row.ratio = r;
+    row.tone = quotaToneByRatio(r);
+  }
+  return row;
+}
+
+// 整体号池（模型助手所有分类）：对话外状态栏、以及当前模型没有实际额度时的对话内指示
+function buildArenaPoolSummary(pools) {
+  const list = Array.isArray(pools) ? pools : [];
+  const live = list.filter((p) => Number(p.remain) > 0).length;
+  return {
+    kind: "pool", ratio: null, tone: list.length && !live ? "err" : "",
+    label: `号池 ${live}/${list.length}`, headline: `${live} / ${list.length}`, caption: "个号池可用",
+    title: "模型助手号池", rows: list.map(poolRow)
+  };
+}
+function buildArenaPoolView(ov) {
+  if (!ov || !Array.isArray(ov.pools) || !ov.pools.length) return null;
+  const today = ov.today || {};
+  return {
+    ...buildArenaPoolSummary(ov.pools),
+    providerName: String(ov.brand || "Arena 模型助手"),
+    source: `${ov.brand || "Arena 模型助手"}${ov.version ? " " + ov.version : ""}`,
+    status: ov.online ? `网关在线 :${ov.port}` : "网关离线",
+    footer: `今日 ${today.requests || 0} 次 · ${quotaFmtNum(today.tokens || 0)} tok`,
+    online: !!ov.online,
+    fetchedAt: ov.fetchedAt || Date.now()
+  };
+}
+
 function buildQuotaChipView(insight, meta = {}) {
   const rec = insight?.recognition || {};
   const q = insight?.quota || null;
@@ -1488,70 +1681,75 @@ function buildQuotaChipView(insight, meta = {}) {
   };
   const done = (v) => ({ ...base, ...v, fetchedAt: v.fetchedAt || q?.fetchedAt || rl?.at || Date.now() });
 
-  // 1) Arena 模型助手（号池 / 分类剩余 / 调用方预算）
+  // 1) Arena 模型助手：优先显示当前分类的实际额度（调用方预算 → 分类号池），都没有才显示整体号池
   if (q && q.mode === "arena") {
     const pools = Array.isArray(q.pools) ? q.pools : [];
-    const poolRows = pools.map((p) => {
-      const r = quotaClamp01(p.ratio);
-      return { label: String(p.label || p.kind || "号池"), value: `${p.remain} / ${p.total} ${p.unit || ""}`.trim(), ratio: r, tone: quotaToneByRatio(r), sub: String(p.badge || "") };
-    });
     const common = {
       source: q.source || "Arena 模型助手",
       status: q.online ? `网关在线 :${q.port}` : "网关离线",
       footer: `今日 ${q.today?.requests || 0} 次 · ${quotaFmtNum(q.today?.tokens || 0)} tok`
     };
-    if (q.scopedPool && quotaClamp01(q.scopedPool.ratio) !== null) {
-      const sp = q.scopedPool, r = quotaClamp01(sp.ratio), tone = quotaToneByRatio(r);
-      return done({
-        kind: "limit", ratio: r, tone, label: quotaPct(r),
-        title: `${q.arenaKindLabel || sp.label} · 剩余额度`,
-        rows: [{ label: String(sp.label || "号池"), value: `剩余 ${sp.remain} / ${sp.total} ${sp.unit || ""}`.trim(), ratio: r, tone, sub: String(sp.badge || "") }],
-        ...common
-      });
-    }
+    const codexRows = codexWindowRows(rl);
     if (q.callerBudget) {
       const cb = q.callerBudget;
       const wins = [["dailyLimit", "dailyUsed", "每日"], ["weeklyLimit", "weeklyUsed", "每周"], ["monthlyLimit", "monthlyUsed", "每月"]]
         .filter(([l]) => Number(cb[l]) > 0)
         .map(([l, us, name]) => {
           const lim = Number(cb[l]), used = Number(cb[us]) || 0, r = quotaClamp01((lim - used) / lim);
-          return { label: `${name}预算`, value: `剩余 ${quotaFmtNum(Math.max(0, lim - used))} / ${quotaFmtNum(lim)} tok`, ratio: r, tone: quotaToneByRatio(r), sub: "" };
+          return { label: `${name}预算`, value: `${quotaFmtNum(Math.max(0, lim - used))} / ${quotaFmtNum(lim)} tok`, ratio: r, tone: quotaToneByRatio(r), sub: "" };
         });
       if (wins.length) {
         const worst = wins.reduce((a, b) => (b.ratio < a.ratio ? b : a));
         return done({
           kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio),
-          title: `调用方 ${cb.name || ""} · ${cb.scopeLabel || ""}`.trim(),
-          rows: wins.concat(cb.disabled ? [{ label: "状态", value: "已停用", ratio: null, tone: "err", sub: "" }] : []),
+          headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`,
+          title: `调用方 ${cb.name || ""}`.trim(), scope: cb.scopeLabel || "",
+          rows: wins.concat(cb.disabled ? [{ label: "状态", value: "已停用", tone: "err", sub: "" }] : []),
           ...common
         });
       }
     }
-    if (pools.length) {
-      const live = pools.filter((p) => Number(p.remain) > 0).length;
-      return done({ kind: "pool", ratio: null, tone: live ? "" : "err", label: `号池 ${live}/${pools.length}`, title: "模型助手号池", rows: poolRows, ...common });
+    let sp = q.scopedPool || null;
+    if (sp && sp.kind === "chatgpt2api" && Array.isArray(sp.members) && /(^|[/:：])codex[/:]|codex/i.test(base.model)) {
+      const cm = sp.members.filter((m) => m.source === "codex");
+      if (cm.length) sp = { ...summarizeGptMembers(cm, "GPT2API · Codex 账号"), features: [] };
     }
+    if (sp) {
+      const row = poolRow(sp);
+      const kindLabel = q.arenaKindLabel || sp.label;
+      if (codexRows.length) {
+        const worst = codexRows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+        return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: `${kindLabel} · 用量限额`, rows: codexRows.concat([row]), ...common });
+      }
+      if (sp.type === "accounts") {
+        const r = quotaClamp01(sp.ratio), tone = sp.remain > 0 ? quotaToneByRatio(r) : "err";
+        return done({ kind: "accounts", ratio: r, tone, label: `${sp.remain}/${sp.total}`, headline: `${sp.remain} / ${sp.total}`, caption: "个账号可用", title: kindLabel, rows: [row], ...common });
+      }
+      if (sp.type === "count") {
+        const tone = sp.remain > 0 ? "" : "err";
+        return done({ kind: "count", ratio: null, tone, label: `${sp.remain} ${sp.unit === "已验模型" ? "模型" : sp.unit || ""}`.trim(), headline: String(sp.remain), caption: sp.unit || "", title: kindLabel, rows: [row], ...common });
+      }
+      const r = quotaClamp01(sp.ratio);
+      if (r !== null) {
+        const tone = quotaToneByRatio(r);
+        return done({ kind: "limit", ratio: r, tone, label: quotaFmtAmt(sp.remain), headline: quotaFmtAmt(sp.remain), caption: `/ ${quotaFmtAmt(sp.total)} ${sp.unit || ""} · 剩余 ${quotaPct(r)}`.trim(), title: kindLabel, rows: [row], ...common });
+      }
+    }
+    if (codexRows.length) {
+      const worst = codexRows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: "套餐用量限额", rows: codexRows, ...common });
+    }
+    // 当前模型没有实际额度：退回整体号池
+    if (pools.length) return done({ ...buildArenaPoolSummary(pools), ...common });
     return null;
   }
 
   // 2) Codex 百分比限额窗口（响应头 x-codex-*）
-  if (rl) {
-    const wins = [];
-    for (const [slot, fallback] of [["primary", "短周期"], ["secondary", "长周期"]]) {
-      const used = Number(rl[`${slot}UsedPct`]);
-      if (!Number.isFinite(used) || rl[`${slot}UsedPct`] === void 0 || rl[`${slot}UsedPct`] === null) continue;
-      const r = quotaClamp01(1 - used / 100);
-      const resetAt = Number(rl[`${slot}ResetAt`]) || 0;
-      wins.push({
-        label: `${quotaWindowLabel(rl[`${slot}WindowMin`]) || fallback}窗口`,
-        value: `剩余 ${quotaPct(r)}（已用 ${Math.round(used)}%）`,
-        ratio: r, tone: quotaToneByRatio(r),
-        sub: resetAt > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : ""
-      });
-    }
+  {
+    const wins = codexWindowRows(rl);
     if (wins.length) {
       const worst = wins.reduce((a, b) => (b.ratio < a.ratio ? b : a));
-      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: "套餐用量限额", rows: wins, source: "响应头 x-codex-*", footer: "", fetchedAt: rl.at });
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: "套餐用量限额", rows: wins, source: "响应头 x-codex-*", footer: "", fetchedAt: rl.at });
     }
   }
 
@@ -1570,17 +1768,17 @@ function buildQuotaChipView(insight, meta = {}) {
     }
     if (q.freeQuotaLabel) rows.push({ label: "账户层级", value: String(q.freeQuotaLabel), ratio: null, tone: "", sub: "" });
     const common = { source: q.source || "", footer: q.accountName ? `账户 ${q.accountName}` : "" };
-    if (q.unlimited) return done({ kind: "free", ratio: null, tone: "ok", label: "不限额", title: "额度", rows, ...common });
+    if (q.unlimited) return done({ kind: "free", ratio: null, tone: "ok", label: "不限额", headline: "不限额", caption: "", title: "额度", rows, ...common });
     if (Number(q.total) > 0 && q.remaining !== null && q.remaining !== void 0) {
       const r = quotaClamp01(q.remaining / q.total), tone = quotaToneByRatio(r);
       rows.unshift({ label: "剩余比例", value: quotaPct(r), ratio: r, tone, sub: "" });
-      return done({ kind: "limit", ratio: r, tone, label: quotaFmtMoney(q.remaining, sym), title: "额度", rows, ...common });
+      return done({ kind: "limit", ratio: r, tone, label: quotaFmtMoney(q.remaining, sym), headline: quotaFmtMoney(q.remaining, sym), caption: `/ ${quotaFmtMoney(q.total, sym)} · 剩余 ${quotaPct(r)}`, title: "额度", rows: rows.filter((x) => x.label !== "剩余比例"), ...common });
     }
     if (q.remaining !== null && q.remaining !== void 0) {
       const empty = q.available === false || Number(q.remaining) <= 0;
-      return done({ kind: "balance", ratio: null, tone: empty ? "err" : "", label: quotaFmtMoney(q.remaining, sym), title: "账户余额", rows, ...common });
+      return done({ kind: "balance", ratio: null, tone: empty ? "err" : "", label: quotaFmtMoney(q.remaining, sym), headline: quotaFmtMoney(q.remaining, sym), caption: "余额（含赠金）", title: "账户余额", rows: rows.filter((x) => x.label !== "余额（含赠金）"), ...common });
     }
-    if (q.isFreeTier) return done({ kind: "free", ratio: null, tone: "ok", label: "Free", title: "免费层", rows, ...common });
+    if (q.isFreeTier) return done({ kind: "free", ratio: null, tone: "ok", label: "Free", headline: "Free", caption: "免费层", title: "免费层", rows, ...common });
   }
 
   // 4) 通用速率限制响应头（x-ratelimit-* / anthropic-ratelimit-*）
@@ -1596,7 +1794,7 @@ function buildQuotaChipView(insight, meta = {}) {
     }
     if (rows.length) {
       const worst = rows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
-      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: "速率限制", rows, source: "响应头实时配额", footer: "", fetchedAt: rl.at });
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: "速率限制", rows, source: "响应头实时配额", footer: "", fetchedAt: rl.at });
     }
   }
   return null;
@@ -1617,5 +1815,6 @@ export {
   clearAllDeUsageLedger,
   recognizeProvider,
   buildQuotaChipView,
+  buildArenaPoolView,
   onProviderQuotaChanged
 };
