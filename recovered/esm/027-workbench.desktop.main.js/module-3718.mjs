@@ -120,6 +120,8 @@ function getArenaLifetimeMs(kind, hasActions) {
     return 9000;
   }
   switch (kind) {
+    // hark-toast-nopersist-20261214: 进度条提示也从弹出起按"正在…"的 8 秒计时，不再常驻
+    case "progress":
     case "spinner":
       return 8000;
     case "error":
@@ -376,7 +378,8 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     }));
     this._register(this.hostService.onDidChangeFocus((focused) => {
       for (const entry of this.entries) {
-        if (entry.leaving || entry.isPersistent) {
+        // hark-toast-nopersist-20261214: 进行中的提示同样随窗口失焦暂停、回焦继续
+        if (entry.leaving) {
           continue;
         }
         if (focused) {
@@ -585,13 +588,8 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     return !!(item.hasProgress && !item.progress.state.done);
   }
   isItemStickyPrompt(item) {
-    if (this.isItemPersistentOngoing(item)) {
-      return false;
-    }
-    if (item.hasActions && item.severity === Severity2.Error) {
-      return true;
-    }
-    return !!item._sticky;
+    // hark-toast-nopersist-20261214: 不再有常驻提示：带按钮的错误、_sticky 标记都按普通时长自动消失
+    return false;
   }
   doAddToast(item, itemDisposables) {
     const container = this.ensureContainer();
@@ -735,6 +733,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       }
       entry.hovered = true;
       this.pauseEntryTimer(entry);
+      this.ocStartPauseWatch(entry);
       this.applyEntrySizing(entry);
     }));
 
@@ -774,6 +773,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       entry.focused = true;
       this.notificationFocusedContextKey.set(true);
       this.pauseEntryTimer(entry);
+      this.ocStartPauseWatch(entry);
       this.applyEntrySizing(entry);
     }));
     itemDisposables.add(focusTracker.onDidBlur(() => {
@@ -799,7 +799,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         return;
       }
       if (e.key === "Escape" || e.key === "Delete") {
-        if (!entry.isPersistent) {
+        {
           EventHelper.stop(e, true);
           if (!entry.item.hasProgress) {
             entry.item.close();
@@ -814,9 +814,9 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         if (primary.length === 1 && primary[0].enabled && !(primary[0] instanceof ChoiceAction)) {
           EventHelper.stop(e, true);
           this.createClosingRunner(entry.item).run(primary[0]);
-        } else if (!entry.isPersistent && primary.length === 0) {
+        } else if (primary.length === 0) {
           EventHelper.stop(e, true);
-          this.fadeOutEntry(entry, true);
+          this.dismissEntry(entry, true);
         }
       }
     }));
@@ -855,9 +855,10 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
         return;
       }
       // Arena click-to-dismiss rule: clicking a non-persistent toast dismisses it immediately
-      if (!entry.isPersistent && !entry.item.hasActions) {
+      // hark-toast-nopersist-20261214: 点击胶囊（含进行中的）立即关闭，与自动消失走同一个 dismissEntry
+      if (!entry.item.hasActions) {
         EventHelper.stop(e, true);
-        this.fadeOutEntry(entry, true);
+        this.dismissEntry(entry, true);
       }
     }));
 
@@ -914,6 +915,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
   openEntryContextMenu(entry, anchor, getActions, actionRunner) {
     entry.menuOpen = true;
     this.pauseEntryTimer(entry);
+    this.ocStartPauseWatch(entry);
     this.applyEntrySizing(entry);
     this.contextMenuService.showContextMenu({
       getAnchor: () => anchor,
@@ -958,8 +960,12 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       entry.isTextOngoing = !nowPersistent && entry.kind === "spinner";
 
       if (!wasPersistent && nowPersistent) {
+        // hark-toast-nopersist-20261214: 变成进行中不再停掉计时
         entry.startSeq = this.nextStartSeq++;
-        this.clearEntryTimer(entry);
+        if (!entry.timerHandle && !entry.hovered && !entry.focused && !entry.menuOpen) {
+          entry.remainingMs = getArenaLifetimeMs(entry.kind, item.hasActions);
+          this.scheduleEntryLifetime(entry);
+        }
       } else if (wasPersistent && !nowPersistent) {
         // Arena ToResult in-place morph: ongoing task completed without immediate close -> morph to result pill!
         entry.startSeq = 0;
@@ -1218,9 +1224,56 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
       }
     }
   }
+  // hark-toast-nopersist-20261214: 所有左下角提示（进行中/带按钮/错误/sticky）一律有限时长，到点走与点击相同的 dismissEntry
+  dismissEntry(entry, fast) {
+    this.fadeOutEntry(entry, fast);
+  }
+  ocStopPauseWatch(entry) {
+    if (entry.ocPauseWatch) {
+      clearInterval(entry.ocPauseWatch);
+      entry.ocPauseWatch = void 0;
+    }
+  }
+  ocStartPauseWatch(entry) {
+    // 悬停/键盘焦点/菜单暂停后定期核对：mouseleave/blur 漏发时也会恢复计时，不会永久停住
+    if (entry.ocPauseWatch) {
+      return;
+    }
+    entry.ocPauseWatch = setInterval(() => {
+      if (entry.leaving || !this.entries.includes(entry)) {
+        this.ocStopPauseWatch(entry);
+        return;
+      }
+      let changed = false;
+      if (entry.hovered) {
+        let stillHover = true;
+        try { stillHover = entry.pillEl.matches(":hover"); } catch { }
+        if (!stillHover) {
+          entry.hovered = false;
+          changed = true;
+        }
+      }
+      if (entry.focused && !isAncestorOfActiveElement(entry.pillEl)) {
+        entry.focused = false;
+        changed = true;
+        if (!this.hasSomeFocusedToast()) {
+          this.notificationFocusedContextKey.set(false);
+        }
+      }
+      if (!entry.hovered && !entry.focused && !entry.menuOpen) {
+        this.ocStopPauseWatch(entry);
+        if (changed) {
+          this.applyEntrySizing(entry);
+        }
+        if (!entry.timerHandle && !entry.waitingForWindowFocus) {
+          this.resumeEntryTimerAfterHover(entry);
+        }
+      }
+    }, 1500);
+  }
   scheduleEntryLifetime(entry) {
     this.clearEntryTimer(entry);
-    if (entry.leaving || entry.isPersistent || entry.isStickyPrompt) {
+    if (entry.leaving) {
       return;
     }
     if (!this.hostService.hasFocus) {
@@ -1237,8 +1290,8 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     entry.timerStartedAt = Date.now();
     entry.timerHandle = setTimeout(() => {
       entry.timerHandle = void 0;
-      if (!entry.leaving && !entry.isPersistent && !entry.hovered && !entry.focused && !entry.menuOpen) {
-        this.fadeOutEntry(entry, false);
+      if (!entry.leaving && !entry.hovered && !entry.focused && !entry.menuOpen) {
+        this.dismissEntry(entry, false);
       }
     }, ms);
   }
@@ -1252,7 +1305,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     entry.waitingForWindowFocus = false;
   }
   resumeEntryTimerAfterHover(entry) {
-    if (entry.leaving || entry.isPersistent || entry.isStickyPrompt) {
+    if (entry.leaving) {
       return;
     }
     // Arena BrowserToast rule: leaving hover grants a crisp 1200ms post-hover grace on transient pills
@@ -1261,6 +1314,9 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     this.scheduleEntryLifetime(entry);
   }
   clearEntryTimer(entry) {
+    if (entry.leaving) {
+      this.ocStopPauseWatch(entry);
+    }
     if (entry.timerHandle) {
       clearTimeout(entry.timerHandle);
       entry.timerHandle = void 0;
@@ -1451,6 +1507,7 @@ var NotificationsToasts = class _NotificationsToasts extends Themable {
     for (const entry of [...this.entries]) {
       if (immediate) {
         this.clearEntryTimer(entry);
+        this.ocStopPauseWatch(entry);
         if (this.mapNotificationToEntry.get(entry.item) === entry) {
           this.mapNotificationToEntry.delete(entry.item);
           entry.item.updateVisibility(false);
