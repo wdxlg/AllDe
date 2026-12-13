@@ -10,7 +10,7 @@ var fsC = __toESM(require("node:fs"));
 var pathC = __toESM(require("node:path"));
 var osC = __toESM(require("node:os"));
 
-const VENDORS = ["allde", "allde-codex"];
+const VENDORS = ["allde"];
 
 function git(root, args) {
   return new Promise((resolve, reject) => cpC.execFile("git", ["-c", "core.quotePath=false", ...args], { cwd: root, maxBuffer: Infinity, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } }, (error, stdout, stderr) => (error ? reject(new Error(String(stderr || error.message).trim())) : resolve(String(stdout)))));

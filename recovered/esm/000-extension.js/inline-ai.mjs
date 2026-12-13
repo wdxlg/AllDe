@@ -1,5 +1,5 @@
 // inline-ai-step01: 编辑器内的 AI，像 Cursor 的 Tab 补全和 Ctrl+K 行内修改。
-// · Tab 补全：停止输入片刻后，用 AllDe 已接入的模型（vscode.lm，vendor allde / allde-codex）预测光标处要写的代码，
+// · Tab 补全：停止输入片刻后，用 AllDe 已接入的模型（vscode.lm，vendor allde）预测光标处要写的代码，
 //   以灰色幽灵文本显示，按 Tab 接受。状态栏「Tab AI」可开关；偏好的模型、开关存在 ~/.allde/inline-ai.json。
 // · 行内修改（Ctrl+I）：选中代码后描述要怎么改，AI 直接改写选区并高亮；不选中时在光标处生成。改完弹出「接受 / 撤销」。
 import { __toESM } from "./module-0000.mjs";
@@ -9,7 +9,7 @@ var pathI = __toESM(require("node:path"));
 var osI = __toESM(require("node:os"));
 
 const SETTINGS_FILE = pathI.join(osI.homedir(), ".allde", "inline-ai.json");
-const VENDORS = ["allde", "allde-codex"];
+const VENDORS = ["allde"];
 const FAST_MODEL = /mini|flash|haiku|lite|fast|nano|small|turbo/i;
 // inline-ai-follow-chat: no stored pick (tabModel/editModel unset) = follow the native Chat model.
 const AUTO_MODEL = "__auto__";

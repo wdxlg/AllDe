@@ -614,13 +614,6 @@
           ]
         },
         {
-          "module": "module-0162",
-          "bindings": [
-            "onCodexAuthChange",
-            "codexAuthManager"
-          ]
-        },
-        {
           "module": "module-0161",
           "bindings": [
             "configureAllDeModel",
@@ -7979,75 +7972,6 @@
       "sha256": "9c8978f21be14b8754d567d1d25a5e15bbbdf4e76565cba82cf3adf63170663c"
     },
     {
-      "modulePath": "extensions/allde/src/codex-auth.ts",
-      "file": "module-0162.mjs",
-      "exportedBindings": [
-        "codexHomeDir",
-        "authFilePath",
-        "readAuthFile",
-        "writeAuthFile",
-        "storedTokens",
-        "decodeJwtPayload",
-        "tokenExpirySeconds",
-        "authClaim",
-        "accountFromAuth",
-        "postTokenEndpoint",
-        "exchangeCode",
-        "refreshTokens",
-        "getRequestContext",
-        "getStatus",
-        "revokeTokensBestEffort",
-        "signOut",
-        "escapeHtml",
-        "startLogin",
-        "import_node_crypto22",
-        "import_node_fs22",
-        "import_node_http5",
-        "import_node_os8",
-        "import_node_path28",
-        "vscode11",
-        "CODEX_CLIENT_ID",
-        "CODEX_ISSUER",
-        "CODEX_AUTHORIZE_URL",
-        "CODEX_TOKEN_URL",
-        "CODEX_REVOKE_URL",
-        "CODEX_API_BASE_URL",
-        "CODEX_REDIRECT_PORT",
-        "CODEX_REDIRECT_URI",
-        "CODEX_SCOPE",
-        "CODEX_ORIGINATOR",
-        "CODEX_CLIENT_VERSION",
-        "CODEX_USER_AGENT",
-        "CODEX_BETA_HEADER",
-        "CODEX_AUTH_TIMEOUT_MS",
-        "CODEX_TOKEN_REQUEST_TIMEOUT_MS",
-        "REFRESH_LEAD_TIME_MS",
-        "authChangeEmitter",
-        "loginStateChangeEmitter",
-        "onCodexAuthChange",
-        "onCodexLoginStateChange",
-        "refreshInFlight",
-        "codexAuthManager"
-      ],
-      "imports": [
-        {
-          "module": "module-0000",
-          "bindings": [
-            "init_define_ALLDE_BUILD_INFO",
-            "__toESM"
-          ]
-        },
-        {
-          "module": "module-0106",
-          "bindings": [
-            "resolveExtensionHostProxy",
-            "fetchWithExtensionHostFallbacks"
-          ]
-        }
-      ],
-      "sha256": "d8de4afc40bcb78e3c9ce993357865c064f4edec28b4a861dcc40ad8559f0c6c"
-    },
-    {
       "modulePath": "extensions/allde/src/branch-state.ts",
       "file": "module-0163.mjs",
       "exportedBindings": [
@@ -8452,17 +8376,6 @@
           ]
         },
         {
-          "module": "module-0162",
-          "bindings": [
-            "CODEX_API_BASE_URL",
-            "codexAuthManager",
-            "CODEX_ORIGINATOR",
-            "CODEX_USER_AGENT",
-            "CODEX_BETA_HEADER",
-            "CODEX_CLIENT_VERSION"
-          ]
-        },
-        {
           "module": "module-0175",
           "bindings": [
             "normalizeProviderModelId",
@@ -8702,15 +8615,6 @@
             "explicitFolderTargets",
             "requestsOpenWorkspace",
             "retainedFolderTarget"
-          ]
-        },
-        {
-          "module": "module-0162",
-          "bindings": [
-            "CODEX_BETA_HEADER",
-            "CODEX_ORIGINATOR",
-            "CODEX_USER_AGENT",
-            "codexAuthManager"
           ]
         }
       ],

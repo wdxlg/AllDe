@@ -233,7 +233,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
 
   // ---------------- runner ----------------
   async function pickModel(a) {
-    const groups = await Promise.allSettled(['allde', 'allde-codex'].map(vendor => vscode.lm.selectChatModels({ vendor })));
+    const groups = await Promise.allSettled(['allde'].map(vendor => vscode.lm.selectChatModels({ vendor })));
     const models = groups.flatMap(g => g.status === 'fulfilled' ? g.value : []);
     if (a.model?.id) { const hit = models.find(m => m.id === a.model.id && (!a.model.vendor || m.vendor === a.model.vendor)); if (hit) return hit; throw new RunError('model_unavailable', `指定模型不可用：${a.model.vendor}/${a.model.id}`); }
     if (!models.length) throw new RunError('no_model', '没有可用的 AllDe 模型（未配置提供商或密钥）。');
@@ -725,7 +725,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
     if (headless) return runHeadless();
     await ensureTask(true); await tick();
   }
-  async function waitForModels(ms) { const end = Date.now() + ms; while (Date.now() < end) { try { const m = await vscode.lm.selectChatModels({ vendor: 'allde' }); const c = await vscode.lm.selectChatModels({ vendor: 'allde-codex' }); if (m.length + c.length) return true; } catch {} await new Promise(r => setTimeout(r, 2000)); } return false; }
+  async function waitForModels(ms) { const end = Date.now() + ms; while (Date.now() < end) { try { const m = await vscode.lm.selectChatModels({ vendor: 'allde' }); if (m.length) return true; } catch {} await new Promise(r => setTimeout(r, 2000)); } return false; }
   async function runHeadless() {
     log('以自动化模式启动（ALLDE_AUTOMATION_RUN=1）：执行到期运行后自动退出。');
     const plansPreview = store.plan(Date.now()).filter(p => p.run !== null);
@@ -965,7 +965,7 @@ export function registerWorkAndAutomations(context, bridge, output) {
   };
   let toolCache = [];
   async function toolOptions() { try { return (await Promise.race([bridge.nativeWorkerToolDefinitions(), new Promise((_, reject) => { const t = setTimeout(() => reject(new Error('timeout')), 8000); t.unref?.(); })])).filter(t => toolAllowed(t.name) && !WORKFLOW_TOOL_NAMES.has(t.name)).map(t => ({ name: t.name, description: str(t.description).slice(0, 200) })).sort((x, y) => x.name.localeCompare(y.name)); } catch { return []; } }
-  async function modelOptions() { try { const groups = await Promise.allSettled(['allde', 'allde-codex'].map(vendor => vscode.lm.selectChatModels({ vendor }))); return groups.flatMap(g => g.status === 'fulfilled' ? g.value : []).map(m => ({ vendor: m.vendor, id: m.id, name: m.name })); } catch { return []; } }
+  async function modelOptions() { try { const groups = await Promise.allSettled(['allde'].map(vendor => vscode.lm.selectChatModels({ vendor }))); return groups.flatMap(g => g.status === 'fulfilled' ? g.value : []).map(m => ({ vendor: m.vendor, id: m.id, name: m.name })); } catch { return []; } }
   let modelCache = [];
   function snapshot(page) {
     if (page === 'work') return { ...work.snapshot(), assignees: assigneeOptions(), automations: store.list().map(a => ({ id: a.id, name: a.name })) };

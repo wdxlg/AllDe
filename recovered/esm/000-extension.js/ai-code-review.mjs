@@ -63,7 +63,7 @@ class AiCodeReview {
   async model() {
     let pref;
     try { pref = JSON.parse(require("node:fs").readFileSync(pathR.join(require("node:os").homedir(), ".allde", "inline-ai.json"), "utf8")).editModel; } catch {}
-    const groups = await Promise.allSettled(["allde", "allde-codex"].map((vendor) => vscodeR.lm.selectChatModels({ vendor })));
+    const groups = await Promise.allSettled(["allde"].map((vendor) => vscodeR.lm.selectChatModels({ vendor })));
     const all = groups.flatMap((g) => (g.status === "fulfilled" ? g.value : []));
     return all.find((m) => pref && (m.id === pref || m.name === pref)) || all[0];
   }

@@ -30,7 +30,6 @@ var AICustomizationWorkspaceService = class {
       AICustomizationManagementSection.McpServers,
       AICustomizationManagementSection.Plugins,
       AICustomizationManagementSection.Models,
-      AICustomizationManagementSection.Codex,
       AICustomizationManagementSection.MultiModel,
       AICustomizationManagementSection.Tools,
       AICustomizationManagementSection.HarnessSettings

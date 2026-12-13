@@ -84,7 +84,6 @@ function chatTaskInstructions(taskId, revision, dutyTurn = false) {
   if (dutyTurn) return `${DUTY_TASK_PLANNING_NOTE} Local Chat task card handle: task_id=${taskId}, expected_revision=${revision} (only update when actually executing a task; do not create another new_task).`;
   return `${TASK_PLANNING_PRIORITY} An active local Chat task card exists (task_id=${taskId}, expected_revision=${revision}). Update this job using that handle; do not create another new_task for the same request. Use acknowledged revisions for later updates.`;
 }
-import { CODEX_BETA_HEADER, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager } from "./module-0162.mjs";
 import { ANTIGRAVITY_VENDOR, runAntigravityTurn } from "./antigravity-acp.mjs";
 
 
@@ -3041,19 +3040,17 @@ function ocSubagentTrace(runs, stream, item, useAllDeStyle, cancelled) {
     flush(run);
   }
 }
-async function ocResolveSubagentRuntime(ref, modelProviders, codexAuthManager, context) {
+async function ocResolveSubagentRuntime(ref, modelProviders, context) {
   const provider = modelProviders[ref.vendor];
   const runtime = provider ? await provider.resolveRuntimeModel(ref.id) : void 0;
   if (!runtime) throw new Error("\u6a21\u578b\u63d0\u4f9b\u65b9\u4e0d\u53ef\u7528");
   if (runtime.legacy && !runtime.apiKey?.trim()) throw new Error("\u672a\u914d\u7f6e API Key");
-  const codexAuth = runtime.codex ? await codexAuthManager.getRequestContext() : void 0;
   const isDutyRuntime = runtime.providerKey === "oc-duty" || ref?.vendor === "oc-duty" || String(runtime.id || ref?.id || "").includes("oc-duty:");
   return {
     label: ref.name || ref.id,
     protocol: ocAgentProtocolOf(runtime),
     baseUrl: runtime.baseUrl,
     apiKey: runtime.apiKey,
-    ...codexAuth ? { codexAuth: { accessToken: codexAuth.accessToken, accountId: codexAuth.accountId, originator: CODEX_ORIGINATOR, userAgent: CODEX_USER_AGENT, betaHeader: CODEX_BETA_HEADER } } : {},
     model: runtime.model,
     providerKey: runtime.providerKey,
     dutyModel: isDutyRuntime,
@@ -3297,7 +3294,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     if (chatTaskBridge) chatTaskBridge.collabAgentEngine = createCollabAgentEngine({
       runtime,
       output: output2,
-      resolveModel: (ref) => ocResolveSubagentRuntime(ref, modelProviders, codexAuthManager, context),
+      resolveModel: (ref) => ocResolveSubagentRuntime(ref, modelProviders, context),
       prepareSkillTool,
       buildAgentsInstructions: (root, dedupeAgainst) => root && vscode19.workspace.isTrusted !== false && vscode19.workspace.getConfiguration("allde.context").get("readAgentsMd", true) !== false ? buildDshAgentsInstructions(root, { budgetBytes: 65536, dedupeAgainst }) : void 0,
       loadHookConfig: (root) => loadHooks(ocCustomRoots(root).map((item) => ({ file: import_node_path_mm.default.join(item.dir, "hooks.json"), workspace: item.scope === "workspace" })), vscode19.workspace.isTrusted !== false),
@@ -3384,7 +3381,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       return { metadata: { allde: true, error: "MODEL_GROUP_EXHAUSTED" } };
     }
     if (!runtimeModel) {
-      const page = selectedVendor === "allde-codex" ? "Codex" : "API Provider";
+      const page = "API Provider";
       stream.markdown(`The selected AllDe model provider is unavailable. Open **Agent Customizations \u2192 ${page}** and refresh or reconfigure it.`);
       return { metadata: { allde: true, error: "MODEL_PROVIDER_UNAVAILABLE" } };
     }
@@ -3819,14 +3816,13 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       if (Array.isArray(history) && history.length > 40) {
         await runtime.automation?.archiveEvictedChatHistory?.(chatTaskOwnerId, activeMemoryRoot, history.slice(0, history.length - 40));
       }
-      const codexAuth = effectiveRuntimeModel.codex ? await codexAuthManager.getRequestContext() : void 0;
       // dsh-subagents: 读取本对话的「子智能体」选项；选了具体子智能体模型 / 授权了可选模型时解析它们的连接参数
       const ocSubagentOpts = await ocReadSubagentOptions(request?.sessionResource);
       let ocSubagentModel;
       if (ocSubagentModelNeedsOverride(ocSubagentOpts, selectedVendor, selectedProviderModelId)) {
         const ocSubName = ocSubagentOpts.model.name || ocSubagentOpts.model.id;
         try {
-          ocSubagentModel = await ocResolveSubagentRuntime(ocSubagentOpts.model, modelProviders, codexAuthManager, context);
+          ocSubagentModel = await ocResolveSubagentRuntime(ocSubagentOpts.model, modelProviders, context);
           output2.appendLine(`[native-chat] subagent model ${ocSubagentOpts.model.vendor}/${ocSubagentOpts.model.id} -> ${ocSubagentModel.model}`);
         } catch (error2) {
           const ocReason = error2 instanceof Error ? error2.message : String(error2);
@@ -3838,7 +3834,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
       const ocSubagentChoices = [];
       for (const ref of ocSubagentChoiceRefs(ocSubagentOpts)) {
         try {
-          const { label, ...runtime } = await ocResolveSubagentRuntime(ref, modelProviders, codexAuthManager, context);
+          const { label, ...runtime } = await ocResolveSubagentRuntime(ref, modelProviders, context);
           ocSubagentChoices.push({ provider: ref.vendor, model: ref.id, name: label, runtime });
         } catch (error2) {
           output2.appendLine(`[native-chat] subagent model choice ${ref.vendor}/${ref.id} unavailable (${error2 instanceof Error ? error2.message : String(error2)})`);
@@ -4310,15 +4306,6 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
         protocol: effectiveRuntimeModel.codex ? "codex-responses" : effectiveRuntimeModel.protocol === "anthropic-messages" ? "anthropic-messages" : effectiveRuntimeModel.protocol === "openai-responses" ? "openai-responses" : effectiveRuntimeModel.protocol === "auto" ? "auto" : "chat-completions",
         baseUrl: effectiveRuntimeModel.baseUrl,
         apiKey: effectiveRuntimeModel.apiKey,
-        ...codexAuth ? {
-          codexAuth: {
-            accessToken: codexAuth.accessToken,
-            accountId: codexAuth.accountId,
-            originator: CODEX_ORIGINATOR,
-            userAgent: CODEX_USER_AGENT,
-            betaHeader: CODEX_BETA_HEADER
-          }
-        } : {},
         model: effectiveModel,
         providerKey: effectiveRuntimeModel.providerKey,
         dutyModel: ocDutyModelTurn,

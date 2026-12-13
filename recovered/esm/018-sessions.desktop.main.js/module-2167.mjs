@@ -165,12 +165,12 @@ var ModelPickerWidget = class extends Disposable {
     });
   }
   _usesAllDeProviders() {
-    const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+    const allDeVendors = /* @__PURE__ */ new Set(["allde"]);
     return this._productService.applicationName === "allde" || this._languageModelsService.getVendors().some((vendor) => allDeVendors.has(vendor.vendor));
   }
   _getPickerModels() {
     const models = this._delegate.getModels();
-    const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+    const allDeVendors = /* @__PURE__ */ new Set(["allde"]);
     return this._usesAllDeProviders() ? models.filter((model) => allDeVendors.has(model.metadata.vendor)) : models;
   }
   _requiresSetup() {

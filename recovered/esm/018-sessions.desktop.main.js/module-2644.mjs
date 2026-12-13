@@ -842,9 +842,6 @@ var ChatModelsWidget = class extends Disposable {
     this.notificationService = notificationService;
     this._onDidChangeItemCount = this._register(new Emitter());
     this.onDidChangeItemCount = this._onDidChangeItemCount.event;
-    this.codexRefreshInProgress = false;
-    this.codexRefreshQueued = false;
-    this.codexStatusRequest = 0;
     this.apiKeyConfigured = false;
     this.tableMinWidth = 0;
     this.tableDisposables = this._register(new DisposableStore());
@@ -854,11 +851,7 @@ var ChatModelsWidget = class extends Disposable {
     this.element = $(".models-widget");
     this.create(this.element);
     const loadingPromise = this.extensionService.whenInstalledExtensionsRegistered().then(async () => {
-      if (this.options.presentation === "codex") {
-        await Promise.all([this.refreshCodexModels(false), this.loadCodexAccountStatus()]);
-      } else {
-        await Promise.all([this.viewModel.refresh(), this.loadAllDeProviderConfiguration()]);
-      }
+      await Promise.all([this.viewModel.refresh(), this.loadAllDeProviderConfiguration()]);
     });
     this.editorProgressService.showWhile(loadingPromise, 300);
   }
@@ -954,12 +947,8 @@ var ChatModelsWidget = class extends Disposable {
     this.addButton = this._register(new Button(this.addButtonContainer, buttonOptions));
     this.addButton.label = `$(${Codicon.settingsGear.id}) ${localizeModels("models.configureApiProvider", "Configure API")}`;
     this.addButton.element.classList.add("models-add-model-button");
-    if (this.options.presentation === "codex") {
-      this.addButtonContainer.style.display = "none";
-    } else {
-      this.updateAddModelsButton();
-      this._register(this.addButton.onDidClick(() => this.configureAllDeProvider()));
-    }
+    this.updateAddModelsButton();
+    this._register(this.addButton.onDidClick(() => this.configureAllDeProvider()));
     this.tableContainer = append(container2, $89(".models-table-container"));
     this.createTable();
     this._register(this.viewModel.onDidChangeGrouping(() => this.createTable()));
@@ -978,10 +967,6 @@ var ChatModelsWidget = class extends Disposable {
   }
   createProviderConfiguration(container2) {
     this.providerConfigurationContainer = append(container2, $89(".models-provider-configuration"));
-    if (this.options.presentation === "codex") {
-      this.createCodexAccountConfiguration();
-      return;
-    }
     const header2 = append(this.providerConfigurationContainer, $89(".models-provider-configuration-header"));
     this.providerFormHeading = append(header2, $89("div.models-provider-configuration-heading"));
     this.updateProviderFormHeader();
@@ -1105,29 +1090,6 @@ var ChatModelsWidget = class extends Disposable {
       this.providerInsightsSummaryElement.textContent = segments.length ? `实时额度与用量 — ${segments.join("  |  ")}` : "";
     } catch {
     }
-  }
-  createCodexAccountConfiguration() {
-    const header2 = append(this.providerConfigurationContainer, $89(".models-provider-configuration-header"));
-    const heading2 = append(header2, $89("div.models-provider-configuration-heading"));
-    heading2.textContent = localizeModels("models.codexAccount", "Codex Account");
-    const description = append(header2, $89("div.models-provider-configuration-description"));
-    description.textContent = localizeModels("models.codexAccountDescription", "Sign in with your ChatGPT subscription. Discovered Codex models become available in the Chat model picker.");
-    this.codexAccountDetailsElement = append(this.providerConfigurationContainer, $89("div.models-codex-account-details"));
-    const footer = append(this.providerConfigurationContainer, $89(".models-provider-configuration-footer.models-codex-account-footer"));
-    this.providerStatusElement = append(footer, $89("div.models-provider-configuration-status"));
-    const actions = append(footer, $89(".models-provider-configuration-actions"));
-    this.refreshProviderButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
-    this.refreshProviderButton.label = `$(${Codicon.refresh.id}) ${localizeModels("models.refreshModels", "Refresh Models")}`;
-    this._register(this.refreshProviderButton.onDidClick(() => this.refreshCodexModels(true)));
-    this.codexReloginButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
-    this.codexReloginButton.label = `$(${Codicon.sync.id}) ${localizeModels("models.codexSignInAgain", "Sign In Again")}`;
-    this._register(this.codexReloginButton.onDidClick(() => this.runCodexAccountCommand("allde.codex.relogin")));
-    this.codexSignOutButton = this._register(new Button(actions, { ...defaultButtonStyles, secondary: true, supportIcons: true }));
-    this.codexSignOutButton.label = `$(${Codicon.signOut.id}) ${localizeModels("models.codexSignOut", "Sign Out")}`;
-    this._register(this.codexSignOutButton.onDidClick(() => this.runCodexAccountCommand("allde.codex.logout")));
-    this.codexSignInButton = this._register(new Button(actions, { ...defaultButtonStyles, supportIcons: true }));
-    this.codexSignInButton.label = `$(${Codicon.account.id}) ${localizeModels("models.codexSignIn", "Sign In")}`;
-    this._register(this.codexSignInButton.onDidClick(() => this.runCodexAccountCommand("allde.codex.login")));
   }
   createTable() {
     this.tableDisposables.clear();
@@ -1443,9 +1405,6 @@ var ChatModelsWidget = class extends Disposable {
     });
   }
   updateAddModelsButton() {
-    if (this.options.presentation === "codex") {
-      return;
-    }
     const configurableVendors = this.languageModelsService.getVendors().filter((vendor) => vendor.managementCommand || vendor.configuration);
     const provider = configurableVendors.find((vendor) => vendor.vendor === this.options.vendor);
     this.addButton.enabled = !!provider;
@@ -1460,115 +1419,6 @@ var ChatModelsWidget = class extends Disposable {
   relayout() {
     if (this.element.isConnected && this.element.clientWidth > 0 && this.element.clientHeight > 0) {
       this.layout(this.element.clientHeight, this.element.clientWidth);
-    }
-  }
-  setCodexButtonsEnabled(enabled) {
-    this.refreshProviderButton.enabled = enabled && !this.codexRefreshInProgress;
-    if (this.codexSignInButton) {
-      this.codexSignInButton.enabled = enabled;
-    }
-    if (this.codexSignOutButton) {
-      this.codexSignOutButton.enabled = enabled;
-    }
-    if (this.codexReloginButton) {
-      this.codexReloginButton.enabled = enabled;
-    }
-  }
-  async loadCodexAccountStatus() {
-    if (this.options.presentation !== "codex" || !this.codexAccountDetailsElement) {
-      return;
-    }
-    const request2 = ++this.codexStatusRequest;
-    try {
-      const status2 = await this.commandService.executeCommand("allde.codex.getStatus");
-      if (request2 !== this.codexStatusRequest) return;
-      const signedIn = status2?.signedIn === true;
-      this.codexSignInButton?.element.classList.toggle("hidden", signedIn);
-      this.codexSignOutButton?.element.classList.toggle("hidden", !signedIn);
-      this.codexReloginButton?.element.classList.toggle("hidden", !signedIn);
-      if (!signedIn) {
-        this.codexAccountDetailsElement.textContent = localizeModels("models.codexSignedOutDetails", "No Codex account is signed in.");
-        this.setProviderStatus(localizeModels("models.codexSignedOut", "Sign in to discover Codex models."));
-        return;
-      }
-      const account = status2?.account;
-      const identity2 = account?.email || account?.accountId || localizeModels("models.codexAccountFallback", "Codex account");
-      const details = [identity2];
-      if (account?.planType) {
-        details.push(localizeModels("models.codexPlan", "Plan: {0}", account.planType));
-      }
-      if (status2?.expiresAt) {
-        details.push(localizeModels("models.codexTokenExpiry", "Access token expires: {0}", new Date(status2.expiresAt * 1e3).toLocaleString()));
-      }
-      this.codexAccountDetailsElement.textContent = details.join(" \xB7 ");
-      this.setProviderStatus(localizeModels("models.codexSignedIn", "Signed in. Refresh models after changing accounts."), "success");
-    } catch (error) {
-      if (request2 !== this.codexStatusRequest) return;
-      this.codexAccountDetailsElement.textContent = localizeModels("models.codexStatusUnavailable", "Codex account status is unavailable.");
-      this.setProviderStatus(getErrorMessage(error), "error");
-    }
-  }
-  async runCodexAccountCommand(command4) {
-    this.setCodexButtonsEnabled(false);
-    let refresh = false;
-    try {
-      await this.commandService.executeCommand(command4);
-      void this.loadCodexAccountStatus();
-      refresh = true;
-    } catch (error) {
-      const message = getErrorMessage(error);
-      this.setProviderStatus(message, "error");
-      this.notificationService.error(message);
-    } finally {
-      this.setCodexButtonsEnabled(true);
-    }
-    if (refresh) {
-      void this.refreshCodexModels(false);
-    }
-  }
-  async refreshCodexModels(showSuccess) {
-    if (this.options.presentation !== "codex") {
-      return;
-    }
-    if (this.codexRefreshInProgress) {
-      this.codexRefreshQueued = true;
-      return;
-    }
-    this.codexRefreshInProgress = true;
-    this.refreshProviderButton.enabled = false;
-    this.setProviderStatus(localizeModels("models.loadingCodexModels", "Loading Codex models\u2026"));
-    let timeout2;
-    try {
-      const models = await Promise.race([
-        (async () => {
-          const discovered = await this.languageModelsService.selectLanguageModels({ vendor: this.options.vendor });
-          await this.viewModel.refresh();
-          return discovered;
-        })(),
-        new Promise((_, reject) => {
-          timeout2 = setTimeout(() => reject(new Error(localizeModels("models.codexRefreshTimedOut", "Codex model refresh timed out. Check the connection and try again."))), 6e4);
-        })
-      ]);
-      if (showSuccess) {
-        this.setProviderStatus(localizeModels("models.codexModelsRefreshedWithCount", "{0} Codex models loaded.", models.length), "success");
-      }
-    } catch (error) {
-      const message = getErrorMessage(error);
-      this.setProviderStatus(message, "error");
-      if (showSuccess) {
-        this.notificationService.error(message);
-      }
-    } finally {
-      if (timeout2) clearTimeout(timeout2);
-      this.codexRefreshInProgress = false;
-      this.refreshProviderButton.enabled = true;
-      if (!showSuccess) {
-        void this.loadCodexAccountStatus();
-      }
-      if (this.codexRefreshQueued) {
-        this.codexRefreshQueued = false;
-        void this.refreshCodexModels(false);
-      }
     }
   }
   async loadAllDeProviderConfiguration() {
@@ -1783,9 +1633,6 @@ var ChatModelsWidget = class extends Disposable {
     this.searchWidget.setValue("");
   }
   render() {
-    if (this.options.presentation === "codex") {
-      void this.loadCodexAccountStatus();
-    }
     if (this.viewModel.shouldRefilter()) {
       this.viewModel.filter(this.searchWidget.getValue());
     }

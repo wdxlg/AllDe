@@ -22,7 +22,6 @@ import { RuntimeClient } from "./module-0183.mjs";
 import { AllDeLanguageModelProvider } from "./module-0171.mjs";
 import { BranchStateStore } from "./module-0163.mjs";
 import { registerAllDeNativeChat, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand, cancelParallelBranchesCommand, manageParallelBranchesCommand } from "./module-0177.mjs";
-import { codexAuthManager, onCodexAuthChange } from "./module-0162.mjs";
 import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
 import { testOpenAIModelsEndpoint } from "./module-0172.mjs";
 import { bridgeNoticeText } from "./module-0113.mjs";
@@ -465,12 +464,9 @@ async function activate(context) {
   try { ocRegisterDataStorageManager(context, vscode22, output2); } catch (e) { output2.appendLine("[data-hub] init failed: " + (e?.message || e)); }
   // AllDe: 模型供应商先于耗时的初始化注册，否则启动后模型选择器会长时间显示 0 个模型
   const apiModelProvider = new AllDeLanguageModelProvider(context, "api");
-  const codexModelProvider = new AllDeLanguageModelProvider(context, "codex");
   context.subscriptions.push(
     apiModelProvider,
-    codexModelProvider,
-    vscode22.lm.registerLanguageModelChatProvider("allde", apiModelProvider),
-    vscode22.lm.registerLanguageModelChatProvider("allde-codex", codexModelProvider)
+    vscode22.lm.registerLanguageModelChatProvider("allde", apiModelProvider)
   );
   // antigravity-acp-20261213: 内置「反重力」组，由官方 agy acp 执行（见 antigravity-acp.mjs）
   try { registerAntigravity(context, output2); } catch (e) { output2.appendLine("[antigravity] 初始化失败：" + (e?.message || e)); }
@@ -521,8 +517,7 @@ async function activate(context) {
   );
   const branchStore = new BranchStateStore(context, output2);
   const participant = registerAllDeNativeChat(context, runtime, output2, {
-    allde: apiModelProvider,
-    "allde-codex": codexModelProvider
+    allde: apiModelProvider
   }, branchStore, bridge);
   const customAgentDiscoveryCts = new vscode22.CancellationTokenSource();
   context.subscriptions.push(
@@ -539,15 +534,10 @@ async function activate(context) {
     vscode22.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("allde.model")) apiModelProvider.refresh();
     }),
-    onCodexAuthChange(() => codexModelProvider.refresh()),
     // AllDe: 提供商列表或密钥变化时刷新模型选择器
     vscode22.commands.registerCommand("allde.providers.refreshModels", () => apiModelProvider.refresh()),
-    vscode22.commands.registerCommand("allde.codex.refreshModels", () => codexModelProvider.refresh()),
     context.secrets.onDidChange((event) => {
       if (String(event?.key || "").startsWith("allde.provider.")) apiModelProvider.refresh();
-    }),
-    vscode22.commands.registerCommand("allde.codex.openView", async () => {
-      await vscode22.commands.executeCommand("aiCustomization.openManagementEditor", "codex");
     }),
     vscode22.commands.registerCommand("allde.configureModel", async () => {
       const changed = await configureAllDeModel(context);
@@ -589,8 +579,7 @@ async function activate(context) {
     }),
     vscode22.commands.registerCommand("allde.pickMergeModel", async () => {
       const models = await vscode22.lm.selectChatModels({ vendor: "allde" });
-      const codexModels = await vscode22.lm.selectChatModels({ vendor: "allde-codex" });
-      const all = [...models, ...codexModels];
+      const all = [...models];
       if (all.length === 0) {
         await vscode22.window.showWarningMessage("No AllDe models available to pick as the merge model.");
         return;
@@ -616,8 +605,7 @@ async function activate(context) {
     }),
     vscode22.commands.registerCommand("allde.pickBranchModels", async () => {
       const models = await vscode22.lm.selectChatModels({ vendor: "allde" });
-      const codexModels = await vscode22.lm.selectChatModels({ vendor: "allde-codex" });
-      const all = [...models, ...codexModels];
+      const all = [...models];
       if (all.length === 0) {
         await vscode22.window.showWarningMessage("\u6CA1\u6709\u53EF\u7528\u7684 AllDe \u6A21\u578B\uFF0C\u65E0\u6CD5\u8BBE\u7F6E\u591A\u6A21\u578B\u5206\u652F\u3002");
         return;
@@ -649,73 +637,6 @@ async function activate(context) {
       const apiKey = typeof input?.apiKey === "string" ? input.apiKey.trim() : "";
       if (!baseUrl) return { ok: false, error: "Missing API endpoint URL." };
       return testOpenAIModelsEndpoint(baseUrl, apiKey, input.protocol, (diagnostic) => output2.appendLine(diagnostic));
-    }),
-    vscode22.commands.registerCommand("allde.codex.login", async () => {
-      const status = await codexAuthManager.getStatus();
-      if (status.signedIn) {
-        void vscode22.window.showWarningMessage(
-          `Already signed in to Codex as ${status.account?.email ?? status.account?.accountId}. Sign out first to switch accounts.`,
-          "OK"
-        );
-        return;
-      }
-      try {
-        await vscode22.window.withProgress(
-          {
-            location: vscode22.ProgressLocation.Notification,
-            title: "Codex sign-in: complete the authorization in your browser\u2026",
-            cancellable: true
-          },
-          async (_progress, progressToken) => {
-            const account = await codexAuthManager.startLogin(progressToken);
-            codexModelProvider.refresh();
-            void vscode22.window.showInformationMessage(
-              `Signed in to Codex as ${account.email ?? account.accountId}${account.planType ? ` (${account.planType})` : ""}. Codex models are now available in the Chat model picker.`
-            );
-          }
-        );
-      } catch (error2) {
-        if (error2 instanceof vscode22.CancellationError) return;
-        void vscode22.window.showErrorMessage(`Codex sign-in failed: ${error2 instanceof Error ? error2.message : String(error2)}`);
-      }
-    }),
-    vscode22.commands.registerCommand("allde.codex.logout", async () => {
-      const status = await codexAuthManager.getStatus();
-      if (!status.signedIn) {
-        void vscode22.window.showInformationMessage("Not signed in to Codex.");
-        return;
-      }
-      const choice = await vscode22.window.showWarningMessage(
-        `Sign out of Codex as ${status.account?.email ?? status.account?.accountId}? This also signs out the official Codex CLI.`,
-        { modal: true },
-        "Sign Out"
-      );
-      if (choice !== "Sign Out") return;
-      try {
-        await codexAuthManager.signOut();
-        codexModelProvider.refresh();
-        void vscode22.window.showInformationMessage("Signed out of Codex.");
-      } catch (error2) {
-        void vscode22.window.showErrorMessage(`Failed to sign out of Codex: ${error2 instanceof Error ? error2.message : String(error2)}`);
-      }
-    }),
-    vscode22.commands.registerCommand("allde.codex.relogin", async () => {
-      const status = await codexAuthManager.getStatus();
-      if (status.signedIn) {
-        const choice = await vscode22.window.showWarningMessage(
-          `Sign in to Codex again as a different account? This signs out ${status.account?.email ?? status.account?.accountId} and the official Codex CLI first.`,
-          { modal: true },
-          "Sign In Again"
-        );
-        if (choice !== "Sign In Again") return;
-        try {
-          await codexAuthManager.signOut();
-        } catch (error2) {
-          void vscode22.window.showErrorMessage(`Failed to prepare Codex sign-in: ${error2 instanceof Error ? error2.message : String(error2)}`);
-          return;
-        }
-      }
-      await vscode22.commands.executeCommand("allde.codex.login");
     }),
     vscode22.commands.registerCommand("allde.selectSourceRepoFolder", async () => {
       const picked = await vscode22.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: "设为 AllDe 源码仓目录", title: "选择包含 allde/ 构建产物的 AllDe-Source 源码根目录" });
@@ -983,19 +904,6 @@ async function activate(context) {
       } catch (error) {
         void vscode22.window.showErrorMessage("更新失败：" + (error?.message || String(error)));
       }
-    }),
-    vscode22.commands.registerCommand("allde.codex.getStatus", () => codexAuthManager.getStatus()),
-    vscode22.commands.registerCommand("allde.codex.status", async () => {
-      const status = await codexAuthManager.getStatus();
-      if (!status.signedIn) {
-        await vscode22.window.showInformationMessage("Not signed in to Codex. Run 'AllDe: Sign in with Codex' to use ChatGPT subscription models.");
-        return;
-      }
-      const account = status.account;
-      const expiry = status.expiresAt ? new Date(status.expiresAt * 1e3).toLocaleString() : void 0;
-      await vscode22.window.showInformationMessage(
-        `Signed in to Codex as ${account?.email ?? account?.accountId}${account?.planType ? ` \xB7 ${account.planType}` : ""}${expiry ? ` \xB7 access token expires ${expiry}` : ""}.`
-      );
     }),
     vscode22.commands.registerCommand("allde.restartRuntime", async () => {
       try {

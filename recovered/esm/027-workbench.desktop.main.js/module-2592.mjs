@@ -548,7 +548,7 @@ CommandsRegistry.registerCommand("allde.chat.floatBall", async (accessor, args) 
     let groupMap = new Map(), vendorNames = new Map();
     try { groupMap = buildModelToProviderGroupMap(lms); } catch {}
     try { vendorNames = new Map(lms.getVendors().map((v) => [v.vendor, v.displayName])); } catch {}
-    const ocVendors = new Set(["allde", "allde-codex"]);
+    const ocVendors = new Set(["allde"]);
     let usesOc = false;
     try { usesOc = lms.getVendors().some((v) => ocVendors.has(v.vendor)); } catch {}
     for (const id of lms.getLanguageModelIds?.() ?? []) {

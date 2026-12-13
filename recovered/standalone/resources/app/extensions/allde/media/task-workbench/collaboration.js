@@ -75,7 +75,7 @@ const memberName=id=>id==='user'?'我':id==='system'?'系统':agentOf(id)?.name|
   const initial=name=>[...String(name||'?').trim()][0]||'?';
   const catalogModels=()=>data?.routingCatalog?.models||[];
   const findModel=ref=>ref?catalogModels().find(x=>x.vendor===ref.vendor&&x.id===ref.id):null;
-  const modelGroup=x=>x.group||(x.vendor==='allde-codex'?'Codex':'其他');
+  const modelGroup=x=>x.group||'其他';
   const FOLLOW_CHAT={vendor:'allde-follow-chat',id:'follow-chat',name:'跟随 Chat 当前模型'};/* chat-collab-20261210 */
   const modelName=ref=>{if(ref?.vendor===FOLLOW_CHAT.vendor)return FOLLOW_CHAT.name;const x=findModel(ref);return x?.name||ref?.id||'';};
   const shortModel=m=>m.kind==='chat'?'AllDe Chat':m.kind==='mcp'?(m.temporary?'临时 · 外部 MCP':'外部 MCP'):m.model?cut(modelName(m.model),22):'未选模型';

@@ -59,7 +59,7 @@ function nativeFixture() {
   const sessions=new Map(), commands=new Map(), notices=[], selections=[], sent=[], calls=[];
   const state=new Map(),subscriptions=[];
   const models=new Map([["allde/oc-duty:seat",{vendor:"allde",id:"oc-duty:seat"}],
-    ["allde/main",{vendor:"allde",id:"main"}],["allde-codex/other",{vendor:"allde-codex",id:"other"}]]);
+    ["allde/main",{vendor:"allde",id:"main"}],["other-vendor/other",{vendor:"other-vendor",id:"other"}]]);
   const vscode={commands:{
     registerCommand:(name,fn)=>commands.set(name,fn),
     async executeCommand(name,data){calls.push([name,data]);return commands.get(name)?.(data);}
@@ -129,12 +129,12 @@ test("native child sessions count distinct IDs and restore history without copyi
 test("live steering streams the targeted reply and preserves fixed, explicit and nested routes",async t=>{
   const {chats,runtime,selections,subscriptions,notices}=nativeFixture();
   t.after(()=>subscriptions.forEach(d=>d.dispose?.()));
-  const refs={fixed:{vendor:"allde-codex",id:"other"},parent:{vendor:"allde",id:"main"}};
+  const refs={fixed:{vendor:"other-vendor",id:"other"},parent:{vendor:"allde",id:"main"}};
   for(const [name,route,parent] of [["one","fixed","lead"],["two","parent","one"],["three",{provider:"allde",model:"main"},"lead"]]){
     chats.trace("run",{},{type:"subagent_start",data:{name,route,parent,session:name,prompt:"work",turn:1}},refs);
     await chats.open(name);
   }
-  assert.deepEqual(selections.map(s=>s[1]),["allde-codex/other","allde-codex/other","allde/main"]);
+  assert.deepEqual(selections.map(s=>s[1]),["other-vendor/other","other-vendor/other","allde/main"]);
   const child=chats.entries.get("two"),chunks=[];
   runtime.request=async(method,data)=>{
     assert.equal(method,"agent/subagentMessage");assert.equal(data.runId,"run");assert.equal(data.session,"two");
@@ -217,12 +217,12 @@ test("webview messages enter the main AllDe notification stack once",()=>{
   assert.equal(handler.stackPosition(),"top-right");
 });
 
-test("descriptions never become source filters for Codex",()=>{
+test("descriptions never become source filters",()=>{
   const src=moduleText("027-workbench.desktop.main.js","2192");
   const start=src.indexOf("const label3 = meta.version");
   const label=vm.runInNewContext("(meta,entry,vendorName)=>{"+src.slice(start,src.indexOf("if (!groups.has(label3))",start))+"return label3}");
   for(const detail of ["Legacy fast model for simpler tasks.","Efficient model for visual understanding"]){
-    assert.equal(label({vendor:"allde-codex",detail,version:"configured"}),"Codex");
+    assert.equal(label({vendor:"allde-codex",detail,version:"configured"},null,"Imported"),"Imported");
     assert.equal(label({vendor:"another",detail},null,"My API"),"My API");
   }
   assert.equal(label({vendor:"allde",detail:"Arena 模型助手 · AWS",version:"configured"}),"Arena 模型助手 · AWS");

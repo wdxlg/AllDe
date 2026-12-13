@@ -57,7 +57,6 @@ function createManageModelsAction(commandService) {
 function createAllDeModelSetupItems(commandService) {
   const entries2 = [
     { id: ALLDE_API_SETUP_ACTION_ID, label: localize(12595, null), section: "models", icon: Codicon.gear },
-    { id: ALLDE_CODEX_SETUP_ACTION_ID, label: localize(12596, null), section: "codex", icon: Codicon.account }
   ];
   return [
     { kind: "header" /* Header */, label: localize(12597, null) },

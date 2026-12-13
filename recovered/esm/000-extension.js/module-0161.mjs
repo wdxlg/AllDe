@@ -536,9 +536,6 @@ async function ocTriggerProviderAutoRefresh(context, opts = {}) {
         total += await ocAutoSyncProviderCaps(context).catch(() => 0);
       }
     }
-    if (opts.refreshCodex === true) {
-      void vscode10.commands.executeCommand("allde.codex.refreshModels").then(void 0, () => void 0);
-    }
   } catch {} finally { ocAutoRefreshRunning = false; }
   return total;
 }
@@ -1972,7 +1969,7 @@ var OC_TOOLS_KEY = "allde.tools.disabled.v1";
 function initAllDeToolFilter(context) {
   globalThis.__ocDisabledTools = new Set(context.globalState.get(OC_TOOLS_KEY) ?? []);
   // AllDe auto-refresh: 启动 6 秒后以及每 2 分钟定时刷新一次模型列表（含 Arena 模型助手各分类实时模型、端点能力与 Codex）
-  const ocPeriodicTick = () => { void ocTriggerProviderAutoRefresh(context, { force: true, includeDiscovery: true, refreshCodex: true }).catch(() => void 0); };
+  const ocPeriodicTick = () => { void ocTriggerProviderAutoRefresh(context, { force: true, includeDiscovery: true }).catch(() => void 0); };
   const ocStartupTimer = setTimeout(ocPeriodicTick, 6e3);
   const ocPeriodicTimer = setInterval(ocPeriodicTick, 120e3);
   context.subscriptions?.push({ dispose: () => { clearTimeout(ocStartupTimer); clearInterval(ocPeriodicTimer); } });

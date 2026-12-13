@@ -666,16 +666,6 @@ var AICustomizationManagementEditor = class extends EditorPane {
       const modelsDescription = append(modelsFooterElement, $96("p.section-footer-description"));
       modelsDescription.textContent = localize(9428, null);
     }
-    if (hasSections.has(AICustomizationManagementSection.Codex)) {
-      this.codexContentContainer = append(contentInner, $96(".codex-content-container"));
-      const codexBackBar = append(this.codexContentContainer, $96(".section-back-bar"));
-      codexBackBar.appendChild(this.createBackArrowButton());
-      this.codexModelsWidget = this.editorDisposables.add(this.instantiationService.createInstance(ChatModelsWidget, { vendor: "allde-codex", presentation: "codex" }));
-      this.codexContentContainer.appendChild(this.codexModelsWidget.element);
-      const codexFooterElement = append(this.codexContentContainer, $96(".section-footer"));
-      const codexDescription = append(codexFooterElement, $96("p.section-footer-description"));
-      codexDescription.textContent = localize(9446, null);
-    }
     if (hasSections.has(AICustomizationManagementSection.McpServers)) {
       this.mcpContentContainer = append(contentInner, $96(".mcp-content-container"));
       this.mcpListWidget = this.editorDisposables.add(this.instantiationService.createInstance(McpListWidget, false));

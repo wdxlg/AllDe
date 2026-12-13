@@ -331,7 +331,7 @@ var ExtHostLanguageModels = class {
     }
     if (!defaultModelId) {
       // AllDe: 没有 Copilot 模型时，回退到 AllDe 供应商的默认模型（再退到第一个可选模型），避免 "Language model unavailable"
-      const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+      const allDeVendors = /* @__PURE__ */ new Set(["allde"]);
       let firstAllDe;
       for (const [modelIdentifier, modelData] of this._localModels) {
         if (!allDeVendors.has(modelData.metadata.vendor)) continue;

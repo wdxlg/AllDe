@@ -45,13 +45,6 @@ var PromptLaunchersAICustomizationWelcomePage = class extends Disposable {
         settingsOnly: true
       },
       {
-        id: AICustomizationManagementSection.Codex,
-        label: localize(9535, null),
-        icon: Codicon.account,
-        description: localize(9536, null),
-        settingsOnly: true
-      },
-      {
         id: AICustomizationManagementSection.MultiModel,
         label: localizeMultiModel("alldeMultiModel.navigationLabel", "Multi-Model Rounds"),
         icon: Codicon.gitMerge,

@@ -11,7 +11,6 @@ import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEP
 import { getAllDeModelConfig, ocTriggerProviderAutoRefresh } from "./module-0161.mjs";
 import { ocDeepMerge, ocNormalizeParamGroups, ocParamGroupSchemaProps, ocParamRunFields, ocResolveParamRequest, ocWithParamQuery } from "./model-param-config.mjs";
 import { DEFAULT_API_CONTEXT_WINDOW, DEFAULT_API_MAX_OUTPUT_TOKENS, DEFAULT_CODEX_CONTEXT_WINDOW, DSH_FALLBACK_CONTEXT_WINDOW, dshDefaultContextWindow, dshCatalogMaxOutputTokens } from "./module-0174.mjs";
-import { CODEX_API_BASE_URL, CODEX_BETA_HEADER, CODEX_CLIENT_VERSION, CODEX_ORIGINATOR, CODEX_USER_AGENT, codexAuthManager, refreshCodexClientVersion } from "./module-0162.mjs";
 import { MODEL_ID_SEPARATOR, deleteRuntimeModelsForNamespace, encodedModelId, normalizeProviderModelId } from "./module-0175.mjs";
 
 
@@ -2291,7 +2290,6 @@ var AllDeLanguageModelProvider = class {
   discoveredModelCache = /* @__PURE__ */ new Map();
   /** Unsupported Responses routes are cached per provider fingerprint and model for five minutes. */
   unsupportedResponsesRoutes = /* @__PURE__ */ new Map();
-  lastCodexRefreshAt = 0;
   onDidChangeLanguageModelChatInformation = this.changeEmitter.event;
   refresh() {
     this.changeEmitter.fire();
@@ -2368,59 +2366,9 @@ var AllDeLanguageModelProvider = class {
       imageInput: true
     };
   }
-  codexRuntimeBase() {
-    return {
-      protocol: "openai-responses",
-      baseUrl: CODEX_API_BASE_URL,
-      timeoutMs: DEFAULT_TIMEOUT_MS2,
-      firstTokenTimeoutMs: DEFAULT_FIRST_TOKEN_TIMEOUT_MS,
-      idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS,
-      totalTimeoutMs: DEFAULT_TOTAL_TIMEOUT_MS,
-      retries: 2,
-      contextWindow: DEFAULT_CODEX_CONTEXT_WINDOW,
-      reasoningEffort: "medium",
-      reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
-      serviceTier: "default",
-      serviceTiers: [{ id: "priority", name: "Fast", description: "Faster responses with increased usage." }],
-      deepSeek: false,
-      codex: true,
-      imageInput: true,
-      description: "ChatGPT subscription"
-    };
-  }
   async discoverModels(base, token, manualModelIds = []) {
     if (manualModelIds.length > 0) {
       return manualModelIds.map((id) => ({ id, name: id }));
-    }
-    if (base.codex) {
-      try { await refreshCodexClientVersion(); } catch {}
-      let auth2;
-      try {
-        auth2 = await codexAuthManager.getRequestContext();
-      } catch {
-        return [];
-      }
-      const headers2 = {
-        accept: "application/json",
-        authorization: `Bearer ${auth2.accessToken}`,
-        "ChatGPT-Account-ID": auth2.accountId,
-        originator: CODEX_ORIGINATOR,
-        "User-Agent": CODEX_USER_AGENT,
-        "OpenAI-Beta": CODEX_BETA_HEADER
-      };
-      const payload2 = await fetchJsonWithRetries(
-        normalizeModelsUrl(base.baseUrl, CODEX_CLIENT_VERSION),
-        { method: "GET", headers: headers2 },
-        token,
-        Math.min(base.timeoutMs, MODEL_DISCOVERY_TIMEOUT_MS),
-        base.retries,
-        "Codex model discovery"
-      );
-      const models2 = parseDiscoveredModels(payload2, true);
-      if (models2.length === 0) {
-        throw new Error("Codex model discovery returned no compatible text model IDs.");
-      }
-      return models2;
     }
     const headers = { accept: "application/json" };
     if (base.apiKey?.trim()) headers.authorization = `Bearer ${base.apiKey.trim()}`;
@@ -2524,7 +2472,7 @@ var AllDeLanguageModelProvider = class {
     }
     let resolved;
     if (modelId) {
-      const normalizedId = normalizeProviderModelId(modelId, this.providerMode === "codex" ? "allde-codex" : "allde");
+      const normalizedId = normalizeProviderModelId(modelId, "allde");
       resolved = this.runtimeModels.get(normalizedId);
       if (!resolved && normalizedId !== modelId) {
         resolved = this.runtimeModels.get(modelId);
@@ -2654,7 +2602,7 @@ var AllDeLanguageModelProvider = class {
     if (this.providerMode === "api" && (!configuration || !stringValue(configuration.baseUrl))) {
       return this.provideManagedProviderModels(); // AllDe: 提供商管理窗口中的供应商与模型
     }
-    const base = this.providerMode === "codex" ? this.codexRuntimeBase() : this.configuredRuntimeBase(configuration);
+    const base = this.configuredRuntimeBase(configuration);
     const providerKey = providerFingerprint(base, await this.getProviderFingerprintSalt());
     const modelNamespace = providerKey;
     const manualModelIds = parseManualModelIds(configuration?.modelIds);
@@ -2671,7 +2619,6 @@ var AllDeLanguageModelProvider = class {
       if (!cached2?.length) return [];
       discoveredModels = cached2;
     } else {
-      if (base.codex) this.lastCodexRefreshAt = Date.now();
       this.discoveredModelCache.set(modelNamespace, discoveredModels);
       if (this.discoveredModelCache.size > 64) {
         const oldestKey = this.discoveredModelCache.keys().next().value;
@@ -2754,9 +2701,6 @@ var AllDeLanguageModelProvider = class {
       // 每次实际调用模型时后台按节流刷新一次模型目录与能力，不阻塞当前对话请求
       if (this.providerMode === "api") {
         void ocTriggerProviderAutoRefresh(this.context, { minIntervalMs: 30e3, includeDiscovery: false }).catch(() => void 0);
-      } else if (this.providerMode === "codex" && Date.now() - this.lastCodexRefreshAt >= 120e3) {
-        this.lastCodexRefreshAt = Date.now();
-        setTimeout(() => { try { this.refresh(); } catch {} }, 100);
       }
       const ocStartedAt = Date.now();
       const ocInEst = Math.max(1, estimatedTokens(messages2));
@@ -2798,10 +2742,6 @@ var AllDeLanguageModelProvider = class {
         }
         throw err;
       }
-    }
-    if (config2.codex) {
-      await this.provideCodexChatResponse(config2, messages2, options, progress, token);
-      return;
     }
     // gemini-schema-20261125: Gemini 系目标（含 反重力/Antigravity 代理）只收 OpenAPI 子集的工具 schema。识别得出的目标直接改写；
     // 识别不出时先按原样发，上游以 schema 理由拒收（且还没有任何输出）时改写后重试一次，并按「提供商:模型」记住。
@@ -3025,84 +2965,6 @@ var AllDeLanguageModelProvider = class {
         }
         // AllDe p29: finish_reason=length 时标记截断（且不缓存）
         const ocFinish = await emitChatCompletionStream(response, targetProgress, token, { firstMs: config2.firstTokenTimeoutMs, idleMs: config2.idleTimeoutMs });
-        if (ocFinish) {
-          targetProgress.ocNoCache?.();
-          ocMarkTruncated(progress, ocFinish);
-        }
-      }
-    );
-  }
-  async provideCodexChatResponse(config2, messages2, options, progress, token) {
-    const auth2 = await codexAuthManager.getRequestContext();
-    const headers = {
-      "content-type": "application/json",
-      accept: "text/event-stream",
-      authorization: `Bearer ${auth2.accessToken}`,
-      "ChatGPT-Account-ID": auth2.accountId,
-      originator: CODEX_ORIGINATOR,
-      "User-Agent": CODEX_USER_AGENT,
-      "OpenAI-Beta": CODEX_BETA_HEADER
-    };
-    const rawTools = Array.isArray(options?.tools) ? options.tools : [];
-    const toolChoice = rawTools.length ? options?.toolMode === vscode16.LanguageModelChatToolMode.Required ? "required" : "auto" : void 0;
-    const effort = codexReasoningEffort(config2.reasoningEffort);
-    const serviceTier = config2.serviceTier === "default" ? void 0 : config2.serviceTier;
-    const reasoning = {
-      ...effort ? { effort } : {},
-      ...config2.reasoningSummary ? { summary: config2.reasoningSummary } : {},
-      ...config2.reasoningContext ? { context: config2.reasoningContext } : {},
-      ...config2.reasoningMode ? { mode: config2.reasoningMode } : {}
-    };
-    const responseTools = rawTools.map((tool) => ({
-      type: "function",
-      name: tool.name,
-      description: tool.description ?? "",
-      parameters: tool.inputSchema ?? { type: "object", properties: {} }
-    }));
-    const extra = safeExtraBody(config2.extraBody);
-    const extraText = objectValue(extra.text);
-    delete extra.text;
-    const body = {
-      ...extra,
-      model: config2.model,
-      instructions: "You are Codex, OpenAI's coding agent.",
-      input: toCodexResponsesInput(messages2),
-      store: false,
-      stream: true,
-      ...Object.keys(reasoning).length ? { reasoning } : {},
-      ...config2.verbosity || extraText ? { text: { ...extraText ?? {}, ...config2.verbosity ? { verbosity: config2.verbosity } : {} } } : {},
-      ...config2.parallelToolCalls !== void 0 ? { parallel_tool_calls: config2.parallelToolCalls } : {},
-      ...serviceTier ? { service_tier: serviceTier } : {},
-      ...config2.promptCacheKey ? { prompt_cache_key: config2.promptCacheKey } : {},
-      ...responseTools.length ? { tools: responseTools, tool_choice: toolChoice } : {}
-    };
-    const url2 = normalizeResponsesUrl(config2.baseUrl);
-    const attempt = () => fetchStreamWithRetries(
-      url2,
-      { method: "POST", headers, body: JSON.stringify(body) },
-      token,
-      config2.timeoutMs,
-      config2.retries,
-      "Codex Responses endpoint"
-    );
-    await runStreamWithResponseCache(
-      { url: url2, headers, body: JSON.stringify(body), requestCacheable: isResponsesRequestCacheable(body.input) },
-      progress,
-      token,
-      async (targetProgress) => {
-        let response;
-        try {
-          response = await attempt();
-        } catch (error2) {
-          const status = typeof error2 === "object" && error2 !== null && "status" in error2 ? Number(error2.status) : void 0;
-          if (status !== 401) throw error2;
-          const refreshedAuth = await codexAuthManager.forceRefresh();
-          headers.authorization = `Bearer ${refreshedAuth.accessToken}`;
-          headers["ChatGPT-Account-ID"] = refreshedAuth.accountId;
-          response = await attempt();
-        }
-        // AllDe p29: incomplete（max_output_tokens）时标记截断（且不缓存）
-        const ocFinish = await emitResponsesStream(response, targetProgress, token, { firstMs: config2.firstTokenTimeoutMs, idleMs: config2.idleTimeoutMs });
         if (ocFinish) {
           targetProgress.ocNoCache?.();
           ocMarkTruncated(progress, ocFinish);

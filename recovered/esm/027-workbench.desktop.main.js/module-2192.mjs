@@ -165,12 +165,12 @@ var ModelPickerWidget = class extends Disposable {
     });
   }
   _usesAllDeProviders() {
-    const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+    const allDeVendors = /* @__PURE__ */ new Set(["allde"]);
     return this._productService.applicationName === "allde" || this._languageModelsService.getVendors().some((vendor) => allDeVendors.has(vendor.vendor));
   }
   _getPickerModels() {
     const models = this._delegate.getModels();
-    const allDeVendors = /* @__PURE__ */ new Set(["allde", "allde-codex"]);
+    const allDeVendors = /* @__PURE__ */ new Set(["allde"]);
     return this._usesAllDeProviders() ? models.filter((model) => allDeVendors.has(model.metadata.vendor)) : models;
   }
   _requiresSetup() {
@@ -561,10 +561,8 @@ var ModelPickerWidget = class extends Disposable {
       const entry = groupMap.get(model.identifier);
       const vendorName = vendorNames.get(model.metadata.vendor);
       const meta = model.metadata;
-      // Codex descriptions are tooltips, not provider names.
       const label3 = meta.version === "group" ? "模型组"
         : meta.version === "duty" || String(meta.id || "").startsWith("oc-duty:") ? "值守"
-        : meta.vendor === "allde-codex" ? "Codex"
         : entry?.groupName && entry.groupName !== vendorName ? entry.groupName
         : meta.vendor === "allde" && meta.version === "configured" && meta.detail ? meta.detail : entry?.groupName || vendorName || meta.vendor || "其他";
       if (!groups.has(label3)) groups.set(label3, []);
@@ -666,7 +664,6 @@ var ModelPickerWidget = class extends Disposable {
         row._provider = label3;
         if (row._kind === "models") {
           if (!prefix && /^(aws|模型池|官方|反重力|workbuddy|kiro|qoder|豆包|dia|hark|gpt2api)[：:]/i.test(raw)) row._type = "文本";
-          if (model.metadata.vendor === "allde-codex") row._type = "文本";
           const typeLabel = doc.createElement("small");
           typeLabel.className = "oc-mp-badge";
           typeLabel.textContent = row._type;

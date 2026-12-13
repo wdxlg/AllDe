@@ -31,16 +31,9 @@
     "onWebviewPanel:allde.usage",
     "onChatParticipant:allde.agent",
     "onLanguageModelChatProvider:allde",
-    "onLanguageModelChatProvider:allde-codex",
     "onLanguageModelChatProvider:allde-antigravity",
     "onCommand:allde.configureModel",
     "onCommand:allde.setApiKey",
-    "onCommand:allde.codex.login",
-    "onCommand:allde.codex.logout",
-    "onCommand:allde.codex.relogin",
-    "onCommand:allde.codex.getStatus",
-    "onCommand:allde.codex.status",
-    "onCommand:allde.codex.openView",
     "onCommand:allde.restartRuntime",
     "onCommand:allde.showRuntimeStatus",
     "onCommand:allde.openChat",
@@ -192,31 +185,6 @@
         "command": "allde.setApiKey",
         "title": "AllDe: Set API Key",
         "icon": "$(key)"
-      },
-      {
-        "command": "allde.codex.login",
-        "title": "AllDe: Sign in with Codex",
-        "icon": "$(account)"
-      },
-      {
-        "command": "allde.codex.logout",
-        "title": "AllDe: Sign out of Codex",
-        "icon": "$(sign-out)"
-      },
-      {
-        "command": "allde.codex.relogin",
-        "title": "AllDe: Sign in to Codex Again",
-        "icon": "$(sync)"
-      },
-      {
-        "command": "allde.codex.status",
-        "title": "AllDe: Show Codex Account Status",
-        "icon": "$(info)"
-      },
-      {
-        "command": "allde.codex.openView",
-        "title": "AllDe: Open Codex Account",
-        "icon": "$(account)"
       },
       {
         "command": "allde.restartRuntime",
@@ -865,10 +833,6 @@
             }
           }
         }
-      },
-      {
-        "vendor": "allde-codex",
-        "displayName": "Codex"
       },
       {
         "vendor": "allde-antigravity",

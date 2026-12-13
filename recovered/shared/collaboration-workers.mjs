@@ -128,7 +128,7 @@ export class NativeTaskWorkers {
     } catch (error) { this.stopAll(); this.output.appendLine('[automation] 队列暂停：' + error.message); }
   }
   snapshot() { return { active: [...this.active.keys()], queued: [...this.queued.keys()], limit: this.gate.max, managerLimit: this.service.isStaffService ? this.managerGate.max : 0 }; }
-  async models() { const vendors=['allde','allde-codex'],groups=await Promise.allSettled(vendors.map(vendor=>vscode.lm.selectChatModels({vendor})));this.modelDiscoveryNotice=groups.map((group,index)=>group.status==='rejected'?vendors[index]+'目录读取失败':null).filter(Boolean).join('；')||null;return groups.flatMap(group=>group.status==='fulfilled'?group.value:[]); }
+  async models() { const vendors=['allde'],groups=await Promise.allSettled(vendors.map(vendor=>vscode.lm.selectChatModels({vendor})));this.modelDiscoveryNotice=groups.map((group,index)=>group.status==='rejected'?vendors[index]+'目录读取失败':null).filter(Boolean).join('；')||null;return groups.flatMap(group=>group.status==='fulfilled'?group.value:[]); }
   async refreshCatalog() {
     let models = [], listing = { isError: true }, modelDiscoveryError = null;
     try { models = await this.models(); modelDiscoveryError=this.modelDiscoveryNotice; } catch (error) { modelDiscoveryError = '模型目录读取失败：' + error.message; }

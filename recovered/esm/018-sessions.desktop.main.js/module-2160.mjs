@@ -12,14 +12,10 @@ function channelOrderKey(vendor, group2) {
 }
 
 function compareDefaultChannelOrder(leftVendor, rightVendor) {
-  return Number(rightVendor === "allde-codex") - Number(leftVendor === "allde-codex");
+  return 0;
 }
 
 function compareChannelOrder(leftKey, leftVendor, rightKey, rightVendor, saved) {
-  const defaultOrder = compareDefaultChannelOrder(leftVendor, rightVendor);
-  if (defaultOrder && (leftVendor === "allde-codex" && !saved.includes(leftKey) || rightVendor === "allde-codex" && !saved.includes(rightKey))) {
-    return defaultOrder;
-  }
   return compareModelOrder(leftKey, rightKey, saved);
 }
 
