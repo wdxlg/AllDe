@@ -13,6 +13,7 @@ import {
   OC_QUICK_PROVIDER_PRESETS,
   arenaCategoryLabel,
   arenaScopeBaseKind,
+  detectArenaModelPrefixKind,
   parseUrlParts,
   recognizeProvider
 } from "./provider-catalog.mjs";
@@ -614,11 +615,24 @@ function readArenaAccountPools(tpDir, dataRoot) {
   const lxAccounts = Array.isArray(lxJson?.accounts) ? lxJson.accounts : Array.isArray(lxJson) ? lxJson : [];
   if (lxAccounts.length) {
     let remain = 0, total = 0, enabled = 0, apiOff = 0, calls = 0, success = 0, nearestExpire = "", lxOldest = 0, lxLimited = 0;
+    const lxMembers = []; // hark-quota-serving-20261214
     for (const acc of lxAccounts) {
       if (!acc || typeof acc !== "object") continue;
       if (acc.enabled === false) continue;
       if (apiOn && !apiOn("lx", acc.id)) { apiOff += 1; continue; }
       enabled += 1;
+      {
+        const limitedUntil = servingTsMs(acc.limit_until);
+        const bal = Math.max(0, Number(acc.credit_balance) || 0);
+        lxMembers.push({
+          name: arenaTraceMask(acc.label || `账号 ${lxMembers.length + 1}`),
+          remain: Math.round(bal * 100) / 100, total: Math.max(0, Number(acc.credit_total ?? acc.credit_balance) || 0), unit: "积分",
+          lastUsedAt: servingTsMs(acc.last_used), updatedAt: servingTsMs(acc.credit_at),
+          limitedUntil: limitedUntil > Date.now() ? limitedUntil : 0, limitKind: String(acc.limit_kind || ""),
+          usable: !(limitedUntil > Date.now()) && bal > 0,
+          note: typeof acc.credit_expire === "string" && acc.credit_expire ? `有效至 ${acc.credit_expire.slice(0, 10)}` : ""
+        });
+      }
       const lxAt = Number(acc.credit_at) || 0;
       if (lxAt > 0 && (!lxOldest || lxAt < lxOldest)) lxOldest = lxAt;
       if (/^(额度用完|限流)/.test(String(acc.last_error || ""))) lxLimited += 1;
@@ -649,7 +663,8 @@ function readArenaAccountPools(tpDir, dataRoot) {
       badge: !enabled && apiOff ? `API 全关（${apiOff} 号）` : `${enabled}/${lxAccounts.length} 可用${apiOff ? ` · ${apiOff} 号 API 关` : ""}${nearestExpire ? ` · 有效至 ${nearestExpire.slice(0, 10)}` : ""}${lxLimited ? ` · ${lxLimited} 号额度用完 / 限流` : ""}${arenaStaleText(lxOldest) ? ` · ${arenaStaleText(lxOldest)}` : ""}`,
       updatedAt: lxOldest * 1000,
       calls,
-      success
+      success,
+      members: lxMembers
     });
   }
 
@@ -789,11 +804,25 @@ function readArenaAccountPools(tpDir, dataRoot) {
           const r = Number(lp?.remaining);
           if (k && Number.isFinite(r)) features[k] = r;
         }
+        // hark-quota-serving-20261214: 与模型助手选号同口径的字段（ChatGpt2ApiRuntime / ChatGpt2ApiDotClient.SelectDotAccessToken）：
+        //   有效套餐 account_type → type；status 禁用 / 异常不选；status=限流 且 restore_at 未到 = 冷却；limit_codex_until 未到 = Codex 通道额度用完 / 限流
+        const effPlan = String(a.account_type || a.type || a.plan || "").trim().toLowerCase() || "free";
+        const codexUntil = a.limit_codex_until ? Date.parse(String(a.limit_codex_until)) : 0;
         members.push({
           plan: String(a.type || a.plan || "").toLowerCase() || "free",
+          effPlan,
+          rank: gptPlanRank(effPlan),
           source: String(a.source_type || "").toLowerCase(),
           tone: bad ? "err" : limited ? "warn" : "ok",
           restoreAt: Number.isFinite(restore) && restore > now ? restore : 0,
+          blocked: st === "禁用" || st === "异常",
+          cooling: st === "限流" && !(Number.isFinite(restore) && restore > 0 && restore <= now),
+          codexLimitedUntil: Number.isFinite(codexUntil) && codexUntil > now ? codexUntil : 0,
+          codexLimitKind: String(a.limit_codex_kind || ""),
+          codexResetKnown: a.limit_codex_reset_known === true,
+          hasRefresh: !!a.refresh_token,
+          lastUsedAt: servingTsMs(a.last_used_at),
+          name: arenaTraceMask(a.email || a.name || `账号 ${members.length + 1}`),
           features,
           ...gptCodexWindows(a, members.length) // hark-turn-cost-20261214
         });
@@ -813,12 +842,21 @@ function readArenaAccountPools(tpDir, dataRoot) {
     const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
     if (arr.length) {
       let ok = 0, bad = 0, off = 0, infApiOff = 0, credits = 0, free = 0, pro = 0, infOldest = 0;
+      const infMembers = []; // hark-quota-serving-20261214
       for (const a of arr) {
         if (!a || typeof a !== "object") continue;
         if (a.enabled === false) { off += 1; continue; }
         if (a.invalid) { bad += 1; continue; }
         if (apiOn && !apiOn("if", a.id)) { off += 1; infApiOff += 1; continue; }
         ok += 1;
+        {
+          const bal = Math.max(0, Number(a.credit_total) || 0);
+          infMembers.push({
+            name: arenaTraceMask(a.label || a.email || `账号 ${infMembers.length + 1}`), remain: Math.round(bal * 100) / 100, total: 0, unit: "积分",
+            lastUsedAt: servingTsMs(a.last_used), updatedAt: servingTsMs(a.credit_at), limitedUntil: 0, usable: true,
+            note: [a.plan ? String(a.plan) : "", Number(a.credit_free) > 0 && Number(a.credit_free) < bal ? `其中免费 ${Math.round(Number(a.credit_free))}` : ""].filter(Boolean).join(" · ")
+          });
+        }
         { const at = Number(a.credit_at) || 0; if (at > 0 && (!infOldest || at < infOldest)) infOldest = at; }
         credits += Math.max(0, Number(a.credit_total) || 0);
         free += Math.max(0, Number(a.credit_free) || 0);
@@ -833,6 +871,8 @@ function readArenaAccountPools(tpDir, dataRoot) {
         // quota-sync-all-20261214: 站点开着免费不限量活动时（模型助手 v1900 写 infinall/promo.json）与模型助手一样显示「无限」
         amount: (() => { const pr = safeReadJson(path.join(tpDir, "infinall", "promo.json")); return pr?.unlimited ? `无限（${pr.tag ? pr.tag + " " : ""}活动，消耗 0 积分）` : `${Math.round(credits)} 积分`; })(),
         updatedAt: infOldest * 1000,
+        members: infMembers,
+        promoUnlimited: !!safeReadJson(path.join(tpDir, "infinall", "promo.json"))?.unlimited,
         badge: [!ok && infApiOff ? `API 全关（${infApiOff} 号）` : infApiOff ? `${infApiOff} 号 API 关` : "", pro ? `免费 ${Math.round(free)} · Pro ${Math.round(pro)}` : free && free < credits ? `其中免费 ${Math.round(free)}` : "", arenaStaleText(infOldest)].filter(Boolean).join(" · ")
       });
     }
@@ -889,6 +929,33 @@ function readArenaAccountPools(tpDir, dataRoot) {
   }
 
   return pools;
+}
+
+// hark-quota-serving-20261214: 额度指示要显示「实际服务这个模型的账号」的额度，而不是号池账号数。以下是读取 / 推断服务账号用的小工具。
+// 与模型助手 GlobalApiService.Gateway.Mask 相同：邮箱留前 2 位 + 域名，长于 10 个字留首 4 尾 3，其余原样；网关追踪「选中 X」里的 X 就是这个形式
+function arenaTraceMask(account) {
+  const s = String(account ?? "").trim();
+  if (!s) return "（未命名账号）";
+  const at = s.indexOf("@");
+  if (at > 2) return s.slice(0, 2) + "***" + s.slice(at);
+  return s.length > 10 ? s.slice(0, 4) + "…" + s.slice(-3) : s;
+}
+// 秒 / 毫秒 / 本地时间字符串（模型助手写 "yyyy-MM-dd HH:mm:ss"）→ 毫秒
+function servingTsMs(v) {
+  if (v === null || v === void 0 || v === "") return 0;
+  const n = Number(v);
+  if (Number.isFinite(n)) return n <= 0 ? 0 : n > 1e11 ? n : n * 1000;
+  const t = Date.parse(String(v).trim().replace(" ", "T"));
+  return Number.isFinite(t) ? t : 0;
+}
+// 与 ChatGpt2ApiDotClient.PlanTierRank 相同
+function gptPlanRank(plan) {
+  const tp = String(plan || "").toLowerCase();
+  if (tp === "pro") return 5;
+  if (tp === "enterprise" || tp === "team") return 4;
+  if (tp === "plus") return 3;
+  if (tp === "go") return 2;
+  return 1;
 }
 
 // hark-turn-cost-20261214: 模型助手 GPT2API 账号里记录的 Codex 用量窗口（codex_rate_limits：已用百分比、窗口分钟、重置时间）；
@@ -961,7 +1028,7 @@ function readWorkBuddyAccountsMeta(dir) {
     if (!/\.json$/i.test(f) || /^(active_realm|model|settings)\.json$/i.test(f)) continue;
     const j = safeReadJson(path.join(dir, f));
     if (!j || typeof j !== "object" || !j.uid) continue;
-    map.set(String(j.uid), { enabled: j.enabled !== false, realm: String(j.realm || "") });
+    map.set(String(j.uid), { enabled: j.enabled !== false, realm: String(j.realm || ""), display: String(j.nickname || "").trim() || String(j.uid).slice(0, 8) });
   }
   return map;
 }
@@ -976,6 +1043,10 @@ function readWorkBuddyPool(tpDir) {
   const off = (u) => !!apiOn && !apiOn("wb", u);
   if (accounts) for (const [u, a] of accounts) { if (!a.enabled) disabled++; else if (off(u)) apiOffN++; else enabled++; }
   const seen = new Set();
+  // hark-quota-serving-20261214: 每个可被网关选用的账号（启用 + API 开）的积分与限额状态；name 是网关追踪里的同款打码名，用来对上「选中 X」
+  const limits = safeReadJson(path.join(dir, "limit-cache.json")) || {};
+  const members = [];
+  const nowMs = Date.now();
   for (const [uid, e] of Object.entries(cache && typeof cache === "object" ? cache : {})) {
     if (!e || typeof e !== "object") continue;
     const meta = accounts ? accounts.get(uid) : null;
@@ -983,6 +1054,22 @@ function readWorkBuddyPool(tpDir) {
     if (off(uid)) { if (!accounts) apiOffN++; continue; }
     if (!accounts) enabled++;
     seen.add(uid);
+    {
+      const lim = limits && typeof limits === "object" ? limits[uid] : null;
+      const limUntil = Number(lim?.until_ms) || 0;
+      const known0 = Number(e.updatedAt) > 0;
+      const rem = Math.max(0, Number(e.remain) || 0), sz = Math.max(0, Number(e.size) || 0);
+      const limited = !!lim && (limUntil > nowMs || (lim.reset_known === false && limUntil <= 0));
+      members.push({
+        name: arenaTraceMask(meta?.display || String(uid).slice(0, 8)),
+        realm: String(meta?.realm || e.realm || ""),
+        remain: Math.round(rem * 100) / 100, total: Math.round(sz * 100) / 100, unit: "积分",
+        known: known0, updatedAt: servingTsMs(e.updatedAt), resetAt: Number(e.resetAtMs) || 0,
+        limitedUntil: limited ? limUntil : 0, limitKind: limited ? String(lim.kind || "") : "",
+        usable: !limited && !(known0 && sz > 0 && rem <= 0) && !e.error,
+        note: [e.error ? "查询失败" : "", Number(e.extraRemain) > 0 ? `含额外 ${Math.round(Number(e.extraRemain) * 100) / 100}` : "", e.earliestExpireAt ? `最早 ${String(e.earliestExpireAt).slice(0, 10)} 过期` : ""].filter(Boolean).join(" · ")
+      });
+    }
     const upd = Number(e.updatedAt) || 0;
     if (upd <= 0) { if (e.error) failed++; continue; }
     known++;
@@ -994,7 +1081,9 @@ function readWorkBuddyPool(tpDir) {
     const ms = upd > 1e11 ? upd : upd * 1000;
     if (!oldest || ms < oldest) oldest = ms;
   }
-  const pending = accounts ? [...accounts.entries()].filter(([u, a]) => a.enabled && !off(u) && !seen.has(u)).length : 0;
+  const pendingList = accounts ? [...accounts.entries()].filter(([u, a]) => a.enabled && !off(u) && !seen.has(u)) : [];
+  const pending = pendingList.length;
+  for (const [u, a] of pendingList) members.push({ name: arenaTraceMask(a.display || String(u).slice(0, 8)), realm: a.realm, remain: 0, total: 0, unit: "积分", known: false, updatedAt: 0, resetAt: 0, limitedUntil: 0, limitKind: "", usable: true, note: "积分未查询" });
   if (!known && !enabled && !apiOffN) return null;
   const r2 = (v) => Math.round(v * 100) / 100;
   const parts = [!enabled && apiOffN ? `API 全关（${apiOffN} 号）` : `${healthy}/${enabled} 号可用`];
@@ -1010,7 +1099,8 @@ function readWorkBuddyPool(tpDir) {
     ratio: total > 0 ? Math.max(0, Math.min(1, remain / total)) : (enabled ? null : 0),
     accounts: enabled, healthyAccounts: healthy, apiOffAccounts: apiOffN,
     badge: parts.join(" · "),
-    updatedAt: oldest
+    updatedAt: oldest,
+    members
   };
 }
 
@@ -1146,6 +1236,7 @@ async function readArenaGatewayStats(tpDir) {
   const scopes = Object.create(null);
   const models = Object.create(null);
   const callerUsage = Object.create(null);
+  const lastPicks = Object.create(null); // hark-quota-serving-20261214: 每个分类最近一次网关追踪「选中 X」（打码账号名）
   const monthDays = lastNDaysKeys(30);
   const monthWindow = new Set(monthDays);
   const periods = Object.fromEntries([1,7,14,30].map(n=>[n,gatewayBreakdown(monthDays.slice(-n))]));
@@ -1154,12 +1245,12 @@ async function readArenaGatewayStats(tpDir) {
   let totalRequests = 0, totalErrors = 0, totalInput = 0, totalOutput = 0, totalCached = 0, totalCostUsd = 0, ttfbSum = 0, ttfbN = 0;
 
   if (!tpDir) {
-    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], reports: reports(), skipped, callerUsage };
+    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], reports: reports(), skipped, callerUsage, lastPicks };
   }
 
   const statsDir = path.join(tpDir, "gateway-stats");
   if (!fs.existsSync(statsDir)) {
-    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], reports: reports(), skipped, callerUsage };
+    return { totalRequests: 0, totalErrors: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, totalCostUsd: 0, avgTtfbMs: 0, daily: [...dailyMap.values()], hourly: [...hourMap.values()], scopes: [], topModels: [], reports: reports(), skipped, callerUsage, lastPicks };
   }
 
   const now = Date.now();
@@ -1207,6 +1298,16 @@ async function readArenaGatewayStats(tpDir) {
           cu.requests += 1;
         }
 
+        if (Array.isArray(rec.trace) && rec.trace.length && !isErr) {
+          for (let ti = rec.trace.length - 1; ti >= 0; ti--) {
+            const tm = /\[([^\]]+)\]\s*选中\s+(.+?)(?:：(.*))?$/.exec(String(rec.trace[ti] || "").trim());
+            if (!tm) continue;
+            const pick = { mode: tm[1], name: tm[2].trim(), detail: String(tm[3] || "").trim().slice(0, 80), at: Date.parse(String(rec.time || "").replace(" ", "T")) || 0, model: String(rec.model || rec.requestedModel || "").slice(0, 120) };
+            lastPicks[String(rec.scope || rec.mode || "all")] = pick;
+            lastPicks[scope] = pick;
+            break;
+          }
+        }
         const accumulate = g => g.add(rec,isErr,inTok,outTok,cacheTok,cost,dayDate);
         if (monthWindow.has(dayDate)) accumulate(periods[30]);
         if (!in14) continue;
@@ -1313,7 +1414,8 @@ async function readArenaGatewayStats(tpDir) {
     scopes: scopeList,
     topModels: modelList,
     reports: reports(), skipped,
-    callerUsage
+    callerUsage,
+    lastPicks
   };
 }
 
@@ -1400,6 +1502,7 @@ async function buildArenaOverview(target) {
     _rawDaily: gateway.daily,
     _rawHourly: gateway.hourly,
     _callerUsage: gateway.callerUsage,
+    _lastPicks: gateway.lastPicks || {},
     _tpDir: tpDir,
     _dataRoot: dataRoot,
     _poolSig: arenaPoolSignature(tpDir, dataRoot),
@@ -1738,6 +1841,8 @@ async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
     arenaKindLabel: rec.arenaKindLabel,
     scopedPool: scopedPool || null,
     pools: ov.pools,
+    lastPicks: ov._lastPicks || {},
+    region: String(OC_ARENA_CATEGORY_META[rec.arenaKind]?.region || ""),
     callerBudget,
     scopedGateway,
     today: scopedGateway ? {
@@ -1813,8 +1918,8 @@ function getCachedProviderInsight(provider, apiKey, arenaOverview) {
 
 function sanitizeArenaOverviewForUi(ov) {
   if (!ov || typeof ov !== "object") return null;
-  const { _rawModels: _models, _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, assistants, ...clean } = ov;
-  if (Array.isArray(assistants)) clean.assistants = assistants.map((x) => { const { _rawModels: _models, _rawDaily: _e, _rawHourly: _f, _callerUsage: _g, _tpDir: _h, assistants: _i, ...c } = x; return c; });
+  const { _rawModels: _models, _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, _lastPicks: _lp, assistants, ...clean } = ov;
+  if (Array.isArray(assistants)) clean.assistants = assistants.map((x) => { const { _rawModels: _models, _rawDaily: _e, _rawHourly: _f, _callerUsage: _g, _tpDir: _h, _lastPicks: _lp2, assistants: _i, ...c } = x; return c; });
   return clean;
 }
 
@@ -1951,6 +2056,196 @@ function buildArenaPoolView(ov) {
   };
 }
 
+// hark-quota-serving-20261214: 「服务账号」视图——额度指示显示实际会服务所选模型的那个账号 / 密钥的额度。
+// 推断依据（都是模型助手自己的规则或记录，不猜）：
+//   GPT2API · Codex 模型：ChatGpt2ApiDotClient.SelectDotAccessToken——非免费模型先选「启用 + API 开 + 未冷却 + Codex 通道未限额」里套餐最高的（同级 codex 来源优先，其次有 refresh_token），
+//     没有付费号才轮询全部可用号；同一对话 30 分钟内粘在上次的账号（cache-affinity）。显示该账号记录的 Codex 用量窗口（5 小时 / 每周…已用百分比、重置时间）。
+//   WorkBuddy：网关追踪 gateway-stats 里最近一次「[WorkBuddy] 选中 X」对上的账号（同一对话 30 分钟粘性，其余轮换）；只剩一个可用号时就是它。
+//   灵犀 / infinall：只剩一个可用号时就是它；多个时取最近使用（last_used）的账号，并写明是「最近使用」。
+//   其余号池（豆包、Gemini、官方反代、反重力、Kiro、Qoder）没有单号额度数据：退回号池，标题 / 说明写明是号池，不冒充账号额度。
+const ARENA_EXTRA_MODEL_PREFIXES = [["gpt：", "chatgpt2api"], ["gpt:", "chatgpt2api"]];
+function arenaPoolKindForModel(model) {
+  const k = detectArenaModelPrefixKind(model);
+  if (k) return arenaScopeBaseKind(k);
+  const low = String(model || "").trim().toLowerCase();
+  for (const [p, kind] of ARENA_EXTRA_MODEL_PREFIXES) if (low.startsWith(p)) return kind;
+  return "";
+}
+function isCodexModelId(model) {
+  return /(^|[/:：\s])codex\//i.test(String(model || ""));
+}
+function gptCodexSourceRank(m) {
+  return m.source === "codex" ? 2 : m.hasRefresh ? 1 : 0;
+}
+function pickGptCodexServer(members, model) {
+  const id = String(model || "").replace(/^.*?codex\//i, "").trim().toLowerCase();
+  const freeTier = /^(gpt-6-luna|gpt-5\.6-luna)(\b|$)/.test(id);
+  const eligible = members.filter((m) => !m.blocked && !m.cooling && !m.codexLimitedUntil);
+  const recent = [...eligible].filter((m) => m.lastUsedAt > 0).sort((a, b) => b.lastUsedAt - a.lastUsedAt)[0] || null;
+  if (!freeTier) {
+    const paid = eligible.filter((m) => (m.rank || 1) >= 2).sort((a, b) => (b.rank - a.rank) || (gptCodexSourceRank(b) - gptCodexSourceRank(a)));
+    if (paid.length) return { member: paid[0], how: "rule", eligible, candidates: paid, recent };
+  }
+  if (!eligible.length) return { member: null, how: "none", eligible, candidates: [], recent: null };
+  if (eligible.length === 1) return { member: eligible[0], how: "only", eligible, candidates: eligible, recent };
+  return { member: recent, how: recent ? "recent" : "rotate", eligible, candidates: eligible, recent };
+}
+function gptCodexMemberRows(m) {
+  const wins = m?.codexWin?.wins || [];
+  return wins.map((w) => {
+    const r = quotaClamp01(1 - (Number(w.used) || 0) / 100);
+    return {
+      label: `${quotaWindowLabel(w.windowMin) || w.label || "用量"}窗口`,
+      value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r),
+      sub: [`已用 ${Math.round(Number(w.used) || 0)}%`, w.resetAt > Date.now() ? `${quotaFmtTime(w.resetAt)} 重置` : ""].filter(Boolean).join(" · ")
+    };
+  });
+}
+function servingAgeText(at) {
+  return at > 0 ? `额度更新于 ${quotaFmtTime(at)}` : "";
+}
+function gptCodexServingView(sp, ctx) {
+  const members = Array.isArray(sp.members) ? sp.members : [];
+  const pick = pickGptCodexServer(members, ctx.model);
+  const poolNote = { label: "号池（参考）", value: `${pick.eligible.length}/${members.length} 个账号可用于 Codex`, tone: pick.eligible.length ? "" : "err", sub: "号池账号数只作参考，不是额度" };
+  if (!pick.member) {
+    if (pick.how === "none") {
+      const lim = members.filter((m) => m.codexLimitedUntil).sort((a, b) => a.codexLimitedUntil - b.codexLimitedUntil)[0];
+      return {
+        kind: "limit", ratio: 0, tone: "err", label: "无可用号", headline: "无可用账号", caption: "Codex 通道",
+        title: `${ctx.kindLabel || "GPT2API"} · Codex`, basis: "所有账号都已停用 / 冷却 / Codex 额度用完",
+        rows: lim ? [{ label: `最早恢复 · ${lim.name}`, value: quotaFmtTime(lim.codexLimitedUntil), tone: "warn", sub: lim.codexLimitKind === "quota" ? "Codex 额度用完" : "Codex 限流" }, poolNote] : [poolNote]
+      };
+    }
+    // 多个号轮询且都没用过：说不出下一个是谁，逐个列出各号的用量窗口，标明是轮询（不拿号池数冒充额度）
+    const list = pick.candidates.slice(0, 6).map((o) => {
+      const orow = gptCodexMemberRows(o);
+      const w = orow.length ? orow.reduce((x, y) => (y.ratio < x.ratio ? y : x)) : null;
+      return { label: `${o.effPlan} ${o.name}`, value: w ? `${w.label}剩余 ${quotaPct(w.ratio)}` : "无用量数据", ratio: w ? w.ratio : null, tone: w?.tone || "", sub: "" };
+    });
+    return {
+      kind: "accounts", ratio: null, tone: "", label: `轮询 ${pick.candidates.length} 号`, headline: `${pick.candidates.length} 个账号轮询`, caption: "无法确定下一次由哪个账号服务",
+      title: `${ctx.kindLabel || "GPT2API"} · Codex`, basis: "没有付费号，可用账号轮流服务；下面是每个账号各自的 Codex 用量", rows: [...list, poolNote]
+    };
+  }
+  const m = pick.member;
+  let rows = gptCodexMemberRows(m);
+  let at = Number(m.codexWin?.at) || 0;
+  let basisSrc = "模型助手记录的该账号 Codex 用量";
+  // 网关转发了 x-codex-* 响应头且比账号记录新：那就是刚服务的账号的实时数
+  if (ctx.codexRows && ctx.codexRows.length && Number(ctx.rl?.at) > at && pick.candidates.length === 1) { rows = ctx.codexRows; at = Number(ctx.rl.at); basisSrc = "最近一次响应头 x-codex-*"; }
+  const how = pick.how === "rule" ? `按模型助手选号规则（付费号优先，套餐最高：${m.effPlan}）` : pick.how === "only" ? "唯一可用账号" : "多个账号轮询，这是最近一次使用的账号";
+  const sticky = pick.how === "rule" && pick.recent && pick.recent !== m && Date.now() - pick.recent.lastUsedAt < 30 * 60e3 ? pick.recent : null;
+  const extra = [];
+  if (sticky) {
+    const sr = gptCodexMemberRows(sticky);
+    const worstS = sr.length ? sr.reduce((a, b) => (b.ratio < a.ratio ? b : a)) : null;
+    extra.push({ label: `进行中的对话可能仍用 ${sticky.name}`, value: worstS ? `剩余 ${quotaPct(worstS.ratio)}` : "—", tone: worstS?.tone || "", sub: "模型助手对同一对话 30 分钟内固定账号" });
+  }
+  for (const o of pick.candidates.filter((x) => x !== m && x !== sticky).slice(0, 3)) {
+    const orow = gptCodexMemberRows(o);
+    const w = orow.length ? orow.reduce((a, b) => (b.ratio < a.ratio ? b : a)) : null;
+    extra.push(pick.how === "rule"
+      ? { label: `备用 · ${o.effPlan} ${o.name}`, value: w ? `剩余 ${quotaPct(w.ratio)}` : "无用量数据", tone: w?.tone || "", sub: "当前账号不可用时才轮到" }
+      : { label: `轮询 · ${o.effPlan} ${o.name}`, value: w ? `剩余 ${quotaPct(w.ratio)}` : "无用量数据", tone: w?.tone || "", sub: "轮询中的其他账号，下一次可能由它服务" });
+  }
+  const title = `${ctx.kindLabel || "GPT2API"} · ${m.effPlan} 账号 ${m.name}`;
+  if (!rows.length) {
+    return {
+      kind: "count", ratio: null, tone: "", label: `${m.effPlan} 号`, headline: m.name, caption: "该账号暂无 Codex 用量窗口数据",
+      title, basis: how, rows: [...extra, poolNote], footer: ""
+    };
+  }
+  const worst = rows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+  return {
+    kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`,
+    title, basis: [how, basisSrc].join(" · "), rows: [...rows, ...extra, poolNote], footer: "", fetchedAt: at || void 0,
+    account: { name: m.name, plan: m.effPlan }
+  };
+}
+function creditMemberRow(m, label) {
+  const r = m.known !== false && m.total > 0 ? quotaClamp01(m.remain / m.total) : null;
+  const value = m.known === false ? "积分未查询" : m.total > 0 ? `${quotaFmtAmt(m.remain)} / ${quotaFmtAmt(m.total)} ${m.unit || ""}`.trim() : `${quotaFmtAmt(m.remain)} ${m.unit || ""}`.trim();
+  const sub = [m.limitedUntil ? `${m.limitKind === "quota" ? "额度用完" : "限流"} · ${quotaFmtTime(m.limitedUntil)} 恢复` : "", m.note || "", servingAgeText(m.updatedAt)].filter(Boolean).join(" · ");
+  return { label: label || m.name, value, ratio: r, tone: m.usable === false ? "err" : r !== null ? quotaToneByRatio(r) : "", sub };
+}
+function creditServingView(sp, ctx) {
+  const all = Array.isArray(sp.members) ? sp.members : [];
+  const members = ctx.region ? all.filter((m) => !m.realm || m.realm === ctx.region) : all;
+  if (!members.length) return null;
+  const usable = members.filter((m) => m.usable);
+  let m = null, how = "";
+  const lp = ctx.lastPick;
+  if (lp && lp.name) {
+    const hit = members.find((x) => x.name === lp.name);
+    if (hit && hit.usable) { m = hit; how = `网关最近一次请求（${quotaFmtTime(lp.at)}）由此账号服务；同一对话 30 分钟内固定此号，其余轮换`; }
+  }
+  if (!m && usable.length === 1) { m = usable[0]; how = members.length > 1 ? "唯一可用账号（其余额度用完 / 限流）" : "唯一账号"; }
+  if (!m && usable.length > 1 && ctx.useRecent) {
+    const r = [...usable].filter((x) => x.lastUsedAt > 0).sort((a, b) => b.lastUsedAt - a.lastUsedAt)[0];
+    if (r) { m = r; how = `多个账号轮换，这是最近使用（${quotaFmtTime(r.lastUsedAt)}）的账号`; }
+  }
+  const unit = sp.unit || "积分";
+  const others = (exclude) => members.filter((x) => x !== exclude).slice(0, 5).map((x) => creditMemberRow(x, `${x.usable ? "其他可用" : "不可用"} · ${x.name}`));
+  const poolRowRef = { label: "号池合计（参考）", value: `${quotaFmtAmt(sp.remain)}${Number(sp.total) > 0 ? ` / ${quotaFmtAmt(sp.total)}` : ""} ${unit}`.trim(), tone: "", sub: sp.badge || "" };
+  if (m) {
+    const title = `${ctx.kindLabel || sp.label} · 账号 ${m.name}`;
+    if (m.known === false) return { kind: "count", ratio: null, tone: "", label: m.name, headline: m.name, caption: "该账号积分未查询", title, basis: how, rows: [...others(m), poolRowRef], footer: "" };
+    const row = creditMemberRow(m, "当前账号");
+    if (m.total > 0) {
+      const r = quotaClamp01(m.remain / m.total), tone = quotaToneByRatio(r);
+      return { kind: "limit", ratio: r, tone, label: `${quotaFmtAmt(m.remain)} ${unit}`, headline: quotaFmtAmt(m.remain), caption: `/ ${quotaFmtAmt(m.total)} ${unit} · 剩余 ${quotaPct(r)}`, title, basis: how, rows: [row, ...others(m), poolRowRef], footer: "", fetchedAt: m.updatedAt || void 0, account: { name: m.name } };
+    }
+    return { kind: "balance", ratio: null, tone: m.remain > 0 ? "" : "err", label: `${quotaFmtAmt(m.remain)} ${unit}`, headline: quotaFmtAmt(m.remain), caption: `${unit}（该账号剩余）`, title, basis: how, rows: [row, ...others(m), poolRowRef], footer: "", fetchedAt: m.updatedAt || void 0, account: { name: m.name } };
+  }
+  if (!usable.length) {
+    const next = members.filter((x) => x.limitedUntil).sort((a, b) => a.limitedUntil - b.limitedUntil)[0];
+    return { kind: "limit", ratio: 0, tone: "err", label: "无可用号", headline: "无可用账号", caption: next ? `最早 ${quotaFmtTime(next.limitedUntil)} 恢复` : "额度用完 / 限流", title: ctx.kindLabel || sp.label, basis: "所有账号额度用完、限流或未开 API", rows: [...others(null), poolRowRef] };
+  }
+  // 多个号轮换且说不出下一个是谁：显示可用号的合计，并明确标成「合计」
+  const known = usable.filter((x) => x.known !== false);
+  const rem = known.reduce((n, x) => n + x.remain, 0), tot = known.reduce((n, x) => n + x.total, 0);
+  const r = tot > 0 ? quotaClamp01(rem / tot) : null;
+  return {
+    kind: r !== null ? "limit" : "balance", ratio: r, tone: r !== null ? quotaToneByRatio(r) : "", label: `合计 ${quotaFmtAmt(rem)}`, headline: quotaFmtAmt(rem),
+    caption: `${unit} · ${usable.length} 个可用账号合计${r !== null ? ` · 剩余 ${quotaPct(r)}` : ""}`, title: `${ctx.kindLabel || sp.label}（${usable.length} 号轮换）`,
+    basis: "多个账号轮换，无法确定下一次由哪个账号服务，显示可用账号合计", rows: usable.slice(0, 6).map((x) => creditMemberRow(x)), footer: ""
+  };
+}
+function buildArenaServingView(sp, ctx) {
+  if (sp.kind === "chatgpt2api") {
+    if (isCodexModelId(ctx.model)) return gptCodexServingView(sp, ctx);
+    const row = poolRow(sp);
+    const r = quotaClamp01(sp.ratio), tone = sp.remain > 0 ? quotaToneByRatio(r) : "err";
+    return { kind: "accounts", ratio: r, tone, label: `号池 ${sp.remain}/${sp.total}`, headline: `${sp.remain} / ${sp.total}`, caption: "个账号轮询可用（号池）", title: ctx.kindLabel || sp.label, basis: "网页模型在可用账号间轮询，账号没有对话额度数据，这里只显示号池可用账号数", rows: [row] };
+  }
+  if (sp.kind === "workbuddy") return creditServingView(sp, { ...ctx, useRecent: false });
+  if (sp.kind === "lingxi") return creditServingView(sp, { ...ctx, region: "", useRecent: true });
+  if (sp.kind === "infinall") {
+    if (sp.promoUnlimited) return { kind: "free", ratio: null, tone: "ok", label: "无限", headline: "无限", caption: "站点免费不限量活动中，消耗 0 积分", title: ctx.kindLabel || sp.label, basis: "infinall 活动期间不扣积分", rows: [poolRow(sp)] };
+    return creditServingView(sp, { ...ctx, region: "", useRecent: true });
+  }
+  // 没有单号额度数据的号池：显示号池，但写明是号池
+  const row = poolRow(sp);
+  const lp = ctx.lastPick;
+  const rows = [row];
+  if (lp && lp.name) rows.unshift({ label: `最近服务账号 · ${lp.name}`, value: quotaFmtTime(lp.at), tone: "", sub: lp.detail || "网关追踪记录" });
+  const basis = "这个号池没有单个账号的额度数据，显示的是号池整体情况";
+  const title = `${ctx.kindLabel || sp.label}（号池）`;
+  if (sp.type === "accounts") {
+    const r = quotaClamp01(sp.ratio), tone = sp.remain > 0 ? quotaToneByRatio(r) : "err";
+    return { kind: "accounts", ratio: r, tone, label: `号池 ${sp.remain}/${sp.total}`, headline: `${sp.remain} / ${sp.total}`, caption: "个账号可用（号池）", title, basis, rows };
+  }
+  if (sp.type === "count") {
+    return { kind: "count", ratio: null, tone: sp.remain > 0 ? "" : "err", label: `${sp.remain} ${sp.unit === "已验模型" ? "模型" : sp.unit || ""}`.trim(), headline: String(sp.remain), caption: `${sp.unit || ""}（号池）`, title, basis, rows };
+  }
+  const r = quotaClamp01(sp.ratio);
+  if (r !== null) {
+    return { kind: "limit", ratio: r, tone: quotaToneByRatio(r), label: `合计 ${quotaFmtAmt(sp.remain)}`, headline: quotaFmtAmt(sp.remain), caption: `/ ${quotaFmtAmt(sp.total)} ${sp.unit || ""} · 号池合计 · 剩余 ${quotaPct(r)}`.trim(), title, basis, rows };
+  }
+  return null;
+}
+
 function buildQuotaChipView(insight, meta = {}) {
   const rec = insight?.recognition || {};
   const q = insight?.quota || null;
@@ -1991,38 +2286,23 @@ function buildQuotaChipView(insight, meta = {}) {
         });
       }
     }
-    let sp = q.scopedPool || null;
-    if (sp && sp.kind === "chatgpt2api" && Array.isArray(sp.members) && /(^|[/:：])codex[/:]|codex/i.test(base.model)) {
-      const cm = sp.members.filter((m) => m.source === "codex");
-      if (cm.length) sp = { ...summarizeGptMembers(cm, "GPT2API · Codex 账号"), features: [] };
-    }
+    // hark-quota-serving-20261214: 显示「实际服务所选模型的账号」的额度。分类密钥按密钥找号池；总密钥 / 调用方密钥按模型前缀（WorkBuddy：、GPT：…）找号池。
+    const poolKind = q.scopedPool ? q.scopedPool.kind : arenaPoolKindForModel(base.model);
+    const sp = q.scopedPool || (poolKind ? pools.find((x) => x.kind === poolKind) : null) || null;
+    // 网关追踪的最近一次「选中」：只认同一号池、24 小时内的记录（更早的早已轮换走，不再代表当前账号）
+    const lpRaw = q.lastPicks ? ((arenaScopeBaseKind(q.arenaKind) === poolKind && q.lastPicks[q.arenaKind]) || q.lastPicks[poolKind] || null) : null;
+    const lastPick = lpRaw && Number(lpRaw.at) > Date.now() - 24 * 3600e3 ? lpRaw : null;
+    const kindLabel = q.scopedPool ? (q.arenaKindLabel || sp?.label) : (sp?.label || q.arenaKindLabel);
     if (sp) {
-      const row = poolRow(sp);
-      const kindLabel = q.arenaKindLabel || sp.label;
-      if (codexRows.length) {
-        const worst = codexRows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
-        return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: `${kindLabel} · 用量限额`, rows: codexRows.concat([row]), ...common });
-      }
-      if (sp.type === "accounts") {
-        const r = quotaClamp01(sp.ratio), tone = sp.remain > 0 ? quotaToneByRatio(r) : "err";
-        return done({ kind: "accounts", ratio: r, tone, label: `${sp.remain}/${sp.total}`, headline: `${sp.remain} / ${sp.total}`, caption: "个账号可用", title: kindLabel, rows: [row], ...common });
-      }
-      if (sp.type === "count") {
-        const tone = sp.remain > 0 ? "" : "err";
-        return done({ kind: "count", ratio: null, tone, label: `${sp.remain} ${sp.unit === "已验模型" ? "模型" : sp.unit || ""}`.trim(), headline: String(sp.remain), caption: sp.unit || "", title: kindLabel, rows: [row], ...common });
-      }
-      const r = quotaClamp01(sp.ratio);
-      if (r !== null) {
-        const tone = quotaToneByRatio(r);
-        return done({ kind: "limit", ratio: r, tone, label: quotaFmtAmt(sp.remain), headline: quotaFmtAmt(sp.remain), caption: `/ ${quotaFmtAmt(sp.total)} ${sp.unit || ""} · 剩余 ${quotaPct(r)}`.trim(), title: kindLabel, rows: [row], ...common });
-      }
+      const served = buildArenaServingView(sp, { model: base.model, lastPick, region: q.region || "", rl, codexRows, kindLabel });
+      if (served) return done({ ...served, ...common, footer: [served.footer, common.footer].filter(Boolean).join(" · ") });
     }
-    if (codexRows.length) {
+    if (codexRows.length && !sp) {
       const worst = codexRows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
-      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: "套餐用量限额", rows: codexRows, ...common });
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: "套餐用量限额", basis: "来自最近一次响应头 x-codex-*", rows: codexRows, ...common });
     }
-    // 当前模型没有实际额度：退回整体号池
-    if (pools.length) return done({ ...buildArenaPoolSummary(pools), ...common });
+    // 认不出服务账号（总密钥 + 不带分类前缀的模型）：退回整体号池，并写明这是号池而不是账号额度
+    if (pools.length) return done({ ...buildArenaPoolSummary(pools), title: "整体号池（未能确定服务账号）", basis: "所选模型没有对应到具体号池，下面是所有号池的可用情况，不是某个账号的额度", ...common });
     return null;
   }
 
@@ -2109,9 +2389,10 @@ function buildCostMetrics(insight, meta = {}) {
   const providerName = String(meta.providerName || rec.label || rec.badge || "").trim().slice(0, 80);
   if (q && q.mode === "arena") {
     metrics.push(...costCodexMetrics(rl, "响应头 x-codex-*-used-percent（经模型助手转发）"));
-    let sp = q.scopedPool || null;
+    // hark-quota-serving-20261214: 总密钥 / 调用方密钥按模型前缀找号池（与额度指示同口径）
+    let sp = q.scopedPool || (() => { const k = arenaPoolKindForModel(meta.model); return k && Array.isArray(q.pools) ? q.pools.find((x) => x.kind === k) || null : null; })();
     if (sp && sp.kind === "chatgpt2api" && Array.isArray(sp.members) && /codex/i.test(String(meta.model || ""))) {
-      const cm = sp.members.filter((m) => m.source === "codex");
+      const cm = sp.members.filter((m) => m.source === "codex" || (m.rank || 1) >= 2); // hark-quota-serving-20261214: 付费网页号也能服务 Codex（SelectDotAccessToken）
       if (cm.length) sp = { ...summarizeGptMembers(cm, "GPT2API · Codex 账号"), features: [] };
     }
     // GPT2API 的 Codex 账号：模型助手记下的每个账号各窗口已用百分比（响应头没转发时靠它）

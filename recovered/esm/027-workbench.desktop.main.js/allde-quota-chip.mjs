@@ -1,5 +1,6 @@
 // AllDe hark-quota-chip-20261214: 对话输入框右下角的「额度」指示（工作台渲染端，chatInputPart 引用，经 sync-shared 进入 027 包）。
 // hark-quota-ui-20261214: 重做为 VS Code 简约矢量风格——codicon + 细线进度/分段方块 + 文字；详情与「上下文用量」弹窗同一版式（标题行带操作图标、大号数字、主进度条、分项列表）。
+// hark-quota-serving-20261214: 额度按「实际服务所选模型的账号」显示（Codex 账号的用量窗口、WorkBuddy 该账号积分…），视图带 basis 说明依据；号池数只作退路并标明。
 // 数据来自扩展端命令 allde.providers.quotaForModel（provider-insights.mjs 的 buildQuotaChipView），这里只负责显示：
 //   limit    → 细进度条 + 剩余百分比/金额（绿 → 黄 → 红）
 //   accounts → 分段条 + 可用账号数（GPT2API、豆包、Gemini、infinall 等按账号计的号池）
@@ -54,6 +55,7 @@ const CHIP_CSS = `
 .allde-quota-details .aqd-cap{font-size:12px;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .allde-quota-details .aqd-main{display:block;width:100%;height:8px}
 .allde-quota-details .aqd-ctx{font-size:11px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:-4px}
+.allde-quota-details .aqd-basis{white-space:normal;margin-top:-6px;opacity:.85}
 .allde-quota-details .aqd-list{display:flex;flex-direction:column;gap:9px}
 .allde-quota-details .aqd-item{display:grid;grid-template-columns:8px minmax(0,1fr) auto;column-gap:8px;row-gap:4px;align-items:center}
 .allde-quota-details .aqd-dot{width:8px;height:8px;border-radius:50%;background:color-mix(in srgb,var(--vscode-foreground) 30%,transparent)}
@@ -207,6 +209,12 @@ export function renderAllDeQuotaDetails(doc, box, v, actions = {}) {
   if (v.ratio !== null && v.ratio !== void 0 && v.kind !== "accounts") box.appendChild(meter(doc, v.ratio, v.tone, "aqd-main", 200, 8));
   const ctx = [v.providerName, v.model].filter(Boolean).join(" · ");
   if (ctx) box.appendChild(el(doc, "div", "aqd-ctx", ctx));
+  // hark-quota-serving-20261214: 这份额度属于谁 / 依据什么推断（按选号规则、网关最近一次选中、唯一可用号、号池合计…）
+  if (v.basis) {
+    const basis = el(doc, "div", "aqd-ctx aqd-basis", v.basis);
+    basis.title = v.basis;
+    box.appendChild(basis);
+  }
 
   const rows = Array.isArray(v.rows) ? v.rows : [];
   const single = rows.length === 1;
