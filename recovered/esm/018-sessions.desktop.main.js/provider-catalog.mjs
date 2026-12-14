@@ -13,12 +13,13 @@ const OC_ARENA_CATEGORY_META = {
   infinall: { label: "infinall", short: "infinall", keyPrefix: "sk-arena-inf-", modelPrefixes: ["infinall：", "infinall:", "infinall/"] },
   official: { label: "官方", short: "Arena 官方反代", keyPrefix: "sk-arena-off-", modelPrefixes: ["官方：", "官方:"] },
   kiro: { label: "Kiro", short: "Kiro 账号池", keyPrefix: "sk-arena-kiro-", modelPrefixes: ["Kiro：", "Kiro:", "kiro/"] },
-  // allde-catalog-region-20261215: 模型助手 v1951 起 WorkBuddy / Qoder 只有国内 / 国外两个 API（整体项已删除，旧整体密钥见 OC_ARENA_LEGACY_WHOLE）；
-  //   模型 ID 带区域后缀：WorkBuddy：<模型>@cn / @intl，Qoder：<模型>@cn / @global
-  "workbuddy-cn": { label: "WorkBuddy 国内版", short: "WorkBuddy 国内", keyPrefix: "sk-arena-wbcn-", baseKind: "workbuddy", region: "cn", modelPrefixes: ["WorkBuddy：", "WorkBuddy:", "workbuddy/"], modelSuffix: "@cn" },
-  "workbuddy-intl": { label: "WorkBuddy 国外", short: "WorkBuddy 国外", keyPrefix: "sk-arena-wbin-", baseKind: "workbuddy", region: "intl", modelPrefixes: ["WorkBuddy：", "WorkBuddy:", "workbuddy/"], modelSuffix: "@intl" },
-  "qoder-cn": { label: "Qoder 国内版", short: "Qoder 国内", keyPrefix: "sk-arena-qdcn-", baseKind: "qoder", region: "cn", modelPrefixes: ["Qoder：", "Qoder:", "qoder/"], modelSuffix: "@cn" },
-  "qoder-global": { label: "Qoder 国外", short: "Qoder 国外", keyPrefix: "sk-arena-qdgl-", baseKind: "qoder", region: "global", modelPrefixes: ["Qoder：", "Qoder:", "qoder/"], modelSuffix: "@global" },
+  // allde-catalog-region-20261215: 模型助手 v1951 起 WorkBuddy / Qoder 只有国内 / 国外两个 API（整体项已删除，旧整体密钥见 OC_ARENA_LEGACY_WHOLE）。
+  // allde-nosuffix-dot-20261215: 模型名不带区域后缀（两区都是 WorkBuddy：<模型> / Qoder：<模型>），区域只由提供商定（密钥 / 内置提供商 ID / 名称）；
+  //   模型名前缀只认到 workbuddy / qoder 这一族（OC_ARENA_MODEL_FAMILY），不定区域。
+  "workbuddy-cn": { label: "WorkBuddy 国内版", short: "WorkBuddy 国内", keyPrefix: "sk-arena-wbcn-", baseKind: "workbuddy", region: "cn" },
+  "workbuddy-intl": { label: "WorkBuddy 国外", short: "WorkBuddy 国外", keyPrefix: "sk-arena-wbin-", baseKind: "workbuddy", region: "intl" },
+  "qoder-cn": { label: "Qoder 国内版", short: "Qoder 国内", keyPrefix: "sk-arena-qdcn-", baseKind: "qoder", region: "cn" },
+  "qoder-global": { label: "Qoder 国外", short: "Qoder 国外", keyPrefix: "sk-arena-qdgl-", baseKind: "qoder", region: "global" },
   doubao: { label: "豆包", short: "豆包账号池", keyPrefix: "sk-arena-db-", modelPrefixes: ["豆包：", "豆包:", "doubao/"] },
   duck: { label: "Duck", short: "Duck", keyPrefix: "sk-arena-dk-", modelPrefixes: ["Duck：", "Duck:", "duck/"] },
   aws: { label: "AWS", short: "AWS Quick 号池", keyPrefix: "sk-arena-aws-", modelPrefixes: ["AWS：", "AWS:", "aws/"] },
@@ -31,11 +32,16 @@ const OC_ARENA_CATEGORY_META = {
   "route-group": { label: "网关路由组", short: "路由组", keyPrefix: "" }
 };
 
-// allde-catalog-region-20261215: 已停用的整体（合并国内 / 国外）分类——模型助手对旧整体密钥返回 403、/v1/models 为空。
-//   只用于识别旧密钥 / 旧模型名并提示改选或改绑到区域版，不再出现在分类列表里。
+// allde-catalog-region-20261215: 已停用的整体（合并国内 / 国外）密钥——模型助手对旧整体密钥返回 403、/v1/models 为空。
+//   只用于识别旧密钥（不当成总密钥），不再出现在分类列表里；这种提供商不定区域、不显示额度。
 const OC_ARENA_LEGACY_WHOLE = {
-  workbuddy: { label: "WorkBuddy（整体 API 已停用）", keyPrefix: "sk-arena-wb-", modelPrefixes: ["WorkBuddy：", "WorkBuddy:", "workbuddy/"], regions: ["workbuddy-cn", "workbuddy-intl"] },
-  qoder: { label: "Qoder（整体 API 已停用）", keyPrefix: "sk-arena-qd-", modelPrefixes: ["Qoder：", "Qoder:", "qoder/"], regions: ["qoder-cn", "qoder-global"] }
+  workbuddy: { label: "WorkBuddy（整体 API 已停用）", keyPrefix: "sk-arena-wb-" },
+  qoder: { label: "Qoder（整体 API 已停用）", keyPrefix: "sk-arena-qd-" }
+};
+// allde-nosuffix-dot-20261215: WorkBuddy / Qoder 模型名前缀 → 模型族（两区同名，族只用来找号池，区域看提供商）
+const OC_ARENA_MODEL_FAMILY = {
+  workbuddy: ["WorkBuddy：", "WorkBuddy:", "workbuddy/"],
+  qoder: ["Qoder：", "Qoder:", "qoder/"]
 };
 // 模型助手目录镜像建立的内置提供商 ID → 区域分类
 const OC_ARENA_BUILTIN_PROVIDER_KIND = {
@@ -72,42 +78,25 @@ function detectArenaModelPrefixKind(modelId) {
   if (!s) return "";
   const low = s.toLowerCase();
   for (const [kind, meta] of Object.entries(OC_ARENA_CATEGORY_META)) {
-    // 区域分类（WorkBuddy / Qoder）：前缀相同，按 @cn / @intl / @global 后缀定区域
-    if (meta.modelSuffix && !low.endsWith(meta.modelSuffix.toLowerCase())) continue;
     for (const pfx of meta.modelPrefixes || []) {
       if (low.startsWith(pfx.toLowerCase())) return kind;
     }
   }
-  // 没有区域后缀的旧名（WorkBuddy：<模型> / Qoder：<模型>）：停用的整体分类
-  for (const [kind, meta] of Object.entries(OC_ARENA_LEGACY_WHOLE)) {
-    for (const pfx of meta.modelPrefixes) if (low.startsWith(pfx.toLowerCase())) return kind;
+  for (const [kind, pfxs] of Object.entries(OC_ARENA_MODEL_FAMILY)) {
+    for (const pfx of pfxs) if (low.startsWith(pfx.toLowerCase())) return kind;
   }
   return "";
-}
-
-// allde-catalog-region-20261215: 模型 ID 的区域（cn / intl / global），不是区域模型返回 ""
-function arenaModelRegion(modelId) {
-  const k = detectArenaModelPrefixKind(modelId);
-  return String(OC_ARENA_CATEGORY_META[k]?.region || "");
-}
-// 旧整体模型名（无区域后缀）→ 各区域版的模型 ID 候选：[{ kind, region, modelId }]；不是旧整体模型返回 []
-function arenaRegionModelCandidates(modelId) {
-  const s = String(modelId || "").trim();
-  const legacy = detectArenaModelPrefixKind(s);
-  if (!isArenaLegacyWholeKind(legacy)) return [];
-  const tail = s.replace(/^(WorkBuddy|Qoder)[：:]|^(workbuddy|qoder)\//i, "");
-  const pfx = s.slice(0, s.length - tail.length);
-  return OC_ARENA_LEGACY_WHOLE[legacy].regions.map((kind) => ({ kind, region: OC_ARENA_CATEGORY_META[kind].region, modelId: pfx + tail + OC_ARENA_CATEGORY_META[kind].modelSuffix }));
 }
 
 function stripArenaModelPrefix(modelId) {
   const s = String(modelId || "").trim();
   if (!s) return "";
-  for (const meta of Object.values(OC_ARENA_CATEGORY_META)) {
-    for (const pfx of meta.modelPrefixes || []) {
+  for (const pfxs of [...Object.values(OC_ARENA_CATEGORY_META).map((m) => m.modelPrefixes || []), ...Object.values(OC_ARENA_MODEL_FAMILY)]) {
+    for (const pfx of pfxs) {
       if (s.toLowerCase().startsWith(pfx.toLowerCase())) {
         const rest = s.slice(pfx.length).trim();
-        return meta.modelSuffix ? rest.replace(/@(cn|intl|global)$/i, "") : rest; // allde-catalog-region-20261215: 区域后缀不是模型名的一部分
+        // allde-nosuffix-dot-20261215: 兼容之前带 @cn / @intl / @global 的旧选择，去掉后缀
+        return pfxs === OC_ARENA_MODEL_FAMILY.workbuddy || pfxs === OC_ARENA_MODEL_FAMILY.qoder ? rest.replace(/@(cn|intl|global)$/i, "") : rest;
       }
     }
   }
@@ -595,7 +584,7 @@ function inferArenaKindFromNameOrModels(name, models) {
   if (/反重力|antigravity/i.test(n)) return "antigravity";
   if (/workbuddy.*国内|wb.*cn/i.test(n)) return "workbuddy-cn";
   if (/workbuddy.*(国外|国际)|wb.*intl/i.test(n)) return "workbuddy-intl";
-  if (/workbuddy/i.test(n)) return "workbuddy"; // 不带区域的旧整体提供商（已停用）
+  if (/workbuddy/i.test(n)) return "workbuddy"; // 名称看不出区域：只认到 WorkBuddy 这一族，不定区域（不显示额度）
   if (/qoder.*国内/i.test(n)) return "qoder-cn";
   if (/qoder.*(国外|国际)|qoder.*global/i.test(n)) return "qoder-global";
   if (/qoder/i.test(n)) return "qoder";
@@ -636,7 +625,8 @@ function recognizeProvider(input = {}) {
   if (keyArenaKind || looksArenaByPort || looksArenaByName || input.arenaConfirmed === true) {
     const arenaMeta = OC_PROVIDER_CATALOG[0];
     const kind = keyArenaKind || input.arenaKind || modelArenaKind || "all";
-    const kindLabel = arenaCategoryLabel(kind);
+    // allde-nosuffix-dot-20261215: 按名称 / 模型只认到 workbuddy / qoder 族（不是旧整体密钥）时标签不写「已停用」
+    const kindLabel = isArenaLegacyWholeKind(kind) && !isArenaLegacyWholeKind(keyArenaKind || builtinKind) ? (kind === "qoder" ? "Qoder" : "WorkBuddy") : arenaCategoryLabel(kind);
     const proto = parts && /\/messages$/i.test(parts.pathname) ? "anthropic-messages" : parts && /\/responses$/i.test(parts.pathname) ? "openai-responses" : arenaMeta.recommendedProtocol;
     return {
       id: "arena-companion",
@@ -651,7 +641,7 @@ function recognizeProvider(input = {}) {
       arenaBaseKind: arenaScopeBaseKind(kind),
       arenaKindLabel: kindLabel,
       arenaRegion: String(OC_ARENA_CATEGORY_META[kind]?.region || ""),
-      arenaLegacyWhole: isArenaLegacyWholeKind(kind),
+      arenaLegacyWhole: isArenaLegacyWholeKind(keyArenaKind || builtinKind), // 只有旧整体密钥 / 旧内置整体提供商才算（按模型认出的 workbuddy / qoder 族只是没定区域）
       recommendedProtocol: proto,
       quotaMode: "arena",
       quotaLabel: arenaMeta.quotaLabel,
@@ -788,8 +778,6 @@ export {
   OC_ARENA_LEGACY_WHOLE,
   arenaKindFromBuiltinProviderId,
   isArenaLegacyWholeKind,
-  arenaModelRegion,
-  arenaRegionModelCandidates,
   arenaCategoryLabel,
   arenaScopeBaseKind,
   parseUrlParts,

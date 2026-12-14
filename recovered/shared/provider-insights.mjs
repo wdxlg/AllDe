@@ -15,7 +15,6 @@ import {
   arenaCategoryLabel,
   arenaScopeBaseKind,
   detectArenaModelPrefixKind,
-  arenaModelRegion,
   isArenaLegacyWholeKind,
   parseUrlParts,
   recognizeProvider
@@ -2384,6 +2383,7 @@ async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
     }
   }
   const rec = recognizeProvider({
+    id: provider.id, // allde-nosuffix-dot-20261215: builtin-workbuddy-cn / -intl、builtin-qoder-cn / -global 按 ID 定区域
     baseUrl: provider.baseUrl,
     apiKey,
     name: provider.name,
@@ -2454,6 +2454,7 @@ async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
 async function fetchProviderQuota(provider, apiKey, options = {}) {
   const arenaOv = options.arenaOverview || await fetchArenaOverview(false);
   const rec = recognizeProvider({
+    id: provider?.id,
     baseUrl: provider?.baseUrl,
     apiKey,
     name: provider?.name,
@@ -2497,6 +2498,7 @@ async function fetchProviderQuota(provider, apiKey, options = {}) {
 
 function getCachedProviderInsight(provider, apiKey, arenaOverview) {
   const rec = recognizeProvider({
+    id: provider?.id,
     baseUrl: provider?.baseUrl,
     apiKey,
     name: provider?.name,
@@ -2734,8 +2736,9 @@ function gptCodexState(m, ch) {
   const chanQuota = !!m.codexLimitedUntil && /quota/i.test(m.codexLimitKind || "");
   if (chanQuota) { if (m.codexLimitedUntil > exUntil) { exUntil = m.codexLimitedUntil; known = m.codexResetKnown !== false; } }
   const exhausted = exUntil > 0;
-  const coolUntil = ch === "codex" && !exhausted ? (m.codexLimitedUntil || (m.cooling ? (m.restoreAt || 0) : 0)) : 0;
-  const cooling = ch === "codex" && !exhausted && (!!m.codexLimitedUntil || !!m.cooling);
+  // allde-nosuffix-dot-20261215: dot/ 与 codex/ 是同一通道（Codex 用量），状态一律按 Codex 口径，不再给 Dot 单独一套
+  const coolUntil = !exhausted ? (m.codexLimitedUntil || (m.cooling ? (m.restoreAt || 0) : 0)) : 0;
+  const cooling = !exhausted && (!!m.codexLimitedUntil || !!m.cooling);
   const binding = wins.length ? Math.max(...wins.map((w) => w.used)) : null;
   return { wins, exhausted, exUntil, known, cooling, coolUntil, remain: exhausted ? 0 : binding === null ? null : quotaClamp01(1 - binding / 100) };
 }
@@ -2750,7 +2753,8 @@ function gptCreditsText(m) {
 }
 function gptCodexAccountRow(m, st) {
   const label = `${m.effPlan} · ${m.name}`;
-  if (st.exhausted) return quotaExhaustedRow(label, st.exUntil, st.known, gptCreditsText(m));
+  // allde-nosuffix-dot-20261215: 额度用完的号也列出 5 小时 / 每周窗口（小字），与有额度的号同一行式
+  if (st.exhausted) return quotaExhaustedRow(label, st.exUntil, st.known, [st.wins.map((w) => { const r = codexWinRow(w.windowMin, w.label, w.used, w.resetAt); return `${r.label} ${quotaPct(r.ratio)}`; }).join(" · "), gptCreditsText(m)].filter(Boolean).join(" · "));
   const rows = st.wins.map((w) => codexWinRow(w.windowMin, w.label, w.used, w.resetAt));
   const worst = worstRow(rows);
   const parts = [];
@@ -2765,15 +2769,18 @@ function gptCodexAccountRow(m, st) {
 // Dot / Codex 模型：显示 Codex 用量窗口（5 小时 / 每周，免费号 30 天）的剩余与重置时间，以及额外积分。
 //   候选账号同模型助手选号的硬条件：禁用 / 异常不用（API 关的号读取时已排除）；Dot 非免费模型要 Go 及以上套餐（IsDotPlanSuitable），codex/ 不限套餐（无付费号时 GetTextAccessToken 兜底）。
 //   主数字 = 这些候选账号「还剩的额度」：各号卡脖子窗口的剩余百分比取平均，额度用完的号按 0 计——
-//   模型助手在号之间自动换（Dot 先用剩得少的、codex/ 先用套餐高的），单看某一个号的百分比会在换号时跳变，平均剩余只有全部用完才到 0。
+//   模型助手在号之间自动换，单看某一个号的百分比会在换号时跳变，平均剩余只有全部用完才到 0。dot/ 与 codex/ 同一显示（allde-nosuffix-dot-20261215）。
 //   标题写「有额度 x/y 号」；额度用完的号显示「额度用完 · MM-dd HH:mm 重置」，不算进有额度的号。
 function gptCodexPoolView(sp, ctx, chInfo) {
   const members = Array.isArray(sp.members) ? sp.members : [];
   if (!members.length) return null;
-  const ch = chInfo.ch;
-  const chName = ch === "dot" ? "Dot" : "Codex";
-  const freeModel = gptIsFreeTierModel(chInfo.id);
-  const pool = members.filter((m) => !m.blocked && (ch !== "dot" || freeModel || (m.rank || 1) >= 2));
+  // allde-nosuffix-dot-20261215: dot/ 与 codex/ 走同一个 Codex 显示（同一标题、同样的 5 小时 / 每周窗口、同样的账号行）；
+  //   两者只在数据层按模型找到 Codex 通道 + GPT2API 号池，显示不再分 Dot / Codex
+  const ch = "codex";
+  const chName = "Codex";
+  // 数据层（不是显示）：哪些号能服务这个模型——同模型助手选号的硬条件，dot/ 非免费模型要 Go 及以上套餐（IsDotPlanSuitable），codex/ 不限套餐
+  const eligible = (m) => chInfo.ch !== "dot" || gptIsFreeTierModel(chInfo.id) || (m.rank || 1) >= 2;
+  const pool = members.filter((m) => !m.blocked && eligible(m));
   if (!pool.length) {
     return {
       kind: "limit", ratio: 0, tone: "err", label: "无可用号", headline: "无可用账号", title: `${chName} · 无可用账号`,
@@ -2781,11 +2788,9 @@ function gptCodexPoolView(sp, ctx, chInfo) {
     };
   }
   const items = pool.map((m) => ({ m, st: gptCodexState(m, ch) }));
-  // 显示顺序 = 模型助手接下来会用的顺序：Dot 剩得少的先（RankDotCandidates），codex/ 套餐高 + codex 来源优先（SelectCodexAccessToken）；冷却、额度用完的排后
+  // 显示顺序：有额度的先，限流、额度用完的排后；同组套餐高 + codex 来源优先（dot/、codex/ 同一顺序）
   const order = (x) => (x.st.exhausted ? 2 : x.st.cooling ? 1 : 0);
-  items.sort((a, b) => (order(a) - order(b)) || (ch === "dot"
-    ? ((a.st.remain ?? 2) - (b.st.remain ?? 2)) || (freeModel ? (a.m.rank || 1) - (b.m.rank || 1) : 0)
-    : ((b.m.rank || 1) - (a.m.rank || 1)) || (gptCodexSourceRank(b.m) - gptCodexSourceRank(a.m))));
+  items.sort((a, b) => (order(a) - order(b)) || ((b.m.rank || 1) - (a.m.rank || 1)) || (gptCodexSourceRank(b.m) - gptCodexSourceRank(a.m)));
   const withData = items.filter((x) => x.st.exhausted || x.st.remain !== null);
   const okN = items.filter((x) => !x.st.exhausted && !x.st.cooling).length;
   const exN = items.filter((x) => x.st.exhausted).length;
@@ -2866,15 +2871,17 @@ function gptWebPoolView(sp, ctx, chInfo) {
     const soon = items.filter((x) => x.exhausted && x.exUntil).sort((a, b) => a.exUntil - b.exUntil)[0];
     const allEx = items.every((x) => x.exhausted);
     const rate = items.filter((x) => x.cooling && x.coolUntil).sort((a, b) => a.coolUntil - b.coolUntil)[0];
-    if (!allEx && rate) return { kind: "limit", ratio: null, tone: "warn", label: quotaRateText(rate.coolUntil), title: `${title} · ${quotaRateText(rate.coolUntil)}`, rows: rows.slice(1) };
+    if (!allEx && rate) return { kind: "limit", ratio: 0, tone: "warn", label: quotaRateText(rate.coolUntil), title: `${title} · ${quotaRateText(rate.coolUntil)}`, rows: rows.slice(1) };
     return { kind: "limit", ratio: 0, tone: "err", label: allEx ? "额度用完" : "无可用号", headline: allEx ? "额度用完" : "无可用账号", title: `${title} · ${allEx ? (soon ? quotaExhaustedText(soon.exUntil, true) : "额度用完 · 重置时间未知") : "无可用账号"}`, rows: rows.slice(1) };
   }
   const tone = ok.length < items.length ? "warn" : "ok";
+  // allde-nosuffix-dot-20261215: 与其它模式同一种仪表（kind=limit + 细进度条），不再用 count 的 { } 图标、没有仪表条；
+  //   仪表 = 这个通道现在还有额度的号占比（额度用完 / 限流的号不算），文字仍是功能剩余次数 / 「可用」，不显示账号数
   if (featKey) {
     const n = feats.get(featKey) || 0;
-    return { kind: "count", ratio: null, tone: n > 0 ? tone : "err", label: `${GPT_FEATURE_LABELS[featKey] || "剩余"} ${n}`, title, rows };
+    return { kind: "limit", ratio: n > 0 ? r : 0, tone: n > 0 ? tone : "err", label: `${GPT_FEATURE_LABELS[featKey] || "剩余"} ${n}`, title, rows };
   }
-  return { kind: "count", ratio: null, tone, label: "可用", headline: "可用", title, rows };
+  return { kind: "limit", ratio: r, tone, label: "可用", headline: "可用", title, rows };
 }
 function creditMemberRow(m, label) {
   // hark-quota-adapt-20261215: 额度用完（积分剩 0，或网关记的限制 kind=quota）→「额度用完 · MM-dd HH:mm 重置」；其它限制 →「限流 · 恢复时间」
@@ -2993,12 +3000,12 @@ function buildQuotaChipView(insight, meta = {}) {
     }
     // hark-quota-serving-20261214: 分类密钥按密钥找号池；总密钥 / 调用方密钥按模型前缀（WorkBuddy：、GPT：…）找号池。
     // hark-quota-accounts-20261214: 分类密钥但该分类没有号池（Kiro / AWS / Hark…）时按密钥的分类
-    // allde-catalog-region-20261215: WorkBuddy / Qoder 按区域分号池——区域先看模型 ID 后缀（@cn / @intl / @global），再看密钥的区域；
-    //   旧整体密钥 / 不带区域的旧模型名（模型助手已停用整体 API）不显示额度，不退回合并两区的整体数字
-    const modelKind = detectArenaModelPrefixKind(base.model);
-    const region = arenaModelRegion(base.model) || String(q.region || "");
-    if (isArenaLegacyWholeKind(q.arenaKind) || (!region && isArenaLegacyWholeKind(modelKind) && !q.scopedPool)) return null;
-    const regionLabel = region ? (OC_ARENA_CATEGORY_META[modelKind]?.region === region ? OC_ARENA_CATEGORY_META[modelKind].label : q.arenaKindLabel) : "";
+    // allde-catalog-region-20261215 / allde-nosuffix-dot-20261215: WorkBuddy / Qoder 按区域分号池——区域只由提供商定（密钥 workbuddy-cn / -intl、qoder-cn / -global，
+    //   或内置提供商 ID、提供商名称；模型名两区相同，不看模型名）；只算该区域的号，该区域没有号就隐藏；
+    //   旧整体密钥 / 看不出区域的提供商不显示额度，不退回合并两区的整体数字
+    const region = String(q.region || "");
+    if (isArenaLegacyWholeKind(q.arenaKind)) return null;
+    const regionLabel = region ? String(q.arenaKindLabel || "") : "";
     const keyKind0 = q.arenaBaseKind ? arenaScopeBaseKind(q.arenaBaseKind) : "";
     const keyKind = keyKind0 && ARENA_ACCOUNT_KINDS.has(keyKind0) ? keyKind0 : "";
     const poolKind = q.scopedPool ? q.scopedPool.kind : (keyKind || arenaPoolKindForModel(base.model));
