@@ -1,12 +1,13 @@
 // AllDe hark-quota-chip-20261214: 对话输入框右下角的「额度」指示（工作台渲染端，chatInputPart 引用，经 sync-shared 进入 027 包）。
 // hark-quota-ui-20261214: 重做为 VS Code 简约矢量风格——codicon + 细线进度/分段方块 + 文字；详情与「上下文用量」弹窗同一版式（标题行带操作图标、大号数字、主进度条、分项列表）。
-// hark-quota-serving-20261214: 额度按「实际服务所选模型的账号」显示（Codex 账号的用量窗口、WorkBuddy 该账号积分…），视图带 basis 说明依据；号池数只作退路并标明。
+// hark-quota-serving-20261214: 额度按「实际服务所选模型的账号」显示（Codex 账号的用量窗口、WorkBuddy 该账号积分…）。
+// hark-quota-lean-20261214: 详情只显示实际额度——标题（账号）+ 分项行；有分项就不另画大号数字，不显示提供商 / 模型、依据、号池参考、页脚。
 // 数据来自扩展端命令 allde.providers.quotaForModel（provider-insights.mjs 的 buildQuotaChipView），这里只负责显示：
 //   limit    → 细进度条 + 剩余百分比/金额（绿 → 黄 → 红）
 //   accounts → 分段条 + 可用账号数（GPT2API、豆包、Gemini、infinall 等按账号计的号池）
 //   count    → 数量（官方反代已验模型、反重力同步模型）
 //   balance  → 余额（含赠金）
-//   pool     → 整体号池（只在当前模型没有实际额度时出现）
+//   pool     → 各号池数字（认不出服务账号时）
 //   free     → 不限额 / Free
 //   null     → 整个指示隐藏
 // 分项行按数据画：有 segments 画分段方块，有 ratio 画细进度条，有 chips 画小标签，都没有只显示数字——不再一律绿条。
@@ -54,8 +55,6 @@ const CHIP_CSS = `
 .allde-quota-details .aqd-big.err{color:var(--vscode-errorForeground,#f85149)}
 .allde-quota-details .aqd-cap{font-size:12px;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .allde-quota-details .aqd-main{display:block;width:100%;height:8px}
-.allde-quota-details .aqd-ctx{font-size:11px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:-4px}
-.allde-quota-details .aqd-basis{white-space:normal;margin-top:-6px;opacity:.85}
 .allde-quota-details .aqd-list{display:flex;flex-direction:column;gap:9px}
 .allde-quota-details .aqd-item{display:grid;grid-template-columns:8px minmax(0,1fr) auto;column-gap:8px;row-gap:4px;align-items:center}
 .allde-quota-details .aqd-dot{width:8px;height:8px;border-radius:50%;background:color-mix(in srgb,var(--vscode-foreground) 30%,transparent)}
@@ -72,10 +71,6 @@ const CHIP_CSS = `
 .allde-quota-details .aqd-chip{display:inline-flex;gap:4px;padding:0 6px;height:18px;line-height:18px;border-radius:9px;font-size:11px;background:color-mix(in srgb,var(--vscode-foreground) 8%,transparent);color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums}
 .allde-quota-details .aqd-chip b{font-weight:600;color:var(--vscode-foreground)}
 .allde-quota-details .aqd-s{grid-column:2/-1;font-size:11px;color:var(--vscode-descriptionForeground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.allde-quota-details .aqd-foot{display:flex;align-items:center;gap:6px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 10%,transparent);font-size:11px;color:var(--vscode-descriptionForeground)}
-.allde-quota-details .aqd-grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.allde-quota-details .aqd-online{flex:none;width:6px;height:6px;border-radius:50%;background:var(--vscode-charts-green,#3fb950)}
-.allde-quota-details .aqd-online.off{background:var(--vscode-errorForeground,#f85149)}
 `;
 
 const KIND_ICON = { limit: "codicon-dashboard", accounts: "codicon-account", count: "codicon-symbol-namespace", balance: "codicon-credit-card", pool: "codicon-layers", free: "codicon-pass" };
@@ -166,13 +161,6 @@ function segments(doc, seg, cls) {
   return node;
 }
 
-function fmtClock(ts) {
-  const t = Number(ts);
-  if (!Number.isFinite(t) || t <= 0) return "";
-  const d = new Date(t);
-  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-}
-
 function codiconButton(doc, icon, title, onActivate) {
   const b = el(doc, "span", "aqd-act codicon " + icon);
   b.setAttribute("role", "button");
@@ -201,62 +189,43 @@ export function renderAllDeQuotaDetails(doc, box, v, actions = {}) {
   if (actions.close) top.appendChild(codiconButton(doc, "codicon-close", "关闭", actions.close));
   box.appendChild(top);
 
-  const sum = el(doc, "div", "aqd-sum");
-  sum.appendChild(el(doc, "span", "aqd-big" + (v.tone === "warn" || v.tone === "err" ? " " + v.tone : ""), v.headline || v.label || ""));
-  if (v.caption) sum.appendChild(el(doc, "span", "aqd-cap", v.caption));
-  box.appendChild(sum);
-  // 按账号计的号池由下面的分段方块表达，不再叠一条主进度条
-  if (v.ratio !== null && v.ratio !== void 0 && v.kind !== "accounts") box.appendChild(meter(doc, v.ratio, v.tone, "aqd-main", 200, 8));
-  const ctx = [v.providerName, v.model].filter(Boolean).join(" · ");
-  if (ctx) box.appendChild(el(doc, "div", "aqd-ctx", ctx));
-  // hark-quota-serving-20261214: 这份额度属于谁 / 依据什么推断（按选号规则、网关最近一次选中、唯一可用号、号池合计…）
-  if (v.basis) {
-    const basis = el(doc, "div", "aqd-ctx aqd-basis", v.basis);
-    basis.title = v.basis;
-    box.appendChild(basis);
-  }
-
   const rows = Array.isArray(v.rows) ? v.rows : [];
-  const single = rows.length === 1;
-  if (rows.length) {
-    const list = el(doc, "div", "aqd-list");
-    for (const r of rows) {
-      const item = el(doc, "div", "aqd-item");
-      item.appendChild(el(doc, "span", "aqd-dot" + (r.tone ? " " + r.tone : "")));
-      item.appendChild(el(doc, "span", "aqd-l", r.label || ""));
-      item.appendChild(el(doc, "span", "aqd-v" + (r.tone === "warn" || r.tone === "err" ? " " + r.tone : ""), r.value || ""));
-      if (r.segments) {
-        const s = segments(doc, r.segments, "aqd-segs");
-        if (s) item.appendChild(s);
-      } else if (r.ratio !== null && r.ratio !== void 0 && !(single && r.ratio === v.ratio)) {
-        item.appendChild(meter(doc, r.ratio, r.tone, "aqd-vis", 200, 4));
-      }
-      if (Array.isArray(r.chips) && r.chips.length) {
-        const chips = el(doc, "div", "aqd-chips");
-        for (const c of r.chips) {
-          const chip = el(doc, "span", "aqd-chip");
-          chip.appendChild(el(doc, "span", "", c.label));
-          chip.appendChild(el(doc, "b", "", c.value));
-          chips.appendChild(chip);
-        }
-        item.appendChild(chips);
-      }
-      if (r.sub) item.appendChild(el(doc, "span", "aqd-s", r.sub));
-      list.appendChild(item);
-    }
-    box.appendChild(list);
+  // hark-quota-lean-20261214: 有分项行就只画分项（5 小时 / 每周、积分、余额…），不再另画大号数字，避免同一个数显示两次；
+  // 没有分项的（无限 / Free / 无可用账号）才画一个大号数字。不画提供商 / 模型、依据说明、页脚。
+  if (!rows.length) {
+    const sum = el(doc, "div", "aqd-sum");
+    sum.appendChild(el(doc, "span", "aqd-big" + (v.tone === "warn" || v.tone === "err" ? " " + v.tone : ""), v.headline || v.label || ""));
+    if (v.caption) sum.appendChild(el(doc, "span", "aqd-cap", v.caption));
+    box.appendChild(sum);
+    if (v.ratio !== null && v.ratio !== void 0 && v.kind !== "accounts") box.appendChild(meter(doc, v.ratio, v.tone, "aqd-main", 200, 8));
+    return;
   }
-
-  const meta = [v.source, v.footer, v.fetchedAt ? "更新于 " + fmtClock(v.fetchedAt) : ""].filter(Boolean).join(" · ");
-  if (meta || v.status) {
-    const foot = el(doc, "div", "aqd-foot");
-    if (v.status) {
-      foot.appendChild(el(doc, "span", "aqd-online" + (/离线|offline/i.test(v.status) ? " off" : "")));
-      foot.appendChild(el(doc, "span", "", v.status));
+  const list = el(doc, "div", "aqd-list");
+  for (const r of rows) {
+    const item = el(doc, "div", "aqd-item");
+    item.appendChild(el(doc, "span", "aqd-dot" + (r.tone ? " " + r.tone : "")));
+    item.appendChild(el(doc, "span", "aqd-l", r.label || ""));
+    item.appendChild(el(doc, "span", "aqd-v" + (r.tone === "warn" || r.tone === "err" ? " " + r.tone : ""), r.value || ""));
+    if (r.segments) {
+      const s = segments(doc, r.segments, "aqd-segs");
+      if (s) item.appendChild(s);
+    } else if (r.ratio !== null && r.ratio !== void 0) {
+      item.appendChild(meter(doc, r.ratio, r.tone, "aqd-vis", 200, 4));
     }
-    foot.appendChild(el(doc, "span", "aqd-grow", meta));
-    box.appendChild(foot);
+    if (Array.isArray(r.chips) && r.chips.length) {
+      const chips = el(doc, "div", "aqd-chips");
+      for (const c of r.chips) {
+        const chip = el(doc, "span", "aqd-chip");
+        chip.appendChild(el(doc, "span", "", c.label));
+        chip.appendChild(el(doc, "b", "", c.value));
+        chips.appendChild(chip);
+      }
+      item.appendChild(chips);
+    }
+    if (r.sub) item.appendChild(el(doc, "span", "aqd-s", r.sub));
+    list.appendChild(item);
   }
+  box.appendChild(list);
 }
 
 export class AllDeQuotaChip {

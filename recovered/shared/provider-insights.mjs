@@ -1987,21 +1987,18 @@ function quotaFmtAmt(n) {
   if (Math.abs(v) >= 1e5) return quotaFmtNum(v);
   return String(Math.round(v * 100) / 100);
 }
+// hark-quota-lean-20261214: 一个用量窗口一行——标签「5 小时」「每周」，值「剩余 x%」，细条，副行只写重置时间
+function codexWinRow(windowMin, fallback, usedPct, resetAt) {
+  const r = quotaClamp01(1 - (Number(usedPct) || 0) / 100);
+  return { label: quotaWindowLabel(windowMin) || fallback || "用量", value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: Number(resetAt) > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : "" };
+}
 function codexWindowRows(rl) {
   const wins = [];
   if (!rl) return wins;
   for (const [slot, fallback] of [["primary", "短周期"], ["secondary", "长周期"]]) {
     const raw = rl[`${slot}UsedPct`];
-    const used = Number(raw);
-    if (raw === void 0 || raw === null || !Number.isFinite(used)) continue;
-    const r = quotaClamp01(1 - used / 100);
-    const resetAt = Number(rl[`${slot}ResetAt`]) || 0;
-    wins.push({
-      label: `${quotaWindowLabel(rl[`${slot}WindowMin`]) || fallback}窗口`,
-      value: `剩余 ${quotaPct(r)}`,
-      ratio: r, tone: quotaToneByRatio(r),
-      sub: [`已用 ${Math.round(used)}%`, resetAt > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : ""].filter(Boolean).join(" · ")
-    });
+    if (raw === void 0 || raw === null || !Number.isFinite(Number(raw))) continue;
+    wins.push(codexWinRow(rl[`${slot}WindowMin`], fallback, raw, rl[`${slot}ResetAt`]));
   }
   return wins;
 }
@@ -2062,7 +2059,9 @@ function buildArenaPoolView(ov) {
 //     没有付费号才轮询全部可用号；同一对话 30 分钟内粘在上次的账号（cache-affinity）。显示该账号记录的 Codex 用量窗口（5 小时 / 每周…已用百分比、重置时间）。
 //   WorkBuddy：网关追踪 gateway-stats 里最近一次「[WorkBuddy] 选中 X」对上的账号（同一对话 30 分钟粘性，其余轮换）；只剩一个可用号时就是它。
 //   灵犀 / infinall：只剩一个可用号时就是它；多个时取最近使用（last_used）的账号，并写明是「最近使用」。
-//   其余号池（豆包、Gemini、官方反代、反重力、Kiro、Qoder）没有单号额度数据：退回号池，标题 / 说明写明是号池，不冒充账号额度。
+//   其余号池（豆包、Gemini、官方反代、反重力、Kiro、Qoder）没有单号额度数据：只显示号池那一个数字。
+// hark-quota-lean-20261214: 视图只带实际额度——title（账号）+ rows（各窗口 / 积分 / 余额）；不再生成依据说明、号池参考行、备用号、粘性提示、网关状态 / 版本 / 今日次数页脚。
+//   有 rows 时详情不再另画大号数字（避免同一窗口显示两次）；只有 headline 没有 rows 的（无限 / Free / 无可用账号）才画大号数字。对上号池却没有实际额度数据时返回 null（隐藏）。
 const ARENA_EXTRA_MODEL_PREFIXES = [["gpt：", "chatgpt2api"], ["gpt:", "chatgpt2api"]];
 function arenaPoolKindForModel(model) {
   const k = detectArenaModelPrefixKind(model);
@@ -2091,82 +2090,47 @@ function pickGptCodexServer(members, model) {
   return { member: recent, how: recent ? "recent" : "rotate", eligible, candidates: eligible, recent };
 }
 function gptCodexMemberRows(m) {
-  const wins = m?.codexWin?.wins || [];
-  return wins.map((w) => {
-    const r = quotaClamp01(1 - (Number(w.used) || 0) / 100);
-    return {
-      label: `${quotaWindowLabel(w.windowMin) || w.label || "用量"}窗口`,
-      value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r),
-      sub: [`已用 ${Math.round(Number(w.used) || 0)}%`, w.resetAt > Date.now() ? `${quotaFmtTime(w.resetAt)} 重置` : ""].filter(Boolean).join(" · ")
-    };
-  });
+  return (m?.codexWin?.wins || []).map((w) => codexWinRow(w.windowMin, w.label, w.used, w.resetAt));
 }
-function servingAgeText(at) {
-  return at > 0 ? `额度更新于 ${quotaFmtTime(at)}` : "";
+function worstRow(rows) {
+  const withRatio = rows.filter((x) => x.ratio !== null && x.ratio !== void 0);
+  return withRatio.length ? withRatio.reduce((a, b) => (b.ratio < a.ratio ? b : a)) : null;
 }
+// 详情只放实际额度：标题是账号，下面是各窗口 / 积分行；不写依据、号池参考、备用号、网关状态等说明
 function gptCodexServingView(sp, ctx) {
   const members = Array.isArray(sp.members) ? sp.members : [];
   const pick = pickGptCodexServer(members, ctx.model);
-  const poolNote = { label: "号池（参考）", value: `${pick.eligible.length}/${members.length} 个账号可用于 Codex`, tone: pick.eligible.length ? "" : "err", sub: "号池账号数只作参考，不是额度" };
   if (!pick.member) {
     if (pick.how === "none") {
       const lim = members.filter((m) => m.codexLimitedUntil).sort((a, b) => a.codexLimitedUntil - b.codexLimitedUntil)[0];
       return {
-        kind: "limit", ratio: 0, tone: "err", label: "无可用号", headline: "无可用账号", caption: "Codex 通道",
-        title: `${ctx.kindLabel || "GPT2API"} · Codex`, basis: "所有账号都已停用 / 冷却 / Codex 额度用完",
-        rows: lim ? [{ label: `最早恢复 · ${lim.name}`, value: quotaFmtTime(lim.codexLimitedUntil), tone: "warn", sub: lim.codexLimitKind === "quota" ? "Codex 额度用完" : "Codex 限流" }, poolNote] : [poolNote]
+        kind: "limit", ratio: 0, tone: "err", label: "无可用号", headline: "无可用账号", title: "Codex · 无可用账号",
+        rows: lim ? [{ label: lim.name, value: `${quotaFmtTime(lim.codexLimitedUntil)} 恢复`, tone: "err", sub: "" }] : []
       };
     }
-    // 多个号轮询且都没用过：说不出下一个是谁，逐个列出各号的用量窗口，标明是轮询（不拿号池数冒充额度）
+    // 轮询且说不出下一个是谁：每个号一行（各窗口剩余），不写说明
     const list = pick.candidates.slice(0, 6).map((o) => {
       const orow = gptCodexMemberRows(o);
-      const w = orow.length ? orow.reduce((x, y) => (y.ratio < x.ratio ? y : x)) : null;
-      return { label: `${o.effPlan} ${o.name}`, value: w ? `${w.label}剩余 ${quotaPct(w.ratio)}` : "无用量数据", ratio: w ? w.ratio : null, tone: w?.tone || "", sub: "" };
+      const w = worstRow(orow);
+      return { label: `${o.effPlan} · ${o.name}`, value: orow.length ? orow.map((x) => `${x.label} ${quotaPct(x.ratio)}`).join(" · ") : "—", ratio: w ? w.ratio : null, tone: w?.tone || "", sub: "" };
     });
-    return {
-      kind: "accounts", ratio: null, tone: "", label: `轮询 ${pick.candidates.length} 号`, headline: `${pick.candidates.length} 个账号轮询`, caption: "无法确定下一次由哪个账号服务",
-      title: `${ctx.kindLabel || "GPT2API"} · Codex`, basis: "没有付费号，可用账号轮流服务；下面是每个账号各自的 Codex 用量", rows: [...list, poolNote]
-    };
+    return { kind: "accounts", ratio: null, tone: "", label: `轮询 ${pick.candidates.length} 号`, title: `Codex · ${pick.candidates.length} 号轮询`, rows: list };
   }
   const m = pick.member;
   let rows = gptCodexMemberRows(m);
-  let at = Number(m.codexWin?.at) || 0;
-  let basisSrc = "模型助手记录的该账号 Codex 用量";
   // 网关转发了 x-codex-* 响应头且比账号记录新：那就是刚服务的账号的实时数
-  if (ctx.codexRows && ctx.codexRows.length && Number(ctx.rl?.at) > at && pick.candidates.length === 1) { rows = ctx.codexRows; at = Number(ctx.rl.at); basisSrc = "最近一次响应头 x-codex-*"; }
-  const how = pick.how === "rule" ? `按模型助手选号规则（付费号优先，套餐最高：${m.effPlan}）` : pick.how === "only" ? "唯一可用账号" : "多个账号轮询，这是最近一次使用的账号";
-  const sticky = pick.how === "rule" && pick.recent && pick.recent !== m && Date.now() - pick.recent.lastUsedAt < 30 * 60e3 ? pick.recent : null;
-  const extra = [];
-  if (sticky) {
-    const sr = gptCodexMemberRows(sticky);
-    const worstS = sr.length ? sr.reduce((a, b) => (b.ratio < a.ratio ? b : a)) : null;
-    extra.push({ label: `进行中的对话可能仍用 ${sticky.name}`, value: worstS ? `剩余 ${quotaPct(worstS.ratio)}` : "—", tone: worstS?.tone || "", sub: "模型助手对同一对话 30 分钟内固定账号" });
-  }
-  for (const o of pick.candidates.filter((x) => x !== m && x !== sticky).slice(0, 3)) {
-    const orow = gptCodexMemberRows(o);
-    const w = orow.length ? orow.reduce((a, b) => (b.ratio < a.ratio ? b : a)) : null;
-    extra.push(pick.how === "rule"
-      ? { label: `备用 · ${o.effPlan} ${o.name}`, value: w ? `剩余 ${quotaPct(w.ratio)}` : "无用量数据", tone: w?.tone || "", sub: "当前账号不可用时才轮到" }
-      : { label: `轮询 · ${o.effPlan} ${o.name}`, value: w ? `剩余 ${quotaPct(w.ratio)}` : "无用量数据", tone: w?.tone || "", sub: "轮询中的其他账号，下一次可能由它服务" });
-  }
-  const title = `${ctx.kindLabel || "GPT2API"} · ${m.effPlan} 账号 ${m.name}`;
-  if (!rows.length) {
-    return {
-      kind: "count", ratio: null, tone: "", label: `${m.effPlan} 号`, headline: m.name, caption: "该账号暂无 Codex 用量窗口数据",
-      title, basis: how, rows: [...extra, poolNote], footer: ""
-    };
-  }
-  const worst = rows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+  if (ctx.codexRows && ctx.codexRows.length && Number(ctx.rl?.at) > (Number(m.codexWin?.at) || 0) && pick.candidates.length === 1) rows = ctx.codexRows;
+  if (!rows.length) return null; // 该账号没有用量窗口数据：没有实际额度可显示
+  const worst = worstRow(rows) || rows[0];
   return {
-    kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`,
-    title, basis: [how, basisSrc].join(" · "), rows: [...rows, ...extra, poolNote], footer: "", fetchedAt: at || void 0,
-    account: { name: m.name, plan: m.effPlan }
+    kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio),
+    title: `${m.effPlan} · ${m.name}`, rows, account: { name: m.name, plan: m.effPlan }
   };
 }
 function creditMemberRow(m, label) {
   const r = m.known !== false && m.total > 0 ? quotaClamp01(m.remain / m.total) : null;
-  const value = m.known === false ? "积分未查询" : m.total > 0 ? `${quotaFmtAmt(m.remain)} / ${quotaFmtAmt(m.total)} ${m.unit || ""}`.trim() : `${quotaFmtAmt(m.remain)} ${m.unit || ""}`.trim();
-  const sub = [m.limitedUntil ? `${m.limitKind === "quota" ? "额度用完" : "限流"} · ${quotaFmtTime(m.limitedUntil)} 恢复` : "", m.note || "", servingAgeText(m.updatedAt)].filter(Boolean).join(" · ");
+  const value = m.known === false ? "—" : m.total > 0 ? `${quotaFmtAmt(m.remain)} / ${quotaFmtAmt(m.total)}` : quotaFmtAmt(m.remain);
+  const sub = [m.limitedUntil ? `${quotaFmtTime(m.limitedUntil)} 恢复` : "", m.note || ""].filter(Boolean).join(" · ");
   return { label: label || m.name, value, ratio: r, tone: m.usable === false ? "err" : r !== null ? quotaToneByRatio(r) : "", sub };
 }
 function creditServingView(sp, ctx) {
@@ -2174,76 +2138,72 @@ function creditServingView(sp, ctx) {
   const members = ctx.region ? all.filter((m) => !m.realm || m.realm === ctx.region) : all;
   if (!members.length) return null;
   const usable = members.filter((m) => m.usable);
-  let m = null, how = "";
+  const name = ctx.kindLabel || sp.label;
+  const unit = sp.unit || "积分";
+  let m = null;
   const lp = ctx.lastPick;
   if (lp && lp.name) {
     const hit = members.find((x) => x.name === lp.name);
-    if (hit && hit.usable) { m = hit; how = `网关最近一次请求（${quotaFmtTime(lp.at)}）由此账号服务；同一对话 30 分钟内固定此号，其余轮换`; }
+    if (hit && hit.usable) m = hit;
   }
-  if (!m && usable.length === 1) { m = usable[0]; how = members.length > 1 ? "唯一可用账号（其余额度用完 / 限流）" : "唯一账号"; }
-  if (!m && usable.length > 1 && ctx.useRecent) {
-    const r = [...usable].filter((x) => x.lastUsedAt > 0).sort((a, b) => b.lastUsedAt - a.lastUsedAt)[0];
-    if (r) { m = r; how = `多个账号轮换，这是最近使用（${quotaFmtTime(r.lastUsedAt)}）的账号`; }
-  }
-  const unit = sp.unit || "积分";
-  const others = (exclude) => members.filter((x) => x !== exclude).slice(0, 5).map((x) => creditMemberRow(x, `${x.usable ? "其他可用" : "不可用"} · ${x.name}`));
-  const poolRowRef = { label: "号池合计（参考）", value: `${quotaFmtAmt(sp.remain)}${Number(sp.total) > 0 ? ` / ${quotaFmtAmt(sp.total)}` : ""} ${unit}`.trim(), tone: "", sub: sp.badge || "" };
+  if (!m && usable.length === 1) m = usable[0];
+  if (!m && usable.length > 1 && ctx.useRecent) m = [...usable].filter((x) => x.lastUsedAt > 0).sort((a, b) => b.lastUsedAt - a.lastUsedAt)[0] || null;
   if (m) {
-    const title = `${ctx.kindLabel || sp.label} · 账号 ${m.name}`;
-    if (m.known === false) return { kind: "count", ratio: null, tone: "", label: m.name, headline: m.name, caption: "该账号积分未查询", title, basis: how, rows: [...others(m), poolRowRef], footer: "" };
-    const row = creditMemberRow(m, "当前账号");
-    if (m.total > 0) {
-      const r = quotaClamp01(m.remain / m.total), tone = quotaToneByRatio(r);
-      return { kind: "limit", ratio: r, tone, label: `${quotaFmtAmt(m.remain)} ${unit}`, headline: quotaFmtAmt(m.remain), caption: `/ ${quotaFmtAmt(m.total)} ${unit} · 剩余 ${quotaPct(r)}`, title, basis: how, rows: [row, ...others(m), poolRowRef], footer: "", fetchedAt: m.updatedAt || void 0, account: { name: m.name } };
-    }
-    return { kind: "balance", ratio: null, tone: m.remain > 0 ? "" : "err", label: `${quotaFmtAmt(m.remain)} ${unit}`, headline: quotaFmtAmt(m.remain), caption: `${unit}（该账号剩余）`, title, basis: how, rows: [row, ...others(m), poolRowRef], footer: "", fetchedAt: m.updatedAt || void 0, account: { name: m.name } };
+    if (m.known === false) return null; // 该账号积分还没查到：没有实际额度可显示
+    const row = creditMemberRow(m, unit);
+    const r = m.total > 0 ? quotaClamp01(m.remain / m.total) : null;
+    return {
+      kind: r !== null ? "limit" : "balance", ratio: r, tone: r !== null ? quotaToneByRatio(r) : (m.remain > 0 ? "" : "err"),
+      label: `${quotaFmtAmt(m.remain)} ${unit}`, title: `${name} · ${m.name}`, rows: [row], account: { name: m.name }
+    };
   }
   if (!usable.length) {
-    const next = members.filter((x) => x.limitedUntil).sort((a, b) => a.limitedUntil - b.limitedUntil)[0];
-    return { kind: "limit", ratio: 0, tone: "err", label: "无可用号", headline: "无可用账号", caption: next ? `最早 ${quotaFmtTime(next.limitedUntil)} 恢复` : "额度用完 / 限流", title: ctx.kindLabel || sp.label, basis: "所有账号额度用完、限流或未开 API", rows: [...others(null), poolRowRef] };
+    return { kind: "limit", ratio: 0, tone: "err", label: "无可用号", headline: "无可用账号", title: `${name} · 无可用账号`, rows: members.slice(0, 6).map((x) => creditMemberRow(x)) };
   }
-  // 多个号轮换且说不出下一个是谁：显示可用号的合计，并明确标成「合计」
+  // 多个号轮换且说不出下一个是谁：每个可用号一行
   const known = usable.filter((x) => x.known !== false);
   const rem = known.reduce((n, x) => n + x.remain, 0), tot = known.reduce((n, x) => n + x.total, 0);
   const r = tot > 0 ? quotaClamp01(rem / tot) : null;
   return {
-    kind: r !== null ? "limit" : "balance", ratio: r, tone: r !== null ? quotaToneByRatio(r) : "", label: `合计 ${quotaFmtAmt(rem)}`, headline: quotaFmtAmt(rem),
-    caption: `${unit} · ${usable.length} 个可用账号合计${r !== null ? ` · 剩余 ${quotaPct(r)}` : ""}`, title: `${ctx.kindLabel || sp.label}（${usable.length} 号轮换）`,
-    basis: "多个账号轮换，无法确定下一次由哪个账号服务，显示可用账号合计", rows: usable.slice(0, 6).map((x) => creditMemberRow(x)), footer: ""
+    kind: r !== null ? "limit" : "balance", ratio: r, tone: r !== null ? quotaToneByRatio(r) : "", label: `合计 ${quotaFmtAmt(rem)}`,
+    title: `${name} · ${usable.length} 号轮换`, rows: usable.slice(0, 6).map((x) => creditMemberRow(x))
   };
 }
+// 只有号池数据（没有单号额度）：一行号池数字，不加说明、不加账号状态徽标
+function poolRowLean(p, label) {
+  const row = poolRow(p);
+  row.label = label || row.label;
+  row.sub = p.nextRestoreAt ? `${quotaFmtTime(p.nextRestoreAt)} 刷新` : "";
+  if (row.type === "accounts") row.value = String(row.value || "").replace(/ 可用$/, "");
+  return row;
+}
+function poolOnlyView(sp, name) {
+  const unitLabel = sp.type === "accounts" ? "可用账号" : sp.type === "count" ? (sp.unit || "可用") : (sp.unit || "额度");
+  const rows = [poolRowLean(sp, unitLabel)];
+  if (sp.type === "accounts") {
+    const r = quotaClamp01(sp.ratio), tone = sp.remain > 0 ? quotaToneByRatio(r) : "err";
+    return { kind: "accounts", ratio: r, tone, label: `${sp.remain}/${sp.total} 号`, title: name, rows };
+  }
+  if (sp.type === "count") {
+    return { kind: "count", ratio: null, tone: sp.remain > 0 ? "" : "err", label: `${sp.remain} ${sp.unit === "已验模型" ? "模型" : sp.unit || ""}`.trim(), title: name, rows };
+  }
+  const r = quotaClamp01(sp.ratio);
+  if (r === null) return null;
+  return { kind: "limit", ratio: r, tone: quotaToneByRatio(r), label: `${quotaFmtAmt(sp.remain)} ${sp.unit || ""}`.trim(), title: name, rows };
+}
 function buildArenaServingView(sp, ctx) {
+  const name = ctx.kindLabel || sp.label;
   if (sp.kind === "chatgpt2api") {
     if (isCodexModelId(ctx.model)) return gptCodexServingView(sp, ctx);
-    const row = poolRow(sp);
-    const r = quotaClamp01(sp.ratio), tone = sp.remain > 0 ? quotaToneByRatio(r) : "err";
-    return { kind: "accounts", ratio: r, tone, label: `号池 ${sp.remain}/${sp.total}`, headline: `${sp.remain} / ${sp.total}`, caption: "个账号轮询可用（号池）", title: ctx.kindLabel || sp.label, basis: "网页模型在可用账号间轮询，账号没有对话额度数据，这里只显示号池可用账号数", rows: [row] };
+    return poolOnlyView(sp, name);
   }
   if (sp.kind === "workbuddy") return creditServingView(sp, { ...ctx, useRecent: false });
   if (sp.kind === "lingxi") return creditServingView(sp, { ...ctx, region: "", useRecent: true });
   if (sp.kind === "infinall") {
-    if (sp.promoUnlimited) return { kind: "free", ratio: null, tone: "ok", label: "无限", headline: "无限", caption: "站点免费不限量活动中，消耗 0 积分", title: ctx.kindLabel || sp.label, basis: "infinall 活动期间不扣积分", rows: [poolRow(sp)] };
+    if (sp.promoUnlimited) return { kind: "free", ratio: null, tone: "ok", label: "无限", headline: "无限", title: name, rows: [] };
     return creditServingView(sp, { ...ctx, region: "", useRecent: true });
   }
-  // 没有单号额度数据的号池：显示号池，但写明是号池
-  const row = poolRow(sp);
-  const lp = ctx.lastPick;
-  const rows = [row];
-  if (lp && lp.name) rows.unshift({ label: `最近服务账号 · ${lp.name}`, value: quotaFmtTime(lp.at), tone: "", sub: lp.detail || "网关追踪记录" });
-  const basis = "这个号池没有单个账号的额度数据，显示的是号池整体情况";
-  const title = `${ctx.kindLabel || sp.label}（号池）`;
-  if (sp.type === "accounts") {
-    const r = quotaClamp01(sp.ratio), tone = sp.remain > 0 ? quotaToneByRatio(r) : "err";
-    return { kind: "accounts", ratio: r, tone, label: `号池 ${sp.remain}/${sp.total}`, headline: `${sp.remain} / ${sp.total}`, caption: "个账号可用（号池）", title, basis, rows };
-  }
-  if (sp.type === "count") {
-    return { kind: "count", ratio: null, tone: sp.remain > 0 ? "" : "err", label: `${sp.remain} ${sp.unit === "已验模型" ? "模型" : sp.unit || ""}`.trim(), headline: String(sp.remain), caption: `${sp.unit || ""}（号池）`, title, basis, rows };
-  }
-  const r = quotaClamp01(sp.ratio);
-  if (r !== null) {
-    return { kind: "limit", ratio: r, tone: quotaToneByRatio(r), label: `合计 ${quotaFmtAmt(sp.remain)}`, headline: quotaFmtAmt(sp.remain), caption: `/ ${quotaFmtAmt(sp.total)} ${sp.unit || ""} · 号池合计 · 剩余 ${quotaPct(r)}`.trim(), title, basis, rows };
-  }
-  return null;
+  return poolOnlyView(sp, name);
 }
 
 function buildQuotaChipView(insight, meta = {}) {
@@ -2253,19 +2213,13 @@ function buildQuotaChipView(insight, meta = {}) {
   const rl = u.rateLimits || null;
   const base = {
     providerName: String(meta.providerName || rec.label || rec.badge || "").trim().slice(0, 80),
-    providerBadge: String(rec.badge || "").slice(0, 60),
     model: String(meta.model || "").slice(0, 120)
   };
-  const done = (v) => ({ ...base, ...v, fetchedAt: v.fetchedAt || q?.fetchedAt || rl?.at || Date.now() });
+  const done = (v) => ({ ...base, ...v });
 
-  // 1) Arena 模型助手：优先显示当前分类的实际额度（调用方预算 → 分类号池），都没有才显示整体号池
+  // 1) Arena 模型助手：调用方预算 → 实际服务所选模型的账号 → 号池
   if (q && q.mode === "arena") {
     const pools = Array.isArray(q.pools) ? q.pools : [];
-    const common = {
-      source: q.source || "Arena 模型助手",
-      status: q.online ? `网关在线 :${q.port}` : "网关离线",
-      footer: `今日 ${q.today?.requests || 0} 次 · ${quotaFmtNum(q.today?.tokens || 0)} tok`
-    };
     const codexRows = codexWindowRows(rl);
     if (q.callerBudget) {
       const cb = q.callerBudget;
@@ -2273,36 +2227,36 @@ function buildQuotaChipView(insight, meta = {}) {
         .filter(([l]) => Number(cb[l]) > 0)
         .map(([l, us, name]) => {
           const lim = Number(cb[l]), used = Number(cb[us]) || 0, r = quotaClamp01((lim - used) / lim);
-          return { label: `${name}预算`, value: `${quotaFmtNum(Math.max(0, lim - used))} / ${quotaFmtNum(lim)} tok`, ratio: r, tone: quotaToneByRatio(r), sub: "" };
+          return { label: name, value: `${quotaFmtNum(Math.max(0, lim - used))} / ${quotaFmtNum(lim)} tok`, ratio: r, tone: quotaToneByRatio(r), sub: "" };
         });
       if (wins.length) {
-        const worst = wins.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+        const worst = worstRow(wins) || wins[0];
         return done({
           kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio),
-          headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`,
-          title: `调用方 ${cb.name || ""}`.trim(), scope: cb.scopeLabel || "",
-          rows: wins.concat(cb.disabled ? [{ label: "状态", value: "已停用", tone: "err", sub: "" }] : []),
-          ...common
+          title: `${cb.name || "调用方"}${cb.disabled ? " · 已停用" : ""}`, rows: wins
         });
       }
     }
-    // hark-quota-serving-20261214: 显示「实际服务所选模型的账号」的额度。分类密钥按密钥找号池；总密钥 / 调用方密钥按模型前缀（WorkBuddy：、GPT：…）找号池。
+    // hark-quota-serving-20261214: 分类密钥按密钥找号池；总密钥 / 调用方密钥按模型前缀（WorkBuddy：、GPT：…）找号池。
     const poolKind = q.scopedPool ? q.scopedPool.kind : arenaPoolKindForModel(base.model);
     const sp = q.scopedPool || (poolKind ? pools.find((x) => x.kind === poolKind) : null) || null;
-    // 网关追踪的最近一次「选中」：只认同一号池、24 小时内的记录（更早的早已轮换走，不再代表当前账号）
+    // 网关追踪的最近一次「选中」：只认同一号池、24 小时内的记录
     const lpRaw = q.lastPicks ? ((arenaScopeBaseKind(q.arenaKind) === poolKind && q.lastPicks[q.arenaKind]) || q.lastPicks[poolKind] || null) : null;
     const lastPick = lpRaw && Number(lpRaw.at) > Date.now() - 24 * 3600e3 ? lpRaw : null;
     const kindLabel = q.scopedPool ? (q.arenaKindLabel || sp?.label) : (sp?.label || q.arenaKindLabel);
     if (sp) {
       const served = buildArenaServingView(sp, { model: base.model, lastPick, region: q.region || "", rl, codexRows, kindLabel });
-      if (served) return done({ ...served, ...common, footer: [served.footer, common.footer].filter(Boolean).join(" · ") });
+      return served ? done(served) : null; // 对上了号池但没有实际额度数据：隐藏
     }
-    if (codexRows.length && !sp) {
-      const worst = codexRows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
-      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: "套餐用量限额", basis: "来自最近一次响应头 x-codex-*", rows: codexRows, ...common });
+    if (codexRows.length) {
+      const worst = worstRow(codexRows) || codexRows[0];
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: "Codex", rows: codexRows });
     }
-    // 认不出服务账号（总密钥 + 不带分类前缀的模型）：退回整体号池，并写明这是号池而不是账号额度
-    if (pools.length) return done({ ...buildArenaPoolSummary(pools), title: "整体号池（未能确定服务账号）", basis: "所选模型没有对应到具体号池，下面是所有号池的可用情况，不是某个账号的额度", ...common });
+    // 认不出服务账号（总密钥 + 不带分类前缀的模型）：只列各号池的数字
+    if (pools.length) {
+      const live = pools.filter((p) => Number(p.remain) > 0).length;
+      return done({ kind: "pool", ratio: null, tone: !live ? "err" : "", label: `号池 ${live}/${pools.length}`, title: "号池", rows: pools.map((p) => poolRowLean(p)) });
+    }
     return null;
   }
 
@@ -2310,37 +2264,30 @@ function buildQuotaChipView(insight, meta = {}) {
   {
     const wins = codexWindowRows(rl);
     if (wins.length) {
-      const worst = wins.reduce((a, b) => (b.ratio < a.ratio ? b : a));
-      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: "套餐用量限额", rows: wins, source: "响应头 x-codex-*", footer: "", fetchedAt: rl.at });
+      const worst = worstRow(wins) || wins[0];
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: base.providerName || "Codex", rows: wins });
     }
   }
 
   // 3) 官方/中转余额接口
   if (q && q.ok) {
     const sym = q.symbol || "¥";
-    const rows = [];
-    if (q.remaining !== null && q.remaining !== void 0) rows.push({ label: "余额（含赠金）", value: quotaFmtMoney(q.remaining, sym), ratio: null, tone: "", sub: "" });
-    if (Number(q.freeRemaining) > 0) rows.push({ label: "赠金 / 免费额度", value: quotaFmtMoney(q.freeRemaining, sym), ratio: null, tone: "", sub: "" });
-    if (Number(q.paidRemaining) > 0) rows.push({ label: "充值余额", value: quotaFmtMoney(q.paidRemaining, sym), ratio: null, tone: "", sub: "" });
-    if (Number(q.total) > 0) rows.push({ label: "总额度", value: quotaFmtMoney(q.total, sym), ratio: null, tone: "", sub: "" });
-    if (Number(q.total) > 0 && q.used !== null && q.used !== void 0) rows.push({ label: "已用", value: quotaFmtMoney(q.used, sym), ratio: null, tone: "", sub: "" });
-    if (q.usageDaily !== null && q.usageDaily !== void 0) rows.push({ label: "今日用量", value: "$" + Number(q.usageDaily).toFixed(3), ratio: null, tone: "", sub: "" });
+    const title = [base.providerName, q.accountName].filter(Boolean).join(" · ") || "余额";
+    const others = [];
     if (Array.isArray(q.currencies) && q.currencies.length > 1) {
-      for (const c of q.currencies) if (c && c.currency !== q.currency) rows.push({ label: `${c.currency} 余额`, value: quotaFmtMoney(c.total, c.currency === "USD" ? "$" : "¥"), ratio: null, tone: "", sub: Number(c.free) > 0 ? `赠金 ${quotaFmtMoney(c.free, c.currency === "USD" ? "$" : "¥")}` : "" });
+      for (const c of q.currencies) if (c && c.currency !== q.currency) others.push({ label: `${c.currency} 余额`, value: quotaFmtMoney(c.total, c.currency === "USD" ? "$" : "¥"), ratio: null, tone: "", sub: Number(c.free) > 0 ? `赠金 ${quotaFmtMoney(c.free, c.currency === "USD" ? "$" : "¥")}` : "" });
     }
-    if (q.freeQuotaLabel) rows.push({ label: "账户层级", value: String(q.freeQuotaLabel), ratio: null, tone: "", sub: "" });
-    const common = { source: q.source || "", footer: q.accountName ? `账户 ${q.accountName}` : "" };
-    if (q.unlimited) return done({ kind: "free", ratio: null, tone: "ok", label: "不限额", headline: "不限额", caption: "", title: "额度", rows, ...common });
+    const split = Number(q.freeRemaining) > 0 && Number(q.paidRemaining) > 0 ? `赠金 ${quotaFmtMoney(q.freeRemaining, sym)} · 充值 ${quotaFmtMoney(q.paidRemaining, sym)}` : "";
+    if (q.unlimited) return done({ kind: "free", ratio: null, tone: "ok", label: "不限额", headline: "不限额", title, rows: [] });
     if (Number(q.total) > 0 && q.remaining !== null && q.remaining !== void 0) {
       const r = quotaClamp01(q.remaining / q.total), tone = quotaToneByRatio(r);
-      rows.unshift({ label: "剩余比例", value: quotaPct(r), ratio: r, tone, sub: "" });
-      return done({ kind: "limit", ratio: r, tone, label: quotaFmtMoney(q.remaining, sym), headline: quotaFmtMoney(q.remaining, sym), caption: `/ ${quotaFmtMoney(q.total, sym)} · 剩余 ${quotaPct(r)}`, title: "额度", rows: rows.filter((x) => x.label !== "剩余比例"), ...common });
+      return done({ kind: "limit", ratio: r, tone, label: quotaFmtMoney(q.remaining, sym), title, rows: [{ label: "额度", value: `${quotaFmtMoney(q.remaining, sym)} / ${quotaFmtMoney(q.total, sym)}`, ratio: r, tone, sub: split }, ...others] });
     }
     if (q.remaining !== null && q.remaining !== void 0) {
       const empty = q.available === false || Number(q.remaining) <= 0;
-      return done({ kind: "balance", ratio: null, tone: empty ? "err" : "", label: quotaFmtMoney(q.remaining, sym), headline: quotaFmtMoney(q.remaining, sym), caption: "余额（含赠金）", title: "账户余额", rows: rows.filter((x) => x.label !== "余额（含赠金）"), ...common });
+      return done({ kind: "balance", ratio: null, tone: empty ? "err" : "", label: quotaFmtMoney(q.remaining, sym), title, rows: [{ label: "余额", value: quotaFmtMoney(q.remaining, sym), ratio: null, tone: empty ? "err" : "", sub: split }, ...others] });
     }
-    if (q.isFreeTier) return done({ kind: "free", ratio: null, tone: "ok", label: "Free", headline: "Free", caption: "免费层", title: "免费层", rows, ...common });
+    if (q.isFreeTier) return done({ kind: "free", ratio: null, tone: "ok", label: "Free", headline: "Free", title, rows: [] });
   }
 
   // 4) 通用速率限制响应头（x-ratelimit-* / anthropic-ratelimit-*）
@@ -2348,15 +2295,15 @@ function buildQuotaChipView(insight, meta = {}) {
     const rows = [];
     if (Number(rl.reqLimit) > 0 && rl.reqRemaining !== void 0 && rl.reqRemaining !== null) {
       const r = quotaClamp01(rl.reqRemaining / rl.reqLimit);
-      rows.push({ label: "请求数", value: `剩余 ${rl.reqRemaining} / ${rl.reqLimit}`, ratio: r, tone: quotaToneByRatio(r), sub: rl.reqReset ? `重置 ${rl.reqReset}` : "" });
+      rows.push({ label: "请求数", value: `${rl.reqRemaining} / ${rl.reqLimit}`, ratio: r, tone: quotaToneByRatio(r), sub: rl.reqReset ? `${rl.reqReset} 重置` : "" });
     }
     if (Number(rl.tokLimit) > 0 && rl.tokRemaining !== void 0 && rl.tokRemaining !== null) {
       const r = quotaClamp01(rl.tokRemaining / rl.tokLimit);
-      rows.push({ label: "Token", value: `剩余 ${quotaFmtNum(rl.tokRemaining)} / ${quotaFmtNum(rl.tokLimit)}`, ratio: r, tone: quotaToneByRatio(r), sub: rl.tokReset ? `重置 ${rl.tokReset}` : "" });
+      rows.push({ label: "Token", value: `${quotaFmtNum(rl.tokRemaining)} / ${quotaFmtNum(rl.tokLimit)}`, ratio: r, tone: quotaToneByRatio(r), sub: rl.tokReset ? `${rl.tokReset} 重置` : "" });
     }
     if (rows.length) {
-      const worst = rows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
-      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), headline: quotaPct(worst.ratio), caption: `${worst.label}剩余`, title: "速率限制", rows, source: "响应头实时配额", footer: "", fetchedAt: rl.at });
+      const worst = worstRow(rows) || rows[0];
+      return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: base.providerName || "速率限制", rows });
     }
   }
   return null;
