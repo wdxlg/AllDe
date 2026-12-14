@@ -883,9 +883,78 @@ function ocWatchFooterUsage(element, usage) {
   const ms = allDeUsageNumber(usage?.durationMs);
   return { duty: true, ...(ms > 0 ? { durationMs: ms } : {}) };
 }
-function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
+// hark-turn-cost-20261214: token 后面的「实际消耗」。扩展端只给真实读数（响应回报的花费 / Codex 响应头已用百分比 / 号池或余额前后差），
+// 读不到就没有 cost 字段，这里也就不显示；「≈」表示同一账号同时有别的对话在跑，差值可能包含它们。
+function allDeHasCost(cost) {
+  return !!cost && typeof cost === "object" && typeof cost.text === "string" && cost.text.trim() !== "";
+}
+function allDeCostLabel(cost) {
+  return `${cost.approx ? "\u2248" : ""}${cost.text}`;
+}
+function buildAllDeCostPanel(cost) {
+  const panel = $55(".allde-usage-panel");
+  const title = append(panel, $55(".allde-usage-panel-title"));
+  const titleLabel = append(title, $55("span.allde-usage-panel-title-label"));
+  append(titleLabel, $55("span.codicon.codicon-credit-card"));
+  append(titleLabel, $55("span", void 0, String(cost.title || "\u5B9E\u9645\u6D88\u8017")));
+  append(title, $55("span.allde-usage-panel-title-value", void 0, allDeCostLabel(cost)));
+  append(panel, $55(".allde-usage-panel-rule"));
+  const rows = [
+    ["\u63D0\u4F9B\u65B9", cost.provider ? String(cost.provider) : void 0],
+    ["\u6570\u636E\u6765\u6E90", cost.source ? String(cost.source) : void 0],
+    ["\u8BA1\u91CF\u7A97\u53E3", cost.window ? String(cost.window) : void 0]
+  ];
+  for (const r of Array.isArray(cost.rows) ? cost.rows : []) {
+    if (Array.isArray(r) && r[0] && r[1]) rows.push([String(r[0]), String(r[1]), r[2] ? `\uFF08${String(r[2])}\uFF09` : void 0]);
+  }
+  rows.push(["\u72B6\u6001", cost.final ? "\u5DF2\u5B9A\u7A3F" : "\u8BFB\u6570\u66F4\u65B0\u4E2D"]);
+  allDeUsageRows(append(panel, $55("dl.allde-usage-panel-details")), rows);
+  if (cost.note) append(panel, $55(".allde-usage-panel-sub", void 0, String(cost.note)));
+  return panel;
+}
+function allDeRenderTurnCost(container3, usage, hoverService, opts) {
+  const hoverRef = opts?.hover;
+  hoverRef?.clear();
+  const requestId = typeof opts?.requestId === "string" ? opts.requestId : "";
+  const cache = globalThis.__allDeTurnCostCache ??= /* @__PURE__ */ new Map();
+  const cached = requestId ? cache.get(requestId) : void 0;
+  let cost = cached && allDeHasCost(cached.cost) ? cached.cost : allDeHasCost(usage.cost) ? usage.cost : void 0;
+  if (!usage.costTracked && !cost) return;
+  const el = append(container3, $55("span.allde-usage-pill.allde-turn-cost", { tabindex: "0", role: "button" }));
+  const label = append(el, $55("span.allde-usage-pill-label"));
+  const paint = () => {
+    const show = allDeHasCost(cost);
+    el.style.display = show ? "" : "none";
+    const text = show ? `\xB7 ${allDeCostLabel(cost)}` : "";
+    if (label.textContent !== text) label.textContent = text;
+    el.ariaLabel = show ? `${cost.title || "\u5B9E\u9645\u6D88\u8017"} ${allDeCostLabel(cost)}` : "";
+  };
+  paint();
+  if (hoverRef && hoverService) hoverRef.value = hoverService.setupManagedHover(getDefaultHoverDelegate("element"), el, { element: () => allDeHasCost(cost) ? buildAllDeCostPanel(cost) : $55("span") });
+  if (!requestId || typeof opts?.fetch !== "function" || !usage.costTracked || cached?.final) return;
+  // 完成时写进回复的是当时的读数；最终余额读数（约完成后 4 秒）由扩展端 allde.turnCost 给，读到定稿就缓存，不再查
+  let tries = 0;
+  const poll = () => {
+    if (tries++ > 10) return;
+    Promise.resolve(opts.fetch(requestId)).then((res) => {
+      if (!res || typeof res !== "object") return;
+      if (allDeHasCost(res.cost)) cost = res.cost;
+      if (res.final) {
+        cache.set(requestId, { cost: cost ?? null, final: true });
+        if (cache.size > 300) cache.delete(cache.keys().next().value);
+      }
+      if (!el.isConnected) return;
+      paint();
+      if (!res.final) setTimeout(poll, 3e3);
+    }, () => {
+    });
+  };
+  poll();
+}
+function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService, costOpts) {
   if (!usage || typeof usage !== "object") {
     hoverRef.clear();
+    costOpts?.hover?.clear();
     return;
   }
   const hasElapsed = !!container3.querySelector?.(".chat-response-elapsed");
@@ -893,6 +962,7 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
   // no-unreported-tok-20261129: 值守或未返回 token 的回复一律不显示「用量未返回」胶囊及未返回悬停信息，仅保留真实用时
   if (!reported) {
     hoverRef.clear();
+    costOpts?.hover?.clear();
     const ms = allDeUsageNumber(usage.durationMs);
     if (ms > 0 && !hasElapsed) {
       if (container3.childElementCount > 0) append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
@@ -907,6 +977,7 @@ function renderAllDeTurnUsage(container3, usage, hoverRef, hoverService) {
   const pill = append(container3, $55("span.allde-usage-pill", { tabindex: "0", role: "button" }));
   append(pill, $55("span.codicon.codicon-database"));
   append(pill, $55("span.allde-usage-pill-label", void 0, `\u7528\u91CF ${formatAllDeCompactTokens(usage.total)} tok`));
+  try { allDeRenderTurnCost(container3, usage, hoverService, costOpts); } catch {} // hark-turn-cost-20261214
   const meta = [];
   if (typeof usage.tps === "number" && usage.tps > 0) meta.push(`${formatAllDeTps(usage.tps)} tok/s`);
   if (allDeUsageNumber(usage.durationMs) > 0 && !hasElapsed) meta.push(formatAllDeDuration(usage.durationMs));
@@ -2299,6 +2370,7 @@ var ChatListItemRenderer = class extends Disposable {
     const completedResponseDisclosureDisposables = templateDisposables.add(new DisposableStore());
     const responseTokenStatsHover = templateDisposables.add(new MutableDisposable());
     const allDeUsageHover = templateDisposables.add(new MutableDisposable());
+    const allDeCostHover = templateDisposables.add(new MutableDisposable()); // hark-turn-cost-20261214
     const allDeRunClockTimer = templateDisposables.add(new MutableDisposable());
     const allDeReplyTaskDisposables = templateDisposables.add(new DisposableStore());
     const allDeLiveProgressSlot = append(rowContainer, $55(".oc-reply-live-progress-slot"));
@@ -2369,7 +2441,7 @@ var ChatListItemRenderer = class extends Disposable {
     }));
     const connectionObserver = document.createElement("connection-observer");
     append(container3, connectionObserver);
-    const template2 = { header: header2, avatarContainer, requestHover, username, detail: detail2, allDeReplyTaskSlot, allDeReplyTaskDisposables, value: value2, requestTimestampContainer, rowContainer, elementDisposables, templateDisposables, contextKeyService, instantiationService: scopedInstantiationService, agentHover, titleToolbar, footerToolbar, footerToolbarContainer, footerDetailsContainer, disabledOverlay, checkpointToolbar, checkpointRestoreToolbar, checkpointContainer, checkpointRestoreContainer, completedResponseDisclosureDisposables, responseTokenStatsHover, feedbackSurveyWidget, allDeUsageHover, allDeRunClockTimer, allDeRunClock, allDeLiveProgressSlot, allDeLiveProgressTimer };
+    const template2 = { header: header2, avatarContainer, requestHover, username, detail: detail2, allDeReplyTaskSlot, allDeReplyTaskDisposables, value: value2, requestTimestampContainer, rowContainer, elementDisposables, templateDisposables, contextKeyService, instantiationService: scopedInstantiationService, agentHover, titleToolbar, footerToolbar, footerToolbarContainer, footerDetailsContainer, disabledOverlay, checkpointToolbar, checkpointRestoreToolbar, checkpointContainer, checkpointRestoreContainer, completedResponseDisclosureDisposables, responseTokenStatsHover, feedbackSurveyWidget, allDeUsageHover, allDeCostHover, allDeRunClockTimer, allDeRunClock, allDeLiveProgressSlot, allDeLiveProgressTimer };
     this.templateDataByRow.set(rowContainer, template2);
     templateDisposables.add(this._onDidUpdateViewModel.event(() => {
       if (!template2.currentElement || !this.viewModel?.sessionResource || !isEqual2(template2.currentElement.sessionResource, this.viewModel.sessionResource)) {
@@ -2481,6 +2553,23 @@ var ChatListItemRenderer = class extends Disposable {
     let ocLivePending = false;
     const ocHover = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocTok, { element: () => ocShowTok && allDeHasReportedTokens(ocLiveUsage) ? buildAllDeUsagePanel({ ...ocLiveUsage, durationMs: Math.max(allDeUsageNumber(ocLiveUsage.durationMs), Date.now() - startedAt) }) : $55("span") });
     templateData.elementDisposables.add(ocHover);
+    // hark-turn-cost-20261214: token 后面的实际消耗（与 token 一样，只有真实读数时才显示），随 allde.liveTurnUsage 一起刷新
+    const ocCost = append(clock, $55("span.allde-usage-pill.allde-run-clock-tokens.allde-run-clock-cost", { tabindex: "0", role: "button" }));
+    const ocCostText = append(ocCost, $55("span.allde-usage-pill-label"));
+    let ocCostNow = allDeHasCost(ocLiveUsage?.cost) ? ocLiveUsage.cost : void 0;
+    const ocPaintCost = () => {
+      const show = ocShowTok && allDeHasCost(ocCostNow);
+      ocCost.style.display = show ? "" : "none";
+      const text = show ? allDeCostLabel(ocCostNow) : "";
+      if (ocCostText.textContent !== text) ocCostText.textContent = text;
+      ocCost.ariaLabel = show ? `${ocCostNow.title || "\u5B9E\u9645\u6D88\u8017"} ${text}` : "";
+      if (ocShowTok && ocLiveUsage) {
+        const tokText = `${allDeUsageNumber(ocLiveUsage.estimatedOutput) > 0 ? "\u2248" : ""}${formatAllDeCompactTokens(ocLiveUsage.total)} tok${show ? " \xB7" : ""}`;
+        if (ocTokLabel.textContent !== tokText) ocTokLabel.textContent = tokText;
+      }
+    };
+    ocPaintCost();
+    templateData.elementDisposables.add(this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), ocCost, { element: () => ocShowTok && allDeHasCost(ocCostNow) ? buildAllDeCostPanel(ocCostNow) : $55("span") }));
     const ocPaintClock = () => {
       const text = `\u8FD0\u884C\u4E2D\uFF0C\u7528\u65F6 ${formatDshLiveDuration(Date.now() - startedAt)}${ocShowTok ? " \xB7" : ""}`;
       if (label3.textContent !== text) label3.textContent = text;
@@ -2495,6 +2584,8 @@ var ChatListItemRenderer = class extends Disposable {
             ocWatchMarkDuty(element.requestId);
             ocShowTok = false;
             ocTok.style.display = "none";
+            ocCostNow = void 0;
+            ocPaintCost();
             ocLiveCache.set(element.requestId, usage);
             ocPaintClock();
             return;
@@ -2511,11 +2602,15 @@ var ChatListItemRenderer = class extends Disposable {
             ocShowTok = false;
             ocTok.style.display = "none";
           }
+          ocCostNow = allDeHasCost(usage.cost) ? usage.cost : void 0;
+          ocPaintCost();
           ocPaintClock();
         }
       }, () => {
         ocShowTok = false;
         ocTok.style.display = "none";
+        ocCostNow = void 0;
+        ocPaintCost();
         ocPaintClock();
       }).finally(() => {
         ocLivePending = false;
@@ -2863,7 +2958,7 @@ var ChatListItemRenderer = class extends Disposable {
         tokenStatsHover.value = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), templateData.footerDetailsContainer, tokenStats);
       }
       this.renderAllDeBranchVariantBadge(templateData.footerDetailsContainer, allDeBranchRowInfo, isResponseVM(element));
-      renderAllDeTurnUsage(templateData.footerDetailsContainer, isResponseVM(element) && element.isComplete ? ocWatchFooterUsage(element, element.result?.metadata?.alldeTurnUsage) : void 0, templateData.allDeUsageHover, this.hoverService);
+      renderAllDeTurnUsage(templateData.footerDetailsContainer, isResponseVM(element) && element.isComplete ? ocWatchFooterUsage(element, element.result?.metadata?.alldeTurnUsage) : void 0, templateData.allDeUsageHover, this.hoverService, { hover: templateData.allDeCostHover, requestId: isResponseVM(element) ? element.requestId : void 0, fetch: (id) => this.commandService.executeCommand("allde.turnCost", id) });
       if (!completedAtElement) {
         responseTimingListeners.clear();
         return;

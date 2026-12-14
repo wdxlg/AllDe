@@ -22,7 +22,7 @@ import { RuntimeClient } from "./module-0183.mjs";
 import { AllDeLanguageModelProvider } from "./module-0171.mjs";
 import { BranchStateStore } from "./module-0163.mjs";
 import { registerAllDeNativeChat, applyBranchWorktreeCommand, discardBranchWorktreeCommand, cleanupBranchWorktreesCommand, cancelParallelBranchesCommand, manageParallelBranchesCommand } from "./module-0177.mjs";
-import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
+import { configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter } from "./module-0161.mjs";
 import { testOpenAIModelsEndpoint } from "./module-0172.mjs";
 import { bridgeNoticeText } from "./module-0113.mjs";
 import { nativeHelperIfReady, ensureNativeHelper } from "./native-helper.mjs";
@@ -581,6 +581,8 @@ async function activate(context) {
     (name, args, ownerId, signal, toolInvocationToken, nativeSession) => bridge.dispatchChatTool(name, args, ownerId, signal, toolInvocationToken, nativeSession),
     automation
   );
+  // hark-turn-cost-20261214: 对话 token 后面「实际消耗」读额度用（module-0177 在每轮开始 / 运行中 / 结束后调用）
+  globalThis.__alldeCostProbe = (runtimeModel, opts) => getAllDeModelCostProbe(context, runtimeModel, opts);
   const branchStore = new BranchStateStore(context, output2);
   const participant = registerAllDeNativeChat(context, runtime, output2, {
     allde: apiModelProvider

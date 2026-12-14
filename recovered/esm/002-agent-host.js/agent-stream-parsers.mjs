@@ -162,6 +162,19 @@ function notePromptUsageKeys(raw) {
     console.error(`[prompt-cache] provider usage keys=${keys} cacheField=${hasCache ? "yes" : "NO (provider does not report cache hits)"}`);
   } catch { }
 }
+// hark-turn-cost-20261214: 提供商在响应用量里直接回报的花费（OpenRouter 等的 usage.cost，美元）或积分（credits），原样带上；没有就不带，绝不估算
+function ocUsageCostNumber(value) {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : void 0;
+}
+function ocReportedUsageCost(raw) {
+  const out = {};
+  const cost = ocUsageCostNumber(raw.cost) ?? ocUsageCostNumber(raw.total_cost) ?? ocUsageCostNumber(raw.cost_usd);
+  if (cost !== void 0) out.costUsd = cost;
+  const credits = ocUsageCostNumber(raw.credits) ?? ocUsageCostNumber(raw.credits_used) ?? ocUsageCostNumber(raw.consumed_credits) ?? ocUsageCostNumber(raw.points);
+  if (credits !== void 0) out.credits = credits;
+  return out;
+}
 function normalizeModelUsage(raw, kind) {
   if (!raw || typeof raw !== "object") return void 0;
   notePromptUsageKeys(raw);
@@ -192,6 +205,7 @@ function normalizeModelUsage(raw, kind) {
   const usage = { input: input ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0, output: output ?? 0 };
   if (reasoning !== void 0) usage.reasoning = reasoning;
   usage.total = usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
+  Object.assign(usage, ocReportedUsageCost(raw)); // hark-turn-cost-20261214
   return usage;
 }
 function mergeUsageRecord(target, source) {

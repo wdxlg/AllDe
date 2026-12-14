@@ -22,6 +22,7 @@ import { createCollabAgentEngine } from "./collab-agent-engine.mjs";
 import { expandChatMentions } from "./chat-mentions.mjs";
 import { GOAL_USAGE, goalMaxRounds, goalRoundPrompt, goalSelfVerdict, parseGoalRequest, runGoalCheck } from "./goal-loop.mjs";
 import { recordUsage } from "./usage-ledger.mjs";
+import { diffCostMetrics, reportedCostView } from "./provider-insights.mjs"; // hark-turn-cost-20261214
 var ocAgentsView;
 var NATIVE_READ_MEMORY_TOOL_NAMES = /* @__PURE__ */ new Set([
   ...READ_ONLY_MEMORY_TOOL_NAMES,
@@ -2857,9 +2858,151 @@ function ocLiveTurnSnapshot(live) {
     usage.session.total += estimate;
   }
   usage.live = true;
+  ocCostAttach(usage, live.key, stats); // hark-turn-cost-20261214
   if (meta.duty) usage.duty = true; // duty-live-20261127: 值守模型拿不到 token，运行中那一行不显示用量
   usage.estimatedOutput = estimate;
   if (live.duty || meta.duty) return ocDutyUsageOnly(usage); // watch-no-tok-20261128
+  return usage;
+}
+// hark-turn-cost-20261214: 「运行中 / 回复完成」那一行 token 后面的实际消耗。
+// 开始时强制读一次额度作为基线（globalThis.__alldeCostProbe，模块 0161），运行中每 15 秒读一次（走 60 秒缓存，响应头读数实时），
+// 结束后约 4 秒再强制读一次作为最终值；提供商在响应里直接回报的 usage.cost / credits 优先。读不到真实数就不显示。
+// 同一账号同时有别的对话在跑：余额 / 号池 / 额度差会把那一轮也算进去，所以标「≈」并在悬停里说明（响应回报的花费是逐轮的，不受影响）。
+const ocTurnCosts = /* @__PURE__ */ new Map();
+const ocCostActive = /* @__PURE__ */ new Map();
+const OC_TURN_COST_STATE_KEY = "allde.turnCost.v1";
+let ocTurnCostContext;
+let ocTurnCostCommand;
+function ocCostEnsureCommand(context) {
+  if (context && !ocTurnCostContext) ocTurnCostContext = context;
+  if (ocTurnCostCommand) return;
+  try {
+    ocTurnCostCommand = vscode19.commands.registerCommand("allde.turnCost", (requestId) => {
+      if (typeof requestId !== "string" || !requestId) return void 0;
+      const entry = ocTurnCosts.get(requestId);
+      if (entry) return { cost: ocCostView(entry), final: entry.final, tracked: true };
+      try {
+        const saved = ocTurnCostContext?.globalState?.get(OC_TURN_COST_STATE_KEY)?.[requestId];
+        if (saved) return { cost: saved.cost ?? null, final: true, tracked: true };
+      } catch {
+      }
+      return void 0;
+    });
+  } catch {
+  }
+}
+function ocCostView(entry, stats) {
+  if (!entry) return null;
+  if (stats) entry.stats = stats;
+  let view = null;
+  try {
+    view = reportedCostView(entry.stats, entry.providerName) || (entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt }) : null);
+  } catch {
+    view = null;
+  }
+  if (!view) return null;
+  const approx = view.kind !== "reported" && entry.overlap;
+  const notes = [];
+  if (approx) notes.push("这段时间同一账号还有其它对话在运行，差值包含了它们的消耗");
+  if (view.shared && !approx) notes.push("按开始与现在两次读数求差，同一账号在其它程序里的使用也会计入");
+  if (entry.groupNote) notes.push(entry.groupNote);
+  if (!entry.final && view.kind !== "reported") notes.push(entry.done ? "正在读取最终余额" : "运行中，随读数更新");
+  return { ...view, approx, note: notes.join("；"), final: !!entry.final };
+}
+function ocCostStart(key, runtime, context) {
+  ocCostEnsureCommand(context);
+  const probe = globalThis.__alldeCostProbe;
+  const now = Date.now();
+  for (const [k, v] of ocTurnCosts) if (now - v.startedAt > 6 * 3600 * 1e3) ocTurnCosts.delete(k);
+  const entry = { key, startedAt: now, runtime, accountKey: "", providerName: "", base: null, now: null, stats: null, overlap: false, done: false, final: false, timer: void 0, groupNote: runtime?.groupId ? "模型分组：只读取首选成员所在账号" : "" };
+  ocTurnCosts.set(key, entry);
+  if (typeof probe !== "function" || !runtime) return entry;
+  const read = (force) => Promise.resolve(probe(runtime, { force })).catch(() => null);
+  read(true).then((base) => {
+    if (!base) return;
+    entry.base = base;
+    entry.providerName = base.providerName || "";
+    entry.accountKey = base.accountKey || "";
+    if (entry.done) return;
+    if (entry.accountKey) {
+      const set = ocCostActive.get(entry.accountKey) ?? /* @__PURE__ */ new Set();
+      ocCostActive.set(entry.accountKey, set);
+      if (set.size) {
+        entry.overlap = true;
+        for (const other of set) other.overlap = true;
+      }
+      set.add(entry);
+    }
+    const tick = () => {
+      entry.timer = void 0;
+      if (entry.done) return;
+      read(false).then((snap) => {
+        if (snap && !entry.final) entry.now = snap;
+      }).finally(() => {
+        if (!entry.done) {
+          entry.timer = setTimeout(tick, 15e3);
+          try { entry.timer.unref?.(); } catch {}
+        }
+      });
+    };
+    entry.timer = setTimeout(tick, 5e3);
+    try { entry.timer.unref?.(); } catch {}
+  });
+  return entry;
+}
+function ocCostFinish(key, stats) {
+  const entry = ocTurnCosts.get(key);
+  if (!entry || entry.done) {
+    if (entry && stats) entry.stats = stats;
+    return;
+  }
+  entry.done = true;
+  if (stats) entry.stats = stats;
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.timer = void 0;
+  const set = entry.accountKey ? ocCostActive.get(entry.accountKey) : void 0;
+  if (set) {
+    set.delete(entry);
+    if (!set.size) ocCostActive.delete(entry.accountKey);
+  }
+  const persist = () => {
+    entry.final = true;
+    entry.runtime = void 0;
+    try {
+      const ctx = ocTurnCostContext;
+      if (!ctx?.globalState || !entry.key || String(entry.key).startsWith("turn-")) return;
+      const view = ocCostView(entry);
+      const all = { ...ctx.globalState.get(OC_TURN_COST_STATE_KEY) ?? {} };
+      delete all[entry.key];
+      all[entry.key] = { cost: view, at: Date.now() };
+      const keys = Object.keys(all);
+      for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete all[k];
+      void ctx.globalState.update(OC_TURN_COST_STATE_KEY, all);
+    } catch {
+    }
+  };
+  const probe = globalThis.__alldeCostProbe;
+  if (!entry.base || typeof probe !== "function" || !entry.runtime) {
+    // 没有基线（读不到额度或开始时读取失败）：只剩响应回报的花费；基线还在路上时等它几秒
+    const wait = setTimeout(() => {
+      if (entry.base && typeof probe === "function" && entry.runtime) {
+        Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(persist);
+      } else persist();
+    }, entry.base ? 0 : 4e3);
+    try { wait.unref?.(); } catch {}
+    return;
+  }
+  const t = setTimeout(() => {
+    Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(persist);
+  }, 4e3);
+  try { t.unref?.(); } catch {}
+}
+function ocCostAttach(usage, key, stats) {
+  const entry = ocTurnCosts.get(key);
+  if (!entry || !usage) return usage;
+  const view = ocCostView(entry, stats);
+  if (view) usage.cost = view;
+  usage.costTracked = true;
   return usage;
 }
 // AllDe: 每步模型调用结束后，把本步提示词 token 上报给输入框旁的「上下文用量」圆环；分项按 agent-host 的估算比例拆分
@@ -3179,6 +3322,9 @@ function collectTurnUsageStats(trace) {
     stats.cacheWrite += usageCount(usage.cacheWrite);
     stats.output += usageCount(usage.output);
     stats.reasoning += usageCount(usage.reasoning);
+    // hark-turn-cost-20261214: 提供商在响应用量里直接回报的花费（美元）/ 积分，逐步累加
+    if (typeof usage.costUsd === "number" && Number.isFinite(usage.costUsd) && usage.costUsd >= 0) { stats.costUsd = (stats.costUsd || 0) + usage.costUsd; stats.costSteps = (stats.costSteps || 0) + 1; }
+    if (typeof usage.credits === "number" && Number.isFinite(usage.credits) && usage.credits >= 0) { stats.credits = (stats.credits || 0) + usage.credits; stats.creditSteps = (stats.creditSteps || 0) + 1; }
     // AllDe dsh-metrics: like dsh, every step with a first token and a numeric output counts (output 0 included)
     if (typeof data.generationMs === "number" && data.generationMs >= 0 && typeof usage.output === "number" && usage.output >= 0) {
       stats.speedTokens += usage.output;
@@ -3768,6 +3914,7 @@ function registerAllDeNativeChat(context, runtime, output2, modelProviders, bran
     const startedAt = Date.now();
     const ocLive = ocLiveTurnStart(typeof request?.id === "string" && request.id ? request.id : `turn-${startedAt}-${Math.random()}`, () => ({ provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), previous: sessionUsageFromHistory(chatContext?.history), duty: ocDutyTurn })); // duty-live-20261127
     if (ocDutyTurn) ocLive.duty = true; // watch-no-tok-20261128
+    else ocCostStart(ocLive.key, effectiveRuntimeModel, context); // hark-turn-cost-20261214
     ocAgentsView?.start(ocLive.key, { title: String(request?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 80), model: String(selectedModel || ""), workspace: workspaceRoot3, usage: () => ocLiveTurnSnapshot(ocLive) });
     output2.appendLine(`[native-chat] model=${selectedModel} thinking=${runtimeModel.thinking ?? "provider-default"} reasoningEffort=${runtimeModel.reasoningEffort ?? "provider-default"} pastedImages=${pastedImages.length}`);
     // On-demand task card: never eagerly create an empty placeholder card on every chat message.
@@ -4721,6 +4868,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       const turnUsage = collectTurnUsageStats(result?.trace);
       ocAgentsView?.finish(ocLive.key, token.isCancellationRequested ? "cancelled" : "done");
       ocLiveTurnUsage.delete(ocLive.key);
+      if (!ocDutyTurn) ocCostFinish(ocLive.key, turnUsage); // hark-turn-cost-20261214
       if (ocHookConfig.events.includes("stop") && !result?.ocStopHookRan /* loop-hardening-20261204:extstopskip */) void runHooks(ocHookConfig, "stop", { status: token.isCancellationRequested ? "cancelled" : String(result?.status ?? "completed"), workspace: workspaceRoot3 }, workspaceRoot3, (line) => output2.appendLine(line)).catch(() => void 0);
       // usage-ledger-step01: 记入本机用量统计（只记 token 数和模型）。
       if (turnUsage && !ocDutyTurn) recordUsage({ source: backgroundRun ? "native-chat-background" : "native-chat", provider: usageProviderLabel(effectiveRuntimeModel, selectedVendor), models: turnUsage.models?.length ? turnUsage.models : [selectedModel], input: turnUsage.input, output: turnUsage.output, cacheRead: turnUsage.cacheRead, cacheWrite: turnUsage.cacheWrite, reasoning: turnUsage.reasoning, steps: turnUsage.steps, durationMs });
@@ -4733,6 +4881,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
         }
       }
       if (ocDutyTurn) turnUsageMeta = ocDutyUsageOnly({ durationMs }); // watch-no-tok-20261128: 值守模型只保留真实用时
+      else if (turnUsageMeta) ocCostAttach(turnUsageMeta, ocLive.key, turnUsage); // hark-turn-cost-20261214: 完成时的读数；最终值由 allde.turnCost 补
       output2.appendLine(`[native-chat] completed model=${selectedModel} duration=${durationMs}ms attached=${attachedReferenceCount} tools=${toolCalls.join(",")}${turnUsage ? ` tokens=${turnUsage.total} in=${turnUsage.input} cacheRead=${turnUsage.cacheRead} cacheWrite=${turnUsage.cacheWrite} out=${turnUsage.output}` : ""}`);
       if (autoBranchGroupId) {
         branchStore.setCanonical(autoBranchGroupId, requestVariantId());
@@ -4806,6 +4955,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       };
     } finally {
       if (ocActiveTurnKey) ocActiveTurns.delete(ocActiveTurnKey);
+      try { ocCostFinish(ocLive.key); } catch {} // hark-turn-cost-20261214
       try { ocDutyCancelSub?.dispose?.(); } catch {}
       try { ocDutyTurnUse?.dispose?.(); } catch {}
       for (const l of ocDutySubLeases) { try { l?.dispose?.(); } catch {} }

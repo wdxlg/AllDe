@@ -5,7 +5,7 @@ import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 // AllDe context-default-dsh: 提供商编辑器里“未填窗口按多少计算”的提示与运行时用同一份 dsh 目录
 import { DSH_CONTEXT_CATALOG_JSON, DSH_OUTPUT_CATALOG_JSON } from "./module-0174.mjs";
 import { OC_QUICK_PROVIDER_PRESETS, arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
-import { buildQuotaChipView, clearAllDeUsageLedger, fetchArenaOverview, fetchProviderQuota, getCachedProviderInsight, sanitizeArenaOverviewForUi } from "./provider-insights.mjs";
+import { buildQuotaChipView, buildCostMetrics, pollArenaPoolChanges as ocPollArenaPoolsForCost, clearAllDeUsageLedger, fetchArenaOverview, fetchProviderQuota, getCachedProviderInsight, sanitizeArenaOverviewForUi } from "./provider-insights.mjs";
 import { OC_INSIGHTS_CSS, OC_INSIGHTS_JS } from "./provider-insights-ui.mjs";
 import { listAiSkills, setAiSkillsEnabled, setAiSkillEnabled, createAiSkill, importAiSkillFolder, deleteAiSkill, listAiPlugins, readAiPluginState, pluginsDirectory, setAiPluginEnabled, addAiPluginSource, installMarketplacePlugin, listMarketplace, removeMarketplace, updateAiPlugin, uninstallAiPlugin, searchOnlineSkills, installOnlineSkill, searchOnlinePlugins, installOnlinePlugin, searchMcpServers, installMcpServer, installedMcpNames, searchOpenVsx } from "./ai-plugins.mjs";
 
@@ -1415,6 +1415,51 @@ async function getAllDeModelQuotaChip(context, runtime, opts = {}) {
   ]);
   const insight = getCachedProviderInsight(provider, key, arenaOv);
   return buildQuotaChipView(insight, { providerName: provider.name || "", model: String(runtime.model || "") });
+}
+
+// hark-turn-cost-20261214: 对话 token 后面「实际消耗」用的额度读数。提供商解析与 getAllDeModelQuotaChip 相同；
+// force 时绕过 60 秒余额缓存重新查询，但同一账号 10 秒内只强制查一次（多个对话同时开始 / 结束时不连续打提供商接口）。
+// 返回 { accountKey, providerName, metrics }：accountKey 是地址 + 密钥的不可逆短指纹，只用来判断两轮是不是同一账号，不含密钥。
+const ocCostForceAt = new Map();
+function ocCostAccountKey(baseUrl, key) {
+  let h = 0x811c9dc5;
+  const s = `${String(baseUrl || "").trim().replace(/\/+$/, "").toLowerCase()}|${String(key || "")}`;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+async function getAllDeModelCostProbe(context, runtime, opts = {}) {
+  if (!runtime || typeof runtime !== "object") return null;
+  const baseUrl = String(runtime.baseUrl || "").trim() || (runtime.codex ? "https://chatgpt.com/backend-api/codex" : "");
+  if (!baseUrl) return null;
+  const pk = String(runtime.providerKey || "");
+  if (pk === "oc-duty") return null;
+  let provider = null;
+  let key = "";
+  if (pk.startsWith("managed-")) {
+    provider = ocLoadProviders(context).find((p) => "managed-" + String(p.id).replace(/[^A-Za-z0-9_-]/g, "-") === pk) || null;
+    if (provider) key = await context.secrets.get(providerSecretKey(provider.id)) || "";
+  }
+  if (!provider) {
+    provider = { id: pk || baseUrl, name: String(runtime.providerName || (runtime.codex ? "Codex" : "")), baseUrl, models: runtime.model ? [String(runtime.model)] : [] };
+    key = String(runtime.apiKey || "");
+  }
+  const accountKey = ocCostAccountKey(provider.baseUrl || baseUrl, key);
+  let force = !!opts.force;
+  if (force) {
+    const last = ocCostForceAt.get(accountKey) || 0;
+    if (Date.now() - last < 10e3) force = false;
+    else ocCostForceAt.set(accountKey, Date.now());
+    if (ocCostForceAt.size > 100) ocCostForceAt.delete(ocCostForceAt.keys().next().value);
+  }
+  try { ocPollArenaPoolsForCost(); } catch {}
+  const arenaOv = await fetchArenaOverview(false).catch(() => null);
+  await Promise.race([
+    fetchProviderQuota(provider, key, { force, arenaOverview: arenaOv || void 0 }).catch(() => null),
+    new Promise((resolve) => setTimeout(resolve, 9e3))
+  ]);
+  const insight = getCachedProviderInsight(provider, key, arenaOv);
+  const view = buildCostMetrics(insight, { providerName: provider.name || "", model: String(runtime.model || "") });
+  return { accountKey, providerName: view.providerName || String(provider.name || ""), metrics: view.metrics, at: Date.now() };
 }
 
 async function ocArenaQuickConnect(context) {
@@ -4087,4 +4132,4 @@ vs.postMessage({type:"ready"});`;
 </div>`, uiJs);
 }
 
-export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };
+export { getAllDeModelConfig, configureAllDeModel, setAllDeApiKey, manageAllDeProviders, getAllDeProvidersInsightsSummary, getAllDeModelQuotaChip, getAllDeModelCostProbe, manageAllDeTools, manageAllDeCommands, manageAllDeSkills, manageAllDePlugins, manageAllDeThemes, manageAllDeMarket, manageAllDeMemory, allDeAttachContext, initAllDeToolFilter, ocTriggerProviderAutoRefresh, vscode10, API_KEY_SECRET };

@@ -794,7 +794,8 @@ function readArenaAccountPools(tpDir, dataRoot) {
           source: String(a.source_type || "").toLowerCase(),
           tone: bad ? "err" : limited ? "warn" : "ok",
           restoreAt: Number.isFinite(restore) && restore > now ? restore : 0,
-          features
+          features,
+          ...gptCodexWindows(a, members.length) // hark-turn-cost-20261214
         });
       }
       if (members.length || gptApiOff) {
@@ -888,6 +889,25 @@ function readArenaAccountPools(tpDir, dataRoot) {
   }
 
   return pools;
+}
+
+// hark-turn-cost-20261214: 模型助手 GPT2API 账号里记录的 Codex 用量窗口（codex_rate_limits：已用百分比、窗口分钟、重置时间）；
+// id 是账号标识的不可逆短指纹，只用来前后对比，不带账号信息
+function gptCodexWindows(a, index) {
+  const arr = Array.isArray(a?.codex_rate_limits) ? a.codex_rate_limits : [];
+  if (!arr.length) return {};
+  const wins = [];
+  for (const w of arr) {
+    if (!w || typeof w !== "object") continue;
+    const used = w.used_percent !== void 0 && w.used_percent !== null ? Number(w.used_percent) : w.remaining_percent !== void 0 && w.remaining_percent !== null ? 100 - Number(w.remaining_percent) : NaN;
+    if (!Number.isFinite(used)) continue;
+    const resetAt = w.resets_at ? Date.parse(String(w.resets_at)) : 0;
+    wins.push({ kind: String(w.kind || "").slice(0, 40), label: String(w.label || "").slice(0, 40), used: Math.max(0, Math.min(100, used)), windowMin: Number(w.window_minutes) || 0, resetAt: Number.isFinite(resetAt) ? resetAt : 0 });
+  }
+  if (!wins.length) return {};
+  const at = a.codex_rate_limits_at ? Date.parse(String(a.codex_rate_limits_at)) : 0;
+  const id = crypto.createHash("sha256").update(String(a.user_id || a.name || a.id || `#${index}`)).digest("hex").slice(0, 10);
+  return { codexWin: { id, at: Number.isFinite(at) ? at : 0, wins } };
 }
 
 const GPT_FEATURE_LABELS = { reason: "推理", image_gen: "生图", deep_research: "深度研究", file_upload: "上传", paste_text_to_file: "长文本" };
@@ -2062,6 +2082,162 @@ function buildQuotaChipView(insight, meta = {}) {
   return null;
 }
 
+// hark-turn-cost-20261214: 对话「运行中 / 回复完成」那一行 token 后面的「实际消耗」。
+// buildCostMetrics 把一次额度读取压成可比较的读数（都按“越用越大”的方向），diffCostMetrics 用开始时与现在的两次读数求差。
+// 只用真实读到的数：Codex 响应头 x-codex-*-used-percent、模型助手号池剩余（积分 / 额度）、调用方预算已用、官方 / 中转余额接口。
+// 读不到、没变化或数据不可比（窗口已重置、余额被充值）时返回 null，界面不显示。绝不按价格表估算。
+function costCodexMetrics(rl, sourceLabel) {
+  const out = [];
+  if (!rl) return out;
+  for (const slot of ["primary", "secondary"]) {
+    const used = Number(rl[`${slot}UsedPct`]);
+    if (rl[`${slot}UsedPct`] === void 0 || rl[`${slot}UsedPct`] === null || !Number.isFinite(used)) continue;
+    out.push({
+      id: `codex:${slot}`, kind: "pct", value: used, display: used, group: `hdr:${slot}`, windowMin: Number(rl[`${slot}WindowMin`]) || 0, live: true,
+      label: `${quotaWindowLabel(rl[`${slot}WindowMin`]) || (slot === "primary" ? "短周期" : "长周期")}窗口`,
+      resetAt: Number(rl[`${slot}ResetAt`]) || 0, at: Number(rl.at) || 0,
+      source: sourceLabel || "响应头 x-codex-*-used-percent"
+    });
+  }
+  return out;
+}
+function buildCostMetrics(insight, meta = {}) {
+  const rec = insight?.recognition || {};
+  const q = insight?.quota || null;
+  const rl = insight?.usage?.rateLimits || null;
+  const metrics = [];
+  const providerName = String(meta.providerName || rec.label || rec.badge || "").trim().slice(0, 80);
+  if (q && q.mode === "arena") {
+    metrics.push(...costCodexMetrics(rl, "响应头 x-codex-*-used-percent（经模型助手转发）"));
+    let sp = q.scopedPool || null;
+    if (sp && sp.kind === "chatgpt2api" && Array.isArray(sp.members) && /codex/i.test(String(meta.model || ""))) {
+      const cm = sp.members.filter((m) => m.source === "codex");
+      if (cm.length) sp = { ...summarizeGptMembers(cm, "GPT2API · Codex 账号"), features: [] };
+    }
+    // GPT2API 的 Codex 账号：模型助手记下的每个账号各窗口已用百分比（响应头没转发时靠它）
+    if (sp && sp.kind === "chatgpt2api" && Array.isArray(sp.members) && /codex/i.test(String(meta.model || ""))) {
+      sp.members.filter((m) => m && m.codexWin).forEach((m, i, list) => {
+        for (const w of m.codexWin.wins) {
+          metrics.push({ id: `gpt:${m.codexWin.id}:${w.kind || w.windowMin}`, kind: "pct", value: w.used, display: w.used, group: `w${w.windowMin || w.kind}`, windowMin: w.windowMin, label: `${quotaWindowLabel(w.windowMin) || w.label || "用量"}窗口`, account: list.length > 1 ? `账号 ${i + 1}` : "", resetAt: w.resetAt, at: m.codexWin.at, source: "模型助手 GPT2API 账号记录的 Codex 已用百分比", shared: true });
+        }
+      });
+    }
+    // 计量型号池（WorkBuddy 积分、灵犀积分、Qoder 额度…）：剩余的减少量就是消耗；账号数 / 模型数这类号池没有可比的消耗量
+    if (sp && (sp.type === "meter" || (!sp.type && quotaClamp01(sp.ratio) !== null)) && Number.isFinite(Number(sp.remain))) {
+      metrics.push({ id: `pool:${sp.kind || sp.id || "pool"}`, kind: "units", value: -Number(sp.remain), display: Number(sp.remain), unit: String(sp.unit || "额度"), label: `${sp.label || q.arenaKindLabel || "号池"}剩余`, at: Number(sp.updatedAt) || Number(q.fetchedAt) || 0, source: `模型助手号池余额差（${sp.label || q.arenaKindLabel || "号池"}）`, shared: true });
+    }
+    const cb = q.callerBudget;
+    if (cb) {
+      for (const [l, us, name] of [["dailyLimit", "dailyUsed", "每日"], ["weeklyLimit", "weeklyUsed", "每周"], ["monthlyLimit", "monthlyUsed", "每月"]]) {
+        const lim = Number(cb[l]);
+        if (!(lim > 0)) continue;
+        const used = Number(cb[us]) || 0;
+        metrics.push({ id: `budget:${l}`, kind: "budget", value: used / lim * 100, display: used, limit: lim, label: `调用方${name}预算`, at: Number(q.fetchedAt) || 0, source: `模型助手调用方预算（${cb.name || "调用方密钥"}）` });
+      }
+    }
+    return { providerName: providerName || String(q.arenaKindLabel || "模型助手"), metrics };
+  }
+  metrics.push(...costCodexMetrics(rl));
+  if (q && q.ok && q.remaining !== null && q.remaining !== void 0 && Number.isFinite(Number(q.remaining)) && !q.unlimited) {
+    metrics.push({ id: `bal:${q.currency || q.symbol || ""}`, kind: "money", value: -Number(q.remaining), display: Number(q.remaining), symbol: q.symbol || (q.currency === "USD" ? "$" : "¥"), currency: q.currency || "", label: "余额", at: Number(q.fetchedAt) || 0, source: `余额差（${q.source || "余额接口"}）`, shared: true });
+  }
+  return { providerName, metrics };
+}
+function costFmtPct(v) {
+  const n = Math.max(0, Number(v) || 0);
+  return `${Math.round(n * 10) / 10}%`;
+}
+function costFmtUnits(v) {
+  const n = Math.max(0, Number(v) || 0);
+  if (n >= 1e5) return quotaFmtNum(n);
+  if (n >= 100) return String(Math.round(n));
+  return String(Math.round(n * 100) / 100);
+}
+function costFmtMoney(v, sym) {
+  const n = Math.max(0, Number(v) || 0);
+  const s = sym || "¥";
+  if (n === 0) return `${s}0`;
+  if (n < 0.1) return `${s}${n.toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}`;
+  if (n < 1) return `${s}${n.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
+  return `${s}${n.toFixed(2)}`;
+}
+// base / now：buildCostMetrics 的结果；opts.startedAt：本轮开始时间（毫秒）。返回 { text, title, source, rows, metric } 或 null
+function diffCostMetrics(base, now, opts = {}) {
+  if (!base || !now || !Array.isArray(base.metrics) || !Array.isArray(now.metrics)) return null;
+  const startedAt = Number(opts.startedAt) || 0;
+  const pairs = [];
+  for (const m of now.metrics) {
+    const b = base.metrics.find((x) => x.id === m.id);
+    if (!b) continue;
+    pairs.push([b, m]);
+  }
+  const provider = now.providerName || base.providerName || "";
+  // 1) Codex 百分比窗口：重置时间一致（同一账号、同一窗口）才可比；先看最短的窗口，没动再看更长的；号池里多个账号动了就合计
+  const pct = pairs.filter(([, m]) => m.kind === "pct");
+  if (pct.length) {
+    const comparable = ([b, m]) => !b.resetAt || !m.resetAt || Math.abs(b.resetAt - m.resetAt) <= 3 * 60e3;
+    const groups = new Map();
+    for (const pr of pct) {
+      const g = pr[1].group || pr[1].id;
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(pr);
+    }
+    const ordered = [...groups.values()].sort((x, y) => (x[0][1].windowMin || Infinity) - (y[0][1].windowMin || Infinity));
+    let chosen = null;
+    for (const list of ordered) {
+      const moved = list.filter((pr) => comparable(pr) && pr[1].value - pr[0].value > 0);
+      if (moved.length) { chosen = { moved, sum: moved.reduce((acc, [b, m]) => acc + (m.value - b.value), 0), pick: moved[0][1] }; break; }
+    }
+    // 响应头是每次请求后立即回报的：本轮之后来过新读数却没变化，说明用量不到 1 个百分点
+    if (!chosen) {
+      for (const list of ordered) {
+        const fresh = list.find((pr) => comparable(pr) && pr[1].live && pr[1].at && pr[1].at >= startedAt);
+        if (fresh) { chosen = { moved: [], sum: 0, pick: fresh[1] }; break; }
+      }
+    }
+    if (chosen) {
+      const m = chosen.pick;
+      const rows = pct.map(([bb, mm]) => [
+        `${mm.account ? `${mm.account} · ` : ""}${mm.label}`,
+        comparable([bb, mm]) ? `已用 ${costFmtPct(bb.value)} → ${costFmtPct(mm.value)}` : `已重置（${costFmtPct(bb.value)} → ${costFmtPct(mm.value)}，不可比）`,
+        mm.resetAt > Date.now() ? `${quotaFmtTime(mm.resetAt)} 重置` : ""
+      ]);
+      if (chosen.moved.length > 1) rows.unshift(["合计", `${chosen.moved.length} 个账号`]);
+      return { kind: "pct", text: chosen.sum > 0 ? `${costFmtPct(chosen.sum)} 额度` : "<1% 额度", title: "实际额度消耗", provider, source: m.source, window: m.label, rows, metric: m.id, shared: !!m.shared };
+    }
+  }
+  // 2) 号池积分 / 额度
+  for (const [b, m] of pairs.filter(([, x]) => x.kind === "units")) {
+    const d = m.value - b.value;
+    if (!(d > 0)) continue;
+    return { kind: "units", text: `${costFmtUnits(d)} ${m.unit}`, title: "实际消耗", provider, source: m.source, rows: [[m.label, `${costFmtUnits(b.display)} → ${costFmtUnits(m.display)} ${m.unit}`]], metric: m.id, shared: true };
+  }
+  // 3) 调用方预算：取变化最大的那个窗口，按占预算百分比显示
+  const budgets = pairs.filter(([b, m]) => m.kind === "budget" && m.value - b.value > 0).sort((x, y) => (y[1].value - y[0].value) - (x[1].value - x[0].value));
+  if (budgets.length) {
+    const [b, m] = budgets[0];
+    return { kind: "budget", text: `${costFmtPct(m.value - b.value)} ${m.label.replace(/^调用方/, "")}`, title: "实际预算消耗", provider, source: m.source, rows: budgets.map(([bb, mm]) => [mm.label, `已用 ${quotaFmtNum(bb.display)} → ${quotaFmtNum(mm.display)} / ${quotaFmtNum(mm.limit)} tok`]), metric: m.id, shared: true };
+  }
+  // 4) 余额差（充值 / 赠金到账会让余额变大，这种情况不可比，不显示）
+  for (const [b, m] of pairs.filter(([, x]) => x.kind === "money")) {
+    const d = m.value - b.value;
+    if (!(d > 0) || !(m.at > startedAt)) continue;
+    return { kind: "money", text: costFmtMoney(d, m.symbol), title: "实际花费", provider, source: m.source, rows: [["余额", `${costFmtMoney(b.display, m.symbol)} → ${costFmtMoney(m.display, m.symbol)}`]], metric: m.id, shared: true };
+  }
+  return null;
+}
+// 提供商在响应用量里直接回报的花费（OpenRouter usage.cost 等，按美元）或积分：逐步累加，最准，优先于差值
+function reportedCostView(stats, providerName = "") {
+  if (!stats) return null;
+  if (Number(stats.costSteps) > 0) {
+    return { kind: "reported", text: costFmtMoney(stats.costUsd, "$"), title: "实际花费", provider: providerName, source: "响应用量 usage.cost（提供商回报，美元）", rows: [["回报步数", `${stats.costSteps} / ${stats.reportedSteps || stats.costSteps} 步`]], metric: "usage:cost" };
+  }
+  if (Number(stats.creditSteps) > 0) {
+    return { kind: "reported", text: `${costFmtUnits(stats.credits)} 积分`, title: "实际消耗", provider: providerName, source: "响应用量 credits（提供商回报）", rows: [["回报步数", `${stats.creditSteps} / ${stats.reportedSteps || stats.creditSteps} 步`]], metric: "usage:credits" };
+  }
+  return null;
+}
+
 export {
   OC_ARENA_CATEGORY_META,
   OC_QUICK_PROVIDER_PRESETS,
@@ -2079,5 +2255,8 @@ export {
   buildQuotaChipView,
   buildArenaPoolView,
   pollArenaPoolChanges,
-  onProviderQuotaChanged
+  onProviderQuotaChanged,
+  buildCostMetrics,
+  diffCostMetrics,
+  reportedCostView
 };
