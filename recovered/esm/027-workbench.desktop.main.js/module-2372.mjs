@@ -2772,7 +2772,7 @@ var ChatListItemRenderer = class extends Disposable {
       const head = append(card, $55(".oc-reply-task-head", { role: "button", tabindex: "0", "aria-expanded": String(expanded) }));
       const iconCls = isAwaiting ? "span.codicon.codicon-comment-discussion.oc-reply-task-icon" : allDone ? "span.codicon.codicon-pass-filled.oc-reply-task-icon" : isStopped ? "span.codicon.codicon-circle-slash.oc-reply-task-icon" : "span.codicon.codicon-loading.codicon-modifier-spin.oc-reply-task-icon";
       append(head, $55(iconCls, { "aria-hidden": "true" }));
-      append(head, $55("span.oc-reply-task-tag", void 0, isAwaiting ? "\u5F85\u56DE\u590D" : allDone ? "\u5DF2\u5B8C\u6210" : isStopped ? "\u5DF2\u505C\u6B62" : "\u8FDB\u884C\u4E2D"));
+      append(head, $55("span.oc-reply-task-tag", void 0, isAwaiting ? "\u5F85\u56DE\u590D" : allDone ? "\u5DF2\u5B8C\u6210" : isStopped ? (task.state === "cancelled" ? "\u5DF2\u53D6\u6D88" : "\u672A\u5B8C\u6210") : "\u8FDB\u884C\u4E2D"));
       const currentEl = append(head, $55("span.oc-reply-task-current", void 0, headline));
       currentEl.title = headline;
       const meter = append(head, $55(".oc-reply-task-meter"));

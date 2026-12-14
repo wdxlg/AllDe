@@ -619,6 +619,23 @@ var BridgeTaskStore = class {
       const reserved = this.tasks.get(this.currentByOwner.get(owner) ?? "");
       if (reserved?.state === "waiting_plan" && reserved.revision === 1 && !reserved.todos.length) previous = reserved;
     }
+    // taskcard-dedupe-20261215: one card per native Chat reply. A second new_task (or an implicit write after the reply's
+    // card was closed early) within the same reply updates / reopens that reply's card instead of minting another card,
+    // so the same goal never shows up as two "进行中" cards with different wording.
+    let sameTurnCard = false;
+    if (owner.startsWith("native-chat:") && input.handoff !== true && Array.isArray(todos) && todos.length) {
+      const turnCard = this.chatTurnCard(owner);
+      const idOk = input.task_id === void 0 || previous?.id === turnCard?.id;
+      if (turnCard && idOk && (input.new_task || !previous || previous.id === turnCard.id || (previous.state === "waiting_plan" && !previous.todos.length))) {
+        const notes = [];
+        if (input.new_task) { delete input.new_task; notes.push(`本轮回复已有任务卡 task_id=${turnCard.id}，这次 new_task 已按更新该卡处理（同一目标只保留一张任务卡；以后直接更新它，不要另建）`); }
+        if (isTerminal(turnCard.state)) notes.push("该卡此前已被标记结束，已重新打开同一张卡继续；步骤真正完成后再标记 completed");
+        if (input.overview_session_id && turnCard.overviewSessionId && this.resolveOverviewAlias(input.overview_session_id) !== turnCard.overviewSessionId) delete input.overview_session_id;
+        if (notes.length) this.addNote(owner, notes.join("；"));
+        previous = turnCard;
+        sameTurnCard = true;
+      }
+    }
     // task-card-multi-conv: an external write that names no card (no task_id, no resolvable overview_session_id, no card of
     // this connection) and is not new_task used to mint a fresh card silently. For stateless clients that meant a completion
     // landed on a NEW card while the real one stayed "running" forever. Refuse it instead of guessing; nothing is written.
@@ -655,7 +672,7 @@ var BridgeTaskStore = class {
     }
     const handingOff = !!previous && previous.owner !== owner;
     // Handing off a finished card reopens it for the successor (same card, same todos, same memory folder).
-    const reopening = handingOff && isTerminal(previous.state);
+    const reopening = (handingOff || sameTurnCard) && isTerminal(previous.state);
     if (handingOff && !todos.length && input.mode !== "patch") throw new Error("\u63A5\u73ED\u4E0D\u80FD\u7528\u7A7A replace \u6E05\u7A7A\u6E90\u4EFB\u52A1\uFF1B\u8BF7\u7528 mode=patch\uFF08\u53EF\u4E3A\u7A7A todos \u539F\u6837\u63A5\u7BA1\uFF09\u6216\u63D0\u4EA4\u5B8C\u6574\u8BA1\u5212\u3002");
     if (input.mode === "patch") {
       if (!previous) throw new Error("A patch requires an existing task.");
@@ -663,6 +680,7 @@ var BridgeTaskStore = class {
       todos = [...previous.todos.map((t) => patch.get(t.id) ?? t), ...todos.filter((t) => !previous.todos.some((old) => old.id === t.id))];
     }
     todos = parseBridgeTodos({ todos }, this.maxTodos);
+    if (sameTurnCard && reopening && todos.length === previous.todos.length && todos.every((todo, index) => todo.id === previous.todos[index].id && todo.title === previous.todos[index].title && todo.status === previous.todos[index].status)) return this.publicTask(previous);
     const complete = todos.length > 0 && todos.every((t) => t.status === "completed");
     if (this.outstandingForOwner(owner) && (complete || input.lifecycle === "completed")) {
       throw new Error("WAITING_FOR_USER_ANSWERS: 必须收到全部用户回答的 MCP 结果才能标记任务完成。");
@@ -673,7 +691,7 @@ var BridgeTaskStore = class {
       if (todos.length && unchanged) return this.publicTask(previous);
       if (explicit || input.mode === "patch" || input.expected_revision !== void 0) throw new Error("\u5DF2\u7ED3\u675F\u4EFB\u52A1\u5361\u4E0D\u80FD\u7EED\u5199\u6216\u91CD\u65B0\u6253\u5F00\uFF1B\u8BF7\u7528 new_task=true \u65B0\u5EFA\u4EFB\u52A1\u5361\uFF0C\u539F\u4EFB\u52A1\u4FDD\u6301\u539F\u6837\u3002");
       if (todos.length) previous = void 0;
-    } else if (previous && !explicit && input.expected_revision === void 0 && (previous.state === "blocked" || previous.state === "interrupted") && todos.some((todo) => !previous.todos.some((old) => old.id === todo.id))) {
+    } else if (previous && !sameTurnCard && !explicit && input.expected_revision === void 0 && (previous.state === "blocked" || previous.state === "interrupted") && todos.some((todo) => !previous.todos.some((old) => old.id === todo.id))) {
       // Implicit writes with new step IDs start a fresh card; explicit resume/handoff may grow the plan (4/7 -> 5/9).
       if (false && explicit || input.mode === "patch" || input.expected_revision !== void 0) throw new Error("\u5DF2\u963B\u585E\u6216\u4E2D\u65AD\u7684\u4EFB\u52A1\u5361\u4E0D\u80FD\u8FFD\u52A0\u65B0\u6B65\u9AA4\uFF1B\u8BF7\u7528 new_task=true \u65B0\u5EFA\u4EFB\u52A1\u5361\u3002\u539F\u6B65\u9AA4\u4ECD\u53EF\u7EE7\u7EED\u66F4\u65B0\u3002");
       previous = void 0;
@@ -697,7 +715,7 @@ var BridgeTaskStore = class {
     }
     if (!previous && !todos.length && !input.new_task) return void 0;
     // A reopened handoff stays running until the successor itself reports completion.
-    const state = reopening ? (complete && input.lifecycle === "completed" ? "completed" : input.lifecycle && input.lifecycle !== "completed" ? input.lifecycle : "running")
+    const state = reopening ? (complete && (input.lifecycle === "completed" || (sameTurnCard && input.lifecycle === void 0)) ? "completed" : input.lifecycle && input.lifecycle !== "completed" ? input.lifecycle : "running")
       : complete ? "completed" : !todos.length ? input.new_task ? "waiting_plan" : "cleared" : input.lifecycle ?? "running";
     const at = this.now();
     const removed = previous?.todos.filter((t) => !todos.some((next) => next.id === t.id)) ?? [];
@@ -1132,7 +1150,10 @@ var BridgeTaskStore = class {
     let live = [];
     // hark-duty-20261127: 只连了 MCP、没建任务卡的对话不再当成任务列出（ALLDE_SHOW_UNTRACKED=1 可恢复）
     try { if (globalThis.process?.env?.ALLDE_SHOW_UNTRACKED === "1") live = this.liveDialogueEntries(); } catch { live = []; }
-    return { taskId: this.selectedId, tasks: [...live, ...[...this.tasks.values()].filter(t => !t.displayDeleted).reverse().map((t) => this.publicTask(t))] };
+    // taskcard-dedupe-20261215: chat replies keep showing cards hidden by a newer task with their real final state
+    // (the renderer cache alone could hold a stale "running 0/N" snapshot forever).
+    const replyArchive = [...this.tasks.values()].filter((t) => t.displayDeleted && t.displayDeletedReason === "superseded" && Array.isArray(t.chatRequestIds) && t.chatRequestIds.length && t.todos?.length).slice(-48).map((t) => this.publicTask(t));
+    return { taskId: this.selectedId, tasks: [...live, ...[...this.tasks.values()].filter(t => !t.displayDeleted).reverse().map((t) => this.publicTask(t))], ...replyArchive.length ? { replyArchive } : {} };
   }
   /**
    * AllDe「任务」：正在调用工具、却还没用 set_todos 建卡（或只剩已完成旧卡）的外部 MCP 对话，
@@ -1326,6 +1347,19 @@ var BridgeTaskStore = class {
       changed = true;
     }
     return changed;
+  }
+  /** taskcard-dedupe-20261215: newest card of this native Chat owner bound to its active reply (request id). */
+  chatTurnCard(owner) {
+    const reqId = this.activeChatTurns?.get?.(owner)?.requestId;
+    if (!reqId) return void 0;
+    let best;
+    for (const t of this.tasks.values()) {
+      if (t.owner !== owner || t.state === "cleared" || t.state === "cancelled" || !t.todos?.length) continue;
+      if (!Array.isArray(t.chatRequestIds) || !t.chatRequestIds.includes(reqId)) continue;
+      if (t.displayDeleted && t.displayDeletedReason !== "superseded") continue;
+      if (!best || (t.creationSequence ?? 0) > (best.creationSequence ?? 0)) best = t;
+    }
+    return best;
   }
   ensureNativeChat(owner, model, title) {
     const nativeOwner = /^native-chat:(?:automation:)?([0-9a-f-]{36})$/i.exec(owner);

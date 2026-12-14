@@ -927,10 +927,17 @@ var AllDeChatTaskbarBadge = class extends Disposable {
     const cachedList = Array.isArray(entry?.tasks) ? entry.tasks : entry?.task ? [entry.task] : [];
     const byId = /* @__PURE__ */ new Map();
     for (const t of cachedList) if (t?.id && Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId)) byId.set(t.id, t);
+    // taskcard-dedupe-20261215: cards hidden by a newer task come back from the extension's replyArchive with their real state.
+    const archived = (Array.isArray(this._bridgeSnapshot?.replyArchive) ? this._bridgeSnapshot.replyArchive : [])
+      .filter((t) => t && Array.isArray(t.todos) && t.todos.length > 0 && Array.isArray(t.chatRequestIds) && t.chatRequestIds.includes(requestId));
+    for (const t of archived) byId.set(t.id, t);
     for (const t of live) byId.set(t.id, t);
     const list = [...byId.values()];
-    if (live.length) this._rememberReplyTasks(requestId, sessKey, list);
-    return list;
+    if (live.length || archived.length) this._rememberReplyTasks(requestId, sessKey, list);
+    // A cached card the extension no longer reports cannot still be running: show it as unfinished, never as a spinner.
+    if (!Array.isArray(snapTasks)) return list;
+    const seen = new Set([...live, ...archived].map((t) => t.id));
+    return list.map((t) => seen.has(t.id) || ["completed", "cancelled", "cleared", "blocked", "interrupted"].includes(t.state) ? t : { ...t, state: "interrupted" });
   }
   _loadReplyTaskCache() {
     if (this._replyTaskCache) return this._replyTaskCache;
@@ -989,8 +996,9 @@ var AllDeChatTaskbarBadge = class extends Disposable {
         this._bridgeSnapshot = snap;
         globalThis.__ocBridgeStatusSnapshot = snap;
         const digest = snap.tasks.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}:${(t.chatRequestIds ?? []).join(",")}:${(t.todos ?? []).map((td) => `${td.id}:${td.status}`).join(",")}:${(t.questions ?? []).map((q) => `${q.id ?? ""}:${q.status ?? ""}`).join(",")}`).join("|");
-        if (digest !== this._lastBridgeDigest) {
-          this._lastBridgeDigest = digest;
+        const ocArchDigest = digest + "#" + (Array.isArray(snap.replyArchive) ? snap.replyArchive.map((t) => `${t.id}:${t.revision ?? 0}:${t.state}`).join("|") : "");
+        if (ocArchDigest !== this._lastBridgeDigest) {
+          this._lastBridgeDigest = ocArchDigest;
           for (const fn of [...BRIDGE_TASK_LISTENERS]) safeCall(() => fn(), void 0);
           this._schedule(true);
         } else if (force) {
