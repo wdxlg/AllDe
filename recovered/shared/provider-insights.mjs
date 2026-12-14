@@ -970,6 +970,13 @@ if($env:ALLDE_DPAPI_KIND -eq 'antigravity'){
     $out+=@{ id=[string]$a.Id; name=(M $a.Email); tier=[string]$a.Tier; dis=[bool]$a.Disabled; vb=[bool]$a.ValidationBlocked; agy=$a.AgyLoggedIn; lu=(T $a.LastUsedUtc); lq=(T $a.LastQuotaRefreshUtc); cd=(T $a.CooldownUntilUtc); lim=$lims; grp=$grps; mod=$mods }
   }
   $res=@{ ok=1; accounts=$out }
+} elseif($env:ALLDE_DPAPI_KIND -like 'agent2api*'){
+  foreach($a in @($doc.accounts)){
+    if($a -eq $null){continue}
+    $nm=[string]$a.label; if(!$nm){$nm=[string]$a.name}; if(!$nm){$nm=[string]$a.email}; if(!$nm){$nm=[string]$a.id}
+    $out+=@{ id=[string]$a.id; prov=[string]$a.provider; en=($a.enabled -ne $false); name=(M $nm) }
+  }
+  $res=@{ ok=1; accounts=$out }
 } else {
   $cfg=$doc.Config
   foreach($a in @($doc.Accounts)){
@@ -995,7 +1002,10 @@ $json=$res | ConvertTo-Json -Depth 8 -Compress
 [Console]::Out.Write([regex]::Replace($json,'[^\x00-\x7F]',{ param($m) '\u{0:x4}' -f [int][char]$m.Value }))`;
 const ARENA_DPAPI_SPECS = {
   antigravity: { rel: ["antigravity", "data", "accounts.dpapi"], entropy: "ArenaCompanion.Antigravity.Accounts.v1" },
-  kiro: { rel: ["kiro", "accounts.dpapi"], entropy: "Arena.Kiro.v1" }
+  kiro: { rel: ["kiro", "accounts.dpapi"], entropy: "Arena.Kiro.v1" },
+  // hark-chat-quota-20261215: Agent2Api 插件账号（A2aStore accounts.dat，DPAPI + 固定 entropy）：只取 id / 提供商 / 启用 / 掩码名
+  "agent2api-web": { rel: ["plugins", "agent2api-data", "agent2api-web-providers", "accounts.dat"], entropy: "ArenaCompanion.agent2api.accounts.v1" },
+  "agent2api": { rel: ["plugins", "agent2api-data", "agent2api-providers", "accounts.dat"], entropy: "ArenaCompanion.agent2api.accounts.v1" }
 };
 let ARENA_DPAPI_B64 = "";
 function arenaDpapiRun(kind, file, entropy) {
@@ -1139,7 +1149,7 @@ function agServingView(set, ctx) {
   if (!list.length) return null;
   const eligible = list.filter((x) => x.eligible).sort((a, b) =>
     ((a.m.agy === false ? 1 : 0) - (b.m.agy === false ? 1 : 0)) || ((b.q ? b.q.pct : 50) - (a.q ? a.q.pct : 50)) || ((a.m.lastUsedAt || 0) - (b.m.lastUsedAt || 0)));
-  const status = (x) => [x.m.disabled ? "已停用" : "", x.m.blocked ? "需安全验证" : "", !x.m.disabled && !x.m.apiOn ? "API 关" : "", x.lim && !x.exhausted ? `限流 · ${quotaFmtFull(x.lim.until)} 恢复` : "", x.m.agy === false ? "agy 未登录" : ""].filter(Boolean).join(" · ");
+  const status = (x) => [x.m.disabled ? "已停用" : "", x.m.blocked ? "需安全验证" : "", !x.m.disabled && !x.m.apiOn ? "API 关" : "", x.lim && !x.exhausted ? quotaRateText(x.lim.until) : "", x.m.agy === false ? "agy 未登录" : ""].filter(Boolean).join(" · ");
   const shortRow = (x) => {
     const r = x.q ? quotaClamp01(x.q.pct / 100) : null;
     if (x.exhausted) return quotaExhaustedRow(x.m.name, x.exUntil, x.exKnown, status(x));
@@ -1241,7 +1251,7 @@ function readKiroAccountSet(tpDir) {
       id: String(a.id), name: String(a.name || "（未命名账号）"), known: !!a.has && limit > 0, used, limit, resetAt, plan: String(a.sub || ""),
       usable: !a.dis && on && inScope && !exhausted && !cooling,
       exhausted: ex && !a.dis && on, exUntil: Math.max(cdQuota ? cdUntil : 0, exhausted ? resetAt : 0),
-      status: [a.dis ? "已停用" : "", !a.dis && !on ? "API 关" : "", cooling && !cdQuota ? `限流 · ${quotaFmtFull(cdUntil)} 恢复` : "", !a.has && a.err ? "用量未查到" : ""].filter(Boolean).join(" · ")
+      status: [a.dis ? "已停用" : "", !a.dis && !on ? "API 关" : "", cooling && !cdQuota ? quotaRateText(cdUntil) : "", !a.has && a.err ? "用量未查到" : ""].filter(Boolean).join(" · ")
     };
   });
   return { kind: "kiro", label: "Kiro", routing: String(data.routing || "roundRobin"), members };
@@ -1290,7 +1300,7 @@ function readAwsAccountSet(tpDir) {
       monthly: mo, session: se, overage: ov, unit: "分钟",
       usable: !a.disabled && on && !a.needs_relogin && !cooling && !moEmpty,
       exhausted: ex && !a.disabled && on, exUntil: Math.max(cdQuota ? cdUntil : 0, moEmpty ? mo.resetAt || 0 : 0),
-      status: [a.disabled ? "已停用" : "", !a.disabled && !on ? "API 关" : "", a.needs_relogin ? "需重新登录" : "", cooling && !cdQuota ? `限流 · ${quotaFmtFull(cdUntil)} 恢复` : ""].filter(Boolean).join(" · ")
+      status: [a.disabled ? "已停用" : "", !a.disabled && !on ? "API 关" : "", a.needs_relogin ? "需重新登录" : "", cooling && !cdQuota ? quotaRateText(cdUntil) : ""].filter(Boolean).join(" · ")
     });
   }
   let sticky = "";
@@ -1418,16 +1428,66 @@ function readGeminiAccountSet(tpDir) {
   return { kind: "gemini", label: "Gemini", members };
 }
 
+// hark-chat-quota-20261215: Agent2Api（插件：agent2api/<提供商>/<模型>）。模型助手没有落盘的额度数字：
+//   usage.query 只在插件进程里实时调用（账号管理「查额度」，结果不落盘）；落盘的只有 A2aStore 的 cooldown.json
+//   （账号 id → { 模型或 *: 到期毫秒, "rate:<键>": 同值 = 短时限流, "unknown:<键>": 同值 = 额度用完但重置时间未知 }）。
+//   所以这里只显示真实的限制状态（额度用完 · 重置时间 / 限流 · 剩 N）；没有限制时隐藏，不显示账号数。
+const A2A_PACKS = [["agent2api-web-providers", "agent2api-web"], ["agent2api-providers", "agent2api"]];
+function readAgent2ApiAccountSet(tpDir) {
+  const members = [];
+  for (const [dir, spec] of A2A_PACKS) {
+    const base = path.join(tpDir, "plugins", "agent2api-data", dir);
+    if (!fs.existsSync(base)) continue;
+    const cd = safeReadJson(path.join(base, "cooldown.json")) || {};
+    const acc = arenaDpapiRead(spec, tpDir).data;
+    const list = acc && Array.isArray(acc.accounts) ? acc.accounts : null;
+    if (list) for (const a of list) members.push({ id: String(a.id || ""), prov: String(a.prov || "").toLowerCase(), enabled: a.en !== false, name: String(a.name || a.id || ""), cd: cd[a.id] || null, pack: dir });
+    else for (const [id, v] of Object.entries(cd)) members.push({ id, prov: "", enabled: true, name: id, cd: v, pack: dir, provUnknown: true });
+  }
+  return members.length ? { members } : null;
+}
+function a2aParseModel(model) {
+  const m = /(?:^|[：:\/])agent2api\/([^\/]+)\/(.+)$/i.exec(String(model || "").trim());
+  return m ? { prov: m[1].toLowerCase(), model: m[2].trim() } : { prov: "", model: "" };
+}
+function a2aLimitState(cd, model) {
+  if (!cd || typeof cd !== "object") return null;
+  const now = Date.now();
+  const star = Number(cd["*"]) || 0, mm = model ? Number(cd[model]) || 0 : 0;
+  const t = Math.max(star, mm);
+  if (!(t > now)) return null;
+  const key = mm >= star && model ? model : "*";
+  if (Number(cd["rate:" + key]) === t) return { kind: "rate", until: t };
+  return { kind: "quota", until: t, known: Number(cd["unknown:" + key]) !== t };
+}
+function agent2apiServingView(set, ctx) {
+  const pm = a2aParseModel(ctx.model);
+  const members = set.members.filter((m) => m.enabled && (m.provUnknown || !pm.prov || m.prov === pm.prov));
+  if (!members.length) return null;
+  const items = members.map((m) => ({ m, st: a2aLimitState(m.cd, pm.model) }));
+  const lim = items.filter((x) => x.st);
+  if (!lim.length) return null; // 没有限制状态：模型助手没有可显示的额度数字，隐藏
+  const name = `Agent2Api${pm.prov ? " · " + pm.prov : ""}`;
+  const rows = lim.slice(0, 8).map((x) => x.st.kind === "rate"
+    ? { label: x.m.name, value: quotaRateText(x.st.until), ratio: null, tone: "warn", sub: "" }
+    : quotaExhaustedRow(x.m.name, x.st.until, x.st.known));
+  const provKnown = !items.some((x) => x.m.provUnknown);
+  if (provKnown && lim.length < items.length) return { kind: "limit", ratio: null, tone: "warn", label: "部分受限", title: name, rows };
+  const rate = lim.filter((x) => x.st.kind === "rate").sort((a, b) => a.st.until - b.st.until)[0];
+  if (rate) return { kind: "limit", ratio: null, tone: "warn", label: quotaRateText(rate.st.until), title: name, rows };
+  const known = lim.filter((x) => x.st.known).sort((a, b) => a.st.until - b.st.until)[0];
+  return { kind: "limit", ratio: 0, tone: "err", label: "额度用完", title: `${name} · ${known ? quotaExhaustedText(known.st.until, true) : "额度用完 · 重置时间未知"}`, rows };
+}
 function readArenaAccountSets(tpDir, dataRoot) {
   const sets = {};
   if (!tpDir) return sets;
-  for (const [k, fn] of [["antigravity", () => readAgAccountSet(tpDir)], ["kiro", () => readKiroAccountSet(tpDir)], ["aws", () => readAwsAccountSet(tpDir)], ["hark", () => readHarkAccountSet(tpDir, dataRoot)], ["qoder", () => readQoderAccountSet(tpDir)], ["doubao", () => readDoubaoAccountSet(tpDir)], ["gemini", () => readGeminiAccountSet(tpDir)]]) {
+  for (const [k, fn] of [["antigravity", () => readAgAccountSet(tpDir)], ["kiro", () => readKiroAccountSet(tpDir)], ["aws", () => readAwsAccountSet(tpDir)], ["hark", () => readHarkAccountSet(tpDir, dataRoot)], ["qoder", () => readQoderAccountSet(tpDir)], ["doubao", () => readDoubaoAccountSet(tpDir)], ["gemini", () => readGeminiAccountSet(tpDir)], ["plugin", () => readAgent2ApiAccountSet(tpDir)]]) {
     try { const s = fn(); if (s) sets[k] = s; } catch {}
   }
   return sets;
 }
 // 这些模式只看单号额度（不再退回号池数字）；没有可显示的实际额度就隐藏
-const ARENA_ACCOUNT_KINDS = new Set(["antigravity", "kiro", "aws", "hark", "qoder", "doubao", "gemini", "official", "dia", "duck", "sesame", "sesamelite"]);
+const ARENA_ACCOUNT_KINDS = new Set(["antigravity", "kiro", "aws", "hark", "qoder", "doubao", "gemini", "official", "dia", "duck", "sesame", "sesamelite", "plugin"]);
 function buildArenaAccountView(kind, set, ctx) {
   if (!set || !Array.isArray(set.members) || !set.members.length) return null;
   if (kind === "antigravity") return agServingView(set, ctx);
@@ -1436,6 +1496,7 @@ function buildArenaAccountView(kind, set, ctx) {
   if (kind === "hark") return arenaPickServing("Hark", set.members, ctx, harkRows, null);
   if (kind === "qoder") return arenaPickServing("Qoder", set.members, ctx, qoderRows, null);
   if (kind === "doubao") return arenaPickServing("豆包", set.members, ctx, doubaoRows, null);
+  if (kind === "plugin") return agent2apiServingView(set, ctx); // hark-chat-quota-20261215
   if (kind === "gemini") return set.members.some((m) => m.usable) ? null : arenaNoneView("Gemini", set.members.slice(0, 6).map((m) => ({ label: m.name, value: "—", ratio: null, tone: "err", sub: m.status })));
   return null;
 }
@@ -2625,6 +2686,19 @@ function quotaFmtFull(ts) {
 function quotaExhaustedText(resetAt, known = true) {
   return Number(resetAt) > Date.now() && known !== false ? `额度用完 · ${quotaFmtFull(resetAt)} 重置` : "额度用完 · 重置时间未知";
 }
+// hark-chat-quota-20261215: 真正的短时限流统一「限流 · 剩 N 秒 / 分 / 小时」（同模型助手 QuotaExhaustRules.RateText 的口径），不写成冷却
+function quotaSpanText(ms) {
+  const sec = Math.max(1, Math.ceil(Number(ms) / 1000));
+  if (sec < 60) return `${sec} 秒`;
+  const min = Math.ceil(sec / 60);
+  if (min < 60) return `${min} 分`;
+  const h = Math.floor(min / 60), mm = min % 60;
+  return h < 48 ? (mm ? `${h} 小时 ${mm} 分` : `${h} 小时`) : `${Math.round(h / 24)} 天`;
+}
+function quotaRateText(until) {
+  const left = Number(until) - Date.now();
+  return left > 0 ? `限流 · 剩 ${quotaSpanText(left)}` : "限流";
+}
 function quotaExhaustedRow(label, resetAt, known = true, sub = "") {
   return { label, value: quotaExhaustedText(resetAt, known), ratio: 0, tone: "err", sub };
 }
@@ -2661,7 +2735,7 @@ function gptCodexAccountRow(m, st) {
   const rows = st.wins.map((w) => codexWinRow(w.windowMin, w.label, w.used, w.resetAt));
   const worst = worstRow(rows);
   const parts = [];
-  if (st.cooling) parts.push(st.coolUntil ? `限流 · ${quotaFmtFull(st.coolUntil)} 恢复` : "限流");
+  if (st.cooling) parts.push(st.coolUntil ? quotaRateText(st.coolUntil) : "限流");
   if (worst && worst.sub) parts.push(`${worst.label} ${worst.sub}`);
   const cr = gptCreditsText(m); if (cr) parts.push(cr);
   return {
@@ -2720,7 +2794,7 @@ function gptCodexPoolView(sp, ctx, chInfo) {
     const { m, st } = items[0];
     let rows = st.wins.map((w) => codexWinRow(w.windowMin, w.label, w.used, w.resetAt));
     if (ctx.codexRows && ctx.codexRows.length && Number(ctx.rl?.at) > (Number(m.codexWin?.at) || 0)) rows = ctx.codexRows; // 网关转发的响应头更新
-    if (st.cooling) rows.unshift({ label: "状态", value: st.coolUntil ? `限流 · ${quotaFmtFull(st.coolUntil)} 恢复` : "限流", ratio: null, tone: "warn", sub: "" });
+    if (st.cooling) rows.unshift({ label: "状态", value: st.coolUntil ? quotaRateText(st.coolUntil) : "限流", ratio: null, tone: "warn", sub: "" });
     if (m.codexCredits) rows.push({ label: "额外积分", value: m.codexCredits.unlimited ? "无限" : `剩余 ${quotaFmtAmt(m.codexCredits.balance)}`, ratio: null, tone: "", sub: "" });
     const worst = worstRow(rows) || null;
     const r1 = worst ? worst.ratio : ratio;
@@ -2758,27 +2832,30 @@ function gptWebPoolView(sp, ctx, chInfo) {
   const fOrder = ["image_gen", "deep_research", "file_upload", "paste_text_to_file", "reason"];
   const chips = [...feats.entries()].sort((a, b) => ((fOrder.indexOf(a[0]) + 99) % 99) - ((fOrder.indexOf(b[0]) + 99) % 99)).slice(0, 6).map(([k, v]) => ({ label: GPT_FEATURE_LABELS[k] || k, value: String(v) }));
   const r = quotaClamp01(ok.length / items.length);
-  const head = { label: "有额度账号", value: `${ok.length}/${items.length}`, ratio: null, tone: ok.length ? (ok.length < items.length ? "warn" : "ok") : "err", sub: "", segments: items.length <= 40 ? { ok: ok.length, warn: items.filter((x) => x.cooling).length, err: items.filter((x) => x.exhausted).length, off: 0 } : void 0, chips: chips.length ? chips : void 0 };
-  if (!head.segments) { delete head.segments; head.ratio = r; }
+  // hark-chat-quota-20261215: 不再显示「有额度账号 x/y」（账号数不是额度）；首行是可用号的网页功能剩余次数
+  const head = { label: featKey ? (GPT_FEATURE_LABELS[featKey] || "剩余") : "功能剩余", value: featKey ? String(feats.get(featKey) || 0) : (chips.length ? "" : "—"), ratio: null, tone: ok.length ? "" : "err", sub: "", chips: chips.length ? chips : void 0 };
   if (!head.chips) delete head.chips;
   const rows = [head];
   for (const x of items) {
     if (rows.length >= 8) break;
     const label = `${x.m.effPlan} · ${x.m.name}`;
     if (x.exhausted) rows.push(quotaExhaustedRow(label, x.exUntil, true));
-    else if (x.cooling) rows.push({ label, value: x.coolUntil ? `限流 · ${quotaFmtFull(x.coolUntil)} 恢复` : "限流", ratio: null, tone: "warn", sub: "" });
+    else if (x.cooling) rows.push({ label, value: x.coolUntil ? quotaRateText(x.coolUntil) : "限流", ratio: null, tone: "warn", sub: "" });
   }
   const title = ch === "image" ? "GPT 生图" : "GPT 网页";
   if (!ok.length) {
     const soon = items.filter((x) => x.exhausted && x.exUntil).sort((a, b) => a.exUntil - b.exUntil)[0];
     const allEx = items.every((x) => x.exhausted);
-    return { kind: "limit", ratio: 0, tone: "err", label: allEx ? "额度用完" : "无可用号", headline: allEx ? "额度用完" : "无可用账号", title: `${title} · ${allEx ? "额度用完" : "无可用账号"}${soon ? ` · 最早 ${quotaFmtFull(soon.exUntil)} 重置` : ""}`, rows: rows.slice(1) };
+    const rate = items.filter((x) => x.cooling && x.coolUntil).sort((a, b) => a.coolUntil - b.coolUntil)[0];
+    if (!allEx && rate) return { kind: "limit", ratio: null, tone: "warn", label: quotaRateText(rate.coolUntil), title: `${title} · ${quotaRateText(rate.coolUntil)}`, rows: rows.slice(1) };
+    return { kind: "limit", ratio: 0, tone: "err", label: allEx ? "额度用完" : "无可用号", headline: allEx ? "额度用完" : "无可用账号", title: `${title} · ${allEx ? (soon ? quotaExhaustedText(soon.exUntil, true) : "额度用完 · 重置时间未知") : "无可用账号"}`, rows: rows.slice(1) };
   }
-  if (ch === "image" && feats.has("image_gen")) {
-    const n = feats.get("image_gen");
-    return { kind: "accounts", ratio: r, tone: n > 0 ? quotaToneByRatio(r) : "err", label: `生图 ${n}`, title: `${title} · 有额度 ${ok.length}/${items.length} 号`, rows };
+  const tone = ok.length < items.length ? "warn" : "ok";
+  if (featKey) {
+    const n = feats.get(featKey) || 0;
+    return { kind: "count", ratio: null, tone: n > 0 ? tone : "err", label: `${GPT_FEATURE_LABELS[featKey] || "剩余"} ${n}`, title, rows };
   }
-  return { kind: "accounts", ratio: r, tone: quotaToneByRatio(r), label: `有额度 ${ok.length}/${items.length}`, title: `${title} · 有额度 ${ok.length}/${items.length} 号`, rows };
+  return { kind: "count", ratio: null, tone, label: "可用", headline: "可用", title, rows };
 }
 function creditMemberRow(m, label) {
   // hark-quota-adapt-20261215: 额度用完（积分剩 0，或网关记的限制 kind=quota）→「额度用完 · MM-dd HH:mm 重置」；其它限制 →「限流 · 恢复时间」
@@ -2786,7 +2863,7 @@ function creditMemberRow(m, label) {
   if (exQuota) return quotaExhaustedRow(label || m.name, m.limitedUntil || m.resetAt || 0, true, m.note || "");
   const r = m.known !== false && m.total > 0 ? quotaClamp01(m.remain / m.total) : null;
   const value = m.known === false ? "—" : m.total > 0 ? `${quotaFmtAmt(m.remain)} / ${quotaFmtAmt(m.total)}` : quotaFmtAmt(m.remain);
-  const sub = [m.limitedUntil ? `限流 · ${quotaFmtFull(m.limitedUntil)} 恢复` : "", m.note || ""].filter(Boolean).join(" · ");
+  const sub = [m.limitedUntil ? quotaRateText(m.limitedUntil) : "", m.note || ""].filter(Boolean).join(" · ");
   return { label: label || m.name, value, ratio: r, tone: m.usable === false ? "err" : r !== null ? quotaToneByRatio(r) : "", sub };
 }
 function creditServingView(sp, ctx) {
@@ -2919,9 +2996,21 @@ function buildQuotaChipView(insight, meta = {}) {
       return done({ kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: "Codex", rows: codexRows });
     }
     // 认不出服务账号（总密钥 + 不带分类前缀的模型）：只列各号池的数字
+    // hark-chat-quota-20261215: 各号池按同一套规则取实际额度（与选中对应模式的模型时额度指示一致），不再列账号数 / 已验模型数；没有实际额度的号池不列
     if (pools.length) {
-      const live = pools.filter((p) => Number(p.remain) > 0).length;
-      return done({ kind: "pool", ratio: null, tone: !live ? "err" : "", label: `号池 ${live}/${pools.length}`, title: "号池", rows: pools.map((p) => poolRowLean(p)) });
+      const rows = [];
+      for (const p of pools) {
+        let v = null;
+        try {
+          v = ARENA_ACCOUNT_KINDS.has(p.kind)
+            ? buildArenaAccountView(p.kind, q.accountSets ? q.accountSets[p.kind] : null, { model: "", lastPick: null })
+            : buildArenaServingView(p, { model: "", lastPick: null, region: "", rl, codexRows: [], kindLabel: p.label });
+        } catch { v = null; }
+        if (v) rows.push({ label: String(p.label || p.kind), value: String(v.label || ""), ratio: v.ratio ?? null, tone: v.tone || "", sub: "" });
+      }
+      if (!rows.length) return null;
+      const live = rows.filter((x) => x.tone !== "err").length;
+      return done({ kind: "pool", ratio: null, tone: !live ? "err" : "", label: `号池 有额度 ${live}/${rows.length}`, title: "模型助手号池 · 实际额度", rows });
     }
     return null;
   }

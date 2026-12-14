@@ -4696,7 +4696,7 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
           if (ocNext?.groupAllCooling && ocNext.groupExhaustedMessage) throw Object.assign(new Error(ocNext.groupExhaustedMessage), { cause: error2 });
           if (!ocNext?.groupMemberKey || ocTried.has(ocNext.groupMemberKey)) throw error2;
           output2.appendLine(`[native-chat] model group member ${ocKey} exhausted (${ocMarked.kind}: ${ocReason.slice(0, 200)}); switching to ${ocNext.groupMemberKey}`);
-          stream.progress(`${effectiveModel} ${ocMarked.kind === "rate" ? "被限流" : ocMarked.kind === "auth" ? "鉴权失败" : "额度用尽"}（${ocReason.slice(0, 80)}），换用第 ${ocNext.groupMemberRank} 名：${ocNext.model}`);
+          stream.progress(`${effectiveModel} ${ocMarked.kind === "rate" ? "限流" : ocMarked.kind === "auth" ? "鉴权失败" : "额度用完"}（${ocReason.slice(0, 80)}），换用第 ${ocNext.groupMemberRank} 名：${ocNext.model}`);
           effectiveRuntimeModel = ocNext;
           effectiveModel = ocNext.model;
         }

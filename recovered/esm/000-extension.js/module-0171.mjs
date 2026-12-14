@@ -2229,7 +2229,25 @@ function ocGroupExhaustion(error2) {
   if (status === void 0 && OC_GROUP_AUTH_RE.test(text2)) return { kind: "auth", status, retryAfterMs };
   return null;
 }
-var OC_GROUP_KIND_TEXT = { quota: "额度 / 余额用尽", rate: "被限流", auth: "密钥或额度鉴权失败" };
+var OC_GROUP_KIND_TEXT = { quota: "额度用完", rate: "限流", auth: "密钥或额度鉴权失败" };
+// hark-chat-quota-20261215: 成员状态文字与额度指示同一口径——额度用完写重置时间（上游没给时间写「重置时间未知」）；限流写「限流 · 剩 N」；不叫冷却
+function ocGroupSpanText(ms) {
+  const sec = Math.max(1, Math.ceil(ms / 1e3));
+  if (sec < 60) return `${sec} 秒`;
+  const min = Math.ceil(sec / 60);
+  return min < 60 ? `${min} 分` : `${Math.floor(min / 60)} 小时${min % 60 ? ` ${min % 60} 分` : ""}`;
+}
+function ocGroupStateText(h, now = Date.now()) {
+  if (!h || !(h.until > now)) return "";
+  if (h.kind === "quota") {
+    if (!h.resetKnown) return "额度用完 · 重置时间未知";
+    const d = new Date(h.until), p = (n) => String(n).padStart(2, "0");
+    return `额度用完 · ${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())} 重置`;
+  }
+  if (h.kind === "rate") return `限流 · 剩 ${ocGroupSpanText(h.until - now)}`;
+  if (h.kind === "auth") return `${OC_GROUP_KIND_TEXT.auth}，约 ${ocGroupTimeText(h.until)} 重试`;
+  return `暂不可用，约 ${ocGroupTimeText(h.until)} 重试`;
+}
 function ocGroupCooldownMs(kind, failures, retryAfterMs) {
   if (kind === "rate") return Math.min(OC_GROUP_RATE_COOLDOWN_CAP_MS, Math.max(retryAfterMs ?? 0, OC_GROUP_RATE_COOLDOWN_MS * 2 ** Math.max(0, failures - 1)));
   return Math.min(OC_GROUP_QUOTA_COOLDOWN_CAP_MS, Math.max(retryAfterMs ?? 0, OC_GROUP_QUOTA_COOLDOWN_MS * failures));
@@ -2242,10 +2260,10 @@ function ocGroupExhaustedMessage(group, picked, now = Date.now()) {
   const health = ocGroupHealth();
   const rows = picked.candidates.map((c) => {
     const h = health.get(c.key);
-    return `${c.member.model}${h && h.until > now ? `（${OC_GROUP_KIND_TEXT[h.kind] ?? "暂不可用"}，约 ${ocGroupTimeText(h.until)} 恢复）` : ""}`;
+    return `${c.member.model}${h && h.until > now ? `（${ocGroupStateText(h, now)}）` : ""}`;
   });
   const cond = [picked.level && picked.level !== OC_GROUP_EFFORT_ANY ? `思考强度「${ocGroupLevelLabel(picked.level, picked.derived.labels)}」` : "", picked.extrasOn.length ? `额外配置「${picked.extrasOn.join(" + ")}」` : ""].filter(Boolean).join("、");
-  return `模型分组「${ocModelGroupDisplayName(group)}」里${cond ? `符合${cond}的` : ""} ${rows.length} 个模型都已用尽额度或被限流：${rows.join("；")}。可以换一个思考强度 / 额外配置，等冷却结束，或在「模型提供商 → 模型分组」里重置冷却。`;
+  return `模型分组「${ocModelGroupDisplayName(group)}」里${cond ? `符合${cond}的` : ""} ${rows.length} 个模型都暂不可用（额度用完或限流）：${rows.join("；")}。可以换一个思考强度 / 额外配置，等额度重置 / 限流结束，或在「模型提供商 → 模型分组」里重置状态。`;
 }
 // 供原生对话与其他入口共用：记录成员失败 / 成功。failed 第三个参数是原始错误：只有额度类错误才冷却（不传错误时按旧规则冷却 5 分钟起）
 globalThis.__alldeModelGroupMark = {
@@ -2256,7 +2274,7 @@ globalThis.__alldeModelGroupMark = {
     const prev = ocGroupHealth().get(key);
     const failures = (prev?.failures ?? 0) + 1;
     const ms = kind.kind === "other" ? Math.min(OC_GROUP_FAIL_COOLDOWN_MS * failures, 30 * 60 * 1e3) : ocGroupCooldownMs(kind.kind, failures, kind.retryAfterMs);
-    const entry = { until: Date.now() + ms, failures, kind: kind.kind, status: kind.status, reason: String(reason ?? "").slice(0, 200), at: Date.now() };
+    const entry = { until: Date.now() + ms, failures, kind: kind.kind, status: kind.status, reason: String(reason ?? "").slice(0, 200), at: Date.now(), resetKnown: kind.kind === "quota" ? !!kind.retryAfterMs : void 0 }; // hark-chat-quota-20261215: 额度用完只有上游给了时间才算已知重置
     ocGroupHealth().set(key, entry);
     return entry;
   },
