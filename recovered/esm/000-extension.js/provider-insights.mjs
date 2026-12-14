@@ -526,6 +526,14 @@ function arenaApiSwitchReader(tpDir) {
   };
 }
 
+// quota-sync-all-20261214: 额度快照的更新时间（秒或毫秒）超过 30 分钟时给一句「最早 MM-dd HH:mm 更新」，让看的人知道这个数可能是旧的
+function arenaStaleText(oldestSecOrMs, minutes = 30) {
+  const t = Number(oldestSecOrMs) || 0;
+  if (t <= 0) return "";
+  const ms = t > 1e11 ? t : t * 1000;
+  return Date.now() - ms > minutes * 60 * 1000 ? `最早 ${quotaFmtTime(ms)} 更新` : "";
+}
+
 // 与模型助手 AccountApiSwitch.GptKey 一致：邮箱 → uid: → tok:
 function arenaGptSwitchKey(a) {
   const e = String(a?.email || "").trim().toLowerCase();
@@ -605,12 +613,15 @@ function readArenaAccountPools(tpDir, dataRoot) {
   const lxJson = safeReadJson(path.join(tpDir, "lingxi", "accounts.json"));
   const lxAccounts = Array.isArray(lxJson?.accounts) ? lxJson.accounts : Array.isArray(lxJson) ? lxJson : [];
   if (lxAccounts.length) {
-    let remain = 0, total = 0, enabled = 0, apiOff = 0, calls = 0, success = 0, nearestExpire = "";
+    let remain = 0, total = 0, enabled = 0, apiOff = 0, calls = 0, success = 0, nearestExpire = "", lxOldest = 0, lxLimited = 0;
     for (const acc of lxAccounts) {
       if (!acc || typeof acc !== "object") continue;
       if (acc.enabled === false) continue;
       if (apiOn && !apiOn("lx", acc.id)) { apiOff += 1; continue; }
       enabled += 1;
+      const lxAt = Number(acc.credit_at) || 0;
+      if (lxAt > 0 && (!lxOldest || lxAt < lxOldest)) lxOldest = lxAt;
+      if (/^(额度用完|限流)/.test(String(acc.last_error || ""))) lxLimited += 1;
       const bal = Number(acc.credit_balance ?? 0);
       const tot = Number(acc.credit_total ?? bal);
       if (Number.isFinite(bal)) remain += Math.max(0, bal);
@@ -635,7 +646,8 @@ function readArenaAccountPools(tpDir, dataRoot) {
       accounts: lxAccounts.length,
       healthyAccounts: enabled,
       apiOffAccounts: apiOff,
-      badge: !enabled && apiOff ? `API 全关（${apiOff} 号）` : `${enabled}/${lxAccounts.length} 可用${apiOff ? ` · ${apiOff} 号 API 关` : ""}${nearestExpire ? ` · 有效至 ${nearestExpire.slice(0, 10)}` : ""}`,
+      badge: !enabled && apiOff ? `API 全关（${apiOff} 号）` : `${enabled}/${lxAccounts.length} 可用${apiOff ? ` · ${apiOff} 号 API 关` : ""}${nearestExpire ? ` · 有效至 ${nearestExpire.slice(0, 10)}` : ""}${lxLimited ? ` · ${lxLimited} 号额度用完 / 限流` : ""}${arenaStaleText(lxOldest) ? ` · ${arenaStaleText(lxOldest)}` : ""}`,
+      updatedAt: lxOldest * 1000,
       calls,
       success
     });
@@ -645,22 +657,27 @@ function readArenaAccountPools(tpDir, dataRoot) {
   const dbAccounts = Array.isArray(dbJson) ? dbJson : Array.isArray(dbJson?.accounts) ? dbJson.accounts : [];
   if (dbAccounts.length) {
     const now = Date.now();
-    let enabled = 0, ready = 0, cooling = 0, dbApiOff = 0;
+    let enabled = 0, ready = 0, cooling = 0, dbApiOff = 0, dbBad = 0, dbQuota = 0;
     for (const a of dbAccounts) {
       if (!a || typeof a !== "object") continue;
       if (a.Enabled === false || a.enabled === false) continue;
       if (apiOn && !apiOn("db", a.Id ?? a.id)) { dbApiOff += 1; continue; }
       enabled += 1;
-      const lim = a.LimitedUntil || a.QuotaUntil || "";
-      const limTs = lim ? Date.parse(String(lim)) : 0;
-      if (limTs && Number.isFinite(limTs) && limTs > now) cooling += 1;
-      else ready += 1;
+      // quota-sync-all-20261214: 与模型助手账号列表同口径——Status ok / captcha（待验证）/ limited（限流，LimitedUntil 是秒）/ expired（登录失效）；
+      //   QuotaUntil 是「功能 → 恢复时间（秒）」，有未到期的项算部分额度用完（仍可用）。旧代码把这两个字段当日期字符串解析，永远判不出冷却。
+      const st = String(a.Status ?? a.status ?? "ok").trim().toLowerCase();
+      const toMs = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? (n > 1e11 ? n : n * 1000) : (v ? Date.parse(String(v)) || 0 : 0); };
+      const limitedUntil = toMs(a.LimitedUntil);
+      const qu = a.QuotaUntil && typeof a.QuotaUntil === "object" ? Object.values(a.QuotaUntil).map(toMs).filter((t) => t > now) : [];
+      if (st === "expired") dbBad += 1;
+      else if (st === "captcha" || (st === "limited" && (!limitedUntil || limitedUntil > now))) cooling += 1;
+      else { ready += 1; if (qu.length) dbQuota += 1; }
     }
     pools.push({
       id: "doubao",
       kind: "doubao",
       type: "accounts",
-      segments: { ok: ready, warn: cooling, err: 0, off: Math.max(0, dbAccounts.length - enabled) },
+      segments: { ok: ready, warn: cooling, err: dbBad, off: Math.max(0, dbAccounts.length - enabled) },
       apiOffAccounts: dbApiOff,
       label: "豆包账号池",
       unit: "账号",
@@ -671,7 +688,7 @@ function readArenaAccountPools(tpDir, dataRoot) {
       ratio: enabled > 0 ? ready / enabled : 0,
       accounts: dbAccounts.length,
       healthyAccounts: ready,
-      badge: `${ready} 就绪${cooling ? ` · ${cooling} 冷却中` : ""}${dbApiOff ? ` · ${dbApiOff} 号 API 关` : ""}`
+      badge: `${ready} 就绪${dbQuota ? ` · ${dbQuota} 号部分功能额度用完` : ""}${cooling ? ` · ${cooling} 限流 / 待验证` : ""}${dbBad ? ` · ${dbBad} 登录失效` : ""}${dbApiOff ? ` · ${dbApiOff} 号 API 关` : ""}`
     });
   }
 
@@ -708,7 +725,25 @@ function readArenaAccountPools(tpDir, dataRoot) {
 
   const agSync = safeReadJson(path.join(tpDir, "antigravity", "data", "synced_models.json"));
   const agList = Array.isArray(agSync) ? agSync : Array.isArray(agSync?.models) ? agSync.models : [];
-  if (agList.length) {
+  // quota-sync-all-20261214: 模型助手 v1900 起写 antigravity/data/quota-summary.json（账号库加密读不到）：按模型族给有额度账号数 / 平均剩余 / 最早重置
+  const agSum = safeReadJson(path.join(tpDir, "antigravity", "data", "quota-summary.json"));
+  const agFams = Array.isArray(agSum?.families) ? agSum.families.filter((f) => f && Number(f.accounts) > 0) : [];
+  if (agSum && Number(agSum.accounts) > 0) {
+    const ready = Number(agSum.apiOn ?? agSum.ready) || 0;
+    const famOk = agFams.filter((f) => Number(f.withQuota) > 0).length;
+    const nextReset = agFams.map((f) => Number(f.nextResetAt) || 0).filter((t) => t > 0 && agFams.some((x) => Number(x.withQuota) === 0)).sort((a, b) => a - b)[0] || 0;
+    const stale = arenaStaleText(agSum.oldestRefreshAt, 30);
+    pools.push({
+      id: "antigravity", kind: "antigravity", type: agFams.length ? "meter" : "count", label: "反重力账号池", unit: agFams.length ? "族有额度" : "号",
+      isFreePool: true,
+      remain: agFams.length ? famOk : ready, used: agFams.length ? agFams.length - famOk : 0, total: agFams.length || Number(agSum.accounts) || 0,
+      ratio: agFams.length ? (agFams.reduce((s, f) => s + (Number(f.avgPercent) || 0), 0) / agFams.length) / 100 : (ready ? 1 : 0),
+      accounts: Number(agSum.accounts) || 0, healthyAccounts: ready,
+      features: agFams.map((f) => ({ key: f.family, label: f.label || f.family, value: `${f.avgPercent}% · ${f.withQuota}/${f.accounts}` })),
+      badge: [`${ready}/${agSum.accounts} 号可用`, nextReset ? `${quotaFmtTime(nextReset * 1000)} 重置` : "", stale].filter(Boolean).join(" · "),
+      updatedAt: (Number(agSum.oldestRefreshAt) || 0) * 1000
+    });
+  } else if (agList.length) {
     pools.push({
       id: "antigravity",
       kind: "antigravity",
@@ -776,13 +811,14 @@ function readArenaAccountPools(tpDir, dataRoot) {
     const j = safeReadJson(path.join(tpDir, "infinall", "accounts.json"));
     const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
     if (arr.length) {
-      let ok = 0, bad = 0, off = 0, infApiOff = 0, credits = 0, free = 0, pro = 0;
+      let ok = 0, bad = 0, off = 0, infApiOff = 0, credits = 0, free = 0, pro = 0, infOldest = 0;
       for (const a of arr) {
         if (!a || typeof a !== "object") continue;
         if (a.enabled === false) { off += 1; continue; }
         if (a.invalid) { bad += 1; continue; }
         if (apiOn && !apiOn("if", a.id)) { off += 1; infApiOff += 1; continue; }
         ok += 1;
+        { const at = Number(a.credit_at) || 0; if (at > 0 && (!infOldest || at < infOldest)) infOldest = at; }
         credits += Math.max(0, Number(a.credit_total) || 0);
         free += Math.max(0, Number(a.credit_free) || 0);
         pro += Math.max(0, Number(a.credit_pro) || 0);
@@ -793,8 +829,40 @@ function readArenaAccountPools(tpDir, dataRoot) {
         accounts: arr.length, healthyAccounts: ok,
         segments: { ok, warn: 0, err: bad, off },
         apiOffAccounts: infApiOff,
-        amount: `${Math.round(credits)} 积分`,
-        badge: [!ok && infApiOff ? `API 全关（${infApiOff} 号）` : infApiOff ? `${infApiOff} 号 API 关` : "", pro ? `免费 ${Math.round(free)} · Pro ${Math.round(pro)}` : free && free < credits ? `其中免费 ${Math.round(free)}` : ""].filter(Boolean).join(" · ")
+        // quota-sync-all-20261214: 站点开着免费不限量活动时（模型助手 v1900 写 infinall/promo.json）与模型助手一样显示「无限」
+        amount: (() => { const pr = safeReadJson(path.join(tpDir, "infinall", "promo.json")); return pr?.unlimited ? `无限（${pr.tag ? pr.tag + " " : ""}活动，消耗 0 积分）` : `${Math.round(credits)} 积分`; })(),
+        updatedAt: infOldest * 1000,
+        badge: [!ok && infApiOff ? `API 全关（${infApiOff} 号）` : infApiOff ? `${infApiOff} 号 API 关` : "", pro ? `免费 ${Math.round(free)} · Pro ${Math.round(pro)}` : free && free < credits ? `其中免费 ${Math.round(free)}` : "", arenaStaleText(infOldest)].filter(Boolean).join(" · ")
+      });
+    }
+  }
+
+  // quota-sync-all-20261214: Kiro（模型助手 v1900 起写 kiro/quota-summary.json；账号库加密读不到）：只算启用且 API 开的账号的 Credits
+  {
+    const ks = safeReadJson(path.join(tpDir, "kiro", "quota-summary.json"));
+    const rows = Array.isArray(ks?.accounts) ? ks.accounts : [];
+    if (rows.length) {
+      let used = 0, limit = 0, ok = 0, exhausted = 0, cooling = 0, off = 0, apiOff = 0, unknown = 0, oldest = 0, nextReset = 0;
+      for (const r of rows) {
+        if (!r || typeof r !== "object") continue;
+        if (r.disabled) { off += 1; continue; }
+        if (r.apiOn === false) { off += 1; apiOff += 1; continue; }
+        if (!r.known) unknown += 1;
+        else { used += Math.max(0, Number(r.used) || 0); limit += Math.max(0, Number(r.limit) || 0); }
+        const up = Number(r.updatedAt) || 0; if (up > 0 && (!oldest || up < oldest)) oldest = up;
+        if (r.exhausted) { exhausted += 1; const rs = Number(r.resetAt) || 0; if (rs > 0 && (!nextReset || rs < nextReset)) nextReset = rs; }
+        else if (r.cooldownKind) cooling += 1;
+        else ok += 1;
+      }
+      const remain = Math.max(0, limit - used);
+      pools.push({
+        id: "kiro", kind: "kiro", type: limit > 0 ? "meter" : "accounts", label: "Kiro 账号池", unit: limit > 0 ? "Credits" : "号", isFreePool: false,
+        remain: limit > 0 ? Math.round(remain * 100) / 100 : ok, used: limit > 0 ? Math.round(used * 100) / 100 : exhausted + cooling,
+        total: limit > 0 ? Math.round(limit * 100) / 100 : rows.length, ratio: limit > 0 ? remain / limit : (rows.length ? ok / rows.length : 0),
+        accounts: rows.length, healthyAccounts: ok, apiOffAccounts: apiOff,
+        segments: { ok, warn: exhausted + cooling, err: 0, off },
+        badge: [!ok && !exhausted && !cooling && apiOff ? `API 全关（${apiOff} 号）` : `${ok}/${rows.length} 号可用`, exhausted ? `${exhausted} 号额度用完${nextReset ? `（${quotaFmtTime(nextReset * 1000)} 重置）` : ""}` : "", cooling ? `${cooling} 号冷却` : "", apiOff && (ok || exhausted || cooling) ? `${apiOff} 号 API 关` : "", unknown ? `${unknown} 号未查用量` : "", arenaStaleText(oldest)].filter(Boolean).join(" · "),
+        updatedAt: oldest * 1000
       });
     }
   }
@@ -936,6 +1004,7 @@ function arenaPoolFiles(tpDir, dataRoot) {
     path.join(tpDir, "official", "rate-limit.json"), path.join(tpDir, "antigravity", "data", "synced_models.json"),
     path.join(tpDir, "chatgpt2api", "data", "accounts.json"), path.join(tpDir, "infinall", "accounts.json"),
     path.join(tpDir, "gemini-web2api", "accounts.json"),
+    path.join(tpDir, "infinall", "promo.json"), path.join(tpDir, "antigravity", "data", "quota-summary.json"), path.join(tpDir, "kiro", "quota-summary.json"),
     ...["wb", "qd", "lx", "db", "if", "gpt", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
   ];
   if (dataRoot) f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
@@ -1834,6 +1903,7 @@ function poolRow(p) {
     row.ratio = r;
     row.tone = quotaToneByRatio(r);
   }
+  if (!row.chips && Array.isArray(p.features) && p.features.length) row.chips = p.features.slice(0, 6).map((f) => ({ label: f.label, value: String(f.value) }));
   return row;
 }
 
