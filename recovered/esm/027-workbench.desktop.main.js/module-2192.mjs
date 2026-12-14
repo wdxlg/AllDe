@@ -928,7 +928,23 @@ var ModelPickerWidget = class extends Disposable {
         const detail = this._selectedModel.metadata?.detail;
         const byDetail = detail ? same.filter((m) => m.metadata?.detail === detail) : [];
         // 同一提供商（重新导入后编号变了）还有这个模型就用它；没有的话换到其他还有同名模型的提供商
-        const repl = byDetail[0] ?? same[0];
+        let repl = byDetail[0] ?? same[0];
+        // allde-catalog-region-20261215: 模型助手 v1951 起 WorkBuddy / Qoder 只有国内 / 国外两个 API，旧整体模型名（无 @cn / @intl / @global）不再可用：
+        //   同名模型只在一个区域有 → 自动改绑到那个区域版（优先同一提供商）；两个区域都有 → 不猜，标出并提示改选
+        this._ocRegionHint = "";
+        if (!repl && /^(WorkBuddy|Qoder)[：:]|^(workbuddy|qoder)\//i.test(raw) && !/@(cn|intl|global)$/i.test(raw)) {
+          const regionOf = (r) => { const m = /@(cn|intl|global)$/i.exec(r); return m && r.slice(0, r.length - m[0].length).toLowerCase() === raw.toLowerCase() ? m[1].toLowerCase() : ""; };
+          const cands = pickerModelsNow.filter((m) => regionOf(ocRaw(m.identifier)));
+          const regions = [...new Set(cands.map((m) => regionOf(ocRaw(m.identifier))))];
+          if (regions.length === 1) {
+            const prov = String(this._selectedModel.identifier).split("::")[0];
+            repl = cands.find((m) => String(m.identifier).split("::")[0] === prov) ?? cands[0];
+          } else if (regions.length > 1) {
+            this._ocRegionHint = `${/^qoder/i.test(raw) ? "Qoder" : "WorkBuddy"} 已分国内 / 国外两个 API，请改选带 ${regions.map((r) => "@" + r).join(" / ")} 的同名模型`;
+          } else {
+            this._ocRegionHint = `${/^qoder/i.test(raw) ? "Qoder" : "WorkBuddy"} 整体 API 已停用，请改选国内或国外区域的模型`;
+          }
+        }
         if (repl) {
           this._ocRebinding = true;
           this._selectedModel = repl;
@@ -957,7 +973,7 @@ var ModelPickerWidget = class extends Disposable {
         labelEl.style.overflow = "hidden";
         labelEl.style.textOverflow = "ellipsis";
         labelEl.style.whiteSpace = "nowrap";
-        labelEl.title = this._selectedModel ? (isSelectedGone ? `${modelLabel} \xB7 该模型已不存在或已下线（点击可切换到其他模型）` : `${modelLabel}${this._selectedModel.metadata.detail ? " \xB7 " + this._selectedModel.metadata.detail : ""}`) : modelLabel;
+        labelEl.title = this._selectedModel ? (isSelectedGone ? `${modelLabel} \xB7 ${this._ocRegionHint || "该模型已不存在或已下线"}（点击可切换到其他模型）` : `${modelLabel}${this._selectedModel.metadata.detail ? " \xB7 " + this._selectedModel.metadata.detail : ""}`) : modelLabel;
       }
       nameChildren.push(labelEl);
     }

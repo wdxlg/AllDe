@@ -812,8 +812,9 @@ function ocDpapiBatch(items) {
 }
 // Fix 38: Arena 模型助手导入只镜像助手当前显示的内容——设置 → API 里的分类密钥卡片（不含地区子密钥）+ 设置 → 模型里启用的第三方提供商；
 // 模型列表取运行中助手的 /v1/models（按各分类密钥），助手未运行时才用它保存的列表；不再把旧路径 / 内置镜像 / 空分类都列出来。
-var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "official", "kiro", "workbuddy", "workbuddy-cn", "workbuddy-intl", "qoder", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "sesame", "sesamelite", "hark", "plugin"];
-var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", official: "官方", kiro: "Kiro", workbuddy: "WorkBuddy", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国际版", qoder: "Qoder", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国际版", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
+var OC_ARENA_KINDS = ["client", "conversation", "pool", "external", "chatgpt2api", "antigravity", "official", "kiro", "workbuddy-cn", "workbuddy-intl", "qoder-cn", "qoder-global", "doubao", "duck", "aws", "lingxi", "sesame", "sesamelite", "hark", "plugin"];
+var OC_ARENA_LABELS = { client: "客户端", conversation: "对话", pool: "模型池", external: "导入的模型", chatgpt2api: "GPT2API", antigravity: "反重力", official: "官方", kiro: "Kiro", "workbuddy-cn": "WorkBuddy 国内版", "workbuddy-intl": "WorkBuddy 国外", "qoder-cn": "Qoder 国内版", "qoder-global": "Qoder 国外", doubao: "豆包", duck: "Duck", aws: "AWS", lingxi: "灵犀", sesame: "Sesame", sesamelite: "Sesame Lite", hark: "Hark", plugin: "插件", dia: "Dia" /* arena-autodetect-20261206-label */ };
+var OC_ARENA_LEGACY_SKIP = /* @__PURE__ */ new Set(["workbuddy", "qoder"]);
 function ocArenaEnabledModels(p) {
   return [...new Set((Array.isArray(p?.Models) ? p.Models : []).filter((m) => m && m.Enabled !== false).map((m) => String(m.ModelId || m.Id || "").trim()).filter(Boolean))];
 }
@@ -859,7 +860,8 @@ function ocDetectArenaRoot(found, r) {
     targets.push({ name: brand + " · 全局 API", baseUrl, arenaKind: "all", saved: [] }); jobs.push({ c: g.encryptedApiKey || "", e: "" });
     const ciphers = { ...(g.encryptedRegionApiKeys || {}), ...(g.encryptedCategoryApiKeys || {}) };
     // arena-autodetect-20261206-kinds: 除内置分类外，助手新增的分类密钥也自动识别（无需更新 AllDe）
-    const ocKinds = [...new Set([...OC_ARENA_KINDS, ...Object.keys(ciphers).filter((k) => /^[a-z0-9][a-z0-9_-]{0,40}$/i.test(k))])];
+    // allde-catalog-region-20261215: workbuddy / qoder 整体密钥（合并国内 / 国外）已被模型助手停用（403、模型列表为空），不再导入
+    const ocKinds = [...new Set([...OC_ARENA_KINDS, ...Object.keys(ciphers).filter((k) => /^[a-z0-9][a-z0-9_-]{0,40}$/i.test(k))])].filter((k) => !OC_ARENA_LEGACY_SKIP.has(k));
     for (const kind of ocKinds) {
       const c = ciphers[kind];
       const cipher = typeof c === "string" ? c : c?.encryptedApiKey || c?.cipher || "";

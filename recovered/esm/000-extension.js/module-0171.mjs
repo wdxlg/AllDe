@@ -4,7 +4,7 @@
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 import { normalizeOpenAIBaseUrl } from "./module-0172.mjs";
 import { geminiToolSchema, isGeminiStyleTarget, isToolSchemaRejection, restoreGeminiArguments } from "./gemini-schema.mjs";
-import { arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
+import { arenaCategoryLabel, recognizeProvider, arenaRegionModelCandidates } from "./provider-catalog.mjs";
 import { recordAllDeModelUsage, recordAllDeRateLimits } from "./provider-insights.mjs";
 import { DEFAULT_REASONING_EFFORTS, REASONING_EFFORTS, THINKING_MODES, codexReasoningEfforts, codexReasoningFallback, genericReasoningPickerValues, resolveGenericReasoningOverride } from "./module-0176.mjs";
 import { DEEPSEEK_CONTEXT_WINDOW_TOKENS, DEEPSEEK_DEFAULT_REASONING_EFFORT, DEEPSEEK_MAX_OUTPUT_TOKENS, DEEPSEEK_REASONING_EFFORTS, isOfficialDeepSeekApiBaseUrl, normalizeOfficialDeepSeekApiBaseUrl, resolveDeepSeekThinkingEffort } from "./module-0173.mjs";
@@ -2503,6 +2503,26 @@ var AllDeLanguageModelProvider = class {
           const hits = tail ? [...this.runtimeModels.keys()].filter((k) => k.startsWith("managed-") && k.endsWith(tail) && k !== normalizedId) : [];
           if (hits.length) resolved = this.runtimeModels.get(hits[0]);
         }
+        // allde-catalog-region-20261215: 旧的 WorkBuddy / Qoder 整体模型（无区域后缀，模型助手 v1951 起 403）→ 同名模型只在一个区域有时改绑到该区域版（优先同一提供商）
+        if (!resolved && normalizedId.includes(MODEL_ID_SEPARATOR)) {
+          const sep = normalizedId.indexOf(MODEL_ID_SEPARATOR);
+          let rawTail = normalizedId.slice(sep + MODEL_ID_SEPARATOR.length);
+          try { rawTail = decodeURIComponent(rawTail); } catch {}
+          const cands = arenaRegionModelCandidates(rawTail);
+          if (cands.length) {
+            const keys = [...this.runtimeModels.keys()];
+            const byRegion = new Map();
+            for (const c of cands) {
+              const ks = keys.filter((k) => { const i = k.indexOf(MODEL_ID_SEPARATOR); if (i < 0) return false; let t = k.slice(i + MODEL_ID_SEPARATOR.length); try { t = decodeURIComponent(t); } catch {} return t.toLowerCase() === c.modelId.toLowerCase(); });
+              if (ks.length) byRegion.set(c.region, ks);
+            }
+            if (byRegion.size === 1) {
+              const ks = [...byRegion.values()][0];
+              const prov = normalizedId.slice(0, sep);
+              resolved = this.runtimeModels.get(ks.find((k) => k.startsWith(prov + MODEL_ID_SEPARATOR)) || ks[0]);
+            }
+          }
+        }
         if (!resolved && normalizedId.includes(MODEL_ID_SEPARATOR)) return void 0;
         resolved = await this.legacyRuntimeModel(normalizedId);
       }
@@ -2524,13 +2544,17 @@ var AllDeLanguageModelProvider = class {
     const curModel = String(cfg.get("model.name", "") || "").trim();
     const out = [];
     let defaultIndex = -1;
+    // allde-catalog-region-20261215: 模型助手已有区域版 WorkBuddy / Qoder 模型（…@cn / @intl / @global）时，旧整体提供商（整体密钥，调用 403）的模型不再列出，
+    //   之前选中的旧模型由 resolve 时的「同名模型改绑」接到区域版；模型助手还是旧版（没有区域模型）时照常列出
+    const ocHasRegionModels = providers.some((p) => p.models.some((m) => /^(WorkBuddy|Qoder)[：:].*@(cn|intl|global)$|^(workbuddy|qoder)\/.*@(cn|intl|global)$/i.test(String(m || "").trim())));
     for (const p of providers) {
       const namespace = "managed-" + String(p.id).replace(/[^A-Za-z0-9_-]/g, "-");
       deleteRuntimeModelsForNamespace(this.runtimeModels, namespace);
       let apiKey = "";
       try { apiKey = await this.context.secrets.get(`allde.provider.${p.id}.apiKey`) || ""; } catch {}
       const base = this.configuredRuntimeBase({ baseUrl: p.baseUrl, apiKey, protocol: p.protocol });
-      const rec = recognizeProvider({ baseUrl: p.baseUrl, apiKey, name: p.name, source: p.source, models: p.models });
+      const rec = recognizeProvider({ id: p.id, baseUrl: p.baseUrl, apiKey, name: p.name, source: p.source, models: p.models });
+      if (rec.arenaLegacyWhole && ocHasRegionModels) continue;
       const groupName = String(p.name || p.baseUrl).trim();
       const sameBase = String(p.baseUrl).trim().replace(/\/+$/, "") === curBase;
       const metaMap = p.modelMeta && typeof p.modelMeta === "object" ? p.modelMeta : {};

@@ -15,6 +15,8 @@ import {
   arenaCategoryLabel,
   arenaScopeBaseKind,
   detectArenaModelPrefixKind,
+  arenaModelRegion,
+  isArenaLegacyWholeKind,
   parseUrlParts,
   recognizeProvider
 } from "./provider-catalog.mjs";
@@ -1371,6 +1373,18 @@ function readQoderAccountSet(tpDir) {
   const raw = safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json"));
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const apiOn = arenaApiSwitchReader(tpDir);
+  // allde-catalog-region-20261215: 账号区域读 qoder\accounts\<id>.json 的 region（与 QoderStore.NormalizeRegion 一致：cn 以外都算 global）
+  const regionOf = new Map();
+  try {
+    const adir = path.join(tpDir, "qoder", "accounts");
+    for (const f of fs.readdirSync(adir)) {
+      if (!/\.json$/i.test(f)) continue;
+      const a = safeReadJson(path.join(adir, f));
+      if (!a || typeof a !== "object") continue;
+      const rg = String(a.region || "").trim().toLowerCase() === "cn" ? "cn" : "global";
+      for (const k of [a.id, f.replace(/\.json$/i, "")]) if (k) regionOf.set(String(k), rg);
+    }
+  } catch {}
   const members = [];
   for (const [id, v] of Object.entries(raw)) {
     if (!v || typeof v !== "object") continue;
@@ -1379,7 +1393,7 @@ function readQoderAccountSet(tpDir) {
     const addon = meter(v.addon);
     const on = !apiOn || apiOn("qd", id);
     const empty = (user ? user.remain : 0) + (addon ? addon.remain : 0) <= 0 && !!(user || addon);
-    members.push({ id, name: arenaTraceMask(v.email || v.name || id), user, addon, usable: on && !v.error && !empty, exhausted: empty && on, exUntil: 0, status: [!on ? "API 关" : "", v.error ? "查询失败" : ""].filter(Boolean).join(" · ") });
+    members.push({ id, region: regionOf.get(id) || (v.region ? (String(v.region).toLowerCase() === "cn" ? "cn" : "global") : ""), name: arenaTraceMask(v.email || v.name || id), user, addon, usable: on && !v.error && !empty, exhausted: empty && on, exUntil: 0, status: [!on ? "API 关" : "", v.error ? "查询失败" : ""].filter(Boolean).join(" · ") });
   }
   return members.length ? { kind: "qoder", label: "Qoder", members } : null;
 }
@@ -1494,7 +1508,12 @@ function buildArenaAccountView(kind, set, ctx) {
   if (kind === "kiro") return kiroServingView(set, ctx);
   if (kind === "aws") return awsServingView(set, ctx);
   if (kind === "hark") return arenaPickServing("Hark", set.members, ctx, harkRows, null);
-  if (kind === "qoder") return arenaPickServing("Qoder", set.members, ctx, qoderRows, null);
+  if (kind === "qoder") {
+    // allde-catalog-region-20261215: 只看所选区域（国内 / 国外）的号；该区域没有号就隐藏，不退回整体
+    const rg = String(ctx.region || "");
+    const ms = rg ? set.members.filter((m) => m.region === rg) : set.members;
+    return ms.length ? arenaPickServing(ctx.kindLabel || "Qoder", ms, ctx, qoderRows, null) : null;
+  }
   if (kind === "doubao") return arenaPickServing("豆包", set.members, ctx, doubaoRows, null);
   if (kind === "plugin") return agent2apiServingView(set, ctx); // hark-chat-quota-20261215
   if (kind === "gemini") return set.members.some((m) => m.usable) ? null : arenaNoneView("Gemini", set.members.slice(0, 6).map((m) => ({ label: m.name, value: "—", ratio: null, tone: "err", sub: m.status })));
@@ -2868,7 +2887,7 @@ function creditMemberRow(m, label) {
 }
 function creditServingView(sp, ctx) {
   const all = Array.isArray(sp.members) ? sp.members : [];
-  const members = ctx.region ? all.filter((m) => !m.realm || m.realm === ctx.region) : all;
+  const members = ctx.region ? all.filter((m) => m.realm === ctx.region) : all; // allde-catalog-region-20261215: 只算该区域的号
   if (!members.length) return null;
   const usable = members.filter((m) => m.usable);
   const name = ctx.kindLabel || sp.label;
@@ -2974,6 +2993,12 @@ function buildQuotaChipView(insight, meta = {}) {
     }
     // hark-quota-serving-20261214: 分类密钥按密钥找号池；总密钥 / 调用方密钥按模型前缀（WorkBuddy：、GPT：…）找号池。
     // hark-quota-accounts-20261214: 分类密钥但该分类没有号池（Kiro / AWS / Hark…）时按密钥的分类
+    // allde-catalog-region-20261215: WorkBuddy / Qoder 按区域分号池——区域先看模型 ID 后缀（@cn / @intl / @global），再看密钥的区域；
+    //   旧整体密钥 / 不带区域的旧模型名（模型助手已停用整体 API）不显示额度，不退回合并两区的整体数字
+    const modelKind = detectArenaModelPrefixKind(base.model);
+    const region = arenaModelRegion(base.model) || String(q.region || "");
+    if (isArenaLegacyWholeKind(q.arenaKind) || (!region && isArenaLegacyWholeKind(modelKind) && !q.scopedPool)) return null;
+    const regionLabel = region ? (OC_ARENA_CATEGORY_META[modelKind]?.region === region ? OC_ARENA_CATEGORY_META[modelKind].label : q.arenaKindLabel) : "";
     const keyKind0 = q.arenaBaseKind ? arenaScopeBaseKind(q.arenaBaseKind) : "";
     const keyKind = keyKind0 && ARENA_ACCOUNT_KINDS.has(keyKind0) ? keyKind0 : "";
     const poolKind = q.scopedPool ? q.scopedPool.kind : (keyKind || arenaPoolKindForModel(base.model));
@@ -2981,14 +3006,15 @@ function buildQuotaChipView(insight, meta = {}) {
     // 网关追踪的最近一次「选中」：只认同一号池、24 小时内的记录
     const lpRaw = q.lastPicks ? ((arenaScopeBaseKind(q.arenaKind) === poolKind && q.lastPicks[q.arenaKind]) || q.lastPicks[poolKind] || null) : null;
     const lastPick = lpRaw && Number(lpRaw.at) > Date.now() - 24 * 3600e3 ? lpRaw : null;
-    const kindLabel = q.scopedPool ? (q.arenaKindLabel || sp?.label) : (sp?.label || q.arenaKindLabel);
+    const kindLabel = (poolKind === "workbuddy" || poolKind === "qoder") && regionLabel ? regionLabel : q.scopedPool ? (q.arenaKindLabel || sp?.label) : (sp?.label || q.arenaKindLabel);
+    if ((poolKind === "workbuddy" || poolKind === "qoder") && !region) return null;
     // hark-quota-accounts-20261214: 号池模式只显示服务账号的实际额度；没有就隐藏（不退回号池数字）
     if (ARENA_ACCOUNT_KINDS.has(poolKind)) {
-      const av = buildArenaAccountView(poolKind, q.accountSets ? q.accountSets[poolKind] : null, { model: base.model, lastPick });
+      const av = buildArenaAccountView(poolKind, q.accountSets ? q.accountSets[poolKind] : null, { model: base.model, lastPick, region, kindLabel });
       return av ? done(av) : null;
     }
     if (sp) {
-      const served = buildArenaServingView(sp, { model: base.model, lastPick, region: q.region || "", rl, codexRows, kindLabel });
+      const served = buildArenaServingView(sp, { model: base.model, lastPick, region, rl, codexRows, kindLabel });
       return served ? done(served) : null; // 对上了号池但没有实际额度数据：隐藏
     }
     if (codexRows.length) {
@@ -3000,13 +3026,18 @@ function buildQuotaChipView(insight, meta = {}) {
     if (pools.length) {
       const rows = [];
       for (const p of pools) {
-        let v = null;
-        try {
-          v = ARENA_ACCOUNT_KINDS.has(p.kind)
-            ? buildArenaAccountView(p.kind, q.accountSets ? q.accountSets[p.kind] : null, { model: "", lastPick: null })
-            : buildArenaServingView(p, { model: "", lastPick: null, region: "", rl, codexRows: [], kindLabel: p.label });
-        } catch { v = null; }
-        if (v) rows.push({ label: String(p.label || p.kind), value: String(v.label || ""), ratio: v.ratio ?? null, tone: v.tone || "", sub: "" });
+        // allde-catalog-region-20261215: WorkBuddy / Qoder 按区域各一行（没有该区域账号的那行不列）
+        const regs = p.kind === "workbuddy" ? [["cn", "workbuddy-cn"], ["intl", "workbuddy-intl"]] : p.kind === "qoder" ? [["cn", "qoder-cn"], ["global", "qoder-global"]] : [["", ""]];
+        for (const [rg, rk] of regs) {
+          const lbl = rk ? OC_ARENA_CATEGORY_META[rk].label : String(p.label || p.kind);
+          let v = null;
+          try {
+            v = ARENA_ACCOUNT_KINDS.has(p.kind)
+              ? buildArenaAccountView(p.kind, q.accountSets ? q.accountSets[p.kind] : null, { model: "", lastPick: null, region: rg, kindLabel: lbl })
+              : buildArenaServingView(p, { model: "", lastPick: null, region: rg, rl, codexRows: [], kindLabel: lbl });
+          } catch { v = null; }
+          if (v) rows.push({ label: lbl, value: String(v.label || ""), ratio: v.ratio ?? null, tone: v.tone || "", sub: "" });
+        }
       }
       if (!rows.length) return null;
       const live = rows.filter((x) => x.tone !== "err").length;
