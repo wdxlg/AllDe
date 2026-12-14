@@ -499,6 +499,51 @@ function arenaThirdPartyDir(dataRoot) {
   return "";
 }
 
+// hark-quota-apiswitch-20261214：模型助手 v1717 起每个账号有独立的「API 开关」（数据\第三方\API开关\<模式>.json = 开着的账号键，小写），
+// 网关选号只用「启用 + API 开」的账号。号池额度原来按缓存里所有账号相加（含 API 关的、已删除账号的残留缓存），会把用不到的额度算进来。
+// 只读：<模式>.json 里有 = 开；没有但从没见过且本模式「新实例默认开」= 开（网关第一次见到时会自动打开）；其余 = 关。
+// 没有 API开关 目录（v1717 之前的老版本）时不过滤。
+function arenaApiSwitchReader(tpDir) {
+  const dir = tpDir ? path.join(tpDir, "API开关") : "";
+  if (!dir || !fs.existsSync(dir)) return null;
+  const defaults = safeReadJson(path.join(dir, "新实例默认.json")) || {};
+  const cache = new Map();
+  const load = (mode) => {
+    if (!cache.has(mode)) {
+      const on = safeReadJson(path.join(dir, mode + ".json"));
+      const known = safeReadJson(path.join(dir, mode + ".known.json"));
+      const norm = (arr) => new Set((Array.isArray(arr) ? arr : []).map((k) => String(k || "").trim().toLowerCase()).filter(Boolean));
+      cache.set(mode, { on: norm(on), known: norm(known), knownBroken: known != null && !Array.isArray(known), def: defaults?.[mode] === true });
+    }
+    return cache.get(mode);
+  };
+  return (mode, key) => {
+    const k = String(key || "").trim().toLowerCase();
+    if (!k) return false;
+    const e = load(mode);
+    if (e.on.has(k)) return true;
+    return e.def && !e.knownBroken && !e.known.has(k);
+  };
+}
+
+// 与模型助手 AccountApiSwitch.GptKey 一致：邮箱 → uid: → tok:
+function arenaGptSwitchKey(a) {
+  const e = String(a?.email || "").trim().toLowerCase();
+  if (e) return e;
+  const u = String(a?.user_id || "").trim().toLowerCase();
+  if (u) return "uid:" + u;
+  const t = String(a?.access_token || "").trim();
+  return t ? "tok:" + t : "";
+}
+
+// 按 API 开关筛掉号池额度缓存里的账号；返回 { map, off }
+function filterQuotaMapByApi(obj, apiOn, mode) {
+  if (!apiOn || !obj || typeof obj !== "object" || Array.isArray(obj)) return { map: obj, off: 0 };
+  const map = {}; let off = 0;
+  for (const [k, v] of Object.entries(obj)) { if (apiOn(mode, k)) map[k] = v; else off += 1; }
+  return { map, off };
+}
+
 function parseArenaQuotaCacheMap(obj, label) {
   if (!obj || typeof obj !== "object") return null;
   const entries = Array.isArray(obj) ? obj : Object.values(obj);
@@ -541,26 +586,31 @@ function parseArenaQuotaCacheMap(obj, label) {
 function readArenaAccountPools(tpDir, dataRoot) {
   const pools = [];
   if (!tpDir) return pools;
+  const apiOn = arenaApiSwitchReader(tpDir); // hark-quota-apiswitch-20261214
 
   // quota-sync-20261214: WorkBuddy 只算账号目录里仍存在且启用的账号（与模型助手「总剩余」同口径）；已删除账号的旧缓存、停用账号不再计入
   const wb = readWorkBuddyPool(tpDir);
   if (wb) pools.push(wb);
 
-  const qd = parseArenaQuotaCacheMap(normalizeQoderQuotaCache(safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json"))), "Qoder");
+  const qdF = filterQuotaMapByApi(normalizeQoderQuotaCache(safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json"))), apiOn, "qd");
+  const qd = parseArenaQuotaCacheMap(qdF.map, "Qoder") || (qdF.off ? { id: "qoder", label: "Qoder", unit: "额度", isFreePool: true, remain: 0, used: 0, total: 0, ratio: 0, accounts: 0, healthyAccounts: 0, updatedAt: 0 } : null);
   if (qd) {
     qd.kind = "qoder";
     qd.type = "meter";
-    qd.badge = `${qd.healthyAccounts}/${qd.accounts} 号可用`;
+    qd.apiOffAccounts = qdF.off;
+    qd.badge = !qd.accounts && qdF.off ? `API 全关（${qdF.off} 号）` : `${qd.healthyAccounts}/${qd.accounts} 号可用${qdF.off ? ` · ${qdF.off} 号 API 关` : ""}`;
     pools.push(qd);
   }
 
   const lxJson = safeReadJson(path.join(tpDir, "lingxi", "accounts.json"));
   const lxAccounts = Array.isArray(lxJson?.accounts) ? lxJson.accounts : Array.isArray(lxJson) ? lxJson : [];
   if (lxAccounts.length) {
-    let remain = 0, total = 0, enabled = 0, calls = 0, success = 0, nearestExpire = "";
+    let remain = 0, total = 0, enabled = 0, apiOff = 0, calls = 0, success = 0, nearestExpire = "";
     for (const acc of lxAccounts) {
       if (!acc || typeof acc !== "object") continue;
-      if (acc.enabled !== false) enabled += 1;
+      if (acc.enabled === false) continue;
+      if (apiOn && !apiOn("lx", acc.id)) { apiOff += 1; continue; }
+      enabled += 1;
       const bal = Number(acc.credit_balance ?? 0);
       const tot = Number(acc.credit_total ?? bal);
       if (Number.isFinite(bal)) remain += Math.max(0, bal);
@@ -581,10 +631,11 @@ function readArenaAccountPools(tpDir, dataRoot) {
       remain: Math.round(remain * 100) / 100,
       used: Math.max(0, Math.round((total - remain) * 100) / 100),
       total: Math.round(total * 100) / 100,
-      ratio: total > 0 ? Math.max(0, Math.min(1, remain / total)) : null,
+      ratio: total > 0 ? Math.max(0, Math.min(1, remain / total)) : (enabled ? null : 0),
       accounts: lxAccounts.length,
       healthyAccounts: enabled,
-      badge: `${enabled}/${lxAccounts.length} 启用${nearestExpire ? ` · 有效至 ${nearestExpire.slice(0, 10)}` : ""}`,
+      apiOffAccounts: apiOff,
+      badge: !enabled && apiOff ? `API 全关（${apiOff} 号）` : `${enabled}/${lxAccounts.length} 可用${apiOff ? ` · ${apiOff} 号 API 关` : ""}${nearestExpire ? ` · 有效至 ${nearestExpire.slice(0, 10)}` : ""}`,
       calls,
       success
     });
@@ -594,10 +645,11 @@ function readArenaAccountPools(tpDir, dataRoot) {
   const dbAccounts = Array.isArray(dbJson) ? dbJson : Array.isArray(dbJson?.accounts) ? dbJson.accounts : [];
   if (dbAccounts.length) {
     const now = Date.now();
-    let enabled = 0, ready = 0, cooling = 0;
+    let enabled = 0, ready = 0, cooling = 0, dbApiOff = 0;
     for (const a of dbAccounts) {
       if (!a || typeof a !== "object") continue;
       if (a.Enabled === false || a.enabled === false) continue;
+      if (apiOn && !apiOn("db", a.Id ?? a.id)) { dbApiOff += 1; continue; }
       enabled += 1;
       const lim = a.LimitedUntil || a.QuotaUntil || "";
       const limTs = lim ? Date.parse(String(lim)) : 0;
@@ -609,16 +661,17 @@ function readArenaAccountPools(tpDir, dataRoot) {
       kind: "doubao",
       type: "accounts",
       segments: { ok: ready, warn: cooling, err: 0, off: Math.max(0, dbAccounts.length - enabled) },
+      apiOffAccounts: dbApiOff,
       label: "豆包账号池",
       unit: "账号",
       isFreePool: true,
       remain: ready,
       used: cooling,
-      total: enabled || dbAccounts.length,
-      ratio: (enabled || dbAccounts.length) > 0 ? ready / (enabled || dbAccounts.length) : null,
+      total: enabled,
+      ratio: enabled > 0 ? ready / enabled : 0,
       accounts: dbAccounts.length,
       healthyAccounts: ready,
-      badge: `${ready} 就绪${cooling ? ` · ${cooling} 冷却中` : ""}`
+      badge: `${ready} 就绪${cooling ? ` · ${cooling} 冷却中` : ""}${dbApiOff ? ` · ${dbApiOff} 号 API 关` : ""}`
     });
   }
 
@@ -687,8 +740,10 @@ function readArenaAccountPools(tpDir, dataRoot) {
     if (list) {
       const now = Date.now();
       const members = [];
+      let gptApiOff = 0;
       for (const a of list) {
         if (!a || typeof a !== "object") continue;
+        if (apiOn && !apiOn("gpt", arenaGptSwitchKey(a))) { gptApiOff += 1; continue; }
         const st = String(a.status || "");
         const restore = a.restore_at ? Date.parse(String(a.restore_at)) : 0;
         const bad = /异常|invalid|封|禁|失效|error/i.test(st);
@@ -707,7 +762,12 @@ function readArenaAccountPools(tpDir, dataRoot) {
           features
         });
       }
-      if (members.length) pools.push(summarizeGptMembers(members, "GPT2API 号池"));
+      if (members.length || gptApiOff) {
+        const p = summarizeGptMembers(members, "GPT2API 号池");
+        p.apiOffAccounts = gptApiOff;
+        if (gptApiOff) { p.segments.off = gptApiOff; p.badge = members.length ? `${p.badge} · ${gptApiOff} 号 API 关` : `API 全关（${gptApiOff} 号）`; }
+        pools.push(p);
+      }
     }
   }
 
@@ -716,11 +776,12 @@ function readArenaAccountPools(tpDir, dataRoot) {
     const j = safeReadJson(path.join(tpDir, "infinall", "accounts.json"));
     const arr = Array.isArray(j?.accounts) ? j.accounts : Array.isArray(j) ? j : [];
     if (arr.length) {
-      let ok = 0, bad = 0, off = 0, credits = 0, free = 0, pro = 0;
+      let ok = 0, bad = 0, off = 0, infApiOff = 0, credits = 0, free = 0, pro = 0;
       for (const a of arr) {
         if (!a || typeof a !== "object") continue;
         if (a.enabled === false) { off += 1; continue; }
         if (a.invalid) { bad += 1; continue; }
+        if (apiOn && !apiOn("if", a.id)) { off += 1; infApiOff += 1; continue; }
         ok += 1;
         credits += Math.max(0, Number(a.credit_total) || 0);
         free += Math.max(0, Number(a.credit_free) || 0);
@@ -731,8 +792,9 @@ function readArenaAccountPools(tpDir, dataRoot) {
         remain: ok, used: bad, total: arr.length, ratio: arr.length ? ok / arr.length : null,
         accounts: arr.length, healthyAccounts: ok,
         segments: { ok, warn: 0, err: bad, off },
+        apiOffAccounts: infApiOff,
         amount: `${Math.round(credits)} 积分`,
-        badge: pro ? `免费 ${Math.round(free)} · Pro ${Math.round(pro)}` : free && free < credits ? `其中免费 ${Math.round(free)}` : ""
+        badge: [!ok && infApiOff ? `API 全关（${infApiOff} 号）` : infApiOff ? `${infApiOff} 号 API 关` : "", pro ? `免费 ${Math.round(free)} · Pro ${Math.round(pro)}` : free && free < credits ? `其中免费 ${Math.round(free)}` : ""].filter(Boolean).join(" · ")
       });
     }
   }
@@ -821,13 +883,16 @@ function readWorkBuddyPool(tpDir) {
   const cache = safeReadJson(path.join(dir, "quota-cache.json"));
   const accounts = readWorkBuddyAccountsMeta(path.join(dir, "accounts"));
   if ((!cache || typeof cache !== "object") && !(accounts && accounts.size)) return null;
-  let remain = 0, used = 0, total = 0, extraRemain = 0, known = 0, healthy = 0, enabled = 0, disabled = 0, failed = 0, oldest = 0;
-  if (accounts) for (const a of accounts.values()) a.enabled ? enabled++ : disabled++;
+  let remain = 0, used = 0, total = 0, extraRemain = 0, known = 0, healthy = 0, enabled = 0, disabled = 0, failed = 0, oldest = 0, apiOffN = 0;
+  const apiOn = arenaApiSwitchReader(tpDir); // hark-quota-apiswitch-20261214：API 开关关着的号网关用不到，不算额度
+  const off = (u) => !!apiOn && !apiOn("wb", u);
+  if (accounts) for (const [u, a] of accounts) { if (!a.enabled) disabled++; else if (off(u)) apiOffN++; else enabled++; }
   const seen = new Set();
   for (const [uid, e] of Object.entries(cache && typeof cache === "object" ? cache : {})) {
     if (!e || typeof e !== "object") continue;
     const meta = accounts ? accounts.get(uid) : null;
     if (accounts && (!meta || !meta.enabled)) continue; // 已删除 / 停用
+    if (off(uid)) { if (!accounts) apiOffN++; continue; }
     if (!accounts) enabled++;
     seen.add(uid);
     const upd = Number(e.updatedAt) || 0;
@@ -841,10 +906,11 @@ function readWorkBuddyPool(tpDir) {
     const ms = upd > 1e11 ? upd : upd * 1000;
     if (!oldest || ms < oldest) oldest = ms;
   }
-  const pending = accounts ? [...accounts.entries()].filter(([u, a]) => a.enabled && !seen.has(u)).length : 0;
-  if (!known && !enabled) return null;
+  const pending = accounts ? [...accounts.entries()].filter(([u, a]) => a.enabled && !off(u) && !seen.has(u)).length : 0;
+  if (!known && !enabled && !apiOffN) return null;
   const r2 = (v) => Math.round(v * 100) / 100;
-  const parts = [`${healthy}/${enabled} 号可用`];
+  const parts = [!enabled && apiOffN ? `API 全关（${apiOffN} 号）` : `${healthy}/${enabled} 号可用`];
+  if (enabled && apiOffN) parts.push(`${apiOffN} 号 API 关`);
   if (extraRemain > 0) parts.push(`含额外 ${r2(extraRemain)}`);
   if (disabled) parts.push(`${disabled} 停用`);
   if (pending) parts.push(`${pending} 未查询`);
@@ -853,8 +919,8 @@ function readWorkBuddyPool(tpDir) {
   return {
     id: "workbuddy", kind: "workbuddy", type: "meter", label: "WorkBuddy", unit: "积分", isFreePool: true,
     remain: r2(remain), used: r2(used), total: r2(total),
-    ratio: total > 0 ? Math.max(0, Math.min(1, remain / total)) : null,
-    accounts: enabled, healthyAccounts: healthy,
+    ratio: total > 0 ? Math.max(0, Math.min(1, remain / total)) : (enabled ? null : 0),
+    accounts: enabled, healthyAccounts: healthy, apiOffAccounts: apiOffN,
     badge: parts.join(" · "),
     updatedAt: oldest
   };
@@ -869,7 +935,8 @@ function arenaPoolFiles(tpDir, dataRoot) {
     path.join(tpDir, "doubao", "accounts.json"), path.join(tpDir, "official", "verified_models.json"),
     path.join(tpDir, "official", "rate-limit.json"), path.join(tpDir, "antigravity", "data", "synced_models.json"),
     path.join(tpDir, "chatgpt2api", "data", "accounts.json"), path.join(tpDir, "infinall", "accounts.json"),
-    path.join(tpDir, "gemini-web2api", "accounts.json")
+    path.join(tpDir, "gemini-web2api", "accounts.json"),
+    ...["wb", "qd", "lx", "db", "if", "gpt", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
   ];
   if (dataRoot) f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
   return f;
