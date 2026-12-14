@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
+import { execFile } from "node:child_process";
 import {
   OC_ARENA_CATEGORY_META,
   OC_QUICK_PROVIDER_PRESETS,
@@ -931,6 +932,479 @@ function readArenaAccountPools(tpDir, dataRoot) {
   return pools;
 }
 
+// hark-quota-accounts-20261214: 号池模式（反重力 / Kiro / AWS / Hark / Qoder / 豆包 / Gemini）的单号额度与服务账号。
+// 数据都来自模型助手自己存的账号库（只读，不调用上游接口、不改账号）：
+//   反重力 antigravity/data/accounts.dpapi、Kiro kiro/accounts.dpapi 是 DPAPI（当前 Windows 用户 + 固定 entropy）加密的，
+//   用一个短 PowerShell 进程解开，进程内只取额度字段（邮箱按网关追踪同款打码），令牌不出 PowerShell；
+//   文件（修改时间 + 大小）变了才重读，同一文件至少隔 60 秒，失败后 5 分钟再试。
+//   AWS aws/accounts/*.json 的 quota 段、Hark 分类实例\*\instance-balance.json、Qoder quota_cache.json、豆包 / Gemini accounts.json 是明文。
+// 选号规则照模型助手源码（见各 pick 函数）；说不出下一个号（轮询）时每号一行。号池状态栏（buildArenaPoolView）不受影响。
+const ARENA_DPAPI = new Map();
+const ARENA_DPAPI_SCRIPT = String.raw`$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Security
+function M([string]$e){ $e=("$e").Trim(); if(!$e){return ''}; $at=$e.IndexOf('@'); if($at -gt 2){return $e.Substring(0,2)+'***'+$e.Substring($at)}; if($e.Length -gt 10){return $e.Substring(0,4)+[char]0x2026+$e.Substring($e.Length-3)}; return $e }
+function T($d){ if($d -is [DateTime]){ if($d.Year -lt 1971){return 0}; $u=if($d.Kind -eq 'Unspecified'){[DateTime]::SpecifyKind($d,'Utc')}else{$d.ToUniversalTime()}; return [int64](([DateTimeOffset]$u).ToUnixTimeMilliseconds()) }; return ("$d") }
+$clear=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($env:ALLDE_DPAPI_FILE),[Text.Encoding]::UTF8.GetBytes($env:ALLDE_DPAPI_ENTROPY),[Security.Cryptography.DataProtectionScope]::CurrentUser)
+try { $doc=[Text.Encoding]::UTF8.GetString($clear) | ConvertFrom-Json } finally { [Array]::Clear($clear,0,$clear.Length) }
+function N($o,$x,$y){ if($o -eq $null){return 0.0}; $v=$o.$x; if($v -eq $null){$v=$o.$y}; if($v -eq $null){return 0.0}; try{return [double]$v}catch{return 0.0} }
+$out=@()
+if($env:ALLDE_DPAPI_KIND -eq 'antigravity'){
+  foreach($a in @($doc)){
+    if($a -eq $null){continue}
+    $mods=@{}
+    if($a.Models){ foreach($p in $a.Models.PSObject.Properties){ $q=$p.Value; if($q -eq $null){continue}; $mods[[string]$p.Name]=@([int]$q.RemainingPercent,[bool]$q.HasQuotaInfo,[string]$q.ResetTime) } }
+    $lims=@{}
+    if($a.FamilyLimits){ foreach($p in $a.FamilyLimits.PSObject.Properties){ $l=$p.Value; if($l -eq $null){continue}; $lims[[string]$p.Name]=@{ k=[string]$l.Kind; u=[string]$l.UntilUtc; rk=[bool]$l.ResetKnown } } }
+    $grps=@(foreach($g in @($a.Groups)){ if($g -eq $null){continue}; @{ n=[string]$g.DisplayName; ids=@(@($g.ModelIds) | % { [string]$_ }); b=@(foreach($b in @($g.Buckets)){ if($b -eq $null){continue}; @{ w=[string]$b.Window; f=[double]$b.RemainingFraction; k=($b.Known -ne $false); r=[string]$b.ResetTime } }) } })
+    $out+=@{ id=[string]$a.Id; name=(M $a.Email); tier=[string]$a.Tier; dis=[bool]$a.Disabled; vb=[bool]$a.ValidationBlocked; agy=$a.AgyLoggedIn; lu=(T $a.LastUsedUtc); lq=(T $a.LastQuotaRefreshUtc); cd=(T $a.CooldownUntilUtc); lim=$lims; grp=$grps; mod=$mods }
+  }
+  $res=@{ ok=1; accounts=$out }
+} else {
+  $cfg=$doc.Config
+  foreach($a in @($doc.Accounts)){
+    if($a -eq $null){continue}
+    $u=$a.Usage; $row=$null
+    if($u -and $u.usageBreakdownList){ foreach($r in @($u.usageBreakdownList)){ if($r -eq $null){continue}; $rt=[string]$r.resourceType; if(!$rt){$rt=[string]$r.type}; if($rt -ieq 'CREDIT' -or [string]$r.displayName -ieq 'Credits'){$row=$r;break}; if($row -eq $null){$row=$r} } }
+    $used=0.0; $lim=0.0; $ovc=0.0; $ovcap=0.0; $ove=$false
+
+    if($row){
+      $used=N $row 'currentUsageWithPrecision' 'currentUsage'; $lim=N $row 'usageLimitWithPrecision' 'usageLimit'
+      $ft=$row.freeTrialInfo; if($ft -eq $null){$ft=$row.freeTrialUsage}
+      if($ft -and ([string]$ft.freeTrialStatus -ieq 'ACTIVE')){ $used+=N $ft 'currentUsageWithPrecision' 'currentUsage'; $lim+=N $ft 'usageLimitWithPrecision' 'usageLimit' }
+      foreach($b in @($row.bonuses)){ if($b -eq $null){continue}; $st=[string]$b.status; if($st -and $st -ine 'ACTIVE'){continue}; $used+=N $b 'currentUsageWithPrecision' 'currentUsage'; $lim+=N $b 'usageLimitWithPrecision' 'usageLimit' }
+      $ovc=N $row 'currentOveragesWithPrecision' 'currentOverages'; $ovcap=N $row 'overageCapWithPrecision' 'overageCap'
+      foreach($o in @($u,$row)){ foreach($k in 'overageConfiguration','overageSettings'){ if($o.$k -and ([string]$o.$k.overageStatus -ieq 'ENABLED')){$ove=$true} } }
+    }
+    $sub=''; if($u -and $u.subscriptionInfo){ $sub=[string]$u.subscriptionInfo.subscriptionTitle }
+    $out+=@{ id=[string]$a.Id; name=(M $a.Email); dis=[bool]$a.Disabled; ak=[bool]$a.ApiKey; grp=[string]$a.Group; cd=(T $a.CooldownUtc); cdk=[string]$a.CooldownKind; ua=(T $a.LastUsageRefreshUtc); err=[bool]([string]$a.LastError); has=[bool]$row; used=$used; lim=$lim; ovc=$ovc; ovcap=$ovcap; ove=$ove; ndr=$(if($u){[string]$u.nextDateReset}else{''}); sub=$sub }
+  }
+  $res=@{ ok=1; routing=[string]$cfg.RoutingMode; group=[string]$cfg.Group; sel=@(@($cfg.SelectedIds) | % { [string]$_ }); accounts=$out }
+}
+$json=$res | ConvertTo-Json -Depth 8 -Compress
+[Console]::Out.Write([regex]::Replace($json,'[^\x00-\x7F]',{ param($m) '\u{0:x4}' -f [int][char]$m.Value }))`;
+const ARENA_DPAPI_SPECS = {
+  antigravity: { rel: ["antigravity", "data", "accounts.dpapi"], entropy: "ArenaCompanion.Antigravity.Accounts.v1" },
+  kiro: { rel: ["kiro", "accounts.dpapi"], entropy: "Arena.Kiro.v1" }
+};
+let ARENA_DPAPI_B64 = "";
+function arenaDpapiRun(kind, file, entropy) {
+  return new Promise((resolve) => {
+    if (!ARENA_DPAPI_B64) ARENA_DPAPI_B64 = Buffer.from("$ProgressPreference='SilentlyContinue';\n" + ARENA_DPAPI_SCRIPT, "utf16le").toString("base64");
+    try {
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", ARENA_DPAPI_B64], {
+        windowsHide: true, timeout: 20000, maxBuffer: 8 * 1024 * 1024, encoding: "utf8",
+        env: { ...process.env, ALLDE_DPAPI_KIND: kind, ALLDE_DPAPI_FILE: file, ALLDE_DPAPI_ENTROPY: entropy }
+      }, (err, stdout) => {
+        if (err) return resolve(null);
+        try { const j = JSON.parse(String(stdout || "").trim()); resolve(j && j.ok ? j : null); } catch { resolve(null); }
+      });
+    } catch { resolve(null); }
+  });
+}
+// 同步取缓存；需要时在后台重读，读完通知界面。返回 { data, pending }
+function arenaDpapiRead(kind, tpDir) {
+  const spec = ARENA_DPAPI_SPECS[kind];
+  if (!spec || !tpDir || process.platform !== "win32") return { data: null, pending: null };
+  const file = path.join(tpDir, ...spec.rel);
+  let st = null;
+  try { st = fs.statSync(file); } catch {}
+  let e = ARENA_DPAPI.get(file);
+  if (!e) { e = { sig: "", data: null, pending: null, spawnAt: 0, failAt: 0 }; ARENA_DPAPI.set(file, e); }
+  if (!st) { e.sig = "-"; e.data = null; return { data: null, pending: null }; }
+  const sig = `${st.mtimeMs}:${st.size}`;
+  const now = Date.now();
+  if (e.sig !== sig && !e.pending && now - e.spawnAt >= 60e3 && now - e.failAt >= 5 * 60e3) {
+    e.spawnAt = now;
+    e.pending = arenaDpapiRun(kind, file, spec.entropy).then((j) => {
+      e.pending = null;
+      if (j) { e.sig = sig; e.data = j; arenaDpapiChanged(); } else e.failAt = Date.now();
+      return j;
+    });
+  }
+  return { data: e.data, pending: e.pending };
+}
+async function arenaDpapiPrime(tpDir) {
+  const waits = Object.keys(ARENA_DPAPI_SPECS).map((k) => arenaDpapiRead(k, tpDir).pending).filter(Boolean);
+  if (waits.length) await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, 20000))]);
+}
+let arenaDpapiTimer = null;
+function arenaDpapiChanged() {
+  if (arenaDpapiTimer) return;
+  arenaDpapiTimer = setTimeout(() => {
+    arenaDpapiTimer = null;
+    const data = ARENA_CACHE.data;
+    if (!data) return;
+    for (const ov of (Array.isArray(data.assistants) && data.assistants.length ? data.assistants : [data])) if (ov) ov._poolSig = "";
+    try { pollArenaPoolChanges(); } catch {}
+  }, 50);
+}
+
+// 反重力 / 模型助手写的时间：ISO（2026-12-06T19:20:43Z）、agy 的「Mon 2026-12-07 3:20 AM CST (UTC+08:00)」、秒 / 毫秒
+function arenaParseResetMs(v) {
+  if (v === null || v === void 0 || v === "") return 0;
+  if (typeof v === "number") return v <= 0 ? 0 : v > 1e11 ? v : v * 1000;
+  const s = String(v).trim();
+  if (/^\d+(\.\d+)?$/.test(s)) return arenaParseResetMs(Number(s));
+  const m = /(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?.*?\(UTC([+-])(\d{2}):(\d{2})\)/i.exec(s);
+  if (m) {
+    let h = Number(m[4]) % 12;
+    if (!m[7]) h = Number(m[4]); else if (/pm/i.test(m[7])) h += 12;
+    const off = (m[8] === "-" ? -1 : 1) * (Number(m[9]) * 60 + Number(m[10]));
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), h, Number(m[5]), Number(m[6] || 0)) - off * 60e3;
+  }
+  const t = Date.parse(s);
+  return Number.isFinite(t) && t > 0 ? t : 0;
+}
+// 已过重置时间的百分比 / 用量按「已重置」看（与模型助手 ProjectModel / ProjectedUsage 同向的简化：到点回满，下次重置未知）
+function arenaRollPct(pct, resetAt) {
+  const now = Date.now();
+  if (pct >= 0 && pct < 100 && resetAt > 0 && resetAt <= now) return { pct: 100, resetAt: 0 };
+  return { pct, resetAt: resetAt > now ? resetAt : 0 };
+}
+
+// 反重力：模型族（AntigravityModelCatalog.QuotaFamilyForModel）
+function agQuotaFamily(model) {
+  const m = String(model || "").toLowerCase();
+  if (m.includes("argon")) return "argon";
+  if (m.includes("claude") || m.includes("gpt-oss")) return "claude";
+  if (m.includes("image")) return "image";
+  return "gemini";
+}
+const AG_FAMILY_LABEL = { claude: "Claude", argon: "Gemini Argon", image: "生图", gemini: "Gemini" };
+// StripModelPrefix + NormalizeClaudeAndSuffix
+function agCleanModel(model) {
+  let m = String(model || "").trim();
+  for (let i = 0; i < 4; i++) { const s = m.replace(/^(反重力[：:]|antigravity\/|models\/)/i, "").trim(); if (s === m) break; m = s; }
+  m = m.replace(/(\s*\[1m\]|-1m)$/i, "").trim();
+  if (/^claude-/i.test(m)) m = m.replace(/(\d)\.(\d)/g, "$1-$2").replace(/^(claude-[a-z0-9-]+)-\d{8}$/i, "$1");
+  return m.toLowerCase();
+}
+function readAgAccountSet(tpDir) {
+  const { data } = arenaDpapiRead("antigravity", tpDir);
+  if (!data || !Array.isArray(data.accounts)) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const members = data.accounts.filter((a) => a && a.id).map((a) => {
+    const models = {};
+    for (const [k, v] of Object.entries(a.mod || {})) if (Array.isArray(v)) models[String(k).toLowerCase()] = { pct: Number(v[0]), has: !!v[1], resetAt: arenaParseResetMs(v[2]) };
+    const limits = {};
+    for (const [k, v] of Object.entries(a.lim || {})) { const u = arenaParseResetMs(v?.u); if (u > Date.now()) limits[String(k).toLowerCase()] = { kind: String(v?.k || ""), until: u, resetKnown: !!v?.rk }; }
+    const groups = (Array.isArray(a.grp) ? a.grp : []).map((g) => ({ name: String(g?.n || ""), ids: Array.isArray(g?.ids) ? g.ids.map((x) => String(x)) : [], buckets: (Array.isArray(g?.b) ? g.b : []).map((b) => ({ win: String(b?.w || ""), frac: Number(b?.f), known: b?.k !== false, resetAt: arenaParseResetMs(b?.r) })) }));
+    return {
+      id: String(a.id), name: String(a.name || "（未命名账号）"), tier: String(a.tier || ""),
+      disabled: !!a.dis, blocked: !!a.vb, agy: a.agy === true ? true : a.agy === false ? false : null,
+      apiOn: !apiOn || apiOn("ag", a.id), lastUsedAt: arenaParseResetMs(a.lu), quotaAt: arenaParseResetMs(a.lq),
+      limits, groups, models
+    };
+  });
+  return { kind: "antigravity", label: "反重力", members };
+}
+// AntigravityRuntime.Quota：精确模型，否则「模型-」前缀里最高的一档
+function agModelQuota(m, clean) {
+  const pick = (q) => (q && q.pct >= 0 ? { ...q, ...arenaRollPct(q.pct, q.resetAt) } : null);
+  let best = pick(m.models[clean]);
+  if (best) return best;
+  for (const [k, q] of Object.entries(m.models)) {
+    if (!k.startsWith(clean + "-")) continue;
+    const p = pick(q);
+    if (p && (!best || p.pct > best.pct)) best = p;
+  }
+  return best;
+}
+// AntigravityRuntime.SelectCandidateAccountsLocked(api: true)：启用 + 未要求安全验证 + API 开 + 该模型族未限额 + 额度快照未用完；
+//   排序：agy 未登录的放后 → 该模型剩余多的优先 → 最久没用的优先；同一对话 30 分钟粘在上次的号（网关追踪最近一次「选中」对上就用它）。
+function agServingView(set, ctx) {
+  const clean = agCleanModel(ctx.model);
+  const fam = agQuotaFamily(clean);
+  const famLabel = AG_FAMILY_LABEL[fam] || "Gemini";
+  const list = set.members.map((m) => {
+    const q = clean ? agModelQuota(m, clean) : null;
+    const lim = m.limits[fam] || null;
+    const exhausted = !!(q && q.has && q.pct <= 0);
+    return { m, q, lim, exhausted, eligible: !m.disabled && !m.blocked && m.apiOn && !lim && !exhausted };
+  });
+  if (!list.length) return null;
+  const eligible = list.filter((x) => x.eligible).sort((a, b) =>
+    ((a.m.agy === false ? 1 : 0) - (b.m.agy === false ? 1 : 0)) || ((b.q ? b.q.pct : 50) - (a.q ? a.q.pct : 50)) || ((a.m.lastUsedAt || 0) - (b.m.lastUsedAt || 0)));
+  const status = (x) => [x.m.disabled ? "已停用" : "", x.m.blocked ? "需安全验证" : "", !x.m.disabled && !x.m.apiOn ? "API 关" : "", x.lim ? `${quotaFmtTime(x.lim.until)} 恢复` : "", x.exhausted ? "额度用完" : "", x.m.agy === false ? "agy 未登录" : ""].filter(Boolean).join(" · ");
+  const shortRow = (x) => {
+    const r = x.q ? quotaClamp01(x.q.pct / 100) : null;
+    return { label: x.m.name, value: x.q ? `${famLabel} ${quotaPct(r)}` : "—", ratio: r, tone: x.eligible ? (r !== null ? quotaToneByRatio(r) : "") : "err", sub: [x.q && x.q.resetAt && x.q.pct < 100 ? `${quotaFmtTime(x.q.resetAt)} 重置` : "", status(x)].filter(Boolean).join(" · ") };
+  };
+  if (!eligible.length) return arenaNoneView("反重力", list.slice(0, 6).map(shortRow));
+  const lp = ctx.lastPick;
+  let pick = lp && lp.name && Number(lp.at) > Date.now() - 30 * 60e3 ? eligible.find((x) => x.m.name === lp.name) : null;
+  if (!pick) pick = eligible[0];
+  const rows = [];
+  if (pick.q) {
+    const r = quotaClamp01(pick.q.pct / 100);
+    rows.push({ label: famLabel, value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: [pick.q.resetAt && pick.q.pct < 100 ? `${quotaFmtTime(pick.q.resetAt)} 重置` : "", pick.m.agy === false ? "agy 未登录" : ""].filter(Boolean).join(" · ") });
+  }
+  // 该模型族所在分组的用量窗口（每周 / 5 小时…）
+  const famRe = fam === "claude" ? /claude|gpt/i : fam === "argon" ? /argon/i : fam === "image" ? /image|图/i : /gemini/i;
+  const grp = pick.m.groups.find((g) => (g.buckets.length && g.name && famRe.test(g.name) && !(fam === "gemini" && /argon/i.test(g.name))) || g.buckets.length && Array.isArray(g.ids) && g.ids.some((id) => clean === String(id).toLowerCase() || clean.startsWith(String(id).toLowerCase() + "-")));
+  if (grp) {
+    for (const b of grp.buckets) {
+      if (!b.known || !Number.isFinite(b.frac)) continue;
+      const rolled = arenaRollPct(Math.round(Math.max(0, Math.min(1, b.frac)) * 100), b.resetAt);
+      const r = quotaClamp01(rolled.pct / 100);
+      const wl = /week/i.test(b.win) ? "每周" : /^(\d+)h$/i.test(b.win) ? `${/^(\d+)h$/i.exec(b.win)[1]} 小时` : /day|daily/i.test(b.win) ? "每日" : /month/i.test(b.win) ? "每月" : (b.win || "窗口");
+      rows.push({ label: wl, value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: rolled.resetAt && rolled.pct < 100 ? `${quotaFmtTime(rolled.resetAt)} 重置` : "" });
+    }
+  }
+  if (!rows.length) return null; // 该账号没有这个模型的额度数据
+  const worst = worstRow(rows) || rows[0];
+  return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: `反重力 · ${pick.m.name}`, rows, account: { name: pick.m.name, plan: pick.m.tier } };
+}
+
+function arenaNoneView(name, rows) {
+  return { kind: "limit", ratio: 0, tone: "err", label: "无可用号", headline: "无可用账号", title: `${name} · 无可用账号`, rows };
+}
+function arenaRotateView(name, rows) {
+  const w = worstRow(rows);
+  return { kind: "accounts", ratio: null, tone: w && w.tone === "err" ? "warn" : "", label: `轮换 ${rows.length} 号`, title: `${name} · ${rows.length} 号轮换`, rows };
+}
+function arenaAmountRow(label, remain, total, unit, resetAt) {
+  const r = total > 0 ? quotaClamp01(remain / total) : null;
+  return { label, value: `剩余 ${quotaFmtAmt(remain)}${total > 0 ? ` / ${quotaFmtAmt(total)}` : ""}${unit ? " " + unit : ""}`, ratio: r, tone: r !== null ? quotaToneByRatio(r) : (remain > 0 ? "" : "err"), sub: resetAt > Date.now() ? `${quotaFmtTime(resetAt)} 重置` : "" };
+}
+// 单号视图：rows 是该账号的额度行；没有额度行返回 null（隐藏）
+function arenaSingleView(name, m, rows) {
+  if (!rows.length) return null;
+  const worst = worstRow(rows) || rows[0];
+  return { kind: worst.ratio !== null && worst.ratio !== void 0 ? "limit" : "balance", ratio: worst.ratio ?? null, tone: worst.tone || "", label: worst.ratio !== null && worst.ratio !== void 0 ? quotaPct(worst.ratio) : String(worst.value || "").replace(/^剩余 /, ""), title: `${name} · ${m.name}`, rows, account: { name: m.name } };
+}
+// 通用：最近一次网关「选中」（30 分钟粘性内）→ 唯一可用号 → 规则 pick → 轮询时每号一行
+function arenaPickServing(name, members, ctx, rowsOf, rulePick) {
+  if (!members.length) return null;
+  const usable = members.filter((m) => m.usable);
+  const shortRow = (m) => {
+    const rows = rowsOf(m);
+    const w = worstRow(rows) || rows[0] || null;
+    return { label: m.name, value: rows.length ? rows.map((x) => `${x.label} ${x.ratio !== null && x.ratio !== void 0 ? quotaPct(x.ratio) : String(x.value || "").replace(/^剩余 /, "")}`).join(" · ") : "—", ratio: w ? w.ratio ?? null : null, tone: m.usable ? (w?.tone || "") : "err", sub: [w && w.sub ? w.sub : "", m.status || ""].filter(Boolean).join(" · ") };
+  };
+  if (!usable.length) return arenaNoneView(name, members.slice(0, 6).map(shortRow));
+  const lp = ctx.lastPick;
+  let m = lp && lp.name && Number(lp.at) > Date.now() - 30 * 60e3 ? usable.find((x) => x.name === lp.name) : null;
+  if (!m && usable.length === 1) m = usable[0];
+  if (!m && rulePick) m = rulePick(usable) || null;
+  if (m) return arenaSingleView(name, m, rowsOf(m));
+  const rows = usable.slice(0, 6).map(shortRow);
+  return rows.some((r) => r.value !== "—") ? arenaRotateView(name, rows) : null;
+}
+
+// Kiro：KiroRuntime.EligibleIdentities（启用 + 非 API Key + API 开 + 分组 / 选中范围）且未额度用完、未冷却；
+//   路由 fillFirst → 第一个；leastUsed → 剩余最多；roundRobin / random → 说不出下一个（每号一行）。同会话粘性靠网关追踪「选中」。
+function readKiroAccountSet(tpDir) {
+  const { data } = arenaDpapiRead("kiro", tpDir);
+  if (!data || !Array.isArray(data.accounts)) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const sel = new Set((Array.isArray(data.sel) ? data.sel : []).map((x) => String(x)));
+  const group = String(data.group || "");
+  const now = Date.now();
+  const members = data.accounts.filter((a) => a && a.id && !a.ak).map((a) => {
+    let used = Math.max(0, Number(a.used) || 0);
+    const limit = Math.max(0, Number(a.lim) || 0);
+    let resetAt = arenaParseResetMs(a.ndr);
+    if (resetAt && resetAt <= now) { used = 0; resetAt = 0; } // 月度重置已过：按用量归零看（ProjectedUsage）
+    const overage = !!a.ove || (Number(a.ovcap) > 0 && Number(a.ovc) < Number(a.ovcap));
+    const exhausted = !!a.has && limit > 0 && used + 1e-6 >= limit && !overage;
+    const cdUntil = arenaParseResetMs(a.cd);
+    const on = !apiOn || apiOn("kiro", a.id);
+    const inScope = (!group || String(a.grp || "") === group) && (!sel.size || sel.has(String(a.id)));
+    const cooling = cdUntil > now;
+    return {
+      id: String(a.id), name: String(a.name || "（未命名账号）"), known: !!a.has && limit > 0, used, limit, resetAt, plan: String(a.sub || ""),
+      usable: !a.dis && on && inScope && !exhausted && !cooling,
+      status: [a.dis ? "已停用" : "", !a.dis && !on ? "API 关" : "", exhausted ? "额度用完" : "", cooling ? `${quotaFmtTime(cdUntil)} 恢复` : "", !a.has && a.err ? "用量未查到" : ""].filter(Boolean).join(" · ")
+    };
+  });
+  return { kind: "kiro", label: "Kiro", routing: String(data.routing || "roundRobin"), members };
+}
+function kiroRows(m) { return m.known ? [arenaAmountRow("Credits", Math.max(0, m.limit - m.used), m.limit, "", m.resetAt)] : []; }
+function kiroServingView(set, ctx) {
+  const rule = set.routing === "fillFirst" ? (u) => u[0] : set.routing === "leastUsed" ? (u) => [...u].sort((a, b) => (b.limit - b.used) - (a.limit - a.used))[0] : null;
+  return arenaPickServing("Kiro", set.members, ctx, kiroRows, rule);
+}
+
+// AWS（AWS Quick）：aws/accounts/*.json 明文（令牌字段本身是 dpapi1: 密文，这里不读）；quota.monthly / session / overage_monthly 是官方 profile/usage 的快照。
+//   选号（AwsPool）：启用 + API 开 + 不需重新登录 + 未冷却；会话粘性记在 aws/gateway-sessions.json（sticky_account_id，30 分钟内的最近一条）。
+function readAwsAccountSet(tpDir) {
+  const dir = path.join(tpDir, "aws", "accounts");
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => /\.json$/i.test(f)); } catch { return null; }
+  if (!names.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const cds = safeReadJson(path.join(tpDir, "aws", "quota-cooldowns.json")) || {};
+  const now = Date.now();
+  const bucket = (b) => {
+    if (!b || typeof b !== "object") return null;
+    const lim = Number(b.limit), used = Number(b.used), rem = b.remaining !== null && b.remaining !== void 0 ? Number(b.remaining) : (Number.isFinite(lim) && Number.isFinite(used) ? lim - used : NaN);
+    if (!Number.isFinite(rem) && !Number.isFinite(lim)) return null;
+    let resetAt = arenaParseResetMs(b.resets_at);
+    let remain = Number.isFinite(rem) ? Math.max(0, rem) : 0;
+    if (resetAt && resetAt <= now && Number.isFinite(lim) && lim > 0) { remain = lim; resetAt = 0; }
+    return { remain, limit: Number.isFinite(lim) ? Math.max(0, lim) : 0, resetAt };
+  };
+  const members = [];
+  for (const f of names) {
+    const a = safeReadJson(path.join(dir, f));
+    if (!a || typeof a !== "object" || !a.id) continue;
+    const q = a.quota && typeof a.quota === "object" ? a.quota : {};
+    const cd = cds[a.id] && typeof cds[a.id] === "object" ? cds[a.id] : null;
+    const cdUntil = cd ? arenaParseResetMs(cd.until) : 0;
+    const on = !apiOn || apiOn("aw", a.id);
+    const cooling = cdUntil > now;
+    members.push({
+      id: String(a.id), name: arenaTraceMask(a.email || a.display_name || a.id), lastUsedAt: servingTsMs(a.last_used_at),
+      monthly: bucket(q.monthly), session: bucket(q.session), overage: bucket(q.overage_monthly), unit: "分钟",
+      usable: !a.disabled && on && !a.needs_relogin && !cooling,
+      status: [a.disabled ? "已停用" : "", !a.disabled && !on ? "API 关" : "", a.needs_relogin ? "需重新登录" : "", cooling ? `${cd.reason === "quota" ? "额度用完 · " : ""}${quotaFmtTime(cdUntil)} 恢复` : ""].filter(Boolean).join(" · ")
+    });
+  }
+  let sticky = "";
+  const gs = safeReadJson(path.join(tpDir, "aws", "gateway-sessions.json"));
+  if (Array.isArray(gs?.sessions)) {
+    // last_used 是 .NET ticks（100ns，自 0001-01-01）
+    const tickMs = (t) => { const n = Number(t); return n > 6e17 ? (n - 621355968000000000) / 1e4 : servingTsMs(t); };
+    const s = gs.sessions.filter((x) => x && x.sticky_account_id).sort((a, b) => tickMs(b.last_used) - tickMs(a.last_used))[0];
+    if (s && tickMs(s.last_used) > now - 30 * 60e3) sticky = String(s.sticky_account_id);
+  }
+  return { kind: "aws", label: "AWS", sticky, members };
+}
+function awsRows(m) {
+  const rows = [];
+  if (m.monthly) rows.push(arenaAmountRow("每月", m.monthly.remain, m.monthly.limit, m.unit, m.monthly.resetAt));
+  if (m.session && (m.session.limit > 0 || m.session.remain > 0)) rows.push(arenaAmountRow("会话", m.session.remain, m.session.limit, m.unit, m.session.resetAt));
+  if (m.overage && m.overage.limit > 0) rows.push(arenaAmountRow("超额", m.overage.remain, m.overage.limit, m.unit, m.overage.resetAt));
+  return rows;
+}
+function awsServingView(set, ctx) {
+  return arenaPickServing("AWS", set.members, ctx, awsRows, (u) => (set.sticky ? u.find((m) => m.id === set.sticky) : null) || null);
+}
+
+// Hark：账号池选中的实例（第三方\hark\config.json accountPoolEnabledIds = 实例目录 SHA256(大写全路径) 标识），
+//   每个实例的 instance-balance.json 记了官网 /api/billing/summary 的日 / 月两档（HarkDaily / HarkMonth）。网关优先用上次成功的实例（进程内记录），外面只能靠追踪「选中」。
+function readHarkAccountSet(tpDir, dataRoot) {
+  const cfg = safeReadJson(path.join(tpDir, "hark", "config.json"));
+  const ids = new Set((Array.isArray(cfg?.accountPoolEnabledIds) ? cfg.accountPoolEnabledIds : []).map((x) => String(x).toLowerCase()));
+  if (!ids.size) return null;
+  const roots = [];
+  if (dataRoot) roots.push(path.join(dataRoot, "数据", "分类实例-Hark"), path.join(dataRoot, "分类实例-Hark"));
+  const members = [];
+  for (const root of roots) {
+    let dirs = [];
+    try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { continue; }
+    for (const d of dirs) {
+      const full = path.resolve(root, d).replace(/\\+$/, "");
+      const id = crypto.createHash("sha256").update(full.toUpperCase(), "utf8").digest("hex");
+      if (!ids.has(id)) continue;
+      const b = safeReadJson(path.join(full, "instance-balance.json"));
+      const meter = (x) => {
+        if (!x || typeof x !== "object") return null;
+        const lim = Number(x.Limit), rem = x.Remaining !== null && x.Remaining !== void 0 ? Number(x.Remaining) : (Number.isFinite(lim) && Number.isFinite(Number(x.Used)) ? lim - Number(x.Used) : NaN);
+        if (!Number.isFinite(rem)) return null;
+        let resetAt = arenaParseResetMs(x.ResetsAt), remain = Math.max(0, rem);
+        if (resetAt && resetAt <= Date.now() && Number.isFinite(lim) && lim > 0) { remain = lim; resetAt = 0; }
+        return { remain, limit: Number.isFinite(lim) ? Math.max(0, lim) : 0, resetAt };
+      };
+      members.push({ id, name: d, daily: meter(b?.HarkDaily), month: meter(b?.HarkMonth), usable: true, status: "" });
+    }
+    if (members.length) break;
+  }
+  if (!members.length) return null;
+  return { kind: "hark", label: "Hark", members };
+}
+function harkRows(m) {
+  const rows = [];
+  if (m.daily) rows.push(arenaAmountRow("每日", m.daily.remain, m.daily.limit, "", m.daily.resetAt));
+  if (m.month) rows.push(arenaAmountRow("每月", m.month.remain, m.month.limit, "", m.month.resetAt));
+  return rows;
+}
+
+// Qoder：quota_cache.json 每号 user / addon 两档（used / total / remaining）；账号 API 开关 qd
+function readQoderAccountSet(tpDir) {
+  const raw = safeReadJson(path.join(tpDir, "qoder", "quota_cache.json")) || safeReadJson(path.join(tpDir, "qoder", "quota-cache.json"));
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const members = [];
+  for (const [id, v] of Object.entries(raw)) {
+    if (!v || typeof v !== "object") continue;
+    const meter = (x) => (x && typeof x === "object" ? { remain: Math.max(0, Number(x.remaining) || 0), limit: Math.max(0, Number(x.total) || 0) } : null);
+    const user = meter(v.user) || (v.remain !== void 0 ? { remain: Math.max(0, Number(v.remain) || 0), limit: Math.max(0, Number(v.size ?? v.total) || 0) } : null);
+    const addon = meter(v.addon);
+    const on = !apiOn || apiOn("qd", id);
+    const empty = (user ? user.remain : 0) + (addon ? addon.remain : 0) <= 0 && !!(user || addon);
+    members.push({ id, name: arenaTraceMask(v.email || v.name || id), user, addon, usable: on && !v.error && !empty, status: [!on ? "API 关" : "", v.error ? "查询失败" : "", empty ? "额度用完" : ""].filter(Boolean).join(" · ") });
+  }
+  return members.length ? { kind: "qoder", label: "Qoder", members } : null;
+}
+function qoderRows(m) {
+  const rows = [];
+  if (m.user) rows.push(arenaAmountRow("额度", m.user.remain, m.user.limit, "", 0));
+  if (m.addon && (m.addon.limit > 0 || m.addon.remain > 0)) rows.push(arenaAmountRow("加量包", m.addon.remain, m.addon.limit, "", 0));
+  return rows;
+}
+
+// 豆包：没有数值额度，只有功能级「额度用完到 X 恢复」（QuotaUntil）与限流（LimitedUntil）；没有生效的限制就没有可显示的额度
+const DOUBAO_FEATURE_LABEL = (k) => /expert/i.test(k) ? "专家模式" : /image|pic/i.test(k) ? "生图" : /video/i.test(k) ? "视频" : /search/i.test(k) ? "搜索" : k;
+function readDoubaoAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "doubao", "accounts.json"));
+  const arr = Array.isArray(j) ? j : Array.isArray(j?.accounts) ? j.accounts : [];
+  if (!arr.length) return null;
+  const apiOn = arenaApiSwitchReader(tpDir);
+  const now = Date.now();
+  const members = arr.filter((a) => a && typeof a === "object").map((a, i) => {
+    const id = String(a.Id ?? a.id ?? "");
+    const st = String(a.Status ?? a.status ?? "ok").toLowerCase();
+    const enabled = !(a.Enabled === false || a.enabled === false);
+    const on = !apiOn || apiOn("db", id);
+    const lim = arenaParseResetMs(a.LimitedUntil);
+    const limits = [];
+    for (const [k, v] of Object.entries(a.QuotaUntil && typeof a.QuotaUntil === "object" ? a.QuotaUntil : {})) { const t = arenaParseResetMs(v); if (t > now) limits.push({ label: DOUBAO_FEATURE_LABEL(k), until: t }); }
+    const limited = st === "captcha" || (st === "limited" && (!lim || lim > now));
+    return {
+      id, name: arenaTraceMask(a.Name || a.name || `豆包账号 ${i + 1}`), limits, limitedUntil: limited && lim > now ? lim : 0,
+      usable: enabled && on && st !== "expired" && !limited,
+      status: [!enabled ? "已停用" : "", enabled && !on ? "API 关" : "", st === "expired" ? "登录失效" : "", st === "captcha" ? "待验证" : "", limited && lim > now ? `${quotaFmtTime(lim)} 恢复` : ""].filter(Boolean).join(" · ")
+    };
+  });
+  return { kind: "doubao", label: "豆包", members };
+}
+function doubaoRows(m) {
+  return m.limits.map((l) => ({ label: l.label, value: "额度用完", ratio: 0, tone: "err", sub: `${quotaFmtTime(l.until)} 恢复` }));
+}
+
+// Gemini（gemini-web2api）：网页版没有额度数据，只有账号启用 / API 开关；全部不可用时才有可显示的状态
+function readGeminiAccountSet(tpDir) {
+  const j = safeReadJson(path.join(tpDir, "gemini-web2api", "accounts.json"));
+  const arr = Array.isArray(j) ? j : Array.isArray(j?.accounts) ? j.accounts : [];
+  if (!arr.length) return null;
+  const members = arr.filter((a) => a && typeof a === "object").map((a) => ({ id: String(a.id || ""), name: arenaTraceMask(a.email || a.id), usable: !a.disabled && !a.apiOff, status: [a.disabled ? "已停用" : "", !a.disabled && a.apiOff ? "API 关" : ""].filter(Boolean).join(" · ") }));
+  return { kind: "gemini", label: "Gemini", members };
+}
+
+function readArenaAccountSets(tpDir, dataRoot) {
+  const sets = {};
+  if (!tpDir) return sets;
+  for (const [k, fn] of [["antigravity", () => readAgAccountSet(tpDir)], ["kiro", () => readKiroAccountSet(tpDir)], ["aws", () => readAwsAccountSet(tpDir)], ["hark", () => readHarkAccountSet(tpDir, dataRoot)], ["qoder", () => readQoderAccountSet(tpDir)], ["doubao", () => readDoubaoAccountSet(tpDir)], ["gemini", () => readGeminiAccountSet(tpDir)]]) {
+    try { const s = fn(); if (s) sets[k] = s; } catch {}
+  }
+  return sets;
+}
+// 这些模式只看单号额度（不再退回号池数字）；没有可显示的实际额度就隐藏
+const ARENA_ACCOUNT_KINDS = new Set(["antigravity", "kiro", "aws", "hark", "qoder", "doubao", "gemini", "official", "dia", "duck", "sesame", "sesamelite"]);
+function buildArenaAccountView(kind, set, ctx) {
+  if (!set || !Array.isArray(set.members) || !set.members.length) return null;
+  if (kind === "antigravity") return agServingView(set, ctx);
+  if (kind === "kiro") return kiroServingView(set, ctx);
+  if (kind === "aws") return awsServingView(set, ctx);
+  if (kind === "hark") return arenaPickServing("Hark", set.members, ctx, harkRows, null);
+  if (kind === "qoder") return arenaPickServing("Qoder", set.members, ctx, qoderRows, null);
+  if (kind === "doubao") return arenaPickServing("豆包", set.members, ctx, doubaoRows, null);
+  if (kind === "gemini") return set.members.some((m) => m.usable) ? null : arenaNoneView("Gemini", set.members.slice(0, 6).map((m) => ({ label: m.name, value: "—", ratio: null, tone: "err", sub: m.status })));
+  return null;
+}
+
 // hark-quota-serving-20261214: 额度指示要显示「实际服务这个模型的账号」的额度，而不是号池账号数。以下是读取 / 推断服务账号用的小工具。
 // 与模型助手 GlobalApiService.Gateway.Mask 相同：邮箱留前 2 位 + 域名，长于 10 个字留首 4 尾 3，其余原样；网关追踪「选中 X」里的 X 就是这个形式
 function arenaTraceMask(account) {
@@ -1115,7 +1589,10 @@ function arenaPoolFiles(tpDir, dataRoot) {
     path.join(tpDir, "chatgpt2api", "data", "accounts.json"), path.join(tpDir, "infinall", "accounts.json"),
     path.join(tpDir, "gemini-web2api", "accounts.json"),
     path.join(tpDir, "infinall", "promo.json"), path.join(tpDir, "antigravity", "data", "quota-summary.json"), path.join(tpDir, "kiro", "quota-summary.json"),
-    ...["wb", "qd", "lx", "db", "if", "gpt", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
+    // hark-quota-accounts-20261214: 单号额度的数据文件
+    path.join(tpDir, "antigravity", "data", "accounts.dpapi"), path.join(tpDir, "kiro", "accounts.dpapi"), path.join(tpDir, "aws", "accounts"),
+    path.join(tpDir, "aws", "quota-cooldowns.json"), path.join(tpDir, "aws", "gateway-sessions.json"), path.join(tpDir, "hark", "config.json"),
+    ...["wb", "qd", "lx", "db", "if", "gpt", "ag", "kiro", "aw", "新实例默认"].map((m) => path.join(tpDir, "API开关", m + ".json"))
   ];
   if (dataRoot) f.push(path.join(dataRoot, "第三方", "chatgpt2api", "data", "accounts.json"));
   return f;
@@ -1139,6 +1616,7 @@ function pollArenaPoolChanges() {
     if (sig === ov._poolSig) continue;
     ov._poolSig = sig;
     try { ov.pools = readArenaAccountPools(ov._tpDir, ov._dataRoot); ov.fetchedAt = Date.now(); changed = true; } catch {}
+    try { ov._accountSets = readArenaAccountSets(ov._tpDir, ov._dataRoot); changed = true; } catch {} // hark-quota-accounts-20261214
   }
   if (changed) {
     for (const [k, v] of QUOTA_CACHE) if (v && v.arena) QUOTA_CACHE.delete(k);
@@ -1467,6 +1945,8 @@ async function buildArenaOverview(target) {
     }
   }
   const pools = readArenaAccountPools(tpDir, dataRoot);
+  await arenaDpapiPrime(tpDir); // hark-quota-accounts-20261214: 反重力 / Kiro 加密账号库第一次读完再出概览
+  const accountSets = readArenaAccountSets(tpDir, dataRoot);
   const gateway = await readArenaGatewayStats(tpDir);
   const today = gateway.daily[gateway.daily.length - 1] || { requests: 0, totalTokens: 0, costUsd: 0, errors: 0 };
   const result = {
@@ -1503,6 +1983,7 @@ async function buildArenaOverview(target) {
     _rawHourly: gateway.hourly,
     _callerUsage: gateway.callerUsage,
     _lastPicks: gateway.lastPicks || {},
+    _accountSets: accountSets,
     _tpDir: tpDir,
     _dataRoot: dataRoot,
     _poolSig: arenaPoolSignature(tpDir, dataRoot),
@@ -1842,6 +2323,8 @@ async function fetchArenaProviderQuota(provider, apiKey, arenaOverview) {
     scopedPool: scopedPool || null,
     pools: ov.pools,
     lastPicks: ov._lastPicks || {},
+    accountSets: ov._accountSets || {}, // hark-quota-accounts-20261214
+    arenaBaseKind: baseKind,
     region: String(OC_ARENA_CATEGORY_META[rec.arenaKind]?.region || ""),
     callerBudget,
     scopedGateway,
@@ -1918,8 +2401,8 @@ function getCachedProviderInsight(provider, apiKey, arenaOverview) {
 
 function sanitizeArenaOverviewForUi(ov) {
   if (!ov || typeof ov !== "object") return null;
-  const { _rawModels: _models, _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, _lastPicks: _lp, assistants, ...clean } = ov;
-  if (Array.isArray(assistants)) clean.assistants = assistants.map((x) => { const { _rawModels: _models, _rawDaily: _e, _rawHourly: _f, _callerUsage: _g, _tpDir: _h, _lastPicks: _lp2, assistants: _i, ...c } = x; return c; });
+  const { _rawModels: _models, _rawDaily: _a, _rawHourly: _b, _callerUsage: _c, _tpDir: _d, _lastPicks: _lp, _accountSets: _as, assistants, ...clean } = ov;
+  if (Array.isArray(assistants)) clean.assistants = assistants.map((x) => { const { _rawModels: _models, _rawDaily: _e, _rawHourly: _f, _callerUsage: _g, _tpDir: _h, _lastPicks: _lp2, _accountSets: _as2, assistants: _i, ...c } = x; return c; });
   return clean;
 }
 
@@ -2059,7 +2542,8 @@ function buildArenaPoolView(ov) {
 //     没有付费号才轮询全部可用号；同一对话 30 分钟内粘在上次的账号（cache-affinity）。显示该账号记录的 Codex 用量窗口（5 小时 / 每周…已用百分比、重置时间）。
 //   WorkBuddy：网关追踪 gateway-stats 里最近一次「[WorkBuddy] 选中 X」对上的账号（同一对话 30 分钟粘性，其余轮换）；只剩一个可用号时就是它。
 //   灵犀 / infinall：只剩一个可用号时就是它；多个时取最近使用（last_used）的账号，并写明是「最近使用」。
-//   其余号池（豆包、Gemini、官方反代、反重力、Kiro、Qoder）没有单号额度数据：只显示号池那一个数字。
+//   hark-quota-accounts-20261214: 反重力 / Kiro / AWS / Hark / Qoder / 豆包 / Gemini 读模型助手账号库里的单号额度（buildArenaAccountView），不再显示号池数字；
+//     官方反代 / Dia / Duck / Sesame 没有账号额度数据，隐藏。
 // hark-quota-lean-20261214: 视图只带实际额度——title（账号）+ rows（各窗口 / 积分 / 余额）；不再生成依据说明、号池参考行、备用号、粘性提示、网关状态 / 版本 / 今日次数页脚。
 //   有 rows 时详情不再另画大号数字（避免同一窗口显示两次）；只有 headline 没有 rows 的（无限 / Free / 无可用账号）才画大号数字。对上号池却没有实际额度数据时返回 null（隐藏）。
 const ARENA_EXTRA_MODEL_PREFIXES = [["gpt：", "chatgpt2api"], ["gpt:", "chatgpt2api"]];
@@ -2238,12 +2722,20 @@ function buildQuotaChipView(insight, meta = {}) {
       }
     }
     // hark-quota-serving-20261214: 分类密钥按密钥找号池；总密钥 / 调用方密钥按模型前缀（WorkBuddy：、GPT：…）找号池。
-    const poolKind = q.scopedPool ? q.scopedPool.kind : arenaPoolKindForModel(base.model);
+    // hark-quota-accounts-20261214: 分类密钥但该分类没有号池（Kiro / AWS / Hark…）时按密钥的分类
+    const keyKind0 = q.arenaBaseKind ? arenaScopeBaseKind(q.arenaBaseKind) : "";
+    const keyKind = keyKind0 && ARENA_ACCOUNT_KINDS.has(keyKind0) ? keyKind0 : "";
+    const poolKind = q.scopedPool ? q.scopedPool.kind : (keyKind || arenaPoolKindForModel(base.model));
     const sp = q.scopedPool || (poolKind ? pools.find((x) => x.kind === poolKind) : null) || null;
     // 网关追踪的最近一次「选中」：只认同一号池、24 小时内的记录
     const lpRaw = q.lastPicks ? ((arenaScopeBaseKind(q.arenaKind) === poolKind && q.lastPicks[q.arenaKind]) || q.lastPicks[poolKind] || null) : null;
     const lastPick = lpRaw && Number(lpRaw.at) > Date.now() - 24 * 3600e3 ? lpRaw : null;
     const kindLabel = q.scopedPool ? (q.arenaKindLabel || sp?.label) : (sp?.label || q.arenaKindLabel);
+    // hark-quota-accounts-20261214: 号池模式只显示服务账号的实际额度；没有就隐藏（不退回号池数字）
+    if (ARENA_ACCOUNT_KINDS.has(poolKind)) {
+      const av = buildArenaAccountView(poolKind, q.accountSets ? q.accountSets[poolKind] : null, { model: base.model, lastPick });
+      return av ? done(av) : null;
+    }
     if (sp) {
       const served = buildArenaServingView(sp, { model: base.model, lastPick, region: q.region || "", rl, codexRows, kindLabel });
       return served ? done(served) : null; // 对上了号池但没有实际额度数据：隐藏
