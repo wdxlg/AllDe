@@ -26,6 +26,7 @@ import { IWebviewWorkbenchService } from "./module-1120.mjs";
 import { Action2, MenuId, registerAction2 } from "./module-0092.mjs";
 import { Codicon } from "./module-0085.mjs";
 import { InMemoryFileSystemProvider } from "./module-1718.mjs";
+import "./allde-anim-continuity.mjs"; // spin-rebound-20261215：刷新重建后转圈等循环动效接着转，不回弹
 // Internal desktop UI helpers, deliberately not registered as commands, URL handlers or Bridge tools.
 function ocDriveArtifact(uri) {
   return !!uri && uri.scheme === "file" && !uri.authority && !uri.query && !uri.fragment && /^[a-z]:[\\/]/i.test(uri.fsPath);

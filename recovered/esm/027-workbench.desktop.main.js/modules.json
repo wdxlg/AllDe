@@ -345391,6 +345391,10 @@
     {
       "file": "allde-quota-chip.mjs",
       "modulePath": "maintained/shared/allde-quota-chip.mjs"
+    },
+    {
+      "file": "allde-anim-continuity.mjs",
+      "modulePath": "maintained/workbench/allde-anim-continuity.mjs"
     }
   ],
   "publicExports": [
