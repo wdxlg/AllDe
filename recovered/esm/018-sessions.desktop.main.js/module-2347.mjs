@@ -3889,7 +3889,8 @@ var ChatListItemRenderer = class extends Disposable {
         if (!outsideRoots.has(n) && !ocIsInvisibleChronoNode(n)) ocLastStepIdx = k;
       }
       for (const root of ocMdRoots) {
-        if (root === ocLastMd || !isHTMLElement(root)) continue;
+        // 只要后面还有 step 就不是结论（报错中断时最后一段说明也收进去）；位于最后一个 step 之后的才留在外面
+        if (!isHTMLElement(root)) continue;
         const k = allTopNodes.indexOf(root);
         if (k < 0 || k > ocLastStepIdx) continue;
         if (root.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget")) continue;
