@@ -1215,7 +1215,9 @@ function writeTempScript(
   // LF endings: bash folds a trailing \r into the command itself ("$'\r': command not
   // found"), and this bridge is precisely the path taken for CRLF payloads.
   // The start marker shares the first line with the payload so error line numbers do not shift.
-  const prefix = startMarker ? `${startMarker}; ` : "";
+  // allde-new-windows-20261216: `: '$_'` resets bash `$_` so it never expands to the marker text
+  // (whose `;AllDe;` would run the allde CLI from an unescaped `$_` in a powershell -Command).
+  const prefix = startMarker ? `${startMarker}; : '$_'; ` : "";
   fs.writeFileSync(scriptPath, `${prefix}${command.replace(/\r\n?/g, "\n")}\n`, { mode: 0o700 });
   return scriptPath;
 }

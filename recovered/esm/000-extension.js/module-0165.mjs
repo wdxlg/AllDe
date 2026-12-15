@@ -1336,7 +1336,12 @@ ${prelude}${command.slice(insertAt)}\r
   // Keep the typed `bash "<path>"` line short (see MAX_TYPED_COMMAND_CHARS): 16 hex chars of the random id suffice.
   const shortId = String(commandId).replace(/^cmd_/, "").slice(0, 16) || String(commandId);
   const scriptPath = import_node_path30.default.join(import_node_os9.default.tmpdir(), `oc-run-${shortId}.sh`);
-  const prefix = startMarker ? `${startMarker}; ` : "";
+  // allde-new-windows-20261216: reset bash `$_` after the marker. Otherwise `$_` expands to the
+  // marker text (`\033]633;AllDe;<token>;S;<seq>\007`), and an unescaped `$_` inside a
+  // double-quoted `powershell -Command "... $_.Name ..."` becomes `;AllDe;` statements that run
+  // the `allde` CLI once per pipeline item (each opens a new AllDe window). `: '$_'` makes `$_`
+  // expand to the literal `$_`, which is what such PowerShell snippets meant.
+  const prefix = startMarker ? `${startMarker}; : '$_'; ` : "";
   import_node_fs23.default.writeFileSync(scriptPath, `${prefix}${command.replace(/\r\n?/g, "\n")}
 `, { mode: 448 });
   return scriptPath;
