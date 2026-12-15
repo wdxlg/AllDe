@@ -1024,7 +1024,8 @@ function arenaDpapiRun(kind, file, entropy) {
   });
 }
 // 同步取缓存；需要时在后台重读，读完通知界面。返回 { data, pending }
-function arenaDpapiRead(kind, tpDir) {
+// allde-quota-patch-20261215: opts.force 跳过「同一文件至少隔 60 秒」的节流（只给本轮消耗的最终读数用，文件没变时照样不重读）
+function arenaDpapiRead(kind, tpDir, opts = {}) {
   const spec = ARENA_DPAPI_SPECS[kind];
   if (!spec || !tpDir || process.platform !== "win32") return { data: null, pending: null };
   const file = path.join(tpDir, ...spec.rel);
@@ -1035,7 +1036,7 @@ function arenaDpapiRead(kind, tpDir) {
   if (!st) { e.sig = "-"; e.data = null; return { data: null, pending: null }; }
   const sig = `${st.mtimeMs}:${st.size}`;
   const now = Date.now();
-  if (e.sig !== sig && !e.pending && now - e.spawnAt >= 60e3 && now - e.failAt >= 5 * 60e3) {
+  if (e.sig !== sig && !e.pending && now - e.spawnAt >= (opts.force ? 0 : 60e3) && now - e.failAt >= 5 * 60e3) {
     e.spawnAt = now;
     e.pending = arenaDpapiRun(kind, file, spec.entropy).then((j) => {
       e.pending = null;
@@ -1048,6 +1049,22 @@ function arenaDpapiRead(kind, tpDir) {
 async function arenaDpapiPrime(tpDir) {
   const waits = Object.keys(ARENA_DPAPI_SPECS).map((k) => arenaDpapiRead(k, tpDir).pending).filter(Boolean);
   if (waits.length) await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, 20000))]);
+}
+// allde-quota-patch-20261215: 本轮消耗的最终读数前调用——反重力账号库（accounts.dpapi）在磁盘上变了就立刻解开重读（不等 60 秒节流），
+//   等它读完（最多 maxWaitMs）后让号池轮询把新的账号额度装进概览。文件没变就什么都不做。返回是否重读过。
+async function refreshArenaAgQuotaNow(maxWaitMs = 8000) {
+  const data = ARENA_CACHE.data;
+  if (!data) return false;
+  const list = (Array.isArray(data.assistants) && data.assistants.length ? data.assistants : [data]).filter((ov) => ov && ov._tpDir);
+  const waits = [];
+  for (const ov of list) {
+    try { const r = arenaDpapiRead("antigravity", ov._tpDir, { force: true }); if (r.pending) waits.push(r.pending); } catch {}
+  }
+  if (!waits.length) return false;
+  await Promise.race([Promise.all(waits), new Promise((r) => { const t = setTimeout(r, maxWaitMs); try { t.unref?.(); } catch {} })]);
+  for (const ov of list) ov._poolSig = "";
+  try { pollArenaPoolChanges(); } catch {}
+  return true;
 }
 let arenaDpapiTimer = null;
 function arenaDpapiChanged() {
@@ -1132,6 +1149,35 @@ function agModelQuota(m, clean) {
   }
   return best;
 }
+// allde-quota-patch-20261215: 该模型族所在分组（有用量窗口的那组：Gemini Models / Claude and GPT models…），额度指示与本轮消耗共用
+function agFamilyGroup(m, clean, fam) {
+  const famRe = fam === "claude" ? /claude|gpt/i : fam === "argon" ? /argon/i : fam === "image" ? /image|图/i : /gemini/i;
+  return m.groups.find((g) => (g.buckets.length && g.name && famRe.test(g.name) && !(fam === "gemini" && /argon/i.test(g.name))) || g.buckets.length && Array.isArray(g.ids) && g.ids.some((id) => clean === String(id).toLowerCase() || clean.startsWith(String(id).toLowerCase() + "-"))) || null;
+}
+function agWindowLabel(win) {
+  return /week/i.test(win) ? "每周" : /^(\d+)h$/i.test(win) ? `${/^(\d+)h$/i.exec(win)[1]} 小时` : /day|daily/i.test(win) ? "每日" : /month/i.test(win) ? "每月" : (win || "窗口");
+}
+function agWindowMinutes(win) {
+  const h = /^(\d+)h$/i.exec(String(win || ""));
+  return h ? Number(h[1]) * 60 : /week/i.test(win) ? 10080 : /day|daily/i.test(win) ? 1440 : /month/i.test(win) ? 43200 : 0;
+}
+// allde-quota-patch-20261215: 网关追踪里最近一次「[反重力] 选中 X」（按追踪的模式名记，不会被同分类下 Gemini 网页版的「选中」盖掉）
+function agLastPickFrom(lastPicks) {
+  if (!lastPicks || typeof lastPicks !== "object") return null;
+  let best = null;
+  for (const [k, v] of Object.entries(lastPicks)) {
+    if (!k.startsWith("mode:") || !v || !/反重力|antigravity/i.test(String(v.mode || ""))) continue;
+    if (!best || Number(v.at) > Number(best.at)) best = v;
+  }
+  return best;
+}
+// allde-quota-patch-20261215: Gemini 网页版模型（Gemini：/ Gemini: / gemini/ / gemini-web/ 前缀）——没有额度数据；
+//   它和反重力共用 sk-arena-ag- 密钥，所以先按模型前缀认出来，优先于按密钥类别
+function arenaGeminiWebModel(model) {
+  const s = String(model || "").trim();
+  if (!s) return false;
+  return /^(gemini\s*[：:]|gemini-web\/)/i.test(s) || detectArenaModelPrefixKind(s) === "gemini";
+}
 // AntigravityRuntime.SelectCandidateAccountsLocked(api: true)：启用 + 未要求安全验证 + API 开 + 该模型族未限额 + 额度快照未用完；
 //   排序：agy 未登录的放后 → 该模型剩余多的优先 → 最久没用的优先；同一对话 30 分钟粘在上次的号（网关追踪最近一次「选中」对上就用它）。
 function agServingView(set, ctx) {
@@ -1166,14 +1212,13 @@ function agServingView(set, ctx) {
     rows.push({ label: famLabel, value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: [pick.q.resetAt && pick.q.pct < 100 ? `${quotaFmtTime(pick.q.resetAt)} 重置` : "", pick.m.agy === false ? "agy 未登录" : ""].filter(Boolean).join(" · ") });
   }
   // 该模型族所在分组的用量窗口（每周 / 5 小时…）
-  const famRe = fam === "claude" ? /claude|gpt/i : fam === "argon" ? /argon/i : fam === "image" ? /image|图/i : /gemini/i;
-  const grp = pick.m.groups.find((g) => (g.buckets.length && g.name && famRe.test(g.name) && !(fam === "gemini" && /argon/i.test(g.name))) || g.buckets.length && Array.isArray(g.ids) && g.ids.some((id) => clean === String(id).toLowerCase() || clean.startsWith(String(id).toLowerCase() + "-")));
+  const grp = agFamilyGroup(pick.m, clean, fam);
   if (grp) {
     for (const b of grp.buckets) {
       if (!b.known || !Number.isFinite(b.frac)) continue;
       const rolled = arenaRollPct(Math.round(Math.max(0, Math.min(1, b.frac)) * 100), b.resetAt);
       const r = quotaClamp01(rolled.pct / 100);
-      const wl = /week/i.test(b.win) ? "每周" : /^(\d+)h$/i.test(b.win) ? `${/^(\d+)h$/i.exec(b.win)[1]} 小时` : /day|daily/i.test(b.win) ? "每日" : /month/i.test(b.win) ? "每月" : (b.win || "窗口");
+      const wl = agWindowLabel(b.win);
       rows.push({ label: wl, value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: rolled.resetAt && rolled.pct < 100 ? `${quotaFmtTime(rolled.resetAt)} 重置` : "" });
     }
   }
@@ -1897,6 +1942,7 @@ async function readArenaGatewayStats(tpDir) {
             const pick = { mode: tm[1], name: tm[2].trim(), detail: String(tm[3] || "").trim().slice(0, 80), at: Date.parse(String(rec.time || "").replace(" ", "T")) || 0, model: String(rec.model || rec.requestedModel || "").slice(0, 120) };
             lastPicks[String(rec.scope || rec.mode || "all")] = pick;
             lastPicks[scope] = pick;
+            lastPicks["mode:" + pick.mode] = pick; // allde-quota-patch-20261215: 按追踪模式名再记一份（反重力 / Gemini 共用一个分类）
             break;
           }
         }
@@ -2981,6 +3027,12 @@ function buildQuotaChipView(insight, meta = {}) {
   // 1) Arena 模型助手：调用方预算 → 实际服务所选模型的账号 → 号池
   if (q && q.mode === "arena") {
     const pools = Array.isArray(q.pools) ? q.pools : [];
+    // allde-quota-patch-20261215: Gemini 网页版模型先按模型前缀判断（优先于密钥类别和调用方预算）：不显示任何额度 / 窗口，
+    //   只保留原有的「全部账号不可用」状态（buildArenaAccountView gemini：有可用号时返回 null）
+    if (arenaGeminiWebModel(base.model)) {
+      const gv = buildArenaAccountView("gemini", q.accountSets ? q.accountSets.gemini : null, { model: base.model, lastPick: null, region: "", kindLabel: "Gemini" });
+      return gv ? done(gv) : null;
+    }
     const codexRows = codexWindowRows(rl);
     if (q.callerBudget) {
       const cb = q.callerBudget;
@@ -3011,7 +3063,7 @@ function buildQuotaChipView(insight, meta = {}) {
     const poolKind = q.scopedPool ? q.scopedPool.kind : (keyKind || arenaPoolKindForModel(base.model));
     const sp = q.scopedPool || (poolKind ? pools.find((x) => x.kind === poolKind) : null) || null;
     // 网关追踪的最近一次「选中」：只认同一号池、24 小时内的记录
-    const lpRaw = q.lastPicks ? ((arenaScopeBaseKind(q.arenaKind) === poolKind && q.lastPicks[q.arenaKind]) || q.lastPicks[poolKind] || null) : null;
+    const lpRaw = q.lastPicks ? ((poolKind === "antigravity" && agLastPickFrom(q.lastPicks)) || (arenaScopeBaseKind(q.arenaKind) === poolKind && q.lastPicks[q.arenaKind]) || q.lastPicks[poolKind] || null) : null; // allde-quota-patch-20261215: 反重力优先认「[反重力] 选中」
     const lastPick = lpRaw && Number(lpRaw.at) > Date.now() - 24 * 3600e3 ? lpRaw : null;
     const kindLabel = (poolKind === "workbuddy" || poolKind === "qoder") && regionLabel ? regionLabel : q.scopedPool ? (q.arenaKindLabel || sp?.label) : (sp?.label || q.arenaKindLabel);
     if ((poolKind === "workbuddy" || poolKind === "qoder") && !region) return null;
@@ -3121,6 +3173,76 @@ function costCodexMetrics(rl, sourceLabel) {
   }
   return out;
 }
+// allde-quota-patch-20261215: 与 buildQuotaChipView 同口径的号池类别（Gemini 网页版在调用处先判掉）
+function costArenaPoolKind(q, model) {
+  if (!q) return "";
+  if (q.scopedPool && q.scopedPool.kind) return q.scopedPool.kind;
+  const k0 = q.arenaBaseKind ? arenaScopeBaseKind(q.arenaBaseKind) : "";
+  if (k0 && ARENA_ACCOUNT_KINDS.has(k0)) return k0;
+  return arenaPoolKindForModel(model);
+}
+const AG_COST_SOURCE = "模型助手反重力账号库（agy usage）里该号的 5 小时 / 每周窗口";
+function costAgMetrics(q, model, providerName) {
+  const set = q.accountSets ? q.accountSets.antigravity : null;
+  const clean = agCleanModel(model);
+  const fam = agQuotaFamily(clean);
+  const metrics = [];
+  const accounts = [];
+  for (const m of (set && Array.isArray(set.members) ? set.members : [])) {
+    accounts.push({ id: m.id, name: m.name, quotaAt: Number(m.quotaAt) || 0, lastUsedAt: Number(m.lastUsedAt) || 0 });
+    const grp = clean ? agFamilyGroup(m, clean, fam) : null;
+    if (!grp) continue;
+    for (const b of grp.buckets) {
+      if (!b.known || !Number.isFinite(b.frac)) continue;
+      const used = (1 - Math.max(0, Math.min(1, b.frac))) * 100;
+      metrics.push({ id: `ag:${m.id}:${b.win}`, kind: "agpct", acct: m.id, account: m.name, win: b.win, group: grp.name, value: used, display: used, windowMin: agWindowMinutes(b.win), label: `${agWindowLabel(b.win)}窗口`, resetAt: Number(b.resetAt) || 0, at: Number(m.quotaAt) || 0, source: AG_COST_SOURCE });
+    }
+  }
+  const lp = agLastPickFrom(q.lastPicks);
+  return { providerName: providerName || String(q.arenaKindLabel || "反重力"), metrics, ag: { model: clean, pick: lp ? { name: String(lp.name || ""), at: Number(lp.at) || 0 } : null, accounts } };
+}
+// allde-quota-patch-20261215: 反重力本轮消耗。返回 { resolved, view }：
+//   resolved=false 时 view 是「未知」视图（原因写在悬停行里）；只在 opts.final（最后一次读取）时才把它交给界面，之前不显示。
+//   确定账号：网关「[反重力] 选中 X」且时间不早于本轮开始；找不到时退到账号库里本轮内唯一用过的号（LastUsedUtc）。
+//   读数可用：开始时该号的读数要在它上次使用之后刷新过（否则差值会把上一轮算进来）；结束后要在本轮最后一次使用之后刷新过。
+//   窗口重置时间变了（窗口已重置）不可比；刷新后读数没变也算未知——不估算。
+function agDiffCost(base, now, opts = {}) {
+  const startedAt = Number(opts.startedAt) || 0;
+  const provider = now.providerName || base.providerName || "";
+  const ag = now.ag || {};
+  const accounts = Array.isArray(ag.accounts) ? ag.accounts : [];
+  const unknown = (reason, rows = []) => ({ resolved: false, view: { kind: "unknown", text: "额度消耗未知", title: "实际额度消耗", provider, source: AG_COST_SOURCE, rows: [["原因", reason], ...rows], metric: "ag:unknown" } });
+  let acct = null, pickSrc = "";
+  if (ag.pick && ag.pick.name && ag.pick.at >= startedAt - 5e3) { acct = accounts.find((a) => a.name === ag.pick.name) || null; pickSrc = "网关统计「[反重力] 选中」"; }
+  if (!acct) {
+    const usedNow = accounts.filter((a) => a.lastUsedAt >= startedAt);
+    if (usedNow.length === 1) { acct = usedNow[0]; pickSrc = "账号库：本轮内唯一用过的号"; }
+  }
+  if (!acct) return unknown("没找到这一轮实际使用的反重力账号（网关统计里还没有本轮的「[反重力] 选中」）");
+  const who = [["账号", `${acct.name}（${pickSrc}）`]];
+  const nowM = now.metrics.filter((m) => m.kind === "agpct" && m.acct === acct.id);
+  const baseM = Array.isArray(base.metrics) ? base.metrics.filter((m) => m.kind === "agpct" && m.acct === acct.id) : [];
+  if (!nowM.length || !baseM.length) return unknown("该账号没有这个模型的 5 小时 / 每周窗口读数", who);
+  const bAcct = (base.ag && Array.isArray(base.ag.accounts) ? base.ag.accounts : []).find((a) => a.id === acct.id) || null;
+  if (bAcct && bAcct.lastUsedAt > bAcct.quotaAt + 2e3) return unknown("开始时该号的额度读数还没刷新（上一轮的用量还没计入），无法求差", who);
+  const refreshed = acct.quotaAt > 0 && acct.quotaAt >= acct.lastUsedAt && acct.quotaAt > (bAcct ? bAcct.quotaAt : 0) && acct.quotaAt >= startedAt;
+  if (!refreshed) return unknown("本轮结束后该号的额度读数还没刷新", who);
+  const comparable = (b, m) => !b.resetAt || !m.resetAt || Math.abs(b.resetAt - m.resetAt) <= 3 * 60e3;
+  const pairs = nowM.map((m) => [baseM.find((b) => b.id === m.id), m]).filter(([b]) => b);
+  if (!pairs.length) return unknown("开始与结束的窗口对不上", who);
+  const rows = [...who, ...pairs.map(([b, m]) => [m.label, comparable(b, m) ? `已用 ${costFmtPct(b.value)} → ${costFmtPct(m.value)}` : `已重置（${costFmtPct(b.value)} → ${costFmtPct(m.value)}，不可比）`, m.resetAt > Date.now() ? `${quotaFmtTime(m.resetAt)} 重置` : ""])];
+  const moved = pairs.filter(([b, m]) => comparable(b, m) && m.value - b.value > 0).sort((x, y) => (x[1].windowMin || Infinity) - (y[1].windowMin || Infinity));
+  if (!moved.length) return unknown("刷新后读数没有变化", rows.slice(1));
+  const [b, m] = moved[0];
+  const d = m.value - b.value;
+  const txt = Math.round(d * 10) / 10 > 0 ? costFmtPct(d) : "<0.1%";
+  return { resolved: true, view: { kind: "pct", text: `${txt} 额度`, title: "实际额度消耗", provider, source: m.source, window: m.label, rows, metric: m.id, shared: true } };
+}
+// allde-quota-patch-20261215: 本轮消耗还在等反重力额度刷新（模型助手 v1974 每轮结束后刷新 agy usage，同一号 60 秒节流、窗口末尾补刷）
+function costAwaitsQuotaRefresh(base, now, opts = {}) {
+  if (!base || !now || !now.ag || !Array.isArray(now.metrics)) return false;
+  try { return !agDiffCost(base, now, opts).resolved; } catch { return false; }
+}
 function buildCostMetrics(insight, meta = {}) {
   const rec = insight?.recognition || {};
   const q = insight?.quota || null;
@@ -3128,6 +3250,11 @@ function buildCostMetrics(insight, meta = {}) {
   const metrics = [];
   const providerName = String(meta.providerName || rec.label || rec.badge || "").trim().slice(0, 80);
   if (q && q.mode === "arena") {
+    // allde-quota-patch-20261215: Gemini 网页版（模型前缀优先于密钥类别）没有额度，不给任何读数 → 不显示本轮消耗
+    if (arenaGeminiWebModel(meta.model)) return { providerName: providerName || "Gemini", metrics: [], gemini: true };
+    // allde-quota-patch-20261215: 反重力——读模型助手账号库里每个号该模型族分组的 5 小时 / 每周窗口（agy usage 的 RemainingFraction），
+    //   换成「已用百分比」；求差时只看网关「[反重力] 选中」的那个号（见 agDiffCost）。不混入 x-codex-* 响应头和号池数字。
+    if (costArenaPoolKind(q, meta.model) === "antigravity") return costAgMetrics(q, meta.model, providerName);
     metrics.push(...costCodexMetrics(rl, "响应头 x-codex-*-used-percent（经模型助手转发）"));
     // hark-quota-serving-20261214: 总密钥 / 调用方密钥按模型前缀找号池（与额度指示同口径）
     let sp = q.scopedPool || (() => { const k = arenaPoolKindForModel(meta.model); return k && Array.isArray(q.pools) ? q.pools.find((x) => x.kind === k) || null : null; })();
@@ -3185,6 +3312,13 @@ function costFmtMoney(v, sym) {
 // base / now：buildCostMetrics 的结果；opts.startedAt：本轮开始时间（毫秒）。返回 { text, title, source, rows, metric } 或 null
 function diffCostMetrics(base, now, opts = {}) {
   if (!base || !now || !Array.isArray(base.metrics) || !Array.isArray(now.metrics)) return null;
+  // allde-quota-patch-20261215: Gemini 网页版不显示本轮消耗；反重力只按所选号的窗口求差，读不到就在最后一次读取时显示「未知」
+  if (now.gemini || base.gemini) return null;
+  if (now.ag || base.ag) {
+    if (!now.ag) return null;
+    const r = agDiffCost(base, now, opts);
+    return r.resolved || opts.final ? r.view : null;
+  }
   const startedAt = Number(opts.startedAt) || 0;
   const pairs = [];
   for (const m of now.metrics) {
@@ -3279,5 +3413,7 @@ export {
   onProviderQuotaChanged,
   buildCostMetrics,
   diffCostMetrics,
-  reportedCostView
+  reportedCostView,
+  refreshArenaAgQuotaNow,
+  costAwaitsQuotaRefresh
 };

@@ -22,7 +22,7 @@ import { createCollabAgentEngine } from "./collab-agent-engine.mjs";
 import { expandChatMentions } from "./chat-mentions.mjs";
 import { GOAL_USAGE, goalMaxRounds, goalRoundPrompt, goalSelfVerdict, parseGoalRequest, runGoalCheck } from "./goal-loop.mjs";
 import { recordUsage } from "./usage-ledger.mjs";
-import { diffCostMetrics, reportedCostView } from "./provider-insights.mjs"; // hark-turn-cost-20261214
+import { diffCostMetrics, reportedCostView, costAwaitsQuotaRefresh } from "./provider-insights.mjs"; // hark-turn-cost-20261214 / allde-quota-patch-20261215
 var ocAgentsView;
 var NATIVE_READ_MEMORY_TOOL_NAMES = /* @__PURE__ */ new Set([
   ...READ_ONLY_MEMORY_TOOL_NAMES,
@@ -2874,6 +2874,7 @@ function ocLiveTurnSnapshot(live) {
 // 结束后约 4 秒再强制读一次作为最终值；提供商在响应里直接回报的 usage.cost / credits 优先。读不到真实数就不显示。
 // 同一账号同时有别的对话在跑：余额 / 号池 / 额度差会把那一轮也算进去，所以标「≈」并在悬停里说明（响应回报的花费是逐轮的，不受影响）。
 const ocTurnCosts = /* @__PURE__ */ new Map();
+const OC_COST_AG_RETRY_MS = 71e3; // allde-quota-patch-20261215: 第一次最终读数（结束后约 4 秒）之后再等 71 秒 ≈ 结束后 75 秒：覆盖 v1974 的 60 秒节流补刷 + agy 耗时
 const ocCostActive = /* @__PURE__ */ new Map();
 const OC_TURN_COST_STATE_KEY = "allde.turnCost.v1";
 let ocTurnCostContext;
@@ -2885,7 +2886,7 @@ function ocCostEnsureCommand(context) {
     ocTurnCostCommand = vscode19.commands.registerCommand("allde.turnCost", (requestId) => {
       if (typeof requestId !== "string" || !requestId) return void 0;
       const entry = ocTurnCosts.get(requestId);
-      if (entry) return { cost: ocCostView(entry), final: entry.final, tracked: true };
+      if (entry) return { cost: ocCostView(entry), final: entry.final, tracked: true, longWait: !!entry.longWait && !entry.final };
       try {
         const saved = ocTurnCostContext?.globalState?.get(OC_TURN_COST_STATE_KEY)?.[requestId];
         if (saved) return { cost: saved.cost ?? null, final: true, tracked: true };
@@ -2901,7 +2902,7 @@ function ocCostView(entry, stats) {
   if (stats) entry.stats = stats;
   let view = null;
   try {
-    view = reportedCostView(entry.stats, entry.providerName) || (entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt }) : null);
+    view = reportedCostView(entry.stats, entry.providerName) || (entry.base && entry.now ? diffCostMetrics(entry.base, entry.now, { startedAt: entry.startedAt, final: !!entry.final }) : null);
   } catch {
     view = null;
   }
@@ -2987,19 +2988,31 @@ function ocCostFinish(key, stats) {
     }
   };
   const probe = globalThis.__alldeCostProbe;
+  // allde-quota-patch-20261215: 反重力的额度读数要等模型助手在本轮结束后刷新 agy usage（v1974：同一账号 60 秒内最多刷一次，窗口内结束的最后一轮在
+  //   窗口到期后补刷，再加 agy 本身的耗时）。最终读数（约 4 秒后）还没刷新 / 没变化时，再隔 OC_COST_AG_RETRY_MS 重读一次；仍不行就定稿为「未知」。
+  const finalRead = () => {
+    Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(() => {
+      let wait = false;
+      try { wait = !entry.retried && !!entry.base && !!entry.now && costAwaitsQuotaRefresh(entry.base, entry.now, { startedAt: entry.startedAt }); } catch { wait = false; }
+      if (!wait || !entry.runtime) return persist();
+      entry.retried = true;
+      entry.longWait = true;
+      const t2 = setTimeout(() => {
+        Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(persist);
+      }, OC_COST_AG_RETRY_MS);
+      try { t2.unref?.(); } catch {}
+    });
+  };
   if (!entry.base || typeof probe !== "function" || !entry.runtime) {
     // 没有基线（读不到额度或开始时读取失败）：只剩响应回报的花费；基线还在路上时等它几秒
     const wait = setTimeout(() => {
-      if (entry.base && typeof probe === "function" && entry.runtime) {
-        Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(persist);
-      } else persist();
+      if (entry.base && typeof probe === "function" && entry.runtime) finalRead();
+      else persist();
     }, entry.base ? 0 : 4e3);
     try { wait.unref?.(); } catch {}
     return;
   }
-  const t = setTimeout(() => {
-    Promise.resolve(probe(entry.runtime, { force: true })).catch(() => null).then((snap) => { if (snap) entry.now = snap; }).finally(persist);
-  }, 4e3);
+  const t = setTimeout(finalRead, 4e3);
   try { t.unref?.(); } catch {}
 }
 function ocCostAttach(usage, key, stats) {

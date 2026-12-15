@@ -1,6 +1,6 @@
 {
   "name": "allde-source-recovery",
-  "version": "1.0.0-recovered.39",
+  "version": "1.0.0-recovered.40",
   "private": true,
   "description": "Buildable recovered JavaScript application sources; original TypeScript types are not restored",
   "engines": {
@@ -38,6 +38,7 @@
     "test:r5": "node --test scripts/test-r5-fixes.mjs",
     "test:ui-regress": "node scripts/test-ui-regress.cjs",
     "test:cloud": "node --test scripts/test-cloud-runtime.mjs",
+    "test:ag-quota-cost": "node --test scripts/test-ag-quota-cost.mjs",
     "export:cloud": "node scripts/export-cloud-server.cjs"
   }
 }

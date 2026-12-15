@@ -5,7 +5,7 @@ import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
 // AllDe context-default-dsh: 提供商编辑器里“未填窗口按多少计算”的提示与运行时用同一份 dsh 目录
 import { DSH_CONTEXT_CATALOG_JSON, DSH_OUTPUT_CATALOG_JSON } from "./module-0174.mjs";
 import { OC_QUICK_PROVIDER_PRESETS, arenaCategoryLabel, recognizeProvider } from "./provider-catalog.mjs";
-import { buildQuotaChipView, buildCostMetrics, pollArenaPoolChanges as ocPollArenaPoolsForCost, clearAllDeUsageLedger, fetchArenaOverview, fetchProviderQuota, getCachedProviderInsight, sanitizeArenaOverviewForUi } from "./provider-insights.mjs";
+import { buildQuotaChipView, buildCostMetrics, refreshArenaAgQuotaNow, pollArenaPoolChanges as ocPollArenaPoolsForCost, clearAllDeUsageLedger, fetchArenaOverview, fetchProviderQuota, getCachedProviderInsight, sanitizeArenaOverviewForUi } from "./provider-insights.mjs";
 import { OC_INSIGHTS_CSS, OC_INSIGHTS_JS } from "./provider-insights-ui.mjs";
 import { listAiSkills, setAiSkillsEnabled, setAiSkillEnabled, createAiSkill, importAiSkillFolder, deleteAiSkill, listAiPlugins, readAiPluginState, pluginsDirectory, setAiPluginEnabled, addAiPluginSource, installMarketplacePlugin, listMarketplace, removeMarketplace, updateAiPlugin, uninstallAiPlugin, searchOnlineSkills, installOnlineSkill, searchOnlinePlugins, installOnlinePlugin, searchMcpServers, installMcpServer, installedMcpNames, searchOpenVsx } from "./ai-plugins.mjs";
 
@@ -1453,6 +1453,7 @@ async function getAllDeModelCostProbe(context, runtime, opts = {}) {
     else ocCostForceAt.set(accountKey, Date.now());
     if (ocCostForceAt.size > 100) ocCostForceAt.delete(ocCostForceAt.keys().next().value);
   }
+  if (force) { try { await refreshArenaAgQuotaNow(8e3); } catch {} } // allde-quota-patch-20261215: 反重力账号库变了就立刻重读（不等 60 秒节流）
   try { ocPollArenaPoolsForCost(); } catch {}
   const arenaOv = await fetchArenaOverview(false).catch(() => null);
   await Promise.race([
@@ -1461,7 +1462,7 @@ async function getAllDeModelCostProbe(context, runtime, opts = {}) {
   ]);
   const insight = getCachedProviderInsight(provider, key, arenaOv);
   const view = buildCostMetrics(insight, { providerName: provider.name || "", model: String(runtime.model || "") });
-  return { accountKey, providerName: view.providerName || String(provider.name || ""), metrics: view.metrics, at: Date.now() };
+  return { accountKey, providerName: view.providerName || String(provider.name || ""), metrics: view.metrics, ag: view.ag || null, gemini: !!view.gemini, at: Date.now() }; // allde-quota-patch-20261215: 带上反重力选中号 / Gemini 标记
 }
 
 async function ocArenaQuickConnect(context) {
