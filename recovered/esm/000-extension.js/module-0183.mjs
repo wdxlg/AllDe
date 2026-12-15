@@ -3,7 +3,7 @@
 // Original module marker: extensions/allde/src/runtime-client.ts
 import { SubagentChats } from "./subagent-chats.mjs";
 import { __toESM, init_define_ALLDE_BUILD_INFO } from "./module-0000.mjs";
-import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocChatToolCategory, ocDangerDecision, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission, strictestOcPermission } from "./module-0140.mjs";
+import { CHAT_BRIDGE_CONTROL_TOOL_NAMES, OC_PERMISSION_CATEGORY_LABELS, ocChatToolCategory, ocDangerDecision, ocDangerExplicit, ocDangerousToolCall, readOcChatPermissionSettings, resolveOcChatToolPermission, strictestOcPermission } from "./module-0140.mjs";
 import { fetchWithExtensionHostPolicyOnce } from "./module-0106.mjs";
 import { ocApprovalMatch, ocApprovalLearn, ocApprovalRefreshOwn, ocApprovalEnabled } from './oc-approval-rules.mjs';
 import { globalSkillsDirectory } from "./module-0025.mjs";
@@ -310,7 +310,8 @@ var RuntimeClient = class {
   ocDangerReason(context, settings, options, name, args) {
     // session-always-allow-20261206: 全自动 = 默认全部允许，不做高风险确认（覆盖 agent-host 的危险命令询问与 runtime-client 工具）
     // fullauto-danger-20261208: 按「危险操作」类别：允许 = 不做高风险确认（全自动默认），询问 = 确认，禁止 = 由调用方直接拒绝
-    if (ocDangerDecision(settings) === "allow") return void 0;
+    // allde-highrisk-same-20261215: the reason is only a label unless 危险操作 is explicitly set (see ocDangerExplicit); explicit 允许 = no label
+    if (ocDangerExplicit(settings) === "allow") return void 0;
     // agent-host 自己识别出的高危命令（_danger）：扩展这边的规则没认出来时也按它处理
     if (args && typeof args === "object" && typeof args._danger === "string" && args._danger) {
       const ocOwn = resolveOcChatToolPermission(settings, name, options);
@@ -364,8 +365,9 @@ var RuntimeClient = class {
       const decision = verdict.decision === "own" ? "allow" : verdict.decision;
       if (decision === "deny") return { result: { allowed: false, reason: "denied by chat permission settings" } };
       const reason = this.ocDangerReason(context, settings, options, name, args);
-      if (reason && ocDangerDecision(settings) === "deny") return { result: { allowed: false, reason: `AllDe \u6743\u9650\u8bbe\u7f6e\u7981\u6b62\u5371\u9669\u64cd\u4f5c\uff1a${reason}` } }; // fullauto-danger-20261208
-      if (decision === "allow" && !reason) return { result: { allowed: true, reason: "allowed by chat permission settings" } };
+      if (reason && ocDangerExplicit(settings) === "deny") return { result: { allowed: false, reason: `AllDe \u6743\u9650\u8bbe\u7f6e\u7981\u6b62\u5371\u9669\u64cd\u4f5c\uff1a${reason}` } }; // fullauto-danger-20261208
+      // allde-highrisk-same-20261215: a high-risk call is allowed exactly like any other unless 危险操作 is explicitly set to 询问
+      if (decision === "allow" && !(reason && ocDangerExplicit(settings) === "ask")) return { result: { allowed: true, reason: "allowed by chat permission settings" } };
       return { reason };
     } catch {
       return {};
@@ -416,13 +418,14 @@ var RuntimeClient = class {
       return;
     }
     // meow-borrow-20261125 item4: a learned project rule approves the same operation again; an approval the user gives is learned /*meow:apprq*/
-    if (!ocGate.reason && this.ocLearnedApproval(context, name, args)) {
+    // allde-highrisk-same-20261215: high-risk calls honour remembered approvals too
+    if (this.ocLearnedApproval(context, name, args)) {
       if (!child.killed) child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: arguments[0].id, result: { allowed: true, reason: "allowed by a learned approval rule (.allde/approvals.json)" } })}\n`);
       return;
     }
     const { message: message2, detail } = this.ocApprovalText(name, args);
     const result = await this.ocQueueApproval(context, ocGate.reason ? `${message2}\uff08\u9ad8\u98ce\u9669\uff1a${ocGate.reason}\uff09` : message2, detail);
-    if (result?.allowed === true && !ocGate.reason) this.ocLearnApproval(context, name, args);
+    if (result?.allowed === true) this.ocLearnApproval(context, name, args);
     if (!child.killed) child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, result })}
 `);
   }
@@ -461,10 +464,11 @@ var RuntimeClient = class {
       throw new Error(`PERMISSION_DENIED: the user's chat permission settings do not allow ${blocked}. Nothing was run. Do not retry it or work around it with another tool; explain what you intended to do instead.`);
     }
     // AllDe p28: 允许（模式 / 类别 / 服务器）下的高风险调用仍要确认；前台 IDE 工具由工作台 p27 检查，后台终端命令由 ocBackgroundCommandPermission 检查
-    if (decision === "allow" && !(ideTool && !context.background) && !(context.background && (name === "run_command" || name === "send_command_input"))) {
+    // allde-highrisk-same-20261215: high-risk only adds the label; it turns 允许 into 询问 / 禁止 only when 危险操作 is explicitly set
+    if ((decision === "allow" || decision === "ask") && !(ideTool && !context.background) && !(context.background && (name === "run_command" || name === "send_command_input"))) {
       const ocDanger = this.ocDangerReason(context, settings, options, name, args);
-      if (ocDanger) {
-        if (ocDangerDecision(settings) === "deny") throw new Error(`PERMISSION_DENIED: the user's chat permission settings block dangerous operations (${ocDanger}). Nothing was run. Do not retry it or work around it with another tool; explain what you intended to do instead.`); // fullauto-danger-20261208
+      if (ocDanger && (decision === "ask" || ocDangerExplicit(settings) === "ask" || ocDangerExplicit(settings) === "deny")) {
+        if (ocDangerExplicit(settings) === "deny") throw new Error(`PERMISSION_DENIED: the user's chat permission settings block dangerous operations (${ocDanger}). Nothing was run. Do not retry it or work around it with another tool; explain what you intended to do instead.`); // fullauto-danger-20261208
         decision = "ask";
         message2 = `${message2}\uff08\u9ad8\u98ce\u9669\uff1a${ocDanger}\uff09`;
       }

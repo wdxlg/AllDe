@@ -942,7 +942,8 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
   }) {
     const sessKeyCat = `${teamId}|${channel}|cat:${category}`;
     const sessKeyTool = `${teamId}|${channel}|tool:${toolName}`;
-    if (!dangerReason && (sessionApprovals.has(sessKeyCat) || sessionApprovals.has(sessKeyTool))) {
+    // allde-highrisk-same-20261215: session approvals cover high-risk calls too
+    if (sessionApprovals.has(sessKeyCat) || sessionApprovals.has(sessKeyTool)) {
       return { allowed: true };
     }
     const id = 'ci_' + crypto.randomUUID().replace(/-/g, '').slice(0, 14);
@@ -959,7 +960,7 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
       title: String(title || `调用工具 ${toolName}`),
       detail: String(detail || '').slice(0, 3000),
       dangerReason: String(dangerReason || ''),
-      allowLearn: Boolean(allowLearn && !dangerReason && workspaceRoot && ocApprovalEnabled()),
+      allowLearn: Boolean(allowLearn && workspaceRoot && ocApprovalEnabled()),
       createdAt: new Date().toISOString(),
       cancelKey
     };
@@ -996,15 +997,15 @@ export function createCollabInteractionBroker({ onUpdate, osNotify }) {
       const decision = String(reply?.decision || 'deny');
       if (decision === 'allow_once') return { allowed: true };
       if (decision === 'allow_session') {
-        if (!dangerReason) sessionApprovals.add(sessKeyCat);
+        sessionApprovals.add(sessKeyCat);
         return { allowed: true };
       }
       if (decision === 'allow_tool') {
-        if (!dangerReason) sessionApprovals.add(sessKeyTool);
+        sessionApprovals.add(sessKeyTool);
         return { allowed: true };
       }
       if (decision === 'allow_learn') {
-        if (!dangerReason && workspaceRoot && ocApprovalEnabled()) {
+        if (workspaceRoot && ocApprovalEnabled()) {
           try { ocApprovalLearn(workspaceRoot, toolName, args || {}, { source: 'collab-chat' }); } catch {}
         }
         return { allowed: true };
@@ -1780,12 +1781,16 @@ export async function runCollabMemberTurn({
       const danger = dangerousOperationReason(name, args, workspaceRoot);
       const memberNeedsConfirm = member ? memberConfirmKind(member, name, args) : null;
       const isReadOnlyCmd = name === 'run_command' && !danger && isSafeReadOnlyShellCommand(args.command);
-      const learnedMatch = !danger && workspaceRoot && ocApprovalEnabled() ? ocApprovalMatch(workspaceRoot, name, args) : null;
+      // allde-highrisk-same-20261215: high-risk calls follow the same rules as every other call (remembered approvals, allow rules, mode);
+      // only an explicit 危险操作 setting (categories.danger) makes them stricter, and a tool set to 允许 still wins
+      const dangerRule = danger && permRules?.tools?.[name] !== 'allow' ? (permRules?.categories?.danger || '') : '';
+      if (dangerRule === 'deny') {
+        return { isError: true, content: [{ type: 'text', text: `当前对话权限设置禁止了危险操作（${danger}），${name} 没有执行。` }] };
+      }
+      const learnedMatch = workspaceRoot && ocApprovalEnabled() ? ocApprovalMatch(workspaceRoot, name, args) : null;
 
       let mustAsk = false;
-      if (danger) {
-        mustAsk = ruleDecision !== 'allow';
-      } else if (ruleDecision === 'ask' || memberNeedsConfirm) {
+      if (ruleDecision === 'ask' || memberNeedsConfirm || (dangerRule === 'ask' && !learnedMatch?.rule)) {
         mustAsk = true;
       } else if (ruleDecision === 'allow' || learnedMatch?.rule || isReadOnlyCmd) {
         mustAsk = false;

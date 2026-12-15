@@ -511,7 +511,8 @@ function ocDangerousWorkbenchToolReason(configurationService, toolData, paramete
     if (name === "run_command" || name === "send_command_input") {
       const command = String((name === "run_command" ? params.command : params.input) ?? "");
       const allowlist = configurationService.getValue("allde.chat.commandAllowlist");
-      if (name === "run_command" && Array.isArray(allowlist) && allowlist.some((item) => typeof item === "string" && item.trim() && item.trim().toLowerCase() === command.trim().toLowerCase())) return void 0;
+      // allde-highrisk-same-20261215: the command allowlist (exact and prefix rules) and read-only auto-approval cover high-risk commands like any other
+      if (name === "run_command" && (Array.isArray(allowlist) && allowlist.some((item) => typeof item === "string" && item.trim() && item.trim().toLowerCase() === command.trim().toLowerCase()) || ocCommandAutoApproval(configurationService, params))) return void 0;
       return ocDangerousCommandReason(command, roots, params.cwd);
     }
     if (OC_PERMISSION_ALWAYS_NAMES.has(name)) return void 0;
@@ -520,12 +521,13 @@ function ocDangerousWorkbenchToolReason(configurationService, toolData, paramete
 }
 function ocToolPermissionDecision(configurationService, toolData, parameters, roots) {
   const base = ocToolPermissionDecisionBase(configurationService, toolData, parameters);
-  if (!toolData || base?.decision !== "allow") return base;
+  if (!toolData || base?.decision === "deny") return base;
   // session-always-allow-20261206: 全自动 = 默认全部允许，不再做高风险确认（单个工具设为询问 / 禁止仍由 Base 决策优先执行）
   // fullauto-danger-20261208: 按「权限」›「更多」›「危险操作」：允许 = 不确认（全自动默认），询问 = 确认，禁止 = 拒绝
-  const ocDangerModeDefaults = OC_PERMISSION_MODE_DEFAULTS[ocChatPermissionMode(configurationService)] ?? OC_PERMISSION_MODE_DEFAULTS.ask;
-  const ocDangerDec = ocNormalizePermission(ocPermissionMap(configurationService.getValue("allde.chat.categoryPermissions")).danger) ?? ocDangerModeDefaults.danger ?? "ask";
-  if (ocDangerDec === "allow") return base;
+  // allde-highrisk-same-20261215: no stricter tier: only an explicit 危险操作 setting changes a high-risk call (询问 → ask where it was allowed, 禁止 → deny);
+  // unset = the call keeps its normal decision, session 始终允许 and remembered approvals
+  const ocDangerDec = ocNormalizePermission(ocPermissionMap(configurationService.getValue("allde.chat.categoryPermissions")).danger);
+  if (ocDangerDec !== "deny" && !(ocDangerDec === "ask" && base?.decision === "allow")) return base;
   let reason;
   try {
     reason = ocDangerousWorkbenchToolReason(configurationService, toolData, parameters, roots ?? []);
@@ -533,7 +535,7 @@ function ocToolPermissionDecision(configurationService, toolData, parameters, ro
     reason = "\u65e0\u6cd5\u5224\u65ad\u98ce\u9669";
   }
   if (reason && ocDangerDec === "deny") return { decision: "deny", reason: `AllDe \u6743\u9650\uff1a\u5371\u9669\u64cd\u4f5c\u8bbe\u4e3a\u7981\u6b62\uff1a${reason}`, danger: reason };
-  return reason ? { decision: "ask", reason: `AllDe \u9ad8\u98ce\u9669\u64cd\u4f5c\u9700\u786e\u8ba4\uff08\u81ea\u52a8\u5141\u8bb8\u4e0d\u9002\u7528\uff09\uff1a${reason}`, danger: reason } : base;
+  return reason ? { decision: "ask", reason: `AllDe \u6743\u9650\uff1a\u5371\u9669\u64cd\u4f5c \u8bbe\u4e3a\u8be2\u95ee\uff08\u9ad8\u98ce\u9669\uff1a${reason}\uff09`, danger: reason } : base;
 }
 
 // session-always-allow-20261206: 确认卡片上的「本对话此类始终允许」。只记在内存里（按对话），关掉窗口即失效。
@@ -546,7 +548,7 @@ function ocSessionAllowStore() {
 function ocSessionAllowRuleKey(toolData, parameters, danger) {
   const id = String(toolData?.id || "");
   if (!id) return void 0;
-  if (danger) return `danger:${id}:${String(danger).replace(/\uff1a[\s\S]*$/, "")}`;
+  // allde-highrisk-same-20261215: high-risk calls share the normal rule key, so 始终允许 means the same thing for them
   if (id === "allde_confirm") return `confirm:${String(parameters?.title ?? "").replace(/(\u6587\u4ef6|\u76ee\u5f55|\u8def\u5f84)\uff1a[^\uff09)\n]*/g, "$1")}`;
   return `tool:${id}`;
 }
@@ -951,9 +953,9 @@ var LanguageModelToolsService = class extends Disposable {
     // session-always-allow-20261206: 本对话已「始终允许」的同类操作直接放行；否则把规则键带给确认卡片，卡片上显示「本对话此类始终允许」
     if (dto.context?.sessionResource && preToolUseHookResult?.permissionDecision === "ask") {
       const ocSessionKey = String(dto.context.sessionResource);
-      const ocRuleKey = ocSessionAllowRuleKey(toolData, dto.parameters, ocPermDecision?.decision === "ask" ? ocPermDecision.danger : void 0);
+      const ocRuleKey = ocSessionAllowRuleKey(toolData, dto.parameters);
       if (ocSessionAllowed(ocSessionKey, ocRuleKey)) preToolUseHookResult = { ...preToolUseHookResult, permissionDecision: "allow", permissionDecisionReason: "AllDe\uff1a\u672c\u5bf9\u8bdd\u5df2\u59cb\u7ec8\u5141\u8bb8\u6b64\u7c7b\u64cd\u4f5c" };
-      else if (ocRuleKey) preToolUseHookResult = { ...preToolUseHookResult, ocSessionAllow: { sessionKey: ocSessionKey, ruleKey: ocRuleKey, danger: Boolean(ocPermDecision?.danger) } };
+      else if (ocRuleKey) preToolUseHookResult = { ...preToolUseHookResult, ocSessionAllow: { sessionKey: ocSessionKey, ruleKey: ocRuleKey, danger: false } };
     }
     // meow-borrow-20261125 item4: a terminal command the user approved before (.allde/approvals.json, rule still valid) is not asked again /*meow:wbrule*/
     if (dto.context?.sessionResource && (dto.toolId === "allde_run_command" || dto.toolId === "allde_send_command_input") && preToolUseHookResult?.permissionDecision !== "deny" && preToolUseHookResult?.permissionDecision !== "allow") {

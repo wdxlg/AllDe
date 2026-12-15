@@ -3,14 +3,14 @@
 //   tool + pattern (exact command and cwd, or one file path for edits) + sha256 of the file(s) the rule covers.
 // A later call that matches a valid rule is approved without asking. A rule is dropped automatically as soon as a
 // file it covers changes (a command rule covers the script/manifest it runs; an edit rule covers the edited file and
-// is re-hashed after the AI's own approved edit). Risky operations are never learned.
+// is re-hashed after the AI's own approved edit). allde-highrisk-same-20261215: high-risk operations (rm -rf, force push, deletes, writes outside the root) are learned and matched like any other.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
 const OC_APPROVALS_FILE = path.join(".allde", "approvals.json");
 const OC_APPROVAL_MAX_RULES = 200;
-// never learned: destructive, privilege, network-pipe-to-shell, force pushes, history rewrites
+// risky-command classifier (destructive, privilege, network-pipe-to-shell, force pushes, history rewrites): only used for the 高风险 label and the read-only check; allde-highrisk-same-20261215: it no longer blocks learning
 const OC_APPROVAL_RISKY_COMMAND = /(?:^|[\s;&|(])(?:rm\s+-[a-z]*[rf]|rmdir\s|del\s|erase\s|rd\s|format\s|mkfs|dd\s|shutdown|reboot|sudo\s|su\s|chmod\s+-R|chown\s+-R|Remove-Item|git\s+(?:push\b[^\n]*(?:--force|-f\b)|reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s|branch\s+-D|rebase|filter-branch)|curl[^|\n]*\|\s*(?:ba)?sh|wget[^|\n]*\|\s*(?:ba)?sh|iex\b|Invoke-Expression|npm\s+publish|reg\s+(?:add|delete)|taskkill|kill\s+-9|>\s*\/dev\/sd)/i;
 const OC_APPROVAL_COMMAND_TOOLS = new Set(["run_command", "send_command_input"]);
 const OC_APPROVAL_EDIT_TOOLS = new Set(["apply_patch", "write_file", "edit_file", "create_file"]);
@@ -79,26 +79,26 @@ function ocApprovalPatchPaths(patch) {
 
 /**
  * What an approval of this call would cover: one or more { tool, kind, pattern, cwd, files }.
- * Returns [] for calls that are never learned (risky, unknown tools, deletes, outside the root).
+ * Returns [] only for calls that cannot be keyed (unknown tools, empty command/path). allde-highrisk-same-20261215
  */
 function ocApprovalKeys(root, tool, args) {
   if (!root) return [];
   const a = args && typeof args === "object" ? args : {};
   if (OC_APPROVAL_COMMAND_TOOLS.has(tool)) {
     const command = String(tool === "send_command_input" ? a.input ?? "" : a.command ?? "").replace(/\s+/g, " ").trim();
-    if (!command || command.length > 2e3 || OC_APPROVAL_RISKY_COMMAND.test(command)) return [];
+    if (!command || command.length > 2e3) return [];
     const cwd = typeof a.cwd === "string" && a.cwd.trim() ? ocApprovalRel(root, ocApprovalResolve(root, a.cwd, root)) : ".";
     return [{ tool, kind: "command", pattern: command, cwd, files: ocApprovalCommandFiles(root, command, a.cwd) }];
   }
   if (OC_APPROVAL_EDIT_TOOLS.has(tool)) {
     const targets = tool === "apply_patch" ? ocApprovalPatchPaths(a.patch) : [{ op: "Update File", path: String(a.path ?? a.file_path ?? "") }];
-    if (!targets.length || targets.some((item) => item.op === "Delete File" || !item.path)) return [];
+    if (!targets.length || targets.some((item) => !item.path)) return [];
     const keys = [];
     for (const item of targets) {
       const abs = ocApprovalResolve(root, item.path, root);
       const rel = ocApprovalRel(root, abs);
-      if (path.isAbsolute(rel) || rel.startsWith("..")) return [];
-      keys.push({ tool: "edit", kind: "path", pattern: rel, cwd: ".", files: [abs] });
+      // allde-highrisk-same-20261215: a delete is its own rule kind (approving an edit of X never approves deleting X); outside-root paths keep their absolute path as the pattern
+      keys.push({ tool: item.op === "Delete File" ? "delete" : "edit", kind: "path", pattern: rel, cwd: ".", files: [abs] });
     }
     return keys;
   }
