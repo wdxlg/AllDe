@@ -63092,3 +63092,66 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   padding-left: var(--vscode-spacing-size40, 4px);
   padding-right: 0;
 }
+
+/* allde-chat-polish-20261215：对话面板向 Zed Agent Panel 靠拢——用户消息整行卡片、过程折成一行灰字、正文去边框、标题收小、代码块无边框、输入框圆角 */
+.interactive-item-container.interactive-request .value {
+  align-items: stretch !important;
+}
+.interactive-item-container.interactive-request .value .rendered-markdown {
+  width: auto !important;
+  max-width: none !important;
+  margin-left: 0 !important;
+  border-radius: 8px;
+  padding: 9px 13px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+}
+.interactive-item-container.interactive-request .value > .rendered-markdown p {
+  width: auto !important;
+}
+.interactive-item-container.interactive-request .chat-attached-context,
+.interactive-item-container.interactive-request .value > .chat-request-attachment-cards {
+  margin-left: 0 !important;
+  justify-content: flex-start !important;
+}
+.interactive-item-container.interactive-request .value > .chat-request-image-attachments,
+.interactive-item-container.interactive-request .value > .chat-request-file-attachments {
+  align-items: flex-start !important;
+}
+.interactive-item-container .completed-response-summary .monaco-button-mdlabel {
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+}
+.interactive-item-container .completed-response-disclosure > .oc-fold-narration,
+.interactive-item-container .completed-response-disclosure > .oc-fold-narration p,
+.interactive-item-container .completed-response-disclosure > .oc-fold-narration li {
+  color: var(--vscode-descriptionForeground);
+  font-size: 12.5px;
+}
+.interactive-item-container.interactive-response .value .rendered-markdown {
+  line-height: 1.65;
+}
+.interactive-item-container.interactive-response .value .rendered-markdown :not(pre) > code {
+  border: 0 !important;
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent) !important;
+}
+.interactive-item-container .value .rendered-markdown h1 { font-size: 15px; margin: 1.1em 0 0.45em 0; }
+.interactive-item-container .value .rendered-markdown h2 { font-size: 14px; margin: 1.1em 0 0.45em 0; }
+.interactive-item-container .value .rendered-markdown h3,
+.interactive-item-container .value .rendered-markdown h4 { font-size: 13px; margin: 1em 0 0.4em 0; }
+.interactive-session .interactive-response .interactive-result-code-block {
+  border: 0 !important;
+  border-radius: 6px;
+}
+.interactive-session .interactive-response .interactive-result-code-block:has(.monaco-editor.focused) {
+  box-shadow: 0 0 0 1px var(--vscode-focusBorder);
+}
+.oc-related-pill {
+  border-color: transparent !important;
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent) !important;
+}
+.interactive-session .interactive-input-part .chat-input-container {
+  border-radius: 10px !important;
+}
+/* /allde-chat-polish-20261215 */

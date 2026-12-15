@@ -557,6 +557,8 @@ function moveResponseOutcomeToolsAfterFinalResponse(content) {
 }
 
 var ocResponseDisclosureOpenState = /* @__PURE__ */ new Map();
+// allde-chat-polish-20261215：回复完成后把夹在步骤之间的过程旁白一起折进步骤，「Completed N steps」不再切成好几段
+var OC_FOLD_NARRATION = true;
 
 function rememberOcDisclosureOpen(key, open) {
   if (!key) return;
@@ -603,6 +605,9 @@ function getVisibleCompletedResponseItemCount(nodes) {
   let visibleItemCount = 0;
   for (const node of nodes) {
     if (isHTMLElement(node) && (node.hidden || node.style.display === "none")) {
+      continue;
+    }
+    if (isHTMLElement(node) && node.classList.contains("oc-fold-narration")) {
       continue;
     }
     if (isHTMLElement(node) && node.classList.contains("oc-thought-only")) {
@@ -3863,6 +3868,33 @@ var ChatListItemRenderer = class extends Disposable {
         node.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget")
       )) {
         outsideRoots.add(node);
+      }
+    }
+    // allde-chat-polish-20261215：回复完成后，最后一段正文之前、夹在步骤之间的过程旁白（markdown）一起折进步骤，
+    // 只留一行「Completed N steps」；最后一段正文（结论）和反问/确认/产物/改动等仍外露。
+    for (const n of allTopNodes) if (isHTMLElement(n)) n.classList.remove("oc-fold-narration");
+    if (OC_FOLD_NARRATION && element.isComplete) {
+      const ocMdRoots = [];
+      for (let idx = 0; idx < content.length; idx++) {
+        const part = content[idx];
+        if (part.kind !== "markdownContent" || !String(part.content?.value || "").trim()) continue;
+        const domNode = templateData.renderedParts?.[idx]?.domNode;
+        const root = domNode ? findRootInValue(domNode) : void 0;
+        if (root && !ocMdRoots.includes(root)) ocMdRoots.push(root);
+      }
+      const ocLastMd = ocMdRoots[ocMdRoots.length - 1];
+      let ocLastStepIdx = -1;
+      for (let k = 0; k < allTopNodes.length; k++) {
+        const n = allTopNodes[k];
+        if (!outsideRoots.has(n) && !ocIsInvisibleChronoNode(n)) ocLastStepIdx = k;
+      }
+      for (const root of ocMdRoots) {
+        if (root === ocLastMd || !isHTMLElement(root)) continue;
+        const k = allTopNodes.indexOf(root);
+        if (k < 0 || k > ocLastStepIdx) continue;
+        if (root.querySelector?.(".chat-question-carousel-container, .oc-qa-receipt, .chat-confirmation-widget")) continue;
+        outsideRoots.delete(root);
+        root.classList.add("oc-fold-narration");
       }
     }
     const layout = allTopNodes.map((node) => {
