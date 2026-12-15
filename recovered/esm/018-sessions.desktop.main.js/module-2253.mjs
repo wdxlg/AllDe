@@ -458,6 +458,8 @@ var CodeBlockPart = class extends Disposable {
     }
   }
   setLanguage(languageId) {
+    // allde-chat-polish-20261215：代码块左上角显示语言名（CSS 用 data-oc-lang 画出来）
+    try { if (this.element) this.element.dataset.ocLang = String(languageId || "").trim().toLowerCase().slice(0, 24); } catch {}
     const vscodeLanguageId = this.languageService.getLanguageIdByLanguageName(languageId);
     if (vscodeLanguageId && vscodeLanguageId !== this._textModel.getLanguageId()) {
       this._textModel.setLanguage(vscodeLanguageId);

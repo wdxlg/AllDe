@@ -57871,3 +57871,28 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   border-radius: 10px !important;
 }
 /* /allde-chat-polish-20261215 */
+
+/* allde-chat-polish-20261215b：代码块语言标签、输入框胶囊标签 */
+.interactive-session .interactive-response .interactive-result-code-block[data-oc-lang]:not([data-oc-lang=""]):not([data-oc-lang="plaintext"])::before {
+  content: attr(data-oc-lang);
+  display: block;
+  padding: 4px 10px 2px;
+  font-family: var(--monaco-monospace-font);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--vscode-descriptionForeground);
+  background-color: var(--vscode-interactive-result-editor-background-color);
+  border-radius: 6px 6px 0 0;
+}
+.interactive-session .chat-input-toolbars .chat-input-picker-item .action-label,
+.interactive-session .chat-secondary-toolbar .chat-input-picker-item .action-label {
+  border-radius: 999px !important;
+  background-color: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
+.interactive-session .chat-input-toolbars .chat-input-picker-item .action-label:hover,
+.interactive-session .chat-secondary-toolbar .chat-input-picker-item .action-label:hover {
+  background-color: color-mix(in srgb, var(--vscode-foreground) 11%, transparent);
+}
+/* /allde-chat-polish-20261215b */
