@@ -57809,30 +57809,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   padding-right: 0;
 }
 
-/* allde-chat-polish-20261215：对话面板向 Zed Agent Panel 靠拢——用户消息整行卡片、过程折成一行灰字、正文去边框、标题收小、代码块无边框、输入框圆角 */
-.interactive-item-container.interactive-request .value {
-  align-items: stretch !important;
-}
-.interactive-item-container.interactive-request .value .rendered-markdown {
-  width: auto !important;
-  max-width: none !important;
-  margin-left: 0 !important;
-  border-radius: 8px;
-  padding: 9px 13px;
-  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
-}
-.interactive-item-container.interactive-request .value > .rendered-markdown p {
-  width: auto !important;
-}
-.interactive-item-container.interactive-request .chat-attached-context,
-.interactive-item-container.interactive-request .value > .chat-request-attachment-cards {
-  margin-left: 0 !important;
-  justify-content: flex-start !important;
-}
-.interactive-item-container.interactive-request .value > .chat-request-image-attachments,
-.interactive-item-container.interactive-request .value > .chat-request-file-attachments {
-  align-items: flex-start !important;
-}
+/* allde-chat-polish-20261215：过程叙述折进已完成步骤、正文去边框、标题收小、代码块无边框、输入框圆角（用户消息卡片已于 2026-12-15 撤回） */
 .interactive-item-container .completed-response-summary .monaco-button-mdlabel {
   color: var(--vscode-descriptionForeground);
   font-size: 12px;
@@ -57872,7 +57849,7 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
 }
 /* /allde-chat-polish-20261215 */
 
-/* allde-chat-polish-20261215b：代码块语言标签、输入框胶囊标签 */
+/* allde-chat-polish-20261215b：代码块语言标签（输入框胶囊样式已于 2026-12-15 撤回） */
 .interactive-session .interactive-response .interactive-result-code-block[data-oc-lang]:not([data-oc-lang=""]):not([data-oc-lang="plaintext"])::before {
   content: attr(data-oc-lang);
   display: block;
@@ -57883,16 +57860,5 @@ body.oc-sash-dragging .monaco-workbench .interactive-session .interactive-list .
   color: var(--vscode-descriptionForeground);
   background-color: var(--vscode-interactive-result-editor-background-color);
   border-radius: 6px 6px 0 0;
-}
-.interactive-session .chat-input-toolbars .chat-input-picker-item .action-label,
-.interactive-session .chat-secondary-toolbar .chat-input-picker-item .action-label {
-  border-radius: 999px !important;
-  background-color: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
-  padding-left: 8px !important;
-  padding-right: 8px !important;
-}
-.interactive-session .chat-input-toolbars .chat-input-picker-item .action-label:hover,
-.interactive-session .chat-secondary-toolbar .chat-input-picker-item .action-label:hover {
-  background-color: color-mix(in srgb, var(--vscode-foreground) 11%, transparent);
 }
 /* /allde-chat-polish-20261215b */
