@@ -2709,7 +2709,8 @@ function buildArenaPoolView(ov) {
 //     官方反代 / Dia / Duck / Sesame 没有账号额度数据，隐藏。
 // hark-quota-lean-20261214: 视图只带实际额度——title（账号）+ rows（各窗口 / 积分 / 余额）；不再生成依据说明、号池参考行、备用号、粘性提示、网关状态 / 版本 / 今日次数页脚。
 //   有 rows 时详情不再另画大号数字（避免同一窗口显示两次）；只有 headline 没有 rows 的（无限 / Free / 无可用账号）才画大号数字。对上号池却没有实际额度数据时返回 null（隐藏）。
-const ARENA_EXTRA_MODEL_PREFIXES = [["gpt：", "chatgpt2api"], ["gpt:", "chatgpt2api"]];
+// allde-gx-quota-20261215: gx/ 前缀模型（模型助手 GPT 模式，HasExplicitGxPrefix：gx/、gx:、gx-；这里另认全角 gx：）属于 GPT2API 号池
+const ARENA_EXTRA_MODEL_PREFIXES = [["gpt：", "chatgpt2api"], ["gpt:", "chatgpt2api"], ["gx/", "chatgpt2api"], ["gx:", "chatgpt2api"], ["gx：", "chatgpt2api"]];
 function arenaPoolKindForModel(model) {
   const k = detectArenaModelPrefixKind(model);
   if (k) return arenaScopeBaseKind(k);
@@ -2727,7 +2728,11 @@ function gptModelChannel(model) {
   let m = String(model || "").trim();
   for (let i = 0; i < 3; i++) { const t = m.replace(/^(gpt|chatgpt|gpt2api)\s*[：:]\s*/i, "").trim(); if (t === m) break; m = t; }
   const low = m.toLowerCase();
-  let r = /^(chatgpt dot\s*[：:]|dot\/|dot:)\s*/i.exec(low);
+  // allde-gx-quota-20261215: gx/<id>（gx/、gx:、gx：、gx-，大小写不限）在模型助手里由 NormalizeGxModelRoute 改写成 codex/<id> 或 dot/<id>，
+  //   走同一个 GPT2API 号池、同一份 Codex 用量窗口（codex_rate_limits）→ 按 Codex 显示额度 / 求本轮消耗。gx 的 Dot 归属看模型助手的上游目录，这里不猜，按 codex 口径（不按 Dot 套餐过滤）
+  let r = /^gx\s*(?:\/|[：:]|-)\s*/i.exec(low);
+  if (r) return { ch: "codex", id: low.slice(r[0].length).trim(), gx: true };
+  r = /^(chatgpt dot\s*[：:]|dot\/|dot:)\s*/i.exec(low);
   if (r) return { ch: "dot", id: low.slice(r[0].length).trim() };
   r = /^(codex-aeon\/|codex\s*[：:]|codex\/)\s*/i.exec(low);
   if (r) return { ch: "codex", id: low.slice(r[0].length).trim() };
