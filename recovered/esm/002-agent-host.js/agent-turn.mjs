@@ -152,17 +152,25 @@ function attachRuntimeContext(messages, currentUserMessage, env) {
   return true;
 }
 
+function formatPersonaBlock(persona) {
+  const text = typeof persona === "string" ? persona.trim() : "";
+  if (!text || text === "<<allde:no-persona>>") return "";
+  return `<persona>\nThe following persona defines your required identity, role, tone, and speaking style for this conversation. Strictly adopt and maintain this persona in every reply (including when asked who you are), overriding your default model or provider identity unless it conflicts with safety.\n${text}\n</persona>`;
+}
+
 function buildFreshTurnMessages(messages, env, deps) {
   const { input2, cs, contextSettings, deepSeek, contextWindow, maxOutputTokens, tools, toolDefinitionTokens, availableToolNames, editingInstructions, toolInstructions, calibrated, usableContextWindow, historyBudgetTokens, applyContextCheckpoint } = env;
   const { ALLDE_CHAT_BEHAVIOR_CONTRACT, userMessageContent, selectHistoryWithinTokenBudget, MAX_GENERIC_HISTORY_ITEMS, contextHistoryHash, summarizeEvictedHistory } = deps;
   cs.runtimeContext = runtimeContextText(input2);
+  const personaBlock = formatPersonaBlock(input2.persona);
   messages.push(
       {
         role: "system",
         content: [
           // persona-step02: 规则中心的人设就是系统提示词——非空时整体替换自带的行为契约；按工具生成的说明照常接在后面
           // persona-none-20261127: 人设选「无」时连自带行为契约也不加
-          ...(typeof input2.persona === "string" && input2.persona.trim() && input2.persona.trim() !== "<<allde:no-persona>>" ? [input2.persona.trim()] : []),
+          // persona-tag-20261216: 用明确 <persona> 块和覆盖声明包起来，避免被后面的工具说明或上游默认身份（如 Antigravity / Gemini）冲淡
+          ...(personaBlock ? [personaBlock] : []),
           // collab-on-chat-engine: 协作成员的人设 / 岗位职责是成员自己的，叠加在行为契约之后，不读 Chat 规则中心的人设
           ...typeof input2.memberPersona === "string" && input2.memberPersona.trim() ? [`<member_profile>\nYou are acting as the collaboration member described below. This profile is your identity and role for this run; it layers on top of the rules above and does not replace them. If it conflicts with the rules, the rules win.\n${input2.memberPersona.trim()}\n</member_profile>`] : [],
           // rules-sys-step01: 规则中心生效的规则正文
@@ -290,4 +298,4 @@ function steeringYieldResult({ trace, toolNames, contextCheckpointResult }) {
     };
 }
 
-export { buildFreshTurnMessages, steeringYieldResult, sanitizeReplayMessages, modelHandoffNote, runtimeContextText, latestRuntimeContext };
+export { buildFreshTurnMessages, formatPersonaBlock, steeringYieldResult, sanitizeReplayMessages, modelHandoffNote, runtimeContextText, latestRuntimeContext };

@@ -5009,7 +5009,16 @@ ${folderInstructions}` : ""}${ocTaskCardRuntimeNote ? `\n\n${ocTaskCardRuntimeNo
       // antigravity-acp-20261213: 选了反重力模型时，整轮交给官方 agy（它自己调用工具），不进 AllDe 的智能体循环
       if (request?.model?.vendor === ANTIGRAVITY_VENDOR) {
         const agyCwd = await resolveConversationWorkspace(request?.sessionResource) ?? (globalThis.__ocActiveFolder?.() ?? vscode19.workspace.workspaceFolders?.[0])?.uri.fsPath ?? require("node:os").homedir();
-        { const ocImgA = ocLocalizeRemoteImages(stream); try { return await runAntigravityTurn({ request, stream: ocImgA.stream, token, cwd: agyCwd }); } finally { try { await ocImgA.drain(); } catch {} } } // image-md-20261213
+        let agyPersona = "";
+        try {
+          const agyOwner = chatTaskOwnerFromHistory(chatContext);
+          const agyDraftId = runtime.automation?.personaFor?.("chat")?.id ?? "";
+          const agySessCfg = await ocResolveSessionConfig(request?.sessionResource, agyOwner, agyDraftId, output2);
+          runtime.automation?.setOwnerPersona?.(agyOwner, typeof agySessCfg?.persona === "string" ? agySessCfg.persona : void 0);
+          const pick = runtime.automation?.ownerPersonaPick?.(agyOwner) || runtime.automation?.personaFor?.("chat");
+          if (typeof pick?.text === "string" && pick.text.trim() && pick.text.trim() !== "<<allde:no-persona>>") agyPersona = pick.text.trim();
+        } catch {}
+        { const ocImgA = ocLocalizeRemoteImages(stream); try { return await runAntigravityTurn({ request, stream: ocImgA.stream, token, cwd: agyCwd, persona: agyPersona }); } finally { try { await ocImgA.drain(); } catch {} } } // image-md-20261213
       }
       // 团队协作 @chat 转来的消息：把这次回复的文字同步回团队聊天
       globalThis.__ocCurrentToolToken = request?.toolInvocationToken;

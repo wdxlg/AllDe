@@ -219,7 +219,24 @@ function promptText(request) {
   return text;
 }
 
-export async function runAntigravityTurn({ request, stream, token, cwd }) {
+export function buildAgyPromptWithPersona(text, persona, appliedPersona = "") {
+  const p = typeof persona === "string" ? persona.trim() : "";
+  if (!p || p === "<<allde:no-persona>>") return { text, appliedPersona };
+  if (p !== appliedPersona) {
+    const block = [
+      "<persona>",
+      "以下人设是本次对话必须严格遵守的最高优先级设定（包含你的角色、身份、语气与规则），优先级高于你默认的 Antigravity / Google / Gemini / Claude 身份。请在本次及后续每轮回复（包括被问到「你是谁」时）严格按此人设扮演，不要退回默认身份：",
+      p,
+      "</persona>",
+      "",
+      text
+    ].join("\n");
+    return { text: block, appliedPersona: p };
+  }
+  return { text: `${text}\n\n（请继续严格保持上述 <persona> 设定的人设、身份与语气回复，不要退回默认 Antigravity / Google / Gemini / Claude 身份。）`, appliedPersona: p };
+}
+
+export async function runAntigravityTurn({ request, stream, token, cwd, persona = "" }) {
   const wanted = String(request?.model?.id || "");
   const setupHelp = (why) => {
     stream.markdown(`${why}\n\n反重力由 Google 官方的 Antigravity CLI（agy）执行，AllDe 不保存也不使用你的反重力登录令牌。\n\n`);
@@ -292,10 +309,12 @@ export async function runAntigravityTurn({ request, stream, token, cwd }) {
   });
   const cancelSub = token.onCancellationRequested(() => { try { c.notify("session/cancel", { sessionId: s.sessionId }); } catch {} });
   try {
+    const builtPrompt = buildAgyPromptWithPersona(promptText(request), persona, s.appliedPersona || "");
     const result = await Promise.race([
-      c.request("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text: promptText(request) }] }).then((r) => ({ r }), (e) => ({ error: e?.message || String(e) })),
+      c.request("session/prompt", { sessionId: s.sessionId, prompt: [{ type: "text", text: builtPrompt.text }] }).then((r) => ({ r }), (e) => ({ error: e?.message || String(e) })),
       done
     ]);
+    if (!result.error && builtPrompt.appliedPersona) s.appliedPersona = builtPrompt.appliedPersona;
     if (result.error) return { errorDetails: { message: `反重力出错：${result.error}` }, metadata: { allde: true, antigravity: true } };
     const reason = result.r?.stopReason;
     if (reason === "refusal") stream.markdown("\n\n（反重力拒绝了这次请求）");
