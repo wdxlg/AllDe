@@ -1180,17 +1180,26 @@ function arenaGeminiWebModel(model) {
 }
 // allde-ag-real-quota-20261216: 该号该模型族分组里 agy usage 真实给出的窗口行（Known=false / 非数值的窗口不显示）。
 //   过了重置时间、还没重新读取的窗口按已重置（100%）显示，并在副行注明「已过重置时间，待刷新」。
+// allde-ag-real-quota-20261216: agy usage 剩余比例精度到万分之一；整数四舍五入会把 0.9967 显示成「100%」（像没用过），
+//   所以 99.5%–100% 之间与 1% 以下保留两位小数（向下取，不把用过的显示成 100%）
+function agPctText(ratio) {
+  const p = Math.max(0, Math.min(1, Number(ratio) || 0)) * 100;
+  if (p >= 99.995) return "100%";
+  if (p >= 99.5 || (p > 0 && p < 1)) return `${Math.floor(p * 100) / 100}%`;
+  return `${Math.round(p)}%`;
+}
 function agBucketRows(m, clean, fam) {
   const rows = [];
   const grp = m && clean ? agFamilyGroup(m, clean, fam) : null;
   if (!grp) return rows;
   for (const b of grp.buckets) {
     if (!b.known || !Number.isFinite(b.frac)) continue;
-    const raw = Math.round(Math.max(0, Math.min(1, b.frac)) * 100);
+    const frac = Math.max(0, Math.min(1, b.frac));
+    const raw = Math.round(frac * 100);
     const rolled = arenaRollPct(raw, b.resetAt);
-    const r = quotaClamp01(rolled.pct / 100);
     const wasRolled = rolled.pct !== raw;
-    rows.push({ label: agWindowLabel(b.win), value: `剩余 ${quotaPct(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: wasRolled ? "已过重置时间，待刷新" : rolled.resetAt && rolled.pct < 100 ? `${quotaFmtTime(rolled.resetAt)} 重置` : "" });
+    const r = wasRolled ? quotaClamp01(rolled.pct / 100) : quotaClamp01(frac);
+    rows.push({ label: agWindowLabel(b.win), value: `剩余 ${agPctText(r)}`, ratio: r, tone: quotaToneByRatio(r), sub: wasRolled ? "已过重置时间，待刷新" : rolled.resetAt && rolled.pct < 100 ? `${quotaFmtTime(rolled.resetAt)} 重置` : "" });
   }
   return rows;
 }
@@ -1219,7 +1228,7 @@ function agServingView(set, ctx) {
     const br = agBucketRows(x.m, clean, fam);
     const w = worstRow(br) || br[0] || null;
     const r = w ? w.ratio : null;
-    return { label: x.m.name, value: br.length ? br.map((b) => `${b.label} ${quotaPct(b.ratio)}`).join(" · ") : "—", ratio: r, tone: x.eligible ? (r !== null ? quotaToneByRatio(r) : "") : "err", sub: [w && w.sub ? w.sub : "", status(x)].filter(Boolean).join(" · ") };
+    return { label: x.m.name, value: br.length ? br.map((b) => `${b.label} ${agPctText(b.ratio)}`).join(" · ") : "—", ratio: r, tone: x.eligible ? (r !== null ? quotaToneByRatio(r) : "") : "err", sub: [w && w.sub ? w.sub : "", status(x)].filter(Boolean).join(" · ") };
   };
   if (!eligible.length) return arenaNoneView("反重力", list.slice(0, 6).map(shortRow));
   const lp = ctx.lastPick;
@@ -1231,7 +1240,7 @@ function agServingView(set, ctx) {
   if (rows.length && pick.m.agy === false) rows[rows.length - 1].sub = [rows[rows.length - 1].sub, "agy 未登录"].filter(Boolean).join(" · ");
   if (!rows.length) return null; // 该账号没有这个模型的额度数据
   const worst = worstRow(rows) || rows[0];
-  return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: quotaPct(worst.ratio), title: `反重力 · ${pick.m.name}`, rows, account: { name: pick.m.name, plan: pick.m.tier } };
+  return { kind: "limit", ratio: worst.ratio, tone: worst.tone, label: agPctText(worst.ratio), title: `反重力 · ${pick.m.name}`, rows, account: { name: pick.m.name, plan: pick.m.tier } };
 }
 
 // hark-quota-adapt-20261215: 全部额度用完时标签写「额度用完」（不再笼统「无可用号」）

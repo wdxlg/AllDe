@@ -162,3 +162,11 @@ test("反重力：单轮小消耗按真实读数显示两位小数（实测 5 �
   assert.equal(v.text, "额度 -0.05%（5 小时）");
   assert.ok(v.rows.some((r) => r[0] === "每周窗口"), JSON.stringify(v.rows));
 });
+test("反重力：用过一点的窗口不显示成 100%（实测 0.9967 / 0.9992）", () => {
+  const v = buildQuotaChipView(agInsight([agMember("A", "aa***@gmail.com", 0.9967, 0.9992)], pickA(NOW - 60e3)), { model: AG_MODEL });
+  assert.equal(v.rows.find((r) => r.label === "5 小时").value, "剩余 99.67%");
+  assert.equal(v.rows.find((r) => r.label === "每周").value, "剩余 99.92%");
+  assert.equal(v.label, "99.67%");
+  const full = buildQuotaChipView(agInsight([agMember("A", "aa***@gmail.com", 1, 1)], pickA(NOW - 60e3)), { model: AG_MODEL });
+  assert.equal(full.rows[0].value, "剩余 100%");
+});
