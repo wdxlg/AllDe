@@ -387,7 +387,8 @@ export class AgentsViewProvider {
       const item = new vscodeX.TreeItem(run.title || "(无标题)");
       const label = run.status === "running" ? "运行中" : run.status === "done" ? "完成" : run.status === "cancelled" ? "已停止" : run.status;
       item.description = `${label} · ${time}${tokens}${run.model ? ` · ${run.model}` : ""}`;
-      item.tooltip = `${run.title}\n${item.description}${run.workspace ? `\n${run.workspace}` : ""}`;
+      /* allde-footer-duration-20261215: 列表里显示用时，完成时间（完整日期 + 时间）放在悬停提示里 */const endedText = run.status !== "running" && Number.isFinite(run.endedAt) && run.endedAt > 0 ? ((d) => { const z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; })(new Date(run.endedAt)) : "";
+      item.tooltip = `${run.title}\n${item.description}${endedText ? `\n完成于 ${endedText}` : ""}${run.workspace ? `\n${run.workspace}` : ""}`;
       item.iconPath = new vscodeX.ThemeIcon(run.status === "running" ? "sync~spin" : run.status === "done" ? "check" : "circle-slash");
       item.command = { command: "workbench.action.chat.open", title: "打开对话" };
       return item;

@@ -2434,37 +2434,30 @@
     // r6：第三个按钮 = 电脑上的「多模型分支」（用设置好的分支模型重答这个问题，可并行）
     if (branch) { const lb = el("li", "action-item menu-entry"); const abr = el("a", "action-label codicon codicon-git-compare"); abr.setAttribute("role", "button"); abr.tabIndex = 0; abr.title = "用设置好的分支模型重答这个问题（可并行）"; abr.setAttribute("aria-label", "多模型分支"); abr.onclick = () => runBranch(owner, turnId); lb.appendChild(abr); ul.appendChild(lb); }
     ab.appendChild(ul); tb.appendChild(ab);
-    if (timing && (timing.at || timing.alt || timing.details || timing.usage)) {
-      // 和电脑上 renderChatResponseDetails 一样：一天内显示时刻，更早显示相对时间；悬停时刻时上下翻转成用时（更早的是「用时 • 完整日期」）
+    if (timing && (timing.at || timing.elapsedMs != null || timing.details || timing.usage)) {
+      // allde-footer-duration-20261215：和电脑上 renderChatResponseDetails 一样，默认显示「用时 X」，完成时间（完整日期 + 时间）只在悬停用时时显示
+      // （title；手机没有悬停，轻点用时在用时 / 完成时间之间切换）。算不出用时才退回显示完成时间。不再悬停翻转。
       const fd = el("div", "chat-footer-details"); fd.tabIndex = 0;
-      const comp = timing.at ? respTimestamp(timing.at) : null;
-      const alt = comp && comp.isRelative ? [timing.alt, comp.fullText].filter(Boolean).join(" \u2022 ") : timing.alt;
-      let tm = null;
-      if (comp) {
-        const sp = el("span", "chat-response-timing" + (alt ? " has-alternate" : ""));
-        tm = el("time", "chat-response-completed-at", comp.text); tm.setAttribute("datetime", comp.dateTime); sp.appendChild(tm);
-        if (alt) sp.appendChild(el("span", "chat-response-alternate", alt));
-        fd.appendChild(sp);
+      const ftm = wrFooterTiming(timing.at, timing.elapsedMs, timing.usage && timing.usage.durationMs);
+      if (ftm && ftm.kind === "duration") {
+        const du = el("span", "chat-response-elapsed", ftm.text);
+        if (ftm.hoverText) {
+          du.title = ftm.hoverText; du.dataset.ocCompletedAt = ftm.dateTime;
+          du.addEventListener("click", (e) => { e.stopPropagation(); const on = !du.classList.contains("oc-wr-show-time"); du.classList.toggle("oc-wr-show-time", on); du.textContent = on ? ftm.fullText : ftm.text; });
+        }
+        fd.appendChild(du);
+      } else if (ftm) {
+        const sp = el("span", "chat-response-timing");
+        const tm = el("time", "chat-response-completed-at", ftm.text); tm.setAttribute("datetime", ftm.dateTime); if (ftm.hoverText) tm.title = ftm.hoverText;
+        sp.appendChild(tm); fd.appendChild(sp);
       }
-      // webui-parity-20261124：和电脑上一样，时间后面是模型说明（result.details）和本轮用量胶囊（悬停 / 轻点看完整清单）
+      // webui-parity-20261124：和电脑上一样，用时后面是模型说明（result.details）和本轮用量胶囊（悬停 / 轻点看完整清单）
       const sep = () => { if (fd.childElementCount) fd.appendChild(el("span", "chat-response-details-separator", "\u2022")).setAttribute("aria-hidden", "true"); };
       if (timing.details) { sep(); fd.appendChild(el("span", "chat-response-model-details", timing.details)); }
       if (timing.usage) usagePill(fd, timing.usage, sep);
       if (!fd.childElementCount) fd.classList.add("hidden");
-      fd.setAttribute("aria-label", [comp ? "完成于 " + comp.fullText : "", timing.alt ? "用时 " + timing.alt : "", timing.model || ""].filter(Boolean).join(", "));
+      fd.setAttribute("aria-label", [ftm && ftm.elapsed ? "用时 " + ftm.elapsed : "", ftm && ftm.hoverText ? ftm.hoverText : "", timing.model || ""].filter(Boolean).join(", "));
       if (timing.model) fd.title = timing.model;
-      if (tm) {
-        let bounds = null;
-        tm.addEventListener("mouseenter", (e) => {
-          const b = tm.getBoundingClientRect(); bounds = b;
-          fd.classList.add("chat-response-flip-reset"); fd.classList.remove("chat-response-flip-active");
-          fd.classList.toggle("chat-response-flip-down", e.clientY < b.top + b.height / 2);
-          void fd.offsetWidth; fd.classList.remove("chat-response-flip-reset"); void fd.offsetWidth; fd.classList.add("chat-response-flip-active");
-        });
-        fd.addEventListener("mousemove", (e) => { if (bounds && (e.clientX < bounds.left || e.clientX > bounds.right || e.clientY < bounds.top || e.clientY > bounds.bottom)) { bounds = null; fd.classList.remove("chat-response-flip-active"); } });
-        fd.addEventListener("mouseleave", () => { bounds = null; fd.classList.remove("chat-response-flip-active"); });
-        fd.addEventListener("focus", () => fd.classList.remove("chat-response-flip-active", "chat-response-flip-down"));
-      }
       tb.appendChild(fd);
     } else { const fd = el("div", "chat-footer-details hidden"); tb.appendChild(fd); }
     ft.appendChild(tb); return ft;
@@ -2472,6 +2465,21 @@
   // 电脑上 formatChatRequestTimestamp：超过一天用相对时间，否则秒级时刻；完整时间用于翻转后的说明
   const RESP_TIME_FMT = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   const RESP_FULL_FMT = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  // allde-footer-duration-20261215：同电脑 formatChatResponseFooterTiming（module-2211）——用时取 elapsedMs，没有用本轮用量的 durationMs，
+  // 都没有 / 无效才退回显示完成时间；悬停文字是「完成于 YYYY-MM-DD HH:mm:ss」。用时格式同电脑 formatDshTurnDuration（至少 1 秒）。
+  function wrFullTime(ms) {
+    if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) return "";
+    const d = new Date(ms), z = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + " " + z(d.getHours()) + ":" + z(d.getMinutes()) + ":" + z(d.getSeconds());
+  }
+  function wrFooterTiming(at, elapsedMs, usageMs) {
+    const fin = (v) => typeof v === "number" && isFinite(v);
+    const elapsed = fin(elapsedMs) && elapsedMs >= 0 ? dshTurn(elapsedMs) : fin(usageMs) && usageMs > 0 ? dshTurn(usageMs) : "";
+    const comp = respTimestamp(at), fullText = comp ? wrFullTime(at) : "", hoverText = fullText ? "完成于 " + fullText : "";
+    if (elapsed) return { kind: "duration", text: "用时 " + elapsed, elapsed, fullText, hoverText, dateTime: comp ? comp.dateTime : "" };
+    if (comp) return { kind: "time", text: comp.text, elapsed: "", fullText, hoverText, dateTime: comp.dateTime };
+    return null;
+  }
   function respTimestamp(ms) {
     if (!ms || !isFinite(ms)) return null;
     const d = new Date(ms), isRelative = Date.now() - ms > 864e5;
@@ -2648,7 +2656,7 @@
     if (!u || typeof u !== "object") return;
     const reported = uHasTokens(u);
     if (!reported) {
-      if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-alternate")) { sep(); fd.appendChild(el("span", "allde-usage-meta", dshTurn(u.durationMs))); }
+      if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-elapsed")) { sep(); fd.appendChild(el("span", "allde-usage-meta", dshTurn(u.durationMs))); }
       return;
     }
     sep();
@@ -2658,7 +2666,7 @@
     fd.appendChild(pill);
     const meta = [];
     if (typeof u.tps === "number" && u.tps > 0) meta.push(uTps(u.tps) + " tok/s");
-    if (uNum(u.durationMs)) meta.push(dshTurn(u.durationMs));
+    if (uNum(u.durationMs) && !fd.querySelector?.(".chat-response-elapsed")) meta.push(dshTurn(u.durationMs)); // allde-footer-duration-20261215：用时已在最前面就不重复
     if (meta.length) fd.appendChild(el("span", "allde-usage-meta", meta.join(" \u00b7 ")));
     attachUsageHover(pill, () => u);
   }
@@ -2841,7 +2849,7 @@
       if (loading) { const rc = runClock(t); clockLabel = rc.label; resp.appendChild(rc.el); }
       const doneAt = t.completedAt || (t.time && t.elapsedMs ? t.time + t.elapsedMs : 0);
       const showBranch = ti === lastTi && !loading && ckIdx < 0 && canRetry() && branchVisible();
-      resp.appendChild(footerToolbar(loading ? null : { at: doneAt, alt: secText(t.elapsedMs), model: modelNameOf(t.model), details: t.details, usage: t.usage }, mdTexts.join("\n\n"), ti === lastTi && !loading && canRetry() && ckIdx < 0 ? t.user : null, showBranch, t.id));
+      resp.appendChild(footerToolbar(loading ? null : { at: doneAt, elapsedMs: t.elapsedMs, model: modelNameOf(t.model), details: t.details, usage: t.usage }, mdTexts.join("\n\n"), ti === lastTi && !loading && canRetry() && ckIdx < 0 ? t.user : null, showBranch, t.id));
       if (ckIdx >= 0 && ti === lastTi) resp.appendChild(restoredBar(ctl));
       rsc.appendChild(resp); want.push(rs);
       if (fresh && motionOn()) { added = true; for (const r of [rq, rs]) { r.classList.add("chat-smooth-animate-rise", "oc-wr-enter"); r.addEventListener("animationend", () => r.classList.remove("chat-smooth-animate-rise", "oc-wr-enter"), { once: true }); } }

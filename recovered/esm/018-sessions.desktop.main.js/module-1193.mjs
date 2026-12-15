@@ -1350,7 +1350,8 @@ var ChatResponseModel = class extends Disposable {
       copilotCredits: this.usage?.copilotCredits,
       modelTotals: this.usage?.modelTotals,
       sessionCopilotCredits: this.usage?.sessionCopilotCredits,
-      elapsedMs: this.elapsedMs ?? (this.completedAt ? Math.max(0, this.completedAt - this.confirmationAdjustedTimestamp.get()) : void 0)
+      // allde-footer-duration-20261215: 只有真实完成时间（completionTimestamp）才推算用时；旧记录 / 中断恢复时 completedAt 是恢复那一刻的 Date.now()，推出来的是几小时几天的假用时
+      elapsedMs: this.elapsedMs ?? (this.completedAt && this._completionTimestamp !== void 0 ? Math.max(0, this.completedAt - this.confirmationAdjustedTimestamp.get()) : void 0)
     };
   }
 };

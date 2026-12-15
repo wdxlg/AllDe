@@ -6,7 +6,7 @@ import { MarkdownString, escapeMarkdownSyntaxTokens } from "./module-0462.mjs";
 import { URI } from "./module-0032.mjs";
 import { basename2, isEqual2 } from "./module-0034.mjs";
 import { localize } from "./module-0001.mjs";
-import { formatChatRequestTimestamp, formatChatResponseDetails, formatChatResponseElapsedTime, formatRealDuration, formatDshTurnDuration, formatDshStatsDuration, formatDshLiveDuration } from "./module-2211.mjs";
+import { formatChatRequestTimestamp, formatChatResponseDetails, formatChatResponseElapsedTime, formatChatResponseFooterTiming, formatRealDuration, formatDshTurnDuration, formatDshStatsDuration, formatDshLiveDuration } from "./module-2211.mjs";
 import { clamp, formatTokenCount } from "./module-0040.mjs";
 import { isChatTurnStatusPillsEnabled } from "./module-2265.mjs";
 import { IChatService, IChatToolInvocation, isChatFollowup } from "./module-0972.mjs";
@@ -686,41 +686,33 @@ function reconcileChatItemHeight(normalizedHeight, currentRenderedHeight, isBein
   return { nextRenderedHeight: normalizedHeight, kind: "scheduleInitial", height: normalizedHeight };
 }
 
-function renderChatResponseDetails(container3, details, completedAt, elapsedMs, verbose, tokenStatsAriaLabel) {
+function renderChatResponseDetails(container3, details, completedAt, elapsedMs, verbose, tokenStatsAriaLabel, fallbackDurationMs) {
   clearNode(container3);
   container3.classList.remove("chat-response-flip-active", "chat-response-flip-down", "chat-response-flip-reset");
-  // chat-time-fixed-20261127: 像普通模型一样，每轮回复固定显示完成时间和本轮用时；不再要 chat.verbose，也不再悬停把时间翻成用时
-  const completion = formatChatRequestTimestamp(completedAt);
-  const elapsed = formatChatResponseElapsedTime(elapsedMs);
-  const alternate = void 0;
-  const responseDetails = formatChatResponseDetails(details, completion?.text);
-  let completedAtElement;
-  if (completion) {
-    const timing = append(container3, $55("span.chat-response-timing"));
-    completedAtElement = append(timing, $55("time.chat-response-completed-at", { datetime: completion.dateTime, title: completion.fullText }, completion.text));
-    if (alternate) {
-      append(timing, $55("span.chat-response-alternate", void 0, alternate));
-    }
-    timing.classList.toggle("has-alternate", !!alternate);
+  // allde-footer-duration-20261215: 默认显示本轮用时（不再显示完成时刻，也不再悬停翻转）；完成时间（完整日期 + 时间）只在悬停用时时显示，
+  //   悬停框由调用方挂工作台 hover（和用量胶囊同款），这里先写 title 作兜底。算不出用时才退回显示完成时间。不看 chat.verbose。
+  const timing = formatChatResponseFooterTiming(completedAt, elapsedMs, fallbackDurationMs);
+  let hoverElement;
+  if (timing?.kind === "duration") {
+    hoverElement = append(container3, $55("span.chat-response-elapsed", timing.hoverText ? { title: timing.hoverText } : void 0, timing.text));
+    if (timing.dateTime) hoverElement.dataset.ocCompletedAt = timing.dateTime;
+  } else if (timing) {
+    const timingWrap = append(container3, $55("span.chat-response-timing"));
+    hoverElement = append(timingWrap, $55("time.chat-response-completed-at", timing.hoverText ? { datetime: timing.dateTime, title: timing.hoverText } : { datetime: timing.dateTime }, timing.text));
   }
-  if (elapsed) {
-    if (completion) append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
-    append(container3, $55("span.chat-response-elapsed", void 0, "\u7528\u65F6 " + elapsed));
-  }
-  if ((completion || elapsed) && details) {
+  if (timing && details) {
     append(container3, $55("span.chat-response-details-separator", { "aria-hidden": "true" }, "\u2022"));
   }
   if (details) {
     append(container3, $55("span.chat-response-model-details", void 0, details));
   }
-  const accessibleTiming = completion ? localize(12391, null, completion.fullText) : void 0;
-  const accessibleElapsed = elapsed ? localize(12392, null, elapsed) : void 0;
-  container3.ariaLabel = [accessibleTiming, accessibleElapsed, details, tokenStatsAriaLabel].filter(Boolean).join(", ");
-  const shown = !!(responseDetails || elapsed);
+  const accessibleTiming = timing?.fullText ? localize(12391, null, timing.fullText) : void 0;
+  const accessibleElapsed = timing?.elapsed ? localize(12392, null, timing.elapsed) : void 0;
+  container3.ariaLabel = [accessibleElapsed, accessibleTiming, details, tokenStatsAriaLabel].filter(Boolean).join(", ");
+  const shown = !!(timing || details);
   container3.classList.toggle("hidden", !shown);
   container3.tabIndex = shown ? 0 : -1;
-  return void 0; // chat-time-fixed-20261127: 不挂悬停翻转
-
+  return hoverElement && timing?.hoverText ? { element: hoverElement, hoverText: timing.hoverText } : void 0;
 }
 
 // AllDe turn usage (dsh TurnUsagePanel / RunningStatus style): compact pill in the footer details,
@@ -2948,13 +2940,15 @@ var ChatListItemRenderer = class extends Disposable {
     const updateResponseDetails = () => {
       const details = isResponseVM(element) ? element.result?.details : void 0;
       const tokenStats = isResponseVM(element) && !ocWatchIsDutyResponse(element) ? formatResponseTokenStats(element.model.usage?.modelTotals, element.model.completionTimestamp) : void 0;
-      const completedAtElement = renderChatResponseDetails(
+      const footerUsage = isResponseVM(element) && element.isComplete ? ocWatchFooterUsage(element, element.result?.metadata?.alldeTurnUsage) : void 0;
+      const timingHover = renderChatResponseDetails(
         templateData.footerDetailsContainer,
         details,
         isResponseVM(element) ? element.model.completionTimestamp : void 0,
         isResponseVM(element) ? element.model.elapsedMs : void 0,
         isResponseVM(element) && this.configService.getValue("chat.verbose" /* Verbose */),
-        tokenStats?.footerAriaLabel
+        tokenStats?.footerAriaLabel,
+        footerUsage && typeof footerUsage === "object" ? footerUsage.durationMs : void 0
       );
       const tokenStatsHover = templateData.responseTokenStatsHover;
       if (!tokenStats) {
@@ -2965,38 +2959,16 @@ var ChatListItemRenderer = class extends Disposable {
         tokenStatsHover.value = this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), templateData.footerDetailsContainer, tokenStats);
       }
       this.renderAllDeBranchVariantBadge(templateData.footerDetailsContainer, allDeBranchRowInfo, isResponseVM(element));
-      renderAllDeTurnUsage(templateData.footerDetailsContainer, isResponseVM(element) && element.isComplete ? ocWatchFooterUsage(element, element.result?.metadata?.alldeTurnUsage) : void 0, templateData.allDeUsageHover, this.hoverService, { hover: templateData.allDeCostHover, requestId: isResponseVM(element) ? element.requestId : void 0, fetch: (id) => this.commandService.executeCommand("allde.turnCost", id) });
-      if (!completedAtElement) {
+      renderAllDeTurnUsage(templateData.footerDetailsContainer, footerUsage, templateData.allDeUsageHover, this.hoverService, { hover: templateData.allDeCostHover, requestId: isResponseVM(element) ? element.requestId : void 0, fetch: (id) => this.commandService.executeCommand("allde.turnCost", id) });
+      // allde-footer-duration-20261215: 悬停用时（或退回显示的时间）时用工作台 hover 显示完整完成时间，去掉 title 免得两个提示叠在一起
+      if (!timingHover) {
         responseTimingListeners.clear();
         return;
       }
       const listeners = new DisposableStore();
       responseTimingListeners.value = listeners;
-      let responseTimingBounds;
-      listeners.add(addDisposableListener(completedAtElement, EventType.MOUSE_ENTER, (e) => {
-        const bounds = completedAtElement.getBoundingClientRect();
-        responseTimingBounds = bounds;
-        templateData.footerDetailsContainer.classList.add("chat-response-flip-reset");
-        templateData.footerDetailsContainer.classList.remove("chat-response-flip-active");
-        templateData.footerDetailsContainer.classList.toggle("chat-response-flip-down", e.clientY < bounds.top + bounds.height / 2);
-        void templateData.footerDetailsContainer.offsetWidth;
-        templateData.footerDetailsContainer.classList.remove("chat-response-flip-reset");
-        void templateData.footerDetailsContainer.offsetWidth;
-        templateData.footerDetailsContainer.classList.add("chat-response-flip-active");
-      }));
-      listeners.add(addDisposableListener(templateData.footerDetailsContainer, EventType.MOUSE_MOVE, (e) => {
-        if (responseTimingBounds && (e.clientX < responseTimingBounds.left || e.clientX > responseTimingBounds.right || e.clientY < responseTimingBounds.top || e.clientY > responseTimingBounds.bottom)) {
-          responseTimingBounds = void 0;
-          templateData.footerDetailsContainer.classList.remove("chat-response-flip-active");
-        }
-      }));
-      listeners.add(addDisposableListener(templateData.footerDetailsContainer, EventType.MOUSE_LEAVE, () => {
-        responseTimingBounds = void 0;
-        templateData.footerDetailsContainer.classList.remove("chat-response-flip-active");
-      }));
-      listeners.add(addDisposableListener(templateData.footerDetailsContainer, EventType.FOCUS, () => {
-        templateData.footerDetailsContainer.classList.remove("chat-response-flip-active", "chat-response-flip-down");
-      }));
+      timingHover.element.removeAttribute("title");
+      listeners.add(this.hoverService.setupManagedHover(getDefaultHoverDelegate("element"), timingHover.element, timingHover.hoverText));
     };
     updateResponseDetails();
     this.updateAllDeReplyTaskBar(element, templateData);

@@ -83,6 +83,37 @@ function formatChatRequestTimestamp(timestamp) {
   };
 }
 
+// allde-footer-duration-20261215: 回答完成页脚（对话面板 / Agents 窗口 / 网页端 / 协作页同一口径）——默认显示「用时 X」，
+//   完成时间只在悬停用时时显示，并且是完整的「YYYY-MM-DD HH:mm:ss」。用时取 response.elapsedMs；没有（旧记录 / 远程会话）时
+//   用扩展端写进回复的 alldeTurnUsage.durationMs；两者都没有或无效（NaN / 负数）才退回显示完成时间（悬停同样是完整时间）。
+function formatChatFullTimestamp(timestamp) {
+  const n = typeof timestamp === "number" ? timestamp : NaN;
+  if (!Number.isFinite(n) || n <= 0) {
+    return void 0;
+  }
+  const d = new Date(n);
+  if (Number.isNaN(d.getTime())) {
+    return void 0;
+  }
+  const p = (v) => (v < 10 ? "0" : "") + v;
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function formatChatResponseFooterTiming(completedAt, elapsedMs, fallbackDurationMs) {
+  const fallback = typeof fallbackDurationMs === "number" && Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0 ? fallbackDurationMs : void 0;
+  const elapsed = formatChatResponseElapsedTime(elapsedMs) ?? (fallback !== void 0 ? formatDshTurnDuration(fallback) : void 0);
+  const completion = formatChatRequestTimestamp(completedAt);
+  const fullText = completion ? formatChatFullTimestamp(completedAt) : void 0;
+  const hoverText = fullText ? "\u5B8C\u6210\u4E8E " + fullText : void 0;
+  if (elapsed) {
+    return { kind: "duration", text: "\u7528\u65F6 " + elapsed, elapsed, fullText, hoverText, dateTime: completion?.dateTime };
+  }
+  if (completion) {
+    return { kind: "time", text: completion.text, elapsed: void 0, fullText, hoverText, dateTime: completion.dateTime };
+  }
+  return void 0;
+}
+
 function formatChatResponseDetails(details, timing) {
   const parts = timing ? [timing] : [];
   if (details) {
@@ -90,4 +121,4 @@ function formatChatResponseDetails(details, timing) {
   }
   return parts.join(" \u2022 ");
 }
-export { formatRealDuration, formatDshRunDuration, formatDshTurnDuration, formatDshStatsDuration, formatDshLiveDuration, formatElapsedTime, formatChatResponseElapsedTime, formatChatRequestTimestamp, formatChatResponseDetails, dayInMilliseconds, chatRequestTimeFormatter, chatRequestFullDateTimeFormatter };
+export { formatRealDuration, formatDshRunDuration, formatDshTurnDuration, formatDshStatsDuration, formatDshLiveDuration, formatElapsedTime, formatChatResponseElapsedTime, formatChatRequestTimestamp, formatChatFullTimestamp, formatChatResponseFooterTiming, formatChatResponseDetails, dayInMilliseconds, chatRequestTimeFormatter, chatRequestFullDateTimeFormatter };

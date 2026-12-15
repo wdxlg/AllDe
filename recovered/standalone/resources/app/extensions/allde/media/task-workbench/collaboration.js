@@ -1701,7 +1701,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
         else{const member=members().find(x=>x.id===m.from);if(member)head.append(el('span',roleName(member.roleId),'tc-msg-role'));}
         if(m.to?.length){const names=m.to.filter(x=>x!=='user').map(memberName);head.append(el('span',names.length?`🔒 仅 ${names.join('、')} 可见`:'🔒 仅你可见','tc-priv'));}
         if(m.interject)head.append(el('span','插话','tc-priv'));
-        head.append(el('span',new Date(m.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),'tc-msg-time'));if(typeof m.replyMs==='number')head.append(el('span','用时 '+turnDur(m.replyMs),'tc-msg-dur'));col.append(head);}
+        head.append(...tcReplyMeta(m,false));col.append(head);}
       if(m.taskCard&&Array.isArray(m.taskCard.todos)&&m.taskCard.todos.length){col.append(replyTaskCard(m.taskCard));}
       else if(rtLast.get(m.from)===m){const rc=aiTaskOf(m.from);if(rc)col.append(replyTaskCard(rc));}
       if(editingMsgId===m.id&&mine){
@@ -1722,7 +1722,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
         const chg=renderChangedFiles(m);if(chg)col.append(chg);
         const intr=renderInterruptedBar(m);if(intr)col.append(intr);
       }
-      if(grouped&&typeof m.replyMs==='number')col.append(el('div','用时 '+turnDur(m.replyMs),'tc-msg-dur tc-msg-foot'));
+      if(grouped&&tcReplyMs(m)!==null)col.append(...tcReplyMeta(m,true));
       const actBar=renderMsgActions(m,m.id===lastMemberMsgId);if(actBar)col.append(actBar);
       row.append(col);tgt.append(row);prev=m;}
     drawStreams();const wasReady=seen.ready;seen.ready=true;
@@ -1769,6 +1769,11 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
   const dshDur=ms=>{const total=Math.max(0,Math.floor((Number(ms)||0)/1000)),h=Math.floor(total/3600),m=Math.floor(total/60)%60,s=total%60;return (h>0?h+'小时':'')+(total>=60?m+'分':'')+s+'秒';};
   const secs=ms=>{const n=Math.max(0,Number(ms)||0);return n<1000?Math.round(n)+'毫秒':dshDur(n);};
   const turnDur=ms=>dshDur(Math.max(1000,Number(ms)||0));
+  /* allde-footer-duration-20261215: 成员回复那一行默认只显示「用时 X」，完成时间（完整日期 + 时间）悬停用时才显示（title）；
+     没有用时（你发的消息、旧消息、子代理）才照旧显示时刻，悬停看完整时间。 */
+  const tcFullTime=t=>{if(t===null||t===undefined||t===''||t===0)return '';const d=new Date(t);if(isNaN(d.getTime())||d.getTime()<=0)return '';const z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds());};
+  const tcReplyMs=m=>m&&typeof m.replyMs==='number'&&Number.isFinite(m.replyMs)&&m.replyMs>=0?m.replyMs:null;
+  function tcReplyMeta(m,foot){const ms=tcReplyMs(m),full=tcFullTime(m&&m.time);if(ms===null){if(foot||!full)return [];const t=el('span',new Date(m.time).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),'tc-msg-time');t.title=full;return [t];}const d=el(foot?'div':'span','用时 '+turnDur(ms),foot?'tc-msg-dur tc-msg-foot':'tc-msg-dur tc-msg-dur-solo');if(full)d.title='完成于 '+full;if(!foot)d.style.marginLeft='auto';return [d];}
   const liveDur=ms=>{const d=Math.max(0,Math.floor((Number(ms)||0)/100)),total=Math.floor(d/10),h=Math.floor(total/3600),m=Math.floor(total/60)%60;return (h>0?h+'小时':'')+(total>=60?m+'分':'')+(total%60)+'.'+(d%10)+'秒';};
   const liveEls=new Set();let liveRaf=0,liveLast=-1;
   function liveFrame(now){liveRaf=0;if(liveLast<0||now-liveLast>=50){liveLast=now;const t=Date.now();for(const e of liveEls){if(!e.isConnected){liveEls.delete(e);continue;}const v=liveDur(t-Number(e.dataset.liveStart));if(e.textContent!==v)e.textContent=v;}}if(liveEls.size)liveRaf=requestAnimationFrame(liveFrame);}
@@ -1812,7 +1817,7 @@ s3.append(dyn);const subHost=el('div',null,'tc-subhost');const subSettings=sec('
       if(!r||r.start!==x.startedAt){r?.row.remove();const row=el('div',null,'tc-msg member tc-streaming tc-new');row.addEventListener('animationend',ev=>{if(ev.target===row)row.classList.remove('tc-new');});const side=el('div',null,'tc-msg-side');side.append(avatar(x.memberId));const col=el('div',null,'tc-msg-col');const head=el('div',null,'tc-msg-head');head.append(el('strong',speakerName(x.memberId)));
         const status=el('div',null,'tc-live-status'),state=el('span','','tc-live-state'),tail=el('span',null,'tc-live-tail');tail.append('，用时 ',liveTime(x.startedAt),' ···');status.append(state,tail);phase(status,1500);const body=el('div',null,'tc-stream-body');col.append(head,status,body);row.append(side,col);
         r={row,status,state,tail,body,start:x.startedAt,done:false};streamRows.set(k,r);}
-      if(x.done&&!r.done&&revealed(x)){r.done=true;r.row.classList.add('tc-stream-done');r.state.textContent='已完成';r.tail.replaceChildren('，用时 '+turnDur(x.doneAt-x.startedAt));}
+      if(x.done&&!r.done&&revealed(x)){r.done=true;r.row.classList.add('tc-stream-done');r.state.textContent='已完成';r.tail.replaceChildren('，用时 '+turnDur(x.doneAt-x.startedAt));{const full=tcFullTime(x.doneAt);if(full)r.tail.title='完成于 '+full;}}
       else if(!x.done){const st=streamState(x);if(r.state.textContent!==st)r.state.textContent=st;}
       if(!x.done||!r.done){const vis=String(x.text||'').slice(0,Math.floor(x.shown||0)),sp=splitCmds(vis),parts=[];if(x.taskCard?.todos?.length)parts.push(replyTaskCard(x.taskCard));if(x.trace?.length)parts.push(traceView(x.trace,'st:'+x.memberId+'|'+x.channel,true));if(sp.body.trim())parts.push(phase(bubble(sp.body),1000));if(sp.cmds.length)parts.push(el('div','执行了 '+sp.cmds.length+' 条命令','tc-stream-cmds'));r.body.replaceChildren(...parts);}
       if(r.row.parentNode!==box)box.append(r.row);}
