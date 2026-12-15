@@ -181,6 +181,13 @@ var AbstractChatAttachmentWidget = class extends Disposable {
     clearButton.element.tabIndex = -1;
     clearButton.icon = Codicon.closeCompact;
     this._register(clearButton);
+    // AllDe attach-close-right-20261215：删除按钮放到小卡最右侧。这里在基类构造里执行，子类随后才追加图标/缩略图和文件名，
+    // 所以等它们追加完再把按钮挪到末尾（CSS 也用 order 兜底），视觉顺序和键盘顺序一致。
+    queueMicrotask(() => {
+      if (clearButton.element.parentElement === this.element && this.element.lastElementChild !== clearButton.element) {
+        this.element.appendChild(clearButton.element);
+      }
+    });
     this._register(Event2.once(clearButton.onDidClick)((e) => {
       this._onDidDelete.fire(e);
     }));
